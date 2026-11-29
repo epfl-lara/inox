@@ -21,11 +21,12 @@ trait Z3Solver extends SMTLIBSolver with Z3Target { self =>
 
   // The counter that `rlimit` bounds: z3 lets each check spend `rlimit` more than its value at the
   // start of the check
-  override protected def resourceCount(): Option[Long] =
-    emit(SList(SSymbol("get-info"), SKeyword("rlimit")), rawOut = true) match {
+  override protected def resourceCount(): Option[Long] = cachedCount("rlimit") {
+    emitCount(SList(SSymbol("get-info"), SKeyword("rlimit"))) match {
       case SList(List(SKeyword("rlimit"), SNumeral(count))) => Some(count.toLong)
       case _ => None
     }
+  }
 
   // Completes the solver's models, in which function values are compared as such. The evaluation
   // of a huge model stops when the solver is interrupted (see `RecursiveEvaluator.e`).

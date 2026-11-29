@@ -99,35 +99,32 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
   private lazy val smtCache: Option[SMTCache#Session] =
     SMTCache.forContext(context).flatMap(cache => smtCacheIdentity.map(cache.session))
 
-  // The commands that change the state of the solver and that were not sent to its process yet:
-  // while the cache answers the queries, the process gets none of the commands.
-  private lazy val heldBack = new scala.collection.mutable.ArrayBuffer[(SExpr, Boolean)]
-  // The last check that the cache answered, with its answer, while the state commands that follow
-  // it are held back: the queries about its answer (models, unsat assumptions) need it.
-  private var answeredCheck: Option[(SExpr, Boolean, String)] = None
+  // The commands that change the state of the solver and the checks that the cache answered, which
+  // were not sent to the process yet, with the answers of the checks: while the cache answers the
+  // queries, the process gets none of the commands.
+  private lazy val heldBack = new scala.collection.mutable.ArrayBuffer[(SExpr, Boolean, Option[String])]
 
   private def emitCached(session: SMTCache#Session, cmd: SExpr, rawOut: Boolean): SExpr = {
     val command = SMTPrinter.toString(cmd)
     session.add(command)
     SMTCache.kind(command) match {
       case SMTCache.Kind.State =>
-        heldBack += ((cmd, rawOut))
-        answeredCheck = None
+        heldBack += ((cmd, rawOut, None))
         Success
 
       case SMTCache.Kind.Other =>
-        catchUp(withCheck = true)
+        catchUp()
         send(cmd, rawOut)
 
       case kind =>
         val key = session.key
         session.cache.lookup(key).flatMap(answer => parseAnswer(cmd, answer).map(answer -> _)) match {
           case Some((text, answer)) =>
-            if (kind == SMTCache.Kind.Check) answeredCheck = Some((cmd, rawOut, text))
+            if (kind == SMTCache.Kind.Check) heldBack += ((cmd, rawOut, Some(text)))
+            behind = true
             answer
           case None =>
-            catchUp(withCheck = kind != SMTCache.Kind.Check)
-            if (kind == SMTCache.Kind.Check) answeredCheck = None
+            catchUp()
             val res = send(cmd, rawOut)
             if (!aborted) cacheable(kind, cmd, res).foreach(session.cache.store(key, _))
             res
@@ -135,17 +132,27 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
     }
   }
 
-  /** Sends the commands that were held back to the process, and with `withCheck`, the check that
-    * the cache answered last, for the queries about its answer. */
-  private def catchUp(withCheck: Boolean): Unit = {
+  /** Sends the commands that were held back to the process.
+    *
+    * The checks that the cache answered are sent again too: what a solver learns in a check makes
+    * the next ones easier, so that a process that only got the assertions could spend more than its
+    * resource limit on a check that the run that filled the cache solved. Only the sessions that go
+    * beyond the answers of the cache solve their checks again. */
+  private def catchUp(): Unit = {
     val commands = heldBack.toList
     heldBack.clear()
-    for ((cmd, rawOut) <- commands) send(cmd, rawOut)
-    if (withCheck) for ((cmd, rawOut, answer) <- answeredCheck) {
-      answeredCheck = None
-      val res = SMTPrinter.toString(send(cmd, rawOut)).trim
-      if (res != answer && !aborted) throw new InternalSolverError(targetName,
-        s"the solver answered $res to a check that the SMT-LIB cache answered with $answer")
+    for ((cmd, rawOut, expected) <- commands) {
+      val res = send(cmd, rawOut)
+      for (answer <- expected; text = SMTPrinter.toString(res).trim if text != answer && !aborted)
+        throw new InternalSolverError(targetName,
+          s"the solver answered $text to a check that the SMT-LIB cache answered with $answer")
+    }
+    // The counts of the process differ from those of the run that the cache answered from (they
+    // count from when the process started, and solving again may spend more or less): they go on
+    // from the last ones that the cache gave, so that their differences are what the process spends.
+    if (behind) {
+      behind = false
+      for ((name, last) <- lastCounts; live <- liveCount(name)) countOffsets(name) = last - live
     }
   }
 
@@ -183,19 +190,41 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
   protected def cachedCount(name: String)(count: => Option[Long]): Option[Long] = smtCache match {
     case None => count
     case Some(_) =>
-      pendingCount = () => count
-      try emit(SList(SSymbol(SMTCache.CountCommand), SSymbol(name)), rawOut = true) match {
+      countReaders(name) = () => count
+      pendingCount = name
+      val res = try emit(SList(SSymbol(SMTCache.CountCommand), SSymbol(name)), rawOut = true) match {
         case SNumeral(n) => Some(n.toLong)
         case _ => None
       } finally pendingCount = null
+      res.foreach(lastCounts(name) = _)
+      res
   }
 
-  // the count of `cachedCount`, computed if the cache misses it
-  private var pendingCount: () => Option[Long] = null
+  /** Sends `cmd`, a command of a count of [[cachedCount]], to the process. */
+  protected def emitCount(cmd: SExpr): SExpr =
+    if (countingLive) send(cmd, rawOut = true) else emit(cmd, rawOut = true)
+
+  // How to get each count of `cachedCount` from the process, the value that the session last gave
+  // for it, and what is added to the process's value since the session caught up with the cache
+  // (see `catchUp`)
+  private lazy val countReaders = MutableMap.empty[String, () => Option[Long]]
+  private lazy val lastCounts = MutableMap.empty[String, Long]
+  private lazy val countOffsets = MutableMap.empty[String, Long]
+  // whether the cache answered queries that the process didn't get since it last caught up
+  private var behind = false
+  // the count of `cachedCount` that is being computed, if the cache missed it
+  private var pendingCount: String = null
+  private var countingLive = false
+
+  private def liveCount(name: String): Option[Long] = {
+    countingLive = true
+    try countReaders(name)() finally countingLive = false
+  }
 
   private def countOf(cmd: SExpr): Option[SExpr] = cmd match {
     case SList(List(SSymbol(SMTCache.CountCommand), _)) if pendingCount != null =>
-      Some(pendingCount().map(n => SNumeral(BigInt(n))).getOrElse(SSymbol("none")))
+      val count = liveCount(pendingCount).map(_ + countOffsets.getOrElse(pendingCount, 0L))
+      Some(count.map(n => SNumeral(BigInt(n))).getOrElse(SSymbol("none")))
     case _ => None
   }
 
