@@ -60,6 +60,9 @@ jobs:
       run: ./scripts/check-native-binary.sh native/target/scala-*/inox-native --solvers=smt-z3
 
   graalvm:
+    # Not on pull requests, which the Scala Native build covers: after the
+    # merge, or by hand.
+    if: github.event_name != 'pull_request'
     name: GraalVM native image
     runs-on: ubuntu-latest
     timeout-minutes: 60

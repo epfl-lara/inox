@@ -14,6 +14,9 @@ concurrency:
 
 jobs:
   tests:
+    # Not on pull requests, which Inox coverage tests on Linux: the other
+    # platforms run after the merge, or by hand for a risky pull request.
+    if: github.event_name != 'pull_request'
     name: ${{ matrix.runners.name }} / JDK ${{ matrix.java-version }}
     runs-on: ${{ matrix.runners.labels }}
     strategy:

@@ -3,7 +3,7 @@ name: Coverage comment
 # main, as a comment.
 # The comparison is with main at the commit the pull request build merged
 # into, so that tests added to main since then don't show up as lost coverage.
-# This runs separately from the Inox coverage workflow, Inox CI and the
+# This runs separately from the Inox coverage workflow and the
 # Stainless downstream CI, as soon as each of them completes, because pull
 # requests from forks get a read-only token and can't comment themselves. Only
 # the version of this workflow on the default branch runs, and it only reads
@@ -12,7 +12,7 @@ name: Coverage comment
 # of the comment (see scripts/pr_comment.py).
 on:
   workflow_run:
-    workflows: [Inox coverage, Inox CI, Stainless downstream CI]
+    workflows: [Inox coverage, Stainless downstream CI]
     types: [completed]
 permissions:
   actions: read
@@ -125,23 +125,6 @@ jobs:
           stainless-skip skip.md coverage coverage.md timings-coverage timings.json
       env:
         TIMINGS_PR: ${{ steps.timings.outputs.pr }}
-
-  inox-timings:
-    if: github.event.workflow_run.name == 'Inox CI' && github.event.workflow_run.event == 'pull_request'
-    runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-      RUN_ID: ${{ github.event.workflow_run.id }}
-    steps:
-    - name: Checkout
-      uses: actions/checkout@v7
-    - name: Compare the test durations with main
-      run: |
-        .github/scripts/test-timings-comment.sh inox-CI.yml "$RUN_ID" test-timings- per-artifact Inox timings.json > tested
-        read -r pr pr_head < tested || true
-        [ -n "$pr" ] || { echo "No pull request data in this build"; exit 0; }
-        .github/scripts/update-pr-comment.sh "$pr" "$HEAD_SHA" timings-inox timings.json
 
   stainless-timings:
     if: >-
