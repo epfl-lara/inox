@@ -100,6 +100,24 @@ class EvaluatorSuite extends AnyFunSuite {
     eval(e, BVNarrowingCast(Int32Literal(128), Int8Type()))         === Int8Literal(-128)
   }
 
+  test("BitVector/Integer Conversions") {
+    val e = evaluator(ctx)
+
+    eval(e, BVToInt(BVLiteral(false, 42, 8))) === IntegerLiteral(42)
+    eval(e, BVToInt(BVLiteral(false, 255, 8))) === IntegerLiteral(255)
+    eval(e, BVToInt(Int8Literal(-1)))          === IntegerLiteral(-1)
+    eval(e, BVToInt(Int8Literal(Byte.MinValue))) === IntegerLiteral(Byte.MinValue)
+    eval(e, BVToInt(BVUnsignedToSigned(BVLiteral(false, 255, 8)))) === IntegerLiteral(-1)
+    eval(e, BVToInt(BVSignedToUnsigned(Int8Literal(-1)))) === IntegerLiteral(255)
+
+    eval(e, IntToBV(8, true, IntegerLiteral(42)))   === Int8Literal(42)
+    eval(e, IntToBV(8, true, IntegerLiteral(-1)))   === Int8Literal(-1)
+    eval(e, IntToBV(8, true, IntegerLiteral(255)))  === Int8Literal(-1)
+    eval(e, IntToBV(8, true, IntegerLiteral(-214))) === Int8Literal(42)
+    eval(e, IntToBV(8, false, IntegerLiteral(-1)))  === BVLiteral(false, 255, 8)
+    eval(e, IntToBV(8, false, IntegerLiteral(810))) === BVLiteral(false, 42, 8)
+  }
+
   test("eval bitwise operations") {
     val e = evaluator(ctx)
 
@@ -156,6 +174,54 @@ class EvaluatorSuite extends AnyFunSuite {
     eval(e, BVAShiftRight(ubvl(8), ubvl(1)))  === ubvl(4)
   }
 
+  test("BitVector shifts") {
+    val e = evaluator(ctx)
+
+    // In-range amounts
+    eval(e, BVShiftLeft(Int32Literal(1), Int32Literal(31)))               === Int32Literal(Int.MinValue)
+    eval(e, BVAShiftRight(Int32Literal(Int.MinValue), Int32Literal(1)))   === Int32Literal(-1073741824)
+    eval(e, BVLShiftRight(Int32Literal(Int.MinValue), Int32Literal(1)))   === Int32Literal(1073741824)
+    eval(e, BVAShiftRight(Int32Literal(Int.MinValue), Int32Literal(31)))  === Int32Literal(-1)
+    eval(e, BVLShiftRight(Int32Literal(Int.MinValue), Int32Literal(31)))  === Int32Literal(1)
+    eval(e, BVShiftLeft(Int64Literal(1), Int64Literal(63)))               === Int64Literal(Long.MinValue)
+    eval(e, BVAShiftRight(Int64Literal(Long.MinValue), Int64Literal(63))) === Int64Literal(-1)
+    eval(e, BVLShiftRight(Int64Literal(Long.MinValue), Int64Literal(63))) === Int64Literal(1)
+
+    // The amount is read as an unsigned value: shifting by the width or more, or by a negative amount, vacates
+    // all the bits, which `>>` fills with the most significant bit. The widths below are those on which all the
+    // evaluators tested through this suite agree; see RecursiveEvaluatorSuite for `Int32` and `Int64`, whose
+    // amount is taken modulo the width by the evaluators that follow the JVM.
+    eval(e, BVShiftLeft(Int8Literal(1), Int8Literal(7)))                  === Int8Literal(Byte.MinValue)
+    eval(e, BVShiftLeft(Int8Literal(1), Int8Literal(8)))                  === Int8Literal(0)
+    eval(e, BVShiftLeft(Int8Literal(1), Int8Literal(9)))                  === Int8Literal(0)
+    eval(e, BVShiftLeft(Int8Literal(1), Int8Literal(-1)))                 === Int8Literal(0)
+    eval(e, BVShiftLeft(Int8Literal(Byte.MinValue), Int8Literal(-1)))     === Int8Literal(0)
+    eval(e, BVLShiftRight(Int8Literal(Byte.MinValue), Int8Literal(8)))    === Int8Literal(0)
+    eval(e, BVLShiftRight(Int8Literal(Byte.MinValue), Int8Literal(9)))    === Int8Literal(0)
+    eval(e, BVLShiftRight(Int8Literal(-1), Int8Literal(-1)))              === Int8Literal(0)
+    eval(e, BVAShiftRight(Int8Literal(Byte.MinValue), Int8Literal(7)))    === Int8Literal(-1)
+    eval(e, BVAShiftRight(Int8Literal(Byte.MinValue), Int8Literal(8)))    === Int8Literal(-1)
+    eval(e, BVAShiftRight(Int8Literal(Byte.MinValue), Int8Literal(9)))    === Int8Literal(-1)
+    eval(e, BVAShiftRight(Int8Literal(Byte.MinValue), Int8Literal(-1)))   === Int8Literal(-1)
+    eval(e, BVAShiftRight(Int8Literal(Byte.MaxValue), Int8Literal(8)))    === Int8Literal(0)
+    eval(e, BVAShiftRight(Int8Literal(Byte.MaxValue), Int8Literal(-1)))   === Int8Literal(0)
+
+    // Amounts beyond the Int range
+    def bvl34(x: BigInt) = BVLiteral(true, x, 34)
+    eval(e, BVShiftLeft(bvl34(1), bvl34(BigInt(1) << 32)))                === bvl34(0)
+    eval(e, BVLShiftRight(bvl34(-1), bvl34(BigInt(1) << 32)))             === bvl34(0)
+    eval(e, BVAShiftRight(bvl34(-1), bvl34(BigInt(1) << 32)))             === bvl34(-1)
+    eval(e, BVAShiftRight(bvl34(1), bvl34(BigInt(1) << 32)))              === bvl34(0)
+
+    def ubvl(x: BigInt) = BVLiteral(false, x, 11)
+    eval(e, BVShiftLeft(ubvl(1), ubvl(10)))                               === ubvl(1024)
+    eval(e, BVShiftLeft(ubvl(1), ubvl(11)))                               === ubvl(0)
+    eval(e, BVShiftLeft(ubvl(1), ubvl(2047)))                             === ubvl(0)
+    eval(e, BVLShiftRight(ubvl(2047), ubvl(10)))                          === ubvl(1)
+    eval(e, BVLShiftRight(ubvl(2047), ubvl(11)))                          === ubvl(0)
+    eval(e, BVLShiftRight(ubvl(2047), ubvl(2047)))                        === ubvl(0)
+  }
+
   test("BigInt Arithmetic") {
     val e = evaluator(ctx)
 
@@ -165,24 +231,16 @@ class EvaluatorSuite extends AnyFunSuite {
     eval(e, Times(IntegerLiteral(2), IntegerLiteral(3))) === IntegerLiteral(6)
   }
 
-  test("BigInt Modulo and Remainder") {
+  test("BigInt Division and Modulo") {
     val e = evaluator(ctx)
 
-    eval(e, Division(IntegerLiteral(10), IntegerLiteral(3)))   === IntegerLiteral(3)
-    eval(e, Remainder(IntegerLiteral(10), IntegerLiteral(3)))  === IntegerLiteral(1)
-    eval(e, Modulo(IntegerLiteral(10), IntegerLiteral(3)))     === IntegerLiteral(1)
-
-    eval(e, Division(IntegerLiteral(-1), IntegerLiteral(3)))   === IntegerLiteral(0)
-    eval(e, Remainder(IntegerLiteral(-1), IntegerLiteral(3)))  === IntegerLiteral(-1)
-    eval(e, Modulo(IntegerLiteral(-1), IntegerLiteral(3)))     === IntegerLiteral(2)
-
-    eval(e, Division(IntegerLiteral(-1), IntegerLiteral(-3)))  === IntegerLiteral(0)
-    eval(e, Remainder(IntegerLiteral(-1), IntegerLiteral(-3))) === IntegerLiteral(-1)
-    eval(e, Modulo(IntegerLiteral(-1), IntegerLiteral(-3)))    === IntegerLiteral(2)
-
-    eval(e, Division(IntegerLiteral(1), IntegerLiteral(-3)))   === IntegerLiteral(0)
-    eval(e, Remainder(IntegerLiteral(1), IntegerLiteral(-3)))  === IntegerLiteral(1)
-    eval(e, Modulo(IntegerLiteral(1), IntegerLiteral(-3)))     === IntegerLiteral(1)
+    // SMT-LIB's euclidean `div` and `mod`, and the remainder of the euclidean division, on the operands
+    // where they agree with the JVM's semantics (see RecursiveEvaluatorSuite for the others)
+    for ((x, y, q, r) <- Seq((10, 3, 3, 1), (1, -3, 0, 1), (6, -3, -2, 0))) {
+      eval(e, Division(IntegerLiteral(x), IntegerLiteral(y)))  === IntegerLiteral(q)
+      eval(e, Remainder(IntegerLiteral(x), IntegerLiteral(y))) === IntegerLiteral(r)
+      eval(e, Modulo(IntegerLiteral(x), IntegerLiteral(y)))    === IntegerLiteral(r)
+    }
   }
 
   test("BigInt Comparisons") {
@@ -265,11 +323,9 @@ class EvaluatorSuite extends AnyFunSuite {
 
     eval(e, Division(Int32Literal(-1), Int32Literal(-3)))   === Int32Literal(0)
     eval(e, Remainder(Int32Literal(-1), Int32Literal(-3)))  === Int32Literal(-1)
-    eval(e, Modulo(Int32Literal(-1), Int32Literal(-3)))     === Int32Literal(2)
 
     eval(e, Division(Int32Literal(1), Int32Literal(-3)))    === Int32Literal(0)
     eval(e, Remainder(Int32Literal(1), Int32Literal(-3)))   === Int32Literal(1)
-    eval(e, Modulo(Int32Literal(1), Int32Literal(-3)))      === Int32Literal(1)
 
     eval(e, Division(Int8Literal(1), Int8Literal(-3)))      === Int8Literal(0)
     eval(e, Remainder(Int8Literal(1), Int8Literal(-3)))     === Int8Literal(1)
@@ -644,6 +700,112 @@ class EvaluatorSuite extends AnyFunSuite {
     ), Seq(StringLiteral("Mikael")))
 
     eval(e, Equals(body, StringLiteral("Winner:Mikael"))) === BooleanLiteral(true)
+  }
+
+  test("Function equality") {
+    import solvers.unrolling.{optFunctionEquality, FunctionEquality}
+    // uses the recursive evaluator directly, as subclasses of this suite test other evaluators
+    // (eg. Stainless's code generator) that don't implement these semantics
+    // without quantifier evaluation, the evaluator doesn't call solvers to compare functions
+    def recursive(semantics: FunctionEquality, solving: Boolean = false) = RecursiveEvaluator(program,
+      ctx.withOpts(optFunctionEquality(semantics), optEvalQuantifiers(solving)))
+
+    def lambda(body: Expr => Expr): Lambda = {
+      val x = ValDef.fresh("x", IntegerType())
+      Lambda(Seq(x), body(x.toVariable))
+    }
+    def int(i: Int) = IntegerLiteral(i)
+
+    val succ = lambda(x => Plus(x, int(1)))
+    val succ2 = lambda(x => Plus(int(1), x))
+    val pred = lambda(x => Minus(x, int(1)))
+    val id = lambda(x => x)
+    val alsoId = lambda(x => IfExpr(Equals(x, int(0)), int(0), x))
+    // the shape of extracted models: the inputs that tell functions apart appear in their bodies
+    val model1 = lambda(x => IfExpr(Equals(x, int(2)), int(5), int(0)))
+    val model2 = lambda(x => IfExpr(Equals(x, int(2)), int(6), int(0)))
+
+    val intensional = recursive(FunctionEquality.Intensional)
+    eval(intensional, Equals(succ, succ))   === BooleanLiteral(true)
+    eval(intensional, Equals(succ, succ2))  === BooleanLiteral(false)
+    eval(intensional, Equals(id, alsoId))   === BooleanLiteral(false)
+    eval(intensional, Equals(model1, model2)) === BooleanLiteral(false)
+
+    val extensional = recursive(FunctionEquality.Extensional)
+    eval(extensional, Equals(succ, succ))     === BooleanLiteral(true)
+    eval(extensional, Equals(succ, pred))     === BooleanLiteral(false)
+    eval(extensional, Equals(model1, model2)) === BooleanLiteral(false)
+    eval(extensional, Equals(Tuple(Seq(succ, int(1))), Tuple(Seq(pred, int(1))))) === BooleanLiteral(false)
+    eval(extensional, Equals(Tuple(Seq(succ, int(1))), Tuple(Seq(succ, int(2))))) === BooleanLiteral(false)
+    eval(extensional, Equals(Tuple(Seq(succ, int(1))), Tuple(Seq(succ, int(1))))) === BooleanLiteral(true)
+    // functions that agree on every candidate input can't be told apart
+    eval(extensional, Equals(succ, succ2)).failed
+    eval(extensional, Equals(id, alsoId)).failed
+    val squareIs49 = lambda(x => IfExpr(Equals(Times(x, x), int(49)), int(1), int(0)))
+    eval(extensional, Equals(squareIs49, lambda(x => int(0)))).failed
+    // unless a solver proves them equal, or gives an input on which they differ
+    val solving = recursive(FunctionEquality.Extensional, solving = true)
+    eval(solving, Equals(succ, succ2)) === BooleanLiteral(true)
+    eval(solving, Equals(id, alsoId))  === BooleanLiteral(true)
+    eval(solving, Equals(squareIs49, lambda(x => int(0)))) === BooleanLiteral(false)
+    eval(solving, ElementOfSet(id, FiniteSet(Seq(alsoId), FunctionType(Seq(IntegerType()), IntegerType())))) === BooleanLiteral(true)
+    // a lambda that applies a function is equal to it
+    val appliesSucc2 = lambda(x => Application(succ2, Seq(x)))
+    eval(extensional, Equals(appliesSucc2, succ2)) === BooleanLiteral(true)
+    eval(extensional, Equals(appliesSucc2, succ)).failed
+    eval(solving, Equals(appliesSucc2, succ)) === BooleanLiteral(true)
+    // but a nullary lambda that applies a function to a value isn't that function
+    eval(extensional, Equals(Lambda(Seq.empty, Application(succ, Seq(int(1)))), Lambda(Seq.empty, int(2)))) === BooleanLiteral(true)
+    // nullary functions are equal when their only results are
+    eval(extensional, Equals(Lambda(Seq.empty, Plus(int(1), int(1))), Lambda(Seq.empty, int(2)))) === BooleanLiteral(true)
+    eval(extensional, Equals(Lambda(Seq.empty, int(1)), Lambda(Seq.empty, int(2)))) === BooleanLiteral(false)
+    // functions are partial: they differ on the inputs on which only one of them fails
+    eval(extensional, Equals(lambda(x => UnitLiteral()), lambda(x => IfExpr(Equals(x, int(0)), Error(UnitType(), "fails"), UnitLiteral())))) === BooleanLiteral(false)
+    eval(extensional, Equals(Lambda(Seq.empty, Division(int(1), int(0))), Lambda(Seq.empty, int(2)))) === BooleanLiteral(false)
+    val failsOnZero = lambda(x => IfExpr(Equals(x, int(0)), Error(IntegerType(), "fails"), Plus(x, int(1))))
+    eval(extensional, Equals(failsOnZero, lambda(x => Plus(x, int(2))))) === BooleanLiteral(false)
+    eval(extensional, Equals(failsOnZero, succ)) === BooleanLiteral(false)
+    // and agree on the inputs on which both fail
+    eval(extensional, Equals(Lambda(Seq.empty, Division(int(1), int(0))), Lambda(Seq.empty, Error(IntegerType(), "fails")))) === BooleanLiteral(true)
+
+    // sets, bags and maps compare their function elements and keys extensionally too
+    val fnT = FunctionType(Seq(IntegerType()), IntegerType())
+    def set(fs: Expr*) = FiniteSet(fs, fnT)
+    eval(extensional, ElementOfSet(succ, set(pred))) === BooleanLiteral(false)
+    eval(extensional, ElementOfSet(succ, set(pred, succ))) === BooleanLiteral(true)
+    eval(extensional, ElementOfSet(id, set(alsoId))).failed
+    eval(extensional, SubsetOf(set(succ), set(pred, succ))) === BooleanLiteral(true)
+    eval(extensional, Equals(set(succ, pred), set(pred, succ))) === BooleanLiteral(true)
+    eval(extensional, Equals(set(succ), set(pred))) === BooleanLiteral(false)
+    eval(extensional, Equals(SetDifference(set(succ, pred), set(succ)), set(pred))) === BooleanLiteral(true)
+    eval(extensional, MapApply(FiniteMap(Seq(succ -> int(1)), int(0), fnT, IntegerType()), pred)) === int(0)
+    eval(extensional, MultiplicityInBag(succ, FiniteBag(Seq(succ -> int(2)), fnT))) === int(2)
+    // maps with function values compare their values as functions
+    def fnMap(f: Expr) = FiniteMap(Seq(int(1) -> f), pred, IntegerType(), fnT)
+    eval(extensional, Equals(fnMap(succ), fnMap(pred))) === BooleanLiteral(false)
+    eval(extensional, Equals(fnMap(succ), fnMap(succ))) === BooleanLiteral(true)
+    eval(extensional, Equals(fnMap(id), fnMap(alsoId))).failed
+
+    // without function equality, functions can't be compared at all
+    val none = recursive(FunctionEquality.None)
+    eval(none, Equals(succ, succ)).failed
+    eval(none, Equals(succ, pred)).failed
+    eval(none, Equals(Tuple(Seq(succ, int(1))), Tuple(Seq(succ, int(1))))).failed
+    // but values that hold functions can differ elsewhere
+    eval(none, Equals(Tuple(Seq(int(1), succ)), Tuple(Seq(int(2), succ)))) === BooleanLiteral(false)
+    eval(none, Equals(Tuple(Seq(int(1), int(2))), Tuple(Seq(int(1), int(2))))) === BooleanLiteral(true)
+
+    // sets, bags and maps compare their elements and keys, so they can't hold functions under `none`
+    val fnSet = FiniteSet(Seq(succ), fnT)
+    eval(none, fnSet).failed
+    eval(none, ElementOfSet(id, FiniteSet(Seq(alsoId), fnT))).failed
+    eval(none, Equals(FiniteSet(Seq(id), fnT), FiniteSet(Seq(alsoId), fnT))).failed
+    eval(none, FiniteBag(Seq(succ -> int(1)), fnT)).failed
+    eval(none, FiniteMap(Seq(succ -> int(1)), int(0), fnT, IntegerType())).failed
+    eval(none, FiniteSet(Seq(Tuple(Seq(int(1), succ))), TupleType(Seq(IntegerType(), fnT)))).failed
+    // functions are fine as the values of a map, and the other semantics accept function sets
+    eval(none, Application(MapApply(FiniteMap(Seq(int(1) -> succ), pred, IntegerType(), fnT), int(2)), Seq(int(5)))) === int(4)
+    eval(intensional, ElementOfSet(id, FiniteSet(Seq(id), fnT))) === BooleanLiteral(true)
   }
 
   abstract class EvalDSL {

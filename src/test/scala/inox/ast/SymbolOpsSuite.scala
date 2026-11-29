@@ -1,0 +1,174 @@
+/* Copyright 2009-2026 EPFL, Lausanne */
+
+package inox
+package ast
+
+import org.scalatest.funsuite.AnyFunSuite
+
+/** Operations of [[SymbolOps]] that the solvers and the simplifier don't reach. */
+class SymbolOpsSuite extends AnyFunSuite with DatastructureUtils {
+  import inox.trees._
+  import inox.trees.dsl._
+
+  val fid = FreshIdentifier("inc")
+  val p = ValDef.fresh("p", IntegerType())
+  val inc = new FunDef(fid, Seq(), Seq(p), IntegerType(), Plus(p.toVariable, IntegerLiteral(1)), Seq())
+  val badId = FreshIdentifier("bad")
+  val bad = new FunDef(badId, Seq(), Seq(p), IntegerType(), Division(IntegerLiteral(1), p.toVariable), Seq())
+
+  given symbols: Symbols = baseSymbols.withFunctions(Seq(inc, bad))
+  import symbols._
+
+  val x = Variable.fresh("x", IntegerType())
+  val b = Variable.fresh("b", BooleanType())
+  given PrinterOptions = PrinterOptions(symbols = Some(symbols))
+
+  test("Transitive interpretations of an expression") {
+    val y = ValDef.fresh("y", IntegerType())
+    def call(id: Identifier, arg: Expr) = UninterpretedCall(id, Seq(), Seq(arg), PiType(Seq(y), IntegerType()))
+    val f = FreshIdentifier("f")
+    val g = FreshIdentifier("g")
+    val h = FreshIdentifier("h")
+    // f calls g in its interpretation, and h isn't called
+    val interpretations = Map(
+      (f, Seq.empty[Type]) -> Lambda(Seq(y), call(g, y.toVariable)),
+      (g, Seq.empty[Type]) -> Lambda(Seq(y), y.toVariable),
+      (h, Seq.empty[Type]) -> Lambda(Seq(y), y.toVariable))
+    assert(transitiveInterpretations(call(f, x), interpretations).keySet == Set(f -> Seq(), g -> Seq()))
+    assert(transitiveInterpretations(FunctionInvocation(fid, Seq(), Seq(x)), interpretations).isEmpty)
+    assert(transitiveInterpretations(call(h, x), Map.empty).isEmpty)
+    // Recursive interpretations
+    val loop = Map((f, Seq.empty[Type]) -> Lambda(Seq(y), call(f, y.toVariable)))
+    assert(transitiveInterpretations(call(f, x), loop).keySet == Set(f -> Seq()))
+  }
+
+  test("Transformations and searches with path conditions") {
+    val e = IfExpr(b, Plus(x, IntegerLiteral(1)), x)
+    val swapped = transformWithOps(e)(
+      (e, path, op) => e match {
+        case IntegerLiteral(i) if path.conditions == Seq(b) => IntegerLiteral(i + 1)
+        case _ => op.sup(e, path)
+      },
+      (tpe, path, op) => op.sup(tpe, path))
+    assert(swapped == IfExpr(b, Plus(x, IntegerLiteral(2)), x))
+
+    val replaced = transformWithPC(e, Path.empty) { (e, path, op) =>
+      if (e == x && path.conditions.nonEmpty) IntegerLiteral(0) else op.sup(e, path)
+    }
+    assert(replaced == IfExpr(b, Plus(IntegerLiteral(0), IntegerLiteral(1)), IntegerLiteral(0)))
+    assert(transformWithPC(e)((e, path, op) => op.sup(e, path)) == e)
+
+    assert(existsWithPC(e, Path.empty)((e, path) => e == x && path.conditions == Seq(Not(b))))
+    assert(!existsWithPC(e, Path.empty)((e, path) => e == x && path.conditions.isEmpty))
+  }
+
+  test("Simplifications by constructors") {
+    val l = Variable.fresh("l", T(listID)(IntegerType()))
+    val cons = ADT(consID, Seq(IntegerType()), Seq(x, ADT(nilID, Seq(IntegerType()), Seq())))
+    assert(simplifyByConstructors(UMinus(IntegerLiteral(-2))) == IntegerLiteral(2))
+    assert(simplifyByConstructors(ADTSelector(cons, head)) == x)
+    assert(simplifyByConstructors(IsConstructor(cons, consID)) == isCons(cons, consID))
+    assert(simplifyByConstructors(Implies(BooleanLiteral(false), b)) == BooleanLiteral(true))
+    assert(simplifyByConstructors(Plus(IntegerLiteral(0), x)) == x)
+    assert(simplifyByConstructors(Minus(x, IntegerLiteral(0))) == x)
+    assert(simplifyByConstructors(Times(IntegerLiteral(1), x)) == x)
+    val y = ValDef.fresh("y", IntegerType())
+    assert(simplifyByConstructors(Application(Lambda(Seq(y), y.toVariable), Seq(x))) == x)
+    assert(simplifyByConstructors(ADTSelector(l, head)) == ADTSelector(l, head))
+  }
+
+  test("Applications of assumed lambdas and tuple selections") {
+    val y = ValDef.fresh("y", IntegerType())
+    assert(application(Assume(b, Lambda(Seq(y), y.toVariable)), Seq(x)) == Assume(b, x))
+    assert(tupleSelect(Tuple(Seq(x, b)), 2, 2) == b)
+    assert(tupleSelect(x, 1, 1) == x)
+    intercept[RuntimeException](tupleSelect(x, 2, true))
+  }
+
+  test("Inlining uninterpreted calls") {
+    val uid = FreshIdentifier("u")
+    val y = ValDef.fresh("y", IntegerType())
+    val call = UninterpretedCall(uid, Seq(), Seq(x), IntegerType())
+    val inlined = inlineUninterpreted(Plus(call, IntegerLiteral(1)),
+      Map((uid, Seq()) -> Lambda(Seq(y), Times(y.toVariable, IntegerLiteral(2)))))
+    inlined match {
+      case Plus(Let(vd, `x`, Times(v, IntegerLiteral(two))), IntegerLiteral(one)) =>
+        assert(v == vd.toVariable && two == 2 && one == 1)
+      case e => fail(s"Unexpected inlining $e")
+    }
+    assert(inlineUninterpreted(call, Map.empty) == call)
+  }
+
+  test("Explanations of typing errors") {
+    val badCall = FunctionInvocation(fid, Seq(), Seq(BooleanLiteral(true)))
+    assert(explainTyping(badCall).contains("because inc was instantiated with"))
+    val unknownCall = FunctionInvocation(FreshIdentifier("unknown"), Seq(), Seq(x))
+    assert(explainTyping(unknownCall).contains("is of type"))
+    val badCons = ADT(consID, Seq(IntegerType()), Seq(BooleanLiteral(true), ADT(nilID, Seq(IntegerType()), Seq())))
+    assert(explainTyping(badCons).contains("because Cons was instantiated with"))
+    val unknownCons = ADT(FreshIdentifier("Unknown"), Seq(), Seq())
+    assert(explainTyping(unknownCons).contains("is of type"))
+    assert(explainTyping(Plus(x, b)).contains("is of type"))
+  }
+
+  test("Ground simplifications") {
+    val reporter = new TestSilentReporter
+    given ctx: Context = Context(reporter, new utils.InterruptManager(reporter), Options.empty)
+    given sem: symbols.Semantics = InoxProgram(symbols).getSemantics.asInstanceOf[symbols.Semantics]
+    val e = Plus(FunctionInvocation(badId, Seq(), Seq(IntegerLiteral(0))), x)
+    assert(simplifyGround(e, reportErrors = true) == e)
+    assert(simplifyGround(Plus(FunctionInvocation(fid, Seq(), Seq(IntegerLiteral(1))), x)) == Plus(IntegerLiteral(2), x))
+  }
+
+  test("A quantifier isn't lifted out of the premise of an implication") {
+    val (vx, vy) = (ValDef.fresh("x", IntegerType()), ValDef.fresh("y", IntegerType()))
+    // `forall x. (forall y. y == x) ==> false` holds, and `forall x, y. y != x` doesn't
+    val premise = Forall(Seq(vy), Equals(vy.toVariable, vx.toVariable))
+    assert(simpForall(Seq(vx), Implies(premise, BooleanLiteral(false))) ==
+      Forall(Seq(vx), Not(premise)))
+    // a quantifier is lifted out of the conclusion
+    val conclusion = Forall(Seq(vy), GreaterThan(vy.toVariable, vx.toVariable))
+    simpForall(Seq(vx), Implies(b, conclusion)) match {
+      case Forall(params, Implies(`b`, _)) => assert(params.size == 2)
+      case other => fail(s"unexpected $other")
+    }
+  }
+
+  test("A quantifier over a type that may be empty isn't lifted out of a conjunction") {
+    val vx = ValDef.fresh("x", IntegerType())
+    val positive = GreaterThan(vx.toVariable, IntegerLiteral(0))
+    // when T is empty, `forall x. (forall z: T. false) && x > 0` doesn't hold, and `forall z: T. false` does
+    val vz = ValDef.fresh("z", TypeParameter.fresh("T"))
+    val empty = Forall(Seq(vz), BooleanLiteral(false))
+    assert(simpForall(Seq(vx), And(empty, positive)) == Forall(Seq(vx), And(empty, positive)))
+    // a quantifier over integers is lifted
+    val vy = ValDef.fresh("y", IntegerType())
+    simpForall(Seq(vx), And(Forall(Seq(vy), GreaterThan(vy.toVariable, vx.toVariable)), positive)) match {
+      case Forall(params, _: And) => assert(params.size == 2)
+      case other => fail(s"unexpected $other")
+    }
+  }
+
+  test("Assumptions are only lifted from where they are evaluated") {
+    import solvers.PurityOptions
+    val vx = ValDef.fresh("x", IntegerType())
+    val lambda = Lambda(Seq(vx), Assume(b, vx.toVariable))
+    // a lambda may not be applied
+    assert(liftAssumptions(lambda)(using PurityOptions.unchecked) == (Seq(), lambda))
+    assert(liftAssumptions(lambda)(using PurityOptions.assumeChecked) == (Seq(b), Lambda(Seq(vx), vx.toVariable)))
+    // nothing was checked of the body of a lambda whose parameter type may be empty
+    val vr = ValDef.fresh("r", RefinementType(vx, BooleanLiteral(false)))
+    val refined = Lambda(Seq(vr), Assume(b, vr.toVariable))
+    assert(liftAssumptions(refined)(using PurityOptions.assumeChecked) == (Seq(), refined))
+    // a quantifier evaluates its body, unless its type is empty
+    val positive = GreaterThan(vx.toVariable, IntegerLiteral(0))
+    assert(liftAssumptions(Forall(Seq(vx), Assume(b, positive)))(using PurityOptions.unchecked) == (Seq(b), Forall(Seq(vx), positive)))
+    val vz = ValDef.fresh("z", TypeParameter.fresh("T"))
+    val vacuous = Forall(Seq(vz), Assume(b, BooleanLiteral(true)))
+    assert(liftAssumptions(vacuous)(using PurityOptions.unchecked) == (Seq(), vacuous))
+    // a conditional evaluates the assumption of a branch when its condition holds
+    val c = Variable.fresh("c", BooleanType())
+    val (lifted, rest) = liftAssumptions(IfExpr(c, Assume(b, x), x))(using PurityOptions.unchecked)
+    assert(lifted == Seq(Implies(c, b)) && rest == IfExpr(c, x, x))
+  }
+}

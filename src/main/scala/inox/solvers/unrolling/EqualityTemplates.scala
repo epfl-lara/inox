@@ -6,7 +6,8 @@ package unrolling
 
 import utils._
 
-import scala.collection.mutable.{Set => MutableSet, Map => MutableMap}
+import scala.collection.immutable.VectorMap
+import scala.collection.mutable.{Map => MutableMap}
 
 /** Incrementally unfolds equality relations between types for which the
   * SMT notion of equality is not relevant.
@@ -14,81 +15,77 @@ import scala.collection.mutable.{Set => MutableSet, Map => MutableMap}
   * @see [[ast.Definitions.ADTSort.equality]] for such a case of equality
   */
 trait EqualityTemplates { self: Templates =>
-  import context._
+  import context.{given, _}
   import program._
   import program.trees._
-  import program.symbols._
+  import program.symbols.{given, _}
 
   import equalityManager._
 
-  private val checking: MutableSet[TypedADTSort] = MutableSet.empty
-  private val unrollCache: MutableMap[Type, Boolean] = MutableMap.empty
+  /** The caches of the equality templates, which push and pop leave as they are. Each one maps its
+    * key to a value that only depends on the key and the program, or to a fresh symbol that stands
+    * for the same thing wherever it is used (see [[functionCaches]]).
+    *
+    * The equality symbols are among them: the cached templates, of equalities and of functions,
+    * mention the symbols of the types they compare, so a pop can't give a type a new one. */
+  private object equalityCaches {
+    /** Whether the equality of each type is unrolled (see [[unrollEquality]]). */
+    val unroll: MutableMap[Type, Boolean] = MutableMap.empty
+    /** The equality symbol of each type (see [[equalitySymbol]]). */
+    val symbols: MutableMap[Type, (Variable, Encoded)] = MutableMap.empty
+    /** The template of the equality of each type (see [[EqualityTemplate]]). */
+    val templates: MutableMap[Type, EqualityTemplate] = MutableMap.empty
+    /** The negation of each blocker of equalities (see [[equalityManager.satisfactionAssumptions]]). */
+    val negations: MutableMap[Encoded, Encoded] = MutableMap.empty
+  }
 
-  def unrollEquality(tpe: Type): Boolean = unrollCache.getOrElse(tpe, {
-    val res = tpe match {
-      case adt: ADTType =>
-        val sort = adt.getSort
-        sort.hasEquality || (!checking(sort) && {
-          checking += sort
-          sort.constructors.exists(c => c.fields.exists(vd => unrollEquality(vd.getType)))
-        })
+  /** Whether the equality of `tpe` is unrolled (see [[ast.TypeOps.unrollEquality]]). The equality
+    * clauses between lambdas compare their closures with `registeredEquality` (see [[LambdaTemplates]]). */
+  def unrollEquality(tpe: Type): Boolean =
+    equalityCaches.unroll.getOrElseUpdate(tpe, symbols.unrollEquality(tpe))
 
-      case BooleanType() | UnitType() | CharType() | IntegerType() |
-           RealType() | StringType() | (_: BVType) | (_: TypeParameter) => false
-
-      case NAryType(tpes, _) => tpes.exists(unrollEquality)
-    }
-
-    unrollCache(tpe) = res
-    res
+  private lazy val hasCustomEqualities: Boolean = sorts.values.exists(_.flags.exists {
+    case HasADTEquality(_) => true
+    case _ => false
   })
 
+  /** Whether `tpe` contains a set, bag or map whose elements (or keys) require equality unrolling.
+    *
+    * The solvers compare these elements structurally (e.g. membership in an SMT set), which
+    * disagrees with the custom equality. We therefore reject such types instead of producing
+    * spurious counterexamples or proofs.
+    */
+  def unsupportedContainer(tpe: Type): Boolean = hasCustomEqualities && typeOps.exists {
+    case SetType(base) => unrollEquality(base)
+    case BagType(base) => unrollEquality(base)
+    case MapType(from, _) => unrollEquality(from)
+    case _ => false
+  } (tpe)
+
   def equalitySymbol(tpe: Type): (Variable, Encoded) = {
-    typeSymbols.cached(tpe) {
+    equalityCaches.symbols.getOrElseUpdate(tpe, {
       val v = Variable.fresh("eq" + tpe, FunctionType(Seq(tpe, tpe), BooleanType()))
       v -> encodeSymbol(v)
-    }
+    })
   }
 
-  private[unrolling] def mkEqualities(
-    blocker: Encoded,
-    tpe: Type,
-    e1: Encoded,
-    e2: Encoded,
-    register: Boolean = true
-  ): (Encoded, Clauses) = {
-    if (!unrollEquality(tpe)) (mkEquals(e1, e2), Seq())
-    else if (register) (registerEquality(blocker, tpe, e1, e2), Seq())
-    else {
-      val app = mkApp(equalitySymbol(tpe)._2, FunctionType(Seq(tpe, tpe), BooleanType()), Seq(e1, e2))
-      (app, Seq(mkImplies(mkAnd(blocker, mkEquals(e1, e2)), app)))
-    }
-  }
+  /** The equality of `e1` and `e2` at `tpe`, which is unrolled under `blocker` when `tpe` has an
+    * equality symbol (see [[guardedEquality]] for one that isn't). */
+  private[unrolling] def registeredEquality(blocker: Encoded, tpe: Type, e1: Encoded, e2: Encoded): Encoded =
+    if (unrollEquality(tpe)) registerEquality(blocker, tpe, e1, e2) else mkEquals(e1, e2)
 
   class EqualityTemplate private(val tpe: Type, val contents: TemplateContents) extends Template {
-    def instantiate(aVar: Encoded, e1: Encoded, e2: Encoded): Clauses = {
-      instantiate(aVar, Seq(Left(e1), Left(e2)))
-    }
-
-    override protected def instantiate(substMap: Map[Encoded, Arg]): Clauses = {
-      val clauses = Template.instantiate(
-        contents.clauses, contents.blockers, contents.applications, contents.matchers,
-        Map.empty, substMap)
-
+    override protected def instantiate(instantiation: Instantiation): Clauses = {
       // register equalities (WILL NOT lead to any [[instantiate]] calls)
-      val substituter = mkSubstituter(substMap.view.mapValues(_.encoded).toMap)
-      for (eq <- contents.equalities; (b, eqs) = eq; bp = substituter(b); equality <- eqs) {
-        registerEquality(bp, equality.substitute(substituter))
-      }
-
-      clauses
+      instantiation.clauses(onEquality = { (bp, equality) =>
+        registerEquality(bp, equality)
+        Seq.empty
+      })
     }
   }
 
   object EqualityTemplate {
-    private val cache: MutableMap[Type, EqualityTemplate] = MutableMap.empty
-
-    def apply(tpe: Type): EqualityTemplate = cache.getOrElse(tpe, {
+    def apply(tpe: Type): EqualityTemplate = equalityCaches.templates.getOrElse(tpe, {
       val (f, fT) = equalitySymbol(tpe)
       val args @ Seq(e1, e2) = Seq("e1", "e2").map(s => Variable.fresh(s, tpe))
       val argsT = args.map(encodeSymbol)
@@ -96,7 +93,7 @@ trait EqualityTemplates { self: Templates =>
       val pathVar = Variable.fresh("b", BooleanType(), true)
       val pathVarT = encodeSymbol(pathVar)
 
-      val tmplClauses = mkClauses(pathVar, Equals(Application(f, args), tpe match {
+      val body: Expr = tpe match {
         case adt: ADTType =>
           val sort = adt.getSort
 
@@ -113,70 +110,76 @@ trait EqualityTemplates { self: Templates =>
         case TupleType(tps) =>
           andJoin(tps.indices.map(i => Equals(TupleSelect(e1, i + 1), TupleSelect(e2, i + 1))))
 
+        case (_: SetType) | (_: BagType) | (_: MapType) =>
+          throw new Unsupported(s"Equality on ${tpe.asString} relies on a custom equality inside a set, bag or map")
+
         case _ => throw new InternalSolverError(s"Why does $tpe require equality unrolling!?")
-      }), (args zip argsT).toMap + (f -> fT) + (pathVar -> encodeSymbol(pathVar)))
+      }
+      val bindings = (args zip argsT).toMap + (f -> fT) + (pathVar -> pathVarT)
+      val tmplClauses = mkClauses0(pathVar, Equals(Application(f, args), body), bindings)
 
       val (contents, _) = Template.contents(
         pathVar -> pathVarT, args zip argsT, tmplClauses,
-        substMap = Map(f -> fT), optApp = Some(fT -> FunctionType(Seq(tpe, tpe), BooleanType()))
+        substMap = Map(f -> fT), optApp = Some(fT -> FunctionType(Seq(tpe, tpe), BooleanType())),
+        source = Some((Some(Application(f, args)), body))
       )
 
       val res = new EqualityTemplate(tpe, contents)
-      cache(tpe) = res
+      equalityCaches.templates(tpe) = res
       res
     })
   }
 
   def instantiateEquality(blocker: Encoded, equality: Equality): Clauses = {
-    val Equality(tpe, e1, e2) = equality
+    val Equality(tpe, e1, e2, defined) = equality
     val clauses = new scala.collection.mutable.ListBuffer[Encoded]
 
-    if (!instantiated(tpe)((blocker, e1, e2))) {
-      val eqBlocker = eqBlockers.get(equality) match {
+    def instantiated: Set[(Encoded, Encoded, Encoded)] = state.get.instantiated.getOrElse(tpe, Set.empty)
+    def addInstantiated(is: (Encoded, Encoded, Encoded)*): Unit =
+      state.update(s => s.copy(instantiated = s.instantiated.updated(tpe, s.instantiated.getOrElse(tpe, Set.empty) ++ is)))
+
+    // An equality that holds under `blocker` has its rules, but it is only unfolded if it isn't
+    // `defined`: the same equality that must be unfolded doesn't stop there.
+    def unfolded: Boolean = defined || state.get.eqBlockers.contains(equality)
+
+    if (!instantiated((blocker, e1, e2)) || !unfolded) {
+      val eqBlocker = state.get.eqBlockers.get(equality) match {
         case Some(eqBlocker) =>
           eqBlocker
 
         case None =>
           val eqBlocker = encodeSymbol(Variable.fresh("q", BooleanType(), true))
-          eqBlockers += equality -> eqBlocker
+          state.update(s => s.copy(eqBlockers = s.eqBlockers.updated(equality, eqBlocker)))
 
-          clauses ++= EqualityTemplate(tpe).instantiate(eqBlocker, e1, e2)
+          // an equality that its template defines only needs the rules of its symbol
+          if (!defined) clauses ++= Rule.Unfold(EqualityTemplate(tpe), eqBlocker, Seq(Left(e1), Left(e2)), None).clauses
 
-          val (_, f) = equalitySymbol(tpe)
-          val ft = FunctionType(Seq(tpe, tpe), BooleanType())
-
-          // congruence is transitive
-          for ((tb, te1, te2) <- instantiated(tpe); cond = mkAnd(eqBlocker, tb)) {
+          // the equalities instantiated so far that chain with this one
+          for ((tb, te1, te2) <- instantiated; cond = mkAnd(eqBlocker, tb)) {
             if (e2 == te1) {
-              clauses += mkImplies(
-                mkAnd(cond, mkApp(f, ft, Seq(e1, e2)), mkApp(f, ft, Seq(e2, te2))),
-                mkApp(f, ft, Seq(e1, te2))
-              )
-
-              instantiated += tpe -> (instantiated(tpe) + ((cond, e1, te2)))
+              clauses ++= Rule.Transitivity(tpe, cond, e1, e2, te2).clauses
+              addInstantiated((cond, e1, te2))
             }
 
             if (te2 == e1) {
-              clauses += mkImplies(
-                mkAnd(cond, mkApp(f, ft, Seq(te1, te2)), mkApp(f, ft, Seq(te2, e2))),
-                mkApp(f, ft, Seq(te1, e2))
-              )
-
-              instantiated += tpe -> (instantiated(tpe) + ((cond, te1, e2)))
+              clauses ++= Rule.Transitivity(tpe, cond, te1, te2, e2).clauses
+              addInstantiated((cond, te1, e2))
             }
           }
 
-          // congruence is commutative
-          clauses += mkImplies(eqBlocker, mkEquals(mkApp(f, ft, Seq(e1, e2)), mkApp(f, ft, Seq(e2, e1))))
-          instantiated += tpe -> (instantiated(tpe) + ((eqBlocker, e1, e2)) + ((eqBlocker, e2, e1)))
+          clauses ++= Rule.Symmetry(tpe, eqBlocker, e1, e2).clauses
+          addInstantiated((eqBlocker, e1, e2), (eqBlocker, e2, e1))
 
-          clauses += mkImplies(mkEquals(e1, e2), mkApp(f, ft, Seq(e1, e2)))
+          clauses ++= Rule.Reflexivity(tpe, e1, e2, None).clauses
+
+          // the equality can now hold of distinct terms, which the congruences of calls wait for
+          constrainEquality(tpe)
           eqBlocker
       }
 
       if (eqBlocker != blocker) {
         registerImplication(blocker, eqBlocker)
-        clauses += mkImplies(blocker, eqBlocker)
+        clauses ++= enables(blocker, eqBlocker)
       }
 
       reporter.debug("Unrolling equality behind " + equality + " (" + clauses.size + ")")
@@ -194,53 +197,48 @@ trait EqualityTemplates { self: Templates =>
 
   def registerEquality(blocker: Encoded, equality: Equality): Encoded = {
     val tpe = equality.tpe
-    val gen = nextGeneration(currentGeneration)
-    val notBlocker = mkNot(blocker)
-
-    equalityInfos.get(blocker) match {
-      case Some((exGen, origGen, _, exEqs)) =>
-        val minGen = gen min exGen
-        equalityInfos += blocker -> (minGen, origGen, notBlocker, exEqs + equality)
-      case None =>
-        equalityInfos += blocker -> (gen, gen, notBlocker, Set(equality))
-    }
+    state.update(s => s.copy(equalities = s.equalities.register(blocker, nextGeneration(currentGeneration), Set(equality))))
 
     mkApp(equalitySymbol(tpe)._2, FunctionType(Seq(tpe, tpe), BooleanType()), Seq(equality.e1, equality.e2))
   }
 
+  /** The state of [[equalityManager]], which push saves and pop restores as a whole.
+    *
+    * @param equalities the equalities that each blocker guards, which are unfolded with it
+    * @param eqBlockers the blocker of each unfolded equality, under which its template is
+    *                   instantiated, in the order in which the equalities were unfolded
+    * @param instantiated the pairs of terms of each type whose equality holds under a condition,
+    *                     with that condition, which [[Rule.Transitivity]] chains */
+  private[unrolling] case class EqualityState(
+    equalities: Pending[Encoded, Equality],
+    eqBlockers: VectorMap[Equality, Encoded],
+    instantiated: Map[Type, Set[(Encoded, Encoded, Encoded)]])
+
   private[unrolling] object equalityManager extends Manager {
-    private[EqualityTemplates] val eqBlockers = new IncrementalMap[Equality, Encoded]()
-    private[EqualityTemplates] val typeSymbols = new IncrementalMap[Type, (Variable, Encoded)]
-    private[EqualityTemplates] val equalityInfos = new IncrementalMap[Encoded, (Int, Int, Encoded, Set[Equality])]
-    private[EqualityTemplates] val instantiated = new IncrementalMap[Type, Set[(Encoded, Encoded, Encoded)]].withDefaultValue(Set.empty)
+    private[EqualityTemplates] val state = new Snapshots(EqualityState(Pending.empty, VectorMap.empty, Map.empty))
 
-    val incrementals: Seq[IncrementalState] = Seq(eqBlockers, typeSymbols, equalityInfos, instantiated)
+    val incrementals: Seq[IncrementalState] = Seq(state)
 
-    def unrollGeneration: Option[Int] =
-      if (equalityInfos.isEmpty) None
-      else Some(equalityInfos.values.map(_._1).min)
+    def unrollGeneration: Option[Int] = state.get.equalities.generation
 
-    def satisfactionAssumptions: Seq[Encoded] = equalityInfos.map(_._2._3).toSeq
+    def satisfactionAssumptions: Seq[Encoded] =
+      state.get.equalities.keys.toSeq.map(b => equalityCaches.negations.getOrElseUpdate(b, mkNot(b)))
     def refutationAssumptions: Seq[Encoded] = Seq.empty
 
-    def promoteBlocker(b: Encoded): Boolean = {
-      if (equalityInfos contains b) {
-        val (_, origGen, notB, eqs) = equalityInfos(b)
-        equalityInfos += b -> (currentGeneration, origGen, notB, eqs)
+    def promoteBlocker(b: Encoded): Boolean = state.get.equalities.promote(b) match {
+      case Some(equalities) =>
+        state.update(_.copy(equalities = equalities))
         true
-      } else {
+      case None =>
         false
-      }
     }
 
-    def unroll: Clauses = if (equalityInfos.isEmpty) Seq.empty else {
+    def unroll: Clauses = if (state.get.equalities.isEmpty) Seq.empty else {
       val newClauses = new scala.collection.mutable.ListBuffer[Encoded]
 
-      val eqBlockers = equalityInfos.filter(_._2._1 <= currentGeneration).toSeq.map(_._1)
-      val newEqInfos = eqBlockers.flatMap(id => equalityInfos.get(id).map(id -> _))
-      equalityInfos --= eqBlockers
-
-      for ((blocker, (gen, _, _, eqs)) <- newEqInfos; e <- eqs) {
+      val (due, rest) = state.get.equalities.dequeue
+      state.update(_.copy(equalities = rest))
+      for ((blocker, _, eqs) <- due; e <- eqs) {
         newClauses ++= instantiateEquality(blocker, e)
       }
 

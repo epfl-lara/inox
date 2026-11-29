@@ -22,7 +22,7 @@ trait ExpressionParsers { self: Parsers =>
     }
 
     lazy val selectableExpr: Parser[Expression] = withApplication {
-      holeExpr | literalExpr | withTypeApplication(variableExpr) | literalSetLikeExpr | tupleOrParensExpr
+      withTypeApplication(holeExpr) | literalExpr | withTypeApplication(variableExpr) | literalSetLikeExpr | tupleOrParensExpr
     }
 
     def withTypeAnnotation(exprParser: Parser[Expression]): Parser[Expression] = {
@@ -157,6 +157,7 @@ trait ExpressionParsers { self: Parsers =>
       case DecimalLit(w, t, r) => DecimalLiteral(w, t, r)
       case CharLit(c) => CharLiteral(c)
       case Embedded(e : trees.Expr) => EmbeddedExpr(e)
+      case Embedded(v @ (_: Boolean | _: Int | _: BigInt | _: Char | _: String | _: Unit)) => EmbeddedValue(v)
     }) ^^ (Literal(_)))
 
     lazy val variableExpr: Parser[Expression] = identifier ^^ (Variable(_))
@@ -247,7 +248,6 @@ trait ExpressionParsers { self: Parsers =>
       case lexical.Quantifier("forall") => Forall
       case lexical.Quantifier("exists") => Exists
       case lexical.Quantifier("lambda") => Lambda
-      case lexical.Quantifier("choose") => Choose
     })
 
     lazy val valDef: Parser[(Identifier, Option[Type])] = for {

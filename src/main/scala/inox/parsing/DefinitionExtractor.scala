@@ -6,7 +6,7 @@ package parsing
 trait DefinitionExtractors { self: Extractors =>
 
   trait DefinitionExtractor { self0: Extractor =>
-
+    import symbols.given
     import DefinitionIR._
 
     def extract(fd: trees.FunDef, template: FunDef): Option[Match] = extract(
@@ -26,6 +26,6 @@ trait DefinitionExtractors { self: Extractors =>
           toIdObls(cons.fields.map(_.id) -> fields.map(_._1)),
           toTypeObls(cons.fields.map(_.getType) -> fields.map(_._2))
         )
-      } : _*))
+      }*))
   }
 }

@@ -9,8 +9,8 @@ import scala.util.DynamicVariable
 import scala.collection.mutable.{Map => MutableMap, Set => MutableSet}
 
 trait SimplifierWithCNFPath extends SimplifierWithPC { self =>
-  import trees._
-  import symbols._
+  import trees.{given, _}
+  import symbols.{given, _}
   import exprOps.{trees => _, _}
   import dsl._
 
@@ -25,18 +25,25 @@ trait SimplifierWithCNFPath extends SimplifierWithPC { self =>
     override def in(that: SimplifierWithPC {
       val trees: self.trees.type
       val symbols: self.symbols.type
-    }): that.Env = {
-      val thatCnf = that.asInstanceOf[SimplifierWithCNFPath {
-        val trees: self.trees.type
-        val symbols: self.symbols.type
-      }]
-      new thatCnf.CNFPath(
-        exprSubst.clone,
-        boolSubst,
-        conditions,
-        cnfCache.clone,
-        simpCache.clone
-      ).asInstanceOf[that.Env]
+    }): that.Env = that match {
+      case thatCnf: SimplifierWithCNFPath =>
+        val cnf = thatCnf.asInstanceOf[SimplifierWithCNFPath {
+          val trees: self.trees.type
+          val symbols: self.symbols.type
+        }]
+        new cnf.CNFPath(
+          exprSubst.clone,
+          boolSubst,
+          conditions,
+          cnfCache.clone,
+          simpCache.clone
+        ).asInstanceOf[that.Env]
+
+      case _ =>
+        // Other simplifiers (such as the unchecked simplifier used for purity checks)
+        // have their own kind of path, which we rebuild from our bindings and conditions.
+        val bindings = exprSubst.toSeq.map { case (v, e) => v.toVal -> e } ++ boolSubst.toSeq.map { case (v, e) => v.toVal -> e }
+        that.initEnv.withBindings(bindings).withConds(conditions)
     }
 
     def subsumes(that: CNFPath): Boolean =
@@ -49,12 +56,12 @@ trait SimplifierWithCNFPath extends SimplifierWithPC { self =>
     }
 
     def implies(e: Expr) = {
-      val TopLevelOrs(es) = unexpandLets(e)
+      val TopLevelOrs(es) = unexpandLets(e): @unchecked
       conditions contains orJoin(es.distinct.sortBy(_.hashCode))
     }
 
     override def expand(e: Expr): Expr = e match {
-      case v: Variable => (exprSubst getB v) orElse (boolSubst get v) match {
+      case v: Variable => (exprSubst `getB` v) orElse (boolSubst get v) match {
         case Some(v2: Variable) => expand(v2)
         case Some(e2 @ (_: ADT | _: Tuple)) => e2
         case _ => e
@@ -89,6 +96,7 @@ trait SimplifierWithCNFPath extends SimplifierWithPC { self =>
       res
     })
 
+    // a simplification under these paths is not recorded
     private def simplify(e: Expr): Expr = self.simplify(e, this)._1
 
     private def simplifyClauses(e: Expr): Expr = andJoin(getClauses(e).toSeq.sortBy(_.hashCode))
@@ -98,14 +106,14 @@ trait SimplifierWithCNFPath extends SimplifierWithPC { self =>
       val expr = andJoin(newE +: preds)
       val res = simpCache.getOrElse(expr, {
         val clauseSet: MutableSet[Expr] = MutableSet.empty
-        for (cl <- cnf(expr); TopLevelOrs(es) <- cnf(replaceFromSymbols(boolSubst, simplify(cl)))) {
+        for (cl <- cnf(expr); case TopLevelOrs(es) <- cnf(replaceFromSymbols(boolSubst, simplify(cl)))) {
           clauseSet += orJoin(es.distinct.sortBy(_.hashCode))
         }
 
         var changed = true
         while (changed) {
           changed = false
-          for (cls @ TopLevelOrs(es) <- clauseSet) {
+          for (case cls @ TopLevelOrs(es) <- clauseSet) {
             val eSet = es.toSet
             if (
               cls == BooleanLiteral(true) ||
@@ -181,14 +189,14 @@ trait SimplifierWithCNFPath extends SimplifierWithPC { self =>
     )
 
     override def negate =
-      new CNFPath(exprSubst, boolSubst, Set(), cnfCache, simpCache) withCond not(and(conditions.toSeq: _*))
+      new CNFPath(exprSubst, boolSubst, Set(), cnfCache, simpCache) `withCond` not(and(conditions.toSeq*))
 
-    def asString(implicit opts: PrinterOptions): String = andJoin(conditions.toSeq.sortBy(_.hashCode)).asString
+    def asString(using PrinterOptions): String = andJoin(conditions.toSeq.sortBy(_.hashCode)).asString
 
-    override def toString = asString(PrinterOptions(symbols = Some(symbols)))
+    override def toString = asString(using PrinterOptions(symbols = Some(symbols)))
   }
 
-  implicit object CNFPath extends PathProvider[CNFPath] {
+  object CNFPath extends PathProvider[CNFPath] {
     def empty = new CNFPath(new Bijection[Variable, Expr], Map.empty, Set.empty, MutableMap.empty, MutableMap.empty)
   }
 
@@ -203,13 +211,14 @@ trait SimplifierWithCNFPath extends SimplifierWithPC { self =>
       val subst: MutableMap[ValDef, ValDef] = MutableMap.empty
       val bindings: MutableMap[ValDef, Expr] = MutableMap.empty
 
-      val transformer = new SelfTreeTransformer {
+      val transformer = new ConcreteSelfTreeTransformer {
         private var localCounter = 0
         override def transform(vd: ValDef): ValDef = subst.getOrElse(vd, {
           path.exprSubst.getB(vd.toVariable).orElse(path.boolSubst.get(vd.toVariable)) match {
             case Some(expr) =>
               localCounter = localCounter + 1
-              val newVd = vd.copy(id = new Identifier("x", localCounter, localCounter))
+              val newVd = vd.copy(id = FreshIdentifier.canonical(localCounter))
+              subst(vd) = newVd
               bindings(newVd) = transform(expr)
               newVd
             case None => vd
@@ -223,22 +232,23 @@ trait SimplifierWithCNFPath extends SimplifierWithPC { self =>
       (newExpr, newConds, bindings.toMap, mapping)
     }
 
-    private def applySubst(subst: Map[ValDef, ValDef], expr: Expr): Expr = new SelfTreeTransformer {
+    private def applySubst(subst: Map[ValDef, ValDef], expr: Expr): Expr = new ConcreteSelfTreeTransformer {
       override def transform(vd: ValDef): ValDef = subst.getOrElse(vd, vd)
     }.transform(expr)
 
     def cached(e: Expr, path: CNFPath)(body: => (Expr, Boolean)): (Expr, Boolean) = {
       val (normalized, conds, bindings, subst) = normalize(e, path)
 
+      // A result simplified under some conditions remains valid under more conditions
+      // (but not under fewer), and only when the normalized variables have the same definitions.
       cache.get(normalized)
         .filter { case (cConds, cBindings, _, _) =>
-          (conds subsetOf cConds) &&
-          bindings.forall { case (k, v) => cBindings.get(k) == Some(v) }
+          (cConds subsetOf conds) && cBindings == bindings
         }
         .map { case (_, _, re, pe) => (applySubst(subst.map(_.swap), re), pe) }
         .getOrElse {
           val (re, pe) = body
-          cache(e) = (conds, bindings, applySubst(subst, re), pe)
+          cache(normalized) = (conds, bindings, applySubst(subst, re), pe)
           (re, pe)
         }
     }

@@ -5,9 +5,9 @@ import org.scalatest.funsuite.AnyFunSuite
 
 class QuantifierParserSuite extends AnyFunSuite {
 
-  import inox.trees._
-  import interpolator._
-  implicit val symbols = NoSymbols
+  import inox.trees.{given, _}
+  import interpolator.{given, _}
+  given Symbols = NoSymbols
 
   test("Parsing forall.") {
 
@@ -94,33 +94,6 @@ class QuantifierParserSuite extends AnyFunSuite {
           expr
         }
       }
-    }
-  }
-
-  test("Parsing choose.") {
-
-    e"choose x. x > 2" match {
-      case Choose(ValDef(id, IntegerType(), _), expr) =>
-        assertResult(GreaterThan(Variable(id, IntegerType(), Seq()), IntegerLiteral(2))) {
-          expr
-        }
-      case e => fail("Unexpected shape: " + e)
-    }
-
-    e"choose x: BigInt. false ==> true" match {
-      case Choose(ValDef(id, IntegerType(), _), expr) =>
-        assertResult(Implies(BooleanLiteral(false), BooleanLiteral(true))) {
-          expr
-        }
-      case e => fail("Unexpected shape: " + e)
-    }
-
-    e"4 + choose x: BigInt. false ==> true" match {
-      case Plus(IntegerLiteral(_), Choose(ValDef(id, IntegerType(), _), expr)) =>
-        assertResult(Implies(BooleanLiteral(false), BooleanLiteral(true))) {
-          expr
-        }
-      case e => fail("Unexpected shape: " + e)
     }
   }
 

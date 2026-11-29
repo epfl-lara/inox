@@ -5,6 +5,7 @@ package solvers
 package smtlib
 
 import utils._
+import utils.CaseSplit.*
 
 import _root_.smtlib.common._
 import _root_.smtlib.printer.{ RecursivePrinter => SMTPrinter }
@@ -19,22 +20,24 @@ import _root_.smtlib.trees.Terms.{
   Let => SMTLet,
   _
 }
-import _root_.smtlib.trees.CommandsResponses._
+import _root_.smtlib.trees.CommandsResponses.{Error => SMTError, _}
 import _root_.smtlib.theories.{Constructors => SmtLibConstructors, _}
-import _root_.smtlib.theories.experimental._
 import _root_.smtlib.Interpreter
 
 import scala.collection.BitSet
 import scala.collection.mutable.{Map => MutableMap}
 
 trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
-  lazy val trees: program.trees.type = program.trees
-  lazy val symbols: program.symbols.type = program.symbols
+  // The only values that can be assigned to `trees` and `symbols` are `program.trees` and `program.symbols` respectively,
+  // but that has to be done in a concrete class explicitly overriding `trees` and `symbols`.
+  // Otherwise, we can run into initialization issue.
+  val trees: program.trees.type
+  val symbols: program.symbols.type
 
-  import context._
+  import context.{given, _}
   import program._
-  import program.trees._
-  import program.symbols._
+  import trees._
+  import symbols.{given, _}
 
   def targetName: String
 
@@ -42,38 +45,64 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
 
   protected val interpreter: Interpreter
 
-  protected implicit val semantics: program.Semantics
+  /** Emits the commands that set the solver up, again after each reset. */
+  protected def initialize(): Unit = ()
+
+  protected val semantics: program.Semantics
+  given givenSemantics: semantics.type = semantics
 
   /* Interruptible interface */
-  private var aborted = false
+  protected var aborted = false
+  // unlike `aborted`, never cleared by `reset`: an interrupted process doesn't go back to the pool
+  private var interrupted = false
+  private var freed = false
 
   interruptManager.registerForInterrupts(this)
 
-  def interrupt(): Unit = {
+  def interrupt(): Unit = synchronized {
     aborted = true
-    if (interpreter != null) interpreter.interrupt()
+    interrupted = true
+    // once freed, the process may already be running the queries of another solver
+    if (interpreter != null && !freed) interpreter.interrupt()
   }
+
+  /** Leaves the solver process for another solver, once this one is freed without having been
+    * interrupted, and returns whether it did. Otherwise, the process is freed. */
+  protected def recycle(): Boolean = false
 
   def free(): Unit = {
     interruptManager.unregisterForInterrupts(this)
-    interpreter.free()
+    // a second `free` must not give the process to the pool again, as two solvers would then share it
+    val (wasFreed, wasInterrupted) = synchronized {
+      val wasFreed = freed
+      freed = true
+      (wasFreed, interrupted)
+    }
+    if (!wasFreed && (wasInterrupted || !recycle())) interpreter.free()
   }
 
   /* Send a command to the solver */
-  def emit(cmd: SExpr, rawOut: Boolean = false): SExpr = {
-    interpreter.eval(cmd) match {
-      case err @ Error(msg) if !aborted && !rawOut =>
-        throw new InternalSolverError(targetName, msg)
-      case res =>
-        res
-    }
-  }
+  def emit(cmd: SExpr, rawOut: Boolean = false): SExpr = interpreter match {
+    // the command's answer is read with that of the next command that isn't sent this way, and
+    // an error is reported there
+    case pipelined: PipelinedInterpreter if !rawOut && pipelined.pipelines(cmd) =>
+      pipelined.send(cmd)
+      Success
 
-  def parseSuccess() = {
-    val res = interpreter.parser.parseGenResponse
-    if (res != Success) {
-      reporter.warning("Unnexpected result from " + targetName + ": " + res + " expected success")
-    }
+    case _ =>
+      val res = interpreter.eval(cmd)
+      val pendingError = interpreter match {
+        case pipelined: PipelinedInterpreter => pipelined.pendingError()
+        case _ => None
+      }
+      (pendingError, res) match {
+        case (Some(msg), _) if !aborted && !rawOut =>
+          throw new InternalSolverError(targetName, msg)
+        case (_, SMTError(msg)) if !aborted && !rawOut =>
+          throw new InternalSolverError(targetName, msg)
+        case _ =>
+          res
+      }
   }
 
   /*
@@ -94,12 +123,21 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
 
   protected val adtManager = new ADTManager
 
-  protected def id2sym(id: Identifier): SSymbol = {
-    SSymbol(id.uniqueNameDelimited("!")
+  // The symbols are numbered by the target rather than with the identifiers' global ids
+  private val ownSymbolNames = new SymbolNames
+
+  /** The names of the symbols of identifiers, which a target may share with another so that a
+    * name stands for the same identifier in both. */
+  protected def symbolNames: SymbolNames = ownSymbolNames
+
+  /** The part of the symbols of `id` before their number */
+  protected def symbolBase(id: Identifier): String =
+    id.name
       .replace("|", "$pipe")
       .replace(":", "$colon")
-      .replace("\\", "$backslash"))
-  }
+      .replace("\\", "$backslash")
+
+  protected def id2sym(id: Identifier): SSymbol = SSymbol(symbolNames(id, symbolBase(id)))
 
   protected def freshSym(id: Identifier): SSymbol = freshSym(id.name)
   protected def freshSym(name: String): SSymbol = id2sym(FreshIdentifier(name))
@@ -112,14 +150,22 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
   protected val sorts         = new IncrementalBijection[Type, Sort]
   protected val functions     = new IncrementalBijection[TypedFunDef, SSymbol]
   protected val lambdas       = new IncrementalBijection[FunctionType, SSymbol]
+  protected val predicates    = new IncrementalBijection[Variable, SSymbol]
+  protected val predicateCalls= new IncrementalBijection[Expr, SSymbol]
+  protected val firstOrderFunctions = new IncrementalBijection[Identifier, SSymbol]
+
+  def registerPredicate(v: Variable): Unit = {
+    val s = id2sym(v.id)
+    predicates += v -> s
+  }
 
   /* Helper functions */
 
   protected def quantifiedTerm(quantifier: (SortedVar, Seq[SortedVar], Term) => Term,
                                vars: Seq[ValDef],
                                body: Expr)
-                              (implicit bindings: Map[Identifier, Term]): Term = {
-    if (vars.isEmpty) toSMT(body)(Map())
+                              (using bindings: Map[Identifier, Term]): Term = {
+    if (vars.isEmpty) toSMT(body)(using Map())
     else {
       val sortedVars = vars map { vd =>
         SortedVar(id2sym(vd.id), declareSort(vd.getType))
@@ -127,33 +173,33 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
       quantifier(
         sortedVars.head,
         sortedVars.tail,
-        toSMT(body)(bindings ++ vars.map { vd => vd.id -> (id2sym(vd.id): Term) }.toMap))
+        toSMT(body)(using bindings ++ vars.map { vd => vd.id -> (id2sym(vd.id): Term) }.toMap))
     }
   }
 
   // Returns a quantified term where all free variables in the body have been quantified
   protected def quantifiedTerm(quantifier: (SortedVar, Seq[SortedVar], Term) => Term, body: Expr)
-                              (implicit bindings: Map[Identifier, Term]): Term = {
+                              (using bindings: Map[Identifier, Term]): Term =
     quantifiedTerm(quantifier, exprOps.variablesOf(body).toSeq.map(_.toVal), body)
-  }
 
-  protected final def declareSort(tpe: Type): Sort = {
+  protected final def declareSort(tpe: Type): Sort =
     sorts.cachedB(tpe)(computeSort(tpe))
-  }
 
   protected def computeSort(t: Type): Sort = t match {
     case BooleanType() => Core.BoolSort()
     case IntegerType() => Ints.IntSort()
     case RealType()    => Reals.RealSort()
     case BVType(_,l)   => FixedSizeBitVectors.BitVectorSort(l)
+    case FPType(e, s)  => FloatingPoint.FloatingPointSort(e, s)
+    case RoundingMode  => FloatingPoint.RoundingModeSort()
     case CharType()    => FixedSizeBitVectors.BitVectorSort(16)
     case StringType()  => Strings.StringSort()
 
     case mt @ MapType(from, to) =>
       Sort(SMTIdentifier(SSymbol("Array")), Seq(declareSort(from), declareSort(to)))
 
-    case FunctionType(from, to) =>
-      Ints.IntSort()
+    case FunctionType(_, _) =>
+      declareSort(closureType)
 
     case tpe @ (_: ADTType | _: TupleType | _: TypeParameter | UnitType()) =>
       declareStructuralSort(tpe)
@@ -199,8 +245,12 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
   protected def declareVariable(v: Variable): SSymbol = {
     variables.cachedB(v) {
       val s = id2sym(v.id)
-      val cmd = DeclareFun(s, List(), declareSort(v.getType))
-      emit(cmd)
+      if predicates.containsA(v) then
+        () // handled by [[declarePredicate]] separately already
+      else 
+        val cmd = DeclareFun(s, List(), declareSort(v.getType))
+        emit(cmd)
+        
       s
     }
   }
@@ -221,6 +271,17 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
     }
   }
 
+  /** The type whose values stand for the values of functions. A function value is an opaque number,
+    * which the `dynLambda` of its type takes as first argument to dispatch on. */
+  protected def closureType: Type = IntegerType()
+
+  /** The number of a function value, given as a term of sort `closureType`: a value in a model, or
+    * a literal that the body of a `dynLambda` compares its first argument with. */
+  protected def closureNumber(t: Term): Option[BigInt] = t match {
+    case Num(n) => Some(n)
+    case _ => None
+  }
+
   protected def declareLambda(tpe: FunctionType): SSymbol = {
     lambdas.cachedB(tpe) {
       val id = FreshIdentifier("dynLambda")
@@ -230,6 +291,16 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
         (tpe +: tpe.from).map(declareSort),
         declareSort(tpe.to)
       ))
+      s
+    }
+  }
+
+  /** Uninterpreted calls without type parameters are first-order uninterpreted functions, which
+    * the unrolling solver introduces (see [[unrolling.Templates.mkFunction]]). */
+  protected def declareFirstOrder(id: Identifier, tpe: FunctionType): SSymbol = {
+    firstOrderFunctions.cachedB(id) {
+      val s = id2sym(id)
+      emit(DeclareFun(s, tpe.from.map(declareSort), declareSort(tpe.to)))
       s
     }
   }
@@ -246,235 +317,357 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
     case r => Reals.Neg(Reals.NumeralLit(-r))
   }
 
-  protected def toSMT(e: Expr)(implicit bindings: Map[Identifier, Term]): Term = {
-    e match {
-      case v @ Variable(id, tp, flags) =>
-        declareSort(v.getType)
-        bindings.getOrElse(id, variables.toB(v))
+  private def flattenPlus(e: Expr): Seq[Expr] = e match {
+    case Plus(lhs, rhs) => flattenPlus(lhs) ++ flattenPlus(rhs)
+    case _ => Seq(e)
+  }
 
-      case UnitLiteral() =>
-        declareSort(UnitType())
-        declareVariable(Variable.fresh("Unit", UnitType()))
+  private def flattenTimes(e: Expr): Seq[Expr] = e match {
+    case Times(lhs, rhs) => flattenTimes(lhs) ++ flattenTimes(rhs)
+    case _ => Seq(e)
+  }
 
-      case IntegerLiteral(i)     => intToTerm(i)
-      case BVLiteral(_, bits, size) => FixedSizeBitVectors.BitVectorLit(List.range(1, size + 1).map(i => bits(size + 1 - i)))
-      case FractionLiteral(n, d) => Reals.Div(realToTerm(n), realToTerm(d))
-      case CharLiteral(c)        => FixedSizeBitVectors.BitVectorLit(Hexadecimal.fromShort(c.toShort))
-      case BooleanLiteral(v)     => Core.BoolConst(v)
-      case Let(b, d, e) =>
-        val id = id2sym(b.id)
-        val value = toSMT(d)
-        val newBody = toSMT(e)(bindings + (b.id -> id))
+  /** Encodes `e` as an SMT-LIB term.
+    *
+    * The cases are split by theory into the `toSMTCore`, `toSMTMaps`, ... methods below, which
+    * are tried in order (see [[utils.CaseSplit]]). Targets can override `toSMT` itself, or a single
+    * family.
+    */
+  protected def toSMT(e: Expr)(using bindings: Map[Identifier, Term]): Term =
+    toSMTCore(e) otherwise toSMTMaps(e) otherwise toSMTArithmetic(e) otherwise toSMTBitVectors(e) otherwise
+      toSMTFloatingPoint(e) otherwise toSMTStrings(e) otherwise unsupported(e, "")
 
-        SMTLet(
-          VarBinding(id, value),
-          Seq(),
-          newBody)
+  /** Variables, literals, booleans, functions, ADTs, tuples and quantifiers. */
+  protected def toSMTCore(e: Expr)(using bindings: Map[Identifier, Term]): Term = e match {
+    case v @ Variable(id, tp, flags) =>
+      declareSort(v.getType)
+      // free variables are declared the first time they are met, which saves a traversal of
+      // each asserted expression to collect them beforehand
+      bindings.getOrElse(id, declareVariable(v))
 
-      case s @ ADTSelector(e, id) =>
-        val tpe @ ADTType(_, tps) = e.getType
-        declareSort(tpe)
-        val selector = selectors.toB(ADTCons(s.constructor.id, tps) -> s.selectorIndex)
-        FunctionApplication(selector, Seq(toSMT(e)))
+    case UnitLiteral() =>
+      declareSort(UnitType())
+      declareVariable(Variable.fresh("Unit", UnitType()))
 
-      case i @ IsConstructor(e, id) =>
-        val tpe @ ADTType(_, tps) = e.getType
-        declareSort(tpe)
-        val tester = testers.toB(ADTCons(id, tps))
-        FunctionApplication(tester, Seq(toSMT(e)))
+    case IntegerLiteral(i)     => intToTerm(i)
+    case BVLiteral(_, bits, size) => FixedSizeBitVectors.BitVectorLit(List.range(1, size + 1).map(i => bits(size + 1 - i)))
+    case FractionLiteral(n, d) => Reals.Div(realToTerm(n), realToTerm(d))
+    case CharLiteral(c)        => FixedSizeBitVectors.BitVectorLit(Hexadecimal.fromShort(c.toShort))
+    case BooleanLiteral(v)     => Core.BoolConst(v)
+    case Let(b, d, e) =>
+      val id = id2sym(b.id)
+      val value = toSMT(d)
+      val newBody = toSMT(e)(using bindings + (b.id -> id))
 
-      case adt @ ADT(id, tps, es) =>
-        declareSort(adt.getType)
-        val constructor = constructors.toB(ADTCons(id, tps.map(_.getType)))
-        if (es.isEmpty) {
-          constructor
-        } else {
-          FunctionApplication(constructor, es.map(toSMT))
-        }
+      SMTLet(
+        VarBinding(id, value),
+        Seq(),
+        newBody)
 
-      case t @ Tuple(es) =>
-        val tpe @ TupleType(tps) = t.getType
-        declareSort(tpe)
-        val constructor = constructors.toB(TupleCons(tps))
+    case s @ ADTSelector(e, id) =>
+      val tpe @ ADTType(_, tps) = e.getType: @unchecked
+      declareSort(tpe)
+      val selector = selectors.toB(ADTCons(s.constructor.id, tps) -> s.selectorIndex)
+      FunctionApplication(selector, Seq(toSMT(e)))
+
+    case i @ IsConstructor(e, id) =>
+      val tpe @ ADTType(_, tps) = e.getType: @unchecked
+      declareSort(tpe)
+      val tester = testers.toB(ADTCons(id, tps))
+      FunctionApplication(tester, Seq(toSMT(e)))
+
+    case adt @ ADT(id, tps, es) =>
+      declareSort(adt.getType)
+      val constructor = constructors.toB(ADTCons(id, tps.map(_.getType)))
+      if (es.isEmpty) {
+        constructor
+      } else {
         FunctionApplication(constructor, es.map(toSMT))
-
-      case ts @ TupleSelect(t, i) =>
-        val tpe @ TupleType(tps) = t.getType
-        declareSort(tpe)
-        val selector = selectors.toB((TupleCons(tps), i - 1))
-        FunctionApplication(selector, Seq(toSMT(t)))
-
-      case al @ MapApply(a, i) =>
-        ArraysEx.Select(toSMT(a), toSMT(i))
-
-      case al @ MapUpdated(map, k, v) =>
-        ArraysEx.Store(toSMT(map), toSMT(k), toSMT(v))
-
-      case ra @ FiniteMap(elems, default, _, _) =>
-        val s = declareSort(ra.getType)
-
-        var res: Term = FunctionApplication(
-          QualifiedIdentifier(SMTIdentifier(SSymbol("const")), Some(s)),
-          List(toSMT(default)))
-        for ((k, v) <- elems) {
-          res = ArraysEx.Store(res, toSMT(k), toSMT(v))
-        }
-
-        res
-
-      case gv @ GenericValue(tpe, n) =>
-        declareSort(tpe)
-        val constructor = constructors.toB(TypeParameterCons(tpe))
-        FunctionApplication(constructor, Seq(toSMT(IntegerLiteral(n))))
-
-      /**
-       * ===== Everything else =====
-       */
-      case ap @ Application(caller, args) =>
-        val dyn = declareLambda(caller.getType.asInstanceOf[FunctionType])
-        FunctionApplication(dyn, (caller +: args).map(toSMT))
-
-      case Not(u) => Core.Not(toSMT(u))
-
-      case UMinus(u) => u.getType match {
-        case BVType(_,_)   => FixedSizeBitVectors.Neg(toSMT(u))
-        case IntegerType() => Ints.Neg(toSMT(u))
-        case RealType()    => Reals.Neg(toSMT(u))
       }
 
-      case Equals(a, b)    => Core.Equals(toSMT(a), toSMT(b))
-      case Implies(a, b)   => Core.Implies(toSMT(a), toSMT(b))
-      case Plus(a, b)      => a.getType match {
-        case BVType(_,_)   => FixedSizeBitVectors.Add(toSMT(a), toSMT(b))
-        case IntegerType() => Ints.Add(toSMT(a), toSMT(b))
-        case RealType()    => Reals.Add(toSMT(a), toSMT(b))
-      }
-      case Minus(a, b)     => a.getType match {
-        case BVType(_,_)   => FixedSizeBitVectors.Sub(toSMT(a), toSMT(b))
-        case IntegerType() => Ints.Sub(toSMT(a), toSMT(b))
-        case RealType()    => Reals.Sub(toSMT(a), toSMT(b))
-      }
-      case Times(a, b)     => a.getType match {
-        case BVType(_,_)   => FixedSizeBitVectors.Mul(toSMT(a), toSMT(b))
-        case IntegerType() => Ints.Mul(toSMT(a), toSMT(b))
-        case RealType()    => Reals.Mul(toSMT(a), toSMT(b))
-      }
+    case t @ Tuple(es) =>
+      val tpe @ TupleType(tps) = t.getType: @unchecked
+      declareSort(tpe)
+      val constructor = constructors.toB(TupleCons(tps))
+      FunctionApplication(constructor, es.map(toSMT))
 
-      case Division(a, b)  => a.getType match {
-        case BVType(true, _) => FixedSizeBitVectors.SDiv(toSMT(a), toSMT(b))
-        case BVType(false, _) => FixedSizeBitVectors.UDiv(toSMT(a), toSMT(b))
-        case IntegerType() =>
-          val ar = toSMT(a)
-          val br = toSMT(b)
-          Core.ITE(
-            Ints.GreaterEquals(ar, Ints.NumeralLit(0)),
-            Ints.Div(ar, br),
-            Ints.Neg(Ints.Div(Ints.Neg(ar), br))
-          )
-        case RealType() => Reals.Div(toSMT(a), toSMT(b))
-      }
+    case ts @ TupleSelect(t, i) =>
+      val tpe @ TupleType(tps) = t.getType: @unchecked
+      declareSort(tpe)
+      val selector = selectors.toB((TupleCons(tps), i - 1))
+      FunctionApplication(selector, Seq(toSMT(t)))
 
-      case Remainder(a, b) => a.getType match {
-        case BVType(true, _) => FixedSizeBitVectors.SRem(toSMT(a), toSMT(b))
-        case BVType(false, _) => FixedSizeBitVectors.URem(toSMT(a), toSMT(b))
-        case IntegerType() =>
-          val q = toSMT(Division(a, b))
-          Ints.Sub(toSMT(a), Ints.Mul(toSMT(b), q))
-      }
+    case gv @ GenericValue(tpe, n) =>
+      declareSort(tpe)
+      val constructor = constructors.toB(TypeParameterCons(tpe))
+      FunctionApplication(constructor, Seq(toSMT(IntegerLiteral(n))))
 
-      case Modulo(a, b) => a.getType match {
-        case BVType(false, _) => FixedSizeBitVectors.URem(toSMT(a), toSMT(b))
-        case BVType(true, size) => // we want x mod |y|
-          val ar = toSMT(a)
-          val br = toSMT(b)
-          FixedSizeBitVectors.SMod(
-            ar,
-            Core.ITE(
-              FixedSizeBitVectors.SLessThan(br, toSMT(BVLiteral(true, 0, size))),
-              FixedSizeBitVectors.Neg(br),
-              br
-            )
-          )
+    case ap @ Application(caller, args) =>
+      caller match
+        case v: Variable if predicates.containsA(v) =>
+          val pred = predicateCalls.cachedB(caller) {
+            caller match
+              case pred @ Variable(id, FunctionType(from, to), flags) =>
+                val s = id2sym(id)
+                emit(DeclareFun(
+                  s,
+                  from.map(declareSort),
+                  declareSort(to)
+                ))
+                s
+          }
+          FunctionApplication(pred, args.map(toSMT))
+        case _ => // normal lambda
+          val dyn = declareLambda(caller.getType.asInstanceOf[FunctionType])
+          FunctionApplication(dyn, (caller +: args).map(toSMT))
 
-        case IntegerType() => Ints.Mod(toSMT(a), toSMT(b))
-      }
+    case Not(u) => Core.Not(toSMT(u))
 
-      case LessThan(a, b) => a.getType match {
-        case BVType(true, _)  => FixedSizeBitVectors.SLessThan(toSMT(a), toSMT(b))
-        case BVType(false, _) => FixedSizeBitVectors.ULessThan(toSMT(a), toSMT(b))
-        case IntegerType()    => Ints.LessThan(toSMT(a), toSMT(b))
-        case RealType()       => Reals.LessThan(toSMT(a), toSMT(b))
-        case CharType()       => FixedSizeBitVectors.ULessThan(toSMT(a), toSMT(b))
-      }
-      case LessEquals(a, b) => a.getType match {
-        case BVType(true, _)  => FixedSizeBitVectors.SLessEquals(toSMT(a), toSMT(b))
-        case BVType(false, _) => FixedSizeBitVectors.ULessEquals(toSMT(a), toSMT(b))
-        case IntegerType()    => Ints.LessEquals(toSMT(a), toSMT(b))
-        case RealType()       => Reals.LessEquals(toSMT(a), toSMT(b))
-        case CharType()       => FixedSizeBitVectors.ULessEquals(toSMT(a), toSMT(b))
-      }
-      case GreaterThan(a, b) => a.getType match {
-        case BVType(true, _)   => FixedSizeBitVectors.SGreaterThan(toSMT(a), toSMT(b))
-        case BVType(false, _)  => FixedSizeBitVectors.UGreaterThan(toSMT(a), toSMT(b))
-        case IntegerType()     => Ints.GreaterThan(toSMT(a), toSMT(b))
-        case RealType()        => Reals.GreaterThan(toSMT(a), toSMT(b))
-        case CharType()        => FixedSizeBitVectors.UGreaterThan(toSMT(a), toSMT(b))
-      }
-      case GreaterEquals(a, b) => a.getType match {
-        case BVType(true, _)  => FixedSizeBitVectors.SGreaterEquals(toSMT(a), toSMT(b))
-        case BVType(false, _) => FixedSizeBitVectors.UGreaterEquals(toSMT(a), toSMT(b))
-        case IntegerType()    => Ints.GreaterEquals(toSMT(a), toSMT(b))
-        case RealType()       => Reals.GreaterEquals(toSMT(a), toSMT(b))
-        case CharType()       => FixedSizeBitVectors.UGreaterEquals(toSMT(a), toSMT(b))
+    case Equals(a, b)    => Core.Equals(toSMT(a), toSMT(b))
+    case Implies(a, b)   => Core.Implies(toSMT(a), toSMT(b))
+    case And(sub)                  => SmtLibConstructors.and(sub.map(toSMT))
+    case Or(sub)                   => SmtLibConstructors.or(sub.map(toSMT))
+    case IfExpr(cond, thenn, elze) => Core.ITE(toSMT(cond), toSMT(thenn), toSMT(elze))
+    case fi @ FunctionInvocation(id, tps, sub) =>
+      val fun = declareFunction(getFunction(id, tps.map(_.getType)))
+      if (sub.isEmpty) fun
+      else FunctionApplication(fun, sub.map(toSMT))
+    case UninterpretedCall(id, Seq(), sub, ft: FunctionType) =>
+      val fun = declareFirstOrder(id, ft)
+      if (sub.isEmpty) fun
+      else FunctionApplication(fun, sub.map(toSMT))
+    case Forall(vs, bd) =>
+      quantifiedTerm(SMTForall.apply, vs, bd)(using Map())
+
+    case _ => unhandled
+  }
+
+  protected def toSMTMaps(e: Expr)(using bindings: Map[Identifier, Term]): Term = e match {
+    case al @ MapApply(a, i) =>
+      ArraysEx.Select(toSMT(a), toSMT(i))
+
+    case al @ MapUpdated(map, k, v) =>
+      ArraysEx.Store(toSMT(map), toSMT(k), toSMT(v))
+
+    case ra @ FiniteMap(elems, default, _, _) =>
+      val s = declareSort(ra.getType)
+
+      var res: Term = FunctionApplication(
+        QualifiedIdentifier(SMTIdentifier(SSymbol("const")), Some(s)),
+        List(toSMT(default)))
+      for ((k, v) <- elems) {
+        res = ArraysEx.Store(res, toSMT(k), toSMT(v))
       }
 
-      case BVNot(u)                  => FixedSizeBitVectors.Not(toSMT(u))
-      case BVAnd(a, b)               => FixedSizeBitVectors.And(toSMT(a), toSMT(b))
-      case BVOr(a, b)                => FixedSizeBitVectors.Or(toSMT(a), toSMT(b))
-      case BVXor(a, b)               => FixedSizeBitVectors.XOr(toSMT(a), toSMT(b))
-      case BVShiftLeft(a, b)         => FixedSizeBitVectors.ShiftLeft(toSMT(a), toSMT(b))
-      case BVAShiftRight(a, b)       => FixedSizeBitVectors.AShiftRight(toSMT(a), toSMT(b))
-      case BVLShiftRight(a, b)       => FixedSizeBitVectors.LShiftRight(toSMT(a), toSMT(b))
+      res
 
-      case c @ BVWideningCast(e, _)  =>
-        val Some((from, to)) = c.cast
-        val BVType(signed, _) = e.getType
-        if (signed) FixedSizeBitVectors.SignExtend(to - from, toSMT(e))
-        else FixedSizeBitVectors.ZeroExtend(to - from, toSMT(e))
+    case _ => unhandled
+  }
 
-      case c @ BVNarrowingCast(e, _) =>
-        val Some((from, to)) = c.cast
-        FixedSizeBitVectors.Extract(to - 1, 0, toSMT(e))
-
-      case BVUnsignedToSigned(e) => toSMT(e)
-      case BVSignedToUnsigned(e) => toSMT(e)
-
-      case And(sub)                  => SmtLibConstructors.and(sub.map(toSMT))
-      case Or(sub)                   => SmtLibConstructors.or(sub.map(toSMT))
-      case IfExpr(cond, thenn, elze) => Core.ITE(toSMT(cond), toSMT(thenn), toSMT(elze))
-      case fi @ FunctionInvocation(id, tps, sub) =>
-        val fun = declareFunction(getFunction(id, tps.map(_.getType)))
-        if (sub.isEmpty) fun
-        else FunctionApplication(fun, sub.map(toSMT))
-      case Forall(vs, bd) =>
-        quantifiedTerm(SMTForall, vs, bd)(Map())
-
-      /** String operations */
-      // FIXME: replace by Seq(BV(16)) once solvers can handle them
-      case StringLiteral(v) =>
-        declareSort(StringType())
-        Strings.StringLit(v)
-
-      case StringLength(a) => Strings.Length(toSMT(a))
-      case StringConcat(a, b) => Strings.Concat(toSMT(a), toSMT(b))
-      case SubString(a, start, Plus(start2, length)) if start == start2 =>
-        Strings.Substring(toSMT(a), toSMT(start), toSMT(length))
-      case SubString(a, start, end) =>
-        Strings.Substring(toSMT(a), toSMT(start), toSMT(Minus(end, start)))
-
-      case o =>
-        unsupported(o, "")
+  /** Integer, real and bit-vector arithmetic and comparisons. */
+  protected def toSMTArithmetic(e: Expr)(using bindings: Map[Identifier, Term]): Term = e match {
+    case UMinus(u) => u.getType match {
+      case BVType(_,_)   => FixedSizeBitVectors.Neg(toSMT(u))
+      case IntegerType() => Ints.Neg(toSMT(u))
+      case RealType()    => Reals.Neg(toSMT(u))
     }
+
+    case pl @ Plus(a, b)      =>
+      val rec = flattenPlus(pl).map(toSMT)
+      a.getType match {
+        case BVType(_,_)   => FixedSizeBitVectors.Add(rec)
+        case IntegerType() => Ints.Add(rec)
+        case RealType()    => Reals.Add(rec)
+      }
+    case Minus(a, b)     => a.getType match {
+      case BVType(_,_)   => FixedSizeBitVectors.Sub(toSMT(a), toSMT(b))
+      case IntegerType() => Ints.Sub(toSMT(a), toSMT(b))
+      case RealType()    => Reals.Sub(toSMT(a), toSMT(b))
+    }
+    case tms @ Times(a, b)     =>
+      val rec = flattenTimes(tms).map(toSMT)
+      a.getType match {
+        case BVType(_,_)   => FixedSizeBitVectors.Mul(rec)
+        case IntegerType() => Ints.Mul(rec)
+        case RealType()    => Reals.Mul(rec)
+      }
+
+    case Division(a, b)  => a.getType match {
+      case BVType(true, _) => FixedSizeBitVectors.SDiv(toSMT(a), toSMT(b))
+      case BVType(false, _) => FixedSizeBitVectors.UDiv(toSMT(a), toSMT(b))
+      case IntegerType() => Ints.Div(toSMT(a), toSMT(b))
+      case RealType() => Reals.Div(toSMT(a), toSMT(b))
+    }
+
+    case Remainder(a, b) => a.getType match {
+      case BVType(true, _) => FixedSizeBitVectors.SRem(toSMT(a), toSMT(b))
+      case BVType(false, _) => FixedSizeBitVectors.URem(toSMT(a), toSMT(b))
+      // the remainder of the euclidean division
+      case IntegerType() => Ints.Mod(toSMT(a), toSMT(b))
+    }
+
+    case Modulo(a, b) => a.getType match {
+      case BVType(false, _) => FixedSizeBitVectors.URem(toSMT(a), toSMT(b))
+      case BVType(true, _) => FixedSizeBitVectors.SMod(toSMT(a), toSMT(b))
+
+      case IntegerType() => Ints.Mod(toSMT(a), toSMT(b))
+    }
+
+    case LessThan(a, b) => a.getType match {
+      case BVType(true, _)  => FixedSizeBitVectors.SLessThan(toSMT(a), toSMT(b))
+      case BVType(false, _) => FixedSizeBitVectors.ULessThan(toSMT(a), toSMT(b))
+      case IntegerType()    => Ints.LessThan(toSMT(a), toSMT(b))
+      case RealType()       => Reals.LessThan(toSMT(a), toSMT(b))
+      case CharType()       => FixedSizeBitVectors.ULessThan(toSMT(a), toSMT(b))
+    }
+    case LessEquals(a, b) => a.getType match {
+      case BVType(true, _)  => FixedSizeBitVectors.SLessEquals(toSMT(a), toSMT(b))
+      case BVType(false, _) => FixedSizeBitVectors.ULessEquals(toSMT(a), toSMT(b))
+      case IntegerType()    => Ints.LessEquals(toSMT(a), toSMT(b))
+      case RealType()       => Reals.LessEquals(toSMT(a), toSMT(b))
+      case CharType()       => FixedSizeBitVectors.ULessEquals(toSMT(a), toSMT(b))
+    }
+    case GreaterThan(a, b) => a.getType match {
+      case BVType(true, _)   => FixedSizeBitVectors.SGreaterThan(toSMT(a), toSMT(b))
+      case BVType(false, _)  => FixedSizeBitVectors.UGreaterThan(toSMT(a), toSMT(b))
+      case IntegerType()     => Ints.GreaterThan(toSMT(a), toSMT(b))
+      case RealType()        => Reals.GreaterThan(toSMT(a), toSMT(b))
+      case CharType()        => FixedSizeBitVectors.UGreaterThan(toSMT(a), toSMT(b))
+    }
+    case GreaterEquals(a, b) => a.getType match {
+      case BVType(true, _)  => FixedSizeBitVectors.SGreaterEquals(toSMT(a), toSMT(b))
+      case BVType(false, _) => FixedSizeBitVectors.UGreaterEquals(toSMT(a), toSMT(b))
+      case IntegerType()    => Ints.GreaterEquals(toSMT(a), toSMT(b))
+      case RealType()       => Reals.GreaterEquals(toSMT(a), toSMT(b))
+      case CharType()       => FixedSizeBitVectors.UGreaterEquals(toSMT(a), toSMT(b))
+    }
+
+    case _ => unhandled
+  }
+
+  /** Bit-vector specific operations and conversions. */
+  protected def toSMTBitVectors(e: Expr)(using bindings: Map[Identifier, Term]): Term = e match {
+    case BVNot(u)                  => FixedSizeBitVectors.Not(toSMT(u))
+    case BVAnd(a, b)               => FixedSizeBitVectors.And(toSMT(a), toSMT(b))
+    case BVOr(a, b)                => FixedSizeBitVectors.Or(toSMT(a), toSMT(b))
+    case BVXor(a, b)               => FixedSizeBitVectors.XOr(toSMT(a), toSMT(b))
+    case BVShiftLeft(a, b)         => FixedSizeBitVectors.ShiftLeft(toSMT(a), toSMT(b))
+    case BVAShiftRight(a, b)       => FixedSizeBitVectors.AShiftRight(toSMT(a), toSMT(b))
+    case BVLShiftRight(a, b)       => FixedSizeBitVectors.LShiftRight(toSMT(a), toSMT(b))
+
+    case c @ BVWideningCast(e, _)  =>
+      val Some((from, to)) = c.cast: @unchecked
+      val BVType(signed, _) = e.getType: @unchecked
+      if (signed) FixedSizeBitVectors.SignExtend(to - from, toSMT(e))
+      else FixedSizeBitVectors.ZeroExtend(to - from, toSMT(e))
+
+    case c @ BVNarrowingCast(e, _) =>
+      val Some((from, to)) = c.cast: @unchecked
+      FixedSizeBitVectors.Extract(to - 1, 0, toSMT(e))
+
+    case BVUnsignedToSigned(e) => toSMT(e)
+    case BVSignedToUnsigned(e) => toSMT(e)
+    case BVToInt(e) => e.getType match {
+      case BVType(signed = false, size = _) =>
+        FixedSizeBitVectors.BV2Nat(toSMT(e))
+      case BVType(signed = true, size = size) =>
+        // scala-smtlib exposes bv2nat here; recover the signed two's-complement value.
+        val term = toSMT(e)
+        val nat = FixedSizeBitVectors.BV2Nat(term)
+        Core.ITE(
+          FixedSizeBitVectors.SLessThan(term, toSMT(BVLiteral(true, 0, size))),
+          Ints.Sub(nat, Ints.NumeralLit(BigInt(2).pow(size))),
+          nat
+        )
+    }
+    case IntToBV(size, _, e) => FixedSizeBitVectors.Int2BV(size, toSMT(e))
+
+    case _ => unhandled
+  }
+
+  protected def toSMTFloatingPoint(e: Expr)(using bindings: Map[Identifier, Term]): Term = e match {
+    case FPLiteral(e, s, bits) =>
+      val size = e + s
+      FloatingPoint.FPLit(
+        FixedSizeBitVectors.BitVectorLit(List.range(1, 2).map(i => bits(size + 1 - i))),
+        FixedSizeBitVectors.BitVectorLit(List.range(2, e + 2).map(i => bits(size + 1 - i))),
+        FixedSizeBitVectors.BitVectorLit(List.range(e + 2, size + 1).map(i => bits(size + 1 - i)))
+      )
+
+    case FPEquals(a, b) => FloatingPoint.Eq(toSMT(a), toSMT(b))
+    case FPAdd(rm, a, b) => FloatingPoint.Add(toSMT(rm), toSMT(a), toSMT(b))
+    case FPSub(rm, a, b) => FloatingPoint.Sub(toSMT(rm), toSMT(a), toSMT(b))
+    case FPMul(rm, a, b) => FloatingPoint.Mul(toSMT(rm), toSMT(a), toSMT(b))
+    case FPDiv(rm, a, b) => FloatingPoint.Div(toSMT(rm), toSMT(a), toSMT(b))
+    case FPUMinus(e)     => FloatingPoint.Neg(toSMT(e))
+    case FPFMA(rm, e1, e2, e3) => FloatingPoint.FMA(toSMT(rm), toSMT(e1), toSMT(e2), toSMT(e3))
+    case FPAbs(e)        => FloatingPoint.Abs(toSMT(e))
+    case Sqrt(rm, e)     => FloatingPoint.Sqrt(toSMT(rm), toSMT(e))
+    case FPMax(a, b) => FloatingPoint.Max(toSMT(a), toSMT(b))
+    case FPMin(a, b) => FloatingPoint.Min(toSMT(a), toSMT(b))
+    case FPRound(rm, e) => FloatingPoint.RoundToIntegral(toSMT(rm), toSMT(e))
+    case FPCast(ne, ns, rm, e) => e.getType match {
+      case BVType(false, _) => FloatingPoint.ToFPUnsigned(ne, ns, toSMT(rm), toSMT(e))
+      case _ => FloatingPoint.ToFP(ne, ns, toSMT(rm), toSMT(e))
+    }
+    case FPFromBinary(ne, ns, e) => FloatingPoint.ToFP(ne, ns, toSMT(e))
+    case FPToBV(s, signed, rm, e) =>
+      // SMT-LIB leaves the conversion of NaN, infinities and out-of-range values unspecified, so
+      // they are encoded as in the evaluator: NaN converts to 0, and out-of-range values saturate
+      val FPType(ne, ns) = e.getType: @unchecked
+      val x = id2sym(FreshIdentifier("x"))
+      val (lo, hi) = if (signed) (-BigInt(2).pow(s - 1), BigInt(2).pow(s - 1)) else (BigInt(0), BigInt(2).pow(s))
+      // the bounds are exact, or infinities when the format can't represent them
+      val loFP = toSMT(FPCast(ne, ns, RoundTowardNegative, BVLiteral(true, lo, s + 2)))
+      val hiFP = toSMT(FPCast(ne, ns, RoundTowardPositive, BVLiteral(true, hi, s + 2)))
+      val rounded = FloatingPoint.RoundToIntegral(toSMT(rm), x)
+      val converted =
+        if (signed) FloatingPoint.ToSignedBitVector(s, toSMT(rm), x)
+        else FloatingPoint.ToUnsignedBitVector(s, toSMT(rm), x)
+      SMTLet(VarBinding(x, toSMT(e)), Seq(),
+        Core.ITE(FloatingPoint.IsNaN(x), toSMT(BVLiteral(signed, 0, s)),
+          Core.ITE(FloatingPoint.GreaterEquals(rounded, hiFP), toSMT(BVLiteral(signed, hi - 1, s)),
+            Core.ITE(FloatingPoint.LessThan(rounded, loFP), toSMT(BVLiteral(signed, lo, s)), converted))))
+    case FPToReal(e) => FloatingPoint.ToReal(toSMT(e))
+    case FPLessThan(a, b) => FloatingPoint.LessThan(toSMT(a), toSMT(b))
+    case FPLessEquals(a, b) => FloatingPoint.LessEquals(toSMT(a), toSMT(b))
+    case FPGreaterThan(a, b) => FloatingPoint.GreaterThan(toSMT(a), toSMT(b))
+    case FPGreaterEquals(a, b) => FloatingPoint.GreaterEquals(toSMT(a), toSMT(b))
+    case FPIsInfinite(e) => FloatingPoint.IsInfinite(toSMT(e))
+    case FPIsZero(e)     => FloatingPoint.IsZero(toSMT(e))
+    case FPIsNaN(e)      => FloatingPoint.IsNaN(toSMT(e))
+    case FPIsPositive(e) => FloatingPoint.IsPositive(toSMT(e))
+    case FPIsNegative(e) => FloatingPoint.IsNegative(toSMT(e))
+    case FPIsNormal(e) => FloatingPoint.IsNormal(toSMT(e))
+    case FPIsSubnormal(e) => FloatingPoint.IsSubnormal(toSMT(e))
+
+    case RoundTowardZero => FloatingPoint.RoundTowardZero()
+    case RoundTowardNegative => FloatingPoint.RoundTowardNegative()
+    case RoundTowardPositive => FloatingPoint.RoundTowardPositive()
+    case RoundNearestTiesToAway => FloatingPoint.RoundNearestTiesToAway()
+    case RoundNearestTiesToEven => FloatingPoint.RoundNearestTiesToEven()
+
+    case _ => unhandled
+  }
+
+  // FIXME: replace by Seq(BV(16)) once solvers can handle them
+  /** The largest character of strings (see [[optStringsBMP]]). */
+  protected lazy val maxStringChar: Int = solvers.maxStringChar(options)
+
+  protected def toSMTStrings(e: Expr)(using bindings: Map[Identifier, Term]): Term = e match {
+    case s: StringLiteral =>
+      if (s.value.exists(_ > maxStringChar)) unsupported(e, "string with characters outside of the alphabet (see --strings-bmp)")
+      declareSort(StringType())
+      Strings.StringLit(utils.StringUtils.encode(s.value))
+
+    case StringLength(a) => Strings.Length(toSMT(a))
+    case StringConcat(a, b) => Strings.Concat(toSMT(a), toSMT(b))
+    case SubString(a, start, Plus(start2, length)) if start == start2 =>
+      Strings.Substring(toSMT(a), toSMT(start), toSMT(length))
+    case SubString(a, start, end) =>
+      Strings.Substring(toSMT(a), toSMT(start), toSMT(Minus(end, start)))
+
+    case _ => unhandled
   }
 
   protected class Context(
@@ -482,28 +675,42 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
     val smtVars: Map[SSymbol, Term],
     val functions: Map[SSymbol, DefineFun],
     val seen: Set[(BigInt, Type)] = Set.empty,
-    private[SMTLIBTarget] val chooses: MutableMap[(BigInt, Type), Choose] = MutableMap.empty,
-    private[SMTLIBTarget] val lambdas: MutableMap[(BigInt, Type), Lambda] = MutableMap.empty
+    // the uninterpreted constants that stand for the functions that are being extracted
+    private[SMTLIBTarget] val interpretations: MutableMap[(BigInt, Type), UninterpretedCall] = MutableMap.empty,
+    private[SMTLIBTarget] val lambdas: MutableMap[(BigInt, Type), Lambda] = MutableMap.empty,
+    private[SMTLIBTarget] val closures: MutableMap[Identifier, Lambda] = MutableMap.empty
   ) extends super.AbstractContext {
-    def withSeen(n: (BigInt, Type)): Context = new Context(vars, smtVars, functions, seen + n, chooses, lambdas)
-    def withVariable(sym: SSymbol, expr: Expr): Context = new Context(vars + (sym -> expr), smtVars, functions, seen, chooses, lambdas)
-    def withSMTVariable(sym: SSymbol, term: Term): Context = new Context(vars, smtVars + (sym -> term), functions, seen, chooses, lambdas)
+    def withSeen(n: (BigInt, Type)): Context = new Context(vars, smtVars, functions, seen + n, interpretations, lambdas, closures)
+    def withVariable(sym: SSymbol, expr: Expr): Context = new Context(vars + (sym -> expr), smtVars, functions, seen, interpretations, lambdas, closures)
+    def withSMTVariable(sym: SSymbol, term: Term): Context = new Context(vars, smtVars + (sym -> term), functions, seen, interpretations, lambdas, closures)
     def withSMTVariables(bindings: Seq[(SSymbol, Term)]): Context = bindings.foldLeft(this)((ctx, p) => ctx.withSMTVariable(p._1, p._2))
+
+    /** The context in which the body of a model definition is read: its parameters are bound to
+      * `args`, and the let-bindings of the caller are out of scope. */
+    def withArguments(params: Seq[SSymbol], args: Seq[Expr]): Context =
+      new Context(vars ++ (params zip args), Map(), functions, seen, interpretations, lambdas)
 
     def getFunction(sym: SSymbol, ft: FunctionType): Option[Lambda] = functions.get(sym).map {
       case df @ DefineFun(SMTFunDef(a, args, _, body)) =>
         val vds = (args zip ft.from).map(p => ValDef.fresh(p._1.name.name, p._2))
-        val exBody = fromSMT(body, ft.to)(withVariables(args.map(_.name) zip vds.map(_.toVariable)))
+        val exBody = fromSMT(body, ft.to)(using withVariables(args.map(_.name) zip vds.map(_.toVariable)))
         Lambda(vds, exBody)
     }
 
     // If a stack overflow occurred during extraction, then we may end up in situations where
-    // chooses don't have a corresponding lambda. In such cases, we discard the choose as it is
+    // constants don't have a corresponding lambda. In such cases, we discard the constant as it is
     // irrelevant to the final model (since it won't contain that lambda).
-    def getChooses = chooses.toMap.flatMap { case (n, c) => lambdas.get(n).map(c -> _) }
+    def getInterpretations: Map[Identifier, Expr] =
+      interpretations.toMap.flatMap { case (n, c) => lambdas.get(n).map(l => c.id -> Lambda(Seq.empty, l)) }
+
+    /** The uninterpreted functions that the extracted closures call, at no type arguments. */
+    def getClosures: Map[Identifier, Lambda] = closures.toMap
   }
 
-  override protected def fromSMT(sort: Sort)(implicit context: Context): Type = sorts.getA(sort) match {
+  // The uninterpreted functions of the closures of models, by function value (see `uniquateClosure`)
+  private val closureIds: MutableMap[(BigInt, FunctionType), Identifier] = MutableMap.empty
+
+  override protected def fromSMT(sort: Sort)(using Context): Type = sorts.getA(sort) match {
     case Some(tpe) => tpe
     case None => super.fromSMT(sort)
   }
@@ -516,8 +723,23 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
     }
   }
 
+  // The number of a literal that the body of a `dynLambda` compares its first argument with
+  private def dispatchedNumber(e: Expr): Option[BigInt] = e match {
+    case _: Literal[?] | UMinus(_: Literal[?]) => closureNumber(toSMT(e)(using Map()))
+    case _ => None
+  }
+
+  private def fromModelFunction(s: SSymbol, args: Seq[Term], otpe: Option[Type])(using context: Context): Expr = {
+    val tfd = functions.toA(s)
+    val DefineFun(SMTFunDef(_, params, _, body)) = context.functions(s)
+    if (params.size != args.size || tfd.params.size != args.size)
+      throw new MissformedSMTException(body, s"Unexpected number of arguments for ${tfd.id}")
+    val vargs = (args zip tfd.params.map(_.getType)).map(fromSMT)
+    fromSMT(body, otpe orElse Some(tfd.getType))(using context.withArguments(params.map(_.name), vargs))
+  }
+
   /* Translate an SMTLIB term back to a Inox Expr */
-  override protected def fromSMT(t: Term, otpe: Option[Type] = None)(implicit context: Context): Expr = {
+  override protected def fromSMT(t: Term, otpe: Option[Type] = None)(using context: Context): Expr = {
 
     // Use as much information as there is, if there is an expected type, great, but it might not always be there
     (t, otpe) match {
@@ -542,51 +764,66 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
       case (Ints.Neg(Reals.Div(SNumeral(n1), SNumeral(n2))), Some(RealType())) =>
         exprOps.normalizeFraction(FractionLiteral(-n1, n2))
 
+      // CVC4 and cvc5 print negative fractions as (/ (- n1) n2)
+      case (Reals.Div(Ints.Neg(SNumeral(n1)), SNumeral(n2)), Some(RealType())) =>
+        exprOps.normalizeFraction(FractionLiteral(-n1, n2))
+
       case (Ints.Neg(SDecimal(value)), Some(RealType())) =>
         exprOps.normalizeFraction(FractionLiteral(
           value.bigDecimal.movePointRight(value.scale).toBigInteger.negate,
           BigInt(10).pow(value.scale)))
 
+      // Under `--strings-bmp`, characters outside of the BMP can only appear in models of solvers whose
+      // alphabet can't be restricted to the BMP (CVC4).
       case (SString(v), _) =>
-        StringLiteral(utils.StringUtils.decode(v))
+        val cps = utils.StringUtils.decode(v)
+        if (cps.exists(_ > maxStringChar))
+          throw new Unsupported(s"Can't decode string \"$v\" with characters outside of the alphabet (see --strings-bmp)")
+        StringLiteral(cps)
 
-      case (Num(n), Some(ft: FunctionType)) if context.seen(n -> ft) =>
-        context.chooses.getOrElse(n -> ft, {
-          val res = Choose(Variable.fresh("x", ft, true).toVal, BooleanLiteral(true))
-          context.chooses(n -> ft) = res
+      case (t, Some(ft: FunctionType)) if closureNumber(t).exists(n => context.seen(n -> ft)) =>
+        val n = closureNumber(t).get
+        context.interpretations.getOrElse(n -> ft, {
+          val res = UninterpretedCall(FreshIdentifier("x", true), Seq.empty, Seq.empty, FunctionType(Seq.empty, ft))
+          context.interpretations(n -> ft) = res
           res
         })
 
-      case (Num(n), Some(ft: FunctionType)) => context.lambdas.getOrElse(n -> ft, {
-        val count = if (n < 0) -2 * n.toInt else 2 * n.toInt + 1
-        val res = uniquateClosure(count, lambdas.getB(ft)
-          .flatMap { dynLambda =>
-            context.withSeen(n -> ft).getFunction(dynLambda, FunctionType(IntegerType() +: ft.from, ft.to))
-          }.map { case Lambda(dispatcher +: args, body) =>
-            val dv = dispatcher.toVariable
+      case (t, Some(ft: FunctionType)) if closureNumber(t).isDefined =>
+        val n = closureNumber(t).get
+        context.lambdas.getOrElse(n -> ft, {
+          val lambda = (lambdas.getB(ft)
+            .flatMap { dynLambda =>
+              context.withSeen(n -> ft).getFunction(dynLambda, FunctionType(closureType +: ft.from, ft.to))
+            }.map {
+              case Lambda(dispatcher +: args, body) =>
+                val dv = dispatcher.toVariable
 
-            val dispatchedBody = exprOps.postMap {
-              case Equals(`dv`, IntegerLiteral(i)) => Some(BooleanLiteral(n == i))
-              case Equals(IntegerLiteral(i), `dv`) => Some(BooleanLiteral(n == i))
-              case Equals(`dv`, UMinus(IntegerLiteral(i))) => Some(BooleanLiteral(n == -i))
-              case Equals(UMinus(IntegerLiteral(i)), `dv`) => Some(BooleanLiteral(n == -i))
-              case _ => None
-            } (body)
+                val dispatchedBody = exprOps.postMap {
+                  case Equals(`dv`, e) if dispatchedNumber(e).isDefined => Some(BooleanLiteral(dispatchedNumber(e).contains(n)))
+                  case Equals(e, `dv`) if dispatchedNumber(e).isDefined => Some(BooleanLiteral(dispatchedNumber(e).contains(n)))
+                  case _ => None
+                } (body)
 
-            val simpBody = simplifyByConstructors(dispatchedBody)
-            assert(!(exprOps.variablesOf(simpBody) contains dispatcher.toVariable), "Dispatcher still in lambda body")
-            Lambda(args, simpBody)
-          }.getOrElse(try {
-            simplestValue(ft, allowSolver = false).asInstanceOf[Lambda]
-          } catch {
-            case _: NoSimpleValue =>
-              val args = ft.from.map(tpe => ValDef.fresh("x", tpe, true))
-              Lambda(args, Choose(ValDef.fresh("res", ft), BooleanLiteral(true)))
-          }))
+                val simpBody = simplifyByConstructors(dispatchedBody)
+                assert(!(exprOps.variablesOf(simpBody) contains dispatcher.toVariable), "Dispatcher still in lambda body")
+                Lambda(args, simpBody)
+              case l@Lambda(_, _) =>
+                unsupported(l, "woot? lambda without dispatcher")
+            }.getOrElse(try {
+              simplestValue(ft, allowSolver = false).asInstanceOf[Lambda]
+            } catch {
+              case _: NoSimpleValue =>
+                val args = ft.from.map(tpe => ValDef.fresh("x", tpe, true))
+                Lambda(args, exprOps.freshUninterpretedCall("default", args, ft.to))
+            }))
 
-        context.lambdas(n -> ft) = res
-        res
-      })
+          val id = closureIds.getOrElseUpdate(n -> ft, FreshIdentifier("f", true))
+          val res = uniquateClosure(id, lambda)
+          context.closures(id) = lambda
+          context.lambdas(n -> ft) = res
+          res
+        })
 
       case (SimpleSymbol(s), _) if constructors.containsB(s) =>
         constructors.toA(s) match {
@@ -596,7 +833,7 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
             unsupported(t, "woot? for a single constructor for non-case-object")
         }
 
-      case (FunctionApplication(SimpleSymbol(s), List(e)), _) if testers.containsB(s) =>
+      case (FunctionApplication(SimpleSymbol(s), Seq(e)), _) if testers.containsB(s) =>
         testers.toA(s) match {
           case ac @ ADTCons(id, _) =>
             IsConstructor(fromSMT(e, ac.getType), id)
@@ -604,7 +841,7 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
             unsupported(t, "woot? tester for non-adt type")
         }
 
-      case (FunctionApplication(SimpleSymbol(s), List(e)), _) if selectors.containsB(s) =>
+      case (FunctionApplication(SimpleSymbol(s), Seq(e)), _) if selectors.containsB(s) =>
         selectors.toA(s) match {
           case (ac @ ADTCons(id, _), i) =>
             ADTSelector(fromSMT(e, ac.getType), getConstructor(id).fields(i).id)
@@ -623,19 +860,27 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
             tupleWrap((args zip tps) map fromSMT)
 
           case TypeParameterCons(tp) =>
-            val IntegerLiteral(n) = fromSMT(args(0), IntegerType())
+            val IntegerLiteral(n) = fromSMT(args(0), IntegerType()): @unchecked
             GenericValue(tp, n.toInt)
 
           case t =>
             unsupported(t, "Woot? structural type that is non-structural")
         }
 
+      // A model definition can call the functions of the model, whose definitions we inline
+      // (cvc5 does this, see epfl-lara/stainless#1549).
+      case (SimpleSymbol(s), _) if functions.containsB(s) && context.functions.contains(s) =>
+        fromModelFunction(s, Seq.empty, otpe)
+
+      case (FunctionApplication(SimpleSymbol(s), args), _) if functions.containsB(s) && context.functions.contains(s) =>
+        fromModelFunction(s, args, otpe)
+
       // @nv and @jad: hack to extract values with let-bindings from Z3 models
       case (QualifiedIdentifier(SimpleIdentifier(sym), None), _) if context.smtVars contains sym =>
         fromSMT(context.smtVars(sym), otpe)
 
       case (SMTLet(binding, bindings, term), _) =>
-        fromSMT(term, otpe)(context.withSMTVariables((binding +: bindings).map {
+        fromSMT(term, otpe)(using context.withSMTVariables((binding +: bindings).map {
           case VarBinding(name, term) => name -> term
         }))
 
@@ -653,4 +898,14 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
       case _ => super.fromSMT(t, otpe)
     }
   }
+}
+
+abstract class ConcreteSMTLIBTarget(override val program: Program,
+                                    override val context: inox.Context)
+                                   (override val trees: program.trees.type,
+                                    override val symbols: program.symbols.type,
+                                    override val semantics: program.Semantics)
+  extends SMTLIBTarget {
+  def this(program: Program, context: inox.Context)(using semantics: program.Semantics) =
+    this(program, context)(program.trees, program.symbols, semantics)
 }

@@ -17,7 +17,7 @@ import scala.language.implicitConversions
   * [[inox.utils]]: Utility methods
   */
 package object inox {
-  implicit class BooleanToOption(cond: Boolean) {
+  extension (cond: Boolean) {
     def option[A](v: => A) = if (cond) Some(v) else None
   }
 
@@ -53,13 +53,22 @@ package object inox {
   object trees extends ast.Trees with ast.SimpleSymbols {
     case class Symbols(
       functions: Map[Identifier, FunDef],
-      sorts: Map[Identifier, ADTSort]
-    ) extends SimpleSymbols
+      sorts: Map[Identifier, ADTSort],
+      override val modes: ast.TypingModes = ast.TypingModes()
+    ) extends SimpleSymbols {
+      override val symbols: this.type = this
+    }
+
+    override def mkSymbols(functions: Map[Identifier, FunDef], sorts: Map[Identifier, ADTSort]): Symbols =
+      Symbols(functions, sorts)
+
+    override def mkSymbols(functions: Map[Identifier, FunDef], sorts: Map[Identifier, ADTSort], modes: ast.TypingModes): Symbols =
+      Symbols(functions, sorts, modes)
 
     object printer extends ast.Printer { val trees: inox.trees.type = inox.trees }
   }
 
-  implicit val inoxSemantics: SemanticsProvider { val trees: inox.trees.type } = new SemanticsProvider {
+  val inoxSemantics: SemanticsProvider { val trees: inox.trees.type } = new SemanticsProvider {
     val trees: inox.trees.type = inox.trees
 
     def getSemantics(p: Program { val trees: inox.trees.type }): p.Semantics = new inox.Semantics { self =>
@@ -75,9 +84,16 @@ package object inox {
         type S <: solvers.combinators.TimeoutSolver { val program: self.program.type }
       } = solvers.SolverFactory(self.program, ctx)
 
+      override protected def createSolver(ctx: Context, model: self.program.Model): solvers.SolverFactory {
+        val program: self.program.type
+        type S <: solvers.combinators.TimeoutSolver { val program: self.program.type }
+      } = solvers.SolverFactory.getFromSettings(self.program, ctx, Some(model))(
+        transformers.ProgramEncoder.empty(self.program))(using self.asInstanceOf[self.program.Semantics])
+
       protected def createEvaluator(ctx: Context): evaluators.DeterministicEvaluator {
         val program: self.program.type
       } = evaluators.RecursiveEvaluator(self.program, ctx)
     }.asInstanceOf[p.Semantics]
   }
+  given givenInoxSemantics: inoxSemantics.type = inoxSemantics
 }

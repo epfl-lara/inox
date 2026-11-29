@@ -8,18 +8,24 @@ import unrolling._
 
 import z3.scala._
 
-object NativeZ3Solver
-
-trait NativeZ3Solver extends Z3Unrolling { self =>
+class NativeZ3Solver(override val program: Program)
+                    (override val prog: program.type,
+                     override val context: Context,
+                     override val enc: transformers.ProgramTransformer {val sourceProgram: prog.type})
+                    (using semantics: prog.Semantics,
+                     semanticsProvider: SemanticsProvider {val trees: enc.targetProgram.trees.type})
+  extends Z3Unrolling(prog)(prog, context, enc) { self =>
 
   override val name = "nativez3"
 
-  protected val underlying = NativeZ3Solver.synchronized(new {
-    val program: targetProgram.type = targetProgram
-    val context = self.context
-  } with AbstractZ3Solver {
-    lazy val semantics = targetSemantics
-  })
+  // Z3 contexts are created and deleted one at a time, see `Z3Native.lock`
+  protected val underlying =
+    Z3Native.lock.synchronized(new Underlying(targetProgram, self.context)(using targetSemantics))
 
-  override def free(): Unit = NativeZ3Solver.synchronized(super.free())
+  override def free(): Unit = Z3Native.lock.synchronized(super.free())
+
+  private class Underlying(override val program: targetProgram.type,
+                           override val context: Context)
+                          (using override val semantics: targetSemantics.type)
+    extends AbstractZ3Solver
 }

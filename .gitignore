@@ -70,3 +70,8 @@ out-classes
 project/.bloop/
 project/metals.sbt
 project/project/
+
+*.semanticdb
+recorded-metadata/
+
+__pycache__/

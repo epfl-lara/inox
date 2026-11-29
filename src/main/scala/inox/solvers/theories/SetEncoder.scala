@@ -6,7 +6,19 @@ package theories
 
 import scala.collection.immutable.{Set => ScalaSet}
 
-trait SetEncoder extends SimpleEncoder {
+class SetEncoder private(override val sourceProgram: Program)
+                        (theory: SetTheory[sourceProgram.trees.type]) extends
+  SimpleEncoder(
+    sourceProgram,
+    setEnc(sourceProgram)(theory),
+    setDec(sourceProgram)(theory),
+    theory.extraFunctions,
+    theory.extraSorts
+  ) {
+  override def encoders: Seq[String] = Seq("sets")
+}
+
+private class SetTheory[Trees <: ast.Trees](val trees: Trees) {
   import trees._
   import trees.dsl._
 
@@ -27,86 +39,95 @@ trait SetEncoder extends SimpleEncoder {
   val ContainsID = FreshIdentifier("contains")
   val Contains = mkFunDef(ContainsID)("T") { case Seq(aT) => (
     Seq("set" :: Set(aT), "x" :: aT), BooleanType(), {
-      case Seq(set, x) => !set.is(LeafID) && (if_ (set.is(SumID)) {
-        E(ContainsID)(aT)(set.getField(left), x) ||
+    case Seq(set, x) => !set.is(LeafID) && (if_ (set.is(SumID)) {
+      E(ContainsID)(aT)(set.getField(left), x) ||
         E(ContainsID)(aT)(set.getField(right), x)
-      } else_ {
-        set.getField(value) === x
-      })
+    } else_ {
+      set.getField(value) === x
     })
+  })
   }
 
   val RemoveID = FreshIdentifier("remove")
   val Remove = mkFunDef(RemoveID)("T") { case Seq(aT) => (
     Seq("set" :: Set(aT), "x" :: aT), Set(aT), {
-      case Seq(set, x) => if_ (set.is(SumID)) {
-        Sum(aT)(E(RemoveID)(aT)(set.getField(left), x),
-          E(RemoveID)(aT)(set.getField(right), x))
+    case Seq(set, x) => if_ (set.is(SumID)) {
+      Sum(aT)(E(RemoveID)(aT)(set.getField(left), x),
+        E(RemoveID)(aT)(set.getField(right), x))
+    } else_ {
+      if_ (set.is(ElemID) && set.getField(value) === x) {
+        Leaf(aT)()
       } else_ {
-        if_ (set.is(ElemID) && set.getField(value) === x) {
-          Leaf(aT)()
-        } else_ {
-          set
-        }
+        set
       }
-    })
+    }
+  })
   }
 
   val AddID = FreshIdentifier("add")
   val Add = mkFunDef(AddID)("T") { case Seq(aT) => (
     Seq("set" :: Set(aT), "x" :: aT), Set(aT), {
-      case Seq(set, x) => Sum(aT)(set, Elem(aT)(x))
-    })
+    case Seq(set, x) => Sum(aT)(set, Elem(aT)(x))
+  })
   }
 
   val UnionID = FreshIdentifier("union")
   val Union = mkFunDef(UnionID)("T") { case Seq(aT) => (
     Seq("s1" :: Set(aT), "s2" :: Set(aT)), Set(aT), {
-      case Seq(s1, s2) => Sum(aT)(s1, s2)
-    })
+    case Seq(s1, s2) => Sum(aT)(s1, s2)
+  })
   }
 
   val DifferenceID = FreshIdentifier("difference")
   val Difference = mkFunDef(DifferenceID)("T") { case Seq(aT) => (
     Seq("s1" :: Set(aT), "s2" :: Set(aT)), Set(aT), {
-      case Seq(s1, s2) => if_ (s2.is(SumID)) {
-        E(DifferenceID)(aT)(
-          E(DifferenceID)(aT)(s1, s2.getField(left)),
-          s2.getField(right)
-        )
+    case Seq(s1, s2) => if_ (s2.is(SumID)) {
+      E(DifferenceID)(aT)(
+        E(DifferenceID)(aT)(s1, s2.getField(left)),
+        s2.getField(right)
+      )
+    } else_ {
+      if_ (s2.is(ElemID)) {
+        E(RemoveID)(aT)(s1, s2.getField(value))
       } else_ {
-        if_ (s2.is(ElemID)) {
-          E(RemoveID)(aT)(s1, s2.getField(value))
-        } else_ {
-          s1
-        }
+        s1
       }
-    })
+    }
+  })
   }
 
   val IntersectID = FreshIdentifier("intersect")
   val Intersect = mkFunDef(IntersectID)("T") { case Seq(aT) => (
     Seq("s1" :: Set(aT), "s2" :: Set(aT)), Set(aT), {
-      case Seq(s1, s2) => if_ (s1.is(SumID)) {
-        Sum(aT)(E(IntersectID)(aT)(s1.getField(left), s2),
-          E(IntersectID)(aT)(s1.getField(right), s2))
+    case Seq(s1, s2) => if_ (s1.is(SumID)) {
+      Sum(aT)(E(IntersectID)(aT)(s1.getField(left), s2),
+        E(IntersectID)(aT)(s1.getField(right), s2))
+    } else_ {
+      if_ (s1.is(ElemID) && !E(ContainsID)(aT)(s2, s1.getField(value))) {
+        Leaf(aT)()
       } else_ {
-        if_ (s1.is(ElemID) && !E(ContainsID)(aT)(s2, s1.getField(value))) {
-          Leaf(aT)()
-        } else_ {
-          s1
-        }
+        s1
       }
-    })
+    }
+  })
   }
 
   val EqualsID = FreshIdentifier("equals")
   val SetEquals = mkFunDef(EqualsID)("T") { case Seq(aT) => (
     Seq("s1" :: Set(aT), "s2" :: Set(aT)), BooleanType(), {
-      case Seq(s1, s2) => forall("y" :: aT) { y =>
-        E(ContainsID)(aT)(s1, y) === E(ContainsID)(aT)(s2, y)
-      }
-    })
+    case Seq(s1, s2) => forall("y" :: aT) { y =>
+      E(ContainsID)(aT)(s1, y) === E(ContainsID)(aT)(s2, y)
+    }
+  })
+  }
+
+  val SubsetID = FreshIdentifier("subset")
+  val Subset = mkFunDef(SubsetID)("T") { case Seq(aT) => (
+    Seq("s1" :: Set(aT), "s2" :: Set(aT)), BooleanType(), {
+    case Seq(s1, s2) => forall("y" :: aT) { y =>
+      E(ContainsID)(aT)(s1, y) ==> E(ContainsID)(aT)(s2, y)
+    }
+  })
   }
 
   val setSort = mkSort(SetID, HasADTEquality(EqualsID))("T") {
@@ -117,11 +138,18 @@ trait SetEncoder extends SimpleEncoder {
     )
   }
 
-  override val extraFunctions = Seq(Contains, Remove, Add, Union, Difference, Intersect, SetEquals)
-  override val extraSorts = Seq(setSort)
+  val extraFunctions = Seq(Contains, Remove, Add, Union, Difference, Intersect, SetEquals, Subset)
+  val extraSorts = Seq(setSort)
+}
 
-  protected object encoder extends SelfTreeTransformer {
-    import sourceProgram._
+def setEnc(sourceProgram: Program)
+          (theory: SetTheory[sourceProgram.trees.type]): transformers.TreeTransformer { val s: sourceProgram.trees.type; val t: sourceProgram.trees.type } = {
+  class SetEnc extends theory.trees.ConcreteSelfTreeTransformer {
+
+    import theory._
+    import theory.trees._
+    import theory.trees.dsl._
+    import sourceProgram.symbols.{given, _}
 
     override def transform(e: Expr): Expr = e match {
       case FiniteSet(elems, tpe) =>
@@ -132,23 +160,27 @@ trait SetEncoder extends SimpleEncoder {
         }
 
       case SetAdd(set, elem) =>
-        val SetType(base) = set.getType
+        val SetType(base) = set.getType: @unchecked
         Add(transform(base))(transform(set), transform(elem)).copiedFrom(e)
 
       case ElementOfSet(elem, set) =>
-        val SetType(base) = set.getType
+        val SetType(base) = set.getType: @unchecked
         Contains(transform(base))(transform(set), transform(elem)).copiedFrom(e)
 
+      case SubsetOf(s1, s2) =>
+        val SetType(base) = s1.getType: @unchecked
+        Subset(transform(base))(transform(s1), transform(s2)).copiedFrom(e)
+
       case SetIntersection(s1, s2) =>
-        val SetType(base) = s1.getType
+        val SetType(base) = s1.getType: @unchecked
         Intersect(transform(base))(transform(s1), transform(s2)).copiedFrom(e)
 
       case SetUnion(s1, s2) =>
-        val SetType(base) = s1.getType
+        val SetType(base) = s1.getType: @unchecked
         Union(transform(base))(transform(s1), transform(s2)).copiedFrom(e)
 
       case SetDifference(s1, s2) =>
-        val SetType(base) = s1.getType
+        val SetType(base) = s1.getType: @unchecked
         Difference(transform(base))(transform(s1), transform(s2)).copiedFrom(e)
 
       case _ => super.transform(e)
@@ -159,14 +191,21 @@ trait SetEncoder extends SimpleEncoder {
       case _ => super.transform(tpe)
     }
   }
+  new SetEnc
+}
 
-  protected object decoder extends SelfTreeTransformer {
-    import targetProgram._
+def setDec(sourceProgram: Program)
+          (theory: SetTheory[sourceProgram.trees.type]): transformers.TreeTransformer { val s: sourceProgram.trees.type; val t: sourceProgram.trees.type } = {
+  class SetDec extends theory.trees.ConcreteSelfTreeTransformer {
+
+    import theory._
+    import theory.trees._
+    import theory.trees.dsl._
 
     override def transform(e: Expr): Expr = e match {
       case ADT(SumID, Seq(tpe), Seq(e1, e2)) =>
-        val FiniteSet(els1, _) = transform(e1)
-        val FiniteSet(els2, _) = transform(e2)
+        val FiniteSet(els1, _) = transform(e1): @unchecked
+        val FiniteSet(els2, _) = transform(e2): @unchecked
         FiniteSet(els1 ++ els2, transform(tpe)).copiedFrom(e)
 
       case ADT(ElemID, Seq(tpe), Seq(e)) =>
@@ -180,6 +219,9 @@ trait SetEncoder extends SimpleEncoder {
 
       case FunctionInvocation(ContainsID, _, Seq(set, elem)) =>
         ElementOfSet(transform(elem), transform(set)).copiedFrom(e)
+
+      case FunctionInvocation(SubsetID, _, Seq(s1, s2)) =>
+        SubsetOf(transform(s1), transform(s2)).copiedFrom(e)
 
       case FunctionInvocation(IntersectID, _, Seq(s1, s2)) =>
         SetIntersection(transform(s1), transform(s2)).copiedFrom(e)
@@ -198,10 +240,10 @@ trait SetEncoder extends SimpleEncoder {
       case _ => super.transform(tpe)
     }
   }
+  new SetDec
 }
 
 object SetEncoder {
-  def apply(p: Program): SetEncoder { val sourceProgram: p.type } = new {
-    val sourceProgram: p.type = p
-  } with SetEncoder
+  def apply(p: Program): SetEncoder { val sourceProgram: p.type } =
+    new SetEncoder(p)(new SetTheory[p.trees.type](p.trees)).asInstanceOf
 }

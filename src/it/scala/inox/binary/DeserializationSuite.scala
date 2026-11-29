@@ -14,23 +14,23 @@ class DeserializationSuite extends AnyFunSpec with ResourceUtils {
 
   val ctx = TestContext.empty
 
-  val files = resourceFiles("regression/binary", filter = _ endsWith ".inoxser", recursive = false)
+  val files = resourceFiles("regression/binary", filter = _ `endsWith` ".inoxser", recursive = false)
 
   describe("Deserializing from binary files") {
     for (file <- files) {
       val name = file.getName
       val fis = new FileInputStream(file)
       val serializer = utils.Serializer(inox.trees)
-      import serializer._
+      import serializer.{given, _}
 
-      def test[T: ClassTag](expected: T)(implicit p: SerializableOrProcedure[T]): Unit = {
+      def test[T: ClassTag](expected: T)(using SerializableOrProcedure[T]): Unit = {
         val data = serializer.deserialize[T](fis)
         assert(data == expected)
       }
 
       def makeIdentity(): FunDef = {
-        val idX = new Identifier("x", 1, 1)
-        val idF = new Identifier("f", 2, 1)
+        val idX = FreshIdentifier.restore("x", 1, 1)
+        val idF = FreshIdentifier.restore("f", 2, 1)
         val varX = Variable(idX, Int32Type(), Seq.empty)
         new FunDef(idF, Seq.empty, Seq(varX.toVal), Int32Type(), varX, Seq.empty)
       }

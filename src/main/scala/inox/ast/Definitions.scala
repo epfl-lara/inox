@@ -33,7 +33,7 @@ trait Definitions { self: Trees =>
   case class ADTLookupException(id: Identifier) extends LookupException(id, "adt")
 
   case class NotWellFormedException(d: Definition, info: Option[String] = None)
-    extends Exception(s"Not well formed definition $d" + (info map { i => s" \n\tbecause $i" } getOrElse ""))
+    extends Exception(s"Not well formed definition $d" + (info map { i => s"\n\tbecause $i" } getOrElse ""))
 
   /** Common super-type for [[ValDef]] and [[Expressions.Variable Variable]].
     *
@@ -45,9 +45,9 @@ trait Definitions { self: Trees =>
     def tpe: Type
     def flags: Seq[Flag]
 
-    def getType(implicit s: Symbols): Type = tpe.getType
+    def getTpe(stripRefinements: Boolean)(using Symbols): Type = tpe.getTpe(stripRefinements)
 
-    def to[A <: VariableSymbol](implicit ev: VariableConverter[A]): A = ev.convert(this)
+    def to[A <: VariableSymbol](using ev: VariableConverter[A]): A = ev.convert(this)
 
     override def equals(that: Any): Boolean = that match {
       case vs: VariableSymbol => id == vs.id && tpe == vs.tpe && flags == vs.flags
@@ -64,14 +64,14 @@ trait Definitions { self: Trees =>
     def convert(a: VariableSymbol): B
   }
 
-  implicit def convertToVal = new VariableConverter[ValDef] {
+  implicit def convertToVal: VariableConverter[ValDef] = new VariableConverter[ValDef] {
     def convert(vs: VariableSymbol): ValDef = vs match {
       case v: ValDef => v
       case _ => ValDef(vs.id, vs.tpe, vs.flags).copiedFrom(vs)
     }
   }
 
-  implicit def convertToVariable = new VariableConverter[Variable] {
+  implicit def convertToVariable: VariableConverter[Variable] = new VariableConverter[Variable] {
     def convert(vs: VariableSymbol): Variable = vs match {
       case v: Variable => v
       case _ => Variable(vs.id, vs.tpe, vs.flags).copiedFrom(vs)
@@ -108,7 +108,7 @@ trait Definitions { self: Trees =>
     def fresh(name: String, tpe: Type, alwaysShowUniqueID: Boolean = false) =
       ValDef(FreshIdentifier(name, alwaysShowUniqueID), tpe)
     def apply(id: Identifier, tpe: Type, flags: Seq[Flag] = Seq.empty) = new ValDef(Variable(id, tpe, flags))
-    def unapply(vd: ValDef): Option[(Identifier, Type, Seq[Flag])] = Some((vd.id, vd.tpe, vd.flags))
+    def unapply(vd: ValDef): (Identifier, Type, Seq[Flag]) = (vd.id, vd.tpe, vd.flags)
   }
 
   type Symbols >: Null <: AbstractSymbols
@@ -117,38 +117,49 @@ trait Definitions { self: Trees =>
 
   /** Provides the class and function definitions of a program and lookups on them */
   trait AbstractSymbols
-     extends Printable
-        with TypeOps
-        with SymbolOps
-        with CallGraph
-        with DependencyGraph { self0: Symbols =>
+    extends Printable
+      with TypeOps
+      with SymbolOps
+      with CallGraph
+      with DependencyGraph { self0: Symbols =>
+
+    // The only value that can be assigned to `trees`, but that has to be
+    // done in a concrete class explicitly overriding `trees`
+    // Otherwise, we can run into initialization issue.
+    protected val trees: self.type
+    // More or less the same here
+    protected val symbols: this.type
+
+    given givenSymbols: symbols.type = symbols
+
+    /** Identifies this symbol table in the type caches of the trees (see `CachingTyped`).
+      *
+      * A tree caches its type together with this object, and not with the symbol table that the type
+      * was computed with. Otherwise, a tree shared by two programs would keep alive the symbol table
+      * of the last program that typed it, such as the encoded program of a solver that was freed.
+      */
+    private[ast] final val typingKey: AnyRef = new AnyRef
 
     val sorts: Map[Identifier, ADTSort]
     val functions: Map[Identifier, FunDef]
 
+    /** The modes that the typing of trees depends on under these symbols.
+      *
+      * Symbols that support other modes than the default ones keep them and override this,
+      * along with [[withModes]]. */
+    def modes: TypingModes = TypingModes()
+
     @inline def constructors: Map[Identifier, ADTConstructor] = _constructors.get
-    private[this] val _constructors: Lazy[Map[Identifier, ADTConstructor]] =
+    private val _constructors: Lazy[Map[Identifier, ADTConstructor]] =
       Lazy(sorts.values.flatMap(_.constructors.map(cons => cons.id -> cons)).toMap)
 
-    protected val trees: self.type = self
-    protected val symbols: this.type = this
 
     type Semantics = inox.Semantics {
       val trees: self0.trees.type
       val symbols: self0.symbols.type
     }
 
-    // @nv: this is a hack to reinject `this` into the set of implicits
-    // in scope when using the pattern:
-    // {{{
-    //    implicit val symbols: Symbols
-    //    import symbols._
-    // }}}
-    // which seems to remove `symbols` from the set of current implicits
-    // for some mysterious reason.
-    implicit def implicitSymbols: this.type = this
-
-    private[this] val typedSortCache: ConcurrentMap[(Identifier, Seq[Type]), Option[TypedADTSort]] =
+    private val typedSortCache: ConcurrentMap[(Identifier, Seq[Type]), Option[TypedADTSort]] =
       new java.util.concurrent.ConcurrentHashMap[(Identifier, Seq[Type]), Option[TypedADTSort]].asScala
     def lookupSort(id: Identifier): Option[ADTSort] = sorts.get(id)
     def lookupSort(id: Identifier, tps: Seq[Type]): Option[TypedADTSort] = {
@@ -164,7 +175,7 @@ trait Definitions { self: Trees =>
     def getSort(id: Identifier, tps: Seq[Type]): TypedADTSort =
       lookupSort(id, tps).getOrElse(throw ADTLookupException(id))
 
-    private[this] val typedConstructorCache: ConcurrentMap[(Identifier, Seq[Type]), Option[TypedADTConstructor]] =
+    private val typedConstructorCache: ConcurrentMap[(Identifier, Seq[Type]), Option[TypedADTConstructor]] =
       new java.util.concurrent.ConcurrentHashMap[(Identifier, Seq[Type]), Option[TypedADTConstructor]].asScala
     def lookupConstructor(id: Identifier): Option[ADTConstructor] = constructors.get(id)
     def lookupConstructor(id: Identifier, tps: Seq[Type]): Option[TypedADTConstructor] =
@@ -183,7 +194,7 @@ trait Definitions { self: Trees =>
     def getConstructor(id: Identifier, tps: Seq[Type]): TypedADTConstructor =
       lookupConstructor(id, tps).getOrElse(throw ADTLookupException(id))
 
-    private[this] val typedFunctionCache: ConcurrentMap[(Identifier, Seq[Type]), Option[TypedFunDef]] =
+    private val typedFunctionCache: ConcurrentMap[(Identifier, Seq[Type]), Option[TypedFunDef]] =
       new java.util.concurrent.ConcurrentHashMap[(Identifier, Seq[Type]), Option[TypedFunDef]].asScala
     def lookupFunction(id: Identifier): Option[FunDef] = functions.get(id)
     def lookupFunction(id: Identifier, tps: Seq[Type]): Option[TypedFunDef] =
@@ -198,8 +209,8 @@ trait Definitions { self: Trees =>
     def getFunction(id: Identifier, tps: Seq[Type]): TypedFunDef =
       lookupFunction(id, tps).getOrElse(throw FunctionLookupException(id))
 
-    override def toString: String = asString(PrinterOptions(symbols = Some(this)))
-    override def asString(implicit opts: PrinterOptions): String = {
+    override def toString: String = asString(using PrinterOptions(symbols = Some(this)))
+    override def asString(using opts: PrinterOptions): String = {
       sorts.map(p => prettyPrint(p._2, opts)).mkString("\n\n") +
       "\n\n-----------\n\n" +
       functions.map(p => prettyPrint(p._2, opts)).mkString("\n\n")
@@ -217,11 +228,60 @@ trait Definitions { self: Trees =>
       * - every variable is available in the scope of its usage
       */
     @inline def ensureWellFormed: Unit = _tryWF.get.get
-    private[this] val _tryWF: Lazy[Try[Unit]] = Lazy(Try(ensureWellFormedSymbols))
+    private val _tryWF: Lazy[Try[Unit]] = Lazy(Try(ensureWellFormedSymbols))
 
     protected def ensureWellFormedSymbols: Unit = {
+      // the other checks unfold the field types of sorts, which doesn't terminate on sorts that
+      // recurse non-uniformly
+      ensureUniformRecursion
       for ((_, fd) <- functions) ensureWellFormedFunction(fd)
       for ((_, sort) <- sorts) ensureWellFormedSort(sort)
+      ensureStratifiedInvariants
+    }
+
+    /** Makes sure that no sort recurses through a larger instance of itself, as the nested
+      * datatype `Nest[A] = Leaf(a: A) | Node(n: Nest[List[A]])` does: its values hold values of
+      * `Nest[List[A]]`, `Nest[List[List[A]]]`, and so on. These infinitely many types can't be
+      * declared to an SMT solver, and unfolding their fields doesn't terminate.
+      *
+      * The type parameter `i` of a sort flows into the type argument `j` of a sort type in one of
+      * its fields when that argument mentions it, and grows when the argument isn't the type
+      * parameter itself. A sort recurses through larger instances of itself iff a growing flow
+      * lies on a cycle of flows, possibly through other sorts.
+      */
+    protected def ensureUniformRecursion: Unit = {
+      type Param = (Identifier, Int)
+      // the sort types in `tpe`, including the types of the bound variables of dependent types,
+      // which the type deconstructor doesn't return
+      def sortTypes(tpe: Type): Seq[ADTType] = tpe match {
+        case RefinementType(vd, _) => sortTypes(vd.tpe)
+        case PiType(params, to) => params.flatMap(vd => sortTypes(vd.tpe)) ++ sortTypes(to)
+        case SigmaType(params, to) => params.flatMap(vd => sortTypes(vd.tpe)) ++ sortTypes(to)
+        case adt @ ADTType(_, tps) => adt +: tps.flatMap(sortTypes)
+        case NAryType(tps, _) => tps.flatMap(sortTypes)
+      }
+
+      val flows: Seq[(Param, Param, Boolean, ADTSort, Type)] = for {
+        sort <- sorts.values.toSeq
+        cons <- sort.constructors
+        vd <- cons.fields
+        ADTType(id, args) <- sortTypes(vd.tpe).distinct
+        (arg, j) <- args.zipWithIndex
+        (tp, i) <- sort.typeArgs.zipWithIndex
+        if typeOps.typeParamsOf(arg).contains(tp)
+      } yield ((sort.id, i), (id, j), arg != tp, sort, vd.tpe)
+
+      val successors: Map[Param, Seq[Param]] = flows.groupBy(_._1).view.mapValues(_.map(_._2)).toMap
+      def reaches(from: Param, to: Param): Boolean = {
+        val seen = scala.collection.mutable.Set.empty[Param]
+        def rec(p: Param): Boolean = p == to || (seen.add(p) && successors.getOrElse(p, Seq()).exists(rec))
+        rec(from)
+      }
+
+      for ((from, to, grows, sort, tpe) <- flows if grows && reaches(to, from)) {
+        throw NotWellFormedException(sort, Some(
+          s"it recurses through larger instances of itself, as its field of type ${tpe.asString(using PrinterOptions(symbols = Some(this)))} does"))
+      }
     }
 
     protected def ensureWellFormedFunction(fd: FunDef) = {
@@ -230,8 +290,8 @@ trait Definitions { self: Trees =>
       if (!fd.getType.isTyped) throw NotWellFormedException(fd)
       if (!(fd.params forall (_.isTyped))) throw NotWellFormedException(fd)
 
-      val unbound: Seq[Variable] = collectWithPC(fd.fullBody, Path.empty withBounds fd.params) {
-        case (v: Variable, path) if !(path isBound v) => v
+      val unbound: Seq[Variable] = collectWithPC(fd.fullBody, Path.empty `withBounds` fd.params) {
+        case (v: Variable, path) if !(path `isBound` v) => v
       }
 
       if (unbound.nonEmpty) {
@@ -246,15 +306,140 @@ trait Definitions { self: Trees =>
       if (sort.constructors.flatMap(_.fields).groupBy(_.id).exists(_._2.size > 1)) throw NotWellFormedException(sort)
     }
 
+    /** Makes sure that the invariant of each sort and the refinements of its field types don't
+      * quantify over values that depend on the values of the sort, directly or in the functions
+      * they call. A sort's values depend on another sort's values when they can hold them, or when
+      * its invariant or field refinements quantify over them, directly or through other sorts. An
+      * uninterpreted call quantifies over the values of its type, as it stands for some value of
+      * that type (Stainless's `choose` becomes one), and a generic function quantifies over the
+      * values of the type arguments it gets for the type parameters it quantifies over. A sort that
+      * quantifies over its own values can be paradoxical: the invariant `forall((t: T) => false)`
+      * of a sort `T` holds iff `T` has no value, and so does the invariant `forall((b: B) => false)`
+      * of a sort `A` whose values are not held by `B`, if the invariant of `B` is that some `A`
+      * exists. The sorts are checked together, so that they share what they find of the functions.
+      */
+    protected def ensureStratifiedInvariants: Unit = {
+      // the sorts whose values the values of `tpe` can hold, as fields, elements, arguments,
+      // results, type arguments, and so on
+      def sortsOf(tpe: Type): Set[Identifier] = typeOps.collect[Identifier] {
+        case ADTType(id, _) => Set(id)
+        case _ => Set()
+      }(tpe)
+
+      // the types that `e` quantifies over directly
+      def boundTypes(e: Expr): Set[Type] = exprOps.collect[Type] {
+        case Forall(params, _) => params.map(_.getType).toSet
+        case UninterpretedCall(_, _, _, FunctionType(_, to)) => Set(to)
+        case UninterpretedCall(_, _, _, PiType(_, to)) => Set(to)
+        case _ => Set()
+      }(e)
+
+      // the calls of `e`, with the type arguments they give
+      def calls(e: Expr): Set[(Identifier, Seq[Type])] = exprOps.collect[(Identifier, Seq[Type])] {
+        case FunctionInvocation(callee, tps, _) => Set(callee -> tps)
+        case _ => Set()
+      }(e)
+
+      // the indices of the type parameters of each generic function whose values it quantifies
+      // over, directly or in the functions it calls (those that quantify over none are left out)
+      val quantifiedTypeParams: Map[Identifier, Set[Int]] = {
+        val generic = functions.values.filter(_.tparams.nonEmpty).toSeq
+        val direct = generic.map(fd => fd.id -> boundTypes(fd.fullBody).toSeq).toMap
+        val genericCalls = generic.map(fd => fd.id -> calls(fd.fullBody).toSeq.filter {
+          case (callee, tps) => tps.nonEmpty
+        }).toMap
+        def mentioned(fd: FunDef, tpes: Seq[Type]): Set[Int] = fd.tparams.zipWithIndex.collect {
+          case (tpd, i) if tpes.exists(tpe => typeOps.typeParamsOf(tpe) contains tpd.tp) => i
+        }.toSet
+
+        var result = generic.map(fd => fd.id -> mentioned(fd, direct(fd.id))).filter(_._2.nonEmpty).toMap
+        var changed = true
+        while (changed) {
+          changed = false
+          for (fd <- generic) {
+            val tpes = genericCalls(fd.id).flatMap { case (callee, tps) => result.getOrElse(callee, Set()).toSeq.map(tps) }
+            val is = result.getOrElse(fd.id, Set()) ++ mentioned(fd, tpes)
+            if (is != result.getOrElse(fd.id, Set())) {
+              result += fd.id -> is
+              changed = true
+            }
+          }
+        }
+        result
+      }
+
+      // the sorts that `e` quantifies over itself, not in the functions it calls
+      def ownQuantifiedSorts(e: Expr): Set[Identifier] =
+        boundTypes(e).flatMap(sortsOf) ++ calls(e).flatMap { case (callee, tps) =>
+          quantifiedTypeParams.getOrElse(callee, Set()).flatMap(i => sortsOf(tps(i)))
+        }
+
+      val functionSorts = scala.collection.mutable.Map.empty[Identifier, Set[Identifier]]
+      // the sorts that `e` quantifies over, directly or in the functions it calls
+      def quantifiedSortsIn(e: Expr): Set[Identifier] = {
+        val called = exprOps.functionCallsOf(e).map(_.id)
+        ownQuantifiedSorts(e) ++ (called ++ transitiveCallees(called)).flatMap(id =>
+          functionSorts.getOrElseUpdate(id, ownQuantifiedSorts(getFunction(id).fullBody)))
+      }
+
+      // the refinements of the field types of `sort`
+      def fieldRefinements(sort: ADTSort): Seq[Expr] =
+        sort.constructors.flatMap(_.fields).flatMap(vd => typeOps.collect[Expr] {
+          case RefinementType(_, pred) => Set(pred)
+          case _ => Set()
+        }(vd.tpe))
+
+      // the sorts that the invariant and the field refinements of `sort` quantify over
+      val quantifiedSorts: Map[Identifier, (Set[Identifier], Set[Identifier])] = sorts.map { case (id, sort) =>
+        id -> (sort.invariant.toSet.flatMap(inv => quantifiedSortsIn(inv.fullBody)),
+          fieldRefinements(sort).toSet.flatMap(quantifiedSortsIn))
+      }
+
+      // the sorts whose values the values of each sort depend on directly
+      val dependencies: Map[Identifier, Set[Identifier]] = sorts.map { case (id, sort) =>
+        val (inv, fields) = quantifiedSorts(id)
+        id -> (sort.constructors.flatMap(_.fields).flatMap(vd => sortsOf(vd.getType)).toSet ++ inv ++ fields)
+      }
+
+      // whether the values of the sort `from` depend on the values of `to`
+      def dependsOn(from: Identifier, to: Identifier): Boolean = {
+        val seen = scala.collection.mutable.Set.empty[Identifier]
+        def rec(id: Identifier): Boolean =
+          id == to || (seen.add(id) && dependencies.getOrElse(id, Set()).exists(rec))
+        rec(from)
+      }
+
+      for ((id, sort) <- sorts) {
+        val (inv, fields) = quantifiedSorts(id)
+        for ((what, quantified) <- Seq("its invariant" -> inv, "the refinement of one of its field types" -> fields);
+             q <- quantified.find(dependsOn(_, id))) {
+          throw NotWellFormedException(sort, Some(
+            s"$what quantifies over the values of $q, which depend on those of ${sort.id}"))
+        }
+      }
+    }
+
+    // Cheap by design: definitions are equal by identifier, so two tables holding the same
+    // identifiers are equal even when their bodies differ. A cache keyed by symbols can
+    // therefore return results computed for a table with other bodies under the same identifiers.
     override def equals(that: Any): Boolean = that match {
-      case sym: AbstractSymbols => functions == sym.functions && sorts == sym.sorts
+      case sym: AbstractSymbols =>
+        functions == sym.functions && sorts == sym.sorts && modes == sym.modes
       case _ => false
     }
 
-    override def hashCode: Int = functions.hashCode * 61 + sorts.hashCode
+    override def hashCode: Int = (functions.hashCode * 61 + sorts.hashCode) * 61 + modes.hashCode
 
     def withFunctions(functions: Seq[FunDef]): Symbols
     def withSorts(sorts: Seq[ADTSort]): Symbols
+
+    /** These symbols under other typing modes. */
+    def withModes(modes: TypingModes): Symbols =
+      if (modes == this.modes) this
+      else throw new UnsupportedOperationException(s"These symbols don't support the typing modes $modes")
+
+    def withQuantifiers(quantifiers: QuantifierMode): Symbols =
+      withModes(modes.copy(quantifiers = quantifiers))
   }
 
   sealed class TypeParameterDef(val tp: TypeParameter) extends Definition {
@@ -290,8 +475,8 @@ trait Definitions { self: Trees =>
     * {{{arg: Expr | Type}}}, or there exists no [[Expressions.Expr Expr]]
     * or [[Types.Type Type]] instance within arg. */
   abstract class Flag(val name: String, args: Seq[Any]) extends Printable {
-    def asString(implicit opts: PrinterOptions): String = name + (if (args.isEmpty) "" else {
-      args.map(arg => self.asString(arg)(opts)).mkString("(", ", ", ")")
+    def asString(using PrinterOptions): String = name + (if (args.isEmpty) "" else {
+      args.map(arg => self.asString(arg)).mkString("(", ", ", ")")
     })
   }
 
@@ -301,10 +486,8 @@ trait Definitions { self: Trees =>
   /** Denotes that this adt has an overriden equality relation given by ''id'' */
   sealed case class HasADTEquality(id: Identifier) extends Flag("equality", Seq(id))
 
-  /** Compiler annotations given in the source code as @annot.
-    *
-    * @see [[Flag]] for some notes on the actual type of [[args]]. */
-  sealed case class Annotation(override val name: String, val args: Seq[Any]) extends Flag(name, args)
+  /** Compiler annotations given in the source code as @annot, with their arguments. */
+  sealed case class Annotation(override val name: String, val args: Seq[Expr]) extends Flag(name, args)
 
   /** Algebraic datatype sort definition.
     * An ADT sort is linked to a series of constructors ([[ADTConstructor]]) for this particular sort. */
@@ -314,7 +497,7 @@ trait Definitions { self: Trees =>
                 val flags: Seq[Flag]) extends Definition {
     def typeArgs = tparams.map(_.tp)
 
-    def isInductive(implicit s: Symbols): Boolean = {
+    def isInductive(using Symbols): Boolean = {
       val base = typed
 
       def rec(sort: TypedADTSort, seen: Set[TypedADTSort], first: Boolean = false): Boolean = {
@@ -329,7 +512,7 @@ trait Definitions { self: Trees =>
       rec(base, Set.empty, first = true)
     }
 
-    def isWellFormed(implicit s: Symbols): Boolean = {
+    def isWellFormed(using Symbols): Boolean = {
       def flatten(s: Seq[Type]): Seq[Type] = s match {
         case Nil => Nil
         case (head: TupleType) +: tail => flatten(head.bases ++ tail)
@@ -349,22 +532,22 @@ trait Definitions { self: Trees =>
     }
 
     /** An invariant that refines this [[ADTSort]] */
-    def invariant(implicit s: Symbols): Option[FunDef] = 
+    def invariant(using s: Symbols): Option[FunDef] =
       flags.collectFirst { case HasADTInvariant(id) => s.getFunction(id) }
 
-    def hasInvariant(implicit s: Symbols): Boolean = invariant.isDefined
+    def hasInvariant(using Symbols): Boolean = invariant.isDefined
 
     /** An equality relation defined on this [[ADTSort]] */
-    def equality(implicit s: Symbols): Option[FunDef] =
+    def equality(using s: Symbols): Option[FunDef] =
       flags.collectFirst { case HasADTEquality(id) => s.getFunction(id) }
 
-    def hasEquality(implicit s: Symbols): Boolean = equality.isDefined
+    def hasEquality(using Symbols): Boolean = equality.isDefined
 
     /** Wraps this [[ADTSort]] in a in [[TypedADTSort]] with its own type parameters */
-    def typed(implicit s: Symbols): TypedADTSort = typed(tparams.map(_.tp))
+    def typed(using Symbols): TypedADTSort = typed(tparams.map(_.tp))
 
     /** Wraps this [[ADTSort]] in a in [[TypedADTSort]] with the specified type parameters */
-    def typed(tps: Seq[Type])(implicit s: Symbols): TypedADTSort = s.getSort(id, tps)
+    def typed(tps: Seq[Type])(using s: Symbols): TypedADTSort = s.getSort(id, tps)
 
     def copy(id: Identifier = id,
              tparams: Seq[TypeParameterDef] = tparams,
@@ -382,7 +565,7 @@ trait Definitions { self: Trees =>
     val sort: Identifier,
     val fields: Seq[ValDef]) extends Tree {
 
-    def getSort(implicit s: Symbols): ADTSort = s.getSort(sort)
+    def getSort(using s: Symbols): ADTSort = s.getSort(sort)
 
     /** Returns the index of the field with the specified id */
     def selectorID2Index(id: Identifier) : Int = {
@@ -397,10 +580,10 @@ trait Definitions { self: Trees =>
     }
 
     /** Wraps this [[ADTConstructor]] in a in [[TypedADTConstructor]] with its sort's type parameters */
-    def typed(implicit s: Symbols): TypedADTConstructor = typed(getSort.typeArgs)
+    def typed(using Symbols): TypedADTConstructor = typed(getSort.typeArgs)
 
     /** Wraps this [[ADTConstructor]] in a in [[TypedADTConstructor]] with the specified type parameters */
-    def typed(tps: Seq[Type])(implicit s: Symbols): TypedADTConstructor = s.getConstructor(id, tps)
+    def typed(tps: Seq[Type])(using s: Symbols): TypedADTConstructor = s.getConstructor(id, tps)
 
     def copy(id: Identifier = id,
              sort: Identifier = sort,
@@ -415,24 +598,24 @@ trait Definitions { self: Trees =>
   }
 
   /** Represents an [[ADTSort]] whose type parameters have been instantiated to ''tps'' */
-  case class TypedADTSort private(definition: ADTSort, tps: Seq[Type])(implicit val symbols: Symbols) extends Tree {
+  case class TypedADTSort(definition: ADTSort, tps: Seq[Type])(using val symbols: Symbols) extends Tree {
     require(tps.length == definition.tparams.length)
     copiedFrom(definition)
 
     @inline def id: Identifier = definition.id
 
     @inline def invariant: Option[TypedFunDef] = _invariant.get
-    private[this] val _invariant = Lazy(definition.invariant.map(_.typed(tps)))
+    private val _invariant = Lazy(definition.invariant.map(_.typed(tps)))
 
     @inline def hasInvariant: Boolean = invariant.isDefined
 
     @inline def equality: Option[TypedFunDef] = _equality.get
-    private[this] val _equality = Lazy(definition.equality.map(_.typed(tps)))
+    private val _equality = Lazy(definition.equality.map(_.typed(tps)))
 
     @inline def hasEquality: Boolean = equality.isDefined
 
     @inline def tpSubst: Map[TypeParameter, Type] = _tpSubst.get
-    private[this] val _tpSubst = Lazy((definition.typeArgs zip tps).toMap.filter(tt => tt._1 != tt._2))
+    private val _tpSubst = Lazy((definition.typeArgs zip tps).toMap.filter(tt => tt._1 != tt._2))
 
     /** A [[Types.Type Type]] instantiated with this [[TypedADTSort]]'s type instantiation */
     def instantiate(t: Type): Type = typeOps.instantiateType(t, tpSubst)
@@ -448,21 +631,21 @@ trait Definitions { self: Trees =>
 
     /** The flags of the respective [[ADTSort]] instantiated with the real type parameters */
     @inline def flags: Seq[Flag] = _flags.get
-    private[this] val _flags = Lazy(definition.flags.map(instantiate))
+    private val _flags = Lazy(definition.flags.map(instantiate))
 
     val constructors: Seq[TypedADTConstructor] =
       definition.constructors map (TypedADTConstructor(_, this))
   }
 
   /** Represents an [[ADTConstructor]] whose type parameters have been instantiated to ''tps'' */
-  case class TypedADTConstructor private(definition: ADTConstructor, sort: TypedADTSort) extends Tree {
+  case class TypedADTConstructor(definition: ADTConstructor, sort: TypedADTSort) extends Tree {
     copiedFrom(definition)
 
     @inline def id: Identifier = definition.id
     @inline def tps: Seq[Type] = sort.tps
 
     @inline def fields: Seq[ValDef] = _fields.get
-    private[this] val _fields = Lazy({
+    private val _fields = Lazy({
       if (sort.tpSubst.isEmpty) definition.fields
       else definition.fields.map(vd => vd.copy(
         tpe = sort.instantiate(vd.tpe),
@@ -491,23 +674,24 @@ trait Definitions { self: Trees =>
   ) extends Definition {
 
     /** Wraps this [[FunDef]] in a in [[TypedFunDef]] with its own type parameters */
-    def typed(implicit s: Symbols): TypedFunDef = typed(tparams.map(_.tp))
+    def typed(using Symbols): TypedFunDef = typed(tparams.map(_.tp))
 
     /** Wraps this [[FunDef]] in a in [[TypedFunDef]] with the specified type parameters */
-    def typed(tps: Seq[Type])(implicit s: Symbols): TypedFunDef = s.getFunction(id, tps)
+    def typed(tps: Seq[Type])(using s: Symbols): TypedFunDef = s.getFunction(id, tps)
 
     /* Auxiliary methods */
 
-    def isRecursive(implicit s: Symbols) = s.isRecursive(id)
+    def isRecursive(using s: Symbols) = s.isRecursive(id)
 
     @inline def typeArgs: Seq[TypeParameter] = _typeArgs.get
-    private[this] val _typeArgs = Lazy(tparams.map(_.tp))
+    private val _typeArgs = Lazy(tparams.map(_.tp))
 
     /** Applies this function on its formal parameters */
     @inline def applied = FunctionInvocation(id, typeArgs, params map (_.toVariable))
 
     /** The (non-dependent) return type of this function definition */
-    def getType(implicit s: Symbols) = returnType.getType
+    def getType(using Symbols) = returnType.getType
+    def getTpe(stripRefinements: Boolean)(using Symbols) = if stripRefinements then returnType.getType else returnType
 
     def copy(
       id: Identifier = this.id,
@@ -521,7 +705,7 @@ trait Definitions { self: Trees =>
 
 
   /** Represents a [[FunDef]] whose type parameters have been instantiated with the specified types */
-  case class TypedFunDef private(fd: FunDef, tps: Seq[Type])(implicit val symbols: Symbols) extends Tree {
+  case class TypedFunDef(fd: FunDef, tps: Seq[Type])(using val symbols: Symbols) extends Tree {
     require(tps.length == fd.tparams.length)
     copiedFrom(fd)
 
@@ -536,7 +720,7 @@ trait Definitions { self: Trees =>
     }
 
     @inline def tpSubst: Map[TypeParameter, Type] = _tpSubst.get
-    private[this] val _tpSubst = Lazy((fd.typeArgs zip tps).toMap.filter(tt => tt._1 != tt._2))
+    private val _tpSubst = Lazy((fd.typeArgs zip tps).toMap.filter(tt => tt._1 != tt._2))
 
     /** A [[Types.Type Type]] instantiated with this [[TypedFunDef]]'s type instantiation */
     def instantiate(t: Type): Type = typeOps.instantiateType(t, tpSubst)
@@ -578,7 +762,7 @@ trait Definitions { self: Trees =>
 
     /** The paremeters of the respective [[FunDef]] instantiated with the real type parameters */
     @inline def params: Seq[ValDef] = _params.get
-    private[this] val _params = Lazy({
+    private val _params = Lazy({
       if (tpSubst.isEmpty) fd.params
       else fd.params.map(vd => vd.copy(
         tpe = instantiate(vd.tpe),
@@ -591,17 +775,18 @@ trait Definitions { self: Trees =>
 
     /** The return type of the respective [[FunDef]] instantiated with the real type parameters */
     @inline def returnType: Type = _returnType.get
-    private[this] val _returnType = Lazy(instantiate(fd.returnType))
+    private val _returnType = Lazy(instantiate(fd.returnType))
 
     /** The (non-dependent) return type of this typed function definition */
     def getType = returnType.getType
+    def getTpe(stripRefinements: Boolean) = if stripRefinements then returnType.getType else returnType
 
     /** The body of the respective [[FunDef]] instantiated with the real type parameters */
     @inline def fullBody: Expr = _fullBody.get
-    private[this] val _fullBody = Lazy(instantiate(fd.fullBody))
+    private val _fullBody = Lazy(instantiate(fd.fullBody))
 
     /** The flags of the respective [[FunDef]] instantiated with the real type parameters */
     @inline def flags: Seq[Flag] = _flags.get
-    private[this] val _flags = Lazy(fd.flags.map(instantiate))
+    private val _flags = Lazy(fd.flags.map(instantiate))
   }
 }

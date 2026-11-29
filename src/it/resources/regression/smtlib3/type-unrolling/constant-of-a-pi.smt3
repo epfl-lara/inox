@@ -1,0 +1,47 @@
+; Applies functions outside of their domain, where the codomain only holds without
+; `assume-checked` (under which applications are known to lie in the domain).
+(set-option :assume-checked false)
+
+(define-type PosInt () (! Int :var y :restrict (> y 0)))
+; (a: {y | y > 0}) => {r: BigInt | r > a}
+(define-type PosIncr () (-> (! PosInt :var a) (! Int :var r :restrict (> r a))))
+
+; inside
+(push 1)
+(declare-const f PosIncr)
+(assert (not (> (@ f 1) 1)))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; outside
+(push 1)
+(declare-const f PosIncr)
+(assert (not (> (@ f 0) 0)))
+(set-info :status sat)
+(check-sat)
+(pop 1)
+
+; constrained
+(push 1)
+(declare-const f (! PosIncr :var g :restrict (= (g 1) 5)))
+(assert (not (= (@ f 1) 5)))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; constrained, outside
+(push 1)
+(declare-const f (! PosIncr :var g :restrict (= (g 1) 5)))
+(assert (not (> (@ f 0) 0)))
+(set-info :status sat)
+(check-sat)
+(pop 1)
+
+; plain function type
+(push 1)
+(declare-const f (! (-> Int Int) :var g :restrict (= (g 1) 5)))
+(assert (not (= (@ f 1) 5)))
+(set-info :status unsat)
+(check-sat)
+(pop 1)

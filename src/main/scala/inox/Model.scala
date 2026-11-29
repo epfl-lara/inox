@@ -2,61 +2,90 @@
 
 package inox
 
-object optPrintChooses extends FlagOptionDef("print-chooses", false)
+object optPrintInterpretations extends FlagOptionDef("print-interpretations", false)
 
 object Model {
-  def empty(p: Program): p.Model = new Model {
-    val program: p.type = p
-    val vars: Map[p.trees.ValDef, p.trees.Expr] = Map.empty
-    val chooses: Map[(Identifier, Seq[p.trees.Type]), p.trees.Expr] = Map.empty
+  def empty(p: Program): p.Model = {
+    class EmptyImpl(override val program: p.type,
+                    override val vars: Map[p.trees.ValDef, p.trees.Expr],
+                    override val interpretations: Map[(Identifier, Seq[p.trees.Type]), p.trees.Expr])
+      extends Model(program)(vars, interpretations)
+    new EmptyImpl(p, Map.empty, Map.empty)
   }
 
   def apply(p: Program)(
     vs: Map[p.trees.ValDef, p.trees.Expr],
-    cs: Map[(Identifier, Seq[p.trees.Type]), p.trees.Expr]
-  ): p.Model = new Model {
-    val program: p.type = p
-    val vars = vs
-    val chooses = cs
+    cs: Map[(Identifier, Seq[p.trees.Type]), p.trees.Expr],
+    tps: Map[p.trees.TypeParameter, p.trees.Type] = Map.empty[p.trees.TypeParameter, p.trees.Type]
+  ): p.Model = {
+    class Impl(override val program: p.type,
+               override val vars: Map[p.trees.ValDef, p.trees.Expr],
+               override val interpretations: Map[(Identifier, Seq[p.trees.Type]), p.trees.Expr],
+               override val types: Map[p.trees.TypeParameter, p.trees.Type])
+      extends Model(program)(vars, interpretations, types)
+    new Impl(p, vs, cs, tps)
   }
 }
 
-trait Model { self =>
-  protected val program: Program
-
-  import program._
+/** A model of a formula: the values of its free variables `vars`, the interpretations of its
+  * uninterpreted functions, and the `types` that its type parameters stand for,
+  * e.g. an empty type when the formula only has models in which some type parameter is empty.
+  * The values of the model have these types. The type parameters that `types` leaves out may
+  * stand for any (inhabited) type. */
+class Model(val program: Program)
+           (val vars: Map[program.trees.ValDef, program.trees.Expr],
+            val interpretations: Map[(Identifier, Seq[program.trees.Type]), program.trees.Expr],
+            val types: Map[program.trees.TypeParameter, program.trees.Type] =
+              Map.empty[program.trees.TypeParameter, program.trees.Type]) { self =>
+  import program.{Model => _, _}
   import program.trees._
 
-  val vars: Map[ValDef, Expr]
-  val chooses: Map[(Identifier, Seq[Type]), Expr]
-
-  def isEmpty: Boolean = vars.isEmpty && chooses.isEmpty
+  def isEmpty: Boolean = vars.isEmpty && interpretations.isEmpty && types.isEmpty
 
   def encode(t: transformers.ProgramTransformer {
     val sourceProgram: program.type
-  }): t.targetProgram.Model = new inox.Model {
-    val program: t.targetProgram.type = t.targetProgram
-    val vars = self.vars.map { case (vd, e) => t.encode(vd) -> t.encode(e) }
-    val chooses = self.chooses.map { case ((id, tps), e) => (id, tps.map(t.encode(_))) -> t.encode(e) }
+  }): t.targetProgram.Model = {
+    class EncodedImpl(override val program: t.targetProgram.type,
+                      override val vars: Map[t.targetProgram.trees.ValDef, t.targetProgram.trees.Expr],
+                      override val interpretations: Map[(Identifier, Seq[t.targetProgram.trees.Type]), t.targetProgram.trees.Expr],
+                      override val types: Map[t.targetProgram.trees.TypeParameter, t.targetProgram.trees.Type])
+      extends Model(program)(vars, interpretations, types)
+
+    new EncodedImpl(
+      t.targetProgram,
+      self.vars.map { case (vd, e) => t.encode(vd) -> t.encode(e) },
+      self.interpretations.map { case ((id, tps), e) => (id, tps.map(t.encode(_))) -> t.encode(e) },
+      self.types.flatMap { case (tp, tpe) => t.encode(tp) match {
+        case etp: t.targetProgram.trees.TypeParameter => Some(etp -> t.encode(tpe))
+        case _ => None
+      }}
+    )
   }
 
-  def asString(implicit opts: PrinterOptions): String = {
-    val modelString: String = if (vars.isEmpty) "" else {
+  def asString(using opts: PrinterOptions): String = {
+    val typeString: String = types.toSeq.map { case (tp, tpe) =>
+      "type " + tp.asString + " -> " + tpe.asString
+    }.mkString("\n")
+
+    val varString: String = if (vars.isEmpty) "" else {
       val max = vars.keys.map(_.asString.length).max
       (for ((vd, e) <- vars) yield {
         ("%-" + max + "s -> %s").format(vd.asString, e.asString)
       }).mkString("\n")
     }
 
-    val chooseFds = symbols.functions.values.flatMap(fd => fd.fullBody match {
-      case Choose(res, _) =>
-        val cs = chooses.filter { case ((id, _), _) => res.id == id }
+    val modelString = Seq(typeString, varString).filter(_.nonEmpty).mkString("\n")
+
+    // The functions without definitions call uninterpreted functions (see `exprOps.uninterpretedBody`)
+    val uninterpretedFds = symbols.functions.values.flatMap(fd => fd.fullBody match {
+      case UninterpretedCall(ucId, _, _, _) =>
+        val cs = interpretations.filter { case ((id, _), _) => ucId == id }
         if (cs.isEmpty) None else Some(fd -> cs)
       case _ => None
     }).toSeq
 
     val functionString = (for {
-      (fd, cs) <- chooseFds
+      (fd, cs) <- uninterpretedFds
       ((id, tps), e) <- cs
     } yield {
       fd.id.asString +
@@ -65,33 +94,33 @@ trait Model { self =>
       " -> " + e.asString
     }).mkString("\n")
 
-    lazy val chooseString = if (!opts.printChooses) "" else {
-      val fdChooses = symbols.functions.values.flatMap(fd => fd.fullBody match {
-        case Choose(res, _) => Some(res.id)
+    lazy val interpretationString = if (!opts.printInterpretations) "" else {
+      val fdUninterpreted = symbols.functions.values.flatMap(fd => fd.fullBody match {
+        case UninterpretedCall(ucId, _, _, _) => Some(ucId)
         case _ => None
       }).toSet
 
-      chooses.collect { case ((id, tps), e) if !fdChooses(id) =>
+      interpretations.collect { case ((id, tps), e) if !fdUninterpreted(id) =>
         id.asString +
         (if (tps.nonEmpty) " (typed [" + tps.mkString(",") + "])" else "") +
         " -> " + e.asString
       }.mkString("\n")
     }
 
-    if (modelString.isEmpty && functionString.isEmpty && (chooses.isEmpty || !opts.printChooses)) {
-      if (chooses.isEmpty) {
+    if (modelString.isEmpty && functionString.isEmpty && (interpretations.isEmpty || !opts.printInterpretations)) {
+      if (interpretations.isEmpty) {
         "(Empty model)"
       } else {
-        "(Model with chooses)"
+        "(Model with interpretations)"
       }
     } else {
       modelString +
       (if (modelString.nonEmpty && functionString.nonEmpty) "\n\n" else "") +
       functionString +
-      (if ((modelString.nonEmpty || functionString.nonEmpty) && chooseString.nonEmpty) "\n\n" else "") +
-      chooseString
+      (if ((modelString.nonEmpty || functionString.nonEmpty) && interpretationString.nonEmpty) "\n\n" else "") +
+      interpretationString
     }
   }
 
-  override def toString: String = asString(PrinterOptions(symbols = Some(symbols)))
+  override def toString: String = asString(using PrinterOptions(symbols = Some(symbols)))
 }

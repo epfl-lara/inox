@@ -11,7 +11,42 @@ import transformers._
 import scala.collection.mutable.{Map => MutableMap, Set => MutableSet}
 
 object SymbolOps {
-  private[this] val identifiers = new scala.collection.mutable.ArrayBuffer[Identifier]
+  /** Which ground subexpressions [[SymbolOps.normalizeStructure]] lifts out of lambdas into
+    * dependencies (foralls are normalized with `Pure`). */
+  enum NormalizationLifting {
+    /** Only the simple expressions (see [[ExprOps.isSimple]]) that can't fail, so that lambdas
+      * aren't lifted, and their locals are normalized with the body. */
+    case Simple
+    /** The expressions that can't fail, which keeps intensional equality. Partial operations that
+      * may fail aren't lifted, since the solvers make the paths on which they fail infeasible, and
+      * lifting them out of a lambda would make its creation fail rather than its applications. */
+    case Pure
+  }
+
+  /** What [[SymbolOps.normalizeStructure]] normalizes the body of. */
+  private[ast] enum NormalizationScope {
+    /** A lambda, whose body is only evaluated when it is applied. */
+    case Function
+    /** A forall, whose E-matching patterns and (possibly refined) parameter types are preserved,
+      * since refinements restrict the quantification domain. `instantiated` holds when the types
+      * of its parameters have instances, so that its body is evaluated. */
+    case Quantifier(instantiated: Boolean)
+  }
+
+  /** Whether `simplestValue` may run a solver to find a value of a sort with an invariant.
+    *
+    * It is turned off in the context of that solver, so that extracting its model doesn't start
+    * another solver, and so on without end.
+    */
+  private object optSimplestValueSolver extends FlagOptionDef("simplest-value-solver", true)
+
+  /** How many times the solver of `simplestValue` may unroll. Without a bound, it never ends for a
+    * sort whose invariant only holds for infinite values, and the solvers of model extraction don't
+    * have a timeout.
+    */
+  private object optSimplestValueUnrollBound extends IntOptionDef("simplest-value-unroll-bound", 10, "<Int> | -1 (unbounded)")
+
+  private val identifiers = new scala.collection.mutable.ArrayBuffer[Identifier]
   def getId(index: Int): Identifier = synchronized {
     for (i <- identifiers.size to index) identifiers += FreshIdentifier("x", true)
     identifiers(index)
@@ -24,23 +59,34 @@ object SymbolOps {
   *
   * @define encodingof Encoding of
   */
-trait SymbolOps { self: TypeOps =>
+trait SymbolOps extends TypeOps { self =>
   import trees._
   import trees.exprOps._
-  import symbols._
+  import symbols.{given, _}
+  import SymbolOps.{NormalizationLifting, NormalizationScope}
 
   /** Override point for simplifier creation */
-  protected def simplifierWithPC(popts: PurityOptions): SimplifierWithPC = new {
-    val opts: PurityOptions = popts
-  } with SimplifierWithPC with transformers.SimplifierWithPath
+  protected def simplifierWithPC(popts: PurityOptions): SimplifierWithPC = {
+    class Impl(override val trees: self.trees.type,
+               override val symbols: self.symbols.type,
+               override val s: self.trees.type,
+               override val t: self.trees.type,
+               override val opts: inox.solvers.PurityOptions)
+      extends SimplifierWithPC with transformers.SimplifierWithPath
 
-  protected trait SimplifierWithPC extends transformers.SimplifierWithPC {
-    val trees: self.trees.type = self.trees
-    val symbols: self.symbols.type = self.symbols
+    new Impl(self.trees, self.symbols, self.trees, self.trees, popts)
   }
 
-  private var simplifierCache: MutableMap[PurityOptions, SimplifierWithPC] = MutableMap.empty
-  def simplifier(implicit purityOpts: PurityOptions): SimplifierWithPC = synchronized {
+  protected trait SimplifierWithPC extends transformers.SimplifierWithPC {
+    // The only values that can be assigned to `trees` and `symbols` are `self.trees` and `self.symbols` respectively,
+    // but that has to be done in a concrete class explicitly overriding `trees` and `symbols`.
+    // Otherwise, we can run into initialization issue.
+    val trees: self.trees.type
+    val symbols: self.symbols.type
+  }
+
+  private val simplifierCache: MutableMap[PurityOptions, SimplifierWithPC] = MutableMap.empty
+  def simplifier(using purityOpts: PurityOptions): SimplifierWithPC = synchronized {
     simplifierCache.getOrElse(purityOpts, {
       val res = simplifierWithPC(purityOpts)
       simplifierCache(purityOpts) = res
@@ -48,52 +94,102 @@ trait SymbolOps { self: TypeOps =>
     })
   }
 
-  def simplifyExpr(expr: Expr)(implicit opts: PurityOptions): Expr = simplifyIn(expr, Path.empty)
+  /** A simplifier of formulas: [[simplifier]], with the passes of [[simplifyFormula]]. It records
+    * the steps of what it does, for certificates, in the recorder that it is given with a
+    * formula. */
+  protected def formulaSimplifierWithPC(popts: PurityOptions): SimplifierWithPC & transformers.FormulaSimplifier = {
+    class Impl(override val trees: self.trees.type,
+               override val symbols: self.symbols.type,
+               override val s: self.trees.type,
+               override val t: self.trees.type,
+               override val opts: inox.solvers.PurityOptions)
+      extends SimplifierWithPC with transformers.FormulaSimplifier
 
-  def simplifyIn(e: Expr, path: Path)(implicit opts: PurityOptions): Expr = {
+    new Impl(self.trees, self.symbols, self.trees, self.trees, popts)
+  }
+
+  private val formulaSimplifierCache: MutableMap[PurityOptions, SimplifierWithPC & transformers.FormulaSimplifier] = MutableMap.empty
+  private[inox] def formulaSimplifier(using purityOpts: PurityOptions): SimplifierWithPC & transformers.FormulaSimplifier = synchronized {
+    formulaSimplifierCache.getOrElseUpdate(purityOpts, formulaSimplifierWithPC(purityOpts))
+  }
+
+  /** A recorder of the steps of a simplification, for certificates (see [[simplifyFormulaRecorded]]),
+    * which is [[noRecorder]] for a simplification that is not recorded. */
+  private[inox] type Recorder = transformers.TransformationRecorder { val trees: self.trees.type }
+
+  /** The recorder of the simplifications that are not recorded, which is never active. */
+  private[inox] lazy val noRecorder: Recorder = transformers.TransformationRecorder.none(trees)
+
+  /** Whether `a` is `b` up to the names of the variables that they bind. */
+  private[inox] def sameUpToLocals(a: Expr, b: Expr): Boolean = (a == b) || {
+    def binders(e: Expr): Seq[Identifier] = {
+      val ids = scala.collection.mutable.ArrayBuffer[Identifier]()
+      preTraversal {
+        case Let(vd, _, _) => ids += vd.id
+        case Lambda(params, _) => ids ++= params.map(_.id)
+        case Forall(params, _) => ids ++= params.map(_.id)
+        case _ =>
+      } (e)
+      ids.toSeq
+    }
+    val (as, bs) = (binders(a), binders(b))
+    as.size == bs.size && as.distinct.size == as.size && {
+      val renamer = new ConcreteSelfTransformer {
+        type Env = Map[Identifier, Identifier]
+        override def transform(id: Identifier, env: Env): Identifier = env.getOrElse(id, id)
+      }
+      renamer.transform(a, (as zip bs).toMap) == b
+    }
+  }
+
+  def simplifyExpr(expr: Expr)(using PurityOptions): Expr = simplifyIn(expr, Path.empty)
+
+  def simplifyIn(e: Expr, path: Path)(using PurityOptions): Expr = {
     val s = simplifier
     val env = path.elements.foldLeft(s.initEnv) {
-      case (env, Path.CloseBound(vd, e)) => env withBinding (vd -> e)
-      case (env, Path.OpenBound(vd)) => env withBound vd
-      case (env, Path.Condition(cond)) => env withCond cond
+      case (env, Path.CloseBound(vd, e)) => env `withBinding` (vd -> e)
+      case (env, Path.OpenBound(vd)) => env `withBound` vd
+      case (env, Path.Condition(cond)) => env `withCond` cond
     }
 
     s.transform(e, env)
   }
 
-
   /** Override point for transformer with PC creation
-    * 
+    *
     * Note that we don't actually need the `PathProvider[P]` here but it will
     * become useful in the Stainless overrides. */
   protected def transformerWithPC[P <: PathLike[P]](
     path: P,
-    exprOp: (Expr, P, TransformerOp[Expr, P, Expr]) => Expr,
-    typeOp: (Type, P, TransformerOp[Type, P, Type]) => Type
-  )(implicit pp: PathProvider[P]): TransformerWithPC[P] = {
-    new TransformerWithPC(path, exprOp, typeOp)
+    theExprOp: (Expr, P, TransformerOp[Expr, P, Expr]) => Expr,
+    theTypeOp: (Type, P, TransformerOp[Type, P, Type]) => Type
+  )(using PathProvider[P]): TransformerWithPC[P] = {
+    class Impl(override val s: self.trees.type,
+               override val t: self.trees.type) extends TransformerWithPC[P](s, t)
       with TransformerWithExprOp
-      with TransformerWithTypeOp
+      with TransformerWithTypeOp {
+      override protected def exprOp(expr: s.Expr, env: Env, op: TransformerOp[s.Expr, Env, t.Expr]): t.Expr =
+        theExprOp(expr, env, op)
+
+      override protected def typeOp(ty: s.Type, env: Env, op: TransformerOp[s.Type, Env, t.Type]): t.Type =
+        theTypeOp(ty, env, op)
+    }
+    new Impl(self.trees, self.trees)
   }
 
-  protected class TransformerWithPC[P <: PathLike[P]](
-    val initEnv: P,
-    val exprOp: (Expr, P, TransformerOp[Expr, P, Expr]) => Expr,
-    val typeOp: (Type, P, TransformerOp[Type, P, Type]) => Type
-  ) extends transformers.TransformerWithPC {
-    self0: TransformerWithExprOp with TransformerWithTypeOp =>
+  protected class TransformerWithPC[P <: PathLike[P]](override val s: self.trees.type,
+                                                      override val t: self.trees.type)
+    extends transformers.TransformerWithPC {
+    self0: TransformerWithExprOp & TransformerWithTypeOp =>
 
-    override val s: self.trees.type = self.trees
-    override val t: self.trees.type = self.trees
     override type Env = P
   }
 
   def transformWithOps[P <: PathLike[P]](e: Expr, path: P)(
     exprOp: (Expr, P, TransformerOp[Expr, P, Expr]) => Expr,
     typeOp: (Type, P, TransformerOp[Type, P, Type]) => Type
-  )(implicit pp: PathProvider[P]): Expr = {
+  )(using PathProvider[P]): Expr =
     transformerWithPC[P](path, exprOp, typeOp).transform(e, path)
-  }
 
   def transformWithOps(e: Expr)(
     exprOp: (Expr, Path, TransformerOp[Expr, Path, Expr]) => Expr,
@@ -102,18 +198,18 @@ trait SymbolOps { self: TypeOps =>
 
   def transformWithPC[P <: PathLike[P]](e: Expr, path: P, inTypes: Boolean)(
     exprOp: (Expr, P, TransformerOp[Expr, P, Expr]) => Expr
-  )(implicit pp: PathProvider[P]): Expr = {
+  )(using PathProvider[P]): Expr = {
     val typeOp: (Type, P, TransformerOp[Type, P, Type]) => Type =
       if (inTypes) (tpe: Type, env: P, op: TransformerOp[Type, P, Type]) => op.sup(tpe, env)
       else (tpe: Type, env: P, op: TransformerOp[Type, P, Type]) => tpe
+
     transformerWithPC[P](path, exprOp, typeOp).transform(e, path)
   }
 
   def transformWithPC[P <: PathLike[P]](e: Expr, path: P)(
     exprOp: (Expr, P, TransformerOp[Expr, P, Expr]) => Expr
-  )(implicit pp: PathProvider[P]): Expr = {
+  )(using PathProvider[P]): Expr =
     transformWithPC(e, path, false)(exprOp)
-  }
 
   def transformWithPC(e: Expr, inTypes: Boolean)(
     exprOp: (Expr, Path, TransformerOp[Expr, Path, Expr]) => Expr
@@ -126,7 +222,7 @@ trait SymbolOps { self: TypeOps =>
 
   def collectWithPC[P <: PathLike[P], T](e: Expr, path: P, inTypes: Boolean)
                                         (pf: PartialFunction[(Expr, P), T])
-                                        (implicit pp: PathProvider[P]): Seq[T] = {
+                                        (using PathProvider[P]): Seq[T] = {
     var results: Seq[T] = Nil
     var pfLift = pf.lift
     transformWithPC(e, path, inTypes) { (e, path, op) =>
@@ -138,7 +234,7 @@ trait SymbolOps { self: TypeOps =>
 
   def collectWithPC[P <: PathLike[P], T](e: Expr, path: P)
                                         (pf: PartialFunction[(Expr, P), T])
-                                        (implicit pp: PathProvider[P]): Seq[T] = collectWithPC(e, path, false)(pf)
+                                        (using PathProvider[P]): Seq[T] = collectWithPC(e, path, false)(pf)
 
   def collectWithPC[T](e: Expr, inTypes: Boolean)(pf: PartialFunction[(Expr, Path), T]): Seq[T] =
     collectWithPC(e, Path.empty, inTypes)(pf)
@@ -148,7 +244,7 @@ trait SymbolOps { self: TypeOps =>
 
   def existsWithPC[P <: PathLike[P]](e: Expr, path: P, inTypes: Boolean)
                                     (p: (Expr, P) => Boolean)
-                                    (implicit pp: PathProvider[P]): Boolean = {
+                                    (using PathProvider[P]): Boolean = {
     var result = false
     transformWithPC(e, path, inTypes) { (e, path, op) =>
       if (result || p(e, path)) {
@@ -163,7 +259,7 @@ trait SymbolOps { self: TypeOps =>
 
   def existsWithPC[P <: PathLike[P]](e: Expr, path: P)
                                     (p: (Expr, P) => Boolean)
-                                    (implicit pp: PathProvider[P]): Boolean = existsWithPC(e, path, false)(p)
+                                    (using PathProvider[P]): Boolean = existsWithPC(e, path, false)(p)
 
   def existsWithPC(e: Expr, inTypes: Boolean)(p: (Expr, Path) => Boolean): Boolean =
     existsWithPC(e, Path.empty, inTypes)(p)
@@ -199,75 +295,106 @@ trait SymbolOps { self: TypeOps =>
   }
 
   /** Returns 'true' iff the evaluation of expression `expr` cannot lead to a crash. */
-  def isPure(expr: Expr)(implicit opts: PurityOptions): Boolean = isPureIn(expr, Path.empty)
+  def isPure(expr: Expr)(using PurityOptions): Boolean = isPureIn(expr, Path.empty)
 
-  def isAlwaysPure(expr: Expr) = isPure(expr)(PurityOptions.unchecked)
+  def isAlwaysPure(expr: Expr) = isPure(expr)(using PurityOptions.unchecked)
 
   /** Returns 'true' iff the evaluation of expression `expr` cannot lead to a crash under the provided path. */
-  def isPureIn(e: Expr, path: Path)(implicit opts: PurityOptions): Boolean = {
+  def isPureIn(e: Expr, path: Path)(using PurityOptions): Boolean = {
     val s = simplifier
     val env = path.elements.foldLeft(s.initEnv) {
-      case (env, Path.CloseBound(vd, e)) => env withBinding (vd -> e)
-      case (env, Path.OpenBound(vd)) => env withBound vd
-      case (env, Path.Condition(cond)) => env withCond cond
+      case (env, Path.CloseBound(vd, e)) => env `withBinding` (vd -> e)
+      case (env, Path.OpenBound(vd)) => env `withBound` vd
+      case (env, Path.Condition(cond)) => env `withCond` cond
     }
 
-    (env implies BooleanLiteral(false)) || s.isPure(e, env)
+    (env `implies` BooleanLiteral(false)) || s.isPure(e, env)
   }
 
   def isImpureExpr(expr: Expr): Boolean = expr match {
     case Assume(BooleanLiteral(true), _) => false
-    case Choose(res, BooleanLiteral(true)) if hasInstance(res.tpe) == Some(true) => false
-    case (_: Assume) | (_: Choose) | (_: Application) |
-         (_: Division) | (_: Remainder) | (_: Modulo) | (_: ADTSelector) => true
+    case uc: UninterpretedCall => hasInstance(uc.getTpe(stripRefinements = false)) != Some(true)
+    case (_: Assume) | (_: Error) | (_: Application) => true
+    case (_: Division) | (_: Remainder) | (_: Modulo) | (_: ADTSelector) | (_: FPToReal) =>
+      definedness(expr).isDefined
     case adt: ADT => adt.getConstructor.sort.definition.hasInvariant
     case _ => false
+  }
+
+  /** The invariant that the construction `adt` must satisfy, unless it trivially holds: the invariant
+    * of its sort applied to it, where the tests and selections of the constructed value are those of
+    * `adt`, which keeps constructions whose constructor the invariant doesn't constrain unguarded. */
+  def constructionInvariant(adt: ADT): Option[Expr] = adt.getConstructor.sort.invariant.flatMap { tfd =>
+    val param = tfd.params.head.toVariable
+    val cons = adt.getConstructor
+    val inlined = exprOps.postMap {
+      case IsConstructor(`param`, id) => Some(BooleanLiteral(id == adt.id))
+      case ADTSelector(`param`, sel) if cons.fields.exists(_.id == sel) && adt.args.forall(isAlwaysPure) =>
+        Some(adt.args(cons.definition.selectorID2Index(sel)))
+      case _ => None
+    }(tfd.fullBody)
+    simplifyByConstructors(inlined) match {
+      case BooleanLiteral(true) => None
+      case body if exprOps.variablesOf(body).contains(param) => Some(tfd.applied(Seq(adt)))
+      case body => Some(body)
+    }
+  }
+
+  /** The condition under which the partial operation `expr` is defined, unless it always is.
+    *
+    * As in the evaluator, divisions, remainders and modulos of integers and reals fail on a zero
+    * divisor, selectors on another constructor, constructions of a sort with an invariant on values
+    * that don't satisfy it, and conversions of floating points to reals on NaN and infinities.
+    * Bit-vector operations follow SMT-LIB and are total, and so do conversions of
+    * floating points to bit-vectors, which saturate as on the JVM.
+    */
+  def definedness(expr: Expr): Option[Expr] = {
+    def finite(e: Expr): Expr = e match {
+      case Float32Literal(f) => BooleanLiteral(!f.isNaN && !f.isInfinite)
+      case Float64Literal(d) => BooleanLiteral(!d.isNaN && !d.isInfinite)
+      case _ => and(Not(FPIsNaN(e)), Not(FPIsInfinite(e)))
+    }
+
+    def nonZero(d: Expr): Option[Expr] = d match {
+      case IntegerLiteral(i) => if (i != 0) None else Some(BooleanLiteral(false))
+      case FractionLiteral(n, _) => if (n != 0) None else Some(BooleanLiteral(false))
+      case _ => d.getType match {
+        case IntegerType() => Some(Not(Equals(d, IntegerLiteral(0))))
+        case RealType() => Some(Not(Equals(d, FractionLiteral(0, 1))))
+        case _ => None
+      }
+    }
+
+    expr match {
+      case Division(_, d) => nonZero(d)
+      case Remainder(_, d) => nonZero(d)
+      case Modulo(_, d) => nonZero(d)
+      case FPToReal(e) => Some(finite(e)).filter(_ != BooleanLiteral(true))
+      case adt: ADT => constructionInvariant(adt)
+      case ADTSelector(adt, sel) => adt.getType match {
+        case ADTType(id, tps) =>
+          val sort = getSort(id, tps)
+          sort.constructors.find(_.fields.exists(_.id == sel)) match {
+            case _ if sort.constructors.size == 1 => None
+            case Some(cons) => adt match {
+              case ADT(id, _, _) if id == cons.id => None
+              case _ => Some(IsConstructor(adt, cons.id))
+            }
+            case None => None
+          }
+        case _ => None
+      }
+      case _ => None
+    }
   }
 
   /** Simplify all the pure and ground sub-expressions of the given expression,
     * by evaluating them using [[inox.evaluators.Evaluator]].
     * If `force` is omitted, the given expression will only be evaluated if it is
-    * ground, pure, and does not contain choose or quantifiers.
+    * ground, pure, and does not contain uninterpreted calls or quantifiers.
     */
-  def simplifyGround(expr: Expr, reportErrors: Boolean = false)(implicit sem: symbols.Semantics, ctx: Context): Expr = {
-    val evalCtx = ctx.withOpts(evaluators.optEvalQuantifiers(false))
-    val evaluator = sem.getEvaluator(evalCtx)
-
-    case class SimplifyGroundError(expr: Expr, result: Result[Expr]) {
-      def errMsg: String = result match {
-        case RuntimeError(msg) =>
-          s"runtime error: $msg"
-        case EvaluatorError(msg) =>
-          s"evaluator error: $msg"
-        case _ => ""
-      }
-      override def toString: String = {
-        s"Forced evaluation of expression @ ${expr.getPos} failed because of a $errMsg"
-      }
-    }
-
-    def evalChildren(e: Expr)(implicit opts: PurityOptions): Expr = e match {
-      case Operator(es, recons) => recons(es.map(rec))
-    }
-
-    // TODO: Should we run this within a fixpoint with simplifyByConstructor?
-    def rec(e: Expr)(implicit opts: PurityOptions): Expr = e match {
-      case e if isValue(e) =>
-        e
-      case e if isGround(e) && isPure(e) =>
-        val evaluated = evaluator.eval(e)
-        evaluated.result.map(exprOps.freshenLocals(_)).getOrElse {
-          if (reportErrors) ctx.reporter.error(SimplifyGroundError(e, evaluated))
-          evalChildren(e)
-        }
-      case l: Lambda =>
-        evalChildren(l)(PurityOptions.unchecked)
-      case e =>
-        evalChildren(e)
-    }
-
-    rec(expr)(PurityOptions(ctx))
-  }
+  def simplifyGround(expr: Expr, reportErrors: Boolean = false)(using sem: symbols.Semantics, ctx: Context): Expr =
+    formulaSimplifier(using PurityOptions(ctx)).simplifyGround(expr, reportErrors)
 
   /** Normalizes identifiers in an expression to enable some notion of structural
     * equality between expressions on which usual equality doesn't make sense
@@ -278,24 +405,22 @@ trait SymbolOps { self: TypeOps =>
     *
     * @param args The "arguments" (free variables) of `expr`
     * @param expr The expression to be normalized
-    * @param preserveApps Determines whether E-matching patterns should be preserved
-    *                     during normalization (useful for normalizing foralls)
-    * @param onlySimple Determines whether non-simple expressions (see
-    *                   [[ExprOps.isSimple isSimple]]) should be normalized into a
-    *                   dependency or recursed into (when they don't depend on `args`).
-    *                   This distinction is used to provide general equality checks
-    *                   between functions even when they have complex closures.
-    * @param inFunction Determines whether normalization is called on a function. If
-    *                   not, then normalization can normalize impure expressions when
-    *                   the path-condition is empty.
+    * @param scope What `expr` is the body of (see [[SymbolOps.NormalizationScope]]).
+    * @param lifting Which ground subexpressions are lifted into dependencies (see [[SymbolOps.NormalizationLifting]]).
+    *                Non-simple expressions that aren't lifted are recursed into, which provides
+    *                general equality checks between functions even when they have complex closures.
     */
-  def normalizeStructure(
+  private def normalizeStructure(
     args: Seq[ValDef],
     expr: Expr,
-    preserveApps: Boolean,
-    onlySimple: Boolean,
-    inFunction: Boolean
-  )(implicit opts: PurityOptions): (Seq[ValDef], Expr, Seq[(Variable, Expr, Seq[Expr])]) = {
+    scope: NormalizationScope,
+    lifting: NormalizationLifting
+  )(using opts: PurityOptions): (Seq[ValDef], Expr, Seq[(Variable, Expr, Seq[Expr])]) = {
+    val quantified = scope.isInstanceOf[NormalizationScope.Quantifier]
+    val inFunction = scope match {
+      case NormalizationScope.Function => true
+      case NormalizationScope.Quantifier(instantiated) => !instantiated
+    }
 
     val subst: MutableMap[Variable, (Expr, Seq[Expr])] = MutableMap.empty
     val varSubst: MutableMap[Variable, Variable] = MutableMap.empty
@@ -353,16 +478,19 @@ trait SymbolOps { self: TypeOps =>
           val newPred = transformExpr(vars + vd.toVariable, pred, inFunction, path)
           RefinementType(newVd, newPred)
         case SigmaType(params, to) =>
-          val toVars = typeOps.variablesOf(to)
-          val newParams = params.map { vd =>
-            if (toVars(vd.toVariable)) transformVal(vars, vd, inFunction, path)
-            else transformVar(vd.toVariable).toVal
+          // The parameter types are kept even when `to` doesn't depend on them, as they constrain the tuple
+          val newParams = params.zipWithIndex.map { (vd, i) =>
+            transformVal(vars ++ params.take(i).map(_.toVariable), vd, inFunction, path)
           }
           val newTo = transformType(vars ++ params.map(_.toVariable), to, inFunction, path)
           SigmaType(newParams, newTo)
         case PiType(params, to) =>
+          // The parameter types are kept, as they define the domain on which `to` holds
+          val newParams = params.zipWithIndex.map { (vd, i) =>
+            transformVal(vars ++ params.take(i).map(_.toVariable), vd, true, path)
+          }
           val newTo = transformType(vars ++ params.map(_.toVariable), to, true, path)
-          PiType(params map (vd => transformVar(vd.toVariable).toVal), newTo)
+          PiType(newParams, newTo)
         case NAryType(tps, recons) =>
           recons(tps.map(rec))
       }
@@ -377,20 +505,24 @@ trait SymbolOps { self: TypeOps =>
       def isLocal(e: Expr, path: Path, unconditional: Boolean): Boolean = {
         val vs = variablesOf(e)
         val tvs = vs flatMap { v => varSubst.get(v) }
-        val pathVars = path.bound.map(_.toVariable).toSet
-
-        (tvars & tvs).isEmpty && (if (unconditional) {
-          // we will have `e` is always pure in this case
-          (tvs & path.bound.map(_.toVariable).toSet).isEmpty
-        } else {
-          // we will have `e` pure in `path`
-          val pathVars = path.bound.map(_.toVariable).toSet ++ path.conditions.flatMap(variablesOf)
-          (tvs & pathVars).isEmpty
-        })
+        // Note: bound variables in path are transformed, but the variables appearing in the conditions are not.
+        val pathBoundVars = path.bound.map(_.toVariable).toSet
+        val allBoundVars = tvars ++ pathBoundVars
+        val pathFreeVars = path.freeVariables.map(v => varSubst.getOrElse(v, v))
+        (tvs & allBoundVars).isEmpty && (unconditional || (pathFreeVars & allBoundVars).isEmpty)
       }
 
-      def containsChoose(e: Expr): Boolean =
-        exists { case c: Choose => true case _ => false } (e)
+      // Uninterpreted calls are never lifted, so that closures that call distinct uninterpreted
+      // functions remain distinct. Neither are errors and assumptions, whose purity depends on the
+      // values of their closures: `() => assume(y > 0, y)` evaluates to `() => assume(true, 1)` when
+      // `y` is 1, which must keep the structure of the former and not become `() => 1` when it is
+      // evaluated again. Lifting a lambda doesn't evaluate its body, so the calls, errors and
+      // assumptions in it don't prevent lifting (e.g. a lambda of a model, `x => f(x)`).
+      def containsUnliftable(e: Expr): Boolean = e match {
+        case _: UninterpretedCall | _: Error | _: Assume => true
+        case _: Lambda => false
+        case Operator(es, _) => es.exists(containsUnliftable)
+      }
 
       def containsRecursive(e: Expr): Boolean =
         exists { case fi: FunctionInvocation => fi.tfd.fd.isRecursive case _ => false } (e)
@@ -398,16 +530,16 @@ trait SymbolOps { self: TypeOps =>
       class Liftable(path: Path) {
         def unapply(e: Expr): Option[Seq[Expr]] = {
           // The set of minimal conditions that must be met for an expression to be liftable
-          val minimal = 
-            (isSimple(e) || !onlySimple)           && // check whether we want only simple expression
-            !containsChoose(e)                     && // expressions containing chooses can't be lifted
+          val minimal =
+            (isSimple(e) || lifting != NormalizationLifting.Simple) && // check whether we want only simple expression
+            !containsUnliftable(e)                 && // expressions containing uninterpreted calls, errors or assumptions can't be lifted
             (!inFunction || !containsRecursive(e))    // recursive functions can't be lifted from lambdas
 
           // Whether the expression is guaranteed to be called, typically in foralls
           val isCalled = !inFunction && args.forall(vd => hasInstance(vd.tpe) contains true)
 
           if (!minimal) None
-          else if (isLocal(e, path, true) && isAlwaysPure(e)) Some(Seq())
+          else if (isLocal(e, path, true) && isPure(e)) Some(Seq())
           else if (isLocal(e, path, false) && (isPureIn(e, path) || isCalled)) Some(path.conditions)
           else None
         }
@@ -435,9 +567,9 @@ trait SymbolOps { self: TypeOps =>
 
             case Matcher(args) if (
               args.exists { case v: Variable => vars(v) case _ => false } &&
-              preserveApps
+              quantified
             ) =>
-              val Operator(es, recons) = e
+              val Operator(es, recons) = e: @unchecked
               recons(es.map(op(_, env)))
 
             case Let(vd, e @ liftable(conditions), b) =>
@@ -457,14 +589,6 @@ trait SymbolOps { self: TypeOps =>
               val newBody = transformExpr(vars ++ l.params.map(_.toVariable), l.body, true, env)
               Lambda(l.params map (vd => transformVar(vd.toVariable).toVal), newBody)
 
-            // @nv: we make sure NOT to normalize choose ids as we may need to
-            //      report models for unnormalized chooses!
-            case c: Choose =>
-              replaceFromSymbols(variablesOf(c).map(v => v -> {
-                if (vars(v) || locals(v)) transformVar(v)
-                else getVariable(v, v.getType)
-              }).toMap, c)
-
             // Make sure we don't lift applications to applications when they have basic shapes
             case Application(liftable(_), args) if args.forall(liftable.unapply(_).isEmpty) =>
               op.sup(e, env)
@@ -479,7 +603,7 @@ trait SymbolOps { self: TypeOps =>
             // will have the same normalized structure thanks to this case.
             case Operator(es, recons) if (
               // We first make sure not to introduce new matchers in foralls
-              (!preserveApps || !es.exists { case v: Variable => vars(v) case _ => false }) &&
+              (!quantified || !es.exists { case v: Variable => vars(v) case _ => false }) &&
               // Make sure we don't try to normalize outer-most expressions
               // See above about how/why `recCount` is used.
               recCounts > 1 &&
@@ -518,6 +642,15 @@ trait SymbolOps { self: TypeOps =>
       )
     }
 
+    if (quantified) {
+      // Register the arguments with their (normalized) declared types before transforming
+      // the body, as `transformVar` would otherwise only keep their underlying types.
+      args.foldLeft(Set.empty[Variable]) { (vars, vd) =>
+        transformVal(vars, vd, inFunction, Path.empty)
+        vars + vd.toVariable
+      }
+    }
+
     val newExpr = transformExpr(args.map(_.toVariable).toSet, expr, inFunction, Path.empty)
     val bindings = args map (vd => transformVar(vd.toVariable).toVal)
 
@@ -538,48 +671,114 @@ trait SymbolOps { self: TypeOps =>
     (bindings, newExpr, deps)
   }
 
-  /** Wrapper around
-    * [[normalizeStructure(args:Seq[SymbolOps\.this\.trees\.ValDef],expr:SymbolOps\.this\.trees\.Expr,preserveApps:Boolean,onlySimple:Boolean,inFunction:Boolean)* normalizeStructure]]
-    * that is tailored for structural equality of [[Expressions.Lambda Lambda]] and [[Expressions.Forall Forall]] instances.
+  /** Normalizes `lambda` for structural equality: identifiers are normalized, and the ground
+    * subexpressions that `lifting` allows are lifted into dependencies, returned with the
+    * conditions under which they are evaluated.
     */
-  def normalizeStructure(e: Expr, onlySimple: Boolean = false)
-                        (implicit opts: PurityOptions): (Expr, Seq[(Variable, Expr, Seq[Expr])]) = freshenLocals(e) match {
-    case lambda: Lambda =>
-      val (args, body, subst) = normalizeStructure(lambda.params, lambda.body, false, onlySimple, true)
-      (Lambda(args, body), subst)
-
-    case forall: Forall =>
-      val isInstantiated = forall.params.forall(vd => hasInstance(vd.tpe) == Some(true))
-      val (args, body, subst) = normalizeStructure(forall.params, forall.body, true, onlySimple, !isInstantiated)
-      (Forall(args, body), subst)
-
-    case _ =>
-      val (_, body, subst) = normalizeStructure(Seq(), e, false, onlySimple, false)
-      (body, subst)
+  def normalizeStructure(lambda: Lambda, lifting: NormalizationLifting)
+                        (using PurityOptions): (Lambda, Seq[(Variable, Expr, Seq[Expr])]) = {
+    // Ground values are normalized as variables, so that the solver (closures are variables) and
+    // the evaluator (closures are values) agree on lambda equality. With `NormalizationLifting.Simple`,
+    // values containing lambdas stay in the body, so their locals get normalized with it.
+    val values = MutableMap.empty[Variable, Expr]
+    val abstracted = preMap {
+      case v if !v.isInstanceOf[Variable] && isGround(v) && (lifting != NormalizationLifting.Simple || isSimple(v)) && isValue(v) =>
+        val w = Variable.fresh("w", v.getType)
+        values(w) = v
+        Some(w)
+      case _ => None
+    } (lambda.body)
+    val fresh = freshenLocals(Lambda(lambda.params, abstracted).copiedFrom(lambda)).asInstanceOf[Lambda]
+    val (args, body, subst) = normalizeStructure(fresh.params, fresh.body, NormalizationScope.Function, lifting)
+    val vs = values.toMap
+    (Lambda(args, body), subst.map { case (v, e, conds) =>
+      (v, replaceFromSymbols(vs, e), conds.map(replaceFromSymbols(vs, _)))
+    })
   }
 
-  /** Ensures the closure `res` can only be equal to some other closure if they share the same
-    * integer identifier `id`. This method makes sure this property is preserved after going through
-    * [[normalizeStructure(e:SymbolOps\.this\.trees\.Expr,onlySimple:Boolean)*]]. */
-  def uniquateClosure(id: Int, res: Lambda)(implicit opts: PurityOptions): Lambda = {
-    def allArgs(l: Lambda): Seq[ValDef] = l.params ++ (l.body match {
-      case l2: Lambda => allArgs(l2)
-      case _ => Seq.empty
-    })
+  /** Normalizes `forall` for structural equality, like lambdas with `NormalizationLifting.Pure`. Its
+    * E-matching patterns and (possibly refined) parameter types are preserved. */
+  def normalizeStructure(forall: Forall)(using PurityOptions): (Forall, Seq[(Variable, Expr, Seq[Expr])]) = {
+    val fresh = freshenLocals(forall).asInstanceOf[Forall]
+    val isInstantiated = fresh.params.forall(vd => hasInstance(vd.tpe) == Some(true))
+    val (args, body, subst) =
+      normalizeStructure(fresh.params, fresh.body, NormalizationScope.Quantifier(isInstantiated), NormalizationLifting.Pure)
+    (Forall(args, body), subst)
+  }
 
-    val resArgs = allArgs(res)
-    val unique = if (resArgs.isEmpty) res else {
-      /* @nv: This is a hack to ensure that the notion of equality we define on closures
-       *      is respected by those returned by the model. */
-      Lambda(res.params, Let(
-        ValDef.fresh("id", tupleTypeWrap(List.fill(id)(resArgs.head.getType))),
-        tupleWrap(List.fill(id)(resArgs.head.toVariable)),
-        res.body
-      ))
+  /** Normalizes `e`, which must be a lambda (with `NormalizationLifting.Pure`) or a forall. */
+  def normalizeStructure(e: Expr)(using PurityOptions): (Expr, Seq[(Variable, Expr, Seq[Expr])]) = e match {
+    case lambda: Lambda => normalizeStructure(lambda, NormalizationLifting.Pure)
+    case forall: Forall => normalizeStructure(forall)
+    case _ => throw new IllegalArgumentException(s"Can only normalize the structure of lambdas and foralls, not ${e.asString(using PrinterOptions())}")
+  }
+
+  /** A closure that calls the uninterpreted function `id`, whose value is `res`, so that it is only
+    * equal to the closures that call `id`. The model must give `res` for `id` at no type arguments,
+    * and the call is never lifted out of the closure (see
+    * [[normalizeStructure(lambda:SymbolOps\.this\.trees\.Lambda,lifting:inox\.ast\.SymbolOps\.NormalizationLifting)*]]), so distinct
+    * closures remain distinct. */
+  def uniquateClosure(id: Identifier, res: Lambda): Lambda = {
+    val params = res.params.map(_.freshen)
+    val closure = Lambda(params, UninterpretedCall(id, Seq.empty, params.map(_.toVariable), res.getType))
+    // The closures that call `id` are then equal, whatever the names of their parameters
+    normalizeStructure(closure, NormalizationLifting.Pure)(using PurityOptions.unchecked)._1
+  }
+
+  /** The interpretations among `interpretations` of the uninterpreted functions that `expr` may call,
+    * directly, in its types, or through the functions and interpretations that it calls. Solving
+    * `expr` under a model only needs these, so that solvers that can't operate under a model still
+    * solve the expressions that call no uninterpreted function, and their results can be cached.
+    * Each function and each uninterpreted function is visited once, so recursive functions and
+    * interpretations terminate. Functions are traversed generically and uninterpreted functions
+    * are identified by their ids only, so all the instantiations of a reached function are kept,
+    * however its type arguments change in (polymorphically) recursive calls. */
+  def transitiveInterpretations(expr: Expr, interpretations: Map[(Identifier, Seq[Type]), Expr]): Map[(Identifier, Seq[Type]), Expr] =
+    if (interpretations.isEmpty) interpretations else {
+      var functions = Set.empty[Identifier]
+      var uninterpreted = Set.empty[Identifier]
+      var todo = List.empty[Either[FunDef, Expr]]
+
+      object collector extends trees.ConcreteSelfTreeTraverser(trees) {
+        override def traverse(e: Expr): Unit = {
+          e match {
+            case fi: FunctionInvocation if !functions(fi.id) =>
+              functions += fi.id
+              todo ::= Left(getFunction(fi.id))
+            case uc: UninterpretedCall if !uninterpreted(uc.id) =>
+              uninterpreted += uc.id
+              todo :::= interpretations.toList.collect { case ((uc.id, _), body) => Right(body) }
+            case _ =>
+          }
+          super.traverse(e)
+        }
+      }
+
+      collector.traverse(expr)
+      while (todo.nonEmpty) {
+        val next = todo.head
+        todo = todo.tail
+        next.fold(collector.traverse, collector.traverse)
+      }
+      interpretations.filter { case ((id, _), _) => uninterpreted(id) }
     }
 
-    val (nl, subst) = normalizeStructure(unique)
-    replaceFromSymbols(subst.map { case (v, e, _) => v -> e }.toMap, nl).asInstanceOf[Lambda]
+  /** Inlines the uninterpreted functions that `interpretations` give in `expr`, including in its types, such
+    * as those that the closures of models call (see [[uniquateClosure]]), for solvers that don't see
+    * the model. */
+  def inlineUninterpreted(expr: Expr, interpretations: Map[(Identifier, Seq[Type]), Expr]): Expr = {
+    class Inliner(seen: Set[(Identifier, Seq[Type])]) extends trees.ConcreteSelfTreeTransformer {
+      override def transform(e: Expr): Expr = e match {
+        case UninterpretedCall(id, tps, args, _) if !seen(id -> tps) => interpretations.get(id -> tps) match {
+          case Some(l: Lambda) if l.params.size == args.size =>
+            val body = new Inliner(seen + (id -> tps)).transform(l.body)
+            freshenLocals((l.params zip args.map(transform)).foldRight(body) { case ((vd, arg), b) => Let(vd, arg, b) })
+          case _ => super.transform(e)
+        }
+        case _ => super.transform(e)
+      }
+    }
+    new Inliner(Set.empty).transform(expr)
   }
 
   /** Generates an instance of type `tpe` such that the following holds:
@@ -599,21 +798,21 @@ trait SymbolOps { self: TypeOps =>
       val (0, args) = tps.foldLeft((i, Seq[Expr]())) {
         case ((i, args), tpe) => typeCardinality(tpe) match {
           case Some(card) =>
-            val fieldCard = i min card
-            val arg = constructExpr(fieldCard, tpe)
-            (i - fieldCard, args :+ arg)
+            // `i` is written in a mixed radix, with one digit per field of finite cardinality
+            val arg = constructExpr(i % card, tpe)
+            (i / card, args :+ arg)
 
           case None =>
             val arg = constructExpr(i, tpe)
             (0, args :+ arg)
         }
-      }
+      }: @unchecked
       Tuple(args)
 
     case adt: ADTType =>
       val sort = adt.getSort
       def rec(i: Int, conss: Seq[TypedADTConstructor]): (Int, TypedADTConstructor) = {
-        val cons +: rest = conss
+        val cons +: rest = conss: @unchecked
         constructorCardinality(cons) match {
           case None => i -> cons
           case Some(card) if card > i => i -> cons
@@ -621,17 +820,28 @@ trait SymbolOps { self: TypeOps =>
         }
       }
 
-      val (ni, cons) = rec(i, sort.constructors.sortBy(constructorCardinality(_).getOrElse(Int.MaxValue)))
+      // the constructors of infinite cardinality that hold no value of the sort come first among them,
+      // so that the values built from the others are finite
+      def reachesSort(cons: TypedADTConstructor): Boolean = {
+        def rec(tpe: Type, seen: Set[Identifier]): Boolean = typeOps.exists {
+          case ADTType(id, _) if id == sort.id => true
+          case t: ADTType if !seen(t.id) => t.getSort.constructors.exists(_.fields.exists(vd => rec(vd.getType, seen + t.id)))
+          case _ => false
+        }(tpe)
+        cons.fields.exists(vd => rec(vd.getType, Set.empty))
+      }
+      val (ni, cons) = rec(i, sort.constructors.sortBy(cons =>
+        (constructorCardinality(cons).getOrElse(Int.MaxValue), reachesSort(cons))))
       ADT(cons.id, cons.tps, {
         if (cons.fields.isEmpty) Seq()
-        else unwrapTuple(constructExpr(i, tupleTypeWrap(cons.fields.map(_.getType))), cons.fields.size)
+        else unwrapTuple(constructExpr(ni, tupleTypeWrap(cons.fields.map(_.getType))), cons.fields.size)
       })
 
     case SetType(base) => typeCardinality(base) match {
       case None => FiniteSet(Seq(constructExpr(i, base)), base)
-      case Some(card) if card > i => FiniteSet(Seq(constructExpr(i, base)), base)
       case Some(card) =>
-        def rec(i: Int, c: Int): Seq[Expr] = {
+        // the set's elements are the bits of `i` that are set
+        def rec(i: Int, c: Int): Seq[Expr] = if (i == 0) Seq.empty else {
           val elem = if (i % 2 == 0) None else Some(constructExpr(c, base))
           elem.toSeq ++ rec(i / 2, c + 1)
         }
@@ -650,7 +860,7 @@ trait SymbolOps { self: TypeOps =>
       case (Some(i1), Some(i2)) =>
         val dfltIndex = i % i2
         val default = constructExpr(dfltIndex, to)
-        def rec(i: Int, c: Int): Seq[(Expr, Expr)] = {
+        def rec(i: Int, c: Int): Seq[(Expr, Expr)] = if (i == 0) Seq.empty else {
           val elem = if (i % i2 == 0) None else {
             val mod = (i % i2) - 1
             val index = if (mod == dfltIndex) i2 - 1 else mod
@@ -670,8 +880,12 @@ trait SymbolOps { self: TypeOps =>
       Lambda(Seq.empty, constructExpr(i, to))
 
     case FunctionType(from, to) =>
-      val l = Lambda(from.map(tpe => ValDef.fresh("x", tpe, true)), constructExpr(0, to))
-      uniquateClosure(i, l)(PurityOptions.unchecked)
+      // The closures are told apart by the arity of a tuple over their first parameter
+      val params = from.map(tpe => ValDef.fresh("x", tpe, true))
+      val id = ValDef.fresh("id", tupleTypeWrap(List.fill(i)(params.head.getType)))
+      val l = Lambda(params, Let(id, tupleWrap(List.fill(i)(params.head.toVariable)), constructExpr(0, to)))
+      val (nl, subst) = normalizeStructure(l)(using PurityOptions.unchecked)
+      replaceFromSymbols(subst.map { case (v, e, _) => v -> e }.toMap, nl)
   }
 
   /* Inline lambda lets that appear in forall bodies. For example,
@@ -685,152 +899,33 @@ trait SymbolOps { self: TypeOps =>
    *   forall((x: BigInt) => x + 1 == x + 1)
    * }}}
    */
-  def inlineLambdas(e: Expr)(implicit opts: PurityOptions): Expr = {
-    def rec(e: Expr, lambdas: Map[Variable, Lambda], inForall: Boolean): Expr = e match {
+  def inlineLambdas(e: Expr)(using PurityOptions): Expr = inlineLambdas(e, noRecorder)
+
+  /** [[inlineLambdas]], which records its steps in `r` when it is active. */
+  private[inox] def inlineLambdas(e: Expr, r: Recorder)(using PurityOptions): Expr = {
+    inline def recordedAt(e: Expr, rule: String = null)(inline body: Expr): Expr = if (!r.active) body else r.at(e, rule)(body)
+    inline def recorded(rule: String, inline to: Expr): Unit = if (r.active) r.rewrite(rule, to)
+
+    def rec(e: Expr, lambdas: Map[Variable, Lambda], inForall: Boolean): Expr = recordedAt(e)(e match {
       case Let(vd, l: Lambda, b) =>
         val nl = l.copy(body = rec(l.body, lambdas, false))
         Let(vd, nl, rec(b, lambdas + (vd.toVariable -> nl), inForall))
       case Application(v: Variable, args) if (lambdas contains v) && inForall =>
-        application(lambdas(v), args.map(rec(_, lambdas, inForall)))
+        val nargs = args.map(rec(_, lambdas, inForall))
+        val res = application(lambdas(v), nargs)
+        // the variable is the lambda that it is bound to, whose application binds its parameters,
+        // which `application` then drops where it can
+        recordedAt(v, "expand")(lambdas(v))
+        recorded("beta", applied(lambdas(v), nargs))
+        recorded("logic", res)
+        res
       case Forall(args, body) =>
         Forall(args, rec(body, lambdas, true))
       case Operator(es, recons) =>
         recons(es.map(rec(_, lambdas, inForall)))
-    }
+    })
 
     rec(e, Map.empty, false)
-  }
-
-  /** Pre-processing for solvers that handle universal quantification
-    * in order to increase the precision of polarity analysis for
-    * quantification instantiations.
-    */
-  def simplifyForalls(e: Expr)(implicit opts: PurityOptions): Expr = {
-
-    def inlineFunctions(e: Expr): Expr = {
-      import utils.Graphs._
-      val initGraph = DiGraph[Identifier, SimpleEdge[Identifier]](functionCallsOf(e).map(_.id))
-
-      val graph = fixpoint { graph: DiGraph[Identifier, SimpleEdge[Identifier]] =>
-        var newGraph = graph
-        for (id <- graph.N) {
-          preTraversal {
-            case fi: FunctionInvocation =>
-              newGraph += SimpleEdge(id, fi.id)
-            case Equals(IsTyped(e1, adt: ADTType), e2) if adt.getSort.hasEquality =>
-              newGraph += SimpleEdge(id, adt.getSort.equality.get.id)
-            case _ =>
-          } (getFunction(id).fullBody)
-        }
-        newGraph
-      } (initGraph)
-
-      val toInline = graph.N.filter { id =>
-        def rec(e: Expr): Boolean = e match {
-          case _: Forall => true
-          case Assume(pred, body) => rec(body)
-          case Operator(es, _) => es.exists(rec)
-        }
-
-        !graph.transitiveSucc(id)(id) && rec(getFunction(id).fullBody)
-      }
-
-      def inline(e: Expr): Expr = postMap {
-        case fi: FunctionInvocation if toInline(fi.id) =>
-          Some(fi.inlined)
-        case Equals(IsTyped(e1, adt: ADTType), e2)
-        if adt.getSort.hasEquality && toInline(adt.getSort.equality.get.id) =>
-          Some(adt.getSort.equality.get.applied(Seq(e1, e2)).inlined)
-        case _ => None
-      } (e)
-
-      fixpoint(inline)(e)
-    }
-
-    def inlineForalls(e: Expr): Expr = postMap {
-      case Forall(args, body) => Some(simpForall(args, body))
-      case _ => None
-    } (e)
-
-    def inlinePosts(e: Expr): Expr = {
-      def qArgs(quantified: Set[Variable], args: Seq[Expr]): Boolean = args.exists {
-        case v: Variable => quantified(v)
-        case _ => false
-      }
-
-      def inline(quantified: Set[Variable], e: Expr): Expr = andJoin(collectWithPC (e) {
-        case (fi @ FunctionInvocation(_, _, args), path)
-          if qArgs(quantified, args) &&
-             !path.elements.exists(_.isInstanceOf[Path.OpenBound])
-            =>
-          val tfd = fi.tfd
-          val nextQuantified = args.collect { case v: Variable if quantified(v) => v }.toSet
-          tfd.withParamSubst(args, tfd.fullBody) match {
-            case Let(res, _, Assume(pred, res2)) if res.toVariable == res2 && exists {
-              case FunctionInvocation(_, _, args) => qArgs(quantified, args)
-              case Application(_, args) => qArgs(quantified, args)
-              case ElementOfSet(elem: Variable, set) => quantified(elem)
-              case MultiplicityInBag(elem: Variable, set) => quantified(elem)
-              case MapApply(elem: Variable, set) => quantified(elem)
-              case _ => false
-            } (pred) && !exists {
-              case fi: FunctionInvocation => transitivelyCalls(fi.id, tfd.id)
-              case _ => false
-            } (pred) =>
-              Seq[Expr](
-                path implies replaceFromSymbols(Map(res.toVariable -> fi), and(pred, inline(nextQuantified, pred)))
-              )
-            case _ => Seq.empty[Expr]
-          }
-        case _ => Seq.empty[Expr]
-      }.flatten)
-
-      postMap {
-        case f @ Forall(args, body) =>
-          Some(assume(
-            freshenLocals(forall(args, inline(args.map(_.toVariable).toSet, body))),
-            f
-          ))
-        case _ => None
-      } (e)
-    }
-
-    /* Weaker variant of conjunctive normal form */
-    def normalizeClauses(e: Expr): Expr = e match {
-      case Not(Not(e)) => normalizeClauses(e)
-      case Not(Or(es)) => andJoin(es.map(e => normalizeClauses(Not(e))))
-      case Not(Implies(e1, e2)) => and(normalizeClauses(e1), normalizeClauses(Not(e2)))
-      case And(es) => andJoin(es map normalizeClauses)
-      case _ => e
-    }
-
-    def simplifyMatchers(e: Expr): Expr = postMap {
-      case f @ FiniteSet(elems, base) if elems.nonEmpty =>
-        Some(elems.foldLeft(FiniteSet(Seq.empty, base).copiedFrom(f): Expr)(SetAdd(_,_).copiedFrom(f)))
-      case f @ FiniteBag(pairs :+ (pair @ (key, _)), base) if pairs.nonEmpty =>
-        Some(pairs.foldRight((FiniteBag(Seq(pair), base).copiedFrom(f): Expr, Seq(key))) {
-          case (pair @ (key, _), (bag, elems)) => (ifExpr(
-            orJoin(elems.map(e => Equals(e, key).copiedFrom(f))).copiedFrom(f),
-            bag,
-            BagUnion(bag, FiniteBag(Seq(pair), base).copiedFrom(f)).copiedFrom(f)
-          ).copiedFrom(f), key +: elems)
-        }._1)
-      case f @ FiniteMap(pairs, dflt, from, to) if pairs.nonEmpty =>
-        Some(pairs.foldLeft(FiniteMap(Seq.empty, dflt, from, to).copiedFrom(f): Expr) {
-          (map, pair) => MapUpdated(map, pair._1, pair._2).copiedFrom(f)
-        })
-      case _ => None
-    } (e)
-
-    val simp: Expr => Expr =
-      ((e: Expr) => normalizeClauses(e))    compose
-      ((e: Expr) => simplifyMatchers(e))    compose
-      ((e: Expr) => simplifyAssumptions(e)) compose
-      ((e: Expr) => inlineLambdas(e))       compose
-      ((e: Expr) => inlinePosts(e))         compose
-      ((e: Expr) => inlineForalls(e))       compose
-      ((e: Expr) => inlineFunctions(e))
-    simp(e)
   }
 
   def simplifyLets(expr: Expr): Expr = preMap {
@@ -895,12 +990,17 @@ trait SymbolOps { self: TypeOps =>
 
     def noLet(e: Expr, defs: C) = e match {
       case Let(_, _, b) => (b, defs)
+      // Lets under binders may depend on the bound variables, so they stay under them
+      case Lambda(params, body) => (Lambda(params, wrap(defs, body)).copiedFrom(e), Seq())
+      case Forall(params, body) => (Forall(params, wrap(defs, body)).copiedFrom(e), Seq())
       case _ => (e, defs)
     }
 
+    def wrap(defs: C, body: Expr): Expr = defs.foldRight(body) { case ((vd, e), body) => Let(vd, e, body) }
+
     val (bd, defs) = genericTransform[C](noTransformer, noLet, combiner)(Seq())(e)
 
-    defs.foldRight(bd){ case ((vd, e), body) => Let(vd, e, body) }
+    wrap(defs, bd)
   }
 
   protected def hasInstance(tpe: Type, seen: Set[Type]): Option[Boolean] = tpe match {
@@ -919,6 +1019,13 @@ trait SymbolOps { self: TypeOps =>
         Some(true)
       else None
     case _: RefinementType => None
+    // a function type is inhabited if its codomain is, or if one of its parameter types is empty
+    case FunctionType(from, to) =>
+      if ((hasInstance(to, seen) contains true) || from.exists(tp => hasInstance(tp, seen) contains false)) Some(true)
+      else None
+    case PiType(params, to) =>
+      if ((hasInstance(to, seen) contains true) || params.exists(vd => hasInstance(vd.tpe, seen) contains false)) Some(true)
+      else None
     case _ => Some(true)
   }
 
@@ -928,9 +1035,10 @@ trait SymbolOps { self: TypeOps =>
 
   /** Returns simplest value of a given type */
   protected def simplestValue(tpe: Type, seen: Set[Type], allowSolver: Boolean, inLambda: Boolean)
-                             (implicit sem: symbols.Semantics, ctx: Context): Expr = tpe match {
-    case StringType()               => StringLiteral("")
+                             (using sem: symbols.Semantics, ctx: Context): Expr = tpe match {
+    case StringType()               => StringLiteral(Seq())
     case BVType(signed, size)       => BVLiteral(signed, 0, size)
+    case FPType(exponent, significand) => FPLiteral.plusZero(exponent, significand)
     case RealType()                 => FractionLiteral(0, 1)
     case IntegerType()              => IntegerLiteral(0)
     case CharType()                 => CharLiteral('a')
@@ -946,10 +1054,12 @@ trait SymbolOps { self: TypeOps =>
       if (!sort.definition.isWellFormed) throw NoSimpleValue(adt)
 
       if (seen(adt)) {
-        if (inLambda) Choose(ValDef.fresh("res", adt), BooleanLiteral(true))
+        if (inLambda) exprOps.freshUninterpretedCall("value", Seq.empty, adt)
         else throw NoSimpleValue(adt)
       } else if (sort.hasInvariant) {
-        if (!allowSolver) throw NoSimpleValue(adt)
+        if (!allowSolver || !ctx.options.findOptionOrDefault(SymbolOps.optSimplestValueSolver)) {
+          throw NoSimpleValue(adt)
+        }
 
         val p = Variable.fresh("p", FunctionType(Seq(adt), BooleanType()))
         val res = Variable.fresh("v", adt)
@@ -957,23 +1067,29 @@ trait SymbolOps { self: TypeOps =>
         import solvers._
         import SolverResponses._
 
-        SimpleSolverAPI(sem.getSolver).solveSAT(Application(p, Seq(res))) match {
-          case SatWithModel(model) => model.vars.get(res.toVal).getOrElse(throw NoSimpleValue(adt))
+        // Extracting this solver's model may need simplest values, which must not start
+        // another solver, and so on without end. The unroll bound makes the search end when
+        // no value is small enough, e.g. when the invariant only holds for infinite values.
+        val solverCtx = ctx.withOpts(
+          SymbolOps.optSimplestValueSolver(false),
+          unrolling.optUnrollBound(ctx.options.findOptionOrDefault(SymbolOps.optSimplestValueUnrollBound)))
+        SimpleSolverAPI(sem.getSolver(using solverCtx)).solveSAT(Application(p, Seq(res))) match {
+          case SatWithModel(model) => model.vars.getOrElse(res.toVal, throw NoSimpleValue(adt))
           case _ => throw NoSimpleValue(adt)
         }
       } else {
-        for (cons <- sort.constructors.sortBy(_.fields.size)) {
-          try {
-            return ADT(
-              cons.id,
-              cons.tps,
-              cons.fields.map(vd => simplestValue(vd.getType, seen + adt, allowSolver, inLambda))
-            )
-          } catch {
-            case NoSimpleValue(_) => ()
-          }
-        }
-        throw NoSimpleValue(adt)
+        sort.constructors.sortBy(_.fields.size).view
+          .flatMap { cons =>
+            try {
+              Some(ADT(
+                cons.id,
+                cons.tps,
+                cons.fields.map(vd => simplestValue(vd.getType, seen + adt, allowSolver, inLambda))
+              ))
+            } catch {
+              case NoSimpleValue(_) => None
+            }
+          }.headOption.getOrElse(throw NoSimpleValue(adt))
       }
 
     case tp: TypeParameter =>
@@ -986,91 +1102,101 @@ trait SymbolOps { self: TypeOps =>
   }
 
   final def simplestValue(tpe: Type, allowSolver: Boolean = true)
-                         (implicit sem: symbols.Semantics, ctx: Context): Expr = {
+                         (using symbols.Semantics, Context): Expr =
     simplestValue(tpe, Set.empty, allowSolver, false)
-  }
 
   /** Hoists all IfExpr at top level.
     *
     * Guarantees that all IfExpr will be at the top level and as soon as you
     * encounter a non-IfExpr, then no more IfExpr can be found in the
-    * sub-expressions
+    * sub-expressions, except under binders (lambdas, quantifiers and let
+    * bodies), as their conditions may depend on the bound variables.
     *
     * Assumes no match expressions
     */
   def hoistIte(expr: Expr): Expr = {
     def transform(expr: Expr): Option[Expr] = expr match {
       case IfExpr(c, t, e) => None
+      case _: Lambda | _: Forall => None
 
       case nop @ Operator(ts, op) => {
-        val iteIndex = ts.indexWhere{ case IfExpr(_, _, _) => true case _ => false }
+        // Only the value of a let is outside of the scope of its binder
+        val candidates = nop match {
+          case _: Let => ts.take(1)
+          case _ => ts
+        }
+        val iteIndex = candidates.indexWhere{ case IfExpr(_, _, _) => true case _ => false }
         if(iteIndex == -1) None else {
           val (beforeIte, startIte) = ts.splitAt(iteIndex)
           val afterIte = startIte.tail
-          val IfExpr(c, t, e) = startIte.head
+          val IfExpr(c, t, e) = startIte.head: @unchecked
+          // the branches may contain further conditions to hoist
           Some(IfExpr(c,
-            op(beforeIte ++ Seq(t) ++ afterIte).copiedFrom(nop),
-            op(beforeIte ++ Seq(e) ++ afterIte).copiedFrom(nop)
-          ))
+            hoistIte(op(beforeIte ++ Seq(t) ++ afterIte).copiedFrom(nop)),
+            hoistIte(op(beforeIte ++ Seq(e) ++ afterIte).copiedFrom(nop))
+          ).copiedFrom(nop))
         }
       }
       case _ => None
     }
 
-    postMap(transform, applyRec = true)(expr)
+    postMap(transform)(expr)
   }
 
-  private[inox] def liftAssumptions(expr: Expr): (Seq[Expr], Expr) = {
+  /** Lifts the assumptions of `expr` that don't depend on its bound variables out of it, under
+    * the conditions of their paths.
+    *
+    * An assumption is only lifted from where `expr` evaluates it whenever its path holds: not out
+    * of the body of a lambda, which `expr` may not apply, nor out of a quantifier over a type
+    * that may have no values, which holds whatever its body is. Under `optAssumeChecked`, the
+    * front-end has checked that the assumptions hold where they are evaluated, and they are
+    * lifted out of lambdas too, unless the type of a parameter may have no values (such as a
+    * refinement that nothing satisfies): the lambda is then never applied, and nothing was
+    * checked of its body. */
+  private[inox] def liftAssumptions(expr: Expr)(using opts: PurityOptions): (Seq[Expr], Expr) = {
     val vars = variablesOf(expr)
     var assumptions: Seq[Expr] = Seq.empty
 
     // Note that we avoid transforming types to make sure var/vals types match
     val newExpr = transformWithPC(expr, false)((e, env, op) => e match {
+      case Lambda(params, _) if !opts.assumeChecked || !params.forall(vd => certifiablyInhabited(vd.tpe)) => e
+      case Forall(params, _) if !params.forall(vd => certifiablyInhabited(vd.tpe)) => e
       case Assume(pred, body) if (
-        ((env unboundOf pred) subsetOf vars) &&
+        ((env `unboundOf` pred) subsetOf vars) &&
         (env.conditions ++ env.bindings.map(_._2)).forall(isSimple)
       ) =>
-        assumptions :+= freshenLocals(env implies pred)
-        op(body, env withCond pred)
+        assumptions :+= freshenLocals(env.implies(pred))
+        op(body, env `withCond` pred)
       case _ => op.sup(e, env)
     })
 
     (assumptions, newExpr)
   }
 
-  private def simplifyAssumptions(expr: Expr): Expr = postMap {
-    case Assume(pred, body) =>
-      val (predAssumptions, newPred) = liftAssumptions(pred)
-      val (bodyAssumptions, newBody) = liftAssumptions(body)
-      Some(assume(andJoin(predAssumptions ++ (newPred +: bodyAssumptions)), newBody))
-    case _ => None
-  } (expr)
+  private[inox] def simplifyFormula(e: Expr)(using ctx: Context, sem: symbols.Semantics): Expr =
+    if (SimplificationOptions(ctx).simplify) formulaSimplifier(using PurityOptions(ctx)).simplifyFormula(e) else e
 
-  private[inox] def simplifyFormula(e: Expr)(implicit ctx: Context, sem: symbols.Semantics): Expr = {
-    implicit val simpOpts = SimplificationOptions(ctx)
-    implicit val purityOpts = PurityOptions(ctx)
-
-    if (simpOpts.simplify) {
-      val simp: Expr => Expr =
-        ((e: Expr) => simplifyGround(e))      compose
-        ((e: Expr) => simplifyExpr(e))        compose
-        ((e: Expr) => simplifyForalls(e))     compose
-        ((e: Expr) => simplifyAssumptions(e))
-      simp(e)
-    } else {
-      e
-    }
+  /** [[simplifyFormula]], with the steps that rewrite `e` into the result, for certificates: the
+    * rule of each step and the term after it. */
+  private[inox] def simplifyFormulaRecorded(e: Expr)(using ctx: Context, sem: symbols.Semantics):
+      (Expr, Seq[(String, Expr)]) = if (!SimplificationOptions(ctx).simplify) (e, Seq()) else {
+    // subterms are found by their identity
+    val original = transformers.TransformationRecorder.unshared(trees)(e)
+    val recorder = transformers.TransformationRecorder(trees)(original)
+    val res = formulaSimplifier(using PurityOptions(ctx)).simplifyFormula(original, recorder)
+    (res, recorder.result(res))
   }
 
   // Use this only to debug isValueOfType
-  private implicit class BooleanAdder(b: Boolean) {
-    @inline def <(msg: => String) = {/*if(!b) println(msg); */b}
+  extension (b: Boolean) {
+    @inline private def <(msg: => String) = {/*if(!b) println(msg); */b}
   }
 
   /** Returns true if expr is a value of type t */
   def isValueOfType(e: Expr, t: Type): Boolean = (e, t) match {
-    case (StringLiteral(_), StringType()) => true
+    case (_: StringLiteral, StringType()) => true
     case (BVLiteral(s1, _, s), BVType(s2, t)) => s1 == s2 && s == t
+    case (FPLiteral(e, s, v), FPType(e2, s2)) => e == e2 && s == s2
     case (IntegerLiteral(_), IntegerType()) => true
     case (CharLiteral(_), CharType()) => true
     case (FractionLiteral(_, _), RealType()) => true
@@ -1103,7 +1229,7 @@ trait SymbolOps { self: TypeOps =>
   def isValue(e: Expr) = isValueOfType(e, e.getType)
 
   /** Returns a nested string explaining why this expression is typed the way it is.*/
-  def explainTyping(e: Expr)(implicit opts: PrinterOptions): String = {
+  def explainTyping(e: Expr)(using PrinterOptions): String = {
     fold[String]{ (e, se) =>
       e match {
         case FunctionInvocation(id, tps, args) =>
@@ -1272,30 +1398,103 @@ trait SymbolOps { self: TypeOps =>
     }
   }
 
-  def simpForall(args: Seq[ValDef], body: Expr): Expr = {
-    def liftForalls(es: Seq[Expr], recons: Seq[Expr] => Expr): Expr = {
-      val (allArgs, allBodies) = es.map {
-        case f: Forall =>
-          val Forall(args, body) = exprOps.freshenLocals(f)
+  /** [[forall]], which records the step from the quantifier over `args` when the simplification
+    * is recorded: the variables that the body doesn't mention are dropped, which is the rule
+    * `unused` of certificates for the types that are known to have values. */
+  private def recordedForall(args: Seq[ValDef], body: Expr, r: Recorder): Expr = {
+    val res = forall(args, body)
+    if (r.active && r.node != res) {
+      val vars = exprOps.variablesOf(body)
+      val dropped = args.filterNot(vd => vars(vd.toVariable))
+      val known = body == BooleanLiteral(true) || dropped.forall(vd => certifiablyInhabited(vd.tpe))
+      r.rewrite(if (known) "unused" else "drop-variables", res)
+    }
+    res
+  }
+
+  /** Whether `tpe` is known to have values, by a criterion that the checker of certificates shares:
+    * simplifications that are only sound over such types rely on it too (see `inhabited` in
+    * `proofs`): it doesn't decide the types with refinements nor the type parameters. */
+  private[inox] def certifiablyInhabited(tpe: Type, seen: Set[Type] = Set()): Boolean = tpe match {
+    case IntegerType() | BooleanType() | RealType() | StringType() | CharType() | UnitType() | BVType(_, _) => true
+    case SetType(_) | BagType(_) => true
+    case MapType(_, to) => certifiablyInhabited(to, seen)
+    case FunctionType(_, to) => certifiablyInhabited(to, seen)
+    case TupleType(tps) => tps.forall(certifiablyInhabited(_, seen))
+    case adt: ADTType => !seen(adt) && !adt.getSort.hasInvariant &&
+      adt.getSort.constructors.exists(_.fields.forall(vd => certifiablyInhabited(vd.getType, seen + adt)))
+    case _ => false
+  }
+
+  /** The call `fi` as the body of its function under the bindings of its parameters, which is
+    * what the `unfold` rule of certificates makes of it. */
+  private[inox] def unfolded(fi: FunctionInvocation): Expr = {
+    val tfd = fi.tfd
+    (tfd.params zip fi.args).foldRight(tfd.fullBody) { case ((vd, e), body) => Let(vd, e, body) }
+  }
+
+  /** The application of `l` as its body under the bindings of its parameters, which is what the
+    * `beta` rule of certificates makes of it. */
+  private[inox] def applied(l: Lambda, args: Seq[Expr]): Expr =
+    (l.params zip args).foldRight(l.body) { case ((vd, e), body) => Let(vd, e, body) }
+
+  def simpForall(args: Seq[ValDef], body: Expr): Expr = simpForall(args, body, noRecorder)
+
+  /** [[simpForall]], which records its steps in `r` when it is active: the quantifier is then
+    * the subterm that the recorded simplification is at. */
+  private[inox] def simpForall(args: Seq[ValDef], body: Expr, r: Recorder): Expr =
+    if (!r.active) simpForallSteps(args, body, r) else r.at(Forall(args, body), "quantifiers")(simpForallSteps(args, body, r))
+
+  private def simpForallSteps(args: Seq[ValDef], body: Expr, r: Recorder): Expr = {
+    // The quantifiers of the operands `es` of the body that `lifted` holds of become the outer
+    // one's. This would not preserve the body for all quantifiers:
+    //  - a quantifier in the premise of an implication is an existential one of the implication:
+    //    `forall x. (forall y. p) ==> q` is `forall x. exists y. p ==> q`;
+    //  - a quantifier over a type without values holds, whereas the conjunction that it is an
+    //    operand of may not: `forall x. (forall y. p) && q` is `forall x. q` then, and
+    //    `forall x, y. p && q` holds. Type parameters may be instantiated with such types;
+    //  - a quantifier that is not the last operand of a disjunction may be false where the
+    //    disjunction holds, while the operands after it are evaluated with its body for each
+    //    value, which may have no value for some and be false for others: `forall x. (forall
+    //    y. p) || q` holds when `p` is false for some `y` and `q` holds, and `forall x, y. p || q`
+    //    has no value when `p` has none for another `y`.
+    def liftForalls(es: Seq[Expr], recons: Seq[Expr] => Expr, lifted: (Forall, Int) => Boolean): Expr = {
+      val (allArgs, allBodies) = es.zipWithIndex.map {
+        case (f: Forall, i) if lifted(f, i) =>
+          val Forall(args, body) = exprOps.freshenLocals(f): @unchecked
           (args, body)
-        case e =>
+        case (e, _) =>
           (Seq[ValDef](), e)
       }.unzip
 
       val flatArgs = allArgs.flatten
+      val newBody = recons(allBodies)
       if (flatArgs.isEmpty) {
-        forall(args, recons(allBodies))
+        // the constructor of the connective may simplify it
+        if (r.active) r.at(body, "logic")(newBody)
+        recordedForall(args, newBody, r)
       } else {
-        simpForall(args ++ flatArgs, recons(allBodies))
+        if (r.active) {
+          // The rule `prenex` of certificates: the quantifiers that come out of a conjunction are
+          // over types that are known to have values, and a disjunction or the conclusion of an
+          // implication holds as the quantifier does over a type without values.
+          val Operator(_, same) = body: @unchecked
+          val lifted = same(allBodies)
+          r.rewrite("prenex", Forall(args ++ flatArgs, lifted))
+          r.at(lifted, "logic")(newBody)
+        }
+        simpForall(args ++ flatArgs, newBody, r)
       }
     }
 
     body match {
-      case Forall(args2, body) => simpForall(args ++ args2, body)
-      case And(es) => liftForalls(es, andJoin)
-      case Or(es) => liftForalls(es, orJoin)
-      case Implies(l, r) => liftForalls(Seq(l, r), es => implies(es(0), es(1)))
-      case _ => forall(args, body)
+      case Forall(args2, body) =>
+        if (r.active) r.rewrite("merge", Forall(args ++ args2, body))
+        simpForall(args ++ args2, body, r)
+      case And(es) => liftForalls(es, andJoin, (f, _) => f.params.forall(vd => certifiablyInhabited(vd.tpe)))
+      case Or(es) => liftForalls(es, orJoin, (_, i) => i == es.size - 1)
+      case Implies(l, r) => liftForalls(Seq(l, r), es => implies(es(0), es(1)), (_, i) => i == 1)
+      case _ => recordedForall(args, body, r)
     }
   }
 }

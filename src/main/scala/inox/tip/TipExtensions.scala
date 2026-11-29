@@ -14,7 +14,7 @@ object Tokens {
   import LT.ReservedWord
 
   case object Assume extends ReservedWord
-  case object Choose extends ReservedWord
+  case object Error extends ReservedWord
   case object DatatypeInvariant extends ReservedWord
 }
 
@@ -29,14 +29,13 @@ object Terms {
     }
   }
 
-  case class Choose(name: SSymbol, sort: Sort, pred: Term) extends TermExtension {
+  /** An expression of sort `sort` whose evaluation fails with `message`. */
+  case class Error(sort: Sort, message: String) extends TermExtension {
     override def print(ctx: PrintingContext): Unit = {
-      ctx.print("(choose ")
-      ctx.print(name)
-      ctx.print(" ")
+      ctx.print("(error ")
       ctx.print(sort)
       ctx.print(" ")
-      ctx.print(pred)
+      ctx.print(SString(message))
       ctx.print(")")
     }
   }
@@ -78,7 +77,7 @@ class TipLexer(reader: java.io.Reader) extends SMTLexer(reader) {
 
   override protected def toReserved(s: String): Option[Token] = s match {
     case "assume" => Some(Token(Tokens.Assume))
-    case "choose" => Some(Token(Tokens.Choose))
+    case "error" => Some(Token(Tokens.Error))
     case "datatype-invariant" => Some(Token(Tokens.DatatypeInvariant))
     case _ => super.toReserved(s)
   }
@@ -97,12 +96,11 @@ class TipParser(lexer: TipLexer) extends SMTParser(lexer) {
       val body = parseTerm
       Assume(pred, body)
 
-    case Tokens.Choose =>
-      eat(Tokens.Choose)
-      val name = parseSymbol
+    case Tokens.Error =>
+      eat(Tokens.Error)
       val sort = parseSort
-      val pred = parseTerm
-      Choose(name, sort, pred)
+      val message = parseString.value
+      Error(sort, message)
 
     case _ => super.parseTermWithoutParens(startPos)
   }

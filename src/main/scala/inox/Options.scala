@@ -24,7 +24,7 @@ abstract class OptionDef[A] {
 
   def formatDefault: String = default.toString
 
-  private def parseValue(s: String)(implicit reporter: Reporter): A = {
+  private def parseValue(s: String)(using reporter: Reporter): A = {
     parser(s).getOrElse(
       reporter.fatalError(
         s"Invalid option usage: --$name=$s\n" +
@@ -33,7 +33,7 @@ abstract class OptionDef[A] {
     )
   }
 
-  def parse(s: String)(implicit reporter: Reporter): OptionValue[A] =
+  def parse(s: String)(using Reporter): OptionValue[A] =
     OptionValue(this)(parseValue(s))
 
   def withDefaultValue: OptionValue[A] =
@@ -123,13 +123,15 @@ object OptionParsers {
   }
 
   def seqParser[A](base: OptionParser[A]): OptionParser[Seq[A]] = s => {
-    @inline def foo: Option[Seq[A]] = Some(
-      s.split(",")
-        .toSeq
-        .filter(_.nonEmpty)
-        .map(base andThen (_.getOrElse(return None)))
-    )
-    foo
+    def traverse[A, B](s: Seq[A], acc: Seq[B])(f: A => Option[B]): Option[Seq[B]] = s match {
+      case Seq() => Some(acc)
+      case Seq(a) => f(a).map(acc :+ _)
+      case a +: as => f(a) match {
+        case Some(b) => traverse(as, acc :+ b)(f)
+        case None => None
+      }
+    }
+    traverse(s.split(",").toSeq.filter(_.nonEmpty), Seq.empty)(base)
   }
 
   def setParser[A](base: OptionParser[A]): OptionParser[Set[A]] = {
@@ -187,19 +189,19 @@ object OptionsHelpers {
   }
 }
 
-case class Options(options: Seq[OptionValue[_]]) {
+case class Options(options: Seq[OptionValue[?]]) {
 
   def findOption[A: ClassTag](optDef: OptionDef[A]): Option[A] = options.collectFirst {
-    case OptionValue(`optDef`, value: A) => value
+    case OptionValue(`optDef`, value) => value.asInstanceOf[A]
   }
 
   def findOptionOrDefault[A: ClassTag](optDef: OptionDef[A]): A = findOption(optDef).getOrElse(optDef.default)
 
-  def +(newOpt: OptionValue[_]): Options = Options(
+  def +(newOpt: OptionValue[?]): Options = Options(
     options.filter(_.optionDef != newOpt.optionDef) :+ newOpt
   )
 
-  def ++(newOpts: Seq[OptionValue[_]]): Options = Options {
+  def ++(newOpts: Seq[OptionValue[?]]): Options = Options {
     val defs = newOpts.map(_.optionDef).toSet
     options.filter(opt => !defs(opt.optionDef)) ++ newOpts
   }

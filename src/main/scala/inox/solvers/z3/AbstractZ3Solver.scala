@@ -3,9 +3,11 @@
 package inox
 package solvers.z3
 
-import z3.scala.{Z3Solver => ScalaZ3Solver, _}
+import z3.scala.{Z3Solver => ScalaZ3Solver, given, _}
 import Z3Native._
 import solvers._
+
+import scala.language.implicitConversions
 
 trait AbstractZ3Solver
   extends AbstractSolver
@@ -13,22 +15,36 @@ trait AbstractZ3Solver
 
   import program._
   import program.trees._
-  import program.symbols._
+  import program.symbols.{given, _}
 
   import SolverResponses._
 
   val name = "z3"
 
-  private[this] val solver: ScalaZ3Solver = z3.mkSolver()
+  private val solver: ScalaZ3Solver = z3.mkSolver()
+  rlimit.foreach(solver.setRlimit)
+
+  // see `smtlib.Z3Target.ignoreSolver1()`
+  private var ignoringSolver1 = false
+  override protected def pointwiseArrays(): Unit = if (!ignoringSolver1) {
+    ignoringSolver1 = true
+    solver.set(Map(smtlib.Z3Target.ignoreSolver1 -> true))
+  }
+
+  // Z3 throws when it is interrupted during a push or pop. As for checks, the interrupted
+  // query then ends as Unknown, so we record which pushes reached Z3 to pop only those.
+  private var z3Scopes: List[Boolean] = Nil
 
   override def push(): Unit = {
     super.push()
-    solver.push()
+    z3Scopes = tryZ3(solver.push()).isDefined :: z3Scopes
   }
 
   override def pop(): Unit = {
     super.pop()
-    solver.pop()
+    val pushed = z3Scopes.headOption.getOrElse(true)
+    z3Scopes = z3Scopes.drop(1)
+    if (pushed) tryZ3(solver.pop())
   }
 
   def assertCnstr(ast: Z3AST): Unit = tryZ3(solver.assertCnstr(ast))
@@ -49,7 +65,8 @@ trait AbstractZ3Solver
       case None => Unknown
     }).getOrElse(Unknown))
 
-  def check(config: CheckConfiguration) = extractResult(config)(solver.check())
+  def check(config: CheckConfiguration): config.Response[Z3Model, Set[Z3AST]] =
+    extractResult(config)(recordResourceOut(solver.getReasonUnknown(), solver.getStatistics())(solver.check()))
   def checkAssumptions(config: Configuration)(assumptions: Set[Z3AST]) =
-    extractResult(config)(solver.checkAssumptions(assumptions.toSeq : _*))
+    extractResult(config)(recordResourceOut(solver.getReasonUnknown(), solver.getStatistics())(solver.checkAssumptions(assumptions.toSeq*)))
 }

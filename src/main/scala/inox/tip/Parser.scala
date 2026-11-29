@@ -9,11 +9,11 @@ import smtlib.lexer.{Tokens => LT, _}
 import smtlib.trees.Commands.{FunDef => SMTFunDef, _}
 import smtlib.trees.Terms.{Let => SMTLet, Forall => SMTForall, Identifier => SMTIdentifier, _}
 import smtlib.theories._
-import smtlib.theories.experimental._
+import smtlib.theories.cvc.{CVC4Sets => Sets} // We use the Set operations as used in CVC4
 import smtlib.extensions.tip.Terms.{Lambda => SMTLambda, Application => SMTApplication, _}
 import smtlib.extensions.tip.Commands._
 
-import Terms.{Assume => SMTAssume, Choose => SMTChoose}
+import Terms.{Assume => SMTAssume, Error => SMTError}
 import Commands._
 
 import scala.collection.BitSet
@@ -22,10 +22,10 @@ import java.io.{Reader, File, BufferedReader, FileReader}
 import scala.language.implicitConversions
 
 class MissformedTIPException(reason: String, pos: Position)
-  extends Exception("Missfomed TIP source @" + pos + ":\n" + reason)
+  extends Exception("Missformed TIP source @" + pos + ":\n" + reason)
 
 class Parser(reader: Reader, file: Option[File]) {
-  import inox.trees._
+  import inox.trees.{given, _}
 
   protected val positions = new PositionProvider(new BufferedReader(reader), file)
 
@@ -33,25 +33,76 @@ class Parser(reader: Reader, file: Option[File]) {
     pos.map(p => positions.get(p.line, p.col)).getOrElse(NoPosition)
   }
 
-  def parseScript: Seq[(InoxProgram, Expr)] = {
-    val parser = new TipParser(new TipLexer(positions.reader))
-    val script = parser.parseScript
+  def parseScript: Seq[(InoxProgram, Expr)] = parseQueries.map(q => (q.program, q.expr))
+
+  /** The queries of the script, one per `check-sat`, with the infos and options set before them.
+    *
+    * `push` and `pop` scope the assertions and declarations, but not the infos and options, which
+    * keep their last value as in SMT-LIB. */
+  def parseQueries: Seq[Parser.Query] = {
+    val script = newParser(positions.reader).parseScript
 
     var assertions: Seq[Expr] = Seq.empty
-    implicit var locals: Locals = NoLocals
+    var locals: Locals = NoLocals
+    var scopes: List[(Seq[Expr], Locals, Any)] = Nil
+    var infos: Map[String, String] = Map.empty
+    var options: Map[String, String] = Map.empty
 
-    (for (cmd <- script.commands) yield cmd match {
+    var queries = Vector[Parser.Query]()
+    for (cmd <- script.commands) cmd match {
       case CheckSat() =>
-        val expr: Expr = andJoin(assertions)
-        Some((InoxProgram(locals.symbols), expr))
+        val (symbols, expr) = Parser.callDeclarations(locals.symbols, andJoin(assertions))
+        queries :+= Parser.Query(InoxProgram(symbols), expr, infos, options, smtlibPositionToPosition(cmd.optPos))
+
+      case GetProof() if queries.nonEmpty =>
+        queries = queries.init :+ queries.last.copy(getProof = true)
+
+      case Push(n) =>
+        for (_ <- 0 until n) scopes = (assertions, locals, saveScope()) :: scopes
+
+      case Pop(n) =>
+        if (n > scopes.size) {
+          throw new MissformedTIPException(s"can't pop $n scopes, only ${scopes.size} pushed", cmd.optPos)
+        }
+        for (_ <- 0 until n) {
+          val (as, ls, state) = scopes.head
+          assertions = as
+          locals = ls
+          restoreScope(state)
+          scopes = scopes.tail
+        }
+
+      case SetInfo(Attribute(SKeyword(key), value)) =>
+        infos += key -> attributeValue(value)
+
+      case SetOption(AttributeOption(Attribute(SKeyword(key), value))) =>
+        options += key -> attributeValue(value)
 
       case _ =>
-        val (newAssertions, newLocals) = extractCommand(cmd)
+        val (newAssertions, newLocals) = extractCommand(cmd)(using locals)
         assertions ++= newAssertions
         locals = newLocals
-        None
-    }).flatten
+    }
+    queries
   }
+
+  private def attributeValue(value: Option[AttributeValue]): String = value match {
+    case None => "true"
+    case Some(SSymbol(name)) => name
+    case Some(SString(str)) => str
+    case Some(SNumeral(n)) => n.toString
+    case Some(v) => v.toString
+  }
+
+  /** Parser state outside of [[Locals]] that `push` and `pop` scope. */
+  protected def saveScope(): Any = ()
+  protected def restoreScope(state: Any): Unit = ()
+
+  /** The S-expression parser used by [[parseScript]]; subclasses may extend the input syntax. */
+  protected def newParser(reader: Reader): TipParser = new TipParser(new TipLexer(reader))
+
+  /** The term extractor used by [[Locals]]; subclasses may extend the supported terms and sorts. */
+  protected def newExtractor(symbols: Symbols): TermExtractor = new TermExtractor(symbols)
 
   protected class Locals (
     funs: Map[SSymbol, Identifier],
@@ -124,12 +175,10 @@ class Parser(reader: Reader, file: Option[File]) {
 
     def withSymbols(symbols: Symbols) = new Locals(funs, sorts, constructors, selectors, vars, tps, symbols)
 
-    object extractor extends {
-      val symbols: self.symbols.type = self.symbols
-    } with TermExtractor
+    lazy val extractor: TermExtractor = newExtractor(self.symbols)
 
-    def extractTerm(term: Term): Expr = extractor.extractTerm(term)(this)
-    def extractSort(sort: Sort): Type = extractor.extractSort(sort)(this)
+    def extractTerm(term: Term): Expr = extractor.extractTerm(term)(using this)
+    def extractSort(sort: Sort): Type = extractor.extractSort(sort)(using this)
   }
 
   protected val NoLocals: Locals = new Locals(
@@ -144,7 +193,7 @@ class Parser(reader: Reader, file: Option[File]) {
   }
 
   protected def extractCommand(cmd: Command)
-                              (implicit locals: Locals): (Option[Expr], Locals) = cmd match {
+                              (using locals: Locals): (Option[Expr], Locals) = cmd match {
     case Assert(term) =>
       (Some(locals.extractTerm(term)), locals)
 
@@ -170,7 +219,7 @@ class Parser(reader: Reader, file: Option[File]) {
       val tpsLocals = locals.withGenerics(tps.map(s => s -> TypeParameter.fresh(s.name).setPos(s.optPos)))
       (None, locals.withFunction(name, extractSignature(FunDec(name, sorts.map {
         sort => SortedVar(SSymbol(FreshIdentifier("x").uniqueName).setPos(sort), sort).setPos(sort)
-      }, returnSort), tps)(tpsLocals)))
+      }, returnSort), tps)(using tpsLocals)))
 
     case DefineFun(funDef) =>
       val fd = extractFunction(funDef, Seq.empty)
@@ -178,18 +227,18 @@ class Parser(reader: Reader, file: Option[File]) {
 
     case DefineFunPar(tps, funDef) =>
       val tpsLocals = locals.withGenerics(tps.map(s => s -> TypeParameter.fresh(s.name).setPos(s.optPos)))
-      val fd = extractFunction(funDef, tps)(tpsLocals)
+      val fd = extractFunction(funDef, tps)(using tpsLocals)
       (None, locals.withFunction(funDef.name, fd))
 
     case DefineFunRec(funDef) =>
       val fdsLocals = locals.withFunction(funDef.name, extractSignature(funDef, Seq.empty))
-      val fd = extractFunction(funDef, Seq.empty)(fdsLocals)
+      val fd = extractFunction(funDef, Seq.empty)(using fdsLocals)
       (None, locals.withFunction(funDef.name, fd))
 
     case DefineFunRecPar(tps, funDef) =>
       val tpsLocals = locals.withGenerics(tps.map(s => s -> TypeParameter.fresh(s.name).setPos(s.optPos)))
-      val fdsLocals = tpsLocals.withFunction(funDef.name, extractSignature(funDef, tps)(tpsLocals))
-      val fd = extractFunction(funDef, tps)(fdsLocals)
+      val fdsLocals = tpsLocals.withFunction(funDef.name, extractSignature(funDef, tps)(using tpsLocals))
+      val fd = extractFunction(funDef, tps)(using fdsLocals)
       (None, locals.withFunction(funDef.name, fd))
 
     case DefineFunsRec(funDecs, bodies) =>
@@ -200,7 +249,7 @@ class Parser(reader: Reader, file: Option[File]) {
         funDef.name -> extractSignature(funDef, Seq.empty)
       })
       (None, locals.withFunctions(for (funDef <- funDefs) yield {
-        funDef.name -> extractFunction(funDef, Seq.empty)(bodyLocals)
+        funDef.name -> extractFunction(funDef, Seq.empty)(using bodyLocals)
       }))
 
     case DefineFunsRecPar(funDecs, bodies) =>
@@ -210,11 +259,11 @@ class Parser(reader: Reader, file: Option[File]) {
       })
       val bodyLocals = locals.withFunctions(for ((tps, funDef) <- funDefs) yield {
         val tpsLocals = locals.withGenerics(tps.map(s => s -> TypeParameter.fresh(s.name).setPos(s.optPos)))
-        funDef.name -> extractSignature(funDef, tps)(tpsLocals)
+        funDef.name -> extractSignature(funDef, tps)(using tpsLocals)
       })
       (None, locals.withFunctions(for ((tps, funDef) <- funDefs) yield {
         val tpsLocals = bodyLocals.withGenerics(tps.map(s => s -> TypeParameter.fresh(s.name).setPos(s.optPos)))
-        funDef.name -> extractFunction(funDef, tps)(tpsLocals)
+        funDef.name -> extractFunction(funDef, tps)(using tpsLocals)
       }))
 
     case DeclareDatatypesPar(tps, datatypes) =>
@@ -237,7 +286,7 @@ class Parser(reader: Reader, file: Option[File]) {
         }
 
         val allTparams: Set[TypeParameter] = children.flatMap(_._2).toSet.flatMap {
-          (vd: ValDef) => typeOps.typeParamsOf(vd.getType(locs.symbols)): Set[TypeParameter]
+          (vd: ValDef) => typeOps.typeParamsOf(vd.getType(using locs.symbols)): Set[TypeParameter]
         }
 
         val tparams: Seq[TypeParameterDef] = tps.flatMap { sym =>
@@ -274,7 +323,7 @@ class Parser(reader: Reader, file: Option[File]) {
     case DatatypeInvariantExtractor(syms, s, sort, pred) =>
       val tps = syms.map(s => TypeParameter.fresh(s.name).setPos(s.optPos))
       val adt = locals.withGenerics(syms zip tps).extractSort(sort) match {
-        case adt @ ADTType(id, typeArgs) if tps == typeArgs => adt.getSort(locals.symbols).definition
+        case adt @ ADTType(id, typeArgs) if tps == typeArgs => adt.getSort(using locals.symbols).definition
         case _ => throw new MissformedTIPException(s"Unexpected type parameters $syms", sort.optPos)
       }
 
@@ -285,7 +334,7 @@ class Parser(reader: Reader, file: Option[File]) {
         .withVariable(s, vd.toVariable)
         .extractTerm(pred)
 
-      val (optAdt, fd) = adt.invariant(locals.symbols) match {
+      val (optAdt, fd) = adt.invariant(using locals.symbols) match {
         case Some(fd) =>
           val Seq(v) = fd.params
           val fullBody = and(
@@ -308,7 +357,7 @@ class Parser(reader: Reader, file: Option[File]) {
       throw new MissformedTIPException("unknown TIP command " + cmd, cmd.optPos)
   }
 
-  private def extractSignature(fd: FunDec, tps: Seq[SSymbol])(implicit locals: Locals): FunDef = {
+  protected def extractSignature(fd: FunDec, tps: Seq[SSymbol])(using locals: Locals): FunDef = {
     assert(!locals.isFunction(fd.name))
     val id = FreshIdentifier(fd.name.name)
     val tparams = tps.map(sym => TypeParameterDef(locals.getGeneric(sym)).setPos(sym.optPos))
@@ -318,16 +367,16 @@ class Parser(reader: Reader, file: Option[File]) {
     }
 
     val returnType = locals.extractSort(fd.returnSort)
-    val body = Choose(ValDef.fresh("res", returnType), BooleanLiteral(true))
+    val body = exprOps.uninterpretedBody(id.name, tparams, params, returnType)
 
     new FunDef(id, tparams, params, returnType, body, Seq.empty).setPos(fd.name.optPos)
   }
 
-  private def extractSignature(fd: SMTFunDef, tps: Seq[SSymbol])(implicit locals: Locals): FunDef = {
+  protected def extractSignature(fd: SMTFunDef, tps: Seq[SSymbol])(using locals: Locals): FunDef = {
     extractSignature(FunDec(fd.name, fd.params, fd.returnSort), tps)
   }
 
-  private def extractFunction(fd: SMTFunDef, tps: Seq[SSymbol])(implicit locals: Locals): FunDef = {
+  protected def extractFunction(fd: SMTFunDef, tps: Seq[SSymbol])(using locals: Locals): FunDef = {
     val sig = if (locals.isFunction(fd.name)) {
       locals.symbols.getFunction(locals.getFunction(fd.name))
     } else {
@@ -343,7 +392,7 @@ class Parser(reader: Reader, file: Option[File]) {
     new FunDef(sig.id, sig.tparams, sig.params, sig.returnType, fullBody, Seq.empty).setPos(fd.name.optPos)
   }
 
-  private def isConstructorSymbol(sym: SSymbol)(implicit locals: Locals): Option[Identifier] = {
+  protected def isConstructorSymbol(sym: SSymbol)(using locals: Locals): Option[Identifier] = {
     if (sym.name.startsWith("is-")) {
       val adtSym = SSymbol(sym.name.split("-").tail.mkString("-"))
       locals.lookupConstructor(adtSym)
@@ -352,11 +401,11 @@ class Parser(reader: Reader, file: Option[File]) {
     }
   }
 
-  private def instantiateTypeParams(tps: Seq[TypeParameterDef], formals: Seq[Type], actuals: Seq[Type])
-                                   (implicit locals: Locals): Seq[Type] = {
+  protected def instantiateTypeParams(tps: Seq[TypeParameterDef], formals: Seq[Type], actuals: Seq[Type])
+                                   (using locals: Locals): Seq[Type] = {
     assert(formals.size == actuals.size)
 
-    import locals.symbols._
+    import locals.symbols.{given, _}
     val formal = tupleTypeWrap(formals)
     val actual = tupleTypeWrap(actuals)
 
@@ -377,11 +426,12 @@ class Parser(reader: Reader, file: Option[File]) {
     }
   }
 
-  trait TermExtractor extends solvers.smtlib.SMTLIBParser {
-    val trees: inox.trees.type = inox.trees
+  class TermExtractor protected(override val trees: inox.trees.type,
+                                override val symbols: Symbols) extends solvers.smtlib.SMTLIBParser {
+    def this(symbols: Symbols) = this(inox.trees, symbols)
 
-    import trees._
-    import symbols._
+    import trees.{given, _}
+    import symbols.{given, _}
 
     protected case class Context(locals: Locals) extends super.AbstractContext {
       val vars = locals.vars
@@ -408,10 +458,10 @@ class Parser(reader: Reader, file: Option[File]) {
       @inline def getFunction(sym: SSymbol): Identifier = locals.getFunction(sym)
     }
 
-    def extractTerm(term: Term)(implicit locals: Locals): Expr = fromSMT(term)(Context(locals))
-    def extractSort(sort: Sort)(implicit locals: Locals): Type = fromSMT(sort)(Context(locals))
+    def extractTerm(term: Term)(using locals: Locals): Expr = fromSMT(term)(using Context(locals))
+    def extractSort(sort: Sort)(using locals: Locals): Type = fromSMT(sort)(using Context(locals))
 
-    override protected def fromSMT(term: Term, otpe: Option[Type] = None)(implicit ctx: Context): Expr = (term match {
+    override protected def fromSMT(term: Term, otpe: Option[Type] = None)(using ctx: Context): Expr = (term match {
       case QualifiedIdentifier(SimpleIdentifier(sym), None) if ctx.isVariable(sym) =>
         ctx.getVariable(sym)
 
@@ -422,19 +472,18 @@ class Parser(reader: Reader, file: Option[File]) {
       case SMTAssume(pred, body) =>
         Assume(fromSMT(pred), fromSMT(body))
 
-      case SMTChoose(sym, sort, pred) =>
-        val vd = ValDef.fresh(sym.name, fromSMT(sort))
-        Choose(vd, fromSMT(pred)(ctx.withVariable(sym, vd.toVariable)))
+      case SMTError(sort, message) =>
+        Error(fromSMT(sort), message)
 
       case SMTLet(binding, bindings, term) =>
         var context = ctx
         val mapping = for (VarBinding(name, term) <- (binding +: bindings)) yield {
-          val e = fromSMT(term)(context)
+          val e = fromSMT(term)(using context)
           val vd = ValDef.fresh(name.name, e.getType).setPos(name.optPos)
           context = context.withVariable(name, vd.toVariable)
           vd -> e
         }
-        mapping.foldRight(fromSMT(term)(context)) { case ((vd, e), body) => Let(vd, e, body).setPos(vd) }
+        mapping.foldRight(fromSMT(term)(using context)) { case ((vd, e), body) => Let(vd, e, body).setPos(vd) }
 
       case SMTApplication(caller, args) =>
         Application(fromSMT(caller), args.map(fromSMT(_)))
@@ -445,8 +494,8 @@ class Parser(reader: Reader, file: Option[File]) {
           (vd, s -> vd.toVariable)
         }.unzip
         otpe match {
-          case Some(FunctionType(_, to)) => Lambda(vds, fromSMT(term, to)(ctx.withVariables(bindings)))
-          case _ => Lambda(vds, fromSMT(term)(ctx.withVariables(bindings)))
+          case Some(FunctionType(_, to)) => Lambda(vds, fromSMT(term, to)(using ctx.withVariables(bindings)))
+          case _ => Lambda(vds, fromSMT(term)(using ctx.withVariables(bindings)))
         }
 
       case QualifiedIdentifier(SimpleIdentifier(sym), optSort) if ctx.isConstructor(sym) =>
@@ -464,7 +513,7 @@ class Parser(reader: Reader, file: Option[File]) {
       if ctx.isConstructor(sym) =>
         val es = args.map(fromSMT(_))
         val cons = symbols.getConstructor(ctx.getConstructor(sym))
-        val tps = instantiateTypeParams(cons.getSort.tparams, cons.fields.map(_.getType), es.map(_.getType))(ctx.locals)
+        val tps = instantiateTypeParams(cons.getSort.tparams, cons.fields.map(_.getType), es.map(_.getType))(using ctx.locals)
         ADT(cons.id, tps, es)
 
       case QualifiedIdentifier(SimpleIdentifier(sym), optSort) if ctx.isFunction(sym) =>
@@ -472,7 +521,7 @@ class Parser(reader: Reader, file: Option[File]) {
         val tfd = optSort match {
           case Some(sort) =>
             val tpe = fromSMT(sort)
-            val tps = instantiateTypeParams(fd.tparams, Seq(fd.getType), Seq(tpe))(ctx.locals)
+            val tps = instantiateTypeParams(fd.tparams, Seq(fd.getType), Seq(tpe))(using ctx.locals)
             fd.typed(tps)
 
           case None =>
@@ -491,17 +540,17 @@ class Parser(reader: Reader, file: Option[File]) {
               fd.tparams,
               fd.params.map(_.getType) :+ fd.getType,
               es.map(_.getType) :+ tpe
-            )(ctx.locals)
+            )(using ctx.locals)
 
           case None =>
-            instantiateTypeParams(fd.tparams, fd.params.map(_.getType), es.map(_.getType))(ctx.locals)
+            instantiateTypeParams(fd.tparams, fd.params.map(_.getType), es.map(_.getType))(using ctx.locals)
         }
         fd.typed(tps).applied(es)
 
       case FunctionApplication(QualifiedIdentifier(SimpleIdentifier(sym), None), Seq(term))
-      if isConstructorSymbol(sym)(ctx.locals).isDefined =>
+      if isConstructorSymbol(sym)(using ctx.locals).isDefined =>
         val e = fromSMT(term)
-        IsConstructor(e, isConstructorSymbol(sym)(ctx.locals).get)
+        IsConstructor(e, isConstructorSymbol(sym)(using ctx.locals).get)
 
       case FunctionApplication(QualifiedIdentifier(SimpleIdentifier(sym), None), Seq(term))
       if ctx.isSelector(sym) =>
@@ -565,7 +614,7 @@ class Parser(reader: Reader, file: Option[File]) {
             val tcons = getConstructor(id, scrut.getType.asInstanceOf[ADTType].tps)
             val bindings = (tcons.fields zip args).map { case (vd, sym) => (sym, vd.id, vd.freshen) }
 
-            val expr = fromSMT(cse.rhs)(ctx.withVariables(bindings.map(p => p._1 -> p._3.toVariable)))
+            val expr = fromSMT(cse.rhs)(using ctx.withVariables(bindings.map(p => p._1 -> p._3.toVariable)))
             val fullExpr = bindings.foldRight(expr) { case ((s, id, vd), e) =>
               val selector = ADTSelector(scrut, id).setPos(s.optPos)
               Let(vd, selector, e).setPos(s.optPos)
@@ -588,7 +637,7 @@ class Parser(reader: Reader, file: Option[File]) {
       case _ => super.fromSMT(term, otpe)
     }).setPos(term.optPos)
 
-    override protected def fromSMT(sort: Sort)(implicit ctx: Context): Type = (sort match {
+    override protected def fromSMT(sort: Sort)(using ctx: Context): Type = (sort match {
       case Sets.SetSort(base) => SetType(fromSMT(base))
       case Bags.BagSort(base) => BagType(fromSMT(base))
       case Sort(SimpleIdentifier(SSymbol("=>")), params :+ res) => FunctionType(params.map(fromSMT), fromSMT(res))
@@ -600,6 +649,48 @@ class Parser(reader: Reader, file: Option[File]) {
 }
 
 object Parser {
+  /** A `check-sat` query of a script.
+    *
+    * @param infos   the values of the `set-info` attributes before the query, e.g. `status`
+    * @param options the values of the `set-option` attributes before the query
+    * @param getProof whether a `get-proof` follows the query's `check-sat`
+    */
+  case class Query(program: InoxProgram, expr: inox.trees.Expr, infos: Map[String, String],
+                   options: Map[String, String], pos: Position, getProof: Boolean = false) {
+    /** The expected status, `sat`, `unsat` or `unknown`, if the script gives one. */
+    def status: Option[String] = infos.get("status")
+  }
+
+  /** Replaces the invocations of the declared functions of `symbols`, whose bodies call fresh
+    * uninterpreted functions over their parameters, by these uninterpreted calls, and removes the
+    * declared functions. */
+  def callDeclarations(symbols: inox.trees.Symbols, expr: inox.trees.Expr): (inox.trees.Symbols, inox.trees.Expr) = {
+    import inox.trees._
+    val declared: Map[Identifier, FunDef] = symbols.functions.filter { case (_, fd) => fd.fullBody match {
+      case UninterpretedCall(_, tps, args, _) => tps == fd.tparams.map(_.tp) && args == fd.params.map(_.toVariable)
+      case _ => false
+    }}
+    if (declared.isEmpty) (symbols, expr) else {
+      object call extends SelfTreeTransformer {
+        val s: inox.trees.type = inox.trees
+        val t: inox.trees.type = inox.trees
+        override def transform(e: Expr): Expr = e match {
+          case fi @ FunctionInvocation(id, tps, args) if declared contains id =>
+            val fd = declared(id)
+            val UninterpretedCall(uid, _, _, tpe) = fd.fullBody: @unchecked
+            val inst = typeOps.instantiateType(tpe, (fd.tparams.map(_.tp) zip tps).toMap)
+            super.transform(UninterpretedCall(uid, tps, args, inst).copiedFrom(fi))
+          case _ => super.transform(e)
+        }
+      }
+
+      // The types of the definitions may also refer to the declared functions
+      val functions = symbols.functions.values.filterNot(fd => declared contains fd.id).map(call.transform)
+      val sorts = symbols.sorts.values.map(call.transform)
+      (NoSymbols.withSorts(sorts.toSeq).withFunctions(functions.toSeq), call.transform(expr))
+    }
+  }
+
   def apply(file: File): Parser = Parser(new FileReader(file), Some(file))
   def apply(reader: Reader, file: Option[File] = None): Parser = new Parser(reader, file)
 }

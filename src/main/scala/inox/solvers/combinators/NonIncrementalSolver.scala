@@ -18,6 +18,20 @@ trait NonIncrementalSolver extends AbstractSolver { self =>
     type Model = self.Model
   }
 
+  // Used to report SMT Lib files <-> VCs correspondence
+  override def getSmtLibFileId: Option[Int] = currentSolver match
+    case Some(solver) => solver.getSmtLibFileId
+    case None => None
+
+  override def resourceLimitReached: Boolean = currentSolver match
+    case Some(solver) => solver.resourceLimitReached
+    case None => false
+
+  // The resources spent by the solvers of the previous checks, which are freed after their check
+  private var pastUsage: ResourceUsage = ResourceUsage.empty
+
+  override def resourceUsage: ResourceUsage = synchronized(pastUsage)
+
   val assertions: IncrementalSeq[Trees] = new IncrementalSeq[Trees]
 
   var currentSolver: Option[AbstractSolver] = None
@@ -48,14 +62,15 @@ trait NonIncrementalSolver extends AbstractSolver { self =>
       if (runCheck) {
         for (expression <- assertions)
           newSolver.assertCnstr(expression)
-        val res = newSolver.check(config)
-        currentSolver = None
-        res
+        newSolver.check(config)
       } else {
-        currentSolver = None
         config.cast(SolverResponses.Unknown)
       }
     } finally {
+      synchronized {
+        currentSolver = None
+        pastUsage = pastUsage ++ newSolver.resourceUsage
+      }
       newSolver.free()
     }
   }
@@ -76,14 +91,15 @@ trait NonIncrementalSolver extends AbstractSolver { self =>
         // we assert the assumptions to address: https://github.com/Z3Prover/z3/issues/5257
         for (assumption <- assumptions)
           newSolver.assertCnstr(assumption)
-        val res = newSolver.checkAssumptions(config)(Set())
-        currentSolver = None
-        res
+        newSolver.checkAssumptions(config)(Set())
       } else {
-        currentSolver = None
         config.cast(SolverResponses.Unknown)
       }
     } finally {
+      synchronized {
+        currentSolver = None
+        pastUsage = pastUsage ++ newSolver.resourceUsage
+      }
       newSolver.free()
     }
   }

@@ -10,7 +10,7 @@ class TipSerializationSuite extends AnyFunSpec with ResourceUtils {
 
   val ctx = TestContext.empty
 
-  val filesWithCat = resourceFiles("regression/tip", filter = _ endsWith ".tip", recursive = true).map { f =>
+  val filesWithCat = resourceFiles("regression/tip", filter = _ `endsWith` ".tip", recursive = true).map { f =>
     f.getParentFile.getName -> f
   }
 
@@ -25,7 +25,7 @@ class TipSerializationSuite extends AnyFunSpec with ResourceUtils {
     program: Program { val trees: inox.trees.type },
     expr: Expr
   ) = {
-    import serializer._
+    import serializer.{given, _}
 
     val out = new java.io.ByteArrayOutputStream
     serializer.serialize(program.symbols, out)

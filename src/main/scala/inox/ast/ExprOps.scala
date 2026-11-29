@@ -25,21 +25,23 @@ import scala.collection.mutable.{Map => MutableMap}
   * operations on Inox expressions.
   *
   */
-trait ExprOps extends GenTreeOps { self =>
-  protected val trees: Trees
-  val sourceTrees: trees.type = trees
-  val targetTrees: trees.type = trees
+class ExprOps private(val trees: Trees)
+                     (override val sourceTrees: trees.type,
+                      override val targetTrees: trees.type)
+  extends GenTreeOps { self =>
+
+  def this(trees: Trees) = this(trees)(trees, trees)
 
   import trees._
 
   type Source = Expr
   type Target = Expr
 
-  lazy val Deconstructor = Operator
+  val Deconstructor = Operator
 
   /** Replaces bottom-up variables by looking up for them in a map */
-  def replaceFromSymbols[V <: VariableSymbol](substs: Map[V, Expr], expr: Expr)(implicit ev: VariableConverter[V]): Expr = {
-    new SelfTreeTransformer {
+  def replaceFromSymbols[V <: VariableSymbol](substs: Map[V, Expr], expr: Expr)(using VariableConverter[V]): Expr = {
+    new ConcreteSelfTreeTransformer {
       override def transform(expr: Expr): Expr = expr match {
         case v: Variable => substs.getOrElse(v.to[V], super.transform(v))
         case _ => super.transform(expr)
@@ -64,12 +66,26 @@ trait ExprOps extends GenTreeOps { self =>
       }
   }
 
-  /** Freshens all local variables
-    *
-    * Note that we don't freshen choose ids as these are considered global
-    * and used to lookup their images within models!
-    */
-  protected class Freshener(freshenChooses: Boolean) extends SelfTransformer {
+  /** The call of a fresh uninterpreted function named `name` at `tps`, over `params`, whose
+    * result is in `returnType`, which may refer to the parameters. */
+  def uninterpretedCall(name: String, tps: Seq[Type], params: Seq[ValDef], returnType: Type): UninterpretedCall =
+    UninterpretedCall(FreshIdentifier(name), tps, params.map(_.toVariable),
+      if (params.isEmpty) FunctionType(Seq.empty, returnType) else PiType(params, returnType))
+
+  /** The call of a fresh uninterpreted function over `params`, at the type parameters that its type
+    * refers to, such as an unknown value of a model. */
+  def freshUninterpretedCall(name: String, params: Seq[ValDef], returnType: Type): UninterpretedCall = {
+    val tps = typeOps.typeParamsOf(FunctionType(params.map(_.tpe), returnType)).toSeq.sortBy(_.id.globalId)
+    uninterpretedCall(name, tps, params, returnType)
+  }
+
+  /** The body of a function without definition: the call of a fresh uninterpreted function over
+    * the parameters of the function, at its type parameters. */
+  def uninterpretedBody(name: String, tparams: Seq[TypeParameterDef], params: Seq[ValDef], returnType: Type): UninterpretedCall =
+    uninterpretedCall(name, tparams.map(_.tp), params, returnType)
+
+  /** Freshens all local variables */
+  protected class Freshener extends ConcreteSelfTransformer {
     type Env = Map[Identifier, Identifier]
 
     override def transform(id: Identifier, env: Env): Identifier = {
@@ -96,10 +112,6 @@ trait ExprOps extends GenTreeOps { self =>
             (sparams :+ transform(freshVd, env), env.updated(vd.id, freshVd.id))
         }
         Forall(sparams, transform(b, senv)).copiedFrom(e)
-
-      case Choose(vd, pred) if freshenChooses =>
-        val freshVd = vd.freshen
-        Choose(transform(freshVd, env), transform(pred, env.updated(vd.id, freshVd.id))).copiedFrom(e)
 
       case _ =>
         super.transform(e, env)
@@ -130,8 +142,8 @@ trait ExprOps extends GenTreeOps { self =>
     }
   }
 
-  def freshenLocals(expr: Expr, freshenChooses: Boolean = false): Expr = {
-    new Freshener(freshenChooses).transform(expr, Map.empty[Identifier, Identifier])
+  def freshenLocals(expr: Expr): Expr = {
+    new Freshener().transform(expr, Map.empty[Identifier, Identifier])
   }
 
   /** Returns true if the expression contains a function call */
@@ -161,8 +173,8 @@ trait ExprOps extends GenTreeOps { self =>
     * unrolling solver. See implementation for what this means exactly.
     */
   def isSimple(e: Expr): Boolean = !exists {
-    case (_: Assume) | (_: Forall) | (_: Lambda) | (_: Choose) |
-         (_: FunctionInvocation) | (_: Application) => true
+    case (_: Assume) | (_: Forall) | (_: Lambda) | (_: Error) |
+         (_: FunctionInvocation) | (_: UninterpretedCall) | (_: Application) => true
     case _ => false
   } (e)
 
@@ -176,23 +188,24 @@ trait ExprOps extends GenTreeOps { self =>
   }
 
   def preTraversalWithParent(f: (Expr, Option[Tree]) => Unit, initParent: Option[Tree] = None)(e: Expr): Unit = {
-    val rec = preTraversalWithParent(f, Some(e)) _
+    val rec: Expr => Unit = preTraversalWithParent(f, Some(e))
 
     f(e, initParent)
 
-    val Operator(es, _) = e
-    es foreach rec
+    val Operator(es, _) = e: @unchecked
+    es.foreach(rec)
   }
 
   /** Simple, local optimization on string */
   def simplifyString(expr: Expr): Expr = {
     def simplify0(expr: Expr): Expr = (expr match {
-      case StringConcat(StringLiteral(""), b) => b
-      case StringConcat(b, StringLiteral("")) => b
-      case StringConcat(StringLiteral(a), StringLiteral(b)) => StringLiteral(a + b)
-      case StringLength(StringLiteral(a)) => IntegerLiteral(a.length)
-      case SubString(StringLiteral(a), IntegerLiteral(start), IntegerLiteral(end)) =>
-        StringLiteral(a.substring(start.toInt, end.toInt))
+      case StringConcat(a: StringLiteral, b) if a.value.isEmpty => b
+      case StringConcat(b, a: StringLiteral) if a.value.isEmpty => b
+      case StringConcat(a: StringLiteral, b: StringLiteral) => StringLiteral(a.value ++ b.value)
+      case StringLength(a: StringLiteral) => IntegerLiteral(a.value.length)
+      case SubString(a: StringLiteral, IntegerLiteral(start), IntegerLiteral(end))
+          if 0 <= start && start <= end && end <= a.value.length =>
+        StringLiteral(a.value.slice(start.toInt, end.toInt))
       case _ => expr
     }).copiedFrom(expr)
 
@@ -205,8 +218,8 @@ trait ExprOps extends GenTreeOps { self =>
       case Let(i,b,e) => Let(i,b,negate(e))
       case Not(e) => e
       case Implies(e1,e2) => and(e1, negate(e2))
-      case Or(exs) => and(exs map negate: _*)
-      case And(exs) => or(exs map negate: _*)
+      case Or(exs) => and(exs map negate*)
+      case And(exs) => or(exs map negate*)
       case LessThan(e1,e2) => GreaterEquals(e1,e2)
       case LessEquals(e1,e2) => GreaterThan(e1,e2)
       case GreaterThan(e1,e2) => LessEquals(e1,e2)
@@ -224,55 +237,102 @@ trait ExprOps extends GenTreeOps { self =>
     * that reduce the size of the tree. The only guarantee from this function is
     * to not augment the size of the expression and to be sound.
     */
-  def simplifyArithmetic(expr: Expr): Expr = {
+  def simplifyArithmetic(expr: Expr)(using Symbols): Expr = {
+    // Extractor for BigInt and BV literals.
+    sealed trait ExIntegerLit {
+      def unapply(e: Expr): Option[BigInt]
+    }
+    case object ExBigIntLit extends ExIntegerLit {
+      override def unapply(e: Expr): Option[BigInt] = e match {
+        case IntegerLiteral(i) => Some(i)
+        case _ => None
+      }
+    }
+    case object ExBVLit extends ExIntegerLit {
+      override def unapply(e: Expr): Option[BigInt] = e match {
+        case bv@BVLiteral(_, _, _) => Some(bv.toBigInt)
+        case _ => None
+      }
+    }
+
+    def integerArithSimp(exLit: ExIntegerLit, ctor: BigInt => Expr)(expr: Expr): Option[Expr] = expr match {
+      case Plus(exLit(i1), exLit(i2)) =>
+        Some(ctor(i1 + i2))
+      case Plus(exLit(zero), e) if zero == BigInt(0) => Some(e)
+      case Plus(e, exLit(zero)) if zero == BigInt(0) => Some(e)
+      case Plus(e1, UMinus(e2)) => Some(Minus(e1, e2))
+      case Plus(Plus(e, exLit(i1)), exLit(i2)) =>
+        Some(Plus(e, ctor(i1 + i2)))
+      case Plus(Plus(exLit(i1), e), exLit(i2)) =>
+        Some(Plus(ctor(i1 + i2), e))
+
+      case Minus(e, exLit(zero)) if zero == BigInt(0) => Some(e)
+      case Minus(exLit(zero), e) if zero == BigInt(0) => Some(UMinus(e))
+      case Minus(exLit(i1), exLit(i2)) =>
+        Some(ctor(i1 - i2))
+      case Minus(e1, UMinus(e2)) => Some(Plus(e1, e2))
+      case Minus(e1, Minus(UMinus(e2), e3)) => Some(Plus(e1, Plus(e2, e3)))
+
+      case UMinus(exLit(x)) => Some(ctor(-x))
+      case UMinus(UMinus(x)) => Some(x)
+      case UMinus(Plus(UMinus(e1), e2)) => Some(Plus(e1, UMinus(e2)))
+      case UMinus(Minus(e1, e2)) => Some(Minus(e2, e1))
+
+      case Times(exLit(i1), exLit(i2)) =>
+        Some(ctor(i1 * i2))
+      case Times(exLit(one), e) if one == BigInt(1) => Some(e)
+      case Times(exLit(mone), e) if mone == BigInt(-1) => Some(UMinus(e))
+      case Times(e, exLit(one)) if one == BigInt(1) => Some(e)
+      case Times(exLit(zero), _) if zero == BigInt(0) => Some(ctor(0))
+      case Times(_, exLit(zero)) if zero == BigInt(0) => Some(ctor(0))
+      case Times(exLit(i1), Times(exLit(i2), t)) =>
+        Some(Times(ctor(i1 * i2), t))
+      case Times(exLit(i1), Times(t, exLit(i2))) =>
+        Some(Times(ctor(i1 * i2), t))
+      case Times(exLit(i), UMinus(e)) => Some(Times(ctor(-i), e))
+      case Times(UMinus(e), exLit(i)) => Some(Times(e, ctor(-i)))
+
+      case d @ Division(exLit(i1), exLit(i2)) if i2 != BigInt(0) =>
+        // integer division is euclidean, as in SMT-LIB, and bit-vector division rounds toward zero
+        Some(ctor(if (exLit == ExBigIntLit) utils.euclideanDivision(i1, i2) else i1 / i2))
+      case Division(e, exLit(one)) if one == BigInt(1) => Some(e)
+
+      case _ => None
+    }
+
+    object ExIntegerArithSimp {
+      def unapply(e: Expr): Option[Expr] = e.getType match {
+        case IntegerType() => integerArithSimp(ExBigIntLit, IntegerLiteral.apply)(e)
+        case BVType(signed, size) => integerArithSimp(ExBVLit, BVLiteral(signed, _, size))(e)
+        case _ => None
+      }
+    }
+
+    object Zero {
+      def unapply(e: Expr): Option[Expr] = e.getType match {
+        case IntegerType() => Some(IntegerLiteral(0))
+        case BVType(signed, size) => Some(BVLiteral(signed, 0, size))
+        case RealType() => Some(FractionLiteral(0, 1))
+        case _ => None
+      }
+    }
+
     def simplify0(expr: Expr): Expr = (expr match {
-      case Plus(IntegerLiteral(i1), IntegerLiteral(i2)) => IntegerLiteral(i1 + i2)
-      case Plus(IntegerLiteral(zero), e) if zero == BigInt(0) => e
-      case Plus(e, IntegerLiteral(zero)) if zero == BigInt(0) => e
-      case Plus(e1, UMinus(e2)) => Minus(e1, e2)
-      case Plus(Plus(e, IntegerLiteral(i1)), IntegerLiteral(i2)) => Plus(e, IntegerLiteral(i1+i2))
-      case Plus(Plus(IntegerLiteral(i1), e), IntegerLiteral(i2)) => Plus(IntegerLiteral(i1+i2), e)
-
-      case Minus(e, IntegerLiteral(zero)) if zero == BigInt(0) => e
-      case Minus(IntegerLiteral(zero), e) if zero == BigInt(0) => UMinus(e)
-      case Minus(IntegerLiteral(i1), IntegerLiteral(i2)) => IntegerLiteral(i1 - i2)
-      case Minus(e1, UMinus(e2)) => Plus(e1, e2)
-      case Minus(e1, Minus(UMinus(e2), e3)) => Plus(e1, Plus(e2, e3))
-
-      case UMinus(IntegerLiteral(x)) => IntegerLiteral(-x)
-      case UMinus(UMinus(x)) => x
-      case UMinus(Plus(UMinus(e1), e2)) => Plus(e1, UMinus(e2))
-      case UMinus(Minus(e1, e2)) => Minus(e2, e1)
-
-      case Times(IntegerLiteral(i1), IntegerLiteral(i2)) => IntegerLiteral(i1 * i2)
-      case Times(IntegerLiteral(one), e) if one == BigInt(1) => e
-      case Times(IntegerLiteral(mone), e) if mone == BigInt(-1) => UMinus(e)
-      case Times(e, IntegerLiteral(one)) if one == BigInt(1) => e
-      case Times(IntegerLiteral(zero), _) if zero == BigInt(0) => IntegerLiteral(0)
-      case Times(_, IntegerLiteral(zero)) if zero == BigInt(0) => IntegerLiteral(0)
-      case Times(IntegerLiteral(i1), Times(IntegerLiteral(i2), t)) => Times(IntegerLiteral(i1*i2), t)
-      case Times(IntegerLiteral(i1), Times(t, IntegerLiteral(i2))) => Times(IntegerLiteral(i1*i2), t)
-      case Times(IntegerLiteral(i), UMinus(e)) => Times(IntegerLiteral(-i), e)
-      case Times(UMinus(e), IntegerLiteral(i)) => Times(e, IntegerLiteral(-i))
-      case Times(IntegerLiteral(i1), Division(e, IntegerLiteral(i2))) if i2 != BigInt(0) && i1 % i2 == BigInt(0) =>
-        Times(IntegerLiteral(i1/i2), e)
-
-      case Division(IntegerLiteral(i1), IntegerLiteral(i2)) if i2 != BigInt(0) => IntegerLiteral(i1 / i2)
-      case Division(e, IntegerLiteral(one)) if one == BigInt(1) => e
+      case ExIntegerArithSimp(e) => e
 
       //here we put more expensive rules
       //btw, I know those are not the most general rules, but they lead to good optimizations :)
       case Plus(UMinus(Plus(e1, e2)), e3) if e1 == e3 => UMinus(e2)
       case Plus(UMinus(Plus(e1, e2)), e3) if e2 == e3 => UMinus(e1)
-      case Minus(e1, e2) if e1 == e2 => IntegerLiteral(0)
-      case Minus(Plus(e1, e2), Plus(e3, e4)) if e1 == e4 && e2 == e3 => IntegerLiteral(0)
+      case m @ Minus(e1, e2) if e1 == e2 => Zero.unapply(m).getOrElse(m)
+      case m @ Minus(Plus(e1, e2), Plus(e3, e4)) if e1 == e4 && e2 == e3 => Zero.unapply(m).getOrElse(m)
       case Minus(Plus(e1, e2), Plus(Plus(e3, e4), e5)) if e1 == e4 && e2 == e3 => UMinus(e5)
 
-      case StringConcat(StringLiteral(""), a) => a
-      case StringConcat(a, StringLiteral("")) => a
-      case StringConcat(StringLiteral(a), StringLiteral(b)) => StringLiteral(a+b)
-      case StringConcat(StringLiteral(a), StringConcat(StringLiteral(b), c)) => StringConcat(StringLiteral(a+b), c)
-      case StringConcat(StringConcat(c, StringLiteral(a)), StringLiteral(b)) => StringConcat(c, StringLiteral(a+b))
+      case StringConcat(e: StringLiteral, a) if e.value.isEmpty => a
+      case StringConcat(a, e: StringLiteral) if e.value.isEmpty => a
+      case StringConcat(a: StringLiteral, b: StringLiteral) => StringLiteral(a.value ++ b.value)
+      case StringConcat(a: StringLiteral, StringConcat(b: StringLiteral, c)) => StringConcat(StringLiteral(a.value ++ b.value), c)
+      case StringConcat(StringConcat(c, a: StringLiteral), b: StringLiteral) => StringConcat(c, StringLiteral(a.value ++ b.value))
       case StringConcat(a, StringConcat(b, c)) => StringConcat(StringConcat(a, b), c)
       //default
       case e => e
@@ -335,9 +395,7 @@ trait ExprOps extends GenTreeOps { self =>
     * Does `vd` occurs free in the expression `e`?
     */
   def occursIn(vd: ValDef, e: Expr): Boolean = {
-    var occurs = false
-    val traverser = new Traverser {
-      override val trees: self.trees.type = self.trees
+    class OccursIn(override val trees: self.trees.type, var occurs: Boolean) extends Traverser {
       override type Env = Unit
 
       override def traverse(vd2: trees.ValDef, env: Unit): Unit =
@@ -349,13 +407,13 @@ trait ExprOps extends GenTreeOps { self =>
         e match {
           case Lambda(params, _) if params.contains(vd) => ()
           case Forall(params, _) if params.contains(vd) => ()
-          case Choose(res, _) if res == vd => ()
           case Let(binder, _, _) if binder == vd => ()
           case _ => super.traverse(e, ())
         }
       }
     }
-    traverser.traverse(e, ())
-    occurs
+    val occ = new OccursIn(self.trees, false)
+    occ.traverse(e, ())
+    occ.occurs
   }
 }

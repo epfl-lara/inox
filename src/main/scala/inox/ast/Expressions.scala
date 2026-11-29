@@ -34,8 +34,8 @@ trait Expressions { self: Trees =>
     * @param body The expression following `assume(pred)`
     */
   sealed case class Assume(pred: Expr, body: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type =
-      checkParamType(pred, BooleanType(), body.getType)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      checkProposition(pred, body.getTpe(stripRefinements))
   }
 
 
@@ -71,24 +71,31 @@ trait Expressions { self: Trees =>
     * @see [[SymbolOps.let the let constructor]]
     */
   sealed case class Let(vd: ValDef, value: Expr, body: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type =
-      checkParamType(value, vd.getType, body.getType)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      checkParamType(value, vd.getType, body.getTpe(stripRefinements))
   }
 
   /* Higher-order Functions */
 
   /** $encodingof `callee(args...)`, where [[callee]] is an expression of a function type (not a method) */
   sealed case class Application(callee: Expr, args: Seq[Expr]) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = callee.getType match {
-      case FunctionType(from, to) => checkParamTypes(args, from, to)
-      case _ => Untyped
+    override protected def computeTpe(stripRefinements: Boolean)(using s: Symbols): Type = {
+      val calleTpe = if (stripRefinements) callee.getType else callee.getTpe(stripRefinements = false).stripToplevelRefinement
+      calleTpe match {
+        // the arguments must be accepted by the function: a boolean parameter can't be given
+        // a proposition. The result keeps the callee's refinements (`checkParamTypes` strips them)
+        case FunctionType(from, to) if args.size == from.size &&
+            (args zip from).forall((arg, tpe) => s.isSubtypeOf(arg.getType, tpe.getType)) => to
+        // case PiType(params, to) => ???
+        case _ => Untyped
+      }
     }
   }
 
   /** $encodingof `(args) => body` */
   sealed case class Lambda(params: Seq[ValDef], body: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type =
-      FunctionType(params.map(_.getType), body.getType).getType
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      FunctionType(params.map(_.getTpe(stripRefinements)), body.getTpe(stripRefinements)).getTpe(stripRefinements)
 
     def paramSubst(realArgs: Seq[Expr]) = {
       require(realArgs.size == params.size)
@@ -100,15 +107,58 @@ trait Expressions { self: Trees =>
     }
   }
 
-  /** $encodingof `forall(...)` (universal quantification) */
+  /** $encodingof `forall(...)` (universal quantification)
+    *
+    * A quantifier is a boolean or a proposition, depending on the [[QuantifierMode]] of the
+    * symbols it is typed under. One can't quantify over propositions. */
   sealed case class Forall(params: Seq[ValDef], body: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = body.getType
+    override protected def computeTpe(stripRefinements: Boolean)(using s: Symbols): Type =
+      if (params.exists(vd => s.containsProposition(vd.getType))) Untyped
+      else s.modes.quantifiers match {
+        case QuantifierMode.Boolean => body.getTpe(stripRefinements)
+        case QuantifierMode.Propositional => checkProposition(body, PropType())
+      }
   }
 
-  /** $encodingof `choose(...)` (returns a value satisfying the provided predicate) */
-  sealed case class Choose(res: ValDef, pred: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type =
-      checkParamType(pred, BooleanType(), res.getType)
+  /** $encodingof a call to an uninterpreted function `id` at the type arguments `tps`, which
+    * returns an arbitrary value of the result type of `tpe`, with equal results on equal arguments.
+    *
+    * The function needs no definition in the program: it is only known through
+    * its calls, and models give it a value at `tps` (see [[inox.Model.interpretations]]). The type arguments
+    * are part of the call, so instantiating the type parameters they mention instantiates the call.
+    * All calls to `id` must have the same type parameters in `tps` and the same `tpe` up to the
+    * instantiation of these type parameters.
+    *
+    * @param id The uninterpreted function
+    * @param tps The type arguments of the function
+    * @param args The arguments of the call
+    * @param tpe The type of the function at `tps`: a [[PiType]] whose result type may refer to its
+    *            parameters, which the call binds to `args`, or a [[FunctionType]]
+    */
+  sealed case class UninterpretedCall(id: Identifier, tps: Seq[Type], args: Seq[Expr], tpe: Type)
+    extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using s: Symbols): Type = {
+      def accepts(formal: Seq[Type]): Boolean =
+        args.size == formal.size && (args zip formal).forall((arg, tpe) => s.isSubtypeOf(arg.getType, tpe.getType))
+      tpe match {
+        case FunctionType(from, to) if accepts(from) => to.getTpe(stripRefinements)
+        case PiType(params, to) if accepts(params.map(_.tpe)) =>
+          typeOps.replaceFromSymbols((params zip args).toMap, to).getTpe(stripRefinements)
+        case _ => Untyped
+      }
+    }
+  }
+
+  /** $encodingof an error, i.e. a program point that must never be reached.
+    *
+    * Errors have any type. Evaluating one fails with `message`, and solvers never consider
+    * a path that reaches one (as for `assume(false)`).
+    *
+    * @param tpe The type of this expression
+    * @param message The message that evaluating this error fails with
+    */
+  sealed case class Error(tpe: Type, message: String) extends Expr with Terminal {
+    override def getTpe(stripRefinements: Boolean)(using Symbols): Type = tpe.getTpe(stripRefinements)
   }
 
   /* Control flow */
@@ -117,17 +167,19 @@ trait Expressions { self: Trees =>
   sealed case class FunctionInvocation(id: Identifier, tps: Seq[Type], args: Seq[Expr])
     extends Expr with CachingTyped {
 
-    override protected def computeType(implicit s: Symbols): Type = {
+    override protected def computeTpe(stripRefinements: Boolean)(using s: Symbols): Type = {
       s.lookupFunction(id)
         .filter(fd => tps.size == fd.tparams.size && args.size == fd.params.size)
         .map(_.typed(tps))
-        .map(tfd => checkParamTypes(args, tfd.params.map(_.getType), tfd.getType))
+        // equality at a type parameter is a boolean, so it can't be a type of propositions
+        .filter(_ => !tps.exists(tp => s.containsProposition(tp.getType)))
+        .map(tfd => checkParamTypes(args, tfd.params.map(_.getType), tfd.getTpe(stripRefinements)))
         .getOrElse(Untyped)
     }
 
-    def tfd(implicit s: Symbols): TypedFunDef = s.getFunction(id, tps)
+    def tfd(using s: Symbols): TypedFunDef = s.getFunction(id, tps)
 
-    def inlined(implicit s: Symbols): Expr = {
+    def inlined(using s: Symbols): Expr = {
       val tfd = this.tfd
       exprOps.freshenLocals((tfd.params zip args).foldRight(tfd.fullBody) {
         case ((vd, e), body) => s.let(vd, e, body)
@@ -137,8 +189,16 @@ trait Expressions { self: Trees =>
 
   /** $encodingof `if(...) ... else ...` */
   sealed case class IfExpr(cond: Expr, thenn: Expr, elze: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = {
-      if (s.isSubtypeOf(cond.getType, BooleanType())) s.leastUpperBound(thenn.getType, elze.getType)
+    override protected def computeTpe(stripRefinements: Boolean)(using s: Symbols): Type = {
+      if (s.isSubtypeOf(cond.getType, BooleanType())) s.leastUpperBound(thenn.getTpe(stripRefinements), elze.getTpe(stripRefinements))
+      // the branches of a condition that is a proposition must be propositions, or functions
+      // that return propositions, so that no value depends on it
+      else if (cond.getType == PropType()) getPropositionalType(thenn, elze) match {
+        case Untyped =>
+          val lub = s.leastUpperBound(thenn.getTpe(stripRefinements), elze.getTpe(stripRefinements))
+          if (s.carriesProposition(lub.getType)) lub else Untyped
+        case _ => PropType()
+      }
       else Untyped
     }
   }
@@ -152,12 +212,12 @@ trait Expressions { self: Trees =>
 
   /** $encodingof a character literal */
   sealed case class CharLiteral(value: Char) extends Literal[Char] {
-    def getType(implicit s: Symbols): Type = CharType()
+    def getTpe(stripRefinements: Boolean)(using Symbols): Type = CharType()
   }
 
   /** $encodingof a n-bit bitvector literal */
   sealed case class BVLiteral(signed: Boolean, value: BitSet, size: Int) extends Literal[BitSet] {
-    def getType(implicit s: Symbols): Type = BVType(signed, size)
+    def getTpe(stripRefinements: Boolean)(using Symbols): Type = BVType(signed, size)
     def toBigInt: BigInt = {
       val res = value.foldLeft(BigInt(0))((res, i) => res + BigInt(2).pow(i-1))
       if (signed && value(size))
@@ -220,36 +280,115 @@ trait Expressions { self: Trees =>
 
   /** $encodingof an infinite precision integer literal */
   sealed case class IntegerLiteral(value: BigInt) extends Literal[BigInt] {
-    def getType(implicit s: Symbols): Type = IntegerType()
+    def getTpe(stripRefinements: Boolean)(using Symbols): Type = IntegerType()
   }
 
   /** $encodingof a fraction literal */
   sealed case class FractionLiteral(numerator: BigInt, denominator: BigInt) extends Literal[(BigInt, BigInt)] {
     val value = (numerator, denominator)
-    def getType(implicit s: Symbols): Type = RealType()
+    def getTpe(stripRefinements: Boolean)(using Symbols): Type = RealType()
+  }
+
+  /** $encodingof a floating point literal */
+  sealed case class FPLiteral(exponent: Int, significand: Int, value: BitSet) extends Literal[BitSet] {
+    override def getTpe(stripRefinements: Boolean)(using Symbols) = FPType(exponent, significand)
+    def toBV: BVLiteral = BVLiteral(true, value, exponent + significand)
+  }
+
+  object FPLiteral {
+    def fromBV(exponent: Int, significand: Int, bv: BVLiteral): FPLiteral = FPLiteral(exponent, significand, bv.value)
+    def plusZero(exponent: Int, significand: Int) = FPLiteral(exponent, significand, BitSet.empty)
+    def minusZero(exponent: Int, significand: Int) = FPLiteral(exponent, significand, BitSet(exponent + significand))
+    def NaN(exponent: Int, significand: Int) = FPLiteral(exponent, significand, BitSet(Range(significand - 1, exponent + significand)*))
+    def minusInfinity(exponent: Int, significand: Int) = FPLiteral(exponent, significand, BitSet(Range(significand, exponent + significand + 1)*))
+    def plusInfinity(exponent: Int, significand: Int) = FPLiteral(exponent, significand, BitSet(Range(significand, exponent + significand)*))
+  }
+
+  object Float32Literal {
+    def apply(value: Float): FPLiteral = FPLiteral.fromBV(8, 24, Int32Literal(java.lang.Float.floatToIntBits(value)))
+
+    def unapply(e: Expr): Option[Float] = e match {
+      case f @ FPLiteral(8, 24, b) if b.maxOption.getOrElse(-1) <= 32 =>
+        f.toBV match {
+          case Int32Literal(i) => Some(java.lang.Float.intBitsToFloat(i))
+          case _ => None
+        }
+      case _ => None
+    }
+  }
+
+  object Float64Literal {
+    def apply(value: Double): FPLiteral = FPLiteral.fromBV(11, 53, Int64Literal(java.lang.Double.doubleToLongBits(value)))
+
+    def unapply(e: Expr): Option[Double] = e match {
+      case f @ FPLiteral(11, 53, b) if b.maxOption.getOrElse(-1) <= 64 =>
+        f.toBV match {
+          case Int64Literal(i) => Some(java.lang.Double.longBitsToDouble(i))
+          case _ => None
+        }
+      case _ => None
+    }
   }
 
   /** $encodingof a boolean literal '''true''' or '''false''' */
   sealed case class BooleanLiteral(value: Boolean) extends Literal[Boolean] {
-    def getType(implicit s: Symbols): Type = BooleanType()
+    def getTpe(stripRefinements: Boolean)(using Symbols): Type = BooleanType()
   }
 
-  /** $encodingof a string literal */
-  sealed case class StringLiteral(value: String) extends Literal[String] {
-    def getType(implicit s: Symbols): Type = StringType()
+  /** $encodingof a string literal
+    *
+    * As in SMT-LIB, a string is a sequence of characters that are Unicode code points, from 0 to
+    * [[StringLiteral.MaxCodePoint]] (0x2FFFF). The solvers can be restricted to the BMP with `--strings-bmp`.
+    *
+    * A literal built from a Java string has a character for each of its UTF-16 code units, as on the JVM:
+    * `StringLiteral("😀")` is the two characters 0xD83D and 0xDE00, unlike
+    * `StringLiteral.fromUTF8("😀".getBytes(UTF_8))`, which is the single character 0x1F600. For compatibility with
+    * literals that held Java strings, the pattern `StringLiteral(s)` matches the Java string of the
+    * characters: match the literal by type and use `value` for the characters.
+    */
+  sealed case class StringLiteral(value: Seq[Int]) extends Literal[Seq[Int]] {
+    def getTpe(stripRefinements: Boolean)(using Symbols): Type = StringType()
+
+    /** The Java string of these characters. Characters outside of the BMP become surrogate pairs, so the
+      * result is only read back to the same characters from its code points, with [[StringLiteral.fromUTF8]] for example.
+      */
+    def toJavaString: String = {
+      val sb = new java.lang.StringBuilder
+      value.foreach(sb.appendCodePoint)
+      sb.toString
+    }
+  }
+
+  object StringLiteral {
+    /** The largest character of SMT-LIB strings. */
+    val MaxCodePoint: Int = 0x2FFFF
+
+    /** The literal with a character for each UTF-16 code unit of `s`, as on the JVM. */
+    def apply(s: String): StringLiteral = StringLiteral(s.map(_.toInt))
+
+    /** The literal of the code points that the UTF-8 bytes `bytes` encode. Malformed sequences are
+      * replaced by U+FFFD, as by `new String(bytes, UTF_8)`.
+      */
+    def fromUTF8(bytes: Array[Byte]): StringLiteral =
+      StringLiteral(new String(bytes, java.nio.charset.StandardCharsets.UTF_8).codePoints.toArray.toSeq)
+
+    /** Matches a literal as the Java string of its characters (see [[StringLiteral.toJavaString]]), as
+      * when literals held Java strings. Match the literal by type and use `value` for its characters.
+      */
+    def unapply(s: StringLiteral): Some[String] = Some(s.toJavaString)
   }
 
   /** $encodingof the unit literal `()` */
   sealed case class UnitLiteral() extends Literal[Unit] {
     val value = ()
-    def getType(implicit s: Symbols): Type = UnitType()
+    def getTpe(stripRefinements: Boolean)(using Symbols): Type = UnitType()
   }
 
   /** Generic values. Represent values of the generic type `tp`.
     * This is useful e.g. to present counterexamples of generic types.
     */
   sealed case class GenericValue(tp: TypeParameter, id: Int) extends Expr with Terminal {
-    def getType(implicit s: Symbols): Type = tp.getType
+    def getTpe(stripRefinements: Boolean)(using Symbols): Type = tp.getTpe(stripRefinements)
   }
 
   /** $encodingof `ct(args...)`
@@ -259,9 +398,9 @@ trait Expressions { self: Trees =>
     */
   sealed case class ADT(id: Identifier, tps: Seq[Type], args: Seq[Expr]) extends Expr with CachingTyped {
 
-    def getConstructor(implicit s: Symbols) = s.getConstructor(id, tps)
+    def getConstructor(using s: Symbols) = s.getConstructor(id, tps)
 
-    override protected def computeType(implicit s: Symbols): Type =
+    override protected def computeTpe(stripRefinements: Boolean)(using s: Symbols): Type =
       s.lookupConstructor(id).flatMap { cons =>
         s.lookupSort(cons.sort)
           .filter(_.tparams.size == tps.size)
@@ -276,7 +415,7 @@ trait Expressions { self: Trees =>
 
   /** $encodingof `.isInstanceOf[...]` */
   sealed case class IsConstructor(expr: Expr, id: Identifier) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = getADTType(expr) match {
+    override protected def computeTpe(stripRefinements: Boolean)(using s: Symbols): Type = getADTType(expr) match {
       case ADTType(sort, _) => (s.lookupSort(sort), s.lookupConstructor(id)) match {
         case (Some(sort), Some(cons)) if sort.id == cons.sort => BooleanType()
         case _ => Untyped
@@ -292,29 +431,37 @@ trait Expressions { self: Trees =>
     */
   sealed case class ADTSelector(adt: Expr, selector: Identifier) extends Expr with CachingTyped {
 
-    def constructor(implicit s: Symbols) = {
+    def constructor(using Symbols) = {
       val tpe = getADTType(adt).asInstanceOf[ADTType]
       tpe.getSort.constructors.find(_.fields.exists(_.id == selector)).get
     }
 
-    def selectorIndex(implicit s: Symbols) = constructor.definition.selectorID2Index(selector)
+    def selectorIndex(using Symbols) = constructor.definition.selectorID2Index(selector)
 
-    override protected def computeType(implicit s: Symbols): Type = getADTType(adt) match {
-      case ADTType(id, tps) =>
-        s.lookupSort(id)
-          .filter(_.tparams.size == tps.size)
-          .map(_.typed(tps)).toSeq
-          .flatMap(_.constructors.flatMap(_.fields))
-          .find(_.id == selector).map(_.getType).getOrElse(Untyped)
-      case _ => Untyped
+    override protected def computeTpe(stripRefinements: Boolean)(using s: Symbols): Type = {
+      val adtType = if stripRefinements then getADTType(adt) else adt.getTpe(stripRefinements = false).stripToplevelRefinement
+      adtType match {
+        case ADTType(id, tps) =>
+          s.lookupSort(id)
+            .filter(_.tparams.size == tps.size)
+            .map(_.typed(tps)).toSeq
+            .flatMap(_.constructors.flatMap(_.fields))
+            .find(_.id == selector).map(_.getType).getOrElse(Untyped)
+        case _ => Untyped
+      }
     }
   }
 
   /** $encodingof `... == ...` */
   sealed case class Equals(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = {
-      if (s.leastUpperBound(lhs.getType, rhs.getType) != Untyped) BooleanType()
-      else Untyped
+    override protected def computeTpe(stripRefinements: Boolean)(using s: Symbols): Type = {
+      s.leastUpperBound(lhs.getType, rhs.getType) match {
+        case Untyped => Untyped
+        // an equivalence between propositions, or between values that hold them
+        case tpe if s.containsProposition(tpe) =>
+          if (s.hasPropositionalEquality(tpe)) PropType() else Untyped
+        case _ => BooleanType()
+      }
     }
   }
 
@@ -329,8 +476,8 @@ trait Expressions { self: Trees =>
     */
   sealed case class And(exprs: Seq[Expr]) extends Expr with CachingTyped {
     require(exprs.size >= 2)
-    override protected def computeType(implicit s: Symbols): Type =
-      checkParamTypes(exprs, List.fill(exprs.size)(BooleanType()), BooleanType())
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      getPropositionalType(exprs*)
   }
 
   object And {
@@ -345,8 +492,8 @@ trait Expressions { self: Trees =>
     */
   sealed case class Or(exprs: Seq[Expr]) extends Expr with CachingTyped {
     require(exprs.size >= 2)
-    override protected def computeType(implicit s: Symbols): Type =
-      checkParamTypes(exprs, List.fill(exprs.size)(BooleanType()), BooleanType())
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      getPropositionalType(exprs*)
   }
 
   object Or {
@@ -358,8 +505,8 @@ trait Expressions { self: Trees =>
     * @see [[Constructors.implies]]
     */
   sealed case class Implies(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type =
-      checkAllTypes(Seq(lhs, rhs), BooleanType(), BooleanType())
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      getPropositionalType(lhs, rhs)
   }
 
   /** $encodingof `!...`
@@ -367,8 +514,8 @@ trait Expressions { self: Trees =>
     * @see [[Constructors.not]]
     */
   sealed case class Not(expr: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type =
-      checkParamType(expr, BooleanType(), BooleanType())
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      getPropositionalType(expr)
   }
 
 
@@ -376,19 +523,19 @@ trait Expressions { self: Trees =>
 
   /** $encodingof `lhs + rhs` for strings */
   sealed case class StringConcat(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type =
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
       checkAllTypes(Seq(lhs, rhs), StringType(), StringType())
   }
 
   /** $encodingof `lhs.subString(start, end)` for strings */
   sealed case class SubString(expr: Expr, start: Expr, end: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type =
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
       checkParamTypes(Seq(expr, start, end), Seq(StringType(), IntegerType(), IntegerType()), StringType())
   }
 
   /** $encodingof `lhs.length` for strings */
   sealed case class StringLength(expr: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type =
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
       checkParamType(expr, StringType(), IntegerType())
   }
 
@@ -396,65 +543,75 @@ trait Expressions { self: Trees =>
 
   /** $encodingof `... +  ...` */
   sealed case class Plus(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type =
-      getIntegerType(lhs, rhs) orElse getRealType(lhs, rhs) orElse getBVType(lhs, rhs)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      getIntegerType(lhs, rhs) `orElse` getRealType(lhs, rhs) `orElse` getBVType(lhs, rhs)
   }
 
   /** $encodingof `... -  ...` */
   sealed case class Minus(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type =
-      getIntegerType(lhs, rhs) orElse getRealType(lhs, rhs) orElse getBVType(lhs, rhs)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      getIntegerType(lhs, rhs) `orElse` getRealType(lhs, rhs) `orElse` getBVType(lhs, rhs)
   }
 
   /** $encodingof `- ...` */
   sealed case class UMinus(expr: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type =
-      getIntegerType(expr) orElse getRealType(expr) orElse getBVType(expr)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      getIntegerType(expr) `orElse` getRealType(expr) `orElse` getBVType(expr)
   }
 
   /** $encodingof `... * ...` */
   sealed case class Times(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type =
-      getIntegerType(lhs, rhs) orElse getRealType(lhs, rhs) orElse getBVType(lhs, rhs)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      getIntegerType(lhs, rhs) `orElse` getRealType(lhs, rhs) `orElse` getBVType(lhs, rhs)
   }
 
   /** $encodingof `... /  ...`
     *
-    * Division and Remainder follows Java/Scala semantics. Division corresponds
-    * to / operator on BigInt and Remainder corresponds to %. Note that in
-    * Java/Scala % is called remainder and the "mod" operator (Modulo in Inox) is also
-    * defined on BigInteger and differs from Remainder. The "mod" operator
-    * returns an always positive remainder, while Remainder could return
-    * a negative remainder. The following must hold:
+    * On integers, this is SMT-LIB's euclidean `div`: the quotient `q` of `x` by `y` satisfies
+    * `x == y * q + r` for `0 <= r < |y|`, where `r` is `Modulo(x, y)`. For example, `-7 / 2 == -4`
+    * and `7 / -2 == -3`. This differs from Scala's `BigInt./`, which rounds toward zero.
     *
-    *    Division(x, y) * y + Remainder(x, y) == x
+    * On reals, this is SMT-LIB's `/`. Division by zero is unspecified on integers and reals.
+    *
+    * On bit-vectors, this is SMT-LIB's `bvsdiv` for signed ones and `bvudiv` for unsigned ones, which
+    * round toward zero. Division by zero gives a value with all its bits set (1 for a negative signed
+    * dividend).
     */
   sealed case class Division(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type =
-      getIntegerType(lhs, rhs) orElse getRealType(lhs, rhs) orElse getBVType(lhs, rhs)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      getIntegerType(lhs, rhs) `orElse` getRealType(lhs, rhs) `orElse` getBVType(lhs, rhs)
   }
 
-  /** $encodingof `... %  ...` (can return negative numbers)
+  /** $encodingof `... %  ...`
     *
-    * @see [[Expressions.Division]]
+    * On bit-vectors, this is SMT-LIB's `bvsrem` for signed bit-vectors, whose result has the sign of
+    * the dividend, and `bvurem` for unsigned ones, so that `Division(x, y) * y + Remainder(x, y) == x`.
+    * The remainder of a division by zero is the dividend.
+    *
+    * On integers, this is the remainder of the euclidean [[Expressions.Division]], so that the same
+    * identity holds: it is SMT-LIB's `mod`, like [[Expressions.Modulo]], and is never negative.
     */
   sealed case class Remainder(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type =
-      getIntegerType(lhs, rhs) orElse getBVType(lhs, rhs)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      getIntegerType(lhs, rhs) `orElse` getBVType(lhs, rhs)
   }
 
-  /** $encodingof `... mod  ...` (cannot return negative numbers)
+  /** $encodingof `... mod  ...`
+    *
+    * On integers, this is SMT-LIB's `mod`, which never returns a negative number. On bit-vectors, it is
+    * SMT-LIB's `bvsmod` for signed ones, whose result has the sign of the divisor, and `bvurem` for
+    * unsigned ones. As in SMT-LIB, the modulo of a bit-vector by zero is the dividend.
     *
     * @see [[Expressions.Division]]
     */
   sealed case class Modulo(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type =
-      getIntegerType(lhs, rhs) orElse getBVType(lhs, rhs)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      getIntegerType(lhs, rhs) `orElse` getBVType(lhs, rhs)
   }
 
   /** $encodingof `... < ...`*/
   sealed case class LessThan(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = if (
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = if (
       getIntegerType(lhs, rhs).isTyped ||
       getRealType(lhs, rhs).isTyped ||
       getBVType(lhs, rhs).isTyped ||
@@ -464,7 +621,7 @@ trait Expressions { self: Trees =>
 
   /** $encodingof `... > ...`*/
   sealed case class GreaterThan(lhs: Expr, rhs: Expr) extends Expr with CachingTyped{
-    override protected def computeType(implicit s: Symbols): Type = if (
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = if (
       getIntegerType(lhs, rhs).isTyped ||
       getRealType(lhs, rhs).isTyped ||
       getBVType(lhs, rhs).isTyped ||
@@ -474,7 +631,7 @@ trait Expressions { self: Trees =>
 
   /** $encodingof `... <= ...`*/
   sealed case class LessEquals(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = if (
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = if (
       getIntegerType(lhs, rhs).isTyped ||
       getRealType(lhs, rhs).isTyped ||
       getBVType(lhs, rhs).isTyped ||
@@ -484,7 +641,7 @@ trait Expressions { self: Trees =>
 
   /** $encodingof `... >= ...`*/
   sealed case class GreaterEquals(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = if (
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = if (
       getIntegerType(lhs, rhs).isTyped ||
       getRealType(lhs, rhs).isTyped ||
       getBVType(lhs, rhs).isTyped ||
@@ -497,49 +654,49 @@ trait Expressions { self: Trees =>
 
   /** $encodingof `~...` $noteBitvector */
   sealed case class BVNot(e: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = getBVType(e)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getBVType(e)
   }
 
   /** $encodingof `... & ...` $noteBitvector */
   sealed case class BVAnd(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = getBVType(lhs, rhs)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getBVType(lhs, rhs)
   }
 
   /** $encodingof `... | ...` $noteBitvector */
   sealed case class BVOr(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = getBVType(lhs, rhs)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getBVType(lhs, rhs)
   }
 
   /** $encodingof `... ^ ...` $noteBitvector */
   sealed case class BVXor(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = getBVType(lhs, rhs)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getBVType(lhs, rhs)
   }
 
   /** $encodingof `... << ...` $noteBitvector */
   sealed case class BVShiftLeft(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = getBVType(lhs, rhs)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getBVType(lhs, rhs)
   }
 
   /** $encodingof `... >> ...` $noteBitvector (arithmetic shift, sign-preserving) */
   sealed case class BVAShiftRight(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = getBVType(lhs, rhs)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getBVType(lhs, rhs)
   }
 
   /** $encodingof `... >>> ...` $noteBitvector (logical shift) */
   sealed case class BVLShiftRight(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = getBVType(lhs, rhs)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getBVType(lhs, rhs)
   }
 
   /** $encodingof `... .toByte` and other narrowing casts */
   sealed case class BVNarrowingCast(expr: Expr, newType: BVType) extends Expr with CachingTyped {
     // The expression is well typed iff `expr` is well typed and the BVTypes' size match a narrowing cast.
-    override protected def computeType(implicit s: Symbols): Type = cast match {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = cast match {
       case Some((from, to)) => newType
       case _ => Untyped
     }
 
     // Returns the pair of sizes from -> to
-    def cast(implicit s: Symbols): Option[(Int, Int)] = getBVType(expr) match {
+    def cast(using s: Symbols): Option[(Int, Int)] = getBVType(expr) match {
       case BVType(s, from) if s == newType.signed && from > newType.size => Some(from -> newType.size)
       case _ => None
     }
@@ -548,13 +705,13 @@ trait Expressions { self: Trees =>
   /** $encodingof `... .toInt` and other widening casts */
   sealed case class BVWideningCast(expr: Expr, newType: BVType) extends Expr with CachingTyped {
     // The expression is well typed iff `expr` is well typed and the BVTypes' size match a widening cast.
-    override protected def computeType(implicit s: Symbols): Type = cast match {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = cast match {
       case Some((from, to)) => newType
       case _ => Untyped
     }
 
     // Returns the pair of sizes from -> to
-    def cast(implicit s: Symbols): Option[(Int, Int)] = getBVType(expr) match {
+    def cast(using s: Symbols): Option[(Int, Int)] = getBVType(expr) match {
       case BVType(s, from) if s == newType.signed && from < newType.size => Some(from -> newType.size)
       case _ => None
     }
@@ -562,7 +719,7 @@ trait Expressions { self: Trees =>
 
   /** Bitvector conversion from unsigned to signed */
   sealed case class BVUnsignedToSigned(expr: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = getBVType(expr) match {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getBVType(expr) match {
       case BVType(false, size) => BVType(true, size)
       case _ => Untyped
     }
@@ -570,10 +727,217 @@ trait Expressions { self: Trees =>
 
   /** Bitvector conversion from signed to unsigned */
   sealed case class BVSignedToUnsigned(expr: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = getBVType(expr) match {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getBVType(expr) match {
       case BVType(true, size) => BVType(false, size)
       case _ => Untyped
     }
+  }
+
+  /** Bitvector conversion to an integer */
+  sealed case class BVToInt(expr: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getBVType(expr) match {
+      case _: BVType => IntegerType()
+      case _ => Untyped
+    }
+  }
+
+  /** Integer conversion to a bitvector, modulo 2^size */
+  sealed case class IntToBV(size: Int, signed: Boolean, expr: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      if size > 0 && getIntegerType(expr).isTyped then BVType(signed, size) else Untyped
+  }
+
+  /* FP operations */
+
+  sealed case class FPEquals(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      if getFPType(lhs, rhs).isTyped then BooleanType() else Untyped
+  }
+
+  sealed case class FPAdd(rm: Expr, lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      if getRoundingMode(rm).isTyped then getFPType(lhs, rhs) else Untyped
+  }
+
+  sealed case class FPSub(rm: Expr, lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      if getRoundingMode(rm).isTyped then getFPType(lhs, rhs) else Untyped
+  }
+
+  /** $encodingof `- ...` for FP*/
+  sealed case class FPUMinus(expr: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getFPType(expr)
+  }
+
+  sealed case class FPFMA(rm: Expr, e1: Expr, e2: Expr, e3: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      if getRoundingMode(rm).isTyped then getFPType(e1, e2, e3) else Untyped
+  }
+
+  sealed case class FPMul(rm: Expr, lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      if getRoundingMode(rm).isTyped then getFPType(lhs, rhs) else Untyped
+  }
+
+  sealed case class FPDiv(rm: Expr, lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      if getRoundingMode(rm).isTyped then getFPType(lhs, rhs) else Untyped
+  }
+
+  sealed case class FPAbs(e: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getFPType(e)
+  }
+
+  sealed case class FPMax(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getFPType(lhs, rhs)
+  }
+
+  sealed case class FPMin(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getFPType(lhs, rhs)
+  }
+
+  sealed case class FPRound(rm: Expr, e: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      if getRoundingMode(rm).isTyped then getFPType(e) else Untyped
+  }
+
+
+  sealed case class Sqrt(rm: Expr, e: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      if getRoundingMode(rm).isTyped then getFPType(e) else Untyped
+  }
+
+  object ToFloat {
+    def apply(expr: Expr): Expr = FPCast(8, 24, RoundNearestTiesToEven, expr)
+    def unapply(e: Expr): Option[Expr] = e match {
+      case FPCast(8, 24, RoundNearestTiesToEven, e) => Some(e)
+      case _ => None
+    }
+  }
+
+  object ToDouble {
+    def apply(expr: Expr): Expr = FPCast(11, 53, RoundNearestTiesToEven, expr)
+    def unapply(e: Expr): Option[Expr] = e match {
+      case FPCast(11, 53, RoundNearestTiesToEven, e) => Some(e)
+      case _ => None
+    }
+  }
+
+  sealed case class FPCast(newExponent: Int, newSignificand: Int, rm: Expr, expr: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      if getRoundingMode(rm).isTyped &&
+        (getFPType(expr).isTyped ||
+         getBVType(expr).isTyped ||
+         getRealType(expr).isTyped)
+      then
+        FPType(newExponent, newSignificand)
+      else Untyped
+  }
+
+  sealed case class FPFromBinary(newExponent: Int, newSignificand: Int, expr: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      if getBVType(expr).isTyped then FPType(newExponent, newSignificand) else Untyped
+  }
+
+  sealed case class FPToBV(size: Int, signed: Boolean, rm: Expr, expr: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      if getRoundingMode(rm).isTyped && getFPType(expr).isTyped then BVType(signed, size) else Untyped
+  }
+
+  object FPToBinary {
+    def apply(exponent: Int, significand: Int, expr: Expr): Expr =
+      val newVar = Variable.fresh(f"toBinary", BVType(true, exponent + significand), true)
+      Assume(
+        Equals(FPFromBinary(exponent, significand, newVar), expr),
+        newVar
+      )
+  }
+
+
+  sealed case class FPToReal(e: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      if getFPType(e).isTyped then RealType() else Untyped
+  }
+
+  /** $encodingof `... < ...` for FP */
+  sealed case class FPLessThan(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      if getFPType(lhs, rhs).isTyped then BooleanType() else Untyped
+  }
+
+  /** $encodingof `... > ...` for FP */
+  sealed case class FPGreaterThan(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      if getFPType(lhs, rhs).isTyped then BooleanType() else Untyped
+  }
+
+  /** $encodingof `... <= ...` for FP */
+  sealed case class FPLessEquals(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      if getFPType(lhs, rhs).isTyped then BooleanType() else Untyped
+  }
+
+  /** $encodingof `... >= ...` for FP */
+  sealed case class FPGreaterEquals(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      if getFPType(lhs, rhs).isTyped then BooleanType() else Untyped
+  }
+
+  sealed case class FPIsZero(e: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      if getFPType(e).isTyped then BooleanType() else Untyped
+  }
+
+  sealed case class FPIsInfinite(e: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      if getFPType(e).isTyped then BooleanType() else Untyped
+  }
+
+  sealed case class FPIsNaN(e: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      if getFPType(e).isTyped then BooleanType() else Untyped
+  }
+
+  sealed case class FPIsNegative(e: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      if getFPType(e).isTyped then BooleanType() else Untyped
+  }
+
+  sealed case class FPIsPositive(e: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      if getFPType(e).isTyped then BooleanType() else Untyped
+  }
+
+  sealed case class FPIsNormal(e: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      if getFPType(e).isTyped then BooleanType() else Untyped
+  }
+
+  sealed case class FPIsSubnormal(e: Expr) extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      if getFPType(e).isTyped then BooleanType() else Untyped
+  }
+
+
+  /* Rounding modes */
+  object RoundTowardZero extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = RoundingMode
+  }
+
+  object RoundTowardPositive extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = RoundingMode
+  }
+
+  object RoundTowardNegative extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = RoundingMode
+  }
+
+  object RoundNearestTiesToEven extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = RoundingMode
+  }
+
+  object RoundNearestTiesToAway extends Expr with CachingTyped {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = RoundingMode
   }
 
 
@@ -590,7 +954,8 @@ trait Expressions { self: Trees =>
   sealed case class Tuple(exprs: Seq[Expr]) extends Expr with CachingTyped {
     require(exprs.size >= 2)
 
-    override protected def computeType(implicit s: Symbols): Type = TupleType(exprs.map(_.getType)).getType
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = 
+      TupleType(exprs.map(_.getTpe(stripRefinements))).getTpe(stripRefinements)
   }
 
   /** $encodingof `(tuple)._i`
@@ -604,10 +969,12 @@ trait Expressions { self: Trees =>
   sealed case class TupleSelect(tuple: Expr, index: Int) extends Expr with CachingTyped {
     require(index >= 1)
 
-    override protected def computeType(implicit s: Symbols): Type = getTupleType(tuple) match {
-      case tp @ TupleType(ts) if index <= ts.size => ts(index - 1)
-      case _ => Untyped
-    }
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
+      val tupleType = if stripRefinements then getTupleType(tuple) else tuple.getTpe(stripRefinements).stripToplevelRefinement
+      tupleType match {
+        case tp @ TupleType(ts) if index <= ts.size => ts(index - 1)
+        case _ => Untyped
+      }
   }
 
 
@@ -615,29 +982,29 @@ trait Expressions { self: Trees =>
 
   /** $encodingof `Set[base](elements)` */
   sealed case class FiniteSet(elements: Seq[Expr], base: Type) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type =
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
       checkParamTypes(elements.map(_.getType), List.fill(elements.size)(base), SetType(base))
   }
 
   /** $encodingof `set + elem` */
   sealed case class SetAdd(set: Expr, elem: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = getSetType(set) match {
-      case st @ SetType(base) => checkParamType(elem, base, st)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getSetType(set)(stripRefinements) match {
+      case st @ SetType(base) => checkParamType(elem, base.getType, st)
       case _ => Untyped
     }
   }
 
   /** $encodingof `set.contains(element)` or `set(element)` */
   sealed case class ElementOfSet(element: Expr, set: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols) = getSetType(set) match {
-      case SetType(base) => checkParamType(element, base, BooleanType())
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols) = getSetType(set)(stripRefinements) match {
+      case SetType(base) => checkParamType(element, base.getType, BooleanType())
       case _ => Untyped
     }
   }
 
   /** $encodingof `set.subsetOf(set2)` */
   sealed case class SubsetOf(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = getSetType(lhs, rhs) match {
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getSetType(lhs, rhs)(stripRefinements) match {
       case st: SetType => BooleanType()
       case _ => Untyped
     }
@@ -645,17 +1012,17 @@ trait Expressions { self: Trees =>
 
   /** $encodingof `set & set2` */
   sealed case class SetIntersection(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = getSetType(lhs, rhs)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getSetType(lhs, rhs)(stripRefinements)
   }
 
   /** $encodingof `set ++ set2` */
   sealed case class SetUnion(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = getSetType(lhs, rhs)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getSetType(lhs, rhs)(stripRefinements)
   }
 
   /** $encodingof `set -- set2` */
   sealed case class SetDifference(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = getSetType(lhs, rhs)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getSetType(lhs, rhs)(stripRefinements)
   }
 
 
@@ -663,7 +1030,7 @@ trait Expressions { self: Trees =>
 
   /** $encodingof `Bag[base](elements)` */
   sealed case class FiniteBag(elements: Seq[(Expr, Expr)], base: Type) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type =
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type =
       checkParamTypes(
         elements.map(_._1.getType) ++ elements.map(_._2.getType),
         List.fill(elements.size)(base) ++ List.fill(elements.size)(IntegerType()),
@@ -673,30 +1040,30 @@ trait Expressions { self: Trees =>
 
   /** $encodingof `bag + elem` */
   sealed case class BagAdd(bag: Expr, elem: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = getBagType(bag, BagType(elem.getType))
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getBagType(bag, BagType(elem.getTpe(stripRefinements)))(stripRefinements)
   }
 
   /** $encodingof `bag.get(element)` or `bag(element)` */
   sealed case class MultiplicityInBag(element: Expr, bag: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = getBagType(bag) match {
-      case BagType(base) => checkParamType(element, base, IntegerType())
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getBagType(bag)(stripRefinements) match {
+      case BagType(base) => checkParamType(element, base.getType, IntegerType())
       case _ => Untyped
     }
   }
 
   /** $encodingof `lhs & rhs` */
   sealed case class BagIntersection(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = getBagType(lhs, rhs)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getBagType(lhs, rhs)(stripRefinements)
   }
 
   /** $encodingof `lhs ++ rhs` */
   sealed case class BagUnion(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = getBagType(lhs, rhs)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getBagType(lhs, rhs)(stripRefinements)
   }
 
   /** $encodingof `lhs -- rhs` */
   sealed case class BagDifference(lhs: Expr, rhs: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = getBagType(lhs, rhs)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getBagType(lhs, rhs)(stripRefinements)
   }
 
 
@@ -706,7 +1073,7 @@ trait Expressions { self: Trees =>
   sealed case class FiniteMap(pairs: Seq[(Expr, Expr)], default: Expr, keyType: Type, valueType: Type)
     extends Expr with CachingTyped {
 
-    override protected def computeType(implicit s: Symbols): Type = checkParamTypes(
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = checkParamTypes(
       pairs.map(_._1.getType) ++ pairs.map(_._2.getType) :+ default.getType,
       List.fill(pairs.size)(keyType) ++ List.fill(pairs.size + 1)(valueType),
       MapType(keyType, valueType)
@@ -715,16 +1082,16 @@ trait Expressions { self: Trees =>
 
   /** $encodingof `map.apply(key)` (or `map(key)`) */
   sealed case class MapApply(map: Expr, key: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = getMapType(map) match {
-      case MapType(from, to) => checkParamType(key, from, to)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getMapType(map)(stripRefinements) match {
+      case MapType(from, to) => checkParamType(key, from.getType, to)
       case _ => Untyped
     }
   }
 
   /** $encodingof `map.updated(key, value)` (or `map + (key -> value)`) */
   sealed case class MapUpdated(map: Expr, key: Expr, value: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = getMapType(map) match {
-      case mt @ MapType(from, to) => checkParamType(key, from, getMapType(mt, MapType(from, value.getType)))
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = getMapType(map)(stripRefinements) match {
+      case mt @ MapType(from, to) => checkParamType(key, from.getType, getMapType(mt, MapType(from, value.getTpe(stripRefinements)))(stripRefinements))
       case _ => Untyped
     }
   }
@@ -735,8 +1102,8 @@ trait Expressions { self: Trees =>
    * and the key-value pairs of map2 for all keys that are not in the mask.
    */
   case class MapMerge(mask: Expr, map1: Expr, map2: Expr) extends Expr with CachingTyped {
-    override protected def computeType(implicit s: Symbols): Type = (getMapType(map1, map2), getSetType(mask)) match {
-      case (mt @ MapType(from, to), SetType(mask)) => checkParamType(mask, from, mt)
+    override protected def computeTpe(stripRefinements: Boolean)(using Symbols): Type = (getMapType(map1, map2)(stripRefinements), getSetType(mask)(stripRefinements)) match {
+      case (mt @ MapType(from, to), SetType(mask)) => checkParamType(mask, from.getType, mt)
       case _ => Untyped
     }
   }

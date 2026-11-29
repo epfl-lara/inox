@@ -10,7 +10,7 @@ package object solvers {
 
   object optAssumeChecked extends FlagOptionDef("assume-checked", false)
 
-  class PurityOptions(val assumeChecked: Boolean)
+  case class PurityOptions(assumeChecked: Boolean)
 
   object PurityOptions {
     def apply(ctx: Context) =
@@ -21,6 +21,17 @@ package object solvers {
   }
 
   object optNoSimplifications extends FlagOptionDef("no-simplifications", false)
+
+  /** Restricts the characters of strings to the BMP (0 to 0xFFFF), instead of SMT-LIB's 0 to 0x2FFFF, so
+    * that each character fits in a UTF-16 code unit. Front-ends whose strings are UTF-16 code units, such
+    * as Stainless for the JVM, can turn it on to get no models with other characters. String literals
+    * with characters outside of the BMP are then unsupported.
+    */
+  object optStringsBMP extends FlagOptionDef("strings-bmp", false)
+
+  /** The largest character of strings in the solvers, depending on [[optStringsBMP]]. */
+  def maxStringChar(options: Options): Int =
+    if (options.findOptionOrDefault(optStringsBMP)) 0xFFFF else trees.StringLiteral.MaxCodePoint
 
   class SimplificationOptions(val simplify: Boolean)
   object SimplificationOptions {
@@ -53,12 +64,12 @@ package object solvers {
         type S = self.factory.S { val program: self.factory.program.type }
       }]
 
-      new TimeoutSolverFactory {
-        val program: self.factory.program.type = innerFactory.program
-        type S = self.factory.S { val program: self.factory.program.type }
-        val to = timeout
-        val factory = innerFactory
-      }
+      // The casts are sadly needed; the trick with local class overriding `program` does not seem to work due to needing to override other things
+      new TimeoutSolverFactory(innerFactory.program, timeout, new { type S = innerFactory.S }, innerFactory.asInstanceOf)
+        .asInstanceOf[TimeoutSolverFactory {
+          val program: self.factory.program.type
+          type S = self.factory.S { val program: self.factory.program.type }
+        }]
     }
 
     def withTimeout(du: Duration): TimeoutSolverFactory {

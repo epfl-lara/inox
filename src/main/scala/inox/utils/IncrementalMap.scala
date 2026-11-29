@@ -2,8 +2,12 @@
 
 package inox.utils
 
-import scala.collection.mutable.{Map => MMap, Builder, Shrinkable}
+import scala.collection.mutable.{Map => MMap, LinkedHashMap, Builder, Shrinkable}
 
+/** A stack of mutable maps with a map-like API and methods to push and pop
+  *
+  * The entries are iterated in the order in which their keys were added, which doesn't depend on their hash
+  * codes (and so on the global numbering of identifiers). */
 class IncrementalMap[A, B] private(dflt: Option[B])
   extends IncrementalState
      with Iterable[(A,B)]
@@ -13,10 +17,15 @@ class IncrementalMap[A, B] private(dflt: Option[B])
 
   def this() = this(None)
 
-  private var stack: List[MMap[A, B]] = List(MMap())
+  private def withDefault(map: MMap[A, B]): MMap[A, B] = dflt match {
+    case Some(value) => map.withDefaultValue(value)
+    case None => map
+  }
+
+  private var stack: List[MMap[A, B]] = List(withDefault(LinkedHashMap()))
 
   override def clear(): Unit = {
-    stack = List(MMap())
+    stack = List(withDefault(LinkedHashMap()))
   }
 
   override def reset(): Unit = {
@@ -24,14 +33,7 @@ class IncrementalMap[A, B] private(dflt: Option[B])
   }
 
   override def push(): Unit = {
-    val last = MMap[A,B]() ++ stack.head
-
-    val withDefault = dflt match {
-      case Some(value) => last.withDefaultValue(value)
-      case None => last
-    }
-
-    stack ::= withDefault
+    stack ::= withDefault(LinkedHashMap[A, B]() ++ stack.head)
   }
 
   override def pop(): Unit = {
@@ -40,8 +42,7 @@ class IncrementalMap[A, B] private(dflt: Option[B])
 
   def withDefaultValue[B1 >: B](dflt: B1) = {
     val map = new IncrementalMap[A, B1](Some(dflt))
-    map.stack = map.stack.tail
-    for (s <- stack) map.stack ::= MMap[A,B1]().withDefaultValue(dflt) ++ s
+    map.stack = stack.map(frame => map.withDefault(LinkedHashMap[A, B1]() ++ frame))
     map
   }
 

@@ -4,14 +4,14 @@ package inox
 package tip
 
 import smtlib.trees.Terms.{Forall => SMTForall, Identifier => SMTIdentifier, _}
-import smtlib.trees.Commands.{Constructor => SMTConstructor, _}
+import smtlib.trees.Commands.{Constructor => SMTConstructor, FunDef => SMTFunDef, _}
 import smtlib.theories._
-import smtlib.theories.experimental._
-import smtlib.extensions.tip.Terms.{Lambda => SMTLambda, Application => SMTApplication, _}
+import smtlib.theories.cvc.{CVC4Sets => Sets} // We use the Set operations as used in CVC4
+import smtlib.extensions.tip.Terms.{Application => SMTApplication, Lambda => SMTLambda, _}
 import smtlib.extensions.tip.Commands._
 import smtlib.Interpreter
 
-import Terms.{Assume => SMTAssume, Choose => SMTChoose}
+import Terms.{Assume => SMTAssume, Error => SMTError}
 import Commands._
 
 import java.io.Writer
@@ -19,11 +19,18 @@ import scala.collection.mutable.{Map => MutableMap}
 
 import utils._
 
-class Printer(val program: InoxProgram, val context: Context, writer: Writer) extends solvers.smtlib.SMTLIBTarget {
-  import context._
+class Printer private(override val program: InoxProgram,
+                      override val context: inox.Context)
+                     (override val semantics: program.Semantics,
+                      writer: Writer)
+  extends solvers.smtlib.ConcreteSMTLIBTarget(program, context)(using semantics) {
+  import context.{given, _}
   import program._
   import program.trees._
-  import program.symbols._
+  import program.symbols.{given, _}
+
+  def this(program: InoxProgram, context: inox.Context, writer: Writer) =
+    this(program, context)(program.getSemantics, writer)
 
   def targetName = "tip"
 
@@ -31,72 +38,128 @@ class Printer(val program: InoxProgram, val context: Context, writer: Writer) ex
     throw new UnsupportedTree(t, s"(of class ${t.getClass}) is unsupported by TIP printer:\n  " + str)
   }
 
+  /** The context that prints the emitted commands; subclasses may print extended syntax. */
+  protected def printingContext(writer: Writer): smtlib.printer.PrintingContext =
+    new smtlib.printer.PrintingContext(writer)
+
   /* Note that we are NOT relying on a "real" interpreter here. We just
    * need the printer for calls to [[emit]] to function correctly. */
-  protected val interpreter = new Interpreter {
-    // the parser should never be used
-    val parser: smtlib.parser.Parser = null
-
-    object printer extends smtlib.printer.Printer {
+  protected val interpreter = {
+    class PrinterImpl extends smtlib.printer.Printer {
       val name: String = "tip-printer"
-      protected def newContext(writer: Writer) = new smtlib.printer.PrintingContext(writer)
+      protected def newContext(writer: Writer) = printingContext(writer)
     }
+    class InterpreterImpl(override val printer: PrinterImpl, override val parser: smtlib.parser.Parser) extends Interpreter {
+      def eval(cmd: SExpr): SExpr = {
+        printer.printSExpr(cmd, writer)
+        writer.write("\n")
+        writer.flush()
 
-    def eval(cmd: SExpr): SExpr = {
-      printer.printSExpr(cmd, writer)
-      writer.write("\n")
-      writer.flush()
+        smtlib.trees.CommandsResponses.Success
+      }
 
-      smtlib.trees.CommandsResponses.Success
+      def free(): Unit = {
+        writer.close()
+      }
+
+      def interrupt(): Unit = free()
     }
-
-    def free(): Unit = {
-      writer.close()
-    }
-
-    def interrupt(): Unit = free()
+    // the parser should never be used (and is as such set to null)
+    new InterpreterImpl(new PrinterImpl, null)
   }
-
-  protected val semantics: program.Semantics = program.getSemantics
 
   protected val extraVars = new Bijection[Variable, SSymbol]
 
   def printScript(expr: Expr): Unit = {
-    val tparams = typeOps.typeParamsOf(expr)
+    // Sorted, so that the printed parameters don't depend on how the set of type parameters hashes
+    val tparams = typeOps.typeParamsOf(expr).toSeq.sortBy(_.id)
     val cmd = if (tparams.nonEmpty) {
-      AssertPar(tparams.map(tp => id2sym(tp.id)).toSeq, toSMT(expr)(Map.empty))
+      AssertPar(tparams.map(tp => id2sym(tp.id)), toSMT(expr)(using Map.empty))
     } else {
-      Assert(toSMT(expr)(Map.empty))
+      Assert(toSMT(expr)(using Map.empty))
     }
 
-    val invariants = adtManager.types
-      .collect { case adt: ADTType => adt }
-      .map(_.getSort.definition)
-      .flatMap(_.invariant)
-
-    for (fd <- invariants) {
-      val Seq(vd) = fd.params
-      if (fd.tparams.isEmpty) {
-        emit(DatatypeInvariant(
-          id2sym(vd.id),
-          declareSort(vd.getType),
-          toSMT(fd.fullBody)(Map(vd.id -> id2sym(vd.id)))
-        ))
-      } else {
-        val tps = fd.tparams.map(tpd => declareSort(tpd.tp).id.symbol)
-        emit(DatatypeInvariantPar(
-          tps,
-          id2sym(vd.id),
-          declareSort(vd.getType),
-          toSMT(fd.fullBody)(Map(vd.id -> id2sym(vd.id)))
-        ))
-      }
-    }
+    val adts = adtManager.types
+      .collect { case adt: ADTType => adt.getSort.definition }
+      .toSeq.distinct.sortBy(_.id.globalId)
+    declareSortProperties(adts)
 
     emit(cmd)
   }
 
+  /** Declares the properties of the datatypes `adts`, such as their invariants. */
+  protected def declareSortProperties(adts: Seq[ADTSort]): Unit = {
+    for (sort <- adts; fd <- sort.invariant) {
+      val Seq(vd) = fd.params
+      val s = id2sym(vd.id)
+      val adtSort = declareSort(vd.getType)
+      val pred = toSMT(fd.fullBody)(using Map(vd.id -> s))
+      if (fd.tparams.isEmpty) emit(DatatypeInvariant(s, adtSort, pred))
+      else emit(DatatypeInvariantPar(fd.tparams.map(tpd => declareSort(tpd.tp).id.symbol), s, adtSort, pred))
+    }
+  }
+
   def emit(s: String): Unit = writer.write(s)
+
+  /** The sort of the type `t` of a parameter, field, binder or result, whose refinements may refer
+    * to the variables in `bindings`. TIP has no dependent types, so they are erased. */
+  protected def sortOf(t: Type)(using bindings: Map[Identifier, Term]): Sort = declareSort(t.getType)
+
+  /** The sorted variables `vds`, whose types may refer to the previous ones, and the bindings in
+    * their scope. */
+  protected def binders(vds: Seq[ValDef])(using bindings: Map[Identifier, Term]): (Seq[SortedVar], Map[Identifier, Term]) = {
+    var current = bindings
+    val svs = vds.map { vd =>
+      val s = id2sym(vd.id)
+      val sv = SortedVar(s, sortOf(vd.tpe)(using current))
+      current += vd.id -> s
+      sv
+    }
+    (svs, current)
+  }
+
+  /** The parameters and return sort of `fd`, and the bindings of its parameters. */
+  protected def signature(fd: FunDef): (Seq[SortedVar], Sort, Map[Identifier, Term]) = {
+    val (params, bindings) = binders(fd.params)(using Map.empty)
+    (params, sortOf(fd.returnType)(using bindings), bindings)
+  }
+
+  /** The functions declared for the uninterpreted calls, by function and type arguments. */
+  protected val uninterpreted: MutableMap[(Identifier, Seq[Type]), SSymbol] = MutableMap.empty
+
+  /** The symbol of the function that `uc` calls, which is declared by its first call. */
+  protected def declareUninterpreted(uc: UninterpretedCall): SSymbol = {
+    val key = (uc.id, uc.tps)
+    uninterpreted.get(key) match {
+      case Some(sym) => sym
+      case None =>
+        // Each instantiation of the function is a function of its own
+        val sym = if (uninterpreted.keys.exists(_._1 == uc.id)) id2sym(uc.id.freshen) else id2sym(uc.id)
+        uninterpreted(key) = sym
+        val (params, to) = uc.tpe match {
+          case PiType(params, to) => (params, to)
+          case FunctionType(from, to) => (from.map(ValDef.fresh("x", _)), to)
+          case tpe => unsupported(uc, s"uninterpreted call of type $tpe")
+        }
+        val tparams = (typeOps.typeParamsOf(uc.tpe) ++ uc.tps.flatMap(typeOps.typeParamsOf)).toSeq.sortBy(_.id)
+        declareUninterpreted(uc, sym, tparams, params, to)
+        sym
+    }
+  }
+
+  /** Declares the function `sym` of the uninterpreted call `uc`, with the type parameters
+    * `tparams`, the parameters `params` and the result type `to`.
+    *
+    * TIP has no dependent types, so the refinements of the parameters and the result are erased,
+    * as for the other refined types (see `sortOf`). */
+  protected def declareUninterpreted(uc: UninterpretedCall, sym: SSymbol, tparams: Seq[TypeParameter],
+                                     params: Seq[ValDef], to: Type): Unit = {
+    val (svs, bindings) = binders(params)(using Map.empty)
+    val returnSort = sortOf(to)(using bindings)
+    val tps = tparams.map(tp => id2sym(tp.id))
+    emit(if (tps.isEmpty) DeclareFun(sym, svs.map(_.sort), returnSort)
+      else DeclareFunPar(tps, sym, svs.map(_.sort), returnSort))
+  }
 
   protected def liftADTType(adt: ADTType): Type = ADTType(adt.id, adt.getSort.definition.typeArgs)
 
@@ -170,7 +233,7 @@ class Printer(val program: InoxProgram, val context: Context, writer: Writer) ex
           (fields zip tparams).map { case ((id, _), tpe) => (id, tpe) }))))
 
       case p => p
-    }.filterNot(p => sorts containsA p._1)
+    }.filterNot(p => sorts `containsA` p._1)
 
     val generics = (for ((tpe, DataType(id, _)) <- newAdts) yield {
       val tparams: Seq[TypeParameter] = tpe match {
@@ -205,6 +268,9 @@ class Printer(val program: InoxProgram, val context: Context, writer: Writer) ex
     }
   }
 
+  /** The body that the definition of `fd` prints. */
+  protected def definitionBody(fd: FunDef): Expr = fd.fullBody
+
   override protected def declareFunction(tfd: TypedFunDef): SSymbol = {
     val fd = tfd.fd
 
@@ -215,31 +281,26 @@ class Printer(val program: InoxProgram, val context: Context, writer: Writer) ex
 
         val scc = transitiveCallees(fd.id).filter(id2 => transitivelyCalls(id2, fd.id))
         if (scc.size <= 1) {
-          val (sym, params, returnSort, body) = (
-            id2sym(fd.id),
-            fd.params.map(vd => SortedVar(id2sym(vd.id), declareSort(vd.getType))),
-            declareSort(fd.getType),
-            toSMT(fd.fullBody)(fd.params.map(vd => vd.id -> (id2sym(vd.id): Term)).toMap)
-          )
+          val sym = id2sym(fd.id)
+          val (params, returnSort, bindings) = signature(fd)
+          val body = toSMT(definitionBody(fd))(using bindings)
 
           val tps = fd.tparams.map(tpd => declareSort(tpd.tp).id.symbol)
 
           emit((scc.isEmpty, tps.isEmpty) match {
-            case (true, true) => DefineFun(FunDef(sym, params, returnSort, body))
-            case (false, true) => DefineFunRec(FunDef(sym, params, returnSort, body))
-            case (true, false) => DefineFunPar(tps, FunDef(sym, params, returnSort, body))
-            case (false, false) => DefineFunRecPar(tps, FunDef(sym, params, returnSort, body))
+            case (true, true) => DefineFun(SMTFunDef(sym, params, returnSort, body))
+            case (false, true) => DefineFunRec(SMTFunDef(sym, params, returnSort, body))
+            case (true, false) => DefineFunPar(tps, SMTFunDef(sym, params, returnSort, body))
+            case (false, false) => DefineFunRecPar(tps, SMTFunDef(sym, params, returnSort, body))
           })
         } else {
-          functions ++= scc.toList.map(id => getFunction(id).typed -> id2sym(id))
+          val ids = scc.toList.sortBy(_.globalId)
+          functions ++= ids.map(id => getFunction(id).typed -> id2sym(id))
 
-          val (decs, bodies) = (for (id <- scc.toList) yield {
+          val (decs, bodies) = (for (id <- ids) yield {
             val fd = getFunction(id)
-            val (sym, params, returnSort) = (
-              id2sym(id),
-              fd.params.map(vd => SortedVar(id2sym(vd.id), declareSort(vd.getType))),
-              declareSort(fd.getType)
-            )
+            val sym = id2sym(id)
+            val (params, returnSort, bindings) = signature(fd)
 
             val tps = fd.tparams.map(tpd => declareSort(tpd.tp).id.symbol)
 
@@ -249,8 +310,7 @@ class Printer(val program: InoxProgram, val context: Context, writer: Writer) ex
               Left(FunDecPar(tps, sym, params, returnSort))
             }
 
-            val body = toSMT(fd.fullBody)(fd.params.map(vd => vd.id -> (id2sym(vd.id): Term)).toMap)
-            (dec, body)
+            (dec, toSMT(definitionBody(fd))(using bindings))
           }).unzip
 
           emit(if (decs.exists(_.isLeft)) {
@@ -264,11 +324,11 @@ class Printer(val program: InoxProgram, val context: Context, writer: Writer) ex
     }
   }
 
-  override protected def toSMT(e: Expr)(implicit bindings: Map[Identifier, Term]): Term = e match {
+  override protected def toSMT(e: Expr)(using bindings: Map[Identifier, Term]): Term = e match {
     case v @ Variable(id, tp, flags) =>
-      val sort = declareSort(tp)
       bindings.get(id) orElse variables.getB(v).map(s => s: Term) getOrElse {
-        val tps = typeOps.typeParamsOf(tp).toSeq
+        val tps = typeOps.typeParamsOf(tp).toSeq.sortBy(_.id)
+        val sort = sortOf(tp)(using Map.empty)
         val sym = extraVars.cachedB(v) {
           val sym = id2sym(id)
           emit(if (tps.nonEmpty) {
@@ -284,29 +344,26 @@ class Printer(val program: InoxProgram, val context: Context, writer: Writer) ex
       }
 
     case Lambda(args, body) =>
-      val (newBindings, params) = args.map { vd =>
-        val sym = id2sym(vd.id)
-        (vd.id -> (sym: Term), SortedVar(sym, declareSort(vd.getType)))
-      }.unzip
-      SMTLambda(params, toSMT(body)(bindings ++ newBindings))
+      val (params, newBindings) = binders(args)
+      SMTLambda(params, toSMT(body)(using newBindings))
 
     case Forall(args, body) =>
-      val (newBindings, param +: params) = args.map { vd =>
-        val sym = id2sym(vd.id)
-        (vd.id -> (sym: Term), SortedVar(sym, declareSort(vd.getType)))
-      }.unzip
-      SMTForall(param, params, toSMT(body)(bindings ++ newBindings))
+      val (params, newBindings) = binders(args)
+      SMTForall(params.head, params.tail, toSMT(body)(using newBindings))
 
     case Not(Forall(args, body)) =>
-      val (newBindings, param +: params) = args.map { vd =>
-        val sym = id2sym(vd.id)
-        (vd.id -> (sym: Term), SortedVar(sym, declareSort(vd.getType)))
-      }.unzip
-      Exists(param, params, toSMT(Not(body))(bindings ++ newBindings))
+      val (params, newBindings) = binders(args)
+      val negated = body match {
+        case Not(b) => b
+        case b => Not(b)
+      }
+      Exists(params.head, params.tail, toSMT(negated)(using newBindings))
 
     case Application(caller, args) => SMTApplication(toSMT(caller), args.map(toSMT))
 
     case Assume(pred, body) => SMTAssume(toSMT(pred), toSMT(body))
+
+    case Error(tpe, message) => SMTError(declareSort(tpe), message)
 
     case FiniteBag(elems, base) =>
       elems.foldLeft(Bags.EmptyBag(declareSort(base))) { case (b, (k, v)) =>
@@ -322,7 +379,7 @@ class Printer(val program: InoxProgram, val context: Context, writer: Writer) ex
     case FiniteSet(elems, base) =>
       val empty = Sets.EmptySet(declareSort(base))
       elems match {
-        case x :: xs => Sets.Insert(empty, toSMT(x), xs.map(toSMT) : _*)
+        case x :: xs => Sets.Insert(empty, toSMT(x), xs.map(toSMT)*)
         case _ => empty
       }
 
@@ -336,7 +393,7 @@ class Printer(val program: InoxProgram, val context: Context, writer: Writer) ex
     case MapMerge(mask, map1, map2) =>
       MapExtensions.Merge(toSMT(mask), toSMT(map1), toSMT(map2))
 
-    case StringLiteral(value) => Strings.StringLit(value)
+    case s: StringLiteral => Strings.StringLit(utils.StringUtils.encode(s.value))
     case StringConcat(s1, s2) => Strings.Concat(toSMT(s1), toSMT(s2))
     case SubString(s, start, end) => Strings.Substring(toSMT(s), toSMT(start), toSMT(end))
     case StringLength(s) => Strings.Length(toSMT(s))
@@ -393,10 +450,16 @@ class Printer(val program: InoxProgram, val context: Context, writer: Writer) ex
         super.toSMT(e)
       }
 
-    case Choose(vd, pred) =>
-      val sym = id2sym(vd.id)
-      val sort = declareSort(vd.getType)
-      SMTChoose(sym, declareSort(vd.getType), toSMT(pred)(bindings + (vd.id -> (sym: Term))))
+    case uc @ UninterpretedCall(_, tps, args, _) =>
+      val sym = declareUninterpreted(uc)
+      val qualifier = if (typeOps.typeParamsOf(uc.tpe).nonEmpty || tps.exists(tp => typeOps.typeParamsOf(tp).nonEmpty)) {
+        Some(declareSort(uc.getType))
+      } else {
+        None
+      }
+      val caller = QualifiedIdentifier(SMTIdentifier(sym), qualifier)
+      if (args.isEmpty) caller
+      else FunctionApplication(caller, args.map(toSMT))
 
     case _ => super.toSMT(e)
   }

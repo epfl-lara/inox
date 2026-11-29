@@ -3,11 +3,19 @@
 package inox
 package utils
 
+import scala.collection.immutable.ListSet
+
 /** Returns the list of strongly connected sets of vertices.
   * A set is said strongly connected is from any vertex we can reach another vertex transitively.
+  *
+  * Each component comes after the components it reaches. With an `ordering`, the vertices and their
+  * successors are visited in that order, so the components, and the vertices of each, come in an
+  * order that depends only on the graph and the ordering, rather than on the hashes of the vertices.
   */
 object SCC {
-  def scc[T](graph: Map[T,Set[T]]) : List[Set[T]] = {
+  def scc[T](graph: Map[T,Set[T]], ordering: Option[Ordering[T]] = None) : List[Set[T]] = {
+    def inOrder(vs: Set[T]): Iterable[T] = ordering.fold(vs)(ord => vs.toSeq.sorted(using ord))
+
     // The first part is a shameless adaptation from Wikipedia
     val allVertices : Set[T] = graph.keySet ++ graph.values.flatten
 
@@ -23,7 +31,7 @@ object SCC {
       index += 1
       s = v :: s
 
-      for (w <- graph.getOrElse(v, Set.empty)) {
+      for (w <- inOrder(graph.getOrElse(v, Set.empty))) {
         if (!indices.isDefinedAt(w)) {
           strongConnect(w)
           lowLinks = lowLinks.updated(v, lowLinks(v) min lowLinks(w))
@@ -33,20 +41,22 @@ object SCC {
       }
 
       if (lowLinks(v) == indices(v)) {
-        var c : Set[T] = Set.empty
-        var stop = false
-        do {
-          val x :: xs = s
+        var c : Set[T] = if (ordering.isDefined) ListSet.empty else Set.empty
+        // do-while, Scala 3 style
+        // See https://docs.scala-lang.org/scala3/reference/dropped-features/do-while.html
+        while ({
+          val x :: xs = s: @unchecked
           c = c + x
           s = xs
-          stop = x == v
-        } while (!stop)
+          // The line below is the do-while condition
+          x != v
+        }) () // This trailing () is important! If we remove it, it messes with the next statement
 
         components = c :: components
       }
     }
 
-    for (v <- allVertices) {
+    for (v <- inOrder(allVertices)) {
       if (!indices.isDefinedAt(v)) {
         strongConnect(v)
       }
