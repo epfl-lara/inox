@@ -104,9 +104,9 @@ jobs:
       id: timings
       continue-on-error: true
       run: |
-        # Its history includes the builds of main by Inox CI, which ran this
-        # job before the coverage moved to a workflow of its own.
-        .github/scripts/test-timings-comment.sh inox-coverage.yml,inox-CI.yml "$RUN_ID" test-timings- per-artifact Inox timings.json > tested
+        # Only against the builds of main by this workflow, as the instrumentation
+        # slows the tests down.
+        .github/scripts/test-timings-comment.sh inox-coverage.yml "$RUN_ID" test-timings- per-artifact Inox timings.json > tested
         read -r pr pr_head < tested || true
         echo "pr=$pr" >> "$GITHUB_OUTPUT"
     - name: Post or update the comment

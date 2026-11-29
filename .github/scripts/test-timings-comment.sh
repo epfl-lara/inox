@@ -70,7 +70,7 @@ groups "$work/head"
 # Builds of main, newest first. For each group of timings, the base is the
 # newest of them at base_sha that has the group, and up to 6 others that have
 # it are the history. The workflows can run the same push separately, and
-# each has only its own groups (Inox CI has no Linux JDK 21 timings, which the
+# each has only its own groups (Inox CI has no Linux JDK 25 timings, which the
 # coverage workflow has), so the base is chosen group by group.
 main_runs=() base_runs=()
 while read -r id; do
