@@ -17,8 +17,49 @@ object optUnrollBound       extends IntOptionDef("unroll-bound", default = -1, "
 object optUnrollFactor      extends IntOptionDef("unroll-factor", default = 1, "<PosInt>")
 object optFeelingLucky      extends FlagOptionDef("feeling-lucky", false)
 object optUnrollAssumptions extends FlagOptionDef("unroll-assumptions", false)
-/** How long, in milliseconds, the validation of a lucky model may take (see [[optFeelingLucky]]). */
+/** How long, in milliseconds, the validation of a lucky model may take (see [[optFeelingLucky]]),
+  * unless the solvers have a resource limit (see [[optLuckyWork]]). */
 object optLuckyTimeout      extends IntOptionDef("lucky-timeout", default = 5000, "<PosInt> (milliseconds)")
+
+/** How much work the validation of a lucky model may do when each solver has a resource limit
+  * (`--z3-rlimit`, `--cvc5-rlimit`, see [[solvers.resourceLimited]]), as a factor of the function calls of
+  * the evaluation and of the resource units and unrollings of each query of its nested solvers (see
+  * [[LuckyWork]]). These limits replace [[optLuckyTimeout]], so that whether a lucky model is
+  * validated doesn't depend on the load of the machine. */
+object optLuckyWork         extends DoubleOptionDef("lucky-work", 1.0, "<PosDouble>")
+
+object LuckyWork {
+  // The function calls of the evaluation, as `--max-calls` bounds them for any evaluation
+  val baseMaxCalls: Int = 50000
+  // The nested solvers evaluate the foralls of the model: each of their queries gets as much as a
+  // query of the termination checker of Stainless
+  val baseZ3Rlimit: Int = 5
+  val baseCVC5Rlimit: Int = 1
+  val baseUnrollBound: Int = 8
+
+  private def scaled(base: Int, work: Double): Int = (base * work).round.toInt max 1
+
+  def maxCalls(work: Double): Int = scaled(baseMaxCalls, work)
+  /** The resource limits of each check of z3 and of cvc5, in millions of units. */
+  def z3Rlimit(work: Double): Int = scaled(baseZ3Rlimit, work)
+  def cvc5Rlimit(work: Double): Int = scaled(baseCVC5Rlimit, work)
+  def unrollBound(work: Double): Int = scaled(baseUnrollBound, work)
+
+  /** The options that bound the validation of a lucky model by `work`, which replace the limits of
+    * the solver that found it. */
+  def limits(options: Options, work: Double): Seq[OptionValue[?]] = {
+    import smtlib.{optZ3Rlimit, optCVC5Rlimit}
+    def replace(opt: IntOptionDef, rlimit: Int) =
+      opt(if (options.findOptionOrDefault(opt) > 0) rlimit else 0)
+    Seq(
+      inox.evaluators.optMaxCalls(maxCalls(work)),
+      optUnrollBound(unrollBound(work)),
+      replace(optZ3Rlimit, z3Rlimit(work)),
+      replace(optCVC5Rlimit, cvc5Rlimit(work))
+    )
+  }
+}
+
 
 object optModelFinding      extends IntOptionDef("model-finding", 0, "<PosInt> | 0 (off)") {
   override val parser: OptionParsers.OptionParser[Int] = (s => s match {
@@ -206,6 +247,10 @@ abstract class AbstractUnrollingSolver private
   lazy val unrollFactor = options.findOptionOrDefault(optUnrollFactor)
   lazy val feelingLucky = options.findOptionOrDefault(optFeelingLucky)
   lazy val luckyTimeout = options.findOptionOrDefault(optLuckyTimeout)
+  /** The limits of the validation of lucky models, if the solvers have a resource limit. */
+  lazy val luckyLimits: Option[Seq[OptionValue[?]]] =
+    if (resourceLimited(options)) Some(LuckyWork.limits(options, options.findOptionOrDefault(optLuckyWork)))
+    else None
   lazy val unrollAssumptions = options.findOptionOrDefault(optUnrollAssumptions)
   lazy val modelFinding = options.findOptionOrDefault(optModelFinding) > 0
 
@@ -556,7 +601,8 @@ abstract class AbstractUnrollingSolver private
   private def emit(silenceErrors: Boolean)(msg: String) =
     if (silenceErrors) reporter.debug(msg) else reporter.warning(msg)
 
-  private def validateModel(model: program.Model, assumptions: Seq[Expr], silenceErrors: Boolean): Boolean = {
+  private def validateModel(model: program.Model, assumptions: Seq[Expr], silenceErrors: Boolean,
+                            limits: Seq[OptionValue[?]] = Seq.empty): Boolean = {
     // the values of the model have the types that it gives to the type parameters
     val formulas = (assumptions ++ constraints).map(typeOps.instantiateType(_, model.types))
     val expr = andJoin(formulas)
@@ -656,10 +702,10 @@ abstract class AbstractUnrollingSolver private
       case ((v, value), e) => Let(v, value, e)
     }
 
-    val evaluator = semantics.getEvaluator(using context.copy(interruptManager = evaluatorInterrupts).withOpts(
+    val evaluator = semantics.getEvaluator(using context.copy(interruptManager = evaluatorInterrupts).withOpts(Seq(
       optSilentErrors(silenceErrors),
       optCheckModels(checkModels || feelingLucky)
-    ))
+    ) ++ limits*))
 
     val evalModel = inox.Model(program)(Map.empty, partialModel.interpretations ++ model.interpretations, model.types)
     evaluator.eval(newExpr, evalModel) match {
@@ -681,7 +727,8 @@ abstract class AbstractUnrollingSolver private
     }
   }
 
-  /** Runs the validation of a lucky model, which fails once [[luckyTimeout]] has elapsed.
+  /** Runs the validation of a lucky model, which fails once [[luckyTimeout]] has elapsed, when the
+    * solvers have no resource limit (otherwise, [[luckyLimits]] bound it).
     *
     * A lucky model is only a shortcut to a counterexample that the search would find later, but
     * its validation evaluates the foralls of the program with nested solvers (see
@@ -2053,7 +2100,10 @@ abstract class AbstractUnrollingSolver private
         case SatWithModel(model) =>
           lazy val luckyModel = if (!feelingLucky) None else {
             (try { Some(withEmptyTypes(extractSimpleModel(model), model)) } catch { case _: NoSimpleValue => None })
-              .filter(exModel => withinLuckyTimeout(validateModel(exModel, assumptionsSeq, silenceErrors = true)))
+              .filter(exModel => luckyLimits match {
+                case Some(limits) => validateModel(exModel, assumptionsSeq, silenceErrors = true, limits)
+                case None => withinLuckyTimeout(validateModel(exModel, assumptionsSeq, silenceErrors = true))
+              })
           }
 
           if (luckyModel.isDefined) {
