@@ -169,6 +169,19 @@ class UnrollingSolverSuite extends TestSuite with DatastructureUtils {
     }
   }
 
+  test("lucky models whose validation exceeds the lucky work leave the counterexample to the search") {
+    // With resource limits, the lucky work bounds the validation instead of the timeout: the
+    // smallest work allows a single function call, too few to evaluate the length of the list
+    val l = Variable.fresh("l", T(listID)(I))
+    check(E(lengthID)(I)(l) === int(3), Model, optFeelingLucky(true), optLuckyWork(0.0), optLuckyTimeout(0),
+        smtlib.optZ3Rlimit(10), smtlib.optCVC5Rlimit(10), optCheckModels(true)) match {
+      case SatWithModel(model) =>
+        val evaluated = program.getEvaluator.eval(E(lengthID)(I)(value(model, l)), model)
+        assert(evaluated.result == Some(int(3)))
+      case res => fail(s"Expected a model, got $res")
+    }
+  }
+
   test("models give types to the type parameters they leave empty") {
     // Only models in which `U` is empty satisfy the clause, and `V` has values
     val U = TypeParameter.fresh("U")

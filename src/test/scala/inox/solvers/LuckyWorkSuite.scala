@@ -1,0 +1,39 @@
+/* Copyright 2009-2026 EPFL, Lausanne */
+
+package inox
+package solvers
+
+import org.scalatest.funsuite.AnyFunSuite
+
+import smtlib.{optZ3Rlimit, optCVC5Rlimit}
+import unrolling.{LuckyWork, optUnrollBound}
+
+class LuckyWorkSuite extends AnyFunSuite {
+
+  private def options(opts: OptionValue[?]*): Options = Options(opts)
+
+  test("the solvers are resource limited when each selected solver has a limit") {
+    assert(resourceLimited(options(optSelectedSolvers(Set("smt-z3")), optZ3Rlimit(10))))
+    assert(resourceLimited(options(optSelectedSolvers(Set("nativez3")), optZ3Rlimit(10))))
+    assert(resourceLimited(options(optSelectedSolvers(Set("smt-cvc5")), optCVC5Rlimit(1))))
+    assert(!resourceLimited(options(optSelectedSolvers(Set("smt-z3")))))
+    assert(!resourceLimited(options(optSelectedSolvers(Set("smt-z3")), optZ3Rlimit(0))))
+    assert(!resourceLimited(options(optSelectedSolvers(Set("smt-cvc5")), optZ3Rlimit(10))))
+    assert(!resourceLimited(options(optSelectedSolvers(Set("smt-z3", "smt-cvc5")), optZ3Rlimit(10))))
+    assert(!resourceLimited(options(optSelectedSolvers(Set("princess")), optZ3Rlimit(10), optCVC5Rlimit(1))))
+  }
+
+  test("the lucky work scales the limits of the validation, which replace those of the solvers") {
+    val base = options(optZ3Rlimit(100), optUnrollBound(50))
+    val opts = base ++ LuckyWork.limits(base, 2.0)
+    assert(opts.findOptionOrDefault(evaluators.optMaxCalls) == 100000)
+    assert(opts.findOptionOrDefault(optZ3Rlimit) == 10)
+    assert(opts.findOptionOrDefault(optUnrollBound) == 16)
+    // The solver that has no limit keeps none
+    assert(opts.findOptionOrDefault(optCVC5Rlimit) == 0)
+    // The smallest work still allows some
+    val least = Options(LuckyWork.limits(options(optZ3Rlimit(100)), 0.0))
+    assert(least.findOptionOrDefault(evaluators.optMaxCalls) == 1)
+    assert(least.findOptionOrDefault(optZ3Rlimit) == 1)
+  }
+}
