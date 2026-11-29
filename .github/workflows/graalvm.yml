@@ -1,0 +1,57 @@
+name: GraalVM native image
+# Not on pull requests, which the Scala Native build covers: after the merge,
+# or by hand. Not for changes to the Lean proofs and the documentation alone,
+# which the native compilers don't compile.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'proofs/lean/**'
+      - 'proofs/semantics/**'
+      - '**.md'
+      - '.github/workflows/lean-proofs.yml'
+
+# Runs on main are never cancelled, so every merge gets a result.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+# Builds the GraalVM native image of the inox command line and checks its
+# answers on the TIP regression files (scripts/check-native-binary.sh). The
+# image fails on any access by name that its reachability metadata doesn't
+# list, so these checks also cover the metadata.
+jobs:
+  graalvm:
+    name: GraalVM native image
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+    - name: Setup GraalVM
+      uses: graalvm/setup-graalvm@v1
+      with:
+        distribution: graalvm-community
+        java-version: 25
+    - name: Install sbt
+      uses: ./.github/actions/install-sbt
+    - name: Set sbt options
+      run: |
+        echo "SBT_OPTS=-Xss64M -Xmx4G -Dsbt.global.base=$GITHUB_WORKSPACE/.sbt-global" >> $GITHUB_ENV
+    - name: Install Z3
+      uses: ./.github/actions/install-solvers
+    - name: Fetch sbt dependencies
+      uses: ./.github/actions/sbt-dependencies
+      with:
+        key: graalvm
+        sbt-args: update
+    - name: Build
+      run: ./scripts/build-native-image.sh inox-native-image
+    - name: Check answers (SMT-LIB Z3)
+      run: ./scripts/check-native-binary.sh ./inox-native-image --solvers=smt-z3
+    - name: Check answers (native Z3 interface)
+      run: ./scripts/check-native-binary.sh ./inox-native-image --solvers=nativez3
+    - name: Check answers (binary format)
+      run: ./scripts/check-native-binary.sh --binary ./inox-native-image --solvers=smt-z3

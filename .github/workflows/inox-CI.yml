@@ -1,7 +1,8 @@
 name: Inox CI
 on:
   workflow_dispatch:
-  pull_request:
+  # Not on pull requests, which Inox coverage tests on Linux: the other
+  # platforms run after the merge, or by hand for a risky pull request.
   push:
     branches:
       - main
@@ -14,9 +15,6 @@ concurrency:
 
 jobs:
   tests:
-    # Not on pull requests, which Inox coverage tests on Linux: the other
-    # platforms run after the merge, or by hand for a risky pull request.
-    if: github.event_name != 'pull_request'
     name: ${{ matrix.runners.name }} / JDK ${{ matrix.java-version }}
     runs-on: ${{ matrix.runners.labels }}
     strategy:
@@ -103,55 +101,3 @@ jobs:
         path: test-timings/
     - name: Clean up
       run: rm -rf $JAVA_OPTS_TMP_DIR
-
-  certificates:
-    # The certificates of unsat answers (proofs/certificates): the checker of the proofs project
-    # checks those of the corpus (proofs/certificates/corpus.txt), and Ethos, at the commit that
-    # cvc5 pins, checks their CPC proofs against cvc5's signature. The tests job runs the checker
-    # too; this job adds Ethos, and the checker in Lean (proofs/lean), which checks the proofs
-    # with Logos.
-    name: Certificates (Ethos, Lean)
-    runs-on: ubuntu-latest
-    steps:
-    - name: Checkout
-      uses: actions/checkout@v7
-      with:
-        submodules: recursive
-    - name: Setup JDK
-      uses: actions/setup-java@v6
-      with:
-        distribution: temurin
-        java-version: 21
-    - name: Set Java and SBT options
-      run: |
-        echo "XDG_RUNTIME_DIR=$(realpath ..)" >> $GITHUB_ENV
-        echo "JAVA_OPTS=-Xss64M -Xms1024M -Xmx8G" >> $GITHUB_ENV
-        echo "SBT_OPTS=-Dsbt.global.base=$GITHUB_WORKSPACE/.sbt-global" >> $GITHUB_ENV
-    - name: Install sbt
-      uses: ./.github/actions/install-sbt
-    - name: Fetch sbt dependencies
-      uses: ./.github/actions/sbt-dependencies
-      with:
-        key: inox
-        sbt-args: update Test/update IntegrationTest/update
-    - name: Install solvers
-      uses: ./.github/actions/install-solvers
-    - name: GMP for Ethos
-      run: sudo apt-get install -y libgmp-dev
-    - name: Cache Ethos and Cpc.eo
-      uses: actions/cache@v6
-      with:
-        path: ${{ runner.temp }}/ethos
-        key: ethos-${{ runner.os }}-${{ hashFiles('solvers.json', 'proofs/certificates/get-ethos.sh') }}
-    - name: Ethos and Cpc.eo
-      run: proofs/certificates/get-ethos.sh "$RUNNER_TEMP/ethos" | tee -a "$GITHUB_ENV"
-    - name: Check the certificates of the corpus
-      run: INOX_CPC_DIR="$RUNNER_TEMP/cpc" INOX_ANSWERS_DIR="$RUNNER_TEMP/answers" sbt -batch "proofs/testOnly inox.certificates.CheckerSuite"
-    - name: Check their proofs with Ethos
-      run: proofs/certificates/check.sh "$RUNNER_TEMP/cpc" 4
-    - name: Build the checker in Lean
-      uses: leanprover/lean-action@v1
-      with:
-        lake-package-directory: proofs/lean
-    - name: Check the certificates in Lean, their rules on terms, and their proofs with Logos
-      run: proofs/lean/check.sh "$RUNNER_TEMP/answers" 4 --terms
