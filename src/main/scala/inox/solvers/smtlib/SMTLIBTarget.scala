@@ -82,7 +82,124 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
   }
 
   /* Send a command to the solver */
-  def emit(cmd: SExpr, rawOut: Boolean = false): SExpr = interpreter match {
+  def emit(cmd: SExpr, rawOut: Boolean = false): SExpr = smtCache match {
+    case Some(session) => emitCached(session, cmd, rawOut)
+    case None => send(cmd, rawOut)
+  }
+
+  /** What identifies the solver process for the SMT-LIB answer cache (see [[SMTCache]]), such as
+    * the solver's version and command line, or `None` if the solver doesn't use the cache. */
+  protected def smtCacheIdentity: Option[Seq[String]] = None
+
+  /** Parses an answer that the cache kept, as the interpreter parses the answer to `cmd`. */
+  protected def answerParser(in: java.io.BufferedReader): _root_.smtlib.parser.Parser =
+    new _root_.smtlib.parser.Parser(new _root_.smtlib.lexer.Lexer(in))
+
+  // Lazy, as the targets emit commands as they are created
+  private lazy val smtCache: Option[SMTCache#Session] =
+    SMTCache.forContext(context).flatMap(cache => smtCacheIdentity.map(cache.session))
+
+  // The commands that change the state of the solver and that were not sent to its process yet:
+  // while the cache answers the queries, the process gets none of the commands.
+  private lazy val heldBack = new scala.collection.mutable.ArrayBuffer[(SExpr, Boolean)]
+  // The last check that the cache answered, with its answer, while the state commands that follow
+  // it are held back: the queries about its answer (models, unsat assumptions) need it.
+  private var answeredCheck: Option[(SExpr, Boolean, String)] = None
+
+  private def emitCached(session: SMTCache#Session, cmd: SExpr, rawOut: Boolean): SExpr = {
+    val command = SMTPrinter.toString(cmd)
+    session.add(command)
+    SMTCache.kind(command) match {
+      case SMTCache.Kind.State =>
+        heldBack += ((cmd, rawOut))
+        answeredCheck = None
+        Success
+
+      case SMTCache.Kind.Other =>
+        catchUp(withCheck = true)
+        send(cmd, rawOut)
+
+      case kind =>
+        val key = session.key
+        session.cache.lookup(key).flatMap(answer => parseAnswer(cmd, answer).map(answer -> _)) match {
+          case Some((text, answer)) =>
+            if (kind == SMTCache.Kind.Check) answeredCheck = Some((cmd, rawOut, text))
+            answer
+          case None =>
+            catchUp(withCheck = kind != SMTCache.Kind.Check)
+            if (kind == SMTCache.Kind.Check) answeredCheck = None
+            val res = send(cmd, rawOut)
+            if (!aborted) cacheable(kind, cmd, res).foreach(session.cache.store(key, _))
+            res
+        }
+    }
+  }
+
+  /** Sends the commands that were held back to the process, and with `withCheck`, the check that
+    * the cache answered last, for the queries about its answer. */
+  private def catchUp(withCheck: Boolean): Unit = {
+    val commands = heldBack.toList
+    heldBack.clear()
+    for ((cmd, rawOut) <- commands) send(cmd, rawOut)
+    if (withCheck) for ((cmd, rawOut, answer) <- answeredCheck) {
+      answeredCheck = None
+      val res = SMTPrinter.toString(send(cmd, rawOut)).trim
+      if (res != answer && !aborted) throw new InternalSolverError(targetName,
+        s"the solver answered $res to a check that the SMT-LIB cache answered with $answer")
+    }
+  }
+
+  /** The text that the cache keeps for the answer `res`, if it keeps it: it must be read back as
+    * the same answer, and the answer to a check must not depend on the time it took. */
+  private def cacheable(kind: SMTCache.Kind, cmd: SExpr, res: SExpr): Option[String] = res match {
+    case _: SMTError => None
+    case _ =>
+      val text = SMTPrinter.toString(res).trim
+      val keep = if (kind == SMTCache.Kind.Check) text == "sat" || text == "unsat" else text != "success"
+      Option.when(keep && parseAnswer(cmd, text).contains(res))(text)
+  }
+
+  /** The answer `text` to `cmd`, parsed as the interpreter parses the answers to `cmd`. */
+  private def parseAnswer(cmd: SExpr, text: String): Option[SExpr] = try {
+    val parser = answerParser(new java.io.BufferedReader(new java.io.StringReader(text)))
+    Some(cmd match {
+      case CheckSat() => parser.parseCheckSatResponse
+      case GetAssertions() => parser.parseGetAssertionsResponse
+      case GetUnsatCore() => parser.parseGetUnsatCoreResponse
+      case GetUnsatAssumptions() => parser.parseGetUnsatAssumptionsResponse
+      case GetProof() => parser.parseGetProofResponse
+      case GetValue(_, _) => parser.parseGetValueResponse
+      case GetAssignment() => parser.parseGetAssignmentResponse
+      case GetOption(_) => parser.parseGetOptionResponse
+      case GetInfo(_) => parser.parseGetInfoResponse
+      case GetModel() => parser.parseGetModelResponse
+      case _: Command => parser.parseGenResponse
+      case _ => parser.parseSExpr
+    })
+  } catch { case _: Exception => None }
+
+  /** A count that the solver gets from its process without a command, such as the resources that
+    * it spent, which the cache keeps as well. */
+  protected def cachedCount(name: String)(count: => Option[Long]): Option[Long] = smtCache match {
+    case None => count
+    case Some(_) =>
+      pendingCount = () => count
+      try emit(SList(SSymbol(SMTCache.CountCommand), SSymbol(name)), rawOut = true) match {
+        case SNumeral(n) => Some(n.toLong)
+        case _ => None
+      } finally pendingCount = null
+  }
+
+  // the count of `cachedCount`, computed if the cache misses it
+  private var pendingCount: () => Option[Long] = null
+
+  private def countOf(cmd: SExpr): Option[SExpr] = cmd match {
+    case SList(List(SSymbol(SMTCache.CountCommand), _)) if pendingCount != null =>
+      Some(pendingCount().map(n => SNumeral(BigInt(n))).getOrElse(SSymbol("none")))
+    case _ => None
+  }
+
+  private def send(cmd: SExpr, rawOut: Boolean): SExpr = countOf(cmd).getOrElse(interpreter match {
     // the command's answer is read with that of the next command that isn't sent this way, and
     // an error is reported there
     case pipelined: PipelinedInterpreter if !rawOut && pipelined.pipelines(cmd) =>
@@ -103,7 +220,7 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
         case _ =>
           res
       }
-  }
+  })
 
   /*
    * Translation from Inox Expressions to SMTLIB terms and reverse

@@ -48,6 +48,9 @@ trait Z3Target extends SMTLIBTarget with SMTLIBDebugger {
   // keep it alive
   protected type Z3Parser = Z3Target.Z3Parser
 
+  override protected def answerParser(in: java.io.BufferedReader): _root_.smtlib.parser.Parser =
+    new Z3Parser(new Lexer(in))
+
   // The processes are reused by solvers started with the same command line and string encoding,
   // as Z3 keeps its options when it is reset
   private def processKey: Seq[String] =
