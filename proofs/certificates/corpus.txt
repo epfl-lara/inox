@@ -40,3 +40,12 @@ src/it/resources/regression/smtlib3/simplifications/selections-of-constructions-
 src/it/resources/regression/smtlib3/function-semantics/extensional-lambdas-in-sets.smt3
 src/it/resources/regression/smtlib3/function-semantics/extensional-lambdas-with-captures-in-sets.smt3
 src/it/resources/regression/smtlib3/function-semantics/extensional-lambdas-on-functions-and-abstract-values.smt3
+src/it/resources/regression/smtlib3/expressions/strings.smt3
+src/it/resources/regression/smtlib3/expressions/chars-and-unit.smt3
+src/it/resources/regression/smtlib3/expressions/bitvectors.smt3
+src/it/resources/regression/smtlib3/expressions/floating-point.smt3
+src/it/resources/regression/smtlib3/expressions/sets.smt3
+src/it/resources/regression/smtlib3/expressions/bags.smt3
+src/it/resources/regression/smtlib3/expressions/maps.smt3
+src/it/resources/regression/smtlib3/expressions/lets-lambdas-and-applications.smt3
+src/it/resources/regression/smtlib3/expressions/tuples.smt3

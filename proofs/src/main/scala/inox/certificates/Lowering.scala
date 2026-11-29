@@ -214,7 +214,7 @@ object Lowering {
       "bvult", "bvule", "bvugt", "bvuge", "bvslt", "bvsle", "bvsgt", "bvsge",
       "+", "-", "*", "div", "mod", "abs", "bvadd", "bvsub", "bvmul", "bvudiv", "bvsdiv",
       "bvurem", "bvsrem", "bvsmod", "bvneg", "bvnot", "bvand", "bvor", "bvxor", "bvshl", "bvashr", "bvlshr",
-      "store", "/", "bv2nat", "ite", "select",
+      "store", "/", "bv2nat", "ite", "select", "str.len", "str.++",
       "fp.lt", "fp.leq", "fp.gt", "fp.geq", "fp.eq", "fp.isNaN", "fp.isZero", "fp.isInfinite", "fp.isNormal",
       "fp.isSubnormal", "fp.isNegative", "fp.isPositive", "fp.neg", "fp.abs", "fp.add", "fp.sub", "fp.mul", "fp.div",
       "fp.sqrt", "fp.rem", "fp.fma", "fp.roundToIntegral", "fp.min", "fp.max")
@@ -245,7 +245,8 @@ object Lowering {
         unique(what + key.fold("")(k => s" at $k"), e => p(e) && key.forall(e.sort.contains))
       def index(i: String) = "\"" + i + "\""
       head match {
-        case Atom("tuple") => pick("tuple constructor", e => e.kind == "constructor" && e.descriptions.size == 1)
+        case Atom("tuple") => pick("tuple constructor", e => e.kind == "constructor" && e.descriptions.size == 1 && e.descriptions != List("\"Unit\""))
+        case Atom("tuple.unit") => pick("unit constructor", e => e.kind == "constructor" && e.descriptions == List("\"Unit\""))
         case SList(List(Atom("_"), Atom("tuple.select"), Atom(i))) =>
           pick(s"tuple selector $i", e => e.kind == "selector" && e.descriptions.size == 2 && e.descriptions(1) == index(i))
         case SList(List(Atom("_"), Atom("is"), c: Atom)) =>
@@ -324,6 +325,11 @@ object Lowering {
           }
         // an error is an assumption that never holds, of a value that stands for no other
         case SList(List(Atom("error"), s, _)) => app("assume", Atom("false"), app("error", lowerSort(s)))
+        // the sources give a substring by its end, and the session by its length
+        case SList(List(Atom("str.substr"), t, start, end)) => end match {
+          case SList(List(Atom("+"), `start`, length)) => app("str.substr", rec(t), rec(start), rec(length))
+          case _ => app("str.substr", rec(t), rec(start), app("-", rec(end), rec(start)))
+        }
         case SList(Atom(op) :: args) if same(op) => SList(Atom(op) :: args.map(rec))
 
         case SList(head :: args) => applied(symbol(head, None), args.map(rec))
