@@ -36,9 +36,11 @@ jobs:
       with:
         submodules: recursive
     # A push to main that a pull request's passing build already tested (see
-    # .github/scripts/find-reusable-run.sh) reuses that build: the next steps
-    # don't run, and the last ones take its durations and coverage. When the
-    # lookup fails, the tests run.
+    # .github/scripts/find-reusable-run.sh) reuses that build: the tests don't
+    # run, and the job takes the durations and coverage of that build. It still
+    # fetches the sbt dependencies, so that main's cache, which pull requests
+    # can't save to, keeps up with changes to them. When the lookup fails, the
+    # tests run.
     - name: Look for a passing pull request build of the same tree
       id: previous
       if: github.event_name == 'push'
@@ -48,13 +50,11 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
     - name: Setup JDK
-      if: steps.previous.outputs.run-id == ''
       uses: actions/setup-java@v6
       with:
         distribution: temurin
         java-version: ${{ matrix.java-version }}
     - name: Set Java and SBT options
-      if: steps.previous.outputs.run-id == ''
       run: |
         # path for sbt to create a local folder and sockets
         # needs to be a bit shallower than the workspace
@@ -66,10 +66,8 @@ jobs:
         echo "JAVA_OPTS_TMP_DIR=$JAVA_OPTS_TMP_DIR" >> $GITHUB_ENV
         echo "JAVA_OPTS=$JAVA_OPTS" >> $GITHUB_ENV
     - name: Install sbt
-      if: steps.previous.outputs.run-id == ''
       uses: ./.github/actions/install-sbt
     - name: Set sbt global base
-      if: steps.previous.outputs.run-id == ''
       # scala-smtlib is fetched via sbt's RootProject(uri(...)), which clones
       # and compiles it into the sbt global staging directory. On self-hosted
       # runners this directory is shared across runners and persists across
@@ -78,11 +76,9 @@ jobs:
       # this. Can be reverted if scala-smtlib is published to Maven.
       run: echo "SBT_OPTS=-Dsbt.global.base=$GITHUB_WORKSPACE/.sbt-global" >> $GITHUB_ENV
     - name: Prepare temp folder
-      if: steps.previous.outputs.run-id == ''
       run: rm -rf $JAVA_OPTS_TMP_DIR && mkdir -p $JAVA_OPTS_TMP_DIR
     # The coverage job also fetches the scoverage runtime, so it keeps its own cache.
     - name: Fetch sbt dependencies
-      if: steps.previous.outputs.run-id == ''
       uses: ./.github/actions/sbt-dependencies
       with:
         key: inox-coverage
@@ -211,5 +207,4 @@ jobs:
         path: ${{ runner.temp }}/ci-passed/
         retention-days: 30
     - name: Clean up
-      if: steps.previous.outputs.run-id == ''
       run: rm -rf $JAVA_OPTS_TMP_DIR
