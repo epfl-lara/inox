@@ -336,7 +336,7 @@ final case class Certificate(proof: ScriptProof, templateScript: Seq[SExpr], tem
 
 object Certificate {
   /** The version of the format that certificates print in, which changes with it. */
-  val version = 7
+  val version = 8
 }
 
 object Proof {

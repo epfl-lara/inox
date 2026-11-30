@@ -138,7 +138,7 @@ object Certificates {
     * (script
     * <the SMT-LIB script that asserts the clauses of the templates, after the declarations of the script>
     * )
-    * (<index> (params <its start blocker and arguments>) <its source> <the indices of the asserts of its clauses>)
+    * (<index> (params <its start blocker and arguments>) <its source> <the indices of the asserts of its clauses> [(tags <a tag per clause> ...)])
     * ...)
     * (rules
     * (<kind> (args (<name> <term> ...) ...) <the indices of the asserts of its clauses>)

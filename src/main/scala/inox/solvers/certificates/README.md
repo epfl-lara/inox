@@ -3,7 +3,7 @@
 A `(get-proof)` after a `(check-sat)` that Inox answers `unsat` prints the
 certificate of that query on standard output:
 
-    (inox-certificate 7
+    (inox-certificate 8
     (script
     <the SMT-LIB script of the clauses that the unrolling solver checked>
     )
@@ -11,7 +11,7 @@ certificate of that query on standard output:
     (script
     <the SMT-LIB script of the clauses of the templates that the solver instantiated>
     )
-    (<index> (params <its start blocker and arguments>) <its source> <the indices of the asserts of its clauses>)
+    (<index> (params <its start blocker and arguments>) <its source> <the indices of the asserts of its clauses> [(tags <a tag per clause> ...)])
     ...)
     (rules
     (<kind> (args (<name> <term> ...) ...) <the indices of the asserts of its clauses>)
@@ -175,6 +175,15 @@ The generator
 records them where it creates the symbols, so that the checker reads what a
 symbol stands for rather than finds it from the shapes of the clauses. The
 checker doesn't rely on them: under them, each clause must hold for the source.
+
+The indices of a template's clauses are followed by their tags,
+`(tags <tag> ...)`, one per clause in the same order (`ClauseTag`). A tag is
+`(<case> <role>)`: the case of the template generator that made the clause,
+such as `if-expr`, `and` or `type-adttype`, and its role in that case, such as
+`then-path`, the definition of the path of the then branch, or `short-circuit`.
+A clause that the generator didn't tag has `_`. The checkers don't use the tags
+yet: they are meant to justify each clause by a lemma of its case and role,
+rather than by relating the clauses to the source.
 
 The lowering is a witness of how the names of the input become those of the
 script: it pairs each symbol of the input with the symbols of the script that
