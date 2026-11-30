@@ -115,6 +115,7 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
     SMTCache.kind(command) match {
       case SMTCache.Kind.State =>
         heldBack += ((cmd, rawOut, None))
+        answeredAboutCheck = false
         Success
 
       case SMTCache.Kind.Other =>
@@ -123,18 +124,36 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
 
       case kind =>
         val key = session.key
-        session.cache.lookup(key).flatMap(answer => parseAnswer(cmd, answer).map(answer -> _)) match {
+        val res = session.cache.lookup(key).flatMap(answer => parseAnswer(cmd, answer).map(answer -> _)) match {
           case Some((text, answer)) =>
             if (kind == SMTCache.Kind.Check) heldBack += ((cmd, rawOut, Some(text)))
+            else if (aboutCheck(cmd)) answeredAboutCheck = true
             behind = true
             answer
           case None =>
+            // The process would answer from its own solution of the check, which may differ from
+            // the one that the cache gave the earlier queries about it: a model that the cache gave
+            // and a value that the process gives could contradict each other.
+            if (answeredAboutCheck && aboutCheck(cmd)) throw new InternalSolverError(targetName,
+              s"the SMT-LIB cache answered the queries about the last check, but not $command")
             catchUp()
             val res = send(cmd, rawOut)
             if (!aborted) cacheable(kind, cmd, res).foreach(session.cache.store(key, _))
             res
         }
+        if (kind == SMTCache.Kind.Check) answeredAboutCheck = false
+        res
     }
+  }
+
+  // whether the cache answered a query about the solution of the last check (see `aboutCheck`)
+  private var answeredAboutCheck = false
+
+  /** Whether `cmd` asks about the solution that the solver found in the last check, such as its
+    * model, rather than about the solver itself. */
+  private def aboutCheck(cmd: SExpr): Boolean = cmd match {
+    case GetModel() | GetValue(_, _) | GetAssignment() | GetUnsatCore() | GetUnsatAssumptions() | GetProof() => true
+    case _ => false
   }
 
   /** Sends the commands that were held back to the process.
