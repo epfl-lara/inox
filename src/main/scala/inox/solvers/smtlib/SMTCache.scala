@@ -7,7 +7,6 @@ package smtlib
 import java.io.{BufferedInputStream, BufferedOutputStream, DataInputStream, DataOutputStream, EOFException, File}
 import java.io.{FileInputStream, FileOutputStream}
 import java.nio.charset.StandardCharsets.UTF_8
-import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -84,7 +83,8 @@ final class SMTCache private (val directory: File) {
   private def write(key: String, answer: String): Unit = if (written.add(key)) synchronized {
     if (out == null) {
       directory.mkdirs()
-      val name = s"${java.time.Instant.now().toEpochMilli}-${java.util.UUID.randomUUID()}$Extension"
+      // java.time and java.util.UUID are missing on Scala Native
+      val name = s"${System.currentTimeMillis()}-${scala.util.Random.alphanumeric.take(16).mkString}$Extension"
       out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(new File(directory, name))))
       out.write(Magic)
     }
@@ -117,7 +117,7 @@ final class SMTCache private (val directory: File) {
   def session(identity: Seq[String]): Session = new Session(identity)
 
   final class Session private[SMTCache] (identity: Seq[String]) {
-    private val digest = MessageDigest.getInstance("SHA-256")
+    private val digest = new inox.utils.Sha256
     (Version +: identity).foreach(add)
 
     /** Adds `command`, as it is printed, to the session. */
@@ -127,7 +127,7 @@ final class SMTCache private (val directory: File) {
     }
 
     /** The key of the session so far. */
-    def key: String = hex(digest.clone().asInstanceOf[MessageDigest].digest())
+    def key: String = hex(digest.digest())
 
     def cache: SMTCache = SMTCache.this
   }
