@@ -14,7 +14,7 @@ final class Sha256 private (
 ) {
   import Sha256._
 
-  def this() = this(Initial.clone(), new Array[Byte](64), 0, 0L)
+  def this() = this(Sha256.Initial.clone(), new Array[Byte](64), 0, 0L)
 
   def update(b: Byte): Unit = {
     block(blockLength) = b
