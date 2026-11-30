@@ -42,9 +42,8 @@ jobs:
       uses: actions/checkout@v7
     # A push to main that a pull request's passing build already tested (see
     # .github/scripts/find-reusable-run.sh) reuses that build: the binary isn't
-    # built and checked again. The job still fetches the sbt dependencies, so
-    # that main's cache, which pull requests can't save to, keeps up with
-    # changes to them. When the lookup fails, the build runs.
+    # built and checked again. The job still fetches the sbt dependencies when
+    # main's cache lacks them, since pull requests can't save to it. When the lookup fails, the build runs.
     - name: Look for a passing pull request build of the same tree
       id: previous
       if: github.event_name == 'push'
@@ -70,6 +69,7 @@ jobs:
       uses: ./.github/actions/sbt-dependencies
       with:
         key: scala-native
+        only-if-missing: ${{ steps.previous.outputs.run-id != '' }}
         working-directory: native
         sbt-args: update
     - name: Build

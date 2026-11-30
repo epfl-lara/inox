@@ -38,8 +38,8 @@ jobs:
     # A push to main that a pull request's passing build already tested (see
     # .github/scripts/find-reusable-run.sh) reuses that build: the tests don't
     # run, and the job takes the durations and coverage of that build. It still
-    # fetches the sbt dependencies, so that main's cache, which pull requests
-    # can't save to, keeps up with changes to them. When the lookup fails, the
+    # fetches the sbt dependencies when main's cache lacks them, since pull
+    # requests can't save to it. When the lookup fails, the
     # tests run.
     - name: Look for a passing pull request build of the same tree
       id: previous
@@ -82,6 +82,7 @@ jobs:
       uses: ./.github/actions/sbt-dependencies
       with:
         key: inox-coverage
+        only-if-missing: ${{ steps.previous.outputs.run-id != '' }}
         sbt-args: coverage update Test/update IntegrationTest/update
     - name: Install solvers
       if: steps.previous.outputs.run-id == ''
