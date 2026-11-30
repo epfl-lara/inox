@@ -22,15 +22,12 @@ trait CVC5Solver extends CVCSolver with CVC5Target {
 
   override def optCVCOptions: SetOptionDef[String] = optCVC5Options
 
-  override def interpreterOpts = {
-    val rlimit = options.findOptionOrDefault(optCVC5Rlimit).toLong * 1000000L
-    // cvc5 1.4 refuses constant arrays, which Inox's maps and bags use, without `--arrays-exp`
-    super.interpreterOpts ++ Seq("--arrays-exp") ++
-      (if (rlimit >= 0) Seq(s"--rlimit-per=$rlimit") else Seq())
-  }
+  // cvc5 1.4 refuses constant arrays, which Inox's maps and bags use, without `--arrays-exp`
+  override def interpreterOpts =
+    super.interpreterOpts ++ Seq("--arrays-exp") ++ resourceLimit.map(rlimit => s"--rlimit-per=$rlimit")
 
-  // 0 is no limit
-  override protected def checkResourceLimit: Option[Long] =
+  // a negative limit, or 0, is no limit
+  override protected def resourceLimit: Option[Long] =
     Some(options.findOptionOrDefault(optCVC5Rlimit).toLong * 1000000L).filter(_ > 0)
 
   // cvc5 only starts spending on the assertions of a check once it runs it, so that a check is

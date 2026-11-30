@@ -38,13 +38,13 @@ trait Z3Target extends SMTLIBTarget with SMTLIBDebugger {
   def targetName = "z3"
 
   // 0 is no limit
-  override protected def checkResourceLimit: Option[Long] = optZ3Rlimit.resourceUnits(options).filter(_ > 0)
+  override protected def resourceLimit: Option[Long] = optZ3Rlimit.resourceUnits(options).filter(_ > 0)
 
   protected def interpreterOpts = {
     Seq(
       "-in",
       "-smt2"
-    ) ++ optZ3Rlimit.resourceUnits(options).map(rlimit => s"rlimit=$rlimit")
+    ) ++ resourceLimit.map(rlimit => s"rlimit=$rlimit")
   }
 
   // the parser doesn't refer to the target, so that the processes left for other solvers don't

@@ -21,7 +21,7 @@ trait SMTLIBDebugger extends SMTLIBTarget {
   override protected def smtCacheIdentity: Option[Seq[String]] = interpreter match {
     case _: PipelinedInterpreter =>
       SMTCache.solverVersion(targetName).map { version =>
-        Seq(targetName, version, s"rlimit=${checkResourceLimit.getOrElse("none")}") ++ interpreterOpts
+        Seq(targetName, version, s"rlimit=${resourceLimit.getOrElse("none")}") ++ interpreterOpts
       }
     case _ => None
   }

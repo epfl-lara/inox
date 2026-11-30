@@ -91,9 +91,10 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
     * the solver's version and command line, or `None` if the solver doesn't use the cache. */
   protected def smtCacheIdentity: Option[Seq[String]] = None
 
-  /** The resource limit of each check of the solver process, if it has one. The answers of the
-    * checks then don't depend on the time they took, so that the cache keeps `unknown` too. */
-  protected def checkResourceLimit: Option[Long] = None
+  /** The resource limit of each check of the solver process, if it has one, from which the solver
+    * builds its command line. The answers of the checks then don't depend on the time they took, so
+    * that the answer cache keeps `unknown` too. */
+  protected def resourceLimit: Option[Long] = None
 
   /** Parses an answer that the cache kept, as the interpreter parses the answer to `cmd`. */
   protected def answerParser(in: java.io.BufferedReader): _root_.smtlib.parser.Parser =
@@ -167,7 +168,7 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
     case _ =>
       val text = SMTPrinter.toString(res).trim
       val keep =
-        if (kind == SMTCache.Kind.Check) text == "sat" || text == "unsat" || (text == "unknown" && checkResourceLimit.isDefined)
+        if (kind == SMTCache.Kind.Check) text == "sat" || text == "unsat" || (text == "unknown" && resourceLimit.isDefined)
         else text != "success"
       Option.when(keep && parseAnswer(cmd, text).contains(res))(text)
   }

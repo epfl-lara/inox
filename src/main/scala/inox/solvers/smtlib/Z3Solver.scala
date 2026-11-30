@@ -17,7 +17,7 @@ trait Z3Solver extends SMTLIBSolver with Z3Target { self =>
   // limit was actually configured.
   override protected def isResourceOutReason(reason: String): Boolean =
     super.isResourceOutReason(reason) ||
-    (context.options.findOptionOrDefault(optZ3Rlimit) >= 0 && reason.toLowerCase.contains("canceled"))
+    (resourceLimit.isDefined && reason.toLowerCase.contains("canceled"))
 
   // The counter that `rlimit` bounds: z3 lets each check spend `rlimit` more than its value at the
   // start of the check
