@@ -244,7 +244,10 @@ trait FormulaSimplifier extends SimplifierWithPath { self =>
         recorded("logic", inlined, path)
         simplify(inlined, path)
 
-      case _: Assume => super.simplifyCore(e, path) match {
+      // The assumptions are lifted before the assumption is simplified, so that the bindings of
+      // its body that only they use are dropped, and those that are then used once are inlined,
+      // and again after, for those that the simplification brings in (such as by inlining).
+      case assumption: Assume => super.simplifyCore(lifted(assumption, path), path) match {
         case (assumption: Assume, pure) => (liftedAssumptions(assumption, path), pure)
         case res => res
       }
@@ -256,6 +259,16 @@ trait FormulaSimplifier extends SimplifierWithPath { self =>
   /** The simplified assumption `assumption` with the assumptions of its subterms lifted into
     * its predicate, which is then simplified again. */
   private def liftedAssumptions(assumption: Assume, path: Env): Expr = {
+    val to = lifted(assumption, path)
+    if (to eq assumption) assumption else {
+      val (rp, _) = simplify(to.pred, path)
+      step("logic", assume(rp, to.body).copiedFrom(assumption), path)
+    }
+  }
+
+  /** The assumption `assumption` with the assumptions of its subterms lifted into its
+    * predicate, or `assumption` itself when it has none. */
+  private def lifted(assumption: Assume, path: Env): Assume = {
     val Assume(pred, body) = assumption
     val (predAssumptions, newPred) = liftAssumptions(pred)
     val (bodyAssumptions, newBody) = liftAssumptions(body)
@@ -270,8 +283,7 @@ trait FormulaSimplifier extends SimplifierWithPath { self =>
       } (e)
       val to = Assume(lifted, newBody).copiedFrom(assumption)
       recorded(if (underBinders(assumption) == underBinders(to)) "logic" else "lift-assumptions", to, path)
-      val (rp, _) = simplify(lifted, path)
-      step("logic", assume(rp, newBody).copiedFrom(assumption), path)
+      to
     }
   }
 
