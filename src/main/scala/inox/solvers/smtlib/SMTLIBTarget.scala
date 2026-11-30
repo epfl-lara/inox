@@ -82,7 +82,179 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
   }
 
   /* Send a command to the solver */
-  def emit(cmd: SExpr, rawOut: Boolean = false): SExpr = interpreter match {
+  def emit(cmd: SExpr, rawOut: Boolean = false): SExpr = smtCache match {
+    case Some(session) => emitCached(session, cmd, rawOut)
+    case None => send(cmd, rawOut)
+  }
+
+  /** What identifies the solver process for the SMT-LIB answer cache (see [[SMTCache]]), such as
+    * the solver's version and command line, or `None` if the solver doesn't use the cache. */
+  protected def smtCacheIdentity: Option[Seq[String]] = None
+
+  /** The resource limit of each check of the solver process, if it has one, from which the solver
+    * builds its command line. The answers of the checks then don't depend on the time they took, so
+    * that the answer cache keeps `unknown` too. */
+  protected def resourceLimit: Option[Long] = None
+
+  /** Parses an answer that the cache kept, as the interpreter parses the answer to `cmd`. */
+  protected def answerParser(in: java.io.BufferedReader): _root_.smtlib.parser.Parser =
+    new _root_.smtlib.parser.Parser(new _root_.smtlib.lexer.Lexer(in))
+
+  // Lazy, as the targets emit commands as they are created
+  private lazy val smtCache: Option[SMTCache#Session] =
+    SMTCache.forContext(context).flatMap(cache => smtCacheIdentity.map(cache.session))
+
+  // The commands that change the state of the solver and the checks that the cache answered, which
+  // were not sent to the process yet, with the answers of the checks: while the cache answers the
+  // queries, the process gets none of the commands.
+  private lazy val heldBack = new scala.collection.mutable.ArrayBuffer[(SExpr, Boolean, Option[String])]
+
+  private def emitCached(session: SMTCache#Session, cmd: SExpr, rawOut: Boolean): SExpr = {
+    val command = SMTPrinter.toString(cmd)
+    session.add(command)
+    SMTCache.kind(command) match {
+      case SMTCache.Kind.State =>
+        heldBack += ((cmd, rawOut, None))
+        answeredAboutCheck = false
+        Success
+
+      case SMTCache.Kind.Other =>
+        catchUp()
+        send(cmd, rawOut)
+
+      case kind =>
+        val key = session.key
+        val res = session.cache.lookup(key).flatMap(answer => parseAnswer(cmd, answer).map(answer -> _)) match {
+          case Some((text, answer)) =>
+            if (kind == SMTCache.Kind.Check) heldBack += ((cmd, rawOut, Some(text)))
+            else if (aboutCheck(cmd)) answeredAboutCheck = true
+            behind = true
+            answer
+          case None =>
+            // The process would answer from its own solution of the check, which may differ from
+            // the one that the cache gave the earlier queries about it: a model that the cache gave
+            // and a value that the process gives could contradict each other.
+            if (answeredAboutCheck && aboutCheck(cmd)) throw new InternalSolverError(targetName,
+              s"the SMT-LIB cache answered the queries about the last check, but not $command")
+            catchUp()
+            val res = send(cmd, rawOut)
+            if (!aborted) cacheable(kind, cmd, res).foreach(session.cache.store(key, _))
+            res
+        }
+        if (kind == SMTCache.Kind.Check) answeredAboutCheck = false
+        res
+    }
+  }
+
+  // whether the cache answered a query about the solution of the last check (see `aboutCheck`)
+  private var answeredAboutCheck = false
+
+  /** Whether `cmd` asks about the solution that the solver found in the last check, such as its
+    * model, rather than about the solver itself. */
+  private def aboutCheck(cmd: SExpr): Boolean = cmd match {
+    case GetModel() | GetValue(_, _) | GetAssignment() | GetUnsatCore() | GetUnsatAssumptions() | GetProof() => true
+    case _ => false
+  }
+
+  /** Sends the commands that were held back to the process.
+    *
+    * The checks that the cache answered are sent again too: what a solver learns in a check makes
+    * the next ones easier, so that a process that only got the assertions could spend more than its
+    * resource limit on a check that the run that filled the cache solved. Only the sessions that go
+    * beyond the answers of the cache solve their checks again. */
+  private def catchUp(): Unit = {
+    val commands = heldBack.toList
+    heldBack.clear()
+    for ((cmd, rawOut, expected) <- commands) {
+      val res = send(cmd, rawOut)
+      for (answer <- expected; text = SMTPrinter.toString(res).trim if text != answer && !aborted)
+        throw new InternalSolverError(targetName,
+          s"the solver answered $text to a check that the SMT-LIB cache answered with $answer")
+    }
+    // The counts of the process differ from those of the run that the cache answered from (they
+    // count from when the process started, and solving again may spend more or less): they go on
+    // from the last ones that the cache gave, so that their differences are what the process spends.
+    if (behind) {
+      behind = false
+      for ((name, last) <- lastCounts; live <- liveCount(name)) countOffsets(name) = last - live
+    }
+  }
+
+  /** The text that the cache keeps for the answer `res`, if it keeps it: it must be read back as
+    * the same answer, and the answer to a check must not depend on the time it took. */
+  private def cacheable(kind: SMTCache.Kind, cmd: SExpr, res: SExpr): Option[String] = res match {
+    case _: SMTError => None
+    case _ =>
+      val text = SMTPrinter.toString(res).trim
+      val keep =
+        if (kind == SMTCache.Kind.Check) text == "sat" || text == "unsat" || (text == "unknown" && resourceLimit.isDefined)
+        else text != "success"
+      Option.when(keep && parseAnswer(cmd, text).contains(res))(text)
+  }
+
+  /** The answer `text` to `cmd`, parsed as the interpreter parses the answers to `cmd`. */
+  private def parseAnswer(cmd: SExpr, text: String): Option[SExpr] = try {
+    val parser = answerParser(new java.io.BufferedReader(new java.io.StringReader(text)))
+    Some(cmd match {
+      case CheckSat() => parser.parseCheckSatResponse
+      case GetAssertions() => parser.parseGetAssertionsResponse
+      case GetUnsatCore() => parser.parseGetUnsatCoreResponse
+      case GetUnsatAssumptions() => parser.parseGetUnsatAssumptionsResponse
+      case GetProof() => parser.parseGetProofResponse
+      case GetValue(_, _) => parser.parseGetValueResponse
+      case GetAssignment() => parser.parseGetAssignmentResponse
+      case GetOption(_) => parser.parseGetOptionResponse
+      case GetInfo(_) => parser.parseGetInfoResponse
+      case GetModel() => parser.parseGetModelResponse
+      case _: Command => parser.parseGenResponse
+      case _ => parser.parseSExpr
+    })
+  } catch { case _: Exception => None }
+
+  /** A count that the solver gets from its process without a command, such as the resources that
+    * it spent, which the cache keeps as well. */
+  protected def cachedCount(name: String)(count: => Option[Long]): Option[Long] = smtCache match {
+    case None => count
+    case Some(_) =>
+      countReaders(name) = () => count
+      pendingCount = name
+      val res = try emit(SList(SSymbol(SMTCache.CountCommand), SSymbol(name)), rawOut = true) match {
+        case SNumeral(n) => Some(n.toLong)
+        case _ => None
+      } finally pendingCount = null
+      res.foreach(lastCounts(name) = _)
+      res
+  }
+
+  /** Sends `cmd`, a command of a count of [[cachedCount]], to the process. */
+  protected def emitCount(cmd: SExpr): SExpr =
+    if (countingLive) send(cmd, rawOut = true) else emit(cmd, rawOut = true)
+
+  // How to get each count of `cachedCount` from the process, the value that the session last gave
+  // for it, and what is added to the process's value since the session caught up with the cache
+  // (see `catchUp`)
+  private lazy val countReaders = MutableMap.empty[String, () => Option[Long]]
+  private lazy val lastCounts = MutableMap.empty[String, Long]
+  private lazy val countOffsets = MutableMap.empty[String, Long]
+  // whether the cache answered queries that the process didn't get since it last caught up
+  private var behind = false
+  // the count of `cachedCount` that is being computed, if the cache missed it
+  private var pendingCount: String = null
+  private var countingLive = false
+
+  private def liveCount(name: String): Option[Long] = {
+    countingLive = true
+    try countReaders(name)() finally countingLive = false
+  }
+
+  private def countOf(cmd: SExpr): Option[SExpr] = cmd match {
+    case SList(List(SSymbol(SMTCache.CountCommand), _)) if pendingCount != null =>
+      val count = liveCount(pendingCount).map(_ + countOffsets.getOrElse(pendingCount, 0L))
+      Some(count.map(n => SNumeral(BigInt(n))).getOrElse(SSymbol("none")))
+    case _ => None
+  }
+
+  private def send(cmd: SExpr, rawOut: Boolean): SExpr = countOf(cmd).getOrElse(interpreter match {
     // the command's answer is read with that of the next command that isn't sent this way, and
     // an error is reported there
     case pipelined: PipelinedInterpreter if !rawOut && pipelined.pipelines(cmd) =>
@@ -103,7 +275,7 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
         case _ =>
           res
       }
-  }
+  })
 
   /*
    * Translation from Inox Expressions to SMTLIB terms and reverse

@@ -25,6 +25,10 @@ trait CVC5Certificates extends CVC5Solver with SymbolRefs with certificates.Cert
   override def interpreterOpts =
     super.interpreterOpts ++ (if (producesProofs) Seq("--produce-proofs", "--proof-format-mode=cpc") else Seq())
 
+  // the proofs are asked of the process itself, which the answer cache may have left behind
+  override protected def smtCacheIdentity: Option[Seq[String]] =
+    if (producesProofs) None else super.smtCacheIdentity
+
 
   // With proofs, the commands of the session that declare symbols and assert clauses, in each of
   // its scopes (innermost first), and those that `printing` records. They are left uninitialized
