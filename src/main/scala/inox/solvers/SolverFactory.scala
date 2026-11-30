@@ -3,6 +3,9 @@
 package inox
 package solvers
 
+import inox.collections.*
+
+
 import transformers._
 import inox.solvers.evaluating.EvaluatingSolver
 import inox.solvers.invariant.AbstractInvariantSolver
@@ -73,7 +76,7 @@ object SolverFactory {
   import combinators._
   import unrolling._
 
-  val solverNames: Map[String, String] = PlatformSolvers.solverNames ++ Map(
+  val solverNames: Map[String, String] = PlatformSolvers.solverNames ++ OrderedMap(
     "smt-cvc4"      -> "CVC4 through SMT-LIB",
     "smt-cvc5"      -> "cvc5 through SMT-LIB",
     "smt-z3"        -> "Z3 through SMT-LIB",
@@ -85,7 +88,7 @@ object SolverFactory {
 
   )
 
-  private val fallbacks: Map[String, (() => Boolean, Seq[String], String)] = PlatformSolvers.fallbacks ++ Map(
+  private val fallbacks: Map[String, (() => Boolean, Seq[String], String)] = PlatformSolvers.fallbacks ++ OrderedMap(
     "inv-z3"       -> (() => hasZ3,       Seq("smt-z3", "smt-cvc4", "smt-cvc5", "princess"),   "Z3 native interface"),
     "smt-cvc4"     -> (() => hasCVC4,     Seq("nativez3", "smt-z3", "princess"),               "'cvc4' binary"),
     "smt-cvc5"     -> (() => hasCVC5,     Seq("nativez3", "smt-z3", "princess"),               "'cvc5' binary"),
@@ -188,7 +191,7 @@ object SolverFactory {
       }
     }
 
-    if (solverModel.interpretations.nonEmpty && Set("inv-z3", "inv-eld", "eval")(finalName))
+    if (solverModel.interpretations.nonEmpty && OrderedSet("inv-z3", "inv-eld", "eval")(finalName))
       throw FatalError(s"Solver $finalName can't operate under a model that interprets functions")
 
     finalName match {

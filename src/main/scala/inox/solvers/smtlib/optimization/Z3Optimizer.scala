@@ -5,6 +5,9 @@ package solvers
 package smtlib
 package optimization
 
+import inox.collections.*
+
+
 import Commands._
 
 trait Z3Optimizer extends Z3Solver with AbstractOptimizer {
@@ -13,22 +16,22 @@ trait Z3Optimizer extends Z3Solver with AbstractOptimizer {
   import program.symbols.{given, _}
 
   def assertCnstr(expr: Expr, weight: Int): Unit = {
-    val term = toSMT(expr)(using Map())
+    val term = toSMT(expr)(using OrderedMap())
     emit(AssertSoft(term, Some(weight), None))
   }
 
   def assertCnstr(expr: Expr, weight: Int, group: String): Unit = {
-    val term = toSMT(expr)(using Map())
+    val term = toSMT(expr)(using OrderedMap())
     emit(AssertSoft(term, Some(weight), Some(group)))
   }
 
   def minimize(expr: Expr): Unit = {
-    val term = toSMT(expr)(using Map())
+    val term = toSMT(expr)(using OrderedMap())
     emit(Minimize(term))
   }
 
   def maximize(expr: Expr): Unit = {
-    val term = toSMT(expr)(using Map())
+    val term = toSMT(expr)(using OrderedMap())
     emit(Maximize(term))
   }
 }

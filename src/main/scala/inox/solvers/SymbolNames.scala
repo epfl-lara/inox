@@ -1,6 +1,8 @@
 package inox
 package solvers
 
+import inox.collections.*
+
 import scala.collection.mutable
 
 /** Names the symbols that a solver declares, numbering those of each name from 0.
@@ -11,8 +13,8 @@ import scala.collection.mutable
   * with its own instance of this class gets the same names whenever it is given the same query.
   */
 final class SymbolNames(delimiter: String = "!") {
-  private val names = mutable.Map.empty[Identifier, String]
-  private val counts = mutable.Map.empty[String, Int]
+  private val names = MutableOrderedMap.empty[Identifier, String]
+  private val counts = MutableOrderedMap.empty[String, Int]
 
   /** A name that no other call returns, starting with `base` */
   def fresh(base: String): String = {

@@ -3,6 +3,8 @@
 package inox
 package ast
 
+import inox.collections.*
+
 import scala.collection.immutable.HashMap
 
 /** Meat and bones of tree deconstruction/reconstruction.
@@ -46,7 +48,7 @@ trait TreeDeconstructor {
     * NOTE this is only valid if each Expression class has no subtypes!
     * We keep expression types sealed to help ensure this issue doesn't ever appear.
     */
-  private val exprTable: Map[Class[?], s.Expr => Deconstructed[t.Expr]] = HashMap.from(
+  private val exprTable: LookupMap[Class[?], s.Expr => Deconstructed[t.Expr]] = LookupMap.from(
     bindingExprs ++ literalExprs ++ dataExprs ++ arithmeticExprs ++
     bitVectorExprs ++ floatingPointExprs ++ floatingPointTestExprs ++
     tupleAndSetExprs ++ bagAndMapExprs
@@ -626,7 +628,7 @@ trait TreeDeconstructor {
 
 
   /** Same optimisation as for `deconstruct(expr: s.Expr)`. */
-  private val typeTable: Map[Class[?], s.Type => Deconstructed[t.Type]] = HashMap(
+  private val typeTable: LookupMap[Class[?], s.Type => Deconstructed[t.Type]] = LookupMap(
     classOf[s.ADTType] -> { tpe =>
       val s.ADTType(id, ts) = tpe: @unchecked
       (Seq(id), NoVariables, NoExpressions, ts, NoFlags,

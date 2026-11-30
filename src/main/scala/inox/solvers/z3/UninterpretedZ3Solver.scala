@@ -3,6 +3,8 @@
 package inox
 package solvers.z3
 
+import inox.collections.*
+
 import z3.scala._
 
 import Z3Native._
@@ -66,7 +68,7 @@ class UninterpretedZ3Solver(override val program: Program, override val context:
   }
 
   private def completeModel(model: program.Model): program.Model = {
-    val allVars = freeVars.map(v => v.toVal -> model.vars.getOrElse(v.toVal, simplestValue(v.getType))).toMap
+    val allVars = freeVars.map(v => v.toVal -> model.vars.getOrElse(v.toVal, simplestValue(v.getType))).toOrderedMap
     inox.Model(program)(allVars, model.interpretations)
   }
 

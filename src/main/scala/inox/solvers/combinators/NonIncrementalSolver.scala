@@ -4,6 +4,8 @@ package inox
 package solvers
 package combinators
 
+import inox.collections.*
+
 import utils._
 import scala.concurrent.duration._
 import scala.collection.mutable.ArrayBuffer
@@ -91,7 +93,7 @@ trait NonIncrementalSolver extends AbstractSolver { self =>
         // we assert the assumptions to address: https://github.com/Z3Prover/z3/issues/5257
         for (assumption <- assumptions)
           newSolver.assertCnstr(assumption)
-        newSolver.checkAssumptions(config)(Set())
+        newSolver.checkAssumptions(config)(OrderedSet())
       } else {
         config.cast(SolverResponses.Unknown)
       }

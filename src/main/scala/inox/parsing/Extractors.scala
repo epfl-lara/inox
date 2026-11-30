@@ -3,6 +3,9 @@
 package inox
 package parsing
 
+import inox.collections.*
+
+
 trait Extractors
   extends IRs
      with ExpressionDeconstructors
@@ -20,9 +23,9 @@ trait Extractors
 
     type Match = Map[Int, Any]
 
-    def matching(index: Int, value: Any): Match = Map(index -> value)
-    val empty: Match = Map()
-    val success = Some(Map[Int, Any]())
+    def matching(index: Int, value: Any): Match = OrderedMap(index -> value)
+    val empty: Match = OrderedMap()
+    val success = Some(OrderedMap[Int, Any]())
     val fail = None
   }
 }

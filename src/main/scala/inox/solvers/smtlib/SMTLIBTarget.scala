@@ -4,6 +4,9 @@ package inox
 package solvers
 package smtlib
 
+import inox.collections.*
+
+
 import utils._
 import utils.CaseSplit.*
 
@@ -233,9 +236,9 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
   // How to get each count of `cachedCount` from the process, the value that the session last gave
   // for it, and what is added to the process's value since the session caught up with the cache
   // (see `catchUp`)
-  private lazy val countReaders = MutableMap.empty[String, () => Option[Long]]
-  private lazy val lastCounts = MutableMap.empty[String, Long]
-  private lazy val countOffsets = MutableMap.empty[String, Long]
+  private lazy val countReaders = MutableOrderedMap.empty[String, () => Option[Long]]
+  private lazy val lastCounts = MutableOrderedMap.empty[String, Long]
+  private lazy val countOffsets = MutableOrderedMap.empty[String, Long]
   // whether the cache answered queries that the process didn't get since it last caught up
   private var behind = false
   // the count of `cachedCount` that is being computed, if the cache missed it
@@ -337,7 +340,7 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
                                vars: Seq[ValDef],
                                body: Expr)
                               (using bindings: Map[Identifier, Term]): Term = {
-    if (vars.isEmpty) toSMT(body)(using Map())
+    if (vars.isEmpty) toSMT(body)(using OrderedMap())
     else {
       val sortedVars = vars map { vd =>
         SortedVar(id2sym(vd.id), declareSort(vd.getType))
@@ -345,7 +348,7 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
       quantifier(
         sortedVars.head,
         sortedVars.tail,
-        toSMT(body)(using bindings ++ vars.map { vd => vd.id -> (id2sym(vd.id): Term) }.toMap))
+        toSMT(body)(using bindings ++ vars.map { vd => vd.id -> (id2sym(vd.id): Term) }.toOrderedMap))
     }
   }
 
@@ -609,7 +612,7 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
       if (sub.isEmpty) fun
       else FunctionApplication(fun, sub.map(toSMT))
     case Forall(vs, bd) =>
-      quantifiedTerm(SMTForall.apply, vs, bd)(using Map())
+      quantifiedTerm(SMTForall.apply, vs, bd)(using OrderedMap())
 
     case _ => unhandled
   }
@@ -846,11 +849,11 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
     val vars: Map[SSymbol, Expr],
     val smtVars: Map[SSymbol, Term],
     val functions: Map[SSymbol, DefineFun],
-    val seen: Set[(BigInt, Type)] = Set.empty,
+    val seen: Set[(BigInt, Type)] = OrderedSet.empty,
     // the uninterpreted constants that stand for the functions that are being extracted
-    private[SMTLIBTarget] val interpretations: MutableMap[(BigInt, Type), UninterpretedCall] = MutableMap.empty,
-    private[SMTLIBTarget] val lambdas: MutableMap[(BigInt, Type), Lambda] = MutableMap.empty,
-    private[SMTLIBTarget] val closures: MutableMap[Identifier, Lambda] = MutableMap.empty
+    private[SMTLIBTarget] val interpretations: MutableMap[(BigInt, Type), UninterpretedCall] = MutableOrderedMap.empty,
+    private[SMTLIBTarget] val lambdas: MutableMap[(BigInt, Type), Lambda] = MutableOrderedMap.empty,
+    private[SMTLIBTarget] val closures: MutableMap[Identifier, Lambda] = MutableOrderedMap.empty
   ) extends super.AbstractContext {
     def withSeen(n: (BigInt, Type)): Context = new Context(vars, smtVars, functions, seen + n, interpretations, lambdas, closures)
     def withVariable(sym: SSymbol, expr: Expr): Context = new Context(vars + (sym -> expr), smtVars, functions, seen, interpretations, lambdas, closures)
@@ -860,7 +863,7 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
     /** The context in which the body of a model definition is read: its parameters are bound to
       * `args`, and the let-bindings of the caller are out of scope. */
     def withArguments(params: Seq[SSymbol], args: Seq[Expr]): Context =
-      new Context(vars ++ (params zip args), Map(), functions, seen, interpretations, lambdas)
+      new Context(vars ++ (params zip args), OrderedMap(), functions, seen, interpretations, lambdas)
 
     def getFunction(sym: SSymbol, ft: FunctionType): Option[Lambda] = functions.get(sym).map {
       case df @ DefineFun(SMTFunDef(a, args, _, body)) =>
@@ -873,14 +876,14 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
     // constants don't have a corresponding lambda. In such cases, we discard the constant as it is
     // irrelevant to the final model (since it won't contain that lambda).
     def getInterpretations: Map[Identifier, Expr] =
-      interpretations.toMap.flatMap { case (n, c) => lambdas.get(n).map(l => c.id -> Lambda(Seq.empty, l)) }
+      interpretations.toOrderedMap.flatMap { case (n, c) => lambdas.get(n).map(l => c.id -> Lambda(Seq.empty, l)) }
 
     /** The uninterpreted functions that the extracted closures call, at no type arguments. */
-    def getClosures: Map[Identifier, Lambda] = closures.toMap
+    def getClosures: Map[Identifier, Lambda] = closures.toOrderedMap
   }
 
   // The uninterpreted functions of the closures of models, by function value (see `uniquateClosure`)
-  private val closureIds: MutableMap[(BigInt, FunctionType), Identifier] = MutableMap.empty
+  private val closureIds: MutableMap[(BigInt, FunctionType), Identifier] = MutableOrderedMap.empty
 
   override protected def fromSMT(sort: Sort)(using Context): Type = sorts.getA(sort) match {
     case Some(tpe) => tpe
@@ -897,7 +900,7 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
 
   // The number of a literal that the body of a `dynLambda` compares its first argument with
   private def dispatchedNumber(e: Expr): Option[BigInt] = e match {
-    case _: Literal[?] | UMinus(_: Literal[?]) => closureNumber(toSMT(e)(using Map()))
+    case _: Literal[?] | UMinus(_: Literal[?]) => closureNumber(toSMT(e)(using OrderedMap()))
     case _ => None
   }
 

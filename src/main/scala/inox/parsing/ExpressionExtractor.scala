@@ -3,6 +3,9 @@
 package inox
 package parsing
 
+import inox.collections.*
+
+
 import utils.CaseSplit.*
 
 trait ExpressionExtractors { self: Extractors =>
@@ -105,7 +108,7 @@ trait ExpressionExtractors { self: Extractors =>
     def extract(expr: trees.Expr, template: Expression): MatchObligation = {
       template match {
         case ExpressionHole(index) =>
-          return Some(Map(index -> expr))
+          return Some(OrderedMap(index -> expr))
         case TypeAnnotationOperation(templateInner, templateType) =>
           return extract(toTypeObl(expr.getType -> templateType), toExprObl(expr -> templateInner))
         case _ => ()

@@ -2,6 +2,12 @@
 
 package inox.utils
 
+import inox.collections.*
+
+
+
+
+
 import scala.collection.mutable.{Map => MutableMap, Stack}
 
 /** Extends a Bijection with incremental (push/pop) features
@@ -39,11 +45,11 @@ class IncrementalBijection[A,B] extends Bijection[A,B] with IncrementalState {
   override def iterator = aToB.iterator
 
   def aToB: Map[A,B] = {
-    a2bStack.reverse.foldLeft(Map[A,B]()) { _ ++ _ } ++ a2b
+    a2bStack.reverse.foldLeft(OrderedMap[A,B]()) { _ ++ _ } ++ a2b
   }
 
   def bToA: Map[B,A] = {
-    b2aStack.reverse.foldLeft(Map[B,A]()) { _ ++ _ } ++ b2a
+    b2aStack.reverse.foldLeft(OrderedMap[B,A]()) { _ ++ _ } ++ b2a
   }
 
   override def containsA(a: A) = getB(a).isDefined

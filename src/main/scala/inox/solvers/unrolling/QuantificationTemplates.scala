@@ -4,12 +4,15 @@ package inox
 package solvers
 package unrolling
 
+import inox.collections.*
+
+
 import utils._
 import evaluators._
 
 import scala.util.boundary
 import scala.util.boundary._
-import scala.collection.immutable.{ListSet, VectorMap}
+import scala.collection.immutable.ListSet
 import scala.collection.mutable.{Map => MutableMap, Set => MutableSet, Queue}
 
 trait QuantificationTemplates { self: Templates =>
@@ -86,8 +89,8 @@ trait QuantificationTemplates { self: Templates =>
 
     lazy val start = contents.pathVar._2
     lazy val mapping: Map[Variable, Encoded] = polarity match {
-      case Positive(_) => Map.empty
-      case Negative(insts) => Map(insts)
+      case Positive(_) => OrderedMap.empty
+      case Negative(insts) => OrderedMap(insts)
     }
 
     def substitute(substituter: Encoded => Encoded, msubst: Map[Encoded, Matcher]) =
@@ -103,8 +106,8 @@ trait QuantificationTemplates { self: Templates =>
       assert(!isConcrete, "Can't concretize concrete quantification template")
       val substituter = mkSubstituter(structure.instantiationSubst)
       new QuantificationTemplate(polarity,
-        contents.substitute(substituter, Map.empty),
-        structure, body, calleeMatchers.map { case (b, m) => substituter(b) -> m.substitute(substituter, Map.empty) },
+        contents.substitute(substituter, OrderedMap.empty),
+        structure, body, calleeMatchers.map { case (b, m) => substituter(b) -> m.substitute(substituter, OrderedMap.empty) },
         stringRepr, true, isDeferred)
     }
 
@@ -150,7 +153,7 @@ trait QuantificationTemplates { self: Templates =>
       val seen = scala.collection.mutable.LinkedHashSet[Expr]()
       // a function is unfolded once for given arguments, whatever its type arguments are: there
       // are finitely many functions and tuples of variables, also when the recursion is polymorphic
-      val unfolded = scala.collection.mutable.Set[(Identifier, Seq[Expr])]()
+      val unfolded = scala.collection.mutable.LinkedHashSet[(Identifier, Seq[Expr])]()
       def unfold(fi: FunctionInvocation): Unit = {
         val tfd = fi.tfd
         val result = tfd.applied(tfd.params.map(_.toVariable))
@@ -173,7 +176,7 @@ trait QuantificationTemplates { self: Templates =>
       case _ => Seq.empty
     } (body).distinct
 
-    val known = contents.items.matchers.values.flatten.toSet
+    val known = contents.items.matchers.values.flatten.toOrderedSet
     (for {
       root <- roots
       matchers = reached(root).map {
@@ -204,7 +207,7 @@ trait QuantificationTemplates { self: Templates =>
       val (Forall(args, body), structure, depSubst) =
         mkExprStructure(pathVar._1, forall, substMap): @unchecked
 
-      val quantifiers = args.map(_.toVariable).toSet
+      val quantifiers = args.map(_.toVariable).toOrderedSet
       val idQuantifiers: Seq[Variable] = args.map(_.toVariable)
       val trQuantifiers: Seq[Encoded] = forall.params.map(v => encodeSymbol(v.toVariable))
 
@@ -222,7 +225,7 @@ trait QuantificationTemplates { self: Templates =>
       // the body holds of the quantified values that lie in their types
       val domain = andJoin(idQuantifiers.map(v => typingMarker(typingMode(summon[TypingGenerator], true, false), v.tpe, v)))
       val (res, polarity, contents, str) = if (pol) {
-        val subst = quantifiers.flatMap(v => typeOps.variablesOf(v.tpe)).map(v => v -> Left(clauseSubst(v))).toMap
+        val subst = quantifiers.flatMap(v => typeOps.variablesOf(v.tpe)).map(v => v -> Left(clauseSubst(v))).toOrderedMap
 
         val (contents, str) = Template.contents(pathVar, idQuantifiers zip trQuantifiers,
           clauses + (pathVar._1 -> Implies(tpeCond, p)), depSubst, source = Some((None, Implies(domain, body))))
@@ -256,19 +259,19 @@ trait QuantificationTemplates { self: Templates =>
     *
     * While some are pending, a model is only accepted once the finite range check shows that they
     * add nothing to it (see [[getFiniteRangeClauses]]). Each kind is kept in the order in which it
-    * was deferred, and the substitutions of an axiom are a set (the keys of a [[VectorMap]]). */
+    * was deferred, and the substitutions of an axiom are a set (the keys of an [[OrderedMap]]). */
   private[unrolling] case class Deferred(
     matchers: Vector[(Int, Set[Encoded], Matcher)],
-    substs: VectorMap[Axiom, VectorMap[(Int, Set[Encoded], Map[Encoded, Arg]), Unit]],
-    grounds: VectorMap[Int, Set[Axiom]]) {
+    substs: OrderedMap[Axiom, OrderedMap[(Int, Set[Encoded], Map[Encoded, Arg]), Unit]],
+    grounds: OrderedMap[Int, Set[Axiom]]) {
 
     def isEmpty: Boolean = grounds.isEmpty && matchers.isEmpty && !substs.exists(_._2.nonEmpty)
 
     /** The earliest generation at which a deferred instantiation is due. */
     def generation: Option[Int] = {
       val gens: Seq[Int] = matchers.map(_._1) ++
-        substs.toSeq.flatMap(p => p._2.keys.map(_._1)) ++
-        grounds.keys
+        substs.toSeq.flatMap(p => p._2.keySet.map(_._1)) ++
+        grounds.keySet
       if (gens.isEmpty) None else Some(gens.min)
     }
 
@@ -288,7 +291,7 @@ trait QuantificationTemplates { self: Templates =>
     }
 
     def deferSubst(axiom: Axiom, gen: Int, blockers: Set[Encoded], subst: Map[Encoded, Arg]): Deferred =
-      copy(substs = substs.updated(axiom, substs.getOrElse(axiom, VectorMap.empty).updated((gen, blockers, subst), ())))
+      copy(substs = substs.updated(axiom, substs.getOrElse(axiom, OrderedMap.empty).updated((gen, blockers, subst), ())))
     def hasSubsts(axiom: Axiom): Boolean = substs.contains(axiom)
     def substsOf(axiom: Axiom): Seq[(Int, Set[Encoded], Map[Encoded, Arg])] = substs(axiom).keys.toSeq
 
@@ -311,7 +314,7 @@ trait QuantificationTemplates { self: Templates =>
   }
 
   private object Deferred {
-    val empty: Deferred = Deferred(Vector.empty, VectorMap.empty, VectorMap.empty)
+    val empty: Deferred = Deferred(Vector.empty, OrderedMap.empty, OrderedMap.empty)
   }
 
   /** The state of an axiom (see [[Axiom]]).
@@ -322,11 +325,11 @@ trait QuantificationTemplates { self: Templates =>
     *                       the axiom, by its enabler, which a model that falsifies the
     *                       instantiation promotes */
   private[unrolling] case class AxiomState(
-    grounds: Map[Encoded, VectorMap[Arg, (Set[Encoded], Set[Int])]],
-    instantiations: VectorMap[Encoded, Set[Encoded]])
+    grounds: Map[Encoded, OrderedMap[Arg, (Set[Encoded], Set[Int])]],
+    instantiations: OrderedMap[Encoded, Set[Encoded]])
 
   private object AxiomState {
-    val empty: AxiomState = AxiomState(Map.empty, VectorMap.empty)
+    val empty: AxiomState = AxiomState(OrderedMap.empty, OrderedMap.empty)
   }
 
   /** The state of [[quantificationsManager]], which push saves and pop restores as a whole. The
@@ -344,24 +347,24 @@ trait QuantificationTemplates { self: Templates =>
   private[unrolling] case class QuantificationsState(
     axioms: Vector[Axiom],
     axiomStates: Map[Axiom, AxiomState],
-    matcherBlockers: VectorMap[Matcher, Encoded],
+    matcherBlockers: OrderedMap[Matcher, Encoded],
     waitingMatchers: Vector[(Encoded, Encoded)],
-    substBlockers: VectorMap[(Axiom, Map[Encoded, Arg]), Encoded],
-    templates: VectorMap[TemplateStructure, (QuantificationTemplate, Encoded)],
+    substBlockers: OrderedMap[(Axiom, Map[Encoded, Arg]), Encoded],
+    templates: OrderedMap[TemplateStructure, (QuantificationTemplate, Encoded)],
     deferred: Deferred)
 
   private object QuantificationsState {
     val empty: QuantificationsState =
-      QuantificationsState(Vector.empty, Map.empty, VectorMap.empty, Vector.empty, VectorMap.empty, VectorMap.empty, Deferred.empty)
+      QuantificationsState(Vector.empty, OrderedMap.empty, OrderedMap.empty, Vector.empty, OrderedMap.empty, OrderedMap.empty, Deferred.empty)
   }
 
   private[unrolling] object quantificationsManager extends Manager {
     private[QuantificationTemplates] val state = new Snapshots(QuantificationsState.empty)
 
     private[QuantificationTemplates] def axioms: Vector[Axiom] = state.get.axioms
-    private[QuantificationTemplates] def matcherBlockers: VectorMap[Matcher, Encoded] = state.get.matcherBlockers
-    private[QuantificationTemplates] def substBlockers: VectorMap[(Axiom, Map[Encoded, Arg]), Encoded] = state.get.substBlockers
-    private[QuantificationTemplates] def templates: VectorMap[TemplateStructure, (QuantificationTemplate, Encoded)] = state.get.templates
+    private[QuantificationTemplates] def matcherBlockers: OrderedMap[Matcher, Encoded] = state.get.matcherBlockers
+    private[QuantificationTemplates] def substBlockers: OrderedMap[(Axiom, Map[Encoded, Arg]), Encoded] = state.get.substBlockers
+    private[QuantificationTemplates] def templates: OrderedMap[TemplateStructure, (QuantificationTemplate, Encoded)] = state.get.templates
     private[QuantificationTemplates] def deferred: Deferred = state.get.deferred
     private[QuantificationTemplates] def updateDeferred(f: Deferred => Deferred): Unit =
       state.update(s => s.copy(deferred = f(s.deferred)))
@@ -435,10 +438,10 @@ trait QuantificationTemplates { self: Templates =>
   def instantiateMatcher(blocker: Encoded, matcher: Matcher): Clauses = {
     // first instantiate sub-matchers
     val subs = matcher.args.collect { case Right(m) =>
-      instantiateMatcher0(Set(blocker), m, false)
+      instantiateMatcher0(OrderedSet(blocker), m, false)
     }.flatten
 
-    subs ++ instantiateMatcher0(Set(blocker), matcher, false)
+    subs ++ instantiateMatcher0(OrderedSet(blocker), matcher, false)
   }
 
   private def instantiateMatcher0(blockers: Set[Encoded], matcher: Matcher, defer: Boolean = false): Clauses = {
@@ -458,7 +461,7 @@ trait QuantificationTemplates { self: Templates =>
         matcherBlocker
     }
 
-    if (blockers != Set(matcherBlocker)) {
+    if (blockers != OrderedSet(matcherBlocker)) {
       val (blocker, blockerClauses) = encodeBlockers(blockers)
       registerImplication(blocker, matcherBlocker)
       clauses ++= blockerClauses
@@ -540,7 +543,7 @@ trait QuantificationTemplates { self: Templates =>
     rest.foldLeft(Seq(partial)) { (partials, q) =>
       for {
         p <- partials
-        Ground(bs, arg, gens) <- grounds.getOrElse(q, Set.empty[Ground]).toSeq
+        Ground(bs, arg, gens) <- grounds.getOrElse(q, OrderedSet.empty[Ground]).toSeq
       } yield {
         val delay = if (gens.isEmpty || (p.gens intersect gens).nonEmpty) 0 else 1
         Partial(ListSet.from(p.blockers) ++ bs, p.subst + (q -> arg), p.gens ++ gens, p.delay + delay)
@@ -566,17 +569,17 @@ trait QuantificationTemplates { self: Templates =>
     private def updateAxiomState(f: AxiomState => AxiomState): Unit =
       state.update(s => s.copy(axiomStates = s.axiomStates.updated(this, f(s.axiomStates.getOrElse(this, AxiomState.empty)))))
 
-    def instantiations: VectorMap[Encoded, Set[Encoded]] = axiomState.instantiations
+    def instantiations: OrderedMap[Encoded, Set[Encoded]] = axiomState.instantiations
 
     private def registerBlockers(substituter: Encoded => Encoded): Unit = {
       val enabler = substituter(contents.pathVar._2)
-      val bs = ListSet.from((contents.items.calls.keys ++ contents.items.apps.keys).map(substituter))
+      val bs = ListSet.from((contents.items.calls.keySet ++ contents.items.apps.keySet).map(substituter))
       updateAxiomState(a => a.copy(instantiations = a.instantiations.updated(enabler, bs)))
     }
 
     /** The ground values of `q`, in the order in which they were found. */
-    private def groundsOf(q: Encoded): VectorMap[Arg, (Set[Encoded], Set[Int])] =
-      axiomState.grounds.getOrElse(q, VectorMap.empty)
+    private def groundsOf(q: Encoded): OrderedMap[Arg, (Set[Encoded], Set[Int])] =
+      axiomState.grounds.getOrElse(q, OrderedMap.empty)
     private def groundSet(q: Encoded): Set[Ground] =
       ListSet.from(groundsOf(q).iterator.map { case (arg, (bs, gens)) => Ground(bs, arg, gens) })
     /** Whether `arg` is a ground value of `q` under some of the blockers `bs`. */
@@ -585,11 +588,11 @@ trait QuantificationTemplates { self: Templates =>
 
     /** Adds the ground value `g` of `q`, which merges with the ground of the same value (see [[Ground]]). */
     private def addGround(q: Encoded, g: Ground): Unit = updateAxiomState { a =>
-      val gs = a.grounds.getOrElse(q, VectorMap.empty)
+      val gs = a.grounds.getOrElse(q, OrderedMap.empty)
       val merged = gs.get(g.arg) match {
         case Some((bs, gens)) =>
           val newBs: Set[Encoded] = ListSet.from(bs) ++ g.blockers
-          val newGens: Set[Int] = if (gens.isEmpty || g.gens.isEmpty) Set.empty else gens ++ g.gens
+          val newGens: Set[Int] = if (gens.isEmpty || g.gens.isEmpty) OrderedSet.empty else gens ++ g.gens
           newBs -> newGens
         case None =>
           g.blockers -> g.gens
@@ -618,7 +621,7 @@ trait QuantificationTemplates { self: Templates =>
 
     // the quantifiers in the order in which their constraints occur (see [[Items]])
     private val groupedConstraints: Map[Encoded, Seq[(MatcherKey, Int)]] =
-      VectorMap.from(constraints.map(_._1).distinct.map(q => q -> constraints.collect { case (`q`, key, i) => (key, i) }))
+      OrderedMap.from(constraints.map(_._1).distinct.map(q => q -> constraints.collect { case (`q`, key, i) => (key, i) }))
 
     /** The abstract generation of the last instantiation (see [[Ground]]). Like the ids of fresh
       * symbols, it only grows, and a pop doesn't reset it. */
@@ -627,14 +630,14 @@ trait QuantificationTemplates { self: Templates =>
     private val optimizationQuorums: Seq[Set[Matcher]] = {
       def matchersOf(m: Matcher): Set[Matcher] = m.args.flatMap {
         case Right(m) => matchersOf(m) + m
-        case _ => Set.empty[Matcher]
-      }.toSet
+        case _ => OrderedSet.empty[Matcher]
+      }.toOrderedSet
 
       def quantifiersOf(m: Matcher): Set[Encoded] =
         (matchersOf(m) + m).flatMap(_.args.collect { case Left(q) if quantified(q) => q })
 
       val allMatchers = matchers.flatMap(_._2).toList
-      val allQuorums = allMatchers.toSet.subsets()
+      val allQuorums = allMatchers.toOrderedSet.subsets()
         .filter(ms => ms.flatMap(quantifiersOf) == quantified)
         .filterNot(ms => allMatchers.exists { m =>
           !ms(m) && {
@@ -657,7 +660,7 @@ trait QuantificationTemplates { self: Templates =>
         for ((q, constraints) <- groupedConstraints) yield q -> {
           groundSet(q) ++ constraints.flatMap {
             case (key, i) => correspond(matcherKey(m), key).map {
-              p => Ground(Set(b), m.args(i), if (p) Set.empty[Int] else Set(gen))
+              p => Ground(OrderedSet(b), m.args(i), if (p) OrderedSet.empty[Int] else OrderedSet(gen))
             }
           }
         }
@@ -668,8 +671,8 @@ trait QuantificationTemplates { self: Templates =>
       for ((q, constraints) <- groupedConstraints;
            (key, i) <- constraints;
            perfect <- correspond(matcherKey(m), key)) {
-        val initGens: Set[Int] = if (perfect && !defer) Set.empty else Set(gen)
-        val partials = extend(Partial(Set(b), Map(q -> m.args(i)), initGens, 0), quantified - q, quantToGround)
+        val initGens: Set[Int] = if (perfect && !defer) OrderedSet.empty else OrderedSet(gen)
+        val partials = extend(Partial(OrderedSet(b), OrderedMap(q -> m.args(i)), initGens, 0), quantified - q, quantToGround)
 
         /* @nv: I reused the cost heuristic from Leon here, it worked pretty well
          *      on all our pre-existing benchmarks and regressions. */
@@ -677,7 +680,7 @@ trait QuantificationTemplates { self: Templates =>
           val cost = if (initGens.nonEmpty) {
             1 + 3 * map.values.collect { case Right(m) => totalDepth(m) }.sum
           } else {
-            val substituter = mkSubstituter(map.view.mapValues(_.encoded).toMap)
+            val substituter = mkSubstituter(map.view.mapValues(_.encoded).toOrderedMap)
             val msubst = map.collect { case (q, Right(m)) => q -> m }
             val opts = optimizationQuorums.flatMap { ms =>
               val sms = ms.map(_.substitute(substituter, msubst))
@@ -699,7 +702,7 @@ trait QuantificationTemplates { self: Templates =>
         }
 
         // register ground instantiation for future instantiations
-        addGround(q, Ground(Set(b), m.args(i), initGens))
+        addGround(q, Ground(OrderedSet(b), m.args(i), initGens))
       }
 
       instantiateSubsts(candidates)
@@ -714,8 +717,8 @@ trait QuantificationTemplates { self: Templates =>
        * AND the constants we're introducing to make sure grounds are non-empty. */
       val quantToGround: Map[Encoded, Set[Ground]] = (for ((v,q) <- quantifiers) yield {
         val groundsSet: Set[Ground] = groundSet(q)
-        q -> (if (groundsSet.isEmpty) Set(Ground(Set(), Left(q), Set())) else groundsSet)
-      }).toMap
+        q -> (if (groundsSet.isEmpty) OrderedSet(Ground(OrderedSet(), Left(q), OrderedSet())) else groundsSet)
+      }).toOrderedMap
 
       /* Generate the sequence of all relevant instantiation mappings */
       var candidates: Seq[Candidate] = Seq.empty
@@ -727,17 +730,17 @@ trait QuantificationTemplates { self: Templates =>
           // empty (see `TemplateGenerator.mkTypeClauses`), as the check unfolds witness arguments.
           val ground = hasInstance(v.tpe) != Some(true)
           clauses ++= instantiateType(contents.pathVar._2, Typing(v.tpe, q, Constraint(result, closures, true, inDomain = true, ground = ground)))
-          Set(result)
+          OrderedSet(result)
         } else {
-          Set.empty
+          OrderedSet.empty
         }
 
-        val partials = extend(Partial(res, Map(q -> Left(q)), Set(), 0), quantified - q, quantToGround)
+        val partials = extend(Partial(res, OrderedMap(q -> Left(q)), OrderedSet(), 0), quantified - q, quantToGround)
         candidates ++= partials.map { case Partial(bs, map, _, c) =>
           Candidate(bs, map, c + (3 * map.values.collect { case Right(m) => totalDepth(m) }.sum))
         }
 
-        addGround(q, Ground(res, Left(q), Set.empty[Int]))
+        addGround(q, Ground(res, Left(q), OrderedSet.empty[Int]))
       }
 
       clauses ++= instantiateSubsts(candidates)
@@ -747,7 +750,7 @@ trait QuantificationTemplates { self: Templates =>
     private def instantiateSubsts(candidates: Seq[Candidate]): Clauses = {
       val clauses = new scala.collection.mutable.ListBuffer[Encoded]
 
-      for (Candidate(bs, subst, delay) <- candidates if !substBlockers.get(this -> subst).exists(b => Set(b) == bs)) {
+      for (Candidate(bs, subst, delay) <- candidates if !substBlockers.get(this -> subst).exists(b => OrderedSet(b) == bs)) {
         if (delay > 0) {
           updateDeferred(_.deferSubst(this, currentGeneration + delay + (if (defer) 2 else 0), bs, subst))
         } else {
@@ -802,7 +805,7 @@ trait QuantificationTemplates { self: Templates =>
           substBlocker
       }
 
-      if (bs != Set(substBlocker)) {
+      if (bs != OrderedSet(substBlocker)) {
         val (blocker, blockerClauses) = encodeBlockers(bs)
         registerImplication(blocker, substBlocker)
         clauses ++= blockerClauses
@@ -822,22 +825,22 @@ trait QuantificationTemplates { self: Templates =>
     }
 
     def checkForall(modelEq: (Encoded, Encoded) => Boolean): Option[String] = {
-      val quantified = quantifiers.map(_._1).toSet
+      val quantified = quantifiers.map(_._1).toOrderedSet
 
       if (hasComplexMatchers(modelEq)) return Some("Can't guarantee model for complex matchers.")
 
       val matchers = exprOps.collect[(Expr, Seq[Expr])] {
-        case QuantificationMatcher(e, args) => Set(e -> args)
-        case _ => Set.empty
+        case QuantificationMatcher(e, args) => OrderedSet(e -> args)
+        case _ => OrderedSet.empty
       } (body)
 
       if (matchers.isEmpty)
         return Some("No matchers found.")
 
-      val matcherToQuants = matchers.foldLeft(Map.empty[Expr, Set[Variable]]) {
-        case (acc, (m, args)) => acc + (m -> (acc.getOrElse(m, Set.empty) ++ args.flatMap {
-          case v: Variable if quantified(v) => Set(v)
-          case _ => Set.empty[Variable]
+      val matcherToQuants = matchers.foldLeft(OrderedMap.empty[Expr, Set[Variable]]) {
+        case (acc, (m, args)) => acc + (m -> (acc.getOrElse(m, OrderedSet.empty) ++ args.flatMap {
+          case v: Variable if quantified(v) => OrderedSet(v)
+          case _ => OrderedSet.empty[Variable]
         }))
       }
 
@@ -856,7 +859,7 @@ trait QuantificationTemplates { self: Templates =>
 
           case (_: Equals) | (_: And) | (_: Or) | (_: Implies) | (_: Not) => // OK
 
-          case Operator(es, _) if (es.flatMap(exprOps.variablesOf).toSet & quantified).nonEmpty =>
+          case Operator(es, _) if (es.flatMap(exprOps.variablesOf).toOrderedSet & quantified).nonEmpty =>
             break[Option[String]](Some("Unhandled implications from operation " + m.asString))
 
           case _ => // OK
@@ -878,9 +881,9 @@ trait QuantificationTemplates { self: Templates =>
     }.map { case (tmpl, inst) =>
       template.polarity match {
         case Positive(subst) =>
-          (Map.empty[Encoded, Encoded], Rule.Holds(template.contents.pathVar._2, inst).clauses)
+          (OrderedMap.empty[Encoded, Encoded], Rule.Holds(template.contents.pathVar._2, inst).clauses)
         case Negative(insts) =>
-          (Map(insts._2 -> inst), Seq.empty[Encoded])
+          (OrderedMap(insts._2 -> inst), Seq.empty[Encoded])
       }
     }.getOrElse {
       reporter.debug("instantiating quantification " + template.body.asString)
@@ -906,23 +909,23 @@ trait QuantificationTemplates { self: Templates =>
           }
 
           updateDeferred(_.deferGrounds(currentGeneration + 3, axiom))
-          (trueT, Map.empty)
+          (trueT, OrderedMap.empty)
 
         case Negative(insts) =>
           val instT = encodeSymbol(insts._1)
           val freshQuants = newTemplate.quantifiers.map(p => encodeSymbol(p._1))
-          val substMap = ((newTemplate.quantifiers.map(_._2) :+ insts._2) zip (freshQuants :+ instT).map(Left(_))).toMap
+          val substMap = ((newTemplate.quantifiers.map(_._2) :+ insts._2) zip (freshQuants :+ instT).map(Left(_))).toOrderedMap
           // this will call `instantiateMatcher` on all matchers in `newTemplate.matchers`
           clauses ++= Rule.Instance(newTemplate.contents.instantiation(newTemplate.contents.pathVar._2, substMap), InstanceOf.Counterexample).clauses
 
-          (instT, Map(insts._2 -> instT))
+          (instT, OrderedMap(insts._2 -> instT))
       })
 
       val (inst, mapping) = subst
 
       clauses ++= templates.flatMap { case (key, (tmpl, tinst)) =>
         if (typeOps.simplify(newTemplate.structure.body) == typeOps.simplify(tmpl.structure.body)) {
-          val (blocker, cls) = encodeBlockers(Set(newTemplate.contents.pathVar._2, tmpl.contents.pathVar._2))
+          val (blocker, cls) = encodeBlockers(OrderedSet(newTemplate.contents.pathVar._2, tmpl.contents.pathVar._2))
           val eqConds = (newTemplate.structure.locals zip tmpl.structure.locals)
             .filter(p => p._1 != p._2)
             .map { case ((v, e1), (_, e2)) =>
@@ -967,7 +970,7 @@ trait QuantificationTemplates { self: Templates =>
   /** Each deferred matcher has the arguments of an instantiated matcher of its key. */
   private def matchersRangeClauses: Clauses = {
     val clauses = new scala.collection.mutable.ListBuffer[Encoded]
-    val keyClause = MutableMap.empty[MatcherKey, (Clauses, Encoded)]
+    val keyClause = MutableOrderedMap.empty[MatcherKey, (Clauses, Encoded)]
 
     for ((_, bs, m) <- deferred.matchers) {
       val key = matcherKey(m)
@@ -987,7 +990,7 @@ trait QuantificationTemplates { self: Templates =>
         val guardP = guard -> encodeSymbol(guard)
         val elemsP = elems.map(e => e -> encodeSymbol(e))
         val valuesP = values.map(v => v -> encodeSymbol(v))
-        val exprT = mkEncoder(elemsP.toMap ++ valuesP + guardP)(expr)
+        val exprT = mkEncoder(elemsP.toOrderedMap ++ valuesP + guardP)(expr)
 
         val disjuncts = insts.map { case (im, b) =>
           val cond = (m.key, im.key) match {
@@ -996,8 +999,8 @@ trait QuantificationTemplates { self: Templates =>
             case _ => None
           }
 
-          val bp = encodeEnablers(Set(b) ++ cond)
-          val subst = (elemsP.map(_._2) zip im.args.map(_.encoded)).toMap + (guardP._2 -> bp)
+          val bp = encodeEnablers(OrderedSet(b) ++ cond)
+          val subst = (elemsP.map(_._2) zip im.args.map(_.encoded)).toOrderedMap + (guardP._2 -> bp)
           mkSubstituter(subst)(exprT)
         }
 
@@ -1007,7 +1010,7 @@ trait QuantificationTemplates { self: Templates =>
       })
 
       val b = encodeEnablers(bs)
-      val substMap = (values zip m.args.map(_.encoded)).toMap
+      val substMap = (values zip m.args.map(_.encoded)).toOrderedMap
       clauses += mkSubstituter(substMap)(mkImplies(b, clause))
     }
 
@@ -1027,12 +1030,12 @@ trait QuantificationTemplates { self: Templates =>
       val guardP = guard -> encodeSymbol(guard)
       val elemsP = elems.map(e => e -> encodeSymbol(e))
       val valuesP = values.map(v => v -> encodeSymbol(v))
-      val exprT = mkEncoder(elemsP.toMap ++ valuesP + guardP)(expr)
+      val exprT = mkEncoder(elemsP.toOrderedMap ++ valuesP + guardP)(expr)
 
       val disjunction = substBlockers.toSeq.collect { case ((sq, subst), b) if q == sq => (b, subst) } match {
         case Seq() => falseT
         case seq => mkOr(seq.map { case (b, subst) =>
-          val substMap = (elemsP.map(_._2) zip q.quantifiers.map(p => subst(p._2).encoded)).toMap + (guardP._2 -> b)
+          val substMap = (elemsP.map(_._2) zip q.quantifiers.map(p => subst(p._2).encoded)).toOrderedMap + (guardP._2 -> b)
           mkSubstituter(substMap)(exprT)
         }*)
       }
@@ -1041,7 +1044,7 @@ trait QuantificationTemplates { self: Templates =>
       // substitutions that bind the same values share one clause, enabled by any of their
       // enablers. Each clause copies the disjunction, and many deferred substitutions bind the
       // same values: in ForallAssoc, 155k of them bind only 11k distinct value tuples.
-      val enablersByValues = scala.collection.mutable.LinkedHashMap.empty[Seq[Encoded], List[Set[Encoded]]]
+      val enablersByValues = MutableOrderedMap.empty[Seq[Encoded], List[Set[Encoded]]]
       for ((_, enablers, subst) <- deferred.substsOf(q)) {
         val args = q.quantifiers.map(p => subst(p._2).encoded)
         enablersByValues(args) = enablers :: enablersByValues.getOrElse(args, Nil)
@@ -1051,7 +1054,7 @@ trait QuantificationTemplates { self: Templates =>
         val b = if (enablerSets.exists(_.isEmpty)) trueT else {
           mkOr(enablerSets.reverse.map(enablers => mkAnd(enablers.toSeq*))*)
         }
-        val substMap = (valuesP.map(_._2) zip args).toMap
+        val substMap = (valuesP.map(_._2) zip args).toOrderedMap
         clauses += mkSubstituter(substMap)(mkImplies(b, disjunction))
       }
     }

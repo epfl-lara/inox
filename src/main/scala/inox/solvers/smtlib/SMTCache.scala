@@ -4,6 +4,8 @@ package inox
 package solvers
 package smtlib
 
+import inox.collections.*
+
 import java.io.{BufferedInputStream, BufferedOutputStream, DataInputStream, DataOutputStream, EOFException, File}
 import java.io.{FileInputStream, FileOutputStream}
 import java.nio.charset.StandardCharsets.UTF_8
@@ -32,7 +34,7 @@ import java.util.concurrent.atomic.AtomicLong
 final class SMTCache private (val directory: File) {
   import SMTCache._
 
-  private val answers = new ConcurrentHashMap[String, String]
+  private val answers = new ConcurrentHashMap[String, String]  // scalafix:ok NoHashCollections; lookups only
   // the keys written to the file of this run
   private val written = ConcurrentHashMap.newKeySet[String]
 
@@ -197,7 +199,7 @@ object SMTCache {
 
   private def hex(bytes: Array[Byte]): String = java.util.HexFormat.of().formatHex(bytes)
 
-  private val caches = new ConcurrentHashMap[File, SMTCache]
+  private val caches = new ConcurrentHashMap[File, SMTCache]  // scalafix:ok NoHashCollections; one cache per directory and their stats lines are independent
 
   /** The cache of the directory `dir`, the same for all the solvers of the JVM. */
   def apply(dir: File): SMTCache = {
@@ -218,7 +220,7 @@ object SMTCache {
     else sys.props.get(property).filter(_.nonEmpty).map(d => SMTCache(new File(d)))
   }
 
-  private val versions = new ConcurrentHashMap[String, Option[String]]
+  private val versions = new ConcurrentHashMap[String, Option[String]]  // scalafix:ok NoHashCollections; lookups only
 
   /** What `executable --version` prints, if it runs, so that a new version of a solver doesn't use
     * the answers of the previous one. */
@@ -238,7 +240,7 @@ object SMTCache {
     case State, Check, Query, Other
   }
 
-  private val stateCommands = Set(
+  private val stateCommands = LookupSet(
     "declare-fun", "declare-const", "declare-sort", "define-sort", "declare-datatype", "declare-datatypes",
     "define-fun", "define-fun-rec", "define-funs-rec", "assert", "push", "pop", "reset", "reset-assertions",
     "set-option", "set-info", "set-logic")

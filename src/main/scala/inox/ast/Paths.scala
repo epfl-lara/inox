@@ -3,6 +3,8 @@
 package inox
 package ast
 
+import inox.collections.*
+
 import utils._
 import scala.Iterable
 
@@ -211,7 +213,7 @@ trait Paths { self: Trees =>
           case OpenBound(vd) => typeOps.variablesOf(vd.tpe)
         }
       val boundVars = bound map { _.toVariable }
-      allVars.toSet -- boundVars
+      allVars.toOrderedSet -- boundVars
     }
 
     /** Variables that aren't bound by a [[Path.CloseBound]]. */
@@ -221,7 +223,7 @@ trait Paths { self: Trees =>
         .collect { case Condition(e) => e case CloseBound(_, e) => e }
         .flatMap { e => exprOps.variablesOf(e) }
       val boundVars = bindings map { _._1.toVariable }
-      allVars.toSet -- boundVars
+      allVars.toOrderedSet -- boundVars
     }
 
     @inline def bindings: Seq[(ValDef, Expr)] = _bindings.get

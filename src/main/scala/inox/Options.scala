@@ -2,6 +2,8 @@
 
 package inox
 
+import inox.collections.*
+
 import OptionParsers._
 
 import scala.util.Try
@@ -135,7 +137,7 @@ object OptionParsers {
   }
 
   def setParser[A](base: OptionParser[A]): OptionParser[Set[A]] = {
-    seqParser(base)(_).map(_.toSet)
+    seqParser(base)(_).map(_.toOrderedSet)
   }
 }
 
@@ -202,7 +204,7 @@ case class Options(options: Seq[OptionValue[?]]) {
   )
 
   def ++(newOpts: Seq[OptionValue[?]]): Options = Options {
-    val defs = newOpts.map(_.optionDef).toSet
+    val defs = newOpts.map(_.optionDef).toOrderedSet
     options.filter(opt => !defs(opt.optionDef)) ++ newOpts
   }
 
@@ -225,7 +227,7 @@ object optTimeout extends OptionDef[Duration] {
 
 object optSelectedSolvers extends SetOptionDef[String] {
   val name = "solvers"
-  val default = Set("nativez3")
+  val default = OrderedSet("nativez3")
   val elementParser: OptionParser[String] = { s =>
     stringParser(s).filter(solvers.SolverFactory.supportedSolver)
   }

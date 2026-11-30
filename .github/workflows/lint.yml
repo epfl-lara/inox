@@ -1,0 +1,39 @@
+name: Lint
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  scalafix:
+    name: Scalafix
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+      with:
+        submodules: recursive
+    - name: Setup JDK
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: 25
+    - name: Install sbt
+      uses: ./.github/actions/install-sbt
+    - name: Set sbt global base
+      # see Inox CI
+      run: echo "SBT_OPTS=-Xss64M -Dsbt.global.base=$GITHUB_WORKSPACE/.sbt-global" >> $GITHUB_ENV
+    - name: Fetch sbt dependencies
+      uses: ./.github/actions/sbt-dependencies
+      with:
+        key: inox-lint
+        sbt-args: update
+    # The rules of .scalafix.conf, such as NoHashCollections: the sets and maps that iterate in the
+    # order of the hash codes of their elements make each run depend on the global ids of identifiers
+    - name: Check the rules of Scalafix
+      run: sbt -batch "scalafix --check"

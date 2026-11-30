@@ -3,6 +3,8 @@
 package inox
 package parsing
 
+import inox.collections.*
+
 trait TypeDeconstructors extends IRs {
 
   trait TypeDeconstructor {
@@ -36,6 +38,6 @@ trait TypeDeconstructors extends IRs {
       "Int"     -> trees.Int32Type(),
       "Real"    -> trees.RealType(),
       "String"  -> trees.StringType(),
-      "Unit"    -> trees.UnitType()).map({ case (n, v) => Name(n) -> v }).toMap
+      "Unit"    -> trees.UnitType()).map({ case (n, v) => Name(n) -> v }).toOrderedMap
   }
 }
