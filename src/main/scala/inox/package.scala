@@ -18,7 +18,6 @@ import scala.language.implicitConversions
   */
 package object inox {
 
-import inox.{OrderedSet, toOrderedSet, toOrderedMap, orderedGroupBy, orderedGroupMap}
   extension (cond: Boolean) {
     def option[A](v: => A) = if (cond) Some(v) else None
   }
@@ -75,7 +74,7 @@ import inox.{OrderedSet, toOrderedSet, toOrderedMap, orderedGroupBy, orderedGrou
     object printer extends ast.Printer { val trees: inox.trees.type = inox.trees }
   }
 
-  val inoxSemantics: SemanticsProvider { val trees: inox.trees.type } = new SemanticsProvider {
+  lazy val inoxSemantics: SemanticsProvider { val trees: inox.trees.type } = new SemanticsProvider {
     val trees: inox.trees.type = inox.trees
 
     def getSemantics(p: Program { val trees: inox.trees.type }): p.Semantics = new inox.Semantics { self =>
