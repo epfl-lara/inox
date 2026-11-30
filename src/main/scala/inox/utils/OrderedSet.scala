@@ -56,7 +56,7 @@ object OrderedSet extends IterableFactory[OrderedSet] {
 
   def newBuilder[A]: ReusableBuilder[A, OrderedSet[A]] = new ReusableBuilder[A, OrderedSet[A]] {
     private var elems = VectorMap.newBuilder[A, Unit]
-    private val seen = new java.util.HashSet[A] // scalafix:ok NoHashCollections, lookups only
+    private val seen = new java.util.HashSet[A] // scalafix:ok NoHashCollections; lookups only
     def clear(): Unit = { elems = VectorMap.newBuilder[A, Unit]; seen.clear() }
     def result(): OrderedSet[A] = { val set = new OrderedSet(elems.result()); clear(); set }
     def addOne(elem: A): this.type = { if (seen.add(elem)) elems.addOne(elem -> ()); this }
@@ -87,8 +87,8 @@ object OrderedCollections {
     /** As `groupBy`, with the groups in the order of their first elements. */
     def orderedGroupBy[K](key: A => K): VectorMap[K, C] = {
       // `key` is called once for each element, as it may build fresh trees
-      val groups = elems.groupBy(key) // scalafix:ok NoHashCollections, reordered below
-      val position = scala.collection.mutable.HashMap.empty[A, Int] // scalafix:ok NoHashCollections, lookups only
+      val groups = elems.groupBy(key) // scalafix:ok NoHashCollections; reordered below
+      val position = scala.collection.mutable.HashMap.empty[A, Int] // scalafix:ok NoHashCollections; lookups only
       for ((elem, i) <- elems.iterator.zipWithIndex) position.getOrElseUpdate(elem, i)
       // the elements of each group come in the order of `elems`, and its first one tells where it goes
       VectorMap.from(groups.toSeq.sortBy { case (_, group) => position(group.iterator.next()) })

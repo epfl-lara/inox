@@ -132,7 +132,7 @@ abstract class RecursiveEvaluator(override val program: Program,
     case _ => false
   })
 
-  private val customEqualities = new scala.collection.concurrent.TrieMap[Type, Boolean]  // scalafix:ok NoHashCollections, lookups only
+  private val customEqualities = new scala.collection.concurrent.TrieMap[Type, Boolean]  // scalafix:ok NoHashCollections; lookups only
 
   /** The index in `keys` of a key equal to `key`, of type `tpe` (see [[keysByValue]]). */
   private def indexOfKey(tpe: Type)(keys: Seq[Expr], key: Expr)(using RC, GC): Int = {

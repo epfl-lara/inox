@@ -204,7 +204,7 @@ abstract class AbstractUnrollingSolver private
       // a rule may give clauses that this check doesn't have, when the solver didn't assert them
       val applied = rules.toSeq.map(r => r.copy(clauses = r.clauses.filter(inScope))).filter(_.clauses.nonEmpty)
       // each template once, in the order of the rules
-      val index = new java.util.IdentityHashMap[templates.TemplateContents, Int]  // scalafix:ok NoHashCollections, lookups only
+      val index = new java.util.IdentityHashMap[templates.TemplateContents, Int]  // scalafix:ok NoHashCollections; lookups only
       for (r <- applied; (contents, _) <- r.template if !index.containsKey(contents)) index.put(contents, index.size)
       import scala.jdk.CollectionConverters._
       val contents = index.asScala.toSeq.sortBy(_._2).map(_._1)

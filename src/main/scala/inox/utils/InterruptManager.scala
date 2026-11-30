@@ -10,7 +10,7 @@ import sun.misc.{Signal, SignalHandler}
 import java.util.WeakHashMap
 
 class InterruptManager(reporter: Reporter) extends Interruptible {
-  private val interruptibles = new WeakHashMap[Interruptible, Boolean]()  // scalafix:ok NoHashCollections, lookups only
+  private val interruptibles = new WeakHashMap[Interruptible, Boolean]()  // scalafix:ok NoHashCollections; lookups only
   private val sigINT = new Signal("INT")
 
   private val lastTimestamp = new AtomicLong(0L)

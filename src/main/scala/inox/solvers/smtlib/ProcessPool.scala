@@ -23,7 +23,7 @@ object ProcessPool {
   private[smtlib] val maxIdle = Runtime.getRuntime.availableProcessors.max(1)
 
   // each queue is only accessed while holding its lock, so that `give` never exceeds `maxIdle`
-  private[smtlib] val idle = new ConcurrentHashMap[Seq[String], ArrayDeque[ProcessInterpreter]]  // scalafix:ok NoHashCollections, lookups only
+  private[smtlib] val idle = new ConcurrentHashMap[Seq[String], ArrayDeque[ProcessInterpreter]]  // scalafix:ok NoHashCollections; lookups only
 
   private def processes(key: Seq[String]): ArrayDeque[ProcessInterpreter] =
     idle.computeIfAbsent(key, _ => new ArrayDeque[ProcessInterpreter])

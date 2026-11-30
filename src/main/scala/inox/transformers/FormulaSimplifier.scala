@@ -59,11 +59,11 @@ trait FormulaSimplifier extends SimplifierWithPath { self =>
 
   // The call edges of the functions and which of them are inlined (see [[inlines]]), which only
   // depend on the symbols
-  private val callees = new java.util.concurrent.ConcurrentHashMap[Identifier, Set[Identifier]]  // scalafix:ok NoHashCollections, lookups only
-  private val inlined = new java.util.concurrent.ConcurrentHashMap[Identifier, java.lang.Boolean]  // scalafix:ok NoHashCollections, lookups only
-  private val recursions = new java.util.concurrent.ConcurrentHashMap[Identifier, java.lang.Boolean]  // scalafix:ok NoHashCollections, lookups only
-  private val suspendedCallees = new java.util.concurrent.ConcurrentHashMap[Identifier, Set[Identifier]]  // scalafix:ok NoHashCollections, lookups only
-  private val suspendedRecursions = new java.util.concurrent.ConcurrentHashMap[Identifier, java.lang.Boolean]  // scalafix:ok NoHashCollections, lookups only
+  private val callees = new java.util.concurrent.ConcurrentHashMap[Identifier, Set[Identifier]]  // scalafix:ok NoHashCollections; lookups only
+  private val inlined = new java.util.concurrent.ConcurrentHashMap[Identifier, java.lang.Boolean]  // scalafix:ok NoHashCollections; lookups only
+  private val recursions = new java.util.concurrent.ConcurrentHashMap[Identifier, java.lang.Boolean]  // scalafix:ok NoHashCollections; lookups only
+  private val suspendedCallees = new java.util.concurrent.ConcurrentHashMap[Identifier, Set[Identifier]]  // scalafix:ok NoHashCollections; lookups only
+  private val suspendedRecursions = new java.util.concurrent.ConcurrentHashMap[Identifier, java.lang.Boolean]  // scalafix:ok NoHashCollections; lookups only
 
   // the functions that `e` calls: an equality of a sort calls its equality function
   private def calledIn(e: Expr): Set[Identifier] = collect[Identifier] {
