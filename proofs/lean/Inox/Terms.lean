@@ -813,6 +813,19 @@ def markAssumes : Sexp → Sexp
   | .expr es => .expr (es.attach.map fun ⟨e, _⟩ => markAssumes e)
   | a => a
 
+/-- `e` with `true` in place of each typing of a value, `((as typing!k T) mode x)`, and each
+inhabitedness of a type, `(as inhabited!k T)`, which Logos can't read: the assumptions of the
+source expressions that are typings are then `true`, and the query that the theorems are about
+assumes no more than Inox's. -/
+def typingsTrue : Sexp → Sexp
+  | .expr [.atom "as", .atom a, T] =>
+    if a.startsWith "inhabited!" then .atom "true" else .expr [.atom "as", .atom a, T]
+  | .expr (.expr [.atom "as", .atom a, T] :: args) =>
+    if a.startsWith "typing!" then .atom "true"
+    else .expr (.expr [.atom "as", .atom a, T] :: args.attach.map fun ⟨e, _⟩ => typingsTrue e)
+  | .expr es => .expr (es.attach.map fun ⟨e, _⟩ => typingsTrue e)
+  | a => a
+
 /-- `e` has an assumption. -/
 def hasAssume : Sexp → Bool
   | .expr [.atom "assume", _, _] => true
@@ -1590,6 +1603,8 @@ def trustedTerms (checked : Checked) : List Term :=
   | .ok (terms, _) => terms
   | .error _ => []
 
+
+
 /-- Parses the proof and the clauses, and makes the steps of the rules. -/
 def termSteps (checked : Checked) : Except String TermSteps :=
   match parseProof checked.proof with
@@ -1602,7 +1617,7 @@ def termSteps (checked : Checked) : Except String TermSteps :=
       -- the source expressions that have assumptions, each with its marked reading
       let marked :=
         if checked.expressions.any hasAssume then
-          match parseProof (clauseText checked markAssumes) with
+          match parseProof (clauseText checked (markAssumes ∘ typingsTrue)) with
           | .ok (ms, _) => ((expressionTerms checked terms).map (replaceAll r.cx)).zip
               ((expressionTerms checked ms).map (replaceAll r.cx))
           | .error _ => []

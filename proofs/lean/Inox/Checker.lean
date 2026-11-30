@@ -332,6 +332,21 @@ def freshSymbol (i : String) (params : List Sexp) : Lowering.Source → Check (O
   | .expression t _ => pure ((definedBy t).filter (params.contains ·) |>.map (·, false))
   | _ => pure none
 
+/-- `m` is the typing of a value, `((as typing!0 T) mode x)`, or the inhabitedness of a type,
+`(as inhabited!0 T)`: an application of a marker of Inox's typings. -/
+def isTypingMarker (tables : Lowering.Tables) (m : Sexp) : Bool :=
+  let head : Sexp → Option String
+    | .expr [.atom "as", .atom a, _] => some a
+    | .expr (.expr [.atom "as", .atom a, _] :: _) => some a
+    | .expr (.atom a :: _) => some a
+    | .atom a => some a
+    | _ => none
+  match head m with
+  | some a => tables.isMarker a && match tables.source a "uninterpreted" with
+    | some e => e.name.startsWith "typing" || e.name.startsWith "inhabited"
+    | none => false
+  | none => false
+
 /-- Checks that the asserts that the rule `line` names are its clauses. -/
 def checkRule (clauses : Array Sexp) (templates : Array Template)
     (templateTags : Array (List ClauseTag)) (sources : Array (Option Sexp))
@@ -394,7 +409,15 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
             match pair.1 with
             | .atom a => some a
             | _ => none) body symbols call
-      let defs := ms.map fun (v, m) =>
+      -- the symbols of the instance that the source gives the meaning `true`, which are not its
+      -- local symbols, such as the inhabitedness of a type (`isTypingMarker`)
+      let locals := (pairs.drop params.length).filterMap fun pair => match pair.1 with
+        | .atom a => some a
+        | _ => none
+      let globals := ((given[ti]?.getD ([], none)).1.filter fun (v, m) =>
+        m == .atom "true" && !locals.contains v && !(params.map text).contains v &&
+          !ms.any (·.1 == v))
+      let defs := (ms ++ globals).map fun (v, m) =>
         (testers (substitute values terms (.atom v)), testers (substitute values terms m))
       -- the source expression of the instance, which the query asserts
       let expressions := match sources[ti]?.join with
@@ -486,10 +509,13 @@ def check (certificate : Sexp) : Check Checked := do
           let sets := source.meanings.filterMap Meanings.setTyping
           let terms := sets.flatMap (·.1) ++ terms
           -- those with markers left, such as the typing of a value, the clauses can't state
+          -- and the typing of a value or the inhabitedness of a type is `true`, which a symbol
+          -- that only stands for it can be, as a fresh symbol (`Inox.typingsTrue`)
           let symbols := sets.flatMap (·.2) ++ source.meanings.filterMap fun (l, r) => match l with
             | .atom v =>
               let m := Meanings.collapse (Lowering.Tables.unmark terms [] r)
-              if tables.hasMarker m then none else some (v, m)
+              if isTypingMarker tables m then some (v, .atom "true")
+              else if tables.hasMarker m then none else some (v, m)
             | _ => none
           given := given.push (symbols, match source with
             | .function call _ _ => some call
