@@ -25,17 +25,36 @@ jobs:
         include:
           - runners: {name: Linux, os: Linux, labels: ['ubuntu-latest']}
             java-version: 25
+    # To look for a pull request build to reuse (see below)
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
     steps:
     - name: Checkout
       uses: actions/checkout@v7
       with:
         submodules: recursive
+    # A push to main that a pull request's passing build already tested (see
+    # .github/scripts/find-reusable-run.sh) reuses that build: the next steps
+    # don't run, and the last ones take its durations and coverage. When the
+    # lookup fails, the tests run.
+    - name: Look for a passing pull request build of the same tree
+      id: previous
+      if: github.event_name == 'push'
+      continue-on-error: true
+      timeout-minutes: 3
+      run: .github/scripts/find-reusable-run.sh
+      env:
+        GH_TOKEN: ${{ github.token }}
     - name: Setup JDK
+      if: steps.previous.outputs.run-id == ''
       uses: actions/setup-java@v6
       with:
         distribution: temurin
         java-version: ${{ matrix.java-version }}
     - name: Set Java and SBT options
+      if: steps.previous.outputs.run-id == ''
       run: |
         # path for sbt to create a local folder and sockets
         # needs to be a bit shallower than the workspace
@@ -47,8 +66,10 @@ jobs:
         echo "JAVA_OPTS_TMP_DIR=$JAVA_OPTS_TMP_DIR" >> $GITHUB_ENV
         echo "JAVA_OPTS=$JAVA_OPTS" >> $GITHUB_ENV
     - name: Install sbt
+      if: steps.previous.outputs.run-id == ''
       uses: ./.github/actions/install-sbt
     - name: Set sbt global base
+      if: steps.previous.outputs.run-id == ''
       # scala-smtlib is fetched via sbt's RootProject(uri(...)), which clones
       # and compiles it into the sbt global staging directory. On self-hosted
       # runners this directory is shared across runners and persists across
@@ -57,30 +78,68 @@ jobs:
       # this. Can be reverted if scala-smtlib is published to Maven.
       run: echo "SBT_OPTS=-Dsbt.global.base=$GITHUB_WORKSPACE/.sbt-global" >> $GITHUB_ENV
     - name: Prepare temp folder
+      if: steps.previous.outputs.run-id == ''
       run: rm -rf $JAVA_OPTS_TMP_DIR && mkdir -p $JAVA_OPTS_TMP_DIR
     # The coverage job also fetches the scoverage runtime, so it keeps its own cache.
     - name: Fetch sbt dependencies
+      if: steps.previous.outputs.run-id == ''
       uses: ./.github/actions/sbt-dependencies
       with:
         key: inox-coverage
         sbt-args: coverage update Test/update IntegrationTest/update
     - name: Install solvers
+      if: steps.previous.outputs.run-id == ''
       uses: ./.github/actions/install-solvers
     - name: Test solver availability
+      if: steps.previous.outputs.run-id == ''
       run: cvc5 --version && z3 --version && cvc4 --version && bitwuzla --version
     # Unit and integration tests run in separate sbt invocations (the native Z3
     # library can only be loaded once per JVM) and their coverage measurements
     # accumulate.
     - name: Run Tests
+      if: steps.previous.outputs.run-id == ''
       id: unit-tests
       run: sbt -Dtest-parallelism=10 -Dinox.require-solvers=nativez3,unrollz3,smt-z3,smt-cvc4,smt-cvc5,smt-bitwuzla,princess -batch coverage test
     - name: Run integration tests
+      if: steps.previous.outputs.run-id == ''
       id: integration-tests
       run: sbt -Dtest-parallelism=10 -batch coverage IntegrationTest/test
+    # A reused build's durations and coverage become those of main at this
+    # commit, which the coverage comment compares the next pull requests with.
+    - name: Download the durations and the coverage of the reused build
+      if: steps.previous.outputs.run-id != ''
+      uses: actions/download-artifact@v7
+      with:
+        run-id: ${{ steps.previous.outputs.run-id }}
+        github-token: ${{ github.token }}
+        path: reused
+    - name: Describe them as a build of main
+      if: steps.previous.outputs.run-id != ''
+      run: |
+        url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$REUSED_RUN"
+        echo "Reused the passing pull request build $url, which tested the same Git tree."
+        echo "Reused [pull request build $REUSED_RUN]($url), which tested the same Git tree." >> "$GITHUB_STEP_SUMMARY"
+        rm -f reused/*/pr-number reused/*/pr-head-sha reused/*/base-sha
+        for dir in reused/test-timings-*/; do
+          echo "$GITHUB_SHA" > "$dir/tested-sha"
+          : > "$dir/merged-prs"
+        done
+        # Where the next steps upload them from
+        mkdir -p test-timings coverage-summary target/scala-reused
+        cp -r reused/test-timings-*/. test-timings/
+        cp -r reused/coverage-summary/. coverage-summary/
+        cp -r reused/coverage-report/. target/scala-reused/
+        report=target/scala-reused/scoverage-report/scoverage.xml
+        if [ -f "$report" ]; then
+          echo >> "$GITHUB_STEP_SUMMARY"
+          python3 scripts/coverage_summary.py report "$report" >> "$GITHUB_STEP_SUMMARY"
+        fi
+      env:
+        REUSED_RUN: ${{ steps.previous.outputs.run-id }}
     # Read by the coverage comment workflow, which compares the duration of
     # each test of a pull request build with that of main in the same job.
     - name: Collect test durations
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.previous.outputs.run-id == '' }}
       run: |
         mkdir -p test-timings
         python3 scripts/test_timings.py collect test-timings/timings.json target
@@ -102,7 +161,7 @@ jobs:
         name: test-timings-${{ matrix.runners.os }}-jdk${{ matrix.java-version }}
         path: test-timings/
     - name: Generate coverage report
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.previous.outputs.run-id == '' }}
       run: |
         sbt -batch coverageReport
         report=$(echo target/scala-*/scoverage-report/scoverage.xml)
@@ -136,5 +195,21 @@ jobs:
       with:
         name: coverage-summary
         path: coverage-summary/
+    # Read by the pushes to main that can reuse this build.
+    - name: Record the tree that the pull request passed with
+      id: record
+      if: github.event_name == 'pull_request' && github.base_ref == 'main'
+      run: |
+        mkdir -p "$RUNNER_TEMP/ci-passed"
+        git rev-parse 'HEAD^{tree}' | tee "$RUNNER_TEMP/ci-passed/tree"
+        echo "tree=$(cat "$RUNNER_TEMP/ci-passed/tree")" >> "$GITHUB_OUTPUT"
+    - name: Upload the record of the passing build
+      if: steps.record.outcome == 'success'
+      uses: actions/upload-artifact@v7
+      with:
+        name: ci-passed-pr-${{ github.event.pull_request.number }}-${{ steps.record.outputs.tree }}
+        path: ${{ runner.temp }}/ci-passed/
+        retention-days: 30
     - name: Clean up
+      if: steps.previous.outputs.run-id == ''
       run: rm -rf $JAVA_OPTS_TMP_DIR
