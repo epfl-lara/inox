@@ -15,6 +15,17 @@ trait SMTLIBDebugger extends SMTLIBTarget {
 
   protected def interpreterOpts: Seq[String]
 
+  // The solvers whose processes answer the commands as SMT-LIB solvers (not the Horn solvers, whose
+  // interpreters set their logic themselves) use the answer cache, keyed by their version, their
+  // resource limit and their command line
+  override protected def smtCacheIdentity: Option[Seq[String]] = interpreter match {
+    case _: PipelinedInterpreter =>
+      SMTCache.solverVersion(targetName).map { version =>
+        Seq(targetName, version, s"rlimit=${resourceLimit.getOrElse("none")}") ++ interpreterOpts
+      }
+    case _ => None
+  }
+
   val debugSection: DebugSection
   given givenSmtlibDebugSection: DebugSection = debugSection
 
