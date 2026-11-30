@@ -1,4 +1,4 @@
-name: Stainless downstream CI
+name: Stainless
 
 on:
   workflow_dispatch:
@@ -135,8 +135,10 @@ jobs:
   # Stainless's own CI tests, on GitHub-hosted runners: Stainless's workflow
   # builds it once and runs its tests in shards. The workflow is the one on
   # Stainless main; the Stainless that it tests is the one check-skip picks, or
-  # the inputs'.
+  # the inputs'. Named for its checks, "Stainless / tests / <Stainless job>",
+  # to keep them short enough for GitHub's checks list on a phone.
   stainless:
+    name: tests
     needs: [check-skip, inox]
     uses: epfl-lara/stainless/.github/workflows/stainless-tests.yml@main
     with:
