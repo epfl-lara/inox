@@ -26,10 +26,18 @@ on:
         description: 'The Stainless commit or branch to test against (default: the one check-skip picks)'
         required: false
         default: ''
+  # Not for changes to the proofs and the documentation alone: Stainless
+  # doesn't depend on the proofs project, which only Inox's tests run.
   pull_request:
+    paths-ignore:
+      - 'proofs/**'
+      - '**.md'
   push:
     branches:
       - main
+    paths-ignore:
+      - 'proofs/**'
+      - '**.md'
 
 permissions:
   contents: read
