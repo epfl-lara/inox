@@ -742,7 +742,7 @@ trait TreeDeconstructor {
   * [[TreeDeconstructor]] instance. */
 trait Deconstructors { self: Trees =>
 
-  def getDeconstructor(that: Trees): TreeDeconstructor {
+  protected def getDeconstructor(that: Trees): TreeDeconstructor {
     val s: self.type
     val t: that.type
   } = {
@@ -754,6 +754,21 @@ trait Deconstructors { self: Trees =>
     val s: self.type
     val t: self.type
   } = getDeconstructor(self)
+
+  // Building a deconstructor fills a table with an entry per expression class, which is expensive
+  // compared to most transformations, so deconstructors towards other trees are built once per
+  // target and shared.
+  private val deconstructors = new java.util.concurrent.ConcurrentHashMap[Trees, TreeDeconstructor]
+
+  /** The deconstructor from these trees to `that`, built with [[getDeconstructor]] on first use
+    * and then shared. Overrides of [[getDeconstructor]] must not depend on anything but `that`. */
+  final def deconstructorTo(that: Trees): TreeDeconstructor {
+    val s: self.type
+    val t: that.type
+  } = {
+    val res = if (that eq self) deconstructor else deconstructors.computeIfAbsent(that, getDeconstructor(_))
+    res.asInstanceOf[TreeDeconstructor { val s: self.type; val t: that.type }]
+  }
 
   /** An ordering on trees that compares their identifiers with the ordering of [[Identifier]], rather
     * than by their hash codes, which depend on the global ids of the identifiers. Trees of different
