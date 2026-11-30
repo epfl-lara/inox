@@ -12,7 +12,7 @@ name: Coverage comment
 # of the comment (see scripts/pr_comment.py).
 on:
   workflow_run:
-    workflows: [Inox coverage, Stainless downstream CI]
+    workflows: [Inox coverage, Stainless]
     types: [completed]
 permissions:
   actions: read
@@ -128,7 +128,7 @@ jobs:
 
   stainless-timings:
     if: >-
-      github.event.workflow_run.name == 'Stainless downstream CI' &&
+      github.event.workflow_run.name == 'Stainless' &&
       (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'workflow_dispatch')
     runs-on: ubuntu-latest
     env:
