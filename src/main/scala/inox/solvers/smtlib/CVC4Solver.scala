@@ -22,10 +22,12 @@ trait CVC4Solver extends CVCSolver with CVC4Target {
 
   override def optCVCOptions: SetOptionDef[String] = optCVC4Options
 
-  override def interpreterOpts = {
-    val rlimit = options.findOptionOrDefault(optCVC4Rlimit).toLong * 1000000L
-    super.interpreterOpts ++ (if (rlimit >= 0) Seq(s"--rlimit-per=$rlimit") else Seq())
-  }
+  override def interpreterOpts =
+    super.interpreterOpts ++ resourceLimit.map(rlimit => s"--rlimit-per=$rlimit")
+
+  // a negative limit is no limit
+  override protected def resourceLimit: Option[Long] =
+    Some(options.findOptionOrDefault(optCVC4Rlimit).toLong * 1000000L).filter(_ >= 0)
 
   // like cvc5, cvc4 only starts spending on the assertions of a check once it runs it
   override protected def resourcesSinceLastCheck: Boolean = true

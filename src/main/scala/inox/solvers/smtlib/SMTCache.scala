@@ -126,11 +126,64 @@ final class SMTCache private (val directory: File) {
       digest.update(0.toByte)
     }
 
+    /** Adds the command that `print` writes to the session, as [[add]] adds its
+      * text, without building the text, and returns the start of it, which tells its [[Kind]]. */
+    def addPrinted(print: java.io.Writer => Unit): String = {
+      val writer = new DigestWriter(digest)
+      print(writer)
+      writer.flush()
+      digest.update(0.toByte)
+      writer.prefix.toString
+    }
+
     /** The key of the session so far. */
     def key: String = hex(digest.digest())
 
     def cache: SMTCache = SMTCache.this
   }
+}
+
+/** Adds the UTF-8 encoding of what is written to `digest`, as `String.getBytes(UTF_8)` encodes it,
+  * and keeps the first characters. */
+private final class DigestWriter(digest: inox.utils.Sha256) extends java.io.Writer {
+  val prefix = new java.lang.StringBuilder
+  private var high: Char = 0
+
+  private def byte(b: Int): Unit = digest.update(b.toByte)
+
+  private def char(c: Char): Unit = {
+    if (prefix.length < DigestWriter.PrefixLength) prefix.append(c)
+    if (high != 0) {
+      val h = high
+      high = 0
+      if (Character.isLowSurrogate(c)) {
+        val cp = Character.toCodePoint(h, c)
+        byte(0xf0 | (cp >> 18)); byte(0x80 | ((cp >> 12) & 0x3f)); byte(0x80 | ((cp >> 6) & 0x3f)); byte(0x80 | (cp & 0x3f))
+        return
+      } else byte('?')
+    }
+    if (Character.isHighSurrogate(c)) high = c
+    else if (Character.isLowSurrogate(c)) byte('?')
+    else if (c < 0x80) byte(c)
+    else if (c < 0x800) { byte(0xc0 | (c >> 6)); byte(0x80 | (c & 0x3f)) }
+    else { byte(0xe0 | (c >> 12)); byte(0x80 | ((c >> 6) & 0x3f)); byte(0x80 | (c & 0x3f)) }
+  }
+
+  override def write(c: Int): Unit = char(c.toChar)
+  override def write(cbuf: Array[Char], off: Int, len: Int): Unit = {
+    var i = off
+    while (i < off + len) { char(cbuf(i)); i += 1 }
+  }
+  override def write(str: String, off: Int, len: Int): Unit = {
+    var i = off
+    while (i < off + len) { char(str.charAt(i)); i += 1 }
+  }
+  override def flush(): Unit = if (high != 0) { high = 0; byte('?') }
+  override def close(): Unit = flush()
+}
+
+private object DigestWriter {
+  val PrefixLength = 64
 }
 
 object SMTCache {

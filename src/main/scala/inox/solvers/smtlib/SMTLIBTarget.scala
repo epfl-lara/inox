@@ -110,8 +110,8 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
   private lazy val heldBack = new scala.collection.mutable.ArrayBuffer[(SExpr, Boolean, Option[String])]
 
   private def emitCached(session: SMTCache#Session, cmd: SExpr, rawOut: Boolean): SExpr = {
-    val command = SMTPrinter.toString(cmd)
-    session.add(command)
+    // the start of the command, which tells its kind: the whole of it is only printed to the process
+    val command = session.addPrinted(SMTPrinter.printSExpr(cmd, _))
     SMTCache.kind(command) match {
       case SMTCache.Kind.State =>
         heldBack += ((cmd, rawOut, None))
@@ -135,7 +135,7 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
             // the one that the cache gave the earlier queries about it: a model that the cache gave
             // and a value that the process gives could contradict each other.
             if (answeredAboutCheck && aboutCheck(cmd)) throw new InternalSolverError(targetName,
-              s"the SMT-LIB cache answered the queries about the last check, but not $command")
+              s"the SMT-LIB cache answered the queries about the last check, but not $command...")
             catchUp()
             val res = send(cmd, rawOut)
             if (!aborted) cacheable(kind, cmd, res).foreach(session.cache.store(key, _))
