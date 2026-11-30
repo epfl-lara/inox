@@ -234,9 +234,9 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
   // How to get each count of `cachedCount` from the process, the value that the session last gave
   // for it, and what is added to the process's value since the session caught up with the cache
   // (see `catchUp`)
-  private lazy val countReaders = MutableMap.empty[String, () => Option[Long]]
-  private lazy val lastCounts = MutableMap.empty[String, Long]
-  private lazy val countOffsets = MutableMap.empty[String, Long]
+  private lazy val countReaders = MutableOrderedMap.empty[String, () => Option[Long]]
+  private lazy val lastCounts = MutableOrderedMap.empty[String, Long]
+  private lazy val countOffsets = MutableOrderedMap.empty[String, Long]
   // whether the cache answered queries that the process didn't get since it last caught up
   private var behind = false
   // the count of `cachedCount` that is being computed, if the cache missed it
