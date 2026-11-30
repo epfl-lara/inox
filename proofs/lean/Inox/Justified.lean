@@ -15,8 +15,8 @@ A counterexample instance `(=> g (= c u))` defines the local symbol `c` of a qua
 query by its instance `ψ = u` at a symbol `k` (`TermSteps.skolems`), which the source expressions
 have in place of `q`: `k` is then a variable of the query that they read. Where the value of `k` is
 a counterexample of `q` (`CxOk`), as the link with the input can choose it to be, the quantifier
-holds where `ψ` does, and so does each instance of it: a fact `(=> g φ)` where `φ` is an instance of
-`q` and `(=> g ψ)` follows from the clauses before it (`cxCoveredBy`).
+holds where `ψ` does, and so does each instance of it: a fact `(=> g φ)` where `φ` is an
+instance of `q` and `(=> g ψ)` follows from the clauses before it (`cxCoveredBy`).
 
 The steps of `Inox/Extend.lean` (`Step.skolem`) state the same of a fresh `k`.
 -/
@@ -39,8 +39,8 @@ def CxOk (r : TermSteps) (M : SmtModel) : Prop :=
     __smtx_model_eval M (__eo_to_smt ψ) = SmtValue.Boolean true →
     __smtx_model_eval M (__eo_to_smt q) = SmtValue.Boolean true
 
-/-- `t` is an instance `φ` of the quantifier `q` of a counterexample, or `(=> g φ)`, where `ψ`, the
-instance of `q` at the counterexample, or `(=> g ψ)`, follows from the clauses `A`. -/
+/-- `t` is an instance `φ` of the quantifier `q` of a counterexample, or `(=> g φ)`, where `ψ`,
+the instance of `q` at the counterexample, or `(=> g ψ)`, follows from the clauses `A`. -/
 def cxCoveredBy (r : TermSteps) (A : List Term) (t : Term) : Bool :=
   decide (__smtx_typeof (__eo_to_smt t) = SmtType.Bool) &&
     r.skolems.any fun (_, _, q, ψ) =>
