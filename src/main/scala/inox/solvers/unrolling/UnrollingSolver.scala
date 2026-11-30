@@ -33,25 +33,28 @@ object LuckyWork {
   val baseMaxCalls: Int = 50000
   // The nested solvers evaluate the foralls of the model: each of their queries gets as much as a
   // query of the termination checker of Stainless
-  val baseZ3Rlimit: Int = 5
-  val baseCVC4Rlimit: Int = 1
-  val baseCVC5Rlimit: Int = 1
+  val baseZ3Rlimit: Double = 5
+  val baseCVC4Rlimit: Double = 1
+  val baseCVC5Rlimit: Double = 1
   val baseUnrollBound: Int = 8
 
   private def scaled(base: Int, work: Double): Int = (base * work).round.toInt max 1
 
   def maxCalls(work: Double): Int = scaled(baseMaxCalls, work)
+  // A limit of 0 would be no limit: the least work still gets a thousand resource units
+  private def scaledRlimit(base: Double, work: Double): Double = base * work max 0.001
+
   /** The resource limits of each check of z3, cvc4 and cvc5, in millions of units. */
-  def z3Rlimit(work: Double): Int = scaled(baseZ3Rlimit, work)
-  def cvc4Rlimit(work: Double): Int = scaled(baseCVC4Rlimit, work)
-  def cvc5Rlimit(work: Double): Int = scaled(baseCVC5Rlimit, work)
+  def z3Rlimit(work: Double): Double = scaledRlimit(baseZ3Rlimit, work)
+  def cvc4Rlimit(work: Double): Double = scaledRlimit(baseCVC4Rlimit, work)
+  def cvc5Rlimit(work: Double): Double = scaledRlimit(baseCVC5Rlimit, work)
   def unrollBound(work: Double): Int = scaled(baseUnrollBound, work)
 
   /** The options that bound the validation of a lucky model by `work`, which replace the limits of
     * the solver that found it. */
   def limits(options: Options, work: Double): Seq[OptionValue[?]] = {
     import smtlib.{optZ3Rlimit, optCVC4Rlimit, optCVC5Rlimit}
-    def replace(opt: IntOptionDef, rlimit: Int) =
+    def replace(opt: smtlib.RlimitOptionDef, rlimit: Double) =
       opt(if (options.findOptionOrDefault(opt) > 0) rlimit else 0)
     Seq(
       inox.evaluators.optMaxCalls(maxCalls(work)),

@@ -37,7 +37,7 @@ package object solvers {
     * `--cvc4-rlimit` for smt-cvc4, `--cvc5-rlimit` for smt-cvc5), so that its queries don't depend on the load of the machine. */
   def resourceLimited(options: Options): Boolean = {
     import smtlib.{optZ3Rlimit, optCVC4Rlimit, optCVC5Rlimit}
-    def limited(opt: IntOptionDef) = options.findOptionOrDefault(opt) > 0
+    def limited(opt: smtlib.RlimitOptionDef) = options.findOptionOrDefault(opt) > 0
     val solvers = options.findOptionOrDefault(optSelectedSolvers)
     solvers.nonEmpty && solvers.forall { name =>
       if (name == "smt-cvc4") limited(optCVC4Rlimit)

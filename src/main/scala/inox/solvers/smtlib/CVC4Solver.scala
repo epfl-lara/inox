@@ -14,8 +14,7 @@ object optCVC4Options extends SetOptionDef[String] {
 }
 
 // In millions of cvc4 resource units
-// An Int, so that the limit in resource units can't overflow the Long it is computed in
-object optCVC4Rlimit extends IntOptionDef("cvc4-rlimit", -1, "<N>")
+object optCVC4Rlimit extends RlimitOptionDef("cvc4-rlimit")
 
 trait CVC4Solver extends CVCSolver with CVC4Target {
   import context.{given, _}
@@ -26,8 +25,7 @@ trait CVC4Solver extends CVCSolver with CVC4Target {
     super.interpreterOpts ++ resourceLimit.map(rlimit => s"--rlimit-per=$rlimit")
 
   // a negative limit is no limit
-  override protected def resourceLimit: Option[Long] =
-    Some(options.findOptionOrDefault(optCVC4Rlimit).toLong * 1000000L).filter(_ >= 0)
+  override protected def resourceLimit: Option[Long] = optCVC4Rlimit.resourceUnits(options)
 
   // like cvc5, cvc4 only starts spending on the assertions of a check once it runs it
   override protected def resourcesSinceLastCheck: Boolean = true

@@ -38,6 +38,9 @@ class LuckyWorkSuite extends AnyFunSuite {
     // The smallest work still allows some
     val least = Options(LuckyWork.limits(options(optZ3Rlimit(100)), 0.0))
     assert(least.findOptionOrDefault(evaluators.optMaxCalls) == 1)
-    assert(least.findOptionOrDefault(optZ3Rlimit) == 1)
+    assert(least.findOptionOrDefault(optZ3Rlimit) == 0.001)
+    // Fractions of the work scale the limits without rounding
+    val half = Options(LuckyWork.limits(options(optCVC4Rlimit(100)), 0.5))
+    assert(half.findOptionOrDefault(optCVC4Rlimit) == 0.5)
   }
 }

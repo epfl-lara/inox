@@ -42,7 +42,12 @@ class ReasonsToUnknownSuite extends AnyFunSuite {
   // Holds by induction only, so unrolling never proves it: f(x) == 0 for every x
   private val needsInduction = Not(FunctionInvocation(fID, Seq(), Seq(x)) === E(BigInt(0)))
 
-  private case class SmtSolver(name: String, available: () => Boolean, rlimit: IntOptionDef)
+  private case class SmtSolver(name: String, available: () => Boolean, rlimit: smtlib.RlimitOptionDef)
+
+  /** A resource limit, in millions of units, that the hard query exhausts quickly. A tenth of a
+    * million, as a million units of cvc4 or cvc5 can take over a minute on a loaded CI runner.
+    */
+  private val limit = 0.1
 
   /** Cancels the test when the solver isn't available, or fails it when the solver is required
     * (see [[SolverTestSuite.requiredSolvers]]).
@@ -76,7 +81,7 @@ class ReasonsToUnknownSuite extends AnyFunSuite {
   for (solver <- smtSolvers) {
     test(s"${solver.name}: exhausting the resource limit is reported") {
       requireSolver(solver.name, solver.available())
-      val (res, resourceOut, boundHit) = check(solver.name, Seq(solver.rlimit(1)), hard)
+      val (res, resourceOut, boundHit) = check(solver.name, Seq(solver.rlimit(limit)), hard)
       assert(res == Unknown)
       assert(resourceOut)
       assert(!boundHit)
@@ -84,18 +89,18 @@ class ReasonsToUnknownSuite extends AnyFunSuite {
 
     test(s"${solver.name}: answers within the resource limit aren't resource-outs") {
       requireSolver(solver.name, solver.available())
-      val (unsat, unsatOut, _) = check(solver.name, Seq(solver.rlimit(1)), x > E(BigInt(0)) && x < E(BigInt(0)))
+      val (unsat, unsatOut, _) = check(solver.name, Seq(solver.rlimit(limit)), x > E(BigInt(0)) && x < E(BigInt(0)))
       assert(unsat == Unsat)
       assert(!unsatOut)
 
-      val (sat, satOut, _) = check(solver.name, Seq(solver.rlimit(1)), x > E(BigInt(0)))
+      val (sat, satOut, _) = check(solver.name, Seq(solver.rlimit(limit)), x > E(BigInt(0)))
       assert(sat == Sat)
       assert(!satOut)
     }
 
     test(s"${solver.name}: the reason describes the last check only") {
       requireSolver(solver.name, solver.available())
-      val ctx = TestContext(Options(Seq(optSelectedSolvers(Set(solver.name)), solver.rlimit(1))))
+      val ctx = TestContext(Options(Seq(optSelectedSolvers(Set(solver.name)), solver.rlimit(limit))))
       val factory = program.getSolver(ctx).withTimeout(60.seconds)
       val s = factory.getNewSolver()
       try {

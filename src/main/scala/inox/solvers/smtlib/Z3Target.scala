@@ -19,15 +19,8 @@ import _root_.smtlib.theories._
 import utils._
 import utils.CaseSplit.*
 
-// In millions of z3 resource units
-// An Int, so that the limit in resource units can't overflow the Long it is computed in
-object optZ3Rlimit extends IntOptionDef("z3-rlimit", -1, "<N>") {
-  /** The limit in z3's resource units, which z3 takes as an unsigned 32-bit integer, if one is set. */
-  def resourceUnits(options: Options): Option[Long] = {
-    val rlimit = options.findOptionOrDefault(this).toLong * 1000000L min 0xFFFFFFFFL
-    if (rlimit >= 0) Some(rlimit) else None
-  }
-}
+// In millions of z3 resource units, which z3 takes as an unsigned 32-bit integer
+object optZ3Rlimit extends RlimitOptionDef("z3-rlimit", maxUnits = 0xFFFFFFFFL)
 
 trait Z3Target extends SMTLIBTarget with SMTLIBDebugger {
   import context.{given, _}
