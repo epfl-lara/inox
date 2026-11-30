@@ -115,8 +115,24 @@ trait FunctionTemplates { self: Templates =>
           invocations(p).map(start -> _)).distinct
       }
 
+      // A path of the body that calls the function on its own arguments doesn't terminate, so the body
+      // fails where it is taken (the call is the template's own, which isn't unfolded again)
+      val diverging: Seq[Encoded] = if (!modes.partialFunctions) Seq.empty else {
+        val blockers = bodyClauses.condVars + pathVar
+        bodySites.collect { case (b, fi) if fi == call => blockers(b) }.distinct
+      }
+
+      // Where bodies may fail, the equation of the result only holds where the body doesn't fail:
+      // a call that fails or diverges has no value, and the body with its assumptions left out
+      // needn't have one either, as when it calls the function on the same arguments
+      val self: Option[(Variable, Encoded)] =
+        if (modes.partialFunctions) Some { val v = Variable.fresh("fails", BooleanType(), true); v -> encodeSymbol(v) }
+        else None
+
       val tmplClauses: TemplateClauses = {
-        val clauses = bodyClauses + (start -> Equals(call, p))
+        val result = self.fold(Equals(call, p): Expr)((v, _) => Implies(Not(v), Equals(call, p)))
+        val clauses0 = bodyClauses + (start -> result)
+        val clauses = self.fold(clauses0)(s => clauses0.copy(exprVars = clauses0.exprVars + s))
 
         // Register the function's return as a contract typing to enable
         // induction with refinement types
@@ -155,7 +171,7 @@ trait FunctionTemplates { self: Templates =>
 
       val (contents0, str) = Template.contents(
         pathVar, arguments, tmplClauses, optCall = Some(Defined(tfd)), partial = true, source = Some((Some(call), body)),
-        definition = true)
+        definition = true, self = self.map(_._2), diverging = diverging)
       val contents = contents0.copy(clauses = contents0.clauses ++ rankClauses(tfd, contents0, bodySites))
 
       val funString : () => String = () => {

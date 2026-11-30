@@ -508,7 +508,12 @@ trait Templates
 
     /** What the template is of, when the rules are logged and it has one
       * (see [[Source]]). */
-    val source : Option[Source] = None) {
+    val source : Option[Source] = None,
+
+    /** The symbol of whether the body of a function fails, which guards the equation of its
+      * result: instantiating the body as that of a call gives it the failure literal of the call,
+      * and otherwise `false` (see [[Template.instantiate]]). */
+    val self : Option[Encoded] = None) {
 
     lazy val args = arguments.map(_._2)
 
@@ -522,7 +527,8 @@ trait Templates
         quantifications.map(_.substitute(substituter, msubst)),
         pointers.map(p => substituter(p._1) -> substituter(p._2)),
         failures.map(_.map(substituter)),
-        source.map(_.map(substituter))
+        source.map(_.map(substituter)),
+        self.map(substituter)
       )
 
     /** Instantiates the contents under `aVar`, where the arguments take the values `args`. */
@@ -553,7 +559,8 @@ trait Templates
       this.lambdas ++ lambdas,
       this.quantifications ++ quantifications,
       this.pointers ++ pointers,
-      this.failures
+      this.failures,
+      self = this.self
     )
   }
 
@@ -563,11 +570,17 @@ trait Templates
     lazy val start = contents.pathVar._2
 
     def instantiate(aVar: Encoded, args: Seq[Arg]): Clauses =
-      instantiate(contents.instantiation(aVar, args))
+      instantiate(contents.instantiation(aVar, withSelf(aVar, args, falseT)))
 
     /** Instantiates the body of a function or lambda, which fails iff `failure` holds. */
     def instantiate(aVar: Encoded, args: Seq[Arg], failure: Encoded): Clauses =
-      contents.instantiation(aVar, args).clauses(failure = Some(failure))
+      contents.instantiation(aVar, withSelf(aVar, args, failure)).clauses(failure = Some(failure))
+
+    /** The values of the symbols of the contents for `args`, where the symbol of whether the body
+      * fails is `failure`. */
+    private def withSelf(aVar: Encoded, args: Seq[Arg], failure: Encoded): Map[Encoded, Arg] =
+      (contents.args zip args).toMap + (contents.pathVar._2 -> Left(aVar)) ++
+        contents.self.map(_ -> Left(failure))
 
     protected def instantiate(instantiation: Instantiation): Clauses = instantiation.clauses()
 
@@ -666,6 +679,7 @@ trait Templates
 
     private def resultPointers(encoder: Expr => Encoded)(expr: Expr): Map[Encoded, Encoded] = {
       val pointers = expr match {
+        case Implies(_, eq: Equals) => return resultPointers(encoder)(eq)
         case Equals(v @ (_: Variable | _: FunctionInvocation | _: Application), e) => collectSelectors(e, v).toOrderedMap
         case Equals(e, v @ (_: Variable | _: FunctionInvocation | _: Application)) => collectSelectors(e, v).toOrderedMap
         case _ => OrderedMap.empty[Expr, Variable]
@@ -908,7 +922,9 @@ trait Templates
       partial: Boolean = false,
       source: Option[(Option[Expr], Expr)] = None,
       definition: Boolean = false,
-      original: Option[(Expr, Seq[(String, Expr)])] = None
+      original: Option[(Expr, Seq[(String, Expr)])] = None,
+      self: Option[Encoded] = None,
+      diverging: Seq[Encoded] = Seq.empty
     ): (TemplateContents, () => String) = {
 
       val encoding = Template.encode(
@@ -917,7 +933,7 @@ trait Templates
       val contents = TemplateContents(
         pathVar, arguments, tmplClauses.condVars, tmplClauses.exprVars, tmplClauses.condTree,
         encoding.clauses, encoding.items, tmplClauses.lambdas, tmplClauses.quantifications, encoding.pointers,
-        if (partial) Some(failures(tmplClauses.exprVars)) else None,
+        if (partial) Some(failures(tmplClauses.exprVars) ++ diverging) else None,
         // the sources are only kept when the rules are logged
         source.filter(_ => loggingRules).flatMap { (call, expr) =>
           // equal lambdas have symbols of their own, which mean the lambda that the source names
@@ -926,7 +942,8 @@ trait Templates
             ts.init.filter(_.ids._1 != ts.last.ids._1).map(t => (t.ids._1: Expr) -> (ts.last.ids._1: Expr))
           }
           templateSource(tmplClauses, symbols(pathVar, arguments, tmplClauses, substMap), call, expr, sameLambdas, definition, original)
-        }
+        },
+        self
       )
 
       (contents, encoding.stringRepr)
