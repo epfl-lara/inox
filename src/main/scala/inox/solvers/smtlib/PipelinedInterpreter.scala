@@ -244,7 +244,46 @@ class PipelinedZ3Interpreter(executable: String, args: Array[String], parserCtor
 }
 
 class PipelinedCVC4Interpreter(executable: String, args: Array[String])
-  extends CVC4Interpreter(executable, args) with PipelinedInterpreter
+  extends CVC4Interpreter(executable, args) with PipelinedInterpreter {
+
+  /** The resource units that the process spent so far (what `--rlimit-per` bounds), if it tells.
+    *
+    * cvc4 answers all its statistics (about a thousand), one per line, in an s-expression: the
+    * lines are read as text until the s-expression is closed, rather than parsed.
+    */
+  def resourceUnitsUsed(): Option[Long] = {
+    flush()
+    try {
+      in.write("(get-info :all-statistics)\n")
+      in.flush()
+      var depth = 0
+      var started = false
+      var units: Option[Long] = None
+      while (!started || depth > 0) {
+        val line = out.readLine()
+        if (line == null) throw new java.io.EOFException
+        if (units.isEmpty) {
+          units = PipelinedCVC4Interpreter.resourceUnits.findFirstMatchIn(line).map(_.group(1).toLong)
+        }
+        var inString = false
+        for (c <- line) c match {
+          case '"' => inString = !inString
+          case '(' if !inString => depth += 1; started = true
+          case ')' if !inString => depth -= 1
+          case _ =>
+        }
+      }
+      units
+    } catch {
+      // for instance once the process was killed by an interrupt
+      case _: Exception => None
+    }
+  }
+}
+
+object PipelinedCVC4Interpreter {
+  private val resourceUnits = """"smt::SmtEngine::resourceUnitsUsed" (\d+)""".r
+}
 
 class PipelinedCVC5Interpreter(executable: String, args: Array[String])
   extends CVC5Interpreter(executable, args) with PipelinedInterpreter {

@@ -8,7 +8,7 @@ import org.scalatest.funsuite.AnyFunSuite
 import scala.concurrent.duration._
 
 /** Checks why solvers answer `Unknown`: that `resourceLimitReached` is set exactly when the
-  * resource limit (`--z3-rlimit`, `--cvc5-rlimit`) was exhausted, and `unrollBoundReached` exactly
+  * resource limit (`--z3-rlimit`, `--cvc4-rlimit`, `--cvc5-rlimit`) was exhausted, and `unrollBoundReached` exactly
   * when unrolling reached `--unroll-bound`.
   */
 class ReasonsToUnknownSuite extends AnyFunSuite {
@@ -28,14 +28,16 @@ class ReasonsToUnknownSuite extends AnyFunSuite {
   private val program = InoxProgram(symbols)
   private given Symbols = symbols
 
-  private val Seq(x, y, z) = Seq("x", "y", "z").map(Variable.fresh(_, IntegerType()))
+  private val x = Variable.fresh("x", IntegerType())
 
-  // Satisfiable only by a counterexample to Fermat's last theorem for n = 3: the solvers can't
-  // decide it, so they run until they are stopped by their resource limit or a timeout.
-  private val hard = andJoin(Seq(
-    x > E(BigInt(0)), y > E(BigInt(0)), z > E(BigInt(0)),
-    x * x * x + y * y * y === z * z * z
-  ))
+  // Thirteen pigeons in twelve holes, each in a different hole: unsatisfiable, but the solvers only
+  // find so by trying the ways to place them, so they run until they are stopped by their resource
+  // limit or a timeout. (cvc4 gives up at once on nonlinear arithmetic, such as Fermat's last theorem.)
+  private val hard = {
+    val pigeons = (0 to 12).map(i => Variable.fresh(s"p$i", IntegerType()))
+    andJoin(pigeons.map(p => E(BigInt(1)) <= p && p <= E(BigInt(12))) ++
+      (for (Seq(p, q) <- pigeons.combinations(2)) yield Not(p === q)))
+  }
 
   // Holds by induction only, so unrolling never proves it: f(x) == 0 for every x
   private val needsInduction = Not(FunctionInvocation(fID, Seq(), Seq(x)) === E(BigInt(0)))
@@ -53,6 +55,7 @@ class ReasonsToUnknownSuite extends AnyFunSuite {
     SmtSolver("smt-z3", () => SolverFactory.hasZ3, smtlib.optZ3Rlimit),
     SmtSolver("nativez3", () => SolverFactory.hasNativeZ3, smtlib.optZ3Rlimit),
     SmtSolver("unrollz3", () => SolverFactory.hasNativeZ3, smtlib.optZ3Rlimit),
+    SmtSolver("smt-cvc4", () => SolverFactory.hasCVC4, smtlib.optCVC4Rlimit),
     SmtSolver("smt-cvc5", () => SolverFactory.hasCVC5, smtlib.optCVC5Rlimit)
   )
 
@@ -103,6 +106,13 @@ class ReasonsToUnknownSuite extends AnyFunSuite {
         s.pop()
 
         s.assertCnstr(x > E(BigInt(0)))
+        if (solver.name == "smt-cvc4") {
+          // cvc4 checks nothing more once it ran out of resources, until it is reset
+          assert(s.check(Simple) == Unknown)
+          assert(s.resourceLimitReached)
+          s.reset()
+          s.assertCnstr(x > E(BigInt(0)))
+        }
         assert(s.check(Simple) == Sat)
         assert(!s.resourceLimitReached)
       } finally factory.reclaim(s)

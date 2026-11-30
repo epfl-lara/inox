@@ -114,9 +114,9 @@ class OptionsSuite extends AnyFunSuite {
   }
 
   test("Resource limits are converted from millions without overflowing") {
-    import solvers.smtlib.{optZ3Rlimit, optCVC5Rlimit}
+    import solvers.smtlib.{optZ3Rlimit, optCVC4Rlimit, optCVC5Rlimit}
     // Beyond Int: rejected instead of overflowing once multiplied by a million
-    for (opt <- Seq(optZ3Rlimit, optCVC5Rlimit)) {
+    for (opt <- Seq(optZ3Rlimit, optCVC4Rlimit, optCVC5Rlimit)) {
       assert(opt.parse("2147483647").value == Int.MaxValue)
       assertThrows[FatalError](opt.parse("10000000000000"))
     }

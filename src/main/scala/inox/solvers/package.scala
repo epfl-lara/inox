@@ -34,13 +34,14 @@ package object solvers {
     if (options.findOptionOrDefault(optStringsBMP)) 0xFFFF else trees.StringLiteral.MaxCodePoint
 
   /** Whether each selected solver has a resource limit (`--z3-rlimit` for the solvers that run on z3,
-    * `--cvc5-rlimit` for smt-cvc5), so that its queries don't depend on the load of the machine. */
+    * `--cvc4-rlimit` for smt-cvc4, `--cvc5-rlimit` for smt-cvc5), so that its queries don't depend on the load of the machine. */
   def resourceLimited(options: Options): Boolean = {
-    import smtlib.{optZ3Rlimit, optCVC5Rlimit}
+    import smtlib.{optZ3Rlimit, optCVC4Rlimit, optCVC5Rlimit}
     def limited(opt: IntOptionDef) = options.findOptionOrDefault(opt) > 0
     val solvers = options.findOptionOrDefault(optSelectedSolvers)
     solvers.nonEmpty && solvers.forall { name =>
-      if (name == "smt-cvc5") limited(optCVC5Rlimit)
+      if (name == "smt-cvc4") limited(optCVC4Rlimit)
+      else if (name == "smt-cvc5") limited(optCVC5Rlimit)
       else if (name.contains("z3")) limited(optZ3Rlimit)
       else false
     }

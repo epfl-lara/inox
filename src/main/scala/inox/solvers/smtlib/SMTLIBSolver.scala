@@ -51,8 +51,8 @@ abstract class SMTLIBSolver private(override val program: Program,
   protected def clearResourceOut(): Unit = resourceOut = false
 
   /** Whether the given `(get-info :reason-unknown)` answer denotes resource
-    * exhaustion (z3 answers "max. resource limit exceeded", cvc5 answers
-    * "resourceout"). Can be refined per solver.
+    * exhaustion (z3 answers "max. resource limit exceeded", cvc4 and cvc5
+    * answer "resourceout"). Can be refined per solver.
     */
   protected def isResourceOutReason(reason: String): Boolean =
     reason.toLowerCase.contains("resource")
