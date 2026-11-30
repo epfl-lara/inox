@@ -101,6 +101,93 @@ theorem eval_andR (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) (x y : S
     rw [h.1, hb]; cases b <;> rfl
   rfl
 
+theorem eval_impR (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) (x y : SmtTerm) :
+    __smtx_model_eval M (impR x y) =
+      __smtx_model_eval_imp (__smtx_model_eval M x) (__smtx_model_eval M y) := by
+  unfold impR
+  split
+  · next h =>
+    obtain ⟨b, hb⟩ := eval_bool hty hwf h.2
+    rw [h.1, hb]; cases b <;> rfl
+  split
+  · next h =>
+    obtain ⟨b, hb⟩ := eval_bool hty hwf h.2
+    rw [h.1, hb]; cases b <;> rfl
+  split
+  · next h =>
+    obtain ⟨b, hb⟩ := eval_bool hty hwf h.2
+    rw [h.1, hb]; cases b <;> rfl
+  rfl
+
+/-- An application of a constructor has a value headed by the constructor, if it has a value. -/
+theorem eval_ctorHead (M : SmtModel) (x : SmtTerm) {s : SmtEval.native_String}
+    {d : SmtDatatypeDecl} {j : SmtEval.native_Nat} (h : ctorHead x = some (s, d, j)) :
+    __smtx_model_eval M x = .NotValue ∨
+      __smtx_apply_head_value (__smtx_model_eval M x) = .DtCons s d j := by
+  cases x
+  case DtCons =>
+    simp only [ctorHead, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl, rfl⟩ := h
+    right; simp [__smtx_model_eval, __smtx_apply_head_value]
+  case Apply f a =>
+    simp only [ctorHead] at h
+    have hf : plainHead f = true := by
+      cases f <;> simp_all [ctorHead, plainHead]
+    rw [eval_apply_plain M hf]
+    rcases eval_ctorHead M f h with h' | h'
+    · left; rw [h']; cases __smtx_model_eval M a <;> rfl
+    · generalize __smtx_model_eval M f = vf at h'
+      generalize __smtx_model_eval M a = va
+      cases va <;> cases vf <;> simp_all [__smtx_model_eval_apply, __smtx_apply_head_value]
+  all_goals simp [ctorHead] at h
+termination_by structural x
+
+theorem eval_testerR (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    (s : SmtEval.native_String) (d : SmtDatatypeDecl) (i : SmtEval.native_Nat) (x : SmtTerm) :
+    __smtx_model_eval M (testerR s d i x) = __smtx_model_eval M (.Apply (.DtTester s d i) x) := by
+  unfold testerR
+  split
+  · next s' d' j hx =>
+    split
+    · next hT =>
+      have hv := (hty.1 M x hwf hT).1
+      simp only [__smtx_model_eval, __smtx_model_eval_dt_tester, native_veq]
+      rcases eval_ctorHead M x hx with h | h
+      · rw [h] at hv; simp [__smtx_typeof_value] at hv; exact absurd hv.symm hT
+      · rw [h]
+        congr 1
+        by_cases he : SmtTerm.DtCons s' d' j = SmtTerm.DtCons s d i
+        · simp only [SmtTerm.DtCons.injEq] at he
+          obtain ⟨rfl, rfl, rfl⟩ := he
+          simp
+        · have hv' : SmtValue.DtCons s' d' j ≠ SmtValue.DtCons s d i := by
+            intro hv'
+            simp only [SmtValue.DtCons.injEq] at hv'
+            obtain ⟨rfl, rfl, rfl⟩ := hv'
+            exact he rfl
+          simp [he, hv']
+    · rfl
+  · rfl
+
+theorem eval_otherTester {M : SmtModel} {K : List (SmtTerm × Bool)} (hK : KSound M K)
+    {s : SmtEval.native_String} {d : SmtDatatypeDecl} {i : SmtEval.native_Nat} {x : SmtTerm}
+    (h : otherTester K s d i x = true) :
+    __smtx_model_eval M (.Apply (.DtTester s d i) x) = .Boolean false := by
+  obtain ⟨p, hp, hb⟩ := List.any_eq_true.mp h
+  obtain ⟨t, b⟩ := p
+  simp only [Bool.and_eq_true] at hb
+  obtain ⟨rfl, hb⟩ := hb
+  have hv := hK _ hp
+  split at hb
+  · next s' d' j x' =>
+    simp only [decide_eq_true_eq] at hb
+    obtain ⟨rfl, rfl, hj, rfl⟩ := hb
+    simp only [__smtx_model_eval, __smtx_model_eval_dt_tester, SmtValue.Boolean.injEq,
+      native_veq, decide_eq_true_eq] at hv ⊢
+    rw [hv]
+    simp [hj]
+  · cases hb
+
 /-- Reducing a term under literals that have their values keeps its value. -/
 theorem eval_red (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {K : List (SmtTerm × Bool)}
     (hK : KSound M K) (t : SmtTerm) : __smtx_model_eval M (red K t) = __smtx_model_eval M t := by
@@ -128,6 +215,10 @@ theorem eval_red (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {K : List
     simp only [red]
     apply eval_lookupOr hK
     rw [eval_andR hty hwf, eval_red hty hwf hK x, eval_red hty hwf hK y]; rfl
+  case imp x y =>
+    simp only [red]
+    apply eval_lookupOr hK
+    rw [eval_impR hty hwf, eval_red hty hwf hK x, eval_red hty hwf hK y]; rfl
   case eq x y =>
     simp only [red]
     apply eval_lookupOr hK
@@ -138,6 +229,17 @@ theorem eval_red (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {K : List
       rw [h] at hx
       simp only [__smtx_model_eval, ← hx, ← hy, eval_eq_self]
     · simp only [__smtx_model_eval, eval_red hty hwf hK x, eval_red hty hwf hK y]
+  case Apply f x =>
+    cases f
+    case DtTester s d i =>
+      simp only [red]
+      apply eval_lookupOr hK
+      split
+      · next h => exact (eval_otherTester hK h).symm
+      · exact eval_testerR hty hwf s d i x
+    all_goals
+      simp only [red]
+      exact eval_lookupOr hK rfl
   all_goals
     simp only [red]
     exact eval_lookupOr hK rfl
@@ -225,6 +327,21 @@ theorem lits_sound {M : SmtModel} (t : SmtTerm) (b : Bool)
     · exact h
     · simp only [__smtx_model_eval] at h
       exact lits_sound x (!b) (not_eq h) p hp
+  case ite c x y =>
+    simp only [lits, List.mem_cons] at hp
+    rcases hp with rfl | hp
+    · exact h
+    · by_cases hc : c = .Boolean true
+      · subst hc
+        simp only [↓reduceIte] at hp
+        simp only [__smtx_model_eval, __smtx_model_eval_ite] at h
+        exact lits_sound x b h p hp
+      · by_cases hc' : c = .Boolean false
+        · subst hc'
+          simp only [SmtTerm.Boolean.injEq, Bool.false_eq_true, ↓reduceIte] at hp
+          simp only [__smtx_model_eval, __smtx_model_eval_ite] at h
+          exact lits_sound y b h p hp
+        · simp [hc, hc'] at hp
   case lt x y =>
     simp only [lits, List.mem_cons, List.not_mem_nil, or_false] at hp
     simp only [__smtx_model_eval] at h
@@ -479,10 +596,18 @@ theorem setSplit_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
 theorem verify_base (hty : LogosTyping) {eqs : List Equation} {M : SmtModel} (hM : Good eqs M)
     (hwf : model_wf M) {K : List (SmtTerm × Bool)} (hK : KSound M K) (φ : SmtTerm)
     (hv : (decide (red K φ = SmtTerm.Boolean true) || eqInst eqs φ || mpInst eqs K φ ||
-      congEq K φ || setSplit K φ) = true) :
+      congEq K φ || setSplit K φ || clash K) = true) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
   simp only [Bool.or_eq_true, decide_eq_true_eq] at hv
-  rcases hv with (((hv | hv) | hv) | hv) | hv
+  rcases hv with ((((hv | hv) | hv) | hv) | hv) | hv
+  rotate_right
+  · exfalso
+    simp only [clash, List.any_eq_true, decide_eq_true_eq] at hv
+    obtain ⟨⟨t, b⟩, hm, ht⟩ := hv
+    have h1 := hK _ hm
+    have h2 := eval_red hty hwf (K := []) (fun _ h => by cases h) t
+    rw [ht, h1] at h2
+    cases b <;> simp [__smtx_model_eval] at h2
   rotate_right
   · exact setSplit_sound hty hwf hK hv
   · rw [← eval_red hty hwf hK, hv]; rfl

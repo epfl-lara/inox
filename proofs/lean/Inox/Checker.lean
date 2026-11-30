@@ -200,12 +200,17 @@ structure Checked where
   templateScript : List Sexp := []
   /-- the defining equation `(= call body)` of each template whose source is a function -/
   sources : List Sexp := []
+  /-- the defining equation `(= (@ l x1 … xn) body)` of each template whose source is the
+  application of a lambda `l` -/
+  lambdaSources : List Sexp := []
   /-- for each rule, in the order of `applied`, the definitions `(symbol, meaning)` of the local
   symbols of its instance (`Inox/Meanings.lean`), when it is the instance of a template -/
   defined : List (List (Sexp × Sexp)) := []
   /-- the source `t` of each instance of a template whose source is an expression `(expression t)`,
   that an `Instance` rule of kind `expression` names, with the instance's values for its symbols -/
   expressions : List Sexp := []
+  /-- the positions in `applied` of the `Instance` rules of kind `counterexample` -/
+  counterexamples : List Nat := []
 
 /-- The text of the proof of a certificate, for a CPC checker. -/
 def Checked.proof (c : Checked) : String := "\n".intercalate (c.cpc.map text) ++ "\n"
@@ -246,6 +251,8 @@ structure Rules where
   expressions : Array Sexp := #[]
   /-- the symbols that instances introduce (see `freshSymbol`), each with the instance's template -/
   byInstances : Std.HashMap String Nat := {}
+  /-- the positions in `applied` of the `Instance` rules of kind `counterexample` -/
+  counterexamples : Array Nat := #[]
 
 def Rules.introduce (state : Rules) (symbol : Sexp) (kind : String) : Check Rules :=
   match symbol with
@@ -335,6 +342,8 @@ def checkRule (clauses : Array Sexp) (templates : Array Template) (sources : Arr
       let state ← match fresh[ti]?.join with
         | some (symbol, again) => state.introduceBy (substitute values terms symbol) ti again
         | none => pure state
+      let counterexamples := if kind == "Instance" && arguments.has "counterexample" then
+        state.counterexamples.push state.applied.size else state.counterexamples
       let applied := state.applied.push (kind, instClauses)
       -- the definitions of the instance's local symbols, which nothing relies on
       let ms := match state.meanings.get? ti with
@@ -353,6 +362,7 @@ def checkRule (clauses : Array Sexp) (templates : Array Template) (sources : Arr
             state.expressions.push (testers (substitute values terms t)) else state.expressions
         | none => state.expressions
       pure { state with instances := state.instances + 1, applied := applied, expressions,
+                        counterexamples,
                         defined := state.defined.push defs,
                         meanings := state.meanings.insert ti ms }
     | none =>
@@ -399,6 +409,7 @@ def check (certificate : Sexp) : Check Checked := do
     let mut templates : Array Template := #[]
     let mut lowered : Array Lowering.Source := #[]
     let mut sources : Array Sexp := #[]
+    let mut lambdaSources : Array Sexp := #[]
     let mut expressions : Array (Option Sexp) := #[]
     let mut given : Array (List (String × Sexp) × Option Sexp) := #[]
     let mut fresh : Array (Option (Sexp × Bool)) := #[]
@@ -415,6 +426,10 @@ def check (certificate : Sexp) : Check Checked := do
         let definition := match source with
           | .definition call (_ :: _) _ => (tables.defined call [] >>= tables.lower {}).toOption
           | _ => none
+        -- the application of a lambda, which its dispatch function states
+        let applies := match source with
+          | .function (.expr (.expr [.atom "as", .atom "@", _] :: _)) _ _ => true
+          | _ => false
         match tables.lowerSource source with
         | .ok source =>
           lowered := lowered.push source
@@ -435,15 +450,20 @@ def check (certificate : Sexp) : Check Checked := do
             | .function call _ _ => some call
             | _ => none)
           -- the defining equation of a function is kept for the check of the rules on terms
-          -- (`Inox/Unfold.lean`), unless it has markers, which Logos can't read; that of a defined
-          -- function whose source names subterms of its body is also kept with the body of its
-          -- definition, when that lowers. So is an expression, which the instances of `expression`
+          -- (`Inox/Unfold.lean`), without the conjuncts of the conditions of its assumptions that
+          -- have markers, nor the assumptions that are then `true` (`strip`: the call equals the
+          -- body without them where it has a value), unless it still has markers, which Logos
+          -- can't read; that of a defined function whose source names subterms of its body is
+          -- also kept with the body of its definition, when that lowers. So is an expression, which the instances of `expression`
           -- kind state of the query (`Inox/Terms.lean`), as `Lowering.Tables.statement` states it
           match source with
           | .function call body _ =>
             for body in [body] ++ (definition.filter (· != body)).toList do
+              let body := tables.strip body
               if !tables.hasMarker call && !tables.hasMarker body then
-                sources := sources.push (testers (.expr [.atom "=", call, body]))
+                if applies then
+                  lambdaSources := lambdaSources.push (testers (.expr [.atom "=", call, body]))
+                else sources := sources.push (testers (.expr [.atom "=", call, body]))
             expressions := expressions.push none
           | _ => expressions := expressions.push (tables.statement source)
         | .error why => fail s!"the source of template {i} can't be lowered: {why}"
@@ -512,8 +532,9 @@ def check (certificate : Sexp) : Check Checked := do
       script := script, applied := state.applied.toList,
       query := queryIndices.map fun i => testers clauses[i]!,
       complete := completeIndices.map fun i => testers clauses[i]!,
-      templateScript := templateScript, sources := sources.toList, defined := defined.toList,
-      expressions := state.expressions.toList }
+      templateScript := templateScript, sources := sources.toList,
+      lambdaSources := lambdaSources.toList, defined := defined.toList,
+      expressions := state.expressions.toList, counterexamples := state.counterexamples.toList }
   | .expr (.atom "inox-certificate" :: .atom v :: _) =>
     if v != version then fail s!"the certificate has version {v}, and the checker checks version {version}"
     else fail "this is not a certificate"

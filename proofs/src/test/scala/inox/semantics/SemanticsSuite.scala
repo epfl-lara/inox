@@ -388,6 +388,40 @@ class SemanticsSuite extends AnyFunSuite {
       assert(compare(e, sp, "unit") != Outcome.Skipped)
   }
 
+  test("Values hold the type arguments of their ADTs without refinements") {
+    import dsl._
+    val (listId, nilId, consId) = (FreshIdentifier("List"), FreshIdentifier("Nil"), FreshIdentifier("Cons"))
+    val (headId, tailId) = (FreshIdentifier("head"), FreshIdentifier("tail"))
+    val List = mkSort(listId)("A") { case Seq(a) => Seq(
+      (nilId, Seq()),
+      (consId, Seq(ValDef(headId, a), ValDef(tailId, T(listId)(a)))))
+    }
+    given symbols: Symbols = NoSymbols.withSorts(Seq(List))
+    val sp = program(Map())
+    val empty = S.Env(S.Nil(), S.Nil())
+    def run(e: Expr) = Sem.eval(sp, fuel, empty, expr(e).get)
+    val y = ValDef.fresh("y", IntegerType())
+    val pos = RefinementType(y, GreaterThan(y.toVariable, IntegerLiteral(0)))
+    def nil(t: Type) = ADT(nilId, Seq(t), Seq())
+    def cons(t: Type, h: Int, tl: Expr) = ADT(consId, Seq(t), Seq(IntegerLiteral(h), tl))
+
+    // as Inox's evaluator, the semantics builds `Nil[{y > 0}]` as `Nil[Int]`
+    val ev = evaluators.RecursiveEvaluator(InoxProgram(symbols), TestContext(Options(Seq(evaluators.optMaxCalls(maxCalls)))))
+    assert(ev.eval(nil(pos)) == evaluators.EvaluationResults.Successful(nil(IntegerType())))
+    assert(run(nil(pos)) == S.Ok(value(nil(IntegerType())).get))
+    assert(run(cons(pos, 1, nil(pos))) == S.Ok(value(cons(IntegerType(), 1, nil(IntegerType()))).get))
+
+    // the values of `List[{y > 0}]` are the lists of integers whose elements are positive
+    def has(e: Expr, t: Type) = Sem.has_type(sp, empty, value(e).get, tpe(t).get)
+    val posList = T(listId)(pos)
+    assert(has(nil(IntegerType()), posList))
+    assert(has(cons(IntegerType(), 1, nil(IntegerType())), posList))
+    assert(!has(cons(IntegerType(), 0, nil(IntegerType())), posList))
+    assert(has(cons(IntegerType(), 0, nil(IntegerType())), T(listId)(IntegerType())))
+    for (e <- Seq(Equals(nil(pos), nil(IntegerType())), Equals(cons(pos, 1, nil(pos)), cons(IntegerType(), 1, nil(IntegerType())))))
+      assert(compare(e, sp, "erasure") == Outcome.Value)
+  }
+
   test("The values of a sort with an equality are compared with it") {
     import dsl._
     val (parityId, evenId, eqId, nId) = (FreshIdentifier("Parity"), FreshIdentifier("P"), FreshIdentifier("eq"), FreshIdentifier("n"))

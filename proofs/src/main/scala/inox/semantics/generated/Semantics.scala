@@ -1436,10 +1436,10 @@ object Semantics {
             case Ok(k) => ((k) match {
               case Constructor(_, s, _) => lookup_sort(ss, s) match {
                   case Ok(srt) => ((srt) match {
-                    case Sort(_, _, None(), _) => Ok(ADTV(c, resolve_all(env_types(env), tps), vs))
-                    case Sort(_, _, Some(inv), _) => call(v_P, fuel, inv, tps, env_types(env), Cons(ADTV(c, resolve_all(env_types(env), tps), vs), Nil())) match {
+                    case Sort(_, _, None(), _) => Ok(ADTV(c, erase_all(resolve_all(env_types(env), tps)), vs))
+                    case Sort(_, _, Some(inv), _) => call(v_P, fuel, inv, tps, env_types(env), Cons(ADTV(c, erase_all(resolve_all(env_types(env), tps)), vs), Nil())) match {
                         case Ok(holds) => ((holds) match {
-                          case BoolV(true) => Ok(ADTV(c, resolve_all(env_types(env), tps), vs))
+                          case BoolV(true) => Ok(ADTV(c, erase_all(resolve_all(env_types(env), tps)), vs))
                           case _ => Stuck()
                         })
                         case Stuck() => Stuck()
@@ -1483,7 +1483,7 @@ object Semantics {
         ((v_P) match {
           case Program(_, _, _, _, eq) => ((eq) match {
               case NoFunctionEquality() => Stuck()
-              case ExtensionalEquality() => Ok(closures_equal(v_P, a, b))
+              case ExtensionalEquality() => closures_equal(v_P, a, b)
             })
         })
       case SetV(_, xs) =>
@@ -3080,6 +3080,38 @@ object Semantics {
         case Cons(t, rest) => Cons(resolve(tenv, t), resolve_all(tenv, rest))
       })
 
+    def erase(t: Type): Type =
+      ((t) match {
+        case TupleType(ts) => TupleType(erase_all(ts))
+        case SetType(u) => SetType(erase(u))
+        case BagType(u) => BagType(erase(u))
+        case MapType(u, w) => MapType(erase(u), erase(w))
+        case FunctionType(ts, u) => FunctionType(erase_all(ts), erase(u))
+        case ADTType(s, ts) => ADTType(s, erase_all(ts))
+        case RefinementType(_, u, _) => erase(u)
+        case PiType(ps, u) => FunctionType(erase_params(ps), erase(u))
+        case SigmaType(ps, u) => TupleType(append_types(erase_params(ps), Cons(erase(u), Nil())))
+        case _ => t
+      })
+
+    def erase_all(ts: List[Type]): List[Type] =
+      ((ts) match {
+        case Nil() => Nil()
+        case Cons(t, rest) => Cons(erase(t), erase_all(rest))
+      })
+
+    def erase_params(ps: List[Param]): List[Type] =
+      ((ps) match {
+        case Nil() => Nil()
+        case Cons(Param(_, t), rest) => Cons(erase(t), erase_params(rest))
+      })
+
+    def append_types(ts: List[Type], us: List[Type]): List[Type] =
+      ((ts) match {
+        case Nil() => us
+        case Cons(t, rest) => Cons(t, append_types(rest, us))
+      })
+
     def lookup_interpretation(is: List[Interpretation], f: Id, tps: List[Type]): Result[Interpretation] =
       ((is) match {
         case Nil() => Stuck()
@@ -3176,7 +3208,7 @@ object Semantics {
           case ADTV(c, tps, vs) => ((v_P) match {
               case Program(_, cs, ss, _, _) => ((lookup_ctor(cs, c)) match {
                   case Ok(Constructor(_, s2, fields)) => ((lookup_sort(ss, s)) match {
-                      case Ok(Sort(_, tparams, inv, _)) => (((s == s2) && (tps == resolve_all(env_types(env), args))) && (params_have_types(v_P, Env(bind_types(tparams, args, env_types(env)), Nil()), vs, fields) && ((inv) match {
+                      case Ok(Sort(_, tparams, inv, _)) => (((s == s2) && (tps == erase_all(resolve_all(env_types(env), args)))) && (params_have_types(v_P, Env(bind_types(tparams, args, env_types(env)), Nil()), vs, fields) && ((inv) match {
                           case None() => true
                           case Some(f) => invariant_holds(v_P, f, args, env_types(env), v)
                         })))
@@ -3327,6 +3359,6 @@ object Semantics {
     def forall_result(v_P: Program, fuel: BigInt, env: Env, params: List[Param], body: Expr): Result[Value]
 
     /** `closures-equal` in the semantics, which quantifies over values: an oracle gives it. */
-    def closures_equal(v_P: Program, f: Value, g: Value): Boolean
+    def closures_equal(v_P: Program, f: Value, g: Value): Result[Boolean]
   }
 }

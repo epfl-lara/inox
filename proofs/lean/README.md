@@ -239,9 +239,11 @@ holds under the literals that `p` being true makes known, for each disjunct of
 `p`, or when `p` reduces to false under them; a term holds when it reduces to
 `true` under the known literals (`red`: a known subterm is its value, an `ite`
 whose condition reduces to a literal is its branch, Boolean operators of
-literals are reduced, and `(= x y)` is true when `x` and `y` reduce to the same
-term); and an instance of a defining equation holds. The known literals include
-those that a true disjunction with an operand that reduces to false makes
+literals are reduced, `(= x y)` is true when `x` and `y` reduce to the same
+term, and the tester of a constructor applied to a constructor is decided,
+`testerR`, as is one where the tester of another constructor of the same term
+is known true, `otherTester`); and an instance of a defining equation holds.
+The known literals include those that a true disjunction with an operand that reduces to false makes
 known, those of its other operand (`unitLits`, `kSound_unitLits`): on the
 branch of `(or b t)` where `b` is false, a query that states the disjunction
 makes `t` known. So a result defined under the guards of both branches,
@@ -334,6 +336,10 @@ accepts:
 - **Modus ponens on the defining equations** (`mpInst`, `mpInst_sound`): `q`
   when a defining equation, with the last arguments of `q` for its parameters,
   is `(=> A q)` and `A` reduces to true under the known literals.
+- **Known literals that clash** (`clash`): any fact, when a known literal
+  reduces to the other value under no literals, as the base clause
+  `(not (= 2 2))` of an expression whose let of a division is not used does.
+  No model has the values of the literals.
 - **Reflexivity**: the `Reflexivity` facts are `(=> (and g (= a b)) (eq a b))`
   for an `eq` that applies the program's equality on a type
   (`(dynLambda!2 |eqBag[BigInt]!0| a b)`). It is not valid in every model: `eq`
@@ -352,7 +358,11 @@ accepts:
   checker adds a root step for each constant that ends the disjunction of a
   fact and that neither the base clauses, the equations, the other steps nor
   the definitions mention (`unconstrained`), which the check of the steps
-  decides as for any other. The constants of the root steps are then known
+  decides as for any other. So are the typings of the fields in the unrolling
+  of a typing, `(ite (is C x) (and tp … true) true)`, and the typing constants
+  that a fact `(=> b (= tp e))` unfolds (`typingConsts`), which only the base
+  clauses and the equations must not mention. The constants of the root steps
+  are then known
   literals (`TermSteps.roots`, `roots_subset_extend`), under which the clause
   reduces to true. The clauses say nothing of the termination of the calls,
   which the theorems about the semantics take as a hypothesis (`Total`) or do
@@ -684,6 +694,13 @@ integers, fractions, Booleans, strings and unit, `ADT`, `IsConstructor`,
 (they go through the oracle and classical choice), the floating-point literals
 and rounding modes, and the string, bit-vector and floating-point operations.
 
+[`Inox/MonoAll.lean`](Inox/MonoAll.lean) proves it of every expression, in
+every program, where the oracle is sound (`eval_mono_all`, `call_mono_all`,
+`apply_mono_all`): a quantifier's result is that of its instances at the same
+fuel (`le_forall`), and the other answers of the oracle don't depend on the
+fuel. So a closure applied to values has at most one result, whatever the
+fuel (`apply_ok_unique`).
+
 **The agreement theorem** ([`Inox/Bridge.lean`](Inox/Bridge.lean)). The
 translation is for integers, Booleans, reals, bit-vectors, datatypes without
 type parameters and sets ([`Inox/Data.lean`](Inox/Data.lean)). `D : List Data`
@@ -781,10 +798,10 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 --     __smtx_model_eval M (tr D S Γ e) = trV D v
 ```
 
-The intended model is `Model.star (defs D S) (interpOf O P D S) M0 cd N`, with
-`interpOf` giving the function of `s` on `vs.map (trV D)` the value of
-`call O P n s.name [] [] vs` for some fuel `n` where it is `Ok` (unique by fuel
-monotonicity, and the same for the values with these translations, by
+The intended model is `Model.star (defs D S) (interpOf G O P D S) M0 cd N`,
+with `interpOf` giving the function of `s` on `vs.map (trV D)` the value of
+`fcall G O P n s.name [] [] vs` for some fuel `n` where it is `Ok` (unique by
+fuel monotonicity, and the same for the values with these translations, by
 `call_congr`). `callsOk_star` shows that it satisfies `CallsOk` at every fuel.
 `goodOn_star` then shows that it satisfies the defining equations (the equation
 of `s` relates the spine of its constant to `tr D S s.params body`, `EqFor`) on
@@ -792,20 +809,20 @@ the arguments where the calls give values (`okCall`), and so:
 
 ```lean
 theorem no_star_model (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
-    (hS : SigOk D S) (hPF : ProgFrag P) (hP : ProgTy D S P)
+    (hS : SigOk D S) (hP : ProgTy G D S P) (hdis : Discrete D S)
     (hAccept : accept certificate = .ok checked)
     (hr : termSteps checked = .ok r)
     (hcheck : r.check = true) (hkeeps : r.keeps = true)
-    (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor P D S s e)
-    (hfacts : FactsHoldBy (GoodOn (okCall O P D S) r.equations)
-      (GuardedUnfold (okCall O P D S) r.equations)
+    (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor G P D S s e)
+    (hfacts : FactsHoldBy (GoodOn (okCall G O P D S) r.equations)
+      (GuardedUnfold (okCall G O P D S) r.equations)
       (extend r.base r.fresh) r.facts)
     (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N)
     (hu : N.usortDom = M0.usortDom) :
-    ¬ Satisfies (Model.star (defs D S) (interpOf O P D S) M0 cd N) r.base
+    ¬ Satisfies (Model.star (defs D S) (interpOf G O P D S) M0 cd N) r.base
 ```
 
-`GuardOk (okCall O P D S)` is discharged for programs whose functions all
+`GuardOk (okCall G O P D S)` is discharged for programs whose functions all
 terminate on values of their parameter types (`guardOk_total`). For others it
 stays a hypothesis, inside `hfacts`.
 
@@ -851,23 +868,22 @@ the translation of an expression of the query that the solution makes true
 (`satisfies_star`, by `ev` and `varsOk_star`). So:
 
 ```lean
-def Solution (O : Oracle) (P : Program) (D : List Data)
+def Solution (G : Graph) (O : Oracle) (P : Program) (D : List Data)
     (Γ : List (Id × Ty)) (qs : List Expr) (vs : List Value) : Prop :=
   List.Forall₂ (HasV D) vs (Γ.map Prod.snd) ∧
     ∃ bs, bind_all (Γ.map Prod.fst) vs = .Ok bs ∧
-      ∀ q ∈ qs, ∃ n, eval O P n (Env.Env [] bs) q = .Ok (.BoolV true)
+      ∀ q ∈ qs, ∃ n, feval G O P n (Env.Env [] bs) q = .Ok (.BoolV true)
 
 theorem no_solution (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
-    (hS : SigOk D S) (hPF : ProgFrag P) (hP : ProgTy D S P)
-    (htot : Total O P D S)
+    (hS : SigOk D S) (hP : ProgTy G D S P) (htot : Total G O P D S)
     (hAccept : accept certificate = .ok checked)
     (hr : termSteps checked = .ok r)
     (hcheck : r.check = true) (hkeeps : r.keeps = true)
-    (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor P D S s e)
+    (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor G P D S s e)
     (hΓ : VarsFresh D S Γ) (hbase : BaseFor D S Γ qs r.base)
     (hfacts : FactsHoldExcept (Good r.equations) r.covered
       (extend r.base r.fresh) r.facts) :
-    ∀ vs, ¬ Solution O P D Γ qs vs
+    ∀ vs, ¬ Solution G O P D Γ qs vs
 ```
 
 `BaseFor D S Γ qs base` says that each base clause is `tr D S Γ q` for a
@@ -901,7 +917,7 @@ Inox on its operands turned signed (`BVUnsignedToSigned`), and `bvsdiv`,
 result with the terms, types the bodies and the query (`infer`, with
 `infer_sound`), and checks the names, the types and the datatypes
 (`dataCheck`), which gives `DataOk`, `ProgData`, `EqFor`, `BaseFor`, `SigOk`,
-`ProgTy`, `ProgFrag` and `VarsFresh`:
+`ProgTy` and `VarsFresh`:
 
 ```lean
 theorem no_solution_of_check (sound : LogosSound) (hO : O.Sound)
@@ -910,12 +926,15 @@ theorem no_solution_of_check (sound : LogosSound) (hO : O.Sound)
     (hr : termSteps checked = .ok r)
     (hcheck : r.check = true) (hkeeps : r.keeps = true)
     (hsrc : sourceCheck r = true)
-    (htot : Total O (programOf (dataOf r) r.equations) (dataOf r)
-      (sigsOf r.equations))
+    {extra : List FunDef} (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
+    (hU : FreeOk G (programWith (dataOf r) r.equations extra) (dataOf r)
+      (sigsR r) (freeSigs r))
+    (htot : Total G O (programWith (dataOf r) r.equations extra) (dataOf r)
+      (sigsR r))
     (hfacts : FactsHoldExcept (Good r.equations) r.covered
       (extend r.base r.fresh) r.facts) :
-    ∀ vs, ¬ Solution O (programOf (dataOf r) r.equations) (dataOf r)
-      (varsOf (sigsOf r.equations) r.query) (queryOf r.query) vs
+    ∀ vs, ¬ Solution G O (programWith (dataOf r) r.equations extra)
+      (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs
 ```
 
 The program read is the one that the certificate states, as Logos reads it: its
@@ -948,13 +967,35 @@ only. It does, and `reachedCheck` decides it:
   of the local symbols of its instance are in place (`guardedEq`);
 - the literal holds only if one of its blockers does (`Step.Only`);
 - under each blocker, with the literals that its definition and those of the
-  constants it mentions make known (`closeK`), evaluation goes through the call
+  constants it mentions make known (`closeK`), and the tester of the one
+  constructor of a term that they don't make false where they make those of
+  all the others false (`testerUnits`), evaluation goes through the call
   (`Paths.guards`): a base clause reaches it, or the body of a call that is
   already guarded, by a literal that is known, reaches it (`reachedBy`). A
   term reaches the calls of its operands that are evaluated: those of a branch
   of an `ite` whose condition is known, and those that both branches make;
 - the other facts hold without the equations (`TermSteps.covered` with none),
-  and no fresh symbol is a function of the program or a variable of the query
+  or are instances of a universal quantifier that the query assumes
+  (`Paths.instQuery`, by the theorem of Logos on its rule `instantiate`, in
+  [`Inox/Instantiate.lean`](Inox/Instantiate.lean)), maybe implied by the
+  typing of their terms, `(=> τ φ)`, as an instance of a template of Inox
+  states it (`instanceOfW`), as they are or with the definitions of the local
+  symbols of their instances in place (`substitutedE`, where the definitions as
+  terms of Eo translate to the substituted clause), or follow from the clauses
+  of the steps and the facts accepted otherwise (`entailedBy` of
+  [`Inox/Entailed.lean`](Inox/Entailed.lean)): under each value of a Boolean
+  that is the premise of an implication, the literals that the clauses make
+  known make the fact true or a clause false. A guarded definition of a
+  Boolean is true where its guard is false (`Step.Only`), which the facts may
+  use too (`guardedTrue`), which is the constant itself where its value is
+  `true`, and so may the disjunction of the testers of the
+  constructors of a term of a datatype that a tester is applied to
+  (`exhaustClauses`). The counterexample `(=> g (= c u))` of a quantifier
+  that the query negates defines its symbol `c`, a fresh-symbol step, and the
+  source expressions have `u` in its place (`cxDefs`), so that the constants of
+  its variables are variables of the query; the instance `(=> g u)` that it
+  states of a quantifier that the query assumes may be used too (`cxInst`);
+- no fresh symbol is a function of the program or a variable of the query
   (`apart`).
 
 Then a guard that holds implies that its call gives a value, by induction along
@@ -963,14 +1004,81 @@ calls and the variables agree (`Agrees`), which the intended model of a
 solution is one of:
 
 ```lean
-theorem no_solution_of_reached {O : Oracle} (sound : LogosSound) (hO : O.Sound)
-    (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked}
-    {r : TermSteps} (hAccept : accept certificate = .ok checked)
+theorem no_solution_of_reached {G : Graph} {O : Oracle} (sound : LogosSound)
+    (hO : O.Sound) (hty : LogosTyping) {certificate : Logos.Sexp}
+    {checked : Checked} {r : TermSteps}
+    (hAccept : accept certificate = .ok checked)
     (hr : termSteps checked = .ok r) (hcheck : r.check = true)
-    (hsrc : sourceCheck r = true) (hreached : reachedCheck r = true) :
-    ∀ vs, ¬ Solution O (programOf (dataOf r) r.equations) (dataOf r)
-      (varsOf (sigsOf r.equations) r.query) (queryOf r.query) vs
+    (hsrc : sourceCheck r = true) (hreached : reachedCheck r = true)
+    {extra : List FunDef} (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
+    (hU : FreeOk G (programWith (dataOf r) r.equations extra) (dataOf r)
+      (sigsR r) (freeSigs r)) :
+    ∀ vs, ¬ Solution G O (programWith (dataOf r) r.equations extra)
+      (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs
 ```
+
+The functions that the query and the equations call and that no equation
+defines (`freeSigs`) are parameters: the query has no solution whatever they
+are, bodies of their types among the functions `extra` of the program, or any
+graph `G` of their types (`FreeOk`, `GraphTy`). A graph answers the calls of
+the functions that it gives in `feval G`
+([`Inox/FEval.lean`](Inox/FEval.lean)), a copy of `eval` with that one change,
+of which `Solution` is; it gives the same value of Logos to arguments with the
+same values of Logos, and `feval` without a graph is `eval` (`feval_none`, in
+[`Inox/FMono.lean`](Inox/FMono.lean), with the fuel monotonicity of `feval`).
+`no_solution_of_reached_closed` is the theorem when there is none, in the
+program of the equations. The query may assume universal quantifiers of one
+parameter or more, of distinct names, over integers, Booleans and datatypes
+whose fields are such values ([`Inox/Quant.lean`](Inox/Quant.lean)), which its
+translation leaves out: each value of Logos of such a datatype is that of a
+value of Inox (`value_of_sort_k`), so the quantifier of Logos is true where
+that of Inox is (`ev_forall`, and `ev_foralls` for several parameters, whose
+values are pushed in turn).
+
+The program of a certificate may also refine the fields of its constructors,
+as the input's do (`programWithR`, with a refinement `(c, f, y, p)` for the
+field `f` of `c`, of type `{y | p}` of the field's type): its constructions are
+those of `programWith`, which `programWithR` is without refinements
+(`programWithR_nil`), and its quantifiers range over the values whose fields
+satisfy their refinements. `ProgData` allows such fields, and the agreement of
+a quantifier over a datatype asks for the program without them (`ProgPlain`),
+in which every value of Logos of the sort is that of a value of the type.
+`no_solution_of_reachedR` is the theorem in the program with refinements `Rf`,
+which `reachedCheckR r Rf` decides; `no_solution_of_reached` is the one for
+`Rf = []`. Where `Rf` isn't empty, the check doesn't take a quantifier that the
+query assumes to hold in Logos (`isQuant`, `QHolds`): it takes its instances
+at ground terms of values of the program only (`groundInstW`), constructors
+applied to literals and to such terms, whose values satisfy the refinements of
+their fields as a small evaluator of comparisons decides (`groundV`, `refOk`,
+`peval`), whose values are of the type of the variable
+(`groundV_has_type`), where the quantifier of Inox holds (`forall_at`).
+`no_solution_of_reachedX` adds refinements `Rr` of the results of the free
+functions (`ResultRef`: a predicate of the parameters and of the result,
+where a parameter is the value of a function of no parameters), which it
+assumes of the calls that give values (`RrOk`), and which `reachedCheckX r Rf
+Rr` decides with them: a fact `(=> g ψ)` whose `ψ` is the predicate of a call
+that evaluation goes through under `g` holds (`Paths.refined`).
+`no_solution_of_reachedT` is that theorem for values of the variables of the
+query of their types in the program with the refinements, and `reachedCheckT`
+also takes the instances of a quantifier that the query assumes at a variable
+of the query of its type. `no_solution_of_reachedA` also assumes refinements
+`Ra` of the results of the calls of a function where an argument is the result
+of a call of another one whose first argument is a variable of the query
+(`AppRef`, `RaOk`), which `reachedCheckU` decides with them (`Paths.refinedA`).
+It also assumes that the equations `Ls` of the applications of lambdas, read
+from their dispatch functions, are those of their bodies at the lambdas, which
+are variables of the query, where the dispatch function is a function of the
+certificate up to the names of its parameters, which are distinct and named
+after no function (`LamBody`), and `reachedCheckU` then takes the instances of
+these equations at the applications that evaluation goes through under their
+guards (`Paths.lamEq`). The checker reads these equations apart
+from those of the functions (`lambdaSources`, `lambdaEquations`), and the
+representative of a lambda is a constant that it defines (`defineGuardedR`).
+`no_solution_of_reachedTr` is that theorem where the facts that the check
+doesn't cover are trusted: it assumes that they hold, given the facts before
+them, in every model that agrees with the evaluation of a solution and in
+which the fresh symbols are only what they define (`TrustedFacts`), which
+holds where the check covers every fact (`trustedFacts_of_all`).
 
 Nothing is assumed of the calls of the program, and `r.keeps` is not needed.
 The checks hold of the two certificates above, and of the certificate of a
@@ -995,13 +1103,11 @@ cd proofs/lean/verification && lake build inox-solution
 ```
 
 The first build compiles the modules that the executable imports, those of
-Mathlib too, which takes a quarter of an hour. Of the 36 certificates of the
-corpus, the checks hold of 7: the 3 of `error-is-infeasible.smt3`, one of
-`empty-function-codomains.smt3`, that of `size-negative.smt3`, whose function
-is over lists, and those of `bitvector-division-by-zero-is-total.smt3` and
-`real-division-by-zero-is-infeasible.smt3`. 25 are outside the fragment, 2
-have facts that are not covered, and 2 have a proof with a constant array,
-which Logos doesn't read.
+Mathlib too, which takes a quarter of an hour. Of the 72 certificates of the
+corpus, the checks hold of 54. Most of the others have first-class functions,
+which the fragment doesn't have: free variables of function types, lambdas,
+and the functions that Inox lifts out of them, which have no equation. 2 have
+a proof with a constant array, which Logos doesn't read.
 
 **Assumptions.** A body with assumptions is read with them: Logos doesn't read
 `(assume c b)` in a term, so the equation that the clauses instantiate is
@@ -1043,7 +1149,11 @@ assumptions inside them, for the base clauses, and once with them marked, for
 `r.query`, which `sourceCheck` checks the base clauses to be the translations
 of. `reachedCovered` accepts the clause of an assumption, of a divisor or of an
 error that the evaluation of an expression of the query goes through
-(`Paths.assumedQuery`), since a solution gives the query a value. The checks
+(`Paths.assumedQuery`), since a solution gives the query a value. The
+conditions of the assumptions around an expression of the query and its
+conjuncts hold where it is true (`condsE`, `cond_eval`), so those without
+assumptions or binders that mention no fresh symbol are base clauses too
+(`condTerms`, `BaseFor`), and the calls in them are reached. The checks
 hold of the certificates of queries that divide by zero, that reach an error,
 and that assume what doesn't hold. An assumption whose condition still has a
 marker, such as the typing of a free variable of a type that is not a sort of
@@ -1063,7 +1173,7 @@ body with many nested assumptions is read slowly.
   the oracle of `Forall` and `UninterpretedCall` agrees with the semantics
   (unused on the fragment but required by `call`).
 - For `no_solution` and `no_star_model`, the shape of the program
-  (`ProgFrag P`, `ProgTy D S P`, `SigOk D S`) and that the equations and the
+  (`ProgTy G D S P`, `SigOk D S`) and that the equations and the
   base clauses of the certificate are the translations of its bodies and of the
   query (`EqFor`, `BaseFor`). `sourceCheck` decides them for the program and
   the query read from the certificate, so `no_solution_of_check` has
@@ -1255,12 +1365,14 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   certificate records of the simplification of each constraint, for the rules
   `logic` (three-valued propositional reasoning over the atoms of the subterm
   that a step rewrites, under the facts of the path to it, once the variables
-  of its lets are their values), `select` (the selection of a field of a
+  of its lets are their values, and where a quantifier of a double negation
+  is one of what it negates), `select` (the selection of a field of a
   construction is the argument of the field), `bind` (a let of a subterm that
   the term always evaluates, to a variable that it doesn't mention), `expand`
   (a variable is the value of its let), `arith` (a product with a factor `0` is
   `0`, a sum with an operand `0` is the other, and an equality of an expression
-  of a primitive type, or a variable of a datatype, with itself is `true`),
+  of a primitive type, or a variable of a datatype whose fields have no
+  function values, with itself is `true`),
   `evaluate` (a ground term of literals, arithmetic, comparisons, conditionals
   and concatenations of strings is its value, and two lambdas of an integer
   are different where their bodies are different values at an integer, and
@@ -1272,6 +1384,10 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   of a ground body, is the body), also in the bodies of quantifiers, and proves
   that what the steps rewrite a constraint into refines it: wherever the
   constraint has a value, what it becomes has the same (`stepsApply_refines`).
+  In the body of a lambda that is compared, where only `logic` and `select`
+  steps are taken, a step must keep the result of what it rewrites, whether a
+  value, stuck or out of fuel (`equivCheck`, four-valued, and
+  `rewriteAt_equiv`), since comparing a function that diverges diverges.
   [`Closures.lean`](Inox/Closures.lean) checks the steps that keep the values
   up to closures with the same results: a call with literal arguments to a
   construction of lambdas is that construction where the parameters of the
@@ -1280,9 +1396,11 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   closure is in a set of closures where it is equal to one of them, a tester
   of a construction is a literal, and a conditional on a literal is its
   branch, through comparisons, negations, selectors, testers, applications,
-  memberships, insertions, conditionals and lets, and, where functions
-  aren't compared, the values of lets and the bodies of lambdas, where a
-  variable bound to a lambda of a ground body is that lambda. It proves that
+  memberships, insertions, conditionals, lets, implications, assumptions,
+  conjunctions, disjunctions, the bodies of quantifiers and the fields of
+  constructions of sorts without invariants, and, where functions aren't
+  compared, the values of lets and the bodies of lambdas, where a variable
+  bound to a lambda of a ground body is that lambda. It proves that
   the equality compares such values alike (`ext_same`), where the sorts have
   no equalities of their own, that a term that reads closures only through
   these operands has related values where they are related (`fl_ext`), so
@@ -1292,35 +1410,202 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   what Logos reads of its lowering, whose symbols have other names, whose
   errors are assumptions that fail and whose sums and products of two integers
   end in `+ 0` and `* 1`, and proves that where the expression evaluates to a
-  value, so does what it is lowered to (`lowers_eval`). `no_input_solution`
-  says that where `no_solution_of_reached` holds and the constraints after
-  their steps and the functions of the input are lowered to the query and the
-  program that Logos reads (`linkCheck`), no values of the variables of the
-  input, of their types, make all its constraints evaluate to `true` in its
-  program. It covers first-order inputs, with type parameters, over
-  integers, booleans, reals and datatypes, whose constructors, testers and
-  selectors have other names in the reading of Logos, and whose fields of
-  integers are known to be integers, with lets, which the lowering inlines or
-  drops, where each step of a constraint is of these rules, and variables of
-  datatypes, which the steps remove or which are of datatypes of Logos. A
-  construction of a sort with an
-  invariant is lowered to the assumption of the invariant of its arguments
-  (`instInv`), where the body of the invariant doesn't depend on the fuel or
-  the types, and a variable of a signed bit-vector to the signed view of the
-  unsigned variable of Logos. On the corpus, it holds of the 3 certificates
-  of `error-is-infeasible`, the 1st, 2nd, 3rd and 5th of
-  `lets-and-assumptions-around-partial-terms`, the first 5 of
-  `ground-terms-that-evaluate`, the first 3 of
-  `arithmetic-over-partial-operands`, the 1st, 3rd and 4th of
+  value, so does what it is lowered to with as much fuel or more
+  (`lowers_eval`). `no_input_solution` says that where `no_solution_of_reached`
+  holds and the constraints after their steps and the functions of the input
+  are lowered to the query and the program that Logos reads (`linkCheck`), no
+  values of the variables of the input, of their types, make all its
+  constraints evaluate to `true` in its program, where a value that isn't a
+  function is of its type when Inox gives it that type (`has_type`), so that
+  the values of datatypes satisfy their invariants, and a function value is of
+  its type when its applications to values of the types of its parameters have
+  values of the type of its result, without refinements, and, where the
+  arguments are of the types of the parameters as Inox types them, refinements
+  included, the results are of the type of the result as Inox types them,
+  refinements included, those nested in it too, with the parameters of a
+  dependent type bound to the arguments (`FunTyped`), whatever the
+  interpretations of the uninterpreted functions in the program, which the
+  proof doesn't depend on (`no_input_solution_at`), where the interpretations
+  are function values of the types of the functions, at their type arguments,
+  as the variables of function values are (`InterpsTyped`).
+  It covers inputs, with
+  type parameters, over integers, booleans, reals and datatypes, whose
+  constructors, testers and selectors have other names in the reading of Logos,
+  and whose fields of integers are known to be integers, with lets, which the
+  lowering inlines or drops, and universal quantifiers over integers, booleans
+  and datatypes, where each step of a constraint is of these rules, and
+  variables of datatypes, which the steps remove or which are of datatypes of
+  Logos. A
+  construction of a sort with an invariant is lowered to the assumption of the
+  invariant of its arguments (`instInv`), where the body of the invariant
+  doesn't depend on the fuel or the types, and a variable of a signed
+  bit-vector to the signed view of the unsigned variable of Logos. A constraint
+  that the query assumes is lowered to the assumption of what it is lowered to
+  (`holdsCheck`), the query may assume boolean variables of its own (`litOk`),
+  and the functions that it calls and that no equation defines have the bodies
+  that those of the input are lowered to (`freeBodies`), which the theorem of
+  `no_solution_of_reached` allows. A variable of function values of integers
+  and values of datatypes to integers or booleans is lowered to an integer, its
+  code, and its applications to calls of the function of Logos of its type with
+  the code and the arguments (`Lowers.app`), which no equation defines: the
+  theorem of `no_solution_of_reached` is that of the graph whose function of
+  the code of a variable is the application of its value to the values of the
+  input that are lowered to the arguments (`appGraph`), which are unique where
+  distinct constructors are lowered to distinct ones (`vr_unique`), as values
+  of the datatypes of Logos that are the same SMT values are (`trV_inj_plain`).
+  A field of function values of a datatype is lowered to a field of integers,
+  the codes of its values (`lowerV`, `fieldsMatch`), and the applications of
+  its selections to calls of the function of Logos of its type
+  (`Link.fieldKind`), whose results of datatypes are stuck where they are not
+  of the graph (`resDfltR`). A variable of such a datatype is one whose
+  function values in fields are of the types of their fields
+  (`InputSolution`, `FieldFns`, `Link.fnSort`).
+  A curried variable of function values of integers and booleans to function
+  values of integers and booleans to integers or booleans (`isCurried`) is
+  lowered as the others are, where the results of its applications are the
+  codes of the function values that they are (`Link.resCode`), whose
+  applications call the function of Logos that `ψr` matches with the variable
+  (`rappCheck`). The function of Logos of the applications of the variable is
+  stuck where the application has no value (`resDfltR`), so that where its
+  calls have values, they are applications of the variable, whose results are
+  function values whose applications have values of the type of their results
+  (`FunInner`), as Inox types them. Where its results of results are refined
+  integers, the query may assume the refinement of the results of the calls of
+  the function of `ψr` at the codes of the results of the calls of the function
+  of the variable (`Link.appRefs`), which holds where the value of the variable
+  is of its type (`raOk_link`).
+  An uninterpreted function of the input without type parameters that no
+  definition calls is read as such a variable, whose calls are its
+  applications (`unintApps`), so that the solutions are of all its function
+  values, its interpretations among them; the others are called in the
+  program, of any interpretations, one per type instance. A call of one
+  without type parameters is lowered to the application of the code of its
+  interpretation, which a function of Logos of no parameters gives
+  (`Lowers.unint`, `unintsCheck`), so that its interpretation is a function
+  value of its type without refinements (`InputRead.fvTy`). A function of
+  the input with type parameters whose body calls such a function with type
+  arguments is lowered at the one instance of the function of Logos that it
+  is matched with (`Link.θs`, `LSig.finst`), where its type parameters have
+  the types of the instance (`LSig.scope`, `TyOk`), its calls with type
+  arguments of those types (`TysAt`), and a call of an uninterpreted
+  function with type arguments of the types of its one instance is lowered
+  to the application of the code of its interpretation at that instance
+  (`Lowers.unintT`), whose interpretations are of their types at their type
+  arguments (`tyAt`). Boolean arguments of these applications are of the
+  kind of the Booleans (`LK.bool`). Where that type
+  is a dependent type of integers to integers whose result is refined by
+  comparisons, the refinement of the results of the calls of the function of
+  Logos of its applications, with its code, is assumed (`Link.resultRefs`),
+  which holds since the interpretation is of that type (`rrOk_link`).
+  A call of an uninterpreted function without type parameters whose result is
+  refined, of a dependent type of integers and Booleans, may also be lowered
+  under the assumption of the refinement, where its parameters are the lowered
+  arguments and its result is the lowered call (`Lowers.unintRef`,
+  `Link.refsOf`), which holds since the interpretation is of that type
+  (`ref_holds`). The refinement is lowered with the functions whose bodies
+  assume none (`LSig.base`, `Link.rfreeOf`, `base_sound`). The fuel that what
+  an expression is lowered to needs is bounded per expression, uniformly in the
+  values where no refinement is assumed, which the lowering of universal
+  quantifiers needs, so these are lowered only where none is, and the input is
+  first checked without assuming any (`linkCheck`).
+  A variable of a sort whose constructors are all lowered, and whose fields
+  are integers and values of such sorts, is of the kind of the values of the
+  sort (`Link.dataSorts`, `has_data_of_ofTy`), so that its selections are
+  lowered, and a conjunction is lowered to one whose conjuncts are those that
+  it holds through (`conjs`, `alignBy`). A let whose variable its body doesn't
+  mention is lowered to the conjunction of the equality of what its value is
+  lowered to with itself, which holds where the value is an integer or a
+  primitive value, and of what its body is lowered to.
+  Their results may be refined, by their parameters where those are named, as
+  Inox's dependent types of function values do: the solutions are of these
+  types (`funTys`), which are lowered without their refinements (`plainTy`).
+  A call of a
+  function of the input may be lowered to its body, where its parameters are
+  its arguments, variables or integers (`Lowers.inline`), the bound variable
+  of a quantifier may be renamed, a constraint that holds through a
+  conditional is lowered to the conditional of what its branches are lowered
+  to, and the selection of a component of a tuple that is constructed to the
+  component (`Lowers.tupleSel`). The query may assume the invariant of a field
+  of a variable of a datatype with one constructor, as Inox assumes it of the
+  values of the datatype (`typings`), which holds of the values that Inox gives
+  their types (`typing_holds`), with enough fuel. A constraint that is the
+  negation of a quantifier over integers and booleans is lowered to the
+  negation of what its body is lowered to, where variables of the query
+  witness its parameters (`falseCheck`), whose values are values of the
+  parameters that make its body false (`witness`, `false_sound`), and
+  negations of comparisons and conjunctions are lowered to the opposite
+  comparisons and to disjunctions, and implications to disjunctions. A
+  constraint that is a quantifier is lowered, where it holds, to a quantifier
+  over several parameters, whose values are those of the quantifiers of the
+  constraint and of its conclusions (`trueCheck`, `true_sound`). A parameter
+  of a datatype of the input is the value that the value of the query is
+  lowered from (`upV`), which Inox gives the type of the parameter where Logos
+  gives the value its type, as the fields of the datatype of Logos are of the
+  types of those of the input, refinements included (`up_typed`). The datatype
+  of the input may have type parameters, of type arguments of integers,
+  Booleans, their refinements and such datatypes (`argTys`): the fields are
+  then checked in an environment of the type arguments, in which they resolve
+  to the fields where the type parameters are the type arguments
+  (`resolve_inst`). The program that the input is lowered to refines the fields
+  of Logos as the input refines the fields that they are lowered from
+  (`Link.refinements`, `linkProgram`), so the theorem on the terms that it
+  takes is `no_solution_of_reachedT`, for values of the variables of the query
+  of their types in that program, which the values that the input's are
+  lowered to are (`lower_typed`, where a refinement of a field may come from the
+  type arguments, `refPos`, `typedCheck`). A value of such a datatype holds its type
+  arguments without their refinements, as Inox's evaluator builds it, so the
+  values of `List[{y > 0}]` and of `List[Int]` are of the same type arguments
+  (`OfTy.adt`), and the kinds of the constructors are those of their fields at
+  the type arguments of the instance that is matched (`Link.instTargs`,
+  `Link.instFields`), so that the parameters of function values may be of such
+  instances (`plainSort`, `plainField`), and a variable of a refined instance
+  is of the kind of the values of its sort (`PlainFieldE`, `erase_erase`).
+  `no_input_solution_of_false` says that the input has no solution, without the
+  certificate, where a constraint is, after the steps of its simplification
+  that hold, one that never evaluates to `true` (`never`), as the negation of a
+  disjunction of `true`. `no_input_solution_tr` is `no_input_solution` where
+  the facts that the check doesn't cover are trusted, in the graph of the
+  function values of the input (`InputTrusted`), and `inox-solution --input`
+  says how many facts it trusts, by the kinds of their rules.
+  `no_input_solution_lowered` ([`Trusted.lean`](Inox/Trusted.lean)) also
+  trusts the lowering, where the input is read and the certificate is in the
+  fragment but the check doesn't match them (`LowerTrusted`): a solution of the
+  input gives one of the query, in a graph of the functions that no equation
+  defines, in which the facts that the check doesn't cover hold. On the corpus
+  these two cover 5 more certificates, 64 of 72 in all; the others are outside
+  the fragment, or Logos doesn't read them, or the input has sorts that aren't
+  read.
+  `no_input_solution_lamNe`
+  ([`LamInput.lean`](Inox/LamInput.lean)) says that an input whose only
+  constraint is that two lambdas of an integer differ, whose bodies are linear
+  in it (`lin`), has no solution where its query is lowered to the inequality
+  of integer constants of the lambdas and to whether the applications of their
+  dispatch function differ at a point, and the equations of the dispatch
+  function are the same linear functions (`lamNeCheck`): a solution of the
+  input gives a point where the lambdas differ, so a solution of the query in
+  the graph that answers the dispatch function with the bodies of the lambdas,
+  and the functions of failures with `false`, which `no_solution_of_reachedA`
+  excludes. On the corpus, these theorems hold of the 3 certificates of
+  `error-is-infeasible`, the 5 of `lets-and-assumptions-around-partial-terms`,
+  the 5 of `ground-terms-that-evaluate`, the 4 of
+  `arithmetic-over-partial-operands`, the 4 of
   `selections-of-constructions-with-partial-fields`, the first of
-  `real-division-by-zero-is-infeasible` and the 1st and 3rd of
+  `real-division-by-zero-is-infeasible` and the 3 of
   `constructions-under-invariants`, that of
   `bitvector-division-by-zero-is-total`, the first of
-  `empty-function-codomains`, the first of
-  `quantifiers-in-connectives-over-partial-bodies`, that of `size-negative`
-  the 2nd, 3rd and 6th of `lambdas-with-partial-bodies-extensional`, the 4
-  of `functions-in-sets-and-fields-extensional` and the regression
-  certificate of `LambdaPointers-Issue115`, as `inox-solution --input` says.
+  `empty-function-codomains`, that of `empty-type-parameter`, that of
+  `unification`, the 2 of
+  `cache-tree-inside-and-outside-of-a-quantifier-domain`, the 5 of
+  `quantifiers-in-connectives-over-partial-bodies`, that of `size-negative`,
+  the first of `none-comparisons-with-constructors-without-functions`, the 2nd,
+  3rd, 4th and 6th of `lambdas-with-partial-bodies-extensional`, the 4 of
+  `functions-in-sets-and-fields-extensional`, that of `dependent-not-lucky`,
+  that of `refined-result-of-a-curried-function` and the regression
+  certificates of `LambdaPointers-Issue115`, `FunctionMatchers`,
+  `SchedulerMulti`, the second of `Lambdas3` and the third of `STLCTerms`, and
+  the first 2 of `propositional-bound-quantifier`, the 3 unsatisfiable ones of
+  `cache-inductive-adt-inside-and-outside-of-a-quantifier-domain`, and that of
+  `in-recursive-function-3`, 59 in all, as `inox-solution --input` says.
   The encoders aren't in this theorem yet.
 - **The link between the proof and the script.** The checker checks that each
   assumption of the proof is the text of an assert of the script, up to how

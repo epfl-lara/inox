@@ -2,6 +2,7 @@
 import Inox.Data
 import Inox.Bits
 import Inox.Relative
+import Inox.FMono
 import Cpc.Proofs.TypePreservation.Helpers
 
 /-!
@@ -10,18 +11,21 @@ import Cpc.Proofs.TypePreservation.Helpers
 The semantics of Inox is `eval` and `call` of `proofs/semantics/Inox/Semantics.lean`, generated
 from `semantics.md`. This module ties it to the models that the certificate checker is about, for
 the first-order expressions over integers, Booleans, reals, bit-vectors, datatypes and sets
-(`HasTy`):
+(`HasTy`). It is about `feval G` (`Inox/FEval.lean`), where a graph `G` answers the calls of the
+functions that it gives, and which is `eval` without a graph (`feval_none`). A function of `S` has
+a body of its type, or a graph of its type that gives the same value of Logos to arguments with
+the same values of Logos (`ProgTy`, `GraphTy`):
 
 - `tr D S Γ e` is the term of Logos of an expression, and `trV` the value of a value;
-- `ev`, the agreement theorem: where `eval` gives a value, the term evaluates to it in each model
-  whose function constants agree with `call` (`CallsOk`) and whose variable constants agree with
+- `ev`, the agreement theorem: where `feval` gives a value, the term evaluates to it in each model
+  whose function constants agree with `fcall` (`CallsOk`) and whose variable constants agree with
   the environment (`VarsOk`);
 - the intended model is `Model.star` with the calls as the interpretation of the functions
-  (`interpOf`, well defined by fuel monotonicity, `Inox/Mono.lean`, and because the calls to
-  values that are the same values of Logos give the same value of Logos, `call_congr`). It agrees
-  with `call` at every fuel (`callsOk_star`), and satisfies the defining equations on the arguments where the
-  calls give values (`goodOn_star`, for the equations that are the translations of the bodies,
-  `EqFor`);
+  (`interpOf`, well defined by fuel monotonicity, `Inox/FMono.lean`, and because the calls to
+  values that are the same values of Logos give the same value of Logos, `call_congr`). It
+  agrees with `fcall` at every fuel (`callsOk_star`), and satisfies the defining equations on the
+  arguments where the calls give values (`goodOn_star`, for the equations that are the
+  translations of the bodies, `EqFor`);
 - `no_star_model`: an accepted certificate whose equations are those of the program excludes the
   intended model, by `no_good_model_of_unfold_on` (`Inox/Relative.lean`), whose hypothesis on the
   facts stays. `guardOk_total` discharges its guard obligation for the programs whose calls all
@@ -40,6 +44,7 @@ open Inox.Fresh
 open Inox.Extend
 open Inox.Model
 open Inox.Semantics
+open Inox.FMono
 
 theorem fragTy_wf_arrow : ∀ {ps : List (native_String × SmtType)} {R : SmtType},
     (∀ p ∈ ps, __smtx_type_wf_component p.2 = true) → __smtx_type_wf R = true →
@@ -286,15 +291,52 @@ theorem HasTy.fragTy {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e :
   | setAdd _ _ ih _ | setUnion _ _ ih _ | setInter _ _ ih _ | setDiff _ _ ih _ => exact ih
   | _ => trivial
 
-/-- The program `P` has the functions of `S`, of bodies of their types, with no type parameters. -/
-def ProgTy (D : List Data) (S : List Sig) : Program → Prop
-  | .Program fs cs ss is eq => (∀ s ∈ S, ∃ body, lookup_fun fs s.name =
-      .Ok (.FunDef s.name [] (s.params.map Prod.fst) body) ∧ HasTy D S s.params body s.ret) ∧
-    ProgData D (.Program fs cs ss is eq)
+/-- The body of `s` in `P` is `body`, and the graph `G` doesn't answer its calls. -/
+def HasBody (G : Graph) (P : Program) (s : Sig) (body : Expr) : Prop :=
+  G s.name = none ∧ match P with
+  | .Program fs _ _ _ _ =>
+    lookup_fun fs s.name = .Ok (.FunDef s.name [] (s.params.map Prod.fst) body)
 
-theorem ProgTy.data {D : List Data} {S : List Sig} {P : Program} (h : ProgTy D S P) :
-    ProgData D P := by
-  cases P; exact h.2
+/-- The graph `G` answers the calls of `s` to values of the types of its parameters by values of
+its type, the same SMT value for arguments with the same SMT values. -/
+def GraphTy (G : Graph) (D : List Data) (s : Sig) : Prop :=
+  ∃ g, G s.name = some g ∧ ∀ vs v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
+    g vs = .Ok v → HasV D v s.ret ∧ ∀ vs' v', List.Forall₂ (HasV D) vs' (s.params.map Prod.snd) →
+      vs.map (trV D) = vs'.map (trV D) → g vs' = .Ok v' → trV D v = trV D v'
+
+/-- Each function of `S` has a body of its type in `P`, with no type parameters, or the graph `G`
+answers its calls with values of its type. -/
+def ProgTy (G : Graph) (D : List Data) (S : List Sig) (P : Program) : Prop :=
+  (∀ s ∈ S, (∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s) ∧
+    ProgData D P
+
+theorem ProgTy.data {G : Graph} {D : List Data} {S : List Sig} {P : Program}
+    (h : ProgTy G D S P) : ProgData D P := h.2
+
+section Calls
+variable {G : Graph} {O : Oracle} {P : Program} {n : Int}
+
+theorem fcall_zero (hn : n ≤ 0) (f tps tenv vs) : fcall G O P n f tps tenv vs = .OutOfFuel := by
+  rw [fcall, dite_eq_left_of_eq_true (eq_true hn)]
+
+theorem fcall_graph {f : Id} {g : List Value → Result Value} (h : G f = some g) (hn : ¬n ≤ 0)
+    (tps tenv vs) : fcall G O P n f tps tenv vs = g vs := by
+  rw [fcall, dite_eq_right_of_eq_false (eq_false hn), h]
+
+theorem fcall_body {s : Sig} {body : Expr} (h : HasBody G P s body) (hn : ¬n ≤ 0)
+    (tps tenv vs) : fcall G O P n s.name tps tenv vs =
+      match bind_all (s.params.map Prod.fst) vs with
+      | .Ok bs => feval G O P (n - 1) (Env.Env (bind_types [] tps tenv) bs) body
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel := by
+  obtain ⟨hG, hl⟩ := h
+  cases P with
+  | Program fs _ _ _ _ =>
+  dsimp only at hl
+  rw [fcall, dite_eq_right_of_eq_false (eq_false hn), hG]
+  simp only [hl]; rfl
+
+end Calls
 
 /-! ## The translation -/
 
@@ -513,9 +555,26 @@ theorem lit_typeof (k : Int) : __smtx_typeof (lit k) = .Int := by
 theorem lit_eval (M : SmtModel) (k : Int) : __smtx_model_eval M (lit k) = .Numeral k := by
   unfold lit; split <;> simp [__smtx_model_eval, __smtx_model_eval_uneg, native_zneg]
 
+/-- The variables and types of the parameters of a quantifier. -/
+def paramPairs : List Param → List (Id × Ty)
+  | [] => []
+  | .Param x T :: ps => (x, T) :: paramPairs ps
+
+/-- The term `t` under an existential quantifier of each of the variables `ks`, the first
+outermost. -/
+def exs : List (native_String × SmtType) → SmtTerm → SmtTerm
+  | [], t => t
+  | (s, T) :: ks, t => .exists s T (exs ks t)
+
+/-- The substitution of the bound variables `ks` for the constants of the same names and sorts. -/
+def boundSubst (ks : List (native_String × SmtType)) : List (native_String × SmtType × SmtTerm) :=
+  ks.map fun k => (k.1, k.2, .Var k.1 k.2)
+
 mutual
 /-- The term of the expression `e` of the fragment: a variable is the constant named after it, of
-the sort of its type, and a call the application of the constant named after the function. -/
+the sort of its type, a call the application of the constant named after the function, and a
+universal quantifier the negation of the existential quantifier of the negation of its body, whose
+constants of its parameters are the bound variables. -/
 def tr (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → SmtTerm
   | .Variable x =>
     match Γ.lookup x with
@@ -614,6 +673,9 @@ def tr (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → SmtTerm
   | .SetUnion s u => .set_union (tr D S Γ s) (tr D S Γ u)
   | .SetIntersection s u => .set_inter (tr D S Γ s) (tr D S Γ u)
   | .SetDifference s u => .set_minus (tr D S Γ s) (tr D S Γ u)
+  | .Forall ps b =>
+    .not (exs (ptys D (paramPairs ps)) (.not (substSmt (boundSubst (ptys D (paramPairs ps)))
+      (tr D S (paramPairs ps ++ Γ) b))))
   | _ => .Boolean false
 
 def trs (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List Expr → List SmtTerm
@@ -870,20 +932,20 @@ macro "ok_split " h:ident : tactic =>
   `(tactic| (split at $h:ident <;> try contradiction))
 
 section Eval
-variable {O : Oracle} {P : Program} {n : Int}
+variable {G : Graph} {O : Oracle} {P : Program} {n : Int}
 
-theorem eval_bool_ok {env : Env} {e : Expr} {b : Bool} (h : eval_bool O P n env e = .Ok b) :
-    eval O P n env e = .Ok (.BoolV b) := by
-  rw [Semantics.eval_bool] at h
+theorem eval_bool_ok {env : Env} {e : Expr} {b : Bool} (h : feval_bool G O P n env e = .Ok b) :
+    feval G O P n env e = .Ok (.BoolV b) := by
+  rw [Semantics.feval_bool] at h
   ok_split h
   rename_i v hv
   split at h
   · cases h; exact hv
   · contradiction
 
-theorem eval_set_ok {env : Env} {e : Expr} {v : Value} (h : eval_set O P n env e = .Ok v) :
-    eval O P n env e = .Ok v := by
-  rw [Semantics.eval_set] at h
+theorem eval_set_ok {env : Env} {e : Expr} {v : Value} (h : feval_set G O P n env e = .Ok v) :
+    feval G O P n env e = .Ok v := by
+  rw [Semantics.feval_set] at h
   ok_split h
   rename_i w hw
   split at h
@@ -935,7 +997,7 @@ theorem eval_spine (M : SmtModel) : ∀ (f : SmtTerm) (ts : List SmtTerm), plain
     rw [eval_spine M (.Apply f t) ts rfl, eval_apply_plain M h t]
 
 section Agree
-variable (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
+variable (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
 
 /-- The variables of `Γ` have values of their types in `env`. -/
 def EnvTy (Γ : List (Id × Ty)) (env : Env) : Prop :=
@@ -950,35 +1012,35 @@ def VarsOk (Γ : List (Id × Ty)) (env : Env) (M : SmtModel) : Prop :=
 their types. -/
 def CallTy (n : Int) : Prop :=
   ∀ s ∈ S, ∀ tenv vs v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
-    call O P n s.name [] tenv vs = .Ok v → HasV D v s.ret
+    fcall G O P n s.name [] tenv vs = .Ok v → HasV D v s.ret
 
 /-- The calls with `n` fuel of the functions of `S` agree with the constants of the functions in
 `M`. -/
 def CallsOk (n : Int) (M : SmtModel) : Prop :=
   ∀ s ∈ S, ∀ tenv vs v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
-    call O P n s.name [] tenv vs = .Ok v →
+    fcall G O P n s.name [] tenv vs = .Ok v →
     applyAll M (__smtx_model_eval M (.UConst (nm s.name) (s.toDef D).ty)) (vs.map (trV D)) = trV D v
 
 /-- What the agreement says of `e`: its values are of type `T`, and are those of its term in the
 models where the calls and the variables agree. -/
 def Ev (n : Int) (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Prop :=
-  ∀ env v, EnvTy D Γ env → eval O P n env e = .Ok v →
-    HasV D v T ∧ ∀ M, model_wf M → CallsOk O P D S n M → VarsOk D Γ env M →
+  ∀ env v, EnvTy D Γ env → feval G O P n env e = .Ok v →
+    HasV D v T ∧ ∀ M, model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M →
       __smtx_model_eval M (tr D S Γ e) = trV D v
 
-variable {O P D S}
+variable {G O P D S}
 
 theorem ev_list {n : Int} {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) :
     ∀ (args : List Expr) (Ts : List Ty) (vs : List Value), args.length = Ts.length →
-      (∀ p ∈ args.zip Ts, Ev O P D S n Γ p.1 p.2) → eval_list O P n env args = .Ok vs →
-      List.Forall₂ (HasV D) vs Ts ∧ ∀ M, model_wf M → CallsOk O P D S n M → VarsOk D Γ env M →
+      (∀ p ∈ args.zip Ts, Ev G O P D S n Γ p.1 p.2) → feval_list G O P n env args = .Ok vs →
+      List.Forall₂ (HasV D) vs Ts ∧ ∀ M, model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M →
         (args.map (tr D S Γ)).map (__smtx_model_eval M) = vs.map (trV D)
   | [], [], vs, _, _, h => by
-    rw [eval_list] at h; cases h; exact ⟨.nil, fun _ _ _ _ => rfl⟩
+    rw [feval_list] at h; cases h; exact ⟨.nil, fun _ _ _ _ => rfl⟩
   | [], _ :: _, _, hl, _, _ => by simp at hl
   | _ :: _, [], _, hl, _, _ => by simp at hl
   | a :: args, T :: Ts, vs, hl, hev, h => by
-    rw [eval_list] at h
+    rw [feval_list] at h
     ok_split h
     rename_i v hv
     ok_split h
@@ -993,13 +1055,13 @@ theorem ev_list {n : Int} {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ en
 theorem ev_and (hty : LogosTyping) {n : Int} {Γ : List (Id × Ty)} {env : Env}
     (hE : EnvTy D Γ env) :
     ∀ (es : List Expr) (v : Value), (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
-      (∀ e ∈ es, Ev O P D S n Γ e .BooleanType) → (hS : SigOk D S) →
-      eval_and O P n env es = .Ok v →
-      HasV D v .BooleanType ∧ ∀ M, model_wf M → CallsOk O P D S n M → VarsOk D Γ env M →
+      (∀ e ∈ es, Ev G O P D S n Γ e .BooleanType) → (hS : SigOk D S) →
+      feval_and G O P n env es = .Ok v →
+      HasV D v .BooleanType ∧ ∀ M, model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M →
         __smtx_model_eval M (andT (es.map (tr D S Γ))) = trV D v
-  | [], v, _, _, _, h => by rw [eval_and] at h; cases h; exact ⟨trivial, fun _ _ _ _ => rfl⟩
+  | [], v, _, _, _, h => by rw [feval_and] at h; cases h; exact ⟨trivial, fun _ _ _ _ => rfl⟩
   | e :: es, v, hty', hev, hS, h => by
-    rw [eval_and] at h
+    rw [feval_and] at h
     ok_split h
     rename_i b hb
     obtain ⟨_, heM⟩ := hev e (.head _) env _ hE (eval_bool_ok hb)
@@ -1027,13 +1089,13 @@ theorem ev_and (hty : LogosTyping) {n : Int} {Γ : List (Id × Ty)} {env : Env}
 theorem ev_or (hty : LogosTyping) {n : Int} {Γ : List (Id × Ty)} {env : Env}
     (hE : EnvTy D Γ env) :
     ∀ (es : List Expr) (v : Value), (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
-      (∀ e ∈ es, Ev O P D S n Γ e .BooleanType) → (hS : SigOk D S) →
-      eval_or O P n env es = .Ok v →
-      HasV D v .BooleanType ∧ ∀ M, model_wf M → CallsOk O P D S n M → VarsOk D Γ env M →
+      (∀ e ∈ es, Ev G O P D S n Γ e .BooleanType) → (hS : SigOk D S) →
+      feval_or G O P n env es = .Ok v →
+      HasV D v .BooleanType ∧ ∀ M, model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M →
         __smtx_model_eval M (orT (es.map (tr D S Γ))) = trV D v
-  | [], v, _, _, _, h => by rw [eval_or] at h; cases h; exact ⟨trivial, fun _ _ _ _ => rfl⟩
+  | [], v, _, _, _, h => by rw [feval_or] at h; cases h; exact ⟨trivial, fun _ _ _ _ => rfl⟩
   | e :: es, v, hty', hev, hS, h => by
-    rw [eval_or] at h
+    rw [feval_or] at h
     ok_split h
     rename_i b hb
     obtain ⟨_, heM⟩ := hev e (.head _) env _ hE (eval_bool_ok hb)
@@ -1084,7 +1146,7 @@ theorem eval_eq_trV {D : List Data} (hD : DataOk D) {x y : Value} {T : Ty} (hx :
 /-! The operations of the sets, on the lists of their elements. -/
 
 section Sets
-variable {O : Oracle}
+variable {G : Graph} {O : Oracle}
 
 theorem resolve_fragTy {D : List Data} (hO : O.Sound) (tenv : List TypeBinding) :
     ∀ T, FragTy D T → O.resolve tenv T = T :=
@@ -1277,18 +1339,18 @@ set_option maxHeartbeats 1600000 in
 /-- The agreement: on the fragment, a value of an expression is of its type, and is the value of
 its term in every well-formed model where the calls and the variables agree. -/
 theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
-    (hct : CallTy O P D S n)
-    {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : HasTy D S Γ e T) : Ev O P D S n Γ e T := by
+    (hct : CallTy G O P D S n)
+    {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : HasTy D S Γ e T) : Ev G O P D S n Γ e T := by
   induction h with
   | var hx hT =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     exact ⟨hE _ _ hx v he, fun M _ _ hV => by simp only [tr, hx]; exact hV _ _ hx v he⟩
-  | int i => intro env v hE he; rw [eval] at he; cases he; exact ⟨trivial, fun _ _ _ _ => rfl⟩
-  | bool b => intro env v hE he; rw [eval] at he; cases he; exact ⟨trivial, fun _ _ _ _ => rfl⟩
+  | int i => intro env v hE he; rw [feval] at he; cases he; exact ⟨trivial, fun _ _ _ _ => rfl⟩
+  | bool b => intro env v hE he; rw [feval] at he; cases he; exact ⟨trivial, fun _ _ _ _ => rfl⟩
   | ite _ _ _ ihc iha ihb =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i b hb
     obtain ⟨_, hcM⟩ := ihc env _ hE (eval_bool_ok hb)
@@ -1303,17 +1365,17 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
         simp only [tr, __smtx_model_eval, hcM M hw hc hV, haM M hw hc hV, trV]; rfl⟩
   | @and es hes ih =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     obtain ⟨hv, hM⟩ := ev_and hty hE es v hes ih hS he
     exact ⟨hv, fun M hw hc hV => by simp only [tr, trs_eq]; exact hM M hw hc hV⟩
   | @or es hes ih =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     obtain ⟨hv, hM⟩ := ev_or hty hE es v hes ih hS he
     exact ⟨hv, fun M hw hc hV => by simp only [tr, trs_eq]; exact hM M hw hc hV⟩
   | not _ ih =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i b hb
     cases he
@@ -1322,7 +1384,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
       simp only [tr, __smtx_model_eval, hM M hw hc hV, trV]; rfl⟩
   | @implies a b _ htb iha ihb =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i x hx
     obtain ⟨_, haM⟩ := iha env _ hE (eval_bool_ok hx)
@@ -1341,7 +1403,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
         simp only [tr, __smtx_model_eval, haM M hw hc hV, hbM M hw hc hV, trV]; rfl⟩
   | @equals a b T _ _ iha ihb =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -1358,7 +1420,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     exact eval_eq_trV hS.data hxT
   | plus ha _ iha ihb | minus ha _ iha ihb | times ha _ iha ihb =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -1376,7 +1438,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
       native_zneg, native_zmult, Int.sub_eq_add_neg]
   | div ha _ iha ihb | rem ha _ iha ihb | mod ha _ iha ihb =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -1397,7 +1459,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
       __smtx_model_eval_mod_total, native_div_total, native_mod_total]
   | uminus ha ih =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i x hx
     obtain ⟨hxT, haM⟩ := ih env _ hE hx
@@ -1409,7 +1471,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
       haM M hw hc hV, trV, __smtx_model_eval_uneg, native_zneg, Int.zero_sub]
   | lt ha _ iha ihb | gt ha _ iha ihb | le ha _ iha ihb | ge ha _ iha ihb =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -1427,11 +1489,11 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
       native_zlt, native_zleq]
     all_goals (congr 1; rw [← decide_not]; exact decide_eq_decide.mpr Int.not_lt.symm)
   | bvLit hw h0 hx =>
-    intro env v hE he; rw [eval] at he; cases he
+    intro env v hE he; rw [feval] at he; cases he
     exact ⟨hasV_bv_of hw h0 hx, fun _ _ _ _ => rfl⟩
   | bvPlus ha _ iha ihb | bvMinus ha _ iha ihb | bvTimes ha _ iha ihb =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -1449,7 +1511,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     first | exact bvadd_eq hw i j | exact bvsub_eq hw i j | exact bvmul_eq hw i j
   | bvDiv ha _ iha ihb =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -1477,7 +1539,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
       rw [bvudiv_eq hw hi0, ite_cond_eq_false _ _ (eq_false hz)]
   | bvRem ha _ iha ihb =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -1506,7 +1568,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
       rw [bvurem_eq hw hi0 hi, ite_cond_eq_false _ _ (eq_false hz)]
   | bvNeg ha ih =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i x hx
     obtain ⟨hxT, haM⟩ := ih env _ hE hx
@@ -1518,7 +1580,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     exact bvneg_eq hw i
   | bvNot ha ih =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i x hx
     obtain ⟨hxT, haM⟩ := ih env _ hE hx
@@ -1531,7 +1593,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     exact bvnot_eq (D := D) (s := false) hw hi0 hi
   | bvLt ha _ iha ihb | bvGt ha _ iha ihb | bvLe ha _ iha ihb | bvGe ha _ iha ihb =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -1558,7 +1620,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
           fun h => (Int.lt_or_eq_of_le (Int.not_lt.mp h)).imp id Eq.symm⟩
   | bvMod ha _ iha ihb =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -1587,7 +1649,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
       simp [trem, tdiv, hi0, Int.emod_def]
   | sDiv ha _ iha ihb | sRem ha _ iha ihb | sMod ha _ iha ihb =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -1614,7 +1676,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
          exact hm)
   | sLt ha _ iha ihb | sGt ha _ iha ihb | sLe ha _ iha ihb | sGe ha _ iha ihb =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -1633,7 +1695,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
       bvsge_eq hw hi0 hi hj0 hj, bvsge_eq hw hj0 hj hi0 hi]
   | u2s _ ih | s2u _ ih =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i x hx
     obtain ⟨hxT, haM⟩ := ih env _ hE hx
@@ -1643,7 +1705,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     exact ⟨hasV_bv_of hw hi0 hi, fun M hwf hc hV => by simpa only [tr, trV] using haM M hwf hc hV⟩
   | bvAnd ha _ iha ihb | bvOr ha _ iha ihb | bvXor ha _ iha ihb =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -1671,7 +1733,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
   | @bvShl _ _ _ w ha _ iha ihb | @bvAShr _ _ _ w ha _ iha ihb
     | @bvLShr _ _ _ w ha _ iha ihb =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -1693,7 +1755,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
          exact bvlshr_eq hw hi0 hi hj0)
   | narrow _ hv hvw ih =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i x hx
     obtain ⟨hxT, haM⟩ := ih env _ hE hx
@@ -1705,7 +1767,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     exact extract_eq hv (Int.le_of_lt hvw)
   | @widen _ s _ _ ha hwv ih =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i x hx
     obtain ⟨hxT, haM⟩ := ih env _ hE hx
@@ -1722,7 +1784,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
       exact sign_extend_eq hw hi0 hi (Int.le_of_lt hwv)
   | @frac k d hd =>
     intro env v hE he
-    rw [eval, real_eq hd] at he
+    rw [feval, real_eq hd] at he
     cases he
     refine ⟨hasV_real_of _, fun M _ _ _ => ?_⟩
     have hd' : (d : ℝ) ≠ 0 := by exact_mod_cast hd
@@ -1732,7 +1794,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     simp [ratOf]
   | rPlus ha _ iha ihb | rMinus ha _ iha ihb | rTimes ha _ iha ihb =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -1754,7 +1816,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     ring
   | rDiv ha _ iha ihb =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -1778,7 +1840,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
       native_rdiv_total, native_rat_to_real, native_mk_real, hq]
   | rNeg ha ih =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i x hx
     obtain ⟨hxT, haM⟩ := ih env _ hE hx
@@ -1792,7 +1854,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
       __smtx_model_eval_uneg, native_rneg, native_rat_to_real, ratOf_neg]
   | rLt ha _ iha ihb | rGt ha _ iha ihb | rLe ha _ iha ihb | rGe ha _ iha ihb =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -1816,7 +1878,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
            exact decide_eq_decide.mpr (not_lt.symm.trans (not_congr (Rat.lt_iff _ _))))
   | @invoke s args hs hl hargs ih =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i vs hvs
     have hmem := (findSig_spec hs).1
@@ -1827,7 +1889,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     exact hc s hmem _ vs v hvsT he
   | assume _ _ ihp ihb =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i b hb
     cases b
@@ -1838,15 +1900,15 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
       exact ⟨hv, fun M hw hc hV => by simp only [tr]; exact hM M hw hc hV⟩
   | @adt c d i fs args hc hl hargs ih =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i vs hvs
     obtain ⟨hvsT, hvsM⟩ := ev_list hE args (fs.map Prod.snd) vs (by simpa using hl) ih hvs
     have hv : v = .ADTV c [] vs := by
       cases P with
       | Program fns cs ss is eq =>
-      obtain ⟨hlc, hls⟩ := hPD c d i fs hc
-      rw [construct] at he
+      obtain ⟨⟨ps, hlc, _⟩, hls⟩ := hPD.1 c d i fs hc
+      rw [fconstruct] at he
       simp only [hlc, hls, hO.resolve_all] at he
       cases he; rfl
     subst hv
@@ -1867,7 +1929,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
       · exact ihh hu'
   | @isCons a c d i fs hc _ ih =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i w hw
     obtain ⟨hwT, hM⟩ := ih env _ hE hw
@@ -1894,7 +1956,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
       cases hc'; rfl
   | @sel a x d i j T hx _ ih =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i w hw
     obtain ⟨hwT, hM⟩ := ih env _ hE hw
@@ -1906,8 +1968,9 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     have hsel : select_field (fs'.map fun f => Param.Param f.1 f.2) vs x = .Ok v := by
       cases P with
       | Program fns cs ss is eq =>
-      obtain ⟨hlc, _⟩ := hPD c' d' i' fs' hc'
+      obtain ⟨⟨ps, hlc, hps⟩, _⟩ := hPD.1 c' d' i' fs' hc'
       simp only [hlc] at he
+      rw [← select_field_params hps]
       exact he
     obtain ⟨j', T', hj', hvj⟩ := select_field_spec fs' vs hsel
     have hfs := findSel_of hS.data hd' hi' hj'
@@ -1927,7 +1990,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
 
   | @setEmpty A hA =>
     intro env v hE he
-    rw [eval, eval_list] at he
+    rw [feval, feval_list] at he
     dsimp only [set_insert_all] at he
     cases he
     rw [resolve_fragTy hO _ A hA]
@@ -1935,7 +1998,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
       simp only [tr, trs, __smtx_model_eval, trV, trVl, setOf]⟩
   | @setOne a A ha ih =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i vs hvs
     ok_split he
@@ -1963,7 +2026,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     exact (trV_set_eq hS.data hx1 hzT).mpr fun w => by rw [hzm]; simp
   | @setAdd s a A _ _ ihs iha =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i sv hs'
     ok_split he
@@ -1984,7 +2047,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     exact trV_union hS.data hx1 hxs hzT fun w => by rw [hzm]; simp
   | @elementOf a s A _ _ iha ihs =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -2004,7 +2067,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     simp only [trV]
   | @subsetOf s u A _ _ ihs ihu =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i sv hs'
     ok_split he
@@ -2025,7 +2088,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     simp only [trV]
   | @setUnion s u A _ _ ihs ihu =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i sv hs'
     ok_split he
@@ -2044,7 +2107,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     exact trV_union hS.data hxs hys hzT hzm
   | @setInter s u A _ _ ihs ihu =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i sv hs'
     ok_split he
@@ -2064,7 +2127,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     exact trV_inter hS.data hxs hys
   | @setDiff s u A _ _ ihs ihu =>
     intro env v hE he
-    rw [eval] at he
+    rw [feval] at he
     ok_split he
     rename_i sv hs'
     ok_split he
@@ -2085,40 +2148,39 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
 
 /-- The bodies of the functions of `S` are typed, so their calls give values of their types, with
 any fuel. -/
-theorem call_ty (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy D S P) :
-    ∀ (k : Nat) (n : Int), n.toNat = k → CallTy O P D S n
+theorem call_ty (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P) :
+    ∀ (k : Nat) (n : Int), n.toNat = k → CallTy G O P D S n
   | 0, n, hn => by
     intro s _ tenv vs v _ hc
-    rw [call, dite_eq_left_of_eq_true (eq_true (by omega))] at hc
+    rw [fcall_zero (by omega)] at hc
     cases hc
   | k + 1, n, hn => by
     have ih := call_ty hO hty hS hP k (n - 1) (by omega)
     intro s hs tenv vs v hvs hc
-    rw [call, dite_eq_right_of_eq_false (eq_false (by omega))] at hc
-    cases P with
-    | Program fs _ _ _ _ =>
-    obtain ⟨body, hlook, hbody⟩ := hP.1 s hs
-    dsimp only at hc
-    rw [hlook] at hc
-    dsimp only at hc
-    ok_split hc
-    rename_i bs hbs
-    have hE : EnvTy D s.params (Env.Env (bind_types [] [] tenv) bs) := by
-      intro x T hx w hw
-      obtain ⟨u, hu, huT⟩ := bind_lookup s.params vs bs hbs hvs x T hx
-      rw [lookup_var_det hw hu]; exact huT
-    exact (ev hO hty hS hP.2 ih hbody _ _ hE hc).1
+    have hn : ¬n ≤ 0 := by omega
+    rcases hP.1 s hs with ⟨body, hbody, hbty⟩ | ⟨g, hg, hgT⟩
+    · rw [fcall_body hbody hn] at hc
+      ok_split hc
+      rename_i bs hbs
+      have hE : EnvTy D s.params (Env.Env (bind_types [] [] tenv) bs) := by
+        intro x T hx w hw
+        obtain ⟨u, hu, huT⟩ := bind_lookup s.params vs bs hbs hvs x T hx
+        rw [lookup_var_det hw hu]; exact huT
+      exact (ev hO hty hS hP.2 ih hbty _ _ hE hc).1
+    · rw [fcall_graph hg hn] at hc
+      exact (hgT vs v hvs hc).1
 
-theorem call_ty' (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy D S P) (n : Int) :
-    CallTy O P D S n :=
+theorem call_ty' (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
+    (n : Int) :
+    CallTy G O P D S n :=
   call_ty hO hty hS hP _ n rfl
 
 end Agree
 
 /-! ## The intended model, with the calls as the functions
 
-The model `star (defs D S) (interpOf O P D S) M0 cd N` of `Inox/Model.lean`, where a function of `S`
-applied to values is the value of its call, when a call with some fuel gives one. -/
+The model `star (defs D S) (interpOf G O P D S) M0 cd N` of `Inox/Model.lean`, where a function of
+`S` applied to values is the value of its call, when a call with some fuel gives one. -/
 
 section Star
 
@@ -2188,37 +2250,38 @@ open Classical in
 to values of Inox whose SMT values are `ws`, if one gives a value, and otherwise no value. Two
 lists of values of Inox are the same SMT values when they differ by the order of the elements of
 their sets only, and the calls to them give the same SMT value (`call_congr`). -/
-noncomputable def interpOf (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (d : Def)
-    (ws : List SmtValue) : SmtValue :=
+noncomputable def interpOf (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
+    (d : Def) (ws : List SmtValue) : SmtValue :=
   if h : ∃ v, ∃ s ∈ S, ∃ n vs, (s.toDef D) = d ∧
       List.Forall₂ (HasV D) vs (s.params.map Prod.snd) ∧ ws = vs.map (trV D) ∧
-      call O P n s.name [] [] vs = .Ok v then
+      fcall G O P n s.name [] [] vs = .Ok v then
     trV D h.choose else .NotValue
 
 open Classical in
 /-- The interpretation of the functions of `S` by their calls with `n` fuel. -/
-noncomputable def interpAt (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (n : Int)
-    (d : Def) (ws : List SmtValue) : SmtValue :=
+noncomputable def interpAt (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
+    (n : Int) (d : Def) (ws : List SmtValue) : SmtValue :=
   if h : ∃ v, ∃ s ∈ S, ∃ vs, (s.toDef D) = d ∧
       List.Forall₂ (HasV D) vs (s.params.map Prod.snd) ∧ ws = vs.map (trV D) ∧
-      call O P n s.name [] [] vs = .Ok v then
+      fcall G O P n s.name [] [] vs = .Ok v then
     trV D h.choose else .NotValue
 
 /-- The calls with `n` fuel to values that are the same SMT values give the same SMT value. -/
-def CallCongr (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (n : Int) : Prop :=
+def CallCongr (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (n : Int) :
+    Prop :=
   ∀ s ∈ S, ∀ vs vs' v v', List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
     List.Forall₂ (HasV D) vs' (s.params.map Prod.snd) → vs.map (trV D) = vs'.map (trV D) →
-    call O P n s.name [] [] vs = .Ok v → call O P n s.name [] [] vs' = .Ok v' →
+    fcall G O P n s.name [] [] vs = .Ok v → fcall G O P n s.name [] [] vs' = .Ok v' →
     trV D v = trV D v'
 
-theorem interpAt_eq {O : Oracle} {P : Program} {S : List Sig} (hS : SigOk D S) {n : Int}
-    (hcg : CallCongr O P D S n) {s : Sig} (hs : s ∈ S) {vs : List Value} {v : Value}
+theorem interpAt_eq {G : Graph} {O : Oracle} {P : Program} {S : List Sig} (hS : SigOk D S) {n : Int}
+    (hcg : CallCongr G O P D S n) {s : Sig} (hs : s ∈ S) {vs : List Value} {v : Value}
     (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd))
-    (hc : call O P n s.name [] [] vs = .Ok v) :
-    interpAt O P D S n (s.toDef D) (vs.map (trV D)) = trV D v := by
+    (hc : fcall G O P n s.name [] [] vs = .Ok v) :
+    interpAt G O P D S n (s.toDef D) (vs.map (trV D)) = trV D v := by
   have h : ∃ v, ∃ s' ∈ S, ∃ vs', (s'.toDef D) = (s.toDef D) ∧
       List.Forall₂ (HasV D) vs' (s'.params.map Prod.snd) ∧ vs.map (trV D) = vs'.map (trV D) ∧
-      call O P n s'.name [] [] vs' = .Ok v :=
+      fcall G O P n s'.name [] [] vs' = .Ok v :=
     ⟨v, s, hs, vs, rfl, hvs, rfl, hc⟩
   simp only [interpAt, h, ↓reduceDIte]
   obtain ⟨s', hs', vs', hd, hvs', hm, hc'⟩ := h.choose_spec
@@ -2226,22 +2289,22 @@ theorem interpAt_eq {O : Oracle} {P : Program} {S : List Sig} (hS : SigOk D S) {
   subst this
   exact (hcg s' hs' vs vs' v _ hvs hvs' hm hc hc').symm
 
-theorem interpOf_eq {O : Oracle} {P : Program} {S : List Sig} (hP : ProgFrag P) (hS : SigOk D S)
-    (hcg : ∀ n, CallCongr O P D S n) {s : Sig} (hs : s ∈ S) {n : Int} {vs : List Value}
+theorem interpOf_eq {G : Graph} {O : Oracle} {P : Program} {S : List Sig} (hS : SigOk D S)
+    (hcg : ∀ n, CallCongr G O P D S n) {s : Sig} (hs : s ∈ S) {n : Int} {vs : List Value}
     {v : Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd))
-    (hc : call O P n s.name [] [] vs = .Ok v) :
-    interpOf O P D S (s.toDef D) (vs.map (trV D)) = trV D v := by
+    (hc : fcall G O P n s.name [] [] vs = .Ok v) :
+    interpOf G O P D S (s.toDef D) (vs.map (trV D)) = trV D v := by
   have h : ∃ v, ∃ s' ∈ S, ∃ n vs', (s'.toDef D) = (s.toDef D) ∧
       List.Forall₂ (HasV D) vs' (s'.params.map Prod.snd) ∧ vs.map (trV D) = vs'.map (trV D) ∧
-      call O P n s'.name [] [] vs' = .Ok v :=
+      fcall G O P n s'.name [] [] vs' = .Ok v :=
     ⟨v, s, hs, n, vs, rfl, hvs, rfl, hc⟩
   simp only [interpOf, h, ↓reduceDIte]
   obtain ⟨s', hs', n', vs', hd, hvs', hm, hc'⟩ := h.choose_spec
   have := sig_eq_of_name hS.nodup hs' hs (nm_inj (congrArg Def.name hd))
   subst this
   rcases Int.le_total n n' with hnn | hnn
-  · exact (hcg n' s' hs' vs vs' v _ hvs hvs' hm (call_ok_mono hP hnn hc) hc').symm
-  · exact (hcg n s' hs' vs vs' v _ hvs hvs' hm hc (call_ok_mono hP hnn hc')).symm
+  · exact (hcg n' s' hs' vs vs' v _ hvs hvs' hm ((fcall_mono_all hnn _ _ _ _).ok hc) hc').symm
+  · exact (hcg n s' hs' vs vs' v _ hvs hvs' hm hc ((fcall_mono_all hnn _ _ _ _).ok hc')).symm
 
 theorem typed_map {D : List Data} (hD : DataOk D) (M : SmtModel) :
     ∀ {ps : List (Id × Ty)} {vs : List Value}, List.Forall₂ (HasV D) vs (ps.map Prod.snd) →
@@ -2325,24 +2388,24 @@ theorem applyAll_funVal {Q : List Def} {I : Def → List SmtValue → SmtValue} 
       rw [hap, typedOr_of M0 (by rw [hr]; exact hI)]
       rfl
 
-variable {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
-theorem call_tenv (hP : ProgTy D S P) {s : Sig} (hs : s ∈ S) (n : Int)
+theorem call_tenv (hP : ProgTy G D S P) {s : Sig} (hs : s ∈ S) (n : Int)
     (tenv : List TypeBinding) (vs : List Value) :
-    call O P n s.name [] tenv vs = call O P n s.name [] [] vs := by
-  cases P with
-  | Program fs _ _ _ _ =>
-  obtain ⟨body, hlook, _⟩ := hP.1 s hs
-  rw [call, call]
-  simp only [hlook, bind_types]
+    fcall G O P n s.name [] tenv vs = fcall G O P n s.name [] [] vs := by
+  by_cases hn : n ≤ 0
+  · rw [fcall_zero hn, fcall_zero hn]
+  rcases hP.1 s hs with ⟨body, hbody, _⟩ | ⟨g, hg, _⟩
+  · rw [fcall_body hbody hn, fcall_body hbody hn]; simp only [bind_types]
+  · rw [fcall_graph hg hn, fcall_graph hg hn]
 
 /-- The calls with `n` fuel agree with the functions of a model that interprets them by an
 interpretation that agrees with these calls. -/
-theorem callsOk_of (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy D S P)
+theorem callsOk_of (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
     (I : Def → List SmtValue → SmtValue) (M0 N : SmtModel) (cd : Codes) (n : Int)
     (hIn : ∀ s ∈ S, ∀ vs v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
-      call O P n s.name [] [] vs = .Ok v → I (s.toDef D) (vs.map (trV D)) = trV D v) :
-    CallsOk O P D S n (Model.star (defs D S) I M0 cd N) := by
+      fcall G O P n s.name [] [] vs = .Ok v → I (s.toDef D) (vs.map (trV D)) = trV D v) :
+    CallsOk G O P D S n (Model.star (defs D S) I M0 cd N) := by
   intro s hs tenv vs v hvs hc
   rw [call_tenv hP hs] at hc
   have hv : HasV D v s.ret := call_ty' hO hty hS hP n s hs [] vs v hvs hc
@@ -2517,37 +2580,30 @@ theorem bindingOf_var : ∀ (ps : List (Id × Ty)) (vs : List Value) (bs : List 
       simp only [List.zipWith_map] at ih
       simp [hne, ih]
 
-/-- The body of `s` in `P` is `body`. -/
-def HasBody (P : Program) (s : Sig) (body : Expr) : Prop :=
-  match P with
-  | .Program fs _ _ _ _ =>
-    lookup_fun fs s.name = .Ok (.FunDef s.name [] (s.params.map Prod.fst) body)
-
 /-- `e` is the defining equation of the function `s` of `P`: its parameters are the constants of
 those of `s`, and its term equates the constant of `s` applied to them with the translation of
 the body of `s`. -/
-def EqFor (P : Program) (D : List Data) (S : List Sig) (s : Sig) (e : Equation) : Prop :=
-  ∃ body, HasBody P s body ∧ HasTy D S s.params body s.ret ∧ e.params = ptys D s.params ∧
+def EqFor (G : Graph) (P : Program) (D : List Data) (S : List Sig) (s : Sig) (e : Equation) :
+    Prop :=
+  ∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret ∧ e.params = ptys D s.params ∧
     __eo_to_smt e.term = .eq
       (spine (.UConst (nm s.name) (s.toDef D).ty) ((ptys D s.params).map fun q => .UConst q.1 q.2))
       (tr D S s.params body)
 
 /-- The arguments `ws` of a defining equation are accepted when the calls of its function to them
 give a value with some fuel. -/
-def okCall (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (e : Equation) (ws : List
-    SmtValue) :
-    Prop :=
-  ∀ s ∈ S, EqFor P D S s e → ∀ vs, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
-    ws = vs.map (trV D) → ∃ n v, call O P n s.name [] [] vs = .Ok v
+def okCall (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (e : Equation)
+    (ws : List SmtValue) : Prop :=
+  ∀ s ∈ S, EqFor G P D S s e → ∀ vs, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
+    ws = vs.map (trV D) → ∃ n v, fcall G O P n s.name [] [] vs = .Ok v
 
 /-- The arguments `ws` of a defining equation are accepted when they are values of Inox to which
 the call of its function gives a value with some fuel. Unlike `okCall`, it refuses the arguments
 that are not values of Inox: the reals that are not fractions. -/
-def okCallV (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (e : Equation) (ws : List
-    SmtValue) :
-    Prop :=
-  ∀ s ∈ S, EqFor P D S s e → ∃ vs, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) ∧
-    ws = vs.map (trV D) ∧ ∃ n v, call O P n s.name [] [] vs = .Ok v
+def okCallV (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (e : Equation)
+    (ws : List SmtValue) : Prop :=
+  ∀ s ∈ S, EqFor G P D S s e → ∃ vs, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) ∧
+    ws = vs.map (trV D) ∧ ∃ n v, fcall G O P n s.name [] [] vs = .Ok v
 
 /-- No real is among the parameters of the functions and the fields of the datatypes: then every
 value of a model at their sorts is a value of Inox. -/
@@ -2555,16 +2611,17 @@ structure Discrete (D : List Data) (S : List Sig) : Prop where
   data : RealFree D
   params : ∀ s ∈ S, ∀ p ∈ s.params, NoReal p.2
 
-variable {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
 /-- A model where the calls agree, with the constants of the parameters of a function set to
 values of their types: it is well-formed, the calls agree in it, and the variables of the function
 have the values. -/
-theorem bound_model (hS : SigOk D S) {s : Sig} (hs : s ∈ S) {M : SmtModel} (hw : model_wf M)
+theorem bound_model' (hS : SigOk D S) {s : Sig} (hfr : ∀ p ∈ s.params, ∀ s' ∈ S, p.1 ≠ s'.name)
+    {M : SmtModel} (hw : model_wf M)
     {vs : List Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) :
     model_wf (setConsts M (bindValues (ptys D s.params) (vs.map (trV D)))) ∧
-      (∀ m, CallsOk O P D S m M →
-        CallsOk O P D S m (setConsts M (bindValues (ptys D s.params) (vs.map (trV D))))) ∧
+      (∀ m, CallsOk G O P D S m M →
+        CallsOk G O P D S m (setConsts M (bindValues (ptys D s.params) (vs.map (trV D))))) ∧
       ∀ bs, bind_all (s.params.map Prod.fst) vs = .Ok bs →
         VarsOk D s.params (Env.Env (bind_types [] [] []) bs)
           (setConsts M (bindValues (ptys D s.params) (vs.map (trV D)))) := by
@@ -2579,7 +2636,7 @@ theorem bound_model (hS : SigOk D S) {s : Sig} (hs : s ∈ S) {M : SmtModel} (hw
     simp only [ptys, List.mem_map] at hm
     obtain ⟨p, hp, hpe⟩ := hm
     have h1 : nm p.1 = e.1 := congrArg Prod.fst hpe
-    exact hS.fresh s hs p hp s' hs' (nm_inj (h1.trans h.1))
+    exact hfr p hp s' hs' (nm_inj (h1.trans h.1))
   refine ⟨wf_setConsts hw (typed_bindValues (typed_map hS.data _ hvs)), ?_, ?_⟩
   · intro m hcalls s' hs' tenv us u hus hu
     have := hcalls s' hs' tenv us u hus hu
@@ -2590,30 +2647,52 @@ theorem bound_model (hS : SigOk D S) {s : Sig} (hs : s ∈ S) {M : SmtModel} (hw
     show native_model_lookup _ (nm x) (trT D T) = trV D w
     rw [lookup_setConsts, bindingOf_var s.params vs bs hbs x T hx w hw]
 
+
+theorem bound_model (hS : SigOk D S) {s : Sig} (hs : s ∈ S) {M : SmtModel} (hw : model_wf M)
+    {vs : List Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) :
+    model_wf (setConsts M (bindValues (ptys D s.params) (vs.map (trV D)))) ∧
+      (∀ m, CallsOk G O P D S m M →
+        CallsOk G O P D S m (setConsts M (bindValues (ptys D s.params) (vs.map (trV D))))) ∧
+      ∀ bs, bind_all (s.params.map Prod.fst) vs = .Ok bs →
+        VarsOk D s.params (Env.Env (bind_types [] [] []) bs)
+          (setConsts M (bindValues (ptys D s.params) (vs.map (trV D)))) :=
+  bound_model' hS (hS.fresh s hs) hw hvs
+
+/-- The type of the function of the model of a signature is that of its types. -/
+theorem toDef_ty_eq {s s' : Sig} (hp : s.params.map Prod.snd = s'.params.map Prod.snd)
+    (hr : s.ret = s'.ret) : (s.toDef D).ty = (s'.toDef D).ty := by
+  simp only [Sig.toDef, hr]
+  generalize s.params = ps at hp
+  generalize s'.params = qs at hp
+  induction ps generalizing qs with
+  | nil => cases qs with
+    | nil => rfl
+    | cons _ _ => simp at hp
+  | cons p ps ih => cases qs with
+    | nil => simp at hp
+    | cons q qs =>
+      simp only [List.map_cons, List.cons.injEq] at hp
+      simp only [ptys, List.map_cons, arrow, hp.1]
+      exact congrArg _ (ih qs hp.2)
+
 /-- The value of a call is that of the term of the body of the function, in a well-formed model
 where the calls with less fuel agree and where the constants of the parameters are set to the
 arguments. -/
-theorem call_eval (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy D S P)
-    {s : Sig} (hs : s ∈ S) {body : Expr} (hbody : HasBody P s body)
+theorem call_eval (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
+    {s : Sig} (hs : s ∈ S) {body : Expr} (hbody : HasBody G P s body)
     (hbty : HasTy D S s.params body s.ret) {M : SmtModel} (hw : model_wf M) {n : Int}
-    (hcalls0 : CallsOk O P D S (n - 1) M) {vs : List Value} {v : Value}
+    (hcalls0 : CallsOk G O P D S (n - 1) M) {vs : List Value} {v : Value}
     (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd))
-    (hc : call O P n s.name [] [] vs = .Ok v) :
+    (hc : fcall G O P n s.name [] [] vs = .Ok v) :
     HasV D v s.ret ∧
       __smtx_model_eval (setConsts M (bindValues (ptys D s.params) (vs.map (trV D))))
         (tr D S s.params body) = trV D v := by
-  obtain ⟨hwf', hcallsT, hVgen⟩ := bound_model (O := O) (P := P) hS hs hw hvs
+  obtain ⟨hwf', hcallsT, hVgen⟩ := bound_model (G := G) (O := O) (P := P) hS hs hw hvs
   have hcalls := hcallsT (n - 1) hcalls0
   generalize setConsts M (bindValues (ptys D s.params) (vs.map (trV D))) = M' at hwf' hcalls hVgen
   by_cases hn : n ≤ 0
-  · rw [call, dite_eq_left_of_eq_true (eq_true hn)] at hc; cases hc
-  rw [call, dite_eq_right_of_eq_false (eq_false hn)] at hc
-  cases P with
-  | Program fs _ _ _ _ =>
-  simp only [HasBody] at hbody
-  dsimp only at hc
-  rw [hbody] at hc
-  dsimp only at hc
+  · rw [fcall_zero hn] at hc; cases hc
+  rw [fcall_body hbody hn] at hc
   ok_split hc
   rename_i bs hbs
   have hE : EnvTy D s.params (Env.Env (bind_types [] [] []) bs) := by
@@ -2626,42 +2705,42 @@ theorem call_eval (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Prog
 
 /-- The calls to values that are the same SMT values give the same SMT value: the value of a
 call is that of a term in a model that depends on the SMT values of the arguments only. -/
-theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy D S P)
+theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
     {M0 N : SmtModel} (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N)
-    (hu : N.usortDom = M0.usortDom) : ∀ (k : Nat) (n : Int), n.toNat = k → CallCongr O P D S n
+    (hu : N.usortDom = M0.usortDom) : ∀ (k : Nat) (n : Int), n.toNat = k → CallCongr G O P D S n
   | 0, n, hn => fun s _ vs vs' v v' _ _ _ hc _ => by
-    rw [call, dite_eq_left_of_eq_true (eq_true (by omega))] at hc
+    rw [fcall_zero (by omega)] at hc
     cases hc
   | k + 1, n, hn => by
     have ih := call_congr hO hty hS hP cd hM0 hN hu k (n - 1) (by omega)
     intro s hs vs vs' v v' hvs hvs' hm hc hc'
-    have hw : model_wf (Model.star (defs D S) (interpAt O P D S (n - 1)) M0 cd N) :=
+    have hw : model_wf (Model.star (defs D S) (interpAt G O P D S (n - 1)) M0 cd N) :=
       wf_star (defs D S) _ M0 cd hM0 hN hu
-    have hcalls : CallsOk O P D S (n - 1)
-        (Model.star (defs D S) (interpAt O P D S (n - 1)) M0 cd N) :=
+    have hcalls : CallsOk G O P D S (n - 1)
+        (Model.star (defs D S) (interpAt G O P D S (n - 1)) M0 cd N) :=
       callsOk_of hO hty hS hP _ M0 N cd (n - 1) fun s hs vs v hvs hc => interpAt_eq hS ih hs hvs hc
-    have hP' := hP
-    cases P with
-    | Program fs cs ss is eq =>
-    obtain ⟨body, hlook, hbty⟩ := hP'.1 s hs
-    have h1 := (call_eval hO hty hS hP hs (body := body) hlook hbty hw hcalls hvs hc).2
-    have h2 := (call_eval hO hty hS hP hs (body := body) hlook hbty hw hcalls hvs' hc').2
-    rw [hm] at h1
-    exact h1.symm.trans h2
+    rcases hP.1 s hs with ⟨body, hlook, hbty⟩ | ⟨g, hg, hgT⟩
+    · have h1 := (call_eval hO hty hS hP hs (body := body) hlook hbty hw hcalls hvs hc).2
+      have h2 := (call_eval hO hty hS hP hs (body := body) hlook hbty hw hcalls hvs' hc').2
+      rw [hm] at h1
+      exact h1.symm.trans h2
+    · rw [fcall_graph hg (by omega)] at hc hc'
+      exact (hgT vs v hvs hc).2 vs' v' hvs' hm hc'
 
 /-- The calls agree with the functions of the intended model. -/
-theorem callsOk_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPF : ProgFrag P)
-    (hP : ProgTy D S P) {M0 N : SmtModel} (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N)
+theorem callsOk_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G D S P) {M0 N : SmtModel} (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N)
     (hu : N.usortDom = M0.usortDom) (n : Int) :
-    CallsOk O P D S n (Model.star (defs D S) (interpOf O P D S) M0 cd N) :=
+    CallsOk G O P D S n (Model.star (defs D S) (interpOf G O P D S) M0 cd N) :=
   callsOk_of hO hty hS hP _ M0 N cd n fun _ hs _ _ hvs hc =>
-    interpOf_eq hPF hS (fun m => call_congr hO hty hS hP cd hM0 hN hu _ m rfl) hs hvs hc
+    interpOf_eq hS (fun m => call_congr hO hty hS hP cd hM0 hN hu _ m rfl) hs hvs hc
 
 /-- A well-formed model where the calls agree satisfies the defining equations of the program on
 the values of Inox where the calls give values. -/
-theorem goodOn_callsV (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy D S P)
-    {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor P D S s e) {M : SmtModel}
-    (hw : model_wf M) (hcalls0 : ∀ m, CallsOk O P D S m M) : GoodOn (okCallV O P D S) eqs M := by
+theorem goodOn_callsV (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
+    {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e) {M : SmtModel}
+    (hw : model_wf M) (hcalls0 : ∀ m, CallsOk G O P D S m M) :
+    GoodOn (okCallV G O P D S) eqs M := by
   intro e he ws hws
   obtain ⟨s, hs, hfor⟩ := hE e he
   obtain ⟨body, hbody, hbty, hpe, hterm⟩ := hfor
@@ -2669,7 +2748,7 @@ theorem goodOn_callsV (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
   refine ⟨eval_eq_bool _ _, fun hok => ?_⟩
   rw [hpe] at hws ⊢
   obtain ⟨vs, hvs, rfl, n, v, hc⟩ := hok s hs ⟨body, hbody, hbty, hpe, hterm⟩
-  obtain ⟨hwf', hcallsT, hVgen⟩ := bound_model (O := O) (P := P) hS hs hw hvs
+  obtain ⟨hwf', hcallsT, hVgen⟩ := bound_model (G := G) (O := O) (P := P) hS hs hw hvs
   have hnd : ((ptys D s.params).map Prod.fst).Nodup := by
     have : (ptys D s.params).map Prod.fst = (s.params.map Prod.fst).map nm := by
       simp [ptys, List.map_map, Function.comp_def]
@@ -2686,10 +2765,10 @@ theorem goodOn_callsV (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
 
 /-- A well-formed model where the calls agree satisfies the defining equations of the program on
 the arguments where the calls give values, when no real is among the parameters. -/
-theorem goodOn_calls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy D S P)
+theorem goodOn_calls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
     (hdis : Discrete D S)
-    {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor P D S s e) {M : SmtModel}
-    (hw : model_wf M) (hcalls0 : ∀ m, CallsOk O P D S m M) : GoodOn (okCall O P D S) eqs M := by
+    {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e) {M : SmtModel}
+    (hw : model_wf M) (hcalls0 : ∀ m, CallsOk G O P D S m M) : GoodOn (okCall G O P D S) eqs M := by
   intro e he ws hws
   have hg := goodOn_callsV hO hty hS hP hE hw hcalls0 e he ws hws
   refine ⟨hg.1, fun hok => hg.2 fun s hs hfor => ?_⟩
@@ -2701,22 +2780,22 @@ theorem goodOn_calls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : P
 
 /-- The intended model satisfies the defining equations of the program on the arguments where
 the calls give values. -/
-theorem goodOn_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPF : ProgFrag P)
-    (hP : ProgTy D S P) (hdis : Discrete D S) {eqs : List Equation}
-    (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor P D S s e)
+theorem goodOn_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G D S P) (hdis : Discrete D S) {eqs : List Equation}
+    (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e)
     {M0 N : SmtModel} (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N)
     (hu : N.usortDom = M0.usortDom) :
-    GoodOn (okCall O P D S) eqs (Model.star (defs D S) (interpOf O P D S) M0 cd N) :=
-  goodOn_calls hO hty hS hP hdis hE (wf_star (defs D S) (interpOf O P D S) M0 cd hM0 hN hu)
-    fun m => callsOk_star hO hty hS hPF hP cd hM0 hN hu m
+    GoodOn (okCall G O P D S) eqs (Model.star (defs D S) (interpOf G O P D S) M0 cd N) :=
+  goodOn_calls hO hty hS hP hdis hE (wf_star (defs D S) (interpOf G O P D S) M0 cd hM0 hN hu)
+    fun m => callsOk_star hO hty hS hP cd hM0 hN hu m
 
 /-- When the calls of the functions of `S` to values of their types give values, every guard is
 fine: `GuardOk` holds for every clause. -/
 theorem guardOk_total
     (htot : ∀ s ∈ S, ∀ vs, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
-      ∃ n v, call O P n s.name [] [] vs = .Ok v)
+      ∃ n v, fcall G O P n s.name [] [] vs = .Ok v)
     (eqs : List Equation) (assums : List Term) (c : Term) :
-    GuardOk (okCall O P D S) eqs assums c :=
+    GuardOk (okCall G O P D S) eqs assums c :=
   fun _ _ _ _ _ _ _ _ _ _ _ s hs _ vs hvs _ => htot s hs vs hvs
 
 /-- What an accepted certificate says of the intended model: if the checker accepts a certificate
@@ -2726,19 +2805,19 @@ facts hold in the models where the equations hold on the arguments where the cal
 (except the unfoldings whose guards imply that the calls give values). The hypothesis on the
 facts stays: only the guarded unfoldings are discharged. -/
 theorem no_star_model (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hPF : ProgFrag P) (hP : ProgTy D S P) (hdis : Discrete D S)
+    (hP : ProgTy G D S P) (hdis : Discrete D S)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
     (hcheck : r.check = true) (hkeeps : r.keeps = true)
-    (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor P D S s e)
-    (hfacts : FactsHoldBy (GoodOn (okCall O P D S) r.equations)
-      (GuardedUnfold (okCall O P D S) r.equations) (extend r.base r.fresh) r.facts)
+    (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor G P D S s e)
+    (hfacts : FactsHoldBy (GoodOn (okCall G O P D S) r.equations)
+      (GuardedUnfold (okCall G O P D S) r.equations) (extend r.base r.fresh) r.facts)
     {M0 N : SmtModel} (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N)
     (hu : N.usortDom = M0.usortDom) :
-    ¬ Satisfies (Model.star (defs D S) (interpOf O P D S) M0 cd N) r.base := by
-  have hw := wf_star (defs D S) (interpOf O P D S) M0 cd hM0 hN hu
-  exact no_good_model_of_unfold_on sound hty (okCall O P D S) hAccept hr hcheck hkeeps hfacts _
-    (goodOn_star hO hty hS hPF hP hdis hE cd hM0 hN hu)
+    ¬ Satisfies (Model.star (defs D S) (interpOf G O P D S) M0 cd N) r.base := by
+  have hw := wf_star (defs D S) (interpOf G O P D S) M0 cd hM0 hN hu
+  exact no_good_model_of_unfold_on sound hty (okCall G O P D S) hAccept hr hcheck hkeeps hfacts _
+    (goodOn_star hO hty hS hP hdis hE cd hM0 hN hu)
 
 end Equations
 

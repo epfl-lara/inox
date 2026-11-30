@@ -476,10 +476,25 @@ partial def unmark (meanings : List (Sexp × Sexp)) (seen : List Sexp) (e : Sexp
     | .expr items => .expr (items.map (unmark meanings seen))
     | a => a
 
+/-- `e` without the assumptions whose conditions have a marker or are `true`, outside of the
+bodies of lambdas, `(assume c b)` being `b`. The value of `e`, where it has one, is that of the
+result: a quantifier whose instances have values has the value of the quantifier of their
+results. -/
+partial def unassume (e : Sexp) : Sexp :=
+  match e with
+  | .expr [.atom "assume", c, b] =>
+    let c := unassume c
+    if t.hasMarker c || c == tt then unassume b else .expr [.atom "assume", c, unassume b]
+  | .expr (.atom q :: rest) =>
+    if q == "lambda" then e
+    else .expr (.atom q :: rest.map unassume)
+  | .expr items => .expr (items.map unassume)
+  | other => other
+
 /-- `e` without the conjuncts that have markers, of its conjunctions that hold where `e` does and
 of the conditions of its assumptions there, and without the assumptions whose conditions are
-then `true` or still have a marker, `(assume c b)` being `b`. The other assumptions are kept,
-for the readings of `Inox/Terms.lean`. -/
+then `true` or still have a marker, `(assume c b)` being `b`, there and inside its other
+subterms (`unassume`). The other assumptions are kept, for the readings of `Inox/Terms.lean`. -/
 partial def strip (e : Sexp) : Sexp :=
   match e with
   | .expr [.atom "assume", c, b] =>
@@ -490,12 +505,27 @@ partial def strip (e : Sexp) : Sexp :=
     | [] => tt
     | [c] => c
     | kept => .expr (.atom "and" :: kept)
-  | other => other
+  | other => t.unassume other
+
+/-- `e` mentions the atom `x`. -/
+partial def mentionsAtom (x : String) : Sexp → Bool
+  | .atom a => a == x
+  | .expr items => items.any (mentionsAtom x)
+
+/-- The Boolean `e`, where it or a conjunct of it is a `let` whose variable its body doesn't
+mention, with the conjunction of the equality of the value with itself and the body in its place:
+Logos drops such a binding, while evaluating `e` evaluates the value. -/
+partial def unusedLets : Sexp → Sexp
+  | .expr [.atom "let", .expr [.expr [.atom x, v]], b] =>
+    if mentionsAtom x b then .expr [.atom "let", .expr [.expr [.atom x, v]], b]
+    else .expr [.atom "and", .expr [.atom "=", v, v], unusedLets b]
+  | .expr (.atom "and" :: cs) => .expr (.atom "and" :: cs.map unusedLets)
+  | e => e
 
 /-- What the checker in Lean states of the expression of a lowered source of kind `expression`,
 which an instance of `expression` kind asserts: the expression, with the meanings that the source
-gives to its markers in place of the markers, without the conjuncts that have markers left and
-without the assumptions that `strip` drops; nothing if a marker is left outside of them. The
+gives to its markers in place of the markers, its unused bindings evaluated (`unusedLets`),
+without the conjuncts that have markers left and without the assumptions that `strip` drops; nothing if a marker is left outside of them. The
 assumptions that are kept are left out or marked when Logos reads it (`Inox/Terms.lean`). This
 is the expression, or a weaker one: a model of the source's expression is one of it, given the
 meanings of the markers, which only the Scala checker checks against the clauses of the
@@ -503,7 +533,7 @@ template. -/
 def statement : Source → Option Sexp
   | .expression e meanings =>
     let terms := meanings.filter fun (l, _) => match l with | .expr _ => true | _ => false
-    let stated := t.strip (unmark terms [] e)
+    let stated := t.strip (unusedLets (unmark terms [] e))
     if t.hasMarker stated then none else some stated
   | _ => none
 

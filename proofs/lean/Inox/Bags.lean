@@ -410,7 +410,7 @@ variable {O : Oracle} {P : Program} {N : Names} {inv bi eq : Id}
 theorem construct_leaf (hN : N.Distinct) (hS : HasSort N inv bi eq P) {fuel : Int}
     (hf : 0 < fuel) (env : Env) (tps : List Ty) :
     construct O P fuel env N.leaf tps [] =
-      .Ok (.ADTV N.leaf (O.resolve_all (env_types env) tps) []) := by
+      .Ok (.ADTV N.leaf (erase_all (O.resolve_all (env_types env) tps)) []) := by
   cases P with
   | Program fs cs ss is eqs =>
   obtain ⟨hinv, hsort, hleaf⟩ := hS
@@ -423,7 +423,7 @@ theorem construct_leaf (hN : N.Distinct) (hS : HasSort N inv bi eq P) {fuel : In
 theorem construct_node (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv bi eq P)
     {fuel : Int} (hf : 0 < fuel) (env : Env) (tps : List Ty) (vs : List Value) :
     construct O P fuel env N.node tps vs =
-      .Ok (.ADTV N.node (O.resolve_all (env_types env) tps) vs) := by
+      .Ok (.ADTV N.node (erase_all (O.resolve_all (env_types env) tps)) vs) := by
   cases P with
   | Program fs cs ss is eqs =>
   obtain ⟨hinv, hsort, hleaf⟩ := hS
@@ -438,7 +438,7 @@ theorem construct_elem (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv 
     {fuel : Int} (hf : 0 < fuel) (env : Env) (tps : List Ty) (k : Value) {n : Int}
     (hn : 0 ≤ n) :
     construct O P fuel env N.elem tps [k, .IntV n] =
-      .Ok (.ADTV N.elem (O.resolve_all (env_types env) tps) [k, .IntV n]) := by
+      .Ok (.ADTV N.elem (erase_all (O.resolve_all (env_types env) tps)) [k, .IntV n]) := by
   cases P with
   | Program fs cs ss is eqs =>
   obtain ⟨hinv, hsort, hleaf⟩ := hS

@@ -15,9 +15,10 @@ starts from (`stepsApply_refines`). The facts of a position are the conditions t
 evaluation reaches it, and in the body of a let, that its variable has the value of its binding.
 In the body of a quantifier, whose instances refine those of the body that it is rewritten from
 (`refines_Forall`), they are that its parameters of integers and booleans have primitive values
-(`paramFacts`). In the body of a lambda that is an operand of an equality, a step must also have
-its converse, so that the body has the same values as the one that it is rewritten from
-(`revCheck`, `rewriteAt_rev`): functions are compared by their values (`refines_EqLam`).
+(`paramFacts`). In the body of a lambda that is an operand of an equality, a step must keep the
+results of what it rewrites, so that the body has the same results as the one that it is
+rewritten from (`revCheck`, `rewriteAt_equiv`): functions are compared by their results, and
+comparing one that diverges diverges (`equiv_EqLam`).
 
 The rules that are checked here:
 - `logic`, three-valued propositional reasoning over the atoms of the subterm, under the facts
@@ -95,9 +96,9 @@ theorem substParams_length (σ : List (Id × Ty)) :
 
 mutual
 /-- `v` is a value of the type `T` for the constructors `cs` and the sorts `ss`: an integer, a
-boolean, a real, a bit-vector, or a construction of a datatype, of the type arguments of the
-type, whose fields are of their types, where the type parameters of the datatype are its type
-arguments. -/
+boolean, a real, a bit-vector, a construction of a datatype, of the type arguments of the
+type without their refinements, as Inox's evaluator builds it, whose fields are of their types, where the type parameters of the datatype are its type
+arguments, or an integer of a type parameter. -/
 inductive OfTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Prop where
   | int (i : Int) : OfTy cs ss .IntegerType (.IntV i)
   | bool (b : Bool) : OfTy cs ss .BooleanType (.BoolV b)
@@ -106,10 +107,21 @@ inductive OfTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Pr
   | adt {c s : Id} {tps : List Ty} {fs : List Param} {vs : List Value} {tparams : List Id}
       {inv eq : Option Id} (hc : lookup_ctor cs c = .Ok (.Constructor c s fs))
       (hs : lookup_sort ss s = .Ok (.Sort s tparams inv eq)) (hl : tparams.length = tps.length)
-      (hvs : OfTys cs ss (substParams (tparams.zip tps) fs) vs) :
-      OfTy cs ss (.ADTType s tps) (.ADTV c tps vs)
+      (hvs : OfTys cs ss (substParams (tparams.zip tps) fs) vs) {vtps : List Ty}
+      (he : erase_all tps = vtps := by rfl) :
+      OfTy cs ss (.ADTType s tps) (.ADTV c vtps vs)
   | bv {s : Bool} {w x : Int} (h : 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat) :
       OfTy cs ss (.BVType s w) (.BVV s w x)
+  /-- A value of a type parameter that no type argument binds, such as an uninterpreted sort of
+  the input: an integer, as Inox types it. -/
+  | tparam (a : Id) (i : Int) : OfTy cs ss (.TypeParameter a) (.IntV i)
+  /-- A value of a refinement type: of the type it refines. Whether the predicate holds of it is
+  what `has_type` checks. -/
+  | refine {x : Id} {T : Ty} {p : Expr} {v : Value} (h : OfTy cs ss T v) :
+      OfTy cs ss (.RefinementType x T p) v
+  /-- A function value: a closure. What its applications are is what `has_type` checks. -/
+  | fn {Ts : List Ty} {U : Ty} {ps : List Param} {b : Expr} {e : Env} :
+      OfTy cs ss (.FunctionType Ts U) (.ClosureV ps b e)
 /-- The values `vs` are of the types of the fields `fs`, position by position. -/
 inductive OfTys (cs : List Constructor) (ss : List ADTSort) :
     List Param → List Value → Prop where
@@ -620,6 +632,448 @@ theorem logicCheck_refines {Gs : List Fact} {t t' : Expr}
 
 end
 
+
+/-! ## Four-valued logic
+
+The steps in the bodies of lambdas that are compared by their values must keep the results of
+the subterms that they rewrite, not just their values: comparing closures diverges where one of
+them does, so a step must not turn a body that diverges into one that gets stuck. -/
+
+/-- What a proposition evaluates to: a Boolean, or no value, stuck or out of fuel. -/
+inductive Res4 where
+  | val (b : Bool)
+  | stuck
+  | oof
+  deriving DecidableEq
+
+/-- The `Res4` of a result. -/
+def res4 : Result Value → Res4
+  | .Ok (.BoolV b) => .val b
+  | .Ok _ => .stuck
+  | .Stuck => .stuck
+  | .OutOfFuel => .oof
+
+/-- The negation of a `Res4`. -/
+def Res4.not : Res4 → Res4
+  | .val b => .val (!b)
+  | r => r
+
+/-- The result of a proposition, where `ρ` gives those of its atoms, or `none` where `n` is not
+deep enough. -/
+def reval (ρ : Expr → Res4) : Nat → Expr → Option Res4
+  | 0, _ => none
+  | n + 1, e =>
+    match e with
+    | .BooleanLiteral b => some (.val b)
+    | .Not a => (reval ρ n a).map Res4.not
+    | .And [] => some (.val true)
+    | .And (a :: es) =>
+      match reval ρ n a with
+      | some (.val true) => reval ρ n (.And es)
+      | some (.val false) => some (.val false)
+      | r => r
+    | .Or [] => some (.val false)
+    | .Or (a :: es) =>
+      match reval ρ n a with
+      | some (.val true) => some (.val true)
+      | some (.val false) => reval ρ n (.Or es)
+      | r => r
+    | .Implies a b =>
+      match reval ρ n a with
+      | some (.val true) => reval ρ n b
+      | some (.val false) => some (.val true)
+      | r => r
+    | .IfExpr c a b =>
+      match reval ρ n c with
+      | some (.val true) => reval ρ n a
+      | some (.val false) => reval ρ n b
+      | r => r
+    | .Assume p a =>
+      match reval ρ n p with
+      | some (.val true) => reval ρ n a
+      | some (.val false) => some .stuck
+      | r => r
+    | .LessThan a b => some (ρ (.GreaterEquals a b)).not
+    | .LessEquals a b => some (ρ (.GreaterThan a b)).not
+    | e => some (ρ e)
+
+theorem reval_congr {ρ ρ' : Expr → Res4} :
+    ∀ n e, (∀ a ∈ atoms n e, ρ a = ρ' a) → reval ρ n e = reval ρ' n e
+  | 0, _, _ => rfl
+  | n + 1, e, h => by
+    have ih := reval_congr (ρ := ρ) (ρ' := ρ') n
+    unfold atoms at h
+    unfold reval
+    split <;> simp_all
+
+section
+variable {O : Oracle} {P : Program}
+
+theorem res4_bool (fuel : Int) (env : Env) (a : Expr) :
+    res4 (eval O P fuel env a) = match eval_bool O P fuel env a with
+      | .Ok b => .val b
+      | .Stuck => .stuck
+      | .OutOfFuel => .oof := by
+  unfold eval_bool
+  cases eval O P fuel env a with
+  | Ok v => cases v <;> rfl
+  | Stuck => rfl
+  | OutOfFuel => rfl
+
+/-- What `reval` gives a proposition where its atoms have their results in `env` is its result. -/
+theorem reval_sound (fuel : Int) (env : Env) :
+    ∀ n e r, reval (fun a => res4 (eval O P fuel env a)) n e = some r →
+      res4 (eval O P fuel env e) = r
+  | 0, _, _, h => by simp [reval] at h
+  | n + 1, e, r, h => by
+    have ih := reval_sound fuel env n
+    have hb : ∀ a r, reval (fun a => res4 (eval O P fuel env a)) n a = some r →
+        (match eval_bool O P fuel env a with
+          | .Ok b => Res4.val b
+          | .Stuck => .stuck
+          | .OutOfFuel => .oof) = r := fun a r h => by rw [← res4_bool]; exact ih a r h
+    unfold reval at h
+    split at h
+    · cases h; simp [eval, res4]
+    · next a =>
+      obtain ⟨r0, h0, rfl⟩ := Option.map_eq_some_iff.mp h
+      have := hb a r0 h0
+      simp only [eval]
+      revert this
+      cases eval_bool O P fuel env a <;> (intro h; subst h; rfl)
+    · cases h; simp [eval, eval_and, res4]
+    · next a es =>
+      have hr := hb a
+      simp only [eval]
+      rw [eval_and]
+      split at h
+      · next h1 =>
+        have := hr _ h1
+        have hes := ih (.And es) r h
+        simp only [eval] at hes
+        revert this
+        cases eval_bool O P fuel env a with
+        | Ok x => cases x <;> simp_all
+        | _ => simp
+      · next h1 =>
+        cases h
+        have := hr _ h1
+        revert this
+        cases eval_bool O P fuel env a with
+        | Ok x => cases x <;> simp [res4]
+        | _ => simp
+      · next r0 hr1 hr2 =>
+        have := hr _ h
+        revert this
+        cases eval_bool O P fuel env a with
+        | Ok x => cases x <;> (intro h'; subst h'; first | exact absurd h hr1 | exact absurd h hr2)
+        | Stuck => intro h; subst h; rfl
+        | OutOfFuel => intro h; subst h; rfl
+    · cases h; simp [eval, eval_or, res4]
+    · next a es =>
+      have hr := hb a
+      simp only [eval]
+      rw [eval_or]
+      split at h
+      · next h1 =>
+        cases h
+        have := hr _ h1
+        revert this
+        cases eval_bool O P fuel env a with
+        | Ok x => cases x <;> simp [res4]
+        | _ => simp
+      · next h1 =>
+        have := hr _ h1
+        have hes := ih (.Or es) r h
+        simp only [eval] at hes
+        revert this
+        cases eval_bool O P fuel env a with
+        | Ok x => cases x <;> simp_all
+        | _ => simp
+      · next r0 hr1 hr2 =>
+        have := hr _ h
+        revert this
+        cases eval_bool O P fuel env a with
+        | Ok x => cases x <;> (intro h'; subst h'; first | exact absurd h hr1 | exact absurd h hr2)
+        | Stuck => intro h; subst h; rfl
+        | OutOfFuel => intro h; subst h; rfl
+    · next a b =>
+      have hr := hb a
+      simp only [eval]
+      split at h
+      · next h1 =>
+        have := hr _ h1
+        have hbb := hb b r h
+        revert this hbb
+        cases eval_bool O P fuel env a with
+        | Ok x =>
+          cases x
+          · simp
+          · cases eval_bool O P fuel env b <;> (intro _ h; subst h; rfl)
+        | _ => simp
+      · next h1 =>
+        cases h
+        have := hr _ h1
+        revert this
+        cases eval_bool O P fuel env a with
+        | Ok x => cases x <;> simp [res4]
+        | _ => simp
+      · next r0 hr1 hr2 =>
+        have := hr _ h
+        revert this
+        cases eval_bool O P fuel env a with
+        | Ok x => cases x <;> (intro h'; subst h'; first | exact absurd h hr1 | exact absurd h hr2)
+        | Stuck => intro h; subst h; rfl
+        | OutOfFuel => intro h; subst h; rfl
+    · next c a b =>
+      have hr := hb c
+      simp only [eval]
+      split at h
+      · next h1 =>
+        have := hr _ h1
+        have ha := ih a r h
+        revert this
+        cases eval_bool O P fuel env c with
+        | Ok x => cases x <;> simp_all
+        | _ => simp
+      · next h1 =>
+        have := hr _ h1
+        have ha := ih b r h
+        revert this
+        cases eval_bool O P fuel env c with
+        | Ok x => cases x <;> simp_all
+        | _ => simp
+      · next r0 hr1 hr2 =>
+        have := hr _ h
+        revert this
+        cases eval_bool O P fuel env c with
+        | Ok x => cases x <;> (intro h'; subst h'; first | exact absurd h hr1 | exact absurd h hr2)
+        | Stuck => intro h; subst h; rfl
+        | OutOfFuel => intro h; subst h; rfl
+    · next p a =>
+      have hr := hb p
+      simp only [eval]
+      split at h
+      · next h1 =>
+        have := hr _ h1
+        have ha := ih a r h
+        revert this
+        cases eval_bool O P fuel env p with
+        | Ok x => cases x <;> simp_all
+        | _ => simp
+      · next h1 =>
+        cases h
+        have := hr _ h1
+        revert this
+        cases eval_bool O P fuel env p with
+        | Ok x => cases x <;> simp [res4]
+        | _ => simp
+      · next r0 hr1 hr2 =>
+        have := hr _ h
+        revert this
+        cases eval_bool O P fuel env p with
+        | Ok x => cases x <;> (intro h'; subst h'; first | exact absurd h hr1 | exact absurd h hr2)
+        | Stuck => intro h; subst h; rfl
+        | OutOfFuel => intro h; subst h; rfl
+    · next a b =>
+      cases h
+      simp only [eval, arith_le]
+      cases eval O P fuel env a with
+      | Ok va =>
+        cases eval O P fuel env b with
+        | Ok vb =>
+          cases hx : arith_lt va vb with
+          | Ok x => simp [res4, Res4.not, hx]
+          | Stuck => simp [res4, Res4.not, hx]
+          | OutOfFuel => simp [res4, Res4.not, hx]
+        | Stuck => simp [res4, Res4.not]
+        | OutOfFuel => simp [res4, Res4.not]
+      | Stuck => simp [res4, Res4.not]
+      | OutOfFuel => simp [res4, Res4.not]
+    · next a b =>
+      cases h
+      simp only [eval, arith_le]
+      cases eval O P fuel env a with
+      | Ok va =>
+        cases eval O P fuel env b with
+        | Ok vb =>
+          cases hx : arith_lt vb va with
+          | Ok x => simp [res4, Res4.not, hx]
+          | Stuck => simp [res4, Res4.not, hx]
+          | OutOfFuel => simp [res4, Res4.not, hx]
+        | Stuck => simp [res4, Res4.not]
+        | OutOfFuel => simp [res4, Res4.not]
+      | Stuck => simp [res4, Res4.not]
+      | OutOfFuel => simp [res4, Res4.not]
+    · cases h; rfl
+
+/-- Results of expressions of Boolean shape that are alike as `Res4`s are the same. -/
+theorem res4_eq (fuel : Int) (env : Env) {t t' : Expr} (h : boolShaped 1000 t = true)
+    (h' : boolShaped 1000 t' = true)
+    (he : res4 (eval O P fuel env t) = res4 (eval O P fuel env t')) :
+    eval O P fuel env t = eval O P fuel env t' := by
+  have hb : ∀ v, eval O P fuel env t = .Ok v → ∃ b, v = .BoolV b :=
+    fun _ hv => boolShaped_bool fuel env 1000 t h hv
+  have hb' : ∀ v, eval O P fuel env t' = .Ok v → ∃ b, v = .BoolV b :=
+    fun _ hv => boolShaped_bool fuel env 1000 t' h' hv
+  revert he hb hb'
+  cases eval O P fuel env t with
+  | Ok v =>
+    cases eval O P fuel env t' with
+    | Ok v' =>
+      intro he hb hb'
+      obtain ⟨b, rfl⟩ := hb _ rfl
+      obtain ⟨b', rfl⟩ := hb' _ rfl
+      simp only [res4, Res4.val.injEq] at he
+      rw [he]
+    | Stuck =>
+      intro he hb _
+      obtain ⟨b, rfl⟩ := hb _ rfl
+      simp [res4] at he
+    | OutOfFuel =>
+      intro he hb _
+      obtain ⟨b, rfl⟩ := hb _ rfl
+      simp [res4] at he
+  | Stuck =>
+    cases eval O P fuel env t' with
+    | Ok v' =>
+      intro he _ hb'
+      obtain ⟨b, rfl⟩ := hb' _ rfl
+      simp [res4] at he
+    | Stuck => intros; rfl
+    | OutOfFuel => intro he; simp [res4] at he
+  | OutOfFuel =>
+    cases eval O P fuel env t' with
+    | Ok v' =>
+      intro he _ hb'
+      obtain ⟨b, rfl⟩ := hb' _ rfl
+      simp [res4] at he
+    | Stuck => intro he; simp [res4] at he
+    | OutOfFuel => intros; rfl
+
+end
+
+/-- All the lists of `k` results of atoms. -/
+def assigns4 : Nat → List (List Res4)
+  | 0 => [[]]
+  | k + 1 => (assigns4 k).flatMap fun l =>
+    [.stuck :: l, .oof :: l, .val true :: l, .val false :: l]
+
+theorem mem_assigns4 : ∀ (vals : List Res4), vals ∈ assigns4 vals.length
+  | [] => by simp [assigns4]
+  | v :: vs => by
+    simp only [assigns4, List.length_cons, List.mem_flatMap]
+    refine ⟨vs, mem_assigns4 vs, ?_⟩
+    rcases v with (_ | _) | _ | _ <;> simp
+
+/-- The result of the atom `a` in `A`, those of the atoms that `A` lists. -/
+def lookupAtom4 (A : List (Expr × Res4)) (a : Expr) : Res4 :=
+  match A.find? (fun p => exprEq 1000 p.1 a) with
+  | some p => p.2
+  | none => .stuck
+
+theorem zip_map_self4 (f : Expr → Res4) :
+    ∀ A : List Expr, A.zip (A.map f) = A.map fun a => (a, f a)
+  | [] => rfl
+  | a :: A => by simp [zip_map_self4 f A]
+
+theorem lookupAtom4_zip {f : Expr → Res4} {A : List Expr} {a : Expr}
+    (h : A.any (fun b => exprEq 1000 b a) = true) : lookupAtom4 (A.zip (A.map f)) a = f a := by
+  unfold lookupAtom4
+  rw [zip_map_self4]
+  split
+  · next p hp =>
+    have hm := List.mem_of_find?_eq_some hp
+    have he := exprEq_eq _ _ _ (by simpa using List.find?_some hp)
+    obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hm
+    simp only at he ⊢
+    rw [he]
+  · next hn =>
+    exfalso
+    obtain ⟨b, hb, hab⟩ := List.any_eq_true.mp h
+    have := List.find?_eq_none.mp hn (b, f b) (List.mem_map.mpr ⟨b, hb, rfl⟩)
+    simp_all
+
+/-- Whether `t` and `t'`, of Boolean shape, have the same results under the facts `Fs`, in
+four-valued logic: wherever their atoms have results under which the facts are `true`, so do
+they. -/
+def equivCheck (Fs : List Expr) (t t' : Expr) : Bool :=
+  let all := Fs.flatMap (atoms 1000) ++ atoms 1000 t ++ atoms 1000 t'
+  let A := dedup all
+  boolShaped 1000 t && boolShaped 1000 t' &&
+  all.all (fun a => A.any fun b => exprEq 1000 b a) &&
+  (assigns4 A.length).all fun vals =>
+    let ρ := lookupAtom4 (A.zip vals)
+    Fs.all (fun f => (reval ρ 1000 f).isSome) &&
+      (!(Fs.all fun f => decide (reval ρ 1000 f = some (.val true))) ||
+        ((reval ρ 1000 t).isSome && decide (reval ρ 1000 t = reval ρ 1000 t')))
+
+section
+variable (O : Oracle) (P : Program)
+
+/-- `t'` has the result of `t` wherever the facts `Fs` hold, for every fuel: the same value, or
+no value in the same way, stuck or out of fuel. -/
+def Equiv (Fs : List Fact) (t t' : Expr) : Prop :=
+  ∀ (fuel : Int) (env : Env), (∀ f ∈ Fs, f.Holds O P fuel env) →
+    eval O P fuel env t = eval O P fuel env t'
+
+end
+
+section
+variable {O : Oracle} {P : Program}
+
+theorem equivCheck_equiv {Gs : List Fact} {t t' : Expr}
+    (h : equivCheck (Gs.filterMap Fact.expr?) t t' = true) : Equiv O P Gs t t' := by
+  intro fuel env hGs
+  generalize hFs' : Gs.filterMap Fact.expr? = Fs at h
+  have hFs : ∀ f ∈ Fs, eval O P fuel env f = .Ok (.BoolV true) := by
+    intro f hf
+    rw [← hFs'] at hf
+    obtain ⟨g, hg, he⟩ := List.mem_filterMap.mp hf
+    cases g with
+    | holds e => cases he; exact hGs _ hg
+    | binds _ _ => cases he
+    | prim _ => cases he
+    | typed _ _ => cases he
+  unfold equivCheck at h
+  simp only [Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨⟨⟨hshape, hshape'⟩, hall⟩, hvals⟩ := h
+  generalize hL : Fs.flatMap (atoms 1000) ++ atoms 1000 t ++ atoms 1000 t' = L at hall hvals
+  generalize hA : dedup L = A at hall hvals
+  let val := fun a => res4 (eval O P fuel env a)
+  have hρ : ∀ a ∈ L, lookupAtom4 (A.zip (A.map val)) a = val a :=
+    fun a ha => lookupAtom4_zip (hall a ha)
+  have hc := hvals (A.map val)
+    (by have := mem_assigns4 (A.map val); rwa [List.length_map] at this)
+  have ht : reval (lookupAtom4 (A.zip (A.map val))) 1000 t = reval val 1000 t :=
+    reval_congr _ _ fun a ha => hρ a (by rw [← hL]; simp [ha])
+  have ht' : reval (lookupAtom4 (A.zip (A.map val))) 1000 t' = reval val 1000 t' :=
+    reval_congr _ _ fun a ha => hρ a (by rw [← hL]; simp [ha])
+  have hf : ∀ f ∈ Fs, reval (lookupAtom4 (A.zip (A.map val))) 1000 f = reval val 1000 f := by
+    intro f hf
+    refine reval_congr _ _ fun a ha => hρ a ?_
+    rw [← hL]
+    simp only [List.mem_append, List.mem_flatMap]
+    exact Or.inl (Or.inl ⟨f, hf, ha⟩)
+  simp only [ht, ht', Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true',
+    decide_eq_true_eq] at hc
+  obtain ⟨hsome, hc⟩ := hc
+  rcases hc with hc | ⟨hs, he⟩
+  · exfalso
+    obtain ⟨f, hfm, hne⟩ := List.all_eq_false.mp hc
+    obtain ⟨r, hr⟩ := Option.isSome_iff_exists.mp (hsome f hfm)
+    rw [hf f hfm] at hr
+    have := reval_sound fuel env _ _ _ hr
+    rw [hFs f hfm] at this
+    rw [hf f hfm, hr, ← this] at hne
+    simp [res4] at hne
+  · obtain ⟨r, hr⟩ := Option.isSome_iff_exists.mp hs
+    have h1 := reval_sound fuel env _ _ _ hr
+    rw [he] at hr
+    have h2 := reval_sound fuel env _ _ _ hr
+    exact res4_eq fuel env hshape hshape' (h1.trans h2.symm)
+
+end
 
 /-! ## Substitution -/
 
@@ -1598,42 +2052,169 @@ theorem refines_Forall (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' :
           rw [hall' vs hvs] at h0; cases h0
       · cases hv
 
-/-- An equality of a lambda, whose body has the same values as another, has the value of the
-equality of the lambda of the other: the closures are compared by their values. -/
-theorem refines_EqLam (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' c : Expr}
-    (h1 : Refines O P (paramFacts ps) b b') (h2 : Refines O P (paramFacts ps) b' b) :
-    Refines O P Fs (.Equals (.Lambda ps b) c) (.Equals (.Lambda ps b') c) := by
-  intro fuel env v _ hv
-  have key : ∀ vs, O.params_have_types P env vs ps = true → ∀ f a,
-      apply O P f (.ClosureV ps b env) vs = .Ok a ↔
-        apply O P f (.ClosureV ps b' env) vs = .Ok a := by
-    intro vs hvs f a
+theorem letFacts_hold {fuel : Int} {env : Env} {x : Id} {v : Expr} {vv : Value}
+    (hvv : eval O P fuel env v = .Ok vv) :
+    ∀ f ∈ letFacts x v, f.Holds O P fuel (env_bind env x vv) := by
+  unfold letFacts
+  split
+  · next hs =>
+    intro f hf
+    simp only [List.mem_singleton] at hf
+    subst hf
+    obtain ⟨v', hv', he⟩ : ∃ v', subst x v 1000 v = some v' ∧ exprEq 1000 v' v = true := by
+      cases hs' : subst x v 1000 v with
+      | none => simp [hs'] at hs
+      | some v' => simp only [hs', Option.any_some] at hs; exact ⟨v', rfl, hs⟩
+    refine ⟨vv, ?_, ?_⟩
+    · cases env; simp [env_bind, env_vars, lookup_var]
+    · rw [subst_eval hvv 1000 v v' hv', exprEq_eq _ _ _ he, hvv]
+  · simp
+
+theorem refines_of_equiv {Fs : List Fact} {t t' : Expr} (h : Equiv O P Fs t t') :
+    Refines O P Fs t t' := fun fuel env _ hF hv => (h fuel env hF) ▸ hv
+
+theorem equiv_list {Fs : List Fact} {t t' : Expr} {post : List Expr} (h : Equiv O P Fs t t')
+    {fuel : Int} {env : Env} (hF : ∀ f ∈ Fs, f.Holds O P fuel env) :
+    ∀ pre : List Expr, eval_list O P fuel env (pre ++ t :: post) =
+      eval_list O P fuel env (pre ++ t' :: post)
+  | [] => by simp only [List.nil_append]; rw [eval_list, eval_list, h fuel env hF]
+  | q :: pre => by simp only [List.cons_append]; rw [eval_list, eval_list, equiv_list h hF pre]
+
+theorem equiv_And {t t' : Expr} {post : List Expr} :
+    ∀ (pre : List Expr) (Fs : List Fact), Equiv O P (Fs ++ pre.map .holds) t t' →
+      Equiv O P Fs (.And (pre ++ t :: post)) (.And (pre ++ t' :: post))
+  | [], Fs, h => by
+    intro fuel env hF
+    simp only [eval, List.nil_append]
+    rw [eval_and, eval_and]
+    simp only [eval_bool, h fuel env (by simpa using hF)]
+  | q :: pre, Fs, h => by
+    intro fuel env hF
+    simp only [eval, List.cons_append]
+    rw [eval_and, eval_and]
+    cases hq : eval_bool O P fuel env q with
+    | Ok x =>
+      cases x
+      · simp
+      · have ih := equiv_And (post := post) pre (Fs ++ [.holds q]) (by simpa using h)
+        simpa only [eval, dite_true] using
+          ih fuel env (facts_append hF (by simpa [Fact.Holds] using eval_bool_ok.mp hq))
+    | _ => simp
+
+theorem equiv_Or {t t' : Expr} {post : List Expr} :
+    ∀ (pre : List Expr) (Fs : List Fact), Equiv O P (Fs ++ pre.map fun e => .holds (.Not e)) t t' →
+      Equiv O P Fs (.Or (pre ++ t :: post)) (.Or (pre ++ t' :: post))
+  | [], Fs, h => by
+    intro fuel env hF
+    simp only [eval, List.nil_append]
+    rw [eval_or, eval_or]
+    simp only [eval_bool, h fuel env (by simpa using hF)]
+  | q :: pre, Fs, h => by
+    intro fuel env hF
+    simp only [eval, List.cons_append]
+    rw [eval_or, eval_or]
+    cases hq : eval_bool O P fuel env q with
+    | Ok x =>
+      cases x
+      · have ih := equiv_Or (post := post) pre (Fs ++ [.holds (.Not q)]) (by simpa using h)
+        have hn : Fact.Holds O P fuel env (.holds (.Not q)) := by
+          simp [Fact.Holds, eval, hq]
+        simpa only [eval, Bool.false_eq_true, dite_false] using
+          ih fuel env (facts_append hF (by simpa using hn))
+      · simp
+    | _ => simp
+
+/-- What `cond` gives a fact of in an environment, where it evaluates to `b`. -/
+theorem holds_cond {fuel : Int} {env : Env} {c : Expr} {b : Bool}
+    (h : eval_bool O P fuel env c = .Ok b) :
+    Fact.Holds O P fuel env (.holds (if b then c else .Not c)) := by
+  cases b
+  · simp [Fact.Holds, eval, h]
+  · simpa [Fact.Holds] using eval_bool_ok.mp h
+
+open Classical in
+theorem equiv_Forall (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' : Expr}
+    (h : Equiv O P (paramFacts ps) b b') : Equiv O P Fs (.Forall ps b) (.Forall ps b') := by
+  intro fuel env _
+  simp only [eval]
+  have hi : ∀ vs, O.params_have_types P env vs ps = true →
+      instance_ O P fuel env ps vs b = instance_ O P fuel env ps vs b' := by
+    intro vs hvs
+    cases env with
+    | Env tys vars =>
+    simp only [instance_]
+    cases hbs : bind_all (param_ids ps) vs with
+    | Ok bs => exact h fuel _ (paramFacts_hold hO hvs hbs)
+    | _ => rfl
+  have hc : ∀ vs r, (O.params_have_types P env vs ps &&
+      decide (instance_ O P fuel env ps vs b = r)) =
+      (O.params_have_types P env vs ps && decide (instance_ O P fuel env ps vs b' = r)) := by
+    intro vs r
+    by_cases hvs : O.params_have_types P env vs ps = true
+    · rw [hi vs hvs]
+    · simp [hvs]
+  have hd : ∀ vs r, (!O.params_have_types P env vs ps ||
+      decide (instance_ O P fuel env ps vs b = r)) =
+      (!O.params_have_types P env vs ps || decide (instance_ O P fuel env ps vs b' = r)) := by
+    intro vs r
+    by_cases hvs : O.params_have_types P env vs ps = true
+    · rw [hi vs hvs]
+    · simp [hvs]
+  rw [hO.forall_result, hO.forall_result]
+  simp only [hc, hd]
+
+open Classical in
+/-- Closures whose applications to the values of their parameters' types have the same results
+are compared alike. -/
+theorem ce_congr (hO : O.Sound) {ps : List Param} {b b' : Expr} {env : Env} {d : Value}
+    (h : ∀ vs, O.params_have_types P env vs ps = true → ∀ fuel,
+      apply O P fuel (.ClosureV ps b env) vs = apply O P fuel (.ClosureV ps b' env) vs) :
+    O.closures_equal P (.ClosureV ps b env) d = O.closures_equal P (.ClosureV ps b' env) d := by
+  have hc : ∀ vs (X : (Int → Result Value) → Bool), (O.params_have_types P env vs ps &&
+      X (fun fuel => apply O P fuel (.ClosureV ps b env) vs)) =
+      (O.params_have_types P env vs ps &&
+        X (fun fuel => apply O P fuel (.ClosureV ps b' env) vs)) := by
+    intro vs X
+    by_cases hvs : O.params_have_types P env vs ps = true
+    · rw [funext (h vs hvs)]
+    · simp [hvs]
+  have hd : ∀ vs (X : (Int → Result Value) → Bool), (!O.params_have_types P env vs ps ||
+      X (fun fuel => apply O P fuel (.ClosureV ps b env) vs)) =
+      (!O.params_have_types P env vs ps ||
+        X (fun fuel => apply O P fuel (.ClosureV ps b' env) vs)) := by
+    intro vs X
+    by_cases hvs : O.params_have_types P env vs ps = true
+    · rw [funext (h vs hvs)]
+    · simp [hvs]
+  rw [hO.closures_equal, hO.closures_equal]
+  simp only
+  have e1 := fun vs => hc vs fun F => (decide (∀ fuel, decide (F fuel = .OutOfFuel) = true) ||
+    decide (∀ fuel, decide (apply O P fuel d vs = .OutOfFuel) = true))
+  have e2 := fun vs => hd vs fun F => (decide (∀ (fuel : Int) (a : Value),
+    (!decide (F fuel = .Ok a) && !decide (apply O P fuel d vs = .Ok a)) = true) ||
+    decide (∃ (fuel : Int) (a : Value) (b : Value), ((decide (F fuel = .Ok a) &&
+      decide (apply O P fuel d vs = .Ok b)) && decide (O.value_eq P a b = .Ok true)) = true))
+  simp only at e1 e2
+  simp only [e1, e2]
+
+/-- An equality of a lambda, whose body has the same results as another, has the result of the
+equality of the lambda of the other. -/
+theorem equiv_EqLam (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' c : Expr}
+    (h : Equiv O P (paramFacts ps) b b') :
+    Equiv O P Fs (.Equals (.Lambda ps b) c) (.Equals (.Lambda ps b') c) := by
+  intro fuel env _
+  have key : ∀ vs, O.params_have_types P env vs ps = true → ∀ f,
+      apply O P f (.ClosureV ps b env) vs = apply O P f (.ClosureV ps b' env) vs := by
+    intro vs hvs f
     cases env with
     | Env tys vars =>
     simp only [apply]
     split
-    · simp
-    · split
-      · next bs hbs =>
-        exact ⟨h1 _ _ a (paramFacts_hold hO hvs hbs), h2 _ _ a (paramFacts_hold hO hvs hbs)⟩
-      · simp
-      · simp
-  have hce : ∀ d, O.closures_equal P (.ClosureV ps b env) d =
-      O.closures_equal P (.ClosureV ps b' env) d := by
-    intro d
-    rw [hO.closures_equal, hO.closures_equal]
-    apply Bool.eq_iff_iff.mpr
-    simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true,
-      decide_eq_false_iff_not]
-    refine forall_congr' fun vs => ?_
-    by_cases hvs : O.params_have_types P env vs ps = true
-    · simp only [hvs, key vs hvs]
-    · simp [hvs]
-  have hL : ∀ bb, eval O P fuel env (.Lambda ps bb) = .Ok (.ClosureV ps bb env) := by
-    intro bb; rw [eval]
-  rw [eval, hL] at hv
-  rw [eval, hL]
-  revert hv
+    · rfl
+    · cases hbs : bind_all (param_ids ps) vs with
+      | Ok bs => exact h _ _ (paramFacts_hold hO hvs hbs)
+      | _ => rfl
+  simp only [eval]
   cases eval O P fuel env c with
   | Ok d =>
     simp only
@@ -1641,9 +2222,9 @@ theorem refines_EqLam (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' c 
     cases P with
     | Program fs cs ss is eqm =>
       cases eqm
-      · simp
-      · simp only [hce d]; exact id
-  | _ => simp
+      · rfl
+      · simp only [ce_congr hO key]
+  | _ => rfl
 
 theorem filter_some {o : Option Expr} {f : Expr → Bool} {t' : Expr} (h : o.filter f = some t') :
     o = some t' ∧ f t' = true := by
@@ -1655,27 +2236,225 @@ theorem filter_some {o : Option Expr} {f : Expr → Bool} {t' : Expr} (h : o.fil
     · next hf => cases h; exact ⟨rfl, hf⟩
     · cases h
 
-theorem filter_fwd {r : List Fact → Expr → Option Expr} {q : List Fact → Expr → Expr → Bool}
-    (hr : ∀ Fs t t', r Fs t = some t' → Refines O P Fs t t') :
-    ∀ Fs t t', (r Fs t).filter (q Fs t) = some t' → Refines O P Fs t t' :=
-  fun Fs t t' h => hr Fs t t' (filter_some h).1
-
-theorem filter_bwd {r : List Fact → Expr → Option Expr} {q : List Fact → Expr → Expr → Bool}
-    (hq : ∀ Fs t t', r Fs t = some t' → q Fs t t' = true → Refines O P Fs t' t) :
-    ∀ Fs t t', (r Fs t).filter (q Fs t) = some t' → Refines O P Fs t' t :=
-  fun Fs t t' h => hq Fs t t' (filter_some h).1 (filter_some h).2
-
-theorem filter_q {r : List Fact → Expr → Option Expr} {q : List Fact → Expr → Expr → Bool}
-    (hq : ∀ Fs t t', r Fs t = some t' → q Fs t t' = true → Refines O P Fs t' t) :
-    ∀ Fs t t', (r Fs t).filter (q Fs t) = some t' → q Fs t t' = true → Refines O P Fs t' t :=
-  fun Fs t t' h hq' => hq Fs t t' (filter_some h).1 hq'
+set_option maxHeartbeats 2000000 in
+/-- Rewriting the subterm at a position into one with the same results keeps the results. -/
+theorem rewriteAt_equiv (hO : O.Sound) {r : List Fact → Expr → Option Expr}
+    {q : List Fact → Expr → Expr → Bool} (hr : ∀ Fs t t', r Fs t = some t' → Equiv O P Fs t t') :
+    ∀ (Fs : List Fact) (p : List Nat) (e e' : Expr), rewriteAt r q Fs p e = some e' →
+      Equiv O P Fs e e'
+  | Fs, [], e, e', h => hr Fs e e' (by simpa [rewriteAt] using h)
+  | Fs, i :: p, e, e', h => by
+    unfold rewriteAt at h
+    split at h
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, eval_bool, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · next ps b c =>
+      split at h
+      · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
+        exact equiv_EqLam hO (rewriteAt_equiv hO (fun Fs t t' h => hr Fs t t' (filter_some h).1)
+          _ _ _ _ hb)
+      · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+        have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+        exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, eval_bool, ih fuel env hF]
+    · next a b =>
+      obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      intro fuel env hF
+      simp only [eval]
+      cases hc : eval_bool O P fuel env a with
+      | Ok x =>
+        cases x
+        · simp
+        · simp only [dite_true, eval_bool, ih fuel env
+            (facts_append hF (by simpa [Fact.Holds] using eval_bool_ok.mp hc))]
+      | _ => simp
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, eval_bool, ih fuel env hF]
+    · next c a b =>
+      obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      intro fuel env hF
+      simp only [eval]
+      cases hc : eval_bool O P fuel env c with
+      | Ok x =>
+        cases x
+        · simp
+        · simp only [dite_true, ih fuel env
+            (facts_append hF (by simpa [Fact.Holds] using eval_bool_ok.mp hc))]
+      | _ => simp
+    · next c a b =>
+      obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      intro fuel env hF
+      simp only [eval]
+      cases hc : eval_bool O P fuel env c with
+      | Ok x =>
+        cases x
+        · simp only [Bool.false_eq_true, dite_false,
+            ih fuel env (facts_append hF (by simpa using holds_cond (b := false) hc))]
+        · simp
+      | _ => simp
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, eval_bool, ih fuel env hF]
+    · next q a =>
+      obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      intro fuel env hF
+      simp only [eval]
+      cases hc : eval_bool O P fuel env q with
+      | Ok x =>
+        cases x
+        · simp
+        · simp only [dite_true, ih fuel env
+            (facts_append hF (by simpa [Fact.Holds] using eval_bool_ok.mp hc))]
+      | _ => simp
+    · next x v b =>
+      obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      intro fuel env hF
+      simp only [eval]
+      cases hvv : eval O P fuel env v with
+      | Ok vv => exact ih fuel _ (letFacts_hold hvv)
+      | _ => rfl
+    · next x v b =>
+      split at h
+      · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+        have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+        exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+      · cases h
+    · next j es =>
+      split at h
+      · next t post hd =>
+        obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+        have hes : es = es.take j ++ t :: post := by rw [← hd, List.take_append_drop]
+        have := equiv_And (post := post) (es.take j) Fs (rewriteAt_equiv hO hr _ _ _ _ ht)
+        rwa [← hes] at this
+      · cases h
+    · next j es =>
+      split at h
+      · next t post hd =>
+        obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+        have hes : es = es.take j ++ t :: post := by rw [← hd, List.take_append_drop]
+        have := equiv_Or (post := post) (es.take j) Fs (rewriteAt_equiv hO hr _ _ _ _ ht)
+        rwa [← hes] at this
+      · cases h
+    · next j f tps es =>
+      split at h
+      · next t post hd =>
+        obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+        have hes : es = es.take j ++ t :: post := by rw [← hd, List.take_append_drop]
+        have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+        intro fuel env hF
+        conv => lhs; rw [hes]
+        simp only [eval, equiv_list ih hF]
+      · cases h
+    · next j c tps es =>
+      split at h
+      · next t post hd =>
+        obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+        have hes : es = es.take j ++ t :: post := by rw [← hd, List.take_append_drop]
+        have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+        intro fuel env hF
+        conv => lhs; rw [hes]
+        simp only [eval, equiv_list ih hF]
+      · cases h
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact equiv_Forall hO (rewriteAt_equiv hO hr _ _ _ _ ht)
+    · next ps b =>
+      obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have hn : Equiv O P (paramFacts ps) (.Not b) (.Not t') := fun fuel env hF => by
+        simp only [eval, eval_bool, ih fuel env hF]
+      have hf := equiv_Forall (Fs := Fs) hO hn
+      exact fun fuel env hF => by simp only [eval, eval_bool, hf fuel env hF]
+    · cases h
 
 set_option maxHeartbeats 2000000 in
-mutual
 /-- Rewriting the subterm at a position into one that refines it refines the expression. -/
 theorem rewriteAt_refines (hO : O.Sound) {r : List Fact → Expr → Option Expr}
     {q : List Fact → Expr → Expr → Bool} (hr : ∀ Fs t t', r Fs t = some t' → Refines O P Fs t t')
-    (hq : ∀ Fs t t', r Fs t = some t' → q Fs t t' = true → Refines O P Fs t' t) :
+    (hq : ∀ Fs t t', r Fs t = some t' → q Fs t t' = true → Equiv O P Fs t t') :
     ∀ (Fs : List Fact) (p : List Nat) (e e' : Expr), rewriteAt r q Fs p e = some e' →
       Refines O P Fs e e'
   | Fs, [], e, e', h => hr Fs e e' (by simpa [rewriteAt] using h)
@@ -1727,8 +2506,8 @@ theorem rewriteAt_refines (hO : O.Sound) {r : List Fact → Expr → Option Expr
     · next ps b c =>
       split at h
       · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-        exact refines_EqLam hO (rewriteAt_refines hO (filter_fwd hr) (filter_q hq) _ _ _ _ hb)
-          (rewriteAt_rev hO (filter_fwd hr) (filter_bwd hq) (filter_q hq) _ _ _ _ hb)
+        exact refines_of_equiv (equiv_EqLam hO (rewriteAt_equiv hO
+          (fun Fs t t' h => hq Fs t t' (filter_some h).1 (filter_some h).2) _ _ _ _ hb))
       · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
         exact refines_Equals_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
@@ -1802,140 +2581,6 @@ theorem rewriteAt_refines (hO : O.Sound) {r : List Fact → Expr → Option Expr
       exact refines_Not (refines_Forall hO (refines_Not (rewriteAt_refines hO hr hq _ _ _ _ ht)))
     · cases h
 
-/-- Rewriting the subterm at a position into one that it refines makes the expression refine the
-expression after the rewriting. -/
-theorem rewriteAt_rev (hO : O.Sound) {r : List Fact → Expr → Option Expr}
-    {q : List Fact → Expr → Expr → Bool} (hr : ∀ Fs t t', r Fs t = some t' → Refines O P Fs t t')
-    (hb : ∀ Fs t t', r Fs t = some t' → Refines O P Fs t' t)
-    (hq : ∀ Fs t t', r Fs t = some t' → q Fs t t' = true → Refines O P Fs t' t) :
-    ∀ (Fs : List Fact) (p : List Nat) (e e' : Expr), rewriteAt r q Fs p e = some e' →
-      Refines O P Fs e' e
-  | Fs, [], e, e', h => hb Fs e e' (by simpa [rewriteAt] using h)
-  | Fs, i :: p, e, e', h => by
-    unfold rewriteAt at h
-    split at h
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Not (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Plus_1 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Plus_2 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Minus_1 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Minus_2 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Times_1 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Times_2 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Division_1 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Division_2 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Remainder_1 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Remainder_2 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Modulo_1 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Modulo_2 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_LessThan_1 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_LessThan_2 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_GreaterThan_1 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_GreaterThan_2 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_LessEquals_1 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_LessEquals_2 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_GreaterEquals_1 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_GreaterEquals_2 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · next ps b c =>
-      split at h
-      · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-        exact refines_EqLam hO
-          (rewriteAt_rev hO (filter_fwd hr) (filter_bwd hq) (filter_q hq) _ _ _ _ hb)
-          (rewriteAt_refines hO (filter_fwd hr) (filter_q hq) _ _ _ _ hb)
-      · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-        exact refines_Equals_1 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Equals_1 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Equals_2 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_UMinus (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_IsConstructor (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_ADTSelector (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Implies_1 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Implies_2 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_IfExpr_1 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_IfExpr_2 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_IfExpr_3 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Assume_1 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Assume_2 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Let_2 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · next x v b =>
-      split at h
-      · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-        exact refines_Let_1 (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-      · cases h
-    · next j es =>
-      split at h
-      · next t post hd =>
-        obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-        have hes : es = es.take j ++ t :: post := by rw [← hd, List.take_append_drop]
-        have := refines_And (post := post) (es.take j) Fs (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-        rwa [← hes] at this
-      · cases h
-    · next j es =>
-      split at h
-      · next t post hd =>
-        obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-        have hes : es = es.take j ++ t :: post := by rw [← hd, List.take_append_drop]
-        have := refines_Or (post := post) (es.take j) Fs (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-        rwa [← hes] at this
-      · cases h
-    · next j f tps es =>
-      split at h
-      · next t post hd =>
-        obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-        have hes : es = es.take j ++ t :: post := by rw [← hd, List.take_append_drop]
-        have := refines_call (f := f) (tps := tps) (pre := es.take j) (post := post)
-          (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-        rwa [← hes] at this
-      · cases h
-    · next j c tps es =>
-      split at h
-      · next t post hd =>
-        obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-        have hes : es = es.take j ++ t :: post := by rw [← hd, List.take_append_drop]
-        have := refines_adt (c := c) (tps := tps) (pre := es.take j) (post := post)
-          (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-        rwa [← hes] at this
-      · cases h
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Forall hO (rewriteAt_rev hO hr hb hq _ _ _ _ ht)
-    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Not (refines_Forall hO (refines_Not (rewriteAt_rev hO hr hb hq _ _ _ _ ht)))
-    · cases h
-
-end
 
 theorem refines_trans {Fs : List Fact} {a b c : Expr} (h1 : Refines O P Fs a b)
     (h2 : Refines O P Fs b c) : Refines O P Fs a c :=
@@ -2804,10 +3449,15 @@ theorem lamNeCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
           (tys := tys) (vars := vars) h1
         obtain ⟨b1, b2⟩ := apply_at (P := .Program fs cs ss is .ExtensionalEquality) hO
           (tys := tys) (vars := vars) h2
-        have hce : O.closures_equal (.Program fs cs ss is .ExtensionalEquality)
+        have hce : ∀ r, O.closures_equal (.Program fs cs ss is .ExtensionalEquality)
             (.ClosureV [.Param x .IntegerType] b (.Env tys vars))
-            (.ClosureV [.Param y .IntegerType] b' (.Env tys vars)) = false := by
-          rw [hO.closures_equal]
+            (.ClosureV [.Param y .IntegerType] b' (.Env tys vars)) = .Ok r → r = false := by
+          intro r hr
+          rw [hO.closures_equal] at hr
+          simp only at hr
+          split at hr
+          · cases hr
+          cases hr
           simp only [decide_eq_false_iff_not]
           intro hall
           have ht : O.params_have_types (.Program fs cs ss is .ExtensionalEquality) (.Env tys vars)
@@ -2826,9 +3476,14 @@ theorem lamNeCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
             obtain ⟨⟨ha, hc⟩, he⟩ := hac
             rw [a2 f a ha, b2 f c hc] at he
             cases w <;> cases w' <;> simp [distinctLits] at hi <;> simp [hO.value_eq, hi] at he
-        simp only [hce] at hv
-        cases hv
-        rw [eval]
+        cases hc : O.closures_equal (.Program fs cs ss is .ExtensionalEquality)
+            (.ClosureV [.Param x .IntegerType] b (.Env tys vars))
+            (.ClosureV [.Param y .IntegerType] b' (.Env tys vars)) with
+        | Ok r =>
+          simp only [hc, hce r hc] at hv
+          cases hv
+          rw [eval]
+        | _ => simp only [hc] at hv; cases hv
     · cases hi
   · cases h
 
@@ -2913,10 +3568,15 @@ theorem alphaCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
             cases vs with
             | nil => simp only [bind_all, append_env]; exact alpha_eval hb1 hb2
             | cons _ _ => simp [bind_all]
-      have hce : O.closures_equal (.Program fs cs ss is .ExtensionalEquality)
+      have hce : ∀ r, O.closures_equal (.Program fs cs ss is .ExtensionalEquality)
           (.ClosureV [.Param x T] b (.Env tys vars))
-          (.ClosureV [.Param y T] b' (.Env tys vars)) = true := by
-        rw [hO.closures_equal]
+          (.ClosureV [.Param y T] b' (.Env tys vars)) = .Ok r → r = true := by
+        intro r hr
+        rw [hO.closures_equal] at hr
+        simp only at hr
+        split at hr
+        · cases hr
+        cases hr
         simp only [decide_eq_true_eq]
         intro vs
         simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq]
@@ -2959,9 +3619,14 @@ theorem alphaCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
                 (.ClosureV [.Param x T] b (.Env tys vars)) vs = .Ok a := fun h => hex ⟨f, a, h⟩
             exact ⟨hn, by rw [← hap]; exact hn⟩
         · first | (left; left; simpa using hty) | (left; simpa using hty) | simp [hty]
-      simp only [hce] at hv
-      cases hv
-      rw [eval]
+      cases hc : O.closures_equal (.Program fs cs ss is .ExtensionalEquality)
+          (.ClosureV [.Param x T] b (.Env tys vars))
+          (.ClosureV [.Param y T] b' (.Env tys vars)) with
+      | Ok r =>
+        simp only [hc, hce r hc] at hv
+        cases hv
+        rw [eval]
+      | _ => simp only [hc] at hv; cases hv
   · cases h
 
 end
@@ -3167,6 +3832,73 @@ def typedVar (Fs : List Fact) (x : Id) : Bool :=
     | .typed y _ => y == x
     | _ => false
 
+mutual
+/-- The type has no types of function values: its values are compared by `value_eq` without
+comparing closures. -/
+def noFnTy : Ty → Bool
+  | .IntegerType | .BooleanType | .RealType | .BVType _ _ | .TypeParameter _ => true
+  | .ADTType _ args => noFnTys args
+  | .RefinementType _ T _ => noFnTy T
+  | _ => false
+/-- `noFnTy` of each type. -/
+def noFnTys : List Ty → Bool
+  | [] => true
+  | T :: Ts => noFnTy T && noFnTys Ts
+end
+
+/-- The fields of the constructors have no types of function values. -/
+def ctorsNoFn (cs : List Constructor) : Bool :=
+  cs.all fun | .Constructor _ _ fs => fs.all fun | .Param _ T => noFnTy T
+
+/-- `x` has a type without types of function values in the facts. -/
+def typedVarNF (Fs : List Fact) (x : Id) : Bool :=
+  Fs.any fun
+    | .typed y T => y == x && noFnTy T
+    | _ => false
+
+theorem noFnTys_mem : ∀ {Ts : List Ty}, noFnTys Ts = true → ∀ T ∈ Ts, noFnTy T = true
+  | [], _, _, h => by cases h
+  | T :: Ts, h, U, hU => by
+    simp only [noFnTys, Bool.and_eq_true] at h
+    rcases List.mem_cons.mp hU with rfl | hU
+    · exact h.1
+    · exact noFnTys_mem h.2 U hU
+
+theorem noFn_lookup_zip : ∀ {xs : List Id} {Ts : List Ty} {a : Id} {U : Ty},
+    noFnTys Ts = true → (xs.zip Ts).lookup a = some U → noFnTy U = true
+  | [], _, _, _, _, h => by simp at h
+  | _ :: _, [], _, _, _, h => by simp at h
+  | x :: xs, T :: Ts, a, U, hT, h => by
+    simp only [noFnTys, Bool.and_eq_true] at hT
+    simp only [List.zip_cons_cons, List.lookup_cons] at h
+    split at h
+    · cases h; exact hT.1
+    · exact noFn_lookup_zip hT.2 h
+
+mutual
+theorem noFn_substTy {σ : List (Id × Ty)} (hσ : ∀ a U, σ.lookup a = some U → noFnTy U = true) :
+    ∀ T : Ty, noFnTy T = true → noFnTy (substTy σ T) = true
+  | .TypeParameter a, _ => by
+    simp only [substTy]
+    cases h : σ.lookup a with
+    | none => rfl
+    | some U => exact hσ a U h
+  | .ADTType s args, h => by
+    simp only [substTy, noFnTy] at h ⊢
+    exact noFn_substTys hσ args h
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
+  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TupleType _, h
+  | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h
+  | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
+    simpa only [substTy] using h
+theorem noFn_substTys {σ : List (Id × Ty)} (hσ : ∀ a U, σ.lookup a = some U → noFnTy U = true) :
+    ∀ Ts : List Ty, noFnTys Ts = true → noFnTys (substTys σ Ts) = true
+  | [], _ => rfl
+  | T :: Ts, h => by
+    simp only [noFnTys, Bool.and_eq_true, substTys] at h ⊢
+    exact ⟨noFn_substTy hσ T h.1, noFn_substTys hσ Ts h.2⟩
+end
+
 /-- No datatype of `ss` has an equality of its own. -/
 def noEq (ss : List ADTSort) : Bool :=
   ss.all fun | .Sort _ _ _ eq => eq.isNone
@@ -3240,26 +3972,54 @@ variable {O : Oracle} {P : Program}
 
 mutual
 theorem typed_refl (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)
-    {cs : List Constructor} {ss : List ADTSort} :
-    ∀ {T : Ty} {v : Value}, OfTy cs ss T v → O.value_eq P v v = .Ok true
-  | _, _, .int _ => by rw [hO.value_eq]; simp
-  | _, _, .bool _ => by rw [hO.value_eq]; simp
-  | _, _, .real _ => by rw [hO.value_eq]; simp
-  | _, _, .bv _ => by rw [hO.value_eq]; simp
-  | _, _, .adt _ _ _ hvs => by
+    {cs : List Constructor} {ss : List ADTSort} (hcs : ctorsNoFn cs = true) :
+    ∀ {T : Ty} {v : Value}, OfTy cs ss T v → noFnTy T = true → O.value_eq P v v = .Ok true
+  | _, _, .int _, _ => by rw [hO.value_eq]; simp
+  | _, _, .bool _, _ => by rw [hO.value_eq]; simp
+  | _, _, .real _, _ => by rw [hO.value_eq]; simp
+  | _, _, .bv _, _ => by rw [hO.value_eq]; simp
+  | _, _, .tparam _ _, _ => by rw [hO.value_eq]; simp
+  | _, _, .fn, hT => by simp [noFnTy] at hT
+  | _, _, .refine h, hT => typed_refl hO hEq hcs h (by simpa [noFnTy] using hT)
+  | _, _, @OfTy.adt _ _ c s tps fs vs tparams _ _ hc _ _ hvs _ _, hT => by
     rw [hO.value_eq]
     simp only [hEq, dite_true]
-    exact fields_refl hO hEq hvs
+    refine fields_refl hO hEq hcs hvs ?_
+    have hfs : ∀ p ∈ fs, (match p with | .Param _ T => noFnTy T) = true := by
+      obtain ⟨hm, -⟩ := lookup_ctor_mem hc
+      have := List.all_eq_true.mp hcs _ hm
+      simpa using this
+    simp only [noFnTy] at hT
+    clear hvs hc
+    induction fs with
+    | nil => rfl
+    | cons q fs ih =>
+      cases q with
+      | Param f T =>
+      simp only [substParams, List.all_cons, Bool.and_eq_true]
+      exact ⟨noFn_substTy (fun a U h => noFn_lookup_zip hT h) T (hfs _ List.mem_cons_self),
+        ih fun p hp => hfs p (List.mem_cons_of_mem _ hp)⟩
 theorem fields_refl (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)
-    {cs : List Constructor} {ss : List ADTSort} :
+    {cs : List Constructor} {ss : List ADTSort} (hcs : ctorsNoFn cs = true) :
     ∀ {fs : List Param} {vs : List Value}, OfTys cs ss fs vs →
-      O.values_eq P vs vs = .Ok true
-  | _, _, .nil => by rw [hO.values_eq]
-  | _, _, .cons h hr => by
+      fs.all (fun | .Param _ T => noFnTy T) = true → O.values_eq P vs vs = .Ok true
+  | _, _, .nil, _ => by rw [hO.values_eq]
+  | _, _, .cons h hr, hT => by
+    simp only [List.all_cons, Bool.and_eq_true] at hT
     rw [hO.values_eq]
-    simp only [typed_refl hO hEq h, dite_true]
-    exact fields_refl hO hEq hr
+    simp only [typed_refl hO hEq hcs h hT.1, dite_true]
+    exact fields_refl hO hEq hcs hr hT.2
 end
+
+/-- A value of a type is of a type that isn't a refinement type: the type that it refines, if
+it is one. -/
+theorem ofTy_base {cs : List Constructor} {ss : List ADTSort} :
+    ∀ {T : Ty} {v : Value}, OfTy cs ss T v →
+      ∃ T0, OfTy cs ss T0 v ∧ (T0 matches .RefinementType _ _ _) = false
+  | _, _, .refine h => ofTy_base h
+  | _, _, h@(.int _) | _, _, h@(.bool _) | _, _, h@(.real _) | _, _, h@(.bv _)
+  | _, _, h@(.tparam _ _) | _, _, h@.fn => ⟨_, h, rfl⟩
+  | _, _, .adt hc hs hl hvs he => ⟨_, .adt hc hs hl hvs he, rfl⟩
 
 theorem fields_length {cs : List Constructor} {ss : List ADTSort} :
     ∀ {fs : List Param} {vs : List Value},
@@ -3342,6 +4102,19 @@ theorem typedVar_holds {Fs : List Fact} {x : Id} {fuel : Int} {env : Env}
     exact ⟨T, w, hw, ht⟩
   | _ => simp at hm
 
+theorem typedVarNF_holds {Fs : List Fact} {x : Id} {fuel : Int} {env : Env}
+    (h : typedVarNF Fs x = true) (hF : ∀ f ∈ Fs, f.Holds O P fuel env) :
+    ∃ T w, lookup_var (env_vars env) x = .Ok w ∧ OfTy (ctorsOf P) (sortsOf P) T w ∧
+      noFnTy T = true := by
+  obtain ⟨f, hf, hm⟩ := List.any_eq_true.mp h
+  cases f with
+  | typed y T =>
+    simp only [Bool.and_eq_true, beq_iff_eq] at hm
+    obtain ⟨rfl, hT⟩ := hm
+    obtain ⟨w, hw, ht⟩ := hF _ hf
+    exact ⟨T, w, hw, ht, hT⟩
+  | _ => simp at hm
+
 theorem noInvOf_eq {ss : List ADTSort} {s : Id} (h : noInvOf ss s = true) :
     ∃ t eq, lookup_sort ss s = .Ok (.Sort t [] none eq) := by
   unfold noInvOf at h
@@ -3351,28 +4124,29 @@ theorem noInvOf_eq {ss : List ADTSort} {s : Id} (h : noInvOf ss s = true) :
 
 /-- `arith` on the equality of a variable of a datatype without an equality of its own with
 itself, which is `true`. -/
-def reflCheck (ss : List ADTSort) (Fs : List Fact) (t t' : Expr) : Bool :=
+def reflCheck (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) (t t' : Expr) :
+    Bool :=
   match t with
   | .Equals a b =>
-    isTrue t' && exprEq 1000 a b && noEq ss &&
+    isTrue t' && exprEq 1000 a b && noEq ss && ctorsNoFn cs &&
       match a with
-      | .Variable x => typedVar Fs x
+      | .Variable x => typedVarNF Fs x
       | _ => false
   | _ => false
 
 theorem reflCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
     (hP : P = .Program fns cs ss is eqm) {Fs : List Fact} {t t' : Expr}
-    (h : reflCheck ss Fs t t' = true) : Refines O P Fs t t' := by
+    (h : reflCheck cs ss Fs t t' = true) : Refines O P Fs t t' := by
   intro fuel env v hF hv
   unfold reflCheck at h
   split at h
   · next a b =>
     simp only [Bool.and_eq_true] at h
-    obtain ⟨⟨⟨ht, he⟩, hq⟩, hx⟩ := h
+    obtain ⟨⟨⟨⟨ht, he⟩, hq⟩, hcs⟩, hx⟩ := h
     split at hx
     · next x =>
-      obtain ⟨T, w, hw, hty⟩ := typedVar_holds hx hF
+      obtain ⟨T, w, hw, hty, hT⟩ := typedVarNF_holds hx hF
       obtain ⟨x1, y1, s1, hx1, hy1, hs1, rfl⟩ := eval_equals_ok hv
       rw [← exprEq_eq _ _ _ he, hx1] at hy1
       cases hy1
@@ -3381,7 +4155,7 @@ theorem reflCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Construc
       cases hx1
       have hEq : ∀ c, sort_equality P c = none := by
         subst hP; exact sort_equality_none hq
-      rw [typed_refl hO hEq hty] at hs1
+      rw [typed_refl hO hEq (by subst hP; exact hcs) hty hT] at hs1
       cases hs1
       rw [isTrue_eq ht]; simp [eval]
     · cases hx
@@ -3423,12 +4197,16 @@ theorem etaCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Construct
           obtain ⟨rfl, rfl⟩ := hsel0
           rw [eval] at hw0
           simp only [eval, hx] at hw0
+          obtain ⟨T0, ht, hnr⟩ := ofTy_base ht
           cases ht with
+          | refine _ => simp at hnr
           | int _ => simp at hw0
           | bool _ => simp at hw0
           | real _ => simp at hw0
           | bv _ => simp at hw0
-          | @adt c0 s0 tps0 fs0 vs0 tparams0 inv0 eq0 hc0 hs0 hl0 hvs0 =>
+          | tparam _ _ => simp at hw0
+          | fn => simp at hw0
+          | @adt c0 s0 tps0 fs0 vs0 tparams0 inv0 eq0 hc0 hs0 hl0 hvs0 vtps0 he0 =>
             simp only [ctorsOf] at hc0
             simp only [hc0] at hw0
             have hm := select_mem hw0
@@ -3448,6 +4226,7 @@ theorem etaCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Construct
             cases tps0 with
             | cons _ _ => simp at hl0
             | nil =>
+            cases he0
             simp only [List.zip_nil_left, substParams_nil] at hvs0
             have hl := eval_sels (O := O) (P := .Program fns cs ss is eqm) (fuel := fuel) hx hc0
               hnd (fields_length hvs0) [] (p :: fs') [] vs0 _ rfl rfl rfl hle hall
@@ -3493,6 +4272,135 @@ theorem iteCheck_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Exp
 
 /-! ## The steps -/
 
+/-- `e` where the quantifiers of its propositional structure over a double negation are over what
+it negates, as the reading of an existential quantifier of a negation has them, `n` deep. -/
+def qnorm : Nat → Expr → Expr
+  | 0, e => e
+  | n + 1, e =>
+    match e with
+    | .Not a => .Not (qnorm n a)
+    | .And es => .And (es.map (qnorm n))
+    | .Or es => .Or (es.map (qnorm n))
+    | .Implies a b => .Implies (qnorm n a) (qnorm n b)
+    | .Forall ps (.Not (.Not b)) => .Forall ps b
+    | e => e
+
+section
+variable {O : Oracle} {P : Program}
+
+theorem eval_and_map {fuel : Int} {env : Env} {f : Expr → Expr}
+    (hf : ∀ e, eval O P fuel env (f e) = eval O P fuel env e) :
+    ∀ es : List Expr, eval_and O P fuel env (es.map f) = eval_and O P fuel env es
+  | [] => by simp only [List.map_nil]
+  | e :: es => by
+    simp only [List.map_cons]
+    rw [eval_and, eval_and, eval_bool, eval_bool, hf, eval_and_map hf es]
+
+theorem eval_or_map {fuel : Int} {env : Env} {f : Expr → Expr}
+    (hf : ∀ e, eval O P fuel env (f e) = eval O P fuel env e) :
+    ∀ es : List Expr, eval_or O P fuel env (es.map f) = eval_or O P fuel env es
+  | [] => by simp only [List.map_nil]
+  | e :: es => by
+    simp only [List.map_cons]
+    rw [eval_or, eval_or, eval_bool, eval_bool, hf, eval_or_map hf es]
+
+theorem notNot_ok {fuel : Int} {env : Env} {b : Expr} {x : Bool} :
+    eval O P fuel env (.Not (.Not b)) = .Ok (.BoolV x) ↔ eval O P fuel env b = .Ok (.BoolV x) := by
+  simp only [eval, eval_bool]
+  cases eval O P fuel env b with
+  | Ok v => cases v <;> simp
+  | _ => simp
+
+theorem notNot_oof {fuel : Int} {env : Env} {b : Expr} :
+    eval O P fuel env (.Not (.Not b)) = .OutOfFuel ↔ eval O P fuel env b = .OutOfFuel := by
+  simp only [eval, eval_bool]
+  cases eval O P fuel env b with
+  | Ok v => cases v <;> simp
+  | _ => simp
+
+theorem inst_notNot {fuel : Int} {env : Env} {ps : List Param} {vs : List Value} {b : Expr}
+    {x : Bool} : instance_ O P fuel env ps vs (.Not (.Not b)) = .Ok (.BoolV x) ↔
+      instance_ O P fuel env ps vs b = .Ok (.BoolV x) := by
+  obtain ⟨tys, vars⟩ := env
+  simp only [instance_]
+  cases bind_all (param_ids ps) vs with
+  | Ok bs => exact notNot_ok
+  | _ => simp
+
+theorem inst_notNot_oof {fuel : Int} {env : Env} {ps : List Param} {vs : List Value} {b : Expr} :
+    instance_ O P fuel env ps vs (.Not (.Not b)) = .OutOfFuel ↔
+      instance_ O P fuel env ps vs b = .OutOfFuel := by
+  obtain ⟨tys, vars⟩ := env
+  simp only [instance_]
+  cases bind_all (param_ids ps) vs with
+  | Ok bs => exact notNot_oof
+  | _ => simp
+
+open Classical in
+theorem forall_result_congr (hO : O.Sound) {fuel : Int} {env : Env} {ps : List Param}
+    {b b' : Expr}
+    (h1 : ∀ vs, instance_ O P fuel env ps vs b = .Ok (.BoolV false) ↔
+      instance_ O P fuel env ps vs b' = .Ok (.BoolV false))
+    (h2 : ∀ vs, instance_ O P fuel env ps vs b = .OutOfFuel ↔
+      instance_ O P fuel env ps vs b' = .OutOfFuel)
+    (h3 : ∀ vs, instance_ O P fuel env ps vs b = .Ok (.BoolV true) ↔
+      instance_ O P fuel env ps vs b' = .Ok (.BoolV true)) :
+    O.forall_result P fuel env ps b = O.forall_result P fuel env ps b' := by
+  rw [hO.forall_result, hO.forall_result]
+  have e1 : (∃ vs, (O.params_have_types P env vs ps &&
+      decide (instance_ O P fuel env ps vs b = .Ok (.BoolV false))) = true) ↔
+      (∃ vs, (O.params_have_types P env vs ps &&
+        decide (instance_ O P fuel env ps vs b' = .Ok (.BoolV false))) = true) := by
+    simp only [Bool.and_eq_true, decide_eq_true_eq, h1]
+  have e2 : (∃ vs, (O.params_have_types P env vs ps &&
+      decide (instance_ O P fuel env ps vs b = .OutOfFuel)) = true) ↔
+      (∃ vs, (O.params_have_types P env vs ps &&
+        decide (instance_ O P fuel env ps vs b' = .OutOfFuel)) = true) := by
+    simp only [Bool.and_eq_true, decide_eq_true_eq, h2]
+  have e3 : (∀ vs, (!O.params_have_types P env vs ps ||
+      decide (instance_ O P fuel env ps vs b = .Ok (.BoolV true))) = true) ↔
+      (∀ vs, (!O.params_have_types P env vs ps ||
+        decide (instance_ O P fuel env ps vs b' = .Ok (.BoolV true))) = true) := by
+    simp only [Bool.or_eq_true, decide_eq_true_eq, h3]
+  split
+  · next c1 => rw [dif_pos (decide_eq_true (e1.mp (of_decide_eq_true c1)))]
+  · next c1 =>
+    rw [dif_neg (fun h => c1 (decide_eq_true (e1.mpr (of_decide_eq_true h))))]
+    split
+    · next c2 => rw [dif_pos (decide_eq_true (e2.mp (of_decide_eq_true c2)))]
+    · next c2 =>
+      rw [dif_neg (fun h => c2 (decide_eq_true (e2.mpr (of_decide_eq_true h))))]
+      split
+      · next c3 => rw [dif_pos (decide_eq_true (e3.mp (of_decide_eq_true c3)))]
+      · next c3 => rw [dif_neg (fun h => c3 (decide_eq_true (e3.mpr (of_decide_eq_true h))))]
+
+/-- `qnorm` keeps the values. -/
+theorem qnorm_eval (hO : O.Sound) :
+    ∀ (n : Nat) (fuel : Int) (env : Env) (e : Expr),
+      eval O P fuel env (qnorm n e) = eval O P fuel env e
+  | 0, _, _, _ => rfl
+  | n + 1, fuel, env, e => by
+    have ih := qnorm_eval hO n fuel env
+    unfold qnorm
+    split
+    · simp only [eval, eval_bool, ih]
+    · simp only [eval]; exact eval_and_map ih _
+    · simp only [eval]; exact eval_or_map ih _
+    · simp only [eval, eval_bool, ih]
+    · next ps b =>
+      simp only [eval]
+      exact forall_result_congr hO (fun _ => inst_notNot.symm) (fun _ => inst_notNot_oof.symm)
+        (fun _ => inst_notNot.symm)
+    · rfl
+
+theorem qnorm_refines (hO : O.Sound) {Fs : List Fact} {n : Nat} {t t' : Expr}
+    (h : Refines O P Fs (qnorm n t) (qnorm n t')) : Refines O P Fs t t' := by
+  intro fuel env v hF hv
+  rw [← qnorm_eval hO n] at hv ⊢
+  exact h fuel env v hF hv
+
+end
+
 /-- A step of a simplification: its rule, the position of the subterm that it rewrites, and what
 the subterm becomes. -/
 structure Step where
@@ -3507,11 +4415,12 @@ def ruleCheck (cs : List Constructor) (ss : List ADTSort) :
     String → List Fact → Expr → Expr → Bool
   | "logic", Fs, t, t' =>
     exprEq 1000 (unlet 100 t) t' || logicCheck (Fs.filterMap Fact.expr?) (unlet 100 t) t' ||
-      iteCheck t t'
+      iteCheck t t' ||
+      logicCheck (Fs.filterMap Fact.expr?) (qnorm 100 (unlet 100 t)) (qnorm 100 t')
   | "select", _, t, t' => selectCheck cs t t'
   | "bind", _, t, t' => bindCheck t t'
   | "expand", Fs, t, t' => expandCheck Fs t t'
-  | "arith", Fs, t, t' => arithCheck Fs t t' || reflCheck ss Fs t t'
+  | "arith", Fs, t, t' => arithCheck Fs t t' || reflCheck cs ss Fs t t'
   | "eta", Fs, t, t' => etaCheck cs ss Fs t t'
   | "evaluate", _, t, t' => evaluateCheck t t' || lamNeCheck t t' || alphaCheck t t'
   | "unused", _, t, t' => unusedCheck t t'
@@ -3525,10 +4434,11 @@ theorem ruleCheck_refines {O : Oracle} {P : Program} {cs : List Constructor}
   unfold ruleCheck at h
   split at h
   · simp only [Bool.or_eq_true] at h
-    rcases h with (h | h) | h
+    rcases h with ((h | h) | h) | h
     · exact refines_trans (unlet_refines 100 t) (by rw [exprEq_eq _ _ _ h]; exact refines_refl)
     · exact refines_trans (unlet_refines 100 t) (logicCheck_refines h)
     · exact iteCheck_refines h
+    · exact refines_trans (unlet_refines 100 t) (qnorm_refines hO (logicCheck_refines h))
   · exact selectCheck_refines ⟨fns, ss, is, eqm, hP'⟩ h
   · exact bindCheck_refines h
   · exact expandCheck_refines h
@@ -3569,11 +4479,12 @@ def selectRev (cs : List Constructor) (ss : List ADTSort) (t t' : Expr) : Bool :
     | _ => false
   | _ => false
 
-/-- Whether the step of the rule `rule` that rewrites `t` into `t'` also has the converse: `t`
-has the value of `t'` wherever `t'` has one, as the steps in the bodies of lambdas need. -/
+/-- Whether the step of the rule `rule` that rewrites `t` into `t'` keeps the result of `t`, as
+the steps in the bodies of lambdas need: `t` has the value of `t'` wherever `t'` has one, and
+where neither has one, both get stuck or both run out of fuel. -/
 def revCheck (cs : List Constructor) (ss : List ADTSort) :
     String → List Fact → Expr → Expr → Bool
-  | "logic", Fs, t, t' => exprEq 1000 t t' || logicCheck (Fs.filterMap Fact.expr?) t' t
+  | "logic", Fs, t, t' => exprEq 1000 t t' || equivCheck (Fs.filterMap Fact.expr?) t t'
   | "select", _, t, t' => selectRev cs ss t t'
   | _, _, _, _ => false
 
@@ -3605,7 +4516,7 @@ theorem closedLit_eval {fns : List FunDef} {cs : List Constructor} {ss : List AD
         obtain ⟨t0, eq0, hs⟩ := noInvOf_eq hc
         obtain ⟨vs, hvs⟩ := eval_list_all (O := O) (P := .Program fns cs ss is eqm) (fuel := fuel)
           (env := env) es fun a ha => closedLit_eval n a (hes a ha)
-        refine ⟨.ADTV c (O.resolve_all (env_types env) tps) vs, ?_⟩
+        refine ⟨.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs, ?_⟩
         rw [eval, hvs]
         simp only [construct, hl, hs]
       · cases hc
@@ -3638,17 +4549,79 @@ theorem selectRev_refines {fns : List FunDef} {cs : List Constructor} {ss : List
     · cases h
   · cases h
 
-theorem revCheck_refines {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+theorem pick_mem : ∀ (fields : List Param) (args : List Expr) (sel : Id) {a : Expr},
+    pick fields args sel = some a → a ∈ args
+  | .Param f _ :: fs, b :: bs, sel, a, h => by
+    simp only [pick] at h
+    split at h
+    · cases h; exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (pick_mem fs bs sel h)
+  | [], _, _, _, h => by simp [pick] at h
+  | _ :: _, [], _, _, h => by simp [pick] at h
+
+theorem eval_list_noval {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is : List Interpretation} {eqm : FunctionEquality} {fuel : Int} {env : Env} {t' : Expr} :
+    ∀ (args : List Expr), (∀ a ∈ args, exprEq 1000 a t' = true ∨ closedLit cs ss 100 a = true) →
+      t' ∈ args →
+      (eval O (.Program fns cs ss is eqm) fuel env t' = .Stuck →
+        eval_list O (.Program fns cs ss is eqm) fuel env args = .Stuck) ∧
+      (eval O (.Program fns cs ss is eqm) fuel env t' = .OutOfFuel →
+        eval_list O (.Program fns cs ss is eqm) fuel env args = .OutOfFuel)
+  | [], _, hm => by simp at hm
+  | a :: args, hall, hm => by
+    rcases hall a List.mem_cons_self with ha | hc
+    · rw [exprEq_eq _ _ _ ha]
+      constructor
+      · intro h; rw [eval_list, h]
+      · intro h; rw [eval_list, h]
+    · obtain ⟨v, hv⟩ := closedLit_eval (O := O) (fns := fns) (is := is) (eqm := eqm) (fuel := fuel)
+        (env := env) 100 a hc
+      rcases List.mem_cons.mp hm with he | hm'
+      · subst he
+        constructor
+        · intro h; rw [h] at hv; cases hv
+        · intro h; rw [h] at hv; cases hv
+      · obtain ⟨ih1, ih2⟩ := eval_list_noval args (fun b hb => hall b (List.mem_cons_of_mem _ hb))
+          hm'
+        constructor
+        · intro h; rw [eval_list, hv, ih1 h]
+        · intro h; rw [eval_list, hv, ih2 h]
+
+theorem selectRev_equiv {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is : List Interpretation} {eqm : FunctionEquality} {Fs : List Fact} {t t' : Expr}
+    (hP : P = .Program fns cs ss is eqm) (hf : Refines O P Fs t t')
+    (h : selectRev cs ss t t' = true) : Equiv O P Fs t t' := by
+  have hb := selectRev_refines (O := O) (Fs := Fs) hP h
+  subst hP
+  intro fuel env hF
+  unfold selectRev at h
+  split at h
+  · next c tps args sel =>
+    split at h
+    · next d s fields hl =>
+      simp only [Bool.and_eq_true, Option.any_eq_true, List.all_eq_true, Bool.or_eq_true] at h
+      obtain ⟨⟨_, a, hp, he⟩, hall⟩ := h
+      rw [exprEq_eq _ _ _ he] at hp
+      obtain ⟨h1, h2⟩ := eval_list_noval (O := O) (fns := fns) (is := is) (eqm := eqm)
+        (fuel := fuel) (env := env) args hall (pick_mem fields args sel hp)
+      cases ht : eval O (.Program fns cs ss is eqm) fuel env t' with
+      | Ok v => exact hb fuel env v hF ht
+      | Stuck => simp only [eval, h1 ht]
+      | OutOfFuel => simp only [eval, h2 ht]
+    · cases h
+  · cases h
+
+theorem revCheck_equiv {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqm : FunctionEquality} (hP : P = .Program fns cs ss is eqm)
-    {rule : String} {Fs : List Fact} {t t' : Expr} (h : revCheck cs ss rule Fs t t' = true) :
-    Refines O P Fs t' t := by
+    {rule : String} {Fs : List Fact} {t t' : Expr} (hf : Refines O P Fs t t')
+    (h : revCheck cs ss rule Fs t t' = true) : Equiv O P Fs t t' := by
   unfold revCheck at h
   split at h
   · simp only [Bool.or_eq_true] at h
     rcases h with h | h
-    · rw [exprEq_eq _ _ _ h]; exact refines_refl
-    · exact logicCheck_refines h
-  · exact selectRev_refines hP h
+    · rw [exprEq_eq _ _ _ h]; exact fun _ _ _ => rfl
+    · exact equivCheck_equiv h
+  · exact selectRev_equiv hP hf h
   · cases h
 
 end
@@ -3679,9 +4652,10 @@ theorem stepsApply_refines {O : Oracle} {P : Program} {cs : List Constructor}
       · next hc => cases ht; exact ruleCheck_refines hO hP hc
       · cases ht
     · intro Fs t t' ht hq
+      have hP0 := hP
       obtain ⟨fns, is, eqm, hP'⟩ := hP
       split at ht
-      · cases ht; exact revCheck_refines hP' hq
+      · next hc => cases ht; exact revCheck_equiv hP' (ruleCheck_refines hO hP0 hc) hq
       · cases ht
 
 end Inox.Simplified

@@ -1106,12 +1106,46 @@ theorem subset_of {D : List Data} (hO : O.Sound) (P : Program) (ys : List Value)
       simp only [List.map_cons, List.forall_mem_cons]
       exact fun h => hin h.1
 
-/-- The program has the constructors of `D`, with their fields, in datatypes without type
-parameters, without invariants and without an equality of their own. -/
+/-- The parameter `p` of a constructor of a program is the field `f`: of its name, and of its type
+or of a refinement of it. -/
+def FieldParam (p : Param) (f : Id × Ty) : Prop :=
+  match p with
+  | .Param x T => x = f.1 ∧ (T = f.2 ∨ ∃ y q, T = .RefinementType y f.2 q)
+
+/-- The program has the constructors of `D`, with their fields, maybe refined (`FieldParam`), in
+datatypes without type parameters, without invariants and without an equality of their own, and
+no other constructor. -/
 def ProgData (D : List Data) : Program → Prop
-  | .Program _ cs ss _ _ => ∀ c d i fs, findCtor D c = some (d, i, fs) →
-      lookup_ctor cs c = .Ok (.Constructor c d.name (fs.map fun f => .Param f.1 f.2)) ∧
-      lookup_sort ss d.name = .Ok (.Sort d.name [] none none)
+  | .Program _ cs ss _ _ => (∀ c d i fs, findCtor D c = some (d, i, fs) →
+      (∃ ps, lookup_ctor cs c = .Ok (.Constructor c d.name ps) ∧ List.Forall₂ FieldParam ps fs) ∧
+      lookup_sort ss d.name = .Ok (.Sort d.name [] none none)) ∧
+    ∀ c k, lookup_ctor cs c = .Ok k → ∃ d i fs, findCtor D c = some (d, i, fs)
+
+/-- `ProgData` where the fields are not refined: the parameters of the constructors are their
+fields. -/
+def ProgPlain (D : List Data) : Program → Prop
+  | .Program _ cs _ _ _ => ∀ c d i fs, findCtor D c = some (d, i, fs) →
+      lookup_ctor cs c = .Ok (.Constructor c d.name (fs.map fun f => .Param f.1 f.2))
+
+theorem fieldParams_map : ∀ fs : List (Id × Ty),
+    List.Forall₂ FieldParam (fs.map fun f => .Param f.1 f.2) fs
+  | [] => .nil
+  | f :: fs => .cons ⟨rfl, .inl rfl⟩ (fieldParams_map fs)
+
+/-- Selecting a field only depends on the names of the parameters. -/
+theorem select_field_params : ∀ {ps : List Param} {fs : List (Id × Ty)},
+    List.Forall₂ FieldParam ps fs → ∀ (vs : List Value) (x : Id),
+    select_field ps vs x = select_field (fs.map fun f => Param.Param f.1 f.2) vs x
+  | [], [], .nil, _, _ => rfl
+  | .Param y T :: _, f :: _, .cons hp hs, vs, x => by
+    obtain ⟨rfl, _⟩ := hp
+    cases vs with
+    | nil => simp [select_field]
+    | cons v vs =>
+      simp only [List.map_cons, select_field]
+      split
+      · rfl
+      · exact select_field_params hs vs x
 
 /-- The values of a datatype of `D` are compared structurally. -/
 theorem sort_equality_of {D : List Data} {P : Program} (hPD : ProgData D P) {c : Id} {d : Data}
@@ -1119,7 +1153,7 @@ theorem sort_equality_of {D : List Data} {P : Program} (hPD : ProgData D P) {c :
     sort_equality P c = none := by
   cases P with
   | Program fns cs ss is eq =>
-  obtain ⟨hlc, hls⟩ := hPD c d i fs hc
+  obtain ⟨⟨ps, hlc, _⟩, hls⟩ := hPD.1 c d i fs hc
   simp only [sort_equality, hlc, hls]
 
 open Classical in

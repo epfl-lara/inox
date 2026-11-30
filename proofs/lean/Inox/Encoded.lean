@@ -229,6 +229,10 @@ def SimpleTy : Ty → Prop
   | .IntegerType | .BooleanType | .TypeParameter _ => True
   | _ => False
 
+/-- A simple type has no refinements to erase. -/
+theorem SimpleTy.erase_all {T : Ty} (h : SimpleTy T) : erase_all [T] = [T] := by
+  cases T <;> simp_all [SimpleTy] <;> rfl
+
 /-- `e'` is what the encoder makes of `e`, an expression of the kind `k`, with `Te` the type
 of the elements and `Γ` the kinds of the variables. A function keeps the kinds `Γ0` of the
 variables of its body other than its parameters. The encoding is flat (`u`) when it has no
@@ -1276,7 +1280,7 @@ theorem eval_tuple_inv {Q : Program} {fuel : Int} {env : Env} {es : List Expr}
 
 theorem construct_ctor {Q : Program} {c s : Id} {fs : List (Id × Kind)} (h : CtorIn c s fs Q)
     (fuel : Int) (env : Env) (tps : List Ty) (vs : List Value) :
-    construct O Q fuel env c tps vs = .Ok (.ADTV c (O.resolve_all (env_types env) tps) vs) := by
+    construct O Q fuel env c tps vs = .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) := by
   cases Q with
   | Program fns cs ss is eqs =>
   obtain ⟨params, tparams, hc, _, hs⟩ := h
@@ -2117,7 +2121,7 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     refine ⟨.ADTV N.leaf [T0] [], 1, fun hu => by bnd hu,
       .bag _ [] N.leaf [] trivial (enc_empty _)
       (Or.inr (Or.inr rfl)), fun f hf => ?_⟩
-    simp only [eval, eval_list, construct_leaf hB.names hB.sort (show 0 < f by omega), hT]
+    simp only [eval, eval_list, construct_leaf hB.names hB.sort (show 0 < f by omega), hT, hB.simple.erase_all]
   | add hek _ _ ihb ihe =>
     intro env env' hT hΓ fuel hfn v hv
     simp only [eval] at hv
@@ -2140,7 +2144,7 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         simp only [eval, eval_list, e1 f (by omega), e2 f (by omega),
           construct_elem hB.names hB.bags hB.sort (show 0 < f by omega) env' [Te] ve
             (show (0 : Int) ≤ 1 by omega),
-          construct_node hB.names hB.bags hB.sort (show 0 < f by omega), hT]
+          construct_node hB.names hB.bags hB.sort (show 0 < f by omega), hT, hB.simple.erase_all]
       · cases hv
       · cases hv
     · cases hv
@@ -2166,7 +2170,7 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
           max (max n1 n2) 1, fun hu => by bnd hu, .bag _ _ N.node _ (canon_addAll hB.key hxs hys)
             (enc_union hB.key hxs hys hea heb _) (Or.inl rfl), fun f hf => ?_⟩
         simp only [eval, eval_list, e1 f (by omega), e2 f (by omega),
-          construct_node hB.names hB.bags hB.sort (show 0 < f by omega), hT]
+          construct_node hB.names hB.bags hB.sort (show 0 < f by omega), hT, hB.simple.erase_all]
       · cases hv
       · cases hv
     · cases hv
@@ -2194,7 +2198,7 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
               .bag _ _ N.node _ (canon_merge hB.key _ ys (acc := []) trivial hxs)
             (enc_difference hB.key hxs hys hea heb _) (Or.inl rfl), fun f hf => ?_⟩
         simp only [eval, eval_list, e1 f (by omega), e2 f (by omega),
-          construct_node hB.names hB.bags hB.sort (show 0 < f by omega), hT]
+          construct_node hB.names hB.bags hB.sort (show 0 < f by omega), hT, hB.simple.erase_all]
       · cases hv
       · cases hv
     · cases hv
@@ -2222,7 +2226,7 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
               .bag _ _ N.node _ (canon_merge hB.key _ ys (acc := []) trivial hxs)
             (enc_intersection hB.key hxs hys hea heb _) (Or.inl rfl), fun f hf => ?_⟩
         simp only [eval, eval_list, e1 f (by omega), e2 f (by omega),
-          construct_node hB.names hB.bags hB.sort (show 0 < f by omega), hT]
+          construct_node hB.names hB.bags hB.sort (show 0 < f by omega), hT, hB.simple.erase_all]
       · cases hv
       · cases hv
     · cases hv
@@ -2307,7 +2311,7 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [eval, hvs])
       obtain ⟨_, vs', h1, rfl⟩ := rel_tuple_inv hR rfl
       cases h1
-      exact ⟨.ADTV _ (O.resolve_all (env_types env') tps') vs', n1, fun hu => by bnd hu,
+      exact ⟨.ADTV _ (erase_all (O.resolve_all (env_types env') tps')) vs', n1, fun hu => by bnd hu,
           .adt hc hR, fun f hf => by
         simp only [eval, eval_tuple_inv (e1 f hf), construct_ctor (hB.ctor _ _ _ hc)]⟩
     · cases hv
@@ -2350,7 +2354,7 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [eval, hvs])
       obtain ⟨_, vs', h1, rfl⟩ := rel_tuple_inv hR rfl
       cases h1
-      exact ⟨.ADTV _ (O.resolve_all (env_types env') tps') vs', n1, fun hu => by bnd hu,
+      exact ⟨.ADTV _ (erase_all (O.resolve_all (env_types env') tps')) vs', n1, fun hu => by bnd hu,
           .app hc hR, fun f hf => by
         simp only [eval, eval_tuple_inv (e1 f hf), construct_ctor (hB.pctor _ _ _ hc)]⟩
     · cases hv

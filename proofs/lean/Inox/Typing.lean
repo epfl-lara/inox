@@ -11,6 +11,70 @@ sorts alike type their values alike (`has_type_same`), whatever else they define
 values of the variables.
 -/
 
+namespace Inox.Semantics
+
+/-! The erasure of the refinements of types, which the type arguments of ADT values go through. -/
+
+@[simp] theorem erase_all_nil : erase_all [] = [] := rfl
+@[simp] theorem erase_all_cons (t : Ty) (ts : List Ty) :
+    erase_all (t :: ts) = erase t :: erase_all ts := rfl
+@[simp] theorem erase_int : erase .IntegerType = .IntegerType := rfl
+@[simp] theorem erase_bool : erase .BooleanType = .BooleanType := rfl
+@[simp] theorem erase_tparam (x : Id) : erase (.TypeParameter x) = .TypeParameter x := rfl
+@[simp] theorem erase_refinement (x : Id) (u : Ty) (p : Expr) :
+    erase (.RefinementType x u p) = erase u := rfl
+@[simp] theorem erase_adt (s : Id) (ts : List Ty) :
+    erase (.ADTType s ts) = .ADTType s (erase_all ts) := rfl
+@[simp] theorem erase_params_nil : erase_params [] = [] := rfl
+@[simp] theorem erase_params_cons (x : Id) (t : Ty) (ps : List Param) :
+    erase_params (.Param x t :: ps) = erase t :: erase_params ps := rfl
+
+theorem erase_all_append : ∀ (ts us : List Ty),
+    erase_all (append_types ts us) = append_types (erase_all ts) (erase_all us)
+  | [], _ => rfl
+  | t :: ts, us => by
+    show erase t :: erase_all (append_types ts us) = erase t :: _
+    rw [erase_all_append ts us] <;> try rfl
+
+mutual
+/-- Erasing the refinements of a type twice erases them once. -/
+theorem erase_erase : ∀ t : Ty, erase (erase t) = erase t
+  | .TupleType ts => by
+    show Ty.TupleType (erase_all (erase_all ts)) = _; rw [erase_all_erase_all ts] <;> try rfl
+  | .SetType u => by show Ty.SetType (erase (erase u)) = _; rw [erase_erase u] <;> try rfl
+  | .BagType u => by show Ty.BagType (erase (erase u)) = _; rw [erase_erase u] <;> try rfl
+  | .MapType u w => by
+    show Ty.MapType (erase (erase u)) (erase (erase w)) = _; rw [erase_erase u, erase_erase w] <;> try rfl
+  | .FunctionType ts u => by
+    show Ty.FunctionType (erase_all (erase_all ts)) (erase (erase u)) = _
+    rw [erase_all_erase_all ts, erase_erase u] <;> try rfl
+  | .ADTType s ts => by
+    show Ty.ADTType s (erase_all (erase_all ts)) = _; rw [erase_all_erase_all ts] <;> try rfl
+  | .RefinementType _ u _ => by show erase (erase u) = erase u; exact erase_erase u
+  | .PiType ps u => by
+    show Ty.FunctionType (erase_all (erase_params ps)) (erase (erase u)) = _
+    rw [erase_all_erase_params ps, erase_erase u] <;> try rfl
+  | .SigmaType ps u => by
+    show Ty.TupleType (erase_all (append_types (erase_params ps) [erase u])) = _
+    rw [erase_all_append, erase_all_erase_params ps]
+    show Ty.TupleType (append_types (erase_params ps) [erase (erase u)]) = _
+    rw [erase_erase u] <;> try rfl
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType | .TypeParameter _ => rfl
+theorem erase_all_erase_all : ∀ ts : List Ty, erase_all (erase_all ts) = erase_all ts
+  | [] => rfl
+  | t :: ts => by
+    show erase (erase t) :: erase_all (erase_all ts) = _
+    rw [erase_erase t, erase_all_erase_all ts] <;> try rfl
+theorem erase_all_erase_params : ∀ ps : List Param, erase_all (erase_params ps) = erase_params ps
+  | [] => rfl
+  | .Param _ t :: ps => by
+    show erase (erase t) :: erase_all (erase_params ps) = _
+    rw [erase_erase t, erase_all_erase_params ps] <;> try rfl
+end
+
+end Inox.Semantics
+
 namespace Inox.Typing
 
 open Inox.Semantics
@@ -196,7 +260,7 @@ theorem has_type_adt (hO : O.Sound) {D : Sorts} {Q : Program} (hQ : SortsIn D Q)
     (tenv : List TypeBinding) (vars : List Binding) (c : Id) (vtps : List Ty)
     (vs : List Value) (args : List Ty) :
     O.has_type Q (.Env tenv vars) (.ADTV c vtps vs) (.ADTType s args) = true ↔
-      ∃ fs, ctors.lookup c = some fs ∧ vtps = O.resolve_all tenv args ∧
+      ∃ fs, ctors.lookup c = some fs ∧ vtps = erase_all (O.resolve_all tenv args) ∧
         O.params_have_types Q (.Env (bind_types tps args tenv) []) vs fs = true := by
   cases Q with
   | Program fns cs ss is eqs =>
