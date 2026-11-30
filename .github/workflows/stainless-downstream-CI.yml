@@ -41,54 +41,46 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # An Inox change that breaks Stainless until Stainless is updated for it can
+  # skip all or some of the Stainless tests with a `Stainless: skip` line in a
+  # commit message. The line applies until Stainless main bumps Inox past that
+  # commit (see .github/scripts/stainless-skip.sh).
+  #
   # A push to main whose Inox a pull request's passing build already tested
   # against Stainless (see .github/scripts/find-reusable-run.sh) reuses that
-  # build instead of running the Stainless tests again. That build may have
-  # tested an older Stainless commit than the one check-skip would pick now:
-  # this CI tests Inox changes, and Stainless's own CI tests its changes.
-  previous:
-    name: Look for a passing pull request build
-    if: github.event_name == 'push'
+  # build instead of running the Stainless tests again: the next jobs don't
+  # run, and the timings job takes its durations. That build may have tested
+  # an older Stainless commit than the one this job would pick now: this CI
+  # tests Inox changes, and Stainless's own CI tests Stainless changes.
+  check-skip:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
-    # When the lookup fails, the tests run.
-    continue-on-error: true
+    # To look for a pull request build to reuse
     permissions:
       actions: read
       contents: read
       pull-requests: read
     outputs:
-      run-id: ${{ steps.lookup.outputs.run-id }}
-    steps:
-    - name: Checkout
-      uses: actions/checkout@v7
-      with:
-        sparse-checkout: .github/scripts
-    - id: lookup
-      name: Match the merged pull request and the tested tree
-      run: .github/scripts/find-reusable-run.sh
-      env:
-        GH_TOKEN: ${{ github.token }}
-
-  # An Inox change that breaks Stainless until Stainless is updated for it can
-  # skip all or some of the Stainless tests with a `Stainless: skip` line in a
-  # commit message. The line applies until Stainless main bumps Inox past that
-  # commit (see .github/scripts/stainless-skip.sh).
-  check-skip:
-    needs: previous
-    if: ${{ !cancelled() && (needs.previous.result != 'success' || needs.previous.outputs.run-id == '') }}
-    runs-on: ubuntu-latest
-    outputs:
       stainless: ${{ steps.check.outputs.stainless }}
       all: ${{ steps.check.outputs.all }}
       benchmarks: ${{ steps.check.outputs.benchmarks }}
+      reused-run: ${{ steps.previous.outputs.run-id }}
     steps:
     - name: Checkout Inox
       uses: actions/checkout@v7
       with:
         fetch-depth: 0
+    # When the lookup fails, the tests run.
+    - name: Look for a passing pull request build of the same tree
+      id: previous
+      if: github.event_name == 'push'
+      continue-on-error: true
+      timeout-minutes: 3
+      run: .github/scripts/find-reusable-run.sh
+      env:
+        GH_TOKEN: ${{ github.token }}
     - name: Find the Stainless skip lines that Stainless hasn't picked up
       id: check
+      if: steps.previous.outputs.run-id == ''
       # The job summary lists the skipped tests and the commits that skip them.
       # A pull request build checks out the merge of the pull request into
       # main, so the summary can tell the commits of the pull request apart.
@@ -103,7 +95,7 @@ jobs:
   # submodule, and the benchmarks to leave out.
   inox:
     needs: check-skip
-    if: inputs.ignore_skip || needs.check-skip.outputs.all != 'true'
+    if: needs.check-skip.outputs.reused-run == '' && (inputs.ignore_skip || needs.check-skip.outputs.all != 'true')
     runs-on: ubuntu-latest
     outputs:
       skip-benchmarks: ${{ steps.skip.outputs.benchmarks }}
@@ -157,22 +149,52 @@ jobs:
       java-opts: -Dskip-slow-tests=${{ !inputs.slow_benchmarks }}
 
   # Read by the coverage comment workflow, which compares the duration of each
-  # Stainless test of a pull request build with that of main.
+  # Stainless test of a pull request build with that of main. A push to main
+  # that reuses a pull request build takes that build's durations as those of
+  # main at this commit.
   timings:
-    needs: [inox, stainless]
-    if: ${{ !cancelled() && needs.inox.result == 'success' }}
+    needs: [check-skip, inox, stainless]
+    if: ${{ !cancelled() && (needs.inox.result == 'success' || needs.check-skip.outputs.reused-run != '') }}
     runs-on: ubuntu-latest
+    # To download the durations of a reused build
+    permissions:
+      actions: read
+      contents: read
+    env:
+      REUSED_RUN: ${{ needs.check-skip.outputs.reused-run }}
     steps:
     - name: Checkout Inox
       uses: actions/checkout@v7
       with:
         fetch-depth: 0
+    - name: Download the durations of the reused build
+      if: env.REUSED_RUN != ''
+      uses: actions/download-artifact@v7
+      with:
+        run-id: ${{ env.REUSED_RUN }}
+        github-token: ${{ github.token }}
+        path: reused
+    - name: Describe them as a build of main
+      if: env.REUSED_RUN != ''
+      run: |
+        url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$REUSED_RUN"
+        stainless=$(cat reused/ci-passed-*/stainless-sha 2>/dev/null | tr -cd '0-9a-f' | head -c 40 || true)
+        echo "Reused the passing pull request build $url, which tested the same Inox tree against Stainless $stainless."
+        echo "Reused [pull request build $REUSED_RUN]($url), which tested the same Inox tree against Stainless \`${stainless:-?}\`." >> "$GITHUB_STEP_SUMMARY"
+        out="$GITHUB_WORKSPACE/stainless-test-timings"
+        mkdir -p "$out"
+        cp -r reused/stainless-test-timings-all/. "$out/"
+        rm -f "$out/pr-number" "$out/pr-head-sha" "$out/base-sha"
+        echo "$GITHUB_SHA" > "$out/tested-sha"
+        : > "$out/merged-prs"
     - name: Download the test reports
+      if: env.REUSED_RUN == ''
       uses: actions/download-artifact@v7
       with:
         pattern: stainless-test-reports-*
         path: reports
     - name: Collect test durations
+      if: env.REUSED_RUN == ''
       run: |
         out="$GITHUB_WORKSPACE/stainless-test-timings"
         mkdir -p "$out"
@@ -197,21 +219,11 @@ jobs:
       with:
         name: stainless-test-timings-all
         path: stainless-test-timings/
-
-  # Read by the pushes to main that can reuse this build (see the previous
-  # job): only when the Stainless tests ran and passed.
-  passed:
-    name: Record the passing build
-    needs: [inox, stainless]
-    if: github.event_name == 'pull_request' && github.base_ref == 'main'
-    runs-on: ubuntu-latest
-    outputs:
-      tree: ${{ steps.record.outputs.tree }}
-    steps:
-    - name: Checkout Inox
-      uses: actions/checkout@v7
+    # Read by the pushes to main that can reuse this build: only when the
+    # Stainless tests ran and passed.
     - name: Record the tree that the pull request passed with
       id: record
+      if: github.event_name == 'pull_request' && github.base_ref == 'main' && needs.stainless.result == 'success'
       run: |
         mkdir -p "$RUNNER_TEMP/ci-passed"
         git rev-parse 'HEAD^{tree}' | tee "$RUNNER_TEMP/ci-passed/tree"
@@ -220,48 +232,9 @@ jobs:
       env:
         STAINLESS_SHA: ${{ needs.stainless.outputs.stainless-sha }}
     - name: Upload the record of the passing build
+      if: steps.record.outcome == 'success'
       uses: actions/upload-artifact@v7
       with:
         name: ci-passed-pr-${{ github.event.pull_request.number }}-${{ steps.record.outputs.tree }}
         path: ${{ runner.temp }}/ci-passed/
         retention-days: 30
-
-  # A push to main that reuses a pull request build gets that build's
-  # durations, which the coverage comment compares the next pull requests with,
-  # as those of main at this commit.
-  reused:
-    name: Reuse the pull request build
-    needs: previous
-    if: needs.previous.result == 'success' && needs.previous.outputs.run-id != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      actions: read
-    env:
-      REUSED_RUN: ${{ needs.previous.outputs.run-id }}
-    steps:
-    - name: Download the durations of the reused build
-      uses: actions/download-artifact@v7
-      with:
-        run-id: ${{ env.REUSED_RUN }}
-        github-token: ${{ github.token }}
-        pattern: '{stainless-test-timings-all,ci-passed-*}'
-        path: reused
-    - name: Describe them as a build of main
-      run: |
-        url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$REUSED_RUN"
-        stainless=$(cat reused/ci-passed-*/stainless-sha 2>/dev/null | tr -cd '0-9a-f' | head -c 40)
-        echo "Reused the passing pull request build $url, which tested the same Inox tree against Stainless $stainless."
-        echo "Reused [pull request build $REUSED_RUN]($url), which tested the same Inox tree against Stainless \`${stainless:-?}\`." >> "$GITHUB_STEP_SUMMARY"
-        dir=reused/stainless-test-timings-all
-        if [ -d "$dir" ]; then
-          rm -f "$dir/pr-number" "$dir/pr-head-sha" "$dir/base-sha"
-          echo "$GITHUB_SHA" > "$dir/tested-sha"
-          : > "$dir/merged-prs"
-        fi
-    - name: Upload test durations
-      uses: actions/upload-artifact@v7
-      with:
-        name: stainless-test-timings-all
-        path: reused/stainless-test-timings-all/
-        if-no-files-found: ignore
