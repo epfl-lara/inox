@@ -40,9 +40,11 @@ and the call of an uninterpreted function, whose interpretation in a model can
 call it again; nothing else consumes fuel. Inox has no
 non-deterministic construct, so evaluation is a function, and more fuel never
 changes a result other than `OutOfFuel`. An expression whose evaluation
-diverges is one that runs out of fuel for every amount of fuel, and Inox
-doesn't distinguish it from one that gets stuck: both have no value. The fuel
-a call needs is its rank, the measure that Inox's termination clauses use.
+diverges is one that runs out of fuel for every amount of fuel. Like one that
+gets stuck, it has no value, and the two differ only where functions are
+compared: comparing a function that diverges on some input diverges too. The
+fuel a call needs is its rank, the measure that Inox's termination clauses
+use.
 
 Types play a role in three places only: a quantifier ranges over the values of
 its parameters' types, so does the extensional equality of functions, and a
@@ -486,7 +488,10 @@ A function call evaluates its arguments, then the call (see Calls above).
 ```
 
 Building a value of a sort that has an invariant calls the invariant on it,
-and gets stuck unless it holds. Testing a constructor never gets stuck, and
+and gets stuck unless it holds. The value holds its type arguments without
+their refinements (`erase-all`), as Inox's evaluator builds it (`tps.map(_.getType)`):
+the values of `List[{y: Int | y > 0}]` are values of `List[Int]` whose
+elements are positive, and `Nil[{y: Int | y > 0}]` is `Nil[Int]`. Testing a constructor never gets stuck, and
 selecting a field of a value built with a constructor that doesn't have it
 does.
 
@@ -503,12 +508,12 @@ does.
           ((Constructor _ s _)
             (let! ((srt (lookup-sort ss s)))
               (match srt
-                ((Sort _ _ (None) _) (Ok (ADTV c (resolve-all (env-types env) tps) vs)))
+                ((Sort _ _ (None) _) (Ok (ADTV c (erase-all (resolve-all (env-types env) tps)) vs)))
                 ((Sort _ _ (Some inv) _)
                   (let! ((holds (call P fuel inv tps (env-types env)
-                                  (Cons (ADTV c (resolve-all (env-types env) tps) vs) (Nil)))))
+                                  (Cons (ADTV c (erase-all (resolve-all (env-types env) tps)) vs) (Nil)))))
                     (match holds
-                      ((BoolV true) (Ok (ADTV c (resolve-all (env-types env) tps) vs)))
+                      ((BoolV true) (Ok (ADTV c (erase-all (resolve-all (env-types env) tps)) vs)))
                       (_ (Stuck)))))))))))))
 
 (case eval (IsConstructor adt c)
@@ -558,7 +563,7 @@ environment of type parameters where it was built.
     ((Program _ _ _ _ eq)
       (match eq
         ((NoFunctionEquality) (Stuck))
-        ((ExtensionalEquality) (Ok (closures-equal P a b)))))))
+        ((ExtensionalEquality) (closures-equal P a b))))))
 
 (case value-eq (ADTV c tps xs)
   (match b
@@ -2070,6 +2075,34 @@ model rather than by the program.
     ((Nil) (Nil))
     ((Cons t rest) (Cons (resolve tenv t) (resolve-all tenv rest)))))
 
+(define (erase (t Type)) Type
+  (match t
+    ((TupleType ts) (TupleType (erase-all ts)))
+    ((SetType u) (SetType (erase u)))
+    ((BagType u) (BagType (erase u)))
+    ((MapType u w) (MapType (erase u) (erase w)))
+    ((FunctionType ts u) (FunctionType (erase-all ts) (erase u)))
+    ((ADTType s ts) (ADTType s (erase-all ts)))
+    ((RefinementType _ u _) (erase u))
+    ((PiType ps u) (FunctionType (erase-params ps) (erase u)))
+    ((SigmaType ps u) (TupleType (append-types (erase-params ps) (Cons (erase u) (Nil)))))
+    (_ t)))
+
+(define (erase-all (ts (List Type))) (List Type)
+  (match ts
+    ((Nil) (Nil))
+    ((Cons t rest) (Cons (erase t) (erase-all rest)))))
+
+(define (erase-params (ps (List Param))) (List Type)
+  (match ps
+    ((Nil) (Nil))
+    ((Cons (Param _ t) rest) (Cons (erase t) (erase-params rest)))))
+
+(define (append-types (ts (List Type)) (us (List Type))) (List Type)
+  (match ts
+    ((Nil) us)
+    ((Cons t rest) (Cons t (append-types rest us)))))
+
 (define (lookup-interpretation (is (List Interpretation)) (f Id) (tps (List Type))) (Result Interpretation)
   (match is
     ((Nil) (Stuck))
@@ -2097,8 +2130,9 @@ A value has a type when it has the type's shape, and is in the canonical form
 that the operations above build: a real in lowest terms, a set, a bag or a map
 without repeated elements or keys, a bag with positive multiplicities, a
 character code below 2^16, and string characters at most `0x2FFFF`, as in
-SMT-LIB. A value of an ADT type holds the type arguments of the type, also
-satisfies its sort's invariant, and a value of a refinement type its predicate,
+SMT-LIB. A value of an ADT type holds the type arguments of the type without
+their refinements, has fields of the field types at the type arguments,
+refinements included, also satisfies its sort's invariant, and a value of a refinement type its predicate,
 for some fuel. A type parameter stands for the type it is bound to, and for the
 integers if it isn't bound. `PropType`, the type of propositions, has the
 Booleans as values.
@@ -2209,7 +2243,7 @@ The quantifiers over values and fuel are in their own functions, so that
             ((Ok (Constructor _ s2 fields))
               (match (lookup-sort ss s)
                 ((Ok (Sort _ tparams inv _))
-                  (and (and (= s s2) (= tps (resolve-all (env-types env) args)))
+                  (and (and (= s s2) (= tps (erase-all (resolve-all (env-types env) args))))
                     (and (params-have-types P (Env (bind-types tparams args (env-types env)) (Nil)) vs fields)
                       (match inv
                         ((None) true)
@@ -2352,24 +2386,31 @@ else, since `false` takes precedence.
   (forall-result P fuel env params body))
 ```
 
-Under `ExtensionalEquality`, two closures are equal when, on every input of
-the first one's parameter types, either neither has a value, or both have
-equal values, for some fuel. They differ on an input on which only one of
-them has a value, as in Inox.
+Under `ExtensionalEquality`, comparing two closures applies them to every
+input of the first one's parameter types, so it diverges when one of them
+diverges on such an input: it runs out of fuel for every amount of fuel.
+Otherwise, they are equal when, on every such input, either neither has a
+value, or both have equal values, for some fuel. They differ on an input on
+which one of them gets stuck and the other has a value, as in Inox.
 
 ```inox-sem
-(define (closures-equal (P Program) (f Value) (g Value)) Bool
+(define (closures-equal (P Program) (f Value) (g Value)) (Result Bool)
   (match f
     ((ClosureV params _ cenv)
-      (forall ((vs (List Value)))
-        (or (not (params-have-types P cenv vs params))
-          (or
-            (forall ((fuel Int) (a Value))
-              (and (not (= (apply P fuel f vs) (Ok a))) (not (= (apply P fuel g vs) (Ok a)))))
-            (exists ((fuel Int) (a Value) (b Value))
-              (and (and (= (apply P fuel f vs) (Ok a)) (= (apply P fuel g vs) (Ok b)))
-                (= (value-eq P a b) (Ok true))))))))
-    (_ false)))
+      (if (exists ((vs (List Value)))
+            (and (params-have-types P cenv vs params)
+              (or (forall ((fuel Int)) (= (apply P fuel f vs) (OutOfFuel)))
+                (forall ((fuel Int)) (= (apply P fuel g vs) (OutOfFuel))))))
+        (OutOfFuel)
+        (Ok (forall ((vs (List Value)))
+          (or (not (params-have-types P cenv vs params))
+            (or
+              (forall ((fuel Int) (a Value))
+                (and (not (= (apply P fuel f vs) (Ok a))) (not (= (apply P fuel g vs) (Ok a)))))
+              (exists ((fuel Int) (a Value) (b Value))
+                (and (and (= (apply P fuel f vs) (Ok a)) (= (apply P fuel g vs) (Ok b)))
+                  (= (value-eq P a b) (Ok true))))))))))
+    (_ (Ok false))))
 ```
 
 ## The language of the blocks

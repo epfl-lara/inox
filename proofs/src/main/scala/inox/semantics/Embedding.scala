@@ -272,7 +272,7 @@ object Embedding {
       call(P, fuel, f, args, tenv, S.Cons(v, S.Nil())) == S.Ok(S.BoolV(true))
     def function_has_type(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type], to: S.Type): Boolean = throw Unsupported()
     def pi_has_type(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param], to: S.Type): Boolean = throw Unsupported()
-    def closures_equal(P: S.Program, f: S.Value, g: S.Value): Boolean = throw Unsupported()
+    def closures_equal(P: S.Program, f: S.Value, g: S.Value): S.Result[Boolean] = throw Unsupported()
     // the equality of a sort, with the fuel of the evaluation
     def adt_equal(P: S.Program, f: Identifier, tps: S.List[S.Type], a: S.Value, b: S.Value): S.Result[Boolean] =
       call(P, fuel, f, tps, S.Nil(), S.Cons(a, S.Cons(b, S.Nil()))) match {
