@@ -81,11 +81,7 @@ final class OrderedMap[K, +V] private (
       if (small.size < SmallSize || small.contains(key)) new OrderedMap(small.updated(key, value), null, null, 0)
       else {
         // the entries of `small`, then the new one
-        val entries = (small.iterator ++ Iterator.single(key -> value)).toVector
-        val positions = HashMap.newBuilder[K, Int] // scalafix:ok NoHashCollections; lookups only
-        var i = 0
-        while (i < entries.length) { positions.addOne(entries(i)._1 -> i); i += 1 }
-        new OrderedMap(null, positions.result(), entries, 0)
+        fromDistinct((small.iterator ++ Iterator.single(key -> value)).toVector)
       }
     } else {
       val i = index.getOrElse(key, -1)
@@ -135,10 +131,46 @@ object OrderedMap extends MapFactory[OrderedMap] {
     case _ => (newBuilder[K, V] ++= entries).result()
   }
 
+  /** The map of `entries`, whose keys are distinct and more than `SmallSize`. */
+  private def fromDistinct[K, V](entries: Vector[(K, V)]): OrderedMap[K, V] = {
+    val index = HashMap.newBuilder[K, Int] // scalafix:ok NoHashCollections; lookups only
+    var i = 0
+    val it = entries.iterator
+    while (it.hasNext) { index.addOne(it.next()._1 -> i); i += 1 }
+    new OrderedMap(null, index.result(), entries, 0)
+  }
+
+  /** Adds the entries to a small map until it has more than `SmallSize` of them, and then keeps the
+    * entries in order, with the position of each key in a hash map, until the result is built. */
   def newBuilder[K, V]: ReusableBuilder[(K, V), OrderedMap[K, V]] = new ReusableBuilder[(K, V), OrderedMap[K, V]] {
     private var map: OrderedMap[K, V] = empty
-    def clear(): Unit = map = empty
-    def result(): OrderedMap[K, V] = map
-    def addOne(entry: (K, V)): this.type = { map = map.updated(entry._1, entry._2); this }
+    private var positions: java.util.HashMap[K, Integer] = null // scalafix:ok NoHashCollections; lookups only
+    private var entries: scala.collection.mutable.ArrayBuffer[(K, V)] = null
+
+    def clear(): Unit = { map = empty; positions = null; entries = null }
+
+    def result(): OrderedMap[K, V] = {
+      val result = if (positions eq null) map else fromDistinct(entries.toVector)
+      clear()
+      result
+    }
+
+    private def add(entry: (K, V)): Unit = {
+      val i = positions.putIfAbsent(entry._1, entries.length)
+      if (i eq null) entries.addOne(entry)
+      else entries(i) = entries(i)._1 -> entry._2 // keeps the first key, as `updated`
+    }
+
+    def addOne(entry: (K, V)): this.type = {
+      if (positions ne null) add(entry)
+      else if (map.size < SmallSize || map.contains(entry._1)) map = map.updated(entry._1, entry._2)
+      else {
+        positions = new java.util.HashMap[K, Integer] // scalafix:ok NoHashCollections; lookups only
+        entries = new scala.collection.mutable.ArrayBuffer[(K, V)]
+        map.foreach(add)
+        add(entry)
+      }
+      this
+    }
   }
 }
