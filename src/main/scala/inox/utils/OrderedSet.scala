@@ -66,13 +66,13 @@ object OrderedSet extends IterableFactory[OrderedSet] {
 object OrderedCollections {
   extension [A](elems: IterableOnce[A]) {
     /** The set of `elems`, in their order. */
-    def toOrderedSet: OrderedSet[A] = OrderedSet.from(elems)
+    def toOrderedSet[B >: A]: OrderedSet[B] = OrderedSet.from(elems)
   }
 
   extension [K, V](pairs: IterableOnce[(K, V)]) {
     /** The map of `pairs`, whose keys come in the order in which they first appear in `pairs`, and
       * whose values are the last ones that `pairs` gives them, as `toMap`. */
-    def toVectorMap: VectorMap[K, V] = VectorMap.from(pairs)
+    def toVectorMap[K1 >: K, V1 >: V]: VectorMap[K1, V1] = VectorMap.from(pairs)
   }
 
   extension [A, C <: Iterable[A]](elems: scala.collection.IterableOps[A, ?, C]) {
@@ -84,6 +84,17 @@ object OrderedCollections {
       for ((elem, i) <- elems.iterator.zipWithIndex) position.getOrElseUpdate(elem, i)
       // the elements of each group come in the order of `elems`, and its first one tells where it goes
       VectorMap.from(groups.toSeq.sortBy { case (_, group) => position(group.iterator.next()) })
+    }
+
+    /** As `groupMapReduce`, with the keys in the order of their first elements. */
+    def orderedGroupMapReduce[K, B](key: A => K)(f: A => B)(reduce: (B, B) => B): VectorMap[K, B] = {
+      val groups = scala.collection.mutable.LinkedHashMap.empty[K, B]
+      for (elem <- elems.iterator) {
+        val k = key(elem)
+        val b = f(elem)
+        groups.updateWith(k)(prev => Some(prev.fold(b)(reduce(_, b))))
+      }
+      VectorMap.from(groups)
     }
 
     /** As `groupMap`, with the groups in the order of their first elements. */
