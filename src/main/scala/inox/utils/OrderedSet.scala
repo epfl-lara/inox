@@ -21,32 +21,64 @@ import scala.collection.{IterableFactory, IterableFactoryDefaults, IterableOnce}
   * The operations of [[scala.collection.immutable.SetOps]], such as `map`, `filter` or `++`, return
   * ordered sets, whose elements come in the order of the receiver and then of the argument.
   */
-final class OrderedSet[A] private (private val elems: VectorMap[A, Unit])
-  extends AbstractSet[A]
+final class OrderedSet[A] private (
+  // the sets of at most `SmallSize` elements, which `Set1` to `Set4` keep in insertion order
+  private val small: Set[A],
+  // the larger sets, when `small` is null
+  private val large: VectorMap[A, Unit]
+) extends AbstractSet[A]
      with StrictOptimizedSetOps[A, OrderedSet, OrderedSet[A]]
      with IterableFactoryDefaults[A, OrderedSet] {
 
   override def iterableFactory: IterableFactory[OrderedSet] = OrderedSet
 
-  def contains(elem: A): Boolean = elems.contains(elem)
+  def contains(elem: A): Boolean = if (large eq null) small.contains(elem) else large.contains(elem)
 
   def incl(elem: A): OrderedSet[A] =
-    if (elems.contains(elem)) this else new OrderedSet(elems.updated(elem, ()))
+    if (large eq null) {
+      if (small.contains(elem)) this
+      else if (small.size < OrderedSet.SmallSize) new OrderedSet(small.incl(elem), null)
+      else {
+        val builder = VectorMap.newBuilder[A, Unit] // scalafix:ok NoHashCollections; the elements of OrderedSets
+        small.foreach(e => builder.addOne(e -> ()))
+        new OrderedSet(null, builder.addOne(elem -> ()).result())
+      }
+    } else if (large.contains(elem)) this
+    else new OrderedSet(null, large.updated(elem, ()))
 
   def excl(elem: A): OrderedSet[A] =
-    if (elems.contains(elem)) new OrderedSet(elems.removed(elem)) else this
+    if (!contains(elem)) this
+    else if (large eq null) new OrderedSet(small.excl(elem), null)
+    else if (large.size > OrderedSet.SmallSize + 1) new OrderedSet(null, large.removed(elem))
+    else OrderedSet.from(large.keysIterator.filter(_ != elem))
 
-  def iterator: Iterator[A] = elems.keysIterator
+  def iterator: Iterator[A] = if (large eq null) small.iterator else large.keysIterator
 
-  override def size: Int = elems.size
-  override def knownSize: Int = elems.size
-  override def isEmpty: Boolean = elems.isEmpty
+  override def foreach[U](f: A => U): Unit = if (large eq null) small.foreach(f) else large.keysIterator.foreach(f)
+
+  override def concat(that: IterableOnce[A]): OrderedSet[A] = that match {
+    case _ if isEmpty => OrderedSet.from(that)
+    case set: OrderedSet[A @unchecked] if set.isEmpty => this
+    case _ =>
+      // adds the new elements to this set, instead of building the whole set again
+      var result = this
+      val it = that.iterator
+      while (it.hasNext) result = result.incl(it.next())
+      result
+  }
+
+  override def size: Int = if (large eq null) small.size else large.size
+  override def knownSize: Int = size
+  override def isEmpty: Boolean = if (large eq null) small.isEmpty else large.isEmpty
 
   override protected def className: String = "OrderedSet"
 }
 
 object OrderedSet extends IterableFactory[OrderedSet] {
-  private val EmptySet = new OrderedSet[Any](VectorMap.empty) // scalafix:ok NoHashCollections; the elements of OrderedSets
+  /** The sizes up to which an ordered set is one of `Set1` to `Set4`, whose `incl` keeps the order. */
+  private final val SmallSize = 4
+
+  private val EmptySet = new OrderedSet[Any](Set.empty, null) // scalafix:ok NoHashCollections; at most SmallSize elements
 
   def empty[A]: OrderedSet[A] = EmptySet.asInstanceOf[OrderedSet[A]]
 
@@ -56,11 +88,10 @@ object OrderedSet extends IterableFactory[OrderedSet] {
   }
 
   def newBuilder[A]: ReusableBuilder[A, OrderedSet[A]] = new ReusableBuilder[A, OrderedSet[A]] {
-    private var elems = VectorMap.newBuilder[A, Unit] // scalafix:ok NoHashCollections; the elements of OrderedSets
-    private val seen = new java.util.HashSet[A] // scalafix:ok NoHashCollections; lookups only
-    def clear(): Unit = { elems = VectorMap.newBuilder[A, Unit]; seen.clear() } // scalafix:ok NoHashCollections; as above
-    def result(): OrderedSet[A] = { val set = new OrderedSet(elems.result()); clear(); set }
-    def addOne(elem: A): this.type = { if (seen.add(elem)) elems.addOne(elem -> ()); this }
+    private var set: OrderedSet[A] = empty
+    def clear(): Unit = set = empty
+    def result(): OrderedSet[A] = set
+    def addOne(elem: A): this.type = { set = set.incl(elem); this }
   }
 }
 
