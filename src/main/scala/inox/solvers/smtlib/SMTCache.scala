@@ -54,20 +54,26 @@ final class SMTCache private (val directory: File) {
   private def load(): Unit = {
     val files = Option(directory.listFiles()).toSeq.flatten.filter(_.getName.endsWith(Extension))
     for (file <- files) {
-      val in = new DataInputStream(new BufferedInputStream(new FileInputStream(file)))
-      try {
+      // another run may remove a file between the listing and here
+      val in = try new DataInputStream(new BufferedInputStream(new FileInputStream(file)))
+        catch { case _: java.io.IOException => null }
+      if (in != null) try {
         val magic = new Array[Byte](Magic.length)
         in.readFully(magic)
         if (java.util.Arrays.equals(magic, Magic)) while (true) {
           val key = new Array[Byte](KeySize)
           in.readFully(key)
-          val answer = new Array[Byte](in.readInt())
+          val length = in.readInt()
+          if (length < 0 || length > MaxAnswerSize) throw new java.io.IOException(s"corrupt answer in $file")
+          val answer = new Array[Byte](length)
           in.readFully(answer)
           answers.put(hex(key), new String(answer, UTF_8))
         }
       } catch {
         // the end of the file, or of the part of it that a run that was stopped wrote
         case _: EOFException =>
+        // a file that can't be read only loses its answers, which are solved again
+        case _: java.io.IOException =>
       } finally in.close()
     }
   }
@@ -133,6 +139,8 @@ object SMTCache {
   private val Magic = "INOXSMT1".getBytes(UTF_8)
   private val Extension = ".smtcache"
   private val KeySize = 32
+  // larger than any answer that a run writes, to stop at a corrupt length
+  private val MaxAnswerSize = 1 << 30
 
   private def hex(bytes: Array[Byte]): String = java.util.HexFormat.of().formatHex(bytes)
 

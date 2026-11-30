@@ -155,4 +155,20 @@ class SMTCacheSuite extends AnyFunSuite {
     assert(SMTCache.kind("(simplify true)") == SMTCache.Kind.Other)
     assert(cache.size == 0)
   }
+
+  test("A file with a corrupt answer keeps the answers before it") {
+    val dir = freshDir()
+    val out = new java.io.DataOutputStream(new java.io.FileOutputStream(new java.io.File(dir, "corrupt.smtcache")))
+    try {
+      out.write("INOXSMT1".getBytes("UTF-8"))
+      out.write(new Array[Byte](32))
+      out.writeInt(3)
+      out.write("sat".getBytes("UTF-8"))
+      out.write(Array.fill[Byte](32)(1))
+      out.writeInt(-1)
+    } finally out.close()
+    val cache = SMTCache(dir)
+    assert(cache.size == 1)
+    assert(cache.lookup("00" * 32) == Some("sat"))
+  }
 }
