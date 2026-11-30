@@ -218,6 +218,43 @@ theorem instanceOf_eval {M : SmtModel} (hM : model_wf M) {s : native_String} {T 
       simp only [__eo_to_smt, __smtx_model_eval, hv]
       rfl
 
+/-- The value of an instance `ψ` of a quantifier of one variable, without the implication by
+`true` that an instance of a template has (`unguard`): that of the body of the quantifier where the
+variable has the value of the term of the instance (`instTerm`). -/
+theorem instanceOf_eval_eq {M : SmtModel} (hM : model_wf M) {s : native_String} {T F ψ u : Term}
+    (h : instanceOf (.Apply (.Apply (.UOp .forall)
+      (.Apply (.Apply .__eo_List_cons (.Var (.String s) T)) .__eo_List_nil)) F) ψ = true)
+    (hu : instTerm (.Apply (.Apply (.UOp .forall)
+      (.Apply (.Apply .__eo_List_cons (.Var (.String s) T)) .__eo_List_nil)) F) ψ = some u) :
+    __smtx_model_eval M (__eo_to_smt (unguard ψ)) =
+      __smtx_model_eval (native_model_push M s (__eo_to_smt_type T)
+        (__smtx_model_eval M (__eo_to_smt u))) (__eo_to_smt F) := by
+  unfold instanceOf at h
+  unfold instTerm at hu
+  cases hia : instArgs (.Apply (.Apply (.UOp .forall)
+      (.Apply (.Apply .__eo_List_cons (.Var (.String s) T)) .__eo_List_nil)) F) (unguard ψ) with
+  | none => rw [hia] at h; cases h
+  | some ts =>
+    rw [hia] at h hu
+    simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨⟨⟨⟨hQty, hts'⟩, hact⟩, hψty⟩, hsub⟩, _⟩ := h
+    have hWf : RuleProofs.eo_has_smt_translation (.Apply (.Apply (.UOp .forall)
+        (.Apply (.Apply .__eo_List_cons (.Var (.String s) T)) .__eo_List_nil)) F) := by
+      unfold RuleProofs.eo_has_smt_translation; rw [hQty]; simp
+    have hFTrans := forall_body_has_smt_translation_of_has_smt_translation _ F hWf
+    have hSubstTrans : RuleProofs.eo_has_smt_translation (__substitute_simul_rec (.Boolean false)
+        F (.Apply (.Apply .__eo_List_cons (.Var (.String s) T)) .__eo_List_nil) ts
+        .__eo_List_nil) := by
+      unfold RuleProofs.eo_has_smt_translation; rw [hsub, hψty]; simp
+    have hE := InstantiateRule.substitute_simul_eval M hM F _ ts hFTrans
+      (allTranslate_sound ts hts') (actualsOk_sound _ ts hact) hSubstTrans
+    rw [hsub] at hE
+    obtain ⟨u', ts'', rfl, _⟩ := actualsOk_one hact
+    simp only [Option.some.injEq] at hu
+    subst hu
+    rw [hE]
+    simp only [InstantiateRule.pushSubstModel, InstantiateRule.pushSubstModel_nil_left]
+
 end Inox.Instantiate
 
 end
