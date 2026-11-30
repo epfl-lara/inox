@@ -37,6 +37,9 @@ trait Z3Target extends SMTLIBTarget with SMTLIBDebugger {
 
   def targetName = "z3"
 
+  // 0 is no limit
+  override protected def checkResourceLimit: Option[Long] = optZ3Rlimit.resourceUnits(options).filter(_ > 0)
+
   protected def interpreterOpts = {
     Seq(
       "-in",

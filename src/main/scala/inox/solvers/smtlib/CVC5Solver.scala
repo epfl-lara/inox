@@ -29,6 +29,10 @@ trait CVC5Solver extends CVCSolver with CVC5Target {
       (if (rlimit >= 0) Seq(s"--rlimit-per=$rlimit") else Seq())
   }
 
+  // 0 is no limit
+  override protected def checkResourceLimit: Option[Long] =
+    Some(options.findOptionOrDefault(optCVC5Rlimit).toLong * 1000000L).filter(_ > 0)
+
   // cvc5 only starts spending on the assertions of a check once it runs it, so that a check is
   // charged all that was spent since the previous one
   override protected def resourcesSinceLastCheck: Boolean = true

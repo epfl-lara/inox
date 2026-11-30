@@ -19,8 +19,10 @@ import java.util.concurrent.atomic.AtomicLong
   * sends next only depend on the answers that it got, a run that answers all the queries of a
   * session from the cache gets the same results as the run that filled it, as long as the solver
   * answers the same queries the same way. Only the answers that don't depend on the time it took
-  * to get them are kept: `sat` and `unsat` (never `unknown`, which a timeout may cause), and the
-  * answers to the queries that follow them, such as models. Errors are not kept.
+  * to get them are kept: `sat` and `unsat`, `unknown` when the solver has a resource limit
+  * (`--z3-rlimit`, `--cvc5-rlimit`, which is part of the key) as its checks then stop after the same
+  * work, and the answers to the queries that follow them, such as models. The answers of checks that
+  * were interrupted, by a timeout for instance, and errors are not kept.
   *
   * A directory holds the files of several runs, which are all read when the cache is first used.
   * Each run (each JVM) writes a file of its own, with the answers that it got from the solvers and

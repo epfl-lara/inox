@@ -102,6 +102,50 @@ class SMTCacheSuite extends AnyFunSuite {
     assert(cache.hits > hits)
   }
 
+  // x³ + y³ = z³ has no positive solution, which z3 can't find out within its resource limit
+  private val z = Variable.fresh("z", IntegerType())
+  private val fermat = And(Seq(x, y, z).map(v => GreaterThan(v, IntegerLiteral(0))) :+
+    Equals(Plus(Times(x, Times(x, x)), Times(y, Times(y, y))), Times(z, Times(z, z))))
+
+  private def unknownRun(dir: java.io.File, rlimit: Int): CheckResponse = {
+    val ctx = TestContext(Options(Seq(optSMTCache(dir.getPath), optZ3Rlimit(rlimit))))
+    val factory = SolverFactory("smt-z3", program, ctx)
+    val s = factory.getNewSolver()
+    try { s.assertCnstr(fermat); s.check(Simple) } finally factory.reclaim(s)
+  }
+
+  test("Unknown is kept under a resource limit, which is part of the key") {
+    if (!available("z3")) cancel("z3 isn't available")
+    val dir = freshDir()
+    assert(unknownRun(dir, 1) == Unknown)
+    val cache = SMTCache(dir)
+    val (hits, stored) = (cache.hits, cache.stored)
+    assert(stored > 0)
+    assert(unknownRun(dir, 1) == Unknown)
+    assert(cache.hits > hits && cache.stored == stored)
+    // another limit misses the answers of the first one
+    val misses = cache.misses
+    unknownRun(dir, 2)
+    assert(cache.misses > misses)
+  }
+
+  test("Unknown is not kept without a resource limit") {
+    if (!available("z3")) cancel("z3 isn't available")
+    val dir = freshDir()
+    val factory = SolverFactory("smt-z3", program, TestContext(Options(Seq(optSMTCache(dir.getPath)))))
+      .withTimeout(scala.concurrent.duration.Duration(200, "ms"))
+    def run(): Unit = {
+      val s = factory.getNewSolver()
+      try { s.assertCnstr(fermat); assert(s.check(Simple) == Unknown) } finally factory.reclaim(s)
+    }
+    run()
+    val cache = SMTCache(dir)
+    val misses = cache.misses
+    // the check is solved again, as its answer came from an interrupt
+    run()
+    assert(cache.misses > misses)
+  }
+
   test("Commands are told apart by what the cache does with them") {
     val cache = SMTCache(freshDir())
     assert(SMTCache.kind("(check-sat)") == SMTCache.Kind.Check)
