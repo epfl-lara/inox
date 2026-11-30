@@ -171,4 +171,16 @@ class SMTCacheSuite extends AnyFunSuite {
     assert(cache.size == 1)
     assert(cache.lookup("00" * 32) == Some("sat"))
   }
+
+  test("Commands hashed while printed have the keys of their text") {
+    val cache = SMTCache(freshDir())
+    for (text <- Seq("(assert (> x 2))", "(assert \"\u00e9\u4e2d\uD83D\uDE00\")", "(echo \"\uD800x\uDC00\")", "(echo \"\uD83D\")")) {
+      val a = cache.session(Seq("id"))
+      a.add(text)
+      val b = cache.session(Seq("id"))
+      val prefix = b.addPrinted(w => { w.write(text.take(3)); w.write(text.drop(3).toCharArray) })
+      assert(a.key == b.key, text)
+      assert(prefix == text.take(64))
+    }
+  }
 }
