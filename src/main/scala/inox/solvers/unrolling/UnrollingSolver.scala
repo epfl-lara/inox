@@ -22,7 +22,7 @@ object optUnrollAssumptions extends FlagOptionDef("unroll-assumptions", false)
 object optLuckyTimeout      extends IntOptionDef("lucky-timeout", default = 5000, "<PosInt> (milliseconds)")
 
 /** How much work the validation of a lucky model may do when each solver has a resource limit
-  * (`--z3-rlimit`, `--cvc5-rlimit`, see [[solvers.resourceLimited]]), as a factor of the function calls of
+  * (`--z3-rlimit`, `--cvc4-rlimit`, `--cvc5-rlimit`, see [[solvers.resourceLimited]]), as a factor of the function calls of
   * the evaluation and of the resource units and unrollings of each query of its nested solvers (see
   * [[LuckyWork]]). These limits replace [[optLuckyTimeout]], so that whether a lucky model is
   * validated doesn't depend on the load of the machine. */
@@ -34,27 +34,30 @@ object LuckyWork {
   // The nested solvers evaluate the foralls of the model: each of their queries gets as much as a
   // query of the termination checker of Stainless
   val baseZ3Rlimit: Int = 5
+  val baseCVC4Rlimit: Int = 1
   val baseCVC5Rlimit: Int = 1
   val baseUnrollBound: Int = 8
 
   private def scaled(base: Int, work: Double): Int = (base * work).round.toInt max 1
 
   def maxCalls(work: Double): Int = scaled(baseMaxCalls, work)
-  /** The resource limits of each check of z3 and of cvc5, in millions of units. */
+  /** The resource limits of each check of z3, cvc4 and cvc5, in millions of units. */
   def z3Rlimit(work: Double): Int = scaled(baseZ3Rlimit, work)
+  def cvc4Rlimit(work: Double): Int = scaled(baseCVC4Rlimit, work)
   def cvc5Rlimit(work: Double): Int = scaled(baseCVC5Rlimit, work)
   def unrollBound(work: Double): Int = scaled(baseUnrollBound, work)
 
   /** The options that bound the validation of a lucky model by `work`, which replace the limits of
     * the solver that found it. */
   def limits(options: Options, work: Double): Seq[OptionValue[?]] = {
-    import smtlib.{optZ3Rlimit, optCVC5Rlimit}
+    import smtlib.{optZ3Rlimit, optCVC4Rlimit, optCVC5Rlimit}
     def replace(opt: IntOptionDef, rlimit: Int) =
       opt(if (options.findOptionOrDefault(opt) > 0) rlimit else 0)
     Seq(
       inox.evaluators.optMaxCalls(maxCalls(work)),
       optUnrollBound(unrollBound(work)),
       replace(optZ3Rlimit, z3Rlimit(work)),
+      replace(optCVC4Rlimit, cvc4Rlimit(work)),
       replace(optCVC5Rlimit, cvc5Rlimit(work))
     )
   }

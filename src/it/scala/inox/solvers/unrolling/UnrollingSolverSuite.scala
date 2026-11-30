@@ -174,7 +174,7 @@ class UnrollingSolverSuite extends TestSuite with DatastructureUtils {
     // smallest work allows a single function call, too few to evaluate the length of the list
     val l = Variable.fresh("l", T(listID)(I))
     check(E(lengthID)(I)(l) === int(3), Model, optFeelingLucky(true), optLuckyWork(0.0), optLuckyTimeout(0),
-        smtlib.optZ3Rlimit(10), smtlib.optCVC5Rlimit(10), optCheckModels(true)) match {
+        smtlib.optZ3Rlimit(10), smtlib.optCVC4Rlimit(10), smtlib.optCVC5Rlimit(10), optCheckModels(true)) match {
       case SatWithModel(model) =>
         val evaluated = program.getEvaluator.eval(E(lengthID)(I)(value(model, l)), model)
         assert(evaluated.result == Some(int(3)))

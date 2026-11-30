@@ -7,7 +7,7 @@ import org.scalatest.funsuite.AnyFunSuite
 
 import scala.concurrent.duration._
 
-/** Checks that the solvers that have a resource limit (`--z3-rlimit`, `--cvc5-rlimit`) record what
+/** Checks that the solvers that have a resource limit (`--z3-rlimit`, `--cvc4-rlimit`, `--cvc5-rlimit`) record what
   * each of their checks spent (`resourceUsage`), in the units of that limit, and the unrollings that
   * each check needed (`--unroll-bound`).
   */
@@ -27,14 +27,16 @@ class ResourceUsageSuite extends AnyFunSuite {
   private val program = InoxProgram(NoSymbols.withFunctions(Seq(f)))
   private given Symbols = program.symbols
 
-  private val Seq(x, y, z) = Seq("x", "y", "z").map(Variable.fresh(_, IntegerType()))
+  private val x = Variable.fresh("x", IntegerType())
 
-  // Satisfiable only by a counterexample to Fermat's last theorem for n = 3: the solvers can't
-  // decide it, so they run until they are stopped by their resource limit or a timeout.
-  private val hard = andJoin(Seq(
-    x > E(BigInt(0)), y > E(BigInt(0)), z > E(BigInt(0)),
-    x * x * x + y * y * y === z * z * z
-  ))
+  // Thirteen pigeons in twelve holes, each in a different hole: unsatisfiable, but the solvers only
+  // find so by trying the ways to place them, so they run until they are stopped by their resource
+  // limit or a timeout. (cvc4 gives up at once on nonlinear arithmetic, such as Fermat's last theorem.)
+  private val hard = {
+    val pigeons = (0 to 12).map(i => Variable.fresh(s"p$i", IntegerType()))
+    andJoin(pigeons.map(p => E(BigInt(1)) <= p && p <= E(BigInt(12))) ++
+      (for (Seq(p, q) <- pigeons.combinations(2)) yield Not(p === q)))
+  }
 
   private case class SmtSolver(name: String, available: () => Boolean, rlimit: IntOptionDef)
 
@@ -46,6 +48,7 @@ class ResourceUsageSuite extends AnyFunSuite {
     SmtSolver("smt-z3", () => SolverFactory.hasZ3, smtlib.optZ3Rlimit),
     SmtSolver("nativez3", () => SolverFactory.hasNativeZ3, smtlib.optZ3Rlimit),
     SmtSolver("unrollz3", () => SolverFactory.hasNativeZ3, smtlib.optZ3Rlimit),
+    SmtSolver("smt-cvc4", () => SolverFactory.hasCVC4, smtlib.optCVC4Rlimit),
     SmtSolver("smt-cvc5", () => SolverFactory.hasCVC5, smtlib.optCVC5Rlimit)
   )
 
@@ -82,7 +85,7 @@ class ResourceUsageSuite extends AnyFunSuite {
         val first = s.resourceUsage.perCheck
         assert(first.nonEmpty && first.forall(_ >= 0) && first.sum > 0)
 
-        s.assertCnstr(x * x === E(BigInt(49)))
+        s.assertCnstr(x + x === E(BigInt(14)))
         assert(s.check(Simple) == Sat)
         val both = s.resourceUsage.perCheck
         assert(both.size > first.size && both.startsWith(first))

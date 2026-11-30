@@ -12,7 +12,7 @@ object optSilentErrors extends FlagOptionDef("silent-errors", true)
 case object DebugSectionSolver extends DebugSection("solver")
 
 /** The resources that a solver spent in its checks, in the units of its resource limit
-  * (`--z3-rlimit`, `--cvc5-rlimit`), and the unrollings that it needed (`--unroll-bound`).
+  * (`--z3-rlimit`, `--cvc4-rlimit`, `--cvc5-rlimit`), and the unrollings that it needed (`--unroll-bound`).
   *
   * @param perCheck   what each check of the underlying SMT solver spent, in the order of the checks
   * @param unrollingsPerCheck the unrollings that each check of an unrolling solver performed, in the
@@ -21,7 +21,7 @@ case object DebugSectionSolver extends DebugSection("solver")
   */
 case class ResourceUsage(perCheck: Seq[Long], unrollingsPerCheck: Seq[Int] = Seq.empty) {
   /** What the solver spent, as counted by the limit that the user can set: the maximum over the
-    * checks, as the limits of z3 (`rlimit`) and of cvc5 (`--rlimit-per`) bound each check. `None`
+    * checks, as the limits of z3 (`rlimit`) and of cvc4 and cvc5 (`--rlimit-per`) bound each check. `None`
     * when no check was recorded.
     */
   def usage: Option[Long] = if (perCheck.isEmpty) None else Some(perCheck.max)
@@ -66,7 +66,7 @@ trait AbstractSolver extends Interruptible {
   def resourceLimitReached: Boolean = false
 
   // The resources spent by each `check` of this solver so far, for the solvers that count them
-  // (z3 and cvc5). A check that was interrupted may be missing.
+  // (z3, cvc4 and cvc5). A check that was interrupted may be missing.
   def resourceUsage: ResourceUsage = ResourceUsage.empty
 
   // Whether the last `check` returned Unknown because unrolling reached its

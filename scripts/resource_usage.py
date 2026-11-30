@@ -16,10 +16,10 @@ usage:
       Prints the tests whose resources both builds have records of, one per
       line: the comment compares their work instead of their durations.
 
-Unlike durations, the work of a solver doesn't depend on the runner: z3 and
-cvc5 count it in the units of their resource limits (`--z3-rlimit`,
-`--cvc5-rlimit`), and the unrolling solver counts its unrollings
-(`--unroll-bound`). Two builds of the same code spend about the same on each
+Unlike durations, the work of a solver doesn't depend on the runner: z3, cvc4
+and cvc5 count it in the units of their resource limits (`--z3-rlimit`,
+`--cvc4-rlimit`, `--cvc5-rlimit`), and the unrolling solver counts its
+unrollings (`--unroll-bound`). Two builds of the same code spend about the same on each
 test, so a change of a few tests stands out without statistics, where the
 durations of the same tests vary by several times between runners.
 
