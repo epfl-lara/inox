@@ -43,7 +43,7 @@ class LruCache[A,B](val maxSize: Int) extends Cache[A,B] {
 }
 
 class PriorityCache[A,B](val maxSize: Int)(using val ordering: Ordering[A]) extends Cache[A,B] {
-  private val cache = new java.util.HashMap[A,B](maxSize + 1)
+  private val cache = new java.util.HashMap[A,B](maxSize + 1)  // scalafix:ok NoHashCollections, lookups only
   private val queue = new java.util.PriorityQueue(maxSize, ordering)
 
   def get(key: A): Option[B] = Option(cache.get(key))

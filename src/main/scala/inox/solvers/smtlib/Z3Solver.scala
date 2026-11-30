@@ -4,6 +4,8 @@ package inox
 package solvers
 package smtlib
 
+import scala.collection.immutable.VectorMap
+
 import _root_.smtlib.trees.Terms.{Identifier => _, _}
 import _root_.smtlib.trees.CommandsResponses._
 
@@ -61,7 +63,7 @@ trait Z3Solver extends SMTLIBSolver with Z3Target { self =>
     case SatWithModel(model) =>
       val evaluator = semantics.getEvaluator(using evalContext)
       // An interrupted solver gives up on its model, whose answer is discarded anyway
-      val evaluations = model.vars.iterator.takeWhile(_ => !aborted).map { case (k, v) => k -> evaluator.eval(v).result }.toMap
+      val evaluations = model.vars.iterator.takeWhile(_ => !aborted).map { case (k, v) => k -> evaluator.eval(v).result }.toVectorMap
       if (aborted) Unknown
       else SatWithModel(inox.Model(program)(
         evaluations.collect { case (k, Some(v)) => k -> v },
@@ -86,7 +88,7 @@ trait Z3Solver extends SMTLIBSolver with Z3Target { self =>
       case t => unsupported(t, "Assumptions must be either variables or their negation")
     }
 
-    val cmd = SList(SSymbol("check-sat") +: assumptions.toSeq.map(as => toSMT(as)(using Map.empty))*)
+    val cmd = SList(SSymbol("check-sat") +: assumptions.toSeq.map(as => toSMT(as)(using VectorMap.empty))*)
     val res = emitCheck(cmd) match {
       case SSymbol("sat") => CheckSatStatus(SatStatus)
       case SSymbol("unsat") => CheckSatStatus(UnsatStatus)

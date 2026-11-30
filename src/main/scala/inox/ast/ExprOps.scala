@@ -3,6 +3,8 @@
 package inox
 package ast
 
+import scala.collection.immutable.VectorMap
+
 import transformers._
 import scala.collection.mutable.{Map => MutableMap}
 
@@ -52,16 +54,16 @@ class ExprOps private(val trees: Trees)
   object VariableExtractor {
     def unapply(e: Expr): Option[Set[Variable]] = {
       val (_, vs, _, _, _, _) = deconstructor.deconstruct(e)
-      Some(vs.toSet)
+      Some(vs.toOrderedSet)
     }
   }
 
   /** Returns the set of free variables in an expression */
   def variablesOf(expr: Expr): Set[Variable] = expr match {
-    case v: Variable => Set(v)
+    case v: Variable => OrderedSet(v)
     case _ =>
       val (_, vs, es, tps, _, _) = deconstructor.deconstruct(expr)
-      vs.foldRight(es.flatMap(variablesOf).toSet ++ tps.flatMap(typeOps.variablesOf)) {
+      vs.foldRight(es.flatMap(variablesOf).toOrderedSet ++ tps.flatMap(typeOps.variablesOf)) {
         case (v, vars) => vars - v ++ typeOps.variablesOf(v.tpe)
       }
   }
@@ -143,7 +145,7 @@ class ExprOps private(val trees: Trees)
   }
 
   def freshenLocals(expr: Expr): Expr = {
-    new Freshener().transform(expr, Map.empty[Identifier, Identifier])
+    new Freshener().transform(expr, VectorMap.empty[Identifier, Identifier])
   }
 
   /** Returns true if the expression contains a function call */
@@ -157,8 +159,8 @@ class ExprOps private(val trees: Trees)
   /** Returns all Function calls found in the expression */
   def functionCallsOf(expr: Expr): Set[FunctionInvocation] = {
     collect[FunctionInvocation] {
-      case f: FunctionInvocation => Set(f)
-      case _ => Set()
+      case f: FunctionInvocation => OrderedSet(f)
+      case _ => OrderedSet()
     }(expr)
   }
 

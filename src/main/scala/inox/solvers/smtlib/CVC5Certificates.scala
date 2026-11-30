@@ -4,6 +4,8 @@ package inox
 package solvers
 package smtlib
 
+import scala.collection.immutable.VectorMap
+
 import _root_.smtlib.trees.Terms.{SExpr, SSymbol, Sort, SortedVar, Term, FunctionApplication, QualifiedIdentifier, Identifier => SMTIdentifier}
 import _root_.smtlib.trees.Commands._
 import _root_.smtlib.extensions.tip.Commands._
@@ -105,7 +107,7 @@ trait CVC5Certificates extends CVC5Solver with SymbolRefs with certificates.Cert
 
   /** `es` as terms of the session, and the declarations of their symbols that printing them made. */
   private def printTerms(es: Seq[Expr]): certificates.Certificates.Printed = printing {
-    val terms = es.map(e => toSMT(e)(using Map()))
+    val terms = es.map(e => toSMT(e)(using VectorMap()))
     // the symbols are known once the terms are translated
     (terms.map(RecursivePrinter.toString), symbolRefs)
   }
@@ -280,7 +282,7 @@ trait CVC5Certificates extends CVC5Solver with SymbolRefs with certificates.Cert
       (es.map(termText(_, bindings)), sourceSymbols)
     }
 
-    private val invariants = scala.collection.mutable.Set[Identifier]()
+    private val invariants = scala.collection.mutable.LinkedHashSet[Identifier]()
 
     /** Declares the invariants of the sorts that are declared, which only a script declares
       * otherwise, until none declares another sort. */
@@ -322,12 +324,12 @@ trait CVC5Certificates extends CVC5Solver with SymbolRefs with certificates.Cert
     }
 
     // the variables of the session that the sources and sorts have, by name
-    private val sessionVariables = scala.collection.mutable.Map[String, Ref]()
+    private val sessionVariables = scala.collection.mutable.LinkedHashMap[String, Ref]()
     private def sourceSymbols: Map[String, Ref] = symbolRefs ++ sessionVariables
 
     /** The variables `vs` bound to their symbols in the session, which the session declares. */
     private def sessionBindings(vs: Seq[Variable]): Map[Identifier, Term] = vs.map { v =>
-      val term = CVC5Certificates.this.toSMT(encode(v))(using Map())
+      val term = CVC5Certificates.this.toSMT(encode(v))(using VectorMap())
       term match {
         case QualifiedIdentifier(SMTIdentifier(s, Seq()), None) =>
           val ref = Ref.Variable(v)
@@ -337,7 +339,7 @@ trait CVC5Certificates extends CVC5Solver with SymbolRefs with certificates.Cert
         case term => throw new IllegalStateException(s"the session's variable ${v.id} is the term $term")
       }
       v.id -> term
-    }.toMap
+    }.toVectorMap
   }
 
   /** The terms whose texts `print` gives, with what their symbols stand for, and the commands
@@ -379,7 +381,7 @@ private trait SymbolRefs extends SMTLIBTarget { self: SMTLIBTarget { val program
     def sym[A](b: utils.Bijection[A, SSymbol])(ref: A => Ref) = b.iterator.map { case (a, s) => s.name -> ref(a) }
     // several types may have the same sort, such as the functions, which are integers
     val sortRefs = sorts.iterator.collect { case (t, Sort(id, Seq())) => id.symbol.name -> Ref.Sort(t) }
-      .toSeq.groupBy(_._1).collect { case (_, Seq(one)) => one }
+      .toSeq.orderedGroupBy(_._1).collect { case (_, Seq(one)) => one }
     (sortRefs.iterator ++
       sym(constructors)(c => Ref.Constructor(cons(c), c.getType)) ++
       sym(selectors) { case (c, i) => Ref.Selector(cons(c), c.getType, i) } ++
@@ -388,6 +390,6 @@ private trait SymbolRefs extends SMTLIBTarget { self: SMTLIBTarget { val program
       sym(firstOrderFunctions)(Ref.Uninterpreted(_)) ++
       sym(lambdas)(Ref.Lambda(_)) ++
       sym(predicates)(Ref.Variable(_)) ++
-      sym(variables)(Ref.Variable(_))).toMap
+      sym(variables)(Ref.Variable(_))).toVectorMap
   }
 }

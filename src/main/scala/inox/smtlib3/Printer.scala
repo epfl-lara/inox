@@ -3,6 +3,8 @@
 package inox
 package smtlib3
 
+import scala.collection.immutable.VectorMap
+
 import smtlib.trees.Terms.{Identifier => SMTIdentifier, _}
 import smtlib.printer.PrintingContext
 import inox.tip.Bags
@@ -121,19 +123,19 @@ class Printer(prog: InoxProgram, ctx: inox.Context, writer: Writer) extends tip.
     case _ => super.computeSort(t)
   }
 
-  override protected def computeSort(t: Type): Sort = sortOf(t)(using Map.empty)
+  override protected def computeSort(t: Type): Sort = sortOf(t)(using VectorMap.empty)
 
   override protected def declareDatatypes(datatypes: Seq[(Type, DataType)]): Unit = {
     // Tuples and the unit type are built in, and type parameters are declared by the datatypes
     val adts = datatypes
       .collect { case (ADTType(id, _), dt) => (getSort(id), dt) }
-      .groupBy(_._1.id).values.map(_.head).toSeq
+      .orderedGroupBy(_._1.id).values.map(_.head).toSeq
       .filterNot { case (sort, _) => sorts.containsA(ADTType(sort.id, sort.typeArgs)) }
       .sortBy(_._1.id.globalId)
 
     // The field types may refer to the constructors, selectors and testers of these datatypes
     for ((sort, DataType(dsym, cases)) <- adts) {
-      sorts += ADTType(sort.id, sort.typeArgs) -> Sort(SMTIdentifier(id2sym(dsym)), sort.typeArgs.map(sortOf(_)(using Map.empty)))
+      sorts += ADTType(sort.id, sort.typeArgs) -> Sort(SMTIdentifier(id2sym(dsym)), sort.typeArgs.map(sortOf(_)(using VectorMap.empty)))
       for ((c, cons) <- cases zip sort.constructors) {
         val s = id2sym(c.sym)
         val ctpe = ADTCons(cons.id, sort.typeArgs)
@@ -148,7 +150,7 @@ class Printer(prog: InoxProgram, ctx: inox.Context, writer: Writer) extends tip.
         DatatypeDec(id2sym(dsym), sort.typeArgs.map(tp => id2sym(tp.id)), (cases zip sort.constructors).map {
           case (c, cons) =>
             val fieldSyms = c.fields.map(f => id2sym(f._1))
-            val bindings: Map[Identifier, Term] = (cons.fields zip fieldSyms).map(p => p._1.id -> (p._2: Term)).toMap
+            val bindings: Map[Identifier, Term] = (cons.fields zip fieldSyms).map(p => p._1.id -> (p._2: Term)).toVectorMap
             ConstructorDec(id2sym(c.sym), (fieldSyms zip cons.fields).map { case (s, vd) =>
               (s, sortOf(vd.tpe)(using bindings))
             }, Seq.empty)
@@ -164,7 +166,7 @@ class Printer(prog: InoxProgram, ctx: inox.Context, writer: Writer) extends tip.
     val dependent = params.zipWithIndex.exists { case (vd, i) =>
       (params.drop(i + 1).map(_.tpe) :+ to).exists(tpe => typeOps.variablesOf(tpe).contains(vd.toVariable))
     }
-    var bindings = Map.empty[Identifier, Term]
+    var bindings = VectorMap.empty[Identifier, Term]
     val sorts = params.map { vd =>
       val s = id2sym(vd.id)
       val sort = sortOf(vd.tpe)(using bindings)
@@ -190,7 +192,7 @@ class Printer(prog: InoxProgram, ctx: inox.Context, writer: Writer) extends tip.
     case adt @ ADT(id, tps, es) if es.nonEmpty && tps.nonEmpty && {
       // the arguments don't determine the type of the constructor
       val tcons = getConstructor(id)
-      val determined = tcons.fields.flatMap(vd => typeOps.typeParamsOf(vd.getType)).toSet
+      val determined = tcons.fields.flatMap(vd => typeOps.typeParamsOf(vd.getType)).toOrderedSet
       !getSort(tcons.sort).typeArgs.forall(determined)
     } =>
       val tcons = adt.getConstructor

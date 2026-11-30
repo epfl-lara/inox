@@ -4,6 +4,9 @@ package inox
 package solvers
 package unrolling
 
+import scala.collection.mutable.LinkedHashMap
+import scala.collection.mutable.LinkedHashSet
+
 import utils._
 
 import scala.collection.immutable.VectorMap
@@ -24,24 +27,24 @@ trait FunctionTemplates { self: Templates =>
     * later then constrain it anew. */
   private object functionCaches {
     /** The template of each function. */
-    val templates: MutableMap[TypedFunDef, FunctionTemplate] = MutableMap.empty
+    val templates: MutableMap[TypedFunDef, FunctionTemplate] = LinkedHashMap.empty
     /** The body of each function that certificates define it with (see [[definitionBody]]). */
-    val bodies: MutableMap[Identifier, Expr] = MutableMap.empty
+    val bodies: MutableMap[Identifier, Expr] = LinkedHashMap.empty
     /** The steps of the simplification of each of the [[bodies]] (see [[definitionSteps]]), in
       * the order of the definitions. */
     val steps: scala.collection.mutable.LinkedHashMap[Identifier, Seq[(String, Expr)]] =
       scala.collection.mutable.LinkedHashMap.empty
     /** The template of the interpretation of each uninterpreted function (see [[InterpretedTemplate]]). */
-    val interpreted: MutableMap[Interpreted, FunctionTemplate] = MutableMap.empty
+    val interpreted: MutableMap[Interpreted, FunctionTemplate] = LinkedHashMap.empty
     /** The rank function of each function, and its encoding (see [[rankClauses]]). */
-    val ranks: MutableMap[TypedFunDef, Variable] = MutableMap.empty
-    val rankSymbols: MutableMap[Variable, Encoded] = MutableMap.empty
+    val ranks: MutableMap[TypedFunDef, Variable] = LinkedHashMap.empty
+    val rankSymbols: MutableMap[Variable, Encoded] = LinkedHashMap.empty
     /** Whether calls of each function can reach an uninterpreted function (see [[callsUninterpreted]]). */
-    val uninterpreted: MutableMap[Identifier, Boolean] = MutableMap.empty
+    val uninterpreted: MutableMap[Identifier, Boolean] = LinkedHashMap.empty
     /** The encoding of a call of each function, on fresh arguments (see [[mkCall]]). */
-    val calls: MutableMap[TypedFunDef, (Seq[Encoded], Encoded)] = MutableMap.empty
+    val calls: MutableMap[TypedFunDef, (Seq[Encoded], Encoded)] = LinkedHashMap.empty
     /** The negation of each blocker of calls (see [[functionsManager.satisfactionAssumptions]]). */
-    val negations: MutableMap[Encoded, Encoded] = MutableMap.empty
+    val negations: MutableMap[Encoded, Encoded] = LinkedHashMap.empty
     /** Whether `diverges` was created, after which the search for models assumes it doesn't hold. */
     var rankedCalls = false
   }
@@ -73,7 +76,7 @@ trait FunctionTemplates { self: Templates =>
     * the solver's terms: the rule of each step and the body after it. */
   def definitionSteps(id: Identifier): Seq[(String, Encoded)] = {
     definitionBody(id)
-    val encoder = mkEncoder(Map.empty)
+    val encoder = mkEncoder(VectorMap.empty)
     functionCaches.steps(id).map((rule, body) => rule -> encoder(body))
   }
 
@@ -82,7 +85,7 @@ trait FunctionTemplates { self: Templates =>
   private[unrolling] def definedFunctions: Seq[Identifier] = functionCaches.steps.keys.toSeq
 
   /** The definition of the function `id` in the solver's terms (see [[definitionBody]]). */
-  def definition(id: Identifier): Encoded = mkEncoder(Map.empty)(definitionBody(id))
+  def definition(id: Identifier): Encoded = mkEncoder(VectorMap.empty)(definitionBody(id))
 
   object FunctionTemplate {
     def apply(tfd: TypedFunDef): FunctionTemplate = functionCaches.templates.getOrElse(tfd, {
@@ -98,7 +101,7 @@ trait FunctionTemplates { self: Templates =>
       val start = Variable.fresh("start", BooleanType(), true)
       val pathVar = start -> encodeSymbol(start)
       val arguments = (fdArgs ++ tpVars).map(v => v -> encodeSymbol(v))
-      val substMap = arguments.toMap + pathVar
+      val substMap = arguments.toVectorMap + pathVar
 
       val (p, bodyClauses) = mkExprClauses(start, body, substMap)
 
@@ -135,7 +138,7 @@ trait FunctionTemplates { self: Templates =>
           val call = mkCall(tfd, arguments.map(_._2))
           if (domains.isEmpty) {
             val typing = Typing(tfd.returnType, call, Constraint(trueT, closures, false))
-            allClauses.copy(types = allClauses.types `merge` Map(pathVar._2 -> Set(typing)))
+            allClauses.copy(types = allClauses.types `merge` VectorMap(pathVar._2 -> OrderedSet(typing)))
           } else {
             val result = Variable.fresh("result", BooleanType(), true)
             val resultT = encodeSymbol(result)
@@ -143,7 +146,7 @@ trait FunctionTemplates { self: Templates =>
             allClauses.copy(
               exprVars = allClauses.exprVars + (result -> resultT),
               guardedExprs = allClauses.guardedExprs `merge` (start -> Implies(andJoin(domains), result)),
-              types = allClauses.types `merge` Map(pathVar._2 -> Set(typing)))
+              types = allClauses.types `merge` VectorMap(pathVar._2 -> OrderedSet(typing)))
           }
         } else {
           clauses
@@ -219,7 +222,7 @@ trait FunctionTemplates { self: Templates =>
     val ranked = sites.collect { case (b, fi) if callers(fi.id) => (b, fi, rank(fi.tfd, fi.args)) }
     if (ranked.isEmpty) Seq.empty else {
       val self = rank(tfd, tfd.params.map(_.toVariable))
-      val allSymbols = Map(contents.pathVar) ++ contents.arguments ++ contents.condVars ++ contents.exprVars ++
+      val allSymbols = VectorMap(contents.pathVar) ++ contents.arguments ++ contents.condVars ++ contents.exprVars ++
         contents.lambdas.map(_.ids) ++ contents.quantifications.flatMap(_.mapping) ++ functionCaches.rankSymbols ++
         typeCaches.tpSubst ++ uninterpretedSubst
       val encoder = mkEncoder(allSymbols)
@@ -237,12 +240,12 @@ trait FunctionTemplates { self: Templates =>
     def apply(callee: Interpreted): FunctionTemplate = functionCaches.interpreted.getOrElse(callee, {
       val Lambda(params, body) = interpretation(callee.id, callee.tps).get: @unchecked
       val args = params.map(_.freshen.toVariable)
-      val interpreted = exprOps.replaceFromSymbols((params zip args).toMap, body)
+      val interpreted = exprOps.replaceFromSymbols((params zip args).toVectorMap, body)
 
       val start = Variable.fresh("start", BooleanType(), true)
       val pathVar = start -> encodeSymbol(start)
       val arguments = args.map(v => v -> encodeSymbol(v))
-      val substMap = arguments.toMap + pathVar
+      val substMap = arguments.toVectorMap + pathVar
 
       val (p, clauses) = mkExprClauses(start, interpreted, substMap)
       val tmplClauses = clauses + (start -> Equals(Application(callee.function, args), p))
@@ -264,7 +267,7 @@ trait FunctionTemplates { self: Templates =>
   }
 
   def instantiateCall(blocker: Encoded, fi: Call): Clauses = {
-    state.update(s => s.copy(calls = s.calls.register(blocker, nextGeneration(currentGeneration), Set(fi))))
+    state.update(s => s.copy(calls = s.calls.register(blocker, nextGeneration(currentGeneration), OrderedSet(fi))))
     Seq.empty
   }
 
@@ -320,7 +323,7 @@ trait FunctionTemplates { self: Templates =>
     * calls. The clauses only shortcut the unfolding of both calls, so their equalities are not
     * unrolled. */
   protected def modelCongruences(holds: Encoded => Boolean): Clauses = {
-    val cache = MutableMap.empty[Encoded, Boolean]
+    val cache = LinkedHashMap.empty[Encoded, Boolean]
     def cached(e: Encoded): Boolean = cache.getOrElseUpdate(e, holds(e))
 
     val pairs = waitingCongruences.filter { case (_, (_, blocker1), (_, blocker2), differing) =>
@@ -349,7 +352,7 @@ trait FunctionTemplates { self: Templates =>
     * for it. */
   private def valueTemplate(tfd: TypedFunDef, value: Expr, blocker: Encoded, args: Seq[Arg]): Template = {
     val start = Variable.fresh("cs", BooleanType())
-    val (p, cls) = mkExprClauses(start, value, Map(start -> blocker))
+    val (p, cls) = mkExprClauses(start, value, VectorMap(start -> blocker))
     val tmplClauses = cls + (start -> Equals(tfd.applied, p))
 
     val (valueContents, _) = Template.contents(
@@ -368,12 +371,12 @@ trait FunctionTemplates { self: Templates =>
     val (asT, call) = functionCaches.calls.getOrElse(tfd, {
       val as = tfd.params.map(vd => Variable.fresh("x", vd.getType, true))
       val asT = as.map(encodeSymbol)
-      val res = (asT, mkEncoder((as zip asT).toMap)(tfd.applied(as)))
+      val res = (asT, mkEncoder((as zip asT).toVectorMap)(tfd.applied(as)))
       functionCaches.calls(tfd) = res
       res
     })
 
-    mkSubstituter((asT zip args).toMap)(call)
+    mkSubstituter((asT zip args).toVectorMap)(call)
   }
 
   /** The state of [[functionsManager]], which push saves and pop restores as a whole.
@@ -391,7 +394,7 @@ trait FunctionTemplates { self: Templates =>
     congruent: Set[(Call, Call)])
 
   private[unrolling] object functionsManager extends Manager {
-    private[FunctionTemplates] val state = new Snapshots(FunctionsState(Pending.empty, VectorMap.empty, Set.empty, Set.empty))
+    private[FunctionTemplates] val state = new Snapshots(FunctionsState(Pending.empty, VectorMap.empty, OrderedSet.empty, OrderedSet.empty))
 
     private lazy val evaluator = semantics.getEvaluator(using context.withOpts(evaluators.optEvalQuantifiers(false)))
 
@@ -417,7 +420,7 @@ trait FunctionTemplates { self: Templates =>
 
       val (thisCallInfos, rest) = state.get.calls.dequeue
       state.update(_.copy(calls = rest))
-      val remainingBlockers = MutableSet.empty ++ thisCallInfos.map(_._1)
+      val remainingBlockers = LinkedHashSet.empty ++ thisCallInfos.map(_._1)
 
       // an interruption stops the unrolling between blockers, never within the calls of one
       for ((blocker, gen, calls) <- thisCallInfos if calls.nonEmpty && !interrupted;

@@ -68,7 +68,7 @@ trait PortfolioSolver extends Solver { self =>
     boundHit = false
 
     // solving
-    val solverThreads = new java.util.concurrent.ConcurrentHashMap[Solver, Thread]()
+    val solverThreads = new java.util.concurrent.ConcurrentHashMap[Solver, Thread]()  // scalafix:ok NoHashCollections, lookups only
     val fs: Seq[Future[(SubSolver, config.Response[Model, Assumptions])]] = solvers.map { s =>
       Future {
         solverThreads.put(s, Thread.currentThread())

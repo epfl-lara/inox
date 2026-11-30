@@ -17,6 +17,8 @@ import scala.language.implicitConversions
   * [[inox.utils]]: Utility methods
   */
 package object inox {
+
+import inox.{OrderedSet, toOrderedSet, toVectorMap, orderedGroupBy, orderedGroupMap}
   extension (cond: Boolean) {
     def option[A](v: => A) = if (cond) Some(v) else None
   }
@@ -37,6 +39,12 @@ package object inox {
   /** @see [[Identifier]] for why this is here */
   val FreshIdentifier = ast.FreshIdentifier
 
+  /** The sets that iterate in insertion order, and the operations that build them and ordered maps,
+    * which Inox uses instead of hash sets and maps (see [[utils.OrderedSet]]). */
+  type OrderedSet[A] = utils.OrderedSet[A]
+  val OrderedSet = utils.OrderedSet
+  export utils.OrderedCollections.*
+
   type InoxProgram = Program { val trees: inox.trees.type }
 
   object InoxProgram {
@@ -44,8 +52,8 @@ package object inox {
       functions: Seq[inox.trees.FunDef],
       sorts: Seq[inox.trees.ADTSort]): InoxProgram =
         Program(inox.trees)(new inox.trees.Symbols(
-          functions.map(fd => fd.id -> fd).toMap,
-          sorts.map(s => s.id -> s).toMap))
+          functions.map(fd => fd.id -> fd).toVectorMap,
+          sorts.map(s => s.id -> s).toVectorMap))
 
     def apply(symbols: inox.trees.Symbols): InoxProgram = Program(inox.trees)(symbols)
   }

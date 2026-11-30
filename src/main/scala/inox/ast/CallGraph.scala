@@ -15,7 +15,7 @@ trait CallGraph {
   protected val symbols: Symbols
 
   protected trait Collector extends SelfTreeTraverser {
-    private var ids: Set[Identifier] = Set.empty
+    private var ids: Set[Identifier] = OrderedSet.empty
 
     protected def register(id: Identifier): Unit = ids += id
     def result: Set[Identifier] = ids
@@ -54,7 +54,7 @@ trait CallGraph {
   /** The function `id` and the functions it calls transitively. Unlike [[transitiveCallees]], this only
     * visits the functions that `id` reaches instead of computing the call graph of the whole program. */
   def reachableFunctions(id: Identifier): Set[Identifier] = {
-    var seen = Set(id)
+    var seen = OrderedSet(id)
     var todo = List(id)
     while (todo.nonEmpty) {
       val fid = todo.head
@@ -147,7 +147,7 @@ trait CallGraph {
       private val components = {
         val graph = sccs
         val key: Set[Identifier] => Identifier = _.min
-        var callers = graph.N.map(n => n -> (graph.pred(n) - n).size).toMap
+        var callers = graph.N.map(n => n -> (graph.pred(n) - n).size).toVectorMap
         val ready = PriorityQueue.empty[Set[Identifier]](using Ordering.by(key).reverse)
         ready ++= graph.N.filter(callers(_) == 0)
         val order = ArrayBuffer.empty[Set[Identifier]]
@@ -159,7 +159,7 @@ trait CallGraph {
             if (callers(m) == 0) ready += m
           }
         }
-        order.zipWithIndex.map { case (ids, i) => ids.map(symbols.getFunction(_)) -> i }.toMap.withDefaultValue(-1)
+        order.zipWithIndex.map { case (ids, i) => ids.map(symbols.getFunction(_)) -> i }.toVectorMap.withDefaultValue(-1)
       }
 
       def compare(a: Set[FunDef], b: Set[FunDef]): Int = {
@@ -170,7 +170,7 @@ trait CallGraph {
       private val functionToComponent = sccs.N.flatMap { ids =>
         val fds = ids.map(symbols.getFunction(_))
         fds.map(_ -> fds)
-      }.toMap.withDefaultValue(Set.empty)
+      }.toVectorMap.withDefaultValue(OrderedSet.empty)
 
       def compare(a: FunDef, b: FunDef): Int = {
         val (c1, c2) = (functionToComponent(a), functionToComponent(b))

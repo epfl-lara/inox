@@ -4,6 +4,8 @@ package inox
 package solvers
 package certificates
 
+import scala.collection.immutable.VectorMap
+
 /** An s-expression of a proof. A symbol of the solver's session is a [[Sym]], with the Inox
   * variable, function, sort or constructor that it stands for. Other atoms keep the text that the
   * solver printed (numerals, keywords, strings, the solver's own symbols), since proof formats such
@@ -257,7 +259,7 @@ final case class Constraint(input: SExpr, encoded: SExpr)
   * each function that the sources define, the call of the function on its parameters (as the
   * `input` of a [[Constraint]]) and its body after the encoders, as sources. */
 final case class Input(encoders: Seq[String], definitions: Seq[SExpr], constraints: Seq[Constraint],
-                       sorts: Map[Ref, SExpr] = Map(), functions: Seq[Constraint] = Seq()) {
+                       sorts: Map[Ref, SExpr] = VectorMap(), functions: Seq[Constraint] = Seq()) {
   /** What the symbols of the input stand for, by their text and in its order: those of the
     * printer that printed it, and the variables of the session. */
   def symbols: Seq[(String, Ref)] =
@@ -270,7 +272,7 @@ final case class Input(encoders: Seq[String], definitions: Seq[SExpr], constrain
   * clauses `templateScript` declares and asserts (see [[Certificates.certificate]]). */
 final case class Certificate(proof: ScriptProof, templateScript: Seq[SExpr], templates: Seq[Template],
                              rules: Seq[Rule], assumptions: Assumptions, sourceDefinitions: Seq[SExpr] = Seq(),
-                             solverSorts: Map[Ref, SExpr] = Map(), sourceSorts: Map[Ref, SExpr] = Map(),
+                             solverSorts: Map[Ref, SExpr] = VectorMap(), sourceSorts: Map[Ref, SExpr] = VectorMap(),
                              simplifications: Seq[SExpr] = Seq(), input: Option[Input] = None) extends Proof {
   /** What the symbols of the solver's session stand for, by their text and in its order. */
   def solverSymbols: Seq[(String, Ref)] =

@@ -18,7 +18,7 @@ trait TypeElaborators { self: Elaborators =>
     private lazy val basicInv = basic.map(_.swap)
 
     private lazy val parametric: Map[Value, (Int, Seq[trees.Type] => trees.Type)] =
-      (primitives ++ sorts).toMap
+      (primitives ++ sorts).toVectorMap
 
     private lazy val primitives = Seq(
       "Set" -> (1, (ts: Seq[trees.Type]) => trees.SetType(ts.head)),

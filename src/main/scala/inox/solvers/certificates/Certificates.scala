@@ -4,6 +4,8 @@ package inox
 package solvers
 package certificates
 
+import scala.collection.immutable.VectorMap
+
 import scala.annotation.unchecked.uncheckedVariance
 
 /** Has the solvers that can produce proofs do so: the unrolling solver logs the rules that it
@@ -101,7 +103,7 @@ object Certificates {
     * distinct types print as the same sort: a checker picks the symbol of the session that a
     * symbol of the sources stands for by its sort. */
   final class DistinctSorts[T](show: T => String) {
-    private val types = scala.collection.mutable.Map[String, T]()
+    private val types = scala.collection.mutable.LinkedHashMap[String, T]()
 
     /** `text`, the sort of `tpe`. */
     def apply(text: String, tpe: T): String = {
@@ -195,14 +197,14 @@ object Certificates {
                      functionEquality: String = "none"): Either[String, Certificate] = {
     val Refutation(clauses, assumptions, templates, rules, encoding) = refutation
     val asserts = proof.asserts.size
-    val ruled = rules.flatMap(_.clauses).toSet
+    val ruled = rules.flatMap(_.clauses).toOrderedSet
     if (asserts != clauses.size + assumptions.size) {
       Left(s"the solver's session has $asserts asserts, for ${clauses.size} clauses and ${assumptions.size} assumptions")
     } else if (!clauses.forall(ruled)) {
       Left(s"clause ${clauses.indexWhere(c => !ruled(c))} of the solver's session is the clause of no rule")
     } else try {
       // a clause may be asserted several times
-      val index = clauses.zipWithIndex.foldLeft(Map[E, Seq[Int]]()) {
+      val index = clauses.zipWithIndex.foldLeft(VectorMap[E, Seq[Int]]()) {
         case (m, (e, i)) => m + (e -> (m.getOrElse(e, Seq()) :+ i))
       }
       def names(es: Seq[E]): Seq[Int] = es.flatMap(index).distinct
@@ -258,7 +260,7 @@ object Certificates {
       // the sorts of the symbols, which may declare more datatypes in the printer, whose
       // declarations are then those of the sources: of the symbols of the session that depend on a
       // type, and of the variables and uninterpreted functions of the sources and definitions
-      def sorts(refs: Seq[Ref]): Map[Ref, SExpr] = refs.distinct.flatMap(ref => printer.sort(ref).map(ref -> _)).toMap
+      def sorts(refs: Seq[Ref]): Map[Ref, SExpr] = refs.distinct.flatMap(ref => printer.sort(ref).map(ref -> _)).toVectorMap
       def ofSources(ref: Ref) = ref.isInstanceOf[Ref.Variable] || ref.isInstanceOf[Ref.Uninterpreted]
       val solverSorts = sorts(certificate.solverSymbols.map(_._2).filterNot(_.isInstanceOf[Ref.Variable]))
       def sourceSortsOf(c: Certificate) = sorts(c.copy(sourceDefinitions = printer.declarations).sourceSymbols.map(_._2).filter(ofSources))
@@ -277,7 +279,7 @@ object Certificates {
         val before = inputPrinter.printSources(constraints.map(_._1)).terms
         val in = Input(encoders, inputPrinter.declarations, (before zip encoded.get.constraints).map { case (b, c) => c.copy(input = b) },
           functions = withSorts.input.get.functions)
-        val inputSorts = in.symbols.map(_._2).filter(ofSources).distinct.flatMap(ref => inputPrinter.sort(ref).map(ref -> _)).toMap
+        val inputSorts = in.symbols.map(_._2).filter(ofSources).distinct.flatMap(ref => inputPrinter.sort(ref).map(ref -> _)).toVectorMap
         // the sorts may declare more datatypes
         in.copy(definitions = inputPrinter.declarations, sorts = inputSorts)
       }

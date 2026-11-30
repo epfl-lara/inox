@@ -3,6 +3,9 @@
 package inox
 package tip
 
+import scala.collection.mutable.LinkedHashMap
+import scala.collection.immutable.VectorMap
+
 import smtlib.trees.Terms.{Forall => SMTForall, Identifier => SMTIdentifier, _}
 import smtlib.trees.Commands.{Constructor => SMTConstructor, FunDef => SMTFunDef, _}
 import smtlib.theories._
@@ -74,9 +77,9 @@ class Printer private(override val program: InoxProgram,
     // Sorted, so that the printed parameters don't depend on how the set of type parameters hashes
     val tparams = typeOps.typeParamsOf(expr).toSeq.sortBy(_.id)
     val cmd = if (tparams.nonEmpty) {
-      AssertPar(tparams.map(tp => id2sym(tp.id)), toSMT(expr)(using Map.empty))
+      AssertPar(tparams.map(tp => id2sym(tp.id)), toSMT(expr)(using VectorMap.empty))
     } else {
-      Assert(toSMT(expr)(using Map.empty))
+      Assert(toSMT(expr)(using VectorMap.empty))
     }
 
     val adts = adtManager.types
@@ -93,7 +96,7 @@ class Printer private(override val program: InoxProgram,
       val Seq(vd) = fd.params
       val s = id2sym(vd.id)
       val adtSort = declareSort(vd.getType)
-      val pred = toSMT(fd.fullBody)(using Map(vd.id -> s))
+      val pred = toSMT(fd.fullBody)(using VectorMap(vd.id -> s))
       if (fd.tparams.isEmpty) emit(DatatypeInvariant(s, adtSort, pred))
       else emit(DatatypeInvariantPar(fd.tparams.map(tpd => declareSort(tpd.tp).id.symbol), s, adtSort, pred))
     }
@@ -120,12 +123,12 @@ class Printer private(override val program: InoxProgram,
 
   /** The parameters and return sort of `fd`, and the bindings of its parameters. */
   protected def signature(fd: FunDef): (Seq[SortedVar], Sort, Map[Identifier, Term]) = {
-    val (params, bindings) = binders(fd.params)(using Map.empty)
+    val (params, bindings) = binders(fd.params)(using VectorMap.empty)
     (params, sortOf(fd.returnType)(using bindings), bindings)
   }
 
   /** The functions declared for the uninterpreted calls, by function and type arguments. */
-  protected val uninterpreted: MutableMap[(Identifier, Seq[Type]), SSymbol] = MutableMap.empty
+  protected val uninterpreted: MutableMap[(Identifier, Seq[Type]), SSymbol] = LinkedHashMap.empty
 
   /** The symbol of the function that `uc` calls, which is declared by its first call. */
   protected def declareUninterpreted(uc: UninterpretedCall): SSymbol = {
@@ -154,7 +157,7 @@ class Printer private(override val program: InoxProgram,
     * as for the other refined types (see `sortOf`). */
   protected def declareUninterpreted(uc: UninterpretedCall, sym: SSymbol, tparams: Seq[TypeParameter],
                                      params: Seq[ValDef], to: Type): Unit = {
-    val (svs, bindings) = binders(params)(using Map.empty)
+    val (svs, bindings) = binders(params)(using VectorMap.empty)
     val returnSort = sortOf(to)(using bindings)
     val tps = tparams.map(tp => id2sym(tp.id))
     emit(if (tps.isEmpty) DeclareFun(sym, svs.map(_.sort), returnSort)
@@ -163,7 +166,7 @@ class Printer private(override val program: InoxProgram,
 
   protected def liftADTType(adt: ADTType): Type = ADTType(adt.id, adt.getSort.definition.typeArgs)
 
-  protected val tuples: MutableMap[Int, TupleType] = MutableMap.empty
+  protected val tuples: MutableMap[Int, TupleType] = LinkedHashMap.empty
 
   override protected def computeSort(t: Type): Sort = t match {
     case FunctionType(from, to) =>
@@ -328,7 +331,7 @@ class Printer private(override val program: InoxProgram,
     case v @ Variable(id, tp, flags) =>
       bindings.get(id) orElse variables.getB(v).map(s => s: Term) getOrElse {
         val tps = typeOps.typeParamsOf(tp).toSeq.sortBy(_.id)
-        val sort = sortOf(tp)(using Map.empty)
+        val sort = sortOf(tp)(using VectorMap.empty)
         val sym = extraVars.cachedB(v) {
           val sym = id2sym(id)
           emit(if (tps.nonEmpty) {
@@ -438,7 +441,7 @@ class Printer private(override val program: InoxProgram,
     case fi @ FunctionInvocation(id, tps, args) =>
       val tfd = fi.tfd
       val retTpArgs = typeOps.typeParamsOf(tfd.fd.getType)
-      val paramTpArgs = tfd.fd.params.flatMap(vd => typeOps.typeParamsOf(vd.getType)).toSet
+      val paramTpArgs = tfd.fd.params.flatMap(vd => typeOps.typeParamsOf(vd.getType)).toOrderedSet
       if ((retTpArgs -- paramTpArgs).nonEmpty) {
         val caller = QualifiedIdentifier(
           SMTIdentifier(declareFunction(tfd)),

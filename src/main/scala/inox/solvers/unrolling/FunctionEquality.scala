@@ -33,7 +33,7 @@ object FunctionEquality {
       case NAryType(tps, _) => tps.exists(rec(_, seen))
     }
 
-    rec(tpe.getType, Set.empty)
+    rec(tpe.getType, OrderedSet.empty)
   }
 
   /** Whether values of type `tpe` can contain a set or a bag whose elements can contain functions, or
@@ -54,7 +54,7 @@ object FunctionEquality {
       case NAryType(tps, _) => tps.exists(rec(_, seen))
     }
 
-    rec(tpe.getType, Set.empty)
+    rec(tpe.getType, OrderedSet.empty)
   }
 
   /** The expressions of `expr` and of the functions it transitively calls that `select` picks.
@@ -67,7 +67,7 @@ object FunctionEquality {
 
     // polymorphic recursion can instantiate a function at ever larger types, so past a few
     // instantiations of the same function, we check its generic body instead
-    val seen = scala.collection.mutable.Set[(Identifier, Seq[Type])]()
+    val seen = scala.collection.mutable.LinkedHashSet[(Identifier, Seq[Type])]()
     val result = scala.collection.mutable.ListBuffer[Expr]()
     var queue: List[Expr] = List(expr)
     while (queue.nonEmpty) {
@@ -95,10 +95,10 @@ object FunctionEquality {
     collectReachable(program)(expr)(exprOps.collect[Expr] {
       // a constructor without functions in its fields is only equal to itself, so comparing
       // against it never compares functions
-      case Equals(ADT(_, _, args), _) if !args.exists(a => containsFunctions(a.getType)) => Set.empty
-      case Equals(_, ADT(_, _, args)) if !args.exists(a => containsFunctions(a.getType)) => Set.empty
-      case eq @ Equals(l, _) if containsFunctions(l.getType) => Set(eq)
-      case _ => Set.empty
+      case Equals(ADT(_, _, args), _) if !args.exists(a => containsFunctions(a.getType)) => OrderedSet.empty
+      case Equals(_, ADT(_, _, args)) if !args.exists(a => containsFunctions(a.getType)) => OrderedSet.empty
+      case eq @ Equals(l, _) if containsFunctions(l.getType) => OrderedSet(eq)
+      case _ => OrderedSet.empty
     } (_).toSeq)
   }
 
@@ -114,10 +114,10 @@ object FunctionEquality {
 
     collectReachable(program)(expr)(exprOps.collect[Expr] {
       case e @ (_: Variable | _: FiniteSet | _: FiniteBag | _: FiniteMap | _: UninterpretedCall | _: Error)
-        if keyed(e.getType) => Set(e)
-      case l: Lambda if l.params.exists(vd => keyed(vd.getType)) => Set(l)
-      case f: Forall if f.params.exists(vd => keyed(vd.getType)) => Set(f)
-      case _ => Set.empty
+        if keyed(e.getType) => OrderedSet(e)
+      case l: Lambda if l.params.exists(vd => keyed(vd.getType)) => OrderedSet(l)
+      case f: Forall if f.params.exists(vd => keyed(vd.getType)) => OrderedSet(f)
+      case _ => OrderedSet.empty
     } (_).toSeq)
   }
 }

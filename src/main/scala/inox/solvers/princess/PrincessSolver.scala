@@ -4,6 +4,8 @@ package inox
 package solvers
 package princess
 
+import scala.collection.mutable.LinkedHashMap
+
 import ap._
 import ap.parser.{Context => _, _}
 
@@ -39,7 +41,7 @@ class PrincessSolver(override val program: Program)
   protected def wrapModel(model: underlying.Model): ModelWrapper = ModelWrapperImpl(model)
 
   private case class ModelWrapperImpl(model: underlying.Model) extends ModelWrapper {
-    private val interpretations: MutableMap[Identifier, t.Expr] = MutableMap.empty
+    private val interpretations: MutableMap[Identifier, t.Expr] = LinkedHashMap.empty
     import IExpression._
 
     def extractConstructor(v: IExpression, tpe: t.ADTType): Option[Identifier] = {

@@ -4,6 +4,8 @@ package inox
 package solvers
 package evaluating
 
+import scala.collection.immutable.VectorMap
+
 import inox.solvers.SolverResponses.CheckConfiguration
 
 import inox.solvers.SolverResponses.Configuration
@@ -106,7 +108,7 @@ abstract class EvaluatingSolver(override val program: Program,
     * config requires it and one is available
     */
   override def check(config: CheckConfiguration): config.Response[Model, Assumptions] = 
-    checkAssumptions(config)(Set.empty)
+    checkAssumptions(config)(OrderedSet.empty)
 
   /**
     * Asserts a constraint to the solver. A call to [[check]] checks the
@@ -177,7 +179,7 @@ abstract class EvaluatingSolver(override val program: Program,
       case EvaluatorError(message) => throw EvaluatorErrorException(message)
     
 
-  private val emptyModel: Model = inox.Model(program)(Map.empty, Map.empty)
+  private val emptyModel: Model = inox.Model(program)(VectorMap.empty, VectorMap.empty)
 
   private def checkAssumptions_(config: Configuration)(assumptions: Set[Source]): config.Response[Model, Assumptions] = 
     import SolverResponses.* 
@@ -192,12 +194,12 @@ abstract class EvaluatingSolver(override val program: Program,
         config.cast(Unknown)
       else if !encodedConstraints.forall(evaluate) then
         // the constraints alone are unsatisfiable: no assumption is needed
-        config.cast(if config.withUnsatAssumptions then UnsatWithAssumptions(Set.empty[Source]) else Unsat)
+        config.cast(if config.withUnsatAssumptions then UnsatWithAssumptions(OrderedSet.empty[Source]) else Unsat)
       else
         encodedAssumptions.find { case (_, e) => !evaluate(e) } match
           case Some((assumption, _)) =>
             // a single false assumption is an unsatisfiable core
-            config.cast(if config.withUnsatAssumptions then UnsatWithAssumptions(Set(assumption)) else Unsat)
+            config.cast(if config.withUnsatAssumptions then UnsatWithAssumptions(OrderedSet(assumption)) else Unsat)
           case None =>
             if config.withModel then
               config.cast(SatWithModel(emptyModel))

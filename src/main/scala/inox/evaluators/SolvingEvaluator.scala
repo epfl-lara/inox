@@ -3,6 +3,9 @@
 package inox
 package evaluators
 
+import scala.collection.mutable.LinkedHashMap
+import scala.collection.immutable.VectorMap
+
 import solvers._
 import solvers.combinators._
 
@@ -21,7 +24,7 @@ trait SolvingEvaluator extends Evaluator { self =>
     val parser = { (_: String) => throw FatalError("Unparsable option \"forallCache\"") }
     val name = "forall-cache"
     val usageRhs = "No possible usage"
-    def default = MutableMap.empty
+    def default = LinkedHashMap.empty
   }
 
   lazy val evalQuantifiers = options.findOptionOrDefault(optEvalQuantifiers)
@@ -35,9 +38,9 @@ trait SolvingEvaluator extends Evaluator { self =>
   /** The solvers that evaluate foralls, which operate under the model of the evaluation. */
   protected def getSolver(interpretations: Map[(Identifier, Seq[Type]), Expr])(using ctx: Context) =
     if (interpretations.isEmpty) semantics.getSolver
-    else semantics.getSolver(inox.Model(program)(Map.empty, interpretations))
+    else semantics.getSolver(inox.Model(program)(VectorMap.empty, interpretations))
 
-  def onForallInvocation(forall: Forall, modelInterpretations: Map[(Identifier, Seq[Type]), Expr] = Map.empty): Expr = {
+  def onForallInvocation(forall: Forall, modelInterpretations: Map[(Identifier, Seq[Type]), Expr] = VectorMap.empty): Expr = {
     if (!evalQuantifiers) {
       throw new RuntimeException(s"Evaluation of 'forall' expressions disabled @ ${forall.getPos}: $forall")
     }
@@ -109,7 +112,7 @@ trait SolvingEvaluator extends Evaluator { self =>
     }))
   }
 
-  private val lambdaComparisonCache: MutableMap[(Lambda, Lambda), LambdaComparison] = MutableMap.empty
+  private val lambdaComparisonCache: MutableMap[(Lambda, Lambda), LambdaComparison] = LinkedHashMap.empty
 
   /** Compares the closed lambdas `l1` and `l2` with a solver, under extensional function equality
     * (see [[solvers.unrolling.optFunctionEquality]]), when the inputs that the evaluator tries don't
@@ -121,7 +124,7 @@ trait SolvingEvaluator extends Evaluator { self =>
     * the solver's models aren't checked. Quantifiers must be evaluated (see [[optEvalQuantifiers]]),
     * as these queries use the same solvers. */
   def onLambdaComparison(l1: Lambda, l2: Lambda,
-      modelInterpretations: Map[(Identifier, Seq[Type]), Expr] = Map.empty): LambdaComparison = {
+      modelInterpretations: Map[(Identifier, Seq[Type]), Expr] = VectorMap.empty): LambdaComparison = {
     if (!evalQuantifiers) LambdaComparison.Unknown else {
       val interpretations = transitiveInterpretations(Tuple(Seq(l1, l2)), modelInterpretations)
       // The results in a model only hold in that model

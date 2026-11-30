@@ -3,6 +3,8 @@
 package inox
 package transformers
 
+import scala.collection.immutable.VectorMap
+
 import utils._
 
 trait SimplifierWithPath extends SimplifierWithPC {
@@ -38,7 +40,7 @@ trait SimplifierWithPath extends SimplifierWithPC {
 
     override def withCond(cond: Expr): Env = copy(conditions = conditions + cond)
 
-    override def negate: Env = copy(conditions = Set(not(and(conditions.toSeq*))))
+    override def negate: Env = copy(conditions = OrderedSet(not(and(conditions.toSeq*))))
 
     override def merge(that: Env): Env =
       copy(conditions = conditions ++ that.conditions, exprSubst = exprSubst ++ that.exprSubst)
@@ -57,12 +59,12 @@ trait SimplifierWithPath extends SimplifierWithPC {
   }
 
   object Env extends PathProvider[Env] {
-    def empty = new Env(Set(), Map())
+    def empty = new Env(OrderedSet(), VectorMap())
 
     /** The empty path of a simplification that records its steps in `recorder` and evaluates
       * its ground terms with `evaluator`, if any. */
     def of(recorder: Recorder, evaluator: Option[Expr => Option[Expr]]): Env =
-      new Env(Set(), Map(), recorder, evaluator)
+      new Env(OrderedSet(), VectorMap(), recorder, evaluator)
   }
 
   override def initEnv = Env.empty

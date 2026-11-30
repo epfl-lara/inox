@@ -47,7 +47,7 @@ trait PartialFunctions { self: Templates =>
       failureDefinitions ++= Rule.Define(None, literal, mkFunApp(fails, caller +: args)).clauses
       literal
     }
-  private val appFailurePredicates = scala.collection.mutable.Map.empty[FunctionType, Function]
+  private val appFailurePredicates = scala.collection.mutable.LinkedHashMap.empty[FunctionType, Function]
   private val failureDefinitions = scala.collection.mutable.ListBuffer.empty[Encoded]
 
   /** The definitions of the failure literals of the applications created since the last call. */

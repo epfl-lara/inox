@@ -192,7 +192,7 @@ def bagDec(sourceProgram: Program)
       def eval(e2: Expr): Expr = evaluator.eval(e2).result.getOrElse(throw new UnsupportedTree(e, "Failed to evaluate bag contents"))
       val IntegerLiteral(i) = eval(value): @unchecked
       eval(key) -> i
-    }.toMap
+    }.toVectorMap
 
     // Combines the multiplicities of two decoded bags, or falls back to the
     // corresponding bag operation if they aren't ground.

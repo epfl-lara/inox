@@ -3,6 +3,9 @@
 package inox
 package tip
 
+import scala.collection.mutable.LinkedHashSet
+import scala.collection.immutable.VectorMap
+
 import _root_.smtlib.trees.Terms.{Identifier => SMTIdentifier, _}
 import _root_.smtlib.printer.RecursivePrinter
 
@@ -39,7 +42,7 @@ class ValuePrinter(p: InoxProgram, ctx: Context)
   import program.trees._
 
   // Binders get unique names so that they can't capture the input's free names.
-  private val bound = MutableSet.empty[Identifier]
+  private val bound = LinkedHashSet.empty[Identifier]
 
   override protected def id2sym(id: Identifier): SSymbol =
     if (bound(id)) super.id2sym(id) else SSymbol(id.name)
@@ -67,7 +70,7 @@ class ValuePrinter(p: InoxProgram, ctx: Context)
 
   def sort(tpe: Type): String = RecursivePrinter.toString(declareSort(tpe))
 
-  def value(e: Expr): String = RecursivePrinter.toString(toSMT(e)(using Map.empty))
+  def value(e: Expr): String = RecursivePrinter.toString(toSMT(e)(using VectorMap.empty))
 
   /** The model in `get-value` response form: `((x v) (y w) ...)`. */
   def model(vars: Map[ValDef, Expr]): String =

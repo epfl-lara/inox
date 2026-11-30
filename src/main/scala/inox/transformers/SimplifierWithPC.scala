@@ -3,6 +3,9 @@
 package inox
 package transformers
 
+import scala.collection.mutable.LinkedHashMap
+import scala.collection.immutable.VectorMap
+
 import utils._
 import utils.CaseSplit.*
 
@@ -66,7 +69,7 @@ trait SimplifierWithPC extends Transformer { self =>
   private case object Impure extends PurityCheck
   private case object Checking extends PurityCheck
 
-  private val pureCache: MutableMap[Identifier, PurityCheck] = MutableMap.empty
+  private val pureCache: MutableMap[Identifier, PurityCheck] = LinkedHashMap.empty
 
   protected final def isPureFunction(id: Identifier): Boolean = synchronized(pureCache.get(id) match {
     case Some(Pure) => true
@@ -94,7 +97,7 @@ trait SimplifierWithPC extends Transformer { self =>
       val adt @ ADTType(_, tps) = e.getType: @unchecked
       val sort = adt.getSort
       val cons = getConstructor(id, tps)
-      val alts = (sort.constructors.toSet - cons).map(_.id)
+      val alts = (sort.constructors.toOrderedSet - cons).map(_.id)
 
       if (alts exists (id => path `implies` IsConstructor(e, id))) {
         Some(false)
@@ -350,7 +353,7 @@ trait SimplifierWithPC extends Transformer { self =>
     case Let(vd, IfExpr(c1, t1, e1), IfExpr(c2, t2, e2)) if c1 == c2 =>
       simplify(step("logic", IfExpr(c1, Let(vd, t1, t2).copiedFrom(e), Let(vd, e1, e2).copiedFrom(e)).copiedFrom(e), path), path)
 
-    case Let(vd, v: Variable, b) => simplify(step("logic", replaceFromSymbols(Map(vd -> v), b), path), path)
+    case Let(vd, v: Variable, b) => simplify(step("logic", replaceFromSymbols(VectorMap(vd -> v), b), path), path)
 
     case let @ Let(vd, e, b) =>
       val (re, pe) = simplify(e, path)
@@ -377,7 +380,7 @@ trait SimplifierWithPC extends Transformer { self =>
         // We can assume here that all `important` simplifications have already taken place
         // as if the bound expression was an ADT or variable, then `path.expand` has already
         // made sure that all possible simplifications have taken place in `rb`.
-        (substituted(step("logic", replaceFromSymbols(Map(vd -> re), rb), path), re, path), pe && pb)
+        (substituted(step("logic", replaceFromSymbols(VectorMap(vd -> re), rb), path), re, path), pe && pb)
       } else {
         val newLet = Let(vd, re, rb).copiedFrom(let)
         re match {

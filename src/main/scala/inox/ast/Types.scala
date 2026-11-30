@@ -3,6 +3,10 @@
 package inox
 package ast
 
+import scala.collection.mutable.LinkedHashMap
+import scala.collection.mutable.LinkedHashSet
+import scala.collection.immutable.VectorMap
+
 import scala.collection.mutable.{Map => MutableMap, Set => MutableSet}
 
 trait Types { self: Trees =>
@@ -176,7 +180,7 @@ trait Types { self: Trees =>
       * themselves be such identifiers (eg. in the body of a normalized lambda), so these are skipped.
       */
     private class TypeNormalizer(free: Set[Identifier]) extends ConcreteSelfTreeTransformer {
-      private val subst: MutableMap[Variable, Variable] = MutableMap.empty
+      private val subst: MutableMap[Variable, Variable] = LinkedHashMap.empty
       private var counter: Int = 0
 
       private def nextId(): Identifier = {
@@ -387,7 +391,7 @@ trait Types { self: Trees =>
     // The parameters `params` at the types `tps`, where each type can refer to the parameters
     // before it, and the substitution of the parameters whose type changed
     private def rebind(params: Seq[ValDef], tps: Seq[Type]): (Seq[ValDef], Map[ValDef, Expr]) =
-      (params zip tps).foldLeft((Seq.empty[ValDef], Map.empty[ValDef, Expr])) {
+      (params zip tps).foldLeft((Seq.empty[ValDef], VectorMap.empty[ValDef, Expr])) {
         case ((nparams, subst), (vd, tp)) =>
           val ntp = if (subst.isEmpty) tp else typeOps.replaceFromSymbols(subst, tp)
           if (ntp == vd.tpe) (nparams :+ vd, subst)
@@ -432,8 +436,8 @@ trait Types { self: Trees =>
 
     // Helper for typeParamsOf
     class TypeCollector extends ConcreteSelfTreeTraverser {
-      private val typeParams: MutableSet[TypeParameter] = MutableSet.empty
-      def getResult: Set[TypeParameter] = typeParams.toSet
+      private val typeParams: MutableSet[TypeParameter] = LinkedHashSet.empty
+      def getResult: Set[TypeParameter] = typeParams.toOrderedSet
 
       override def traverse(tpe: Type): Unit = tpe match {
         case tp: TypeParameter => typeParams += tp
@@ -501,7 +505,7 @@ trait Types { self: Trees =>
         }
       case RefinementType(vd, pred) =>
         exprOps.variablesOf(pred) - vd.toVariable ++ variablesOf(vd.tpe)
-      case NAryType(tpes, _) => tpes.flatMap(variablesOf).toSet
+      case NAryType(tpes, _) => tpes.flatMap(variablesOf).toOrderedSet
     }
 
     /** The type that `tpe` refines, with what its refinements say of `value`, from the innermost
@@ -509,7 +513,7 @@ trait Types { self: Trees =>
     def refinements(tpe: Type, value: Expr): (Type, Seq[Expr]) = tpe match {
       case RefinementType(vd, pred) =>
         val (base, preds) = refinements(vd.tpe, value)
-        (base, preds :+ exprOps.replaceFromSymbols(Map(vd -> value), pred))
+        (base, preds :+ exprOps.replaceFromSymbols(VectorMap(vd -> value), pred))
       case _ => (tpe, Seq.empty)
     }
 

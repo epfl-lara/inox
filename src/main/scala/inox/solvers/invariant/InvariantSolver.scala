@@ -2,6 +2,9 @@ package inox
 package solvers
 package invariant
 
+import scala.collection.mutable.LinkedHashMap
+import scala.collection.immutable.VectorMap
+
 import inox.solvers.SolverResponses.CheckConfiguration
 
 import inox.solvers.SolverResponses.Configuration
@@ -144,7 +147,7 @@ abstract class AbstractInvariantSolver(override val program: Program,
     * config requires it and one is available
     */
   override def check(config: CheckConfiguration): config.Response[Model, Assumptions] = 
-    checkAssumptions(config)(Set.empty)
+    checkAssumptions(config)(OrderedSet.empty)
 
   /**
     * Asserts a constraint to the solver. A call to [[check]] checks the
@@ -274,9 +277,9 @@ abstract class AbstractInvariantSolver(override val program: Program,
     import collection.mutable.{Map => MMap}
 
     // guards corresponding to variables
-    private val variableGuards: MMap[Variable, List[Expr]] = MMap.empty
+    private val variableGuards: MMap[Variable, List[Expr]] = LinkedHashMap.empty
     private val functionReplacements: IncrementalBijection[TypedFunDef, Expr] = IncrementalBijection()
-    private val functionClauses: MMap[TypedFunDef, Set[Expr]] = MMap.empty
+    private val functionClauses: MMap[TypedFunDef, Set[Expr]] = LinkedHashMap.empty
     private val callReplacements: IncrementalBijection[Variable, FunctionInvocation] = IncrementalBijection()
 
     def functionOf(v: Variable): Option[FunctionInvocation] = 
@@ -328,7 +331,7 @@ abstract class AbstractInvariantSolver(override val program: Program,
         vs.flatMap(guardFor)
           .flatMap(exprOps.variablesOf)
           .filterNot(isFree) 
-      utils.fixpoint(rec)(Set(v))
+      utils.fixpoint(rec)(OrderedSet(v))
 
     def transitiveGuardsFor(v: Variable): Set[Expr] =
       def rec(guards: Set[Expr]) =
@@ -337,7 +340,7 @@ abstract class AbstractInvariantSolver(override val program: Program,
             .flatMap(exprOps.variablesOf)
             .flatMap(guardFor)
 
-      utils.fixpoint(rec)(guardFor(v).toSet)
+      utils.fixpoint(rec)(guardFor(v).toOrderedSet)
     
     def toReplace(id: Identifier): Boolean =
       targetProgram.symbols.functions.contains(id)
@@ -671,8 +674,8 @@ abstract class AbstractInvariantSolver(override val program: Program,
 
   // TODO: Move
 
-  private val HOVarLookup: collection.mutable.Map[Variable, Expr] = collection.mutable.Map.empty
-  private val LambdaLookup: collection.mutable.Map[Lambda, (Clauses, Variable)] = collection.mutable.Map.empty
+  private val HOVarLookup: collection.mutable.Map[Variable, Expr] = collection.mutable.LinkedHashMap.empty
+  private val LambdaLookup: collection.mutable.Map[Lambda, (Clauses, Variable)] = collection.mutable.LinkedHashMap.empty
 
   /**
     * Recall or register the representation for an HOF variable
@@ -728,7 +731,7 @@ abstract class AbstractInvariantSolver(override val program: Program,
       clauses += (BooleanLiteral(false) :- (appliedFun +: as))
 
     (topClause +: clauses)
-      .to(Set)
+      .to(OrderedSet)
       .map(Context.insertGuards)
       .map(_.collapse)
       .map(quantify)
@@ -748,13 +751,13 @@ abstract class AbstractInvariantSolver(override val program: Program,
   /* Communicate with solver */
 
   protected lazy val emptyModel: underlyingHorn.Model = 
-    inox.Model(targetProgram)(Map.empty, Map.empty)
+    inox.Model(targetProgram)(VectorMap.empty, VectorMap.empty)
     // underlyingHorn.checkAssumptions(SolverResponses.Model)(Set.empty) match
     //   case SolverResponses.SatWithModel(model) => model
     //   case _ => throw new Exception("Could not construct empty model.")
 
   protected def emptyProgramModel: Model = 
-    inox.Model(program)(Map.empty, Map.empty)
+    inox.Model(program)(VectorMap.empty, VectorMap.empty)
 
   private def encodeAssumptions(assumptions: Set[Source]): Set[Encoded] = 
     assumptions
@@ -809,7 +812,7 @@ abstract class AbstractInvariantSolver(override val program: Program,
     // send constraints to solver
     // The constraints must hold together, so they are encoded as a single goal (each goal of
     // the Horn system is unsatisfiable when it holds, so separate goals form a disjunction)
-    val totalAssumptions = Set(s.andJoin((assumptions ++ constraints).toSeq))
+    val totalAssumptions = OrderedSet(s.andJoin((assumptions ++ constraints).toSeq))
 
     // Horn encode assumptions, and all function calls (recursively)
     val encoded =
@@ -835,7 +838,7 @@ abstract class AbstractInvariantSolver(override val program: Program,
         (assumptionClauses ++ definitionClauses).foreach(underlyingHorn.assertCnstr)
 
         // check satisfiability
-        underlyingHorn.checkAssumptions(config)(Set.empty)
+        underlyingHorn.checkAssumptions(config)(OrderedSet.empty)
       finally underlyingHorn.reset()
 
     // interpret result

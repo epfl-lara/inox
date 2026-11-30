@@ -3,6 +3,10 @@
 package inox
 package ast
 
+import scala.collection.mutable.LinkedHashMap
+import scala.collection.mutable.LinkedHashSet
+import scala.collection.immutable.VectorMap
+
 import utils._
 import solvers.{PurityOptions, SimplificationOptions}
 import evaluators.EvaluationResults._
@@ -85,7 +89,7 @@ trait SymbolOps extends TypeOps { self =>
     val symbols: self.symbols.type
   }
 
-  private val simplifierCache: MutableMap[PurityOptions, SimplifierWithPC] = MutableMap.empty
+  private val simplifierCache: MutableMap[PurityOptions, SimplifierWithPC] = LinkedHashMap.empty
   def simplifier(using purityOpts: PurityOptions): SimplifierWithPC = synchronized {
     simplifierCache.getOrElse(purityOpts, {
       val res = simplifierWithPC(purityOpts)
@@ -108,7 +112,7 @@ trait SymbolOps extends TypeOps { self =>
     new Impl(self.trees, self.symbols, self.trees, self.trees, popts)
   }
 
-  private val formulaSimplifierCache: MutableMap[PurityOptions, SimplifierWithPC & transformers.FormulaSimplifier] = MutableMap.empty
+  private val formulaSimplifierCache: MutableMap[PurityOptions, SimplifierWithPC & transformers.FormulaSimplifier] = LinkedHashMap.empty
   private[inox] def formulaSimplifier(using purityOpts: PurityOptions): SimplifierWithPC & transformers.FormulaSimplifier = synchronized {
     formulaSimplifierCache.getOrElseUpdate(purityOpts, formulaSimplifierWithPC(purityOpts))
   }
@@ -138,7 +142,7 @@ trait SymbolOps extends TypeOps { self =>
         type Env = Map[Identifier, Identifier]
         override def transform(id: Identifier, env: Env): Identifier = env.getOrElse(id, id)
       }
-      renamer.transform(a, (as zip bs).toMap) == b
+      renamer.transform(a, (as zip bs).toVectorMap) == b
     }
   }
 
@@ -422,9 +426,9 @@ trait SymbolOps extends TypeOps { self =>
       case NormalizationScope.Quantifier(instantiated) => !instantiated
     }
 
-    val subst: MutableMap[Variable, (Expr, Seq[Expr])] = MutableMap.empty
-    val varSubst: MutableMap[Variable, Variable] = MutableMap.empty
-    val locals: MutableSet[Variable] = MutableSet.empty
+    val subst: MutableMap[Variable, (Expr, Seq[Expr])] = LinkedHashMap.empty
+    val varSubst: MutableMap[Variable, Variable] = LinkedHashMap.empty
+    val locals: MutableSet[Variable] = LinkedHashSet.empty
 
     var counter: Int = 0
     def getVariable(e: Expr, tpe: Type, conditions: Seq[Expr] = Seq(), store: Boolean = true): Variable = {
@@ -506,7 +510,7 @@ trait SymbolOps extends TypeOps { self =>
         val vs = variablesOf(e)
         val tvs = vs flatMap { v => varSubst.get(v) }
         // Note: bound variables in path are transformed, but the variables appearing in the conditions are not.
-        val pathBoundVars = path.bound.map(_.toVariable).toSet
+        val pathBoundVars = path.bound.map(_.toVariable).toOrderedSet
         val allBoundVars = tvars ++ pathBoundVars
         val pathFreeVars = path.freeVariables.map(v => varSubst.getOrElse(v, v))
         (tvs & allBoundVars).isEmpty && (unconditional || (pathFreeVars & allBoundVars).isEmpty)
@@ -645,13 +649,13 @@ trait SymbolOps extends TypeOps { self =>
     if (quantified) {
       // Register the arguments with their (normalized) declared types before transforming
       // the body, as `transformVar` would otherwise only keep their underlying types.
-      args.foldLeft(Set.empty[Variable]) { (vars, vd) =>
+      args.foldLeft(OrderedSet.empty[Variable]) { (vars, vd) =>
         transformVal(vars, vd, inFunction, Path.empty)
         vars + vd.toVariable
       }
     }
 
-    val newExpr = transformExpr(args.map(_.toVariable).toSet, expr, inFunction, Path.empty)
+    val newExpr = transformExpr(args.map(_.toVariable).toOrderedSet, expr, inFunction, Path.empty)
     val bindings = args map (vd => transformVar(vd.toVariable).toVal)
 
     // Reorder the dependencies to make sure inter-dependencies are satisfied
@@ -659,7 +663,7 @@ trait SymbolOps extends TypeOps { self =>
       def rec(v: Variable): Seq[Variable] = {
         val (expr, conds) = subst(v)
         val vars = variablesOf(expr) ++ conds.flatMap(variablesOf)
-        (vars & subst.keySet.toSet - v).toSeq.flatMap(rec) :+ v
+        (vars & subst.keySet.toOrderedSet - v).toSeq.flatMap(rec) :+ v
       }
 
       subst.keys.toSeq.flatMap(rec).distinct.map { v =>
@@ -680,7 +684,7 @@ trait SymbolOps extends TypeOps { self =>
     // Ground values are normalized as variables, so that the solver (closures are variables) and
     // the evaluator (closures are values) agree on lambda equality. With `NormalizationLifting.Simple`,
     // values containing lambdas stay in the body, so their locals get normalized with it.
-    val values = MutableMap.empty[Variable, Expr]
+    val values = LinkedHashMap.empty[Variable, Expr]
     val abstracted = preMap {
       case v if !v.isInstanceOf[Variable] && isGround(v) && (lifting != NormalizationLifting.Simple || isSimple(v)) && isValue(v) =>
         val w = Variable.fresh("w", v.getType)
@@ -690,7 +694,7 @@ trait SymbolOps extends TypeOps { self =>
     } (lambda.body)
     val fresh = freshenLocals(Lambda(lambda.params, abstracted).copiedFrom(lambda)).asInstanceOf[Lambda]
     val (args, body, subst) = normalizeStructure(fresh.params, fresh.body, NormalizationScope.Function, lifting)
-    val vs = values.toMap
+    val vs = values.toVectorMap
     (Lambda(args, body), subst.map { case (v, e, conds) =>
       (v, replaceFromSymbols(vs, e), conds.map(replaceFromSymbols(vs, _)))
     })
@@ -735,8 +739,8 @@ trait SymbolOps extends TypeOps { self =>
     * however its type arguments change in (polymorphically) recursive calls. */
   def transitiveInterpretations(expr: Expr, interpretations: Map[(Identifier, Seq[Type]), Expr]): Map[(Identifier, Seq[Type]), Expr] =
     if (interpretations.isEmpty) interpretations else {
-      var functions = Set.empty[Identifier]
-      var uninterpreted = Set.empty[Identifier]
+      var functions = OrderedSet.empty[Identifier]
+      var uninterpreted = OrderedSet.empty[Identifier]
       var todo = List.empty[Either[FunDef, Expr]]
 
       object collector extends trees.ConcreteSelfTreeTraverser(trees) {
@@ -778,7 +782,7 @@ trait SymbolOps extends TypeOps { self =>
         case _ => super.transform(e)
       }
     }
-    new Inliner(Set.empty).transform(expr)
+    new Inliner(OrderedSet.empty).transform(expr)
   }
 
   /** Generates an instance of type `tpe` such that the following holds:
@@ -828,7 +832,7 @@ trait SymbolOps extends TypeOps { self =>
           case t: ADTType if !seen(t.id) => t.getSort.constructors.exists(_.fields.exists(vd => rec(vd.getType, seen + t.id)))
           case _ => false
         }(tpe)
-        cons.fields.exists(vd => rec(vd.getType, Set.empty))
+        cons.fields.exists(vd => rec(vd.getType, OrderedSet.empty))
       }
       val (ni, cons) = rec(i, sort.constructors.sortBy(cons =>
         (constructorCardinality(cons).getOrElse(Int.MaxValue), reachesSort(cons))))
@@ -885,7 +889,7 @@ trait SymbolOps extends TypeOps { self =>
       val id = ValDef.fresh("id", tupleTypeWrap(List.fill(i)(params.head.getType)))
       val l = Lambda(params, Let(id, tupleWrap(List.fill(i)(params.head.toVariable)), constructExpr(0, to)))
       val (nl, subst) = normalizeStructure(l)(using PurityOptions.unchecked)
-      replaceFromSymbols(subst.map { case (v, e, _) => v -> e }.toMap, nl)
+      replaceFromSymbols(subst.map { case (v, e, _) => v -> e }.toVectorMap, nl)
   }
 
   /* Inline lambda lets that appear in forall bodies. For example,
@@ -925,7 +929,7 @@ trait SymbolOps extends TypeOps { self =>
         recons(es.map(rec(_, lambdas, inForall)))
     })
 
-    rec(e, Map.empty, false)
+    rec(e, VectorMap.empty, false)
   }
 
   def simplifyLets(expr: Expr): Expr = preMap {
@@ -941,7 +945,7 @@ trait SymbolOps extends TypeOps { self =>
       FiniteBag(Seq(), _)          |
       FiniteSet(Seq(), _)          |
       IsConstructor(_: Variable, _)
-    ), b) => Some(replaceFromSymbols(Map(v -> ts), b))
+    ), b) => Some(replaceFromSymbols(VectorMap(v -> ts), b))
 
     case _ => None
   } (expr)
@@ -970,7 +974,7 @@ trait SymbolOps extends TypeOps { self =>
       case unhandled => scala.sys.error("Unhandled case in expandLets: " + unhandled)
     }
 
-    rec(expr, Map.empty)
+    rec(expr, VectorMap.empty)
   }
 
   /** Lifts lets to top level.
@@ -1029,7 +1033,7 @@ trait SymbolOps extends TypeOps { self =>
     case _ => Some(true)
   }
 
-  final def hasInstance(tpe: Type): Option[Boolean] = hasInstance(tpe, Set())
+  final def hasInstance(tpe: Type): Option[Boolean] = hasInstance(tpe, OrderedSet())
 
   case class NoSimpleValue(tpe: Type) extends Exception(s"No simple value found for type $tpe")
 
@@ -1103,7 +1107,7 @@ trait SymbolOps extends TypeOps { self =>
 
   final def simplestValue(tpe: Type, allowSolver: Boolean = true)
                          (using symbols.Semantics, Context): Expr =
-    simplestValue(tpe, Set.empty, allowSolver, false)
+    simplestValue(tpe, OrderedSet.empty, allowSolver, false)
 
   /** Hoists all IfExpr at top level.
     *
@@ -1346,7 +1350,7 @@ trait SymbolOps extends TypeOps { self =>
           val fresh = vd.freshen
           defs :+= (fresh -> e)
           vd -> fresh.toVariable
-      }.toMap
+      }.toVectorMap
 
       defs.foldRight(exprOps.replaceFromSymbols(subst, body)) {
         case ((vd, bd), body) => let(vd, bd, body)
@@ -1415,7 +1419,7 @@ trait SymbolOps extends TypeOps { self =>
   /** Whether `tpe` is known to have values, by a criterion that the checker of certificates shares:
     * simplifications that are only sound over such types rely on it too (see `inhabited` in
     * `proofs`): it doesn't decide the types with refinements nor the type parameters. */
-  private[inox] def certifiablyInhabited(tpe: Type, seen: Set[Type] = Set()): Boolean = tpe match {
+  private[inox] def certifiablyInhabited(tpe: Type, seen: Set[Type] = OrderedSet()): Boolean = tpe match {
     case IntegerType() | BooleanType() | RealType() | StringType() | CharType() | UnitType() | BVType(_, _) => true
     case SetType(_) | BagType(_) => true
     case MapType(_, to) => certifiablyInhabited(to, seen)

@@ -2,6 +2,8 @@
 
 package inox.utils
 
+import scala.collection.mutable.LinkedHashMap
+
 import scala.collection.mutable.{Map => MutableMap}
 
 object Bijection {
@@ -25,8 +27,8 @@ object Bijection {
   * to map to a1 before.
   */
 class Bijection[A, B] extends Iterable[(A, B)] {
-  protected val a2b = MutableMap[A, B]()
-  protected val b2a = MutableMap[B, A]()
+  protected val a2b = LinkedHashMap[A, B]()
+  protected val b2a = LinkedHashMap[B, A]()
 
   def iterator = a2b.iterator
 

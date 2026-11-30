@@ -22,8 +22,8 @@ trait ExpressionDeconstructors extends IRs {
       lazy val allFields = symbols.sorts.values.toSeq
         .flatMap(_.constructors.flatMap(c => c.fields.map(vd => (c, vd))))
 
-      lazy val fieldsById = allFields.groupBy(_._2.id)
-      lazy val fieldsByName = allFields.groupBy(_._2.id.name)
+      lazy val fieldsById = allFields.orderedGroupBy(_._2.id)
+      lazy val fieldsByName = allFields.orderedGroupBy(_._2.id.name)
 
       def unapplySeq(field: Field): Option[Seq[(trees.ADTConstructor, trees.ValDef)]] = field match {
         case FieldName(name) => fieldsByName.get(name)
@@ -34,7 +34,7 @@ trait ExpressionDeconstructors extends IRs {
 
     object FunDef {
 
-      lazy val functionsByName = symbols.functions.toSeq.map(_._2).groupBy(_.id.name)
+      lazy val functionsByName = symbols.functions.toSeq.map(_._2).orderedGroupBy(_.id.name)
 
       def unapplySeq(expression: Expression): Option[Seq[trees.FunDef]] = expression match {
         case Variable(IdentifierIdentifier(identifier)) => symbols.functions.get(identifier).map(Seq(_))
@@ -55,8 +55,8 @@ trait ExpressionDeconstructors extends IRs {
 
       lazy val allConstructors = symbols.sorts.values.toSeq.flatMap(_.constructors)
 
-      lazy val consById = allConstructors.groupBy(_.id)
-      lazy val consByName = allConstructors.groupBy(_.id.name)
+      lazy val consById = allConstructors.orderedGroupBy(_.id)
+      lazy val consByName = allConstructors.orderedGroupBy(_.id.name)
 
       def unapplySeq(expression: Expression): Option[Seq[trees.ADTConstructor]] = expression match {
         case Variable(IdentifierIdentifier(identifier)) => consById.get(identifier)

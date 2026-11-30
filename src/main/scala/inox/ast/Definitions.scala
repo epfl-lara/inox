@@ -151,7 +151,7 @@ trait Definitions { self: Trees =>
 
     @inline def constructors: Map[Identifier, ADTConstructor] = _constructors.get
     private val _constructors: Lazy[Map[Identifier, ADTConstructor]] =
-      Lazy(sorts.values.flatMap(_.constructors.map(cons => cons.id -> cons)).toMap)
+      Lazy(sorts.values.flatMap(_.constructors.map(cons => cons.id -> cons)).toVectorMap)
 
 
     type Semantics = inox.Semantics {
@@ -160,7 +160,7 @@ trait Definitions { self: Trees =>
     }
 
     private val typedSortCache: ConcurrentMap[(Identifier, Seq[Type]), Option[TypedADTSort]] =
-      new java.util.concurrent.ConcurrentHashMap[(Identifier, Seq[Type]), Option[TypedADTSort]].asScala
+      new java.util.concurrent.ConcurrentHashMap[(Identifier, Seq[Type]), Option[TypedADTSort]].asScala  // scalafix:ok NoHashCollections, lookups only
     def lookupSort(id: Identifier): Option[ADTSort] = sorts.get(id)
     def lookupSort(id: Identifier, tps: Seq[Type]): Option[TypedADTSort] = {
       typedSortCache.getOrElse(id -> tps, {
@@ -176,7 +176,7 @@ trait Definitions { self: Trees =>
       lookupSort(id, tps).getOrElse(throw ADTLookupException(id))
 
     private val typedConstructorCache: ConcurrentMap[(Identifier, Seq[Type]), Option[TypedADTConstructor]] =
-      new java.util.concurrent.ConcurrentHashMap[(Identifier, Seq[Type]), Option[TypedADTConstructor]].asScala
+      new java.util.concurrent.ConcurrentHashMap[(Identifier, Seq[Type]), Option[TypedADTConstructor]].asScala  // scalafix:ok NoHashCollections, lookups only
     def lookupConstructor(id: Identifier): Option[ADTConstructor] = constructors.get(id)
     def lookupConstructor(id: Identifier, tps: Seq[Type]): Option[TypedADTConstructor] =
       typedConstructorCache.getOrElse(id -> tps, {
@@ -195,7 +195,7 @@ trait Definitions { self: Trees =>
       lookupConstructor(id, tps).getOrElse(throw ADTLookupException(id))
 
     private val typedFunctionCache: ConcurrentMap[(Identifier, Seq[Type]), Option[TypedFunDef]] =
-      new java.util.concurrent.ConcurrentHashMap[(Identifier, Seq[Type]), Option[TypedFunDef]].asScala
+      new java.util.concurrent.ConcurrentHashMap[(Identifier, Seq[Type]), Option[TypedFunDef]].asScala  // scalafix:ok NoHashCollections, lookups only
     def lookupFunction(id: Identifier): Option[FunDef] = functions.get(id)
     def lookupFunction(id: Identifier, tps: Seq[Type]): Option[TypedFunDef] =
       typedFunctionCache.getOrElse(id -> tps, {
@@ -271,9 +271,9 @@ trait Definitions { self: Trees =>
         if typeOps.typeParamsOf(arg).contains(tp)
       } yield ((sort.id, i), (id, j), arg != tp, sort, vd.tpe)
 
-      val successors: Map[Param, Seq[Param]] = flows.groupBy(_._1).view.mapValues(_.map(_._2)).toMap
+      val successors: Map[Param, Seq[Param]] = flows.orderedGroupBy(_._1).view.mapValues(_.map(_._2)).toVectorMap
       def reaches(from: Param, to: Param): Boolean = {
-        val seen = scala.collection.mutable.Set.empty[Param]
+        val seen = scala.collection.mutable.LinkedHashSet.empty[Param]
         def rec(p: Param): Boolean = p == to || (seen.add(p) && successors.getOrElse(p, Seq()).exists(rec))
         rec(from)
       }
@@ -303,7 +303,7 @@ trait Definitions { self: Trees =>
       if (!sort.isWellFormed) throw NotWellFormedException(sort)
       if (!(sort.constructors forall (cons => cons.sort == sort.id))) throw NotWellFormedException(sort)
       if (!(sort.constructors forall (_.fields forall (_.isTyped)))) throw NotWellFormedException(sort)
-      if (sort.constructors.flatMap(_.fields).groupBy(_.id).exists(_._2.size > 1)) throw NotWellFormedException(sort)
+      if (sort.constructors.flatMap(_.fields).orderedGroupBy(_.id).exists(_._2.size > 1)) throw NotWellFormedException(sort)
     }
 
     /** Makes sure that the invariant of each sort and the refinements of its field types don't
@@ -322,44 +322,44 @@ trait Definitions { self: Trees =>
       // the sorts whose values the values of `tpe` can hold, as fields, elements, arguments,
       // results, type arguments, and so on
       def sortsOf(tpe: Type): Set[Identifier] = typeOps.collect[Identifier] {
-        case ADTType(id, _) => Set(id)
-        case _ => Set()
+        case ADTType(id, _) => OrderedSet(id)
+        case _ => OrderedSet()
       }(tpe)
 
       // the types that `e` quantifies over directly
       def boundTypes(e: Expr): Set[Type] = exprOps.collect[Type] {
-        case Forall(params, _) => params.map(_.getType).toSet
-        case UninterpretedCall(_, _, _, FunctionType(_, to)) => Set(to)
-        case UninterpretedCall(_, _, _, PiType(_, to)) => Set(to)
-        case _ => Set()
+        case Forall(params, _) => params.map(_.getType).toOrderedSet
+        case UninterpretedCall(_, _, _, FunctionType(_, to)) => OrderedSet(to)
+        case UninterpretedCall(_, _, _, PiType(_, to)) => OrderedSet(to)
+        case _ => OrderedSet()
       }(e)
 
       // the calls of `e`, with the type arguments they give
       def calls(e: Expr): Set[(Identifier, Seq[Type])] = exprOps.collect[(Identifier, Seq[Type])] {
-        case FunctionInvocation(callee, tps, _) => Set(callee -> tps)
-        case _ => Set()
+        case FunctionInvocation(callee, tps, _) => OrderedSet(callee -> tps)
+        case _ => OrderedSet()
       }(e)
 
       // the indices of the type parameters of each generic function whose values it quantifies
       // over, directly or in the functions it calls (those that quantify over none are left out)
       val quantifiedTypeParams: Map[Identifier, Set[Int]] = {
         val generic = functions.values.filter(_.tparams.nonEmpty).toSeq
-        val direct = generic.map(fd => fd.id -> boundTypes(fd.fullBody).toSeq).toMap
+        val direct = generic.map(fd => fd.id -> boundTypes(fd.fullBody).toSeq).toVectorMap
         val genericCalls = generic.map(fd => fd.id -> calls(fd.fullBody).toSeq.filter {
           case (callee, tps) => tps.nonEmpty
-        }).toMap
+        }).toVectorMap
         def mentioned(fd: FunDef, tpes: Seq[Type]): Set[Int] = fd.tparams.zipWithIndex.collect {
           case (tpd, i) if tpes.exists(tpe => typeOps.typeParamsOf(tpe) contains tpd.tp) => i
-        }.toSet
+        }.toOrderedSet
 
-        var result = generic.map(fd => fd.id -> mentioned(fd, direct(fd.id))).filter(_._2.nonEmpty).toMap
+        var result = generic.map(fd => fd.id -> mentioned(fd, direct(fd.id))).filter(_._2.nonEmpty).toVectorMap
         var changed = true
         while (changed) {
           changed = false
           for (fd <- generic) {
-            val tpes = genericCalls(fd.id).flatMap { case (callee, tps) => result.getOrElse(callee, Set()).toSeq.map(tps) }
-            val is = result.getOrElse(fd.id, Set()) ++ mentioned(fd, tpes)
-            if (is != result.getOrElse(fd.id, Set())) {
+            val tpes = genericCalls(fd.id).flatMap { case (callee, tps) => result.getOrElse(callee, OrderedSet()).toSeq.map(tps) }
+            val is = result.getOrElse(fd.id, OrderedSet()) ++ mentioned(fd, tpes)
+            if (is != result.getOrElse(fd.id, OrderedSet())) {
               result += fd.id -> is
               changed = true
             }
@@ -371,10 +371,10 @@ trait Definitions { self: Trees =>
       // the sorts that `e` quantifies over itself, not in the functions it calls
       def ownQuantifiedSorts(e: Expr): Set[Identifier] =
         boundTypes(e).flatMap(sortsOf) ++ calls(e).flatMap { case (callee, tps) =>
-          quantifiedTypeParams.getOrElse(callee, Set()).flatMap(i => sortsOf(tps(i)))
+          quantifiedTypeParams.getOrElse(callee, OrderedSet()).flatMap(i => sortsOf(tps(i)))
         }
 
-      val functionSorts = scala.collection.mutable.Map.empty[Identifier, Set[Identifier]]
+      val functionSorts = scala.collection.mutable.LinkedHashMap.empty[Identifier, Set[Identifier]]
       // the sorts that `e` quantifies over, directly or in the functions it calls
       def quantifiedSortsIn(e: Expr): Set[Identifier] = {
         val called = exprOps.functionCallsOf(e).map(_.id)
@@ -385,27 +385,27 @@ trait Definitions { self: Trees =>
       // the refinements of the field types of `sort`
       def fieldRefinements(sort: ADTSort): Seq[Expr] =
         sort.constructors.flatMap(_.fields).flatMap(vd => typeOps.collect[Expr] {
-          case RefinementType(_, pred) => Set(pred)
-          case _ => Set()
+          case RefinementType(_, pred) => OrderedSet(pred)
+          case _ => OrderedSet()
         }(vd.tpe))
 
       // the sorts that the invariant and the field refinements of `sort` quantify over
       val quantifiedSorts: Map[Identifier, (Set[Identifier], Set[Identifier])] = sorts.map { case (id, sort) =>
-        id -> (sort.invariant.toSet.flatMap(inv => quantifiedSortsIn(inv.fullBody)),
-          fieldRefinements(sort).toSet.flatMap(quantifiedSortsIn))
+        id -> (sort.invariant.toOrderedSet.flatMap(inv => quantifiedSortsIn(inv.fullBody)),
+          fieldRefinements(sort).toOrderedSet.flatMap(quantifiedSortsIn))
       }
 
       // the sorts whose values the values of each sort depend on directly
       val dependencies: Map[Identifier, Set[Identifier]] = sorts.map { case (id, sort) =>
         val (inv, fields) = quantifiedSorts(id)
-        id -> (sort.constructors.flatMap(_.fields).flatMap(vd => sortsOf(vd.getType)).toSet ++ inv ++ fields)
+        id -> (sort.constructors.flatMap(_.fields).flatMap(vd => sortsOf(vd.getType)).toOrderedSet ++ inv ++ fields)
       }
 
       // whether the values of the sort `from` depend on the values of `to`
       def dependsOn(from: Identifier, to: Identifier): Boolean = {
-        val seen = scala.collection.mutable.Set.empty[Identifier]
+        val seen = scala.collection.mutable.LinkedHashSet.empty[Identifier]
         def rec(id: Identifier): Boolean =
-          id == to || (seen.add(id) && dependencies.getOrElse(id, Set()).exists(rec))
+          id == to || (seen.add(id) && dependencies.getOrElse(id, OrderedSet()).exists(rec))
         rec(from)
       }
 
@@ -509,7 +509,7 @@ trait Definitions { self: Trees =>
         } (vd.getType)))
       }
 
-      rec(base, Set.empty, first = true)
+      rec(base, OrderedSet.empty, first = true)
     }
 
     def isWellFormed(using Symbols): Boolean = {
@@ -528,7 +528,7 @@ trait Definitions { self: Trees =>
         })
       }
 
-      rec(typed, Set.empty)
+      rec(typed, OrderedSet.empty)
     }
 
     /** An invariant that refines this [[ADTSort]] */
@@ -615,7 +615,7 @@ trait Definitions { self: Trees =>
     @inline def hasEquality: Boolean = equality.isDefined
 
     @inline def tpSubst: Map[TypeParameter, Type] = _tpSubst.get
-    private val _tpSubst = Lazy((definition.typeArgs zip tps).toMap.filter(tt => tt._1 != tt._2))
+    private val _tpSubst = Lazy((definition.typeArgs zip tps).toVectorMap.filter(tt => tt._1 != tt._2))
 
     /** A [[Types.Type Type]] instantiated with this [[TypedADTSort]]'s type instantiation */
     def instantiate(t: Type): Type = typeOps.instantiateType(t, tpSubst)
@@ -720,7 +720,7 @@ trait Definitions { self: Trees =>
     }
 
     @inline def tpSubst: Map[TypeParameter, Type] = _tpSubst.get
-    private val _tpSubst = Lazy((fd.typeArgs zip tps).toMap.filter(tt => tt._1 != tt._2))
+    private val _tpSubst = Lazy((fd.typeArgs zip tps).toVectorMap.filter(tt => tt._1 != tt._2))
 
     /** A [[Types.Type Type]] instantiated with this [[TypedFunDef]]'s type instantiation */
     def instantiate(t: Type): Type = typeOps.instantiateType(t, tpSubst)
@@ -740,7 +740,7 @@ trait Definitions { self: Trees =>
       */
     def paramSubst(realArgs: Seq[Expr]) = {
       require(realArgs.size == params.size)
-      (params zip realArgs).toMap
+      (params zip realArgs).toVectorMap
     }
 
     /** Substitute this [[TypedFunDef]]'s formal parameters with real arguments in some expression

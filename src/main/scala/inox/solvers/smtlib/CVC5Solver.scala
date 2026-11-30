@@ -8,7 +8,7 @@ import inox.OptionParsers._
 
 object optCVC5Options extends SetOptionDef[String] {
   val name = "solver:cvc5"
-  val default = Set[String]()
+  val default = OrderedSet[String]()
   val elementParser = stringParser
   val usageRhs = "<cvc5-opt>"
 }

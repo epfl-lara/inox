@@ -2,13 +2,15 @@
 
 package inox
 
+import scala.collection.immutable.VectorMap
+
 import solvers._
 
 import java.io.File
 
 trait MainHelpers {
 
-  protected def getDebugSections: Set[DebugSection] = Set(
+  protected def getDebugSections: Set[DebugSection] = OrderedSet(
     utils.DebugSectionTimers,
     solvers.DebugSectionSolver,
     solvers.smtlib.DebugSectionSMT,
@@ -20,12 +22,12 @@ trait MainHelpers {
   object optDebug extends OptionDef[Set[DebugSection]] {
     import OptionParsers._
     val name = "debug"
-    val default = Set[DebugSection]()
+    val default = OrderedSet[DebugSection]()
     val usageRhs = "d1,d2,..."
 
     private val debugParser: OptionParser[Set[DebugSection]] = s => {
       if (s == "all") Some(debugSections)
-      else debugSections.find(_.name == s).map(Set(_))
+      else debugSections.find(_.name == s).map(OrderedSet(_))
     }
 
     val parser: String => Option[Set[DebugSection]] = {
@@ -81,7 +83,7 @@ trait MainHelpers {
 
   protected case class Description(category: Category, description: String)
 
-  protected def getOptions: Map[OptionDef[?], Description] = Map(
+  protected def getOptions: Map[OptionDef[?], Description] = VectorMap(
     optHelp -> Description(General, "Show help message"),
     optNoColors -> Description(General, "Disable colored output and non-ascii characters (enable this option for better support in IDEs)"),
     optTimeout -> Description(General, "Set a timeout for the solver (in sec.)"),
@@ -145,7 +147,7 @@ trait MainHelpers {
   final val options = getOptions
 
   protected def getCategories: Seq[Category] = {
-    General +: (options.map(_._2.category).toSet - General).toSeq.sortBy(_.toString)
+    General +: (options.map(_._2.category).toOrderedSet - General).toSeq.sortBy(_.toString)
   }
 
   protected def displayVersion(reporter: Reporter) = {
@@ -231,13 +233,13 @@ trait MainHelpers {
   protected def processOptions(files: Seq[File], inoxOptions: Seq[OptionValue[?]])
                               (using initReporter: Reporter): Context = {
 
-    for ((optDef, values) <- inoxOptions.groupBy(_.optionDef) if values.size > 1)
+    for ((optDef, values) <- inoxOptions.orderedGroupBy(_.optionDef) if values.size > 1)
       initReporter.fatalError(s"Duplicate option: ${optDef.name}")
 
     val reporter = newReporter(
       inoxOptions.collectFirst {
         case OptionValue(`optDebug`, sections) => sections.asInstanceOf[Set[DebugSection]]
-      }.getOrElse(Set[DebugSection]())
+      }.getOrElse(OrderedSet[DebugSection]())
     )
 
     reporter.whenDebug(DebugSectionOptions) { debug =>
@@ -264,7 +266,7 @@ trait MainHelpers {
   }
 
   def setup(args: Array[String]): Context = {
-    val initReporter = newReporter(Set())
+    val initReporter = newReporter(OrderedSet())
 
     val ctx = try {
       parseArguments(args.toList)(using initReporter)
@@ -401,7 +403,7 @@ class InoxMain extends MainHelpers {
         tip.Parser(file).parseQueries.map(q => (q.program, Some(q.expr), q.getProof, q.options))
 
       case Binary(None) =>
-        Seq((InoxProgram(deserializeSymbols(ctx, file)), None, false, Map.empty))
+        Seq((InoxProgram(deserializeSymbols(ctx, file)), None, false, VectorMap.empty))
 
       case Binary(Some(methodName)) =>
         val symbols = deserializeSymbols(ctx, file)
@@ -410,7 +412,7 @@ class InoxMain extends MainHelpers {
             InoxProgram(symbols),
             symbols.functions.find(_._1.name == methodName).map(_._2.fullBody),
             false,
-            Map.empty
+            VectorMap.empty
           )
         )
 

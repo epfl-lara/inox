@@ -21,7 +21,7 @@ case class Context(
 
 object Context {
   def empty = {
-    val reporter = new DefaultReporter(Set())
+    val reporter = new DefaultReporter(OrderedSet())
     Context(reporter, new InterruptManager(reporter))
   }
 }

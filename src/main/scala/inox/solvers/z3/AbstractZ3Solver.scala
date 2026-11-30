@@ -3,6 +3,8 @@
 package inox
 package solvers.z3
 
+import scala.collection.immutable.VectorMap
+
 import z3.scala.{Z3Solver => ScalaZ3Solver, given, _}
 import Z3Native._
 import solvers._
@@ -28,7 +30,7 @@ trait AbstractZ3Solver
   private var ignoringSolver1 = false
   override protected def pointwiseArrays(): Unit = if (!ignoringSolver1) {
     ignoringSolver1 = true
-    solver.set(Map(smtlib.Z3Target.ignoreSolver1 -> true))
+    solver.set(VectorMap(smtlib.Z3Target.ignoreSolver1 -> true))
   }
 
   // Z3 throws when it is interrupted during a push or pop. As for checks, the interrupted
@@ -59,7 +61,7 @@ trait AbstractZ3Solver
         else Sat
 
       case Some(false) =>
-        if (config.withUnsatAssumptions) UnsatWithAssumptions(solver.getUnsatCore().toSet.flatMap(extractNot))
+        if (config.withUnsatAssumptions) UnsatWithAssumptions(solver.getUnsatCore().toOrderedSet.flatMap(extractNot))
         else Unsat
 
       case None => Unknown

@@ -2,6 +2,8 @@
 
 package inox.utils
 
+import inox.{OrderedSet, toOrderedSet, toVectorMap, orderedGroupBy, orderedGroupMap}
+
 object GraphOps {
   
   /**
@@ -18,11 +20,11 @@ object GraphOps {
         else Left(hasPreds.keySet)
       } else {
         val found : Seq[A] = noPreds.keys.toSeq
-        tSort(hasPreds.view.mapValues { _ -- found }.toMap, found ++ done)
+        tSort(hasPreds.view.mapValues { _ -- found }.toVectorMap, found ++ done)
       }
     }
     // predecessors that aren't keys have no predecessors themselves
-    val allNodes = toPreds.values.flatten.map(_ -> Set.empty[A]).toMap ++ toPreds
+    val allNodes = toPreds.values.flatten.map(_ -> OrderedSet.empty[A]).toVectorMap ++ toPreds
     tSort(allNodes, Seq())
   }
 
@@ -30,19 +32,19 @@ object GraphOps {
   def transitiveClosure[A](graph: Map[A,Set[A]]) : Map[A,Set[A]] = {
     def step(graph : Map[A, Set[A]]) : Map[A,Set[A]] = graph map {
       case (k, vs) => (k, vs ++ (vs flatMap { v =>
-        graph.getOrElse(v, Set())
+        graph.getOrElse(v, OrderedSet())
       }))
     }
     fixpoint(step, -1)(graph)
   }
   
   def sources[A](graph : Map[A,Set[A]]) = {
-    val notSources = graph.values.toSet.flatten
+    val notSources = graph.values.toOrderedSet.flatten
     graph.keySet -- notSources
   }
   
   def sinks[A](graph : Map[A,Set[A]]) = 
-    graph.collect{ case (v, out) if out.isEmpty => v }.toSet
+    graph.collect{ case (v, out) if out.isEmpty => v }.toOrderedSet
   /**
    * Returns the set of reachable nodes from a given node, 
    * not including the node itself (unless it is member of a cycle)
@@ -50,7 +52,7 @@ object GraphOps {
    * @param source The source from which to begin the search
    */
   def reachable[A](next : A => Set[A], source : A) : Set[A] = {
-    var seen = Set[A]()
+    var seen = OrderedSet[A]()
     def rec(current : A): Unit = {
       val notSeen = next(current) -- seen
       seen ++= notSeen
@@ -67,7 +69,7 @@ object GraphOps {
    * @param next A function giving the nodes directly accessible from a given node
    */
   def isReachable[A](next : A => Set[A], source : A, target : A) : Boolean = {
-    var seen : Set[A] = Set(source)
+    var seen : Set[A] = OrderedSet(source)
     def rec(current : A) : Boolean = {
       val notSeen = next(current) -- seen
       seen ++= notSeen

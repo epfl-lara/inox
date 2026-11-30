@@ -64,12 +64,12 @@ trait ADTManagers {
     private val declared = new IncrementalSet[Type]
     protected val incrementals = Seq(declared)
 
-    def types: Set[Type] = declared.toSet
+    def types: Set[Type] = declared.toOrderedSet
 
     def declareADTs(tpe: Type, declare: Seq[(Type, DataType)] => Unit): Unit = {
       val deps = typeDependencies(tpe)
       val transitiveDeps: Map[Type, Set[Type]] = utils.fixpoint { (map: Map[Type, Set[Type]]) =>
-        map.map {  case (tpe, types) => tpe -> (types ++ types.flatMap(map.getOrElse(_, Set.empty))) }
+        map.map {  case (tpe, types) => tpe -> (types ++ types.flatMap(map.getOrElse(_, OrderedSet.empty))) }
       } (deps)
 
       // The types are visited in the order of their identifiers, rather than by their hashes, which depend on

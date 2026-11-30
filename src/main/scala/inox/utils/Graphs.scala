@@ -3,6 +3,8 @@
 package inox
 package utils
 
+import scala.collection.immutable.VectorMap
+
 import scala.Iterable
 object Graphs {
   trait EdgeLike[Node] {
@@ -51,35 +53,35 @@ object Graphs {
     extends DiGraphLike[Node, Edge, DiGraph[Node, Edge]]
        with DiGraphOps[Node, Edge, DiGraph[Node, Edge]]{
 
-    override def inEdges(n: Node): Set[Edge] = inEdgesMap.getOrElse(n, Set.empty)
-    override def outEdges(n: Node): Set[Edge] = outEdgesMap.getOrElse(n, Set.empty)
+    override def inEdges(n: Node): Set[Edge] = inEdgesMap.getOrElse(n, OrderedSet.empty)
+    override def outEdges(n: Node): Set[Edge] = outEdgesMap.getOrElse(n, OrderedSet.empty)
 
     def +(n: Node) = {
       // If n is already present, do not override the set of edges in the edges map
-      val newInEdgesMap = inEdgesMap.updatedWith(n)(_.orElse(Some(Set.empty)))
-      val newOutEdgesMap = outEdgesMap.updatedWith(n)(_.orElse(Some(Set.empty)))
+      val newInEdgesMap = inEdgesMap.updatedWith(n)(_.orElse(Some(OrderedSet.empty)))
+      val newOutEdgesMap = outEdgesMap.updatedWith(n)(_.orElse(Some(OrderedSet.empty)))
       DiGraph(N + n, E, newInEdgesMap, newOutEdgesMap)
     }
     def ++(ns: Iterable[Node]) = {
       def addIfPresent(map: Map[Node, Set[Edge]]): Map[Node, Set[Edge]] =
-        ns.foldLeft(map) { case (map, n) => map.updatedWith(n)(_.orElse(Some(Set.empty))) }
+        ns.foldLeft(map) { case (map, n) => map.updatedWith(n)(_.orElse(Some(OrderedSet.empty))) }
 
       val newInEdgesMap = addIfPresent(inEdgesMap)
       val newOutEdgesMap = addIfPresent(outEdgesMap)
       DiGraph(N ++ ns, E, newInEdgesMap, newOutEdgesMap)
     }
     def +(e: Edge) = {
-      val newInEdgesMap = inEdgesMap.updatedWith(e._2)(_.map(_ + e).orElse(Some(Set(e))))
-      val newOutEdgesMap = outEdgesMap.updatedWith(e._1)(_.map(_ + e).orElse(Some(Set(e))))
+      val newInEdgesMap = inEdgesMap.updatedWith(e._2)(_.map(_ + e).orElse(Some(OrderedSet(e))))
+      val newOutEdgesMap = outEdgesMap.updatedWith(e._1)(_.map(_ + e).orElse(Some(OrderedSet(e))))
       DiGraph(N + e._1 + e._2, E + e, newInEdgesMap, newOutEdgesMap)
     }
 
     def -(n: Node) = this -- Seq(n)
     def --(ns: Iterable[Node]) = {
-      val toRemove = ns.toSet
+      val toRemove = ns.toOrderedSet
       def removed(e: Edge) = toRemove.contains(e._1) || toRemove.contains(e._2)
       // Edges of the removed nodes must also disappear from the edge sets of their other end.
-      def prune(edges: Map[Node, Set[Edge]]) = (edges -- toRemove).view.mapValues(_.filterNot(removed)).toMap
+      def prune(edges: Map[Node, Set[Edge]]) = (edges -- toRemove).view.mapValues(_.filterNot(removed)).toVectorMap
       DiGraph(N -- toRemove, E.filterNot(removed), prune(inEdgesMap), prune(outEdgesMap))
     }
     def -(e: Edge) = {
@@ -89,9 +91,9 @@ object Graphs {
     }
   }
   object DiGraph {
-    def apply[Node, Edge <: EdgeLike[Node]](N: Set[Node] = Set.empty[Node], E: Set[Edge] = Set.empty[Edge]): DiGraph[Node, Edge] = {
-      val inEdgesMap = N.map(n => n -> E.filter(_._2 == n)).toMap
-      val outEdgesMap = N.map(n => n -> E.filter(_._1 == n)).toMap
+    def apply[Node, Edge <: EdgeLike[Node]](N: Set[Node] = OrderedSet.empty[Node], E: Set[Edge] = OrderedSet.empty[Edge]): DiGraph[Node, Edge] = {
+      val inEdgesMap = N.map(n => n -> E.filter(_._2 == n)).toVectorMap
+      val outEdgesMap = N.map(n => n -> E.filter(_._1 == n)).toVectorMap
       DiGraph(N, E, inEdgesMap, outEdgesMap)
     }
   }
@@ -112,11 +114,11 @@ object Graphs {
       var index = 0
       var stack = List[Node]()
 
-      var indexes  = Map[Node, Int]()
-      var lowlinks = Map[Node, Int]()
-      var onStack  = Set[Node]()
+      var indexes  = VectorMap[Node, Int]()
+      var lowlinks = VectorMap[Node, Int]()
+      var onStack  = OrderedSet[Node]()
 
-      var nodesToScc = Map[Node, Set[Node]]()
+      var nodesToScc = VectorMap[Node, Set[Node]]()
       var res = DiGraph[Set[Node], SimpleEdge[Set[Node]]]()
 
       def strongConnect(n: Node): Unit = {
@@ -140,7 +142,7 @@ object Graphs {
           val i = stack.indexOf(n)+1
           val ns = stack.take(i)
           stack = stack.drop(i)
-          val scc = ns.toSet
+          val scc = ns.toOrderedSet
           onStack --= ns
           nodesToScc ++= ns.map(n => n -> scc)
           res += scc
@@ -166,8 +168,8 @@ object Graphs {
     def topSort: Seq[Node] = {
       var res = List[Node]()
 
-      var temp = Set[Node]()
-      var perm = Set[Node]()
+      var temp = OrderedSet[Node]()
+      var perm = OrderedSet[Node]()
 
       def visit(n: Node): Unit = {
         if (temp(n)) {
@@ -191,7 +193,7 @@ object Graphs {
     }
 
     def depthFirstSearch(from: Node)(f: Node => Unit): Unit = {
-      var visited = Set[Node]()
+      var visited = OrderedSet[Node]()
 
       var stack = List[Node]()
 
@@ -216,7 +218,7 @@ object Graphs {
       map: Node => T,
       compose: List[T] => T): T = {
 
-      var visited = Set[Node]()
+      var visited = OrderedSet[Node]()
 
       def visit(n: Node): T = {
         visited += n
@@ -241,21 +243,21 @@ object Graphs {
     def transitiveSucc(from: Node): Set[Node] = {
       fold[Set[Node]](from)(
         succ,
-        Set(_),
-        _.toSet.flatten
+        OrderedSet(_),
+        _.toOrderedSet.flatten
       )
     }
 
     def transitivePred(from: Node): Set[Node] = {
       fold[Set[Node]](from)(
         pred,
-        Set(_),
-        _.toSet.flatten
+        OrderedSet(_),
+        _.toOrderedSet.flatten
       )
     }
 
     def breadthFirstSearch(from: Node)(f: Node => Unit): Unit = {
-      var visited = Set[Node]()
+      var visited = OrderedSet[Node]()
 
       val queue = new collection.mutable.Queue[Node]()
 

@@ -23,7 +23,7 @@ trait DefinitionElaborators { self: Elaborators =>
 
       // Check for duplicate definitions
       def duplicates(names: Seq[(String, Position)], symbols: Set[String]): Option[(String, Position)] = {
-        names.groupBy(_._1).filter(p => symbols(p._1) || p._2.size > 1)
+        names.orderedGroupBy(_._1).filter(p => symbols(p._1) || p._2.size > 1)
           .map { case (n, ps) => (n, ps.map(_._2).sortWith(_ < _).head) }.toSeq
           .sortWith((a,b) => a._2 < b._2).headOption
       }
@@ -38,7 +38,7 @@ trait DefinitionElaborators { self: Elaborators =>
           case fd: FunDef => Seq(fd.id.getName -> fd.pos)
           case td: TypeDef => td.constructors.map(p => p._1.getName -> td.pos)
         },
-        symbols.sorts.values.flatMap(_.constructors.map(_.id.name)).toSet ++
+        symbols.sorts.values.flatMap(_.constructors.map(_.id.name)).toOrderedSet ++
         symbols.functions.keySet.map(_.name)
       )
 
@@ -51,7 +51,7 @@ trait DefinitionElaborators { self: Elaborators =>
         symbols.sorts.values.toSeq
           .flatMap(_.constructors.flatMap(_.fields.map(_.id)))
           .map(id => ExprIR.IdentifierIdentifier(id)))
-        .groupBy(id => id)
+        .orderedGroupBy(id => id)
         .filter(_._2.size > 1)
         .map { case (id, ids) => ids.find(_.pos != NoPosition).getOrElse(id) }
         .headOption

@@ -8,7 +8,7 @@ import inox.OptionParsers.*
 
 object optBitwuzlaOptions extends SetOptionDef[String] {
   val name = "solver:bitwuzla"
-  val default = Set[String]()
+  val default = OrderedSet[String]()
   val elementParser = stringParser
   val usageRhs = "<bitwuzla-opt>"
 }
@@ -40,7 +40,7 @@ trait BitwuzlaSolver extends SMTLIBSolver with BitwuzlaTarget {
 
     config.cast(res match {
       case Unsat if config.withUnsatAssumptions =>
-        UnsatWithAssumptions(Set.empty)
+        UnsatWithAssumptions(OrderedSet.empty)
       case _ => res
     })
   }

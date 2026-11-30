@@ -2,6 +2,8 @@
 
 package inox.utils
 
+import inox.{OrderedSet, toOrderedSet, toVectorMap, orderedGroupBy, orderedGroupMap}
+
 import java.io.{InputStream, OutputStream}
 import java.nio.charset.StandardCharsets
 import scala.quoted._
@@ -23,7 +25,7 @@ def inoxClassSerializerMacroImpl[T](inoxSerializer: Expr[InoxSerializer], id: Ex
   // For instance, if we see the type `inox.ast.Expressions.Assume`,
   // we replace it with `InoxSerializer.this.trees.Assume`.
   // (see docstring of classSerializerMacroWorkhorse for an actual example)
-  val prefixesToSubst = Set(
+  val prefixesToSubst = OrderedSet(
     This(TypeTree.of[inox.ast.Expressions].tpe.typeSymbol).tpe,
     This(TypeTree.of[inox.ast.Types].tpe.typeSymbol).tpe,
     This(TypeTree.of[inox.ast.Definitions].tpe.typeSymbol).tpe
@@ -76,7 +78,7 @@ def classSerializerMacroWorkhorse[T](inoxSerializer: Expr[InoxSerializer], id: E
       assert(false, s"Unable to handle type $x")
   }
   // We copy tySubstArg into a Map for cases where we are not interested in the ordering of the subst.
-  val tySubstArgMap = tySubstArg.toMap
+  val tySubstArgMap = tySubstArg.toVectorMap
 
   // Get all fields that have a corresponding parameter in the primary constructor.
   // For that, we use paramSymss, which is best explained with an example.

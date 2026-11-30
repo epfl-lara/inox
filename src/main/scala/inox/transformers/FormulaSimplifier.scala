@@ -59,17 +59,17 @@ trait FormulaSimplifier extends SimplifierWithPath { self =>
 
   // The call edges of the functions and which of them are inlined (see [[inlines]]), which only
   // depend on the symbols
-  private val callees = new java.util.concurrent.ConcurrentHashMap[Identifier, Set[Identifier]]
-  private val inlined = new java.util.concurrent.ConcurrentHashMap[Identifier, java.lang.Boolean]
-  private val recursions = new java.util.concurrent.ConcurrentHashMap[Identifier, java.lang.Boolean]
-  private val suspendedCallees = new java.util.concurrent.ConcurrentHashMap[Identifier, Set[Identifier]]
-  private val suspendedRecursions = new java.util.concurrent.ConcurrentHashMap[Identifier, java.lang.Boolean]
+  private val callees = new java.util.concurrent.ConcurrentHashMap[Identifier, Set[Identifier]]  // scalafix:ok NoHashCollections, lookups only
+  private val inlined = new java.util.concurrent.ConcurrentHashMap[Identifier, java.lang.Boolean]  // scalafix:ok NoHashCollections, lookups only
+  private val recursions = new java.util.concurrent.ConcurrentHashMap[Identifier, java.lang.Boolean]  // scalafix:ok NoHashCollections, lookups only
+  private val suspendedCallees = new java.util.concurrent.ConcurrentHashMap[Identifier, Set[Identifier]]  // scalafix:ok NoHashCollections, lookups only
+  private val suspendedRecursions = new java.util.concurrent.ConcurrentHashMap[Identifier, java.lang.Boolean]  // scalafix:ok NoHashCollections, lookups only
 
   // the functions that `e` calls: an equality of a sort calls its equality function
   private def calledIn(e: Expr): Set[Identifier] = collect[Identifier] {
-    case fi: FunctionInvocation => Set(fi.id)
-    case Equals(IsTyped(_, adt: ADTType), _) if adt.getSort.hasEquality => Set(adt.getSort.equality.get.id)
-    case _ => Set.empty
+    case fi: FunctionInvocation => OrderedSet(fi.id)
+    case Equals(IsTyped(_, adt: ADTType), _) if adt.getSort.hasEquality => OrderedSet(adt.getSort.equality.get.id)
+    case _ => OrderedSet.empty
   } (e)
 
   private def calleesOf(id: Identifier): Set[Identifier] =
@@ -78,7 +78,7 @@ trait FormulaSimplifier extends SimplifierWithPath { self =>
   /** Whether the function `id` is called from its own body, directly or not. */
   private def recursive(id: Identifier): Boolean =
     recursions.computeIfAbsent(id, id => java.lang.Boolean.valueOf {
-      val seen = scala.collection.mutable.Set.empty[Identifier]
+      val seen = scala.collection.mutable.LinkedHashSet.empty[Identifier]
       var todo = calleesOf(id).toList
       while (todo.nonEmpty) {
         val callee = todo.head
@@ -92,7 +92,7 @@ trait FormulaSimplifier extends SimplifierWithPath { self =>
   private def suspendedCalleesOf(id: Identifier): Set[Identifier] =
     suspendedCallees.computeIfAbsent(id, id => collect[Identifier] {
       case Lambda(_, body) => calledIn(body)
-      case _ => Set.empty
+      case _ => OrderedSet.empty
     } (getFunction(id).fullBody))
 
   /** Whether the function `id` is called from its own body, directly or not, through a call in
@@ -101,7 +101,7 @@ trait FormulaSimplifier extends SimplifierWithPath { self =>
   private def suspendedRecursive(id: Identifier): Boolean =
     suspendedRecursions.computeIfAbsent(id, id => java.lang.Boolean.valueOf {
       // the functions that are reached, and whether through a call in a lambda
-      val seen = scala.collection.mutable.Set.empty[(Identifier, Boolean)]
+      val seen = scala.collection.mutable.LinkedHashSet.empty[(Identifier, Boolean)]
       var todo: List[(Identifier, Boolean)] = List(id -> false)
       var found = false
       while (todo.nonEmpty && !found) {
@@ -180,17 +180,17 @@ trait FormulaSimplifier extends SimplifierWithPath { self =>
     val r = path.recorder
     // what `e` becomes, whether `value` occurs in it, and its free variables
     def rec(e: Expr, path: Env): (Expr, Boolean, Set[Variable]) = e match {
-      case _ if e eq value => (e, true, Set.empty)
-      case v: Variable => (v, false, Set(v))
+      case _ if e eq value => (e, true, OrderedSet.empty)
+      case v: Variable => (v, false, OrderedSet(v))
       case _ =>
         val (ids, vs, es, tps, flags, builder) = deconstructor.deconstruct(e)
         val inner = e match { case _: Lambda => path.inLambda case _ => path }
         var occurs = false
-        var vars = Set.empty[Variable]
+        var vars = OrderedSet.empty[Variable]
         def here: Expr = {
           val res = es.map(rec(_, inner))
           occurs = res.exists(_._2)
-          vars = vs.foldRight(res.flatMap(_._3).toSet ++ tps.flatMap(typeOps.variablesOf)) {
+          vars = vs.foldRight(res.flatMap(_._3).toOrderedSet ++ tps.flatMap(typeOps.variablesOf)) {
             case (v, vars) => vars - v ++ typeOps.variablesOf(v.tpe)
           }
           if (!occurs) e else {

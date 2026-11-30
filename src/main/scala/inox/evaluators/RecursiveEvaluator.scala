@@ -132,7 +132,7 @@ abstract class RecursiveEvaluator(override val program: Program,
     case _ => false
   })
 
-  private val customEqualities = new scala.collection.concurrent.TrieMap[Type, Boolean]
+  private val customEqualities = new scala.collection.concurrent.TrieMap[Type, Boolean]  // scalafix:ok NoHashCollections, lookups only
 
   /** The index in `keys` of a key equal to `key`, of type `tpe` (see [[keysByValue]]). */
   private def indexOfKey(tpe: Type)(keys: Seq[Expr], key: Expr)(using RC, GC): Int = {
@@ -156,7 +156,7 @@ abstract class RecursiveEvaluator(override val program: Program,
 
   /** `pairs` where a key is associated with the value of its last pair, as in a `Map` built from them. */
   private def lastByKey(tpe: Type)(pairs: Seq[(Expr, Expr)])(using RC, GC): Seq[(Expr, Expr)] =
-    if (!keysByValue(tpe)) pairs.toMap.toSeq
+    if (!keysByValue(tpe)) pairs.toVectorMap.toSeq
     else pairs.foldLeft(Seq.empty[(Expr, Expr)]) { case (acc, (k, v)) =>
       val i = indexOfKey(tpe)(acc.map(_._1), k)
       if (i >= 0) acc.updated(i, acc(i)._1 -> v) else acc :+ (k -> v)
@@ -218,8 +218,8 @@ abstract class RecursiveEvaluator(override val program: Program,
     case (l1: Lambda, l2: Lambda) =>
       def candidates(tpe: Type): Seq[Expr] = (Seq(l1, l2).flatMap { l =>
         exprOps.collect[Expr] {
-          case c if c.getType == tpe && exprOps.variablesOf(c).isEmpty => Set(c)
-          case _ => Set.empty
+          case c if c.getType == tpe && exprOps.variablesOf(c).isEmpty => OrderedSet(c)
+          case _ => OrderedSet.empty
         } (l.body)
       } ++ scala.util.Try(simplestValue(tpe, allowSolver = false)).toOption).distinct
 
@@ -448,7 +448,7 @@ abstract class RecursiveEvaluator(override val program: Program,
         val newCtx = deps.foldLeft(rctx) {
           case (rctx, (v, dep, conds)) =>
             def unevaluated = replaceFromSymbols(
-              variablesOf(dep).flatMap(u => rctx.mappings.get(u.toVal).map(u -> _)).toMap, dep)
+              variablesOf(dep).flatMap(u => rctx.mappings.get(u.toVal).map(u -> _)).toVectorMap, dep)
             val value = try {
               if (conds.forall(e(_)(using rctx, gctx) == BooleanLiteral(true))) e(dep)(using rctx, gctx)
               else unevaluated
@@ -457,14 +457,14 @@ abstract class RecursiveEvaluator(override val program: Program,
             }
             rctx.withNewVar(v.toVal, value)
         }
-        val mapping = variablesOf(nl).map(v => v -> newCtx.mappings(v.toVal)).toMap
+        val mapping = variablesOf(nl).map(v => v -> newCtx.mappings(v.toVal)).toVectorMap
         replaceFromSymbols(mapping, nl).asInstanceOf[Lambda]
       }
 
       // We start by normalizing the structure of the lambda as in the solver to
       // evaluate the subexpressions that it lifts out of the body. The values of its free variables
       // are substituted first, so that `x => l.head.f(x)` and `x => Cons(g, Nil()).head.f(x)` agree.
-      val closed = replaceFromSymbols(variablesOf(l).flatMap(v => rctx.mappings.get(v.toVal).map(v -> _)).toMap, l)
+      val closed = replaceFromSymbols(variablesOf(l).flatMap(v => rctx.mappings.get(v.toVal).map(v -> _)).toVectorMap, l)
       val ground = normalizeLambda(closed.asInstanceOf[Lambda], NormalizationLifting.Pure)
 
       // Then, in order for nested lambdas to have fresh variables in their argument
@@ -473,7 +473,7 @@ abstract class RecursiveEvaluator(override val program: Program,
       normalizeLambda(ground, NormalizationLifting.Simple)
 
     case f: Forall => onForallInvocation(
-      replaceFromSymbols(variablesOf(f).map(v => v -> e(v)).toMap, f).asInstanceOf[Forall], rctx.interpretations)
+      replaceFromSymbols(variablesOf(f).map(v => v -> e(v)).toVectorMap, f).asInstanceOf[Forall], rctx.interpretations)
 
     case Error(_, msg) =>
       throw RuntimeError("Error reached in evaluation: " + msg)

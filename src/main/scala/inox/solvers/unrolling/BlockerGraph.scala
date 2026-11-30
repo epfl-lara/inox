@@ -48,7 +48,7 @@ trait BlockerGraph { self: Templates =>
     tree: Map[Variable, Set[Variable]]): Map[Encoded, Encoded] = {
 
     val subst = condVars.map { case (v, idT) => idT -> encodeSymbol(v) }
-    val mapping = condVars.view.mapValues(subst).toMap
+    val mapping = condVars.view.mapValues(subst).toVectorMap
 
     for ((parent, children) <- tree) {
       mapping.get(parent) match {
@@ -83,7 +83,7 @@ trait BlockerGraph { self: Templates =>
       // the conjuncts keep the order of `bs` rather than hash order, so that the clause doesn't depend
       // on hash codes (see [[Items]])
       val flatBs: Set[Encoded] =
-        fixpoint((bs: Set[Encoded]) => ListSet.from(bs.iterator.flatMap(b => condEquals.getBorElse(b, Set(b)))))(ListSet.from(bs))
+        fixpoint((bs: Set[Encoded]) => ListSet.from(bs.iterator.flatMap(b => condEquals.getBorElse(b, OrderedSet(b)))))(ListSet.from(bs))
       condEquals.getA(flatBs) match {
         case Some(b) => (b, Seq.empty)
         case None =>
@@ -109,23 +109,23 @@ trait BlockerGraph { self: Templates =>
     }
   }
 
-  protected def blockerEquals(b: Encoded): Set[Encoded] = condEquals.getBorElse(b, Set.empty)
+  protected def blockerEquals(b: Encoded): Set[Encoded] = condEquals.getBorElse(b, OrderedSet.empty)
 
   protected def blockerParents(b: Encoded, strict: Boolean = true): Set[Encoded] = {
-    condImplied(b) ++ (if (!strict) potImplied(b) else Set.empty)
+    condImplied(b) ++ (if (!strict) potImplied(b) else OrderedSet.empty)
   }
 
   protected def blockerChildren(b: Encoded, strict: Boolean = true): Set[Encoded] = {
-    condImplies(b) ++ (if (!strict) potImplies(b) else Set.empty)
+    condImplies(b) ++ (if (!strict) potImplies(b) else OrderedSet.empty)
   }
 
-  protected def blockerPath(b: Encoded): Set[Encoded] = blockerPath(Set(b))
+  protected def blockerPath(b: Encoded): Set[Encoded] = blockerPath(OrderedSet(b))
 
   /* This set is guaranteed finite and won't expand beyond the limit of a function's
    * definition as aVar ==> defBlocker is NOT a strict implication (ie. won't be in
    * the condImplied map) */
   protected def blockerPath(bs: Set[Encoded]): Set[Encoded] = fixpoint((bs: Set[Encoded]) => ListSet.from(bs.iterator.flatMap { b =>
-    val equal = condEquals.getBorElse(b, Set.empty)
+    val equal = condEquals.getBorElse(b, OrderedSet.empty)
     if (equal.nonEmpty) equal else (condImplied(b) + b)
   }))(ListSet.from(bs)).filter(_ != trueT)
 }

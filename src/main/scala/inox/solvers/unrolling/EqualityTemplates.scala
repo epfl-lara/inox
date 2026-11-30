@@ -4,6 +4,8 @@ package inox
 package solvers
 package unrolling
 
+import scala.collection.mutable.LinkedHashMap
+
 import utils._
 
 import scala.collection.immutable.VectorMap
@@ -30,13 +32,13 @@ trait EqualityTemplates { self: Templates =>
     * mention the symbols of the types they compare, so a pop can't give a type a new one. */
   private object equalityCaches {
     /** Whether the equality of each type is unrolled (see [[unrollEquality]]). */
-    val unroll: MutableMap[Type, Boolean] = MutableMap.empty
+    val unroll: MutableMap[Type, Boolean] = LinkedHashMap.empty
     /** The equality symbol of each type (see [[equalitySymbol]]). */
-    val symbols: MutableMap[Type, (Variable, Encoded)] = MutableMap.empty
+    val symbols: MutableMap[Type, (Variable, Encoded)] = LinkedHashMap.empty
     /** The template of the equality of each type (see [[EqualityTemplate]]). */
-    val templates: MutableMap[Type, EqualityTemplate] = MutableMap.empty
+    val templates: MutableMap[Type, EqualityTemplate] = LinkedHashMap.empty
     /** The negation of each blocker of equalities (see [[equalityManager.satisfactionAssumptions]]). */
-    val negations: MutableMap[Encoded, Encoded] = MutableMap.empty
+    val negations: MutableMap[Encoded, Encoded] = LinkedHashMap.empty
   }
 
   /** Whether the equality of `tpe` is unrolled (see [[ast.TypeOps.unrollEquality]]). The equality
@@ -115,12 +117,12 @@ trait EqualityTemplates { self: Templates =>
 
         case _ => throw new InternalSolverError(s"Why does $tpe require equality unrolling!?")
       }
-      val bindings = (args zip argsT).toMap + (f -> fT) + (pathVar -> pathVarT)
+      val bindings = (args zip argsT).toVectorMap + (f -> fT) + (pathVar -> pathVarT)
       val tmplClauses = mkClauses0(pathVar, Equals(Application(f, args), body), bindings)
 
       val (contents, _) = Template.contents(
         pathVar -> pathVarT, args zip argsT, tmplClauses,
-        substMap = Map(f -> fT), optApp = Some(fT -> FunctionType(Seq(tpe, tpe), BooleanType())),
+        substMap = VectorMap(f -> fT), optApp = Some(fT -> FunctionType(Seq(tpe, tpe), BooleanType())),
         source = Some((Some(Application(f, args)), body))
       )
 
@@ -134,9 +136,9 @@ trait EqualityTemplates { self: Templates =>
     val Equality(tpe, e1, e2, defined) = equality
     val clauses = new scala.collection.mutable.ListBuffer[Encoded]
 
-    def instantiated: Set[(Encoded, Encoded, Encoded)] = state.get.instantiated.getOrElse(tpe, Set.empty)
+    def instantiated: Set[(Encoded, Encoded, Encoded)] = state.get.instantiated.getOrElse(tpe, OrderedSet.empty)
     def addInstantiated(is: (Encoded, Encoded, Encoded)*): Unit =
-      state.update(s => s.copy(instantiated = s.instantiated.updated(tpe, s.instantiated.getOrElse(tpe, Set.empty) ++ is)))
+      state.update(s => s.copy(instantiated = s.instantiated.updated(tpe, s.instantiated.getOrElse(tpe, OrderedSet.empty) ++ is)))
 
     // An equality that holds under `blocker` has its rules, but it is only unfolded if it isn't
     // `defined`: the same equality that must be unfolded doesn't stop there.
@@ -197,7 +199,7 @@ trait EqualityTemplates { self: Templates =>
 
   def registerEquality(blocker: Encoded, equality: Equality): Encoded = {
     val tpe = equality.tpe
-    state.update(s => s.copy(equalities = s.equalities.register(blocker, nextGeneration(currentGeneration), Set(equality))))
+    state.update(s => s.copy(equalities = s.equalities.register(blocker, nextGeneration(currentGeneration), OrderedSet(equality))))
 
     mkApp(equalitySymbol(tpe)._2, FunctionType(Seq(tpe, tpe), BooleanType()), Seq(equality.e1, equality.e2))
   }
@@ -215,7 +217,7 @@ trait EqualityTemplates { self: Templates =>
     instantiated: Map[Type, Set[(Encoded, Encoded, Encoded)]])
 
   private[unrolling] object equalityManager extends Manager {
-    private[EqualityTemplates] val state = new Snapshots(EqualityState(Pending.empty, VectorMap.empty, Map.empty))
+    private[EqualityTemplates] val state = new Snapshots(EqualityState(Pending.empty, VectorMap.empty, VectorMap.empty))
 
     val incrementals: Seq[IncrementalState] = Seq(state)
 

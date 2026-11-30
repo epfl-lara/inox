@@ -3,6 +3,8 @@
 package inox
 package parsing
 
+import scala.collection.immutable.VectorMap
+
 import scala.util.parsing.input._
 
 trait ConstraintSolvers { self: Elaborators =>
@@ -15,7 +17,7 @@ trait ConstraintSolvers { self: Elaborators =>
     import trees._
 
     object UnknownCollector {
-      var unknowns = Set[Unknown]()
+      var unknowns = OrderedSet[Unknown]()
 
       private val traverser = new ConcreteSelfTreeTraverser {
         override def traverse(t: Type): Unit = {
@@ -27,7 +29,7 @@ trait ConstraintSolvers { self: Elaborators =>
       }
 
       def apply(tpe: Type): Set[Unknown] = {
-        unknowns = Set()
+        unknowns = OrderedSet()
         traverser.traverse(tpe)
         unknowns
       }
@@ -60,23 +62,23 @@ trait ConstraintSolvers { self: Elaborators =>
 
       var unknowns: Set[Unknown] = constraints.flatMap({
         case cs => cs.types.flatMap(UnknownCollector(_))
-      }).toSet
+      }).toOrderedSet
       var remaining: Seq[Constraint] = constraints
-      var substitutions: Map[Unknown, Type] = Map()
-      var typeClasses: Map[Unknown, TypeClass] = Map()
-      var tupleConstraints: Map[Unknown, Set[Constraint]] = Map()
-      var sortConstraints: Map[Unknown, Map[ADTSort, Type => Seq[Constraint]]] = Map()
+      var substitutions: Map[Unknown, Type] = VectorMap()
+      var typeClasses: Map[Unknown, TypeClass] = VectorMap()
+      var tupleConstraints: Map[Unknown, Set[Constraint]] = VectorMap()
+      var sortConstraints: Map[Unknown, Map[ADTSort, Type => Seq[Constraint]]] = VectorMap()
 
       def substitute(u: Unknown, t: Type): Unit = {
-        val subst = new Unifier(Map(u -> t))
+        val subst = new Unifier(VectorMap(u -> t))
         unknowns -= u
         remaining = remaining.map(subst(_))
-        substitutions = substitutions.view.mapValues(subst(_)).toMap
+        substitutions = substitutions.view.mapValues(subst(_)).toVectorMap
         substitutions += (u -> t)
-        tupleConstraints = tupleConstraints.view.mapValues(_.map(subst(_))).toMap
+        tupleConstraints = tupleConstraints.view.mapValues(_.map(subst(_))).toVectorMap
         sortConstraints = sortConstraints.view.mapValues(_.view.mapValues(
           _.andThen(_.map(subst(_)))
-        ).toMap).toMap
+        ).toVectorMap).toVectorMap
 
         // If the variable we are substituting has "tuple" constraints...
         tupleConstraints.get(u).foreach { (cs: Set[Constraint]) =>
@@ -167,7 +169,7 @@ trait ConstraintSolvers { self: Elaborators =>
               sortConstraints.get(u).foreach {
                 case _ => throw new ConstraintException("Type " + a + " can not be both a tuple and an ADT", constraint.pos)
               }
-              tupleConstraints += (u -> (tupleConstraints.get(u).getOrElse(Set()) + constraint))
+              tupleConstraints += (u -> (tupleConstraints.get(u).getOrElse(OrderedSet()) + constraint))
             }
             case TupleType(tps) => {
               if (tps.length >= i) {
@@ -220,7 +222,7 @@ trait ConstraintSolvers { self: Elaborators =>
                     case Some(otherSorts) => {
                       val intersection = sorts.keySet.intersect(otherSorts.keySet).map { (k: ADTSort) =>
                         (k, (tpe: Type) => sorts(k)(tpe) ++ otherSorts(k)(tpe))
-                      }.toMap
+                      }.toVectorMap
 
                       remaining +:= HasSortIn(u, intersection)
                       sortConstraints -= u

@@ -11,8 +11,8 @@ import scala.collection.mutable
   * with its own instance of this class gets the same names whenever it is given the same query.
   */
 final class SymbolNames(delimiter: String = "!") {
-  private val names = mutable.Map.empty[Identifier, String]
-  private val counts = mutable.Map.empty[String, Int]
+  private val names = mutable.LinkedHashMap.empty[Identifier, String]
+  private val counts = mutable.LinkedHashMap.empty[String, Int]
 
   /** A name that no other call returns, starting with `base` */
   def fresh(base: String): String = {

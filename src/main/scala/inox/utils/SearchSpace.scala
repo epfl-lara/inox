@@ -2,6 +2,8 @@
 
 package inox.utils
 
+import inox.{OrderedSet, toOrderedSet, toVectorMap, orderedGroupBy, orderedGroupMap}
+
 object SearchSpace {
 
   def reachable[A](sources: Set[A], generateNeighbors: A => Set[A], limit: Option[Int] = None): (Set[A], Boolean) = {
@@ -18,7 +20,7 @@ object SearchSpace {
       }
     }
 
-    rec(Set(), sources, limit)
+    rec(OrderedSet(), sources, limit)
   }
 
 }

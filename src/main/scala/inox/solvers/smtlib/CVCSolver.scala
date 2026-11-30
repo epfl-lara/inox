@@ -39,7 +39,7 @@ trait CVCSolver extends SMTLIBSolver with CVCTarget {
 
     config.cast(res match {
       case Unsat if config.withUnsatAssumptions =>
-        UnsatWithAssumptions(Set.empty)
+        UnsatWithAssumptions(OrderedSet.empty)
       case _ => res
     })
   }

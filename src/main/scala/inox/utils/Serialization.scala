@@ -3,6 +3,8 @@
 package inox
 package utils
 
+import scala.collection.immutable.VectorMap
+
 import java.io.{OutputStream, InputStream}
 import java.nio.charset.StandardCharsets
 
@@ -316,7 +318,7 @@ class InoxSerializer(val trees: ast.Trees, serializeProducts: Boolean = false) e
     }
     override protected def read(in: InputStream): Set[?] = {
       val size = readSmallish(in)
-      (for (i <- 0 until size) yield readObject(in)).toSet
+      (for (i <- 0 until size) yield readObject(in)).toOrderedSet
     }
   }
 
@@ -331,7 +333,7 @@ class InoxSerializer(val trees: ast.Trees, serializeProducts: Boolean = false) e
     }
     override protected def read(in: InputStream): Map[?, ?] = {
       val size = readSmallish(in)
-      (for (i <- 0 until size) yield (readObject(in), readObject(in))).toMap
+      (for (i <- 0 until size) yield (readObject(in), readObject(in))).toVectorMap
     }
   }
 
@@ -399,7 +401,7 @@ class InoxSerializer(val trees: ast.Trees, serializeProducts: Boolean = false) e
     }
   }
 
-  private final val primitiveClasses: Set[Class[?]] = Set(
+  private final val primitiveClasses: Set[Class[?]] = OrderedSet(
     classOf[String],
     classOf[BigInt],
 
@@ -431,7 +433,7 @@ class InoxSerializer(val trees: ast.Trees, serializeProducts: Boolean = false) e
   // The classes of scala.Tuple2 to Tuple22, found without reflection (which
   // the GraalVM native image would need to be told about).
   private final val tupleClasses: Set[Class[?]] =
-    (2 to 22).map(i => scala.Tuple.fromArray(new Array[Object](i)).getClass).toSet
+    (2 to 22).map(i => scala.Tuple.fromArray(new Array[Object](i)).getClass).toOrderedSet
 
 
   // SerializationResult id=7
@@ -484,7 +486,7 @@ class InoxSerializer(val trees: ast.Trees, serializeProducts: Boolean = false) e
 
   private val classToSerializer: Map[Class[?], Serializer[?]] = classSerializers
   private val idToSerializer: Map[Int, Serializer[?]] =
-    classToSerializer.values.filter(_.id >= 10).map(s => s.id -> (s: Serializer[?])).toMap
+    classToSerializer.values.filter(_.id >= 10).map(s => s.id -> (s: Serializer[?])).toVectorMap
 
   /** A mapping from `Class[_]` to `Serializer[_]` for classes that commonly
     * occur within Stainless programs.
@@ -494,7 +496,7 @@ class InoxSerializer(val trees: ast.Trees, serializeProducts: Boolean = false) e
     *
     * NEXT ID: 145
     */
-  protected def classSerializers: Map[Class[?], Serializer[?]] = Map.from(
+  protected def classSerializers: Map[Class[?], Serializer[?]] = VectorMap.from(
     coreSerializers ++ literalSerializers ++ operatorSerializers ++ bitVectorSerializers ++
     floatingPointSerializers ++ floatingPointTestSerializers ++ collectionSerializers ++ typeSerializers ++
     definitionSerializers)

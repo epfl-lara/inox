@@ -78,13 +78,13 @@ trait WitnessTemplates { self: Templates =>
     * once that was done in the current round of the unfolding, the model checks assume them
     * distinct through these literals until the next round (see [[keepApart]] and [[nextRound]]).
     * Like the equalities, they are only assumed by the model checks, so refutations are unchanged. */
-  protected def lambdaDistinctions: Set[Encoded] = apartLambdas.toSet.map(distinctLambdas(_))
+  protected def lambdaDistinctions: Set[Encoded] = apartLambdas.toOrderedSet.map(distinctLambdas(_))
 
   /** The pairs of lambdas that the model, given by `holds`, makes equal although their equality
     * doesn't follow from their structure, and that aren't known to be extensionally equal. */
   protected def equatedLambdas(holds: Encoded => Boolean): Seq[LambdaPair] = {
     // most lambdas aren't defined in a given model, so their pairs are left out first
-    val defined = scala.collection.mutable.Map.empty[LambdaTemplate, Boolean]
+    val defined = scala.collection.mutable.LinkedHashMap.empty[LambdaTemplate, Boolean]
     def isDefined(t: LambdaTemplate): Boolean = defined.getOrElseUpdate(t, holds(t.start))
     lambdaPairs.toSeq.filter { p =>
       !apartLambdas(p) && !equalLambdas(p) && isDefined(p.t1) && isDefined(p.t2) &&
@@ -118,7 +118,7 @@ trait WitnessTemplates { self: Templates =>
   /** Runs `instantiation`, and records the lambdas that it creates, which aren't probed in the
     * current round (see [[canProbe]]). */
   private def newLambdas[A](instantiation: => A): A = {
-    val before = getLambdaTemplates.toSet
+    val before = getLambdaTemplates.toOrderedSet
     val res = instantiation
     for (t <- getLambdaTemplates if !before(t)) comparedLambdas += t
     res
@@ -134,7 +134,7 @@ trait WitnessTemplates { self: Templates =>
     * condition, see [[lambdaComparison]]). */
   protected def fixCaptures(p: LambdaPair, values: Seq[(Encoded, Expr)]): (Encoded, Clauses) = {
     val literal = encodeSymbol(Variable.fresh("b_fix", BooleanType(), true))
-    val fixed = mkAnd(values.map((c, v) => mkEquals(c, mkEncoder(Map.empty)(v)))*)
+    val fixed = mkAnd(values.map((c, v) => mkEquals(c, mkEncoder(VectorMap.empty)(v)))*)
     (literal, Rule.Hypothesis(literal, p.cond, fixed).clauses)
   }
 

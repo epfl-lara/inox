@@ -91,7 +91,7 @@ trait NonIncrementalSolver extends AbstractSolver { self =>
         // we assert the assumptions to address: https://github.com/Z3Prover/z3/issues/5257
         for (assumption <- assumptions)
           newSolver.assertCnstr(assumption)
-        newSolver.checkAssumptions(config)(Set())
+        newSolver.checkAssumptions(config)(OrderedSet())
       } else {
         config.cast(SolverResponses.Unknown)
       }
