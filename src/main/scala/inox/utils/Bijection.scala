@@ -2,6 +2,12 @@
 
 package inox.utils
 
+import inox.collections.*
+
+
+
+
+
 import scala.collection.mutable.{Map => MutableMap}
 
 object Bijection {
@@ -25,8 +31,8 @@ object Bijection {
   * to map to a1 before.
   */
 class Bijection[A, B] extends Iterable[(A, B)] {
-  protected val a2b = MutableMap[A, B]()
-  protected val b2a = MutableMap[B, A]()
+  protected val a2b = MutableOrderedMap[A, B]()
+  protected val b2a = MutableOrderedMap[B, A]()
 
   def iterator = a2b.iterator
 

@@ -4,6 +4,8 @@ package inox
 package solvers
 package combinators
 
+import inox.collections.*
+
 import scala.collection.mutable.Queue
 
 /**
@@ -27,7 +29,7 @@ class SolverPoolFactory private(val factory: SolverFactory)
   val poolMaxSize = 5
 
   private val availables = Queue[S]()
-  private var inUse      = Set[S]()
+  private var inUse      = OrderedSet[S]()
 
   def getNewSolver(): S = {
     if (availables.isEmpty) {
@@ -70,7 +72,7 @@ class SolverPoolFactory private(val factory: SolverFactory)
 
     availables.clear()
 
-    inUse      = Set()
+    inUse      = OrderedSet()
   }
 
   init()

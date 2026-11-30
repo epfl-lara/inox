@@ -3,6 +3,8 @@
 package inox
 package parsing
 
+import inox.collections.*
+
 import scala.util.parsing.input._
 
 import Utils.plural
@@ -887,7 +889,7 @@ trait ExpressionElaborators { self: Elaborators =>
           }
         }
 
-        val instantiator = new typeOps.TypeInstantiator((tparams zip tfreshs).toMap)
+        val instantiator = new typeOps.TypeInstantiator((tparams zip tfreshs).toOrderedMap)
         val paramTypes = params.map(vd => instantiator.transform(vd.getType))
 
         (for {
@@ -1084,7 +1086,7 @@ trait ExpressionElaborators { self: Elaborators =>
           Constraint.hasSortIn(expectedExpr, fields.map { case (sort, vd) =>
             sort -> { (tpe: trees.Type) =>
               val ADTType(_, tps) = tpe: @unchecked
-              val instantiator = new typeOps.TypeInstantiator((sort.typeArgs zip tps).toMap)
+              val instantiator = new typeOps.TypeInstantiator((sort.typeArgs zip tps).toOrderedMap)
               Seq(Constraint.equal(instantiator.transform(vd.getType), expected))
             }
           }*)

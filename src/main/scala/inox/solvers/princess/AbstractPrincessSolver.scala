@@ -4,6 +4,9 @@ package inox
 package solvers
 package princess
 
+import inox.collections.*
+
+
 //
 // Interface file between Inox and Princess
 // Currently work in progress. Only supports subset
@@ -95,7 +98,7 @@ abstract class AbstractPrincessSolver(override val program: Program,
 
   private def declareStructuralSort(tpe: Type): Unit = {
     adtManager.declareADTs(tpe, (adts: Seq[(Type, DataType)]) => {
-      val indexMap: Map[Type, Int] = adts.map(_._1).zipWithIndex.toMap
+      val indexMap: Map[Type, Int] = adts.map(_._1).zipWithIndex.toOrderedMap
 
       def typeToSortRef(tpe: Type): PADT.CtorArgSort = {
         if (indexMap contains tpe) {
@@ -400,16 +403,16 @@ abstract class AbstractPrincessSolver(override val program: Program,
   }
 
   // The uninterpreted functions of the closures of models, by function value (see `uniquateClosure`)
-  private val closureIds: MutableMap[(BigInt, FunctionType), Identifier] = MutableMap.empty
+  private val closureIds: MutableMap[(BigInt, FunctionType), Identifier] = MutableOrderedMap.empty
 
   object princessToInox {
     protected class Context(
       val model: Model,
-      val seen: Set[BigInt] = Set.empty,
+      val seen: Set[BigInt] = OrderedSet.empty,
       // the uninterpreted constants that stand for the functions that are being extracted
-      private[AbstractPrincessSolver] val interpretations: MutableMap[BigInt, UninterpretedCall] = MutableMap.empty,
-      private[AbstractPrincessSolver] val lambdas: MutableMap[BigInt, Lambda] = MutableMap.empty,
-      private[AbstractPrincessSolver] val closures: MutableMap[Identifier, Lambda] = MutableMap.empty
+      private[AbstractPrincessSolver] val interpretations: MutableMap[BigInt, UninterpretedCall] = MutableOrderedMap.empty,
+      private[AbstractPrincessSolver] val lambdas: MutableMap[BigInt, Lambda] = MutableOrderedMap.empty,
+      private[AbstractPrincessSolver] val closures: MutableMap[Identifier, Lambda] = MutableOrderedMap.empty
     ) {
       def withSeen(n: BigInt): Context = new Context(model, seen + n, interpretations, lambdas, closures)
     }
@@ -683,7 +686,7 @@ abstract class AbstractPrincessSolver(override val program: Program,
 
       case ProverStatus.Unsat =>
         if (config.withUnsatAssumptions) {
-          UnsatWithAssumptions(Set.empty)
+          UnsatWithAssumptions(OrderedSet.empty)
         } else {
           Unsat
         }

@@ -3,6 +3,9 @@
 package inox
 package tip
 
+import inox.collections.*
+
+
 import utils._
 
 import smtlib.lexer.{Tokens => LT, _}
@@ -45,8 +48,8 @@ class Parser(reader: Reader, file: Option[File]) {
     var assertions: Seq[Expr] = Seq.empty
     var locals: Locals = NoLocals
     var scopes: List[(Seq[Expr], Locals, Any)] = Nil
-    var infos: Map[String, String] = Map.empty
-    var options: Map[String, String] = Map.empty
+    var infos: Map[String, String] = OrderedMap.empty
+    var options: Map[String, String] = OrderedMap.empty
 
     var queries = Vector[Parser.Query]()
     for (cmd <- script.commands) cmd match {
@@ -182,7 +185,7 @@ class Parser(reader: Reader, file: Option[File]) {
   }
 
   protected val NoLocals: Locals = new Locals(
-    Map.empty, Map.empty, Map.empty, Map.empty, Map.empty, Map.empty, NoSymbols)
+    OrderedMap.empty, OrderedMap.empty, OrderedMap.empty, OrderedMap.empty, OrderedMap.empty, OrderedMap.empty, NoSymbols)
 
   protected object DatatypeInvariantExtractor {
     def unapply(cmd: Command): Option[(Seq[SSymbol], SSymbol, Sort, Term)] = cmd match {
@@ -285,7 +288,7 @@ class Parser(reader: Reader, file: Option[File]) {
           (id, vds)
         }
 
-        val allTparams: Set[TypeParameter] = children.flatMap(_._2).toSet.flatMap {
+        val allTparams: Set[TypeParameter] = children.flatMap(_._2).toOrderedSet.flatMap {
           (vd: ValDef) => typeOps.typeParamsOf(vd.getType(using locs.symbols)): Set[TypeParameter]
         }
 
@@ -339,7 +342,7 @@ class Parser(reader: Reader, file: Option[File]) {
           val Seq(v) = fd.params
           val fullBody = and(
             fd.fullBody,
-            exprOps.replaceFromSymbols(Map(v.toVariable -> vd.toVariable), body).setPos(body)
+            exprOps.replaceFromSymbols(OrderedMap(v.toVariable -> vd.toVariable), body).setPos(body)
           ).setPos(body)
           (None, fd.copy(fullBody = fullBody))
 
@@ -410,7 +413,7 @@ class Parser(reader: Reader, file: Option[File]) {
     val actual = tupleTypeWrap(actuals)
 
     // freshen the type parameters in case we're building a substitution that includes params from `tps`
-    val tpSubst: Map[Type, Type] = typeOps.typeParamsOf(actual).map(tp => tp -> tp.freshen).toMap
+    val tpSubst: Map[Type, Type] = typeOps.typeParamsOf(actual).map(tp => tp -> tp.freshen).toOrderedMap
     val tpRSubst = tpSubst.map(_.swap)
     val substActual = typeOps.replace(tpSubst, actual)
 
@@ -678,7 +681,7 @@ object Parser {
           case fi @ FunctionInvocation(id, tps, args) if declared contains id =>
             val fd = declared(id)
             val UninterpretedCall(uid, _, _, tpe) = fd.fullBody: @unchecked
-            val inst = typeOps.instantiateType(tpe, (fd.tparams.map(_.tp) zip tps).toMap)
+            val inst = typeOps.instantiateType(tpe, (fd.tparams.map(_.tp) zip tps).toOrderedMap)
             super.transform(UninterpretedCall(uid, tps, args, inst).copiedFrom(fi))
           case _ => super.transform(e)
         }

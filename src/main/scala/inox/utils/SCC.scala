@@ -3,6 +3,9 @@
 package inox
 package utils
 
+import inox.collections.*
+
+
 import scala.collection.immutable.ListSet
 
 /** Returns the list of strongly connected sets of vertices.
@@ -20,8 +23,8 @@ object SCC {
     val allVertices : Set[T] = graph.keySet ++ graph.values.flatten
 
     var index = 0
-    var indices  : Map[T,Int] = Map.empty
-    var lowLinks : Map[T,Int] = Map.empty
+    var indices  : Map[T,Int] = OrderedMap.empty
+    var lowLinks : Map[T,Int] = OrderedMap.empty
     var components : List[Set[T]] = Nil
     var s : List[T] = Nil
 
@@ -31,7 +34,7 @@ object SCC {
       index += 1
       s = v :: s
 
-      for (w <- inOrder(graph.getOrElse(v, Set.empty))) {
+      for (w <- inOrder(graph.getOrElse(v, OrderedSet.empty))) {
         if (!indices.isDefinedAt(w)) {
           strongConnect(w)
           lowLinks = lowLinks.updated(v, lowLinks(v) min lowLinks(w))
@@ -41,7 +44,7 @@ object SCC {
       }
 
       if (lowLinks(v) == indices(v)) {
-        var c : Set[T] = if (ordering.isDefined) ListSet.empty else Set.empty
+        var c : Set[T] = if (ordering.isDefined) ListSet.empty else OrderedSet.empty
         // do-while, Scala 3 style
         // See https://docs.scala-lang.org/scala3/reference/dropped-features/do-while.html
         while ({

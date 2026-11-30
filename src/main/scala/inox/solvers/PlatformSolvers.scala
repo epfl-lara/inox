@@ -3,6 +3,9 @@
 package inox
 package solvers
 
+import inox.collections.*
+
+
 import transformers._
 import inox.solvers.invariant.AbstractInvariantSolver
 import inox.solvers.invariant.InvariantSolver
@@ -32,7 +35,7 @@ private[solvers] object PlatformSolvers {
     case _: java.lang.NoClassDefFoundError => false
   }
 
-  val solverNames: Map[String, String] = Map(
+  val solverNames: Map[String, String] = OrderedMap(
     "nativez3"      -> "Native Z3 with z3-templates for unrolling",
     "nativez3-opt"  -> "Native Z3 optimizer with z3-templates for unrolling",
     "unrollz3"      -> "Native Z3 with inox-templates for unrolling",
@@ -40,7 +43,7 @@ private[solvers] object PlatformSolvers {
     "inv-eld"       -> "Horn solver using Eldarica"
   )
 
-  val fallbacks: Map[String, (() => Boolean, Seq[String], String)] = Map(
+  val fallbacks: Map[String, (() => Boolean, Seq[String], String)] = OrderedMap(
     "nativez3"     -> (() => hasNativeZ3, Seq("smt-z3", "smt-cvc4", "smt-cvc5", "princess"),   "Z3 native interface"),
     "nativez3-opt" -> (() => hasNativeZ3, Seq("smt-z3-opt"),                                   "Z3 native interface"),
     "unrollz3"     -> (() => hasNativeZ3, Seq("smt-z3", "smt-cvc4", "smt-cvc5", "princess"),   "Z3 native interface"),

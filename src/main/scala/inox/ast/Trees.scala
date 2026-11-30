@@ -3,6 +3,8 @@
 package inox
 package ast
 
+import inox.collections.*
+
 import scala.language.implicitConversions
 
 import inox.parsing.Interpolator
@@ -51,8 +53,8 @@ trait Trees
 
   /** Returns true if the two group of identifiers ovelap. */
   def aliased(ids1: Set[Identifier], ids2: Set[Identifier]) = {
-    val s1 = ids1.groupBy{ _.toString }.keySet
-    val s2 = ids2.groupBy{ _.toString }.keySet
+    val s1 = ids1.orderedGroupBy{ _.toString }.keySet
+    val s2 = ids2.orderedGroupBy{ _.toString }.keySet
     (s1 & s2).nonEmpty
   }
 

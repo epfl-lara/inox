@@ -3,6 +3,9 @@
 package inox
 package utils
 
+import inox.collections.*
+
+
 import scala.language.dynamics
 import scala.annotation.switch
 
@@ -60,7 +63,7 @@ final class Timer {
 final class TimerStorage private(val _name: Option[String])
   extends Dynamic {
 
-  private val db = MutableMap[String, TimerStorage]()
+  private val db = MutableOrderedMap[String, TimerStorage]()
   private var localN: Long = 0
   private var localTotal: Long = 0
   private var localMin: Long = Long.MaxValue

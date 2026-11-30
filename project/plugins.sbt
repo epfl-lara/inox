@@ -14,3 +14,6 @@ addSbtPlugin("com.eed3si9n" % "sbt-assembly" % "0.15.0")
 
 // Test coverage: `sbt coverage test it:test coverageAggregate`
 addSbtPlugin("org.scoverage" % "sbt-scoverage" % "2.4.4")
+
+// The rules of `sbt "scalafix --check"` (see .scalafix.conf)
+addSbtPlugin("ch.epfl.scala" % "sbt-scalafix" % "0.14.3")

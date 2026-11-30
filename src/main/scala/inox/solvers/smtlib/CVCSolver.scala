@@ -4,6 +4,8 @@ package inox
 package solvers
 package smtlib
 
+import inox.collections.*
+
 import inox.OptionParsers.*
 
 object cvcSimplesModelOpt extends FlagOptionDef(name = "cvc-simple-models", default = false)
@@ -39,7 +41,7 @@ trait CVCSolver extends SMTLIBSolver with CVCTarget {
 
     config.cast(res match {
       case Unsat if config.withUnsatAssumptions =>
-        UnsatWithAssumptions(Set.empty)
+        UnsatWithAssumptions(OrderedSet.empty)
       case _ => res
     })
   }

@@ -2,6 +2,8 @@
 
 package inox
 
+import inox.collections.*
+
 import inox.utils._
 
 /** Everything that is part of a compilation unit, except the actual program tree.
@@ -21,7 +23,7 @@ case class Context(
 
 object Context {
   def empty = {
-    val reporter = new DefaultReporter(Set())
+    val reporter = new DefaultReporter(OrderedSet())
     Context(reporter, new InterruptManager(reporter))
   }
 }

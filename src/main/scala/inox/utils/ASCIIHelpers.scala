@@ -2,6 +2,11 @@
 
 package inox.utils
 
+import inox.collections.*
+
+
+
+
 object ASCIIHelpers {
   case class Table(title: String, rows: Seq[TableRow] = Nil) {
     def +(r: TableRow): Table = this ++ Seq(r)
@@ -10,7 +15,7 @@ object ASCIIHelpers {
 
     private def computeColumnSizes = {
       // First check constraints
-      var constraints = Map[(Int, Int), Int]()
+      var constraints = OrderedMap[(Int, Int), Int]()
 
       var cellsPerRow = 0
       for((r, j) <- rows.zipWithIndex) r match {

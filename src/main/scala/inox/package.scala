@@ -17,6 +17,9 @@ import scala.language.implicitConversions
   * [[inox.utils]]: Utility methods
   */
 package object inox {
+
+import inox.collections.*
+
   extension (cond: Boolean) {
     def option[A](v: => A) = if (cond) Some(v) else None
   }
@@ -44,8 +47,8 @@ package object inox {
       functions: Seq[inox.trees.FunDef],
       sorts: Seq[inox.trees.ADTSort]): InoxProgram =
         Program(inox.trees)(new inox.trees.Symbols(
-          functions.map(fd => fd.id -> fd).toMap,
-          sorts.map(s => s.id -> s).toMap))
+          functions.map(fd => fd.id -> fd).toOrderedMap,
+          sorts.map(s => s.id -> s).toOrderedMap))
 
     def apply(symbols: inox.trees.Symbols): InoxProgram = Program(inox.trees)(symbols)
   }
@@ -68,7 +71,7 @@ package object inox {
     object printer extends ast.Printer { val trees: inox.trees.type = inox.trees }
   }
 
-  val inoxSemantics: SemanticsProvider { val trees: inox.trees.type } = new SemanticsProvider {
+  lazy val inoxSemantics: SemanticsProvider { val trees: inox.trees.type } = new SemanticsProvider {
     val trees: inox.trees.type = inox.trees
 
     def getSemantics(p: Program { val trees: inox.trees.type }): p.Semantics = new inox.Semantics { self =>

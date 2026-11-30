@@ -3,6 +3,8 @@
 package inox
 package ast
 
+import inox.collections.*
+
 import utils._
 
 /** A type that pattern matches agains a type of `Sources` and extracts its components,
@@ -346,7 +348,7 @@ trait GenTreeOps { self =>
 
   /** Returns a set of all sub-expressions matching the predicate */
   def filter(matcher: Source => Boolean)(e: Source): Set[Source] = {
-    collect[Source] { e => Set(e) filter matcher }(e)
+    collect[Source] { e => OrderedSet(e) filter matcher }(e)
   }
 
   /** Counts how many times the predicate holds in sub-expressions */
