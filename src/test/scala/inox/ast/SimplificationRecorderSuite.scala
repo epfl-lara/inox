@@ -292,6 +292,27 @@ class SimplificationRecorderSuite extends AnyFunSuite with DatastructureUtils {
     assert(simplifyFormula(Assume(p, Plus(Assume(p, x), y))) == Assume(p, Plus(x, y)))
   }
 
+  test("The bindings of the body of an assumption that only its lifted assumptions use are dropped, and the others inlined") {
+    // a goal whose terms are bound, with assumptions on them: a solver needs to see the terms in the goal,
+    // such as of nonlinear arithmetic, which it may not relate to the variables that are bound to them
+    val (t, a) = (ValDef.fresh("t", IntegerType()), ValDef.fresh("a", IntegerType()))
+    val e = Assume(p, Let(t, Times(x, y), Let(a, Plus(x, t.toVariable),
+      Assume(LessThan(a.toVariable, Plus(y, t.toVariable)), GreaterThan(a.toVariable, int(0))))))
+    simplifyFormula(e) match {
+      case Assume(_, body) => assert(body == GreaterThan(Plus(x, Times(x, y)), int(0)), s"$e simplifies into the body $body")
+      case res => fail(s"$e simplifies into $res")
+    }
+    rules(e)
+    // and so for an assumption whose body has assumptions of its own
+    val nested = Assume(p, Let(t, Times(x, y), Let(a, Plus(x, t.toVariable),
+      Assume(LessThan(a.toVariable, Plus(y, t.toVariable)), Assume(GreaterThan(t.toVariable, int(0)), GreaterThan(a.toVariable, x))))))
+    simplifyFormula(nested) match {
+      case Assume(_, body) => assert(body == GreaterThan(Plus(x, Times(x, y)), x), s"$nested simplifies into the body $body")
+      case res => fail(s"$nested simplifies into $res")
+    }
+    rules(nested)
+  }
+
   test("The assumptions of an inlined function are lifted into the assumption around its call") {
     val e = Assume(p, FunctionInvocation(boundedID, Seq(), Seq(x)))
     assert(rules(e) == Seq("unfold", "logic", "logic", "logic"))
