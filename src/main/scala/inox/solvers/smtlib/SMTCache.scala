@@ -1,0 +1,221 @@
+/* Copyright 2009-2026 EPFL, Lausanne */
+
+package inox
+package solvers
+package smtlib
+
+import java.io.{BufferedInputStream, BufferedOutputStream, DataInputStream, DataOutputStream, EOFException, File}
+import java.io.{FileInputStream, FileOutputStream}
+import java.nio.charset.StandardCharsets.UTF_8
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+
+/** The answers that SMT-LIB solver processes gave, kept on disk, so that a later run that sends the
+  * same commands gets them back without solving anything (`--smt-cache=DIR`).
+  *
+  * An answer is keyed by its solver session up to the command it answers: the solver, its version
+  * and command line, and every command sent before it in the session. As the commands that Inox
+  * sends next only depend on the answers that it got, a run that answers all the queries of a
+  * session from the cache gets the same results as the run that filled it, as long as the solver
+  * answers the same queries the same way. Only the answers that don't depend on the time it took
+  * to get them are kept: `sat` and `unsat`, `unknown` when the solver has a resource limit
+  * (`--z3-rlimit`, `--cvc5-rlimit`, which is part of the key) as its checks then stop after the same
+  * work, and the answers to the queries that follow them, such as models. The answers of checks that
+  * were interrupted, by a timeout for instance, and errors are not kept.
+  *
+  * A directory holds the files of several runs, which are all read when the cache is first used.
+  * Each run (each JVM) writes a file of its own, with the answers that it got from the solvers and
+  * the ones that it found in the cache, so that the files of a run hold all that the run used: the
+  * older files can be removed to keep the cache from growing. Each run also adds what the cache did
+  * (hits, misses and answers stored) to the file `stats.log` of the directory.
+  */
+final class SMTCache private (val directory: File) {
+  import SMTCache._
+
+  private val answers = new ConcurrentHashMap[String, String]
+  // the keys written to the file of this run
+  private val written = ConcurrentHashMap.newKeySet[String]
+
+  private val hitCount = new AtomicLong
+  private val missCount = new AtomicLong
+  private val storeCount = new AtomicLong
+
+  /** The number of answers that were found in the cache, that were not, and that were added to it. */
+  def hits: Long = hitCount.get
+  def misses: Long = missCount.get
+  def stored: Long = storeCount.get
+
+  /** The number of answers known to the cache. */
+  def size: Int = answers.size
+
+  load()
+
+  private def load(): Unit = {
+    val files = Option(directory.listFiles()).toSeq.flatten.filter(_.getName.endsWith(Extension))
+    for (file <- files) {
+      // another run may remove a file between the listing and here
+      val in = try new DataInputStream(new BufferedInputStream(new FileInputStream(file)))
+        catch { case _: java.io.IOException => null }
+      if (in != null) try {
+        val magic = new Array[Byte](Magic.length)
+        in.readFully(magic)
+        if (java.util.Arrays.equals(magic, Magic)) while (true) {
+          val key = new Array[Byte](KeySize)
+          in.readFully(key)
+          val length = in.readInt()
+          if (length < 0 || length > MaxAnswerSize) throw new java.io.IOException(s"corrupt answer in $file")
+          val answer = new Array[Byte](length)
+          in.readFully(answer)
+          answers.put(hex(key), new String(answer, UTF_8))
+        }
+      } catch {
+        // the end of the file, or of the part of it that a run that was stopped wrote
+        case _: EOFException =>
+        // a file that can't be read only loses its answers, which are solved again
+        case _: java.io.IOException =>
+      } finally in.close()
+    }
+  }
+
+  // the file of this run, created when the first answer is written
+  private var out: DataOutputStream = null
+
+  private def write(key: String, answer: String): Unit = if (written.add(key)) synchronized {
+    if (out == null) {
+      directory.mkdirs()
+      // java.time and java.util.UUID are missing on Scala Native
+      val name = s"${System.currentTimeMillis()}-${scala.util.Random.alphanumeric.take(16).mkString}$Extension"
+      out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(new File(directory, name))))
+      out.write(Magic)
+    }
+    val bytes = answer.getBytes(UTF_8)
+    out.write(java.util.HexFormat.of().parseHex(key))
+    out.writeInt(bytes.length)
+    out.write(bytes)
+    // a run can be stopped at any point, and the answers it wrote must be readable
+    out.flush()
+  }
+
+  /** The answer to the query whose session has the key `key`, if it is known. */
+  def lookup(key: String): Option[String] = Option(answers.get(key)) match {
+    case some @ Some(answer) =>
+      hitCount.incrementAndGet()
+      write(key, answer)
+      some
+    case None =>
+      missCount.incrementAndGet()
+      None
+  }
+
+  /** Adds the answer to the query whose session has the key `key`. */
+  def store(key: String, answer: String): Unit = {
+    if (answers.putIfAbsent(key, answer) == null) storeCount.incrementAndGet()
+    write(key, answer)
+  }
+
+  /** A session of a solver whose process is identified by `identity`, see [[SMTCache]]. */
+  def session(identity: Seq[String]): Session = new Session(identity)
+
+  final class Session private[SMTCache] (identity: Seq[String]) {
+    private val digest = new inox.utils.Sha256
+    (Version +: identity).foreach(add)
+
+    /** Adds `command`, as it is printed, to the session. */
+    def add(command: String): Unit = {
+      digest.update(command.getBytes(UTF_8))
+      digest.update(0.toByte)
+    }
+
+    /** The key of the session so far. */
+    def key: String = hex(digest.digest())
+
+    def cache: SMTCache = SMTCache.this
+  }
+}
+
+object SMTCache {
+  // part of every key, to be changed when the answers that the cache keeps change
+  private val Version = "inox-smt-cache-1"
+  private val Magic = "INOXSMT1".getBytes(UTF_8)
+  private val Extension = ".smtcache"
+  private val KeySize = 32
+  // larger than any answer that a run writes, to stop at a corrupt length
+  private val MaxAnswerSize = 1 << 30
+
+  private def hex(bytes: Array[Byte]): String = java.util.HexFormat.of().formatHex(bytes)
+
+  private val caches = new ConcurrentHashMap[File, SMTCache]
+
+  /** The cache of the directory `dir`, the same for all the solvers of the JVM. */
+  def apply(dir: File): SMTCache = {
+    val cache = caches.computeIfAbsent(dir.getAbsoluteFile, new SMTCache(_))
+    shutdownHook
+    cache
+  }
+
+  /** The system property that turns the cache on, for the runs that can't pass `--smt-cache`, such
+    * as the tests of a project that uses Inox. */
+  val property = "inox.smt-cache"
+
+  /** The cache that the solvers of `ctx` use, if any: that of `--smt-cache`, or of the directory
+    * given by the system property [[property]]. */
+  def forContext(ctx: Context): Option[SMTCache] = {
+    val dir = ctx.options.findOptionOrDefault(optSMTCache)
+    if (dir.nonEmpty) Some(SMTCache(new File(dir)))
+    else sys.props.get(property).filter(_.nonEmpty).map(d => SMTCache(new File(d)))
+  }
+
+  private val versions = new ConcurrentHashMap[String, Option[String]]
+
+  /** What `executable --version` prints, if it runs, so that a new version of a solver doesn't use
+    * the answers of the previous one. */
+  def solverVersion(executable: String): Option[String] = versions.computeIfAbsent(executable, exe =>
+    try {
+      val process = new ProcessBuilder(exe, "--version").redirectErrorStream(true).start()
+      process.getOutputStream.close()
+      val output = new String(process.getInputStream.readAllBytes(), UTF_8).trim
+      if (process.waitFor() == 0 && output.nonEmpty) Some(output) else None
+    } catch { case _: Exception => None }
+  )
+
+  /** The kinds of commands of the cache: those that change the state of the solver and only answer
+    * `success`, which the cache doesn't need to send to the solver until it misses a query, the
+    * queries, whose answers it keeps, and the others, which are always sent to the solver. */
+  private[smtlib] enum Kind {
+    case State, Check, Query, Other
+  }
+
+  private val stateCommands = Set(
+    "declare-fun", "declare-const", "declare-sort", "define-sort", "declare-datatype", "declare-datatypes",
+    "define-fun", "define-fun-rec", "define-funs-rec", "assert", "push", "pop", "reset", "reset-assertions",
+    "set-option", "set-info", "set-logic")
+
+  /** The kind of `command`, as printed. */
+  private[smtlib] def kind(command: String): Kind = {
+    val head = command.dropWhile(c => c == '(' || c.isWhitespace).takeWhile(c => !c.isWhitespace && c != '(' && c != ')')
+    if (stateCommands(head)) Kind.State
+    else if (head.startsWith("check-sat")) Kind.Check
+    else if (head.startsWith("get-") || head == CountCommand) Kind.Query
+    else Kind.Other
+  }
+
+  /** The head of the commands that stand for the counts that a solver gets from its process without
+    * a command, such as the resources it spent, so that the cache can answer them too. */
+  private[smtlib] val CountCommand = "inox-count"
+
+  // what each cache did, written at the end of the run next to its file
+  private lazy val shutdownHook: Unit = Runtime.getRuntime.addShutdownHook(new Thread(() =>
+    caches.values.forEach { cache =>
+      if (cache.hits + cache.misses > 0) try {
+        cache.synchronized { if (cache.out != null) cache.out.close() }
+        val stats = new File(cache.directory, "stats.log")
+        val w = new java.io.FileWriter(stats, true)
+        try w.write(s"hits=${cache.hits} misses=${cache.misses} stored=${cache.stored} known=${cache.size}\n")
+        finally w.close()
+      } catch { case _: Exception => }
+    }
+  ))
+}
+
+/** The directory of the SMT-LIB answer cache (see [[SMTCache]]), none if empty. */
+object optSMTCache extends StringOptionDef("smt-cache", "", "DIR")

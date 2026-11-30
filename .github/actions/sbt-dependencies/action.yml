@@ -20,6 +20,12 @@ inputs:
   working-directory:
     description: The directory of the sbt build, relative to the workspace.
     default: .
+  only-if-missing:
+    description: >
+      Only make sure that the cache has the dependencies: when it has them
+      under the current build files, nothing is downloaded or run (for a job
+      that doesn't build, but keeps the cache of its branch up to date).
+    default: 'false'
   sbt-global-base:
     description: The sbt global base (-Dsbt.global.base), relative to the workspace.
     default: .sbt-global
@@ -30,6 +36,7 @@ runs:
       id: cache
       uses: actions/cache/restore@v6
       with:
+        lookup-only: ${{ inputs.only-if-missing }}
         # coursier's cache is ~/.cache/coursier on Linux and
         # ~/Library/Caches/Coursier on macOS. The launcher keeps sbt and its
         # Scala under the global base's boot directory when the global base
@@ -56,6 +63,7 @@ runs:
           sbt-bridge-${{ inputs.key }}-${{ runner.os }}-${{ runner.arch }}-
           sbt-boot-${{ inputs.key }}-${{ runner.os }}-${{ runner.arch }}-
     - name: Fetch sbt dependencies
+      if: inputs.only-if-missing != 'true' || steps.cache.outputs.cache-hit != 'true'
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
