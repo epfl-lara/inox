@@ -269,8 +269,8 @@ trait QuantificationTemplates { self: Templates =>
     /** The earliest generation at which a deferred instantiation is due. */
     def generation: Option[Int] = {
       val gens: Seq[Int] = matchers.map(_._1) ++
-        substs.toSeq.flatMap(p => p._2.keys.map(_._1)) ++
-        grounds.keys
+        substs.toSeq.flatMap(p => p._2.orderedKeySet.map(_._1)) ++
+        grounds.orderedKeySet
       if (gens.isEmpty) None else Some(gens.min)
     }
 
@@ -572,7 +572,7 @@ trait QuantificationTemplates { self: Templates =>
 
     private def registerBlockers(substituter: Encoded => Encoded): Unit = {
       val enabler = substituter(contents.pathVar._2)
-      val bs = ListSet.from((contents.items.calls.keys ++ contents.items.apps.keys).map(substituter))
+      val bs = ListSet.from((contents.items.calls.orderedKeySet ++ contents.items.apps.orderedKeySet).map(substituter))
       updateAxiomState(a => a.copy(instantiations = a.instantiations.updated(enabler, bs)))
     }
 

@@ -113,7 +113,7 @@ trait PropositionInference extends SymbolTransformer {
       ).copiedFrom(fd)
     }
 
-    val retypedSorts = fields.keys.map(newSyms.getConstructor(_).sort).toSeq.distinct.map { id =>
+    val retypedSorts = fields.orderedKeySet.map(newSyms.getConstructor(_).sort).toSeq.distinct.map { id =>
       val sort = newSyms.getSort(id)
       sort.copy(constructors = sort.constructors.map { cons =>
         fields.get(cons.id).map { tpes =>

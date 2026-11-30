@@ -2,6 +2,8 @@
 
 package inox.utils
 
+import inox.orderedKeySet
+
 import scala.collection.immutable.VectorMap
 
 import scala.collection.mutable.{Map => MutableMap, Stack}
@@ -51,8 +53,8 @@ class IncrementalBijection[A,B] extends Bijection[A,B] with IncrementalState {
   override def containsA(a: A) = getB(a).isDefined
   override def containsB(b: B) = getA(b).isDefined
 
-  override def aSet = a2b.keySet ++ a2bStack.flatMap(_.keySet)
-  override def bSet = b2a.keySet ++ b2aStack.flatMap(_.keySet)
+  override def aSet = a2b.orderedKeySet ++ a2bStack.flatMap(_.orderedKeySet)
+  override def bSet = b2a.orderedKeySet ++ b2aStack.flatMap(_.orderedKeySet)
 
   /** Clears the entire IncrementalBijection */
   def reset() : Unit = {

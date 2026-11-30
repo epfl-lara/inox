@@ -2,7 +2,9 @@
 
 package inox.utils
 
-import inox.{OrderedSet, toOrderedSet, toVectorMap, orderedGroupBy, orderedGroupMap}
+import inox.{OrderedSet, toOrderedSet, toVectorMap, orderedGroupBy, orderedGroupMap, orderedKeySet}
+
+import inox.{OrderedSet, toOrderedSet, toVectorMap, orderedGroupBy, orderedGroupMap, orderedKeySet}
 
 object GraphOps {
   
@@ -17,7 +19,7 @@ object GraphOps {
       val (noPreds, hasPreds) = toPreds.partition { _._2.isEmpty }
       if (noPreds.isEmpty) {
         if (hasPreds.isEmpty) Right(done.reverse) 
-        else Left(hasPreds.keySet)
+        else Left(hasPreds.orderedKeySet)
       } else {
         val found : Seq[A] = noPreds.keys.toSeq
         tSort(hasPreds.view.mapValues { _ -- found }.toVectorMap, found ++ done)
@@ -40,7 +42,7 @@ object GraphOps {
   
   def sources[A](graph : Map[A,Set[A]]) = {
     val notSources = graph.values.toOrderedSet.flatten
-    graph.keySet -- notSources
+    graph.orderedKeySet -- notSources
   }
   
   def sinks[A](graph : Map[A,Set[A]]) = 

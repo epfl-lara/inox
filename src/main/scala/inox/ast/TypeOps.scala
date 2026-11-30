@@ -193,7 +193,7 @@ trait TypeOps {
     class Failure extends RuntimeException
 
     def unify(m1: Instantiation, m2: Instantiation): Instantiation = {
-      (m1.keys.toOrderedSet ++ m2.keys).map(k => (k, m1.get(k), m2.get(k))).map {
+      (m1.keys.toOrderedSet ++ m2.orderedKeySet).map(k => (k, m1.get(k), m2.get(k))).map {
         case (k, Some(v1), Some(v2)) if v1 == v2 => k -> v1
         case (k, Some(v1), None) => k -> v1
         case (k, None, Some(v2)) => k -> v2

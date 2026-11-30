@@ -696,7 +696,7 @@ abstract class AbstractUnrollingSolver private
 
     // The results of the uninterpreted calls of the constraints lie in their types, where the
     // arguments of these calls are given by the model
-    val modelVars = model.vars.keySet.map(_.toVariable)
+    val modelVars = model.vars.orderedKeySet.map(_.toVariable)
     val callTypings = formulas.flatMap(exprOps.collect[UninterpretedCall] {
       // The calls that the model doesn't interpret can't be evaluated, so validation fails on them
       case uc: UninterpretedCall if exprOps.variablesOf(uc).subsetOf(modelVars) &&
@@ -1519,7 +1519,7 @@ abstract class AbstractUnrollingSolver private
      * an unrolling, which raises the level. Going through the proof check ensures that witnesses can't
      * delay a proof that the unfolding already allows (see `function-witnesses.md`). */
     private def instantiateWitnesses(needed: Map[Encoded, Int]): CheckState = {
-      val current = needed.filter(_._2 <= witnessLevel).keySet
+      val current = needed.filter(_._2 <= witnessLevel).orderedKeySet
       if (current.nonEmpty) {
         reporter.debug(" - Instantiating distinguishing function inputs")
         for (cl <- templates.witnesses.instantiate(current)) {
@@ -1580,7 +1580,7 @@ abstract class AbstractUnrollingSolver private
           )
         }
 
-      val resWithEqualities = check(equalities.keys ++ distinctions)
+      val resWithEqualities = check(equalities.orderedKeySet ++ distinctions)
 
       reporter.debug(" - Finished search with blocked literals")
 
@@ -1664,7 +1664,7 @@ abstract class AbstractUnrollingSolver private
               equalities.toOrderedSet
             )
           }
-          val res = check(equalities.keys ++ distinctions)
+          val res = check(equalities.orderedKeySet ++ distinctions)
           val next = res match {
             case _: Unsatisfiable if (equalities.nonEmpty || distinctions.nonEmpty) && !abort =>
               val inCore = coreEqualities(res, equalities).filter(_._2 <= witnessLevel)
@@ -1844,7 +1844,7 @@ abstract class AbstractUnrollingSolver private
 
       /** Whether `e` is a closed expression over the program and the terms. */
       private def closed(e: t.Expr): Boolean =
-        (t.exprOps.variablesOf(e) -- bound.keySet).isEmpty && !t.exprOps.exists {
+        (t.exprOps.variablesOf(e) -- bound.orderedKeySet).isEmpty && !t.exprOps.exists {
           case _: t.GenericValue => true
           case fi: t.FunctionInvocation => lookupFunction(fi.id).isEmpty
           case _ => false
@@ -1962,7 +1962,7 @@ abstract class AbstractUnrollingSolver private
 
       // the extracted functions need these distinguishing inputs to tell their arguments apart,
       // and they are unfolded fairly, like the others (see [[LambdaTemplates.witnessEqualities]])
-      val requested = requestedWitnesses.filter(_._2 <= (witnessLevel max 1)).keySet
+      val requested = requestedWitnesses.filter(_._2 <= (witnessLevel max 1)).orderedKeySet
       if (requested.nonEmpty && !abort) {
         reporter.debug(" - Instantiating requested distinguishing function inputs")
         for (cl <- templates.witnesses.instantiate(requested)) {

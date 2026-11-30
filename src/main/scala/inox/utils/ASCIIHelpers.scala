@@ -2,6 +2,8 @@
 
 package inox.utils
 
+import inox.orderedKeySet
+
 import scala.collection.immutable.VectorMap
 
 object ASCIIHelpers {
@@ -40,7 +42,7 @@ object ASCIIHelpers {
       }
 
       // discharge constraints that are spanning
-      val toRemove = constraints.keySet.filter { case (from, to) => from != to }.toSeq.sortBy{ s => s._2 - s._1 }
+      val toRemove = constraints.orderedKeySet.filter { case (from, to) => from != to }.toSeq.sortBy{ s => s._2 - s._1 }
 
       for (k @ (from, to) <- toRemove) {
         val min = constraints(k)

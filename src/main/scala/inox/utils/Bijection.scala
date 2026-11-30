@@ -2,6 +2,8 @@
 
 package inox.utils
 
+import inox.orderedKeySet
+
 import scala.collection.mutable.LinkedHashMap
 
 import scala.collection.mutable.{Map => MutableMap}
@@ -84,8 +86,8 @@ class Bijection[A, B] extends Iterable[(A, B)] {
   def containsA(a: A): Boolean = a2b contains a
   def containsB(b: B): Boolean = b2a contains b
 
-  def aSet = a2b.keySet
-  def bSet = b2a.keySet
+  def aSet = a2b.orderedKeySet
+  def bSet = b2a.orderedKeySet
 
   def composeA[C](c: A => C): Bijection[C, B] = {
     new Bijection[C, B] ++= this.a2b.map(kv => c(kv._1) -> kv._2)

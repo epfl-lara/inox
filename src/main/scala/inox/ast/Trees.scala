@@ -51,8 +51,8 @@ trait Trees
 
   /** Returns true if the two group of identifiers ovelap. */
   def aliased(ids1: Set[Identifier], ids2: Set[Identifier]) = {
-    val s1 = ids1.orderedGroupBy{ _.toString }.keySet
-    val s2 = ids2.orderedGroupBy{ _.toString }.keySet
+    val s1 = ids1.orderedGroupBy{ _.toString }.orderedKeySet
+    val s2 = ids2.orderedGroupBy{ _.toString }.orderedKeySet
     (s1 & s2).nonEmpty
   }
 

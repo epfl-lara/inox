@@ -2,6 +2,8 @@
 
 package inox.utils
 
+import inox.orderedKeySet
+
 import scala.collection.immutable.{AbstractSet, StrictOptimizedSetOps, VectorMap}
 import scala.collection.mutable.ReusableBuilder
 import scala.collection.{IterableFactory, IterableFactoryDefaults, IterableOnce}
@@ -73,6 +75,12 @@ object OrderedCollections {
     /** The map of `pairs`, whose keys come in the order in which they first appear in `pairs`, and
       * whose values are the last ones that `pairs` gives them, as `toMap`. */
     def toVectorMap[K1 >: K, V1 >: V]: VectorMap[K1, V1] = VectorMap.from(pairs)
+  }
+
+  extension [K, V](map: scala.collection.Map[K, V]) {
+    /** The keys of `map`, in its order, as a set whose transformations are ordered too, unlike those
+      * of `keySet` and `keys`, which build hash sets. */
+    def orderedKeySet: OrderedSet[K] = OrderedSet.from(map.keysIterator)
   }
 
   extension [A, C <: Iterable[A]](elems: scala.collection.IterableOps[A, ?, C]) {

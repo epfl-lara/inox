@@ -33,12 +33,31 @@ class NoHashCollections extends SemanticRule("NoHashCollections") {
   // the operations that build hash sets and maps from other collections
   private val operations = Set("toSet", "toMap", "groupBy", "groupMap", "groupMapReduce")
 
+  // The key sets of maps, even ordered ones, build hash sets when they are transformed, as with
+  // `m.keySet ++ s`, `m.keys.map(f)` or `m.keySet.filter(p)`: only the operations that read them in
+  // order are allowed, the others go through `orderedKeySet`
+  private val keySets = Set("keySet", "keys")
+  private val reads = Set(
+    "iterator", "foreach", "toSeq", "toList", "toVector", "toIndexedSeq", "toArray", "toBuffer",
+    "contains", "apply", "subsetOf", "exists", "forall", "find", "count", "size", "knownSize",
+    "isEmpty", "nonEmpty", "head", "headOption", "mkString", "max", "min", "maxBy", "minBy", "sum",
+    "toOrderedSet")
+
+  private def readInOrder(t: Term.Select): Boolean = t.parent match {
+    case Some(Term.Select(_, op)) => reads(op.value)
+    case Some(Term.ApplyInfix.After_4_6_0(lhs, op, _, _)) if lhs eq t => reads(op.value)
+    case Some(_: Enumerator.Generator) => true
+    case _ => false
+  }
+
   override def fix(implicit doc: SemanticDocument): Patch =
     doc.tree.collect {
       case Term.New(Init.After_4_6_0(tpe, _, _)) if classes.matches(tpe.symbol) =>
         Patch.lint(Diagnostic("class", s"`new ${tpe.syntax}` builds a hash collection", tpe.pos))
       case t: Term.Name if companions.matches(t.symbol) =>
         Patch.lint(Diagnostic("companion", s"`${t.value}` builds a hash collection", t.pos))
+      case t @ Term.Select(_, name) if keySets(name.value) && name.symbol.owner.value.startsWith("scala/collection/") && !readInOrder(t) =>
+        Patch.lint(Diagnostic("keys", s"`${name.value}` builds hash sets when it is transformed", name.pos))
       case t @ Term.Select(_, name) if operations(name.value) && name.symbol.owner.value.startsWith("scala/collection/") =>
         Patch.lint(Diagnostic("operation", s"`${name.value}` builds a hash collection", name.pos))
     }.asPatch

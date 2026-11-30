@@ -95,7 +95,7 @@ trait Templates
     * unfolded at the current generation. */
   final case class Pending[K, I](entries: VectorMap[K, (Int, Set[I])]) {
     def isEmpty: Boolean = entries.isEmpty
-    def keys: Iterable[K] = entries.keys
+    def keys: Iterable[K] = entries.orderedKeySet
     def contains(key: K): Boolean = entries.contains(key)
 
     /** The earliest generation of the pending keys, if any. */
@@ -868,8 +868,8 @@ trait Templates
       val stringRepr : () => String = () => {
         val (blockers, applications, matchers, reads) = (items.calls, items.apps, items.matchers, items.reads)
         " * Activating boolean : " + pathVar._1.asString + "\n" +
-        " * Control booleans   : " + condVars.keys.map(_.asString).mkString(", ") + "\n" +
-        " * Expression vars    : " + exprVars.keys.map(_.asString).mkString(", ") + "\n" +
+        " * Control booleans   : " + condVars.orderedKeySet.map(_.asString).mkString(", ") + "\n" +
+        " * Expression vars    : " + exprVars.orderedKeySet.map(_.asString).mkString(", ") + "\n" +
         " * Clauses            : " + (if (guardedExprs.isEmpty) "\n" else {
           "\n   " + (for ((b,es) <- guardedExprs; e <- es) yield (b.asString + " ==> " + e.asString)).mkString("\n   ") + "\n"
         }) +

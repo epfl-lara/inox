@@ -70,7 +70,7 @@ class Model(val program: Program)
     }.mkString("\n")
 
     val varString: String = if (vars.isEmpty) "" else {
-      val max = vars.keys.map(_.asString.length).max
+      val max = vars.orderedKeySet.map(_.asString.length).max
       (for ((vd, e) <- vars) yield {
         ("%-" + max + "s -> %s").format(vd.asString, e.asString)
       }).mkString("\n")

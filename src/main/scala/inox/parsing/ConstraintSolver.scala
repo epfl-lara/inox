@@ -220,7 +220,7 @@ trait ConstraintSolvers { self: Elaborators =>
                   sortConstraints.get(u) match {
                     case None => sortConstraints += u -> sorts
                     case Some(otherSorts) => {
-                      val intersection = sorts.keySet.intersect(otherSorts.keySet).map { (k: ADTSort) =>
+                      val intersection = sorts.orderedKeySet.intersect(otherSorts.orderedKeySet).map { (k: ADTSort) =>
                         (k, (tpe: Type) => sorts(k)(tpe) ++ otherSorts(k)(tpe))
                       }.toVectorMap
 

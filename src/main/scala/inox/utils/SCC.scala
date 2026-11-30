@@ -19,7 +19,7 @@ object SCC {
     def inOrder(vs: Set[T]): Iterable[T] = ordering.fold(vs)(ord => vs.toSeq.sorted(using ord))
 
     // The first part is a shameless adaptation from Wikipedia
-    val allVertices : Set[T] = graph.keySet ++ graph.values.flatten
+    val allVertices : Set[T] = graph.orderedKeySet ++ graph.values.flatten
 
     var index = 0
     var indices  : Map[T,Int] = VectorMap.empty
