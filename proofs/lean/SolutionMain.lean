@@ -4,6 +4,7 @@ import Inox.Input
 import Inox.Joined
 import Inox.LamInput
 import Inox.Trusted
+import Inox.Justified
 
 /-!
 `inox-solution <file>...` says, for each certificate of each file, whether
@@ -151,8 +152,13 @@ def appliesTr (certificate : Logos.Sexp) (trusted : Bool) : Option (Nat × Strin
     let S := sigsR r
     if !apart (dataOf r) S (varsOf S r.query) r then none
     else
-      let (m, kinds) := uncoveredTagged r (reachedCoveredT r [] [] false [])
-      some (m, s!"trusting {m} of {r.facts.length} facts [{kinds}]")
+      let covered := reachedCoveredT r [] [] false []
+      let (m, kinds) := uncoveredTagged r covered
+      -- those that follow where the counterexamples are ones (`trustedFacts_of_justified`)
+      let (m', kinds') := uncoveredTagged r (Inox.Justified.justCovered r covered)
+      let cx := if m' < m then s!"; {m - m'} follow where the counterexamples are ones, " ++
+        s!"leaving {m'} [{kinds'}]" else ""
+      some (m, s!"trusting {m} of {r.facts.length} facts [{kinds}]{cx}")
 
 /-- Whether `no_input_solution` applies to `certificate`, of which Logos reads the terms `r`, how
 many facts it trusts (`no_input_solution_tr`), and what to say of it. -/

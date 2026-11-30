@@ -1100,6 +1100,10 @@ structure TermSteps where
   trusted : List Term := []
   /-- the tag of each fact, as `kinds`: that of the template clause it is an instance of -/
   tags : List ClauseTag := []
+  /-- the counterexamples of the quantifiers of the counterexample instances: for the local
+  symbol `c` of each, the constant `k` of the instance `ψ` of the quantifier `q` at it, where there
+  is one (`counterexampleOf`), as `(c, k, q, ψ)` -/
+  skolems : List (Term × Term × Term × Term) := []
 
 /-- The steps of the clauses `terms` of the rules `applied`, the terms of the completeness
 assumptions following them, and the `Enables` clauses that follow from a definition: those whose
@@ -1576,7 +1580,9 @@ def termStepsOf (checked : Checked) (terms : List Term) : Except String TermStep
           kinds := factKinds checked counts ruleTerms fresh ++
             completeFacts.map fun (_, c) => ("complete", c), cx,
           tags := factTags checked counts ruleTerms fresh ++ completeFacts.map fun _ => none,
-          cxInst := cxs.map fun (_, u, g) => .Apply (.Apply (.UOp .imp) g) u }
+          cxInst := cxs.map fun (_, u, g) => .Apply (.Apply (.UOp .imp) g) u,
+          skolems := sks.filterMap fun (c, k, q) => (cxs.find? (·.1 == c)).map fun (_, u, _) =>
+            (c, k, q, Instantiate.unguard u) }
 
 /-- The marked assumption `(ite (xor c false) b b)` (`markAssumes`) is in `t`. -/
 def hasMark : Term → Bool
