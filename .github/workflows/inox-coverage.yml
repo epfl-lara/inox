@@ -16,7 +16,36 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # A push to main that a pull request's passing build already tested (see
+  # .github/scripts/find-reusable-run.sh) reuses that build instead of running
+  # the tests again.
+  previous:
+    name: Look for a passing pull request build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    # When the lookup fails, the tests run.
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      run-id: ${{ steps.lookup.outputs.run-id }}
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+      with:
+        sparse-checkout: .github/scripts
+    - id: lookup
+      name: Match the merged pull request and the tested tree
+      run: .github/scripts/find-reusable-run.sh
+      env:
+        GH_TOKEN: ${{ github.token }}
+
   tests:
+    needs: previous
+    if: ${{ !cancelled() && (needs.previous.result != 'success' || needs.previous.outputs.run-id == '') }}
     name: ${{ matrix.runners.name }} / JDK ${{ matrix.java-version }}
     runs-on: ${{ matrix.runners.labels }}
     strategy:
@@ -136,5 +165,82 @@ jobs:
       with:
         name: coverage-summary
         path: coverage-summary/
+    # Read by the pushes to main that can reuse this build (see the previous job).
+    - name: Record the tree that the pull request passed with
+      id: record
+      if: github.event_name == 'pull_request' && github.base_ref == 'main'
+      run: |
+        mkdir -p "$RUNNER_TEMP/ci-passed"
+        git rev-parse 'HEAD^{tree}' | tee "$RUNNER_TEMP/ci-passed/tree"
+        echo "tree=$(cat "$RUNNER_TEMP/ci-passed/tree")" >> "$GITHUB_OUTPUT"
+    - name: Upload the record of the passing build
+      if: steps.record.outcome == 'success'
+      uses: actions/upload-artifact@v7
+      with:
+        name: ci-passed-pr-${{ github.event.pull_request.number }}-${{ steps.record.outputs.tree }}
+        path: ${{ runner.temp }}/ci-passed/
+        retention-days: 30
     - name: Clean up
       run: rm -rf $JAVA_OPTS_TMP_DIR
+
+  # A push to main that reuses a pull request build gets that build's
+  # durations and coverage, which the coverage comment compares the next pull
+  # requests with, as those of main at this commit.
+  reused:
+    name: Reuse the pull request build
+    needs: previous
+    if: needs.previous.result == 'success' && needs.previous.outputs.run-id != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    env:
+      REUSED_RUN: ${{ needs.previous.outputs.run-id }}
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+    - name: Download the durations and the coverage of the reused build
+      uses: actions/download-artifact@v7
+      with:
+        run-id: ${{ env.REUSED_RUN }}
+        github-token: ${{ github.token }}
+        path: reused
+    - name: Describe them as a build of main
+      run: |
+        url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$REUSED_RUN"
+        echo "Reused the passing pull request build $url, which tested the same Git tree."
+        echo "Reused [pull request build $REUSED_RUN]($url), which tested the same Git tree." >> "$GITHUB_STEP_SUMMARY"
+        for dir in reused/test-timings-* reused/coverage-summary; do
+          [ -d "$dir" ] || continue
+          rm -f "$dir/pr-number" "$dir/pr-head-sha" "$dir/base-sha"
+        done
+        for dir in reused/test-timings-*; do
+          [ -d "$dir" ] || continue
+          echo "$GITHUB_SHA" > "$dir/tested-sha"
+          : > "$dir/merged-prs"
+        done
+        report=reused/coverage-report/scoverage-report/scoverage.xml
+        if [ -f "$report" ]; then
+          echo >> "$GITHUB_STEP_SUMMARY"
+          python3 scripts/coverage_summary.py report "$report" >> "$GITHUB_STEP_SUMMARY"
+        fi
+    # Under the name that the tests job gives them
+    - name: Upload test durations
+      uses: actions/upload-artifact@v7
+      with:
+        name: test-timings-Linux-jdk25
+        path: reused/test-timings-Linux-jdk25/
+        if-no-files-found: ignore
+    - name: Upload coverage report
+      uses: actions/upload-artifact@v7
+      with:
+        name: coverage-report
+        path: reused/coverage-report/
+        if-no-files-found: ignore
+    - name: Upload coverage summary
+      uses: actions/upload-artifact@v7
+      with:
+        name: coverage-summary
+        path: reused/coverage-summary/
+        if-no-files-found: ignore
