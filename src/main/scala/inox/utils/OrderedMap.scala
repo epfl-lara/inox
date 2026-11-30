@@ -2,51 +2,131 @@
 
 package inox.utils
 
-import scala.collection.immutable.{AbstractMap, StrictOptimizedMapOps, VectorMap}
+import scala.collection.immutable.{AbstractMap, HashMap, StrictOptimizedMapOps}
 import scala.collection.mutable.ReusableBuilder
 import scala.collection.{MapFactory, MapFactoryDefaults}
 
 /** An immutable map that iterates over its entries in the order in which their keys were first
-  * added, as a [[scala.collection.immutable.VectorMap]], whose key set is an [[OrderedSet]].
+  * added, and whose key set is an [[OrderedSet]].
   *
-  * The key set of a `VectorMap` iterates in order, but builds hash sets when it is transformed, as
-  * with `m.keySet ++ s` or `m.keys.map(f)` (see [[OrderedSet]] for why hash sets are avoided). The
-  * key set of an `OrderedMap` is an `OrderedSet`, so that all its transformations are ordered.
+  * The key set of a [[scala.collection.immutable.VectorMap]] iterates in order, but builds hash sets
+  * when it is transformed, as with `m.keySet ++ s` or `m.keys.map(f)` (see [[OrderedSet]] for why
+  * hash sets are avoided), and a `VectorMap` looks up the value of each key when it iterates over
+  * its entries or values. The key set of an `OrderedMap` is an `OrderedSet`, so that all its
+  * transformations are ordered, and it iterates over its entries without looking them up.
+  *
+  * Maps of at most four entries are `Map1` to `Map4`, which keep insertion order. Larger maps keep
+  * their entries in a vector, in order, with null for the removed ones, and the position of each key
+  * in a hash map.
   */
-final class OrderedMap[K, +V] private (private val entries: VectorMap[K, V])
-  extends AbstractMap[K, V]
+final class OrderedMap[K, +V] private (
+  // the maps of at most `SmallSize` entries
+  private val small: Map[K, V],
+  // the position of each key in `slots`, for the larger maps, when `small` is null
+  private val index: HashMap[K, Int],
+  // the entries of the larger maps, null for those that were removed
+  private val slots: Vector[(K, V)],
+  // the number of nulls in `slots`
+  private val removedCount: Int
+) extends AbstractMap[K, V]
      with StrictOptimizedMapOps[K, V, OrderedMap, OrderedMap[K, V]]
      with MapFactoryDefaults[K, V, OrderedMap, Iterable] {
+  import OrderedMap._
 
   override def mapFactory: MapFactory[OrderedMap] = OrderedMap
 
-  def get(key: K): Option[V] = entries.get(key)
-  override def contains(key: K): Boolean = entries.contains(key)
-  def iterator: Iterator[(K, V)] = entries.iterator
-  override def keysIterator: Iterator[K] = entries.keysIterator
-  override def valuesIterator: Iterator[V] = entries.valuesIterator
+  private def isSmall: Boolean = small ne null
 
-  def updated[V1 >: V](key: K, value: V1): OrderedMap[K, V1] = new OrderedMap(entries.updated(key, value))
+  def get(key: K): Option[V] =
+    if (isSmall) small.get(key)
+    else {
+      val i = index.getOrElse(key, -1)
+      if (i < 0) None else Some(slots(i)._2)
+    }
+
+  override def getOrElse[V1 >: V](key: K, default: => V1): V1 =
+    if (isSmall) small.getOrElse(key, default)
+    else {
+      val i = index.getOrElse(key, -1)
+      if (i < 0) default else slots(i)._2
+    }
+
+  override def apply(key: K): V =
+    if (isSmall) small(key)
+    else {
+      val i = index.getOrElse(key, -1)
+      if (i < 0) default(key) else slots(i)._2
+    }
+
+  override def contains(key: K): Boolean = if (isSmall) small.contains(key) else index.contains(key)
+
+  def iterator: Iterator[(K, V)] =
+    if (isSmall) small.iterator
+    else if (removedCount == 0) slots.iterator
+    else slots.iterator.filter(_ != null)
+
+  override def keysIterator: Iterator[K] = iterator.map(_._1)
+  override def valuesIterator: Iterator[V] = iterator.map(_._2)
+
+  override def foreach[U](f: ((K, V)) => U): Unit =
+    if (isSmall) small.foreach(f)
+    else slots.foreach(entry => if (entry != null) f(entry))
+
+  override def foreachEntry[U](f: (K, V) => U): Unit =
+    if (isSmall) small.foreachEntry(f)
+    else slots.foreach(entry => if (entry != null) f(entry._1, entry._2))
+
+  def updated[V1 >: V](key: K, value: V1): OrderedMap[K, V1] =
+    if (isSmall) {
+      if (small.size < SmallSize || small.contains(key)) new OrderedMap(small.updated(key, value), null, null, 0)
+      else {
+        // the entries of `small`, then the new one
+        val entries = (small.iterator ++ Iterator.single(key -> value)).toVector
+        val positions = HashMap.newBuilder[K, Int] // scalafix:ok NoHashCollections; lookups only
+        var i = 0
+        while (i < entries.length) { positions.addOne(entries(i)._1 -> i); i += 1 }
+        new OrderedMap(null, positions.result(), entries, 0)
+      }
+    } else {
+      val i = index.getOrElse(key, -1)
+      if (i >= 0) {
+        val (k, v) = slots(i)
+        if (v.asInstanceOf[AnyRef] eq value.asInstanceOf[AnyRef]) this
+        else new OrderedMap(null, index, slots.updated(i, k -> value), removedCount)
+      } else new OrderedMap(null, index.updated(key, slots.length), slots :+ (key -> value), removedCount)
+    }
 
   def removed(key: K): OrderedMap[K, V] =
-    if (entries.contains(key)) new OrderedMap(entries.removed(key)) else this
+    if (isSmall) {
+      if (small.contains(key)) new OrderedMap(small.removed(key), null, null, 0) else this
+    } else {
+      val i = index.getOrElse(key, -1)
+      if (i < 0) this
+      else if (index.size - 1 <= SmallSize || (removedCount + 1) * 2 > slots.length) {
+        // rebuilds the map without the removed entries
+        OrderedMap.from(iterator.filter(_._1 != key))
+      } else new OrderedMap(null, index.removed(key), slots.updated(i, null), removedCount + 1)
+    }
 
   // built once, when it is first needed
-  @transient private lazy val orderedKeys: OrderedSet[K] = OrderedSet.from(entries.keysIterator)
+  @transient private lazy val orderedKeys: OrderedSet[K] = OrderedSet.from(keysIterator)
 
   /** The keys of the map, in its order, as an [[OrderedSet]]. */
   override def keySet: OrderedSet[K] = orderedKeys
   override def keys: OrderedSet[K] = orderedKeys
 
-  override def size: Int = entries.size
-  override def knownSize: Int = entries.size
-  override def isEmpty: Boolean = entries.isEmpty
+  override def size: Int = if (isSmall) small.size else index.size
+  override def knownSize: Int = size
+  override def isEmpty: Boolean = isSmall && small.isEmpty
 
   override protected def className: String = "OrderedMap"
 }
 
 object OrderedMap extends MapFactory[OrderedMap] {
-  private val EmptyMap = new OrderedMap[Any, Nothing](VectorMap.empty) // scalafix:ok NoHashCollections; the entries of OrderedMaps
+  /** The sizes up to which an ordered map is one of `Map1` to `Map4`, whose updates keep the order. */
+  private final val SmallSize = 4
+
+  private val EmptyMap = new OrderedMap[Any, Nothing](Map.empty, null, null, 0) // scalafix:ok NoHashCollections; at most SmallSize entries
 
   def empty[K, V]: OrderedMap[K, V] = EmptyMap.asInstanceOf[OrderedMap[K, V]]
 
@@ -56,9 +136,9 @@ object OrderedMap extends MapFactory[OrderedMap] {
   }
 
   def newBuilder[K, V]: ReusableBuilder[(K, V), OrderedMap[K, V]] = new ReusableBuilder[(K, V), OrderedMap[K, V]] {
-    private val entries = VectorMap.newBuilder[K, V] // scalafix:ok NoHashCollections; the entries of OrderedMaps
-    def clear(): Unit = entries.clear()
-    def result(): OrderedMap[K, V] = { val map = new OrderedMap(entries.result()); entries.clear(); map }
-    def addOne(entry: (K, V)): this.type = { entries.addOne(entry); this }
+    private var map: OrderedMap[K, V] = empty
+    def clear(): Unit = map = empty
+    def result(): OrderedMap[K, V] = map
+    def addOne(entry: (K, V)): this.type = { map = map.updated(entry._1, entry._2); this }
   }
 }
