@@ -143,13 +143,20 @@ def lhsOf (e : Equation) : SmtTerm :=
   | .eq lhs _ => lhs
   | t => t
 
+/-- `(=> g (= lhs rhs))` is an instance of a defining equation of `eqs` guarded by a Boolean that
+guards its call in `J`. -/
+def guardedEq0 (eqs : List Equation) (J : List (SmtTerm × SmtTerm)) (g lhs rhs : SmtTerm) : Bool :=
+  decide (__smtx_typeof g = .Bool) && J.contains (g, lhs) &&
+    eqs.any fun e => eqInstB e (.eq lhs rhs) (smtArgs lhs) &&
+      decide (smtHead (lhsOf e) = smtHead lhs)
+
 /-- `φ` is `(=> g (= lhs rhs))`, an instance of a defining equation of `eqs` guarded by a Boolean
-that guards its call in `J`. -/
+that guards its call in `J`, or `(=> g (=> h (= lhs rhs)))`, the same instance that also only
+holds unless the call fails, as Inox states it where bodies may fail. -/
 def guardedEq (eqs : List Equation) (J : List (SmtTerm × SmtTerm)) : SmtTerm → Bool
-  | .imp g (.eq lhs rhs) =>
-    decide (__smtx_typeof g = .Bool) && J.contains (g, lhs) &&
-      eqs.any fun e => eqInstB e (.eq lhs rhs) (smtArgs lhs) &&
-        decide (smtHead (lhsOf e) = smtHead lhs)
+  | .imp g (.eq lhs rhs) => guardedEq0 eqs J g lhs rhs
+  | .imp g (.imp h (.eq lhs rhs)) =>
+    decide (__smtx_typeof h = .Bool) && guardedEq0 eqs J g lhs rhs
   | _ => false
 
 /-- The first parameter of the equation `e` is the constant of a variable of the query `Γ`. -/
@@ -178,6 +185,7 @@ def Paths.lamEq (p : Paths) (D : List Data) (Γ : List (Id × Ty)) (J : List (Sm
 /-- The guard and the call of a guarded equality. -/
 def candOf : SmtTerm → Option (SmtTerm × SmtTerm)
   | .imp g (.eq lhs _) => some (g, lhs)
+  | .imp g (.imp _ (.eq lhs _)) => some (g, lhs)
   | _ => none
 
 /-- The clauses of the instances, with the definitions of their local symbols that are clauses of
@@ -1362,6 +1370,42 @@ theorem inv_calls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Prog
       · exact ih _ hJ
   exact this cands [] (fun _ h => by cases h)
 
+/-- `guardedEq0` gives an equation that holds. -/
+theorem guardedEq0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
+    {Γ : List (Id × Ty)} {env : Env} {p : Paths} {M : SmtModel} (hM : Ctx G O P D S Γ env p M)
+    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {g lhs rhs : SmtTerm}
+    (h : guardedEq0 p.eqs J g lhs rhs = true) :
+    __smtx_model_eval M (.imp g (.eq lhs rhs)) = SmtValue.Boolean true := by
+  unfold guardedEq0 at h
+  simp only [Bool.and_eq_true, decide_eq_true_eq, List.contains_iff_mem, List.any_eq_true] at h
+  obtain ⟨⟨hg, hmem⟩, e, he, hinst, hhead⟩ := h
+  simp only [eqInstB, Bool.and_eq_true, decide_eq_true_eq] at hinst
+  obtain ⟨⟨hparams, hb⟩, hsubst⟩ := hinst
+  obtain ⟨hσ, htyped⟩ := params_of_paramsB hty hM.wf hparams
+  have hgood := goodOn_callsV hO hty hS hP hM.eqs hM.wf hM.calls e he _ htyped
+  have hs : __smtx_model_eval M (.eq lhs rhs) = __smtx_model_eval
+      (setConsts M (bindValues e.params ((smtArgs lhs).map (__smtx_model_eval M))))
+      (__eo_to_smt e.term) := by
+    rw [← hsubst, eval_subst hσ M _ hb, bindingValues_bindParams]
+  show __smtx_model_eval_imp (__smtx_model_eval M g) (__smtx_model_eval M (.eq lhs rhs)) = _
+  obtain ⟨bg, hbg⟩ := eval_bool hty hM.wf hg
+  cases bg
+  · obtain ⟨b, hb'⟩ := hgood.1
+    rw [hbg, hs, hb']
+    cases b <;> rfl
+  · rw [hs, hgood.2 ?_]
+    · exact eval_imp_true hty hM.wf hg
+    · intro s hs hfor
+      obtain ⟨s', hs', us, vs, hl, hus, hvs, n, v, hcall⟩ := hJ _ hmem hbg
+      obtain ⟨body, _, _, _, hterm⟩ := hfor
+      replace hl : lhs = _ := hl
+      rw [hl] at hhead ⊢
+      simp only [lhsOf, hterm, smtHead_spine, smtHead, smtArgs_spine, smtArgs,
+        List.nil_append] at hhead ⊢
+      have hss : s = s' := sig_eq_of_name hS.nodup hs hs' (nm_inj (uconst_inj hhead))
+      subst hss
+      exact ⟨vs, hvs, hus, n, v, hcall⟩
+
 /-- An instance of a defining equation whose guard guards its call holds. -/
 theorem guardedEq_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
     {Γ : List (Id × Ty)} {env : Env} {p : Paths} {M : SmtModel} (hM : Ctx G O P D S Γ env p M)
@@ -1369,35 +1413,24 @@ theorem guardedEq_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP 
     (h : guardedEq p.eqs J φ = true) : __smtx_model_eval M φ = SmtValue.Boolean true := by
   unfold guardedEq at h
   split at h
-  · next g lhs rhs =>
-    simp only [Bool.and_eq_true, decide_eq_true_eq, List.contains_iff_mem, List.any_eq_true] at h
-    obtain ⟨⟨hg, hmem⟩, e, he, hinst, hhead⟩ := h
-    simp only [eqInstB, Bool.and_eq_true, decide_eq_true_eq] at hinst
-    obtain ⟨⟨hparams, hb⟩, hsubst⟩ := hinst
-    obtain ⟨hσ, htyped⟩ := params_of_paramsB hty hM.wf hparams
-    have hgood := goodOn_callsV hO hty hS hP hM.eqs hM.wf hM.calls e he _ htyped
-    have hs : __smtx_model_eval M (.eq lhs rhs) = __smtx_model_eval
-        (setConsts M (bindValues e.params ((smtArgs lhs).map (__smtx_model_eval M))))
-        (__eo_to_smt e.term) := by
-      rw [← hsubst, eval_subst hσ M _ hb, bindingValues_bindParams]
-    show __smtx_model_eval_imp (__smtx_model_eval M g) (__smtx_model_eval M (.eq lhs rhs)) = _
-    obtain ⟨bg, hbg⟩ := eval_bool hty hM.wf hg
-    cases bg
-    · obtain ⟨b, hb'⟩ := hgood.1
-      rw [hbg, hs, hb']
-      cases b <;> rfl
-    · rw [hs, hgood.2 ?_]
-      · exact eval_imp_true hty hM.wf hg
-      · intro s hs hfor
-        obtain ⟨s', hs', us, vs, hl, hus, hvs, n, v, hcall⟩ := hJ _ hmem hbg
-        obtain ⟨body, _, _, _, hterm⟩ := hfor
-        replace hl : lhs = _ := hl
-        rw [hl] at hhead ⊢
-        simp only [lhsOf, hterm, smtHead_spine, smtHead, smtArgs_spine, smtArgs,
-          List.nil_append] at hhead ⊢
-        have hss : s = s' := sig_eq_of_name hS.nodup hs hs' (nm_inj (uconst_inj hhead))
-        subst hss
-        exact ⟨vs, hvs, hus, n, v, hcall⟩
+  · exact guardedEq0_sound hO hty hS hP hM hJ h
+  · next g k lhs rhs =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    have h0 := guardedEq0_sound hO hty hS hP hM hJ h.2
+    show __smtx_model_eval_imp (__smtx_model_eval M g)
+      (__smtx_model_eval_imp (__smtx_model_eval M k) (__smtx_model_eval M (.eq lhs rhs))) = _
+    change __smtx_model_eval_imp (__smtx_model_eval M g)
+      (__smtx_model_eval M (.eq lhs rhs)) = _ at h0
+    obtain ⟨bg, hbg⟩ := eval_bool hty hM.wf (decide_eq_true_eq.mp (by
+      simp only [guardedEq0, Bool.and_eq_true] at h; exact h.2.1.1))
+    obtain ⟨bk, hbk⟩ := eval_bool hty hM.wf h.1
+    obtain ⟨be, hbe⟩ : ∃ b, __smtx_model_eval M (.eq lhs rhs) = .Boolean b := by
+      show ∃ b, __smtx_model_eval_eq _ _ = _
+      unfold __smtx_model_eval_eq
+      split <;> exact ⟨_, rfl⟩
+    rw [hbg, hbe] at h0
+    rw [hbg, hbk, hbe]
+    cases bg <;> cases bk <;> cases be <;> first | rfl | exact h0
   · simp at h
 
 /-- The equation `e` is that of the function read from it, with the body read from it. -/
