@@ -3,9 +3,7 @@
 package inox
 package ast
 
-import scala.collection.mutable.LinkedHashMap
 import scala.collection.mutable.LinkedHashSet
-import scala.collection.immutable.VectorMap
 
 import scala.collection.mutable.{Map => MutableMap, Set => MutableSet}
 
@@ -180,7 +178,7 @@ trait Types { self: Trees =>
       * themselves be such identifiers (eg. in the body of a normalized lambda), so these are skipped.
       */
     private class TypeNormalizer(free: Set[Identifier]) extends ConcreteSelfTreeTransformer {
-      private val subst: MutableMap[Variable, Variable] = LinkedHashMap.empty
+      private val subst: MutableMap[Variable, Variable] = MutableOrderedMap.empty
       private var counter: Int = 0
 
       private def nextId(): Identifier = {
@@ -391,7 +389,7 @@ trait Types { self: Trees =>
     // The parameters `params` at the types `tps`, where each type can refer to the parameters
     // before it, and the substitution of the parameters whose type changed
     private def rebind(params: Seq[ValDef], tps: Seq[Type]): (Seq[ValDef], Map[ValDef, Expr]) =
-      (params zip tps).foldLeft((Seq.empty[ValDef], VectorMap.empty[ValDef, Expr])) {
+      (params zip tps).foldLeft((Seq.empty[ValDef], OrderedMap.empty[ValDef, Expr])) {
         case ((nparams, subst), (vd, tp)) =>
           val ntp = if (subst.isEmpty) tp else typeOps.replaceFromSymbols(subst, tp)
           if (ntp == vd.tpe) (nparams :+ vd, subst)
@@ -513,7 +511,7 @@ trait Types { self: Trees =>
     def refinements(tpe: Type, value: Expr): (Type, Seq[Expr]) = tpe match {
       case RefinementType(vd, pred) =>
         val (base, preds) = refinements(vd.tpe, value)
-        (base, preds :+ exprOps.replaceFromSymbols(VectorMap(vd -> value), pred))
+        (base, preds :+ exprOps.replaceFromSymbols(OrderedMap(vd -> value), pred))
       case _ => (tpe, Seq.empty)
     }
 

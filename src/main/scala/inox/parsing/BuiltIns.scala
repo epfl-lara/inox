@@ -3,7 +3,6 @@
 package inox
 package parsing
 
-import scala.collection.immutable.VectorMap
 
 trait BuiltIns {
 
@@ -55,7 +54,7 @@ trait BuiltIns {
   }
 
   trait DefaultBuiltIns extends BuiltInNames {
-    override val names: Map[String, BuiltIn] = VectorMap(
+    override val names: Map[String, BuiltIn] = OrderedMap(
       BooleanAnd -> "and",
       BooleanOr -> "or",
 
@@ -84,6 +83,6 @@ trait BuiltIns {
   }
 
   trait EmptyBuiltIns extends BuiltInNames {
-    override val names: Map[String, BuiltIn] = VectorMap()
+    override val names: Map[String, BuiltIn] = OrderedMap()
   }
 }

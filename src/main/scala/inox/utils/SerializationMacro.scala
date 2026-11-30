@@ -2,7 +2,7 @@
 
 package inox.utils
 
-import inox.{OrderedSet, toOrderedSet, toVectorMap, orderedGroupBy, orderedGroupMap}
+import inox.{OrderedSet, toOrderedSet, toOrderedMap, orderedGroupBy, orderedGroupMap}
 
 import java.io.{InputStream, OutputStream}
 import java.nio.charset.StandardCharsets
@@ -78,7 +78,7 @@ def classSerializerMacroWorkhorse[T](inoxSerializer: Expr[InoxSerializer], id: E
       assert(false, s"Unable to handle type $x")
   }
   // We copy tySubstArg into a Map for cases where we are not interested in the ordering of the subst.
-  val tySubstArgMap = tySubstArg.toVectorMap
+  val tySubstArgMap = tySubstArg.toOrderedMap
 
   // Get all fields that have a corresponding parameter in the primary constructor.
   // For that, we use paramSymss, which is best explained with an example.

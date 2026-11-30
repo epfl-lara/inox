@@ -192,7 +192,7 @@ def bagDec(sourceProgram: Program)
       def eval(e2: Expr): Expr = evaluator.eval(e2).result.getOrElse(throw new UnsupportedTree(e, "Failed to evaluate bag contents"))
       val IntegerLiteral(i) = eval(value): @unchecked
       eval(key) -> i
-    }.toVectorMap
+    }.toOrderedMap
 
     // Combines the multiplicities of two decoded bags, or falls back to the
     // corresponding bag operation if they aren't ground.
@@ -203,7 +203,7 @@ def bagDec(sourceProgram: Program)
         val map1 = groundMap(e, els1)
         val map2 = groundMap(e, els2)
 
-        FiniteBag((map1.orderedKeySet ++ map2.orderedKeySet).toSeq.flatMap { key =>
+        FiniteBag((map1.keySet ++ map2.keySet).toSeq.flatMap { key =>
           val i = op(map1.getOrElse(key, BigInt(0)), map2.getOrElse(key, BigInt(0)))
           if (i > 0) Some(key -> IntegerLiteral(i)) else None
         }, tpe).copiedFrom(e)

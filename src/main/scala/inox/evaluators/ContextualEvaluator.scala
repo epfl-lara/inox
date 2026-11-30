@@ -3,7 +3,6 @@
 package inox
 package evaluators
 
-import scala.collection.immutable.VectorMap
 
 object optMaxCalls extends IntOptionDef("max-calls", 50000, "<PosInt> | -1 (unbounded)")
 
@@ -67,13 +66,13 @@ trait ContextualEvaluator extends Evaluator {
       // values of the model already have
       val ex = typeOps.instantiateType(expr, model.types)
       val rctx = initRC(model)
-      val modelRctx = rctx.newVars(VectorMap.empty)
+      val modelRctx = rctx.newVars(OrderedMap.empty)
       // Solvers evaluate many small expressions in large models, so the evaluation only gets the
       // values of the variables that `ex` reads, brought to the evaluator's form, rather than every
       // value of the model
       val values = exprOps.variablesOf(ex).iterator.map(_.toVal).flatMap { vd =>
         rctx.mappings.get(vd).map(v => vd -> modelValue(v)(using modelRctx))
-      }.toVectorMap
+      }.toOrderedMap
       EvaluationResults.Successful(e(ex)(using rctx.newVars(values)))
     } catch {
       case EvalError(msg) =>

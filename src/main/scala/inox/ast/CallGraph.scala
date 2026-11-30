@@ -147,7 +147,7 @@ trait CallGraph {
       private val components = {
         val graph = sccs
         val key: Set[Identifier] => Identifier = _.min
-        var callers = graph.N.map(n => n -> (graph.pred(n) - n).size).toVectorMap
+        var callers = graph.N.map(n => n -> (graph.pred(n) - n).size).toOrderedMap
         val ready = PriorityQueue.empty[Set[Identifier]](using Ordering.by(key).reverse)
         ready ++= graph.N.filter(callers(_) == 0)
         val order = ArrayBuffer.empty[Set[Identifier]]
@@ -159,7 +159,7 @@ trait CallGraph {
             if (callers(m) == 0) ready += m
           }
         }
-        order.zipWithIndex.map { case (ids, i) => ids.map(symbols.getFunction(_)) -> i }.toVectorMap.withDefaultValue(-1)
+        order.zipWithIndex.map { case (ids, i) => ids.map(symbols.getFunction(_)) -> i }.toOrderedMap.withDefaultValue(-1)
       }
 
       def compare(a: Set[FunDef], b: Set[FunDef]): Int = {
@@ -170,7 +170,7 @@ trait CallGraph {
       private val functionToComponent = sccs.N.flatMap { ids =>
         val fds = ids.map(symbols.getFunction(_))
         fds.map(_ -> fds)
-      }.toVectorMap.withDefaultValue(OrderedSet.empty)
+      }.toOrderedMap.withDefaultValue(OrderedSet.empty)
 
       def compare(a: FunDef, b: FunDef): Int = {
         val (c1, c2) = (functionToComponent(a), functionToComponent(b))

@@ -4,7 +4,6 @@ package inox
 package solvers
 package evaluating
 
-import scala.collection.immutable.VectorMap
 
 import inox.solvers.SolverResponses.CheckConfiguration
 
@@ -179,7 +178,7 @@ abstract class EvaluatingSolver(override val program: Program,
       case EvaluatorError(message) => throw EvaluatorErrorException(message)
     
 
-  private val emptyModel: Model = inox.Model(program)(VectorMap.empty, VectorMap.empty)
+  private val emptyModel: Model = inox.Model(program)(OrderedMap.empty, OrderedMap.empty)
 
   private def checkAssumptions_(config: Configuration)(assumptions: Set[Source]): config.Response[Model, Assumptions] = 
     import SolverResponses.* 

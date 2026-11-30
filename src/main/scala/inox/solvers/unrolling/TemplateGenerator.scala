@@ -4,12 +4,11 @@ package inox
 package solvers
 package unrolling
 
-import scala.collection.mutable.LinkedHashMap
 import scala.collection.mutable.LinkedHashSet
 
 import utils._
 import scala.collection.mutable.{Map => MutableMap, Set => MutableSet}
-import scala.collection.immutable.{ListSet, VectorMap}
+import scala.collection.immutable.ListSet
 
 /** The functions that the sources of templates name, which are no functions of the program (see
   * [[Templates.Source]]). They are Boolean uninterpreted calls whose type argument is the type
@@ -66,19 +65,19 @@ trait TemplateGenerator { self: Templates =>
     * @param abstracted      the expressions that sources name by what the clauses have of them (see [[sourceExpr]])
     */
   protected case class TemplateClauses(
-    condVars: Map[Variable, Encoded] = VectorMap.empty,
-    exprVars: Map[Variable, Encoded] = VectorMap.empty,
-    condTree: Map[Variable, Set[Variable]] = VectorMap.empty,
-    guardedExprs: Map[Variable, Seq[Expr]] = VectorMap.empty,
+    condVars: Map[Variable, Encoded] = OrderedMap.empty,
+    exprVars: Map[Variable, Encoded] = OrderedMap.empty,
+    condTree: Map[Variable, Set[Variable]] = OrderedMap.empty,
+    guardedExprs: Map[Variable, Seq[Expr]] = OrderedMap.empty,
     equations: Seq[Expr] = Seq.empty,
-    types: Types = VectorMap.empty,
-    equalities: Equalities = VectorMap.empty,
+    types: Types = OrderedMap.empty,
+    equalities: Equalities = OrderedMap.empty,
     lambdas: Seq[LambdaTemplate] = Seq.empty,
     quantifications: Seq[QuantificationTemplate] = Seq.empty,
-    definitions: Map[Variable, Seq[Expr]] = VectorMap.empty,
+    definitions: Map[Variable, Seq[Expr]] = OrderedMap.empty,
     meanings: Seq[(Expr, Expr)] = Seq.empty,
-    bound: Map[Expr, Expr] = VectorMap.empty,
-    abstracted: Map[Expr, Expr] = VectorMap.empty
+    bound: Map[Expr, Expr] = OrderedMap.empty,
+    abstracted: Map[Expr, Expr] = OrderedMap.empty
   ) {
     def ++(that: TemplateClauses): TemplateClauses = TemplateClauses(
       condVars ++ that.condVars,
@@ -111,8 +110,8 @@ trait TemplateGenerator { self: Templates =>
   /** The free functions that stand for the uninterpreted functions at their type arguments, whose
     * applications are the uninterpreted calls. They are shared by all templates, and their models are
     * those of the uninterpreted functions. */
-  protected val uninterpretedFunctions: MutableMap[(Identifier, Seq[Type]), (Variable, Encoded)] = LinkedHashMap.empty
-  private[unrolling] val uninterpretedSubst: MutableMap[Variable, Encoded] = LinkedHashMap.empty
+  protected val uninterpretedFunctions: MutableMap[(Identifier, Seq[Type]), (Variable, Encoded)] = MutableOrderedMap.empty
+  private[unrolling] val uninterpretedSubst: MutableMap[Variable, Encoded] = MutableOrderedMap.empty
 
   /** The uninterpreted functions without parameters that the model doesn't interpret, which stand
     * for constants: their free functions are free variables of their result types, whose values are
@@ -122,11 +121,11 @@ trait TemplateGenerator { self: Templates =>
   /** The free functions of the uninterpreted functions that the model interprets, whose applications
     * are calls that unfold the interpretation, as calls of the functions of the program unfold their
     * bodies (see [[FunctionTemplates]]). Their interpretations may then be recursive. */
-  private[unrolling] val interpretedFunctions: MutableMap[Variable, Interpreted] = LinkedHashMap.empty
+  private[unrolling] val interpretedFunctions: MutableMap[Variable, Interpreted] = MutableOrderedMap.empty
 
   /** The types of the uninterpreted functions, whose free functions only have their erased types,
     * so that their models are extracted within their codomains. */
-  protected val uninterpretedTypes: MutableMap[(Identifier, Seq[Type]), Type] = LinkedHashMap.empty
+  protected val uninterpretedTypes: MutableMap[(Identifier, Seq[Type]), Type] = MutableOrderedMap.empty
 
   private def uninterpretedFunction(uc: UninterpretedCall): Variable =
     uninterpretedFunctions.getOrElseUpdate(uc.id -> uc.tps, {
@@ -151,7 +150,7 @@ trait TemplateGenerator { self: Templates =>
     * the symbols that `bound` gives to the variables of lets. */
   private[unrolling] def sourceExpr(expr: Expr, lambdas: Seq[LambdaTemplate], bound: Map[Expr, Expr],
                                     abstracted: Map[Expr, Expr]): Expr = {
-    val ids = lambdas.map(t => (t.lambda: Expr) -> (t.ids._1: Expr)).toVectorMap ++ abstracted
+    val ids = lambdas.map(t => (t.lambda: Expr) -> (t.ids._1: Expr)).toOrderedMap ++ abstracted
     // the form of an axiom has the axiom itself, which is not abstracted again, and the variables
     // of the lets of the source where the clauses have their symbols
     val unbound: Map[Expr, Expr] = bound.toSeq.collect { case (v, s: Variable) => s -> v }
@@ -183,7 +182,7 @@ trait TemplateGenerator { self: Templates =>
   private def uninterpretedApplication(uc: UninterpretedCall, f: Variable, args: Seq[Expr]): (Expr, Type) = {
     val app = if (uninterpretedConstants(uc.id -> uc.tps)) f else Application(f, args).copiedFrom(uc)
     (app, uc.tpe match {
-      case PiType(params, to) => typeOps.replaceFromSymbols((params zip args).toVectorMap, to)
+      case PiType(params, to) => typeOps.replaceFromSymbols((params zip args).toOrderedMap, to)
       case FunctionType(_, to) => to
       case tpe => throw new IllegalArgumentException(s"Uninterpreted call with type $tpe: $uc")
     })
@@ -270,14 +269,14 @@ trait TemplateGenerator { self: Templates =>
 
     // Clear all guardedExprs in builder since we're going to transform them by merging calls.
     // The transformed guardedExprs will be added to builder at the end of the function.
-    builder.guardedExprs = VectorMap.empty
+    builder.guardedExprs = OrderedMap.empty
 
     def collectCalls(expr: Expr): Seq[FunctionInvocation] =
       exprOps.collectPreorder { case fi: FunctionInvocation => Seq(fi) case _ => Seq.empty[FunctionInvocation] }(expr)
     def countCalls(expr: Expr): Int =
       exprOps.count { case fi: FunctionInvocation => 1 case _ => 0}(expr)
     def replaceCall(call: FunctionInvocation, newExpr: Expr)(e: Expr): Expr =
-      exprOps.replace(VectorMap(call -> newExpr), e)
+      exprOps.replace(OrderedMap(call -> newExpr), e)
 
     // The calls are ordered by their first occurrence, with the blockers in insertion order, rather
     // than by hash codes, which depend on the global ids of the identifiers
@@ -296,7 +295,7 @@ trait TemplateGenerator { self: Templates =>
     var elseGuarded = elseClauses.guardedExprs
 
     val thenCalls = getCalls(thenGuarded)
-    val elseCalls = getCalls(elseGuarded).toVectorMap
+    val elseCalls = getCalls(elseGuarded).toOrderedMap
 
     // We sort common function calls in order to merge nested calls first.
     var toMerge: Seq[((FunctionInvocation, Set[Variable]), (FunctionInvocation, Set[Variable]))] =
@@ -305,7 +304,7 @@ trait TemplateGenerator { self: Templates =>
         .flatten
         .sortBy(p => countCalls(p._1._1) + countCalls(p._2._1))
 
-    val mergedBlockers = LinkedHashMap.empty[Set[Variable], Variable]
+    val mergedBlockers = MutableOrderedMap.empty[Set[Variable], Variable]
 
     while (toMerge.nonEmpty) {
       val ((thenCall, thenBlockers), (elseCall, elseBlockers)) = toMerge.head
@@ -317,8 +316,8 @@ trait TemplateGenerator { self: Templates =>
       val replaceThen = replaceCall(thenCall, newExpr)
       val replaceElse = replaceCall(elseCall, newExpr)
 
-      thenGuarded = VectorMap.from(thenGuarded).map { case (b, es) => b -> es.map(replaceThen) }
-      elseGuarded = VectorMap.from(elseGuarded).map { case (b, es) => b -> es.map(replaceElse) }
+      thenGuarded = OrderedMap.from(thenGuarded).map { case (b, es) => b -> es.map(replaceThen) }
+      elseGuarded = OrderedMap.from(elseGuarded).map { case (b, es) => b -> es.map(replaceElse) }
       toMerge = toMerge.map(p => (
         (replaceThen(p._1._1).asInstanceOf[FunctionInvocation], p._1._2),
         (replaceElse(p._2._1).asInstanceOf[FunctionInvocation], p._2._2)
@@ -365,7 +364,7 @@ trait TemplateGenerator { self: Templates =>
     substMap: Map[Variable, Encoded]
   ): (Expr, TemplateStructure, Map[Variable, Encoded]) = {
     val (struct, depsByScope) = normalizeStructure(expr)
-    val deps = depsByScope.map { case (v, e, _) => v -> e }.toVectorMap
+    val deps = depsByScope.map { case (v, e, _) => v -> e }.toOrderedMap
 
     // the dependencies that aren't simple, which the source of their clauses is of, when the
     // rules are logged (see [[dependenciesSource]])
@@ -395,7 +394,7 @@ trait TemplateGenerator { self: Templates =>
 
             (depSubst + (v -> mkEncoder(clauseSubst)(e)), contents `merge` (
               cls.condVars, cls.exprVars, cls.condTree, encoding.clauses,
-              encoding.items `merge` VectorMap(substMap(pathVar) -> extracted.items),
+              encoding.items `merge` OrderedMap(substMap(pathVar) -> extracted.items),
               cls.lambdas, cls.quantifications, encoding.pointers ++ extracted.pointers
             ))
           } else {
@@ -415,7 +414,7 @@ trait TemplateGenerator { self: Templates =>
             (depSubst + (v -> localSubst(exprVar)), contents `merge` (
               cls.condVars + (condVar -> localSubst(condVar)),
               cls.exprVars + (exprVar -> localSubst(exprVar)),
-              cls.condTree `merge` VectorMap(pathVar -> OrderedSet(condVar)),
+              cls.condTree `merge` OrderedMap(pathVar -> OrderedSet(condVar)),
               encoding.clauses, encoding.items, cls.lambdas, cls.quantifications, encoding.pointers
             ))
           }
@@ -428,7 +427,7 @@ trait TemplateGenerator { self: Templates =>
     val dependencies = sortedDeps.map(p => depSubst(p._1))
     val structure = new TemplateStructure(struct, dependencies, depContents)
 
-    val freshSubst = exprOps.variablesOf(struct).map(v => v -> v.freshen).toVectorMap
+    val freshSubst = exprOps.variablesOf(struct).map(v => v -> v.freshen).toOrderedMap
     val freshDeps = depSubst.map { case (v, e) => freshSubst.getOrElse(v, v) -> e }
     (exprOps.replaceFromSymbols(freshSubst, struct), structure, freshDeps)
   }
@@ -443,7 +442,7 @@ trait TemplateGenerator { self: Templates =>
   private def dependenciesSource(pathVar: (Variable, Encoded), substMap: Map[Variable, Encoded], depSubst: Map[Variable, Encoded],
                                  deps: Seq[EncodedDependency]): Option[Source] = {
     val clauses = deps.map(_.clauses).foldLeft(TemplateClauses())(_ ++ _)
-    val symbols = Template.symbols(pathVar, Seq.empty, clauses, deps.flatMap(_.symbols).toVectorMap ++ depSubst)
+    val symbols = Template.symbols(pathVar, Seq.empty, clauses, deps.flatMap(_.symbols).toOrderedMap ++ depSubst)
     // a result that is a symbol of the clauses means the dependency
     val meanings = deps.collect { case EncodedDependency(r: Variable, expr, _, _, _) if !substMap.contains(r) => r -> expr }
     val values = deps.map { dep =>
@@ -459,8 +458,8 @@ trait TemplateGenerator { self: Templates =>
   }
 
   final private class Builder(pathVar: Variable, substMap: Map[Variable, Encoded]) {
-    var condVars = VectorMap[Variable, Encoded]()
-    var condTree: Map[Variable, Set[Variable]] = VectorMap(pathVar -> OrderedSet.empty)
+    var condVars = OrderedMap[Variable, Encoded]()
+    var condTree: Map[Variable, Set[Variable]] = OrderedMap(pathVar -> OrderedSet.empty)
     def storeCond(pathVar: Variable, id: Variable): Unit = {
       condVars += id -> encodeSymbol(id)
       condTree += pathVar -> (condTree.getOrElse(pathVar, OrderedSet.empty) + id)
@@ -475,12 +474,12 @@ trait TemplateGenerator { self: Templates =>
 
     @inline def encodedCond(id: Variable): Encoded = substMap.getOrElse(id, condVars(id))
 
-    var exprVars = VectorMap[Variable, Encoded]()
+    var exprVars = OrderedMap[Variable, Encoded]()
     @inline def storeExpr(id: Variable): Unit = exprVars += id -> encodeSymbol(id)
 
     // Represents clauses of the form:
     //    id => expr && ... && expr
-    var guardedExprs: Map[Variable, Seq[Expr]] = VectorMap.empty
+    var guardedExprs: Map[Variable, Seq[Expr]] = OrderedMap.empty
     def storeGuarded(guardVar: Variable, expr: Expr): Unit = {
       assert(expr.getType == BooleanType(), expr.asString + " is not of type Boolean. " + explainTyping(expr))
 
@@ -499,7 +498,7 @@ trait TemplateGenerator { self: Templates =>
     }
 
     // The typings and equalities are kept in the order in which they are stored (see [[Items]])
-    var types: Map[Encoded, Set[Typing]] = VectorMap.empty
+    var types: Map[Encoded, Set[Typing]] = OrderedMap.empty
     def storeType(pathVar: Variable, tpe: Type, arg: Expr, inDomain: Boolean = false, ground: Boolean = false)
                  (using generator: TypingGenerator): Check = {
       val b = encodedCond(pathVar)
@@ -566,7 +565,7 @@ trait TemplateGenerator { self: Templates =>
 
     // Defines the condition variable `id` as the path `guardVar` on which `cond` holds. Unlike an
     // equation, `cond` may hold calls and other items, which belong under `guardVar`.
-    var definitions: Map[Variable, Seq[Expr]] = VectorMap.empty
+    var definitions: Map[Variable, Seq[Expr]] = OrderedMap.empty
     def define(guardVar: Variable, id: Variable, cond: Expr): Unit = {
       val prev = definitions.getOrElse(guardVar, Nil)
       definitions += guardVar -> (Equals(id, and(guardVar, cond)) +: prev)
@@ -579,7 +578,7 @@ trait TemplateGenerator { self: Templates =>
     @inline def registerQuantification(quantification: QuantificationTemplate): Unit =
       quantifications :+= quantification
 
-    var equalities: Map[Encoded, Set[Equality]] = VectorMap.empty
+    var equalities: Map[Encoded, Set[Equality]] = OrderedMap.empty
     @inline def storeEquality(guardVar: Variable, e1: Expr, e2: Expr, defined: Boolean = false): Unit = {
       val b = encodedCond(guardVar)
       val encoder: Expr => Encoded = mkEncoder(localSubst)
@@ -616,10 +615,10 @@ trait TemplateGenerator { self: Templates =>
     }
 
     // The symbols that the variables of lets are replaced with
-    var bound = VectorMap[Expr, Expr]()
+    var bound = OrderedMap[Expr, Expr]()
 
     // The expressions that sources name by what the clauses have of them
-    var abstracted = VectorMap[Expr, Expr]()
+    var abstracted = OrderedMap[Expr, Expr]()
 
     def result: TemplateClauses =
       TemplateClauses(condVars, exprVars, condTree, guardedExprs, equations, types, equalities, lambdas, quantifications,
@@ -660,7 +659,7 @@ trait TemplateGenerator { self: Templates =>
     import builder._
 
     // The facts known to hold on each path, so that the partial operations they guard need no guard
-    val pathFacts = LinkedHashMap[Variable, Set[Expr]](pathVar -> facts)
+    val pathFacts = MutableOrderedMap[Variable, Set[Expr]](pathVar -> facts)
     def factsOf(v: Variable): Set[Expr] = pathFacts.getOrElse(v, OrderedSet.empty)
 
     // Groups the consecutive simple parts of a conjunction or disjunction, where each part may
@@ -715,7 +714,7 @@ trait TemplateGenerator { self: Templates =>
       case l @ Let(i, e: Lambda, b) =>
         val re = rec(pathVar, e, None) // guaranteed variable!
         if (loggingRules) bound += i.toVariable -> re
-        val rb = rec(pathVar, exprOps.replace(VectorMap(i.toVariable -> re), b), pol)
+        val rb = rec(pathVar, exprOps.replace(OrderedMap(i.toVariable -> re), b), pol)
         rb
 
       case l @ Let(i, e, b) =>
@@ -731,7 +730,7 @@ trait TemplateGenerator { self: Templates =>
             newExpr
         }
         if (loggingRules) builder.bound += i.toVariable -> bound
-        rec(pathVar, exprOps.replace(VectorMap(i.toVariable -> bound), b), pol)
+        rec(pathVar, exprOps.replace(OrderedMap(i.toVariable -> bound), b), pol)
 
       case n @ Not(e) =>
         Not(rec(pathVar, e, pol.map(!_)))
@@ -928,7 +927,7 @@ trait TemplateGenerator { self: Templates =>
         storeDefinition(pathVar, v, res)
         if (!guard(adt).exists(factsOf(pathVar))) constructionInvariant(res).foreach { inv =>
           // the invariant only mentions the encoded fields, or calls the sort's invariant on the value
-          val cond = exprOps.replace(VectorMap(res -> v), inv)
+          val cond = exprOps.replace(OrderedMap(res -> v), inv)
           storeFailure(pathVar, rec(pathVar, cond, None))
         }
         v
@@ -959,12 +958,12 @@ trait TemplateGenerator { self: Templates =>
     case _ => false
   }
 
-  private val callsMayFalsifyPath: MutableMap[Identifier, Boolean] = LinkedHashMap.empty
+  private val callsMayFalsifyPath: MutableMap[Identifier, Boolean] = MutableOrderedMap.empty
 
   private def callMayFalsifyPath(id: Identifier): Boolean = callsMayFalsifyPath.getOrElseUpdate(id,
     reachableFunctions(id).exists(fid => exprOps.exists(containsAssumption)(getFunction(fid).fullBody)))
 
-  private val reachable: MutableMap[Identifier, Set[Identifier]] = LinkedHashMap.empty
+  private val reachable: MutableMap[Identifier, Set[Identifier]] = MutableOrderedMap.empty
 
   /** The functions that calls of `id` reach. The symbols of each solver are new, so their call graph, which
     * covers the whole program, would be computed again for each solver. */
@@ -1090,7 +1089,7 @@ trait TemplateGenerator { self: Templates =>
 
         val (w, choice) = membershipGuard(pathVar)
 
-        val (args, subst, domains) = params.foldLeft((Seq.empty[Variable], VectorMap.empty[ValDef, Expr], Seq.empty[Expr])) {
+        val (args, subst, domains) = params.foldLeft((Seq.empty[Variable], OrderedMap.empty[ValDef, Expr], Seq.empty[Expr])) {
           case ((args, subst, domains), vd) =>
             val paramType = typeOps.replaceFromSymbols(subst, vd.tpe)
             val arg = Variable.fresh(vd.id.name, paramType.getType, true)
@@ -1153,10 +1152,10 @@ trait TemplateGenerator { self: Templates =>
         val predVar = guardedBy(pathVar, recBase.result, mayFalsifyPath(pred), "rp")
 
         val (p, predClauses) = mkExprClauses(predVar,
-          exprOps.replaceFromSymbols(VectorMap(vd -> newExpr), pred), localSubst)
+          exprOps.replaceFromSymbols(OrderedMap(vd -> newExpr), pred), localSubst)
         builder ++= predClauses
 
-        recBase and Check(guardedResult(pathVar, predVar, recBase.result, p, "rr"), exprOps.replaceFromSymbols(VectorMap(vd -> expr), pred))
+        recBase and Check(guardedResult(pathVar, predVar, recBase.result, p, "rr"), exprOps.replaceFromSymbols(OrderedMap(vd -> expr), pred))
 
       case SigmaType(params, to) =>
         val (newExprs, recParams) = params.zipWithIndex.map { case (vd, i) =>
@@ -1172,7 +1171,7 @@ trait TemplateGenerator { self: Templates =>
         val toVar = guardedBy(pathVar, Check.and(recParams*).result, mayFalsifyPath(to), "sp")
 
         val recTo = rec(toVar,
-          typeOps.replaceFromSymbols((params zip newExprs).toVectorMap, to),
+          typeOps.replaceFromSymbols((params zip newExprs).toOrderedMap, to),
           TupleSelect(expr, params.size + 1), state)
 
         Check.and(recParams :+ recTo.copy(result = guardedResult(pathVar, toVar, Check.and(recParams*).result, recTo.result, "sr"))*)
@@ -1198,7 +1197,7 @@ trait TemplateGenerator { self: Templates =>
 
                 // generate conditions for every ADT field to satisfy its type constraints,
                 // but substitute field references as dependent on the current instance
-                val fieldSubst = tcons.fields.map(vd => vd -> ADTSelector(expr, vd.id)).toVectorMap
+                val fieldSubst = tcons.fields.map(vd => vd -> ADTSelector(expr, vd.id)).toOrderedMap
                 val recProps = Check.and(tcons.fields.map { vd =>
                   val fieldType = typeOps.replaceFromSymbols(fieldSubst, vd.tpe)
                   rec(newBool, fieldType, ADTSelector(expr, vd.id), state.copy(recurseAdt = false))

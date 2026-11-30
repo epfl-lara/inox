@@ -151,7 +151,7 @@ trait Definitions { self: Trees =>
 
     @inline def constructors: Map[Identifier, ADTConstructor] = _constructors.get
     private val _constructors: Lazy[Map[Identifier, ADTConstructor]] =
-      Lazy(sorts.values.flatMap(_.constructors.map(cons => cons.id -> cons)).toVectorMap)
+      Lazy(sorts.values.flatMap(_.constructors.map(cons => cons.id -> cons)).toOrderedMap)
 
 
     type Semantics = inox.Semantics {
@@ -271,7 +271,7 @@ trait Definitions { self: Trees =>
         if typeOps.typeParamsOf(arg).contains(tp)
       } yield ((sort.id, i), (id, j), arg != tp, sort, vd.tpe)
 
-      val successors: Map[Param, Seq[Param]] = flows.orderedGroupBy(_._1).view.mapValues(_.map(_._2)).toVectorMap
+      val successors: Map[Param, Seq[Param]] = flows.orderedGroupBy(_._1).view.mapValues(_.map(_._2)).toOrderedMap
       def reaches(from: Param, to: Param): Boolean = {
         val seen = scala.collection.mutable.LinkedHashSet.empty[Param]
         def rec(p: Param): Boolean = p == to || (seen.add(p) && successors.getOrElse(p, Seq()).exists(rec))
@@ -344,15 +344,15 @@ trait Definitions { self: Trees =>
       // over, directly or in the functions it calls (those that quantify over none are left out)
       val quantifiedTypeParams: Map[Identifier, Set[Int]] = {
         val generic = functions.values.filter(_.tparams.nonEmpty).toSeq
-        val direct = generic.map(fd => fd.id -> boundTypes(fd.fullBody).toSeq).toVectorMap
+        val direct = generic.map(fd => fd.id -> boundTypes(fd.fullBody).toSeq).toOrderedMap
         val genericCalls = generic.map(fd => fd.id -> calls(fd.fullBody).toSeq.filter {
           case (callee, tps) => tps.nonEmpty
-        }).toVectorMap
+        }).toOrderedMap
         def mentioned(fd: FunDef, tpes: Seq[Type]): Set[Int] = fd.tparams.zipWithIndex.collect {
           case (tpd, i) if tpes.exists(tpe => typeOps.typeParamsOf(tpe) contains tpd.tp) => i
         }.toOrderedSet
 
-        var result = generic.map(fd => fd.id -> mentioned(fd, direct(fd.id))).filter(_._2.nonEmpty).toVectorMap
+        var result = generic.map(fd => fd.id -> mentioned(fd, direct(fd.id))).filter(_._2.nonEmpty).toOrderedMap
         var changed = true
         while (changed) {
           changed = false
@@ -374,7 +374,7 @@ trait Definitions { self: Trees =>
           quantifiedTypeParams.getOrElse(callee, OrderedSet()).flatMap(i => sortsOf(tps(i)))
         }
 
-      val functionSorts = scala.collection.mutable.LinkedHashMap.empty[Identifier, Set[Identifier]]
+      val functionSorts = MutableOrderedMap.empty[Identifier, Set[Identifier]]
       // the sorts that `e` quantifies over, directly or in the functions it calls
       def quantifiedSortsIn(e: Expr): Set[Identifier] = {
         val called = exprOps.functionCallsOf(e).map(_.id)
@@ -615,7 +615,7 @@ trait Definitions { self: Trees =>
     @inline def hasEquality: Boolean = equality.isDefined
 
     @inline def tpSubst: Map[TypeParameter, Type] = _tpSubst.get
-    private val _tpSubst = Lazy((definition.typeArgs zip tps).toVectorMap.filter(tt => tt._1 != tt._2))
+    private val _tpSubst = Lazy((definition.typeArgs zip tps).toOrderedMap.filter(tt => tt._1 != tt._2))
 
     /** A [[Types.Type Type]] instantiated with this [[TypedADTSort]]'s type instantiation */
     def instantiate(t: Type): Type = typeOps.instantiateType(t, tpSubst)
@@ -720,7 +720,7 @@ trait Definitions { self: Trees =>
     }
 
     @inline def tpSubst: Map[TypeParameter, Type] = _tpSubst.get
-    private val _tpSubst = Lazy((fd.typeArgs zip tps).toVectorMap.filter(tt => tt._1 != tt._2))
+    private val _tpSubst = Lazy((fd.typeArgs zip tps).toOrderedMap.filter(tt => tt._1 != tt._2))
 
     /** A [[Types.Type Type]] instantiated with this [[TypedFunDef]]'s type instantiation */
     def instantiate(t: Type): Type = typeOps.instantiateType(t, tpSubst)
@@ -740,7 +740,7 @@ trait Definitions { self: Trees =>
       */
     def paramSubst(realArgs: Seq[Expr]) = {
       require(realArgs.size == params.size)
-      (params zip realArgs).toVectorMap
+      (params zip realArgs).toOrderedMap
     }
 
     /** Substitute this [[TypedFunDef]]'s formal parameters with real arguments in some expression

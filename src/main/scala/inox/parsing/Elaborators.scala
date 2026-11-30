@@ -3,7 +3,6 @@
 package inox
 package parsing
 
-import scala.collection.immutable.VectorMap
 
 import scala.util.parsing.input._
 
@@ -130,7 +129,7 @@ trait Elaborators
     def isComparable(a: Type)(using position: Position): Constraint = HasClass(a, Comparable).setPos(position)
     def isBitVector(a: Type)(using position: Position): Constraint = HasClass(a, Bits).setPos(position)
     def atIndex(tup: Type, mem: Type, idx: Int)(using position: Position) = AtIndexEqual(tup, mem, idx).setPos(position)
-    def hasSortIn(a: Type, sorts: (ADTSort, Type => Seq[Constraint])*)(using position: Position) = HasSortIn(a, sorts.toVectorMap).setPos(position)
+    def hasSortIn(a: Type, sorts: (ADTSort, Type => Seq[Constraint])*)(using position: Position) = HasSortIn(a, sorts.toOrderedMap).setPos(position)
   }
 
   case class Eventual[+A](fun: Unifier => A, _dummy: Unit)
@@ -195,7 +194,7 @@ trait Elaborators
   }
 
   object Store {
-    def empty: Store = new Store(VectorMap(), VectorMap(), VectorMap(), VectorMap(), VectorMap(), VectorMap())
+    def empty: Store = new Store(OrderedMap(), OrderedMap(), OrderedMap(), OrderedMap(), OrderedMap(), OrderedMap())
   }
 
   /** Represents a set of constraints with a value.

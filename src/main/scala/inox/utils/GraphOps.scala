@@ -2,9 +2,8 @@
 
 package inox.utils
 
-import inox.{OrderedSet, toOrderedSet, toVectorMap, orderedGroupBy, orderedGroupMap, orderedKeySet}
+import inox.{OrderedSet, toOrderedSet, toOrderedMap, orderedGroupBy, orderedGroupMap}
 
-import inox.{OrderedSet, toOrderedSet, toVectorMap, orderedGroupBy, orderedGroupMap, orderedKeySet}
 
 object GraphOps {
   
@@ -19,14 +18,14 @@ object GraphOps {
       val (noPreds, hasPreds) = toPreds.partition { _._2.isEmpty }
       if (noPreds.isEmpty) {
         if (hasPreds.isEmpty) Right(done.reverse) 
-        else Left(hasPreds.orderedKeySet)
+        else Left(hasPreds.keySet)
       } else {
         val found : Seq[A] = noPreds.keys.toSeq
-        tSort(hasPreds.view.mapValues { _ -- found }.toVectorMap, found ++ done)
+        tSort(hasPreds.view.mapValues { _ -- found }.toOrderedMap, found ++ done)
       }
     }
     // predecessors that aren't keys have no predecessors themselves
-    val allNodes = toPreds.values.flatten.map(_ -> OrderedSet.empty[A]).toVectorMap ++ toPreds
+    val allNodes = toPreds.values.flatten.map(_ -> OrderedSet.empty[A]).toOrderedMap ++ toPreds
     tSort(allNodes, Seq())
   }
 
@@ -42,7 +41,7 @@ object GraphOps {
   
   def sources[A](graph : Map[A,Set[A]]) = {
     val notSources = graph.values.toOrderedSet.flatten
-    graph.orderedKeySet -- notSources
+    graph.keySet -- notSources
   }
   
   def sinks[A](graph : Map[A,Set[A]]) = 

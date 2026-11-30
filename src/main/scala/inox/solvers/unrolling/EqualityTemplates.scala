@@ -4,11 +4,9 @@ package inox
 package solvers
 package unrolling
 
-import scala.collection.mutable.LinkedHashMap
 
 import utils._
 
-import scala.collection.immutable.VectorMap
 import scala.collection.mutable.{Map => MutableMap}
 
 /** Incrementally unfolds equality relations between types for which the
@@ -32,13 +30,13 @@ trait EqualityTemplates { self: Templates =>
     * mention the symbols of the types they compare, so a pop can't give a type a new one. */
   private object equalityCaches {
     /** Whether the equality of each type is unrolled (see [[unrollEquality]]). */
-    val unroll: MutableMap[Type, Boolean] = LinkedHashMap.empty
+    val unroll: MutableMap[Type, Boolean] = MutableOrderedMap.empty
     /** The equality symbol of each type (see [[equalitySymbol]]). */
-    val symbols: MutableMap[Type, (Variable, Encoded)] = LinkedHashMap.empty
+    val symbols: MutableMap[Type, (Variable, Encoded)] = MutableOrderedMap.empty
     /** The template of the equality of each type (see [[EqualityTemplate]]). */
-    val templates: MutableMap[Type, EqualityTemplate] = LinkedHashMap.empty
+    val templates: MutableMap[Type, EqualityTemplate] = MutableOrderedMap.empty
     /** The negation of each blocker of equalities (see [[equalityManager.satisfactionAssumptions]]). */
-    val negations: MutableMap[Encoded, Encoded] = LinkedHashMap.empty
+    val negations: MutableMap[Encoded, Encoded] = MutableOrderedMap.empty
   }
 
   /** Whether the equality of `tpe` is unrolled (see [[ast.TypeOps.unrollEquality]]). The equality
@@ -117,12 +115,12 @@ trait EqualityTemplates { self: Templates =>
 
         case _ => throw new InternalSolverError(s"Why does $tpe require equality unrolling!?")
       }
-      val bindings = (args zip argsT).toVectorMap + (f -> fT) + (pathVar -> pathVarT)
+      val bindings = (args zip argsT).toOrderedMap + (f -> fT) + (pathVar -> pathVarT)
       val tmplClauses = mkClauses0(pathVar, Equals(Application(f, args), body), bindings)
 
       val (contents, _) = Template.contents(
         pathVar -> pathVarT, args zip argsT, tmplClauses,
-        substMap = VectorMap(f -> fT), optApp = Some(fT -> FunctionType(Seq(tpe, tpe), BooleanType())),
+        substMap = OrderedMap(f -> fT), optApp = Some(fT -> FunctionType(Seq(tpe, tpe), BooleanType())),
         source = Some((Some(Application(f, args)), body))
       )
 
@@ -213,11 +211,11 @@ trait EqualityTemplates { self: Templates =>
     *                     with that condition, which [[Rule.Transitivity]] chains */
   private[unrolling] case class EqualityState(
     equalities: Pending[Encoded, Equality],
-    eqBlockers: VectorMap[Equality, Encoded],
+    eqBlockers: OrderedMap[Equality, Encoded],
     instantiated: Map[Type, Set[(Encoded, Encoded, Encoded)]])
 
   private[unrolling] object equalityManager extends Manager {
-    private[EqualityTemplates] val state = new Snapshots(EqualityState(Pending.empty, VectorMap.empty, VectorMap.empty))
+    private[EqualityTemplates] val state = new Snapshots(EqualityState(Pending.empty, OrderedMap.empty, OrderedMap.empty))
 
     val incrementals: Seq[IncrementalState] = Seq(state)
 

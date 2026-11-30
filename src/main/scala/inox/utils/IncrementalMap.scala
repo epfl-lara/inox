@@ -2,7 +2,9 @@
 
 package inox.utils
 
-import scala.collection.mutable.{Map => MMap, LinkedHashMap, Builder, Shrinkable}
+import inox.MutableOrderedMap
+
+import scala.collection.mutable.{Map => MMap, Builder, Shrinkable}
 
 /** A stack of mutable maps with a map-like API and methods to push and pop
   *
@@ -22,10 +24,10 @@ class IncrementalMap[A, B] private(dflt: Option[B])
     case None => map
   }
 
-  private var stack: List[MMap[A, B]] = List(withDefault(LinkedHashMap()))
+  private var stack: List[MMap[A, B]] = List(withDefault(MutableOrderedMap()))
 
   override def clear(): Unit = {
-    stack = List(withDefault(LinkedHashMap()))
+    stack = List(withDefault(MutableOrderedMap()))
   }
 
   override def reset(): Unit = {
@@ -33,7 +35,7 @@ class IncrementalMap[A, B] private(dflt: Option[B])
   }
 
   override def push(): Unit = {
-    stack ::= withDefault(LinkedHashMap[A, B]() ++ stack.head)
+    stack ::= withDefault(MutableOrderedMap[A, B]() ++ stack.head)
   }
 
   override def pop(): Unit = {
@@ -42,7 +44,7 @@ class IncrementalMap[A, B] private(dflt: Option[B])
 
   def withDefaultValue[B1 >: B](dflt: B1) = {
     val map = new IncrementalMap[A, B1](Some(dflt))
-    map.stack = stack.map(frame => map.withDefault(LinkedHashMap[A, B1]() ++ frame))
+    map.stack = stack.map(frame => map.withDefault(MutableOrderedMap[A, B1]() ++ frame))
     map
   }
 

@@ -2,7 +2,6 @@
 
 package inox
 
-import scala.collection.immutable.VectorMap
 
 object optPrintInterpretations extends FlagOptionDef("print-interpretations", false)
 
@@ -12,13 +11,13 @@ object Model {
                     override val vars: Map[p.trees.ValDef, p.trees.Expr],
                     override val interpretations: Map[(Identifier, Seq[p.trees.Type]), p.trees.Expr])
       extends Model(program)(vars, interpretations)
-    new EmptyImpl(p, VectorMap.empty, VectorMap.empty)
+    new EmptyImpl(p, OrderedMap.empty, OrderedMap.empty)
   }
 
   def apply(p: Program)(
     vs: Map[p.trees.ValDef, p.trees.Expr],
     cs: Map[(Identifier, Seq[p.trees.Type]), p.trees.Expr],
-    tps: Map[p.trees.TypeParameter, p.trees.Type] = VectorMap.empty[p.trees.TypeParameter, p.trees.Type]
+    tps: Map[p.trees.TypeParameter, p.trees.Type] = OrderedMap.empty[p.trees.TypeParameter, p.trees.Type]
   ): p.Model = {
     class Impl(override val program: p.type,
                override val vars: Map[p.trees.ValDef, p.trees.Expr],
@@ -38,7 +37,7 @@ class Model(val program: Program)
            (val vars: Map[program.trees.ValDef, program.trees.Expr],
             val interpretations: Map[(Identifier, Seq[program.trees.Type]), program.trees.Expr],
             val types: Map[program.trees.TypeParameter, program.trees.Type] =
-              VectorMap.empty[program.trees.TypeParameter, program.trees.Type]) { self =>
+              OrderedMap.empty[program.trees.TypeParameter, program.trees.Type]) { self =>
   import program.{Model => _, _}
   import program.trees._
 
@@ -70,7 +69,7 @@ class Model(val program: Program)
     }.mkString("\n")
 
     val varString: String = if (vars.isEmpty) "" else {
-      val max = vars.orderedKeySet.map(_.asString.length).max
+      val max = vars.keySet.map(_.asString.length).max
       (for ((vd, e) <- vars) yield {
         ("%-" + max + "s -> %s").format(vd.asString, e.asString)
       }).mkString("\n")

@@ -2,8 +2,6 @@ package inox
 package solvers
 package invariant
 
-import scala.collection.mutable.LinkedHashMap
-import scala.collection.immutable.VectorMap
 
 import inox.solvers.SolverResponses.CheckConfiguration
 
@@ -277,9 +275,9 @@ abstract class AbstractInvariantSolver(override val program: Program,
     import collection.mutable.{Map => MMap}
 
     // guards corresponding to variables
-    private val variableGuards: MMap[Variable, List[Expr]] = LinkedHashMap.empty
+    private val variableGuards: MMap[Variable, List[Expr]] = MutableOrderedMap.empty
     private val functionReplacements: IncrementalBijection[TypedFunDef, Expr] = IncrementalBijection()
-    private val functionClauses: MMap[TypedFunDef, Set[Expr]] = LinkedHashMap.empty
+    private val functionClauses: MMap[TypedFunDef, Set[Expr]] = MutableOrderedMap.empty
     private val callReplacements: IncrementalBijection[Variable, FunctionInvocation] = IncrementalBijection()
 
     def functionOf(v: Variable): Option[FunctionInvocation] = 
@@ -674,8 +672,8 @@ abstract class AbstractInvariantSolver(override val program: Program,
 
   // TODO: Move
 
-  private val HOVarLookup: collection.mutable.Map[Variable, Expr] = collection.mutable.LinkedHashMap.empty
-  private val LambdaLookup: collection.mutable.Map[Lambda, (Clauses, Variable)] = collection.mutable.LinkedHashMap.empty
+  private val HOVarLookup: collection.mutable.Map[Variable, Expr] = MutableOrderedMap.empty
+  private val LambdaLookup: collection.mutable.Map[Lambda, (Clauses, Variable)] = MutableOrderedMap.empty
 
   /**
     * Recall or register the representation for an HOF variable
@@ -751,13 +749,13 @@ abstract class AbstractInvariantSolver(override val program: Program,
   /* Communicate with solver */
 
   protected lazy val emptyModel: underlyingHorn.Model = 
-    inox.Model(targetProgram)(VectorMap.empty, VectorMap.empty)
+    inox.Model(targetProgram)(OrderedMap.empty, OrderedMap.empty)
     // underlyingHorn.checkAssumptions(SolverResponses.Model)(Set.empty) match
     //   case SolverResponses.SatWithModel(model) => model
     //   case _ => throw new Exception("Could not construct empty model.")
 
   protected def emptyProgramModel: Model = 
-    inox.Model(program)(VectorMap.empty, VectorMap.empty)
+    inox.Model(program)(OrderedMap.empty, OrderedMap.empty)
 
   private def encodeAssumptions(assumptions: Set[Source]): Set[Encoded] = 
     assumptions

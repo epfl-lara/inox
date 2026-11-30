@@ -10,7 +10,7 @@ import utils._
 
 import scala.collection.generic.CanBuildFrom
 import scala.collection.mutable.{Set => MutableSet}
-import scala.collection.immutable.{ListSet, VectorMap}
+import scala.collection.immutable.ListSet
 
 trait Templates
   extends TemplateGenerator
@@ -69,8 +69,8 @@ trait Templates
   def extractNot(e: Encoded): Option[Encoded]
   def decodePartial(e: Encoded, tpe: Type): Option[Expr]
 
-  private[unrolling] lazy val trueT = mkEncoder(VectorMap.empty)(BooleanLiteral(true))
-  private[unrolling] lazy val falseT = mkEncoder(VectorMap.empty)(BooleanLiteral(false))
+  private[unrolling] lazy val trueT = mkEncoder(OrderedMap.empty)(BooleanLiteral(true))
+  private[unrolling] lazy val falseT = mkEncoder(OrderedMap.empty)(BooleanLiteral(false))
 
   /** The modes of the unfolding that the options select. */
   lazy val modes: UnfoldingModes = new UnfoldingModes(options)
@@ -93,9 +93,9 @@ trait Templates
     * which they are unfolded, in the order in which the keys were first registered. Items registered
     * under a pending key join it, at the earliest of their generations, and a promoted key is
     * unfolded at the current generation. */
-  final case class Pending[K, I](entries: VectorMap[K, (Int, Set[I])]) {
+  final case class Pending[K, I](entries: OrderedMap[K, (Int, Set[I])]) {
     def isEmpty: Boolean = entries.isEmpty
-    def keys: Iterable[K] = entries.orderedKeySet
+    def keys: Iterable[K] = entries.keySet
     def contains(key: K): Boolean = entries.contains(key)
 
     /** The earliest generation of the pending keys, if any. */
@@ -125,7 +125,7 @@ trait Templates
   }
 
   object Pending {
-    def empty[K, I]: Pending[K, I] = Pending(VectorMap.empty)
+    def empty[K, I]: Pending[K, I] = Pending(OrderedMap.empty)
   }
 
   private val managers: Seq[Manager] = Seq(
@@ -341,18 +341,18 @@ trait Templates
   extension [A,B](map: Map[A,Set[B]]) {
     @annotation.targetName("mergeMapSetMap")
     // Keeps the keys and the elements in insertion order, so that the clauses don't depend on hash codes
-    def merge(that: Map[A,Set[B]]): Map[A,Set[B]] = that.foldLeft(VectorMap.from(map)) {
+    def merge(that: Map[A,Set[B]]): Map[A,Set[B]] = that.foldLeft(OrderedMap.from(map)) {
       case (acc, (k, bs)) => acc.updated(k, ListSet.from(acc.getOrElse(k, ListSet.empty)) ++ bs)
     }
     @annotation.targetName("mergeMapSetTuple")
     def merge(that: (A,B)): Map[A,Set[B]] =
-      VectorMap.from(map).updated(that._1, ListSet.from(map.getOrElse(that._1, ListSet.empty)) + that._2)
+      OrderedMap.from(map).updated(that._1, ListSet.from(map.getOrElse(that._1, ListSet.empty)) + that._2)
   }
 
   extension [A,B](map: Map[A,Seq[B]]) {
     @annotation.targetName("mergeMapSeqMap")
     // Keeps the keys in insertion order, so that the clauses don't depend on hash codes
-    def merge(that: Map[A,Seq[B]]): Map[A,Seq[B]] = that.foldLeft(VectorMap.from(map)) {
+    def merge(that: Map[A,Seq[B]]): Map[A,Seq[B]] = that.foldLeft(OrderedMap.from(map)) {
       case (acc, (k, bs)) => acc.updated(k, (acc.getOrElse(k, Seq.empty) ++ bs).distinct)
     }
 
@@ -377,14 +377,14 @@ trait Templates
   type Pointers   = Map[Encoded, Encoded]
 
   /** The items of a template under their blockers. The blockers and the items under each blocker
-    * are kept in the order in which they were found (as [[VectorMap]]s and [[ListSet]]s), so that the
+    * are kept in the order in which they were found (as [[OrderedMap]]s and [[ListSet]]s), so that the
     * order in which they are instantiated, and thus the order of the clauses, doesn't depend on the
     * hash codes of the encoded terms. */
   type Items      = Map[Encoded, Set[Item]]
 
   extension (items: Items) {
     /** The items that `select` picks, under their blockers. */
-    def ofKind[I](select: PartialFunction[Item, I]): Map[Encoded, Set[I]] = VectorMap.from(items).flatMap { case (b, is) =>
+    def ofKind[I](select: PartialFunction[Item, I]): Map[Encoded, Set[I]] = OrderedMap.from(items).flatMap { case (b, is) =>
       val selected = ListSet.from(is.iterator.collect(select))
       if (selected.isEmpty) None else Some(b -> selected)
     }
@@ -399,11 +399,11 @@ trait Templates
 
   /** The items of a map from blockers to items of one kind. */
   def asItems[I <: Item](guarded: Map[Encoded, Set[I]]): Items =
-    VectorMap.from(guarded).map { case (b, is) => b -> (ListSet.from(is): Set[Item]) }
+    OrderedMap.from(guarded).map { case (b, is) => b -> (ListSet.from(is): Set[Item]) }
 
   object TemplateContents {
     def empty(pathVar: (Variable, Encoded), args: Seq[(Variable, Encoded)]) =
-      TemplateContents(pathVar, args, VectorMap(), VectorMap(), VectorMap(), Seq(), VectorMap(), Seq(), Seq(), VectorMap())
+      TemplateContents(pathVar, args, OrderedMap(), OrderedMap(), OrderedMap(), Seq(), OrderedMap(), Seq(), Seq(), OrderedMap())
   }
 
   /** What a template is of, in the solver's terms (see [[certificates.Source]]). The certificates
@@ -438,7 +438,7 @@ trait Templates
           certificates.Source.Original(encoder(o), allNames.map((sub, name) => encoder(name) -> encoder(sub)),
             steps.map((rule, term) => rule -> encoder(term)))
         })
-        case Some(c) if definition && names.map(_._1).distinct.size == names.size && renamed(expr, names.toVectorMap) == source(expr) =>
+        case Some(c) if definition && names.map(_._1).distinct.size == names.size && renamed(expr, names.toOrderedMap) == source(expr) =>
           Definition(enc(c), names.map((original, name) => encoder(name) -> encoder(original)), where)
         case Some(c) => Function(enc(c), enc(expr), where)
       })
@@ -515,7 +515,7 @@ trait Templates
         pathVar._1 -> substituter(pathVar._2),
         arguments, condVars, exprVars, condTree,
         clauses.map(substituter),
-        VectorMap.from(items).map { case (b, is) => substituter(b) -> ListSet.from(is.iterator.map(_.substitute(substituter, msubst))) },
+        OrderedMap.from(items).map { case (b, is) => substituter(b) -> ListSet.from(is.iterator.map(_.substitute(substituter, msubst))) },
         lambdas.map(_.substitute(substituter, msubst)),
         quantifications.map(_.substitute(substituter, msubst)),
         pointers.map(p => substituter(p._1) -> substituter(p._2)),
@@ -525,7 +525,7 @@ trait Templates
 
     /** Instantiates the contents under `aVar`, where the arguments take the values `args`. */
     def instantiation(aVar: Encoded, args: Seq[Arg]): Instantiation =
-      instantiation(aVar, (this.args zip args).toVectorMap + (pathVar._2 -> Left(aVar)))
+      instantiation(aVar, (this.args zip args).toOrderedMap + (pathVar._2 -> Left(aVar)))
 
     /** Instantiates the contents under `aVar`, where `baseSubst` gives the values of their symbols. */
     def instantiation(aVar: Encoded, baseSubst: Map[Encoded, Arg]): Instantiation =
@@ -623,7 +623,7 @@ trait Templates
       * constructing [[locals]].
       */
     lazy val (key, instantiation, locals, instantiationSubst) = {
-      val inst = contents.instantiation(contents.pathVar._2, VectorMap.empty[Encoded, Arg])
+      val inst = contents.instantiation(contents.pathVar._2, OrderedMap.empty[Encoded, Arg])
       val instantiation = Rule.Instance(inst, InstanceOf.Expression(_ => false)).clauses
       val substMap = inst.substMap
 
@@ -632,7 +632,7 @@ trait Templates
 
       val sortedDeps = exprOps.variablesOf(body).toSeq.sortBy(_.id)
       val locals = sortedDeps zip deps
-      (key, instantiation, locals, substMap.view.mapValues(_.encoded).toVectorMap)
+      (key, instantiation, locals, substMap.view.mapValues(_.encoded).toOrderedMap)
     }
 
     override def equals(that: Any): Boolean = that match {
@@ -664,9 +664,9 @@ trait Templates
 
     private def resultPointers(encoder: Expr => Encoded)(expr: Expr): Map[Encoded, Encoded] = {
       val pointers = expr match {
-        case Equals(v @ (_: Variable | _: FunctionInvocation | _: Application), e) => collectSelectors(e, v).toVectorMap
-        case Equals(e, v @ (_: Variable | _: FunctionInvocation | _: Application)) => collectSelectors(e, v).toVectorMap
-        case _ => VectorMap.empty[Expr, Variable]
+        case Equals(v @ (_: Variable | _: FunctionInvocation | _: Application), e) => collectSelectors(e, v).toOrderedMap
+        case Equals(e, v @ (_: Variable | _: FunctionInvocation | _: Application)) => collectSelectors(e, v).toOrderedMap
+        case _ => OrderedMap.empty[Expr, Variable]
       }
 
       pointers.map(p => encoder(p._1) -> encoder(p._2))
@@ -680,7 +680,7 @@ trait Templates
         case e: Tuple => collectSelectors(e, e).toOrderedSet
         case e: ADT => collectSelectors(e, e).toOrderedSet
         case _ => OrderedSet.empty[(Expr, Variable)]
-      } (expr).toVectorMap
+      } (expr).toOrderedMap
 
       pointers.map(p => encoder(p._1) -> encoder(p._2))
     }
@@ -695,7 +695,7 @@ trait Templates
 
     def extractCalls(
       expr: Expr,
-      substMap: Map[Variable, Encoded] = VectorMap.empty[Variable, Encoded],
+      substMap: Map[Variable, Encoded] = OrderedMap.empty[Variable, Encoded],
       optCall: Option[(Callee, Seq[Arg])] = None,
       optApp: Option[App] = None
     ): ExtractedCalls = {
@@ -704,7 +704,7 @@ trait Templates
       val pointers = lambdaPointers(encoder)(expr)
 
       val exprToMatcher = exprOps.fold[Map[Expr, Matcher]] { (expr, res) =>
-        val result = res.flatten.toVectorMap
+        val result = res.flatten.toOrderedMap
 
         result ++ (expr match {
           case QuantificationMatcher(c, Seq(e1, _)) if c == equalitySymbol(e1.getType)._1 => None
@@ -817,7 +817,7 @@ trait Templates
       pathVar: (Variable, Encoded),
       arguments: Seq[(Variable, Encoded)],
       tmplClauses: TemplateClauses,
-      substMap: Map[Variable, Encoded] = VectorMap.empty[Variable, Encoded],
+      substMap: Map[Variable, Encoded] = OrderedMap.empty[Variable, Encoded],
       optCall: Option[Callee] = None,
       optApp: Option[(Encoded, FunctionType)] = None,
       partial: Boolean = false
@@ -836,10 +836,10 @@ trait Templates
       val (clauses, items, pointers) = {
         var clauses  : Clauses  = Seq.empty
         var items    : Items    = asItems(tmplClauses.types) `merge` asItems(equals)
-        var pointers : Pointers = VectorMap.empty
+        var pointers : Pointers = OrderedMap.empty
 
         val pv = pathVar._1
-        for ((b,es) <- guardedExprs `merge` definitions `merge` VectorMap(pv -> eqs)) {
+        for ((b,es) <- guardedExprs `merge` definitions `merge` OrderedMap(pv -> eqs)) {
           var bItems : Set[Item] = ListSet.empty
           for (e <- es) {
             val extracted = extractCalls(e, idToTrId, optIdCall, optIdApp)
@@ -847,7 +847,7 @@ trait Templates
             pointers ++= extracted.pointers
           }
 
-          if (bItems.nonEmpty) items = items `merge` VectorMap(idToTrId(b) -> bItems)
+          if (bItems.nonEmpty) items = items `merge` OrderedMap(idToTrId(b) -> bItems)
         }
 
         for (e <- guardedExprs.getOrElse(pv, Seq.empty)) {
@@ -868,8 +868,8 @@ trait Templates
       val stringRepr : () => String = () => {
         val (blockers, applications, matchers, reads) = (items.calls, items.apps, items.matchers, items.reads)
         " * Activating boolean : " + pathVar._1.asString + "\n" +
-        " * Control booleans   : " + condVars.orderedKeySet.map(_.asString).mkString(", ") + "\n" +
-        " * Expression vars    : " + exprVars.orderedKeySet.map(_.asString).mkString(", ") + "\n" +
+        " * Control booleans   : " + condVars.keySet.map(_.asString).mkString(", ") + "\n" +
+        " * Expression vars    : " + exprVars.keySet.map(_.asString).mkString(", ") + "\n" +
         " * Clauses            : " + (if (guardedExprs.isEmpty) "\n" else {
           "\n   " + (for ((b,es) <- guardedExprs; e <- es) yield (b.asString + " ==> " + e.asString)).mkString("\n   ") + "\n"
         }) +
@@ -900,7 +900,7 @@ trait Templates
       pathVar: (Variable, Encoded),
       arguments: Seq[(Variable, Encoded)],
       tmplClauses: TemplateClauses,
-      substMap: Map[Variable, Encoded] = VectorMap.empty,
+      substMap: Map[Variable, Encoded] = OrderedMap.empty,
       optCall: Option[Callee] = None,
       optApp: Option[(Encoded, FunctionType)] = None,
       partial: Boolean = false,
@@ -957,12 +957,12 @@ trait Templates
     private var subst: Map[Encoded, Arg] = baseSubst
     private val buffer = new scala.collection.mutable.ListBuffer[Encoded]
 
-    private def substitution: Map[Encoded, Encoded] = subst.view.mapValues(_.encoded).toVectorMap
+    private def substitution: Map[Encoded, Encoded] = subst.view.mapValues(_.encoded).toOrderedMap
 
     private def freshSymbols(): Unit = {
       val freshSubst = contents.exprVars.map { case (v, vT) => vT -> encodeSymbol(v) } ++
                        freshConds(aVar, contents.condVars, contents.condTree)
-      subst = freshSubst.view.mapValues(Left(_)).toVectorMap ++ baseSubst
+      subst = freshSubst.view.mapValues(Left(_)).toOrderedMap ++ baseSubst
     }
 
     // We instantiate types before quantifications in order to register functions
@@ -981,7 +981,7 @@ trait Templates
     private def lambdas(): Unit = {
       var seen : Set[LambdaTemplate] = OrderedSet.empty
 
-      val lambdaKeys = contents.lambdas.map(lambda => lambda.ids._2 -> lambda).toVectorMap
+      val lambdaKeys = contents.lambdas.map(lambda => lambda.ids._2 -> lambda).toOrderedMap
       def extractSubst(lambda: LambdaTemplate): Unit = {
         for {
           dep <- lambda.closures.map(_._2) flatMap lambdaKeys.get
@@ -1007,7 +1007,7 @@ trait Templates
       for (q <- others ++ positives) {
         val substQuant = q.substitute(mkSubstituter(substitution), matcherSubst)
         val (map, cls) = instantiateQuantification(substQuant)
-        subst ++= map.view.mapValues(Left(_)).toVectorMap
+        subst ++= map.view.mapValues(Left(_)).toOrderedMap
         buffer ++= cls
       }
     }
@@ -1059,7 +1059,7 @@ trait Templates
 
       val allClauses = new scala.collection.mutable.ListBuffer[Encoded]
       if (failure.isEmpty) allClauses ++= literals.flatMap(f => Rule.Unreachable(substituter(f)).clauses)
-      allClauses ++= generated(contents, substMap.view.mapValues(_.encoded).toVectorMap, contents.clauses.map(substituter))
+      allClauses ++= generated(contents, substMap.view.mapValues(_.encoded).toOrderedMap, contents.clauses.map(substituter))
 
       // Applies `f` to the items that `select` picks, under their substituted blockers
       def each[I](select: PartialFunction[Item, I])(f: (Encoded, I) => Unit): Unit =
@@ -1129,7 +1129,7 @@ trait Templates
     val (contents, _) = Template.contents(start -> encodedStart, bindings.toSeq, tmplClauses,
       source = source.map(None -> _), original = original)
     val instance =
-      Rule.Instance(contents.instantiation(encodedStart, VectorMap.empty[Encoded, Arg]), InstanceOf.Expression(exempt)).clauses
+      Rule.Instance(contents.instantiation(encodedStart, OrderedMap.empty[Encoded, Arg]), InstanceOf.Expression(exempt)).clauses
     val allClauses = root(encodedStart) ++ instance
 
     for (cl <- allClauses) {
@@ -1165,7 +1165,7 @@ trait Templates
     val v1 = Variable.fresh("f", tpe, true)
     val v2 = Variable.fresh("g", tpe, true)
     val ws = tpe.from.map(tp => Variable.fresh("w", tp, true))
-    val bindings = VectorMap(v1 -> f1, v2 -> f2) ++ ws.map(w => w -> encodeSymbol(w))
+    val bindings = OrderedMap(v1 -> f1, v2 -> f2) ++ ws.map(w => w -> encodeSymbol(w))
     recordDistinguishingInput(f1, f2, tpe, ws.map(bindings))
 
     // the compared functions have already been typed where they were registered
@@ -1239,7 +1239,7 @@ trait Templates
 
     def body(t: LambdaTemplate): (Encoded, Option[Encoded], Clauses) = {
       val copy = encodeSymbol(Variable.fresh("body", tpe, true))
-      val template = t.substitute(mkSubstituter(VectorMap(t.ids._2 -> copy)), VectorMap.empty)
+      val template = t.substitute(mkSubstituter(OrderedMap(t.ids._2 -> copy)), OrderedMap.empty)
       val failure = if (partial) Some(encodeSymbol(Variable.fresh("fails", BooleanType(), true))) else None
       (mkApp(copy, tpe, wsT), failure, Rule.Unfold(template, unfold, wsT.map(Left(_)), failure).clauses)
     }
@@ -1252,7 +1252,7 @@ trait Templates
       case _ => differ
     }
 
-    val bindings = (ws zip wsT).toVectorMap
+    val bindings = (ws zip wsT).toOrderedMap
     val typing = instantiate(bindings, { (start, encodedStart) =>
       val substMap = bindings + (start -> encodedStart)
       val tpeClauses = ws.map { w =>
@@ -1279,7 +1279,7 @@ trait Templates
     val v1 = Variable.fresh("f", tpe, true)
     val v2 = Variable.fresh("g", tpe, true)
     val agree = Variable.fresh("agree", BooleanType(), true)
-    val bindings = terms ++ VectorMap(v1 -> f1, v2 -> f2, agree -> encodeSymbol(agree))
+    val bindings = terms ++ OrderedMap(v1 -> f1, v2 -> f2, agree -> encodeSymbol(agree))
     // the compared functions have already been typed where they were registered, and so have the terms
     declared += v1 -> f1
     declared += v2 -> f2

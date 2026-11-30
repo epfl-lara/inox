@@ -3,7 +3,6 @@
 package inox
 package transformers
 
-import scala.collection.immutable.VectorMap
 
 import utils._
 
@@ -59,12 +58,12 @@ trait SimplifierWithPath extends SimplifierWithPC {
   }
 
   object Env extends PathProvider[Env] {
-    def empty = new Env(OrderedSet(), VectorMap())
+    def empty = new Env(OrderedSet(), OrderedMap())
 
     /** The empty path of a simplification that records its steps in `recorder` and evaluates
       * its ground terms with `evaluator`, if any. */
     def of(recorder: Recorder, evaluator: Option[Expr => Option[Expr]]): Env =
-      new Env(OrderedSet(), VectorMap(), recorder, evaluator)
+      new Env(OrderedSet(), OrderedMap(), recorder, evaluator)
   }
 
   override def initEnv = Env.empty

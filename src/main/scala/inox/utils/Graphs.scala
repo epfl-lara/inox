@@ -3,7 +3,6 @@
 package inox
 package utils
 
-import scala.collection.immutable.VectorMap
 
 import scala.Iterable
 object Graphs {
@@ -81,7 +80,7 @@ object Graphs {
       val toRemove = ns.toOrderedSet
       def removed(e: Edge) = toRemove.contains(e._1) || toRemove.contains(e._2)
       // Edges of the removed nodes must also disappear from the edge sets of their other end.
-      def prune(edges: Map[Node, Set[Edge]]) = (edges -- toRemove).view.mapValues(_.filterNot(removed)).toVectorMap
+      def prune(edges: Map[Node, Set[Edge]]) = (edges -- toRemove).view.mapValues(_.filterNot(removed)).toOrderedMap
       DiGraph(N -- toRemove, E.filterNot(removed), prune(inEdgesMap), prune(outEdgesMap))
     }
     def -(e: Edge) = {
@@ -92,8 +91,8 @@ object Graphs {
   }
   object DiGraph {
     def apply[Node, Edge <: EdgeLike[Node]](N: Set[Node] = OrderedSet.empty[Node], E: Set[Edge] = OrderedSet.empty[Edge]): DiGraph[Node, Edge] = {
-      val inEdgesMap = N.map(n => n -> E.filter(_._2 == n)).toVectorMap
-      val outEdgesMap = N.map(n => n -> E.filter(_._1 == n)).toVectorMap
+      val inEdgesMap = N.map(n => n -> E.filter(_._2 == n)).toOrderedMap
+      val outEdgesMap = N.map(n => n -> E.filter(_._1 == n)).toOrderedMap
       DiGraph(N, E, inEdgesMap, outEdgesMap)
     }
   }
@@ -114,11 +113,11 @@ object Graphs {
       var index = 0
       var stack = List[Node]()
 
-      var indexes  = VectorMap[Node, Int]()
-      var lowlinks = VectorMap[Node, Int]()
+      var indexes  = OrderedMap[Node, Int]()
+      var lowlinks = OrderedMap[Node, Int]()
       var onStack  = OrderedSet[Node]()
 
-      var nodesToScc = VectorMap[Node, Set[Node]]()
+      var nodesToScc = OrderedMap[Node, Set[Node]]()
       var res = DiGraph[Set[Node], SimpleEdge[Set[Node]]]()
 
       def strongConnect(n: Node): Unit = {

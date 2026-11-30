@@ -2,7 +2,8 @@
 
 package inox.utils
 
-import inox.orderedKeySet
+import inox.MutableOrderedMap
+
 
 import scala.collection.immutable.{AbstractSet, StrictOptimizedSetOps, VectorMap}
 import scala.collection.mutable.ReusableBuilder
@@ -45,7 +46,7 @@ final class OrderedSet[A] private (private val elems: VectorMap[A, Unit])
 }
 
 object OrderedSet extends IterableFactory[OrderedSet] {
-  private val EmptySet = new OrderedSet[Any](VectorMap.empty)
+  private val EmptySet = new OrderedSet[Any](VectorMap.empty) // scalafix:ok NoHashCollections; the elements of OrderedSets
 
   def empty[A]: OrderedSet[A] = EmptySet.asInstanceOf[OrderedSet[A]]
 
@@ -55,9 +56,9 @@ object OrderedSet extends IterableFactory[OrderedSet] {
   }
 
   def newBuilder[A]: ReusableBuilder[A, OrderedSet[A]] = new ReusableBuilder[A, OrderedSet[A]] {
-    private var elems = VectorMap.newBuilder[A, Unit]
+    private var elems = VectorMap.newBuilder[A, Unit] // scalafix:ok NoHashCollections; the elements of OrderedSets
     private val seen = new java.util.HashSet[A] // scalafix:ok NoHashCollections; lookups only
-    def clear(): Unit = { elems = VectorMap.newBuilder[A, Unit]; seen.clear() }
+    def clear(): Unit = { elems = VectorMap.newBuilder[A, Unit]; seen.clear() } // scalafix:ok NoHashCollections; as above
     def result(): OrderedSet[A] = { val set = new OrderedSet(elems.result()); clear(); set }
     def addOne(elem: A): this.type = { if (seen.add(elem)) elems.addOne(elem -> ()); this }
   }
@@ -74,42 +75,36 @@ object OrderedCollections {
   extension [K, V](pairs: IterableOnce[(K, V)]) {
     /** The map of `pairs`, whose keys come in the order in which they first appear in `pairs`, and
       * whose values are the last ones that `pairs` gives them, as `toMap`. */
-    def toVectorMap[K1 >: K, V1 >: V]: VectorMap[K1, V1] = VectorMap.from(pairs)
-  }
-
-  extension [K, V](map: scala.collection.Map[K, V]) {
-    /** The keys of `map`, in its order, as a set whose transformations are ordered too, unlike those
-      * of `keySet` and `keys`, which build hash sets. */
-    def orderedKeySet: OrderedSet[K] = OrderedSet.from(map.keysIterator)
+    def toOrderedMap[K1 >: K, V1 >: V]: OrderedMap[K1, V1] = OrderedMap.from(pairs)
   }
 
   extension [A, C <: Iterable[A]](elems: scala.collection.IterableOps[A, ?, C]) {
     /** As `groupBy`, with the groups in the order of their first elements. */
-    def orderedGroupBy[K](key: A => K): VectorMap[K, C] = {
+    def orderedGroupBy[K](key: A => K): OrderedMap[K, C] = {
       // `key` is called once for each element, as it may build fresh trees
       val groups = elems.groupBy(key) // scalafix:ok NoHashCollections; reordered below
       val position = scala.collection.mutable.HashMap.empty[A, Int] // scalafix:ok NoHashCollections; lookups only
       for ((elem, i) <- elems.iterator.zipWithIndex) position.getOrElseUpdate(elem, i)
       // the elements of each group come in the order of `elems`, and its first one tells where it goes
-      VectorMap.from(groups.toSeq.sortBy { case (_, group) => position(group.iterator.next()) })
+      OrderedMap.from(groups.toSeq.sortBy { case (_, group) => position(group.iterator.next()) })
     }
 
     /** As `groupMapReduce`, with the keys in the order of their first elements. */
-    def orderedGroupMapReduce[K, B](key: A => K)(f: A => B)(reduce: (B, B) => B): VectorMap[K, B] = {
-      val groups = scala.collection.mutable.LinkedHashMap.empty[K, B]
+    def orderedGroupMapReduce[K, B](key: A => K)(f: A => B)(reduce: (B, B) => B): OrderedMap[K, B] = {
+      val groups = MutableOrderedMap.empty[K, B]
       for (elem <- elems.iterator) {
         val k = key(elem)
         val b = f(elem)
         groups.updateWith(k)(prev => Some(prev.fold(b)(reduce(_, b))))
       }
-      VectorMap.from(groups)
+      OrderedMap.from(groups)
     }
 
     /** As `groupMap`, with the groups in the order of their first elements. */
-    def orderedGroupMap[K, B](key: A => K)(f: A => B): VectorMap[K, Seq[B]] = {
-      val groups = scala.collection.mutable.LinkedHashMap.empty[K, scala.collection.immutable.VectorBuilder[B]]
+    def orderedGroupMap[K, B](key: A => K)(f: A => B): OrderedMap[K, Seq[B]] = {
+      val groups = MutableOrderedMap.empty[K, scala.collection.immutable.VectorBuilder[B]]
       for (elem <- elems.iterator) groups.getOrElseUpdate(key(elem), new scala.collection.immutable.VectorBuilder[B]) += f(elem)
-      VectorMap.from(groups.iterator.map { case (k, b) => k -> b.result() })
+      OrderedMap.from(groups.iterator.map { case (k, b) => k -> b.result() })
     }
   }
 }

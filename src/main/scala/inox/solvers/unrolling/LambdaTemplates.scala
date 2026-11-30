@@ -4,11 +4,10 @@ package inox
 package solvers
 package unrolling
 
-import scala.collection.mutable.LinkedHashMap
 import scala.collection.mutable.LinkedHashSet
 
 import utils._
-import scala.collection.immutable.{ListSet, VectorMap}
+import scala.collection.immutable.ListSet
 import scala.collection.mutable.{Map => MutableMap, Set => MutableSet}
 
 trait LambdaTemplates { self: Templates =>
@@ -112,9 +111,9 @@ trait LambdaTemplates { self: Templates =>
     /** This must be called right before returning the clauses in [[structure]]`.instantiation` ! */
     def concretize(idT: Encoded): LambdaTemplate = {
       assert(!isConcrete, "Can't concretize concrete lambda template")
-      val substituter = mkSubstituter(VectorMap(ids._2 -> idT) ++ structure.instantiationSubst)
+      val substituter = mkSubstituter(OrderedMap(ids._2 -> idT) ++ structure.instantiationSubst)
       new LambdaTemplate(ids._1 -> idT,
-        contents.substitute(substituter, VectorMap.empty),
+        contents.substitute(substituter, OrderedMap.empty),
         structure, closures, lambda, stringRepr, true)
     }
 
@@ -137,12 +136,12 @@ trait LambdaTemplates { self: Templates =>
       val v = Variable.fresh("f", tpe)
       val as = tpe.from.map(tp => Variable.fresh("x", tp, true))
       val (vT, asT) = (encodeSymbol(v), as.map(encodeSymbol))
-      val res = (vT, asT, mkEncoder(VectorMap(v -> vT) ++ (as zip asT))(Application(v, as)))
+      val res = (vT, asT, mkEncoder(OrderedMap(v -> vT) ++ (as zip asT))(Application(v, as)))
       lambdaCaches.apps(tpe) = res
       res
     })
 
-    mkSubstituter(VectorMap(vT -> caller) ++ (asT zip args))(app)
+    mkSubstituter(OrderedMap(vT -> caller) ++ (asT zip args))(app)
   }
 
   /* Generates (and caches) a type blocker for the pair `(f, app)`, and then generates the clauses
@@ -183,7 +182,7 @@ trait LambdaTemplates { self: Templates =>
           case FunctionType(from, to) => (from.map(tpe => ValDef.fresh("x", tpe, true)), to)
           case _ => throw new InternalSolverError("Unexpected function type " + tpe.asString)
         }
-        val subst = (params.map(_.toVariable) zip app.args).toVectorMap ++ (vars zip closures)
+        val subst = (params.map(_.toVariable) zip app.args).toOrderedMap ++ (vars zip closures)
 
         val toVars = typeOps.variablesOf(to).toSeq.sortBy(_.id)
         val toClosures = toVars.map(subst)
@@ -599,7 +598,7 @@ trait LambdaTemplates { self: Templates =>
     * depends on the key and the program. */
   private object lambdaCaches {
     /** The encoded application of a function of each type, on symbols (see [[mkApp]]). */
-    val apps: MutableMap[FunctionType, (Encoded, Seq[Encoded], Encoded)] = LinkedHashMap.empty
+    val apps: MutableMap[FunctionType, (Encoded, Seq[Encoded], Encoded)] = MutableOrderedMap.empty
   }
 
   /** The state of [[lambdasManager]], which push saves and pop restores as a whole.
@@ -673,8 +672,8 @@ trait LambdaTemplates { self: Templates =>
   private object LambdasState {
     // The maps and the sets that are iterated keep their insertion order, so that the clauses and the
     // assumptions don't depend on hash codes (see [[Items]]), while those only looked up are hashed
-    val empty: LambdasState = LambdasState(Pending.empty, VectorMap.empty, VectorMap.empty, VectorMap.empty, VectorMap.empty, VectorMap.empty,
-      VectorMap.empty, VectorMap.empty, VectorMap.empty, VectorMap.empty, VectorMap.empty, VectorMap.empty, OrderedSet.empty, VectorMap.empty)
+    val empty: LambdasState = LambdasState(Pending.empty, OrderedMap.empty, OrderedMap.empty, OrderedMap.empty, OrderedMap.empty, OrderedMap.empty,
+      OrderedMap.empty, OrderedMap.empty, OrderedMap.empty, OrderedMap.empty, OrderedMap.empty, OrderedMap.empty, OrderedSet.empty, OrderedMap.empty)
   }
 
   /** The type blocker and the typing result of `key`, which `compute` gives the first time. */
@@ -690,7 +689,7 @@ trait LambdaTemplates { self: Templates =>
 
     private[LambdaTemplates] def byID: Map[Encoded, LambdaTemplate] = state.get.byID
     private[LambdaTemplates] def byType(tpe: FunctionType): Map[TemplateStructure, LambdaTemplate] =
-      state.get.byType.getOrElse(tpe, VectorMap.empty)
+      state.get.byType.getOrElse(tpe, OrderedMap.empty)
     private[LambdaTemplates] def applications(tpe: FunctionType): Set[(Encoded, App)] =
       state.get.applications.getOrElse(tpe, ListSet.empty)
     private[LambdaTemplates] def freeBlockers(tpe: FunctionType): Set[(OpenAnd, Encoded, Type, Encoded, Seq[Arg], Boolean)] =
@@ -733,7 +732,7 @@ trait LambdaTemplates { self: Templates =>
 
       val newBlockers = (for ((app, (_, infos)) <- thisAppInfos if infos.nonEmpty) yield {
         app -> nextAppBlocker(app)
-      }).toVectorMap
+      }).toOrderedMap
 
       for ((app @ (b, _), (gen, infos)) <- thisAppInfos if infos.nonEmpty) {
         val (last, next) = newBlockers(app)

@@ -3,7 +3,6 @@
 package inox
 package parsing
 
-import scala.collection.immutable.VectorMap
 
 import scala.util.parsing.input._
 
@@ -64,21 +63,21 @@ trait ConstraintSolvers { self: Elaborators =>
         case cs => cs.types.flatMap(UnknownCollector(_))
       }).toOrderedSet
       var remaining: Seq[Constraint] = constraints
-      var substitutions: Map[Unknown, Type] = VectorMap()
-      var typeClasses: Map[Unknown, TypeClass] = VectorMap()
-      var tupleConstraints: Map[Unknown, Set[Constraint]] = VectorMap()
-      var sortConstraints: Map[Unknown, Map[ADTSort, Type => Seq[Constraint]]] = VectorMap()
+      var substitutions: Map[Unknown, Type] = OrderedMap()
+      var typeClasses: Map[Unknown, TypeClass] = OrderedMap()
+      var tupleConstraints: Map[Unknown, Set[Constraint]] = OrderedMap()
+      var sortConstraints: Map[Unknown, Map[ADTSort, Type => Seq[Constraint]]] = OrderedMap()
 
       def substitute(u: Unknown, t: Type): Unit = {
-        val subst = new Unifier(VectorMap(u -> t))
+        val subst = new Unifier(OrderedMap(u -> t))
         unknowns -= u
         remaining = remaining.map(subst(_))
-        substitutions = substitutions.view.mapValues(subst(_)).toVectorMap
+        substitutions = substitutions.view.mapValues(subst(_)).toOrderedMap
         substitutions += (u -> t)
-        tupleConstraints = tupleConstraints.view.mapValues(_.map(subst(_))).toVectorMap
+        tupleConstraints = tupleConstraints.view.mapValues(_.map(subst(_))).toOrderedMap
         sortConstraints = sortConstraints.view.mapValues(_.view.mapValues(
           _.andThen(_.map(subst(_)))
-        ).toVectorMap).toVectorMap
+        ).toOrderedMap).toOrderedMap
 
         // If the variable we are substituting has "tuple" constraints...
         tupleConstraints.get(u).foreach { (cs: Set[Constraint]) =>
@@ -220,9 +219,9 @@ trait ConstraintSolvers { self: Elaborators =>
                   sortConstraints.get(u) match {
                     case None => sortConstraints += u -> sorts
                     case Some(otherSorts) => {
-                      val intersection = sorts.orderedKeySet.intersect(otherSorts.orderedKeySet).map { (k: ADTSort) =>
+                      val intersection = sorts.keySet.intersect(otherSorts.keySet).map { (k: ADTSort) =>
                         (k, (tpe: Type) => sorts(k)(tpe) ++ otherSorts(k)(tpe))
-                      }.toVectorMap
+                      }.toOrderedMap
 
                       remaining +:= HasSortIn(u, intersection)
                       sortConstraints -= u

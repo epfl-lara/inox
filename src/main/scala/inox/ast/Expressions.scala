@@ -99,7 +99,7 @@ trait Expressions { self: Trees =>
 
     def paramSubst(realArgs: Seq[Expr]) = {
       require(realArgs.size == params.size)
-      (params zip realArgs).toVectorMap
+      (params zip realArgs).toOrderedMap
     }
 
     def withParamSubst(realArgs: Seq[Expr], e: Expr) = {
@@ -143,7 +143,7 @@ trait Expressions { self: Trees =>
       tpe match {
         case FunctionType(from, to) if accepts(from) => to.getTpe(stripRefinements)
         case PiType(params, to) if accepts(params.map(_.tpe)) =>
-          typeOps.replaceFromSymbols((params zip args).toVectorMap, to).getTpe(stripRefinements)
+          typeOps.replaceFromSymbols((params zip args).toOrderedMap, to).getTpe(stripRefinements)
         case _ => Untyped
       }
     }

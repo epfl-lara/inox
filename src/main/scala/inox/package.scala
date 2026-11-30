@@ -18,7 +18,7 @@ import scala.language.implicitConversions
   */
 package object inox {
 
-import inox.{OrderedSet, toOrderedSet, toVectorMap, orderedGroupBy, orderedGroupMap}
+import inox.{OrderedSet, toOrderedSet, toOrderedMap, orderedGroupBy, orderedGroupMap}
   extension (cond: Boolean) {
     def option[A](v: => A) = if (cond) Some(v) else None
   }
@@ -39,10 +39,9 @@ import inox.{OrderedSet, toOrderedSet, toVectorMap, orderedGroupBy, orderedGroup
   /** @see [[Identifier]] for why this is here */
   val FreshIdentifier = ast.FreshIdentifier
 
-  /** The sets that iterate in insertion order, and the operations that build them and ordered maps,
-    * which Inox uses instead of hash sets and maps (see [[utils.OrderedSet]]). */
-  type OrderedSet[A] = utils.OrderedSet[A]
-  val OrderedSet = utils.OrderedSet
+  /** The sets and maps that iterate in insertion order, and the operations that build them, which
+    * Inox uses instead of hash sets and maps (see [[utils.OrderedSet]] and [[utils.OrderedMap]]). */
+  export utils.{OrderedSet, OrderedMap, MutableOrderedMap}
   export utils.OrderedCollections.*
 
   type InoxProgram = Program { val trees: inox.trees.type }
@@ -52,8 +51,8 @@ import inox.{OrderedSet, toOrderedSet, toVectorMap, orderedGroupBy, orderedGroup
       functions: Seq[inox.trees.FunDef],
       sorts: Seq[inox.trees.ADTSort]): InoxProgram =
         Program(inox.trees)(new inox.trees.Symbols(
-          functions.map(fd => fd.id -> fd).toVectorMap,
-          sorts.map(s => s.id -> s).toVectorMap))
+          functions.map(fd => fd.id -> fd).toOrderedMap,
+          sorts.map(s => s.id -> s).toOrderedMap))
 
     def apply(symbols: inox.trees.Symbols): InoxProgram = Program(inox.trees)(symbols)
   }

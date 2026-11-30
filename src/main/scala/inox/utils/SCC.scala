@@ -3,7 +3,6 @@
 package inox
 package utils
 
-import scala.collection.immutable.VectorMap
 
 import scala.collection.immutable.ListSet
 
@@ -19,11 +18,11 @@ object SCC {
     def inOrder(vs: Set[T]): Iterable[T] = ordering.fold(vs)(ord => vs.toSeq.sorted(using ord))
 
     // The first part is a shameless adaptation from Wikipedia
-    val allVertices : Set[T] = graph.orderedKeySet ++ graph.values.flatten
+    val allVertices : Set[T] = graph.keySet ++ graph.values.flatten
 
     var index = 0
-    var indices  : Map[T,Int] = VectorMap.empty
-    var lowLinks : Map[T,Int] = VectorMap.empty
+    var indices  : Map[T,Int] = OrderedMap.empty
+    var lowLinks : Map[T,Int] = OrderedMap.empty
     var components : List[Set[T]] = Nil
     var s : List[T] = Nil
 

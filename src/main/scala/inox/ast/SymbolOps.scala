@@ -3,9 +3,7 @@
 package inox
 package ast
 
-import scala.collection.mutable.LinkedHashMap
 import scala.collection.mutable.LinkedHashSet
-import scala.collection.immutable.VectorMap
 
 import utils._
 import solvers.{PurityOptions, SimplificationOptions}
@@ -89,7 +87,7 @@ trait SymbolOps extends TypeOps { self =>
     val symbols: self.symbols.type
   }
 
-  private val simplifierCache: MutableMap[PurityOptions, SimplifierWithPC] = LinkedHashMap.empty
+  private val simplifierCache: MutableMap[PurityOptions, SimplifierWithPC] = MutableOrderedMap.empty
   def simplifier(using purityOpts: PurityOptions): SimplifierWithPC = synchronized {
     simplifierCache.getOrElse(purityOpts, {
       val res = simplifierWithPC(purityOpts)
@@ -112,7 +110,7 @@ trait SymbolOps extends TypeOps { self =>
     new Impl(self.trees, self.symbols, self.trees, self.trees, popts)
   }
 
-  private val formulaSimplifierCache: MutableMap[PurityOptions, SimplifierWithPC & transformers.FormulaSimplifier] = LinkedHashMap.empty
+  private val formulaSimplifierCache: MutableMap[PurityOptions, SimplifierWithPC & transformers.FormulaSimplifier] = MutableOrderedMap.empty
   private[inox] def formulaSimplifier(using purityOpts: PurityOptions): SimplifierWithPC & transformers.FormulaSimplifier = synchronized {
     formulaSimplifierCache.getOrElseUpdate(purityOpts, formulaSimplifierWithPC(purityOpts))
   }
@@ -142,7 +140,7 @@ trait SymbolOps extends TypeOps { self =>
         type Env = Map[Identifier, Identifier]
         override def transform(id: Identifier, env: Env): Identifier = env.getOrElse(id, id)
       }
-      renamer.transform(a, (as zip bs).toVectorMap) == b
+      renamer.transform(a, (as zip bs).toOrderedMap) == b
     }
   }
 
@@ -426,8 +424,8 @@ trait SymbolOps extends TypeOps { self =>
       case NormalizationScope.Quantifier(instantiated) => !instantiated
     }
 
-    val subst: MutableMap[Variable, (Expr, Seq[Expr])] = LinkedHashMap.empty
-    val varSubst: MutableMap[Variable, Variable] = LinkedHashMap.empty
+    val subst: MutableMap[Variable, (Expr, Seq[Expr])] = MutableOrderedMap.empty
+    val varSubst: MutableMap[Variable, Variable] = MutableOrderedMap.empty
     val locals: MutableSet[Variable] = LinkedHashSet.empty
 
     var counter: Int = 0
@@ -684,7 +682,7 @@ trait SymbolOps extends TypeOps { self =>
     // Ground values are normalized as variables, so that the solver (closures are variables) and
     // the evaluator (closures are values) agree on lambda equality. With `NormalizationLifting.Simple`,
     // values containing lambdas stay in the body, so their locals get normalized with it.
-    val values = LinkedHashMap.empty[Variable, Expr]
+    val values = MutableOrderedMap.empty[Variable, Expr]
     val abstracted = preMap {
       case v if !v.isInstanceOf[Variable] && isGround(v) && (lifting != NormalizationLifting.Simple || isSimple(v)) && isValue(v) =>
         val w = Variable.fresh("w", v.getType)
@@ -694,7 +692,7 @@ trait SymbolOps extends TypeOps { self =>
     } (lambda.body)
     val fresh = freshenLocals(Lambda(lambda.params, abstracted).copiedFrom(lambda)).asInstanceOf[Lambda]
     val (args, body, subst) = normalizeStructure(fresh.params, fresh.body, NormalizationScope.Function, lifting)
-    val vs = values.toVectorMap
+    val vs = values.toOrderedMap
     (Lambda(args, body), subst.map { case (v, e, conds) =>
       (v, replaceFromSymbols(vs, e), conds.map(replaceFromSymbols(vs, _)))
     })
@@ -889,7 +887,7 @@ trait SymbolOps extends TypeOps { self =>
       val id = ValDef.fresh("id", tupleTypeWrap(List.fill(i)(params.head.getType)))
       val l = Lambda(params, Let(id, tupleWrap(List.fill(i)(params.head.toVariable)), constructExpr(0, to)))
       val (nl, subst) = normalizeStructure(l)(using PurityOptions.unchecked)
-      replaceFromSymbols(subst.map { case (v, e, _) => v -> e }.toVectorMap, nl)
+      replaceFromSymbols(subst.map { case (v, e, _) => v -> e }.toOrderedMap, nl)
   }
 
   /* Inline lambda lets that appear in forall bodies. For example,
@@ -929,7 +927,7 @@ trait SymbolOps extends TypeOps { self =>
         recons(es.map(rec(_, lambdas, inForall)))
     })
 
-    rec(e, VectorMap.empty, false)
+    rec(e, OrderedMap.empty, false)
   }
 
   def simplifyLets(expr: Expr): Expr = preMap {
@@ -945,7 +943,7 @@ trait SymbolOps extends TypeOps { self =>
       FiniteBag(Seq(), _)          |
       FiniteSet(Seq(), _)          |
       IsConstructor(_: Variable, _)
-    ), b) => Some(replaceFromSymbols(VectorMap(v -> ts), b))
+    ), b) => Some(replaceFromSymbols(OrderedMap(v -> ts), b))
 
     case _ => None
   } (expr)
@@ -974,7 +972,7 @@ trait SymbolOps extends TypeOps { self =>
       case unhandled => scala.sys.error("Unhandled case in expandLets: " + unhandled)
     }
 
-    rec(expr, VectorMap.empty)
+    rec(expr, OrderedMap.empty)
   }
 
   /** Lifts lets to top level.
@@ -1350,7 +1348,7 @@ trait SymbolOps extends TypeOps { self =>
           val fresh = vd.freshen
           defs :+= (fresh -> e)
           vd -> fresh.toVariable
-      }.toVectorMap
+      }.toOrderedMap
 
       defs.foldRight(exprOps.replaceFromSymbols(subst, body)) {
         case ((vd, bd), body) => let(vd, bd, body)

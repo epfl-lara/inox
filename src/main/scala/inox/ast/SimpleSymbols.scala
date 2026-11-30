@@ -3,11 +3,10 @@
 package inox
 package ast
 
-import scala.collection.immutable.VectorMap
 
 trait SimpleSymbols { self: Trees =>
 
-  override val NoSymbols = mkSymbols(VectorMap.empty, VectorMap.empty)
+  override val NoSymbols = mkSymbols(OrderedMap.empty, OrderedMap.empty)
 
   def mkSymbols(functions: Map[Identifier, FunDef], sorts: Map[Identifier, ADTSort]): Symbols
 

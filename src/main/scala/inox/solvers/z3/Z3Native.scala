@@ -3,8 +3,6 @@
 package inox
 package solvers.z3
 
-import scala.collection.mutable.LinkedHashMap
-import scala.collection.immutable.VectorMap
 
 import com.microsoft.z3.Z3Exception
 import Z3Native._
@@ -190,7 +188,7 @@ trait Z3Native extends ADTManagers with Interruptible { self: AbstractSolver =>
   private def declareDatatypes(adts: Seq[(Type, DataType)]): Unit = {
     import Z3Context.{ADTSortReference, RecursiveType, RegularSort}
 
-    val indexMap: Map[Type, Int] = adts.map(_._1).zipWithIndex.toVectorMap
+    val indexMap: Map[Type, Int] = adts.map(_._1).zipWithIndex.toOrderedMap
 
     def typeToSortRef(tt: Type): ADTSortReference = {
       if (indexMap contains tt) {
@@ -281,7 +279,7 @@ trait Z3Native extends ADTManagers with Interruptible { self: AbstractSolver =>
       unsupported(other)
   }
 
-  protected[z3] def toZ3Formula(expr: Expr, bindings: Map[Variable, Z3AST] = VectorMap.empty): Z3AST =
+  protected[z3] def toZ3Formula(expr: Expr, bindings: Map[Variable, Z3AST] = OrderedMap.empty): Z3AST =
     toZ3(expr)(using bindings)
 
   /** Encodes `ex` as a Z3 AST.
@@ -594,15 +592,15 @@ trait Z3Native extends ADTManagers with Interruptible { self: AbstractSolver =>
   }
 
   // The uninterpreted functions of the closures of models, by function value (see `uniquateClosure`)
-  private val closureIds: MutableMap[(Int, FunctionType), Identifier] = LinkedHashMap.empty
+  private val closureIds: MutableMap[(Int, FunctionType), Identifier] = MutableOrderedMap.empty
 
   /** The value of `tree`, the values of the constants that stand for the functions it refers to
     * recursively, and the uninterpreted functions that its closures call (see
     * [[SymbolOps.uniquateClosure]]). Both are given as models of uninterpreted functions. */
   protected[z3] def fromZ3Formula(model: Z3Model, tree: Z3AST, tpe: Type): (Expr, Map[Identifier, Expr], Map[Identifier, Lambda]) = {
-    val z3ToFunctionConstants: MutableMap[Z3AST, UninterpretedCall] = LinkedHashMap.empty
-    val z3ToLambdas: MutableMap[Z3AST, Lambda] = LinkedHashMap.empty
-    val closures: MutableMap[Identifier, Lambda] = LinkedHashMap.empty
+    val z3ToFunctionConstants: MutableMap[Z3AST, UninterpretedCall] = MutableOrderedMap.empty
+    val z3ToLambdas: MutableMap[Z3AST, Lambda] = MutableOrderedMap.empty
+    val closures: MutableMap[Identifier, Lambda] = MutableOrderedMap.empty
 
     def rec(t: Z3AST, tpe: Type, seen: Set[Z3AST]): Expr = {
       val kind = z3.getASTKind(t)
@@ -771,9 +769,9 @@ trait Z3Native extends ADTManagers with Interruptible { self: AbstractSolver =>
     }
 
     val res = rec(tree, tpe, OrderedSet.empty)
-    val interpretations = z3ToFunctionConstants.toVectorMap.map { case (ast, c) => c.id -> (Lambda(Seq.empty, z3ToLambdas(ast)): Expr) }
+    val interpretations = z3ToFunctionConstants.toOrderedMap.map { case (ast, c) => c.id -> (Lambda(Seq.empty, z3ToLambdas(ast)): Expr) }
 
-    (res, interpretations, closures.toVectorMap)
+    (res, interpretations, closures.toOrderedMap)
   }
 
   // Tries to convert a Z3AST into a *ground* Expr. Doesn't try very hard, because
@@ -880,8 +878,8 @@ trait Z3Native extends ADTManagers with Interruptible { self: AbstractSolver =>
   }
 
   private[z3] class ModelExtractor(model: Z3Model) {
-    private val innerInterpretations: MutableMap[Identifier, Expr] = LinkedHashMap.empty
-    private val innerClosures: MutableMap[Identifier, Lambda] = LinkedHashMap.empty
+    private val innerInterpretations: MutableMap[Identifier, Expr] = MutableOrderedMap.empty
+    private val innerClosures: MutableMap[Identifier, Lambda] = MutableOrderedMap.empty
 
     def apply(z3ast: Z3AST, tpe: Type): Expr = {
       val (e, cs, fs) = fromZ3Formula(model, z3ast, tpe)
@@ -897,10 +895,10 @@ trait Z3Native extends ADTManagers with Interruptible { self: AbstractSolver =>
         e
       }
 
-    def interpretations = innerInterpretations.toVectorMap
+    def interpretations = innerInterpretations.toOrderedMap
 
     /** The uninterpreted functions that the extracted closures call, at no type arguments. */
-    def closures = innerClosures.toVectorMap
+    def closures = innerClosures.toOrderedMap
   }
 
   def extractModel(model: Z3Model): program.Model = {
@@ -931,11 +929,11 @@ trait Z3Native extends ADTManagers with Interruptible { self: AbstractSolver =>
       }).map(v.toVal -> _))
     }
 
-    val interpretations: MutableMap[(Identifier, Seq[Type]), Expr] = LinkedHashMap.empty
+    val interpretations: MutableMap[(Identifier, Seq[Type]), Expr] = MutableOrderedMap.empty
     interpretations ++= ex.interpretations.map(p => (p._1, Seq.empty[Type]) -> p._2)
     interpretations ++= ex.closures.map(p => (p._1, Seq.empty[Type]) -> p._2)
 
-    inox.Model(program)(vars, interpretations.toVectorMap)
+    inox.Model(program)(vars, interpretations.toOrderedMap)
   }
 
   def extractUnsatAssumptions(cores: Set[Z3AST]): Set[Expr] = {
@@ -970,8 +968,8 @@ object Z3Native {
   // holds a solver with the other alphabet would wait for itself, so it gets an exception instead.
   private var encoding: String = "unicode"
   private var encodingUsers: Int = 0
-  private val encodingWaiters = LinkedHashMap.empty[String, Int].withDefaultValue(0)
-  private val encodingHolders = LinkedHashMap.empty[(Thread, String), Int].withDefaultValue(0)
+  private val encodingWaiters = MutableOrderedMap.empty[String, Int].withDefaultValue(0)
+  private val encodingHolders = MutableOrderedMap.empty[(Thread, String), Int].withDefaultValue(0)
 
   /** Sets Z3's string alphabet to `enc` for a new solver, and returns the thread that holds it. */
   private[z3] def acquireEncoding(enc: String): Thread = lock.synchronized {

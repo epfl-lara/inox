@@ -3,7 +3,6 @@
 package inox
 package ast
 
-import scala.collection.immutable.VectorMap
 
 import transformers._
 import scala.collection.mutable.{Map => MutableMap}
@@ -145,7 +144,7 @@ class ExprOps private(val trees: Trees)
   }
 
   def freshenLocals(expr: Expr): Expr = {
-    new Freshener().transform(expr, VectorMap.empty[Identifier, Identifier])
+    new Freshener().transform(expr, OrderedMap.empty[Identifier, Identifier])
   }
 
   /** Returns true if the expression contains a function call */

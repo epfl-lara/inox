@@ -3,7 +3,6 @@
 package inox
 package utils
 
-import scala.collection.immutable.VectorMap
 
 import Graphs._
 
@@ -20,7 +19,7 @@ object GraphPrinters {
     }
   }
 
-  case class DotNode(label: String, opts: Map[String, String] = VectorMap()) {
+  case class DotNode(label: String, opts: Map[String, String] = OrderedMap()) {
     def toOpts(dot: DotHelpers): String = {
       s"""[label="${dot.escape(label)}"]"""
     }
@@ -48,7 +47,7 @@ object GraphPrinters {
 
 
     def drawNode(n: N)(using res: StringBuffer): Unit = {
-      var opts = VectorMap[String, String]()
+      var opts = OrderedMap[String, String]()
       opts += "label" -> ("\"" + dot.escape(nToLabel(n)) + "\"")
 
       for (f <- nToOpts) {
@@ -101,7 +100,7 @@ object GraphPrinters {
       _nextName.toString
     }
 
-    private var names = VectorMap[Any, String]()
+    private var names = OrderedMap[Any, String]()
 
     def uniqueName(prefix: String, obj: Any) = {
       if (!names.contains(obj)) {

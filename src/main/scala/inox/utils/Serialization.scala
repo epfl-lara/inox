@@ -3,7 +3,6 @@
 package inox
 package utils
 
-import scala.collection.immutable.VectorMap
 
 import java.io.{OutputStream, InputStream}
 import java.nio.charset.StandardCharsets
@@ -333,7 +332,7 @@ class InoxSerializer(val trees: ast.Trees, serializeProducts: Boolean = false) e
     }
     override protected def read(in: InputStream): Map[?, ?] = {
       val size = readSmallish(in)
-      (for (i <- 0 until size) yield (readObject(in), readObject(in))).toVectorMap
+      (for (i <- 0 until size) yield (readObject(in), readObject(in))).toOrderedMap
     }
   }
 
@@ -486,7 +485,7 @@ class InoxSerializer(val trees: ast.Trees, serializeProducts: Boolean = false) e
 
   private val classToSerializer: Map[Class[?], Serializer[?]] = classSerializers
   private val idToSerializer: Map[Int, Serializer[?]] =
-    classToSerializer.values.filter(_.id >= 10).map(s => s.id -> (s: Serializer[?])).toVectorMap
+    classToSerializer.values.filter(_.id >= 10).map(s => s.id -> (s: Serializer[?])).toOrderedMap
 
   /** A mapping from `Class[_]` to `Serializer[_]` for classes that commonly
     * occur within Stainless programs.
@@ -496,7 +495,7 @@ class InoxSerializer(val trees: ast.Trees, serializeProducts: Boolean = false) e
     *
     * NEXT ID: 145
     */
-  protected def classSerializers: Map[Class[?], Serializer[?]] = VectorMap.from(
+  protected def classSerializers: Map[Class[?], Serializer[?]] = OrderedMap.from(
     coreSerializers ++ literalSerializers ++ operatorSerializers ++ bitVectorSerializers ++
     floatingPointSerializers ++ floatingPointTestSerializers ++ collectionSerializers ++ typeSerializers ++
     definitionSerializers)

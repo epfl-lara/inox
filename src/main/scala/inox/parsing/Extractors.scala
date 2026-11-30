@@ -3,7 +3,6 @@
 package inox
 package parsing
 
-import scala.collection.immutable.VectorMap
 
 trait Extractors
   extends IRs
@@ -22,9 +21,9 @@ trait Extractors
 
     type Match = Map[Int, Any]
 
-    def matching(index: Int, value: Any): Match = VectorMap(index -> value)
-    val empty: Match = VectorMap()
-    val success = Some(VectorMap[Int, Any]())
+    def matching(index: Int, value: Any): Match = OrderedMap(index -> value)
+    val empty: Match = OrderedMap()
+    val success = Some(OrderedMap[Int, Any]())
     val fail = None
   }
 }

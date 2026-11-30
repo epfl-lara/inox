@@ -6,7 +6,7 @@ package unrolling
 
 import utils._
 
-import scala.collection.immutable.{ListSet, VectorMap}
+import scala.collection.immutable.ListSet
 
 /** The distinguishing inputs of first-class functions: whenever two functions of the same type
   * can be distinct, a pair of fresh arguments on which they differ (see `function-witnesses.md`).
@@ -84,7 +84,7 @@ trait WitnessTemplates { self: Templates =>
     * doesn't follow from their structure, and that aren't known to be extensionally equal. */
   protected def equatedLambdas(holds: Encoded => Boolean): Seq[LambdaPair] = {
     // most lambdas aren't defined in a given model, so their pairs are left out first
-    val defined = scala.collection.mutable.LinkedHashMap.empty[LambdaTemplate, Boolean]
+    val defined = MutableOrderedMap.empty[LambdaTemplate, Boolean]
     def isDefined(t: LambdaTemplate): Boolean = defined.getOrElseUpdate(t, holds(t.start))
     lambdaPairs.toSeq.filter { p =>
       !apartLambdas(p) && !equalLambdas(p) && isDefined(p.t1) && isDefined(p.t2) &&
@@ -134,7 +134,7 @@ trait WitnessTemplates { self: Templates =>
     * condition, see [[lambdaComparison]]). */
   protected def fixCaptures(p: LambdaPair, values: Seq[(Encoded, Expr)]): (Encoded, Clauses) = {
     val literal = encodeSymbol(Variable.fresh("b_fix", BooleanType(), true))
-    val fixed = mkAnd(values.map((c, v) => mkEquals(c, mkEncoder(VectorMap.empty)(v)))*)
+    val fixed = mkAnd(values.map((c, v) => mkEquals(c, mkEncoder(OrderedMap.empty)(v)))*)
     (literal, Rule.Hypothesis(literal, p.cond, fixed).clauses)
   }
 
@@ -182,7 +182,7 @@ trait WitnessTemplates { self: Templates =>
     * and lambdas a distinguishing input creates on the spot inherit its depth, and the others are only
     * created by later unrollings. */
   protected def witnessEqualities: Map[Encoded, Int] =
-    VectorMap.from(pendingWitnesses.toSeq.filterNot(_.onDemand).map(w => w.equality -> w.depth))
+    OrderedMap.from(pendingWitnesses.toSeq.filterNot(_.onDemand).map(w => w.equality -> w.depth))
 
   /** The pending distinguishing inputs that are only unfolded when model extraction needs them,
     * as the compared functions and the equality literal to instantiate them with.

@@ -2,9 +2,9 @@
 
 package inox.utils
 
-import inox.orderedKeySet
+import inox.OrderedMap
 
-import scala.collection.immutable.VectorMap
+
 
 object ASCIIHelpers {
   case class Table(title: String, rows: Seq[TableRow] = Nil) {
@@ -14,7 +14,7 @@ object ASCIIHelpers {
 
     private def computeColumnSizes = {
       // First check constraints
-      var constraints = VectorMap[(Int, Int), Int]()
+      var constraints = OrderedMap[(Int, Int), Int]()
 
       var cellsPerRow = 0
       for((r, j) <- rows.zipWithIndex) r match {
@@ -42,7 +42,7 @@ object ASCIIHelpers {
       }
 
       // discharge constraints that are spanning
-      val toRemove = constraints.orderedKeySet.filter { case (from, to) => from != to }.toSeq.sortBy{ s => s._2 - s._1 }
+      val toRemove = constraints.keySet.filter { case (from, to) => from != to }.toSeq.sortBy{ s => s._2 - s._1 }
 
       for (k @ (from, to) <- toRemove) {
         val min = constraints(k)

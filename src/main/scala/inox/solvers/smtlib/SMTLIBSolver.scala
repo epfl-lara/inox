@@ -4,8 +4,6 @@ package inox
 package solvers
 package smtlib
 
-import scala.collection.mutable.LinkedHashMap
-import scala.collection.immutable.VectorMap
 
 import _root_.smtlib.trees.Commands.{FunDef => SMTFunDef, _}
 import _root_.smtlib.trees.Terms.{Identifier => _, _}
@@ -111,7 +109,7 @@ abstract class SMTLIBSolver private(override val program: Program,
   /* Public solver interface */
   def assertCnstr(expr: Expr): Unit = {
     // `toSMT` declares the free variables of `expr` as it meets them
-    val term = toSMT(expr)(using VectorMap())
+    val term = toSMT(expr)(using OrderedMap())
     emit(Assert(term))
   }
 
@@ -156,9 +154,9 @@ abstract class SMTLIBSolver private(override val program: Program,
             val modelFunDefs = smodel.collect {
               case me @ DefineFun(SMTFunDef(a, args, _, _)) if args.nonEmpty || (functions `containsB` a) =>
                 a -> me
-            }.toVectorMap
+            }.toOrderedMap
 
-            val ctx = new Context(variables.bToA, VectorMap(), modelFunDefs)
+            val ctx = new Context(variables.bToA, OrderedMap(), modelFunDefs)
 
             val vars = smodel.flatMap {
               case DefineFun(SMTFunDef(s, args, _, e)) if syms(s) =>
@@ -172,13 +170,13 @@ abstract class SMTLIBSolver private(override val program: Program,
                   case _: java.lang.StackOverflowError => None
                 }
               case _ => None
-            }.toVectorMap
+            }.toOrderedMap
 
-            val interpretations: MutableMap[(Identifier, Seq[Type]), Expr] = LinkedHashMap.empty
+            val interpretations: MutableMap[(Identifier, Seq[Type]), Expr] = MutableOrderedMap.empty
             interpretations ++= ctx.getInterpretations.map(p => (p._1, Seq.empty[Type]) -> p._2)
             interpretations ++= ctx.getClosures.map(p => (p._1, Seq.empty[Type]) -> p._2)
 
-            SatWithModel(inox.Model(program)(vars, interpretations.toVectorMap))
+            SatWithModel(inox.Model(program)(vars, interpretations.toOrderedMap))
 
           case _ =>
             Unknown

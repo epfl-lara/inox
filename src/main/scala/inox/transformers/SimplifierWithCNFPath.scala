@@ -3,9 +3,7 @@
 package inox
 package transformers
 
-import scala.collection.mutable.LinkedHashMap
 import scala.collection.mutable.LinkedHashSet
-import scala.collection.immutable.VectorMap
 
 import utils._
 
@@ -158,7 +156,7 @@ trait SimplifierWithCNFPath extends SimplifierWithPC { self =>
         new CNFPath(exprSubst, boolSubst + (vd.toVariable -> simplifyClauses(expr)), conditions, cnfCache, simpCache)
       } else {
         val newSubst = exprSubst.clone += (vd.toVariable -> unexpandLets(expr))
-        val newBools = boolSubst.view.mapValues(e => simplifyClauses(unexpandLets(e, newSubst))).toVectorMap
+        val newBools = boolSubst.view.mapValues(e => simplifyClauses(unexpandLets(e, newSubst))).toOrderedMap
         val newConds = conditions.map(unexpandLets(_, newSubst))
 
         /* @nv: it seems the performance gain through extra cache hits is completely overshadowed by
@@ -201,7 +199,7 @@ trait SimplifierWithCNFPath extends SimplifierWithPC { self =>
   }
 
   object CNFPath extends PathProvider[CNFPath] {
-    def empty = new CNFPath(new Bijection[Variable, Expr], VectorMap.empty, OrderedSet.empty, LinkedHashMap.empty, LinkedHashMap.empty)
+    def empty = new CNFPath(new Bijection[Variable, Expr], OrderedMap.empty, OrderedSet.empty, MutableOrderedMap.empty, MutableOrderedMap.empty)
   }
 
   type Env = CNFPath
@@ -212,8 +210,8 @@ trait SimplifierWithCNFPath extends SimplifierWithPC { self =>
 
   private class SimplificationCache(cache: Cache[Expr, (Set[Expr], Map[ValDef, Expr], Expr, Boolean)]) {
     private def normalize(expr: Expr, path: CNFPath): (Expr, Set[Expr], Map[ValDef, Expr], Map[ValDef, ValDef]) = {
-      val subst: MutableMap[ValDef, ValDef] = LinkedHashMap.empty
-      val bindings: MutableMap[ValDef, Expr] = LinkedHashMap.empty
+      val subst: MutableMap[ValDef, ValDef] = MutableOrderedMap.empty
+      val bindings: MutableMap[ValDef, Expr] = MutableOrderedMap.empty
 
       val transformer = new ConcreteSelfTreeTransformer {
         private var localCounter = 0
@@ -231,9 +229,9 @@ trait SimplifierWithCNFPath extends SimplifierWithPC { self =>
       }
 
       val newExpr = transformer.transform(expr)
-      val mapping = subst.toVectorMap
+      val mapping = subst.toOrderedMap
       val newConds = path.conditions.map(applySubst(mapping, _))
-      (newExpr, newConds, bindings.toVectorMap, mapping)
+      (newExpr, newConds, bindings.toOrderedMap, mapping)
     }
 
     private def applySubst(subst: Map[ValDef, ValDef], expr: Expr): Expr = new ConcreteSelfTreeTransformer {

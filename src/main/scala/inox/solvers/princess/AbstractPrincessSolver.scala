@@ -4,7 +4,6 @@ package inox
 package solvers
 package princess
 
-import scala.collection.mutable.LinkedHashMap
 
 //
 // Interface file between Inox and Princess
@@ -97,7 +96,7 @@ abstract class AbstractPrincessSolver(override val program: Program,
 
   private def declareStructuralSort(tpe: Type): Unit = {
     adtManager.declareADTs(tpe, (adts: Seq[(Type, DataType)]) => {
-      val indexMap: Map[Type, Int] = adts.map(_._1).zipWithIndex.toVectorMap
+      val indexMap: Map[Type, Int] = adts.map(_._1).zipWithIndex.toOrderedMap
 
       def typeToSortRef(tpe: Type): PADT.CtorArgSort = {
         if (indexMap contains tpe) {
@@ -402,16 +401,16 @@ abstract class AbstractPrincessSolver(override val program: Program,
   }
 
   // The uninterpreted functions of the closures of models, by function value (see `uniquateClosure`)
-  private val closureIds: MutableMap[(BigInt, FunctionType), Identifier] = LinkedHashMap.empty
+  private val closureIds: MutableMap[(BigInt, FunctionType), Identifier] = MutableOrderedMap.empty
 
   object princessToInox {
     protected class Context(
       val model: Model,
       val seen: Set[BigInt] = OrderedSet.empty,
       // the uninterpreted constants that stand for the functions that are being extracted
-      private[AbstractPrincessSolver] val interpretations: MutableMap[BigInt, UninterpretedCall] = LinkedHashMap.empty,
-      private[AbstractPrincessSolver] val lambdas: MutableMap[BigInt, Lambda] = LinkedHashMap.empty,
-      private[AbstractPrincessSolver] val closures: MutableMap[Identifier, Lambda] = LinkedHashMap.empty
+      private[AbstractPrincessSolver] val interpretations: MutableMap[BigInt, UninterpretedCall] = MutableOrderedMap.empty,
+      private[AbstractPrincessSolver] val lambdas: MutableMap[BigInt, Lambda] = MutableOrderedMap.empty,
+      private[AbstractPrincessSolver] val closures: MutableMap[Identifier, Lambda] = MutableOrderedMap.empty
     ) {
       def withSeen(n: BigInt): Context = new Context(model, seen + n, interpretations, lambdas, closures)
     }

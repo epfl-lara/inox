@@ -4,11 +4,10 @@ package inox
 package solvers
 package unrolling
 
-import scala.collection.mutable.LinkedHashMap
 
 import utils._
 
-import scala.collection.immutable.{ListSet, VectorMap}
+import scala.collection.immutable.ListSet
 import scala.collection.mutable.{Map => MutableMap, Set => MutableSet}
 
 /** Performs incremental ADT unfolding and enables support for ADT invariants as well
@@ -224,14 +223,14 @@ trait TypeTemplates { self: Templates =>
     tpe match {
       case MapType(from, to) =>
         val k = Variable.fresh("k", from.getType, true)
-        val encoder = mkEncoder(VectorMap(c -> collection, k -> key))
+        val encoder = mkEncoder(OrderedMap(c -> collection, k -> key))
         (to, trueT, encoder(MapApply(c, k)))
       case SetType(base) =>
         val k = Variable.fresh("k", base.getType, true)
-        (base, mkEncoder(VectorMap(c -> collection, k -> key))(ElementOfSet(k, c)), key)
+        (base, mkEncoder(OrderedMap(c -> collection, k -> key))(ElementOfSet(k, c)), key)
       case BagType(base) =>
         val k = Variable.fresh("k", base.getType, true)
-        val encoder = mkEncoder(VectorMap(c -> collection, k -> key))
+        val encoder = mkEncoder(OrderedMap(c -> collection, k -> key))
         (base, encoder(GreaterThan(MultiplicityInBag(k, c), IntegerLiteral(0))), key)
       case _ => throw new InternalSolverError("Unexpected collection type: " + tpe.asString)
     }
@@ -254,7 +253,7 @@ trait TypeTemplates { self: Templates =>
         readTypings = s.readTypings + ((blocker, collection, read, key)),
         readsTypings = s.readsTypings.updated(typing, next)))
 
-      val subst: Map[Variable, Arg] = (typeOps.variablesOf(tpe).toSeq.sortBy(_.id) zip closures).toVectorMap
+      val subst: Map[Variable, Arg] = (typeOps.variablesOf(tpe).toSeq.sortBy(_.id) zip closures).toOrderedMap
       val elemClosures = typeOps.variablesOf(elemTpe).toSeq.sortBy(_.id).map(subst)
 
       registerImplication(blocker, typeBlocker)
@@ -381,7 +380,7 @@ trait TypeTemplates { self: Templates =>
 
       val arguments = typeOps.variablesOf(tpe).toSeq.sortBy(_.id).map(v => v -> encodeSymbol(v))
 
-      val substMap = VectorMap(v -> idT, pathVar -> pathVarT) ++ arguments
+      val substMap = OrderedMap(v -> idT, pathVar -> pathVarT) ++ arguments
 
       val (p, tmplClauses) = mkTypeClauses(pathVar, tpe, v, substMap, inDomain, ground)(using generator)
       val (contents, _) = Template.contents(
@@ -421,8 +420,8 @@ trait TypeTemplates { self: Templates =>
     val a = Variable.fresh("arg", tpe)
     val o = Variable.fresh("order", FunctionType(Seq(tpe), IntegerType()), true)
     val (aT, oT) = (encodeSymbol(a), encodeSymbol(o))
-    val encoded = mkEncoder(VectorMap(a -> aT, o -> oT))(Application(o, Seq(a)))
-    val res = (o, oT, (na: Encoded) => mkSubstituter(VectorMap(aT -> na))(encoded))
+    val encoded = mkEncoder(OrderedMap(a -> aT, o -> oT))(Application(o, Seq(a)))
+    val res = (o, oT, (na: Encoded) => mkSubstituter(OrderedMap(aT -> na))(encoded))
     typeCaches.orders(tpe) = res
     res
   })
@@ -435,8 +434,8 @@ trait TypeTemplates { self: Templates =>
       val r = Variable.fresh("right", IntegerType())
       val (lT, rT) = (encodeSymbol(l), encodeSymbol(r))
 
-      val encoded = mkEncoder(VectorMap(l -> lT, r -> rT))(LessThan(l, r))
-      (nl: Encoded, nr: Encoded) => mkSubstituter(VectorMap(lT -> nl, rT -> nr))(encoded)
+      val encoded = mkEncoder(OrderedMap(l -> lT, r -> rT))(LessThan(l, r))
+      (nl: Encoded, nr: Encoded) => mkSubstituter(OrderedMap(lT -> nl, rT -> nr))(encoded)
     }
 
     private def order(tpe: FunctionType): Encoded => Encoded = orderFunction(tpe)._3
@@ -446,7 +445,7 @@ trait TypeTemplates { self: Templates =>
       val pathVar = Variable.fresh("b", BooleanType(), true)
       val (idT, pathVarT) = (encodeSymbol(v), encodeSymbol(pathVar))
 
-      val substMap = VectorMap(v -> idT, pathVar -> pathVarT)
+      val substMap = OrderedMap(v -> idT, pathVar -> pathVarT)
 
       val container = Variable.fresh("container", containerType, true)
       val containerT = encodeSymbol(container)
@@ -461,7 +460,7 @@ trait TypeTemplates { self: Templates =>
 
       val encoder: Expr => Encoded = mkEncoder(fullSubst)
 
-      var typeBlockers: Types = VectorMap.empty
+      var typeBlockers: Types = OrderedMap.empty
       var funClauses: Clauses = Seq.empty
       var functions: Set[Encoded] = ListSet.empty
 
@@ -475,8 +474,8 @@ trait TypeTemplates { self: Templates =>
 
       // the typings of functions are replaced by `funClauses`, which are the assumptions of the
       // source that the functions come before the container (see `storeType`)
-      val orders = if (!loggingRules) VectorMap.empty else
-        (types.values.flatten.map(_.tpe) ++ Seq(containerType)).collect { case ft: FunctionType => orderFunction(ft) }.map(o => o._1 -> o._2).toVectorMap
+      val orders = if (!loggingRules) OrderedMap.empty else
+        (types.values.flatten.map(_.tpe) ++ Seq(containerType)).collect { case ft: FunctionType => orderFunction(ft) }.map(o => o._1 -> o._2).toOrderedMap
       val (contents, _) = Template.contents(
         pathVar -> pathVarT, Seq(container -> containerT, v -> idT), tmplClauses.copy(types = typeBlockers) + (pathVar -> p),
         substMap = orders, source = Some((None, typingSource(generator, tpe, v, false, false))))
@@ -516,17 +515,17 @@ trait TypeTemplates { self: Templates =>
     * wherever it is used. */
   private[unrolling] object typeCaches {
     /** Whether each kind of unrolling unrolls the values of each sort (see [[TypeUnrolling]]). */
-    val unroll: MutableMap[(TypeUnrolling, TypedADTSort), Boolean] = LinkedHashMap.empty
+    val unroll: MutableMap[(TypeUnrolling, TypedADTSort), Boolean] = MutableOrderedMap.empty
     /** The template of each typing (see [[ConstraintTemplate]]). */
-    val constraints: MutableMap[(Type, TypingGenerator, Boolean, Boolean), ConstraintTemplate] = LinkedHashMap.empty
+    val constraints: MutableMap[(Type, TypingGenerator, Boolean, Boolean), ConstraintTemplate] = MutableOrderedMap.empty
     /** The template of each capture, and the order of the functions of each type (see [[CaptureTemplate]]). */
-    val captures: MutableMap[(Type, FunctionType), CaptureTemplate] = LinkedHashMap.empty
-    val orders: MutableMap[FunctionType, (Variable, Encoded, Encoded => Encoded)] = LinkedHashMap.empty
+    val captures: MutableMap[(Type, FunctionType), CaptureTemplate] = MutableOrderedMap.empty
+    val orders: MutableMap[FunctionType, (Variable, Encoded, Encoded => Encoded)] = MutableOrderedMap.empty
     /** The flag `tp_is_empty` of each type parameter, and its encoding (see [[typesManager.storeTypeParameter]]). */
-    val tpSyms: MutableMap[TypeParameter, Variable] = LinkedHashMap.empty
-    val tpSubst: MutableMap[Variable, Encoded] = LinkedHashMap.empty
+    val tpSyms: MutableMap[TypeParameter, Variable] = MutableOrderedMap.empty
+    val tpSubst: MutableMap[Variable, Encoded] = MutableOrderedMap.empty
     /** The negation of each blocker of typings (see [[typesManager.satisfactionAssumptions]]). */
-    val negations: MutableMap[Encoded, Encoded] = LinkedHashMap.empty
+    val negations: MutableMap[Encoded, Encoded] = MutableOrderedMap.empty
   }
 
   /** The state of [[typesManager]], which push saves and pop restores as a whole.
@@ -570,8 +569,8 @@ trait TypeTemplates { self: Templates =>
   private object TypesState {
     // The maps and the sets that are iterated keep their insertion order, so that the clauses and the
     // assumptions don't depend on hash codes (see [[Items]]), while those only looked up are hashed
-    val empty: TypesState = TypesState(Pending.empty, VectorMap.empty, OrderedSet.empty, VectorMap.empty, VectorMap.empty, Vector.empty,
-      VectorMap.empty, VectorMap.empty, VectorMap.empty, VectorMap.empty, VectorMap.empty, OrderedSet.empty, VectorMap.empty)
+    val empty: TypesState = TypesState(Pending.empty, OrderedMap.empty, OrderedSet.empty, OrderedMap.empty, OrderedMap.empty, Vector.empty,
+      OrderedMap.empty, OrderedMap.empty, OrderedMap.empty, OrderedMap.empty, OrderedMap.empty, OrderedSet.empty, OrderedMap.empty)
   }
 
   private[unrolling] object typesManager extends Manager {
@@ -604,7 +603,7 @@ trait TypeTemplates { self: Templates =>
     /** Whether values of type `tpe` are only unfolded to reach their values of type parameters. */
     private[unrolling] def isParameterTyping(tpe: Type): Boolean = !unfoldingTypeParameters && {
       val tparams = typeOps.typeParamsOf(tpe)
-      tparams.nonEmpty && !FreeUnrolling.unroll(typeOps.instantiateType(tpe, tparams.map(_ -> UnitType()).toVectorMap))
+      tparams.nonEmpty && !FreeUnrolling.unroll(typeOps.instantiateType(tpe, tparams.map(_ -> UnitType()).toOrderedMap))
     }
 
     private[TypeTemplates] def deferTyping(typing: Typing): Boolean = typing.instantiator match {

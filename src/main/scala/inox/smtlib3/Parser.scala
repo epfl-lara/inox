@@ -3,7 +3,6 @@
 package inox
 package smtlib3
 
-import scala.collection.immutable.VectorMap
 
 import smtlib.trees.Commands.{FunDef => SMTFunDef, _}
 import smtlib.trees.Terms.{Let => SMTLet, Forall => SMTForall, Identifier => SMTIdentifier, _}
@@ -85,7 +84,7 @@ class Parser(reader: Reader, file: Option[File]) extends tip.Parser(reader, file
   /** The global type variables, in declaration order. */
   private var typeVars: Seq[TypeParameter] = Seq.empty
 
-  private var typeDefs: Map[SSymbol, TypeDefinition] = VectorMap.empty
+  private var typeDefs: Map[SSymbol, TypeDefinition] = OrderedMap.empty
 
   override protected def saveScope(): Any = (typeVars, typeDefs)
   override protected def restoreScope(state: Any): Unit = state match {
@@ -138,7 +137,7 @@ class Parser(reader: Reader, file: Option[File]) extends tip.Parser(reader, file
     }
 
     val domain = andJoin(params.map(vd => vd.tpe match {
-      case RefinementType(rvd, pred) => exprOps.replaceFromSymbols(VectorMap(rvd -> vd.toVariable), pred)
+      case RefinementType(rvd, pred) => exprOps.replaceFromSymbols(OrderedMap(rvd -> vd.toVariable), pred)
       case _ => BooleanLiteral(true)
     }))
 
@@ -260,7 +259,7 @@ class Parser(reader: Reader, file: Option[File]) extends tip.Parser(reader, file
       var locs = locals
         .withSorts(datatypes.map(d => d.name -> FreshIdentifier(d.name.name)))
         .withConstructors(datatypes.flatMap(_.constructors.map(c => c.sym -> FreshIdentifier(c.sym.name))))
-      val fieldIds = datatypes.flatMap(_.constructors.map(c => c.sym -> c.fields.map(f => FreshIdentifier(f._1.name)))).toVectorMap
+      val fieldIds = datatypes.flatMap(_.constructors.map(c => c.sym -> c.fields.map(f => FreshIdentifier(f._1.name)))).toOrderedMap
       locs = locs.withSelectors(datatypes.flatMap(_.constructors.flatMap(c => c.fields.map(_._1) zip fieldIds(c.sym))))
 
       val sorts = for (d <- datatypes) yield {
@@ -280,7 +279,7 @@ class Parser(reader: Reader, file: Option[File]) extends tip.Parser(reader, file
           val finalFields = if (restrictions.isEmpty) vds else vds.lastOption match {
             case Some(last) =>
               val rvd = last.freshen
-              val pred = exprOps.replaceFromSymbols(VectorMap(last.toVariable -> rvd.toVariable),
+              val pred = exprOps.replaceFromSymbols(OrderedMap(last.toVariable -> rvd.toVariable),
                 andJoin(restrictions.map(fieldLocals.extractTerm)))
               vds.init :+ last.copy(tpe = RefinementType(rvd, pred))
             case None =>
@@ -403,7 +402,7 @@ class Parser(reader: Reader, file: Option[File]) extends tip.Parser(reader, file
     }
 
     /** The bit-vector operations whose semantics don't depend on the signedness of their operands. */
-    private val bvOps: Map[String, (Expr, Expr) => Expr] = VectorMap(
+    private val bvOps: Map[String, (Expr, Expr) => Expr] = OrderedMap(
       "=" -> (Equals(_, _)), "bvadd" -> (Plus(_, _)), "bvsub" -> (Minus(_, _)), "bvmul" -> (Times(_, _)),
       "bvand" -> (BVAnd(_, _)), "bvor" -> (BVOr(_, _)), "bvxor" -> (BVXor(_, _)),
       "bvshl" -> (BVShiftLeft(_, _)), "bvashr" -> (BVAShiftRight(_, _)), "bvlshr" -> (BVLShiftRight(_, _)))
@@ -636,10 +635,10 @@ class Parser(reader: Reader, file: Option[File]) extends tip.Parser(reader, file
       if (params.size != args.size) {
         error(s"$sym expects ${params.size} arguments, found ${args.size}", term.optPos)
       }
-      val tpSubst = (params zip args).collect { case (Left(tp), arg) => tp -> typeFromTerm(arg) }.toVectorMap
+      val tpSubst = (params zip args).collect { case (Left(tp), arg) => tp -> typeFromTerm(arg) }.toOrderedMap
       val vSubst = (params zip args).collect {
         case (Right(v), arg) => v -> fromSMT(arg, typeOps.instantiateType(v.tpe, tpSubst))
-      }.toVectorMap
+      }.toOrderedMap
       typeOps.replaceFromSymbols(vSubst, typeOps.instantiateType(body, tpSubst))
     }
 
@@ -682,7 +681,7 @@ class Parser(reader: Reader, file: Option[File]) extends tip.Parser(reader, file
         // Some arguments aren't plain sorts, e.g. `(Set (! Int :var x :restrict (> x 0)))`: they are
         // replaced by type parameters, which are then instantiated with their types
         var argCtx = ctx
-        var subst = VectorMap.empty[TypeParameter, Type]
+        var subst = OrderedMap.empty[TypeParameter, Type]
         val newArgs = args.map { arg =>
           TermSort(arg) match {
             case _: TermSort =>

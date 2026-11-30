@@ -156,7 +156,7 @@ abstract class RecursiveEvaluator(override val program: Program,
 
   /** `pairs` where a key is associated with the value of its last pair, as in a `Map` built from them. */
   private def lastByKey(tpe: Type)(pairs: Seq[(Expr, Expr)])(using RC, GC): Seq[(Expr, Expr)] =
-    if (!keysByValue(tpe)) pairs.toVectorMap.toSeq
+    if (!keysByValue(tpe)) pairs.toOrderedMap.toSeq
     else pairs.foldLeft(Seq.empty[(Expr, Expr)]) { case (acc, (k, v)) =>
       val i = indexOfKey(tpe)(acc.map(_._1), k)
       if (i >= 0) acc.updated(i, acc(i)._1 -> v) else acc :+ (k -> v)
@@ -448,7 +448,7 @@ abstract class RecursiveEvaluator(override val program: Program,
         val newCtx = deps.foldLeft(rctx) {
           case (rctx, (v, dep, conds)) =>
             def unevaluated = replaceFromSymbols(
-              variablesOf(dep).flatMap(u => rctx.mappings.get(u.toVal).map(u -> _)).toVectorMap, dep)
+              variablesOf(dep).flatMap(u => rctx.mappings.get(u.toVal).map(u -> _)).toOrderedMap, dep)
             val value = try {
               if (conds.forall(e(_)(using rctx, gctx) == BooleanLiteral(true))) e(dep)(using rctx, gctx)
               else unevaluated
@@ -457,14 +457,14 @@ abstract class RecursiveEvaluator(override val program: Program,
             }
             rctx.withNewVar(v.toVal, value)
         }
-        val mapping = variablesOf(nl).map(v => v -> newCtx.mappings(v.toVal)).toVectorMap
+        val mapping = variablesOf(nl).map(v => v -> newCtx.mappings(v.toVal)).toOrderedMap
         replaceFromSymbols(mapping, nl).asInstanceOf[Lambda]
       }
 
       // We start by normalizing the structure of the lambda as in the solver to
       // evaluate the subexpressions that it lifts out of the body. The values of its free variables
       // are substituted first, so that `x => l.head.f(x)` and `x => Cons(g, Nil()).head.f(x)` agree.
-      val closed = replaceFromSymbols(variablesOf(l).flatMap(v => rctx.mappings.get(v.toVal).map(v -> _)).toVectorMap, l)
+      val closed = replaceFromSymbols(variablesOf(l).flatMap(v => rctx.mappings.get(v.toVal).map(v -> _)).toOrderedMap, l)
       val ground = normalizeLambda(closed.asInstanceOf[Lambda], NormalizationLifting.Pure)
 
       // Then, in order for nested lambdas to have fresh variables in their argument
@@ -473,7 +473,7 @@ abstract class RecursiveEvaluator(override val program: Program,
       normalizeLambda(ground, NormalizationLifting.Simple)
 
     case f: Forall => onForallInvocation(
-      replaceFromSymbols(variablesOf(f).map(v => v -> e(v)).toVectorMap, f).asInstanceOf[Forall], rctx.interpretations)
+      replaceFromSymbols(variablesOf(f).map(v => v -> e(v)).toOrderedMap, f).asInstanceOf[Forall], rctx.interpretations)
 
     case Error(_, msg) =>
       throw RuntimeError("Error reached in evaluation: " + msg)

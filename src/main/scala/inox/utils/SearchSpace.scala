@@ -2,7 +2,7 @@
 
 package inox.utils
 
-import inox.{OrderedSet, toOrderedSet, toVectorMap, orderedGroupBy, orderedGroupMap}
+import inox.{OrderedSet, toOrderedSet, toOrderedMap, orderedGroupBy, orderedGroupMap}
 
 object SearchSpace {
 

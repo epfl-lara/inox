@@ -3,7 +3,6 @@
 package inox
 package ast
 
-import scala.collection.immutable.VectorMap
 
 import utils.Position
 
@@ -49,7 +48,7 @@ trait TypeOps {
       case (RefinementType(vd1, p1), RefinementType(vd2, p2)) =>
         val underlying = bound(vd1.getType, vd2.getType, lower)
         // express both predicates over the binder of the first refinement
-        val p2v1 = exprOps.replaceFromSymbols(VectorMap(vd2 -> vd1.toVariable), p2)
+        val p2v1 = exprOps.replaceFromSymbols(OrderedMap(vd2 -> vd1.toVariable), p2)
         val joinedProp = if (p1 == p2v1) p1 else if (lower) And(Seq(p1, p2v1)) else Or(Seq(p1, p2v1))
         if (underlying == Untyped) Untyped else RefinementType(vd1.copy(tpe = underlying), joinedProp)
       case (_, RefinementType(vd, prop)) if lower =>
@@ -193,12 +192,12 @@ trait TypeOps {
     class Failure extends RuntimeException
 
     def unify(m1: Instantiation, m2: Instantiation): Instantiation = {
-      (m1.keys.toOrderedSet ++ m2.orderedKeySet).map(k => (k, m1.get(k), m2.get(k))).map {
+      (m1.keys.toOrderedSet ++ m2.keySet).map(k => (k, m1.get(k), m2.get(k))).map {
         case (k, Some(v1), Some(v2)) if v1 == v2 => k -> v1
         case (k, Some(v1), None) => k -> v1
         case (k, None, Some(v2)) => k -> v2
         case _ => throw new Failure
-      }.toVectorMap
+      }.toOrderedMap
     }
 
     def rec(from: Type, to: Type): Instantiation = (from, to) match {
@@ -206,10 +205,10 @@ trait TypeOps {
       case (Untyped, _) => throw new Failure
       case (adt: ADTType, _) if adt.lookupSort.isEmpty => throw new Failure
       case (_, adt: ADTType) if adt.lookupSort.isEmpty => throw new Failure
-      case (tp: TypeParameter, _) => VectorMap(tp -> to)
+      case (tp: TypeParameter, _) => OrderedMap(tp -> to)
       case (adt1: ADTType, adt2: ADTType) =>
         if (adt1.id != adt2.id || adt1.tps.size != adt2.tps.size) throw new Failure
-        (adt1.tps zip adt2.tps).foldLeft[Instantiation](VectorMap.empty) {
+        (adt1.tps zip adt2.tps).foldLeft[Instantiation](OrderedMap.empty) {
           case (inst, (tp1, tp2)) => unify(inst, rec(tp1, tp2))
         }
       // `from` has no refinements (see below), so its components match the base types of `to`'s,
@@ -220,7 +219,7 @@ trait TypeOps {
       case (FunctionType(args, res), PiType(params, piRes)) if args.size == params.size =>
         recDependent(args :+ res, params, params.map(_.tpe) :+ piRes)
       case typeOps.Same(NAryType(ts1, _), NAryType(ts2, _)) if ts1.size == ts2.size =>
-        (ts1 zip ts2).foldLeft[Instantiation](VectorMap.empty) {
+        (ts1 zip ts2).foldLeft[Instantiation](OrderedMap.empty) {
           case (inst, (tp1, tp2)) => unify(inst, rec(tp1, tp2))
         }
       case _ => throw new Failure
@@ -228,7 +227,7 @@ trait TypeOps {
 
     def recDependent(froms: Seq[Type], params: Seq[ValDef], tos: Seq[Type]): Instantiation = {
       val vars = params.map(_.toVariable).toOrderedSet
-      (froms zip tos).foldLeft[Instantiation](VectorMap.empty) { case (inst, (tp1, tp2)) =>
+      (froms zip tos).foldLeft[Instantiation](OrderedMap.empty) { case (inst, (tp1, tp2)) =>
         unify(inst, rec(tp1, if ((typeOps.variablesOf(tp2) & vars).nonEmpty) tp2.getType else tp2))
       }
     }
@@ -303,7 +302,7 @@ trait TypeOps {
   }
 
   def typeDependencies(tpe: Type): Map[Type, Set[Type]] = {
-    var dependencies: Map[Type, Set[Type]] = VectorMap.empty
+    var dependencies: Map[Type, Set[Type]] = OrderedMap.empty
 
     def rec(tpe: Type): Unit = if (!dependencies.isDefinedAt(tpe)) {
       val next = tpe match {

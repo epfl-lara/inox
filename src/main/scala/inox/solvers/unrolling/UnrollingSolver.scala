@@ -4,7 +4,6 @@ package inox
 package solvers
 package unrolling
 
-import scala.collection.mutable.LinkedHashMap
 import scala.collection.mutable.LinkedHashSet
 
 import utils._
@@ -13,7 +12,7 @@ import theories._
 import evaluators._
 import combinators._
 
-import scala.collection.immutable.{ListMap, ListSet, VectorMap}
+import scala.collection.immutable.{ListMap, ListSet}
 import scala.collection.mutable.{Map => MutableMap, Set => MutableSet, ListBuffer}
 
 object optUnrollBound       extends IntOptionDef("unroll-bound", default = -1, "<Int> | -1 (unbounded)")
@@ -280,7 +279,7 @@ abstract class AbstractUnrollingSolver private
 
   /** The equality literals of the on-demand distinguishing inputs that the last model extraction
     * needed (see [[LambdaTemplates.onDemandWitnesses]]). */
-  private var requestedWitnesses: Map[Encoded, Int] = VectorMap.empty
+  private var requestedWitnesses: Map[Encoded, Int] = OrderedMap.empty
 
   /** The on-demand distinguishing inputs of the functions that show up in the last extracted model,
     * which then join the regular unfolding (see [[LambdaTemplates.promoteWitnesses]]). */
@@ -392,7 +391,7 @@ abstract class AbstractUnrollingSolver private
     * identifiers were created before, and the order of the declarations and of the clauses about
     * them changes how much work the underlying solver does. */
   private def orderedBindings(vars: Set[Variable]): Map[Variable, Encoded] =
-    ListMap.from(vars.toSeq.sortBy(_.id).map {
+    OrderedMap.from(vars.toSeq.sortBy(_.id).map {
       v => v -> freeVars.cached(v)(declareVariable(encode(v)))
     })
 
@@ -451,7 +450,7 @@ abstract class AbstractUnrollingSolver private
       // Functions that are equal in the model share their extraction, so variables with refined
       // types are extracted first for the shared value to lie in these types.
       val extracted = freeVars.toSeq.sortBy { case (v, _) => v.tpe == v.getType }
-        .map { case (v, idT) => v -> extract(idT, v.tpe) }.toVectorMap
+        .map { case (v, idT) => v -> extract(idT, v.tpe) }.toOrderedMap
 
       // The default values of function models may refer to the free variables of their types
       val allVs = extracted.map { case (v, e) => v.toVal -> exprOps.replaceFromSymbols(extracted, e) }
@@ -461,11 +460,11 @@ abstract class AbstractUnrollingSolver private
       val uninterpreted = templates.model.uninterpretedFunctions.toSeq.map { case ((id, tps), (f, fT)) =>
         (id, tps.map(decode(_))) -> (decode(f).asInstanceOf[Variable], fT)
       }
-      val byFunction = uninterpreted.map { case (key, (f, _)) => f -> key }.toVectorMap
+      val byFunction = uninterpreted.map { case (key, (f, _)) => f -> key }.toOrderedMap
       // Their models are extracted at their full types, so that they lie in their codomains
       val uninterpretedTypes = templates.model.uninterpretedTypes.toSeq.map { case ((id, tps), tpe) =>
         (id, tps.map(decode(_))) -> decode(tpe)
-      }.toVectorMap
+      }.toOrderedMap
       val constants = templates.model.uninterpretedConstants.map { case (id, tps) => (id, tps.map(decode(_))) }
       def restore(e: Expr): Expr = exprOps.postMap {
         case Application(f: Variable, args) if byFunction contains f =>
@@ -484,7 +483,7 @@ abstract class AbstractUnrollingSolver private
           case (FunctionType(Seq(), to), true) => Lambda(Seq.empty, extract(fT, to))
           case _ => extract(fT, tpe)
         })
-      }.toVectorMap
+      }.toOrderedMap
       val vs = allVs.map { case (vd, e) => vd -> restore(e) }
 
       // The values may contain the calls of closures and extracted functions (see `uniquateClosure`),
@@ -495,15 +494,15 @@ abstract class AbstractUnrollingSolver private
             case UninterpretedCall(id, Seq(), _, _) if !acc.contains(id -> Seq()) =>
               getUninterpreted(id).map(e => (id, Seq.empty[Type]) -> decode(e)).toOrderedSet
             case _ => OrderedSet.empty[((Identifier, Seq[Type]), Expr)]
-          }).toVectorMap
+          }).toOrderedMap
           if (cs.isEmpty) acc else rec(cs.values.toSeq, acc ++ cs)
         }
-        rec(Seq(e), VectorMap.empty)
+        rec(Seq(e), OrderedMap.empty)
       }
 
       val modelCs = (vs.values ++ uninterpretedVs.values).toSeq.flatMap(interpretationsOf)
 
-      val modelInterpretations = (modelCs ++ uninterpretedVs).map { case (k, e) => k -> restore(e) }.toVectorMap
+      val modelInterpretations = (modelCs ++ uninterpretedVs).map { case (k, e) => k -> restore(e) }.toOrderedMap
 
       // The lambdas of the program that the model unblocks, with the values that they capture, or
       // only their types when these values can't be extracted
@@ -513,7 +512,7 @@ abstract class AbstractUnrollingSolver private
           val lambda = decode(tmpl.structure.body).asInstanceOf[Lambda]
           try {
             val locals = tmpl.structure.locals.map { case (v, ev) => decode(v) -> extract(ev, decode(v).getType) }
-            Right(restore(exprOps.replaceFromSymbols(locals.toVectorMap, lambda)).asInstanceOf[Lambda])
+            Right(restore(exprOps.replaceFromSymbols(locals.toOrderedMap, lambda)).asInstanceOf[Lambda])
           } catch {
             case _: NoSimpleValue | _: Unsupported => Left(lambda.getType.asInstanceOf[FunctionType])
           }
@@ -548,14 +547,14 @@ abstract class AbstractUnrollingSolver private
 
     def normal(l: Lambda): Expr = {
       val (nl, subst) = normalizeStructure(l, ast.SymbolOps.NormalizationLifting.Simple)
-      exprOps.replaceFromSymbols(subst.map { case (v, e, _) => v -> e }.toVectorMap, nl)
+      exprOps.replaceFromSymbols(subst.map { case (v, e, _) => v -> e }.toOrderedMap, nl)
     }
 
     val values = vs.values.toSeq ++ interpretations.values
     val closures = values.flatMap(exprOps.collect[(Identifier, Lambda)] {
       case Closure(id, f) => OrderedSet(id -> f)
       case _ => OrderedSet.empty
-    }).toVectorMap
+    }).toOrderedMap
     // The functions that closures call are only counted through their closures
     val otherValues = vs.values.toSeq ++ interpretations.toSeq.map {
       case ((id, Seq()), l: Lambda) if closures.contains(id) => l.body
@@ -571,7 +570,7 @@ abstract class AbstractUnrollingSolver private
     // structure, including the functions of the other closures and the lambdas that the model
     // unblocks. The active lambdas whose captured values are unknown may have any structure.
     val counts = (closures.values.toSeq ++ others ++ active.flatMap(_.toOption))
-      .orderedGroupBy(l => (l.getType, normal(l))).view.mapValues(_.size).toVectorMap
+      .orderedGroupBy(l => (l.getType, normal(l))).view.mapValues(_.size).toOrderedMap
     val opaque = OrderedSet.from[Type](active.flatMap(_.left.toOption))
     val inlined = closures.filter { case (_, f) => counts((f.getType, normal(f))) == 1 && !opaque(f.getType) }
 
@@ -653,14 +652,14 @@ abstract class AbstractUnrollingSolver private
         case (Lambda(params, body), FunctionType(from, to)) =>
           val nparams = (params zip from).map { case (vd, tpe) => vd.copy(tpe = tpe) }
           forall(nparams, rec(
-            exprOps.replaceFromSymbols((params zip nparams.map(_.toVariable)).toVectorMap, body), to))
+            exprOps.replaceFromSymbols((params zip nparams.map(_.toVariable)).toOrderedMap, body), to))
         // The calls of the functions that the model gives lie in a type when the bodies of their
         // models do, whose default values are chosen in their codomains (see `defaultValue`)
         case (UninterpretedCall(id, tps, args, _), tpe) if !expanding(id) && model.interpretations.contains(id -> tps) =>
           model.interpretations(id -> tps) match {
             case l: Lambda if l.params.size == args.size =>
               expanding += id
-              val cond = rec(exprOps.replaceFromSymbols((l.params.map(_.toVariable) zip args).toVectorMap, l.body), tpe)
+              val cond = rec(exprOps.replaceFromSymbols((l.params.map(_.toVariable) zip args).toOrderedMap, l.body), tpe)
               expanding -= id
               cond
             case _ => BooleanLiteral(false)
@@ -669,7 +668,7 @@ abstract class AbstractUnrollingSolver private
           and(rec(e, vd.tpe), Let(vd, e, pred).copiedFrom(e))
         case (Lambda(params, body), PiType(nparams, to)) =>
           forall(nparams, rec(
-            exprOps.replaceFromSymbols((params zip nparams.map(_.toVariable)).toVectorMap, body), to))
+            exprOps.replaceFromSymbols((params zip nparams.map(_.toVariable)).toOrderedMap, body), to))
         case (Tuple(es), SigmaType(nparams, to)) =>
           andJoin(
             (es.init zip nparams).map(p => rec(p._1, p._2.tpe)) ++ (rec(es.last, to) match {
@@ -683,7 +682,7 @@ abstract class AbstractUnrollingSolver private
         case (UninterpretedCall(id, Seq(), args, _), tpe) if !expanding(id) => model.interpretations.get(id -> Seq()) match {
           case Some(l: Lambda) if l.params.size == args.size =>
             expanding += id
-            val cond = rec(exprOps.replaceFromSymbols((l.params.map(_.toVariable) zip args).toVectorMap, l.body), tpe)
+            val cond = rec(exprOps.replaceFromSymbols((l.params.map(_.toVariable) zip args).toOrderedMap, l.body), tpe)
             expanding -= id
             cond
           case _ => BooleanLiteral(false)
@@ -696,7 +695,7 @@ abstract class AbstractUnrollingSolver private
 
     // The results of the uninterpreted calls of the constraints lie in their types, where the
     // arguments of these calls are given by the model
-    val modelVars = model.vars.orderedKeySet.map(_.toVariable)
+    val modelVars = model.vars.keySet.map(_.toVariable)
     val callTypings = formulas.flatMap(exprOps.collect[UninterpretedCall] {
       // The calls that the model doesn't interpret can't be evaluated, so validation fails on them
       case uc: UninterpretedCall if exprOps.variablesOf(uc).subsetOf(modelVars) &&
@@ -716,7 +715,7 @@ abstract class AbstractUnrollingSolver private
       optCheckModels(checkModels || feelingLucky)
     ) ++ limits*))
 
-    val evalModel = inox.Model(program)(VectorMap.empty, partialModel.interpretations ++ model.interpretations, model.types)
+    val evalModel = inox.Model(program)(OrderedMap.empty, partialModel.interpretations ++ model.interpretations, model.types)
     evaluator.eval(newExpr, evalModel) match {
       case EvaluationResults.Successful(BooleanLiteral(true)) =>
         reporter.debug("- Model validated.")
@@ -806,13 +805,13 @@ abstract class AbstractUnrollingSolver private
     var capturedByTheirLambda: Seq[Encoded] = Seq.empty
 
     // evaluating in the model can be costly, and extraction compares the same functions repeatedly
-    val modelEqualities = LinkedHashMap.empty[(Encoded, Encoded), Boolean]
+    val modelEqualities = MutableOrderedMap.empty[(Encoded, Encoded), Boolean]
     def modelEq(e1: Encoded, e2: Encoded): Boolean = e1 == e2 || modelEqualities.getOrElseUpdate(e1 -> e2,
       wrapped.modelEval(templates.mkEquals(e1, e2), BooleanType()) == Some(BooleanLiteral(true)))
 
     lazy val onDemandWitnesses = templates.witnesses.onDemand.orderedGroupMap(_._1)(_._2)
     // the functions that show up in the model, by type
-    val extractedFunctions = LinkedHashMap.empty[FunctionType, Set[Encoded]]
+    val extractedFunctions = MutableOrderedMap.empty[FunctionType, Set[Encoded]]
 
     def extractValue(v: Encoded, tpe: Type, seen: Map[FunctionType, Set[Encoded]]): Expr = {
 
@@ -841,13 +840,13 @@ abstract class AbstractUnrollingSolver private
             // The type of the last element depends on the previous ones, which are substituted in its value
             val (functions, recons) = rec(v, TupleType(params.map(_.tpe) :+ to))
             (functions, es => recons(es) match {
-              case Tuple(es) => Tuple(es.init :+ exprOps.replaceFromSymbols((params zip es.init).toVectorMap, es.last))
+              case Tuple(es) => Tuple(es.init :+ exprOps.replaceFromSymbols((params zip es.init).toOrderedMap, es.last))
               case e => e
             })
 
           case TupleType(tps) =>
             val id = Variable.fresh("tuple", tpe)
-            val encoder = templates.mkEncoder(VectorMap(id -> v))
+            val encoder = templates.mkEncoder(OrderedMap(id -> v))
             reconstruct(tps.zipWithIndex.map {
               case (tpe, index) => rec(encoder(TupleSelect(id, index + 1)), tpe)
             }, Tuple.apply)
@@ -855,7 +854,7 @@ abstract class AbstractUnrollingSolver private
           case tpe @ ADTType(sid, tps) =>
             val cons = wrapped.extractConstructor(v, tpe).getOrThrow
             val id = Variable.fresh("adt", tpe)
-            val encoder = templates.mkEncoder(VectorMap(id -> v))
+            val encoder = templates.mkEncoder(OrderedMap(id -> v))
             reconstruct(getConstructor(cons, tps).fields.map {
               vd => rec(encoder(ADTSelector(id, vd.id)), vd.tpe)
             }, ADT(cons, tps, _))
@@ -915,7 +914,7 @@ abstract class AbstractUnrollingSolver private
       val params: Seq[ValDef] = tpe.from.map(tpe => ValDef.fresh("x", tpe, true))
       fullType match {
         case PiType(ps, to) =>
-          val subst: Map[ValDef, Expr] = (ps zip params.map(_.toVariable)).toVectorMap
+          val subst: Map[ValDef, Expr] = (ps zip params.map(_.toVariable)).toOrderedMap
           (params, ps.map(vd => typeOps.replaceFromSymbols(subst, vd.tpe)), typeOps.replaceFromSymbols(subst, to))
         case FunctionType(from, to) => (params, from, to)
         case _ => (params, tpe.from, tpe.to)
@@ -938,7 +937,7 @@ abstract class AbstractUnrollingSolver private
       case TupleType(tps) => andJoin(tps.zipWithIndex.map((tpe, i) => refinementsOf(TupleSelect(e, i + 1), tpe)))
       case SigmaType(params, to) =>
         // the components are the values of the bound variables, which the later types refer to
-        val subst: Map[ValDef, Expr] = params.zipWithIndex.map((vd, i) => vd -> TupleSelect(e, i + 1)).toVectorMap
+        val subst: Map[ValDef, Expr] = params.zipWithIndex.map((vd, i) => vd -> TupleSelect(e, i + 1)).toOrderedMap
         andJoin((params.map(_.tpe) :+ to).zipWithIndex.map((tpe, i) =>
           refinementsOf(TupleSelect(e, i + 1), typeOps.replaceFromSymbols(subst, tpe))))
       case _ => BooleanLiteral(true)
@@ -952,13 +951,13 @@ abstract class AbstractUnrollingSolver private
     def guardedType(cond: Expr, tpe: Type): Type = tpe match {
       case RefinementType(vd, pred) =>
         val nvd = vd.copy(tpe = guardedType(cond, vd.tpe))
-        RefinementType(nvd, implies(cond, exprOps.replaceFromSymbols(VectorMap(vd -> nvd.toVariable), pred)))
+        RefinementType(nvd, implies(cond, exprOps.replaceFromSymbols(OrderedMap(vd -> nvd.toVariable), pred)))
       case PiType(params, to) => PiType(params, guardedType(cond, to))
       case FunctionType(from, to) => FunctionType(from, guardedType(cond, to))
       case TupleType(tps) => TupleType(tps.map(guardedType(cond, _)))
       case SigmaType(params, to) =>
         // the later types refer to the bound variables at their guarded types
-        val (nparams, subst) = params.foldLeft((Seq.empty[ValDef], VectorMap.empty[ValDef, Expr])) {
+        val (nparams, subst) = params.foldLeft((Seq.empty[ValDef], OrderedMap.empty[ValDef, Expr])) {
           case ((nparams, subst), vd) =>
             val nvd = vd.copy(tpe = guardedType(cond, typeOps.replaceFromSymbols(subst, vd.tpe)))
             (nparams :+ nvd, subst + (vd -> nvd.toVariable))
@@ -998,11 +997,11 @@ abstract class AbstractUnrollingSolver private
       def templateLambda(tmpl: templates.LambdaTemplate): Lambda = {
         val localsSubst = tmpl.structure.locals.map { case (v, ev) =>
           v -> extractValue(ev, v.getType, nextSeen)
-        }.toVectorMap
+        }.toOrderedMap
 
         val res = exprOps.replaceFromSymbols(localsSubst, tmpl.structure.body)
         val (nl, subst) = normalizeStructure(res.asInstanceOf[Lambda], ast.SymbolOps.NormalizationLifting.Simple)
-        exprOps.replaceFromSymbols(subst.map { case (v, e, _) => v -> e }.toVectorMap, nl).asInstanceOf[Lambda]
+        exprOps.replaceFromSymbols(subst.map { case (v, e, _) => v -> e }.toOrderedMap, nl).asInstanceOf[Lambda]
       }
 
       // `lambda`, made structurally distinct from the functions that differ from `f` in the model:
@@ -1012,7 +1011,7 @@ abstract class AbstractUnrollingSolver private
       def distinctFromOthers(lambda: Lambda): Lambda = {
         def normal(l: Lambda): Expr = {
           val (nl, subst) = normalizeStructure(l, ast.SymbolOps.NormalizationLifting.Simple)
-          exprOps.replaceFromSymbols(subst.map { case (v, e, _) => v -> e }.toVectorMap, nl)
+          exprOps.replaceFromSymbols(subst.map { case (v, e, _) => v -> e }.toOrderedMap, nl)
         }
 
         lazy val taken = lambdaExtractions.collect {
@@ -1094,7 +1093,7 @@ abstract class AbstractUnrollingSolver private
         } else {
           val projections: Map[Type, Encoded] = (arguments.head zip params)
             .orderedGroupBy(p => p._2.getType)
-            .view.mapValues(_.head._1).toVectorMap
+            .view.mapValues(_.head._1).toOrderedMap
 
           val exArguments = for (args <- arguments) yield {
             (params zip args).map { case (vd, arg) => extractValue(arg, vd.getType, nextSeen) }
@@ -1151,7 +1150,7 @@ abstract class AbstractUnrollingSolver private
 
               case TupleType(tps) =>
                 val id = Variable.fresh("tuple", tpe)
-                def select(v: Encoded, i: Int): Encoded = templates.mkEncoder(VectorMap(id -> v))(TupleSelect(id, i))
+                def select(v: Encoded, i: Int): Encoded = templates.mkEncoder(OrderedMap(id -> v))(TupleSelect(id, i))
                 firstOf(tps.zipWithIndex.map((tpe, i) => (tpe, TupleSelect(x, i + 1), select(a, i + 1), select(b, i + 1))))
 
               case adt @ ADTType(_, tps) =>
@@ -1160,7 +1159,7 @@ abstract class AbstractUnrollingSolver private
                   case (Some(ca), Some(_)) =>
                     val id = Variable.fresh("adt", adt)
                     def select(v: Encoded, field: Identifier): Encoded =
-                      templates.mkEncoder(VectorMap(id -> v))(ADTSelector(id, field))
+                      templates.mkEncoder(OrderedMap(id -> v))(ADTSelector(id, field))
                     firstOf(getConstructor(ca, tps).fields.map { vd =>
                       (vd.getType, ADTSelector(x, vd.id), select(a, vd.id), select(b, vd.id))
                     }).map(cond => And(IsConstructor(x, ca), cond))
@@ -1188,7 +1187,7 @@ abstract class AbstractUnrollingSolver private
                 }
               }.unzip
 
-              val resType = if (subset.isEmpty) typeOps.replaceFromSymbols((params zip exArgs).toVectorMap, resultType)
+              val resType = if (subset.isEmpty) typeOps.replaceFromSymbols((params zip exArgs).toOrderedMap, resultType)
                 else imageType
               (concreteArgs, andJoin(condOpts.flatten), resType)
             }).toSeq
@@ -1223,7 +1222,7 @@ abstract class AbstractUnrollingSolver private
           // doesn't depend on the hashes of the conditions.
           val sortedArguments = withConds
             .filter(_._2 != BooleanLiteral(true))
-            .foldLeft(VectorMap.empty[Expr, (Seq[Encoded], Expr, Type)]) { (m, p) =>
+            .foldLeft(OrderedMap.empty[Expr, (Seq[Encoded], Expr, Type)]) { (m, p) =>
               if (m contains p._2) m else m + (p._2 -> p)
             }
             .toSeq
@@ -1257,7 +1256,7 @@ abstract class AbstractUnrollingSolver private
       case t: TheoryException => program.symbols.simplestValue(decode(e.getType))
     }
 
-    val initSeen: Map[FunctionType, Set[Encoded]] = VectorMap.empty.withDefaultValue(OrderedSet.empty)
+    val initSeen: Map[FunctionType, Set[Encoded]] = OrderedMap.empty.withDefaultValue(OrderedSet.empty)
     val exModel = wrapped.getModel((e, tpe) => decodeOrSimplest(extractValue(e, encode(tpe), initSeen)))
     // The constants that stand for functions are given by these functions
     val exFunctions = functionExtractions.map { case (e, c) =>
@@ -1277,7 +1276,7 @@ abstract class AbstractUnrollingSolver private
     for {
       (tpe, ws) <- onDemandWitnesses
       fs <- extractedFunctions.get(tpe).toSeq
-      lambdas = templates.model.lambdaTemplates(tpe).map(tmpl => tmpl.ids._2 -> tmpl.start).toVectorMap
+      lambdas = templates.model.lambdaTemplates(tpe).map(tmpl => tmpl.ids._2 -> tmpl.start).toOrderedMap
       (f1, f2, equality, _) <- ws
       if !lambdas.contains(f1) && fs.exists(modelEq(_, f1)) && (lambdas.get(f2) match {
         case Some(start) => wrapped.modelEval(start, BooleanType()) == Some(BooleanLiteral(true))
@@ -1289,7 +1288,7 @@ abstract class AbstractUnrollingSolver private
   }
 
   protected val emptyModel: Model =
-    inox.Model(program)(VectorMap.empty, VectorMap.empty)
+    inox.Model(program)(OrderedMap.empty, OrderedMap.empty)
 
   def checkAssumptions(config: Configuration)(assumptions: Set[Expr]): config.Response[Model, Assumptions] =
       context.timers.solvers.unrolling.run(scala.util.Try({
@@ -1329,9 +1328,9 @@ abstract class AbstractUnrollingSolver private
     private val assumptionsSeq       : Seq[Expr]          = assumptions.toSeq
     private val encodedAssumptions   : Seq[Encoded]       = assumptionsSeq.map { expr =>
       val vars = exprOps.variablesOf(expr)
-      templates.mkEncoder(vars.map(v => encode(v) -> freeVars(v)).toVectorMap)(encode(expr))
+      templates.mkEncoder(vars.map(v => encode(v) -> freeVars(v)).toOrderedMap)(encode(expr))
     }
-    private val encodedToAssumptions : Map[Encoded, Expr] = (encodedAssumptions zip assumptionsSeq).toVectorMap
+    private val encodedToAssumptions : Map[Encoded, Expr] = (encodedAssumptions zip assumptionsSeq).toOrderedMap
 
     private def decodeAssumptions(core: Set[Encoded]): Set[Expr] = {
       core.flatMap(ast => encodedToAssumptions.get(ast) match {
@@ -1477,7 +1476,7 @@ abstract class AbstractUnrollingSolver private
       }
       if (emptyTypes.isEmpty) model else {
         val empty: Type = RefinementType(ValDef.fresh("empty", UnitType()), BooleanLiteral(false))
-        val types: Map[TypeParameter, Type] = emptyTypes.map(_ -> empty).toVectorMap
+        val types: Map[TypeParameter, Type] = emptyTypes.map(_ -> empty).toOrderedMap
         def inst(tpe: Type): Type = typeOps.instantiateType(tpe, types)
         def instValue(e: Expr): Expr = typeOps.instantiateType(exprOps.postMap {
           case GenericValue(tp, _) if types.contains(tp) => Some(Error(tp, "Value of the empty type " + tp.id.name))
@@ -1491,7 +1490,7 @@ abstract class AbstractUnrollingSolver private
     }
 
     private def witnessEqualities: Map[Encoded, Int] =
-      if (witnessLevel > 0) templates.witnesses.equalities else VectorMap.empty
+      if (witnessLevel > 0) templates.witnesses.equalities else OrderedMap.empty
 
     /** The literals that keep apart the lambdas that earlier models made equal, which the model
       * checks assume along with the equalities (see [[WitnessTemplates.lambdaDistinctions]]). An
@@ -1511,7 +1510,7 @@ abstract class AbstractUnrollingSolver private
             equalities.filter(p => atoms(atom(p._1)))
           case _ => equalities
         }
-      case _ => VectorMap.empty
+      case _ => OrderedMap.empty
     }
 
     /* Instantiates the distinguishing inputs of the given equalities up to the current witness level.
@@ -1519,7 +1518,7 @@ abstract class AbstractUnrollingSolver private
      * an unrolling, which raises the level. Going through the proof check ensures that witnesses can't
      * delay a proof that the unfolding already allows (see `function-witnesses.md`). */
     private def instantiateWitnesses(needed: Map[Encoded, Int]): CheckState = {
-      val current = needed.filter(_._2 <= witnessLevel).orderedKeySet
+      val current = needed.filter(_._2 <= witnessLevel).keySet
       if (current.nonEmpty) {
         reporter.debug(" - Instantiating distinguishing function inputs")
         for (cl <- templates.witnesses.instantiate(current)) {
@@ -1580,7 +1579,7 @@ abstract class AbstractUnrollingSolver private
           )
         }
 
-      val resWithEqualities = check(equalities.orderedKeySet ++ distinctions)
+      val resWithEqualities = check(equalities.keySet ++ distinctions)
 
       reporter.debug(" - Finished search with blocked literals")
 
@@ -1664,7 +1663,7 @@ abstract class AbstractUnrollingSolver private
               equalities.toOrderedSet
             )
           }
-          val res = check(equalities.orderedKeySet ++ distinctions)
+          val res = check(equalities.keySet ++ distinctions)
           val next = res match {
             case _: Unsatisfiable if (equalities.nonEmpty || distinctions.nonEmpty) && !abort =>
               val inCore = coreEqualities(res, equalities).filter(_._2 <= witnessLevel)
@@ -1812,8 +1811,8 @@ abstract class AbstractUnrollingSolver private
       import programEncoder.targetProgram.symbols.{given, _}
 
       private val maxDepth = 8
-      private val abstractTerms = scala.collection.mutable.LinkedHashMap.empty[t.GenericValue, Option[t.Variable]]
-      private var bound = VectorMap.empty[t.Variable, Encoded]
+      private val abstractTerms = MutableOrderedMap.empty[t.GenericValue, Option[t.Variable]]
+      private var bound = OrderedMap.empty[t.Variable, Encoded]
 
       /** The encoded terms that the free variables of the inputs stand for. */
       def terms: Map[t.Variable, Encoded] = bound
@@ -1844,7 +1843,7 @@ abstract class AbstractUnrollingSolver private
 
       /** Whether `e` is a closed expression over the program and the terms. */
       private def closed(e: t.Expr): Boolean =
-        (t.exprOps.variablesOf(e) -- bound.orderedKeySet).isEmpty && !t.exprOps.exists {
+        (t.exprOps.variablesOf(e) -- bound.keySet).isEmpty && !t.exprOps.exists {
           case _: t.GenericValue => true
           case fi: t.FunctionInvocation => lookupFunction(fi.id).isEmpty
           case _ => false
@@ -1939,7 +1938,7 @@ abstract class AbstractUnrollingSolver private
         // the applications of the functions are then related to the lambdas by unrolling them
         if (templates.unfolding.canUnroll) Unroll else ModelCheck
       } else {
-        requestedWitnesses = VectorMap.empty
+        requestedWitnesses = OrderedMap.empty
         exposedWitnesses = OrderedSet.empty
         (try { Some(withEmptyTypes(extractTotalModel(umodel), umodel)) } catch {
           case NoSimpleValue(tpe) =>
@@ -1962,7 +1961,7 @@ abstract class AbstractUnrollingSolver private
 
       // the extracted functions need these distinguishing inputs to tell their arguments apart,
       // and they are unfolded fairly, like the others (see [[LambdaTemplates.witnessEqualities]])
-      val requested = requestedWitnesses.filter(_._2 <= (witnessLevel max 1)).orderedKeySet
+      val requested = requestedWitnesses.filter(_._2 <= (witnessLevel max 1)).keySet
       if (requested.nonEmpty && !abort) {
         reporter.debug(" - Instantiating requested distinguishing function inputs")
         for (cl <- templates.witnesses.instantiate(requested)) {

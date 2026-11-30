@@ -4,7 +4,6 @@ package inox
 package solvers
 package smtlib
 
-import scala.collection.immutable.VectorMap
 
 import _root_.smtlib.trees.Terms.{SExpr, SSymbol, Sort, SortedVar, Term, FunctionApplication, QualifiedIdentifier, Identifier => SMTIdentifier}
 import _root_.smtlib.trees.Commands._
@@ -107,7 +106,7 @@ trait CVC5Certificates extends CVC5Solver with SymbolRefs with certificates.Cert
 
   /** `es` as terms of the session, and the declarations of their symbols that printing them made. */
   private def printTerms(es: Seq[Expr]): certificates.Certificates.Printed = printing {
-    val terms = es.map(e => toSMT(e)(using VectorMap()))
+    val terms = es.map(e => toSMT(e)(using OrderedMap()))
     // the symbols are known once the terms are translated
     (terms.map(RecursivePrinter.toString), symbolRefs)
   }
@@ -240,7 +239,7 @@ trait CVC5Certificates extends CVC5Solver with SymbolRefs with certificates.Cert
 
     // the original bodies printed so far, and the steps of their simplifications, by function
     private type Original = (certificates.SExpr, certificates.SExpr, Seq[(String, certificates.SExpr)])
-    private val printedOriginals = scala.collection.mutable.LinkedHashMap[Identifier, Original]()
+    private val printedOriginals = MutableOrderedMap[Identifier, Original]()
 
     override def originals: Seq[Original] = {
       // printing an original body, or a body between two steps, may define the functions that it calls
@@ -324,12 +323,12 @@ trait CVC5Certificates extends CVC5Solver with SymbolRefs with certificates.Cert
     }
 
     // the variables of the session that the sources and sorts have, by name
-    private val sessionVariables = scala.collection.mutable.LinkedHashMap[String, Ref]()
+    private val sessionVariables = MutableOrderedMap[String, Ref]()
     private def sourceSymbols: Map[String, Ref] = symbolRefs ++ sessionVariables
 
     /** The variables `vs` bound to their symbols in the session, which the session declares. */
     private def sessionBindings(vs: Seq[Variable]): Map[Identifier, Term] = vs.map { v =>
-      val term = CVC5Certificates.this.toSMT(encode(v))(using VectorMap())
+      val term = CVC5Certificates.this.toSMT(encode(v))(using OrderedMap())
       term match {
         case QualifiedIdentifier(SMTIdentifier(s, Seq()), None) =>
           val ref = Ref.Variable(v)
@@ -339,7 +338,7 @@ trait CVC5Certificates extends CVC5Solver with SymbolRefs with certificates.Cert
         case term => throw new IllegalStateException(s"the session's variable ${v.id} is the term $term")
       }
       v.id -> term
-    }.toVectorMap
+    }.toOrderedMap
   }
 
   /** The terms whose texts `print` gives, with what their symbols stand for, and the commands
@@ -390,6 +389,6 @@ private trait SymbolRefs extends SMTLIBTarget { self: SMTLIBTarget { val program
       sym(firstOrderFunctions)(Ref.Uninterpreted(_)) ++
       sym(lambdas)(Ref.Lambda(_)) ++
       sym(predicates)(Ref.Variable(_)) ++
-      sym(variables)(Ref.Variable(_))).toVectorMap
+      sym(variables)(Ref.Variable(_))).toOrderedMap
   }
 }

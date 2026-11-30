@@ -36,6 +36,6 @@ trait TypeDeconstructors extends IRs {
       "Int"     -> trees.Int32Type(),
       "Real"    -> trees.RealType(),
       "String"  -> trees.StringType(),
-      "Unit"    -> trees.UnitType()).map({ case (n, v) => Name(n) -> v }).toVectorMap
+      "Unit"    -> trees.UnitType()).map({ case (n, v) => Name(n) -> v }).toOrderedMap
   }
 }

@@ -48,7 +48,7 @@ trait BlockerGraph { self: Templates =>
     tree: Map[Variable, Set[Variable]]): Map[Encoded, Encoded] = {
 
     val subst = condVars.map { case (v, idT) => idT -> encodeSymbol(v) }
-    val mapping = condVars.view.mapValues(subst).toVectorMap
+    val mapping = condVars.view.mapValues(subst).toOrderedMap
 
     for ((parent, children) <- tree) {
       mapping.get(parent) match {

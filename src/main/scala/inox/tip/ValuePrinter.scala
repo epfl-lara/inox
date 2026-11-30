@@ -4,7 +4,6 @@ package inox
 package tip
 
 import scala.collection.mutable.LinkedHashSet
-import scala.collection.immutable.VectorMap
 
 import _root_.smtlib.trees.Terms.{Identifier => SMTIdentifier, _}
 import _root_.smtlib.printer.RecursivePrinter
@@ -70,7 +69,7 @@ class ValuePrinter(p: InoxProgram, ctx: Context)
 
   def sort(tpe: Type): String = RecursivePrinter.toString(declareSort(tpe))
 
-  def value(e: Expr): String = RecursivePrinter.toString(toSMT(e)(using VectorMap.empty))
+  def value(e: Expr): String = RecursivePrinter.toString(toSMT(e)(using OrderedMap.empty))
 
   /** The model in `get-value` response form: `((x v) (y w) ...)`. */
   def model(vars: Map[ValDef, Expr]): String =

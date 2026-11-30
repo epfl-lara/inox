@@ -3,7 +3,6 @@
 package inox
 package transformers
 
-import scala.collection.immutable.VectorMap
 
 /** Types the propositions that a program declares as booleans (see [[ast.Types.PropType]]).
   *
@@ -32,7 +31,7 @@ trait PropositionInference extends SymbolTransformer {
     case (BooleanType(), PropType()) => Some(PropType().copiedFrom(declared))
     case (RefinementType(vd, pred), _) => asProposition(vd.tpe, actual).map { underlying =>
       val newVd = vd.copy(tpe = underlying).copiedFrom(vd)
-      val newPred = exprOps.replaceFromSymbols(VectorMap(vd -> newVd.toVariable), pred)
+      val newPred = exprOps.replaceFromSymbols(OrderedMap(vd -> newVd.toVariable), pred)
       RefinementType(newVd, newPred).copiedFrom(declared)
     }
     case (FunctionType(from, to), FunctionType(from2, to2)) if from.size == from2.size =>
@@ -56,7 +55,7 @@ trait PropositionInference extends SymbolTransformer {
           asProposition(vd.tpe, newValue.getType) match {
             case Some(tpe) =>
               val newVd = vd.copy(tpe = tpe).copiedFrom(vd)
-              val newBody = exprOps.replaceFromSymbols(VectorMap(vd -> newVd.toVariable), body)
+              val newBody = exprOps.replaceFromSymbols(OrderedMap(vd -> newVd.toVariable), body)
               Let(newVd, newValue, transform(newBody)).copiedFrom(e)
             case None =>
               Let(vd, newValue, transform(body)).copiedFrom(e)
@@ -84,19 +83,19 @@ trait PropositionInference extends SymbolTransformer {
 
     // the types of the parameters and of the fields that some call or construction gives a
     // proposition to, by function or constructor
-    var params: Map[Identifier, Map[Int, Type]] = VectorMap.empty
-    var fields: Map[Identifier, Map[Int, Type]] = VectorMap.empty
+    var params: Map[Identifier, Map[Int, Type]] = OrderedMap.empty
+    var fields: Map[Identifier, Map[Int, Type]] = OrderedMap.empty
     def propositions(declared: Seq[ValDef], args: Seq[Expr]): Map[Int, Type] = (for {
       ((vd, arg), i) <- declared.zip(args).zipWithIndex if declared.size == args.size
       tpe <- asProposition(vd.tpe, arg.getType(using newSyms))
-    } yield i -> tpe).toVectorMap
+    } yield i -> tpe).toOrderedMap
     for (fd <- newSyms.functions.values) exprOps.preTraversal {
       case FunctionInvocation(id, _, args) =>
         for (callee <- newSyms.lookupFunction(id); tpes = propositions(callee.params, args) if tpes.nonEmpty)
-          params = params.updatedWith(id)(ps => Some(ps.getOrElse(VectorMap.empty) ++ tpes))
+          params = params.updatedWith(id)(ps => Some(ps.getOrElse(OrderedMap.empty) ++ tpes))
       case ADT(id, _, args) =>
         for (cons <- newSyms.lookupConstructor(id); tpes = propositions(cons.fields, args) if tpes.nonEmpty)
-          fields = fields.updatedWith(id)(fs => Some(fs.getOrElse(VectorMap.empty) ++ tpes))
+          fields = fields.updatedWith(id)(fs => Some(fs.getOrElse(OrderedMap.empty) ++ tpes))
       case _ =>
     } (fd.fullBody)
 
@@ -105,7 +104,7 @@ trait PropositionInference extends SymbolTransformer {
       val newParams = fd.params.zipWithIndex.map { case (vd, i) =>
         tpes.get(i).map(tpe => vd.copy(tpe = tpe).copiedFrom(vd)).getOrElse(vd)
       }
-      val subst = fd.params.zip(newParams).collect { case (vd, nvd) if vd != nvd => vd -> nvd.toVariable }.toVectorMap
+      val subst = fd.params.zip(newParams).collect { case (vd, nvd) if vd != nvd => vd -> nvd.toVariable }.toOrderedMap
       fd.copy(
         params = newParams,
         returnType = typeOps.replaceFromSymbols(subst, fd.returnType),
@@ -113,7 +112,7 @@ trait PropositionInference extends SymbolTransformer {
       ).copiedFrom(fd)
     }
 
-    val retypedSorts = fields.orderedKeySet.map(newSyms.getConstructor(_).sort).toSeq.distinct.map { id =>
+    val retypedSorts = fields.keySet.map(newSyms.getConstructor(_).sort).toSeq.distinct.map { id =>
       val sort = newSyms.getSort(id)
       sort.copy(constructors = sort.constructors.map { cons =>
         fields.get(cons.id).map { tpes =>

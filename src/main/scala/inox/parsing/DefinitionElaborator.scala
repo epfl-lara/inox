@@ -30,7 +30,7 @@ trait DefinitionElaborators { self: Elaborators =>
 
       val duplicateTypeNames = duplicates(
         definitions.collect { case td: TypeDef => td.id.getName -> td.pos },
-        symbols.sorts.orderedKeySet.map(_.name)
+        symbols.sorts.keySet.map(_.name)
       )
 
       val duplicateFunctionNames = duplicates(
@@ -39,7 +39,7 @@ trait DefinitionElaborators { self: Elaborators =>
           case td: TypeDef => td.constructors.map(p => p._1.getName -> td.pos)
         },
         symbols.sorts.values.flatMap(_.constructors.map(_.id.name)).toOrderedSet ++
-        symbols.functions.orderedKeySet.map(_.name)
+        symbols.functions.keySet.map(_.name)
       )
 
       val duplicateFields: Option[ExprIR.IdentifierIdentifier] = (

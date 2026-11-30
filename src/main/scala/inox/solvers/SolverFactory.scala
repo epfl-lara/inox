@@ -3,7 +3,6 @@
 package inox
 package solvers
 
-import scala.collection.immutable.VectorMap
 
 import transformers._
 import inox.solvers.evaluating.EvaluatingSolver
@@ -75,7 +74,7 @@ object SolverFactory {
   import combinators._
   import unrolling._
 
-  val solverNames: Map[String, String] = PlatformSolvers.solverNames ++ VectorMap(
+  val solverNames: Map[String, String] = PlatformSolvers.solverNames ++ OrderedMap(
     "smt-cvc4"      -> "CVC4 through SMT-LIB",
     "smt-cvc5"      -> "cvc5 through SMT-LIB",
     "smt-z3"        -> "Z3 through SMT-LIB",
@@ -87,7 +86,7 @@ object SolverFactory {
 
   )
 
-  private val fallbacks: Map[String, (() => Boolean, Seq[String], String)] = PlatformSolvers.fallbacks ++ VectorMap(
+  private val fallbacks: Map[String, (() => Boolean, Seq[String], String)] = PlatformSolvers.fallbacks ++ OrderedMap(
     "inv-z3"       -> (() => hasZ3,       Seq("smt-z3", "smt-cvc4", "smt-cvc5", "princess"),   "Z3 native interface"),
     "smt-cvc4"     -> (() => hasCVC4,     Seq("nativez3", "smt-z3", "princess"),               "'cvc4' binary"),
     "smt-cvc5"     -> (() => hasCVC5,     Seq("nativez3", "smt-z3", "princess"),               "'cvc5' binary"),

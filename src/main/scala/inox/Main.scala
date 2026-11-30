@@ -2,7 +2,6 @@
 
 package inox
 
-import scala.collection.immutable.VectorMap
 
 import solvers._
 
@@ -83,7 +82,7 @@ trait MainHelpers {
 
   protected case class Description(category: Category, description: String)
 
-  protected def getOptions: Map[OptionDef[?], Description] = VectorMap(
+  protected def getOptions: Map[OptionDef[?], Description] = OrderedMap(
     optHelp -> Description(General, "Show help message"),
     optNoColors -> Description(General, "Disable colored output and non-ascii characters (enable this option for better support in IDEs)"),
     optTimeout -> Description(General, "Set a timeout for the solver (in sec.)"),
@@ -403,7 +402,7 @@ class InoxMain extends MainHelpers {
         tip.Parser(file).parseQueries.map(q => (q.program, Some(q.expr), q.getProof, q.options))
 
       case Binary(None) =>
-        Seq((InoxProgram(deserializeSymbols(ctx, file)), None, false, VectorMap.empty))
+        Seq((InoxProgram(deserializeSymbols(ctx, file)), None, false, OrderedMap.empty))
 
       case Binary(Some(methodName)) =>
         val symbols = deserializeSymbols(ctx, file)
@@ -412,7 +411,7 @@ class InoxMain extends MainHelpers {
             InoxProgram(symbols),
             symbols.functions.find(_._1.name == methodName).map(_._2.fullBody),
             false,
-            VectorMap.empty
+            OrderedMap.empty
           )
         )
 
