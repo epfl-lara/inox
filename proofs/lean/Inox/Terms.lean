@@ -1054,6 +1054,8 @@ structure TermSteps where
   cxInst : List Term := []
   /-- what the trusted steps of the proof conclude, which it assumes (`Checked.trusted`) -/
   trusted : List Term := []
+  /-- the tag of each fact, as `kinds`: that of the template clause it is an instance of -/
+  tags : List ClauseTag := []
 
 /-- The steps of the clauses `terms` of the rules `applied`, the terms of the completeness
 assumptions following them, and the `Enables` clauses that follow from a definition: those whose
@@ -1211,15 +1213,16 @@ def usableDefinitions (checked : Checked) : Checked :=
       | .ok _ => exprs
       | .error _ => { defs with defined := [] }
 
-/-- The kind of each fact of the rules, with its clause as the certificate states it: the kinds of
-the rules that state facts, in the order of `applied`, but for the clauses of counterexamples that
-are definitions, and the clauses of lambdas that define their representatives in `steps`, which
-are steps. -/
-def factKinds (checked : Checked) (counts : List (String × Nat)) (terms : List Term)
-    (steps : List Step) : List (String × Sexp) :=
-  let entries := (checked.applied.zip counts).flatMap fun ((k, cs), (k', _)) =>
-    cs.map fun c => (k, k', c)
-  (entries.zip terms).filterMap fun ((k, k', c), t) =>
+/-- The kind of each fact of the rules, with its clause as the certificate states it and its tag
+(`Checked.tags`): the kinds of the rules that state facts, in the order of `applied`, but for the
+clauses of counterexamples that are definitions, and the clauses of lambdas that define their
+representatives in `steps`, which are steps. -/
+def factEntries (checked : Checked) (counts : List (String × Nat)) (terms : List Term)
+    (steps : List Step) : List (String × Sexp × ClauseTag) :=
+  let tags := checked.tags ++ List.replicate (checked.applied.length - checked.tags.length) []
+  let entries := ((checked.applied.zip tags).zip counts).flatMap fun (((k, cs), ts), (k', _)) =>
+    (cs.zip (ts ++ List.replicate (cs.length - ts.length) none)).map fun (c, tag) => (k, k', c, tag)
+  (entries.zip terms).filterMap fun ((k, k', c, tag), t) =>
     if ["Define", "Hypothesis", "Root", "Enables"].contains k then none
     else if k' == "Counterexample" && (freshStep "Define" t matches .ok _) then none
     else if k == "SameLambda" && steps.any (fun st => match st, t with
@@ -1227,7 +1230,17 @@ def factKinds (checked : Checked) (counts : List (String × Nat)) (terms : List 
         .Apply (.Apply (.UOp .imp) g') (.Apply (.Apply (.UOp .eq) l') c') =>
         c == c' && g == g' && l == l'
       | _, _ => false) then none
-    else some (k, c)
+    else some (k, c, tag)
+
+/-- The kind of each fact of the rules, with its clause (`factEntries`). -/
+def factKinds (checked : Checked) (counts : List (String × Nat)) (terms : List Term)
+    (steps : List Step) : List (String × Sexp) :=
+  (factEntries checked counts terms steps).map fun (k, c, _) => (k, c)
+
+/-- The tag of each fact of the rules (`factEntries`). -/
+def factTags (checked : Checked) (counts : List (String × Nat)) (terms : List Term)
+    (steps : List Step) : List ClauseTag :=
+  (factEntries checked counts terms steps).map (·.2.2)
 
 /-- The terms `ts`, each with the kind of the rule of `counts` that it is a clause of. -/
 def withKinds : List (String × Nat) → List Term → List (String × Term)
@@ -1452,6 +1465,7 @@ def termStepsOf (checked : Checked) (terms : List Term) : Except String TermStep
           completeBase := completeBase.length,
           kinds := factKinds checked counts ruleTerms fresh ++
             completeFacts.map fun (_, c) => ("complete", c), cx,
+          tags := factTags checked counts ruleTerms fresh ++ completeFacts.map fun _ => none,
           cxInst := cxs.map fun (_, u, g) => .Apply (.Apply (.UOp .imp) g) u }
 
 /-- The marked assumption `(ite (xor c false) b b)` (`markAssumes`) is in `t`. -/

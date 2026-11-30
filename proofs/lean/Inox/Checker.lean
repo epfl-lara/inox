@@ -177,6 +177,10 @@ def ruleClauses (kind : String) (args : Arguments) : Check (List Sexp) := do
     | _ => fail "a LambdaEquality rule has two lambdas"
   | other => fail s!"{other} is not a kind of rule"
 
+/-- The tag of a clause of a template: the case of the template generator that made it and its
+role in that case (`ClauseTag` in Inox), or `none` for a clause that the generator didn't tag. -/
+abbrev ClauseTag := Option (String × String)
+
 /-- What a certificate has, once checked. -/
 structure Checked where
   asserts : Nat
@@ -213,6 +217,8 @@ structure Checked where
   counterexamples : List Nat := []
   /-- what the trusted steps of cvc5's proof conclude, which `cpc` assumes in their place -/
   trusted : List Sexp := []
+  /-- the tag of each clause of each rule, as `applied` (`Rules.tags`) -/
+  tags : List (List ClauseTag) := []
 
 /-- The name, the premises and the conclusion of a trusted step of a CPC proof
 `(step @p :rule trust :premises (...) :args (F))`, which concludes `F`. -/
@@ -249,6 +255,22 @@ def isAtom : Sexp → Bool
 /-- A template: its parameters, and its clauses. -/
 abbrev Template := List Sexp × List Sexp
 
+/-- Whether `e` is the list of the tags of a template's clauses. -/
+def isTagsList : Sexp → Bool
+  | .expr (.atom "tags" :: _) => true
+  | _ => false
+
+/-- The tags of a template's clauses, `(tags <tag> ...)`, one per clause, where it has them. -/
+def tagsOf (i : String) (n : Nat) : List Sexp → Check (List ClauseTag)
+  | [] => pure (List.replicate n none)
+  | .expr (.atom "tags" :: tags) :: _ => do
+    if tags.length != n then fail s!"template {i} has {tags.length} tags for {n} clauses"
+    tags.mapM fun
+      | .atom "_" => pure none
+      | .expr [.atom k, .atom r] => pure (some (k, r))
+      | other => fail s!"{text other} is not the tag of a clause of template {i}"
+  | other :: _ => fail s!"{text other} is not the tags of the clauses of template {i}"
+
 /-- The state of the check of the rules: the asserts that a rule or an assumption names, the
 symbols that the rules introduce, each with the kind of the rule that does, and the number of
 instances of templates. -/
@@ -267,6 +289,9 @@ structure Rules where
   byInstances : Std.HashMap String Nat := {}
   /-- the positions in `applied` of the `Instance` rules of kind `counterexample` -/
   counterexamples : Array Nat := #[]
+  /-- the tag of each clause of each rule, as `applied`: those of its template's clauses for an
+  instance, and none for the other rules -/
+  tags : Array (List ClauseTag) := #[]
 
 def Rules.introduce (state : Rules) (symbol : Sexp) (kind : String) : Check Rules :=
   match symbol with
@@ -308,7 +333,8 @@ def freshSymbol (i : String) (params : List Sexp) : Lowering.Source → Check (O
   | _ => pure none
 
 /-- Checks that the asserts that the rule `line` names are its clauses. -/
-def checkRule (clauses : Array Sexp) (templates : Array Template) (sources : Array (Option Sexp))
+def checkRule (clauses : Array Sexp) (templates : Array Template)
+    (templateTags : Array (List ClauseTag)) (sources : Array (Option Sexp))
     (given : Array (List (String × Sexp) × Option Sexp)) (fresh : Array (Option (Sexp × Bool)))
     (state : Rules) (line : Sexp) :
     Check Rules := do
@@ -376,7 +402,7 @@ def checkRule (clauses : Array Sexp) (templates : Array Template) (sources : Arr
             state.expressions.push (testers (substitute values terms t)) else state.expressions
         | none => state.expressions
       pure { state with instances := state.instances + 1, applied := applied, expressions,
-                        counterexamples,
+                        counterexamples, tags := state.tags.push (templateTags[ti]?.getD []),
                         defined := state.defined.push defs,
                         meanings := state.meanings.insert ti ms }
     | none =>
@@ -384,7 +410,8 @@ def checkRule (clauses : Array Sexp) (templates : Array Template) (sources : Arr
       let built := (← ruleClauses kind arguments).map testers
       let expected := built.map text
       let state := { state with applied := state.applied.push (kind, built),
-                                defined := state.defined.push [] }
+                                defined := state.defined.push [],
+                                tags := state.tags.push (built.map fun _ => none) }
       for i in is do
         if !expected.contains (text (testers clauses[i]!)) then
           fail s!"assert {i}, {text clauses[i]!}, is not a clause of the {kind} rule that names it"
@@ -423,6 +450,7 @@ def check (certificate : Sexp) : Check Checked := do
 
     let tables ← Lowering.Tables.make (script ++ templateScript) solverSymbols sourceDefinitions sourceSymbols
     let mut templates : Array Template := #[]
+    let mut templateTags : Array (List ClauseTag) := #[]
     let mut lowered : Array Lowering.Source := #[]
     let mut sources : Array Sexp := #[]
     let mut lambdaSources : Array Sexp := #[]
@@ -436,10 +464,8 @@ def check (certificate : Sexp) : Check Checked := do
         if (params.map text).eraseDups.length != params.length then fail s!"template {i} has a parameter twice"
         let (source, indices) ← match rest with
           | s :: indices => match Lowering.Source.ofSexp s with
-            -- the tags of the clauses, `(tags ...)`, are not used here
-            | some source => pure (source, indices.filter fun
-                | .expr (.atom "tags" :: _) => false
-                | _ => true)
+            -- the tags of the clauses, `(tags ...)`, follow their indices
+            | some source => pure (source, indices.filter (!isTagsList ·))
             | none => fail s!"template {i} has no source"
           | [] => fail s!"template {i} has no source"
         let definition := match source with
@@ -490,11 +516,13 @@ def check (certificate : Sexp) : Check Checked := do
         let body ← indices.mapM fun i => do
           pure templateClauses[← index i templateClauses.size "the templates"]!
         templates := templates.push (params, body)
+        let ts : List ClauseTag ← tagsOf i body.length (rest.filter isTagsList)
+        templateTags := templateTags.push ts
       | other => fail s!"{text other} is not template {templates.size}"
 
     let mut state : Rules := { named := Array.replicate clauses.size false }
     for line in ruleLines do
-      state ← checkRule clauses templates expressions given fresh state line
+      state ← checkRule clauses templates templateTags expressions given fresh state line
 
     let queryIndices ← query.mapM (index · clauses.size "the script")
     let completeIndices ← complete.mapM (index · clauses.size "the script")
@@ -572,7 +600,8 @@ def check (certificate : Sexp) : Check Checked := do
       complete := completeIndices.map fun i => testers clauses[i]!,
       templateScript := templateScript, sources := sources.toList,
       lambdaSources := lambdaSources.toList, defined := defined.toList,
-      expressions := state.expressions.toList, counterexamples := state.counterexamples.toList }
+      expressions := state.expressions.toList, counterexamples := state.counterexamples.toList,
+      tags := state.tags.toList }
   | .expr (.atom "inox-certificate" :: .atom v :: _) =>
     if v != version then fail s!"the certificate has version {v}, and the checker checks version {version}"
     else fail "this is not a certificate"
