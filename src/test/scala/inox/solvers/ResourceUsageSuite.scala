@@ -38,7 +38,12 @@ class ResourceUsageSuite extends AnyFunSuite {
       (for (Seq(p, q) <- pigeons.combinations(2)) yield Not(p === q)))
   }
 
-  private case class SmtSolver(name: String, available: () => Boolean, rlimit: IntOptionDef)
+  private case class SmtSolver(name: String, available: () => Boolean, rlimit: smtlib.RlimitOptionDef)
+
+  /** A resource limit, in millions of units, that the hard query exhausts quickly. A tenth of a
+    * million, as a million units of cvc4 or cvc5 can take over a minute on a loaded CI runner.
+    */
+  private val limit = 0.1
 
   private def requireSolver(name: String, available: Boolean): Unit =
     if (SolverTestSuite.requiredSolvers(name)) assert(available, s"Solver $name is required but isn't available")
@@ -51,8 +56,6 @@ class ResourceUsageSuite extends AnyFunSuite {
     SmtSolver("smt-cvc4", () => SolverFactory.hasCVC4, smtlib.optCVC4Rlimit),
     SmtSolver("smt-cvc5", () => SolverFactory.hasCVC5, smtlib.optCVC5Rlimit)
   )
-
-  private val million = 1000000L
 
   private def fOf(e: Expr): Expr = FunctionInvocation(fID, Seq(), Seq(e))
 
@@ -122,13 +125,14 @@ class ResourceUsageSuite extends AnyFunSuite {
 
     test(s"${solver.name}: a check stopped by the resource limit spent that limit") {
       requireSolver(solver.name, solver.available())
-      withSolver(solver.name, solver.rlimit(1)) { s =>
+      withSolver(solver.name, solver.rlimit(limit)) { s =>
         s.assertCnstr(hard)
         assert(s.check(Simple) == Unknown)
         assert(s.resourceLimitReached)
         val spent = s.resourceUsage.usage.get
         // cvc5 only notices that it is over its limit after a few more units
-        assert(spent >= million && spent <= million + million / 10)
+        val units = (limit * 1000000).toLong
+        assert(spent >= units && spent <= units + units / 10)
       }
     }
   }
@@ -158,7 +162,7 @@ class ResourceUsageSuite extends AnyFunSuite {
       assert(s.resourceUsage.perCheck.nonEmpty)
     } finally factory.reclaim(s)
 
-    val limited = Options(Seq(solvers, smtlib.optZ3Rlimit(1), smtlib.optCVC5Rlimit(1)))
+    val limited = Options(Seq(solvers, smtlib.optZ3Rlimit(limit), smtlib.optCVC5Rlimit(limit)))
     val limitedFactory = program.getSolver(TestContext(limited)).withTimeout(60.seconds)
     val t = limitedFactory.getNewSolver()
     try {

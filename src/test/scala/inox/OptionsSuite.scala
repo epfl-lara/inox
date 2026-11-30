@@ -113,13 +113,23 @@ class OptionsSuite extends AnyFunSuite {
     assertThrows[FatalError](optTimeout.parse("soon"))
   }
 
-  test("Resource limits are converted from millions without overflowing") {
+  test("Resource limits are converted from millions, fractions included, without overflowing") {
     import solvers.smtlib.{optZ3Rlimit, optCVC4Rlimit, optCVC5Rlimit}
-    // Beyond Int: rejected instead of overflowing once multiplied by a million
+    def units(opt: solvers.smtlib.RlimitOptionDef, s: String) = opt.resourceUnits(Options(Seq(opt.parse(s))))
     for (opt <- Seq(optZ3Rlimit, optCVC4Rlimit, optCVC5Rlimit)) {
-      assert(opt.parse("2147483647").value == Int.MaxValue)
-      assertThrows[FatalError](opt.parse("10000000000000"))
+      assert(units(opt, "0.1") == Some(100000L))
+      assert(units(opt, "2") == Some(2000000L))
+      assert(units(opt, "0") == Some(0L))
+      assert(units(opt, "-1") == None)
+      assert(opt.resourceUnits(Options.empty) == None)
+      // A tiny fraction is still a limit, not 0 (no limit)
+      assert(units(opt, "1e-9") == Some(1L))
+      assertThrows[FatalError](opt.parse("NaN"))
+      assertThrows[FatalError](opt.parse("Infinity"))
     }
+    // z3 takes its limit as an unsigned 32-bit integer
+    assert(units(optZ3Rlimit, "10000000000000") == Some(0xFFFFFFFFL))
+    assert(units(optCVC5Rlimit, "1e300") == Some(Long.MaxValue))
   }
 
   test("Usage strings show the expected argument") {

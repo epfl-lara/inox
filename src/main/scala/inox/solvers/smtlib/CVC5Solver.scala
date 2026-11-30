@@ -14,8 +14,7 @@ object optCVC5Options extends SetOptionDef[String] {
 }
 
 // In millions of cvc5 resource units
-// An Int, so that the limit in resource units can't overflow the Long it is computed in
-object optCVC5Rlimit extends IntOptionDef("cvc5-rlimit", -1, "<N>")
+object optCVC5Rlimit extends RlimitOptionDef("cvc5-rlimit")
 
 trait CVC5Solver extends CVCSolver with CVC5Target {
   import context.{given, _}
@@ -28,7 +27,7 @@ trait CVC5Solver extends CVCSolver with CVC5Target {
 
   // a negative limit, or 0, is no limit
   override protected def resourceLimit: Option[Long] =
-    Some(options.findOptionOrDefault(optCVC5Rlimit).toLong * 1000000L).filter(_ > 0)
+    optCVC5Rlimit.resourceUnits(options).filter(_ > 0)
 
   // cvc5 only starts spending on the assertions of a check once it runs it, so that a check is
   // charged all that was spent since the previous one
