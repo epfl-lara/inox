@@ -130,7 +130,7 @@ trait FunctionTemplates { self: Templates =>
 
       val tmplClauses: TemplateClauses = {
         val result = self.fold(Equals(call, p): Expr)((v, _) => Implies(Not(orJoin(v +: diverging)), Equals(call, p)))
-        val clauses0 = bodyClauses + (start -> result)
+        val clauses0 = bodyClauses + (start -> result, certificates.ClauseTag("function", "body"))
         val clauses = self.fold(clauses0)(s => clauses0.copy(exprVars = clauses0.exprVars + s))
 
         // Register the function's return as a contract typing to enable
@@ -161,6 +161,7 @@ trait FunctionTemplates { self: Templates =>
             allClauses.copy(
               exprVars = allClauses.exprVars + (result -> resultT),
               guardedExprs = allClauses.guardedExprs `merge` (start -> Implies(andJoin(domains), result)),
+              tags = allClauses.tags + (Implies(start, Implies(andJoin(domains), result)) -> certificates.ClauseTag("function", "result-typing")),
               types = allClauses.types `merge` OrderedMap(pathVar._2 -> OrderedSet(typing)))
           }
         } else {
@@ -171,7 +172,9 @@ trait FunctionTemplates { self: Templates =>
       val (contents0, str) = Template.contents(
         pathVar, arguments, tmplClauses, optCall = Some(Defined(tfd)), partial = true, source = Some((Some(call), body)),
         definition = true, self = self.map(_._2))
-      val contents = contents0.copy(clauses = contents0.clauses ++ rankClauses(tfd, contents0, bodySites))
+      val ranked = rankClauses(tfd, contents0, bodySites)
+      val contents = contents0.copy(clauses = contents0.clauses ++ ranked,
+        tags = if (loggingRules) contents0.tags ++ ranked.map(_ -> certificates.ClauseTag("function", "rank")) else contents0.tags)
 
       val funString : () => String = () => {
         "Template for def " + tfd.signature +
@@ -263,7 +266,7 @@ trait FunctionTemplates { self: Templates =>
       val substMap = arguments.toOrderedMap + pathVar
 
       val (p, clauses) = mkExprClauses(start, interpreted, substMap)
-      val tmplClauses = clauses + (start -> Equals(Application(callee.function, args), p))
+      val tmplClauses = clauses + (start -> Equals(Application(callee.function, args), p), certificates.ClauseTag("function", "body"))
 
       val (contents, str) = Template.contents(pathVar, arguments, tmplClauses, optCall = Some(callee), partial = true,
         source = Some((Some(Application(callee.function, args)), interpreted)))

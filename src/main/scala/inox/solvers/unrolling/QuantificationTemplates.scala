@@ -228,7 +228,7 @@ trait QuantificationTemplates { self: Templates =>
         val subst = quantifiers.flatMap(v => typeOps.variablesOf(v.tpe)).map(v => v -> Left(clauseSubst(v))).toOrderedMap
 
         val (contents, str) = Template.contents(pathVar, idQuantifiers zip trQuantifiers,
-          clauses + (pathVar._1 -> Implies(tpeCond, p)), depSubst, source = Some((None, Implies(domain, body))))
+          clauses + (pathVar._1 -> Implies(tpeCond, p), certificates.ClauseTag("forall", "body")), depSubst, source = Some((None, Implies(domain, body))))
 
         (BooleanLiteral(true), Positive(subst), contents, str)
       } else {
@@ -236,7 +236,7 @@ trait QuantificationTemplates { self: Templates =>
         val instT = encodeSymbol(inst)
 
         val (contents, str) = Template.contents(pathVar, idQuantifiers zip trQuantifiers,
-          clauses + (pathVar._1 -> Equals(inst, Implies(tpeCond, p))), depSubst + (inst -> instT),
+          clauses + (pathVar._1 -> Equals(inst, Implies(tpeCond, p)), certificates.ClauseTag("forall", "instance")), depSubst + (inst -> instT),
           source = Some((None, Equals(inst, Implies(domain, body)))))
 
         (inst, Negative(inst -> instT), contents, str)

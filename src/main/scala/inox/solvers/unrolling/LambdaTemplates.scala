@@ -76,7 +76,7 @@ trait LambdaTemplates { self: Templates =>
       val clauseSubst: Map[Variable, Encoded] = depSubst ++ (idArgs zip trArgs)
       val tmplClauses = {
         val (p, cls) = mkExprClauses(pathVar._1, body, clauseSubst)
-        cls + (pathVar._1 -> Equals(app, p))
+        cls + (pathVar._1 -> Equals(app, p), certificates.ClauseTag("lambda", "body"))
       }
 
       val lidT = encodeSymbol(lid)

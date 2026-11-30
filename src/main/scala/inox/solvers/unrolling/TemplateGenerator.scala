@@ -11,6 +11,7 @@ import scala.collection.mutable.LinkedHashSet
 import utils._
 import scala.collection.mutable.{Map => MutableMap, Set => MutableSet}
 import scala.collection.immutable.ListSet
+import certificates.ClauseTag
 
 /** The functions that the sources of templates name, which are no functions of the program (see
   * [[Templates.Source]]). They are Boolean uninterpreted calls whose type argument is the type
@@ -65,6 +66,9 @@ trait TemplateGenerator { self: Templates =>
     *                        clauses (see [[Source]])
     * @param bound           the symbols that the variables of lets are replaced with (see [[sourceExpr]])
     * @param abstracted      the expressions that sources name by what the clauses have of them (see [[sourceExpr]])
+    * @param tags            the tag of each clause, by the clause as [[Template.encode]] asserts it
+    *                        before encoding: `guard ==> expr` for a guarded clause, and the
+    *                        equation or definition itself otherwise (see [[certificates.ClauseTag]])
     */
   protected case class TemplateClauses(
     condVars: Map[Variable, Encoded] = OrderedMap.empty,
@@ -79,7 +83,8 @@ trait TemplateGenerator { self: Templates =>
     definitions: Map[Variable, Seq[Expr]] = OrderedMap.empty,
     meanings: Seq[(Expr, Expr)] = Seq.empty,
     bound: Map[Expr, Expr] = OrderedMap.empty,
-    abstracted: Map[Expr, Expr] = OrderedMap.empty
+    abstracted: Map[Expr, Expr] = OrderedMap.empty,
+    tags: Map[Expr, ClauseTag] = OrderedMap.empty
   ) {
     def ++(that: TemplateClauses): TemplateClauses = TemplateClauses(
       condVars ++ that.condVars,
@@ -94,10 +99,16 @@ trait TemplateGenerator { self: Templates =>
       definitions `merge` that.definitions,
       meanings ++ that.meanings,
       bound ++ that.bound,
-      abstracted ++ that.abstracted
+      abstracted ++ that.abstracted,
+      // a clause that two cases make keeps the tag of the first
+      that.tags ++ tags
     )
 
     def +(pair: (Variable, Expr)): TemplateClauses = copy(guardedExprs = guardedExprs `merge` pair)
+
+    /** These clauses and `guard ==> expr`, which has the tag `tag`. */
+    def +(pair: (Variable, Expr), tag: ClauseTag): TemplateClauses =
+      copy(guardedExprs = guardedExprs `merge` pair, tags = tags + (Implies(pair._1, pair._2) -> tag))
 
     /** The encodings of the symbols that the clauses introduce. */
     def symbols: Map[Variable, Encoded] =
@@ -247,13 +258,13 @@ trait TemplateGenerator { self: Templates =>
   // https://github.com/lampepfl/dotty/issues/11226
   def mkClauses0(pathVar: Variable, expr: Expr, substMap: Map[Variable, Encoded], polarity: Option[Boolean] = None): TemplateClauses = {
     val (p, tmplClauses) = mkExprClauses(pathVar, expr, substMap, polarity)
-    tmplClauses + (pathVar -> p)
+    tmplClauses + (pathVar -> p, ClauseTag("root", "holds"))
   }
 
   def mkClauses1(pathVar: Variable, tpe: Type, expr: Expr, substMap: Map[Variable, Encoded])
                 (using TypingGenerator): TemplateClauses = {
     val (p, tmplClauses) = mkTypeClauses(pathVar, tpe, expr, substMap)
-    tmplClauses + (pathVar -> p)
+    tmplClauses + (pathVar -> p, ClauseTag("typing", "holds"))
   }
 
   /** The literals that hold where evaluation fails (see [[Builder.storeFailure]]).
@@ -295,6 +306,10 @@ trait TemplateGenerator { self: Templates =>
 
     var thenGuarded = thenClauses.guardedExprs
     var elseGuarded = elseClauses.guardedExprs
+    // a clause that merging rewrites keeps the tag of the clause of its branch, and the clauses
+    // that merging adds are tagged with the case `merge-calls`
+    var thenTags = OrderedMap.from(thenGuarded).map { case (b, es) => b -> es.map(e => thenClauses.tags.get(Implies(b, e))) }
+    var elseTags = OrderedMap.from(elseGuarded).map { case (b, es) => b -> es.map(e => elseClauses.tags.get(Implies(b, e))) }
 
     val thenCalls = getCalls(thenGuarded)
     val elseCalls = getCalls(elseGuarded).toOrderedMap
@@ -308,7 +323,7 @@ trait TemplateGenerator { self: Templates =>
 
     val mergedBlockers = MutableOrderedMap.empty[Set[Variable], Variable]
 
-    while (toMerge.nonEmpty) {
+    builder.inCase("merge-calls") { while (toMerge.nonEmpty) {
       val ((thenCall, thenBlockers), (elseCall, elseBlockers)) = toMerge.head
       toMerge = toMerge.tail
 
@@ -353,10 +368,13 @@ trait TemplateGenerator { self: Templates =>
 
       val newCall = thenCall.tfd.applied(newArgs)
       builder.storeDefinition(newBlocker, newExpr, newCall)
-    }
+    }}
 
-    for ((b, es) <- thenGuarded; e <- es) builder.storeGuarded(b, e)
-    for ((b, es) <- elseGuarded; e <- es) builder.storeGuarded(b, e)
+    for ((guarded, tagged) <- Seq(thenGuarded -> thenTags, elseGuarded -> elseTags); (b, es) <- guarded;
+         (e, tag) <- es zip tagged(b)) {
+      builder.storeGuarded(b, e)
+      for (t <- tag if loggingRules) builder.tags += Implies(b, e) -> t
+    }
     builder.result
   }
 
@@ -397,7 +415,7 @@ trait TemplateGenerator { self: Templates =>
             (depSubst + (v -> mkEncoder(clauseSubst)(e)), contents `merge` (
               cls.condVars, cls.exprVars, cls.condTree, encoding.clauses,
               encoding.items `merge` OrderedMap(substMap(pathVar) -> extracted.items),
-              cls.lambdas, cls.quantifications, encoding.pointers ++ extracted.pointers
+              cls.lambdas, cls.quantifications, encoding.pointers ++ extracted.pointers, encoding.tags
             ))
           } else {
             val condVar = Variable.fresh("p", BooleanType())
@@ -417,7 +435,7 @@ trait TemplateGenerator { self: Templates =>
               cls.condVars + (condVar -> localSubst(condVar)),
               cls.exprVars + (exprVar -> localSubst(exprVar)),
               cls.condTree `merge` OrderedMap(pathVar -> OrderedSet(condVar)),
-              encoding.clauses, encoding.items, cls.lambdas, cls.quantifications, encoding.pointers
+              encoding.clauses, encoding.items, cls.lambdas, cls.quantifications, encoding.pointers, encoding.tags
             ))
           }
       }
@@ -482,21 +500,37 @@ trait TemplateGenerator { self: Templates =>
     // Represents clauses of the form:
     //    id => expr && ... && expr
     var guardedExprs: Map[Variable, Seq[Expr]] = OrderedMap.empty
-    def storeGuarded(guardVar: Variable, expr: Expr): Unit = {
+    def storeGuarded(guardVar: Variable, expr: Expr, role: String = "guarded"): Unit = {
       assert(expr.getType == BooleanType(), expr.asString + " is not of type Boolean. " + explainTyping(expr))
 
       val prev = guardedExprs.getOrElse(guardVar, Nil)
       guardedExprs += guardVar -> (expr +: prev)
+      tag(Implies(guardVar, expr), role)
+    }
+
+    // The tags of the clauses (see [[TemplateClauses]]): each clause is tagged with the case of
+    // the generator that stores it, which [[inCase]] sets, and its role in that case
+    var tags = Map[Expr, ClauseTag]()
+    private var currentCase: String = "root"
+    def tag(clause: Expr, role: String): Unit =
+      if (loggingRules && !tags.contains(clause)) tags += clause -> ClauseTag(currentCase, role)
+
+    /** `body`, whose clauses are tagged with the case `kase`. */
+    def inCase[T](kase: String)(body: => T): T = {
+      val outer = currentCase
+      currentCase = kase
+      try body finally currentCase = outer
     }
 
     // Represents the failure of evaluation on the path `guardVar` when `cond` doesn't hold, as a
     // literal that holds exactly when the path is taken and `cond` doesn't hold (see [[failureSymbols]])
-    def storeFailure(guardVar: Variable, cond: Expr): Unit = if (!modes.partialFunctions) storeGuarded(guardVar, cond) else {
+    def storeFailure(guardVar: Variable, cond: Expr): Unit = if (!modes.partialFunctions) storeGuarded(guardVar, cond, "holds") else {
       val fail = Variable.fresh("fail", BooleanType(), true)
       storeExpr(fail)
       failureSymbols += fail
-      storeGuarded(guardVar, Equals(fail, Not(cond)))
+      storeGuarded(guardVar, Equals(fail, Not(cond)), "failure")
       equations :+= Implies(fail, guardVar)
+      tag(Implies(fail, guardVar), "failure-path")
     }
 
     // The typings and equalities are kept in the order in which they are stored (see [[Items]])
@@ -563,14 +597,18 @@ trait TemplateGenerator { self: Templates =>
 
     // Represents equations (simple formulas)
     var equations = Seq[Expr]()
-    @inline def iff(e1: Expr, e2: Expr): Unit = equations :+= Equals(e1, e2)
+    def iff(e1: Expr, e2: Expr, role: String = "equation"): Unit = {
+      equations :+= Equals(e1, e2)
+      tag(Equals(e1, e2), role)
+    }
 
     // Defines the condition variable `id` as the path `guardVar` on which `cond` holds. Unlike an
     // equation, `cond` may hold calls and other items, which belong under `guardVar`.
     var definitions: Map[Variable, Seq[Expr]] = OrderedMap.empty
-    def define(guardVar: Variable, id: Variable, cond: Expr): Unit = {
+    def define(guardVar: Variable, id: Variable, cond: Expr, role: String = "path"): Unit = {
       val prev = definitions.getOrElse(guardVar, Nil)
       definitions += guardVar -> (Equals(id, and(guardVar, cond)) +: prev)
+      tag(Equals(id, and(guardVar, cond)), role)
     }
 
     var lambdas = Seq[LambdaTemplate]()
@@ -602,7 +640,7 @@ trait TemplateGenerator { self: Templates =>
     /** Defines `symbol` as `value` under `guard`, with the meaning `meaning` that sources give it. */
     def storeDefinition(guard: Variable, symbol: Variable, value: Expr): Unit = storeDefinition(guard, symbol, value, value)
     def storeDefinition(guard: Variable, symbol: Variable, value: Expr, meaning: Expr): Unit = {
-      storeGuarded(guard, Equals(symbol, value))
+      storeGuarded(guard, Equals(symbol, value), "definition")
       storeMeaning(symbol, meaning)
     }
 
@@ -612,7 +650,7 @@ trait TemplateGenerator { self: Templates =>
 
     // The check `body` under the assumption `clause`, which is a clause on the path `pathVar`
     def assuming(pathVar: Variable, clause: Expr)(body: => Check): Check = {
-      storeGuarded(pathVar, clause)
+      storeGuarded(pathVar, clause, "assumption")
       body.assuming(clause)
     }
 
@@ -624,7 +662,7 @@ trait TemplateGenerator { self: Templates =>
 
     def result: TemplateClauses =
       TemplateClauses(condVars, exprVars, condTree, guardedExprs, equations, types, equalities, lambdas, quantifications,
-        definitions, meanings, bound, abstracted)
+        definitions, meanings, bound, abstracted, tags)
 
     def ++=(that: TemplateClauses): this.type = {
       condVars ++= that.condVars
@@ -640,6 +678,7 @@ trait TemplateGenerator { self: Templates =>
       meanings ++= that.meanings
       bound ++= that.bound
       abstracted ++= that.abstracted
+      tags = that.tags ++ tags
       this
     }
   }
@@ -671,7 +710,7 @@ trait TemplateGenerator { self: Templates =>
       SeqUtils.groupWhile(parts zip facts)(isSimple(_, _)).map(_.map(_._1))
     }
 
-    def rec(pathVar: Variable, expr: Expr, pol: Option[Boolean]): Expr = expr match {
+    def rec(pathVar: Variable, expr: Expr, pol: Option[Boolean]): Expr = inCase(caseName(expr)) { expr match {
       case a @ Assume(cond, body) =>
         // The condition only holds positively unless the assumption may fail (see [[storeFailure]]),
         // where its failure literal is equal to its negation, so quantifiers need both polarities
@@ -685,7 +724,7 @@ trait TemplateGenerator { self: Templates =>
         // function once the call is unfolded
         val f = uninterpretedFunction(uc)
         val (fExpr, fClauses) = mkTypeClauses(pathVar, f.tpe, f, localSubst)(using FreeGenerator)
-        storeGuarded(pathVar, fExpr)
+        storeGuarded(pathVar, fExpr, "function-typing")
         builder ++= fClauses
 
         val (app, resTpe) = uninterpretedApplication(uc, f, args.map(rec(pathVar, _, None)))
@@ -698,10 +737,10 @@ trait TemplateGenerator { self: Templates =>
         val (baseTpe, preds) = typeOps.refinements(resTpe, newExpr)
 
         val (tpeExpr, tmplClauses) = mkTypeClauses(pathVar, baseTpe, newExpr, localSubst)(using FreeGenerator)
-        storeGuarded(pathVar, tpeExpr)
+        storeGuarded(pathVar, tpeExpr, "result-typing")
         builder ++= tmplClauses
 
-        for (pred <- preds) storeGuarded(pathVar, rec(pathVar, pred, Some(true)))
+        for (pred <- preds) storeGuarded(pathVar, rec(pathVar, pred, Some(true)), "refinement")
         newExpr
 
       case Error(tpe, _) =>
@@ -728,7 +767,7 @@ trait TemplateGenerator { self: Templates =>
           case _ =>
             val newExpr: Variable = Variable.fresh("lt", i.getType, true)
             storeExpr(newExpr)
-            storeGuarded(pathVar, Equals(newExpr, re))
+            storeGuarded(pathVar, Equals(newExpr, re), "definition")
             newExpr
         }
         if (loggingRules) builder.bound += i.toVariable -> bound
@@ -755,7 +794,7 @@ trait TemplateGenerator { self: Templates =>
             def recAnd(pathVar: Variable, partitions: Seq[Expr]): Expr = partitions match {
               case x :: Nil =>
                 val xrec = rec(pathVar, x, pol)
-                storeGuarded(pathVar, Equals(newExpr, xrec))
+                storeGuarded(pathVar, Equals(newExpr, xrec), "last")
                 xrec
 
               case x :: xs =>
@@ -771,7 +810,7 @@ trait TemplateGenerator { self: Templates =>
                 storeCond(pathVar, newBool)
 
                 define(pathVar, newBool, xrec)
-                storeGuarded(pathVar, implies(not(newBool), not(newExpr)))
+                storeGuarded(pathVar, implies(not(newBool), not(newExpr)), "short-circuit")
                 pathFacts(newBool) = factsOf(pathVar) ++ conjuncts(x)
 
                 And(xrec, recAnd(newBool, xs))
@@ -794,7 +833,7 @@ trait TemplateGenerator { self: Templates =>
             def recOr(pathVar: Variable, partitions: Seq[Expr]): Expr = partitions match {
               case x :: Nil =>
                 val xrec = rec(pathVar, x, pol)
-                storeGuarded(pathVar, Equals(newExpr, xrec))
+                storeGuarded(pathVar, Equals(newExpr, xrec), "last")
                 xrec
 
               case x :: xs =>
@@ -806,7 +845,7 @@ trait TemplateGenerator { self: Templates =>
                 storeCond(pathVar, newBool)
 
                 define(pathVar, newBool, not(xrec))
-                storeGuarded(pathVar, implies(not(newBool), newExpr))
+                storeGuarded(pathVar, implies(not(newBool), newExpr), "short-circuit")
                 pathFacts(newBool) = factsOf(pathVar) ++ negated(x)
 
                 Or(xrec, recOr(newBool, xs))
@@ -834,14 +873,14 @@ trait TemplateGenerator { self: Templates =>
           // first, which solvers do worse with. The path of the then branch stands for the condition
           // on `pathVar`.
           val crec = rec(pathVar, cond, None)
-          define(pathVar, newBool1, crec)
-          define(pathVar, newBool2, not(crec))
+          define(pathVar, newBool1, crec, "then-path")
+          define(pathVar, newBool2, not(crec), "else-path")
 
           val (trec, tClauses) = mkExprClauses(newBool1, thenn, localSubst, pol, factsOf(pathVar) ++ conjuncts(cond))
           val (erec, eClauses) = mkExprClauses(newBool2, elze, localSubst, pol, factsOf(pathVar) ++ negated(cond))
           builder ++=  mergeCalls(pathVar, newBool1, localSubst,
-                                  tClauses + (newBool1 -> Equals(newExpr, trec)),
-                                  eClauses + (newBool2 -> Equals(newExpr, erec)))
+                                  tClauses + (newBool1 -> Equals(newExpr, trec), ClauseTag("if-expr", "then")),
+                                  eClauses + (newBool2 -> Equals(newExpr, erec), ClauseTag("if-expr", "else")))
           storeMeaning(newExpr, IfExpr(crec, trec, erec))
 
           newExpr
@@ -882,7 +921,7 @@ trait TemplateGenerator { self: Templates =>
 
                 val inst = Variable.fresh("neg-inst", BooleanType(), true)
                 storeExpr(inst)
-                iff(inst, res)
+                iff(inst, res, "negated-instance")
 
                 val (_, posTemplate) = QuantificationTemplate(inst -> exprVars(inst), true, forall, localSubst, defer = true)
                 registerQuantification(negTemplate)
@@ -913,7 +952,7 @@ trait TemplateGenerator { self: Templates =>
             rec(pathVar, definition, pol) match {
               // an equality that holds has its axioms, and nothing else to say
               case BooleanLiteral(true) =>
-              case encoded => storeGuarded(pathVar, Equals(app, encoded))
+              case encoded => storeGuarded(pathVar, Equals(app, encoded), "inlined-equality")
             }
           case _ =>
             storeEquality(pathVar, re1, re2)
@@ -941,7 +980,7 @@ trait TemplateGenerator { self: Templates =>
         res
 
       case Operator(as, r) => r(as.map(a => rec(pathVar, a, None)))
-    }
+    }}
 
     val p = rec(pathVar, expr, polarity)
     (p, builder.result)
@@ -1063,7 +1102,7 @@ trait TemplateGenerator { self: Templates =>
       (w, choice)
     }
 
-    def rec(pathVar: Variable, tpe: Type, expr: Expr, state: RecursionState): Check = tpe match {
+    def rec(pathVar: Variable, tpe: Type, expr: Expr, state: RecursionState): Check = inCase("type-" + caseName(tpe)) { tpe match {
       case tpe if !(generator `unroll` tpe) => Check.trivial // nothing to do here!
 
       // The typing is stored without being unfolded here, so that `instantiateType` can defer it
@@ -1351,12 +1390,17 @@ trait TemplateGenerator { self: Templates =>
         }
 
       case _ => throw new InternalSolverError(s"Unexpected unrollable: ${tpe.asString}")
-    }
+    }}
 
     val check = rec(pathVar, tpe, expr, RecursionState(true, true, true, true))
     storeMeaning(typingSource(generator, tpe, expr, inDomain, ground), check.source)
     (check.result, builder.result)
   }
+
+  /** The name of the case of the generator for a tree, which the tags of its clauses have (see
+    * [[certificates.ClauseTag]]): the name of the tree's class, in lower case words. */
+  protected def caseName(tree: Tree): String =
+    tree.getClass.getSimpleName.replaceAll("([a-z0-9])([A-Z])", "$1-$2").toLowerCase
 
   /** The mode of a typing marker (see [[TemplateGenerator]]). */
   protected def typingMode(generator: TypingGenerator, inDomain: Boolean, ground: Boolean): String =

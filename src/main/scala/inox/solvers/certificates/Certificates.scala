@@ -45,7 +45,7 @@ object Certificates {
   final case class Assumed[E](assumption: E, complete: Boolean)
 
   /** A template: its start blocker and arguments, its clauses, and its source. */
-  final case class TemplateClauses[E](params: Seq[E], clauses: Seq[E], source: Source[E])
+  final case class TemplateClauses[E](params: Seq[E], clauses: Seq[E], source: Source[E], tags: Seq[Option[ClauseTag]] = Seq())
 
   /** A rule that the solver applied (see [[unrolling.RuleKernel]]): its kind, its arguments, its
     * clauses, and when they are an instance of the clauses of a template, the instance. */
@@ -237,7 +237,7 @@ object Certificates {
         val ps = t.params.map(_ => it.next())
         val first = templateAsserts.size
         templateAsserts ++= t.clauses.map(_ => SList(Seq(Atom("assert"), it.next())))
-        Template(ps, first until templateAsserts.size, source)
+        Template(ps, first until templateAsserts.size, source, t.tags)
       }
       val instances = rules.map(_.instance.map(i => Instance(i.template, i.values.map(_ => Value(it.next(), it.next())))))
       val ruleSeq = (rules zip instances).map { case (r, instance) =>

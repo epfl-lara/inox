@@ -387,7 +387,7 @@ trait TypeTemplates { self: Templates =>
       val (p, tmplClauses) = mkTypeClauses(pathVar, tpe, v, substMap, inDomain, ground)(using generator)
       val (contents, _) = Template.contents(
         pathVar -> pathVarT, Seq(result -> resultT, v -> idT) ++ arguments,
-        tmplClauses + (pathVar -> Equals(result, p)),
+        tmplClauses + (pathVar -> Equals(result, p), certificates.ClauseTag("typing", "result")),
         source = Some((None, Equals(result, typingMarker(typingMode(generator, inDomain, ground), tpe, v)))))
 
       val res = new ConstraintTemplate(contents)
@@ -479,7 +479,7 @@ trait TypeTemplates { self: Templates =>
       val orders = if (!loggingRules) OrderedMap.empty else
         (types.values.flatten.map(_.tpe) ++ Seq(containerType)).collect { case ft: FunctionType => orderFunction(ft) }.map(o => o._1 -> o._2).toOrderedMap
       val (contents, _) = Template.contents(
-        pathVar -> pathVarT, Seq(container -> containerT, v -> idT), tmplClauses.copy(types = typeBlockers) + (pathVar -> p),
+        pathVar -> pathVarT, Seq(container -> containerT, v -> idT), tmplClauses.copy(types = typeBlockers) + (pathVar -> p, certificates.ClauseTag("capture", "holds")),
         substMap = orders, source = Some((None, typingSource(generator, tpe, v, false, false))))
 
       val res = new CaptureTemplate(contents.copy(clauses = contents.clauses ++ funClauses), functions)

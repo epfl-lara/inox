@@ -162,9 +162,19 @@ final case class ScriptProof(script: Seq[SExpr], cpc: Seq[SExpr]) extends Proof 
   override def toString: String = Proof.block("script", script :+ SList(Seq(Atom("check-sat")))) + "\n" + Proof.block("cpc", cpc)
 }
 
-/** A template of a [[Certificate]]: the terms of its start blocker and arguments, and the indices
-  * of the asserts of its clauses in the certificate's template script. */
-final case class Template(params: Seq[SExpr], asserts: Seq[Int], source: Source[SExpr])
+/** A template of a [[Certificate]]: the terms of its start blocker and arguments, the indices
+  * of the asserts of its clauses in the certificate's template script, its source, and the tag
+  * of each clause, in the order of the asserts, when the generator tagged it. */
+final case class Template(params: Seq[SExpr], asserts: Seq[Int], source: Source[SExpr],
+                          tags: Seq[Option[ClauseTag]] = Seq())
+
+/** What a clause of a template is: the case of the template generator that made it, such as
+  * the conditional or the conjunction that the clause encodes, and its role in that case, such
+  * as the definition of the path of a branch (see [[unrolling.TemplateGenerator]]). It prints as
+  * `(<case> <role>)`, and a clause without a tag as `_`. */
+final case class ClauseTag(kase: String, role: String) {
+  override def toString: String = s"($kase $role)"
+}
 
 /** What a template is of, in the terms `E` (see [[unrolling.Templates.templateSource]]), with the
   * meanings `where` of the symbols and markers that it names. It prints as a certificate has it. */
@@ -291,7 +301,8 @@ final case class Certificate(proof: ScriptProof, templateScript: Seq[SExpr], tem
     def ints(is: Seq[Int]) = is.map(" " + _).mkString
     def string(s: String) = "\"" + s.replace("\"", "\"\"") + "\""
     val templateLines = templates.zipWithIndex.map { case (t, i) =>
-      s"($i (params ${t.params.mkString(" ")}) ${t.source}${ints(t.asserts)})"
+      val tags = if (t.tags.forall(_.isEmpty)) "" else s" (tags${t.tags.map(t => " " + t.fold("_")(_.toString)).mkString})"
+      s"($i (params ${t.params.mkString(" ")}) ${t.source}${ints(t.asserts)}$tags)"
     }
     val ruleLines = rules.map { case Rule(kind, arguments, instance, asserts) =>
       val args = arguments.map(a => s"(${a.name}${a.terms.map(" " + _).mkString})").mkString(" ")

@@ -436,7 +436,10 @@ def check (certificate : Sexp) : Check Checked := do
         if (params.map text).eraseDups.length != params.length then fail s!"template {i} has a parameter twice"
         let (source, indices) ← match rest with
           | s :: indices => match Lowering.Source.ofSexp s with
-            | some source => pure (source, indices)
+            -- the tags of the clauses, `(tags ...)`, are not used here
+            | some source => pure (source, indices.filter fun
+                | .expr (.atom "tags" :: _) => false
+                | _ => true)
             | none => fail s!"template {i} has no source"
           | [] => fail s!"template {i} has no source"
         let definition := match source with
