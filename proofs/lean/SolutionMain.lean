@@ -18,6 +18,11 @@ facts that are not covered. It refuses a proof with trusted steps unless run wit
 the theorems then take what they conclude as a hypothesis (`TermSteps.TrustedHold`). It exits with
 1 unless the theorem applies to every certificate.
 
+Where only the coverage fails, it says whether `no_solution_of_reachedTr` applies instead, which
+trusts the facts that the check doesn't cover (`TrustedFacts`): how many, by the kinds of their
+rules and the tags of their clauses, so that each certificate in the fragment goes through one
+theorem or the other.
+
 With `--input` it also says, for each certificate, how many constraints of its input the theorem
 on the encoders covers (`Inox.Input.covers_encoded`: where they all evaluate to `true`, so do
 their encoded terms), and what the first of the others has that isn't read, and whether the
@@ -123,6 +128,31 @@ def uncovered (r : TermSteps) (covered : Eo.Term → Bool) : Nat × String :=
   let left := (r.facts.zip r.kinds).filter fun p => !covered p.1
   let kinds := (left.map (·.2.1)).eraseDups
   (left.length, ", ".intercalate (kinds.map fun k => s!"{k} {left.countP (·.2.1 == k)}"))
+
+/-- The facts that `covered` doesn't cover, by the kinds of their rules and the tags of their
+clauses. -/
+def uncoveredTagged (r : TermSteps) (covered : Eo.Term → Bool) : Nat × String :=
+  let tags := r.tags ++ List.replicate (r.facts.length - r.tags.length) none
+  let left := ((r.facts.zip r.kinds).zip tags).filter fun ((t, _), _) => !covered t
+  let keys := left.map fun ((_, (k, _)), tag) => match tag with
+    | some (c, role) => s!"{k} ({c} {role})"
+    | none => k
+  let distinct := keys.eraseDups
+  (left.length, ", ".intercalate (distinct.map fun k => s!"{k} {keys.count k}"))
+
+/-- Whether `no_solution_of_reachedTr` applies to `certificate` where `no_solution_of_reached`
+doesn't: the checker accepts it, its terms are checked and in the fragment, and its fresh
+symbols are apart from the program and the query; it then trusts the facts that the check
+doesn't cover (`TrustedFacts`), which it says, with how many. -/
+def appliesTr (certificate : Logos.Sexp) (trusted : Bool) : Option (Nat × String) :=
+  match terms certificate trusted with
+  | none => none
+  | some (_, r) =>
+    let S := sigsR r
+    if !apart (dataOf r) S (varsOf S r.query) r then none
+    else
+      let (m, kinds) := uncoveredTagged r (reachedCoveredT r [] [] false [])
+      some (m, s!"trusting {m} of {r.facts.length} facts [{kinds}]")
 
 /-- Whether `no_input_solution` applies to `certificate`, of which Logos reads the terms `r`, how
 many facts it trusts (`no_input_solution_tr`), and what to say of it. -/
@@ -408,6 +438,7 @@ def main (args : List String) : IO UInt32 := do
     return 2
   let mut total := 0
   let mut proved := 0
+  let mut provedTr := 0
   let mut constraints := 0
   let mut encoded := 0
   let mut inputs := 0
@@ -424,6 +455,11 @@ def main (args : List String) : IO UInt32 := do
       let ok := r.isSome
       if ok then proved := proved + 1
       IO.println s!"{if ok then "no solution" else "not shown "} {file} {n}: {what}"
+      if !ok then
+        if let .ok certificate := parsed then
+          if let some (_, why) := appliesTr certificate trusted then
+            provedTr := provedTr + 1
+            IO.println s!"  no_solution_of_reachedTr: {why}"
       if input then
         if let .ok certificate := parsed then
           let c := Inox.Input.covers certificate
@@ -457,6 +493,8 @@ def main (args : List String) : IO UInt32 := do
               IO.println s!"  no_input_solution with the link found by matching: {found}"
       (← IO.getStdout).flush
   IO.println s!"no_solution_of_reached applies to {proved} of {total} certificates"
+  IO.println (s!"no_solution_of_reachedTr applies to {provedTr} of the others, trusting the " ++
+    "facts that the check doesn't cover")
   if input then
     IO.println s!"covers_encoded covers {encoded} of {constraints} constraints of their inputs"
     IO.println (s!"no_input_solution applies to {inputs} of {total} certificates, " ++
