@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Accept
+import Inox.Instantiate
 import Cpc.SmtTranslate
 
 /-!
@@ -9,6 +10,8 @@ The definitions that `Inox/Fresh.lean`, `Inox/Extend.lean` and `Inox/RuleSteps.l
 which `inox-check --terms` computes: whether a term mentions a constant, the steps that extend a
 set of clauses, and the steps of the rules of a certificate. `Inox/RuleSteps.lean` explains them.
 -/
+
+set_option linter.internalConstructors false
 
 namespace Inox.Fresh
 
@@ -688,6 +691,9 @@ inductive Step where
   | enables (c : Term) (bs : List Term)
   /-- `t`, a fact about the semantics -/
   | fact (t : Term)
+  /-- `(=> ψ q)`, for a counterexample `c` of the quantifier `q` of one variable, of which `ψ` is
+  the instance at `c` (`skolemB`) -/
+  | skolem (c q ψ : Term)
 
 namespace Step
 
@@ -699,7 +705,7 @@ def isFact : Step → Bool
 /-- The fresh constant (the fact itself, for a fact). -/
 def const : Step → Term
   | define c _ | defineGuarded c _ _ | defineGuardedR c _ _ | root c | hypothesis c _ _
-  | enables c _ | fact c => c
+  | enables c _ | fact c | skolem c _ _ => c
 
 /-- The terms besides the fresh constant that the clauses are built from. -/
 def parts : Step → List Term
@@ -710,6 +716,7 @@ def parts : Step → List Term
   | hypothesis _ a f => [a, f]
   | enables _ bs => bs
   | fact _ => []
+  | skolem _ q _ => [q]
 
 /-- The clauses of the step. -/
 def clauses : Step → List Term
@@ -720,6 +727,30 @@ def clauses : Step → List Term
   | hypothesis c a f => [mkImp (mkAnd c a) f]
   | enables c bs => bs.map fun b => mkImp b c
   | fact t => [t]
+  | skolem _ q ψ => [mkImp ψ q]
+
+end Step
+
+/-- `q` is a quantifier `(forall ((x T)) F)` of one variable, and `ψ` its instance at the constant
+`c` of sort `T`. -/
+def skolemB (c q ψ : Term) : Bool :=
+  match q with
+  | .Apply (.Apply (.UOp .forall) (.Apply (.Apply .__eo_List_cons (.Var (.String _) T))
+      .__eo_List_nil)) _ =>
+    Instantiate.instanceOf q ψ && decide (Instantiate.instTerm q ψ = some c) &&
+      decide (ψ = Instantiate.unguard ψ) &&
+      match __eo_to_smt c with
+      | .UConst _ T' => decide (T' = __eo_to_smt_type T)
+      | _ => false
+  | _ => false
+
+namespace Step
+
+/-- What a step requires of its terms besides the freshness of its constant: that of a
+counterexample, `skolemB`. -/
+def wf : Step → Bool
+  | skolem c q ψ => skolemB c q ψ
+  | _ => true
 
 end Step
 
@@ -1139,7 +1170,7 @@ def freshB (st : Step) (names : Std.HashSet SmtEval.native_String) : Bool :=
   | some (s, T) =>
     !st.isFact && decide (Unreserved s) && !names.contains s &&
       st.parts.all (fun t => !mentions s T (__eo_to_smt t)) &&
-      st.clauses.all (fun t => decide (__smtx_typeof (__eo_to_smt t) = SmtType.Bool))
+      st.clauses.all (fun t => decide (__smtx_typeof (__eo_to_smt t) = SmtType.Bool)) && st.wf
   | none => false
 
 /-- Decides `StepsFresh`, given a set that contains the name of each constant that the
@@ -1390,6 +1421,64 @@ def cxDefs (applied : List (String × Nat)) (terms : List Term) : List (Term × 
       here ++ go rest (ts.drop n)
   go applied terms
 
+/-- The constants that a term mentions. -/
+def constTerms (acc : List Term) : Term → List Term
+  | t@(.UConst _ _) => if acc.contains t then acc else acc ++ [t]
+  | .Apply f a => constTerms (constTerms acc f) a
+  | _ => acc
+
+/-- The constants that a term mentions as values, not applied to arguments. -/
+def valueConsts (acc : List Term) : Term → List Term
+  | t@(.UConst _ _) => if acc.contains t then acc else acc ++ [t]
+  | .Apply f a =>
+    let acc := match f with
+      | .Apply _ _ => valueConsts acc f
+      | _ => acc
+    valueConsts acc a
+  | _ => acc
+
+/-- The quantifier of one variable of which `ψ` is the instance at its constant `k`: `ψ` with a
+variable of the sort of `k` in its place. -/
+def abstractConst (k ψ : Term) : Term :=
+  match k with
+  | .UConst _ T =>
+    let x := Term.Var (.String (SmtEval.native_string_lit "skolem!x")) T
+    Term.Apply (.Apply (.UOp .forall) (.Apply (.Apply .__eo_List_cons x) .__eo_List_nil))
+      (replaceAll [(k, x)] ψ)
+  | _ => ψ
+
+/-- The counterexample `k` of the instance `(=> true ψ)` of a quantifier, with the quantifier:
+the constant of `ψ` that no clause of `names` mentions, and no step of `fresh` defines, if there is
+one, and the quantifier of which `ψ` is the instance at it is one (`skolemB`). -/
+def counterexampleOf (names : Std.HashSet SmtEval.native_String) (fresh : List Step) (u : Term) :
+    Option (Term × Term) :=
+  let ψ := Instantiate.unguard u
+  let ks := (valueConsts [] ψ).filter fun k => match asConst (__eo_to_smt k) with
+    | some (s, _) => !names.contains s && !fresh.any (·.const == k)
+    | none => false
+  match ks with
+  | [k] => if skolemB k (abstractConst k ψ) ψ then some (k, abstractConst k ψ) else none
+  | _ => none
+
+/-- The steps `fresh` with, before each definition `(=> g (= c u))` of a local symbol `c` of the
+counterexamples `cs` of quantifiers, a step that makes the constant `k` of `u` a counterexample of
+the quantifier of which `u` is the instance at `k` (`counterexampleOf`), if it can be fresh there.
+Nothing relies on this: the check decides it. -/
+def withSkolems (base : List Term) (cs : List (Term × Term × Term)) (fresh : List Step) :
+    List Step := Id.run do
+  let mut names := addClauseNames {} base
+  let mut out : Array Step := #[]
+  for st in fresh do
+    if let .defineGuarded c _ u := st then
+      if let some (_, k, q) := cs.find? (·.1 == c) then
+        let sk := Step.skolem k q (Instantiate.unguard u)
+        if freshB sk names then
+          out := out.push sk
+          names := addClauseNames names sk.clauses
+    out := out.push st
+    names := addClauseNames names st.clauses
+  return out.toList
+
 /-- The steps of the clauses `terms` of the second parse: the base clauses are the query's
 assumptions, the source expressions of the instances of `expression` kind and the completeness
 assumptions, those of the latter two that mention none of the constants of the steps of the
@@ -1409,11 +1498,18 @@ def termStepsOf (checked : Checked) (terms : List Term) : Except String TermStep
   let completeTerms := (rest.drop nrules).take nc
   let defs := (rest.drop (nrules + nc)).take ndefs.sum
   let cxs := cxDefs counts ruleTerms
-  let cx := cxs.map fun (c, u, _) => (c, u)
-  let exprTerms := (rest.drop (nrules + nc + ndefs.sum)).map (replaceAll cx)
   match ruleSteps counts ruleTerms with
   | .error e => .error e
   | .ok (fresh, facts, derived) =>
+    -- the counterexamples of the quantifiers (`counterexampleOf`); the source expressions have
+    -- the instances at them in the place of the local symbols, so that a counterexample is only
+    -- fresh where the source expressions are not base clauses
+    let queryNames := addClauseNames {}
+      (terms.take nq ++ completeTerms ++ rest.drop (nrules + nc + ndefs.sum))
+    let sks := cxs.filterMap fun (c, u, _) =>
+      (counterexampleOf queryNames fresh u).map fun (k, q) => (c, k, q)
+    let cx := cxs.map fun (c, u, _) => (c, u)
+    let exprTerms := (rest.drop (nrules + nc + ndefs.sum)).map (replaceAll cx)
     let exprs := exprTerms.filter (mentionsNone fresh)
     let (completeBase, completeFacts) :=
       (completeTerms.zip checked.complete).partition fun (t, _) => mentionsNone fresh t
@@ -1458,7 +1554,8 @@ def termStepsOf (checked : Checked) (terms : List Term) : Except String TermStep
       | .define c' _ => c' == c
       | _ => false
     let fresh := unconstrained eqs base fresh defs facts placed ++ fresh
-    .ok { assums := [], base, fresh := addDefinitions eqs base fresh defs,
+    .ok { assums := [], base,
+          fresh := withSkolems base sks (addDefinitions eqs base fresh defs),
           facts, derived, equations := eqs, lambdas := lambdaEquations checked,
           instances := instances.1, shared := trues, axioms := axioms.length,
           expressions := exprs.length,

@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.NoModel
 import Inox.Fresh
+import Inox.Skolem
 
 /-!
 # Fresh-symbol rules on the assumptions of a proof
@@ -27,6 +28,7 @@ open Eo
 open SmtEval
 open Smtm
 open Inox.Fresh
+open Inox.Skolem
 
 /-- Evaluation preserves static types, and gives canonical values, and the values of type `Bool`
 are the Booleans: `type_preservation` and `model_eval_canonical` of `Cpc/Proofs`, and
@@ -291,6 +293,34 @@ theorem enables_extends {bs : List Term}
 
 end Rules
 
+/-- A model extends to one that only reinterprets the fresh constant `c`, which the quantifier
+`Q` doesn't mention, as a counterexample of `Q`: the instance `ψ` of `Q` at `c` is true in it only
+if `Q` is. -/
+theorem skolem_extends {M : SmtModel} (hwf : model_wf M) {s : native_String} {T F ψ c : Term}
+    {sc : native_String} {Tc : SmtType}
+    (hQ : Instantiate.instanceOf (forall1 s T F) ψ = true)
+    (hu : Instantiate.instTerm (forall1 s T F) ψ = some c)
+    (hc : __eo_to_smt c = SmtTerm.UConst sc Tc) (hTc : Tc = __eo_to_smt_type T)
+    (hs : Unreserved sc)
+    (hm : mentions sc Tc (__eo_to_smt (forall1 s T F)) = false) :
+    ∃ M', Reinterprets c M M' ∧ model_wf M' ∧
+      (∀ t, mentions sc Tc t = false → __smtx_model_eval M' t = __smtx_model_eval M t) ∧
+      (__smtx_model_eval M' (__eo_to_smt (Instantiate.unguard ψ)) = .Boolean true →
+        __smtx_model_eval M' (__eo_to_smt (forall1 s T F)) = .Boolean true) := by
+  by_cases hq : __smtx_model_eval M (__eo_to_smt (forall1 s T F)) = .Boolean true
+  · exact ⟨M, Or.inl rfl, hwf, fun _ _ => rfl, fun _ => hq⟩
+  · obtain ⟨v, hv, hcan, hF⟩ := forall_counterexample hq
+    unfold forall1 at hQ hu hm hq ⊢
+    subst hTc
+    have hwf' := wf_setConst (s := sc) hwf hv hcan
+    refine ⟨setConst sc _ M v, Or.inr ⟨sc, _, v, hc, rfl⟩, hwf',
+      fun t ht => eval_setConst hs M v t ht, fun hψ => absurd ?_ hF⟩
+    have hmF : mentions sc (__eo_to_smt_type T) (__eo_to_smt F) = false := by
+      simpa [__eo_to_smt, __eo_to_smt_exists, mentions] using hm
+    rw [Instantiate.instanceOf_eval_eq hwf' hQ hu, hc, eval_setConst_self, push_setConst,
+      eval_setConst hs _ v _ hmF] at hψ
+    exact hψ
+
 /-! ## Sequences of steps -/
 
 namespace Step
@@ -303,7 +333,7 @@ def Fresh (st : Step) (assums : List Term) : Prop :=
   st.isFact = false ∧ ∃ s T, __eo_to_smt st.const = SmtTerm.UConst s T ∧ Unreserved s ∧
     (∀ a ∈ assums, mentions s T (__eo_to_smt a) = false) ∧
     (∀ t ∈ st.parts, mentions s T (__eo_to_smt t) = false) ∧
-    ∀ t ∈ st.clauses, __smtx_typeof (__eo_to_smt t) = SmtType.Bool
+    (∀ t ∈ st.clauses, __smtx_typeof (__eo_to_smt t) = SmtType.Bool) ∧ st.wf = true
 
 /-- What the model of a step's clauses also has: the constant of an `Enables` step holds only if
 one of its blockers does, when it has blockers, and the constant of a guarded `Define`, when it is
@@ -351,7 +381,7 @@ says. -/
 theorem extends_reinterprets (hty : LogosTyping) {st : Step} {assums : List Term}
     (hst : st.Fresh assums) {M : SmtModel} (hsat : Satisfies M assums) :
     ∃ M', Satisfies M' (assums ++ st.clauses) ∧ Reinterprets st.const M M' ∧ st.Only M' := by
-  obtain ⟨hnf, s, T, hc, hs, hfresh, hparts, hbool⟩ := hst
+  obtain ⟨hnf, s, T, hc, hs, hfresh, hparts, hbool, hwst⟩ := hst
   cases st <;> simp only [isFact, const, parts, clauses, Only] at hnf hc hparts hbool ⊢
   case define c rhs =>
     simpa using define_extends hty hsat hc hs hfresh (hparts rhs (by simp)) (hbool _ (by simp))
@@ -369,6 +399,35 @@ theorem extends_reinterprets (hty : LogosTyping) {st : Step} {assums : List Term
     exact enables_extends hty hsat hc hs hfresh hparts
       (fun b hb => hbool _ (List.mem_map_of_mem hb))
   case fact => exact absurd hnf (by simp)
+  case skolem c q ψ =>
+    simp only [wf, skolemB] at hwst
+    split at hwst
+    next s0 T0 F0 =>
+      rw [hc] at hwst
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hwst
+      obtain ⟨⟨⟨hQ, hu⟩, hg⟩, hT⟩ := hwst
+      obtain ⟨M', hr, hwf', hkeep, himp⟩ := skolem_extends (s := s0) (T := T0) (F := F0)
+        hsat.1 hQ hu hc hT hs (hparts _ List.mem_cons_self)
+      rw [← hg] at himp
+      unfold forall1 at himp
+      have hb := hbool _ List.mem_cons_self
+      rw [eo_to_smt_mkImp] at hb
+      obtain ⟨hψb, _⟩ := typeof_imp_bool hb
+      refine ⟨M', ⟨hwf', fun t ht => ?_⟩, hr, trivial⟩
+      rcases List.mem_append.mp ht with ht | ht
+      · rw [hkeep _ (hfresh t ht)]
+        exact hsat.2 t ht
+      · rw [List.mem_singleton.mp ht, eo_to_smt_mkImp]
+        obtain ⟨bψ, hbψ⟩ := eval_bool hty hwf' hψb
+        show __smtx_model_eval_imp _ _ = _
+        cases bψ
+        · rw [hbψ]
+          obtain ⟨bq, hbq⟩ := eval_bool hty hwf' (typeof_imp_bool hb).2
+          rw [hbq]
+          cases bq <;> rfl
+        · rw [hbψ, himp hbψ]
+          rfl
+    next => exact absurd hwst (by simp)
 
 /-- A model of `assums` extends to a model of `assums` and the clauses of a step that can follow
 them. -/

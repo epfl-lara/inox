@@ -294,8 +294,8 @@ theorem fresh_of_freshB {st : Step} {names : Std.HashSet SmtEval.native_String}
   · rename_i s T hc
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
       Bool.not_eq_eq_eq_not, Bool.not_true] at h
-    obtain ⟨⟨⟨⟨hf, hs⟩, hn⟩, hp⟩, hb⟩ := h
-    refine ⟨hf, s, T, eq_of_asConst hc, hs, fun a ha => ?_, hp, hb⟩
+    obtain ⟨⟨⟨⟨⟨hf, hs⟩, hn⟩, hp⟩, hb⟩, hw⟩ := h
+    refine ⟨hf, s, T, eq_of_asConst hc, hs, fun a ha => ?_, hp, hb, hw⟩
     cases hm : mentions s T (__eo_to_smt a)
     · rfl
     · rw [hcov a ha s T hm] at hn
