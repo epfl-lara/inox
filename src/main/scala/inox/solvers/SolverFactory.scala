@@ -3,6 +3,8 @@
 package inox
 package solvers
 
+import inox.collections.*
+
 
 import transformers._
 import inox.solvers.evaluating.EvaluatingSolver

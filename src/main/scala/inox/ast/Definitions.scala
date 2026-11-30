@@ -3,6 +3,8 @@
 package inox
 package ast
 
+import inox.collections.*
+
 import inox.parsing.Interpolator
 import inox.transformers._
 import inox.utils._

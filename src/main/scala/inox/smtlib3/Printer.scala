@@ -3,6 +3,8 @@
 package inox
 package smtlib3
 
+import inox.collections.*
+
 
 import smtlib.trees.Terms.{Identifier => SMTIdentifier, _}
 import smtlib.printer.PrintingContext

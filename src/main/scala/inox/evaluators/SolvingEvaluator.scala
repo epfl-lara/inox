@@ -3,6 +3,8 @@
 package inox
 package evaluators
 
+import inox.collections.*
+
 
 import solvers._
 import solvers.combinators._

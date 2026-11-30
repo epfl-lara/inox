@@ -4,6 +4,8 @@ package inox
 package solvers
 package combinators
 
+import inox.collections.*
+
 import utils._
 import scala.concurrent.duration._
 import scala.collection.mutable.ArrayBuffer

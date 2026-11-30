@@ -4,6 +4,8 @@ package inox
 package solvers
 package unrolling
 
+import inox.collections.*
+
 
 import utils._
 import evaluators._

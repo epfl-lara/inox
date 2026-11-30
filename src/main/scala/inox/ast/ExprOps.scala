@@ -3,6 +3,8 @@
 package inox
 package ast
 
+import inox.collections.*
+
 
 import transformers._
 import scala.collection.mutable.{Map => MutableMap}

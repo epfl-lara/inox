@@ -4,6 +4,8 @@ package inox
 package solvers
 package theories
 
+import inox.collections.*
+
 import evaluators._
 
 class BagEncoder private

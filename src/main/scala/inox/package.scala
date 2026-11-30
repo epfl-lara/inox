@@ -18,6 +18,8 @@ import scala.language.implicitConversions
   */
 package object inox {
 
+import inox.collections.*
+
   extension (cond: Boolean) {
     def option[A](v: => A) = if (cond) Some(v) else None
   }
@@ -37,11 +39,6 @@ package object inox {
 
   /** @see [[Identifier]] for why this is here */
   val FreshIdentifier = ast.FreshIdentifier
-
-  /** The sets and maps that iterate in insertion order, and the operations that build them, which
-    * Inox uses instead of hash sets and maps (see [[utils.OrderedSet]] and [[utils.OrderedMap]]). */
-  export utils.{OrderedSet, OrderedMap, MutableOrderedMap}
-  export utils.OrderedCollections.*
 
   type InoxProgram = Program { val trees: inox.trees.type }
 

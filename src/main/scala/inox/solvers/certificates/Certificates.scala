@@ -4,6 +4,8 @@ package inox
 package solvers
 package certificates
 
+import inox.collections.*
+
 
 import scala.annotation.unchecked.uncheckedVariance
 

@@ -4,6 +4,8 @@ package inox
 package solvers
 package unrolling
 
+import inox.collections.*
+
 import utils._
 
 /** Partial functions: a function or a lambda fails on the inputs on which its evaluation fails

@@ -3,6 +3,8 @@
 package inox
 package transformers
 
+import inox.collections.*
+
 
 /** Types the propositions that a program declares as booleans (see [[ast.Types.PropType]]).
   *

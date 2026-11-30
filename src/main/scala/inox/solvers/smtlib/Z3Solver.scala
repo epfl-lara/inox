@@ -4,6 +4,8 @@ package inox
 package solvers
 package smtlib
 
+import inox.collections.*
+
 
 import _root_.smtlib.trees.Terms.{Identifier => _, _}
 import _root_.smtlib.trees.CommandsResponses._

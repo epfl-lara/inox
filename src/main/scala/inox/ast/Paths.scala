@@ -3,6 +3,8 @@
 package inox
 package ast
 
+import inox.collections.*
+
 import utils._
 import scala.Iterable
 

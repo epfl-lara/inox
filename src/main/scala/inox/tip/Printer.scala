@@ -3,6 +3,8 @@
 package inox
 package tip
 
+import inox.collections.*
+
 
 import smtlib.trees.Terms.{Forall => SMTForall, Identifier => SMTIdentifier, _}
 import smtlib.trees.Commands.{Constructor => SMTConstructor, FunDef => SMTFunDef, _}

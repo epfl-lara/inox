@@ -3,6 +3,8 @@
 package inox
 package tip
 
+import inox.collections.*
+
 
 import utils._
 

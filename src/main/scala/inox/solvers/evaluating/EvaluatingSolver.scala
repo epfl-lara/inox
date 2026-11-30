@@ -4,6 +4,8 @@ package inox
 package solvers
 package evaluating
 
+import inox.collections.*
+
 
 import inox.solvers.SolverResponses.CheckConfiguration
 

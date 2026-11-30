@@ -2,6 +2,8 @@
 
 package inox
 
+import inox.collections.*
+
 
 import solvers._
 

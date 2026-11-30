@@ -4,6 +4,8 @@ package inox
 package solvers
 package smtlib
 
+import inox.collections.*
+
 import inox.OptionParsers.*
 
 object cvcSimplesModelOpt extends FlagOptionDef(name = "cvc-simple-models", default = false)

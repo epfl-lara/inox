@@ -3,6 +3,8 @@
 package inox
 package evaluators
 
+import inox.collections.*
+
 import inox.ast.Trees
 import inox.ast.SymbolOps.NormalizationLifting
 import inox.transformers.TreeTransformer

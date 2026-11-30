@@ -4,6 +4,8 @@ package inox
 package solvers
 package unrolling
 
+import inox.collections.*
+
 /** The semantics of equality between first-class functions.
   *
   * - [[FunctionEquality.None]]: functions can't be compared, and solvers reject queries that

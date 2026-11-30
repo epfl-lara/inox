@@ -3,6 +3,8 @@
 package inox
 package ast
 
+import inox.collections.*
+
 import scala.collection.mutable.LinkedHashSet
 
 import scala.collection.mutable.{Map => MutableMap, Set => MutableSet}

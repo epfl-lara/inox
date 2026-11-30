@@ -2,6 +2,8 @@
 
 package inox
 
+import inox.collections.*
+
 import inox.utils._
 
 /** Everything that is part of a compilation unit, except the actual program tree.

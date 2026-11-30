@@ -4,6 +4,8 @@ package inox
 package solvers
 package certificates
 
+import inox.collections.*
+
 
 /** An s-expression of a proof. A symbol of the solver's session is a [[Sym]], with the Inox
   * variable, function, sort or constructor that it stands for. Other atoms keep the text that the

@@ -3,6 +3,8 @@
 package inox
 package ast
 
+import inox.collections.*
+
 
 trait SimpleSymbols { self: Trees =>
 

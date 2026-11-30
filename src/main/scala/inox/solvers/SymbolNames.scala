@@ -1,6 +1,8 @@
 package inox
 package solvers
 
+import inox.collections.*
+
 import scala.collection.mutable
 
 /** Names the symbols that a solver declares, numbering those of each name from 0.

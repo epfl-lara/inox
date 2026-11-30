@@ -3,6 +3,8 @@
 package inox
 package solvers.z3
 
+import inox.collections.*
+
 
 import z3.scala.{Z3Solver => ScalaZ3Solver, given, _}
 import Z3Native._

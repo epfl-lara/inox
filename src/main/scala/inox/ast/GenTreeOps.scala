@@ -3,6 +3,8 @@
 package inox
 package ast
 
+import inox.collections.*
+
 import utils._
 
 /** A type that pattern matches agains a type of `Sources` and extracts its components,

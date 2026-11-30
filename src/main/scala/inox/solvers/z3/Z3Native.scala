@@ -3,6 +3,8 @@
 package inox
 package solvers.z3
 
+import inox.collections.*
+
 
 import com.microsoft.z3.Z3Exception
 import Z3Native._

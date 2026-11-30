@@ -3,6 +3,8 @@
 package inox
 package tip
 
+import inox.collections.*
+
 import scala.collection.mutable.LinkedHashSet
 
 import _root_.smtlib.trees.Terms.{Identifier => SMTIdentifier, _}

@@ -2,6 +2,8 @@
 
 package inox
 
+import inox.collections.*
+
 
 object optPrintInterpretations extends FlagOptionDef("print-interpretations", false)
 

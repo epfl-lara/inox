@@ -3,6 +3,8 @@
 package inox
 package ast
 
+import inox.collections.*
+
 import scala.language.implicitConversions
 
 import inox.parsing.Interpolator

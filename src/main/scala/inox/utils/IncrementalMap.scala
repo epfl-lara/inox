@@ -2,7 +2,8 @@
 
 package inox.utils
 
-import inox.MutableOrderedMap
+import inox.collections.*
+
 
 import scala.collection.mutable.{Map => MMap, Builder, Shrinkable}
 

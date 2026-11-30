@@ -2,7 +2,8 @@
 
 package inox.utils
 
-import inox.{OrderedSet, toOrderedSet, toOrderedMap, orderedGroupBy, orderedGroupMap}
+import inox.collections.*
+
 
 import java.io.{InputStream, OutputStream}
 import java.nio.charset.StandardCharsets

@@ -4,6 +4,8 @@ package inox
 package solvers
 package smtlib
 
+import inox.collections.*
+
 
 import utils._
 import utils.CaseSplit.*

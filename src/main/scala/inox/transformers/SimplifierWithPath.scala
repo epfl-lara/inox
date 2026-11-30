@@ -3,6 +3,8 @@
 package inox
 package transformers
 
+import inox.collections.*
+
 
 import utils._
 

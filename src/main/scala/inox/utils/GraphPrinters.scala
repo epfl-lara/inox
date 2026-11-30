@@ -3,6 +3,8 @@
 package inox
 package utils
 
+import inox.collections.*
+
 
 import Graphs._
 

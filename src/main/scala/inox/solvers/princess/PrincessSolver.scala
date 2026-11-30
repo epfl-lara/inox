@@ -4,6 +4,8 @@ package inox
 package solvers
 package princess
 
+import inox.collections.*
+
 
 import ap._
 import ap.parser.{Context => _, _}

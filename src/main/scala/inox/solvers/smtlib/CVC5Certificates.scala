@@ -4,6 +4,8 @@ package inox
 package solvers
 package smtlib
 
+import inox.collections.*
+
 
 import _root_.smtlib.trees.Terms.{SExpr, SSymbol, Sort, SortedVar, Term, FunctionApplication, QualifiedIdentifier, Identifier => SMTIdentifier}
 import _root_.smtlib.trees.Commands._

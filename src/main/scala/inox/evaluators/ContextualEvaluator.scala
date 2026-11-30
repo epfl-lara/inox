@@ -3,6 +3,8 @@
 package inox
 package evaluators
 
+import inox.collections.*
+
 
 object optMaxCalls extends IntOptionDef("max-calls", 50000, "<PosInt> | -1 (unbounded)")
 

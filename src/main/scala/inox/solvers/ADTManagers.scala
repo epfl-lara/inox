@@ -3,6 +3,8 @@
 package inox
 package solvers
 
+import inox.collections.*
+
 import utils._
 
 trait ADTManagers {

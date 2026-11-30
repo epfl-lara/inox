@@ -4,6 +4,8 @@ package inox
 package solvers
 package combinators
 
+import inox.collections.*
+
 import scala.collection.mutable.Queue
 
 /**

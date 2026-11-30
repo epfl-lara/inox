@@ -3,6 +3,8 @@
 package inox
 package parsing
 
+import inox.collections.*
+
 import scala.util.parsing.input._
 
 import Utils.plural

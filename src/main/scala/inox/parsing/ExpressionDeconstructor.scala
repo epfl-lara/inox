@@ -3,6 +3,8 @@
 package inox
 package parsing
 
+import inox.collections.*
+
 trait ExpressionDeconstructors extends IRs {
 
   trait ExpressionDeconstructor {

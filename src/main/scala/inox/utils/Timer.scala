@@ -3,6 +3,8 @@
 package inox
 package utils
 
+import inox.collections.*
+
 
 import scala.language.dynamics
 import scala.annotation.switch

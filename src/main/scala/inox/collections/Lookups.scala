@@ -1,6 +1,6 @@
 /* Copyright 2009-2026 EPFL, Lausanne */
 
-package inox.utils
+package inox.collections
 
 import scala.collection.immutable.{HashMap, HashSet}
 

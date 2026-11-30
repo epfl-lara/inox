@@ -2,6 +2,8 @@ package inox
 package solvers
 package invariant
 
+import inox.collections.*
+
 
 import inox.solvers.SolverResponses.CheckConfiguration
 

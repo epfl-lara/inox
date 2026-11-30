@@ -4,6 +4,8 @@ package inox
 package solvers
 package princess
 
+import inox.collections.*
+
 
 //
 // Interface file between Inox and Princess

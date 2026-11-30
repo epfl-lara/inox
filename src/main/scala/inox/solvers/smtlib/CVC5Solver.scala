@@ -4,6 +4,8 @@ package inox
 package solvers
 package smtlib
 
+import inox.collections.*
+
 import inox.OptionParsers._
 
 object optCVC5Options extends SetOptionDef[String] {

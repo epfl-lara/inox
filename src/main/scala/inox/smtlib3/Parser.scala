@@ -3,6 +3,8 @@
 package inox
 package smtlib3
 
+import inox.collections.*
+
 
 import smtlib.trees.Commands.{FunDef => SMTFunDef, _}
 import smtlib.trees.Terms.{Let => SMTLet, Forall => SMTForall, Identifier => SMTIdentifier, _}

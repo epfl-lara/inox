@@ -4,6 +4,8 @@ package inox
 package solvers
 package smtlib
 
+import inox.collections.*
+
 import java.io.{BufferedInputStream, BufferedOutputStream, DataInputStream, DataOutputStream, EOFException, File}
 import java.io.{FileInputStream, FileOutputStream}
 import java.nio.charset.StandardCharsets.UTF_8
@@ -238,7 +240,7 @@ object SMTCache {
     case State, Check, Query, Other
   }
 
-  private val stateCommands = inox.utils.LookupSet(
+  private val stateCommands = LookupSet(
     "declare-fun", "declare-const", "declare-sort", "define-sort", "declare-datatype", "declare-datatypes",
     "define-fun", "define-fun-rec", "define-funs-rec", "assert", "push", "pop", "reset", "reset-assertions",
     "set-option", "set-info", "set-logic")

@@ -3,6 +3,8 @@
 package inox
 package transformers
 
+import inox.collections.*
+
 import evaluators.EvaluationResults._
 import solvers.PurityOptions
 import scala.util.chaining._

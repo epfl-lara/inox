@@ -5,6 +5,8 @@ package solvers
 package smtlib
 package optimization
 
+import inox.collections.*
+
 
 import Commands._
 

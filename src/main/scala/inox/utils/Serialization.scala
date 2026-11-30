@@ -3,6 +3,8 @@
 package inox
 package utils
 
+import inox.collections.*
+
 
 import java.io.{OutputStream, InputStream}
 import java.nio.charset.StandardCharsets

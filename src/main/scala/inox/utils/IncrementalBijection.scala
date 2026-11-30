@@ -2,8 +2,9 @@
 
 package inox.utils
 
+import inox.collections.*
 
-import inox.OrderedMap
+
 
 
 
