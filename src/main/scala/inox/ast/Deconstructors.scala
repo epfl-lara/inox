@@ -760,7 +760,7 @@ trait Deconstructors { self: Trees =>
   // Building a deconstructor fills a table with an entry per expression class, which is expensive
   // compared to most transformations, so deconstructors towards other trees are built once per
   // target and shared.
-  private val deconstructors = new java.util.concurrent.ConcurrentHashMap[Trees, TreeDeconstructor]  // scalafix:ok NoHashCollections; lookups only
+  private val deconstructors = ConcurrentLookupMap.empty[Trees, TreeDeconstructor]
 
   /** The deconstructor from these trees to `that`, built with [[getDeconstructor]] on first use
     * and then shared. Overrides of [[getDeconstructor]] must not depend on anything but `that`. */
@@ -768,7 +768,7 @@ trait Deconstructors { self: Trees =>
     val s: self.type
     val t: that.type
   } = {
-    val res = if (that eq self) deconstructor else deconstructors.computeIfAbsent(that, getDeconstructor(_))
+    val res = if (that eq self) deconstructor else deconstructors.computeIfAbsent(that)(getDeconstructor(_))
     res.asInstanceOf[TreeDeconstructor { val s: self.type; val t: that.type }]
   }
 
