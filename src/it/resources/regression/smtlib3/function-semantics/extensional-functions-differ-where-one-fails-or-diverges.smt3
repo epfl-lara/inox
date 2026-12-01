@@ -1,0 +1,20 @@
+; A call that fails or diverges has no value, so the body of its function, with its assumptions left
+; out, needn't give it one: here unfolding such a call gives `(f a) = (f a) + 1`. A lambda that
+; fails or diverges where another gives a value differs from it, so these queries are SAT, which
+; the solver may not find, but it mustn't answer UNSAT.
+(set-option :function-equality extensional)
+(set-option :timeout 5)
+(set-info :inox-may-be-unknown true)
+(define-fun-rec f ((x Int)) Int (assume (> x 0) (ite (> (- (* 2 x) x) 0) 0 (+ (f x) 1))))
+(define-fun-rec g ((x Int)) Int (ite (> (- (* 2 x) x) 0) 0 (+ (g x) 1)))
+(declare-const y Int)
+(push 1)
+(set-info :status sat)
+(assert (not (= (lambda ((x Int)) (f (+ x y))) (lambda ((x Int)) 0))))
+(check-sat)
+(pop 1)
+(push 1)
+(set-info :status sat)
+(assert (not (= (lambda ((x Int)) (g (+ x y))) (lambda ((x Int)) 0))))
+(check-sat)
+(pop 1)
