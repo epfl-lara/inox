@@ -75,15 +75,23 @@ trait LambdaTemplates { self: Templates =>
       val body = application(realLambda, idArgs)
 
       val clauseSubst: Map[Variable, Encoded] = depSubst ++ (idArgs zip trArgs)
+      // As for functions, the equation of the result only holds where the body doesn't fail: an
+      // application that fails has no value, and the body with its assumptions left out needn't
+      // have one either (see `FunctionTemplates`)
+      val self: Option[(Variable, Encoded)] =
+        if (modes.partialFunctions) Some { val v = Variable.fresh("fails", BooleanType(), true); v -> encodeSymbol(v) }
+        else None
       val tmplClauses = {
         val (p, cls) = mkExprClauses(pathVar._1, body, clauseSubst)
-        cls + (pathVar._1 -> Equals(app, p), ClauseTag("lambda", "body"))
+        val result = self.fold(Equals(app, p): Expr)((v, _) => Implies(Not(v), Equals(app, p)))
+        val withResult = cls + (pathVar._1 -> result, ClauseTag("lambda", "body"))
+        self.fold(withResult)(s => withResult.copy(exprVars = withResult.exprVars + s))
       }
 
       val lidT = encodeSymbol(lid)
       val (contents, str) = Template.contents(pathVar, idArgs zip trArgs, tmplClauses,
         substMap = depSubst + (lid -> lidT), optApp = Some(lidT -> tpe), partial = true,
-        source = Some((Some(app), body)))
+        source = Some((Some(app), body)), self = self.map(_._2))
 
       val lambdaString : () => String = () => {
         "Template for lambda " + lid + ": " + lambda + " is :\n" + str()
