@@ -5,6 +5,7 @@ package solvers
 package combinators
 
 import inox.solvers.SolverResponses._
+import inox.collections.ConcurrentLookupMap
 
 import scala.concurrent._
 import scala.concurrent.duration._
@@ -68,10 +69,10 @@ trait PortfolioSolver extends Solver { self =>
     boundHit = false
 
     // solving
-    val solverThreads = new java.util.concurrent.ConcurrentHashMap[Solver, Thread]()  // scalafix:ok NoHashCollections; lookups only
+    val solverThreads = ConcurrentLookupMap.empty[Solver, Thread]
     val fs: Seq[Future[(SubSolver, config.Response[Model, Assumptions])]] = solvers.map { s =>
       Future {
-        solverThreads.put(s, Thread.currentThread())
+        solverThreads(s) = Thread.currentThread()
         try {
           val result = f(s)
           (s, result)
@@ -127,7 +128,7 @@ trait PortfolioSolver extends Solver { self =>
       try Await.ready(fut, stopTimeout)
       catch {
         case _: TimeoutException =>
-          val where = Option(solverThreads.get(solver)) match {
+          val where = solverThreads.get(solver) match {
             case Some(thread) =>
               val state = thread.getState
               val trace = thread.getStackTrace.map("    at " + _).mkString("\n")
