@@ -14,7 +14,7 @@ on:
         required: false
         default: false
       slow_benchmarks:
-        description: 'Also run the benchmarks that Stainless marks as slow (skipped by default)'
+        description: 'Also run the benchmarks that Stainless tags slow (skipped by default)'
         type: boolean
         required: false
         default: false
@@ -154,9 +154,10 @@ jobs:
       stainless-ref: ${{ inputs.stainless_ref || needs.check-skip.outputs.stainless }}
       inox-artifact: inox
       skip-benchmarks: ${{ needs.inox.outputs.skip-benchmarks }}
-      # -Dskip-slow-tests leaves out the benchmarks that Stainless marks as
-      # slow, which mostly exercise Stainless rather than Inox.
-      java-opts: -Dskip-slow-tests=${{ !inputs.slow_benchmarks }}
+      # -Dskip-tags=slow leaves out the benchmarks that Stainless tags slow,
+      # which mostly exercise Stainless rather than Inox, and some of which are
+      # only fast with the VC cache, which this CI can't use.
+      java-opts: ${{ !inputs.slow_benchmarks && '-Dskip-tags=slow' || '' }}
 
   # Read by the coverage comment workflow, which compares the duration of each
   # Stainless test of a pull request build with that of main. A push to main
