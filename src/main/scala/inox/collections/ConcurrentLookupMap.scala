@@ -27,7 +27,7 @@ object ConcurrentLookupMap {
       val value = map.get(key)
       if (value == null) default else value
     }
-    def contains(key: K): Boolean = map.containsKey(key)
+    infix def contains(key: K): Boolean = map.containsKey(key)
 
     def update(key: K, value: V): Unit = map.put(key, value)
     /** Adds the entry unless `key` has a value, which it then returns. */

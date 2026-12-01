@@ -38,7 +38,7 @@ final class OrderedSet[A] private (
 
   private def isSmall: Boolean = small ne null
 
-  def contains(elem: A): Boolean = if (isSmall) small.contains(elem) else index.contains(elem)
+  infix def contains(elem: A): Boolean = if (isSmall) small.contains(elem) else index.contains(elem)
 
   def incl(elem: A): OrderedSet[A] =
     if (isSmall) {
@@ -117,7 +117,7 @@ object OrderedSet extends IterableFactory[OrderedSet] {
     * distinct ones in order, as a hash set and a vector, until the result is built. */
   def newBuilder[A]: ReusableBuilder[A, OrderedSet[A]] = new ReusableBuilder[A, OrderedSet[A]] {
     private var set: OrderedSet[A] = empty
-    private var seen: java.util.HashSet[A] = null // scalafix:ok NoHashCollections; lookups only
+    private var seen: java.util.HashSet[A] = null
     private var elems: VectorBuilder[A] = null
 
     def clear(): Unit = { set = empty; seen = null; elems = null }
