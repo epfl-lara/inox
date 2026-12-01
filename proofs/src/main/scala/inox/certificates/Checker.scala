@@ -105,12 +105,33 @@ object Checker {
     // cvc5 prints the testers `((_ is C) e)` and `(is-C e)` as `(is C e)` in its proofs
     case SList(Atom(tester) :: args) if tester.startsWith("is-") => SList(Atom("is") :: Atom(tester.drop(3)) :: args.map(positive))
     case SList(SList(List(Atom("_"), Atom("is"), constructor)) :: args) => SList(Atom("is") :: constructor :: args.map(positive))
+    // and the indexed operators `((_ f i ...) e ...)` as `(f i ... e ...)`, and the bit-vector
+    // literals in binary
+    case SList(SList(Atom("_") :: Atom(op) :: indices) :: args) => SList(Atom(renamed.getOrElse(op, op)) :: indices ++ args.map(positive))
+    case BitVector(bits) => Atom("#b" + bits)
+    // and the conversions between bit-vectors and integers by their names of SMT-LIB 2.7
+    case SList(Atom(op) :: args) if renamed.contains(op) => SList(Atom(renamed(op)) :: args.map(positive))
     case SList(List(Atom("not"), a)) => negative(a)
     case SList(Atom("and") :: es) => junction("and", True, False, es.map(positive))
     case SList(Atom("or") :: es) => junction("or", False, True, es.map(positive))
     case SList(Atom("=>") :: es) if es.size >= 2 => junction("or", False, True, es.init.map(negative) :+ positive(es.last))
     case SList(items) => SList(items.map(positive))
     case other => other
+  }
+
+  private val renamed = Map("bv2nat" -> "ubv_to_int", "int2bv" -> "int_to_bv")
+
+  /** The bits of a bit-vector literal: `#b...`, `#x...` or `(_ bvN w)`. */
+  private object BitVector {
+    def unapply(e: SExpr): Option[String] = e match {
+      case Atom(a) if a.startsWith("#x") && a.length > 2 && a.drop(2).forall(c => Character.digit(c, 16) >= 0) =>
+        Some(a.drop(2).map(c => String.format("%4s", Integer.toBinaryString(Character.digit(c, 16))).replace(' ', '0')).mkString)
+      case SList(List(Atom("_"), Atom(v), Atom(w))) if v.startsWith("bv") && v.drop(2).nonEmpty &&
+          v.drop(2).forall(_.isDigit) && w.nonEmpty && w.forall(_.isDigit) && w.toInt > 0 =>
+        val bits = BigInt(v.drop(2)).toString(2)
+        if (bits.length > w.toInt) None else Some("0" * (w.toInt - bits.length) + bits)
+      case _ => None
+    }
   }
 
   private def negative(e: SExpr): SExpr = e match {

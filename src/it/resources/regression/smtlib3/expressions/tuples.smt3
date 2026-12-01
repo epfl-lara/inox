@@ -1,0 +1,12 @@
+; Tuples and their selections
+(declare-const p (Tuple Int Bool))
+(declare-const x Int)
+(set-info :status unsat)
+(push 1)
+(assert (not (= ((_ tuple.select 0) (tuple x true)) x)))
+(check-sat)
+(pop 1)
+(push 1)
+(assert (not (= p (tuple ((_ tuple.select 0) p) ((_ tuple.select 1) p)))))
+(check-sat)
+(pop 1)

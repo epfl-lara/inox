@@ -37,11 +37,30 @@ def mkOr (es : List Sexp) : Sexp := app "or" es
 def mkImplies (l r : Sexp) : Sexp := app "=>" [l, r]
 def mkEq (l r : Sexp) : Sexp := app "=" [l, r]
 
+/-- The bits of the hexadecimal literal `a`, `#x...`. -/
+def hexBits (a : String) : Option String :=
+  if a.startsWith "#x" && a.length > 2 then
+    let digits := (a.drop 2).toString.toList
+    if digits.all fun c => c.isDigit || ('a' ≤ c && c ≤ 'f') || ('A' ≤ c && c ≤ 'F') then
+      some (String.join (digits.map fun c =>
+        let v := if c.isDigit then c.toNat - '0'.toNat
+          else if 'a' ≤ c && c ≤ 'f' then c.toNat - 'a'.toNat + 10 else c.toNat - 'A'.toNat + 10
+        String.ofList ((List.range 4).reverse.map fun i => if (v >>> i) % 2 == 1 then '1' else '0')))
+    else none
+  else none
+
 /-- `e` with its testers `((_ is C) e)` and `(is-C e)` as cvc5 prints them in its proofs,
 `(is C e)`, likewise its extractions and extensions of bit-vectors `((_ extract i j) e)` as
-`(extract i j e)`, and otherwise as it is. -/
+`(extract i j e)`, the conversions between bit-vectors and integers by their names of SMT-LIB 2.7,
+hexadecimal literals in binary, and otherwise as it is. -/
 partial def testers : Sexp → Sexp
   | .expr (.expr [.atom "_", .atom "is", c] :: args) => .expr (.atom "is" :: c :: args.map testers)
+  | .expr [.expr (.atom "_" :: .atom "int2bv" :: indices), x] =>
+    .expr (.atom "int_to_bv" :: indices ++ [testers x])
+  | .expr [.atom "bv2nat", x] => .expr [.atom "ubv_to_int", testers x]
+  | .atom a => match hexBits a with
+    | some bits => .atom ("#b" ++ bits)
+    | none => .atom a
   | .expr [.expr (.atom "_" :: .atom "extract" :: indices), x] =>
     .expr (.atom "extract" :: indices ++ [testers x])
   | .expr [.expr (.atom "_" :: .atom "zero_extend" :: indices), x] =>
@@ -52,7 +71,6 @@ partial def testers : Sexp → Sexp
     if op.startsWith "is-" then .expr (.atom "is" :: .atom (op.drop 3).toString :: args.map testers)
     else .expr (.atom op :: args.map testers)
   | .expr items => .expr (items.map testers)
-  | atom => atom
 
 /-- The conjunction (`op` is `and`, `unit` is `true`, `zero` is `false`) or disjunction of `es`
 as scala-smtlib's `and` and `or` build it: `zero` if an operand is `zero`, and otherwise its one

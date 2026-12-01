@@ -265,7 +265,7 @@ def same : List String := ["not", "and", "or", "=>", "xor", "=", "distinct", "<"
   "bvult", "bvule", "bvugt", "bvuge", "bvslt", "bvsle", "bvsgt", "bvsge",
   "+", "-", "*", "div", "mod", "abs", "bvadd", "bvsub", "bvmul", "bvudiv", "bvsdiv",
   "bvurem", "bvsrem", "bvsmod", "bvneg", "bvnot", "bvand", "bvor", "bvxor", "bvshl", "bvashr", "bvlshr",
-  "store", "/", "bv2nat", "ite", "select",
+  "store", "/", "bv2nat", "ite", "select", "str.len", "str.++",
   "fp.lt", "fp.leq", "fp.gt", "fp.geq", "fp.eq", "fp.isNaN", "fp.isZero", "fp.isInfinite", "fp.isNormal",
   "fp.isSubnormal", "fp.isNegative", "fp.isPositive", "fp.neg", "fp.abs", "fp.add", "fp.sub", "fp.mul", "fp.div",
   "fp.sqrt", "fp.rem", "fp.fma", "fp.roundToIntegral", "fp.min", "fp.max"]
@@ -296,7 +296,9 @@ def symbol (head : Sexp) (key : Option Sexp) : Lower Sexp :=
     t.unique (what ++ (key.map fun k => s!" at {text k}").getD "") fun e => p e && key.all (e.sort == some ·)
   let index (i : String) := s!"\"{i}\""
   match head with
-  | .atom "tuple" => pick "tuple constructor" fun e => e.kind == "constructor" && e.descriptions.length == 1
+  | .atom "tuple" => pick "tuple constructor" fun e =>
+    e.kind == "constructor" && e.descriptions.length == 1 && e.descriptions != ["\"Unit\""]
+  | .atom "tuple.unit" => pick "unit constructor" fun e => e.kind == "constructor" && e.descriptions == ["\"Unit\""]
   | .expr [.atom "_", .atom "tuple.select", .atom i] =>
     pick s!"tuple selector {i}" fun e =>
       e.kind == "selector" && e.descriptions.length == 2 && e.descriptions[1]? == some (index i)
@@ -392,6 +394,16 @@ where
         else pure (.expr (.atom "set.insert" :: (← rest.mapM (lower bound)) ++ [singleton]))
       else pure (.expr (.atom "set.insert" :: (← (first :: rest).mapM (lower bound)) ++ [← lower bound empty]))
     | .expr [.atom "insert", s, x] => do pure (app "set.insert" [← lower bound x, ← lower bound s])
+    -- the sources give a substring by its end, and the session by its length
+    | .expr [.atom "str.substr", x, start, stop] => do
+      match stop with
+      | .expr [.atom "+", start', length] =>
+        if text start' == text start then
+          pure (app "str.substr" [← lower bound x, ← lower bound start, ← lower bound length])
+        else pure (app "str.substr" [← lower bound x, ← lower bound start,
+          app "-" [← lower bound stop, ← lower bound start]])
+      | _ => pure (app "str.substr" [← lower bound x, ← lower bound start,
+          app "-" [← lower bound stop, ← lower bound start]])
     | .expr [.atom "error", s, _] => do
       -- an error is an assumption that never holds, of some value of its sort
       match ← t.lowerSort s with
