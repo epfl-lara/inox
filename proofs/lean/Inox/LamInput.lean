@@ -415,7 +415,7 @@ evaluate to `true`, whatever the interpretations of its uninterpreted functions.
 theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked}
     {r : TermSteps} (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
-    (hcheck : r.check = true) (hsrc : sourceCheck r = true) {R : InputRead}
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true) {R : InputRead}
     (_hR : readInput certificate = .ok R) (h : lamNeCheck R r = true) :
     ∀ (is : List Interpretation) vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is vs hsol
@@ -445,7 +445,7 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   have hl := lookups hnd i
   have h12 : s.y2 ≠ s.y1 := by intro h; simp [h] at hnd
   let P := programWithR (dataOf r) [] r.equations []
-  have hns := no_solution_of_reachedA (G := G) (extra := []) sound hO hty hAccept hr hcheck hsrc
+  have hns := no_solution_of_reachedA (G := G) (extra := []) sound hO hty hAccept hr hcheck htrust hsrc
     hreached
     (fun e he => by
       obtain ⟨h1, h2⟩ := heqs e he

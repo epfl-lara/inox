@@ -16,7 +16,7 @@ class CheckerSuite extends AnyFunSuite {
   // A template with the parameters `s` and `p` and its own symbol `c`, instantiated once under
   // the root blocker, a definition, an implication between blockers and an assumption.
   val certificate: String =
-    """(inox-certificate 6
+    """(inox-certificate 7
       |(script
       |(declare-const start Bool)
       |(declare-const b Bool)
@@ -59,6 +59,7 @@ class CheckerSuite extends AnyFunSuite {
       |(function-equality none)
       |)
       |(input)
+      |(lowering)
       |(cpc
       |(assume @p1 start)
       |(define @t1 () (> x 0))
@@ -101,7 +102,7 @@ class CheckerSuite extends AnyFunSuite {
   }
 
   test("A certificate of another version is refused") {
-    assert(refused(changed("(inox-certificate 6", "(inox-certificate 2")).contains("version 2"))
+    assert(refused(changed("(inox-certificate 7", "(inox-certificate 2")).contains("version 2"))
   }
 
   test("An assert that no rule names is refused") {
@@ -148,6 +149,14 @@ class CheckerSuite extends AnyFunSuite {
   test("A proof that assumes what the script doesn't assert is refused") {
     assert(refused(changed("(assume @p1 start)", "(assume @p1 (not start))")).contains("the proof assumes (not start)"))
     assert(refused(changed("(define @t1 () (> x 0))", "(define @t1 () (> x 1))")).contains("the proof assumes"))
+  }
+
+  test("A proof with trusted steps is refused, unless they are trusted") {
+    val trusting = changed("(step @p3 false :rule resolution :premises (@p1 @p2))",
+      "(step @p3 :rule trust :premises () :args (false))")
+    assert(refused(trusting).contains("the proof has 1 trusted steps"))
+    assert(check(certificates(trusting).head, trusted = true).trusted == 1)
+    assert(checked(certificate).trusted == 0)
   }
 
   test("A proof may assume an assertion with its bindings inlined, unless they would be captured") {

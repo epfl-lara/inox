@@ -1865,7 +1865,7 @@ program, or the graph `G` answers their calls (`hU`). -/
 theorem no_solution_of_check (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
-    (hcheck : r.check = true) (hkeeps : r.keeps = true) (hsrc : sourceCheck r = true)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hkeeps : r.keeps = true) (hsrc : sourceCheck r = true)
     {extra : List FunDef} (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
     (hU : FreeOk G (programWith (dataOf r) r.equations extra) (dataOf r) (sigsR r) (freeSigs r))
     (htot : Total G O (programWith (dataOf r) r.equations extra) (dataOf r) (sigsR r))
@@ -1876,7 +1876,7 @@ theorem no_solution_of_check (sound : LogosSound) (hO : O.Sound) (hty : LogosTyp
   obtain ⟨⟨⟨⟨hD, hS⟩, hE⟩, hΓ⟩, hB'⟩ := hsrc
   have hD := dataOk_of_check hD
   exact no_solution sound hO hty (sigOk_of_check hD hS)
-    (progTy_of_check hD hS hE hG hU) htot hAccept hr hcheck hkeeps
+    (progTy_of_check hD hS hE hG hU) htot hAccept hr hcheck htrust hkeeps
     (fun e he => ⟨sigOf e, List.mem_append_left _ (List.mem_map_of_mem he),
       eqCheck_spec (U := freeSigs r) hD hS he (List.all_eq_true.mp hE e he) (hG e he)⟩)
     (varsFresh_of_check hΓ) (baseFor_of_check hD hB') hfacts
@@ -1886,14 +1886,14 @@ theorem no_solution_of_check (sound : LogosSound) (hO : O.Sound) (hty : LogosTyp
 theorem no_solution_of_covered (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
-    (hcheck : r.check = true) (hkeeps : r.keeps = true) (hsrc : sourceCheck r = true)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hkeeps : r.keeps = true) (hsrc : sourceCheck r = true)
     (hcovered : r.facts.all r.covered = true)
     {extra : List FunDef} (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
     (hU : FreeOk G (programWith (dataOf r) r.equations extra) (dataOf r) (sigsR r) (freeSigs r))
     (htot : Total G O (programWith (dataOf r) r.equations extra) (dataOf r) (sigsR r)) :
     ∀ vs, ¬ Solution G O (programWith (dataOf r) r.equations extra)
       (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs :=
-  no_solution_of_check sound hO hty hAccept hr hcheck hkeeps hsrc hG hU htot
+  no_solution_of_check sound hO hty hAccept hr hcheck htrust hkeeps hsrc hG hU htot
     (factsHoldExcept_of_all hcovered)
 
 end Inox.Bridge

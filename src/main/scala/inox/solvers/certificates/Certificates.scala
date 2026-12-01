@@ -15,6 +15,7 @@ import scala.annotation.unchecked.uncheckedVariance
   * that asks for a proof (see [[Main]]). */
 object optProduceProofs extends FlagOptionDef("produce-proofs", false)
 
+
 object Certificates {
   /** What the unrolling solver checked in a refutation, in its terms `E`: the clauses that it
     * asserted and the assumptions of the check that answered unsat, in the order of the asserts
@@ -28,9 +29,15 @@ object Certificates {
     * prints, each with the term that the encoders make of it, and as well, for each function
     * that the sources define, the call of the function on its parameters and its body after the
     * encoders: those of the functions defined so far, which printing sources defines more of.
-    * The simplifications of the certificate relate these terms to the sources. */
+    * The simplifications of the certificate relate these terms to the sources. The
+    * `interpretations` are, for each uninterpreted function of the input under its type
+    * arguments, the variable of the session that stands for it, whose applications are its calls
+    * (see [[unrolling.TemplateGenerator.uninterpretedFunctions]]). */
   final case class Encoding[E](encoders: Seq[String], printer: Printer[E], constraints: Seq[(E, E)],
-                               definitions: () => Seq[(E, E)] = () => Seq())
+                               definitions: () => Seq[(E, E)] = () => Seq(),
+                               interpretations: () => Seq[(Ref.Uninterpreted, Ref.Variable)] = () => Seq(),
+                               invariants: () => Seq[(Identifier, Identifier)] = () => Seq(),
+                               fields: (Identifier, Seq[inox.trees.Type], Int) => Option[inox.trees.Type] = (_, _, _) => None)
 
   /** An assumption of the check, and whether it states that an open conjunction or disjunction
     * is complete, which refutations may assume (see [[unrolling.OpenJunctions]]), or is one of
@@ -238,7 +245,7 @@ object Certificates {
       }
       val (complete, query) = (clauses.size until asserts).partition(i => assumptions(i - clauses.size).complete)
       // what the encoders make of the constraints of the input are sources
-      val encoded = encoding.map { case Encoding(encoders, _, constraints, _) =>
+      val encoded = encoding.map { case Encoding(encoders, _, constraints, _, _, _, _) =>
         Input(encoders, Seq(), printer.printSources(constraints.map(_._2)).terms.map(a => Constraint(a, a)))
       }
       // the functions that the sources define, after those of `done`: printing a function may
@@ -276,7 +283,7 @@ object Certificates {
       }
       val sourceSorts = sourceSortsOf(withSorts)
       // the input: its constraints are printed by its printer, whose declarations they make
-      val input = encoding.map { case Encoding(encoders, inputPrinter, constraints, _) =>
+      val input = encoding.map { case Encoding(encoders, inputPrinter, constraints, _, _, _, _) =>
         val before = inputPrinter.printSources(constraints.map(_._1)).terms
         val in = Input(encoders, inputPrinter.declarations, (before zip encoded.get.constraints).map { case (b, c) => c.copy(input = b) },
           functions = withSorts.input.get.functions)
@@ -284,12 +291,97 @@ object Certificates {
         // the sorts may declare more datatypes
         in.copy(definitions = inputPrinter.declarations, sorts = inputSorts)
       }
-      Right(withSorts.copy(sourceDefinitions = printer.declarations, solverSorts = solverSorts, sourceSorts = sourceSorts,
-        input = input))
+      val result = withSorts.copy(sourceDefinitions = printer.declarations, solverSorts = solverSorts, sourceSorts = sourceSorts,
+        input = input)
+      Right(result.copy(lowering = (input zip encoding).toSeq.flatMap { (in, e) =>
+        lowering(in.symbols, result.solverSymbols, e.interpretations(), e.invariants(), e.fields)
+      }))
     } catch {
       case e: Throwable if !e.isInstanceOf[VirtualMachineError] =>
         Left(s"the certificate's terms or sources can't be printed in SMT-LIB (${e.getMessage})")
     }
+  }
+
+  /** The lowering of the input to the session, as far as the names go: the symbols of the session
+    * that each symbol of the input `input` stands for in the session `session`, by the Inox
+    * definitions that they stand for, which the encoders keep the identifiers of. It is a witness
+    * that a checker may use in place of matching the input with the session's terms, and that it
+    * checks as it would check a match it found:
+    * {{{
+    * (lowering
+    * (names (<symbol of the input> <symbol of the session>) ...)
+    * (interpretations (<uninterpreted function of the input> <variable of the session>) ...)
+    * (dispatchers (<variable or uninterpreted function of the input> <application of the session>) ...))
+    * }}}
+    * `names` pairs the variables, the functions (one pair for each of the instances of a function
+    * that the session has), the constructors, the selectors, the testers and the datatypes;
+    * `interpretations` pairs each uninterpreted function with the variable of the session that
+    * stands for it at the type arguments of the input; `dispatchers` pairs each variable of a
+    * function type, and each uninterpreted function, with the function of the session that its
+    * applications call, that of its type without refinements. */
+  private[certificates] def lowering(input: Seq[(String, Ref)], session: Seq[(String, Ref)],
+                                     interpretations: Seq[(Ref.Uninterpreted, Ref.Variable)],
+                                     invariants: Seq[(Identifier, Identifier)] = Seq(),
+                                     fields: (Identifier, Seq[inox.trees.Type], Int) => Option[inox.trees.Type] = (_, _, _) => None): Seq[SExpr] = {
+    import inox.trees as t
+    def same(a: Ref, b: Ref): Boolean = (a, b) match {
+      case (Ref.Variable(v), Ref.Variable(w)) => v.id == w.id
+      case (Ref.Function(f, _), Ref.Function(g, _)) => f == g
+      case (Ref.Constructor(Some(c), _), Ref.Constructor(Some(d), _)) => c == d
+      case (Ref.Selector(Some(c), _, i), Ref.Selector(Some(d), _, j)) => c == d && i == j
+      case (Ref.Tester(Some(c), _), Ref.Tester(Some(d), _)) => c == d
+      case (Ref.Sort(t.ADTType(s, _)), Ref.Sort(t.ADTType(r, _))) => s == r
+      case _ => false
+    }
+    def pair(a: String, b: String): SExpr = SList(Seq(Atom(a), Atom(b)))
+    val names = for ((a, ra) <- input; (b, rb) <- session if same(ra, rb)) yield pair(a, b)
+    // the variable of the session of each uninterpreted function of the input, at its type arguments
+    // or, of one with type parameters, that of its one instance
+    val interpreted: Seq[(String, String, t.Variable)] = for {
+      case (a, ra @ Ref.Uninterpreted(id, _)) <- input
+      (u, v) <- interpretations.filter((u, _) => (u: Ref) == ra) match {
+        case Seq() => interpretations.filter((u, _) => u.id == id) match {
+          case one @ Seq(_) => one
+          case _ => Seq()
+        }
+        case exact => exact
+      }
+      (b, rb) <- session if rb == v
+    } yield (a, b, v.v)
+    // without refinements, as the session's applications have them (see `SMTLIBTarget.declareLambda`)
+    def erased(tpe: t.Type): t.Type = t.typeOps.postMap {
+      case t.RefinementType(vd, _) => Some(vd.tpe)
+      case t.PiType(params, to) => Some(t.FunctionType(params.map(_.tpe), to))
+      case t.SigmaType(params, to) => Some(t.TupleType(params.map(_.tpe) :+ to))
+      case _ => None
+    }(tpe)
+    val dispatchersOf: Seq[(t.Type, String)] = session.collect { case (b, Ref.Lambda(tpe)) => (erased(tpe), b) }
+    def dispatcher(tpe: t.Type): Option[String] = dispatchersOf.collectFirst { case (d, b) if d == erased(tpe) => b }
+    val variables: Seq[(String, t.Variable)] = for {
+      case (a, Ref.Variable(v)) <- input
+      case (b, Ref.Variable(w)) <- session if a == b && v.id == w.id
+    } yield (a, w)
+    // the fields of function values, whose applications call the dispatcher of their type; that
+    // of a field whose type has type parameters depends on the instance that the query selects
+    // it from, which the witness doesn't say
+    val functionFields: Seq[SExpr] = for {
+      case (a, Ref.Selector(Some(c), t.ADTType(_, tps), i)) <- input
+      tpe <- fields(c, tps, i).toSeq
+      if erased(tpe).isInstanceOf[t.FunctionType] && t.typeOps.typeParamsOf(tpe).isEmpty
+      b <- dispatcher(tpe).toSeq
+    } yield pair(a, b)
+    val dispatchers = (variables ++ interpreted.map((a, _, v) => (a, v))).flatMap { (a, v) =>
+      dispatcher(v.tpe).map(pair(a, _))
+    } ++ functionFields
+    // the function of the session that is the invariant of each sort of the input
+    val invariantsOf = for {
+      case (a, Ref.Sort(t.ADTType(s, _))) <- input
+      (s2, inv) <- invariants if s2 == s
+      case (b, Ref.Function(f, _)) <- session if f == inv
+    } yield pair(a, b)
+    def block(name: String, rows: Seq[SExpr]): SExpr = SList(Atom(name) +: rows.distinct)
+    Seq(block("names", names), block("interpretations", interpreted.map((a, b, _) => pair(a, b))),
+      block("dispatchers", dispatchers), block("invariants", invariantsOf))
   }
 
   /** The simplifications of a certificate whose templates have the sources `sources`, printed by
@@ -343,17 +435,14 @@ object Certificates {
     SList(Seq(Atom("function-equality"), Atom(functionEquality))) +: (functions ++ expressions)
   }
 
-  /** The CPC proof that cvc5 answers to `(get-proof)`, or why it isn't one that checkers accept. */
+  /** The CPC proof that cvc5 answers to `(get-proof)`, or why it isn't one. Its trusted steps,
+    * which cvc5 gives where it can't prove a step, as of the theory of floating-point numbers, are
+    * kept: each concludes what it trusts, and it is the checkers' to accept or refuse them. */
   def cpc(answer: String): Either[String, Seq[SExpr]] = SExpr.parse(answer) match {
     case Left(why) => Left(s"cvc5's proof can't be read ($why)")
     case Right(Seq(SList(Atom("error") +: _))) => Left(s"cvc5 answered: ${answer.take(200)}")
     // cvc5 wraps the proof in parentheses, which the checkers don't accept
-    case Right(Seq(SList(steps))) =>
-      def trusted(step: SExpr): Boolean = step match {
-        case SList(items) => items.sliding(2).exists { case Seq(Atom(":rule"), Atom("trust")) => true; case _ => false }
-        case _ => false
-      }
-      if (steps.exists(trusted)) Left("cvc5's proof has trusted steps") else Right(steps)
+    case Right(Seq(SList(steps))) => Right(steps)
     case _ => Left(s"cvc5 answered: ${answer.take(200)}")
   }
 }

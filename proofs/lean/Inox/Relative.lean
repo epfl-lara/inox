@@ -146,11 +146,11 @@ theorem no_good_model_of_unfold_on (sound : LogosSound) (hty : LogosTyping)
     (ok : Equation → List SmtValue → Prop)
     {certificate : Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
-    (hcheck : r.check = true) (hkeeps : r.keeps = true)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hkeeps : r.keeps = true)
     (hfacts : FactsHoldBy (GoodOn ok r.equations) (GuardedUnfold ok r.equations)
       (extend r.base r.fresh) r.facts) :
     ∀ M, GoodOn ok r.equations M → ¬ Satisfies M r.base :=
-  no_good_model_of_accept sound hty (GoodOn ok r.equations) hAccept hr hcheck
+  no_good_model_of_accept sound hty (GoodOn ok r.equations) hAccept hr hcheck htrust
     (keepsConstOn_of_keeps hkeeps)
     (factsHold_of_by (fun _ _ h => holds_unfold_on hty h.1 h.2) hfacts)
 

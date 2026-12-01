@@ -48,6 +48,11 @@ open Inox.Extend
 
 /-! ## The check, on terms -/
 
+/-- What the trusted steps of the proof conclude holds in every model: the hypothesis that the
+theorems about a proof with trusted steps take, which holds of a proof without any. -/
+def TermSteps.TrustedHold (r : TermSteps) : Prop :=
+  ∀ t ∈ r.trusted, ∀ M, model_wf M → __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true
+
 theorem termSteps_parse {checked : Checked} {r : TermSteps} (h : termSteps checked = .ok r) :
     ∃ cmds, parseProof checked.proof = .ok (r.assums, cmds) := by
   unfold termSteps at h
@@ -426,7 +431,7 @@ that the fresh-symbol steps build is one. -/
 theorem no_good_model_of_accept_only (sound : LogosSound) (hty : LogosTyping)
     (Good : SmtModel → Prop) {certificate : Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
-    (hcheck : r.check = true)
+    (hcheck : r.check = true) (htrust : r.TrustedHold)
     (hkeep : ∀ st ∈ r.fresh, KeepsConst Good st.const)
     (hfacts : FactsHold (fun M => Good M ∧ ∀ st ∈ r.fresh, st.Only M) (extend r.base r.fresh)
       r.facts) :
@@ -435,8 +440,14 @@ theorem no_good_model_of_accept_only (sound : LogosSound) (hty : LogosTyping)
   simp only [TermSteps.check, Bool.and_eq_true, List.all_eq_true, Std.HashSet.contains_ofList,
     List.contains_iff_mem, derivedB, decide_eq_true_eq] at hcheck
   obtain ⟨⟨hfresh, hderived⟩, hmem⟩ := hcheck
-  have hno := no_model_of_mem (no_model_of_accept sound certificate checked r.assums cmds hAccept
-    hParse) hmem
+  have hno0 := no_model_of_accept sound certificate checked r.assums cmds hAccept hParse
+  -- the assumptions of the proof are clauses, or what its trusted steps conclude, which hold in
+  -- every model
+  have hno : ∀ M, ¬ Satisfies M (extend r.base r.steps) := fun M ⟨hwf, h⟩ =>
+    hno0 M ⟨hwf, fun a ha => by
+      have hm := hmem a ha
+      simp only [List.mem_append] at hm
+      exact hm.elim (h a) fun ht => htrust a ht M hwf⟩
   intro M hgood hsat
   obtain ⟨M', hgood', hsat', honly⟩ := extend_sat_only hty Good r.fresh r.base []
     (stepsOk_fresh (stepsFresh_of_stepsFreshB (namesCover_base r.base) hfresh) hkeep) M hgood
@@ -453,6 +464,8 @@ theorem no_good_model_of_accept_only (sound : LogosSound) (hty : LogosTyping)
 
 /-- If the checker accepts a certificate and the check on terms holds, then no model that `Good`
 selects satisfies the assumptions of the query, as Logos reads them, given:
+- `htrust`: what the trusted steps of the proof conclude holds in every model, which holds of a
+  proof without any;
 - `hkeep`: reinterpreting a fresh symbol keeps the models that `Good` selects;
 - `hfacts`: each fact holds in the models that `Good` selects, given the clauses of the fresh
   symbols and of the facts before it. These are the side conditions of the rules that are facts
@@ -460,11 +473,11 @@ selects satisfies the assumptions of the query, as Logos reads them, given:
 theorem no_good_model_of_accept (sound : LogosSound) (hty : LogosTyping)
     (Good : SmtModel → Prop) {certificate : Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
-    (hcheck : r.check = true)
+    (hcheck : r.check = true) (htrust : r.TrustedHold)
     (hkeep : ∀ st ∈ r.fresh, KeepsConst Good st.const)
     (hfacts : FactsHold Good (extend r.base r.fresh) r.facts) :
     ∀ M, Good M → ¬ Satisfies M r.base :=
-  no_good_model_of_accept_only sound hty Good hAccept hr hcheck hkeep
+  no_good_model_of_accept_only sound hty Good hAccept hr hcheck htrust hkeep
     (factsHold_mono (fun _ h => h.1) hfacts)
 
 end Inox

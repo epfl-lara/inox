@@ -1052,6 +1052,8 @@ structure TermSteps where
   /-- the instances `(=> g u)` that the counterexamples `(=> g (= c u))` state of the
   quantifiers -/
   cxInst : List Term := []
+  /-- what the trusted steps of the proof conclude, which it assumes (`Checked.trusted`) -/
+  trusted : List Term := []
 
 /-- The steps of the clauses `terms` of the rules `applied`, the terms of the completeness
 assumptions following them, and the `Enables` clauses that follow from a definition: those whose
@@ -1467,6 +1469,16 @@ def condTerms : Term → List Term
   | .Apply (.Apply (.UOp .and) a) b => condTerms a ++ condTerms b
   | _ => []
 
+/-- What the trusted steps of the proof conclude (`Checked.trusted`), as Logos reads them after the
+declarations; none if Logos can't read them, which only makes the check fail. -/
+def trustedTerms (checked : Checked) : List Term :=
+  if checked.trusted.isEmpty then [] else
+  let assumes := checked.trusted.zipIdx.map fun (c, i) =>
+    Sexp.expr [.atom "assume", .atom s!"inox.trusted.{i}", c]
+  match parseProof ("\n".intercalate ((declarations checked ++ assumes).map text) ++ "\n") with
+  | .ok (terms, _) => terms
+  | .error _ => []
+
 /-- Parses the proof and the clauses, and makes the steps of the rules. -/
 def termSteps (checked : Checked) : Except String TermSteps :=
   match parseProof checked.proof with
@@ -1490,7 +1502,7 @@ def termSteps (checked : Checked) : Except String TermSteps :=
       let conds := ((query.flatMap condTerms).filter fun c =>
         !hasMark c && noBinder (__eo_to_smt c) && mentionsNone r.fresh c &&
           !r.base.contains c).eraseDups
-      { r with assums, query, base := r.base ++ conds }
+      { r with assums, query, base := r.base ++ conds, trusted := trustedTerms checked }
 
 /-- A hash of a term, for the set of the clauses: equal terms have equal hashes, which is all
 `Std.HashSet` needs of it. -/
@@ -1522,12 +1534,12 @@ def TermSteps.steps (r : TermSteps) : List Step :=
 
 /-- Each fresh-symbol step can follow the base clauses and those of the steps before it, each
 derived clause follows from a definition among them, and every assumption of the proof is a
-clause. -/
+clause or what a trusted step concludes. -/
 def TermSteps.check (r : TermSteps) : Bool :=
   stepsFreshB (addClauseNames {} r.base) r.fresh &&
     (let defs := Std.HashSet.ofList (extend r.base r.fresh)
      r.derived.all (derivedB defs)) &&
-    let all := Std.HashSet.ofList (extend r.base r.steps)
+    let all := Std.HashSet.ofList (extend r.base r.steps ++ r.trusted)
     r.assums.all all.contains
 
 /-- Reinterpreting each fresh symbol keeps the defining equations of the functions. -/

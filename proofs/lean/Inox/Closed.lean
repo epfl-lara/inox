@@ -49,11 +49,11 @@ models that `Good` selects and that the facts hold in them. -/
 theorem no_good_model_of_accept_closed (Good : Smtm.SmtModel → Prop) {certificate : Sexp}
     {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
-    (hcheck : r.check = true)
+    (hcheck : r.check = true) (htrust : r.TrustedHold)
     (hkeep : ∀ st ∈ r.fresh, Extend.KeepsConst Good st.const)
     (hfacts : FactsHold Good (Extend.extend r.base r.fresh) r.facts) :
     ∀ M, Good M → ¬ Satisfies M r.base :=
-  no_good_model_of_accept logos_sound logos_typing Good hAccept hr hcheck hkeep hfacts
+  no_good_model_of_accept logos_sound logos_typing Good hAccept hr hcheck htrust hkeep hfacts
 
 /-- If the checker accepts a certificate, the check on terms holds, and no fresh symbol is in a
 defining equation, then no well-formed model of the defining equations of the program's functions
@@ -61,11 +61,11 @@ satisfies the assumptions of the query, given that each fact that is not an unfo
 equation holds in those models. -/
 theorem no_good_model_of_unfold_closed {certificate : Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
-    (hcheck : r.check = true) (hkeeps : r.keeps = true)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hkeeps : r.keeps = true)
     (hfacts : FactsHoldExcept (Good r.equations) (unfoldB r.equations)
       (Extend.extend r.base r.fresh) r.facts) :
     ∀ M, Good r.equations M → ¬ Satisfies M r.base :=
-  no_good_model_of_unfold logos_sound logos_typing hAccept hr hcheck hkeeps hfacts
+  no_good_model_of_unfold logos_sound logos_typing hAccept hr hcheck htrust hkeeps hfacts
 
 /-- If the checker accepts a certificate, the check on terms holds, and no fresh symbol is in a
 defining equation, then no well-formed model of the defining equations satisfies the assumptions of
@@ -75,11 +75,11 @@ query are those of `no_good_model_of_instances`: its source expressions without 
 and with the meanings of their markers, which only the Scala checker checks. -/
 theorem no_good_model_of_instances_closed {certificate : Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
-    (hcheck : r.check = true) (hkeeps : r.keeps = true)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hkeeps : r.keeps = true)
     (hfacts : FactsHoldExcept (Good r.equations) r.covered
       (Extend.extend r.base r.fresh) r.facts) :
     ∀ M, Good r.equations M → ¬ Satisfies M r.base :=
-  no_good_model_of_instances logos_sound logos_typing hAccept hr hcheck hkeeps hfacts
+  no_good_model_of_instances logos_sound logos_typing hAccept hr hcheck htrust hkeeps hfacts
 
 /-- If the checker accepts a certificate, the check on terms holds, and no fresh symbol is in a
 defining equation, then no well-formed model in which the defining equations evaluate to Booleans,
@@ -88,10 +88,10 @@ each unfolding's guard selects only such arguments and each other fact holds in 
 theorem no_good_model_of_unfold_on_closed (ok : Equation → List Smtm.SmtValue → Prop)
     {certificate : Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
-    (hcheck : r.check = true) (hkeeps : r.keeps = true)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hkeeps : r.keeps = true)
     (hfacts : FactsHoldBy (GoodOn ok r.equations) (GuardedUnfold ok r.equations)
       (Extend.extend r.base r.fresh) r.facts) :
     ∀ M, GoodOn ok r.equations M → ¬ Satisfies M r.base :=
-  no_good_model_of_unfold_on logos_sound logos_typing ok hAccept hr hcheck hkeeps hfacts
+  no_good_model_of_unfold_on logos_sound logos_typing ok hAccept hr hcheck htrust hkeeps hfacts
 
 end Inox

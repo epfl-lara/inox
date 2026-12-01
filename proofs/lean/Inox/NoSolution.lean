@@ -155,7 +155,7 @@ theorem no_solution (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping) (hS 
     (hP : ProgTy G D S P) (htot : Total G O P D S)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
-    (hcheck : r.check = true) (hkeeps : r.keeps = true)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hkeeps : r.keeps = true)
     (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor G P D S s e)
     {Γ : List (Id × Ty)} (hΓ : VarsFresh D S Γ) {qs : List Expr} (hbase : BaseFor D S Γ qs r.base)
     (hfacts : FactsHoldExcept (Good r.equations) r.covered (extend r.base r.fresh) r.facts) :
@@ -164,7 +164,7 @@ theorem no_solution (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping) (hS 
   obtain ⟨cd⟩ := Codes.nonempty
   obtain ⟨M0, hM0⟩ := Smtm.model_wf_nonvacuous
   have hw := wf_star (defs D S) (interpOf G O P D S) M0 cd hM0 (wf_varsModel hS.data hM0 hvs) rfl
-  refine no_good_model_of_instances sound hty hAccept hr hcheck hkeeps hfacts _
+  refine no_good_model_of_instances sound hty hAccept hr hcheck htrust hkeeps hfacts _
     (good_star hO hty hS hP htot hE cd hM0 (wf_varsModel hS.data hM0 hvs) rfl)
     (satisfies_star hO hty hS hP hΓ hM0 cd hvs hbs [] ?_)
   intro t ht
