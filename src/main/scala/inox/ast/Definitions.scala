@@ -161,8 +161,8 @@ trait Definitions { self: Trees =>
       val symbols: self0.symbols.type
     }
 
-    private val typedSortCache: ConcurrentMap[(Identifier, Seq[Type]), Option[TypedADTSort]] =
-      new java.util.concurrent.ConcurrentHashMap[(Identifier, Seq[Type]), Option[TypedADTSort]].asScala  // scalafix:ok NoHashCollections; lookups only
+    private val typedSortCache: ConcurrentLookupMap[(Identifier, Seq[Type]), Option[TypedADTSort]] =
+      ConcurrentLookupMap.empty
     def lookupSort(id: Identifier): Option[ADTSort] = sorts.get(id)
     def lookupSort(id: Identifier, tps: Seq[Type]): Option[TypedADTSort] = {
       typedSortCache.getOrElse(id -> tps, {
@@ -177,8 +177,8 @@ trait Definitions { self: Trees =>
     def getSort(id: Identifier, tps: Seq[Type]): TypedADTSort =
       lookupSort(id, tps).getOrElse(throw ADTLookupException(id))
 
-    private val typedConstructorCache: ConcurrentMap[(Identifier, Seq[Type]), Option[TypedADTConstructor]] =
-      new java.util.concurrent.ConcurrentHashMap[(Identifier, Seq[Type]), Option[TypedADTConstructor]].asScala  // scalafix:ok NoHashCollections; lookups only
+    private val typedConstructorCache: ConcurrentLookupMap[(Identifier, Seq[Type]), Option[TypedADTConstructor]] =
+      ConcurrentLookupMap.empty
     def lookupConstructor(id: Identifier): Option[ADTConstructor] = constructors.get(id)
     def lookupConstructor(id: Identifier, tps: Seq[Type]): Option[TypedADTConstructor] =
       typedConstructorCache.getOrElse(id -> tps, {
@@ -196,8 +196,8 @@ trait Definitions { self: Trees =>
     def getConstructor(id: Identifier, tps: Seq[Type]): TypedADTConstructor =
       lookupConstructor(id, tps).getOrElse(throw ADTLookupException(id))
 
-    private val typedFunctionCache: ConcurrentMap[(Identifier, Seq[Type]), Option[TypedFunDef]] =
-      new java.util.concurrent.ConcurrentHashMap[(Identifier, Seq[Type]), Option[TypedFunDef]].asScala  // scalafix:ok NoHashCollections; lookups only
+    private val typedFunctionCache: ConcurrentLookupMap[(Identifier, Seq[Type]), Option[TypedFunDef]] =
+      ConcurrentLookupMap.empty
     def lookupFunction(id: Identifier): Option[FunDef] = functions.get(id)
     def lookupFunction(id: Identifier, tps: Seq[Type]): Option[TypedFunDef] =
       typedFunctionCache.getOrElse(id -> tps, {

@@ -34,7 +34,7 @@ import java.util.concurrent.atomic.AtomicLong
 final class SMTCache private (val directory: File) {
   import SMTCache._
 
-  private val answers = new ConcurrentHashMap[String, String]  // scalafix:ok NoHashCollections; lookups only
+  private val answers = ConcurrentLookupMap.empty[String, String]
   // the keys written to the file of this run
   private val written = ConcurrentHashMap.newKeySet[String]
 
@@ -68,7 +68,7 @@ final class SMTCache private (val directory: File) {
           if (length < 0 || length > MaxAnswerSize) throw new java.io.IOException(s"corrupt answer in $file")
           val answer = new Array[Byte](length)
           in.readFully(answer)
-          answers.put(hex(key), new String(answer, UTF_8))
+          answers(hex(key)) = new String(answer, UTF_8)
         }
       } catch {
         // the end of the file, or of the part of it that a run that was stopped wrote
@@ -99,7 +99,7 @@ final class SMTCache private (val directory: File) {
   }
 
   /** The answer to the query whose session has the key `key`, if it is known. */
-  def lookup(key: String): Option[String] = Option(answers.get(key)) match {
+  def lookup(key: String): Option[String] = answers.get(key) match {
     case some @ Some(answer) =>
       hitCount.incrementAndGet()
       write(key, answer)
@@ -111,7 +111,7 @@ final class SMTCache private (val directory: File) {
 
   /** Adds the answer to the query whose session has the key `key`. */
   def store(key: String, answer: String): Unit = {
-    if (answers.putIfAbsent(key, answer) == null) storeCount.incrementAndGet()
+    if (answers.putIfAbsent(key, answer).isEmpty) storeCount.incrementAndGet()
     write(key, answer)
   }
 
@@ -220,11 +220,11 @@ object SMTCache {
     else sys.props.get(property).filter(_.nonEmpty).map(d => SMTCache(new File(d)))
   }
 
-  private val versions = new ConcurrentHashMap[String, Option[String]]  // scalafix:ok NoHashCollections; lookups only
+  private val versions = ConcurrentLookupMap.empty[String, Option[String]]
 
   /** What `executable --version` prints, if it runs, so that a new version of a solver doesn't use
     * the answers of the previous one. */
-  def solverVersion(executable: String): Option[String] = versions.computeIfAbsent(executable, exe =>
+  def solverVersion(executable: String): Option[String] = versions.computeIfAbsent(executable)(exe =>
     try {
       val process = new ProcessBuilder(exe, "--version").redirectErrorStream(true).start()
       process.getOutputStream.close()

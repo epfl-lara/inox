@@ -61,11 +61,11 @@ trait FormulaSimplifier extends SimplifierWithPath { self =>
 
   // The call edges of the functions and which of them are inlined (see [[inlines]]), which only
   // depend on the symbols
-  private val callees = new java.util.concurrent.ConcurrentHashMap[Identifier, Set[Identifier]]  // scalafix:ok NoHashCollections; lookups only
-  private val inlined = new java.util.concurrent.ConcurrentHashMap[Identifier, java.lang.Boolean]  // scalafix:ok NoHashCollections; lookups only
-  private val recursions = new java.util.concurrent.ConcurrentHashMap[Identifier, java.lang.Boolean]  // scalafix:ok NoHashCollections; lookups only
-  private val suspendedCallees = new java.util.concurrent.ConcurrentHashMap[Identifier, Set[Identifier]]  // scalafix:ok NoHashCollections; lookups only
-  private val suspendedRecursions = new java.util.concurrent.ConcurrentHashMap[Identifier, java.lang.Boolean]  // scalafix:ok NoHashCollections; lookups only
+  private val callees = ConcurrentLookupMap.empty[Identifier, Set[Identifier]]
+  private val inlined = ConcurrentLookupMap.empty[Identifier, Boolean]
+  private val recursions = ConcurrentLookupMap.empty[Identifier, Boolean]
+  private val suspendedCallees = ConcurrentLookupMap.empty[Identifier, Set[Identifier]]
+  private val suspendedRecursions = ConcurrentLookupMap.empty[Identifier, Boolean]
 
   // the functions that `e` calls: an equality of a sort calls its equality function
   private def calledIn(e: Expr): Set[Identifier] = collect[Identifier] {
@@ -75,11 +75,11 @@ trait FormulaSimplifier extends SimplifierWithPath { self =>
   } (e)
 
   private def calleesOf(id: Identifier): Set[Identifier] =
-    callees.computeIfAbsent(id, id => calledIn(getFunction(id).fullBody))
+    callees.computeIfAbsent(id)(id => calledIn(getFunction(id).fullBody))
 
   /** Whether the function `id` is called from its own body, directly or not. */
   private def recursive(id: Identifier): Boolean =
-    recursions.computeIfAbsent(id, id => java.lang.Boolean.valueOf {
+    recursions.computeIfAbsent(id)(id => {
       val seen = scala.collection.mutable.LinkedHashSet.empty[Identifier]
       var todo = calleesOf(id).toList
       while (todo.nonEmpty) {
@@ -88,11 +88,11 @@ trait FormulaSimplifier extends SimplifierWithPath { self =>
         if (seen.add(callee)) todo = calleesOf(callee).toList ++ todo
       }
       seen(id)
-    }).booleanValue
+    })
 
   // the functions that each function calls in the bodies of its lambdas
   private def suspendedCalleesOf(id: Identifier): Set[Identifier] =
-    suspendedCallees.computeIfAbsent(id, id => collect[Identifier] {
+    suspendedCallees.computeIfAbsent(id)(id => collect[Identifier] {
       case Lambda(_, body) => calledIn(body)
       case _ => OrderedSet.empty
     } (getFunction(id).fullBody))
@@ -101,7 +101,7 @@ trait FormulaSimplifier extends SimplifierWithPath { self =>
     * the body of a lambda: its value is then a function that calls it again, like that of
     * `zero = Lang(false, x => zero)`. */
   private def suspendedRecursive(id: Identifier): Boolean =
-    suspendedRecursions.computeIfAbsent(id, id => java.lang.Boolean.valueOf {
+    suspendedRecursions.computeIfAbsent(id)(id => {
       // the functions that are reached, and whether through a call in a lambda
       val seen = scala.collection.mutable.LinkedHashSet.empty[(Identifier, Boolean)]
       var todo: List[(Identifier, Boolean)] = List(id -> false)
@@ -116,7 +116,7 @@ trait FormulaSimplifier extends SimplifierWithPath { self =>
         }
       }
       found
-    }).booleanValue
+    })
 
   /** Whether the calls of the function `id` are inlined: it has a quantifier outside of
     * assumptions, which then has the polarity of the call, and is not (mutually) recursive. Calls
@@ -134,9 +134,9 @@ trait FormulaSimplifier extends SimplifierWithPath { self =>
       case Operator(es, _) => es.exists(hasForall)
     }
 
-    inlined.computeIfAbsent(id, id => java.lang.Boolean.valueOf(
+    inlined.computeIfAbsent(id)(id =>
       hasForall(getFunction(id).fullBody) && !recursive(id)
-    )).booleanValue
+    )
   }
 
   /** Whether the operation of `e` is pure whatever its operands are: with variables for its

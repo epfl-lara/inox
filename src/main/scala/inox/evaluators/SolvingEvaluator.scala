@@ -20,18 +20,19 @@ trait SolvingEvaluator extends Evaluator { self =>
   protected val semantics: program.Semantics
   given givenSemantics: semantics.type = semantics
 
-  private object optForallCache extends OptionDef[MutableMap[Forall, Boolean]] {
+  private object optForallCache extends OptionDef[ConcurrentLookupMap[Forall, Boolean]] {
     val parser = { (_: String) => throw FatalError("Unparsable option \"forallCache\"") }
     val name = "forall-cache"
     val usageRhs = "No possible usage"
-    def default = MutableOrderedMap.empty
+    def default = ConcurrentLookupMap.empty
   }
 
   lazy val evalQuantifiers = options.findOptionOrDefault(optEvalQuantifiers)
   lazy val checkModels = options.findOptionOrDefault(optCheckModels)
 
+  // shared by the threads that use this evaluator, and by the solvers that it creates
   // @nv: this has to be visible otherwise the compiler just sets it to `null`
-  protected lazy val forallCache: MutableMap[Forall, Boolean] = {
+  protected lazy val forallCache: ConcurrentLookupMap[Forall, Boolean] = {
     options.findOptionOrDefault(optForallCache)
   }
 
@@ -112,7 +113,8 @@ trait SolvingEvaluator extends Evaluator { self =>
     }))
   }
 
-  private val lambdaComparisonCache: MutableMap[(Lambda, Lambda), LambdaComparison] = MutableOrderedMap.empty
+  // shared by the threads that check verification conditions with this evaluator
+  private val lambdaComparisonCache = ConcurrentLookupMap.empty[(Lambda, Lambda), LambdaComparison]
 
   /** Compares the closed lambdas `l1` and `l2` with a solver, under extensional function equality
     * (see [[solvers.unrolling.optFunctionEquality]]), when the inputs that the evaluator tries don't
