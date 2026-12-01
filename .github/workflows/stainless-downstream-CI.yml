@@ -179,7 +179,10 @@ jobs:
         fetch-depth: 0
     - name: Download the durations of the reused build
       if: env.REUSED_RUN != ''
-      uses: actions/download-artifact@v7
+      uses: actions/download-artifact@v8
+      # Hides the deprecation warning that download-artifact makes Node.js print (actions/download-artifact#484)
+      env:
+        NODE_OPTIONS: --no-deprecation
       with:
         run-id: ${{ env.REUSED_RUN }}
         github-token: ${{ github.token }}
@@ -199,7 +202,10 @@ jobs:
         : > "$out/merged-prs"
     - name: Download the test reports
       if: env.REUSED_RUN == ''
-      uses: actions/download-artifact@v7
+      uses: actions/download-artifact@v8
+      # Hides the deprecation warning that download-artifact makes Node.js print (actions/download-artifact#484)
+      env:
+        NODE_OPTIONS: --no-deprecation
       with:
         pattern: stainless-test-reports-*
         path: reports

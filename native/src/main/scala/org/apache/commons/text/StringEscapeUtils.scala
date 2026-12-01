@@ -1,6 +1,6 @@
-package org.apache.commons.lang3
+package org.apache.commons.text
 
-/** Minimal stand-in for the commons-lang3 method Inox's printer uses, which
+/** Minimal stand-in for the commons-text method Inox's printer uses, which
   * is a Java library and so not available on Scala Native. */
 object StringEscapeUtils {
   def escapeJava(s: String): String = {

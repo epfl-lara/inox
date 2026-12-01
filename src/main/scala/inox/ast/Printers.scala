@@ -4,7 +4,7 @@ package inox
 package ast
 
 import utils._
-import org.apache.commons.lang3.StringEscapeUtils
+import org.apache.commons.text.StringEscapeUtils
 import scala.language.implicitConversions
 
 object optPrintPositions extends FlagOptionDef("print-positions", false)

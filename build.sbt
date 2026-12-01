@@ -49,12 +49,6 @@ javacOptions ++= Seq("--release", "21")
 // the Z3 release it wraps.
 val z3Version = "5.4.1"
 
-resolvers ++= Seq(
-  "Sonatype OSS Snapshots" at "https://oss.sonatype.org/content/repositories/snapshots",
-  "Sonatype OSS Releases" at "https://oss.sonatype.org/content/repositories/releases",
-  "uuverifiers" at "https://eldarica.org/maven"
-)
-
 // 2.13 dependencies coming from Eldarica and Princess that we also use as their
 // Scala 3 versions, causing conflicts; they are expected to be binary
 // compatible and we simply pick the Scala 3 versions
@@ -65,19 +59,20 @@ val doubleDependencies = Seq(
 ).map(artifact => artifact: ExclusionRule) // invoke the implicit conversion
 
 libraryDependencies ++= Seq(
-  "org.scalatest" %% "scalatest" % "3.2.9" % "test;it",
-  "org.apache.commons" % "commons-lang3" % "3.4",
+  "org.scalatest" %% "scalatest" % "3.2.20" % "test;it",
+  // StringEscapeUtils, for the printers
+  "org.apache.commons" % "commons-text" % "1.15.0",
   "ch.epfl.lara" %% "scalaz3" % z3Version,
   // Scala-SMTLIB (https://github.com/epfl-lara/scala-smtlib). To try local changes to it, run
   // `sbt publishLocal` in its repository, and use the version it prints here.
   "ch.epfl.lara" %% "scala-smtlib" % "0.2.5",
-  ("uuverifiers" %% "eldarica" % "2.2")
+  ("io.github.uuverifiers" %% "eldarica" % "2.3")
     .cross(CrossVersion.for3Use2_13)
     .excludeAll(doubleDependencies: _*),
-  ("uuverifiers" %% "princess" % "2025-04-01")
+  ("io.github.uuverifiers" %% "princess" % "2026-05-20")
     .cross(CrossVersion.for3Use2_13)
     .excludeAll(doubleDependencies: _*),
-  "org.scala-lang.modules" %% "scala-parser-combinators" % "2.3.0"
+  "org.scala-lang.modules" %% "scala-parser-combinators" % "2.5.0"
 )
 
 lazy val nTestParallelism = {
@@ -162,6 +157,16 @@ lazy val docs = project
   )
   .enablePlugins(MdocPlugin)
 
+/** The options of the JVMs that sbt forks, such as that of `run`, which Java 24 and later need to not warn
+ *  about the loading of the native libraries of Z3 and about the uses of `sun.misc.Unsafe` by the lazy vals
+ *  of dependencies compiled with Scala 3.7 or older (see stainless#1893). The sbt launcher passes them to
+ *  sbt's own JVM.
+ */
+lazy val forkedJavaOptions: Seq[String] =
+  if (java.lang.Runtime.version().feature() >= 24)
+    Seq("--enable-native-access=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow")
+  else Seq()
+
 /** The proofs of Inox's answers, in `proofs`: `semantics.md`, the definition of Inox's semantics,
  *  and the generator of its embeddings, `sbt proofs/run`. Its tests compare the generated Scala
  *  evaluator with Inox's. It is a build-time tool, so it is not published; `sbt test` runs its
@@ -173,10 +178,11 @@ lazy val proofs = project
   .settings(
     scalaVersion := inoxScalaVersion,
     scalacOptions ++= Seq("-deprecation", "-unchecked", "-feature"),
-    libraryDependencies += "org.scalatest" %% "scalatest" % "3.2.9" % "test",
+    libraryDependencies += "org.scalatest" %% "scalatest" % "3.2.20" % "test",
     // Paths are relative to `proofs`. Both evaluators recurse deeply.
     fork := true,
     javaOptions += "-Xss64M",
+    javaOptions ++= forkedJavaOptions,
     // `-Dfuzz-count=N -Dfuzz-seed=S` set the expressions that the fuzzing test generates
     javaOptions ++= sys.props.toSeq.collect { case (k, v) if k.startsWith("fuzz-") => s"-D$k=$v" },
     Compile / run / mainClass := Some("inox.semantics.Codegen"),
@@ -184,6 +190,8 @@ lazy val proofs = project
   )
 
 run / Keys.fork := true
+
+run / javaOptions ++= forkedJavaOptions
 
 Test / testOptions := Seq(Tests.Argument("-oDF"))
 
@@ -227,6 +235,13 @@ Compile / run / mainClass := Some("inox.Main")
 publishMavenStyle := true
 
 assembly / test := {} // Skip the test during assembly
+
+// The Java module descriptors of the dependencies, such as those of commons-text and commons-lang3,
+// are irrelevant in a fat jar
+assembly / assemblyMergeStrategy := {
+  case PathList("META-INF", "versions", _, "module-info.class") => MergeStrategy.discard
+  case path => (assembly / assemblyMergeStrategy).value(path)
+}
 
 publishTo := {
   val nexus = "https://oss.sonatype.org/"

@@ -69,7 +69,10 @@ jobs:
       id: reused-build
       if: steps.main-cache.outputs.cache-matched-key != ''
       continue-on-error: true
-      uses: actions/download-artifact@v7
+      uses: actions/download-artifact@v8
+      # Hides the deprecation warning that download-artifact makes Node.js print (actions/download-artifact#484)
+      env:
+        NODE_OPTIONS: --no-deprecation
       with:
         name: lean-build-semantics
         run-id: ${{ steps.previous.outputs.run-id }}
@@ -151,7 +154,10 @@ jobs:
       id: reused-build
       if: steps.main-cache.outputs.cache-matched-key != ''
       continue-on-error: true
-      uses: actions/download-artifact@v7
+      uses: actions/download-artifact@v8
+      # Hides the deprecation warning that download-artifact makes Node.js print (actions/download-artifact#484)
+      env:
+        NODE_OPTIONS: --no-deprecation
       with:
         name: lean-build-proofs
         run-id: ${{ steps.previous.outputs.run-id }}

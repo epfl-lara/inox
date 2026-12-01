@@ -105,7 +105,10 @@ jobs:
     # commit, which the coverage comment compares the next pull requests with.
     - name: Download the durations and the coverage of the reused build
       if: steps.previous.outputs.run-id != ''
-      uses: actions/download-artifact@v7
+      uses: actions/download-artifact@v8
+      # Hides the deprecation warning that download-artifact makes Node.js print (actions/download-artifact#484)
+      env:
+        NODE_OPTIONS: --no-deprecation
       with:
         run-id: ${{ steps.previous.outputs.run-id }}
         github-token: ${{ github.token }}

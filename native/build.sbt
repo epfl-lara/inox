@@ -11,7 +11,7 @@
 import scala.scalanative.build._
 
 name := "inox-native"
-scalaVersion := "3.10.0"
+scalaVersion := "3.10.1"
 enablePlugins(ScalaNativePlugin)
 
 scalacOptions ++= Seq("-deprecation", "-feature")
@@ -54,7 +54,7 @@ Compile / sourceGenerators += Def.task {
   Seq(file)
 }.taskValue
 
-libraryDependencies += "org.scala-lang.modules" %%% "scala-parser-combinators" % "2.4.0"
+libraryDependencies += "org.scala-lang.modules" %%% "scala-parser-combinators" % "2.5.0"
 
 nativeConfig ~= {
   _.withMode(Mode.releaseFast)
