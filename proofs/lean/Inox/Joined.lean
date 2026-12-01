@@ -105,7 +105,7 @@ def wrapOk (D : List Data) (c s : Id) : Bool :=
 /-- The kind of the values of a type. -/
 def kindOfTy : Ty → LK
   | .IntegerType => .int
-  | .ADTType _ _ => .any
+  | .ADTType _ _ | .SetType _ | .MapType _ _ => .any
   | .RefinementType _ T _ => kindOfTy T
   | _ => .prim
 
@@ -4426,6 +4426,8 @@ theorem has_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : List C
   | _, _, .bv _, _ => .prim rfl
   | _, _, .tparam _ _, _ => .prim rfl
   | _, _, .fn, hf => by simp [isFnTy] at hf
+  | _, _, .set _, _ => .any _
+  | _, _, .map _ _ _, _ => .any _
   | _, _, .refine h, hf => by rw [kindOfTy]; exact has_of_typed h (by simpa [isFnTy] using hf)
 
 theorem instFields_eq (L : Link) (R : InputRead) (s : Id) (fs : List Param) :
