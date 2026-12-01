@@ -171,7 +171,7 @@ def lamVarB (D : List Data) (Γ : List (Id × Ty)) (e : Equation) : Bool :=
 which its dispatch function states, whose first parameter is the constant of the lambda, a
 variable of the query `Γ`, at the call `c` of the dispatch function to that constant, which
 evaluation goes through under the literals that `g` makes known. -/
-def Paths.lamEq (p : Paths) (D : List Data) (Γ : List (Id × Ty)) (J : List (SmtTerm × SmtTerm))
+def Paths.lamEq0 (p : Paths) (D : List Data) (Γ : List (Id × Ty)) (J : List (SmtTerm × SmtTerm))
     (Ls : List Equation) : SmtTerm → Bool
   | .imp g (.eq lhs rhs) =>
     decide (__smtx_typeof g = .Bool) && reachedBy p.eqs p.base J (p.under g) lhs &&
@@ -181,6 +181,14 @@ def Paths.lamEq (p : Paths) (D : List Data) (Γ : List (Id × Ty)) (J : List (Sm
         | (l, T) :: _, u :: _ => decide (u = .UConst l T)
         | _, _ => false
   | _ => false
+
+/-- `Paths.lamEq0`, or the same instance that also only holds unless the application fails:
+`(=> g (=> h (= c rhs)))`, as Inox states it where bodies may fail. -/
+def Paths.lamEq (p : Paths) (D : List Data) (Γ : List (Id × Ty)) (J : List (SmtTerm × SmtTerm))
+    (Ls : List Equation) (φ : SmtTerm) : Bool :=
+  p.lamEq0 D Γ J Ls φ || match φ with
+    | .imp g (.imp h ψ) => decide (__smtx_typeof h = .Bool) && p.lamEq0 D Γ J Ls (.imp g ψ)
+    | _ => false
 
 /-- The guard and the call of a guarded equality. -/
 def candOf : SmtTerm → Option (SmtTerm × SmtTerm)
@@ -1467,12 +1475,12 @@ def LamBody (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig
 
 /-- An instance of an equation of the applications of a lambda at a call that gives a value
 holds. -/
-theorem lamEq_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
+theorem lamEq0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
     {Ls : List Equation} (hL : ∀ e ∈ Ls, LamBody G O P D S Γ env e) {φ : SmtTerm}
-    (h : p.lamEq D Γ J Ls φ = true) : __smtx_model_eval M φ = SmtValue.Boolean true := by
-  unfold Paths.lamEq at h
+    (h : p.lamEq0 D Γ J Ls φ = true) : __smtx_model_eval M φ = SmtValue.Boolean true := by
+  unfold Paths.lamEq0 at h
   split at h
   · next g lhs rhs =>
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at h
@@ -1570,6 +1578,48 @@ theorem lamEq_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pr
           rfl
   · simp at h
 
+
+/-- `(=> g ψ)` gives `(=> g (=> h ψ))` for a Boolean `h`, where `ψ` is an equation. -/
+theorem eval_imp_guard (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {g h x y : SmtTerm}
+    (hg : __smtx_typeof g = .Bool) (hh : __smtx_typeof h = .Bool)
+    (h0 : __smtx_model_eval M (.imp g (.eq x y)) = .Boolean true) :
+    __smtx_model_eval M (.imp g (.imp h (.eq x y))) = .Boolean true := by
+  change __smtx_model_eval_imp (__smtx_model_eval M g)
+    (__smtx_model_eval M (.eq x y)) = _ at h0
+  show __smtx_model_eval_imp (__smtx_model_eval M g)
+    (__smtx_model_eval_imp (__smtx_model_eval M h) (__smtx_model_eval M (.eq x y))) = _
+  obtain ⟨bg, hbg⟩ := eval_bool hty hw hg
+  obtain ⟨bk, hbk⟩ := eval_bool hty hw hh
+  obtain ⟨be, hbe⟩ : ∃ b, __smtx_model_eval M (.eq x y) = .Boolean b := by
+    show ∃ b, __smtx_model_eval_eq _ _ = _
+    unfold __smtx_model_eval_eq
+    split <;> exact ⟨_, rfl⟩
+  rw [hbg, hbe] at h0
+  rw [hbg, hbk, hbe]
+  cases bg <;> cases bk <;> cases be <;> first | rfl | exact h0
+
+/-- An instance of an equation of the applications of a lambda at a call that gives a value
+holds, guarded or not by whether the application fails. -/
+theorem lamEq_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
+    {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
+    (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
+    {Ls : List Equation} (hL : ∀ e ∈ Ls, LamBody G O P D S Γ env e) {φ : SmtTerm}
+    (h : p.lamEq D Γ J Ls φ = true) : __smtx_model_eval M φ = SmtValue.Boolean true := by
+  unfold Paths.lamEq at h
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · exact lamEq0_sound hO hty hS hP hE hM hJ hL h
+  · split at h
+    · next g k ψ =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      have h0 := lamEq0_sound hO hty hS hP hE hM hJ hL h.2
+      unfold Paths.lamEq0 at h
+      split at h
+      · next g' lhs rhs heq =>
+        cases heq
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        exact eval_imp_guard hty hM.wf h.2.1.1 h.1 h0
+      · simp at h
+    · simp at h
 /-- The values of the applications of a function of failures to a lambda: where they are, they
 say whether the body of the equation of the lambda gets no value. -/
 def FailOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
