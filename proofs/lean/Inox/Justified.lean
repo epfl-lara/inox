@@ -40,17 +40,28 @@ def CxOk (r : TermSteps) (M : SmtModel) : Prop :=
     __smtx_model_eval M (__eo_to_smt ψ) = SmtValue.Boolean true →
     __smtx_model_eval M (__eo_to_smt q) = SmtValue.Boolean true
 
-/-- `t` is an instance `φ` of the quantifier `q` of a counterexample, or `(=> g φ)`, where `ψ`,
-the instance of `q` at the counterexample, or `(=> g ψ)`, follows from the clauses `A`. -/
+/-- `t` follows from the clauses `A`, or `(=> g φ)` where `φ` follows from them and the literals
+of `g`; or `t` is an instance `φ` of the quantifier `q` of a counterexample, or `(=> g φ)`, where
+`ψ`, the instance of `q` at the counterexample, or `(=> g ψ)`, follows from the clauses `A`, `ψ`
+or `(= (=> true ψ) true)` from them and the literals of `g`. -/
 def cxCoveredBy (r : TermSteps) (A : List Term) (t : Term) : Bool :=
   decide (__smtx_typeof (__eo_to_smt t) = SmtType.Bool) &&
+    (entailedBy [] (A.map __eo_to_smt) [] (__eo_to_smt t) ||
+    (match t with
+      | .Apply (.Apply (.UOp .imp) g) φ =>
+        entailedBy [] (A.map __eo_to_smt) (lits (__eo_to_smt g) true) (__eo_to_smt φ)
+      | _ => false) ||
     r.skolems.any fun (_, _, q, ψ) =>
       (Instantiate.instanceOf q t && entailedBy [] (A.map __eo_to_smt) [] (__eo_to_smt ψ)) ||
         match t with
         | .Apply (.Apply (.UOp .imp) g) φ =>
           Instantiate.instanceOf q φ &&
-            entailedBy [] (A.map __eo_to_smt) [] (__eo_to_smt (mkImp g ψ))
-        | _ => false
+            (entailedBy [] (A.map __eo_to_smt) [] (__eo_to_smt (mkImp g ψ)) ||
+              entailedBy [] (A.map __eo_to_smt) (lits (__eo_to_smt g) true) (__eo_to_smt ψ) ||
+              entailedBy [] (A.map __eo_to_smt) (lits (__eo_to_smt g) true)
+                (__eo_to_smt (.Apply (.Apply (.UOp .eq) (mkImp (.Boolean true) ψ))
+                  (.Boolean true))))
+        | _ => false)
 
 theorem imp_false_left {y : SmtValue} (hy : ∃ b, y = SmtValue.Boolean b) :
     __smtx_model_eval_imp (SmtValue.Boolean false) y = SmtValue.Boolean true := by
@@ -68,27 +79,60 @@ theorem cxCoveredBy_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hw
     (hA : ∀ a ∈ A, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) {t : Term}
     (h : cxCoveredBy r A t = true) :
     __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
-  simp only [cxCoveredBy, Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at h
-  obtain ⟨htb, ⟨c, k, q, ψ⟩, hmem, h⟩ := h
+  simp only [cxCoveredBy, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨htb, h⟩ := h
   have hgood : Good [] M := fun _ he => absurd he List.not_mem_nil
   have hK : KSound M [] := fun _ hp => absurd hp List.not_mem_nil
   have hC : ∀ x ∈ A.map __eo_to_smt, __smtx_model_eval M x = SmtValue.Boolean true := by
     intro x hx
     obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hx
     exact hA a ha
+  simp only [Bool.or_eq_true] at h
+  rcases h with (he | h) | h
+  · exact entailedBy_sound hty hgood hwf hC hK he
+  · split at h
+    · next g φ =>
+      obtain ⟨hgb, hφb⟩ := typeof_imp_bool (x := __eo_to_smt g) (y := __eo_to_smt φ) htb
+      show __smtx_model_eval_imp _ _ = _
+      obtain ⟨b, hb⟩ := eval_bool hty hwf hgb
+      cases b
+      · rw [hb]
+        exact imp_false_left (eval_bool hty hwf hφb)
+      · rw [entailedBy_sound hty hgood hwf hC (lits_sound _ true hb) h]
+        exact imp_true_right (eval_bool hty hwf hgb)
+    · exact absurd h (by simp)
+  rw [List.any_eq_true] at h
+  obtain ⟨⟨c, k, q, ψ⟩, hmem, h⟩ := h
   have hq := hcx c k q ψ hmem
   simp only [Bool.or_eq_true, Bool.and_eq_true] at h
   rcases h with ⟨hi, he⟩ | h
   · exact Instantiate.instanceOf_sound hwf hi (hq (entailedBy_sound hty hgood hwf hC hK he))
   · split at h
     · next g φ =>
-      simp only [Bool.and_eq_true] at h
+      simp only [Bool.and_eq_true, Bool.or_eq_true] at h
       obtain ⟨hi, he⟩ := h
-      have himp := entailedBy_sound hty hgood hwf hC hK he
-      rw [eo_to_smt_mkImp] at himp
       obtain ⟨hgb, hφb⟩ := typeof_imp_bool (x := __eo_to_smt g) (y := __eo_to_smt φ) htb
+      have hor : __smtx_model_eval M (__eo_to_smt g) = SmtValue.Boolean false ∨
+          __smtx_model_eval M (__eo_to_smt ψ) = SmtValue.Boolean true := by
+        rcases he with (he | he) | he
+        · have himp := entailedBy_sound hty hgood hwf hC hK he
+          rw [eo_to_smt_mkImp] at himp
+          exact imp_true himp
+        all_goals
+          obtain ⟨b, hb⟩ := eval_bool hty hwf hgb
+          cases b
+          · exact .inl hb
+          refine .inr ?_
+          have he' := entailedBy_sound hty hgood hwf hC (lits_sound _ true hb) he
+        · exact he'
+        · have he'' : __smtx_model_eval M (SmtTerm.eq (SmtTerm.imp (SmtTerm.Boolean true)
+              (__eo_to_smt ψ)) (SmtTerm.Boolean true)) = SmtValue.Boolean true := he'
+          have himp := eval_eq_bool he'' (v := true) rfl
+          rcases imp_true himp with h0 | h0
+          · simp [__smtx_model_eval] at h0
+          · exact h0
       show __smtx_model_eval_imp _ _ = _
-      rcases imp_true himp with hg | hψ
+      rcases hor with hg | hψ
       · rw [hg]
         exact imp_false_left (eval_bool hty hwf hφb)
       · rw [show __smtx_model_eval M (__eo_to_smt φ) = SmtValue.Boolean true from
