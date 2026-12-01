@@ -90,6 +90,8 @@ inductive Frag : Expr → Prop where
   | setUnion {a b} : Frag a → Frag b → Frag (.SetUnion a b)
   | setInter {a b} : Frag a → Frag b → Frag (.SetIntersection a b)
   | setDiff {a b} : Frag a → Frag b → Frag (.SetDifference a b)
+  | mapApply {m k} : Frag m → Frag k → Frag (.MapApply m k)
+  | mapUpdated {m k w} : Frag m → Frag k → Frag w → Frag (.MapUpdated m k w)
 
 /-- Every function of the program has a body in the fragment. -/
 def ProgFrag : Program → Prop
@@ -202,6 +204,11 @@ theorem frag_mono
     intro env; rw [eval, eval]; le_step (iha env); le_step (le_set (ihs env)); exact Le.refl _
   | subsetOf _ _ iha ihb | setUnion _ _ iha ihb | setInter _ _ iha ihb | setDiff _ _ iha ihb =>
     intro env; rw [eval, eval]; le_step (le_set (iha env)); le_step (le_set (ihb env))
+    exact Le.refl _
+  | mapApply _ _ ihm ihk =>
+    intro env; rw [eval, eval]; le_step (ihm env); le_step (ihk env); exact Le.refl _
+  | mapUpdated _ _ _ ihm ihk ihw =>
+    intro env; rw [eval, eval]; le_step (ihm env); le_step (ihk env); le_step (ihw env)
     exact Le.refl _
   | _ => intro env; rw [eval, eval]; exact Le.refl _
 

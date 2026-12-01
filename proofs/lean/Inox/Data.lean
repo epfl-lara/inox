@@ -1610,6 +1610,114 @@ theorem value_eq_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Progra
   value_eq_k hD hO P hPD (sizeOf a + sizeOf b + 1) a b T (by omega) (by omega) ha hb
 
 open Classical in
+/-- The value of a key in a map of a type: its first entry of the key, else the default. -/
+theorem map_get_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
+    (hPD : ProgData D P) {xs : List MapEntry} {d k : Value} {A B : Ty}
+    (hxs : ∀ e ∈ xs, HasV D (entKey e) A ∧ HasV D (entVal e) B) (hd : HasV D d B)
+    (hk : HasV D k A) :
+    O.map_get P xs k d = .Ok (getE D d k xs) ∧ HasV D (getE D d k xs) B := by
+  refine ⟨map_get_of hO P d k xs fun e he => value_eq_hasV hD hO P hPD (hxs e he).1 hk, ?_⟩
+  rcases getE_mem D d k xs with h | ⟨e, he, h⟩
+  · rw [h]; exact hd
+  · rw [h]; exact (hxs e he).2
+
+/-- The selection of a key in the map of a value of a type of maps. -/
+theorem trV_select {D : List Data} (hD : DataOk D) {A B : Ty} {xs : List MapEntry} {d : Value}
+    (hkA : KeyInf D A) (hd : HasV D d B)
+    (hxs : ∀ e ∈ xs, HasV D (entKey e) A ∧ HasV D (entVal e) B) (k : Value) :
+    __smtx_model_eval_select (trV D (.MapV A B xs d)) (trV D k) = trV D (getE D d k xs) := by
+  rw [trV_getE]
+  simp only [trV]
+  exact select_eq default _ _ (default_canonical hD default hkA hd) _
+    (entries_canonical hD default hxs) _
+
+open Classical in
+/-- The removal of the first entry of a key from the entries of a map of a type. -/
+theorem map_remove_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
+    (hPD : ProgData D P) {k : Value} {A B : Ty} (hk : HasV D k A) :
+    ∀ {xs ys : List MapEntry}, (∀ e ∈ xs, HasV D (entKey e) A ∧ HasV D (entVal e) B) →
+      map_remove O P xs k = .Ok ys →
+      (∀ e ∈ ys, HasV D (entKey e) A ∧ HasV D (entVal e) B) ∧
+        ∀ (dd x : SmtValue), x ≠ trV D k → lookupE dd x (trEs D ys) = lookupE dd x (trEs D xs)
+  | [], ys, _, h => by
+    simp only [map_remove] at h; cases h
+    exact ⟨(fun _ h => nomatch h), fun _ _ _ => rfl⟩
+  | .MapEntry a b :: xs, ys, hxs, h => by
+    have ha : HasV D a A := (hxs _ (.head _)).1
+    simp only [map_remove] at h
+    rw [value_eq_hasV hD hO P hPD ha hk] at h
+    dsimp only at h
+    by_cases hak : trV D a = trV D k
+    · rw [dite_eq_left_of_eq_true (by simp [hak])] at h
+      cases h
+      refine ⟨fun e he => hxs e (.tail _ he), fun dd x hx => ?_⟩
+      simp only [trEs, lookupE]
+      rw [if_neg (by rw [hak]; exact Ne.symm hx)]
+    · rw [dite_eq_right_of_eq_false (by simp [hak])] at h
+      cases hr : map_remove O P xs k with
+      | Ok zs =>
+        rw [hr] at h
+        simp only [Result.Ok.injEq] at h
+        subst h
+        obtain ⟨h1, h2⟩ := map_remove_hasV hD hO P hPD hk (fun e he => hxs e (.tail _ he)) hr
+        refine ⟨fun e he => ?_, fun dd x hx => ?_⟩
+        · rcases List.mem_cons.mp he with rfl | he
+          · exact hxs _ (.head _)
+          · exact h1 e he
+        · simp only [trEs, lookupE]
+          rw [h2 dd x hx]
+      | Stuck => rw [hr] at h; cases h
+      | OutOfFuel => rw [hr] at h; cases h
+
+open Classical in
+/-- The update of a key in the entries of a map of a type. -/
+theorem map_put_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
+    (hPD : ProgData D P) {xs ys : List MapEntry} {k v : Value} {A B : Ty}
+    (hxs : ∀ e ∈ xs, HasV D (entKey e) A ∧ HasV D (entVal e) B) (hk : HasV D k A)
+    (hv : HasV D v B) (h : map_put O P xs k v = .Ok ys) :
+    (∀ e ∈ ys, HasV D (entKey e) A ∧ HasV D (entVal e) B) ∧
+      ∀ (dd x : SmtValue),
+        lookupE dd x (trEs D ys) = lookupE dd x ((trV D k, trV D v) :: trEs D xs) := by
+  simp only [map_put] at h
+  cases hr : map_remove O P xs k with
+  | Ok zs =>
+    rw [hr] at h
+    simp only [Result.Ok.injEq] at h
+    subst h
+    obtain ⟨h1, h2⟩ := map_remove_hasV hD hO P hPD hk hxs hr
+    refine ⟨fun e he => ?_, fun dd x => ?_⟩
+    · rcases List.mem_cons.mp he with rfl | he
+      · exact ⟨hk, hv⟩
+      · exact h1 e he
+    · simp only [trEs, lookupE]
+      split
+      · rfl
+      · rename_i hx
+        rw [h2 dd x fun h => hx h.symm]
+  | Stuck => rw [hr] at h; cases h
+  | OutOfFuel => rw [hr] at h; cases h
+
+/-- The store of a key in the map of a value of a type of maps. -/
+theorem trV_store {D : List Data} (hD : DataOk D) {A B : Ty} {xs ys : List MapEntry}
+    {d k v : Value} (hkA : KeyInf D A) (hd : HasV D d B)
+    (hxs : ∀ e ∈ xs, HasV D (entKey e) A ∧ HasV D (entVal e) B)
+    (hys : ∀ e ∈ ys, HasV D (entKey e) A ∧ HasV D (entVal e) B) (hk : HasV D k A)
+    (hv : HasV D v B)
+    (hl : ∀ (dd x : SmtValue),
+      lookupE dd x (trEs D ys) = lookupE dd x ((trV D k, trV D v) :: trEs D xs)) :
+    __smtx_model_eval_store (trV D (.MapV A B xs d)) (trV D k) (trV D v) =
+      trV D (.MapV A B ys d) := by
+  simp only [trV]
+  rw [store_eq]
+  have hkv := entries_canonical hD default (es := .MapEntry k v :: xs) fun e he => by
+    rcases List.mem_cons.mp he with rfl | he
+    · exact ⟨hk, hv⟩
+    · exact hxs e he
+  congr 1
+  exact mapOf_ext default _ _ (default_canonical hD default hkA hd) hkv
+    (entries_canonical hD default hys) fun x => (hl _ x).symm
+
+open Classical in
 /-- A value is found in a list of values of its type when its SMT value is among theirs. -/
 theorem set_contains_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
     (hPD : ProgData D P)

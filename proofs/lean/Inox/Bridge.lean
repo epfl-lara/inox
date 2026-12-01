@@ -267,6 +267,10 @@ inductive HasTy (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr →
       HasTy D S Γ (.SetIntersection s u) (.SetType A)
   | setDiff {s u : Expr} {A : Ty} : HasTy D S Γ s (.SetType A) → HasTy D S Γ u (.SetType A) →
       HasTy D S Γ (.SetDifference s u) (.SetType A)
+  | mapApply {m k : Expr} {A B : Ty} : HasTy D S Γ m (.MapType A B) → HasTy D S Γ k A →
+      HasTy D S Γ (.MapApply m k) B
+  | mapUpdated {m k w : Expr} {A B : Ty} : HasTy D S Γ m (.MapType A B) → HasTy D S Γ k A →
+      HasTy D S Γ w B → HasTy D S Γ (.MapUpdated m k w) (.MapType A B)
 
 theorem HasTy.fragTy {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : HasTy D S Γ e T) : FragTy D T := by
@@ -289,6 +293,8 @@ theorem HasTy.fragTy {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e :
   | setEmpty hA => exact hA
   | setOne _ ih => exact ih
   | setAdd _ _ ih _ | setUnion _ _ ih _ | setInter _ _ ih _ | setDiff _ _ ih _ => exact ih
+  | mapApply _ _ ih _ => exact ih.2.1
+  | mapUpdated _ _ _ ih _ _ => exact ih
   | _ => trivial
 
 /-- The body of `s` in `P` is `body`, and the graph `G` doesn't answer its calls. -/
@@ -355,6 +361,41 @@ def orT : List SmtTerm → SmtTerm
   | [] => .Boolean false
   | t :: ts => .or t (orT ts)
 
+/-- The type of the values of a type of maps. -/
+def _root_.Inox.Semantics.Ty.valTy : Ty → Ty
+  | .MapType _ B => B
+  | _ => .UnitType
+
+/-- The type of the expression `e` of the fragment, when it is of a type of maps: the type of
+the values of `MapApply` chooses the operators of its term as that of the other expressions. -/
+def mapTyE (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Ty
+  | .Variable x => (Γ.lookup x).getD .UnitType
+  | .IfExpr _ a _ => mapTyE D S Γ a
+  | .FunctionInvocation f _ _ =>
+    match findSig S f with
+    | some s => s.ret
+    | none => .UnitType
+  | .Assume _ b => mapTyE D S Γ b
+  | .ADTSelector _ x =>
+    match findSel D x with
+    | some (_, _, _, T) => T
+    | none => .UnitType
+  | .MapApply m _ => (mapTyE D S Γ m).valTy
+  | .MapUpdated m _ _ => mapTyE D S Γ m
+  | _ => .UnitType
+
+theorem mapTyE_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+    (h : HasTy D S Γ e T) : ∀ {A B : Ty}, T = .MapType A B → mapTyE D S Γ e = T := by
+  induction h with
+  | var hx _ => intro _ _ _; simp only [mapTyE, hx, Option.getD_some]
+  | ite _ _ _ _ iha _ => intro _ _ h; simpa only [mapTyE] using iha h
+  | invoke hs _ _ _ => intro _ _ _; simp only [mapTyE, hs]
+  | assume _ _ _ ihb => intro _ _ h; simpa only [mapTyE] using ihb h
+  | sel hx _ _ => intro _ _ _; simp only [mapTyE, hx]
+  | mapApply _ _ ihm _ => intro _ _ _; simp only [mapTyE, ihm rfl, Ty.valTy]
+  | mapUpdated _ _ _ ihm _ _ => intro _ _ _; simpa only [mapTyE] using ihm rfl
+  | _ => intro _ _ h; cases h
+
 /-- Whether a type is of bit-vectors. -/
 def _root_.Inox.Semantics.Ty.isBv : Ty → Bool
   | .BVType _ _ => true
@@ -379,6 +420,7 @@ def isBv (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
     | some s => s.ret.isBv
     | none => false
   | .Assume _ b => isBv D S Γ b
+  | .MapApply m _ => (mapTyE D S Γ m).valTy.isBv
   | .ADTSelector _ x =>
     match findSel D x with
     | some (_, _, _, T) => T.isBv
@@ -392,6 +434,7 @@ theorem isBv_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | ite _ _ _ _ iha _ => simpa only [isBv] using iha
   | invoke hs _ _ _ => simp only [isBv, hs]
   | assume _ _ _ ihb => simpa only [isBv] using ihb
+  | mapApply hm _ _ _ => simp only [isBv, mapTyE_eq hm rfl, Ty.valTy]
   | sel hx _ _ => simp only [isBv, hx]
   | plus _ _ iha _ | minus _ _ iha _ | times _ _ iha _ | div _ _ iha _ | rem _ _ iha _
     | mod _ _ iha _
@@ -426,6 +469,7 @@ def isSigned (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bo
     | some s => s.ret.isSigned
     | none => false
   | .Assume _ b => isSigned D S Γ b
+  | .MapApply m _ => (mapTyE D S Γ m).valTy.isSigned
   | .ADTSelector _ x =>
     match findSel D x with
     | some (_, _, _, T) => T.isSigned
@@ -439,6 +483,7 @@ theorem isSigned_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | ite _ _ _ _ iha _ => simpa only [isSigned] using iha
   | invoke hs _ _ _ => simp only [isSigned, hs]
   | assume _ _ _ ihb => simpa only [isSigned] using ihb
+  | mapApply hm _ _ _ => simp only [isSigned, mapTyE_eq hm rfl, Ty.valTy]
   | sel hx _ _ => simp only [isSigned, hx]
   | @bvLit s _ _ _ _ _ => cases s <;> rfl
   | plus _ _ iha _ | minus _ _ iha _ | times _ _ iha _ | div _ _ iha _ | rem _ _ iha _
@@ -477,6 +522,7 @@ def width (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Int
     | some s => s.ret.width
     | none => 0
   | .Assume _ b => width D S Γ b
+  | .MapApply m _ => (mapTyE D S Γ m).valTy.width
   | .ADTSelector _ x =>
     match findSel D x with
     | some (_, _, _, T) => T.width
@@ -490,6 +536,7 @@ theorem width_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | ite _ _ _ _ iha _ => simpa only [width] using iha
   | invoke hs _ _ _ => simp only [width, hs]
   | assume _ _ _ ihb => simpa only [width] using ihb
+  | mapApply hm _ _ _ => simp only [width, mapTyE_eq hm rfl, Ty.valTy]
   | sel hx _ _ => simp only [width, hx]
   | plus _ _ iha _ | minus _ _ iha _ | times _ _ iha _ | div _ _ iha _ | rem _ _ iha _
     | mod _ _ iha _
@@ -523,6 +570,7 @@ def isReal (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
     | some s => s.ret.isReal
     | none => false
   | .Assume _ b => isReal D S Γ b
+  | .MapApply m _ => (mapTyE D S Γ m).valTy.isReal
   | .ADTSelector _ x =>
     match findSel D x with
     | some (_, _, _, T) => T.isReal
@@ -536,6 +584,7 @@ theorem isReal_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | ite _ _ _ _ iha _ => simpa only [isReal] using iha
   | invoke hs _ _ _ => simp only [isReal, hs]
   | assume _ _ _ ihb => simpa only [isReal] using ihb
+  | mapApply hm _ _ _ => simp only [isReal, mapTyE_eq hm rfl, Ty.valTy]
   | sel hx _ _ => simp only [isReal, hx]
   | plus _ _ iha _ | minus _ _ iha _ | times _ _ iha _ | div _ _ iha _ | rem _ _ iha _
     | uminus _ iha | bvPlus _ _ iha _ | bvMinus _ _ iha _ | bvTimes _ _ iha _
@@ -673,6 +722,8 @@ def tr (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → SmtTerm
   | .SetUnion s u => .set_union (tr D S Γ s) (tr D S Γ u)
   | .SetIntersection s u => .set_inter (tr D S Γ s) (tr D S Γ u)
   | .SetDifference s u => .set_minus (tr D S Γ s) (tr D S Γ u)
+  | .MapApply m k => .select (tr D S Γ m) (tr D S Γ k)
+  | .MapUpdated m k w => .store (tr D S Γ m) (tr D S Γ k) (tr D S Γ w)
   | .Forall ps b =>
     .not (exs (ptys D (paramPairs ps)) (.not (substSmt (boundSubst (ptys D (paramPairs ps)))
       (tr D S (paramPairs ps ++ Γ) b))))
@@ -906,6 +957,12 @@ theorem tr_typeof {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Ex
   | setUnion _ _ ihs ihu | setInter _ _ ihs ihu | setDiff _ _ ihs ihu =>
     simp only [trT] at ihs ihu
     simp [tr, __smtx_typeof, ihs, ihu, __smtx_typeof_sets_op_2, native_ite, native_Teq, trT]
+  | mapApply _ _ ihm ihk =>
+    simp only [trT] at ihm
+    simp [tr, __smtx_typeof, ihm, ihk, __smtx_typeof_select, native_ite, native_Teq]
+  | mapUpdated _ _ _ ihm ihk ihw =>
+    simp only [trT] at ihm
+    simp [tr, __smtx_typeof, ihm, ihk, ihw, __smtx_typeof_store, native_ite, native_Teq, trT]
   | @isCons a c d i fs hc _ ih =>
     obtain ⟨hd, hi⟩ := findCtor_spec hc
     rw [trT_data hS.data hd] at ih
@@ -2147,6 +2204,44 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     refine ⟨hasV_set_of hA fun z hz => hxs z (List.mem_filter.mp hz).1, fun M hw hc hV => ?_⟩
     simp only [tr, __smtx_model_eval, hsM M hw hc hV, huM M hw hc hV, set_with]
     exact trV_minus hS.data hxs hys
+  | @mapApply m k A B _ _ ihm ihk =>
+    intro env v hE he
+    rw [feval] at he
+    ok_split he
+    rename_i mv hm
+    ok_split he
+    rename_i x hx
+    obtain ⟨hmT, hmM⟩ := ihm env _ hE hm
+    obtain ⟨hxT, hxM⟩ := ihk env _ hE hx
+    obtain ⟨xs, d, rfl, _, _, hkA, hd, hxs⟩ := hasV_map hmT
+    dsimp only at he
+    obtain ⟨hget, hvT⟩ := map_get_hasV hS.data hO P hPD hxs hd hxT
+    rw [hget] at he
+    cases he
+    refine ⟨hvT, fun M hw hc hV => ?_⟩
+    simp only [tr, __smtx_model_eval, hmM M hw hc hV, hxM M hw hc hV]
+    exact trV_select hS.data hkA hd hxs x
+  | @mapUpdated m k w A B _ _ _ ihm ihk ihw =>
+    intro env v hE he
+    rw [feval] at he
+    ok_split he
+    rename_i mv hm
+    ok_split he
+    rename_i x hx
+    ok_split he
+    rename_i y hy
+    obtain ⟨hmT, hmM⟩ := ihm env _ hE hm
+    obtain ⟨hxT, hxM⟩ := ihk env _ hE hx
+    obtain ⟨hyT, hyM⟩ := ihw env _ hE hy
+    obtain ⟨xs, d, rfl, hA, hB, hkA, hd, hxs⟩ := hasV_map hmT
+    dsimp only at he
+    ok_split he
+    rename_i ys hys
+    cases he
+    obtain ⟨hysT, hl⟩ := map_put_hasV hS.data hO P hPD hxs hxT hyT hys
+    refine ⟨hasV_map_of hA hB hkA hd hysT, fun M hw hc hV => ?_⟩
+    simp only [tr, __smtx_model_eval, hmM M hw hc hV, hxM M hw hc hV, hyM M hw hc hV]
+    exact trV_store hS.data hkA hd hxs hysT hxT hyT hl
 
 /-- The bodies of the functions of `S` are typed, so their calls give values of their types, with
 any fuel. -/

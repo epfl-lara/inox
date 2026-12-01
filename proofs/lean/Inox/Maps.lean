@@ -211,4 +211,113 @@ theorem map_inv (uc : SmtUSortDom) {A B : SmtType} {m : SmtMap}
   · rw [hl, mapOf_leaf]
   · intro x; rw [hlook x, mapOf_lookup uc A _ hdc _ x hkc]
 
+/-! ## Infinite sorts
+
+A map of keys of a finite sort has, in a canonical map, the default of the sort of its values
+(`__smtx_map_default_canonical`). `infSort` recognizes sorts that are infinite in every model:
+the integers, the reals, the sets of these, and the datatypes each of whose declarations has a
+constructor with a field of integers or of reals. -/
+
+/-- A field of a sort that is infinite in every model. -/
+def infField : SmtType → Bool
+  | .Int | .Real => true
+  | _ => false
+
+/-- A constructor with a field of `infField`. -/
+def infCons : SmtDatatypeCons → Bool
+  | .unit => false
+  | .cons T c => infField T || infCons c
+
+/-- A datatype with a constructor of `infCons`. -/
+def infDt : SmtDatatype → Bool
+  | .null => false
+  | .sum c d => infCons c || infDt d
+
+/-- Each datatype named `s` among the declarations `dd` is of `infDt`. -/
+def infEntries (s : native_String) : SmtDatatypeDecl → Bool
+  | .nil => true
+  | .cons s' d dd => (!native_streq s s' || infDt d) && infEntries s dd
+
+/-- A sort that is infinite in every model. -/
+def infSort : SmtType → Bool
+  | .Int | .Real => true
+  | .Set T => infSort T
+  | .Datatype s dd => infEntries s dd
+  | _ => false
+
+theorem infField_bounded {uc : SmtUSortDom} {B : SmtDatatypeDecl} :
+    ∀ {T : SmtType}, infField T = true → __smtx_field_type_bounded uc false T B = false := by
+  intro T h
+  cases T <;> simp_all [infField, __smtx_field_type_bounded, __smtx_type_bounded]
+
+theorem infCons_bounded {uc : SmtUSortDom} {B : SmtDatatypeDecl} :
+    ∀ {c : SmtDatatypeCons}, infCons c = true → __smtx_datatype_cons_bounded uc false c B = false
+  | .unit, h => by simp [infCons] at h
+  | .cons T c, h => by
+    simp only [infCons, Bool.or_eq_true] at h
+    simp only [__smtx_datatype_cons_bounded, native_and]
+    rcases h with h | h
+    · simp [infField_bounded (uc := uc) (B := B) h]
+    · simp [infCons_bounded (uc := uc) (B := B) h]
+
+theorem infDt_bounded {uc : SmtUSortDom} {B : SmtDatatypeDecl} :
+    ∀ {d : SmtDatatype}, infDt d = true → __smtx_datatype_bounded uc false d B = false
+  | .null, h => by simp [infDt] at h
+  | .sum c .null, h => by
+    simp only [infDt, Bool.or_false] at h
+    simp only [__smtx_datatype_bounded]
+    exact infCons_bounded h
+  | .sum c (.sum c2 d2), h => by
+    simp only [infDt, Bool.or_eq_true] at h
+    simp only [__smtx_datatype_bounded, native_and, native_not, Bool.not_false, Bool.true_and]
+    rcases h with h | h
+    · simp [infCons_bounded (uc := uc) (B := B) h]
+    · have : infDt (.sum c2 d2) = true := by simp [infDt, h]
+      simp [infDt_bounded (uc := uc) (B := B) this]
+
+theorem infEntries_step {uc : SmtUSortDom} {s : native_String} :
+    ∀ (dds B : SmtDatatypeDecl), infEntries s dds = true → __smtx_dd_has_dt s B = false →
+      __smtx_dd_has_dt s (__smtx_datatype_decl_bounded_step uc false dds B) = false
+  | .nil, B, _, hB => by simpa [__smtx_datatype_decl_bounded_step] using hB
+  | .cons sF dF ddR, B, h, hB => by
+    simp only [infEntries, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
+    simp only [__smtx_datatype_decl_bounded_step]
+    by_cases hCond : (native_and (native_not (__smtx_dd_has_dt sF B))
+        (__smtx_datatype_bounded uc false dF B)) = true
+    · rw [native_ite, if_pos hCond]
+      apply infEntries_step ddR _ h.2
+      have hs : native_streq s sF = false := by
+        rcases h.1 with h1 | h1
+        · exact h1
+        · simp [native_and, infDt_bounded (uc := uc) (B := B) h1] at hCond
+      simp [__smtx_dd_has_dt, native_or, hs, hB]
+    · rw [native_ite, if_neg hCond]
+      exact infEntries_step ddR B h.2 hB
+
+theorem infEntries_decl {uc : SmtUSortDom} {s : native_String} {dd : SmtDatatypeDecl}
+    (h : infEntries s dd = true) :
+    ∀ (ddC B : SmtDatatypeDecl), __smtx_dd_has_dt s B = false →
+      __smtx_dd_has_dt s (__smtx_datatype_decl_bounded uc false ddC dd B) = false
+  | .nil, B, hB => by simpa [__smtx_datatype_decl_bounded] using hB
+  | .cons _ _ ddC, B, hB => by
+    simp only [__smtx_datatype_decl_bounded]
+    exact infEntries_decl h ddC _ (infEntries_step dd B h hB)
+
+/-- A sort of `infSort` is infinite in every model. -/
+theorem infSort_finite : ∀ {T : SmtType}, infSort T = true →
+    ∀ uc, __smtx_is_finite_type uc T = false
+  | .Int, _, uc => by simp [__smtx_is_finite_type, __smtx_type_bounded]
+  | .Real, _, uc => by simp [__smtx_is_finite_type, __smtx_type_bounded]
+  | .Set T, h, uc => by
+    have := infSort_finite (T := T) (by simpa [infSort] using h) uc
+    simp only [__smtx_is_finite_type] at this
+    simp [__smtx_is_finite_type, __smtx_type_bounded, native_and, native_not, this]
+  | .Datatype s dd, h, uc => by
+    simp only [infSort] at h
+    simp only [__smtx_is_finite_type, __smtx_type_bounded]
+    exact infEntries_decl h dd .nil (by simp [__smtx_dd_has_dt])
+  | .None, h, _ | .Bool, h, _ | .RegLan, h, _ | .BitVec _, h, _ | .Map _ _, h, _
+  | .Seq _, h, _ | .Char, h, _ | .TypeRef _, h, _ | .USort _, h, _ | .FunType _ _, h, _
+  | .DtcAppType _ _, h, _ => by simp [infSort] at h
+
 end Inox.Bridge
