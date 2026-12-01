@@ -2210,6 +2210,19 @@ trait UnrollingSolver extends AbstractUnrollingSolver { self =>
         () => templates.definedFunctions.map { id =>
           val fd = targetProgram.symbols.getFunction(id)
           (fd.typed(using targetProgram.symbols).applied(fd.params.map(_.toVariable)), fd.fullBody)
+        },
+        // the variables of the session that stand for the uninterpreted functions, which are of
+        // Inox trees here, as the program's are
+        () => templates.model.uninterpretedFunctions.toSeq.collect { case ((id, tps), (_, fT: t.Variable)) =>
+          certificates.Ref.Uninterpreted(id, tps.map(decode(_)).asInstanceOf[Seq[inox.trees.Type]]) ->
+            certificates.Ref.Variable(fT.asInstanceOf[inox.trees.Variable])
+        },
+        // the invariants of the sorts in the session's program, whose sorts are those of the input
+        () => targetProgram.symbols.sorts.values.toSeq.flatMap(s => s.invariant(using targetProgram.symbols).map(s.id -> _.id)),
+        // the type of a field of a constructor at type arguments in the session's program
+        (c, tps, i) => targetProgram.symbols.lookupConstructor(c).filter(_.fields.size > i).map { cons =>
+          given targetProgram.symbols.type = targetProgram.symbols
+          cons.typed(tps.asInstanceOf[Seq[targetProgram.trees.Type]]).fields(i).getType.asInstanceOf[inox.trees.Type]
         })
     }
 

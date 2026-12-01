@@ -265,7 +265,10 @@ def same : List String := ["not", "and", "or", "=>", "xor", "=", "distinct", "<"
   "bvult", "bvule", "bvugt", "bvuge", "bvslt", "bvsle", "bvsgt", "bvsge",
   "+", "-", "*", "div", "mod", "abs", "bvadd", "bvsub", "bvmul", "bvudiv", "bvsdiv",
   "bvurem", "bvsrem", "bvsmod", "bvneg", "bvnot", "bvand", "bvor", "bvxor", "bvshl", "bvashr", "bvlshr",
-  "store", "/", "bv2nat", "ite", "select"]
+  "store", "/", "bv2nat", "ite", "select",
+  "fp.lt", "fp.leq", "fp.gt", "fp.geq", "fp.eq", "fp.isNaN", "fp.isZero", "fp.isInfinite", "fp.isNormal",
+  "fp.isSubnormal", "fp.isNegative", "fp.isPositive", "fp.neg", "fp.abs", "fp.add", "fp.sub", "fp.mul", "fp.div",
+  "fp.sqrt", "fp.rem", "fp.fma", "fp.roundToIntegral", "fp.min", "fp.max"]
 def setOperations : List (String × String) := [("member", "set.member"), ("subset", "set.subset"),
   ("union", "set.union"), ("intersection", "set.inter"), ("setminus", "set.minus")]
 

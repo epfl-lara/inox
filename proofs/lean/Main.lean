@@ -7,21 +7,25 @@ input with `get-proof` commands, and has Logos check their proofs. With `--rules
 rules only. With `--terms`, it also checks the rules on the terms that Logos reads
 (`Inox/RuleSteps.lean`): each rule that introduces a fresh symbol does, and every assumption of the
 proof is a clause of a rule. With `--remaining`, it checks them on terms too and prints the facts
-that neither an unfolding nor an instance covers, and the definitions of local symbols left out. It
-exits with 1 unless it accepts every certificate.
+that neither an unfolding nor an instance covers, and the definitions of local symbols left out.
+It refuses a proof with trusted steps unless run with `--trusted`: the theorems then take what they
+conclude as a hypothesis (`TermSteps.TrustedHold`). It exits with 1 unless it accepts every
+certificate.
 -/
 
 open Inox
 open Logos (Sexp)
 
 def main (args : List String) : IO UInt32 := do
+  let trusted := args.contains "--trusted"
+  let args := args.filter (· != "--trusted")
   let (rulesOnly, terms, files) := match args with
     | "--rules" :: files => (true, false, files)
     | "--terms" :: files => (false, true, files)
     | "--remaining" :: files => (false, true, files)
     | files => (false, false, files)
   if files.isEmpty then
-    IO.eprintln "usage: inox-check [--rules | --terms | --remaining] <file>..."
+    IO.eprintln "usage: inox-check [--trusted] [--rules | --terms | --remaining] <file>..."
     return 2
   let mut failed := false
   let mut total := 0
@@ -32,7 +36,13 @@ def main (args : List String) : IO UInt32 := do
       total := total + 1
       let result : Check Checked := match parsed with
         | .error e => .error s!"the certificate doesn't parse: {e}"
-        | .ok certificate => if rulesOnly then check certificate else accept certificate
+        | .ok certificate =>
+          match (if rulesOnly then check certificate else accept certificate) with
+          | .ok c =>
+            if !trusted && !c.trusted.isEmpty then
+              .error s!"the proof has {c.trusted.length} trusted steps, which the checker trusts only with --trusted"
+            else .ok c
+          | .error e => .error e
       let result : Check (Checked × String) := match result with
         | .error e => .error e
         | .ok c =>
@@ -55,7 +65,8 @@ def main (args : List String) : IO UInt32 := do
             for d in r.instances.flatMap (·.1) do
               if !ctx.contains d then IO.println s!"  dropped definition: {repr d}"
         IO.println (s!"ok   {file} {n}: {c.asserts} asserts, {c.rules} rules, " ++
-          s!"{c.instances} instances, {c.templates} templates{onTerms}")
+          s!"{c.instances} instances, {c.templates} templates{onTerms}" ++
+          (if c.trusted.isEmpty then "" else s!", trusting {c.trusted.length} steps of the proof"))
       | .error why =>
         failed := true
         IO.println s!"FAIL {file} {n}: {why}"

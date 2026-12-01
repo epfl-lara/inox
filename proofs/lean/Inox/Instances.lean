@@ -841,10 +841,10 @@ templates. -/
 theorem no_good_model_of_instances (sound : LogosSound) (hty : LogosTyping)
     {certificate : Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
-    (hcheck : r.check = true) (hkeeps : r.keeps = true)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hkeeps : r.keeps = true)
     (hfacts : FactsHoldExcept (Good r.equations) r.covered (extend r.base r.fresh) r.facts) :
     ∀ M, Good r.equations M → ¬ Satisfies M r.base :=
-  no_good_model_of_accept sound hty (Good r.equations) hAccept hr hcheck
+  no_good_model_of_accept sound hty (Good r.equations) hAccept hr hcheck htrust
     (keepsConst_of_keeps hkeeps)
     (factsHold_of_except_sub (fun _ h _ hsub => holds_covered hty h hsub) (fun _ h => h) hfacts)
 
@@ -852,9 +852,9 @@ theorem no_good_model_of_instances (sound : LogosSound) (hty : LogosTyping)
 theorem no_good_model_of_covered (sound : LogosSound) (hty : LogosTyping)
     {certificate : Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
-    (hcheck : r.check = true) (hkeeps : r.keeps = true)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hkeeps : r.keeps = true)
     (hall : r.facts.all r.covered = true) :
     ∀ M, Good r.equations M → ¬ Satisfies M r.base :=
-  no_good_model_of_instances sound hty hAccept hr hcheck hkeeps (factsHoldExcept_of_all hall)
+  no_good_model_of_instances sound hty hAccept hr hcheck htrust hkeeps (factsHoldExcept_of_all hall)
 
 end Inox

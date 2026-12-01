@@ -352,11 +352,11 @@ before it), except the unfoldings of the equations, which `holds_unfold` proves.
 theorem no_good_model_of_unfold (sound : LogosSound) (hty : LogosTyping)
     {certificate : Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
-    (hcheck : r.check = true) (hkeeps : r.keeps = true)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hkeeps : r.keeps = true)
     (hfacts : FactsHoldExcept (Good r.equations) (unfoldB r.equations) (extend r.base r.fresh)
       r.facts) :
     ∀ M, Good r.equations M → ¬ Satisfies M r.base :=
-  no_good_model_of_accept sound hty (Good r.equations) hAccept hr hcheck
+  no_good_model_of_accept sound hty (Good r.equations) hAccept hr hcheck htrust
     (keepsConst_of_keeps hkeeps)
     (factsHold_of_except (fun _ h => holds_unfold hty h) hfacts)
 
@@ -364,9 +364,9 @@ theorem no_good_model_of_unfold (sound : LogosSound) (hty : LogosTyping)
 theorem no_good_model_of_unfoldings (sound : LogosSound) (hty : LogosTyping)
     {certificate : Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
-    (hcheck : r.check = true) (hkeeps : r.keeps = true)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hkeeps : r.keeps = true)
     (hall : r.facts.all (unfoldB r.equations) = true) :
     ∀ M, Good r.equations M → ¬ Satisfies M r.base :=
-  no_good_model_of_unfold sound hty hAccept hr hcheck hkeeps (factsHoldExcept_of_all hall)
+  no_good_model_of_unfold sound hty hAccept hr hcheck htrust hkeeps (factsHoldExcept_of_all hall)
 
 end Inox

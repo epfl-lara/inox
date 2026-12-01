@@ -3,7 +3,7 @@
 A `(get-proof)` after a `(check-sat)` that Inox answers `unsat` prints the
 certificate of that query on standard output:
 
-    (inox-certificate 6
+    (inox-certificate 7
     (script
     <the SMT-LIB script of the clauses that the unrolling solver checked>
     )
@@ -39,6 +39,11 @@ certificate of that query on standard output:
     (symbols
     (<symbol of the input> <kind> "<identifier, type or index>" ... [<sort>])
     ...))
+    (lowering
+    (names (<symbol of the input> <symbol of the script>) ...)
+    (interpretations (<uninterpreted function of the input> <variable of the script>) ...)
+    (dispatchers (<variable, uninterpreted function or selector of the input> <application of the script>) ...)
+    (invariants (<sort of the input> <invariant function of the script>) ...))
     (cpc
     <cvc5's proof that the script has no model>
     ))
@@ -171,6 +176,23 @@ records them where it creates the symbols, so that the checker reads what a
 symbol stands for rather than finds it from the shapes of the clauses. The
 checker doesn't rely on them: under them, each clause must hold for the source.
 
+The lowering is a witness of how the names of the input become those of the
+script: it pairs each symbol of the input with the symbols of the script that
+stand for the same Inox definition (`names`: the variables, the functions, one
+pair for each instance of a function that the script has, the constructors, the
+selectors, the testers and the datatypes), each uninterpreted function of the
+input with the variable of the script whose applications are its calls
+(`interpretations`), and each variable of a function type, each uninterpreted
+function and each selector of a field of a function type with the function of
+the script that its applications call, that of its type without refinements
+(`dispatchers`), and each datatype of the input that has an invariant with the
+function of the script that the invariant is (`invariants`). A checker that
+relates the input to the script may take its names from it rather than find
+them by matching terms; it checks them as it would check names it found, so
+that a wrong witness makes it refuse the certificate, not accept it. The input
+is `(input)` and the lowering `(lowering)` when the solver's program is not one
+that the session's printer prints.
+
 ## Through the solver interface
 
 A check configuration asks for proofs: under `Proof` and `ModelAndProof`, which
@@ -259,3 +281,13 @@ whose proofs match the CPC signature that the checkers use. cvc5 runs with
 `--arrays-exp` for the constant arrays of Inox's maps and bags, which are in
 cvc5's expert signature (`CpcExpert.eo`): Ethos checks them with it, and Logos
 doesn't support them yet.
+
+Where cvc5 can't prove a step, as of most constraints over floating-point
+numbers, its proof has a trusted step (`:rule trust`), which concludes what it
+trusts. The certificate keeps it, and it holds only if what the trusted steps
+conclude does: it is the checkers' to accept or refuse them. The Scala checker
+accepts them only with `--trusted`, and Ethos says `incomplete` of such a
+proof, which `check.sh` accepts only with `TRUSTED=1`. The checker in Lean
+accepts them only with `--trusted`, reading each as an assumption of what it
+concludes, and its theorems then take as a hypothesis that what they conclude
+holds in every model.

@@ -274,7 +274,8 @@ final case class Input(encoders: Seq[String], definitions: Seq[SExpr], constrain
 final case class Certificate(proof: ScriptProof, templateScript: Seq[SExpr], templates: Seq[Template],
                              rules: Seq[Rule], assumptions: Assumptions, sourceDefinitions: Seq[SExpr] = Seq(),
                              solverSorts: Map[Ref, SExpr] = OrderedMap(), sourceSorts: Map[Ref, SExpr] = OrderedMap(),
-                             simplifications: Seq[SExpr] = Seq(), input: Option[Input] = None) extends Proof {
+                             simplifications: Seq[SExpr] = Seq(), input: Option[Input] = None,
+                             lowering: Seq[SExpr] = Seq()) extends Proof {
   /** What the symbols of the solver's session stand for, by their text and in its order. */
   def solverSymbols: Seq[(String, Ref)] =
     (proof.script ++ templateScript ++ proof.cpc).flatMap(_.symbols).map(s => s.text -> s.ref).distinct.sortBy(_._1)
@@ -317,13 +318,14 @@ final case class Certificate(proof: ScriptProof, templateScript: Seq[SExpr], tem
           in.functions.map(f => s"(function ${f.input} (encoded ${f.encoded}))\n").mkString +
           "(symbols\n" + symbolLines(in.symbols, in.sorts).map(_ + "\n").mkString + "))\n"
       }.getOrElse("(input)\n") +
+      Proof.block("lowering", lowering) + "\n" +
       Proof.block("cpc", proof.cpc) + ")"
   }
 }
 
 object Certificate {
   /** The version of the format that certificates print in, which changes with it. */
-  val version = 6
+  val version = 7
 }
 
 object Proof {

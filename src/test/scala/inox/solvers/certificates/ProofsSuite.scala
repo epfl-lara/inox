@@ -85,13 +85,13 @@ class ProofsSuite extends AnyFunSuite {
         assert(c.assumptions == Assumptions(Seq(2), Seq(3)))
         assert(c.solverSymbols == Seq("c0" -> Ref.Variable(x)))
         assert(c.toString ==
-          "(inox-certificate 6\n(script\n(assert c0)\n(assert c1)\n(assert a)\n(assert r)\n(check-sat)\n)\n" +
+          "(inox-certificate 7\n(script\n(assert c0)\n(assert c1)\n(assert a)\n(assert r)\n(check-sat)\n)\n" +
           "(templates\n(script\n(declare-const p Bool)\n(assert tc)\n)\n(0 (params p) (expression tc) 0)\n)\n" +
           "(rules\n(Root (args (start c0)) 0)\n(Unfold (args (blocker c0) (flag)) (instance 0 ((p c0))) 1)\n)\n" +
           "(assumptions (query 2) (complete 3))\n" +
           s"(solver-symbols\n(c0 variable \"${x.id.uniqueName}\" \"BigInt\")\n)\n" +
           "(source-definitions\n)\n(source-symbols\n)\n(simplifications\n(function-equality none)\n)\n" +
-          "(input)\n" +
+          "(input)\n(lowering\n)\n" +
           "(cpc\n(assume @p1 c0)\n))")
       case Left(why) => fail(why)
     }
@@ -163,11 +163,11 @@ class ProofsSuite extends AnyFunSuite {
       Left("clause 1 of the solver's session is the clause of no rule"))
   }
 
-  test("A CPC answer is unwrapped, and its errors and trusted steps are refused") {
+  test("A CPC answer is unwrapped, with its trusted steps, and its errors are refused") {
     assert(Certificates.cpc("(\n(assume @p1 a)\n(step @p2 false :rule resolution)\n)") ==
       Right(Seq(parsed("(assume @p1 a)").head, parsed("(step @p2 false :rule resolution)").head)))
     assert(Certificates.cpc("(error \"no proof\")") == Left("cvc5 answered: (error \"no proof\")"))
-    assert(Certificates.cpc("(\n(step @p1 a :rule trust)\n)") == Left("cvc5's proof has trusted steps"))
+    assert(Certificates.cpc("(\n(step @p1 a :rule trust)\n)").map(_.size) == Right(1))
     assert(Certificates.cpc("((a)").isLeft)
     assert(Certificates.cpc("unsat") == Left("cvc5 answered: unsat"))
   }

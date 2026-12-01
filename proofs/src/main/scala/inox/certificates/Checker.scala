@@ -31,7 +31,7 @@ object Checker {
   private[certificates] def fail(msg: String): Nothing = throw new Failure(msg)
 
   /** The version of the certificates that the checker checks. */
-  val Version = "6"
+  val Version = "7"
 
   /** The s-expressions of `text`, whose atoms keep their text. */
   def parse(text: String): List[SExpr] = {
@@ -288,14 +288,25 @@ object Checker {
 
   /** What a certificate has, once checked. */
   final case class Checked(asserts: Int, rules: Int, instances: Int, assumptions: Int, cpc: List[SExpr],
-                           templates: Int = 0, unexplained: List[String] = Nil) {
+                           templates: Int = 0, unexplained: List[String] = Nil, trusted: Int = 0) {
     /** Whether the certificate is over the program and the query that the solver was given: whether
       * the steps of all of its simplifications are given (and they then hold). */
     def original: Boolean = unexplained.isEmpty
   }
 
-  /** Checks `certificate`, and fails with a [[Failure]] that says why when it doesn't hold. */
-  def check(certificate: SExpr): Checked = certificate match {
+  /** Whether `step` is a trusted step of a CPC proof, which concludes what it trusts. */
+  def isTrusted(step: SExpr): Boolean = step match {
+    case SList(Atom("step") :: items) => items.sliding(2).exists {
+      case List(Atom(":rule"), Atom("trust")) => true
+      case _ => false
+    }
+    case _ => false
+  }
+
+  /** Checks `certificate`, and fails with a [[Failure]] that says why when it doesn't hold. Its
+    * proof may have trusted steps only when `trusted`: the certificate then holds only if what
+    * they conclude does. */
+  def check(certificate: SExpr, trusted: Boolean = false): Checked = certificate match {
     case SList(List(Atom("inox-certificate"), Atom(version),
       SList(Atom("script") :: script),
       SList(Atom("templates") :: SList(Atom("script") :: templateScript) :: templateLines),
@@ -306,6 +317,8 @@ object Checker {
       SList(Atom("source-symbols") :: sourceSymbols),
       SList(Atom("simplifications") :: simplifications),
       SList(Atom("input") :: input),
+      // the lowering witness, which only the checker in Lean reads (see `inox.solvers.certificates`)
+      SList(Atom("lowering") :: _),
       SList(Atom("cpc") :: cpc))) =>
 
       if (version != Version) fail(s"the certificate has version $version, and the checker checks version $Version")
@@ -472,7 +485,12 @@ object Checker {
         case _ =>
       }
 
-      Checked(clauses.size, ruleLines.size, instances, queryIndices.size + completeIndices.size, cpc, templates.size, unexplained)
+      val trustedSteps = cpc.count(isTrusted)
+      if (trustedSteps > 0 && !trusted)
+        fail(s"the proof has $trustedSteps trusted steps, which the checker trusts only with --trusted")
+
+      Checked(clauses.size, ruleLines.size, instances, queryIndices.size + completeIndices.size, cpc, templates.size, unexplained,
+        trustedSteps)
 
     case SList(Atom("inox-certificate") :: Atom(version) :: _) if version != Version =>
       fail(s"the certificate has version $version, and the checker checks version $Version")
@@ -505,14 +523,16 @@ object Checker {
   }
 
   /** Checks the certificates of each file, and with `--cpc <dir>`, writes their CPC proofs to
-    * `<dir>/<file>.<n>.cpc` for a CPC checker. Exits with 1 unless every certificate holds. */
+    * `<dir>/<file>.<n>.cpc` for a CPC checker. With `--trusted`, a proof may have trusted steps,
+    * which it says. Exits with 1 unless every certificate holds. */
   def main(args: Array[String]): Unit = {
-    val (cpcDir, files) = args.toList match {
+    val trusted = args.contains("--trusted")
+    val (cpcDir, files) = args.toList.filter(_ != "--trusted") match {
       case "--cpc" :: dir :: files => (Some(Paths.get(dir)), files)
       case files => (None, files)
     }
     if (files.isEmpty) {
-      Console.err.println("usage: Checker [--cpc <dir>] <file>...")
+      Console.err.println("usage: Checker [--trusted] [--cpc <dir>] <file>...")
       sys.exit(2)
     }
     cpcDir.foreach(Files.createDirectories(_))
@@ -524,10 +544,11 @@ object Checker {
         for ((certificate, n) <- certificates(Files.readString(path)).zipWithIndex) {
           total += 1
           try {
-            val checked = check(certificate)
+            val checked = check(certificate, trusted)
             println(s"ok   $file ${n + 1}: ${checked.asserts} asserts, ${checked.rules} rules, ${checked.instances} instances, " +
               s"${checked.templates} templates, " +
-              (if (checked.original) "over the original program" else s"over the simplified program (${checked.unexplained.head})"))
+              (if (checked.original) "over the original program" else s"over the simplified program (${checked.unexplained.head})") +
+              (if (checked.trusted > 0) s", trusting ${checked.trusted} steps of the proof" else ""))
             for (dir <- cpcDir)
               Files.writeString(dir.resolve(s"${path.getFileName}.${n + 1}.cpc"), checked.cpc.map(_.toString + "\n").mkString)
           } catch {

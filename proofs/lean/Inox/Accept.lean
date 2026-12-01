@@ -38,4 +38,14 @@ def accept (certificate : Sexp) : Check Checked :=
     | .ok .correct => .ok checked
     | other => .error (refusal other)
 
+/-- `accept`, where a proof with trusted steps is refused unless `trusted`: the theorems about it
+then take as a hypothesis that what they conclude holds (`TermSteps.TrustedHold`). -/
+def acceptTrusting (trusted : Bool) (certificate : Sexp) : Check Checked :=
+  match accept certificate with
+  | .ok checked =>
+    if !trusted && !checked.trusted.isEmpty then
+      .error s!"the proof has {checked.trusted.length} trusted steps, which the checker trusts only with --trusted"
+    else .ok checked
+  | .error why => .error why
+
 end Inox

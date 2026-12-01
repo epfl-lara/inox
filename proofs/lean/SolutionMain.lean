@@ -14,7 +14,9 @@ the base clauses are the translations of the program and of the query read from 
 values (`reachedCheck`). These are the hypotheses of the theorem that are computed, so for such
 a certificate the query that it reads has no solution in the program that it reads, whatever the
 bodies of the functions that no equation defines, given the soundness of Logos. Otherwise it says which check fails, and with `--remaining` it prints the
-facts that are not covered. It exits with 1 unless the theorem applies to every certificate.
+facts that are not covered. It refuses a proof with trusted steps unless run with `--trusted`, and
+the theorems then take what they conclude as a hypothesis (`TermSteps.TrustedHold`). It exits with
+1 unless the theorem applies to every certificate.
 
 With `--input` it also says, for each certificate, how many constraints of its input the theorem
 on the encoders covers (`Inox.Input.covers_encoded`: where they all evaluate to `true`, so do
@@ -22,11 +24,13 @@ their encoded terms), and what the first of the others has that isn't read, and 
 theorem on the input itself applies (`Inox.Joined.no_input_solution`: the input has no
 solution, or `Inox.Joined.no_input_solution_of_false`, where a constraint simplifies to one
 that is never `true`, or `Inox.LamInput.no_input_solution_lamNe`, where its only constraint is
-that two lambdas of linear bodies differ), or why not. Where the input is lowered to the query
-but the check doesn't cover every fact, `Inox.Joined.no_input_solution_tr` applies, which trusts
-the facts that it doesn't cover: it says how many, by the kinds of their rules. Where the input
-is read and the certificate is in the fragment but the check doesn't match them,
-`Inox.Trusted.no_input_solution_lowered` applies, which also trusts the lowering.
+that two lambdas of linear bodies differ), or why not. The link of the input with the query is the
+certificate's lowering witness where it has one (`Inox.Joined.Link.choose`); `--compare` also says
+where the link that matching finds (`Inox.Joined.Link.of`) gives another answer. Where the input
+is lowered to the query but the check doesn't cover every fact, `Inox.Joined.no_input_solution_tr`
+applies, which trusts the facts that it doesn't cover: it says how many, by the kinds of their
+rules. Where the input is read and the certificate is in the fragment but the check doesn't match
+them, `Inox.Trusted.no_input_solution_lowered` applies, which also trusts the lowering.
 
 It is an executable of the verification package, since the last two checks are defined over the
 semantics of Inox: `lake build inox-solution` in `proofs/lean/verification`.
@@ -34,13 +38,38 @@ semantics of Inox: `lake build inox-solution` in `proofs/lean/verification`.
 
 open Inox Inox.Bridge
 
+/-- The shape of the type `T`: its constructors, without the names of datatypes. -/
+partial def tyShape : Inox.Semantics.Ty → String
+  | .IntegerType => "Int" | .BooleanType => "Bool" | .UnitType => "Unit" | .CharType => "Char"
+  | .RealType => "Real" | .StringType => "String" | .BVType _ _ => "BV" | .FPType _ _ => "FP"
+  | .RoundingModeType => "RoundingMode" | .TypeParameter _ => "TypeParameter"
+  | .TupleType Ts => s!"Tuple({",".intercalate (Ts.map tyShape)})"
+  | .SetType A => s!"Set({tyShape A})" | .BagType A => s!"Bag({tyShape A})"
+  | .MapType A B => s!"Map({tyShape A},{tyShape B})"
+  | .FunctionType As B => s!"Function({",".intercalate (As.map tyShape)};{tyShape B})"
+  | .ADTType _ [] => "ADT" | .ADTType _ As => s!"ADT({",".intercalate (As.map tyShape)})"
+  | .RefinementType _ B _ => s!"Refinement({tyShape B})" | .PropType => "Prop"
+  | .PiType _ B => s!"Pi({tyShape B})" | .SigmaType _ B => s!"Sigma({tyShape B})"
+
 /-- Why `sourceCheck r` fails: its first part that does. -/
 def whySource (r : TermSteps) : String :=
   let D := dataOf r
   let S := sigsR r
   let Γ := varsOf S r.query
   if !dataCheck D then "the datatypes it declares are not of the fragment"
-  else if !sigCheck D S then "the signatures of its functions are not of the fragment"
+  else if !sigCheck D S then
+    let bad := (S.flatMap fun s => s.ret :: s.params.map (·.2)).filter (kind D · |>.isNone)
+    let names := S.map Sig.name
+    let dups := (names.filter fun n => names.countP (· == n) > 1).eraseDups
+    let clash := (S.flatMap fun s => s.params.map (·.1)).filter (names.contains ·)
+    let pdup := S.filter fun s => !decide (s.params.map Prod.fst).Nodup
+    "the signatures of its functions are not of the fragment [" ++
+      ", ".intercalate ((bad.map tyShape).eraseDups) ++ "]" ++
+      -- a dispatcher of function values has one defining equation for each closure
+      (if dups.isEmpty then "" else s!" defined by several equations: {dups.map fun n =>
+        (n, (sigsOf r.equations).countP (·.name == n))}") ++
+      (if clash.isEmpty then "" else s!" parameters named as functions: {clash.eraseDups}") ++
+      (if pdup.isEmpty then "" else s!" repeated parameters: {pdup.map Sig.name}")
   else if !r.equations.all (eqCheck D S) then
     s!"{(r.equations.filter fun e => !eqCheck D S e).length} of {r.equations.length} defining " ++
       "equations are not the translations of bodies of the fragment"
@@ -66,8 +95,9 @@ def whyReached (r : TermSteps) (remaining : Bool) : String :=
 
 /-- Whether the theorem applies to `certificate`, and what to say of it, with the terms that
 Logos reads where it applies. -/
-def applies (certificate : Logos.Sexp) (remaining : Bool) : Option TermSteps × String :=
-  match accept certificate with
+def applies (certificate : Logos.Sexp) (remaining : Bool) (trusted : Bool := false) :
+    Option TermSteps × String :=
+  match acceptTrusting trusted certificate with
   | .error why => (none, s!"the checker doesn't accept it: {(why.splitOn "\n").headD why}")
   | .ok checked =>
     match termSteps checked with
@@ -80,13 +110,13 @@ def applies (certificate : Logos.Sexp) (remaining : Bool) : Option TermSteps × 
         s!"query, {r.facts.length} facts")
 
 /-- The terms that Logos reads from `certificate`, where they are checked and in the fragment. -/
-def terms (certificate : Logos.Sexp) : Option TermSteps :=
-  match accept certificate with
+def terms (certificate : Logos.Sexp) (trusted : Bool := false) : Option (Checked × TermSteps) :=
+  match acceptTrusting trusted certificate with
   | .error _ => none
   | .ok checked =>
     match termSteps checked with
     | .error _ => none
-    | .ok r => if r.check && sourceCheck r then some r else none
+    | .ok r => if r.check && sourceCheck r then some (checked, r) else none
 
 /-- The facts that `covered` doesn't cover, by the kinds of their rules. -/
 def uncovered (r : TermSteps) (covered : Eo.Term → Bool) : Nat × String :=
@@ -96,13 +126,16 @@ def uncovered (r : TermSteps) (covered : Eo.Term → Bool) : Nat × String :=
 
 /-- Whether `no_input_solution` applies to `certificate`, of which Logos reads the terms `r`, how
 many facts it trusts (`no_input_solution_tr`), and what to say of it. -/
-def joined (certificate : Logos.Sexp) (r : Option TermSteps) : Bool × Nat × String :=
-  match Inox.Joined.readInput certificate, r with
-  | .ok R, some r =>
-    let covered := reachedCoveredT r ((Inox.Joined.Link.of R r).refinements R)
-      (Inox.Joined.resultRefsOf R r) true (Inox.Joined.appRefsOf R r)
+def joined (certificate : Logos.Sexp) (cr : Option (Checked × TermSteps))
+    (heuristic : Bool := false) : Bool × Nat × String :=
+  match Inox.Joined.readInput certificate, cr with
+  | .ok R, some (checked, r) =>
+    let L := if heuristic then Inox.Joined.Link.of R r
+      else Inox.Joined.Link.choose certificate checked R r
+    let covered := reachedCoveredT r (L.refinements R) (Inox.Joined.resultRefsOf R r L) true
+      (Inox.Joined.appRefsOf R r L)
     let apart := apart (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) r
-    let linked := Inox.Joined.linkCheck R r && Inox.Joined.typedCheck R r && R.funTysOk
+    let linked := Inox.Joined.linkCheck R r L && Inox.Joined.typedCheck R r L && R.funTysOk
     let (n, kinds) := uncovered r covered
     if apart && linked && n == 0 then (true, 0, "the input has no solution")
     else if R.isFalse then
@@ -115,7 +148,7 @@ def joined (certificate : Logos.Sexp) (r : Option TermSteps) : Bool × Nat × St
       (false, 0, "a fresh symbol is a function of the program or a variable of the query")
     else
       let (m, kinds') := uncovered r (reachedCoveredT r [] [] false [])
-      let why := if !Inox.Joined.typedCheck R r then
+      let why := if !Inox.Joined.typedCheck R r L then
           "the refinements of the fields of Logos aren't those of the input"
         else "the input isn't lowered to the query without simplifications"
       (true, m + 1, s!"the input has no solution, trusting its lowering ({why}) and {m} of " ++
@@ -126,12 +159,252 @@ def joined (certificate : Logos.Sexp) (r : Option TermSteps) : Bool × Nat × St
   | .error _, none => (false, 0, "the theorem on the terms doesn't apply")
   | .error why, some _ => (false, 0, s!"the input isn't read: {why}")
 
+
+/-! ## The census: what the end-to-end check doesn't cover
+
+For a certificate where `no_input_solution` doesn't apply, which check fails, and where the
+constraints aren't lowered to the query, the subterms where the lowering stops: the deepest
+pair of a subterm of a constraint and of the query, at the same position, that `lowersCheck`
+refuses, by the constructors of their heads. These say which construct of Inox, or which rule of
+the lowering, is missing. It is a diagnostic, which nothing relies on. -/
+
+section Census
+open Inox.Semantics Inox.Joined Inox.Lowered
+
+/-- The name of the constructor of `e`. -/
+def headName : Inox.Semantics.Expr → String
+  | .Assume .. => "Assume"
+  | .Variable .. => "Variable"
+  | .Let .. => "Let"
+  | .Application .. => "Application"
+  | .Lambda .. => "Lambda"
+  | .Forall .. => "Forall"
+  | .UninterpretedCall .. => "UninterpretedCall"
+  | .Error .. => "Error"
+  | .FunctionInvocation .. => "FunctionInvocation"
+  | .IfExpr .. => "IfExpr"
+  | .CharLiteral .. => "CharLiteral"
+  | .BVLiteral .. => "BVLiteral"
+  | .IntegerLiteral .. => "IntegerLiteral"
+  | .FractionLiteral .. => "FractionLiteral"
+  | .FPLiteral .. => "FPLiteral"
+  | .BooleanLiteral .. => "BooleanLiteral"
+  | .StringLiteral .. => "StringLiteral"
+  | .UnitLiteral .. => "UnitLiteral"
+  | .RoundNearestTiesToEven .. => "RoundNearestTiesToEven"
+  | .RoundNearestTiesToAway .. => "RoundNearestTiesToAway"
+  | .RoundTowardPositive .. => "RoundTowardPositive"
+  | .RoundTowardNegative .. => "RoundTowardNegative"
+  | .RoundTowardZero .. => "RoundTowardZero"
+  | .ADT .. => "ADT"
+  | .IsConstructor .. => "IsConstructor"
+  | .ADTSelector .. => "ADTSelector"
+  | .Equals .. => "Equals"
+  | .And .. => "And"
+  | .Or .. => "Or"
+  | .Implies .. => "Implies"
+  | .Not .. => "Not"
+  | .StringConcat .. => "StringConcat"
+  | .SubString .. => "SubString"
+  | .StringLength .. => "StringLength"
+  | .Plus .. => "Plus"
+  | .Minus .. => "Minus"
+  | .UMinus .. => "UMinus"
+  | .Times .. => "Times"
+  | .Division .. => "Division"
+  | .Remainder .. => "Remainder"
+  | .Modulo .. => "Modulo"
+  | .LessThan .. => "LessThan"
+  | .GreaterThan .. => "GreaterThan"
+  | .LessEquals .. => "LessEquals"
+  | .GreaterEquals .. => "GreaterEquals"
+  | .BVNot .. => "BVNot"
+  | .BVAnd .. => "BVAnd"
+  | .BVOr .. => "BVOr"
+  | .BVXor .. => "BVXor"
+  | .BVShiftLeft .. => "BVShiftLeft"
+  | .BVAShiftRight .. => "BVAShiftRight"
+  | .BVLShiftRight .. => "BVLShiftRight"
+  | .BVNarrowingCast .. => "BVNarrowingCast"
+  | .BVWideningCast .. => "BVWideningCast"
+  | .BVUnsignedToSigned .. => "BVUnsignedToSigned"
+  | .BVSignedToUnsigned .. => "BVSignedToUnsigned"
+  | .BVToInt .. => "BVToInt"
+  | .IntToBV .. => "IntToBV"
+  | .FPEquals .. => "FPEquals"
+  | .FPAdd .. => "FPAdd"
+  | .FPSub .. => "FPSub"
+  | .FPUMinus .. => "FPUMinus"
+  | .FPFMA .. => "FPFMA"
+  | .FPMul .. => "FPMul"
+  | .FPDiv .. => "FPDiv"
+  | .FPAbs .. => "FPAbs"
+  | .FPMax .. => "FPMax"
+  | .FPMin .. => "FPMin"
+  | .FPRound .. => "FPRound"
+  | .Sqrt .. => "Sqrt"
+  | .FPCast .. => "FPCast"
+  | .FPFromBinary .. => "FPFromBinary"
+  | .FPToBV .. => "FPToBV"
+  | .FPToReal .. => "FPToReal"
+  | .FPLessThan .. => "FPLessThan"
+  | .FPGreaterThan .. => "FPGreaterThan"
+  | .FPLessEquals .. => "FPLessEquals"
+  | .FPGreaterEquals .. => "FPGreaterEquals"
+  | .FPIsZero .. => "FPIsZero"
+  | .FPIsInfinite .. => "FPIsInfinite"
+  | .FPIsNaN .. => "FPIsNaN"
+  | .FPIsNegative .. => "FPIsNegative"
+  | .FPIsPositive .. => "FPIsPositive"
+  | .FPIsNormal .. => "FPIsNormal"
+  | .FPIsSubnormal .. => "FPIsSubnormal"
+  | .Tuple .. => "Tuple"
+  | .TupleSelect .. => "TupleSelect"
+  | .FiniteSet .. => "FiniteSet"
+  | .SetAdd .. => "SetAdd"
+  | .ElementOfSet .. => "ElementOfSet"
+  | .SubsetOf .. => "SubsetOf"
+  | .SetIntersection .. => "SetIntersection"
+  | .SetUnion .. => "SetUnion"
+  | .SetDifference .. => "SetDifference"
+  | .FiniteBag .. => "FiniteBag"
+  | .BagAdd .. => "BagAdd"
+  | .MultiplicityInBag .. => "MultiplicityInBag"
+  | .BagIntersection .. => "BagIntersection"
+  | .BagUnion .. => "BagUnion"
+  | .BagDifference .. => "BagDifference"
+  | .FiniteMap .. => "FiniteMap"
+  | .MapApply .. => "MapApply"
+  | .MapUpdated .. => "MapUpdated"
+  | .MapMerge .. => "MapMerge"
+
+/-- The deepest pair of subterms of `e` and `e'`, at the same position, that `lowersCheck`
+refuses where the heads of the others match, `n` deep: the subterm where the lowering of `e` to
+`e'` stops. -/
+def blame (S : LSig) (Γ : Id → Option (Expr × LK)) : Nat → Expr → Expr → Option (Expr × Expr)
+  | 0, e, e' => some (e, e')
+  | n + 1, e, e' =>
+    if lowersCheck S 1000 Γ e e' .any || lowersCheck S 1000 Γ e e' .prim ||
+        lowersCheck S 1000 Γ e e' .int then none
+    else
+      let inner := match kids e, kids e' with
+        | some (i, es), some (j, es') =>
+          if i == j && es.length == es'.length then
+            (es.zip es').findSome? fun (a, a') => blame S Γ n a a'
+          else none
+        | _, _ => match e, e' with
+          | .FunctionInvocation _ _ es, .FunctionInvocation _ _ es'
+          | .ADT _ _ es, .ADT _ _ es' =>
+            if es.length == es'.length then (es.zip es').findSome? fun (a, a') => blame S Γ n a a'
+            else none
+          | .Forall _ b, .Forall _ b' | .Let _ _ b, b' => blame S Γ n b b'
+          | _, _ => none
+      some (inner.getD (e, e'))
+
+/-- The names of the heads of `e` and `e'`, and of their operands. -/
+def shape (e : Expr) : String :=
+  match kids e with
+  | some (_, es) => s!"{headName e}({", ".intercalate (es.map headName)})"
+  | none => headName e
+
+/-- The checks of `linkCheck`, by name, as `linkCheck` makes them. -/
+def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool) :=
+  let S := L.sig R
+  let Γ := L.ctx R
+  let Γt := varsOf (sigsR r) r.query
+  let Qt := queryOf r.query
+  let D := dataOf r
+  let W := L.wkeys R
+  let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
+  [("the datatypes of Logos are those of the input", dataLinkCheck R L (linkProgram R r L) M),
+   ("the free functions of the query have bodies of their kinds",
+    ((freeSigs r).zip (freeBodies R r L)).all (fun (s, b) => (S.apps s.name).isSome ||
+      L.υ.any (·.2 == s.name) ||
+        (kind D s.ret).isSome && infer D (sigsR r) s.params b == kind D s.ret)),
+   ("the variables of the input are primitive, of datatypes or of functions",
+    R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunTy p.2)),
+   ("each expression of the query is what a constraint is lowered to",
+    Qt.all (fun q' => litOk L W Γt Qt q' ||
+      R.final.any fun q => holdsCheck S M Γ (typings R) L.ω (Link.exs R) 1000 q q')),
+   ("the functions of the input are lowered to those of Logos", L.φ.all (fun (f, _) =>
+      match S.funs f with
+      | some (g, ks, k) => funCheck S R.funs
+          (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) f g ks k
+      | none => true)),
+   ("the constructors of the input are those of Logos", L.κ.all (fun (c, _) =>
+      match S.ctors c with
+      | some c' => ctorCheck S R.ctors R.sorts ((dataOf r).flatMap (ctorsOfDataR (L.refinements R)))
+          ((dataOf r).map fun d => .Sort d.name [] none none) c c'
+      | none => true)),
+   ("the types of datatypes are matched", dataMapOk R.ctors R.sorts S.ctors (dataOf r) L.μ),
+   ("the variables of function values are linked to their dispatchers",
+    L.ψ.all (fun (x, g) => appCheck R r L x g)),
+   ("the uninterpreted functions are linked to their codes", unintsCheck R r L),
+   ("the wrappers of type parameters are those of Logos", wrapLinkCheck L (linkProgram R r L)),
+   ("the variables of the query are typed as those of the input", Γt.all (fun (y, T) =>
+      match L.pre y with
+      | some x =>
+        (match R.vars.lookup x with
+          | some T' => primEq T' T || fieldTyOk L.μ T' T ||
+            (isFunTy T' && T matches .IntegerType) ||
+            (match wrapTy L.τ T', T with
+              | some c, .ADTType s [] => wrapOk D c s
+              | _, _ => false)
+          | none => false) &&
+        (match Γ x with
+          | some (e, _) => ctxVar e == some y
+          | _ => false)
+      | none => match W.lookup y with
+        | some T' => witTyEq T' T
+        | none => T matches .BooleanType)),
+   ("the variables of the input are those of the query", L.ρ.all (fun (x, _) => match Γ x with
+      | some (e, _) => match ctxVar e with
+        | some y => L.pre y == some x && Γt.any (·.1 == y)
+        | none => true
+      | _ => true)),
+   ("the constructors and fields are linked one to one",
+    L.κ.all (fun (c, _) => L.κ.all fun (d, _) => !(S.ctors c == S.ctors d) || c == d) &&
+    L.σ.all (fun (f, _) => L.σ.all fun (g, _) => !(S.fields f == S.fields g) || f == g)),
+   ("the fields of constructors are of their kinds", L.κ.all (fun (c, _) =>
+      match lookup_ctor R.ctors c with
+      | .Ok (.Constructor _ s fs) => (L.instFields R s fs).all (fieldKindOk S.fieldKinds (L.fieldKind R) s)
+      | _ => true)),
+   ("the witnesses of quantifiers are fresh variables of the query",
+    decide (W.map Prod.fst).Nodup && W.all (fun (y, _) => L.pre y == none && Γt.any (·.1 == y))),
+   ("all of linkCheck", linkCheck R r L)]
+
+/-- Where the input of `certificate` isn't lowered to its query `r`: the first check of
+`linkCheck` that fails, and for the expressions of the query that no constraint is lowered to,
+where the lowering of the constraint at their position stops. -/
+def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : TermSteps) : List String :=
+  let L := Link.choose certificate checked R r
+  let S := L.sig R
+  let Γ := L.ctx R
+  let Γt := varsOf (sigsR r) r.query
+  let Qt := queryOf r.query
+  let W := L.wkeys R
+  let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
+  let failed := (linkParts R r L).filter (!·.2) |>.map (·.1)
+  let Qc := if Qt.length == R.final.length then Qt else Qt.filter (!litShape ·)
+  let stops := (R.final.zip Qc).filterMap fun (q, q') =>
+    if litOk L W Γt Qt q' || holdsCheck S M Γ (typings R) L.ω (Link.exs R) 1000 q q' then none
+    else (blame S Γ 1000 q q').map fun (a, a') => s!"stops at {shape a} lowered to {shape a'}"
+  let unmatched := if Qt.length == R.final.length then [] else
+    [s!"{R.final.length} constraints for {Qt.length} expressions of the query"]
+  failed.map (s!"fails: {·}") ++ stops ++ unmatched
+
+end Census
+
 def main (args : List String) : IO UInt32 := do
   let remaining := args.contains "--remaining"
+  let trusted := args.contains "--trusted"
   let input := args.contains "--input"
-  let files := args.filter fun a => a != "--remaining" && a != "--input"
+  let compare := args.contains "--compare"
+  let links := args.contains "--links"
+  let files := args.filter fun a => a != "--remaining" && a != "--input" && a != "--compare" && a != "--links" &&
+    a != "--trusted"
   if files.isEmpty then
-    IO.eprintln "usage: inox-solution [--remaining] [--input] <file>..."
+    IO.eprintln "usage: inox-solution [--trusted] [--remaining] [--input [--compare]] <file>..."
     return 2
   let mut total := 0
   let mut proved := 0
@@ -139,6 +412,7 @@ def main (args : List String) : IO UInt32 := do
   let mut encoded := 0
   let mut inputs := 0
   let mut trusting := 0
+  let mut foundInputs := 0
   for file in files do
     let mut n := 0
     for parsed in certificates (← IO.FS.readFile file) do
@@ -146,7 +420,7 @@ def main (args : List String) : IO UInt32 := do
       total := total + 1
       let (r, what) := match parsed with
         | .error e => (none, s!"the certificate doesn't parse: {e}")
-        | .ok certificate => applies certificate remaining
+        | .ok certificate => applies certificate remaining trusted
       let ok := r.isSome
       if ok then proved := proved + 1
       IO.println s!"{if ok then "no solution" else "not shown "} {file} {n}: {what}"
@@ -159,14 +433,34 @@ def main (args : List String) : IO UInt32 := do
             | some why => s!"; of the first other, {why}"
             | none => ""
           IO.println s!"  input: {c.covered.length} of {c.constraints} constraints{first}"
-          let (holds, k, why) := joined certificate (terms certificate)
+          let (holds, k, why) := joined certificate (terms certificate trusted)
           if holds then inputs := inputs + 1
           if holds && k > 0 then trusting := trusting + 1
-          IO.println s!"  no_input_solution: {why}"
+          let hasWitness := match accept certificate with
+            | .ok c => (Inox.Joined.readLowering certificate c).isSome
+            | .error _ => false
+          let witness := if hasWitness then "" else
+            " (no lowering witness: the link is found by matching)"
+          IO.println s!"  no_input_solution: {why}{witness}"
+          if !holds then
+            if let (.ok R, some (checked, r)) := (Inox.Joined.readInput certificate, terms certificate trusted) then
+              for line in census certificate checked R r do IO.println s!"  census: {line}"
+              if links then
+                let L := Inox.Joined.Link.of R r
+                let M := Inox.Joined.Link.choose certificate checked R r
+                IO.println s!"  found: {L.φ} {L.κ} {L.σ} {L.ρ} {L.ψ} {L.υ} {L.ω}"
+                IO.println s!"  witness: {M.φ} {M.κ} {M.σ} {M.ρ} {M.ψ} {M.υ} {M.ω}"
+          if compare then
+            let (found, _, _) := joined certificate (terms certificate trusted) (heuristic := true)
+            if found then foundInputs := foundInputs + 1
+            if found != holds then
+              IO.println s!"  no_input_solution with the link found by matching: {found}"
       (← IO.getStdout).flush
   IO.println s!"no_solution_of_reached applies to {proved} of {total} certificates"
   if input then
     IO.println s!"covers_encoded covers {encoded} of {constraints} constraints of their inputs"
     IO.println (s!"no_input_solution applies to {inputs} of {total} certificates, " ++
       s!"of which {trusting} trust facts or the lowering")
+    if compare then
+      IO.println s!"with the links found by matching, it applies to {foundInputs} of {total}"
   return if proved == total && total > 0 then 0 else 1

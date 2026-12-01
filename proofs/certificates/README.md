@@ -14,7 +14,10 @@ This directory checks certificates apart from the solver, in two steps.
    instances of expressions `(= p e)` define), and the proof only assumes asserts of the script (where
    the solver may have inlined their bindings). It shares
    no code with the solver. With `--cpc <dir>`, it writes the CPC proof of each
-   certificate that holds to `<dir>`.
+   certificate that holds to `<dir>`. A certificate whose proof has trusted
+   steps, where cvc5 couldn't prove a step, is refused unless the
+   checker is run with `--trusted`, and then holds only if what they conclude
+   does.
 
    ```sh
    inox --solvers=smt-cvc5 file.smt3 > answers.txt   # the file has a (get-proof)
@@ -29,6 +32,9 @@ This directory checks certificates apart from the solver, in two steps.
    eval "$(proofs/certificates/get-ethos.sh /tmp/ethos)" && export ETHOS CPC
    proofs/certificates/check.sh out
    ```
+
+   Ethos says `incomplete` of a proof with trusted steps, which `check.sh`
+   accepts only with `TRUSTED=1`.
 
 `CheckerSuite` checks the certificates of the regression files that
 [`corpus.txt`](corpus.txt) lists, and writes their CPC proofs to

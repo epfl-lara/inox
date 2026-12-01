@@ -28,6 +28,15 @@ It accepts a certificate when:
   them up to a normal form of their connectives;
 - Logos finds its proof `correct` ([`Inox/Accept.lean`](Inox/Accept.lean)).
 
+A proof with trusted steps, which cvc5 gives where it can't prove a step, as
+of most constraints over floating-point numbers, is refused unless the checker
+is run with `--trusted` (so is `inox-solution`). Logos then reads each trusted
+step as an assumption of what it concludes, and `TermSteps.check` takes these
+as assumptions of the proof besides the clauses. The theorems that rest on the
+proof (from `no_good_model_of_accept` to `no_input_solution`) take as a
+hypothesis that what they conclude holds in every model
+(`TermSteps.TrustedHold`), which holds of a proof without any.
+
 With `--rules`, it checks the rules only. With `--terms`, it also checks the
 rules on the terms that Logos reads, and prints which facts it covers (see
 below); `--remaining` also prints the facts that remain.
@@ -1101,6 +1110,20 @@ of every certificate.
 cd proofs/lean/verification && lake build inox-solution
 .lake/build/bin/inox-solution answers.txt
 ```
+
+The link of the input with the query (`Link`), which `no_input_solution` takes
+as an argument, is that of the certificate's lowering witness where it has one
+(`Link.choose`, `readLowering`): the symbols of the script that the symbols of
+the input stand for, as Inox names them, resolved to the names that Logos gives
+them. Only the parameters of the quantifiers and the fields of function values
+of types with type parameters, which the witness doesn't name, are still found
+by matching terms (`Link.found`), and the link is checked whatever it is
+(`linkCheck`), so that a wrong witness makes the theorem not apply rather than
+apply wrongly. `--compare` says where the link that matching alone finds
+(`Link.of`) gives another answer, and `--links` prints both. For a
+certificate that the theorem doesn't apply to, `--input` prints the parts of
+`linkCheck` that fail, and the first constraint whose lowering is refused, by
+the shapes of the two terms.
 
 The first build compiles the modules that the executable imports, those of
 Mathlib too, which takes a quarter of an hour. Of the 72 certificates of the

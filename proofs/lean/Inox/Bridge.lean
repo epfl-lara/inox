@@ -2808,7 +2808,7 @@ theorem no_star_model (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping) (h
     (hP : ProgTy G D S P) (hdis : Discrete D S)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
-    (hcheck : r.check = true) (hkeeps : r.keeps = true)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hkeeps : r.keeps = true)
     (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor G P D S s e)
     (hfacts : FactsHoldBy (GoodOn (okCall G O P D S) r.equations)
       (GuardedUnfold (okCall G O P D S) r.equations) (extend r.base r.fresh) r.facts)
@@ -2816,7 +2816,7 @@ theorem no_star_model (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping) (h
     (hu : N.usortDom = M0.usortDom) :
     ¬ Satisfies (Model.star (defs D S) (interpOf G O P D S) M0 cd N) r.base := by
   have hw := wf_star (defs D S) (interpOf G O P D S) M0 cd hM0 hN hu
-  exact no_good_model_of_unfold_on sound hty (okCall G O P D S) hAccept hr hcheck hkeeps hfacts _
+  exact no_good_model_of_unfold_on sound hty (okCall G O P D S) hAccept hr hcheck htrust hkeeps hfacts _
     (goodOn_star hO hty hS hP hdis hE cd hM0 hN hu)
 
 end Equations
