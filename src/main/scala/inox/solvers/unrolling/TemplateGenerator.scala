@@ -510,7 +510,7 @@ trait TemplateGenerator { self: Templates =>
 
     // The tags of the clauses (see [[TemplateClauses]]): each clause is tagged with the case of
     // the generator that stores it, which [[inCase]] sets, and its role in that case
-    var tags = Map[Expr, ClauseTag]()
+    var tags: Map[Expr, ClauseTag] = OrderedMap.empty
     private var currentCase: String = "root"
     def tag(clause: Expr, role: String): Unit =
       if (loggingRules && !tags.contains(clause)) tags += clause -> ClauseTag(currentCase, role)

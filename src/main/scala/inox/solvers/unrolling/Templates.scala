@@ -553,7 +553,7 @@ trait Templates
       lambdas         : Seq[LambdaTemplate],
       quantifications : Seq[QuantificationTemplate],
       pointers : Pointers,
-      tags : Map[Encoded, certificates.ClauseTag] = Map.empty
+      tags : Map[Encoded, certificates.ClauseTag] = OrderedMap.empty
     ): TemplateContents = TemplateContents(
       pathVar,
       arguments,
@@ -715,7 +715,7 @@ trait Templates
       * i.e. the calls, applications, matchers and collection reads of the clauses, and their
       * equalities and typings (see [[encode]]). */
     case class Encoding(clauses: Clauses, items: Items, pointers: Pointers, stringRepr: () => String,
-                        tags: Map[Encoded, certificates.ClauseTag] = Map.empty)
+                        tags: Map[Encoded, certificates.ClauseTag] = OrderedMap.empty)
 
     def extractCalls(
       expr: Expr,
@@ -918,9 +918,9 @@ trait Templates
       }
 
       // the failure literals that the template asserts don't hold are tagged as such
-      val tags = if (!loggingRules) Map.empty[Encoded, certificates.ClauseTag] else
+      val tags = if (!loggingRules) OrderedMap.empty[Encoded, certificates.ClauseTag] else
         tmplClauses.tags.map((c, t) => encoder(c) -> t) ++
-          (if (partial) Map() else failures(exprVars).map(f => mkNot(f) -> certificates.ClauseTag("root", "no-failure")))
+          (if (partial) OrderedMap() else failures(exprVars).map(f => mkNot(f) -> certificates.ClauseTag("root", "no-failure")))
 
       Encoding(clauses, items, pointers, stringRepr, tags)
     }
