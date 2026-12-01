@@ -140,11 +140,218 @@ theorem cxCoveredBy_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hw
         exact imp_true_right (eval_bool hty hwf hgb)
     · exact absurd h (by simp)
 
-/-- The facts that the check covers, or `cxCoveredBy` from the clauses and the facts before them,
+/-! ## Congruences of the instances of quantifiers -/
+
+/-- The pairs of subterms where `x` and `y` differ, below the applications that they share. -/
+def diffPairs : Term → Term → List (Term × Term)
+  | .Apply f a, .Apply g b => diffPairs f g ++ diffPairs a b
+  | x, y => if x = y then [] else [(x, y)]
+
+/-- `x` with `v` where it is `s1` and `y` is `s2`. -/
+def abst (s1 s2 v : Term) : Term → Term → Term
+  | .Apply f a, .Apply g b =>
+    if Term.Apply f a = s1 ∧ Term.Apply g b = s2 then v
+    else .Apply (abst s1 s2 v f g) (abst s1 s2 v a b)
+  | x, y => if x = s1 ∧ y = s2 then v else x
+
+/-- The list of Eo of `t` alone. -/
+def one (t : Term) : Term := Instantiate.mkList [t]
+
+/-- `Q` with `t` for the variable `v`. -/
+def substOne (Q v t : Term) : Term :=
+  __substitute_simul_rec (.Boolean false) Q (one v) (one t) (Instantiate.mkList [])
+
+/-- The variable that stands for where two quantifiers differ. -/
+def congVar (s : Term) : Term :=
+  .Var (.String (SmtEval.native_string_lit "cong!y")) (__eo_typeof s)
+
+/-- The terms `qa` and `qb` are `Q` with `s1` and with `s2` for a variable, and the equality of
+`s1` and `s2` holds (`ent`): they have the same value. -/
+def congPair (ent : Term → Bool) (qa qb : Term) : Bool :=
+  match (diffPairs qa qb).eraseDups with
+  | [(s1, s2)] =>
+    let v := congVar s1
+    let Q := abst s1 s2 v qa qb
+    decide (substOne Q v s1 = qa) && decide (substOne Q v s2 = qb) &&
+      decide (__smtx_typeof (__eo_to_smt Q) ≠ .None) &&
+      decide (__smtx_typeof (__eo_to_smt qa) ≠ .None) &&
+      decide (__smtx_typeof (__eo_to_smt qb) ≠ .None) &&
+      Instantiate.allTranslate (one s1) && Instantiate.allTranslate (one s2) &&
+      Instantiate.actualsOk (one v) (one s1) && Instantiate.actualsOk (one v) (one s2) &&
+      decide (__smtx_typeof (__eo_to_smt s1) ≠ .None) &&
+      decide (__smtx_typeof (__eo_to_smt s1) ≠ .RegLan) &&
+      (ent (.Apply (.Apply (.UOp .eq) s1) s2) || ent (.Apply (.Apply (.UOp .eq) s2) s1))
+  | _ => false
+
+/-- The value of the local symbol `c` of a counterexample of `q`, with the instance `ψ`, is that of
+`q`, under `g`: `(= c ψ)` or `(= c (=> true ψ))` follows from the clauses `A` and the literals of
+`g`. -/
+def cxValue (A : List Term) (g c q ψ : Term) : Bool :=
+  Instantiate.instanceOf q ψ && decide (__smtx_typeof (__eo_to_smt ψ) = .Bool) &&
+    decide (__smtx_typeof (__eo_to_smt q) = .Bool) &&
+    (entailedBy [] (A.map __eo_to_smt) (lits (__eo_to_smt g) true)
+        (__eo_to_smt (.Apply (.Apply (.UOp .eq) c) ψ)) ||
+      entailedBy [] (A.map __eo_to_smt) (lits (__eo_to_smt g) true)
+        (__eo_to_smt (.Apply (.Apply (.UOp .eq) c) (mkImp (.Boolean true) ψ))))
+
+/-- `t` is `(=> g (= a b))`, where `a` and `b` are the local symbols of counterexamples of
+quantifiers that differ by terms that are equal under `g`. -/
+def cxCongB (r : TermSteps) (A : List Term) (t : Term) : Bool :=
+  decide (__smtx_typeof (__eo_to_smt t) = SmtType.Bool) &&
+    match t with
+    | .Apply (.Apply (.UOp .imp) g) (.Apply (.Apply (.UOp .eq) a) b) =>
+      r.skolems.any fun (ca, _, qa, ψa) => r.skolems.any fun (cb, _, qb, ψb) =>
+        decide (ca = a) && decide (cb = b) && cxValue A g a qa ψa && cxValue A g b qb ψb &&
+          congPair (fun e => entailedBy [] (A.map __eo_to_smt) (lits (__eo_to_smt g) true)
+            (__eo_to_smt e)) qa qb
+    | _ => false
+
+theorem congPair_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    {ent : Term → Bool}
+    (hent : ∀ e, ent e = true → __smtx_model_eval M (__eo_to_smt e) = SmtValue.Boolean true)
+    {qa qb : Term} (h : congPair ent qa qb = true) :
+    __smtx_model_eval M (__eo_to_smt qa) = __smtx_model_eval M (__eo_to_smt qb) := by
+  unfold congPair at h
+  split at h
+  · next s1 s2 _ =>
+    simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hs1, hs2⟩, hQ⟩, hqa⟩, hqb⟩, ht1⟩, ht2⟩, ha1⟩, ha2⟩, hn⟩, hr⟩, he⟩ := h
+    have hQtr : RuleProofs.eo_has_smt_translation (abst s1 s2 (congVar s1) qa qb) := hQ
+    have hA := InstantiateRule.substitute_simul_eval M hwf _ _ _ hQtr
+      (Instantiate.allTranslate_sound _ ht1) (Instantiate.actualsOk_sound _ _ ha1)
+      (by
+        unfold RuleProofs.eo_has_smt_translation
+        simp only [substOne, Instantiate.mkList] at hs1
+        rw [hs1]; exact hqa)
+    have hB := InstantiateRule.substitute_simul_eval M hwf _ _ _ hQtr
+      (Instantiate.allTranslate_sound _ ht2) (Instantiate.actualsOk_sound _ _ ha2)
+      (by
+        unfold RuleProofs.eo_has_smt_translation
+        simp only [substOne, Instantiate.mkList] at hs2
+        rw [hs2]; exact hqb)
+    simp only [substOne, Instantiate.mkList] at hs1 hs2
+    rw [hs1] at hA
+    rw [hs2] at hB
+    have hs : __smtx_model_eval M (__eo_to_smt s1) = __smtx_model_eval M (__eo_to_smt s2) := by
+      rcases he with he | he
+      · have := hent _ he
+        exact eval_of_eqKnown hty hwf (K := [(SmtTerm.eq (__eo_to_smt s1) (__eo_to_smt s2), true)])
+          (fun p hp => by simp only [List.mem_singleton] at hp; subst hp; exact this)
+          (by simp [eqKnown, known, hn, hr])
+      · have := hent _ he
+        exact eval_of_eqKnown hty hwf (K := [(SmtTerm.eq (__eo_to_smt s2) (__eo_to_smt s1), true)])
+          (fun p hp => by simp only [List.mem_singleton] at hp; subst hp; exact this)
+          (by simp [eqKnown, known, hn, hr])
+    rw [hA, hB]
+    simp only [one, Instantiate.mkList, congVar, InstantiateRule.pushSubstModel,
+      InstantiateRule.pushSubstModel_nil_left, hs]
+  · simp at h
+
+/-- What `cxValue` decides: the value of `c` is that of `q`, where `g` holds. -/
+theorem cxValue_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hwf : model_wf M)
+    (hcx : CxOk r M) {A : List Term}
+    (hA : ∀ a ∈ A, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true)
+    {g c k q ψ : Term} (hmem : (c, k, q, ψ) ∈ r.skolems)
+    (hg : __smtx_model_eval M (__eo_to_smt g) = SmtValue.Boolean true)
+    (h : cxValue A g c q ψ = true) :
+    __smtx_model_eval M (__eo_to_smt c) = __smtx_model_eval M (__eo_to_smt q) := by
+  simp only [cxValue, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨hi, hψb⟩, hqb⟩, he⟩ := h
+  have hgood : Good [] M := fun _ he => absurd he List.not_mem_nil
+  have hC : ∀ x ∈ A.map __eo_to_smt, __smtx_model_eval M x = SmtValue.Boolean true := by
+    intro x hx
+    obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hx
+    exact hA a ha
+  have hK := lits_sound _ true hg
+  -- the value of `ψ` is that of `q`
+  obtain ⟨bq, hbq⟩ := eval_bool hty hwf hqb
+  obtain ⟨bψ, hbψ⟩ := eval_bool hty hwf hψb
+  have hψq : bψ = bq := by
+    cases bq
+    · cases bψ
+      · rfl
+      · have := hcx c k q ψ hmem hbψ
+        rw [hbq] at this; cases this
+    · have := Instantiate.instanceOf_sound hwf hi hbq
+      rw [hbψ] at this; cases this; rfl
+  subst hψq
+  rcases he with he | he
+  · have heq := entailedBy_sound hty hgood hwf hC hK he
+    have := eval_eq_bool (x := __eo_to_smt c) (y := __eo_to_smt ψ) heq hbψ
+    rw [this, hbq]
+  · have heq := entailedBy_sound hty hgood hwf hC hK he
+    have himp : __smtx_model_eval M (SmtTerm.imp (SmtTerm.Boolean true) (__eo_to_smt ψ)) =
+        SmtValue.Boolean bψ := by
+      simp only [__smtx_model_eval, hbψ]
+      cases bψ <;> rfl
+    have := eval_eq_bool (x := __eo_to_smt c)
+      (y := SmtTerm.imp (SmtTerm.Boolean true) (__eo_to_smt ψ)) heq himp
+    rw [this, hbq]
+
+theorem eval_eq_self_bool (b : Bool) :
+    __smtx_model_eval_eq (SmtValue.Boolean b) (SmtValue.Boolean b) = SmtValue.Boolean true := by
+  cases b <;> simp [__smtx_model_eval_eq, native_veq]
+
+/-- What `cxCongB` decides holds where the clauses `A` and `CxOk` do. -/
+theorem cxCongB_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hwf : model_wf M)
+    (hcx : CxOk r M) {A : List Term}
+    (hA : ∀ a ∈ A, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) {t : Term}
+    (h : cxCongB r A t = true) :
+    __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
+  simp only [cxCongB, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨htb, h⟩ := h
+  split at h
+  · next g a b =>
+    simp only [List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨ca, ka, qa, ψa⟩, hma, ⟨cb, kb, qb, ψb⟩, hmb, ⟨⟨⟨⟨rfl, rfl⟩, hva⟩, hvb⟩, hc⟩⟩ := h
+    obtain ⟨hgb, heqb⟩ := typeof_imp_bool (x := __eo_to_smt g)
+      (y := __eo_to_smt (.Apply (.Apply (.UOp .eq) ca) cb)) htb
+    show __smtx_model_eval_imp _ _ = _
+    obtain ⟨bg, hbg⟩ := eval_bool hty hwf hgb
+    cases bg
+    · rw [hbg]
+      exact imp_false_left (eval_bool hty hwf heqb)
+    · have hgood : Good [] M := fun _ he => absurd he List.not_mem_nil
+      have hC : ∀ x ∈ A.map __eo_to_smt, __smtx_model_eval M x = SmtValue.Boolean true := by
+        intro x hx
+        obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hx
+        exact hA a ha
+      have hq := congPair_sound hty hwf
+        (fun e he => entailedBy_sound hty hgood hwf hC (lits_sound _ true hbg) he) hc
+      have h1 := cxValue_sound hty hwf hcx hA hma hbg hva
+      have h2 := cxValue_sound hty hwf hcx hA hmb hbg hvb
+      have hqb : __smtx_typeof (__eo_to_smt qa) = .Bool := by
+        simp only [cxValue, Bool.and_eq_true, decide_eq_true_eq] at hva
+        exact hva.1.2
+      obtain ⟨bq, hbq⟩ := eval_bool hty hwf hqb
+      have heq : __smtx_model_eval M (__eo_to_smt (.Apply (.Apply (.UOp .eq) ca) cb)) =
+          SmtValue.Boolean true := by
+        show __smtx_model_eval_eq _ _ = _
+        rw [h1, h2, ← hq, hbq]
+        exact eval_eq_self_bool bq
+      rw [heq]
+      exact imp_true_right (eval_bool hty hwf hgb)
+  · simp at h
+
+/-- What `cxCoveredBy` or `cxCongB` decides. -/
+def cxCovers (r : TermSteps) (A : List Term) (t : Term) : Bool :=
+  cxCoveredBy r A t || cxCongB r A t
+
+theorem cxCovers_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hwf : model_wf M)
+    (hcx : CxOk r M) {A : List Term}
+    (hA : ∀ a ∈ A, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) {t : Term}
+    (h : cxCovers r A t = true) :
+    __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
+  simp only [cxCovers, Bool.or_eq_true] at h
+  rcases h with h | h
+  · exact cxCoveredBy_sound hty hwf hcx hA h
+  · exact cxCongB_sound hty hwf hcx hA h
+
+/-- The facts that the check covers, or `cxCovers` from the clauses and the facts before them,
 from their first occurrence. -/
 def justCovered (r : TermSteps) (covered : Term → Bool) (t : Term) : Bool :=
   covered t ||
-    cxCoveredBy r (extend r.base r.fresh ++ r.facts.takeWhile fun x => !decide (x = t)) t
+    cxCovers r (extend r.base r.fresh ++ r.facts.takeWhile fun x => !decide (x = t)) t
 
 theorem takeWhile_sub {t : Term} :
     ∀ (pre post : List Term) x, x ∈ (pre ++ t :: post).takeWhile (fun x => !decide (x = t)) →
@@ -201,7 +408,7 @@ theorem trustedFacts_of_justified (hty : LogosTyping) {G : Graph} {O : Oracle} {
       rcases ht with ht | ht
       · exact .inl ht
       · refine .inr fun assums hsub M hG hsat => ?_
-        exact cxCoveredBy_sound hty hsat.1 (hcx bs M hG.1)
+        exact cxCovers_sound hty hsat.1 (hcx bs M hG.1)
           (fun a ha => hsat.2 a (hsub a ha)) ht)
     [] r.facts (by simp) (by simpa using h bs)
   simpa using this
