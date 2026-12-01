@@ -305,12 +305,12 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
         exact ihb env v hE he M hw hc hV N w hN hT K hK c hrb
       · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
         exact iha env v hE he M hw hc hV N w hN hT K hK c hra
-  | @and es hes ih =>
+  | @and Γ es hes ih =>
     intro env v hE he M hw hc hV N w hN hT K hK c hr
     rw [feval] at he
     simp only [tr, trs_eq] at hr
     exact reach_and hE hw hc hV hN hT hK hO hty hS hPD hct es v hes ih he hr
-  | @or es hes ih =>
+  | @or Γ es hes ih =>
     intro env v hE he M hw hc hV N w hN hT K hK c hr
     rw [feval] at he
     simp only [tr, trs_eq] at hr
@@ -322,7 +322,7 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
     rename_i b hb
     simp only [tr, reachesW] at hr
     exact ih env _ hE (eval_bool_ok hb) M hw hc hV N w hN hT K hK c hr
-  | @implies a b hta _ iha ihb =>
+  | @implies Γ a b hta _ iha ihb =>
     intro env v hE he M hw hc hV N w hN hT K hK c hr
     rw [feval] at he
     ok_split he
@@ -338,7 +338,7 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
       ok_split he
       rename_i y hy
       exact ihb env _ hE (eval_bool_ok hy) M hw hc hV N w hN hT K hK c hr
-  | @equals a b T _ _ iha ihb =>
+  | @equals Γ a b T _ _ iha ihb =>
     intro env v hE he M hw hc hV N w hN hT K hK c hr
     rw [feval] at he
     ok_split he
@@ -473,7 +473,7 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
     · exact ihm env _ hE hm M hw hc hV N w hN hT K hK c hr
     · exact ihk env _ hE hx M hw hc hV N w hN hT K hK c hr
     · exact ihw env _ hE hy M hw hc hV N w hN hT K hK c hr
-  | @invoke s args hs hl hargs ih =>
+  | @invoke Γ s args hs hl hargs ih =>
     intro env v hE he M hw hc hV N w hN hT K hK c hr
     rw [feval] at he
     ok_split he
@@ -500,7 +500,18 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
     · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
       simp only [tr] at hr
       exact ihb env v hE he M hw hc hV N w hN hT K hK c hr
-  | @adt k d i fs args hk hl hargs ih =>
+  | assumeAll _ _ _ _ ihb =>
+    intro env v hE he M hw hc hV N w hN hT K hK c hr
+    rw [feval] at he
+    ok_split he
+    rename_i b hb
+    cases b
+    · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
+      cases he
+    · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
+      simp only [tr] at hr
+      exact ihb env v hE he M hw hc hV N w hN hT K hK c hr
+  | @adt Γ k d i fs args hk hl hargs ih =>
     intro env v hE he M hw hc hV N w hN hT K hK c hr
     rw [feval] at he
     ok_split he
@@ -511,14 +522,14 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
     · simp [isCall] at hr
     · split at hr <;> simp [reachesW] at hr
     · exact reach_list hE hw hc hV hN hT hK args _ vs ih hlen hvs hr
-  | @isCons a k d i fs hk _ ih =>
+  | @isCons Γ a k d i fs hk _ ih =>
     intro env v hE he M hw hc hV N w hN hT K hK c hr
     rw [feval] at he
     ok_split he
     rename_i x hx
     simp [tr, hk, reachesW, isCall] at hr
     exact ih env _ hE hx M hw hc hV N w hN hT K hK c hr
-  | @sel a x d i j T hx _ ih =>
+  | @sel Γ a x d i j T hx _ ih =>
     intro env v hE he M hw hc hV N w hN hT K hK c hr
     rw [feval] at he
     ok_split he
@@ -633,13 +644,24 @@ end
 section Assumed
 variable (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
 
+/-- What an assumption that evaluation goes through, of term `φ` through `w`, says: `φ` is true
+in `N`, or the assumption is a universal quantifier (`HasTy.assumeAll`), which is true for Inox
+in `env`. The term of a quantifier has a binder, so `Through` says nothing of it: only its
+instances are facts (`Inox/Reached.lean`). -/
+def AHolds (n : Int) (Γ : List (Id × Ty)) (env : Env) (w : SmtTerm → SmtTerm) (N : SmtModel)
+    (φ : SmtTerm) : Prop :=
+  __smtx_model_eval N φ = SmtValue.Boolean true ∨
+    ∃ x T q, QBinder D S x T ∧ HasTy D S ((x, T) :: Γ) q .BooleanType ∧
+      w (tr D S Γ (.Forall [.Param x T] q)) = φ ∧
+      feval G O P n env (.Forall [.Param x T] q) = .Ok (.BoolV true)
+
 /-- What `holds_of_assumesW` says of `e`: where it has a value, the assumptions that its
 evaluation goes through hold. -/
 def Assumed (n : Int) (Γ : List (Id × Ty)) (e : Expr) : Prop :=
   ∀ env v, EnvTy D Γ env → feval G O P n env e = .Ok v →
     ∀ M, model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M →
       ∀ N w, model_wf N → Through D S Γ w N M → ∀ K, KSound N K →
-        ∀ φ, assumesW D S Γ w K φ e = true → __smtx_model_eval N φ = SmtValue.Boolean true
+        ∀ φ, assumesW D S Γ w K φ e = true → AHolds G O P D S n Γ env w N φ
 
 variable {G O P D S}
 
@@ -654,7 +676,7 @@ theorem assumed_list :
     ∀ (args : List Expr) (Ts : List Ty) (vs : List Value),
       (∀ p ∈ args.zip Ts, Assumed G O P D S n Γ p.1) → args.length = Ts.length →
       feval_list G O P n env args = .Ok vs → assumesAny D S Γ w K φ args = true →
-      __smtx_model_eval N φ = SmtValue.Boolean true
+      AHolds G O P D S n Γ env w N φ
   | [], _, _, _, _, _, hr => by simp [assumesAny] at hr
   | _ :: _, [], _, _, hl, _, _ => by simp at hl
   | a :: args, T :: Ts, vs, ih, hl, h, hr => by
@@ -672,7 +694,7 @@ theorem assumed_and (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : P
     (hct : CallTy G O P D S n) :
     ∀ (es : List Expr) (v : Value), (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
       (∀ e ∈ es, Assumed G O P D S n Γ e) → feval_and G O P n env es = .Ok v →
-      assumesAnd D S Γ w K φ es = true → __smtx_model_eval N φ = SmtValue.Boolean true
+      assumesAnd D S Γ w K φ es = true → AHolds G O P D S n Γ env w N φ
   | [], _, _, _, _, hr => by simp [assumesAnd] at hr
   | e :: es, v, hes, ih, h, hr => by
     rw [feval_and] at h
@@ -692,7 +714,7 @@ theorem assumed_or (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : Pr
     (hct : CallTy G O P D S n) :
     ∀ (es : List Expr) (v : Value), (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
       (∀ e ∈ es, Assumed G O P D S n Γ e) → feval_or G O P n env es = .Ok v →
-      assumesOr D S Γ w K φ es = true → __smtx_model_eval N φ = SmtValue.Boolean true
+      assumesOr D S Γ w K φ es = true → AHolds G O P D S n Γ env w N φ
   | [], _, _, _, _, hr => by simp [assumesOr] at hr
   | e :: es, v, hes, ih, h, hr => by
     rw [feval_or] at h
@@ -749,12 +771,12 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         exact ihb env v hE he M hw hc hV N w hN hT K hK φ hrb
       · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
         exact iha env v hE he M hw hc hV N w hN hT K hK φ hra
-  | @and es hes ih =>
+  | @and Γ es hes ih =>
     intro env v hE he M hw hc hV N w hN hT K hK φ hr
     rw [feval] at he
     simp only [assumesW] at hr
     exact assumed_and hE hw hc hV hN hT hK hO hty hS hPD hct es v hes ih he hr
-  | @or es hes ih =>
+  | @or Γ es hes ih =>
     intro env v hE he M hw hc hV N w hN hT K hK φ hr
     rw [feval] at he
     simp only [assumesW] at hr
@@ -766,7 +788,7 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     rename_i b hb
     simp only [assumesW] at hr
     exact ih env _ hE (eval_bool_ok hb) M hw hc hV N w hN hT K hK φ hr
-  | @implies a b hta _ iha ihb =>
+  | @implies Γ a b hta _ iha ihb =>
     intro env v hE he M hw hc hV N w hN hT K hK φ hr
     rw [feval] at he
     ok_split he
@@ -782,7 +804,7 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       ok_split he
       rename_i y hy
       exact ihb env _ hE (eval_bool_ok hy) M hw hc hV N w hN hT K hK φ hr
-  | @equals a b T _ _ iha ihb =>
+  | @equals Γ a b T _ _ iha ihb =>
     intro env v hE he M hw hc hV N w hN hT K hK φ hr
     rw [feval] at he
     ok_split he
@@ -824,7 +846,7 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     rcases hr with hr | hr
     · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
     · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
-  | @div a b hta htb iha ihb | @rem a b hta htb iha ihb | @mod a b hta htb iha ihb =>
+  | @div Γ a b hta htb iha ihb | @rem Γ a b hta htb iha ihb | @mod Γ a b hta htb iha ihb =>
     intro env v hE he M hw hc hV N w hN hT K hK φ hr
     rw [feval] at he
     ok_split he
@@ -839,12 +861,13 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       have hj : j ≠ 0 := by
         rintro rfl
         cases x <;> simp [arith_div, arith_rem, arith_mod] at he
+      refine .inl ?_
       rw [← hr]
       simp [__smtx_model_eval, (hT _ _ htb).trans (hbM M hw hc hV), trV, __smtx_model_eval_eq,
         native_veq, hj, __smtx_model_eval_not, native_not]
     · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
     · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
-  | @rDiv a b hta htb iha ihb =>
+  | @rDiv Γ a b hta htb iha ihb =>
     intro env v hE he M hw hc hV N w hN hT K hK φ hr
     rw [feval] at he
     ok_split he
@@ -862,6 +885,7 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         intro h0
         simp [arith_div, h0] at he
       have hq' : (q : ℝ) ≠ 0 := by exact_mod_cast Rat.num_ne_zero.mp hq
+      refine .inl ?_
       rw [← hr]
       simp [__smtx_model_eval, (hT _ _ htb).trans (hbM M hw hc hV), trV, ratOf_num_den,
         __smtx_model_eval_eq, native_veq, __smtx_model_eval_not, native_not,
@@ -950,7 +974,7 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     · exact ihm env _ hE hm M hw hc hV N w hN hT K hK φ hr
     · exact ihk env _ hE hx M hw hc hV N w hN hT K hK φ hr
     · exact ihw env _ hE hy M hw hc hV N w hN hT K hK φ hr
-  | @invoke s args hs hl hargs ih =>
+  | @invoke Γ s args hs hl hargs ih =>
     intro env v hE he M hw hc hV N w hN hT K hK φ hr
     rw [feval] at he
     ok_split he
@@ -958,7 +982,7 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     have hlen : args.length = (s.params.map Prod.snd).length := by simpa using hl
     simp only [assumesW] at hr
     exact assumed_list hE hw hc hV hN hT hK args _ vs ih hlen hvs hr
-  | @assume p b T htp _ ihp ihb =>
+  | @assume Γ p b T htp _ ihp ihb =>
     intro env v hE he M hw hc hV N w hN hT K hK φ hr
     rw [feval] at he
     ok_split he
@@ -970,11 +994,25 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
       rcases hr with (hr | hr) | hr
       · rw [← hr]
-        exact (hT _ _ htp).trans
+        exact .inl <| (hT _ _ htp).trans
           ((ev hO hty hS hPD hct htp env _ hE (eval_bool_ok hx)).2 M hw hc hV)
       · exact ihp env _ hE (eval_bool_ok hx) M hw hc hV N w hN hT K hK φ hr
       · exact ihb env v hE he M hw hc hV N w hN hT K hK φ hr
-  | @adt k d i fs args hk hl hargs ih =>
+  | assumeAll hB hq _ _ ihb =>
+    intro env v hE he M hw hc hV N w hN hT K hK φ hr
+    rw [feval] at he
+    ok_split he
+    rename_i x hx
+    cases x
+    · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
+      cases he
+    · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
+      simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
+      rcases hr with (hr | hr) | hr
+      · exact .inr ⟨_, _, _, hB, hq, hr, eval_bool_ok hx⟩
+      · simp [assumesW] at hr
+      · exact ihb env v hE he M hw hc hV N w hN hT K hK φ hr
+  | @adt Γ k d i fs args hk hl hargs ih =>
     intro env v hE he M hw hc hV N w hN hT K hK φ hr
     rw [feval] at he
     ok_split he
@@ -1003,7 +1041,8 @@ theorem assumed_of_call (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP 
     {N : SmtModel} {w : SmtTerm → SmtTerm} (hN : model_wf N) (hT : Through D S s.params w N M)
     {K : List (SmtTerm × Bool)} (hK : KSound N K) {φ : SmtTerm}
     (hr : assumesW D S s.params w K φ body = true) :
-    __smtx_model_eval N φ = SmtValue.Boolean true := by
+    ∃ bs, bind_all (s.params.map Prod.fst) vs = .Ok bs ∧
+      AHolds G O P D S (n - 1) s.params (Env.Env (bind_types [] [] []) bs) w N φ := by
   by_cases hn : n ≤ 0
   · rw [fcall_zero hn] at hcall; cases hcall
   rw [fcall_body hbody hn] at hcall
@@ -1013,8 +1052,8 @@ theorem assumed_of_call (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP 
     intro x T hx w hw'
     obtain ⟨u, hu, huT⟩ := bind_lookup s.params vs bs hbs hvs x T hx
     rw [lookup_var_det hw' hu]; exact huT
-  exact holds_of_assumesW hO hty hS hP.2 (call_ty' hO hty hS hP (n - 1)) hbty _ _ hE hcall M hw
-    (hc (n - 1)) (hV bs hbs) N w hN hT K hK φ hr
+  exact ⟨bs, hbs, holds_of_assumesW hO hty hS hP.2 (call_ty' hO hty hS hP (n - 1)) hbty _ _ hE
+    hcall M hw (hc (n - 1)) (hV bs hbs) N w hN hT K hK φ hr⟩
 
 end Assumed
 

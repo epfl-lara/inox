@@ -83,23 +83,23 @@ theorem noBinder_tr {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | var hx hT => simp [tr, hx, noBinder]
   | int i => rfl
   | bool b => rfl
-  | @and es _ ih =>
+  | @and Γ es _ ih =>
     simp only [tr, trs_eq]
     exact noBinder_andT _ fun t ht => by
       obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
       exact ih e he
-  | @or es _ ih =>
+  | @or Γ es _ ih =>
     simp only [tr, trs_eq]
     exact noBinder_orT _ fun t ht => by
       obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
       exact ih e he
-  | @invoke s args hs hl _ ih =>
+  | @invoke Γ s args hs hl _ ih =>
     simp only [tr, hs, trs_eq]
     refine noBinder_spine _ _ rfl fun t ht => ?_
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
     exact all_of_zip (Q := fun a => noBinder (tr D S Γ a) = true) (by simpa using hl) ih e he
   | assume _ _ _ ihb => simpa [tr] using ihb
-  | @adt c d i fs args hc hl _ ih =>
+  | @adt Γ c d i fs args hc hl _ ih =>
     simp only [tr, hc, trs_eq]
     refine noBinder_spine _ _ rfl fun t ht => ?_
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
@@ -152,23 +152,6 @@ theorem applyAll_push (M : SmtModel) (s : native_String) (T : SmtType) (w : SmtV
     rw [model_eval_apply_push]
     exact applyAll_push M s T w _ ws
 
-/-- The types that a quantifier may range over, and the fields of the datatypes that it may range
-over: integers, Booleans and datatypes. -/
-def simpleTy : Ty → Bool
-  | .IntegerType | .BooleanType => true
-  | .ADTType _ args => args.isEmpty
-  | _ => false
-
-/-- The fields of the datatypes `D` are of the types of `simpleTy`. -/
-def simpleData (D : List Data) : Bool :=
-  D.all fun d => d.ctors.all fun c => c.2.all fun f => simpleTy f.2
-
-theorem simpleTy_field {D : List Data} (h : simpleData D = true) {d : Data} (hd : d ∈ D)
-    {c : Id × List (Id × Ty)} (hc : c ∈ d.ctors) {f : Id × Ty} (hf : f ∈ c.2) :
-    simpleTy f.2 = true := by
-  simp only [simpleData, List.all_eq_true] at h
-  exact h d hd c hc f hf
-
 section Agree
 variable {G : Graph} {O : Oracle} {P : Program} {S : List Sig}
 
@@ -179,15 +162,6 @@ theorem callsOk_push {n : Int} {M : SmtModel} (hc : CallsOk G O P D S n M) (s : 
   simp only [__smtx_model_eval] at this ⊢
   rw [applyAll_push, lookup_push]
   exact this
-
-/-- What a quantifier asks of its parameter: an integer, a Boolean or a datatype whose fields, as
-those of the datatypes they mention, are such values (`simpleTy`), not named after a function,
-with a name that Logos doesn't reserve. -/
-structure QBinder (D : List Data) (S : List Sig) (x : Id) (T : Ty) : Prop where
-  ty : simpleTy T = true ∧ FragTy D T
-  data : T = .IntegerType ∨ T = .BooleanType ∨ simpleData D = true
-  fresh : ∀ s ∈ S, x ≠ s.name
-  unreserved : Unreserved (nm x)
 
 /-- The model `M` where the bound variable of `x` and the constant of `x` have the value `w`. -/
 def boundModel (D : List Data) (M : SmtModel) (x : Id) (T : Ty) (w : SmtValue) : SmtModel :=
@@ -1695,9 +1669,19 @@ def QAssumed (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Si
     ∀ M, model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M → ∀ K, KSound M K →
       ∀ φ, assumesW D S Γ (fun t => t) K φ e = true → QHolds G O P D S n Γ env M φ
 
+/-- An assumption of an expression of the fragment holds, or is a quantifier that is true for
+Inox (`HasTy.assumeAll`), which is an assumption of the query (`Formula`). -/
+theorem qHolds_of_aHolds {env : Env} {M : SmtModel} {φ : SmtTerm}
+    (h : AHolds G O P D S n Γ env (fun t => t) M φ) : QHolds G O P D S n Γ env M φ := by
+  rcases h with h | ⟨x, T, q, hB, hq, hr, he⟩
+  · exact .inl h
+  · refine .inr ⟨_, .forall_ hB hq, hr, he, ?_⟩
+    rw [← hr]
+    simp [tr, isQuant, exs, ptys, paramPairs]
+
 theorem qAssumed_of (h : Assumed G O P D S n Γ e) : QAssumed G O P D S n Γ e :=
   fun env v hE he M hw hc hV K hK φ hr =>
-    .inl (h env v hE he M hw hc hV M (fun t => t) hw (fun _ _ _ => rfl) K hK φ hr)
+    qHolds_of_aHolds (h env v hE he M hw hc hV M (fun t => t) hw (fun _ _ _ => rfl) K hK φ hr)
 
 /-- The term of an expression of the query is that of a value of its expression of the fragment,
 where it has one. -/
@@ -1796,7 +1780,7 @@ theorem q_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         simp [tr, isQuant, exs, ptys, paramPairs]
     · cases hp with
       | leaf hp =>
-        exact .inl <| holds_of_assumesW hO hty hS hPD hct hp env _ hE (eval_bool_ok hx) M hw hc hV M
+        exact qHolds_of_aHolds <| holds_of_assumesW hO hty hS hPD hct hp env _ hE (eval_bool_ok hx) M hw hc hV M
           (fun t => t) hw (fun _ _ _ => rfl) K hK φ hr
       | forall_ => simp [assumesW] at hr
       | foralls => simp [assumesW] at hr
@@ -1809,7 +1793,7 @@ theorem q_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     have hcM := (ev hO hty hS hPD hct htc env _ hE (eval_bool_ok hb)).2 M hw hc hV
     simp only [assumesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
     rcases hr with ((hr | ⟨hred, hr⟩) | ⟨hred, hr⟩) | ⟨hra, hrb⟩
-    · exact .inl <| holds_of_assumesW hO hty hS hPD hct htc env _ hE (eval_bool_ok hb) M hw hc hV
+    · exact qHolds_of_aHolds <| holds_of_assumesW hO hty hS hPD hct htc env _ hE (eval_bool_ok hb) M hw hc hV
         M (fun t => t) hw (fun _ _ _ => rfl) K hK φ hr
     · have hb' := red_agrees hty hw hK hcM hred
       subst hb'

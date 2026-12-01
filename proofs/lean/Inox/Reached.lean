@@ -280,7 +280,8 @@ of the function of `c'` has it, with the arguments of `c'` for its parameters. -
 def assumesBody (D : List Data) (S : List Sig) (eqs : List Equation) (K : List (SmtTerm × Bool))
     (ψ c' : SmtTerm) : Bool :=
   eqs.any fun e => decide (smtHead (lhsOf e) = smtHead c') && paramsB e.params (smtArgs c') &&
-    assumesW D S (sigOf e).params (substSmt (bindParams e.params (smtArgs c'))) K ψ (bodyOf e)
+    assumesW D S (sigOf e).params (substSmt (bindParams e.params (smtArgs c'))) K ψ (bodyOf e) &&
+    noBinder ψ
 
 /-- `φ` is `(=> g ψ)`, where `ψ` is an assumption that the evaluation of a call of `J` goes
 through, under the literals that `g` makes known, which make the guard of the call true: a
@@ -1601,6 +1602,7 @@ def LamBody (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig
             ∃ m v', feval G O P m (.Env (bind_types [] [] []) bs) (bodyOf e) = .Ok v' ∧
               trV D v' = trV D v
 
+set_option maxHeartbeats 1000000 in
 /-- An expression that `totalB` accepts, of the integers or the Booleans or a variable, gets a
 value wherever its variables have values. -/
 theorem total_eval {Γ : List (Id × Ty)} {env : Env}
@@ -1609,40 +1611,40 @@ theorem total_eval {Γ : List (Id × Ty)} {env : Env}
     totalB e = true → (T = .IntegerType ∨ T = .BooleanType ∨ ∃ x, e = .Variable x) →
       ∃ v, feval G O P n env e = .Ok v ∧ HasV D v T := by
   induction h
-  case var x T hx _ =>
-    intro _ _
+  case var _ x T hx _ =>
+    rename_i hb; intro _ _
     obtain ⟨v, hv, hvT⟩ := hb _ _ hx
     exact ⟨v, by rw [feval]; exact hv, hvT⟩
-  case int i => intro _ _; exact ⟨.IntV i, by rw [feval], trivial⟩
-  case bool b => intro _ _; exact ⟨.BoolV b, by rw [feval], trivial⟩
-  case plus a b _ _ iha ihb =>
-    intro hb' _
+  case int _ i => rename_i hb; intro _ _; exact ⟨.IntV i, by rw [feval], trivial⟩
+  case bool _ b => rename_i hb; intro _ _; exact ⟨.BoolV b, by rw [feval], trivial⟩
+  case plus _ a b _ _ iha ihb =>
+    rename_i hb; intro hb' _
     simp only [totalB, Bool.and_eq_true] at hb'
-    obtain ⟨va, ha, hva⟩ := iha hb'.1 (.inl rfl)
-    obtain ⟨vb, hb2, hvb⟩ := ihb hb'.2 (.inl rfl)
+    obtain ⟨va, ha, hva⟩ := iha hb hb'.1 (.inl rfl)
+    obtain ⟨vb, hb2, hvb⟩ := ihb hb hb'.2 (.inl rfl)
     obtain ⟨x, rfl⟩ : ∃ x, va = .IntV x := by cases va <;> simp_all [HasV]
     obtain ⟨y, rfl⟩ : ∃ y, vb = .IntV y := by cases vb <;> simp_all [HasV]
     exact ⟨.IntV (x + y), by rw [feval, ha, hb2]; rfl, trivial⟩
-  case minus a b _ _ iha ihb =>
-    intro hb' _
+  case minus _ a b _ _ iha ihb =>
+    rename_i hb; intro hb' _
     simp only [totalB, Bool.and_eq_true] at hb'
-    obtain ⟨va, ha, hva⟩ := iha hb'.1 (.inl rfl)
-    obtain ⟨vb, hb2, hvb⟩ := ihb hb'.2 (.inl rfl)
+    obtain ⟨va, ha, hva⟩ := iha hb hb'.1 (.inl rfl)
+    obtain ⟨vb, hb2, hvb⟩ := ihb hb hb'.2 (.inl rfl)
     obtain ⟨x, rfl⟩ : ∃ x, va = .IntV x := by cases va <;> simp_all [HasV]
     obtain ⟨y, rfl⟩ : ∃ y, vb = .IntV y := by cases vb <;> simp_all [HasV]
     exact ⟨.IntV (x - y), by rw [feval, ha, hb2]; rfl, trivial⟩
-  case times a b _ _ iha ihb =>
-    intro hb' _
+  case times _ a b _ _ iha ihb =>
+    rename_i hb; intro hb' _
     simp only [totalB, Bool.and_eq_true] at hb'
-    obtain ⟨va, ha, hva⟩ := iha hb'.1 (.inl rfl)
-    obtain ⟨vb, hb2, hvb⟩ := ihb hb'.2 (.inl rfl)
+    obtain ⟨va, ha, hva⟩ := iha hb hb'.1 (.inl rfl)
+    obtain ⟨vb, hb2, hvb⟩ := ihb hb hb'.2 (.inl rfl)
     obtain ⟨x, rfl⟩ : ∃ x, va = .IntV x := by cases va <;> simp_all [HasV]
     obtain ⟨y, rfl⟩ : ∃ y, vb = .IntV y := by cases vb <;> simp_all [HasV]
     exact ⟨.IntV (x * y), by rw [feval, ha, hb2]; rfl, trivial⟩
-  case uminus a _ iha =>
-    intro hb' _
+  case uminus _ a _ iha =>
+    rename_i hb; intro hb' _
     simp only [totalB] at hb'
-    obtain ⟨va, ha, hva⟩ := iha hb' (.inl rfl)
+    obtain ⟨va, ha, hva⟩ := iha hb hb' (.inl rfl)
     obtain ⟨x, rfl⟩ : ∃ x, va = .IntV x := by cases va <;> simp_all [HasV]
     exact ⟨.IntV (0 - x), by rw [feval, ha]; rfl, trivial⟩
   all_goals intro hb' hT; simp_all [totalB]
@@ -1841,7 +1843,7 @@ theorem assumesBody_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (h
   obtain ⟨s', hs', us, vs, rfl, hus, hvs, n, v, hcall⟩ := hpar
   simp only [lhsOf, hterm, Bool.and_eq_true, decide_eq_true_eq, smtHead_spine, smtArgs_spine,
     smtHead, smtArgs, List.nil_append] at h
-  obtain ⟨⟨hhead, hparams⟩, hr⟩ := h
+  obtain ⟨⟨⟨hhead, hparams⟩, hr⟩, hnb⟩ := h
   have hss : sigOf e = s' := sig_eq_of_name hS.nodup hs hs' (nm_inj (uconst_inj hhead))
   subst hss
   obtain ⟨hσ, _⟩ := params_of_paramsB hty hw hparams
@@ -1855,7 +1857,10 @@ theorem assumesBody_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (h
     intro e' T' h'
     rw [← hM']
     exact eval_subst hσ M _ (noBinder_tr h')
-  exact assumed_of_call hO hty hS hP hbody hbty hvs hcall hw' hc' hV' hw hT hK hr
+  obtain ⟨_, _, h | ⟨x, T, q, _, _, rfl, _⟩⟩ :=
+    assumed_of_call hO hty hS hP hbody hbty hvs hcall hw' hc' hV' hw hT hK hr
+  · exact h
+  · simp [tr, exs, ptys, paramPairs, substSmt, noBinder] at hnb
 
 /-- A clause that states an assumption of a call whose guard holds is true. -/
 theorem assumed_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
