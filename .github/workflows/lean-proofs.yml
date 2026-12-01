@@ -43,12 +43,14 @@ jobs:
     steps:
     - name: Checkout
       uses: actions/checkout@v7
+    # The Lake packages (Mathlib and Logos, about 3 GB) are cached once for each toolchain and
+    # manifest, and the build of the package itself for each push to main. Pull requests restore
+    # both and save neither, since a cache of each push would fill the 10 GB of the repository and
+    # evict the others (the sbt dependencies, which then come from Maven Central again).
     # A push to main that a pull request's passing build already checked (see
-    # .github/scripts/find-reusable-run.sh) reuses that build: main's Lake cache,
-    # which pull requests restore and can't save to, gets the build of the
-    # pull request in place of its own (under lean-action's key), and nothing is
-    # built. When the lookup fails, or main has no cache for the same toolchain
-    # and dependencies, it builds.
+    # .github/scripts/find-reusable-run.sh) reuses that build in place of its own, and nothing is
+    # built. When the lookup fails, or main has no packages for the same toolchain and
+    # dependencies, it builds.
     - name: Look for a passing pull request build of the same tree
       id: previous
       if: github.event_name == 'push'
@@ -57,17 +59,21 @@ jobs:
       run: .github/scripts/find-reusable-run.sh
       env:
         GH_TOKEN: ${{ github.token }}
-    - name: Restore main's Lake cache
-      id: main-cache
-      if: steps.previous.outputs.run-id != ''
+    - name: Restore the Lake packages
+      id: packages
       uses: actions/cache/restore@v6
       with:
-        path: proofs/semantics/.lake
-        key: lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/semantics/lean-toolchain') }}-${{ hashFiles('proofs/semantics/lake-manifest.json') }}-${{ github.sha }}
-        restore-keys: lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/semantics/lean-toolchain') }}-${{ hashFiles('proofs/semantics/lake-manifest.json') }}
+        path: proofs/semantics/.lake/packages
+        key: lake-packages-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/semantics/lean-toolchain') }}-${{ hashFiles('proofs/semantics/lake-manifest.json') }}
+    - name: Restore main's Lake build
+      uses: actions/cache/restore@v6
+      with:
+        path: proofs/semantics/.lake/build
+        key: lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/semantics/lean-toolchain') }}-${{ hashFiles('proofs/semantics/lake-manifest.json') }}-${{ github.sha }}
+        restore-keys: lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/semantics/lean-toolchain') }}-${{ hashFiles('proofs/semantics/lake-manifest.json') }}-
     - name: Download the build of the reused pull request build
       id: reused-build
-      if: steps.main-cache.outputs.cache-matched-key != ''
+      if: steps.previous.outputs.run-id != '' && steps.packages.outputs.cache-hit == 'true'
       continue-on-error: true
       uses: actions/download-artifact@v8
       # Hides the deprecation warning that download-artifact makes Node.js print (actions/download-artifact#484)
@@ -90,18 +96,25 @@ jobs:
         echo "Reused [pull request build $REUSED_RUN]($url), which checked the same Git tree, and saved its build to main's Lake cache." >> "$GITHUB_STEP_SUMMARY"
       env:
         REUSED_RUN: ${{ steps.previous.outputs.run-id }}
-    - name: Save main's Lake cache with that build
-      if: steps.reuse.outputs.ok == 'true'
-      uses: actions/cache/save@v6
-      with:
-        path: proofs/semantics/.lake
-        key: lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/semantics/lean-toolchain') }}-${{ hashFiles('proofs/semantics/lake-manifest.json') }}-${{ github.sha }}
     # Lean checks that the generated definitions are total
     - name: Build the Lean semantics
       if: steps.reuse.outputs.ok != 'true'
       uses: leanprover/lean-action@v1
       with:
         lake-package-directory: proofs/semantics
+        use-github-cache: false
+    - name: Save the Lake packages
+      if: github.event_name == 'push' && steps.packages.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: proofs/semantics/.lake/packages
+        key: lake-packages-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/semantics/lean-toolchain') }}-${{ hashFiles('proofs/semantics/lake-manifest.json') }}
+    - name: Save main's Lake build
+      if: github.event_name == 'push'
+      uses: actions/cache/save@v6
+      with:
+        path: proofs/semantics/.lake/build
+        key: lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/semantics/lean-toolchain') }}-${{ hashFiles('proofs/semantics/lake-manifest.json') }}-${{ github.sha }}
     # Read by the push to main that can reuse this build.
     - name: Archive the build for main
       if: github.event_name == 'pull_request' && github.base_ref == 'main'
@@ -128,12 +141,14 @@ jobs:
     steps:
     - name: Checkout
       uses: actions/checkout@v7
+    # The Lake packages (Mathlib and Logos, about 3 GB) are cached once for each toolchain and
+    # manifest, and the build of the package itself for each push to main. Pull requests restore
+    # both and save neither, since a cache of each push would fill the 10 GB of the repository and
+    # evict the others (the sbt dependencies, which then come from Maven Central again).
     # A push to main that a pull request's passing build already checked (see
-    # .github/scripts/find-reusable-run.sh) reuses that build: main's Lake cache,
-    # which pull requests restore and can't save to, gets the build of the
-    # pull request in place of its own (under lean-action's key), and nothing is
-    # built. When the lookup fails, or main has no cache for the same toolchain
-    # and dependencies, it builds.
+    # .github/scripts/find-reusable-run.sh) reuses that build in place of its own, and nothing is
+    # built. When the lookup fails, or main has no packages for the same toolchain and
+    # dependencies, it builds.
     - name: Look for a passing pull request build of the same tree
       id: previous
       if: github.event_name == 'push'
@@ -142,17 +157,21 @@ jobs:
       run: .github/scripts/find-reusable-run.sh
       env:
         GH_TOKEN: ${{ github.token }}
-    - name: Restore main's Lake cache
-      id: main-cache
-      if: steps.previous.outputs.run-id != ''
+    - name: Restore the Lake packages
+      id: packages
       uses: actions/cache/restore@v6
       with:
-        path: proofs/lean/verification/.lake
-        key: lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/lean/verification/lean-toolchain') }}-${{ hashFiles('proofs/lean/verification/lake-manifest.json') }}-${{ github.sha }}
-        restore-keys: lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/lean/verification/lean-toolchain') }}-${{ hashFiles('proofs/lean/verification/lake-manifest.json') }}
+        path: proofs/lean/verification/.lake/packages
+        key: lake-packages-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/lean/verification/lean-toolchain') }}-${{ hashFiles('proofs/lean/verification/lake-manifest.json') }}
+    - name: Restore main's Lake build
+      uses: actions/cache/restore@v6
+      with:
+        path: proofs/lean/verification/.lake/build
+        key: lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/lean/verification/lean-toolchain') }}-${{ hashFiles('proofs/lean/verification/lake-manifest.json') }}-${{ github.sha }}
+        restore-keys: lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/lean/verification/lean-toolchain') }}-${{ hashFiles('proofs/lean/verification/lake-manifest.json') }}-
     - name: Download the build of the reused pull request build
       id: reused-build
-      if: steps.main-cache.outputs.cache-matched-key != ''
+      if: steps.previous.outputs.run-id != '' && steps.packages.outputs.cache-hit == 'true'
       continue-on-error: true
       uses: actions/download-artifact@v8
       # Hides the deprecation warning that download-artifact makes Node.js print (actions/download-artifact#484)
@@ -175,17 +194,12 @@ jobs:
         echo "Reused [pull request build $REUSED_RUN]($url), which checked the same Git tree, and saved its build to main's Lake cache." >> "$GITHUB_STEP_SUMMARY"
       env:
         REUSED_RUN: ${{ steps.previous.outputs.run-id }}
-    - name: Save main's Lake cache with that build
-      if: steps.reuse.outputs.ok == 'true'
-      uses: actions/cache/save@v6
-      with:
-        path: proofs/lean/verification/.lake
-        key: lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/lean/verification/lean-toolchain') }}-${{ hashFiles('proofs/lean/verification/lake-manifest.json') }}-${{ github.sha }}
     - name: Build the theorems
       if: steps.reuse.outputs.ok != 'true'
       uses: leanprover/lean-action@v1
       with:
         lake-package-directory: proofs/lean/verification
+        use-github-cache: false
     # only its module: linking the executable compiles every module that it imports, Mathlib's
     # included, to C, which takes longer than the theorems
     - name: Build the command that runs their checks
@@ -196,6 +210,18 @@ jobs:
       if: ${{ inputs.closed }}
       working-directory: proofs/lean/verification
       run: lake build InoxClosed
+    - name: Save the Lake packages
+      if: github.event_name == 'push' && steps.packages.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: proofs/lean/verification/.lake/packages
+        key: lake-packages-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/lean/verification/lean-toolchain') }}-${{ hashFiles('proofs/lean/verification/lake-manifest.json') }}
+    - name: Save main's Lake build
+      if: github.event_name == 'push'
+      uses: actions/cache/save@v6
+      with:
+        path: proofs/lean/verification/.lake/build
+        key: lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/lean/verification/lean-toolchain') }}-${{ hashFiles('proofs/lean/verification/lake-manifest.json') }}-${{ github.sha }}
     # Read by the push to main that can reuse this build.
     - name: Archive the build for main
       if: github.event_name == 'pull_request' && github.base_ref == 'main'
