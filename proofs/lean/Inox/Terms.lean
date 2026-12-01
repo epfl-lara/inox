@@ -1808,7 +1808,10 @@ def red (K : List (SmtTerm × Bool)) : SmtTerm → SmtTerm
   | .ite c a b => lookupOr K (.ite c a b) (match red K c with
     | .Boolean true => red K a
     | .Boolean false => red K b
-    | c' => .ite c' (red K a) (red K b))
+    | c' =>
+      -- a Boolean condition doesn't matter where both branches are the same
+      if red K a = red K b && __smtx_typeof c = .Bool then red K a
+      else .ite c' (red K a) (red K b))
   | .not x => lookupOr K (.not x) (match red K x with
     | .Boolean b => .Boolean (SmtEval.native_not b)
     | x' => .not x')

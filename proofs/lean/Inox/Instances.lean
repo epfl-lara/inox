@@ -199,7 +199,18 @@ theorem eval_red (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {K : List
     split
     · next h => rw [h] at hc; simp only [__smtx_model_eval, ← hc, eval_red hty hwf hK a]; rfl
     · next h => rw [h] at hc; simp only [__smtx_model_eval, ← hc, eval_red hty hwf hK b]; rfl
-    · simp only [__smtx_model_eval, hc, eval_red hty hwf hK a, eval_red hty hwf hK b]
+    · split
+      · next hab =>
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hab
+        obtain ⟨bc, hbc⟩ := eval_bool hty hwf hab.2
+        have e1 := eval_red hty hwf hK a
+        have e2 : __smtx_model_eval M (red K a) = __smtx_model_eval M b := by
+          rw [hab.1]; exact eval_red hty hwf hK b
+        simp only [__smtx_model_eval, hbc]
+        cases bc
+        · simp only [__smtx_model_eval_ite]; exact e2
+        · simp only [__smtx_model_eval_ite]; exact e1
+      · simp only [__smtx_model_eval, hc, eval_red hty hwf hK a, eval_red hty hwf hK b]
   case not x =>
     simp only [red]
     apply eval_lookupOr hK
