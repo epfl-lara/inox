@@ -1557,6 +1557,13 @@ def termStepsOf (checked : Checked) (terms : List Term) : Except String TermStep
           else out
         (out, cs.drop n, ds.drop nd)) ([], ruleTerms, defs)
     let facts := facts ++ completeFacts.map (·.1)
+    -- the facts that the template generator makes as the definition of a local symbol, the
+    -- negation of a quantifier as its instance, which are definitions where they can be steps
+    let tagDefs := (facts.zip (factTags checked counts ruleTerms fresh)).filterMap fun (t, tag) =>
+      match tag, t with
+      | some ("forall", "negated-instance"), .Apply (.Apply (.UOp .eq) _) _ => some t
+      | _, _ => none
+    let defs := defs ++ tagDefs
     -- a constant that a fact `(=> b (= c e))` unfolds and that has a definition other than the
     -- unrolling of a typing, `(ite (is C x) (and tp …) true)`, is that definition, where it can
     -- be a step, and may be true otherwise
