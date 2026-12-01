@@ -570,6 +570,40 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
     Bool.false_eq_true, implies_true]
   exact hcall _ []
 
+/-- The function that merges, of a function of the body `mergeBody`: `h`, `c`, the parameters,
+the parameter of the quantifier and its type. -/
+def mergeShape : FunDef → Option (Id × Id × Id × Id × Id × Id × Ty)
+  | .FunDef _ [] [p1, p2, p3]
+      (.Assume (.Forall [.Param x T] (.Equals (.MapApply (.FunctionInvocation h [] [
+          .FunctionInvocation c [] [], .Variable q1, .Variable q2, .Variable q3]) (.Variable x1))
+        (.IfExpr (.ElementOfSet (.Variable x2) (.Variable q4))
+          (.MapApply (.Variable q5) (.Variable x3)) (.MapApply (.Variable q6) (.Variable x4)))))
+        (.FunctionInvocation h' [] [.FunctionInvocation c' [] [], .Variable q7, .Variable q8,
+          .Variable q9])) =>
+    if q1 = p1 ∧ q2 = p2 ∧ q3 = p3 ∧ q4 = p1 ∧ q5 = p2 ∧ q6 = p3 ∧ q7 = p1 ∧ q8 = p2 ∧ q9 = p3 ∧
+        x1 = x ∧ x2 = x ∧ x3 = x ∧ x4 = x ∧ h' = h ∧ c' = c then
+      some (h, c, p1, p2, p3, x, T)
+    else none
+  | _ => none
+
+theorem mergeShape_spec {f : Id} {tps : List Id} {ps : List Id} {b : Expr}
+    {h c p1 p2 p3 x : Id} {T : Ty}
+    (hs : mergeShape (.FunDef f tps ps b) = some (h, c, p1, p2, p3, x, T)) :
+    tps = [] ∧ ps = [p1, p2, p3] ∧ b = mergeBody h c p1 p2 p3 x T := by
+  unfold mergeShape at hs
+  split at hs
+  · rename_i heq
+    simp only [FunDef.FunDef.injEq] at heq
+    obtain ⟨-, rfl, rfl, rfl⟩ := heq
+    split at hs
+    · next he =>
+      obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := he
+      simp only [Option.some.injEq, Prod.mk.injEq] at hs
+      obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hs
+      exact ⟨rfl, rfl, rfl⟩
+    · cases hs
+  · cases hs
+
 /-! ## The graph of the merge, on values of the bridge -/
 
 section Graph

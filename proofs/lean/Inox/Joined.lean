@@ -2,6 +2,7 @@
 import Inox.Reached
 import Inox.Input
 import Inox.Lowered
+import Inox.MergeFn
 import Inox.Simplified
 import Inox.Closures
 import Inox.Countable
@@ -1779,6 +1780,10 @@ structure Link where
   /-- the variables of curried function values of the input, with the functions of Logos that
   the applications of the results of their applications call -/
   ψr : List (Id × Id) := []
+  /-- the functions of the equations that merge maps (`Inox.MergeFn.mergeBody`), with the free
+  functions whose results their bodies constrain and the free functions of no parameters of
+  the codes that they pass them -/
+  mg : List (Id × Id × Id) := []
 
 /-- The type parameter that a type is. -/
 def tpOf : Ty → Option Id
@@ -1906,7 +1911,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   ⟨ρ, N.funs.eraseDups, κ, σ, μ, N.apps.eraseDups,
     N.vars.eraseDups, ((τv ++ τf).eraseDups).map (fun (a, c, _) => (a, c)),
     ((τv ++ τf).eraseDups).map (fun (a, _, s) => (a, s)), N.unints.eraseDups, θu ++ θf, [], [],
-    N.rapps.eraseDups⟩
+    N.rapps.eraseDups, []⟩
 
 /-- The link of the input with the query that `pairs` finds. -/
 def Link.of (R : InputRead) (r : TermSteps) : Link := Link.ofNames R r (Link.found R r)
@@ -2188,6 +2193,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | some g, some (ks, k) => some (g, L.instKinds R f ks k)
     | _, _ => none
   finst f := L.θs.lookup f
+  merges g := L.mg.any (·.1 == g)
   ctors c := L.κ.lookup c
   fields f := L.σ.lookup f
   kinds c := match L.κ.lookup c, lookup_ctor R.ctors c with
@@ -4178,13 +4184,49 @@ def Link.prune (R : InputRead) (r : TermSteps) (L : Link) : Link :=
       (sigsOf r.equations).all (·.name != c) && L.φ.all (·.2 != c) && L.ψ.all (·.2 != c) &&
       (freeSigs r).any fun s => s.name == c && s.params.isEmpty && s.ret matches .IntegerType }
 
+/-- The functions of the equations that merge maps, with the functions that their bodies call. -/
+def mergesOf (r : TermSteps) : List (Id × Id × Id) :=
+  (r.equations.map funOf).filterMap fun fd => match fd with
+    | .FunDef g _ _ _ => (Inox.MergeFn.mergeShape fd).map fun (h, c, _) => (g, h, c)
+
+/-- The function `g` of the equations merges maps, with `h` and `c`: its body is
+`Inox.MergeFn.mergeBody`, the keys are of a datatype of wrapped integers, `h` is a free function
+of a code, a set and two maps to a map of their types, `c` a free function of no parameters of
+an integer, and nothing else gives them graphs or bodies. -/
+def mergeCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Id × Id → Bool
+  | (g, h, c) =>
+  let D := dataOf r
+  (sigsOf r.equations).any (·.name == g) &&
+  (match lookup_fun (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) g with
+   | .Ok (.FunDef g0 tps ps b) => g0 == g &&
+     match Inox.MergeFn.mergeShape (.FunDef g0 tps ps b) with
+     | some (h', c', p1, p2, p3, x, .ADTType k []) =>
+       h' == h && c' == c && x != p1 && x != p2 && x != p3 && p1 != p2 && p1 != p3 && p2 != p3 &&
+       D.all (fun d => d.name != k || d.ctors.all fun cf => cf.2 matches [(_, .IntegerType)]) &&
+       (D.flatMap (ctorsOfDataR (L.refinements R))).all (fun
+         | .Constructor _ s ps => s != k || ps matches [.Param _ .IntegerType]) &&
+       (freeSigs r).any (fun s => s.name == h && match s.params.map Prod.snd, s.ret with
+         | [.IntegerType, .SetType (.ADTType k1 []), .MapType (.ADTType k2 []) B1,
+             .MapType (.ADTType k3 []) B2], .MapType (.ADTType k4 []) B3 =>
+           k1 == k && k2 == k && k3 == k && k4 == k && Inox.Lowered.tyEq 100 B1 B3 &&
+             Inox.Lowered.tyEq 100 B2 B3
+         | _, _ => false)
+     | _ => false
+   | _ => false) &&
+  (freeSigs r).any (fun s => s.name == c && s.params.isEmpty && s.ret matches .IntegerType) &&
+  h != c && (L.appTy R h).isNone && (L.appTy R c).isNone &&
+  L.υ.all (fun p => p.2 != h && p.2 != c) && L.mg.all (·.2.1 != c) &&
+  L.φ.all (fun p => p.2 != h && p.2 != c) &&
+  (sigsOf r.equations).all (fun s => s.name != h && s.name != c)
+
 /-- The link that the checks are of: that of the certificate's lowering witness where it has
 one, and the one that `pairs` finds otherwise. Any link will do for the theorem
 (`no_input_solution`): a wrong one makes the checks fail. -/
 def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps) : Link :=
-  match readLowering certificate checked with
-  | some W => Link.prune R r (Link.ofWitness R r W)
-  | none => Link.of R r
+  let L := match readLowering certificate checked with
+    | some W => Link.prune R r (Link.ofWitness R r W)
+    | none => Link.of R r
+  { L with mg := mergesOf r }
 
 /-- The input is lowered to the program and the query that Logos reads from the certificate:
 the equations define every function that the query calls, each expression of the query is what a
@@ -4201,7 +4243,7 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
   dataLinkCheck R L (linkProgram R r L) M &&
   ((freeSigs r).zip (freeBodies R r L)).all (fun (s, b) => (S.apps s.name).isSome ||
-    L.υ.any (·.2 == s.name) ||
+    L.υ.any (·.2 == s.name) || L.mg.any (fun m => m.2.1 == s.name || m.2.2 == s.name) ||
       (kind D s.ret).isSome && infer D (sigsR r) s.params b == kind D s.ret) &&
     R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunTy p.2) &&
     Qt.all (fun q' => litOk L W Γt Qt q' ||
@@ -4250,7 +4292,8 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
     L.φ.all (fun (f, _) => match S.rfuns f with
       | some (g, ks, k) => funCheck S.base R.funs
           (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) f g ks k
-      | none => true)
+      | none => true) &&
+    L.mg.all (mergeCheck R r L)
 
 /-- The functions of `φ` whose bodies are lowered without assuming refinements of results of
 calls, where those of `rf` are: those that remain where the others are left out, `n` times. -/
@@ -5942,6 +5985,13 @@ noncomputable def interpAt (R : InputRead) (f : Id) (θ : List Ty) : Value :=
 theorem interpAt_nil (R : InputRead) (f : Id) : interpAt R f [] = interpOf R f := by
   simp only [interpAt, interpOf, List.zip_nil_right, tyAt_nil]
 
+/-- The graph of the free functions that the functions that merge maps call: the merge, and a
+code. -/
+noncomputable def mergeGraph (L : Link) (g : Id) : Option (List Value → Result Value) :=
+  if L.mg.any (·.2.1 == g) then some Inox.MergeFn.mergeG
+  else if L.mg.any (·.2.2 == g) then some fun _ => .Ok (.IntV 0)
+  else none
+
 /-- The graph of the functions that applications of function values call, and of the functions
 of no parameters that give the codes of the interpretations of uninterpreted functions. -/
 noncomputable def appGraph (O : Oracle) (R : InputRead) (L : Link) (C : Int → Option Value) :
@@ -5951,7 +6001,7 @@ noncomputable def appGraph (O : Oracle) (R : InputRead) (L : Link) (C : Int → 
   | _ => match L.υ.find? (·.2 == g) with
     | some (f, _) => some fun _ =>
       .Ok (.IntV (Inox.Countable.valueCode (interpAt R f ((L.θs.lookup f).getD []))))
-    | none => none
+    | none => mergeGraph L g
 
 /-- The refinement of the results of the calls of the function `g` of Logos that the
 applications of the code of the interpretation of the uninterpreted function `f`, the result of
@@ -6324,6 +6374,107 @@ theorem unintsCheck_spec {R : InputRead} {r : TermSteps} {L : Link}
     fun e he' => he _ (List.mem_map_of_mem he'), hφ, hψ', hψr, s, hs, hn, hp,
     ?_⟩
   revert hr; cases s.ret <;> simp
+
+/-- What `mergeCheck` checks of a function that merges maps. -/
+theorem mergeCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {g h c : Id}
+    (hm : mergeCheck R r L (g, h, c) = true) :
+    (∃ e ∈ r.equations, (sigOf e).name = g) ∧
+    (∃ p1 p2 p3 x k, FunIn g [] [p1, p2, p3]
+        (Inox.MergeFn.mergeBody h c p1 p2 p3 x (.ADTType k [])) (linkProgram R r L) ∧
+      x ≠ p1 ∧ x ≠ p2 ∧ x ≠ p3 ∧ p1 ≠ p2 ∧ p1 ≠ p3 ∧ p2 ≠ p3 ∧
+      Inox.MergeFn.WrapData (dataOf r) k ∧
+      (∀ c' c0 ps, lookup_ctor ((dataOf r).flatMap (ctorsOfDataR (L.refinements R))) c' =
+        .Ok (.Constructor c0 k ps) → ∃ y, ps = [.Param y .IntegerType]) ∧
+      ∃ s ∈ freeSigs r, s.name = h ∧ ∃ B, s.params.map Prod.snd = [.IntegerType,
+        .SetType (.ADTType k []), .MapType (.ADTType k []) B, .MapType (.ADTType k []) B] ∧
+        s.ret = .MapType (.ADTType k []) B) ∧
+    (∃ s ∈ freeSigs r, s.name = c ∧ s.params = [] ∧ s.ret = .IntegerType) ∧
+    h ≠ c ∧ L.appTy R h = none ∧ L.appTy R c = none ∧ (∀ p ∈ L.υ, p.2 ≠ h ∧ p.2 ≠ c) ∧
+    (∀ m ∈ L.mg, m.2.1 ≠ c) ∧ (∀ p ∈ L.φ, p.2 ≠ h ∧ p.2 ≠ c) ∧
+    (∀ e ∈ r.equations, (sigOf e).name ≠ h ∧ (sigOf e).name ≠ c) := by
+  unfold mergeCheck at hm
+  simp only [Bool.and_eq_true] at hm
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hg, hb⟩, hc⟩, hhc⟩, hah⟩, hac⟩, hυ⟩, hmg⟩, hφ⟩, he⟩ := hm
+  refine ⟨?_, ?_, ?_, by simpa using hhc, by simpa using hah, by simpa using hac, ?_, ?_, ?_, ?_⟩
+  · simp only [sigsOf, List.any_map, List.any_eq_true, Function.comp, beq_iff_eq] at hg
+    exact hg
+  · split at hb
+    · next g0 tps ps b hl =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hb
+      obtain ⟨rfl, hb⟩ := hb
+      split at hb
+      · next h' c' p1 p2 p3 x k hs =>
+        obtain ⟨rfl, rfl, rfl⟩ := Inox.MergeFn.mergeShape_spec hs
+        simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq, List.all_eq_true,
+          List.any_eq_true, Bool.or_eq_true] at hb
+        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, hD⟩, hcs⟩, s, hs, hsn, hsh⟩ :=
+          hb
+        refine ⟨p1, p2, p3, x, k, hl, h1, h2, h3, h4, h5, h6, ?_, ?_, s, hs, hsn, ?_⟩
+        · intro c0 d i fs hf hdn
+          obtain ⟨hd, hi⟩ := findCtor_spec hf
+          rcases hD d hd with hn | hall
+          · exact absurd hdn hn
+          · have := hall (c0, fs) (List.mem_of_getElem? hi)
+            revert this
+            simp only
+            split
+            · intro; exact ⟨_, rfl⟩
+            · simp
+        · intro c' c0 ps hl'
+          obtain ⟨hmem, -⟩ := Inox.Simplified.lookup_ctor_mem hl'
+          rcases hcs _ hmem with hn | hps
+          · simp at hn
+          · revert hps
+            simp only
+            split
+            · intro; exact ⟨_, rfl⟩
+            · simp
+        · revert hsh
+          split
+          · next k1 k2 B1 k3 B2 k4 B3 hp hr =>
+            simp only [Bool.and_eq_true, beq_iff_eq]
+            rintro ⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, h1⟩, h2⟩
+            cases Inox.Lowered.tyEq_eq _ _ _ h1
+            cases Inox.Lowered.tyEq_eq _ _ _ h2
+            exact ⟨B1, hp, hr⟩
+          · simp
+      · simp at hb
+    · cases hb
+  · simp only [List.any_eq_true, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at hc
+    obtain ⟨s, hs, ⟨hn, hp⟩, hr⟩ := hc
+    refine ⟨s, hs, hn, hp, ?_⟩
+    revert hr; cases s.ret <;> simp
+  · simpa [List.all_eq_true] using hυ
+  · simpa [List.all_eq_true] using hmg
+  · simpa [List.all_eq_true] using hφ
+  · simp only [sigsOf, List.all_map, List.all_eq_true, Function.comp, Bool.and_eq_true,
+      bne_iff_ne, ne_eq] at he
+    exact he
+
+/-- The graph of the functions that applications of function values call answers the calls of
+the free function that a function that merges maps constrains with the merge. -/
+theorem merge_graphH {O : Oracle} {R : InputRead} {L : Link} {C : Int → Option Value}
+    {m : Id × Id × Id} (hm : m ∈ L.mg) (hT : L.appTy R m.2.1 = none)
+    (hυ : ∀ p ∈ L.υ, p.2 ≠ m.2.1) :
+    appGraph O R L C m.2.1 = some Inox.MergeFn.mergeG := by
+  unfold appGraph
+  rw [hT, List.find?_eq_none.mpr fun q hq he => hυ q hq (by simpa using he)]
+  simp only [mergeGraph]
+  rw [if_pos (List.any_eq_true.mpr ⟨m, hm, by simp⟩)]
+
+theorem merge_graphC {O : Oracle} {R : InputRead} {L : Link} {C : Int → Option Value}
+    {m : Id × Id × Id} (hm : m ∈ L.mg) (hT : L.appTy R m.2.2 = none)
+    (hυ : ∀ p ∈ L.υ, p.2 ≠ m.2.2) (hc : ∀ m' ∈ L.mg, m'.2.1 ≠ m.2.2) :
+    appGraph O R L C m.2.2 = some fun _ => .Ok (.IntV 0) := by
+  unfold appGraph
+  rw [hT, List.find?_eq_none.mpr fun q hq he => hυ q hq (by simpa using he)]
+  simp only [mergeGraph]
+  have hn : L.mg.any (·.2.1 == m.2.2) = false := by
+    rw [Bool.eq_false_iff]
+    intro h'
+    obtain ⟨m', hm', he⟩ := List.any_eq_true.mp h'
+    exact hc m' hm' (by simpa using he)
+  rw [if_neg (by simp only [hn]; decide), if_pos (List.any_eq_true.mpr ⟨m, hm, by simp⟩)]
 
 theorem instFields_interps (L : Link) (R : InputRead) (is : List Interpretation) :
     L.instFields { R with interps := is } = L.instFields R := rfl
@@ -7183,8 +7334,8 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   unfold linkCheckAt at hlink
   rw [← hLp0, ← hFb0] at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hdl, hfree⟩, hprim⟩, hq⟩, hfuns⟩, hvars⟩, hρ⟩, hctors⟩, hκ⟩, hσ⟩,
-    hfk⟩, hdm⟩, hψ⟩, hψr⟩, hυ⟩, hnd⟩, hwk⟩, hwl⟩, hrfuns⟩ := hlink
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hdl, hfree⟩, hprim⟩, hq⟩, hfuns⟩, hvars⟩, hρ⟩, hctors⟩, hκ⟩, hσ⟩,
+    hfk⟩, hdm⟩, hψ⟩, hψr⟩, hυ⟩, hnd⟩, hwk⟩, hwl⟩, hrfuns⟩, hmgc⟩ := hlink
   have hF : Funs R.program (linkProgram R r L0) (L.sig R) := by
     intro f g ks k hf
     have hf' := hf
@@ -7279,7 +7430,8 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   -- functions that their applications call
   have hU := unintsCheck_spec hυ
   have hGsome : ∀ g', appGraph O R L codes g' ≠ none →
-      (∃ x, (x, g') ∈ L.ψ) ∨ (∃ x, (x, g') ∈ L.ψr) ∨ ∃ f, (f, g') ∈ L.υ := by
+      (∃ x, (x, g') ∈ L.ψ) ∨ (∃ x, (x, g') ∈ L.ψr) ∨ (∃ f, (f, g') ∈ L.υ) ∨
+        ∃ m ∈ L.mg, m.2.1 = g' ∨ m.2.2 = g' := by
     intro g' h
     unfold appGraph at h
     split at h
@@ -7293,8 +7445,17 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         have he := List.find?_some hf
         simp only [beq_iff_eq] at he
         subst he
-        exact .inr (.inr ⟨f, hm⟩)
-      · exact absurd rfl h
+        exact .inr (.inr (.inl ⟨f, hm⟩))
+      · simp only [mergeGraph] at h
+        split at h
+        · next hm =>
+          obtain ⟨m, hm, he⟩ := List.any_eq_true.mp hm
+          exact .inr (.inr (.inr ⟨m, hm, .inl (by simpa using he)⟩))
+        · split at h
+          · next hm =>
+            obtain ⟨m, hm, he⟩ := List.any_eq_true.mp hm
+            exact .inr (.inr (.inr ⟨m, hm, .inr (by simpa using he)⟩))
+          · exact absurd rfl h
   have hGf : ∀ f g' ks k, (L.sig R).funs f = some (g', ks, k) →
       appGraph O R L codes g' = none := by
     intro f g' ks k hf
@@ -7304,23 +7465,31 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     · next g0 ks0 k0 h1 _ =>
       have hg0 := (Prod.mk.inj (Option.some.inj hf)).1
       subst g0
-      rcases hGsome _ hne with ⟨x, hx⟩ | ⟨x, hx⟩ | ⟨f', hf'⟩
+      rcases hGsome _ hne with ⟨x, hx⟩ | ⟨x, hx⟩ | ⟨f', hf'⟩ | hf'
       · obtain ⟨-, -, -, -, -, -, -, hφ, -⟩ := appCheck_spec (hψ _ hx)
         exact hφ _ (Inox.Lowered.mem_of_lookup h1) rfl
       · obtain ⟨-, -, -, -, -, -, -, -, -, -, hφ, -⟩ := rappCheck_spec (hψr _ hx)
         exact hφ _ (Inox.Lowered.mem_of_lookup h1) rfl
       · exact (hU.2 _ _ hf').2.2.2.2.1 _ (Inox.Lowered.mem_of_lookup h1) rfl
+      · obtain ⟨⟨g, h, c⟩, hm, hmg⟩ := hf'
+        have := (mergeCheck_spec (hmgc _ hm)).2.2.2.2.2.2.2.2.1 _ (Inox.Lowered.mem_of_lookup h1)
+        rcases hmg with hmg | hmg <;> simp only at hmg <;> subst hmg
+        exacts [this.1 rfl, this.2 rfl]
     · cases hf
   have hGe : ∀ e ∈ r.equations,
       appGraph O R L codes (sigOf e).name = none := by
     intro e he
     by_contra hne
-    rcases hGsome _ hne with ⟨x, hx⟩ | ⟨x, hx⟩ | ⟨f', hf'⟩
+    rcases hGsome _ hne with ⟨x, hx⟩ | ⟨x, hx⟩ | ⟨f', hf'⟩ | hf'
     · obtain ⟨-, -, -, -, -, -, heq, -⟩ := appCheck_spec (hψ _ hx)
       exact heq e he rfl
     · obtain ⟨-, -, -, -, -, -, -, -, -, heq, -⟩ := rappCheck_spec (hψr _ hx)
       exact heq e he rfl
     · exact (hU.2 _ _ hf').2.2.2.1 e he rfl
+    · obtain ⟨⟨g, h, c⟩, hm, hmg⟩ := hf'
+      have := (mergeCheck_spec (hmgc _ hm)).2.2.2.2.2.2.2.2.2 e he
+      rcases hmg with hmg | hmg <;> simp only at hmg
+      exacts [this.1 hmg.symm, this.2 hmg.symm]
   -- the applications of the function values of the codes have the values that the graph
   -- gives them
   have hApp := app_link hO hdm hψ hψr hC.ctorInj
@@ -7830,10 +7999,37 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       cases hv
       rw [hps, hsr]
       exact ⟨trivial, fun vs' v' _ _ hv' => by cases hv'; rfl⟩
+    by_cases hmg : L.mg.any (fun m => m.2.1 == p.1.name || m.2.2 == p.1.name) = true
+    · -- a free function that a function that merges maps calls
+      right
+      obtain ⟨⟨g, h, c⟩, hm, hc⟩ := List.any_eq_true.mp hmg
+      obtain ⟨-, ⟨-, -, -, -, k, -, -, -, -, -, -, -, hw, -, sh, hsh, hshn, B, hshp, hshr⟩,
+        ⟨sc, hsc, hscn, hscp, hscr⟩, -, hTh, hTc, hυm, hmc, -, -⟩ := mergeCheck_spec (hmgc _ hm)
+      have hnd := (sigOk_of_check hD hsrc'.1.1.1.2).nodup
+      rw [sigsR, List.map_append] at hnd
+      simp only [Bool.or_eq_true, beq_iff_eq] at hc
+      rcases hc with hc | hc
+      · have hps : p.1 = sh :=
+          eq_of_nodup_map (List.nodup_append.mp hnd).2.1 (List.of_mem_zip hp).1 hsh
+            (hshn.trans hc).symm
+        rw [hps]
+        exact Inox.MergeFn.mergeG_ty hD hw
+          (by rw [hshn]; exact merge_graphH (m := (g, h, c)) hm hTh fun q hq => (hυm q hq).1)
+          hshp hshr
+      · have hps : p.1 = sc :=
+          eq_of_nodup_map (List.nodup_append.mp hnd).2.1 (List.of_mem_zip hp).1 hsc
+            (hscn.trans hc).symm
+        rw [hps]
+        have hGc := merge_graphC (O := O) (C := codes) (m := (g, h, c)) hm hTc
+          (fun q hq => (hυm q hq).2) hmc
+        refine ⟨_, (by rw [hscn]; exact hGc), fun vs v _ hv => ?_⟩
+        cases hv
+        rw [hscr]
+        exact ⟨trivial, fun vs' v' _ _ hv' => by cases hv'; rfl⟩
     left
     refine ⟨?_, ?_⟩
     · by_contra hne
-      rcases hGsome _ hne with ⟨x, hx⟩ | ⟨x, hx⟩ | ⟨f', hf'⟩
+      rcases hGsome _ hne with ⟨x, hx⟩ | ⟨x, hx⟩ | ⟨f', hf'⟩ | hf'
       · obtain ⟨Ts, U, -, hgT, -⟩ := appCheck_spec (hψ _ hx)
         apply ha
         show ((L.appTy R p.1.name).bind (fun T => (funKinds L.τ T).map fun (ks, k) =>
@@ -7847,8 +8043,10 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         rw [hgT]
         rfl
       · exact hu (List.any_eq_true.mpr ⟨_, hf', by simp⟩)
+      · obtain ⟨m, hm, he⟩ := hf'
+        exact hmg (List.any_eq_true.mpr ⟨m, hm, by rcases he with he | he <;> simp [he]⟩)
     · have h := hfree p hp
-      simp only [ha, hu, Bool.false_or, Bool.and_eq_true, beq_iff_eq] at h
+      simp only [ha, hu, hmg, Bool.false_or, Bool.and_eq_true, beq_iff_eq] at h
       obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp h.1
       rw [kind_spec hk]
       exact infer_sound hD _ _ _ k (h.2.trans hk)
@@ -7989,7 +8187,21 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   have hMerge : ∀ g, (L.sig R).merges g = true →
       MergeOk (appGraph O R L codes) O (linkProgram R r L0) g := by
     intro g h
-    simp [Link.sig] at h
+    simp only [Link.sig, List.any_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨g', hh, c⟩, hm, hg⟩ := h
+    simp only at hg
+    subst hg
+    obtain ⟨⟨e, he, hen⟩, ⟨p1, p2, p3, x, k, hfun, hx1, hx2, hx3, h12, h13, h23, -, hcs, -⟩, -, -,
+      hTh, hTc, hυm, hmc, -, -⟩ := mergeCheck_spec (hmgc _ hm)
+    have hne := hC.noEq
+    rw [hLp0] at hne ⊢
+    exact Inox.MergeFn.merge_ok hO hne hfun (hen ▸ hGe e he)
+      (merge_graphH (m := (g', hh, c)) hm hTh fun q hq => (hυm q hq).1)
+      (merge_graphC (m := (g', hh, c)) hm hTc (fun q hq => (hυm q hq).2) hmc) rfl
+      hx1 hx2 hx3 h12 h13 h23
+      (fun env w hw => by
+        unfold linkProgram programWithR at hw
+        exact Inox.MergeFn.keyV_of_has_type hO hcs env w hw)
   obtain ⟨B', hB'⟩ := holds_sound hO hF hC hGf hApp hUn hUnT hInl
     hRef hMerge hBase rfl hUp rfl hEnv hW
         1000 q q'
