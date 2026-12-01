@@ -1406,11 +1406,13 @@ def failHeads (r : TermSteps) : List (native_String × SmtType) :=
     | _ => []
 
 /-- The signatures of the functions that the query and the equations of `r` call and that no
-equation defines, those of no parameters that the bodies mention as constants included
-(`globalsOf`). Nothing is known of them: the theorems hold whatever their bodies or their
-graphs are, among those of their types. -/
+equation defines, those that only the assumptions of a body call (in the equation's source)
+and those of no parameters that the bodies mention as constants included (`globalsOf`).
+Nothing is known of them: the theorems hold whatever their bodies or their graphs are, among
+those of their types. -/
 def freeSigs (r : TermSteps) : List Sig :=
-  (((r.query.map __eo_to_smt ++ r.equations.map fun e => __eo_to_smt e.term).flatMap heads ++
+  (((r.query.map __eo_to_smt ++ r.equations.flatMap fun e =>
+        __eo_to_smt e.term :: (e.source.map __eo_to_smt).toList).flatMap heads ++
       r.equations.flatMap globalsOf ++ failHeads r).eraseDups.filter fun h =>
     (sigsOf r.equations).all fun s => s.name != idOf h.1).map freeSig
 
