@@ -1133,12 +1133,13 @@ theorem eval_eq_trV {D : List Data} (hD : DataOk D) {x y : Value} {T : Ty} (hx :
   have hne : __smtx_typeof_value (trV D x) ≠ .RegLan := by
     rw [(agrees_trV hD default x T hx).1]
     rcases fragTy_cases (hasV_fragTy hx) with
-      rfl | rfl | rfl | ⟨sg, w, _, rfl⟩ | ⟨d, hd, rfl⟩ | ⟨A, _, rfl⟩
+      rfl | rfl | rfl | ⟨sg, w, _, rfl⟩ | ⟨d, hd, rfl⟩ | ⟨A, _, rfl⟩ | ⟨A, B, _, _, _, rfl⟩
     · simp [trT]
     · simp [trT]
     · simp [trT]
     · simp [trT]
     · rw [trT_data hD hd]; simp
+    · simp [trT]
     · simp [trT]
   rw [eval_eq_veq hne]
   simp only [native_veq, trV]
@@ -1154,6 +1155,7 @@ theorem resolve_fragTy {D : List Data} (hO : O.Sound) (tenv : List TypeBinding) 
     (fun _ _ _ => by rw [hO.resolve])
     (fun d _ => by rw [hO.resolve]; dsimp only; rw [hO.resolve_all])
     (fun A _ ih => by rw [hO.resolve]; dsimp only; rw [ih])
+    (fun A B _ _ _ ihA ihB => by rw [hO.resolve]; dsimp only; rw [ihA, ihB])
 
 open Classical in
 theorem set_insert_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
