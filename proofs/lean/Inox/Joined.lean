@@ -1471,6 +1471,7 @@ def readInput (certificate : Sexp) : Except String InputRead := do
       if B.contains a then some .any else if t.kind a == "sort" then some (.data (t.id a)) else none
     | none, .expr (.atom "->" :: _) => some .any
     | none, .expr [.atom "Set", _] => some .any
+    | none, .expr (.atom "Tuple" :: _ :: _) => some .any
     | none, .expr (.atom a :: _ :: _) => if t.kind a == "sort" then some .any else none
     | none, _ => none
   let read ← fs.mapM fun f => do
@@ -1525,10 +1526,11 @@ def readInput (certificate : Sexp) : Except String InputRead := do
       | none, _ =>
         match Inox.Input.readSortTy c [] 100 s with
         | some (.ADTType a tps) => pure (x, .ADTType a tps)
-        | some (.FunctionType Ts U) =>
-          let T := plainTy (.FunctionType Ts U)
-          if isFunTy T then pure (x, T)
-          else throw s!"the variable {x} is of a sort that isn't read"
+        | some (.SetType A) => pure (x, .SetType A)
+        -- a function of other parameters or results than `isFunTy` reads, such as a function
+        -- that takes functions: the links don't relate it to the query, whose lowering is then
+        -- trusted
+        | some (.FunctionType Ts U) => pure (x, plainTy (.FunctionType Ts U))
         | _ => match uninterpTy t s with
           | some T => pure (x, T)
           | none => throw s!"the variable {x} is of a sort that isn't read"
