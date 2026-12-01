@@ -8,6 +8,9 @@ ThisBuild / git.useGitDescribe := true
 
 // SemanticDB, for the rules of `sbt "scalafix --check"` (see .scalafix.conf)
 ThisBuild / semanticdbEnabled := true
+// Fetches the Scalafix CLI, which `scalafix` only downloads when it first runs, so that the CI can
+// cache it with the other dependencies
+addCommandAlias("scalafixFetch", "scalafix --help")
 useJGitOnlyForReads
 
 // Preserve the previous plugin's seven-character descriptions instead of
