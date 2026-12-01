@@ -923,8 +923,7 @@ trait Templates
       source: Option[(Option[Expr], Expr)] = None,
       definition: Boolean = false,
       original: Option[(Expr, Seq[(String, Expr)])] = None,
-      self: Option[Encoded] = None,
-      diverging: Seq[Encoded] = Seq.empty
+      self: Option[Encoded] = None
     ): (TemplateContents, () => String) = {
 
       val encoding = Template.encode(
@@ -933,7 +932,7 @@ trait Templates
       val contents = TemplateContents(
         pathVar, arguments, tmplClauses.condVars, tmplClauses.exprVars, tmplClauses.condTree,
         encoding.clauses, encoding.items, tmplClauses.lambdas, tmplClauses.quantifications, encoding.pointers,
-        if (partial) Some(failures(tmplClauses.exprVars) ++ diverging) else None,
+        if (partial) Some(failures(tmplClauses.exprVars)) else None,
         // the sources are only kept when the rules are logged
         source.filter(_ => loggingRules).flatMap { (call, expr) =>
           // equal lambdas have symbols of their own, which mean the lambda that the source names

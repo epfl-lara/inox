@@ -517,8 +517,8 @@ object Sources {
           if (!same(v, body)) untraced(s"the value $v of the call is ${reduced(v, p)}, and its body is ${reduced(body, p)}")
           related = true
           true
-        // or unless the call fails, which a symbol of the template's instance states
-        case SList(List(Atom("=>"), SList(List(Atom("not"), _: Atom)), SList(List(Atom("="), c, v))))
+        // or unless the call fails, which a symbol of the template's instance states, or diverges
+        case SList(List(Atom("=>"), SList(List(Atom("not"), _)), SList(List(Atom("="), c, v))))
             if b == start && call.contains(c) =>
           if (!same(v, body)) untraced(s"the value $v of the call is ${reduced(v, p)}, and its body is ${reduced(body, p)}")
           related = true
