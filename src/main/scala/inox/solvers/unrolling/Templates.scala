@@ -579,7 +579,7 @@ trait Templates
     /** The values of the symbols of the contents for `args`, where the symbol of whether the body
       * fails is `failure`. */
     private def withSelf(aVar: Encoded, args: Seq[Arg], failure: Encoded): Map[Encoded, Arg] =
-      (contents.args zip args).toMap + (contents.pathVar._2 -> Left(aVar)) ++
+      (contents.args zip args).toOrderedMap + (contents.pathVar._2 -> Left(aVar)) ++
         contents.self.map(_ -> Left(failure))
 
     protected def instantiate(instantiation: Instantiation): Clauses = instantiation.clauses()
