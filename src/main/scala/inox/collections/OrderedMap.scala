@@ -58,7 +58,7 @@ final class OrderedMap[K, +V] private (
       if (i < 0) default(key) else slots(i)._2
     }
 
-  override def contains(key: K): Boolean = if (isSmall) small.contains(key) else index.contains(key)
+  override infix def contains(key: K): Boolean = if (isSmall) small.contains(key) else index.contains(key)
 
   def iterator: Iterator[(K, V)] =
     if (isSmall) small.iterator
@@ -107,9 +107,8 @@ final class OrderedMap[K, +V] private (
   // built once, when it is first needed
   @transient private lazy val orderedKeys: OrderedSet[K] = OrderedSet.from(keysIterator)
 
-  /** The keys of the map, in its order, as an [[OrderedSet]]. */
+  /** The keys of the map, in its order, as an [[OrderedSet]] (which `keys` also returns). */
   override def keySet: OrderedSet[K] = orderedKeys
-  override def keys: OrderedSet[K] = orderedKeys
 
   override def size: Int = if (isSmall) small.size else index.size
   override def knownSize: Int = size
@@ -144,7 +143,7 @@ object OrderedMap extends MapFactory[OrderedMap] {
     * entries in order, with the position of each key in a hash map, until the result is built. */
   def newBuilder[K, V]: ReusableBuilder[(K, V), OrderedMap[K, V]] = new ReusableBuilder[(K, V), OrderedMap[K, V]] {
     private var map: OrderedMap[K, V] = empty
-    private var positions: java.util.HashMap[K, Integer] = null // scalafix:ok NoHashCollections; lookups only
+    private var positions: java.util.HashMap[K, Integer] = null
     private var entries: scala.collection.mutable.ArrayBuffer[(K, V)] = null
 
     def clear(): Unit = { map = empty; positions = null; entries = null }

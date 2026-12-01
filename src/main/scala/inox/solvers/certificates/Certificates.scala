@@ -8,6 +8,7 @@ import inox.collections.*
 
 
 import scala.annotation.unchecked.uncheckedVariance
+import scala.util.control.NonFatal
 
 /** Has the solvers that can produce proofs do so: the unrolling solver logs the rules that it
   * applies, and cvc5 runs with proofs. Proof production slows the solver down from its first
@@ -297,7 +298,7 @@ object Certificates {
         lowering(in.symbols, result.solverSymbols, e.interpretations(), e.invariants(), e.fields)
       }))
     } catch {
-      case e: Throwable if !e.isInstanceOf[VirtualMachineError] =>
+      case NonFatal(e) =>
         Left(s"the certificate's terms or sources can't be printed in SMT-LIB (${e.getMessage})")
     }
   }

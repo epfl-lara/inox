@@ -248,8 +248,9 @@ object Simplifications {
           SList(List(d, SList(List(par, tps, SList(List(f, ps, sort, body(f, b)))))))
         case SList(List(d @ Atom("define-funs-rec"), SList(decls), SList(bodies))) if decls.size == bodies.size =>
           SList(List(d, SList(decls), SList((decls zip bodies).map {
-            case (SList(List(f, _, _)), b) => body(f, b)
+            // before the declarations of monomorphic functions, which `(par (tps) (f ps sort))` matches too
             case (SList(List(Atom("par"), _, SList(List(f, _, _)))), b) => body(f, b)
+            case (SList(List(f, _, _)), b) => body(f, b)
             case (_, b) => b
           })))
         case command => command
@@ -283,9 +284,10 @@ object Simplifications {
       case SList(List(Atom("define-fun" | "define-fun-rec"), SList(List(Atom("par"), SList(tps), SList(List(Atom(f), SList(ps), _, body)))))) =>
         functions(f) = Function(params(ps), tps.map(_.toString), body)
       case SList(List(Atom("define-funs-rec"), SList(decls), SList(bodies))) if decls.size == bodies.size => (decls zip bodies).foreach {
-        case (SList(List(Atom(f), SList(ps), _)), body) => functions(f) = Function(params(ps), Nil, body)
+        // before the declarations of monomorphic functions, which `(par (tps) (f ps sort))` matches too
         case (SList(List(Atom("par"), SList(tps), SList(List(Atom(f), SList(ps), _)))), body) =>
           functions(f) = Function(params(ps), tps.map(_.toString), body)
+        case (SList(List(Atom(f), SList(ps), _)), body) => functions(f) = Function(params(ps), Nil, body)
         case (other, _) => fail(s"$other is not the declaration of a function")
       }
       case SList(List(Atom("declare-datatypes"), SList(names), SList(decls))) if names.size == decls.size => (names zip decls).foreach {

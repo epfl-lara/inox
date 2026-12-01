@@ -144,7 +144,11 @@ trait SolverTestSuite extends AnyFunSuite with org.scalatest.ParallelTestExecuti
   /** Checks that take longer than this fail with Unknown instead of hanging the suite. */
   protected def checkTimeout: scala.concurrent.duration.Duration = scala.concurrent.duration.Duration(120, "s")
 
-  protected def solver(ctx: Context): SimpleSolverAPI { val program: InoxProgram } =
+  /** The solvers of the suite's program. (An alias, as the exhaustivity checker can't decompose the
+    * refinement in a type argument, such as that of the pending checks.) */
+  protected type ProgramSolver = SimpleSolverAPI { val program: InoxProgram }
+
+  protected def solver(ctx: Context): ProgramSolver =
     SimpleSolverAPI(program.getSolver(ctx).withTimeout(checkTimeout))
 
   /** Checks that the value the solver finds for `e` is `expected`.
@@ -160,7 +164,7 @@ trait SolverTestSuite extends AnyFunSuite with org.scalatest.ParallelTestExecuti
     * variables, so that the evaluator and the solvers agree, and survive a round trip through the
     * serializer.
     */
-  protected def check(s: SimpleSolverAPI { val program: InoxProgram }, e: Expr, expected: Expr): Unit = {
+  protected def check(s: ProgramSolver, e: Expr, expected: Expr): Unit = {
     // Expressions with free variables, such as the encoding of FPToBinary, have no value to evaluate to
     if (exprOps.variablesOf(e).isEmpty) {
       evaluator.eval(e) match {
@@ -192,14 +196,14 @@ trait SolverTestSuite extends AnyFunSuite with org.scalatest.ParallelTestExecuti
   private lazy val evaluator = program.getEvaluator(TestContext.empty)
   private lazy val serializer = utils.Serializer(inox.trees)
 
-  private def solveLater(s: SimpleSolverAPI { val program: InoxProgram }, c: PendingCheck): Unit =
+  private def solveLater(s: ProgramSolver, c: PendingCheck): Unit =
     pendingChecks.value match {
       case Some(pending) => pending += s -> c
       case None => solveChecks(s, Seq(c))
     }
 
   /** Solves `checks` in one query, and each check on its own when that query fails to pinpoint it. */
-  private def solveChecks(s: SimpleSolverAPI { val program: InoxProgram }, checks: Seq[PendingCheck]): Unit = {
+  private def solveChecks(s: ProgramSolver, checks: Seq[PendingCheck]): Unit = {
     s.solveSAT(andJoin(checks.map(_.constraint))) match {
       case SatWithModel(model) =>
         for (c <- checks) {
@@ -214,11 +218,11 @@ trait SolverTestSuite extends AnyFunSuite with org.scalatest.ParallelTestExecuti
 
   /** The checks of the running test that remain to be solved. */
   private val pendingChecks =
-    new scala.util.DynamicVariable[Option[scala.collection.mutable.ArrayBuffer[(SimpleSolverAPI { val program: InoxProgram }, PendingCheck)]]](None)
+    new scala.util.DynamicVariable[Option[scala.collection.mutable.ArrayBuffer[(ProgramSolver, PendingCheck)]]](None)
 
   /** Runs `body`, then solves the checks it made. */
   private def withBatchedChecks(batchSize: Int)(body: => Unit): Unit = {
-    val pending = scala.collection.mutable.ArrayBuffer.empty[(SimpleSolverAPI { val program: InoxProgram }, PendingCheck)]
+    val pending = scala.collection.mutable.ArrayBuffer.empty[(ProgramSolver, PendingCheck)]
     pendingChecks.withValue(Some(pending))(body)
     for ((s, checks) <- pending.groupBy(_._1); batch <- checks.map(_._2).grouped(batchSize)) {
       solveChecks(s, batch.toSeq)

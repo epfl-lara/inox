@@ -30,7 +30,7 @@ trait CVCTarget extends SMTLIBTarget with SMTLIBDebugger {
         try {
           IntegerLiteral(v.toInt)
         } catch {
-          case _: Throwable => super.fromSMT(t, otpe)
+          case _: NumberFormatException => super.fromSMT(t, otpe)
         }
 
       // XXX @nv: CVC4 seems to return some weird representations for certain adt selectors

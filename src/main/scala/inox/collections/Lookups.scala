@@ -18,7 +18,7 @@ object LookupMap {
     def apply(key: K): V = map(key)
     def get(key: K): Option[V] = map.get(key)
     def getOrElse[V1 >: V](key: K, default: => V1): V1 = map.getOrElse(key, default)
-    def contains(key: K): Boolean = map.contains(key)
+    infix def contains(key: K): Boolean = map.contains(key)
     def updated[V1 >: V](key: K, value: V1): LookupMap[K, V1] = map.updated(key, value)
     def +[V1 >: V](entry: (K, V1)): LookupMap[K, V1] = map + entry
     def ++[V1 >: V](entries: IterableOnce[(K, V1)]): LookupMap[K, V1] = map ++ entries
@@ -38,7 +38,7 @@ object LookupSet {
 
   extension [A](set: LookupSet[A]) {
     def apply(elem: A): Boolean = set.contains(elem)
-    def contains(elem: A): Boolean = set.contains(elem)
+    infix def contains(elem: A): Boolean = set.contains(elem)
     def +(elem: A): LookupSet[A] = set + elem
     def ++(elems: IterableOnce[A]): LookupSet[A] = set ++ elems
     def -(elem: A): LookupSet[A] = set - elem
