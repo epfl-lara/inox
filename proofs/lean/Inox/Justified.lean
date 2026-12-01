@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Skolem
 import Inox.Reached
+import Inox.Joined
 
 /-!
 # Facts justified by the tags of their clauses
@@ -160,5 +161,20 @@ theorem trustedFacts_of_justified (hty : LogosTyping) {G : Graph} {O : Oracle} {
           (fun a ha => hsat.2 a (hsub a ha)) ht)
     [] r.facts (by simp) (by simpa using h bs)
   simpa using this
+
+/-- `InputTrusted`, the trust of `no_input_solution_tr`, from the trust of the facts that neither the
+check nor `cxCoveredBy` covers, where the counterexamples have values that are ones in the models
+where the calls and the variables agree with the input's solution, as the link chooses them. -/
+theorem inputTrusted_of_justified (hty : LogosTyping) {O : Oracle} {R : Joined.InputRead}
+    {r : TermSteps} {L0 : Joined.Link}
+    (hcx : ∀ L, Joined.linkCheckAt R r L = true → ∀ bs M,
+      Agrees (Joined.appGraph O R L Joined.codes) O (Joined.linkProgram R r L0) (dataOf r)
+        (sigsR r) (varsOf (sigsR r) r.query) (Env.Env [] bs) M → CxOk r M)
+    (h : ∀ L, Joined.linkCheckAt R r L = true → TrustedFacts (Joined.appGraph O R L Joined.codes) O
+      (Joined.linkProgram R r L0) (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) r
+      (justCovered r (reachedCoveredT r (L0.refinements R) (Joined.resultRefsOf R r L0) true
+        (Joined.appRefsOf R r L0)))) :
+    Joined.InputTrusted O R r L0 :=
+  fun L hL => trustedFacts_of_justified hty (hcx L hL) (h L hL)
 
 end Inox.Justified
