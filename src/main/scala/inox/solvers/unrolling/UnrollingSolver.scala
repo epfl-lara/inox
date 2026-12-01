@@ -225,7 +225,7 @@ abstract class AbstractUnrollingSolver private
         case None if contents.exists(_.source.isEmpty) => Left("a template of the refutation has no source")
         case None => certificatePrinter match {
           case Some(printer) =>
-            val templateSeq = contents.map(c => TemplateClauses(c.pathVar._2 +: c.args, c.clauses, c.source.get))
+            val templateSeq = contents.map(c => TemplateClauses(c.pathVar._2 +: c.args, c.clauses, c.source.get, c.clauses.map(c.tags.get)))
             printer.define(templates.definition)
             printer.defineSteps(templates.definitionSteps)
             certificates.Certificates.certificate(proof,

@@ -16,7 +16,7 @@ class CheckerSuite extends AnyFunSuite {
   // A template with the parameters `s` and `p` and its own symbol `c`, instantiated once under
   // the root blocker, a definition, an implication between blockers and an assumption.
   val certificate: String =
-    """(inox-certificate 7
+    """(inox-certificate 8
       |(script
       |(declare-const start Bool)
       |(declare-const b Bool)
@@ -102,7 +102,7 @@ class CheckerSuite extends AnyFunSuite {
   }
 
   test("A certificate of another version is refused") {
-    assert(refused(changed("(inox-certificate 7", "(inox-certificate 2")).contains("version 2"))
+    assert(refused(changed("(inox-certificate 8", "(inox-certificate 2")).contains("version 2"))
   }
 
   test("An assert that no rule names is refused") {

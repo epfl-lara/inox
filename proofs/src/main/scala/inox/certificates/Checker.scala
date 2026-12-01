@@ -31,7 +31,7 @@ object Checker {
   private[certificates] def fail(msg: String): Nothing = throw new Failure(msg)
 
   /** The version of the certificates that the checker checks. */
-  val Version = "7"
+  val Version = "8"
 
   /** The s-expressions of `text`, whose atoms keep their text. */
   def parse(text: String): List[SExpr] = {
@@ -353,7 +353,8 @@ object Checker {
       var calls = Set.empty[(Atom, Set[Atom])]
       var diverges = Set.empty[Atom]
       val templates: Vector[(List[SExpr], Vector[SExpr])] = templateLines.zipWithIndex.map {
-        case (SList(Atom(i) :: SList(Atom("params") :: params) :: _ :: indices), n) if i == n.toString =>
+        case (SList(Atom(i) :: SList(Atom("params") :: params) :: _ :: rest), n) if i == n.toString =>
+          val (indices, _) = Tags.split(rest, n)
           if (params.distinct.size != params.size) fail(s"template $n has a parameter twice")
           val source = sources(n)
           val body = indices.map(i => templateClauses(index(i, templateClauses.size, "the templates"))).toVector
