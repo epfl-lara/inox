@@ -58,9 +58,37 @@ jobs:
       run: INOX_CPC_DIR="$RUNNER_TEMP/cpc" INOX_ANSWERS_DIR="$RUNNER_TEMP/answers" sbt -batch "proofs/testOnly inox.certificates.CheckerSuite"
     - name: Check their proofs with Ethos
       run: proofs/certificates/check.sh "$RUNNER_TEMP/cpc" 4
+    # As in lean-proofs.yml: the Lake packages are cached once for each toolchain and manifest, and
+    # the build for each push to main, which pull requests restore without saving their own, since
+    # a cache of each push would fill the 10 GB of the repository and evict the others.
+    - name: Restore the Lake packages of the checker
+      id: lake-packages
+      uses: actions/cache/restore@v6
+      with:
+        path: proofs/lean/.lake/packages
+        key: lake-packages-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/lean/lean-toolchain') }}-${{ hashFiles('proofs/lean/lake-manifest.json') }}
+    - name: Restore main's Lake build of the checker
+      uses: actions/cache/restore@v6
+      with:
+        path: proofs/lean/.lake/build
+        key: lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/lean/lean-toolchain') }}-${{ hashFiles('proofs/lean/lake-manifest.json') }}-${{ github.sha }}
+        restore-keys: lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/lean/lean-toolchain') }}-${{ hashFiles('proofs/lean/lake-manifest.json') }}-
     - name: Build the checker in Lean
       uses: leanprover/lean-action@v1
       with:
         lake-package-directory: proofs/lean
+        use-github-cache: false
+    - name: Save the Lake packages of the checker
+      if: github.event_name == 'push' && steps.lake-packages.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: proofs/lean/.lake/packages
+        key: lake-packages-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/lean/lean-toolchain') }}-${{ hashFiles('proofs/lean/lake-manifest.json') }}
+    - name: Save main's Lake build of the checker
+      if: github.event_name == 'push'
+      uses: actions/cache/save@v6
+      with:
+        path: proofs/lean/.lake/build
+        key: lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/lean/lean-toolchain') }}-${{ hashFiles('proofs/lean/lake-manifest.json') }}-${{ github.sha }}
     - name: Check the certificates in Lean, their rules on terms, and their proofs with Logos
       run: proofs/lean/check.sh "$RUNNER_TEMP/answers" 4 --terms
