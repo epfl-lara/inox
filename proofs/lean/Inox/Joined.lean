@@ -1412,30 +1412,31 @@ checked on the expressions as they are read.
 
 Where a source expression is the encoding of a constraint of the input (`encs`, pairs of the
 encoded constraint and the constraint), as where an encoder rewrites a construct into a call of
-a function of its own, it is the constraint, read with the symbols of the input (`cIn`), and
-the subterms of its steps where the encoding differs from the constraint are those of the
+a function of its own, it is also the constraint, read with the symbols of the input (`cIn`),
+and the subterms of its steps where the encoding differs from the constraint are those of the
 constraint: the steps rewrite the constraint as they rewrite its encoding, which they check. -/
 def readSimps (certificate : Sexp) (us : List String) (cIn : Ctx)
     (encs : List (Sexp × Sexp) := []) : List (Expr × List Step) :=
   let c : Ctx := ⟨unintTable us (sectionOf certificate "source-symbols"), "Int", true, []⟩
-  (sectionOf certificate "simplifications").filterMap fun
+  (sectionOf certificate "simplifications").flatMap fun
     | .expr [.atom "expression", _, original, .expr (.atom "names" :: _),
         .expr (.atom "steps" :: ss)] =>
       let original := unintApps us 1000 original
       let ss := ss.map (unintApps us 1000)
       let (k, body) := untyped 100 original
-      match encs.find? (fun (enc, q) => enc == body && enc != q) with
-      | some (enc, q) =>
-        let ps := sexpDiff 1000 enc q
-        let ss := ss.map (sexpReplace ps 1000)
-        match (readExpr cIn 1000 q).toOption, readSteps cIn k ss with
-        | some e, some steps => some (e, steps)
-        | _, _ => none
-      | none =>
-        match (readExpr c 1000 body).toOption, readSteps c k ss with
-        | some e, some steps => some (e, steps)
-        | _, _ => none
-    | _ => none
+      let read := match (readExpr c 1000 body).toOption, readSteps c k ss with
+        | some e, some steps => [(e, steps)]
+        | _, _ => []
+      let transported := match encs.find? (fun (enc, q) => enc == body && enc != q) with
+        | some (enc, q) =>
+          let ps := sexpDiff 1000 enc q
+          let ss := ss.map (sexpReplace ps 1000)
+          match (readExpr cIn 1000 q).toOption, readSteps cIn k ss with
+          | some e, some steps => [(e, steps)]
+          | _, _ => []
+        | none => []
+      read ++ transported
+    | _ => []
 
 /-- The type of a variable of the input of an uninterpreted sort, a symbol without a declaration,
 which Inox reads as a type parameter, or of function values over those and primitive sorts. -/
