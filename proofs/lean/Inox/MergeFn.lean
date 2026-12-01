@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered
+import Inox.Bridge
 
 /-!
 # The functions that merge maps
@@ -385,6 +386,31 @@ theorem ventries_keyV : ∀ {kk w : EK} {xs0 xs : List MapEntry}, VEntries kk w 
       · exact h2 k v hm
   | _, _, [], _ :: _, h | _, _, _ :: _, [], h => by simp [VEntries] at h
 
+/-- The values of a type of a datatype whose constructors take an integer are keys. -/
+theorem keyV_of_has_type {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
+    {ss : List ADTSort} {is : List Interpretation} {eqs : FunctionEquality} {k : Id}
+    (hcs : ∀ c c0 ps, lookup_ctor cs c = .Ok (.Constructor c0 k ps) →
+      ∃ y, ps = [.Param y .IntegerType])
+    (env : Env) (w : Value)
+    (h : O.has_type (.Program fns cs ss is eqs) env w (.ADTType k []) = true) : KeyV w := by
+  rw [hO.has_type] at h
+  cases w with
+  | ADTV c tps vs =>
+    simp only at h
+    split at h
+    · next c0 s2 fs hl =>
+      split at h
+      · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        obtain ⟨⟨rfl, -⟩, hp, -⟩ := h
+        obtain ⟨y, rfl⟩ := hcs c c0 fs hl
+        obtain ⟨u, rfl, hu⟩ := (pht_single hO vs).mp hp
+        rw [hO.has_type] at hu
+        cases u <;> simp at hu
+        exact trivial
+      · cases h
+    · cases h
+  | _ => simp at h
+
 /-- A function of the body `mergeBody` evaluates to the merge of its arguments, where the graph
 answers the calls of `h` with the merge and those of `c`, and the values of the type of the
 parameter of the quantifier are keys. -/
@@ -543,5 +569,226 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
   simp only [hn1, hn2, hp, decide_false, decide_true, dite_false, dite_true,
     Bool.false_eq_true, implies_true]
   exact hcall _ []
+
+/-! ## The graph of the merge, on values of the bridge -/
+
+section Graph
+open Inox.Bridge
+open Eo SmtEval Smtm
+
+/-- The values of the datatype `k` of `D` are constructions of an integer. -/
+def WrapData (D : List Data) (k : Id) : Prop :=
+  ∀ c d i fs, findCtor D c = some (d, i, fs) → d.name = k → ∃ f, fs = [(f, .IntegerType)]
+
+variable {D : List Data} {k : Id}
+
+theorem hasV_key (hw : WrapData D k) {v : Value} (h : HasV D v (.ADTType k [])) :
+    ∃ c i, v = .ADTV c [] [.IntV i] ∧ ∃ d j fs, findCtor D c = some (d, j, fs) ∧
+      fs.length = 1 := by
+  cases v <;> simp only [HasV] at h
+  rename_i c tps vs
+  obtain ⟨rfl, d, j, fs, hc, hd, hvs⟩ := h
+  obtain ⟨f, rfl⟩ := hw c d j fs hc hd
+  match vs, hvs with
+  | [.IntV i], _ => exact ⟨c, i, rfl, d, j, _, hc, rfl⟩
+  | [], h | _ :: _ :: _, h => simp [HasVs] at h
+  | [.BoolV _], h | [.UnitV], h | [.CharV _], h | [.RealV _ _], h | [.StringV _], h
+  | [.BVV _ _ _], h | [.FPV _ _ _], h | [.RoundingModeV _], h | [.TupleV _], h
+  | [.ClosureV _ _ _], h | [.SetV _ _], h | [.BagV _ _], h | [.MapV _ _ _ _], h
+  | [.ADTV _ _ _], h => simp [HasVs, HasV] at h
+
+theorem keyV_of_hasV (hw : WrapData D k) {v : Value} (h : HasV D v (.ADTType k [])) :
+    KeyV v ∧ κ v = v := by
+  obtain ⟨c, i, rfl, -⟩ := hasV_key hw h
+  exact ⟨trivial, rfl⟩
+
+theorem trV_key_iff (hD : DataOk D) (hw : WrapData D k) {a b : Value}
+    (ha : HasV D a (.ADTType k [])) (hb : HasV D b (.ADTType k [])) :
+    trV D a = trV D b ↔ κ a = κ b := by
+  obtain ⟨c, i, rfl, d, j, fs, hc, hl⟩ := hasV_key hw ha
+  obtain ⟨c', i', rfl, d', j', fs', hc', hl'⟩ := hasV_key hw hb
+  rw [trV_adt_eq hD hc hc' (by simp [hl]) (by simp [hl'])]
+  simp only [κ, List.map_cons, List.map_nil, List.cons.injEq, and_true, trV,
+    Value.ADTV.injEq, Value.IntV.injEq, true_and]
+  constructor
+  · rintro ⟨rfl, h⟩; exact ⟨rfl, by cases h; rfl⟩
+  · rintro ⟨rfl, rfl⟩; exact ⟨rfl, rfl⟩
+
+theorem getE_lookK (hD : DataOk D) (hw : WrapData D k) {w d : Value}
+    (hk : HasV D w (.ADTType k [])) : ∀ {es : List MapEntry},
+    (∀ e ∈ es, HasV D (entKey e) (.ADTType k [])) → getE D d w es = lookK w d es
+  | [], _ => rfl
+  | .MapEntry a b :: es, h => by
+    simp only [getE, lookK, entKey, entVal]
+    rw [getE_lookK hD hw hk (fun e he => h e (.tail _ he))]
+    have := trV_key_iff hD hw (h _ (.head _)) hk
+    simp only [entKey] at this
+    by_cases hab : κ a = κ w
+    · simp [hab, this.mpr hab]
+    · have hn : ¬ trV D a = trV D w := fun h => hab (this.mp h)
+      simp [hab, hn]
+
+theorem mem_removeK {w : Value} {e : MapEntry} : ∀ {es : List MapEntry}, e ∈ removeK w es → e ∈ es
+  | [], h => h
+  | .MapEntry a b :: es, h => by
+    simp only [removeK] at h
+    split at h
+    · exact .tail _ h
+    · rcases List.mem_cons.mp h with rfl | h
+      · exact .head _
+      · exact .tail _ (mem_removeK h)
+
+theorem mem_withoutK {ks : List Value} {e : MapEntry} :
+    ∀ {es : List MapEntry}, e ∈ withoutK ks es → e ∈ es
+  | [], h => h
+  | .MapEntry a b :: es, h => by
+    simp only [withoutK] at h
+    split at h
+    · exact .tail _ (mem_withoutK h)
+    · rcases List.mem_cons.mp h with rfl | h
+      · exact .head _
+      · exact .tail _ (mem_withoutK h)
+
+theorem mem_takeK {xs : List MapEntry} {d : Value} {e : MapEntry} :
+    ∀ {ks : List Value} {acc : List MapEntry}, e ∈ takeK xs d ks acc →
+      e ∈ acc ∨ ∃ x ∈ ks, e = .MapEntry x (lookK x d xs)
+  | [], _, h => .inl h
+  | x :: ks, acc, h => by
+    rcases mem_takeK (ks := ks) h with h | ⟨y, hy, rfl⟩
+    · rcases List.mem_cons.mp h with rfl | h
+      · exact .inr ⟨x, .head _, rfl⟩
+      · exact .inl (mem_removeK h)
+    · exact .inr ⟨y, .tail _ hy, rfl⟩
+
+theorem lookK_cases (w d : Value) : ∀ es : List MapEntry,
+    lookK w d es = d ∨ ∃ e ∈ es, lookK w d es = entVal e
+  | [] => .inl rfl
+  | .MapEntry a b :: es => by
+    simp only [lookK]
+    split
+    · exact .inr ⟨_, .head _, rfl⟩
+    · rcases lookK_cases w d es with h | ⟨e, he, h⟩
+      · exact .inl h
+      · exact .inr ⟨e, .tail _ he, h⟩
+
+theorem hasV_lookK {w d : Value} {A B : Ty} (hd : HasV D d B) {es : List MapEntry}
+    (h : ∀ e ∈ es, HasV D (entKey e) A ∧ HasV D (entVal e) B) : HasV D (lookK w d es) B := by
+  rcases lookK_cases w d es with h' | ⟨e, he, h'⟩
+  · rw [h']; exact hd
+  · rw [h']; exact (h e he).2
+
+/-- The entries of a merge are of the types of those of the maps. -/
+theorem hasV_merge {xs ys : List MapEntry} {ks : List Value} {d1 : Value} {A B : Ty}
+    (hks : ∀ x ∈ ks, HasV D x A) (hd1 : HasV D d1 B)
+    (hxs : ∀ e ∈ xs, HasV D (entKey e) A ∧ HasV D (entVal e) B)
+    (hys : ∀ e ∈ ys, HasV D (entKey e) A ∧ HasV D (entVal e) B) :
+    ∀ e ∈ takeK xs d1 ks (withoutK ks ys), HasV D (entKey e) A ∧ HasV D (entVal e) B := by
+  intro e he
+  rcases mem_takeK he with he | ⟨x, hx, rfl⟩
+  · exact hys e (mem_withoutK he)
+  · exact ⟨hks x hx, hasV_lookK hd1 hxs⟩
+
+/-- Whether a key is in a set of the bridge depends only on the SMT value of the set. -/
+theorem set_mem_of_trV (hD : DataOk D) (hw : WrapData D k) {ks ks' : List Value} {u : Value}
+    (hks : ∀ x ∈ ks, HasV D x (.ADTType k [])) (hks' : ∀ x ∈ ks', HasV D x (.ADTType k []))
+    (hu : HasV D u (.ADTType k []))
+    (h : trV D (.SetV (.ADTType k []) ks) = trV D (.SetV (.ADTType k []) ks')) :
+    (∃ x ∈ ks, κ x = κ u) ↔ (∃ x ∈ ks', κ x = κ u) := by
+  have hc : ∀ (l : List Value), (∀ x ∈ l, HasV D x (.ADTType k [])) →
+      ∀ w ∈ trVl D l, __smtx_value_canonical default w = true := by
+    intro l hl w hw'
+    rw [trVl_eq] at hw'
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hw'
+    exact (agrees_trV hD default x _ (hl x hx)).2
+  simp only [trV, SmtValue.Set.injEq] at h
+  have hl := congrArg (fun m => __smtx_map_lookup m (trV D u)) h
+  rw [setOf_lookup default _ _ _ (hc ks hks), setOf_lookup default _ _ _ (hc ks' hks')] at hl
+  simp only [SmtValue.Boolean.injEq, decide_eq_decide, trVl_eq, List.mem_map] at hl
+  constructor
+  · rintro ⟨x, hx, hxu⟩
+    obtain ⟨y, hy, hyu⟩ := hl.mp ⟨x, hx, (trV_key_iff hD hw (hks x hx) hu).mpr hxu⟩
+    exact ⟨y, hy, (trV_key_iff hD hw (hks' y hy) hu).mp hyu⟩
+  · rintro ⟨x, hx, hxu⟩
+    obtain ⟨y, hy, hyu⟩ := hl.mpr ⟨x, hx, (trV_key_iff hD hw (hks' x hx) hu).mpr hxu⟩
+    exact ⟨y, hy, (trV_key_iff hD hw (hks y hy) hu).mp hyu⟩
+
+/-- The value of a key in a map of the bridge depends only on the SMT value of the map. -/
+theorem map_get_of_trV (hD : DataOk D) {xs xs' : List MapEntry} {d d' u : Value} {A B : Ty}
+    (hkA : KeyInf D A) (hd : HasV D d B) (hd' : HasV D d' B)
+    (hxs : ∀ e ∈ xs, HasV D (entKey e) A ∧ HasV D (entVal e) B)
+    (hxs' : ∀ e ∈ xs', HasV D (entKey e) A ∧ HasV D (entVal e) B)
+    (h : trV D (.MapV A B xs d) = trV D (.MapV A B xs' d')) :
+    trV D (getE D d u xs) = trV D (getE D d' u xs') := by
+  rw [← trV_select hD hkA hd hxs u, ← trV_select hD hkA hd' hxs' u, h]
+
+/-- The graph that answers the calls of a function of a code, a set and two maps of keys of the
+datatype `k` with the merge answers them with values of its type, the same SMT value for
+arguments with the same SMT values. -/
+theorem mergeG_ty (hD : DataOk D) (hw : WrapData D k) {G : Graph} {s : Sig} {B : Ty}
+    (hG : G s.name = some mergeG)
+    (hp : s.params.map Prod.snd = [.IntegerType, .SetType (.ADTType k []),
+      .MapType (.ADTType k []) B, .MapType (.ADTType k []) B])
+    (hr : s.ret = .MapType (.ADTType k []) B) : GraphTy G D s := by
+  refine ⟨mergeG, hG, ?_⟩
+  rw [hp, hr]
+  -- the arguments of the types of the parameters
+  have hargs : ∀ vs, List.Forall₂ (HasV D) vs [.IntegerType, .SetType (.ADTType k []),
+      .MapType (.ADTType k []) B, .MapType (.ADTType k []) B] →
+      ∃ n ks xs d1 ys d2, vs = [.IntV n, .SetV (.ADTType k []) ks,
+        .MapV (.ADTType k []) B xs d1, .MapV (.ADTType k []) B ys d2] ∧
+        (∀ x ∈ ks, HasV D x (.ADTType k [])) ∧ FragTy D (.ADTType k []) ∧
+        KeyInf D (.ADTType k []) ∧ FragTy D B ∧ HasV D d1 B ∧ HasV D d2 B ∧
+        (∀ e ∈ xs, HasV D (entKey e) (.ADTType k []) ∧ HasV D (entVal e) B) ∧
+        (∀ e ∈ ys, HasV D (entKey e) (.ADTType k []) ∧ HasV D (entVal e) B) := by
+    intro vs h
+    match vs, h with
+    | [v0, v1, v2, v3], .cons h0 (.cons h1 (.cons h2 (.cons h3 .nil))) =>
+      cases v0 <;> simp only [HasV] at h0
+      cases v1 <;> simp only [HasV] at h1
+      cases v2 <;> simp only [HasV] at h2
+      cases v3 <;> simp only [HasV] at h3
+      obtain ⟨rfl, hfA, hks⟩ := h1
+      obtain ⟨rfl, rfl, -, hfB, hkA, hd1, hxs⟩ := h2
+      obtain ⟨rfl, rfl, -, -, -, hd2, hys⟩ := h3
+      exact ⟨_, _, _, _, _, _, rfl, hasVall_iff.mp hks, hfA, hkA, hfB, hd1, hd2,
+        hasEs_iff.mp hxs, hasEs_iff.mp hys⟩
+  intro vs v hvs hv
+  obtain ⟨n, ks, xs, d1, ys, d2, rfl, hks, hfA, hkA, hfB, hd1, hd2, hxs, hys⟩ := hargs vs hvs
+  simp only [mergeG, Result.Ok.injEq] at hv
+  subst hv
+  have hm := hasV_merge hks hd1 hxs hys
+  refine ⟨⟨rfl, rfl, hfA, hfB, hkA, hd2, hasEs_iff.mpr hm⟩, fun vs' v' hvs' heq hv' => ?_⟩
+  obtain ⟨n', ks', xs', d1', ys', d2', rfl, hks', -, -, -, hd1', hd2', hxs', hys'⟩ :=
+    hargs vs' hvs'
+  simp only [mergeG, Result.Ok.injEq] at hv'
+  subst hv'
+  simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at heq
+  obtain ⟨-, hks_eq, hx_eq, hy_eq⟩ := heq
+  have hm' := hasV_merge hks' hd1' hxs' hys'
+  have hy2 := (trV_map_eq hD hkA hd2 hd2' hys hys').mp hy_eq
+  refine (trV_map_eq hD hkA hd2 hd2' hm hm').mpr ⟨hy2.1, fun e _ => ?_⟩
+  -- the value of a key of the type of the keys in the merges
+  have hval : ∀ u, HasV D u (.ADTType k []) →
+      trV D (getE D d2 u (takeK xs d1 ks (withoutK ks ys))) =
+        trV D (getE D d2' u (takeK xs' d1' ks' (withoutK ks' ys'))) := by
+    intro u hu
+    rw [getE_lookK hD hw hu (fun e he => (hm e he).1),
+      getE_lookK hD hw hu (fun e he => (hm' e he).1), lookK_merge, lookK_merge,
+      ← getE_lookK hD hw hu (fun e he => (hxs e he).1),
+      ← getE_lookK hD hw hu (fun e he => (hys e he).1),
+      ← getE_lookK hD hw hu (fun e he => (hxs' e he).1),
+      ← getE_lookK hD hw hu (fun e he => (hys' e he).1)]
+    have hmem := set_mem_of_trV hD hw hks hks' hu hks_eq
+    by_cases hin : ∃ x ∈ ks, κ x = κ u
+    · rw [ite_cond_eq_true _ _ (eq_true hin), ite_cond_eq_true _ _ (eq_true (hmem.mp hin))]
+      exact map_get_of_trV hD hkA hd1 hd1' hxs hxs' hx_eq
+    · rw [ite_cond_eq_false _ _ (eq_false hin),
+        ite_cond_eq_false _ _ (eq_false (fun h => hin (hmem.mpr h)))]
+      exact map_get_of_trV hD hkA hd2 hd2' hys hys' hy_eq
+  rcases List.mem_append.mp ‹e ∈ _› with he | he
+  · exact hval _ (hm e he).1
+  · exact hval _ (hm' e he).1
+
+end Graph
 
 end Inox.MergeFn
