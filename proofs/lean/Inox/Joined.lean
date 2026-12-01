@@ -1417,6 +1417,8 @@ def uninterpTy (t : Table) (s : Sexp) : Option Ty :=
     match Ts.reverse with
     | U :: rest => pure (.FunctionType rest.reverse U)
     | [] => none
+  | .expr [.atom "Array", k, v] => do pure (.MapType (← base k) (← base v))
+  | .expr [.atom "Set", e] => do pure (.SetType (← base e))
   | _ => none
 
 def orThrow {α : Type} (o : Option α) (why : String) : Except String α :=
@@ -1472,6 +1474,7 @@ def readInput (certificate : Sexp) : Except String InputRead := do
     | none, .expr (.atom "->" :: _) => some .any
     | none, .expr [.atom "Set", _] => some .any
     | none, .expr (.atom "Tuple" :: _ :: _) => some .any
+    | none, .expr [.atom "Array", _, _] => some .any
     | none, .expr (.atom a :: _ :: _) => if t.kind a == "sort" then some .any else none
     | none, _ => none
   let read ← fs.mapM fun f => do
@@ -1527,6 +1530,7 @@ def readInput (certificate : Sexp) : Except String InputRead := do
         match Inox.Input.readSortTy c [] 100 s with
         | some (.ADTType a tps) => pure (x, .ADTType a tps)
         | some (.SetType A) => pure (x, .SetType A)
+        | some (.MapType K V) => pure (x, .MapType K V)
         -- a function of other parameters or results than `isFunTy` reads, such as a function
         -- that takes functions: the links don't relate it to the query, whose lowering is then
         -- trusted

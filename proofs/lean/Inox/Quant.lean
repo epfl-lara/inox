@@ -42,74 +42,7 @@ open Inox.Extend
 open Inox.Model
 open Inox.Semantics
 
-/-! ## Terms without binders -/
-
-theorem noBinder_andT : ∀ ts : List SmtTerm, (∀ t ∈ ts, noBinder t = true) →
-    noBinder (andT ts) = true
-  | [], _ => rfl
-  | t :: ts, h => by
-    simp only [andT, noBinder, Bool.and_eq_true]
-    exact ⟨h t (.head _), noBinder_andT ts fun u hu => h u (.tail _ hu)⟩
-
-theorem noBinder_orT : ∀ ts : List SmtTerm, (∀ t ∈ ts, noBinder t = true) →
-    noBinder (orT ts) = true
-  | [], _ => rfl
-  | t :: ts, h => by
-    simp only [orT, noBinder, Bool.and_eq_true]
-    exact ⟨h t (.head _), noBinder_orT ts fun u hu => h u (.tail _ hu)⟩
-
-theorem noBinder_spine : ∀ (us : List SmtTerm) (f : SmtTerm), noBinder f = true →
-    (∀ u ∈ us, noBinder u = true) → noBinder (spine f us) = true
-  | [], _, hf, _ => hf
-  | a :: as, f, hf, h =>
-    noBinder_spine as (.Apply f a) (by simp [noBinder, hf, h a (.head _)])
-      fun u hu => h u (.tail _ hu)
-
-theorem all_of_zip {α β : Type} {Q : α → Prop} : ∀ {l : List α} {m : List β},
-    l.length = m.length → (∀ p ∈ l.zip m, Q p.1) → ∀ a ∈ l, Q a
-  | [], _, _, _, _, ha => by cases ha
-  | _ :: _, [], hl, _, _, _ => by simp at hl
-  | a :: l, b :: m, hl, h, x, hx => by
-    rcases List.mem_cons.mp hx with rfl | hx
-    · exact h (x, b) (.head _)
-    · exact all_of_zip (by simpa using hl) (fun p hp => h p (.tail _ hp)) x hx
-
 variable {D : List Data}
-
-/-- The term of an expression of the fragment has no binder. -/
-theorem noBinder_tr {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
-    (h : HasTy D S Γ e T) : noBinder (tr D S Γ e) = true := by
-  induction h with
-  | var hx hT => simp [tr, hx, noBinder]
-  | int i => rfl
-  | bool b => rfl
-  | @and Γ es _ ih =>
-    simp only [tr, trs_eq]
-    exact noBinder_andT _ fun t ht => by
-      obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
-      exact ih e he
-  | @or Γ es _ ih =>
-    simp only [tr, trs_eq]
-    exact noBinder_orT _ fun t ht => by
-      obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
-      exact ih e he
-  | @invoke Γ s args hs hl _ ih =>
-    simp only [tr, hs, trs_eq]
-    refine noBinder_spine _ _ rfl fun t ht => ?_
-    obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
-    exact all_of_zip (Q := fun a => noBinder (tr D S Γ a) = true) (by simpa using hl) ih e he
-  | assume _ _ _ ihb => simpa [tr] using ihb
-  | @adt Γ c d i fs args hc hl _ ih =>
-    simp only [tr, hc, trs_eq]
-    refine noBinder_spine _ _ rfl fun t ht => ?_
-    obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
-    exact all_of_zip (Q := fun a => noBinder (tr D S Γ a) = true) (by simpa using hl) ih e he
-  | isCons hc _ ih => simpa [tr, hc, noBinder] using ih
-  | sel hx _ ih => simpa [tr, hx, noBinder] using ih
-  | frac _ => simp only [tr, lit, noBinder]; split <;> split <;> simp [noBinder]
-  | setEmpty _ => simp [tr, trs, noBinder]
-  | setOne _ ih => simpa [tr, trs, noBinder] using ih
-  | _ => simp only [tr]; (try split) <;> (try split) <;> simp_all [noBinder]
 
 /-! ## Models with a bound variable -/
 
@@ -1674,7 +1607,7 @@ Inox (`HasTy.assumeAll`), which is an assumption of the query (`Formula`). -/
 theorem qHolds_of_aHolds {env : Env} {M : SmtModel} {φ : SmtTerm}
     (h : AHolds G O P D S n Γ env (fun t => t) M φ) : QHolds G O P D S n Γ env M φ := by
   rcases h with h | ⟨x, T, q, hB, hq, hr, he⟩
-  · exact .inl h
+  · exact .inl h.2
   · refine .inr ⟨_, .forall_ hB hq, hr, he, ?_⟩
     rw [← hr]
     simp [tr, isQuant, exs, ptys, paramPairs]

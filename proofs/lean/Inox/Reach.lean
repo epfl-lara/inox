@@ -142,6 +142,81 @@ theorem reaches_spine {w : SmtTerm → SmtTerm} {K : List (SmtTerm × Bool)} {c 
       · exact Or.inr (Or.inr ⟨a, .head _, h⟩)
     · exact Or.inr (Or.inr ⟨u, .tail _ hu, h⟩)
 
+/-! ## Terms without binders -/
+
+theorem noBinder_andT : ∀ ts : List SmtTerm, (∀ t ∈ ts, noBinder t = true) →
+    noBinder (andT ts) = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [andT, noBinder, Bool.and_eq_true]
+    exact ⟨h t (.head _), noBinder_andT ts fun u hu => h u (.tail _ hu)⟩
+
+theorem noBinder_orT : ∀ ts : List SmtTerm, (∀ t ∈ ts, noBinder t = true) →
+    noBinder (orT ts) = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [orT, noBinder, Bool.and_eq_true]
+    exact ⟨h t (.head _), noBinder_orT ts fun u hu => h u (.tail _ hu)⟩
+
+theorem noBinder_spine : ∀ (us : List SmtTerm) (f : SmtTerm), noBinder f = true →
+    (∀ u ∈ us, noBinder u = true) → noBinder (spine f us) = true
+  | [], _, hf, _ => hf
+  | a :: as, f, hf, h =>
+    noBinder_spine as (.Apply f a) (by simp [noBinder, hf, h a (.head _)])
+      fun u hu => h u (.tail _ hu)
+
+theorem all_of_zip {α β : Type} {Q : α → Prop} : ∀ {l : List α} {m : List β},
+    l.length = m.length → (∀ p ∈ l.zip m, Q p.1) → ∀ a ∈ l, Q a
+  | [], _, _, _, _, ha => by cases ha
+  | _ :: _, [], hl, _, _, _ => by simp at hl
+  | a :: l, b :: m, hl, h, x, hx => by
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact h (x, b) (.head _)
+    · exact all_of_zip (by simpa using hl) (fun p hp => h p (.tail _ hp)) x hx
+
+section NoBinder
+variable {D : List Data}
+
+/-- The term of an expression of the fragment has no binder. -/
+theorem noBinder_tr {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+    (h : HasTy D S Γ e T) : noBinder (tr D S Γ e) = true := by
+  induction h with
+  | var hx hT => simp [tr, hx, noBinder]
+  | int i => rfl
+  | bool b => rfl
+  | @and Γ es _ ih =>
+    simp only [tr, trs_eq]
+    exact noBinder_andT _ fun t ht => by
+      obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
+      exact ih e he
+  | @or Γ es _ ih =>
+    simp only [tr, trs_eq]
+    exact noBinder_orT _ fun t ht => by
+      obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
+      exact ih e he
+  | @invoke Γ s args hs hl _ ih =>
+    simp only [tr, hs, trs_eq]
+    refine noBinder_spine _ _ rfl fun t ht => ?_
+    obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
+    exact all_of_zip (Q := fun a => noBinder (tr D S Γ a) = true) (by simpa using hl) ih e he
+  | assume _ _ _ ihb => simpa [tr] using ihb
+  | @adt Γ c d i fs args hc hl _ ih =>
+    simp only [tr, hc, trs_eq]
+    refine noBinder_spine _ _ rfl fun t ht => ?_
+    obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
+    exact all_of_zip (Q := fun a => noBinder (tr D S Γ a) = true) (by simpa using hl) ih e he
+  | isCons hc _ ih => simpa [tr, hc, noBinder] using ih
+  | sel hx _ ih => simpa [tr, hx, noBinder] using ih
+  | frac _ => simp only [tr, lit, noBinder]; split <;> split <;> simp [noBinder]
+  | setEmpty _ => simp [tr, trs, noBinder]
+  | setOne _ ih => simpa [tr, trs, noBinder] using ih
+  | _ => simp only [tr]; (try split) <;> (try split) <;> simp_all [noBinder]
+
+end NoBinder
+
+/-- `w` keeps the terms without binders without binders. -/
+def BinderFree (w : SmtTerm → SmtTerm) : Prop := ∀ t, noBinder t = true → noBinder (w t) = true
+
 section Reach
 variable (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
 
@@ -650,7 +725,7 @@ in `env`. The term of a quantifier has a binder, so `Through` says nothing of it
 instances are facts (`Inox/Reached.lean`). -/
 def AHolds (n : Int) (Γ : List (Id × Ty)) (env : Env) (w : SmtTerm → SmtTerm) (N : SmtModel)
     (φ : SmtTerm) : Prop :=
-  __smtx_model_eval N φ = SmtValue.Boolean true ∨
+  ((BinderFree w → noBinder φ = true) ∧ __smtx_model_eval N φ = SmtValue.Boolean true) ∨
     ∃ x T q, QBinder D S x T ∧ HasTy D S ((x, T) :: Γ) q .BooleanType ∧
       w (tr D S Γ (.Forall [.Param x T] q)) = φ ∧
       feval G O P n env (.Forall [.Param x T] q) = .Ok (.BoolV true)
@@ -861,7 +936,7 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       have hj : j ≠ 0 := by
         rintro rfl
         cases x <;> simp [arith_div, arith_rem, arith_mod] at he
-      refine .inl ?_
+      refine .inl ⟨fun hW => by rw [← hr]; simp [noBinder, hW _ (noBinder_tr htb)], ?_⟩
       rw [← hr]
       simp [__smtx_model_eval, (hT _ _ htb).trans (hbM M hw hc hV), trV, __smtx_model_eval_eq,
         native_veq, hj, __smtx_model_eval_not, native_not]
@@ -885,7 +960,7 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         intro h0
         simp [arith_div, h0] at he
       have hq' : (q : ℝ) ≠ 0 := by exact_mod_cast Rat.num_ne_zero.mp hq
-      refine .inl ?_
+      refine .inl ⟨fun hW => by rw [← hr]; simp [noBinder, hW _ (noBinder_tr htb)], ?_⟩
       rw [← hr]
       simp [__smtx_model_eval, (hT _ _ htb).trans (hbM M hw hc hV), trV, ratOf_num_den,
         __smtx_model_eval_eq, native_veq, __smtx_model_eval_not, native_not,
@@ -994,7 +1069,7 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
       rcases hr with (hr | hr) | hr
       · rw [← hr]
-        exact .inl <| (hT _ _ htp).trans
+        exact .inl <| .intro (fun hW => hW _ (noBinder_tr htp)) <| (hT _ _ htp).trans
           ((ev hO hty hS hPD hct htp env _ hE (eval_bool_ok hx)).2 M hw hc hV)
       · exact ihp env _ hE (eval_bool_ok hx) M hw hc hV N w hN hT K hK φ hr
       · exact ihb env v hE he M hw hc hV N w hN hT K hK φ hr
