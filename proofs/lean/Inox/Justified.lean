@@ -162,9 +162,10 @@ theorem trustedFacts_of_justified (hty : LogosTyping) {G : Graph} {O : Oracle} {
     [] r.facts (by simp) (by simpa using h bs)
   simpa using this
 
-/-- `InputTrusted`, the trust of `no_input_solution_tr`, from the trust of the facts that neither the
-check nor `cxCoveredBy` covers, where the counterexamples have values that are ones in the models
-where the calls and the variables agree with the input's solution, as the link chooses them. -/
+/-- `InputTrusted`, the trust of `no_input_solution_tr`, from the trust of the facts that neither
+the check nor `cxCoveredBy` covers, where the counterexamples have values that are ones in the
+models where the calls and the variables agree with the input's solution, as the link chooses
+them. -/
 theorem inputTrusted_of_justified (hty : LogosTyping) {O : Oracle} {R : Joined.InputRead}
     {r : TermSteps} {L0 : Joined.Link}
     (hcx : ∀ L, Joined.linkCheckAt R r L = true → ∀ bs M,
