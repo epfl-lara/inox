@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Accept
-import Inox.Instantiate
+import Inox.InstArgs
 import Cpc.SmtTranslate
 
 /-!
@@ -10,8 +10,6 @@ The definitions that `Inox/Fresh.lean`, `Inox/Extend.lean` and `Inox/RuleSteps.l
 which `inox-check --terms` computes: whether a term mentions a constant, the steps that extend a
 set of clauses, and the steps of the rules of a certificate. `Inox/RuleSteps.lean` explains them.
 -/
-
-set_option linter.internalConstructors false
 
 namespace Inox.Fresh
 
