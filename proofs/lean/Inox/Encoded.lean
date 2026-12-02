@@ -1705,9 +1705,9 @@ theorem litOf_eval (Q : Program) (fuel : Int) (env : Env) (T : Ty) :
     eval O Q fuel env (litOf T) = .Ok (valOf T) := by
   cases T <;> simp [litOf, valOf, eval]
 
-theorem same_arity_map : ∀ (ts : List Ty), same_arity (ts.map (Param.Param "_")) ts = true
-  | [] => by simp [same_arity]
-  | t :: ts => by simp [same_arity, same_arity_map ts]
+theorem param_types_map : ∀ (ts : List Ty), param_types (ts.map (Param.Param "_")) = ts
+  | [] => by simp [param_types]
+  | t :: ts => by simp [param_types, param_types_map ts]
 
 open Classical in
 /-- Types of `Inhab` have values in any program. -/
@@ -1732,7 +1732,7 @@ theorem inhab_typed (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h :
     obtain ⟨T1, he, hty⟩ := pick
     refine ⟨.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env [] []), ?_⟩
     rw [hO.has_type]
-    simp only [same_arity_map, Bool.true_and]
+    simp only [param_types_map, decide_true, Bool.true_and]
     rw [hO.function_has_type]
     refine decide_eq_true (fun vs => ?_)
     cases hv : O.have_types Q (.Env tys vars) vs ts

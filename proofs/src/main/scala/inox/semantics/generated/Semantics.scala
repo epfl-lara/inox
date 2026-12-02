@@ -3200,7 +3200,7 @@ object Semantics {
         })
       case FunctionType(from, to) =>
         ((v) match {
-          case ClosureV(params, _, _) => (same_arity(params, from) && function_has_type(v_P, env, v, from, to))
+          case ClosureV(params, _, _) => ((param_types(params) == from) && function_has_type(v_P, env, v, from, to))
           case _ => false
         })
       case ADTType(s, args) =>
@@ -3228,7 +3228,7 @@ object Semantics {
         })
       case PiType(ps, to) =>
         ((v) match {
-          case ClosureV(params, _, _) => (same_arity(params, param_types(ps)) && pi_has_type(v_P, env, v, ps, to))
+          case ClosureV(params, _, _) => ((param_types(params) == param_types(ps)) && pi_has_type(v_P, env, v, ps, to))
           case _ => false
         })
       case SigmaType(ps, to) =>
@@ -3332,18 +3332,6 @@ object Semantics {
       ((xs) match {
         case Nil() => Nil()
         case Cons(MapEntry(k, _), rest) => Cons(k, map_keys(rest))
-      })
-
-    def same_arity(ps: List[Param], ts: List[Type]): Boolean =
-      ((ps) match {
-        case Nil() => ((ts) match {
-            case Nil() => true
-            case _ => false
-          })
-        case Cons(_, rest) => ((ts) match {
-            case Nil() => false
-            case Cons(_, more) => same_arity(rest, more)
-          })
       })
 
     def instance(v_P: Program, fuel: BigInt, env: Env, params: List[Param], vs: List[Value], body: Expr): Result[Value] =

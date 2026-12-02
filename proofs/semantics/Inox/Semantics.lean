@@ -2937,21 +2937,6 @@ def map_keys (xs : List MapEntry) : List Value :=
   | (List.cons (MapEntry.MapEntry k _) rest) =>
     (List.cons k (map_keys rest)))
 
-def same_arity (ps : List Param) (ts : List Ty) : Bool :=
-  (match ps with
-  | List.nil =>
-    (match ts with
-    | List.nil =>
-      true
-    | _ =>
-      false)
-  | (List.cons _ rest) =>
-    (match ts with
-    | List.nil =>
-      false
-    | (List.cons _ more) =>
-      (same_arity rest more)))
-
 def instance_ (O : Oracle) (P : Program) (fuel : Int) (env : Env) (params : List Param) (vs : List Value) (body : Expr) : Result Value :=
   (match env with
   | (Env.Env tys vars) =>
@@ -3316,7 +3301,7 @@ structure Oracle.Sound (O : Oracle) : Prop where
     | (Ty.FunctionType from_ to) =>
       (match v with
       | (Value.ClosureV params _ _) =>
-        ((same_arity params from_) && (O.function_has_type P env v from_ to))
+        ((decide ((param_types params) = from_)) && (O.function_has_type P env v from_ to))
       | _ =>
         false)
     | (Ty.ADTType s args) =>
@@ -3350,7 +3335,7 @@ structure Oracle.Sound (O : Oracle) : Prop where
     | (Ty.PiType ps to) =>
       (match v with
       | (Value.ClosureV params _ _) =>
-        ((same_arity params (param_types ps)) && (O.pi_has_type P env v ps to))
+        ((decide ((param_types params) = (param_types ps))) && (O.pi_has_type P env v ps to))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>

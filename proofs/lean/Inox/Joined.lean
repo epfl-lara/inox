@@ -785,22 +785,23 @@ def RefHolds (O : Oracle) (R : InputRead) (env : Env) : Ty → Value → Prop
   | .RefinementType y B p, r => O.holds R.program (env_bind env y r) p = true ∧ RefHolds O R env B r
   | _, _ => True
 
-/-- The value `v` is a function value of the type `T` of function values: a closure that,
-applied to values of the types of its parameters, as `OfTy` types them without their
-refinements, has values of the type of its result, as `OfTy` types them without its
-refinements; and where the arguments are of the types of the parameters as Inox types them
-(`have_types`, `params_have_types`), refinements included, the results are of the type of the
-result as Inox types them (`has_type`), refinements included, those nested in it too, where
-those of a dependent type of function values have the parameters bound to the arguments. -/
+/-- The value `v` is a function value of the type `T` of function values: a closure whose
+parameters have the types of those of `T` that, applied to values of the types of its
+parameters, as `OfTy` types them without their refinements, has values of the type of its
+result, as `OfTy` types them without its refinements; and where the arguments are of the types
+of the parameters as Inox types them (`have_types`, `params_have_types`), refinements included,
+the results are of the type of the result as Inox types them (`has_type`), refinements included,
+those nested in it too, where those of a dependent type of function values have the parameters
+bound to the arguments. -/
 def FunTyped (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
   match T with
-  | .FunctionType Ts U => (∃ ps b e, v = .ClosureV ps b e) ∧
+  | .FunctionType Ts U => (∃ ps b e, v = .ClosureV ps b e ∧ param_types ps = Ts) ∧
     ∀ xs, List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts → ∀ n r,
       apply O R.program n v xs = .Ok r →
         OfTy R.ctors R.sorts (baseTy U) r ∧
           (O.have_types R.program (Env.Env [] []) xs Ts = true →
             O.has_type R.program (Env.Env [] []) r U = true)
-  | .PiType ps U => (∃ ps b e, v = .ClosureV ps b e) ∧
+  | .PiType ps U => (∃ qs b e, v = .ClosureV qs b e ∧ param_types qs = param_types ps) ∧
     ∀ xs, List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs (param_types ps) → ∀ n r,
       apply O R.program n v xs = .Ok r →
         OfTy R.ctors R.sorts (baseTy U) r ∧
@@ -917,13 +918,17 @@ theorem funInner_of {O : Oracle} (hO : O.Sound) {R : InputRead} {env : Env} {U :
     | _ => simp at hr
   | _ => trivial
 
+theorem closure_of_typed {v : Value} {Ts : List Ty}
+    (h : ∃ ps b e, v = .ClosureV ps b e ∧ param_types ps = Ts) : ∃ ps b e, v = .ClosureV ps b e :=
+  let ⟨ps, b, e, hv, _⟩ := h; ⟨ps, b, e, hv⟩
+
 theorem funTyped_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} {T : Ty} {v : Value}
     (h : FunTyped O R T v) : FunPlain O R T v := by
   unfold FunTyped at h; unfold FunPlain
   split at h
-  · exact ⟨h.1, fun xs hxs n r ha => ⟨(h.2 xs hxs n r ha).1,
+  · exact ⟨closure_of_typed h.1, fun xs hxs n r ha => ⟨(h.2 xs hxs n r ha).1,
       fun hTs => funInner_of hO ((h.2 xs hxs n r ha).2 (have_types_intOrBool hO hxs hTs))⟩⟩
-  · exact ⟨h.1, fun xs hxs n r ha => (h.2 xs hxs n r ha).1⟩
+  · exact ⟨closure_of_typed h.1, fun xs hxs n r ha => (h.2 xs hxs n r ha).1⟩
   · exact h.elim
 
 /-- The refinements of a type that Inox gives a value hold of it. -/
@@ -1161,13 +1166,14 @@ theorem funTyped_plain {O : Oracle} (hO : O.Sound) {R : InputRead} {T : Ty} {v :
     (h : FunTyped O R T v) : FunPlain O R (plainTy T) v := by
   cases T
   case FunctionType Ts U =>
-    refine ⟨h.1, fun xs hxs n r ha => ?_⟩
+    refine ⟨closure_of_typed h.1, fun xs hxs n r ha => ?_⟩
     have h1 := plainRes_of (O := O) (h.2 xs hxs n r ha).1
     exact ⟨h1.1, fun hTs => h1.2 (funInner_of hO
       (has_type_base hO U ((h.2 xs hxs n r ha).2 (have_types_intOrBool hO hxs hTs))))⟩
   all_goals first | (simp [FunTyped] at h; done) | skip
   next ps U =>
-    refine ⟨h.1, fun xs hxs n r ha => ⟨by rw [baseTy_baseTy]; exact (h.2 xs hxs n r ha).1,
+    refine ⟨closure_of_typed h.1, fun xs hxs n r ha =>
+      ⟨by rw [baseTy_baseTy]; exact (h.2 xs hxs n r ha).1,
       fun hTs => ?_⟩⟩
     obtain ⟨bs, -, ht⟩ := (h.2 xs hxs n r ha).2 (params_have_types_intOrBool hO hxs hTs)
     exact funInner_of hO (has_type_base hO U ht)
@@ -7968,7 +7974,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
           appCheck_spec (hψ (x, gn) (Inox.Lowered.mem_of_lookup hgn))
         rw [xTy_fv (fvTy_var h2)] at hxT
         cases hxT
-        obtain ⟨⟨ps, b, e, rfl⟩, _⟩ := hft'
+        obtain ⟨⟨ps, b, e, rfl, -⟩, _⟩ := hft'
         refine ⟨_, hv1, .code ⟨_, hgT, funTyped_of hv2 hft⟩, .IntV (Inox.Countable.valueCode _),
           .code (codes_code _), fun _ _ => ?_⟩
         simp only [feval, env_vars, hl, hgv]

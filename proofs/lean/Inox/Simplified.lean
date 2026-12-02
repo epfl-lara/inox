@@ -3678,9 +3678,9 @@ def unusedCheck (t t' : Expr) : Bool :=
 section
 variable {O : Oracle} {P : Program}
 
-theorem same_arity_wit : ∀ Ts : List Ty, same_arity (witParams Ts) Ts = true
-  | [] => by simp [witParams, same_arity]
-  | T :: Ts => by simp [witParams, same_arity, same_arity_wit Ts]
+theorem param_types_wit : ∀ Ts : List Ty, param_types (witParams Ts) = Ts
+  | [] => by simp [witParams, param_types]
+  | T :: Ts => by simp [witParams, param_types, param_types_wit Ts]
 
 theorem have_types_length (hO : O.Sound) {env : Env} :
     ∀ {vs : List Value} {Ts : List Ty}, O.have_types P env vs Ts = true → vs.length = Ts.length
@@ -3739,7 +3739,7 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
     obtain ⟨wu, hu, rfl⟩ := Option.map_eq_some_iff.mp h
     refine ⟨.ClosureV (witParams Ts) wu env, by simp only [eval], fun env' => ?_⟩
     rw [hO.has_type]
-    simp only [same_arity_wit, Bool.true_and]
+    simp only [param_types_wit, decide_true, Bool.true_and]
     rw [hO.function_has_type]
     simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true]
     intro vs
