@@ -1381,10 +1381,25 @@ def neverTop : Nat → Expr → Bool
       Inox.Closures.never 1000 true body
     | _ => false
 
+/-- The types of sets of a refinement whose predicate is `false`, whose only value is the empty
+set. -/
+def emptySetTy : Ty → Bool
+  | .SetType (.RefinementType _ _ (.BooleanLiteral false)) => true
+  | _ => false
+
+/-- Whether the constraint `q` is that a variable of the input, of a type of `emptySetTy`, isn't
+the empty set. -/
+def InputRead.neEmpty (R : InputRead) : Expr → Bool
+  | .Not (.Equals (.Variable x) (.FiniteSet [] _)) =>
+    match R.vars.lookup x with
+    | some T => emptySetTy (R.tyOf x T)
+    | none => false
+  | _ => false
+
 /-- Whether a constraint of the input is, after the steps of its simplification that hold, one
-that never evaluates to `true`. -/
+that never evaluates to `true`, or one of `neEmpty`. -/
 def InputRead.isFalse (R : InputRead) : Bool :=
-  R.query.any fun q => neverTop 1000 (R.partialOf q)
+  R.query.any fun q => neverTop 1000 (R.partialOf q) || R.neEmpty q
 
 theorem pht_inhabitants {O : Oracle} (hO : O.Sound) {P : Program} :
     ∀ (ps : List Param) (vars : List Binding),
@@ -1455,14 +1470,133 @@ theorem neverTop_sound {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int} :
         exact Inox.Closures.never_sound 1000 true body h.2 hb
       · cases h
 
+theorem bind_all_lookup : ∀ {xs : List Id} {as : List Value} {bs : List Binding} {x : Id}
+    {w : Value}, bind_all xs as = .Ok bs → lookup_var bs x = .Ok w →
+      (xs.zip as).lookup x = some w ∧ x ∈ xs ∧ w ∈ as
+  | [], [], bs, x, w, h, hl => by
+    simp only [bind_all, Result.Ok.injEq] at h; subst h; simp [lookup_var] at hl
+  | [], _ :: _, _, _, _, h, _ => by simp [bind_all] at h
+  | _ :: _, [], _, _, _, h, _ => by simp [bind_all] at h
+  | y :: xs, a :: as, bs, x, w, h, hl => by
+    simp only [bind_all] at h
+    split at h
+    · next bs' hbs =>
+      simp only [Result.Ok.injEq] at h
+      subst h
+      rw [lookup_var] at hl
+      split at hl
+      · next hx =>
+        subst hx
+        simp only [Result.Ok.injEq] at hl
+        subst hl
+        simp
+      · next hx =>
+        obtain ⟨h1, h2, h3⟩ := bind_all_lookup hbs hl
+        refine ⟨?_, List.mem_cons_of_mem _ h2, List.mem_cons_of_mem _ h3⟩
+        simp only [List.zip_cons_cons, List.lookup_cons]
+        rw [show (x == y) = false from by simpa using hx]
+        exact h1
+    · cases h
+    · cases h
+
+theorem empty_of_has_type {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {v : Value}
+    {T : Ty} (hT : emptySetTy T = true) (h : O.has_type P env v T = true) :
+    ∃ A, v = .SetV A [] := by
+  match T, hT with
+  | .SetType (.RefinementType y U (.BooleanLiteral false)), _ =>
+    rw [hO.has_type] at h
+    cases v with
+    | SetV A xs =>
+      cases xs with
+      | nil => exact ⟨A, rfl⟩
+      | cons x xs =>
+        simp only [Bool.and_eq_true] at h
+        have h1 := h.1
+        rw [hO.all_have_type] at h1
+        simp only [Bool.and_eq_true] at h1
+        have h2 := h1.1
+        rw [hO.has_type] at h2
+        simp only [Bool.and_eq_true] at h2
+        have h3 := h2.2
+        rw [hO.holds] at h3
+        simp [eval] at h3
+    | _ => simp at h
+
+theorem forall₂_lookup {Q : Value → Ty → Prop} {f : Id × Ty → Ty} {x : Id} {w : Value} :
+    ∀ {vars : List (Id × Ty)} {vs : List Value}, List.Forall₂ Q vs (vars.map f) →
+      ((vars.map Prod.fst).zip vs).lookup x = some w →
+        ∃ T, vars.lookup x = some T ∧ Q w (f (x, T))
+  | [], [], _, h => by simp at h
+  | (y, T) :: vars, v :: vs, hf, h => by
+    simp only [List.map_cons, List.forall₂_cons] at hf
+    simp only [List.map_cons, List.zip_cons_cons, List.lookup_cons] at h ⊢
+    by_cases hx : x = y
+    · subst hx
+      simp only [beq_self_eq_true, Option.some.injEq] at h ⊢
+      subst h
+      exact ⟨T, rfl, hf.1⟩
+    · rw [show (x == y) = false from by simpa using hx] at h ⊢
+      exact forall₂_lookup hf.2 h
+
+/-- A constraint of `neEmpty` doesn't evaluate to `true` where the variables have values of
+their types. -/
+theorem neEmpty_sound {O : Oracle} (hO : O.Sound) {R : InputRead} {vs : List Value}
+    {bs : List Binding} {fuel : Int} {q : Expr} (hq : R.neEmpty q = true)
+    (hvs : List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
+      O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨
+      FunTyped O R T v) vs (R.vars.map fun p => R.tyOf p.1 p.2))
+    (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) :
+    eval O R.program fuel (Env.Env [] bs) q ≠ .Ok (.BoolV true) := by
+  match q, hq with
+  | .Not (.Equals (.Variable x) (.FiniteSet [] B)), hq =>
+    simp only [InputRead.neEmpty] at hq
+    intro hv
+    simp only [eval, eval_bool, env_vars] at hv
+    split at hv
+    · next b hb =>
+      split at hb
+      · next u hu =>
+        split at hu
+        · next a ha =>
+          obtain ⟨hz, -, -⟩ := bind_all_lookup hbs ha
+          obtain ⟨T, hT, hw⟩ := forall₂_lookup hvs hz
+          rw [hT] at hq
+          simp only at hq
+          rcases hw with hw | hw
+          · obtain ⟨A, rfl⟩ := empty_of_has_type hO hq hw.2.1
+            simp only [eval_list, set_insert_all] at hu
+            rw [hO.value_eq] at hu
+            simp only [hO.subset] at hu
+            simp at hu
+            subst hu
+            simp at hb
+            subst hb
+            simp at hv
+          · unfold FunTyped at hw
+            split at hw
+            · next hf => simp [hf, emptySetTy] at hq
+            · next hf => simp [hf, emptySetTy] at hq
+            · exact hw.elim
+        · cases hu
+        · cases hu
+      · cases hb
+      · cases hb
+    · cases hv
+    · cases hv
+
 /-- The input has no solution where a constraint of it is, after the steps of its simplification
 that hold, one that never evaluates to `true`: the steps keep the values of the constraints up to
-closures, so at a Boolean they keep them. -/
+closures, so at a Boolean they keep them; or where one is that a variable of a type of
+`emptySetTy` isn't the empty set. -/
 theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead}
     (h : R.isFalse = true) : ∀ vs, ¬ InputSolution O R vs := by
-  intro vs ⟨_, _, bs, _, hsol⟩
+  intro vs ⟨hvs, _, bs, hbs, hsol⟩
   obtain ⟨q, hq, hn⟩ := List.any_eq_true.mp h
   obtain ⟨n, hv⟩ := hsol q hq
+  rw [Bool.or_eq_true] at hn
+  rcases hn with hn | hn
+  swap
+  · exact neEmpty_sound hO hn hvs hbs hv
   have hr : Inox.Closures.RefinesX (O := O) (P := R.program) [] q (R.partialOf q) := by
     unfold InputRead.partialOf
     split
@@ -6556,35 +6690,6 @@ theorem lookup_interpretation_some : ∀ {is : List Interpretation} {f : Id} {tp
       · simp only [Interpretation.Interpretation.injEq] at h
         exact absurd ⟨h.1, h.2.1⟩ hne
       · exact lookup_interpretation_some h
-
-theorem bind_all_lookup : ∀ {xs : List Id} {as : List Value} {bs : List Binding} {x : Id}
-    {w : Value}, bind_all xs as = .Ok bs → lookup_var bs x = .Ok w →
-      (xs.zip as).lookup x = some w ∧ x ∈ xs ∧ w ∈ as
-  | [], [], bs, x, w, h, hl => by
-    simp only [bind_all, Result.Ok.injEq] at h; subst h; simp [lookup_var] at hl
-  | [], _ :: _, _, _, _, h, _ => by simp [bind_all] at h
-  | _ :: _, [], _, _, _, h, _ => by simp [bind_all] at h
-  | y :: xs, a :: as, bs, x, w, h, hl => by
-    simp only [bind_all] at h
-    split at h
-    · next bs' hbs =>
-      simp only [Result.Ok.injEq] at h
-      subst h
-      rw [lookup_var] at hl
-      split at hl
-      · next hx =>
-        subst hx
-        simp only [Result.Ok.injEq] at hl
-        subst hl
-        simp
-      · next hx =>
-        obtain ⟨h1, h2, h3⟩ := bind_all_lookup hbs hl
-        refine ⟨?_, List.mem_cons_of_mem _ h2, List.mem_cons_of_mem _ h3⟩
-        simp only [List.zip_cons_cons, List.lookup_cons]
-        rw [show (x == y) = false from by simpa using hx]
-        exact h1
-    · cases h
-    · cases h
 
 theorem lookup_zip_mem : ∀ {xs : List Id} {as : List Value} {x : Id} {w : Value},
     (xs.zip as).lookup x = some w → x ∈ xs

@@ -1589,6 +1589,9 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   disjunction of `true`, or as a universal quantifier, over types that have
   values (`inhabited`), of such a body: a function value to the integers, the
   Booleans or a type parameter is that of a lambda whose body is a literal.
+  It also holds where a constraint is that a variable of a set of a refinement
+  whose predicate is `false` isn't the empty set (`neEmpty`): such a set is
+  empty, as Inox types it.
   The input reads the sorts that no definition declares, its uninterpreted
   sorts, as type parameters, whose values are the integers.
   `no_input_solution_tr` is `no_input_solution` where the facts that the check
@@ -1642,7 +1645,8 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   `SchedulerMulti`, the second of `Lambdas3` and the third of `STLCTerms`, and
   the first 2 of `propositional-bound-quantifier`, the 3 unsatisfiable ones of
   `cache-inductive-adt-inside-and-outside-of-a-quantifier-domain`, that of
-  `in-recursive-function-3` and that of `element-in-mask`, 63 in all, as
+  `in-recursive-function-3`, that of `element-in-mask` and that of
+  `sets-with-empty-base-type-are-empty`, 64 in all, as
   `inox-solution --input` says.
   The encoders aren't in this theorem yet.
 - **The link between the proof and the script.** The checker checks that each
