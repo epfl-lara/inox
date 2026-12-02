@@ -1560,7 +1560,14 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   comparisons and to disjunctions, and implications to disjunctions. A
   constraint that is a quantifier is lowered, where it holds, to a quantifier
   over several parameters, whose values are those of the quantifiers of the
-  constraint and of its conclusions (`trueCheck`, `true_sound`). A parameter
+  constraint and of its conclusions (`trueCheck`, `true_sound`). Where it
+  holds, a quantifier of one parameter may also be lowered to `(=> true b)`,
+  where `b` is its body at an integer variable of the query that no variable
+  of the input is matched with, as Inox lowers a quantifier to its instance at
+  a skolem; a call of a function without type arguments is lowered as its
+  body is. The `let`s of propositions of a constraint are lowered this way
+  where they hold, as conjuncts, or as equal to a conjunct (`letsCheck`,
+  `lets_sound`). A parameter
   of a datatype of the input is the value that the value of the query is
   lowered from (`upV`), which Inox gives the type of the parameter where Logos
   gives the value its type, as the fields of the datatype of Logos are of the
