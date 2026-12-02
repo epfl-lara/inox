@@ -1127,6 +1127,7 @@ def readSortTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
       if B.contains a then some (.TypeParameter a)
       else if a == c.elem then some (if c.ints then .IntegerType else .TypeParameter a)
       else if c.table.kind a == "sort" then some (.ADTType (c.table.id a) [])
+      else if c.table.kind a == "usort" then some (.TypeParameter a)
       else none
     | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] => do
       pure (.RefinementType y (← readSortTy c B n base) (← readPure 100 p))

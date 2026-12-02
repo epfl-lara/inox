@@ -392,6 +392,30 @@ theorem factsHoldExcept_weaken {Good : SmtModel → Prop} {cov1 cov2 : Term → 
         (by simpa using h2)
       simpa using this
 
+/-- Where the counterexamples have values that are ones (`CxOk`) in the models that agree with
+the values `bs`, trusting the facts that `justCovered` doesn't cover at them trusts those that
+`covered` doesn't. -/
+theorem factsHold_of_justified (hty : LogosTyping) {G : Graph} {O : Oracle} {P : Program}
+    {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {r : TermSteps} {covered : Term → Bool}
+    {bs : List Binding}
+    (hcx : ∀ M, Agrees G O P D S Γ (Env.Env [] bs) M → model_wf M → CxOk r M)
+    (h : FactsHoldExcept (fun M => Agrees G O P D S Γ (Env.Env [] bs) M ∧
+      ∀ st ∈ r.fresh, st.Only M) (justCovered r covered) (extend r.base r.fresh) r.facts) :
+    FactsHoldExcept (fun M => Agrees G O P D S Γ (Env.Env [] bs) M ∧
+      ∀ st ∈ r.fresh, st.Only M) covered (extend r.base r.fresh) r.facts := by
+  have := factsHoldExcept_weaken (cov1 := covered) (cov2 := justCovered r covered)
+    (base := extend r.base r.fresh) (L := r.facts)
+    (Good := fun M => Agrees G O P D S Γ (Env.Env [] bs) M ∧ ∀ st ∈ r.fresh, st.Only M)
+    (fun t ht => by
+      simp only [justCovered, Bool.or_eq_true] at ht
+      rcases ht with ht | ht
+      · exact .inl ht
+      · refine .inr fun assums hsub M hG hsat => ?_
+        exact cxCovers_sound hty hsat.1 (hcx M hG.1 hsat.1)
+          (fun a ha => hsat.2 a (hsub a ha)) ht)
+    [] r.facts (by simp) (by simpa using h)
+  simpa using this
+
 /-- Where the counterexamples have values that are ones (`CxOk`) in the models of `TrustedFacts`,
 trusting the facts that `justCovered` doesn't cover trusts those that `covered` doesn't. -/
 theorem trustedFacts_of_justified (hty : LogosTyping) {G : Graph} {O : Oracle} {P : Program}
@@ -413,20 +437,109 @@ theorem trustedFacts_of_justified (hty : LogosTyping) {G : Graph} {O : Oracle} {
     [] r.facts (by simp) (by simpa using h bs)
   simpa using this
 
+
+/-- Where a quantifier of one variable is not true, the instance at a constant that it doesn't
+mention is not true where the constant is some value of the sort of the variable. -/
+theorem cx_value {M : SmtModel} (hwf : model_wf M) {s : native_String} {T F ψ c : Term}
+    {sc : native_String} {Tc : SmtType}
+    (hQ : Instantiate.instanceOf (Inox.Skolem.forall1 s T F) ψ = true)
+    (hu : Instantiate.instTerm (Inox.Skolem.forall1 s T F) ψ = some c)
+    (hc : __eo_to_smt c = SmtTerm.UConst sc Tc) (hTc : Tc = __eo_to_smt_type T)
+    (hs : Unreserved sc)
+    (hm : mentions sc Tc (__eo_to_smt (Inox.Skolem.forall1 s T F)) = false)
+    (hq : __smtx_model_eval M (__eo_to_smt (Inox.Skolem.forall1 s T F)) ≠ .Boolean true) :
+    ∃ v, __smtx_typeof_value v = Tc ∧ __smtx_value_canonical M.usortDom v = true ∧
+      __smtx_model_eval (setConst sc Tc M v) (__eo_to_smt (Instantiate.unguard ψ)) ≠
+        .Boolean true := by
+  obtain ⟨v, hv, hcan, hF⟩ := Inox.Skolem.forall_counterexample hq
+  unfold Inox.Skolem.forall1 at hQ hu hm hq
+  subst hTc
+  have hwf' := wf_setConst (s := sc) hwf hv hcan
+  refine ⟨v, hv, hcan, fun hψ => hF ?_⟩
+  have hmF : mentions sc (__eo_to_smt_type T) (__eo_to_smt F) = false := by
+    simpa [__eo_to_smt, __eo_to_smt_exists, mentions] using hm
+  rw [Instantiate.instanceOf_eval_eq hwf' hQ hu, hc, eval_setConst_self, push_setConst,
+    eval_setConst hs _ v _ hmF] at hψ
+  exact hψ
+
+/-- Each counterexample instance is at a constant of a variable of the query that the link gives
+any value (`Joined.cxVars`), the instance at which follows from the base clauses. -/
+def cxCheck (R : Joined.InputRead) (r : TermSteps) (L : Joined.Link) : Bool :=
+  r.skolems.all fun (_, k, q, ψ) => skolemB k q ψ &&
+    (Joined.cxVars R L (varsOf (sigsR r) r.query)).any (fun y =>
+      decide (__eo_to_smt k = .UConst (nm y) .Int) && decide (Unreserved (nm y)) &&
+        !mentions (nm y) .Int (__eo_to_smt q)) &&
+    entailedBy [] (r.base.map __eo_to_smt) [] (__eo_to_smt ψ)
+
+/-- Where the base clauses hold whatever the values of `Joined.cxVars` (`Joined.SkolemsFree`),
+the counterexamples are ones (`CxOk`) in the models that agree with the variables. -/
+theorem cxOk_of_free (hty : LogosTyping) {G : Graph} {O : Oracle} {P : Program}
+    {R : Joined.InputRead} {r : TermSteps} {L : Joined.Link} {bs : List Binding}
+    (hcx : cxCheck R r L = true) (hfree : Joined.SkolemsFree G O P R r L bs) {M : SmtModel}
+    (hwf : model_wf M)
+    (hA : Agrees G O P (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) (Env.Env [] bs) M) :
+    CxOk r M := by
+  intro c k q ψ hmem _
+  by_contra hq
+  have h := List.all_eq_true.mp hcx _ hmem
+  simp only [Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at h
+  obtain ⟨⟨hsk, y, hyc, ⟨hk, hs⟩, hm⟩, hent⟩ := h
+  simp only [skolemB] at hsk
+  split at hsk
+  next s0 T0 F0 =>
+    rw [hk] at hsk
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hsk
+    obtain ⟨⟨⟨hQ, hu⟩, hg⟩, hT⟩ := hsk
+    obtain ⟨v, hv, -, hψ⟩ := cx_value hwf hQ hu hk hT hs hm hq
+    obtain ⟨i, rfl⟩ := int_value_canonical hv
+    apply hψ
+    rw [← hg]
+    have hgood : Good [] (setConst (nm y) .Int M (.Numeral i)) :=
+      fun _ he => absurd he List.not_mem_nil
+    have hK : KSound (setConst (nm y) .Int M (.Numeral i)) [] :=
+      fun _ hp => absurd hp List.not_mem_nil
+    refine entailedBy_sound hty hgood (wf_setConst hwf hv rfl) (fun x hx => ?_) hK hent
+    obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hx
+    exact hfree y hyc M hwf hA i a ha
+  next => exact absurd hsk (by simp)
+
 /-- `InputTrusted`, the trust of `no_input_solution_tr`, from the trust of the facts that neither
-the check nor `cxCoveredBy` covers, where the counterexamples have values that are ones in the
-models where the calls and the variables agree with the input's solution, as the link chooses
-them. -/
+the check nor `cxCovers` covers, where each counterexample instance is at a variable of the
+query that the link gives any value and follows from the base clauses (`cxCheck`). -/
 theorem inputTrusted_of_justified (hty : LogosTyping) {O : Oracle} {R : Joined.InputRead}
-    {r : TermSteps} {L0 : Joined.Link}
-    (hcx : ∀ L, Joined.linkCheckAt R r L = true → ∀ bs M,
-      Agrees (Joined.appGraph O R L Joined.codes) O (Joined.linkProgram R r L0) (dataOf r)
-        (sigsR r) (varsOf (sigsR r) r.query) (Env.Env [] bs) M → CxOk r M)
-    (h : ∀ L, Joined.linkCheckAt R r L = true → TrustedFacts (Joined.appGraph O R L Joined.codes) O
-      (Joined.linkProgram R r L0) (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) r
-      (justCovered r (reachedCoveredT r (L0.refinements R) (Joined.resultRefsOf R r L0) true
-        (Joined.appRefsOf R r L0)))) :
+    {r : TermSteps} {L0 : Joined.Link} (hcx : cxCheck R r L0 = true)
+    (h : ∀ L, Joined.linkCheckAt R r L = true →
+      TrustedFacts (Joined.appGraph O R L (Joined.codes O R.program)) O
+        (Joined.linkProgram R r L0) (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) r
+        (justCovered r (reachedCoveredT r (L0.refinements R) (Joined.resultRefsOf R r L0) true
+          (Joined.appRefsOf R r L0)))) :
     Joined.InputTrusted O R r L0 :=
-  fun L hL => trustedFacts_of_justified hty (hcx L hL) (h L hL)
+  fun L hL bs hfree => factsHold_of_justified hty
+    (fun _ hA hwf => cxOk_of_free hty hcx hfree hwf hA) (h L hL bs)
+
+/-- `Joined.no_input_solution`, where each fact is covered by the check or follows where the
+counterexamples are ones (`justCovered`), as they are where each counterexample instance is at a
+variable of the query that the link gives any value and follows from the base clauses
+(`cxCheck`). -/
+theorem no_input_solution_cx {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+    (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
+    {R : Joined.InputRead} (L : Joined.Link)
+    (hapart : apart (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) r = true)
+    (hall : r.facts.all (justCovered r (reachedCoveredT r (L.refinements R)
+      (Joined.resultRefsOf R r L) true (Joined.appRefsOf R r L))) = true)
+    (hcx : cxCheck R r L = true)
+    (hR : Joined.readInput certificate = .ok R)
+    (hlink : Joined.linkCheck R r L = true) (htyped : Joined.typedCheck R r L = true)
+    (hft : R.funTysOk = true) :
+    ∀ (is : List Interpretation), Joined.InputRead.InterpsTyped O { R with interps := is } →
+      ∀ vs, ¬ Joined.InputSolution O { R with interps := is } vs := by
+  intro is hit
+  have e1 : L.refinements { R with interps := is } = L.refinements R := Joined.refs_interps R is L
+  refine Joined.no_input_solution_tr sound hO hty hAccept hr hcheck htrust hsrc L hapart hR hlink
+    htyped hft is hit (inputTrusted_of_justified hty hcx fun _ _ => trustedFacts_of_all ?_)
+  rw [e1]
+  exact hall
 
 end Inox.Justified

@@ -353,6 +353,21 @@ theorem lits_sound {M : SmtModel} (t : SmtTerm) (b : Bool)
           simp only [__smtx_model_eval, __smtx_model_eval_ite] at h
           exact lits_sound y b h p hp
         · simp [hc, hc'] at hp
+  case imp a q =>
+    simp only [lits, List.mem_cons] at hp
+    rcases hp with rfl | hp
+    · exact h
+    · by_cases ha : a = .Boolean true
+      · subst ha
+        simp only [↓reduceIte] at hp
+        have hq : __smtx_model_eval M q = SmtValue.Boolean b := by
+          simp only [__smtx_model_eval] at h
+          revert h
+          cases __smtx_model_eval M q <;>
+            simp [__smtx_model_eval_imp, __smtx_model_eval_or, __smtx_model_eval_not, native_or,
+              native_not]
+        exact lits_sound q b hq p hp
+      · simp [ha] at hp
   case lt x y =>
     simp only [lits, List.mem_cons, List.not_mem_nil, or_false] at hp
     simp only [__smtx_model_eval] at h

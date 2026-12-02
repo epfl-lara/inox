@@ -176,6 +176,9 @@ def joined (certificate : Logos.Sexp) (cr : Option (Checked × TermSteps))
     let linked := Inox.Joined.linkCheck R r L && Inox.Joined.typedCheck R r L && R.funTysOk
     let (n, kinds) := uncovered r covered
     if apart && linked && n == 0 then (true, 0, "the input has no solution")
+    else if apart && linked && (uncovered r (Inox.Justified.justCovered r covered)).1 == 0 &&
+        Inox.Justified.cxCheck R r L then
+      (true, 0, "the input has no solution, where its counterexamples are ones")
     else if R.isFalse then
       (true, 0, "the input has no solution: a constraint simplifies to false")
     else if Inox.LamInput.lamNeCheck R r then
