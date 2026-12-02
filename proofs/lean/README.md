@@ -1127,7 +1127,7 @@ the shapes of the two terms.
 
 The first build compiles the modules that the executable imports, those of
 Mathlib too, which takes a quarter of an hour. Of the 72 certificates of the
-corpus, the checks hold of 54. Most of the others have first-class functions,
+corpus, the checks hold of 56. Most of the others have first-class functions,
 which the fragment doesn't have: free variables of function types, lambdas,
 and the functions that Inox lifts out of them, which have no equation. 2 have
 a proof with a constant array, which Logos doesn't read.
@@ -1376,7 +1376,7 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   bodies after the encoders and defines the encoder's datatype as the encoder
   does, on values of the free variables that relate. `inox-solution --input`
   says how many constraints of each certificate that covers, and what the first
-  of the others has that isn't read. On the corpus it covers 46 of the 72
+  of the others has that isn't read. On the corpus it covers 48 of the 72
   constraints, among which that of `bags/split-preserves-content`, with its two
   recursive functions, and those with quantifiers, uninterpreted functions,
   errors, sets, maps, merges of maps, reals or bitvectors. The others are those
@@ -1595,9 +1595,10 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   fragment but the check doesn't match them (`LowerTrusted`): a solution of the
   input gives one of the query, in a graph of the functions that no equation
   defines, in which the facts that the check doesn't cover hold. On the corpus
-  these two cover 5 more certificates, 64 of 72 in all; the others are outside
-  the fragment, or Logos doesn't read them, or the input has sorts that aren't
-  read.
+  these two cover 6 more certificates, 68 of 72 in all; of the others, 2 have
+  functions of `Unit`, which are outside the fragment, and Logos doesn't read
+  the proofs of the 2 of `domain-map-with-refined-values`, which have constant
+  arrays.
   `no_input_solution_lamNe`
   ([`LamInput.lean`](Inox/LamInput.lean)) says that an input whose only
   constraint is that two lambdas of an integer differ has no solution where
@@ -1635,8 +1636,9 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   certificates of `LambdaPointers-Issue115`, `FunctionMatchers`,
   `SchedulerMulti`, the second of `Lambdas3` and the third of `STLCTerms`, and
   the first 2 of `propositional-bound-quantifier`, the 3 unsatisfiable ones of
-  `cache-inductive-adt-inside-and-outside-of-a-quantifier-domain`, and that of
-  `in-recursive-function-3`, 61 in all, as `inox-solution --input` says.
+  `cache-inductive-adt-inside-and-outside-of-a-quantifier-domain`, that of
+  `in-recursive-function-3` and that of `element-in-mask`, 62 in all, as
+  `inox-solution --input` says.
   The encoders aren't in this theorem yet.
 - **The link between the proof and the script.** The checker checks that each
   assumption of the proof is the text of an assert of the script, up to how
