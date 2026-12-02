@@ -343,6 +343,23 @@ theorem kind_data {D : List Data} (hD : DataOk D) {d : Data} (hd : d ∈ D) :
     kind D (.ADTType d.name []) = some (.data d.name) := by
   simp [kind, findData_of_mem hD.nodup hd]
 
+/-- Whether `T` is the type of a parameter of a quantifier: an integer, a Boolean, or a datatype
+of `D` when the fields of the datatypes of `D` are integers, Booleans or datatypes. -/
+def bindsTy (D : List Data) (T : Ty) : Bool :=
+  simpleTy T && (kind D T).isSome && match T with
+    | .IntegerType | .BooleanType => true
+    | _ => simpleData D
+
+theorem bindsTy_spec {D : List Data} {S : List Sig} {x : Id} {T : Ty} (h : bindsTy D T = true)
+    (hx : ∀ s ∈ S, x ≠ s.name) (hu : Unreserved (nm x)) : QBinder D S x T := by
+  simp only [bindsTy, Bool.and_eq_true] at h
+  obtain ⟨⟨hs, hk⟩, hd⟩ := h
+  refine ⟨⟨hs, fragTy_of_kind hk⟩, ?_, hx, hu⟩
+  split at hd
+  · exact .inl rfl
+  · exact .inr (.inl rfl)
+  · exact .inr (.inr hd)
+
 mutual
 /-- The kind of the type of `e`, if it is an expression of the fragment. -/
 def infer (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Option K
@@ -422,7 +439,8 @@ def infer (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Optio
     match findSig S f with
     | some s => if inferArgs D S Γ args (s.params.map Prod.snd) then kind D s.ret else none
     | none => none
-  | .Assume p b => if infer D S Γ p = some .bool then infer D S Γ b else none
+  | .Assume p b =>
+    if infer D S Γ p = some .bool || inferForall D S Γ p then infer D S Γ b else none
   | .ADT c [] args =>
     match findCtor D c with
     | some (d, _, fs) =>
@@ -478,8 +496,35 @@ def inferArgs (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List Expr 
   | [], [] => true
   | e :: es, T :: Ts => (infer D S Γ e).isSome && infer D S Γ e = kind D T && inferArgs D S Γ es Ts
   | _, _ => false
+
+/-- `p` is an assumption of `HasTy.assumeAll`: the universal quantifier of a parameter of
+`bindsTy`, named after no function, over a Boolean. -/
+def inferForall (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
+  | .Forall ps q =>
+    match ps with
+    | [.Param x T] =>
+      bindsTy D T && S.all (fun s => x != s.name) && decide (Unreserved (nm x)) &&
+        decide (infer D S ((x, T) :: Γ) q = some .bool)
+    | _ => false
+  | _ => false
 end
 
+theorem inferForall_spec {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} :
+    ∀ {p : Expr}, inferForall D S Γ p = true → ∃ x T q, p = .Forall [.Param x T] q ∧
+      QBinder D S x T ∧ infer D S ((x, T) :: Γ) q = some .bool := by
+  intro p h
+  cases p with
+  | Forall ps q =>
+    simp only [inferForall] at h
+    split at h
+    · rename_i x T
+      simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, bne_iff_ne, ne_eq] at h
+      obtain ⟨⟨⟨hb, hs⟩, hu⟩, hq⟩ := h
+      exact ⟨x, T, q, rfl, bindsTy_spec hb hs hu, hq⟩
+    · cases h
+  | _ => simp [inferForall] at h
+
+set_option maxHeartbeats 2000000 in
 mutual
 theorem infer_sound (hD : DataOk D) (S : List Sig) (Γ : List (Id × Ty)) :
     ∀ (e : Expr) (k : K), infer D S Γ e = some k → HasTy D S Γ e (k.ty)
@@ -983,8 +1028,14 @@ theorem infer_sound (hD : DataOk D) (S : List Sig) (Γ : List (Id × Ty)) :
   | .Assume p b, k, h => by
     simp only [infer] at h
     split at h
-    · rename_i hp
-      exact .assume (infer_sound hD S Γ p .bool hp) (infer_sound hD S Γ b k h)
+    · rename_i hc
+      by_cases hp : infer D S Γ p = some .bool
+      · exact .assume (infer_sound hD S Γ p .bool hp) (infer_sound hD S Γ b k h)
+      · have hf : inferForall D S Γ p = true := by simpa [hp] using hc
+        obtain ⟨x, T, q, rfl, hB, hq⟩ := inferForall_spec hf
+        have : sizeOf q < sizeOf (Expr.Assume (.Forall [.Param x T] q) b) := by
+          simp only [Expr.Assume.sizeOf_spec, Expr.Forall.sizeOf_spec]; omega
+        exact .assumeAll hB (infer_sound hD S ((x, T) :: Γ) q .bool hq) (infer_sound hD S Γ b k h)
     · cases h
   | .ADT c [] args, k, h => by
     simp only [infer] at h
@@ -1066,96 +1117,6 @@ theorem inferArgs_sound (hD : DataOk D) (S : List Sig) (Γ : List (Id × Ty)) :
     · rw [hp, hT]; exact infer_sound hD S Γ e k hek
     · exact hall p hp
 end
-
-/-- An expression of the fragment is in the fragment of fuel monotonicity. -/
-theorem HasTy.frag {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : HasTy D S Γ e T) :
-    Frag e := by
-  induction h with
-  | var _ _ => exact .var
-  | int _ => exact .int
-  | bool _ => exact .bool
-  | ite _ _ _ ihc iha ihb => exact .ite ihc iha ihb
-  | and _ ih => exact .and ih
-  | or _ ih => exact .or ih
-  | not _ ih => exact .not ih
-  | implies _ _ iha ihb => exact .implies iha ihb
-  | equals _ _ iha ihb => exact .equals iha ihb
-  | plus _ _ iha ihb => exact .plus iha ihb
-  | minus _ _ iha ihb => exact .minus iha ihb
-  | times _ _ iha ihb => exact .times iha ihb
-  | div _ _ iha ihb => exact .div iha ihb
-  | rem _ _ iha ihb => exact .rem iha ihb
-  | mod _ _ iha ihb => exact .mod iha ihb
-  | uminus _ ih => exact .uminus ih
-  | bvLit _ _ _ => exact .bv
-  | bvMod _ _ iha ihb => exact .mod iha ihb
-  | sDiv _ _ iha ihb => exact .div iha ihb
-  | sRem _ _ iha ihb => exact .rem iha ihb
-  | sMod _ _ iha ihb => exact .mod iha ihb
-  | sLt _ _ iha ihb => exact .lt iha ihb
-  | sGt _ _ iha ihb => exact .gt iha ihb
-  | sLe _ _ iha ihb => exact .le iha ihb
-  | sGe _ _ iha ihb => exact .ge iha ihb
-  | u2s _ ih => exact .u2s ih
-  | s2u _ ih => exact .s2u ih
-  | frac _ => exact .frac
-  | rPlus _ _ iha ihb => exact .plus iha ihb
-  | rMinus _ _ iha ihb => exact .minus iha ihb
-  | rTimes _ _ iha ihb => exact .times iha ihb
-  | rDiv _ _ iha ihb => exact .div iha ihb
-  | rNeg _ ih => exact .uminus ih
-  | rLt _ _ iha ihb => exact .lt iha ihb
-  | rGt _ _ iha ihb => exact .gt iha ihb
-  | rLe _ _ iha ihb => exact .le iha ihb
-  | rGe _ _ iha ihb => exact .ge iha ihb
-  | bvPlus _ _ iha ihb => exact .plus iha ihb
-  | bvMinus _ _ iha ihb => exact .minus iha ihb
-  | bvTimes _ _ iha ihb => exact .times iha ihb
-  | bvDiv _ _ iha ihb => exact .div iha ihb
-  | bvRem _ _ iha ihb => exact .rem iha ihb
-  | bvNeg _ ih => exact .uminus ih
-  | bvNot _ ih => exact .bvnot ih
-  | bvAnd _ _ iha ihb => exact .bvand iha ihb
-  | bvOr _ _ iha ihb => exact .bvor iha ihb
-  | bvXor _ _ iha ihb => exact .bvxor iha ihb
-  | bvShl _ _ iha ihb => exact .shl iha ihb
-  | bvAShr _ _ iha ihb => exact .ashr iha ihb
-  | bvLShr _ _ iha ihb => exact .lshr iha ihb
-  | narrow _ _ _ ih => exact .narrow ih
-  | widen _ _ ih => exact .widen ih
-  | bvLt _ _ iha ihb => exact .lt iha ihb
-  | bvGt _ _ iha ihb => exact .gt iha ihb
-  | bvLe _ _ iha ihb => exact .le iha ihb
-  | bvGe _ _ iha ihb => exact .ge iha ihb
-  | lt _ _ iha ihb => exact .lt iha ihb
-  | gt _ _ iha ihb => exact .gt iha ihb
-  | le _ _ iha ihb => exact .le iha ihb
-  | ge _ _ iha ihb => exact .ge iha ihb
-  | @invoke s args _ hlen _ ih =>
-    refine .invoke fun a ha => ?_
-    obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp ha
-    have hi' : i < (s.params.map Prod.snd).length := by rw [List.length_map, ← hlen]; exact hi
-    exact ih (_, _) (List.mem_iff_getElem.mpr
-      ⟨i, by rw [List.length_zip]; exact Nat.lt_min.mpr ⟨hi, hi'⟩, List.getElem_zip⟩)
-  | assume _ _ ihp ihb => exact .assume ihp ihb
-  | @adt c d i fs args _ hlen _ ih =>
-    refine .adt fun a ha => ?_
-    obtain ⟨n, hn, rfl⟩ := List.mem_iff_getElem.mp ha
-    have hn' : n < (fs.map Prod.snd).length := by rw [List.length_map, ← hlen]; exact hn
-    exact ih (_, _) (List.mem_iff_getElem.mpr
-      ⟨n, by rw [List.length_zip]; exact Nat.lt_min.mpr ⟨hn, hn'⟩, List.getElem_zip⟩)
-  | isCons _ _ ih => exact .isCons ih
-  | sel _ _ ih => exact .select ih
-  | setEmpty _ => exact .finiteSet fun _ h => nomatch h
-  | setOne _ ih => exact .finiteSet fun a ha => by rw [List.mem_singleton.mp ha]; exact ih
-  | setAdd _ _ ihs iha => exact .setAdd ihs iha
-  | elementOf _ _ iha ihs => exact .elementOf iha ihs
-  | subsetOf _ _ iha ihb => exact .subsetOf iha ihb
-  | setUnion _ _ iha ihb => exact .setUnion iha ihb
-  | setInter _ _ iha ihb => exact .setInter iha ihb
-  | setDiff _ _ iha ihb => exact .setDiff iha ihb
-  | mapApply _ _ ihm ihk => exact .mapApply ihm ihk
-  | mapUpdated _ _ _ ihm ihk ihw => exact .mapUpdated ihm ihk ihw
 
 /-! ## The datatypes of a certificate -/
 
@@ -1582,23 +1543,6 @@ def eqCheck (D : List Data) (S : List Sig) (e : Equation) : Bool :=
 /-- The variables `Γ` are of the fragment, and named after no function of `S`. -/
 def varsCheck (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Bool :=
   Γ.all fun p => (kind D p.2).isSome && S.all fun s => p.1 != s.name
-
-/-- Whether `T` is the type of a parameter of a quantifier: an integer, a Boolean, or a datatype
-of `D` when the fields of the datatypes of `D` are integers, Booleans or datatypes. -/
-def bindsTy (D : List Data) (T : Ty) : Bool :=
-  simpleTy T && (kind D T).isSome && match T with
-    | .IntegerType | .BooleanType => true
-    | _ => simpleData D
-
-theorem bindsTy_spec {D : List Data} {S : List Sig} {x : Id} {T : Ty} (h : bindsTy D T = true)
-    (hx : ∀ s ∈ S, x ≠ s.name) (hu : Unreserved (nm x)) : QBinder D S x T := by
-  simp only [bindsTy, Bool.and_eq_true] at h
-  obtain ⟨⟨hs, hk⟩, hd⟩ := h
-  refine ⟨⟨hs, fragTy_of_kind hk⟩, ?_, hx, hu⟩
-  split at hd
-  · exact .inl rfl
-  · exact .inr (.inl rfl)
-  · exact .inr (.inr hd)
 
 /-- Whether `p` is an assumption of the query (`Formula`): a Boolean, or the universal
 quantifier of parameters of types of `bindsTy`, of distinct names, named after no function, over

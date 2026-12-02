@@ -97,180 +97,211 @@ theorem findSig_spec {S : List Sig} {f : Id} {s : Sig} (h : findSig S f = some s
 
 /-! ## The fragment and its typing -/
 
+/-- The types that a quantifier may range over, and the fields of the datatypes that it may range
+over: integers, Booleans and datatypes. -/
+def simpleTy : Ty → Bool
+  | .IntegerType | .BooleanType => true
+  | .ADTType _ args => args.isEmpty
+  | _ => false
+
+/-- The fields of the datatypes `D` are of the types of `simpleTy`. -/
+def simpleData (D : List Data) : Bool :=
+  D.all fun d => d.ctors.all fun c => c.2.all fun f => simpleTy f.2
+
+theorem simpleTy_field {D : List Data} (h : simpleData D = true) {d : Data} (hd : d ∈ D)
+    {c : Id × List (Id × Ty)} (hc : c ∈ d.ctors) {f : Id × Ty} (hf : f ∈ c.2) :
+    simpleTy f.2 = true := by
+  simp only [simpleData, List.all_eq_true] at h
+  exact h d hd c hc f hf
+
+/-- What a quantifier asks of its parameter: an integer, a Boolean or a datatype whose fields, as
+those of the datatypes they mention, are such values (`simpleTy`), not named after a function,
+with a name that Logos doesn't reserve. -/
+structure QBinder (D : List Data) (S : List Sig) (x : Id) (T : Ty) : Prop where
+  ty : simpleTy T = true ∧ FragTy D T
+  data : T = .IntegerType ∨ T = .BooleanType ∨ simpleData D = true
+  fresh : ∀ s ∈ S, x ≠ s.name
+  unreserved : Unreserved (nm x)
+
 /-- `e` is an expression of type `T` of the fragment that the bridge covers, where the functions
 have the signatures `S` and the variables the types `Γ`. -/
-inductive HasTy (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Ty → Prop where
-  | var {x : Id} {T : Ty} : Γ.lookup x = some T → FragTy D T → HasTy D S Γ (.Variable x) T
-  | int (i : Int) : HasTy D S Γ (.IntegerLiteral i) .IntegerType
-  | bool (b : Bool) : HasTy D S Γ (.BooleanLiteral b) .BooleanType
-  | ite {c a b : Expr} {T : Ty} :
+inductive HasTy (D : List Data) (S : List Sig) : List (Id × Ty) → Expr → Ty → Prop where
+  | var {Γ : List (Id × Ty)} {x : Id} {T : Ty} : Γ.lookup x = some T → FragTy D T → HasTy D S Γ (.Variable x) T
+  | int {Γ : List (Id × Ty)} (i : Int) : HasTy D S Γ (.IntegerLiteral i) .IntegerType
+  | bool {Γ : List (Id × Ty)} (b : Bool) : HasTy D S Γ (.BooleanLiteral b) .BooleanType
+  | ite {Γ : List (Id × Ty)} {c a b : Expr} {T : Ty} :
       HasTy D S Γ c .BooleanType → HasTy D S Γ a T → HasTy D S Γ b T →
       HasTy D S Γ (.IfExpr c a b) T
-  | and {es : List Expr} :
+  | and {Γ : List (Id × Ty)} {es : List Expr} :
       (∀ e ∈ es, HasTy D S Γ e .BooleanType) → HasTy D S Γ (.And es) .BooleanType
-  | or {es : List Expr} :
+  | or {Γ : List (Id × Ty)} {es : List Expr} :
       (∀ e ∈ es, HasTy D S Γ e .BooleanType) → HasTy D S Γ (.Or es) .BooleanType
-  | not {a : Expr} : HasTy D S Γ a .BooleanType → HasTy D S Γ (.Not a) .BooleanType
-  | implies {a b : Expr} : HasTy D S Γ a .BooleanType → HasTy D S Γ b .BooleanType →
+  | not {Γ : List (Id × Ty)} {a : Expr} : HasTy D S Γ a .BooleanType → HasTy D S Γ (.Not a) .BooleanType
+  | implies {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .BooleanType → HasTy D S Γ b .BooleanType →
       HasTy D S Γ (.Implies a b) .BooleanType
-  | equals {a b : Expr} {T : Ty} : HasTy D S Γ a T → HasTy D S Γ b T →
+  | equals {Γ : List (Id × Ty)} {a b : Expr} {T : Ty} : HasTy D S Γ a T → HasTy D S Γ b T →
       HasTy D S Γ (.Equals a b) .BooleanType
-  | plus {a b : Expr} : HasTy D S Γ a .IntegerType → HasTy D S Γ b .IntegerType →
+  | plus {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .IntegerType → HasTy D S Γ b .IntegerType →
       HasTy D S Γ (.Plus a b) .IntegerType
-  | minus {a b : Expr} : HasTy D S Γ a .IntegerType → HasTy D S Γ b .IntegerType →
+  | minus {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .IntegerType → HasTy D S Γ b .IntegerType →
       HasTy D S Γ (.Minus a b) .IntegerType
-  | times {a b : Expr} : HasTy D S Γ a .IntegerType → HasTy D S Γ b .IntegerType →
+  | times {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .IntegerType → HasTy D S Γ b .IntegerType →
       HasTy D S Γ (.Times a b) .IntegerType
-  | div {a b : Expr} : HasTy D S Γ a .IntegerType → HasTy D S Γ b .IntegerType →
+  | div {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .IntegerType → HasTy D S Γ b .IntegerType →
       HasTy D S Γ (.Division a b) .IntegerType
-  | rem {a b : Expr} : HasTy D S Γ a .IntegerType → HasTy D S Γ b .IntegerType →
+  | rem {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .IntegerType → HasTy D S Γ b .IntegerType →
       HasTy D S Γ (.Remainder a b) .IntegerType
-  | mod {a b : Expr} : HasTy D S Γ a .IntegerType → HasTy D S Γ b .IntegerType →
+  | mod {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .IntegerType → HasTy D S Γ b .IntegerType →
       HasTy D S Γ (.Modulo a b) .IntegerType
-  | uminus {a : Expr} : HasTy D S Γ a .IntegerType → HasTy D S Γ (.UMinus a) .IntegerType
-  | lt {a b : Expr} : HasTy D S Γ a .IntegerType → HasTy D S Γ b .IntegerType →
+  | uminus {Γ : List (Id × Ty)} {a : Expr} : HasTy D S Γ a .IntegerType → HasTy D S Γ (.UMinus a) .IntegerType
+  | lt {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .IntegerType → HasTy D S Γ b .IntegerType →
       HasTy D S Γ (.LessThan a b) .BooleanType
-  | gt {a b : Expr} : HasTy D S Γ a .IntegerType → HasTy D S Γ b .IntegerType →
+  | gt {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .IntegerType → HasTy D S Γ b .IntegerType →
       HasTy D S Γ (.GreaterThan a b) .BooleanType
-  | le {a b : Expr} : HasTy D S Γ a .IntegerType → HasTy D S Γ b .IntegerType →
+  | le {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .IntegerType → HasTy D S Γ b .IntegerType →
       HasTy D S Γ (.LessEquals a b) .BooleanType
-  | ge {a b : Expr} : HasTy D S Γ a .IntegerType → HasTy D S Γ b .IntegerType →
+  | ge {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .IntegerType → HasTy D S Γ b .IntegerType →
       HasTy D S Γ (.GreaterEquals a b) .BooleanType
-  | bvLit {s : Bool} {w x : Int} : 0 < w → 0 ≤ x → x < 2 ^ w.toNat →
+  | bvLit {Γ : List (Id × Ty)} {s : Bool} {w x : Int} : 0 < w → 0 ≤ x → x < 2 ^ w.toNat →
       HasTy D S Γ (.BVLiteral s w x) (.BVType s w)
-  | bvPlus {a b : Expr} {s : Bool} {w : Int} :
+  | bvPlus {Γ : List (Id × Ty)} {a b : Expr} {s : Bool} {w : Int} :
       HasTy D S Γ a (.BVType s w) → HasTy D S Γ b (.BVType s w) →
       HasTy D S Γ (.Plus a b) (.BVType s w)
-  | bvMinus {a b : Expr} {s : Bool} {w : Int} :
+  | bvMinus {Γ : List (Id × Ty)} {a b : Expr} {s : Bool} {w : Int} :
       HasTy D S Γ a (.BVType s w) → HasTy D S Γ b (.BVType s w) →
       HasTy D S Γ (.Minus a b) (.BVType s w)
-  | bvTimes {a b : Expr} {s : Bool} {w : Int} :
+  | bvTimes {Γ : List (Id × Ty)} {a b : Expr} {s : Bool} {w : Int} :
       HasTy D S Γ a (.BVType s w) → HasTy D S Γ b (.BVType s w) →
       HasTy D S Γ (.Times a b) (.BVType s w)
-  | bvDiv {a b : Expr} {w : Int} :
+  | bvDiv {Γ : List (Id × Ty)} {a b : Expr} {w : Int} :
       HasTy D S Γ a (.BVType false w) → HasTy D S Γ b (.BVType false w) →
       HasTy D S Γ (.Division a b) (.BVType false w)
-  | bvRem {a b : Expr} {w : Int} :
+  | bvRem {Γ : List (Id × Ty)} {a b : Expr} {w : Int} :
       HasTy D S Γ a (.BVType false w) → HasTy D S Γ b (.BVType false w) →
       HasTy D S Γ (.Remainder a b) (.BVType false w)
-  | bvNeg {a : Expr} {s : Bool} {w : Int} : HasTy D S Γ a (.BVType s w) →
+  | bvNeg {Γ : List (Id × Ty)} {a : Expr} {s : Bool} {w : Int} : HasTy D S Γ a (.BVType s w) →
       HasTy D S Γ (.UMinus a) (.BVType s w)
-  | bvNot {a : Expr} {s : Bool} {w : Int} : HasTy D S Γ a (.BVType s w) →
+  | bvNot {Γ : List (Id × Ty)} {a : Expr} {s : Bool} {w : Int} : HasTy D S Γ a (.BVType s w) →
       HasTy D S Γ (.BVNot a) (.BVType s w)
-  | bvLt {a b : Expr} {w : Int} :
+  | bvLt {Γ : List (Id × Ty)} {a b : Expr} {w : Int} :
       HasTy D S Γ a (.BVType false w) → HasTy D S Γ b (.BVType false w) →
       HasTy D S Γ (.LessThan a b) .BooleanType
-  | bvGt {a b : Expr} {w : Int} :
+  | bvGt {Γ : List (Id × Ty)} {a b : Expr} {w : Int} :
       HasTy D S Γ a (.BVType false w) → HasTy D S Γ b (.BVType false w) →
       HasTy D S Γ (.GreaterThan a b) .BooleanType
-  | bvLe {a b : Expr} {w : Int} :
+  | bvLe {Γ : List (Id × Ty)} {a b : Expr} {w : Int} :
       HasTy D S Γ a (.BVType false w) → HasTy D S Γ b (.BVType false w) →
       HasTy D S Γ (.LessEquals a b) .BooleanType
-  | bvGe {a b : Expr} {w : Int} :
+  | bvGe {Γ : List (Id × Ty)} {a b : Expr} {w : Int} :
       HasTy D S Γ a (.BVType false w) → HasTy D S Γ b (.BVType false w) →
       HasTy D S Γ (.GreaterEquals a b) .BooleanType
-  | bvMod {a b : Expr} {w : Int} :
+  | bvMod {Γ : List (Id × Ty)} {a b : Expr} {w : Int} :
       HasTy D S Γ a (.BVType false w) → HasTy D S Γ b (.BVType false w) →
       HasTy D S Γ (.Modulo a b) (.BVType false w)
-  | sDiv {a b : Expr} {w : Int} :
+  | sDiv {Γ : List (Id × Ty)} {a b : Expr} {w : Int} :
       HasTy D S Γ a (.BVType true w) → HasTy D S Γ b (.BVType true w) →
       HasTy D S Γ (.Division a b) (.BVType true w)
-  | sRem {a b : Expr} {w : Int} :
+  | sRem {Γ : List (Id × Ty)} {a b : Expr} {w : Int} :
       HasTy D S Γ a (.BVType true w) → HasTy D S Γ b (.BVType true w) →
       HasTy D S Γ (.Remainder a b) (.BVType true w)
-  | sMod {a b : Expr} {w : Int} :
+  | sMod {Γ : List (Id × Ty)} {a b : Expr} {w : Int} :
       HasTy D S Γ a (.BVType true w) → HasTy D S Γ b (.BVType true w) →
       HasTy D S Γ (.Modulo a b) (.BVType true w)
-  | sLt {a b : Expr} {w : Int} :
+  | sLt {Γ : List (Id × Ty)} {a b : Expr} {w : Int} :
       HasTy D S Γ a (.BVType true w) → HasTy D S Γ b (.BVType true w) →
       HasTy D S Γ (.LessThan a b) .BooleanType
-  | sGt {a b : Expr} {w : Int} :
+  | sGt {Γ : List (Id × Ty)} {a b : Expr} {w : Int} :
       HasTy D S Γ a (.BVType true w) → HasTy D S Γ b (.BVType true w) →
       HasTy D S Γ (.GreaterThan a b) .BooleanType
-  | sLe {a b : Expr} {w : Int} :
+  | sLe {Γ : List (Id × Ty)} {a b : Expr} {w : Int} :
       HasTy D S Γ a (.BVType true w) → HasTy D S Γ b (.BVType true w) →
       HasTy D S Γ (.LessEquals a b) .BooleanType
-  | sGe {a b : Expr} {w : Int} :
+  | sGe {Γ : List (Id × Ty)} {a b : Expr} {w : Int} :
       HasTy D S Γ a (.BVType true w) → HasTy D S Γ b (.BVType true w) →
       HasTy D S Γ (.GreaterEquals a b) .BooleanType
-  | u2s {a : Expr} {w : Int} : HasTy D S Γ a (.BVType false w) →
+  | u2s {Γ : List (Id × Ty)} {a : Expr} {w : Int} : HasTy D S Γ a (.BVType false w) →
       HasTy D S Γ (.BVUnsignedToSigned a) (.BVType true w)
-  | s2u {a : Expr} {w : Int} : HasTy D S Γ a (.BVType true w) →
+  | s2u {Γ : List (Id × Ty)} {a : Expr} {w : Int} : HasTy D S Γ a (.BVType true w) →
       HasTy D S Γ (.BVSignedToUnsigned a) (.BVType false w)
-  | bvAnd {a b : Expr} {s : Bool} {w : Int} :
+  | bvAnd {Γ : List (Id × Ty)} {a b : Expr} {s : Bool} {w : Int} :
       HasTy D S Γ a (.BVType s w) → HasTy D S Γ b (.BVType s w) →
       HasTy D S Γ (.BVAnd a b) (.BVType s w)
-  | bvOr {a b : Expr} {s : Bool} {w : Int} :
+  | bvOr {Γ : List (Id × Ty)} {a b : Expr} {s : Bool} {w : Int} :
       HasTy D S Γ a (.BVType s w) → HasTy D S Γ b (.BVType s w) →
       HasTy D S Γ (.BVOr a b) (.BVType s w)
-  | bvXor {a b : Expr} {s : Bool} {w : Int} :
+  | bvXor {Γ : List (Id × Ty)} {a b : Expr} {s : Bool} {w : Int} :
       HasTy D S Γ a (.BVType s w) → HasTy D S Γ b (.BVType s w) →
       HasTy D S Γ (.BVXor a b) (.BVType s w)
-  | bvShl {a b : Expr} {s : Bool} {w : Int} :
+  | bvShl {Γ : List (Id × Ty)} {a b : Expr} {s : Bool} {w : Int} :
       HasTy D S Γ a (.BVType s w) → HasTy D S Γ b (.BVType s w) →
       HasTy D S Γ (.BVShiftLeft a b) (.BVType s w)
-  | bvAShr {a b : Expr} {s : Bool} {w : Int} :
+  | bvAShr {Γ : List (Id × Ty)} {a b : Expr} {s : Bool} {w : Int} :
       HasTy D S Γ a (.BVType s w) → HasTy D S Γ b (.BVType s w) →
       HasTy D S Γ (.BVAShiftRight a b) (.BVType s w)
-  | bvLShr {a b : Expr} {s : Bool} {w : Int} :
+  | bvLShr {Γ : List (Id × Ty)} {a b : Expr} {s : Bool} {w : Int} :
       HasTy D S Γ a (.BVType s w) → HasTy D S Γ b (.BVType s w) →
       HasTy D S Γ (.BVLShiftRight a b) (.BVType s w)
-  | narrow {a : Expr} {s : Bool} {w v : Int} : HasTy D S Γ a (.BVType s w) → 0 < v → v < w →
+  | narrow {Γ : List (Id × Ty)} {a : Expr} {s : Bool} {w v : Int} : HasTy D S Γ a (.BVType s w) → 0 < v → v < w →
       HasTy D S Γ (.BVNarrowingCast a v) (.BVType s v)
-  | widen {a : Expr} {s : Bool} {w v : Int} : HasTy D S Γ a (.BVType s w) → w < v →
+  | widen {Γ : List (Id × Ty)} {a : Expr} {s : Bool} {w v : Int} : HasTy D S Γ a (.BVType s w) → w < v →
       HasTy D S Γ (.BVWideningCast a v) (.BVType s v)
-  | frac {n d : Int} : d ≠ 0 → HasTy D S Γ (.FractionLiteral n d) .RealType
-  | rPlus {a b : Expr} : HasTy D S Γ a .RealType → HasTy D S Γ b .RealType →
+  | frac {Γ : List (Id × Ty)} {n d : Int} : d ≠ 0 → HasTy D S Γ (.FractionLiteral n d) .RealType
+  | rPlus {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .RealType → HasTy D S Γ b .RealType →
       HasTy D S Γ (.Plus a b) .RealType
-  | rMinus {a b : Expr} : HasTy D S Γ a .RealType → HasTy D S Γ b .RealType →
+  | rMinus {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .RealType → HasTy D S Γ b .RealType →
       HasTy D S Γ (.Minus a b) .RealType
-  | rTimes {a b : Expr} : HasTy D S Γ a .RealType → HasTy D S Γ b .RealType →
+  | rTimes {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .RealType → HasTy D S Γ b .RealType →
       HasTy D S Γ (.Times a b) .RealType
-  | rDiv {a b : Expr} : HasTy D S Γ a .RealType → HasTy D S Γ b .RealType →
+  | rDiv {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .RealType → HasTy D S Γ b .RealType →
       HasTy D S Γ (.Division a b) .RealType
-  | rNeg {a : Expr} : HasTy D S Γ a .RealType → HasTy D S Γ (.UMinus a) .RealType
-  | rLt {a b : Expr} : HasTy D S Γ a .RealType → HasTy D S Γ b .RealType →
+  | rNeg {Γ : List (Id × Ty)} {a : Expr} : HasTy D S Γ a .RealType → HasTy D S Γ (.UMinus a) .RealType
+  | rLt {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .RealType → HasTy D S Γ b .RealType →
       HasTy D S Γ (.LessThan a b) .BooleanType
-  | rGt {a b : Expr} : HasTy D S Γ a .RealType → HasTy D S Γ b .RealType →
+  | rGt {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .RealType → HasTy D S Γ b .RealType →
       HasTy D S Γ (.GreaterThan a b) .BooleanType
-  | rLe {a b : Expr} : HasTy D S Γ a .RealType → HasTy D S Γ b .RealType →
+  | rLe {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .RealType → HasTy D S Γ b .RealType →
       HasTy D S Γ (.LessEquals a b) .BooleanType
-  | rGe {a b : Expr} : HasTy D S Γ a .RealType → HasTy D S Γ b .RealType →
+  | rGe {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .RealType → HasTy D S Γ b .RealType →
       HasTy D S Γ (.GreaterEquals a b) .BooleanType
-  | invoke {s : Sig} {args : List Expr} : findSig S s.name = some s →
+  | invoke {Γ : List (Id × Ty)} {s : Sig} {args : List Expr} : findSig S s.name = some s →
       args.length = s.params.length →
       (∀ p ∈ args.zip (s.params.map Prod.snd), HasTy D S Γ p.1 p.2) →
       HasTy D S Γ (.FunctionInvocation s.name [] args) s.ret
-  | assume {p b : Expr} {T : Ty} : HasTy D S Γ p .BooleanType → HasTy D S Γ b T →
+  | assume {Γ : List (Id × Ty)} {p b : Expr} {T : Ty} : HasTy D S Γ p .BooleanType → HasTy D S Γ b T →
       HasTy D S Γ (.Assume p b) T
-  | adt {c : Id} {d : Data} {i : Nat} {fs : List (Id × Ty)} {args : List Expr} :
+  | adt {Γ : List (Id × Ty)} {c : Id} {d : Data} {i : Nat} {fs : List (Id × Ty)} {args : List Expr} :
       findCtor D c = some (d, i, fs) → args.length = fs.length →
       (∀ p ∈ args.zip (fs.map Prod.snd), HasTy D S Γ p.1 p.2) →
       HasTy D S Γ (.ADT c [] args) (.ADTType d.name [])
-  | isCons {a : Expr} {c : Id} {d : Data} {i : Nat} {fs : List (Id × Ty)} :
+  | isCons {Γ : List (Id × Ty)} {a : Expr} {c : Id} {d : Data} {i : Nat} {fs : List (Id × Ty)} :
       findCtor D c = some (d, i, fs) → HasTy D S Γ a (.ADTType d.name []) →
       HasTy D S Γ (.IsConstructor a c) .BooleanType
-  | sel {a : Expr} {x : Id} {d : Data} {i j : Nat} {T : Ty} :
+  | sel {Γ : List (Id × Ty)} {a : Expr} {x : Id} {d : Data} {i j : Nat} {T : Ty} :
       findSel D x = some (d, i, j, T) → HasTy D S Γ a (.ADTType d.name []) →
       HasTy D S Γ (.ADTSelector a x) T
-  | setEmpty {A : Ty} : FragTy D A → HasTy D S Γ (.FiniteSet [] A) (.SetType A)
-  | setOne {a : Expr} {A : Ty} : HasTy D S Γ a A → HasTy D S Γ (.FiniteSet [a] A) (.SetType A)
-  | setAdd {s a : Expr} {A : Ty} : HasTy D S Γ s (.SetType A) → HasTy D S Γ a A →
+  | setEmpty {Γ : List (Id × Ty)} {A : Ty} : FragTy D A → HasTy D S Γ (.FiniteSet [] A) (.SetType A)
+  | setOne {Γ : List (Id × Ty)} {a : Expr} {A : Ty} : HasTy D S Γ a A → HasTy D S Γ (.FiniteSet [a] A) (.SetType A)
+  | setAdd {Γ : List (Id × Ty)} {s a : Expr} {A : Ty} : HasTy D S Γ s (.SetType A) → HasTy D S Γ a A →
       HasTy D S Γ (.SetAdd s a) (.SetType A)
-  | elementOf {a s : Expr} {A : Ty} : HasTy D S Γ a A → HasTy D S Γ s (.SetType A) →
+  | elementOf {Γ : List (Id × Ty)} {a s : Expr} {A : Ty} : HasTy D S Γ a A → HasTy D S Γ s (.SetType A) →
       HasTy D S Γ (.ElementOfSet a s) .BooleanType
-  | subsetOf {s u : Expr} {A : Ty} : HasTy D S Γ s (.SetType A) → HasTy D S Γ u (.SetType A) →
+  | subsetOf {Γ : List (Id × Ty)} {s u : Expr} {A : Ty} : HasTy D S Γ s (.SetType A) → HasTy D S Γ u (.SetType A) →
       HasTy D S Γ (.SubsetOf s u) .BooleanType
-  | setUnion {s u : Expr} {A : Ty} : HasTy D S Γ s (.SetType A) → HasTy D S Γ u (.SetType A) →
+  | setUnion {Γ : List (Id × Ty)} {s u : Expr} {A : Ty} : HasTy D S Γ s (.SetType A) → HasTy D S Γ u (.SetType A) →
       HasTy D S Γ (.SetUnion s u) (.SetType A)
-  | setInter {s u : Expr} {A : Ty} : HasTy D S Γ s (.SetType A) → HasTy D S Γ u (.SetType A) →
+  | setInter {Γ : List (Id × Ty)} {s u : Expr} {A : Ty} : HasTy D S Γ s (.SetType A) → HasTy D S Γ u (.SetType A) →
       HasTy D S Γ (.SetIntersection s u) (.SetType A)
-  | setDiff {s u : Expr} {A : Ty} : HasTy D S Γ s (.SetType A) → HasTy D S Γ u (.SetType A) →
+  | setDiff {Γ : List (Id × Ty)} {s u : Expr} {A : Ty} : HasTy D S Γ s (.SetType A) → HasTy D S Γ u (.SetType A) →
       HasTy D S Γ (.SetDifference s u) (.SetType A)
-  | mapApply {m k : Expr} {A B : Ty} : HasTy D S Γ m (.MapType A B) → HasTy D S Γ k A →
+  | mapApply {Γ : List (Id × Ty)} {m k : Expr} {A B : Ty} : HasTy D S Γ m (.MapType A B) → HasTy D S Γ k A →
       HasTy D S Γ (.MapApply m k) B
-  | mapUpdated {m k w : Expr} {A B : Ty} : HasTy D S Γ m (.MapType A B) → HasTy D S Γ k A →
+  | mapUpdated {Γ : List (Id × Ty)} {m k w : Expr} {A B : Ty} : HasTy D S Γ m (.MapType A B) → HasTy D S Γ k A →
       HasTy D S Γ w B → HasTy D S Γ (.MapUpdated m k w) (.MapType A B)
+  /-- An assumption that is a universal quantifier, of one parameter of `QBinder`, over a Boolean
+  of the fragment. The term of an assumption is that of its body, so the quantifier has none. -/
+  | assumeAll {Γ : List (Id × Ty)} {x : Id} {T U : Ty} {q b : Expr} : QBinder D S x T →
+      HasTy D S ((x, T) :: Γ) q .BooleanType → HasTy D S Γ b U →
+      HasTy D S Γ (.Assume (.Forall [.Param x T] q) b) U
 
 theorem HasTy.fragTy {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : HasTy D S Γ e T) : FragTy D T := by
@@ -279,6 +310,7 @@ theorem HasTy.fragTy {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e :
   | ite _ _ _ _ iha _ => exact iha
   | invoke hs _ _ _ => exact hS.ret _ (findSig_spec hs).1
   | assume _ _ _ ihb => exact ihb
+  | assumeAll _ _ _ _ ihb => exact ihb
   | adt hc _ _ _ => exact fragTy_data hS.data (findCtor_spec hc).1
   | sel hx _ _ =>
     obtain ⟨hd, c, fs, hi, hj⟩ := findSel_spec hx
@@ -391,6 +423,7 @@ theorem mapTyE_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | ite _ _ _ _ iha _ => intro _ _ h; simpa only [mapTyE] using iha h
   | invoke hs _ _ _ => intro _ _ _; simp only [mapTyE, hs]
   | assume _ _ _ ihb => intro _ _ h; simpa only [mapTyE] using ihb h
+  | assumeAll _ _ _ _ ihb => intro _ _ h; simpa only [mapTyE] using ihb h
   | sel hx _ _ => intro _ _ _; simp only [mapTyE, hx]
   | mapApply _ _ ihm _ => intro _ _ _; simp only [mapTyE, ihm rfl, Ty.valTy]
   | mapUpdated _ _ _ ihm _ _ => intro _ _ _; simpa only [mapTyE] using ihm rfl
@@ -434,6 +467,7 @@ theorem isBv_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | ite _ _ _ _ iha _ => simpa only [isBv] using iha
   | invoke hs _ _ _ => simp only [isBv, hs]
   | assume _ _ _ ihb => simpa only [isBv] using ihb
+  | assumeAll _ _ _ _ ihb => simpa only [isBv] using ihb
   | mapApply hm _ _ _ => simp only [isBv, mapTyE_eq hm rfl, Ty.valTy]
   | sel hx _ _ => simp only [isBv, hx]
   | plus _ _ iha _ | minus _ _ iha _ | times _ _ iha _ | div _ _ iha _ | rem _ _ iha _
@@ -483,9 +517,10 @@ theorem isSigned_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | ite _ _ _ _ iha _ => simpa only [isSigned] using iha
   | invoke hs _ _ _ => simp only [isSigned, hs]
   | assume _ _ _ ihb => simpa only [isSigned] using ihb
+  | assumeAll _ _ _ _ ihb => simpa only [isSigned] using ihb
   | mapApply hm _ _ _ => simp only [isSigned, mapTyE_eq hm rfl, Ty.valTy]
   | sel hx _ _ => simp only [isSigned, hx]
-  | @bvLit s _ _ _ _ _ => cases s <;> rfl
+  | @bvLit Γ s _ _ _ _ _ => cases s <;> rfl
   | plus _ _ iha _ | minus _ _ iha _ | times _ _ iha _ | div _ _ iha _ | rem _ _ iha _
     | mod _ _ iha _
     | uminus _ iha | bvPlus _ _ iha _ | bvMinus _ _ iha _ | bvTimes _ _ iha _
@@ -494,7 +529,7 @@ theorem isSigned_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     | sDiv _ _ iha _ | sRem _ _ iha _ | sMod _ _ iha _ | bvAnd _ _ iha _ | bvOr _ _ iha _
     | bvXor _ _ iha _ | bvShl _ _ iha _ | bvAShr _ _ iha _ | bvLShr _ _ iha _ =>
     simpa only [isSigned] using iha
-  | @narrow _ s _ _ _ _ _ iha | @widen _ s _ _ _ _ iha =>
+  | @narrow Γ _ s _ _ _ _ _ iha | @widen Γ _ s _ _ _ _ iha =>
     cases s <;> simpa only [isSigned, Ty.isSigned] using iha
   | _ => rfl
 
@@ -536,6 +571,7 @@ theorem width_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | ite _ _ _ _ iha _ => simpa only [width] using iha
   | invoke hs _ _ _ => simp only [width, hs]
   | assume _ _ _ ihb => simpa only [width] using ihb
+  | assumeAll _ _ _ _ ihb => simpa only [width] using ihb
   | mapApply hm _ _ _ => simp only [width, mapTyE_eq hm rfl, Ty.valTy]
   | sel hx _ _ => simp only [width, hx]
   | plus _ _ iha _ | minus _ _ iha _ | times _ _ iha _ | div _ _ iha _ | rem _ _ iha _
@@ -584,6 +620,7 @@ theorem isReal_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | ite _ _ _ _ iha _ => simpa only [isReal] using iha
   | invoke hs _ _ _ => simp only [isReal, hs]
   | assume _ _ _ ihb => simpa only [isReal] using ihb
+  | assumeAll _ _ _ _ ihb => simpa only [isReal] using ihb
   | mapApply hm _ _ _ => simp only [isReal, mapTyE_eq hm rfl, Ty.valTy]
   | sel hx _ _ => simp only [isReal, hx]
   | plus _ _ iha _ | minus _ _ iha _ | times _ _ iha _ | div _ _ iha _ | rem _ _ iha _
@@ -886,7 +923,7 @@ theorem tr_typeof {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Ex
     simp only [tr, isBv_eq ha, Ty.isBv, Bool.false_eq_true, ↓reduceIte, __smtx_typeof, iha, ihb,
       trT]
     rfl
-  | @bvLit _ w x hw h0 hx =>
+  | @bvLit Γ _ w x hw h0 hx =>
     have hm : native_zeq x (native_mod_total x (native_int_pow2 w)) = true := by
       simp [native_zeq, native_mod_total, int_pow2_eq (Int.le_of_lt hw), Int.emod_eq_of_lt h0 hx]
     simp [tr, trT, __smtx_typeof, native_ite, native_and, native_zleq, Int.le_of_lt hw, hm,
@@ -897,12 +934,12 @@ theorem tr_typeof {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Ex
     | bvShl ha _ iha ihb | bvAShr ha _ iha ihb | bvLShr ha _ iha ihb =>
     simp [tr, isBv_eq ha, isSigned_eq ha, Ty.isBv, Ty.isSigned, __smtx_typeof, iha, ihb, trT,
       __smtx_typeof_bv_op_2, native_ite, native_nateq]
-  | @narrow _ _ w v ha hv hvw ih =>
+  | @narrow Γ _ _ w v ha hv hvw ih =>
     simp [tr, __smtx_typeof, ih, trT, __smtx_typeof_extract, native_ite, native_zleq,
       native_zlt, native_zplus, native_zneg, native_nat_to_int, native_int_to_nat, hv]
     have h2 : v - 1 < w := by omega
     exact fun h => absurd h (Int.not_le.mpr h2)
-  | @widen _ s w v ha hwv ih =>
+  | @widen Γ _ s w v ha hwv ih =>
     have hw : 0 < w := ha.fragTy hS
     cases s <;>
       simp [tr, isSigned_eq ha, width_eq ha, Ty.width, Ty.isSigned, __smtx_typeof, ih, trT,
@@ -916,7 +953,7 @@ theorem tr_typeof {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Ex
     | sLt ha _ iha ihb | sGt ha _ iha ihb | sLe ha _ iha ihb | sGe ha _ iha ihb =>
     simp [tr, isBv_eq ha, isSigned_eq ha, Ty.isBv, Ty.isSigned, __smtx_typeof, iha, ihb, trT,
       __smtx_typeof_bv_op_2_ret, native_ite, native_nateq]
-  | @invoke s args hs hl _ ih =>
+  | @invoke Γ s args hs hl _ ih =>
     have hmem := (findSig_spec hs).1
     simp only [tr, hs, trs_eq]
     apply typeof_spine hS.data s.params _ _ rfl
@@ -925,7 +962,8 @@ theorem tr_typeof {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Ex
     exact forall₂_of_zip_map (g := Prod.snd) (R := fun a T => __smtx_typeof (tr D S Γ a) = trT D T)
       (by simpa using hl) ih (hS.params s hmem)
   | assume _ _ _ ihb => simpa only [tr] using ihb
-  | @adt c d i fs args hc hl _ ih =>
+  | assumeAll _ _ _ _ ihb => simpa only [tr] using ihb
+  | @adt Γ c d i fs args hc hl _ ih =>
     obtain ⟨hd, hi⟩ := findCtor_spec hc
     simp only [tr, hc, trs_eq]
     rw [trT_data hS.data hd]
@@ -935,15 +973,15 @@ theorem tr_typeof {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Ex
       (R := fun a T => __smtx_typeof (tr D S Γ a) = trT D T) hl ih
       (hS.data.fields d hd (c, fs) (List.mem_of_getElem? hi))).imp
       fun _ _ h => ⟨h.1, trT_ne hS.data h.2⟩
-  | @setEmpty A hA =>
+  | @setEmpty Γ A hA =>
     have hwf := trT_wf hS.data (T := .SetType A) hA
     simp only [trT] at hwf
     simp [tr, trs, __smtx_typeof, __smtx_typeof_guard_wf, hwf, native_ite, trT]
-  | @setOne a A ha ih =>
+  | @setOne Γ a A ha ih =>
     have hwf := trT_wf hS.data (T := .SetType A) (ha.fragTy hS)
     simp only [trT] at hwf
     simp [tr, trs, __smtx_typeof, ih, __smtx_typeof_guard_wf, hwf, native_ite, trT]
-  | @setAdd s a A hs ha ihs iha =>
+  | @setAdd Γ s a A hs ha ihs iha =>
     have hwf := trT_wf hS.data (T := .SetType A) (ha.fragTy hS)
     simp only [trT] at hwf ihs
     simp [tr, __smtx_typeof, ihs, iha, __smtx_typeof_guard_wf, hwf, native_ite, trT,
@@ -963,7 +1001,7 @@ theorem tr_typeof {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Ex
   | mapUpdated _ _ _ ihm ihk ihw =>
     simp only [trT] at ihm
     simp [tr, __smtx_typeof, ihm, ihk, ihw, __smtx_typeof_store, native_ite, native_Teq, trT]
-  | @isCons a c d i fs hc _ ih =>
+  | @isCons Γ a c d i fs hc _ ih =>
     obtain ⟨hd, hi⟩ := findCtor_spec hc
     rw [trT_data hS.data hd] at ih
     have hne : chainT (.Datatype (nm d.name) d.decl) (fs.map fun f => trT D f.2) ≠ .None :=
@@ -971,7 +1009,7 @@ theorem tr_typeof {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Ex
     show _ = SmtType.Bool
     simp [tr, hc, __smtx_typeof, ih, cons_rec, ctorFields_data hS.data hd, hi,
       __smtx_typeof_guard, __smtx_typeof_apply, native_ite, native_Teq, hne]
-  | @sel a x d i j T hx ha ih =>
+  | @sel Γ a x d i j T hx ha ih =>
     obtain ⟨hd, c, fs, hi, hj⟩ := findSel_spec hx
     have hT : FragTy D T :=
       hS.data.fields _ hd (c, fs) (List.mem_of_getElem? hi) _ (List.mem_of_getElem? hj)
@@ -1422,12 +1460,12 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
       obtain ⟨hv, haM⟩ := iha env v hE he
       exact ⟨hv, fun M hw hc hV => by
         simp only [tr, __smtx_model_eval, hcM M hw hc hV, haM M hw hc hV, trV]; rfl⟩
-  | @and es hes ih =>
+  | @and Γ es hes ih =>
     intro env v hE he
     rw [feval] at he
     obtain ⟨hv, hM⟩ := ev_and hty hE es v hes ih hS he
     exact ⟨hv, fun M hw hc hV => by simp only [tr, trs_eq]; exact hM M hw hc hV⟩
-  | @or es hes ih =>
+  | @or Γ es hes ih =>
     intro env v hE he
     rw [feval] at he
     obtain ⟨hv, hM⟩ := ev_or hty hE es v hes ih hS he
@@ -1441,7 +1479,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     obtain ⟨_, hM⟩ := ih env _ hE (eval_bool_ok hb)
     exact ⟨trivial, fun M hw hc hV => by
       simp only [tr, __smtx_model_eval, hM M hw hc hV, trV]; rfl⟩
-  | @implies a b _ htb iha ihb =>
+  | @implies Γ a b _ htb iha ihb =>
     intro env v hE he
     rw [feval] at he
     ok_split he
@@ -1460,7 +1498,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
       obtain ⟨_, hbM⟩ := ihb env _ hE (eval_bool_ok hy)
       exact ⟨trivial, fun M hw hc hV => by
         simp only [tr, __smtx_model_eval, haM M hw hc hV, hbM M hw hc hV, trV]; rfl⟩
-  | @equals a b T _ _ iha ihb =>
+  | @equals Γ a b T _ _ iha ihb =>
     intro env v hE he
     rw [feval] at he
     ok_split he
@@ -1789,8 +1827,8 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
          refine ⟨hasV_bv_of hw h0 h1, fun M hwf hc hV => ?_⟩
          simp only [tr, __smtx_model_eval, haM M hwf hc hV, hbM M hwf hc hV, trV]
          exact hm)
-  | @bvShl _ _ _ w ha _ iha ihb | @bvAShr _ _ _ w ha _ iha ihb
-    | @bvLShr _ _ _ w ha _ iha ihb =>
+  | @bvShl Γ _ _ _ w ha _ iha ihb | @bvAShr Γ _ _ _ w ha _ iha ihb
+    | @bvLShr Γ _ _ _ w ha _ iha ihb =>
     intro env v hE he
     rw [feval] at he
     ok_split he
@@ -1824,7 +1862,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     refine ⟨hasV_bvmk hv _, fun M hwf hc hV => ?_⟩
     simp only [tr, __smtx_model_eval, haM M hwf hc hV, trV]
     exact extract_eq hv (Int.le_of_lt hvw)
-  | @widen _ s _ _ ha hwv ih =>
+  | @widen Γ _ s _ _ ha hwv ih =>
     intro env v hE he
     rw [feval] at he
     ok_split he
@@ -1841,7 +1879,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     · simp only [tr, isSigned_eq ha, width_eq ha, Ty.isSigned, Ty.width, ↓reduceIte,
         __smtx_model_eval, haM M hwf hc hV, trV]
       exact sign_extend_eq hw hi0 hi (Int.le_of_lt hwv)
-  | @frac k d hd =>
+  | @frac Γ k d hd =>
     intro env v hE he
     rw [feval, real_eq hd] at he
     cases he
@@ -1935,7 +1973,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
         | exact decide_eq_decide.mpr (Rat.lt_iff _ _)
         | (rw [← decide_not]
            exact decide_eq_decide.mpr (not_lt.symm.trans (not_congr (Rat.lt_iff _ _))))
-  | @invoke s args hs hl hargs ih =>
+  | @invoke Γ s args hs hl hargs ih =>
     intro env v hE he
     rw [feval] at he
     ok_split he
@@ -1957,7 +1995,18 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
       obtain ⟨hv, hM⟩ := ihb env v hE he
       exact ⟨hv, fun M hw hc hV => by simp only [tr]; exact hM M hw hc hV⟩
-  | @adt c d i fs args hc hl hargs ih =>
+  | assumeAll _ _ _ _ ihb =>
+    intro env v hE he
+    rw [feval] at he
+    ok_split he
+    rename_i b hb
+    cases b
+    · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
+      cases he
+    · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
+      obtain ⟨hv, hM⟩ := ihb env v hE he
+      exact ⟨hv, fun M hw hc hV => by simp only [tr]; exact hM M hw hc hV⟩
+  | @adt Γ c d i fs args hc hl hargs ih =>
     intro env v hE he
     rw [feval] at he
     ok_split he
@@ -1986,7 +2035,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
       rcases List.mem_cons.mp hu with rfl | hu'
       · exact trV_ne hS.data h
       · exact ihh hu'
-  | @isCons a c d i fs hc _ ih =>
+  | @isCons Γ a c d i fs hc _ ih =>
     intro env v hE he
     rw [feval] at he
     ok_split he
@@ -2013,7 +2062,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     · rintro rfl
       rw [hc] at hc'
       cases hc'; rfl
-  | @sel a x d i j T hx _ ih =>
+  | @sel Γ a x d i j T hx _ ih =>
     intro env v hE he
     rw [feval] at he
     ok_split he
@@ -2047,7 +2096,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
       (by simp [hvj])
     simpa using this
 
-  | @setEmpty A hA =>
+  | @setEmpty Γ A hA =>
     intro env v hE he
     rw [feval, feval_list] at he
     dsimp only [set_insert_all] at he
@@ -2055,7 +2104,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     rw [resolve_fragTy hO _ A hA]
     exact ⟨hasV_set_of hA (fun _ h => nomatch h), fun M _ _ _ => by
       simp only [tr, trs, __smtx_model_eval, trV, trVl, setOf]⟩
-  | @setOne a A ha ih =>
+  | @setOne Γ a A ha ih =>
     intro env v hE he
     rw [feval] at he
     ok_split he
@@ -2083,7 +2132,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     simp only [tr, trs, __smtx_model_eval, haM]
     rw [trV_singleton hS.data hxT]
     exact (trV_set_eq hS.data hx1 hzT).mpr fun w => by rw [hzm]; simp
-  | @setAdd s a A _ _ ihs iha =>
+  | @setAdd Γ s a A _ _ ihs iha =>
     intro env v hE he
     rw [feval] at he
     ok_split he
@@ -2104,7 +2153,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     simp only [tr, __smtx_model_eval, hsM M hw hc hV, hxM M hw hc hV, set_with]
     rw [trV_singleton hS.data hxT]
     exact trV_union hS.data hx1 hxs hzT fun w => by rw [hzm]; simp
-  | @elementOf a s A _ _ iha ihs =>
+  | @elementOf Γ a s A _ _ iha ihs =>
     intro env v hE he
     rw [feval] at he
     ok_split he
@@ -2124,7 +2173,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     simp only [tr, __smtx_model_eval, hsM M hw hc hV, hxM M hw hc hV]
     rw [trV_member hS.data x hxs]
     simp only [trV]
-  | @subsetOf s u A _ _ ihs ihu =>
+  | @subsetOf Γ s u A _ _ ihs ihu =>
     intro env v hE he
     rw [feval] at he
     ok_split he
@@ -2145,7 +2194,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     simp only [tr, __smtx_model_eval, hsM M hw hc hV, huM M hw hc hV]
     rw [trV_subset hS.data hxs hys]
     simp only [trV]
-  | @setUnion s u A _ _ ihs ihu =>
+  | @setUnion Γ s u A _ _ ihs ihu =>
     intro env v hE he
     rw [feval] at he
     ok_split he
@@ -2164,7 +2213,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     refine ⟨hasV_set_of hA hzT, fun M hw hc hV => ?_⟩
     simp only [tr, __smtx_model_eval, hsM M hw hc hV, huM M hw hc hV, set_with]
     exact trV_union hS.data hxs hys hzT hzm
-  | @setInter s u A _ _ ihs ihu =>
+  | @setInter Γ s u A _ _ ihs ihu =>
     intro env v hE he
     rw [feval] at he
     ok_split he
@@ -2184,7 +2233,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     refine ⟨hasV_set_of hA fun z hz => hxs z (List.mem_filter.mp hz).1, fun M hw hc hV => ?_⟩
     simp only [tr, __smtx_model_eval, hsM M hw hc hV, huM M hw hc hV, set_with]
     exact trV_inter hS.data hxs hys
-  | @setDiff s u A _ _ ihs ihu =>
+  | @setDiff Γ s u A _ _ ihs ihu =>
     intro env v hE he
     rw [feval] at he
     ok_split he
@@ -2204,7 +2253,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     refine ⟨hasV_set_of hA fun z hz => hxs z (List.mem_filter.mp hz).1, fun M hw hc hV => ?_⟩
     simp only [tr, __smtx_model_eval, hsM M hw hc hV, huM M hw hc hV, set_with]
     exact trV_minus hS.data hxs hys
-  | @mapApply m k A B _ _ ihm ihk =>
+  | @mapApply Γ m k A B _ _ ihm ihk =>
     intro env v hE he
     rw [feval] at he
     ok_split he
@@ -2221,7 +2270,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     refine ⟨hvT, fun M hw hc hV => ?_⟩
     simp only [tr, __smtx_model_eval, hmM M hw hc hV, hxM M hw hc hV]
     exact trV_select hS.data hkA hd hxs x
-  | @mapUpdated m k w A B _ _ _ ihm ihk ihw =>
+  | @mapUpdated Γ m k w A B _ _ _ ihm ihk ihw =>
     intro env v hE he
     rw [feval] at he
     ok_split he

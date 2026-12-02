@@ -51,9 +51,10 @@ partial def collapse : Sexp → Sexp
     | es => .expr es
   | a => a
 
-/-- What a meaning `(l, r)` that the source gives says, if it is that of the typing of a set whose
-elements have no typing of their own: `l` is a marker of the typing of `x`, and `r` is
-`(ite (= x empty) true (assume (= x (set.union {e} rest)) l'))`, where `l'` is `l` of `rest`.
+/-- What a meaning `(l, r)` that the source gives says, if it is that of the typing of a set: `l`
+is a marker of the typing of `x`, and `r` is
+`(ite (= x empty) true (assume (= x (set.union {e} rest)) l'))`, where `l'` is `l` of `rest`, or,
+where the elements have typings of their own, `(and t l)` of `rest` with `t` the typing of `e`.
 Such a typing is true of each set, with an element of `x` for `e` and the others for `rest` when
 `x` is not empty. This gives the meanings of the two markers, `true`, and those of `e` and `rest`:
 the element that `set.choose` gives of `x`, and `x` without it. -/
@@ -67,10 +68,17 @@ def setTyping : Sexp × Sexp → Option (List (Sexp × Sexp) × List (String × 
       | _ => none
     match elem with
     | some e =>
-      if x' == x && e != x && rest != x && e != rest &&
-          l' == substitute (Std.HashMap.ofList [(x, .atom rest)]) [] l then
+      let lr := substitute (Std.HashMap.ofList [(x, .atom rest)]) [] l
+      -- the typing of the rest, or, where the elements have typings of their own, its
+      -- conjunction with the typing `t` of `e`, which is `l` with `e` for `x` and the type of the
+      -- elements for that of the set
+      let elemTy : Option Sexp := match l' with
+        | .expr [.atom "and", t, r] => if r == lr && (atoms t).contains e && t != lr then some t
+            else none
+        | _ => none
+      if x' == x && e != x && rest != x && e != rest && (l' == lr || elemTy.isSome) then
         let c := app "set.choose" [.atom x]
-        some ([(l, tt), (l', tt)],
+        some ([(l, tt), (l', tt)] ++ (elemTy.map fun t => (t, tt)).toList,
           [(e, c), (rest, app "set.minus" [.atom x, app "set.singleton" [c]])])
       else none
     | none => none

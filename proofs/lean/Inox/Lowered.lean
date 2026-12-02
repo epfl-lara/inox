@@ -694,6 +694,8 @@ def exprEq : Nat → Expr → Expr → Bool
     | .ElementOfSet a b, .ElementOfSet a' b' => exprEq n a a' && exprEq n b b'
     | .SetAdd a b, .SetAdd a' b' => exprEq n a a' && exprEq n b b'
     | .FiniteSet es t, .FiniteSet es' t' => all es es' && tyEq 100 t t'
+    | .MapApply a b, .MapApply a' b' => exprEq n a a' && exprEq n b b'
+    | .MapMerge m a b, .MapMerge m' a' b' => exprEq n m m' && exprEq n a a' && exprEq n b b'
     | _, _ => false
 
 theorem tyEq_eq : ∀ n T T', tyEq n T T' = true → T = T'

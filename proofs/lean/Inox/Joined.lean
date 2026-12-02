@@ -1387,21 +1387,56 @@ def splitDatatypes : Sexp → List Sexp
 def unintTable (us : List String) (symbols : List Sexp) : Table :=
   Table.of (symbols.filter fun | .expr (.atom a :: _) => !us.contains a | _ => true)
 
+/-- The pairs of the subterms where `a` and `b` differ, `n` deep: the outermost subterms at the
+same position that aren't the same, where those around them have the same heads and as many
+operands. -/
+def sexpDiff : Nat → Sexp → Sexp → List (Sexp × Sexp)
+  | n + 1, .expr (h :: xs), .expr (h' :: ys) =>
+    if h == h' && xs.length == ys.length then
+      (xs.zip ys).flatMap fun (x, y) => sexpDiff n x y
+    else [(.expr (h :: xs), .expr (h' :: ys))]
+  | _, a, b => if a == b then [] else [(a, b)]
+
+/-- `s`, `n` deep, where the subterms of the left sides of `ps` are their right sides. -/
+def sexpReplace (ps : List (Sexp × Sexp)) : Nat → Sexp → Sexp
+  | 0, s => s
+  | n + 1, s => match ps.lookup s with
+    | some s' => s'
+    | none => match s with
+      | .expr items => .expr (items.map (sexpReplace ps n))
+      | s => s
+
 /-- The source expressions of the simplifications, with their steps, whose symbols are those of
 the sources. The names that the solver gives their subterms don't matter, since the steps are
-checked on the expressions as they are read. -/
-def readSimps (certificate : Sexp) (us : List String) : List (Expr × List Step) :=
+checked on the expressions as they are read.
+
+Where a source expression is the encoding of a constraint of the input (`encs`, pairs of the
+encoded constraint and the constraint), as where an encoder rewrites a construct into a call of
+a function of its own, it is also the constraint, read with the symbols of the input (`cIn`),
+and the subterms of its steps where the encoding differs from the constraint are those of the
+constraint: the steps rewrite the constraint as they rewrite its encoding, which they check. -/
+def readSimps (certificate : Sexp) (us : List String) (cIn : Ctx)
+    (encs : List (Sexp × Sexp) := []) : List (Expr × List Step) :=
   let c : Ctx := ⟨unintTable us (sectionOf certificate "source-symbols"), "Int", true, []⟩
-  (sectionOf certificate "simplifications").filterMap fun
+  (sectionOf certificate "simplifications").flatMap fun
     | .expr [.atom "expression", _, original, .expr (.atom "names" :: _),
         .expr (.atom "steps" :: ss)] =>
       let original := unintApps us 1000 original
       let ss := ss.map (unintApps us 1000)
       let (k, body) := untyped 100 original
-      match (readExpr c 1000 body).toOption, readSteps c k ss with
-      | some e, some steps => some (e, steps)
-      | _, _ => none
-    | _ => none
+      let read := match (readExpr c 1000 body).toOption, readSteps c k ss with
+        | some e, some steps => [(e, steps)]
+        | _, _ => []
+      let transported := match encs.find? (fun (enc, q) => enc == body && enc != q) with
+        | some (enc, q) =>
+          let ps := sexpDiff 1000 enc q
+          let ss := ss.map (sexpReplace ps 1000)
+          match (readExpr cIn 1000 q).toOption, readSteps cIn k ss with
+          | some e, some steps => [(e, steps)]
+          | _, _ => []
+        | none => []
+      read ++ transported
+    | _ => []
 
 /-- The type of a variable of the input of an uninterpreted sort, a symbol without a declaration,
 which Inox reads as a type parameter, or of function values over those and primitive sorts. -/
@@ -1417,6 +1452,8 @@ def uninterpTy (t : Table) (s : Sexp) : Option Ty :=
     match Ts.reverse with
     | U :: rest => pure (.FunctionType rest.reverse U)
     | [] => none
+  | .expr [.atom "Array", k, v] => do pure (.MapType (← base k) (← base v))
+  | .expr [.atom "Set", e] => do pure (.SetType (← base e))
   | _ => none
 
 def orThrow {α : Type} (o : Option α) (why : String) : Except String α :=
@@ -1454,6 +1491,11 @@ def readInput (certificate : Sexp) : Except String InputRead := do
   let constraints := input.filterMap fun
     | .expr (.atom "constraint" :: i :: _) => some (unintApps us 1000 i)
     | _ => none
+  -- the encodings of the constraints, with the constraints
+  let encs := input.filterMap fun
+    | .expr [.atom "constraint", i, .expr [.atom "encoded", e]] =>
+      some (unintApps us 1000 e, unintApps us 1000 i)
+    | _ => none
   let t := unintTable us symbols
   let c : Ctx := ⟨t, "Int", true, []⟩
   let fs := funsOf t true "Int" definitions
@@ -1472,6 +1514,7 @@ def readInput (certificate : Sexp) : Except String InputRead := do
     | none, .expr (.atom "->" :: _) => some .any
     | none, .expr [.atom "Set", _] => some .any
     | none, .expr (.atom "Tuple" :: _ :: _) => some .any
+    | none, .expr [.atom "Array", _, _] => some .any
     | none, .expr (.atom a :: _ :: _) => if t.kind a == "sort" then some .any else none
     | none, _ => none
   let read ← fs.mapM fun f => do
@@ -1527,6 +1570,7 @@ def readInput (certificate : Sexp) : Except String InputRead := do
         match Inox.Input.readSortTy c [] 100 s with
         | some (.ADTType a tps) => pure (x, .ADTType a tps)
         | some (.SetType A) => pure (x, .SetType A)
+        | some (.MapType K V) => pure (x, .MapType K V)
         -- a function of other parameters or results than `isFunTy` reads, such as a function
         -- that takes functions: the links don't relate it to the query, whose lowering is then
         -- trusted
@@ -1572,7 +1616,7 @@ def readInput (certificate : Sexp) : Except String InputRead := do
         .Sort s tps (if invs.any (·.1 == s) then some (s ++ "$inv") else none) none
       extEq := !(sectionOf certificate "simplifications").contains
         (.expr [.atom "function-equality", .atom "none"])
-      simps := readSimps certificate us
+      simps := readSimps certificate us c encs
       funTys := (funTys ++ varFunTys).filter fun (_, T) => !tyEq 100 (plainTy T) T }
 
 /-! ## Matching the names -/
