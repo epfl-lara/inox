@@ -58,6 +58,15 @@ def premises : SmtTerm → List SmtTerm
   | .ite c a b => premises c ++ premises a ++ premises b
   | _ => []
 
+/-- The Boolean constants of `t`. -/
+def boolConsts : SmtTerm → List SmtTerm
+  | .UConst s .Bool => [.UConst s .Bool]
+  | .Apply f a => boolConsts f ++ boolConsts a
+  | .and x y | .or x y | .eq x y | .imp x y => boolConsts x ++ boolConsts y
+  | .not x => boolConsts x
+  | .ite c a b => boolConsts c ++ boolConsts a ++ boolConsts b
+  | _ => []
+
 /-- `φ` holds, in the models of the defining equations `eqs` where the clauses `C` hold and the
 literals `K` have their values, whatever the values of the Boolean terms `as`: under each of
 their assignments, with the literals that the clauses then make known, `verify` accepts `φ` or a
@@ -71,16 +80,24 @@ def entails (eqs : List Equation) (C : List SmtTerm) (n : Nat) (φ : SmtTerm) :
     decide (__smtx_typeof a = .Bool) &&
       entails eqs C n φ as ((a, true) :: K) && entails eqs C n φ as ((a, false) :: K)
 
+/-- `entails` without splitting or by splitting on one of the Boolean constants that are
+premises of implications in the clauses or constants of `φ`. -/
+def entailsSplit (eqs : List Equation) (C : List SmtTerm) (K : List (SmtTerm × Bool))
+    (φ : SmtTerm) : Bool :=
+  entails eqs C 8 φ [] K ||
+    ((C.flatMap premises ++ boolConsts φ).eraseDups.any fun a => entails eqs C 8 φ [a] K)
+
 /-- The fact `φ` follows from the clauses `C`, in the models of the defining equations `eqs`
 where the literals `K` have their values, without splitting or by splitting on one of the Boolean
-constants that are premises of implications in the clauses. -/
+constants that are premises of implications in the clauses, and for an implication, also with
+the literals of its premise known before the clauses make others known. -/
 def entailedBy (eqs : List Equation) (C : List SmtTerm) (K : List (SmtTerm × Bool)) (φ : SmtTerm) :
     Bool :=
   let C := C.filter noBinder
-  let n := 8
-  noBinder φ &&
-    (entails eqs C n φ [] K ||
-      ((C.flatMap premises).eraseDups.any fun a => entails eqs C n φ [a] K))
+  noBinder φ && (entailsSplit eqs C K φ || match φ with
+    | .imp p q => decide (__smtx_typeof p = .Bool) && decide (__smtx_typeof q = .Bool) &&
+      entailsSplit eqs C (lits p true ++ K) q
+    | _ => false)
 
 /-! ## Soundness -/
 
@@ -210,6 +227,17 @@ theorem entails_sound (hty : LogosTyping) {eqs : List Equation} {M : SmtModel} (
     · exact entails_sound hty hM hwf hC as hK' hf
     · exact entails_sound hty hM hwf hC as hK' ht
 
+/-- What `entailsSplit` accepts holds. -/
+theorem entailsSplit_sound (hty : LogosTyping) {eqs : List Equation} {M : SmtModel}
+    (hM : Good eqs M) (hwf : model_wf M) {C : List SmtTerm}
+    (hC : ∀ c ∈ C, __smtx_model_eval M c = SmtValue.Boolean true) {K : List (SmtTerm × Bool)}
+    (hK : KSound M K) {φ : SmtTerm} (h : entailsSplit eqs C K φ = true) :
+    __smtx_model_eval M φ = SmtValue.Boolean true := by
+  simp only [entailsSplit, Bool.or_eq_true, List.any_eq_true] at h
+  rcases h with h | ⟨a, _, h⟩
+  · exact entails_sound hty hM hwf hC [] hK h
+  · exact entails_sound hty hM hwf hC [a] hK h
+
 /-- What `entailedBy` accepts holds. -/
 theorem entailedBy_sound (hty : LogosTyping) {eqs : List Equation} {M : SmtModel}
     (hM : Good eqs M) (hwf : model_wf M) {C : List SmtTerm}
@@ -218,9 +246,22 @@ theorem entailedBy_sound (hty : LogosTyping) {eqs : List Equation} {M : SmtModel
     __smtx_model_eval M φ = SmtValue.Boolean true := by
   have hC' : ∀ c ∈ C.filter noBinder, __smtx_model_eval M c = SmtValue.Boolean true :=
     fun c hc => hC c (List.mem_of_mem_filter hc)
-  simp only [entailedBy, Bool.and_eq_true, Bool.or_eq_true, List.any_eq_true] at h
-  rcases h.2 with h | ⟨a, _, h⟩
-  · exact entails_sound hty hM hwf hC' [] hK h
-  · exact entails_sound hty hM hwf hC' [a] hK h
+  simp only [entailedBy, Bool.and_eq_true, Bool.or_eq_true] at h
+  rcases h.2 with h | h
+  · exact entailsSplit_sound hty hM hwf hC' hK h
+  · cases φ
+    all_goals try (simp at h; done)
+    rename_i x y
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨hp, hq⟩, h⟩ := h
+    obtain ⟨b, hb⟩ := eval_bool hty hwf hp
+    cases b
+    · obtain ⟨c, hc⟩ := eval_bool hty hwf hq
+      simp only [__smtx_model_eval, hb, hc, __smtx_model_eval_imp, __smtx_model_eval_or,
+        __smtx_model_eval_not, native_or, native_not]
+      rfl
+    · have hq' := entailsSplit_sound hty hM hwf hC' (kSound_append (lits_sound _ true hb) hK) h
+      simp only [__smtx_model_eval, hb, hq', __smtx_model_eval_imp]
+      rfl
 
 end Inox

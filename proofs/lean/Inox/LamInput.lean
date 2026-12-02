@@ -563,7 +563,7 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   · -- the functions of failures answer `false`
     intro bs hb _
     rw [hbs bs hb]
-    intro F hF sg _ hFs e _ x hx _
+    intro F hF sg _ hFs e he x hx _
     obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hF
     have hname : sg.name = w.1.name := (nm_inj (uconst_inj hFs)).symm
     have hok := hwits w hw
@@ -571,12 +571,34 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     obtain ⟨⟨⟨⟨⟨hne, hmem⟩, _⟩, _⟩, _⟩, _⟩ := hok
     rw [hΓ] at hx
     obtain ⟨c, hc⟩ := lookup_names i (by simpa using mem_of_lookup hx)
-    refine ⟨c, hc, fun ws _ => ⟨⟨1, false, ?_⟩, fun n hn => ?_⟩⟩
+    refine ⟨c, hc, fun ws _ => ⟨⟨1, false, ?_⟩, fun n b hn bs' hbs' => ⟨fun hb => ?_, ?_⟩⟩⟩
     · rw [hname, fcall_graph (hGfail _ hne hmem) h1]
     · exfalso
+      subst hb
       have hn' := fcall_lt hn
       rw [hname, fcall_graph (hGfail _ hne hmem) hn'] at hn
       cases hn
+    · intro htyped _
+      have hok := hlams e he
+      simp only [lamOk, Bool.and_eq_true] at hok
+      have hm := hok.2
+      split at hm
+      case h_2 => cases hm
+      rename_i y p hps
+      simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.or_eq_true, beq_iff_eq,
+        decide_eq_true_eq, List.all_eq_true] at hm
+      obtain ⟨⟨hpy, _⟩, hcase⟩ := hm
+      rw [hps] at htyped hbs'
+      obtain ⟨c', j, hcw⟩ := hasVs_int2 htyped
+      rw [hcw] at hbs'
+      simp only [List.map, bind_all] at hbs'
+      cases hbs'
+      have hlp : lookup_var (env_vars (Env.Env (bind_types [] [] [])
+          [.Binding y (.IntV c'), .Binding p (.IntV j)])) p = .Ok (.IntV j) := by
+        simp [env_vars, lookup_var, hpy]
+      rcases hcase with ⟨_, hL⟩ | ⟨_, hL⟩
+      · exact ⟨0, _, feval_lin hlp _ _ hL⟩
+      · exact ⟨0, _, feval_lin hlp _ _ hL⟩
   · -- the witnesses hold
     intro bs hb _
     rw [hbs bs hb]
