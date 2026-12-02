@@ -2698,7 +2698,7 @@ theorem instTargs_nfn (L : Link) (s : Id) :
 
 section Up
 variable {O : Oracle} {R : InputRead} {L : Link} {M : List (Id × List Ty × Id)}
-  {C : Int → Option Value} {Cd : Id → Value → Prop}
+  {C : Codes} {Cd : Id → Value → Prop}
 
 theorem upV_prim {A : Id → List Ty} {v : Value} (h : IsPrim v = true) : upV L A v = v := by
   cases v <;> simp_all [IsPrim, upV]
@@ -2863,7 +2863,7 @@ theorem fieldKinds_inst (hO : O.Sound) (tps : List Id) (args : List Ty) (tenv : 
 /-- The induction hypothesis of `up_field`: values of the query of smaller sizes of a sort that
 `M` matches are lowered from their `upV`, of the sort of the input at the type arguments. -/
 def UpIH (O : Oracle) (R : InputRead) (L : Link) (M : List (Id × List Ty × Id))
-    (C : Int → Option Value) (Cd : Id → Value → Prop) (Q : Program) (n : Nat) : Prop :=
+    (C : Codes) (Cd : Id → Value → Prop) (Q : Program) (n : Nat) : Prop :=
   ∀ v, sizeOf v < n → ∀ s Ts s' E E' args, (s, Ts, s') ∈ M →
     O.resolve_all (env_types E) args = Ts → O.has_type Q E' v (.ADTType s' []) = true →
       O.has_type R.program E (upV L (L.targs R) v) (.ADTType s args) = true ∧
@@ -3374,16 +3374,17 @@ query that witness the parameters of its quantifiers are of the values of their 
 theorem false_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound)
     (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
-    (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w → ∀ j, C j = some w →
+    (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
+      ∀ j B, C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
         ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
-      ∃ w j, Cd g w ∧ C j = some w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
-      ∃ w j, Cd g w ∧ C j = some w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -3625,7 +3626,7 @@ def UWitV (O : Oracle) (Q : Program) (v : Value) (T : Ty) : Prop :=
 /-- The values of the input that `up` gives of values of the query: primitive values are
 themselves, and a value of a sort of the program `P` of the query that `M` matches with a sort of
 the input is lowered from one of that sort, of its kind. -/
-structure UpOk (O : Oracle) (Ps P : Program) (S : LSig) (C : Int → Option Value)
+structure UpOk (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
     (Cd : Id → Value → Prop) (up : Value → Value) (M : List (Id × List Ty × Id)) : Prop where
   prim : ∀ v, IsPrim v = true → up v = v
   data : ∀ v' s Ts s' E E', (s, Ts, s') ∈ M → env_types E = [] →
@@ -3639,14 +3640,14 @@ structure UpOk (O : Oracle) (Ps P : Program) (S : LSig) (C : Int → Option Valu
 
 /-- The values `vs` of the parameters `ps` are of the kinds of the variables of the query that
 stand for them, in `vars`, and lowered to their values. -/
-def UOk (K : Id → Option Id) (C : Int → Option Value) (T : Id → Option (Id × List Ty × List LK))
+def UOk (K : Id → Option Id) (C : Codes) (T : Id → Option (Id × List Ty × List LK))
     (Cd : Id → Value → Prop) (W : Id → Option (Id × Id)) (ω : List (Id × Id))
     (vars : List Binding) : List Param → List Value → Prop
   | .Param x U :: ps, v :: vs => (∀ y k, uwitVar W ω x U = some (y, k) → Has T Cd k v ∧
       ∃ v', VK K C k v v' ∧ lookup_var vars y = .Ok v') ∧ UOk K C T Cd W ω vars ps vs
   | _, _ => True
 
-theorem pick_spec {O : Oracle} {Ps Q : Program} {S : LSig} {C : Int → Option Value}
+theorem pick_spec {O : Oracle} {Ps Q : Program} {S : LSig} {C : Codes}
     {Cd : Id → Value → Prop} {up : Value → Value} {M : List (Id × List Ty × Id)} (hO : O.Sound)
     (hU : UpOk O Ps Q S C Cd up M) {ω : List (Id × Id)}
     {tps : List (Id × Ty)} {vars : List Binding}
@@ -3889,16 +3890,17 @@ its quantifiers bind are of values of their types. -/
 theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound)
     (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
-    (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w → ∀ j, C j = some w →
+    (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
+      ∀ j B, C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
         ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
-      ∃ w j, Cd g w ∧ C j = some w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
-      ∃ w j, Cd g w ∧ C j = some w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -4731,7 +4733,8 @@ mutual
 /-- A value of a type of the input that is lowered to a type of Logos is related to its
 lowering, which is of that type. -/
 theorem lower_ty (hM : dataMapOk cs ss K D M = true)
-    (hC : ∀ v, C (Inox.Countable.valueCode v) = some v) : ∀ {T : Ty} {v : Value} {T' : Ty},
+    (hC : ∀ v, ∃ B, C (Inox.Countable.valueCode v) = some B ∧ B v) :
+    ∀ {T : Ty} {v : Value} {T' : Ty},
     OfTy cs ss T v → fieldTyOk M T T' = true → VR K C v (lowerV K v) ∧ HasV D (lowerV K v) T'
   | _, _, T', .int _, h => by
     cases T' <;> simp [fieldTyOk] at h
@@ -4765,7 +4768,8 @@ theorem lower_ty (hM : dataMapOk cs ss K D M = true)
     · cases hk
 /-- `lower_ty` of each field. -/
 theorem lower_tys (hM : dataMapOk cs ss K D M = true)
-    (hC : ∀ v, C (Inox.Countable.valueCode v) = some v) : ∀ {fs : List Param} {vs : List Value}
+    (hC : ∀ v, ∃ B, C (Inox.Countable.valueCode v) = some B ∧ B v) :
+    ∀ {fs : List Param} {vs : List Value}
     {fs' : List (Id × Ty)}, OfTys cs ss fs vs → fieldsMatch M fs fs' = true →
     VRs K C vs (lowerVs K vs) ∧ HasVs D (lowerVs K vs) (fs'.map Prod.snd)
   | _, _, [], .nil, _ => ⟨.nil, by simp [lowerVs, HasVs]⟩
@@ -4781,7 +4785,7 @@ theorem lower_tys (hM : dataMapOk cs ss K D M = true)
       cases T <;> simp [isArrow] at h1a
       cases T' <;> simp at h1b
       cases hv
-      refine ⟨.cons (.code (hC _)) h3, ?_⟩
+      refine ⟨.cons (.code (hC _).choose_spec.1 (hC _).choose_spec.2) h3, ?_⟩
       simp only [lowerVs, lowerV, List.map_cons, HasVs]
       exact ⟨trivial, h4⟩
 end
@@ -5353,19 +5357,21 @@ theorem conjs_true {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} 
          · exact conjs_true _ _ h1 a ha
          · exact conjs_true _ _ h2 a ha)
 
+set_option maxHeartbeats 800000 in
 theorem holds_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound)
     (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
-    (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w → ∀ j, C j = some w →
+    (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
+      ∀ j B, C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
         ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
           ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
-      ∃ w j, Cd g w ∧ C j = some w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
-      ∃ w j, Cd g w ∧ C j = some w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -5608,7 +5614,7 @@ theorem ekOf_ventries {cs : List Constructor} {ss : List ADTSort} {τ : List (Id
 /-- A variable of the input of a set or a map of elements of `ekOf` has the kind of its type,
 and is lowered to its value of the query (`lowerQ`). -/
 theorem sm_env {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
-    {K K' : Id → Option Id} {C : Int → Option Value} {cs : List Constructor} {ss : List ADTSort}
+    {K K' : Id → Option Id} {C : Codes} {cs : List Constructor} {ss : List ADTSort}
     {τ τs : List (Id × Id)} {T : Ty} {k : LK} (hs : smKind τ T = some k) {v : Value}
     (hv : OfTy cs ss T v) : Has Tk Cd k v ∧ VK K C k v (lowerQ K' τ τs T v) := by
   cases T with
@@ -5755,13 +5761,23 @@ theorem not_fun_of_field {M : List (Ty × Id)} {T T' : Ty} (h : fieldTyOk M T T'
 open Classical in
 /-- The function values by their codes, which are those of `valueCode`, an injection of the
 values into the integers. -/
-noncomputable def codes (j : Int) : Option Value :=
-  if h : ∃ v, Inox.Countable.valueCode v = j then some h.choose else none
+noncomputable def codes (j : Int) : Option (Value → Prop) :=
+  if h : ∃ v, Inox.Countable.valueCode v = j then some (· = h.choose) else none
 
-theorem codes_code (v : Value) : codes (Inox.Countable.valueCode v) = some v := by
+theorem codes_eq (v : Value) : codes (Inox.Countable.valueCode v) = some (· = v) := by
   have h : ∃ w, Inox.Countable.valueCode w = Inox.Countable.valueCode v := ⟨v, rfl⟩
   simp only [codes, h, dite_true, Option.some.injEq]
-  exact Inox.Countable.valueCode_inj h.choose_spec
+  rw [Inox.Countable.valueCode_inj h.choose_spec]
+
+theorem codes_single : ∀ j B, codes j = some B → ∀ v u, B v → B u → v = u := by
+  intro j B h v u hv hu
+  simp only [codes] at h
+  split at h
+  · cases h; exact hv.trans hu.symm
+  · cases h
+
+theorem codes_code (v : Value) : ∃ B, codes (Inox.Countable.valueCode v) = some B ∧ B v :=
+  ⟨_, codes_eq v, rfl⟩
 
 /-! ## Applications of function values over datatypes -/
 
@@ -5880,7 +5896,7 @@ theorem ofTy_prim_nfn {cs : List Constructor} {ss : List ADTSort} :
   | _, _, .int _, _ | _, _, .bool _, _ | _, _, .real _, _ | _, _, .bv _, _
   | _, _, .tparam _ _, _ | _, _, .adt _ _ _ _ _, _ => rfl
 
-theorem vr_unique_prim {K : Id → Option Id} {C : Int → Option Value} {cs : List Constructor}
+theorem vr_unique_prim {K : Id → Option Id} {C : Codes} {cs : List Constructor}
     {ss : List ADTSort} {T : Ty} {v u v' : Value} (hp : IsPrim v = true) (hv : OfTy cs ss T v)
     (hu : OfTy cs ss T u) (h1 : VR K C v v') (h2 : VR K C u v') : v = u := by
   have := vr_prim h1 hp
@@ -5889,13 +5905,14 @@ theorem vr_unique_prim {K : Id → Option Id} {C : Int → Option Value} {cs : L
   | prim _ => rfl
   | adt _ _ => simp [IsPrim] at hp
   | tuple _ => simp [IsPrim] at hp
-  | code _ => exact absurd (ofTy_prim_nfn hv hp) (by simp [ofTy_closure_fn hu])
+  | code _ _ => exact absurd (ofTy_prim_nfn hv hp) (by simp [ofTy_closure_fn hu])
 
 mutual
 /-- Values of a type that are lowered to the same value are the same, where `K` maps distinct
 constructors to distinct constructors. -/
-theorem vr_unique {K : Id → Option Id} {C : Int → Option Value} {cs : List Constructor}
-    {ss : List ADTSort} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) :
+theorem vr_unique {K : Id → Option Id} {C : Codes} {cs : List Constructor}
+    {ss : List ADTSort} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
+    (hB : ∀ j B, C j = some B → ∀ v u, B v → B u → v = u) :
     ∀ {T : Ty} {v u v' : Value}, OfTy cs ss T v → OfTy cs ss T u → VR K C v v' → VR K C u v' →
       v = u
   | _, _, _, _, hv@(.int _), hu, h1, h2 => vr_unique_prim rfl hv hu h1 h2
@@ -5905,14 +5922,14 @@ theorem vr_unique {K : Id → Option Id} {C : Int → Option Value} {cs : List C
   | _, _, _, _, hv@(.tparam _ _), hu, h1, h2 => vr_unique_prim rfl hv hu h1 h2
   | _, _, _, _, .refine h, hu, h1, h2 => by
     cases hu with
-    | refine hu => exact vr_unique hK h hu h1 h2
+    | refine hu => exact vr_unique hK hB h hu h1 h2
   | _, _, _, _, .fn, hu, h1, h2 => by
     cases h1 with
     | prim hp => simp [IsPrim] at hp
-    | code hc1 =>
+    | code hc1 hb1 =>
       cases h2 with
       | prim hp => exact absurd (ofTy_prim_nfn hu hp) (by simp [isFnTy])
-      | code hc2 => rw [hc1] at hc2; cases hc2; rfl
+      | code hc2 hb2 => rw [hc1] at hc2; cases hc2; exact hB _ _ hc1 _ _ hb1 hb2
   | _, _, _, _, .adt hc hs _ hvs he, hu, h1, h2 => by
     cases hu with
     | adt hc' hs' _ hus he' =>
@@ -5929,10 +5946,11 @@ theorem vr_unique {K : Id → Option Id} {C : Int → Option Value} {cs : List C
           subst this
           rw [hc] at hc'
           cases hc'
-          rw [vrs_unique hK hvs hus hs1 hs2]
+          rw [vrs_unique hK hB hvs hus hs1 hs2]
 /-- `vr_unique` of the fields. -/
-theorem vrs_unique {K : Id → Option Id} {C : Int → Option Value} {cs : List Constructor}
-    {ss : List ADTSort} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) :
+theorem vrs_unique {K : Id → Option Id} {C : Codes} {cs : List Constructor}
+    {ss : List ADTSort} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
+    (hB : ∀ j B, C j = some B → ∀ v u, B v → B u → v = u) :
     ∀ {fs : List Param} {vs us vs' : List Value}, OfTys cs ss fs vs → OfTys cs ss fs us →
       VRs K C vs vs' → VRs K C us vs' → vs = us
   | _, _, _, _, .nil, .nil, _, _ => rfl
@@ -5940,11 +5958,12 @@ theorem vrs_unique {K : Id → Option Id} {C : Int → Option Value} {cs : List 
     cases h1 with
     | cons a as =>
       cases h2 with
-      | cons b bs => rw [vr_unique hK h h' a b, vrs_unique hK hr hr' as bs]
+      | cons b bs => rw [vr_unique hK hB h h' a b, vrs_unique hK hB hr hr' as bs]
 end
 
-theorem vrs_unique_tys {K : Id → Option Id} {C : Int → Option Value} {cs : List Constructor}
-    {ss : List ADTSort} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) :
+theorem vrs_unique_tys {K : Id → Option Id} {C : Codes} {cs : List Constructor}
+    {ss : List ADTSort} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
+    (hB : ∀ j B, C j = some B → ∀ v u, B v → B u → v = u) :
     ∀ {Ts : List Ty} {vs us vs' : List Value}, List.Forall₂ (fun v T => OfTy cs ss T v) vs Ts →
       List.Forall₂ (fun v T => OfTy cs ss T v) us Ts → VRs K C vs vs' → VRs K C us vs' → vs = us
   | _, _, _, _, .nil, .nil, _, _ => rfl
@@ -5952,7 +5971,7 @@ theorem vrs_unique_tys {K : Id → Option Id} {C : Int → Option Value} {cs : L
     cases h1 with
     | cons a as =>
       cases h2 with
-      | cons b bs => rw [vr_unique hK h h' a b, vrs_unique_tys hK hr hr' as bs]
+      | cons b bs => rw [vr_unique hK hB h h' a b, vrs_unique_tys hK hB hr hr' as bs]
 
 mutual
 /-- Values of a type of `plainQField S` that are the same SMT values are the same. -/
@@ -6082,9 +6101,10 @@ and is related by it to its lowering. -/
 theorem resOk_vk {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
     {ss : List ADTSort}
     {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {K : Id → Option Id}
-    {C : Int → Option Value} {τ : List (Id × Id)} {U T' : Ty}
+    {C : Codes} {τ : List (Id × Id)} {U T' : Ty}
     (hM : dataMapOk cs ss K D M = true)
-    (hC : ∀ v, C (Inox.Countable.valueCode v) = some v) (h : resOk D M τ U T' = true)
+    (hC : ∀ v, ∃ B, C (Inox.Countable.valueCode v) = some B ∧ B v)
+    (h : resOk D M τ U T' = true)
     {r : Value} (hr : OfTy cs ss U r) :
     Has T Cd (resKind τ U) r ∧ VK K C (resKind τ U) r (lowerIn K τ U r) := by
   unfold resOk at h
@@ -6148,8 +6168,9 @@ theorem args_of_has_wrap {L : Link} {R : InputRead} {Cd : Id → Value → Prop}
 
 /-- Values of the types `Ts` that are related to the same values by the kinds of the parameters
 of these types are the same. -/
-theorem vks_unique_tys {K : Id → Option Id} {C : Int → Option Value} {cs : List Constructor}
+theorem vks_unique_tys {K : Id → Option Id} {C : Codes} {cs : List Constructor}
     {ss : List ADTSort} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
+    (hB : ∀ j B, C j = some B → ∀ v u, B v → B u → v = u)
     {τ : List (Id × Id)} :
     ∀ {Ts : List Ty} {vs us vs' : List Value}, List.Forall₂ (fun v T => OfTy cs ss T v) vs Ts →
       List.Forall₂ (fun v T => OfTy cs ss T v) us Ts →
@@ -6160,7 +6181,7 @@ theorem vks_unique_tys {K : Id → Option Id} {C : Int → Option Value} {cs : L
     | nil => simp [VKs] at h1
     | cons v' vs' =>
       simp only [List.map_cons, VKs] at h1 h2
-      rw [vks_unique_tys hK hr hr' h1.2 h2.2]
+      rw [vks_unique_tys hK hB hr hr' h1.2 h2.2]
       congr 1
       have a := h1.1
       have b := h2.1
@@ -6177,7 +6198,7 @@ theorem vks_unique_tys {K : Id → Option Id} {C : Int → Option Value} {cs : L
           | .BooleanType => LK.bool
           | T => fieldKindOfTy T).plain = true := by
           cases T <;> first | rfl | exact fieldKindOfTy_plain _
-        exact vr_unique hK h h' (vr_of_vk hk a) (vr_of_vk hk b)
+        exact vr_unique hK hB h h' (vr_of_vk hk a) (vr_of_vk hk b)
 
 open Classical in
 /-- The function that applications of function values of the parameter types `Ts` and of the
@@ -6185,14 +6206,14 @@ result type `U` call: of the code `j` of a function value and of arguments, the 
 value of the application of the value of the code `j` to the values of the types `Ts` that are
 related to the arguments by the kinds of the parameters, where it has one of the type `U`. -/
 noncomputable def appFun (O : Oracle) (R : InputRead) (K : Id → Option Id)
-    (C : Int → Option Value) (τ : List (Id × Id)) (Ts : List Ty) (U : Ty) (vs : List Value) :
+    (C : Codes) (τ : List (Id × Id)) (Ts : List Ty) (U : Ty) (vs : List Value) :
     Result Value :=
   match vs with
   | .IntV j :: xs' => match C j with
-    | some w =>
+    | some B =>
       if h : ∃ r, ∃ xs, VKs K C (Ts.map (paramKind τ)) xs xs' ∧
           List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts ∧
-          (∃ n, apply O R.program n w xs = .Ok r) ∧ OfTy R.ctors R.sorts U r then
+          (∃ w n, B w ∧ apply O R.program n w xs = .Ok r) ∧ OfTy R.ctors R.sorts U r then
         .Ok (lowerIn K τ U h.choose)
       else resDfltR τ U
     | none => resDfltR τ U
@@ -6233,7 +6254,7 @@ noncomputable def mergeGraph (L : Link) (g : Id) : Option (List Value → Result
 
 /-- The graph of the functions that applications of function values call, and of the functions
 of no parameters that give the codes of the interpretations of uninterpreted functions. -/
-noncomputable def appGraph (O : Oracle) (R : InputRead) (L : Link) (C : Int → Option Value) :
+noncomputable def appGraph (O : Oracle) (R : InputRead) (L : Link) (C : Codes) :
     Graph := fun g =>
   match L.appTy R g with
   | some (.FunctionType Ts U) => some (appFun O R (L.sig R).ctors C L.τ Ts U)
@@ -6380,7 +6401,7 @@ theorem lookup_append_none {l l' : List (Id × Value)} {x : Id}
 /-- Integers of integer types are values of them, and related to themselves as values of their
 kinds. -/
 theorem ints_typed {cs : List Constructor} {ss : List ADTSort} {K : Id → Option Id}
-    {C : Int → Option Value} {τ : List (Id × Id)} :
+    {C : Codes} {τ : List (Id × Id)} :
     ∀ {as : List Value} {Ts : List Ty}, (∀ a ∈ as, ∃ i, a = .IntV i) →
       (∀ T ∈ Ts, T = .IntegerType) → as.length = Ts.length →
       List.Forall₂ (fun x T => OfTy cs ss T x) as Ts ∧ VKs K C (Ts.map (paramKind τ)) as as
@@ -6406,7 +6427,7 @@ theorem hasVs_ints {D : List Data} : ∀ {as : List Value} {Ts : List Ty},
     · exact hasVs_ints hs (fun T h => hT T (List.mem_cons_of_mem _ h)) a' ha'
 
 theorem appFun_ty {O : Oracle} {R : InputRead} {D : List Data} {K : Id → Option Id}
-    {C : Int → Option Value} {M : List (Ty × Id)} {τ : List (Id × Id)} {Ts : List Ty}
+    {C : Codes} {M : List (Ty × Id)} {τ : List (Id × Id)} {Ts : List Ty}
     {U T' : Ty}
     (hM : dataMapOk R.ctors R.sorts K D M = true)
     (hU : resOk D M τ U T' = true) (vs : List Value) (v : Value)
@@ -6425,7 +6446,7 @@ theorem appFun_ty {O : Oracle} {R : InputRead} {D : List Data} {K : Id → Optio
 
 /-- The applications of function values of results of function values have integers, the
 codes of the results. -/
-theorem appFun_fn {O : Oracle} {R : InputRead} {K : Id → Option Id} {C : Int → Option Value}
+theorem appFun_fn {O : Oracle} {R : InputRead} {K : Id → Option Id} {C : Codes}
     {τ : List (Id × Id)} {Ts Ts1 : List Ty} {U1 : Ty} (vs : List Value) (v : Value)
     (h : appFun O R K C τ Ts (.FunctionType Ts1 U1) vs = .Ok v) : ∃ i, v = .IntV i := by
   unfold appFun at h
@@ -6445,44 +6466,46 @@ theorem appFun_fn {O : Oracle} {R : InputRead} {K : Id → Option Id} {C : Int �
 /-- Where an application of function values of results of function values has a value, it is
 that of the application of the value of the code to values related to the arguments. -/
 theorem appFun_ok_fn {O : Oracle} {R : InputRead} {K : Id → Option Id}
-    {C : Int → Option Value} {τ : List (Id × Id)} {Ts Ts1 : List Ty} {U1 : Ty} {j : Int}
+    {C : Codes} {τ : List (Id × Id)} {Ts Ts1 : List Ty} {U1 : Ty} {j : Int}
     {xs' : List Value} {v : Value}
     (h : appFun O R K C τ Ts (.FunctionType Ts1 U1) (.IntV j :: xs') = .Ok v) :
-    ∃ w r xs, C j = some w ∧ VKs K C (Ts.map (paramKind τ)) xs xs' ∧
+    ∃ B w r xs, C j = some B ∧ B w ∧ VKs K C (Ts.map (paramKind τ)) xs xs' ∧
       List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts ∧
       (∃ n, apply O R.program n w xs = .Ok r) := by
   simp only [appFun] at h
   split at h
-  · next w hw =>
+  · next B hw =>
     split at h
     · next hh =>
-      obtain ⟨xs, h1, h2, h3, -⟩ := hh.choose_spec
-      exact ⟨w, _, xs, hw, h1, h2, h3⟩
+      obtain ⟨xs, h1, h2, ⟨w, n, hbw, h3⟩, -⟩ := hh.choose_spec
+      exact ⟨B, w, _, xs, hw, hbw, h1, h2, n, h3⟩
     · simp [resDfltR] at h
   · simp [resDfltR] at h
 
 theorem appFun_app {O : Oracle} (hO : O.Sound) {R : InputRead}
     {K : Id → Option Id} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
-    {C : Int → Option Value} {τ : List (Id × Id)} {Ts : List Ty} {U : Ty} {j : Int} {w : Value}
-    {xs xs' : List Value} {n : Int} {r : Value} (hw : C j = some w)
+    {C : Codes} (hB : ∀ j B, C j = some B → ∀ v u, B v → B u → v = u)
+    {τ : List (Id × Id)} {Ts : List Ty} {U : Ty} {j : Int} {w : Value} {B : Value → Prop}
+    {xs xs' : List Value} {n : Int} {r : Value} (hw : C j = some B) (hbw : B w)
     (hvr : VKs K C (Ts.map (paramKind τ)) xs xs')
     (hxs : List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts)
     (ha : apply O R.program n w xs = .Ok r) (hr : OfTy R.ctors R.sorts U r) :
     appFun O R K C τ Ts U (.IntV j :: xs') = .Ok (lowerIn K τ U r) := by
   have h : ∃ r, ∃ xs, VKs K C (Ts.map (paramKind τ)) xs xs' ∧
       List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts ∧
-      (∃ n, apply O R.program n w xs = .Ok r) ∧ OfTy R.ctors R.sorts U r :=
-    ⟨r, xs, hvr, hxs, ⟨n, ha⟩, hr⟩
+      (∃ w n, B w ∧ apply O R.program n w xs = .Ok r) ∧ OfTy R.ctors R.sorts U r :=
+    ⟨r, xs, hvr, hxs, ⟨w, n, hbw, ha⟩, hr⟩
   simp only [appFun, hw]
   rw [dite_cond_eq_true (eq_true h)]
-  obtain ⟨xs0, hvr0, hxs0, ⟨m, hm⟩, _⟩ := h.choose_spec
-  have := vks_unique_tys hK hxs0 hxs hvr0 hvr
+  obtain ⟨xs0, hvr0, hxs0, ⟨w0, m, hb0, hm⟩, _⟩ := h.choose_spec
+  have := vks_unique_tys hK hB hxs0 hxs hvr0 hvr
   subst this
+  cases hB _ _ hw _ _ hb0 hbw
   rw [← Inox.FMono.fapply_none hO] at hm ha
   rw [Inox.FMono.fapply_ok_unique hm ha]
 
 theorem appGraph_ty {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D)
-    {C : Int → Option Value} {s : Sig} {Ts Ts' : List Ty} {U : Ty} {SD : List Id}
+    {C : Codes} {s : Sig} {Ts Ts' : List Ty} {U : Ty} {SD : List Id}
     (hT : L.appTy R s.name = some (.FunctionType Ts U)) (hSD : SD.all (plainData D SD) = true)
     (hp : s.params.map Prod.snd = .IntegerType :: Ts') (hTs' : ∀ T ∈ Ts', plainQField SD T = true)
     (hM : dataMapOk R.ctors R.sorts (L.sig R).ctors D L.μ = true)
@@ -6692,7 +6715,7 @@ theorem mergeCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {g h c : Id}
 
 /-- The graph of the functions that applications of function values call answers the calls of
 the free function that a function that merges maps constrains with the merge. -/
-theorem merge_graphH {O : Oracle} {R : InputRead} {L : Link} {C : Int → Option Value}
+theorem merge_graphH {O : Oracle} {R : InputRead} {L : Link} {C : Codes}
     {m : Id × Id × Id} (hm : m ∈ L.mg) (hT : L.appTy R m.2.1 = none)
     (hυ : ∀ p ∈ L.υ, p.2 ≠ m.2.1) :
     appGraph O R L C m.2.1 = some Inox.MergeFn.mergeG := by
@@ -6701,7 +6724,7 @@ theorem merge_graphH {O : Oracle} {R : InputRead} {L : Link} {C : Int → Option
   simp only [mergeGraph]
   rw [if_pos (List.any_eq_true.mpr ⟨m, hm, by simp⟩)]
 
-theorem merge_graphC {O : Oracle} {R : InputRead} {L : Link} {C : Int → Option Value}
+theorem merge_graphC {O : Oracle} {R : InputRead} {L : Link} {C : Codes}
     {m : Id × Id × Id} (hm : m ∈ L.mg) (hT : L.appTy R m.2.2 = none)
     (hυ : ∀ p ∈ L.υ, p.2 ≠ m.2.2) (hc : ∀ m' ∈ L.mg, m'.2.1 ≠ m.2.2) :
     appGraph O R L C m.2.2 = some fun _ => .Ok (.IntV 0) := by
@@ -6846,7 +6869,7 @@ theorem rrOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {P : P
       have hrh := refHolds_of_has_type hO _ hht
       simp only [baseTy] at hr0
       rw [← hw] at ha
-      rw [appFun_app hO hK (codes_code _) hvk hxs ha hr0] at hv
+      rw [appFun_app hO hK codes_single (codes_eq _) rfl hvk hxs ha hr0] at hv
       cases hr0 with
       | int k =>
       simp only [Result.Ok.injEq] at hv
@@ -6893,14 +6916,15 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L 
     (hψr : ∀ p ∈ L.ψr, rappCheck R r L p.1 p.2 = true)
     (hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d) :
     ∀ g' ks k, (L.sig R).apps g' = some (ks, k) → ∀ w, CodeTy O R L g' w →
-      ∀ j, codes j = some w → ∀ xs xs', Has (L.sig R).kinds (CodeTy O R L) (.tuple ks)
+      ∀ j B, codes j = some B → B w → ∀ xs xs',
+        Has (L.sig R).kinds (CodeTy O R L) (.tuple ks)
         (.TupleV xs) → VKs (L.sig R).ctors codes ks xs xs' → ∀ fuel v,
           fapply noGraph O R.program fuel w xs = .Ok v →
             Has (L.sig R).kinds (CodeTy O R L) k v ∧
             ∃ v', VK (L.sig R).ctors codes k v v' ∧ ∃ gg,
               appGraph O R L codes g' = some gg ∧
                 gg (.IntV j :: xs') = .Ok v' := by
-  intro g' ks k hk w ⟨T, hT, hw⟩ j hj xs xs' hxs hvr fuel v hv
+  intro g' ks k hk w ⟨T, hT, hw⟩ j B hj hbj xs xs' hxs hvr fuel v hv
   have hk' : (L.appTy R g').bind (fun T => (funKinds L.τ T).map fun (ks, k) =>
       (ks, ((L.resCode g').map LK.code).getD k)) = some (ks, k) := hk
   rw [hT] at hk'
@@ -6926,7 +6950,7 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L 
     obtain ⟨hk1, hk2⟩ := resOk_vk (K := (L.sig R).ctors) (C := codes) (T := (L.sig R).kinds)
       (Cd := CodeTy O R L) hdm codes_code hU hr
     exact ⟨hk1, _, hk2, appFun O R (L.sig R).ctors codes L.τ Ts U,
-      by simp only [appGraph, hT], appFun_app hO hK hj hvr hxs1 hv hr⟩
+      by simp only [appGraph, hT], appFun_app hO hK codes_single hj hbj hvr hxs1 hv hr⟩
   have hib : ∀ Ts : List Ty, (∀ T ∈ Ts, intOrBool T = true) → ∀ T ∈ Ts,
       plainField (L.plainSorts R) (L.instTargs R) T = true ∨
         (wrapTy L.τ T).isSome = true ∨ T = .BooleanType := by
@@ -6960,10 +6984,10 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L 
         refine ⟨_, hgT0, ⟨ps, b, e, rfl⟩, fun ys hys n r' ha => ⟨?_, fun _ => ?_⟩⟩
         · exact hr2 hc0 hc1 (by rw [hbU]; exact hc2) ys hys n r' ha
         · cases U1 <;> simp [intOrBool] at hc2 <;> trivial
-      refine ⟨.code hcd, _, .code (codes_code _),
+      refine ⟨.code hcd, _, .code (codes_eq _) rfl,
         appFun O R (L.sig R).ctors codes L.τ Ts (.FunctionType Ts1 U1),
         by simp only [appGraph, hT], ?_⟩
-      rw [appFun_app hO hK hj hvr hxs1 hv .fn]
+      rw [appFun_app hO hK codes_single hj hbj hvr hxs1 hv .fn]
       simp [lowerIn, wrapTy, lowerV]
   · obtain ⟨Ts0, Ts1, U1, hxT, hgT0, hc0, hc1, hc2, hS, -, -, -, -, s0, -, -, hU, -⟩ :=
       rappCheck_spec (hψr _ (List.mem_of_find?_eq_some hf))
@@ -7072,16 +7096,17 @@ theorem raOk_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L
     (C := codes) (τ := L.τ) (fun a h => hwsI a (List.mem_cons_of_mem _ h)) hTsI hwsl
   have hib : ∀ (l : List Ty), (∀ T ∈ l, T = .IntegerType) → ∀ T ∈ l, intOrBool T = true := by
     intro l h T hT; rw [h T hT]; rfl
-  obtain ⟨w1, r0, xs1, hw1, hvk1, hxs1, n1, ha⟩ := appFun_ok_fn hw
-  rw [codes_code] at hw1
+  obtain ⟨B1, w1, r0, xs1, hw1, hbw1, hvk1, hxs1, n1, ha⟩ := appFun_ok_fn hw
+  rw [codes_eq] at hw1
   cases hw1
-  rw [vks_unique_tys hK hxs1 hxs hvk1 hvk] at ha
+  cases hbw1
+  rw [vks_unique_tys hK codes_single hxs1 hxs hvk1 hvk] at ha
   obtain ⟨hr0, hth⟩ := hvt.2 ws hxs n1 r0 ha
   have hr0f : OfTy R.ctors R.sorts (.FunctionType Ts' (.RefinementType y .IntegerType p)) r0 :=
     hr0
   obtain ⟨ps0, b0, e0, rfl⟩ : ∃ ps b e, r0 = .ClosureV ps b e := by
     cases hr0f; exact ⟨_, _, _, rfl⟩
-  rw [appFun_app hO hK (codes_code _) hvk hxs ha .fn] at hw
+  rw [appFun_app hO hK codes_single (codes_eq _) rfl hvk hxs ha .fn] at hw
   simp only [lowerIn, wrapTy, lowerV, Result.Ok.injEq] at hw
   subst hw
   -- the application of its result
@@ -7112,7 +7137,7 @@ theorem raOk_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L
   have hn0 : ¬ n ≤ 0 := by
     intro h0; rw [fcall, dif_pos h0] at hv'; cases hv'
   rw [fcall_graph (by simp only [appGraph, hg0T]; rfl) hn0] at hv'
-  rw [appFun_app hO hK (codes_code _) hvk' hys ha1 hr1] at hv'
+  rw [appFun_app hO hK codes_single (codes_eq _) rfl hvk' hys ha1 hr1] at hv'
   cases hr1 with
   | int k1 =>
   simp only [lowerIn, wrapTy, lowerV, Result.Ok.injEq] at hv'
@@ -7976,7 +8001,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         cases hxT
         obtain ⟨⟨ps, b, e, rfl, -⟩, _⟩ := hft'
         refine ⟨_, hv1, .code ⟨_, hgT, funTyped_of hv2 hft⟩, .IntV (Inox.Countable.valueCode _),
-          .code (codes_code _), fun _ _ => ?_⟩
+          .code (codes_eq _) rfl, fun _ _ => ?_⟩
         simp only [feval, env_vars, hl, hgv]
       · next hft =>
        cases hsk : smKind L.τ T with
@@ -8089,7 +8114,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   have hUnG : ∀ f c g θ, L.υ.lookup f = some c → L.ψ.lookup f = some g →
       (L.θs.lookup f).getD [] = θ → ∀ fuel vs r,
       unintEvalAt O R.program fuel f θ vs = .Ok r →
-      ∃ w j, CodeTy O R L g w ∧ codes j = some w ∧
+      ∃ w j B, CodeTy O R L g w ∧ codes j = some B ∧ B w ∧
         fapply noGraph O R.program fuel w vs = .Ok r ∧
         ∃ gc, appGraph O R L codes c = some gc ∧ gc [] = .Ok (.IntV j) := by
     intro f c0 g θ hc hg hθ fuel vs r hr
@@ -8132,8 +8157,8 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         have hw : interpAt R f' θ = interpClosure (tyAt (tps.zip θ) T) ps b := by
           simp only [interpAt, hl, hty, htps]
         have hft := (hit.2 f' tps T hfm θ ps b hmi hlen.1).1
-        refine ⟨interpAt R f' θ, Inox.Countable.valueCode (interpAt R f' θ), ?_, codes_code _,
-          ?_, ?_⟩
+        refine ⟨interpAt R f' θ, Inox.Countable.valueCode (interpAt R f' θ), _, ?_, codes_eq _,
+          rfl, ?_, ?_⟩
         · obtain ⟨Ts, U, hxT, hgT, -⟩ := appCheck_spec (hψ _ (Inox.Lowered.mem_of_lookup hg))
           rw [hlen.2] at hxT
           rw [hw]
@@ -8156,7 +8181,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     · cases hr
   have hUn : ∀ f c g, (L.sig R).unints f = some (c, g) → ∀ fuel vs r,
       unintEval O R.program fuel f vs = .Ok r →
-      ∃ w j, CodeTy O R L g w ∧ codes j = some w ∧
+      ∃ w j B, CodeTy O R L g w ∧ codes j = some B ∧ B w ∧
         fapply noGraph O R.program fuel w vs = .Ok r ∧
         ∃ gc, appGraph O R L codes c = some gc ∧ gc [] = .Ok (.IntV j) := by
     intro f c g h fuel vs r hr
@@ -8170,7 +8195,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     · cases h
   have hUnT : ∀ f θ c g, (L.sig R).unintsT f = some (θ, c, g) → ∀ fuel vs r,
       unintEvalAt O R.program fuel f θ vs = .Ok r →
-      ∃ w j, CodeTy O R L g w ∧ codes j = some w ∧
+      ∃ w j B, CodeTy O R L g w ∧ codes j = some B ∧ B w ∧
         fapply noGraph O R.program fuel w vs = .Ok r ∧
         ∃ gc, appGraph O R L codes c = some gc ∧ gc [] = .Ok (.IntV j) := by
     intro f θ c g h fuel vs r hr
