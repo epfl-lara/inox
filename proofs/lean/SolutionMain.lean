@@ -355,10 +355,11 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
   [("the datatypes of Logos are those of the input", dataLinkCheck R L (linkProgram R r L) M),
    ("the free functions of the query have bodies of their kinds",
     ((freeSigs r).zip (freeBodies R r L)).all (fun (s, b) => (S.apps s.name).isSome ||
-      L.υ.any (·.2 == s.name) ||
+      L.υ.any (·.2 == s.name) || L.mg.any (fun m => m.2.1 == s.name || m.2.2 == s.name) ||
         (kind D s.ret).isSome && infer D (sigsR r) s.params b == kind D s.ret)),
    ("the variables of the input are primitive, of datatypes or of functions",
-    R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunTy p.2)),
+    R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunTy p.2 ||
+      (smKind L.τ p.2).isSome)),
    ("each expression of the query is what a constraint is lowered to",
     Qt.all (fun q' => litOk L W Γt Qt q' ||
       R.final.any fun q => holdsCheck S M Γ (typings R) L.ω (Link.exs R) 1000 q q')),
@@ -385,7 +386,8 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
             (isFunTy T' && T matches .IntegerType) ||
             (match wrapTy L.τ T', T with
               | some c, .ADTType s [] => wrapOk D c s
-              | _, _ => false)
+              | _, _ => false) ||
+            smTyOk D L.τ L.τs T' T
           | none => false) &&
         (match Γ x with
           | some (e, _) => ctxVar e == some y
@@ -407,6 +409,7 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
       | _ => true)),
    ("the witnesses of quantifiers are fresh variables of the query",
     decide (W.map Prod.fst).Nodup && W.all (fun (y, _) => L.pre y == none && Γt.any (·.1 == y))),
+   ("the functions that merge maps are those of the encoder", L.mg.all (mergeCheck R r L)),
    ("all of linkCheck", linkCheck R r L)]
 
 /-- Where the input of `certificate` isn't lowered to its query `r`: the first check of

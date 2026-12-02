@@ -122,6 +122,15 @@ inductive OfTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Pr
   /-- A function value: a closure. What its applications are is what `has_type` checks. -/
   | fn {Ts : List Ty} {U : Ty} {ps : List Param} {b : Expr} {e : Env} :
       OfTy cs ss (.FunctionType Ts U) (.ClosureV ps b e)
+  /-- A set: of elements of the type of its elements. -/
+  | set {A A' : Ty} {xs : List Value} (h : ∀ x ∈ xs, OfTy cs ss A x) :
+      OfTy cs ss (.SetType A) (.SetV A' xs)
+  /-- A map: of keys and values of the types of its keys and its values, and a default of the
+  type of its values. -/
+  | map {A B A' B' : Ty} {es : List MapEntry} {d : Value}
+      (hk : ∀ k w, MapEntry.MapEntry k w ∈ es → OfTy cs ss A k)
+      (hw : ∀ k w, MapEntry.MapEntry k w ∈ es → OfTy cs ss B w) (hd : OfTy cs ss B d) :
+      OfTy cs ss (.MapType A B) (.MapV A' B' es d)
 /-- The values `vs` are of the types of the fields `fs`, position by position. -/
 inductive OfTys (cs : List Constructor) (ss : List ADTSort) :
     List Param → List Value → Prop where
@@ -4020,6 +4029,8 @@ theorem ofTy_base {cs : List Constructor} {ss : List ADTSort} :
   | _, _, h@(.int _) | _, _, h@(.bool _) | _, _, h@(.real _) | _, _, h@(.bv _)
   | _, _, h@(.tparam _ _) | _, _, h@.fn => ⟨_, h, rfl⟩
   | _, _, .adt hc hs hl hvs he => ⟨_, .adt hc hs hl hvs he, rfl⟩
+  | _, _, .set h => ⟨_, .set h, rfl⟩
+  | _, _, .map hk hw hd => ⟨_, .map hk hw hd, rfl⟩
 
 theorem fields_length {cs : List Constructor} {ss : List ADTSort} :
     ∀ {fs : List Param} {vs : List Value},
@@ -4206,6 +4217,8 @@ theorem etaCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Construct
           | bv _ => simp at hw0
           | tparam _ _ => simp at hw0
           | fn => simp at hw0
+          | set _ => simp at hw0
+          | map _ _ _ => simp at hw0
           | @adt c0 s0 tps0 fs0 vs0 tparams0 inv0 eq0 hc0 hs0 hl0 hvs0 vtps0 he0 =>
             simp only [ctorsOf] at hc0
             simp only [hc0] at hw0
