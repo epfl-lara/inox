@@ -35,6 +35,7 @@ def linE (env : List (Id × (Int × Int))) : Expr → Option (Int × Int)
   | .Minus a b => match linE env a, linE env b with
     | some (p, q), some (p', q') => some (p - p', q - q')
     | _, _ => none
+  | .UMinus a => (linE env a).map fun L => (-L.1, -L.2)
   | _ => none
 
 /-- The value of the linear function `L` at `i`. -/
@@ -47,6 +48,7 @@ inductive LP where
   | lt (L L' : Int × Int)
   | le (L L' : Int × Int)
   | not (p : LP)
+  | ite (c a b : LP)
   deriving DecidableEq
 
 /-- The value of the comparison `p` at `i`. -/
@@ -56,6 +58,18 @@ def evalLP (i : Int) : LP → Bool
   | .lt L L' => decide (at_ L i < at_ L' i)
   | .le L L' => decide (at_ L i ≤ at_ L' i)
   | .not p => !evalLP i p
+  | .ite c a b => if evalLP i c then evalLP i a else evalLP i b
+
+/-- A piecewise linear function of the parameter: linear functions under comparisons. -/
+inductive PV where
+  | lin (L : Int × Int)
+  | ite (c : LP) (a b : PV)
+  deriving DecidableEq
+
+/-- The value of the piecewise linear function `V` at `i`. -/
+def evalPV (i : Int) : PV → Int
+  | .lin L => at_ L i
+  | .ite c a b => if evalLP i c then evalPV i a else evalPV i b
 
 /-- The comparison of linear functions that the predicate `e` is. -/
 def linP (env : List (Id × (Int × Int))) : Expr → Option LP
@@ -83,22 +97,25 @@ the assumption and the body. -/
 abbrev Fn := Id × Expr × Expr
 
 /-- The outcome of the body `e` of a lambda at `i`: where a comparison holds, it gives the value
-of a linear function, and it fails elsewhere. It is linear, or a `let` of a linear value, or a
-call of a function of `funs` to a linear argument, with a comparison as its assumption and a
-linear body. -/
+of a piecewise linear function, and it fails elsewhere. It is linear, or a `let` of a linear
+value, or a call of a function of `funs` to a linear argument, with a comparison as its
+assumption and a linear body, or a conditional on a comparison. -/
 def outOf (funs : Id → Option Fn) (env : List (Id × (Int × Int))) (e : Expr) :
-    Option (LP × (Int × Int)) :=
+    Option (LP × PV) :=
   match linE env e with
-  | some L => some (.lit true, L)
+  | some L => some (.lit true, .lin L)
   | none => match e with
     | .Let y v b => match linE env v with
       | some L => outOf funs ((y, L) :: env) b
       | none => none
     | .FunctionInvocation f [] [arg] => match linE env arg, funs f with
       | some L, some (q, c, a) => match linP [(q, L)] c, linE [(q, L)] a with
-        | some p, some V => some (p, V)
+        | some p, some V => some (p, .lin V)
         | _, _ => none
       | _, _ => none
+    | .IfExpr c t f => match linP env c, outOf funs env t, outOf funs env f with
+      | some q, some (p1, V1), some (p2, V2) => some (.ite q p1 p2, .ite q V1 V2)
+      | _, _, _ => none
     | _ => none
 
 /-- The function `f` of the program of the input, if it has one integer parameter and its body
@@ -144,6 +161,11 @@ theorem eval_linE {P : Program} {fuel : Int} {ev : Env} {env : List (Id × (Int 
       simp only [arith_minus, at_, Result.Ok.injEq, Value.IntV.injEq]
       ring
     · cases h
+  case UMinus a =>
+    obtain ⟨L', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+    rw [eval, eval_linE hρ a _ ha]
+    simp only [arith_neg, at_, Result.Ok.injEq, Value.IntV.injEq]
+    ring
 
 theorem feval_linE {G : Graph} {P : Program} {fuel : Int} {ev : Env}
     {env : List (Id × (Int × Int))}
@@ -170,6 +192,11 @@ theorem feval_linE {G : Graph} {P : Program} {fuel : Int} {ev : Env}
       simp only [arith_minus, at_, Result.Ok.injEq, Value.IntV.injEq]
       ring
     · cases h
+  case UMinus a =>
+    obtain ⟨L', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+    rw [feval, feval_linE hρ a _ ha]
+    simp only [arith_neg, at_, Result.Ok.injEq, Value.IntV.injEq]
+    ring
 
 theorem eval_linP (hO : O.Sound) {P : Program} {fuel : Int} {ev : Env}
     {env : List (Id × (Int × Int))}
@@ -288,15 +315,19 @@ theorem if_neg_eq {c : Prop} [Decidable c] {α : Type} {a b : α} (h : ¬ c) :
     (if c then a else b) = b := by simp [h]
 
 theorem outOf_inv {funs : Id → Option Fn} {env : List (Id × (Int × Int))} {e : Expr} {p : LP}
-    {V : Int × Int} (h : outOf funs env e = some (p, V)) :
-    (linE env e = some V ∧ p = .lit true) ∨
+    {V : PV} (h : outOf funs env e = some (p, V)) :
+    (∃ L, linE env e = some L ∧ p = .lit true ∧ V = .lin L) ∨
     (∃ y v b L, e = .Let y v b ∧ linE env v = some L ∧
       outOf funs ((y, L) :: env) b = some (p, V)) ∨
-    (∃ f arg L q c a, e = .FunctionInvocation f [] [arg] ∧ linE env arg = some L ∧
-      funs f = some (q, c, a) ∧ linP [(q, L)] c = some p ∧ linE [(q, L)] a = some V) := by
+    (∃ f arg L q c a W, e = .FunctionInvocation f [] [arg] ∧ linE env arg = some L ∧
+      funs f = some (q, c, a) ∧ linP [(q, L)] c = some p ∧ linE [(q, L)] a = some W ∧
+      V = .lin W) ∨
+    (∃ c t f q p1 V1 p2 V2, e = .IfExpr c t f ∧ linP env c = some q ∧
+      outOf funs env t = some (p1, V1) ∧ outOf funs env f = some (p2, V2) ∧
+      p = .ite q p1 p2 ∧ V = .ite q V1 V2) := by
   unfold outOf at h
   split at h
-  · cases h; exact .inl ⟨by assumption, rfl⟩
+  · cases h; exact .inl ⟨_, by assumption, rfl, rfl⟩
   · split at h
     · split at h
       · exact .inr (.inl ⟨_, _, _, _, rfl, by assumption, h⟩)
@@ -304,25 +335,31 @@ theorem outOf_inv {funs : Id → Option Fn} {env : List (Id × (Int × Int))} {e
     · split at h
       · split at h
         · cases h
-          exact .inr (.inr ⟨_, _, _, _, _, _, rfl, by assumption, by assumption, by assumption,
-            by assumption⟩)
+          exact .inr (.inr (.inl ⟨_, _, _, _, _, _, _, rfl, by assumption, by assumption,
+            by assumption, by assumption, rfl⟩))
         · cases h
+      · cases h
+    · split at h
+      · cases h
+        exact .inr (.inr (.inr ⟨_, _, _, _, _, _, _, _, rfl, by assumption, by assumption,
+          by assumption, rfl, rfl⟩))
       · cases h
     · cases h
 
 theorem eval_out (hO : O.Sound) {fs : List FunDef} {x1 x2 x3 x4} :
-    ∀ (e : Expr) {env : List (Id × (Int × Int))} {ev : Env} {p : LP} {V : Int × Int},
+    ∀ (e : Expr) {env : List (Id × (Int × Int))} {ev : Env} {p : LP} {V : PV},
       (∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) →
       outOf (inFun fs) env e = some (p, V) →
       (evalLP i p = true → ∀ fuel, ¬ fuel ≤ 0 →
-        eval O (.Program fs x1 x2 x3 x4) fuel ev e = .Ok (.IntV (at_ V i))) ∧
+        eval O (.Program fs x1 x2 x3 x4) fuel ev e = .Ok (.IntV (evalPV i V))) ∧
       (∀ fuel v, eval O (.Program fs x1 x2 x3 x4) fuel ev e = .Ok v →
-        evalLP i p = true ∧ v = .IntV (at_ V i)) := by
+        evalLP i p = true ∧ v = .IntV (evalPV i V)) := by
   intro e env ev p V hρ h
-  rcases outOf_inv h with ⟨hl, rfl⟩ | ⟨y, v, b, L, he, hv, hb⟩ |
-    ⟨f, arg, L, q, c, a, rfl, hL', hf, hc, ha⟩
-  · refine ⟨fun _ fuel _ => eval_linE hρ e V hl, fun fuel v hv => ?_⟩
-    rw [eval_linE hρ e V hl] at hv
+  rcases outOf_inv h with ⟨L, hl, rfl, rfl⟩ | ⟨y, v, b, L, he, hv, hb⟩ |
+    ⟨f, arg, L, q, c, a, W, rfl, hL', hf, hc, ha, rfl⟩ |
+    ⟨c, t, f, q, p1, V1, p2, V2, he, hq, ht, hf, rfl, rfl⟩
+  · refine ⟨fun _ fuel _ => eval_linE hρ e L hl, fun fuel v hv => ?_⟩
+    rw [eval_linE hρ e L hl] at hv
     cases hv
     exact ⟨rfl, rfl⟩
   · have hlt : sizeOf b < sizeOf e := by subst he; simp
@@ -348,7 +385,7 @@ theorem eval_out (hO : O.Sound) {fs : List FunDef} {x1 x2 x3 x4} :
     refine ⟨fun hp fuel hf => ?_, fun fuel w hw => ?_⟩
     · rw [hcall, if_neg_eq hf, eval]
       simp only [eval_bool, eval_linP hO (lookups_one _ q L) c p hc, hp, dite_true]
-      exact eval_linE (lookups_one _ q L) a V ha
+      exact eval_linE (lookups_one _ q L) a W ha
     · rw [hcall] at hw
       split at hw
       · cases hw
@@ -356,26 +393,49 @@ theorem eval_out (hO : O.Sound) {fs : List FunDef} {x1 x2 x3 x4} :
       simp only [eval_bool, eval_linP hO (lookups_one _ q L) c p hc] at hw
       split at hw
       · next hp =>
-        rw [eval_linE (lookups_one _ q L) a V ha] at hw
+        rw [eval_linE (lookups_one _ q L) a W ha] at hw
         cases hw
         exact ⟨hp, rfl⟩
       · cases hw
+  · have hlt1 : sizeOf t < sizeOf e := by subst he; simp; omega
+    have hlt2 : sizeOf f < sizeOf e := by subst he; simp
+    obtain ⟨t1, t2⟩ := eval_out hO t hρ ht
+    obtain ⟨f1, f2⟩ := eval_out hO f hρ hf
+    subst he
+    have hcq := fun fuel => eval_linP (P := .Program fs x1 x2 x3 x4) (fuel := fuel) hO hρ c q hq
+    refine ⟨fun hp fuel hfu => ?_, fun fuel w hw => ?_⟩
+    · rw [eval]
+      simp only [eval_bool, hcq]
+      cases hqv : evalLP i q
+      · simp only [evalLP, evalPV, hqv, Bool.false_eq_true, ite_false, dite_false] at hp ⊢
+        exact f1 hp fuel hfu
+      · simp only [evalLP, evalPV, hqv, ite_true, dite_true] at hp ⊢
+        exact t1 hp fuel hfu
+    · rw [eval] at hw
+      simp only [eval_bool, hcq] at hw
+      cases hqv : evalLP i q
+      · simp only [hqv, Bool.false_eq_true, dite_false] at hw
+        simpa [evalLP, evalPV, hqv] using f2 fuel w hw
+      · simp only [hqv, dite_true] at hw
+        simpa [evalLP, evalPV, hqv] using t2 fuel w hw
 termination_by e => sizeOf e
-decreasing_by omega
+decreasing_by all_goals omega
 
 theorem feval_out (hO : O.Sound) {G : Graph} {P : Program} {eqs : List Equation}
     (hB : ∀ e ∈ eqs, HasBody G P (sigOf e) (bodyOf e)) :
-    ∀ (e : Expr) {env : List (Id × (Int × Int))} {ev : Env} {p : LP} {V : Int × Int},
+    ∀ (e : Expr) {env : List (Id × (Int × Int))} {ev : Env} {p : LP} {V : PV},
       (∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) →
       outOf (eqFun eqs) env e = some (p, V) →
       (evalLP i p = true → ∀ fuel, ¬ fuel ≤ 0 →
-        feval G O P fuel ev e = .Ok (.IntV (at_ V i))) ∧
-      (∀ fuel v, feval G O P fuel ev e = .Ok v → evalLP i p = true ∧ v = .IntV (at_ V i)) := by
+        feval G O P fuel ev e = .Ok (.IntV (evalPV i V))) ∧
+      (∀ fuel v, feval G O P fuel ev e = .Ok v → evalLP i p = true ∧ v = .IntV (evalPV i V))
+      := by
   intro e env ev p V hρ h
-  rcases outOf_inv h with ⟨hl, rfl⟩ | ⟨y, v, b, L, he, hv, hb⟩ |
-    ⟨f, arg, L, q, c, a, rfl, hL', hf, hc, ha⟩
-  · refine ⟨fun _ fuel _ => feval_linE hρ e V hl, fun fuel v hv => ?_⟩
-    rw [feval_linE hρ e V hl] at hv
+  rcases outOf_inv h with ⟨L, hl, rfl, rfl⟩ | ⟨y, v, b, L, he, hv, hb⟩ |
+    ⟨f, arg, L, q, c, a, W, rfl, hL', hf, hc, ha, rfl⟩ |
+    ⟨c, t, f, q, p1, V1, p2, V2, he, hq, ht, hf, rfl, rfl⟩
+  · refine ⟨fun _ fuel _ => feval_linE hρ e L hl, fun fuel v hv => ?_⟩
+    rw [feval_linE hρ e L hl] at hv
     cases hv
     exact ⟨rfl, rfl⟩
   · have hlt : sizeOf b < sizeOf e := by subst he; simp
@@ -403,7 +463,7 @@ theorem feval_out (hO : O.Sound) {G : Graph} {P : Program} {eqs : List Equation}
     refine ⟨fun hp fuel hf => ?_, fun fuel w hw => ?_⟩
     · rw [hcall, if_neg_eq hf, feval]
       simp only [feval_bool, feval_linP hO (lookups_one _ q L) c p hc, hp, dite_true]
-      exact feval_linE (lookups_one _ q L) a V ha
+      exact feval_linE (lookups_one _ q L) a W ha
     · rw [hcall] at hw
       split at hw
       · cases hw
@@ -411,12 +471,33 @@ theorem feval_out (hO : O.Sound) {G : Graph} {P : Program} {eqs : List Equation}
       simp only [feval_bool, feval_linP hO (lookups_one _ q L) c p hc] at hw
       split at hw
       · next hp =>
-        rw [feval_linE (lookups_one _ q L) a V ha] at hw
+        rw [feval_linE (lookups_one _ q L) a W ha] at hw
         cases hw
         exact ⟨hp, rfl⟩
       · cases hw
+  · have hlt1 : sizeOf t < sizeOf e := by subst he; simp; omega
+    have hlt2 : sizeOf f < sizeOf e := by subst he; simp
+    obtain ⟨t1, t2⟩ := feval_out hO hB t hρ ht
+    obtain ⟨f1, f2⟩ := feval_out hO hB f hρ hf
+    subst he
+    have hcq := fun fuel => feval_linP (G := G) (P := P) (fuel := fuel) hO hρ c q hq
+    refine ⟨fun hp fuel hfu => ?_, fun fuel w hw => ?_⟩
+    · rw [feval]
+      simp only [feval_bool, hcq]
+      cases hqv : evalLP i q
+      · simp only [evalLP, evalPV, hqv, Bool.false_eq_true, ite_false, dite_false] at hp ⊢
+        exact f1 hp fuel hfu
+      · simp only [evalLP, evalPV, hqv, ite_true, dite_true] at hp ⊢
+        exact t1 hp fuel hfu
+    · rw [feval] at hw
+      simp only [feval_bool, hcq] at hw
+      cases hqv : evalLP i q
+      · simp only [hqv, Bool.false_eq_true, dite_false] at hw
+        simpa [evalLP, evalPV, hqv] using f2 fuel w hw
+      · simp only [hqv, dite_true] at hw
+        simpa [evalLP, evalPV, hqv] using t2 fuel w hw
 termination_by e => sizeOf e
-decreasing_by omega
+decreasing_by all_goals omega
 
 end Outcomes
 
@@ -459,11 +540,11 @@ theorem pht_int {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {vs : List
 
 /-- The outcome of the body of a lambda: where its comparison holds, the value of its linear
 function. -/
-abbrev Out := LP × (Int × Int)
+abbrev Out := LP × PV
 
 /-- The value that the dispatch function answers for the outcome `D` at `i`: that of the body
 where it gives one, and `0` elsewhere. -/
-def outV (D : Out) (i : Int) : Int := if evalLP i D.1 then at_ D.2 i else 0
+def outV (D : Out) (i : Int) : Int := if evalLP i D.1 then evalPV i D.2 else 0
 
 theorem lookups_param {T : List TypeBinding} {vars : List Binding} {x : Id} {i : Int}
     (h : lookup_var vars x = .Ok (.IntV i)) :
@@ -495,7 +576,7 @@ theorem input_differ {O : Oracle} (hO : O.Sound) {R : InputRead} {x1 x2 : Id} {b
     (h2 : outOf (inFun R.funs) [(x2, (1, 0))] b2 = some D2) (vs : List Value)
     (hsol : InputSolution O R vs) :
     ∃ i, evalLP i D1.1 ≠ evalLP i D2.1 ∨
-      (evalLP i D1.1 = true ∧ evalLP i D2.1 = true ∧ at_ D1.2 i ≠ at_ D2.2 i) := by
+      (evalLP i D1.1 = true ∧ evalLP i D2.1 = true ∧ evalPV i D1.2 ≠ evalPV i D2.2) := by
   obtain ⟨_, _, bs, _, hs⟩ := hsol
   obtain ⟨n, hn⟩ := hs _ (by rw [hq]; exact List.mem_singleton_self _)
   simp only [eval, eval_bool, hO.value_eq, InputRead.program] at hn
@@ -533,7 +614,7 @@ theorem input_differ {O : Oracle} (hO : O.Sound) {R : InputRead} {x1 x2 : Id} {b
     refine ⟨i, ?_⟩
     by_cases hp1 : evalLP i D1.1 = true <;> by_cases hp2 : evalLP i D2.1 = true
     · refine .inr ⟨hp1, hp2, fun heq => hne ?_⟩
-      refine ⟨2, .IntV (at_ D1.2 i), .IntV (at_ D2.2 i), ?_⟩
+      refine ⟨2, .IntV (evalPV i D1.2), .IntV (evalPV i D2.2), ?_⟩
       simp [e1a hp1 1 (by decide), e2a hp2 1 (by decide), hO.value_eq, heq]
     · exact .inl (by rw [hp1]; simpa using hp2)
     · exact .inl (by rw [hp2]; simpa using hp1)
@@ -1087,7 +1168,7 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       · exact .inr ⟨gD_y2 _ _ h12, gD_y1 ..⟩
       · exact absurd rfl hab
     have hab' : code s w.2.1.1 ≠ code s w.2.2.1.1 := fun h => hne' (by simp [h])
-    have hdvt : evalLP i D1.1 = true → evalLP i D2.1 = true → at_ D1.2 i ≠ at_ D2.2 i →
+    have hdvt : evalLP i D1.1 = true → evalLP i D2.1 = true → evalPV i D1.2 ≠ evalPV i D2.2 →
         dv = true := by
       intro h1 h2 h3
       simp [hdv, outV, h1, h2, h3]
