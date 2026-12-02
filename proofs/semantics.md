@@ -2137,20 +2137,26 @@ for some fuel. A type parameter stands for the type it is bound to, and for the
 integers if it isn't bound. `PropType`, the type of propositions, has the
 Booleans as values.
 
-A value of a function type is a closure that, on every input of its parameter
-types, evaluates to a value of its result type, for some fuel. Function values
+A value of a function type is a closure whose parameters have exactly the
+parameter types of the function type, and that, on every input of these types,
+evaluates to a value of its result type, for some fuel. The types of the
+parameters matter because the extensional equality of closures compares them on
+the inputs of the types of the first one's parameters: a closure of other
+parameter types would equal a lambda while disagreeing with it on the inputs
+of the function type. Function values
 are total, as the functions of SMT-LIB's models are: Inox's lambdas can get
 stuck when applied, but quantifiers and free variables range over total
 functions only.
 
 Types are checked in an environment, as the predicates of refinements can
 refer to variables. The dependent types bind their parameters in it: a value
-of `(PiType params to)` is a closure that, on every input of the parameters'
-types, evaluates to a value of `to` with the parameters bound to the input,
-and a value of `(SigmaType params to)` is a tuple whose first elements have the
-parameters' types, each with the previous ones bound, and whose last element
-has type `to` with all of them bound. A type that a type parameter is bound to
-is checked in the environment of its binding, without variables.
+of `(PiType params to)` is a closure whose parameters have the types of
+`params` that, on every input of these types, evaluates to a value of `to` with
+the parameters bound to the input, and a value of `(SigmaType params to)` is a
+tuple whose first elements have the parameters' types, each with the previous
+ones bound, and whose last element has type `to` with all of them bound. A
+type that a type parameter is bound to is checked in the environment of its
+binding, without variables.
 
 The quantifiers over values and fuel are in their own functions, so that
 `has-type` itself is computable from them.
@@ -2221,12 +2227,12 @@ The quantifiers over values and fuel are in their own functions, so that
 
 (case has-type (FunctionType from to)
   (match v
-    ((ClosureV params _ _) (and (same-arity params from) (function-has-type P env v from to)))
+    ((ClosureV params _ _) (and (= (param-types params) from) (function-has-type P env v from to)))
     (_ false)))
 
 (case has-type (PiType ps to)
   (match v
-    ((ClosureV params _ _) (and (same-arity params (param-types ps)) (pi-has-type P env v ps to)))
+    ((ClosureV params _ _) (and (= (param-types params) (param-types ps)) (pi-has-type P env v ps to)))
     (_ false)))
 
 (case has-type (SigmaType ps to)
@@ -2341,14 +2347,6 @@ The quantifiers over values and fuel are in their own functions, so that
   (match xs
     ((Nil) (Nil))
     ((Cons (MapEntry k _) rest) (Cons k (map-keys rest)))))
-
-(define (same-arity (ps (List Param)) (ts (List Type))) Bool
-  (match ps
-    ((Nil) (match ts ((Nil) true) (_ false)))
-    ((Cons _ rest)
-      (match ts
-        ((Nil) false)
-        ((Cons _ more) (same-arity rest more))))))
 ```
 
 ### Quantifiers

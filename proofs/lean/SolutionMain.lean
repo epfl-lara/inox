@@ -24,19 +24,21 @@ trusts the facts that the check doesn't cover (`TrustedFacts`): how many, by the
 rules and the tags of their clauses, so that each certificate in the fragment goes through one
 theorem or the other.
 
-With `--input` it also says, for each certificate, how many constraints of its input the theorem
-on the encoders covers (`Inox.Input.covers_encoded`: where they all evaluate to `true`, so do
-their encoded terms), and what the first of the others has that isn't read, and whether the
-theorem on the input itself applies (`Inox.Joined.no_input_solution`: the input has no
-solution, or `Inox.Joined.no_input_solution_of_false`, where a constraint simplifies to one
-that is never `true`, or `Inox.LamInput.no_input_solution_lamNe`, where its only constraint is
-that two lambdas of linear bodies differ), or why not. The link of the input with the query is the
-certificate's lowering witness where it has one (`Inox.Joined.Link.choose`); `--compare` also says
-where the link that matching finds (`Inox.Joined.Link.of`) gives another answer. Where the input
-is lowered to the query but the check doesn't cover every fact, `Inox.Joined.no_input_solution_tr`
-applies, which trusts the facts that it doesn't cover: it says how many, by the kinds of their
-rules. Where the input is read and the certificate is in the fragment but the check doesn't match
-them, `Inox.Trusted.no_input_solution_lowered` applies, which also trusts the lowering.
+With `--input` it also says, for each certificate, how many constraints of its input the theorem on
+the encoders covers (`Inox.Input.covers_encoded`: where they all evaluate to `true`, so do their
+encoded terms), and what the first of the others has that isn't read, and whether the theorem on the
+input itself applies (`Inox.Joined.no_input_solution`: the input has no solution, or
+`Inox.Joined.no_input_solution_of_false`, where a constraint simplifies to one that is never `true`,
+or `Inox.LamInput.no_input_solution_lamNe`, where its only constraint is that two lambdas differ, or
+`Inox.LamInput.no_input_solution_lamApp`, where it is that its variable is a lambda whose
+application has a value that the lambda doesn't give), or why not. The link of the input with the
+query is the certificate's lowering witness where it has one (`Inox.Joined.Link.choose`);
+`--compare` also says where the link that matching finds (`Inox.Joined.Link.of`) gives another
+answer. Where the input is lowered to the query but the check doesn't cover every fact,
+`Inox.Joined.no_input_solution_tr` applies, which trusts the facts that it doesn't cover: it says
+how many, by the kinds of their rules. Where the input is read and the certificate is in the
+fragment but the check doesn't match them, `Inox.Trusted.no_input_solution_lowered` applies, which
+also trusts the lowering.
 
 It is an executable of the verification package, since the last two checks are defined over the
 semantics of Inox: `lake build inox-solution` in `proofs/lean/verification`.
@@ -178,6 +180,8 @@ def joined (certificate : Logos.Sexp) (cr : Option (Checked × TermSteps))
       (true, 0, "the input has no solution: a constraint simplifies to false")
     else if Inox.LamInput.lamNeCheck R r then
       (true, 0, "the input has no solution: its two lambdas don't differ")
+    else if Inox.LamInput.lamAppCheck R then
+      (true, 0, "the input has no solution: its lambda doesn't give the value of its application")
     else if apart && linked then
       (true, n, s!"the input has no solution, trusting {n} of {r.facts.length} facts [{kinds}]")
     else if !apart then

@@ -1600,19 +1600,27 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   read.
   `no_input_solution_lamNe`
   ([`LamInput.lean`](Inox/LamInput.lean)) says that an input whose only
-  constraint is that two lambdas of an integer differ, whose bodies are linear
-  in it (`lin`), has no solution where its query is lowered to the inequality
-  of integer constants of the lambdas and to whether the applications of their
-  dispatch function differ at a point, and the equations of the dispatch
-  function are the same linear functions (`lamNeCheck`): a solution of the
-  input gives a point where the lambdas differ, so a solution of the query in
-  the graph that answers the dispatch function with the bodies of the lambdas,
-  and the functions of failures with `false`, which `no_solution_of_reachedA`
-  excludes. On the corpus, these theorems hold of the 3 certificates of
-  `error-is-infeasible`, the 5 of `lets-and-assumptions-around-partial-terms`,
-  the 5 of `ground-terms-that-evaluate`, the 4 of
-  `arithmetic-over-partial-operands`, the 4 of
-  `selections-of-constructions-with-partial-fields`, the first of
+  constraint is that two lambdas of an integer differ has no solution where
+  their bodies have outcomes (`outOf`): a comparison of linear functions of the
+  parameter where the body has a value, and a piecewise linear function that
+  is that value, through `let`s, conditionals and calls of functions whose
+  bodies are assumptions. Its query is lowered to the inequality of integer
+  constants of the lambdas and to whether the applications of their dispatch
+  function differ at a point, and the equations of the dispatch function have
+  the same outcomes (`lamNeCheck`): a solution of the input gives a point where
+  one lambda has a value and the other doesn't, or both have different ones,
+  so a solution of the query in the graph that answers the dispatch function
+  with the values of the bodies, and the functions of failures with whether
+  they fail, which `no_solution_of_reachedA` excludes.
+  `no_input_solution_lamApp` says that an input whose only constraint is that
+  its variable is a lambda whose application to an integer has a value has no
+  solution where the outcome of the body at that integer is a failure or
+  another value (`lamAppCheck`): the variable equals the lambda on the
+  integers, as its parameters are integers. On the corpus, these theorems hold
+  of the 3 certificates of `error-is-infeasible`, the 5 of
+  `lets-and-assumptions-around-partial-terms`, the 5 of
+  `ground-terms-that-evaluate`, the 4 of `arithmetic-over-partial-operands`,
+  the 4 of `selections-of-constructions-with-partial-fields`, the first of
   `real-division-by-zero-is-infeasible` and the 3 of
   `constructions-under-invariants`, that of
   `bitvector-division-by-zero-is-total`, the first of
@@ -1620,15 +1628,15 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   `unification`, the 2 of
   `cache-tree-inside-and-outside-of-a-quantifier-domain`, the 5 of
   `quantifiers-in-connectives-over-partial-bodies`, that of `size-negative`,
-  the first of `none-comparisons-with-constructors-without-functions`, the 2nd,
-  3rd, 4th and 6th of `lambdas-with-partial-bodies-extensional`, the 4 of
+  the first of `none-comparisons-with-constructors-without-functions`, the 6 of
+  `lambdas-with-partial-bodies-extensional`, the 4 of
   `functions-in-sets-and-fields-extensional`, that of `dependent-not-lucky`,
   that of `refined-result-of-a-curried-function` and the regression
   certificates of `LambdaPointers-Issue115`, `FunctionMatchers`,
   `SchedulerMulti`, the second of `Lambdas3` and the third of `STLCTerms`, and
   the first 2 of `propositional-bound-quantifier`, the 3 unsatisfiable ones of
   `cache-inductive-adt-inside-and-outside-of-a-quantifier-domain`, and that of
-  `in-recursive-function-3`, 59 in all, as `inox-solution --input` says.
+  `in-recursive-function-3`, 61 in all, as `inox-solution --input` says.
   The encoders aren't in this theorem yet.
 - **The link between the proof and the script.** The checker checks that each
   assumption of the proof is the text of an assert of the script, up to how
