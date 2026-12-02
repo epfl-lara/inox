@@ -163,10 +163,13 @@ jobs:
       with:
         path: proofs/lean/verification/.lake/packages
         key: lake-packages-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/lean/verification/lean-toolchain') }}-${{ hashFiles('proofs/lean/verification/lake-manifest.json') }}
+    # with that of the semantics, a path dependency, which Lake builds in its own directory
     - name: Restore main's Lake build
       uses: actions/cache/restore@v6
       with:
-        path: proofs/lean/verification/.lake/build
+        path: |
+          proofs/lean/verification/.lake/build
+          proofs/semantics/.lake/build
         key: lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/lean/verification/lean-toolchain') }}-${{ hashFiles('proofs/lean/verification/lake-manifest.json') }}-${{ github.sha }}
         restore-keys: lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/lean/verification/lean-toolchain') }}-${{ hashFiles('proofs/lean/verification/lake-manifest.json') }}-
     - name: Download the build of the reused pull request build
@@ -178,7 +181,7 @@ jobs:
       env:
         NODE_OPTIONS: --no-deprecation
       with:
-        name: lean-build-proofs
+        name: lean-build-proofs-semantics
         run-id: ${{ steps.previous.outputs.run-id }}
         github-token: ${{ github.token }}
         path: ${{ runner.temp }}/reused-build
@@ -186,8 +189,8 @@ jobs:
       id: reuse
       if: steps.reused-build.outcome == 'success'
       run: |
-        rm -rf proofs/lean/verification/.lake/build
-        tar -xf "$RUNNER_TEMP/reused-build/build.tar" -C proofs/lean/verification/.lake
+        rm -rf proofs/lean/verification/.lake/build proofs/semantics/.lake/build
+        tar -xf "$RUNNER_TEMP/reused-build/build.tar" -C proofs
         echo "ok=true" >> "$GITHUB_OUTPUT"
         url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$REUSED_RUN"
         echo "Reused the passing pull request build $url, which checked the same Git tree."
@@ -220,19 +223,22 @@ jobs:
       if: github.event_name == 'push'
       uses: actions/cache/save@v6
       with:
-        path: proofs/lean/verification/.lake/build
+        path: |
+          proofs/lean/verification/.lake/build
+          proofs/semantics/.lake/build
         key: lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/lean/verification/lean-toolchain') }}-${{ hashFiles('proofs/lean/verification/lake-manifest.json') }}-${{ github.sha }}
     # Read by the push to main that can reuse this build.
     - name: Archive the build for main
       if: github.event_name == 'pull_request' && github.base_ref == 'main'
       run: |
         mkdir -p "$RUNNER_TEMP/lean-build"
-        tar -cf "$RUNNER_TEMP/lean-build/build.tar" -C proofs/lean/verification/.lake build
+        tar -cf "$RUNNER_TEMP/lean-build/build.tar" -C proofs lean/verification/.lake/build \
+          semantics/.lake/build
     - name: Upload the build for main
       if: github.event_name == 'pull_request' && github.base_ref == 'main'
       uses: actions/upload-artifact@v7
       with:
-        name: lean-build-proofs
+        name: lean-build-proofs-semantics
         path: ${{ runner.temp }}/lean-build/build.tar
         retention-days: 30
     - name: Record the tree that the pull request passed with
