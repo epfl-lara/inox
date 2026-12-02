@@ -112,6 +112,9 @@ def reachesW (w : SmtTerm → SmtTerm) (K : List (SmtTerm × Bool)) (c : SmtTerm
   | _, .set_minus x y => reachesW w K c true x || reachesW w K c true y
   | _, .set_member x y => reachesW w K c true x || reachesW w K c true y
   | _, .set_subset x y => reachesW w K c true x || reachesW w K c true y
+  | _, .select x y => reachesW w K c true x || reachesW w K c true y
+  | _, .store x y z =>
+    reachesW w K c true x || reachesW w K c true y || reachesW w K c true z
   | _, _ => false
 
 /-- `reachesW` with the terms as they are. -/
@@ -445,6 +448,31 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
     rcases hr with hr | hr
     · exact ihs env _ hE (eval_set_ok hs') M hw hc hV N w hN hT K hK c hr
     · exact ihu env _ hE (eval_set_ok hu') M hw hc hV N w hN hT K hK c hr
+  | mapApply _ _ ihm ihk =>
+    intro env v hE he M hw hc hV N w hN hT K hK c hr
+    rw [feval] at he
+    ok_split he
+    rename_i mv hm
+    ok_split he
+    rename_i x hx
+    simp only [tr, reachesW, Bool.or_eq_true] at hr
+    rcases hr with hr | hr
+    · exact ihm env _ hE hm M hw hc hV N w hN hT K hK c hr
+    · exact ihk env _ hE hx M hw hc hV N w hN hT K hK c hr
+  | mapUpdated _ _ _ ihm ihk ihw =>
+    intro env v hE he M hw hc hV N w hN hT K hK c hr
+    rw [feval] at he
+    ok_split he
+    rename_i mv hm
+    ok_split he
+    rename_i x hx
+    ok_split he
+    rename_i y hy
+    simp only [tr, reachesW, Bool.or_eq_true] at hr
+    rcases hr with (hr | hr) | hr
+    · exact ihm env _ hE hm M hw hc hV N w hN hT K hK c hr
+    · exact ihk env _ hE hx M hw hc hV N w hN hT K hK c hr
+    · exact ihw env _ hE hy M hw hc hV N w hN hT K hK c hr
   | @invoke s args hs hl hargs ih =>
     intro env v hE he M hw hc hV N w hN hT K hK c hr
     rw [feval] at he
@@ -567,8 +595,10 @@ def assumesW (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm 
   | .LessEquals a b | .GreaterEquals a b | .BVAnd a b | .BVOr a b | .BVXor a b
   | .BVShiftLeft a b | .BVAShiftRight a b | .BVLShiftRight a b | .SetAdd a b
   | .ElementOfSet a b | .SubsetOf a b | .SetUnion a b | .SetIntersection a b
-  | .SetDifference a b =>
+  | .SetDifference a b | .MapApply a b =>
     assumesW D S Γ w K φ a || assumesW D S Γ w K φ b
+  | .MapUpdated a b c =>
+    assumesW D S Γ w K φ a || assumesW D S Γ w K φ b || assumesW D S Γ w K φ c
   | .FiniteSet es _ => assumesAny D S Γ w K φ es
   | .Division a b | .Remainder a b | .Modulo a b =>
     (!isBv D S Γ a && !isReal D S Γ a &&
@@ -895,6 +925,31 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     rcases hr with hr | hr
     · exact ihs env _ hE (eval_set_ok hs') M hw hc hV N w hN hT K hK φ hr
     · exact ihu env _ hE (eval_set_ok hu') M hw hc hV N w hN hT K hK φ hr
+  | mapApply _ _ ihm ihk =>
+    intro env v hE he M hw hc hV N w hN hT K hK φ hr
+    rw [feval] at he
+    ok_split he
+    rename_i mv hm
+    ok_split he
+    rename_i x hx
+    simp only [assumesW, Bool.or_eq_true] at hr
+    rcases hr with hr | hr
+    · exact ihm env _ hE hm M hw hc hV N w hN hT K hK φ hr
+    · exact ihk env _ hE hx M hw hc hV N w hN hT K hK φ hr
+  | mapUpdated _ _ _ ihm ihk ihw =>
+    intro env v hE he M hw hc hV N w hN hT K hK φ hr
+    rw [feval] at he
+    ok_split he
+    rename_i mv hm
+    ok_split he
+    rename_i x hx
+    ok_split he
+    rename_i y hy
+    simp only [assumesW, Bool.or_eq_true] at hr
+    rcases hr with (hr | hr) | hr
+    · exact ihm env _ hE hm M hw hc hV N w hN hT K hK φ hr
+    · exact ihk env _ hE hx M hw hc hV N w hN hT K hK φ hr
+    · exact ihw env _ hE hy M hw hc hV N w hN hT K hK φ hr
   | @invoke s args hs hl hargs ih =>
     intro env v hE he M hw hc hV N w hN hT K hK φ hr
     rw [feval] at he

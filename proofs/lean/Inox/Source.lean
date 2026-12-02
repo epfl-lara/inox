@@ -49,6 +49,7 @@ def tyOf : SmtType → Ty
   | .BitVec n => .BVType false n
   | .Real => .RealType
   | .Set T => .SetType (tyOf T)
+  | .Map A B => .MapType (tyOf A) (tyOf B)
   | _ => .UnitType
 
 /-- The name that the constructor of index `i` of the datatype `s` is read with. Logos has no
@@ -151,6 +152,8 @@ def backG (gl : List native_String) : SmtTerm → Expr
   | .set_minus a b => .SetDifference (backG gl a) (backG gl b)
   | .set_member a s => .ElementOfSet (backG gl a) (backG gl s)
   | .set_subset a b => .SubsetOf (backG gl a) (backG gl b)
+  | .select m k => .MapApply (backG gl m) (backG gl k)
+  | .store m k w => .MapUpdated (backG gl m) (backG gl k) (backG gl w)
   | .DtCons s _ i => .ADT (ctorName s i) [] []
   | .Apply (.DtTester s _ i) a => .IsConstructor (backG gl a) (ctorName s i)
   | .Apply (.DtSel s _ i j) a => .ADTSelector (backG gl a) (fieldName s i j)
@@ -202,7 +205,8 @@ def consts : SmtTerm → List (native_String × SmtType)
   | .qdiv a b | .bvsdiv a b | .bvsrem a b | .bvsmod a b | .bvslt a b | .bvsgt a b | .bvsle a b
   | .bvsge a b | .bvand a b | .bvor a b | .bvxor a b | .bvshl a b | .bvashr a b
   | .bvlshr a b | .set_union a b | .set_inter a b | .set_minus a b | .set_member a b
-  | .set_subset a b => consts a ++ consts b
+  | .set_subset a b | .select a b => consts a ++ consts b
+  | .store a b c => consts a ++ consts b ++ consts c
   | .Apply (.UConst _ _) a => consts a
   | .Apply f a => consts f ++ consts a
   | _ => []
@@ -219,7 +223,8 @@ def heads : SmtTerm → List (native_String × SmtType)
   | .qdiv a b | .bvsdiv a b | .bvsrem a b | .bvsmod a b | .bvslt a b | .bvsgt a b | .bvsle a b
   | .bvsge a b | .bvand a b | .bvor a b | .bvxor a b | .bvshl a b | .bvashr a b
   | .bvlshr a b | .set_union a b | .set_inter a b | .set_minus a b | .set_member a b
-  | .set_subset a b => heads a ++ heads b
+  | .set_subset a b | .select a b => heads a ++ heads b
+  | .store a b c => heads a ++ heads b ++ heads c
   | .Apply (.UConst s T) a => (s, T) :: heads a
   | .Apply f a => heads f ++ heads a
   | _ => []
@@ -235,6 +240,7 @@ inductive K where
   | bv (s : Bool) (w : Int)
   | data (s : Id)
   | set (k : K)
+  | map (a b : K)
   deriving DecidableEq
 
 /-- The type of a kind. -/
@@ -245,6 +251,7 @@ def K.ty : K → Ty
   | .bv s w => .BVType s w
   | .data s => .ADTType s []
   | .set k => .SetType k.ty
+  | .map a b => .MapType a.ty b.ty
 
 /-- The kind of a type of the fragment. -/
 def kind (D : List Data) : Ty → Option K
@@ -254,6 +261,10 @@ def kind (D : List Data) : Ty → Option K
   | .BVType s w => if 0 < w then some (.bv s w) else none
   | .ADTType s [] => if (findData D s).isSome then some (.data s) else none
   | .SetType A => (kind D A).map .set
+  | .MapType A B =>
+    match kind D A, kind D B with
+    | some a, some b => if infSort (trT D A) then some (.map a b) else none
+    | _, _ => none
   | _ => none
 
 theorem kind_spec' {D : List Data} : ∀ (T : Ty) (k : K), kind D T = some k → T = k.ty
@@ -274,9 +285,18 @@ theorem kind_spec' {D : List Data} : ∀ (T : Ty) (k : K), kind D T = some k →
     simp only [kind, Option.map_eq_some_iff] at h
     obtain ⟨k', hk, rfl⟩ := h
     simp only [K.ty, ← kind_spec' A k' hk]
+  | .MapType A B, k, h => by
+    simp only [kind] at h
+    split at h
+    · rename_i a b ha hb
+      split at h
+      · simp only [Option.some.injEq] at h; subst h
+        simp only [K.ty, ← kind_spec' A a ha, ← kind_spec' B b hb]
+      · cases h
+    · cases h
   | .ADTType _ (_ :: _), _, h | .UnitType, _, h | .CharType, _, h | .StringType, _, h
   | .FPType _ _, _, h | .RoundingModeType, _, h | .TypeParameter _, _, h | .TupleType _, _, h
-  | .BagType _, _, h | .MapType _ _, _, h | .FunctionType _ _, _, h
+  | .BagType _, _, h | .FunctionType _ _, _, h
   | .RefinementType _ _ _, _, h | .PropType, _, h | .PiType _ _, _, h
   | .SigmaType _ _, _, h => by simp [kind] at h
 
@@ -300,9 +320,19 @@ theorem fragTy_of_kind' {D : List Data} : ∀ T : Ty, (kind D T).isSome = true �
   | .SetType A, h => by
     simp only [kind, Option.isSome_map] at h
     exact fragTy_of_kind' A h
+  | .MapType A B, h => by
+    simp only [kind] at h
+    split at h
+    · rename_i a b ha hb
+      split at h
+      · rename_i hinf
+        exact ⟨fragTy_of_kind' A (by rw [ha]; rfl), fragTy_of_kind' B (by rw [hb]; rfl),
+          infSort_finite hinf⟩
+      · cases h
+    · cases h
   | .ADTType _ (_ :: _), h | .UnitType, h | .CharType, h | .StringType, h
   | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .TupleType _, h
-  | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h
+  | .BagType _, h | .FunctionType _ _, h
   | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h
   | .SigmaType _ _, h => by simp [kind] at h
 
@@ -428,6 +458,14 @@ def infer (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Optio
     match infer D S Γ s, infer D S Γ u with
     | some (.set k), some (.set k') => if k = k' then some (.set k) else none
     | _, _ => none
+  | .MapApply m k =>
+    match infer D S Γ m, infer D S Γ k with
+    | some (.map a b), some a' => if a = a' then some b else none
+    | _, _ => none
+  | .MapUpdated m k w =>
+    match infer D S Γ m, infer D S Γ k, infer D S Γ w with
+    | some (.map a b), some a', some b' => if a = a' ∧ b = b' then some (.map a b) else none
+    | _, _, _ => none
   | _ => none
 
 /-- The expressions `es` are Booleans. -/
@@ -665,6 +703,29 @@ theorem infer_sound (hD : DataOk D) (S : List Sig) (Γ : List (Id × Ty)) :
         subst hk
         simp only [Option.some.injEq] at h; subst h
         exact .setAdd (infer_sound hD S Γ s (.set k1) hs) (infer_sound hD S Γ a k1 ha)
+      · cases h
+    · cases h
+  | .MapApply m x, k, h => by
+    simp only [infer] at h
+    split at h
+    · rename_i a b a' hm hx
+      split at h
+      · rename_i hab
+        subst hab
+        simp only [Option.some.injEq] at h; subst h
+        exact .mapApply (infer_sound hD S Γ m (.map a b) hm) (infer_sound hD S Γ x a hx)
+      · cases h
+    · cases h
+  | .MapUpdated m x w, k, h => by
+    simp only [infer] at h
+    split at h
+    · rename_i a b a' b' hm hx hw
+      split at h
+      · rename_i hab
+        obtain ⟨rfl, rfl⟩ := hab
+        simp only [Option.some.injEq] at h; subst h
+        exact .mapUpdated (infer_sound hD S Γ m (.map a b) hm) (infer_sound hD S Γ x a hx)
+          (infer_sound hD S Γ w b hw)
       · cases h
     · cases h
   | .ElementOfSet a s, k, h => by
@@ -974,7 +1035,7 @@ theorem infer_sound (hD : DataOk D) (S : List Sig) (Γ : List (Id × Ty)) :
   | .FPIsNormal _, k, h | .FPIsSubnormal _, k, h | .Tuple _, k, h | .TupleSelect _ _, k, h
   | .FiniteBag _ _, k, h | .BagAdd _ _, k, h | .MultiplicityInBag _ _, k, h
   | .BagIntersection _ _, k, h | .BagUnion _ _, k, h | .BagDifference _ _, k, h
-  | .FiniteMap _ _ _ _, k, h | .MapApply _ _, k, h | .MapUpdated _ _ _, k, h
+  | .FiniteMap _ _ _ _, k, h
   | .MapMerge _ _ _, k, h => by
     simp [infer] at h
 
@@ -1093,6 +1154,8 @@ theorem HasTy.frag {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h 
   | setUnion _ _ iha ihb => exact .setUnion iha ihb
   | setInter _ _ iha ihb => exact .setInter iha ihb
   | setDiff _ _ iha ihb => exact .setDiff iha ihb
+  | mapApply _ _ ihm ihk => exact .mapApply ihm ihk
+  | mapUpdated _ _ _ ihm ihk ihw => exact .mapUpdated ihm ihk ihw
 
 /-! ## The datatypes of a certificate -/
 
@@ -1137,7 +1200,8 @@ def typesOf : SmtTerm → List SmtType
   | .bvuge a b | .qdiv a b | .bvsdiv a b | .bvsrem a b | .bvsmod a b | .bvslt a b | .bvsgt a b
   | .bvsle a b | .bvsge a b | .bvand a b | .bvor a b | .bvxor a b | .bvshl a b | .bvashr a b
   | .bvlshr a b | .set_union a b | .set_inter a b | .set_minus a b | .set_member a b
-  | .set_subset a b => typesOf a ++ typesOf b
+  | .set_subset a b | .select a b => typesOf a ++ typesOf b
+  | .store a b c => typesOf a ++ typesOf b ++ typesOf c
   | _ => []
 
 /-- The fields of a constructor of the datatype `s`, of index `i`, from the field of index `j`
