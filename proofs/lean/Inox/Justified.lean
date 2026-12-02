@@ -420,12 +420,13 @@ them. -/
 theorem inputTrusted_of_justified (hty : LogosTyping) {O : Oracle} {R : Joined.InputRead}
     {r : TermSteps} {L0 : Joined.Link}
     (hcx : ∀ L, Joined.linkCheckAt R r L = true → ∀ bs M,
-      Agrees (Joined.appGraph O R L Joined.codes) O (Joined.linkProgram R r L0) (dataOf r)
-        (sigsR r) (varsOf (sigsR r) r.query) (Env.Env [] bs) M → CxOk r M)
-    (h : ∀ L, Joined.linkCheckAt R r L = true → TrustedFacts (Joined.appGraph O R L Joined.codes) O
-      (Joined.linkProgram R r L0) (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) r
-      (justCovered r (reachedCoveredT r (L0.refinements R) (Joined.resultRefsOf R r L0) true
-        (Joined.appRefsOf R r L0)))) :
+      Agrees (Joined.appGraph O R L (Joined.codes O R.program)) O (Joined.linkProgram R r L0)
+        (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) (Env.Env [] bs) M → CxOk r M)
+    (h : ∀ L, Joined.linkCheckAt R r L = true →
+      TrustedFacts (Joined.appGraph O R L (Joined.codes O R.program)) O
+        (Joined.linkProgram R r L0) (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) r
+        (justCovered r (reachedCoveredT r (L0.refinements R) (Joined.resultRefsOf R r L0) true
+          (Joined.appRefsOf R r L0)))) :
     Joined.InputTrusted O R r L0 :=
   fun L hL => trustedFacts_of_justified hty (hcx L hL) (h L hL)
 
