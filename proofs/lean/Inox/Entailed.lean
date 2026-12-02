@@ -20,18 +20,23 @@ open Smtm
 open Inox.Fresh
 open Inox.Extend
 
-/-- The literals that a term with the value `b` makes known, and, for an equality, those of one
-side when the other side reduces to a Boolean under the literals `K`. -/
+/-- The literals that the equalities among the conjuncts of a term that holds make known: those
+of one side when the other side reduces to a Boolean under the literals `K`. -/
+def eqSides (K : List (SmtTerm × Bool)) : SmtTerm → List (SmtTerm × Bool)
+  | .eq x y =>
+    (match red K y with
+      | .Boolean v => lits x v
+      | _ => []) ++
+    (match red K x with
+      | .Boolean v => lits y v
+      | _ => [])
+  | .and x y => eqSides K x ++ eqSides K y
+  | _ => []
+
+/-- The literals that a term with the value `b` makes known, and, where it holds, those of its
+equalities (`eqSides`). -/
 def eqLits (K : List (SmtTerm × Bool)) (t : SmtTerm) (b : Bool) : List (SmtTerm × Bool) :=
-  lits t b ++ match t, b with
-    | .eq x y, true =>
-      (match red K y with
-        | .Boolean v => lits x v
-        | _ => []) ++
-      (match red K x with
-        | .Boolean v => lits y v
-        | _ => [])
-    | _, _ => []
+  lits t b ++ if b then eqSides K t else []
 
 /-- The literals that the clause `t`, which holds, makes known under the literals `K`: those of
 the conclusion of an implication whose premise reduces to `true`, of the premise of one whose
@@ -42,10 +47,13 @@ def clauseLits (K : List (SmtTerm × Bool)) : SmtTerm → List (SmtTerm × Bool)
       (if red K q = .Boolean false then lits a false else [])
   | t => eqLits K t true ++ eqLits K (red K t) true
 
-/-- The literals `K`, with those that the clauses `C` make known, `n` times over. -/
+/-- The literals `K`, with those that the clauses `C` make known, until a round makes none
+known that `K` doesn't have, for at most `n` rounds. -/
 def propagate (C : List SmtTerm) : Nat → List (SmtTerm × Bool) → List (SmtTerm × Bool)
   | 0, K => K
-  | n + 1, K => propagate C n (withUnits (C.flatMap (clauseLits K) ++ K))
+  | n + 1, K =>
+    let new := ((withUnits (C.flatMap (clauseLits K) ++ K)).filter fun p => !K.contains p).eraseDups
+    if new.isEmpty then K else propagate C n (new ++ K)
 
 /-- The Boolean constants that are premises of implications in `t`. -/
 def premises : SmtTerm → List SmtTerm
@@ -71,21 +79,21 @@ def boolConsts : SmtTerm → List SmtTerm
 literals `K` have their values, whatever the values of the Boolean terms `as`: under each of
 their assignments, with the literals that the clauses then make known, `verify` accepts `φ` or a
 clause reduces to `false`. -/
-def entails (eqs : List Equation) (C : List SmtTerm) (n : Nat) (φ : SmtTerm) :
+def entails (eqs : List Equation) (C : List SmtTerm) (φ : SmtTerm) :
     List SmtTerm → List (SmtTerm × Bool) → Bool
   | [], K =>
-    let K' := propagate C n K
+    let K' := propagate C (C.length + 1) K
     verify eqs K' φ || C.any fun c => decide (red K' c = .Boolean false)
   | a :: as, K =>
     decide (__smtx_typeof a = .Bool) &&
-      entails eqs C n φ as ((a, true) :: K) && entails eqs C n φ as ((a, false) :: K)
+      entails eqs C φ as ((a, true) :: K) && entails eqs C φ as ((a, false) :: K)
 
 /-- `entails` without splitting or by splitting on one of the Boolean constants that are
 premises of implications in the clauses or constants of `φ`. -/
 def entailsSplit (eqs : List Equation) (C : List SmtTerm) (K : List (SmtTerm × Bool))
     (φ : SmtTerm) : Bool :=
-  entails eqs C 8 φ [] K ||
-    ((C.flatMap premises ++ boolConsts φ).eraseDups.any fun a => entails eqs C 8 φ [a] K)
+  entails eqs C φ [] K ||
+    ((C.flatMap premises ++ boolConsts φ).eraseDups.any fun a => entails eqs C φ [a] K)
 
 /-- The fact `φ` follows from the clauses `C`, in the models of the defining equations `eqs`
 where the literals `K` have their values, without splitting or by splitting on one of the Boolean
@@ -128,11 +136,10 @@ theorem eval_eq_symm {M : SmtModel} {x y : SmtTerm}
     · next _ _ _ h2 => cases h2
     · simp [native_veq, h]
 
-theorem kSound_eqLits (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
-    {K : List (SmtTerm × Bool)} (hK : KSound M K) {t : SmtTerm} {b : Bool}
-    (h : __smtx_model_eval M t = SmtValue.Boolean b) : KSound M (eqLits K t b) := by
-  unfold eqLits
-  refine kSound_append (lits_sound t b h) ?_
+theorem kSound_eqSides (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) (t : SmtTerm)
+    (h : __smtx_model_eval M t = SmtValue.Boolean true) : KSound M (eqSides K t) := by
+  rw [eqSides.eq_def]
   split
   · next x y =>
     refine kSound_append ?_ ?_
@@ -148,7 +155,20 @@ theorem kSound_eqLits (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
           rw [← eval_red hty hwf hK x, hv]; rfl
         exact lits_sound y v (eval_eq_bool (eval_eq_symm h ⟨v, hx⟩) hx)
       · intro p hp; cases hp
+  · next x y =>
+    simp only [__smtx_model_eval] at h
+    have hb := and_eq_true' h
+    exact kSound_append (kSound_eqSides hty hwf hK x hb.1) (kSound_eqSides hty hwf hK y hb.2)
   · intro p hp; cases hp
+
+theorem kSound_eqLits (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) {t : SmtTerm} {b : Bool}
+    (h : __smtx_model_eval M t = SmtValue.Boolean b) : KSound M (eqLits K t b) := by
+  unfold eqLits
+  refine kSound_append (lits_sound t b h) ?_
+  cases b
+  · intro p hp; cases hp
+  · exact kSound_eqSides hty hwf hK t h
 
 theorem imp_true {x y : SmtValue} (h : __smtx_model_eval_imp x y = SmtValue.Boolean true) :
     x = SmtValue.Boolean false ∨ y = SmtValue.Boolean true := by
@@ -195,20 +215,25 @@ theorem kSound_propagate (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {
     ∀ (n : Nat) {K : List (SmtTerm × Bool)}, KSound M K → KSound M (propagate C n K)
   | 0, _, hK => hK
   | n + 1, K, hK => by
-    refine kSound_propagate hty hwf hC n (kSound_withUnits hty hwf (kSound_append ?_ hK))
-    intro p hp
-    obtain ⟨c, hc, hp⟩ := List.mem_flatMap.mp hp
-    exact kSound_clauseLits hty hwf hK (hC c hc) p hp
+    have hU := kSound_withUnits hty hwf (kSound_append (K := C.flatMap (clauseLits K))
+      (fun p hp => by
+        obtain ⟨c, hc, hp⟩ := List.mem_flatMap.mp hp
+        exact kSound_clauseLits hty hwf hK (hC c hc) p hp) hK)
+    simp only [propagate]
+    split
+    · exact hK
+    · refine kSound_propagate hty hwf hC n (kSound_append (fun p hp => ?_) hK)
+      exact hU p (List.mem_of_mem_filter (List.mem_eraseDups.mp hp))
 
 /-- What `entails` accepts holds. -/
 theorem entails_sound (hty : LogosTyping) {eqs : List Equation} {M : SmtModel} (hM : Good eqs M)
     (hwf : model_wf M) {C : List SmtTerm}
-    (hC : ∀ c ∈ C, __smtx_model_eval M c = SmtValue.Boolean true) {n : Nat} {φ : SmtTerm} :
-    ∀ (as : List SmtTerm) {K : List (SmtTerm × Bool)}, KSound M K → entails eqs C n φ as K = true →
+    (hC : ∀ c ∈ C, __smtx_model_eval M c = SmtValue.Boolean true) {φ : SmtTerm} :
+    ∀ (as : List SmtTerm) {K : List (SmtTerm × Bool)}, KSound M K → entails eqs C φ as K = true →
       __smtx_model_eval M φ = SmtValue.Boolean true
   | [], K, hK, h => by
     simp only [entails, Bool.or_eq_true, List.any_eq_true, decide_eq_true_eq] at h
-    have hK' := kSound_propagate hty hwf hC n hK
+    have hK' := kSound_propagate hty hwf hC (C.length + 1) hK
     rcases h with h | ⟨c, hc, hr⟩
     · exact verify_sound hty hM hwf φ hK' h
     · have := eval_red hty hwf hK' c

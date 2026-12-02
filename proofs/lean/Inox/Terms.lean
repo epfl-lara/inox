@@ -1740,6 +1740,7 @@ def lits (t : SmtTerm) (b : Bool) : List (SmtTerm × Bool) :=
     | .not x, b => lits x (!b)
     | .ite c x y, b =>
       if c = .Boolean true then lits x b else if c = .Boolean false then lits y b else []
+    | .imp a q, b => if a = .Boolean true then lits q b else []
     | .lt x y, b => [(.geq x y, !b)]
     | .geq x y, b => [(.lt x y, !b)]
     | .leq x y, b => [(.gt x y, !b)]

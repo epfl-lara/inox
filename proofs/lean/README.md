@@ -994,7 +994,10 @@ only. It does, and `reachedCheck` decides it:
   of the steps and the facts accepted otherwise (`entailedBy` of
   [`Inox/Entailed.lean`](Inox/Entailed.lean)): under each value of a Boolean
   that is the premise of an implication, the literals that the clauses make
-  known make the fact true or a clause false. A guarded definition of a
+  known make the fact true or a clause false. The clauses make literals known
+  until a round makes none known that it didn't, an equality among the
+  conjuncts of a clause gives one side the value of the other, and `(=> true
+  q)` makes known what `q` does. A guarded definition of a
   Boolean is true where its guard is false (`Step.Only`), which the facts may
   use too (`guardedTrue`), which is the constant itself where its value is
   `true`, and so may the disjunction of the testers of the
@@ -1567,7 +1570,11 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   a skolem; a call of a function without type arguments is lowered as its
   body is. The `let`s of propositions of a constraint are lowered this way
   where they hold, as conjuncts, or as equal to a conjunct (`letsCheck`,
-  `lets_sound`). A parameter
+  `lets_sound`). The link holds whatever integers it gives such skolems, so
+  that the base clauses hold at any value of one of them (`SkolemsFree`); the
+  instance at a skolem that follows from the base clauses then holds only if
+  its quantifier does (`cxCheck`, `cxOk_of_free`), and so do the facts that
+  follow where it does (`justCovered`, `no_input_solution_cx`). A parameter
   of a datatype of the input is the value that the value of the query is
   lowered from (`upV`), which Inox gives the type of the parameter where Logos
   gives the value its type, as the fields of the datatype of Logos are of the
@@ -1610,7 +1617,7 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   fragment but the check doesn't match them (`LowerTrusted`): a solution of the
   input gives one of the query, in a graph of the functions that no equation
   defines, in which the facts that the check doesn't cover hold. On the corpus
-  these two cover 5 more certificates, 68 of 72 in all; of the others, 2 have
+  these two cover 3 more certificates, 68 of 72 in all; of the others, 2 have
   functions of `Unit`, which are outside the fragment, and Logos doesn't read
   the proofs of the 2 of `domain-map-with-refined-values`, which have constant
   arrays.
@@ -1650,10 +1657,10 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   that of `refined-result-of-a-curried-function` and the regression
   certificates of `LambdaPointers-Issue115`, `FunctionMatchers`,
   `SchedulerMulti`, the second of `Lambdas3` and the third of `STLCTerms`, and
-  the first 2 of `propositional-bound-quantifier`, the 3 unsatisfiable ones of
+  the 3 of `propositional-bound-quantifier`, the 3 unsatisfiable ones of
   `cache-inductive-adt-inside-and-outside-of-a-quantifier-domain`, that of
   `in-recursive-function-3`, that of `element-in-mask` and that of
-  `sets-with-empty-base-type-are-empty`, 64 in all, as
+  `sets-with-empty-base-type-are-empty`, 65 in all, as
   `inox-solution --input` says.
   The encoders aren't in this theorem yet.
 - **The link between the proof and the script.** The checker checks that each
