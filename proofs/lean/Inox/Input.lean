@@ -1132,6 +1132,8 @@ def readSortTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
       pure (.RefinementType y (← readSortTy c B n base) (← readPure 100 p))
     | .expr [.atom "Array", k, v] => do
       pure (.MapType (← readSortTy c B n k) (← readSortTy c B n v))
+    | .expr [.atom "Set", a] => do pure (.SetType (← readSortTy c B n a))
+    | .expr (.atom "Tuple" :: xs) => do pure (.TupleType (← xs.mapM (readSortTy c B n)))
     | .expr (.atom "->" :: xs) => do
       let Ts ← xs.mapM (readSortTy c B n)
       match Ts.reverse with
