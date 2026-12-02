@@ -5779,6 +5779,17 @@ theorem codes_single : ∀ j B, codes j = some B → ∀ v u, B v → B u → v 
 theorem codes_code (v : Value) : ∃ B, codes (Inox.Countable.valueCode v) = some B ∧ B v :=
   ⟨_, codes_eq v, rfl⟩
 
+/-- The applications of the members of the class of a code to the same arguments have the same
+results. -/
+theorem det_codes {O : Oracle} (hO : O.Sound) {P : Program} {j : Int} {B : Value → Prop}
+    {w : Value} (hj : codes j = some B) (hbj : B w) {xs : List Value} {n : Int} {r : Value}
+    (ha : apply O P n w xs = .Ok r) :
+    ∀ w0 n0 r0, B w0 → apply O P n0 w0 xs = .Ok r0 → r0 = r := by
+  intro w0 n0 r0 h h0
+  cases codes_single j B hj w0 w h hbj
+  rw [← Inox.FMono.fapply_none hO] at ha h0
+  exact Inox.FMono.fapply_ok_unique h0 ha
+
 /-! ## Applications of function values over datatypes -/
 
 theorem ofTy_field {R : InputRead} {S : List Id} {A : Id → List Ty} {k : LK} {v : Value}
@@ -5907,30 +5918,116 @@ theorem vr_unique_prim {K : Id → Option Id} {C : Codes} {cs : List Constructor
   | tuple _ => simp [IsPrim] at hp
   | code _ _ => exact absurd (ofTy_prim_nfn hv hp) (by simp [ofTy_closure_fn hu])
 
+/-- A value without function values in it: a primitive value, or a construction of such
+values. -/
+inductive CloFree : Value → Prop where
+  | prim {v : Value} (h : IsPrim v = true) : CloFree v
+  | adt {c : Id} {tps : List Ty} {vs : List Value} (h : ∀ x ∈ vs, CloFree x) :
+      CloFree (.ADTV c tps vs)
+
+theorem cloFree_adt {c : Id} {tps : List Ty} {vs : List Value}
+    (h : CloFree (.ADTV c tps vs)) : ∀ x ∈ vs, CloFree x := by
+  cases h with
+  | prim hp => simp [IsPrim] at hp
+  | adt h => exact h
+
+theorem not_cloFree_closure {ps : List Param} {b : Expr} {e : Env} :
+    ¬ CloFree (.ClosureV ps b e) := fun h => by
+  cases h with
+  | prim hp => simp [IsPrim] at hp
+
+/-- The results of the applications of the members of a class of one function value to the same
+arguments are the same. -/
+theorem det_single {O : Oracle} (hO : O.Sound) {P : Program} {w : Value} {xs : List Value}
+    {n : Int} {r : Value} (ha : apply O P n w xs = .Ok r) :
+    ∀ w0 n0 r0, (fun u => u = w) w0 → apply O P n0 w0 xs = .Ok r0 → r0 = r := by
+  intro w0 n0 r0 h h0
+  subst h
+  rw [← Inox.FMono.fapply_none hO] at ha h0
+  exact Inox.FMono.fapply_ok_unique h0 ha
+
 mutual
-/-- Values of a type that are lowered to the same value are the same, where `K` maps distinct
-constructors to distinct constructors. -/
+/-- A value of a type of `plainField S A` has no function values in it. -/
+theorem cloFree_plain {cs : List Constructor} {ss : List ADTSort} {S : List Id}
+    {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = true) :
+    ∀ {T : Ty} {v : Value}, OfTy cs ss T v → plainField S A T = true → CloFree v
+  | _, _, .int _, _ => .prim rfl
+  | _, _, .refine h, hp => cloFree_plain hS h (by simpa [plainField] using hp)
+  | _, _, @OfTy.adt _ _ c s tps fs vs tparams inv eq hc hs _ hvs _ he, hp => by
+    subst he
+    simp only [plainField, Bool.and_eq_true, List.contains_iff_mem] at hp
+    obtain ⟨hmem, htps⟩ := hp
+    have htps' := tysEqB_eq htps
+    have hps := List.all_eq_true.mp hS _ hmem
+    simp only [plainSort, hs, Bool.and_eq_true] at hps
+    have hcm := (Inox.Simplified.lookup_ctor_mem hc).1
+    have hc' := List.all_eq_true.mp hps.2 _ hcm
+    simp only [bne_self_eq_false, Bool.false_or] at hc'
+    rw [← htps'] at hc'
+    exact .adt (cloFrees_plain hS hvs hc')
+  | _, _, .bool _, hp | _, _, .real _, hp | _, _, .bv _, hp | _, _, .tparam _ _, hp
+  | _, _, .fn, hp | _, _, .set _, hp | _, _, .map _ _ _, hp => by simp [plainField] at hp
+/-- `cloFree_plain` of the fields. -/
+theorem cloFrees_plain {cs : List Constructor} {ss : List ADTSort} {S : List Id}
+    {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = true) :
+    ∀ {fs : List Param} {vs : List Value}, OfTys cs ss fs vs →
+      (fs.all fun | .Param _ T => plainField S A T) = true → ∀ x ∈ vs, CloFree x
+  | _, _, .nil, _ => fun _ h => by simp at h
+  | _, _, .cons h hr, hp =>
+    have hp' : _ ∧ _ := by simpa only [List.all_cons, Bool.and_eq_true] using hp
+    have h1 := cloFree_plain hS h hp'.1
+    have h2 := cloFrees_plain hS hr hp'.2
+    fun x hx => by
+      rcases List.mem_cons.mp hx with rfl | hx
+      exacts [h1, h2 x hx]
+end
+
+/-- Values of integer or Boolean types have no function values in them. -/
+theorem cloFree_ib {cs : List Constructor} {ss : List ADTSort} :
+    ∀ {Ts : List Ty} {xs : List Value}, (∀ T ∈ Ts, intOrBool T = true) →
+      List.Forall₂ (fun x T => OfTy cs ss T x) xs Ts → ∀ x ∈ xs, CloFree x
+  | _, _, _, .nil => fun _ h => by simp at h
+  | T :: _, _, hT, .cons h hr => fun x hx => by
+    rcases List.mem_cons.mp hx with rfl | hx
+    · have := hT T List.mem_cons_self
+      cases T <;> simp [intOrBool] at this <;> cases h <;> exact .prim rfl
+    · exact cloFree_ib (fun T h => hT T (List.mem_cons_of_mem _ h)) hr x hx
+
+/-- Values of the types of `plainField S A`, of type parameters that `τ` wraps, or Booleans
+have no function values in them. -/
+theorem cloFree_wrap {cs : List Constructor} {ss : List ADTSort} {S : List Id}
+    {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = true) {τ : List (Id × Id)} :
+    ∀ {Ts : List Ty} {xs : List Value},
+      (∀ T ∈ Ts, plainField S A T = true ∨ (wrapTy τ T).isSome = true ∨ T = .BooleanType) →
+      List.Forall₂ (fun x T => OfTy cs ss T x) xs Ts → ∀ x ∈ xs, CloFree x
+  | _, _, _, .nil => fun _ h => by simp at h
+  | T :: _, _, hT, .cons h hr => fun x hx => by
+    rcases List.mem_cons.mp hx with rfl | hx
+    · rcases hT T List.mem_cons_self with hp | hp | rfl
+      · exact cloFree_plain hS h hp
+      · cases T <;> simp [wrapTy] at hp
+        cases h; exact .prim rfl
+      · cases h; exact .prim rfl
+    · exact cloFree_wrap hS (fun T h => hT T (List.mem_cons_of_mem _ h)) hr x hx
+
+mutual
+/-- Values of a type, without function values in them, that are lowered to the same value are
+the same, where `K` maps distinct constructors to distinct constructors. -/
 theorem vr_unique {K : Id → Option Id} {C : Codes} {cs : List Constructor}
-    {ss : List ADTSort} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
-    (hB : ∀ j B, C j = some B → ∀ v u, B v → B u → v = u) :
-    ∀ {T : Ty} {v u v' : Value}, OfTy cs ss T v → OfTy cs ss T u → VR K C v v' → VR K C u v' →
-      v = u
-  | _, _, _, _, hv@(.int _), hu, h1, h2 => vr_unique_prim rfl hv hu h1 h2
-  | _, _, _, _, hv@(.bool _), hu, h1, h2 => vr_unique_prim rfl hv hu h1 h2
-  | _, _, _, _, hv@(.real _), hu, h1, h2 => vr_unique_prim rfl hv hu h1 h2
-  | _, _, _, _, hv@(.bv _), hu, h1, h2 => vr_unique_prim rfl hv hu h1 h2
-  | _, _, _, _, hv@(.tparam _ _), hu, h1, h2 => vr_unique_prim rfl hv hu h1 h2
-  | _, _, _, _, .refine h, hu, h1, h2 => by
+    {ss : List ADTSort} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) :
+    ∀ {T : Ty} {v u v' : Value}, OfTy cs ss T v → OfTy cs ss T u → CloFree v → VR K C v v' →
+      VR K C u v' → v = u
+  | _, _, _, _, hv@(.int _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
+  | _, _, _, _, hv@(.bool _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
+  | _, _, _, _, hv@(.real _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
+  | _, _, _, _, hv@(.bv _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
+  | _, _, _, _, hv@(.tparam _ _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
+  | _, _, _, _, .refine h, hu, hf, h1, h2 => by
     cases hu with
-    | refine hu => exact vr_unique hK hB h hu h1 h2
-  | _, _, _, _, .fn, hu, h1, h2 => by
-    cases h1 with
-    | prim hp => simp [IsPrim] at hp
-    | code hc1 hb1 =>
-      cases h2 with
-      | prim hp => exact absurd (ofTy_prim_nfn hu hp) (by simp [isFnTy])
-      | code hc2 hb2 => rw [hc1] at hc2; cases hc2; exact hB _ _ hc1 _ _ hb1 hb2
-  | _, _, _, _, .adt hc hs _ hvs he, hu, h1, h2 => by
+    | refine hu => exact vr_unique hK h hu hf h1 h2
+  | _, _, _, _, .fn, _, hf, _, _ => absurd hf not_cloFree_closure
+  | _, _, _, _, .adt hc hs _ hvs he, hu, hf, h1, h2 => by
+    have hf' := cloFree_adt (he ▸ hf)
     cases hu with
     | adt hc' hs' _ hus he' =>
       subst he he'
@@ -5946,32 +6043,35 @@ theorem vr_unique {K : Id → Option Id} {C : Codes} {cs : List Constructor}
           subst this
           rw [hc] at hc'
           cases hc'
-          rw [vrs_unique hK hB hvs hus hs1 hs2]
+          rw [vrs_unique hK hvs hus hf' hs1 hs2]
 /-- `vr_unique` of the fields. -/
 theorem vrs_unique {K : Id → Option Id} {C : Codes} {cs : List Constructor}
-    {ss : List ADTSort} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
-    (hB : ∀ j B, C j = some B → ∀ v u, B v → B u → v = u) :
+    {ss : List ADTSort} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) :
     ∀ {fs : List Param} {vs us vs' : List Value}, OfTys cs ss fs vs → OfTys cs ss fs us →
-      VRs K C vs vs' → VRs K C us vs' → vs = us
-  | _, _, _, _, .nil, .nil, _, _ => rfl
-  | _, _, _, _, .cons h hr, .cons h' hr', h1, h2 => by
+      (∀ x ∈ vs, CloFree x) → VRs K C vs vs' → VRs K C us vs' → vs = us
+  | _, _, _, _, .nil, .nil, _, _, _ => rfl
+  | _, _, _, _, .cons h hr, .cons h' hr', hf, h1, h2 => by
     cases h1 with
     | cons a as =>
       cases h2 with
-      | cons b bs => rw [vr_unique hK hB h h' a b, vrs_unique hK hB hr hr' as bs]
+      | cons b bs =>
+        rw [vr_unique hK h h' (hf _ List.mem_cons_self) a b,
+          vrs_unique hK hr hr' (fun x hx => hf x (List.mem_cons_of_mem _ hx)) as bs]
 end
 
 theorem vrs_unique_tys {K : Id → Option Id} {C : Codes} {cs : List Constructor}
-    {ss : List ADTSort} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
-    (hB : ∀ j B, C j = some B → ∀ v u, B v → B u → v = u) :
+    {ss : List ADTSort} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) :
     ∀ {Ts : List Ty} {vs us vs' : List Value}, List.Forall₂ (fun v T => OfTy cs ss T v) vs Ts →
-      List.Forall₂ (fun v T => OfTy cs ss T v) us Ts → VRs K C vs vs' → VRs K C us vs' → vs = us
-  | _, _, _, _, .nil, .nil, _, _ => rfl
-  | _, _, _, _, .cons h hr, .cons h' hr', h1, h2 => by
+      List.Forall₂ (fun v T => OfTy cs ss T v) us Ts → (∀ x ∈ vs, CloFree x) →
+      VRs K C vs vs' → VRs K C us vs' → vs = us
+  | _, _, _, _, .nil, .nil, _, _, _ => rfl
+  | _, _, _, _, .cons h hr, .cons h' hr', hf, h1, h2 => by
     cases h1 with
     | cons a as =>
       cases h2 with
-      | cons b bs => rw [vr_unique hK hB h h' a b, vrs_unique_tys hK hB hr hr' as bs]
+      | cons b bs =>
+        rw [vr_unique hK h h' (hf _ List.mem_cons_self) a b,
+          vrs_unique_tys hK hr hr' (fun x hx => hf x (List.mem_cons_of_mem _ hx)) as bs]
 
 mutual
 /-- Values of a type of `plainQField S` that are the same SMT values are the same. -/
@@ -6170,18 +6270,17 @@ theorem args_of_has_wrap {L : Link} {R : InputRead} {Cd : Id → Value → Prop}
 of these types are the same. -/
 theorem vks_unique_tys {K : Id → Option Id} {C : Codes} {cs : List Constructor}
     {ss : List ADTSort} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
-    (hB : ∀ j B, C j = some B → ∀ v u, B v → B u → v = u)
     {τ : List (Id × Id)} :
     ∀ {Ts : List Ty} {vs us vs' : List Value}, List.Forall₂ (fun v T => OfTy cs ss T v) vs Ts →
-      List.Forall₂ (fun v T => OfTy cs ss T v) us Ts →
+      List.Forall₂ (fun v T => OfTy cs ss T v) us Ts → (∀ x ∈ vs, CloFree x) →
       VKs K C (Ts.map (paramKind τ)) vs vs' → VKs K C (Ts.map (paramKind τ)) us vs' → vs = us
-  | _, _, _, _, .nil, .nil, _, _ => rfl
-  | T :: _, _ :: _, _ :: _, vs', .cons h hr, .cons h' hr', h1, h2 => by
+  | _, _, _, _, .nil, .nil, _, _, _ => rfl
+  | T :: _, _ :: _, _ :: _, vs', .cons h hr, .cons h' hr', hf, h1, h2 => by
     cases vs' with
     | nil => simp [VKs] at h1
     | cons v' vs' =>
       simp only [List.map_cons, VKs] at h1 h2
-      rw [vks_unique_tys hK hB hr hr' h1.2 h2.2]
+      rw [vks_unique_tys hK hr hr' (fun x hx => hf x (List.mem_cons_of_mem _ hx)) h1.2 h2.2]
       congr 1
       have a := h1.1
       have b := h2.1
@@ -6198,7 +6297,7 @@ theorem vks_unique_tys {K : Id → Option Id} {C : Codes} {cs : List Constructor
           | .BooleanType => LK.bool
           | T => fieldKindOfTy T).plain = true := by
           cases T <;> first | rfl | exact fieldKindOfTy_plain _
-        exact vr_unique hK hB h h' (vr_of_vk hk a) (vr_of_vk hk b)
+        exact vr_unique hK h h' (hf _ List.mem_cons_self) (vr_of_vk hk a) (vr_of_vk hk b)
 
 open Classical in
 /-- The function that applications of function values of the parameter types `Ts` and of the
@@ -6484,9 +6583,10 @@ theorem appFun_ok_fn {O : Oracle} {R : InputRead} {K : Id → Option Id}
 
 theorem appFun_app {O : Oracle} (hO : O.Sound) {R : InputRead}
     {K : Id → Option Id} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
-    {C : Codes} (hB : ∀ j B, C j = some B → ∀ v u, B v → B u → v = u)
-    {τ : List (Id × Id)} {Ts : List Ty} {U : Ty} {j : Int} {w : Value} {B : Value → Prop}
-    {xs xs' : List Value} {n : Int} {r : Value} (hw : C j = some B) (hbw : B w)
+    {C : Codes} {τ : List (Id × Id)} {Ts : List Ty} {U : Ty} {j : Int} {w : Value}
+    {B : Value → Prop} {xs xs' : List Value} {n : Int} {r : Value} (hw : C j = some B) (hbw : B w)
+    (hTs : ∀ xs, List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts → ∀ x ∈ xs, CloFree x)
+    (hdet : ∀ w0 n0 r0, B w0 → apply O R.program n0 w0 xs = .Ok r0 → r0 = r)
     (hvr : VKs K C (Ts.map (paramKind τ)) xs xs')
     (hxs : List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts)
     (ha : apply O R.program n w xs = .Ok r) (hr : OfTy R.ctors R.sorts U r) :
@@ -6498,11 +6598,9 @@ theorem appFun_app {O : Oracle} (hO : O.Sound) {R : InputRead}
   simp only [appFun, hw]
   rw [dite_cond_eq_true (eq_true h)]
   obtain ⟨xs0, hvr0, hxs0, ⟨w0, m, hb0, hm⟩, _⟩ := h.choose_spec
-  have := vks_unique_tys hK hB hxs0 hxs hvr0 hvr
+  have := vks_unique_tys hK hxs0 hxs (hTs _ hxs0) hvr0 hvr
   subst this
-  cases hB _ _ hw _ _ hb0 hbw
-  rw [← Inox.FMono.fapply_none hO] at hm ha
-  rw [Inox.FMono.fapply_ok_unique hm ha]
+  rw [hdet w0 m _ hb0 hm]
 
 theorem appGraph_ty {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D)
     {C : Codes} {s : Sig} {Ts Ts' : List Ty} {U : Ty} {SD : List Id}
@@ -6869,7 +6967,10 @@ theorem rrOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {P : P
       have hrh := refHolds_of_has_type hO _ hht
       simp only [baseTy] at hr0
       rw [← hw] at ha
-      rw [appFun_app hO hK codes_single (codes_eq _) rfl hvk hxs ha hr0] at hv
+      rw [appFun_app hO hK (codes_eq _) rfl
+        (fun _ hx => cloFree_ib (fun T h => by
+          have := hpi T h; revert this; cases T <;> simp [intOrBool]) hx)
+        (det_single hO ha) hvk hxs ha hr0] at hv
       cases hr0 with
       | int k =>
       simp only [Result.Ok.injEq] at hv
@@ -6950,7 +7051,8 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L 
     obtain ⟨hk1, hk2⟩ := resOk_vk (K := (L.sig R).ctors) (C := codes) (T := (L.sig R).kinds)
       (Cd := CodeTy O R L) hdm codes_code hU hr
     exact ⟨hk1, _, hk2, appFun O R (L.sig R).ctors codes L.τ Ts U,
-      by simp only [appGraph, hT], appFun_app hO hK codes_single hj hbj hvr hxs1 hv hr⟩
+      by simp only [appGraph, hT], appFun_app hO hK hj hbj (fun _ hx => cloFree_wrap hS hTs hx)
+        (det_codes hO hj hbj hv) hvr hxs1 hv hr⟩
   have hib : ∀ Ts : List Ty, (∀ T ∈ Ts, intOrBool T = true) → ∀ T ∈ Ts,
       plainField (L.plainSorts R) (L.instTargs R) T = true ∨
         (wrapTy L.τ T).isSome = true ∨ T = .BooleanType := by
@@ -6987,7 +7089,8 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L 
       refine ⟨.code hcd, _, .code (codes_eq _) rfl,
         appFun O R (L.sig R).ctors codes L.τ Ts (.FunctionType Ts1 U1),
         by simp only [appGraph, hT], ?_⟩
-      rw [appFun_app hO hK codes_single hj hbj hvr hxs1 hv .fn]
+      rw [appFun_app hO hK hj hbj (fun _ hx => cloFree_wrap hS hTs hx) (det_codes hO hj hbj hv) hvr
+        hxs1 hv .fn]
       simp [lowerIn, wrapTy, lowerV]
   · obtain ⟨Ts0, Ts1, U1, hxT, hgT0, hc0, hc1, hc2, hS, -, -, -, -, s0, -, -, hU, -⟩ :=
       rappCheck_spec (hψr _ (List.mem_of_find?_eq_some hf))
@@ -7100,13 +7203,14 @@ theorem raOk_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L
   rw [codes_eq] at hw1
   cases hw1
   cases hbw1
-  rw [vks_unique_tys hK codes_single hxs1 hxs hvk1 hvk] at ha
+  rw [vks_unique_tys hK hxs1 hxs (cloFree_ib (hib Ts hTsI) hxs1) hvk1 hvk] at ha
   obtain ⟨hr0, hth⟩ := hvt.2 ws hxs n1 r0 ha
   have hr0f : OfTy R.ctors R.sorts (.FunctionType Ts' (.RefinementType y .IntegerType p)) r0 :=
     hr0
   obtain ⟨ps0, b0, e0, rfl⟩ : ∃ ps b e, r0 = .ClosureV ps b e := by
     cases hr0f; exact ⟨_, _, _, rfl⟩
-  rw [appFun_app hO hK codes_single (codes_eq _) rfl hvk hxs ha .fn] at hw
+  rw [appFun_app hO hK (codes_eq _) rfl (fun _ hx => cloFree_ib (hib Ts hTsI) hx)
+    (det_single hO ha) hvk hxs ha .fn] at hw
   simp only [lowerIn, wrapTy, lowerV, Result.Ok.injEq] at hw
   subst hw
   -- the application of its result
@@ -7137,7 +7241,8 @@ theorem raOk_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L
   have hn0 : ¬ n ≤ 0 := by
     intro h0; rw [fcall, dif_pos h0] at hv'; cases hv'
   rw [fcall_graph (by simp only [appGraph, hg0T]; rfl) hn0] at hv'
-  rw [appFun_app hO hK codes_single (codes_eq _) rfl hvk' hys ha1 hr1] at hv'
+  rw [appFun_app hO hK (codes_eq _) rfl (fun _ hx => cloFree_ib (hib Ts' hTsI') hx)
+    (det_single hO ha1) hvk' hys ha1 hr1] at hv'
   cases hr1 with
   | int k1 =>
   simp only [lowerIn, wrapTy, lowerV, Result.Ok.injEq] at hv'
