@@ -1586,16 +1586,21 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   `no_input_solution_of_false` says that the input has no solution, without the
   certificate, where a constraint is, after the steps of its simplification
   that hold, one that never evaluates to `true` (`never`), as the negation of a
-  disjunction of `true`. `no_input_solution_tr` is `no_input_solution` where
-  the facts that the check doesn't cover are trusted, in the graph of the
-  function values of the input (`InputTrusted`), and `inox-solution --input`
-  says how many facts it trusts, by the kinds of their rules.
+  disjunction of `true`, or as a universal quantifier, over types that have
+  values (`inhabited`), of such a body: a function value to the integers, the
+  Booleans or a type parameter is that of a lambda whose body is a literal.
+  The input reads the sorts that no definition declares, its uninterpreted
+  sorts, as type parameters, whose values are the integers.
+  `no_input_solution_tr` is `no_input_solution` where the facts that the check
+  doesn't cover are trusted, in the graph of the function values of the input
+  (`InputTrusted`), and `inox-solution --input` says how many facts it trusts,
+  by the kinds of their rules.
   `no_input_solution_lowered` ([`Trusted.lean`](Inox/Trusted.lean)) also
   trusts the lowering, where the input is read and the certificate is in the
   fragment but the check doesn't match them (`LowerTrusted`): a solution of the
   input gives one of the query, in a graph of the functions that no equation
   defines, in which the facts that the check doesn't cover hold. On the corpus
-  these two cover 6 more certificates, 68 of 72 in all; of the others, 2 have
+  these two cover 5 more certificates, 68 of 72 in all; of the others, 2 have
   functions of `Unit`, which are outside the fragment, and Logos doesn't read
   the proofs of the 2 of `domain-map-with-refined-values`, which have constant
   arrays.
@@ -1624,7 +1629,7 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   the 4 of `selections-of-constructions-with-partial-fields`, the first of
   `real-division-by-zero-is-infeasible` and the 3 of
   `constructions-under-invariants`, that of
-  `bitvector-division-by-zero-is-total`, the first of
+  `bitvector-division-by-zero-is-total`, the 2 of
   `empty-function-codomains`, that of `empty-type-parameter`, that of
   `unification`, the 2 of
   `cache-tree-inside-and-outside-of-a-quantifier-domain`, the 5 of
@@ -1637,7 +1642,7 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   `SchedulerMulti`, the second of `Lambdas3` and the third of `STLCTerms`, and
   the first 2 of `propositional-bound-quantifier`, the 3 unsatisfiable ones of
   `cache-inductive-adt-inside-and-outside-of-a-quantifier-domain`, that of
-  `in-recursive-function-3` and that of `element-in-mask`, 62 in all, as
+  `in-recursive-function-3` and that of `element-in-mask`, 63 in all, as
   `inox-solution --input` says.
   The encoders aren't in this theorem yet.
 - **The link between the proof and the script.** The checker checks that each

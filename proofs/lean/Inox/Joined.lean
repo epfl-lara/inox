@@ -1294,17 +1294,79 @@ def InputRead.partialOf (R : InputRead) (q : Expr) : Expr :=
   | some (_, ss) => Inox.Closures.stepsPartialX R.ctors R.sorts R.funs R.extEq [] ss q
   | none => q
 
-/-- The types whose values `inhabitant` gives, at the top level of a constraint: integers,
-booleans, and the type parameters, which no type argument binds there, such as the uninterpreted
-sorts of the input, whose values are the integers. -/
-def inhabited : Ty → Bool
+/-- The types of integers, booleans, and the type parameters, which no type argument binds at the
+top level of a constraint, such as the uninterpreted sorts of the input, whose values are the
+integers. -/
+def baseInhabited : Ty → Bool
   | .IntegerType | .BooleanType | .TypeParameter _ => true
   | _ => false
 
-/-- A value of an `inhabited` type. -/
+/-- The types whose values `inhabitant` gives, at the top level of a constraint: those of
+`baseInhabited`, and the types of function values to those. -/
+def inhabited : Ty → Bool
+  | .FunctionType _ U => baseInhabited U
+  | T => baseInhabited T
+
+/-- The literal of a value of a type of `baseInhabited`. -/
+def literalOf : Ty → Expr
+  | .BooleanType => .BooleanLiteral false
+  | _ => .IntegerLiteral 0
+
+/-- A value of an `inhabited` type: a function value is that of a lambda whose body is a
+literal. -/
 def inhabitant : Ty → Value
   | .BooleanType => .BoolV false
+  | .FunctionType Ts U => .ClosureV (Ts.map (.Param "$x")) (literalOf U) (.Env [] [])
   | _ => .IntV 0
+
+theorem param_types_map (Ts : List Ty) : param_types (Ts.map (.Param "$x")) = Ts := by
+  induction Ts with
+  | nil => rfl
+  | cons T Ts ih => simp only [List.map_cons, param_types, ih]
+
+theorem param_ids_map_length (Ts : List Ty) :
+    (param_ids (Ts.map (.Param "$x"))).length = Ts.length := by
+  induction Ts with
+  | nil => rfl
+  | cons T Ts ih => simp only [List.map_cons, param_ids, List.length_cons, ih]
+
+/-- The value of the literal of a type of `baseInhabited` is of that type, where no type argument
+binds the type parameters. -/
+theorem literalOf_typed {O : Oracle} (hO : O.Sound) {P : Program} {U : Ty}
+    (hU : baseInhabited U = true) :
+    ∃ r, (∀ fuel vars, eval O P fuel (.Env [] vars) (literalOf U) = .Ok r) ∧
+      ∀ vars, O.has_type P (.Env [] vars) r U = true := by
+  cases U <;> simp [baseInhabited] at hU <;>
+    simp [literalOf, eval, hO.has_type, env_types, lookup_type]
+
+/-- The value that `inhabitant` gives of an `inhabited` type is of that type, where no type
+argument binds the type parameters. -/
+theorem inhabitant_typed {O : Oracle} (hO : O.Sound) {P : Program} {T : Ty}
+    (hT : inhabited T = true) (vars : List Binding) :
+    O.has_type P (.Env [] vars) (inhabitant T) T = true := by
+  cases T with
+  | FunctionType Ts U =>
+    simp only [inhabited] at hT
+    obtain ⟨r, hr, ht⟩ := literalOf_typed hO (P := P) hT
+    rw [hO.has_type]
+    simp only [inhabitant, param_types_map, decide_true, Bool.true_and]
+    rw [hO.function_has_type]
+    simp only [decide_eq_true_eq]
+    intro vs
+    rcases Bool.eq_false_or_eq_true (O.have_types P (.Env [] vars) vs Ts) with hv | hv
+    · have hl := Inox.Simplified.have_types_length hO hv
+      obtain ⟨bs, hbs⟩ := bind_all_ok (ids := param_ids (Ts.map (.Param "$x"))) (vs := vs)
+        (by rw [param_ids_map_length, hl])
+      have ha : apply O P 1 (.ClosureV (Ts.map (.Param "$x")) (literalOf U) (.Env [] []))
+          vs = .Ok r := by
+        simp only [apply, hbs, show ¬ (1 : Int) ≤ 0 by omega, dite_false]
+        exact hr _ _
+      simp only [hv, Bool.not_true, Bool.false_or, decide_eq_true_eq]
+      exact ⟨1, r, by simp [ha, ht vars]⟩
+    · simp [hv]
+  | _ =>
+    rw [hO.has_type]
+    simp_all [inhabited, baseInhabited, inhabitant, env_types, lookup_type]
 
 /-- Whether a constraint never evaluates to `true` at the top level, where no type argument binds
 type parameters: as `never` finds, or it is a conjunction or an assumption of one that doesn't,
@@ -1334,8 +1396,7 @@ theorem pht_inhabitants {O : Oracle} (hO : O.Sound) {P : Program} :
     rw [hO.params_have_types]
     simp only [List.map_cons, Bool.and_eq_true]
     refine ⟨?_, by simpa [env_bind] using pht_inhabitants hO ps _ h.2⟩
-    rw [hO.has_type]
-    cases T <;> simp_all [inhabited, inhabitant, env_types, lookup_type]
+    exact inhabitant_typed hO h.1 _
 
 open Classical in
 /-- The body of a universal quantifier that is `true` is `true` at the values `vs` of the types
@@ -1581,7 +1642,11 @@ def readInput (certificate : Sexp) : Except String InputRead := do
     | .expr [.atom "constraint", i, .expr [.atom "encoded", e]] =>
       some (unintApps us 1000 e, unintApps us 1000 i)
     | _ => none
-  let t := unintTable us symbols
+  -- the sorts that no definition declares are uninterpreted sorts, which are type parameters
+  let t0 := unintTable us symbols
+  let dts := (Inox.Input.sortsOf t0 true "Int" definitions).map (·.1)
+  let t : Table := ⟨t0.rows.map fun (a, k, d) =>
+    if k == "sort" && !dts.contains (t0.id a) then (a, "usort", d) else (a, k, d)⟩
   let c : Ctx := ⟨t, "Int", true, []⟩
   let fs := funsOf t true "Int" definitions
   let sorts := Inox.Input.sortsOf t true "Int" definitions
@@ -1595,7 +1660,8 @@ def readInput (certificate : Sexp) : Except String InputRead := do
   let kindOf (B : List Id) (s : Sexp) : Option LK := match primTy s, s with
     | some T, _ => some (kindOfTy T)
     | none, .atom a =>
-      if B.contains a then some .any else if t.kind a == "sort" then some (.data (t.id a)) else none
+      if B.contains a || t.kind a == "usort" then some .any
+      else if t.kind a == "sort" then some (.data (t.id a)) else none
     | none, .expr (.atom "->" :: _) => some .any
     | none, .expr [.atom "Set", _] => some .any
     | none, .expr (.atom "Tuple" :: _ :: _) => some .any
