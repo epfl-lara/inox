@@ -234,6 +234,43 @@ theorem keysV_take {xs : List MapEntry} {d : Value} :
 
 /-! ## The merge of the semantics -/
 
+/-- The equality of the semantics compares a primitive value and a key by `κ`, in any
+program. -/
+theorem key_eq_prim {O : Oracle} (hO : O.Sound) {P : Program} {a b : Value}
+    (ha : IsPrim a = true) (hb : KeyV b) : O.value_eq P a b = .Ok (decide (κ a = κ b)) := by
+  rw [hO.value_eq, κ_prim ha]
+  rcases keyV_cases hb with hb | ⟨d, tpb, j, rfl⟩
+  · rw [κ_prim hb]; cases a <;> simp_all [IsPrim]
+  · cases a <;> simp_all [IsPrim, κ]
+
+/-- A list of values that the equality of the semantics compares by `κ` is of distinct values
+when their values of `κ` are. -/
+theorem distinct_of_eq {O : Oracle} (hO : O.Sound) {P : Program} :
+    ∀ {xs : List Value}, (∀ a ∈ xs, ∀ b ∈ xs, O.value_eq P a b = .Ok (decide (κ a = κ b))) →
+      distinct_values O P xs = decide ((xs.map κ).Nodup)
+  | [], _ => by simp [distinct_values]
+  | x :: xs, h => by
+    have hc : ∀ (ys : List Value), (∀ y ∈ ys, y ∈ xs) →
+        O.set_contains P ys x = .Ok (decide (∃ y ∈ ys, κ y = κ x)) := by
+      intro ys hys
+      induction ys with
+      | nil => rw [hO.set_contains]; simp
+      | cons y ys ih =>
+        rw [hO.set_contains]
+        simp only [h y (.tail _ (hys y (.head _))) x (.head _)]
+        by_cases hy : κ y = κ x
+        · have : ∃ z ∈ y :: ys, κ z = κ x := ⟨y, by simp, hy⟩
+          simp [hy, this]
+        · simp only [hy, decide_false, Bool.false_eq_true, dite_false]
+          rw [ih (fun z hz => hys z (.tail _ hz))]
+          simp [hy]
+    simp only [distinct_values, hc xs (fun _ h => h),
+      distinct_of_eq hO (fun a ha b hb => h a (.tail _ ha) b (.tail _ hb)), List.map_cons,
+      List.nodup_cons, List.mem_map]
+    by_cases hx : ∃ y ∈ xs, κ y = κ x
+    · simp [hx]
+    · simp [hx]
+
 section Sem
 variable {O : Oracle} (hO : O.Sound) {P : Program} (hne : ∀ c, sort_equality P c = none)
 include hO hne

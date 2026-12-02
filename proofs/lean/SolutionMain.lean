@@ -358,7 +358,8 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
       L.υ.any (·.2 == s.name) || L.mg.any (fun m => m.2.1 == s.name || m.2.2 == s.name) ||
         (kind D s.ret).isSome && infer D (sigsR r) s.params b == kind D s.ret)),
    ("the variables of the input are primitive, of datatypes or of functions",
-    R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunTy p.2)),
+    R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunTy p.2 ||
+      (smKind L.τ p.2).isSome)),
    ("each expression of the query is what a constraint is lowered to",
     Qt.all (fun q' => litOk L W Γt Qt q' ||
       R.final.any fun q => holdsCheck S M Γ (typings R) L.ω (Link.exs R) 1000 q q')),
@@ -385,7 +386,8 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
             (isFunTy T' && T matches .IntegerType) ||
             (match wrapTy L.τ T', T with
               | some c, .ADTType s [] => wrapOk D c s
-              | _, _ => false)
+              | _, _ => false) ||
+            smTyOk D L.τ L.τs T' T
           | none => false) &&
         (match Γ x with
           | some (e, _) => ctxVar e == some y

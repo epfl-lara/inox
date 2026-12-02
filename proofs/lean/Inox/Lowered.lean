@@ -693,6 +693,8 @@ def tyEq : Nat → Ty → Ty → Bool
     | .ADTType s Ts, .ADTType s' Ts' => s == s' && all Ts Ts'
     | .RefinementType x T p, .RefinementType x' T' p' =>
       x == x' && tyEq n T T' && predEq 100 p p'
+    | .SetType A, .SetType A' => tyEq n A A'
+    | .MapType A B, .MapType A' B' => tyEq n A A' && tyEq n B B'
     | _, _ => false
 
 /-- Whether two parameters are the same, with types of the fragment. -/
@@ -772,6 +774,8 @@ theorem tyEq_eq : ∀ n T T', tyEq n T T' = true → T = T'
       | (obtain ⟨⟨h1, h2⟩, h3⟩ := h; rw [list_eq_of_all ih (by simpa using h1) h2, ih _ _ h3])
       | (obtain ⟨rfl, h1, h2⟩ := h; rw [list_eq_of_all ih (by simpa using h1) h2])
       | (obtain ⟨⟨rfl, h1⟩, h2⟩ := h; rw [ih _ _ h1, predEq_eq _ _ _ h2])
+      | (rw [ih _ _ h])
+      | (obtain ⟨h1, h2⟩ := h; rw [ih _ _ h1, ih _ _ h2])
       | cases h
 
 /-- `TysAt`, as a check. -/
