@@ -1209,4 +1209,157 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
           exact eq_comm
         · exact absurd (ha.trans hb.symm) hab
 
+/-! ## Inputs that apply a lambda -/
+
+/-- The variable `f`, the parameter `x` and the body `b` of the lambda, the argument `k` and the
+value `c` of an input whose only constraint is that `f` is a lambda of one integer parameter
+whose application to `k` is `c`. -/
+def appInput : List Expr → Option (Id × Id × Expr × Int × Int)
+  | [.And [.Equals (.Variable f) (.Lambda [.Param x .IntegerType] b),
+      .Equals (.Application (.Variable f') [.IntegerLiteral k]) (.IntegerLiteral c)]] =>
+    if f' = f then some (f, x, b, k, c) else none
+  | _ => none
+
+theorem appInput_spec {qs : List Expr} {f x : Id} {b : Expr} {k c : Int}
+    (h : appInput qs = some (f, x, b, k, c)) :
+    qs = [.And [.Equals (.Variable f) (.Lambda [.Param x .IntegerType] b),
+      .Equals (.Application (.Variable f) [.IntegerLiteral k]) (.IntegerLiteral c)]] := by
+  unfold appInput at h
+  split at h
+  · split at h
+    · rename_i hf
+      subst hf
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := h
+      rfl
+    · cases h
+  · cases h
+
+/-- The type of functions from the integers to the integers. -/
+def isIntFn : Ty → Bool
+  | .FunctionType [.IntegerType] .IntegerType => true
+  | _ => false
+
+theorem isIntFn_spec {T : Ty} (h : isIntFn T = true) :
+    T = .FunctionType [.IntegerType] .IntegerType := by
+  unfold isIntFn at h
+  split at h
+  · rfl
+  · cases h
+
+/-- The check of an input whose only constraint is that its variable is a lambda whose
+application to `k` is `c`: the body of the lambda has an outcome, which at `k` fails or isn't
+`c`. -/
+def lamAppCheck (R : InputRead) : Bool :=
+  match appInput R.query, R.vars with
+  | some (f, x, b, k, c), [(f', T)] =>
+    decide (f' = f) && isIntFn (R.tyOf f' T) &&
+      match outOf (inFun R.funs) [(x, (1, 0))] b with
+      | some D => decide (outV D k ≠ c)
+      | none => false
+  | _, _ => false
+
+/-- The input has no solution: where `lamAppCheck` holds, the lambda that the variable is fails
+at the argument or has another value, while the application of the variable, which equals it
+on the integers, has the value. -/
+theorem no_input_solution_lamApp {O : Oracle} (hO : O.Sound) {R : InputRead}
+    (h : lamAppCheck R = true) : ∀ vs, ¬ InputSolution O R vs := by
+  intro vs hsol
+  unfold lamAppCheck at h
+  split at h
+  case h_2 => cases h
+  rename_i f x b k c f' T hin hvars
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨rfl, hT⟩, h⟩ := h
+  split at h
+  case h_2 => cases h
+  rename_i D hD
+  simp only [decide_eq_true_eq] at h
+  have hq := appInput_spec hin
+  have hT := isIntFn_spec hT
+  obtain ⟨hty, _, bs, hbs, hs⟩ := hsol
+  rw [hvars] at hty hbs
+  obtain ⟨vf, rfl, hvf⟩ : ∃ vf, vs = [vf] ∧
+      FunTyped O R (.FunctionType [.IntegerType] .IntegerType) vf := by
+    match vs, hty with
+    | [vf], .cons h1 .nil =>
+      simp only [hT] at h1
+      rcases h1 with ⟨_, _, h⟩ | h
+      · simp [isFnTy] at h
+      · exact ⟨vf, rfl, h⟩
+  obtain ⟨⟨ps, bf, ef, rfl, hps⟩, happ⟩ := hvf
+  simp only [List.map, bind_all] at hbs
+  cases hbs
+  obtain ⟨n, hn⟩ := hs _ (by rw [hq]; exact List.mem_singleton_self _)
+  simp only [eval, eval_and, eval_bool, env_vars, lookup_var, eval_list, dite_true] at hn
+  generalize hlam : Value.ClosureV [Param.Param x .IntegerType] b
+    (Env.Env [] [Binding.Binding f' (Value.ClosureV ps bf ef)]) = lam at hn
+  cases hA : O.value_eq R.program (.ClosureV ps bf ef) lam with
+  | Stuck => simp [hA] at hn
+  | OutOfFuel => simp [hA] at hn
+  | Ok same =>
+  cases same
+  · simp [hA] at hn
+  simp only [hA, dite_true] at hn
+  cases hB : apply O R.program n (.ClosureV ps bf ef) [.IntV k] with
+  | Stuck => simp [hB] at hn
+  | OutOfFuel => simp [hB] at hn
+  | Ok a =>
+  cases hE : O.value_eq R.program a (.IntV c) with
+  | Stuck => simp [hB, hE] at hn
+  | OutOfFuel => simp [hB, hE] at hn
+  | Ok same =>
+  cases same
+  · simp [hB, hE] at hn
+  clear hn
+  obtain ⟨z, rfl⟩ : ∃ z, ps = [.Param z .IntegerType] := by
+    match ps, hps with
+    | [.Param z T'], h =>
+      simp only [param_types, List.cons.injEq, and_true] at h
+      subst h
+      exact ⟨z, rfl⟩
+    | [], h => simp [param_types] at h
+    | .Param _ _ :: .Param _ _ :: _, h => simp [param_types] at h
+  have ha := (happ [.IntV k] (.cons (Inox.Simplified.OfTy.int k) .nil) n a hB).1
+  cases ha
+  rename_i c'
+  rw [hO.value_eq] at hE
+  simp only [Result.Ok.injEq, decide_eq_true_eq, Value.IntV.injEq] at hE
+  subst hE
+  cases hX : R.extEq
+  · rw [hO.value_eq] at hA
+    simp [InputRead.program, hX] at hA
+  have hP : R.program = .Program R.funs R.ctors R.sorts R.interps .ExtensionalEquality := by
+    simp [InputRead.program, hX]
+  rw [hP] at hA hB
+  rw [hO.value_eq] at hA
+  simp only at hA
+  rw [hO.closures_equal] at hA
+  simp only at hA
+  split at hA
+  · cases hA
+  simp only [Result.Ok.injEq, decide_eq_true_eq] at hA
+  have hk := hA [.IntV k]
+  simp only [hO.params_have_types, hO.has_type, Bool.not_eq_true', Bool.or_eq_true,
+    decide_eq_true_eq, Bool.and_self, Bool.true_eq_false, false_or, Bool.and_eq_true,
+    decide_eq_false_iff_not] at hk
+  rcases hk with hnone | ⟨fuel, a', b', ⟨h1, h2⟩, h3⟩
+  · exact (hnone n _).1 hB
+  have hu := apply_ok_unique hO hB h1
+  subst hu
+  rw [hO.value_eq] at h3
+  have h3' : Value.IntV c' = b' := by simpa using h3
+  subst h3'
+  subst hlam
+  rw [apply_lam] at h2
+  split at h2
+  · cases h2
+  obtain ⟨_, e2⟩ := eval_out (i := k) (O := O) (fs := R.funs) (x1 := R.ctors) (x2 := R.sorts)
+    (x3 := R.interps) (x4 := .ExtensionalEquality) hO b
+    (lookups_param (T := []) (vars := .Binding x (.IntV k) :: _) (x := x)
+      (by simp [lookup_var])) hD
+  obtain ⟨hp, hv⟩ := e2 _ _ h2
+  simp only [Value.IntV.injEq] at hv
+  exact h (by simp [outV, hp, hv])
+
 end Inox.LamInput
