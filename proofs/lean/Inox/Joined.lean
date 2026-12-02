@@ -5791,6 +5791,34 @@ theorem codes_beh (O : Oracle) (P : Program) (v : Value) :
   simp only [codes, h0, h, dite_false, dite_true, Option.some.injEq]
   rw [vcode_inj (by have := h.choose_spec; omega : vcode h.choose = vcode v)]
 
+theorem beh_refl (O : Oracle) (P : Program) (v : Value) : Beh O P v v := fun _ _ => Iff.rfl
+
+theorem beh_symm {O : Oracle} {P : Program} {u v : Value} (h : Beh O P u v) : Beh O P v u :=
+  fun xs r => (h xs r).symm
+
+theorem beh_trans {O : Oracle} {P : Program} {u v w : Value} (h1 : Beh O P u v)
+    (h2 : Beh O P v w) : Beh O P u w :=
+  fun xs r => (h1 xs r).trans (h2 xs r)
+
+/-- The code of the function values that behave as `v` does: the odd code that follows the code
+of one of them, the same for all of them. -/
+noncomputable def lcode (O : Oracle) (P : Program) (v : Value) : Int :=
+  vcode (@Classical.epsilon Value ⟨.UnitV⟩ fun u => Beh O P u v) + 1
+
+theorem lcode_eq {O : Oracle} {P : Program} {u v : Value} (h : Beh O P u v) :
+    lcode O P u = lcode O P v := by
+  have : (fun w => Beh O P w u) = (fun w => Beh O P w v) :=
+    funext fun w => propext ⟨fun hw => beh_trans hw h, fun hw => beh_trans hw (beh_symm h)⟩
+  simp only [lcode, this]
+
+theorem codes_lcode (O : Oracle) (P : Program) (v : Value) :
+    codes O P (lcode O P v) = some fun u => Beh O P u v := by
+  have he : Beh O P (@Classical.epsilon Value ⟨.UnitV⟩ fun u => Beh O P u v) v :=
+    @Classical.epsilon_spec Value (fun u => Beh O P u v) ⟨v, beh_refl O P v⟩
+  rw [lcode, codes_beh]
+  congr 1
+  exact funext fun u => propext ⟨fun hu => beh_trans hu he, fun hu => beh_trans hu (beh_symm he)⟩
+
 theorem codes_code (O : Oracle) (P : Program) (v : Value) :
     ∃ B, codes O P (vcode v) = some B ∧ B v :=
   ⟨_, codes_eq O P v, rfl⟩
