@@ -105,7 +105,7 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
 
   // Lazy, as the targets emit commands as they are created
   private lazy val smtCache: Option[SMTCache#Session] =
-    SMTCache.forContext(context).flatMap(cache => smtCacheIdentity.map(cache.session))
+    SMTCache.forContext(context).flatMap(cache => smtCacheIdentity.map(cache.session(_, context)))
 
   // The commands that change the state of the solver and the checks that the cache answered, which
   // were not sent to the process yet, with the answers of the checks: while the cache answers the
@@ -127,7 +127,7 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
 
       case kind =>
         val key = session.key
-        val res = session.cache.lookup(key).flatMap(answer => parseAnswer(cmd, answer).map(answer -> _)) match {
+        val res = session.lookup(key).flatMap(answer => parseAnswer(cmd, answer).map(answer -> _)) match {
           case Some((text, answer)) =>
             if (kind == SMTCache.Kind.Check) heldBack += ((cmd, rawOut, Some(text)))
             else if (aboutCheck(cmd)) answeredAboutCheck = true

@@ -32,8 +32,10 @@ class SMTCacheSuite extends AnyFunSuite {
   private def freshDir(): java.io.File = Files.createTempDirectory("inox-smt-cache").toFile
 
   // what a few queries answer, with the given solver and cache directory
-  private def results(solver: String, dir: java.io.File): Seq[String] = {
-    val ctx = TestContext(Options(Seq(optSMTCache(dir.getPath))))
+  private def results(solver: String, dir: java.io.File): Seq[String] =
+    results(solver, TestContext(Options(Seq(optSMTCache(dir.getPath)))))
+
+  private def results(solver: String, ctx: Context): Seq[String] = {
     val factory = SolverFactory(solver, program, ctx)
     def query(constraints: Expr*): String = {
       val s = factory.getNewSolver()
@@ -77,6 +79,28 @@ class SMTCacheSuite extends AnyFunSuite {
       // the second run wrote what it used, which is all that the first run kept
       assert(copy.listFiles().count(_.getName.endsWith(".smtcache")) == 2)
     }
+  }
+
+  test("The hits and misses of a tracked context are counted apart from the other contexts") {
+    if (!available("z3")) cancel("z3 isn't available")
+    val dir = freshDir()
+    def tracked(): SMTCache.Stats = {
+      val ctx = TestContext(Options(Seq(optSMTCache(dir.getPath))))
+      SMTCache.track(ctx)
+      // the solvers of the copies of the context count in its counts
+      results("smt-z3", ctx.withOpts(optSMTCache(dir.getPath)))
+      // an untracked context, whose lookups count in the cache only
+      results("smt-z3", dir)
+      val stats = SMTCache.untrack(ctx).get
+      assert(SMTCache.untrack(ctx).isEmpty)
+      stats
+    }
+    val first = tracked()
+    val cache = SMTCache(dir)
+    assert(first.hits == 0 && first.misses > 0)
+    assert(cache.misses == first.misses && cache.hits > 0)
+    val second = tracked()
+    assert(second == SMTCache.Stats(hits = first.misses, misses = 0))
   }
 
   test("A run whose queries differ after a hit sends the commands it held back to the solver") {

@@ -116,9 +116,13 @@ final class SMTCache private (val directory: File) {
   }
 
   /** A session of a solver whose process is identified by `identity`, see [[SMTCache]]. */
-  def session(identity: Seq[String]): Session = new Session(identity)
+  def session(identity: Seq[String]): Session = new Session(identity, None)
 
-  final class Session private[SMTCache] (identity: Seq[String]) {
+  /** A session as [[session]] makes, whose lookups also count in the counts of `ctx`, if they are
+    * tracked, see [[SMTCache.track]]. */
+  def session(identity: Seq[String], ctx: Context): Session = new Session(identity, tracked(ctx))
+
+  final class Session private[SMTCache] (identity: Seq[String], counts: Option[Counts]) {
     private val digest = new inox.utils.Sha256
     (Version +: identity).foreach(add)
 
@@ -142,6 +146,14 @@ final class SMTCache private (val directory: File) {
     def key: String = hex(digest.digest())
 
     def cache: SMTCache = SMTCache.this
+
+    /** Looks up the answer to the query whose session has the key `key`, as [[SMTCache.lookup]]
+      * does, and counts it in the counts of the context of the session. */
+    def lookup(key: String): Option[String] = {
+      val res = cache.lookup(key)
+      counts.foreach(c => (if (res.isDefined) c.hits else c.misses).incrementAndGet())
+      res
+    }
   }
 }
 
@@ -219,6 +231,28 @@ object SMTCache {
     if (dir.nonEmpty) Some(SMTCache(new File(dir)))
     else sys.props.get(property).filter(_.nonEmpty).map(d => SMTCache(new File(d)))
   }
+
+  /** The hits and misses of the lookups of the solvers of a context. */
+  final case class Stats(hits: Long, misses: Long)
+
+  private final class Counts {
+    val hits = new AtomicLong
+    val misses = new AtomicLong
+  }
+
+  // The counts of the tracked contexts, by the interrupt manager that a context shares with the
+  // copies made from it, such as those of `withOpts`: the solvers of a run use such copies.
+  private val counts = new ConcurrentHashMap[AnyRef, Counts]  // scalafix:ok NoHashCollections; keyed by identity, no iteration
+
+  private def tracked(ctx: Context): Option[Counts] = Option(counts.get(ctx.interruptManager))
+
+  /** Counts the hits and misses of the solvers of `ctx`, and of the contexts copied from it, until
+    * [[untrack]], such as for each test of a suite. */
+  def track(ctx: Context): Unit = { counts.putIfAbsent(ctx.interruptManager, new Counts); () }
+
+  /** Stops counting the hits and misses of `ctx`, and returns them, if they were counted. */
+  def untrack(ctx: Context): Option[Stats] =
+    Option(counts.remove(ctx.interruptManager)).map(c => Stats(c.hits.get, c.misses.get))
 
   private val versions = ConcurrentLookupMap.empty[String, Option[String]]
 
