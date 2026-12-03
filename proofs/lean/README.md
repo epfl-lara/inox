@@ -1610,8 +1610,10 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   certificate, where a constraint is, after the steps of its simplification
   that hold, one that never evaluates to `true` (`never`), as the negation of a
   disjunction of `true`, or as a universal quantifier, over types that have
-  values (`inhabited`), of such a body: a function value to the integers, the
-  Booleans or a type parameter is that of a lambda whose body is a literal.
+  values (`inhabited`), of such a body: every type of function values has
+  one, that of a lambda whose body is a literal of the integers, the Booleans
+  or a type parameter, or an error for another result type, as a function
+  value is typed only where it has a value, and so has a tuple of such types.
   It also holds where a constraint is that a variable of a set of a refinement
   whose predicate is `false` isn't the empty set (`neEmpty`): such a set is
   empty, as Inox types it.

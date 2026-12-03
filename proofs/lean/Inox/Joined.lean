@@ -1111,16 +1111,13 @@ theorem tyAt_nil (T : Ty) : tyAt [] T = T := by
 /-- The interpretations of the uninterpreted functions that the definitions call are function
 values of their types, at the type arguments of the interpretation: their results are of the
 type of the result, refinements included, as those of the variables of function values are,
-and, as the functions of SMT-LIB, they have results for all arguments of their types; those
-without type parameters have interpretations. -/
+where they have results; those without type parameters have interpretations. -/
 def InputRead.InterpsTyped (O : Oracle) (R : InputRead) : Prop :=
   (∀ f T, (f, [], T) ∈ R.unintTys → ∃ ps b, Interpretation.Interpretation f [] ps b ∈ R.interps) ∧
   ∀ f tparams T, (f, tparams, T) ∈ R.unintTys → ∀ tps ps b,
     Interpretation.Interpretation f tps ps b ∈ R.interps → tparams.length = tps.length →
       let T' := tyAt (tparams.zip tps) T
-      FunTyped O R T' (interpClosure T' ps b) ∧
-        ∀ xs, List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs (paramTys T') →
-          ∃ n r, apply O R.program n (interpClosure T' ps b) xs = .Ok r
+      FunTyped O R T' (interpClosure T' ps b)
 
 /-- The type of the result of a type of function values without its refinements, and without
 those of its own result where it is a type of function values. -/
@@ -1534,23 +1531,43 @@ def baseInhabited : Ty → Bool
   | .IntegerType | .BooleanType | .TypeParameter _ => true
   | _ => false
 
+mutual
 /-- The types whose values `inhabitant` gives, at the top level of a constraint: those of
-`baseInhabited`, and the types of function values to those. -/
+`baseInhabited`, the types of function values, which all have values, as a function value
+is typed only where it has a value, and the tuples of such types. -/
 def inhabited : Ty → Bool
-  | .FunctionType _ U => baseInhabited U
-  | T => baseInhabited T
+  | .FunctionType _ _ => true
+  | .TupleType Ts => inhabitedAll Ts
+  | .IntegerType | .BooleanType | .TypeParameter _ => true
+  | _ => false
+/-- Whether all the types are `inhabited`. -/
+def inhabitedAll : List Ty → Bool
+  | [] => true
+  | T :: Ts => inhabited T && inhabitedAll Ts
+end
 
 /-- The literal of a value of a type of `baseInhabited`. -/
 def literalOf : Ty → Expr
   | .BooleanType => .BooleanLiteral false
   | _ => .IntegerLiteral 0
 
+/-- The body of the lambda whose value `inhabitant` gives of a type of function values of the
+result type `U`: a literal of `U`, or an error where `U` has none, which has no value. -/
+def bodyOf (U : Ty) : Expr := if baseInhabited U then literalOf U else .Error
+
+mutual
 /-- A value of an `inhabited` type: a function value is that of a lambda whose body is a
-literal. -/
+literal, or an error, and a tuple is that of such values. -/
 def inhabitant : Ty → Value
   | .BooleanType => .BoolV false
-  | .FunctionType Ts U => .ClosureV (Ts.map (.Param "$x")) (literalOf U) (.Env [] [])
+  | .FunctionType Ts U => .ClosureV (Ts.map (.Param "$x")) (bodyOf U) (.Env [] [])
+  | .TupleType Ts => .TupleV (inhabitants Ts)
   | _ => .IntV 0
+/-- The values that `inhabitant` gives of the types. -/
+def inhabitants : List Ty → List Value
+  | [] => []
+  | T :: Ts => inhabitant T :: inhabitants Ts
+end
 
 theorem param_types_map (Ts : List Ty) : param_types (Ts.map (.Param "$x")) = Ts := by
   induction Ts with
@@ -1572,6 +1589,7 @@ theorem literalOf_typed {O : Oracle} (hO : O.Sound) {P : Program} {U : Ty}
   cases U <;> simp [baseInhabited] at hU <;>
     simp [literalOf, eval, hO.has_type, env_types, lookup_type]
 
+mutual
 /-- The value that `inhabitant` gives of an `inhabited` type is of that type, where no type
 argument binds the type parameters. -/
 theorem inhabitant_typed {O : Oracle} (hO : O.Sound) {P : Program} {T : Ty}
@@ -1579,30 +1597,50 @@ theorem inhabitant_typed {O : Oracle} (hO : O.Sound) {P : Program} {T : Ty}
     O.has_type P (.Env [] vars) (inhabitant T) T = true := by
   cases T with
   | FunctionType Ts U =>
-    simp only [inhabited] at hT
-    obtain ⟨r, hr, ht⟩ := literalOf_typed hO (P := P) hT
     rw [hO.has_type]
     simp only [inhabitant, param_types_map, decide_true, Bool.true_and]
     rw [hO.function_has_type]
     simp only [decide_eq_true_eq]
     intro vs fuel r'
     simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
-    by_cases ha : apply O P fuel (.ClosureV (Ts.map (.Param "$x")) (literalOf U) (.Env [] []))
+    by_cases ha : apply O P fuel (.ClosureV (Ts.map (.Param "$x")) (bodyOf U) (.Env [] []))
         vs = .Ok r'
     · right; right
       simp only [apply] at ha
       split at ha
       · cases ha
       · split at ha
-        · rw [hr] at ha
-          cases ha
-          exact ht vars
+        · by_cases hU : baseInhabited U = true
+          · obtain ⟨r, hr, ht⟩ := literalOf_typed hO (P := P) hU
+            simp only [bodyOf, hU, ↓reduceIte] at ha
+            rw [hr] at ha
+            cases ha
+            exact ht vars
+          · simp only [bodyOf, hU, Bool.false_eq_true, ↓reduceIte, eval] at ha
+            cases ha
         · cases ha
         · cases ha
     · right; left; exact ha
+  | TupleType Ts =>
+    rw [hO.has_type]
+    simp only [inhabited] at hT
+    simpa only [inhabitant] using inhabitants_typed hO hT vars
   | _ =>
     rw [hO.has_type]
-    simp_all [inhabited, baseInhabited, inhabitant, env_types, lookup_type]
+    simp_all [inhabited, inhabitant, env_types, lookup_type]
+/-- The values that `inhabitants` gives of `inhabited` types are of those types. -/
+theorem inhabitants_typed {O : Oracle} (hO : O.Sound) {P : Program} {Ts : List Ty}
+    (hT : inhabitedAll Ts = true) (vars : List Binding) :
+    O.have_types P (.Env [] vars) (inhabitants Ts) Ts = true := by
+  cases Ts with
+  | nil => rw [hO.have_types]; simp [inhabitants]
+  | cons T Ts =>
+    simp only [inhabitedAll, Bool.and_eq_true] at hT
+    rw [hO.have_types]
+    simp only [inhabitants, Bool.and_eq_true]
+    exact ⟨inhabitant_typed hO hT.1 vars, inhabitants_typed hO hT.2 vars⟩
+end
+
 
 /-- Whether a constraint never evaluates to `true` at the top level, where no type argument binds
 type parameters: as `never` finds, or it is a conjunction or an assumption of one that doesn't,
@@ -7720,7 +7758,7 @@ theorem rrOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {P : P
         simp only [interpOf, hl, hty]
       have hit2 := hit.2 f' [] _ hfm [] ps' b' hmi rfl
       simp only [List.zip_nil_left, tyAt_nil] at hit2
-      obtain ⟨hft, htot⟩ := hit2
+      have hft := hit2
       -- the function of `g`
       obtain ⟨Ts, U, hxT, hgT, -⟩ := appCheck_spec (hψ _ (Inox.Lowered.mem_of_lookup hg))
       rw [xTy_fv (fvTy_unint hvn hfd)] at hxT
@@ -7747,7 +7785,13 @@ theorem rrOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {P : P
         (C := (codes O R.program)) (τ := L.τ) hai
         (fun T h => by have := hpi T h; revert this; cases T <;> simp)
         hlen'
-      obtain ⟨n', r0, ha⟩ := htot args hxs
+      obtain ⟨B2, w2, r0, xs2, hw2, hbw2, hvk2, hxs2, ⟨n', ha⟩, -⟩ := appFun_ok hv
+      rw [codes_eq] at hw2
+      cases hw2
+      cases hbw2
+      rw [vks_unique_tys hK hxs2 hxs (cloFree_ib (fun T h => by
+        have := hpi T h; revert this; cases T <;> simp [intOrBool]) hxs2) hvk2 hvk] at ha
+      rw [hw] at ha
       obtain ⟨hr0, hth⟩ := hft.2 args hxs n' r0 ha
       obtain ⟨bs, hbs, hht⟩ := hth (params_have_types_ints hO ps args _
         (fun T h => by have := hpi T h; revert this; cases T <;> simp) hai
@@ -8725,7 +8769,7 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L
       subst f0 tps0
       split at hv
       · next bs' hbs' =>
-        have hft := (hit.2 f' [] _ hfm [] ps' b hmi rfl).1
+        have hft := hit.2 f' [] _ hfm [] ps' b hmi rfl
         simp only [List.zip_nil_left, tyAt_nil] at hft
         have happ : apply O R.program fuel
             (interpClosure (.PiType ps (.RefinementType y B pred)) ps' b) vs = .Ok v := by
@@ -9271,7 +9315,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
           have htps : R.unintTparams f' = tps := by simp [InputRead.unintTparams, hfd]
           have hw : interpAt R f' θ = interpClosure (tyAt (tps.zip θ) T) ps b := by
             simp only [interpAt, hl, hty, htps]
-          have hft := (hit.2 f' tps T hfm θ ps b hmi hlen.1).1
+          have hft := hit.2 f' tps T hfm θ ps b hmi hlen.1
           refine ⟨interpAt R f' θ, vcode (interpAt R f' θ), _, ?_, codes_eq _ _ _,
             rfl, ?_, ?_⟩
           · obtain ⟨Ts, U, hxT, hgT, -⟩ := appCheck_spec (hψ _ (Inox.Lowered.mem_of_lookup hg))
