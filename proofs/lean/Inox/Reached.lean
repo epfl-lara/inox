@@ -1032,6 +1032,31 @@ def exhaustClauses (D : List Data) (ts : List SmtTerm) : List SmtTerm :=
       else none
     | none => none)
 
+/-- The clauses of the instances that are clauses of the steps, or that `covered` accepts, with
+the definitions of their local symbols in place: the definition of the result of a typing then
+states it of the term that is typed. -/
+def substClauses (r : TermSteps) (covered : Term → Bool) : List SmtTerm :=
+  let ctx := Std.HashSet.ofList (extend r.base r.fresh)
+  ((substituted r).filter fun q => ctx.contains q.1 || covered q.1).map (·.2)
+
+/-- The refinements `Ra` of the results of the calls that the definitions of the steps name, each
+under a guard of a guarded definition of the steps under which evaluation goes through the call
+(`Paths.refinedA`): what the typing of a variable of function values says of its applications. -/
+def refClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
+    (Ra : List AppRef) : List SmtTerm :=
+  if Ra.isEmpty then [] else
+  let p := pathsOf r
+  let J := guardedCalls r
+  let gs := (r.fresh.filterMap fun st => match st with
+    | .defineGuarded _ g _ => some (__eo_to_smt g)
+    | _ => none).eraseDups
+  (Ra.flatMap fun e => p.defs.flatMap fun d =>
+    if (match smtHead d.2 with
+        | .UConst f _ => decide (f = nm e.g)
+        | _ => false) then
+      gs.map fun g => SmtTerm.imp g (trP (e.xs.zip (smtArgs d.2) ++ [(e.y, d.2)]) e.p)
+    else []).filter (p.refinedA D S Γ J Ra)
+
 /-- The fact `t` holds where the calls that evaluation goes through have values: as
 `reachedCovered0` decides, or since it follows from the clauses of the steps, what the steps
 make true (`guardedTrue`), that a term of a datatype is one of its constructors (`exhaustClauses`)
@@ -1042,7 +1067,8 @@ def reachedCoveredT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
   let covered := reachedCovered0T r R Rr typed Ra Ls
   let C := (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter covered).map __eo_to_smt ++
     guardedTrue r ++ exhaustClauses (dataOf r) ((r.base ++ r.facts).map __eo_to_smt) ++
-    lamClauses r (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) Ls
+    lamClauses r (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) Ls ++
+    (substClauses r covered ++ refClauses r (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) Ra)
   fun t => covered t || entailedBy [] C r.baseLits (__eo_to_smt t)
 
 /-- `reachedCoveredT` where the variables of the query may not be of their types. -/
@@ -1146,7 +1172,9 @@ def coverT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
   { c0
     C := (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter c0.covers).map __eo_to_smt ++
       guardedTrue r ++ exhaustClauses (dataOf r) ((r.base ++ r.facts).map __eo_to_smt) ++
-      lamClauses r (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) Ls
+      lamClauses r (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) Ls ++
+      (substClauses r c0.covers ++
+        refClauses r (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) Ra)
     K := r.baseLits }
 
 theorem reachedCoveredT_eq_cover (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
@@ -3769,9 +3797,32 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   · have hC : ∀ c ∈ (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter
         (reachedCovered0T r R Rr typed Ra Ls)).map __eo_to_smt ++ guardedTrue r ++
         exhaustClauses (dataOf r) ((r.base ++ r.facts).map __eo_to_smt) ++
-        lamClauses r (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) Ls,
+        lamClauses r (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) Ls ++
+        (substClauses r (reachedCovered0T r R Rr typed Ra Ls) ++
+          refClauses r (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) Ra),
         __smtx_model_eval M c = SmtValue.Boolean true := by
       intro c hc
+      rcases List.mem_append.mp hc with hc | hc
+      swap
+      · rcases List.mem_append.mp hc with hc | hc
+        · simp only [substClauses, List.mem_map, List.mem_filter, Bool.or_eq_true,
+            Std.HashSet.contains_ofList, List.contains_iff_mem] at hc
+          obtain ⟨q, ⟨hq, hq'⟩, rfl⟩ := hc
+          rw [← eval_of_substituted hty hsub hsat hq]
+          rcases hq' with hq' | hq'
+          · exact hsat.2 _ (hsub hq')
+          · exact holds_reachedCovered0 hO hty hS hP hpw hEnv hbase hDr hSr hE hΓr hqs hRr hTy
+              hRa hL hq' hsub M hG hsat
+        · unfold refClauses at hc
+          split at hc
+          · cases hc
+          · subst hDr hSr hΓr
+            have hM := ctx_of hty hG.1 hG.2 hsub hsat hbase
+              (fun e he => ⟨sigOf e, (hE e he).1, bodyOf e, (hE e he).2⟩)
+            have hJ := inv_calls hO hty hS hP hEnv hM
+              (r.facts.filterMap (fun t => candOf (__eo_to_smt t)) ++
+                (substituted r).filterMap fun q => candOf q.2)
+            exact refinedA_sound hO hty hS hP hEnv hM hJ hRa (List.mem_filter.mp hc).2
       rcases List.mem_append.mp hc with hc | hc
       swap
       · subst hDr hSr hΓr

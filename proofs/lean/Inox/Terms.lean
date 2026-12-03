@@ -1556,10 +1556,15 @@ def termStepsOf (checked : Checked) (terms : List Term) : Except String TermStep
         (out, cs.drop n, ds.drop nd)) ([], ruleTerms, defs)
     let facts := facts ++ completeFacts.map (·.1)
     -- the facts that the template generator makes as the definition of a local symbol, the
-    -- negation of a quantifier as its instance, which are definitions where they can be steps
+    -- negation of a quantifier as its instance, or as the definition of the result of a typing,
+    -- `(=> b (= result e))`, which is whether the value is of the type and may be false, as that
+    -- of an argument outside of the domain of a function: they are definitions where they can be
+    -- steps
     let tagDefs := (facts.zip (factTags checked counts ruleTerms fresh)).filterMap fun (t, tag) =>
       match tag, t with
       | some ("forall", "negated-instance"), .Apply (.Apply (.UOp .eq) _) _ => some t
+      | some ("typing", "result"),
+        .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) (.UConst _ _)) _) => some t
       | _, _ => none
     let defs := defs ++ tagDefs
     -- a constant that a fact `(=> b (= c e))` unfolds and that has a definition other than the
@@ -1569,11 +1574,13 @@ def termStepsOf (checked : Checked) (terms : List Term) : Except String TermStep
       | .Apply (.Apply (.UOp .eq) _) (.Apply (.Apply (.Apply (.UOp .ite) _) _) (.Boolean true)) =>
         false
       | .Apply (.Apply (.UOp .eq) v) _ => v == c
+      | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) v) _) => v == c
       | _ => false
     let tried :=
       addDefinitions eqs base (unconstrained eqs base fresh defs facts defd ++ fresh) defs
     let placed (c : Term) : Bool := defd c && tried.any fun st => match st with
       | .define c' _ => c' == c
+      | .defineGuarded c' _ _ => c' == c
       | _ => false
     let fresh := unconstrained eqs base fresh defs facts placed ++ fresh
     .ok { assums := [], base,
