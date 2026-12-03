@@ -1655,10 +1655,9 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   the 4 of `selections-of-constructions-with-partial-fields`, the first of
   `real-division-by-zero-is-infeasible` and the 3 of
   `constructions-under-invariants`, that of
-  `bitvector-division-by-zero-is-total`, the 2 of
+  `bitvector-division-by-zero-is-total`, 3 of the 6 of
   `empty-function-codomains`, that of `empty-type-parameter`, that of
-  `unification`, the 2 of
-  `cache-tree-inside-and-outside-of-a-quantifier-domain`, the 5 of
+  `unification`, the 5 of
   `quantifiers-in-connectives-over-partial-bodies`, that of `size-negative`,
   the first of `none-comparisons-with-constructors-without-functions`, the 6 of
   `lambdas-with-partial-bodies-extensional`, the 4 of
@@ -1666,11 +1665,15 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   that of `refined-result-of-a-curried-function` and the regression
   certificates of `LambdaPointers-Issue115`, `FunctionMatchers`,
   `SchedulerMulti`, the second of `Lambdas3` and the third of `STLCTerms`, and
-  the 3 of `propositional-bound-quantifier`, the 3 unsatisfiable ones of
-  `cache-inductive-adt-inside-and-outside-of-a-quantifier-domain`, that of
+  the 3 of `propositional-bound-quantifier`, that of
   `in-recursive-function-3`, that of `element-in-mask` and that of
-  `sets-with-empty-base-type-are-empty`, 65 in all, as
-  `inox-solution --input` says.
+  `sets-with-empty-base-type-are-empty`, 61 in all, as
+  `inox-solution --input` says. The 5 of
+  `cache-tree-inside-and-outside-of-a-quantifier-domain` and
+  `cache-inductive-adt-inside-and-outside-of-a-quantifier-domain` trust their
+  lowering: their variable of function values takes a datatype with a refined
+  field, of which `OfTy` types more values than Inox does, so that the type
+  that Inox gives the variable says nothing of its applications to them.
   The encoders aren't in this theorem yet.
 - **The link between the proof and the script.** The checker checks that each
   assumption of the proof is the text of an assert of the script, up to how
