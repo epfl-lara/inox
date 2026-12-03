@@ -1527,7 +1527,10 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   a refined integer, whose predicate compares it with literals (`refNames`,
   `pBoolOf`): the refinement of the results is then that of the applications
   to arguments of which the predicate holds, as Inox types the results of the
-  others without their refinements only.
+  others without their refinements only. A variable is only read at such a
+  type where each refinement mentions its own variable only (`closedRefs`): a
+  sort whose refinements mention the variable of a parameter is a dependent
+  type, at which the variable isn't read.
   An uninterpreted function of the input without type parameters that no
   definition calls is read as such a variable, whose calls are its
   applications (`unintApps`), so that the solutions are of all its function

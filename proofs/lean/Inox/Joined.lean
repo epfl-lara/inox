@@ -2164,6 +2164,30 @@ def calledIn (definitions : List Sexp) (f : String) : Bool :=
     | .expr (.atom "declare-fun" :: _) => false
     | d => mentions f 1000 d
 
+/-- The predicate mentions no variable other than `x`. -/
+def pureOver (x : Id) : Expr → Bool
+  | .IntegerLiteral _ | .BooleanLiteral _ => true
+  | .Variable z => z == x
+  | .Not a => pureOver x a
+  | .Plus a b | .Minus a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
+  | .GreaterEquals a b => pureOver x a && pureOver x b
+  | _ => false
+
+/-- The refinements of the type mention no variable other than their own: a sort of function
+values whose refinements mention the variable of a parameter is a dependent type, which this
+type doesn't say. -/
+def closedRefs : Nat → Ty → Bool
+  | 0, _ => false
+  | n + 1, T => match T with
+    | .RefinementType y B p => pureOver y p && closedRefs n B
+    | .FunctionType Ts U => Ts.all (closedRefs n) && closedRefs n U
+    | .TupleType Ts => Ts.all (closedRefs n)
+    | .SetType A | .BagType A => closedRefs n A
+    | .MapType K V => closedRefs n K && closedRefs n V
+    | .ADTType _ Ts => Ts.all (closedRefs n)
+    | .PiType _ _ | .SigmaType _ _ => false
+    | _ => true
+
 /-- The input of the certificate, or why it isn't read: every definition is that of a function
 over the sorts that are read, that of a datatype or that of the invariant of a datatype, which
 is the function `s$inv` of the datatype `s`, and every constraint is read. -/
@@ -2250,7 +2274,8 @@ def readInput (certificate : Sexp) : Except String InputRead := do
           (Inox.Input.readSortTy c [] 100 s).map (Param.Param x)) why
         pure (Ty.PiType ts U)
       | none => do
-        pure (Ty.FunctionType (← orThrow (ps.mapM (Inox.Input.readSortTy c [] 100)) why) U)
+        let T := Ty.FunctionType (← orThrow (ps.mapM (Inox.Input.readSortTy c [] 100)) why) U
+        if closedRefs 100 T then pure T else throw why
     match plainTy T with
     | .FunctionType Ts U' =>
       if U' :: Ts |>.all fun T => isPrimTy T || isDataTy T then pure (some (f, T))
@@ -2259,7 +2284,8 @@ def readInput (certificate : Sexp) : Except String InputRead := do
   -- the types of the variables of function values, whose results may be refined
   let varFunTys : List (Id × Ty) := declared.filterMap fun (x, s) =>
     match primTy s, Inox.Input.readSortTy c [] 100 s with
-    | none, some (.FunctionType Ts U) => some (x, .FunctionType Ts U)
+    | none, some (.FunctionType Ts U) =>
+      if closedRefs 100 (.FunctionType Ts U) then some (x, .FunctionType Ts U) else none
     | _, _ => none
   let vars ← (declared ++ unintVars).mapM fun (x, s) =>
       match primTy s, s with
