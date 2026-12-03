@@ -521,6 +521,26 @@ theorem inputLams_spec {qs : List Expr} {x1 x2 : Id} {b1 b2 : Expr}
     rfl
   · cases h
 
+theorem eht_int {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {vs : List Value} {x : Id}
+    {T : Ty} (hT : erase T = .IntegerType)
+    (h : O.have_types P env vs (erase_all (param_types [.Param x T])) = true) :
+    ∃ i, vs = [.IntV i] := by
+  simp only [param_types, erase_all, hT] at h
+  rw [hO.have_types] at h
+  match vs, h with
+  | [], h => simp at h
+  | [v], h =>
+    simp only [Bool.and_eq_true] at h
+    have h1 := h.1
+    rw [hO.has_type] at h1
+    cases v <;> simp at h1
+    exact ⟨_, rfl⟩
+  | _ :: _ :: _, h =>
+    simp only [Bool.and_eq_true] at h
+    have h2 := h.2
+    rw [hO.have_types] at h2
+    simp at h2
+
 theorem pht_int {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {vs : List Value} {x : Id}
     (h : O.params_have_types P env vs [.Param x .IntegerType] = true) : ∃ i, vs = [.IntV i] := by
   rw [hO.params_have_types] at h
@@ -600,7 +620,7 @@ theorem input_differ {O : Oracle} (hO : O.Sound) {R : InputRead} {x1 x2 : Id} {b
     simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq, not_or,
       Bool.not_eq_false] at hvs'
     obtain ⟨hpt, hnone, hne⟩ := hvs'
-    obtain ⟨i, rfl⟩ := pht_int hO hpt
+    obtain ⟨i, rfl⟩ := eht_int hO (by simp [erase]) hpt
     obtain ⟨e1a, e1b⟩ := eval_out (i := i) (O := O) (fs := R.funs) (x1 := R.ctors) (x2 := R.sorts)
       (x3 := R.interps) (x4 := .ExtensionalEquality) hO b1
       (lookups_param (T := []) (vars := .Binding x1 (.IntV i) :: bs) (x := x1)
@@ -1312,14 +1332,13 @@ theorem no_input_solution_lamApp {O : Oracle} (hO : O.Sound) {R : InputRead}
   cases same
   · simp [hB, hE] at hn
   clear hn
-  obtain ⟨z, rfl⟩ : ∃ z, ps = [.Param z .IntegerType] := by
+  obtain ⟨z, Tz, rfl, hTz⟩ : ∃ z Tz, ps = [.Param z Tz] ∧ erase Tz = .IntegerType := by
     match ps, hps with
     | [.Param z T'], h =>
-      simp only [param_types, List.cons.injEq, and_true] at h
-      subst h
-      exact ⟨z, rfl⟩
-    | [], h => simp [param_types] at h
-    | .Param _ _ :: .Param _ _ :: _, h => simp [param_types] at h
+      simp only [param_types, erase_all, erase, List.cons.injEq, and_true] at h
+      exact ⟨z, T', rfl, h⟩
+    | [], h => simp [param_types, erase_all] at h
+    | .Param _ _ :: .Param _ _ :: _, h => simp [param_types, erase_all] at h
   have ha := (happ [.IntV k] (.cons (Inox.Simplified.OfTy.int k) .nil) n a hB).1
   cases ha
   rename_i c'
@@ -1340,9 +1359,9 @@ theorem no_input_solution_lamApp {O : Oracle} (hO : O.Sound) {R : InputRead}
   · cases hA
   simp only [Result.Ok.injEq, decide_eq_true_eq] at hA
   have hk := hA [.IntV k]
-  simp only [hO.params_have_types, hO.has_type, Bool.not_eq_true', Bool.or_eq_true,
-    decide_eq_true_eq, Bool.and_self, Bool.true_eq_false, false_or, Bool.and_eq_true,
-    decide_eq_false_iff_not] at hk
+  simp only [param_types, erase_all, hTz, hO.have_types, hO.has_type, Bool.not_eq_true',
+    Bool.or_eq_true, decide_eq_true_eq, Bool.and_self, Bool.true_eq_false, false_or,
+    Bool.and_eq_true, decide_eq_false_iff_not] at hk
   rcases hk with hnone | ⟨fuel, a', b', ⟨h1, h2⟩, h3⟩
   · exact (hnone n _).1 hB
   have hu := apply_ok_unique hO hB h1

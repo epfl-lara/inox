@@ -2176,23 +2176,23 @@ open Classical in
 /-- Closures whose applications to the values of their parameters' types have the same results
 are compared alike. -/
 theorem ce_congr (hO : O.Sound) {ps : List Param} {b b' : Expr} {env : Env} {d : Value}
-    (h : ∀ vs, O.params_have_types P env vs ps = true → ∀ fuel,
+    (h : ∀ vs, O.have_types P env vs (erase_all (param_types ps)) = true → ∀ fuel,
       apply O P fuel (.ClosureV ps b env) vs = apply O P fuel (.ClosureV ps b' env) vs) :
     O.closures_equal P (.ClosureV ps b env) d = O.closures_equal P (.ClosureV ps b' env) d := by
-  have hc : ∀ vs (X : (Int → Result Value) → Bool), (O.params_have_types P env vs ps &&
+  have hc : ∀ vs (X : (Int → Result Value) → Bool), (O.have_types P env vs (erase_all (param_types ps)) &&
       X (fun fuel => apply O P fuel (.ClosureV ps b env) vs)) =
-      (O.params_have_types P env vs ps &&
+      (O.have_types P env vs (erase_all (param_types ps)) &&
         X (fun fuel => apply O P fuel (.ClosureV ps b' env) vs)) := by
     intro vs X
-    by_cases hvs : O.params_have_types P env vs ps = true
+    by_cases hvs : O.have_types P env vs (erase_all (param_types ps)) = true
     · rw [funext (h vs hvs)]
     · simp [hvs]
-  have hd : ∀ vs (X : (Int → Result Value) → Bool), (!O.params_have_types P env vs ps ||
+  have hd : ∀ vs (X : (Int → Result Value) → Bool), (!O.have_types P env vs (erase_all (param_types ps)) ||
       X (fun fuel => apply O P fuel (.ClosureV ps b env) vs)) =
-      (!O.params_have_types P env vs ps ||
+      (!O.have_types P env vs (erase_all (param_types ps)) ||
         X (fun fuel => apply O P fuel (.ClosureV ps b' env) vs)) := by
     intro vs X
-    by_cases hvs : O.params_have_types P env vs ps = true
+    by_cases hvs : O.have_types P env vs (erase_all (param_types ps)) = true
     · rw [funext (h vs hvs)]
     · simp [hvs]
   rw [hO.closures_equal, hO.closures_equal]
@@ -2206,13 +2206,74 @@ theorem ce_congr (hO : O.Sound) {ps : List Param} {b b' : Expr} {env : Env} {d :
   simp only at e1 e2
   simp only [e1, e2]
 
+theorem lookup_param_e (hO : O.Sound) {vars : List Binding} {env : Env} : ∀ (ps : List Param)
+    (vs : List Value) (bs : List Binding), (param_ids ps).Nodup →
+    O.have_types P env vs (erase_all (param_types ps)) = true →
+    bind_all (param_ids ps) vs = .Ok bs →
+    ∀ x T, Param.Param x T ∈ ps → ∃ w, lookup_var (append_env bs vars) x = .Ok w ∧
+      O.has_type P env w (erase T) = true
+  | [], _, _, _, _, _, x, T, hm => by simp at hm
+  | .Param y U :: ps, v :: vs, bs, hnd, hty, hbs, x, T, hm => by
+    simp only [param_types, erase_all] at hty
+    rw [hO.have_types] at hty
+    simp only [Bool.and_eq_true] at hty
+    simp only [param_ids] at hbs hnd
+    rw [bind_all] at hbs
+    split at hbs
+    · next bs' hbs' =>
+      cases hbs
+      by_cases hxy : x = y
+      · subst hxy
+        have hT : T = U := by
+          rcases List.mem_cons.mp hm with h | h
+          · cases h; rfl
+          · have := (List.nodup_cons.mp hnd).1
+            exact absurd (param_ids_mem h) this
+        subst hT
+        exact ⟨v, by simp [append_env, lookup_var], hty.1⟩
+      · have hm' : Param.Param x T ∈ ps := by
+          rcases List.mem_cons.mp hm with h | h
+          · cases h; exact absurd rfl hxy
+          · exact h
+        obtain ⟨w, hw, hwt⟩ :=
+          lookup_param_e hO ps vs bs' (List.nodup_cons.mp hnd).2 hty.2 hbs' x T hm'
+        exact ⟨w, by simp only [append_env, lookup_var, hxy, dite_false]; exact hw, hwt⟩
+    · cases hbs
+    · cases hbs
+  | .Param _ _ :: _, [], _, _, hty, _, _, _, _ => by
+    simp only [param_types, erase_all] at hty
+    rw [hO.have_types] at hty; simp at hty
+
+/-- The facts of the parameters hold of the values of their types without their refinements. -/
+theorem paramFacts_hold_e (hO : O.Sound) {ps : List Param} {vs : List Value} {bs : List Binding}
+    {env : Env} {tys : List TypeBinding} {vars : List Binding} {fuel : Int}
+    (hty : O.have_types P env vs (erase_all (param_types ps)) = true)
+    (hbs : bind_all (param_ids ps) vs = .Ok bs) :
+    ∀ f ∈ paramFacts ps, f.Holds O P fuel (Env.Env tys (append_env bs vars)) := by
+  intro f hf
+  unfold paramFacts at hf
+  split at hf
+  · next hnd =>
+    obtain ⟨⟨x, T⟩, hm, hf⟩ := List.mem_filterMap.mp hf
+    obtain ⟨w, hw, hwt⟩ := lookup_param_e (vars := vars) hO ps vs bs hnd hty hbs x T hm
+    cases T
+    all_goals first | (simp at hf; done) | skip
+    all_goals
+      simp only [Option.some.injEq] at hf
+      subst hf
+      refine ⟨w, hw, ?_⟩
+      simp only [erase] at hwt
+      rw [hO.has_type] at hwt
+      cases w <;> simp at hwt <;> rfl
+  · simp at hf
+
 /-- An equality of a lambda, whose body has the same results as another, has the result of the
 equality of the lambda of the other. -/
 theorem equiv_EqLam (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' c : Expr}
     (h : Equiv O P (paramFacts ps) b b') :
     Equiv O P Fs (.Equals (.Lambda ps b) c) (.Equals (.Lambda ps b') c) := by
   intro fuel env _
-  have key : ∀ vs, O.params_have_types P env vs ps = true → ∀ f,
+  have key : ∀ vs, O.have_types P env vs (erase_all (param_types ps)) = true → ∀ f,
       apply O P f (.ClosureV ps b env) vs = apply O P f (.ClosureV ps b' env) vs := by
     intro vs hvs f
     cases env with
@@ -2221,7 +2282,7 @@ theorem equiv_EqLam (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' c : 
     split
     · rfl
     · cases hbs : bind_all (param_ids ps) vs with
-      | Ok bs => exact h _ _ (paramFacts_hold hO hvs hbs)
+      | Ok bs => exact h _ _ (paramFacts_hold_e hO hvs hbs)
       | _ => rfl
   simp only [eval]
   cases eval O P fuel env c with
@@ -3469,11 +3530,12 @@ theorem lamNeCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
           cases hr
           simp only [decide_eq_false_iff_not]
           intro hall
-          have ht : O.params_have_types (.Program fs cs ss is .ExtensionalEquality) (.Env tys vars)
-              [.IntV i] [.Param x .IntegerType] = true := by
-            rw [hO.params_have_types]
+          have ht : O.have_types (.Program fs cs ss is .ExtensionalEquality) (.Env tys vars)
+              [.IntV i] (erase_all (param_types [.Param x .IntegerType])) = true := by
+            simp only [param_types, erase_all, erase]
+            rw [hO.have_types]
             simp only [Bool.and_eq_true]
-            rw [hO.params_have_types, hO.has_type]
+            rw [hO.have_types, hO.has_type]
             simp
           have h0 := hall [.IntV i]
           simp only [ht, Bool.not_true, Bool.false_or, Bool.or_eq_true, decide_eq_true_eq] at h0
@@ -3589,8 +3651,8 @@ theorem alphaCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
         simp only [decide_eq_true_eq]
         intro vs
         simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq]
-        by_cases hty : O.params_have_types (.Program fs cs ss is .ExtensionalEquality)
-          (.Env tys vars) vs [.Param x T] = true
+        by_cases hty : O.have_types (.Program fs cs ss is .ExtensionalEquality)
+          (.Env tys vars) vs (erase_all (param_types [.Param x T])) = true
         · right
           by_cases hex : ∃ fuel a, apply O (.Program fs cs ss is .ExtensionalEquality) fuel
               (.ClosureV [.Param x T] b (.Env tys vars)) vs = .Ok a
@@ -3600,7 +3662,8 @@ theorem alphaCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
             simp only [Bool.and_eq_true, decide_eq_true_eq]
             refine ⟨⟨ha, by rw [← hap]; exact ha⟩, value_eq_refl hO _ ?_⟩
             -- the value of the body is primitive
-            rw [hO.params_have_types] at hty
+            simp only [param_types, erase_all] at hty
+            rw [hO.have_types] at hty
             cases vs with
             | nil => simp at hty
             | cons w ws =>
@@ -3618,9 +3681,9 @@ theorem alphaCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
                   simp only [List.mem_singleton] at hf
                   subst hf
                   refine ⟨w, by simp [env_vars, lookup_var], ?_⟩
-                  rw [hO.has_type] at hw
                   split at hT <;> simp at hT
-                  all_goals (cases w <;> simp at hw <;> rfl)
+                  all_goals
+                    (simp only [erase] at hw; rw [hO.has_type] at hw; cases w <;> simp at hw <;> rfl)
           · left
             intro f a
             simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
@@ -3741,28 +3804,29 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
     rw [hO.has_type]
     simp only [param_types_wit, decide_true, Bool.true_and]
     rw [hO.function_has_type]
-    simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
+    simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true',
+      decide_eq_false_iff_not]
     intro vs fuel' r
-    by_cases hvs : O.have_types P env' vs Ts = true
+    have hpl : erase U = U := by
+      cases U <;> simp [baseWitness] at hu <;> first | rfl | simp [erase]
+    by_cases ha : apply O P fuel' (.ClosureV (witParams Ts) wu env) vs = .Ok r
     · right
-      by_cases ha : apply O P fuel' (.ClosureV (witParams Ts) wu env) vs = .Ok r
-      · right
-        cases env with
-        | Env tys vars =>
-        simp only [apply] at ha
-        split at ha
+      cases env with
+      | Env tys vars =>
+      simp only [apply] at ha
+      split at ha
+      · cases ha
+      · split at ha
+        · next bs hbs =>
+          obtain ⟨r', hr, hrt⟩ :=
+            baseWitness_typed hO hu (fuel' - 1) (Env.Env tys (append_env bs vars))
+          rw [hr] at ha
+          cases ha
+          rw [hpl]
+          exact ⟨.inr (hrt env'), .inr (hrt env')⟩
         · cases ha
-        · split at ha
-          · next bs hbs =>
-            obtain ⟨r', hr, hrt⟩ :=
-              baseWitness_typed hO hu (fuel' - 1) (Env.Env tys (append_env bs vars))
-            rw [hr] at ha
-            cases ha
-            exact hrt env'
-          · cases ha
-          · cases ha
-      · left; exact ha
-    · left; simpa using hvs
+        · cases ha
+    · left; exact ha
   · exact baseWitness_typed hO h fuel env
 
 /-- Parameters whose types have values have values of their types. -/

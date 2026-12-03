@@ -44,7 +44,8 @@ inductive Ext : Value → Value → Prop where
   | set {B B' : Ty} {xs xs' : List Value} (h : Exts xs xs') : Ext (.SetV B xs) (.SetV B' xs')
   | clo {ps ps' : List Param} {b b' : Expr} {e e' : Env}
       (hty : funEq P = true →
-        ∀ vs, O.params_have_types P e vs ps = O.params_have_types P e' vs ps')
+        ∀ vs, O.have_types P e vs (erase_all (param_types ps)) =
+        O.have_types P e' vs (erase_all (param_types ps')))
       (hok : ∀ fuel vs, (∃ a, apply O P fuel (.ClosureV ps b e) vs = .Ok a) →
         (∃ a', apply O P fuel (.ClosureV ps' b' e') vs = .Ok a'))
       (hback : funEq P = true → ∀ fuel vs,
@@ -175,7 +176,8 @@ theorem ce_right (hO : O.Sound) {f g g' : Value}
 open Classical in
 /-- `ce_right`, as the first operand. -/
 theorem ce_left (hO : O.Sound) {ps ps' : List Param} {b b' : Expr} {e e' : Env} {g : Value}
-    (hty : ∀ vs, O.params_have_types P e vs ps = O.params_have_types P e' vs ps')
+    (hty : ∀ vs, O.have_types P e vs (erase_all (param_types ps)) =
+        O.have_types P e' vs (erase_all (param_types ps')))
     (hok : ∀ fuel vs, (∃ a, apply O P fuel (.ClosureV ps b e) vs = .Ok a) ↔
       (∃ a', apply O P fuel (.ClosureV ps' b' e') vs = .Ok a'))
     (hoof : ∀ vs, (∀ fuel, apply O P fuel (.ClosureV ps b e) vs = .OutOfFuel) ↔
@@ -272,7 +274,8 @@ theorem same_set (hO : O.Sound) {B B' : Ty} {xs xs' : List Value} (h : Sames O P
 
 theorem same_clo (hO : O.Sound) {ps ps' : List Param} {b b' : Expr} {e e' : Env}
     (hty : funEq P = true →
-      ∀ vs, O.params_have_types P e vs ps = O.params_have_types P e' vs ps')
+      ∀ vs, O.have_types P e vs (erase_all (param_types ps)) =
+        O.have_types P e' vs (erase_all (param_types ps')))
     (hok : ∀ fuel vs, (∃ a, apply O P fuel (.ClosureV ps b e) vs = .Ok a) →
       (∃ a', apply O P fuel (.ClosureV ps' b' e') vs = .Ok a'))
     (hback : funEq P = true → ∀ fuel vs,
@@ -1255,8 +1258,9 @@ theorem vf_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {fns : Lis
         (fun fuel vs a a' h1 h2 => ?_)⟩
       · cases T <;> simp [primParam] at hT <;>
           (cases vs with
-            | nil => simp [hO.params_have_types]
-            | cons u vs => cases vs <;> simp [hO.params_have_types, hO.has_type])
+            | nil => simp [param_types, erase_all, erase, hO.have_types]
+            | cons u vs =>
+              cases vs <;> simp [param_types, erase_all, erase, hO.have_types, hO.has_type])
       · rw [hap, h2] at h1
         cases h1
         exact .refl _
@@ -1830,8 +1834,9 @@ theorem closedLam_ext (hO : O.Sound) {e : Expr} (h : closedLam e = true) {fuel1 
       (fun fuel vs a a' h1 h2 => ?_)
     · cases T <;> simp [primParam] at hT <;>
         (cases vs with
-          | nil => simp [hO.params_have_types]
-          | cons u vs => cases vs <;> simp [hO.params_have_types, hO.has_type])
+          | nil => simp [param_types, erase_all, erase, hO.have_types]
+          | cons u vs =>
+            cases vs <;> simp [param_types, erase_all, erase, hO.have_types, hO.has_type])
     · rw [hap, h2] at h1
       cases h1
       exact .refl _

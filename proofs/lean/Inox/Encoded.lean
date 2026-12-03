@@ -1709,6 +1709,14 @@ theorem param_types_map : ∀ (ts : List Ty), param_types (ts.map (Param.Param "
   | [] => by simp [param_types]
   | t :: ts => by simp [param_types, param_types_map ts]
 
+/-- A type that the type arguments make simple has no refinements to erase. -/
+theorem erase_of_simple (hO : O.Sound) {T0 : Ty} (hs : SimpleTy T0) :
+    ∀ (tenv : List TypeBinding) (T : Ty), O.resolve tenv T = T0 → erase T = T
+  | tenv, T, h => by
+    rw [hO.resolve] at h
+    cases T <;> simp only [] at h <;>
+      first | rfl | (simp [erase]; done) | (subst h; simp [SimpleTy] at hs)
+
 open Classical in
 /-- Types of `Inhab` have values in any program. -/
 theorem inhab_typed (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : Inhab Te t)
@@ -1721,6 +1729,11 @@ theorem inhab_typed (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h :
     subst h
     exact ⟨valOf T0, by rw [has_type_simple hO Q hs _ tys vars _ hT]; exact valOf_typed hO Q hs⟩
   | @fn ts t ht =>
+    have hpl : erase t = t := by
+      rcases ht with rfl | rfl | rfl
+      · first | rfl | simp [erase]
+      · first | rfl | simp [erase]
+      · exact erase_of_simple hO hs tys _ hT
     have pick : ∃ T1, (∀ (Q : Program) (fuel : Int) (env : Env),
         eval O Q fuel env (litOf T1) = .Ok (valOf T1)) ∧
           O.has_type Q (.Env tys vars) (valOf T1) t = true := by
@@ -1735,24 +1748,19 @@ theorem inhab_typed (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h :
     simp only [param_types_map, decide_true, Bool.true_and]
     rw [hO.function_has_type]
     refine decide_eq_true (fun vs fuel r => ?_)
-    cases hv : O.have_types Q (.Env tys vars) vs ts
-    · simp
-    · have hl := ht_len hO Q _ vs ts hv
-      obtain ⟨bs, hbs⟩ := bind_len (param_ids (ts.map (Param.Param "_"))) vs
-        (by rw [param_ids_length]; simp [hl])
-      simp only [Bool.not_true, Bool.false_or, Bool.or_eq_true, Bool.not_eq_true',
-        decide_eq_false_iff_not]
-      by_cases ha : apply O Q fuel
-          (.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env [] [])) vs = .Ok r
-      · right
-        have hr : r = valOf T1 := by
-          simp only [apply, hbs, he] at ha
-          split at ha
-          · cases ha
-          · exact (Result.Ok.inj ha).symm
-        subst hr
-        exact hty
-      · left; exact ha
+    simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
+    by_cases ha : apply O Q fuel
+        (.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env [] [])) vs = .Ok r
+    · right
+      have hr : r = valOf T1 := by
+        simp only [apply] at ha
+        split at ha
+        · cases ha
+        · split at ha <;> first | cases ha | (rw [he] at ha; exact (Result.Ok.inj ha).symm)
+      subst hr
+      rw [hpl]
+      exact ⟨.inr hty, .inr hty⟩
+    · left; exact ha
 
 theorem params_inhab (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) (Q : Program)
     (tys : List TypeBinding) (hT : O.resolve tys Te = T0) :

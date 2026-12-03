@@ -2137,13 +2137,20 @@ for some fuel. A type parameter stands for the type it is bound to, and for the
 integers if it isn't bound. `PropType`, the type of propositions, has the
 Booleans as values.
 
-A value of a function type is a closure whose parameters have exactly the
-parameter types of the function type, and whose value on an input of these
-types, where it has one, is of its result type. The types of the
-parameters matter because the extensional equality of closures compares them on
-the inputs of the types of the first one's parameters: a closure of other
-parameter types would equal a lambda while disagreeing with it on the inputs
-of the function type. Function values
+A value of a function type is a closure whose parameters have the parameter
+types of the function type, up to their refinements, and whose value on an
+input of these types, where it has one, is of its result type. Outside of
+these types, its value on an input of the parameter types without their
+refinements (`erase`), where it has one, is of the result type without its
+refinements: a lambda of `{x: Int | x > 0} => {y: Int | y > 0}` applied to `0`
+may return `0`, but not a Boolean, as the body of a lambda is of the type of
+its result whatever the refinements say. The types of the parameters matter
+because the extensional equality of closures compares them on the inputs of
+the types of the first one's parameters, without their refinements: a closure
+of other parameter types would equal a lambda while disagreeing with it on
+the inputs of the function type. The refinements of the parameters don't
+matter to the equality: two lambdas that agree where the refinements hold
+and differ elsewhere are different. Function values
 are partial, as Inox's lambdas are, which can get stuck or diverge when
 applied: quantifiers and free variables range over these too. A function type
 therefore always has values, also when its result type has none: the closure
@@ -2154,7 +2161,8 @@ Types are checked in an environment, as the predicates of refinements can
 refer to variables. The dependent types bind their parameters in it: a value
 of `(PiType params to)` is a closure whose parameters have the types of
 `params` and whose value on an input of these types, where it has one, is of
-`to` with the parameters bound to the input, and a value of `(SigmaType params to)` is a
+`to` with the parameters bound to the input (and of `to` without its
+refinements on an input of the types without theirs), and a value of `(SigmaType params to)` is a
 tuple whose first elements have the parameters' types, each with the previous
 ones bound, and whose last element has type `to` with all of them bound. A
 type that a type parameter is bound to is checked in the environment of its
@@ -2229,12 +2237,12 @@ The quantifiers over values and fuel are in their own functions, so that
 
 (case has-type (FunctionType from to)
   (match v
-    ((ClosureV params _ _) (and (= (param-types params) from) (function-has-type P env v from to)))
+    ((ClosureV params _ _) (and (= (erase-all (param-types params)) (erase-all from)) (function-has-type P env v from to)))
     (_ false)))
 
 (case has-type (PiType ps to)
   (match v
-    ((ClosureV params _ _) (and (= (param-types params) (param-types ps)) (pi-has-type P env v ps to)))
+    ((ClosureV params _ _) (and (= (erase-all (param-types params)) (erase-params ps)) (pi-has-type P env v ps to)))
     (_ false)))
 
 (case has-type (SigmaType ps to)
@@ -2273,14 +2281,17 @@ The quantifiers over values and fuel are in their own functions, so that
 
 (define (function-has-type (P Program) (env Env) (f Value) (from (List Type)) (to Type)) Bool
   (forall ((vs (List Value)) (fuel Int) (r Value))
-    (or (not (have-types P env vs from))
-      (or (not (= (apply P fuel f vs) (Ok r))) (has-type P env r to)))))
+    (or (not (= (apply P fuel f vs) (Ok r)))
+      (and (or (not (have-types P env vs (erase-all from))) (has-type P env r (erase to)))
+        (or (not (have-types P env vs from)) (has-type P env r to))))))
 
 (define (pi-has-type (P Program) (env Env) (f Value) (ps (List Param)) (to Type)) Bool
   (forall ((vs (List Value)) (fuel Int) (r Value) (bs (List Binding)))
-    (or (not (params-have-types P env vs ps))
-      (or (not (and (= (bind-all (param-ids ps) vs) (Ok bs)) (= (apply P fuel f vs) (Ok r))))
-        (has-type P (Env (env-types env) (append-env bs (env-vars env))) r to)))))
+    (or (not (and (= (bind-all (param-ids ps) vs) (Ok bs)) (= (apply P fuel f vs) (Ok r))))
+      (and
+        (or (not (have-types P env vs (erase-params ps))) (has-type P env r (erase to)))
+        (or (not (params-have-types P env vs ps))
+          (has-type P (Env (env-types env) (append-env bs (env-vars env))) r to))))))
 
 (define (sigma-has-type (P Program) (env Env) (vs (List Value)) (ps (List Param)) (to Type)) Bool
   (match ps
@@ -2385,7 +2396,7 @@ else, since `false` takes precedence.
 ```
 
 Under `ExtensionalEquality`, comparing two closures applies them to every
-input of the first one's parameter types, so it diverges when one of them
+input of the first one's parameter types without their refinements, so it diverges when one of them
 diverges on such an input: it runs out of fuel for every amount of fuel.
 Otherwise, they are equal when, on every such input, either neither has a
 value, or both have equal values, for some fuel. They differ on an input on
@@ -2396,12 +2407,12 @@ which one of them gets stuck and the other has a value, as in Inox.
   (match f
     ((ClosureV params _ cenv)
       (if (exists ((vs (List Value)))
-            (and (params-have-types P cenv vs params)
+            (and (have-types P cenv vs (erase-all (param-types params)))
               (or (forall ((fuel Int)) (= (apply P fuel f vs) (OutOfFuel)))
                 (forall ((fuel Int)) (= (apply P fuel g vs) (OutOfFuel))))))
         (OutOfFuel)
         (Ok (forall ((vs (List Value)))
-          (or (not (params-have-types P cenv vs params))
+          (or (not (have-types P cenv vs (erase-all (param-types params))))
             (or
               (forall ((fuel Int) (a Value))
                 (and (not (= (apply P fuel f vs) (Ok a))) (not (= (apply P fuel g vs) (Ok a)))))
