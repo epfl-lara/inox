@@ -1089,6 +1089,9 @@ of the query of its type. `no_solution_of_reachedA` also assumes refinements
 `Ra` of the results of the calls of a function where an argument is the result
 of a call of another one whose first argument is a variable of the query
 (`AppRef`, `RaOk`), which `reachedCheckU` decides with them (`Paths.refinedA`).
+Such a refinement may be one of the calls of whose arguments a predicate
+holds: the fact is then the disjunction of the negation of that predicate of
+the arguments and of the refinement (`domForm`).
 It also assumes that the equations `Ls` of the applications of lambdas, read
 from their dispatch functions, are those of their bodies at the lambdas, which
 are variables of the query, where the dispatch function is a function of the
@@ -1520,7 +1523,14 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   calls of the function of the variable (`Link.appRefs2`), down a chain of
   applications (`ChainV`): both hold where the value of the variable is of its
   type (`raOk_link`), as a call that has a value is an application that has
-  one, of the type of its result.
+  one, of the type of its result. One of the parameters of the variable may be
+  a refined integer, whose predicate compares it with literals (`refNames`,
+  `pBoolOf`): the refinement of the results is then that of the applications
+  to arguments of which the predicate holds, as Inox types the results of the
+  others without their refinements only. A variable is only read at such a
+  type where each refinement mentions its own variable only (`closedRefs`): a
+  sort whose refinements mention the variable of a parameter is a dependent
+  type, at which the variable isn't read.
   An uninterpreted function of the input without type parameters that no
   definition calls is read as such a variable, whose calls are its
   applications (`unintApps`), so that the solutions are of all its function
@@ -1565,7 +1575,8 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   primitive value, and of what its body is lowered to.
   Their results may be refined, by their parameters where those are named, as
   Inox's dependent types of function values do: the solutions are of these
-  types (`funTys`), which are lowered without their refinements (`plainTy`).
+  types (`funTys`), which are lowered without their refinements, nor those of
+  their parameters where their results aren't function values (`plainTy`).
   A call of a
   function of the input may be lowered to its body, where its parameters are
   its arguments, variables or integers (`Lowers.inline`), the bound variable
