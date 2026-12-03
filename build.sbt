@@ -68,7 +68,10 @@ libraryDependencies ++= Seq(
   "ch.epfl.lara" %% "scala-smtlib" % "0.2.5",
   ("io.github.uuverifiers" %% "eldarica" % "2.3")
     .cross(CrossVersion.for3Use2_13)
-    .excludeAll(doubleDependencies: _*),
+    .excludeAll(doubleDependencies: _*)
+    // Eldarica declares the ANTLR 3 tool (with antlr-runtime, stringtemplate and ANTLR 2), but none of its classes
+    // or Princess's refer to ANTLR: its parsers are generated with CUP (java-cup-runtime) and JFlex.
+    .exclude("org.antlr", "antlr"),
   ("io.github.uuverifiers" %% "princess" % "2026-05-20")
     .cross(CrossVersion.for3Use2_13)
     .excludeAll(doubleDependencies: _*),
