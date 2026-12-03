@@ -1601,8 +1601,13 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   negation of a quantifier over integers and booleans is lowered to the
   negation of what its body is lowered to, where variables of the query
   witness its parameters (`falseCheck`), whose values are values of the
-  parameters that make its body false (`witness`, `false_sound`), and
-  negations of comparisons and conjunctions are lowered to the opposite
+  parameters that make its body false (`witness`, `false_sound`). A
+  parameter of a refinement of these types is witnessed the same way, and
+  where it is the only parameter, the quantifier may be lowered to
+  `(=> τ b)`, as Inox lowers it to its instance at a skolem, where `τ` is
+  what the refinement is lowered to at the witness, which holds since the
+  witness is of the parameter's type, and `b` what its body is lowered to,
+  which is false. Negations of comparisons and conjunctions are lowered to the opposite
   comparisons and to disjunctions, and implications to disjunctions. A
   constraint that is a quantifier is lowered, where it holds, to a quantifier
   over several parameters, whose values are those of the quantifiers of the
