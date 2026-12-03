@@ -91,7 +91,7 @@ def whyReached (r : TermSteps) (remaining : Bool) : String :=
   if !apart (dataOf r) S (varsOf S r.query) r then
     "a fresh symbol is a function of the program or a variable of the query"
   else
-    let covered := reachedCovered r
+    let covered := (coverT r [] [] false []).covers
     let left := (r.facts.zip r.kinds).filter fun p => !covered p.1
     let kinds := (left.map (·.2.1)).eraseDups
     let counts := kinds.map fun k => s!"{k} {left.countP (·.2.1 == k)}"
@@ -154,7 +154,7 @@ def appliesTr (certificate : Logos.Sexp) (trusted : Bool) : Option (Nat × Strin
     let S := sigsR r
     if !apart (dataOf r) S (varsOf S r.query) r then none
     else
-      let covered := reachedCoveredT r [] [] false []
+      let covered := (coverT r [] [] false []).covers
       let (m, kinds) := uncoveredTagged r covered
       -- those that follow where the counterexamples are ones (`trustedFacts_of_justified`)
       let (m', kinds') := uncoveredTagged r (Inox.Justified.justCovered r covered)
@@ -170,8 +170,8 @@ def joined (certificate : Logos.Sexp) (cr : Option (Checked × TermSteps))
   | .ok R, some (checked, r) =>
     let L := if heuristic then Inox.Joined.Link.of R r
       else Inox.Joined.Link.choose certificate checked R r
-    let covered := reachedCoveredT r (L.refinements R) (Inox.Joined.resultRefsOf R r L) true
-      (Inox.Joined.appRefsOf R r L)
+    let covered := (coverT r (L.refinements R) (Inox.Joined.resultRefsOf R r L) true
+      (Inox.Joined.appRefsOf R r L)).covers
     let apart := apart (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) r
     let linked := Inox.Joined.linkCheck R r L && Inox.Joined.typedCheck R r L && R.funTysOk
     let (n, kinds) := uncovered r covered
@@ -190,7 +190,7 @@ def joined (certificate : Logos.Sexp) (cr : Option (Checked × TermSteps))
     else if !apart then
       (false, 0, "a fresh symbol is a function of the program or a variable of the query")
     else
-      let (m, kinds') := uncovered r (reachedCoveredT r [] [] false [])
+      let (m, kinds') := uncovered r (coverT r [] [] false []).covers
       let why := if !Inox.Joined.typedCheck R r L then
           "the refinements of the fields of Logos aren't those of the input"
         else "the input isn't lowered to the query without simplifications"
