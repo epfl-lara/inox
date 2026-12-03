@@ -61,7 +61,8 @@ trait TestSuite extends AnyFunSuite with Matchers with TimeLimits {
             superIgnore(this, f"$index%3d: $name ${optionsString(newCtx.options)}")(())
           } else {
             try {
-              superTest(this, f"$index%3d: $name ${optionsString(newCtx.options)}")(body(using newCtx))
+              val testName = f"$index%3d: $name ${optionsString(newCtx.options)}"
+              superTest(this, testName)(TestSuite.countingCache(getClass.getName, testName, newCtx)(body(using newCtx)))
             } catch {
               case err: FatalError =>
                 reporter.error(err.msg)
@@ -84,4 +85,32 @@ trait TestSuite extends AnyFunSuite with Matchers with TimeLimits {
       case Skip => Skip
       case _ => Ignore
     }, tags*)(body)
+}
+
+object TestSuite {
+  /** The directory where the tests write the hits and misses of the SMT-LIB cache of each test,
+    * when the cache is on, so that their durations can be compared with those of runs where the
+    * tests solved as many queries: one tab-separated file per JVM, of lines with the suite, the test
+    * (as in the JUnit reports), the hits and the misses.
+    */
+  val smtCacheStatsDir = new java.io.File("target/smt-cache-tests")
+
+  private lazy val statsFile: java.io.PrintWriter = {
+    smtCacheStatsDir.mkdirs()
+    val name = s"${System.currentTimeMillis()}-${scala.util.Random.alphanumeric.take(16).mkString}.tsv"
+    new java.io.PrintWriter(new java.io.FileWriter(new java.io.File(smtCacheStatsDir, name)))
+  }
+
+  private def countingCache(suite: String, test: String, ctx: Context)(body: => Unit): Unit =
+    if (solvers.smtlib.SMTCache.forContext(ctx).isEmpty) body
+    else {
+      solvers.smtlib.SMTCache.track(ctx)
+      try body
+      finally solvers.smtlib.SMTCache.untrack(ctx).foreach { stats =>
+        statsFile.synchronized {
+          statsFile.println(Seq(suite, test, stats.hits, stats.misses).mkString("\t"))
+          statsFile.flush()
+        }
+      }
+    }
 }
