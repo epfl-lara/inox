@@ -66,7 +66,7 @@ trait SolvingEvaluator extends Evaluator { self =>
       val quantifiesOverEmptyType: Boolean = {
         val vars = exprOps.variablesOf(forall.body)
         val emptyArgs = forall.params
-          .filter(vd => !vars(vd.toVariable) && !(hasInstance(vd.tpe) contains true))
+          .filter(vd => !vars(vd.toVariable) && !(hasInstance(vd.tpe, context.options.findOptionOrDefault(optAssumeChecked)) contains true))
           .filter { vd =>
             import SolverResponses._
             val p = Variable.fresh("p", FunctionType(Seq(vd.getType), BooleanType()))

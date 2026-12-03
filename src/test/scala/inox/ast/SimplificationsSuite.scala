@@ -357,6 +357,13 @@ class SimplificationsSuite extends AnyFunSuite {
     assert(symbols.hasInstance(TypeParameter.fresh("T")) == None)
     assert(symbols.hasInstance(TupleType(Seq(IntegerType(), BooleanType()))) == Some(true))
     assert(symbols.hasInstance(MapType(IntegerType(), TypeParameter.fresh("T"))) == None)
+    // a function type whose codomain may be empty has values unless functions are total
+    val toParam = FunctionType(Seq(IntegerType()), TypeParameter.fresh("T"))
+    assert(symbols.hasInstance(toParam) == None)
+    assert(symbols.hasInstance(toParam, total = true) == None)
+    assert(symbols.hasInstance(toParam, total = false) == Some(true))
+    assert(symbols.hasInstance(FunctionType(Seq(IntegerType()), IntegerType()), total = true) == Some(true))
+    assert(symbols.hasInstance(FunctionType(Seq(ADTType(loopID, Seq())), TypeParameter.fresh("T")), total = true) == Some(true))
   }
 
   /** Checks that `constructExpr` builds `count` distinct values of type `tpe`. */

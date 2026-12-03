@@ -1007,33 +1007,41 @@ trait SymbolOps extends TypeOps { self =>
     wrap(defs, bd)
   }
 
-  protected def hasInstance(tpe: Type, seen: Set[Type]): Option[Boolean] = tpe match {
+  protected def hasInstance(tpe: Type, seen: Set[Type], total: Boolean): Option[Boolean] = tpe match {
     case _: TypeParameter => None
-    case MapType(_, to) => hasInstance(to, seen)
-    case TupleType(tpes) => if (tpes.forall(tp => hasInstance(tp, seen) contains true)) Some(true) else None
+    case MapType(_, to) => hasInstance(to, seen, total)
+    case TupleType(tpes) => if (tpes.forall(tp => hasInstance(tp, seen, total) contains true)) Some(true) else None
     case SigmaType(params, to) =>
-      if ((params.map(_.tpe) :+ to).forall(tp => hasInstance(tp, seen) contains true)) Some(true) else None
+      if ((params.map(_.tpe) :+ to).forall(tp => hasInstance(tp, seen, total) contains true)) Some(true) else None
     case adt: ADTType =>
       val sort = adt.getSort
       if (seen(adt)) None
       else if (sort.hasInvariant) None
       else if (!sort.definition.isWellFormed) Some(false)
       else if (sort.constructors.sortBy(_.fields.size).exists(cons =>
-                cons.fields.forall(vd => hasInstance(vd.tpe, seen + adt) contains true)))
+                cons.fields.forall(vd => hasInstance(vd.tpe, seen + adt, total) contains true)))
         Some(true)
       else None
     case _: RefinementType => None
-    // a function type is inhabited if its codomain is, or if one of its parameter types is empty
+    // a function is typed only where it returns, so one that returns on no input lies in every
+    // function type (see `partial-execution.md`); a total one needs a value of the codomain,
+    // unless one of its parameter types is empty
     case FunctionType(from, to) =>
-      if ((hasInstance(to, seen) contains true) || from.exists(tp => hasInstance(tp, seen) contains false)) Some(true)
+      if (!total || (hasInstance(to, seen, total) contains true) || from.exists(tp => hasInstance(tp, seen, total) contains false)) Some(true)
       else None
     case PiType(params, to) =>
-      if ((hasInstance(to, seen) contains true) || params.exists(vd => hasInstance(vd.tpe, seen) contains false)) Some(true)
+      if (!total || (hasInstance(to, seen, total) contains true) || params.exists(vd => hasInstance(vd.tpe, seen, total) contains false)) Some(true)
       else None
     case _ => Some(true)
   }
 
-  final def hasInstance(tpe: Type): Option[Boolean] = hasInstance(tpe, OrderedSet())
+  /** Whether `tpe` has values, where this is known. Function values are total where `total` holds,
+    * as under `optAssumeChecked`, where the front-end has checked that nothing fails: a function
+    * type whose codomain may be empty is then not known to have values. */
+  final def hasInstance(tpe: Type, total: Boolean): Option[Boolean] = hasInstance(tpe, OrderedSet(), total)
+
+  /** `hasInstance` where function values are total, which holds less types inhabited. */
+  final def hasInstance(tpe: Type): Option[Boolean] = hasInstance(tpe, total = true)
 
   case class NoSimpleValue(tpe: Type) extends Exception(s"No simple value found for type $tpe")
 
@@ -1099,8 +1107,14 @@ trait SymbolOps extends TypeOps { self =>
     case tp: TypeParameter =>
       GenericValue(tp, 0)
 
+    // where the codomain has no simple value, the function that fails on every input is one,
+    // unless functions are total (under `optAssumeChecked`)
     case ft @ FunctionType(from, to) =>
-      Lambda(from.map(tpe => ValDef.fresh("x", tpe, true)), simplestValue(to, seen, allowSolver, true))
+      val body = try simplestValue(to, seen, allowSolver, true) catch {
+        case NoSimpleValue(_) if !ctx.options.findOptionOrDefault(solvers.optAssumeChecked) =>
+          Error(to, "No value of type " + to.asString(using PrinterOptions()))
+      }
+      Lambda(from.map(tpe => ValDef.fresh("x", tpe, true)), body)
 
     case _ => throw NoSimpleValue(tpe)
   }

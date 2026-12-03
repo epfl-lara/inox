@@ -81,7 +81,7 @@ trait SimplifierWithPC extends Transformer { self =>
     case None =>
       pureCache += id -> Checking
       val fndef = getFunction(id)
-      val p = fndef.params.forall(vd => hasInstance(vd.tpe) == Some(true)) &&
+      val p = fndef.params.forall(vd => hasInstance(vd.tpe, opts.assumeChecked) == Some(true)) &&
         isPure(fndef.fullBody, initEnv.withBounds(fndef.params))
       pureCache += id -> (if (p) Pure else Impure)
       p
@@ -399,7 +399,7 @@ trait SimplifierWithPC extends Transformer { self =>
     // A call may only be dropped when its return type has values
     case uc @ UninterpretedCall(id, tps, args, tpe) =>
       val (rargs, pargs) = args.map(simplify(_, path)).unzip
-      (UninterpretedCall(id, tps, rargs, tpe).copiedFrom(uc), pargs.foldLeft(hasInstance(uc.getTpe(stripRefinements = false)) == Some(true))(_ && _))
+      (UninterpretedCall(id, tps, rargs, tpe).copiedFrom(uc), pargs.foldLeft(hasInstance(uc.getTpe(stripRefinements = false), opts.assumeChecked) == Some(true))(_ && _))
 
     // the constructors simplify the negation of a connective, and arithmetic on literals
     case n @ Not(e)   => recordedCons("logic", simplifyAndCons(Seq(e), path, es => not(es.head).copiedFrom(n)), path)
