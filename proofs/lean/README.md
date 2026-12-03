@@ -1657,7 +1657,7 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   the 4 of `selections-of-constructions-with-partial-fields`, the first of
   `real-division-by-zero-is-infeasible` and the 3 of
   `constructions-under-invariants`, that of
-  `bitvector-division-by-zero-is-total`, the 6 of
+  `bitvector-division-by-zero-is-total`, the 7 of
   `empty-function-codomains`, that of `empty-type-parameter`, that of
   `unification`, the 5 of
   `quantifiers-in-connectives-over-partial-bodies`, that of `size-negative`,
@@ -1669,7 +1669,7 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   `SchedulerMulti`, the second of `Lambdas3` and the third of `STLCTerms`, and
   the 3 of `propositional-bound-quantifier`, that of
   `in-recursive-function-3`, that of `element-in-mask` and that of
-  `sets-with-empty-base-type-are-empty`, 64 in all, as
+  `sets-with-empty-base-type-are-empty`, 65 in all, as
   `inox-solution --input` says. The 5 of
   `cache-tree-inside-and-outside-of-a-quantifier-domain` and
   `cache-inductive-adt-inside-and-outside-of-a-quantifier-domain` trust their
