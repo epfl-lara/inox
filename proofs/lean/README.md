@@ -1530,7 +1530,10 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   others without their refinements only. A variable is only read at such a
   type where each refinement mentions its own variable only (`closedRefs`): a
   sort whose refinements mention the variable of a parameter is a dependent
-  type, at which the variable isn't read.
+  type: the variable is then read at the dependent type of function values of
+  its parameters, the refined one named by its variable (`readPiSort`), whose
+  refinement of the results may mention the parameters (`Link.appRefsPi`,
+  `piNames`, `raOk_linkPi`).
   An uninterpreted function of the input without type parameters that no
   definition calls is read as such a variable, whose calls are its
   applications (`unintApps`), so that the solutions are of all its function
