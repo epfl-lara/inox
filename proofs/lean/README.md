@@ -370,8 +370,12 @@ accepts:
   decides as for any other. So are the typings of the fields in the unrolling
   of a typing, `(ite (is C x) (and tp … true) true)`, and the typing constants
   that a fact `(=> b (= tp e))` unfolds (`typingConsts`), which only the base
-  clauses and the equations must not mention. The constants of the root steps
-  are then known
+  clauses and the equations must not mention. The result of a typing, which
+  a clause `(=> b (= result e))` that Inox tags as such states, is whether
+  the value is of the type, and may be false, as that of an argument of a
+  function outside of its domain: where it can be a step, the clause is a
+  guarded definition of it, and the constant is not a root. The constants of
+  the root steps are then known
   literals (`TermSteps.roots`, `roots_subset_extend`), under which the clause
   reduces to true. The clauses say nothing of the termination of the calls,
   which the theorems about the semantics take as a hypothesis (`Total`) or do
@@ -1002,7 +1006,15 @@ only. It does, and `reachedCheck` decides it:
   use too (`guardedTrue`), which is the constant itself where its value is
   `true`, and so may the disjunction of the testers of the
   constructors of a term of a datatype that a tester is applied to
-  (`exhaustClauses`). The counterexample `(=> g (= c u))` of a quantifier
+  (`exhaustClauses`), and so may the clauses of the instances that are
+  clauses of the steps or facts accepted otherwise, with the definitions of
+  their local symbols in place (`substClauses`), and the refinements of the
+  results of the calls that the definitions name, under the guards of the
+  guarded definitions under which evaluation goes through them
+  (`refClauses`, with the refinements `Ra` below): the typing of a variable
+  of function values, `(=> start tp)`, follows from the definitions of the
+  results of the typings of its applications and from these.
+  The counterexample `(=> g (= c u))` of a quantifier
   that the query negates defines its symbol `c`, a fresh-symbol step, and the
   source expressions have `u` in its place (`cxDefs`), so that the constants of
   its variables are variables of the query; the instance `(=> g u)` that it
