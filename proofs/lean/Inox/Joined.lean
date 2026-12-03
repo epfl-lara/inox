@@ -1188,22 +1188,152 @@ theorem param_types_len : ∀ ps : List Param, (param_types ps).length = ps.leng
   | [] => rfl
   | .Param _ _ :: ps => by simp [param_types, param_types_len ps]
 
+/-- A sort without type parameters and without an invariant. -/
+def sortPlain (ss : List ADTSort) (s : Id) : Bool :=
+  match lookup_sort ss s with
+  | .Ok (.Sort _ [] none _) => true
+  | _ => false
+
+/-- The types of the fields of the datatypes that `OfTy` and Inox type alike: the integers, the
+Booleans and the datatypes of `sortPlain`. -/
+def fieldPlain (ss : List ADTSort) : Ty → Bool
+  | .IntegerType | .BooleanType => true
+  | .ADTType s [] => sortPlain ss s
+  | _ => false
+
+/-- The fields of the constructors of the sorts of `sortPlain` are of `fieldPlain`. -/
+def ctorsPlain (cs : List Constructor) (ss : List ADTSort) : Bool :=
+  cs.all fun | .Constructor _ s fs => !sortPlain ss s || fs.all fun | .Param _ T => fieldPlain ss T
+
+/-- The types of arguments that `OfTy` and Inox type alike where no type argument binds the
+type parameters: the integers, the Booleans, the type parameters, and the datatypes without
+type parameters nor invariants whose fields are of them in turn. -/
+def argTyOk (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
+  | .IntegerType | .BooleanType | .TypeParameter _ => true
+  | .ADTType s [] => sortPlain ss s && ctorsPlain cs ss
+  | _ => false
+
+theorem pht_plain {O : Oracle} (hO : O.Sound) {fns cs ss is eqs} {vs : List Value}
+    (ih : ∀ (v : Value) (T : Ty) (vars : List Binding), v ∈ vs → fieldPlain ss T = true →
+      OfTy cs ss T v → O.has_type (.Program fns cs ss is eqs) (.Env [] vars) v T = true) :
+    ∀ (fs : List Param) (vars : List Binding),
+      (∀ f T, Param.Param f T ∈ fs → fieldPlain ss T = true) → OfTys cs ss fs vs →
+      O.params_have_types (.Program fns cs ss is eqs) (.Env [] vars) vs fs = true := by
+  induction vs with
+  | nil =>
+    intro fs vars _ h
+    cases h
+    rw [hO.params_have_types]
+  | cons v vs ihv =>
+    intro fs vars hf h
+    cases h with
+    | cons h1 hr =>
+      rw [hO.params_have_types]
+      simp only [Bool.and_eq_true, env_bind]
+      exact ⟨ih v _ _ (.head _) (hf _ _ (.head _)) h1,
+        ihv (fun w U e hw => ih w U e (.tail _ hw)) _ _ (fun f U hq => hf f U (.tail _ hq)) hr⟩
+
+theorem has_type_plain {O : Oracle} (hO : O.Sound) {fns cs ss is eqs}
+    (hC : ctorsPlain cs ss = true) : ∀ (k : Nat) (v : Value) (T : Ty) (vars : List Binding),
+      sizeOf v < k → fieldPlain ss T = true → OfTy cs ss T v →
+      O.has_type (.Program fns cs ss is eqs) (.Env [] vars) v T = true
+  | 0, _, _, _, hk, _, _ => absurd hk (Nat.not_lt_zero _)
+  | k + 1, v, T, vars, hk, hT, h => by
+    cases T with
+    | IntegerType => cases h; rw [hO.has_type]
+    | BooleanType => cases h; rw [hO.has_type]
+    | ADTType s args =>
+      cases args with
+      | cons _ _ => simp [fieldPlain] at hT
+      | nil =>
+      cases h with
+      | @adt c _ _ fs vs tparams inv eq hc hs hl hvs vtps he =>
+      simp only [fieldPlain, sortPlain, hs] at hT
+      split at hT <;> try (cases hT; done)
+      next heq =>
+      cases heq
+      subst he
+      have hfs : ∀ f T, Param.Param f T ∈ fs → fieldPlain ss T = true := by
+        have hm := (lookup_ctor_mem hc).1
+        have := List.all_eq_true.mp hC _ hm
+        simp only [sortPlain, hs, Bool.not_true, Bool.false_or, List.all_eq_true] at this
+        intro f T hp
+        exact this _ hp
+      rw [hO.has_type]
+      simp only [hc, hs, decide_true, Bool.true_and, Bool.and_true, env_types, bind_types,
+        hO.resolve_all, erase_all]
+      simp only [List.zip_nil_left, Inox.Simplified.substParams_nil] at hvs
+      refine pht_plain hO (fun w U e hw hU hwt => has_type_plain hO hC k w U e ?_ hU hwt)
+        fs _ hfs hvs
+      have := List.sizeOf_lt_of_mem hw
+      simp only [Value.ADTV.sizeOf_spec] at hk
+      omega
+    | _ => simp [fieldPlain] at hT
+
+theorem has_type_arg {O : Oracle} (hO : O.Sound) {fns cs ss is eqs} {vars : List Binding}
+    {x : Value} {T : Ty}
+    (h : OfTy cs ss T x) (hT : argTyOk cs ss T = true) :
+    O.has_type (.Program fns cs ss is eqs) (.Env [] vars) x T = true := by
+  cases T with
+  | IntegerType => cases h; rw [hO.has_type]
+  | BooleanType => cases h; rw [hO.has_type]
+  | TypeParameter a => cases h; rw [hO.has_type]; simp [env_types, lookup_type]
+  | ADTType s args =>
+    cases args with
+    | cons _ _ => simp [argTyOk] at hT
+    | nil =>
+    simp only [argTyOk, Bool.and_eq_true] at hT
+    exact has_type_plain hO hT.2 _ x _ vars (Nat.lt_succ_self _) (by simp [fieldPlain, hT.1]) h
+  | _ => simp [argTyOk] at hT
+
+theorem have_types_arg {O : Oracle} (hO : O.Sound) {fns cs ss is eqs} {vars : List Binding} :
+    ∀ {xs : List Value} {Ts : List Ty}, List.Forall₂ (fun x T => OfTy cs ss T x) xs Ts →
+      (∀ T ∈ Ts, argTyOk cs ss T = true) →
+      O.have_types (.Program fns cs ss is eqs) (.Env [] vars) xs Ts = true
+  | [], [], .nil, _ => by rw [hO.have_types]
+  | _ :: _, T :: Ts, .cons h hs, hT => by
+    rw [hO.have_types]
+    simp only [Bool.and_eq_true]
+    exact ⟨has_type_arg hO h (hT T List.mem_cons_self),
+      have_types_arg hO hs fun U hU => hT U (List.mem_cons_of_mem _ hU)⟩
+
+theorem params_have_types_arg {O : Oracle} (hO : O.Sound) {fns cs ss is eqs} :
+    ∀ {xs : List Value} {ps : List Param} {vars : List Binding},
+      List.Forall₂ (fun x T => OfTy cs ss T x) xs (param_types ps) →
+      (∀ T ∈ param_types ps, argTyOk cs ss T = true) →
+      O.params_have_types (.Program fns cs ss is eqs) (.Env [] vars) xs ps = true
+  | [], [], _, .nil, _ => by rw [hO.params_have_types]
+  | [], .Param _ _ :: _, _, h, _ => by simp [param_types] at h
+  | _ :: _, .Param x T :: ps, _, .cons h hs, hT => by
+    rw [hO.params_have_types]
+    simp only [Bool.and_eq_true, env_bind]
+    exact ⟨has_type_arg hO h (hT T (by simp [param_types])),
+      params_have_types_arg hO hs fun U hU => hT U (by simp [param_types, hU])⟩
+
+theorem ofTy_tparam {O : Oracle} (hO : O.Sound) {P : Program} {vars : List Binding}
+    {cs : List Constructor} {ss : List ADTSort} {r : Value} {a : Id}
+    (h : O.has_type P (.Env [] vars) r (.TypeParameter a) = true) :
+    OfTy cs ss (.TypeParameter a) r := by
+  rw [hO.has_type] at h
+  cases r <;> simp [env_types, lookup_type] at h
+  exact .tparam _ _
+
 /-- The types of results of which the values that Inox types are of their types for `OfTy`:
-integers, Booleans and function values, under refinements. -/
+integers, Booleans, type parameters and function values, under refinements. -/
 def resTyOk (U : Ty) : Bool :=
   match baseTy U with
-  | .IntegerType | .BooleanType | .FunctionType _ _ => true
+  | .IntegerType | .BooleanType | .FunctionType _ _ | .TypeParameter _ => true
   | _ => false
 
 /-- The types of function values of which `OfTy` and Inox give the arguments the same types:
-of parameters that are integers or Booleans, and of a result of `resTyOk`. -/
-def fnTyOk : Ty → Bool
-  | .FunctionType Ts U => Ts.all intOrBool && resTyOk U
-  | .PiType ps U => (param_types ps).all intOrBool && resTyOk U
+of parameters of `argTyOk`, and of a result of `resTyOk`. -/
+def fnTyOk (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
+  | .FunctionType Ts U => Ts.all (argTyOk cs ss) && resTyOk U
+  | .PiType ps U => (param_types ps).all (argTyOk cs ss) && resTyOk U
   | _ => false
 
-theorem ofTy_res {O : Oracle} (hO : O.Sound) {R : InputRead} {env : Env} {r : Value} {U : Ty}
-    (hU : resTyOk U = true) (h : O.has_type R.program env r U = true) :
+theorem ofTy_res {O : Oracle} (hO : O.Sound) {R : InputRead} {vars : List Binding} {r : Value}
+    {U : Ty} (hU : resTyOk U = true) (h : O.has_type R.program (.Env [] vars) r U = true) :
     OfTy R.ctors R.sorts (baseTy U) r := by
   have hb := has_type_base hO U h
   unfold resTyOk at hU
@@ -1215,11 +1345,15 @@ theorem ofTy_res {O : Oracle} (hO : O.Sound) {R : InputRead} {env : Env} {r : Va
     rw [hO.has_type] at hb
     cases r <;> simp at hb
     exact .fn
+  · next a he =>
+    rw [he] at hb ⊢
+    exact ofTy_tparam hO hb
   · cases hU
 
 /-- A function value that Inox gives a type of `fnTyOk` is of it as `FunTyped` types it. -/
 theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} {T : Ty} {v : Value}
-    (hT : fnTyOk T = true) (h : O.has_type R.program (Env.Env [] []) v T = true) :
+    (hT : fnTyOk R.ctors R.sorts T = true)
+    (h : O.has_type R.program (Env.Env [] []) v T = true) :
     FunTyped O R T v := by
   cases T <;> simp only [fnTyOk, Bool.and_eq_true, List.all_eq_true] at hT <;>
     first | (cases hT; done) | skip
@@ -1234,7 +1368,8 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} {T : Ty
       simp only [decide_eq_true_eq] at hf
       refine ⟨⟨ps, b, e, rfl, hps⟩, fun xs hxs n r ha => ?_⟩
       have := hf xs n r
-      rw [have_types_intOrBool hO hxs hTs] at this
+      rw [show O.have_types R.program (Env.Env [] []) xs Ts = true from
+        have_types_arg hO hxs hTs] at this
       simp only [Bool.not_true, Bool.false_or, Bool.or_eq_true, Bool.not_eq_true',
         decide_eq_false_iff_not] at this
       have ht := this.resolve_left (not_not.mpr ha)
@@ -1253,7 +1388,8 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} {T : Ty
       obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids qs) xs (by
         rw [Inox.Simplified.param_ids_length, ← param_types_len, hxs.length_eq])
       have := hf xs n r bs
-      rw [params_have_types_intOrBool hO hxs hTs] at this
+      rw [show O.params_have_types R.program (Env.Env [] []) xs qs = true from
+        params_have_types_arg hO hxs hTs] at this
       simp only [Bool.not_true, Bool.false_or, Bool.or_eq_true, Bool.not_eq_true',
         Bool.and_eq_false_iff, decide_eq_false_iff_not, hbs, ha, not_true_eq_false, or_self,
         false_or, env_types, env_vars] at this
@@ -1299,7 +1435,7 @@ def InputRead.funTysOk (R : InputRead) : Bool :=
   (R.vars.all fun (x, T) => match R.funTys.lookup x with
     | some T' => tyEq 100 (plainTy T') T
     | none => true) &&
-  R.vars.all fun (x, T) => !isFnTy (R.tyOf x T) || fnTyOk (R.tyOf x T)
+  R.vars.all fun (x, T) => !isFnTy (R.tyOf x T) || fnTyOk R.ctors R.sorts (R.tyOf x T)
 
 /-- The function values of the variables of the input, of their types as Inox types them, are of
 them as `FunTyped` types them, where the types are of `fnTyOk` (`funTysOk`). -/

@@ -1447,8 +1447,10 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   arguments of the types of its parameters, where they have values, have
   values of the type of its result, refinements included, with the parameters
   of a dependent type bound to the arguments. The types of the variables of
-  function values are those of integer or Boolean parameters and of integer,
-  Boolean or function results (`fnTyOk`, which `funTysOk` checks), of which
+  function values are those of parameters that are integers, Booleans, type
+  parameters or datatypes without type parameters nor invariants
+  (`argTyOk`), and of integer, Boolean, type parameter or function results
+  (`fnTyOk`, which `funTysOk` checks), of which
   the typing of Inox gives the one that the proof uses (`FunTyped`,
   `funTyped_of_has_type`), whatever the
   interpretations of the uninterpreted functions in the program, which the
