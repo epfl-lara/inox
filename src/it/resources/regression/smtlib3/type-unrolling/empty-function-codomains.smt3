@@ -1,10 +1,7 @@
-; The solver holds a function type empty when its codomain is empty and its domain isn't
-; (`SymbolOps.hasInstance`), as if a value `f` of `Int -> Foo` gave the value `f(0)` of `Foo`.
-; This departs from the semantics, where a function value is typed only where it has a value,
-; so that one without a value on any input is of `Int -> Foo` (see `partial-execution.md`).
-; The solver mustn't prove that such a type is inhabited when its codomain may be empty, so a
-; quantifier that only holds when its domain is empty may be satisfiable (sat or unknown),
-; unless the query has a value of the codomain.
+; A function type has values also when its codomain is empty: a function value is typed only
+; where it has a value, so one that has none on any input is of `Int -> Foo` (see
+; `partial-execution.md`). A quantifier that only holds when its domain is empty is then
+; unsatisfiable (unsat or unknown).
 
 (declare-datatype Foo ((foo (n Int))))
 (datatype-invariant x Foo false)
@@ -15,7 +12,7 @@
 (set-info :inox-may-be-unknown true)
 (push 1)
 (assert (forall ((w (-> Int Foo))) false))
-(set-info :status sat)
+(set-info :status unsat)
 (check-sat)
 (pop 1)
 (set-info :inox-may-be-unknown false)
@@ -24,7 +21,7 @@
 (set-info :inox-may-be-unknown true)
 (push 1)
 (assert (forall ((w (-> Int Foo))) (and (= (@ w 0) (@ w 1)) false)))
-(set-info :status sat)
+(set-info :status unsat)
 (check-sat)
 (pop 1)
 (set-info :inox-may-be-unknown false)
@@ -40,7 +37,7 @@
 (set-info :inox-may-be-unknown true)
 (push 1)
 (assert (forall ((w (Tuple (-> Int Foo) Int))) false))
-(set-info :status sat)
+(set-info :status unsat)
 (check-sat)
 (pop 1)
 (set-info :inox-may-be-unknown false)
@@ -58,7 +55,7 @@
 (set-info :inox-may-be-unknown true)
 (push 1)
 (assert (forall ((w (-> Int T))) false))
-(set-info :status sat)
+(set-info :status unsat)
 (check-sat)
 (pop 1)
 (set-info :inox-may-be-unknown false)

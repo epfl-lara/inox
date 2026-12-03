@@ -1023,13 +1023,9 @@ trait SymbolOps extends TypeOps { self =>
         Some(true)
       else None
     case _: RefinementType => None
-    // a function type is inhabited if its codomain is, or if one of its parameter types is empty
-    case FunctionType(from, to) =>
-      if ((hasInstance(to, seen) contains true) || from.exists(tp => hasInstance(tp, seen) contains false)) Some(true)
-      else None
-    case PiType(params, to) =>
-      if ((hasInstance(to, seen) contains true) || params.exists(vd => hasInstance(vd.tpe, seen) contains false)) Some(true)
-      else None
+    // a function type is always inhabited: a function is typed only where it returns, so one
+    // that returns on no input lies in every function type (see `partial-execution.md`)
+    case _: FunctionType | _: PiType => Some(true)
     case _ => Some(true)
   }
 
@@ -1099,8 +1095,12 @@ trait SymbolOps extends TypeOps { self =>
     case tp: TypeParameter =>
       GenericValue(tp, 0)
 
+    // where the codomain has no simple value, the function that fails on every input is one
     case ft @ FunctionType(from, to) =>
-      Lambda(from.map(tpe => ValDef.fresh("x", tpe, true)), simplestValue(to, seen, allowSolver, true))
+      val body = try simplestValue(to, seen, allowSolver, true) catch {
+        case NoSimpleValue(_) => Error(to, "No value of type " + to.asString(using PrinterOptions()))
+      }
+      Lambda(from.map(tpe => ValDef.fresh("x", tpe, true)), body)
 
     case _ => throw NoSimpleValue(tpe)
   }
