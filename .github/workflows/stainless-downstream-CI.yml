@@ -38,6 +38,10 @@ on:
     paths-ignore:
       - 'proofs/**'
       - '**.md'
+  # Saves the answers of the solvers for the following day's builds (see the smt-cache input of
+  # the stainless job)
+  schedule:
+    - cron: '0 2 * * *'
 
 permissions:
   contents: read
@@ -158,6 +162,13 @@ jobs:
       # which mostly exercise Stainless rather than Inox, and some of which are
       # only fast with the VC cache, which this CI can't use.
       java-opts: ${{ !inputs.slow_benchmarks && '-Dskip-tags=slow' || '' }}
+      # The SMT-LIB answer cache: the builds reuse the answers that the last
+      # nightly build saved, for the queries that they send as it did. Each
+      # answer is keyed by the solver, its version and resource limit, and the
+      # commands that it was sent, so an Inox change that sends other commands
+      # gets fresh answers. The nightly build starts from an empty cache and
+      # saves the answers that it used.
+      smt-cache: ${{ github.event_name == 'schedule' && 'produce' || 'use' }}
 
   # Read by the coverage comment workflow, which compares the duration of each
   # Stainless test of a pull request build with that of main. A push to main
