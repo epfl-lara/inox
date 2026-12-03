@@ -3352,10 +3352,10 @@ structure Oracle.Sound (O : Oracle) : Prop where
     (decide (∃ (fuel : Int), (decide ((call O P fuel f args tenv (List.cons v List.nil)) = (Result.Ok (Value.BoolV true)))) = true))
     )
   function_has_type : ∀ (P : Program) (env : Env) (f : Value) (from_ : List Ty) (to : Ty), O.function_has_type P env f from_ to = (
-    (decide (∀ (vs : List Value), ((!(O.have_types P env vs from_)) || (decide (∃ (fuel : Int) (r : Value), ((decide ((apply O P fuel f vs) = (Result.Ok r))) && (O.has_type P env r to)) = true))) = true))
+    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(O.have_types P env vs from_)) || ((!(decide ((apply O P fuel f vs) = (Result.Ok r)))) || (O.has_type P env r to))) = true))
     )
   pi_has_type : ∀ (P : Program) (env : Env) (f : Value) (ps : List Param) (to : Ty), O.pi_has_type P env f ps to = (
-    (decide (∀ (vs : List Value), ((!(O.params_have_types P env vs ps)) || (decide (∃ (fuel : Int) (r : Value) (bs : List Binding), (((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply O P fuel f vs) = (Result.Ok r)))) && (O.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r to)) = true))) = true))
+    (decide (∀ (vs : List Value) (fuel : Int) (r : Value) (bs : List Binding), ((!(O.params_have_types P env vs ps)) || ((!((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply O P fuel f vs) = (Result.Ok r))))) || (O.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r to))) = true))
     )
   sigma_has_type : ∀ (P : Program) (env : Env) (vs : List Value) (ps : List Param) (to : Ty), O.sigma_has_type P env vs ps to = (
     (match ps with

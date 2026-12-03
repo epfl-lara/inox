@@ -28,8 +28,10 @@ applying them may give ⊥. Function types are read partially accordingly:
 
 Under this reading every function type is inhabited, as `x => error[B]` lies in `A => B` even when
 `B` is empty. The total reading, where `f(a)` must also return, can't be checked by evaluation,
-since it would need the evaluator to prove that `f` terminates. `SymbolOps.hasInstance` departs from
-the partial reading on one point (see §5).
+since it would need the evaluator to prove that `f` terminates. `SymbolOps.hasInstance` holds every
+function type inhabited accordingly, except under `--assume-checked`: the front-end has then
+checked that nothing fails, so functions are total, and `A => B` isn't known to have values when
+`B` may be empty (unless a parameter type is empty).
 
 ## 2. How the encoding handles ⊥
 
@@ -167,9 +169,3 @@ instantiations, so such queries are best run under `--assume-checked`.
 distinguishing input once they are distinct, so a model can equate lambdas that differ on some input
 (e.g. `p == ((x: BigInt) => x + y == (x: BigInt) => x - y)` with `p` true). Model checks reject such
 models, and the solver answers `Unknown`.
-
-**Function types into empty types are empty for `hasInstance`.** Under the partial reading,
-`x => error[B]` lies in `A => B` even when `B` is empty. `SymbolOps.hasInstance` holds such a type
-empty when `A` is inhabited, so a quantifier over it is vacuous, and `forall (f: BigInt => T) => false`
-holds for an empty type parameter `T`.
-

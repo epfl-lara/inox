@@ -2138,21 +2138,23 @@ integers if it isn't bound. `PropType`, the type of propositions, has the
 Booleans as values.
 
 A value of a function type is a closure whose parameters have exactly the
-parameter types of the function type, and that, on every input of these types,
-evaluates to a value of its result type, for some fuel. The types of the
+parameter types of the function type, and whose value on an input of these
+types, where it has one, is of its result type. The types of the
 parameters matter because the extensional equality of closures compares them on
 the inputs of the types of the first one's parameters: a closure of other
 parameter types would equal a lambda while disagreeing with it on the inputs
 of the function type. Function values
-are total, as the functions of SMT-LIB's models are: Inox's lambdas can get
-stuck when applied, but quantifiers and free variables range over total
-functions only.
+are partial, as Inox's lambdas are, which can get stuck or diverge when
+applied: quantifiers and free variables range over these too. A function type
+therefore always has values, also when its result type has none: the closure
+that has no value on any input is one. An expression that applies a function
+value where it has no value has no value either.
 
 Types are checked in an environment, as the predicates of refinements can
 refer to variables. The dependent types bind their parameters in it: a value
 of `(PiType params to)` is a closure whose parameters have the types of
-`params` that, on every input of these types, evaluates to a value of `to` with
-the parameters bound to the input, and a value of `(SigmaType params to)` is a
+`params` and whose value on an input of these types, where it has one, is of
+`to` with the parameters bound to the input, and a value of `(SigmaType params to)` is a
 tuple whose first elements have the parameters' types, each with the previous
 ones bound, and whose last element has type `to` with all of them bound. A
 type that a type parameter is bound to is checked in the environment of its
@@ -2270,17 +2272,15 @@ The quantifiers over values and fuel are in their own functions, so that
     (= (call P fuel f args tenv (Cons v (Nil))) (Ok (BoolV true)))))
 
 (define (function-has-type (P Program) (env Env) (f Value) (from (List Type)) (to Type)) Bool
-  (forall ((vs (List Value)))
+  (forall ((vs (List Value)) (fuel Int) (r Value))
     (or (not (have-types P env vs from))
-      (exists ((fuel Int) (r Value))
-        (and (= (apply P fuel f vs) (Ok r)) (has-type P env r to))))))
+      (or (not (= (apply P fuel f vs) (Ok r))) (has-type P env r to)))))
 
 (define (pi-has-type (P Program) (env Env) (f Value) (ps (List Param)) (to Type)) Bool
-  (forall ((vs (List Value)))
+  (forall ((vs (List Value)) (fuel Int) (r Value) (bs (List Binding)))
     (or (not (params-have-types P env vs ps))
-      (exists ((fuel Int) (r Value) (bs (List Binding)))
-        (and (and (= (bind-all (param-ids ps) vs) (Ok bs)) (= (apply P fuel f vs) (Ok r)))
-          (has-type P (Env (env-types env) (append-env bs (env-vars env))) r to))))))
+      (or (not (and (= (bind-all (param-ids ps) vs) (Ok bs)) (= (apply P fuel f vs) (Ok r))))
+        (has-type P (Env (env-types env) (append-env bs (env-vars env))) r to)))))
 
 (define (sigma-has-type (P Program) (env Env) (vs (List Value)) (ps (List Param)) (to Type)) Bool
   (match ps

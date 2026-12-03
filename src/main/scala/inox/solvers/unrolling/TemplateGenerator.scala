@@ -903,7 +903,7 @@ trait TemplateGenerator { self: Templates =>
 
         val conjunctQs: Seq[(Expr, Expr)] = conjuncts.map { conj =>
           val vars = exprOps.variablesOf(conj)
-          val conjArgs = without.params.filter(vd => vars(vd.toVariable) || hasInstance(vd.tpe) != Some(true))
+          val conjArgs = without.params.filter(vd => vars(vd.toVariable) || hasInstance(vd.tpe, modes.assumeChecked) != Some(true))
 
           if (conjArgs.isEmpty) {
             (rec(pathVar, conj, pol), conj)

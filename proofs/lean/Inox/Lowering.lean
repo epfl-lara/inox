@@ -360,6 +360,11 @@ partial def lower (bound : Std.HashSet String) (e : Sexp) : Lower Sexp := do
           | _ => pure ()
           if args.isEmpty then cannot e
           let sort := erase k
+          -- the session has no dispatcher of a sort of functions that it never applies, such as
+          -- that of an application that the solver simplified away: the application is left as
+          -- the sources write it, which no clause of the session can mention
+          if (t.session.toList.filter fun s => s.kind == "application" && s.sort == some sort).isEmpty then
+            return applied (app "as" [head, k]) (← args.mapM (lower bound))
           let d ← t.unique s!"application of sort {text sort}" fun s => s.kind == "application" && s.sort == some sort
           return .expr (d :: (← args.mapM (lower bound)))
         pure (applied (← t.symbol head (some (erase k))) (← args.mapM (lower bound)))

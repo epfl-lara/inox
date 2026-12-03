@@ -1734,16 +1734,25 @@ theorem inhab_typed (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h :
     rw [hO.has_type]
     simp only [param_types_map, decide_true, Bool.true_and]
     rw [hO.function_has_type]
-    refine decide_eq_true (fun vs => ?_)
+    refine decide_eq_true (fun vs fuel r => ?_)
     cases hv : O.have_types Q (.Env tys vars) vs ts
     · simp
     · have hl := ht_len hO Q _ vs ts hv
       obtain ⟨bs, hbs⟩ := bind_len (param_ids (ts.map (Param.Param "_"))) vs
         (by rw [param_ids_length]; simp [hl])
-      simp only [Bool.not_true, Bool.false_or]
-      refine decide_eq_true ⟨1, valOf T1, ?_⟩
-      simp only [apply, hbs, he, hty]
-      simp
+      simp only [Bool.not_true, Bool.false_or, Bool.or_eq_true, Bool.not_eq_true',
+        decide_eq_false_iff_not]
+      by_cases ha : apply O Q fuel
+          (.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env [] [])) vs = .Ok r
+      · right
+        have hr : r = valOf T1 := by
+          simp only [apply, hbs, he] at ha
+          split at ha
+          · cases ha
+          · exact (Result.Ok.inj ha).symm
+        subst hr
+        exact hty
+      · left; exact ha
 
 theorem params_inhab (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) (Q : Program)
     (tys : List TypeBinding) (hT : O.resolve tys Te = T0) :

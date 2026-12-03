@@ -729,7 +729,7 @@ trait QuantificationTemplates { self: Templates =>
           val result = encodeSymbol(Variable.fresh("result", BooleanType(), true))
           // The functions of a fresh ground are only checked to lie in their types when these may be
           // empty (see `TemplateGenerator.mkTypeClauses`), as the check unfolds witness arguments.
-          val ground = hasInstance(v.tpe) != Some(true)
+          val ground = hasInstance(v.tpe, modes.assumeChecked) != Some(true)
           clauses ++= instantiateType(contents.pathVar._2, Typing(v.tpe, q, Constraint(result, closures, true, inDomain = true, ground = ground)))
           OrderedSet(result)
         } else {
