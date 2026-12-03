@@ -426,31 +426,47 @@ def Paths.refined (p : Paths) (D : List Data) (S : List Sig) (J : List (SmtTerm 
 
 /-- A refinement of the results of the function `g` at an applied code: of its calls to values of
 its parameters `xs` that give the value `y`, the predicate `p` holds, where the value of the
-parameter `x` is that of a call of the function `h` whose first argument is the value of the
-variable `z` of the query, as the application of a function value of a variable to arguments
-gives a function value. -/
+parameter `x` is that of the variable `z` of the query, or that of a call of the first function of
+`hs` whose first argument is that of a call of the next one, and so on down to the value of `z`:
+the application of a function value of a variable to arguments may give a function value, whose
+application gives one again, as many times as `hs` has functions. -/
 structure AppRef where
   g : Id
   xs : List Id
   y : Id
   x : Id
-  h : Id
+  hs : List Id
   z : Id
   p : Expr
 
+/-- The value `w` is that of the variable `z` of the query, or that of a call of the first
+function of the chain whose first argument is such a value of the rest of the chain, as the
+terms have them (`trV`). -/
+def ChainV (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (env : Env)
+    (z : Id) : List Id → Value → Prop
+  | [], w => ∃ w0, lookup_var (env_vars env) z = .Ok w0 ∧ trV D w = trV D w0
+  | h :: hs, w => ∃ sh ∈ S, sh.name = h ∧ ∃ m w0' ws w1,
+      List.Forall₂ (HasV D) (w0' :: ws) (sh.params.map Prod.snd) ∧
+      fcall G O P m h [] [] (w0' :: ws) = .Ok w1 ∧ trV D w = trV D w1 ∧
+      ChainV G O P D S env z hs w0'
+
+theorem chainV_congr {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+    {env : Env} {z : Id} : ∀ {hs : List Id} {a b : Value},
+      ChainV G O P D S env z hs a → trV D a = trV D b → ChainV G O P D S env z hs b
+  | [], _, _, ⟨w0, h0, h1⟩, hab => ⟨w0, h0, hab.symm.trans h1⟩
+  | _ :: _, _, _, ⟨sh, hsh, hn, m, w0', ws, w1, hvs, hw, h1, hc⟩, hab =>
+    ⟨sh, hsh, hn, m, w0', ws, w1, hvs, hw, hab.symm.trans h1, hc⟩
+
 /-- The refinements `Ra` hold of the calls of the functions of `S` in the environment `env` of
 the variables of the query: the variable `z` of each has a value, and of the calls of `g` where
-the argument of `x` is the value of a call of `h` whose first argument is that value, `p` holds. -/
+the argument of `x` is a value of its chain from that variable (`ChainV`), `p` holds. -/
 def RaOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (env : Env)
     (Ra : List AppRef) : Prop :=
-  ∀ e ∈ Ra, ∃ w0, lookup_var (env_vars env) e.z = .Ok w0 ∧
+  ∀ e ∈ Ra, (∃ w0, lookup_var (env_vars env) e.z = .Ok w0) ∧
     ∀ s ∈ S, s.name = e.g → ∀ n vs v,
     List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
     fcall G O P n e.g [] [] vs = .Ok v → vs.length = e.xs.length →
-    ∀ sh ∈ S, sh.name = e.h → ∀ m w0' ws w,
-    List.Forall₂ (HasV D) (w0' :: ws) (sh.params.map Prod.snd) →
-    fcall G O P m e.h [] [] (w0' :: ws) = .Ok w → trV D w0' = trV D w0 →
-    ∀ w', (e.xs.zip vs).lookup e.x = some w' → trV D w' = trV D w →
+    ∀ w', (e.xs.zip vs).lookup e.x = some w' → ChainV G O P D S env e.z e.hs w' →
       pevalE (e.xs.zip vs ++ [(e.y, v)]) e.p = some (.BoolV true)
 
 theorem raOk_nil (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
@@ -466,11 +482,27 @@ def refForm (K : List (SmtTerm × Bool)) (c t2 t1 : SmtTerm) (ψ : SmtTerm) : Bo
     | .eq b φ => decide (known K b = some true) && base φ
     | _ => false
 
+/-- The term `u` is the constant of the variable `z` of the query `Γ`, or a call of the first
+function of the chain that `reach` accepts, whose first argument is such a term of the rest of the
+chain. -/
+def chainB (reach : SmtTerm → Bool) (D : List Data) (Γ : List (Id × Ty)) (z : Id) :
+    List Id → SmtTerm → Bool
+  | [], u => match Γ.lookup z with
+    | some A => decide (u = .UConst (nm z) (trT D A))
+    | none => false
+  | h :: hs, u =>
+    (match smtHead u with
+      | .UConst f _ => decide (f = nm h)
+      | _ => false) && reach u &&
+    match smtArgs u with
+    | zc :: _ => chainB reach D Γ z hs zc
+    | [] => false
+
 /-- `φ` is `(=> g ψ)`, where `ψ` is the refinement of `Ra` of the result of a call `c`, which a
 definition `(= d c)` names, that the evaluation goes through under the literals that `g` makes
-known, whose argument of the parameter of the refinement is a call of its function, which the
-evaluation goes through too, whose first argument is the constant of its variable of the query
-`Γ` (`refForm`). -/
+known, whose argument of the parameter of the refinement is the constant of its variable of the
+query `Γ`, or a chain of calls of its functions down to it, which the evaluation goes through too
+(`chainB`, `refForm`). -/
 def Paths.refinedA (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     (J : List (SmtTerm × SmtTerm)) (Ra : List AppRef) : SmtTerm → Bool
   | .imp g ψ =>
@@ -482,14 +514,7 @@ def Paths.refinedA (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × 
           | _ => false) &&
         decide (us.length = e.xs.length) &&
         (match (e.xs.zip us).lookup e.x with
-          | some u =>
-            (match smtHead u with
-              | .UConst f _ => decide (f = nm e.h)
-              | _ => false) &&
-            (match smtArgs u, Γ.lookup e.z with
-              | zc :: _, some A => decide (zc = .UConst (nm e.z) (trT D A))
-              | _, _ => false) &&
-            reachedBy p.eqs p.base J (p.under g) u
+          | some u => chainB (reachedBy p.eqs p.base J (p.under g)) D Γ e.z e.hs u
           | none => false) &&
         refForm (p.under g) d.1 (trP (e.xs.zip us ++ [(e.y, d.2)]) e.p)
           (trP (e.xs.zip us ++ [(e.y, d.1)]) e.p) ψ &&
@@ -2441,6 +2466,51 @@ theorem refForm_sound (hty : LogosTyping) {M : SmtModel} (hw : model_wf M)
       rfl
     · cases h
 
+/-- A term that `chainB` accepts has a value of its chain. -/
+theorem chain_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths}
+    {M : SmtModel} (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)}
+    (hJ : Inv G O P D S M J) {K : List (SmtTerm × Bool)} (hK : KSound M K) {z : Id} {w0 : Value}
+    (hw0 : lookup_var (env_vars env) z = .Ok w0) :
+    ∀ (hs : List Id) (u : SmtTerm), chainB (reachedBy p.eqs p.base J K) D Γ z hs u = true →
+      ∃ w, __smtx_model_eval M u = trV D w ∧ ChainV G O P D S env z hs w
+  | [], u, h => by
+    unfold chainB at h
+    cases hA : Γ.lookup z with
+    | none => rw [hA] at h; simp at h
+    | some A =>
+      rw [hA] at h
+      have hu : u = .UConst (nm z) (trT D A) := of_decide_eq_true h
+      exact ⟨w0, hu ▸ hM.vars z A hA w0 hw0, w0, hw0, rfl⟩
+  | h' :: hs, u, h => by
+    unfold chainB at h
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨⟨hh, hreach⟩, harg⟩ := h
+    obtain ⟨sh, hsh, us', vs', hc', hus', hvs', m, w, hw⟩ :=
+      called_of_reachedBy hO hty hS hP hEnv hM hJ hK hreach
+    rw [hc', smtHead_spine] at hh
+    simp only [smtHead] at hh
+    have hname' : sh.name = h' := nm_inj (of_decide_eq_true hh)
+    have hargs' : smtArgs u = us' := by rw [hc', smtArgs_spine]; simp [smtArgs]
+    rw [hargs'] at harg
+    cases hus0 : us' with
+    | nil => rw [hus0] at harg; simp at harg
+    | cons zc rest =>
+      rw [hus0] at harg hc' hus'
+      obtain ⟨w0', ws, rfl⟩ : ∃ w0' ws, vs' = w0' :: ws := by
+        cases vs' with
+        | nil => simp at hus'
+        | cons a b => exact ⟨a, b, rfl⟩
+      obtain ⟨wi, hwi, hci⟩ := chain_sound hO hty hS hP hEnv hM hJ hK hw0 hs zc harg
+      simp only [List.map_cons, List.cons.injEq] at hus'
+      have hucv : __smtx_model_eval M u = trV D w := by
+        rw [hc', eval_spine M _ _ rfl]
+        simp only [List.map_cons, hus'.1, hus'.2]
+        exact hM.calls m sh hsh [] _ w hvs' hw
+      rw [hname'] at hw
+      exact ⟨w, hucv, sh, hsh, hname', m, w0', ws, w, hvs', hw, rfl,
+        chainV_congr hci (hwi.symm.trans hus'.1)⟩
+
 /-- What `Paths.refinedA` accepts holds. -/
 theorem refinedA_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths}
@@ -2474,49 +2544,20 @@ theorem refinedA_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         rw [hc, eval_spine M _ _ rfl, hus]
         exact hM.calls n s hs [] vs v hvs hv
       rw [hname] at hv
-      obtain ⟨w0, hw0, hall⟩ := hRa e he
+      obtain ⟨⟨w0, hw0⟩, hall⟩ := hRa e he
       split at harg
       · next u hu =>
-        simp only [Bool.and_eq_true] at harg
-        obtain ⟨⟨hh, hz⟩, hureach⟩ := harg
-        obtain ⟨sh, hsh, us', vs', hc', hus', hvs', m, w, hw⟩ :=
-          called_of_reachedBy hO hty hS hP hEnv hM hJ hK hureach
-        rw [hc', smtHead_spine] at hh
-        simp only [smtHead] at hh
-        have hname' : sh.name = e.h := nm_inj (of_decide_eq_true hh)
-        have hargs' : smtArgs u = us' := by rw [hc', smtArgs_spine]; simp [smtArgs]
-        rw [hargs'] at hz
-        cases hus0 : us' with
-        | nil => rw [hus0] at hz; simp at hz
-        | cons zc rest =>
-          rw [hus0] at hz hc' hus'
-          cases hA : Γ.lookup e.z with
-          | none => rw [hA] at hz; simp at hz
-          | some A =>
-          rw [hA] at hz
-          have hzc' : zc = .UConst (nm e.z) (trT D A) := of_decide_eq_true hz
-          obtain ⟨w0', ws, rfl⟩ : ∃ w0' ws, vs' = w0' :: ws := by
-            cases vs' with
-            | nil => simp at hus'
-            | cons a b => exact ⟨a, b, rfl⟩
-          have h0 : trV D w0' = trV D w0 := by
-            simp only [List.map_cons, List.cons.injEq] at hus'
-            rw [← hus'.1, hzc']
-            exact hM.vars e.z A hA w0 hw0
-          have hucv : __smtx_model_eval M u = trV D w := by
-            rw [hc', eval_spine M _ _ rfl, hus']
-            exact hM.calls m sh hsh [] _ w hvs' hw
-          obtain ⟨⟨_, h2⟩, _⟩ := lookup_zip_vals (M := M) (D := D) e.x e.xs us vs hus
-          obtain ⟨w', hw', hu'⟩ := h2 _ hu
-          rw [hname'] at hw
-          have hp := hall s hs hname n vs v hvs hv hvlen sh hsh hname' m w0' ws w hvs' hw h0
-            w' hw' (hu'.symm.trans hucv)
-          have hψt : __smtx_model_eval M ψ = .Boolean true :=
-            refForm_sound hty hM.wf hK (hM.defs d hd) hcv
-              (fun t hl _ => eval_trP hl e.p hp)
-              (fun t ht => lookup_snoc_vals hus e.y ht) hform
-          rw [hbg, hψt]
-          rfl
+        obtain ⟨w, huw, hch⟩ := chain_sound hO hty hS hP hEnv hM hJ hK hw0 e.hs u harg
+        obtain ⟨⟨_, h2⟩, _⟩ := lookup_zip_vals (M := M) (D := D) e.x e.xs us vs hus
+        obtain ⟨w', hw', hu'⟩ := h2 _ hu
+        have hp := hall s hs hname n vs v hvs hv hvlen w' hw'
+          (chainV_congr hch (huw.symm.trans hu'))
+        have hψt : __smtx_model_eval M ψ = .Boolean true :=
+          refForm_sound hty hM.wf hK (hM.defs d hd) hcv
+            (fun t hl _ => eval_trP hl e.p hp)
+            (fun t ht => lookup_snoc_vals hus e.y ht) hform
+        rw [hbg, hψt]
+        rfl
       · cases harg
   · simp at h
 

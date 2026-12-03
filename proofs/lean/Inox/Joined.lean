@@ -6982,7 +6982,7 @@ def Link.appRefs (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
             s.params.length == Ts.length + 1 && s.params.all (·.2 matches .IntegerType)) &&
             (s.name != g0 ||
               s.params.length == Ts'.length + 1 && s.params.all (·.2 matches .IntegerType))) then
-        some ⟨g0, "$code" :: Ts'.map (fun _ => "$arg"), y, "$code", g1, z, p⟩
+        some ⟨g0, "$code" :: Ts'.map (fun _ => "$arg"), y, "$code", [g1], z, p⟩
       else none
     | _, _, _, _ => none
 
@@ -7718,8 +7718,11 @@ theorem raOk_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L
     exact ⟨⟨fun T hT => by rw [hint Ts hTs T hT]; rfl,
       fun T hT => by rw [hint Ts' hTs' T hT]; rfl⟩, rfl⟩
   obtain ⟨hv, hz0, hvt⟩ := hz x z g1 _ hzx hg1 hfT hvT hcur
-  refine ⟨_, hz0, ?_⟩
-  intro s hs hsn n vs v hvs hv' hlen sh hsh hshn m w0' ws w hws hw htr w' hw' htr'
+  refine ⟨⟨_, hz0⟩, ?_⟩
+  intro s hs hsn n vs v hvs hv' hlen w' hw' hch
+  obtain ⟨sh, hsh, hshn, m, w0', ws, w, hws, hw, htr', w00, hw00, htr⟩ := hch
+  rw [hz0] at hw00
+  cases hw00
   obtain ⟨hlg0, hig0⟩ := ((hsg s hs).2.resolve_left (not_not.mpr hsn))
   obtain ⟨hlg1, hig1⟩ := ((hsg sh hsh).1.resolve_left (not_not.mpr hshn))
   have hvsI := hasVs_ints hvs (fun T hT => by
