@@ -1014,10 +1014,18 @@ only. It does, and `reachedCheck` decides it:
   (`refClauses`, with the refinements `Ra` below): the typing of a variable
   of function values, `(=> start tp)`, follows from the definitions of the
   results of the typings of its applications and from these.
+  An implication `(=> g φ)` also follows where `(=> g φ')` does, `φ'` being
+  `φ` with the definitions of the guarded steps that `g` guards in place
+  (`guardedSubst`).
   The counterexample `(=> g (= c u))` of a quantifier
   that the query negates defines its symbol `c`, a fresh-symbol step, and the
   source expressions have `u` in its place (`cxDefs`), so that the constants of
-  its variables are variables of the query; the instance `(=> g u)` that it
+  its variables are variables of the query; `u` has the definitions of the
+  other local symbols of the counterexamples under the same guard in place
+  (`closeAll`), such as that of the variable of the refinement of a parameter,
+  in `(=> (> lt 0) (> x 0))` where `lt` is `x`, so that the root of the query,
+  `(=> start (not c))`, follows from its source expression by `guardedSubst`;
+  the instance `(=> g u)` that it
   states of a quantifier that the query assumes may be used too (`cxInst`);
 - no fresh symbol is a function of the program or a variable of the query
   (`apart`).

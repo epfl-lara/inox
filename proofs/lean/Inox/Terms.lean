@@ -1422,6 +1422,17 @@ def replaceAll (σ : List (Term × Term)) (t : Term) : Term :=
     | .Apply f a => .Apply (replaceAll σ f) (replaceAll σ a)
     | t => t
 
+/-- The definitions `(c, u, g)` of the local symbols `c` of the counterexamples, each `u` with the
+definitions of the same guard `g` in place of the symbols that they define, as often as there are
+definitions: the instance of a quantifier over a refined type, `(=> (> lt 0) (> x 0))`, where the
+local symbol `lt` of its refinement is `x` on the same path, is then `(=> (> x 0) (> x 0))`. A
+definition under another guard, such as that of a symbol of the body of the quantifier on the
+path where its premise holds, stays a symbol. -/
+def closeAll (σ : List (Term × Term × Term)) : List (Term × Term) :=
+  ((List.range σ.length).foldl (fun ρ _ => ρ.map fun (c, u, g) =>
+    (c, replaceAll ((ρ.filter (·.2.2 == g)).map fun (c', u', _) => (c', u')) u, g)) σ).map
+    fun (c, u, _) => (c, u)
+
 /-- The local symbols that the clauses `(=> g (= c u))` of the counterexamples of quantifiers
 define, with their definitions. -/
 def cxDefs (applied : List (String × Nat)) (terms : List Term) : List (Term × Term × Term) :=
@@ -1523,7 +1534,7 @@ def termStepsOf (checked : Checked) (terms : List Term) : Except String TermStep
       (terms.take nq ++ completeTerms ++ rest.drop (nrules + nc + ndefs.sum))
     let sks := cxs.filterMap fun (c, u, _) =>
       (counterexampleOf queryNames fresh u).map fun (k, q) => (c, k, q)
-    let cx := cxs.map fun (c, u, _) => (c, u)
+    let cx := closeAll cxs
     let exprTerms := (rest.drop (nrules + nc + ndefs.sum)).map (replaceAll cx)
     let exprs := exprTerms.filter (mentionsNone fresh)
     let (completeBase, completeFacts) :=

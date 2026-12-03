@@ -1076,11 +1076,45 @@ def refClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × 
           | none => φ)
     else []).filter (p.refinedA D S Γ J Ra)
 
+/-- The definitions of the guarded steps of `fresh` whose guard is `g`, `(=> g (= c u))`, as
+bindings. -/
+def guardedBindings (fresh : List Step) (g : Term) :
+    List (native_String × SmtType × SmtTerm) :=
+  fresh.filterMap fun st => match st with
+    | .defineGuarded c g' u => if g' == g then defBinding (Extend.mkEq c u) else none
+    | _ => none
+
+/-- `t` with the definitions `σ` put in place `n` times: in what they put too. -/
+def substN (σ : List (native_String × SmtType × SmtTerm)) : Nat → SmtTerm → SmtTerm
+  | 0, t => t
+  | n + 1, t => substN σ n (substSmt σ t)
+
+/-- `t` has no binder, nor has it once the definitions `σ` are put in place up to `n` times. -/
+def substNB (σ : List (native_String × SmtType × SmtTerm)) : Nat → SmtTerm → Bool
+  | 0, t => noBinder t
+  | n + 1, t => noBinder t && substNB σ n (substSmt σ t)
+
+/-- `t` is `(=> g φ)`, and `(=> g φ')` follows from the clauses `C` under the literals `K`, where
+`φ'` is `φ` with the definitions of the steps that `g` guards in place (`guardedBindings`), as
+often as there are such definitions: as the root of the template of a query `(not inst)`, where
+`inst` is the instance of a quantifier at its counterexample, and the query states that instance
+with the local symbols of the instance, all defined under the same guard, in place. -/
+def guardedSubst (fresh : List Step) (C : List SmtTerm) (K : List (SmtTerm × Bool)) :
+    Term → Bool
+  | .Apply (.Apply (.UOp .imp) g) φ =>
+    let σ := guardedBindings fresh g
+    !σ.isEmpty && decide (__smtx_typeof (__eo_to_smt g) = .Bool) &&
+      decide (__smtx_typeof (__eo_to_smt φ) = .Bool) &&
+      substNB σ (σ.length + 1) (__eo_to_smt φ) &&
+      entailedBy [] C K (.imp (__eo_to_smt g) (substN σ (σ.length + 1) (__eo_to_smt φ)))
+  | _ => false
+
 /-- The fact `t` holds where the calls that evaluation goes through have values: as
 `reachedCovered0` decides, or since it follows from the clauses of the steps, what the steps
 make true (`guardedTrue`), that a term of a datatype is one of its constructors (`exhaustClauses`)
 and the facts and the instances of the counterexamples (`cxInst`) that `reachedCovered0R`
-accepts. -/
+accepts, or, for an implication, from them with the definitions that its premise guards in place
+(`guardedSubst`). -/
 def reachedCoveredT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     (typed : Bool) (Ra : List AppRef) (Ls : List Equation := []) : Term → Bool :=
   let covered := reachedCovered0T r R Rr typed Ra Ls
@@ -1088,7 +1122,8 @@ def reachedCoveredT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     guardedTrue r ++ exhaustClauses (dataOf r) ((r.base ++ r.facts).map __eo_to_smt) ++
     lamClauses r (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) Ls ++
     (substClauses r covered ++ refClauses r (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) Ra)
-  fun t => covered t || entailedBy [] C r.baseLits (__eo_to_smt t)
+  fun t => covered t || (entailedBy [] C r.baseLits (__eo_to_smt t) ||
+    guardedSubst r.fresh C r.baseLits t)
 
 /-- `reachedCoveredT` where the variables of the query may not be of their types. -/
 def reachedCoveredX (r : TermSteps) (R : List Refinement) (Rr : List ResultRef) :
@@ -1182,7 +1217,7 @@ structure CoverT where
 
 /-- `reachedCoveredT`, given what it reads from the certificate. -/
 def CoverT.covers (c : CoverT) (t : Term) : Bool :=
-  c.c0.covers t || entailedBy [] c.C c.K (__eo_to_smt t)
+  c.c0.covers t || (entailedBy [] c.C c.K (__eo_to_smt t) || guardedSubst c.c0.r0.fresh c.C c.K t)
 
 /-- What `reachedCoveredT r R Rr typed Ra Ls` reads from the certificate. -/
 def coverT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
@@ -3816,6 +3851,68 @@ theorem eval_exhaustClauses (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M
     · cases hc
   · cases hc
 
+/-- Putting definitions that hold in place, `n` times, keeps the value of a term. -/
+theorem eval_substN {M : SmtModel} {σ : List (native_String × SmtType × SmtTerm)}
+    (hσ : ∀ e ∈ σ, (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
+      M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2) :
+    ∀ (n : Nat) (t : SmtTerm), substNB σ n t = true →
+      __smtx_model_eval M (substN σ n t) = __smtx_model_eval M t
+  | 0, _, _ => rfl
+  | n + 1, t, h => by
+    simp only [substNB, Bool.and_eq_true] at h
+    have hself : setConsts M (bindingValues M σ) = M := by
+      apply setConsts_self
+      intro e he
+      obtain ⟨e', he', rfl⟩ := List.mem_map.mp he
+      exact (hσ e' he').2
+    have h1 := eval_subst (fun e he => (hσ e he).1) M _ h.1
+    rw [hself] at h1
+    simp only [substN]
+    rw [eval_substN hσ n _ h.2, h1]
+
+/-- What `guardedSubst` accepts holds where the clauses of the steps and `C` do. -/
+theorem guardedSubst_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel}
+    {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums) (hsat : Satisfies M assums)
+    {C : List SmtTerm} (hC : ∀ c ∈ C, __smtx_model_eval M c = SmtValue.Boolean true)
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) {t : Term}
+    (h : guardedSubst r.fresh C K t = true) :
+    __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
+  unfold guardedSubst at h
+  split at h
+  · next g φ =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨⟨⟨_, hg⟩, hφ⟩, hnb⟩, hent⟩ := h
+    have he := entailedBy_sound hty (eqs := []) (fun e he => by cases he) hsat.1 hC hK hent
+    obtain ⟨bg, hbg⟩ := eval_bool hty hsat.1 hg
+    obtain ⟨bφ, hbφ⟩ := eval_bool hty hsat.1 hφ
+    show __smtx_model_eval M (__eo_to_smt (mkImp g φ)) = _
+    rw [eo_to_smt_mkImp]
+    cases bg
+    · simp only [__smtx_model_eval, hbg, hbφ]
+      cases bφ <;> rfl
+    · have hσ : ∀ e ∈ guardedBindings r.fresh g, (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
+          M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2 := by
+        intro e he'
+        obtain ⟨st, hst, hb⟩ := List.mem_filterMap.mp he'
+        cases st <;> simp only [reduceCtorEq] at hb
+        rename_i c g' u
+        split at hb
+        · next hgg =>
+          have hgg : g' = g := beq_iff_eq.mp hgg
+          subst hgg
+          have hcl := hsat.2 _ (hsub (clause_mem_extend
+            (t := Extend.mkImp g' (Extend.mkEq c u)) hst (List.mem_singleton.mpr rfl)))
+          rw [eo_to_smt_mkImp] at hcl
+          simp only [__smtx_model_eval, hbg] at hcl
+          rcases imp_true hcl with h' | h'
+          · cases h'
+          · exact defBinding_sound hty hsat.1 hb (by rw [eo_to_smt_mkEq]; exact h')
+        · cases hb
+      have hs := eval_substN hσ _ _ hnb
+      simp only [__smtx_model_eval, hbg, hs, hbφ] at he ⊢
+      exact he
+  · cases h
+
 /-- A fact that `reachedCovered` accepts holds in the models that the check is about. -/
 theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G D S P) {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
@@ -3913,8 +4010,10 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
           · simp only [__smtx_model_eval, hbg, hba]
             cases ba <;> rfl
         · cases hc
-    exact entailedBy_sound hty (eqs := []) (fun e he => by cases he) hsat.1 hC
-      (kSound_baseLits hty hsat.1 fun t ht => hsat.2 t (hsub ht)) h
+    have hK := kSound_baseLits hty hsat.1 fun t ht => hsat.2 t (hsub ht)
+    rcases h with h | h
+    · exact entailedBy_sound hty (eqs := []) (fun e he => by cases he) hsat.1 hC hK h
+    · exact guardedSubst_sound hty hsub hsat hC hK h
 
 end Steps
 
