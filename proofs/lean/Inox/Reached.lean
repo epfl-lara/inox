@@ -1048,6 +1048,97 @@ def reachedCheckU (r : TermSteps) (R : List Refinement) (Rr : List ResultRef) (t
   apart (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) r &&
     r.facts.all (reachedCoveredT r R Rr typed Ra Ls)
 
+/-! ### The check, computed once
+
+`reachedCoveredT r …` is a function of the fact, and what it reads from the certificate alone (the
+paths, the guarded calls, the clauses of the instances that hold, the clauses that the entailment
+starts from) is compiled as part of that function: it is computed again for each fact. `Cover0` and
+`CoverT` hold these, computed once, and `reachedCheckU` is compiled as `reachedCheckUOnce`, which
+is the same check (`reachedCheckU_eq_once`). -/
+
+/-- What `reachedCovered0T` reads from the certificate alone. -/
+structure Cover0 where
+  /-- the certificate without its defining equations -/
+  r0 : TermSteps
+  /-- the clauses of its instances that hold (`TermSteps.instanceFacts`) -/
+  inst0 : Std.HashSet Term
+  /-- the recognizers of a fact as it is -/
+  ok : SmtTerm → Bool
+  /-- the clauses of the instances that they accept -/
+  inst : Std.HashSet Term
+  /-- the instances of the quantifiers of the query -/
+  instQ : Term → Bool
+  /-- the clauses of the instances that are such instances -/
+  instE : Std.HashSet Term
+
+/-- `reachedCovered0T`, given what it reads from the certificate. -/
+def Cover0.covers (c : Cover0) (t : Term) : Bool :=
+  (unfoldB c.r0.equations t || c.inst0.contains t || c.r0.verified t) || c.ok (__eo_to_smt t) ||
+    c.inst.contains t || c.instQ t || c.instE.contains t
+
+/-- What `reachedCovered0T r R Rr typed Ra Ls` reads from the certificate. -/
+def cover0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
+    (typed : Bool) (Ra : List AppRef) (Ls : List Equation := []) : Cover0 :=
+  let J := guardedCalls r
+  let p := pathsOf r
+  let D := dataOf r
+  let S := sigsR r
+  let Γ := varsOf S r.query
+  let qs := queryOf r.query
+  let ok := fun φ => guardedEq r.equations J φ || p.assumed D S J φ ||
+    p.assumedQuery D S Γ qs R.isEmpty φ || p.refined D S J Rr φ || p.refinedA D S Γ J Ra φ ||
+    p.lamEq D Γ J Ls φ || R.isEmpty && p.bodyInst D S J φ
+  let sub := (substituted r).filter fun q => ok q.2
+  let Qs := r.query.flatMap Inox.Instantiate.foralls
+  { r0 := { r with equations := [] }
+    inst0 := Std.HashSet.ofList ({ r with equations := [] } : TermSteps).instanceFacts
+    ok
+    inst := Std.HashSet.ofList (sub.map Prod.fst)
+    instQ := p.instQuery D S Γ qs Qs R typed
+    instE := Std.HashSet.ofList (((substitutedE r).filter fun q =>
+      decide (__eo_to_smt q.2.2 = q.2.1) && p.instQuery D S Γ qs Qs R typed q.2.2).map (·.1)) }
+
+theorem reachedCovered0T_eq_cover (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
+    (typed : Bool) (Ra : List AppRef) (Ls : List Equation) :
+    reachedCovered0T r R Rr typed Ra Ls = (cover0T r R Rr typed Ra Ls).covers := rfl
+
+/-- What `reachedCoveredT` reads from the certificate alone. -/
+structure CoverT where
+  c0 : Cover0
+  /-- the clauses that the entailment starts from -/
+  C : List SmtTerm
+  /-- the literals that the base clauses make known -/
+  K : List (SmtTerm × Bool)
+
+/-- `reachedCoveredT`, given what it reads from the certificate. -/
+def CoverT.covers (c : CoverT) (t : Term) : Bool :=
+  c.c0.covers t || entailedBy [] c.C c.K (__eo_to_smt t)
+
+/-- What `reachedCoveredT r R Rr typed Ra Ls` reads from the certificate. -/
+def coverT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
+    (typed : Bool) (Ra : List AppRef) (Ls : List Equation := []) : CoverT :=
+  let c0 := cover0T r R Rr typed Ra Ls
+  { c0
+    C := (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter c0.covers).map __eo_to_smt ++
+      guardedTrue r ++ exhaustClauses (dataOf r) ((r.base ++ r.facts).map __eo_to_smt) ++
+      lamClauses r (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) Ls
+    K := r.baseLits }
+
+theorem reachedCoveredT_eq_cover (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
+    (typed : Bool) (Ra : List AppRef) (Ls : List Equation) :
+    reachedCoveredT r R Rr typed Ra Ls = (coverT r R Rr typed Ra Ls).covers := rfl
+
+/-- `reachedCheckU`, reading the certificate once. -/
+def reachedCheckUOnce (r : TermSteps) (R : List Refinement) (Rr : List ResultRef) (typed : Bool)
+    (Ra : List AppRef) (Ls : List Equation := []) : Bool :=
+  apart (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) r &&
+    (let c := coverT r R Rr typed Ra Ls
+     r.facts.all fun t => c.covers t)
+
+@[csimp] theorem reachedCheckU_eq_once : @reachedCheckU = @reachedCheckUOnce := by
+  funext r R Rr typed Ra Ls
+  rfl
+
 /-- `reachedCheckU` where the variables of the query may not be of their types. -/
 def reachedCheckX (r : TermSteps) (R : List Refinement) (Rr : List ResultRef) : Bool :=
   reachedCheckU r R Rr false []
