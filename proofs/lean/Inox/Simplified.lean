@@ -3741,18 +3741,27 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
     rw [hO.has_type]
     simp only [param_types_wit, decide_true, Bool.true_and]
     rw [hO.function_has_type]
-    simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true]
-    intro vs
+    simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
+    intro vs fuel' r
     by_cases hvs : O.have_types P env' vs Ts = true
     · right
-      obtain ⟨bs, hbs⟩ := bind_of_length (param_ids (witParams Ts)) vs
-        (by rw [param_ids_length, witParams_length]; exact have_types_length hO hvs)
-      cases env with
-      | Env tys vars =>
-      obtain ⟨r, hr, hrt⟩ := baseWitness_typed hO hu 0 (Env.Env tys (append_env bs vars))
-      refine ⟨1, r, ?_, hrt env'⟩
-      simp only [apply, hbs]
-      simpa using hr
+      by_cases ha : apply O P fuel' (.ClosureV (witParams Ts) wu env) vs = .Ok r
+      · right
+        cases env with
+        | Env tys vars =>
+        simp only [apply] at ha
+        split at ha
+        · cases ha
+        · split at ha
+          · next bs hbs =>
+            obtain ⟨r', hr, hrt⟩ :=
+              baseWitness_typed hO hu (fuel' - 1) (Env.Env tys (append_env bs vars))
+            rw [hr] at ha
+            cases ha
+            exact hrt env'
+          · cases ha
+          · cases ha
+      · left; exact ha
     · left; simpa using hvs
   · exact baseWitness_typed hO h fuel env
 

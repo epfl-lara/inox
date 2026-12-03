@@ -1482,8 +1482,10 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   A field of function values of a datatype is lowered to a field of integers,
   the codes of its values (`lowerV`, `fieldsMatch`), and the applications of
   its selections to calls of the function of Logos of its type
-  (`Link.fieldKind`), whose results of datatypes are stuck where they are not
-  of the graph (`resDfltR`). A variable of such a datatype is one whose
+  (`Link.fieldKind`). The function of Logos of the applications of function
+  values has no value where the application has none (`appFun`), as a function
+  value is typed only where it has a value, so that where its calls have
+  values, they are applications of the function value (`appFun_ok`). A variable of such a datatype is one whose
   function values in fields are of the types of their fields
   (`InputSolution`, `FieldFns`, `Link.fnSort`).
   A curried variable of function values of integers and booleans to function
@@ -1491,15 +1493,19 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   lowered as the others are, where the results of its applications are the
   codes of the function values that they are (`Link.resCode`), whose
   applications call the function of Logos that `ψr` matches with the variable
-  (`rappCheck`). The function of Logos of the applications of the variable is
-  stuck where the application has no value (`resDfltR`), so that where its
-  calls have values, they are applications of the variable, whose results are
-  function values whose applications have values of the type of their results
-  (`FunInner`), as Inox types them. Where its results of results are refined
+  (`rappCheck`). Where the calls of the function of Logos of the applications
+  of the variable have values, they are applications of the variable, whose
+  results are function values whose applications, where they have values, have
+  values of the type of their results (`FunInner`), as Inox types them. Where
+  the results of a variable of function values of integers are refined
   integers, the query may assume the refinement of the results of the calls of
-  the function of `ψr` at the codes of the results of the calls of the function
-  of the variable (`Link.appRefs`), which holds where the value of the variable
-  is of its type (`raOk_link`).
+  the function of the variable at the variable of the query
+  (`Link.appRefs1`), and where its results of results are, that of the results
+  of the calls of the function of `ψr` at the codes of the results of the
+  calls of the function of the variable (`Link.appRefs2`), down a chain of
+  applications (`ChainV`): both hold where the value of the variable is of its
+  type (`raOk_link`), as a call that has a value is an application that has
+  one, of the type of its result.
   An uninterpreted function of the input without type parameters that no
   definition calls is read as such a variable, whose calls are its
   applications (`unintApps`), so that the solutions are of all its function
