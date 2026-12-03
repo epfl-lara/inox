@@ -90,8 +90,9 @@ trait TestSuite extends AnyFunSuite with Matchers with TimeLimits {
 object TestSuite {
   /** The directory where the tests write the hits and misses of the SMT-LIB cache of each test,
     * when the cache is on, so that their durations can be compared with those of runs where the
-    * tests solved as many queries: one tab-separated file per JVM, of lines with the suite, the test
-    * (as in the JUnit reports), the hits and the misses.
+    * solved all their queries: one tab-separated file per JVM, of lines with the suite, the test (as
+    * in the JUnit reports), the hits, the misses, and the nanoseconds that the cache saved and that
+    * the solvers spent solving again what it answered (see [[solvers.smtlib.SMTCache.Stats]]).
     */
   val smtCacheStatsDir = new java.io.File("target/smt-cache-tests")
 
@@ -108,7 +109,7 @@ object TestSuite {
       try body
       finally solvers.smtlib.SMTCache.untrack(ctx).foreach { stats =>
         statsFile.synchronized {
-          statsFile.println(Seq(suite, test, stats.hits, stats.misses).mkString("\t"))
+          statsFile.println(Seq(suite, test, stats.hits, stats.misses, stats.saved, stats.replayed).mkString("\t"))
           statsFile.flush()
         }
       }

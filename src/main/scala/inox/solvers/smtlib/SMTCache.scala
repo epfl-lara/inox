@@ -30,11 +30,15 @@ import java.util.concurrent.atomic.AtomicLong
   * the ones that it found in the cache, so that the files of a run hold all that the run used: the
   * older files can be removed to keep the cache from growing. Each run also adds what the cache did
   * (hits, misses and answers stored) to the file `stats.log` of the directory.
+  *
+  * The cache also keeps the time that the solver took to give each answer, so that the time that a
+  * run saved, by getting answers from the cache, can be told (see [[SMTCache.track]]).
   */
 final class SMTCache private (val directory: File) {
   import SMTCache._
 
-  private val answers = ConcurrentLookupMap.empty[String, String]
+  // the answers, with the nanoseconds that the solver took to give them
+  private val answers = ConcurrentLookupMap.empty[String, (String, Long)]
   // the keys written to the file of this run
   private val written = ConcurrentHashMap.newKeySet[String]
 
@@ -64,11 +68,12 @@ final class SMTCache private (val directory: File) {
         if (java.util.Arrays.equals(magic, Magic)) while (true) {
           val key = new Array[Byte](KeySize)
           in.readFully(key)
+          val nanos = in.readLong()
           val length = in.readInt()
           if (length < 0 || length > MaxAnswerSize) throw new java.io.IOException(s"corrupt answer in $file")
           val answer = new Array[Byte](length)
           in.readFully(answer)
-          answers(hex(key)) = new String(answer, UTF_8)
+          answers(hex(key)) = (new String(answer, UTF_8), nanos max 0L)
         }
       } catch {
         // the end of the file, or of the part of it that a run that was stopped wrote
@@ -82,7 +87,7 @@ final class SMTCache private (val directory: File) {
   // the file of this run, created when the first answer is written
   private var out: DataOutputStream = null
 
-  private def write(key: String, answer: String): Unit = if (written.add(key)) synchronized {
+  private def write(key: String, answer: String, nanos: Long): Unit = if (written.add(key)) synchronized {
     if (out == null) {
       directory.mkdirs()
       // java.time and java.util.UUID are missing on Scala Native
@@ -92,6 +97,7 @@ final class SMTCache private (val directory: File) {
     }
     val bytes = answer.getBytes(UTF_8)
     out.write(java.util.HexFormat.of().parseHex(key))
+    out.writeLong(nanos)
     out.writeInt(bytes.length)
     out.write(bytes)
     // a run can be stopped at any point, and the answers it wrote must be readable
@@ -99,20 +105,25 @@ final class SMTCache private (val directory: File) {
   }
 
   /** The answer to the query whose session has the key `key`, if it is known. */
-  def lookup(key: String): Option[String] = answers.get(key) match {
-    case some @ Some(answer) =>
+  def lookup(key: String): Option[String] = lookupTimed(key).map(_._1)
+
+  /** The answer to the query whose session has the key `key`, with the nanoseconds that the solver
+    * took to give it, if it is known. */
+  def lookupTimed(key: String): Option[(String, Long)] = answers.get(key) match {
+    case some @ Some((answer, nanos)) =>
       hitCount.incrementAndGet()
-      write(key, answer)
+      write(key, answer, nanos)
       some
     case None =>
       missCount.incrementAndGet()
       None
   }
 
-  /** Adds the answer to the query whose session has the key `key`. */
-  def store(key: String, answer: String): Unit = {
-    if (answers.putIfAbsent(key, answer).isEmpty) storeCount.incrementAndGet()
-    write(key, answer)
+  /** Adds the answer to the query whose session has the key `key`, which the solver gave in `nanos`
+    * nanoseconds. */
+  def store(key: String, answer: String, nanos: Long = 0L): Unit = {
+    if (answers.putIfAbsent(key, (answer, nanos)).isEmpty) storeCount.incrementAndGet()
+    write(key, answer, answers.get(key).fold(nanos)(_._2))
   }
 
   /** A session of a solver whose process is identified by `identity`, see [[SMTCache]]. */
@@ -150,10 +161,17 @@ final class SMTCache private (val directory: File) {
     /** Looks up the answer to the query whose session has the key `key`, as [[SMTCache.lookup]]
       * does, and counts it in the counts of the context of the session. */
     def lookup(key: String): Option[String] = {
-      val res = cache.lookup(key)
-      counts.foreach(c => (if (res.isDefined) c.hits else c.misses).incrementAndGet())
-      res
+      val res = cache.lookupTimed(key)
+      for (c <- counts) res match {
+        case Some((_, nanos)) => c.hits.incrementAndGet(); c.saved.addAndGet(nanos)
+        case None => c.misses.incrementAndGet()
+      }
+      res.map(_._1)
     }
+
+    /** Counts `nanos` in the time that the context of the session spent sending the commands that
+      * the cache answered to the solver again (see [[SMTCache.Stats]]). */
+    def replayed(nanos: Long): Unit = counts.foreach(_.replayed.addAndGet(nanos))
   }
 }
 
@@ -203,7 +221,7 @@ private object DigestWriter {
 object SMTCache {
   // part of every key, to be changed when the answers that the cache keeps change
   private val Version = "inox-smt-cache-1"
-  private val Magic = "INOXSMT1".getBytes(UTF_8)
+  private val Magic = "INOXSMT2".getBytes(UTF_8)
   private val Extension = ".smtcache"
   private val KeySize = 32
   // larger than any answer that a run writes, to stop at a corrupt length
@@ -232,12 +250,18 @@ object SMTCache {
     else sys.props.get(property).filter(_.nonEmpty).map(d => SMTCache(new File(d)))
   }
 
-  /** The hits and misses of the lookups of the solvers of a context. */
-  final case class Stats(hits: Long, misses: Long)
+  /** The hits and misses of the lookups of the solvers of a context, with the nanoseconds that the
+    * solvers took to give the answers of the hits when they were stored (`saved`), and those that
+    * the solvers of the context spent solving again the checks that the cache answered, when they
+    * went beyond the answers of the cache (`replayed`): without the cache, the solvers of the
+    * context would have taken about `saved - replayed` nanoseconds more. */
+  final case class Stats(hits: Long, misses: Long, saved: Long = 0L, replayed: Long = 0L)
 
   private final class Counts {
     val hits = new AtomicLong
     val misses = new AtomicLong
+    val saved = new AtomicLong
+    val replayed = new AtomicLong
   }
 
   // The counts of the tracked contexts, by the interrupt manager that a context shares with the
@@ -252,7 +276,7 @@ object SMTCache {
 
   /** Stops counting the hits and misses of `ctx`, and returns them, if they were counted. */
   def untrack(ctx: Context): Option[Stats] =
-    Option(counts.remove(ctx.interruptManager)).map(c => Stats(c.hits.get, c.misses.get))
+    Option(counts.remove(ctx.interruptManager)).map(c => Stats(c.hits.get, c.misses.get, c.saved.get, c.replayed.get))
 
   private val versions = ConcurrentLookupMap.empty[String, Option[String]]
 

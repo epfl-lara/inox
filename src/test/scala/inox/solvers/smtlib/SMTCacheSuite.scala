@@ -97,10 +97,12 @@ class SMTCacheSuite extends AnyFunSuite {
     }
     val first = tracked()
     val cache = SMTCache(dir)
-    assert(first.hits == 0 && first.misses > 0)
+    assert(first.hits == 0 && first.misses > 0 && first.saved == 0 && first.replayed == 0)
     assert(cache.misses == first.misses && cache.hits > 0)
     val second = tracked()
-    assert(second == SMTCache.Stats(hits = first.misses, misses = 0))
+    assert(second.hits == first.misses && second.misses == 0)
+    // the time that the solvers took for the answers of the first run, which the second didn't solve
+    assert(second.saved > 0 && second.replayed == 0)
   }
 
   test("A run whose queries differ after a hit sends the commands it held back to the solver") {
@@ -184,16 +186,18 @@ class SMTCacheSuite extends AnyFunSuite {
     val dir = freshDir()
     val out = new java.io.DataOutputStream(new java.io.FileOutputStream(new java.io.File(dir, "corrupt.smtcache")))
     try {
-      out.write("INOXSMT1".getBytes("UTF-8"))
+      out.write("INOXSMT2".getBytes("UTF-8"))
       out.write(new Array[Byte](32))
+      out.writeLong(5)
       out.writeInt(3)
       out.write("sat".getBytes("UTF-8"))
       out.write(Array.fill[Byte](32)(1))
+      out.writeLong(5)
       out.writeInt(-1)
     } finally out.close()
     val cache = SMTCache(dir)
     assert(cache.size == 1)
-    assert(cache.lookup("00" * 32) == Some("sat"))
+    assert(cache.lookupTimed("00" * 32) == Some(("sat", 5L)))
   }
 
   test("Commands hashed while printed have the keys of their text") {
