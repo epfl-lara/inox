@@ -15,7 +15,9 @@
 #
 # The build is compared with the build of main at the commit it was merged
 # into (or else the latest build of main), and earlier builds of main give the
-# variation between builds of the same code. Builds of main are those that
+# variation between builds of the same code. With the SMT-LIB cache on, the
+# tests that missed it are compared with the builds of main where they missed
+# it too instead (see scripts/test_timings.py match). Builds of main are those that
 # tested main without merging pull requests into it, in any of the workflows
 # of the comma-separated <workflow files> (newest first), so that a job that
 # moves to another workflow keeps its history.
@@ -101,6 +103,7 @@ if [ "${#main_runs[@]}" -eq 0 ]; then
 fi
 
 note=
+cold=0 cold_unmatched=0
 base_run= history_runs=()   # those of the last group, for the merged mode
 groups="$work/groups.tsv"
 : > "$groups"
@@ -122,6 +125,16 @@ for head in "$work/head"/*.timings; do
   for id in "${main_runs[@]}"; do
     [ "$id" != "$group_base" ] && [ -f "$work/main-$id/$name.timings" ] && group_history+=("$id")
   done
+  # Each test that missed the SMT-LIB cache is compared with the builds of
+  # main where it missed it too, the nightly builds that fill it, and each
+  # test that hit it with those where it hit it too: all the builds of main
+  # take part, and the matched ones come first.
+  runs=("$work/main-$group_base/$name.timings")
+  for id in "${group_history[@]}"; do
+    runs+=("$work/main-$id/$name.timings")
+  done
+  read -r matched unmatched < <(python3 scripts/test_timings.py match "$work/matched-$name" "$head" "${runs[@]}")
+  cold=$((cold + matched)) cold_unmatched=$((cold_unmatched + unmatched))
   group_history=("${group_history[@]:0:6}")
   base_run=$group_base history_runs=("${group_history[@]}")
   if [ "$mode" = merged ]; then
@@ -129,12 +142,18 @@ for head in "$work/head"/*.timings; do
   else
     label="$title $(echo "${name#"$prefix"}" | sed 's/-jdk/ /')"
   fi
-  line="$label"$'\t'"$head"$'\t'"$work/main-$group_base/$name.timings"
-  for id in "${group_history[@]}"; do
-    line+=$'\t'"$work/main-$id/$name.timings"
+  line="$label"$'\t'"$work/matched-$name/head.json"$'\t'"$work/matched-$name/0.json"
+  for i in $(seq 1 "${#group_history[@]}"); do
+    line+=$'\t'"$work/matched-$name/$i.json"
   done
   echo "$line" >> "$groups"
 done
+if [ "$cold" -gt 0 ]; then
+  note="${note:+$note }_The $cold tests that missed the SMT-LIB cache are compared with builds of \`main\` that missed it too ($title)._"
+fi
+if [ "$cold_unmatched" -gt 0 ]; then
+  note="${note:+$note }_The $cold_unmatched tests that missed the SMT-LIB cache and that no build of \`main\` missed it for are compared with those that hit it, so they look slower than they are ($title)._"
+fi
 # The Stainless downstream CI tests the Stainless main of the day.
 head_stainless=$(read_meta "$meta/stainless-sha")
 base_stainless=

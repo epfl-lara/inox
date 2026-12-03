@@ -5,8 +5,20 @@ usage:
   test_timings.py collect <out.json> <dir>...
       Reads the JUnit XML reports (TEST-*.xml) under each directory and writes
       the duration and outcome of every test case.
+      With the SMT-LIB cache on, the tests also write the hits and misses of
+      the cache of each test (see inox.TestSuite), which are kept with the
+      durations: a test that missed the cache solved queries that one that
+      hit it didn't, so their durations aren't comparable.
   test_timings.py merge <out.json> <in.json>...
       Merges collected timings, for builds that ran their tests in several jobs.
+  test_timings.py match <out dir> <head.json> <main.json>...
+      Writes `head.json` and the timings of the builds of main (newest first,
+      the base first), as `0.json`, `1.json`... to <out dir>, so that each test
+      is compared with the builds of main where it missed the SMT-LIB cache
+      too, or hit it too: the builds that miss it are the nightly builds that
+      fill it. A test that no build of main matches, or of builds that didn't
+      count the cache, keeps the builds as they are. Prints the number of
+      tests that missed the cache and were matched, and those that weren't.
   test_timings.py section <groups.tsv> [<note.md> [<covered.txt>]]
       Prints, as JSON, the results for the comment's table of test durations of
       the jobs of a workflow, and the tests that changed significantly. Each
@@ -129,7 +141,30 @@ def collect(out, dirs):
             except ValueError:
                 time = 0.0
             tests[k] = {"time": time, "status": status}
+    for key, misses in smt_cache_misses(dirs).items():
+        if key in tests:
+            tests[key]["misses"] = misses
     json.dump({"tests": tests}, open(out, "w"), indent=0, sort_keys=True)
+
+
+def smt_cache_misses(dirs):
+    """The misses of the SMT-LIB cache of each test, from the files that the
+    tests write to `target/smt-cache-tests` when the cache is on."""
+    misses = {}
+    for d in dirs:
+        for root, dirnames, files in os.walk(d):
+            dirnames.sort()
+            if os.path.basename(root) != "smt-cache-tests":
+                continue
+            for f in sorted(files):
+                if not f.endswith(".tsv"):
+                    continue
+                for line in open(os.path.join(root, f), errors="replace"):
+                    fields = line.rstrip("\n").split("\t")
+                    if len(fields) == 4 and fields[3].isdigit():
+                        key = test_key(fields[0], fields[1])
+                        misses[key] = misses.get(key, 0) + int(fields[3])
+    return misses
 
 
 def merge(out, ins):
@@ -330,6 +365,37 @@ class Comparison:
         return job
 
 
+def missed(test):
+    """Whether a test missed the SMT-LIB cache, or None if its build didn't count."""
+    m = test.get("misses")
+    return m > 0 if isinstance(m, int) and not isinstance(m, bool) else None
+
+
+def match(out_dir, head_path, main_paths):
+    head = load(head_path)
+    runs = [load(p) for p in main_paths]
+    matched = [{} for _ in runs]
+    keys = set(head).union(*runs)
+    counts = {"matched": 0, "unmatched": 0}
+    for k in keys:
+        status = missed(head[k]) if k in head else None
+        same = [r[k] for r in runs if k in r and missed(r[k]) == status] if status is not None else []
+        if same:
+            for i, t in enumerate(same):
+                matched[i][k] = t
+        else:
+            for i, r in enumerate(runs):
+                if k in r:
+                    matched[i][k] = r[k]
+        if status:
+            counts["matched" if same else "unmatched"] += 1
+    os.makedirs(out_dir, exist_ok=True)
+    json.dump({"tests": head}, open(os.path.join(out_dir, "head.json"), "w"), indent=0, sort_keys=True)
+    for i, tests in enumerate(matched):
+        json.dump({"tests": tests}, open(os.path.join(out_dir, f"{i}.json"), "w"), indent=0, sort_keys=True)
+    print(counts["matched"], counts["unmatched"])
+
+
 def section(groups_path, note_path=None, covered_path=None):
     """Prints, as JSON, the results of the jobs of a workflow for the comment's
     table of test durations (see scripts/pr_comment.py, which shows those of
@@ -367,6 +433,8 @@ def main(args):
         collect(args[1], args[2:])
     elif len(args) >= 3 and args[0] == "merge":
         merge(args[1], args[2:])
+    elif len(args) >= 3 and args[0] == "match":
+        match(args[1], args[2], args[3:])
     elif len(args) in (2, 3, 4) and args[0] == "section":
         section(*args[1:])
     else:
