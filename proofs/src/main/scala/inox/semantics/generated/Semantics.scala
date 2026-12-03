@@ -3200,7 +3200,7 @@ object Semantics {
         })
       case FunctionType(from, to) =>
         ((v) match {
-          case ClosureV(params, _, _) => ((param_types(params) == from) && function_has_type(v_P, env, v, from, to))
+          case ClosureV(params, _, _) => ((erase_all(param_types(params)) == erase_all(from)) && function_has_type(v_P, env, v, from, to))
           case _ => false
         })
       case ADTType(s, args) =>
@@ -3228,7 +3228,7 @@ object Semantics {
         })
       case PiType(ps, to) =>
         ((v) match {
-          case ClosureV(params, _, _) => ((param_types(params) == param_types(ps)) && pi_has_type(v_P, env, v, ps, to))
+          case ClosureV(params, _, _) => ((erase_all(param_types(params)) == erase_params(ps)) && pi_has_type(v_P, env, v, ps, to))
           case _ => false
         })
       case SigmaType(ps, to) =>

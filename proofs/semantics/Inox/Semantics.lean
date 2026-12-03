@@ -3301,7 +3301,7 @@ structure Oracle.Sound (O : Oracle) : Prop where
     | (Ty.FunctionType from_ to) =>
       (match v with
       | (Value.ClosureV params _ _) =>
-        ((decide ((param_types params) = from_)) && (O.function_has_type P env v from_ to))
+        ((decide ((erase_all (param_types params)) = (erase_all from_))) && (O.function_has_type P env v from_ to))
       | _ =>
         false)
     | (Ty.ADTType s args) =>
@@ -3335,7 +3335,7 @@ structure Oracle.Sound (O : Oracle) : Prop where
     | (Ty.PiType ps to) =>
       (match v with
       | (Value.ClosureV params _ _) =>
-        ((decide ((param_types params) = (param_types ps))) && (O.pi_has_type P env v ps to))
+        ((decide ((erase_all (param_types params)) = (erase_params ps))) && (O.pi_has_type P env v ps to))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>
@@ -3352,10 +3352,10 @@ structure Oracle.Sound (O : Oracle) : Prop where
     (decide (∃ (fuel : Int), (decide ((call O P fuel f args tenv (List.cons v List.nil)) = (Result.Ok (Value.BoolV true)))) = true))
     )
   function_has_type : ∀ (P : Program) (env : Env) (f : Value) (from_ : List Ty) (to : Ty), O.function_has_type P env f from_ to = (
-    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(O.have_types P env vs from_)) || ((!(decide ((apply O P fuel f vs) = (Result.Ok r)))) || (O.has_type P env r to))) = true))
+    (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(decide ((apply O P fuel f vs) = (Result.Ok r)))) || (((!(O.have_types P env vs (erase_all from_))) || (O.has_type P env r (erase to))) && ((!(O.have_types P env vs from_)) || (O.has_type P env r to)))) = true))
     )
   pi_has_type : ∀ (P : Program) (env : Env) (f : Value) (ps : List Param) (to : Ty), O.pi_has_type P env f ps to = (
-    (decide (∀ (vs : List Value) (fuel : Int) (r : Value) (bs : List Binding), ((!(O.params_have_types P env vs ps)) || ((!((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply O P fuel f vs) = (Result.Ok r))))) || (O.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r to))) = true))
+    (decide (∀ (vs : List Value) (fuel : Int) (r : Value) (bs : List Binding), ((!((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply O P fuel f vs) = (Result.Ok r))))) || (((!(O.have_types P env vs (erase_params ps))) || (O.has_type P env r (erase to))) && ((!(O.params_have_types P env vs ps)) || (O.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r to)))) = true))
     )
   sigma_has_type : ∀ (P : Program) (env : Env) (vs : List Value) (ps : List Param) (to : Ty), O.sigma_has_type P env vs ps to = (
     (match ps with
@@ -3438,10 +3438,10 @@ structure Oracle.Sound (O : Oracle) : Prop where
   closures_equal : ∀ (P : Program) (f : Value) (g : Value), O.closures_equal P f g = (
     (match f with
     | (Value.ClosureV params _ cenv) =>
-      (if _h : (decide (∃ (vs : List Value), ((O.params_have_types P cenv vs params) && ((decide (∀ (fuel : Int), (decide ((apply O P fuel f vs) = Result.OutOfFuel)) = true)) || (decide (∀ (fuel : Int), (decide ((apply O P fuel g vs) = Result.OutOfFuel)) = true)))) = true)) = true then
+      (if _h : (decide (∃ (vs : List Value), ((O.have_types P cenv vs (erase_all (param_types params))) && ((decide (∀ (fuel : Int), (decide ((apply O P fuel f vs) = Result.OutOfFuel)) = true)) || (decide (∀ (fuel : Int), (decide ((apply O P fuel g vs) = Result.OutOfFuel)) = true)))) = true)) = true then
         Result.OutOfFuel
       else
-        (Result.Ok (decide (∀ (vs : List Value), ((!(O.params_have_types P cenv vs params)) || ((decide (∀ (fuel : Int) (a : Value), ((!(decide ((apply O P fuel f vs) = (Result.Ok a)))) && (!(decide ((apply O P fuel g vs) = (Result.Ok a))))) = true)) || (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((apply O P fuel f vs) = (Result.Ok a))) && (decide ((apply O P fuel g vs) = (Result.Ok b)))) && (decide ((O.value_eq P a b) = (Result.Ok true)))) = true)))) = true))))
+        (Result.Ok (decide (∀ (vs : List Value), ((!(O.have_types P cenv vs (erase_all (param_types params)))) || ((decide (∀ (fuel : Int) (a : Value), ((!(decide ((apply O P fuel f vs) = (Result.Ok a)))) && (!(decide ((apply O P fuel g vs) = (Result.Ok a))))) = true)) || (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((apply O P fuel f vs) = (Result.Ok a))) && (decide ((apply O P fuel g vs) = (Result.Ok b)))) && (decide ((O.value_eq P a b) = (Result.Ok true)))) = true)))) = true))))
     | _ =>
       (Result.Ok false))
     )
