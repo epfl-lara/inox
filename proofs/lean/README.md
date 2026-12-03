@@ -1441,15 +1441,16 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   holds and the constraints after their steps and the functions of the input
   are lowered to the query and the program that Logos reads (`linkCheck`), no
   values of the variables of the input, of their types, make all its
-  constraints evaluate to `true` in its program, where a value that isn't a
-  function is of its type when Inox gives it that type (`has_type`), so that
-  the values of datatypes satisfy their invariants, and a function value is of
-  its type when its applications to values of the types of its parameters have
-  values of the type of its result, without refinements, and, where the
-  arguments are of the types of the parameters as Inox types them, refinements
-  included, the results are of the type of the result as Inox types them,
-  refinements included, those nested in it too, with the parameters of a
-  dependent type bound to the arguments (`FunTyped`), whatever the
+  constraints evaluate to `true` in its program, where a value is of its type
+  when Inox gives it that type (`has_type`), so that the values of datatypes
+  satisfy their invariants, and the applications of a function value to
+  arguments of the types of its parameters, where they have values, have
+  values of the type of its result, refinements included, with the parameters
+  of a dependent type bound to the arguments. The types of the variables of
+  function values are those of integer or Boolean parameters and of integer,
+  Boolean or function results (`fnTyOk`, which `funTysOk` checks), of which
+  the typing of Inox gives the one that the proof uses (`FunTyped`,
+  `funTyped_of_has_type`), whatever the
   interpretations of the uninterpreted functions in the program, which the
   proof doesn't depend on (`no_input_solution_at`), where the interpretations
   are function values of the types of the functions, at their type arguments,
