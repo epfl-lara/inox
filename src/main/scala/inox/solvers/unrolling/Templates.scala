@@ -433,7 +433,12 @@ trait Templates
       val encoder = mkEncoder(bindings)
       val source = sourceExpr(_: Expr, clauses.lambdas, clauses.bound, clauses.abstracted)
       val enc = encoder.compose(source)
-      val where = (clauses.meanings ++ meanings).map((l, r) => enc(l) -> enc(r)).distinct
+      // the meaning of the literal of a quantifier that the source abstracts is the quantifier, whose
+      // body is that of the source
+      val where = (clauses.meanings ++ meanings).map {
+        case (l, f @ Forall(ps, b)) if source(f) == l => enc(l) -> encoder(Forall(ps, source(b)))
+        case (l, r) => enc(l) -> enc(r)
+      }.distinct
       lazy val names = differences(expr, source(expr)).distinct
       Some(call match {
         case None => Expression(enc(expr), where, original.filter(_._1 != expr).map { (o, steps) =>

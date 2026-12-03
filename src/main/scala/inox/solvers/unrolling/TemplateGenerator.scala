@@ -913,6 +913,8 @@ trait TemplateGenerator { self: Templates =>
               case Some(p) =>
                 val (res, template) = QuantificationTemplate(pathVar -> encodedCond(pathVar), p, forall, localSubst)
                 registerQuantification(template)
+                // the literal that stands for the quantifier of the conjunct in the source
+                if (!p) storeMeaning(res, forall)
                 // an axiom holds where evaluation reaches it, and its instantiations are its
                 // templates' (see [[QuantificationTemplate]])
                 (res, if (p) Assume(forall, BooleanLiteral(true)) else res)
@@ -926,6 +928,7 @@ trait TemplateGenerator { self: Templates =>
                 val (_, posTemplate) = QuantificationTemplate(inst -> exprVars(inst), true, forall, localSubst, defer = true)
                 registerQuantification(negTemplate)
                 registerQuantification(posTemplate)
+                storeMeaning(res, forall)
                 (res, res)
             }
           }
@@ -952,7 +955,11 @@ trait TemplateGenerator { self: Templates =>
             rec(pathVar, definition, pol) match {
               // an equality that holds has its axioms, and nothing else to say
               case BooleanLiteral(true) =>
-              case encoded => storeGuarded(pathVar, Equals(app, encoded), "inlined-equality")
+              case encoded =>
+                storeGuarded(pathVar, Equals(app, encoded), "inlined-equality")
+                // the application of the equality symbol means the call of the equality function,
+                // whose body the clause encodes
+                storeMeaning(app, adt.getSort.equality.get.applied(Seq(re1, re2)))
             }
           case _ =>
             storeEquality(pathVar, re1, re2)

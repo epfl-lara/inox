@@ -2796,6 +2796,49 @@ def readLowering (certificate : Sexp) (checked : Checked) : Option Names :=
   let session := (W.vars ++ W.funs ++ W.ctors ++ W.fields ++ W.apps ++ W.unints).map (·.2)
   some (W.rename (logosNames checked session.eraseDups))
 
+/-- The witnesses that the certificate gives of the parameters of the quantifiers of the input,
+with the variables of the query that witness them. A source abstracts a quantifier to the
+literal of its instances, whose meaning its `where` gives: the quantifier, with the parameters
+of the input. The source of a counterexample instance's template defines the literal, `(= l e)`,
+with the parameters of its template after the first in place of those of the quantifier, in
+order, and the `Instance` rule of kind `counterexample` binds them to variables of the query, which
+Logos reads as `logosNames` gives. The link is a guess, which the checks refute if it is wrong
+(`no_input_solution`), so that nothing here is trusted. -/
+def readWitnesses (certificate : Sexp) (checked : Checked) : List (Id × Id) :=
+  let templates := (sectionOf certificate "templates").filterMap fun
+    | .expr (.atom i :: .expr (.atom "params" :: ps) :: s :: _) =>
+      match i.toNat?, Lowering.Source.ofSexp s with
+      | some i, some s => some (i, ps, s)
+      | _, _ => none
+    | _ => none
+  let meanings : List (Sexp × Sexp) := templates.flatMap fun (_, _, s) => match s with
+    | .function _ _ ms | .definition _ _ ms | .expression _ ms => ms
+  -- the parameters of the quantifier that the literal `l` means
+  let quantified (l : Sexp) : List String := match meanings.lookup l with
+    | some (.expr [.atom "forall", .expr ps, _]) => ps.filterMap fun
+      | .expr [.atom p, _] => some p
+      | _ => none
+    | _ => []
+  -- the parameters of the quantifier of the template `i`, with those of the template
+  let paramsOf (i : Nat) : List (String × String) :=
+    match templates.find? (·.1 == i) with
+    | some (_, _ :: ps, .expression (.expr [.atom "=", l, _]) _) =>
+      let qs := quantified l
+      if qs.length == ps.length then
+        qs.zip (ps.filterMap fun | .atom p => some p | _ => none)
+      else []
+    | _ => []
+  let witnesses := (sectionOf certificate "rules").flatMap fun
+    | .expr (.atom "Instance" :: .expr [.atom "args", .expr [.atom "counterexample"]] ::
+        .expr [.atom "instance", .atom i, .expr binding] :: _) =>
+      let binding := binding.filterMap fun | .expr [.atom a, .atom b] => some (a, b) | _ => none
+      match i.toNat? with
+      | some i => (paramsOf i).filterMap fun (q, p) => (binding.lookup p).map (q, ·)
+      | none => []
+    | _ => []
+  let names := logosNames checked (witnesses.map (·.2)).eraseDups
+  (witnesses.filterMap fun (q, x) => (names.lookup x).map (q, ·)).eraseDups
+
 /-- The link of the input with the query of the lowering witness `W`: its names, and what the
 witness doesn't name, which `pairs` matches: the parameters of the quantifiers of the input, with
 variables of the query, the fields of function values of types with type parameters, with the
@@ -2803,8 +2846,8 @@ functions of Logos that the applications of the instances that the query selects
 call, the codes of the results of the applications of curried variables, and the uninterpreted
 functions that the session interprets with a variable of a function type rather than with a
 function, as a polymorphic one is. -/
-def Link.ofWitness (R : InputRead) (r : TermSteps) (W : Names) : Link :=
-  let F := Link.found R r
+def Link.ofWitness (R : InputRead) (r : TermSteps) (W : Names)
+    (F : Names := Link.found R r) : Link :=
   Link.ofNames R r { W with
     vars := W.vars ++ F.vars
     apps := W.apps ++ F.apps.filter fun (x, _) => W.apps.all (·.1 != x)
@@ -5242,12 +5285,18 @@ def mergeCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Id × Id → B
   (sigsOf r.equations).all (fun s => s.name != h && s.name != c)
 
 /-- The link that the checks are of: that of the certificate's lowering witness where it has
-one, and the one that `pairs` finds otherwise. Any link will do for the theorem
+one, and the one that `pairs` finds otherwise, with the witnesses of the parameters of quantifiers
+that the certificate gives (`readWitnesses`) in place of those that `pairs` finds. Any link will do for the theorem
 (`no_input_solution`): a wrong one makes the checks fail. -/
 def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps) : Link :=
+  -- the witnesses of the parameters of quantifiers that the certificate gives, before those that
+  -- `pairs` finds
+  let T := readWitnesses certificate checked
+  let F := Link.found R r
+  let F := { F with vars := T ++ F.vars.filter fun (x, _) => T.all (·.1 != x) }
   let L := match readLowering certificate checked with
-    | some W => Link.prune R r (Link.ofWitness R r W)
-    | none => Link.of R r
+    | some W => Link.prune R r (Link.ofWitness R r W F)
+    | none => Link.ofNames R r F
   { L with mg := mergesOf r }
 
 /-- The input is lowered to the program and the query that Logos reads from the certificate:

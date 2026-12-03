@@ -272,7 +272,8 @@ trait CVC5Certificates extends CVC5Solver with SymbolRefs with certificates.Cert
         case _: DefineFun | _: DefineFunRec | _: DefineFunPar | _: DefineFunRecPar | _: DefineFunsRec | _: DefineFunsRecPar |
              _: DeclareDatatypes | _: DeclareDatatypesPar | _: inox.smtlib3.Commands.DeclareDatatypesWithPars |
              _: DeclareSort | _: DeclareFun | _: DeclareFunPar | _: DeclareConst | _: DeclareConstPar |
-             _: inox.tip.Commands.DatatypeInvariant | _: inox.tip.Commands.DatatypeInvariantPar => kept += cmd
+             _: inox.tip.Commands.DatatypeInvariant | _: inox.tip.Commands.DatatypeInvariantPar |
+             _: inox.smtlib3.Commands.DatatypeEquality => kept += cmd
         case _ =>
       }
       super.emit(cmd, rawOut)
