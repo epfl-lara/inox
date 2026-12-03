@@ -243,6 +243,25 @@ object Sources {
     case a => a
   }
 
+  /** The mark of the meaning of the application of the equality symbol of a sort, in a lowered
+    * source: `(inlined-equality! body)`, where `body` is that of the equality function of the sort
+    * at the arguments of the application (see [[Lowering.Tables.lower]]). */
+  val InlinedEquality = "inlined-equality!"
+
+  /** `e` with the variables that its quantifiers bind named by where they are bound, so that two
+    * terms that only differ by these names are the same. */
+  private def renamed(e: SExpr, bound: Map[SExpr, SExpr] = Map.empty): SExpr = e match {
+    case SList(List(q @ Atom("forall" | "exists"), SList(vars), body)) =>
+      val names = vars.zipWithIndex.collect { case (SList(List(x: Atom, _)), i) => (x: SExpr) -> (Atom(s"bound!${bound.size + i}"): SExpr) }
+      val inner = bound ++ names
+      SList(List(q, SList(vars.map {
+        case SList(List(x, sort)) => SList(List(inner.getOrElse(x, x), sort))
+        case other => other
+      }), renamed(body, inner)))
+    case SList(items) => SList(items.map(renamed(_, bound)))
+    case atom => bound.getOrElse(atom, atom)
+  }
+
   /** Checks that `clauses`, the clauses of a template of parameters `params`, the first of which
     * is its start blocker, are clauses of `source`. Gives why the checker can't tell when it
     * can't. */
@@ -299,7 +318,14 @@ object Sources {
       case a: Atom => named.get(a).filterNot(_ => seen(a)).map(unname(_, seen + a)).getOrElse(a)
       case SList(items) => SList(items.map(unname(_, seen)))
     }
-    val termMeanings: Map[SExpr, SExpr] = source.where.collect { case (l: SList, r) => l -> r }.flatMap((l, r) => List(unname(l) -> r, l -> r)).toMap
+    // the bodies of the equality functions that the applications of equality symbols mean, which
+    // only the clauses that state them are checked against
+    val equalityMeanings: Map[SExpr, SExpr] = source.where.collect {
+      case (l: SList, SList(List(Atom(InlinedEquality), body))) => l -> body
+    }.toMap
+    val termMeanings: Map[SExpr, SExpr] = source.where.collect {
+      case (l: SList, r) if !equalityMeanings.contains(l) => l -> r
+    }.flatMap((l, r) => List(unname(l) -> r, l -> r)).toMap
     def unmark(e: SExpr, seen: Set[SExpr] = Set.empty): SExpr = termMeanings.get(e) match {
       case Some(r) =>
         if (seen(e)) untraced(s"the meaning of $e is given from itself")
@@ -524,6 +550,9 @@ object Sources {
           related = true
           true
         case SList(List(Atom("="), x, y)) if same(x, y) => true
+        // the application of the equality symbol of a sort is the body of the equality function
+        // of the sort, which the template encodes in its place
+        case SList(List(Atom("="), t: SList, v)) if equalityMeanings.get(t).exists(b => renamed(reduced(v, p)) == renamed(reduced(b, p))) => true
         case _ =>
           val c = reduced(clause, p)
           c == True || holds(p, c) || conjuncts(c).subsetOf(assumptions(p)) ||

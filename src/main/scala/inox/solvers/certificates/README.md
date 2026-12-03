@@ -171,6 +171,19 @@ the source holds, and each symbol that the clauses don't define with one
 equation, such as the result of a conditional, whose clauses give its value on
 each branch, and which means the conditional of those values, or the symbol
 that stands for an error, which no clause defines and which means that error.
+The literal of a quantifier means that quantifier: the source abstracts a
+quantifier to the literal of its instances, and the `where` gives back the
+quantifier, with its body as the source has it, so that the counterexample of
+an instance reads as a witness of the quantifier of the source. A quantifier
+that the source doesn't have has its literal and its meaning too: the generator
+encodes the body of the equality function of a sort in place of an equality
+whose polarity it knows, and a clause states that the application of the
+equality symbol is what encodes that body. The `where` then also gives the
+application its meaning, the call of the equality function, which the source
+definitions name as that of the sort, `(datatype-equality <sort> <function>)`.
+The checker unfolds the call with the definition of the function, and checks
+that the clause states the application as that body, up to the names of the
+bound variables. It doesn't check that the equality symbol is that of the sort.
 The generator
 records them where it creates the symbols, so that the checker reads what a
 symbol stands for rather than finds it from the shapes of the clauses. The

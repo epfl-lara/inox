@@ -172,6 +172,11 @@ object Lowering {
       }.toMap
     }
 
+    /** The equality functions of the datatypes of the sources: `(datatype-equality S f)`. */
+    private val equalities: Set[Atom] = declarations.collect {
+      case SList(List(Atom("datatype-equality"), _, f: Atom)) => f
+    }.toSet
+
     /** The uninterpreted functions that the sources declare, which the markers are not. */
     private val declared: Set[Atom] = declarations.collect {
       case SList(List(Atom("declare-fun"), f: Atom, _, _)) => f
@@ -341,6 +346,11 @@ object Lowering {
       * of a pair names is kept. */
     def lower(s: Sources.Source): Sources.Source = {
       def pairs = s.where.map {
+        // the application of the equality symbol of a sort means the call of the equality
+        // function of the sort, which the session doesn't have: its body, at the sorts and the
+        // arguments of the call, marked as such (see [[Sources.InlinedEquality]])
+        case (l: SList, r @ Keyed(f: Atom, _, _)) if equalities(f) => lower(l) -> app(Sources.InlinedEquality, lower(defined(r, Nil)))
+        case (l: SList, r @ SList((f: Atom) :: _)) if equalities(f) => lower(l) -> app(Sources.InlinedEquality, lower(defined(r, Nil)))
         case (l: Atom, r) => l -> lower(r)
         case (l, r) => lower(l) -> lower(r)
       }

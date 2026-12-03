@@ -155,6 +155,8 @@ structure Tables where
   declared : Std.HashSet String
   /-- the session's functions of their own, which `((as @ S) f ts)` applies directly -/
   predicates : Std.HashSet String
+  /-- the equality functions of the datatypes of the sources: `(datatype-equality S f)` -/
+  equalities : Std.HashSet String := {}
 
 def atomOf (what : String) : Sexp → Lower String
   | .atom a => pure a
@@ -215,7 +217,10 @@ def Tables.make (script solverSymbols declarations sourceSymbols : List Sexp) : 
     sources := Std.HashMap.ofList (sources.map fun e => (e.name, e)),
     definitions,
     declared := Std.HashSet.ofList declared,
-    predicates := Std.HashSet.ofList predicates }
+    predicates := Std.HashSet.ofList predicates,
+    equalities := Std.HashSet.ofList (declarations.filterMap fun d => match d with
+      | .expr [.atom "datatype-equality", _, .atom f] => some f
+      | _ => none) }
 
 namespace Tables
 
@@ -476,13 +481,26 @@ def defined (call : Sexp) (names : List (Sexp × Sexp)) : Lower Sexp := do
     if !used.contains original then refuse s!"the body of {f} has no subterm {text original}"
   pure source
 
+/-- The mark of the meaning of the application of the equality symbol of a sort, in a lowered
+source: `(inlined-equality! body)`. -/
+def inlinedEquality : String := "inlined-equality!"
+
 /-- The lowering of the source `s` and of its `where`: a symbol of the template that the left of a
-pair names is kept. -/
+pair names is kept. The application of the equality symbol of a sort means the call of the
+equality function of the sort, which the session doesn't have: its body, at the sorts and the
+arguments of the call, marked as such (`inlinedEquality`). -/
 def lowerSource (s : Source) : Lower Source := do
+  let equalityCall (r : Sexp) : Bool := match keyed r, r with
+    | some (.atom f, _, _), _ => t.equalities.contains f
+    | _, .expr (.atom f :: _) => t.equalities.contains f
+    | _, _ => false
   let pairs ← s.meanings.mapM fun (l, r) => do
     match l with
     | .atom _ => pure (l, ← t.lower {} r)
-    | _ => pure (← t.lower {} l, ← t.lower {} r)
+    | _ =>
+      if equalityCall r then
+        pure (← t.lower {} l, .expr [.atom inlinedEquality, ← t.lower {} (← t.defined r [])])
+      else pure (← t.lower {} l, ← t.lower {} r)
   match s with
   | .function call body _ => pure (.function (← t.lower {} call) (← t.lower {} body) pairs)
   | .definition call names _ => pure (.function (← t.lower {} call) (← t.lower {} (← t.defined call names)) pairs)

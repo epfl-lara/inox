@@ -502,7 +502,12 @@ def check (certificate : Sexp) : Check Checked := do
         | .ok source =>
           lowered := lowered.push source
           -- the meanings that the source gives of the template's symbols (`Inox/Meanings.lean`)
-          let terms := source.meanings.filter fun (l, _) => match l with
+          -- but that of the application of an equality symbol, the body of the equality function,
+          -- which is for the clause that states it (`Lowering.Tables.inlinedEquality`)
+          let inlined (r : Sexp) : Bool := match r with
+            | .expr [.atom m, _] => m == Lowering.Tables.inlinedEquality
+            | _ => false
+          let terms := source.meanings.filter fun (l, r) => !inlined r && match l with
             | .expr _ => true
             | _ => false
           -- the typing of a set is true, of an element of it and of the others
@@ -514,7 +519,11 @@ def check (certificate : Sexp) : Check Checked := do
           let symbols := sets.flatMap (·.2) ++ source.meanings.filterMap fun (l, r) => match l with
             | .atom v =>
               let m := Meanings.collapse (Lowering.Tables.unmark terms [] r)
-              if isTypingMarker tables m then some (v, .atom "true")
+              -- the literal of a quantifier is that of its instances, which the quantifier
+              -- doesn't define: its meaning is for the link of the input
+              -- (`Inox.Joined.readWitnesses`)
+              if r matches .expr (.atom "forall" :: _) then none
+              else if isTypingMarker tables m then some (v, .atom "true")
               else if tables.hasMarker m then none else some (v, m)
             | _ => none
           given := given.push (symbols, match source with

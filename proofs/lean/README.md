@@ -1141,8 +1141,18 @@ The link of the input with the query (`Link`), which `no_input_solution` takes
 as an argument, is that of the certificate's lowering witness where it has one
 (`Link.choose`, `readLowering`): the symbols of the script that the symbols of
 the input stand for, as Inox names them, resolved to the names that Logos gives
-them. Only the parameters of the quantifiers and the fields of function values
-of types with type parameters, which the witness doesn't name, are still found
+them. The witnesses of the parameters of the quantifiers of the input are
+read from the certificate too (`readWitnesses`): the source of a template gives
+the quantifier that the literal of its instances means, and the `Instance` rule
+of a counterexample binds the parameters of the instance's template to the
+variables of the query, so that the parameters of the quantifier are matched
+with them in order. The quantifier of the body of the equality function of a
+sort, which the generator encodes in place of an equality, is not one of the
+input: the source gives the application of the equality symbol the meaning of
+the call of the function, which `Lowering.Tables.lowerSource` lowers to its
+body, as the Scala checker does, and which nothing reads yet. Only the fields of function values of types with type
+parameters, and the parameters of the quantifiers of a certificate whose sources
+don't give them, are still found
 by matching terms (`Link.found`), and the link is checked whatever it is
 (`linkCheck`), so that a wrong witness makes the theorem not apply rather than
 apply wrongly. `--compare` says where the link that matching alone finds
