@@ -17,6 +17,11 @@ Scala checker (`inox.certificates.Sources`) does:
   `(= (or b1 b2 ..) b)`;
 - failing these, a symbol that one clause `(=> b (= v t))` (or `(=> b (= t v))`) defines means `t`.
 
+The template generator gives the meanings of the blockers, the failure literals and the symbols
+of `let`s in the `where` too, so that the shapes of the clauses are only read for those of older
+certificates and for the symbols that the source leaves out, such as the literal of the
+instances of a quantifier.
+
 The typing of a set has no such meaning: it names an element and a rest of the set, which are
 any when the set is not empty. `setTyping` reads them as the element that `set.choose` gives and
 the others, which makes the typing true.

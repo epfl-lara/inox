@@ -172,6 +172,15 @@ the source holds, and each symbol that the clauses don't define with one
 equation, such as the result of a conditional, whose clauses give its value on
 each branch, and which means the conditional of those values, or the symbol
 that stands for an error, which no clause defines and which means that error.
+It gives as well the meanings of the symbols that one clause defines: each
+blocker means the conditions of its path, `(and <its parent's blocker> <the
+condition of its branch>)`, or for the blocker that merges the paths of a call,
+the disjunction of their blockers; a failure literal means that its path is
+reached and the condition that it guards doesn't hold; the symbol of a `let`
+means the value that it binds, and so does the symbol that names a value in a
+typing, such as the value of a refinement; and the condition that a set, bag or
+map is empty means that equality. A checker then reads them rather than finds
+them from the shapes of the clauses.
 The literal of a quantifier means that quantifier: the source abstracts a
 quantifier to the literal of its instances, and the `where` gives back the
 quantifier, with its body as the source has it, so that the counterexample of

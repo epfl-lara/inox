@@ -344,7 +344,7 @@ trait TemplateGenerator { self: Templates =>
       val newBlocker: Variable = mergedBlockers.getOrElseUpdate(thenBlockers ++ elseBlockers, {
         val newBlocker: Variable = Variable.fresh("bm", BooleanType(), true)
         builder.storeConds(thenBlockers ++ elseBlockers, newBlocker)
-        builder.iff(orJoin((thenBlockers ++ elseBlockers).toSeq), newBlocker)
+        builder.defineBlocker(orJoin((thenBlockers ++ elseBlockers).toSeq), newBlocker)
         newBlocker
       })
 
@@ -529,6 +529,7 @@ trait TemplateGenerator { self: Templates =>
       storeExpr(fail)
       failureSymbols += fail
       storeGuarded(guardVar, Equals(fail, Not(cond)), "failure")
+      storeMeaning(fail, and(guardVar, Not(cond)))
       equations :+= Implies(fail, guardVar)
       tag(Implies(fail, guardVar), "failure-path")
     }
@@ -609,6 +610,13 @@ trait TemplateGenerator { self: Templates =>
       val prev = definitions.getOrElse(guardVar, Nil)
       definitions += guardVar -> (Equals(id, and(guardVar, cond)) +: prev)
       tag(Equals(id, and(guardVar, cond)), role)
+      storeMeaning(id, and(guardVar, cond))
+    }
+
+    // Defines the blocker `blocker` as `value`, the conditions of its path, which is its meaning
+    def defineBlocker(value: Expr, blocker: Variable): Unit = {
+      iff(value, blocker)
+      storeMeaning(blocker, value)
     }
 
     var lambdas = Seq[LambdaTemplate]()
@@ -768,6 +776,7 @@ trait TemplateGenerator { self: Templates =>
             val newExpr: Variable = Variable.fresh("lt", i.getType, true)
             storeExpr(newExpr)
             storeGuarded(pathVar, Equals(newExpr, re), "definition")
+            storeMeaning(newExpr, re)
             newExpr
         }
         if (loggingRules) builder.bound += i.toVariable -> bound
@@ -1081,7 +1090,7 @@ trait TemplateGenerator { self: Templates =>
       case _ =>
         val guard: Variable = Variable.fresh(name, BooleanType(), true)
         storeCond(pathVar, guard)
-        iff(and(pathVar, cond), guard)
+        defineBlocker(and(pathVar, cond), guard)
         guard
     }
 
@@ -1105,7 +1114,7 @@ trait TemplateGenerator { self: Templates =>
       storeExpr(choice)
       val w = Variable.fresh("w", BooleanType(), true)
       storeCond(pathVar, w)
-      iff(and(pathVar, choice), w)
+      defineBlocker(and(pathVar, choice), w)
       (w, choice)
     }
 
@@ -1190,6 +1199,7 @@ trait TemplateGenerator { self: Templates =>
         storeExpr(newExpr)
 
         storeGuarded(pathVar, Equals(newExpr, expr))
+        storeMeaning(newExpr, expr)
 
         val recBase = rec(pathVar, vd.tpe, expr, state)
 
@@ -1211,6 +1221,7 @@ trait TemplateGenerator { self: Templates =>
           storeExpr(newExpr)
 
           storeGuarded(pathVar, Equals(newExpr, TupleSelect(expr, i + 1)))
+          storeMeaning(newExpr, TupleSelect(expr, i + 1))
           (newExpr, rec(pathVar, vd.tpe, newExpr, state))
         }.unzip
 
@@ -1251,7 +1262,7 @@ trait TemplateGenerator { self: Templates =>
                   rec(newBool, fieldType, ADTSelector(expr, vd.id), state.copy(recurseAdt = false))
                 }*)
 
-                iff(and(pathVar, isCons(expr, tcons.id)), newBool)
+                defineBlocker(and(pathVar, isCons(expr, tcons.id)), newBool)
                 storeGuarded(newBool, Equals(newExpr, recProps.result))
                 Some(tcons.id -> recProps)
               } else {
@@ -1305,8 +1316,9 @@ trait TemplateGenerator { self: Templates =>
 
           val isEmpty = Equals(expr, FiniteMap(Seq(), defaultExpr, from, to))
           storeGuarded(pathVar, Equals(condVar, isEmpty))
-          iff(and(pathVar, condVar), newBool1)
-          iff(and(pathVar, not(condVar)), newBool2)
+          storeMeaning(condVar, isEmpty)
+          defineBlocker(and(pathVar, condVar), newBool1)
+          defineBlocker(and(pathVar, not(condVar)), newBool2)
 
           storeGuarded(newBool1, newExpr)
           val parts = assuming(newBool2, Equals(expr, MapUpdated(restExpr, keyExpr, valueExpr))) {
@@ -1341,8 +1353,9 @@ trait TemplateGenerator { self: Templates =>
 
           val isEmpty = Equals(expr, FiniteSet(Seq(), base))
           storeGuarded(pathVar, Equals(condVar, isEmpty))
-          iff(and(pathVar, condVar), newBool1)
-          iff(and(pathVar, not(condVar)), newBool2)
+          storeMeaning(condVar, isEmpty)
+          defineBlocker(and(pathVar, condVar), newBool1)
+          defineBlocker(and(pathVar, not(condVar)), newBool2)
 
           storeGuarded(newBool1, newExpr)
           // the source states the element's typing first: the assumptions in it hold wherever the
@@ -1380,8 +1393,9 @@ trait TemplateGenerator { self: Templates =>
 
           val isEmpty = Equals(expr, FiniteBag(Seq(), base))
           storeGuarded(pathVar, Equals(condVar, isEmpty))
-          iff(and(pathVar, condVar), newBool1)
-          iff(and(pathVar, not(condVar)), newBool2)
+          storeMeaning(condVar, isEmpty)
+          defineBlocker(and(pathVar, condVar), newBool1)
+          defineBlocker(and(pathVar, not(condVar)), newBool2)
 
           storeGuarded(newBool1, newExpr)
           val parts = assuming(newBool2, Equals(expr, BagUnion(FiniteBag(Seq((elemExpr, multExpr)), base), restExpr))) {
