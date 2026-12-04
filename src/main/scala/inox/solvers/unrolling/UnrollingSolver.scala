@@ -218,6 +218,16 @@ abstract class AbstractUnrollingSolver private
             (params.map(p => p -> subst.getOrElse(p, p)) ++ subst.toSeq.filterNot(kv => params.contains(kv._1))).map(Value(_, _)))
         }, r.clauses)
       }
+      // the symbols that the unrolling left open and no rule defines: a rule defines the literal
+      // of a `Define` or `Hypothesis`, the start of a `Root` and the target of an `Enables`, and
+      // the instance of a template the values of its parameters, as unrolling a typing defines
+      // its result
+      val defined = (applied.flatMap(_.arguments.collect {
+        case ("literal" | "start" | "target", es) => es
+      }.flatten) ++ applied.flatMap(_.template.toSeq.flatMap { case (contents, subst) =>
+        (contents.pathVar._2 +: contents.args).map(p => subst.getOrElse(p, p))
+      })).toOrderedSet
+      val open = templates.openSymbols.filterNot(defined)
       // a refutation only assumes the query's assumptions and what refutations may assume
       val assumed = assumptions.map(a => Assumed(a, complete = !queryAssumptions(a) && templates.assumedComplete(a)))
       assumptions.find(a => !queryAssumptions(a) && !templates.assumedComplete(a)) match {
@@ -229,7 +239,7 @@ abstract class AbstractUnrollingSolver private
             printer.define(templates.definition)
             printer.defineSteps(templates.definitionSteps)
             certificates.Certificates.certificate(proof,
-              Refutation(clauses, assumed, templateSeq, ruleSeq, certificateInput(printer)), printer,
+              Refutation(clauses, assumed, templateSeq, ruleSeq, certificateInput(printer), open), printer,
               functionEquality.toString.toLowerCase)
           case None => Left("the underlying solver's session doesn't print the solver's terms")
         }

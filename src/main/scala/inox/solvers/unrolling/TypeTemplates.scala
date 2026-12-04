@@ -326,6 +326,14 @@ trait TypeTemplates { self: Templates =>
       case _ =>
     }
 
+    // the result of the typing is open until a rule defines it, which unrolling the typing does
+    typing.instantiator match {
+      case Constraint(res, _, _, _, _) => leftOpen(res)
+      case Membership(res, _) => leftOpen(res)
+      case Collection(res, _, _) => leftOpen(res)
+      case _ =>
+    }
+
     def holds: Clauses = typing.instantiator match {
       case Constraint(res, _, _, _, _) => Rule.Define(Some(blocker), res, trueT).clauses
       case Membership(res, _) => Rule.Define(Some(blocker), res, trueT).clauses
@@ -645,6 +653,7 @@ trait TypeTemplates { self: Templates =>
       typeCaches.tpSyms.getOrElse(tp, {
         val v = Variable.fresh("tp_is_empty", BooleanType(), true)
         typeCaches.tpSubst(v) = encodeSymbol(v)
+        leftOpen(typeCaches.tpSubst(v))
         typeCaches.tpSyms(tp) = v
         v
       })

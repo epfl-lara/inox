@@ -219,6 +219,9 @@ structure Checked where
   trusted : List Sexp := []
   /-- the tag of each clause of each rule, as `applied` (`Rules.tags`) -/
   tags : List (List ClauseTag) := []
+  /-- the symbols that the unrolling left open, which no rule defines, when the certificate lists
+  them (`(unconstrained …)`) -/
+  unconstrained : Option (List Sexp) := none
 
 /-- The name, the premises and the conclusion of a trusted step of a CPC proof
 `(step @p :rule trust :premises (...) :args (F))`, which concludes `F`. -/
@@ -447,8 +450,22 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
 /-- The version of the format that the checker checks. -/
 def version : String := "8"
 
+/-- Whether `s` is the section of the certificate named `name`. -/
+def isSection (name : String) : Sexp → Bool
+  | .expr (.atom n :: _) => n == name
+  | _ => false
+
+/-- The certificate without its `(unconstrained …)` section, and the symbols that the section
+lists, if it has one: the symbols that the unrolling left open. -/
+def withoutUnconstrained : Sexp → Sexp × Option (List Sexp)
+  | .expr items => match items.find? (isSection "unconstrained") with
+    | some (.expr (_ :: symbols)) => (.expr (items.filter (!isSection "unconstrained" ·)), some symbols)
+    | _ => (.expr items, none)
+  | c => (c, none)
+
 /-- Checks `certificate`, and says why when it doesn't hold. -/
 def check (certificate : Sexp) : Check Checked := do
+  let (certificate, unconstrained) := withoutUnconstrained certificate
   match certificate with
   | .expr [.atom "inox-certificate", .atom v,
       .expr (.atom "script" :: script),
@@ -636,7 +653,7 @@ def check (certificate : Sexp) : Check Checked := do
       templateScript := templateScript, sources := sources.toList,
       lambdaSources := lambdaSources.toList, defined := defined.toList,
       expressions := state.expressions.toList, counterexamples := state.counterexamples.toList,
-      tags := state.tags.toList }
+      tags := state.tags.toList, unconstrained }
   | .expr (.atom "inox-certificate" :: .atom v :: _) =>
     if v != version then fail s!"the certificate has version {v}, and the checker checks version {version}"
     else fail "this is not a certificate"

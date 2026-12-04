@@ -126,6 +126,25 @@ class CertificateSuite extends AnyFunSuite {
     }
   }
 
+  test("The unconstrained symbols of a certificate are symbols of its script that no rule defines") {
+    cvc5()
+    // app(f) = f(0), where the dispatch of the application of the free function `f` stays open
+    val f = Variable.fresh("f", IntegerType() =>: IntegerType())
+    check(Not(E(appID)(f) === f(E(BigInt(0)))), Proof) match {
+      case UnsatWithProof(Right(certificate: Certificate)) =>
+        val text = certificate.toString
+        assert(certificate.unconstrained.nonEmpty && text.contains("\n(unconstrained "), text)
+        val scriptSymbols = certificate.proof.script.flatMap(_.symbols).map(_.text)
+        val defined = certificate.rules.flatMap(_.arguments.filter(a => Seq("literal", "start", "target").contains(a.name)))
+          .flatMap(_.terms).map(_.toString)
+        for (u <- certificate.unconstrained) {
+          assert(scriptSymbols.contains(u.toString) && !defined.contains(u.toString), s"$u in $text")
+        }
+      case UnsatWithProof(Left(why)) if why.startsWith("certificates need cvc5") => cancel(why)
+      case other => fail(s"Unexpected answer: $other")
+    }
+  }
+
   test("Distinct types that print as the same sort are refused") {
     val sorts = new Certificates.DistinctSorts[String](identity)
     assert(sorts("Int", "BigInt") == "Int")

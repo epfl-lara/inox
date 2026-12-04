@@ -1438,9 +1438,13 @@ constrains in the conjunction of a typing, or that ends the disjunction of such 
 rest of the dispatch of an application, or that is the typing of a term in the unrolling of a
 typing (`typingConsts`) of a definition, or that a fact `(=> b (= tp e))` unfolds, which the
 definitions may mention, unless `skip` takes it, and that is not the constant of a step: such a
-constant may be true. Nothing relies on this: the check decides that the steps are fresh. -/
+constant may be true. When the certificate lists the symbols that the unrolling left open
+(`given`), these take the place of the ends and of the results, but for those that `skip` takes
+or that the base clauses or the equations mention. Nothing relies on this: the check decides
+that the steps are fresh. -/
 def unconstrained (eqs : List Equation) (base : List Term) (fresh : List Step) (defs : List Term)
-    (facts : List Term) (skip : Term → Bool := fun _ => false) : List Step :=
+    (facts : List Term) (skip : Term → Bool := fun _ => false) (given : Option (List Term) := none) :
+    List Step :=
   let namesB := addClauseNames {} (base ++ eqs.map (·.term))
   let names0 := addClauseNames namesB defs
   let names := addClauseNames names0 (fresh.flatMap (·.clauses))
@@ -1463,8 +1467,28 @@ def unconstrained (eqs : List Equation) (base : List Term) (fresh : List Step) (
     | some (s, T) => T == SmtType.Bool && decide (Unreserved s) && !names.contains s &&
         !consts.contains s && eqs.all fun e => !e.params.contains (s, T)
     | none => false
-  ((ends.filter (ok names) ++ results.filter (ok names0) ++ typings.filter (ok namesB)).eraseDups).map
-    Step.root
+  -- the symbols that the certificate lists as left open take the place of the ends and results;
+  -- a root comes before the steps that mention it, so only the base clauses and the equations
+  -- must not mention them
+  let candidates := match given with
+    | some syms => (syms.filter fun c => !skip c && ok namesB c) ++ typings.filter (ok namesB)
+    | none => ends.filter (ok names) ++ results.filter (ok names0) ++ typings.filter (ok namesB)
+  candidates.eraseDups.map Step.root
+
+/-- The symbols that the certificate lists as left open (`Checked.unconstrained`), as Logos reads
+them after the declarations: those that the declarations declare, if it lists them. -/
+def unconstrainedTerms (checked : Checked) : Option (List Term) :=
+  checked.unconstrained.map fun symbols =>
+    let names : Std.HashSet String :=
+      Std.HashSet.ofList ((declarations checked).flatMap fun c => (declaredNames c).getD [])
+    let declared := symbols.filter fun
+      | .atom n => names.contains n
+      | _ => false
+    let assumes := declared.zipIdx.map fun (c, i) =>
+      Sexp.expr [.atom "assume", .atom s!"inox.unconstrained.{i}", c]
+    match parseProof ("\n".intercalate ((declarations checked ++ assumes).map text) ++ "\n") with
+    | .ok (terms, _) => terms
+    | .error _ => []
 
 /-- The source expressions among the clauses `terms` of the second parse, which come last. -/
 def expressionTerms (checked : Checked) (terms : List Term) : List Term :=
@@ -1644,13 +1668,14 @@ def termStepsOf (checked : Checked) (terms : List Term) : Except String TermStep
       | .Apply (.Apply (.UOp .eq) v) _ => v == c
       | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) v) _) => v == c
       | _ => false
+    let given := unconstrainedTerms checked
     let tried :=
-      addDefinitions eqs base (unconstrained eqs base fresh defs facts defd ++ fresh) defs
+      addDefinitions eqs base (unconstrained eqs base fresh defs facts defd given ++ fresh) defs
     let placed (c : Term) : Bool := defd c && tried.any fun st => match st with
       | .define c' _ => c' == c
       | .defineGuarded c' _ _ => c' == c
       | _ => false
-    let fresh := unconstrained eqs base fresh defs facts placed ++ fresh
+    let fresh := unconstrained eqs base fresh defs facts placed given ++ fresh
     let facts := facts ++ cyclic
     .ok { assums := [], base,
           fresh := withSkolems base sks (addDefinitions eqs base fresh defs),

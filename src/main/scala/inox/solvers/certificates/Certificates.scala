@@ -21,9 +21,10 @@ object Certificates {
   /** What the unrolling solver checked in a refutation, in its terms `E`: the clauses that it
     * asserted and the assumptions of the check that answered unsat, in the order of the asserts
     * of the solver's session, the rules that gave the clauses, and the templates that they
-    * instantiate, which a rule names by their index. */
+    * instantiate, which a rule names by their index, and the symbols that the unrolling left open
+    * (see [[unrolling.RuleChecker.leftOpen]]), which no rule defines. */
   final case class Refutation[E](clauses: Seq[E], assumptions: Seq[Assumed[E]], templates: Seq[TemplateClauses[E]], rules: Seq[AppliedRule[E]],
-                                 input: Option[Encoding[E]] = None)
+                                 input: Option[Encoding[E]] = None, open: Seq[E] = Seq())
 
   /** What relates the sources of a refutation to the input of the solver: the constraints that
     * were asserted, as terms of the program before the encoders `encoders`, which `printer`
@@ -146,6 +147,7 @@ object Certificates {
     * (<kind> (args ...) (instance <template index> ((<template symbol> <value>) ...)) <the indices>)
     * ...)
     * (assumptions (query <the indices of their asserts>) (complete <the indices of their asserts>))
+    * (unconstrained <the symbols of the session that the unrolling left open> ...)
     * (solver-symbols
     * (<symbol of the session> <kind> "<identifier, type or index>" ... [<sort>])
     * ...)
@@ -204,7 +206,7 @@ object Certificates {
     * assert is named, and the proof (see `proofs/certificates`). */
   def certificate[E](proof: ScriptProof, refutation: Refutation[E], printer: Printer[E],
                      functionEquality: String = "none"): Either[String, Certificate] = {
-    val Refutation(clauses, assumptions, templates, rules, encoding) = refutation
+    val Refutation(clauses, assumptions, templates, rules, encoding, open) = refutation
     val asserts = proof.asserts.size
     val ruled = rules.flatMap(_.clauses).toOrderedSet
     if (asserts != clauses.size + assumptions.size) {
@@ -292,8 +294,11 @@ object Certificates {
         // the sorts may declare more datatypes
         in.copy(definitions = inputPrinter.declarations, sorts = inputSorts)
       }
+      // the open symbols that the script has; printing the others would only declare them
+      val scriptSymbols = proof.script.flatMap(_.symbols).map(_.text).toOrderedSet
+      val unconstrained = printer.printTerms(open).terms.filter(_.symbols.map(_.text).forall(scriptSymbols))
       val result = withSorts.copy(sourceDefinitions = printer.declarations, solverSorts = solverSorts, sourceSorts = sourceSorts,
-        input = input)
+        input = input, unconstrained = unconstrained)
       Right(result.copy(lowering = (input zip encoding).toSeq.flatMap { (in, e) =>
         lowering(in.symbols, result.solverSymbols, e.interpretations(), e.invariants(), e.fields)
       }))
