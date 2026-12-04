@@ -3535,8 +3535,27 @@ def Link.instKinds (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) :
     ((ks.zip pos).map (fun (k, o) => atK k o), atK k pk)
   | _, _, _ => (ks, k)
 
+/-- The fields of the constructors of the datatypes of `l` that are matched are of the kinds
+whose equality the lowering keeps, where the equality of the datatypes of `E` is kept. -/
+def Link.eqFields (L : Link) (R : InputRead) (E : Id → Bool) (l : Id → Bool) : Bool :=
+  L.κ.all fun (c, _) => match lookup_ctor R.ctors c with
+    | .Ok (.Constructor _ s fs) =>
+      !l s || ((L.instFields R s fs).map (L.fieldKind R)).all (eqKind E)
+    | _ => true
+
+/-- The datatypes of the input whose values the lowering keeps the equality of: the largest
+set of datatypes whose fields are integers, primitive values, Booleans or values of these
+datatypes, found by removing the others as many times as there are sorts, and none unless
+the result is such a set and no sort has an equality of its own. -/
+def Link.eqList (L : Link) (R : InputRead) : List Id :=
+  let step := fun (l : List Id) => l.filter fun s => L.eqFields R (l.contains ·) (· == s)
+  let l := Nat.iterate step R.sorts.length (R.sorts.map fun | .Sort s _ _ _ => s)
+  if R.sorts.all (fun | .Sort _ _ _ eq => eq.isNone) && L.eqFields R (l.contains ·) (l.contains ·)
+  then l else []
+
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
+  eqSorts s := (L.eqList R).contains s
   funs f := match L.φ.lookup f, R.sigs.lookup f with
     | some g, some (ks, k) => some (g, L.instKinds R f ks k)
     | _, _ => none
@@ -10900,7 +10919,47 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   clear hrfuns
   have hC : Ctors R.program (linkProgram R r L0) (L.sig R) := by
     refine ⟨fun c c' hc => ?_, fun c d c' hc hd => ?_, fun f g f' hf hg => ?_,
-      fun c s tps ks hk => ?_, fun c p fs B hv => ?_, sortEq_programWithR _ _ _ _⟩
+      fun c s tps ks hk => ?_, fun c p fs B hv => ?_, sortEq_programWithR _ _ _ _,
+      fun c s tps ks hk hs => ?_, fun s hs c => ?_⟩
+    rotate_left 5
+    · have hl : (L.eqList R).contains s = true := hs
+      have hne : L.eqList R ≠ [] := by intro h; rw [h] at hl; cases hl
+      unfold Link.eqList at hne
+      dsimp only at hne
+      split at hne
+      · next hok =>
+        simp only [Bool.and_eq_true] at hok
+        have hE : (L.sig R).eqSorts = ((L.eqList R).contains ·) := rfl
+        rw [hE]
+        have hl' := hl
+        unfold Link.eqList at hl' ⊢
+        dsimp only at hl' ⊢
+        rw [if_pos (by simp only [Bool.and_eq_true]; exact hok)] at hl' ⊢
+        simp only [Link.sig] at hk
+        split at hk
+        · next c' c0 s0 fs h1 h2 =>
+          cases hk
+          have := List.all_eq_true.mp hok.2 (c, c') (Inox.Lowered.mem_of_lookup h1)
+          simp only [h2, hl', Bool.not_true, Bool.false_or] at this
+          exact this
+        · cases hk
+      · exact absurd rfl hne
+    · have hl : (L.eqList R).contains s = true := hs
+      have hne : L.eqList R ≠ [] := by intro h; rw [h] at hl; cases hl
+      unfold Link.eqList at hne
+      dsimp only at hne
+      split at hne
+      · next hok =>
+        simp only [Bool.and_eq_true] at hok
+        simp only [sort_equality, InputRead.program]
+        split
+        · split
+          · next h2 =>
+            have := List.all_eq_true.mp hok.1 _ (Inox.Simplified.lookup_sort_mem h2)
+            simpa using this
+          · rfl
+        · rfl
+      · exact absurd rfl hne
     · have hk := hctors (c, c') (Inox.Lowered.mem_of_lookup hc)
       simp only [show (L.sig R).ctors c = some c' from hc] at hk
       unfold ctorCheck at hk

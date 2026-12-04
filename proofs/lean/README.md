@@ -1775,7 +1775,14 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   addition of an element, the union, the intersection and the difference
   (`Lowers.finiteSet`, `Lowers.setAdd`, `Lowers.setUnion`, `Lowers.setInter`,
   `Lowers.setDiff`), as the elements of the results are lowered position by
-  position (`set_insert_ve`, `set_insert_all_ve`, `set_filter_ve`). The query may assume the invariant of a field
+  position (`set_insert_ve`, `set_insert_all_ve`, `set_filter_ve`). The
+  equality of two values of a datatype is lowered to the equality of what they
+  are lowered to (`Lowers.eqData`), for the datatypes of `Link.eqList`: those
+  whose fields are integers, booleans, other primitive values or values of
+  these datatypes, where no sort has an equality of its own. The semantics
+  compares such values constructor by constructor and field by field, as it
+  compares what they are lowered to, whose constructors are theirs up to an
+  injective renaming (`vr_eq`). The query may assume the invariant of a field
   of a variable of a datatype with one constructor, as Inox assumes it of the
   values of the datatype (`typings`), which holds of the values that Inox gives
   their types (`typing_holds`), with enough fuel. A constraint that is the
