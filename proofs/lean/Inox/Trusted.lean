@@ -24,10 +24,10 @@ defines, of their types, in which the facts that the check doesn't cover hold. -
 def LowerTrusted (O : Oracle) (R : InputRead) (r : TermSteps) : Prop :=
   ∀ vs, InputSolution O R vs → ∃ (G : Graph) (vs' : List Value),
     (∀ e ∈ r.equations, G (sigOf e).name = none) ∧
-    FreeOk G (progOf r) (dataOf r) (sigsR r) (freeSigs r) ∧
-    TrustedFacts G O (progOf r) (dataOf r) (sigsR r) (varsOf r.tuples (sigsR r) r.query) r
+    FreeOk G O (progOf r) (dataOf r) (sigsR r) (freeSigs r) ∧
+    TrustedFacts G O (progOf r) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
       (reachedCoveredT r [] [] false []) ∧
-    Solution G O (progOf r) (dataOf r) (varsOf r.tuples (sigsR r) r.query) (queryOf r.tuples r.query) vs'
+    Solution G O (progOf r) (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs'
 
 /-- The input has no solution where its lowering to the query of an accepted certificate in the
 fragment is trusted (`LowerTrusted`). -/
@@ -36,14 +36,14 @@ theorem no_input_solution_lowered {O : Oracle} (sound : LogosSound) (hO : O.Soun
     {r : TermSteps} (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
     (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
-    (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (sigsR r) r.query) r = true) {R : InputRead}
+    (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true) {R : InputRead}
     (_hR : readInput certificate = .ok R) (hlow : LowerTrusted O R r) :
     ∀ vs, ¬ InputSolution O R vs := by
   intro vs hsol
   obtain ⟨G, vs', hG, hU, htrustF, hs⟩ := hlow vs hsol
   exact no_solution_of_reachedTr (Rf := []) (Rr := []) (typed := false) (Ra := []) (Ls := [])
     (extra := []) sound hO hty hAccept hr hcheck htrust hsrc hapart hG hU (fun _ he => by cases he)
-    htrustF vs' (fun h => by cases h) (fun _ _ => raOk_nil _ _ _ _ _ _) (fun _ _ _ h => by cases h)
+    (fun _ => sigsR_app (by rw [Inox.termSteps_fns hr])) htrustF vs' (fun h => by cases h) (fun _ _ => raOk_nil _ _ _ _ _ _) (fun _ _ _ h => by cases h)
     (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h) hs
 
 end Inox.Trusted

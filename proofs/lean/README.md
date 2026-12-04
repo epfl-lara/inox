@@ -963,6 +963,22 @@ as a `TupleSelect` (`backG`), and `infer` types the two. The names are a hint
 that nothing relies on, since the reading is translated and compared: they are
 the argument `tups` of `termSteps`, and `inox-solution` gives it the sorts
 that the certificate's table of the solver's symbols has for types of tuples.
+The function values are read from hints of the same standing (`FnHints`, the
+argument `fns` of `termSteps`, whose types `fnTy` reads): `fns.apps` names the uninterpreted functions
+that are dispatchers with the type of the functions that each applies, and
+`fns.vars` the free variables that are function values with their types. A
+call of a dispatcher is read as the `Application` of its first argument to
+the others (`backG`), its signature has that argument at the type of the
+functions and is marked (`freeSigH`), a variable of `fns.vars` has its type
+in place of the one of its sort (`varsOf`), and `infer` types an application
+by the dispatcher of the signatures for the types of its callee (`findApp`).
+The equations have the hints too: a parameter that they name has its type
+(`sigOf`), and a body reads the calls of the dispatchers as applications
+(`bodyOf`).
+The types of the fields of the datatypes, of the elements of sets and of the
+keys and values of maps stay first-order (`K.isFo`), and so do the two sides
+of an equality. The theorems ask of a dispatcher what the typing of the
+program asks (`FreeOk`, with `AppSig`).
 Nothing is proved of `back`. Instead `sourceCheck r` translates what it gives and compares the
 result with the terms, types the bodies and the query (`infer`, with
 `infer_sound`), and checks the names, the types and the datatypes
@@ -1209,7 +1225,11 @@ rules, and with `--remaining` their clauses. It exits with 1 unless they hold
 of every certificate. Where the certificate's table of the solver's symbols
 has sorts for types of tuples, it reads the terms twice, with these datatypes
 as tuples and without, and reports the reading with tuples where it shows more
-and nothing less (`pickRead`); `--tuples` reports it whatever it shows.
+and nothing less (`pickRead`); `--tuples` reports it whatever it shows. The
+second reading also has the dispatchers and the function variables of the
+table (`fnHints`): the rows of kind `application`, and the variables whose
+row has a function type or that the script gives a dispatcher as its first
+argument. `no_input_solution` is of the reading without them.
 
 ```sh
 cd proofs/lean/verification && lake build inox-solution
@@ -1573,8 +1593,8 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   (`apply_has_type`, `apply_trV`), so that a dispatcher of function values
   whose arguments and results are integers, Booleans, bit-vectors or function
   values is one of the typing of the programs without a graph
-  (`appSig_noGraph`). The signatures read from a certificate have no
-  dispatcher yet.
+  (`appSig_noGraph`). The signatures read from a certificate have the
+  dispatchers that its hints name (see `Inox/Source.lean` above).
   [`Lowered.lean`](Inox/Lowered.lean) relates an expression of the input to
   what Logos reads of its lowering, whose symbols have other names, whose
   errors are assumptions that fail and whose sums and products of two integers

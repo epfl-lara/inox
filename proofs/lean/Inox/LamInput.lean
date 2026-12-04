@@ -850,18 +850,18 @@ def witOk (s : Shape) (fails : List Id) (w : Wit) : Bool :=
 /-- The check of an input whose only constraint is that two lambdas differ, whose bodies have
 outcomes, lowered to the query of the certificate. -/
 def lamNeCheck (R : InputRead) (r : TermSteps) : Bool :=
-  match inputLams R.query, queryShape (queryOf r.tuples r.query) with
+  match inputLams R.query, queryShape (queryOf r.tuples (appIds r) r.query) with
   | some (x1, b1, x2, b2), some s =>
     match outOf (inFun R.funs) [(x1, (1, 0))] b1, outOf (inFun R.funs) [(x2, (1, 0))] b2 with
     | some D1, some D2 =>
       let fails := (freeSigs r).map Sig.name
-      R.vars.isEmpty && varsShape s (varsOf r.tuples (sigsR r) r.query) &&
+      R.vars.isEmpty && varsShape s (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) &&
         decide ([s.y1, s.y2, s.d, s.w].Nodup) && decide (s.ya ∈ [s.y1, s.y2]) &&
         decide (s.yb ∈ [s.y1, s.y2]) && s.ya != s.yb && (freeSigs r).all (freeOk s) &&
         (sigsR r).all (fun sg => !fails.contains sg.name || intInt sg) &&
         r.equations.all (fun e => (sigOf e).name != s.f && !fails.contains (sigOf e).name) &&
         r.lambdas.all (lamOk (dataOf r) (sigsR r) r.equations s D1 D2) &&
-        (witsOf r (dataOf r) (sigsR r) (varsOf r.tuples (sigsR r) r.query)).all (witOk s fails) &&
+        (witsOf r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)).all (witOk s fails) &&
         reachedCheckU r [] [] false [] r.lambdas
     | _, _ => false
   | _, _ => false
@@ -981,7 +981,7 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   have hns := no_solution_of_reachedA (G := G) (extra := []) sound hO hty hAccept hr hcheck htrust
     hsrc hreached hGe
     (fun sg hsg => by
-      refine Or.inr ?_
+      refine Or.inl ⟨freeSigs_app (by rw [Inox.termSteps_fns hr]) sg hsg, Or.inr ?_⟩
       have hok := hfree sg hsg
       simp only [freeOk, Bool.and_eq_true] at hok
       obtain ⟨hii, hok⟩ := hok
@@ -1025,9 +1025,9 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
             cases hv'
             rfl
         · cases hok)
-    (fun _ he => by cases he) (vals i dv) (fun h => by cases h)
-    (fun _ _ => raOk_nil _ _ _ _ _ _)
-  have hbs : ∀ bs, bind_all ((varsOf r.tuples (sigsR r) r.query).map Prod.fst) (vals i dv) = .Ok bs →
+    (fun _ he => by cases he) (fun _ => sigsR_app (by rw [Inox.termSteps_fns hr])) (vals i dv)
+    (fun h => by cases h) (fun _ _ => raOk_nil _ _ _ _ _ _)
+  have hbs : ∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) (vals i dv) = .Ok bs →
       bs = binds s i dv := by
     intro bs hb
     rw [hΓ] at hb
