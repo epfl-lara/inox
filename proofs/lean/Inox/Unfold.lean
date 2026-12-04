@@ -351,7 +351,8 @@ of the query, as Logos reads them, given that each fact holds in those models (g
 before it), except the unfoldings of the equations, which `holds_unfold` proves. -/
 theorem no_good_model_of_unfold (sound : LogosSound) (hty : LogosTyping)
     {certificate : Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
+    (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hkeeps : r.keeps = true)
     (hfacts : FactsHoldExcept (Good r.equations) (unfoldB r.equations) (extend r.base r.fresh)
       r.facts) :
@@ -363,7 +364,8 @@ theorem no_good_model_of_unfold (sound : LogosSound) (hty : LogosTyping)
 /-- When every fact is an unfolding, nothing is left to assume of the facts. -/
 theorem no_good_model_of_unfoldings (sound : LogosSound) (hty : LogosTyping)
     {certificate : Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
+    (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hkeeps : r.keeps = true)
     (hall : r.facts.all (unfoldB r.equations) = true) :
     ∀ M, Good r.equations M → ¬ Satisfies M r.base :=

@@ -4524,7 +4524,8 @@ theorem no_solution_of_reachedTrAt {G : Graph} {O : Oracle} (sound : LogosSound)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool} {Ra : List AppRef}
     {Ls : List Equation}
-    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
+    (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (sigsR r) r.query) r = true)
     {extra : List FunDef}
@@ -4658,7 +4659,8 @@ theorem no_solution_of_reachedTr {G : Graph} {O : Oracle} (sound : LogosSound) (
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool} {Ra : List AppRef}
     {Ls : List Equation}
-    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
+    (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (sigsR r) r.query) r = true)
     {extra : List FunDef}
@@ -4702,7 +4704,8 @@ theorem no_solution_of_reachedA {G : Graph} {O : Oracle} (sound : LogosSound) (h
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool} {Ra : List AppRef}
     {Ls : List Equation}
-    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
+    (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     (hreached : reachedCheckU r Rf Rr typed Ra Ls = true) {extra : List FunDef}
     (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
@@ -4735,7 +4738,8 @@ theorem no_solution_of_reachedA {G : Graph} {O : Oracle} (sound : LogosSound) (h
 theorem no_solution_of_reachedU {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool}
-    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
+    (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     (hreached : reachedCheckU r Rf Rr typed [] = true) {extra : List FunDef}
     (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
@@ -4757,7 +4761,8 @@ program. -/
 theorem no_solution_of_reachedX {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     {Rf : List Refinement} {Rr : List ResultRef}
-    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
+    (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     (hreached : reachedCheckX r Rf Rr = true) {extra : List FunDef}
     (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
@@ -4775,7 +4780,8 @@ the check takes the instances of the quantifiers that the query assumes at its v
 theorem no_solution_of_reachedT {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     {Rf : List Refinement} {Rr : List ResultRef}
-    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
+    (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     (hreached : reachedCheckT r Rf Rr = true) {extra : List FunDef}
     (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
@@ -4794,7 +4800,8 @@ theorem no_solution_of_reachedT {G : Graph} {O : Oracle} (sound : LogosSound) (h
 theorem no_solution_of_reachedR {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     {Rf : List Refinement}
-    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
+    (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     (hreached : reachedCheckR r Rf = true) {extra : List FunDef}
     (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
@@ -4808,7 +4815,8 @@ theorem no_solution_of_reachedR {G : Graph} {O : Oracle} (sound : LogosSound) (h
 /-- `no_solution_of_reachedR` in the program without refinements. -/
 theorem no_solution_of_reached {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
+    (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     (hreached : reachedCheck r = true) {extra : List FunDef}
     (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
@@ -4822,7 +4830,8 @@ theorem no_solution_of_reached {G : Graph} {O : Oracle} (sound : LogosSound) (hO
 the equations define: the query has no solution in the program of the equations. -/
 theorem no_solution_of_reached_closed {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
+    (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     (hreached : reachedCheck r = true) (hfree : freeSigs r = [])
     (hG : ∀ e ∈ r.equations, G (sigOf e).name = none) :

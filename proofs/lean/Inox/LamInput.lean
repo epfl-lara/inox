@@ -932,7 +932,8 @@ two lambdas differ and of the certificate, no values of its variables make the c
 evaluate to `true`, whatever the interpretations of its uninterpreted functions. -/
 theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked}
-    {r : TermSteps} (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    {r : TermSteps} (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
+    (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true) {R : InputRead}
     (_hR : readInput certificate = .ok R) (h : lamNeCheck R r = true) :
     ∀ (is : List Interpretation) vs, ¬ InputSolution O { R with interps := is } vs := by

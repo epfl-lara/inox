@@ -125,17 +125,24 @@ structure Read where
   flags : Thunk (List Bool)
   input : Except String Inox.Joined.InputRead
 
-def read (certificate : Logos.Sexp) (trusted : Bool) : Read :=
-  let logos := accept certificate
-  let accepted := match logos with
-    | .ok checked =>
-      -- Logos runs again only to say why the proof is refused
-      if !trusted && !checked.trusted.isEmpty then acceptTrusting trusted certificate
-      else .ok checked
-    | .error why => .error why
+/-- The sorts of the script that the certificate's table of the solver's symbols gives a type of
+tuples: the names that the terms are read back with as tuples (`termSteps`), a hint that nothing
+relies on. -/
+def tupleNames : Logos.Sexp → List String
+  | .expr items => items.flatMap fun
+    | .expr (.atom "solver-symbols" :: symbols) => symbols.filterMap fun
+      | .expr [.atom name, .atom "sort", _, .expr (.atom "Tuple" :: _)] => some name
+      | _ => none
+    | _ => []
+  | _ => []
+
+/-- The reading of the terms of a certificate that the checker accepts, with the datatypes of
+the names `tups` read back as tuples. -/
+def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
+    (tups : List String) : Read :=
   let steps := match accepted with
     | .error why => .error why
-    | .ok checked => termSteps checked
+    | .ok checked => termSteps checked (tups.map fun s => s.toList.map Char.toNat)
   let cover := match steps with
     | .ok r => if r.check && sourceCheck r then some (coverT r [] [] false []) else none
     | .error _ => none
@@ -143,6 +150,20 @@ def read (certificate : Logos.Sexp) (trusted : Bool) : Read :=
     | .ok r => r.facts.map (cover.getD (coverT r [] [] false [])).covers
     | .error _ => []
   { logos, accepted, steps, cover, flags, input := Inox.Joined.readInput certificate }
+
+/-- The readings of a certificate: without tuples, and, where its table names datatypes of
+tuples, with these read back as tuples. -/
+def read (certificate : Logos.Sexp) (trusted : Bool) : Read × Option Read :=
+  let logos := accept certificate
+  let accepted := match logos with
+    | .ok checked =>
+      -- Logos runs again only to say why the proof is refused
+      if !trusted && !checked.trusted.isEmpty then acceptTrusting trusted certificate
+      else .ok checked
+    | .error why => .error why
+  let names := tupleNames certificate
+  (readWith certificate logos accepted [],
+    if names.isEmpty then none else some (readWith certificate logos accepted names))
 
 /-- Whether the theorem applies to the certificate, and what to say of it, with the terms that
 Logos reads where it applies. -/
@@ -487,13 +508,35 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
 
 end Census
 
+/-- The reading of a certificate that the reports are of: the one with tuples where it shows
+more than the one without and nothing less, and the one without otherwise. `no_solution_of_reached`
+applies with it where it does without, `no_solution_of_reachedTr` trusts no more facts, and, with
+`input`, `no_input_solution` applies where it didn't, or trusts less. -/
+def pickRead (certificate : Logos.Sexp) (remaining input : Bool) : Read × Option Read → Read
+  | (d, none) => d
+  | (d, some t) =>
+    let a := (applies d remaining).1.isSome
+    let a' := (applies t remaining).1.isSome
+    let noWorse := (a' || !a) && match appliesTr d, appliesTr t with
+      | none, _ => true
+      | some (m, _), some (m', _) => m' ≤ m
+      | some _, none => a'
+    if !noWorse then d
+    else if input then
+      let (h, k, _) := joined certificate d
+      let (h', k', _) := joined certificate t
+      if h' && (!h || k' < k) then t else if a' && !a && (h' || !h) && (!h || k' ≤ k) then t else d
+    else if a' && !a then t else d
+
 def main (args : List String) : IO UInt32 := do
   let remaining := args.contains "--remaining"
   let trusted := args.contains "--trusted"
   let input := args.contains "--input"
   let compare := args.contains "--compare"
   let links := args.contains "--links"
-  let files := args.filter fun a => a != "--remaining" && a != "--input" && a != "--compare" && a != "--links" &&
+  -- reads the datatypes of tuples as tuples whatever it shows: a diagnostic
+  let tuples := args.contains "--tuples"
+  let files := args.filter fun a => a != "--remaining" && a != "--input" && a != "--compare" && a != "--links" && a != "--tuples" &&
     a != "--trusted"
   if files.isEmpty then
     IO.eprintln "usage: inox-solution [--trusted] [--remaining] [--input [--compare]] <file>..."
@@ -513,7 +556,9 @@ def main (args : List String) : IO UInt32 := do
       total := total + 1
       let read? := match parsed with
         | .error _ => none
-        | .ok certificate => some (read certificate trusted)
+        | .ok certificate => some (match read certificate trusted with
+          | (_, some t) => if tuples then t else pickRead certificate remaining input (read certificate trusted)
+          | p => pickRead certificate remaining input p)
       let (r, what) := match parsed, read? with
         | .error e, _ => (none, s!"the certificate doesn't parse: {e}")
         | .ok _, some d => applies d remaining
@@ -544,7 +589,7 @@ def main (args : List String) : IO UInt32 := do
           let witness := if hasWitness then "" else
             " (no lowering witness: the link is found by matching)"
           IO.println s!"  no_input_solution: {why}{witness}"
-          if !holds then
+          if !holds || (links && k > 0) then
             if let (.ok R, some (checked, r)) := (d.input, terms d) then
               for line in census certificate checked R r do IO.println s!"  census: {line}"
               if links then

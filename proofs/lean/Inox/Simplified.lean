@@ -131,6 +131,9 @@ inductive OfTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Pr
       (hk : ∀ k w, MapEntry.MapEntry k w ∈ es → OfTy cs ss A k)
       (hw : ∀ k w, MapEntry.MapEntry k w ∈ es → OfTy cs ss B w) (hd : OfTy cs ss B d) :
       OfTy cs ss (.MapType A B) (.MapV A' B' es d)
+  /-- A tuple: of components of the types of its components, as fields without names. -/
+  | tuple {Ts : List Ty} {vs : List Value} (h : OfTys cs ss (Ts.map (Param.Param "")) vs) :
+      OfTy cs ss (.TupleType Ts) (.TupleV vs)
 /-- The values `vs` are of the types of the fields `fs`, position by position. -/
 inductive OfTys (cs : List Constructor) (ss : List ADTSort) :
     List Param → List Value → Prop where
@@ -4104,6 +4107,7 @@ theorem ofTy_base {cs : List Constructor} {ss : List ADTSort} :
   | _, _, .adt hc hs hl hvs he => ⟨_, .adt hc hs hl hvs he, rfl⟩
   | _, _, .set h => ⟨_, .set h, rfl⟩
   | _, _, .map hk hw hd => ⟨_, .map hk hw hd, rfl⟩
+  | _, _, .tuple h => ⟨_, .tuple h, rfl⟩
 
 theorem fields_length {cs : List Constructor} {ss : List ADTSort} :
     ∀ {fs : List Param} {vs : List Value},
@@ -4292,6 +4296,7 @@ theorem etaCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Construct
           | fn => simp at hw0
           | set _ => simp at hw0
           | map _ _ _ => simp at hw0
+          | tuple _ => simp at hw0
           | @adt c0 s0 tps0 fs0 vs0 tparams0 inv0 eq0 hc0 hs0 hl0 hvs0 vtps0 he0 =>
             simp only [ctorsOf] at hc0
             simp only [hc0] at hw0
