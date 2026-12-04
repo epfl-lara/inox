@@ -407,6 +407,8 @@ def blame (S : LSig) (Γ : Id → Option (Expr × LK)) : Nat → Expr → Expr �
           | .ADT _ _ es, .ADT _ _ es' =>
             if es.length == es'.length then (es.zip es').findSome? fun (a, a') => blame S Γ n a a'
             else none
+          | .TupleSelect a _, .TupleSelect a' _ | .ADTSelector a _, .ADTSelector a' _ =>
+            blame S Γ n a a'
           | .Forall _ b, .Forall _ b' | .Let _ _ b, b' => blame S Γ n b b'
           | _, _ => none
       some (inner.getD (e, e'))
@@ -504,7 +506,19 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
     else (blame S Γ 1000 q q').map fun (a, a') => s!"stops at {shape a} lowered to {shape a'}"
   let unmatched := if Qt.length == R.final.length then [] else
     [s!"{R.final.length} constraints for {Qt.length} expressions of the query"]
-  failed.map (s!"fails: {·}") ++ stops ++ unmatched
+  -- the functions of the input whose bodies aren't lowered to those of Logos, with where
+  let P := r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)
+  let funStops := L.φ.filterMap fun (f, _) => match S.funs f with
+    | some (g, ks, k) =>
+      if funCheck S R.funs P f g ks k then none
+      else match lookup_fun R.funs f, lookup_fun P g with
+        | .Ok (.FunDef _ tp ps b), .Ok (.FunDef _ _ ps' b') =>
+          some (match blame (S.scope f tp) (paramsCtx ps ps' ks) 1000 b b' with
+            | some (a, a') => s!"the body of {f} stops at {shape a} lowered to {shape a'}"
+            | none => s!"the body of {f} is lowered, but not at its kind or its parameters")
+        | _, _ => some s!"{f} or {g} has no body"
+    | none => none
+  failed.map (s!"fails: {·}") ++ stops ++ funStops ++ unmatched
 
 end Census
 
