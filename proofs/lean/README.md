@@ -1617,7 +1617,16 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   `(=> τ b)`, as Inox lowers it to its instance at a skolem, where `τ` is
   what the refinement is lowered to at the witness, which holds since the
   witness is of the parameter's type, and `b` what its body is lowered to,
-  which is false. Negations of comparisons and conjunctions are lowered to the opposite
+  which is false. Where the body of such a quantifier is a conjunction, Inox
+  makes a quantifier of each conjunct, whose counterexample has a skolem of
+  its own: the quantifier is lowered to the conjunction of what its conjuncts
+  are lowered to, each at the variable of the query that witnesses the
+  parameter there (`splitCheck`, `split_sound`), and all these variables are
+  of the value of the one witness of the quantifier (`more`), at which each
+  conjunct has the value of what it is lowered to, so that the conjunction is
+  false as the body is. The typing of a witness of nested refinements is
+  lowered to the conjunction of what their predicates are lowered to, the
+  innermost first (`typCheck`). Negations of comparisons and conjunctions are lowered to the opposite
   comparisons and to disjunctions, and implications to disjunctions. A
   constraint that is a quantifier is lowered, where it holds, to a quantifier
   over several parameters, whose values are those of the quantifiers of the
