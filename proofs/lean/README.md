@@ -1632,6 +1632,14 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   values, with some fuel, and the semantics compares two of them equal
   exactly when they have the same integer. The signatures read from a certificate have the
   dispatchers that its hints name (see `Inox/Source.lean` above).
+  The script also has, for a type of function values, a function that says
+  where their applications fail. It is a function of the signatures
+  (`Sig.fail`, read from the hints like the dispatchers), and the typing of
+  the program asks that the graph answers its calls by whether the application
+  of the function value to the arguments has no value, whatever the fuel
+  (`FailSig`). The check then takes the facts that say that an application
+  doesn't fail where evaluation goes through it (`Paths.unreach`,
+  `unreach_sound`): the application has a value there.
   [`Lowered.lean`](Inox/Lowered.lean) relates an expression of the input to
   what Logos reads of its lowering, whose symbols have other names, whose
   errors are assumptions that fail and whose sums and products of two integers

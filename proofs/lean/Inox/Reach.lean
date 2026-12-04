@@ -1215,7 +1215,7 @@ theorem assumed_of_call (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP 
     intro x T hx w hw'
     obtain ⟨u, hu, huT⟩ := bind_lookup s.params vs bs hbs hvs x T hx
     rw [lookup_var_det hw' hu]; exact huT
-  exact ⟨bs, hbs, holds_of_assumesW hO hty hS hP.2 (call_ty' hO hty hS hP (n - 1)) hbty _ _ hE
+  exact ⟨bs, hbs, holds_of_assumesW hO hty hS hP.data (call_ty' hO hty hS hP (n - 1)) hbty _ _ hE
     hcall M hw (hc (n - 1)) (hV bs hbs) N w hN hT K hK φ hr⟩
 
 end Assumed

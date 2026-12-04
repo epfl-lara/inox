@@ -1699,6 +1699,11 @@ apply. -/
 def fnApps (tl : List native_String) (fns : FnHints) : List (native_String × Ty) :=
   fns.apps.map fun p => (p.1, fnTy tl p.2)
 
+/-- The functions that the hints name as those of the failures of applications, with the types
+of the functions whose applications they are about. -/
+def fnFails (tl : List native_String) (fns : FnHints) : List (native_String × Ty) :=
+  fns.fails.map fun p => (p.1, fnTy tl p.2)
+
 /-- The signature of the function that the equation `e` defines. -/
 def sigOf (e : Equation) : Sig :=
   match __eo_to_smt e.term with
@@ -1747,7 +1752,7 @@ def freeSig (tl : List native_String) (h : native_String × SmtType) : Sig where
 the function values of a type, where `apps` gives it one, whose first parameter is the function
 value, and that of `freeSig` otherwise. -/
 def freeSigH (tl : List native_String) (apps : List (native_String × Ty))
-    (h : native_String × SmtType) : Sig :=
+    (h : native_String × SmtType) (fails : List (native_String × Ty) := []) : Sig :=
   match apps.lookup h.1 with
   | some (.FunctionType As B) =>
     { name := idOf h.1
@@ -1755,7 +1760,15 @@ def freeSigH (tl : List native_String) (apps : List (native_String × Ty))
         ((List.range As.length).zip As).map fun p => ("@p" ++ toString (p.1 + 1), p.2)
       ret := B
       app := true }
-  | _ => freeSig tl h
+  | _ =>
+    match fails.lookup h.1 with
+    | some (.FunctionType As B) =>
+      { name := idOf h.1
+        params := ("@p0", .FunctionType As B) ::
+          ((List.range As.length).zip As).map fun p => ("@p" ++ toString (p.1 + 1), p.2)
+        ret := .BooleanType
+        fail := true }
+    | _ => freeSig tl h
 
 /-- The definition `(= c rhs)` of `c` among the steps. -/
 def defOf (r : TermSteps) (c : SmtTerm) : Option SmtTerm :=
@@ -1771,19 +1784,34 @@ def failHeads (r : TermSteps) : List (native_String × SmtType) :=
       ([defOf r fa, defOf r fb].filterMap id).flatMap heads
     | _ => []
 
+/-- The functions that the hints name as those of the failures of the applications of the
+function values of a type. Their sorts are not read: their signatures are from the types of the
+hints (`freeSigH`). -/
+def failHints (r : TermSteps) : List (native_String × SmtType) :=
+  (fnFails r.tuples r.fns).filterMap fun p => match p.2 with
+    | .FunctionType _ _ => some (p.1, SmtType.Bool)
+    | _ => none
+
 /-- The signatures of the functions that the query and the equations of `r` call and that no
 equation defines, those that only the assumptions of a body call (in the equation's source)
 and those of no parameters that the bodies mention as constants included (`globalsOf`).
 Nothing is known of them: the theorems hold whatever their bodies or their graphs are, among
 those of their types. -/
 def freeSigs (r : TermSteps) : List Sig :=
-  (((r.query.map __eo_to_smt ++ r.equations.flatMap fun e =>
+  let hs := ((r.query.map __eo_to_smt ++ r.equations.flatMap fun e =>
         __eo_to_smt e.term :: (e.source.map __eo_to_smt).toList).flatMap heads ++
-      r.equations.flatMap globalsOf ++ failHeads r).eraseDups.filter fun h =>
-    (sigsOf r.equations).all fun s => s.name != idOf h.1).map (freeSigH r.tuples (fnApps r.tuples r.fns))
+      r.equations.flatMap globalsOf ++ failHeads r).eraseDups
+  ((hs ++ (failHints r).filter fun p => hs.all (·.1 != p.1)).filter fun h =>
+    (sigsOf r.equations).all fun s => s.name != idOf h.1).map
+      (freeSigH r.tuples (fnApps r.tuples r.fns) · (fnFails r.tuples r.fns))
 
 /-- No function of an equation is a dispatcher. -/
 theorem sigOf_app (e : Equation) : (sigOf e).app = false := by
+  unfold sigOf
+  split <;> rfl
+
+/-- No function of an equation says where applications fail. -/
+theorem sigOf_fail (e : Equation) : (sigOf e).fail = false := by
   unfold sigOf
   split <;> rfl
 
@@ -1793,10 +1821,19 @@ theorem freeSigs_app {r : TermSteps} (hr : r.fns.apps = []) :
   intro s hs
   obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
   simp only [freeSigH, fnApps, hr, List.map_nil, List.lookup_nil]
-  rfl
+  split <;> rfl
 
 /-- The signatures of the functions of `r`: those that its equations define, then the others. -/
 def sigsR (r : TermSteps) : List Sig := sigsOf r.equations ++ freeSigs r
+
+/-- No function that no equation defines says where applications fail, without hints of
+those. -/
+theorem freeSigs_fail {r : TermSteps} (hr : r.fns.fails = []) :
+    ∀ s ∈ freeSigs r, s.fail = false := by
+  intro s hs
+  obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
+  simp only [freeSigH, fnFails, hr, List.map_nil, List.lookup_nil]
+  split <;> rfl
 
 /-- No function of `r` is a dispatcher. -/
 theorem sigsR_app {r : TermSteps} (hr : r.fns.apps = []) : NoApp (sigsR r) := by
@@ -2072,9 +2109,9 @@ theorem eqCheck_spec (hD : DataOk D) (hF : FoData D) {eqs : List Equation} {U : 
 `G` answers their calls with values of their types, or they apply function values as the
 semantics does (`AppSig`). -/
 def FreeOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S U : List Sig) : Prop :=
-  ∀ s ∈ U, (s.app = false ∧
+  (∀ s ∈ U, (s.app = false ∧
     ((∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s)) ∨
-      AppSig G O P D s
+      AppSig G O P D s) ∧ ∀ s ∈ U, s.fail = true → FailSig G O P s
 
 theorem progTy_of_checkR (R : List Refinement) (hD : DataOk D) (hF : FoData D) {eqs : List Equation} {U : List Sig}
     {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true)
@@ -2082,12 +2119,17 @@ theorem progTy_of_checkR (R : List Refinement) (hD : DataOk D) (hF : FoData D) {
     (hG : ∀ e ∈ eqs, G (sigOf e).name = none)
     (hU : FreeOk G O (programWithR D R eqs extra) D (sigsOf eqs ++ U) U) :
     ProgTy G O D (sigsOf eqs ++ U) (programWithR D R eqs extra) := by
-  refine ⟨fun s hs => ?_, progData_programWithR D R eqs _⟩
+  refine ⟨fun s hs => ?_, progData_programWithR D R eqs _, fun s hs hf => ?_⟩
+  swap
+  · rcases List.mem_append.mp hs with hs | hs
+    · obtain ⟨e, -, rfl⟩ := List.mem_map.mp hs
+      rw [sigOf_fail] at hf; cases hf
+    · exact hU.2 s hs hf
   rcases List.mem_append.mp hs with hs | hs
   · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hs
     obtain ⟨body, hb, hty, _⟩ := eqCheck_specR R hD hF hS he (List.all_eq_true.mp h e he) (hG e he)
     exact .inl ⟨sigOf_app e, .inl ⟨body, hb, hty⟩⟩
-  · exact hU s hs
+  · exact hU.1 s hs
 
 theorem progTy_of_check (hD : DataOk D) (hF : FoData D) {eqs : List Equation} {U : List Sig}
     {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true)
@@ -2102,8 +2144,10 @@ theorem progTy_of_check (hD : DataOk D) (hF : FoData D) {eqs : List Equation} {U
 program, or a graph that answers their calls. -/
 theorem freeOk_of_bodiesR (R : List Refinement) (hD : DataOk D) (hF : FoData D) {G : Graph} {eqs : List Equation}
     {U : List Sig} {bodies : List Expr} (hS : sigCheck D (sigsOf eqs ++ U) = true)
-    (hB : FreeBodies G D (sigsOf eqs ++ U) U bodies) (hA : ∀ s ∈ U, s.app = false) :
+    (hB : FreeBodies G D (sigsOf eqs ++ U) U bodies) (hA : ∀ s ∈ U, s.app = false)
+    (hFl : ∀ s ∈ U, s.fail = false) :
     FreeOk G O (programWithR D R eqs (freeDefs U bodies)) D (sigsOf eqs ++ U) U := by
+  refine ⟨?_, fun s hs hf => by rw [hFl s hs] at hf; cases hf⟩
   intro s hs
   refine .inl ⟨hA s hs, ?_⟩
   have hnd := (sigOk_of_check hD hF hS).nodup
@@ -2123,9 +2167,10 @@ theorem freeOk_of_bodiesR (R : List Refinement) (hD : DataOk D) (hF : FoData D) 
 
 theorem freeOk_of_bodies (hD : DataOk D) (hF : FoData D) {G : Graph} {eqs : List Equation} {U : List Sig}
     {bodies : List Expr} (hS : sigCheck D (sigsOf eqs ++ U) = true)
-    (hB : FreeBodies G D (sigsOf eqs ++ U) U bodies) (hA : ∀ s ∈ U, s.app = false) :
+    (hB : FreeBodies G D (sigsOf eqs ++ U) U bodies) (hA : ∀ s ∈ U, s.app = false)
+    (hFl : ∀ s ∈ U, s.fail = false) :
     FreeOk G O (programWith D eqs (freeDefs U bodies)) D (sigsOf eqs ++ U) U := by
-  simpa only [programWithR_nil] using freeOk_of_bodiesR (O := O) [] hD hF hS hB hA
+  simpa only [programWithR_nil] using freeOk_of_bodiesR (O := O) [] hD hF hS hB hA hFl
 
 theorem varsFresh_of_check (hF : FoData D) {S : List Sig} {Γ : List (Id × Ty)}
     (h : varsCheck D S Γ = true) :
