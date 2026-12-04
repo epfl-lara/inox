@@ -158,7 +158,8 @@ theorem of Logos, with an injection of codes, which exists too (`Codes.nonempty`
 theorem no_solution (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (htot : Total G O P D S)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
+    (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hkeeps : r.keeps = true)
     (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor G P D S s e)
     {Γ : List (Id × Ty)} (hΓ : VarsFresh D S Γ) {qs : List Expr} (hbase : BaseFor D S Γ qs r.base)

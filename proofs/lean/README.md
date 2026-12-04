@@ -135,12 +135,17 @@ looked up in hash sets, whose lemmas make the lookups equalities:
 ```lean
 theorem no_good_model_of_accept (sound : LogosSound) (hty : LogosTyping)
     (Good : SmtModel → Prop) {certificate : Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hAccept : accept certificate = .ok checked) (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true)
     (hkeep : ∀ st ∈ r.fresh, KeepsConst Good st.const)
     (hfacts : FactsHold Good (extend r.base r.fresh) r.facts) :
     ∀ M, Good M → ¬ Satisfies M r.base
 ```
+
+`termSteps` takes the names `tups` of the datatypes of the script that are read
+back as tuples (see `Inox/Source.lean` below). The theorems hold of any names:
+they are a hint, and the checks decide whether the reading that they give is
+one of the certificate.
 
 What remains is `hfacts`, that each rule that is a fact holds in the models
 that the solutions of the query give, and `hkeep`, that those models don't
@@ -195,7 +200,7 @@ mentions it and it is no parameter (`keepsB`, by coincidence), which
 ```lean
 theorem no_good_model_of_unfold (sound : LogosSound) (hty : LogosTyping)
     {certificate : Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hAccept : accept certificate = .ok checked) (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (hkeeps : r.keeps = true)
     (hfacts : FactsHoldExcept (Good r.equations) (unfoldB r.equations)
       (extend r.base r.fresh) r.facts) :
@@ -273,7 +278,7 @@ theorem holds_instanceFact (hty : LogosTyping) {r : TermSteps} {t : Term}
 
 theorem no_good_model_of_instances (sound : LogosSound) (hty : LogosTyping)
     {certificate : Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hAccept : accept certificate = .ok checked) (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (hkeeps : r.keeps = true)
     (hfacts : FactsHoldExcept (Good r.equations) r.covered (extend r.base r.fresh) r.facts) :
     ∀ M, Good r.equations M → ¬ Satisfies M r.base
@@ -666,7 +671,7 @@ theorem no_good_model_of_unfold_on (sound : LogosSound) (hty : LogosTyping)
     (ok : Equation → List SmtValue → Prop)
     {certificate : Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked)
-    (hr : termSteps checked = .ok r)
+    (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (hkeeps : r.keeps = true)
     (hfacts : FactsHoldBy (GoodOn ok r.equations)
       (GuardedUnfold ok r.equations) (extend r.base r.fresh) r.facts) :
@@ -824,8 +829,7 @@ does for the operators. `DataOk D` asks that a marked datatype have one
 constructor, so that each canonical value of its sort is the translation of a
 tuple (`typed_inv1`), and `value-eq` on two tuples of a type compares their
 components, as the equality of Logos does (`trV_tuple_eq`). The reading of the script marks the datatypes that `r.tuples` names (see
-`Inox/Source.lean` below), which is empty for now: a tuple of the query is
-still a value of a datatype of the program that the script is read as.
+`Inox/Source.lean` below).
 
 ```lean
 theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
@@ -850,7 +854,7 @@ the arguments where the calls give values (`okCall`), and so:
 theorem no_star_model (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G D S P) (hdis : Discrete D S)
     (hAccept : accept certificate = .ok checked)
-    (hr : termSteps checked = .ok r)
+    (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (hkeeps : r.keeps = true)
     (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor G P D S s e)
     (hfacts : FactsHoldBy (GoodOn (okCall G O P D S) r.equations)
@@ -916,7 +920,7 @@ def Solution (G : Graph) (O : Oracle) (P : Program) (D : List Data)
 theorem no_solution (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G D S P) (htot : Total G O P D S)
     (hAccept : accept certificate = .ok checked)
-    (hr : termSteps checked = .ok r)
+    (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (hkeeps : r.keeps = true)
     (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor G P D S s e)
     (hΓ : VarsFresh D S Γ) (hbase : BaseFor D S Γ qs r.base)
@@ -956,9 +960,10 @@ Inox on its operands turned signed (`BVUnsignedToSigned`), and `bvsdiv`,
 them, their sort is read as the type of the tuples of its fields (`tyOf`), an
 application of their constructor as a `Tuple` and an application of a selector
 as a `TupleSelect` (`backG`), and `infer` types the two. The names are a hint
-that nothing relies on, since the reading is translated and compared, and
-`r.tuples` is empty for now. Nothing is proved of
-`back`. Instead `sourceCheck r` translates what it gives and compares the
+that nothing relies on, since the reading is translated and compared: they are
+the argument `tups` of `termSteps`, and `inox-solution` gives it the sorts
+that the certificate's table of the solver's symbols has for types of tuples.
+Nothing is proved of `back`. Instead `sourceCheck r` translates what it gives and compares the
 result with the terms, types the bodies and the query (`infer`, with
 `infer_sound`), and checks the names, the types and the datatypes
 (`dataCheck`), which gives `DataOk`, `ProgData`, `EqFor`, `BaseFor`, `SigOk`,
@@ -968,7 +973,7 @@ result with the terms, types the bodies and the query (`infer`, with
 theorem no_solution_of_check (sound : LogosSound) (hO : O.Sound)
     (hty : LogosTyping)
     (hAccept : accept certificate = .ok checked)
-    (hr : termSteps checked = .ok r)
+    (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (hkeeps : r.keeps = true)
     (hsrc : sourceCheck r = true)
     {extra : List FunDef} (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
@@ -1111,7 +1116,7 @@ theorem no_solution_of_reached {G : Graph} {O : Oracle} (sound : LogosSound)
     (hO : O.Sound) (hty : LogosTyping) {certificate : Logos.Sexp}
     {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked)
-    (hr : termSteps checked = .ok r) (hcheck : r.check = true)
+    (hr : termSteps checked tups = .ok r) (hcheck : r.check = true)
     (hsrc : sourceCheck r = true) (hreached : reachedCheck r = true)
     {extra : List FunDef} (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
     (hU : FreeOk G (programWith (dataOf r) r.equations extra) (dataOf r)
@@ -1201,7 +1206,10 @@ that it reads has no solution in the program that it reads. For another it
 prints which check fails: the part of `sourceCheck` that puts it outside the
 fragment, or how many facts `reachedCheck` doesn't cover, by the kinds of their
 rules, and with `--remaining` their clauses. It exits with 1 unless they hold
-of every certificate.
+of every certificate. Where the certificate's table of the solver's symbols
+has sorts for types of tuples, it reads the terms twice, with these datatypes
+as tuples and without, and reports the reading with tuples where it shows more
+and nothing less (`pickRead`); `--tuples` reports it whatever it shows.
 
 ```sh
 cd proofs/lean/verification && lake build inox-solution
@@ -1630,6 +1638,10 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   values, they are applications of the function value (`appFun_ok`). A variable of such a datatype is one whose
   function values in fields are of the types of their fields
   (`InputSolution`, `FieldFns`, `Link.fnSort`).
+  A value of a type of tuples is a tuple of values of the types of its
+  components (`OfTy.tuple`), of any kind (`kindOfTy`). The input may have
+  variables of such types: the link doesn't relate them to the query yet, whose
+  lowering is then trusted.
   A curried variable of function values of integers and booleans to function
   values of integers and booleans to integers or booleans (`isCurried`) is
   lowered as the others are, where the results of its applications are the

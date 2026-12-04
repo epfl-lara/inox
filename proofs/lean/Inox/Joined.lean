@@ -144,7 +144,7 @@ def wrapOk (D : List Data) (c s : Id) : Bool :=
 /-- The kind of the values of a type. -/
 def kindOfTy : Ty → LK
   | .IntegerType => .int
-  | .ADTType _ _ | .SetType _ | .MapType _ _ => .any
+  | .ADTType _ _ | .SetType _ | .MapType _ _ | .TupleType _ => .any
   | .RefinementType _ T _ => kindOfTy T
   | _ => .prim
 
@@ -2854,6 +2854,7 @@ def readInput (certificate : Sexp) : Except String InputRead := do
         | some (.ADTType a tps) => pure (x, .ADTType a tps)
         | some (.SetType A) => pure (x, .SetType A)
         | some (.MapType K V) => pure (x, .MapType K V)
+        | some (.TupleType Ts) => pure (x, .TupleType Ts)
         -- a function of other parameters or results than `isFunTy` reads, such as a function
         -- that takes functions: the links don't relate it to the query, whose lowering is then
         -- trusted
@@ -6332,6 +6333,7 @@ theorem has_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : List C
   | _, _, .fn, hf => by simp [isFnTy] at hf
   | _, _, .set _, _ => .any _
   | _, _, .map _ _ _, _ => .any _
+  | _, _, .tuple _, _ => .any _
   | _, _, .refine h, hf => by rw [kindOfTy]; exact has_of_typed h (by simpa [isFnTy] using hf)
 
 theorem instFields_eq (L : Link) (R : InputRead) (s : Id) (fs : List Param) :
@@ -10824,12 +10826,13 @@ theorem inputTrusted_of_trusted {O : Oracle} {R : InputRead} {r : TermSteps} {L0
     InputTrusted O R r L0 :=
   fun L hL bs _ => h L hL bs
 
-set_option maxHeartbeats 400000 in
+set_option maxHeartbeats 800000 in
 /-- `no_input_solution_at`, where the facts that the check doesn't cover are trusted
 (`InputTrusted`). -/
 theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
+    (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     {R : InputRead} {L0 : Link}
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (sigsR r) r.query) r = true)
@@ -12005,7 +12008,8 @@ theorem linkCheckAt_interps (R : InputRead) (is : List Interpretation) (r : Term
 /-- `no_input_solution`, of an input with any interpretations of its uninterpreted functions. -/
 theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
+    (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     {R : InputRead} {L0 : Link}
     (hreached : reachedCheckU r (L0.refinements R) (resultRefsOf R r L0) true
@@ -12024,7 +12028,8 @@ input, of their types, make all its constraints evaluate to `true` in its progra
 the interpretations of its uninterpreted functions. -/
 theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
+    (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     {R : InputRead} (L : Link)
     (hreached : reachedCheckU r (L.refinements R) (resultRefsOf R r L) true
@@ -12054,7 +12059,8 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
 interpretations of the uninterpreted functions (`InputTrusted`). -/
 theorem no_input_solution_tr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
+    (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     {R : InputRead} (L : Link)
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (sigsR r) r.query) r = true)
