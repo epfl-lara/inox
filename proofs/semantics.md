@@ -2422,6 +2422,580 @@ which one of them gets stuck and the other has a value, as in Inox.
     (_ (Ok false))))
 ```
 
+## Equivalent values
+
+Evaluation gives a lambda the closure of its parameters, its body and the
+whole environment: `x => x` and `y => y` evaluate to two closures, and so does
+`x => x` where different variables are in scope. Nothing in the semantics
+tells such closures apart, as it never compares closures as texts: under
+`ExtensionalEquality` they are compared on their inputs, and under
+`NoFunctionEquality` comparing them gets stuck.
+
+Two expressions match when they are the same up to the names of their bound
+variables. Matching them gives the pairs of their free variables, which no
+binder of theirs pairs, at the positions where they occur.
+
+```inox-sem
+(datatype IdPair
+  (IdPair (fst Id) (snd Id)))
+
+(define (append-pairs (xs (List IdPair)) (ys (List IdPair))) (List IdPair)
+  (match xs
+    ((Nil) ys)
+    ((Cons x rest) (Cons x (append-pairs rest ys)))))
+
+(define (join-pairs (a (Option (List IdPair))) (b (Option (List IdPair)))) (Option (List IdPair))
+  (match a
+    ((None) (None))
+    ((Some xs) (match b ((None) (None)) ((Some ys) (Some (append-pairs xs ys)))))))
+
+(define (pairs-if (c Bool)) (Option (List IdPair))
+  (if c (Some (Nil)) (None)))
+
+;; the innermost binders come first; two variables that no binder pairs are free
+(define (pair-var (rho (List IdPair)) (x Id) (y Id)) (Option (List IdPair))
+  (match rho
+    ((Nil) (Some (Cons (IdPair x y) (Nil))))
+    ((Cons (IdPair a b) rest)
+      (if (= x a) (pairs-if (= y b)) (if (= y b) (None) (pair-var rest x y))))))
+
+(define (bind-pairs (ps (List Param)) (qs (List Param)) (rho (List IdPair))) (List IdPair)
+  (match ps
+    ((Nil) rho)
+    ((Cons (Param x _) ps2)
+      (match qs
+        ((Nil) rho)
+        ((Cons (Param y _) qs2) (bind-pairs ps2 qs2 (Cons (IdPair x y) rho)))))))
+
+(define (pair-expr (rho (List IdPair)) (e Expr) (f Expr)) (Option (List IdPair))
+  :cases e)
+
+(define (pair-type (rho (List IdPair)) (t Type) (u Type)) (Option (List IdPair))
+  :cases t)
+
+;; each parameter is bound for the types of the next ones
+(define (pair-params (rho (List IdPair)) (ps (List Param)) (qs (List Param))) (Option (List IdPair))
+  (match ps
+    ((Nil) (match qs ((Nil) (Some (Nil))) (_ (None))))
+    ((Cons (Param x t) ps2)
+      (match qs
+        ((Cons (Param y u) qs2)
+          (join-pairs (pair-type rho t u) (pair-params (Cons (IdPair x y) rho) ps2 qs2)))
+        (_ (None))))))
+
+(define (pair-exprs (rho (List IdPair)) (es (List Expr)) (fs (List Expr))) (Option (List IdPair))
+  (match es
+    ((Nil) (match fs ((Nil) (Some (Nil))) (_ (None))))
+    ((Cons e es2)
+      (match fs
+        ((Cons f fs2) (join-pairs (pair-expr rho e f) (pair-exprs rho es2 fs2)))
+        (_ (None))))))
+
+(define (pair-entries (rho (List IdPair)) (es (List ExprPair)) (fs (List ExprPair))) (Option (List IdPair))
+  (match es
+    ((Nil) (match fs ((Nil) (Some (Nil))) (_ (None))))
+    ((Cons (ExprPair a b) es2)
+      (match fs
+        ((Cons (ExprPair c d) fs2)
+          (join-pairs (join-pairs (pair-expr rho a c) (pair-expr rho b d)) (pair-entries rho es2 fs2)))
+        (_ (None))))))
+
+(define (pair-types (rho (List IdPair)) (ts (List Type)) (us (List Type))) (Option (List IdPair))
+  (match ts
+    ((Nil) (match us ((Nil) (Some (Nil))) (_ (None))))
+    ((Cons t ts2)
+      (match us
+        ((Cons u us2) (join-pairs (pair-type rho t u) (pair-types rho ts2 us2)))
+        (_ (None))))))
+
+(case pair-expr (Assume pred1 body1)
+  (match f ((Assume pred2 body2) (join-pairs (pair-expr rho pred1 pred2) (pair-expr rho body1 body2))) (_ (None))))
+
+(case pair-expr (Variable id1)
+  (match f ((Variable id2) (pair-var rho id1 id2)) (_ (None))))
+
+(case pair-expr (Let id1 value1 body1)
+  (match f ((Let id2 value2 body2) (join-pairs (pair-expr rho value1 value2) (pair-expr (Cons (IdPair id1 id2) rho) body1 body2))) (_ (None))))
+
+(case pair-expr (Application callee1 args1)
+  (match f ((Application callee2 args2) (join-pairs (pair-expr rho callee1 callee2) (pair-exprs rho args1 args2))) (_ (None))))
+
+(case pair-expr (Lambda params1 body1)
+  (match f ((Lambda params2 body2) (join-pairs (pair-params rho params1 params2) (pair-expr (bind-pairs params1 params2 rho) body1 body2))) (_ (None))))
+
+(case pair-expr (Forall params1 body1)
+  (match f ((Forall params2 body2) (join-pairs (pair-params rho params1 params2) (pair-expr (bind-pairs params1 params2 rho) body1 body2))) (_ (None))))
+
+(case pair-expr (UninterpretedCall id1 tps1 args1)
+  (match f ((UninterpretedCall id2 tps2 args2) (join-pairs (pairs-if (= id1 id2)) (join-pairs (pair-types rho tps1 tps2) (pair-exprs rho args1 args2)))) (_ (None))))
+
+(case pair-expr (Error)
+  (match f ((Error) (Some (Nil))) (_ (None))))
+
+(case pair-expr (FunctionInvocation id1 tps1 args1)
+  (match f ((FunctionInvocation id2 tps2 args2) (join-pairs (pairs-if (= id1 id2)) (join-pairs (pair-types rho tps1 tps2) (pair-exprs rho args1 args2)))) (_ (None))))
+
+(case pair-expr (IfExpr cond1 thenn1 elze1)
+  (match f ((IfExpr cond2 thenn2 elze2) (join-pairs (pair-expr rho cond1 cond2) (join-pairs (pair-expr rho thenn1 thenn2) (pair-expr rho elze1 elze2)))) (_ (None))))
+
+(case pair-expr (CharLiteral code1)
+  (match f ((CharLiteral code2) (pairs-if (= code1 code2))) (_ (None))))
+
+(case pair-expr (BVLiteral signed1 width1 bits1)
+  (match f ((BVLiteral signed2 width2 bits2) (join-pairs (pairs-if (= signed1 signed2)) (join-pairs (pairs-if (= width1 width2)) (pairs-if (= bits1 bits2))))) (_ (None))))
+
+(case pair-expr (IntegerLiteral value1)
+  (match f ((IntegerLiteral value2) (pairs-if (= value1 value2))) (_ (None))))
+
+(case pair-expr (FractionLiteral num1 den1)
+  (match f ((FractionLiteral num2 den2) (join-pairs (pairs-if (= num1 num2)) (pairs-if (= den1 den2)))) (_ (None))))
+
+(case pair-expr (FPLiteral exponent1 significand1 bits1)
+  (match f ((FPLiteral exponent2 significand2 bits2) (join-pairs (pairs-if (= exponent1 exponent2)) (join-pairs (pairs-if (= significand1 significand2)) (pairs-if (= bits1 bits2))))) (_ (None))))
+
+(case pair-expr (BooleanLiteral value1)
+  (match f ((BooleanLiteral value2) (pairs-if (= value1 value2))) (_ (None))))
+
+(case pair-expr (StringLiteral chars1)
+  (match f ((StringLiteral chars2) (pairs-if (= chars1 chars2))) (_ (None))))
+
+(case pair-expr (UnitLiteral)
+  (match f ((UnitLiteral) (Some (Nil))) (_ (None))))
+
+(case pair-expr (RoundNearestTiesToEven)
+  (match f ((RoundNearestTiesToEven) (Some (Nil))) (_ (None))))
+
+(case pair-expr (RoundNearestTiesToAway)
+  (match f ((RoundNearestTiesToAway) (Some (Nil))) (_ (None))))
+
+(case pair-expr (RoundTowardPositive)
+  (match f ((RoundTowardPositive) (Some (Nil))) (_ (None))))
+
+(case pair-expr (RoundTowardNegative)
+  (match f ((RoundTowardNegative) (Some (Nil))) (_ (None))))
+
+(case pair-expr (RoundTowardZero)
+  (match f ((RoundTowardZero) (Some (Nil))) (_ (None))))
+
+(case pair-expr (ADT id1 tps1 args1)
+  (match f ((ADT id2 tps2 args2) (join-pairs (pairs-if (= id1 id2)) (join-pairs (pair-types rho tps1 tps2) (pair-exprs rho args1 args2)))) (_ (None))))
+
+(case pair-expr (IsConstructor expr1 id1)
+  (match f ((IsConstructor expr2 id2) (join-pairs (pair-expr rho expr1 expr2) (pairs-if (= id1 id2)))) (_ (None))))
+
+(case pair-expr (ADTSelector adt1 selector1)
+  (match f ((ADTSelector adt2 selector2) (join-pairs (pair-expr rho adt1 adt2) (pairs-if (= selector1 selector2)))) (_ (None))))
+
+(case pair-expr (Equals lhs1 rhs1)
+  (match f ((Equals lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (And exprs1)
+  (match f ((And exprs2) (pair-exprs rho exprs1 exprs2)) (_ (None))))
+
+(case pair-expr (Or exprs1)
+  (match f ((Or exprs2) (pair-exprs rho exprs1 exprs2)) (_ (None))))
+
+(case pair-expr (Implies lhs1 rhs1)
+  (match f ((Implies lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (Not expr1)
+  (match f ((Not expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+
+(case pair-expr (StringConcat lhs1 rhs1)
+  (match f ((StringConcat lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (SubString expr1 start1 end1)
+  (match f ((SubString expr2 start2 end2) (join-pairs (pair-expr rho expr1 expr2) (join-pairs (pair-expr rho start1 start2) (pair-expr rho end1 end2)))) (_ (None))))
+
+(case pair-expr (StringLength expr1)
+  (match f ((StringLength expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+
+(case pair-expr (Plus lhs1 rhs1)
+  (match f ((Plus lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (Minus lhs1 rhs1)
+  (match f ((Minus lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (UMinus expr1)
+  (match f ((UMinus expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+
+(case pair-expr (Times lhs1 rhs1)
+  (match f ((Times lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (Division lhs1 rhs1)
+  (match f ((Division lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (Remainder lhs1 rhs1)
+  (match f ((Remainder lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (Modulo lhs1 rhs1)
+  (match f ((Modulo lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (LessThan lhs1 rhs1)
+  (match f ((LessThan lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (GreaterThan lhs1 rhs1)
+  (match f ((GreaterThan lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (LessEquals lhs1 rhs1)
+  (match f ((LessEquals lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (GreaterEquals lhs1 rhs1)
+  (match f ((GreaterEquals lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (BVNot expr1)
+  (match f ((BVNot expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+
+(case pair-expr (BVAnd lhs1 rhs1)
+  (match f ((BVAnd lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (BVOr lhs1 rhs1)
+  (match f ((BVOr lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (BVXor lhs1 rhs1)
+  (match f ((BVXor lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (BVShiftLeft lhs1 rhs1)
+  (match f ((BVShiftLeft lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (BVAShiftRight lhs1 rhs1)
+  (match f ((BVAShiftRight lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (BVLShiftRight lhs1 rhs1)
+  (match f ((BVLShiftRight lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (BVNarrowingCast expr1 width1)
+  (match f ((BVNarrowingCast expr2 width2) (join-pairs (pair-expr rho expr1 expr2) (pairs-if (= width1 width2)))) (_ (None))))
+
+(case pair-expr (BVWideningCast expr1 width1)
+  (match f ((BVWideningCast expr2 width2) (join-pairs (pair-expr rho expr1 expr2) (pairs-if (= width1 width2)))) (_ (None))))
+
+(case pair-expr (BVUnsignedToSigned expr1)
+  (match f ((BVUnsignedToSigned expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+
+(case pair-expr (BVSignedToUnsigned expr1)
+  (match f ((BVSignedToUnsigned expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+
+(case pair-expr (BVToInt expr1)
+  (match f ((BVToInt expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+
+(case pair-expr (IntToBV width1 signed1 expr1)
+  (match f ((IntToBV width2 signed2 expr2) (join-pairs (pairs-if (= width1 width2)) (join-pairs (pairs-if (= signed1 signed2)) (pair-expr rho expr1 expr2)))) (_ (None))))
+
+(case pair-expr (FPEquals lhs1 rhs1)
+  (match f ((FPEquals lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (FPAdd rm1 lhs1 rhs1)
+  (match f ((FPAdd rm2 lhs2 rhs2) (join-pairs (pair-expr rho rm1 rm2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2)))) (_ (None))))
+
+(case pair-expr (FPSub rm1 lhs1 rhs1)
+  (match f ((FPSub rm2 lhs2 rhs2) (join-pairs (pair-expr rho rm1 rm2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2)))) (_ (None))))
+
+(case pair-expr (FPUMinus expr1)
+  (match f ((FPUMinus expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+
+(case pair-expr (FPFMA rm1 e11 e21 e31)
+  (match f ((FPFMA rm2 e12 e22 e32) (join-pairs (pair-expr rho rm1 rm2) (join-pairs (pair-expr rho e11 e12) (join-pairs (pair-expr rho e21 e22) (pair-expr rho e31 e32))))) (_ (None))))
+
+(case pair-expr (FPMul rm1 lhs1 rhs1)
+  (match f ((FPMul rm2 lhs2 rhs2) (join-pairs (pair-expr rho rm1 rm2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2)))) (_ (None))))
+
+(case pair-expr (FPDiv rm1 lhs1 rhs1)
+  (match f ((FPDiv rm2 lhs2 rhs2) (join-pairs (pair-expr rho rm1 rm2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2)))) (_ (None))))
+
+(case pair-expr (FPAbs expr1)
+  (match f ((FPAbs expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+
+(case pair-expr (FPMax lhs1 rhs1)
+  (match f ((FPMax lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (FPMin lhs1 rhs1)
+  (match f ((FPMin lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (FPRound rm1 expr1)
+  (match f ((FPRound rm2 expr2) (join-pairs (pair-expr rho rm1 rm2) (pair-expr rho expr1 expr2))) (_ (None))))
+
+(case pair-expr (Sqrt rm1 expr1)
+  (match f ((Sqrt rm2 expr2) (join-pairs (pair-expr rho rm1 rm2) (pair-expr rho expr1 expr2))) (_ (None))))
+
+(case pair-expr (FPCast exponent1 significand1 rm1 expr1)
+  (match f ((FPCast exponent2 significand2 rm2 expr2) (join-pairs (pairs-if (= exponent1 exponent2)) (join-pairs (pairs-if (= significand1 significand2)) (join-pairs (pair-expr rho rm1 rm2) (pair-expr rho expr1 expr2))))) (_ (None))))
+
+(case pair-expr (FPFromBinary exponent1 significand1 expr1)
+  (match f ((FPFromBinary exponent2 significand2 expr2) (join-pairs (pairs-if (= exponent1 exponent2)) (join-pairs (pairs-if (= significand1 significand2)) (pair-expr rho expr1 expr2)))) (_ (None))))
+
+(case pair-expr (FPToBV width1 signed1 rm1 expr1)
+  (match f ((FPToBV width2 signed2 rm2 expr2) (join-pairs (pairs-if (= width1 width2)) (join-pairs (pairs-if (= signed1 signed2)) (join-pairs (pair-expr rho rm1 rm2) (pair-expr rho expr1 expr2))))) (_ (None))))
+
+(case pair-expr (FPToReal expr1)
+  (match f ((FPToReal expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+
+(case pair-expr (FPLessThan lhs1 rhs1)
+  (match f ((FPLessThan lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (FPGreaterThan lhs1 rhs1)
+  (match f ((FPGreaterThan lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (FPLessEquals lhs1 rhs1)
+  (match f ((FPLessEquals lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (FPGreaterEquals lhs1 rhs1)
+  (match f ((FPGreaterEquals lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (FPIsZero expr1)
+  (match f ((FPIsZero expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+
+(case pair-expr (FPIsInfinite expr1)
+  (match f ((FPIsInfinite expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+
+(case pair-expr (FPIsNaN expr1)
+  (match f ((FPIsNaN expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+
+(case pair-expr (FPIsNegative expr1)
+  (match f ((FPIsNegative expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+
+(case pair-expr (FPIsPositive expr1)
+  (match f ((FPIsPositive expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+
+(case pair-expr (FPIsNormal expr1)
+  (match f ((FPIsNormal expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+
+(case pair-expr (FPIsSubnormal expr1)
+  (match f ((FPIsSubnormal expr2) (pair-expr rho expr1 expr2)) (_ (None))))
+
+(case pair-expr (Tuple exprs1)
+  (match f ((Tuple exprs2) (pair-exprs rho exprs1 exprs2)) (_ (None))))
+
+(case pair-expr (TupleSelect tuple1 index1)
+  (match f ((TupleSelect tuple2 index2) (join-pairs (pair-expr rho tuple1 tuple2) (pairs-if (= index1 index2)))) (_ (None))))
+
+(case pair-expr (FiniteSet elems1 base1)
+  (match f ((FiniteSet elems2 base2) (join-pairs (pair-exprs rho elems1 elems2) (pair-type rho base1 base2))) (_ (None))))
+
+(case pair-expr (SetAdd set1 elem1)
+  (match f ((SetAdd set2 elem2) (join-pairs (pair-expr rho set1 set2) (pair-expr rho elem1 elem2))) (_ (None))))
+
+(case pair-expr (ElementOfSet elem1 set1)
+  (match f ((ElementOfSet elem2 set2) (join-pairs (pair-expr rho elem1 elem2) (pair-expr rho set1 set2))) (_ (None))))
+
+(case pair-expr (SubsetOf lhs1 rhs1)
+  (match f ((SubsetOf lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (SetIntersection lhs1 rhs1)
+  (match f ((SetIntersection lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (SetUnion lhs1 rhs1)
+  (match f ((SetUnion lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (SetDifference lhs1 rhs1)
+  (match f ((SetDifference lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (FiniteBag elems1 base1)
+  (match f ((FiniteBag elems2 base2) (join-pairs (pair-entries rho elems1 elems2) (pair-type rho base1 base2))) (_ (None))))
+
+(case pair-expr (BagAdd bag1 elem1)
+  (match f ((BagAdd bag2 elem2) (join-pairs (pair-expr rho bag1 bag2) (pair-expr rho elem1 elem2))) (_ (None))))
+
+(case pair-expr (MultiplicityInBag elem1 bag1)
+  (match f ((MultiplicityInBag elem2 bag2) (join-pairs (pair-expr rho elem1 elem2) (pair-expr rho bag1 bag2))) (_ (None))))
+
+(case pair-expr (BagIntersection lhs1 rhs1)
+  (match f ((BagIntersection lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (BagUnion lhs1 rhs1)
+  (match f ((BagUnion lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (BagDifference lhs1 rhs1)
+  (match f ((BagDifference lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (FiniteMap pairs1 default1 keys1 values1)
+  (match f ((FiniteMap pairs2 default2 keys2 values2) (join-pairs (pair-entries rho pairs1 pairs2) (join-pairs (pair-expr rho default1 default2) (join-pairs (pair-type rho keys1 keys2) (pair-type rho values1 values2))))) (_ (None))))
+
+(case pair-expr (MapApply map1 key1)
+  (match f ((MapApply map2 key2) (join-pairs (pair-expr rho map1 map2) (pair-expr rho key1 key2))) (_ (None))))
+
+(case pair-expr (MapUpdated map1 key1 value1)
+  (match f ((MapUpdated map2 key2 value2) (join-pairs (pair-expr rho map1 map2) (join-pairs (pair-expr rho key1 key2) (pair-expr rho value1 value2)))) (_ (None))))
+
+(case pair-expr (MapMerge mask1 map11 map21)
+  (match f ((MapMerge mask2 map12 map22) (join-pairs (pair-expr rho mask1 mask2) (join-pairs (pair-expr rho map11 map12) (pair-expr rho map21 map22)))) (_ (None))))
+
+(case pair-type (IntegerType)
+  (match u ((IntegerType) (Some (Nil))) (_ (None))))
+
+(case pair-type (BooleanType)
+  (match u ((BooleanType) (Some (Nil))) (_ (None))))
+
+(case pair-type (UnitType)
+  (match u ((UnitType) (Some (Nil))) (_ (None))))
+
+(case pair-type (CharType)
+  (match u ((CharType) (Some (Nil))) (_ (None))))
+
+(case pair-type (RealType)
+  (match u ((RealType) (Some (Nil))) (_ (None))))
+
+(case pair-type (StringType)
+  (match u ((StringType) (Some (Nil))) (_ (None))))
+
+(case pair-type (BVType signed1 width1)
+  (match u ((BVType signed2 width2) (join-pairs (pairs-if (= signed1 signed2)) (pairs-if (= width1 width2)))) (_ (None))))
+
+(case pair-type (FPType exponent1 significand1)
+  (match u ((FPType exponent2 significand2) (join-pairs (pairs-if (= exponent1 exponent2)) (pairs-if (= significand1 significand2)))) (_ (None))))
+
+(case pair-type (RoundingModeType)
+  (match u ((RoundingModeType) (Some (Nil))) (_ (None))))
+
+(case pair-type (TypeParameter id1)
+  (match u ((TypeParameter id2) (pairs-if (= id1 id2))) (_ (None))))
+
+(case pair-type (TupleType elems1)
+  (match u ((TupleType elems2) (pair-types rho elems1 elems2)) (_ (None))))
+
+(case pair-type (SetType elem1)
+  (match u ((SetType elem2) (pair-type rho elem1 elem2)) (_ (None))))
+
+(case pair-type (BagType elem1)
+  (match u ((BagType elem2) (pair-type rho elem1 elem2)) (_ (None))))
+
+(case pair-type (MapType from1 to1)
+  (match u ((MapType from2 to2) (join-pairs (pair-type rho from1 from2) (pair-type rho to1 to2))) (_ (None))))
+
+(case pair-type (FunctionType from1 to1)
+  (match u ((FunctionType from2 to2) (join-pairs (pair-types rho from1 from2) (pair-type rho to1 to2))) (_ (None))))
+
+(case pair-type (ADTType sort1 args1)
+  (match u ((ADTType sort2 args2) (join-pairs (pairs-if (= sort1 sort2)) (pair-types rho args1 args2))) (_ (None))))
+
+(case pair-type (RefinementType id1 base1 prop1)
+  (match u ((RefinementType id2 base2 prop2) (join-pairs (pair-type rho base1 base2) (pair-expr (Cons (IdPair id1 id2) rho) prop1 prop2))) (_ (None))))
+
+(case pair-type (PropType)
+  (match u ((PropType) (Some (Nil))) (_ (None))))
+
+(case pair-type (PiType params1 to1)
+  (match u ((PiType params2 to2) (join-pairs (pair-params rho params1 params2) (pair-type (bind-pairs params1 params2 rho) to1 to2))) (_ (None))))
+
+(case pair-type (SigmaType params1 to1)
+  (match u ((SigmaType params2 to2) (join-pairs (pair-params rho params1 params2) (pair-type (bind-pairs params1 params2 rho) to1 to2))) (_ (None))))
+```
+
+Two values are equivalent when they are the same up to the closures in them,
+and two closures are, when their lambdas match and the variables that their
+bodies pair have equivalent values in their environments, or are bound in
+neither and are the same. The variables that a body doesn't use don't matter.
+The type parameters in scope are the same for both.
+
+```inox-sem
+(define (equiv-value (v Value) (w Value)) Bool
+  (match v
+    ((TupleV vs) (match w ((TupleV ws) (equiv-values vs ws)) (_ false)))
+    ((ClosureV ps b (Env tys vars))
+      (match w
+        ((ClosureV qs c (Env tys2 vars2))
+          (and (= tys tys2)
+            (match (join-pairs (pair-params (Nil) ps qs) (pair-expr (bind-pairs ps qs (Nil)) b c))
+              ((Some pairs) (equiv-captures pairs vars vars2))
+              ((None) false))))
+        (_ false)))
+    ((SetV t xs) (match w ((SetV u ys) (and (= t u) (equiv-values xs ys))) (_ false)))
+    ((BagV t xs) (match w ((BagV u ys) (and (= t u) (equiv-bag xs ys))) (_ false)))
+    ((MapV k t xs d)
+      (match w
+        ((MapV k2 t2 ys e) (and (and (= k k2) (= t t2)) (and (equiv-map xs ys) (equiv-value d e))))
+        (_ false)))
+    ((ADTV c tps vs)
+      (match w
+        ((ADTV c2 tps2 ws) (and (and (= c c2) (= tps tps2)) (equiv-values vs ws)))
+        (_ false)))
+    (_ (= v w))))
+
+(define (equiv-values (vs (List Value)) (ws (List Value))) Bool
+  (match vs
+    ((Nil) (match ws ((Nil) true) (_ false)))
+    ((Cons v vs2) (match ws ((Cons w ws2) (and (equiv-value v w) (equiv-values vs2 ws2))) (_ false)))))
+
+(define (equiv-bag (xs (List BagEntry)) (ys (List BagEntry))) Bool
+  (match xs
+    ((Nil) (match ys ((Nil) true) (_ false)))
+    ((Cons (BagEntry v n) xs2)
+      (match ys
+        ((Cons (BagEntry w m) ys2) (and (and (= n m) (equiv-value v w)) (equiv-bag xs2 ys2)))
+        (_ false)))))
+
+(define (equiv-map (xs (List MapEntry)) (ys (List MapEntry))) Bool
+  (match xs
+    ((Nil) (match ys ((Nil) true) (_ false)))
+    ((Cons (MapEntry k v) xs2)
+      (match ys
+        ((Cons (MapEntry l w) ys2) (and (and (equiv-value k l) (equiv-value v w)) (equiv-map xs2 ys2)))
+        (_ false)))))
+
+(define (equiv-captures (pairs (List IdPair)) (vars1 (List Binding)) (vars2 (List Binding))) Bool
+  (match pairs
+    ((Nil) true)
+    ((Cons (IdPair x y) rest) (and (equiv-lookup x vars1 y vars2) (equiv-captures rest vars1 vars2)))))
+
+(define (equiv-lookup (x Id) (vars1 (List Binding)) (y Id) (vars2 (List Binding))) Bool
+  (match vars1
+    ((Nil) (and (= x y) (unbound y vars2)))
+    ((Cons (Binding z v) rest) (if (= x z) (equiv-found v y vars2) (equiv-lookup x rest y vars2)))))
+
+(define (equiv-found (v Value) (y Id) (vars2 (List Binding))) Bool
+  (match vars2
+    ((Nil) false)
+    ((Cons (Binding z w) rest) (if (= y z) (equiv-value v w) (equiv-found v y rest)))))
+
+(define (unbound (y Id) (vars (List Binding))) Bool
+  (match vars
+    ((Nil) true)
+    ((Cons (Binding z _) rest) (and (not (= y z)) (unbound y rest)))))
+```
+
+The functions that an oracle gives (see the end of this file) are assumed to
+give the same answers on equivalent values, besides satisfying their
+definitions: each condition below holds of all its arguments. They are about
+the functions that evaluation calls. An oracle that satisfies the definitions
+satisfies them where the definitions have one solution, as these never tell
+equivalent values apart; where they have several, as for a refinement that
+quantifies over itself, they keep those that don't either.
+
+```inox-sem
+(define (equiv-result (r (Result Value)) (s (Result Value))) Bool
+  (match r
+    ((Ok v) (match s ((Ok w) (equiv-value v w)) (_ false)))
+    ((Stuck) (match s ((Stuck) true) (_ false)))
+    ((OutOfFuel) (match s ((OutOfFuel) true) (_ false)))))
+
+(define (respects-value-eq (P Program) (a Value) (b Value) (a2 Value) (b2 Value)) Bool
+  (or (not (and (equiv-value a a2) (equiv-value b b2)))
+    (= (value-eq P a b) (value-eq P a2 b2))))
+
+(define (respects-set-contains (P Program) (xs (List Value)) (v Value) (ys (List Value)) (w Value)) Bool
+  (or (not (and (equiv-values xs ys) (equiv-value v w)))
+    (= (set-contains P xs v) (set-contains P ys w))))
+
+(define (respects-subset (P Program) (xs (List Value)) (ys (List Value)) (xs2 (List Value)) (ys2 (List Value))) Bool
+  (or (not (and (equiv-values xs xs2) (equiv-values ys ys2)))
+    (= (subset P xs ys) (subset P xs2 ys2))))
+
+(define (respects-bag-get (P Program) (xs (List BagEntry)) (v Value) (ys (List BagEntry)) (w Value)) Bool
+  (or (not (and (equiv-bag xs ys) (equiv-value v w)))
+    (= (bag-get P xs v) (bag-get P ys w))))
+
+(define (respects-map-get (P Program) (xs (List MapEntry)) (k Value) (d Value)
+    (ys (List MapEntry)) (l Value) (e Value)) Bool
+  (or (not (and (equiv-map xs ys) (and (equiv-value k l) (equiv-value d e))))
+    (equiv-result (map-get P xs k d) (map-get P ys l e))))
+
+;; a quantifier is to its environment what a lambda is
+(define (respects-quantifier (P Program) (fuel Int) (env Env) (params (List Param)) (body Expr)
+    (env2 Env) (params2 (List Param)) (body2 Expr)) Bool
+  (or (not (equiv-value (ClosureV params body env) (ClosureV params2 body2 env2)))
+    (= (forall-result P fuel env params body) (forall-result P fuel env2 params2 body2))))
+```
+
 ## The language of the blocks
 
 Every backend translates each construct below, so the language stays small,
@@ -2486,7 +3060,9 @@ compute relative to that oracle. A proof checker defines it as written, unless
 it is defined in terms of itself: the equality of two functions and the type
 of a function evaluate their bodies, which compare and type values in turn.
 Such a function is then also given by an oracle, of which the proofs assume
-that it satisfies the function's definition.
+that it satisfies the function's definition, and the conditions that are
+written as the functions named `respects-...`: that these hold of all their
+arguments.
 
 Every function is total: its definition must terminate on all its arguments,
 also on those it is never called with, since a proof checker only accepts a
