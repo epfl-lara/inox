@@ -1136,6 +1136,10 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       match nthE es i with
       | some e => lowersCheck S n Γ e e' k
       | none => false
+    | .TupleSelect a i, .TupleSelect a' i' =>
+      i == i' && Sub .any k && lowersCheck S n Γ a a' .any
+    | .Tuple es, .Tuple es' =>
+      Sub .any k && lowersArgs S n Γ es es' (es.map fun _ => .any)
     | .Not (.GreaterThan a b), .LessEquals a' b' =>
       Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any
     | .Not (.GreaterEquals a b), .LessThan a' b' =>
@@ -1398,6 +1402,13 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | tupleSel {Γ : Id → Option (Expr × LK)} {es : List Expr} {i : Int} {e e' : Expr} {k : LK}
       (hi : nthE es i = some e) (h : Lowers S Γ e e' k) :
       Lowers S Γ (.TupleSelect (.Tuple es) i) e' k
+  /-- The selection of a component of a tuple of any values. -/
+  | tupSel {Γ : Id → Option (Expr × LK)} {e e' : Expr} {i : Int} (he : Lowers S Γ e e' .any) :
+      Lowers S Γ (.TupleSelect e i) (.TupleSelect e' i) .any
+  /-- A tuple of values of kinds that relate them as any values. -/
+  | tupAny {Γ : Id → Option (Expr × LK)} {ks : List LK} {es es' : List Expr}
+      (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) (hp : ks.all LK.plain = true) :
+      Lowers S Γ (.Tuple es) (.Tuple es') .any
   /-- A construction, of a constructor of a sort without an invariant (`Ctors`). -/
   | adt {Γ : Id → Option (Expr × LK)} {c c' : Id} {ks : List LK} {tps tps' : List Ty}
       {es es' : List Expr} (hc : S.ctors c = some c')
@@ -1601,6 +1612,20 @@ theorem vrs_length {K : Id → Option Id} : ∀ {vs vs' : List Value}, VRs K C v
     vs.length = vs'.length
   | _, _, .nil => rfl
   | _, _, .cons _ hs => by simp [vrs_length hs]
+
+/-- The component of index `i` of values that are related is related to that of the others. -/
+theorem nth_vrs {K : Id → Option Id} : ∀ {vs vs' : List Value} {i : Int} {v : Value},
+    VRs K C vs vs' → nth vs i = .Ok v → ∃ v', nth vs' i = .Ok v' ∧ VR K C v v'
+  | _, _, _, _, .nil, h => by simp [nth] at h
+  | _, _, i, _, .cons h1 hs, h => by
+    rw [nth] at h
+    by_cases hi : i = 1
+    · simp only [hi, ↓reduceIte, ↓reduceDIte, Result.Ok.injEq] at h
+      subst h
+      exact ⟨_, by rw [nth]; simp [hi], h1⟩
+    · simp only [hi, ↓reduceIte, ↓reduceDIte] at h
+      obtain ⟨v', h', r⟩ := nth_vrs hs h
+      exact ⟨v', by rw [nth]; simp only [hi, ↓reduceIte, ↓reduceDIte]; exact h', r⟩
 
 /-- Selecting a field of the values `vs` and the field of `S` of the lowered values `vs'`. -/
 theorem select_lowered {S : LSig} (hinj : ∀ f g f', S.fields f = some f' → S.fields g = some f' →
@@ -3907,6 +3932,31 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       · cases hv
     · cases hv
     · cases hv
+  | @tupSel Γ e e' i _ ihe =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [feval] at hv
+    split at hv
+    · next t ht =>
+      split at hv
+      · obtain ⟨_, t', rt, Ne1, Ue1, e1⟩ := ihe Bf env env' hΓ hTy fuel hfn _ ht
+        obtain ⟨vs', rfl, hvrs⟩ := vr_tuple_inv rt
+        obtain ⟨v', hv', rv⟩ := nth_vrs hvrs hv
+        refine ⟨.any _, v', rv, (max Bf Ne1), fun hu => by have := Ue1 hu; omega, fun f hf' => ?_⟩
+        simp only [feval, e1 f (by omega), hv']
+      · cases hv
+    · cases hv
+    · cases hv
+  | @tupAny Γ ks es es' _ hp iha =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [feval] at hv
+    split at hv
+    · next vs hvs =>
+      cases hv
+      obtain ⟨_, t', rt, Ne1, Ue1, e1⟩ :=
+        iha Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [feval, hvs])
+      obtain ⟨vs', rfl, hvks⟩ := vk_tuple_inv rt
+      exact ⟨.any _, .TupleV vs', .tuple (vks_vrs hp hvks), Ne1, Ue1, e1⟩
+    all_goals cases hv
   | @adt _ c c' ks tps tps' es es' hc _ hp iha =>
     intro Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨fs, fs', hS, hP, _⟩ := hC.ctor c c' hc
@@ -4437,6 +4487,11 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       · split at h
         · next e hi => exact .tupleSel hi (ih _ _ _ _ h)
         · cases h
+      · simp only [Bool.and_eq_true, beq_iff_eq] at h
+        obtain ⟨⟨rfl, hs⟩, ha⟩ := h
+        exact .weaken (.tupSel (ih _ _ _ _ ha)) hs
+      · simp only [Bool.and_eq_true] at h
+        exact .weaken (.tupAny (ihs _ _ _ _ h.2) (by simp [LK.plain])) h.1
       · simp only [Bool.and_eq_true] at h
         obtain ⟨⟨hs, ha⟩, hb⟩ := h
         exact .weaken (.notGt (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs

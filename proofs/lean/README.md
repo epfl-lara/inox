@@ -1728,7 +1728,11 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   of a quantifier may be renamed, a constraint that holds through a
   conditional is lowered to the conditional of what its branches are lowered
   to, and the selection of a component of a tuple that is constructed to the
-  component (`Lowers.tupleSel`). The query may assume the invariant of a field
+  component (`Lowers.tupleSel`). A tuple of components of kinds that relate
+  them as any values is lowered to the tuple of what they are lowered to, as
+  any value, and the selection of a component of such a tuple to the selection
+  of the component (`Lowers.tupAny`, `Lowers.tupSel`, `nth_vrs`): these are the
+  tuples of the reading of the script with tuples. The query may assume the invariant of a field
   of a variable of a datatype with one constructor, as Inox assumes it of the
   values of the datatype (`typings`), which holds of the values that Inox gives
   their types (`typing_holds`), with enough fuel. A constraint that is the
