@@ -61,6 +61,10 @@ open Inox.Extend
 open Inox.Model
 open Inox.Semantics
 
+set_option linter.unusedSectionVars false
+
+variable [FunTyping]
+
 /-! ## The check -/
 
 /-- The function of an application. -/
@@ -1387,6 +1391,7 @@ def reachedCheckUOnce (r : TermSteps) (R : List Refinement) (Rr : List ResultRef
     (let c := coverT r R Rr typed Ra Ls
      r.facts.all fun t => c.covers t)
 
+omit [FunTyping] in
 @[csimp] theorem reachedCheckU_eq_once : @reachedCheckU = @reachedCheckUOnce := by
   funext r R Rr typed Ra Ls
   simp only [reachedCheckU, reachedCheckUOnce, reachedCoveredT_eq_cover]

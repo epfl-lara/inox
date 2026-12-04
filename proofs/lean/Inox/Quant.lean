@@ -42,6 +42,10 @@ open Inox.Extend
 open Inox.Model
 open Inox.Semantics
 
+set_option linter.unusedSectionVars false
+
+variable [FunTyping]
+
 variable {D : List Data}
 
 /-! ## Models with a bound variable -/

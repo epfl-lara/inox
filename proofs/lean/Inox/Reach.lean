@@ -35,6 +35,10 @@ open Inox.Extend
 open Inox.Model
 open Inox.Semantics
 
+set_option linter.unusedSectionVars false
+
+variable [FunTyping]
+
 /-- Whether `f`, applied to some arguments or to none, is a constant: the function of a call,
 and not a constructor, a tester or a selector. -/
 def isCall : SmtTerm → Bool

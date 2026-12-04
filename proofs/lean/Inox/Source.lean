@@ -36,6 +36,10 @@ open Inox.Extend
 open Inox.Model
 open Inox.Semantics
 
+set_option linter.unusedSectionVars false
+
+variable [FunTyping]
+
 /-! ## Reading terms back -/
 
 /-- The identifier whose characters have the codes `s`. -/
