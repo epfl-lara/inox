@@ -4,6 +4,7 @@ import Inox.Model
 import Inox.Sets
 import Inox.Maps
 import Inox.Countable
+import Inox.Classes
 import Cpc.Proofs.TypePreservation.Helpers
 
 /-!
@@ -379,13 +380,15 @@ theorem findCtor_of {D : List Data} (hD : DataOk D) {d : Data} (hd : d ∈ D) {c
 
 /-! ## Values -/
 
-/-- The code of a function value, the integer that it is in a model: an injection of the values
-into the integers (`Inox.Countable.valueCode`), so two closures have the same code when they are
-the same closure. Where the program doesn't compare functions, nothing more is asked of codes. -/
-noncomputable def funCode (v : Value) : Int := Inox.Countable.valueCode v
+/-- The code of a function value, the integer that it is in a model: the integer of its class of
+equivalent values (`Inox.Classes.classCode`). Two closures have the same code exactly when they
+are in the same class, which they are when their lambdas are the same up to the names they bind
+and they capture equivalent values. Evaluation can't tell the values of a class apart
+(`Inox.Classes.apply_same`). -/
+noncomputable def funCode (v : Value) : Int := Inox.Classes.classCode v
 
-theorem funCode_inj {a b : Value} (h : funCode a = funCode b) : a = b :=
-  Inox.Countable.valueCode_inj h
+theorem funCode_eq_iff {a b : Value} : funCode a = funCode b ↔ Inox.Classes.Same a b :=
+  Inox.Classes.classCode_eq_iff
 
 /-- The key of an entry. -/
 def entKey : MapEntry → Value
