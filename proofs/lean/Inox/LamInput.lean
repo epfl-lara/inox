@@ -622,11 +622,11 @@ theorem input_differ {O : Oracle} (hO : O.Sound) {R : InputRead} {x1 x2 : Id} {b
     obtain ⟨hpt, hnone, hne⟩ := hvs'
     obtain ⟨i, rfl⟩ := eht_int hO (by simp [erase]) hpt
     obtain ⟨e1a, e1b⟩ := eval_out (i := i) (O := O) (fs := R.funs) (x1 := R.ctors) (x2 := R.sorts)
-      (x3 := R.interps) (x4 := .ExtensionalEquality) hO b1
+      (x3 := R.interps) (x4 := .ExtensionalEquality) (x5 := .PartialFunctions) hO b1
       (lookups_param (T := []) (vars := .Binding x1 (.IntV i) :: bs) (x := x1)
         (by simp [lookup_var])) h1
     obtain ⟨e2a, e2b⟩ := eval_out (i := i) (O := O) (fs := R.funs) (x1 := R.ctors) (x2 := R.sorts)
-      (x3 := R.interps) (x4 := .ExtensionalEquality) hO b2
+      (x3 := R.interps) (x4 := .ExtensionalEquality) (x5 := .PartialFunctions) hO b2
       (lookups_param (T := []) (vars := .Binding x2 (.IntV i) :: bs) (x := x2)
         (by simp [lookup_var])) h2
     simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not, decide_eq_true_eq,
@@ -1377,7 +1377,7 @@ theorem no_input_solution_lamApp {O : Oracle} (hO : O.Sound) {R : InputRead}
   split at h2
   · cases h2
   obtain ⟨_, e2⟩ := eval_out (i := k) (O := O) (fs := R.funs) (x1 := R.ctors) (x2 := R.sorts)
-    (x3 := R.interps) (x4 := .ExtensionalEquality) hO b
+    (x3 := R.interps) (x4 := .ExtensionalEquality) (x5 := .PartialFunctions) hO b
     (lookups_param (T := []) (vars := .Binding x (.IntV k) :: _) (x := x)
       (by simp [lookup_var])) hD
   obtain ⟨hp, hv⟩ := e2 _ _ h2

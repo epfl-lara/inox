@@ -891,7 +891,7 @@ theorem rel_value_eq (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {A : Id �
   | closure _ _ _ _ _ _ _ =>
     intro hfo b b' _ r he
     rcases hfo with hx | hk
-    · obtain ⟨fns, cs, ss, is, hP⟩ := hB.noFunEq hx
+    · obtain ⟨fns, cs, ss, is, ft, hP⟩ := hB.noFunEq hx
       subst hP
       rw [hB.sound.value_eq] at he
       cases he
@@ -1745,7 +1745,9 @@ theorem inhab_typed (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h :
     obtain ⟨T1, he, hty⟩ := pick
     refine ⟨.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env [] []), ?_⟩
     rw [hO.has_type]
-    simp only [param_types_map, decide_true, Bool.true_and]
+    simp only [param_types_map, decide_true, Bool.true_and, Bool.and_eq_true]
+    refine ⟨?_, Inox.Typing.function_terminates_of_body hO (by simp)
+      (fun _ => ⟨0, Int.le_refl 0, _, he Q 0 _⟩)⟩
     rw [hO.function_has_type]
     refine decide_eq_true (fun vs fuel r => ?_)
     simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]

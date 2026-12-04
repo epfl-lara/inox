@@ -1130,7 +1130,7 @@ theorem memberCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Constr
             | true =>
               obtain ⟨y, hy, hyv⟩ := contains_true hO hc
               obtain ⟨b, hb, hev⟩ := elems_of hbs hs y hy
-              have hr := ruleCheck_refines hO ⟨fns, is, eqm, hP⟩ (List.all_eq_true.mp h b hb)
+              have hr := ruleCheck_refines hO ⟨fns, is, eqm, _, hP⟩ (List.all_eq_true.mp h b hb)
                 fuel env (.BoolV true) hF (by simp [eval, hev, ha, hyv])
               simp [eval] at hr
           | _ => rw [hc] at hv; cases hv
@@ -1163,7 +1163,7 @@ theorem memberCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Constr
         | Ok r =>
           rw [he] at hv
           rw [hO.set_contains] at hv
-          have hr := ruleCheck_refines hO ⟨fns, is, eqm, hP⟩ h fuel env (.BoolV r) hF
+          have hr := ruleCheck_refines hO ⟨fns, is, eqm, _, hP⟩ h fuel env (.BoolV r) hF
             (by simp [eval, hb, ha, he])
           simp only [eval, Result.Ok.injEq, Value.BoolV.injEq] at hr
           subst hr
@@ -2652,13 +2652,13 @@ theorem stepX_refines {O : Oracle} {P : Program} {fns : List FunDef}
     refine refinesX_of (rewriteAt_refines hO ?_ ?_ Fs s.pos e e1 h1)
     · intro Fs t t' ht
       split at ht
-      · next hc => cases ht; exact ruleCheck_refines hO ⟨fns, is, eqm, hP⟩ hc
+      · next hc => cases ht; exact ruleCheck_refines hO ⟨fns, is, eqm, _, hP⟩ hc
       · cases ht
     · intro Fs t t' ht hq
       split at ht
       · next hc =>
         cases ht
-        exact revCheck_equiv hP (ruleCheck_refines hO ⟨fns, is, eqm, hP⟩ hc) hq
+        exact revCheck_equiv hP (ruleCheck_refines hO ⟨fns, is, eqm, _, hP⟩ hc) hq
       · cases ht
   · split at h
     · next hne =>
@@ -2671,7 +2671,7 @@ theorem stepX_refines {O : Oracle} {P : Program} {fns : List FunDef}
         cases ht
         simp only [Bool.or_eq_true, Bool.and_eq_true] at hc
         rcases hc with ((((hc | ⟨_, hc⟩) | ⟨_, hc⟩) | ⟨_, hc⟩) | ⟨_, hc⟩)
-        · exact refinesG_of (refinesX_of (ruleCheck_refines hO ⟨fns, is, eqm, hP⟩ hc))
+        · exact refinesG_of (refinesX_of (ruleCheck_refines hO ⟨fns, is, eqm, _, hP⟩ hc))
         · rcases hc with (hc | hc) | hc
           · exact refinesG_of (callCheck_refinesX hO hEq hP hc)
           · intro fuel env v _ _ hv

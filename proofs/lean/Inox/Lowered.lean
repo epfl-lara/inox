@@ -2103,7 +2103,7 @@ an invariant has the value of what `instInv` makes of it, whatever the fuel and 
 theorem instInv_eval {p : Id} {fields : List Param} {args : List Expr} {f1 f2 : Int}
     {env1 env2 : Env} {c s : Id} {tps : List Ty} {vs : List Value}
     (hp : lookup_var (env_vars env1) p = .Ok (.ADTV c tps vs))
-    (hc : ∃ fns cs ss is eqm c0 ft, P = .Program fns cs ss is eqm ft ∧
+    (hc : ∃ fns cs ss is eqm ft c0, P = .Program fns cs ss is eqm ft ∧
       lookup_ctor cs c = .Ok (.Constructor c0 s fields))
     (ha : feval_list G O P f2 env2 args = .Ok vs) :
     ∀ n e e', instInv p fields args n e = some e' → feval G O P f1 env1 e = feval G O P f2 env2 e'
@@ -2127,7 +2127,7 @@ theorem instInv_eval {p : Id} {fields : List Param} {args : List Expr} {f1 f2 : 
       by_cases hq : q = p
       · subst hq
         simp only [if_true] at h
-        obtain ⟨fns, cs, ss, is, eqm, c0, rfl, hcs⟩ := hc
+        obtain ⟨fns, cs, ss, is, eqm, ft, c0, rfl, hcs⟩ := hc
         simp only [feval, hp, hcs]
         exact (fpick_eq fields args vs _ ha h).symm
       · simp [hq] at h
@@ -4434,7 +4434,7 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
   | @adtInv _ c c' p fields B I J n0 ks k0 tps tps' es es' hc hv0 hI _ _ hk0 hp ihi iha =>
     intro Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨fs, fs', _, hP, _⟩ := hC.ctor c c' hc
-    obtain ⟨fns, cs, ss, is, eqm, c0, s, s0, tpsS, eq, inv, tparams, hPs, hcs, hss, hfun⟩ :=
+    obtain ⟨fns, cs, ss, is, eqm, ft, c0, s, s0, tpsS, eq, inv, tparams, hPs, hcs, hss, hfun⟩ :=
       hC.inv c p fields B hv0
     simp only [feval] at hv
     split at hv
@@ -4456,7 +4456,7 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
                 tps))
               (env1 := Env.Env (bind_types tparams tps (env_types env))
                 [.Binding p (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)])
-              (by simp [env_vars, lookup_var]) ⟨fns, cs, ss, is, eqm, c0, rfl, hcs⟩ hvs n0 B I hI]
+              (by simp [env_vars, lookup_var]) ⟨fns, cs, ss, is, eqm, ft, c0, rfl, hcs⟩ hvs n0 B I hI]
             exact hB
           obtain ⟨_, w', r1, Ne1, Ue1, e1⟩ := ihi Bf env env' hΓ hTy fuel hfn _ hI'
           rw [vr_bool r1] at e1

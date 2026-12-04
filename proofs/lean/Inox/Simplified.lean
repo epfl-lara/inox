@@ -2293,7 +2293,7 @@ theorem equiv_EqLam (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' c : 
     simp only
     rw [hO.value_eq, hO.value_eq]
     cases P with
-    | Program fs cs ss is eqm _ =>
+    | Program fs cs ss is eqm ft =>
       cases eqm
       · rfl
       · simp only [ce_congr hO key]
@@ -2983,7 +2983,7 @@ theorem evaluated_eval {fuel : Int} {env : Env} {a : Expr} :
 theorem selectCheck_refines {cs : List Constructor} {Fs : List Fact} {t t' : Expr}
     (hP : ∃ fs ss is eqm ft, P = .Program fs cs ss is eqm ft) (h : selectCheck cs t t' = true) :
     Refines O P Fs t t' := by
-  obtain ⟨fs, ss, is, eqm, rfl⟩ := hP
+  obtain ⟨fs, ss, is, eqm, ft, rfl⟩ := hP
   intro fuel env v _ hv
   unfold selectCheck at h
   split at h
@@ -3515,7 +3515,7 @@ theorem lamNeCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
       simp only [eval] at hv
       rw [hO.value_eq] at hv
       cases P with
-      | Program fs cs ss is eqm _ =>
+      | Program fs cs ss is eqm ft =>
       cases eqm
       · cases hv
       · obtain ⟨a1, a2⟩ := apply_at (P := .Program fs cs ss is .ExtensionalEquality ft) hO
@@ -3625,7 +3625,7 @@ theorem alphaCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
     simp only [eval] at hv
     rw [hO.value_eq] at hv
     cases P with
-    | Program fs cs ss is eqm _ =>
+    | Program fs cs ss is eqm ft =>
     cases eqm
     · cases hv
     · have hap : ∀ fuel vs, apply O (.Program fs cs ss is .ExtensionalEquality ft) fuel
@@ -3805,7 +3805,10 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
     obtain ⟨wu, hu, rfl⟩ := Option.map_eq_some_iff.mp h
     refine ⟨.ClosureV (witParams Ts) wu env, by simp only [eval], fun env' => ?_⟩
     rw [hO.has_type]
-    simp only [param_types_wit, decide_true, Bool.true_and]
+    simp only [param_types_wit, decide_true, Bool.true_and, Bool.and_eq_true]
+    refine ⟨?_, Inox.Typing.function_terminates_of_body hO (witParams_length Ts) fun env'' =>
+      have h0 := baseWitness_typed hO hu 0 env''
+      ⟨0, Int.le_refl 0, h0.choose, h0.choose_spec.1⟩⟩
     rw [hO.function_has_type]
     simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true',
       decide_eq_false_iff_not]
@@ -4521,7 +4524,7 @@ theorem ruleCheck_refines {O : Oracle} {P : Program} {cs : List Constructor}
     {ss : List ADTSort} (hO : O.Sound) (hP : ∃ fs is eqm ft, P = .Program fs cs ss is eqm ft)
     {rule : String} {Fs : List Fact} {t t' : Expr} (h : ruleCheck cs ss rule Fs t t' = true) :
     Refines O P Fs t t' := by
-  obtain ⟨fns, is, eqm, hP'⟩ := hP
+  obtain ⟨fns, is, eqm, ft, hP'⟩ := hP
   unfold ruleCheck at h
   split at h
   · simp only [Bool.or_eq_true] at h
@@ -4530,7 +4533,7 @@ theorem ruleCheck_refines {O : Oracle} {P : Program} {cs : List Constructor}
     · exact refines_trans (unlet_refines 100 t) (logicCheck_refines h)
     · exact iteCheck_refines h
     · exact refines_trans (unlet_refines 100 t) (qnorm_refines hO (logicCheck_refines h))
-  · exact selectCheck_refines ⟨fns, ss, is, eqm, hP'⟩ h
+  · exact selectCheck_refines ⟨fns, ss, is, eqm, ft, hP'⟩ h
   · exact bindCheck_refines h
   · exact expandCheck_refines h
   · simp only [Bool.or_eq_true] at h
@@ -4693,7 +4696,7 @@ theorem selectRev_equiv {fns : List FunDef} {cs : List Constructor} {ss : List A
       simp only [Bool.and_eq_true, Option.any_eq_true, List.all_eq_true, Bool.or_eq_true] at h
       obtain ⟨⟨_, a, hp, he⟩, hall⟩ := h
       rw [exprEq_eq _ _ _ he] at hp
-      obtain ⟨h1, h2⟩ := eval_list_noval (O := O) (fns := fns) (is := is) (eqm := eqm)
+      obtain ⟨h1, h2⟩ := eval_list_noval (O := O) (fns := fns) (is := is) (eqm := eqm) (ft := ft)
         (fuel := fuel) (env := env) args hall (pick_mem fields args sel hp)
       cases ht : eval O (.Program fns cs ss is eqm ft) fuel env t' with
       | Ok v => exact hb fuel env v hF ht
@@ -4744,7 +4747,7 @@ theorem stepsApply_refines {O : Oracle} {P : Program} {cs : List Constructor}
       · cases ht
     · intro Fs t t' ht hq
       have hP0 := hP
-      obtain ⟨fns, is, eqm, hP'⟩ := hP
+      obtain ⟨fns, is, eqm, ft, hP'⟩ := hP
       split at ht
       · next hc => cases ht; exact revCheck_equiv hP' (ruleCheck_refines hO hP0 hc) hq
       · cases ht

@@ -187,8 +187,8 @@ theorem appSig_noGraph (hO : O.Sound) (hR : O.Respects) {s : Sig} {As : List Ty}
     cases f <;> try (simp [HasV] at hf; done)
     rw [hO.value_eq] at he
     cases P with
-    | Program fs cs ss is eq =>
-      have := hne fs cs ss is eq rfl
+    | Program fs cs ss is eq ft =>
+      have := hne fs cs ss is eq ft rfl
       subst this
       simp at he
   · rw [hps] at hvs
