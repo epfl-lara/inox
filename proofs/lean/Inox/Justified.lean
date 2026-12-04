@@ -63,6 +63,39 @@ def cxCoveredBy (r : TermSteps) (A : List Term) (t : Term) : Bool :=
                   (.Boolean true))))
         | _ => false)
 
+/-- `cxCoveredBy`, with what the entailments of the same clauses and literals share computed
+once (`EntailCache`). -/
+def cxCoveredByFast (r : TermSteps) (A : List Term) (t : Term) : Bool :=
+  let hint := (boolConsts (__eo_to_smt t) ++
+    r.skolems.flatMap fun (_, _, _, ψ) => boolConsts (__eo_to_smt ψ)).eraseDups
+  let c0 := entailCache [] (A.map __eo_to_smt) [] hint
+  match t with
+  | .Apply (.Apply (.UOp .imp) g) φ =>
+    let cg := entailCache [] (A.map __eo_to_smt) (lits (__eo_to_smt g) true) hint
+    decide (__smtx_typeof (__eo_to_smt (.Apply (.Apply (.UOp .imp) g) φ)) = SmtType.Bool) &&
+      (c0.entailedBy (__eo_to_smt (.Apply (.Apply (.UOp .imp) g) φ)) ||
+      cg.entailedBy (__eo_to_smt φ) ||
+      r.skolems.any fun (_, _, q, ψ) =>
+        (Instantiate.instanceOf q (.Apply (.Apply (.UOp .imp) g) φ) &&
+            c0.entailedBy (__eo_to_smt ψ)) ||
+          (Instantiate.instanceOf q φ &&
+            (c0.entailedBy (__eo_to_smt (mkImp g ψ)) || cg.entailedBy (__eo_to_smt ψ) ||
+              cg.entailedBy (__eo_to_smt (.Apply (.Apply (.UOp .eq) (mkImp (.Boolean true) ψ))
+                (.Boolean true))))))
+  | t =>
+    decide (__smtx_typeof (__eo_to_smt t) = SmtType.Bool) &&
+      (c0.entailedBy (__eo_to_smt t) ||
+      r.skolems.any fun (_, _, q, ψ) =>
+        Instantiate.instanceOf q t && c0.entailedBy (__eo_to_smt ψ))
+
+@[csimp] theorem cxCoveredBy_eq_fast : @cxCoveredBy = @cxCoveredByFast := by
+  funext r A t
+  unfold cxCoveredBy cxCoveredByFast
+  simp only [entailCache_entailedBy]
+  split
+  · rfl
+  · simp only [Bool.or_false]
+
 theorem imp_false_left {y : SmtValue} (hy : ∃ b, y = SmtValue.Boolean b) :
     __smtx_model_eval_imp (SmtValue.Boolean false) y = SmtValue.Boolean true := by
   obtain ⟨b, rfl⟩ := hy
