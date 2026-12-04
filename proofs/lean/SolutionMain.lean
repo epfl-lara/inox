@@ -223,10 +223,10 @@ def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
       termSteps checked (tups.map fun s => s.toList.map Char.toNat)
         { vars := named fns.vars, apps := named fns.apps }
   let cover := match steps with
-    | .ok r => if r.check && sourceCheck r then some (coverT r [] [] false []) else none
+    | .ok r => if r.check && sourceCheck r then some (coverT r [] [] false [] [] (lamsOf r)) else none
     | .error _ => none
   let flags := Thunk.mk fun _ => match steps with
-    | .ok r => r.facts.map (cover.getD (coverT r [] [] false [])).covers
+    | .ok r => r.facts.map (cover.getD (coverT r [] [] false [] [] (lamsOf r))).covers
     | .error _ => []
   { logos, accepted, steps, cover, flags, input := Inox.Joined.readInput certificate }
 
@@ -246,6 +246,13 @@ def read (certificate : Logos.Sexp) (trusted : Bool) : Read × Option Read :=
     if names.isEmpty && fns.vars.isEmpty && fns.apps.isEmpty then none
     else some (readWith certificate logos accepted names fns))
 
+/-- What to say where the check takes the equations of lambdas (`lamsOf`): the theorem is then
+`no_solution_of_reachedL`, of the solutions where the variables of these lambdas are the closures
+of their bodies. -/
+def lamNote (r : TermSteps) : String :=
+  if (lamsOf r).isEmpty then ""
+  else s!"; where {(lamsOf r).length} lambdas are the closures of their bodies"
+
 /-- Whether the theorem applies to the certificate, and what to say of it, with the terms that
 Logos reads where it applies. -/
 def applies (d : Read) (remaining : Bool) : Option TermSteps × String :=
@@ -262,7 +269,7 @@ def applies (d : Read) (remaining : Bool) : Option TermSteps × String :=
         if !(apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r && d.flags.get.all id) then
           (none, whyReached r remaining d.flags.get)
         else (some r, s!"{r.equations.length} functions, {r.query.length} expressions of the " ++
-          s!"query, {r.facts.length} facts")
+          s!"query, {r.facts.length} facts{lamNote r}")
 
 /-- The terms that Logos reads from the certificate, where they are checked and in the
 fragment. -/
@@ -306,7 +313,7 @@ def appliesTr (d : Read) : Option (Nat × String) :=
       let (m', kinds') := uncoveredTagged r (justFlags r flags)
       let cx := if m' < m then s!"; {m - m'} follow where the counterexamples are ones, " ++
         s!"leaving {m'} [{kinds'}]" else ""
-      some (m, s!"trusting {m} of {r.facts.length} facts [{kinds}]{cx}")
+      some (m, s!"trusting {m} of {r.facts.length} facts [{kinds}]{cx}{lamNote r}")
 
 /-- Whether `no_input_solution` applies to `certificate`, of which Logos reads the terms `r`, how
 many facts it trusts (`no_input_solution_tr`), and what to say of it. -/

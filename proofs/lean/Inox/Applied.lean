@@ -170,7 +170,7 @@ theorem appSig_noGraph (hO : O.Sound) (hR : O.Respects) {s : Sig} {As : List Ty}
     (hno : match P with | .Program fs _ _ _ _ => ∀ fd, lookup_fun fs s.name ≠ .Ok fd) :
     letI := oracleTyping O P; AppSig noGraph O P D s := by
   letI := oracleTyping O P
-  refine ⟨happ, rfl, hno, fun n f vs v hvs ha => ?_, fun n f vs v f' vs' v' hvs hvs' he ha ha' => ?_⟩
+  refine ⟨happ, rfl, hno, fun n f vs v hvs ha => ?_, fun n f vs v f' vs' hvs hvs' he ha => ?_⟩
   · rw [hps] at hvs
     rw [hret]
     cases hvs with
@@ -188,8 +188,10 @@ theorem appSig_noGraph (hO : O.Sound) (hR : O.Respects) {s : Sig} {As : List Ty}
     cases hvs' with
     | cons hf' hvs' =>
     simp only [List.map_cons, List.cons.injEq] at he
-    rw [Inox.FMono.fapply_none hO] at ha ha'
-    exact apply_trV hR D (same_of_trV (T := .FunctionType As B) trivial hf hf' he.1)
-      (sames_of_trV hAs hvs hvs' he.2) ha ha'
+    rw [Inox.FMono.fapply_none hO] at ha ⊢
+    obtain ⟨v', hv', hsame⟩ := (apply_same hR n
+      (same_of_trV (T := .FunctionType As B) trivial hf hf' he.1)
+      (sames_of_trV hAs hvs hvs' he.2)).rr.ok ha
+    exact ⟨v', hv', trV_same D hsame⟩
 
 end Inox.Bridge

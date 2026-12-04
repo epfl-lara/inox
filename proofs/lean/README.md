@@ -1201,6 +1201,19 @@ these equations at the applications that evaluation goes through under their
 guards (`Paths.lamEq`). The checker reads these equations apart
 from those of the functions (`lambdaSources`, `lambdaEquations`), and the
 representative of a lambda is a constant that it defines (`defineGuardedR`).
+`no_solution_of_reachedL` is the theorem for the lambdas that are function
+values: its check also takes the instances of the equations `Lc` of the
+applications of lambdas (`Paths.lamClos`), each the equation of a dispatcher
+at a variable of the query and the parameters of the lambda, whose body is
+typed with these parameters and the variables of the query (`lamClosB`, which
+`lamsOf` filters the equations of the certificate with). It says that the
+query has no solution where each of these variables has the same value of
+Logos as the closure of the body of its equation in the environment of the
+solution, a value of its type (`LamVal`). An application that evaluation goes
+through is one of a value that the script doesn't tell apart from the closure,
+so the closure has a result at the arguments, the same value of Logos
+(`AppSig`), which is the value of its body (`lamClos0_sound`).
+`no_solution_of_reachedLTr` trusts the facts that the check doesn't cover.
 `no_solution_of_reachedTr` is that theorem where the facts that the check
 doesn't cover are trusted: it assumes that they hold, given the facts before
 them, in every model that agrees with the evaluation of a solution and in
@@ -1229,7 +1242,10 @@ and nothing less (`pickRead`); `--tuples` reports it whatever it shows. The
 second reading also has the dispatchers and the function variables of the
 table (`fnHints`): the rows of kind `application`, and the variables whose
 row has a function type or that the script gives a dispatcher as its first
-argument. `no_input_solution` is of the reading without them.
+argument. `no_input_solution` is of the reading without them. Where the
+equations of lambdas of that reading are those of closures (`lamsOf`), the
+reports are of `no_solution_of_reachedL` and say how many lambdas it takes as
+the closures of their bodies.
 
 ```sh
 cd proofs/lean/verification && lake build inox-solution
@@ -1587,10 +1603,10 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   dispatcher, a function of the signatures whose first parameter is the
   function value (`Sig.app`, `HasTy.app`), and the typing of the program asks
   that the results of the applications have its type and are the same value
-  of Logos for functions and arguments that are the same values of Logos
-  (`AppSig`). [`Applied.lean`](Inox/Applied.lean) proves both for the
+  of Logos for functions and arguments that are the same values of Logos,
+  which have a result wherever the others do (`AppSig`). [`Applied.lean`](Inox/Applied.lean) proves both for the
   applications of the semantics, where the oracle types the function values
-  (`apply_has_type`, `apply_trV`), so that a dispatcher of function values
+  (`apply_has_type`, `apply_same`), so that a dispatcher of function values
   whose arguments and results are integers, Booleans, bit-vectors or function
   values is one of the typing of the programs without a graph
   (`appSig_noGraph`). The signatures read from a certificate have the

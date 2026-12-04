@@ -452,17 +452,17 @@ def GraphTy (G : Graph) (D : List Data) (s : Sig) : Prop :=
 /-- The applications of function values call `s`: it is no function of the program or of the
 graph, the application of a function value of the type of its first parameter to values of the
 types of the others is of its type, and it is the same SMT value for function values and
-arguments with the same SMT values. -/
+arguments with the same SMT values, which have a result too. -/
 def AppSig (G : Graph) (O : Oracle) (P : Program) (D : List Data) (s : Sig) : Prop :=
   s.app = true ∧ G s.name = none ∧
   (match P with
     | .Program fs _ _ _ _ => ∀ fd, lookup_fun fs s.name ≠ .Ok fd) ∧
   (∀ n f vs v, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
     fapply G O P n f vs = .Ok v → HasV D v s.ret) ∧
-  ∀ n f vs v f' vs' v', List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
+  ∀ n f vs v f' vs', List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
     List.Forall₂ (HasV D) (f' :: vs') (s.params.map Prod.snd) →
     (f :: vs).map (trV D) = (f' :: vs').map (trV D) →
-    fapply G O P n f vs = .Ok v → fapply G O P n f' vs' = .Ok v' → trV D v = trV D v'
+    fapply G O P n f vs = .Ok v → ∃ v', fapply G O P n f' vs' = .Ok v' ∧ trV D v = trV D v'
 
 /-- Each function of `S` has a body of its type in `P`, with no type parameters, or the graph `G`
 answers its calls with values of its type, or it is what the applications of the function values
@@ -3390,7 +3390,10 @@ theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
       cases hc
     · rcases sres_cases hP hs hc' with ⟨hf, -⟩ | ⟨-, f', xs', rfl, hca'⟩
       · rw [ha.1] at hf; cases hf
-      · exact ha.2.2.2.2 n f xs v f' xs' v' hvs hvs' hm hca hca'
+      · obtain ⟨w, hw, he⟩ := ha.2.2.2.2 n f xs v f' xs' hvs hvs' hm hca
+        rw [hca'] at hw
+        cases hw
+        exact he
   | k + 1, n, hn => by
     have ih := call_congr hO hty hS hP cd hM0 hN hu k (n - 1) (by omega)
     intro s hs vs vs' v v' hvs hvs' hm hc hc'
@@ -3398,7 +3401,10 @@ theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
     rotate_left
     · rcases sres_cases hP hs hc' with ⟨hf, -⟩ | ⟨-, f', xs', rfl, hca'⟩
       · rw [ha.1] at hf; cases hf
-      · exact ha.2.2.2.2 n f xs v f' xs' v' hvs hvs' hm hca hca'
+      · obtain ⟨w, hw, he⟩ := ha.2.2.2.2 n f xs v f' xs' hvs hvs' hm hca
+        rw [hca'] at hw
+        cases hw
+        exact he
     rcases sres_cases hP hs hc' with ⟨-, hc'⟩ | ⟨ha, -⟩
     rotate_left
     · rw [ha.1] at hf; cases hf

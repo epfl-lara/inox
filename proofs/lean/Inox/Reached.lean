@@ -218,6 +218,28 @@ def Paths.lamEq (p : Paths) (D : List Data) (Γ : List (Id × Ty)) (J : List (Sm
     | .imp g (.imp h ψ) => decide (__smtx_typeof h = .Bool) && p.lamEq0 D Γ J Ls (.imp g ψ)
     | _ => false
 
+/-- `φ` is `(=> g (= c rhs))`, an instance of an equation of `Lc` of the applications of a lambda
+at the call `c` of the dispatcher to the constant of the lambda, the first parameter of the
+equation, which evaluation goes through under the literals that `g` makes known. -/
+def Paths.lamClos0 (p : Paths) (J : List (SmtTerm × SmtTerm)) (Lc : List Equation) :
+    SmtTerm → Bool
+  | .imp g (.eq lhs rhs) =>
+    decide (__smtx_typeof g = .Bool) && reachedBy p.eqs p.base J (p.under g) lhs &&
+      Lc.any fun e => eqInstB e (.eq lhs rhs) (smtArgs lhs) &&
+        decide (smtHead (lhsOf e) = smtHead lhs) &&
+        match e.params, smtArgs lhs with
+        | (l, T) :: _, u :: _ => decide (u = .UConst l T)
+        | _, _ => false
+  | _ => false
+
+/-- `Paths.lamClos0`, or the same instance that also only holds unless the application fails:
+`(=> g (=> h (= c rhs)))`. -/
+def Paths.lamClos (p : Paths) (J : List (SmtTerm × SmtTerm)) (Lc : List Equation)
+    (φ : SmtTerm) : Bool :=
+  p.lamClos0 J Lc φ || match φ with
+    | .imp g (.imp h ψ) => decide (__smtx_typeof h = .Bool) && p.lamClos0 J Lc (.imp g ψ)
+    | _ => false
+
 /-- The guard and the call of a guarded equality. -/
 def candOf : SmtTerm → Option (SmtTerm × SmtTerm)
   | .imp g (.eq lhs _) => some (g, lhs)
@@ -1008,7 +1030,7 @@ the defining equations, or it is, as it is or as the clause of an instance of a 
 instance of a defining equation whose guard guards its call, or an assumption of a call whose
 guard holds, or one of the query, in the program with the refinements `R`. -/
 def reachedCovered0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
-    (typed : Bool) (Ra : List AppRef) (Ls : List Equation := []) : Term → Bool :=
+    (typed : Bool) (Ra : List AppRef) (Ls : List Equation := []) (Lc : List Equation := []) : Term → Bool :=
   let J := guardedCalls r
   let p := pathsOf r
   let D := dataOf r
@@ -1017,7 +1039,7 @@ def reachedCovered0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
   let qs := queryOf r.tuples (appIds r) r.query
   let ok := fun φ => guardedEq r.equations J φ || p.assumed D S J φ ||
     p.assumedQuery D S Γ qs R.isEmpty φ || p.refined D S J Rr φ || p.refinedA D S Γ J Ra φ ||
-    p.lamEq D Γ J Ls φ || R.isEmpty && p.bodyInst D S J φ
+    p.lamEq D Γ J Ls φ || R.isEmpty && p.bodyInst D S J φ || p.lamClos J Lc φ
   let sub := (substituted r).filter fun q => ok q.2
   let inst := Std.HashSet.ofList (sub.map Prod.fst)
   let Qs := r.query.flatMap Inox.Instantiate.foralls
@@ -1232,8 +1254,8 @@ and the facts and the instances of the counterexamples (`cxInst`) that `reachedC
 accepts, or, for an implication, from them with the definitions that its premise guards in place
 (`guardedSubst`). -/
 def reachedCoveredT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
-    (typed : Bool) (Ra : List AppRef) (Ls : List Equation := []) : Term → Bool :=
-  let covered := reachedCovered0T r R Rr typed Ra Ls
+    (typed : Bool) (Ra : List AppRef) (Ls : List Equation := []) (Lc : List Equation := []) : Term → Bool :=
+  let covered := reachedCovered0T r R Rr typed Ra Ls Lc
   let C := (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter covered).map __eo_to_smt ++
     guardedTrue r ++ exhaustClauses (dataOf r) ((r.base ++ r.facts).map __eo_to_smt) ++
     lamClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ls ++
@@ -1267,9 +1289,9 @@ def apart (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (r : TermSteps) 
 covered where the calls that evaluation goes through have values, in the program with the
 refinements `R`, where the results of the free functions have the refinements `Rr`. -/
 def reachedCheckU (r : TermSteps) (R : List Refinement) (Rr : List ResultRef) (typed : Bool)
-    (Ra : List AppRef) (Ls : List Equation := []) : Bool :=
+    (Ra : List AppRef) (Ls : List Equation := []) (Lc : List Equation := []) : Bool :=
   apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r &&
-    r.facts.all (reachedCoveredT r R Rr typed Ra Ls)
+    r.facts.all (reachedCoveredT r R Rr typed Ra Ls Lc)
 
 /-! ### The check, computed once
 
@@ -1301,7 +1323,7 @@ def Cover0.covers (c : Cover0) (t : Term) : Bool :=
 
 /-- What `reachedCovered0T r R Rr typed Ra Ls` reads from the certificate. -/
 def cover0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
-    (typed : Bool) (Ra : List AppRef) (Ls : List Equation := []) : Cover0 :=
+    (typed : Bool) (Ra : List AppRef) (Ls : List Equation := []) (Lc : List Equation := []) : Cover0 :=
   let J := guardedCalls r
   let p := pathsOf r
   let D := dataOf r
@@ -1310,7 +1332,7 @@ def cover0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
   let qs := queryOf r.tuples (appIds r) r.query
   let ok := fun φ => guardedEq r.equations J φ || p.assumed D S J φ ||
     p.assumedQuery D S Γ qs R.isEmpty φ || p.refined D S J Rr φ || p.refinedA D S Γ J Ra φ ||
-    p.lamEq D Γ J Ls φ || R.isEmpty && p.bodyInst D S J φ
+    p.lamEq D Γ J Ls φ || R.isEmpty && p.bodyInst D S J φ || p.lamClos J Lc φ
   let sub := (substituted r).filter fun q => ok q.2
   let Qs := r.query.flatMap Inox.Instantiate.foralls
   { r0 := { r with equations := [] }
@@ -1322,8 +1344,8 @@ def cover0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
       decide (__eo_to_smt q.2.2 = q.2.1) && p.instQuery D S Γ qs Qs R typed q.2.2).map (·.1)) }
 
 theorem reachedCovered0T_eq_cover (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
-    (typed : Bool) (Ra : List AppRef) (Ls : List Equation) :
-    reachedCovered0T r R Rr typed Ra Ls = (cover0T r R Rr typed Ra Ls).covers := rfl
+    (typed : Bool) (Ra : List AppRef) (Ls Lc : List Equation) :
+    reachedCovered0T r R Rr typed Ra Ls Lc = (cover0T r R Rr typed Ra Ls Lc).covers := rfl
 
 /-- `guardedSubst`, given what the entailment computes from the clauses alone. -/
 def guardedSubstC (fresh : List Step) (e : EntailCache) : Term → Bool
@@ -1363,8 +1385,8 @@ def CoverT.covers (c : CoverT) (t : Term) : Bool :=
 
 /-- What `reachedCoveredT r R Rr typed Ra Ls` reads from the certificate. -/
 def coverT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
-    (typed : Bool) (Ra : List AppRef) (Ls : List Equation := []) : CoverT :=
-  let c0 := cover0T r R Rr typed Ra Ls
+    (typed : Bool) (Ra : List AppRef) (Ls : List Equation := []) (Lc : List Equation := []) : CoverT :=
+  let c0 := cover0T r R Rr typed Ra Ls Lc
   { c0
     e := entailCache []
       ((extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter c0.covers).map __eo_to_smt ++
@@ -1378,22 +1400,22 @@ def coverT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     refs := refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra }
 
 theorem reachedCoveredT_eq_cover (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
-    (typed : Bool) (Ra : List AppRef) (Ls : List Equation) :
-    reachedCoveredT r R Rr typed Ra Ls = (coverT r R Rr typed Ra Ls).covers := by
+    (typed : Bool) (Ra : List AppRef) (Ls Lc : List Equation) :
+    reachedCoveredT r R Rr typed Ra Ls Lc = (coverT r R Rr typed Ra Ls Lc).covers := by
   funext t
   simp only [CoverT.covers, coverT, entailCache_entailedBy, guardedSubstC_eq]
   rfl
 
 /-- `reachedCheckU`, reading the certificate once. -/
 def reachedCheckUOnce (r : TermSteps) (R : List Refinement) (Rr : List ResultRef) (typed : Bool)
-    (Ra : List AppRef) (Ls : List Equation := []) : Bool :=
+    (Ra : List AppRef) (Ls : List Equation := []) (Lc : List Equation := []) : Bool :=
   apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r &&
-    (let c := coverT r R Rr typed Ra Ls
+    (let c := coverT r R Rr typed Ra Ls Lc
      r.facts.all fun t => c.covers t)
 
 omit [FunTyping] in
 @[csimp] theorem reachedCheckU_eq_once : @reachedCheckU = @reachedCheckUOnce := by
-  funext r R Rr typed Ra Ls
+  funext r R Rr typed Ra Ls Lc
   simp only [reachedCheckU, reachedCheckUOnce, reachedCoveredT_eq_cover]
 
 /-- `reachedCheckU` where the variables of the query may not be of their types. -/
@@ -2181,6 +2203,199 @@ theorem lamEq0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : P
   · simp at h
 
 
+/-- The parameters of the lambda of the variables `xs`. -/
+def lamParams (xs : List (Id × Ty)) : List Param := xs.map fun p => .Param p.1 p.2
+
+theorem param_ids_lamParams : ∀ xs : List (Id × Ty), param_ids (lamParams xs) = xs.map Prod.fst
+  | [] => rfl
+  | (x, T) :: xs => by
+    simp only [lamParams, List.map_cons, param_ids]
+    exact congrArg _ (param_ids_lamParams xs)
+
+theorem bindValues_triples : ∀ (ks : List (native_String × SmtType)) (ws : List SmtValue),
+    bindValues ks ws = triples ks ws
+  | [], _ => by simp [bindValues, triples]
+  | (_, _) :: _, [] => by simp [bindValues, triples]
+  | (s, T) :: ks, w :: ws => by
+    have := bindValues_triples ks ws
+    simp only [bindValues] at this
+    simp [bindValues, triples, this]
+
+/-- The equation `e` of the applications of a lambda is that of the closure of its body: its
+first parameter is a variable `c` of the query, of the type of the function values that a
+dispatcher `s` of `S` applies, the others are the parameters `xs` of the lambda, its body is typed
+with them and the variables of the query, the equation is that of the dispatcher at `c` and `xs`
+with the translation of the body, and the value of `c` in `env` is the same value of Logos as the
+closure of the body in `env`, which is of the type of `c`. -/
+def LamClos (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (env : Env) (e : Equation) :
+    Prop :=
+  ∃ c C xs s, (sigOf e).params = (c, C) :: xs ∧ Γ.lookup c = some C ∧
+    s ∈ S ∧ s.app = true ∧ s.name = (sigOf e).name ∧
+    s.params.map Prod.snd = (sigOf e).params.map Prod.snd ∧ s.ret = (sigOf e).ret ∧
+    ((sigOf e).params.map Prod.fst).Nodup ∧
+    (∀ p ∈ (sigOf e).params, ∀ s' ∈ S, p.1 ≠ s'.name) ∧
+    HasTy D S (xs ++ Γ) (bodyOf e) (sigOf e).ret ∧
+    e.params = ptys D (sigOf e).params ∧
+    __eo_to_smt e.term = .eq
+      (spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)
+        ((ptys D (sigOf e).params).map fun q => .UConst q.1 q.2))
+      (tr D S (xs ++ Γ) (bodyOf e)) ∧
+    ∃ cv, lookup_var (env_vars env) c = .Ok cv ∧
+      HasV D (.ClosureV (lamParams xs) (bodyOf e) env) C ∧
+      trV D cv = trV D (.ClosureV (lamParams xs) (bodyOf e) env)
+
+set_option maxHeartbeats 1000000 in
+/-- An instance of the equation of a lambda that is the closure of its body, at an application
+that evaluation goes through, holds: the application is one of a value that is the same value of
+Logos as the closure, so the closure has a result at the arguments, the value of its body, which
+is the same value of Logos. -/
+theorem lamClos0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {Lc : List Equation}
+    {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
+    (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
+    (hL : ∀ e ∈ Lc, LamClos D S Γ env e) {φ : SmtTerm}
+    (h : p.lamClos0 J Lc φ = true) : __smtx_model_eval M φ = SmtValue.Boolean true := by
+  unfold Paths.lamClos0 at h
+  split at h
+  · next g lhs rhs =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at h
+    obtain ⟨⟨hg, hreach⟩, e, he, ⟨hinst, hhead⟩, hfirst⟩ := h
+    obtain ⟨c, C, xs, s0, hps, hΓc, hs0, happ, hs0n, hs0p, hs0r, hpnd, hfr, hbty, hpe, hterm,
+      cv, hcv, hclo, hcveq⟩ := hL e he
+    simp only [eqInstB, Bool.and_eq_true, decide_eq_true_eq] at hinst
+    obtain ⟨⟨hparams, hb⟩, hsubst⟩ := hinst
+    obtain ⟨hσ, _⟩ := params_of_paramsB hty hM.wf hparams
+    have hs' : __smtx_model_eval M (.eq lhs rhs) = __smtx_model_eval
+        (setConsts M (bindValues e.params ((smtArgs lhs).map (__smtx_model_eval M))))
+        (__eo_to_smt e.term) := by
+      rw [← hsubst, eval_subst hσ M _ hb, bindingValues_bindParams]
+    show __smtx_model_eval_imp (__smtx_model_eval M g) (__smtx_model_eval M (.eq lhs rhs)) = _
+    obtain ⟨bg, hbg⟩ := eval_bool hty hM.wf hg
+    cases bg
+    · rw [hbg, hs', hterm, eval_eq_term]
+      obtain ⟨b, hb'⟩ := eval_eq_bool (__smtx_model_eval _ _) (__smtx_model_eval _ _)
+      rw [hb']
+      cases b <;> rfl
+    rw [hbg]
+    have hK := kSound_under hty hM.wf
+      (kSound_append (kSound_closeK hM.close (p.defs.length + p.ones.length) (lits_sound g true hbg)) hM.known)
+    obtain ⟨s', hs'S, us, vs, hl, hus, hvs, n, v, hcall⟩ :=
+      called_of_reachedBy hO hty hS hP hE hM hJ hK hreach
+    subst hl
+    simp only [lhsOf, hterm, smtHead_spine, smtHead] at hhead
+    have hss : s0 = s' :=
+      sig_eq_of_name hS.nodup hs0 hs'S (hs0n.trans (nm_inj (uconst_inj hhead)))
+    subst hss
+    have hvs0 := hvs
+    replace hvs : List.Forall₂ (HasV D) vs ((sigOf e).params.map Prod.snd) := hs0p ▸ hvs
+    have hhd : SmtTerm.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty =
+        .UConst (nm s0.name) (s0.toDef D).ty := by
+      rw [hs0n, toDef_ty_eq hs0p.symm hs0r.symm]
+    -- the call is an application of its first argument
+    rcases sres_cases hP hs0 hcall with ⟨hf, -⟩ | ⟨hA, w, ws, rfl, hca⟩
+    · rw [happ] at hf; cases hf
+    rw [hs', hterm, eval_eq_term]
+    simp only [smtArgs_spine, smtArgs, List.nil_append] at hfirst hs' ⊢
+    rw [hus, hpe]
+    obtain ⟨hwf', hcallsT, -⟩ := bound_model' (G := G) (O := O) (P := P) hS hfr hM.wf hvs
+    have hnd : ((ptys D (sigOf e).params).map Prod.fst).Nodup := by
+      have : (ptys D (sigOf e).params).map Prod.fst = ((sigOf e).params.map Prod.fst).map nm := by
+        simp [ptys, List.map_map, Function.comp_def]
+      rw [this]
+      exact hpnd.map (fun _ _ h => nm_inj h)
+    have hlen : ((w :: ws).map (trV D)).length = (ptys D (sigOf e).params).length := by
+      simpa [ptys] using hvs.length_eq
+    have hlc := eval_consts M (ptys D (sigOf e).params) ((w :: ws).map (trV D)) [] hnd hlen
+      (by simp)
+    rw [List.nil_append] at hlc
+    rw [eval_spine _ _ _ rfl, hlc, hhd,
+      (hcallsT n (hM.calls n)).2 _ hs0 happ w ws v hvs0 hca]
+    -- the first argument is the same value of Logos as the closure
+    rw [hpe, hps] at hfirst
+    cases us with
+    | nil => simp at hus
+    | cons u us =>
+    simp only [ptys, List.map_cons, decide_eq_true_eq] at hfirst
+    simp only [List.map_cons, List.cons.injEq] at hus
+    have hwc : trV D w = trV D cv := by
+      rw [← hus.1, hfirst]
+      exact hM.vars c C hΓc cv hcv
+    rw [hps] at hvs
+    simp only [List.map_cons] at hvs
+    cases hvs with
+    | cons hwC hws =>
+    obtain ⟨v0, hv0, hvv⟩ := hA.2.2.2.2 n w ws v (.ClosureV (lamParams xs) (bodyOf e) env) ws
+      hvs0 (hs0p ▸ hps ▸ List.Forall₂.cons hclo hws)
+      (by show trV D w :: ws.map (trV D) = _ :: ws.map (trV D); rw [hwc.trans hcveq]) hca
+    cases env with
+    | Env tys vars =>
+    rw [fapply] at hv0
+    split at hv0
+    · cases hv0
+    rw [param_ids_lamParams] at hv0
+    split at hv0
+    case h_2 => cases hv0
+    case h_3 => cases hv0
+    next bs hbs =>
+    have hxs : List.Forall₂ (fun u p => HasV D u p.2) ws xs :=
+      List.forall₂_map_right_iff.mp hws
+    have hEb := envTy_bounds hE hxs hbs
+    rw [hps] at hpnd
+    simp only [List.map_cons, List.nodup_cons] at hpnd
+    have hV1 : VarsOk D (xs ++ Γ) (.Env tys (append_env bs vars))
+        (setConsts M (bindValues (ptys D (sigOf e).params) ((w :: ws).map (trV D)))) := by
+      intro y U hy u' hu'
+      simp only [env_vars] at hu'
+      simp only [__smtx_model_eval]
+      rw [lookup_setConsts, hps]
+      simp only [ptys, List.map_cons, bindValues, List.zipWith_cons_cons, bindingOf,
+        List.find?_cons]
+      rcases bound_cases hxs y with ⟨T, u'', h1, _, h3⟩ | ⟨h1, h2⟩
+      · rw [lookup_append_some h1] at hy
+        cases hy
+        rw [lookup_bind_found vars hbs h3] at hu'
+        cases hu'
+        have hyc : (nm c == nm y) = false := by
+          simp only [beq_eq_false_iff_ne, ne_eq]
+          intro hcy
+          have := nm_inj hcy
+          subst this
+          exact hpnd.1 (List.mem_map.mpr
+            ⟨(c, U), (List.of_mem_zip (List.mem_of_find?_eq_some h3)).1, rfl⟩)
+        simp only [hyc, Bool.false_and]
+        have := bindingOf_bounds_found (D := D) (f := trV D) hpnd.2 h3
+        rw [← bindValues_triples] at this
+        simp only [ptys, bindValues, bindingOf] at this
+        rw [this]
+      · rw [lookup_append_none h1] at hy
+        rw [lookup_bind_not vars hbs h2] at hu'
+        by_cases hyc : y = c
+        · subst hyc
+          rw [hΓc] at hy
+          cases hy
+          simp only [env_vars] at hcv
+          rw [hcv] at hu'
+          cases hu'
+          simp only [beq_self_eq_true, Bool.and_self]
+          exact hwc
+        · have hne : (nm c == nm y) = false := by
+            simp only [beq_eq_false_iff_ne, ne_eq]
+            exact fun h => hyc (nm_inj h).symm
+          simp only [hne, Bool.false_and]
+          have hnone := bindingOf_bounds_none (D := D) (ps := xs) (ws := ws.map (trV D))
+            (a := nm y) (trT D U) (fun h => h2 (by
+              obtain ⟨q, hq, he⟩ := List.mem_map.mp h
+              exact List.mem_map.mpr ⟨q, hq, nm_inj he⟩))
+          rw [← bindValues_triples] at hnone
+          simp only [ptys, bindValues, bindingOf] at hnone
+          rw [hnone]
+          have := hM.vars y U hy u' hu'
+          simpa only [__smtx_model_eval] using this
+    obtain ⟨hvT, hvM⟩ := ev hO hty hS hP.2 (call_ty' hO hty hS hP (n - 1)) hbty _ _ hEb hv0
+    rw [hvM _ hwf' (hcallsT (n - 1) (hM.calls (n - 1))) hV1, hvv, eval_eq_self hS.data hvT]
+    rfl
+  · simp at h
+
 /-- `(=> g ψ)` gives `(=> g (=> h ψ))` for a Boolean `h`, where `ψ` is an equation. -/
 theorem eval_imp_guard (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {g h x y : SmtTerm}
     (hg : __smtx_typeof g = .Bool) (hh : __smtx_typeof h = .Bool)
@@ -2222,6 +2437,30 @@ theorem lamEq_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pr
         exact eval_imp_guard hty hM.wf h.2.1.1 h.1 h0
       · simp at h
     · simp at h
+
+/-- `lamClos0_sound`, also for the instances that only hold unless the application fails. -/
+theorem lamClos_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {Lc : List Equation}
+    {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
+    (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
+    (hL : ∀ e ∈ Lc, LamClos D S Γ env e) {φ : SmtTerm}
+    (h : p.lamClos J Lc φ = true) : __smtx_model_eval M φ = SmtValue.Boolean true := by
+  unfold Paths.lamClos at h
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · exact lamClos0_sound hO hty hS hP hE hM hJ hL h
+  · split at h
+    · next g k ψ =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      have h0 := lamClos0_sound hO hty hS hP hE hM hJ hL h.2
+      unfold Paths.lamClos0 at h
+      split at h
+      · next g' lhs rhs heq =>
+        cases heq
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        exact eval_imp_guard hty hM.wf h.2.1.1 h.1 h0
+      · simp at h
+    · simp at h
+
 /-- The values of the applications of a function of failures to a lambda: where they are, they
 say whether the body of the equation of the lambda gets no value: it gets none where they are
 true, and one where they are false at arguments of the types of its parameters. -/
@@ -3997,7 +4236,8 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
       lookup_var (env_vars env) x = .Ok w ∧ O.has_type P env w A = true)
     (hRa : RaOk G O P D S env Ra)
     (hL : ∀ e ∈ Ls, LamBody G O P D S Γ env e)
-    (h : reachedCovered0T r R Rr typed Ra Ls t = true) {assums : List Term}
+    {Lc : List Equation} (hLc : ∀ e ∈ Lc, LamClos D S Γ env e)
+    (h : reachedCovered0T r R Rr typed Ra Ls Lc t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (fun M => Agrees G O P D S Γ env M ∧ ∀ st ∈ r.fresh, st.Only M) assums t := by
   subst hDr
@@ -4014,9 +4254,14 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
       (pathsOf r).refined (dataOf r) (sigsR r) (guardedCalls r) Rr φ ||
       (pathsOf r).refinedA (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (guardedCalls r) Ra φ ||
       (pathsOf r).lamEq (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (guardedCalls r) Ls φ ||
-      R.isEmpty && (pathsOf r).bodyInst (dataOf r) (sigsR r) (guardedCalls r) φ)
+      R.isEmpty && (pathsOf r).bodyInst (dataOf r) (sigsR r) (guardedCalls r) φ ||
+      (pathsOf r).lamClos (guardedCalls r) Lc φ)
         = true → __smtx_model_eval M φ = SmtValue.Boolean true := by
     intro φ hφ
+    rcases Bool.or_eq_true_iff.mp hφ with hφ | hφ
+    swap
+    · subst hΓr hSr
+      exact lamClos_sound hO hty hS hP hEnv hM hJ hLc hφ
     rcases Bool.or_eq_true_iff.mp hφ with hφ | hφ
     swap
     · simp only [Bool.and_eq_true, List.isEmpty_iff] at hφ
@@ -4344,19 +4589,20 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hL : ∀ e ∈ Ls, LamBody G O P D S Γ env e)
     (hF : Ls ≠ [] → FailOk G O P D S Γ env Ls (failFnsOf r D S Γ))
     (hW : Ls ≠ [] → WitOk G O P D env (witsOf r D S Γ))
-    (h : reachedCoveredT r R Rr typed Ra Ls t = true) {assums : List Term}
+    {Lc : List Equation} (hLc : ∀ e ∈ Lc, LamClos D S Γ env e)
+    (h : reachedCoveredT r R Rr typed Ra Ls Lc t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (fun M => Agrees G O P D S Γ env M ∧ ∀ st ∈ r.fresh, st.Only M) assums t := by
   intro M hG hsat
   simp only [reachedCoveredT, Bool.or_eq_true] at h
   rcases h with h | h
-  · exact holds_reachedCovered0 hO hty hS hP hNA hpw hEnv hbase hDr hSr hE hΓr hqs hRr hTy hRa hL h
+  · exact holds_reachedCovered0 hO hty hS hP hNA hpw hEnv hbase hDr hSr hE hΓr hqs hRr hTy hRa hL hLc h
       hsub M hG hsat
   · have hC : ∀ c ∈ (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter
-        (reachedCovered0T r R Rr typed Ra Ls)).map __eo_to_smt ++ guardedTrue r ++
+        (reachedCovered0T r R Rr typed Ra Ls Lc)).map __eo_to_smt ++ guardedTrue r ++
         exhaustClauses (dataOf r) ((r.base ++ r.facts).map __eo_to_smt) ++
         lamClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ls ++
-        (substClauses r (reachedCovered0T r R Rr typed Ra Ls) ++
+        (substClauses r (reachedCovered0T r R Rr typed Ra Ls Lc) ++
           refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra),
         __smtx_model_eval M c = SmtValue.Boolean true := by
       intro c hc
@@ -4370,7 +4616,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
           rcases hq' with hq' | hq'
           · exact hsat.2 _ (hsub hq')
           · exact holds_reachedCovered0 hO hty hS hP hNA hpw hEnv hbase hDr hSr hE hΓr hqs hRr hTy
-              hRa hL hq' hsub M hG hsat
+              hRa hL hLc hq' hsub M hG hsat
         · unfold refClauses at hc
           split at hc
           · cases hc
@@ -4393,7 +4639,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         rcases List.mem_append.mp hu with hu | hu
         · exact hsat.2 u (hsub hu)
         · exact holds_reachedCovered0 hO hty hS hP hNA hpw hEnv hbase hDr hSr hE hΓr hqs hRr hTy
-            hRa hL (List.of_mem_filter hu) hsub M hG hsat
+            hRa hL hLc (List.of_mem_filter hu) hsub M hG hsat
       · obtain ⟨st, hst, hc⟩ := List.mem_filterMap.mp hc
         cases st <;> simp only [reduceCtorEq] at hc
         case enables a bs =>
@@ -4514,6 +4760,106 @@ theorem trustedFacts_of_all {G : Graph} {O : Oracle} {P : Program} {D : List Dat
     (h : r.facts.all covered = true) : TrustedFacts G O P D S Γ r covered :=
   fun _ => factsHoldExcept_of_all h
 
+/-- `no_solution_of_reachedTrAt`, also with the equations `Lc` of the applications of lambdas
+that are the closures of their bodies at the values of the solution (`LamClos`), whose instances
+at the applications that evaluation goes through the check then takes (`Paths.lamClos`). -/
+theorem no_solution_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+    (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool} {Ra : List AppRef}
+    {Ls Lc : List Equation}
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
+    (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
+    {extra : List FunDef}
+    (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
+    (hU : FreeOk G O (programWithR (dataOf r) Rf r.equations extra) (dataOf r) (sigsR r)
+      (freeSigs r))
+    (hRr : RrOk G O (programWithR (dataOf r) Rf r.equations extra) (dataOf r) (sigsR r)
+      Rr)
+    (hNA : (Rr ≠ [] ∨ Ra ≠ [] ∨ Ls ≠ []) → NoApp (sigsR r)) :
+    ∀ vs, (typed = true → List.Forall₂ (fun v T => O.has_type
+        (programWithR (dataOf r) Rf r.equations extra) (Env.Env [] []) v T = true) vs
+        ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd)) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+        RaOk G O (programWithR (dataOf r) Rf r.equations extra) (dataOf r) (sigsR r)
+          (Env.Env [] bs) Ra) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+        ∀ e ∈ Ls, LamBody G O (programWithR (dataOf r) Rf r.equations extra) (dataOf r)
+          (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) e) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs → Ls ≠ [] →
+        FailOk G O (programWithR (dataOf r) Rf r.equations extra) (dataOf r) (sigsR r)
+          (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) Ls
+          (failFnsOf r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs → Ls ≠ [] →
+        WitOk G O (programWithR (dataOf r) Rf r.equations extra) (dataOf r) (Env.Env [] bs)
+          (witsOf r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+        ∀ e ∈ Lc, LamClos (dataOf r) (sigsR r)
+          (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) e) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+        FactsHoldExcept (fun M => Agrees G O (programWithR (dataOf r) Rf r.equations extra)
+          (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M ∧
+          ∀ st ∈ r.fresh, st.Only M) (reachedCoveredT r Rf Rr typed Ra Ls Lc)
+          (extend r.base r.fresh) r.facts) →
+      ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra)
+        (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs := by
+  simp only [sourceCheck, Bool.and_eq_true] at hsrc
+  obtain ⟨⟨⟨⟨hD', hS'⟩, hE'⟩, hΓ'⟩, hB'⟩ := hsrc
+  have hF := foData_of_check hD'
+  have hD := dataOk_of_check hD'
+  have hS := sigOk_of_check hD hF hS'
+  have hP := progTy_of_checkR (O := O) Rf hD hF hS' hE' hG hU
+  have hE : ∀ e ∈ r.equations, EqBody G (programWithR (dataOf r) Rf r.equations extra)
+      (dataOf r) (sigsR r) e :=
+    fun e he => eqBody_of_checkR Rf (U := freeSigs r) hD hF hS' he (List.all_eq_true.mp hE' e he)
+      (hG e he)
+  have hΓ := varsFresh_of_check hF hΓ'
+  have hB := baseFor_of_check hD hF hB'
+  intro vs htv hRa hLs hFs hWs hLcs htrustF ⟨hvs, bs, hbs, hsol⟩
+  have hTy : typed = true → ∀ x A, simpleTy A = true →
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some A → ∃ w,
+      lookup_var (env_vars (Env.Env [] bs)) x = .Ok w ∧
+        O.has_type (programWithR (dataOf r) Rf r.equations extra) (Env.Env [] bs) w A = true := by
+    intro ht x A hA hx
+    obtain ⟨w, hw, hwt⟩ := bind_lookup_with _ vs bs hbs (htv ht) x A hx
+    exact ⟨w, hw, (has_type_vars hO bs [] w hA).trans hwt⟩
+  obtain ⟨cd⟩ := Codes.nonempty
+  obtain ⟨M0, hM0⟩ := Smtm.model_wf_nonvacuous
+  have hEnv : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) := by
+    intro x T hx w hw'
+    obtain ⟨u, hu, huT⟩ := bind_lookup _ vs bs hbs hvs x T hx
+    rw [lookup_var_det hw' hu]; exact huT
+  have hbase : ∀ t ∈ r.base, ∃ q, HasTy (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q
+      .BooleanType ∧ __eo_to_smt t = tr (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q ∧
+      ∃ n v, feval G O (programWithR (dataOf r) Rf r.equations extra) n
+        (Env.Env [] bs) q = .Ok v := by
+    intro t ht
+    obtain ⟨q, hq, h⟩ := hB t ht
+    obtain ⟨n, hn⟩ := hsol q hq
+    rcases h with ⟨q', hqq, htr⟩ | ⟨p, hp, hpt, htr⟩
+    · exact ⟨q', hasTy_of_q hqq, htr.trans (tr_of_q hqq), n, _, eval_of_q hqq _ _ hn⟩
+    · exact ⟨p, hpt, htr, n, _, cond_eval q hn p hp⟩
+  refine no_good_model_of_accept_only sound hty
+    (Agrees G O (programWithR (dataOf r) Rf r.equations extra) (dataOf r)
+      (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)) hAccept hr hcheck htrust
+    (keeps_of_apart hapart)
+    (factsHold_of_except_sub
+      (fun _ h _ hsub => holds_reachedCovered hO hty hS hP hNA rfl hEnv hbase rfl rfl hE rfl
+        (fun q hq => ⟨query_ty_of_check hD hF hB' q hq, (hsol q hq).imp fun _ hn => ⟨_, hn⟩⟩) hRr hTy
+        (hRa bs hbs) (hLs bs hbs) (hFs bs hbs) (hWs bs hbs) (hLcs bs hbs) h hsub)
+      (fun _ h => h)
+      (htrustF bs hbs)) _
+    ⟨fun m => callsOk_star hO hty hS hP cd hM0 (wf_varsModel hS.data hM0 hvs) rfl m,
+      varsOk_star hΓ M0 cd hbs []⟩
+    (satisfies_star hO hty hS hP hΓ hM0 cd hvs hbs [] ?_)
+  intro t ht
+  obtain ⟨q, hq, h⟩ := hB t ht
+  obtain ⟨n, hn⟩ := hsol q hq
+  rcases h with ⟨q', hqq, htr⟩ | ⟨p, hp, hpt, htr⟩
+  · exact ⟨q', hasTy_of_q hqq, htr.trans (tr_of_q hqq), n, eval_of_q hqq _ _ hn⟩
+  · exact ⟨p, hpt, htr, n, cond_eval q hn p hp⟩
+
 /-- `no_solution_of_reachedA`, where the facts that the check doesn't cover are trusted at the
 values of a solution. The query of an accepted certificate has no solution in the program of the
 certificate, when
@@ -4561,62 +4907,10 @@ theorem no_solution_of_reachedTrAt {G : Graph} {O : Oracle} (sound : LogosSound)
           ∀ st ∈ r.fresh, st.Only M) (reachedCoveredT r Rf Rr typed Ra Ls)
           (extend r.base r.fresh) r.facts) →
       ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra)
-        (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs := by
-  simp only [sourceCheck, Bool.and_eq_true] at hsrc
-  obtain ⟨⟨⟨⟨hD', hS'⟩, hE'⟩, hΓ'⟩, hB'⟩ := hsrc
-  have hF := foData_of_check hD'
-  have hD := dataOk_of_check hD'
-  have hS := sigOk_of_check hD hF hS'
-  have hP := progTy_of_checkR (O := O) Rf hD hF hS' hE' hG hU
-  have hE : ∀ e ∈ r.equations, EqBody G (programWithR (dataOf r) Rf r.equations extra)
-      (dataOf r) (sigsR r) e :=
-    fun e he => eqBody_of_checkR Rf (U := freeSigs r) hD hF hS' he (List.all_eq_true.mp hE' e he)
-      (hG e he)
-  have hΓ := varsFresh_of_check hF hΓ'
-  have hB := baseFor_of_check hD hF hB'
-  intro vs htv hRa hLs hFs hWs htrustF ⟨hvs, bs, hbs, hsol⟩
-  have hTy : typed = true → ∀ x A, simpleTy A = true →
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some A → ∃ w,
-      lookup_var (env_vars (Env.Env [] bs)) x = .Ok w ∧
-        O.has_type (programWithR (dataOf r) Rf r.equations extra) (Env.Env [] bs) w A = true := by
-    intro ht x A hA hx
-    obtain ⟨w, hw, hwt⟩ := bind_lookup_with _ vs bs hbs (htv ht) x A hx
-    exact ⟨w, hw, (has_type_vars hO bs [] w hA).trans hwt⟩
-  obtain ⟨cd⟩ := Codes.nonempty
-  obtain ⟨M0, hM0⟩ := Smtm.model_wf_nonvacuous
-  have hEnv : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) := by
-    intro x T hx w hw'
-    obtain ⟨u, hu, huT⟩ := bind_lookup _ vs bs hbs hvs x T hx
-    rw [lookup_var_det hw' hu]; exact huT
-  have hbase : ∀ t ∈ r.base, ∃ q, HasTy (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q
-      .BooleanType ∧ __eo_to_smt t = tr (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q ∧
-      ∃ n v, feval G O (programWithR (dataOf r) Rf r.equations extra) n
-        (Env.Env [] bs) q = .Ok v := by
-    intro t ht
-    obtain ⟨q, hq, h⟩ := hB t ht
-    obtain ⟨n, hn⟩ := hsol q hq
-    rcases h with ⟨q', hqq, htr⟩ | ⟨p, hp, hpt, htr⟩
-    · exact ⟨q', hasTy_of_q hqq, htr.trans (tr_of_q hqq), n, _, eval_of_q hqq _ _ hn⟩
-    · exact ⟨p, hpt, htr, n, _, cond_eval q hn p hp⟩
-  refine no_good_model_of_accept_only sound hty
-    (Agrees G O (programWithR (dataOf r) Rf r.equations extra) (dataOf r)
-      (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)) hAccept hr hcheck htrust
-    (keeps_of_apart hapart)
-    (factsHold_of_except_sub
-      (fun _ h _ hsub => holds_reachedCovered hO hty hS hP hNA rfl hEnv hbase rfl rfl hE rfl
-        (fun q hq => ⟨query_ty_of_check hD hF hB' q hq, (hsol q hq).imp fun _ hn => ⟨_, hn⟩⟩) hRr hTy
-        (hRa bs hbs) (hLs bs hbs) (hFs bs hbs) (hWs bs hbs) h hsub)
-      (fun _ h => h)
-      (htrustF bs hbs)) _
-    ⟨fun m => callsOk_star hO hty hS hP cd hM0 (wf_varsModel hS.data hM0 hvs) rfl m,
-      varsOk_star hΓ M0 cd hbs []⟩
-    (satisfies_star hO hty hS hP hΓ hM0 cd hvs hbs [] ?_)
-  intro t ht
-  obtain ⟨q, hq, h⟩ := hB t ht
-  obtain ⟨n, hn⟩ := hsol q hq
-  rcases h with ⟨q', hqq, htr⟩ | ⟨p, hp, hpt, htr⟩
-  · exact ⟨q', hasTy_of_q hqq, htr.trans (tr_of_q hqq), n, eval_of_q hqq _ _ hn⟩
-  · exact ⟨p, hpt, htr, n, cond_eval q hn p hp⟩
+        (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
+  fun vs htv hRa hLs hFs hWs htrustF =>
+    no_solution_of_reachedTrAtL (Lc := []) sound hO hty hAccept hr hcheck htrust hsrc hapart hG hU
+      hRr hNA vs htv hRa hLs hFs hWs (fun _ _ _ h => by cases h) htrustF
 
 /-- The base clauses are true in the models that agree with a solution of the query. -/
 theorem base_true_of_solution {G : Graph} {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
@@ -4741,6 +5035,156 @@ theorem no_solution_of_reachedA {G : Graph} {O : Oracle} (sound : LogosSound) (h
   simp only [reachedCheckU, Bool.and_eq_true] at hreached
   exact no_solution_of_reachedTr sound hO hty hAccept hr hcheck htrust hsrc hreached.1 hG hU
     hRr hNA (trustedFacts_of_all hreached.2)
+/-- `A` and `B` are the same type of the fragment. -/
+def tyEqB (D : List Data) (A B : Ty) : Bool :=
+  match kind D A, kind D B with
+  | some a, some b => decide (a = b)
+  | _, _ => false
+
+theorem tyEqB_eq {A B : Ty} (h : tyEqB D A B = true) : A = B := by
+  unfold tyEqB at h
+  split at h
+  · next a b ha hb =>
+    simp only [decide_eq_true_eq] at h
+    rw [kind_spec ha, kind_spec hb, h]
+  · cases h
+
+/-- `tyEqB` of the types of two lists. -/
+def tysEqB (D : List Data) : List Ty → List Ty → Bool
+  | [], [] => true
+  | A :: As, B :: Bs => tyEqB D A B && tysEqB D As Bs
+  | _, _ => false
+
+theorem tysEqB_eq : ∀ {As Bs : List Ty}, tysEqB D As Bs = true → As = Bs
+  | [], [], _ => rfl
+  | [], _ :: _, h => by cases h
+  | _ :: _, [], h => by cases h
+  | A :: As, B :: Bs, h => by
+    simp only [tysEqB, Bool.and_eq_true] at h
+    rw [tyEqB_eq h.1, tysEqB_eq h.2]
+
+/-- What `LamClos` asks of the equation `e` that the certificate decides: all of it but the value
+of the variable of the lambda. -/
+def lamClosB (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (e : Equation) : Bool :=
+  match (sigOf e).params with
+  | (c, C) :: xs =>
+    (match Γ.lookup c with
+      | some C' => tyEqB D C' C
+      | none => false) &&
+    (S.any fun s => s.app && decide (s.name = (sigOf e).name) &&
+      tysEqB D (s.params.map Prod.snd) ((sigOf e).params.map Prod.snd) &&
+      tyEqB D s.ret (sigOf e).ret) &&
+    decide ((sigOf e).params.map Prod.fst).Nodup &&
+    ((sigOf e).params.all fun p => S.all fun s' => p.1 != s'.name) &&
+    (kind D (sigOf e).ret).isSome &&
+    decide (infer D S (xs ++ Γ) (bodyOf e) = kind D (sigOf e).ret) &&
+    decide (e.params = ptys D (sigOf e).params) &&
+    decide (__eo_to_smt e.term = .eq
+      (spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)
+        ((ptys D (sigOf e).params).map fun q => .UConst q.1 q.2))
+      (tr D S (xs ++ Γ) (bodyOf e)))
+  | [] => false
+
+/-- The variable of the lambda of the equation `e`, its first parameter, has in `env` the same
+value of Logos as the closure in `env` of the body of `e` with its other parameters, which is of
+the type of the variable. -/
+def LamVal (D : List Data) (env : Env) (e : Equation) : Prop :=
+  match (sigOf e).params with
+  | (c, C) :: xs => ∃ cv, lookup_var (env_vars env) c = .Ok cv ∧
+      HasV D (.ClosureV (lamParams xs) (bodyOf e) env) C ∧
+      trV D cv = trV D (.ClosureV (lamParams xs) (bodyOf e) env)
+  | [] => True
+
+theorem lamClos_of_check (hD : DataOk D) (hF : FoData D) {Γ : List (Id × Ty)} {env : Env}
+    {e : Equation} (h : lamClosB D S Γ e = true) (hv : LamVal D env e) :
+    LamClos D S Γ env e := by
+  unfold lamClosB at h
+  unfold LamVal at hv
+  split at h
+  · next c C xs hps =>
+    rw [hps] at hv
+    simp only [Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true, List.all_eq_true,
+      bne_iff_ne] at h
+    obtain ⟨⟨⟨⟨⟨⟨⟨hΓ, s, hs, ⟨⟨happ, hn⟩, hp⟩, hr⟩, hnd⟩, hfr⟩, hk⟩, hi⟩, hpe⟩, hterm⟩ := h
+    replace hp := tysEqB_eq hp
+    replace hr := tyEqB_eq hr
+    replace hΓ : Γ.lookup c = some C := by
+      split at hΓ
+      · next C' hC' => rw [hC', tyEqB_eq hΓ]
+      · cases hΓ
+    obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hk
+    rw [hk] at hi
+    have hty := infer_sound hD hF S (xs ++ Γ) _ k hi
+    rw [← kind_spec hk] at hty
+    exact ⟨c, C, xs, s, hps, hΓ, hs, happ, hn, hp, hr, hps ▸ hnd, fun p hp' s' hs' =>
+      hfr p (hps ▸ hp') s' hs', hty, hpe, hterm, hv⟩
+  · cases h
+
+/-- The equations of the applications of the lambdas of `r` that are those of closures of their
+bodies, up to the values of their variables (`lamClosB`). -/
+def lamsOf (r : TermSteps) : List Equation :=
+  r.lambdas.filter (lamClosB (dataOf r) (sigsR r)
+    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
+
+theorem lamsOf_all (r : TermSteps) : (lamsOf r).all (lamClosB (dataOf r) (sigsR r)
+    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) = true :=
+  List.all_eq_true.mpr fun _ he => (List.mem_filter.mp he).2
+
+/-- The query of an accepted certificate has no solution where its variables of the lambdas of
+the equations `Lc` are the closures of their bodies, up to what the script tells apart
+(`LamVal`, `lamClosB`): the check also takes the instances of these equations at the applications that
+evaluation goes through. The facts that the check doesn't cover are trusted (`TrustedFacts`). -/
+theorem no_solution_of_reachedLTr {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+    (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    {Rf : List Refinement} {Lc : List Equation}
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
+    (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
+    {extra : List FunDef}
+    (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
+    (hU : FreeOk G O (programWithR (dataOf r) Rf r.equations extra) (dataOf r) (sigsR r)
+      (freeSigs r))
+    (hLc : Lc.all (lamClosB (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) = true)
+    (htrustF : TrustedFacts G O (programWithR (dataOf r) Rf r.equations extra) (dataOf r)
+      (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r (reachedCoveredT r Rf [] false [] [] Lc)) :
+    ∀ vs, (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+        ∀ e ∈ Lc, LamVal (dataOf r) (Env.Env [] bs) e) →
+      ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra)
+        (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
+  fun vs hLv => no_solution_of_reachedTrAtL sound hO hty hAccept hr hcheck htrust hsrc hapart hG hU
+    (Rr := []) (Ra := []) (Ls := []) (fun _ h _ => by cases h)
+    (fun h => h.elim (fun h => absurd rfl h) fun h => h.elim (fun h => absurd rfl h)
+      (fun h => absurd rfl h))
+    vs (fun h => by cases h) (fun _ _ => raOk_nil _ _ _ _ _ _) (fun _ _ _ h => by cases h)
+    (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
+    (fun bs hbs e he => by
+      have hsrc' := hsrc
+      simp only [sourceCheck, Bool.and_eq_true] at hsrc'
+      exact lamClos_of_check (dataOk_of_check hsrc'.1.1.1.1) (foData_of_check hsrc'.1.1.1.1)
+        (List.all_eq_true.mp hLc e he) (hLv bs hbs e he))
+    fun bs _ => htrustF bs
+
+/-- `no_solution_of_reachedLTr` where the check covers every fact. -/
+theorem no_solution_of_reachedL {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+    (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    {Rf : List Refinement} {Lc : List Equation}
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
+    (hreached : reachedCheckU r Rf [] false [] [] Lc = true) {extra : List FunDef}
+    (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
+    (hU : FreeOk G O (programWithR (dataOf r) Rf r.equations extra) (dataOf r) (sigsR r)
+      (freeSigs r))
+    (hLc : Lc.all (lamClosB (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) = true) :
+    ∀ vs, (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+        ∀ e ∈ Lc, LamVal (dataOf r) (Env.Env [] bs) e) →
+      ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra)
+        (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs := by
+  simp only [reachedCheckU, Bool.and_eq_true] at hreached
+  exact no_solution_of_reachedLTr sound hO hty hAccept hr hcheck htrust hsrc hreached.1 hG hU hLc
+    (trustedFacts_of_all hreached.2)
+
 /-- `no_solution_of_reachedA` without refinements of results at applied codes. -/
 theorem no_solution_of_reachedU {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
