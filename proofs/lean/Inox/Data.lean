@@ -4,6 +4,7 @@ import Inox.Model
 import Inox.Sets
 import Inox.Maps
 import Inox.Countable
+import Inox.Classes
 import Cpc.Proofs.TypePreservation.Helpers
 
 /-!
@@ -379,13 +380,15 @@ theorem findCtor_of {D : List Data} (hD : DataOk D) {d : Data} (hd : d ∈ D) {c
 
 /-! ## Values -/
 
-/-- The code of a function value, the integer that it is in a model: an injection of the values
-into the integers (`Inox.Countable.valueCode`), so two closures have the same code when they are
-the same closure. Where the program doesn't compare functions, nothing more is asked of codes. -/
-noncomputable def funCode (v : Value) : Int := Inox.Countable.valueCode v
+/-- The code of a function value, the integer that it is in a model: the integer of its class of
+equivalent values (`Inox.Classes.classCode`). Two closures have the same code exactly when they
+are in the same class, which they are when their lambdas are the same up to the names they bind
+and they capture equivalent values. Evaluation can't tell the values of a class apart
+(`Inox.Classes.apply_same`). -/
+noncomputable def funCode (v : Value) : Int := Inox.Classes.classCode v
 
-theorem funCode_inj {a b : Value} (h : funCode a = funCode b) : a = b :=
-  Inox.Countable.valueCode_inj h
+theorem funCode_eq_iff {a b : Value} : funCode a = funCode b ↔ Inox.Classes.Same a b :=
+  Inox.Classes.classCode_eq_iff
 
 /-- The key of an entry. -/
 def entKey : MapEntry → Value
@@ -690,6 +693,96 @@ theorem ctorFields_data {D : List Data} (hD : DataOk D) {d : Data} (hd : d ∈ D
     ctorFields (__smtx_dt_resolve (__smtx_dd_lookup (nm d.name) d.decl) d.decl) i =
       (d.ctors[i]?).map fun k => k.2.map fun f => trT D f.2 := by
   rw [hD.resolved d hd, ctorFields_sumT]
+
+/-! ## Equivalent values are the same value of Logos -/
+
+section Equivalent
+open Inox.Equivalent
+
+theorem trV_equiv_k (D : List Data) : ∀ (k : Nat) (v w : Value), sizeOf v < k →
+    equiv_value v w = true → trV D v = trV D w := by
+  intro k
+  induction k with
+  | zero => intro v w h; omega
+  | succ k ih =>
+    intro v w hs h
+    have hl : ∀ (vs ws : List Value), sizeOf vs ≤ k → equiv_values vs ws = true →
+        trVl D vs = trVl D ws := by
+      intro vs
+      induction vs with
+      | nil => intro ws _ h; cases ws <;> simp at h; rfl
+      | cons a vs ihl =>
+        intro ws hk h
+        cases ws with
+        | nil => simp at h
+        | cons b ws =>
+          simp only [values_cons, Bool.and_eq_true] at h
+          simp only [List.cons.sizeOf_spec] at hk
+          rw [trVl, trVl, ih a b (by omega) h.1, ihl ws (by omega) h.2]
+    have hf : ∀ (vs ws : List Value), sizeOf vs ≤ k → equiv_values vs ws = true →
+        ∀ f, trVs D f vs = trVs D f ws := by
+      intro vs
+      induction vs with
+      | nil => intro ws _ h f; cases ws <;> simp at h; rfl
+      | cons a vs ihl =>
+        intro ws hk h f
+        cases ws with
+        | nil => simp at h
+        | cons b ws =>
+          simp only [values_cons, Bool.and_eq_true] at h
+          simp only [List.cons.sizeOf_spec] at hk
+          rw [trVs, trVs, ih a b (by omega) h.1, ihl ws (by omega) h.2]
+    have he : ∀ (xs ys : List MapEntry), sizeOf xs ≤ k → equiv_map xs ys = true →
+        trEs D xs = trEs D ys := by
+      intro xs
+      induction xs with
+      | nil => intro ys _ h; cases ys <;> simp at h; rfl
+      | cons a xs ihl =>
+        intro ys hk h
+        cases ys with
+        | nil => simp at h
+        | cons b ys =>
+          cases a; cases b
+          simp only [map_cons, Bool.and_eq_true] at h
+          simp only [List.cons.sizeOf_spec, MapEntry.MapEntry.sizeOf_spec] at hk
+          rw [trEs, trEs, ih _ _ (by omega) h.1.1, ih _ _ (by omega) h.1.2,
+            ihl ys (by omega) h.2]
+    revert hs
+    refine eqv_elim (motive := fun v w => sizeOf v < k + 1 → trV D v = trV D w) v w h
+      ?_ ?_ ?_ ?_ ?_ ?_ ?_
+    · intro v _ _; rfl
+    · intro vs ws _ _; simp only [trV]
+    · intro ps b tys vars qs c vars2 pairs h1 h2 _
+      simp only [trV]
+      rw [funCode_eq_iff.2 (.step (ev_closure h1 h2))]
+    · intro t xs ys h hs
+      simp only [Value.SetV.sizeOf_spec] at hs
+      simp only [trV]; rw [hl xs ys (by omega) h]
+    · intro t xs ys _ _; simp only [trV]
+    · intro kt t xs ys d e hm hd hs
+      simp only [Value.MapV.sizeOf_spec] at hs
+      simp only [trV]; rw [he xs ys (by omega) hm, ih d e (by omega) hd]
+    · intro c tps vs ws h hs
+      simp only [Value.ADTV.sizeOf_spec] at hs
+      simp only [trV]
+      split
+      · exact hf vs ws (by omega) h _
+      · rfl
+
+/-- Equivalent values are the same value of Logos. -/
+theorem trV_equiv (D : List Data) {v w : Value} (h : equiv_value v w = true) :
+    trV D v = trV D w :=
+  trV_equiv_k D _ v w (Nat.lt_succ_self _) h
+
+/-- Values of the same class are the same value of Logos. -/
+theorem trV_same (D : List Data) {v w : Value} (h : Inox.Classes.Same v w) :
+    trV D v = trV D w := by
+  induction h with
+  | step h => exact trV_equiv D h
+  | symm _ ih => exact ih.symm
+  | trans _ _ ih1 ih2 => exact ih1.trans ih2
+
+end Equivalent
 
 /-! ## Applications of constructors -/
 

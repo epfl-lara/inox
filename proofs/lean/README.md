@@ -1517,7 +1517,12 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   match have equivalent results in environments that give equivalent values to
   the variables paired (`eval_respects`), for every fuel and every expression
   of the semantics, and so do two equivalent closures on equivalent arguments
-  (`apply_respects`). Nothing uses it yet.
+  (`apply_respects`). [`Classes.lean`](Inox/Classes.lean) gathers the values
+  into classes, by the least equivalence relation that holds of equivalent
+  values (`Same`), and gives each class an integer (`classCode`): applying
+  values of one class to arguments of one class gives results of one class
+  (`apply_same`). The code of a function value in the bridge (`funCode`) is
+  the integer of its class.
   [`Lowered.lean`](Inox/Lowered.lean) relates an expression of the input to
   what Logos reads of its lowering, whose symbols have other names, whose
   errors are assumptions that fail and whose sums and products of two integers
