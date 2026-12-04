@@ -1428,7 +1428,12 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   bodies after the encoders and defines the encoder's datatype as the encoder
   does, on values of the free variables that relate. `inox-solution --input`
   says how many constraints of each certificate that covers, and what the first
-  of the others has that isn't read. On the corpus it covers 48 of the 72
+  of the others has that isn't read. The sort of a parameter of a quantifier or
+  of a lambda is read with its refinements: a tuple or a function sort with a
+  named component is the dependent type that Inox reads it as (`SigmaType`,
+  `PiType`), and a parameter whose sort has a refinement that isn't read is
+  refused, where reading the sort without it would state the theorem of
+  another input. On the corpus it covers 48 of the 72
   constraints, among which that of `bags/split-preserves-content`, with its two
   recursive functions, and those with quantifiers, uninterpreted functions,
   errors, sets, maps, merges of maps, reals or bitvectors. The others are those

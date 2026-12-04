@@ -1134,17 +1134,53 @@ def readSortTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
     | .expr [.atom "Array", k, v] => do
       pure (.MapType (← readSortTy c B n k) (← readSortTy c B n v))
     | .expr [.atom "Set", a] => do pure (.SetType (← readSortTy c B n a))
-    | .expr (.atom "Tuple" :: xs) => do pure (.TupleType (← xs.mapM (readSortTy c B n)))
-    | .expr (.atom "->" :: xs) => do
-      let Ts ← xs.mapM (readSortTy c B n)
-      match Ts.reverse with
-      | U :: rest => pure (.FunctionType rest.reverse U)
-      | [] => none
+    | .expr (.atom "Tuple" :: xs) => do
+      -- a component that is named may be refined, and the components after it may depend on it
+      let cs ← xs.mapM fun
+        | .expr [.atom "!", base, .atom ":var", .atom y] => do
+          pure (some y, ← readSortTy c B n base)
+        | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] => do
+          pure (some y, .RefinementType y (← readSortTy c B n base) (← readPure 100 p))
+        | s => do pure (none, ← readSortTy c B n s)
+      match cs.reverse with
+      | (_, U) :: rest =>
+        -- as Inox reads it, the tuple is dependent where a component before the last is named
+        if rest.all (·.1.isNone) then pure (.TupleType (cs.map (·.2)))
+        else do
+          let ps ← rest.reverse.mapM fun
+            | (some y, T) => some (Param.Param y T)
+            | (none, _) => none
+          pure (.SigmaType ps U)
+      | [] => pure (.TupleType [])
+    | .expr (.atom "->" :: xs) =>
+      -- a function sort with a parameter that is only named is dependent: its parameters are
+      -- all named, and the sorts after one may depend on it
+      if xs.dropLast.any (fun | .expr [.atom "!", _, .atom ":var", .atom _] => true | _ => false)
+      then do
+        let ps ← xs.dropLast.mapM fun
+          | .expr [.atom "!", base, .atom ":var", .atom y] => do
+            pure (Param.Param y (← readSortTy c B n base))
+          | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] => do
+            pure (Param.Param y (.RefinementType y (← readSortTy c B n base) (← readPure 100 p)))
+          | _ => none
+        pure (.PiType ps (← readSortTy c B n (← xs.getLast?)))
+      else do
+        let Ts ← xs.mapM (readSortTy c B n)
+        match Ts.reverse with
+        | U :: rest => pure (.FunctionType rest.reverse U)
+        | [] => none
     | .expr (.atom a :: args) =>
       if c.table.kind a == "sort" then do
         pure (.ADTType (c.table.id a) (← args.mapM (readSortTy c B n)))
       else none
     | _ => none
+
+/-- Whether a part of the sort is refined or named, which its kind doesn't keep. -/
+def refinedIn : Nat → Sexp → Bool
+  | 0, _ => true
+  | _, .atom _ => false
+  | _, .expr (.atom "!" :: _) => true
+  | n + 1, .expr xs => xs.any (refinedIn n)
 
 /-- The type that a type argument of a call reads as: a sort other than the elements, or as
 `readTy` reads it. -/
@@ -1272,7 +1308,9 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
     | .expr [.atom "lambda", .expr ps, b] => do
       let ps ← ps.mapM fun
         | .expr [.atom x, .expr (.atom "!" :: _)] => .error s!"the refined parameter {x}"
-        | .expr [.atom x, sort] => do pure (Param.Param x (kindTy c.elem (← kindOfSort c n sort)))
+        | .expr [.atom x, sort] =>
+          if refinedIn 100 sort then .error s!"the refined parameter {x}"
+          else do pure (Param.Param x (kindTy c.elem (← kindOfSort c n sort)))
         | _ => .error "a parameter"
       pure (.Lambda ps (← readExpr c n b))
     | .expr [.atom "forall", .expr ps, b] | .expr [.atom "exists", .expr ps, b] => do
@@ -1284,7 +1322,11 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
           match readSortTy c [] 100 sort, sort with
           | some t, _ => pure (Param.Param x t)
           | none, .expr (.atom "!" :: _) => .error s!"the refined parameter {x}"
-          | none, _ => do pure (Param.Param x (kindTy c.elem (← kindOfSort c n sort)))
+          | none, _ =>
+            -- the kind of a sort is that of its base, which the values of a parameter of a
+            -- quantifier aren't all of where a part of the sort is refined
+            if refinedIn 100 sort then .error s!"the refined parameter {x}"
+            else do pure (Param.Param x (kindTy c.elem (← kindOfSort c n sort)))
         | _ => .error "a parameter"
       let b ← readExpr c n b
       -- an existential quantifier is the negation of the universal one of the negation
