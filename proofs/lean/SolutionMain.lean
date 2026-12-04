@@ -656,6 +656,16 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
 
 end Census
 
+/-- How many facts `no_solution_of_reachedTr` trusts with the reading `d`, where it applies: what
+`appliesTr` counts, without what it says. -/
+def trusts (d : Read) : Option Nat :=
+  match terms d with
+  | none => none
+  | some (_, r) =>
+    let S := sigsR r
+    if !apart (dataOf r) S (varsOf r.tuples (fnVars r.tuples r.fns) S r.query) r then none
+    else some (d.flags.get.filter (!·)).length
+
 /-- The reading of a certificate that the reports are of: the one with tuples where it shows
 more than the one without and nothing less, and the one without otherwise. `no_solution_of_reached`
 applies with it where it does without, `no_solution_of_reachedTr` trusts no more facts, and, with
@@ -665,9 +675,9 @@ def pickRead (certificate : Logos.Sexp) (remaining input : Bool) : Read × Optio
   | (d, some t) =>
     let a := (applies d remaining).1.isSome
     let a' := (applies t remaining).1.isSome
-    let noWorse := (a' || !a) && match appliesTr d, appliesTr t with
+    let noWorse := (a' || !a) && match trusts d, trusts t with
       | none, _ => true
-      | some (m, _), some (m', _) => m' ≤ m
+      | some m, some m' => m' ≤ m
       | some _, none => a'
     if !noWorse then d
     else if input then
@@ -675,6 +685,22 @@ def pickRead (certificate : Logos.Sexp) (remaining input : Bool) : Read × Optio
       let (h', k', _) := joined certificate t
       if h' && (!h || k' < k) then t else if a' && !a && (h' || !h) && (!h || k' ≤ k) then t else d
     else if a' && !a then t else d
+
+/-- The reading of a certificate that the reports on its terms are of: the one with the hints
+where `no_solution_of_reached` applies with it and not without, or where neither applies and
+`no_solution_of_reachedTr` trusts fewer facts with it, and the one without otherwise. -/
+def pickTerms (remaining : Bool) : Read × Option Read → Read
+  | (d, none) => d
+  | (d, some t) =>
+    let a := (applies d remaining).1.isSome
+    let a' := (applies t remaining).1.isSome
+    if a then d
+    else if a' then t
+    else
+      match trusts d, trusts t with
+      | some m, some m' => if m' < m then t else d
+      | none, some _ => t
+      | _, _ => d
 
 def main (args : List String) : IO UInt32 := do
   let remaining := args.contains "--remaining"
@@ -702,12 +728,17 @@ def main (args : List String) : IO UInt32 := do
     for parsed in certificates (← IO.FS.readFile file) do
       n := n + 1
       total := total + 1
-      let read? := match parsed with
+      let reads? := match parsed with
         | .error _ => none
-        | .ok certificate => some (match read certificate trusted with
-          | (_, some t) => if tuples then t else pickRead certificate remaining input (read certificate trusted)
-          | p => pickRead certificate remaining input p)
-      let (r, what) := match parsed, read? with
+        | .ok certificate => some (certificate, read certificate trusted)
+      let read? := reads?.map fun (certificate, p) => match p with
+        | (_, some t) => if tuples then t else pickRead certificate remaining input p
+        | p => pickRead certificate remaining input p
+      -- the reports on the terms are of the reading that shows the most of them
+      let terms? := reads?.map fun (_, p) => match p with
+        | (_, some t) => if tuples then t else pickTerms remaining p
+        | p => pickTerms remaining p
+      let (r, what) := match parsed, terms? with
         | .error e, _ => (none, s!"the certificate doesn't parse: {e}")
         | .ok _, some d => applies d remaining
         | .ok _, none => (none, "")
@@ -715,7 +746,7 @@ def main (args : List String) : IO UInt32 := do
       if ok then proved := proved + 1
       IO.println s!"{if ok then "no solution" else "not shown "} {file} {n}: {what}"
       if !ok then
-        if let some d := read? then
+        if let some d := terms? then
           if let some (_, why) := appliesTr d then
             provedTr := provedTr + 1
             IO.println s!"  no_solution_of_reachedTr: {why}"

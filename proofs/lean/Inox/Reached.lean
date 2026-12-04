@@ -1027,9 +1027,10 @@ the definitions of the steps and the applications in the facts. -/
 def closFailClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     (Lc : List Equation) : List SmtTerm :=
   if Lc.isEmpty then []
-  else ((pathsOf r).defs.map Prod.snd ++
-    (r.facts.map __eo_to_smt).flatMap appTerms).eraseDups.flatMap fun t =>
-      Lc.filterMap (closFailClause D S Γ · t)
+  else (((pathsOf r).defs.map Prod.snd ++ (r.facts.map __eo_to_smt).flatMap appTerms).filter
+      fun t => S.any fun sF =>
+        sF.fail && decide (smtHead t = .UConst (nm sF.name) (sF.toDef D).ty)).eraseDups.flatMap
+    fun t => Lc.filterMap (closFailClause D S Γ · t)
 
 /-- The clauses about the applications of lambdas: they don't fail where their bodies can't, and
 the witnesses. -/
