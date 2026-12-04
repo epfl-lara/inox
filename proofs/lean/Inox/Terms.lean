@@ -1107,15 +1107,30 @@ structure TermSteps where
 assumptions following them, and the `Enables` clauses that follow from a definition: those whose
 blocker has a plain `Define` of which the target is a conjunct. -/
 def ruleSteps (applied : List (String × Nat)) (terms : List Term) :
-    Except String (List Step × List Term × List Derived) := do
-  -- the plain definitions, by the number of their constant
+    Except String (List Step × List Term × List Derived × List Term) := do
+  -- the plain definitions, by the number of their constant, and the constants that the `Define`,
+  -- `Root` and `Enables` rules define
   let mut defs : Std.HashMap Nat Term := {}
+  let mut defined : Std.HashSet Nat := {}
   let mut rest := terms
   for (kind, n) in applied do
     if kind == "Define" then
       for t in rest.take n do
-        if let .Apply (.Apply (.UOp .eq) c) rhs := t then
-          if let some i := constNumber c then defs := defs.insert i rhs
+        match t with
+        | .Apply (.Apply (.UOp .eq) c) rhs =>
+          if let some i := constNumber c then
+            defs := defs.insert i rhs
+            defined := defined.insert i
+        | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) c) _) =>
+          if let some i := constNumber c then defined := defined.insert i
+        | _ => pure ()
+    else if kind == "Root" then
+      for t in rest.take n do
+        if let some i := constNumber t then defined := defined.insert i
+    else if kind == "Enables" then
+      for t in rest.take n do
+        if let .Apply (.Apply (.UOp .imp) _) c := t then
+          if let some i := constNumber c then defined := defined.insert i
     rest := rest.drop n
   let mut terms := terms
   let mut fresh : Array Step := #[]
@@ -1149,8 +1164,18 @@ def ruleSteps (applied : List (String × Nat)) (terms : List Term) :
         | _ => throw "a clause of an Enables rule doesn't have the shape of its kind"
     | "Counterexample" =>
       for t in ts do
+        -- a clause that defines no constant, as the definition of a path that is stated with
+        -- its literal on the right, `(= (and b c) p)`, is a fact
         match freshStep "Define" t with
-        | .ok st => fresh := fresh.push st
+        | .ok st =>
+          match constNumber st.const with
+          | some i =>
+            -- nor is one of a constant that a rule or an earlier clause defines: the equation of
+            -- a path that is its blocker, `(= start b)`, or the second case of a definition by
+            -- cases
+            if defined.contains i || fresh.any (·.const == st.const) then facts := facts.push t
+            else fresh := fresh.push st
+          | none => facts := facts.push t
         | .error _ => facts := facts.push t
     | "SameLambda" =>
       -- the representative of a lambda is a fresh constant that the lambda defines, unless an
@@ -1162,9 +1187,41 @@ def ruleSteps (applied : List (String × Nat)) (terms : List Term) :
           else fresh := fresh.push (.defineGuardedR c g l)
         | _ => facts := facts.push t
     | _ => facts := facts ++ ts.toArray
+  -- A target that one of its blockers is defined from, through the definitions and the blockers
+  -- of the other targets, cannot follow that blocker. The target is then introduced with its
+  -- other blockers, and the clause of that blocker is a fact (`cyclic`), which holds where each
+  -- target holds only if one of its blockers does.
+  let mut deps : Std.HashMap Nat (List Nat) := {}
+  for st in fresh do
+    if let some i := constNumber st.const then
+      deps := deps.insert i ((st.parts.foldl uconsts {}).toList ++ deps.getD i [])
   for i in targetOrder do
-    if let some (c, bs) := targets.get? i then fresh := fresh.push (.enables c bs.toList)
-  return (fresh.toList, facts.toList ++ terms, derived.toList)
+    if let some (_, bs) := targets.get? i then
+      deps := deps.insert i ((bs.foldl uconsts {}).toList ++ deps.getD i [])
+  let mut cyclic : Array Term := #[]
+  for i in targetOrder do
+    if let some (c, bs) := targets.get? i then
+      let mut keep : Array Term := #[]
+      for b in bs do
+        -- the constants that `b` is defined from
+        let mut seen : Std.HashSet Nat := uconsts {} b
+        let mut frontier := seen.toList
+        for _ in [0:deps.size + 1] do
+          let mut next : List Nat := []
+          for k in frontier do
+            for d in deps.getD k [] do
+              if !seen.contains d then
+                seen := seen.insert d
+                next := d :: next
+          frontier := next
+        if seen.contains i then cyclic := cyclic.push (Extend.mkImp b c)
+        else keep := keep.push b
+      -- the other targets are no longer defined from this one through the blockers left out
+      let other := (fresh.toList.filter (·.const == c)).flatMap fun st =>
+        (st.parts.foldl uconsts {}).toList
+      deps := deps.insert i ((keep.foldl uconsts {}).toList ++ other)
+      fresh := fresh.push (.enables c keep.toList)
+  return (fresh.toList, facts.toList ++ terms, derived.toList, cyclic.toList)
 
 /-! ## The check -/
 
@@ -1261,8 +1318,8 @@ def usableDefinitions (checked : Checked) : Checked :=
 
 /-- The kind of each fact of the rules, with its clause as the certificate states it and its tag
 (`Checked.tags`): the kinds of the rules that state facts, in the order of `applied`, but for the
-clauses of counterexamples that are definitions, and the clauses of lambdas that define their
-representatives in `steps`, which are steps. -/
+clauses of counterexamples that are definitions in `steps`, and the clauses of lambdas that define
+their representatives in `steps`, which are steps. -/
 def factEntries (checked : Checked) (counts : List (String × Nat)) (terms : List Term)
     (steps : List Step) : List (String × Sexp × ClauseTag) :=
   let tags := checked.tags ++ List.replicate (checked.applied.length - checked.tags.length) []
@@ -1270,7 +1327,7 @@ def factEntries (checked : Checked) (counts : List (String × Nat)) (terms : Lis
     (cs.zip (ts ++ List.replicate (cs.length - ts.length) none)).map fun (c, tag) => (k, k', c, tag)
   (entries.zip terms).filterMap fun ((k, k', c, tag), t) =>
     if ["Define", "Hypothesis", "Root", "Enables"].contains k then none
-    else if k' == "Counterexample" && (freshStep "Define" t matches .ok _) then none
+    else if k' == "Counterexample" && steps.any (fun st => st.clauses == [t]) then none
     else if k == "SameLambda" && steps.any (fun st => match st, t with
       | .defineGuardedR c g l,
         .Apply (.Apply (.UOp .imp) g') (.Apply (.Apply (.UOp .eq) l') c') =>
@@ -1526,7 +1583,7 @@ def termStepsOf (checked : Checked) (terms : List Term) : Except String TermStep
   let cxs := cxDefs counts ruleTerms
   match ruleSteps counts ruleTerms with
   | .error e => .error e
-  | .ok (fresh, facts, derived) =>
+  | .ok (fresh, facts, derived, cyclic) =>
     -- the counterexamples of the quantifiers (`counterexampleOf`); the source expressions have
     -- the instances at them in the place of the local symbols, so that a counterexample is only
     -- fresh where the source expressions are not base clauses
@@ -1594,6 +1651,7 @@ def termStepsOf (checked : Checked) (terms : List Term) : Except String TermStep
       | .defineGuarded c' _ _ => c' == c
       | _ => false
     let fresh := unconstrained eqs base fresh defs facts placed ++ fresh
+    let facts := facts ++ cyclic
     .ok { assums := [], base,
           fresh := withSkolems base sks (addDefinitions eqs base fresh defs),
           facts, derived, equations := eqs, lambdas := lambdaEquations checked,
@@ -1601,8 +1659,10 @@ def termStepsOf (checked : Checked) (terms : List Term) : Except String TermStep
           expressions := exprs.length,
           completeBase := completeBase.length,
           kinds := factKinds checked counts ruleTerms fresh ++
-            completeFacts.map fun (_, c) => ("complete", c), cx,
-          tags := factTags checked counts ruleTerms fresh ++ completeFacts.map fun _ => none,
+            (completeFacts.map fun (_, c) => ("complete", c)) ++
+            cyclic.map fun _ => ("Enables", .atom "cycle"), cx,
+          tags := factTags checked counts ruleTerms fresh ++
+            (completeFacts.map fun _ => none) ++ cyclic.map fun _ => none,
           cxInst := cxs.map fun (_, u, g) => .Apply (.Apply (.UOp .imp) g) u,
           skolems := sks.filterMap fun (c, k, q) => (cxs.find? (·.1 == c)).map fun (_, u, _) =>
             (c, k, q, Instantiate.unguard u) }
