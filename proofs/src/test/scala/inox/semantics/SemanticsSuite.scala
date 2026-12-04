@@ -335,6 +335,12 @@ class SemanticsSuite extends AnyFunSuite {
     // a bound name isn't a variable of the environment
     assert(!equiv(Let(a, lit(1), inc(x, a.toVariable)), Lambda(Seq(x), Plus(x.toVariable, x.toVariable))))
 
+    // of two parameters of the same name, the body sees the first, as an application binds them
+    val shadowed = Lambda(Seq(x, x), x.toVariable)
+    assert(equiv(shadowed, Lambda(Seq(a, b), a.toVariable)))
+    assert(!equiv(shadowed, Lambda(Seq(a, b), b.toVariable)))
+    assert(run(Application(shadowed, Seq(lit(1), lit(2)))) == S.IntV(1))
+
     // the values that closures capture, and the values that hold closures, are compared the same way
     def adder(p: ValDef, q: ValDef) = Lambda(Seq(p), Lambda(Seq(q), Plus(p.toVariable, q.toVariable)))
     def at(f: Expr, i: Int) = Application(f, Seq(lit(i)))

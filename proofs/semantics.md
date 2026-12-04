@@ -2433,7 +2433,10 @@ tells such closures apart, as it never compares closures as texts: under
 
 Two expressions match when they are the same up to the names of their bound
 variables. Matching them gives the pairs of their free variables, which no
-binder of theirs pairs, at the positions where they occur.
+binder of theirs pairs, at the positions where they occur. The types that an
+expression gives to a call, a constructor, a set, a bag or a map are also the
+same texts, as values and the environments of calls hold them: only the types
+of parameters, in lambdas, quantifiers and types, are matched up to names.
 
 ```inox-sem
 (datatype IdPair
@@ -2459,13 +2462,15 @@ binder of theirs pairs, at the positions where they occur.
     ((Cons (IdPair a b) rest)
       (if (= x a) (pairs-if (= y b)) (if (= y b) (None) (pair-var rest x y))))))
 
+;; the first parameters come first, as evaluation finds the first of two
+;; parameters of the same name
 (define (bind-pairs (ps (List Param)) (qs (List Param)) (rho (List IdPair))) (List IdPair)
   (match ps
     ((Nil) rho)
     ((Cons (Param x _) ps2)
       (match qs
         ((Nil) rho)
-        ((Cons (Param y _) qs2) (bind-pairs ps2 qs2 (Cons (IdPair x y) rho)))))))
+        ((Cons (Param y _) qs2) (Cons (IdPair x y) (bind-pairs ps2 qs2 rho)))))))
 
 (define (pair-expr (rho (List IdPair)) (e Expr) (f Expr)) (Option (List IdPair))
   :cases e)
@@ -2527,13 +2532,13 @@ binder of theirs pairs, at the positions where they occur.
   (match f ((Forall params2 body2) (join-pairs (pair-params rho params1 params2) (pair-expr (bind-pairs params1 params2 rho) body1 body2))) (_ (None))))
 
 (case pair-expr (UninterpretedCall id1 tps1 args1)
-  (match f ((UninterpretedCall id2 tps2 args2) (join-pairs (pairs-if (= id1 id2)) (join-pairs (pair-types rho tps1 tps2) (pair-exprs rho args1 args2)))) (_ (None))))
+  (match f ((UninterpretedCall id2 tps2 args2) (join-pairs (pairs-if (= id1 id2)) (join-pairs (join-pairs (pairs-if (= tps1 tps2)) (pair-types rho tps1 tps2)) (pair-exprs rho args1 args2)))) (_ (None))))
 
 (case pair-expr (Error)
   (match f ((Error) (Some (Nil))) (_ (None))))
 
 (case pair-expr (FunctionInvocation id1 tps1 args1)
-  (match f ((FunctionInvocation id2 tps2 args2) (join-pairs (pairs-if (= id1 id2)) (join-pairs (pair-types rho tps1 tps2) (pair-exprs rho args1 args2)))) (_ (None))))
+  (match f ((FunctionInvocation id2 tps2 args2) (join-pairs (pairs-if (= id1 id2)) (join-pairs (join-pairs (pairs-if (= tps1 tps2)) (pair-types rho tps1 tps2)) (pair-exprs rho args1 args2)))) (_ (None))))
 
 (case pair-expr (IfExpr cond1 thenn1 elze1)
   (match f ((IfExpr cond2 thenn2 elze2) (join-pairs (pair-expr rho cond1 cond2) (join-pairs (pair-expr rho thenn1 thenn2) (pair-expr rho elze1 elze2)))) (_ (None))))
@@ -2578,7 +2583,7 @@ binder of theirs pairs, at the positions where they occur.
   (match f ((RoundTowardZero) (Some (Nil))) (_ (None))))
 
 (case pair-expr (ADT id1 tps1 args1)
-  (match f ((ADT id2 tps2 args2) (join-pairs (pairs-if (= id1 id2)) (join-pairs (pair-types rho tps1 tps2) (pair-exprs rho args1 args2)))) (_ (None))))
+  (match f ((ADT id2 tps2 args2) (join-pairs (pairs-if (= id1 id2)) (join-pairs (join-pairs (pairs-if (= tps1 tps2)) (pair-types rho tps1 tps2)) (pair-exprs rho args1 args2)))) (_ (None))))
 
 (case pair-expr (IsConstructor expr1 id1)
   (match f ((IsConstructor expr2 id2) (join-pairs (pair-expr rho expr1 expr2) (pairs-if (= id1 id2)))) (_ (None))))
@@ -2770,7 +2775,7 @@ binder of theirs pairs, at the positions where they occur.
   (match f ((TupleSelect tuple2 index2) (join-pairs (pair-expr rho tuple1 tuple2) (pairs-if (= index1 index2)))) (_ (None))))
 
 (case pair-expr (FiniteSet elems1 base1)
-  (match f ((FiniteSet elems2 base2) (join-pairs (pair-exprs rho elems1 elems2) (pair-type rho base1 base2))) (_ (None))))
+  (match f ((FiniteSet elems2 base2) (join-pairs (pair-exprs rho elems1 elems2) (join-pairs (pairs-if (= base1 base2)) (pair-type rho base1 base2)))) (_ (None))))
 
 (case pair-expr (SetAdd set1 elem1)
   (match f ((SetAdd set2 elem2) (join-pairs (pair-expr rho set1 set2) (pair-expr rho elem1 elem2))) (_ (None))))
@@ -2791,7 +2796,7 @@ binder of theirs pairs, at the positions where they occur.
   (match f ((SetDifference lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (FiniteBag elems1 base1)
-  (match f ((FiniteBag elems2 base2) (join-pairs (pair-entries rho elems1 elems2) (pair-type rho base1 base2))) (_ (None))))
+  (match f ((FiniteBag elems2 base2) (join-pairs (pair-entries rho elems1 elems2) (join-pairs (pairs-if (= base1 base2)) (pair-type rho base1 base2)))) (_ (None))))
 
 (case pair-expr (BagAdd bag1 elem1)
   (match f ((BagAdd bag2 elem2) (join-pairs (pair-expr rho bag1 bag2) (pair-expr rho elem1 elem2))) (_ (None))))
@@ -2809,7 +2814,7 @@ binder of theirs pairs, at the positions where they occur.
   (match f ((BagDifference lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
 
 (case pair-expr (FiniteMap pairs1 default1 keys1 values1)
-  (match f ((FiniteMap pairs2 default2 keys2 values2) (join-pairs (pair-entries rho pairs1 pairs2) (join-pairs (pair-expr rho default1 default2) (join-pairs (pair-type rho keys1 keys2) (pair-type rho values1 values2))))) (_ (None))))
+  (match f ((FiniteMap pairs2 default2 keys2 values2) (join-pairs (pair-entries rho pairs1 pairs2) (join-pairs (pair-expr rho default1 default2) (join-pairs (join-pairs (pairs-if (= keys1 keys2)) (pair-type rho keys1 keys2)) (join-pairs (pairs-if (= values1 values2)) (pair-type rho values1 values2)))))) (_ (None))))
 
 (case pair-expr (MapApply map1 key1)
   (match f ((MapApply map2 key2) (join-pairs (pair-expr rho map1 map2) (pair-expr rho key1 key2))) (_ (None))))

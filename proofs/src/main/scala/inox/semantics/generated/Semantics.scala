@@ -3392,7 +3392,7 @@ object Semantics {
         case Nil() => rho
         case Cons(Param(x, _), ps2) => ((qs) match {
             case Nil() => rho
-            case Cons(Param(y, _), qs2) => bind_pairs(ps2, qs2, Cons(IdPair(x, y), rho))
+            case Cons(Param(y, _), qs2) => Cons(IdPair(x, y), bind_pairs(ps2, qs2, rho))
           })
       })
 
@@ -3429,7 +3429,7 @@ object Semantics {
         })
       case UninterpretedCall(id1, tps1, args1) =>
         ((f) match {
-          case UninterpretedCall(id2, tps2, args2) => join_pairs(pairs_if((id1 == id2)), join_pairs(pair_types(rho, tps1, tps2), pair_exprs(rho, args1, args2)))
+          case UninterpretedCall(id2, tps2, args2) => join_pairs(pairs_if((id1 == id2)), join_pairs(join_pairs(pairs_if((tps1 == tps2)), pair_types(rho, tps1, tps2)), pair_exprs(rho, args1, args2)))
           case _ => None()
         })
       case Error() =>
@@ -3439,7 +3439,7 @@ object Semantics {
         })
       case FunctionInvocation(id1, tps1, args1) =>
         ((f) match {
-          case FunctionInvocation(id2, tps2, args2) => join_pairs(pairs_if((id1 == id2)), join_pairs(pair_types(rho, tps1, tps2), pair_exprs(rho, args1, args2)))
+          case FunctionInvocation(id2, tps2, args2) => join_pairs(pairs_if((id1 == id2)), join_pairs(join_pairs(pairs_if((tps1 == tps2)), pair_types(rho, tps1, tps2)), pair_exprs(rho, args1, args2)))
           case _ => None()
         })
       case IfExpr(cond1, thenn1, elze1) =>
@@ -3514,7 +3514,7 @@ object Semantics {
         })
       case ADT(id1, tps1, args1) =>
         ((f) match {
-          case ADT(id2, tps2, args2) => join_pairs(pairs_if((id1 == id2)), join_pairs(pair_types(rho, tps1, tps2), pair_exprs(rho, args1, args2)))
+          case ADT(id2, tps2, args2) => join_pairs(pairs_if((id1 == id2)), join_pairs(join_pairs(pairs_if((tps1 == tps2)), pair_types(rho, tps1, tps2)), pair_exprs(rho, args1, args2)))
           case _ => None()
         })
       case IsConstructor(expr1, id1) =>
@@ -3834,7 +3834,7 @@ object Semantics {
         })
       case FiniteSet(elems1, base1) =>
         ((f) match {
-          case FiniteSet(elems2, base2) => join_pairs(pair_exprs(rho, elems1, elems2), pair_type(rho, base1, base2))
+          case FiniteSet(elems2, base2) => join_pairs(pair_exprs(rho, elems1, elems2), join_pairs(pairs_if((base1 == base2)), pair_type(rho, base1, base2)))
           case _ => None()
         })
       case SetAdd(set1, elem1) =>
@@ -3869,7 +3869,7 @@ object Semantics {
         })
       case FiniteBag(elems1, base1) =>
         ((f) match {
-          case FiniteBag(elems2, base2) => join_pairs(pair_entries(rho, elems1, elems2), pair_type(rho, base1, base2))
+          case FiniteBag(elems2, base2) => join_pairs(pair_entries(rho, elems1, elems2), join_pairs(pairs_if((base1 == base2)), pair_type(rho, base1, base2)))
           case _ => None()
         })
       case BagAdd(bag1, elem1) =>
@@ -3899,7 +3899,7 @@ object Semantics {
         })
       case FiniteMap(pairs1, default1, keys1, values1) =>
         ((f) match {
-          case FiniteMap(pairs2, default2, keys2, values2) => join_pairs(pair_entries(rho, pairs1, pairs2), join_pairs(pair_expr(rho, default1, default2), join_pairs(pair_type(rho, keys1, keys2), pair_type(rho, values1, values2))))
+          case FiniteMap(pairs2, default2, keys2, values2) => join_pairs(pair_entries(rho, pairs1, pairs2), join_pairs(pair_expr(rho, default1, default2), join_pairs(join_pairs(pairs_if((keys1 == keys2)), pair_type(rho, keys1, keys2)), join_pairs(pairs_if((values1 == values2)), pair_type(rho, values1, values2)))))
           case _ => None()
         })
       case MapApply(map1, key1) =>

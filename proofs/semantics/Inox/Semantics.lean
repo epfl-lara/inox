@@ -2995,7 +2995,7 @@ def bind_pairs (ps : List Param) (qs : List Param) (rho : List IdPair) : List Id
     | List.nil =>
       rho
     | (List.cons (Param.Param y _) qs2) =>
-      (bind_pairs ps2 qs2 (List.cons (IdPair.IdPair x y) rho))))
+      (List.cons (IdPair.IdPair x y) (bind_pairs ps2 qs2 rho))))
 
 mutual
 def pair_expr (rho : List IdPair) (e : Expr) (f : Expr) : Option (List IdPair) :=
@@ -3039,7 +3039,7 @@ def pair_expr (rho : List IdPair) (e : Expr) (f : Expr) : Option (List IdPair) :
   | (Expr.UninterpretedCall id1 tps1 args1) =>
     (match f with
     | (Expr.UninterpretedCall id2 tps2 args2) =>
-      (join_pairs (pairs_if (decide (id1 = id2))) (join_pairs (pair_types rho tps1 tps2) (pair_exprs rho args1 args2)))
+      (join_pairs (pairs_if (decide (id1 = id2))) (join_pairs (join_pairs (pairs_if (decide (tps1 = tps2))) (pair_types rho tps1 tps2)) (pair_exprs rho args1 args2)))
     | _ =>
       Option.none)
   | Expr.Error =>
@@ -3051,7 +3051,7 @@ def pair_expr (rho : List IdPair) (e : Expr) (f : Expr) : Option (List IdPair) :
   | (Expr.FunctionInvocation id1 tps1 args1) =>
     (match f with
     | (Expr.FunctionInvocation id2 tps2 args2) =>
-      (join_pairs (pairs_if (decide (id1 = id2))) (join_pairs (pair_types rho tps1 tps2) (pair_exprs rho args1 args2)))
+      (join_pairs (pairs_if (decide (id1 = id2))) (join_pairs (join_pairs (pairs_if (decide (tps1 = tps2))) (pair_types rho tps1 tps2)) (pair_exprs rho args1 args2)))
     | _ =>
       Option.none)
   | (Expr.IfExpr cond1 thenn1 elze1) =>
@@ -3141,7 +3141,7 @@ def pair_expr (rho : List IdPair) (e : Expr) (f : Expr) : Option (List IdPair) :
   | (Expr.ADT id1 tps1 args1) =>
     (match f with
     | (Expr.ADT id2 tps2 args2) =>
-      (join_pairs (pairs_if (decide (id1 = id2))) (join_pairs (pair_types rho tps1 tps2) (pair_exprs rho args1 args2)))
+      (join_pairs (pairs_if (decide (id1 = id2))) (join_pairs (join_pairs (pairs_if (decide (tps1 = tps2))) (pair_types rho tps1 tps2)) (pair_exprs rho args1 args2)))
     | _ =>
       Option.none)
   | (Expr.IsConstructor expr1 id1) =>
@@ -3525,7 +3525,7 @@ def pair_expr (rho : List IdPair) (e : Expr) (f : Expr) : Option (List IdPair) :
   | (Expr.FiniteSet elems1 base1) =>
     (match f with
     | (Expr.FiniteSet elems2 base2) =>
-      (join_pairs (pair_exprs rho elems1 elems2) (pair_type rho base1 base2))
+      (join_pairs (pair_exprs rho elems1 elems2) (join_pairs (pairs_if (decide (base1 = base2))) (pair_type rho base1 base2)))
     | _ =>
       Option.none)
   | (Expr.SetAdd set1 elem1) =>
@@ -3567,7 +3567,7 @@ def pair_expr (rho : List IdPair) (e : Expr) (f : Expr) : Option (List IdPair) :
   | (Expr.FiniteBag elems1 base1) =>
     (match f with
     | (Expr.FiniteBag elems2 base2) =>
-      (join_pairs (pair_entries rho elems1 elems2) (pair_type rho base1 base2))
+      (join_pairs (pair_entries rho elems1 elems2) (join_pairs (pairs_if (decide (base1 = base2))) (pair_type rho base1 base2)))
     | _ =>
       Option.none)
   | (Expr.BagAdd bag1 elem1) =>
@@ -3603,7 +3603,7 @@ def pair_expr (rho : List IdPair) (e : Expr) (f : Expr) : Option (List IdPair) :
   | (Expr.FiniteMap pairs1 default1 keys1 values1) =>
     (match f with
     | (Expr.FiniteMap pairs2 default2 keys2 values2) =>
-      (join_pairs (pair_entries rho pairs1 pairs2) (join_pairs (pair_expr rho default1 default2) (join_pairs (pair_type rho keys1 keys2) (pair_type rho values1 values2))))
+      (join_pairs (pair_entries rho pairs1 pairs2) (join_pairs (pair_expr rho default1 default2) (join_pairs (join_pairs (pairs_if (decide (keys1 = keys2))) (pair_type rho keys1 keys2)) (join_pairs (pairs_if (decide (values1 = values2))) (pair_type rho values1 values2)))))
     | _ =>
       Option.none)
   | (Expr.MapApply map1 key1) =>
