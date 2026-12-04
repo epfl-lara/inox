@@ -199,6 +199,13 @@ theorem noBinder_tr {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     refine noBinder_spine _ _ rfl fun t ht => ?_
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
     exact all_of_zip (Q := fun a => noBinder (tr D S Γ a) = true) (by simpa using hl) ih e he
+  | @app Γ f args As B s hs hf hl _ ihf ih =>
+    simp only [tr, tyE_eq hf, hs, trs_eq]
+    refine noBinder_spine _ _ rfl fun t ht => ?_
+    rcases List.mem_cons.mp ht with rfl | ht
+    · exact ihf
+    · obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
+      exact all_of_zip (Q := fun a => noBinder (tr D S Γ a) = true) hl ih e he
   | assume _ _ _ ihb => simpa [tr] using ihb
   | @adt Γ c d i fs args hc hl _ ih =>
     simp only [tr, hc, trs_eq]
@@ -232,13 +239,13 @@ of the types of its parameters, on which the call gives a value, with some fuel.
 def Called (M : SmtModel) (c : SmtTerm) : Prop :=
   ∃ s ∈ S, ∃ us vs, c = spine (.UConst (nm s.name) (s.toDef D).ty) us ∧
     us.map (__smtx_model_eval M) = vs.map (trV D) ∧
-    List.Forall₂ (HasV D) vs (s.params.map Prod.snd) ∧ ∃ n v, fcall G O P n s.name [] [] vs = .Ok v
+    List.Forall₂ (HasV D) vs (s.params.map Prod.snd) ∧ ∃ n v, SRes G O P n s vs v
 
 /-- `Called`, of a call and its arguments seen through `w`. -/
 def CalledW (M : SmtModel) (w : SmtTerm → SmtTerm) (c : SmtTerm) : Prop :=
   ∃ s ∈ S, ∃ us vs, c = w (spine (.UConst (nm s.name) (s.toDef D).ty) us) ∧
     us.map (fun u => __smtx_model_eval M (w u)) = vs.map (trV D) ∧
-    List.Forall₂ (HasV D) vs (s.params.map Prod.snd) ∧ ∃ n v, fcall G O P n s.name [] [] vs = .Ok v
+    List.Forall₂ (HasV D) vs (s.params.map Prod.snd) ∧ ∃ n v, SRes G O P n s vs v
 
 /-- The terms of the expressions of `Γ` have through `w`, in `N`, the values that they have in
 `M`. -/
@@ -354,7 +361,7 @@ set_option maxHeartbeats 1600000 in
 value in the models where the calls and the variables agree, each call that its term reaches,
 through `w` and under literals that have their values in a model where the terms have through `w`
 the values of the first, is a call of a function of the program that gives a value. -/
-theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
+theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : HasTy D S Γ e T) : Reach G O P D S n Γ e := by
   have hPD := hP.data
@@ -568,9 +575,41 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
         (fun p hp => ev hO hty hS hPD hct (hargs p hp)) hvs
       rw [call_tenv hP hmem] at he
       exact ⟨s, hmem, _, vs, hr.2.symm,
-        (through_list hT args _ hlen hargs).trans (hvsM M hw hc hV), hvsT, n, v, he⟩
+        (through_list hT args _ hlen hargs).trans (hvsM M hw hc hV), hvsT, n, v, .inl he⟩
     · split at hr <;> simp [reachesW] at hr
     · exact reach_list hE hw hc hV hN hT hK args _ vs ih hlen hvs hr
+  | @app Γ f args As B s hs hf hl hargs ihf ih =>
+    intro env v hE he M hw hc hV N w hN hT K hK c hr
+    rw [feval] at he
+    ok_split he
+    rename_i cv hcv
+    ok_split he
+    rename_i vs hvs
+    obtain ⟨hmem, happ, hps, hret⟩ := findApp_spec hs
+    have hall : ∀ p ∈ (f :: args).zip (.FunctionType As B :: As), HasTy D S Γ p.1 p.2 := by
+      intro p hp
+      simp only [List.zip_cons_cons, List.mem_cons] at hp
+      rcases hp with rfl | hp
+      · exact hf
+      · exact hargs p hp
+    have hih : ∀ p ∈ (f :: args).zip (.FunctionType As B :: As), Reach G O P D S n Γ p.1 := by
+      intro p hp
+      simp only [List.zip_cons_cons, List.mem_cons] at hp
+      rcases hp with rfl | hp
+      · exact ihf
+      · exact ih p hp
+    have hlen : (f :: args).length = (Ty.FunctionType As B :: As).length := by simp [hl]
+    have hfl : feval_list G O P n env (f :: args) = .Ok (cv :: vs) := by
+      rw [feval_list, hcv]; dsimp only; rw [hvs]
+    simp only [tr, tyE_eq hf, hs, trs_eq] at hr
+    rcases reaches_spine _ _ hr with hr | hr | hr
+    · obtain ⟨hvsT, hvsM⟩ := ev_list hE (f :: args) (.FunctionType As B :: As) (cv :: vs) hlen
+        (fun p hp => ev hO hty hS hPD hct (hall p hp)) hfl
+      exact ⟨s, hmem, _, cv :: vs, hr.2.symm,
+        (through_list hT (f :: args) _ hlen hall).trans (hvsM M hw hc hV),
+        by rw [hps]; exact hvsT, n, v, .inr ⟨happ, cv, vs, rfl, he⟩⟩
+    · split at hr <;> simp [reachesW] at hr
+    · exact reach_list hE hw hc hV hN hT hK (f :: args) _ (cv :: vs) hih hlen hfl hr
   | assume _ _ ihp ihb =>
     intro env v hE he M hw hc hV N w hN hT K hK c hr
     rw [feval] at he
@@ -642,7 +681,7 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
 value, each call that its term reaches, under literals that have their values in a well-formed
 model where the calls and the variables agree, is a call of a function of the program that gives
 a value. -/
-theorem called_of_reaches (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
+theorem called_of_reaches (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : HasTy D S Γ e T) {env : Env} {v : Value} (hE : EnvTy D Γ env)
     (he : feval G O P n env e = .Ok v) {M : SmtModel} (hw : model_wf M) (hc : CallsOk G O P D S n M)
@@ -656,7 +695,7 @@ value, each call that the term of its body reaches, through `w`, is a call that 
 The body is evaluated in a model `M` where the calls agree and the constants of the parameters
 have the values of the arguments, and the literals have their values in a model where the terms
 have through `w` the values that they have in `M`. -/
-theorem called_of_call (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
+theorem called_of_call (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {s : Sig} {body : Expr} (hbody : HasBody G P s body) (hbty : HasTy D S s.params body s.ret)
     {vs : List Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) {n : Int} {v : Value}
     (hcall : fcall G O P n s.name [] [] vs = .Ok v) {M : SmtModel} (hw : model_wf M)
@@ -719,6 +758,7 @@ def assumesW (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm 
         decide (SmtTerm.not (.eq (w (tr D S Γ b)) (.qdiv (.Numeral 0) (.Numeral 1))) = φ)) ||
       assumesW D S Γ w K φ a || assumesW D S Γ w K φ b
   | .FunctionInvocation _ _ args | .ADT _ _ args | .Tuple args => assumesAny D S Γ w K φ args
+  | .Application f args => assumesW D S Γ w K φ f || assumesAny D S Γ w K φ args
   | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => assumesW D S Γ w K φ a
   | _ => false
 
@@ -1083,6 +1123,17 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     have hlen : args.length = (s.params.map Prod.snd).length := by simpa using hl
     simp only [assumesW] at hr
     exact assumed_list hE hw hc hV hN hT hK args _ vs ih hlen hvs hr
+  | @app Γ f args As B s hs hf hl hargs ihf ih =>
+    intro env v hE he M hw hc hV N w hN hT K hK φ hr
+    rw [feval] at he
+    ok_split he
+    rename_i cv hcv
+    ok_split he
+    rename_i vs hvs
+    simp only [assumesW, Bool.or_eq_true] at hr
+    rcases hr with hr | hr
+    · exact ihf env cv hE hcv M hw hc hV N w hN hT K hK φ hr
+    · exact assumed_list hE hw hc hV hN hT hK args _ vs ih hl hvs hr
   | @assume Γ p b T htp _ ihp ihb =>
     intro env v hE he M hw hc hV N w hN hT K hK φ hr
     rw [feval] at he
@@ -1139,7 +1190,7 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 /-- The assumptions that a call goes through hold: where a call of a function of `S` gives a
 value, the term of each assumption that the evaluation of its body goes through, through `w`, is
 true, with the models of `called_of_call`. -/
-theorem assumed_of_call (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
+theorem assumed_of_call (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {s : Sig} {body : Expr} (hbody : HasBody G P s body) (hbty : HasTy D S s.params body s.ret)
     {vs : List Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) {n : Int} {v : Value}
     (hcall : fcall G O P n s.name [] [] vs = .Ok v) {M : SmtModel} (hw : model_wf M)

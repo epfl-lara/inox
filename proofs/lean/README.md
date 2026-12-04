@@ -1549,6 +1549,15 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   values of one class to arguments of one class gives results of one class
   (`apply_same`). The code of a function value in the bridge (`funCode`) is
   the integer of its class.
+  In the bridge, an application of a function value is a call of a
+  dispatcher, a function of the signatures whose first parameter is the
+  function value (`Sig.app`, `HasTy.app`), and the typing of the program asks
+  that the results of the applications have its type and are the same value
+  of Logos for functions and arguments that are the same values of Logos
+  (`AppSig`). [`Applied.lean`](Inox/Applied.lean) proves both for the
+  applications of the semantics, where the oracle types the function values
+  (`apply_has_type`, `apply_trV`). The signatures read from a certificate
+  have no dispatcher yet.
   [`Lowered.lean`](Inox/Lowered.lean) relates an expression of the input to
   what Logos reads of its lowering, whose symbols have other names, whose
   errors are assumptions that fail and whose sums and products of two integers
