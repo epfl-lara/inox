@@ -1556,8 +1556,11 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   of Logos for functions and arguments that are the same values of Logos
   (`AppSig`). [`Applied.lean`](Inox/Applied.lean) proves both for the
   applications of the semantics, where the oracle types the function values
-  (`apply_has_type`, `apply_trV`). The signatures read from a certificate
-  have no dispatcher yet.
+  (`apply_has_type`, `apply_trV`), so that a dispatcher of function values
+  whose arguments and results are integers, Booleans, bit-vectors or function
+  values is one of the typing of the programs without a graph
+  (`appSig_noGraph`). The signatures read from a certificate have no
+  dispatcher yet.
   [`Lowered.lean`](Inox/Lowered.lean) relates an expression of the input to
   what Logos reads of its lowering, whose symbols have other names, whose
   errors are assumptions that fail and whose sums and products of two integers

@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Bits
+import Inox.Bridge
 
 /-!
 # Applications of function values, for the bridge
@@ -139,5 +139,57 @@ theorem apply_trV (hR : O.Respects) (D : List Data) {n : Int} {f g : Value} {vs 
   rw [hs] at hs'
   cases hs'
   exact trV_same D hsame
+
+/-- The oracle types the values of the types of `ArgTy` as the bridge does, where the bridge
+types the function values as the oracle does. -/
+theorem has_type_of_hasV' (hO : O.Sound) {v : Value} {T : Ty} (hT : ArgTy T)
+    (h : letI := oracleTyping O P; HasV D v T) : O.has_type P noEnv v T = true := by
+  letI := oracleTyping O P
+  by_cases hf : ∀ As B, T ≠ .FunctionType As B
+  · exact has_type_of_hasV hO noEnv hT hf h
+  · simp only [not_forall, not_not] at hf
+    obtain ⟨As, B, rfl⟩ := hf
+    cases v <;> try (simp [HasV] at h; done)
+    exact h.2
+
+theorem have_types_of_hasV (hO : O.Sound) : ∀ {vs : List Value} {Ts : List Ty}, ArgTys Ts →
+    (letI := oracleTyping O P; List.Forall₂ (HasV D) vs Ts) →
+    List.Forall₂ (fun v T => O.has_type P noEnv v T = true) vs Ts
+  | [], [], _, _ => .nil
+  | _ :: _, _ :: _, hT, .cons hv hvs =>
+    .cons (has_type_of_hasV' hO (hT _ List.mem_cons_self) hv)
+      (have_types_of_hasV hO (fun T hm => hT T (List.mem_cons_of_mem _ hm)) hvs)
+
+/-- A dispatcher of the function values from `As` to `B`, types of `ArgTy`, is one of the
+typing of the programs without a graph, where the oracle types the function values and answers
+alike on equivalent values: the applications of the semantics give results of its type, the same
+value of Logos for functions and arguments that are the same values of Logos. -/
+theorem appSig_noGraph (hO : O.Sound) (hR : O.Respects) {s : Sig} {As : List Ty} {B : Ty}
+    (happ : s.app = true) (hps : s.params.map Prod.snd = .FunctionType As B :: As)
+    (hret : s.ret = B) (hAs : ArgTys As) (hB : ArgTy B)
+    (hno : match P with | .Program fs _ _ _ _ => ∀ fd, lookup_fun fs s.name ≠ .Ok fd) :
+    letI := oracleTyping O P; AppSig noGraph O P D s := by
+  letI := oracleTyping O P
+  refine ⟨happ, rfl, hno, fun n f vs v hvs ha => ?_, fun n f vs v f' vs' v' hvs hvs' he ha ha' => ?_⟩
+  · rw [hps] at hvs
+    rw [hret]
+    cases hvs with
+    | cons hf hvs =>
+    rw [Inox.FMono.fapply_none hO] at ha
+    have hfT := has_type_of_hasV' (P := P) hO (T := .FunctionType As B) trivial hf
+    have hF : FragTy D B := by
+      cases f <;> try (simp [HasV] at hf; done)
+      exact hf.1.2
+    exact hasV_of_has_type hO hB hF
+      (apply_has_type hO hfT ((have_types_iff hO noEnv).2 (have_types_of_hasV hO hAs hvs)) ha)
+  · rw [hps] at hvs hvs'
+    cases hvs with
+    | cons hf hvs =>
+    cases hvs' with
+    | cons hf' hvs' =>
+    simp only [List.map_cons, List.cons.injEq] at he
+    rw [Inox.FMono.fapply_none hO] at ha ha'
+    exact apply_trV hR D (same_of_trV (T := .FunctionType As B) trivial hf hf' he.1)
+      (sames_of_trV hAs hvs hvs' he.2) ha ha'
 
 end Inox.Bridge
