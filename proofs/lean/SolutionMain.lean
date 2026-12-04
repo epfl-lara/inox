@@ -84,15 +84,24 @@ def whySource (r : TermSteps) : String :=
   else if !varsCheck D S Γ then "the free variables of its query are not of the fragment"
   else "its base clauses are not the translations of expressions of the fragment"
 
+/-- The facts of `r`, with their kinds, whose flags are `false`: `flags` says, for each fact, whether
+a check covers it. -/
+def unflagged (r : TermSteps) (flags : List Bool) :=
+  ((r.facts.zip r.kinds).zip flags).filterMap fun (p, b) => if b then none else some p
+
+/-- For each fact of `r`, whether `Inox.Justified.justCovered r covered` holds of it, where `flags`
+says of which facts `covered` holds: `justCovered` reads `covered` at that fact only. -/
+def justFlags (r : TermSteps) (flags : List Bool) : List Bool :=
+  (r.facts.zip flags).map fun (t, b) => Inox.Justified.justCovered r (fun _ => b) t
+
 /-- Why `reachedCheck r` fails: a fresh symbol that is not apart, or the facts that are not
 covered, by the kinds of their rules, with their clauses if `remaining`. -/
-def whyReached (r : TermSteps) (remaining : Bool) (cover : CoverT) : String :=
+def whyReached (r : TermSteps) (remaining : Bool) (flags : List Bool) : String :=
   let S := sigsR r
   if !apart (dataOf r) S (varsOf S r.query) r then
     "a fresh symbol is a function of the program or a variable of the query"
   else
-    let covered := cover.covers
-    let left := (r.facts.zip r.kinds).filter fun p => !covered p.1
+    let left := unflagged r flags
     let kinds := (left.map (·.2.1)).eraseDups
     let counts := kinds.map fun k => s!"{k} {left.countP (·.2.1 == k)}"
     let clauses := if remaining then
@@ -102,22 +111,38 @@ def whyReached (r : TermSteps) (remaining : Bool) (cover : CoverT) : String :=
       clauses
 
 /-- What the checks of a certificate share, each computed once: whether the checker accepts it,
-the terms that Logos reads from it, and, where they are checked and in the fragment, what
-`reachedCheck` reads from them (`reachedCheck_eq_with`). -/
+with and without the refusal of trusted steps, the terms that Logos reads from it, its input, and,
+where the terms are checked and in the fragment, what `reachedCheck` reads from them
+(`reachedCheck_eq_with`) and which of their facts it covers. -/
 structure Read where
+  /-- `accept certificate` -/
+  logos : Except String Checked
+  /-- `acceptTrusting trusted certificate` -/
   accepted : Except String Checked
   steps : Except String TermSteps
   cover : Option CoverT
+  /-- for each fact, whether `cover` covers it: the entailment is tried once per fact -/
+  flags : Thunk (List Bool)
+  input : Except String Inox.Joined.InputRead
 
 def read (certificate : Logos.Sexp) (trusted : Bool) : Read :=
-  let accepted := acceptTrusting trusted certificate
+  let logos := accept certificate
+  let accepted := match logos with
+    | .ok checked =>
+      -- Logos runs again only to say why the proof is refused
+      if !trusted && !checked.trusted.isEmpty then acceptTrusting trusted certificate
+      else .ok checked
+    | .error why => .error why
   let steps := match accepted with
     | .error why => .error why
     | .ok checked => termSteps checked
   let cover := match steps with
     | .ok r => if r.check && sourceCheck r then some (coverT r [] [] false []) else none
     | .error _ => none
-  { accepted, steps, cover }
+  let flags := Thunk.mk fun _ => match steps with
+    | .ok r => r.facts.map (cover.getD (coverT r [] [] false [])).covers
+    | .error _ => []
+  { logos, accepted, steps, cover, flags, input := Inox.Joined.readInput certificate }
 
 /-- Whether the theorem applies to the certificate, and what to say of it, with the terms that
 Logos reads where it applies. -/
@@ -131,8 +156,9 @@ def applies (d : Read) (remaining : Bool) : Option TermSteps × String :=
       if !r.check then (none, s!"on terms: {r.why}")
       else if !sourceCheck r then (none, s!"outside the fragment: {whySource r}")
       else
-        let cover := d.cover.getD (coverT r [] [] false [])
-        if !reachedCheckWith r cover then (none, whyReached r remaining cover)
+        -- `reachedCheckWith r cover`, with the facts that `cover` covers computed once
+        if !(apart (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) r && d.flags.get.all id) then
+          (none, whyReached r remaining d.flags.get)
         else (some r, s!"{r.equations.length} functions, {r.query.length} expressions of the " ++
           s!"query, {r.facts.length} facts")
 
@@ -143,17 +169,18 @@ def terms (d : Read) : Option (Checked × TermSteps) :=
   | .ok checked, .ok r => if r.check && sourceCheck r then some (checked, r) else none
   | _, _ => none
 
-/-- The facts that `covered` doesn't cover, by the kinds of their rules. -/
-def uncovered (r : TermSteps) (covered : Eo.Term → Bool) : Nat × String :=
-  let left := (r.facts.zip r.kinds).filter fun p => !covered p.1
+/-- The facts whose flags are `false`, by the kinds of their rules. -/
+def uncovered (r : TermSteps) (flags : List Bool) : Nat × String :=
+  let left := unflagged r flags
   let kinds := (left.map (·.2.1)).eraseDups
   (left.length, ", ".intercalate (kinds.map fun k => s!"{k} {left.countP (·.2.1 == k)}"))
 
-/-- The facts that `covered` doesn't cover, by the kinds of their rules and the tags of their
+/-- The facts whose flags are `false`, by the kinds of their rules and the tags of their
 clauses. -/
-def uncoveredTagged (r : TermSteps) (covered : Eo.Term → Bool) : Nat × String :=
+def uncoveredTagged (r : TermSteps) (flags : List Bool) : Nat × String :=
   let tags := r.tags ++ List.replicate (r.facts.length - r.tags.length) none
-  let left := ((r.facts.zip r.kinds).zip tags).filter fun ((t, _), _) => !covered t
+  let left := (((r.facts.zip r.kinds).zip tags).zip flags).filterMap fun (p, b) =>
+    if b then none else some p
   let keys := left.map fun ((_, (k, _)), tag) => match tag with
     | some (c, role) => s!"{k} ({c} {role})"
     | none => k
@@ -171,10 +198,10 @@ def appliesTr (d : Read) : Option (Nat × String) :=
     let S := sigsR r
     if !apart (dataOf r) S (varsOf S r.query) r then none
     else
-      let covered := (d.cover.getD (coverT r [] [] false [])).covers
-      let (m, kinds) := uncoveredTagged r covered
+      let flags := d.flags.get
+      let (m, kinds) := uncoveredTagged r flags
       -- those that follow where the counterexamples are ones (`trustedFacts_of_justified`)
-      let (m', kinds') := uncoveredTagged r (Inox.Justified.justCovered r covered)
+      let (m', kinds') := uncoveredTagged r (justFlags r flags)
       let cx := if m' < m then s!"; {m - m'} follow where the counterexamples are ones, " ++
         s!"leaving {m'} [{kinds'}]" else ""
       some (m, s!"trusting {m} of {r.facts.length} facts [{kinds}]{cx}")
@@ -184,17 +211,18 @@ many facts it trusts (`no_input_solution_tr`), and what to say of it. -/
 def joined (certificate : Logos.Sexp) (d : Read)
     (heuristic : Bool := false) : Bool × Nat × String :=
   let cr := terms d
-  match Inox.Joined.readInput certificate, cr with
+  match d.input, cr with
   | .ok R, some (checked, r) =>
     let L := if heuristic then Inox.Joined.Link.of R r
       else Inox.Joined.Link.choose certificate checked R r
-    let covered := (coverT r (L.refinements R) (Inox.Joined.resultRefsOf R r L) true
-      (Inox.Joined.appRefsOf R r L)).covers
+    let cover := coverT r (L.refinements R) (Inox.Joined.resultRefsOf R r L) true
+      (Inox.Joined.appRefsOf R r L)
+    let flags := r.facts.map cover.covers
     let apart := apart (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) r
     let linked := Inox.Joined.linkCheck R r L && Inox.Joined.typedCheck R r L && R.funTysOk
-    let (n, kinds) := uncovered r covered
+    let (n, kinds) := uncovered r flags
     if apart && linked && n == 0 then (true, 0, "the input has no solution")
-    else if apart && linked && (uncovered r (Inox.Justified.justCovered r covered)).1 == 0 &&
+    else if apart && linked && (uncovered r (justFlags r flags)).1 == 0 &&
         Inox.Justified.cxCheck R r L then
       (true, 0, "the input has no solution, where its counterexamples are ones")
     else if R.isFalse then
@@ -208,7 +236,7 @@ def joined (certificate : Logos.Sexp) (d : Read)
     else if !apart then
       (false, 0, "a fresh symbol is a function of the program or a variable of the query")
     else
-      let (m, kinds') := uncovered r (d.cover.getD (coverT r [] [] false [])).covers
+      let (m, kinds') := uncovered r d.flags.get
       let why := if !Inox.Joined.typedCheck R r L then
           "the refinements of the fields of Logos aren't those of the input"
         else "the input isn't lowered to the query without simplifications"
@@ -510,14 +538,14 @@ def main (args : List String) : IO UInt32 := do
           let (holds, k, why) := joined certificate d
           if holds then inputs := inputs + 1
           if holds && k > 0 then trusting := trusting + 1
-          let hasWitness := match accept certificate with
+          let hasWitness := match d.logos with
             | .ok c => (Inox.Joined.readLowering certificate c).isSome
             | .error _ => false
           let witness := if hasWitness then "" else
             " (no lowering witness: the link is found by matching)"
           IO.println s!"  no_input_solution: {why}{witness}"
           if !holds then
-            if let (.ok R, some (checked, r)) := (Inox.Joined.readInput certificate, terms d) then
+            if let (.ok R, some (checked, r)) := (d.input, terms d) then
               for line in census certificate checked R r do IO.println s!"  census: {line}"
               if links then
                 let L := Inox.Joined.Link.of R r
