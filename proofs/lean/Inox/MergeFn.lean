@@ -808,7 +808,7 @@ theorem mergeG_ty (hD : DataOk D) (hw : WrapData D k) {G : Graph} {s : Sig} {B :
       ∃ n ks xs d1 ys d2, vs = [.IntV n, .SetV (.ADTType k []) ks,
         .MapV (.ADTType k []) B xs d1, .MapV (.ADTType k []) B ys d2] ∧
         (∀ x ∈ ks, HasV D x (.ADTType k [])) ∧ FragTy D (.ADTType k []) ∧
-        KeyInf D (.ADTType k []) ∧ FragTy D B ∧ HasV D d1 B ∧ HasV D d2 B ∧
+        (KeyInf D (.ADTType k []) ∧ EqTy D (.ADTType k []) ∧ EqTy D B) ∧ FragTy D B ∧ HasV D d1 B ∧ HasV D d2 B ∧
         (∀ e ∈ xs, HasV D (entKey e) (.ADTType k []) ∧ HasV D (entVal e) B) ∧
         (∀ e ∈ ys, HasV D (entKey e) (.ADTType k []) ∧ HasV D (entVal e) B) := by
     intro vs h
@@ -821,7 +821,7 @@ theorem mergeG_ty (hD : DataOk D) (hw : WrapData D k) {G : Graph} {s : Sig} {B :
       obtain ⟨rfl, hfA, hks⟩ := h1
       obtain ⟨rfl, rfl, -, hfB, hkA, hd1, hxs⟩ := h2
       obtain ⟨rfl, rfl, -, -, -, hd2, hys⟩ := h3
-      exact ⟨_, _, _, _, _, _, rfl, hasVall_iff.mp hks, hfA, hkA, hfB, hd1, hd2,
+      exact ⟨_, _, _, _, _, _, rfl, hasVall_iff.mp hks, hfA.1, hkA, hfB, hd1, hd2,
         hasEs_iff.mp hxs, hasEs_iff.mp hys⟩
   intro vs v hvs hv
   obtain ⟨n, ks, xs, d1, ys, d2, rfl, hks, hfA, hkA, hfB, hd1, hd2, hxs, hys⟩ := hargs vs hvs
@@ -836,8 +836,8 @@ theorem mergeG_ty (hD : DataOk D) (hw : WrapData D k) {G : Graph} {s : Sig} {B :
   simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at heq
   obtain ⟨-, hks_eq, hx_eq, hy_eq⟩ := heq
   have hm' := hasV_merge hks' hd1' hxs' hys'
-  have hy2 := (trV_map_eq hD hkA hd2 hd2' hys hys').mp hy_eq
-  refine (trV_map_eq hD hkA hd2 hd2' hm hm').mpr ⟨hy2.1, fun e _ => ?_⟩
+  have hy2 := (trV_map_eq hD hkA.1 hd2 hd2' hys hys').mp hy_eq
+  refine (trV_map_eq hD hkA.1 hd2 hd2' hm hm').mpr ⟨hy2.1, fun e _ => ?_⟩
   -- the value of a key of the type of the keys in the merges
   have hval : ∀ u, HasV D u (.ADTType k []) →
       trV D (getE D d2 u (takeK xs d1 ks (withoutK ks ys))) =
@@ -852,10 +852,10 @@ theorem mergeG_ty (hD : DataOk D) (hw : WrapData D k) {G : Graph} {s : Sig} {B :
     have hmem := set_mem_of_trV hD hw hks hks' hu hks_eq
     by_cases hin : ∃ x ∈ ks, κ x = κ u
     · rw [ite_cond_eq_true _ _ (eq_true hin), ite_cond_eq_true _ _ (eq_true (hmem.mp hin))]
-      exact map_get_of_trV hD hkA hd1 hd1' hxs hxs' hx_eq
+      exact map_get_of_trV hD hkA.1 hd1 hd1' hxs hxs' hx_eq
     · rw [ite_cond_eq_false _ _ (eq_false hin),
         ite_cond_eq_false _ _ (eq_false (fun h => hin (hmem.mpr h)))]
-      exact map_get_of_trV hD hkA hd2 hd2' hys hys' hy_eq
+      exact map_get_of_trV hD hkA.1 hd2 hd2' hys hys' hy_eq
   rcases List.mem_append.mp ‹e ∈ _› with he | he
   · exact hval _ (hm e he).1
   · exact hval _ (hm' e he).1

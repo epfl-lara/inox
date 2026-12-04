@@ -209,7 +209,7 @@ theorem noBinder_tr {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | sel hx _ ih => simpa [tr, hx, noBinder] using ih
   | frac _ => simp only [tr, lit, noBinder]; split <;> split <;> simp [noBinder]
   | setEmpty _ => simp [tr, trs, noBinder]
-  | setOne _ ih => simpa [tr, trs, noBinder] using ih
+  | setOne _ _ ih => simpa [tr, trs, noBinder] using ih
   | _ => simp only [tr]; (try split) <;> (try split) <;> simp_all [noBinder]
 
 end NoBinder
@@ -413,7 +413,7 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
       ok_split he
       rename_i y hy
       exact ihb env _ hE (eval_bool_ok hy) M hw hc hV N w hN hT K hK c hr
-  | @equals Γ a b T _ _ iha ihb =>
+  | @equals Γ a b T _ _ _ iha ihb =>
     intro env v hE he M hw hc hV N w hN hT K hK c hr
     rw [feval] at he
     ok_split he
@@ -480,7 +480,7 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
   | setEmpty _ =>
     intro env v hE he M hw hc hV N w hN hT K hK c hr
     simp [tr, trs, reachesW] at hr
-  | setOne _ ih =>
+  | setOne _ _ ih =>
     intro env v hE he M hw hc hV N w hN hT K hK c hr
     rw [feval] at he
     ok_split he
@@ -879,7 +879,7 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       ok_split he
       rename_i y hy
       exact ihb env _ hE (eval_bool_ok hy) M hw hc hV N w hN hT K hK φ hr
-  | @equals Γ a b T _ _ iha ihb =>
+  | @equals Γ a b T _ _ _ iha ihb =>
     intro env v hE he M hw hc hV N w hN hT K hK φ hr
     rw [feval] at he
     ok_split he
@@ -981,7 +981,7 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   | setEmpty _ =>
     intro env v hE he M hw hc hV N w hN hT K hK φ hr
     simp [assumesW, assumesAny] at hr
-  | setOne _ ih =>
+  | setOne _ _ ih =>
     intro env v hE he M hw hc hV N w hN hT K hK φ hr
     rw [feval] at he
     ok_split he

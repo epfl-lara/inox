@@ -426,6 +426,88 @@ theorem refinesX_Not {Fs : List Fact} {G : List (Id × Expr)} {a a' : Expr}
     | _ => simp at hv
   | _ => rw [ha] at hv; cases hv
 
+/-- The operators of two numbers: they have no value at a datatype, a set or a closure, the
+values that `Ext` relates to others than themselves. -/
+inductive NumOp : (Expr → Expr → Expr) → Prop where
+  | plus : NumOp .Plus
+  | minus : NumOp .Minus
+  | times : NumOp .Times
+  | division : NumOp .Division
+  | remainder : NumOp .Remainder
+  | modulo : NumOp .Modulo
+  | lessThan : NumOp .LessThan
+  | greaterThan : NumOp .GreaterThan
+  | lessEquals : NumOp .LessEquals
+  | greaterEquals : NumOp .GreaterEquals
+
+theorem refinesX_num_1 {op : Expr → Expr → Expr} (hop : NumOp op) {Fs : List Fact}
+    {G : List (Id × Expr)} {a a' b : Expr} (h : RefinesG (O := O) (P := P) Fs G a a') :
+    RefinesG (O := O) (P := P) Fs G (op a b) (op a' b) := by
+  intro fuel env v hF hG hv
+  cases hop <;>
+  · simp only [eval] at hv ⊢
+    cases ha : eval O P fuel env a with
+    | Ok va =>
+      obtain ⟨va', ha', he⟩ := h fuel env va hF hG ha
+      rw [ha] at hv
+      rw [ha']
+      cases hb : eval O P fuel env b with
+      | Ok vb =>
+        rw [hb] at hv
+        have : va' = va := by
+          cases he with
+          | refl => rfl
+          | _ => cases vb <;>
+              simp [arith_plus, arith_minus, arith_times, arith_div, arith_rem, arith_mod,
+                arith_lt, arith_le] at hv
+        subst this
+        exact ⟨v, hv, .refl v⟩
+      | _ => rw [hb] at hv; cases hv
+    | _ => rw [ha] at hv; cases hv
+
+theorem refinesX_num_2 {op : Expr → Expr → Expr} (hop : NumOp op) {Fs : List Fact}
+    {G : List (Id × Expr)} {a b b' : Expr} (h : RefinesG (O := O) (P := P) Fs G b b') :
+    RefinesG (O := O) (P := P) Fs G (op a b) (op a b') := by
+  intro fuel env v hF hG hv
+  cases hop <;>
+  · simp only [eval] at hv ⊢
+    cases ha : eval O P fuel env a with
+    | Ok va =>
+      rw [ha] at hv
+      cases hb : eval O P fuel env b with
+      | Ok vb =>
+        obtain ⟨vb', hb', he⟩ := h fuel env vb hF hG hb
+        rw [hb] at hv
+        rw [hb']
+        have : vb' = vb := by
+          cases he with
+          | refl => rfl
+          | _ => cases va <;>
+              simp [arith_plus, arith_minus, arith_times, arith_div, arith_rem, arith_mod,
+                arith_lt, arith_le] at hv
+        subst this
+        exact ⟨v, hv, .refl v⟩
+      | _ => rw [hb] at hv; cases hv
+    | _ => rw [ha] at hv; cases hv
+
+theorem refinesX_UMinus {Fs : List Fact} {G : List (Id × Expr)} {a a' : Expr}
+    (h : RefinesG (O := O) (P := P) Fs G a a') :
+    RefinesG (O := O) (P := P) Fs G (.UMinus a) (.UMinus a') := by
+  intro fuel env v hF hG hv
+  simp only [eval] at hv ⊢
+  cases ha : eval O P fuel env a with
+  | Ok va =>
+    obtain ⟨va', ha', he⟩ := h fuel env va hF hG ha
+    rw [ha] at hv
+    rw [ha']
+    have : va' = va := by
+      cases he with
+      | refl => rfl
+      | _ => simp [arith_neg] at hv
+    subst this
+    exact ⟨v, hv, .refl v⟩
+  | _ => rw [ha] at hv; cases hv
+
 theorem refinesX_Equals_1 (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)
     {Fs : List Fact} {G : List (Id × Expr)}
     {a a' b : Expr} (h : RefinesG (O := O) (P := P) Fs G a a') :
@@ -2318,6 +2400,27 @@ def rewriteX (fe : Bool) (nc : Id → Bool)
     List Fact → List (Id × Expr) → List Nat → Expr → Option Expr
   | Fs, G, [], e => r Fs G e
   | Fs, G, 1 :: p, .Not a => (rewriteX fe nc r Fs G p a).map .Not
+  | Fs, G, 1 :: p, .Plus a b => (rewriteX fe nc r Fs G p a).map (.Plus · b)
+  | Fs, G, 2 :: p, .Plus a b => (rewriteX fe nc r Fs G p b).map (.Plus a ·)
+  | Fs, G, 1 :: p, .Minus a b => (rewriteX fe nc r Fs G p a).map (.Minus · b)
+  | Fs, G, 2 :: p, .Minus a b => (rewriteX fe nc r Fs G p b).map (.Minus a ·)
+  | Fs, G, 1 :: p, .Times a b => (rewriteX fe nc r Fs G p a).map (.Times · b)
+  | Fs, G, 2 :: p, .Times a b => (rewriteX fe nc r Fs G p b).map (.Times a ·)
+  | Fs, G, 1 :: p, .Division a b => (rewriteX fe nc r Fs G p a).map (.Division · b)
+  | Fs, G, 2 :: p, .Division a b => (rewriteX fe nc r Fs G p b).map (.Division a ·)
+  | Fs, G, 1 :: p, .Remainder a b => (rewriteX fe nc r Fs G p a).map (.Remainder · b)
+  | Fs, G, 2 :: p, .Remainder a b => (rewriteX fe nc r Fs G p b).map (.Remainder a ·)
+  | Fs, G, 1 :: p, .Modulo a b => (rewriteX fe nc r Fs G p a).map (.Modulo · b)
+  | Fs, G, 2 :: p, .Modulo a b => (rewriteX fe nc r Fs G p b).map (.Modulo a ·)
+  | Fs, G, 1 :: p, .LessThan a b => (rewriteX fe nc r Fs G p a).map (.LessThan · b)
+  | Fs, G, 2 :: p, .LessThan a b => (rewriteX fe nc r Fs G p b).map (.LessThan a ·)
+  | Fs, G, 1 :: p, .GreaterThan a b => (rewriteX fe nc r Fs G p a).map (.GreaterThan · b)
+  | Fs, G, 2 :: p, .GreaterThan a b => (rewriteX fe nc r Fs G p b).map (.GreaterThan a ·)
+  | Fs, G, 1 :: p, .LessEquals a b => (rewriteX fe nc r Fs G p a).map (.LessEquals · b)
+  | Fs, G, 2 :: p, .LessEquals a b => (rewriteX fe nc r Fs G p b).map (.LessEquals a ·)
+  | Fs, G, 1 :: p, .GreaterEquals a b => (rewriteX fe nc r Fs G p a).map (.GreaterEquals · b)
+  | Fs, G, 2 :: p, .GreaterEquals a b => (rewriteX fe nc r Fs G p b).map (.GreaterEquals a ·)
+  | Fs, G, 1 :: p, .UMinus a => (rewriteX fe nc r Fs G p a).map .UMinus
   | Fs, G, 1 :: p, .Equals a b => (rewriteX fe nc r Fs G p a).map (.Equals · b)
   | Fs, G, 2 :: p, .Equals a b => (rewriteX fe nc r Fs G p b).map (.Equals a ·)
   | Fs, G, 1 :: p, .ADTSelector a f => (rewriteX fe nc r Fs G p a).map (.ADTSelector · f)
@@ -2349,6 +2452,7 @@ def rewriteX (fe : Bool) (nc : Id → Bool)
 section
 variable {O : Oracle} {P : Program}
 
+set_option maxHeartbeats 3200000 in
 theorem rewriteX_refines (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {fe : Bool}
     (hfe : fe = false → funEq P = false)
     {nc : Id → Bool} (hnc : ∀ c, nc c = true → ∀ tps fuel env vs,
@@ -2377,6 +2481,27 @@ theorem rewriteX_refines (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) 
           | exact refinesG_Assume_2 ih
           | exact refinesG_Forall hO ih
           | exact refinesX_Not ih
+          | exact refinesX_UMinus ih
+          | exact refinesX_num_1 .plus ih
+          | exact refinesX_num_2 .plus ih
+          | exact refinesX_num_1 .minus ih
+          | exact refinesX_num_2 .minus ih
+          | exact refinesX_num_1 .times ih
+          | exact refinesX_num_2 .times ih
+          | exact refinesX_num_1 .division ih
+          | exact refinesX_num_2 .division ih
+          | exact refinesX_num_1 .remainder ih
+          | exact refinesX_num_2 .remainder ih
+          | exact refinesX_num_1 .modulo ih
+          | exact refinesX_num_2 .modulo ih
+          | exact refinesX_num_1 .lessThan ih
+          | exact refinesX_num_2 .lessThan ih
+          | exact refinesX_num_1 .greaterThan ih
+          | exact refinesX_num_2 .greaterThan ih
+          | exact refinesX_num_1 .lessEquals ih
+          | exact refinesX_num_2 .lessEquals ih
+          | exact refinesX_num_1 .greaterEquals ih
+          | exact refinesX_num_2 .greaterEquals ih
           | exact refinesX_Equals_1 hO hEq ih
           | exact refinesX_Equals_2 hO hEq ih
           | exact refinesX_ADTSelector ih
@@ -2417,6 +2542,27 @@ end
 def subAt : List Nat → Expr → Option Expr
   | [], e => some e
   | 1 :: p, .Not a => subAt p a
+  | 1 :: p, .Plus a _ => subAt p a
+  | 2 :: p, .Plus _ b => subAt p b
+  | 1 :: p, .Minus a _ => subAt p a
+  | 2 :: p, .Minus _ b => subAt p b
+  | 1 :: p, .Times a _ => subAt p a
+  | 2 :: p, .Times _ b => subAt p b
+  | 1 :: p, .Division a _ => subAt p a
+  | 2 :: p, .Division _ b => subAt p b
+  | 1 :: p, .Remainder a _ => subAt p a
+  | 2 :: p, .Remainder _ b => subAt p b
+  | 1 :: p, .Modulo a _ => subAt p a
+  | 2 :: p, .Modulo _ b => subAt p b
+  | 1 :: p, .LessThan a _ => subAt p a
+  | 2 :: p, .LessThan _ b => subAt p b
+  | 1 :: p, .GreaterThan a _ => subAt p a
+  | 2 :: p, .GreaterThan _ b => subAt p b
+  | 1 :: p, .LessEquals a _ => subAt p a
+  | 2 :: p, .LessEquals _ b => subAt p b
+  | 1 :: p, .GreaterEquals a _ => subAt p a
+  | 2 :: p, .GreaterEquals _ b => subAt p b
+  | 1 :: p, .UMinus a => subAt p a
   | 1 :: p, .Equals a _ => subAt p a
   | 2 :: p, .Equals _ b => subAt p b
   | 1 :: p, .ADTSelector a _ => subAt p a

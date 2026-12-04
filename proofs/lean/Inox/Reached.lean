@@ -2329,7 +2329,7 @@ theorem noVarB_tr {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | sel hx _ ih => simpa [tr, hx, noVarB] using ih
   | frac _ => simp only [tr, lit, noVarB]; split <;> split <;> simp [noVarB]
   | setEmpty _ => simp [tr, trs, noVarB]
-  | setOne _ ih => simpa [tr, trs, noVarB] using ih
+  | setOne _ _ ih => simpa [tr, trs, noVarB] using ih
   | _ => simp only [tr]; (try split) <;> (try split) <;> simp_all [noVarB]
 
 theorem mem_bindParams_snd : ∀ {ps : List (native_String × SmtType)} {us : List SmtTerm}
@@ -4433,7 +4433,7 @@ end Steps
 /-- What the check of `Inox/Source.lean` gives for a function of the equations, with its body, in
 a program that has the functions `extra` after them
 and the refinements `R`. -/
-theorem eqBody_of_checkR (R : List Refinement) {D : List Data} (hD : DataOk D)
+theorem eqBody_of_checkR (R : List Refinement) {D : List Data} (hD : DataOk D) (hF : FoData D)
     {eqs : List Equation} {U : List Sig}
     {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true) {e : Equation} (he : e ∈ eqs)
     (h : eqCheck D (sigsOf eqs ++ U) e = true) {G : Graph} (hG : G (sigOf e).name = none) :
@@ -4442,12 +4442,12 @@ theorem eqBody_of_checkR (R : List Refinement) {D : List Data} (hD : DataOk D)
   simp only [eqCheck, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨hp, ht⟩, hk⟩, hi⟩ := h
   obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hk
-  have hnd := (sigOk_of_check hD hS).nodup
+  have hnd := (sigOk_of_check hD hF hS).nodup
   rw [List.map_append] at hnd
   refine ⟨⟨hG, lookup_fun_append_left extra (lookup_funOf (List.nodup_append.mp hnd).1 e he)⟩, ?_,
     hp, ht⟩
   rw [kind_spec hk]
-  exact infer_sound hD _ _ _ k (hi.trans hk)
+  exact infer_sound hD hF _ _ _ k (hi.trans hk)
 
 /-- The value that a binding of the values `vs` gives a variable, of what `Q` says of `vs`. -/
 theorem bind_lookup_with {Q : Value → Ty → Prop} :
@@ -4536,15 +4536,16 @@ theorem no_solution_of_reachedTrAt {G : Graph} {O : Oracle} (sound : LogosSound)
         (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs := by
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   obtain ⟨⟨⟨⟨hD', hS'⟩, hE'⟩, hΓ'⟩, hB'⟩ := hsrc
+  have hF := foData_of_check hD'
   have hD := dataOk_of_check hD'
-  have hS := sigOk_of_check hD hS'
-  have hP := progTy_of_checkR Rf hD hS' hE' hG hU
+  have hS := sigOk_of_check hD hF hS'
+  have hP := progTy_of_checkR Rf hD hF hS' hE' hG hU
   have hE : ∀ e ∈ r.equations, EqBody G (programWithR (dataOf r) Rf r.equations extra)
       (dataOf r) (sigsR r) e :=
-    fun e he => eqBody_of_checkR Rf (U := freeSigs r) hD hS' he (List.all_eq_true.mp hE' e he)
+    fun e he => eqBody_of_checkR Rf (U := freeSigs r) hD hF hS' he (List.all_eq_true.mp hE' e he)
       (hG e he)
-  have hΓ := varsFresh_of_check hΓ'
-  have hB := baseFor_of_check hD hB'
+  have hΓ := varsFresh_of_check hF hΓ'
+  have hB := baseFor_of_check hD hF hB'
   intro vs htv hRa hLs hFs hWs htrustF ⟨hvs, bs, hbs, hsol⟩
   have hTy : typed = true → ∀ x A, simpleTy A = true →
       (varsOf (sigsR r) r.query).lookup x = some A → ∃ w,
@@ -4575,7 +4576,7 @@ theorem no_solution_of_reachedTrAt {G : Graph} {O : Oracle} (sound : LogosSound)
     (keeps_of_apart hapart)
     (factsHold_of_except_sub
       (fun _ h _ hsub => holds_reachedCovered hO hty hS hP rfl hEnv hbase rfl rfl hE rfl
-        (fun q hq => ⟨query_ty_of_check hD hB' q hq, (hsol q hq).imp fun _ hn => ⟨_, hn⟩⟩) hRr hTy
+        (fun q hq => ⟨query_ty_of_check hD hF hB' q hq, (hsol q hq).imp fun _ hn => ⟨_, hn⟩⟩) hRr hTy
         (hRa bs hbs) (hLs bs hbs) (hFs bs hbs) (hWs bs hbs) h hsub)
       (fun _ h => h)
       (htrustF bs hbs)) _
@@ -4606,10 +4607,11 @@ theorem base_true_of_solution {G : Graph} {O : Oracle} (hO : O.Sound) (hty : Log
     ∀ t ∈ r.base, __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   obtain ⟨⟨⟨⟨hD', hS'⟩, hE'⟩, _⟩, hB'⟩ := hsrc
+  have hF := foData_of_check hD'
   have hD := dataOk_of_check hD'
-  have hS := sigOk_of_check hD hS'
-  have hP := progTy_of_checkR Rf hD hS' hE' hG hU
-  have hB := baseFor_of_check hD hB'
+  have hS := sigOk_of_check hD hF hS'
+  have hP := progTy_of_checkR Rf hD hF hS' hE' hG hU
+  have hB := baseFor_of_check hD hF hB'
   intro t ht
   have hEnv : EnvTy (dataOf r) (varsOf (sigsR r) r.query) (Env.Env [] bs) := by
     intro x T hx w hw'

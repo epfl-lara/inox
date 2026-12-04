@@ -7712,9 +7712,23 @@ theorem ek_hasV {D : List Data} {τ τs : List (Id × Id)} {A : Ty} {e : EK}
     · cases hok
   | _ => simp [ekOf] at he
 
+theorem ek_eqTy {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {A : Ty}
+    (hok : ekTyOk D τ τs A = true) : EqTy D (lowTy τs A) := by
+  refine ⟨?_, .inr hF⟩
+  cases A with
+  | IntegerType => trivial
+  | BooleanType => trivial
+  | TypeParameter a =>
+    simp only [ekTyOk] at hok
+    split at hok
+    · next c s hc hs => simp only [lowTy, hs]; trivial
+    · cases hok
+  | _ => simp [ekTyOk] at hok
+
 /-- The value of the query of a variable of the input of a set or a map is of the type of the
 variable of the query. -/
-theorem sm_hasV {D : List Data} {τ τs : List (Id × Id)} {T' T : Ty} {K : Id → Option Id}
+theorem sm_hasV {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {T' T : Ty}
+    {K : Id → Option Id}
     {cs : List Constructor} {ss : List ADTSort}
     (hT : smTyOk D τ τs T' T = true) {v : Value} (hv : OfTy cs ss T' v) :
     HasV D (lowerQ K τ τs T' v) T := by
@@ -7732,7 +7746,7 @@ theorem sm_hasV {D : List Data} {τ τs : List (Id × Id)} {T' T : Ty} {K : Id �
         unfold lowerQ; simp [smKind, he]
       rw [hq]
       simp only [smTy, HasV]
-      refine ⟨trivial, ek_frag hel, hasVall_iff.mpr fun x hx => ?_⟩
+      refine ⟨trivial, ⟨ek_frag hel, ek_eqTy hF hel⟩, hasVall_iff.mpr fun x hx => ?_⟩
       obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
       exact ek_hasV hel he (h y hy)
   | MapType A B =>
@@ -7748,7 +7762,8 @@ theorem sm_hasV {D : List Data} {τ τs : List (Id × Id)} {T' T : Ty} {K : Id �
           unfold lowerQ; simp [smKind, hka, hwb]
         rw [hq]
         simp only [smTy, HasV]
-        refine ⟨trivial, trivial, ek_frag hA, ek_frag hB, infSort_finite hinf, ek_hasV hB hwb hd,
+        refine ⟨trivial, trivial, ek_frag hA, ek_frag hB,
+          ⟨infSort_finite hinf, ek_eqTy hF hA, ek_eqTy hF hB⟩, ek_hasV hB hwb hd,
           hasEs_iff.mpr fun en hen => ?_⟩
         obtain ⟨⟨a, b⟩, hab, rfl⟩ := List.mem_map.mp hen
         exact ⟨ek_hasV hA hka (h1 a b hab), ek_hasV hB hwb (h2 a b hab)⟩
@@ -11410,7 +11425,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
               simp only [smTyOk, Bool.and_eq_true] at hT; exact hT.1.1
             have hnf : isFunTy T' = false := by revert hsk; cases T' <;> simp [smKind, isFunTy]
             simp only [hnf, Bool.false_eq_true, ↓reduceIte]
-            exact sm_hasV hT (typed_of_sm hv hsk)
+            exact sm_hasV (foData_of_source hsrc) hT (typed_of_sm hv hsk)
         · cases hT
       · next hpre =>
         obtain ⟨y, T⟩ := p
@@ -11561,6 +11576,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       refine ⟨by simp [freeBodies], fun p hp => ?_⟩
       have hsrc' := hsrc
       simp only [sourceCheck, Bool.and_eq_true] at hsrc'
+      have hF := foData_of_check hsrc'.1.1.1.1
       have hD := dataOk_of_check hsrc'.1.1.1.1
       by_cases ha : ((L.sig R).apps p.1.name).isSome = true
       · -- a function that applications of function values call
@@ -11569,7 +11585,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         have hk' : (L.appTy R p.1.name).bind (fun T => (funKinds L.τ T).map fun (ks, k) =>
             (ks, ((L.resCode p.1.name).map LK.code).getD k)) = some (ks, k) := hk
         obtain ⟨T, hT, _⟩ := Option.bind_eq_some_iff.mp hk'
-        have hnd := (sigOk_of_check hD hsrc'.1.1.1.2).nodup
+        have hnd := (sigOk_of_check hD hF hsrc'.1.1.1.2).nodup
         rw [sigsR, List.map_append] at hnd
         rcases appTy_cases hT with ⟨x, hf, -⟩ | ⟨-, x, -, hf, -⟩
         · obtain ⟨Ts, U, hxT, hgT, -, -, -, -, hSD, s, hs, hsn, hsr, hsc, Ts', hsp, hTs'⟩ :=
@@ -11606,7 +11622,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         subst hc
         obtain ⟨-, -, -, -, -, hψc, hψrc, s, hs, hsn, hsp, hsr⟩ := hU.2 _ _ hm
         have hps : p.1 = s := by
-          have hnd := (sigOk_of_check hD hsrc'.1.1.1.2).nodup
+          have hnd := (sigOk_of_check hD hF hsrc'.1.1.1.2).nodup
           rw [sigsR, List.map_append] at hnd
           exact eq_of_nodup_map (List.nodup_append.mp hnd).2.1 (List.of_mem_zip hp).1 hs hsn.symm
         have hT : L.appTy R p.1.name = none := appTy_none hψc hψrc
@@ -11624,7 +11640,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         obtain ⟨⟨g, h, c⟩, hm, hc⟩ := List.any_eq_true.mp hmg
         obtain ⟨-, ⟨-, -, -, -, k, -, -, -, -, -, -, -, hw, -, sh, hsh, hshn, B, hshp, hshr⟩,
           ⟨sc, hsc, hscn, hscp, hscr⟩, -, hTh, hTc, hυm, hmc, -, -⟩ := mergeCheck_spec (hmgc _ hm)
-        have hnd := (sigOk_of_check hD hsrc'.1.1.1.2).nodup
+        have hnd := (sigOk_of_check hD hF hsrc'.1.1.1.2).nodup
         rw [sigsR, List.map_append] at hnd
         simp only [Bool.or_eq_true, beq_iff_eq] at hc
         rcases hc with hc | hc
@@ -11668,7 +11684,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         simp only [ha, hu, hmg, Bool.false_or, Bool.and_eq_true, beq_iff_eq] at h
         obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp h.1
         rw [kind_spec hk]
-        exact infer_sound hD _ _ _ k (h.2.trans hk)
+        exact infer_sound hD hF _ _ _ k (h.2.trans hk)
     have hRr : RrOk (appGraph O R L (codes O R.program)) O (linkProgram R r L0) (dataOf r) (sigsR r)
         (resultRefsOf R r L0) := by
       unfold resultRefsOf
@@ -11732,7 +11748,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     have hsrc' := hsrc
     simp only [sourceCheck, Bool.and_eq_true] at hsrc'
     refine ⟨bs', hbs', hl', hvs', hvsT', hRa, ?_,
-      freeOk_of_bodiesR _ (dataOk_of_check hsrc'.1.1.1.1) hsrc'.1.1.1.2 hbodies, hRr⟩
+      freeOk_of_bodiesR _ (dataOk_of_check hsrc'.1.1.1.1) (foData_of_check hsrc'.1.1.1.1) hsrc'.1.1.1.2 hbodies, hRr⟩
     intro q' hq'
     have hq1 := hq q' hq'
     simp only [Bool.or_eq_true, List.any_eq_true] at hq1
@@ -11913,7 +11929,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   obtain ⟨bs1, hbs1, hl1, hvs1, -, -, hsol1, -, -⟩ := key sk1
   have hsrc2 := hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc2
-  have hΓv := varsFresh_of_check hsrc2.1.2
+  have hΓv := varsFresh_of_check (foData_of_source hsrc) hsrc2.1.2
   refine base_true_of_solution hO hty hsrc hGe hFree hvs1 hbs1 hsol1
     (Inox.Fresh.wf_setConst hwf (v := .Numeral i) rfl rfl)
     ⟨fun m s' hs' tenv vs v' hvs hcall => ?_, fun x T hx w hw => ?_⟩ t ht
