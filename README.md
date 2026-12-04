@@ -93,8 +93,9 @@ The native libraries are extracted once to `~/.z3/native`
 API is unavailable and Inox falls back to the other solvers.
 
 Executable pins for Linux x86_64 and macOS ARM64 live in [solvers.json](solvers.json).
-To bump one, update its version, exact release URL, executable archive member
-(null for a raw binary), and SHA-256 obtained with `shasum -a 256 DOWNLOAD`.
+To bump one, run `scripts/update-solver.sh SOLVER VERSION`: it takes the URLs and
+SHA-256 digests from the GitHub release API, and warns when the new release is built
+for another glibc or macOS version.
 Run `scripts/fetch-solvers.sh DEST [CACHE]` to install them; cached downloads are
 hash-checked on every use. CVC4 on macOS ARM64 requires Rosetta 2.
 ScalaZ3 is pinned separately in `build.sbt`; it matches executable Z3 by convention,
