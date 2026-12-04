@@ -63,7 +63,7 @@ partial def tyShape : Inox.Semantics.Ty → String
 def whySource (r : TermSteps) : String :=
   let D := dataOf r
   let S := sigsR r
-  let Γ := varsOf r.tuples S r.query
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
   if !dataCheck D then "the datatypes it declares are not of the fragment"
   else if !sigCheck D S then
     let bad := (S.flatMap fun s => s.ret :: s.params.map (·.2)).filter (kind D · |>.isNone)
@@ -98,7 +98,7 @@ def justFlags (r : TermSteps) (flags : List Bool) : List Bool :=
 covered, by the kinds of their rules, with their clauses if `remaining`. -/
 def whyReached (r : TermSteps) (remaining : Bool) (flags : List Bool) : String :=
   let S := sigsR r
-  if !apart (dataOf r) S (varsOf r.tuples S r.query) r then
+  if !apart (dataOf r) S (varsOf r.tuples (fnVars r.tuples r.fns) S r.query) r then
     "a fresh symbol is a function of the program or a variable of the query"
   else
     let left := unflagged r flags
@@ -136,13 +136,92 @@ def tupleNames : Logos.Sexp → List String
     | _ => []
   | _ => []
 
+/-- The type that the table of the solver's symbols writes as `t`, where it is of integers, of
+Booleans or of functions over such types. -/
+partial def hintTy : Logos.Sexp → Option FnTy
+  | .atom "Int" => some (.base .Int)
+  | .atom "Bool" => some (.base .Bool)
+  | .expr (.atom "->" :: ts) =>
+    match ts.reverse with
+    | res :: args =>
+      match args.reverse.mapM hintTy, hintTy res with
+      | some as, some b => some (.fn as b)
+      | _, _ => none
+    | [] => none
+  -- a refinement of a type, read as the type
+  | .expr (.atom "!" :: t :: _) => hintTy t
+  | _ => none
+
+/-- The symbols that `t` applies a function of `apps` to, at the positions of function values,
+with the types of these positions. -/
+partial def appliedFns (apps : List (String × FnTy)) : Logos.Sexp →
+    List (String × FnTy)
+  | .atom _ => []
+  | .expr items =>
+    let here := match items with
+      | .atom d :: args => match apps.lookup d with
+        | some (.fn as b) =>
+          (args.zip (FnTy.fn as b :: as)).filterMap fun
+            | (.atom c, .fn as' b') => some (c, .fn as' b')
+            | _ => none
+        | _ => []
+      | _ => []
+    here ++ items.flatMap (appliedFns apps)
+
+/-- The function values of the script, from the certificate's table of the solver's symbols: the
+variables whose type the table gives a sort of functions, and the functions that apply the
+function values of a type. A hint that nothing relies on (`termSteps`). -/
+def fnHints : Logos.Sexp → FnHints
+  | .expr items =>
+    let symbols := items.flatMap fun
+      | .expr (.atom "solver-symbols" :: symbols) => symbols
+      | _ => []
+    let tys := symbols.filterMap fun
+      | .expr [_, .atom "sort", text, ty] => match hintTy ty with
+        | some (.fn as b) => some (text, FnTy.fn as b)
+        | _ => none
+      | _ => none
+    let nat (s : String) := s.toList.map Char.toNat
+    let apps := symbols.filterMap fun
+      | .expr [.atom name, .atom "application", _, ty] => match hintTy ty with
+        | some (.fn as b) => some (name, FnTy.fn as b)
+        | _ => none
+      | _ => none
+    -- the symbols that the script applies as function values, where the table has the type of
+    -- a variable as a text only
+    let applied := (((items.flatMap (appliedFns apps)).foldl
+        (fun acc p => if acc.any (·.1 == p.1) then acc else acc ++ [p]) []).filter fun p =>
+      symbols.any fun
+        | .expr (.atom name :: .atom "variable" :: _) => name == p.1
+        | _ => false).map fun p => (nat p.1, p.2)
+    { vars := applied ++ symbols.filterMap fun
+        | .expr [.atom name, .atom "variable", _, text] => (tys.lookup text).map (nat name, ·)
+        | .expr [.atom name, .atom "variable", _, _, ty] => match hintTy ty with
+          | some (.fn as b) => some (nat name, .fn as b)
+          | _ => none
+        | _ => none
+      apps := symbols.filterMap fun
+        | .expr [.atom name, .atom "application", _, ty] => match hintTy ty with
+          | some (.fn as b) => some (nat name, .fn as b)
+          | _ => none
+        | _ => none }
+  | _ => {}
+
 /-- The reading of the terms of a certificate that the checker accepts, with the datatypes of
-the names `tups` read back as tuples. -/
+the names `tups` read back as tuples and the function values of `fns`. -/
 def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
-    (tups : List String) : Read :=
+    (tups : List String) (fns : FnHints := {}) : Read :=
   let steps := match accepted with
     | .error why => .error why
-    | .ok checked => termSteps checked (tups.map fun s => s.toList.map Char.toNat)
+    | .ok checked =>
+      -- the names that Logos reads the symbols of the hints with
+      let names := Inox.Joined.logosNames checked
+        ((fns.vars ++ fns.apps).map fun p => String.ofList (p.1.map Char.ofNat))
+      let named (l : List (SmtEval.native_String × FnTy)) := l.filterMap fun p =>
+        (names.lookup (String.ofList (p.1.map Char.ofNat))).map fun y =>
+          (y.toList.map Char.toNat, p.2)
+      termSteps checked (tups.map fun s => s.toList.map Char.toNat)
+        { vars := named fns.vars, apps := named fns.apps }
   let cover := match steps with
     | .ok r => if r.check && sourceCheck r then some (coverT r [] [] false []) else none
     | .error _ => none
@@ -162,8 +241,10 @@ def read (certificate : Logos.Sexp) (trusted : Bool) : Read × Option Read :=
       else .ok checked
     | .error why => .error why
   let names := tupleNames certificate
+  let fns := fnHints certificate
   (readWith certificate logos accepted [],
-    if names.isEmpty then none else some (readWith certificate logos accepted names))
+    if names.isEmpty && fns.vars.isEmpty && fns.apps.isEmpty then none
+    else some (readWith certificate logos accepted names fns))
 
 /-- Whether the theorem applies to the certificate, and what to say of it, with the terms that
 Logos reads where it applies. -/
@@ -178,7 +259,7 @@ def applies (d : Read) (remaining : Bool) : Option TermSteps × String :=
       else if !sourceCheck r then (none, s!"outside the fragment: {whySource r}")
       else
         -- `reachedCheckWith r cover`, with the facts that `cover` covers computed once
-        if !(apart (dataOf r) (sigsR r) (varsOf r.tuples (sigsR r) r.query) r && d.flags.get.all id) then
+        if !(apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r && d.flags.get.all id) then
           (none, whyReached r remaining d.flags.get)
         else (some r, s!"{r.equations.length} functions, {r.query.length} expressions of the " ++
           s!"query, {r.facts.length} facts")
@@ -217,7 +298,7 @@ def appliesTr (d : Read) : Option (Nat × String) :=
   | none => none
   | some (_, r) =>
     let S := sigsR r
-    if !apart (dataOf r) S (varsOf r.tuples S r.query) r then none
+    if !apart (dataOf r) S (varsOf r.tuples (fnVars r.tuples r.fns) S r.query) r then none
     else
       let flags := d.flags.get
       let (m, kinds) := uncoveredTagged r flags
@@ -239,8 +320,10 @@ def joined (certificate : Logos.Sexp) (d : Read)
     let cover := coverT r (L.refinements R) (Inox.Joined.resultRefsOf R r L) true
       (Inox.Joined.appRefsOf R r L)
     let flags := r.facts.map cover.covers
-    let apart := apart (dataOf r) (sigsR r) (varsOf r.tuples (sigsR r) r.query) r
-    let linked := Inox.Joined.linkCheck R r L && Inox.Joined.typedCheck R r L && R.funTysOk
+    let apart := apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
+    -- `no_input_solution` is of the reading without the hints for function values
+    let linked := Inox.Joined.linkCheck R r L && Inox.Joined.typedCheck R r L && R.funTysOk &&
+      r.fns.vars.isEmpty && r.fns.apps.isEmpty
     let (n, kinds) := uncovered r flags
     if apart && linked && n == 0 then (true, 0, "the input has no solution")
     else if apart && linked && (uncovered r (justFlags r flags)).1 == 0 &&
@@ -423,8 +506,8 @@ def shape (e : Expr) : String :=
 def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool) :=
   let S := L.sig R
   let Γ := L.ctx R
-  let Γt := varsOf r.tuples (sigsR r) r.query
-  let Qt := queryOf r.tuples r.query
+  let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+  let Qt := queryOf r.tuples (appIds r) r.query
   let D := dataOf r
   let W := L.wkeys R
   let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
@@ -495,8 +578,8 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
   let L := Link.choose certificate checked R r
   let S := L.sig R
   let Γ := L.ctx R
-  let Γt := varsOf r.tuples (sigsR r) r.query
-  let Qt := queryOf r.tuples r.query
+  let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+  let Qt := queryOf r.tuples (appIds r) r.query
   let W := L.wkeys R
   let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
   let failed := (linkParts R r L).filter (!·.2) |>.map (·.1)
