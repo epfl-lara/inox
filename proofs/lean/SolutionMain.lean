@@ -124,6 +124,9 @@ structure Read where
   /-- for each fact, whether `cover` covers it: the entailment is tried once per fact -/
   flags : Thunk (List Bool)
   input : Except String Inox.Joined.InputRead
+  /-- the input read with the kinds of sets and maps for the parameters and the results of its
+  functions, which `no_input_solution` is also tried with -/
+  inputSets : Thunk (Except String Inox.Joined.InputRead)
 
 /-- The sorts of the script that the certificate's table of the solver's symbols gives a type of
 tuples: the names that the terms are read back with as tuples (`termSteps`), a hint that nothing
@@ -228,7 +231,8 @@ def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
   let flags := Thunk.mk fun _ => match steps with
     | .ok r => r.facts.map (cover.getD (coverT r [] [] false [] [] (lamsOf r))).covers
     | .error _ => []
-  { logos, accepted, steps, cover, flags, input := Inox.Joined.readInput certificate }
+  { logos, accepted, steps, cover, flags, input := Inox.Joined.readInput certificate,
+    inputSets := Thunk.mk fun _ => Inox.Joined.readInput certificate true }
 
 /-- The readings of a certificate: without tuples, and, where its table names datatypes of
 tuples, with these read back as tuples. -/
@@ -317,10 +321,10 @@ def appliesTr (d : Read) : Option (Nat × String) :=
 
 /-- Whether `no_input_solution` applies to `certificate`, of which Logos reads the terms `r`, how
 many facts it trusts (`no_input_solution_tr`), and what to say of it. -/
-def joined (certificate : Logos.Sexp) (d : Read)
+def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.Joined.InputRead)
     (heuristic : Bool := false) : Bool × Nat × String :=
   let cr := terms d
-  match d.input, cr with
+  match input, cr with
   | .ok R, some (checked, r) =>
     let L := if heuristic then Inox.Joined.Link.of R r
       else Inox.Joined.Link.choose certificate checked R r
@@ -358,6 +362,21 @@ def joined (certificate : Logos.Sexp) (d : Read)
     else (false, 0, "the theorem on the terms doesn't apply")
   | .error _, none => (false, 0, "the theorem on the terms doesn't apply")
   | .error why, some _ => (false, 0, s!"the input isn't read: {why}")
+
+/-- `joinedAt` of the input as it is read, or, where that trusts something, of the input read
+with the kinds of sets and maps for the parameters and the results of its functions, where it
+has such kinds and that trusts less. -/
+def joined (certificate : Logos.Sexp) (d : Read)
+    (heuristic : Bool := false) : Bool × Nat × String :=
+  let a := joinedAt certificate d d.input heuristic
+  let differs := match d.inputSets.get with
+    | .ok R => R.sigs.any fun (_, ks, k) =>
+      (k :: ks).any fun | .set _ | .map _ _ => true | _ => false
+    | .error _ => false
+  if (a.1 && a.2.1 == 0) || !differs then a
+  else
+    let b := joinedAt certificate d d.inputSets.get heuristic
+    if b.1 && (!a.1 || b.2.1 < a.2.1) then b else a
 
 
 /-! ## The census: what the end-to-end check doesn't cover
@@ -480,14 +499,23 @@ def headName : Inox.Semantics.Expr → String
 
 /-- The deepest pair of subterms of `e` and `e'`, at the same position, that `lowersCheck`
 refuses where the heads of the others match, `n` deep: the subterm where the lowering of `e` to
-`e'` stops. -/
+`e'` stops. It looks through the assumption that a constraint holds, the instance of a
+quantifier at a skolem and the inlined body of a call, as `holdsCheck` and `trueCheck` do. -/
 def blame (S : LSig) (Γ : Id → Option (Expr × LK)) : Nat → Expr → Expr → Option (Expr × Expr)
   | 0, e, e' => some (e, e')
   | n + 1, e, e' =>
     if lowersCheck S 1000 Γ e e' .any || lowersCheck S 1000 Γ e e' .prim ||
         lowersCheck S 1000 Γ e e' .int then none
     else
-      let inner := match kids e, kids e' with
+      let inner := match e, e' with
+        | q, .Assume p (.BooleanLiteral true) => blame S Γ n q p
+        | .Forall [_] b, .Implies (.BooleanLiteral true) b' => blame S Γ n b b'
+        | .FunctionInvocation f [] es, b' =>
+          if (match b' with | .FunctionInvocation .. => false | _ => true) then
+            (S.inl f).bind fun (ps, body) => blame S (inlineCtx Γ ps es) n body b'
+          else none
+        | _, _ => none
+      let inner := inner.orElse fun _ => match kids e, kids e' with
         | some (i, es), some (j, es') =>
           if i == j && es.length == es'.length then
             (es.zip es').findSome? fun (a, a') => blame S Γ n a a'
@@ -694,7 +722,7 @@ def main (args : List String) : IO UInt32 := do
             " (no lowering witness: the link is found by matching)"
           IO.println s!"  no_input_solution: {why}{witness}"
           if !holds || (links && k > 0) then
-            if let (.ok R, some (checked, r)) := (d.input, terms d) then
+            if let (.ok R, some (checked, r)) := (d.inputSets.get, terms d) then
               for line in census certificate checked R r do IO.println s!"  census: {line}"
               if links then
                 let L := Inox.Joined.Link.of R r
