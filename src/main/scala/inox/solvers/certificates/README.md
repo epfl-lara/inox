@@ -61,7 +61,11 @@ script holds under the intended interpretation of every solution of the query
 (see `unrolling.RuleKernel`), given that the clauses of each template hold for
 the function, lambda or query that the template is of. Together, they give
 that the query has no solution, which is the theorem of an UNSAT answer in
-[`proofs/semantics.md`](../../../../../../proofs/semantics.md).
+[`proofs/semantics.md`](../../../../../../proofs/semantics.md), for the
+function types that the certificate states (see below): under
+`--assume-checked`, the solutions range over total functions only, and the
+solver also takes the query to apply functions only inside their domains, which
+is a hypothesis of the theorem rather than something the certificate shows.
 
 The source of a template is the expression that its clauses are of:
 
@@ -151,7 +155,13 @@ of the session, after the encoders. The `simplifications` section relates these
 terms to the sources: an encoded constraint, under the typing of its variables,
 is the original of the expression of its template, and the body of a function
 is the original of its entry there, or the body of its source definition when
-the solver left it as it is.
+the solver left it as it is. The section starts with how the program compares
+functions, `(function-equality <none, intensional or extensional>)`, and whether
+the values of function types are partial or total, `(function-types <partial or
+total>)`: they are total under `--assume-checked`, where the front-end has
+checked that functions terminate on their domains, which is then part of their
+types (the `function-types` of the program in
+[`proofs/semantics.md`](../../../../../../proofs/semantics.md)).
 
 A source names what its body doesn't have with markers (`unrolling.TemplateGenerator.markers`), whose
 meanings a `(where (<marker> <meaning>) ...)` after the body gives. A marker

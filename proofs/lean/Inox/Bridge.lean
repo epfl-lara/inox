@@ -444,7 +444,7 @@ theorem HasTy.fragTy {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e :
 /-- The body of `s` in `P` is `body`, and the graph `G` doesn't answer its calls. -/
 def HasBody (G : Graph) (P : Program) (s : Sig) (body : Expr) : Prop :=
   G s.name = none ∧ match P with
-  | .Program fs _ _ _ _ =>
+  | .Program fs _ _ _ _ _ =>
     lookup_fun fs s.name = .Ok (.FunDef s.name [] (s.params.map Prod.fst) body)
 
 /-- The graph `G` answers the calls of `s` to values of the types of its parameters by values of
@@ -462,7 +462,7 @@ function values of that type, they are equal exactly when they are the same SMT 
 def AppSig (G : Graph) (O : Oracle) (P : Program) (D : List Data) (s : Sig) : Prop :=
   s.app = true ∧ G s.name = none ∧
   (match P with
-    | .Program fs _ _ _ _ => ∀ fd, lookup_fun fs s.name ≠ .Ok fd) ∧
+    | .Program fs _ _ _ _ _ => ∀ fd, lookup_fun fs s.name ≠ .Ok fd) ∧
   (∀ n f vs v, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
     fapply G O P n f vs = .Ok v → HasV D v s.ret) ∧
   (∀ n f vs v f' vs', List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
@@ -501,7 +501,7 @@ theorem fcall_body {s : Sig} {body : Expr} (h : HasBody G P s body) (hn : ¬n �
       | .OutOfFuel => .OutOfFuel := by
   obtain ⟨hG, hl⟩ := h
   cases P with
-  | Program fs _ _ _ _ =>
+  | Program fs _ _ _ _ _ =>
   dsimp only at hl
   rw [fcall, dite_eq_right_of_eq_false (eq_false hn), hG]
   simp only [hl]; rfl
@@ -514,7 +514,7 @@ theorem AppSig.no_call {D : List Data} {s : Sig} (h : AppSig G O P D s) (tps ten
   by_cases hn : n ≤ 0
   · rw [fcall_zero hn] at hc; cases hc
   cases P with
-  | Program fs _ _ _ _ =>
+  | Program fs _ _ _ _ _ =>
   dsimp only at hp
   rw [fcall, dite_eq_right_of_eq_false (eq_false hn), hg] at hc
   dsimp only at hc
@@ -2418,7 +2418,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     obtain ⟨hvsT, hvsM⟩ := ev_list hE args (fs.map Prod.snd) vs (by simpa using hl) ih hvs
     have hv : v = .ADTV c [] vs := by
       cases P with
-      | Program fns cs ss is eq =>
+      | Program fns cs ss is eq _ =>
       obtain ⟨⟨ps, hlc, _⟩, hls⟩ := hPD.1 c d i fs hc
       rw [fconstruct] at he
       simp only [hlc, hls, hO.resolve_all] at he
@@ -2518,7 +2518,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     subst hdd
     have hsel : select_field (fs'.map fun f => Param.Param f.1 f.2) vs x = .Ok v := by
       cases P with
-      | Program fns cs ss is eq =>
+      | Program fns cs ss is eq _ =>
       obtain ⟨⟨ps, hlc, hps⟩, _⟩ := hPD.1 c' d' i' fs' hc'
       simp only [hlc] at he
       rw [← select_field_params hps]
@@ -2906,7 +2906,7 @@ theorem SRes.call {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : Li
   · exact h
   · obtain ⟨-, -, hp, -⟩ := ha
     cases P with
-    | Program fs _ _ _ _ => exact absurd hb.2 (hp _)
+    | Program fs _ _ _ _ _ => exact absurd hb.2 (hp _)
 
 /-- No function of `S` is a dispatcher. -/
 def NoApp (S : List Sig) : Prop := ∀ s ∈ S, s.app = false
@@ -3077,7 +3077,7 @@ theorem call_tenv (hP : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) (n : Int)
   · rw [fcall_graph hg hn, fcall_graph hg hn]
   · obtain ⟨-, hg, hp, -⟩ := ha
     cases P with
-    | Program fs _ _ _ _ =>
+    | Program fs _ _ _ _ _ =>
     dsimp only at hp
     rw [fcall, fcall, dite_eq_right_of_eq_false (eq_false hn),
       dite_eq_right_of_eq_false (eq_false hn), hg]

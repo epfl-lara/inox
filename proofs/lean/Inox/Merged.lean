@@ -293,11 +293,11 @@ theorem lt_of_mem_key {x v : Value} {xs : List MapEntry}
 /-- Without function equality and without equalities of their sorts, two programs compare
 values in the same way. -/
 theorem value_eq_ext (hO : O.Sound) {fs cs ss is fs' cs' ss' is'}
-    (hs : ∀ c, sort_equality (.Program fs cs ss is .NoFunctionEquality) c = none)
-    (hs' : ∀ c, sort_equality (.Program fs' cs' ss' is' .NoFunctionEquality) c = none) :
+    (hs : ∀ c, sort_equality (.Program fs cs ss is .NoFunctionEquality ft) c = none)
+    (hs' : ∀ c, sort_equality (.Program fs' cs' ss' is' .NoFunctionEquality ft) c = none) :
     ∀ (M : Nat) (a b : Value), max (sizeOf a) (sizeOf b) < M →
-      VE O (.Program fs cs ss is .NoFunctionEquality)
-        (.Program fs' cs' ss' is' .NoFunctionEquality) a b
+      VE O (.Program fs cs ss is .NoFunctionEquality ft)
+        (.Program fs' cs' ss' is' .NoFunctionEquality ft) a b
   | 0, _, _, h => by omega
   | M + 1, a, b, h => by
     have ih := value_eq_ext hO hs hs' M
@@ -335,8 +335,8 @@ theorem value_eq_ext (hO : O.Sound) {fs cs ss is fs' cs' ss' is'}
       dsimp only
       have hv : ∀ a, (a = d ∨ ∃ x, MapEntry.MapEntry x a ∈ xs) → ∀ b,
           (b = e ∨ ∃ y, MapEntry.MapEntry y b ∈ ys) →
-          VE O (.Program fs cs ss is .NoFunctionEquality)
-          (.Program fs' cs' ss' is' .NoFunctionEquality) a b := by
+          VE O (.Program fs cs ss is .NoFunctionEquality ft)
+          (.Program fs' cs' ss' is' .NoFunctionEquality ft) a b := by
         intro a ha b hb
         refine ih a b ?_
         rcases ha with rfl | ⟨x, hx⟩ <;> rcases hb with rfl | ⟨y, hy⟩
@@ -566,7 +566,7 @@ end
 /-- The program of `fs`, `cs`, `ss` and `is`, without function equality. -/
 abbrev prog (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
     (is : List Interpretation) : Program :=
-  .Program fs cs ss is .NoFunctionEquality
+  .Program fs cs ss is .NoFunctionEquality .PartialFunctions
 
 /-- The program of `fs'`, `cs'` and `ss'` has the functions, the constructors and the sorts of that
 of `fs`, `cs` and `ss`, with the same interpretations; no sort of either has an equality of its

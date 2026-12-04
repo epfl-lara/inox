@@ -85,7 +85,7 @@ def getBody (N : Names) : Expr :=
 
 /-- The program has the constructors of the encoder's datatype and its function `get`. -/
 def HasBags (N : Names) : Program → Prop
-  | .Program fs cs _ _ _ =>
+  | .Program fs cs _ _ _ _ =>
     lookup_fun fs N.get = .Ok (.FunDef N.get [N.T] [N.b, N.x] (getBody N)) ∧
     lookup_ctor cs N.node = .Ok (.Constructor N.node N.bag
       [.Param N.op .IntegerType, .Param N.left (.ADTType N.bag [.TypeParameter N.T]),
@@ -123,7 +123,7 @@ theorem get_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.D
   | leaf tps x =>
     intro fuel tps' tenv hf
     cases P with
-    | Program fs cs ss is eq =>
+    | Program fs cs ss is eq _ =>
     obtain ⟨hget, hnode, helem⟩ := hP
     rw [call, dite_eq_right_of_eq_false (eq_false (by omega))]
     simp only [hget, bind_all, getBody]
@@ -131,7 +131,7 @@ theorem get_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.D
   | elem tps k x n same hsame =>
     intro fuel tps' tenv hf
     cases P with
-    | Program fs cs ss is eq =>
+    | Program fs cs ss is eq _ =>
     obtain ⟨hget, hnode, helem⟩ := hP
     rw [call, dite_eq_right_of_eq_false (eq_false (by omega))]
     simp only [hget, bind_all, getBody]
@@ -143,7 +143,7 @@ theorem get_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.D
     have hf1 : (d1 : Int) < fuel - 1 := by omega
     have hf2 : (d2 : Int) < fuel - 1 := by omega
     cases P with
-    | Program fs cs ss is eq =>
+    | Program fs cs ss is eq _ =>
     obtain ⟨hget, hnode, helem⟩ := hP
     rw [call, dite_eq_right_of_eq_false (eq_false (by omega))]
     simp only [hget, bind_all, getBody]
@@ -186,7 +186,7 @@ theorem get_eval_any {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN :
     by_cases hf : fuel ≤ 0
     · right; rw [call, dite_eq_left_of_eq_true (eq_true hf)]
     cases P with
-    | Program fs cs ss is eq =>
+    | Program fs cs ss is eq _ =>
     obtain ⟨hget, hnode, helem⟩ := hP
     rw [call, dite_eq_right_of_eq_false (eq_false hf)]
     simp only [hget, bind_all, getBody]
@@ -209,7 +209,7 @@ def equalsBody (N : Names) (b1 b2 : Id) : Expr :=
 
 /-- The program defines `equals` as the encoder does. -/
 def HasEquals (N : Names) (eq b1 b2 : Id) : Program → Prop
-  | .Program fs _ _ _ _ =>
+  | .Program fs _ _ _ _ _ =>
     lookup_fun fs eq = .Ok (.FunDef eq [N.T] [b1, b2] (equalsBody N b1 b2))
 
 /-- The instance of the body of `equals` on an element compares its multiplicities. -/
@@ -350,7 +350,7 @@ theorem equals_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : 
         rw [dite_eq_left_of_eq_true (eq_true (decide_eq_true c3)), decide_eq_true hall]
         exact ⟨Or.inl rfl, fun _ _ => rfl⟩
   cases P with
-  | Program fs cs ss is eqs =>
+  | Program fs cs ss is eqs _ =>
   have hE' : lookup_fun fs eq = .Ok (.FunDef eq [N.T] [b1, b2] (equalsBody N b1 b2)) := hE
   constructor
   · intro fuel
@@ -399,7 +399,7 @@ def invBody (N : Names) (bi : Id) : Expr :=
 /-- The program defines the encoder's sort, with its invariant `inv` and its equality `eq`,
 and the constructor `Leaf`. -/
 def HasSort (N : Names) (inv bi eq : Id) : Program → Prop
-  | .Program fs cs ss _ _ =>
+  | .Program fs cs ss _ _ _ =>
     lookup_fun fs inv = .Ok (.FunDef inv [N.T] [bi] (invBody N bi)) ∧
     lookup_sort ss N.bag = .Ok (.Sort N.bag [N.T] (some inv) (some eq)) ∧
     lookup_ctor cs N.leaf = .Ok (.Constructor N.leaf N.bag [])
@@ -412,7 +412,7 @@ theorem construct_leaf (hN : N.Distinct) (hS : HasSort N inv bi eq P) {fuel : In
     construct O P fuel env N.leaf tps [] =
       .Ok (.ADTV N.leaf (erase_all (O.resolve_all (env_types env) tps)) []) := by
   cases P with
-  | Program fs cs ss is eqs =>
+  | Program fs cs ss is eqs _ =>
   obtain ⟨hinv, hsort, hleaf⟩ := hS
   rw [construct]
   simp only [hleaf, hsort]
@@ -425,7 +425,7 @@ theorem construct_node (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv 
     construct O P fuel env N.node tps vs =
       .Ok (.ADTV N.node (erase_all (O.resolve_all (env_types env) tps)) vs) := by
   cases P with
-  | Program fs cs ss is eqs =>
+  | Program fs cs ss is eqs _ =>
   obtain ⟨hinv, hsort, hleaf⟩ := hS
   obtain ⟨hget, hnode, helem⟩ := hP
   rw [construct]
@@ -440,7 +440,7 @@ theorem construct_elem (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv 
     construct O P fuel env N.elem tps [k, .IntV n] =
       .Ok (.ADTV N.elem (erase_all (O.resolve_all (env_types env) tps)) [k, .IntV n]) := by
   cases P with
-  | Program fs cs ss is eqs =>
+  | Program fs cs ss is eqs _ =>
   obtain ⟨hinv, hsort, hleaf⟩ := hS
   obtain ⟨hget, hnode, helem⟩ := hP
   rw [construct]
@@ -933,7 +933,7 @@ theorem eval_bool_ok {fuel : Int} {env : Env} {e : Expr} {b : Bool}
 theorem sort_equality_bag {inv bi eq : Id} (hP : HasBags N P) (hS : HasSort N inv bi eq P)
     {c : Id} (hc : c = N.node ∨ c = N.elem ∨ c = N.leaf) : sort_equality P c = some eq := by
   cases P with
-  | Program fs cs ss is eqs =>
+  | Program fs cs ss is eqs _ =>
   obtain ⟨hinv, hsort, hleaf⟩ := hS
   obtain ⟨hget, hnode, helem⟩ := hP
   rcases hc with rfl | rfl | rfl <;> simp [sort_equality, hnode, helem, hleaf, hsort]

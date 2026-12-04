@@ -44,7 +44,7 @@ theorem fcall_inv {Q : Program} {f : Id} {tparams params : List Id} {body : Expr
     0 < fuel ∧ ∃ bs, bind_all params vs = .Ok bs ∧
       feval G O Q (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body = .Ok v := by
   cases Q with
-  | Program fns cs ss is eqs =>
+  | Program fns cs ss is eqs _ =>
   have h : lookup_fun fns f = .Ok (.FunDef f tparams params body) := h
   rw [fcall] at hc
   by_cases hf : fuel ≤ 0
@@ -64,7 +64,7 @@ theorem fcall_fun {Q : Program} {f : Id} {tparams params : List Id} {body : Expr
     fcall G O Q fuel f tps tenv vs =
       feval G O Q (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body := by
   cases Q with
-  | Program fns cs ss is eqs =>
+  | Program fns cs ss is eqs _ =>
   have h : lookup_fun fns f = .Ok (.FunDef f tparams params body) := h
   rw [fcall, dite_eq_right_of_eq_false (eq_false (by omega)), hG]
   simp only [h, hbs]
@@ -1568,12 +1568,12 @@ def Funs (Ps P : Program) (S : LSig) : Prop :=
 /-- The program has the constructor `c`, with the fields `fs`, of a sort without an
 invariant. -/
 def CtorOf (c : Id) (fs : List Param) : Program → Prop
-  | .Program _ cs ss _ _ => ∃ s tps eq, lookup_ctor cs c = .Ok (.Constructor c s fs) ∧
+  | .Program _ cs ss _ _ _ => ∃ s tps eq, lookup_ctor cs c = .Ok (.Constructor c s fs) ∧
       lookup_sort ss s = .Ok (.Sort s tps none eq)
 
 /-- The program has the constructor `c`, with the fields `fs`. -/
 def CtorIn (c : Id) (fs : List Param) : Program → Prop
-  | .Program _ cs _ _ _ => ∃ s, lookup_ctor cs c = .Ok (.Constructor c s fs)
+  | .Program _ cs _ _ _ _ => ∃ s, lookup_ctor cs c = .Ok (.Constructor c s fs)
 
 /-- The names of the fields. -/
 def fieldNames : List Param → List Id
@@ -1605,8 +1605,8 @@ structure Ctors (Ps P : Program) (S : LSig) : Prop where
   fieldInj : ∀ f g f', S.fields f = some f' → S.fields g = some f' → f = g
   kinds : ∀ c s tps ks, S.kinds c = some (s, tps, ks) →
     ∃ fs, CtorIn c fs Ps ∧ FieldKinds S.fieldKinds s fs ks
-  inv : ∀ c p fs B, S.invs c = some (p, fs, B) → ∃ fns cs ss is eqm c0 s s0 tps eq inv tparams,
-    Ps = .Program fns cs ss is eqm ∧ lookup_ctor cs c = .Ok (.Constructor c0 s fs) ∧
+  inv : ∀ c p fs B, S.invs c = some (p, fs, B) → ∃ fns cs ss is eqm ft c0 s s0 tps eq inv tparams,
+    Ps = .Program fns cs ss is eqm ft ∧ lookup_ctor cs c = .Ok (.Constructor c0 s fs) ∧
       lookup_sort ss s = .Ok (.Sort s0 tps (some inv) eq) ∧ FunIn inv tparams [p] B Ps
   /-- the sorts of `P` have no equalities of their own, as those of Logos don't -/
   noEq : ∀ c, sort_equality P c = none
@@ -1882,7 +1882,7 @@ theorem construct_of {G : Graph} {O : Oracle} {Q : Program} {c : Id} {fs : List 
     fconstruct G O Q fuel env c tps vs = .Ok (.ADTV c (erase_all (O.resolve_all (env_types env)
         tps)) vs) := by
   cases Q with
-  | Program fns cs ss is eqs =>
+  | Program fns cs ss is eqs _ =>
   obtain ⟨s, tps0, eq, hc, hs⟩ := h
   simp [fconstruct, hc, hs]
 
@@ -1895,7 +1895,7 @@ noncomputable def unintEval (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (v
     Result Value :=
   if fuel ≤ 0 then .OutOfFuel else
   match Ps with
-  | .Program _ _ _ is _ => match lookup_interpretation is f [] with
+  | .Program _ _ _ is _ _ => match lookup_interpretation is f [] with
     | .Ok (.Interpretation _ _ params body) => match bind_all params vs with
       | .Ok bs => feval noGraph O Ps (fuel - 1) (.Env [] bs) body
       | .Stuck => .Stuck
@@ -1913,7 +1913,7 @@ theorem feval_unint {O : Oracle} (hO : O.Sound) {Ps : Program} {fuel : Int} {env
   · simp [hf]
   · simp only [hf, dite_false, if_false]
     cases Ps with
-    | Program _ _ _ is _ =>
+    | Program _ _ _ is _ _ =>
     simp only
     cases lookup_interpretation is f [] with
     | Ok i => cases i; rfl
@@ -1927,7 +1927,7 @@ noncomputable def unintEvalAt (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) 
     (vs : List Value) : Result Value :=
   if fuel ≤ 0 then .OutOfFuel else
   match Ps with
-  | .Program _ _ _ is _ => match lookup_interpretation is f θ with
+  | .Program _ _ _ is _ _ => match lookup_interpretation is f θ with
     | .Ok (.Interpretation _ _ params body) => match bind_all params vs with
       | .Ok bs => feval noGraph O Ps (fuel - 1) (.Env [] bs) body
       | .Stuck => .Stuck
@@ -1949,7 +1949,7 @@ theorem feval_unintAt {O : Oracle} {Ps : Program} {fuel : Int} {env : Env}
   · simp [hf]
   · simp only [hf, dite_false, if_false]
     cases Ps with
-    | Program _ _ _ is _ =>
+    | Program _ _ _ is _ _ =>
     simp only
     cases lookup_interpretation is f θ with
     | Ok i => cases i; rfl
@@ -2103,7 +2103,7 @@ an invariant has the value of what `instInv` makes of it, whatever the fuel and 
 theorem instInv_eval {p : Id} {fields : List Param} {args : List Expr} {f1 f2 : Int}
     {env1 env2 : Env} {c s : Id} {tps : List Ty} {vs : List Value}
     (hp : lookup_var (env_vars env1) p = .Ok (.ADTV c tps vs))
-    (hc : ∃ fns cs ss is eqm c0, P = .Program fns cs ss is eqm ∧
+    (hc : ∃ fns cs ss is eqm c0 ft, P = .Program fns cs ss is eqm ft ∧
       lookup_ctor cs c = .Ok (.Constructor c0 s fields))
     (ha : feval_list G O P f2 env2 args = .Ok vs) :
     ∀ n e e', instInv p fields args n e = some e' → feval G O P f1 env1 e = feval G O P f2 env2 e'
@@ -4451,7 +4451,7 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
           simp only [bind_all, Result.Ok.injEq] at hbs
           subst hbs
           have hI' :
-              feval noGraph O (.Program fns cs ss is eqm) fuel env I = .Ok (.BoolV true) := by
+              feval noGraph O (.Program fns cs ss is eqm ft) fuel env I = .Ok (.BoolV true) := by
             rw [← instInv_eval (f1 := fuel - 1) (tps := erase_all (O.resolve_all (env_types env)
                 tps))
               (env1 := Env.Env (bind_types tparams tps (env_types env))
@@ -4516,9 +4516,9 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       | @adt c c' tps tps' ws ws' hc hws =>
         obtain ⟨fs, fs', hS, hP, hfs⟩ := hC.ctor c c' hc
         cases Ps with
-        | Program fns cs ss is eqs =>
+        | Program fns cs ss is eqs _ =>
         cases P with
-        | Program fns' cs' ss' is' eqs' =>
+        | Program fns' cs' ss' is' eqs' _ =>
         obtain ⟨s, hcs⟩ := hS
         obtain ⟨s', tp0', eq0', hcs', _⟩ := hP
         simp only [hcs] at hv
@@ -4562,9 +4562,9 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
         obtain ⟨fs, fs', hS, hP, hfs⟩ := hC.ctor c c' hc
         obtain ⟨fs0, hS0, hfk⟩ := hC.kinds c s0 _ ks hck
         cases Ps with
-        | Program fns cs ss is eqs =>
+        | Program fns cs ss is eqs _ =>
         cases P with
-        | Program fns' cs' ss' is' eqs' =>
+        | Program fns' cs' ss' is' eqs' _ =>
         obtain ⟨s, hcs⟩ := hS
         obtain ⟨s1, hcs0⟩ := hS0
         obtain ⟨s', tp0', eq0', hcs', _⟩ := hP

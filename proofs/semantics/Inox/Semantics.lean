@@ -209,8 +209,12 @@ inductive FunctionEquality : Type where
   | NoFunctionEquality : FunctionEquality
   | ExtensionalEquality : FunctionEquality
 
+inductive FunctionTypes : Type where
+  | PartialFunctions : FunctionTypes
+  | TotalFunctions : FunctionTypes
+
 inductive Program : Type where
-  | Program (functions : List FunDef) (constructors : List Constructor) (sorts : List ADTSort) (interpretations : List Interpretation) (equality : FunctionEquality) : Program
+  | Program (functions : List FunDef) (constructors : List Constructor) (sorts : List ADTSort) (interpretations : List Interpretation) (equality : FunctionEquality) (function_types : FunctionTypes) : Program
 
 inductive BitOp : Type where
   | AndOp : BitOp
@@ -279,6 +283,8 @@ structure Oracle : Type where
   invariant_holds : Program → Id → (List Ty) → (List TypeBinding) → Value → Bool
   function_has_type : Program → Env → Value → (List Ty) → Ty → Bool
   pi_has_type : Program → Env → Value → (List Param) → Ty → Bool
+  function_terminates : Program → Env → Value → (List Ty) → Bool
+  pi_terminates : Program → Env → Value → (List Param) → Bool
   sigma_has_type : Program → Env → (List Value) → (List Param) → Ty → Bool
   have_types : Program → Env → (List Value) → (List Ty) → Bool
   params_have_types : Program → Env → (List Value) → (List Param) → Bool
@@ -1654,7 +1660,7 @@ def call (O : Oracle) (P : Program) (fuel : Int) (f : Id) (tps : List Ty) (tenv 
     Result.OutOfFuel
   else
     (match P with
-    | (Program.Program fs _ _ _ _) =>
+    | (Program.Program fs _ _ _ _ _) =>
       (match (lookup_fun fs f) with
       | Result.Ok fd =>
         (match fd with
@@ -1708,7 +1714,7 @@ def eval (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result
         Result.OutOfFuel
       else
         (match P with
-        | (Program.Program _ _ _ is _) =>
+        | (Program.Program _ _ _ is _ _) =>
           (match (lookup_interpretation is f (O.resolve_all (env_types env) tps)) with
           | Result.Ok i =>
             (match i with
@@ -1787,7 +1793,7 @@ def eval (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result
       (match v with
       | (Value.ADTV c _ vs) =>
         (match P with
-        | (Program.Program _ cs _ _ _) =>
+        | (Program.Program _ cs _ _ _ _) =>
           (match (lookup_ctor cs c) with
           | Result.Ok k =>
             (match k with
@@ -2732,7 +2738,7 @@ termination_by (fuel.toNat, sizeOf e, 1)
 
 def construct (O : Oracle) (P : Program) (fuel : Int) (env : Env) (c : Id) (tps : List Ty) (vs : List Value) : Result Value :=
   (match P with
-  | (Program.Program _ cs ss _ _) =>
+  | (Program.Program _ cs ss _ _ _) =>
     (match (lookup_ctor cs c) with
     | Result.Ok k =>
       (match k with
@@ -2894,7 +2900,7 @@ end
 
 def sort_equality (P : Program) (c : Id) : Option Id :=
   (match P with
-  | (Program.Program _ cs ss _ _) =>
+  | (Program.Program _ cs ss _ _ _) =>
     (match (lookup_ctor cs c) with
     | (Result.Ok (Constructor.Constructor _ s _)) =>
       (match (lookup_sort ss s) with
@@ -4011,7 +4017,7 @@ structure Oracle.Sound (O : Oracle) : Prop where
         (Result.Ok false))
     | (Value.ClosureV _ _ _) =>
       (match P with
-      | (Program.Program _ _ _ _ eq) =>
+      | (Program.Program _ _ _ _ eq _) =>
         (match eq with
         | FunctionEquality.NoFunctionEquality =>
           Result.Stuck
@@ -4336,14 +4342,14 @@ structure Oracle.Sound (O : Oracle) : Prop where
     | (Ty.FunctionType from_ to) =>
       (match v with
       | (Value.ClosureV params _ _) =>
-        ((decide ((erase_all (param_types params)) = (erase_all from_))) && (O.function_has_type P env v from_ to))
+        (((decide ((erase_all (param_types params)) = (erase_all from_))) && (O.function_has_type P env v from_ to)) && (O.function_terminates P env v from_))
       | _ =>
         false)
     | (Ty.ADTType s args) =>
       (match v with
       | (Value.ADTV c tps vs) =>
         (match P with
-        | (Program.Program _ cs ss _ _) =>
+        | (Program.Program _ cs ss _ _ _) =>
           (match (lookup_ctor cs c) with
           | (Result.Ok (Constructor.Constructor _ s2 fields)) =>
             (match (lookup_sort ss s) with
@@ -4370,7 +4376,7 @@ structure Oracle.Sound (O : Oracle) : Prop where
     | (Ty.PiType ps to) =>
       (match v with
       | (Value.ClosureV params _ _) =>
-        ((decide ((erase_all (param_types params)) = (erase_params ps))) && (O.pi_has_type P env v ps to))
+        (((decide ((erase_all (param_types params)) = (erase_params ps))) && (O.pi_has_type P env v ps to)) && (O.pi_terminates P env v ps))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>
@@ -4391,6 +4397,20 @@ structure Oracle.Sound (O : Oracle) : Prop where
     )
   pi_has_type : ∀ (P : Program) (env : Env) (f : Value) (ps : List Param) (to : Ty), O.pi_has_type P env f ps to = (
     (decide (∀ (vs : List Value) (fuel : Int) (r : Value) (bs : List Binding), ((!((decide ((bind_all (param_ids ps) vs) = (Result.Ok bs))) && (decide ((apply O P fuel f vs) = (Result.Ok r))))) || (((!(O.have_types P env vs (erase_params ps))) || (O.has_type P env r (erase to))) && ((!(O.params_have_types P env vs ps)) || (O.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r to)))) = true))
+    )
+  function_terminates : ∀ (P : Program) (env : Env) (f : Value) (from_ : List Ty), O.function_terminates P env f from_ = (
+    (match P with
+    | (Program.Program _ _ _ _ _ FunctionTypes.PartialFunctions) =>
+      true
+    | (Program.Program _ _ _ _ _ FunctionTypes.TotalFunctions) =>
+      (decide (∀ (vs : List Value), ((!(O.have_types P env vs from_)) || (decide (∃ (fuel : Int) (r : Value), (decide ((apply O P fuel f vs) = (Result.Ok r))) = true))) = true)))
+    )
+  pi_terminates : ∀ (P : Program) (env : Env) (f : Value) (ps : List Param), O.pi_terminates P env f ps = (
+    (match P with
+    | (Program.Program _ _ _ _ _ FunctionTypes.PartialFunctions) =>
+      true
+    | (Program.Program _ _ _ _ _ FunctionTypes.TotalFunctions) =>
+      (decide (∀ (vs : List Value), ((!(O.params_have_types P env vs ps)) || (decide (∃ (fuel : Int) (r : Value), (decide ((apply O P fuel f vs) = (Result.Ok r))) = true))) = true)))
     )
   sigma_has_type : ∀ (P : Program) (env : Env) (vs : List Value) (ps : List Param) (to : Ty), O.sigma_has_type P env vs ps to = (
     (match ps with

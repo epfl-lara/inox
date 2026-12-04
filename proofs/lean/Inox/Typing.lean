@@ -146,7 +146,7 @@ def SortsWF (D : Sorts) (ok : Ty → Prop) : Prop :=
 
 /-- The program defines the sorts as `D` does, without invariants nor equalities. -/
 def SortsIn (D : Sorts) : Program → Prop
-  | .Program _ cs ss _ _ => ∀ s tps ctors, D s = some (tps, ctors) →
+  | .Program _ cs ss _ _ _ => ∀ s tps ctors, D s = some (tps, ctors) →
       lookup_sort ss s = .Ok (.Sort s tps none none) ∧
       (∀ c ps, (c, ps) ∈ ctors → lookup_ctor cs c = .Ok (.Constructor c s ps)) ∧
       (∀ c c' ps, lookup_ctor cs c = .Ok (.Constructor c' s ps) → (c, ps) ∈ ctors)
@@ -263,7 +263,7 @@ theorem has_type_adt (hO : O.Sound) {D : Sorts} {Q : Program} (hQ : SortsIn D Q)
       ∃ fs, ctors.lookup c = some fs ∧ vtps = erase_all (O.resolve_all tenv args) ∧
         O.params_have_types Q (.Env (bind_types tps args tenv) []) vs fs = true := by
   cases Q with
-  | Program fns cs ss is eqs =>
+  | Program fns cs ss is eqs _ =>
   obtain ⟨hsort, hctor, hcompl⟩ := hQ s tps ctors hs
   rw [hO.has_type]
   cases hl : ctors.lookup c with

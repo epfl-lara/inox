@@ -144,11 +144,11 @@ end
 
 /-- The constructors of a program. -/
 def ctorsOf : Program → List Constructor
-  | .Program _ cs _ _ _ => cs
+  | .Program _ cs _ _ _ _ => cs
 
 /-- The sorts of a program. -/
 def sortsOf : Program → List ADTSort
-  | .Program _ _ ss _ _ => ss
+  | .Program _ _ ss _ _ _ => ss
 
 /-- A fact that holds where evaluation reaches a position: an expression is `true`, the
 variable `x` has the value of the expression `v`, that of its let, the variable `x` has a
@@ -2293,7 +2293,7 @@ theorem equiv_EqLam (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' c : 
     simp only
     rw [hO.value_eq, hO.value_eq]
     cases P with
-    | Program fs cs ss is eqm =>
+    | Program fs cs ss is eqm _ =>
       cases eqm
       · rfl
       · simp only [ce_congr hO key]
@@ -2981,7 +2981,7 @@ theorem evaluated_eval {fuel : Int} {env : Env} {a : Expr} :
       exact evaluated_eval n k hka hvk
 
 theorem selectCheck_refines {cs : List Constructor} {Fs : List Fact} {t t' : Expr}
-    (hP : ∃ fs ss is eqm, P = .Program fs cs ss is eqm) (h : selectCheck cs t t' = true) :
+    (hP : ∃ fs ss is eqm ft, P = .Program fs cs ss is eqm ft) (h : selectCheck cs t t' = true) :
     Refines O P Fs t t' := by
   obtain ⟨fs, ss, is, eqm, rfl⟩ := hP
   intro fuel env v _ hv
@@ -3515,14 +3515,14 @@ theorem lamNeCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
       simp only [eval] at hv
       rw [hO.value_eq] at hv
       cases P with
-      | Program fs cs ss is eqm =>
+      | Program fs cs ss is eqm _ =>
       cases eqm
       · cases hv
-      · obtain ⟨a1, a2⟩ := apply_at (P := .Program fs cs ss is .ExtensionalEquality) hO
+      · obtain ⟨a1, a2⟩ := apply_at (P := .Program fs cs ss is .ExtensionalEquality ft) hO
           (tys := tys) (vars := vars) h1
-        obtain ⟨b1, b2⟩ := apply_at (P := .Program fs cs ss is .ExtensionalEquality) hO
+        obtain ⟨b1, b2⟩ := apply_at (P := .Program fs cs ss is .ExtensionalEquality ft) hO
           (tys := tys) (vars := vars) h2
-        have hce : ∀ r, O.closures_equal (.Program fs cs ss is .ExtensionalEquality)
+        have hce : ∀ r, O.closures_equal (.Program fs cs ss is .ExtensionalEquality ft)
             (.ClosureV [.Param x .IntegerType] b (.Env tys vars))
             (.ClosureV [.Param y .IntegerType] b' (.Env tys vars)) = .Ok r → r = false := by
           intro r hr
@@ -3533,7 +3533,7 @@ theorem lamNeCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
           cases hr
           simp only [decide_eq_false_iff_not]
           intro hall
-          have ht : O.have_types (.Program fs cs ss is .ExtensionalEquality) (.Env tys vars)
+          have ht : O.have_types (.Program fs cs ss is .ExtensionalEquality ft) (.Env tys vars)
               [.IntV i] (erase_all (param_types [.Param x .IntegerType])) = true := by
             simp only [param_types, erase_all, erase]
             rw [hO.have_types]
@@ -3550,7 +3550,7 @@ theorem lamNeCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
             obtain ⟨⟨ha, hc⟩, he⟩ := hac
             rw [a2 f a ha, b2 f c hc] at he
             cases w <;> cases w' <;> simp [distinctLits] at hi <;> simp [hO.value_eq, hi] at he
-        cases hc : O.closures_equal (.Program fs cs ss is .ExtensionalEquality)
+        cases hc : O.closures_equal (.Program fs cs ss is .ExtensionalEquality ft)
             (.ClosureV [.Param x .IntegerType] b (.Env tys vars))
             (.ClosureV [.Param y .IntegerType] b' (.Env tys vars)) with
         | Ok r =>
@@ -3625,12 +3625,12 @@ theorem alphaCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
     simp only [eval] at hv
     rw [hO.value_eq] at hv
     cases P with
-    | Program fs cs ss is eqm =>
+    | Program fs cs ss is eqm _ =>
     cases eqm
     · cases hv
-    · have hap : ∀ fuel vs, apply O (.Program fs cs ss is .ExtensionalEquality) fuel
+    · have hap : ∀ fuel vs, apply O (.Program fs cs ss is .ExtensionalEquality ft) fuel
           (.ClosureV [.Param x T] b (.Env tys vars)) vs =
-          apply O (.Program fs cs ss is .ExtensionalEquality) fuel
+          apply O (.Program fs cs ss is .ExtensionalEquality ft) fuel
           (.ClosureV [.Param y T] b' (.Env tys vars)) vs := by
         intro fuel vs
         simp only [apply, param_ids]
@@ -3642,7 +3642,7 @@ theorem alphaCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
             cases vs with
             | nil => simp only [bind_all, append_env]; exact alpha_eval hb1 hb2
             | cons _ _ => simp [bind_all]
-      have hce : ∀ r, O.closures_equal (.Program fs cs ss is .ExtensionalEquality)
+      have hce : ∀ r, O.closures_equal (.Program fs cs ss is .ExtensionalEquality ft)
           (.ClosureV [.Param x T] b (.Env tys vars))
           (.ClosureV [.Param y T] b' (.Env tys vars)) = .Ok r → r = true := by
         intro r hr
@@ -3654,10 +3654,10 @@ theorem alphaCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
         simp only [decide_eq_true_eq]
         intro vs
         simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq]
-        by_cases hty : O.have_types (.Program fs cs ss is .ExtensionalEquality)
+        by_cases hty : O.have_types (.Program fs cs ss is .ExtensionalEquality ft)
           (.Env tys vars) vs (erase_all (param_types [.Param x T])) = true
         · right
-          by_cases hex : ∃ fuel a, apply O (.Program fs cs ss is .ExtensionalEquality) fuel
+          by_cases hex : ∃ fuel a, apply O (.Program fs cs ss is .ExtensionalEquality ft) fuel
               (.ClosureV [.Param x T] b (.Env tys vars)) vs = .Ok a
           · right
             obtain ⟨f, a, ha⟩ := hex
@@ -3690,11 +3690,11 @@ theorem alphaCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
           · left
             intro f a
             simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
-            have hn : ¬ apply O (.Program fs cs ss is .ExtensionalEquality) f
+            have hn : ¬ apply O (.Program fs cs ss is .ExtensionalEquality ft) f
                 (.ClosureV [.Param x T] b (.Env tys vars)) vs = .Ok a := fun h => hex ⟨f, a, h⟩
             exact ⟨hn, by rw [← hap]; exact hn⟩
         · first | (left; left; simpa using hty) | (left; simpa using hty) | simp [hty]
-      cases hc : O.closures_equal (.Program fs cs ss is .ExtensionalEquality)
+      cases hc : O.closures_equal (.Program fs cs ss is .ExtensionalEquality ft)
           (.ClosureV [.Param x T] b (.Env tys vars))
           (.ClosureV [.Param y T] b' (.Env tys vars)) with
       | Ok r =>
@@ -4043,7 +4043,7 @@ theorem lookup_ctor_mem : ∀ {cs : List Constructor} {c : Id} {k : Constructor}
 
 theorem sort_equality_none {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqm : FunctionEquality} (h : noEq ss = true) (c : Id) :
-    sort_equality (.Program fs cs ss is eqm) c = none := by
+    sort_equality (.Program fs cs ss is eqm ft) c = none := by
   simp only [sort_equality]
   repeat' split
   all_goals first
@@ -4160,7 +4160,7 @@ theorem eval_sels {fuel : Int} {env : Env} {x c s : Id} {fs : List Param} {w : L
         exact fun hm => (List.nodup_append.mp hnd).2.2 _ hm _ List.mem_cons_self rfl
       have hsel : eval O P fuel env (.ADTSelector (.Variable y) g) = .Ok v := by
         cases P with
-        | Program fns cs ss is eqm =>
+        | Program fns cs ss is eqm _ =>
         simp only [ctorsOf] at hcs
         rw [eval]
         simp only [eval, hx, hcs]
@@ -4224,7 +4224,7 @@ def reflCheck (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) (t t'
 
 theorem reflCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
-    (hP : P = .Program fns cs ss is eqm) {Fs : List Fact} {t t' : Expr}
+    (hP : P = .Program fns cs ss is eqm ft) {Fs : List Fact} {t t' : Expr}
     (h : reflCheck cs ss Fs t t' = true) : Refines O P Fs t t' := by
   intro fuel env v hF hv
   unfold reflCheck at h
@@ -4251,7 +4251,7 @@ theorem reflCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Construc
 
 theorem etaCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
-    (hP : P = .Program fns cs ss is eqm) {Fs : List Fact} {t t' : Expr}
+    (hP : P = .Program fns cs ss is eqm ft) {Fs : List Fact} {t t' : Expr}
     (h : etaCheck cs ss Fs t t' = true) : Refines O P Fs t t' := by
   subst hP
   intro fuel env v hF hv
@@ -4319,7 +4319,7 @@ theorem etaCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Construct
             | nil =>
             cases he0
             simp only [List.zip_nil_left, substParams_nil] at hvs0
-            have hl := eval_sels (O := O) (P := .Program fns cs ss is eqm) (fuel := fuel) hx hc0
+            have hl := eval_sels (O := O) (P := .Program fns cs ss is eqm ft) (fuel := fuel) hx hc0
               hnd (fields_length hvs0) [] (p :: fs') [] vs0 _ rfl rfl rfl hle hall
             rw [hl] at hws
             cases hws
@@ -4518,7 +4518,7 @@ def ruleCheck (cs : List Constructor) (ss : List ADTSort) :
   | _, _, _, _ => false
 
 theorem ruleCheck_refines {O : Oracle} {P : Program} {cs : List Constructor}
-    {ss : List ADTSort} (hO : O.Sound) (hP : ∃ fs is eqm, P = .Program fs cs ss is eqm)
+    {ss : List ADTSort} (hO : O.Sound) (hP : ∃ fs is eqm ft, P = .Program fs cs ss is eqm ft)
     {rule : String} {Fs : List Fact} {t t' : Expr} (h : ruleCheck cs ss rule Fs t t' = true) :
     Refines O P Fs t t' := by
   obtain ⟨fns, is, eqm, hP'⟩ := hP
@@ -4593,7 +4593,7 @@ theorem eval_list_all {fuel : Int} {env : Env} : ∀ (es : List Expr),
 theorem closedLit_eval {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqm : FunctionEquality} {fuel : Int} {env : Env} :
     ∀ n e, closedLit cs ss n e = true →
-      ∃ v, eval O (.Program fns cs ss is eqm) fuel env e = .Ok v
+      ∃ v, eval O (.Program fns cs ss is eqm ft) fuel env e = .Ok v
   | 0, _, h => by simp [closedLit] at h
   | n + 1, e, h => by
     cases e
@@ -4605,7 +4605,7 @@ theorem closedLit_eval {fns : List FunDef} {cs : List Constructor} {ss : List AD
       split at hc
       · next d s fs hl =>
         obtain ⟨t0, eq0, hs⟩ := noInvOf_eq hc
-        obtain ⟨vs, hvs⟩ := eval_list_all (O := O) (P := .Program fns cs ss is eqm) (fuel := fuel)
+        obtain ⟨vs, hvs⟩ := eval_list_all (O := O) (P := .Program fns cs ss is eqm ft) (fuel := fuel)
           (env := env) es fun a ha => closedLit_eval n a (hes a ha)
         refine ⟨.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs, ?_⟩
         rw [eval, hvs]
@@ -4615,7 +4615,7 @@ theorem closedLit_eval {fns : List FunDef} {cs : List Constructor} {ss : List AD
 
 theorem selectRev_refines {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqm : FunctionEquality} {Fs : List Fact} {t t' : Expr}
-    (hP : P = .Program fns cs ss is eqm) (h : selectRev cs ss t t' = true) :
+    (hP : P = .Program fns cs ss is eqm ft) (h : selectRev cs ss t t' = true) :
     Refines O P Fs t' t := by
   subst hP
   intro fuel env v _ hv
@@ -4627,7 +4627,7 @@ theorem selectRev_refines {fns : List FunDef} {cs : List Constructor} {ss : List
       simp only [Bool.and_eq_true, Option.any_eq_true, List.all_eq_true, Bool.or_eq_true] at h
       obtain ⟨⟨hinv, a, hp, he⟩, hall⟩ := h
       rw [exprEq_eq _ _ _ he] at hp
-      obtain ⟨vs, hvs⟩ := eval_list_all (O := O) (P := .Program fns cs ss is eqm) (fuel := fuel)
+      obtain ⟨vs, hvs⟩ := eval_list_all (O := O) (P := .Program fns cs ss is eqm ft) (fuel := fuel)
         (env := env) args fun b hb => by
           rcases hall b hb with hb' | hb'
           · rw [exprEq_eq _ _ _ hb']; exact ⟨v, hv⟩
@@ -4654,10 +4654,10 @@ theorem eval_list_noval {fns : List FunDef} {cs : List Constructor} {ss : List A
     {is : List Interpretation} {eqm : FunctionEquality} {fuel : Int} {env : Env} {t' : Expr} :
     ∀ (args : List Expr), (∀ a ∈ args, exprEq 1000 a t' = true ∨ closedLit cs ss 100 a = true) →
       t' ∈ args →
-      (eval O (.Program fns cs ss is eqm) fuel env t' = .Stuck →
-        eval_list O (.Program fns cs ss is eqm) fuel env args = .Stuck) ∧
-      (eval O (.Program fns cs ss is eqm) fuel env t' = .OutOfFuel →
-        eval_list O (.Program fns cs ss is eqm) fuel env args = .OutOfFuel)
+      (eval O (.Program fns cs ss is eqm ft) fuel env t' = .Stuck →
+        eval_list O (.Program fns cs ss is eqm ft) fuel env args = .Stuck) ∧
+      (eval O (.Program fns cs ss is eqm ft) fuel env t' = .OutOfFuel →
+        eval_list O (.Program fns cs ss is eqm ft) fuel env args = .OutOfFuel)
   | [], _, hm => by simp at hm
   | a :: args, hall, hm => by
     rcases hall a List.mem_cons_self with ha | hc
@@ -4680,7 +4680,7 @@ theorem eval_list_noval {fns : List FunDef} {cs : List Constructor} {ss : List A
 
 theorem selectRev_equiv {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqm : FunctionEquality} {Fs : List Fact} {t t' : Expr}
-    (hP : P = .Program fns cs ss is eqm) (hf : Refines O P Fs t t')
+    (hP : P = .Program fns cs ss is eqm ft) (hf : Refines O P Fs t t')
     (h : selectRev cs ss t t' = true) : Equiv O P Fs t t' := by
   have hb := selectRev_refines (O := O) (Fs := Fs) hP h
   subst hP
@@ -4695,7 +4695,7 @@ theorem selectRev_equiv {fns : List FunDef} {cs : List Constructor} {ss : List A
       rw [exprEq_eq _ _ _ he] at hp
       obtain ⟨h1, h2⟩ := eval_list_noval (O := O) (fns := fns) (is := is) (eqm := eqm)
         (fuel := fuel) (env := env) args hall (pick_mem fields args sel hp)
-      cases ht : eval O (.Program fns cs ss is eqm) fuel env t' with
+      cases ht : eval O (.Program fns cs ss is eqm ft) fuel env t' with
       | Ok v => exact hb fuel env v hF ht
       | Stuck => simp only [eval, h1 ht]
       | OutOfFuel => simp only [eval, h2 ht]
@@ -4703,7 +4703,7 @@ theorem selectRev_equiv {fns : List FunDef} {cs : List Constructor} {ss : List A
   · cases h
 
 theorem revCheck_equiv {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-    {is : List Interpretation} {eqm : FunctionEquality} (hP : P = .Program fns cs ss is eqm)
+    {is : List Interpretation} {eqm : FunctionEquality} (hP : P = .Program fns cs ss is eqm ft)
     {rule : String} {Fs : List Fact} {t t' : Expr} (hf : Refines O P Fs t t')
     (h : revCheck cs ss rule Fs t t' = true) : Equiv O P Fs t t' := by
   unfold revCheck at h
@@ -4728,7 +4728,7 @@ def stepsApply (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) :
 
 /-- The steps that hold refine the expression that they start from. -/
 theorem stepsApply_refines {O : Oracle} {P : Program} {cs : List Constructor}
-    {ss : List ADTSort} (hO : O.Sound) (hP : ∃ fs is eqm, P = .Program fs cs ss is eqm)
+    {ss : List ADTSort} (hO : O.Sound) (hP : ∃ fs is eqm ft, P = .Program fs cs ss is eqm ft)
     (Fs : List Fact) :
     ∀ (steps : List Step) (e e' : Expr), stepsApply cs ss Fs steps e = some e' →
       Refines O P Fs e e'

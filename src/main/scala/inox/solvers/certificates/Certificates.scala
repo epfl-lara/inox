@@ -205,7 +205,7 @@ object Certificates {
     * each rule is an instance of its kind, that its clauses are the asserts it names, that every
     * assert is named, and the proof (see `proofs/certificates`). */
   def certificate[E](proof: ScriptProof, refutation: Refutation[E], printer: Printer[E],
-                     functionEquality: String = "none"): Either[String, Certificate] = {
+                     functionEquality: String = "none", totalFunctions: Boolean = false): Either[String, Certificate] = {
     val Refutation(clauses, assumptions, templates, rules, encoding, open) = refutation
     val asserts = proof.asserts.size
     val ruled = rules.flatMap(_.clauses).toOrderedSet
@@ -263,7 +263,7 @@ object Certificates {
       }
       // the simplifications of the functions defined so far, and the functions of the input
       def withDefinitions(c: Certificate): Certificate = {
-        val withSimplifications = c.copy(simplifications = simplified(sourceSeq, printer, functionEquality))
+        val withSimplifications = c.copy(simplifications = simplified(sourceSeq, printer, functionEquality, totalFunctions))
         withSimplifications.copy(input = c.input.map(in => in.copy(functions = definitions(in.functions))))
       }
       val certificate = withDefinitions(Certificate(proof, declarations ++ sessionDeclarations ++ templateAsserts, templateSeq,
@@ -396,6 +396,7 @@ object Certificates {
     * certificate has, which the simplifiers recorded (see `transformers.TransformationRecorder`):
     * {{{
     * (function-equality <none, intensional or extensional>)
+    * (function-types <partial or total>)
     * (function <symbol> <original body> <steps>)
     * (expression <template index> <original> (names (<name> <subterm>) ...) <steps>)
     * }}}
@@ -405,8 +406,11 @@ object Certificates {
     * and reports the others. The body of a function is that of its definition, over the
     * parameters of the definition, and the simplified expression is that of the source, where
     * each name is the subterm that it names. The first entry is how the program compares
-    * functions: the checker only checks steps when it doesn't (see `proofs/certificates`). */
-  private def simplified[E](sources: Seq[Source[SExpr]], printer: Printer[E], functionEquality: String): Seq[SExpr] = {
+    * functions: the checker only checks steps when it doesn't (see `proofs/certificates`). The
+    * second is whether the values of function types are total, as under `optAssumeChecked`, or
+    * partial (the `function-types` of the program in `proofs/semantics.md`). */
+  private def simplified[E](sources: Seq[Source[SExpr]], printer: Printer[E], functionEquality: String,
+                            totalFunctions: Boolean): Seq[SExpr] = {
     // A step is recorded as the whole term after it. The certificate only has what the step
     // rewrites: the position of the smallest subterm outside of which the term is the one before
     // the step, and that subterm after the step.
@@ -438,7 +442,8 @@ object Certificates {
         val names_ = SList(Atom("names") +: names.map((n, t) => SList(Seq(n, t))))
         SList(Seq(Atom("expression"), Atom(i.toString), original, names_, steps(original, recorded)))
     }
-    SList(Seq(Atom("function-equality"), Atom(functionEquality))) +: (functions ++ expressions)
+    SList(Seq(Atom("function-equality"), Atom(functionEquality))) +:
+      SList(Seq(Atom("function-types"), Atom(if (totalFunctions) "total" else "partial"))) +: (functions ++ expressions)
   }
 
   /** The CPC proof that cvc5 answers to `(get-proof)`, or why it isn't one. Its trusted steps,

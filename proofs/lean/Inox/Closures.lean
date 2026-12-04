@@ -27,7 +27,7 @@ open Inox.Semantics Inox.Simplified
 
 /-- Whether the program compares functions by their values. -/
 def funEq : Program → Bool
-  | .Program _ _ _ _ .ExtensionalEquality => true
+  | .Program _ _ _ _ .ExtensionalEquality _ => true
   | _ => false
 
 section
@@ -242,7 +242,7 @@ theorem same_adt (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {c : Id}
     cases x with
     | ADTV d _ ys => simp only [hEq d]; split <;> simp only [vals_right hO h ys]
     | ClosureV ps b e =>
-      obtain ⟨_, _, _, _, eq⟩ := P
+      obtain ⟨_, _, _, _, eq, _⟩ := P
       cases eq
       · rfl
       · simp only [ce_nonclo hO (g := .ADTV c tps vs) (g' := .ADTV c tps vs')
@@ -261,7 +261,7 @@ theorem same_set (hO : O.Sound) {B B' : Ty} {xs xs' : List Value} (h : Sames O P
     cases x with
     | SetV _ ys => simp only [subset_right hO h ys, subset_left hO h ys]
     | ClosureV ps b e =>
-      obtain ⟨_, _, _, _, eq⟩ := P
+      obtain ⟨_, _, _, _, eq, _⟩ := P
       cases eq
       · rfl
       · simp only [ce_nonclo hO (g := .SetV B xs) (g' := .SetV B' xs')
@@ -292,13 +292,13 @@ theorem same_clo (hO : O.Sound) {ps ps' : List Param} {b b' : Expr} {e e' : Env}
   · rw [hO.value_eq, hO.value_eq]
     cases x with
     | ClosureV ps b e =>
-      obtain ⟨_, _, _, _, eq⟩ := P
+      obtain ⟨_, _, _, _, eq, _⟩ := P
       cases eq
       · rfl
       · simp only [ce_right hO (fun fuel vs => ⟨hok fuel vs, hback rfl fuel vs⟩) (hoof rfl) hr]
     | _ => simp
   · rw [hO.value_eq, hO.value_eq]
-    obtain ⟨_, _, _, _, eq⟩ := P
+    obtain ⟨_, _, _, _, eq, _⟩ := P
     cases eq
     · rfl
     · simp only [ce_left hO (hty rfl) (fun fuel vs => ⟨hok fuel vs, hback rfl fuel vs⟩) (hoof rfl)
@@ -573,7 +573,7 @@ theorem refinesX_ADTSelector {Fs : List Fact} {G : List (Id × Expr)} {a a' : Ex
     cases he with
     | refl => exact ⟨v, hv, .refl v⟩
     | adt hs =>
-      obtain ⟨_, cs, _, _, _⟩ := P
+      obtain ⟨_, cs, _, _, _, _⟩ := P
       simp only at hv ⊢
       cases hk : lookup_ctor cs _ with
       | Ok k =>
@@ -1105,7 +1105,7 @@ theorem elems_of {fuel : Int} {env : Env} : ∀ {s : Expr} {bs : List Expr} {S :
 
 theorem memberCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
-    (hP : P = .Program fns cs ss is eqm) {Fs : List Fact} {t t' : Expr}
+    (hP : P = .Program fns cs ss is eqm ft) {Fs : List Fact} {t t' : Expr}
     (h : memberCheck cs ss Fs t t' = true) : Refines O P Fs t t' := by
   intro fuel env v hF hv
   unfold memberCheck at h
@@ -1176,7 +1176,7 @@ theorem memberCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Constr
 
 theorem construct_noinv (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
-    (hP : P = .Program fns cs ss is eqm) {c : Id} (h : noInvCtor cs ss c = true) (fuel : Int)
+    (hP : P = .Program fns cs ss is eqm ft) {c : Id} (h : noInvCtor cs ss c = true) (fuel : Int)
     (env : Env) (vs : List Value) : construct O P fuel env c [] vs = .Ok (.ADTV c [] vs) := by
   subst hP
   unfold noInvCtor at h
@@ -1197,7 +1197,7 @@ theorem construct_noinv (hO : O.Sound) {fns : List FunDef} {cs : List Constructo
 
 theorem construct_noinv' (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
-    (hP : P = .Program fns cs ss is eqm) {c : Id} (h : noInvCtor cs ss c = true) {tps : List Ty}
+    (hP : P = .Program fns cs ss is eqm ft) {c : Id} (h : noInvCtor cs ss c = true) {tps : List Ty}
     (fuel : Int) (env : Env) (vs : List Value) :
     construct O P fuel env c tps vs = .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) := by
   subst hP
@@ -1271,7 +1271,7 @@ theorem vfs_ext {σ : List (Id × Expr)} {cs : List Constructor} {ss : List ADTS
 
 theorem vf_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort}
-    {is : List Interpretation} {eqm : FunctionEquality} (hP : P = .Program fns cs ss is eqm)
+    {is : List Interpretation} {eqm : FunctionEquality} (hP : P = .Program fns cs ss is eqm ft)
     {σ : List (Id × Expr)} {tys1 : List TypeBinding} {vars1 : List Binding}
     (hσ : ∀ y w, σ.lookup y = some w →
       ∃ u, geval 100 w = some u ∧ lookup_var vars1 y = .Ok u)
@@ -1429,7 +1429,7 @@ theorem zip_lookup : ∀ (params : List Id) (args : List Expr) {vals : List Valu
 theorem callCheck_refinesX (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)
     {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
-    (hP : P = .Program fns cs ss is eqm) {Fs : List Fact} {t t' : Expr}
+    (hP : P = .Program fns cs ss is eqm ft) {Fs : List Fact} {t t' : Expr}
     (h : callCheck cs ss fns t t' = true) : RefinesX (O := O) (P := P) Fs t t' := by
   intro fuel env v _ hv
   unfold callCheck at h
@@ -1788,7 +1788,7 @@ theorem fl_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) (hNo : fun
         cases he with
         | refl => exact ⟨v, hv, .refl v⟩
         | adt hs =>
-          obtain ⟨_, cs, _, _, _⟩ := P
+          obtain ⟨_, cs, _, _, _, _⟩ := P
           simp only at hv ⊢
           cases hk : lookup_ctor cs _ with
           | Ok k =>
@@ -2641,7 +2641,7 @@ def stepsPartialX (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef
 /-- A step that holds refines the expression that it starts from, up to closures. -/
 theorem stepX_refines {O : Oracle} {P : Program} {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) (hP : P = .Program fns cs ss is eqm) {fe : Bool}
+    {eqm : FunctionEquality} (hO : O.Sound) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
     (hfe : fe = false → funEq P = false) (Fs : List Fact) (s0 : Step) (e e1 : Expr)
     (h : stepX cs ss fns fe Fs e s0 = some e1) : RefinesX (O := O) (P := P) Fs e e1 := by
   simp only [stepX] at h
@@ -2692,7 +2692,7 @@ theorem stepX_refines {O : Oracle} {P : Program} {fns : List FunDef}
 /-- The steps that hold refine the expression that they start from, up to closures. -/
 theorem stepsApplyX_refines {O : Oracle} {P : Program} {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) (hP : P = .Program fns cs ss is eqm) {fe : Bool}
+    {eqm : FunctionEquality} (hO : O.Sound) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
     (hfe : fe = false → funEq P = false) (Fs : List Fact) :
     ∀ (steps : List Step) (e e' : Expr), stepsApplyX cs ss fns fe Fs steps e = some e' →
       RefinesX (O := O) (P := P) Fs e e'
@@ -2708,7 +2708,7 @@ theorem stepsApplyX_refines {O : Oracle} {P : Program} {fns : List FunDef}
 closures. -/
 theorem stepsPartialX_refines {O : Oracle} {P : Program} {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) (hP : P = .Program fns cs ss is eqm) {fe : Bool}
+    {eqm : FunctionEquality} (hO : O.Sound) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
     (hfe : fe = false → funEq P = false) (Fs : List Fact) :
     ∀ (steps : List Step) (e : Expr),
       RefinesX (O := O) (P := P) Fs e (stepsPartialX cs ss fns fe Fs steps e)

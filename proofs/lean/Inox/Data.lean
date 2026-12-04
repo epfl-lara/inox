@@ -1903,7 +1903,7 @@ def FieldParam (p : Param) (f : Id × Ty) : Prop :=
 datatypes without type parameters, without invariants and without an equality of their own, and
 no other constructor. -/
 def ProgData (D : List Data) : Program → Prop
-  | .Program _ cs ss _ _ => (∀ c d i fs, findCtor D c = some (d, i, fs) →
+  | .Program _ cs ss _ _ _ => (∀ c d i fs, findCtor D c = some (d, i, fs) →
       (∃ ps, lookup_ctor cs c = .Ok (.Constructor c d.name ps) ∧ List.Forall₂ FieldParam ps fs) ∧
       lookup_sort ss d.name = .Ok (.Sort d.name [] none none)) ∧
     ∀ c k, lookup_ctor cs c = .Ok k → ∃ d i fs, findCtor D c = some (d, i, fs)
@@ -1911,7 +1911,7 @@ def ProgData (D : List Data) : Program → Prop
 /-- `ProgData` where the fields are not refined: the parameters of the constructors are their
 fields. -/
 def ProgPlain (D : List Data) : Program → Prop
-  | .Program _ cs _ _ _ => ∀ c d i fs, findCtor D c = some (d, i, fs) →
+  | .Program _ cs _ _ _ _ => ∀ c d i fs, findCtor D c = some (d, i, fs) →
       lookup_ctor cs c = .Ok (.Constructor c d.name (fs.map fun f => .Param f.1 f.2))
 
 theorem fieldParams_map : ∀ fs : List (Id × Ty),
@@ -1939,7 +1939,7 @@ theorem sort_equality_of {D : List Data} {P : Program} (hPD : ProgData D P) {c :
     {i : Nat} {fs : List (Id × Ty)} (hc : findCtor D c = some (d, i, fs)) :
     sort_equality P c = none := by
   cases P with
-  | Program fns cs ss is eq =>
+  | Program fns cs ss is eq _ =>
   obtain ⟨⟨ps, hlc, _⟩, hls⟩ := hPD.1 c d i fs hc
   simp only [sort_equality, hlc, hls]
 

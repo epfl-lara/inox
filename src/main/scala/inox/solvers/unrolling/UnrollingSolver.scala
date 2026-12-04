@@ -240,7 +240,7 @@ abstract class AbstractUnrollingSolver private
             printer.defineSteps(templates.definitionSteps)
             certificates.Certificates.certificate(proof,
               Refutation(clauses, assumed, templateSeq, ruleSeq, certificateInput(printer), open), printer,
-              functionEquality.toString.toLowerCase)
+              functionEquality.toString.toLowerCase, templates.modes.assumeChecked)
           case None => Left("the underlying solver's session doesn't print the solver's terms")
         }
       }
