@@ -42,6 +42,10 @@ open Inox.Extend
 open Inox.Model
 open Inox.Semantics
 
+set_option linter.unusedSectionVars false
+
+variable [FunTyping]
+
 variable {D : List Data}
 
 /-! ## Models with a bound variable -/
@@ -90,11 +94,9 @@ variable {G : Graph} {O : Oracle} {P : Program} {S : List Sig}
 
 theorem callsOk_push {n : Int} {M : SmtModel} (hc : CallsOk G O P D S n M) (s : native_String)
     (T : SmtType) (w : SmtValue) : CallsOk G O P D S n (native_model_push M s T w) := by
-  intro s' hs' tenv vs v hvs hcall
-  have := hc s' hs' tenv vs v hvs hcall
-  simp only [__smtx_model_eval] at this ⊢
+  refine hc.of_same fun s' hs' ws => ?_
+  simp only [__smtx_model_eval]
   rw [applyAll_push, lookup_push]
-  exact this
 
 /-- The model `M` where the bound variable of `x` and the constant of `x` have the value `w`. -/
 def boundModel (D : List Data) (M : SmtModel) (x : Id) (T : Ty) (w : SmtValue) : SmtModel :=
@@ -150,12 +152,10 @@ theorem lookup_bound_self (M : SmtModel) (x : Id) (T : Ty) (w : SmtValue) :
 theorem callsOk_bound {S : List Sig} {x : Id} {T : Ty} (hB : QBinder D S x T) {n : Int}
     {M : SmtModel} (hc : CallsOk G O P D S n M) (w : SmtValue) :
     CallsOk G O P D S n (boundModel D M x T w) := by
-  intro s' hs' tenv vs v hvs hcall
-  have := hc s' hs' tenv vs v hvs hcall
-  simp only [__smtx_model_eval] at this ⊢
+  refine hc.of_same fun s' hs' ws => ?_
+  simp only [__smtx_model_eval]
   rw [boundModel, applyAll_setConsts, applyAll_push, ← boundModel,
     lookup_bound_other (fun h => hB.fresh s' hs' (nm_inj h.1).symm)]
-  exact this
 
 /-- The environment of the body of a quantifier, at the value `u` of its parameter. -/
 theorem envTy_bound {Γ : List (Id × Ty)} {tys : List TypeBinding} {vars : List Binding}
@@ -1196,14 +1196,12 @@ theorem varsOk_bounds {Γ ps : List (Id × Ty)} (hn : (ps.map Prod.fst).Nodup)
 theorem callsOk_bounds {S : List Sig} {ps : List (Id × Ty)} (hB : ∀ p ∈ ps, QBinder D S p.1 p.2)
     {n : Int} {M : SmtModel} (hc : CallsOk G O P D S n M) (ws : List SmtValue) :
     CallsOk G O P D S n (boundModels D M ps ws) := by
-  intro s' hs' tenv vs v hvs hcall
-  have := hc s' hs' tenv vs v hvs hcall
-  simp only [__smtx_model_eval] at this ⊢
+  refine hc.of_same fun s' hs' ws => ?_
+  simp only [__smtx_model_eval]
   rw [boundModels, applyAll_setConsts, applyAll_pushAll, lookup_setConsts,
     bindingOf_bounds_none _ (fun h => by
       obtain ⟨p, hp, he⟩ := List.mem_map.mp h
       exact (hB p hp).fresh s' hs' (nm_inj he)), lookup_pushAll]
-  exact this
 
 
 theorem has_type_of_hasV (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)

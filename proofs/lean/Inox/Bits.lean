@@ -18,6 +18,10 @@ open SmtEval
 open Smtm
 open Inox.Semantics
 
+set_option linter.unusedSectionVars false
+
+variable [FunTyping]
+
 /-! The bitwise operators, on the naturals. -/
 
 theorem and_bits (A B : Nat) : A &&& B = 2 * (A / 2 &&& B / 2) + A % 2 * (B % 2) := by

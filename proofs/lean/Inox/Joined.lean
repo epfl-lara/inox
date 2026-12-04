@@ -11932,10 +11932,9 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   have hΓv := varsFresh_of_check (foData_of_source hsrc) hsrc2.1.2
   refine base_true_of_solution hO hty hsrc hGe hFree hvs1 hbs1 hsol1
     (Inox.Fresh.wf_setConst hwf (v := .Numeral i) rfl rfl)
-    ⟨fun m s' hs' tenv vs v' hvs hcall => ?_, fun x T hx w hw => ?_⟩ t ht
+    ⟨fun m => (hA.1 m).of_same fun s' hs' ws => ?_, fun x T hx w hw => ?_⟩ t ht
   · rw [applyAll_setConst, eval_uconst_setConst M _ (fun ⟨h1, _⟩ =>
       hΓv.fresh (y, .IntegerType) (Inox.Lowered.mem_of_lookup hyI') s' hs' (nm_inj h1).symm)]
-    exact hA.1 m s' hs' tenv vs v' hvs hcall
   · have hxm : x ∈ (varsOf (sigsR r) r.query).map Prod.fst :=
       List.mem_map.mpr ⟨(x, T), Inox.Lowered.mem_of_lookup hx, rfl⟩
     simp only [env_vars] at hw

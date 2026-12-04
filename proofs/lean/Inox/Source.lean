@@ -36,6 +36,10 @@ open Inox.Extend
 open Inox.Model
 open Inox.Semantics
 
+set_option linter.unusedSectionVars false
+
+variable [FunTyping]
+
 /-! ## Reading terms back -/
 
 /-- The identifier whose characters have the codes `s`. -/
@@ -1232,7 +1236,8 @@ def dataCheck (D : List Data) : Bool :=
     D.all fun d =>
       decide (__smtx_dt_resolve (__smtx_dd_lookup (nm d.name) d.decl) d.decl =
         sumT D d.ctors) &&
-      __smtx_type_wf (.Datatype (nm d.name) d.decl)
+      __smtx_type_wf (.Datatype (nm d.name) d.decl) &&
+      (!d.tuple || d.ctors.length == 1)
 
 theorem foData_of_check {D : List Data} (h : dataCheck D = true) : FoData D := by
   simp only [dataCheck, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
@@ -1247,8 +1252,9 @@ theorem dataOk_of_check {D : List Data} (h : dataCheck D = true) : DataOk D := b
       ctors := hc
       sels := hs
       fields := fun d hd c hc f hf' => fragTy_of_kind hF (hf d hd c hc f hf')
-      resolved := fun d hd => (hr d hd).1
-      wf := fun d hd => (hr d hd).2 }
+      resolved := fun d hd => (hr d hd).1.1
+      wf := fun d hd => (hr d hd).1.2
+      tuples := fun d hd ht => by simpa [ht] using (hr d hd).2 }
 
 /-- The constructors of the datatype `d`, as those of a program. -/
 def ctorsOfData (d : Data) : List Constructor :=
@@ -1482,8 +1488,27 @@ def freeSigs (r : TermSteps) : List Sig :=
       r.equations.flatMap globalsOf ++ failHeads r).eraseDups.filter fun h =>
     (sigsOf r.equations).all fun s => s.name != idOf h.1).map freeSig
 
+/-- No function of an equation is a dispatcher. -/
+theorem sigOf_app (e : Equation) : (sigOf e).app = false := by
+  unfold sigOf
+  split <;> rfl
+
+/-- No function that no equation defines is a dispatcher. -/
+theorem freeSigs_app {r : TermSteps} : ∀ s ∈ freeSigs r, s.app = false := by
+  intro s hs
+  obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
+  rfl
+
 /-- The signatures of the functions of `r`: those that its equations define, then the others. -/
 def sigsR (r : TermSteps) : List Sig := sigsOf r.equations ++ freeSigs r
+
+/-- No function of `r` is a dispatcher. -/
+theorem sigsR_app (r : TermSteps) : NoApp (sigsR r) := by
+  intro s hs
+  rcases List.mem_append.mp hs with hs | hs
+  · obtain ⟨e, -, rfl⟩ := List.mem_map.mp hs
+    exact sigOf_app e
+  · exact freeSigs_app s hs
 
 /-- The datatypes of the certificate: those that its equations, with the sorts of their
 parameters, its base clauses and its query mention. -/
@@ -1749,23 +1774,25 @@ theorem progTy_of_checkR (R : List Refinement) (hD : DataOk D) (hF : FoData D) {
     {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true)
     (h : eqs.all (eqCheck D (sigsOf eqs ++ U)) = true)
     (hG : ∀ e ∈ eqs, G (sigOf e).name = none)
-    (hU : FreeOk G (programWithR D R eqs extra) D (sigsOf eqs ++ U) U) :
-    ProgTy G D (sigsOf eqs ++ U) (programWithR D R eqs extra) := by
+    (hU : FreeOk G (programWithR D R eqs extra) D (sigsOf eqs ++ U) U)
+    (hA : ∀ s ∈ U, s.app = false) :
+    ProgTy G O D (sigsOf eqs ++ U) (programWithR D R eqs extra) := by
   refine ⟨fun s hs => ?_, progData_programWithR D R eqs _⟩
   rcases List.mem_append.mp hs with hs | hs
   · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hs
     obtain ⟨body, hb, hty, _⟩ := eqCheck_specR R hD hF hS he (List.all_eq_true.mp h e he) (hG e he)
-    exact .inl ⟨body, hb, hty⟩
-  · exact hU s hs
+    exact .inl ⟨sigOf_app e, .inl ⟨body, hb, hty⟩⟩
+  · exact .inl ⟨hA s hs, hU s hs⟩
 
 theorem progTy_of_check (hD : DataOk D) (hF : FoData D) {eqs : List Equation} {U : List Sig}
     {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true)
     (h : eqs.all (eqCheck D (sigsOf eqs ++ U)) = true)
     (hG : ∀ e ∈ eqs, G (sigOf e).name = none)
-    (hU : FreeOk G (programWith D eqs extra) D (sigsOf eqs ++ U) U) :
-    ProgTy G D (sigsOf eqs ++ U) (programWith D eqs extra) := by
+    (hU : FreeOk G (programWith D eqs extra) D (sigsOf eqs ++ U) U)
+    (hA : ∀ s ∈ U, s.app = false) :
+    ProgTy G O D (sigsOf eqs ++ U) (programWith D eqs extra) := by
   simpa only [programWithR_nil] using
-    progTy_of_checkR [] hD hF hS h hG (by simpa only [programWithR_nil] using hU)
+    progTy_of_checkR [] hD hF hS h hG (by simpa only [programWithR_nil] using hU) hA
 
 /-- Bodies of their types for the functions that no equation defines, as functions of the
 program, or a graph that answers their calls. -/
@@ -1933,7 +1960,7 @@ theorem no_solution_of_check (sound : LogosSound) (hO : O.Sound) (hty : LogosTyp
   have hF := foData_of_check hD
   have hD := dataOk_of_check hD
   exact no_solution sound hO hty (sigOk_of_check hD hF hS)
-    (progTy_of_check hD hF hS hE hG hU) htot hAccept hr hcheck htrust hkeeps
+    (progTy_of_check hD hF hS hE hG hU freeSigs_app) htot hAccept hr hcheck htrust hkeeps
     (fun e he => ⟨sigOf e, List.mem_append_left _ (List.mem_map_of_mem he),
       eqCheck_spec (U := freeSigs r) hD hF hS he (List.all_eq_true.mp hE e he) (hG e he)⟩)
     (varsFresh_of_check hF hΓ) (baseFor_of_check hD hF hB') hfacts

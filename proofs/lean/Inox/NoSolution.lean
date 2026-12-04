@@ -36,6 +36,10 @@ open Inox.Extend
 open Inox.Model
 open Inox.Semantics
 
+set_option linter.unusedSectionVars false
+
+variable [FunTyping]
+
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
 /-- The calls of the functions of `S` to values of the types of their parameters give values,
@@ -50,7 +54,7 @@ def Total (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) 
 /-- When every call gives a value, the intended model satisfies the defining equations of the
 program for all the values of their parameters. -/
 theorem good_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G D S P) (htot : Total G O P D S) {eqs : List Equation}
+    (hP : ProgTy G O D S P) (htot : Total G O P D S) {eqs : List Equation}
     (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e) {M0 N : SmtModel} (cd : Codes)
     (hM0 : model_wf M0) (hN : model_wf N) (hu : N.usortDom = M0.usortDom) :
     Good eqs (Model.star (defs D S) (interpOf G O P D S) M0 cd N) :=
@@ -108,7 +112,7 @@ theorem varsOk_star {Γ : List (Id × Ty)} (hΓ : VarsFresh D S Γ) (M0 : SmtMod
 expressions of the query: those that evaluate to `true`, with some fuel, under the values `vs` of
 the free variables. -/
 theorem satisfies_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G D S P) {Γ : List (Id × Ty)} (hΓ : VarsFresh D S Γ) {M0 : SmtModel}
+    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} (hΓ : VarsFresh D S Γ) {M0 : SmtModel}
     (hM0 : model_wf M0) (cd : Codes) {vs : List Value} {bs : List Binding}
     (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd))
     (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs) (tenv : List TypeBinding)
@@ -152,7 +156,7 @@ to `true`, given that the facts that the check doesn't cover hold in the models 
 equations (`hfacts`). The model of a solution is over a well-formed model, which exists by the
 theorem of Logos, with an injection of codes, which exists too (`Codes.nonempty`). -/
 theorem no_solution (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G D S P) (htot : Total G O P D S)
+    (hP : ProgTy G O D S P) (htot : Total G O P D S)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hkeeps : r.keeps = true)

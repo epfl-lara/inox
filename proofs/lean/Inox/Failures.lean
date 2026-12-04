@@ -18,6 +18,10 @@ open SmtEval
 open Smtm
 open Inox.Semantics
 
+set_option linter.unusedSectionVars false
+
+variable [FunTyping]
+
 /-! ## Values -/
 
 /-- The value `v` is an integer or a Boolean of the type `T`. -/
