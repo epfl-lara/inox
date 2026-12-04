@@ -440,6 +440,20 @@ structure AppRef where
   p : Expr
   /-- The predicate of the values of the parameters under which `p` holds, where there is one. -/
   d : Option Expr := none
+  /-- The variables of the query whose values the predicates mention too, under the names they
+  have there. -/
+  os : List (Id × Id) := []
+
+/-- The values `ρo` are those of the variables of the query that `os` names. -/
+def OuterV (env : Env) (os : List (Id × Id)) (ρo : List (Id × Value)) : Prop :=
+  List.Forall₂ (fun o q => q.1 = o.1 ∧ lookup_var (env_vars env) o.2 = .Ok q.2) os ρo
+
+/-- The constants of the variables of the query that `os` names. -/
+def outerTerms (D : List Data) (Γ : List (Id × Ty)) (os : List (Id × Id)) :
+    List (Id × SmtTerm) :=
+  os.map fun o => (o.1, match Γ.lookup o.2 with
+    | some T => SmtTerm.UConst (nm o.2) (trT D T)
+    | none => .Boolean false)
 
 /-- The value `w` is that of the variable `z` of the query, or that of a call of the first
 function of the chain whose first argument is such a value of the rest of the chain, as the
@@ -464,14 +478,14 @@ the variables of the query: the variable `z` of each has a value, and of the cal
 the argument of `x` is a value of its chain from that variable (`ChainV`), `p` holds. -/
 def RaOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (env : Env)
     (Ra : List AppRef) : Prop :=
-  ∀ e ∈ Ra, (∃ w0, lookup_var (env_vars env) e.z = .Ok w0) ∧
+  ∀ e ∈ Ra, (∃ w0, lookup_var (env_vars env) e.z = .Ok w0) ∧ ∃ ρo, OuterV env e.os ρo ∧
     ∀ s ∈ S, s.name = e.g → ∀ n vs v,
     List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
     fcall G O P n e.g [] [] vs = .Ok v → vs.length = e.xs.length →
     ∀ w', (e.xs.zip vs).lookup e.x = some w' → ChainV G O P D S env e.z e.hs w' →
-      (∀ q, e.d = some q → ∃ b, pevalE (e.xs.zip vs) q = some (.BoolV b)) ∧
-      ((∀ q, e.d = some q → pevalE (e.xs.zip vs) q = some (.BoolV true)) →
-        pevalE (e.xs.zip vs ++ [(e.y, v)]) e.p = some (.BoolV true))
+      (∀ q, e.d = some q → ∃ b, pevalE (e.xs.zip vs ++ ρo) q = some (.BoolV b)) ∧
+      ((∀ q, e.d = some q → pevalE (e.xs.zip vs ++ ρo) q = some (.BoolV true)) →
+        pevalE (e.xs.zip vs ++ (e.y, v) :: ρo) e.p = some (.BoolV true))
 
 theorem raOk_nil (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
     (env : Env) : RaOk G O P D S env [] := fun _ he => by cases he
@@ -531,8 +545,10 @@ def Paths.refinedA (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × 
         (match (e.xs.zip us).lookup e.x with
           | some u => chainB (reachedBy p.eqs p.base J (p.under g)) D Γ e.z e.hs u
           | none => false) &&
-        domForm (p.under g) d.1 (trP (e.xs.zip us ++ [(e.y, d.2)]) e.p)
-          (trP (e.xs.zip us ++ [(e.y, d.1)]) e.p) (e.d.map (trP (e.xs.zip us))) ψ &&
+        e.os.all (fun o => (Γ.lookup o.2).isSome) &&
+        domForm (p.under g) d.1 (trP (e.xs.zip us ++ (e.y, d.2) :: outerTerms D Γ e.os) e.p)
+          (trP (e.xs.zip us ++ (e.y, d.1) :: outerTerms D Γ e.os) e.p)
+          (e.d.map (trP (e.xs.zip us ++ outerTerms D Γ e.os))) ψ &&
         reachedBy p.eqs p.base J (p.under g) d.2
   | _ => false
 
@@ -1070,9 +1086,10 @@ def refClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × 
         | .UConst f _ => decide (f = nm e.g)
         | _ => false) then
       gs.map fun g =>
-        let φ := trP (e.xs.zip (smtArgs d.2) ++ [(e.y, d.2)]) e.p
+        let φ := trP (e.xs.zip (smtArgs d.2) ++ (e.y, d.2) :: outerTerms D Γ e.os) e.p
         SmtTerm.imp g (match e.d with
-          | some q => SmtTerm.or (.not (trP (e.xs.zip (smtArgs d.2)) q)) φ
+          | some q =>
+            SmtTerm.or (.not (trP (e.xs.zip (smtArgs d.2) ++ outerTerms D Γ e.os) q)) φ
           | none => φ)
     else []).filter (p.refinedA D S Γ J Ra)
 
@@ -2441,6 +2458,62 @@ theorem lookup_snoc_vals {M : SmtModel} {D : List Data} {xs : List Id} {us : Lis
     · simp only [Bool.not_eq_true] at hx
       simp [hx] at hw
 
+/-- The values of the parameters and those of more variables, and their terms. -/
+theorem lookup_append_vals {M : SmtModel} {D : List Data} {xs : List Id} {us : List SmtTerm}
+    {vs : List Value} (h : us.map (__smtx_model_eval M) = vs.map (trV D))
+    {ρ : List (Id × Value)} {σ : List (Id × SmtTerm)}
+    (hρ : ∀ x w, ρ.lookup x = some w → ∃ u, σ.lookup x = some u ∧
+      __smtx_model_eval M u = trV D w) :
+    ∀ x w, (xs.zip vs ++ ρ).lookup x = some w → ∃ u,
+      (xs.zip us ++ σ).lookup x = some u ∧ __smtx_model_eval M u = trV D w := by
+  intro x w hw
+  obtain ⟨⟨h1, _⟩, h3⟩ := lookup_zip_vals x xs us vs h
+  rw [List.lookup_append] at hw ⊢
+  cases hl : (xs.zip vs).lookup x with
+  | some w' =>
+    rw [hl] at hw
+    cases hw
+    obtain ⟨u, hu, hv⟩ := h1 _ hl
+    exact ⟨u, by rw [hu]; rfl, hv⟩
+  | none =>
+    rw [hl] at hw
+    rw [h3.mp hl]
+    simp only [Option.none_or] at hw ⊢
+    exact hρ x w hw
+
+theorem lookup_cons_vals {M : SmtModel} {D : List Data} {ρ : List (Id × Value)}
+    {σ : List (Id × SmtTerm)}
+    (hρ : ∀ x w, ρ.lookup x = some w → ∃ u, σ.lookup x = some u ∧
+      __smtx_model_eval M u = trV D w) (y : Id) {t : SmtTerm} {v : Value}
+    (ht : __smtx_model_eval M t = trV D v) :
+    ∀ x w, ((y, v) :: ρ).lookup x = some w → ∃ u,
+      ((y, t) :: σ).lookup x = some u ∧ __smtx_model_eval M u = trV D w := by
+  intro x w hw
+  simp only [List.lookup_cons] at hw ⊢
+  by_cases hx : (x == y) = true
+  · simp only [hx, Option.some.injEq] at hw ⊢
+    exact ⟨t, rfl, hw ▸ ht⟩
+  · simp only [Bool.not_eq_true] at hx
+    simp only [hx] at hw ⊢
+    exact hρ x w hw
+
+/-- The values of the variables of the query that the predicates mention, and their constants. -/
+theorem lookup_outer_vals {M : SmtModel} {D : List Data} {Γ : List (Id × Ty)} {env : Env}
+    (hV : VarsOk D Γ env M) : ∀ {os : List (Id × Id)} {ρo : List (Id × Value)},
+    OuterV env os ρo → os.all (fun o => (Γ.lookup o.2).isSome) = true →
+    ∀ x w, ρo.lookup x = some w → ∃ u, (outerTerms D Γ os).lookup x = some u ∧
+      __smtx_model_eval M u = trV D w
+  | [], _, h, _, x, w, hw => by cases h; simp at hw
+  | o :: os, _, h, hall, x, w, hw => by
+    cases h with
+    | @cons _ q _ ρo hq hr =>
+      simp only [List.all_cons, Bool.and_eq_true] at hall
+      obtain ⟨T, hT⟩ := Option.isSome_iff_exists.mp hall.1
+      refine lookup_cons_vals (y := o.1) (v := q.2) (lookup_outer_vals hV hr hall.2) ?_ x w
+        (by rw [← hq.1]; exact hw)
+      simp only [hT]
+      exact hV _ _ hT _ hq.2
+
 /-- What `Paths.refined` accepts holds. -/
 theorem refined_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths} {M : SmtModel}
@@ -2513,19 +2586,19 @@ theorem refined_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
 theorem refForm_sound (hty : LogosTyping) {M : SmtModel} (hw : model_wf M)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) {d : SmtTerm × SmtTerm}
     (hd : __smtx_model_eval M (.eq d.1 d.2) = .Boolean true) {D : List Data}
-    {xs : List Id} {us : List SmtTerm} {y : Id} {p : Expr}
+    {xs : List Id} {us : List SmtTerm} {y : Id} {p : Expr} {σ : List (Id × SmtTerm)}
     {ρ : List (Id × Value)} {v : Value} (hcv : __smtx_model_eval M d.2 = trV D v)
-    (hσ : ∀ t, (∀ x w, ρ.lookup x = some w → ∃ u, ((xs.zip us) ++ [(y, t)]).lookup x = some u ∧
+    (hσ : ∀ t, (∀ x w, ρ.lookup x = some w → ∃ u, ((xs.zip us) ++ ((y, t) :: σ)).lookup x = some u ∧
       __smtx_model_eval M u = trV D w) → __smtx_model_eval M t = trV D v →
-      __smtx_model_eval M (trP ((xs.zip us) ++ [(y, t)]) p) = .Boolean true)
+      __smtx_model_eval M (trP ((xs.zip us) ++ ((y, t) :: σ)) p) = .Boolean true)
     (hρ : ∀ t, __smtx_model_eval M t = trV D v → ∀ x w, ρ.lookup x = some w → ∃ u,
-      ((xs.zip us) ++ [(y, t)]).lookup x = some u ∧ __smtx_model_eval M u = trV D w)
-    {ψ : SmtTerm} (h : refForm K d.1 (trP (xs.zip us ++ [(y, d.2)]) p)
-      (trP (xs.zip us ++ [(y, d.1)]) p) ψ = true) :
+      ((xs.zip us) ++ ((y, t) :: σ)).lookup x = some u ∧ __smtx_model_eval M u = trV D w)
+    {ψ : SmtTerm} (h : refForm K d.1 (trP (xs.zip us ++ ((y, d.2) :: σ)) p)
+      (trP (xs.zip us ++ ((y, d.1) :: σ)) p) ψ = true) :
     __smtx_model_eval M ψ = .Boolean true := by
-  have hbase : ∀ φ, (decide (φ = trP (xs.zip us ++ [(y, d.2)]) p) ||
+  have hbase : ∀ φ, (decide (φ = trP (xs.zip us ++ ((y, d.2) :: σ)) p) ||
       decide (__smtx_typeof d.1 ≠ .None ∧ __smtx_typeof d.1 ≠ .RegLan ∧
-        φ = trP (xs.zip us ++ [(y, d.1)]) p)) = true → __smtx_model_eval M φ = .Boolean true := by
+        φ = trP (xs.zip us ++ ((y, d.1) :: σ)) p)) = true → __smtx_model_eval M φ = .Boolean true := by
     intro φ hφ
     simp only [Bool.or_eq_true, decide_eq_true_eq] at hφ
     rcases hφ with hφ | ⟨hd1, hd1r, hφ⟩
@@ -2604,7 +2677,7 @@ theorem refinedA_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   split at h
   · next g ψ =>
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at h
-    obtain ⟨⟨hg, hψ⟩, e, he, d, hd, ⟨⟨⟨⟨hhead, hlen⟩, harg⟩, hform⟩, hreach⟩⟩ := h
+    obtain ⟨⟨hg, hψ⟩, e, he, d, hd, ⟨⟨⟨⟨⟨hhead, hlen⟩, harg⟩, hos⟩, hform⟩, hreach⟩⟩ := h
     show __smtx_model_eval_imp (__smtx_model_eval M g) (__smtx_model_eval M ψ) = _
     obtain ⟨bg, hbg⟩ := eval_bool hty hM.wf hg
     cases bg
@@ -2626,7 +2699,7 @@ theorem refinedA_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         rw [hc, eval_spine M _ _ rfl, hus]
         exact hM.calls n s hs [] vs v hvs hv
       rw [hname] at hv
-      obtain ⟨⟨w0, hw0⟩, hall⟩ := hRa e he
+      obtain ⟨⟨w0, hw0⟩, ρo, hρo, hall⟩ := hRa e he
       split at harg
       · next u hu =>
         obtain ⟨w, huw, hch⟩ := chain_sound hO hty hS hP hEnv hM hJ hK hw0 e.hs u harg
@@ -2634,6 +2707,7 @@ theorem refinedA_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         obtain ⟨w', hw', hu'⟩ := h2 _ hu
         obtain ⟨htot, hp⟩ := hall s hs hname n vs v hvs hv hvlen w' hw'
           (chainV_congr hch (huw.symm.trans hu'))
+        have hρo' := lookup_outer_vals (D := D) hM.vars hρo hos
         have hψt : __smtx_model_eval M ψ = .Boolean true := by
           unfold domForm at hform
           cases hq : e.d with
@@ -2641,7 +2715,7 @@ theorem refinedA_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
             rw [hq] at hform
             exact refForm_sound hty hM.wf hK (hM.defs d hd) hcv
               (fun t hl _ => eval_trP hl e.p (hp (fun q h => by rw [hq] at h; cases h)))
-              (fun t ht => lookup_snoc_vals hus e.y ht) hform
+              (fun t ht => lookup_append_vals hus (lookup_cons_vals hρo' e.y ht)) hform
           | some q =>
             rw [hq] at hform
             simp only [Option.map_some] at hform
@@ -2651,8 +2725,7 @@ theorem refinedA_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
               obtain ⟨⟨hδ, hφ⟩, hform⟩ := hform
               obtain ⟨b, hb⟩ := htot q hq
               have hδv : __smtx_model_eval M δ' = .Boolean b := by
-                rw [hδ, eval_trP (fun x w hw =>
-                  (lookup_zip_vals (M := M) (D := D) x e.xs us vs hus).1.1 w hw) q hb]
+                rw [hδ, eval_trP (lookup_append_vals hus hρo') q hb]
                 simp [trV]
               show __smtx_model_eval_or (__smtx_model_eval_not (__smtx_model_eval M δ'))
                 (__smtx_model_eval M φ) = _
@@ -2663,7 +2736,7 @@ theorem refinedA_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
               · have hφt := refForm_sound hty hM.wf hK (hM.defs d hd) hcv
                   (fun t hl _ => eval_trP hl e.p
                     (hp (fun q' h => by rw [hq] at h; cases h; exact hb)))
-                  (fun t ht => lookup_snoc_vals hus e.y ht) hform
+                  (fun t ht => lookup_append_vals hus (lookup_cons_vals hρo' e.y ht)) hform
                 rw [hδv, hφt]
                 rfl
             · cases hform

@@ -1306,7 +1306,8 @@ theorem no_input_solution_lamApp {O : Oracle} (hO : O.Sound) {R : InputRead}
       simp only [hT] at h1
       rcases h1 with ⟨_, _, h⟩ | ⟨h, _⟩
       · simp [isFnTy] at h
-      · exact ⟨vf, rfl, funTyped_of_has_type hO rfl h⟩
+      · rw [has_type_closed hO (by rfl)] at h
+        exact ⟨vf, rfl, funTyped_of_has_type hO rfl h⟩
   obtain ⟨⟨ps, bf, ef, rfl, hps⟩, happ⟩ := hvf
   simp only [List.map, bind_all] at hbs
   cases hbs

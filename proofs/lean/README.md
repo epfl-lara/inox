@@ -1475,7 +1475,11 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   are lowered to the query and the program that Logos reads (`linkCheck`), no
   values of the variables of the input, of their types, make all its
   constraints evaluate to `true` in its program, where a value is of its type
-  when Inox gives it that type (`has_type`), so that the values of datatypes
+  when Inox gives it that type (`has_type`) in the environment of the values
+  of the solution, which the refinements of the types may mention: the types
+  of the values other than function values mention no variable (`funTysOk`),
+  so that those values are of them in any environment (`closed_indep`,
+  `closed_vars`). The values of datatypes then
   satisfy their invariants, and the applications of a function value to
   arguments of the types of its parameters, where they have values, have
   values of the type of its result, refinements included, with the parameters
@@ -1551,7 +1555,13 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   type: the variable is then read at the dependent type of function values of
   its parameters, the refined one named by its variable (`readPiSort`), whose
   refinement of the results may mention the parameters (`Link.appRefsPi`,
-  `piNames`, `raOk_linkPi`).
+  `piNames`, `raOk_linkPi`). The predicates of such a type may also mention
+  integer variables of the input: a function value is then of its type in the
+  environment of the values of the variables of the input (`tyEnv`,
+  `FunTypedE`), and the refinements that the query may assume are of the
+  variables of the query that the link gives those variables
+  (`Link.outerInts`, `AppRef.os`, `OuterV`), which have their values
+  (`outerInts_spec`).
   An uninterpreted function of the input without type parameters that no
   definition calls is read as such a variable, whose calls are its
   applications (`unintApps`), so that the solutions are of all its function
