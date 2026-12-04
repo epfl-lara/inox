@@ -156,6 +156,11 @@ def findApp (S : List Sig) (As : List Ty) (B : Ty) : Option Sig :=
   S.find? fun s =>
     s.app && tysBeq (s.params.map Prod.snd) (.FunctionType As B :: As) && tyBeq s.ret B
 
+/-- The types of functions whose values the bridge compares: those that a dispatcher of `S`
+applies, whose typing says how the semantics compares them (`AppSig`). -/
+def FunEq (S : List Sig) (T : Ty) : Prop :=
+  ∃ As B, T = .FunctionType As B ∧ (findApp S As B).isSome
+
 theorem findApp_spec {S : List Sig} {As : List Ty} {B : Ty} {s : Sig}
     (h : findApp S As B = some s) : s ∈ S ∧ IsApp s As B := by
   have hp := List.find?_some h
@@ -228,7 +233,7 @@ inductive HasTy (D : List Data) (S : List Sig) : List (Id × Ty) → Expr → Ty
   | implies {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .BooleanType → HasTy D S Γ b .BooleanType →
       HasTy D S Γ (.Implies a b) .BooleanType
   | equals {Γ : List (Id × Ty)} {a b : Expr} {T : Ty} : HasTy D S Γ a T → HasTy D S Γ b T →
-      EqTy D T →
+      EqTy D T ∨ FunEq S T →
       HasTy D S Γ (.Equals a b) .BooleanType
   | plus {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .IntegerType → HasTy D S Γ b .IntegerType →
       HasTy D S Γ (.Plus a b) .IntegerType
@@ -452,17 +457,20 @@ def GraphTy (G : Graph) (D : List Data) (s : Sig) : Prop :=
 /-- The applications of function values call `s`: it is no function of the program or of the
 graph, the application of a function value of the type of its first parameter to values of the
 types of the others is of its type, and it is the same SMT value for function values and
-arguments with the same SMT values, which have a result too. -/
+arguments with the same SMT values, which have a result too, and where the semantics compares two
+function values of that type, they are equal exactly when they are the same SMT value. -/
 def AppSig (G : Graph) (O : Oracle) (P : Program) (D : List Data) (s : Sig) : Prop :=
   s.app = true ∧ G s.name = none ∧
   (match P with
     | .Program fs _ _ _ _ => ∀ fd, lookup_fun fs s.name ≠ .Ok fd) ∧
   (∀ n f vs v, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
     fapply G O P n f vs = .Ok v → HasV D v s.ret) ∧
-  ∀ n f vs v f' vs', List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
+  (∀ n f vs v f' vs', List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
     List.Forall₂ (HasV D) (f' :: vs') (s.params.map Prod.snd) →
     (f :: vs).map (trV D) = (f' :: vs').map (trV D) →
-    fapply G O P n f vs = .Ok v → ∃ v', fapply G O P n f' vs' = .Ok v' ∧ trV D v = trV D v'
+    fapply G O P n f vs = .Ok v → ∃ v', fapply G O P n f' vs' = .Ok v' ∧ trV D v = trV D v') ∧
+  ∀ T f g c, s.params.head?.map Prod.snd = some T → HasV D f T → HasV D g T →
+    O.value_eq P f g = .Ok c → c = decide (trV D f = trV D g)
 
 /-- Each function of `S` has a body of its type in `P`, with no type parameters, or the graph `G`
 answers its calls with values of its type, or it is what the applications of the function values
@@ -1432,8 +1440,10 @@ their types. -/
 def CallTy (n : Int) : Prop :=
   (∀ s ∈ S, ∀ tenv vs v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
     fcall G O P n s.name [] tenv vs = .Ok v → HasV D v s.ret) ∧
-  ∀ s ∈ S, s.app = true → ∀ f vs v, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
-    fapply G O P n f vs = .Ok v → HasV D v s.ret
+  (∀ s ∈ S, s.app = true → ∀ f vs v, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
+    fapply G O P n f vs = .Ok v → HasV D v s.ret) ∧
+  ∀ s ∈ S, s.app = true → ∀ T f g c, s.params.head?.map Prod.snd = some T → HasV D f T →
+    HasV D g T → O.value_eq P f g = .Ok c → c = decide (trV D f = trV D g)
 
 /-- The calls with `n` fuel of the functions of `S` agree with the constants of the functions in
 `M`. -/
@@ -1876,8 +1886,21 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     obtain ⟨hyT, hbM⟩ := ihb env _ hE hy
     refine ⟨trivial, fun M hw hc hV => ?_⟩
     simp only [tr, __smtx_model_eval, haM M hw hc hV, hbM M hw hc hV]
-    rw [value_eq_hasV hS.data hO P hPD hEq hxT hyT] at hsame
-    cases hsame
+    have hsame' : same = decide (trV D x = trV D y) := by
+      rcases hEq with hEq | ⟨As, B, rfl, hfa⟩
+      · rw [value_eq_hasV hS.data hO P hPD hEq hxT hyT] at hsame
+        cases hsame
+        rfl
+      · obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp hfa
+        obtain ⟨hsS, happ, hps, -⟩ := findApp_spec hs
+        exact hct.2.2 s hsS happ _ x y same (by
+          cases hp : s.params with
+          | nil => simp [hp] at hps
+          | cons q qs =>
+            rw [hp] at hps
+            simp only [List.map_cons, List.cons.injEq] at hps
+            simp [hps.1]) hxT hyT hsame
+    subst hsame'
     exact eval_eq_trV hS.data hxT
   | plus ha _ iha ihb | minus ha _ iha ihb | times ha _ iha ihb =>
     intro env v hE he
@@ -2360,7 +2383,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     obtain ⟨hvsT, hvsM⟩ := ev_list hE args As vs hl ih hvs
     have hall : List.Forall₂ (HasV D) (c :: vs) (s.params.map Prod.snd) := by
       rw [hps]; exact .cons hcT hvsT
-    refine ⟨hret ▸ hct.2 s hmem happ c vs v hall he, fun M hw hc hV => ?_⟩
+    refine ⟨hret ▸ hct.2.1 s hmem happ c vs v hall he, fun M hw hc hV => ?_⟩
     simp only [tr, tyE_eq hf, hs, trs_eq]
     rw [eval_spine M _ _ rfl]
     simp only [List.map_cons, hcM M hw hc hV, hvsM M hw hc hV]
@@ -2725,7 +2748,10 @@ any fuel. -/
 theorem call_ty (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) :
     ∀ (k : Nat) (n : Int), n.toNat = k → CallTy G O P D S n
   | 0, n, hn => by
-    refine ⟨?_, fun s hs happ f vs v hvs hc => ?_⟩
+    refine ⟨?_, fun s hs happ f vs v hvs hc => ?_, fun s hs happ T f g c hT hf hg he => by
+      rcases hP.1 s hs with ⟨hf', -⟩ | ha
+      · rw [hf'] at happ; cases happ
+      · exact ha.2.2.2.2.2 T f g c hT hf hg he⟩
     · intro s _ tenv vs v _ hc
       rw [fcall_zero (by omega)] at hc
       cases hc
@@ -2734,7 +2760,10 @@ theorem call_ty (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy
       · exact ha.2.2.2.1 n f vs v hvs hc
   | k + 1, n, hn => by
     have ih := call_ty hO hty hS hP k (n - 1) (by omega)
-    refine ⟨?_, fun s hs happ f vs v hvs hc => ?_⟩
+    refine ⟨?_, fun s hs happ f vs v hvs hc => ?_, fun s hs happ T f g c hT hf hg he => by
+      rcases hP.1 s hs with ⟨hf', -⟩ | ha
+      · rw [hf'] at happ; cases happ
+      · exact ha.2.2.2.2.2 T f g c hT hf hg he⟩
     rotate_left
     · rcases hP.1 s hs with ⟨hf, -⟩ | ha
       · rw [hf] at happ; cases happ
@@ -3118,7 +3147,7 @@ theorem callsOk_of (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
   · rw [call_tenv hP hs] at hc
     exact star_apply hS I M0 N cd hs hvs ((call_ty' hO hty hS hP n).1 s hs [] vs v hvs hc)
       (hIn s hs vs v hvs (.inl hc))
-  · exact star_apply hS I M0 N cd hs hvs ((call_ty' hO hty hS hP n).2 s hs happ f vs v hvs hc)
+  · exact star_apply hS I M0 N cd hs hvs ((call_ty' hO hty hS hP n).2.1 s hs happ f vs v hvs hc)
       (hIn s hs _ v hvs (.inr ⟨happ, f, vs, rfl, hc⟩))
 
 end Star
@@ -3390,7 +3419,7 @@ theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
       cases hc
     · rcases sres_cases hP hs hc' with ⟨hf, -⟩ | ⟨-, f', xs', rfl, hca'⟩
       · rw [ha.1] at hf; cases hf
-      · obtain ⟨w, hw, he⟩ := ha.2.2.2.2 n f xs v f' xs' hvs hvs' hm hca
+      · obtain ⟨w, hw, he⟩ := ha.2.2.2.2.1 n f xs v f' xs' hvs hvs' hm hca
         rw [hca'] at hw
         cases hw
         exact he
@@ -3401,7 +3430,7 @@ theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
     rotate_left
     · rcases sres_cases hP hs hc' with ⟨hf, -⟩ | ⟨-, f', xs', rfl, hca'⟩
       · rw [ha.1] at hf; cases hf
-      · obtain ⟨w, hw, he⟩ := ha.2.2.2.2 n f xs v f' xs' hvs hvs' hm hca
+      · obtain ⟨w, hw, he⟩ := ha.2.2.2.2.1 n f xs v f' xs' hvs hvs' hm hca
         rw [hca'] at hw
         cases hw
         exact he

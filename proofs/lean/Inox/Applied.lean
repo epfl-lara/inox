@@ -167,10 +167,30 @@ value of Logos for functions and arguments that are the same values of Logos. -/
 theorem appSig_noGraph (hO : O.Sound) (hR : O.Respects) {s : Sig} {As : List Ty} {B : Ty}
     (happ : s.app = true) (hps : s.params.map Prod.snd = .FunctionType As B :: As)
     (hret : s.ret = B) (hAs : ArgTys As) (hB : ArgTy B)
-    (hno : match P with | .Program fs _ _ _ _ => ∀ fd, lookup_fun fs s.name ≠ .Ok fd) :
+    (hno : match P with | .Program fs _ _ _ _ => ∀ fd, lookup_fun fs s.name ≠ .Ok fd)
+    (hne : ∀ fs cs ss is eq, P = .Program fs cs ss is eq → eq = .NoFunctionEquality) :
     letI := oracleTyping O P; AppSig noGraph O P D s := by
   letI := oracleTyping O P
-  refine ⟨happ, rfl, hno, fun n f vs v hvs ha => ?_, fun n f vs v f' vs' hvs hvs' he ha => ?_⟩
+  refine ⟨happ, rfl, hno, fun n f vs v hvs ha => ?_, fun n f vs v f' vs' hvs hvs' he ha => ?_,
+    fun T f g c hT hf hg he => ?_⟩
+  rotate_left 2
+  · -- the program doesn't compare function values
+    have hT' : T = .FunctionType As B := by
+      cases hp : s.params with
+      | nil => simp [hp] at hps
+      | cons q qs =>
+        rw [hp] at hps hT
+        simp only [List.map_cons, List.cons.injEq] at hps
+        simp only [List.head?_cons, Option.map_some, Option.some.injEq] at hT
+        rw [← hT, hps.1]
+    subst hT'
+    cases f <;> try (simp [HasV] at hf; done)
+    rw [hO.value_eq] at he
+    cases P with
+    | Program fs cs ss is eq =>
+      have := hne fs cs ss is eq rfl
+      subst this
+      simp at he
   · rw [hps] at hvs
     rw [hret]
     cases hvs with
