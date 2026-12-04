@@ -32,7 +32,9 @@ environment). `Oracle.Respects` states the conditions that
 `semantics.md` puts on the oracle, the functions named `respects-...`: that it
 answers alike on values that are equivalent, which are the same up to the
 names of the bound variables of their closures and to the variables that
-these don't use. `lake build` in `semantics` checks the file, and CI runs it. An
+these don't use. Evaluation then gives equivalent results to equivalent
+values, which `lean/Inox/Equivalent.lean` proves. `lake build` in `semantics`
+checks the file, and CI runs it. An
 Eunoia backend comes next.
 
 [`certificates`](certificates/README.md) checks the certificates that Inox

@@ -1509,6 +1509,15 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   these operands has related values where they are related (`fl_ext`), so
   that what the steps rewrite a constraint into refines it up to closures
   (`stepsApplyX_refines`).
+  [`Equivalent.lean`](Inox/Equivalent.lean) is about the equivalence of values
+  of the semantics (`equiv_value`), where two closures are equivalent when
+  their lambdas are the same up to the names they bind and their environments
+  give equivalent values to the variables that this pairs. Where the oracle
+  answers alike on equivalent values (`Oracle.Respects`), two expressions that
+  match have equivalent results in environments that give equivalent values to
+  the variables paired (`eval_respects`), for every fuel and every expression
+  of the semantics, and so do two equivalent closures on equivalent arguments
+  (`apply_respects`). Nothing uses it yet.
   [`Lowered.lean`](Inox/Lowered.lean) relates an expression of the input to
   what Logos reads of its lowering, whose symbols have other names, whose
   errors are assumptions that fail and whose sums and products of two integers
