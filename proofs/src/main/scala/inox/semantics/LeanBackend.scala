@@ -128,6 +128,13 @@ object LeanBackend {
       "eval-and" -> ("sizeOf es", 0), "eval-map-entries" -> ("sizeOf es", 0),
       "eval-bag-entries" -> ("sizeOf es", 0), "call" -> ("0", 0), "apply" -> ("0", 0), "construct" -> ("0", 1))
     evalRank.map { case (f, (size, rank)) => f -> s"termination_by (fuel.toNat, $size, $rank)" }.toMap ++ Map(
+      "equiv-value" -> "termination_by (sizeOf v + sizeOf w, 0, 0)",
+      "equiv-values" -> "termination_by (sizeOf vs + sizeOf ws, 0, 0)",
+      "equiv-bag" -> "termination_by (sizeOf xs + sizeOf ys, 0, 0)",
+      "equiv-map" -> "termination_by (sizeOf xs + sizeOf ys, 0, 0)",
+      "equiv-captures" -> "termination_by (sizeOf vars1 + sizeOf vars2, 2, sizeOf pairs)",
+      "equiv-lookup" -> "termination_by (sizeOf vars1 + sizeOf vars2, 1, 0)",
+      "equiv-found" -> "termination_by (sizeOf v + sizeOf vars2, 0, 0)",
       "gcd" -> "termination_by b.natAbs\ndecreasing_by\n  have := Int.emod_nonneg a _h\n  have := Int.emod_lt a _h\n  omega",
       "pow2" -> "termination_by n.toNat\ndecreasing_by omega",
       "bitlen" -> "termination_by n.toNat\ndecreasing_by omega",
@@ -324,7 +331,27 @@ object LeanBackend {
       }
       b.result()
     }
+
+    /** The conditions on the oracle: the functions named `respects-...`, which hold of all their
+      * arguments. */
+    def conditions: Seq[Function] = spec.functions.filter(_.name.startsWith(LeanBackend.condition))
+
+    def oracleRespects: String = {
+      val b = new StringBuilder
+      b ++= "/-- The oracle gives the same answers on equivalent values. -/\n"
+      b ++= "structure Oracle.Respects (O : Oracle) : Prop where\n"
+      for (f <- conditions) {
+        if (!relative(f.name)) throw SpecError(s"${f.name} doesn't depend on the oracle")
+        val ps = f.params.map { case (x, t) => s" (${name(x)} : ${tpe(t)})" }.mkString
+        val args = f.params.map(p => " " + name(p._1)).mkString
+        b ++= s"  ${name(f.name.stripPrefix(LeanBackend.condition))} : ∀$ps, ${name(f.name)} O$args = true\n"
+      }
+      b.result()
+    }
   }
+
+  /** The prefix of the names of the functions that are conditions on the oracle. */
+  val condition = "respects-"
 
   /** The Lean source of `spec`, read from `source`, in `namespace`. `measures` maps the names of
     * functions to the `termination_by` and `decreasing_by` clauses that end their definitions. */
@@ -365,6 +392,7 @@ object LeanBackend {
       b ++= "\n"
     }
     if (w.oracle.nonEmpty) b ++= w.oracleSound + "\n"
+    if (w.conditions.nonEmpty) b ++= w.oracleRespects + "\n"
     b ++= "end\n\n"
     b ++= s"end $namespace\n"
     b.result()

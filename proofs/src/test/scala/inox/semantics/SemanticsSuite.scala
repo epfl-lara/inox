@@ -304,6 +304,54 @@ class SemanticsSuite extends AnyFunSuite {
       assert(compare(e, sp, "forall") == Outcome.Value)
   }
 
+  test("Equivalent values: closures up to the names they bind and the variables they don't use") {
+    given Symbols = NoSymbols
+    val sp = program(Map())
+    def run(e: Expr) = Sem.eval(sp, fuel, S.Env(S.Nil(), S.Nil()), expr(e).get) match {
+      case S.Ok(v) => v
+      case r => fail(s"$e evaluates to $r")
+    }
+    def equiv(e: Expr, f: Expr) = Sem.equiv_value(run(e), run(f))
+    def int(name: String) = ValDef.fresh(name, IntegerType())
+    def lit(i: Int) = IntegerLiteral(i)
+    val (x, y, a, b, c) = (int("x"), int("y"), int("a"), int("b"), int("c"))
+    def inc(p: ValDef, by: Expr) = Lambda(Seq(p), Plus(p.toVariable, by))
+
+    assert(equiv(inc(x, lit(1)), inc(x, lit(1))))
+    assert(equiv(inc(x, lit(1)), inc(y, lit(1))))
+    assert(!equiv(inc(x, lit(1)), inc(x, lit(2))))
+    assert(!equiv(inc(x, lit(1)), Lambda(Seq(x), Minus(x.toVariable, lit(1)))))
+
+    // the variables of the environment are paired by where they occur, and their values compared
+    assert(equiv(Let(a, lit(1), inc(x, a.toVariable)), Let(b, lit(1), inc(y, b.toVariable))))
+    assert(!equiv(Let(a, lit(1), inc(x, a.toVariable)), Let(a, lit(2), inc(x, a.toVariable))))
+    // one variable can be paired with two, when both hold its value
+    val sum = Lambda(Seq(x), Plus(a.toVariable, b.toVariable))
+    val twice = Lambda(Seq(x), Plus(c.toVariable, c.toVariable))
+    assert(equiv(Let(a, lit(1), Let(b, lit(1), sum)), Let(c, lit(1), twice)))
+    assert(!equiv(Let(a, lit(1), Let(b, lit(2), sum)), Let(c, lit(1), twice)))
+    // a variable of the environment that the body doesn't use is ignored
+    assert(equiv(Let(a, lit(1), Let(c, lit(5), inc(x, a.toVariable))), Let(a, lit(1), inc(x, a.toVariable))))
+    // a bound name isn't a variable of the environment
+    assert(!equiv(Let(a, lit(1), inc(x, a.toVariable)), Lambda(Seq(x), Plus(x.toVariable, x.toVariable))))
+
+    // of two parameters of the same name, the body sees the first, as an application binds them
+    val shadowed = Lambda(Seq(x, x), x.toVariable)
+    assert(equiv(shadowed, Lambda(Seq(a, b), a.toVariable)))
+    assert(!equiv(shadowed, Lambda(Seq(a, b), b.toVariable)))
+    assert(run(Application(shadowed, Seq(lit(1), lit(2)))) == S.IntV(1))
+
+    // the values that closures capture, and the values that hold closures, are compared the same way
+    def adder(p: ValDef, q: ValDef) = Lambda(Seq(p), Lambda(Seq(q), Plus(p.toVariable, q.toVariable)))
+    def at(f: Expr, i: Int) = Application(f, Seq(lit(i)))
+    assert(equiv(at(adder(x, y), 1), at(adder(a, b), 1)))
+    assert(!equiv(at(adder(x, y), 1), at(adder(a, b), 2)))
+    assert(equiv(Tuple(Seq(inc(x, lit(1)), lit(0))), Tuple(Seq(inc(y, lit(1)), lit(0)))))
+    assert(!equiv(Tuple(Seq(inc(x, lit(1)), lit(0))), Tuple(Seq(inc(y, lit(1)), lit(1)))))
+    assert(equiv(FiniteSet(Seq(lit(1), lit(2)), IntegerType()), FiniteSet(Seq(lit(2), lit(1)), IntegerType())) ==
+      (run(FiniteSet(Seq(lit(1), lit(2)), IntegerType())) == run(FiniteSet(Seq(lit(2), lit(1)), IntegerType()))))
+  }
+
   test("Dependent types, propositions, and refinements of variables") {
     given Symbols = NoSymbols
     val sp = program(Map())
