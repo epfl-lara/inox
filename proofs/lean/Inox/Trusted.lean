@@ -25,9 +25,9 @@ def LowerTrusted (O : Oracle) (R : InputRead) (r : TermSteps) : Prop :=
   ∀ vs, InputSolution O R vs → ∃ (G : Graph) (vs' : List Value),
     (∀ e ∈ r.equations, G (sigOf e).name = none) ∧
     FreeOk G (progOf r) (dataOf r) (sigsR r) (freeSigs r) ∧
-    TrustedFacts G O (progOf r) (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) r
+    TrustedFacts G O (progOf r) (dataOf r) (sigsR r) (varsOf r.tuples (sigsR r) r.query) r
       (reachedCoveredT r [] [] false []) ∧
-    Solution G O (progOf r) (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs'
+    Solution G O (progOf r) (dataOf r) (varsOf r.tuples (sigsR r) r.query) (queryOf r.tuples r.query) vs'
 
 /-- The input has no solution where its lowering to the query of an accepted certificate in the
 fragment is trusted (`LowerTrusted`). -/
@@ -35,7 +35,7 @@ theorem no_input_solution_lowered {O : Oracle} (sound : LogosSound) (hO : O.Soun
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked}
     {r : TermSteps} (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
-    (hapart : apart (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) r = true) {R : InputRead}
+    (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (sigsR r) r.query) r = true) {R : InputRead}
     (_hR : readInput certificate = .ok R) (hlow : LowerTrusted O R r) :
     ∀ vs, ¬ InputSolution O R vs := by
   intro vs hsol

@@ -3100,7 +3100,7 @@ def litShape : Expr → Bool
 and those that the bodies of the functions that they match call. -/
 def Link.found (R : InputRead) (r : TermSteps) : Names :=
   let P := r.equations.map funOf
-  let Qt := queryOf r.query
+  let Qt := queryOf r.tuples r.query
   -- the expressions of the query that are those of the constraints, position by position
   let Qc := if Qt.length == R.final.length then Qt else Qt.filter (!litShape ·)
   -- under an assumption that is not `true`, the names of `typings`, which it may assume
@@ -3119,7 +3119,7 @@ fields of the constructors, the datatypes of the types of the variables and the 
 type parameters. -/
 def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   let D := dataOf r
-  let Γt := varsOf (sigsR r) r.query
+  let Γt := varsOf r.tuples (sigsR r) r.query
   let cs := D.flatMap ctorsOfData
   -- the constructor of a field
   let ctorOfField (cs : List Constructor) (f : Id) : Option (Id × Id) := cs.findSome? fun
@@ -3235,7 +3235,7 @@ def logosNames (checked : Checked) (ss : List String) : List (String × Id) :=
   match Eo.parseProof ("\n".intercalate ((decls ++ probes).map text) ++ "\n") with
   | .ok (terms, _) =>
     if terms.length != consts.length then ofData else
-    ofData ++ (consts.zip terms).filterMap fun (x, t) => match back (__eo_to_smt t) with
+    ofData ++ (consts.zip terms).filterMap fun (x, t) => match back [] (__eo_to_smt t) with
       | .Equals (.Variable y) _ => some (x, y)
       | .Equals (.FunctionInvocation y _ []) _ => some (x, y)
       | _ => none
@@ -6062,7 +6062,7 @@ doesn't use: a witness names
 every constructor and uninterpreted function of the input, which the constraints may not need. -/
 def Link.prune (R : InputRead) (r : TermSteps) (L : Link) : Link :=
   let S := L.sig R
-  let Γt := varsOf (sigsR r) r.query
+  let Γt := varsOf r.tuples (sigsR r) r.query
   { L with
     ρ := L.ρ.filter fun (_, y) => Γt.any (·.1 == y)
     κ := L.κ.filter fun (c, _) => match S.ctors c with
@@ -6135,8 +6135,8 @@ the input of its type, matched with no other, or a Boolean. -/
 def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   let S := L.sig R
   let Γ := L.ctx R
-  let Γt := varsOf (sigsR r) r.query
-  let Qt := queryOf r.query
+  let Γt := varsOf r.tuples (sigsR r) r.query
+  let Qt := queryOf r.tuples r.query
   let D := dataOf r
   let W := L.wkeys R
   let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
@@ -10797,8 +10797,8 @@ open Eo SmtEval Smtm Inox.Fresh Inox.Extend in
 the query but for any integer value of one of `cxVars`. -/
 def SkolemsFree (G : Graph) (O : Oracle) (P : Program) (R : InputRead) (r : TermSteps)
     (L : Link) (bs : List Binding) : Prop :=
-  ∀ y ∈ cxVars R L (varsOf (sigsR r) r.query), ∀ M, model_wf M →
-    Agrees G O P (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) (Env.Env [] bs) M → ∀ i,
+  ∀ y ∈ cxVars R L (varsOf r.tuples (sigsR r) r.query), ∀ M, model_wf M →
+    Agrees G O P (dataOf r) (sigsR r) (varsOf r.tuples (sigsR r) r.query) (Env.Env [] bs) M → ∀ i,
     ∀ t ∈ r.base, __smtx_model_eval (Inox.Fresh.setConst (nm y) .Int M (.Numeral i))
       (__eo_to_smt t) = .Boolean true
 
@@ -10812,14 +10812,14 @@ def InputTrusted (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) : Prop
   ∀ L, linkCheckAt R r L = true → ∀ bs,
     SkolemsFree (appGraph O R L (codes O R.program)) O (linkProgram R r L0) R r L0 bs →
     FactsHoldExcept (fun M => Agrees (appGraph O R L (codes O R.program)) O
-      (linkProgram R r L0) (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) (Env.Env [] bs) M ∧
+      (linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (sigsR r) r.query) (Env.Env [] bs) M ∧
       ∀ st ∈ r.fresh, st.Only M)
     (reachedCoveredT r (L0.refinements R) (resultRefsOf R r L0) true (appRefsOf R r L0))
     (extend r.base r.fresh) r.facts
 
 theorem inputTrusted_of_trusted {O : Oracle} {R : InputRead} {r : TermSteps} {L0 : Link}
     (h : ∀ L, linkCheckAt R r L = true → TrustedFacts (appGraph O R L (codes O R.program)) O
-      (linkProgram R r L0) (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) r
+      (linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (sigsR r) r.query) r
       (reachedCoveredT r (L0.refinements R) (resultRefsOf R r L0) true (appRefsOf R r L0))) :
     InputTrusted O R r L0 :=
   fun L hL bs _ => h L hL bs
@@ -10832,7 +10832,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     {R : InputRead} {L0 : Link}
-    (hapart : apart (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) r = true)
+    (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (sigsR r) r.query) r = true)
     (htrustF : InputTrusted O R r L0)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hit : R.InterpsTyped O) :
@@ -10851,7 +10851,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       L0.τ = L.τ ∧ L0.resultRefs R r = L.resultRefs R r ∧
       (L.ur = [] ∨ L.ur = L.refsOf R) ∧ L0.appRefs R r = L.appRefs R r ∧
       linkProgram R r L0 = linkProgram R r L ∧ freeBodies R r L0 = freeBodies R r L ∧
-      cxVars R L0 (varsOf (sigsR r) r.query) = cxVars R L (varsOf (sigsR r) r.query) := by
+      cxVars R L0 (varsOf r.tuples (sigsR r) r.query) = cxVars R L (varsOf r.tuples (sigsR r) r.query) := by
     unfold linkCheck at hlink
     rcases Bool.or_eq_true_iff.mp hlink with h | h
     · exact ⟨_, h, rfl, rfl, rfl, rfl, rfl, .inl rfl, rfl, rfl, rfl, rfl⟩
@@ -11070,22 +11070,22 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       | some v => v
       | none => match (L.wkeys R).lookup y with
         | some .IntegerType => .IntV 0
-        | some _ => .BoolV (!negated (queryOf r.query) y)
-        | none => match (varsOf (sigsR r) r.query).lookup y with
+        | some _ => .BoolV (!negated (queryOf r.tuples r.query) y)
+        | none => match (varsOf r.tuples (sigsR r) r.query).lookup y with
           | some .IntegerType => .IntV (sk y)
-          | _ => .BoolV (!negated (queryOf r.query) y)
+          | _ => .BoolV (!negated (queryOf r.tuples r.query) y)
   have key : ∀ sk : Id → Int, ∃ bs',
-      bind_all ((varsOf (sigsR r) r.query).map Prod.fst)
-        (((varsOf (sigsR r) r.query).map Prod.fst).map (gS sk)) = .Ok bs' ∧
-      (∀ y ∈ ((varsOf (sigsR r) r.query).map Prod.fst), lookup_var bs' y = .Ok (gS sk y)) ∧
-      List.Forall₂ (HasV (dataOf r)) (((varsOf (sigsR r) r.query).map Prod.fst).map (gS sk))
-        ((varsOf (sigsR r) r.query).map Prod.snd) ∧
+      bind_all ((varsOf r.tuples (sigsR r) r.query).map Prod.fst)
+        (((varsOf r.tuples (sigsR r) r.query).map Prod.fst).map (gS sk)) = .Ok bs' ∧
+      (∀ y ∈ ((varsOf r.tuples (sigsR r) r.query).map Prod.fst), lookup_var bs' y = .Ok (gS sk y)) ∧
+      List.Forall₂ (HasV (dataOf r)) (((varsOf r.tuples (sigsR r) r.query).map Prod.fst).map (gS sk))
+        ((varsOf r.tuples (sigsR r) r.query).map Prod.snd) ∧
       List.Forall₂ (fun v T => O.has_type (linkProgram R r L0) (Env.Env [] []) v T = true)
-        (((varsOf (sigsR r) r.query).map Prod.fst).map (gS sk))
-        ((varsOf (sigsR r) r.query).map Prod.snd) ∧
+        (((varsOf r.tuples (sigsR r) r.query).map Prod.fst).map (gS sk))
+        ((varsOf r.tuples (sigsR r) r.query).map Prod.snd) ∧
       RaOk (appGraph O R L (codes O R.program)) O (linkProgram R r L0) (dataOf r) (sigsR r)
         (Env.Env [] bs') (appRefsOf R r L0) ∧
-      (∀ q ∈ queryOf r.query, ∃ n, feval (appGraph O R L (codes O R.program)) O
+      (∀ q ∈ queryOf r.tuples r.query, ∃ n, feval (appGraph O R L (codes O R.program)) O
         (linkProgram R r L0) n (Env.Env [] bs') q = .Ok (.BoolV true)) ∧
       FreeOk (appGraph O R L (codes O R.program)) (linkProgram R r L0) (dataOf r) (sigsR r)
         (freeSigs r) ∧
@@ -11102,10 +11102,10 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         | some v => v
         | none => match (L.wkeys R).lookup y with
           | some .IntegerType => .IntV 0
-          | some _ => .BoolV (!negated (queryOf r.query) y)
-          | none => match (varsOf (sigsR r) r.query).lookup y with
+          | some _ => .BoolV (!negated (queryOf r.tuples r.query) y)
+          | none => match (varsOf r.tuples (sigsR r) r.query).lookup y with
             | some .IntegerType => .IntV (sk y)
-            | _ => .BoolV (!negated (queryOf r.query) y)
+            | _ => .BoolV (!negated (queryOf r.tuples r.query) y)
     have hg : ∀ x T y, R.vars.lookup x = some T → L.pre y = some x →
         ∃ v, lookup_var bs x = .Ok v ∧
           ((OfTy R.ctors R.sorts T v ∧ isFnTy T = false) ∨ FunPlain O R T v) ∧
@@ -11120,7 +11120,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       have := hprim _ (Inox.Lowered.mem_of_lookup hx)
       simp only [hf, hs, Bool.or_false, Option.isSome_none] at this
       exact this
-    obtain ⟨bs', hbs', hl'⟩ := bind_map g ((varsOf (sigsR r) r.query).map Prod.fst)
+    obtain ⟨bs', hbs', hl'⟩ := bind_map g ((varsOf r.tuples (sigsR r) r.query).map Prod.fst)
     have hEnv : EnvOk (appGraph O R L (codes O R.program)) O (linkProgram R r L0)
         (L.sig R).ctors (codes O R.program) (L.sig R).kinds (CodeTy O R L) 0
         (L.ctx R) (Env.Env [] bs) (Env.Env [] bs') := by
@@ -11377,8 +11377,8 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         rw [hb] at hy
         cases hy
     have hvs' : List.Forall₂ (HasV (dataOf r))
-        (((varsOf (sigsR r) r.query).map Prod.fst).map g)
-        ((varsOf (sigsR r) r.query).map Prod.snd) := by
+        (((varsOf r.tuples (sigsR r) r.query).map Prod.fst).map g)
+        ((varsOf r.tuples (sigsR r) r.query).map Prod.snd) := by
       refine forall₂_map g fun p hp => ?_
       have hc := hvars p hp
       split at hc
@@ -11469,8 +11469,8 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       exact ⟨v, hv1, hv2, by simp only [g, hy, hx, hv1]⟩
     have hvsT' : List.Forall₂
         (fun v T => O.has_type (linkProgram R r L0) (Env.Env [] []) v T = true)
-        (((varsOf (sigsR r) r.query).map Prod.fst).map g)
-        ((varsOf (sigsR r) r.query).map Prod.snd) := by
+        (((varsOf r.tuples (sigsR r) r.query).map Prod.fst).map g)
+        ((varsOf r.tuples (sigsR r) r.query).map Prod.snd) := by
       have ht := htyped
       simp only [typedCheck, Bool.and_eq_true, List.all_eq_true] at ht
       obtain ⟨hrc, hwr⟩ := ht
@@ -11754,15 +11754,15 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     simp only [Bool.or_eq_true, List.any_eq_true] at hq1
     rcases hq1 with hlit | ⟨q, hqf, hqq⟩
     · -- an expression that the solver assumed of its own
-      have hlv : ∀ y, (varsOf (sigsR r) r.query).any (·.1 == y) = true →
+      have hlv : ∀ y, (varsOf r.tuples (sigsR r) r.query).any (·.1 == y) = true →
           L.pre y = none → (L.wkeys R).lookup y = none →
-          ((varsOf (sigsR r) r.query).lookup y matches some .BooleanType) = true →
+          ((varsOf r.tuples (sigsR r) r.query).lookup y matches some .BooleanType) = true →
           lookup_var (env_vars (Env.Env [] bs')) y =
-            .Ok (.BoolV (!negated (queryOf r.query) y)) := by
+            .Ok (.BoolV (!negated (queryOf r.tuples r.query) y)) := by
         intro y hy hpre hnw hyb
-        have hyb : (varsOf (sigsR r) r.query).lookup y = some .BooleanType := by
+        have hyb : (varsOf r.tuples (sigsR r) r.query).lookup y = some .BooleanType := by
           revert hyb
-          cases (varsOf (sigsR r) r.query).lookup y with
+          cases (varsOf r.tuples (sigsR r) r.query).lookup y with
           | none => simp
           | some T => cases T <;> simp
         obtain ⟨p, hp, hpy⟩ := List.any_eq_true.mp hy
@@ -11780,7 +11780,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       · next y =>
         simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at hlit
         obtain ⟨⟨⟨hpre, hnw⟩, hy⟩, hyb⟩ := hlit
-        have hn : negated (queryOf r.query) y = true :=
+        have hn : negated (queryOf r.tuples r.query) y = true :=
           List.any_eq_true.mpr ⟨_, hq', by simp⟩
         exact ⟨0, by
           simp only [feval, feval_bool, hlv y hy hpre hnw hyb, hn, Bool.not_true, Bool.not_false]⟩
@@ -11873,7 +11873,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         hqq hqN
       exact ⟨_, hB' _ (Int.le_refl _)⟩
     · -- the skolems of the quantifiers of the input that hold are integers
-      have hSk : ∀ y T, (skolemVars L (varsOf (sigsR r) r.query)).lookup y = some T →
+      have hSk : ∀ y T, (skolemVars L (varsOf r.tuples (sigsR r) r.query)).lookup y = some T →
           (uwitKind T).isSome = true → ∃ v, lookup_var (env_vars (Env.Env [] bs')) y = .Ok v ∧
             UWitV O (linkProgram R r L0) v T := by
         intro y T hy _
@@ -11920,9 +11920,9 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   simp only [cxVars, List.mem_filter, Bool.and_eq_true, beq_iff_eq,
     Option.isNone_iff_eq_none] at hy
   obtain ⟨hyΓ, ⟨hpre, hnw⟩, hyI⟩ := hy
-  have hyI' : (varsOf (sigsR r) r.query).lookup y = some .IntegerType := by
+  have hyI' : (varsOf r.tuples (sigsR r) r.query).lookup y = some .IntegerType := by
     revert hyI
-    cases (varsOf (sigsR r) r.query).lookup y with
+    cases (varsOf r.tuples (sigsR r) r.query).lookup y with
     | none => simp
     | some T => cases T <;> simp
   let sk1 : Id → Int := Function.update (fun _ => 0) y i
@@ -11935,7 +11935,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     ⟨fun m => (hA.1 m).of_same fun s' hs' ws => ?_, fun x T hx w hw => ?_⟩ t ht
   · rw [applyAll_setConst, eval_uconst_setConst M _ (fun ⟨h1, _⟩ =>
       hΓv.fresh (y, .IntegerType) (Inox.Lowered.mem_of_lookup hyI') s' hs' (nm_inj h1).symm)]
-  · have hxm : x ∈ (varsOf (sigsR r) r.query).map Prod.fst :=
+  · have hxm : x ∈ (varsOf r.tuples (sigsR r) r.query).map Prod.fst :=
       List.mem_map.mpr ⟨(x, T), Inox.Lowered.mem_of_lookup hx, rfl⟩
     simp only [env_vars] at hw
     rw [hl1 x hxm] at hw
@@ -12057,7 +12057,7 @@ theorem no_input_solution_tr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hAccept : accept certificate = .ok checked) (hr : termSteps checked = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     {R : InputRead} (L : Link)
-    (hapart : apart (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) r = true)
+    (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (sigsR r) r.query) r = true)
     (_hR : readInput certificate = .ok R)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →

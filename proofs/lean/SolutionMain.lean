@@ -63,7 +63,7 @@ partial def tyShape : Inox.Semantics.Ty → String
 def whySource (r : TermSteps) : String :=
   let D := dataOf r
   let S := sigsR r
-  let Γ := varsOf S r.query
+  let Γ := varsOf r.tuples S r.query
   if !dataCheck D then "the datatypes it declares are not of the fragment"
   else if !sigCheck D S then
     let bad := (S.flatMap fun s => s.ret :: s.params.map (·.2)).filter (kind D · |>.isNone)
@@ -98,7 +98,7 @@ def justFlags (r : TermSteps) (flags : List Bool) : List Bool :=
 covered, by the kinds of their rules, with their clauses if `remaining`. -/
 def whyReached (r : TermSteps) (remaining : Bool) (flags : List Bool) : String :=
   let S := sigsR r
-  if !apart (dataOf r) S (varsOf S r.query) r then
+  if !apart (dataOf r) S (varsOf r.tuples S r.query) r then
     "a fresh symbol is a function of the program or a variable of the query"
   else
     let left := unflagged r flags
@@ -157,7 +157,7 @@ def applies (d : Read) (remaining : Bool) : Option TermSteps × String :=
       else if !sourceCheck r then (none, s!"outside the fragment: {whySource r}")
       else
         -- `reachedCheckWith r cover`, with the facts that `cover` covers computed once
-        if !(apart (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) r && d.flags.get.all id) then
+        if !(apart (dataOf r) (sigsR r) (varsOf r.tuples (sigsR r) r.query) r && d.flags.get.all id) then
           (none, whyReached r remaining d.flags.get)
         else (some r, s!"{r.equations.length} functions, {r.query.length} expressions of the " ++
           s!"query, {r.facts.length} facts")
@@ -196,7 +196,7 @@ def appliesTr (d : Read) : Option (Nat × String) :=
   | none => none
   | some (_, r) =>
     let S := sigsR r
-    if !apart (dataOf r) S (varsOf S r.query) r then none
+    if !apart (dataOf r) S (varsOf r.tuples S r.query) r then none
     else
       let flags := d.flags.get
       let (m, kinds) := uncoveredTagged r flags
@@ -218,7 +218,7 @@ def joined (certificate : Logos.Sexp) (d : Read)
     let cover := coverT r (L.refinements R) (Inox.Joined.resultRefsOf R r L) true
       (Inox.Joined.appRefsOf R r L)
     let flags := r.facts.map cover.covers
-    let apart := apart (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) r
+    let apart := apart (dataOf r) (sigsR r) (varsOf r.tuples (sigsR r) r.query) r
     let linked := Inox.Joined.linkCheck R r L && Inox.Joined.typedCheck R r L && R.funTysOk
     let (n, kinds) := uncovered r flags
     if apart && linked && n == 0 then (true, 0, "the input has no solution")
@@ -400,8 +400,8 @@ def shape (e : Expr) : String :=
 def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool) :=
   let S := L.sig R
   let Γ := L.ctx R
-  let Γt := varsOf (sigsR r) r.query
-  let Qt := queryOf r.query
+  let Γt := varsOf r.tuples (sigsR r) r.query
+  let Qt := queryOf r.tuples r.query
   let D := dataOf r
   let W := L.wkeys R
   let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
@@ -472,8 +472,8 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
   let L := Link.choose certificate checked R r
   let S := L.sig R
   let Γ := L.ctx R
-  let Γt := varsOf (sigsR r) r.query
-  let Qt := queryOf r.query
+  let Γt := varsOf r.tuples (sigsR r) r.query
+  let Qt := queryOf r.tuples r.query
   let W := L.wkeys R
   let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
   let failed := (linkParts R r L).filter (!·.2) |>.map (·.1)

@@ -45,16 +45,34 @@ variable [FunTyping]
 /-- The identifier whose characters have the codes `s`. -/
 def idOf (s : native_String) : Id := String.ofList (s.map Char.ofNat)
 
-/-- The type of a sort of the fragment. -/
-def tyOf : SmtType → Ty
+mutual
+/-- The type of a sort of the fragment. A datatype of `tl`, the datatypes that the certificate
+has for the tuples, is the type of the tuples of the types of the fields of its first
+constructor. -/
+def tyOf (tl : List native_String) : SmtType → Ty
   | .Int => .IntegerType
   | .Bool => .BooleanType
-  | .Datatype s _ => .ADTType (idOf s) []
+  | .Datatype s dd => if tl.contains s then .TupleType (tupTysDecl tl s dd) else .ADTType (idOf s) []
+  | .TypeRef s => .ADTType (idOf s) []
   | .BitVec n => .BVType false n
   | .Real => .RealType
-  | .Set T => .SetType (tyOf T)
-  | .Map A B => .MapType (tyOf A) (tyOf B)
+  | .Set T => .SetType (tyOf tl T)
+  | .Map A B => .MapType (tyOf tl A) (tyOf tl B)
   | _ => .UnitType
+
+/-- The types of the fields of the first constructor of the datatype `s` of a declaration. -/
+def tupTysDecl (tl : List native_String) (s : native_String) : SmtDatatypeDecl → List Ty
+  | .nil => []
+  | .cons s' d dd => if s' = s then tupTysDt tl d else tupTysDecl tl s dd
+
+def tupTysDt (tl : List native_String) : SmtDatatype → List Ty
+  | .null => []
+  | .sum c _ => tupTysCons tl c
+
+def tupTysCons (tl : List native_String) : SmtDatatypeCons → List Ty
+  | .unit => []
+  | .cons T c => tyOf tl T :: tupTysCons tl c
+end
 
 /-- The name that the constructor of index `i` of the datatype `s` is read with. Logos has no
 names for the constructors and for the fields. -/
@@ -65,9 +83,9 @@ read with. -/
 def fieldName (s : native_String) (i j : Nat) : Id := ctorName s i ++ "." ++ toString j
 
 /-- The constructor that the head `f` of an application applies, if it applies one. -/
-def backCtor : SmtTerm → Option Id
+def backCtor : SmtTerm → Option (native_String × Nat)
   | .Apply f _ => backCtor f
-  | .DtCons s _ i => some (ctorName s i)
+  | .DtCons s _ i => some (s, i)
   | _ => none
 
 /-- The width of the term `t`, when it is a bit-vector. -/
@@ -81,100 +99,104 @@ mutual
 which no check accepts. An assumption is read from its mark (`markAssumes` of
 `Inox/Terms.lean`), and `mod` as `Modulo`, which is `Remainder` on integers. A constant of `gl`
 is read as a call of the function of no parameters of its name. -/
-def backG (gl : List native_String) : SmtTerm → Expr
+def backG (tl gl : List native_String) : SmtTerm → Expr
   | .UConst s _ => if gl.contains s then .FunctionInvocation (idOf s) [] [] else .Variable (idOf s)
   | .Numeral i => .IntegerLiteral i
   | .Boolean b => .BooleanLiteral b
-  | .ite (.xor c (.Boolean false)) a _ => .Assume (backG gl c) (backG gl a)
-  | .ite c a b => .IfExpr (backG gl c) (backG gl a) (backG gl b)
+  | .ite (.xor c (.Boolean false)) a _ => .Assume (backG tl gl c) (backG tl gl a)
+  | .ite c a b => .IfExpr (backG tl gl c) (backG tl gl a) (backG tl gl b)
   | .not (.exists s T (.exists s' T' (.exists s'' T'' (.not b)))) =>
-    .Forall [.Param (idOf s) (tyOf T), .Param (idOf s') (tyOf T'), .Param (idOf s'') (tyOf T'')]
-      (backG gl b)
+    .Forall [.Param (idOf s) (tyOf tl T), .Param (idOf s') (tyOf tl T'), .Param (idOf s'') (tyOf tl T'')]
+      (backG tl gl b)
   | .not (.exists s T (.exists s' T' (.not b))) =>
-    .Forall [.Param (idOf s) (tyOf T), .Param (idOf s') (tyOf T')] (backG gl b)
-  | .not (.exists s T (.not b)) => .Forall [.Param (idOf s) (tyOf T)] (backG gl b)
-  | .not a => .Not (backG gl a)
+    .Forall [.Param (idOf s) (tyOf tl T), .Param (idOf s') (tyOf tl T')] (backG tl gl b)
+  | .not (.exists s T (.not b)) => .Forall [.Param (idOf s) (tyOf tl T)] (backG tl gl b)
+  | .not a => .Not (backG tl gl a)
   | .Var s _ => .Variable (idOf s)
-  | .imp a b => .Implies (backG gl a) (backG gl b)
-  | .eq a b => .Equals (backG gl a) (backG gl b)
-  | .plus a b => .Plus (backG gl a) (backG gl b)
-  | .neg a b => .Minus (backG gl a) (backG gl b)
-  | .mult a b => .Times (backG gl a) (backG gl b)
-  | .div a b => .Division (backG gl a) (backG gl b)
+  | .imp a b => .Implies (backG tl gl a) (backG tl gl b)
+  | .eq a b => .Equals (backG tl gl a) (backG tl gl b)
+  | .plus a b => .Plus (backG tl gl a) (backG tl gl b)
+  | .neg a b => .Minus (backG tl gl a) (backG tl gl b)
+  | .mult a b => .Times (backG tl gl a) (backG tl gl b)
+  | .div a b => .Division (backG tl gl a) (backG tl gl b)
   | .qdiv (.Numeral n) (.Numeral d) => .FractionLiteral n d
   | .qdiv (.uneg (.Numeral n)) (.Numeral d) => .FractionLiteral (-n) d
-  | .qdiv a b => .Division (backG gl a) (backG gl b)
-  | .mod a b => .Modulo (backG gl a) (backG gl b)
-  | .uneg a => .UMinus (backG gl a)
-  | .lt a b => .LessThan (backG gl a) (backG gl b)
-  | .gt a b => .GreaterThan (backG gl a) (backG gl b)
-  | .leq a b => .LessEquals (backG gl a) (backG gl b)
-  | .geq a b => .GreaterEquals (backG gl a) (backG gl b)
+  | .qdiv a b => .Division (backG tl gl a) (backG tl gl b)
+  | .mod a b => .Modulo (backG tl gl a) (backG tl gl b)
+  | .uneg a => .UMinus (backG tl gl a)
+  | .lt a b => .LessThan (backG tl gl a) (backG tl gl b)
+  | .gt a b => .GreaterThan (backG tl gl a) (backG tl gl b)
+  | .leq a b => .LessEquals (backG tl gl a) (backG tl gl b)
+  | .geq a b => .GreaterEquals (backG tl gl a) (backG tl gl b)
   | .Binary w x => .BVLiteral false w x
-  | .bvadd a b => .Plus (backG gl a) (backG gl b)
-  | .bvsub a b => .Minus (backG gl a) (backG gl b)
-  | .bvmul a b => .Times (backG gl a) (backG gl b)
-  | .bvudiv a b => .Division (backG gl a) (backG gl b)
-  | .bvurem a b => .Remainder (backG gl a) (backG gl b)
-  | .bvneg a => .UMinus (backG gl a)
-  | .bvnot a => .BVNot (backG gl a)
-  | .bvult a b => .LessThan (backG gl a) (backG gl b)
-  | .bvugt a b => .GreaterThan (backG gl a) (backG gl b)
-  | .bvule a b => .LessEquals (backG gl a) (backG gl b)
-  | .bvuge a b => .GreaterEquals (backG gl a) (backG gl b)
+  | .bvadd a b => .Plus (backG tl gl a) (backG tl gl b)
+  | .bvsub a b => .Minus (backG tl gl a) (backG tl gl b)
+  | .bvmul a b => .Times (backG tl gl a) (backG tl gl b)
+  | .bvudiv a b => .Division (backG tl gl a) (backG tl gl b)
+  | .bvurem a b => .Remainder (backG tl gl a) (backG tl gl b)
+  | .bvneg a => .UMinus (backG tl gl a)
+  | .bvnot a => .BVNot (backG tl gl a)
+  | .bvult a b => .LessThan (backG tl gl a) (backG tl gl b)
+  | .bvugt a b => .GreaterThan (backG tl gl a) (backG tl gl b)
+  | .bvule a b => .LessEquals (backG tl gl a) (backG tl gl b)
+  | .bvuge a b => .GreaterEquals (backG tl gl a) (backG tl gl b)
   | .bvsdiv a b =>
     .BVSignedToUnsigned
-      (.Division (.BVUnsignedToSigned (backG gl a)) (.BVUnsignedToSigned (backG gl b)))
+      (.Division (.BVUnsignedToSigned (backG tl gl a)) (.BVUnsignedToSigned (backG tl gl b)))
   | .bvsrem a b =>
     .BVSignedToUnsigned
-      (.Remainder (.BVUnsignedToSigned (backG gl a)) (.BVUnsignedToSigned (backG gl b)))
+      (.Remainder (.BVUnsignedToSigned (backG tl gl a)) (.BVUnsignedToSigned (backG tl gl b)))
   | .bvsmod a b =>
     .BVSignedToUnsigned
-      (.Modulo (.BVUnsignedToSigned (backG gl a)) (.BVUnsignedToSigned (backG gl b)))
-  | .bvslt a b => .LessThan (.BVUnsignedToSigned (backG gl a)) (.BVUnsignedToSigned (backG gl b))
-  | .bvsgt a b => .GreaterThan (.BVUnsignedToSigned (backG gl a)) (.BVUnsignedToSigned (backG gl b))
-  | .bvsle a b => .LessEquals (.BVUnsignedToSigned (backG gl a)) (.BVUnsignedToSigned (backG gl b))
+      (.Modulo (.BVUnsignedToSigned (backG tl gl a)) (.BVUnsignedToSigned (backG tl gl b)))
+  | .bvslt a b => .LessThan (.BVUnsignedToSigned (backG tl gl a)) (.BVUnsignedToSigned (backG tl gl b))
+  | .bvsgt a b => .GreaterThan (.BVUnsignedToSigned (backG tl gl a)) (.BVUnsignedToSigned (backG tl gl b))
+  | .bvsle a b => .LessEquals (.BVUnsignedToSigned (backG tl gl a)) (.BVUnsignedToSigned (backG tl gl b))
   | .bvsge a b =>
-    .GreaterEquals (.BVUnsignedToSigned (backG gl a)) (.BVUnsignedToSigned (backG gl b))
-  | .bvand a b => .BVAnd (backG gl a) (backG gl b)
-  | .bvor a b => .BVOr (backG gl a) (backG gl b)
-  | .bvxor a b => .BVXor (backG gl a) (backG gl b)
-  | .bvshl a b => .BVShiftLeft (backG gl a) (backG gl b)
-  | .bvashr a b => .BVAShiftRight (backG gl a) (backG gl b)
-  | .bvlshr a b => .BVLShiftRight (backG gl a) (backG gl b)
-  | .extract (.Numeral i) (.Numeral 0) a => .BVNarrowingCast (backG gl a) (i + 1)
-  | .zero_extend (.Numeral k) a => .BVWideningCast (backG gl a) (k + widthOf a)
+    .GreaterEquals (.BVUnsignedToSigned (backG tl gl a)) (.BVUnsignedToSigned (backG tl gl b))
+  | .bvand a b => .BVAnd (backG tl gl a) (backG tl gl b)
+  | .bvor a b => .BVOr (backG tl gl a) (backG tl gl b)
+  | .bvxor a b => .BVXor (backG tl gl a) (backG tl gl b)
+  | .bvshl a b => .BVShiftLeft (backG tl gl a) (backG tl gl b)
+  | .bvashr a b => .BVAShiftRight (backG tl gl a) (backG tl gl b)
+  | .bvlshr a b => .BVLShiftRight (backG tl gl a) (backG tl gl b)
+  | .extract (.Numeral i) (.Numeral 0) a => .BVNarrowingCast (backG tl gl a) (i + 1)
+  | .zero_extend (.Numeral k) a => .BVWideningCast (backG tl gl a) (k + widthOf a)
   | .sign_extend (.Numeral k) a =>
-    .BVSignedToUnsigned (.BVWideningCast (.BVUnsignedToSigned (backG gl a)) (k + widthOf a))
-  | .and a r => .And (backG gl a :: backAndG gl r)
-  | .or a r => .Or (backG gl a :: backOrG gl r)
-  | .set_empty T => .FiniteSet [] (tyOf T)
-  | .set_singleton a => .FiniteSet [backG gl a] (tyOf (__smtx_typeof a))
-  | .set_union (.set_singleton a) s => .SetAdd (backG gl s) (backG gl a)
-  | .set_union a b => .SetUnion (backG gl a) (backG gl b)
-  | .set_inter a b => .SetIntersection (backG gl a) (backG gl b)
-  | .set_minus a b => .SetDifference (backG gl a) (backG gl b)
-  | .set_member a s => .ElementOfSet (backG gl a) (backG gl s)
-  | .set_subset a b => .SubsetOf (backG gl a) (backG gl b)
-  | .select m k => .MapApply (backG gl m) (backG gl k)
-  | .store m k w => .MapUpdated (backG gl m) (backG gl k) (backG gl w)
-  | .DtCons s _ i => .ADT (ctorName s i) [] []
-  | .Apply (.DtTester s _ i) a => .IsConstructor (backG gl a) (ctorName s i)
-  | .Apply (.DtSel s _ i j) a => .ADTSelector (backG gl a) (fieldName s i j)
+    .BVSignedToUnsigned (.BVWideningCast (.BVUnsignedToSigned (backG tl gl a)) (k + widthOf a))
+  | .and a r => .And (backG tl gl a :: backAndG tl gl r)
+  | .or a r => .Or (backG tl gl a :: backOrG tl gl r)
+  | .set_empty T => .FiniteSet [] (tyOf tl T)
+  | .set_singleton a => .FiniteSet [backG tl gl a] (tyOf tl (__smtx_typeof a))
+  | .set_union (.set_singleton a) s => .SetAdd (backG tl gl s) (backG tl gl a)
+  | .set_union a b => .SetUnion (backG tl gl a) (backG tl gl b)
+  | .set_inter a b => .SetIntersection (backG tl gl a) (backG tl gl b)
+  | .set_minus a b => .SetDifference (backG tl gl a) (backG tl gl b)
+  | .set_member a s => .ElementOfSet (backG tl gl a) (backG tl gl s)
+  | .set_subset a b => .SubsetOf (backG tl gl a) (backG tl gl b)
+  | .select m k => .MapApply (backG tl gl m) (backG tl gl k)
+  | .store m k w => .MapUpdated (backG tl gl m) (backG tl gl k) (backG tl gl w)
+  | .DtCons s _ i => if tl.contains s then .Tuple [] else .ADT (ctorName s i) [] []
+  | .Apply (.DtTester s _ i) a => .IsConstructor (backG tl gl a) (ctorName s i)
+  | .Apply (.DtSel s _ i j) a =>
+    if tl.contains s then .TupleSelect (backG tl gl a) (j + 1)
+    else .ADTSelector (backG tl gl a) (fieldName s i j)
   | .Apply f a =>
     match backCtor f with
-    | some c => .ADT c [] (backArgsG gl f ++ [backG gl a])
-    | none => .FunctionInvocation (backHead f) [] (backArgsG gl f ++ [backG gl a])
+    | some (s, i) =>
+      if tl.contains s then .Tuple (backArgsG tl gl f ++ [backG tl gl a])
+      else .ADT (ctorName s i) [] (backArgsG tl gl f ++ [backG tl gl a])
+    | none => .FunctionInvocation (backHead f) [] (backArgsG tl gl f ++ [backG tl gl a])
   | _ => .Error
 
 /-- The conjuncts of the rest `r` of a conjunction, which ends with `true`. -/
-def backAndG (gl : List native_String) : SmtTerm → List Expr
-  | .and a r => backG gl a :: backAndG gl r
+def backAndG (tl gl : List native_String) : SmtTerm → List Expr
+  | .and a r => backG tl gl a :: backAndG tl gl r
   | _ => []
 
 /-- The disjuncts of the rest `r` of a disjunction, which ends with `false`. -/
-def backOrG (gl : List native_String) : SmtTerm → List Expr
-  | .or a r => backG gl a :: backOrG gl r
+def backOrG (tl gl : List native_String) : SmtTerm → List Expr
+  | .or a r => backG tl gl a :: backOrG tl gl r
   | _ => []
 
 /-- The function that the head `f` of an application applies. -/
@@ -184,16 +206,16 @@ def backHead : SmtTerm → Id
   | _ => ""
 
 /-- The arguments that the head `f` of an application already has. -/
-def backArgsG (gl : List native_String) : SmtTerm → List Expr
-  | .Apply f a => backArgsG gl f ++ [backG gl a]
+def backArgsG (tl gl : List native_String) : SmtTerm → List Expr
+  | .Apply f a => backArgsG tl gl f ++ [backG tl gl a]
   | _ => []
 end
 
 /-- The expression that the term `t` is read as, its constants as variables. -/
-def back : SmtTerm → Expr := backG []
+def back (tl : List native_String) : SmtTerm → Expr := backG tl []
 
 /-- The arguments that the head `f` of an application already has. -/
-def backArgs : SmtTerm → List Expr := backArgsG []
+def backArgs (tl : List native_String) : SmtTerm → List Expr := backArgsG tl []
 
 /-- The constants that `t` mentions other than as the function of an application, with their
 sorts. -/
@@ -245,8 +267,15 @@ inductive K where
   | data (s : Id)
   | set (k : K)
   | map (a b : K)
+  /-- no kind: the end of the kinds of the components of a tuple -/
+  | nil
+  /-- a kind, then others: the kinds of the components of a tuple -/
+  | cons (k ks : K)
+  /-- the tuples of components of the kinds `ks`, which are `nil` or a `cons` -/
+  | tuple (ks : K)
   deriving DecidableEq
 
+mutual
 /-- The type of a kind. -/
 def K.ty : K → Ty
   | .int => .IntegerType
@@ -256,12 +285,46 @@ def K.ty : K → Ty
   | .data s => .ADTType s []
   | .set k => .SetType k.ty
   | .map a b => .MapType a.ty b.ty
+  | .tuple ks => .TupleType (K.tys ks)
+  | .nil | .cons _ _ => .UnitType
 
+/-- The types of the kinds of components. -/
+def K.tys : K → List Ty
+  | .cons k ks => k.ty :: K.tys ks
+  | _ => []
+end
+
+/-- The kind of the component of an index, from zero. -/
+def K.nth : K → Nat → Option K
+  | .cons k _, 0 => some k
+  | .cons _ ks, j + 1 => K.nth ks j
+  | _, _ => none
+
+theorem K.tys_nth : ∀ (ks : K) (j : Nat) (k : K), K.nth ks j = some k →
+    (K.tys ks)[j]? = some k.ty
+  | .cons k' ks, 0, k, h => by
+    simp only [K.nth, Option.some.injEq] at h; subst h; simp [K.tys]
+  | .cons k' ks, j + 1, k, h => by
+    simp only [K.nth] at h
+    simpa [K.tys] using K.tys_nth ks j k h
+  | .int, _, _, h | .bool, _, _, h | .real, _, _, h | .bv _ _, _, _, h | .data _, _, _, h
+  | .set _, _, _, h | .map _ _, _, _, h | .nil, _, _, h | .tuple _, _, _, h => by
+    simp [K.nth] at h
+
+mutual
 theorem K.fo : ∀ k : K, Fo k.ty
   | .int | .bool | .real | .bv _ _ | .data _ => trivial
   | .set k => k.fo
   | .map a b => ⟨a.fo, b.fo⟩
+  | .tuple ks => K.fos ks
+  | .nil | .cons _ _ => trivial
 
+theorem K.fos : ∀ ks : K, Fos (K.tys ks)
+  | .cons k ks => ⟨k.fo, K.fos ks⟩
+  | .int | .bool | .real | .bv _ _ | .data _ | .set _ | .map _ _ | .nil | .tuple _ => trivial
+end
+
+mutual
 /-- The kind of a type of the fragment. -/
 def kind (D : List Data) : Ty → Option K
   | .IntegerType => some .int
@@ -274,8 +337,22 @@ def kind (D : List Data) : Ty → Option K
     match kind D A, kind D B with
     | some a, some b => if infSort (trT D A) then some (.map a b) else none
     | _, _ => none
+  | .TupleType Ts =>
+    match kinds D Ts with
+    | some ks => if (findTuple D (trTs D Ts)).isSome then some (.tuple ks) else none
+    | none => none
   | _ => none
 
+/-- The kinds of types of the fragment. -/
+def kinds (D : List Data) : List Ty → Option K
+  | [] => some .nil
+  | T :: Ts =>
+    match kind D T, kinds D Ts with
+    | some k, some ks => some (.cons k ks)
+    | _, _ => none
+end
+
+mutual
 theorem kind_spec' {D : List Data} : ∀ (T : Ty) (k : K), kind D T = some k → T = k.ty
   | .IntegerType, k, h => by simp only [kind, Option.some.injEq] at h; subst h; rfl
   | .BooleanType, k, h => by simp only [kind, Option.some.injEq] at h; subst h; rfl
@@ -303,15 +380,37 @@ theorem kind_spec' {D : List Data} : ∀ (T : Ty) (k : K), kind D T = some k →
         simp only [K.ty, ← kind_spec' A a ha, ← kind_spec' B b hb]
       · cases h
     · cases h
+  | .TupleType Ts, k, h => by
+    simp only [kind] at h
+    split at h
+    · rename_i ks hks
+      split at h
+      · simp only [Option.some.injEq] at h; subst h
+        simp only [K.ty, ← kinds_spec Ts ks hks]
+      · cases h
+    · cases h
   | .ADTType _ (_ :: _), _, h | .UnitType, _, h | .CharType, _, h | .StringType, _, h
-  | .FPType _ _, _, h | .RoundingModeType, _, h | .TypeParameter _, _, h | .TupleType _, _, h
+  | .FPType _ _, _, h | .RoundingModeType, _, h | .TypeParameter _, _, h
   | .BagType _, _, h | .FunctionType _ _, _, h
   | .RefinementType _ _ _, _, h | .PropType, _, h | .PiType _ _, _, h
   | .SigmaType _ _, _, h => by simp [kind] at h
 
+theorem kinds_spec {D : List Data} : ∀ (Ts : List Ty) (ks : K), kinds D Ts = some ks →
+    Ts = K.tys ks
+  | [], ks, h => by simp only [kinds, Option.some.injEq] at h; subst h; rfl
+  | T :: Ts, ks, h => by
+    simp only [kinds] at h
+    split at h
+    · rename_i k ks' hk hks
+      simp only [Option.some.injEq] at h; subst h
+      simp only [K.tys, ← kind_spec' T k hk, ← kinds_spec Ts ks' hks]
+    · cases h
+end
+
 theorem kind_spec {D : List Data} {T : Ty} {k : K} (h : kind D T = some k) : T = k.ty :=
   kind_spec' T k h
 
+mutual
 theorem fo_of_kind' {D : List Data} : ∀ T : Ty, (kind D T).isSome = true → Fo T
   | .IntegerType, _ => trivial
   | .BooleanType, _ => trivial
@@ -327,16 +426,34 @@ theorem fo_of_kind' {D : List Data} : ∀ T : Ty, (kind D T).isSome = true → F
     · rename_i a b ha hb
       exact ⟨fo_of_kind' A (by rw [ha]; rfl), fo_of_kind' B (by rw [hb]; rfl)⟩
     · cases h
+  | .TupleType Ts, h => by
+    simp only [kind] at h
+    split at h
+    · rename_i ks hks
+      simp only [Fo]
+      exact fos_of_kinds Ts (by rw [hks]; rfl)
+    · cases h
   | .ADTType _ (_ :: _), h | .UnitType, h | .CharType, h | .StringType, h
-  | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .TupleType _, h
+  | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h
   | .BagType _, h | .FunctionType _ _, h
   | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h
   | .SigmaType _ _, h => by simp [kind] at h
+
+theorem fos_of_kinds {D : List Data} : ∀ Ts : List Ty, (kinds D Ts).isSome = true → Fos Ts
+  | [], _ => trivial
+  | T :: Ts, h => by
+    simp only [kinds] at h
+    split at h
+    · rename_i k ks hk hks
+      exact ⟨fo_of_kind' T (by rw [hk]; rfl), fos_of_kinds Ts (by rw [hks]; rfl)⟩
+    · cases h
+end
 
 theorem eqTy_of_kind {D : List Data} (hF : FoData D) (T : Ty) (h : (kind D T).isSome = true) :
     EqTy D T :=
   ⟨fo_of_kind' T h, .inr hF⟩
 
+mutual
 theorem fragTy_of_kind' {D : List Data} (hF : FoData D) :
     ∀ T : Ty, (kind D T).isSome = true → FragTy D T
   | .IntegerType, _ => trivial
@@ -366,11 +483,32 @@ theorem fragTy_of_kind' {D : List Data} (hF : FoData D) :
           eqTy_of_kind hF B (by rw [hb]; rfl)⟩
       · cases h
     · cases h
+  | .TupleType Ts, h => by
+    simp only [kind] at h
+    split at h
+    · rename_i ks hks
+      split at h
+      · rename_i hf
+        simp only [FragTy]
+        exact ⟨fragTys_of_kinds hF Ts (by rw [hks]; rfl), hf⟩
+      · cases h
+    · cases h
   | .ADTType _ (_ :: _), h | .UnitType, h | .CharType, h | .StringType, h
-  | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .TupleType _, h
+  | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h
   | .BagType _, h | .FunctionType _ _, h
   | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h
   | .SigmaType _ _, h => by simp [kind] at h
+
+theorem fragTys_of_kinds {D : List Data} (hF : FoData D) :
+    ∀ Ts : List Ty, (kinds D Ts).isSome = true → FragTys D Ts
+  | [], _ => trivial
+  | T :: Ts, h => by
+    simp only [kinds] at h
+    split at h
+    · rename_i k ks hk hks
+      exact ⟨fragTy_of_kind' hF T (by rw [hk]; rfl), fragTys_of_kinds hF Ts (by rw [hks]; rfl)⟩
+    · cases h
+end
 
 theorem fragTy_of_kind {D : List Data} (hF : FoData D) {T : Ty}
     (h : (kind D T).isSome = true) : FragTy D T :=
@@ -492,6 +630,14 @@ def infer (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Optio
     match findSel D x with
     | some (d, _, _, T) => if infer D S Γ a = some (.data d.name) then kind D T else none
     | none => none
+  | .Tuple es =>
+    match inferList D S Γ es with
+    | some ks => if (kind D (.TupleType (K.tys ks))).isSome then some (.tuple ks) else none
+    | none => none
+  | .TupleSelect e i =>
+    match infer D S Γ e with
+    | some (.tuple ks) => if 1 ≤ i then K.nth ks (i - 1).toNat else none
+    | _ => none
   | .FiniteSet es A =>
     match kind D A with
     | some k =>
@@ -528,6 +674,14 @@ def infer (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Optio
 def inferAll (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List Expr → Bool
   | [] => true
   | e :: es => infer D S Γ e = some .bool && inferAll D S Γ es
+
+/-- The kinds of the expressions `es`. -/
+def inferList (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List Expr → Option K
+  | [] => some .nil
+  | e :: es =>
+    match infer D S Γ e, inferList D S Γ es with
+    | some k, some ks => some (.cons k ks)
+    | _, _ => none
 
 /-- The arguments `es` are of the types `Ts`. -/
 def inferArgs (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List Expr → List Ty → Bool
@@ -1089,6 +1243,29 @@ theorem infer_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (I
       · cases h
     · cases h
   | .ADT c (_ :: _) args, k, h => by simp [infer] at h
+  | .Tuple es, k, h => by
+    simp only [infer] at h
+    split at h
+    · rename_i ks hks
+      split at h
+      · rename_i hk
+        simp only [Option.some.injEq] at h; subst h
+        obtain ⟨hlen, hall⟩ := inferList_sound hD hF S Γ es ks hks
+        simp only [K.ty]
+        exact .tuple (fragTy_of_kind hF hk) hlen hall
+      · cases h
+    · cases h
+  | .TupleSelect e i, k, h => by
+    simp only [infer] at h
+    split at h
+    · rename_i ks he
+      split at h
+      · rename_i hi
+        have := infer_sound hD hF S Γ e _ he
+        simp only [K.ty] at this
+        exact .tupSel this hi (K.tys_nth ks _ k h)
+      · cases h
+    · cases h
   | .IsConstructor a c, k, h => by
     simp only [infer] at h
     split at h
@@ -1123,7 +1300,7 @@ theorem infer_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (I
   | .FPToBV _ _ _ _, k, h | .FPToReal _, k, h | .FPLessThan _ _, k, h | .FPGreaterThan _ _, k, h
   | .FPLessEquals _ _, k, h | .FPGreaterEquals _ _, k, h | .FPIsZero _, k, h
   | .FPIsInfinite _, k, h | .FPIsNaN _, k, h | .FPIsNegative _, k, h | .FPIsPositive _, k, h
-  | .FPIsNormal _, k, h | .FPIsSubnormal _, k, h | .Tuple _, k, h | .TupleSelect _ _, k, h
+  | .FPIsNormal _, k, h | .FPIsSubnormal _, k, h
   | .FiniteBag _ _, k, h | .BagAdd _ _, k, h | .MultiplicityInBag _ _, k, h
   | .BagIntersection _ _, k, h | .BagUnion _ _, k, h | .BagDifference _ _, k, h
   | .FiniteMap _ _ _ _, k, h
@@ -1138,6 +1315,25 @@ theorem inferAll_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List
     rcases List.mem_cons.mp he with he | he
     · rw [he]; exact infer_sound hD hF S Γ a .bool h.1
     · exact inferAll_sound hD hF S Γ es h.2 e he
+
+theorem inferList_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty)) :
+    ∀ (es : List Expr) (ks : K), inferList D S Γ es = some ks →
+      es.length = (K.tys ks).length ∧ ∀ p ∈ es.zip (K.tys ks), HasTy D S Γ p.1 p.2
+  | [], ks, h => by
+    simp only [inferList, Option.some.injEq] at h; subst h
+    exact ⟨rfl, fun p hp => by cases hp⟩
+  | e :: es, ks, h => by
+    simp only [inferList] at h
+    split at h
+    · rename_i k ks' hk hks
+      simp only [Option.some.injEq] at h; subst h
+      obtain ⟨hlen, hall⟩ := inferList_sound hD hF S Γ es ks' hks
+      refine ⟨by simp [K.tys, hlen], fun p hp => ?_⟩
+      rw [K.tys, List.zip_cons_cons] at hp
+      rcases List.mem_cons.mp hp with hp | hp
+      · rw [hp]; exact infer_sound hD hF S Γ e k hk
+      · exact hall p hp
+    · cases h
 
 theorem inferArgs_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty)) :
     ∀ (es : List Expr) (Ts : List Ty), inferArgs D S Γ es Ts = true →
@@ -1207,25 +1403,28 @@ def typesOf : SmtTerm → List SmtType
 
 /-- The fields of a constructor of the datatype `s`, of index `i`, from the field of index `j`
 on. -/
-def fieldsOfCons (s : native_String) (i : Nat) : SmtDatatypeCons → Nat → List (Id × Ty)
+def fieldsOfCons (tl : List native_String) (s : native_String) (i : Nat) :
+    SmtDatatypeCons → Nat → List (Id × Ty)
   | .unit, _ => []
-  | .cons U c, j => (fieldName s i j, tyOf U) :: fieldsOfCons s i c (j + 1)
+  | .cons U c, j => (fieldName s i j, tyOf tl U) :: fieldsOfCons tl s i c (j + 1)
 
 /-- The constructors of the datatype `s`, from the constructor of index `i` on. -/
-def ctorsOfDt (s : native_String) : SmtDatatype → Nat → List (Id × List (Id × Ty))
+def ctorsOfDt (tl : List native_String) (s : native_String) :
+    SmtDatatype → Nat → List (Id × List (Id × Ty))
   | .null, _ => []
-  | .sum c d, i => (ctorName s i, fieldsOfCons s i c 0) :: ctorsOfDt s d (i + 1)
+  | .sum c d, i => (ctorName s i, fieldsOfCons tl s i c 0) :: ctorsOfDt tl s d (i + 1)
 
 /-- The datatype `p.1` of the declaration `p.2`, with the names that its constructors and their
 fields are read with. -/
-def dataOfDecl (p : native_String × SmtDatatypeDecl) : Data where
+def dataOfDecl (tl : List native_String) (p : native_String × SmtDatatypeDecl) : Data where
   name := idOf p.1
   decl := p.2
-  ctors := ctorsOfDt p.1 (__smtx_dt_resolve (__smtx_dd_lookup p.1 p.2) p.2) 0
+  ctors := ctorsOfDt tl p.1 (__smtx_dt_resolve (__smtx_dd_lookup p.1 p.2) p.2) 0
+  tuple := tl.contains p.1
 
 /-- The datatypes that the terms `ts` and the sorts `Ts` mention. -/
-def datasOf (ts : List SmtTerm) (Ts : List SmtType) : List Data :=
-  ((ts.flatMap typesOf ++ Ts).flatMap declsOfType).eraseDups.map dataOfDecl
+def datasOf (tl : List native_String) (ts : List SmtTerm) (Ts : List SmtType) : List Data :=
+  ((ts.flatMap typesOf ++ Ts).flatMap declsOfType).eraseDups.map (dataOfDecl tl)
 
 /-- The datatypes are as the bridge asks (`DataOk`). -/
 def dataCheck (D : List Data) : Bool :=
@@ -1424,8 +1623,8 @@ def resultTy : Nat → SmtType → SmtType
 def sigOf (e : Equation) : Sig :=
   match __eo_to_smt e.term with
   | .eq lhs _ =>
-    { name := backHead lhs, params := e.params.map fun p => (idOf p.1, tyOf p.2),
-      ret := tyOf (resultTy e.params.length (headTy lhs)) }
+    { name := backHead lhs, params := e.params.map fun p => (idOf p.1, tyOf e.tuples p.2),
+      ret := tyOf e.tuples (resultTy e.params.length (headTy lhs)) }
   | _ => { name := "", params := [], ret := .UnitType }
 
 /-- The constants that the body of the equation `e` mentions other than its parameters and as
@@ -1440,7 +1639,7 @@ equation has its source, and the calls of the functions of no parameters that it
 (`globalsOf`). -/
 def bodyOf (e : Equation) : Expr :=
   match __eo_to_smt (e.source.getD e.term) with
-  | .eq _ rhs => backG ((globalsOf e).map Prod.fst) rhs
+  | .eq _ rhs => backG e.tuples ((globalsOf e).map Prod.fst) rhs
   | _ => .Error
 
 /-- The function that the equation `e` defines. -/
@@ -1457,11 +1656,11 @@ def argSorts : SmtType → List SmtType
 
 /-- The signature of a function that no equation defines, of the constant `h`: its parameters are
 named after their positions. -/
-def freeSig (h : native_String × SmtType) : Sig where
+def freeSig (tl : List native_String) (h : native_String × SmtType) : Sig where
   name := idOf h.1
   params := ((List.range (argSorts h.2).length).zip (argSorts h.2)).map fun p =>
-    ("@p" ++ toString p.1, tyOf p.2)
-  ret := tyOf (resultTy (argSorts h.2).length h.2)
+    ("@p" ++ toString p.1, tyOf tl p.2)
+  ret := tyOf tl (resultTy (argSorts h.2).length h.2)
 
 /-- The definition `(= c rhs)` of `c` among the steps. -/
 def defOf (r : TermSteps) (c : SmtTerm) : Option SmtTerm :=
@@ -1486,7 +1685,7 @@ def freeSigs (r : TermSteps) : List Sig :=
   (((r.query.map __eo_to_smt ++ r.equations.flatMap fun e =>
         __eo_to_smt e.term :: (e.source.map __eo_to_smt).toList).flatMap heads ++
       r.equations.flatMap globalsOf ++ failHeads r).eraseDups.filter fun h =>
-    (sigsOf r.equations).all fun s => s.name != idOf h.1).map freeSig
+    (sigsOf r.equations).all fun s => s.name != idOf h.1).map (freeSig r.tuples)
 
 /-- No function of an equation is a dispatcher. -/
 theorem sigOf_app (e : Equation) : (sigOf e).app = false := by
@@ -1513,7 +1712,7 @@ theorem sigsR_app (r : TermSteps) : NoApp (sigsR r) := by
 /-- The datatypes of the certificate: those that its equations, with the sorts of their
 parameters, its base clauses and its query mention. -/
 def dataOf (r : TermSteps) : List Data :=
-  datasOf
+  datasOf r.tuples
     ((r.equations.flatMap fun e =>
         __eo_to_smt e.term :: (e.source.map __eo_to_smt).toList) ++
       (r.base ++ r.query).map __eo_to_smt)
@@ -1582,13 +1781,14 @@ theorem progData_programWith (D : List Data) (eqs : List Equation) (extra : List
     fun c k h => findCtor_of_lookup h⟩
 
 /-- The free variables of the clauses `base`: their constants, other than the functions of `S`. -/
-def varsOf (S : List Sig) (base : List Term) : List (Id × Ty) :=
+def varsOf (tl : List native_String) (S : List Sig) (base : List Term) : List (Id × Ty) :=
   (((base.flatMap fun t => consts (__eo_to_smt t)).eraseDups.map
-    fun p => (idOf p.1, tyOf p.2)).filter fun p => S.all fun s => p.1 != s.name)
+    fun p => (idOf p.1, tyOf tl p.2)).filter fun p => S.all fun s => p.1 != s.name)
 
 /-- The query: the expressions that the clauses `query` read as, which are the base clauses with
 the assumptions of the source expressions marked (`TermSteps.query`). -/
-def queryOf (query : List Term) : List Expr := query.map fun t => back (__eo_to_smt t)
+def queryOf (tl : List native_String) (query : List Term) : List Expr :=
+  query.map fun t => back tl (__eo_to_smt t)
 
 /-- The signatures `S` are of the fragment, with distinct names. -/
 def sigCheck (D : List Data) (S : List Sig) : Bool :=
@@ -1654,12 +1854,13 @@ end
 /-- Each expression of the query is of `QTy`, and each base clause is the translation of one,
 which leaves its assumptions out, or of a condition of its assumptions that holds where it is
 true, which is a Boolean of the fragment. -/
-def baseCheck (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (base query : List Term) :
+def baseCheck (tl : List native_String) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
+    (base query : List Term) :
     Bool :=
-  (query.all fun s => (inferQ D S Γ (back (__eo_to_smt s))).isSome) &&
+  (query.all fun s => (inferQ D S Γ (back tl (__eo_to_smt s))).isSome) &&
     base.all fun t => query.any fun s =>
-      decide (__eo_to_smt t = tr D S Γ (back (__eo_to_smt s))) ||
-        (condsE (back (__eo_to_smt s))).any fun p =>
+      decide (__eo_to_smt t = tr D S Γ (back tl (__eo_to_smt s))) ||
+        (condsE (back tl (__eo_to_smt s))).any fun p =>
           decide (infer D S Γ p = some .bool) && decide (__eo_to_smt t = tr D S Γ p)
 
 /-- The equations and the base clauses of `r` are the translations of the program and of the
@@ -1667,9 +1868,9 @@ query read from them, which are of the fragment, with the datatypes that they me
 def sourceCheck (r : TermSteps) : Bool :=
   let D := dataOf r
   let S := sigsR r
-  let Γ := varsOf S r.query
+  let Γ := varsOf r.tuples S r.query
   dataCheck D && sigCheck D S && r.equations.all (eqCheck D S) && varsCheck D S Γ &&
-    baseCheck D S Γ r.base r.query
+    baseCheck r.tuples D S Γ r.base r.query
 
 theorem sigOk_of_check {D : List Data} (hD : DataOk D) (hF : FoData D) {S : List Sig}
     (h : sigCheck D S = true) : SigOk D S := by
@@ -1913,8 +2114,9 @@ termination_by sizeOf es
 end
 
 theorem baseFor_of_check (hD : DataOk D) (hF : FoData D) {S : List Sig} {Γ : List (Id × Ty)}
-    {base query : List Term} (h : baseCheck D S Γ base query = true) :
-    BaseFor D S Γ (queryOf query) base := by
+    {tl : List native_String} {base query : List Term}
+    (h : baseCheck tl D S Γ base query = true) :
+    BaseFor D S Γ (queryOf tl query) base := by
   simp only [baseCheck, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
     List.any_eq_true] at h
   intro t ht
@@ -1928,8 +2130,9 @@ theorem baseFor_of_check (hD : DataOk D) (hF : FoData D) {S : List Sig} {Γ : Li
 
 /-- The expressions of the query are of `QTy`. -/
 theorem query_ty_of_check (hD : DataOk D) (hF : FoData D) {S : List Sig} {Γ : List (Id × Ty)}
-    {base query : List Term} (h : baseCheck D S Γ base query = true) :
-    ∀ q ∈ queryOf query, ∃ q', QTy D S Γ q q' := by
+    {tl : List native_String} {base query : List Term}
+    (h : baseCheck tl D S Γ base query = true) :
+    ∀ q ∈ queryOf tl query, ∃ q', QTy D S Γ q q' := by
   simp only [baseCheck, Bool.and_eq_true, List.all_eq_true] at h
   intro q hq
   obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hq
@@ -1954,7 +2157,7 @@ theorem no_solution_of_check (sound : LogosSound) (hO : O.Sound) (hty : LogosTyp
     (htot : Total G O (programWith (dataOf r) r.equations extra) (dataOf r) (sigsR r))
     (hfacts : FactsHoldExcept (Good r.equations) r.covered (extend r.base r.fresh) r.facts) :
     ∀ vs, ¬ Solution G O (programWith (dataOf r) r.equations extra)
-      (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs := by
+      (dataOf r) (varsOf r.tuples (sigsR r) r.query) (queryOf r.tuples r.query) vs := by
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   obtain ⟨⟨⟨⟨hD, hS⟩, hE⟩, hΓ⟩, hB'⟩ := hsrc
   have hF := foData_of_check hD
@@ -1976,7 +2179,7 @@ theorem no_solution_of_covered (sound : LogosSound) (hO : O.Sound) (hty : LogosT
     (hU : FreeOk G (programWith (dataOf r) r.equations extra) (dataOf r) (sigsR r) (freeSigs r))
     (htot : Total G O (programWith (dataOf r) r.equations extra) (dataOf r) (sigsR r)) :
     ∀ vs, ¬ Solution G O (programWith (dataOf r) r.equations extra)
-      (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs :=
+      (dataOf r) (varsOf r.tuples (sigsR r) r.query) (queryOf r.tuples r.query) vs :=
   no_solution_of_check sound hO hty hAccept hr hcheck htrust hkeeps hsrc hG hU htot
     (factsHoldExcept_of_all hcovered)
 
