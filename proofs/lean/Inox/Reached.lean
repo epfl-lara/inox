@@ -2325,6 +2325,13 @@ theorem noVarB_tr {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     refine noVarB_spine _ _ rfl fun t ht => ?_
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
     exact all_of_zip (Q := fun a => noVarB (tr D S Γ a) = true) (by simpa using hl) ih e he
+  | @tuple Γ es Ts _ hl _ ih =>
+    simp only [tr, trs_eq]
+    split
+    · refine noVarB_spine _ _ rfl fun t ht => ?_
+      obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
+      exact all_of_zip (Q := fun a => noVarB (tr D S Γ a) = true) hl ih e he
+    · rfl
   | isCons hc _ ih => simpa [tr, hc, noVarB] using ih
   | sel hx _ ih => simpa [tr, hx, noVarB] using ih
   | frac _ => simp only [tr, lit, noVarB]; split <;> split <;> simp [noVarB]

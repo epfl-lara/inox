@@ -1232,7 +1232,8 @@ def dataCheck (D : List Data) : Bool :=
     D.all fun d =>
       decide (__smtx_dt_resolve (__smtx_dd_lookup (nm d.name) d.decl) d.decl =
         sumT D d.ctors) &&
-      __smtx_type_wf (.Datatype (nm d.name) d.decl)
+      __smtx_type_wf (.Datatype (nm d.name) d.decl) &&
+      (!d.tuple || d.ctors.length == 1)
 
 theorem foData_of_check {D : List Data} (h : dataCheck D = true) : FoData D := by
   simp only [dataCheck, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
@@ -1247,8 +1248,9 @@ theorem dataOk_of_check {D : List Data} (h : dataCheck D = true) : DataOk D := b
       ctors := hc
       sels := hs
       fields := fun d hd c hc f hf' => fragTy_of_kind hF (hf d hd c hc f hf')
-      resolved := fun d hd => (hr d hd).1
-      wf := fun d hd => (hr d hd).2 }
+      resolved := fun d hd => (hr d hd).1.1
+      wf := fun d hd => (hr d hd).1.2
+      tuples := fun d hd ht => by simpa [ht] using (hr d hd).2 }
 
 /-- The constructors of the datatype `d`, as those of a program. -/
 def ctorsOfData (d : Data) : List Constructor :=

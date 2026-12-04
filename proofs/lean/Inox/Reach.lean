@@ -205,6 +205,13 @@ theorem noBinder_tr {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     refine noBinder_spine _ _ rfl fun t ht => ?_
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
     exact all_of_zip (Q := fun a => noBinder (tr D S Γ a) = true) (by simpa using hl) ih e he
+  | @tuple Γ es Ts hT hl hes ih =>
+    obtain ⟨_, d, _, _, _, hT'⟩ := fragTy_tuple hT
+    simp only [tr, tyEs_of hl hes, hT', trs_eq]
+    refine noBinder_spine _ _ rfl fun t ht => ?_
+    obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
+    exact all_of_zip (Q := fun a => noBinder (tr D S Γ a) = true) hl ih e he
+  | tupSel _ _ _ ih => simp only [tr]; split <;> simp_all [noBinder]
   | isCons hc _ ih => simpa [tr, hc, noBinder] using ih
   | sel hx _ ih => simpa [tr, hx, noBinder] using ih
   | frac _ => simp only [tr, lit, noBinder]; split <;> split <;> simp [noBinder]
@@ -597,6 +604,25 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
     · simp [isCall] at hr
     · split at hr <;> simp [reachesW] at hr
     · exact reach_list hE hw hc hV hN hT hK args _ vs ih hlen hvs hr
+  | @tuple Γ es Ts hTT hl hes ih =>
+    intro env v hE he M hw hc hV N w hN hT K hK c hr
+    rw [feval] at he
+    ok_split he
+    rename_i vs hvs
+    obtain ⟨_, d, _, _, _, hT'⟩ := fragTy_tuple hTT
+    simp only [tr, tyEs_of hl hes, hT', trs_eq] at hr
+    rcases reaches_spine _ _ hr with hr | hr | hr
+    · simp [isCall] at hr
+    · split at hr <;> simp [reachesW] at hr
+    · exact reach_list hE hw hc hV hN hT hK es _ vs ih hl hvs hr
+  | @tupSel Γ a Ts i T hta _ _ ih =>
+    intro env v hE he M hw hc hV N w hN hT K hK c hr
+    rw [feval] at he
+    ok_split he
+    rename_i y hy
+    obtain ⟨_, d, _, _, _, hT'⟩ := fragTy_tuple (hta.fragTy hS)
+    simp [tr, tyE_eq hta, hT', reachesW, isCall] at hr
+    exact ih env _ hE hy M hw hc hV N w hN hT K hK c hr
   | @isCons Γ a k d i fs hk _ ih =>
     intro env v hE he M hw hc hV N w hN hT K hK c hr
     rw [feval] at he
@@ -692,8 +718,8 @@ def assumesW (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm 
       (isReal D S Γ a &&
         decide (SmtTerm.not (.eq (w (tr D S Γ b)) (.qdiv (.Numeral 0) (.Numeral 1))) = φ)) ||
       assumesW D S Γ w K φ a || assumesW D S Γ w K φ b
-  | .FunctionInvocation _ _ args | .ADT _ _ args => assumesAny D S Γ w K φ args
-  | .IsConstructor a _ | .ADTSelector a _ => assumesW D S Γ w K φ a
+  | .FunctionInvocation _ _ args | .ADT _ _ args | .Tuple args => assumesAny D S Γ w K φ args
+  | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => assumesW D S Γ w K φ a
   | _ => false
 
 def assumesAnd (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm → SmtTerm)
@@ -1095,7 +1121,14 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     have hlen : args.length = (fs.map Prod.snd).length := by simpa using hl
     simp only [assumesW] at hr
     exact assumed_list hE hw hc hV hN hT hK args _ vs ih hlen hvs hr
-  | isCons _ _ ih | sel _ _ ih =>
+  | @tuple Γ es Ts _ hl hes ih =>
+    intro env v hE he M hw hc hV N w hN hT K hK φ hr
+    rw [feval] at he
+    ok_split he
+    rename_i vs hvs
+    simp only [assumesW] at hr
+    exact assumed_list hE hw hc hV hN hT hK es _ vs ih hl hvs hr
+  | isCons _ _ ih | sel _ _ ih | tupSel _ _ _ ih =>
     intro env v hE he M hw hc hV N w hN hT K hK φ hr
     rw [feval] at he
     ok_split he

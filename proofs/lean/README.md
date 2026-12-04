@@ -807,6 +807,26 @@ a call is that of the term of its body in a model that depends on the
 translations of the arguments only, by the agreement theorem and induction on
 the fuel).
 
+The tuples are those of types of the fragment. SMT-LIB has no tuples, and Inox
+declares a datatype of one constructor for each type of tuples that a query
+has. A datatype of `D` is marked when it is one of these (`Data.tuple`), and
+`trT D` sends `TupleType Ts` to the first marked datatype of `D` whose
+constructor has fields of the sorts of `Ts` (`findTuple`, on the sorts as the
+declaration has them, `tupSorts`). `trV D` sends `TupleV vs` to the constructor
+of the datatype of the sorts of the translations of `vs`, applied to them: a
+value doesn't carry its type, and the sorts of its components are all that the
+datatype depends on. `HasTy` has `Tuple`, of a type of tuples that has a
+datatype, and `TupleSelect` of an index from one, which `tr` sends to the
+constructor applied to the terms of the components and to the selector of the
+field of the index. Their datatype is that of the type of the expression, which
+`tyE` computes from the variables, the literals and the signatures, as `isBv`
+does for the operators. `DataOk D` asks that a marked datatype have one
+constructor, so that each canonical value of its sort is the translation of a
+tuple (`typed_inv1`), and `value-eq` on two tuples of a type compares their
+components, as the equality of Logos does (`trV_tuple_eq`). Nothing marks a
+datatype yet: the script is read without tuples, and a tuple of the query is
+still a value of a datatype of the program that the script is read as.
+
 ```lean
 theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy O P D S n)
