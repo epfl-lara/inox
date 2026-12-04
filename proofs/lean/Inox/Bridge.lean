@@ -140,6 +140,7 @@ inductive HasTy (D : List Data) (S : List Sig) : List (Id × Ty) → Expr → Ty
   | implies {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .BooleanType → HasTy D S Γ b .BooleanType →
       HasTy D S Γ (.Implies a b) .BooleanType
   | equals {Γ : List (Id × Ty)} {a b : Expr} {T : Ty} : HasTy D S Γ a T → HasTy D S Γ b T →
+      EqTy D T →
       HasTy D S Γ (.Equals a b) .BooleanType
   | plus {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .IntegerType → HasTy D S Γ b .IntegerType →
       HasTy D S Γ (.Plus a b) .IntegerType
@@ -279,8 +280,10 @@ inductive HasTy (D : List Data) (S : List Sig) : List (Id × Ty) → Expr → Ty
   | sel {Γ : List (Id × Ty)} {a : Expr} {x : Id} {d : Data} {i j : Nat} {T : Ty} :
       findSel D x = some (d, i, j, T) → HasTy D S Γ a (.ADTType d.name []) →
       HasTy D S Γ (.ADTSelector a x) T
-  | setEmpty {Γ : List (Id × Ty)} {A : Ty} : FragTy D A → HasTy D S Γ (.FiniteSet [] A) (.SetType A)
-  | setOne {Γ : List (Id × Ty)} {a : Expr} {A : Ty} : HasTy D S Γ a A → HasTy D S Γ (.FiniteSet [a] A) (.SetType A)
+  | setEmpty {Γ : List (Id × Ty)} {A : Ty} : FragTy D (.SetType A) →
+      HasTy D S Γ (.FiniteSet [] A) (.SetType A)
+  | setOne {Γ : List (Id × Ty)} {a : Expr} {A : Ty} : HasTy D S Γ a A → EqTy D A →
+      HasTy D S Γ (.FiniteSet [a] A) (.SetType A)
   | setAdd {Γ : List (Id × Ty)} {s a : Expr} {A : Ty} : HasTy D S Γ s (.SetType A) → HasTy D S Γ a A →
       HasTy D S Γ (.SetAdd s a) (.SetType A)
   | elementOf {Γ : List (Id × Ty)} {a s : Expr} {A : Ty} : HasTy D S Γ a A → HasTy D S Γ s (.SetType A) →
@@ -323,7 +326,7 @@ theorem HasTy.fragTy {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e :
   | narrow _ hv _ _ => exact hv
   | widen _ hwv ih => exact Int.lt_trans ih hwv
   | setEmpty hA => exact hA
-  | setOne _ ih => exact ih
+  | setOne _ hE ih => exact ⟨ih, hE⟩
   | setAdd _ _ ih _ | setUnion _ _ ih _ | setInter _ _ ih _ | setDiff _ _ ih _ => exact ih
   | mapApply _ _ ih _ => exact ih.2.1
   | mapUpdated _ _ _ ih _ _ => exact ih
@@ -903,7 +906,7 @@ theorem tr_typeof {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Ex
       ↓reduceIte]
   | implies _ _ iha ihb => simp only [tr, __smtx_typeof, iha, ihb, trT, native_ite, native_Teq,
       decide_true, ↓reduceIte]
-  | equals ha _ iha ihb =>
+  | equals ha _ _ iha ihb =>
     simp only [tr, __smtx_typeof, iha, ihb, __smtx_typeof_eq, __smtx_typeof_guard, native_ite,
       native_Teq, trT_ne hS.data (ha.fragTy hS), decide_false, decide_true, Bool.false_eq_true,
       ↓reduceIte]
@@ -977,12 +980,12 @@ theorem tr_typeof {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Ex
     have hwf := trT_wf hS.data (T := .SetType A) hA
     simp only [trT] at hwf
     simp [tr, trs, __smtx_typeof, __smtx_typeof_guard_wf, hwf, native_ite, trT]
-  | @setOne Γ a A ha ih =>
-    have hwf := trT_wf hS.data (T := .SetType A) (ha.fragTy hS)
+  | @setOne Γ a A ha hE ih =>
+    have hwf := trT_wf hS.data (T := .SetType A) ⟨ha.fragTy hS, hE⟩
     simp only [trT] at hwf
     simp [tr, trs, __smtx_typeof, ih, __smtx_typeof_guard_wf, hwf, native_ite, trT]
   | @setAdd Γ s a A hs ha ihs iha =>
-    have hwf := trT_wf hS.data (T := .SetType A) (ha.fragTy hS)
+    have hwf := trT_wf hS.data (T := .SetType A) (hs.fragTy hS)
     simp only [trT] at hwf ihs
     simp [tr, __smtx_typeof, ihs, iha, __smtx_typeof_guard_wf, hwf, native_ite, trT,
       __smtx_typeof_sets_op_2, native_Teq]
@@ -1226,12 +1229,14 @@ theorem trV_ne_regLan {D : List Data} (hD : DataOk D) {x : Value} {T : Ty} (hx :
     __smtx_typeof_value (trV D x) ≠ .RegLan := by
   rw [(agrees_trV hD default x T hx).1]
   rcases fragTy_cases (hasV_fragTy hx) with
-    rfl | rfl | rfl | ⟨sg, w, _, rfl⟩ | ⟨d, hd, rfl⟩ | ⟨A, _, rfl⟩ | ⟨A, B, _, _, _, rfl⟩
+    rfl | rfl | rfl | ⟨sg, w, _, rfl⟩ | ⟨d, hd, rfl⟩ | ⟨A, _, rfl⟩ | ⟨A, B, _, _, _, rfl⟩ |
+      ⟨As, B, rfl⟩
   · simp [trT]
   · simp [trT]
   · simp [trT]
   · simp [trT]
   · rw [trT_data hD hd]; simp
+  · simp [trT]
   · simp [trT]
   · simp [trT]
 
@@ -1249,21 +1254,23 @@ section Sets
 variable {G : Graph} {O : Oracle}
 
 theorem resolve_fragTy {D : List Data} (hO : O.Sound) (tenv : List TypeBinding) :
-    ∀ T, FragTy D T → O.resolve tenv T = T :=
-  fragTy_induct (by rw [hO.resolve]) (by rw [hO.resolve]) (by rw [hO.resolve])
-    (fun _ _ _ => by rw [hO.resolve])
-    (fun d _ => by rw [hO.resolve]; dsimp only; rw [hO.resolve_all])
-    (fun A _ ih => by rw [hO.resolve]; dsimp only; rw [ih])
-    (fun A B _ _ _ ihA ihB => by rw [hO.resolve]; dsimp only; rw [ihA, ihB])
+    ∀ T, FragTy D T → Fo T → O.resolve tenv T = T :=
+  fragTy_induct (motive := fun T => Fo T → O.resolve tenv T = T)
+    (fun _ => by rw [hO.resolve]) (fun _ => by rw [hO.resolve]) (fun _ => by rw [hO.resolve])
+    (fun _ _ _ _ => by rw [hO.resolve])
+    (fun d _ _ => by rw [hO.resolve]; dsimp only; rw [hO.resolve_all])
+    (fun A _ ih h => by rw [hO.resolve]; dsimp only; rw [ih h])
+    (fun A B _ _ _ ihA ihB h => by rw [hO.resolve]; dsimp only; rw [ihA h.1, ihB h.2])
+    (fun _ _ _ h => absurd h id)
 
 open Classical in
 theorem set_insert_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
     (hPD : ProgData D P)
-    {xs ys : List Value} {v : Value} {A : Ty} (hxs : ∀ x ∈ xs, HasV D x A) (hv : HasV D v A)
-    (h : set_insert O P xs v = .Ok ys) :
+    {xs ys : List Value} {v : Value} {A : Ty} (hE : EqTy D A) (hxs : ∀ x ∈ xs, HasV D x A)
+    (hv : HasV D v A) (h : set_insert O P xs v = .Ok ys) :
     (∀ y ∈ ys, HasV D y A) ∧
       ∀ w, w ∈ ys.map (trV D) ↔ w = trV D v ∨ w ∈ xs.map (trV D) := by
-  rw [set_insert, set_contains_hasV hD hO P hPD hxs hv] at h
+  rw [set_insert, set_contains_hasV hD hO P hPD hE hxs hv] at h
   dsimp only at h
   by_cases hin : trV D v ∈ xs.map (trV D)
   · rw [dite_eq_left_of_eq_true (by simp only [decide_eq_true hin])] at h
@@ -1278,7 +1285,7 @@ theorem set_insert_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Prog
 
 theorem set_insert_all_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
     (hPD : ProgData D P)
-    {A : Ty} : ∀ (vs xs zs : List Value), (∀ x ∈ xs, HasV D x A) →
+    {A : Ty} (hE : EqTy D A) : ∀ (vs xs zs : List Value), (∀ x ∈ xs, HasV D x A) →
       (∀ v ∈ vs, HasV D v A) → set_insert_all O P xs vs = .Ok zs →
       (∀ z ∈ zs, HasV D z A) ∧
         ∀ w, w ∈ zs.map (trV D) ↔ w ∈ xs.map (trV D) ∨ w ∈ vs.map (trV D)
@@ -1290,8 +1297,8 @@ theorem set_insert_all_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : 
     rw [set_insert_all] at h
     ok_split h
     rename_i ys hys
-    obtain ⟨hy, hym⟩ := set_insert_hasV hD hO P hPD hxs (hvs v (.head _)) hys
-    obtain ⟨hz, hzm⟩ := set_insert_all_hasV hD hO P hPD vs ys zs hy
+    obtain ⟨hy, hym⟩ := set_insert_hasV hD hO P hPD hE hxs (hvs v (.head _)) hys
+    obtain ⟨hz, hzm⟩ := set_insert_all_hasV hD hO P hPD hE vs ys zs hy
       (fun a ha => hvs a (.tail _ ha)) h
     refine ⟨hz, fun w => ?_⟩
     rw [hzm, hym]
@@ -1300,7 +1307,7 @@ theorem set_insert_all_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : 
 
 open Classical in
 theorem set_filter_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
-    (hPD : ProgData D P) {A : Ty}
+    (hPD : ProgData D P) {A : Ty} (hE : EqTy D A)
     (ys : List Value) (keep : Bool) (hys : ∀ y ∈ ys, HasV D y A) :
     ∀ xs zs : List Value, (∀ x ∈ xs, HasV D x A) → set_filter O P xs ys keep = .Ok zs →
       zs = xs.filter fun x => decide (trV D x ∈ ys.map (trV D)) == keep
@@ -1309,11 +1316,11 @@ theorem set_filter_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Prog
     cases h
     rfl
   | x :: xs, zs, hxs, h => by
-    rw [set_filter, set_contains_hasV hD hO P hPD hys (hxs x (.head _))] at h
+    rw [set_filter, set_contains_hasV hD hO P hPD hE hys (hxs x (.head _))] at h
     dsimp only at h
     ok_split h
     rename_i ws hws
-    have ih := set_filter_hasV hD hO P hPD ys keep hys xs ws (fun a ha => hxs a (.tail _ ha)) hws
+    have ih := set_filter_hasV hD hO P hPD hE ys keep hys xs ws (fun a ha => hxs a (.tail _ ha)) hws
     subst ih
     by_cases hk : decide (trV D x ∈ ys.map (trV D)) = keep
     · rw [dite_eq_left_of_eq_true (eq_true hk)] at h
@@ -1502,7 +1509,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
       obtain ⟨_, hbM⟩ := ihb env _ hE (eval_bool_ok hy)
       exact ⟨trivial, fun M hw hc hV => by
         simp only [tr, __smtx_model_eval, haM M hw hc hV, hbM M hw hc hV, trV]; rfl⟩
-  | @equals Γ a b T _ _ iha ihb =>
+  | @equals Γ a b T _ _ hEq iha ihb =>
     intro env v hE he
     rw [feval] at he
     ok_split he
@@ -1516,7 +1523,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     obtain ⟨hyT, hbM⟩ := ihb env _ hE hy
     refine ⟨trivial, fun M hw hc hV => ?_⟩
     simp only [tr, __smtx_model_eval, haM M hw hc hV, hbM M hw hc hV]
-    rw [value_eq_hasV hS.data hO P hPD hxT hyT] at hsame
+    rw [value_eq_hasV hS.data hO P hPD hEq hxT hyT] at hsame
     cases hsame
     exact eval_eq_trV hS.data hxT
   | plus ha _ iha ihb | minus ha _ iha ihb | times ha _ iha ihb =>
@@ -2105,10 +2112,10 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     rw [feval, feval_list] at he
     dsimp only [set_insert_all] at he
     cases he
-    rw [resolve_fragTy hO _ A hA]
-    exact ⟨hasV_set_of hA (fun _ h => nomatch h), fun M _ _ _ => by
+    rw [resolve_fragTy hO _ A hA.1 hA.2.1]
+    exact ⟨hasV_set_of hA.1 hA.2 (fun _ h => nomatch h), fun M _ _ _ => by
       simp only [tr, trs, __smtx_model_eval, trV, trVl, setOf]⟩
-  | @setOne Γ a A ha ih =>
+  | @setOne Γ a A ha hEA ih =>
     intro env v hE he
     rw [feval] at he
     ok_split he
@@ -2127,10 +2134,10 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     have hx1 : ∀ y ∈ [x], HasV D y A := fun y hy => by
       rw [List.mem_singleton.mp hy]; exact hxT
     obtain ⟨hzT, hzm⟩ :=
-      set_insert_all_hasV hS.data hO P hPD [x] [] zs (fun _ h => nomatch h) hx1
+      set_insert_all_hasV hS.data hO P hPD hEA [x] [] zs (fun _ h => nomatch h) hx1
       hzs
-    rw [resolve_fragTy hO _ A hA]
-    refine ⟨hasV_set_of hA hzT, fun M hw hc hV => ?_⟩
+    rw [resolve_fragTy hO _ A hA hEA.1]
+    refine ⟨hasV_set_of hA hEA hzT, fun M hw hc hV => ?_⟩
     have haM := hvM M hw hc hV
     simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at haM
     simp only [tr, trs, __smtx_model_eval, haM]
@@ -2149,11 +2156,12 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     obtain ⟨hsT, hsM⟩ := ihs env _ hE (eval_set_ok hs')
     obtain ⟨hxT, hxM⟩ := iha env _ hE hx
     obtain ⟨xs, rfl, hA, hxs⟩ := hasV_set hsT
+    have hEA : EqTy D A := (hasV_fragTy hsT).2
     simp only [set_elems] at hzs
-    obtain ⟨hzT, hzm⟩ := set_insert_hasV hS.data hO P hPD hxs hxT hzs
+    obtain ⟨hzT, hzm⟩ := set_insert_hasV hS.data hO P hPD hEA hxs hxT hzs
     have hx1 : ∀ y ∈ [x], HasV D y A := fun y hy => by
       rw [List.mem_singleton.mp hy]; exact hxT
-    refine ⟨hasV_set_of hA hzT, fun M hw hc hV => ?_⟩
+    refine ⟨hasV_set_of hA hEA hzT, fun M hw hc hV => ?_⟩
     simp only [tr, __smtx_model_eval, hsM M hw hc hV, hxM M hw hc hV, set_with]
     rw [trV_singleton hS.data hxT]
     exact trV_union hS.data hx1 hxs hzT fun w => by rw [hzm]; simp
@@ -2170,8 +2178,9 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     obtain ⟨hxT, hxM⟩ := iha env _ hE hx
     obtain ⟨hsT, hsM⟩ := ihs env _ hE (eval_set_ok hs')
     obtain ⟨xs, rfl, hA, hxs⟩ := hasV_set hsT
+    have hEA : EqTy D A := (hasV_fragTy hsT).2
     simp only [set_elems] at hb
-    rw [set_contains_hasV hS.data hO P hPD hxs hxT] at hb
+    rw [set_contains_hasV hS.data hO P hPD hEA hxs hxT] at hb
     cases hb
     refine ⟨trivial, fun M hw hc hV => ?_⟩
     simp only [tr, __smtx_model_eval, hsM M hw hc hV, hxM M hw hc hV]
@@ -2190,9 +2199,10 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     obtain ⟨hsT, hsM⟩ := ihs env _ hE (eval_set_ok hs')
     obtain ⟨huT, huM⟩ := ihu env _ hE (eval_set_ok hu')
     obtain ⟨xs, rfl, hA, hxs⟩ := hasV_set hsT
+    have hEA : EqTy D A := (hasV_fragTy hsT).2
     obtain ⟨ys, rfl, _, hys⟩ := hasV_set huT
     simp only [set_elems] at hb
-    rw [subset_hasV hS.data hO P hPD hxs hys] at hb
+    rw [subset_hasV hS.data hO P hPD hEA hxs hys] at hb
     cases hb
     refine ⟨trivial, fun M hw hc hV => ?_⟩
     simp only [tr, __smtx_model_eval, hsM M hw hc hV, huM M hw hc hV]
@@ -2211,10 +2221,11 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     obtain ⟨hsT, hsM⟩ := ihs env _ hE (eval_set_ok hs')
     obtain ⟨huT, huM⟩ := ihu env _ hE (eval_set_ok hu')
     obtain ⟨xs, rfl, hA, hxs⟩ := hasV_set hsT
+    have hEA : EqTy D A := (hasV_fragTy hsT).2
     obtain ⟨ys, rfl, _, hys⟩ := hasV_set huT
     simp only [set_elems] at hzs
-    obtain ⟨hzT, hzm⟩ := set_insert_all_hasV hS.data hO P hPD ys xs zs hxs hys hzs
-    refine ⟨hasV_set_of hA hzT, fun M hw hc hV => ?_⟩
+    obtain ⟨hzT, hzm⟩ := set_insert_all_hasV hS.data hO P hPD hEA ys xs zs hxs hys hzs
+    refine ⟨hasV_set_of hA hEA hzT, fun M hw hc hV => ?_⟩
     simp only [tr, __smtx_model_eval, hsM M hw hc hV, huM M hw hc hV, set_with]
     exact trV_union hS.data hxs hys hzT hzm
   | @setInter Γ s u A _ _ ihs ihu =>
@@ -2230,11 +2241,12 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     obtain ⟨hsT, hsM⟩ := ihs env _ hE (eval_set_ok hs')
     obtain ⟨huT, huM⟩ := ihu env _ hE (eval_set_ok hu')
     obtain ⟨xs, rfl, hA, hxs⟩ := hasV_set hsT
+    have hEA : EqTy D A := (hasV_fragTy hsT).2
     obtain ⟨ys, rfl, _, hys⟩ := hasV_set huT
     simp only [set_elems] at hzs
-    have hz := set_filter_hasV hS.data hO P hPD ys true hys xs zs hxs hzs
+    have hz := set_filter_hasV hS.data hO P hPD hEA ys true hys xs zs hxs hzs
     subst hz
-    refine ⟨hasV_set_of hA fun z hz => hxs z (List.mem_filter.mp hz).1, fun M hw hc hV => ?_⟩
+    refine ⟨hasV_set_of hA hEA fun z hz => hxs z (List.mem_filter.mp hz).1, fun M hw hc hV => ?_⟩
     simp only [tr, __smtx_model_eval, hsM M hw hc hV, huM M hw hc hV, set_with]
     exact trV_inter hS.data hxs hys
   | @setDiff Γ s u A _ _ ihs ihu =>
@@ -2250,11 +2262,12 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     obtain ⟨hsT, hsM⟩ := ihs env _ hE (eval_set_ok hs')
     obtain ⟨huT, huM⟩ := ihu env _ hE (eval_set_ok hu')
     obtain ⟨xs, rfl, hA, hxs⟩ := hasV_set hsT
+    have hEA : EqTy D A := (hasV_fragTy hsT).2
     obtain ⟨ys, rfl, _, hys⟩ := hasV_set huT
     simp only [set_elems] at hzs
-    have hz := set_filter_hasV hS.data hO P hPD ys false hys xs zs hxs hzs
+    have hz := set_filter_hasV hS.data hO P hPD hEA ys false hys xs zs hxs hzs
     subst hz
-    refine ⟨hasV_set_of hA fun z hz => hxs z (List.mem_filter.mp hz).1, fun M hw hc hV => ?_⟩
+    refine ⟨hasV_set_of hA hEA fun z hz => hxs z (List.mem_filter.mp hz).1, fun M hw hc hV => ?_⟩
     simp only [tr, __smtx_model_eval, hsM M hw hc hV, huM M hw hc hV, set_with]
     exact trV_minus hS.data hxs hys
   | @mapApply Γ m k A B _ _ ihm ihk =>
@@ -2267,8 +2280,9 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     obtain ⟨hmT, hmM⟩ := ihm env _ hE hm
     obtain ⟨hxT, hxM⟩ := ihk env _ hE hx
     obtain ⟨xs, d, rfl, _, _, hkA, hd, hxs⟩ := hasV_map hmT
+    have hEM := (hasV_fragTy hmT).2.2.2
     dsimp only at he
-    obtain ⟨hget, hvT⟩ := map_get_hasV hS.data hO P hPD hxs hd hxT
+    obtain ⟨hget, hvT⟩ := map_get_hasV hS.data hO P hPD hEM.1 hxs hd hxT
     rw [hget] at he
     cases he
     refine ⟨hvT, fun M hw hc hV => ?_⟩
@@ -2287,12 +2301,13 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     obtain ⟨hxT, hxM⟩ := ihk env _ hE hx
     obtain ⟨hyT, hyM⟩ := ihw env _ hE hy
     obtain ⟨xs, d, rfl, hA, hB, hkA, hd, hxs⟩ := hasV_map hmT
+    have hEM := (hasV_fragTy hmT).2.2.2
     dsimp only at he
     ok_split he
     rename_i ys hys
     cases he
-    obtain ⟨hysT, hl⟩ := map_put_hasV hS.data hO P hPD hxs hxT hyT hys
-    refine ⟨hasV_map_of hA hB hkA hd hysT, fun M hw hc hV => ?_⟩
+    obtain ⟨hysT, hl⟩ := map_put_hasV hS.data hO P hPD hEM.1 hxs hxT hyT hys
+    refine ⟨hasV_map_of hA hB hkA hEM.1 hEM.2 hd hysT, fun M hw hc hV => ?_⟩
     simp only [tr, __smtx_model_eval, hmM M hw hc hV, hxM M hw hc hV, hyM M hw hc hV]
     exact trV_store hS.data hkA hd hxs hysT hxT hyT hl
 

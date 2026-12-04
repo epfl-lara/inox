@@ -955,6 +955,7 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   have hsrc' := hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc'
   obtain ⟨⟨⟨⟨hD', hS'⟩, hE'⟩, _⟩, _⟩ := hsrc'
+  have hF := foData_of_check hD'
   have hD := dataOk_of_check hD'
   let fails := (freeSigs r).map Sig.name
   let G := graph s.f fails D1 D2
@@ -974,7 +975,7 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       cases h2
     · rfl
   have hB : ∀ e ∈ r.equations, HasBody G P (sigOf e) (bodyOf e) := fun e he =>
-    (eqBody_of_checkR [] (U := freeSigs r) (extra := []) hD hS' he
+    (eqBody_of_checkR [] (U := freeSigs r) (extra := []) hD hF hS' he
       (List.all_eq_true.mp hE' e he) (hGe e he)).2.1
   have hns := no_solution_of_reachedA (G := G) (extra := []) sound hO hty hAccept hr hcheck htrust
     hsrc hreached hGe
@@ -1065,7 +1066,7 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       · exact fun h => this.1 h.symm
       · exact fun h => this.2 h.symm
     · rw [kind_spec hk]
-      exact infer_sound hD _ _ _ k (hi'.trans hk)
+      exact infer_sound hD hF _ _ _ k (hi'.trans hk)
     intro x A _ hhead
     rw [hp, hps] at hhead
     simp only [ptys, List.map, List.head?, Option.mem_def, Option.some.injEq,
