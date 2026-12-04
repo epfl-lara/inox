@@ -48,7 +48,7 @@ open Inox.FMono
 
 set_option linter.unusedSectionVars false
 
-variable [FunTyping]
+variable [FunTyping] [FunCodes]
 
 theorem fragTy_wf_arrow : ∀ {ps : List (native_String × SmtType)} {R : SmtType},
     (∀ p ∈ ps, __smtx_type_wf_component p.2 = true) → __smtx_type_wf R = true →

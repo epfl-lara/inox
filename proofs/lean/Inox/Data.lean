@@ -513,15 +513,34 @@ theorem findCtor_of {D : List Data} (hD : DataOk D) {d : Data} (hd : d ∈ D) {c
 
 /-! ## Values -/
 
-/-- The code of a function value, the integer that it is in a model: the integer of its class of
-equivalent values (`Inox.Classes.classCode`). Two closures have the same code exactly when they
-are in the same class, which they are when their lambdas are the same up to the names they bind
-and they capture equivalent values. Evaluation can't tell the values of a class apart
-(`Inox.Classes.apply_same`). -/
-noncomputable def funCode (v : Value) : Int := Inox.Classes.classCode v
+/-- The integers that function values are in a model, which the bridge takes as given:
+`FunCodes.code v` is the integer of the function value `v`, the same for the values of one class
+of equivalent values (`Inox.Classes.Same`), which evaluation can't tell apart
+(`Inox.Classes.apply_same`). The theorems of the bridge hold of each such coding; the typing of
+the programs asks of it what the program's equality of function values asks (`AppSig`). -/
+class FunCodes where
+  code : Value → Int
+  same : ∀ {a b : Value}, Inox.Classes.Same a b → code a = code b
 
-theorem funCode_eq_iff {a b : Value} : funCode a = funCode b ↔ Inox.Classes.Same a b :=
+/-- The coding by classes of equivalent values: two closures have the same code exactly when
+they are in the same class, which they are when their lambdas are the same up to the names they
+bind and they capture equivalent values (`Inox.Classes.classCode`). -/
+noncomputable instance (priority := low) FunCodes.classes : FunCodes :=
+  ⟨Inox.Classes.classCode, Inox.Classes.classCode_eq_iff.2⟩
+
+/-- The code of a function value, the integer that it is in a model. -/
+noncomputable def funCode [FunCodes] (v : Value) : Int := FunCodes.code v
+
+theorem funCode_same [FunCodes] {a b : Value} (h : Inox.Classes.Same a b) : funCode a = funCode b :=
+  FunCodes.same h
+
+/-- With the coding by classes, two function values have the same code exactly when they are in
+the same class. -/
+theorem funCode_eq_iff {a b : Value} :
+    @funCode FunCodes.classes a = @funCode FunCodes.classes b ↔ Inox.Classes.Same a b :=
   Inox.Classes.classCode_eq_iff
+
+variable [FunCodes]
 
 /-- The key of an entry. -/
 def entKey : MapEntry → Value
@@ -920,7 +939,7 @@ theorem trV_equiv_k (D : List Data) : ∀ (k : Nat) (v w : Value), sizeOf v < k 
       · rfl
     · intro ps b tys vars qs c vars2 pairs h1 h2 _
       simp only [trV]
-      rw [funCode_eq_iff.2 (.step (ev_closure h1 h2))]
+      rw [funCode_same (.step (ev_closure h1 h2))]
     · intro t xs ys h hs
       simp only [Value.SetV.sizeOf_spec] at hs
       simp only [trV]; rw [hl xs ys (by omega) h]

@@ -38,7 +38,7 @@ open Inox.Semantics
 
 set_option linter.unusedSectionVars false
 
-variable [FunTyping]
+variable [FunTyping] [FunCodes]
 
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 

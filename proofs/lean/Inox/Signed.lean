@@ -19,7 +19,7 @@ open Inox.Semantics
 
 set_option linter.unusedSectionVars false
 
-variable [FunTyping]
+variable [FunTyping] [FunCodes]
 
 /-- A power of two is twice the one before. -/
 theorem pow_half {w : Int} (hw : 0 < w) : (2 : Int) ^ w.toNat = 2 * 2 ^ (w - 1).toNat := by
