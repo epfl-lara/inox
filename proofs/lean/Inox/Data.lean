@@ -3,6 +3,7 @@ import Inox.Mono
 import Inox.Model
 import Inox.Sets
 import Inox.Maps
+import Inox.Countable
 import Cpc.Proofs.TypePreservation.Helpers
 
 /-!
@@ -75,6 +76,7 @@ def trT (D : List Data) : Ty → SmtType
     match findData D s with
     | some d => .Datatype (nm s) d.decl
     | none => .None
+  | .FunctionType _ _ => .Int
   | _ => .None
 
 /-- The sort of the type `A` is infinite, in every model: a map of Logos with keys of a finite
@@ -332,6 +334,14 @@ theorem findCtor_of {D : List Data} (hD : DataOk D) {d : Data} (hd : d ∈ D) {c
 
 /-! ## Values -/
 
+/-- The code of a function value, the integer that it is in a model: an injection of the values
+into the integers (`Inox.Countable.valueCode`), so two closures have the same code when they are
+the same closure. Where the program doesn't compare functions, nothing more is asked of codes. -/
+noncomputable def funCode (v : Value) : Int := Inox.Countable.valueCode v
+
+theorem funCode_inj {a b : Value} (h : funCode a = funCode b) : a = b :=
+  Inox.Countable.valueCode_inj h
+
 /-- The key of an entry. -/
 def entKey : MapEntry → Value
   | .MapEntry k _ => k
@@ -356,6 +366,7 @@ noncomputable def trV (D : List Data) : Value → SmtValue
     match findCtor D c with
     | some (d, i, _) => trVs D (.DtCons (nm d.name) d.decl i) vs
     | none => .NotValue
+  | .ClosureV ps b e => .Numeral (funCode (.ClosureV ps b e))
   | _ => .NotValue
 
 /-- The value `f` applied to the values `vs`, one at a time. -/
@@ -1985,5 +1996,82 @@ theorem hasV_bvmk {D : List Data} {s : Bool} {w : Int} (hw : 0 < w) (z : Int) :
 theorem trV_bvmk {D : List Data} {s : Bool} {w : Int} (hw : 0 < w) (z : Int) :
     trV D (bv s w z) = .Binary w (z % 2 ^ w.toNat) := by
   rw [bv, pow2_eq (Int.le_of_lt hw)]; rfl
+
+/-! ## Function values
+
+A type of functions has the sort of the integers, and a closure is its code (`funCode`). The
+types of the bridge with these are `FragW`: the types of `FragTy`, which the sets, the maps and
+the fields of the datatypes are of, and the types of functions over types of `FragW`. A value of
+a type of functions is a closure that the semantics gives the type (`HasW`), which says that it
+gives values of its result type at arguments of its parameter types. -/
+
+/-- The types of the bridge and the types of functions over them. -/
+inductive FragW (D : List Data) : Ty → Prop where
+  | fo {T : Ty} (h : FragTy D T) : FragW D T
+  | fn {As : List Ty} {B : Ty} (hAs : ∀ A ∈ As, FragW D A) (hB : FragW D B) :
+      FragW D (.FunctionType As B)
+
+/-- The environment without variables, where the types of the bridge are read. -/
+def noEnv : Env := .Env [] []
+
+/-- `v` is a value of type `T`: of a type of `FragTy` (`HasV`), or a closure of a type of
+functions, as the semantics types it. -/
+def HasW (O : Oracle) (P : Program) (D : List Data) : Value → Ty → Prop
+  | v, .FunctionType As B =>
+    (∃ ps b e, v = .ClosureV ps b e) ∧ O.has_type P noEnv v (.FunctionType As B) = true
+  | v, T => HasV D v T
+
+theorem fragTy_not_fn {D : List Data} {As : List Ty} {B : Ty} :
+    ¬ FragTy D (.FunctionType As B) := id
+
+/-- At a type of `FragTy`, the values are those of `HasV`. -/
+theorem hasW_fo {O : Oracle} {P : Program} {D : List Data} {v : Value} {T : Ty}
+    (hT : FragTy D T) : HasW O P D v T ↔ HasV D v T := by
+  cases T <;> first | exact Iff.rfl | exact absurd hT id
+
+theorem hasW_of_hasV {O : Oracle} {P : Program} {D : List Data} {v : Value} {T : Ty}
+    (h : HasV D v T) : HasW O P D v T :=
+  (hasW_fo (hasV_fragTy h)).mpr h
+
+theorem hasW_fn {O : Oracle} {P : Program} {D : List Data} {v : Value} {As : List Ty} {B : Ty}
+    (h : HasW O P D v (.FunctionType As B)) :
+    (∃ ps b e, v = .ClosureV ps b e) ∧ O.has_type P noEnv v (.FunctionType As B) = true := h
+
+theorem trT_fn (D : List Data) (As : List Ty) (B : Ty) : trT D (.FunctionType As B) = .Int := rfl
+
+/-- The sort of a type of `FragW` is well formed. -/
+theorem trT_wf_w {D : List Data} (hD : DataOk D) {T : Ty} (h : FragW D T) :
+    __smtx_type_wf (trT D T) = true := by
+  cases h with
+  | fo h => exact trT_wf hD h
+  | fn _ _ => exact trT_wf (T := .IntegerType) hD trivial
+
+theorem trT_ne_w {D : List Data} (hD : DataOk D) {T : Ty} (h : FragW D T) : trT D T ≠ .None := by
+  cases h with
+  | fo h => exact trT_ne hD h
+  | fn _ _ => simp [trT]
+
+/-- A value of a type of `FragW` is a canonical value of the sort of the type. -/
+theorem agrees_trW {O : Oracle} {P : Program} {D : List Data} (hD : DataOk D) (uc : SmtUSortDom)
+    {v : Value} {T : Ty} (hT : FragW D T) (h : HasW O P D v T) : ValueOk D uc v T := by
+  cases hT with
+  | fo hT => exact agrees_trV hD uc v T ((hasW_fo hT).mp h)
+  | fn _ _ =>
+    obtain ⟨⟨ps, b, e, rfl⟩, _⟩ := hasW_fn h
+    exact ⟨rfl, rfl⟩
+
+theorem typed_trW {O : Oracle} {P : Program} {D : List Data} (hD : DataOk D) (M : SmtModel)
+    (s : native_String) {v : Value} {T : Ty} (hT : FragW D T) (h : HasW O P D v T) :
+    Typed M (s, trT D T) (trV D v) :=
+  ⟨(agrees_trW hD M.usortDom hT h).1, (agrees_trW hD M.usortDom hT h).2⟩
+
+/-- Two closures with the same value of Logos are the same closure. -/
+theorem trV_fn_inj {O : Oracle} {P : Program} {D : List Data} {a b : Value} {As : List Ty}
+    {B : Ty} (ha : HasW O P D a (.FunctionType As B)) (hb : HasW O P D b (.FunctionType As B))
+    (h : trV D a = trV D b) : a = b := by
+  obtain ⟨⟨ps, b1, e1, rfl⟩, _⟩ := hasW_fn ha
+  obtain ⟨⟨ps', b2, e2, rfl⟩, _⟩ := hasW_fn hb
+  simp only [trV, SmtValue.Numeral.injEq] at h
+  exact funCode_inj h
 
 end Inox.Bridge
