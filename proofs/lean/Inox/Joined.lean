@@ -3449,6 +3449,22 @@ def Link.appTy (L : Link) (R : InputRead) (g : Id) : Option Ty :=
   | some (x, _) => L.xTy R x
   | none => (L.ψr.find? (·.2 == g)).bind fun (x, _) => (L.xTy R x).bind resTyOf
 
+/-- The applications that call `g` are of function values of the type of `x`. -/
+def Link.sameApp (L : Link) (R : InputRead) (g x : Id) : Bool :=
+  match L.appTy R g, L.xTy R x with
+  | some A, some B => tyEq 100 A B
+  | _, _ => false
+
+theorem sameApp_appTy {L : Link} {R : InputRead} {g x : Id} {T : Ty}
+    (h : L.sameApp R g x = true) (hx : L.xTy R x = some T) : L.appTy R g = some T := by
+  unfold Link.sameApp at h
+  split at h
+  · next A B hA hB =>
+    rw [hx] at hB
+    cases hB
+    rw [hA, Inox.Lowered.tyEq_eq _ _ _ h]
+  · cases h
+
 /-- The function that the applications of the results of the applications that call `g`
 call: that which `ψr` matches with the first function value that `ψ` matches with `g`. -/
 def Link.resCode (L : Link) (g : Id) : Option Id :=
@@ -8719,7 +8735,7 @@ def Link.appRefs1 (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
       | some (ns, d) =>
         if closedIn 100 [] T' && tyEq 100 T (plainTy T') && pShape p &&
             decide (y ≠ "$code") && decide (y ∉ ns) && decide ("$code" ∉ ns) &&
-            L.ψ.find? (·.2 == g1) == some (x, g1) && L.ψ.lookup x == some g1 &&
+            L.sameApp R g1 x && L.ψ.lookup x == some g1 &&
             (sigsR r).all (fun s => s.name != g1 ||
               s.params.length == Ts.length + 1 && s.params.all (·.2 matches .IntegerType)) then
           some ⟨g1, "$code" :: ns, y, "$code", [], z, p, d.map (·.2), []⟩
@@ -8909,7 +8925,7 @@ def Link.appRefsPi (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
               x ∈ (L.outerInts R T' ("$code" :: param_ids ps)).map (·.1))) &&
             decide (y ≠ "$code") && decide (y ∉ param_ids ps) &&
             decide ("$code" ∉ param_ids ps) && decide (param_ids ps).Nodup &&
-            L.ψ.find? (·.2 == g1) == some (x, g1) && L.ψ.lookup x == some g1 &&
+            L.sameApp R g1 x && L.ψ.lookup x == some g1 &&
             (sigsR r).all (fun s => s.name != g1 ||
               s.params.length == ps.length + 1 && s.params.all (·.2 matches .IntegerType)) then
           some ⟨g1, "$code" :: param_ids ps, y, "$code", [], z, p, d.map (·.2),
@@ -9852,7 +9868,7 @@ theorem raOk_link1 {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {
   have hxT : L.xTy R x = some (.FunctionType (Ts'.map baseTy) .IntegerType) := by
     rw [xTy_fv (fvTy_var hvT), plainTy_refInt]
   have hg0T : L.appTy R g1 = some (.FunctionType (Ts'.map baseTy) .IntegerType) := by
-    simp only [Link.appTy, hf1]; exact hxT
+    exact sameApp_appTy hf1 hxT
   obtain ⟨c, as, rfl⟩ : ∃ c as, vs = c :: as := by
     cases vs with
     | nil => simp at hlen
@@ -10030,7 +10046,7 @@ theorem raOk_linkPi {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
   have hxT : L.xTy R x = some (.FunctionType ((param_types ps0).map baseTy) .IntegerType) := by
     rw [xTy_fv (fvTy_var hvT), plainTy_piInt]
   have hg0T : L.appTy R g1 = some (.FunctionType ((param_types ps0).map baseTy) .IntegerType) := by
-    simp only [Link.appTy, hf1]; exact hxT
+    exact sameApp_appTy hf1 hxT
   obtain ⟨c, as, rfl⟩ : ∃ c as, vs = c :: as := by
     cases vs with
     | nil => simp at hlen

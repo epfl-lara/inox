@@ -1221,21 +1221,25 @@ theorem eval_eq_veq {a : SmtValue} (h : __smtx_typeof_value a ≠ .RegLan) (b : 
     __smtx_model_eval_eq a b = .Boolean (native_veq a b) := by
   cases a <;> first | (simp [__smtx_typeof_value] at h; done) | simp [__smtx_model_eval_eq]
 
+/-- The SMT value of a value of a type is not a regular language. -/
+theorem trV_ne_regLan {D : List Data} (hD : DataOk D) {x : Value} {T : Ty} (hx : HasV D x T) :
+    __smtx_typeof_value (trV D x) ≠ .RegLan := by
+  rw [(agrees_trV hD default x T hx).1]
+  rcases fragTy_cases (hasV_fragTy hx) with
+    rfl | rfl | rfl | ⟨sg, w, _, rfl⟩ | ⟨d, hd, rfl⟩ | ⟨A, _, rfl⟩ | ⟨A, B, _, _, _, rfl⟩
+  · simp [trT]
+  · simp [trT]
+  · simp [trT]
+  · simp [trT]
+  · rw [trT_data hD hd]; simp
+  · simp [trT]
+  · simp [trT]
+
 open Classical in
 /-- The equality of the models on the values of a type is that of their SMT values. -/
 theorem eval_eq_trV {D : List Data} (hD : DataOk D) {x y : Value} {T : Ty} (hx : HasV D x T) :
     __smtx_model_eval_eq (trV D x) (trV D y) = trV D (.BoolV (decide (trV D x = trV D y))) := by
-  have hne : __smtx_typeof_value (trV D x) ≠ .RegLan := by
-    rw [(agrees_trV hD default x T hx).1]
-    rcases fragTy_cases (hasV_fragTy hx) with
-      rfl | rfl | rfl | ⟨sg, w, _, rfl⟩ | ⟨d, hd, rfl⟩ | ⟨A, _, rfl⟩ | ⟨A, B, _, _, _, rfl⟩
-    · simp [trT]
-    · simp [trT]
-    · simp [trT]
-    · simp [trT]
-    · rw [trT_data hD hd]; simp
-    · simp [trT]
-    · simp [trT]
+  have hne := trV_ne_regLan hD hx
   rw [eval_eq_veq hne]
   simp only [native_veq, trV]
 
