@@ -145,8 +145,8 @@ clauses before it), except the unfoldings whose guards imply that `ok` accepts t
 theorem no_good_model_of_unfold_on (sound : LogosSound) (hty : LogosTyping)
     (ok : Equation → List SmtValue → Prop)
     {certificate : Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
-    (hr : termSteps checked tups = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hkeeps : r.keeps = true)
     (hfacts : FactsHoldBy (GoodOn ok r.equations) (GuardedUnfold ok r.equations)
       (extend r.base r.fresh) r.facts) :

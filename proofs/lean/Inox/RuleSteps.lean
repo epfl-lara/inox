@@ -53,8 +53,8 @@ theorems about a proof with trusted steps take, which holds of a proof without a
 def TermSteps.TrustedHold (r : TermSteps) : Prop :=
   ∀ t ∈ r.trusted, ∀ M, model_wf M → __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true
 
-theorem termSteps_parse {checked : Checked} {r : TermSteps} {tups : List SmtEval.native_String}
-    (h : termSteps checked tups = .ok r) :
+theorem termSteps_parse {checked : Checked} {r : TermSteps} {tups : List SmtEval.native_String} {fns : FnHints}
+    (h : termSteps checked tups fns = .ok r) :
     ∃ cmds, parseProof checked.proof = .ok (r.assums, cmds) := by
   unfold termSteps at h
   cases hp : parseProof checked.proof with
@@ -67,7 +67,7 @@ theorem termSteps_parse {checked : Checked} {r : TermSteps} {tups : List SmtEval
     split at h
     · cases h
     · revert h
-      generalize termStepsOf _ _ _ = x
+      generalize termStepsOf _ _ _ _ = x
       intro h
       cases x with
       | error e => simp [Except.map] at h
@@ -431,8 +431,8 @@ constant of each `Enables` step holds only if one of its blockers does (`Step.On
 that the fresh-symbol steps build is one. -/
 theorem no_good_model_of_accept_only (sound : LogosSound) (hty : LogosTyping)
     (Good : SmtModel → Prop) {certificate : Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
-    (hr : termSteps checked tups = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold)
     (hkeep : ∀ st ∈ r.fresh, KeepsConst Good st.const)
     (hfacts : FactsHold (fun M => Good M ∧ ∀ st ∈ r.fresh, st.Only M) (extend r.base r.fresh)
@@ -474,8 +474,8 @@ selects satisfies the assumptions of the query, as Logos reads them, given:
   about the semantics, and of the completeness assumptions. -/
 theorem no_good_model_of_accept (sound : LogosSound) (hty : LogosTyping)
     (Good : SmtModel → Prop) {certificate : Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
-    (hr : termSteps checked tups = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold)
     (hkeep : ∀ st ∈ r.fresh, KeepsConst Good st.const)
     (hfacts : FactsHold Good (extend r.base r.fresh) r.facts) :

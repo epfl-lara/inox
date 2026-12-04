@@ -934,6 +934,19 @@ def Derived.clause (d : Derived) : Term := Extend.mkImp d.blocker d.target
 
 /-! ## The defining equations of the functions -/
 
+/-- The type of a symbol that the hints of a reading name as a function value: a sort of the
+script, or the functions from types to a type. -/
+inductive FnTy where
+  | base (T : SmtType)
+  | fn (as : List FnTy) (b : FnTy)
+
+/-- The function values that a certificate names, a hint of the reading of its terms. -/
+structure FnHints where
+  /-- the constants of the script that are function values, with their types -/
+  vars : List (SmtEval.native_String × FnTy) := []
+  /-- the functions of the script that apply the function values of a type, with the type -/
+  apps : List (SmtEval.native_String × FnTy) := []
+
 /-- The defining equation `(= (f x1 … xn) body)` of a function, as Logos reads it: the term,
 the parameters `x1 … xn` as Logos reads them, and their constants, which the equation holds for
 all the values of. -/
@@ -945,6 +958,8 @@ structure Equation where
   source : Option Term := none
   /-- the datatypes that the certificate has for the tuples (`TermSteps.tuples`) -/
   tuples : List SmtEval.native_String := []
+  /-- the function values that the certificate names (`TermSteps.fns`) -/
+  fns : FnHints := {}
 
 /-- The arguments of a call, if it is one. -/
 def callArgs : Term → Option (List Term)
@@ -1099,6 +1114,9 @@ structure TermSteps where
   /-- the datatypes that the certificate has for the tuples: the sorts that its table of the
   symbols of the solver gives a type of tuples, which the script reads back as tuples -/
   tuples : List SmtEval.native_String := []
+  /-- the function values of the script and the functions that apply them, as the certificate
+  has them in its table of the symbols of the solver -/
+  fns : FnHints := {}
   /-- what the trusted steps of the proof conclude, which it assumes (`Checked.trusted`) -/
   trusted : List Term := []
   /-- the tag of each fact, as `kinds`: that of the template clause it is an instance of -/
@@ -1599,7 +1617,8 @@ out. The fresh-symbol steps are those of the rules, a root step for each constan
 disjunctions of facts (`unconstrained`), and the definitions of the local symbols of the instances
 that can be steps (`addDefinitions`). -/
 def termStepsOf (checked : Checked) (terms : List Term)
-    (tups : List SmtEval.native_String := []) : Except String TermSteps :=
+    (tups : List SmtEval.native_String := []) (fns : FnHints := {}) :
+    Except String TermSteps :=
   let nq := checked.query.length
   let counts := checked.applied.zipIdx.map fun ((k, cs), i) =>
     (if checked.counterexamples.contains i then "Counterexample" else k, cs.length)
@@ -1628,7 +1647,7 @@ def termStepsOf (checked : Checked) (terms : List Term)
       (completeTerms.zip checked.complete).partition fun (t, _) => mentionsNone fresh t
     let base := terms.take nq ++ exprs ++ completeBase.map (·.1)
     let axioms := reflexivities terms fresh (withKinds counts ruleTerms)
-    let eqs := (equations checked ++ axioms).map ({ · with tuples := tups })
+    let eqs := (equations checked ++ axioms).map ({ · with tuples := tups, fns := fns })
     -- the definitions of the symbols that name values over the symbols of the query only, such
     -- as the typing of a set, which is true, or a constructor with an invariant: the clauses
     -- of another instance than theirs may mention them
@@ -1686,7 +1705,7 @@ def termStepsOf (checked : Checked) (terms : List Term)
     .ok { assums := [], base,
           fresh := withSkolems base sks (addDefinitions eqs base fresh defs),
           facts, derived, equations := eqs, tuples := tups,
-          lambdas := (lambdaEquations checked).map ({ · with tuples := tups }),
+          lambdas := (lambdaEquations checked).map ({ · with tuples := tups, fns := fns }),
           instances := instances.1, shared := trues, axioms := axioms.length,
           expressions := exprs.length,
           completeBase := completeBase.length,
@@ -1727,17 +1746,18 @@ def trustedTerms (checked : Checked) : List Term :=
 
 
 /-- Parses the proof and the clauses, and makes the steps of the rules. The datatypes of the names
-`tups` are read back as tuples (`TermSteps.tuples`): the names are a hint, which the reading is
-checked with and that nothing relies on. -/
-def termSteps (checked : Checked) (tups : List SmtEval.native_String := []) :
-    Except String TermSteps :=
+`tups` are read back as tuples (`TermSteps.tuples`), and the constants and the functions of `fns`
+as function values and as their applications (`TermSteps.fns`): both are hints, which the reading
+is checked with and that nothing relies on. -/
+def termSteps (checked : Checked) (tups : List SmtEval.native_String := [])
+    (fns : FnHints := {}) : Except String TermSteps :=
   match parseProof checked.proof with
   | .error e => .error s!"Logos can't read the proof: {e}"
   | .ok (assums, _) =>
     let checked := usableDefinitions checked
     match parseProof (clauseText checked) with
     | .error e => .error s!"Logos can't read the clauses: {e}"
-    | .ok (terms, _) => (termStepsOf checked terms tups).map fun r =>
+    | .ok (terms, _) => (termStepsOf checked terms tups fns).map fun r =>
       -- the source expressions that have assumptions, each with its marked reading
       let marked :=
         if checked.expressions.any hasAssume then
@@ -1752,7 +1772,7 @@ def termSteps (checked : Checked) (tups : List SmtEval.native_String := []) :
       let conds := ((query.flatMap condTerms).filter fun c =>
         !hasMark c && noBinder (__eo_to_smt c) && mentionsNone r.fresh c &&
           !r.base.contains c).eraseDups
-      { r with assums, query, base := r.base ++ conds, trusted := trustedTerms checked }
+      { r with assums, query, base := r.base ++ conds, trusted := trustedTerms checked, fns }
 
 /-- A hash of a term, for the set of the clauses: equal terms have equal hashes, which is all
 `Std.HashSet` needs of it. -/
@@ -2257,5 +2277,21 @@ def TermSteps.remaining (r : TermSteps) : List (String × Sexp) :=
   let inst := Std.HashSet.ofList r.instanceFacts
   ((r.facts.zip r.kinds).filter fun (t, _) =>
     !unfoldB r.equations t && !inst.contains t && !r.verified t).map (·.2)
+
+/-- The steps are read with the hints that they are asked with. -/
+theorem termSteps_fns {checked : Checked} {tups : List SmtEval.native_String} {fns : FnHints}
+    {r : TermSteps} (h : termSteps checked tups fns = .ok r) : r.fns = fns := by
+  unfold termSteps at h
+  split at h
+  · cases h
+  · dsimp only at h
+    split at h
+    · cases h
+    · cases hq : termStepsOf (usableDefinitions checked) ‹_› tups fns with
+      | error e => rw [hq] at h; cases h
+      | ok r0 =>
+        rw [hq] at h
+        simp only [Except.map, Except.ok.injEq] at h
+        rw [← h]
 
 end Inox
