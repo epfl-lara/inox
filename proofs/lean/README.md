@@ -980,7 +980,8 @@ only. It does, and `reachedCheck` decides it:
   of the local symbols of its instance are in place (`guardedEq`);
 - the literal holds only if one of its blockers does (`Step.Only`);
 - under each blocker, with the literals that its definition and those of the
-  constants it mentions make known (`closeK`), and the tester of the one
+  constants it mentions make known, with the only blocker of each activation
+  literal that they make true (`closeK`, `Paths.ones`), and the tester of the one
   constructor of a term that they don't make false where they make those of
   all the others false (`testerUnits`), evaluation goes through the call
   (`Paths.guards`): a base clause reaches it, or the body of a call that is
@@ -1013,7 +1014,22 @@ only. It does, and `reachedCheck` decides it:
   guarded definitions under which evaluation goes through them
   (`refClauses`, with the refinements `Ra` below): the typing of a variable
   of function values, `(=> start tp)`, follows from the definitions of the
-  results of the typings of its applications and from these.
+  results of the typings of its applications and from these. Variables of
+  the same type of function values are applied by the same function of the
+  query, and the typing of each is stated of the applications of the others
+  too, each under the equality of the two variables: the refinement of a
+  variable is a clause at the applications of another under the blocker of
+  the application, which gives that equality (`chainB`).
+  The typing of a variable of function values `(=> start tp)` is checked as
+  Inox defines it, without entailment (`typedFn`): a step defines `tp` under
+  `start`, as a conjunction along the definitions of its constants
+  (`typedChain`) of the typings of the results of the applications, each
+  under the literal of its application. The typing of a result is a constant
+  that a step defines under the blocker `tb` of the application
+  (`typedApp`): it is true where `tb` is false (`Step.Only`), and where `tb`
+  is true it is, with the definitions that `tb` guards and those without a
+  guard in place, syntactically the refinement of that application of
+  `refClauses` under `tb`.
   An implication `(=> g φ)` also follows where `(=> g φ')` does, `φ'` being
   `φ` with the definitions of the guarded steps that `g` guards in place
   (`guardedSubst`).

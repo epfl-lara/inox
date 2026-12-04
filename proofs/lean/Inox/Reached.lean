@@ -121,11 +121,18 @@ structure Paths where
   enab : List (SmtTerm × List SmtTerm)
   K0 : List (SmtTerm × Bool)
 
-/-- The literals that the Boolean `g` makes known, when it is true: those of `g` and of the
-definitions of the constants that they make true (`closeK`), those of the base, and the testers
-that they leave as the only possible ones (`testerUnits`). -/
+/-- The activation literals that have one blocker, with it: they hold only where it does. -/
+def Paths.ones (p : Paths) : List (SmtTerm × SmtTerm) :=
+  p.enab.filterMap fun q => match q.2 with
+    | [b] => some (q.1, b)
+    | _ => none
+
+/-- The literals that the Boolean `g` makes known, when it is true: those of `g`, of the
+definitions of the constants that they make true and of the only blockers of the activation
+literals that they make true (`closeK`, `Paths.ones`), those of the base, and the testers that
+they leave as the only possible ones (`testerUnits`). -/
 def Paths.under (p : Paths) (g : SmtTerm) : List (SmtTerm × Bool) :=
-  let K := closeK p.defs p.defs.length (lits g true) ++ p.K0
+  let K := closeK (p.defs ++ p.ones) (p.defs.length + p.ones.length) (lits g true) ++ p.K0
   K ++ testerUnits K
 
 /-- The activation literal `d` guards the call `c`: it has blockers, and under each, with the
@@ -511,20 +518,21 @@ def domForm (K : List (SmtTerm × Bool)) (c t2 t1 : SmtTerm) (δ : Option SmtTer
     | .or (.not δ') φ => decide (δ' = δ) && decide (__smtx_typeof φ = .Bool) && refForm K c t2 t1 φ
     | _ => false
 
-/-- The term `u` is the constant of the variable `z` of the query `Γ`, or a call of the first
-function of the chain that `reach` accepts, whose first argument is such a term of the rest of the
-chain. -/
-def chainB (reach : SmtTerm → Bool) (D : List Data) (Γ : List (Id × Ty)) (z : Id) :
-    List Id → SmtTerm → Bool
+/-- The term `u` is the constant of the variable `z` of the query `Γ`, or a term that the
+literals `K` make equal to it, or a call of the first function of the chain that `reach` accepts,
+whose first argument is such a term of the rest of the chain. -/
+def chainB (reach : SmtTerm → Bool) (K : List (SmtTerm × Bool)) (D : List Data)
+    (Γ : List (Id × Ty)) (z : Id) : List Id → SmtTerm → Bool
   | [], u => match Γ.lookup z with
-    | some A => decide (u = .UConst (nm z) (trT D A))
+    | some A => decide (u = .UConst (nm z) (trT D A)) ||
+      decide (known K (.eq (.UConst (nm z) (trT D A)) u) = some true)
     | none => false
   | h :: hs, u =>
     (match smtHead u with
       | .UConst f _ => decide (f = nm h)
       | _ => false) && reach u &&
     match smtArgs u with
-    | zc :: _ => chainB reach D Γ z hs zc
+    | zc :: _ => chainB reach K D Γ z hs zc
     | [] => false
 
 /-- `φ` is `(=> g ψ)`, where `ψ` is the refinement of `Ra` of the result of a call `c`, which a
@@ -543,7 +551,7 @@ def Paths.refinedA (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × 
           | _ => false) &&
         decide (us.length = e.xs.length) &&
         (match (e.xs.zip us).lookup e.x with
-          | some u => chainB (reachedBy p.eqs p.base J (p.under g)) D Γ e.z e.hs u
+          | some u => chainB (reachedBy p.eqs p.base J (p.under g)) (p.under g) D Γ e.z e.hs u
           | none => false) &&
         e.os.all (fun o => (Γ.lookup o.2).isSome) &&
         domForm (p.under g) d.1 (trP (e.xs.zip us ++ (e.y, d.2) :: outerTerms D Γ e.os) e.p)
@@ -1111,6 +1119,61 @@ def substNB (σ : List (native_String × SmtType × SmtTerm)) : Nat → SmtTerm 
   | 0, t => noBinder t
   | n + 1, t => noBinder t && substNB σ n (substSmt σ t)
 
+/-- The definitions of the steps of `fresh` without a guard, `(= c u)`, as bindings. -/
+def plainBindings (fresh : List Step) : List (native_String × SmtType × SmtTerm) :=
+  fresh.filterMap fun st => match st with
+    | .define c u => defBinding (Extend.mkEq c u)
+    | _ => none
+
+/-- The Boolean constant `res` is the typing of the result of an application of a variable of
+function values: a step defines it under a guard `tb`, and with the definitions that `tb` guards
+and those without a guard in place, it is a refinement `(=> δ φ)` of `refs` of that application
+under `tb`, which is stated `(=> tb (or (not δ) φ))`, or `(=> tb φ)` where it has no domain. -/
+def typedApp (fresh : List Step) (refs : List SmtTerm) (res : SmtTerm) : Bool :=
+  fresh.any fun st => match st with
+    | .defineGuarded c tb _ =>
+      decide (__eo_to_smt c = res) && decide (__smtx_typeof res = .Bool) &&
+      decide (__smtx_typeof (__eo_to_smt tb) = .Bool) &&
+      (let σ := guardedBindings fresh tb ++ plainBindings fresh
+       substNB σ (σ.length + 1) res &&
+       refs.any fun ψ => match ψ with
+         | .imp g (.or (.not δ) φ) =>
+           decide (g = __eo_to_smt tb) && substNB σ (σ.length + 1) (.imp δ φ) &&
+             decide (substN σ (σ.length + 1) res = substN σ (σ.length + 1) (.imp δ φ))
+         | .imp g φ =>
+           decide (g = __eo_to_smt tb) && substNB σ (σ.length + 1) φ &&
+             decide (substN σ (σ.length + 1) res = substN σ (σ.length + 1) φ)
+         | _ => false)
+    | _ => false
+
+/-- The term is the typing of a variable of function values as Inox defines it: the conjunction,
+along the definitions `defs` of its constants, of the typings of the results of the applications
+of the variable (`typedApp`), each under the literal of its application, down to a constant that
+the literals `K` of the base make true. -/
+def typedChain (fresh : List Step) (defs : List (SmtTerm × SmtTerm)) (K : List (SmtTerm × Bool))
+    (refs : List SmtTerm) : Nat → SmtTerm → Bool
+  | 0, _ => false
+  | n + 1, t => match t with
+    | .and x y => typedChain fresh defs K refs n x && typedChain fresh defs K refs n y
+    | .imp a c => decide (__smtx_typeof a = .Bool) &&
+      (typedApp fresh refs c || typedChain fresh defs K refs n c)
+    | .Boolean true => true
+    | c => decide (known K c = some true) || typedApp fresh refs c ||
+      defs.any fun d => decide (d.1 = c) && typedChain fresh defs K refs n d.2
+
+/-- The fact `t` is the typing `(=> s tp)` of a variable of function values, whose definition
+under `s` is what `typedChain` accepts. -/
+def typedFn (fresh : List Step) (defs : List (SmtTerm × SmtTerm)) (K : List (SmtTerm × Bool))
+    (refs : List SmtTerm) : Term → Bool
+  | .Apply (.Apply (.UOp .imp) s) tp =>
+    decide (__smtx_typeof (__eo_to_smt s) = .Bool) &&
+    decide (__smtx_typeof (__eo_to_smt tp) = .Bool) &&
+    fresh.any fun st => match st with
+      | .defineGuarded c g rhs => c == tp && g == s &&
+        typedChain fresh defs K refs (defs.length + 2) (__eo_to_smt rhs)
+      | _ => false
+  | _ => false
+
 /-- `t` is `(=> g φ)`, and `(=> g φ')` follows from the clauses `C` under the literals `K`, where
 `φ'` is `φ` with the definitions of the steps that `g` guards in place (`guardedBindings`), as
 often as there are such definitions: as the root of the template of a query `(not inst)`, where
@@ -1140,7 +1203,9 @@ def reachedCoveredT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     lamClauses r (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) Ls ++
     (substClauses r covered ++ refClauses r (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) Ra)
   fun t => covered t || (entailedBy [] C r.baseLits (__eo_to_smt t) ||
-    guardedSubst r.fresh C r.baseLits t)
+    (guardedSubst r.fresh C r.baseLits t ||
+      typedFn r.fresh (pathsOf r).defs r.baseLits
+        (refClauses r (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) Ra) t))
 
 /-- `reachedCoveredT` where the variables of the query may not be of their types. -/
 def reachedCoveredX (r : TermSteps) (R : List Refinement) (Rr : List ResultRef) :
@@ -1231,10 +1296,15 @@ structure CoverT where
   C : List SmtTerm
   /-- the literals that the base clauses make known -/
   K : List (SmtTerm × Bool)
+  /-- the definitions of the constants -/
+  defs : List (SmtTerm × SmtTerm)
+  /-- the refinements of the applications of the variables of function values -/
+  refs : List SmtTerm
 
 /-- `reachedCoveredT`, given what it reads from the certificate. -/
 def CoverT.covers (c : CoverT) (t : Term) : Bool :=
-  c.c0.covers t || (entailedBy [] c.C c.K (__eo_to_smt t) || guardedSubst c.c0.r0.fresh c.C c.K t)
+  c.c0.covers t || (entailedBy [] c.C c.K (__eo_to_smt t) ||
+    (guardedSubst c.c0.r0.fresh c.C c.K t || typedFn c.c0.r0.fresh c.defs c.K c.refs t))
 
 /-- What `reachedCoveredT r R Rr typed Ra Ls` reads from the certificate. -/
 def coverT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
@@ -1246,7 +1316,9 @@ def coverT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
       lamClauses r (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) Ls ++
       (substClauses r c0.covers ++
         refClauses r (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) Ra)
-    K := r.baseLits }
+    K := r.baseLits
+    defs := (pathsOf r).defs
+    refs := refClauses r (dataOf r) (sigsR r) (varsOf (sigsR r) r.query) Ra }
 
 theorem reachedCoveredT_eq_cover (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     (typed : Bool) (Ra : List AppRef) (Ls : List Equation) :
@@ -1311,7 +1383,8 @@ theorem mem_bindParams : ∀ {ps : List (native_String × SmtType)} {us : List S
 /-! ## The literals of definitions -/
 
 theorem kSound_closeK {M : SmtModel} {defs : List (SmtTerm × SmtTerm)}
-    (hd : ∀ d ∈ defs, __smtx_model_eval M (.eq d.1 d.2) = SmtValue.Boolean true) :
+    (hd : ∀ d ∈ defs, __smtx_model_eval M d.1 = SmtValue.Boolean true →
+      __smtx_model_eval M d.2 = SmtValue.Boolean true) :
     ∀ (n : Nat) {K : List (SmtTerm × Bool)}, KSound M K → KSound M (closeK defs n K)
   | 0, _, hK => hK
   | n + 1, K, hK => by
@@ -1324,9 +1397,7 @@ theorem kSound_closeK {M : SmtModel} {defs : List (SmtTerm × SmtTerm)}
       obtain ⟨d, ⟨hdm, hd1⟩, hq⟩ := hq
       have h1 := hK p hp
       rw [hp2, ← hd1] at h1
-      have h2 := hd d hdm
-      simp only [__smtx_model_eval, h1] at h2
-      exact lits_sound _ true (Inox.eq_eq_true h2) q hq
+      exact lits_sound _ true (hd d hdm h1) q hq
     · simp at hq
 
 theorem ctorFields_lt : ∀ (d : SmtDatatype) (i : Nat), ctorFields d i ≠ none → i < ctorCount d
@@ -1653,6 +1724,26 @@ structure Ctx (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List S
   known : KSound M p.K0
   eqs : ∀ e ∈ p.eqs, ∃ s ∈ S, EqFor G P D S s e
 
+/-- What a true constant makes true: its definition, or its only blocker. -/
+theorem Ctx.close {Γ : List (Id × Ty)} {env : Env} {p : Paths} {M : SmtModel}
+    (hM : Ctx G O P D S Γ env p M) : ∀ d ∈ p.defs ++ p.ones,
+      __smtx_model_eval M d.1 = SmtValue.Boolean true →
+      __smtx_model_eval M d.2 = SmtValue.Boolean true := by
+  intro d hd h1
+  rcases List.mem_append.mp hd with hd | hd
+  · have h2 := hM.defs d hd
+    simp only [__smtx_model_eval, h1] at h2
+    exact Inox.eq_eq_true h2
+  · obtain ⟨q, hq, hd⟩ := List.mem_filterMap.mp hd
+    split at hd
+    · next b hb =>
+      cases hd
+      obtain ⟨b', hb', ht⟩ := hM.enab q hq (by rw [hb]; simp) h1
+      rw [hb] at hb'
+      cases List.mem_singleton.mp hb'
+      exact ht
+    · cases hd
+
 /-- The guards of `J` imply that their calls give values. -/
 def Inv (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (M : SmtModel)
     (J : List (SmtTerm × SmtTerm)) : Prop :=
@@ -1737,7 +1828,8 @@ theorem inv_guards (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
     obtain ⟨b, hb, hbv⟩ := hM.enab x hx (by intro h0; simp [h0] at hne) hd
     exact called_of_reachedBy hO hty hS hP hE hM hJ
       (kSound_under hty hM.wf
-        (kSound_append (kSound_closeK hM.defs _ (lits_sound b true hbv)) hM.known)) (hall b hb)
+        (kSound_append (kSound_closeK hM.close (p.defs.length + p.ones.length)
+          (lits_sound b true hbv)) hM.known)) (hall b hb)
   · exact hJ q hq hd
 
 theorem inv_calls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G D S P)
@@ -1933,7 +2025,7 @@ theorem lamEq0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : P
       cases b <;> rfl
     rw [hbg]
     have hK := kSound_under hty hM.wf
-      (kSound_append (kSound_closeK hM.defs p.defs.length (lits_sound g true hbg)) hM.known)
+      (kSound_append (kSound_closeK hM.close (p.defs.length + p.ones.length) (lits_sound g true hbg)) hM.known)
     obtain ⟨s', hs'S, us, vs, hl, hus, hvs, n, v, hcall⟩ :=
       called_of_reachedBy hO hty hS hP hE hM hJ hK hreach
     subst hl
@@ -2313,7 +2405,7 @@ theorem bodyInst_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP :
       rw [hbg, hb]
       cases b <;> rfl
     · have hK := kSound_under hty hM.wf (kSound_append
-        (kSound_closeK hM.defs p.defs.length (lits_sound g true hbg)) hM.known)
+        (kSound_closeK hM.close (p.defs.length + p.ones.length) (lits_sound g true hbg)) hM.known)
       have hpar := hJ q hq (hK _ (known_mem hk))
       have hψv : __smtx_model_eval M ψ = SmtValue.Boolean true := by
         rcases Bool.or_eq_true_iff.mp ha with ha | ha
@@ -2347,7 +2439,7 @@ theorem assumed_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
       rw [hbg, hb]
       cases b <;> rfl
     · have hK := kSound_under hty hM.wf (kSound_append
-        (kSound_closeK hM.defs p.defs.length (lits_sound g true hbg)) hM.known)
+        (kSound_closeK hM.close (p.defs.length + p.ones.length) (lits_sound g true hbg)) hM.known)
       rw [assumesBody_sound hO hty hS hP hE hM.wf hM.calls hK
         (hJ q hq (hK _ (known_mem hk))) ha]
       exact eval_imp_true hty hM.wf hg
@@ -2533,7 +2625,7 @@ theorem refined_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
       rw [hbg, hb]
       cases b <;> rfl
     · have hK := kSound_under hty hM.wf (kSound_append
-        (kSound_closeK hM.defs p.defs.length (lits_sound g true hbg)) hM.known)
+        (kSound_closeK hM.close (p.defs.length + p.ones.length) (lits_sound g true hbg)) hM.known)
       obtain ⟨s, hs, us, vs, hc, hus, hvs, n, v, hv⟩ :=
         called_of_reachedBy hO hty hS hP hEnv hM hJ hK hreach
       rw [hc, smtHead_spine] at hhead
@@ -2627,7 +2719,7 @@ theorem chain_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     {M : SmtModel} (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O P D S M J) {K : List (SmtTerm × Bool)} (hK : KSound M K) {z : Id} {w0 : Value}
     (hw0 : lookup_var (env_vars env) z = .Ok w0) :
-    ∀ (hs : List Id) (u : SmtTerm), chainB (reachedBy p.eqs p.base J K) D Γ z hs u = true →
+    ∀ (hs : List Id) (u : SmtTerm), chainB (reachedBy p.eqs p.base J K) K D Γ z hs u = true →
       ∃ w, __smtx_model_eval M u = trV D w ∧ ChainV G O P D S env z hs w
   | [], u, h => by
     unfold chainB at h
@@ -2635,8 +2727,16 @@ theorem chain_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     | none => rw [hA] at h; simp at h
     | some A =>
       rw [hA] at h
-      have hu : u = .UConst (nm z) (trT D A) := of_decide_eq_true h
-      exact ⟨w0, hu ▸ hM.vars z A hA w0 hw0, w0, hw0, rfl⟩
+      have hz := hM.vars z A hA w0 hw0
+      simp only [Bool.or_eq_true, decide_eq_true_eq] at h
+      rcases h with hu | hu
+      · exact ⟨w0, hu ▸ hz, w0, hw0, rfl⟩
+      · have he := hK _ (known_mem hu)
+        change __smtx_model_eval_eq (__smtx_model_eval M (.UConst (nm z) (trT D A)))
+          (__smtx_model_eval M u) = _ at he
+        rw [hz, eval_eq_veq (trV_ne_regLan hS.data (hEnv z A hA w0 hw0))] at he
+        simp only [native_veq, SmtValue.Boolean.injEq, decide_eq_true_eq] at he
+        exact ⟨w0, he.symm, w0, hw0, rfl⟩
   | h' :: hs, u, h => by
     unfold chainB at h
     simp only [Bool.and_eq_true] at h
@@ -2685,7 +2785,7 @@ theorem refinedA_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       rw [hbg, hb]
       cases b <;> rfl
     · have hK := kSound_under hty hM.wf (kSound_append
-        (kSound_closeK hM.defs p.defs.length (lits_sound g true hbg)) hM.known)
+        (kSound_closeK hM.close (p.defs.length + p.ones.length) (lits_sound g true hbg)) hM.known)
       obtain ⟨s, hs, us, vs, hc, hus, hvs, n, v, hv⟩ :=
         called_of_reachedBy hO hty hS hP hEnv hM hJ hK hreach
       rw [hc, smtHead_spine] at hhead
@@ -3007,7 +3107,7 @@ theorem assumedQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
       rw [hbg, hb]
       cases b <;> rfl
     · have hK := kSound_under hty hM.wf (kSound_append
-        (kSound_closeK hM.defs p.defs.length (lits_sound g true hbg)) hM.known)
+        (kSound_closeK hM.close (p.defs.length + p.ones.length) (lits_sound g true hbg)) hM.known)
       obtain ⟨⟨q', hqt⟩, n, v, hn⟩ := hqs q hq
       have hct := call_ty' hO hty hS hP n
       have hQ := q_assumes hO hty hS hP.2 hct hqt env v hEnv hn M hM.wf (hM.calls n) hM.vars _ hK
@@ -3049,7 +3149,7 @@ theorem instQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP 
       rw [hbg, hb]
       cases b <;> rfl
     · have hK := kSound_under hty hM.wf (kSound_append
-        (kSound_closeK hM.defs p.defs.length (lits_sound _ true hbg)) hM.known)
+        (kSound_closeK hM.close (p.defs.length + p.ones.length) (lits_sound _ true hbg)) hM.known)
       obtain ⟨⟨q', hqt⟩, n, v, hn⟩ := hqs q hq
       have hct := call_ty' hO hty hS hP n
       have hQ := q_assumes hO hty hS hP.2 hct hqt env v hEnv hn M hM.wf (hM.calls n) hM.vars _ hK
@@ -3986,6 +4086,154 @@ theorem guardedSubst_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel}
       exact he
   · cases h
 
+/-- The typing of the result of an application that `typedApp` accepts holds where the clauses
+of the steps and the refinements `refs` do, and the constants of the steps hold only as their
+steps say. -/
+theorem typedApp_sound (hty : LogosTyping) {fresh : List Step} {M : SmtModel}
+    (hwf : model_wf M)
+    (hcl : ∀ st ∈ fresh, ∀ t ∈ st.clauses,
+      __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true)
+    (hO : ∀ st ∈ fresh, st.Only M) {refs : List SmtTerm}
+    (hR : ∀ c ∈ refs, __smtx_model_eval M c = SmtValue.Boolean true) {res : SmtTerm}
+    (h : typedApp fresh refs res = true) :
+    __smtx_model_eval M res = SmtValue.Boolean true := by
+  obtain ⟨st, hst, h⟩ := List.any_eq_true.mp h
+  cases st <;> simp only [reduceCtorEq] at h
+  rename_i c tb u
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨hc, hres⟩, htb⟩, hnb, hψ⟩ := h
+  obtain ⟨bg, hbg⟩ := eval_bool hty hwf htb
+  cases bg
+  · rw [← hc]
+    exact hO _ hst (by rw [hc]; exact hres) hbg
+  · have hσ : ∀ e ∈ guardedBindings fresh tb ++ plainBindings fresh,
+        (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
+        M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2 := by
+      intro e he'
+      rcases List.mem_append.mp he' with he' | he'
+      · obtain ⟨st, hst', hb⟩ := List.mem_filterMap.mp he'
+        cases st <;> simp only [reduceCtorEq] at hb
+        rename_i c' g' u'
+        split at hb
+        · next hgg =>
+          have hgg : g' = tb := beq_iff_eq.mp hgg
+          subst hgg
+          have hcl' := hcl _ hst' (Extend.mkImp g' (Extend.mkEq c' u'))
+            (List.mem_singleton.mpr rfl)
+          rw [eo_to_smt_mkImp] at hcl'
+          simp only [__smtx_model_eval, hbg] at hcl'
+          rcases imp_true hcl' with h' | h'
+          · cases h'
+          · exact defBinding_sound hty hwf hb (by rw [eo_to_smt_mkEq]; exact h')
+        · cases hb
+      · obtain ⟨st, hst', hb⟩ := List.mem_filterMap.mp he'
+        cases st <;> simp only [reduceCtorEq] at hb
+        rename_i c' u'
+        exact defBinding_sound hty hwf hb
+          (hcl _ hst' (Extend.mkEq c' u') (List.mem_singleton.mpr rfl))
+    rw [← eval_substN hσ _ _ hnb]
+    obtain ⟨ψ, hψm, hψ⟩ := List.any_eq_true.mp hψ
+    have hψt := hR ψ hψm
+    split at hψ
+    · next g δ φ =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hψ
+      obtain ⟨⟨hg, hnb'⟩, he⟩ := hψ
+      rw [he, eval_substN hσ _ _ hnb']
+      subst hg
+      simp only [__smtx_model_eval, hbg] at hψt
+      rcases imp_true hψt with h' | h'
+      · cases h'
+      · simpa only [__smtx_model_eval, __smtx_model_eval_imp] using h'
+    · next g φ _ =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hψ
+      obtain ⟨⟨hg, hnb'⟩, he⟩ := hψ
+      rw [he, eval_substN hσ _ _ hnb']
+      subst hg
+      simp only [__smtx_model_eval, hbg] at hψt
+      rcases imp_true hψt with h' | h'
+      · cases h'
+      · exact h'
+    · cases hψ
+
+/-- What `typedChain` accepts holds where the clauses of the steps, the definitions `defs`, the
+literals `K` and the refinements `refs` do. -/
+theorem typedChain_sound (hty : LogosTyping) {fresh : List Step} {M : SmtModel}
+    (hwf : model_wf M)
+    (hcl : ∀ st ∈ fresh, ∀ t ∈ st.clauses,
+      __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true)
+    (hO : ∀ st ∈ fresh, st.Only M) {defs : List (SmtTerm × SmtTerm)}
+    (hD : ∀ d ∈ defs, __smtx_model_eval M (.eq d.1 d.2) = SmtValue.Boolean true)
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) {refs : List SmtTerm}
+    (hR : ∀ c ∈ refs, __smtx_model_eval M c = SmtValue.Boolean true) :
+    ∀ (n : Nat) (t : SmtTerm), typedChain fresh defs K refs n t = true →
+      __smtx_model_eval M t = SmtValue.Boolean true
+  | 0, _, h => by simp [typedChain] at h
+  | n + 1, t, h => by
+    have ih := typedChain_sound hty hwf hcl hO hD hK hR n
+    unfold typedChain at h
+    split at h
+    · next x y =>
+      simp only [Bool.and_eq_true] at h
+      simp only [__smtx_model_eval, ih x h.1, ih y h.2]
+      rfl
+    · next a c =>
+      simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
+      obtain ⟨ba, hba⟩ := eval_bool hty hwf h.1
+      have hc : __smtx_model_eval M c = SmtValue.Boolean true := by
+        rcases h.2 with h' | h'
+        · exact typedApp_sound hty hwf hcl hO hR h'
+        · exact ih c h'
+      simp only [__smtx_model_eval, hba, hc]
+      cases ba <;> rfl
+    · simp [__smtx_model_eval]
+    · next c _ _ _ =>
+      simp only [Bool.or_eq_true, decide_eq_true_eq, List.any_eq_true, Bool.and_eq_true] at h
+      rcases h with (h | h) | ⟨d, hd, hdc, h⟩
+      · exact hK _ (known_mem h)
+      · exact typedApp_sound hty hwf hcl hO hR h
+      · subst hdc
+        exact Inox.eval_eq_bool (hD d hd) (ih _ h)
+
+/-- The typing of a variable of function values that `typedFn` accepts holds. -/
+theorem typedFn_sound (hty : LogosTyping) {fresh : List Step} {M : SmtModel}
+    (hwf : model_wf M)
+    (hcl : ∀ st ∈ fresh, ∀ t ∈ st.clauses,
+      __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true)
+    (hO : ∀ st ∈ fresh, st.Only M) {defs : List (SmtTerm × SmtTerm)}
+    (hD : ∀ d ∈ defs, __smtx_model_eval M (.eq d.1 d.2) = SmtValue.Boolean true)
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) {refs : List SmtTerm}
+    (hR : ∀ c ∈ refs, __smtx_model_eval M c = SmtValue.Boolean true) {t : Term}
+    (h : typedFn fresh defs K refs t = true) :
+    __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
+  unfold typedFn at h
+  split at h
+  · next s tp =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at h
+    obtain ⟨⟨hs, htp⟩, st, hst, h⟩ := h
+    cases st <;> simp only [reduceCtorEq] at h
+    rename_i c g rhs
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨hc, hg⟩, hch⟩ := h
+    subst hc hg
+    obtain ⟨bs, hbs⟩ := eval_bool hty hwf hs
+    obtain ⟨bt, hbt⟩ := eval_bool hty hwf htp
+    show __smtx_model_eval M (__eo_to_smt (mkImp g c)) = _
+    rw [eo_to_smt_mkImp]
+    cases bs
+    · simp only [__smtx_model_eval, hbs, hbt]
+      cases bt <;> rfl
+    · have hcl' := hcl _ hst (Extend.mkImp g (Extend.mkEq c rhs)) (List.mem_singleton.mpr rfl)
+      rw [eo_to_smt_mkImp, eo_to_smt_mkEq] at hcl'
+      simp only [__smtx_model_eval, hbs] at hcl'
+      rcases imp_true hcl' with h' | h'
+      · cases h'
+      · have hr := typedChain_sound hty hwf hcl hO hD hK hR _ _ hch
+        have hc := Inox.eval_eq_bool (x := __eo_to_smt c) (y := __eo_to_smt rhs)
+          (by simpa only [__smtx_model_eval] using h') hr
+        simp only [__smtx_model_eval, hbs, hc]
+        rfl
+  · cases h
+
 /-- A fact that `reachedCovered` accepts holds in the models that the check is about. -/
 theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G D S P) {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
@@ -4084,9 +4332,15 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
             cases ba <;> rfl
         · cases hc
     have hK := kSound_baseLits hty hsat.1 fun t ht => hsat.2 t (hsub ht)
-    rcases h with h | h
+    rcases h with h | h | h
     · exact entailedBy_sound hty (eqs := []) (fun e he => by cases he) hsat.1 hC hK h
     · exact guardedSubst_sound hty hsub hsat hC hK h
+    · subst hDr hSr hΓr
+      have hM := ctx_of hty hG.1 hG.2 hsub hsat hbase
+        (fun e he => ⟨sigOf e, (hE e he).1, bodyOf e, (hE e he).2⟩)
+      exact typedFn_sound hty hsat.1
+        (fun st hst t ht => hsat.2 _ (hsub (clause_mem_extend hst ht))) hG.2 hM.defs hK
+        (fun c hc => hC c (List.mem_append_right _ (List.mem_append_right _ hc))) h
 
 end Steps
 
