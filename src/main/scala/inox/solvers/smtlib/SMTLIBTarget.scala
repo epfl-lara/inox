@@ -105,7 +105,7 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
 
   // Lazy, as the targets emit commands as they are created
   private lazy val smtCache: Option[SMTCache#Session] =
-    SMTCache.forContext(context).flatMap(cache => smtCacheIdentity.map(cache.session))
+    SMTCache.forContext(context).flatMap(cache => smtCacheIdentity.map(cache.session(_, context)))
 
   // The commands that change the state of the solver and the checks that the cache answered, which
   // were not sent to the process yet, with the answers of the checks: while the cache answers the
@@ -127,7 +127,7 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
 
       case kind =>
         val key = session.key
-        val res = session.cache.lookup(key).flatMap(answer => parseAnswer(cmd, answer).map(answer -> _)) match {
+        val res = session.lookup(key).flatMap(answer => parseAnswer(cmd, answer).map(answer -> _)) match {
           case Some((text, answer)) =>
             if (kind == SMTCache.Kind.Check) heldBack += ((cmd, rawOut, Some(text)))
             else if (aboutCheck(cmd)) answeredAboutCheck = true
@@ -140,8 +140,10 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
             if (answeredAboutCheck && aboutCheck(cmd)) throw new InternalSolverError(targetName,
               s"the SMT-LIB cache answered the queries about the last check, but not $command...")
             catchUp()
+            val start = System.nanoTime()
             val res = send(cmd, rawOut)
-            if (!aborted) cacheable(kind, cmd, res).foreach(session.cache.store(key, _))
+            val nanos = System.nanoTime() - start
+            if (!aborted) cacheable(kind, cmd, res).foreach(session.cache.store(key, _, nanos))
             res
         }
         if (kind == SMTCache.Kind.Check) answeredAboutCheck = false
@@ -168,12 +170,15 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
   private def catchUp(): Unit = {
     val commands = heldBack.toList
     heldBack.clear()
+    val start = System.nanoTime()
     for ((cmd, rawOut, expected) <- commands) {
       val res = send(cmd, rawOut)
       for (answer <- expected; text = SMTPrinter.toString(res).trim if text != answer && !aborted)
         throw new InternalSolverError(targetName,
           s"the solver answered $text to a check that the SMT-LIB cache answered with $answer")
     }
+    // the time spent on what the cache answered, which a run without it spends once
+    if (behind) smtCache.foreach(_.replayed(System.nanoTime() - start))
     // The counts of the process differ from those of the run that the cache answered from (they
     // count from when the process started, and solving again may spend more or less): they go on
     // from the last ones that the cache gave, so that their differences are what the process spends.

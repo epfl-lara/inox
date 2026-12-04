@@ -154,6 +154,11 @@ if [ -n "$usage_out" ] && [ "$mode" = merged ] && [ -n "$base_run" ] && [ -f "$w
     "${history[@]}" > "$usage_out"
   python3 scripts/resource_usage.py covered "$work/head/all.usage" "$work/main-$base_run/all.usage" > "$work/covered.txt"
 fi
+# With the SMT-LIB cache on, the durations are those that the tests would have
+# taken without it (see scripts/test_timings.py collect).
+if grep -qs '"measured"' "$work/head"/*.timings; then
+  note="${note:+$note }_Durations count the time that the SMT-LIB cache saved, as if the solvers had solved every query ($title)._"
+fi
 echo "$note" > "$work/note.md"
 python3 scripts/test_timings.py section "$groups" "$work/note.md" "$work/covered.txt" > "$out"
 echo "$pr $pr_head"

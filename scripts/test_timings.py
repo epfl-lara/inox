@@ -5,6 +5,14 @@ usage:
   test_timings.py collect <out.json> <dir>...
       Reads the JUnit XML reports (TEST-*.xml) under each directory and writes
       the duration and outcome of every test case.
+      With the SMT-LIB cache on, the tests also write what the cache did for
+      each test (see inox.TestSuite), with the time that the solvers took to
+      give the answers that the cache gave, when it stored them. A test's
+      duration is then what it would have taken without the cache: the time
+      it took, plus the time that the cache saved it, minus the time that its
+      solvers spent solving again what the cache answered. Builds whose tests
+      hit the cache for some queries and missed it for others can then be
+      compared query by query; the time that it took is kept as `measured`.
   test_timings.py merge <out.json> <in.json>...
       Merges collected timings, for builds that ran their tests in several jobs.
   test_timings.py section <groups.tsv> [<note.md> [<covered.txt>]]
@@ -129,7 +137,35 @@ def collect(out, dirs):
             except ValueError:
                 time = 0.0
             tests[k] = {"time": time, "status": status}
+    for key, (hits, misses, saved, replayed) in smt_cache_stats(dirs).items():
+        if key in tests:
+            t = tests[key]
+            t.update(hits=hits, misses=misses, measured=t["time"])
+            t["time"] = max(0.0, t["time"] + (saved - replayed) / 1e9)
     json.dump({"tests": tests}, open(out, "w"), indent=0, sort_keys=True)
+
+
+def smt_cache_stats(dirs):
+    """What the SMT-LIB cache did for each test: its hits and misses, the
+    nanoseconds that it saved and those spent solving again what it answered,
+    from the files that the tests write to `target/smt-cache-tests` when the
+    cache is on."""
+    stats = {}
+    for d in dirs:
+        for root, dirnames, files in os.walk(d):
+            dirnames.sort()
+            if os.path.basename(root) != "smt-cache-tests":
+                continue
+            for f in sorted(files):
+                if not f.endswith(".tsv"):
+                    continue
+                for line in open(os.path.join(root, f), errors="replace"):
+                    fields = line.rstrip("\n").split("\t")
+                    if len(fields) == 6 and all(x.isdigit() for x in fields[2:]):
+                        key = test_key(fields[0], fields[1])
+                        old = stats.get(key, (0, 0, 0, 0))
+                        stats[key] = tuple(a + int(b) for a, b in zip(old, fields[2:]))
+    return stats
 
 
 def merge(out, ins):
