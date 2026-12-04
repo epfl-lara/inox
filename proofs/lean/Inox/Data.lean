@@ -585,6 +585,20 @@ theorem sizeOf_entries {es : List MapEntry} {e : MapEntry} (he : e ∈ es) :
   cases e with
   | MapEntry a b => simp only [entKey, entVal, MapEntry.MapEntry.sizeOf_spec] at this ⊢; omega
 
+/-- The typing of function values, which the bridge takes as given: `FunTyping.ok v As B` says
+that the function value `v` is of the type of functions from `As` to `B`. The semantics types a
+function value by what its applications return, which the oracle answers, so the bridge doesn't
+define it: the theorems that are about an oracle take the oracle's typing for it. -/
+class FunTyping where
+  ok : Value → List Ty → Ty → Prop
+
+/-- Without a typing of function values, each one is of each type of functions. -/
+instance (priority := low) FunTyping.any : FunTyping := ⟨fun _ _ _ => True⟩
+
+set_option linter.unusedSectionVars false
+
+variable [FunTyping]
+
 mutual
 /-- `v` is a value of type `T`, a type of the bridge. -/
 def HasV (D : List Data) : Value → Ty → Prop
@@ -599,7 +613,8 @@ def HasV (D : List Data) : Value → Ty → Prop
   | .MapV A' B' es d, .MapType A B =>
     A' = A ∧ B' = B ∧ FragTy D A ∧ FragTy D B ∧ (KeyInf D A ∧ EqTy D A ∧ EqTy D B) ∧
       HasV D d B ∧ HasEs D es A B
-  | .ClosureV _ _ _, .FunctionType As B => FragTys D As ∧ FragTy D B
+  | .ClosureV ps b e, .FunctionType As B =>
+    (FragTys D As ∧ FragTy D B) ∧ FunTyping.ok (.ClosureV ps b e) As B
   | .TupleV vs, .TupleType Ts => FragTy D (.TupleType Ts) ∧ HasVs D vs Ts
   | _, _ => False
 
@@ -779,7 +794,8 @@ theorem hasV_fragTy {D : List Data} {v : Value} {T : Ty} (h : HasV D v T) : Frag
     exact ⟨h.2.2.1, h.2.2.2.1, h.2.2.2.2.1⟩
   case FunctionType As B =>
     cases v <;> try no_hasV h
-    simpa only [HasV, FragTy] using h
+    simp only [HasV] at h
+    simpa only [FragTy] using h.1
   case TupleType Ts =>
     cases v <;> try no_hasV h
     simp only [HasV] at h
@@ -896,7 +912,12 @@ theorem trV_equiv_k (D : List Data) : ∀ (k : Nat) (v w : Value), sizeOf v < k 
     refine eqv_elim (motive := fun v w => sizeOf v < k + 1 → trV D v = trV D w) v w h
       ?_ ?_ ?_ ?_ ?_ ?_ ?_
     · intro v _ _; rfl
-    · intro vs ws _ _; simp only [trV]
+    · intro vs ws h hs
+      simp only [Value.TupleV.sizeOf_spec] at hs
+      simp only [trV]; rw [hl vs ws (by omega) h]
+      split
+      · exact hf vs ws (by omega) h _
+      · rfl
     · intro ps b tys vars qs c vars2 pairs h1 h2 _
       simp only [trV]
       rw [funCode_eq_iff.2 (.step (ev_closure h1 h2))]
