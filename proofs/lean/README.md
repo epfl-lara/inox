@@ -1015,7 +1015,15 @@ only. It does, and `reachedCheck` decides it:
   proof that it is the same function (`@[csimp]`). A guarded definition of a
   Boolean is true where its guard is false (`Step.Only`), which the facts may
   use too (`guardedTrue`), which is the constant itself where its value is
-  `true`, and so may the disjunction of the testers of the
+  `true`, and so is the target of an `Enables` rule false where its blockers
+  are, `(=> c (or b ...))`. The rules of a function that calls itself through
+  a quantifier or a matcher can make a target enable one of its own blockers:
+  `(=> bs m)` where `bs` is defined from a literal that `m` enables. No order
+  of the steps then has each blocker before its target, so the target is
+  introduced with its other blockers and the clause of that blocker is a
+  fact (`ruleSteps`), which follows from the clauses above where each target
+  on the way back holds only if one of its blockers does. And so may the
+  disjunction of the testers of the
   constructors of a term of a datatype that a tester is applied to
   (`exhaustClauses`), and so may the clauses of the instances that are
   clauses of the steps or facts accepted otherwise, with the definitions of
@@ -1046,7 +1054,12 @@ only. It does, and `reachedCheck` decides it:
   The counterexample `(=> g (= c u))` of a quantifier
   that the query negates defines its symbol `c`, a fresh-symbol step, and the
   source expressions have `u` in its place (`cxDefs`), so that the constants of
-  its variables are variables of the query; `u` has the definitions of the
+  its variables are variables of the query. A clause of a counterexample
+  instance is such a step only where it defines a constant that no rule and
+  no earlier clause of the instance defines: the equation of a path that is
+  stated with its literal on the right, `(= (and b c) p)`, or of a path that
+  is its blocker, `(= start b)`, and the second case of a definition by
+  cases, are facts, as they are in the other instances (`ruleSteps`). `u` has the definitions of the
   other local symbols of the counterexamples under the same guard in place
   (`closeAll`), such as that of the variable of the refinement of a parameter,
   in `(=> (> lt 0) (> x 0))` where `lt` is `x`, so that the root of the query,
