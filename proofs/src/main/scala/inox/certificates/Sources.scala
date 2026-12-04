@@ -347,8 +347,9 @@ object Sources {
     }
     // the symbols that only the meanings of the source's terms have, such as the value of a
     // component of a typed value, are the template's to define
-    val fixed: Set[Atom] = params.collect { case a: Atom => a }.toSet ++ atoms(expr) ++ symbolMeanings.keySet ++
-      call.toSet.flatMap(atoms)
+    // blockers and failure literals have meanings too, which their clauses define and must agree with
+    val fixed: Set[Atom] = params.collect { case a: Atom => a }.toSet ++ atoms(expr) ++ call.toSet.flatMap(atoms)
+    val meant: Set[Atom] = fixed ++ symbolMeanings.keySet
 
     // blockers: `(= b (and p c))` or `(= (and p c) b)`
     val blockers = scala.collection.mutable.LinkedHashMap[Atom, (Atom, SExpr)]()
@@ -406,7 +407,7 @@ object Sources {
 
     // the symbols that the clauses define with one equation: `(=> b (= v t))`
     def definable(e: SExpr): Boolean = e match {
-      case a: Atom => !fixed(a) && !isDefined(a) && a != start && a != True && a != False
+      case a: Atom => !meant(a) && !isDefined(a) && a != start && a != True && a != False
       case _ => false
     }
     val definitions = scala.collection.mutable.LinkedHashMap[Atom, List[(Atom, SExpr)]]()
@@ -426,19 +427,22 @@ object Sources {
     val opaque = scala.collection.mutable.Set[Atom]()
     // that of a blocker is the conditions of its paths, those of the template's start aside
     val expanding = scala.collection.mutable.Set[Atom]()
-    def meaning(v: Atom): Option[SExpr] = if (symbolMeanings.contains(v)) {
-        if (expanding(v)) untraced(s"the meaning of $v is given from itself")
-        expanding += v
-        try Some(expand(symbolMeanings(v))) finally expanding -= v
-      }
-      else if (isDefined(v)) Some(meanings.getOrElseUpdate(v, {
+    def meaning(v: Atom): Option[SExpr] = if (isDefined(v)) Some(meanings.getOrElseUpdate(v, {
         def condition(b: Atom): SExpr = if (b == start) True else expand(b)
-        (blockers.get(v), merges.get(v)) match {
+        val defined = (blockers.get(v), merges.get(v)) match {
           case (Some((p, c)), _) => app("and", condition(p), expand(c))
           case (_, Some(bs)) => SList(Atom("or") :: bs.map(condition))
           case _ => True
         }
+        // the meaning that the source gives a blocker is the one that its clause defines
+        if (symbolMeanings.contains(v)) {
+          val m = givenMeaning(v)
+          if (simplify(normal(m), Set.empty) != simplify(normal(defined), Set.empty))
+            untraced(s"the meaning $m of the blocker $v is not its definition $defined")
+        }
+        defined
       }))
+      else if (symbolMeanings.contains(v)) Some(givenMeaning(v))
       else if (!definitions.contains(v) || opaque(v)) None else meanings.get(v).orElse {
       if (pending(v)) throw new Cyclic(v)
       pending += v
@@ -447,6 +451,17 @@ object Sources {
       // union with it, has no meaning, and the clauses that define it must hold as they are
       catch { case c: Cyclic if c.v == v => opaque += v; None }
       finally pending -= v
+    }
+    // a given meaning holds where the template's start blocker does, as every clause does
+    def started(e: SExpr): SExpr = e match {
+      case `start` => True
+      case SList(items) => SList(items.map(started))
+      case a => a
+    }
+    def givenMeaning(v: Atom): SExpr = {
+      if (expanding(v)) untraced(s"the meaning of $v is given from itself")
+      expanding += v
+      try expand(started(symbolMeanings(v))) finally expanding -= v
     }
     def definedMeaning(v: Atom): SExpr = definitions(v) match {
       case List((_, t)) => expand(t)
