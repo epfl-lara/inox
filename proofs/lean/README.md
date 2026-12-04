@@ -1002,7 +1002,17 @@ only. It does, and `reachedCheck` decides it:
   known make the fact true or a clause false. The clauses make literals known
   until a round makes none known that it didn't, an equality among the
   conjuncts of a clause gives one side the value of the other, and `(=> true
-  q)` makes known what `q` does. A guarded definition of a
+  q)` makes known what `q` does. The entailment is that check
+  (`entailedPlain`), with one tried first whose splits start from the literals
+  that the clauses make known without a split and keep the clauses that those
+  leave open (`entailedQuick`): it is sound too, and since `entailedBy` is
+  either, it accepts each fact that the check alone accepts
+  (`entailedBy_of_plain`). What the entailment computes from the clauses alone
+  is computed once for the facts of a certificate (`EntailCache`,
+  `entailCache_entailedBy`), and the literals are looked up in a hash table
+  (`redM`, `propagateFast`, `closeUnderFast`, `unitLitsFast`): these are
+  compiled in place of the functions that the proofs are about, each by a
+  proof that it is the same function (`@[csimp]`). A guarded definition of a
   Boolean is true where its guard is false (`Step.Only`), which the facts may
   use too (`guardedTrue`), which is the constant itself where its value is
   `true`, and so may the disjunction of the testers of the

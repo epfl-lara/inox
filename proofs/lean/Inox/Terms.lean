@@ -1852,6 +1852,109 @@ def unitLits (K : List (SmtTerm × Bool)) : List (SmtTerm × Bool) :=
         (if red K y = .Boolean false then lits (red K x) true ++ lits x true else [])
     | _ => []
 
+/-! ## The reduction, with the literals in a table
+
+`red K` looks each subterm up in the list `K`. `redM` looks it up in a hash table of `K`
+instead, and the functions that reduce many terms under the same literals are compiled with it
+(`unitLits` here, `propagate` and `closeUnder` in `Inox/Entailed.lean`), building the table once
+for each set of literals. -/
+
+/-- A hash of a term, for the table of the literals: equal terms have equal hashes, which is all
+`Std.HashMap` needs of it. -/
+def smtHash : SmtTerm → UInt64
+  | .Boolean b => mixHash 1 (hash b)
+  | .Numeral n => mixHash 2 (hash n)
+  | .String s => mixHash 3 (hash s)
+  | .Apply f a => mixHash (mixHash 4 (smtHash f)) (smtHash a)
+  | .UConst s _ => mixHash 5 (hash s)
+  | .Var s _ => mixHash 6 (hash s)
+  | .DtCons s _ i => mixHash (mixHash 7 (hash s)) (hash i)
+  | .DtSel s _ i j => mixHash (mixHash (mixHash 8 (hash s)) (hash i)) (hash j)
+  | .DtTester s _ i => mixHash (mixHash 9 (hash s)) (hash i)
+  | .ite c a b => mixHash (mixHash (mixHash 10 (smtHash c)) (smtHash a)) (smtHash b)
+  | .not x => mixHash 11 (smtHash x)
+  | .or x y => mixHash (mixHash 12 (smtHash x)) (smtHash y)
+  | .and x y => mixHash (mixHash 13 (smtHash x)) (smtHash y)
+  | .imp x y => mixHash (mixHash 14 (smtHash x)) (smtHash y)
+  | .eq x y => mixHash (mixHash 15 (smtHash x)) (smtHash y)
+  | .plus x y => mixHash (mixHash 16 (smtHash x)) (smtHash y)
+  | .neg x y => mixHash (mixHash 17 (smtHash x)) (smtHash y)
+  | .mult x y => mixHash (mixHash 18 (smtHash x)) (smtHash y)
+  | .lt x y => mixHash (mixHash 19 (smtHash x)) (smtHash y)
+  | .leq x y => mixHash (mixHash 20 (smtHash x)) (smtHash y)
+  | .gt x y => mixHash (mixHash 21 (smtHash x)) (smtHash y)
+  | .geq x y => mixHash (mixHash 22 (smtHash x)) (smtHash y)
+  | .select x y => mixHash (mixHash 23 (smtHash x)) (smtHash y)
+  | t => hash t.ctorIdx
+
+instance : Hashable SmtTerm := ⟨smtHash⟩
+
+/-- The table of the values that the literals `K` give. -/
+def litMap (K : List (SmtTerm × Bool)) : Std.HashMap SmtTerm Bool :=
+  K.foldr (fun p m => m.insert p.1 p.2) ∅
+
+theorem litMap_get (t : SmtTerm) : ∀ K : List (SmtTerm × Bool), (litMap K)[t]? = known K t
+  | [] => by simp [litMap, known]
+  | p :: K => by
+    show ((litMap K).insert p.1 p.2)[t]? = _
+    rw [Std.HashMap.getElem?_insert, litMap_get t K]
+    simp only [known, beq_iff_eq]
+
+/-- `lookupOr`, with the literals in a table. -/
+def lookupOrM (m : Std.HashMap SmtTerm Bool) (t r : SmtTerm) : SmtTerm :=
+  match m[t]? with
+  | some b => .Boolean b
+  | none => r
+
+theorem lookupOrM_eq (K : List (SmtTerm × Bool)) (t r : SmtTerm) :
+    lookupOrM (litMap K) t r = lookupOr K t r := by
+  simp only [lookupOrM, lookupOr, litMap_get]
+
+/-- `red`, with the literals in a table. -/
+def redM (m : Std.HashMap SmtTerm Bool) (K : List (SmtTerm × Bool)) : SmtTerm → SmtTerm
+  | .ite c a b => lookupOrM m (.ite c a b) (match redM m K c with
+    | .Boolean true => redM m K a
+    | .Boolean false => redM m K b
+    | c' =>
+      if redM m K a = redM m K b && __smtx_typeof c = .Bool then redM m K a
+      else .ite c' (redM m K a) (redM m K b))
+  | .not x => lookupOrM m (.not x) (match redM m K x with
+    | .Boolean b => .Boolean (SmtEval.native_not b)
+    | x' => .not x')
+  | .or x y => lookupOrM m (.or x y) (orR (redM m K x) (redM m K y))
+  | .and x y => lookupOrM m (.and x y) (andR (redM m K x) (redM m K y))
+  | .imp x y => lookupOrM m (.imp x y) (impR (redM m K x) (redM m K y))
+  | .eq x y =>
+    lookupOrM m (.eq x y)
+      (if redM m K x = redM m K y then .Boolean true else .eq (redM m K x) (redM m K y))
+  | .Apply (.DtTester s d i) x => lookupOrM m (.Apply (.DtTester s d i) x)
+    (if otherTester K s d i x then .Boolean false else testerR s d i x)
+  | t => lookupOrM m t t
+
+theorem redM_eq (K : List (SmtTerm × Bool)) (t : SmtTerm) : redM (litMap K) K t = red K t := by
+  fun_induction red K t <;> simp only [redM, lookupOrM_eq, *] <;> rfl
+
+theorem redM_fun (K : List (SmtTerm × Bool)) : redM (litMap K) K = red K :=
+  funext (redM_eq K)
+
+/-- `unitLits`, with the reduction `r`. -/
+def unitLitsW (r : SmtTerm → SmtTerm) (K : List (SmtTerm × Bool)) : List (SmtTerm × Bool) :=
+  K.flatMap fun p => match p with
+    | (.or x y, true) =>
+      (if r x = .Boolean false then lits (r y) true ++ lits y true else []) ++
+        (if r y = .Boolean false then lits (r x) true ++ lits x true else [])
+    | _ => []
+
+theorem unitLitsW_red (K : List (SmtTerm × Bool)) : unitLitsW (red K) K = unitLits K := rfl
+
+/-- `unitLits`, with the literals in a table. -/
+def unitLitsFast (K : List (SmtTerm × Bool)) : List (SmtTerm × Bool) :=
+  unitLitsW (redM (litMap K) K) K
+
+@[csimp] theorem unitLits_eq_fast : @unitLits = @unitLitsFast := by
+  funext K
+  rw [unitLitsFast, redM_fun, unitLitsW_red]
+
 /-- The literals `K`, with those that their true disjunctions make known. -/
 def withUnits (K : List (SmtTerm × Bool)) : List (SmtTerm × Bool) := unitLits K ++ K
 

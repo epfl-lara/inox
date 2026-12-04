@@ -86,12 +86,12 @@ def whySource (r : TermSteps) : String :=
 
 /-- Why `reachedCheck r` fails: a fresh symbol that is not apart, or the facts that are not
 covered, by the kinds of their rules, with their clauses if `remaining`. -/
-def whyReached (r : TermSteps) (remaining : Bool) : String :=
+def whyReached (r : TermSteps) (remaining : Bool) (cover : CoverT) : String :=
   let S := sigsR r
   if !apart (dataOf r) S (varsOf S r.query) r then
     "a fresh symbol is a function of the program or a variable of the query"
   else
-    let covered := (coverT r [] [] false []).covers
+    let covered := cover.covers
     let left := (r.facts.zip r.kinds).filter fun p => !covered p.1
     let kinds := (left.map (·.2.1)).eraseDups
     let counts := kinds.map fun k => s!"{k} {left.countP (·.2.1 == k)}"
@@ -101,30 +101,47 @@ def whyReached (r : TermSteps) (remaining : Bool) : String :=
     s!"{left.length} of {r.facts.length} facts are not covered [{", ".intercalate counts}]" ++
       clauses
 
-/-- Whether the theorem applies to `certificate`, and what to say of it, with the terms that
+/-- What the checks of a certificate share, each computed once: whether the checker accepts it,
+the terms that Logos reads from it, and, where they are checked and in the fragment, what
+`reachedCheck` reads from them (`reachedCheck_eq_with`). -/
+structure Read where
+  accepted : Except String Checked
+  steps : Except String TermSteps
+  cover : Option CoverT
+
+def read (certificate : Logos.Sexp) (trusted : Bool) : Read :=
+  let accepted := acceptTrusting trusted certificate
+  let steps := match accepted with
+    | .error why => .error why
+    | .ok checked => termSteps checked
+  let cover := match steps with
+    | .ok r => if r.check && sourceCheck r then some (coverT r [] [] false []) else none
+    | .error _ => none
+  { accepted, steps, cover }
+
+/-- Whether the theorem applies to the certificate, and what to say of it, with the terms that
 Logos reads where it applies. -/
-def applies (certificate : Logos.Sexp) (remaining : Bool) (trusted : Bool := false) :
-    Option TermSteps × String :=
-  match acceptTrusting trusted certificate with
+def applies (d : Read) (remaining : Bool) : Option TermSteps × String :=
+  match d.accepted with
   | .error why => (none, s!"the checker doesn't accept it: {(why.splitOn "\n").headD why}")
-  | .ok checked =>
-    match termSteps checked with
+  | .ok _ =>
+    match d.steps with
     | .error why => (none, s!"on terms: {why}")
     | .ok r =>
       if !r.check then (none, s!"on terms: {r.why}")
       else if !sourceCheck r then (none, s!"outside the fragment: {whySource r}")
-      else if !reachedCheck r then (none, whyReached r remaining)
-      else (some r, s!"{r.equations.length} functions, {r.query.length} expressions of the " ++
-        s!"query, {r.facts.length} facts")
+      else
+        let cover := d.cover.getD (coverT r [] [] false [])
+        if !reachedCheckWith r cover then (none, whyReached r remaining cover)
+        else (some r, s!"{r.equations.length} functions, {r.query.length} expressions of the " ++
+          s!"query, {r.facts.length} facts")
 
-/-- The terms that Logos reads from `certificate`, where they are checked and in the fragment. -/
-def terms (certificate : Logos.Sexp) (trusted : Bool := false) : Option (Checked × TermSteps) :=
-  match acceptTrusting trusted certificate with
-  | .error _ => none
-  | .ok checked =>
-    match termSteps checked with
-    | .error _ => none
-    | .ok r => if r.check && sourceCheck r then some (checked, r) else none
+/-- The terms that Logos reads from the certificate, where they are checked and in the
+fragment. -/
+def terms (d : Read) : Option (Checked × TermSteps) :=
+  match d.accepted, d.steps with
+  | .ok checked, .ok r => if r.check && sourceCheck r then some (checked, r) else none
+  | _, _ => none
 
 /-- The facts that `covered` doesn't cover, by the kinds of their rules. -/
 def uncovered (r : TermSteps) (covered : Eo.Term → Bool) : Nat × String :=
@@ -147,14 +164,14 @@ def uncoveredTagged (r : TermSteps) (covered : Eo.Term → Bool) : Nat × String
 doesn't: the checker accepts it, its terms are checked and in the fragment, and its fresh
 symbols are apart from the program and the query; it then trusts the facts that the check
 doesn't cover (`TrustedFacts`), which it says, with how many. -/
-def appliesTr (certificate : Logos.Sexp) (trusted : Bool) : Option (Nat × String) :=
-  match terms certificate trusted with
+def appliesTr (d : Read) : Option (Nat × String) :=
+  match terms d with
   | none => none
   | some (_, r) =>
     let S := sigsR r
     if !apart (dataOf r) S (varsOf S r.query) r then none
     else
-      let covered := (coverT r [] [] false []).covers
+      let covered := (d.cover.getD (coverT r [] [] false [])).covers
       let (m, kinds) := uncoveredTagged r covered
       -- those that follow where the counterexamples are ones (`trustedFacts_of_justified`)
       let (m', kinds') := uncoveredTagged r (Inox.Justified.justCovered r covered)
@@ -164,8 +181,9 @@ def appliesTr (certificate : Logos.Sexp) (trusted : Bool) : Option (Nat × Strin
 
 /-- Whether `no_input_solution` applies to `certificate`, of which Logos reads the terms `r`, how
 many facts it trusts (`no_input_solution_tr`), and what to say of it. -/
-def joined (certificate : Logos.Sexp) (cr : Option (Checked × TermSteps))
+def joined (certificate : Logos.Sexp) (d : Read)
     (heuristic : Bool := false) : Bool × Nat × String :=
+  let cr := terms d
   match Inox.Joined.readInput certificate, cr with
   | .ok R, some (checked, r) =>
     let L := if heuristic then Inox.Joined.Link.of R r
@@ -190,7 +208,7 @@ def joined (certificate : Logos.Sexp) (cr : Option (Checked × TermSteps))
     else if !apart then
       (false, 0, "a fresh symbol is a function of the program or a variable of the query")
     else
-      let (m, kinds') := uncovered r (coverT r [] [] false []).covers
+      let (m, kinds') := uncovered r (d.cover.getD (coverT r [] [] false [])).covers
       let why := if !Inox.Joined.typedCheck R r L then
           "the refinements of the fields of Logos aren't those of the input"
         else "the input isn't lowered to the query without simplifications"
@@ -465,19 +483,23 @@ def main (args : List String) : IO UInt32 := do
     for parsed in certificates (← IO.FS.readFile file) do
       n := n + 1
       total := total + 1
-      let (r, what) := match parsed with
-        | .error e => (none, s!"the certificate doesn't parse: {e}")
-        | .ok certificate => applies certificate remaining trusted
+      let read? := match parsed with
+        | .error _ => none
+        | .ok certificate => some (read certificate trusted)
+      let (r, what) := match parsed, read? with
+        | .error e, _ => (none, s!"the certificate doesn't parse: {e}")
+        | .ok _, some d => applies d remaining
+        | .ok _, none => (none, "")
       let ok := r.isSome
       if ok then proved := proved + 1
       IO.println s!"{if ok then "no solution" else "not shown "} {file} {n}: {what}"
       if !ok then
-        if let .ok certificate := parsed then
-          if let some (_, why) := appliesTr certificate trusted then
+        if let some d := read? then
+          if let some (_, why) := appliesTr d then
             provedTr := provedTr + 1
             IO.println s!"  no_solution_of_reachedTr: {why}"
       if input then
-        if let .ok certificate := parsed then
+        if let (.ok certificate, some d) := (parsed, read?) then
           let c := Inox.Input.covers certificate
           constraints := constraints + c.constraints
           encoded := encoded + c.covered.length
@@ -485,7 +507,7 @@ def main (args : List String) : IO UInt32 := do
             | some why => s!"; of the first other, {why}"
             | none => ""
           IO.println s!"  input: {c.covered.length} of {c.constraints} constraints{first}"
-          let (holds, k, why) := joined certificate (terms certificate trusted)
+          let (holds, k, why) := joined certificate d
           if holds then inputs := inputs + 1
           if holds && k > 0 then trusting := trusting + 1
           let hasWitness := match accept certificate with
@@ -495,7 +517,7 @@ def main (args : List String) : IO UInt32 := do
             " (no lowering witness: the link is found by matching)"
           IO.println s!"  no_input_solution: {why}{witness}"
           if !holds then
-            if let (.ok R, some (checked, r)) := (Inox.Joined.readInput certificate, terms certificate trusted) then
+            if let (.ok R, some (checked, r)) := (Inox.Joined.readInput certificate, terms d) then
               for line in census certificate checked R r do IO.println s!"  census: {line}"
               if links then
                 let L := Inox.Joined.Link.of R r
@@ -503,7 +525,7 @@ def main (args : List String) : IO UInt32 := do
                 IO.println s!"  found: {L.φ} {L.κ} {L.σ} {L.ρ} {L.ψ} {L.υ} {L.ω}"
                 IO.println s!"  witness: {M.φ} {M.κ} {M.σ} {M.ρ} {M.ψ} {M.υ} {M.ω}"
           if compare then
-            let (found, _, _) := joined certificate (terms certificate trusted) (heuristic := true)
+            let (found, _, _) := joined certificate d (heuristic := true)
             if found then foundInputs := foundInputs + 1
             if found != holds then
               IO.println s!"  no_input_solution with the link found by matching: {found}"
