@@ -823,8 +823,8 @@ field of the index. Their datatype is that of the type of the expression, which
 does for the operators. `DataOk D` asks that a marked datatype have one
 constructor, so that each canonical value of its sort is the translation of a
 tuple (`typed_inv1`), and `value-eq` on two tuples of a type compares their
-components, as the equality of Logos does (`trV_tuple_eq`). Nothing marks a
-datatype yet: the script is read without tuples, and a tuple of the query is
+components, as the equality of Logos does (`trV_tuple_eq`). The reading of the script marks the datatypes that `r.tuples` names (see
+`Inox/Source.lean` below), which is empty for now: a tuple of the query is
 still a value of a datatype of the program that the script is read as.
 
 ```lean
@@ -942,8 +942,8 @@ are their translations. `no_solution_of_check` takes them from the certificate:
 `back` reads a term of Logos as an expression, `dataOf r` is the datatypes that
 its terms and their sorts mention, `programOf (dataOf r) r.equations` is the
 program of their constructors and of the functions that the defining equations
-read as, with the signatures `sigsOf r.equations`, and `queryOf r.query` the
-expressions that the base clauses read as, over the free variables `varsOf`,
+read as, with the signatures `sigsOf r.equations`, and `queryOf r.tuples
+r.query` the expressions that the base clauses read as, over the free variables `varsOf`,
 where `r.query` is the base with the assumptions that are inside the source
 expressions marked, as for the bodies (see below). Logos names a constructor by
 its datatype and its index, so the program has the constructors and their
@@ -951,7 +951,13 @@ fields under names made from these (`ctorName`, `fieldName`), not under those
 of the script, and a sort `BitVec w` is read as the unsigned type, since
 SMT-LIB has one sort for the two: a signed operator is read as the operator of
 Inox on its operands turned signed (`BVUnsignedToSigned`), and `bvsdiv`,
-`bvsrem` and `bvsmod` with their result turned unsigned. Nothing is proved of
+`bvsrem` and `bvsmod` with their result turned unsigned. The datatypes that
+`r.tuples` names are read as the tuples of the bridge: `dataOfDecl` marks
+them, their sort is read as the type of the tuples of its fields (`tyOf`), an
+application of their constructor as a `Tuple` and an application of a selector
+as a `TupleSelect` (`backG`), and `infer` types the two. The names are a hint
+that nothing relies on, since the reading is translated and compared, and
+`r.tuples` is empty for now. Nothing is proved of
 `back`. Instead `sourceCheck r` translates what it gives and compares the
 result with the terms, types the bodies and the query (`infer`, with
 `infer_sound`), and checks the names, the types and the datatypes

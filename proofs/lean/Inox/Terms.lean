@@ -943,6 +943,8 @@ structure Equation where
   params : List (SmtEval.native_String × SmtType)
   /-- the equation with its assumptions marked (`markAssumes`), if its body has some -/
   source : Option Term := none
+  /-- the datatypes that the certificate has for the tuples (`TermSteps.tuples`) -/
+  tuples : List SmtEval.native_String := []
 
 /-- The arguments of a call, if it is one. -/
 def callArgs : Term → Option (List Term)
@@ -1094,6 +1096,9 @@ structure TermSteps where
   /-- the instances `(=> g u)` that the counterexamples `(=> g (= c u))` state of the
   quantifiers -/
   cxInst : List Term := []
+  /-- the datatypes that the certificate has for the tuples: the sorts that its table of the
+  symbols of the solver gives a type of tuples, which the script reads back as tuples -/
+  tuples : List SmtEval.native_String := []
   /-- what the trusted steps of the proof conclude, which it assumes (`Checked.trusted`) -/
   trusted : List Term := []
   /-- the tag of each fact, as `kinds`: that of the template clause it is an instance of -/
