@@ -1752,7 +1752,14 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   them as any values is lowered to the tuple of what they are lowered to, as
   any value, and the selection of a component of such a tuple to the selection
   of the component (`Lowers.tupAny`, `Lowers.tupSel`, `nth_vrs`): these are the
-  tuples of the reading of the script with tuples. The query may assume the invariant of a field
+  tuples of the reading of the script with tuples. The operations that build a
+  set of elements of a kind of `EK` (integers, booleans and other primitive
+  values, or the wrapped values of an uninterpreted sort) are lowered to the
+  same operations on what their operands are lowered to: the finite set, the
+  addition of an element, the union, the intersection and the difference
+  (`Lowers.finiteSet`, `Lowers.setAdd`, `Lowers.setUnion`, `Lowers.setInter`,
+  `Lowers.setDiff`), as the elements of the results are lowered position by
+  position (`set_insert_ve`, `set_insert_all_ve`, `set_filter_ve`). The query may assume the invariant of a field
   of a variable of a datatype with one constructor, as Inox assumes it of the
   values of the datatype (`typings`), which holds of the values that Inox gives
   their types (`typing_holds`), with enough fuel. A constraint that is the
