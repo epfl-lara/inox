@@ -248,7 +248,10 @@ trait FunctionTemplates { self: Templates =>
       ranked.flatMap { case (b, fi, callee) =>
         // Calls whose arguments mention symbols that the template doesn't bind aren't ranked
         if (!exprOps.variablesOf(callee).forall(allSymbols.contains)) Seq.empty
-        else Rule.Decreases(encoder(b), encoder(GreaterThan(self, callee)), Some(diverges)).clauses
+        else {
+          leftOpen(diverges)
+          Rule.Decreases(encoder(b), encoder(GreaterThan(self, callee)), Some(diverges)).clauses
+        }
       }
     }
   }

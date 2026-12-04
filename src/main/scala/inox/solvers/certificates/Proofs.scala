@@ -285,7 +285,7 @@ final case class Certificate(proof: ScriptProof, templateScript: Seq[SExpr], tem
                              rules: Seq[Rule], assumptions: Assumptions, sourceDefinitions: Seq[SExpr] = Seq(),
                              solverSorts: Map[Ref, SExpr] = OrderedMap(), sourceSorts: Map[Ref, SExpr] = OrderedMap(),
                              simplifications: Seq[SExpr] = Seq(), input: Option[Input] = None,
-                             lowering: Seq[SExpr] = Seq()) extends Proof {
+                             lowering: Seq[SExpr] = Seq(), unconstrained: Seq[SExpr] = Seq()) extends Proof {
   /** What the symbols of the solver's session stand for, by their text and in its order. */
   def solverSymbols: Seq[(String, Ref)] =
     (proof.script ++ templateScript ++ proof.cpc).flatMap(_.symbols).map(s => s.text -> s.ref).distinct.sortBy(_._1)
@@ -319,6 +319,7 @@ final case class Certificate(proof: ScriptProof, templateScript: Seq[SExpr], tem
       "(templates\n" + Proof.block("script", templateScript) + "\n" + templateLines.map(_ + "\n").mkString + ")\n" +
       "(rules\n" + ruleLines.map(_ + "\n").mkString + ")\n" +
       s"(assumptions (query${ints(assumptions.query)}) (complete${ints(assumptions.complete)}))\n" +
+      s"(unconstrained${unconstrained.map(" " + _).mkString})\n" +
       "(solver-symbols\n" + symbolLines(solverSymbols, solverSorts).map(_ + "\n").mkString + ")\n" +
       Proof.block("source-definitions", sourceDefinitions) + "\n" +
       "(source-symbols\n" + symbolLines(sourceSymbols, sourceSorts).map(_ + "\n").mkString + ")\n" +

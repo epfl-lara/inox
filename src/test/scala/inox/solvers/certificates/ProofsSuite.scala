@@ -88,7 +88,7 @@ class ProofsSuite extends AnyFunSuite {
           "(inox-certificate 8\n(script\n(assert c0)\n(assert c1)\n(assert a)\n(assert r)\n(check-sat)\n)\n" +
           "(templates\n(script\n(declare-const p Bool)\n(assert tc)\n)\n(0 (params p) (expression tc) 0)\n)\n" +
           "(rules\n(Root (args (start c0)) 0)\n(Unfold (args (blocker c0) (flag)) (instance 0 ((p c0))) 1)\n)\n" +
-          "(assumptions (query 2) (complete 3))\n" +
+          "(assumptions (query 2) (complete 3))\n(unconstrained)\n" +
           s"(solver-symbols\n(c0 variable \"${x.id.uniqueName}\" \"BigInt\")\n)\n" +
           "(source-definitions\n)\n(source-symbols\n)\n(simplifications\n(function-equality none)\n)\n" +
           "(input)\n(lowering\n)\n" +

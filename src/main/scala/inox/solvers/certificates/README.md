@@ -18,6 +18,7 @@ certificate of that query on standard output:
     (<kind> (args ...) (instance <template index> ((<template symbol> <value>) ...)) <the indices>)
     ...)
     (assumptions (query <the indices of their asserts>) (complete <the indices of their asserts>))
+    (unconstrained <the symbols of the script that the unrolling left open> ...)
     (solver-symbols
     (<symbol of the script> <kind> "<identifier, type or index>" ... [<sort>])
     ...)
@@ -214,6 +215,17 @@ them by matching terms; it checks them as it would check names it found, so
 that a wrong witness makes it refuse the certificate, not accept it. The input
 is `(input)` and the lowering `(lowering)` when the solver's program is not one
 that the session's printer prints.
+
+The unconstrained symbols are the Booleans of the script that the unrolling
+would define if it went further, and that no rule defines: the `rest` of an
+open conjunction or disjunction (`unrolling.OpenJunctions`), `diverges`, which
+the decreases clauses of ranked calls end with, the result of a typing that
+the unrolling hasn't unrolled, and the flag of an empty type parameter. The
+solver records them where it creates them (`RuleChecker.leftOpen`). As no
+rule defines them, a checker that extends a model of the query to the fresh
+symbols may interpret them as it likes (the checker in Lean takes them to be
+true), and reads them here rather than finds them from the shapes of the
+clauses. The section is optional: a checker finds them without it.
 
 ## Through the solver interface
 
