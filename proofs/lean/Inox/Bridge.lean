@@ -457,7 +457,7 @@ def GraphTy (G : Graph) (D : List Data) (s : Sig) : Prop :=
 /-- The applications of function values call `s`: it is no function of the program or of the
 graph, the application of a function value of the type of its first parameter to values of the
 types of the others is of its type, and it is the same SMT value for function values and
-arguments with the same SMT values, which have a result too, and where the semantics compares two
+arguments with the same SMT values, which have a result too, with some fuel, and where the semantics compares two
 function values of that type, they are equal exactly when they are the same SMT value. -/
 def AppSig (G : Graph) (O : Oracle) (P : Program) (D : List Data) (s : Sig) : Prop :=
   s.app = true ∧ G s.name = none ∧
@@ -468,7 +468,7 @@ def AppSig (G : Graph) (O : Oracle) (P : Program) (D : List Data) (s : Sig) : Pr
   (∀ n f vs v f' vs', List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
     List.Forall₂ (HasV D) (f' :: vs') (s.params.map Prod.snd) →
     (f :: vs).map (trV D) = (f' :: vs').map (trV D) →
-    fapply G O P n f vs = .Ok v → ∃ v', fapply G O P n f' vs' = .Ok v' ∧ trV D v = trV D v') ∧
+    fapply G O P n f vs = .Ok v → ∃ m v', fapply G O P m f' vs' = .Ok v' ∧ trV D v = trV D v') ∧
   ∀ T f g c, s.params.head?.map Prod.snd = some T → HasV D f T → HasV D g T →
     O.value_eq P f g = .Ok c → c = decide (trV D f = trV D g)
 
@@ -3419,9 +3419,8 @@ theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
       cases hc
     · rcases sres_cases hP hs hc' with ⟨hf, -⟩ | ⟨-, f', xs', rfl, hca'⟩
       · rw [ha.1] at hf; cases hf
-      · obtain ⟨w, hw, he⟩ := ha.2.2.2.2.1 n f xs v f' xs' hvs hvs' hm hca
-        rw [hca'] at hw
-        cases hw
+      · obtain ⟨m, w, hw, he⟩ := ha.2.2.2.2.1 n f xs v f' xs' hvs hvs' hm hca
+        rw [Inox.FMono.fapply_ok_unique hca' hw]
         exact he
   | k + 1, n, hn => by
     have ih := call_congr hO hty hS hP cd hM0 hN hu k (n - 1) (by omega)
@@ -3430,9 +3429,8 @@ theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
     rotate_left
     · rcases sres_cases hP hs hc' with ⟨hf, -⟩ | ⟨-, f', xs', rfl, hca'⟩
       · rw [ha.1] at hf; cases hf
-      · obtain ⟨w, hw, he⟩ := ha.2.2.2.2.1 n f xs v f' xs' hvs hvs' hm hca
-        rw [hca'] at hw
-        cases hw
+      · obtain ⟨m, w, hw, he⟩ := ha.2.2.2.2.1 n f xs v f' xs' hvs hvs' hm hca
+        rw [Inox.FMono.fapply_ok_unique hca' hw]
         exact he
     rcases sres_cases hP hs hc' with ⟨-, hc'⟩ | ⟨ha, -⟩
     rotate_left

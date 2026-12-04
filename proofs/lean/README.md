@@ -1598,13 +1598,13 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   values (`Same`), and gives each class an integer (`classCode`): applying
   values of one class to arguments of one class gives results of one class
   (`apply_same`). The code of a function value in the bridge (`funCode`) is
-  the integer of its class.
+  by default the integer of its class.
   In the bridge, an application of a function value is a call of a
   dispatcher, a function of the signatures whose first parameter is the
   function value (`Sig.app`, `HasTy.app`), and the typing of the program asks
   that the results of the applications have its type and are the same value
   of Logos for functions and arguments that are the same values of Logos,
-  which have a result wherever the others do (`AppSig`). An equality of two
+  which have a result wherever the others do, with some fuel (`AppSig`). An equality of two
   expressions of a function type that has a dispatcher is an expression of
   the fragment (`FunEq`, `HasTy.equals`, `fnEqB` in the source check), and
   the typing of the program asks that the program's equality of two function
@@ -1616,7 +1616,16 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   (`apply_has_type`, `apply_same`), so that a dispatcher of function values
   whose arguments and results are integers, Booleans, bit-vectors or function
   values is one of the typing of the programs without a graph that don't
-  compare functions (`appSig_noGraph`). The signatures read from a certificate have the
+  compare functions (`appSig_noGraph`). The integers of the
+  function values are a parameter of the bridge (`FunCodes`): any coding that
+  gives the equivalent values one integer, by default that of the classes.
+  For the programs that compare functions by their values,
+  [`Extensional.lean`](Inox/Extensional.lean) takes the classes of the closures
+  with the same values (`extCodes`) and proves the conditions of a
+  dispatcher of functions from integers, Booleans and bit-vectors to one of
+  these (`appSig_ext`): function values with the same integer have the same
+  values, with some fuel, and the semantics compares two of them equal
+  exactly when they have the same integer. The signatures read from a certificate have the
   dispatchers that its hints name (see `Inox/Source.lean` above).
   [`Lowered.lean`](Inox/Lowered.lean) relates an expression of the input to
   what Logos reads of its lowering, whose symbols have other names, whose

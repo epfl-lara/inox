@@ -208,6 +208,7 @@ theorem appSig_noGraph (hO : O.Sound) (hR : O.Respects) {s : Sig} {As : List Ty}
     cases hvs' with
     | cons hf' hvs' =>
     simp only [List.map_cons, List.cons.injEq] at he
+    refine ⟨n, ?_⟩
     rw [Inox.FMono.fapply_none hO] at ha ⊢
     obtain ⟨v', hv', hsame⟩ := (apply_same hR n
       (same_of_trV (T := .FunctionType As B) trivial hf hf' he.1)
