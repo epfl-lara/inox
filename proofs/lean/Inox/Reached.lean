@@ -7,6 +7,7 @@ import Inox.Entailed
 import Inox.Failures
 import Inox.FailTerm
 import Inox.BodyInst
+import Inox.SameUpTo
 
 /-!
 # An accepted certificate: the query has no solution, whatever the calls of the program
@@ -1229,6 +1230,87 @@ def closValClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id
       (failK D S (r.equations.map fun e => (sigOf e, bodyOf e)) (r.equations.length + 1)) Γ · t)).flatMap
         (guardedAt t)
 
+/-- The term and the type of an atom of the body of a lambda with the parameters `ps`: a literal of
+the integers or the Booleans, or a variable of the query `Γ` of one of these types that is no
+parameter. -/
+def lamAtom (D : List Data) (Γ : List (Id × Ty)) (ps : List Id) : Expr → Option (SmtTerm × Ty)
+  | .IntegerLiteral i => some (.Numeral i, .IntegerType)
+  | .BooleanLiteral b => some (.Boolean b, .BooleanType)
+  | .Variable x =>
+    if x ∈ ps then none
+    else match Γ.lookup x with
+      | some .IntegerType => some (.UConst (nm x) (trT D .IntegerType), .IntegerType)
+      | some .BooleanType => some (.UConst (nm x) (trT D .BooleanType), .BooleanType)
+      | _ => none
+  | _ => none
+
+/-- A literal of the integers or the Booleans. -/
+def litE : Expr → Bool
+  | .IntegerLiteral _ | .BooleanLiteral _ => true
+  | _ => false
+
+/-- What a pair of atoms where the bodies of two lambdas with the parameters `ps1` and `ps2` part
+asks: the equality of their terms, where they are of the same type, or nothing where their terms
+are the same. Two different literals are refused: the clause would hold for want of a premise. -/
+def lamPairAtoms (D : List Data) (Γ : List (Id × Ty)) (ps1 ps2 : List Id) (p : Expr × Expr) :
+    Option (List SmtTerm) :=
+  match lamAtom D Γ ps1 p.1, lamAtom D Γ ps2 p.2 with
+  | some (ta, A), some (tb, B) =>
+    if simpleEq A B = true then
+      if ta = tb then some []
+      else if (litE p.1 && litE p.2) = true then none
+      else some [.eq ta tb]
+    else none
+  | _, _ => none
+
+/-- What a pair of leaves where the bodies of two lambdas with the parameters `ps1` and `ps2`
+part asks: nothing for parameters at the same position, that of `lamPairAtoms` for atoms, and the
+pair is refused otherwise. -/
+def lamPair (D : List Data) (Γ : List (Id × Ty)) (ps1 ps2 : List Id) (p : Expr × Expr) :
+    Option (List SmtTerm) :=
+  match p with
+  | (.Variable x, .Variable y) =>
+    if (x, y) ∈ ps1.zip ps2 then some [] else lamPairAtoms D Γ ps1 ps2 p
+  | _ => lamPairAtoms D Γ ps1 ps2 p
+
+/-- The clause of the equality of the lambdas of the equations `e1` and `e2` of one dispatcher:
+their bodies are the same up to their parameters, at the same positions, and to atoms (`lamAtom`,
+`lamPair`), so the two closures have the same results at every argument and fuel where these atoms
+have the same values, and are then the same function value where the coding gives such closures
+one integer (`AppExt`). The clause says that the lambdas are equal where the atoms where the
+bodies part are. -/
+def lamEqClause (D : List Data) (Γ : List (Id × Ty)) (e1 e2 : Equation) : Option SmtTerm :=
+  match (sigOf e1).params, (sigOf e2).params with
+  | (c1, C1) :: xs1, (c2, C2) :: xs2 =>
+    if (decide ((sigOf e1).name = (sigOf e2).name) && tyEqB D C1 C2 &&
+        tysEqB D (xs1.map Prod.snd) (xs2.map Prod.snd)) = true then
+      match Inox.SameUpTo.pairsE 1000 (bodyOf e1) (bodyOf e2) with
+      | some L =>
+        if (L.all fun p => (lamPair D Γ (xs1.map Prod.fst) (xs2.map Prod.fst) p).isSome) = true then
+          let eqs := (L.flatMap fun p =>
+            (lamPair D Γ (xs1.map Prod.fst) (xs2.map Prod.fst) p).getD []).eraseDups
+          let concl := SmtTerm.eq (.UConst (nm c1) (trT D C1)) (.UConst (nm c2) (trT D C2))
+          some (if eqs.isEmpty then concl else .imp (andT eqs) concl)
+        else none
+      | none => none
+    else none
+  | _, _ => none
+
+/-- The conclusion of a clause: that of an implication, or the clause. -/
+def conclOf : SmtTerm → SmtTerm
+  | .imp _ q => q
+  | t => t
+
+/-- The clauses of the equalities of the lambdas of `Lc` (`lamEqClause`) that conclude what one of
+the facts `fs` concludes, where the check reads function values as the coding by their values does
+(`wit`): the theorems then ask that coding of them (`AppExts`) only where a fact needs one. -/
+def lamEqClauses (D : List Data) (Γ : List (Id × Ty)) (Lc : List Equation) (wit : Bool)
+    (fs : List SmtTerm) : List SmtTerm :=
+  if wit then
+    (Lc.flatMap fun e1 => Lc.filterMap fun e2 => lamEqClause D Γ e1 e2).filter fun c =>
+      fs.any fun f => conclOf f == conclOf c
+  else []
+
 /-- The clause that the body of the lambda of the equation `e` has a value at the arguments of the
 application `t` of the dispatcher, where `g` is true: the literals `K` that `g` makes known make
 the function value of `t` the lambda, and evaluation goes through `t` under them (`reached`), so
@@ -1602,6 +1684,8 @@ def reachedCoveredT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     lamClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ls ++
     closFailClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
     closValClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
+    lamEqClauses (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc wit
+      (r.facts.map __eo_to_smt) ++
     closHoldClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
     closCallClauses r (dataOf r) Lc ++
     valueClauses r ++
@@ -1757,6 +1841,8 @@ def coverT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
       lamClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ls ++
       closFailClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
       closValClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
+      lamEqClauses (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc wit
+      (r.facts.map __eo_to_smt) ++
       closHoldClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
       closCallClauses r (dataOf r) Lc ++
       valueClauses r ++
@@ -2614,6 +2700,20 @@ def LamClos (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (env : Env) (e
     ∃ cv, lookup_var (env_vars env) c = .Ok cv ∧
       HasV D (.ClosureV (lamParams xs) (bodyOf e) env) C ∧
       trV D cv = trV D (.ClosureV (lamParams xs) (bodyOf e) env)
+
+/-- Function values of the type of the first parameter of the dispatcher `s` that have the same
+results at every list of arguments and every fuel are the same value of Logos: the coding gives
+one integer to closures that applying them doesn't tell apart. The coding by the closures with the
+same values does (`trV_eq_of_fapply_eq` of `Inox/Extensional.lean`); the coding by the classes of
+equivalent closures doesn't, as two closures that are written differently are in different
+classes. -/
+def AppExt (G : Graph) (O : Oracle) (P : Program) (D : List Data) (s : Sig) : Prop :=
+  ∀ T f g, s.params.head?.map Prod.snd = some T → HasV D f T → HasV D g T →
+    (∀ n vs, fapply G O P n f vs = fapply G O P n g vs) → trV D f = trV D g
+
+/-- `AppExt` of each dispatcher of `S`. -/
+def AppExts (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) : Prop :=
+  ∀ s ∈ S, s.app = true → AppExt G O P D s
 
 /-- The variables of the parameters of a lambda and of the query agree with the model where the
 constants of the parameters are the arguments, in the environment of the application of its
@@ -5230,6 +5330,274 @@ theorem closValClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   obtain ⟨e', he', rfl⟩ := List.mem_map.mp hp
   exact ⟨(hEq e' he').1, (hEq e' he').2.1, (hEq e' he').2.2.1⟩
 
+theorem eval_andT_bool {M : SmtModel} : ∀ ts : List SmtTerm,
+    (∀ t ∈ ts, ∃ b, __smtx_model_eval M t = .Boolean b) →
+    ∃ b, __smtx_model_eval M (andT ts) = .Boolean b ∧
+      (b = true → ∀ t ∈ ts, __smtx_model_eval M t = .Boolean true)
+  | [], _ => ⟨true, by simp [andT, __smtx_model_eval], by simp⟩
+  | t :: ts, h => by
+    obtain ⟨b1, hb1⟩ := h t List.mem_cons_self
+    obtain ⟨b2, hb2, hall⟩ := eval_andT_bool ts fun u hu => h u (List.mem_cons_of_mem _ hu)
+    refine ⟨b1 && b2, ?_, ?_⟩
+    · simp only [andT, __smtx_model_eval, hb1, hb2, __smtx_model_eval_and, native_and]
+    · intro hb u hu
+      simp only [Bool.and_eq_true] at hb
+      rcases List.mem_cons.mp hu with rfl | hu
+      · rw [hb1, hb.1]
+      · exact hall hb.2 u hu
+
+/-- An atom of a body of a lambda has one value whatever the fuel, in the environment of the
+application of a closure, of its type, of which its term is the value of Logos. -/
+theorem lamAtom_val {G : Graph} {O : Oracle} {P : Program} {Γ : List (Id × Ty)}
+    {tys : List TypeBinding} {vars : List Binding} (hE : EnvTy D Γ (.Env tys vars))
+    (hvals : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars (.Env tys vars)) x = .Ok v)
+    {M : SmtModel} (hV : VarsOk D Γ (.Env tys vars) M) {ps : List Id} {ws : List Value}
+    {bs : List Binding} (hbs : bind_all ps ws = .Ok bs) {a : Expr} {t : SmtTerm} {A : Ty}
+    (h : lamAtom D Γ ps a = some (t, A)) :
+    ∃ v, (∀ n, feval G O P n (.Env tys (append_env bs vars)) a = .Ok v) ∧ HasV D v A ∧
+      __smtx_model_eval M t = trV D v ∧ (A = .IntegerType ∨ A = .BooleanType) := by
+  cases a <;> simp only [lamAtom, reduceCtorEq] at h
+  case IntegerLiteral i =>
+    cases h
+    exact ⟨.IntV i, fun n => by rw [feval], trivial, by simp [__smtx_model_eval, trV], .inl rfl⟩
+  case BooleanLiteral b =>
+    cases h
+    exact ⟨.BoolV b, fun n => by rw [feval], trivial, by simp [__smtx_model_eval, trV], .inr rfl⟩
+  case Variable x =>
+    split at h
+    · cases h
+    next hx =>
+    split at h <;> cases h
+    all_goals
+      rename_i hΓ
+      obtain ⟨v, hv⟩ := hvals x _ hΓ
+      refine ⟨v, fun n => ?_, hE x _ hΓ v hv, hV x _ hΓ v hv, by simp⟩
+      rw [feval]
+      simp only [env_vars] at hv ⊢
+      rw [Inox.SameUpTo.lookup_append_bind ps ws bs vars hbs x hx, hv]
+
+/-- Values of the integers or the Booleans that are the same value of Logos are the same. -/
+theorem eq_of_trV_intBool {v w : Value} {A : Ty} (hA : A = .IntegerType ∨ A = .BooleanType)
+    (hv : HasV D v A) (hw : HasV D w A) (h : trV D v = trV D w) : v = w := by
+  rcases hA with rfl | rfl
+  · obtain ⟨i, rfl⟩ := hasV_int hv; obtain ⟨j, rfl⟩ := hasV_int hw
+    simp only [trV, Smtm.SmtValue.Numeral.injEq] at h; rw [h]
+  · obtain ⟨i, rfl⟩ := hasV_bool hv; obtain ⟨j, rfl⟩ := hasV_bool hw
+    simp only [trV, Smtm.SmtValue.Boolean.injEq] at h; rw [h]
+
+/-- The clauses of `lamPairAtoms` are equalities. -/
+theorem lamPairAtoms_eq {Γ : List (Id × Ty)} {ps1 ps2 : List Id} {p : Expr × Expr}
+    {l : List SmtTerm} (h : lamPairAtoms D Γ ps1 ps2 p = some l) :
+    ∀ q ∈ l, ∃ a b, q = .eq a b := by
+  unfold lamPairAtoms at h
+  split at h
+  · split at h
+    · split at h
+      · cases h; simp
+      · split at h
+        · cases h
+        · cases h; simp
+    · cases h
+  · cases h
+
+theorem lamPair_eq {Γ : List (Id × Ty)} {ps1 ps2 : List Id} {p : Expr × Expr}
+    {l : List SmtTerm} (h : lamPair D Γ ps1 ps2 p = some l) :
+    ∀ q ∈ l, ∃ a b, q = .eq a b := by
+  unfold lamPair at h
+  split at h
+  · split at h
+    · cases h; simp
+    · exact lamPairAtoms_eq h
+  · exact lamPairAtoms_eq h
+
+/-- A pair of atoms of `lamPairAtoms` whose equalities hold has the same value in the
+environments of the applications of the two closures to the same arguments. -/
+theorem lamPairAtoms_agree {G : Graph} {O : Oracle} {P : Program} (hD : DataOk D)
+    {Γ : List (Id × Ty)} {tys : List TypeBinding} {vars : List Binding}
+    (hE : EnvTy D Γ (.Env tys vars))
+    (hvals : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars (.Env tys vars)) x = .Ok v)
+    {M : SmtModel} (hV : VarsOk D Γ (.Env tys vars) M) {ps1 ps2 : List Id} {ws : List Value}
+    {bs1 bs2 : List Binding} (hb1 : bind_all ps1 ws = .Ok bs1) (hb2 : bind_all ps2 ws = .Ok bs2)
+    {p : Expr × Expr} {l : List SmtTerm} (h : lamPairAtoms D Γ ps1 ps2 p = some l)
+    (hl : ∀ q ∈ l, __smtx_model_eval M q = .Boolean true) (n : Int) :
+    feval G O P n (.Env tys (append_env bs1 vars)) p.1 =
+      feval G O P n (.Env tys (append_env bs2 vars)) p.2 := by
+  unfold lamPairAtoms at h
+  split at h
+  swap
+  · cases h
+  next ta A tb B h1 h2 =>
+  split at h
+  swap
+  · cases h
+  next hAB =>
+  have hAB := simpleEq_eq hAB
+  subst hAB
+  obtain ⟨va, hfa, hva, hMa, hA⟩ := lamAtom_val (G := G) (O := O) (P := P) hE hvals hV hb1 h1
+  obtain ⟨vb, hfb, hvb, hMb, -⟩ := lamAtom_val (G := G) (O := O) (P := P) hE hvals hV hb2 h2
+  have hM : __smtx_model_eval M ta = __smtx_model_eval M tb := by
+    split at h
+    · next he => rw [he]
+    · split at h
+      · cases h
+      · cases h
+        have := hl _ List.mem_cons_self
+        rw [eval_eq_term, hMa, hMb, eval_eq_trV hD hva] at this
+        simp only [trV, Smtm.SmtValue.Boolean.injEq, decide_eq_true_eq] at this
+        rw [hMa, hMb, this]
+  rw [hMa, hMb] at hM
+  rw [hfa n, hfb n, eq_of_trV_intBool hA hva hvb hM]
+
+/-- A pair of leaves of `lamPair` whose equalities hold has the same value in the environments
+of the applications of the two closures to the same arguments. -/
+theorem lamPair_agree {G : Graph} {O : Oracle} {P : Program} (hD : DataOk D)
+    {Γ : List (Id × Ty)} {tys : List TypeBinding} {vars : List Binding}
+    (hE : EnvTy D Γ (.Env tys vars))
+    (hvals : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars (.Env tys vars)) x = .Ok v)
+    {M : SmtModel} (hV : VarsOk D Γ (.Env tys vars) M) {ps1 ps2 : List Id} {ws : List Value}
+    (hn1 : ps1.Nodup) (hn2 : ps2.Nodup)
+    {bs1 bs2 : List Binding} (hb1 : bind_all ps1 ws = .Ok bs1) (hb2 : bind_all ps2 ws = .Ok bs2)
+    {p : Expr × Expr} {l : List SmtTerm} (h : lamPair D Γ ps1 ps2 p = some l)
+    (hl : ∀ q ∈ l, __smtx_model_eval M q = .Boolean true) (n : Int) :
+    feval G O P n (.Env tys (append_env bs1 vars)) p.1 =
+      feval G O P n (.Env tys (append_env bs2 vars)) p.2 := by
+  unfold lamPair at h
+  split at h
+  · next x y =>
+    split at h
+    · next hxy =>
+      rw [feval, feval]
+      simp only [env_vars]
+      exact Inox.SameUpTo.lookup_zip_bind ps1 ps2 ws bs1 bs2 vars vars hn1 hn2 hb1 hb2 x y hxy
+    · exact lamPairAtoms_agree hD hE hvals hV hb1 hb2 h hl n
+  · exact lamPairAtoms_agree hD hE hvals hV hb1 hb2 h hl n
+
+/-- A clause of `lamEqClause` holds where the coding gives one integer to closures that have the
+same results (`AppExt`): where the atoms at which the bodies part have the same values, the two
+closures have the same results at each argument and fuel (`pairsE_feval`), and the variables of
+the lambdas are these closures. -/
+theorem lamEqClause_sound (hS : SigOk D S) {Γ : List (Id × Ty)} {env : Env}
+    (hE : EnvTy D Γ env) {M : SmtModel} (hA : Agrees G O P D S Γ env M)
+    {e1 e2 : Equation} (hL1 : LamClos D S Γ env e1) (hL2 : LamClos D S Γ env e2)
+    (hX : AppExts G O P D S) {φ : SmtTerm} (h : lamEqClause D Γ e1 e2 = some φ) :
+    __smtx_model_eval M φ = SmtValue.Boolean true := by
+  obtain ⟨c1, C1, xs1, s1, hps1, hΓc1, hs1, happ1, -, hs1p, -, hpnd1, -, -, -, -,
+    hvals, cv1, hcv1, hclo1, hcveq1⟩ := hL1
+  obtain ⟨c2, C2, xs2, s2, hps2, hΓc2, -, -, -, -, -, hpnd2, -, -, -, -,
+    -, cv2, hcv2, hclo2, hcveq2⟩ := hL2
+  unfold lamEqClause at h
+  simp only [hps1, hps2] at h
+  split at h
+  swap
+  · cases h
+  next hc =>
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+  obtain ⟨⟨-, hC⟩, hxs⟩ := hc
+  have hC := tyEqB_eq hC
+  have hxs := tysEqB_eq hxs
+  subst hC
+  split at h
+  swap
+  · cases h
+  next L hL =>
+  split at h
+  swap
+  · cases h
+  next hall =>
+  cases h
+  rw [hps1] at hpnd1
+  rw [hps2] at hpnd2
+  simp only [List.map_cons, List.nodup_cons] at hpnd1 hpnd2
+  have hlen : (xs1.map Prod.fst).length = (xs2.map Prod.fst).length := by
+    simpa using congrArg List.length hxs
+  generalize heqs : (L.flatMap fun p =>
+    (lamPair D Γ (xs1.map Prod.fst) (xs2.map Prod.fst) p).getD []).eraseDups = eqs
+  have hmem : ∀ p ∈ L, ∃ l, lamPair D Γ (xs1.map Prod.fst) (xs2.map Prod.fst) p = some l ∧
+      ∀ q ∈ l, q ∈ eqs := by
+    intro p hp
+    obtain ⟨l, hl⟩ := Option.isSome_iff_exists.mp (List.all_eq_true.mp hall p hp)
+    refine ⟨l, hl, fun q hq => ?_⟩
+    rw [← heqs, List.mem_eraseDups]
+    exact List.mem_flatMap.mpr ⟨p, hp, by rw [hl]; exact hq⟩
+  cases env with
+  | Env tys vars =>
+  have hkey : (∀ q ∈ eqs, __smtx_model_eval M q = .Boolean true) →
+      trV D (.ClosureV (lamParams xs1) (bodyOf e1) (.Env tys vars)) =
+        trV D (.ClosureV (lamParams xs2) (bodyOf e2) (.Env tys vars)) := by
+    intro hq
+    have hhd : s1.params.head?.map Prod.snd = some C1 := by
+      cases hp : s1.params with
+      | nil => rw [hp, hps1] at hs1p; cases hs1p
+      | cons q qs =>
+        rw [hp, hps1] at hs1p
+        simp only [List.map_cons, List.cons.injEq] at hs1p
+        simp [hs1p.1]
+    refine hX s1 hs1 happ1 C1 _ _ hhd hclo1 hclo2 fun n vs => ?_
+    by_cases hn : n ≤ 0
+    · rw [fapply, fapply, dif_pos hn, dif_pos hn]
+    rcases Inox.Equivalent.bind_cases (xs1.map Prod.fst) vs with ⟨bs1, hb1, hl1⟩ | ⟨hb1, hl1⟩ <;>
+      rcases Inox.Equivalent.bind_cases (xs2.map Prod.fst) vs with ⟨bs2, hb2, hl2⟩ | ⟨hb2, hl2⟩
+    · rw [fapply_closure hb1 hn, fapply_closure hb2 hn]
+      refine Inox.SameUpTo.pairsE_feval 1000 _ _ L hL fun p hp => ?_
+      obtain ⟨l, hl, hle⟩ := hmem p hp
+      exact lamPair_agree hS.data hE hvals hA.2 hpnd1.2 hpnd2.2 hb1 hb2 hl
+        (fun q hq' => hq q (hle q hq')) (n - 1)
+    · omega
+    · omega
+    · rw [fapply, fapply, dif_neg hn, dif_neg hn, param_ids_lamParams, param_ids_lamParams,
+        hb1, hb2]
+  have hM1 : __smtx_model_eval M (.UConst (nm c1) (trT D C1)) =
+      trV D (.ClosureV (lamParams xs1) (bodyOf e1) (.Env tys vars)) :=
+    (hA.2 c1 C1 hΓc1 cv1 hcv1).trans hcveq1
+  have hM2 : __smtx_model_eval M (.UConst (nm c2) (trT D C1)) =
+      trV D (.ClosureV (lamParams xs2) (bodyOf e2) (.Env tys vars)) :=
+    (hA.2 c2 C1 hΓc2 cv2 hcv2).trans hcveq2
+  have hconcl : (∀ q ∈ eqs, __smtx_model_eval M q = .Boolean true) →
+      __smtx_model_eval M (.eq (.UConst (nm c1) (trT D C1)) (.UConst (nm c2) (trT D C1))) =
+        .Boolean true := by
+    intro hq
+    rw [eval_eq_term, hM1, hM2, hkey hq]
+    exact Inox.Fresh.eval_eq_self _
+  split
+  · next he =>
+    exact hconcl fun q hq => by simp [List.isEmpty_iff.mp he] at hq
+  · have hb : ∀ t ∈ eqs, ∃ b, __smtx_model_eval M t = .Boolean b := by
+      intro t ht
+      rw [← heqs, List.mem_eraseDups] at ht
+      obtain ⟨p, hp, ht⟩ := List.mem_flatMap.mp ht
+      obtain ⟨l, hl, -⟩ := hmem p hp
+      rw [hl] at ht
+      obtain ⟨a, b, rfl⟩ := lamPair_eq hl t ht
+      rw [eval_eq_term]
+      exact eval_eq_isBool _ _
+    obtain ⟨b, hb, hball⟩ := eval_andT_bool eqs hb
+    obtain ⟨c, hc⟩ := eval_eq_isBool (__smtx_model_eval M (.UConst (nm c1) (trT D C1)))
+      (__smtx_model_eval M (.UConst (nm c2) (trT D C1)))
+    show __smtx_model_eval_imp _ _ = _
+    cases b
+    · rw [hb, eval_eq_term, hc]
+      rfl
+    · rw [hb, hconcl (hball rfl)]
+      rfl
+
+/-- The clauses of `lamEqClauses` hold, where the coding gives one integer to closures that have
+the same results (`AppExts`). -/
+theorem lamEqClauses_sound (hS : SigOk D S) {Γ : List (Id × Ty)} {env : Env}
+    (hE : EnvTy D Γ env) {M : SmtModel} (hA : Agrees G O P D S Γ env M)
+    {Lc : List Equation} (hL : ∀ e ∈ Lc, LamClos D S Γ env e) {wit : Bool} {fs : List SmtTerm}
+    (hX : lamEqClauses D Γ Lc wit fs ≠ [] → AppExts G O P D S) :
+    ∀ c ∈ lamEqClauses D Γ Lc wit fs, __smtx_model_eval M c = SmtValue.Boolean true := by
+  intro c hc
+  have hX := hX (List.ne_nil_of_mem hc)
+  unfold lamEqClauses at hc
+  split at hc
+  swap
+  · cases hc
+  next hwit =>
+  obtain ⟨e1, he1, hc⟩ := List.mem_flatMap.mp (List.mem_filter.mp hc).1
+  obtain ⟨e2, he2, hc⟩ := List.mem_filterMap.mp hc
+  exact lamEqClause_sound hS hE hA (hL e1 he1) (hL e2 he2) hX hc
+
 /-- A call that the body of a lambda reaches, at an application of its dispatcher that gives a
 value, gives a value: the function value is the same value of Logos as the closure of the lambda,
 so the closure has a result at the arguments (`AppSig`), the value of its body. -/
@@ -6006,6 +6374,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hW : Ls ≠ [] → WitOk G O P D env (witsOf r D S Γ))
     {Lc : List Equation} (hLc : ∀ e ∈ Lc, LamClos D S Γ env e) {wit : Bool}
     (hWv : wit = true → WitsV G O P D S Γ env r)
+    (hXv : lamEqClauses D Γ Lc wit (r.facts.map __eo_to_smt) ≠ [] → AppExts G O P D S)
     (h : reachedCoveredT r R Rr typed Ra Ls Lc wit t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (fun M => Agrees G O P D S Γ env M ∧ ∀ st ∈ r.fresh, st.Only M) assums t := by
@@ -6020,6 +6389,8 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         lamClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ls ++
         closFailClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
         closValClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
+        lamEqClauses (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc wit
+      (r.facts.map __eo_to_smt) ++
         closHoldClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
         closCallClauses r (dataOf r) Lc ++
         valueClauses r ++
@@ -6093,6 +6464,10 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
           (r.facts.filterMap (fun t => candOf (__eo_to_smt t)) ++
             (substituted r).filterMap fun q => candOf q.2)
         exact closHoldClauses_sound hO hty hS hP hEnv hM hJ hE hLc c hc
+      rcases List.mem_append.mp hc with hc | hc
+      swap
+      · subst hDr hSr hΓr
+        exact lamEqClauses_sound hS hEnv hG.1 hLc hXv c hc
       rcases List.mem_append.mp hc with hc | hc
       swap
       · subst hDr hSr hΓr
@@ -6252,7 +6627,9 @@ theorem no_solution_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSound
       (freeSigs r))
     (hRr : RrOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
       Rr)
-    (hNA : (Rr ≠ [] ∨ Ra ≠ [] ∨ Ls ≠ []) → NoApp (sigsR r)) :
+    (hNA : (Rr ≠ [] ∨ Ra ≠ [] ∨ Ls ≠ []) → NoApp (sigsR r))
+    (hX : lamEqClauses (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc
+      wit (r.facts.map __eo_to_smt) ≠ [] → AppExts G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)) :
     ∀ vs, (typed = true → List.Forall₂ (fun v T => O.has_type
         (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] []) v T = true) vs
         ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd)) →
@@ -6325,7 +6702,7 @@ theorem no_solution_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSound
     (factsHold_of_except_sub
       (fun _ h _ hsub => holds_reachedCovered hO hty hS hP hNA rfl hEnv hbase rfl rfl hE rfl
         (fun q hq => ⟨query_ty_of_check hD hF hB' q hq, (hsol q hq).imp fun _ hn => ⟨_, hn⟩⟩) hRr hTy
-        (hRa bs hbs) (hLs bs hbs) (hFs bs hbs) (hWs bs hbs) (hLcs bs hbs) (hWvs bs hbs) h hsub)
+        (hRa bs hbs) (hLs bs hbs) (hFs bs hbs) (hWs bs hbs) (hLcs bs hbs) (hWvs bs hbs) hX h hsub)
       (fun _ h => h)
       (htrustF bs hbs)) _
     ⟨fun m => callsOk_star hO hty hS hP cd hM0 (wf_varsModel hS.data hM0 hvs) rfl m,
@@ -6388,7 +6765,7 @@ theorem no_solution_of_reachedTrAt {G : Graph} {O : Oracle} (sound : LogosSound)
         (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
   fun vs htv hRa hLs hFs hWs htrustF =>
     no_solution_of_reachedTrAtL (Lc := []) sound hO hty hAccept hr hcheck htrust hsrc hapart hG hU
-      hRr hNA (wit := false) vs htv hRa hLs hFs hWs (fun _ _ _ h => by cases h)
+      hRr hNA (wit := false) (fun h => (h (by simp [lamEqClauses])).elim) vs htv hRa hLs hFs hWs (fun _ _ _ h => by cases h)
       (fun _ _ h => by cases h) htrustF
 
 /-- The base clauses are true in the models that agree with a solution of the query. -/
@@ -6627,6 +7004,8 @@ theorem no_solution_of_reachedLTr {G : Graph} {O : Oracle} (sound : LogosSound) 
     (hU : FreeOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
       (freeSigs r))
     (hLc : Lc.all (lamClosB (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) = true)
+    (hX : lamEqClauses (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc
+      wit (r.facts.map __eo_to_smt) ≠ [] → AppExts G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r))
     (htrustF : TrustedFacts G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r)
       (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r (reachedCoveredT r Rf [] false [] [] Lc wit)) :
     ∀ vs, (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
@@ -6639,7 +7018,7 @@ theorem no_solution_of_reachedLTr {G : Graph} {O : Oracle} (sound : LogosSound) 
   fun vs hLv hWv => no_solution_of_reachedTrAtL sound hO hty hAccept hr hcheck htrust hsrc hapart hG hU
     (Rr := []) (Ra := []) (Ls := []) (fun _ h _ => by cases h)
     (fun h => h.elim (fun h => absurd rfl h) fun h => h.elim (fun h => absurd rfl h)
-      (fun h => absurd rfl h))
+      (fun h => absurd rfl h)) hX
     vs (fun h => by cases h) (fun _ _ => raOk_nil _ _ _ _ _ _) (fun _ _ _ h => by cases h)
     (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
     (fun bs hbs e he => by
@@ -6660,7 +7039,9 @@ theorem no_solution_of_reachedL {G : Graph} {O : Oracle} (sound : LogosSound) (h
     (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
     (hU : FreeOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
       (freeSigs r))
-    (hLc : Lc.all (lamClosB (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) = true) :
+    (hLc : Lc.all (lamClosB (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) = true)
+    (hX : lamEqClauses (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc
+      wit (r.facts.map __eo_to_smt) ≠ [] → AppExts G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)) :
     ∀ vs, (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
         ∀ e ∈ Lc, LamVal (dataOf r) (Env.Env [] bs) e) →
       (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs → wit = true →
@@ -6669,7 +7050,7 @@ theorem no_solution_of_reachedL {G : Graph} {O : Oracle} (sound : LogosSound) (h
       ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra fe)
         (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs := by
   simp only [reachedCheckU, Bool.and_eq_true] at hreached
-  exact no_solution_of_reachedLTr sound hO hty hAccept hr hcheck htrust hsrc hreached.1 hG hU hLc
+  exact no_solution_of_reachedLTr sound hO hty hAccept hr hcheck htrust hsrc hreached.1 hG hU hLc hX
     (trustedFacts_of_all hreached.2)
 
 /-- `no_solution_of_reachedA` without refinements of results at applied codes. -/

@@ -1773,6 +1773,27 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   other guarded calls are; the application gives a value, the function value
   is the closure, so its body has a value (`AppSig`) and so have the calls
   that it reaches (`called_of_reachesLam`).
+  Two such lambdas of one dispatcher whose bodies are the same up to the
+  names of their parameters, at the same positions, and to atoms where they
+  part, literals of the integers or the Booleans or variables of the query of
+  these types (`pairsE` of [`SameUpTo.lean`](Inox/SameUpTo.lean),
+  `lamPair`), have the same results at every argument and every fuel where
+  the atoms at which they part have the same values (`pairsE_feval`): no
+  step of evaluation tells them apart, whether it terminates or not. Where
+  the coding gives one integer to the closures of a dispatcher's type that
+  have the same results (`AppExt`), the two lambdas are then equal where
+  these atoms are, which is the clause that the check takes (`lamEqClause`,
+  `lamEqClause_sound`). The facts `LambdaEquality`, which Inox states of two
+  lambdas that it takes to the same normal structure, under the equalities of
+  the subterms that this takes out, follow from it. The coding by the
+  closures with the same values gives them one integer
+  (`trV_eq_of_fapply_eq` of [`Extensional.lean`](Inox/Extensional.lean)),
+  and the coding by the classes of equivalent closures doesn't, so
+  `no_solution_of_reachedL` asks for `AppExts` only where the check takes
+  such a clause, which it does for the lambdas that a fact concludes equal
+  (`lamEqClauses`). A `LambdaEquality` whose subterms are function
+  values, `(= lambda!2 lambda!0)`, or calls, `(= (_2!0 lt!7) l!0)`, is not
+  covered.
   The reduction of the entailment reduces the arguments of applications
   (`red`, `eval_red`), so that a call at a conditional argument is the call at
   the branch that the known literals choose. A clause of a step may define a

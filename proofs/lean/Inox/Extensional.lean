@@ -487,6 +487,36 @@ theorem witness_differ (hO : O.Sound) {As : List Ty} {f g : Value} (hpf : ptypes
     · exact .inl ⟨fun a ha => h1 ⟨a, ha⟩, h2⟩
     · exact absurd (.inl ⟨fun a ha => h1 ⟨a, ha⟩, fun a ha => h2 ⟨a, ha⟩⟩) hn
 
+/-- With the coding by the closures with the same values, two function values from types of
+`BaseTy` to one that have the same results at every list of arguments and every fuel are the same
+value of Logos: the condition `AppExt` of `Inox/Reached.lean` on the dispatchers of these
+types. -/
+theorem trV_eq_of_fapply_eq (hO : O.Sound) {As : List Ty} {B : Ty} (hAb : ∀ T ∈ As, BaseTy T)
+    (hBb : BaseTy B) {f g : Value}
+    (hf : letI := oracleTyping O P; letI := extCodes O P; HasV D f (.FunctionType As B))
+    (hg : letI := oracleTyping O P; letI := extCodes O P; HasV D g (.FunctionType As B))
+    (h : ∀ n vs, fapply noGraph O P n f vs = fapply noGraph O P n g vs) :
+    letI := oracleTyping O P; letI := extCodes O P; trV D f = trV D g := by
+  letI := oracleTyping O P
+  letI := extCodes O P
+  obtain ⟨hpf, hbf⟩ :=
+    typed_fun hO hAb hBb (has_type_of_hasV' (P := P) hO (T := .FunctionType As B) trivial hf)
+  obtain ⟨hpg, -⟩ :=
+    typed_fun hO hAb hBb (has_type_of_hasV' (P := P) hO (T := .FunctionType As B) trivial hg)
+  have hal : Alike O P noEnv As f g := by
+    intro vs hvs
+    by_cases hh : ∃ a, Has O P f vs a
+    · obtain ⟨a, n, hn⟩ := hh
+      refine .inr ⟨a, a, ⟨n, hn⟩, ⟨n, ?_⟩, (value_eq_base hO (hbf vs hvs a ⟨n, hn⟩) a).1.2 rfl⟩
+      have := h n vs
+      rw [Inox.FMono.fapply_none hO, Inox.FMono.fapply_none hO] at this
+      rw [← this]; exact hn
+    · refine .inl ⟨fun a ha => hh ⟨a, ha⟩, fun a ⟨n, hn⟩ => hh ⟨a, n, ?_⟩⟩
+      have := h n vs
+      rw [Inox.FMono.fapply_none hO, Inox.FMono.fapply_none hO] at this
+      rw [this]; exact hn
+  exact (trV_closure_iff hpf hpg).2 (.step (.inr ⟨As, hpf, hpg, hal, alike_symm hO hbf hal⟩))
+
 /-- A dispatcher of the function values from `As` to `B`, types of integers, Booleans and
 bit-vectors, is one of the typing of the programs without a graph that compare functions by
 their values, where the oracle types the function values and answers alike on equivalent values,

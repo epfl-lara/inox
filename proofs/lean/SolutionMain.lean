@@ -302,7 +302,9 @@ def read (certificate : Logos.Sexp) (trusted : Bool) : Read × Option Read :=
 /-- What to say where the check takes the equations of lambdas (`lamsOf`): the theorem is then
 `no_solution_of_reachedL`, of the solutions where the variables of these lambdas are the closures
 of their bodies, and where the variables of the arguments of the witnesses that two function
-values differ are such arguments (`WitsV`). -/
+values differ are such arguments (`WitsV`), and, where the check compares lambdas by their bodies
+(`lamEqClauses`), where closures with the same results are the same function value
+(`AppExts`). -/
 def lamNote (r : TermSteps) : String :=
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   let wits := ((witsOf r (dataOf r) (sigsR r) Γ).filter fun w => w.1.fail).length +
@@ -310,7 +312,9 @@ def lamNote (r : TermSteps) : String :=
   (if (lamsOf r).isEmpty then ""
     else s!"; where {(lamsOf r).length} lambdas are the closures of their bodies") ++
   (if wits == 0 then ""
-    else s!"; where the arguments of {wits} witnesses are ones where the function values differ")
+    else s!"; where the arguments of {wits} witnesses are ones where the function values differ") ++
+  (if (lamEqClauses (dataOf r) Γ (lamsOf r) true (r.facts.map __eo_to_smt)).isEmpty then ""
+    else "; where closures with the same results are the same function value")
 
 /-- Whether the theorem applies to the certificate, and what to say of it, with the terms that
 Logos reads where it applies. -/
