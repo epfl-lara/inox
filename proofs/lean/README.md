@@ -1828,7 +1828,19 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   position (`set_insert_pw`, `set_insert_all_pw`, `set_filter_pw`): the
   semantics compares the elements of a kind as it compares what they are
   lowered to (`vh_eq`), which is what these operations need of the relation
-  between them (`EqOn`). The
+  between them (`EqOn`). The empty set with one more element is lowered to
+  the set of that element (`Lowers.addEmpty`), which is how the script writes
+  it. Inox may also write the elements of a set in another order than the
+  input does, and once where the input repeats them, which the positions do
+  not follow: a set of primitive or wrapped elements is then related to a set
+  of Logos member by member (the kind `LK.mset`, `MS`), a set that is built
+  of elements, a finite set with more elements added (`flat`), is lowered at
+  that kind to a set that is built of what each of them is lowered to, each
+  of which is what one of them is lowered to (`Lowers.foldSet`, `flat_eval`,
+  `flat_low`), and the membership in a set of that kind is lowered to the
+  membership (`Lowers.memberM`, `contains_src`, `contains_low`). The check
+  picks, for each element, the first that it is lowered to (`foldArm`,
+  `foldOk`, `foldOk_spec`). The
   equality of two values of a datatype is lowered to the equality of what they
   are lowered to (`Lowers.eqData`), for the datatypes of `Link.eqList`: those
   whose fields are integers, booleans, other primitive values or values of
