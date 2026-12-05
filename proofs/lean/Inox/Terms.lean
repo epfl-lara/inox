@@ -951,6 +951,9 @@ structure FnHints where
   /-- the functions of the script that say where the applications of the function values of a
   type fail, with the type -/
   fails : List (SmtEval.native_String × FnTy) := []
+  /-- the functions of the script that order the function values of a type, which lambdas capture,
+  with the type -/
+  ords : List (SmtEval.native_String × FnTy) := []
 
 /-- The defining equation `(= (f x1 … xn) body)` of a function, as Logos reads it: the term,
 the parameters `x1 … xn` as Logos reads them, and their constants, which the equation holds for

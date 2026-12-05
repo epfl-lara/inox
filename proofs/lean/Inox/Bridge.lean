@@ -72,6 +72,9 @@ structure Sig where
   parameter is then the function value, the others the arguments, and it is true where the
   application has no value. -/
   fail : Bool := false
+  /-- Whether it orders the function values of a type, which lambdas capture: its parameter is
+  then a function value, and its result an integer, a rank of the code of the value (`OrdOk`). -/
+  ord : Bool := false
 
 /-- The parameters `ps`, as the constants that stand for them. -/
 def ptys (D : List Data) (ps : List (Id × Ty)) : List (native_String × SmtType) :=
@@ -489,20 +492,99 @@ def FailSig (G : Graph) (O : Oracle) (P : Program) (s : Sig) : Prop :=
   ∃ g, G s.name = some g ∧ ∀ f vs, ∃ b, g (f :: vs) = .Ok (.BoolV b) ∧
     (b = true ↔ ∀ n a, fapply G O P n f vs ≠ .Ok a)
 
+mutual
+/-- Whether the variable `y` occurs in `e` outside of any binder: conservatively, `false` for the
+expressions that bind variables and those that this doesn't look into. -/
+def occursFree (y : Id) : Expr → Bool
+  | .Variable x => decide (x = y)
+  | .Assume p b => occursFree y p || occursFree y b
+  | .Application f args => occursFree y f || occursFreeL y args
+  | .UninterpretedCall _ _ args => occursFreeL y args
+  | .FunctionInvocation _ _ args => occursFreeL y args
+  | .IfExpr c a b => occursFree y c || occursFree y a || occursFree y b
+  | .ADT _ _ args => occursFreeL y args
+  | .IsConstructor a _ => occursFree y a
+  | .ADTSelector a _ => occursFree y a
+  | .Equals a b => occursFree y a || occursFree y b
+  | .And es => occursFreeL y es
+  | .Or es => occursFreeL y es
+  | .Implies a b => occursFree y a || occursFree y b
+  | .Not a => occursFree y a
+  | .Plus a b => occursFree y a || occursFree y b
+  | .Minus a b => occursFree y a || occursFree y b
+  | .UMinus a => occursFree y a
+  | .Times a b => occursFree y a || occursFree y b
+  | .LessThan a b => occursFree y a || occursFree y b
+  | .GreaterThan a b => occursFree y a || occursFree y b
+  | .LessEquals a b => occursFree y a || occursFree y b
+  | .GreaterEquals a b => occursFree y a || occursFree y b
+  | .Tuple es => occursFreeL y es
+  | .TupleSelect a _ => occursFree y a
+  | .FiniteSet es _ => occursFreeL y es
+  | .SetAdd a b => occursFree y a || occursFree y b
+  | .ElementOfSet a b => occursFree y a || occursFree y b
+  | .MapApply a b => occursFree y a || occursFree y b
+  | .MapUpdated a b c => occursFree y a || occursFree y b || occursFree y c
+  | _ => false
+/-- `occursFree` in one of the expressions. -/
+def occursFreeL (y : Id) : List Expr → Bool
+  | [] => false
+  | e :: es => occursFree y e || occursFreeL y es
+end
+
+/-- The values that the closure `c` captures: those of the variables of its environment that occur
+free in its body (`occursFree`) and are none of its parameters. -/
+def Captures (c w : Value) : Prop :=
+  ∃ ps b tys vars y, c = .ClosureV ps b (.Env tys vars) ∧ y ∉ param_ids ps ∧
+    occursFree y b = true ∧ lookup_var vars y = .Ok w
+
+/-- The values that `w` holds: itself, and those that its elements, fields, entries and keys
+hold. -/
+inductive Within : Value → Value → Prop
+  | refl (v : Value) : Within v v
+  | tuple {v x : Value} {xs : List Value} : x ∈ xs → Within v x → Within v (.TupleV xs)
+  | adt {v x : Value} {c : Id} {tps : List Ty} {xs : List Value} : x ∈ xs → Within v x →
+      Within v (.ADTV c tps xs)
+  | set {v x : Value} {t : Ty} {xs : List Value} : x ∈ xs → Within v x → Within v (.SetV t xs)
+  | bag {v x : Value} {t : Ty} {es : List BagEntry} {n : Int} : BagEntry.BagEntry x n ∈ es →
+      Within v x → Within v (.BagV t es)
+  | mapKey {v k x : Value} {a b : Ty} {es : List MapEntry} {d : Value} : MapEntry.MapEntry k x ∈ es →
+      Within v k → Within v (.MapV a b es d)
+  | mapValue {v k x : Value} {a b : Ty} {es : List MapEntry} {d : Value} : MapEntry.MapEntry k x ∈ es →
+      Within v x → Within v (.MapV a b es d)
+  | mapDefault {v d : Value} {a b : Ty} {es : List MapEntry} : Within v d → Within v (.MapV a b es d)
+
+/-- `rank` orders the codes of function values so that a closure comes after the function values
+that the values it captures hold. Under intensional equality, ranking a code by the size of the
+values it codes does: a closure holds the values it captures, and so can't be equal to one. -/
+def CapRanked (rank : Int → Int) : Prop :=
+  ∀ c w ps b e, Captures c w → Within (.ClosureV ps b e) w →
+    rank (funCode (.ClosureV ps b e)) < rank (funCode c)
+
+/-- The functions of `S` that order function values (`Sig.ord`) are answered by the graph `G` with
+a rank of the codes of the values that decreases along captures (`CapRanked`): a condition on the
+coding of function values, which Inox only relies on under intensional equality. -/
+def OrdOk (G : Graph) (S : List Sig) : Prop :=
+  ∃ rank : Int → Int, ∀ s ∈ S, s.ord = true → CapRanked rank ∧
+    ∃ g, G s.name = some g ∧ ∀ v, g [v] = .Ok (.IntV (rank (funCode v)))
+
 /-- Each function of `S` has a body of its type in `P`, with no type parameters, or the graph `G`
 answers its calls with values of its type, or it is what the applications of the function values
 of a type call (`AppSig`), and those that say where the applications of function values fail do
-(`FailSig`). -/
+(`FailSig`), and those that order function values do (`OrdOk`). -/
 def ProgTy (G : Graph) (O : Oracle) (D : List Data) (S : List Sig) (P : Program) : Prop :=
   (∀ s ∈ S, (s.app = false ∧
       ((∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s)) ∨
-    AppSig G O P D s) ∧ ProgData D P ∧ ∀ s ∈ S, s.fail = true → FailSig G O P s
+    AppSig G O P D s) ∧ ProgData D P ∧ (∀ s ∈ S, s.fail = true → FailSig G O P s) ∧ OrdOk G S
 
 theorem ProgTy.data {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
     (h : ProgTy G O D S P) : ProgData D P := h.2.1
 
 theorem ProgTy.fails {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
-    (h : ProgTy G O D S P) : ∀ s ∈ S, s.fail = true → FailSig G O P s := h.2.2
+    (h : ProgTy G O D S P) : ∀ s ∈ S, s.fail = true → FailSig G O P s := h.2.2.1
+
+theorem ProgTy.ords {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
+    (h : ProgTy G O D S P) : OrdOk G S := h.2.2.2
 
 section Calls
 variable {G : Graph} {O : Oracle} {P : Program} {n : Int}
