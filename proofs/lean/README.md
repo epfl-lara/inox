@@ -1733,6 +1733,14 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   certificate has no definition of the symbol: the failure of a call that the
   solver never reached. Such a symbol is defined as false where it is fresh
   (`unreachedDefs`), which the fact then follows from.
+  Where the certificate defines such a symbol under a guard, `(=> g (= c
+  rhs))`, as the failure of a call that the solver unfolded, the symbol is
+  defined as `(and g rhs)`, false where the guard is, and the guarded
+  definition is then a fact that follows (`strictDefs`); so are the symbols
+  that `rhs` is defined from, the failures of the calls of the body
+  (`unreachedSyms`). This is only of the symbols of the rules of kind
+  `Unreachable`: the model makes the other Boolean symbols of guarded
+  definitions true where their guards are false (`Step.Only`).
   A set may hold function values (`SetEl` of [`Data.lean`](Inox/Data.lean)):
   the semantics compares them where it inserts one or looks one up, and such
   a comparison may have no result. Where it has one, the result is whether the

@@ -1690,23 +1690,63 @@ def lambdaCopies (base : List Term) (lams : List Equation) : List Term :=
         | [] => none
     | [] => none
 
-/-- The definitions `(= c false)` of the Boolean symbols `c` that a fact says are false, `(not c)`
-or `(=> g (not c))`, and that are the symbol of no step of `fresh` or definition of `defs`: the
-failure of a call that cannot fail is a symbol that the certificate declares and only says is
-unreachable. Nothing relies on this: a definition is a step only where its symbol is fresh
-(`addDefinitions`). -/
-def unreachedDefs (fresh : List Step) (defs facts : List Term) : List Term :=
+/-- The constants of `t`. -/
+def constsOf : Term → List Term
+  | .Apply f a => constsOf f ++ constsOf a
+  | c@(.UConst _ _) => [c]
+  | _ => []
+
+/-- The Boolean symbols that the facts say are false, `(not c)` or `(=> g (not c))`. -/
+def falseSyms (facts : List Term) : List Term :=
+  (facts.filterMap fun t => match t with
+    | .Apply (.Apply (.UOp .imp) _) (.Apply (.UOp .not) c@(.UConst _ _)) => some c
+    | .Apply (.UOp .not) c@(.UConst _ _) => some c
+    | _ => none).eraseDups.filter fun c =>
+      decide (__smtx_typeof (__eo_to_smt c) = SmtType.Bool)
+
+/-- The Boolean symbols that the facts `facts` of the rules of kind `Unreachable` say are false,
+and those that they are defined from under a guard, through the guarded definitions of `fresh`:
+the failures of the calls that cannot fail, and of the calls of their bodies. -/
+def unreachedSyms (fresh : List Step) (facts : List Term) : List Term := Id.run do
+  let isBool (c : Term) : Bool := decide (__smtx_typeof (__eo_to_smt c) = SmtType.Bool)
+  let mut seen : List Term := falseSyms facts
+  let mut todo := seen
+  for _ in [0:fresh.length + 1] do
+    if todo.isEmpty then break
+    let next := (todo.flatMap fun c => fresh.flatMap fun st => match st with
+      | .defineGuarded c' _ rhs => if c' == c then (constsOf rhs).filter isBool else []
+      | _ => []).eraseDups.filter fun c =>
+        !seen.contains c && fresh.all fun st => match st with
+          | .defineGuarded _ _ _ => true
+          | st => st.const != c
+    seen := seen ++ next
+    todo := next
+  return seen
+
+/-- The steps `fresh` where the guarded definition `(=> g (= c rhs))` of a symbol `c` of
+`unreachedSyms` is the definition `(= c (and g rhs))`, which makes `c` false where the guard is,
+and the clauses of these guarded definitions, which are then facts. -/
+def strictDefs (fresh : List Step) (facts : List Term) : List Step × List Term :=
+  let syms := unreachedSyms fresh facts
+  (fresh.map fun st => match st with
+    | .defineGuarded c g rhs => if syms.contains c then .define c (Extend.mkAnd g rhs) else st
+    | st => st,
+   fresh.flatMap fun st => match st with
+    | .defineGuarded c _ _ => if syms.contains c then st.clauses else []
+    | _ => [])
+
+/-- The definitions `(= c false)` of the symbols `c` of `syms` that are the symbol of no step of
+`fresh` or definition of `defs`: the failure of a call that cannot fail is a symbol that the
+certificate declares and only says is unreachable, or that only the definition of another
+mentions, where the solver didn't unfold the call. Nothing relies on this: a definition is a
+step only where its symbol is fresh (`addDefinitions`). -/
+def unreachedDefs (fresh : List Step) (defs syms : List Term) : List Term :=
   let taken (c : Term) : Bool := fresh.any (·.const == c) || defs.any fun d => match d with
     | .Apply (.Apply (.UOp .eq) v) _ => v == c
     | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) v) _) => v == c
     | _ => false
-  (facts.filterMap fun t =>
-    let c? := match t with
-      | .Apply (.Apply (.UOp .imp) _) (.Apply (.UOp .not) c@(.UConst _ _)) => some c
-      | .Apply (.UOp .not) c@(.UConst _ _) => some c
-      | _ => none
-    c?.bind fun c =>
-      if taken c then none else some (.Apply (.Apply (.UOp .eq) c) (.Boolean false))).eraseDups
+  syms.filterMap fun c =>
+    if taken c then none else some (.Apply (.Apply (.UOp .eq) c) (.Boolean false))
 
 /-- The steps of the clauses `terms` of the second parse: the base clauses are the query's
 assumptions, the source expressions of the instances of `expression` kind and the completeness
@@ -1740,7 +1780,12 @@ def termStepsOf (checked : Checked) (terms : List Term)
     Std.HashSet.ofList (ms.filterMap fun m => numbers.get? (text m)))
   match ruleSteps counts ruleTerms made with
   | .error e => .error e
-  | .ok (fresh, facts, derived, cyclic) =>
+  | .ok (fresh0, facts, derived, cyclic) =>
+    -- the failures that the facts say are false are false where their guards are
+    let unreachable := ((facts.zip (factKinds checked counts ruleTerms fresh0)).filter
+      (·.2.1 == "Unreachable")).map (·.1)
+    let (fresh, strict) := strictDefs fresh0 unreachable
+    let unreached := (falseSyms facts ++ unreachedSyms fresh0 unreachable).eraseDups
     -- the counterexamples of the quantifiers (`counterexampleOf`); the source expressions have
     -- the instances at them in the place of the local symbols, so that a counterexample is only
     -- fresh where the source expressions are not base clauses
@@ -1812,14 +1857,14 @@ def termStepsOf (checked : Checked) (terms : List Term)
     let copies := lambdaCopies base lams
     let tried :=
       let fresh' := unconstrained eqs base fresh defs facts defd given ++ fresh
-      addDefinitions eqs base fresh' (defs ++ copies ++ unreachedDefs fresh' defs facts) stated
+      addDefinitions eqs base fresh' (defs ++ copies ++ unreachedDefs fresh' defs unreached) stated
     let placed (c : Term) : Bool := defd c && tried.any fun st => match st with
       | .define c' _ => c' == c
       | .defineGuarded c' _ _ => c' == c
       | _ => false
     let fresh := unconstrained eqs base fresh defs facts placed given ++ fresh
-    let falses := unreachedDefs fresh defs facts
-    let facts := facts ++ cyclic
+    let falses := unreachedDefs fresh defs unreached
+    let facts := facts ++ cyclic ++ strict
     .ok { assums := [], base,
           fresh := withSkolems base sks
             (addDefinitions eqs base fresh (defs ++ copies ++ falses) stated),
@@ -1828,11 +1873,13 @@ def termStepsOf (checked : Checked) (terms : List Term)
           instances := instances.1, shared := trues, axioms := axioms.length,
           expressions := exprs.length,
           completeBase := completeBase.length,
-          kinds := factKinds checked counts ruleTerms fresh ++
+          kinds := factKinds checked counts ruleTerms (fresh ++ fresh0) ++
             (completeFacts.map fun (_, c) => ("complete", c)) ++
-            cyclic.map fun _ => ("Enables", .atom "cycle"), cx,
-          tags := factTags checked counts ruleTerms fresh ++
-            (completeFacts.map fun _ => none) ++ cyclic.map fun _ => none,
+            (cyclic.map fun _ => ("Enables", .atom "cycle")) ++
+            strict.map fun _ => ("Define", .atom "guarded"), cx,
+          tags := factTags checked counts ruleTerms (fresh ++ fresh0) ++
+            (completeFacts.map fun _ => none) ++ (cyclic.map fun _ => none) ++
+            strict.map fun _ => none,
           cxInst := cxs.map fun (_, u, g) => .Apply (.Apply (.UOp .imp) g) u,
           skolems := sks.filterMap fun (c, k, q) => (cxs.find? (·.1 == c)).map fun (_, u, _) =>
             (c, k, q, Instantiate.unguard u) }
