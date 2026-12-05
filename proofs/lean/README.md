@@ -1282,7 +1282,8 @@ the call of the function, which `Lowering.Tables.lowerSource` lowers to its
 body, as the Scala checker does, and which nothing reads yet. Only the fields of function values of types with type
 parameters, and the parameters of the quantifiers of a certificate whose sources
 don't give them, are still found
-by matching terms (`Link.found`), and the link is checked whatever it is
+by matching terms (`Link.found`), where a call of a function of the input is
+matched as its body when the query has its body in its place (`pairsI`), and the link is checked whatever it is
 (`linkCheck`), so that a wrong witness makes the theorem not apply rather than
 apply wrongly. `--compare` says where the link that matching alone finds
 (`Link.of`) gives another answer, and `--links` prints both. For a
@@ -1865,7 +1866,9 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   negation of a quantifier over integers and booleans is lowered to the
   negation of what its body is lowered to, where variables of the query
   witness its parameters (`falseCheck`), whose values are values of the
-  parameters that make its body false (`witness`, `false_sound`). A
+  parameters that make its body false (`witness`, `false_sound`), and an
+  implication from `true`, as Inox lowers the body at the skolems, is false
+  where its conclusion is. A
   parameter of a refinement of these types is witnessed the same way, and
   where it is the only parameter, the quantifier may be lowered to
   `(=> τ b)`, as Inox lowers it to its instance at a skolem, where `τ` is
@@ -1882,9 +1885,14 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   lowered to the conjunction of what their predicates are lowered to, the
   innermost first (`typCheck`). Negations of comparisons and conjunctions are lowered to the opposite
   comparisons and to disjunctions, and implications to disjunctions. A
-  constraint that is a quantifier is lowered, where it holds, to a quantifier
-  over several parameters, whose values are those of the quantifiers of the
-  constraint and of its conclusions (`trueCheck`, `true_sound`). Where it
+  constraint that is a quantifier, or a call of a function whose body is one,
+  is lowered, where it holds, to a quantifier over several parameters, whose
+  values are those of the quantifiers of the constraint and of its conclusions
+  (`trueCheck`, `true_sound`). A disjunction that holds is lowered to a
+  disjunction where its disjuncts before the last are lowered to those at
+  their positions, and the last, which holds where they are false, as
+  constraints that hold are (`or_cons_true`), so that a quantifier may be its
+  last disjunct. Where it
   holds, a quantifier of one parameter may also be lowered to `(=> true b)`,
   where `b` is its body at an integer variable of the query that no variable
   of the input is matched with, as Inox lowers a quantifier to its instance at
