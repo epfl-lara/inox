@@ -2747,7 +2747,7 @@ def readPiSort (c : Ctx) (outs : List Id) : Sexp → Option Ty
 /-- The input of the certificate, or why it isn't read: every definition is that of a function
 over the sorts that are read, that of a datatype or that of the invariant of a datatype, which
 is the function `s$inv` of the datatype `s`, and every constraint is read. -/
-def readInput (certificate : Sexp) : Except String InputRead := do
+def readInput (certificate : Sexp) (setKinds : Bool := false) : Except String InputRead := do
   let input := sectionOf certificate "input"
   let symbols := input.flatMap fun | .expr (.atom "symbols" :: rows) => rows | _ => []
   let definitions := input.flatMap fun | .expr (.atom "definitions" :: ds) => ds | _ => []
@@ -2790,9 +2790,15 @@ def readInput (certificate : Sexp) : Except String InputRead := do
       if B.contains a || t.kind a == "usort" then some .any
       else if t.kind a == "sort" then some (.data (t.id a)) else none
     | none, .expr (.atom "->" :: _) => some .any
-    | none, .expr [.atom "Set", _] => some .any
+    | none, .expr [.atom "Set", a] =>
+      if setKinds then some (((primTy a).bind (ekOf [])).elim .any .set) else some .any
     | none, .expr (.atom "Tuple" :: _ :: _) => some .any
-    | none, .expr [.atom "Array", _, _] => some .any
+    | none, .expr [.atom "Array", a, b] =>
+      if setKinds then
+        match (primTy a).bind (ekOf []), (primTy b).bind (ekOf []) with
+        | some k, some w => some (.map k w)
+        | _, _ => some .any
+      else some .any
     | none, .expr (.atom a :: _ :: _) => if t.kind a == "sort" then some .any else none
     | none, _ => none
   let read ← fs.mapM fun f => do
@@ -12094,7 +12100,7 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     {R : InputRead} (L : Link)
     (hreached : reachedCheckU r (L.refinements R) (resultRefsOf R r L) true
       (appRefsOf R r L) = true)
-    (_hR : readInput certificate = .ok R)
+    {sk : Bool} (_hR : readInput certificate sk = .ok R)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
@@ -12124,7 +12130,7 @@ theorem no_input_solution_tr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     {R : InputRead} (L : Link)
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
-    (_hR : readInput certificate = .ok R)
+    {sk : Bool} (_hR : readInput certificate sk = .ok R)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       InputTrusted O { R with interps := is } r L →

@@ -1789,7 +1789,13 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   these datatypes, where no sort has an equality of its own. The semantics
   compares such values constructor by constructor and field by field, as it
   compares what they are lowered to, whose constructors are theirs up to an
-  injective renaming (`vr_eq`). The query may assume the invariant of a field
+  injective renaming (`vr_eq`). The parameters and the results of the
+  functions of the input of sets and maps of integers and booleans may have
+  the kinds of sets and maps, in place of the kind of any value, so that the
+  bodies read their members: `readInput` takes whether they do, the theorems
+  are stated for both readings, and `inox-solution` reports the reading with
+  these kinds where the other trusts something and this one trusts less
+  (`joined`). The query may assume the invariant of a field
   of a variable of a datatype with one constructor, as Inox assumes it of the
   values of the datatype (`typings`), which holds of the values that Inox gives
   their types (`typing_holds`), with enough fuel. A constraint that is the

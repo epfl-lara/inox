@@ -37,7 +37,7 @@ theorem no_input_solution_lowered {O : Oracle} (sound : LogosSound) (hO : O.Soun
     (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true) {R : InputRead}
-    (_hR : readInput certificate = .ok R) (hlow : LowerTrusted O R r) :
+    {sk : Bool} (_hR : readInput certificate sk = .ok R) (hlow : LowerTrusted O R r) :
     ∀ vs, ¬ InputSolution O R vs := by
   intro vs hsol
   obtain ⟨G, vs', hG, hU, htrustF, hs⟩ := hlow vs hsol
