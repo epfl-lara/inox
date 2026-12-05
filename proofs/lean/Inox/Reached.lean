@@ -1097,7 +1097,7 @@ def closFailClause (D : List Data) (S : List Sig) (call : Id → List SmtTerm �
 
 /-- The equation `φ` of an application whose first argument is `c`, with what it says of `t`, the
 same application at a first argument `u`, where `c` and `u` are the same integer. -/
-def guardedAt (t : SmtTerm) : SmtTerm → List SmtTerm
+def guardedAtEq (t : SmtTerm) : SmtTerm → List SmtTerm
   | .eq l r =>
     match smtArgs l, smtArgs t with
     | c :: cs, u :: us =>
@@ -1108,6 +1108,12 @@ def guardedAt (t : SmtTerm) : SmtTerm → List SmtTerm
       else [.eq l r]
     | _, _ => [.eq l r]
   | φ => [φ]
+
+/-- `guardedAtEq`, also of an equation that holds unless `F` does, `(or F (= l r))`: what it says
+of `t` holds unless `F` does. -/
+def guardedAt (t : SmtTerm) : SmtTerm → List SmtTerm
+  | .or F (.eq l r) => (guardedAtEq t (.eq l r)).map (.or F ·)
+  | φ => guardedAtEq t φ
 
 /-- The clauses of the applications of the functions of failures to the lambdas of `Lc`, among
 the definitions of the steps and the applications in the facts, and what they say of the
@@ -4745,12 +4751,12 @@ theorem numeral_eq_true {i j : Int}
     (h : __smtx_model_eval_eq (.Numeral i) (.Numeral j) = SmtValue.Boolean true) : i = j := by
   simpa [__smtx_model_eval_eq, native_veq] using h
 
-/-- The clauses of `guardedAt` hold where the equation does. -/
-theorem guardedAt_sound (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {t φ : SmtTerm}
+/-- The clauses of `guardedAtEq` hold where the equation does. -/
+theorem guardedAtEq_sound (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {t φ : SmtTerm}
     (h : __smtx_model_eval M φ = SmtValue.Boolean true) :
-    ∀ ψ ∈ guardedAt t φ, __smtx_model_eval M ψ = SmtValue.Boolean true := by
+    ∀ ψ ∈ guardedAtEq t φ, __smtx_model_eval M ψ = SmtValue.Boolean true := by
   intro ψ hψ
-  unfold guardedAt at hψ
+  unfold guardedAtEq at hψ
   split at hψ
   swap
   · simp only [List.mem_singleton] at hψ
@@ -4807,6 +4813,62 @@ theorem guardedAt_sound (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {t 
       cases b2 <;> rfl
     · rw [key (numeral_eq_true hb).symm]
       rfl
+
+/-- The clauses of `guardedAtEq` of an equation are Booleans. -/
+theorem guardedAtEq_bool {M : SmtModel} {t l r : SmtTerm} :
+    ∀ ψ ∈ guardedAtEq t (.eq l r), ∃ b, __smtx_model_eval M ψ = SmtValue.Boolean b := by
+  intro ψ hψ
+  have heq : ∀ x y : SmtTerm, ∃ b, __smtx_model_eval M (.eq x y) = SmtValue.Boolean b := fun x y => by
+    rw [eval_eq_term]
+    exact eval_eq_isBool _ _
+  have himp : ∀ x y x' y' : SmtTerm,
+      ∃ b, __smtx_model_eval M (.imp (.eq x y) (.eq x' y')) = SmtValue.Boolean b := fun x y x' y' => by
+    obtain ⟨b1, h1⟩ := heq x y
+    obtain ⟨b2, h2⟩ := heq x' y'
+    show ∃ b, __smtx_model_eval_imp (__smtx_model_eval M (.eq x y))
+      (__smtx_model_eval M (.eq x' y')) = _
+    rw [h1, h2]
+    cases b1 <;> cases b2 <;> exact ⟨_, rfl⟩
+  unfold guardedAtEq at hψ
+  repeat' split at hψ
+  all_goals
+    simp only [List.mem_cons, List.mem_nil_iff, or_false] at hψ
+    first
+      | (rcases hψ with rfl | rfl | rfl <;> first | exact heq _ _ | exact himp _ _ _ _)
+      | (subst hψ; exact heq _ _)
+
+/-- The clauses of `guardedAt` hold where the equation does. -/
+theorem guardedAt_sound (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {t φ : SmtTerm}
+    (h : __smtx_model_eval M φ = SmtValue.Boolean true) :
+    ∀ ψ ∈ guardedAt t φ, __smtx_model_eval M ψ = SmtValue.Boolean true := by
+  intro ψ hψ
+  unfold guardedAt at hψ
+  split at hψ
+  swap
+  · exact guardedAtEq_sound hty hw h ψ hψ
+  next F l r =>
+  obtain ⟨χ, hχ, rfl⟩ := List.mem_map.mp hψ
+  have h' : __smtx_model_eval_or (__smtx_model_eval M F) (__smtx_model_eval M (.eq l r)) =
+      SmtValue.Boolean true := h
+  obtain ⟨bχ, hbχ⟩ := guardedAtEq_bool (M := M) χ hχ
+  show __smtx_model_eval_or (__smtx_model_eval M F) (__smtx_model_eval M χ) = _
+  cases hF : __smtx_model_eval M F with
+  | Boolean bF =>
+    rw [hF] at h'
+    cases bF
+    · have hE : __smtx_model_eval M (.eq l r) = SmtValue.Boolean true := by
+        cases hE : __smtx_model_eval M (.eq l r) with
+        | Boolean be =>
+          rw [hE] at h'
+          cases be
+          · exact absurd h' (by simp [__smtx_model_eval_or, native_or])
+          · rfl
+        | _ => rw [hE] at h'; simp [__smtx_model_eval_or] at h'
+      rw [guardedAtEq_sound hty hw hE χ hχ]
+      rfl
+    · rw [hbχ]
+      cases bχ <;> rfl
+  | _ => rw [hF] at h'; simp [__smtx_model_eval_or] at h'
 
 /-- The clauses of `closFailClauses` hold. -/
 theorem closFailClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
