@@ -300,9 +300,21 @@ theorem eval_red (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {K : List
       split
       · next h => exact (eval_otherTester hK h).symm
       · exact eval_testerR hty hwf s d i x
+    case Apply g y =>
+      simp only [red]
+      apply eval_lookupOr hK
+      have hf := eval_red hty hwf hK (.Apply g y)
+      have hx := eval_red hty hwf hK x
+      split
+      · next g' y' h =>
+        rw [h] at hf
+        rw [eval_apply_plain M (f := .Apply g' y') rfl, eval_apply_plain M (f := .Apply g y) rfl,
+          hx, hf]
+      · rw [eval_apply_plain M (f := .Apply g y) rfl, eval_apply_plain M (f := .Apply g y) rfl, hx]
     all_goals
       simp only [red]
-      exact eval_lookupOr hK (eval_cmpR _)
+      apply eval_lookupOr hK
+      simp only [__smtx_model_eval, eval_red hty hwf hK x]
   all_goals
     simp only [red]
     exact eval_lookupOr hK (eval_cmpR _)

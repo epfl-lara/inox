@@ -1747,6 +1747,17 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   failure term reduced, so that it makes the literals of the term known, and
   it is stated without a guard where evaluation goes through the application
   whatever the guard.
+  The body of such a lambda may call a function whose body is an assumption
+  of a pure body: the check takes the clause of each such call in the facts,
+  that the call is the body where the assumption holds (`closCallClauses`,
+  as `callClauses` where the lambdas are those of `LamBody`).
+  The reduction of the entailment reduces the arguments of applications
+  (`red`, `eval_red`), so that a call at a conditional argument is the call at
+  the branch that the known literals choose. A clause of a step may define a
+  Boolean from a local symbol that names a value, such as whether the
+  argument of a call is zero: the check also takes the clauses of the steps
+  with the definitions of these symbols in place (`valueClauses`), which the
+  reduction then decides.
   A fact may state that a symbol is false, under a guard or not, where the
   certificate has no definition of the symbol: the failure of a call that the
   solver never reached. Such a symbol is defined as false where it is fresh

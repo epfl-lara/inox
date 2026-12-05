@@ -1236,6 +1236,11 @@ def closHoldClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (I
       | .imp _ q => !U.contains (.imp (.Boolean true) q)
       | _ => true
 
+/-- `callClauses`, where the check takes the lambdas of `Lc` as the closures of their bodies:
+their bodies may call the functions of an assumption. -/
+def closCallClauses (r : TermSteps) (D : List Data) (Lc : List Equation) : List SmtTerm :=
+  if Lc.isEmpty then [] else callClauses r D
+
 /-- The clauses about the applications of lambdas: they don't fail where their bodies can't, and
 the witnesses. -/
 def lamClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
@@ -1521,6 +1526,16 @@ def plainSubst (fresh : List Step) (C : List SmtTerm) (K : List (SmtTerm × Bool
   !σ.isEmpty && decide (substN σ 4 (__eo_to_smt t) ≠ __eo_to_smt t) &&
     substNB σ 4 (__eo_to_smt t) && entailedBy [] C K (substN σ 4 (__eo_to_smt t))
 
+/-- The clauses of the steps with the definitions of `valueBindings` in place, where that changes
+them: a clause may define a Boolean from a local symbol of a value, which the reduction decides
+once the value is in its place. -/
+def valueClauses (r : TermSteps) : List SmtTerm :=
+  let σ := valueBindings r.fresh
+  if σ.isEmpty then []
+  else (extend r.base r.fresh).filterMap fun c =>
+    if (decide (substN σ 4 (__eo_to_smt c) ≠ __eo_to_smt c) && substNB σ 4 (__eo_to_smt c)) = true
+    then some (substN σ 4 (__eo_to_smt c)) else none
+
 /-- The fact `t` holds where the calls that evaluation goes through have values: as
 `reachedCovered0` decides, or since it follows from the clauses of the steps, what the steps
 make true (`guardedTrue`), that a term of a datatype is one of its constructors (`exhaustClauses`)
@@ -1537,6 +1552,8 @@ def reachedCoveredT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     closFailClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
     closValClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
     closHoldClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
+    closCallClauses r (dataOf r) Lc ++
+    valueClauses r ++
     witClausesV r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) wit ++
     (substClauses r covered ++ refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra)
   fun t => covered t || (entailedBy [] C r.baseLits (__eo_to_smt t) ||
@@ -1690,6 +1707,8 @@ def coverT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
       closFailClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
       closValClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
       closHoldClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
+      closCallClauses r (dataOf r) Lc ++
+      valueClauses r ++
       witClausesV r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) wit ++
       (substClauses r c0.covers ++
         refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra)) r.baseLits
@@ -5804,6 +5823,8 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         closFailClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
         closValClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
         closHoldClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
+        closCallClauses r (dataOf r) Lc ++
+        valueClauses r ++
         witClausesV r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) wit ++
         (substClauses r (reachedCovered0T r R Rr typed Ra Ls Lc) ++
           refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra),
@@ -5834,6 +5855,37 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       swap
       · subst hDr hSr hΓr
         exact witClausesV_sound hS hP hty hEnv hG.1 hsat.1 hWv c hc
+      rcases List.mem_append.mp hc with hc | hc
+      swap
+      · simp only [valueClauses] at hc
+        split at hc
+        · cases hc
+        · obtain ⟨u, hu, hc⟩ := List.mem_filterMap.mp hc
+          split at hc
+          swap
+          · cases hc
+          next hnb =>
+          cases hc
+          simp only [Bool.and_eq_true] at hnb
+          have hσ : ∀ e ∈ valueBindings r.fresh, (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
+              M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2 := by
+            intro e he'
+            obtain ⟨st, hst, hb⟩ := List.mem_filterMap.mp (List.mem_filter.mp he').1
+            cases st <;> simp only [reduceCtorEq] at hb
+            rename_i c' u'
+            exact defBinding_sound hty hsat.1 hb
+              (hsat.2 _ (hsub (clause_mem_extend (t := Extend.mkEq c' u') hst
+                (List.mem_singleton.mpr rfl))))
+          rw [eval_substN hσ _ _ hnb.2]
+          exact hsat.2 u (hsub hu)
+      rcases List.mem_append.mp hc with hc | hc
+      swap
+      · subst hDr hSr hΓr
+        unfold closCallClauses at hc
+        split at hc
+        · cases hc
+        · obtain ⟨t, _, ht⟩ := List.mem_filterMap.mp hc
+          exact callClause_sound hO hty hS hG.1 hsat.1 hE ht
       rcases List.mem_append.mp hc with hc | hc
       swap
       · subst hDr hSr hΓr
