@@ -2245,11 +2245,14 @@ theorem eqCheck_spec (hD : DataOk D) (hF : FoData D) {eqs : List Equation} {U : 
 
 /-- The functions `U` that no equation defines have bodies of their types in `P`, or the graph
 `G` answers their calls with values of their types, or they apply function values as the
-semantics does (`AppSig`). -/
+semantics does (`AppSig`), or they say where these applications fail, which the model, and not
+the graph, interprets (`FailSig`), as those marked so do, and those that order function values
+are answered by a rank that decreases along captures (`OrdOk`). -/
 def FreeOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S U : List Sig) : Prop :=
   (∀ s ∈ U, (s.app = false ∧
-    ((∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s)) ∨
-      AppSig G O P D s) ∧ (∀ s ∈ U, s.fail = true → FailSig G O P s) ∧ OrdOk G U
+    ((∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s ∨
+      FailSig G O P D s)) ∨
+      AppSig G O P D s) ∧ (∀ s ∈ U, s.fail = true → FailSig G O P D s) ∧ OrdOk G U
 
 /-- No function orders function values: any rank does. -/
 theorem ordOk_of_none {G : Graph} {U : List Sig} (h : ∀ s ∈ U, s.ord = false) : OrdOk G U :=
@@ -2309,7 +2312,7 @@ theorem freeOk_of_bodiesR (R : List Refinement) (hD : DataOk D) (hF : FoData D) 
   obtain ⟨b, hp⟩ := exists_zip_left hB.1.symm hs
   rcases hB.2 _ hp with ⟨hG, hty⟩ | hgr
   swap
-  · exact .inr hgr
+  · exact .inr (.inl hgr)
   refine .inl ⟨b, ⟨hG, ?_⟩, hty⟩
   show lookup_fun (eqs.map funOf ++ freeDefs U bodies) s.name = _
   rw [lookup_fun_append_right _ (fun fd hfd heq => by

@@ -2882,7 +2882,7 @@ theorem lamClos0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       (by simp)
     rw [List.nil_append] at hlc
     rw [eval_spine _ _ _ rfl, hlc, hhd,
-      (hcallsT n (hM.calls n)).2 _ hs0 happ w ws v hvs0 hca]
+      (hcallsT n (hM.calls n)).2.1 _ hs0 happ w ws v hvs0 hca]
     -- the first argument is the same value of Logos as the closure
     rw [hpe, hps] at hfirst
     cases us with
@@ -3054,18 +3054,10 @@ theorem failsAt_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   subst hss
   rcases sres_cases hP hs hcall with ⟨hf, -⟩ | ⟨-, f, xs, rfl, hca⟩
   · rw [happ] at hf; cases hf
-  obtain ⟨g, hg, hgf⟩ := hP.fails sF hsF hfail
-  obtain ⟨b, hb, hbt⟩ := hgf f xs
-  have hbf : b = false := by
-    cases b
-    · rfl
-    · exact absurd hca (hbt.mp rfl n v)
-  subst hbf
-  have hcF := (hM.calls 1).1 sF hsF [] (f :: xs) (.BoolV false) (hps ▸ hvs)
-    (by rw [fcall_graph hg (by decide)]; exact hb)
+  have hcF := (hM.calls 1).2.2 sF hsF hfail f xs (hps ▸ hvs)
+  rw [decide_eq_false (fun h : Fails G O P f xs => h n v hca)] at hcF
   have hev : __smtx_model_eval M d.2 = SmtValue.Boolean false := by
     rw [← hsp, hhF, eval_spine _ _ _ rfl, hargs, hus, hcF]
-    rfl
   rw [← hdc]
   exact Inox.eval_eq_bool (hM.defs d hd) hev
 
@@ -4467,6 +4459,62 @@ theorem witClause_sound (hS : SigOk D S) {Γ : List (Id × Ty)} {env : Env}
     · cases ba <;> cases bb <;> simp_all
     · cases h; simp_all
 
+/-- `witClause_sound` where `w.1` says where the applications fail, which the model
+interprets (`FailSig`). -/
+theorem witClause_soundF (hS : SigOk D S) {Γ : List (Id × Ty)} {env : Env}
+    (hE : EnvTy D Γ env) {M : SmtModel} (hA : Agrees G O P D S Γ env M) {w : Wit}
+    (hs : WitSpec D S Γ w) (hfail : w.1.fail = true) (h : ∃ ca cb cs cd, ∃ n : Int, ∃ ba bb, lookup_var (env_vars env) w.2.1.1 = .Ok ca ∧
+      lookup_var (env_vars env) w.2.2.1.1 = .Ok cb ∧
+      List.Forall₂ (fun q c => lookup_var (env_vars env) q.1 = .Ok c) w.2.2.2.1 cs ∧
+      lookup_var (env_vars env) w.2.2.2.2.1 = .Ok cd ∧
+      decide (Fails G O P ca cs) = ba ∧ decide (Fails G O P cb cs) = bb ∧
+      (trV D ca ≠ trV D cb → ba ≠ bb ∨ ba = false ∧ bb = false ∧ cd = .BoolV true)) :
+    __smtx_model_eval M (witClause D w) = SmtValue.Boolean true ∧
+      ∀ fa fb xa xb, __smtx_model_eval M fa = .Boolean xa → __smtx_model_eval M fb = .Boolean xb →
+        __smtx_model_eval M (witClauseC D w fa fb) = SmtValue.Boolean true := by
+  obtain ⟨ca, cb, cs, cd, n, ba, bb, hca, hcb, hcs, hcd, hfa, hfb, himp⟩ := h
+  have hconst : ∀ q c, Γ.lookup q.1 = some q.2 → lookup_var (env_vars env) q.1 = .Ok c →
+      __smtx_model_eval M (gconst D q) = trV D c ∧ HasV D c q.2 :=
+    fun q c hq hc => ⟨hA.2 q.1 q.2 hq c hc, hE q.1 q.2 hq c hc⟩
+  have hws : ∀ {qs : List (Id × Ty)} {cs : List Value}, (∀ q ∈ qs, Γ.lookup q.1 = some q.2) →
+      List.Forall₂ (fun q c => lookup_var (env_vars env) q.1 = .Ok c) qs cs →
+      (qs.map (gconst D)).map (__smtx_model_eval M) = cs.map (trV D) ∧
+        List.Forall₂ (HasV D) cs (qs.map Prod.snd) := by
+    intro qs cs hq h
+    induction h with
+    | nil => exact ⟨rfl, .nil⟩
+    | @cons q c qs cs hc _ ih =>
+      obtain ⟨ih1, ih2⟩ := ih fun p hp => hq p (.tail _ hp)
+      obtain ⟨h1, h2⟩ := hconst q c (hq q (.head _)) hc
+      exact ⟨by simp only [List.map_cons, h1, ← ih1, List.map_map], .cons h2 ih2⟩
+  obtain ⟨hcs1, hcs2⟩ := hws hs.ws hcs
+  obtain ⟨ha1, ha2⟩ := hconst _ ca hs.a hca
+  obtain ⟨hb1, hb2⟩ := hconst _ cb hs.b hcb
+  obtain ⟨hd1, hd2⟩ := hconst _ cd hs.d hcd
+  rw [hs.dty] at hd2
+  obtain ⟨bd, rfl⟩ : ∃ bd, cd = .BoolV bd := by cases cd <;> simp_all [HasV]
+  have happ : ∀ (q : Id × Ty) c b, __smtx_model_eval M (gconst D q) = trV D c → HasV D c w.2.1.2 →
+      decide (Fails G O P c cs) = b →
+      __smtx_model_eval M (spine (.UConst (nm w.1.name) (w.1.toDef D).ty)
+        (gconst D q :: w.2.2.2.1.map (gconst D))) = .Boolean b := by
+    intro q c b hq hc hf
+    rw [eval_spine _ _ _ rfl, List.map_cons, hq, hcs1, ← hf]
+    exact (hA.1 n).2.2 w.1 hs.sig hfail c cs (by rw [hs.tys]; exact .cons hc hcs2)
+  have hA' := happ w.2.1 ca ba ha1 ha2 hfa
+  have hB' := happ w.2.2.1 cb bb hb1 (hs.ab ▸ hb2) hfb
+  suffices hW : __smtx_model_eval M (witClause D w) = SmtValue.Boolean true from
+    ⟨hW, fun fa fb xa xb hfa hfb => witClauseC_of hA' hB' hfa hfb (by rw [hd1]; rfl) hW⟩
+  simp only [witClause, __smtx_model_eval, hA', hB', ha1, hb1, hd1]
+  rw [eval_eq_trV hS.data ha2]
+  simp only [trV]
+  by_cases heq : trV D ca = trV D cb
+  all_goals simp only [__smtx_model_eval_eq, __smtx_model_eval_imp, __smtx_model_eval_or,
+      __smtx_model_eval_not, __smtx_model_eval_and, native_veq, native_not, native_or, native_and]
+  · simp [heq]
+  · rcases himp heq with h | ⟨rfl, rfl, h⟩
+    · cases ba <;> cases bb <;> simp_all
+    · cases h; simp_all
+
 /-- The values of the variables of the witnesses are witnesses: where the two function values
 differ, one has a value at the values of the arguments and the other has none, or both have one
 and the value of whether they differ is true. Function values that differ have such arguments
@@ -4559,23 +4607,21 @@ theorem witClausesV_sound (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (I
   · simp at hc
   next hwit =>
   have key : ∀ w ∈ (witsOf r D S Γ).filter (fun w => w.1.fail),
-      ∃ ca cb cs cd n ba bb, lookup_var (env_vars env) w.2.1.1 = .Ok ca ∧
+      ∃ ca cb cs cd, ∃ n : Int, ∃ ba bb, lookup_var (env_vars env) w.2.1.1 = .Ok ca ∧
       lookup_var (env_vars env) w.2.2.1.1 = .Ok cb ∧
       List.Forall₂ (fun q c => lookup_var (env_vars env) q.1 = .Ok c) w.2.2.2.1 cs ∧
       lookup_var (env_vars env) w.2.2.2.2.1 = .Ok cd ∧
-      fcall G O P n w.1.name [] [] (ca :: cs) = .Ok (.BoolV ba) ∧
-      fcall G O P n w.1.name [] [] (cb :: cs) = .Ok (.BoolV bb) ∧
+      decide (Fails G O P ca cs) = ba ∧ decide (Fails G O P cb cs) = bb ∧
       (trV D ca ≠ trV D cb → ba ≠ bb ∨ ba = false ∧ bb = false ∧ cd = .BoolV true) := by
     intro w hwm
     obtain ⟨ca, cb, cs, cd, hca, hcb, hcs, hcd, himp⟩ := (hW hwit).1 w hwm
     obtain ⟨hwm', hfail⟩ := List.mem_filter.mp hwm
     obtain ⟨φ, _, hφ⟩ := List.mem_filterMap.mp hwm'
-    obtain ⟨g, hg, hgf⟩ := hP.fails w.1 (witOf_spec hφ).sig hfail
-    obtain ⟨ba, hba, hbat⟩ := hgf ca cs
-    obtain ⟨bb, hbb, hbbt⟩ := hgf cb cs
-    refine ⟨ca, cb, cs, cd, 1, ba, bb, hca, hcb, hcs, hcd,
-      by rw [fcall_graph hg (by decide)]; exact hba,
-      by rw [fcall_graph hg (by decide)]; exact hbb, fun hne => ?_⟩
+    obtain ⟨ba, hba⟩ : ∃ b, decide (Fails G O P ca cs) = b := ⟨_, rfl⟩
+    obtain ⟨bb, hbb⟩ : ∃ b, decide (Fails G O P cb cs) = b := ⟨_, rfl⟩
+    have hbat : ba = true ↔ ∀ n a, fapply G O P n ca cs ≠ .Ok a := hba ▸ decide_eq_true_iff
+    have hbbt : bb = true ↔ ∀ n a, fapply G O P n cb cs ≠ .Ok a := hbb ▸ decide_eq_true_iff
+    refine ⟨ca, cb, cs, cd, 1, ba, bb, hca, hcb, hcs, hcd, hba, hbb, fun hne => ?_⟩
     rcases himp hne with ⟨h1, n, a, h2⟩ | ⟨⟨n, a, h1⟩, h2⟩ | ⟨⟨n, a, h1⟩, ⟨m, b, h2⟩, h3⟩
     · refine .inl fun e => ?_
       exact hbbt.1 (e ▸ hbat.2 h1) n a h2
@@ -4596,7 +4642,7 @@ theorem witClausesV_sound (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (I
   rcases List.mem_append.mp hc with hc | hc
   · obtain ⟨w, hw', rfl⟩ := List.mem_map.mp hc
     obtain ⟨φ, _, hφ⟩ := List.mem_filterMap.mp (List.mem_filter.mp hw').1
-    exact (witClause_sound hS hE hA (witOf_spec hφ) (key w hw')).1
+    exact (witClause_soundF hS hE hA (witOf_spec hφ) (List.mem_filter.mp hw').2 (key w hw')).1
   · obtain ⟨⟨w, fa, fb⟩, hw', rfl⟩ := List.mem_map.mp hc
     obtain ⟨hw'', hfail⟩ := List.mem_filter.mp hw'
     obtain ⟨φ, hφm, hφ⟩ := List.mem_filterMap.mp hw''
@@ -4609,7 +4655,7 @@ theorem witClausesV_sound (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (I
           List.mem_filter.mpr ⟨List.mem_filterMap.mpr ⟨_, hφm, hw3⟩, hfail⟩
         obtain ⟨xa, hxa⟩ := eval_bool hty hw ht.1
         obtain ⟨xb, hxb⟩ := eval_bool hty hw ht.2
-        exact (witClause_sound hS hE hA (witOf_spec hw3) (key w hmem)).2 fa fb xa xb hxa hxb
+        exact (witClause_soundF hS hE hA (witOf_spec hw3) hfail (key w hmem)).2 fa fb xa xb hxa hxb
       · cases hφ
     · cases hφ
 
@@ -5018,14 +5064,17 @@ theorem closFailClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   have hmap : us.map (__smtx_model_eval M) = ws.map (trV D) := map_eq_of_forall₂ hws
   have hcM : __smtx_model_eval M (.UConst (nm c) (trT D C)) =
       trV D (.ClosureV (lamParams xs) (bodyOf e) env) := (hA.2 c C hΓc cv hcv).trans hcveq
-  obtain ⟨g, hg, hgf⟩ := hP.fails sF hsF hfail
-  obtain ⟨b, hb, hbt⟩ := hgf (.ClosureV (lamParams xs) (bodyOf e) env) ws
+  obtain ⟨b, hb⟩ : ∃ b, decide (Fails G O P (.ClosureV (lamParams xs) (bodyOf e) env) ws) = b :=
+    ⟨_, rfl⟩
+  have hbt : b = true ↔ ∀ n a, fapply G O P n (.ClosureV (lamParams xs) (bodyOf e) env) ws ≠ .Ok a :=
+    hb ▸ decide_eq_true_iff
   have hvs' : List.Forall₂ (HasV D) (.ClosureV (lamParams xs) (bodyOf e) env :: ws)
       ((sigOf e).params.map Prod.snd) := by
     rw [hps]
     exact .cons hclo (List.forall₂_map_right_iff.mpr hxs)
-  have hcF := (hA.1 1).1 sF hsF [] (.ClosureV (lamParams xs) (bodyOf e) env :: ws) (.BoolV b)
-    (by rw [hFp, ← hps]; exact hvs') (by rw [fcall_graph hg (by decide)]; exact hb)
+  have hcF := (hA.1 1).2.2 sF hsF hfail (.ClosureV (lamParams xs) (bodyOf e) env) ws
+    (by rw [hFp, ← hps]; exact hvs')
+  rw [hb] at hcF
   have hlhs : __smtx_model_eval M (spine (smtHead t) (.UConst (nm c) (trT D C) :: us)) =
       SmtValue.Boolean b := by
     rw [hhF, eval_spine _ _ _ rfl]
@@ -5319,7 +5368,7 @@ theorem closValClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       rw [fapply_closure hbs (by omega)]
       exact (Inox.FMono.feval_mono_all (G := G) (O := O) (P := P) (n := k)
         (m := max k 0 + 1 - 1) (by omega) (bodyOf e) (.Env tys (append_env bs vars))).ok hk
-    have hcA := (hA.1 (max k 0 + 1)).2 s0 hs0 happ _ ws v (by rw [hs0p]; exact hvs') hap
+    have hcA := (hA.1 (max k 0 + 1)).2.1 s0 hs0 happ _ ws v (by rw [hs0p]; exact hvs') hap
     simp only [List.map_cons] at hcA
     obtain ⟨hvT, hev⟩ := ev hO hty hS hP.data (call_ty' hO hty hS hP k) hbty _ v hEb hk
     have hrhs := hev _ hwf' (hcallsT k (hA.1 k)) hV1

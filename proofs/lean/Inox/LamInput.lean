@@ -981,7 +981,7 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   have hns := no_solution_of_reachedA (G := G) (extra := []) (fe := .NoFunctionEquality) sound hO hty hAccept hr hcheck htrust
     hsrc hreached hGe
     ⟨(fun sg hsg => by
-      refine Or.inl ⟨freeSigs_app (by rw [Inox.termSteps_fns hr]) sg hsg, Or.inr ?_⟩
+      refine Or.inl ⟨freeSigs_app (by rw [Inox.termSteps_fns hr]) sg hsg, Or.inr (Or.inl ?_)⟩
       have hok := hfree sg hsg
       simp only [freeOk, Bool.and_eq_true] at hok
       obtain ⟨hii, hok⟩ := hok

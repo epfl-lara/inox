@@ -1699,10 +1699,37 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   dispatchers that its hints name (see `Inox/Source.lean` above).
   The script also has, for a type of function values, a function that says
   where their applications fail. It is a function of the signatures
-  (`Sig.fail`, read from the hints like the dispatchers), and the typing of
-  the program asks that the graph answers its calls by whether the application
-  of the function value to the arguments has no value, whatever the fuel
-  (`FailSig`). The check then takes the facts that say that an application
+  (`Sig.fail`, read from the hints like the dispatchers). The model
+  interprets it by whether the application of the function value to the
+  arguments has no value, whatever the fuel (`Fails`, the last part of
+  `CallsOk`, `failInterp`), and the typing of the program asks that the graph
+  doesn't answer its calls and that it is no function of the program
+  (`FailSig`): evaluation never calls it, and no graph could answer its calls
+  so, as a closure may call it on itself and have a value exactly where the
+  graph says that it has none (`no_failure_graph`). `FailSig` also asks of
+  the coding of function values that two function values and arguments that
+  are the same values of Logos have a value at once, so that the model is
+  well defined; it follows from `AppSig` for the dispatcher of the same
+  parameters (`failSig_of_appSig`).
+  [`Coded.lean`](Inox/Coded.lean) discharges these conditions for the
+  certificates whose functions that no equation defines are only dispatchers
+  of function values from integers, Booleans and bit-vectors to one of these
+  and the functions of the failures of their applications (`codedSig`): with
+  the typing of the oracle and no graph, the query of an accepted certificate
+  whose facts are all covered has no solution in the program that doesn't
+  compare functions, with the coding by classes
+  (`no_solution_of_reached_classes`), and in the program that compares them
+  by their values, with the coding by the closures with the same values
+  (`no_solution_of_reached_ext`). Their only hypotheses on function values
+  are that the oracle is sound and answers alike on equivalent values
+  (`Oracle.Respects`). What is left: the functions of other types (functions
+  as arguments or results, data), which `appSig_ext` doesn't cover and
+  `codedSig` doesn't accept; a certificate whose other uninterpreted
+  functions need a graph, whose answers the closures of a solution may call,
+  so that the typing of the oracle, which evaluates without a graph, is not
+  that of the applications; and the hypotheses of the variants that cover
+  lambda bodies (`LamBody`, `FailOk`, `WitOk`, `WitsV`), which are about the
+  values of the solution. The check then takes the facts that say that an application
   doesn't fail where evaluation goes through it (`Paths.unreach`,
   `unreach_sound`): the application has a value there.
   [`FailTerm.lean`](Inox/FailTerm.lean) gives an expression its failure term

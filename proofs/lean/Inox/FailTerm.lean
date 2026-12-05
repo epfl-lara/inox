@@ -719,10 +719,10 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
     obtain ⟨hfT, hfM⟩ := val_ty hO hty hS hP hE hwf hC hVars hf hfv
     obtain ⟨hvT, hvM⟩ := ev_list hE args As vs hl
       (fun p hp => ev hO hty hS hP.data (call_ty' hO hty hS hP n2) (hargs p hp)) hvs
-    obtain ⟨g, hg, hgf⟩ := hP.fails sF hFm hFp.1
-    obtain ⟨b, hb, hbt⟩ := hgf fv vs
-    have hcF := (hC 1).1 sF hFm [] (fv :: vs) (.BoolV b) (by rw [hFps]; exact .cons hfT hvT)
-      (by rw [fcall_graph hg (by decide)]; exact hb)
+    obtain ⟨b, hb⟩ : ∃ b, decide (Fails G O P fv vs) = b := ⟨_, rfl⟩
+    have hbt : b = true ↔ ∀ n a, fapply G O P n fv vs ≠ .Ok a := hb ▸ decide_eq_true_iff
+    have hcF := (hC 1).2.2 sF hFm hFp.1 fv vs (by rw [hFps]; exact .cons hfT hvT)
+    rw [hb] at hcF
     have hev : __smtx_model_eval M (spine (.UConst (nm sF.name) (sF.toDef D).ty)
         (tr D S Γ f :: trs D S Γ args)) = .Boolean b := by
       rw [eval_spine _ _ _ rfl]
