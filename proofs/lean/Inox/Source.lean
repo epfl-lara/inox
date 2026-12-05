@@ -558,6 +558,12 @@ theorem bindsTy_spec {D : List Data} (hF : FoData D) {S : List Sig} {x : Id} {T 
   · exact .inr (.inl rfl)
   · exact .inr (.inr hd)
 
+/-- Whether the dispatchers of the script hold one for the functions of kind `k`: the
+equality of two such functions is then read against that dispatcher's condition. -/
+def fnEqB (S : List Sig) : K → Bool
+  | .fn ks b => (findApp S (K.tys ks) b.ty).isSome
+  | _ => false
+
 mutual
 /-- The kind of the type of `e`, if it is an expression of the fragment. -/
 def infer (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Option K
@@ -575,7 +581,9 @@ def infer (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Optio
     if infer D S Γ a = some .bool ∧ infer D S Γ b = some .bool then some .bool else none
   | .Equals a b =>
     match infer D S Γ a, infer D S Γ b with
-    | some k, some k' => if k = k' ∧ k.isFo = true then some .bool else none
+    | some k, some k' =>
+      if k = k' ∧ (k.isFo || fnEqB S k) = true then some .bool
+      else none
     | _, _ => none
   | .BVLiteral s w x =>
     if 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat then some (.bv s w) else none
@@ -811,8 +819,12 @@ theorem infer_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (I
         simp only [Option.some.injEq] at h
         obtain ⟨hk, hfo⟩ := hk
         subst hk; subst h
-        exact .equals (infer_sound hD hF S Γ a _ ha) (infer_sound hD hF S Γ b _ hb)
-          ⟨K.fo _ hfo, .inr hF⟩
+        refine .equals (infer_sound hD hF S Γ a _ ha) (infer_sound hD hF S Γ b _ hb) ?_
+        rcases Bool.or_eq_true_iff.mp hfo with hfo | hfn
+        · exact .inl ⟨K.fo _ hfo, .inr hF⟩
+        · cases k1 with
+          | fn ks b => exact .inr ⟨_, _, rfl, hfn⟩
+          | _ => cases hfn
       · cases h
     · cases h
   | .Plus a b, k, h => by

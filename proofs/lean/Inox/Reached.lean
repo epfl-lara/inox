@@ -2324,7 +2324,7 @@ theorem lamClos0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     simp only [List.map_cons] at hvs
     cases hvs with
     | cons hwC hws =>
-    obtain ⟨v0, hv0, hvv⟩ := hA.2.2.2.2 n w ws v (.ClosureV (lamParams xs) (bodyOf e) env) ws
+    obtain ⟨v0, hv0, hvv⟩ := hA.2.2.2.2.1 n w ws v (.ClosureV (lamParams xs) (bodyOf e) env) ws
       hvs0 (hs0p ▸ hps ▸ List.Forall₂.cons hclo hws)
       (by show trV D w :: ws.map (trV D) = _ :: ws.map (trV D); rw [hwc.trans hcveq]) hca
     cases env with

@@ -1604,12 +1604,19 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   function value (`Sig.app`, `HasTy.app`), and the typing of the program asks
   that the results of the applications have its type and are the same value
   of Logos for functions and arguments that are the same values of Logos,
-  which have a result wherever the others do (`AppSig`). [`Applied.lean`](Inox/Applied.lean) proves both for the
+  which have a result wherever the others do (`AppSig`). An equality of two
+  expressions of a function type that has a dispatcher is an expression of
+  the fragment (`FunEq`, `HasTy.equals`, `fnEqB` in the source check), and
+  the typing of the program asks that the program's equality of two function
+  values of that type says whether they are the same value of Logos, where it
+  has an answer (the last condition of `AppSig`): a program that doesn't
+  compare functions has none, and for the others it is a condition on the
+  integers of the function values. [`Applied.lean`](Inox/Applied.lean) proves these for the
   applications of the semantics, where the oracle types the function values
   (`apply_has_type`, `apply_same`), so that a dispatcher of function values
   whose arguments and results are integers, Booleans, bit-vectors or function
-  values is one of the typing of the programs without a graph
-  (`appSig_noGraph`). The signatures read from a certificate have the
+  values is one of the typing of the programs without a graph that don't
+  compare functions (`appSig_noGraph`). The signatures read from a certificate have the
   dispatchers that its hints name (see `Inox/Source.lean` above).
   [`Lowered.lean`](Inox/Lowered.lean) relates an expression of the input to
   what Logos reads of its lowering, whose symbols have other names, whose
