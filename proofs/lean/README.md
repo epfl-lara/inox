@@ -264,7 +264,9 @@ holds under the literals that `p` being true makes known, for each disjunct of
 `true` under the known literals (`red`: a known subterm is its value, an `ite`
 whose condition reduces to a literal is its branch, Boolean operators of
 literals are reduced, `(= x y)` is true when `x` and `y` reduce to the same
-term, and the tester of a constructor applied to a constructor is decided,
+term and false when they reduce to two different integers, `eqR`, a
+comparison of two terms of integers, sums and differences is decided,
+`cmpR`, and the tester of a constructor applied to a constructor is decided,
 `testerR`, as is one where the tester of another constructor of the same term
 is known true, `otherTester`); and an instance of a defining equation holds.
 The known literals include those that a true disjunction with an operand that reduces to false makes
@@ -1131,7 +1133,11 @@ only. It does, and `reachedCheck` decides it:
   `refClauses` under `tb`.
   An implication `(=> g φ)` also follows where `(=> g φ')` does, `φ'` being
   `φ` with the definitions of the guarded steps that `g` guards in place
-  (`guardedSubst`).
+  (`guardedSubst`). A fact also follows where it does with the definitions
+  without a guard of the symbols that are not Booleans in place
+  (`plainSubst`, `plainSubst_sound`): a fact states the value of the
+  application of a lambda as the local symbol of its body, where the clause
+  of the closure states it as the body.
   The counterexample `(=> g (= c u))` of a quantifier
   that the query negates defines its symbol `c`, a fresh-symbol step, and the
   source expressions have `u` in its place (`cxDefs`), so that the constants of
@@ -1278,7 +1284,11 @@ and nothing less (`pickRead`); `--tuples` reports it whatever it shows. The
 second reading also has the dispatchers and the function variables of the
 table (`fnHints`): the rows of kind `application`, and the variables whose
 row has a function type or that the script gives a dispatcher as its first
-argument. `no_input_solution` is of the reading without them. Where the
+argument. A function type may be over the datatypes of the script, which the
+rows of kind `sort` name the types of (`dataSorts`). Each dispatcher of the
+hints has a signature, whether or not the query applies a function value of
+its type (`appHints`): the facts may apply one that the query only passes to
+another function. `no_input_solution` is of the reading without them. Where the
 equations of lambdas of that reading are those of closures (`lamsOf`), the
 reports are of `no_solution_of_reachedL` and say how many lambdas it takes as
 the closures of their bodies.
@@ -1717,6 +1727,42 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   integers have such arguments where the integers are those of the closures
   with the same values (`witness_differ` of
   [`Extensional.lean`](Inox/Extensional.lean)).
+  Where no application fails, the fact is only that the variable of whether
+  the values differ is true where the two function values differ, and its
+  clause holds where that is so of the values (`wit0Of`, `WitV0`).
+  The application of the dispatcher to a lambda that is the closure of its body
+  is the body at the arguments, or the body fails there, at any arguments and
+  not only at those where evaluation applies the closure (`closValClauses`,
+  `closValClause_sound`): the facts that compare two function values state
+  the bodies at the variables of a witness. They state them of fresh copies of
+  the lambdas, which the certificate declares without a definition, and a copy
+  is defined as the lambda of the query of the same equation where it is fresh
+  (`lambdaCopies` of [`Terms.lean`](Inox/Terms.lean)).
+  Where the body may fail, the clause of a copy holds unless the body fails
+  at the arguments, as that of the lambda does (`guardedAt`).
+  A fact may state that a symbol is false, under a guard or not, where the
+  certificate has no definition of the symbol: the failure of a call that the
+  solver never reached. Such a symbol is defined as false where it is fresh
+  (`unreachedDefs`), which the fact then follows from.
+  Where the certificate defines such a symbol under a guard, `(=> g (= c
+  rhs))`, as the failure of a call that the solver unfolded, the symbol is
+  defined as `(and g rhs)`, false where the guard is, and the guarded
+  definition is then a fact that follows (`strictDefs`); so are the symbols
+  that `rhs` is defined from, the failures of the calls of the body
+  (`unreachedSyms`). This is only of the symbols of the rules of kind
+  `Unreachable`: the model makes the other Boolean symbols of guarded
+  definitions true where their guards are false (`Step.Only`).
+  A set may hold function values (`SetEl` of [`Data.lean`](Inox/Data.lean)):
+  the semantics compares them where it inserts one or looks one up, and such
+  a comparison may have no result. Where it has one, the result is whether the
+  two are the same integer, by what the dispatcher of their type says
+  (`CmpV`, `cmpV_of`), so the operations of the sets that have values have
+  those of their terms (`set_contains_ok`, `subset_ok`, `set_insert_hasV`,
+  `set_filter_hasV`). The typing asks for a dispatcher of the type where an
+  operation compares elements (`HasTy.setAdd`, `HasTy.elementOf`). The term of
+  an empty set of function values has the sort of the sets of integers, and
+  is read with the type of the function value that is added to the set or
+  looked up in it, which the certificate names (`BackHints`, `reBase`).
   [`Lowered.lean`](Inox/Lowered.lean) relates an expression of the input to
   what Logos reads of its lowering, whose symbols have other names, whose
   errors are assumptions that fail and whose sums and products of two integers

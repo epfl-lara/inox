@@ -1669,6 +1669,85 @@ def withSkolems (base : List Term) (cs : List (Term × Term × Term)) (fresh : L
     names := addClauseNames names st.clauses
   return out.toList
 
+/-- The definitions `(= c l)` of the variables `c` of the lambdas of the equations `lams` that the
+base clauses don't mention, as the variable `l` of another lambda that they mention and whose
+equation is that of `c` with `l` for `c`: a comparison of two function values goes through fresh
+copies of their lambdas, which the certificate declares and doesn't define. Nothing relies on
+this: a definition is a step only where its symbol is fresh (`addDefinitions`). -/
+def lambdaCopies (base : List Term) (lams : List Equation) : List Term :=
+  let names := addClauseNames {} base
+  let named (c : Term) : Bool := match asConst (__eo_to_smt c) with
+    | some (s, _) => names.contains s
+    | none => true
+  lams.filterMap fun e => match e.args with
+    | c :: _ =>
+      if named c then none
+      else lams.findSome? fun e' => match e'.args with
+        | l :: _ =>
+          if named l && replaceAll [(c, l)] e.term == e'.term then
+            some (.Apply (.Apply (.UOp .eq) c) l)
+          else none
+        | [] => none
+    | [] => none
+
+/-- The constants of `t`. -/
+def constsOf : Term → List Term
+  | .Apply f a => constsOf f ++ constsOf a
+  | c@(.UConst _ _) => [c]
+  | _ => []
+
+/-- The Boolean symbols that the facts say are false, `(not c)` or `(=> g (not c))`. -/
+def falseSyms (facts : List Term) : List Term :=
+  (facts.filterMap fun t => match t with
+    | .Apply (.Apply (.UOp .imp) _) (.Apply (.UOp .not) c@(.UConst _ _)) => some c
+    | .Apply (.UOp .not) c@(.UConst _ _) => some c
+    | _ => none).eraseDups.filter fun c =>
+      decide (__smtx_typeof (__eo_to_smt c) = SmtType.Bool)
+
+/-- The Boolean symbols that the facts `facts` of the rules of kind `Unreachable` say are false,
+and those that they are defined from under a guard, through the guarded definitions of `fresh`:
+the failures of the calls that cannot fail, and of the calls of their bodies. -/
+def unreachedSyms (fresh : List Step) (facts : List Term) : List Term := Id.run do
+  let isBool (c : Term) : Bool := decide (__smtx_typeof (__eo_to_smt c) = SmtType.Bool)
+  let mut seen : List Term := falseSyms facts
+  let mut todo := seen
+  for _ in [0:fresh.length + 1] do
+    if todo.isEmpty then break
+    let next := (todo.flatMap fun c => fresh.flatMap fun st => match st with
+      | .defineGuarded c' _ rhs => if c' == c then (constsOf rhs).filter isBool else []
+      | _ => []).eraseDups.filter fun c =>
+        !seen.contains c && fresh.all fun st => match st with
+          | .defineGuarded _ _ _ => true
+          | st => st.const != c
+    seen := seen ++ next
+    todo := next
+  return seen
+
+/-- The steps `fresh` where the guarded definition `(=> g (= c rhs))` of a symbol `c` of
+`unreachedSyms` is the definition `(= c (and g rhs))`, which makes `c` false where the guard is,
+and the clauses of these guarded definitions, which are then facts. -/
+def strictDefs (fresh : List Step) (facts : List Term) : List Step × List Term :=
+  let syms := unreachedSyms fresh facts
+  (fresh.map fun st => match st with
+    | .defineGuarded c g rhs => if syms.contains c then .define c (Extend.mkAnd g rhs) else st
+    | st => st,
+   fresh.flatMap fun st => match st with
+    | .defineGuarded c _ _ => if syms.contains c then st.clauses else []
+    | _ => [])
+
+/-- The definitions `(= c false)` of the symbols `c` of `syms` that are the symbol of no step of
+`fresh` or definition of `defs`: the failure of a call that cannot fail is a symbol that the
+certificate declares and only says is unreachable, or that only the definition of another
+mentions, where the solver didn't unfold the call. Nothing relies on this: a definition is a
+step only where its symbol is fresh (`addDefinitions`). -/
+def unreachedDefs (fresh : List Step) (defs syms : List Term) : List Term :=
+  let taken (c : Term) : Bool := fresh.any (·.const == c) || defs.any fun d => match d with
+    | .Apply (.Apply (.UOp .eq) v) _ => v == c
+    | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) v) _) => v == c
+    | _ => false
+  syms.filterMap fun c =>
+    if taken c then none else some (.Apply (.Apply (.UOp .eq) c) (.Boolean false))
+
 /-- The steps of the clauses `terms` of the second parse: the base clauses are the query's
 assumptions, the source expressions of the instances of `expression` kind and the completeness
 assumptions, those of the latter two that mention none of the constants of the steps of the
@@ -1701,7 +1780,12 @@ def termStepsOf (checked : Checked) (terms : List Term)
     Std.HashSet.ofList (ms.filterMap fun m => numbers.get? (text m)))
   match ruleSteps counts ruleTerms made with
   | .error e => .error e
-  | .ok (fresh, facts, derived, cyclic) =>
+  | .ok (fresh0, facts, derived, cyclic) =>
+    -- the failures that the facts say are false are false where their guards are
+    let unreachable := ((facts.zip (factKinds checked counts ruleTerms fresh0)).filter
+      (·.2.1 == "Unreachable")).map (·.1)
+    let (fresh, strict) := strictDefs fresh0 unreachable
+    let unreached := (falseSyms facts ++ unreachedSyms fresh0 unreachable).eraseDups
     -- the counterexamples of the quantifiers (`counterexampleOf`); the source expressions have
     -- the instances at them in the place of the local symbols, so that a counterexample is only
     -- fresh where the source expressions are not base clauses
@@ -1769,26 +1853,33 @@ def termStepsOf (checked : Checked) (terms : List Term)
       | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) v) _) => v == c
       | _ => false
     let given := unconstrainedTerms checked
+    let lams := (lambdaEquations checked).map ({ · with tuples := tups, fns := fns })
+    let copies := lambdaCopies base lams
     let tried :=
-      addDefinitions eqs base (unconstrained eqs base fresh defs facts defd given ++ fresh) defs stated
+      let fresh' := unconstrained eqs base fresh defs facts defd given ++ fresh
+      addDefinitions eqs base fresh' (defs ++ copies ++ unreachedDefs fresh' defs unreached) stated
     let placed (c : Term) : Bool := defd c && tried.any fun st => match st with
       | .define c' _ => c' == c
       | .defineGuarded c' _ _ => c' == c
       | _ => false
     let fresh := unconstrained eqs base fresh defs facts placed given ++ fresh
-    let facts := facts ++ cyclic
+    let falses := unreachedDefs fresh defs unreached
+    let facts := facts ++ cyclic ++ strict
     .ok { assums := [], base,
-          fresh := withSkolems base sks (addDefinitions eqs base fresh defs stated),
+          fresh := withSkolems base sks
+            (addDefinitions eqs base fresh (defs ++ copies ++ falses) stated),
           facts, derived, equations := eqs, tuples := tups,
-          lambdas := (lambdaEquations checked).map ({ · with tuples := tups, fns := fns }),
+          lambdas := lams,
           instances := instances.1, shared := trues, axioms := axioms.length,
           expressions := exprs.length,
           completeBase := completeBase.length,
-          kinds := factKinds checked counts ruleTerms fresh ++
+          kinds := factKinds checked counts ruleTerms (fresh ++ fresh0) ++
             (completeFacts.map fun (_, c) => ("complete", c)) ++
-            cyclic.map fun _ => ("Enables", .atom "cycle"), cx,
-          tags := factTags checked counts ruleTerms fresh ++
-            (completeFacts.map fun _ => none) ++ cyclic.map fun _ => none,
+            (cyclic.map fun _ => ("Enables", .atom "cycle")) ++
+            strict.map fun _ => ("Define", .atom "guarded"), cx,
+          tags := factTags checked counts ruleTerms (fresh ++ fresh0) ++
+            (completeFacts.map fun _ => none) ++ (cyclic.map fun _ => none) ++
+            strict.map fun _ => none,
           cxInst := cxs.map fun (_, u, g) => .Apply (.Apply (.UOp .imp) g) u,
           skolems := sks.filterMap fun (c, k, q) => (cxs.find? (·.1 == c)).map fun (_, u, _) =>
             (c, k, q, Instantiate.unguard u) }
@@ -2008,11 +2099,47 @@ def testerR (s : SmtEval.native_String) (d : SmtDatatypeDecl) (i : SmtEval.nativ
     else .Apply (.DtTester s d i) x
   | none => .Apply (.DtTester s d i) x
 
+/-- The equality of `x` and `y`, decided where they are the same term or two integers. -/
+def eqR (x y : SmtTerm) : SmtTerm :=
+  if x = y then .Boolean true
+  else match x, y with
+    | .Numeral _, .Numeral _ => .Boolean false
+    | _, _ => .eq x y
+
+/-- The integer that a term of integers, sums and differences is. -/
+def numR : SmtTerm → Option Int
+  | .Numeral i => some i
+  | .plus x y => match numR x, numR y with
+    | some i, some j => some (i + j)
+    | _, _ => none
+  | .neg x y => match numR x, numR y with
+    | some i, some j => some (i + -j)
+    | _, _ => none
+  | _ => none
+
+/-- A comparison of two terms that are integers (`numR`), decided; another term is left. -/
+def cmpR (t : SmtTerm) : SmtTerm :=
+  match t with
+  | .lt x y => match numR x, numR y with
+    | some i, some j => .Boolean (decide (i < j))
+    | _, _ => t
+  | .leq x y => match numR x, numR y with
+    | some i, some j => .Boolean (decide (i ≤ j))
+    | _, _ => t
+  | .gt x y => match numR x, numR y with
+    | some i, some j => .Boolean (decide (j < i))
+    | _, _ => t
+  | .geq x y => match numR x, numR y with
+    | some i, some j => .Boolean (decide (j ≤ i))
+    | _, _ => t
+  | _ => t
+
 /-- `t` reduced under the literals `K`: the subterms that `K` gives a value are that value, an
 `ite` whose condition reduces to a literal is its branch, Boolean operators of literals are
-reduced, an equality of two terms that reduce to the same term is true, and the tester of a
+reduced, an equality of two terms that reduce to the same term is true and one of two
+integers is decided, and the tester of a
 constructor applied to a constructor is decided, as is one of `x` where that of another
-constructor is known true of it. -/
+constructor is known true of it, and a comparison of two integers is decided (`cmpR`). -/
 def red (K : List (SmtTerm × Bool)) : SmtTerm → SmtTerm
   | .ite c a b => lookupOr K (.ite c a b) (match red K c with
     | .Boolean true => red K a
@@ -2028,10 +2155,10 @@ def red (K : List (SmtTerm × Bool)) : SmtTerm → SmtTerm
   | .and x y => lookupOr K (.and x y) (andR (red K x) (red K y))
   | .imp x y => lookupOr K (.imp x y) (impR (red K x) (red K y))
   | .eq x y =>
-    lookupOr K (.eq x y) (if red K x = red K y then .Boolean true else .eq (red K x) (red K y))
+    lookupOr K (.eq x y) (eqR (red K x) (red K y))
   | .Apply (.DtTester s d i) x => lookupOr K (.Apply (.DtTester s d i) x)
     (if otherTester K s d i x then .Boolean false else testerR s d i x)
-  | t => lookupOr K t t
+  | t => lookupOr K t (cmpR t)
 
 /-- The literals that the true disjunctions of `K` with an operand that reduces to false under `K`
 make known: those of their other operand. -/
@@ -2116,10 +2243,10 @@ def redM (m : Std.HashMap SmtTerm Bool) (K : List (SmtTerm × Bool)) : SmtTerm �
   | .imp x y => lookupOrM m (.imp x y) (impR (redM m K x) (redM m K y))
   | .eq x y =>
     lookupOrM m (.eq x y)
-      (if redM m K x = redM m K y then .Boolean true else .eq (redM m K x) (redM m K y))
+      (eqR (redM m K x) (redM m K y))
   | .Apply (.DtTester s d i) x => lookupOrM m (.Apply (.DtTester s d i) x)
     (if otherTester K s d i x then .Boolean false else testerR s d i x)
-  | t => lookupOrM m t t
+  | t => lookupOrM m t (cmpR t)
 
 theorem redM_eq (K : List (SmtTerm × Bool)) (t : SmtTerm) : redM (litMap K) K t = red K t := by
   fun_induction red K t <;> simp only [redM, lookupOrM_eq, *] <;> rfl

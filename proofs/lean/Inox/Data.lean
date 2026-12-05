@@ -167,6 +167,16 @@ fields of their datatypes too. A closure is not compared unless the program comp
 by their values. -/
 def EqTy (D : List Data) (T : Ty) : Prop := Fo T ∧ (Flat T ∨ FoData D)
 
+/-- A type of functions. -/
+def IsFn : Ty → Prop
+  | .FunctionType _ _ => True
+  | _ => False
+
+/-- The types of the elements of the sets of the bridge: those that the semantics compares
+(`EqTy`), and the types of functions, whose values it compares where it can, which a set of them
+is only made where it could. -/
+def SetEl (D : List Data) (T : Ty) : Prop := EqTy D T ∨ IsFn T
+
 mutual
 /-- The types of the bridge. The elements of a set and the keys and the values of a map are of
 types that the semantics compares (`EqTy`). A type of functions is over types of the bridge. -/
@@ -175,7 +185,7 @@ def FragTy (D : List Data) : Ty → Prop
   | .BooleanType => True
   | .RealType => True
   | .BVType _ w => 0 < w
-  | .SetType A => FragTy D A ∧ EqTy D A
+  | .SetType A => FragTy D A ∧ SetEl D A
   | .MapType A B => FragTy D A ∧ FragTy D B ∧ KeyInf D A ∧ EqTy D A ∧ EqTy D B
   | .ADTType s [] => (findData D s).isSome
   | .FunctionType As B => FragTys D As ∧ FragTy D B
@@ -628,7 +638,7 @@ def HasV (D : List Data) : Value → Ty → Prop
   | .ADTV c tps vs, .ADTType s [] =>
     tps = [] ∧
       ∃ d i fs, findCtor D c = some (d, i, fs) ∧ d.name = s ∧ HasVs D vs (fs.map Prod.snd)
-  | .SetV B xs, .SetType A => B = A ∧ (FragTy D A ∧ EqTy D A) ∧ HasVall D xs A
+  | .SetV B xs, .SetType A => B = A ∧ (FragTy D A ∧ SetEl D A) ∧ HasVall D xs A
   | .MapV A' B' es d, .MapType A B =>
     A' = A ∧ B' = B ∧ FragTy D A ∧ FragTy D B ∧ (KeyInf D A ∧ EqTy D A ∧ EqTy D B) ∧
       HasV D d B ∧ HasEs D es A B
@@ -765,7 +775,7 @@ theorem hasV_set {D : List Data} {v : Value} {A : Ty} (h : HasV D v (.SetType A)
     exact ⟨xs, rfl, hA.1, hasVall_iff.mp hxs⟩
 
 theorem hasV_set_of {D : List Data} {A : Ty} {xs : List Value} (hA : FragTy D A)
-    (hE : EqTy D A) (h : ∀ x ∈ xs, HasV D x A) : HasV D (.SetV A xs) (.SetType A) := by
+    (hE : SetEl D A) (h : ∀ x ∈ xs, HasV D x A) : HasV D (.SetV A xs) (.SetType A) := by
   simp only [HasV]
   exact ⟨by trivial, ⟨hA, hE⟩, hasVall_iff.mpr h⟩
 
@@ -1713,6 +1723,65 @@ theorem set_contains_of {D : List Data} (hO : O.Sound) (P : Program) (v : Value)
       simp [hvx]
 
 open Classical in
+/-- Where a value is looked for in a list, and the comparisons that have results say whether the
+SMT values are the same, the result says whether its SMT value is among theirs. -/
+theorem set_contains_ok {D : List Data} (hO : O.Sound) (P : Program) (v : Value) :
+    ∀ (xs : List Value) (b : Bool),
+      (∀ x ∈ xs, ∀ c, O.value_eq P x v = .Ok c → c = decide (trV D x = trV D v)) →
+      O.set_contains P xs v = .Ok b → b = decide (trV D v ∈ xs.map (trV D))
+  | [], b, _, hb => by
+    rw [hO.set_contains] at hb
+    cases hb
+    simp
+  | x :: xs, b, h, hb => by
+    rw [hO.set_contains] at hb
+    dsimp only at hb
+    split at hb <;> try contradiction
+    rename_i c hc
+    have hc' := h x (.head _) c hc
+    subst hc'
+    by_cases hxv : trV D x = trV D v
+    · rw [dite_eq_left_of_eq_true (by simp [hxv])] at hb
+      cases hb
+      simp [hxv]
+    · have hvx : trV D v ≠ trV D x := fun e => hxv e.symm
+      rw [dite_eq_right_of_eq_false (by simp [hxv])] at hb
+      rw [set_contains_ok hO P v xs b (fun a ha => h a (.tail _ ha)) hb]
+      simp [hvx]
+
+open Classical in
+/-- Where a list of values is looked for in another, and the comparisons that have results say
+whether the SMT values are the same, the result says whether its SMT values are among the
+others. -/
+theorem subset_ok {D : List Data} (hO : O.Sound) (P : Program) (ys : List Value) :
+    ∀ (xs : List Value) (b : Bool),
+      (∀ x ∈ xs, ∀ y ∈ ys, ∀ c, O.value_eq P y x = .Ok c → c = decide (trV D y = trV D x)) →
+      O.subset P xs ys = .Ok b → b = decide (∀ w ∈ xs.map (trV D), w ∈ ys.map (trV D))
+  | [], b, _, hb => by
+    rw [hO.subset] at hb
+    cases hb
+    simp
+  | x :: xs, b, h, hb => by
+    rw [hO.subset] at hb
+    dsimp only at hb
+    split at hb <;> try contradiction
+    rename_i c hc
+    have hc' := set_contains_ok hO P x ys c (fun y hy => h x (.head _) y hy) hc
+    subst hc'
+    by_cases hin : trV D x ∈ ys.map (trV D)
+    · rw [dite_eq_left_of_eq_true (by simp only [decide_eq_true hin])] at hb
+      rw [subset_ok hO P ys xs b (fun a ha => h a (.tail _ ha)) hb]
+      apply decide_eq_decide.mpr
+      simp only [List.map_cons, List.mem_cons, forall_eq_or_imp]
+      exact ⟨fun h' => ⟨hin, h'⟩, fun h' => h'.2⟩
+    · rw [dite_eq_right_of_eq_false (by simp only [decide_eq_false hin]; simp)] at hb
+      cases hb
+      symm
+      apply decide_eq_false
+      simp only [List.map_cons, List.mem_cons, forall_eq_or_imp]
+      exact fun h' => hin h'.1
+
+open Classical in
 theorem subset_of {D : List Data} (hO : O.Sound) (P : Program) (ys : List Value) :
     ∀ xs : List Value,
       (∀ x ∈ xs, ∀ y ∈ ys, O.value_eq P y x = .Ok (decide (trV D y = trV D x))) →
@@ -2038,13 +2107,13 @@ theorem value_eq_k {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
       rw [hO.value_eq]
       dsimp only
       rw [subset_of hO P ys xs fun x hx y hy => value_eq_k hD hO P hPD k y x A
-        (hsz x hx y hy).2 (hsz x hx y hy).1 hF.2 (hys y hy) (hxs x hx)]
+        (hsz x hx y hy).2 (hsz x hx y hy).1 hE (hys y hy) (hxs x hx)]
       dsimp only
       have hiff := trV_set_eq hD hxs hys
       by_cases h1 : ∀ w ∈ xs.map (trV D), w ∈ ys.map (trV D)
       · rw [dite_eq_left_of_eq_true (by simp only [decide_eq_true h1]),
           subset_of hO P xs ys fun y hy x hx => value_eq_k hD hO P hPD k x y A (hsz x hx y hy).1
-            (hsz x hx y hy).2 hF.2 (hxs x hx) (hys y hy)]
+            (hsz x hx y hy).2 hE (hxs x hx) (hys y hy)]
         congr 1
         apply decide_eq_decide.mpr
         rw [hiff]
