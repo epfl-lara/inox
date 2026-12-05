@@ -41,9 +41,10 @@ theorem baseB_baseTy {T : Ty} (h : baseB T = true) : BaseTy T := by
   cases T <;> simp_all [baseB, BaseTy]
 
 /-- `s` is a dispatcher of function values from `As` to `B`, or the function of the failures of
-their applications, where `As` and `B` are of `baseB`. -/
+their applications, where `As` and `B` are of `baseB`, and not a function that orders function
+values. -/
 def codedSig (D : List Data) (s : Sig) : Bool :=
-  match s.params.map Prod.snd with
+  !s.ord && match s.params.map Prod.snd with
   | .FunctionType As B :: As' =>
     tysEqB D As' As && As.all baseB && baseB B &&
       ((s.app && !s.fail && tyEqB D s.ret B) ||
@@ -51,11 +52,15 @@ def codedSig (D : List Data) (s : Sig) : Bool :=
   | _ => false
 
 theorem codedSig_spec {D : List Data} {s : Sig} (h : codedSig D s = true) :
+    s.ord = false ∧
     ∃ As B, s.params.map Prod.snd = .FunctionType As B :: As ∧ (∀ T ∈ As, baseB T = true) ∧
       baseB B = true ∧
       ((s.app = true ∧ s.fail = false ∧ s.ret = B) ∨
         (s.fail = true ∧ s.app = false ∧ s.ret = .BooleanType)) := by
   unfold codedSig at h
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+  obtain ⟨ho, h⟩ := h
+  refine ⟨ho, ?_⟩
   split at h
   · next As B As' hps =>
     simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', List.all_eq_true] at h
@@ -88,9 +93,10 @@ theorem freeOk_of_coded {G : Graph} {O : Oracle} {P : Program} {D : List Data}
     {S U : List Sig}
     (h : ∀ s ∈ U, (s.fail = false ∧ AppSig G O P D s) ∨
       (s.fail = true ∧ s.app = false ∧ s.ret = .BooleanType ∧
-        ∃ B, AppSig G O P D { s with app := true, ret := B })) :
+        ∃ B, AppSig G O P D { s with app := true, ret := B }))
+    (hOr : ∀ s ∈ U, s.ord = false) :
     FreeOk G O P D S U := by
-  refine ⟨fun s hs => ?_, fun s hs hf => ?_⟩
+  refine ⟨fun s hs => ?_, fun s hs hf => ?_, ordOk_of_none hOr⟩
   · rcases h s hs with ⟨-, ha⟩ | ⟨-, happ, hret, B, ha⟩
     · exact .inr ha
     · exact .inl ⟨happ, .inr (.inr (failSig_of_appSig ha hret happ))⟩
@@ -125,8 +131,9 @@ theorem freeOk_of_codedSigs {O : Oracle} {P : Program} {D : List Data} {S U : Li
       (match P with | .Program fs _ _ _ _ _ => ∀ fd, lookup_fun fs s.name ≠ .Ok fd) →
       AppSig noGraph O P D s) :
     FreeOk noGraph O P D S U := by
-  refine freeOk_of_coded fun s hs => ?_
-  obtain ⟨As, B, hps, hAs, hB, h⟩ := codedSig_spec (List.all_eq_true.mp hc s hs)
+  refine freeOk_of_coded (fun s hs => ?_)
+    (fun s hs => (codedSig_spec (List.all_eq_true.mp hc s hs)).1)
+  obtain ⟨-, As, B, hps, hAs, hB, h⟩ := codedSig_spec (List.all_eq_true.mp hc s hs)
   rcases h with ⟨ha, hf, hr⟩ | ⟨hf, ha, hr⟩
   · exact .inl ⟨hf, happ s ha As B hps hr hAs hB (hno s hs)⟩
   · exact .inr ⟨hf, ha, hr, B, happ { s with app := true, ret := B } rfl As B hps rfl hAs hB

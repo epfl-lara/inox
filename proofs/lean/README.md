@@ -1727,7 +1727,14 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   `codedSig` doesn't accept; a certificate whose other uninterpreted
   functions need a graph, whose answers the closures of a solution may call,
   so that the typing of the oracle, which evaluates without a graph, is not
-  that of the applications; and the hypotheses of the variants that cover
+  that of the applications; the functions that order function values
+  (`Sig.ord`), which `codedSig` doesn't accept: the coding by classes has a
+  rank for them (`capRanked_classes`), but `OrdOk` asks that a graph answers
+  them, and the dispatchers are only proven to be those of the typing of the
+  programs without a graph (`appSig_noGraph`), as the closures that the
+  dispatchers apply may call these functions, so that it would need the
+  equivalence of evaluation (`eval_respects`) for a graph that answers alike
+  on values of one class; and the hypotheses of the variants that cover
   lambda bodies (`LamBody`, `FailOk`, `WitOk`, `WitsV`), which are about the
   values of the solution. The check then takes the facts that say that an application
   doesn't fail where evaluation goes through it (`Paths.unreach`,
@@ -1796,10 +1803,18 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   that the graph answers them by a rank of the codes that decreases from a
   closure to the function values held by the values it captures (`OrdOk`,
   `CapRanked`, `Captures`, `Within`): a condition on the coding of function
-  values. The coding by classes satisfies it with the size of the values,
-  which Inox relies on; the extensional coding doesn't, as `() => f()` and `f`
-  have the same code there, and Inox only orders captures under intensional
-  equality. Where `l` is the closure of its body and `y` is a variable of the
+  values. The coding by classes satisfies it, which Inox relies on:
+  [`CapRank.lean`](Inox/CapRank.lean) ranks a class by the least size of its
+  values (`classRank`, `capRanked_classes`). Two equivalent closures capture
+  equivalent values, as the match of their lambdas pairs a variable that occurs
+  free in one body and is none of its parameters with one that occurs free in
+  the other and is none of its parameters (`reach_fwd_all`, `reach_bwd_all`,
+  `captures_fwd`, `captures_bwd`), and equivalent values hold equivalent values
+  (`within_fwd`, `within_bwd`); so a closure of the least size in the class of
+  a closure `c` holds, in what it captures, a value of the class of each
+  function value held by what `c` captures, and that value is smaller. The
+  extensional coding doesn't satisfy it, as `() => f()` and `f` have the same
+  code there, and Inox only orders captures under intensional equality. Where `l` is the closure of its body and `y` is a variable of the
   query that occurs free in the body (`occursFree`) and is none of its
   parameters, the check takes the clause `(< (o y) (o' l))` (`ordClauses`,
   `ordClause_sound`). The captures that are fields of a datatype or elements
