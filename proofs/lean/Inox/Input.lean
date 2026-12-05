@@ -1020,6 +1020,13 @@ structure Ctx where
   /-- The type parameters of a sort with several of them, whose fields are read. -/
   params : List String
 
+/-- The kinds of the elements of the sets and of the keys and the values of the maps that are
+read: those of `setKind`, and values of datatypes, which the checks of the encoding don't take
+(`setKind`) but the link does. -/
+def elemKind : Kind → Bool
+  | .adt _ => true
+  | k => setKind k
+
 /-- The kind of a sort of the input. -/
 def kindOfSort (c : Ctx) : Nat → Sexp → Except String Kind
   | 0, _ => .error "a sort too deep"
@@ -1040,12 +1047,12 @@ def kindOfSort (c : Ctx) : Nat → Sexp → Except String Kind
       if x == .atom c.elem then .ok .bag else .error "a bag of other than elements"
     | .expr [.atom "Set", x] => do
       let k ← kindOfSort c n x
-      if setKind k then pure (.set k) else .error "a set of other than elements"
+      if elemKind k then pure (.set k) else .error "a set of other than elements"
     | .expr (.atom "Tuple" :: xs) => do pure (.tuple (← xs.mapM (kindOfSort c n)))
     | .expr [.atom "Array", k, v] => do
       let a ← kindOfSort c n k
       let b ← kindOfSort c n v
-      if setKind a && setKind b then pure (.map a b) else .error "a map of other than elements"
+      if elemKind a && elemKind b then pure (.map a b) else .error "a map of other than elements"
     -- the kind of a refinement is that of its base
     | .expr (.atom "!" :: base :: _) => kindOfSort c n base
     | .expr (.atom "->" :: xs) => do
@@ -1368,7 +1375,7 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
       | none => do pure (.Let x (← readExpr c n a) (← readExpr c n b))
     | .expr [.atom "assume", p, b] => do pure (.Assume (← readExpr c n p) (← readExpr c n b))
     | .expr [.atom "as", .atom "bag.empty", t] => pure (.FiniteBag [] (readTy t))
-    | .expr [.atom "as", .atom "emptyset", t] => pure (.FiniteSet [] (readTy t))
+    | .expr [.atom "as", .atom "emptyset", t] => pure (.FiniteSet [] (tyOf c t))
     | .expr [.atom "/", .atom a, .atom b] =>
       if !a.isEmpty && a.all Char.isDigit && !b.isEmpty && b.all Char.isDigit then
         pure (.FractionLiteral a.toNat! b.toNat!)
@@ -1470,7 +1477,7 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
     | .expr [.atom "!", e, .atom ":unsigned"] => do pure (.BVSignedToUnsigned (← readExpr c n e))
     | .expr [.atom "!", e, .atom ":signed"] => do pure (.BVUnsignedToSigned (← readExpr c n e))
     | .expr [.expr [.atom "as", .atom "const", .expr [.atom "Array", k, v]], d] => do
-      pure (.FiniteMap [] (← readExpr c n d) (readTy k) (readTy v))
+      pure (.FiniteMap [] (← readExpr c n d) (tyOf c k) (tyOf c v))
     | .expr [.atom "select", m, k] => do pure (.MapApply (← readExpr c n m) (← readExpr c n k))
     | .expr [.atom "store", m, k, w] => do
       pure (.MapUpdated (← readExpr c n m) (← readExpr c n k) (← readExpr c n w))

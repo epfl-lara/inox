@@ -100,17 +100,18 @@ def wrapTy (τ : List (Id × Id)) : Ty → Option Id
   | _ => none
 
 /-- The kind of the elements of a set, or of the keys or the values of a map, of the type `A`:
-the integers and the Booleans, or the wrappers of a type parameter that `τ` matches with a
-constructor. -/
-def ekOf (τ : List (Id × Id)) : Ty → Option EK
+the integers and the Booleans, the wrappers of a type parameter that `τ` matches with a
+constructor, or the values of a datatype without type parameters of `ds`. -/
+def ekOf (τ : List (Id × Id)) (ds : Id → Bool) : Ty → Option EK
   | .IntegerType | .BooleanType => some .prim
   | .TypeParameter a => (τ.lookup a).map .wrap
+  | .ADTType s [] => if ds s then some (.data s) else none
   | _ => none
 
 /-- The kind of a variable of a type of sets or maps of elements of `ekOf`. -/
-def smKind (τ : List (Id × Id)) : Ty → Option LK
-  | .SetType A => (ekOf τ A).map .set
-  | .MapType A B => match ekOf τ A, ekOf τ B with
+def smKind (τ : List (Id × Id)) (ds : Id → Bool) : Ty → Option LK
+  | .SetType A => (ekOf τ ds A).map .set
+  | .MapType A B => match ekOf τ ds A, ekOf τ ds B with
     | some k, some w => some (.map k w)
     | _, _ => none
   | _ => none
@@ -124,18 +125,25 @@ def wrapE : EK → Value → Value
 def wrapEntry (k w : EK) : MapEntry → MapEntry
   | .MapEntry a b => .MapEntry (wrapE k a) (wrapE w b)
 
+/-- The datatype of Logos that `M` matches the datatype `s` of the input with, or `s`. -/
+def lowData (M : List (Ty × Id)) (s : Id) : Id :=
+  match M.find? (fun p => Inox.Lowered.tyEq 100 p.1 (.ADTType s [])) with
+  | some (_, s') => s'
+  | none => s
+
 /-- The type of elements `A` of Logos: a type parameter is its wrapper's datatype that `τs`
-matches it with. -/
-def lowTy (τs : List (Id × Id)) : Ty → Ty
+matches it with, and a datatype is the one of Logos that `M` matches it with. -/
+def lowTy (τs : List (Id × Id)) (M : List (Ty × Id)) : Ty → Ty
   | .TypeParameter a => match τs.lookup a with
     | some s => .ADTType s []
     | none => .TypeParameter a
+  | .ADTType s [] => .ADTType (lowData M s) []
   | T => T
 
 /-- The type of sets or maps of Logos of a type of the input. -/
-def smTy (τs : List (Id × Id)) : Ty → Ty
-  | .SetType A => .SetType (lowTy τs A)
-  | .MapType A B => .MapType (lowTy τs A) (lowTy τs B)
+def smTy (τs : List (Id × Id)) (M : List (Ty × Id)) : Ty → Ty
+  | .SetType A => .SetType (lowTy τs M A)
+  | .MapType A B => .MapType (lowTy τs M A) (lowTy τs M B)
   | T => T
 
 /-- `c` is the constructor of the datatype `s` of `D` of a single integer field. -/
@@ -227,37 +235,35 @@ theorem lowerIn_none {K : Id → Option Id} {τ : List (Id × Id)} {T : Ty} (h :
     (v : Value) : lowerIn K τ T v = lowerV K v := by
   simp [lowerIn, h]
 
+/-- An element of the kind `e`, as Logos reads it: a value of a type parameter is wrapped
+(`wrapE`), and a value of a datatype is lowered as values are (`lowerV`). -/
+noncomputable def lowE (K : Id → Option Id) : EK → Value → Value
+  | .data _, v => lowerV K v
+  | e, v => wrapE e v
+
+/-- An entry of a map of keys of the kind `k` and values of the kind `w`, as Logos reads it. -/
+noncomputable def lowEntry (K : Id → Option Id) (k w : EK) : MapEntry → MapEntry
+  | .MapEntry a b => .MapEntry (lowE K k a) (lowE K w b)
+
+theorem lowE_key {K : Id → Option Id} {e : EK} (h : e.key = true) (v : Value) :
+    lowE K e v = wrapE e v := by
+  cases e <;> simp_all [EK.key, lowE]
+
 /-- The value of the query of a value of the input of the type `T`: a set or a map of elements
-of `ekOf` has its elements wrapped (`wrapE`), and the others are as `lowerIn` has them. -/
-noncomputable def lowerQ (K : Id → Option Id) (τ τs : List (Id × Id)) (T : Ty) (v : Value) :
-    Value :=
-  match smKind τ T, T, v with
-  | some (.set e), .SetType A, .SetV _ xs => .SetV (lowTy τs A) (xs.map (wrapE e))
+of `ekOf` has its elements as Logos reads them (`lowE`), and the others are as `lowerIn` has
+them. -/
+noncomputable def lowerQ (K : Id → Option Id) (τ τs : List (Id × Id)) (ds : Id → Bool)
+    (M : List (Ty × Id)) (T : Ty) (v : Value) : Value :=
+  match smKind τ ds T, T, v with
+  | some (.set e), .SetType A, .SetV _ xs => .SetV (lowTy τs M A) (xs.map (lowE K e))
   | some (.map k w), .MapType A B, .MapV _ _ es d =>
-    .MapV (lowTy τs A) (lowTy τs B) (es.map (wrapEntry k w)) (wrapE w d)
+    .MapV (lowTy τs M A) (lowTy τs M B) (es.map (lowEntry K k w)) (lowE K w d)
   | _, _, _ => lowerIn K τ T v
 
-theorem lowerQ_none {K : Id → Option Id} {τ τs : List (Id × Id)} {T : Ty} (h : smKind τ T = none)
-    (v : Value) : lowerQ K τ τs T v = lowerIn K τ T v := by
+theorem lowerQ_none {K : Id → Option Id} {τ τs : List (Id × Id)} {ds : Id → Bool}
+    {M : List (Ty × Id)} {T : Ty} (h : smKind τ ds T = none)
+    (v : Value) : lowerQ K τ τs ds M T v = lowerIn K τ T v := by
   simp only [lowerQ, h]
-
-/-- The elements of the type `A` of the input are lowered to values of Logos of their type: a
-type parameter has a wrapper of a datatype of `D` of an integer. -/
-def ekTyOk (D : List Data) (τ τs : List (Id × Id)) : Ty → Bool
-  | .IntegerType | .BooleanType => true
-  | .TypeParameter a => match τ.lookup a, τs.lookup a with
-    | some c, some s => wrapOk D c s && (findData D s).isSome
-    | _, _ => false
-  | _ => false
-
-/-- A variable of the input of a type of sets or maps is lowered to a variable of the query of
-the type `T`: its elements are of `ekTyOk`, and the keys of a map are infinite. -/
-def smTyOk (D : List Data) (τ τs : List (Id × Id)) (T' T : Ty) : Bool :=
-  (smKind τ T').isSome && Inox.Lowered.tyEq 100 (smTy τs T') T &&
-  match T' with
-  | .SetType A => ekTyOk D τ τs A
-  | .MapType A B => ekTyOk D τ τs A && ekTyOk D τ τs B && infSort (trT D (lowTy τs A))
-  | _ => false
 
 /-- The sort of a type of a datatype. -/
 def sortOfTy : Ty → Option Id
@@ -273,6 +279,27 @@ def fieldTyOk (M : List (Ty × Id)) (T T' : Ty) : Bool :=
   | .ADTType _ _, .ADTType s' [] => M.any fun (U, t) => tyEq 100 U T && t == s'
   | .RefinementType _ U _, T' => fieldTyOk M U T'
   | _, _ => false
+
+/-- The elements of the type `A` of the input are lowered to values of Logos of their type: a
+type parameter has a wrapper of a datatype of `D` of an integer, and a datatype is lowered to
+the one of `D` that `M` matches it with. -/
+def ekTyOk (D : List Data) (τ τs : List (Id × Id)) (M : List (Ty × Id)) : Ty → Bool
+  | .IntegerType | .BooleanType => true
+  | .TypeParameter a => match τ.lookup a, τs.lookup a with
+    | some c, some s => wrapOk D c s && (findData D s).isSome
+    | _, _ => false
+  | .ADTType s [] => (findData D (lowData M s)).isSome
+  | _ => false
+
+/-- A variable of the input of a type of sets or maps is lowered to a variable of the query of
+the type `T`: its elements are of `ekTyOk`, and the keys of a map are infinite. -/
+def smTyOk (D : List Data) (τ τs : List (Id × Id)) (ds : Id → Bool) (M : List (Ty × Id))
+    (T' T : Ty) : Bool :=
+  (smKind τ ds T').isSome && Inox.Lowered.tyEq 100 (smTy τs M T') T &&
+  match T' with
+  | .SetType A => ekTyOk D τ τs M A
+  | .MapType A B => ekTyOk D τ τs M A && ekTyOk D τ τs M B && infSort (trT D (lowTy τs M A))
+  | _ => false
 
 /-- The fields `fs` of the input are lowered to the fields `fs'` of Logos, position by
 position. -/
@@ -2807,7 +2834,7 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) : Except String In
   if fs.length + sorts.length + invs.length + decls != definitions.length then
     throw "a definition of the input is not that of a function or a datatype that is read"
   -- the kind of the elements of a sort: that of its type, or of the values of a datatype
-  let elemOf (B : List Id) (s : Sexp) : Option EK := match (primTy s).bind (ekOf []), s with
+  let elemOf (B : List Id) (s : Sexp) : Option EK := match (primTy s).bind (ekOf [] fun _ => false), s with
     | some e, _ => some e
     | none, .atom a =>
       if !B.contains a && t.kind a == "sort" then some (.data (t.id a)) else none
@@ -3192,11 +3219,17 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   let ρ := N.vars.eraseDups.filter fun (x, _) => (R.vars.lookup x).isSome
   -- the types of the datatypes of the variables of the query, and of their fields, and the sorts
   -- without type parameters of the fields that are matched
-  let μ0 := (Γt.filterMap fun (y, T') => match (ρ.find? (·.2 == y)).map (·.1) with
+  -- (and of the elements of sets and the keys and values of maps of datatypes)
+  let dataOfEl (A A' : Ty) : List (Ty × Id) := match A, A' with
+    | .ADTType s [], .ADTType s' [] => [(.ADTType s [], s')]
+    | _, _ => []
+  let μ0 := (Γt.flatMap fun (y, T') => match (ρ.find? (·.2 == y)).map (·.1) with
     | some x => match R.vars.lookup x, T' with
-      | some (.ADTType s tps), .ADTType s' [] => some (.ADTType s tps, s')
-      | _, _ => none
-    | none => none) ++ N.fields.filterMap fun (f, f') =>
+      | some (.ADTType s tps), .ADTType s' [] => [(.ADTType s tps, s')]
+      | some (.SetType A), .SetType A' => dataOfEl A A'
+      | some (.MapType A B), .MapType A' B' => dataOfEl A A' ++ dataOfEl B B'
+      | _, _ => []
+    | none => []) ++ N.fields.filterMap fun (f, f') =>
       match ctorOfField R.ctors f, ctorOfField cs f' with
       | some (_, s), some (_, s') => match lookup_sort R.sorts s with
         | .Ok (.Sort _ [] _ _) => some (.ADTType s [], s')
@@ -3767,12 +3800,25 @@ theorem ctxD_cases (L : Link) (R : InputRead) (y : Id) (T : Ty) :
     · exact .inl rfl
   · exact .inl rfl
 
+/-- The datatypes whose values are elements of the sets and the maps of the variables of the input
+that are read at their kinds: those of `dataKind` without type parameters whose equality the
+lowering keeps (`eqList`), and that `μ` matches with a datatype of Logos. -/
+def Link.elemData (L : Link) (R : InputRead) (s : Id) : Bool :=
+  L.dataKind R s && (L.instTargs R s).isEmpty && (L.eqList R).contains s &&
+    fieldTyOk L.μ (.ADTType s []) (.ADTType (lowData L.μ s) [])
+
+theorem elemData_spec {L : Link} {R : InputRead} {s : Id} (h : L.elemData R s = true) :
+    (L.dataKind R s = true ∧ L.instTargs R s = []) ∧ (L.sig R).eqSorts s = true ∧
+      fieldTyOk L.μ (.ADTType s []) (.ADTType (lowData L.μ s) []) = true := by
+  simp only [Link.elemData, Bool.and_eq_true, List.isEmpty_iff] at h
+  exact ⟨h.1.1, h.1.2, h.2⟩
+
 /-- The variables of the input that are matched, with their kinds. -/
 def Link.ctx (L : Link) (R : InputRead) : Id → Option (Expr × LK) := fun x =>
   match L.ρ.lookup x, R.vars.lookup x with
   | some y, some T =>
     if isFunTy T then (L.ψ.lookup x).map fun g => (.Variable y, .code g) else
-      match smKind L.τ T with
+      match smKind L.τ (L.elemData R) T with
       | some k => some (.Variable y, k)
       | none => match wrapTy L.τ T with
         | some c => some (.Variable y, .wrap c)
@@ -6235,7 +6281,7 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
     L.υ.any (·.2 == s.name) || L.mg.any (fun m => m.2.1 == s.name || m.2.2 == s.name) ||
       (kind D s.ret).isSome && infer D (sigsR r) s.params b == kind D s.ret) &&
     R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunTy p.2 ||
-      (smKind L.τ p.2).isSome) &&
+      (smKind L.τ (L.elemData R) p.2).isSome) &&
     Qt.all (fun q' => litOk L W Γt Qt q' ||
       R.final.any fun q => holdsCheck S M Γ (typings R) L.ω (Link.exs R) 1000 q q' ||
         S.urefs.isEmpty && letsCheck S M L.ω (skolemVars L Γt) 1000 Γ [] [] q q') &&
@@ -6251,7 +6297,7 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
             (match wrapTy L.τ T', T with
               | some c, .ADTType s [] => wrapOk D c s
               | _, _ => false) ||
-            smTyOk D L.τ L.τs T' T
+            smTyOk D L.τ L.τs (L.elemData R) L.μ T' T
           | none => false) &&
         (match Γ x with
           | some (e, _) => ctxVar e == some y
@@ -7763,11 +7809,19 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
 
 /-! ### Variables of sets and maps -/
 
+/-- The values of the datatypes of `ds` are of their kinds and lowered as values are
+(`lowerV`): what the elements of a set or a map of a variable need. -/
+abbrev DataHas (Tk : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop)
+    (K : Id → Option Id) (C : Codes) (cs : List Constructor) (ss : List ADTSort)
+    (ds : Id → Bool) : Prop :=
+  ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x →
+    Has Tk Cd (.data s) x ∧ VR K C x (lowerV K x)
+
 theorem ekOf_ve {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
     {K : Id → Option Id} {C : Codes} {cs : List Constructor} {ss : List ADTSort}
-    {τ : List (Id × Id)} {A : Ty}
-    {e : EK} (he : ekOf τ A = some e) {x : Value} (hx : OfTy cs ss A x) :
-    HE Tk Cd e x ∧ VE K C e x (wrapE e x) := by
+    {τ : List (Id × Id)} {ds : Id → Bool} {A : Ty} (hD : DataHas Tk Cd K C cs ss ds)
+    {e : EK} (he : ekOf τ ds A = some e) {x : Value} (hx : OfTy cs ss A x) :
+    HE Tk Cd e x ∧ VE K C e x (lowE K e x) := by
   cases A with
   | IntegerType => cases he; cases hx; exact ⟨.prim rfl, rfl, rfl⟩
   | BooleanType => cases he; cases hx; exact ⟨.prim rfl, rfl, rfl⟩
@@ -7775,46 +7829,59 @@ theorem ekOf_ve {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Val
     obtain ⟨c, -, rfl⟩ := Option.map_eq_some_iff.mp he
     cases hx with
     | tparam _ i => exact ⟨.wrap i, i, [], rfl, rfl⟩
+  | ADTType s Us =>
+    cases Us with
+    | nil =>
+      simp only [ekOf] at he
+      split at he
+      · next hds =>
+        cases he
+        exact hD s hds x hx
+      · cases he
+    | cons _ _ => simp [ekOf] at he
   | _ => simp [ekOf] at he
 
-theorem ekOf_ves {K : Id → Option Id} {C : Codes} {cs : List Constructor} {ss : List ADTSort}
-    {τ : List (Id × Id)} {A : Ty} {e : EK} (he : ekOf τ A = some e) :
-    ∀ {xs : List Value}, (∀ x ∈ xs, OfTy cs ss A x) → VEs K C e xs (xs.map (wrapE e))
+theorem ekOf_ves {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → Option Id} {C : Codes} {cs : List Constructor} {ss : List ADTSort}
+    {τ : List (Id × Id)} {ds : Id → Bool} {A : Ty} (hD : DataHas Tk Cd K C cs ss ds) {e : EK}
+    (he : ekOf τ ds A = some e) :
+    ∀ {xs : List Value}, (∀ x ∈ xs, OfTy cs ss A x) → VEs K C e xs (xs.map (lowE K e))
   | [], _ => trivial
   | x :: xs, h =>
-    ⟨(ekOf_ve (Tk := fun _ => none) (Cd := fun _ _ => True) he (h x (.head _))).2,
-      ekOf_ves he fun y hy => h y (.tail _ hy)⟩
+    ⟨(ekOf_ve hD he (h x (.head _))).2, ekOf_ves hD he fun y hy => h y (.tail _ hy)⟩
 
-theorem ekOf_ventries {K : Id → Option Id} {C : Codes} {cs : List Constructor}
-    {ss : List ADTSort} {τ : List (Id × Id)} {A B : Ty}
-    {k w : EK} (hk : ekOf τ A = some k) (hw : ekOf τ B = some w) :
+theorem ekOf_ventries {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → Option Id} {C : Codes} {cs : List Constructor}
+    {ss : List ADTSort} {τ : List (Id × Id)} {ds : Id → Bool} {A B : Ty}
+    (hD : DataHas Tk Cd K C cs ss ds)
+    {k w : EK} (hk : ekOf τ ds A = some k) (hw : ekOf τ ds B = some w) :
     ∀ {es : List MapEntry}, (∀ a b, MapEntry.MapEntry a b ∈ es → OfTy cs ss A a) →
       (∀ a b, MapEntry.MapEntry a b ∈ es → OfTy cs ss B b) →
-      VEntries K C k w es (es.map (wrapEntry k w))
+      VEntries K C k w es (es.map (lowEntry K k w))
   | [], _, _ => trivial
   | .MapEntry a b :: es, h1, h2 =>
-    ⟨(ekOf_ve (Tk := fun _ => none) (Cd := fun _ _ => True) hk (h1 a b (.head _))).2,
-      (ekOf_ve (Tk := fun _ => none) (Cd := fun _ _ => True) hw (h2 a b (.head _))).2,
-      ekOf_ventries hk hw (fun a' b' hm => h1 a' b' (.tail _ hm))
+    ⟨(ekOf_ve hD hk (h1 a b (.head _))).2, (ekOf_ve hD hw (h2 a b (.head _))).2,
+      ekOf_ventries hD hk hw (fun a' b' hm => h1 a' b' (.tail _ hm))
         (fun a' b' hm => h2 a' b' (.tail _ hm))⟩
 
 /-- A variable of the input of a set or a map of elements of `ekOf` has the kind of its type,
 and is lowered to its value of the query (`lowerQ`). -/
 theorem sm_env {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
-    {K K' : Id → Option Id} {C : Codes} {cs : List Constructor} {ss : List ADTSort}
-    {τ τs : List (Id × Id)} {T : Ty} {k : LK} (hs : smKind τ T = some k) {v : Value}
-    (hv : OfTy cs ss T v) : Has Tk Cd k v ∧ VK K C k v (lowerQ K' τ τs T v) := by
+    {K : Id → Option Id} {C : Codes} {cs : List Constructor} {ss : List ADTSort}
+    {τ τs : List (Id × Id)} {ds : Id → Bool} {M : List (Ty × Id)}
+    (hD : DataHas Tk Cd K C cs ss ds) {T : Ty} {k : LK} (hs : smKind τ ds T = some k) {v : Value}
+    (hv : OfTy cs ss T v) : Has Tk Cd k v ∧ VK K C k v (lowerQ K τ τs ds M T v) := by
   cases T with
   | SetType A =>
     obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp hs
     cases hv with
     | @set _ A' xs h =>
-      refine ⟨.set fun x hx => (ekOf_ve (K := K) (C := C) he (h x hx)).1, ?_⟩
-      have hq : lowerQ K' τ τs (.SetType A) (.SetV A' xs) =
-          .SetV (lowTy τs A) (xs.map (wrapE e)) := by
+      refine ⟨.set fun x hx => (ekOf_ve hD he (h x hx)).1, ?_⟩
+      have hq : lowerQ K τ τs ds M (.SetType A) (.SetV A' xs) =
+          .SetV (lowTy τs M A) (xs.map (lowE K e)) := by
         unfold lowerQ; simp [smKind, he]
       rw [hq]
-      exact ekOf_ves he h
+      exact ekOf_ves hD he h
   | MapType A B =>
     simp only [smKind] at hs
     split at hs
@@ -7822,20 +7889,19 @@ theorem sm_env {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Valu
       cases hs
       cases hv with
       | @map _ _ A' B' es d h1 h2 hd =>
-        refine ⟨.map (fun a b hm => (ekOf_ve (K := K) (C := C) hk (h1 a b hm)).1)
-          (fun a b hm => (ekOf_ve (K := K) (C := C) hw (h2 a b hm)).1)
-          (ekOf_ve (K := K) (C := C) hw hd).1, ?_⟩
-        have hq : lowerQ K' τ τs (.MapType A B) (.MapV A' B' es d) =
-            .MapV (lowTy τs A) (lowTy τs B) (es.map (wrapEntry kk ww)) (wrapE ww d) := by
+        refine ⟨.map (fun a b hm => (ekOf_ve hD hk (h1 a b hm)).1)
+          (fun a b hm => (ekOf_ve hD hw (h2 a b hm)).1)
+          (ekOf_ve hD hw hd).1, ?_⟩
+        have hq : lowerQ K τ τs ds M (.MapType A B) (.MapV A' B' es d) =
+            .MapV (lowTy τs M A) (lowTy τs M B) (es.map (lowEntry K kk ww)) (lowE K ww d) := by
           unfold lowerQ; simp [smKind, hk, hw]
         rw [hq]
-        exact ⟨ekOf_ventries hk hw h1 h2,
-          (ekOf_ve (Tk := fun _ => none) (Cd := fun _ _ => True) hw hd).2⟩
+        exact ⟨ekOf_ventries hD hk hw h1 h2, (ekOf_ve hD hw hd).2⟩
     · cases hs
   | _ => simp [smKind] at hs
 
-theorem ek_frag {D : List Data} {τ τs : List (Id × Id)} {A : Ty}
-    (hok : ekTyOk D τ τs A = true) : FragTy D (lowTy τs A) := by
+theorem ek_frag {D : List Data} {τ τs : List (Id × Id)} {M : List (Ty × Id)} {A : Ty}
+    (hok : ekTyOk D τ τs M A = true) : FragTy D (lowTy τs M A) := by
   cases A with
   | IntegerType => trivial
   | BooleanType => trivial
@@ -7847,12 +7913,18 @@ theorem ek_frag {D : List Data} {τ τs : List (Id × Id)} {A : Ty}
       simp only [lowTy, hs, FragTy]
       exact hok.2
     · cases hok
+  | ADTType s Us =>
+    cases Us with
+    | nil => simp only [ekTyOk] at hok; simp only [lowTy, FragTy]; exact hok
+    | cons _ _ => simp [ekTyOk] at hok
   | _ => simp [ekTyOk] at hok
 
-theorem ek_hasV {D : List Data} {τ τs : List (Id × Id)} {A : Ty} {e : EK}
-    {cs : List Constructor} {ss : List ADTSort}
-    (hok : ekTyOk D τ τs A = true) (he : ekOf τ A = some e) {x : Value} (hx : OfTy cs ss A x) :
-    HasV D (wrapE e x) (lowTy τs A) := by
+theorem ek_hasV {D : List Data} {τ τs : List (Id × Id)} {ds : Id → Bool} {M : List (Ty × Id)}
+    {K : Id → Option Id} {A : Ty} {e : EK} {cs : List Constructor} {ss : List ADTSort}
+    (hD : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x →
+      HasV D (lowerV K x) (.ADTType (lowData M s) []))
+    (hok : ekTyOk D τ τs M A = true) (he : ekOf τ ds A = some e) {x : Value}
+    (hx : OfTy cs ss A x) : HasV D (lowE K e x) (lowTy τs M A) := by
   cases A with
   | IntegerType => cases he; cases hx; trivial
   | BooleanType => cases he; cases hx; trivial
@@ -7865,13 +7937,23 @@ theorem ek_hasV {D : List Data} {τ τs : List (Id × Id)} {A : Ty} {e : EK}
       subst he
       cases hx with
       | tparam _ i =>
-        simp only [wrapE, lowTy, hs]
+        simp only [lowE, wrapE, lowTy, hs]
         exact wrapOk_hasV hok.1 i
     · cases hok
+  | ADTType s Us =>
+    cases Us with
+    | nil =>
+      simp only [ekOf] at he
+      split at he
+      · next hds =>
+        cases he
+        exact hD s hds x hx
+      · cases he
+    | cons _ _ => simp [ekOf] at he
   | _ => simp [ekOf] at he
 
-theorem ek_eqTy {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {A : Ty}
-    (hok : ekTyOk D τ τs A = true) : EqTy D (lowTy τs A) := by
+theorem ek_eqTy {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {M : List (Ty × Id)}
+    {A : Ty} (hok : ekTyOk D τ τs M A = true) : EqTy D (lowTy τs M A) := by
   refine ⟨?_, .inr hF⟩
   cases A with
   | IntegerType => trivial
@@ -7881,32 +7963,38 @@ theorem ek_eqTy {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {A : 
     split at hok
     · next c s hc hs => simp only [lowTy, hs]; trivial
     · cases hok
+  | ADTType s Us =>
+    cases Us with
+    | nil => simp only [lowTy]; trivial
+    | cons _ _ => simp [ekTyOk] at hok
   | _ => simp [ekTyOk] at hok
 
 /-- The value of the query of a variable of the input of a set or a map is of the type of the
 variable of the query. -/
-theorem sm_hasV {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {T' T : Ty}
-    {K : Id → Option Id}
+theorem sm_hasV {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {ds : Id → Bool}
+    {M : List (Ty × Id)} {T' T : Ty} {K : Id → Option Id}
     {cs : List Constructor} {ss : List ADTSort}
-    (hT : smTyOk D τ τs T' T = true) {v : Value} (hv : OfTy cs ss T' v) :
-    HasV D (lowerQ K τ τs T' v) T := by
+    (hD : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x →
+      HasV D (lowerV K x) (.ADTType (lowData M s) []))
+    (hT : smTyOk D τ τs ds M T' T = true) {v : Value} (hv : OfTy cs ss T' v) :
+    HasV D (lowerQ K τ τs ds M T' v) T := by
   simp only [smTyOk, Bool.and_eq_true] at hT
   obtain ⟨⟨hk, hty⟩, hel⟩ := hT
   cases Inox.Lowered.tyEq_eq _ _ _ hty
   cases T' with
   | SetType A =>
-    obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp (show (ekOf τ A).isSome = true by
+    obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp (show (ekOf τ ds A).isSome = true by
       simpa [smKind] using hk)
     cases hv with
     | @set _ A' xs h =>
-      have hq : lowerQ K τ τs (.SetType A) (.SetV A' xs) =
-          .SetV (lowTy τs A) (xs.map (wrapE e)) := by
+      have hq : lowerQ K τ τs ds M (.SetType A) (.SetV A' xs) =
+          .SetV (lowTy τs M A) (xs.map (lowE K e)) := by
         unfold lowerQ; simp [smKind, he]
       rw [hq]
       simp only [smTy, HasV]
       refine ⟨trivial, ⟨ek_frag hel, ek_eqTy hF hel⟩, hasVall_iff.mpr fun x hx => ?_⟩
       obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
-      exact ek_hasV hel he (h y hy)
+      exact ek_hasV hD hel he (h y hy)
   | MapType A B =>
     simp only [Bool.and_eq_true] at hel
     obtain ⟨⟨hA, hB⟩, hinf⟩ := hel
@@ -7915,22 +8003,22 @@ theorem sm_hasV {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {T' T
     · next kk ww hka hwb =>
       cases hv with
       | @map _ _ A' B' es d h1 h2 hd =>
-        have hq : lowerQ K τ τs (.MapType A B) (.MapV A' B' es d) =
-            .MapV (lowTy τs A) (lowTy τs B) (es.map (wrapEntry kk ww)) (wrapE ww d) := by
+        have hq : lowerQ K τ τs ds M (.MapType A B) (.MapV A' B' es d) =
+            .MapV (lowTy τs M A) (lowTy τs M B) (es.map (lowEntry K kk ww)) (lowE K ww d) := by
           unfold lowerQ; simp [smKind, hka, hwb]
         rw [hq]
         simp only [smTy, HasV]
         refine ⟨trivial, trivial, ek_frag hA, ek_frag hB,
-          ⟨infSort_finite hinf, ek_eqTy hF hA, ek_eqTy hF hB⟩, ek_hasV hB hwb hd,
+          ⟨infSort_finite hinf, ek_eqTy hF hA, ek_eqTy hF hB⟩, ek_hasV hD hB hwb hd,
           hasEs_iff.mpr fun en hen => ?_⟩
         obtain ⟨⟨a, b⟩, hab, rfl⟩ := List.mem_map.mp hen
-        exact ⟨ek_hasV hA hka (h1 a b hab), ek_hasV hB hwb (h2 a b hab)⟩
+        exact ⟨ek_hasV hD hA hka (h1 a b hab), ek_hasV hD hB hwb (h2 a b hab)⟩
     · cases hk
   | _ => simp [smKind] at hk
 
 theorem typed_of_sm {O : Oracle} {R : InputRead} {T : Ty} {v : Value} {τ : List (Id × Id)}
-    (h : (OfTy R.ctors R.sorts T v ∧ isFnTy T = false) ∨ FunPlain O R T v)
-    (hT : (smKind τ T).isSome = true) : OfTy R.ctors R.sorts T v := by
+    {ds : Id → Bool} (h : (OfTy R.ctors R.sorts T v ∧ isFnTy T = false) ∨ FunPlain O R T v)
+    (hT : (smKind τ ds T).isSome = true) : OfTy R.ctors R.sorts T v := by
   rcases h with h | h
   · exact h.1
   · cases T <;> simp_all [smKind, FunPlain]
@@ -10507,19 +10595,46 @@ theorem map_has_type_of {O : Oracle} (hO : O.Sound) {P : Program} {E : Env} {t u
     simp only [(h a b (.head _)).1, (h a b (.head _)).2,
       map_has_type_of hO (fun a' b' hm => h a' b' (.tail _ hm)), Bool.and_self]
 
+theorem all_have_type_mem {O : Oracle} (hO : O.Sound) {P : Program} {E : Env} {t : Ty} :
+    ∀ {xs : List Value}, O.all_have_type P E xs t = true → ∀ x ∈ xs, O.has_type P E x t = true
+  | [], _, _, hx => by cases hx
+  | y :: ys, h, x, hx => by
+    rw [hO.all_have_type] at h
+    simp only [Bool.and_eq_true] at h
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact h.1
+    · exact all_have_type_mem hO h.2 x hx
+
+theorem map_has_type_mem {O : Oracle} (hO : O.Sound) {P : Program} {E : Env} {t u : Ty} :
+    ∀ {es : List MapEntry}, O.map_has_type P E es t u = true → ∀ a b,
+      MapEntry.MapEntry a b ∈ es → O.has_type P E a t = true ∧ O.has_type P E b u = true
+  | [], _, _, _, hm => by cases hm
+  | .MapEntry a' b' :: es, h, a, b, hm => by
+    rw [hO.map_has_type] at h
+    simp only [Bool.and_eq_true] at h
+    rcases List.mem_cons.mp hm with he | hm
+    · simp only [MapEntry.MapEntry.injEq] at he
+      obtain ⟨rfl, rfl⟩ := he
+      exact ⟨h.1.1, h.1.2⟩
+    · exact map_has_type_mem hO h.2 a b hm
+
 /-- An element of the input of a kind of `ekOf` is of the type of its lowering in the program of
 Logos. -/
 theorem ek_has_type {O : Oracle} (hO : O.Sound) {D : List Data} {Rf : List Refinement}
-    {eqs : List Equation} {extra : List FunDef} {τ τs : List (Id × Id)} {A : Ty} {e : EK}
+    {eqs : List Equation} {extra : List FunDef} {τ τs : List (Id × Id)} {ds : Id → Bool}
+    {M : List (Ty × Id)} {K : Id → Option Id} {A : Ty} {e : EK} {P : Program}
     {cs : List Constructor} {ss : List ADTSort}
     (hR : ∀ a c, (a, c) ∈ τ → Rf.all (·.1 != c) = true)
-    (hok : ekTyOk D τ τs A = true) (he : ekOf τ A = some e) {x : Value} (hx : OfTy cs ss A x)
-    (E : Env) :
-    O.has_type (programWithR D Rf eqs extra) E (wrapE e x) (lowTy τs A) = true ∧
-      IsPrim x = true ∧ Inox.MergeFn.KeyV (wrapE e x) := by
+    (hDt : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x →
+      O.has_type P (.Env [] []) x (.ADTType s []) = true →
+      O.has_type (programWithR D Rf eqs extra) (.Env [] []) (lowerV K x)
+        (.ADTType (lowData M s) []) = true)
+    (hok : ekTyOk D τ τs M A = true) (he : ekOf τ ds A = some e) {x : Value} (hx : OfTy cs ss A x)
+    (ht : O.has_type P (.Env [] []) x A = true) :
+    O.has_type (programWithR D Rf eqs extra) (.Env [] []) (lowE K e x) (lowTy τs M A) = true := by
   cases A with
-  | IntegerType => cases he; cases hx; exact ⟨by rw [hO.has_type]; rfl, rfl, Inox.MergeFn.keyV_prim rfl⟩
-  | BooleanType => cases he; cases hx; exact ⟨by rw [hO.has_type]; rfl, rfl, Inox.MergeFn.keyV_prim rfl⟩
+  | IntegerType => cases he; cases hx; rw [hO.has_type]; rfl
+  | BooleanType => cases he; cases hx; rw [hO.has_type]; rfl
   | TypeParameter a =>
     simp only [ekTyOk] at hok
     split at hok
@@ -10529,30 +10644,62 @@ theorem ek_has_type {O : Oracle} (hO : O.Sound) {D : List Data} {Rf : List Refin
       subst he
       cases hx with
       | tparam _ i =>
-        simp only [wrapE, lowTy, hs]
-        exact ⟨wrap_has_type hO hok.1 (hR a c (Inox.Lowered.mem_of_lookup hc)) i E, rfl,
-          Inox.MergeFn.keyV_adt⟩
+        simp only [lowE, wrapE, lowTy, hs]
+        exact wrap_has_type hO hok.1 (hR a c (Inox.Lowered.mem_of_lookup hc)) i _
     · cases hok
+  | ADTType s Us =>
+    cases Us with
+    | nil =>
+      simp only [ekOf] at he
+      split at he
+      · next hds =>
+        cases he
+        exact hDt s hds x hx ht
+      · cases he
+    | cons _ _ => simp [ekOf] at he
   | _ => simp [ekOf] at he
 
-theorem kw_inj {e : EK} {x y : Value} (hx : IsPrim x = true) (hy : IsPrim y = true)
-    (h : Inox.MergeFn.κ (wrapE e x) = Inox.MergeFn.κ (wrapE e y)) : x = y := by
-  cases e with
-  | prim =>
-    simp only [wrapE] at h
-    rwa [Inox.MergeFn.κ_prim hx, Inox.MergeFn.κ_prim hy] at h
-  | wrap c =>
-    cases x <;> simp [IsPrim] at hx <;> cases y <;> simp [IsPrim] at hy <;>
-      simp_all [wrapE, Inox.MergeFn.κ]
-  | data s =>
-    simp only [wrapE] at h
-    rwa [Inox.MergeFn.κ_prim hx, Inox.MergeFn.κ_prim hy] at h
+/-- The kinds of `ekOf` keep their equality, where `E` holds of the datatypes of `ds`. -/
+theorem ekOf_ok {τ : List (Id × Id)} {ds E : Id → Bool} {A : Ty} {e : EK}
+    (hdE : ∀ s, ds s = true → E s = true) (he : ekOf τ ds A = some e) : e.ok E = true := by
+  cases A with
+  | IntegerType => cases he; rfl
+  | BooleanType => cases he; rfl
+  | TypeParameter a => obtain ⟨c, -, rfl⟩ := Option.map_eq_some_iff.mp he; rfl
+  | ADTType s Us =>
+    cases Us with
+    | nil =>
+      simp only [ekOf] at he
+      split at he
+      · next hds => cases he; exact hdE s hds
+      · cases he
+    | cons _ _ => simp [ekOf] at he
+  | _ => simp [ekOf] at he
 
-theorem map_keys_wrap (k w : EK) : ∀ es : List MapEntry,
-    map_keys (es.map (wrapEntry k w)) = (map_keys es).map (wrapE k)
+theorem ekOf_vhs {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → Option Id} {C : Codes} {cs : List Constructor} {ss : List ADTSort}
+    {τ : List (Id × Id)} {ds : Id → Bool} {A : Ty} (hD : DataHas Tk Cd K C cs ss ds) {e : EK}
+    (he : ekOf τ ds A = some e) :
+    ∀ {xs : List Value}, (∀ x ∈ xs, OfTy cs ss A x) → Pw (VH Tk Cd K C e) xs (xs.map (lowE K e))
+  | [], _ => trivial
+  | x :: xs, h => ⟨ekOf_ve hD he (h x (.head _)), ekOf_vhs hD he fun y hy => h y (.tail _ hy)⟩
+
+/-- Values related one by one by a relation that the equality of the semantics follows are
+distinct where they are related to distinct values. -/
+theorem distinct_pw {O : Oracle} (hO : O.Sound) {Ps P : Program} {Rr : Value → Value → Prop}
+    (hq : EqOn O Ps P Rr) : ∀ {xs xs' : List Value}, Pw Rr xs xs' →
+      distinct_values O Ps xs = distinct_values O P xs'
+  | [], [], _ => by simp only [distinct_values]
+  | x :: xs, x' :: xs', ⟨hx, hr⟩ => by
+    simp only [distinct_values]
+    rw [Inox.Lowered.set_contains_pw hO hq hx hr, distinct_pw hO hq hr]
+  | [], _ :: _, h | _ :: _, [], h => by simp [Pw] at h
+
+theorem map_keys_low (K : Id → Option Id) (k w : EK) : ∀ es : List MapEntry,
+    map_keys (es.map (lowEntry K k w)) = (map_keys es).map (lowE K k)
   | [] => rfl
   | .MapEntry a b :: es => by
-    simp only [List.map_cons, wrapEntry, map_keys, map_keys_wrap k w es]
+    simp only [List.map_cons, lowEntry, map_keys, map_keys_low K k w es]
 
 theorem mem_map_keys {x : Value} : ∀ {es : List MapEntry}, x ∈ map_keys es →
     ∃ b, MapEntry.MapEntry x b ∈ es
@@ -10564,57 +10711,45 @@ theorem mem_map_keys {x : Value} : ∀ {es : List MapEntry}, x ∈ map_keys es �
     · obtain ⟨b', hb⟩ := mem_map_keys h
       exact ⟨b', .tail _ hb⟩
 
-/-- Distinct primitive values of the input are distinct values of Logos once lowered. -/
-theorem distinct_wrap {O : Oracle} (hO : O.Sound) {P Q : Program}
-    (hne : ∀ c, sort_equality Q c = none) {e : EK} {xs : List Value}
-    (hp : ∀ x ∈ xs, IsPrim x = true ∧ Inox.MergeFn.KeyV (wrapE e x))
-    (hd : distinct_values O P xs = true) : distinct_values O Q (xs.map (wrapE e)) = true := by
-  rw [Inox.MergeFn.distinct_of_eq hO (fun a ha b hb => Inox.MergeFn.key_eq_prim hO (hp a ha).1
-    (Inox.MergeFn.keyV_prim (hp b hb).1))] at hd
-  rw [Inox.MergeFn.distinct_of_eq hO (fun a ha b hb => by
-    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp ha
-    obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hb
-    exact Inox.MergeFn.key_eq hO hne (hp x hx).2 (hp y hy).2)]
-  simp only [decide_eq_true_eq] at hd ⊢
-  rw [List.map_map]
-  have hn : xs.Nodup := by
-    have : xs.map Inox.MergeFn.κ = xs := by
-      conv => rhs; rw [← List.map_id xs]
-      exact List.map_congr_left fun x hx => Inox.MergeFn.κ_prim (hp x hx).1
-    rwa [this] at hd
-  exact hn.map_on fun x hx y hy h => kw_inj (hp x hx).1 (hp y hy).1 h
-
 /-- The value of the query of a variable of the input of a set or a map is of the type of the
-variable of the query in the program of Logos. -/
+variable of the query in the program of Logos: its elements are, and they are distinct, since
+the equality of the semantics compares the elements of the input as it compares what they are
+lowered to (`hQ`). -/
 theorem sm_has_type {O : Oracle} (hO : O.Sound) {D : List Data} {Rf : List Refinement}
-    {eqs : List Equation} {extra : List FunDef} {τ τs : List (Id × Id)} {T' T : Ty}
-    {K : Id → Option Id} {P : Program} {cs : List Constructor} {ss : List ADTSort}
-    (hR : ∀ a c, (a, c) ∈ τ → Rf.all (·.1 != c) = true)
-    (hT : smTyOk D τ τs T' T = true) {v : Value} (hv : OfTy cs ss T' v)
+    {eqs : List Equation} {extra : List FunDef} {τ τs : List (Id × Id)} {ds E : Id → Bool}
+    {M : List (Ty × Id)} {T' T : Ty} {K : Id → Option Id} {P : Program} {cs : List Constructor}
+    {ss : List ADTSort} {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    {C : Codes}
+    (hR : ∀ a c, (a, c) ∈ τ → Rf.all (·.1 != c) = true) (hD : DataHas Tk Cd K C cs ss ds)
+    (hDt : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x →
+      O.has_type P (.Env [] []) x (.ADTType s []) = true →
+      O.has_type (programWithR D Rf eqs extra) (.Env [] []) (lowerV K x)
+        (.ADTType (lowData M s) []) = true)
+    (hQ : ∀ {e : EK}, e.ok E = true → EqOn O P (programWithR D Rf eqs extra) (VH Tk Cd K C e))
+    (hdE : ∀ s, ds s = true → E s = true)
+    (hT : smTyOk D τ τs ds M T' T = true) {v : Value} (hv : OfTy cs ss T' v)
     (ht : O.has_type P (.Env [] []) v T' = true) :
-    O.has_type (programWithR D Rf eqs extra) (.Env [] []) (lowerQ K τ τs T' v) T = true := by
+    O.has_type (programWithR D Rf eqs extra) (.Env [] []) (lowerQ K τ τs ds M T' v) T = true := by
   simp only [smTyOk, Bool.and_eq_true] at hT
   obtain ⟨⟨hk, hty⟩, hel⟩ := hT
   cases Inox.Lowered.tyEq_eq _ _ _ hty
-  have hne := sortEq_programWithR D Rf eqs extra
   cases T' with
   | SetType A =>
-    obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp (show (ekOf τ A).isSome = true by
+    obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp (show (ekOf τ ds A).isSome = true by
       simpa [smKind] using hk)
     cases hv with
     | @set _ A' xs h =>
-      have hq : lowerQ K τ τs (.SetType A) (.SetV A' xs) =
-          .SetV (lowTy τs A) (xs.map (wrapE e)) := by
+      have hq : lowerQ K τ τs ds M (.SetType A) (.SetV A' xs) =
+          .SetV (lowTy τs M A) (xs.map (lowE K e)) := by
         unfold lowerQ; simp [smKind, he]
       rw [hq]
-      have hel' := fun x hx => ek_has_type (eqs := eqs) (extra := extra) hO hR hel he (h x hx)
-        (.Env [] [])
       rw [hO.has_type] at ht ⊢
       simp only [smTy, Bool.and_eq_true] at ht ⊢
-      refine ⟨all_have_type_of hO fun y hy => ?_,
-        distinct_wrap hO hne (fun x hx => (hel' x hx).2) ht.2⟩
-      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hy
-      exact (hel' x hx).1
+      refine ⟨all_have_type_of hO fun y hy => ?_, ?_⟩
+      · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hy
+        exact ek_has_type hO hR hDt hel he (h x hx) (all_have_type_mem hO ht.1 x hx)
+      · rw [← distinct_pw hO (hQ (ekOf_ok hdE he)) (ekOf_vhs hD he h)]
+        exact ht.2
   | MapType A B =>
     simp only [Bool.and_eq_true] at hel
     obtain ⟨⟨hA, hB⟩, -⟩ := hel
@@ -10623,27 +10758,27 @@ theorem sm_has_type {O : Oracle} (hO : O.Sound) {D : List Data} {Rf : List Refin
     · next kk ww hka hwb =>
       cases hv with
       | @map _ _ A' B' es d h1 h2 hd =>
-        have hq : lowerQ K τ τs (.MapType A B) (.MapV A' B' es d) =
-            .MapV (lowTy τs A) (lowTy τs B) (es.map (wrapEntry kk ww)) (wrapE ww d) := by
+        have hq : lowerQ K τ τs ds M (.MapType A B) (.MapV A' B' es d) =
+            .MapV (lowTy τs M A) (lowTy τs M B) (es.map (lowEntry K kk ww)) (lowE K ww d) := by
           unfold lowerQ; simp [smKind, hka, hwb]
         rw [hq]
-        have hk' := fun a b hm => ek_has_type (eqs := eqs) (extra := extra) hO hR hA hka
-          (h1 a b hm) (.Env [] [])
-        have hw' := fun a b hm => ek_has_type (eqs := eqs) (extra := extra) hO hR hB hwb
-          (h2 a b hm) (.Env [] [])
         rw [hO.has_type] at ht ⊢
         simp only [smTy, Bool.and_eq_true] at ht ⊢
-        refine ⟨(ek_has_type hO hR hB hwb hd _).1, map_has_type_of hO fun a b hm => ?_, ?_⟩
+        obtain ⟨htd, htm, htk⟩ := ht
+        refine ⟨ek_has_type hO hR hDt hB hwb hd htd, map_has_type_of hO fun a b hm => ?_, ?_⟩
         · obtain ⟨en, hab, he⟩ := List.mem_map.mp hm
           cases en with
           | MapEntry a' b' =>
-          simp only [wrapEntry, MapEntry.MapEntry.injEq] at he
+          simp only [lowEntry, MapEntry.MapEntry.injEq] at he
           obtain ⟨rfl, rfl⟩ := he
-          exact ⟨(hk' a' b' hab).1, (hw' a' b' hab).1⟩
-        · rw [map_keys_wrap]
-          exact distinct_wrap hO hne (fun x hx => by
-            obtain ⟨b, hb⟩ := mem_map_keys hx
-            exact (hk' x b hb).2) ht.2.2
+          have := map_has_type_mem hO htm a' b' hab
+          exact ⟨ek_has_type hO hR hDt hA hka (h1 a' b' hab) this.1,
+            ek_has_type hO hR hDt hB hwb (h2 a' b' hab) this.2⟩
+        · rw [map_keys_low, ← distinct_pw hO (hQ (ekOf_ok hdE hka))
+            (ekOf_vhs hD hka fun x hx => by
+              obtain ⟨b, hb⟩ := mem_map_keys hx
+              exact h1 x b hb)]
+          exact htk
     · cases hk
   | _ => simp [smKind] at hk
 
@@ -11267,7 +11402,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     | some x => match R.vars.lookup x, lookup_var bs x with
       | some T, .Ok v =>
         if isFunTy T then .IntV (vcode v)
-        else lowerQ (L.sig R).ctors L.τ L.τs T v
+        else lowerQ (L.sig R).ctors L.τ L.τs (L.elemData R) L.μ T v
       | _, _ => .UnitV
     | none => match AW.lookup y with
       | some v => v
@@ -11299,7 +11434,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       | some x => match R.vars.lookup x, lookup_var bs x with
         | some T, .Ok v =>
           if isFunTy T then .IntV (vcode v)
-          else lowerQ (L.sig R).ctors L.τ L.τs T v
+          else lowerQ (L.sig R).ctors L.τ L.τs (L.elemData R) L.μ T v
         | _, _ => .UnitV
       | none => match AW.lookup y with
         | some v => v
@@ -11313,11 +11448,31 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         ∃ v, lookup_var bs x = .Ok v ∧
           ((OfTy R.ctors R.sorts T v ∧ isFnTy T = false) ∨ FunPlain O R T v) ∧
           g y = if isFunTy T then .IntV (vcode v)
-            else lowerQ (L.sig R).ctors L.τ L.τs T v := by
+            else lowerQ (L.sig R).ctors L.τ L.τs (L.elemData R) L.μ T v := by
       intro x T y hx hy
       obtain ⟨v, hv1, hv2⟩ := bind_lookup_typed R.vars vs bs hbs hvs x T hx
       exact ⟨v, hv1, hv2, by simp only [g, hy, hx, hv1]⟩
-    have hpd : ∀ x T, R.vars.lookup x = some T → isFunTy T = false → smKind L.τ T = none →
+    -- the values of the datatypes of the elements of the sets and the maps of the variables
+    have hDH : DataHas (L.sig R).kinds (CodeTy O R L) (L.sig R).ctors (codes O R.program)
+        R.ctors R.sorts (L.elemData R) := by
+      intro s hs x hx
+      obtain ⟨⟨hdk, hinst⟩, -, hft⟩ := elemData_spec hs
+      simp only [Link.dataKind, Bool.and_eq_true, List.all_eq_true] at hdk
+      obtain ⟨⟨hsS, hS⟩, hκc⟩ := hdk
+      have hK : ∀ c s fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) →
+          s ∈ L.dataSorts R → (L.sig R).kinds c =
+            some (s, L.instTargs R s, (instFieldsA R.sorts (L.instTargs R) s fs).map
+              fieldKindOf) := by
+        intro c s fs hc hs
+        have := hκc _ (lookup_ctor_mem hc).1
+        simp [hs, Option.isSome_iff_exists] at this
+        obtain ⟨c', hc'⟩ := this
+        exact sig_kinds hc (by simp [hc']) (plain_noFn (hS s hs) hc)
+      exact ⟨has_data_of_ofTy (Cd := CodeTy O R L) (List.all_eq_true.mpr hS) hK hx
+          ⟨by simpa using hsS, by rw [hinst]; rfl⟩,
+        (lower_ty hdm (codes_code _ _) hx hft).1⟩
+    have hpd : ∀ x T, R.vars.lookup x = some T → isFunTy T = false →
+        smKind L.τ (L.elemData R) T = none →
         (isPrimTy T || isDataTy T) = true := by
       intro x T hx hf hs
       have := hprim _ (Inox.Lowered.mem_of_lookup hx)
@@ -11353,7 +11508,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
             .code (codes_eq _ _ _) rfl, fun _ _ => ?_⟩
           simp only [feval, env_vars, hl, hgv]
         · next hft =>
-         cases hsk : smKind L.τ T with
+         cases hsk : smKind L.τ (L.elemData R) T with
          | some k0 =>
           simp only [hsk] at hx'
           cases hx'
@@ -11361,11 +11516,9 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
           obtain ⟨hpre, y1, hy1, hy⟩ := hc
           obtain ⟨v, hv1, hv2, hgv⟩ := hg x T y0 h2 hpre
           simp only [hft, Bool.false_eq_true, ↓reduceIte] at hgv
-          have hv2 := typed_of_sm (τ := L.τ) hv2 (by simp [hsk])
+          have hv2 := typed_of_sm (τ := L.τ) (ds := L.elemData R) hv2 (by simp [hsk])
           have hl := hl' y0 (List.mem_map.mpr ⟨y1, hy1, hy⟩)
-          obtain ⟨hh, hvk⟩ := sm_env (Tk := (L.sig R).kinds) (Cd := CodeTy O R L)
-            (K := (L.sig R).ctors) (C := (codes O R.program)) (K' := (L.sig R).ctors) (τs := L.τs)
-            hsk hv2
+          obtain ⟨hh, hvk⟩ := sm_env (τs := L.τs) (M := L.μ) hDH hsk hv2
           exact ⟨v, hv1, hh, _, hvk, fun _ _ => by simp only [feval, env_vars, hl, hgv]⟩
          | none =>
          simp only [hsk] at hx'
@@ -11624,11 +11777,13 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
                 rw [hT2]
                 exact wrapOk_hasV hT i
             · cases hT
-          · have hsk : (smKind L.τ T').isSome = true := by
+          · have hsk : (smKind L.τ (L.elemData R) T').isSome = true := by
               simp only [smTyOk, Bool.and_eq_true] at hT; exact hT.1.1
             have hnf : isFunTy T' = false := by revert hsk; cases T' <;> simp [smKind, isFunTy]
             simp only [hnf, Bool.false_eq_true, ↓reduceIte]
-            exact sm_hasV (foData_of_source hsrc) hT (typed_of_sm hv hsk)
+            exact sm_hasV (foData_of_source hsrc)
+              (fun s hs x hx => (lower_ty (C := (codes O R.program)) hdm (codes_code _ _) hx
+                (elemData_spec hs).2.2).2) hT (typed_of_sm hv hsk)
         · cases hT
       · next hpre =>
         obtain ⟨y, T⟩ := p
@@ -11666,7 +11821,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
           O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨
         FunPlain O R T v) ∧
           g y = if isFunTy T then .IntV (vcode v)
-            else lowerQ (L.sig R).ctors L.τ L.τs T v := by
+            else lowerQ (L.sig R).ctors L.τ L.τs (L.elemData R) L.μ T v := by
       intro x T y hx hy
       obtain ⟨v, hv1, hv2⟩ := bind_lookup_typed R.vars vs bs hbs hvsI x T hx
       exact ⟨v, hv1, hv2, by simp only [g, hy, hx, hv1]⟩
@@ -11733,15 +11888,28 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
                 exact wrap_has_type hO hT (List.all_eq_true.mpr (hwr (a, c)
                   (Inox.Lowered.mem_of_lookup hw))) i _
             · cases hT
-          · have hsk : (smKind L.τ T').isSome = true := by
+          · have hsk : (smKind L.τ (L.elemData R) T').isSome = true := by
               simp only [smTyOk, Bool.and_eq_true] at hT; exact hT.1.1
             have hnf : isFunTy T' = false := by revert hsk; cases T' <;> simp [smKind, isFunTy]
             simp only [hnf, Bool.false_eq_true, ↓reduceIte]
             rcases hv with ⟨ho, ht, -⟩ | hf
             · show O.has_type (programWithR (dataOf r) (L0.refinements R) r.equations
                 (freeDefs (freeSigs r) (freeBodies R r L0))) _ _ _ = true
+              have hP : linkProgram R r L0 = programWithR (dataOf r) (L.refinements R) r.equations
+                  (freeDefs (freeSigs r) (freeBodies R r L0)) := by
+                unfold linkProgram; rw [hLrefs]
               rw [hLrefs]
-              exact sm_has_type hO (fun a c hm => List.all_eq_true.mpr (hwr (a, c) hm)) hT ho ht
+              refine sm_has_type hO (fun a c hm => List.all_eq_true.mpr (hwr (a, c) hm)) hDH
+                (E := (L.sig R).eqSorts) ?_
+                (fun h => hP ▸ Inox.Lowered.vh_eq hO hC.ctorInj hC.eqKinds hC.eqSrc hC.noEq h)
+                (fun s hs => (elemData_spec hs).2.1) hT ho ht
+              intro s hs x hx htx
+              exact lower_typed (fns := R.funs) (is := R.interps) (eqm := _) hO hdm hRC
+                (sizeOf x + 1) x (by omega)
+                (sizeOf (env_types (Env.Env [] [])) + sizeOf (Ty.ADTType s []) + 1)
+                (.ADTType s []) _ (.Env [] []) (.Env [] []) (by omega) htx
+                (by rw [show env_types (Env.Env [] []) = [] from rfl, resolve_nil hO]
+                    exact (elemData_spec hs).2.2)
             · revert hsk hf; cases T' <;> simp [smKind, FunPlain]
         · cases hT
       · next hpre =>
@@ -11903,7 +12071,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       · -- an integer variable of the input has its value in the query
         intro o z hzo hoT
         have hc := hρ (o, z) (Inox.Lowered.mem_of_lookup hzo)
-        have hsk : smKind L.τ .IntegerType = none := rfl
+        have hsk : smKind L.τ (L.elemData R) .IntegerType = none := rfl
         have hw : wrapTy L.τ .IntegerType = none := rfl
         obtain ⟨y, k, hyk⟩ : ∃ y k, L.ctxD R z .IntegerType = (y, k) := ⟨_, _, rfl⟩
         have hctx : L.ctx R o = some (y, k) := by
@@ -12003,8 +12171,8 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
           cases hpf
           obtain ⟨v, hv1, hv2⟩ := bind_lookup_typed R.vars vs bs hbs hvs p.1 T hT
           refine ⟨v, hv1, ?_⟩
-          cases hsk : smKind L.τ T with
-          | some _ => exact typed_of_sm (τ := L.τ) hv2 (by simp [hsk])
+          cases hsk : smKind L.τ (L.elemData R) T with
+          | some _ => exact typed_of_sm (τ := L.τ) (ds := L.elemData R) hv2 (by simp [hsk])
           | none => exact typed_of_not_fun hv2 (hpd p.1 T hT (by simpa using hft) hsk)
       · obtain ⟨p, _, hpf⟩ := List.mem_filterMap.mp hf
         obtain ⟨T, hT, hpf⟩ := Option.bind_eq_some_iff.mp hpf
