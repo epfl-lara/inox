@@ -145,7 +145,8 @@ abstract class AbstractUnrollingSolver private
   /** A rule that the solver applied, with its kind, its arguments and the clauses that it built,
     * which are the instance under `subst` of the clauses of `template` when it instantiates one. */
   private case class Applied(kind: String, arguments: Seq[(String, Seq[Encoded])],
-                             template: Option[(templates.TemplateContents, Map[Encoded, Encoded])], clauses: Seq[Encoded])
+                             template: Option[(templates.TemplateContents, Map[Encoded, Encoded])], clauses: Seq[Encoded],
+                             made: Seq[Encoded])
 
   // With proofs, the clauses asserted to the underlying solver in its scopes, and the rules that
   // gave them, in the solver's scopes, which certificates are made of
@@ -154,8 +155,9 @@ abstract class AbstractUnrollingSolver private
 
   /** Logs a rule application with proofs (see [[RuleChecker.logged]]). */
   protected final def logRule(kind: String, arguments: Seq[(String, Seq[Encoded])],
-                              template: Option[(templates.TemplateContents, Map[Encoded, Encoded])], clauses: Seq[Encoded]): Unit =
-    rules += Applied(kind, arguments, template, clauses)
+                              template: Option[(templates.TemplateContents, Map[Encoded, Encoded])], clauses: Seq[Encoded],
+                              made: Seq[Encoded]): Unit =
+    rules += Applied(kind, arguments, template, clauses, made)
 
   protected final def assertUnderlying(clause: Encoded): Unit = {
     if (producesProofs) asserted += clause
@@ -215,7 +217,8 @@ abstract class AbstractUnrollingSolver private
         AppliedRule(r.kind, r.arguments.map(Argument(_, _)), r.template.map { case (contents, subst) =>
           val params = contents.pathVar._2 +: contents.args
           Instance(index.get(contents): Int,
-            (params.map(p => p -> subst.getOrElse(p, p)) ++ subst.toSeq.filterNot(kv => params.contains(kv._1))).map(Value(_, _)))
+            (params.map(p => p -> subst.getOrElse(p, p)) ++ subst.toSeq.filterNot(kv => params.contains(kv._1))).map(Value(_, _)),
+            r.made)
         }, r.clauses)
       }
       // the symbols that the unrolling left open and no rule defines: a rule defines the literal
@@ -2276,8 +2279,9 @@ trait UnrollingSolver extends AbstractUnrollingSolver { self =>
     override protected def loggingRules: Boolean = self.producesProofs
 
     override protected def logged(kind: String, arguments: Seq[(String, Seq[Encoded])],
-                                  template: Option[(TemplateContents, Map[Encoded, Encoded])], clauses: Clauses): Unit =
-      self.logRule(kind, arguments, template.asInstanceOf[Option[(self.templates.TemplateContents, Map[Encoded, Encoded])]], clauses)
+                                  template: Option[(TemplateContents, Map[Encoded, Encoded])], clauses: Clauses,
+                                  made: Seq[Encoded]): Unit =
+      self.logRule(kind, arguments, template.asInstanceOf[Option[(self.templates.TemplateContents, Map[Encoded, Encoded])]], clauses, made)
   }
 
   protected def declareVariable(v: t.Variable): t.Variable = v

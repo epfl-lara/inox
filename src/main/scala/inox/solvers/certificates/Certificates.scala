@@ -144,7 +144,7 @@ object Certificates {
     * ...)
     * (rules
     * (<kind> (args (<name> <term> ...) ...) <the indices of the asserts of its clauses>)
-    * (<kind> (args ...) (instance <template index> ((<template symbol> <value>) ...)) <the indices>)
+    * (<kind> (args ...) (instance <template index> ((<template symbol> <value>) ...) (made <value> ...)) <the indices>)
     * ...)
     * (assumptions (query <the indices of their asserts>) (complete <the indices of their asserts>))
     * (unconstrained <the symbols of the session that the unrolling left open> ...)
@@ -242,7 +242,12 @@ object Certificates {
         templateAsserts ++= t.clauses.map(_ => SList(Seq(Atom("assert"), it.next())))
         Template(ps, first until templateAsserts.size, source, t.tags)
       }
-      val instances = rules.map(_.instance.map(i => Instance(i.template, i.values.map(_ => Value(it.next(), it.next())))))
+      val instances = rules.map(_.instance.map { i =>
+        val printed = i.values.map(v => v -> Value(it.next(), it.next()))
+        // the values that the instance makes, as the values of its symbols are printed
+        val made = i.made.flatMap(m => printed.collectFirst { case (v, p) if v.value == m => p.value })
+        Instance(i.template, printed.map(_._2), made)
+      })
       val ruleSeq = (rules zip instances).map { case (r, instance) =>
         Rule(r.kind, r.arguments.map(a => Argument(a.name, a.terms.map(_ => it.next()))), instance, names(r.clauses))
       }

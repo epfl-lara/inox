@@ -3344,7 +3344,7 @@ def readWitnesses (certificate : Sexp) (checked : Checked) : List (Id × Id) :=
     | _ => []
   let witnesses := (sectionOf certificate "rules").flatMap fun
     | .expr (.atom "Instance" :: .expr [.atom "args", .expr [.atom "counterexample"]] ::
-        .expr [.atom "instance", .atom i, .expr binding] :: _) =>
+        .expr (.atom "instance" :: .atom i :: .expr binding :: _) :: _) =>
       let binding := binding.filterMap fun | .expr [.atom a, .atom b] => some (a, b) | _ => none
       match i.toNat? with
       | some i => (paramsOf i).filterMap fun (q, p) => (binding.lookup p).map (q, ·)

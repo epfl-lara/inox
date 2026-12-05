@@ -1132,8 +1132,10 @@ structure TermSteps where
 /-- The steps of the clauses `terms` of the rules `applied`, the terms of the completeness
 assumptions following them, and the `Enables` clauses that follow from a definition: those whose
 blocker has a plain `Define` of which the target is a conjunct. -/
-def ruleSteps (applied : List (String × Nat)) (terms : List Term) :
+def ruleSteps (applied : List (String × Nat)) (terms : List Term)
+    (made : Option (List (Std.HashSet Nat)) := none) :
     Except String (List Step × List Term × List Derived × List Term) := do
+  let firstEnables := made.isSome
   -- the plain definitions, by the number of their constant, and the constants that the `Define`,
   -- `Root` and `Enables` rules define
   let mut defs : Std.HashMap Nat Term := {}
@@ -1164,9 +1166,15 @@ def ruleSteps (applied : List (String × Nat)) (terms : List Term) :
   let mut derived : Array Derived := #[]
   let mut targets : Std.HashMap Nat (Term × Array Term) := {}
   let mut targetOrder : Array Nat := #[]
-  for (kind, n) in applied do
+  for ((kind, n), r) in applied.zipIdx do
     let ts := terms.take n
     terms := terms.drop n
+    -- whether the instance of the rule makes the constant `c`, where the certificate says
+    let makes (c : Term) : Bool := match made with
+      | some ms => match constNumber c with
+        | some i => (ms.getD r {}).contains i
+        | none => false
+      | none => true
     if ts.length != n then throw "the parse has fewer assumptions than there are clauses"
     match kind with
     | "Define" | "Hypothesis" | "Root" =>
@@ -1199,7 +1207,10 @@ def ruleSteps (applied : List (String × Nat)) (terms : List Term) :
             -- nor is one of a constant that a rule or an earlier clause defines: the equation of
             -- a path that is its blocker, `(= start b)`, or the second case of a definition by
             -- cases
-            if defined.contains i || fresh.any (·.const == st.const) then facts := facts.push t
+            -- cases; nor one of a constant that the instance doesn't make, where the certificate
+            -- says which it makes
+            if defined.contains i || fresh.any (·.const == st.const) || !makes st.const then
+              facts := facts.push t
             else fresh := fresh.push st
           | none => facts := facts.push t
         | .error _ => facts := facts.push t
@@ -1225,6 +1236,15 @@ def ruleSteps (applied : List (String × Nat)) (terms : List Term) :
     if let some (_, bs) := targets.get? i then
       deps := deps.insert i ((bs.foldl uconsts {}).toList ++ deps.getD i [])
   let mut cyclic : Array Term := #[]
+  -- where the certificate states which values the instances make, the rules are in the order in
+  -- which the solver applied them: the first `Enables` rule of a target introduces it, and the
+  -- others add the blockers of paths that reach it afterwards, whose clauses are facts
+  if firstEnables then
+    for i in targetOrder do
+      if let some (c, bs) := targets.get? i then
+        cyclic := cyclic ++ (bs.toList.drop 1).toArray.map (Extend.mkImp · c)
+        fresh := fresh.push (.enables c (bs.toList.take 1))
+    return (fresh.toList, facts.toList ++ terms, derived.toList, cyclic.toList)
   for i in targetOrder do
     if let some (c, bs) := targets.get? i then
       let mut keep : Array Term := #[]
@@ -1281,8 +1301,8 @@ def stepsFreshB : Std.HashSet SmtEval.native_String → List Step → Bool
 steps are added to `fresh`, and those that can't follow the others, or whose symbol the defining
 equations `eqs` mention, are left out, until the others can. Nothing relies on this: the check
 decides it. -/
-def addDefinitions (eqs : List Equation) (base : List Term) (fresh : List Step) (defs : List Term) :
-    List Step := Id.run do
+def addDefinitions (eqs : List Equation) (base : List Term) (fresh : List Step) (defs : List Term)
+    (stated : Bool := false) : List Step := Id.run do
   let defSteps := defs.filterMap fun t => match freshStep "Define" t with
     | .ok st => some st
     | .error _ => none
@@ -1290,6 +1310,18 @@ def addDefinitions (eqs : List Equation) (base : List Term) (fresh : List Step) 
   let keeps (st : Step) : Bool := match asConst (__eo_to_smt st.const) with
     | some (s, T) => keepsB eqs s T
     | none => true
+  -- where the certificate states the values that the instances make, their definitions are steps,
+  -- in the order of what their clauses mention, but those of the symbols that the base clauses
+  -- mention, such as a lambda of the query, and of those that have two definitions, such as the
+  -- result of a typing that a fact also defines
+  if stated then
+    let names := addClauseNames {} base
+    let unnamed (st : Step) : Bool := match asConst (__eo_to_smt st.const) with
+      | some (s, _) => !names.contains s
+      | none => false
+    let once (st : Step) : Bool := (defSteps.filter (·.const == st.const)).length == 1
+    return orderSteps (fresh ++ defSteps.filter fun st => keeps st && unnamed st && once st &&
+      !fresh.any (·.const == st.const))
   let mut kept := defSteps.filter keeps
   for _ in [0:16] do
     let (order, placed) := orderStepsPlaced (fresh ++ kept)
@@ -1633,7 +1665,16 @@ def termStepsOf (checked : Checked) (terms : List Term)
   let completeTerms := (rest.drop nrules).take nc
   let defs := (rest.drop (nrules + nc)).take ndefs.sum
   let cxs := cxDefs counts ruleTerms
-  match ruleSteps counts ruleTerms with
+  let stated := checked.made.isSome
+  -- the constants that the instances make, by their number, which is their place among the
+  -- declarations
+  let numbers : Std.HashMap String Nat := Std.HashMap.ofList
+    (((declarations checked).filterMap fun d => match d with
+      | .expr (.atom "declare-fun" :: .atom n :: _) | .expr (.atom "declare-const" :: .atom n :: _) => some n
+      | _ => none).zipIdx.map fun (n, i) => (n, i + 1))
+  let made := checked.made.map (·.map fun ms =>
+    Std.HashSet.ofList (ms.filterMap fun m => numbers.get? (text m)))
+  match ruleSteps counts ruleTerms made with
   | .error e => .error e
   | .ok (fresh, facts, derived, cyclic) =>
     -- the counterexamples of the quantifiers (`counterexampleOf`); the source expressions have
@@ -1698,7 +1739,7 @@ def termStepsOf (checked : Checked) (terms : List Term)
       | _ => false
     let given := unconstrainedTerms checked
     let tried :=
-      addDefinitions eqs base (unconstrained eqs base fresh defs facts defd given ++ fresh) defs
+      addDefinitions eqs base (unconstrained eqs base fresh defs facts defd given ++ fresh) defs stated
     let placed (c : Term) : Bool := defd c && tried.any fun st => match st with
       | .define c' _ => c' == c
       | .defineGuarded c' _ _ => c' == c
@@ -1706,7 +1747,7 @@ def termStepsOf (checked : Checked) (terms : List Term)
     let fresh := unconstrained eqs base fresh defs facts placed given ++ fresh
     let facts := facts ++ cyclic
     .ok { assums := [], base,
-          fresh := withSkolems base sks (addDefinitions eqs base fresh defs),
+          fresh := withSkolems base sks (addDefinitions eqs base fresh defs stated),
           facts, derived, equations := eqs, tuples := tups,
           lambdas := (lambdaEquations checked).map ({ · with tuples := tups, fns := fns }),
           instances := instances.1, shared := trues, axioms := axioms.length,

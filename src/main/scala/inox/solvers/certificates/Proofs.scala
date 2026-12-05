@@ -247,8 +247,10 @@ final case class Rule(kind: String, arguments: Seq[Argument[SExpr]], instance: O
 /** An argument of a rule, by its name in the rule (see [[unrolling.RuleKernel.Rule.arguments]]). */
 final case class Argument[T](name: String, terms: Seq[T])
 
-/** An instance of the template of index `template`, with the values of its symbols. */
-final case class Instance[T](template: Int, values: Seq[Value[T]])
+/** An instance of the template of index `template`, with the values of its symbols, and those of
+  * these values that the instance makes, which are fresh where it is (see
+  * [[unrolling.Templates.Instantiation.madeValues]]). */
+final case class Instance[T](template: Int, values: Seq[Value[T]], made: Seq[T] = Seq())
 
 /** The value of a template's symbol in an instance. */
 final case class Value[T](symbol: T, value: T)
@@ -306,8 +308,8 @@ final case class Certificate(proof: ScriptProof, templateScript: Seq[SExpr], tem
     }
     val ruleLines = rules.map { case Rule(kind, arguments, instance, asserts) =>
       val args = arguments.map(a => s"(${a.name}${a.terms.map(" " + _).mkString})").mkString(" ")
-      val inst = instance.map { case Instance(i, values) =>
-        s" (instance $i (${values.map(v => s"(${v.symbol} ${v.value})").mkString(" ")}))"
+      val inst = instance.map { case Instance(i, values, made) =>
+        s" (instance $i (${values.map(v => s"(${v.symbol} ${v.value})").mkString(" ")}) (made${made.map(" " + _).mkString}))"
       }.getOrElse("")
       s"($kind (args${if (args.isEmpty) "" else " " + args})$inst${ints(asserts)})"
     }

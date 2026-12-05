@@ -378,12 +378,14 @@ trait LambdaTemplates { self: Templates =>
       false
   }
 
-  def instantiateLambda(template: LambdaTemplate): (Encoded, Clauses) = {
+  /** The value of the lambda of `template`, the clauses that define it, and whether it is fresh:
+    * a lambda whose structure is that of a lambda instantiated before has that lambda's value. */
+  def instantiateLambda(template: LambdaTemplate): (Encoded, Clauses, Boolean) = {
     byType(template.tpe).get(template.structure).map {
-      t => (t.ids._2, Seq.empty)
+      t => (t.ids._2, Seq.empty, false)
     }.orElse {
       byType(template.tpe).collectFirst {
-        case (s, t) if s `subsumes` template.structure => (t.ids._2, Seq.empty)
+        case (s, t) if s `subsumes` template.structure => (t.ids._2, Seq.empty, false)
       }
     }.getOrElse {
       val idT = encodeSymbol(template.ids._1)
@@ -432,7 +434,7 @@ trait LambdaTemplates { self: Templates =>
         registerWitness(mkAnd(guard, newTemplate.start), newTemplate.tpe, f, idT, onDemand = modes.onDemandFreeWitnesses)
       }
 
-      (idT, clauses ++ witnessClauses.flatten)
+      (idT, clauses ++ witnessClauses.flatten, true)
     }
   }
 
