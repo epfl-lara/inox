@@ -215,6 +215,9 @@ structure Checked where
   expressions : List Sexp := []
   /-- the positions in `applied` of the `Instance` rules of kind `counterexample` -/
   counterexamples : List Nat := []
+  /-- the counterexamples of the quantifier of each rule of `counterexamples`, in the order of its
+  variables (`(counterexample k …)`), where the certificate states them, and none otherwise -/
+  skolems : List (List Sexp) := []
   /-- what the trusted steps of cvc5's proof conclude, which `cpc` assumes in their place -/
   trusted : List Sexp := []
   /-- the tag of each clause of each rule, as `applied` (`Rules.tags`) -/
@@ -298,6 +301,8 @@ structure Rules where
   byInstances : Std.HashMap String Nat := {}
   /-- the positions in `applied` of the `Instance` rules of kind `counterexample` -/
   counterexamples : Array Nat := #[]
+  /-- the counterexamples that each rule of `counterexamples` states -/
+  skolems : Array (List Sexp) := #[]
   /-- the tag of each clause of each rule, as `applied`: those of its template's clauses for an
   instance, and none for the other rules -/
   tags : Array (List ClauseTag) := #[]
@@ -398,6 +403,10 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
       if let some made := made? then
         if let some m := made.find? fun m => !pairs.any (·.2 == m) then
           fail s!"{text m} is made by an instance, and it is not the value of one of its template's symbols"
+      -- the counterexamples of a quantifier are values of its template's symbols
+      let skolems := (arguments.byName.lookup "counterexample").getD []
+      if let some k := skolems.find? fun k => !pairs.any (·.2 == k) then
+        fail s!"{text k} is a counterexample of an instance, and it is not the value of one of its template's symbols"
       -- a parameter is a symbol, or a term that the template has as it is
       let values : Std.HashMap String Sexp := Std.HashMap.ofList (pairs.filterMap fun pair => match pair.1 with
         | .atom symbol => some (symbol, pair.2)
@@ -412,8 +421,10 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
       let state ← match fresh[ti]?.join with
         | some (symbol, again) => state.introduceBy (substitute values terms symbol) ti again
         | none => pure state
-      let counterexamples := if kind == "Instance" && arguments.has "counterexample" then
+      let isCx := kind == "Instance" && arguments.has "counterexample"
+      let counterexamples := if isCx then
         state.counterexamples.push state.applied.size else state.counterexamples
+      let skolemsAll := if isCx then state.skolems.push skolems else state.skolems
       let applied := state.applied.push (kind, instClauses)
       -- the definitions of the instance's local symbols, which nothing relies on
       let ms := match state.meanings.get? ti with
@@ -440,7 +451,8 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
             state.expressions.push (testers (substitute values terms t)) else state.expressions
         | none => state.expressions
       pure { state with instances := state.instances + 1, applied := applied, expressions,
-                        counterexamples, tags := state.tags.push (templateTags[ti]?.getD []),
+                        counterexamples, skolems := skolemsAll,
+                        tags := state.tags.push (templateTags[ti]?.getD []),
                         defined := state.defined.push defs, made := state.made.push made?,
                         meanings := state.meanings.insert ti ms }
     | none =>
@@ -670,6 +682,7 @@ def check (certificate : Sexp) : Check Checked := do
       templateScript := templateScript, sources := sources.toList,
       lambdaSources := lambdaSources.toList, defined := defined.toList,
       expressions := state.expressions.toList, counterexamples := state.counterexamples.toList,
+      skolems := state.skolems.toList,
       tags := state.tags.toList, unconstrained, made }
   | .expr (.atom "inox-certificate" :: .atom v :: _) =>
     if v != version then fail s!"the certificate has version {v}, and the checker checks version {version}"

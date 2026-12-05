@@ -923,7 +923,7 @@ trait QuantificationTemplates { self: Templates =>
           // the instance defines the literal of the quantifier's instances, while the counterexample
           // is what the quantifier being false gives, which no clause of the instance defines
           clauses ++= Rule.Instance(newTemplate.contents.instantiation(newTemplate.contents.pathVar._2, substMap,
-            Seq(insts._2)), InstanceOf.Counterexample).clauses
+            Seq(insts._2)), InstanceOf.Counterexample(freshQuants)).clauses
 
           (instT, OrderedMap(insts._2 -> instT))
       })

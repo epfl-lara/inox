@@ -475,6 +475,10 @@ object Checker {
               // the values that the instance makes are values of its template's symbols
               for (m <- made.toSeq.flatten if !pairs.exists(_._2 == m))
                 fail(s"$m is made by an instance, and it is not the value of one of its template's symbols")
+              // the counterexamples of a quantifier are values of its template's symbols
+              val skolems = if (arguments.has("counterexample")) arguments.several("counterexample") else Nil
+              for (k <- skolems if !pairs.exists(_._2 == k))
+                fail(s"$k is a counterexample of an instance, and it is not the value of one of its template's symbols")
               val subst: Map[SExpr, SExpr] = pairs.toMap
               val instantiated = body.map(substitute(_, subst)).toSet
               val normalized = instantiated.map(normal)
