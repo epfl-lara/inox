@@ -1713,11 +1713,13 @@ def sigOf (e : Equation) : Sig :=
       ret := tyOf e.tuples (resultTy e.params.length (headTy lhs)) }
   | _ => { name := "", params := [], ret := .UnitType }
 
-/-- The constants that the body of the equation `e` mentions other than its parameters and as
-the function of an application: the functions of no parameters that it calls. -/
+/-- The constants that the body of the equation `e` mentions other than its parameters, as
+the function of an application, and the variables that it captures (`Equation.locals`): the
+functions of no parameters that it calls. -/
 def globalsOf (e : Equation) : List (native_String × SmtType) :=
   match __eo_to_smt (e.source.getD e.term) with
-  | .eq _ rhs => ((consts rhs).filter fun p => !e.params.contains p).eraseDups
+  | .eq _ rhs => ((consts rhs).filter fun p =>
+      !e.params.contains p && !e.locals.contains (idOf p.1)).eraseDups
   | _ => []
 
 /-- The body of the function that the equation `e` defines, with its assumptions when the

@@ -5670,9 +5670,11 @@ theorem lamClos_of_check (hD : DataOk D) (hF : FoData D) {Γ : List (Id × Ty)} 
   · cases h
 
 /-- The equations of the applications of the lambdas of `r` that are those of closures of their
-bodies, up to the values of their variables (`lamClosB`). -/
+bodies, up to the values of their variables (`lamClosB`), where the bodies read the variables of
+the query that they capture as variables. -/
 def lamsOf (r : TermSteps) : List Equation :=
-  r.lambdas.filter (lamClosB (dataOf r) (sigsR r)
+  (r.lambdas.map fun e => { e with locals :=
+    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst }).filter (lamClosB (dataOf r) (sigsR r)
     (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
 
 theorem lamsOf_all (r : TermSteps) : (lamsOf r).all (lamClosB (dataOf r) (sigsR r)
