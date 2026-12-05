@@ -1717,6 +1717,9 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   integers have such arguments where the integers are those of the closures
   with the same values (`witness_differ` of
   [`Extensional.lean`](Inox/Extensional.lean)).
+  Where no application fails, the fact is only that the variable of whether
+  the values differ is true where the two function values differ, and its
+  clause holds where that is so of the values (`wit0Of`, `WitV0`).
   [`Lowered.lean`](Inox/Lowered.lean) relates an expression of the input to
   what Logos reads of its lowering, whose symbols have other names, whose
   errors are assumptions that fail and whose sums and products of two integers

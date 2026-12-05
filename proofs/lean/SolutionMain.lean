@@ -269,10 +269,11 @@ def read (certificate : Logos.Sexp) (trusted : Bool) : Read × Option Read :=
 /-- What to say where the check takes the equations of lambdas (`lamsOf`): the theorem is then
 `no_solution_of_reachedL`, of the solutions where the variables of these lambdas are the closures
 of their bodies, and where the variables of the arguments of the witnesses that two function
-values differ are such arguments (`WitV`). -/
+values differ are such arguments (`WitsV`). -/
 def lamNote (r : TermSteps) : String :=
-  let wits := ((witsOf r (dataOf r) (sigsR r)
-    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)).filter fun w => w.1.fail).length
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+  let wits := ((witsOf r (dataOf r) (sigsR r) Γ).filter fun w => w.1.fail).length +
+    (wits0Of r (dataOf r) Γ).length
   (if (lamsOf r).isEmpty then ""
     else s!"; where {(lamsOf r).length} lambdas are the closures of their bodies") ++
   (if wits == 0 then ""
