@@ -1990,6 +1990,15 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   of a set from the type of its elements or from an element of a datatype
   whose equality is kept, since the input names the type of the empty set of
   values of a datatype by its sort (`elemKindOf`, `dataElemOf`). The
+  operations on sets keep that
+  relation: the addition of an element, the union, the intersection and the
+  difference of sets related member by member are lowered at that kind to
+  the same operations on what their operands are lowered to
+  (`Lowers.setAddM`, `Lowers.setUnionM`, `Lowers.setInterM`,
+  `Lowers.setDiffM`, `set_insert_pm`, `set_insert_all_pm`, `set_filter_pm`),
+  so that a set of elements in another order may be an operand of them, and
+  a set of the input, whose elements are related position by position, may be
+  one too. The
   equality of two values of a datatype is lowered to the equality of what they
   are lowered to (`Lowers.eqData`), for the datatypes of `Link.eqList`: those
   whose fields are integers, booleans, other primitive values or values of

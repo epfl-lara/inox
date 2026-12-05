@@ -1639,25 +1639,33 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       match elemKindOf S Γ 100 (.SetAdd t a) with
       | some e => (Sub (.set e) k && lowersCheck S n Γ t t' (.set e) &&
         lowersCheck S n Γ a a' e.lk && e.ok S.eqSorts) ||
-        foldArm S Γ (fun el x x' => lowersCheck S n Γ x x' el.lk) k (.SetAdd t a) (.SetAdd t' a')
+        foldArm S Γ (fun el x x' => lowersCheck S n Γ x x' el.lk) k (.SetAdd t a) (.SetAdd t' a') ||
+        (Sub (.mset e) k && e.ok S.eqSorts && lowersCheck S n Γ t t' (.mset e) &&
+          lowersCheck S n Γ a a' e.lk)
       | none => false
     | .SetUnion a b, .SetUnion a' b' =>
       match elemKindOf S Γ 100 a with
       | some e =>
-        Sub (.set e) k && lowersCheck S n Γ a a' (.set e) && lowersCheck S n Γ b b' (.set e) &&
-          e.ok S.eqSorts
+        (Sub (.set e) k && lowersCheck S n Γ a a' (.set e) && lowersCheck S n Γ b b' (.set e) &&
+          e.ok S.eqSorts) ||
+        (Sub (.mset e) k && e.ok S.eqSorts && lowersCheck S n Γ a a' (.mset e) &&
+          lowersCheck S n Γ b b' (.mset e))
       | none => false
     | .SetIntersection a b, .SetIntersection a' b' =>
       match elemKindOf S Γ 100 a with
       | some e =>
-        Sub (.set e) k && lowersCheck S n Γ a a' (.set e) && lowersCheck S n Γ b b' (.set e) &&
-          e.ok S.eqSorts
+        (Sub (.set e) k && lowersCheck S n Γ a a' (.set e) && lowersCheck S n Γ b b' (.set e) &&
+          e.ok S.eqSorts) ||
+        (Sub (.mset e) k && e.ok S.eqSorts && lowersCheck S n Γ a a' (.mset e) &&
+          lowersCheck S n Γ b b' (.mset e))
       | none => false
     | .SetDifference a b, .SetDifference a' b' =>
       match elemKindOf S Γ 100 a with
       | some e =>
-        Sub (.set e) k && lowersCheck S n Γ a a' (.set e) && lowersCheck S n Γ b b' (.set e) &&
-          e.ok S.eqSorts
+        (Sub (.set e) k && lowersCheck S n Γ a a' (.set e) && lowersCheck S n Γ b b' (.set e) &&
+          e.ok S.eqSorts) ||
+        (Sub (.mset e) k && e.ok S.eqSorts && lowersCheck S n Γ a a' (.mset e) &&
+          lowersCheck S n Γ b b' (.mset e))
       | none => false
     | .FiniteSet es T, .FiniteSet es' T' =>
       match elemKindOf S Γ 100 (.FiniteSet es T) with
@@ -2037,6 +2045,25 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | setDiff {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {e : EK}
       (hok : e.ok S.eqSorts = true) (ha : Lowers S Γ a a' (.set e)) (hb : Lowers S Γ b b' (.set e)) :
       Lowers S Γ (.SetDifference a b) (.SetDifference a' b') (.set e)
+  /-- A set with one more element, of a kind of sets that are related member by member. -/
+  | setAddM {Γ : Id → Option (Expr × LK)} {t t' a a' : Expr} {e : EK}
+      (hok : e.ok S.eqSorts = true) (ht : Lowers S Γ t t' (.mset e)) (ha : Lowers S Γ a a' e.lk) :
+      Lowers S Γ (.SetAdd t a) (.SetAdd t' a') (.mset e)
+  /-- The union of two sets that are related member by member. -/
+  | setUnionM {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {e : EK}
+      (hok : e.ok S.eqSorts = true) (ha : Lowers S Γ a a' (.mset e))
+      (hb : Lowers S Γ b b' (.mset e)) :
+      Lowers S Γ (.SetUnion a b) (.SetUnion a' b') (.mset e)
+  /-- The intersection of two sets that are related member by member. -/
+  | setInterM {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {e : EK}
+      (hok : e.ok S.eqSorts = true) (ha : Lowers S Γ a a' (.mset e))
+      (hb : Lowers S Γ b b' (.mset e)) :
+      Lowers S Γ (.SetIntersection a b) (.SetIntersection a' b') (.mset e)
+  /-- The difference of two sets that are related member by member. -/
+  | setDiffM {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {e : EK}
+      (hok : e.ok S.eqSorts = true) (ha : Lowers S Γ a a' (.mset e))
+      (hb : Lowers S Γ b b' (.mset e)) :
+      Lowers S Γ (.SetDifference a b) (.SetDifference a' b') (.mset e)
   /-- The set of elements of a kind of `EK`, of any type of elements. -/
   | finiteSet {Γ : Id → Option (Expr × LK)} {es es' : List Expr} {T T' : Ty} {e : EK}
       (hok : e.ok S.eqSorts = true)
@@ -3988,6 +4015,36 @@ theorem set_filter_pm {O : Oracle} (hO : O.Sound) {Ps P : Program}
     rw [he] at e2; cases e2
     exact ⟨y, hy1, e1⟩
 
+theorem pm_append {R : Value → Value → Prop} {xs xs' ys ys' : List Value} (hx : Pm R xs xs')
+    (hy : Pm R ys ys') : Pm R (xs ++ ys) (xs' ++ ys') := by
+  refine ⟨fun x hm => ?_, fun x' hm => ?_⟩
+  · rcases List.mem_append.mp hm with hm | hm
+    · obtain ⟨y, hy, r⟩ := hx.1 x hm; exact ⟨y, List.mem_append.mpr (.inl hy), r⟩
+    · obtain ⟨y, hy, r⟩ := hy.1 x hm; exact ⟨y, List.mem_append.mpr (.inr hy), r⟩
+  · rcases List.mem_append.mp hm with hm | hm
+    · obtain ⟨y, hy, r⟩ := hx.2 x' hm; exact ⟨y, List.mem_append.mpr (.inl hy), r⟩
+    · obtain ⟨y, hy, r⟩ := hy.2 x' hm; exact ⟨y, List.mem_append.mpr (.inr hy), r⟩
+
+theorem pm_has {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → Option Id} {C : Codes} {e : EK} {xs xs' : List Value}
+    (h : Pm (VH T Cd K C e) xs xs') : ∀ x ∈ xs, Has T Cd e.lk x := fun x hx =>
+  let ⟨_, _, r⟩ := h.1 x hx; r.1
+
+/-- Adding elements to the elements of a set, and what they are lowered to to theirs, member by
+member. -/
+theorem set_insert_all_pm {O : Oracle} (hO : O.Sound) {Ps P : Program}
+    {R : Value → Value → Prop} {H : Value → Prop} (hq : EqOn O Ps P R)
+    (hcl : ∀ {x y y' : Value}, H x →
+      (O.value_eq Ps x y = .Ok true ∨ O.value_eq Ps y x = .Ok true) → R y y' → R x y')
+    {xs xs' vs vs' zs : List Value} (hH : ∀ x ∈ xs ++ vs, H x) (hx : Pm R xs xs')
+    (hv : Pm R vs vs') (h : set_insert_all O Ps xs vs = .Ok zs) :
+    ∃ zs', set_insert_all O P xs' vs' = .Ok zs' ∧ Pm R zs zs' := by
+  have hL := pm_append hx hv
+  obtain ⟨zs', hzs'⟩ := insert_all_ok hO (eq_of_pm hq hL.2) (xs := xs') (vs := vs')
+    (fun v hm => List.mem_append.mpr (.inr hm)) (fun x hm => List.mem_append.mpr (.inl hm))
+  exact ⟨zs', hzs', pm_setOf hq hcl hH hL (insert_all_setOf hO h).2
+    (insert_all_setOf hO hzs').2⟩
+
 /-- A set of `L` with more elements added is a set of `L` and of these. -/
 theorem setOf_extend {O : Oracle} {P : Program} {xs ys L M : List Value} (h1 : SetOf O P xs L)
     (hsub : ∀ x ∈ xs, x ∈ ys) (h2 : SetOf O P ys (xs ++ M)) : SetOf O P ys (M ++ L) := by
@@ -5132,6 +5189,195 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       fun f hf => hev f (hw2 f (eval_tuple_inv (e1 f hf)))⟩
     simp only [VK, MS]
     exact pm_mono (fun _ _ h => h.2) hr
+  | @setAddM _ t t' a a' e hok _ _ iht iha =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [feval] at hv
+    split at hv
+    · next sv hsv =>
+      split at hv
+      · next va ha =>
+        split at hv
+        · next ys hys =>
+          cases hv
+          obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+          simp only [feval_set] at hsv
+          split at hsv
+          · next w hw =>
+            split at hsv
+            · next A xs =>
+              cases hsv
+              obtain ⟨hsw, w', rs, Ne2, Ue2, e2⟩ := iht Bf env env' hΓ hTy fuel hfn _ hw
+              cases w' <;> simp only [VK] at rs
+              next A' xs' =>
+              cases hsw with
+              | mset hxs =>
+              simp only [set_elems] at hys
+              obtain ⟨ys', hys', hy⟩ :=
+                set_insert_pm (Ps := Ps) (P := P) hO (hQ hok) (lk_vh hka ra) (pm_vh hxs rs) hys
+              simp only [set_with]
+              refine ⟨.mset (pm_has hy), .SetV A' ys', by
+                  simp only [VK, MS]; exact pm_mono (fun _ _ h => h.2) hy,
+                (max Bf (max Ne1 Ne2)),
+                fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
+              simp only [feval, feval_set, e1 f (by omega), e2 f (by omega), set_elems, hys',
+                set_with]
+            · cases hsv
+          all_goals cases hsv
+        all_goals cases hv
+      all_goals cases hv
+    all_goals cases hv
+  | @setUnionM _ a a' b b' e hok _ _ iha ihb =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    have hcl := fun {x y y' : Value} (hx : Has S.kinds Cd e.lk x) he
+      (hy : VH S.kinds Cd S.ctors C e y y') => vh_close hO hC.eqKinds hC.eqSrc hok hx he hy
+    simp only [feval] at hv
+    split at hv
+    · next sa hsa =>
+      split at hv
+      · next sb hsb =>
+        split at hv
+        · next zs hzs =>
+          cases hv
+          simp only [feval_set] at hsa hsb
+          split at hsa
+          · next wa hwa =>
+            split at hsa
+            · next A xs =>
+              cases hsa
+              split at hsb
+              · next wb hwb =>
+                split at hsb
+                · next B ys =>
+                  cases hsb
+                  obtain ⟨hsa', wa', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ hwa
+                  obtain ⟨hsb', wb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ hwb
+                  cases wa' <;> simp only [VK] at ra
+                  next A' xs' =>
+                  cases wb' <;> simp only [VK] at rb
+                  next B' ys' =>
+                  cases hsa' with
+                  | mset hxa =>
+                  cases hsb' with
+                  | mset hxb =>
+                  simp only [set_elems] at hzs
+                  obtain ⟨zs', hzs', hz⟩ :=
+                    set_insert_all_pm (Ps := Ps) (P := P) hO (hQ hok) hcl
+                      (fun x hx => (List.mem_append.mp hx).elim (hxa x) (hxb x)) (pm_vh hxa ra)
+                      (pm_vh hxb rb) hzs
+                  simp only [set_with]
+                  refine ⟨.mset (pm_has hz), .SetV A' zs', by
+                      simp only [VK, MS]; exact pm_mono (fun _ _ h => h.2) hz,
+                    (max Bf (max Ne1 Ne2)),
+                    fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
+                  simp only [feval, feval_set, e1 f (by omega), e2 f (by omega), set_elems, hzs',
+                    set_with]
+                · cases hsb
+              all_goals cases hsb
+            · cases hsa
+          all_goals cases hsa
+        all_goals cases hv
+      all_goals cases hv
+    all_goals cases hv
+  | @setInterM _ a a' b b' e hok _ _ iha ihb =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    have hcl := fun {x y y' : Value} (hx : Has S.kinds Cd e.lk x) he
+      (hy : VH S.kinds Cd S.ctors C e y y') => vh_close hO hC.eqKinds hC.eqSrc hok hx he hy
+    simp only [feval] at hv
+    split at hv
+    · next sa hsa =>
+      split at hv
+      · next sb hsb =>
+        split at hv
+        · next zs hzs =>
+          cases hv
+          simp only [feval_set] at hsa hsb
+          split at hsa
+          · next wa hwa =>
+            split at hsa
+            · next A xs =>
+              cases hsa
+              split at hsb
+              · next wb hwb =>
+                split at hsb
+                · next B ys =>
+                  cases hsb
+                  obtain ⟨hsa', wa', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ hwa
+                  obtain ⟨hsb', wb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ hwb
+                  cases wa' <;> simp only [VK] at ra
+                  next A' xs' =>
+                  cases wb' <;> simp only [VK] at rb
+                  next B' ys' =>
+                  cases hsa' with
+                  | mset hxa =>
+                  cases hsb' with
+                  | mset hxb =>
+                  simp only [set_elems] at hzs
+                  obtain ⟨zs', hzs', hz⟩ :=
+                    set_filter_pm (Ps := Ps) (P := P) hO (hQ hok) (pm_vh hxa ra) (pm_vh hxb rb) hzs
+                  simp only [set_with]
+                  refine ⟨.mset (pm_has hz), .SetV A' zs', by
+                      simp only [VK, MS]; exact pm_mono (fun _ _ h => h.2) hz,
+                    (max Bf (max Ne1 Ne2)),
+                    fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
+                  simp only [feval, feval_set, e1 f (by omega), e2 f (by omega), set_elems, hzs',
+                    set_with]
+                · cases hsb
+              all_goals cases hsb
+            · cases hsa
+          all_goals cases hsa
+        all_goals cases hv
+      all_goals cases hv
+    all_goals cases hv
+  | @setDiffM _ a a' b b' e hok _ _ iha ihb =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    have hcl := fun {x y y' : Value} (hx : Has S.kinds Cd e.lk x) he
+      (hy : VH S.kinds Cd S.ctors C e y y') => vh_close hO hC.eqKinds hC.eqSrc hok hx he hy
+    simp only [feval] at hv
+    split at hv
+    · next sa hsa =>
+      split at hv
+      · next sb hsb =>
+        split at hv
+        · next zs hzs =>
+          cases hv
+          simp only [feval_set] at hsa hsb
+          split at hsa
+          · next wa hwa =>
+            split at hsa
+            · next A xs =>
+              cases hsa
+              split at hsb
+              · next wb hwb =>
+                split at hsb
+                · next B ys =>
+                  cases hsb
+                  obtain ⟨hsa', wa', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ hwa
+                  obtain ⟨hsb', wb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ hwb
+                  cases wa' <;> simp only [VK] at ra
+                  next A' xs' =>
+                  cases wb' <;> simp only [VK] at rb
+                  next B' ys' =>
+                  cases hsa' with
+                  | mset hxa =>
+                  cases hsb' with
+                  | mset hxb =>
+                  simp only [set_elems] at hzs
+                  obtain ⟨zs', hzs', hz⟩ :=
+                    set_filter_pm (Ps := Ps) (P := P) hO (hQ hok) (pm_vh hxa ra) (pm_vh hxb rb) hzs
+                  simp only [set_with]
+                  refine ⟨.mset (pm_has hz), .SetV A' zs', by
+                      simp only [VK, MS]; exact pm_mono (fun _ _ h => h.2) hz,
+                    (max Bf (max Ne1 Ne2)),
+                    fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
+                  simp only [feval, feval_set, e1 f (by omega), e2 f (by omega), set_elems, hzs',
+                    set_with]
+                · cases hsb
+              all_goals cases hsb
+            · cases hsa
+          all_goals cases hsa
+        all_goals cases hv
+      all_goals cases hv
+    all_goals cases hv
   | @addEmpty _ a a' T T' e hok _ iha =>
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
@@ -6672,20 +6918,28 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       · split at h
         · simp only [Bool.or_eq_true, Bool.and_eq_true] at h
           rcases h with h | h
-          · exact .weaken (.setAdd h.2 (ih _ _ _ _ h.1.1.2) (ih _ _ _ _ h.1.2)) h.1.1.1
-          · exact foldArm_sound (fun el x x' hx => ih _ _ _ _ hx) h
+          · rcases h with h | h
+            · exact .weaken (.setAdd h.2 (ih _ _ _ _ h.1.1.2) (ih _ _ _ _ h.1.2)) h.1.1.1
+            · exact foldArm_sound (fun el x x' hx => ih _ _ _ _ hx) h
+          · exact .weaken (.setAddM h.1.1.2 (ih _ _ _ _ h.1.2) (ih _ _ _ _ h.2)) h.1.1.1
         · cases h
       · split at h
-        · simp only [Bool.and_eq_true] at h
-          exact .weaken (.setUnion h.2 (ih _ _ _ _ h.1.1.2) (ih _ _ _ _ h.1.2)) h.1.1.1
+        · simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+          rcases h with h | h
+          · exact .weaken (.setUnion h.2 (ih _ _ _ _ h.1.1.2) (ih _ _ _ _ h.1.2)) h.1.1.1
+          · exact .weaken (.setUnionM h.1.1.2 (ih _ _ _ _ h.1.2) (ih _ _ _ _ h.2)) h.1.1.1
         · cases h
       · split at h
-        · simp only [Bool.and_eq_true] at h
-          exact .weaken (.setInter h.2 (ih _ _ _ _ h.1.1.2) (ih _ _ _ _ h.1.2)) h.1.1.1
+        · simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+          rcases h with h | h
+          · exact .weaken (.setInter h.2 (ih _ _ _ _ h.1.1.2) (ih _ _ _ _ h.1.2)) h.1.1.1
+          · exact .weaken (.setInterM h.1.1.2 (ih _ _ _ _ h.1.2) (ih _ _ _ _ h.2)) h.1.1.1
         · cases h
       · split at h
-        · simp only [Bool.and_eq_true] at h
-          exact .weaken (.setDiff h.2 (ih _ _ _ _ h.1.1.2) (ih _ _ _ _ h.1.2)) h.1.1.1
+        · simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+          rcases h with h | h
+          · exact .weaken (.setDiff h.2 (ih _ _ _ _ h.1.1.2) (ih _ _ _ _ h.1.2)) h.1.1.1
+          · exact .weaken (.setDiffM h.1.1.2 (ih _ _ _ _ h.1.2) (ih _ _ _ _ h.2)) h.1.1.1
         · cases h
       · split at h
         · simp only [Bool.or_eq_true, Bool.and_eq_true] at h
