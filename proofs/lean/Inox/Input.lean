@@ -982,14 +982,19 @@ instance : Inhabited Kind := ⟨.int⟩
 def described (d : String) : String :=
   String.ofList (((d.toList.drop 1).dropLast).takeWhile (· != '['))
 
-/-- A table of symbols: each symbol with its kind and what it is described with. -/
+/-- A table of symbols: each symbol with its kind and what it is described with, and the sort
+of each variable. -/
 structure Table where
   rows : List (String × String × List String)
+  sorts : List (String × Sexp) := []
 
 def Table.of (symbols : List Sexp) : Table :=
   ⟨symbols.filterMap fun
     | .expr (.atom a :: .atom kind :: rest) =>
       some (a, kind, rest.filterMap fun | .atom d => some (described d) | _ => none)
+    | _ => none,
+  symbols.filterMap fun
+    | .expr (.atom a :: .atom "variable" :: rest) => rest.getLast?.map (a, ·)
     | _ => none⟩
 
 def Table.kind (t : Table) (a : String) : String := ((t.rows.lookup a).map (·.1)).getD ""
@@ -1209,6 +1214,13 @@ def strChars (a : String) : Option (List Int) :=
     some (body.map fun ch => (ch.toNat : Int))
   else none
 
+/-- The width of the bit-vectors of a sort. -/
+def sortWidth : Sexp → Option Int
+  | .expr [.atom "_", .atom "BitVec", .atom w] =>
+    if !w.isEmpty && w.all Char.isDigit then some w.toNat! else none
+  | .expr (.atom "!" :: s :: _) => sortWidth s
+  | _ => none
+
 /-- The value of a numeral. -/
 def numeral (a : String) : Option Int :=
   if !a.isEmpty && a.all Char.isDigit then some a.toNat! else none
@@ -1268,6 +1280,37 @@ def fpToBVOf (x : String) : Sexp → Option (Int × Bool × Sexp)
       else none
     | none => none
   | _ => none
+/-- The value of the hexadecimal digits of a literal. -/
+def hexValue (ds : List Char) : Int :=
+  ds.foldl (fun n d => 16 * n +
+    if '0' ≤ d && d ≤ '9' then (d.toNat - '0'.toNat : Nat)
+    else if 'a' ≤ d && d ≤ 'f' then (d.toNat - 'a'.toNat + 10 : Nat)
+    else if 'A' ≤ d && d ≤ 'F' then (d.toNat - 'A'.toNat + 10 : Nat) else 0) 0
+
+/-- The operations on bit-vectors whose result has the width of their first operand. -/
+def bvSameWidth : List String :=
+  ["bvadd", "bvsub", "bvmul", "bvneg", "bvnot", "bvand", "bvor", "bvxor", "bvshl", "bvashr",
+    "bvlshr", "bvudiv", "bvsdiv", "bvurem", "bvsrem", "bvsmod"]
+
+/-- The width of the bit-vectors that a term of the input is, where the term tells it: the
+sort of a variable, the digits of a literal, and the operations on bit-vectors. -/
+def widthOf (c : Ctx) : Nat → Sexp → Option Int
+  | 0, _ => none
+  | n + 1, s =>
+    match s with
+    | .atom a =>
+      if a.startsWith "#b" then some (a.length - 2)
+      else if a.startsWith "#x" then some (4 * (a.length - 2))
+      else (c.table.sorts.lookup a).bind sortWidth
+    | .expr [.atom "!", e, .atom ":signed"] | .expr [.atom "!", e, .atom ":unsigned"] =>
+      widthOf c n e
+    | .expr [.expr [.atom "_", .atom "extract", .atom i, .atom "0"], _] => (numeral i).map (· + 1)
+    | .expr [.expr [.atom "_", .atom "zero_extend", .atom k], e]
+    | .expr [.expr [.atom "_", .atom "sign_extend", .atom k], e] => do
+      pure ((← numeral k) + (← widthOf c n e))
+    | .expr [.atom "ite", _, a, _] => widthOf c n a
+    | .expr (.atom op :: a :: _) => if bvSameWidth.contains op then widthOf c n a else none
+    | _ => none
 
 /-- The expression that `s` reads as, or what it has that isn't read. A sum or a product of more
 than two operands, which the printer and the lowering make of nested ones, is read nested to the
@@ -1286,6 +1329,9 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
         .ok (.BVLiteral true bits.length
           (bits.foldl (fun n b => 2 * n + if b == '1' then 1 else 0) 0))
       else if let some rm := roundingMode a then .ok rm
+      else if a.startsWith "#x" then
+        let ds := a.toList.drop 2
+        .ok (.BVLiteral true (4 * ds.length) (hexValue ds))
       else if c.table.kind a == "uninterpreted" then .ok (.UninterpretedCall (c.table.id a) [] [])
       else if c.table.kind a == "function" then .ok (.FunctionInvocation (c.table.id a) [] [])
       else if c.table.kind a == "constructor" then .ok (.ADT (c.table.id a) [] [])
@@ -1383,6 +1429,44 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
       match numeral e, numeral s with
       | some e, some s => do pure (.FPFromBinary e s (← readExpr c n a))
       | _, _ => .error "to_fp"
+    -- the operations on bit-vectors, of operands of the signedness of the operation, as Inox
+    -- prints them
+    | .expr [.atom "bvsub", a, b] => do pure (.Minus (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "bvmul", a, b] => do pure (.Times (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "bvneg", a] => do pure (.UMinus (← readExpr c n a))
+    | .expr [.atom "bvurem", a, b] | .expr [.atom "bvsrem", a, b] => do
+      pure (.Remainder (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "bvsmod", a, b] => do pure (.Modulo (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "bvult", a, b] | .expr [.atom "bvslt", a, b] => do
+      pure (.LessThan (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "bvule", a, b] | .expr [.atom "bvsle", a, b] => do
+      pure (.LessEquals (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "bvugt", a, b] | .expr [.atom "bvsgt", a, b] => do
+      pure (.GreaterThan (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "bvuge", a, b] | .expr [.atom "bvsge", a, b] => do
+      pure (.GreaterEquals (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "bvnot", a] => do pure (.BVNot (← readExpr c n a))
+    | .expr [.atom "bvand", a, b] => do pure (.BVAnd (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "bvor", a, b] => do pure (.BVOr (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "bvxor", a, b] => do pure (.BVXor (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "bvshl", a, b] => do
+      pure (.BVShiftLeft (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "bvashr", a, b] => do
+      pure (.BVAShiftRight (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "bvlshr", a, b] => do
+      pure (.BVLShiftRight (← readExpr c n a) (← readExpr c n b))
+    -- a narrowing, which Inox prints as the extraction of the low bits
+    | .expr [.expr [.atom "_", .atom "extract", .atom i, .atom "0"], e] =>
+      match numeral i with
+      | some i => do pure (.BVNarrowingCast (← readExpr c n e) (i + 1))
+      | none => .error "extract"
+    -- a widening, by the sign of a signed bit-vector and by zeros of an unsigned one, to the
+    -- width of the operand and the extension
+    | .expr [.expr [.atom "_", .atom "zero_extend", .atom k], e]
+    | .expr [.expr [.atom "_", .atom "sign_extend", .atom k], e] =>
+      match numeral k, widthOf c 100 e with
+      | some k, some w => do pure (.BVWideningCast (← readExpr c n e) (k + w))
+      | _, _ => .error "an extension of a bit-vector of unknown width"
     | .expr [.atom "!", e, .atom ":unsigned"] => do pure (.BVSignedToUnsigned (← readExpr c n e))
     | .expr [.atom "!", e, .atom ":signed"] => do pure (.BVUnsignedToSigned (← readExpr c n e))
     | .expr [.expr [.atom "as", .atom "const", .expr [.atom "Array", k, v]], d] => do
@@ -1751,7 +1835,7 @@ theorem inst_mem {S : CSig} {f : Id} {tps : List Ty} {x : Ty × List Kind × Kin
     exact hm
 
 def Coverage.none (n : Nat) (why : String) : Coverage :=
-  { names := namesOf ⟨[]⟩, sig := ⟨[], [], [], [], [], .int, true, [], [], Option.none⟩, defs := [],
+  { names := namesOf ⟨[], []⟩, sig := ⟨[], [], [], [], [], .int, true, [], [], Option.none⟩, defs := [],
     elem := .UnitType, vars := [],
     covered := [], constraints := n, first := some why }
 
