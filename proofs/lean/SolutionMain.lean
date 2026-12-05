@@ -242,10 +242,10 @@ def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
       termSteps checked (tups.map fun s => s.toList.map Char.toNat)
         { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails }
   let cover := match steps with
-    | .ok r => if r.check && sourceCheck r then some (coverT r [] [] false [] [] (lamsOf r)) else none
+    | .ok r => if r.check && sourceCheck r then some (coverT r [] [] false [] [] (lamsOf r) true) else none
     | .error _ => none
   let flags := Thunk.mk fun _ => match steps with
-    | .ok r => r.facts.map (cover.getD (coverT r [] [] false [] [] (lamsOf r))).covers
+    | .ok r => r.facts.map (cover.getD (coverT r [] [] false [] [] (lamsOf r) true)).covers
     | .error _ => []
   { logos, accepted, steps, cover, flags, input := Inox.Joined.readInput certificate,
     inputSets := Thunk.mk fun _ => Inox.Joined.readInput certificate true }
@@ -268,10 +268,15 @@ def read (certificate : Logos.Sexp) (trusted : Bool) : Read × Option Read :=
 
 /-- What to say where the check takes the equations of lambdas (`lamsOf`): the theorem is then
 `no_solution_of_reachedL`, of the solutions where the variables of these lambdas are the closures
-of their bodies. -/
+of their bodies, and where the variables of the arguments of the witnesses that two function
+values differ are such arguments (`WitV`). -/
 def lamNote (r : TermSteps) : String :=
-  if (lamsOf r).isEmpty then ""
-  else s!"; where {(lamsOf r).length} lambdas are the closures of their bodies"
+  let wits := ((witsOf r (dataOf r) (sigsR r)
+    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)).filter fun w => w.1.fail).length
+  (if (lamsOf r).isEmpty then ""
+    else s!"; where {(lamsOf r).length} lambdas are the closures of their bodies") ++
+  (if wits == 0 then ""
+    else s!"; where the arguments of {wits} witnesses are ones where the function values differ")
 
 /-- Whether the theorem applies to the certificate, and what to say of it, with the terms that
 Logos reads where it applies. -/
@@ -372,7 +377,7 @@ def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.J
           "the refinements of the fields of Logos aren't those of the input"
         else "the input isn't lowered to the query without simplifications"
       (true, m + 1, s!"the input has no solution, trusting its lowering ({why}) and {m} of " ++
-        s!"{r.facts.length} facts [{kinds'}]")
+        s!"{r.facts.length} facts [{kinds'}]{lamNote r}")
   | .ok R, none =>
     if R.isFalse then (true, 0, "the input has no solution: a constraint simplifies to false")
     else (false, 0, "the theorem on the terms doesn't apply")

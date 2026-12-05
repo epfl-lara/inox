@@ -463,6 +463,30 @@ theorem witness_of_ne (hO : O.Sound) {As : List Ty} {f g : Value} (hpf : ptypes 
     · exact .inr ⟨a, a, h1, h2, (value_eq_base hO (hf vs hvs a h1) a).1.2 rfl⟩
   exact .step (.inr ⟨As, hpf, hpg, hal, alike_symm hO hf hal⟩)
 
+/-- Two function values of different integers, with the coding by the closures with the same
+values, have arguments of their types where one has a value and the other has none, or where both
+have values that differ: the witnesses that the check takes two function values to differ by
+(`WitV` of `Inox/Reached.lean`) exist. -/
+theorem witness_differ (hO : O.Sound) {As : List Ty} {f g : Value} (hpf : ptypes f = some As)
+    (hf : BaseFun O P As f) (hpg : ptypes g = some As)
+    (h : letI := extCodes O P; trV D f ≠ trV D g) :
+    ∃ vs, O.have_types P noEnv vs As = true ∧
+      (((∀ a, ¬Has O P f vs a) ∧ ∃ a, Has O P g vs a) ∨
+        ((∃ a, Has O P f vs a) ∧ ∀ a, ¬Has O P g vs a) ∨
+        ∃ a b, Has O P f vs a ∧ Has O P g vs b ∧ a ≠ b) := by
+  obtain ⟨vs, hvs, hn⟩ := witness_of_ne hO hpf hf hpg
+    (fun hx => h ((trV_closure_iff hpf hpg).2 hx))
+  refine ⟨vs, hvs, ?_⟩
+  by_cases h1 : ∃ a, Has O P f vs a
+  · by_cases h2 : ∃ b, Has O P g vs b
+    · obtain ⟨a, ha⟩ := h1
+      obtain ⟨b, hb⟩ := h2
+      exact .inr (.inr ⟨a, b, ha, hb, fun e => hn (.inr ⟨a, ha, e ▸ hb⟩)⟩)
+    · exact .inr (.inl ⟨h1, fun a ha => h2 ⟨a, ha⟩⟩)
+  · by_cases h2 : ∃ b, Has O P g vs b
+    · exact .inl ⟨fun a ha => h1 ⟨a, ha⟩, h2⟩
+    · exact absurd (.inl ⟨fun a ha => h1 ⟨a, ha⟩, fun a ha => h2 ⟨a, ha⟩⟩) hn
+
 /-- A dispatcher of the function values from `As` to `B`, types of integers, Booleans and
 bit-vectors, is one of the typing of the programs without a graph that compare functions by
 their values, where the oracle types the function values and answers alike on equivalent values,
