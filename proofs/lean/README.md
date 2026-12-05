@@ -1589,12 +1589,14 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   that a step rewrites, under the facts of the path to it, once the variables
   of its lets are their values, and where a quantifier of a double negation
   is one of what it negates), `select` (the selection of a field of a
-  construction is the argument of the field), `bind` (a let of a subterm that
+  construction is the argument of the field, and that of a component of a
+  tuple that is constructed is the component), `bind` (a let of a subterm that
   the term always evaluates, to a variable that it doesn't mention), `expand`
   (a variable is the value of its let), `arith` (a product with a factor `0` is
   `0`, a sum with an operand `0` is the other, and an equality of an expression
-  of a primitive type, or a variable of a datatype whose fields have no
-  function values, with itself is `true`),
+  of a primitive type, or a variable of a datatype or of a type of tuples
+  whose fields or components have no function values (`noFnTy`), with itself
+  is `true`),
   `evaluate` (a ground term of literals, arithmetic, comparisons, conditionals,
   concatenations of strings and operations on floating-point numbers is its
   value, and two lambdas of an integer
@@ -1602,7 +1604,9 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   equal where their bodies are the same up to the names of their parameters),
   `eta`
   (the construction of the fields of a variable
-  of a datatype is the variable) and `unused` (a quantifier over parameters
+  of a datatype is the variable), `tuple` (the tuple of the components of a
+  variable of a type of tuples, in their order, is the variable,
+  `tupleEtaCheck`) and `unused` (a quantifier over parameters
   whose types have values, as integers, booleans and functions into them do,
   of a ground body, is the body), also in the bodies of quantifiers, and proves
   that what the steps rewrite a constraint into refines it: wherever the
@@ -1779,9 +1783,17 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   function values in fields are of the types of their fields
   (`InputSolution`, `FieldFns`, `Link.fnSort`).
   A value of a type of tuples is a tuple of values of the types of its
-  components (`OfTy.tuple`), of any kind (`kindOfTy`). The input may have
-  variables of such types: the link doesn't relate them to the query yet, whose
-  lowering is then trusted.
+  components (`OfTy.tuple`), of any kind (`kindOfTy`). A variable of a type of
+  tuples is lowered to a variable of the query of the type of tuples of what
+  its components are lowered to: types that `fieldTyOk` lowers, or tuples of
+  these (`tupTyOk`), where the query has a datatype for these tuples, and its
+  value is the tuple of the values of its components (`lowerV`,
+  `lower_tup`, `lower_tup_typed`). Where its components are integers, Booleans,
+  reals, values of the sorts of `dataKind` or tuples of these (`compKind`), it is
+  of the kind of the tuple of their kinds (`Link.ctxD`, `comp_has_vk`); its
+  other types of tuples are of any kind. The parameters and the results of the
+  functions of the input of such types of tuples have these kinds too
+  (`tupSortKinds`).
   A curried variable of function values of integers and booleans to function
   values of integers and booleans to integers or booleans (`isCurried`) is
   lowered as the others are, where the results of its applications are the
@@ -1872,7 +1884,13 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   them as any values is lowered to the tuple of what they are lowered to, as
   any value, and the selection of a component of such a tuple to the selection
   of the component (`Lowers.tupAny`, `Lowers.tupSel`, `nth_vrs`): these are the
-  tuples of the reading of the script with tuples. The operations that build a
+  tuples of the reading of the script with tuples. A tuple is lowered to a
+  tuple of the kinds of its components where what its components are lowered
+  to are of these kinds (`Lowers.tupleCons`), a tuple of kinds that relate
+  their values as any values is of any value (`Sub`), and the selection of a
+  component of a tuple of the kinds `ks` is the selection of that component of
+  what the tuple is lowered to, of the kind of the component
+  (`Lowers.tupSelK`, `nth_vks`), whose kinds `tupKindOf` gives the check. The operations that build a
   set of elements of a kind of `EK` (integers, booleans and other primitive
   values, the wrapped values of an uninterpreted sort, or the values of a
   datatype of `Link.eqList`) are lowered to the
