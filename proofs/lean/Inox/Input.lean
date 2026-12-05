@@ -1209,6 +1209,66 @@ def strChars (a : String) : Option (List Int) :=
     some (body.map fun ch => (ch.toNat : Int))
   else none
 
+/-- The value of a numeral. -/
+def numeral (a : String) : Option Int :=
+  if !a.isEmpty && a.all Char.isDigit then some a.toNat! else none
+
+/-- The bits of a binary literal `#b...`, with their number. -/
+def binLit (a : String) : Option (Nat × Int) :=
+  if a.startsWith "#b" then
+    let bits := a.toList.drop 2
+    some (bits.length, bits.foldl (fun n b => 2 * n + if b == '1' then 1 else 0) 0)
+  else none
+
+/-- The rounding modes, as Inox prints them. -/
+def roundingMode : String → Option Expr
+  | "roundNearestTiesToEven" | "RNE" => some .RoundNearestTiesToEven
+  | "roundNearestTiesToAway" | "RNA" => some .RoundNearestTiesToAway
+  | "roundTowardPositive" | "RTP" => some .RoundTowardPositive
+  | "roundTowardNegative" | "RTN" => some .RoundTowardNegative
+  | "roundTowardZero" | "RTZ" => some .RoundTowardZero
+  | _ => none
+
+/-- The bits of `v` at the width `w`, as a binary literal. -/
+def binOf (w : Nat) (v : Int) : String :=
+  "#b" ++ String.mk ((List.range w).reverse.map fun i =>
+    if (v % (2 ^ w : Int)).toNat.testBit i then '1' else '0')
+
+/-- Whether `l` is the literal of `v` at the width `w`, signed where `sg`, as Inox prints it. -/
+def bvLitOf (sg : Bool) (w : Nat) (v : Int) : Sexp → Bool
+  | .atom a => sg && a == binOf w v
+  | .expr [.atom "!", .atom a, .atom ":unsigned"] => !sg && a == binOf w v
+  | _ => false
+
+/-- The width, the signedness and the rounding mode of a conversion of a floating-point number
+to a bit-vector, of which `b` is the body of the `let` of `x` to the number, as Inox prints it:
+SMT-LIB leaves the conversion of NaN, of infinities and of the numbers out of range unspecified,
+so Inox prints them as its semantics has them, NaN as `0` and the others saturated, around the
+conversion of SMT-LIB. -/
+def fpToBVOf (x : String) : Sexp → Option (Int × Bool × Sexp)
+  | .expr [.atom "ite", .expr [.atom "fp.isNaN", .atom x1], z,
+      .expr [.atom "ite", .expr [.atom "fp.geq", r1,
+          .expr [.expr [.atom "_", .atom "to_fp", .atom ne1, .atom ns1], .atom "roundTowardPositive",
+            hiB]], hiV,
+        .expr [.atom "ite", .expr [.atom "fp.lt", r2,
+            .expr [.expr [.atom "_", .atom "to_fp", .atom ne2, .atom ns2],
+              .atom "roundTowardNegative", loB]], loV,
+          .expr [.expr [.atom "_", .atom op, .atom ws], m, .atom x2]]]] =>
+    match numeral ws with
+    | some w =>
+      let sg := op == "fp.to_sbv"
+      let wn := w.toNat
+      let lo : Int := if sg then -(2 ^ (wn - 1) : Int) else 0
+      let hi : Int := if sg then (2 ^ (wn - 1) : Int) else 2 ^ wn
+      let r := Sexp.expr [.atom "fp.roundToIntegral", m, .atom x]
+      if (op == "fp.to_sbv" || op == "fp.to_ubv") && 0 < w && x1 == x && x2 == x && r1 == r &&
+          r2 == r && ne1 == ne2 && ns1 == ns2 && bvLitOf sg wn 0 z && bvLitOf sg wn (hi - 1) hiV &&
+          bvLitOf sg wn lo loV && bvLitOf true (wn + 2) hi hiB && bvLitOf true (wn + 2) lo loB then
+        some (w, sg, m)
+      else none
+    | none => none
+  | _ => none
+
 /-- The expression that `s` reads as, or what it has that isn't read. A sum or a product of more
 than two operands, which the printer and the lowering make of nested ones, is read nested to the
 right, which is the same where they are integers. -/
@@ -1225,6 +1285,7 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
         let bits := a.toList.drop 2
         .ok (.BVLiteral true bits.length
           (bits.foldl (fun n b => 2 * n + if b == '1' then 1 else 0) 0))
+      else if let some rm := roundingMode a then .ok rm
       else if c.table.kind a == "uninterpreted" then .ok (.UninterpretedCall (c.table.id a) [] [])
       else if c.table.kind a == "function" then .ok (.FunctionInvocation (c.table.id a) [] [])
       else if c.table.kind a == "constructor" then .ok (.ADT (c.table.id a) [] [])
@@ -1255,8 +1316,10 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
     | .expr [.atom "=>", a, b] => do pure (.Implies (← readExpr c n a) (← readExpr c n b))
     | .expr [.atom "ite", i, a, b] => do
       pure (.IfExpr (← readExpr c n i) (← readExpr c n a) (← readExpr c n b))
-    | .expr [.atom "let", .expr [.expr [.atom x, a]], b] => do
-      pure (.Let x (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "let", .expr [.expr [.atom x, a]], b] =>
+      match fpToBVOf x b with
+      | some (w, sg, m) => do pure (.FPToBV w sg (← readExpr c n m) (← readExpr c n a))
+      | none => do pure (.Let x (← readExpr c n a) (← readExpr c n b))
     | .expr [.atom "assume", p, b] => do pure (.Assume (← readExpr c n p) (← readExpr c n b))
     | .expr [.atom "as", .atom "bag.empty", t] => pure (.FiniteBag [] (readTy t))
     | .expr [.atom "as", .atom "emptyset", t] => pure (.FiniteSet [] (readTy t))
@@ -1267,6 +1330,59 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
     | .expr [.atom "/", a, b] => do pure (.Division (← readExpr c n a) (← readExpr c n b))
     | .expr [.atom "bvudiv", a, b] | .expr [.atom "bvsdiv", a, b] => do
       pure (.Division (← readExpr c n a) (← readExpr c n b))
+    -- floating point: a literal of its sign, exponent and significand, whose integer is that of
+    -- their bits in this order, with the hidden bit in the width of the significand
+    | .expr [.atom "fp", .atom sg, .atom ex, .atom sig] =>
+      match binLit sg, binLit ex, binLit sig with
+      | some (1, b), some (e, x), some (m, y) =>
+        pure (.FPLiteral e (m + 1) ((b * 2 ^ e + x) * 2 ^ m + y))
+      | _, _, _ => .error "fp"
+    | .expr [.atom "fp.eq", a, b] => do pure (.FPEquals (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "fp.lt", a, b] => do pure (.FPLessThan (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "fp.gt", a, b] => do
+      pure (.FPGreaterThan (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "fp.leq", a, b] => do
+      pure (.FPLessEquals (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "fp.geq", a, b] => do
+      pure (.FPGreaterEquals (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "fp.isZero", a] => do pure (.FPIsZero (← readExpr c n a))
+    | .expr [.atom "fp.isInfinite", a] => do pure (.FPIsInfinite (← readExpr c n a))
+    | .expr [.atom "fp.isNaN", a] => do pure (.FPIsNaN (← readExpr c n a))
+    | .expr [.atom "fp.isNegative", a] => do pure (.FPIsNegative (← readExpr c n a))
+    | .expr [.atom "fp.isPositive", a] => do pure (.FPIsPositive (← readExpr c n a))
+    | .expr [.atom "fp.isNormal", a] => do pure (.FPIsNormal (← readExpr c n a))
+    | .expr [.atom "fp.isSubnormal", a] => do pure (.FPIsSubnormal (← readExpr c n a))
+    | .expr [.atom "fp.add", m, a, b] => do
+      pure (.FPAdd (← readExpr c n m) (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "fp.sub", m, a, b] => do
+      pure (.FPSub (← readExpr c n m) (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "fp.mul", m, a, b] => do
+      pure (.FPMul (← readExpr c n m) (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "fp.div", m, a, b] => do
+      pure (.FPDiv (← readExpr c n m) (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "fp.fma", m, a, b, d] => do
+      pure (.FPFMA (← readExpr c n m) (← readExpr c n a) (← readExpr c n b) (← readExpr c n d))
+    | .expr [.atom "fp.neg", a] => do pure (.FPUMinus (← readExpr c n a))
+    | .expr [.atom "fp.abs", a] => do pure (.FPAbs (← readExpr c n a))
+    | .expr [.atom "fp.max", a, b] => do pure (.FPMax (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "fp.min", a, b] => do pure (.FPMin (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "fp.sqrt", m, a] => do pure (.Sqrt (← readExpr c n m) (← readExpr c n a))
+    | .expr [.atom "fp.roundToIntegral", m, a] => do
+      pure (.FPRound (← readExpr c n m) (← readExpr c n a))
+    | .expr [.atom "fp.to_real", a] => do pure (.FPToReal (← readExpr c n a))
+    -- a conversion from another format, or from a bit-vector, and the bits of a bit-vector
+    | .expr [.expr [.atom "_", .atom "to_fp", .atom e, .atom s], m, a] =>
+      match numeral e, numeral s with
+      | some e, some s => do pure (.FPCast e s (← readExpr c n m) (← readExpr c n a))
+      | _, _ => .error "to_fp"
+    | .expr [.expr [.atom "_", .atom "to_fp_unsigned", .atom e, .atom s], m, a] =>
+      match numeral e, numeral s with
+      | some e, some s => do pure (.FPCast e s (← readExpr c n m) (← readExpr c n a))
+      | _, _ => .error "to_fp_unsigned"
+    | .expr [.expr [.atom "_", .atom "to_fp", .atom e, .atom s], a] =>
+      match numeral e, numeral s with
+      | some e, some s => do pure (.FPFromBinary e s (← readExpr c n a))
+      | _, _ => .error "to_fp"
     | .expr [.atom "!", e, .atom ":unsigned"] => do pure (.BVSignedToUnsigned (← readExpr c n e))
     | .expr [.atom "!", e, .atom ":signed"] => do pure (.BVUnsignedToSigned (← readExpr c n e))
     | .expr [.expr [.atom "as", .atom "const", .expr [.atom "Array", k, v]], d] => do

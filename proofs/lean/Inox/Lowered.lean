@@ -865,6 +865,41 @@ def exprEq : Nat → Expr → Expr → Bool
     | .FiniteSet es t, .FiniteSet es' t' => all es es' && tyEq 100 t t'
     | .MapApply a b, .MapApply a' b' => exprEq n a a' && exprEq n b b'
     | .MapMerge m a b, .MapMerge m' a' b' => exprEq n m m' && exprEq n a a' && exprEq n b b'
+    | .FPLiteral e s x, .FPLiteral e' s' x' => e == e' && s == s' && x == x'
+    | .RoundNearestTiesToEven, .RoundNearestTiesToEven => true
+    | .RoundNearestTiesToAway, .RoundNearestTiesToAway => true
+    | .RoundTowardPositive, .RoundTowardPositive => true
+    | .RoundTowardNegative, .RoundTowardNegative => true
+    | .RoundTowardZero, .RoundTowardZero => true
+    | .FPEquals a b, .FPEquals a' b' => exprEq n a a' && exprEq n b b'
+    | .FPLessThan a b, .FPLessThan a' b' => exprEq n a a' && exprEq n b b'
+    | .FPGreaterThan a b, .FPGreaterThan a' b' => exprEq n a a' && exprEq n b b'
+    | .FPLessEquals a b, .FPLessEquals a' b' => exprEq n a a' && exprEq n b b'
+    | .FPGreaterEquals a b, .FPGreaterEquals a' b' => exprEq n a a' && exprEq n b b'
+    | .FPMax a b, .FPMax a' b' => exprEq n a a' && exprEq n b b'
+    | .FPMin a b, .FPMin a' b' => exprEq n a a' && exprEq n b b'
+    | .FPRound a b, .FPRound a' b' => exprEq n a a' && exprEq n b b'
+    | .Sqrt a b, .Sqrt a' b' => exprEq n a a' && exprEq n b b'
+    | .FPUMinus a, .FPUMinus a' => exprEq n a a'
+    | .FPAbs a, .FPAbs a' => exprEq n a a'
+    | .FPToReal a, .FPToReal a' => exprEq n a a'
+    | .FPIsZero a, .FPIsZero a' => exprEq n a a'
+    | .FPIsInfinite a, .FPIsInfinite a' => exprEq n a a'
+    | .FPIsNaN a, .FPIsNaN a' => exprEq n a a'
+    | .FPIsNegative a, .FPIsNegative a' => exprEq n a a'
+    | .FPIsPositive a, .FPIsPositive a' => exprEq n a a'
+    | .FPIsNormal a, .FPIsNormal a' => exprEq n a a'
+    | .FPIsSubnormal a, .FPIsSubnormal a' => exprEq n a a'
+    | .FPAdd m a b, .FPAdd m' a' b' => exprEq n m m' && exprEq n a a' && exprEq n b b'
+    | .FPSub m a b, .FPSub m' a' b' => exprEq n m m' && exprEq n a a' && exprEq n b b'
+    | .FPMul m a b, .FPMul m' a' b' => exprEq n m m' && exprEq n a a' && exprEq n b b'
+    | .FPDiv m a b, .FPDiv m' a' b' => exprEq n m m' && exprEq n a a' && exprEq n b b'
+    | .FPFMA m a b c, .FPFMA m' a' b' c' =>
+      exprEq n m m' && exprEq n a a' && exprEq n b b' && exprEq n c c'
+    | .FPCast e s m a, .FPCast e' s' m' a' => e == e' && s == s' && exprEq n m m' && exprEq n a a'
+    | .FPFromBinary e s a, .FPFromBinary e' s' a' => e == e' && s == s' && exprEq n a a'
+    | .FPToBV w g m a, .FPToBV w' g' m' a' =>
+      w == w' && g == g' && exprEq n m m' && exprEq n a a'
     | _, _ => false
 
 theorem tyEq_eq : ∀ n T T', tyEq n T T' = true → T = T'
@@ -957,6 +992,9 @@ theorem exprEq_eq : ∀ n e e', exprEq n e e' = true → e = e'
       | (obtain ⟨⟨rfl, h1, h2⟩, h3, h4⟩ := h
          rw [list_eq_of_all (tyEq_eq 100) (by simpa using h1) h2,
            list_eq_of_all ih (by simpa using h3) h4])
+      | (obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h; rw [ih _ _ h1, ih _ _ h2, ih _ _ h3, ih _ _ h4])
+      | (obtain ⟨⟨⟨rfl, rfl⟩, h1⟩, h2⟩ := h; rw [ih _ _ h1, ih _ _ h2])
+      | (obtain ⟨⟨rfl, rfl⟩, h1⟩ := h; rw [ih _ _ h1])
       | cases h
 
 

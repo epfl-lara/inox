@@ -1547,8 +1547,16 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   named component is the dependent type that Inox reads it as (`SigmaType`,
   `PiType`), and a parameter whose sort has a refinement that isn't read is
   refused, where reading the sort without it would state the theorem of
-  another input. On the corpus it covers 48 of the 72
-  constraints, among which that of `bags/split-preserves-content`, with its two
+  another input. The operations on floating-point numbers are read as Inox
+  prints them: a literal `(fp #bS #bE #bM)` is the `FPLiteral` of its bits,
+  `(_ to_fp e s)` with a rounding mode is an `FPCast`, as is
+  `(_ to_fp_unsigned e s)`, whose operand is an unsigned bit-vector, and
+  without one an `FPFromBinary`. SMT-LIB leaves the conversion of NaN, of the
+  infinities and of the numbers out of range to a bit-vector unspecified, so
+  Inox prints `FPToBV` as a `let` of the number, whose body gives NaN `0` and
+  saturates the others around `fp.to_sbv` or `fp.to_ubv`: that whole form, and
+  only it, is read as the `FPToBV` (`fpToBVOf`). On the corpus it covers 48
+  of the 72 constraints, among which that of `bags/split-preserves-content`, with its two
   recursive functions, and those with quantifiers, uninterpreted functions,
   errors, sets, maps, merges of maps, reals or bitvectors. The others are those
   of the `simplifications` scripts, which have operations that the reader
@@ -1567,8 +1575,9 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   `0`, a sum with an operand `0` is the other, and an equality of an expression
   of a primitive type, or a variable of a datatype whose fields have no
   function values, with itself is `true`),
-  `evaluate` (a ground term of literals, arithmetic, comparisons, conditionals
-  and concatenations of strings is its value, and two lambdas of an integer
+  `evaluate` (a ground term of literals, arithmetic, comparisons, conditionals,
+  concatenations of strings and operations on floating-point numbers is its
+  value, and two lambdas of an integer
   are different where their bodies are different values at an integer, and
   equal where their bodies are the same up to the names of their parameters),
   `eta`
