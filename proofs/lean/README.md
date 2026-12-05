@@ -416,8 +416,21 @@ accepts:
   accepts (`setSplit`, `setSplit_sound`, by `choose_mem` and `split_eq` of
   [`Inox/Sets.lean`](Inox/Sets.lean)). The typing of the rest is a parameter of
   the instance that unfolds it, so the definitions of the symbols that are
-  `true` are in place in the clauses of every instance. This is for the sets
-  whose elements have no typing of their own.
+  `true` are in place in the clauses of every instance. Where the elements
+  have typings of their own, the typing of `rest` is in conjunction with those
+  of `e`: its refinement, that of its components where it is a tuple, or, where
+  it is a set, its own typing, inline, which names an element and a rest of
+  `e` in turn, read the same way (`innerSplits`), and the typing of the reads
+  of `e`. The typing of a free set of such elements is also in conjunction with
+  the typing of the values that the formula reads from it, `(and r reads)`:
+  `setTyping` then gives the meanings of `e` and `rest` and leaves those of
+  the markers, which are not true of every set, except in the domain of a
+  quantifier, where the meanings of the elements of its counterexample leave a
+  definition of the instance that unfolds the typing of the rest out of the
+  steps (one more fact of `domain-set-with-refined-elements` would be
+  trusted). So the splits are steps, and
+  what remains of these typings is that they hold: that the elements are of
+  their type, which is a fact about the values of the input.
 - **The symbols that other instances mention**: a symbol of an instance may be
   in an argument of another, as the typing of the rest of a set is, or the
   value of a constructor with an invariant, `adt`, which the query defines and

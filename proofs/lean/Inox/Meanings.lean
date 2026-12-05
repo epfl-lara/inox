@@ -56,14 +56,42 @@ partial def collapse : Sexp → Sexp
     | es => .expr es
   | a => a
 
+/-- The meanings of the element and the rest that the typing `t` of an element `x` of a set names,
+where `x` is itself a set: `(ite (= x empty) true (assume (= x (set.union {e} rest)) c))`, inline in
+the typing of the outer set, the element that `set.choose` gives of `x` and the others, and those
+of the sets in the conjuncts of `c`, where the elements of `x` are sets in turn. -/
+partial def innerSplits (x : String) : Sexp → List (String × Sexp)
+  | .expr [.atom "ite", .expr [.atom "=", .atom x0, empty], .atom "true",
+      .expr [.atom "assume",
+        .expr [.atom "=", .atom x', .expr [.atom "set.union", one, .atom rest]], c]] =>
+    let elem := match one with
+      | .expr [.atom "set.insert", .atom e, empty'] => if empty' == empty then some e else none
+      | .expr [.atom "set.singleton", .atom e] => some e
+      | _ => none
+    match elem with
+    | some e =>
+      if x0 == x && x' == x && e != x && rest != x && e != rest then
+        let ch := app "set.choose" [.atom x]
+        let inner := match c with
+          | .expr (.atom "and" :: ts) => ts.flatMap (innerSplits e)
+          | t => innerSplits e t
+        [(e, ch), (rest, app "set.minus" [.atom x, app "set.singleton" [ch]])] ++ inner
+      else []
+    | none => []
+  | _ => []
+
 /-- What a meaning `(l, r)` that the source gives says, if it is that of the typing of a set: `l`
 is a marker of the typing of `x`, and `r` is
 `(ite (= x empty) true (assume (= x (set.union {e} rest)) l'))`, where `l'` is `l` of `rest`, or,
-where the elements have typings of their own, `(and t l)` of `rest` with `t` the typing of `e`.
+where the elements have typings of their own, a conjunction of the typings of `e` with `l` of
+`rest`: the refinement of `e`, or of its components where it is a tuple, which name `e` through
+local symbols, or the typing of `e` and of its reads where it is a set.
 Such a typing is true of each set, with an element of `x` for `e` and the others for `rest` when
-`x` is not empty. This gives the meanings of the two markers, `true`, and those of `e` and `rest`:
-the element that `set.choose` gives of `x`, and `x` without it. -/
-def setTyping : Sexp × Sexp → Option (List (Sexp × Sexp) × List (String × Sexp))
+`x` is not empty. This gives the meanings of the two markers, `true` (where the typing of `e` is
+one conjunct that names `e`, or there is none), and those of `e` and `rest`:
+the element that `set.choose` gives of `x`, and `x` without it, and those of the element and the
+rest that the typing of `e` names where `e` is a set (`innerSplits`). -/
+def setTyping0 : Sexp × Sexp → Option (List (Sexp × Sexp) × List (String × Sexp))
   | (l@(.expr _), .expr [.atom "ite", .expr [.atom "=", .atom x, empty], .atom "true",
       .expr [.atom "assume",
         .expr [.atom "=", .atom x', .expr [.atom "set.union", one, .atom rest]], l']]) =>
@@ -77,17 +105,40 @@ def setTyping : Sexp × Sexp → Option (List (Sexp × Sexp) × List (String × 
       -- the typing of the rest, or, where the elements have typings of their own, its
       -- conjunction with the typing `t` of `e`, which is `l` with `e` for `x` and the type of the
       -- elements for that of the set
-      let elemTy : Option Sexp := match l' with
-        | .expr [.atom "and", t, r] => if r == lr && (atoms t).contains e && t != lr then some t
-            else none
+      let elemTy : Option (List Sexp) := match l' with
+        | .expr (.atom "and" :: ts@(_ :: _ :: _)) =>
+          let ts' := ts.filter (· != lr)
+          if ts'.length + 1 == ts.length then some ts' else none
         | _ => none
       if x' == x && e != x && rest != x && e != rest && (l' == lr || elemTy.isSome) then
         let c := app "set.choose" [.atom x]
-        some ([(l, tt), (l', tt)] ++ (elemTy.map fun t => (t, tt)).toList,
-          [(e, c), (rest, app "set.minus" [.atom x, app "set.singleton" [c]])])
+        -- the markers are `true` where the typing of `e` is one conjunct that names it, as the
+        -- typings were read before the elements that are tuples or sets; otherwise only the
+        -- meanings of the symbols are given
+        let elemTrue := match elemTy with
+          | some [t] => if (atoms t).contains e then [(t, tt)] else []
+          | _ => []
+        let markers := if l' == lr || !elemTrue.isEmpty then [(l, tt), (l', tt)] ++ elemTrue
+          else []
+        some (markers,
+          [(e, c), (rest, app "set.minus" [.atom x, app "set.singleton" [c]])] ++
+            (elemTy.getD []).flatMap (innerSplits e))
       else none
     | none => none
   | _ => none
+
+/-- `setTyping0`, or, where the typing of a free set whose elements have typings of their own is in
+conjunction with the typing of the values that the formula reads from it, `(and r reads)`, the
+meanings of its element and its rest that `setTyping0` gives of `r`. Its markers keep theirs: the
+typing of the reads is not true of each set. -/
+def setTyping : Sexp × Sexp → Option (List (Sexp × Sexp) × List (String × Sexp))
+  | (l@(.expr _), .expr [.atom "and", r@(.expr (.atom "ite" :: _)), .expr _]) =>
+    -- not in the domain of a quantifier, where the typing names the elements of the
+    -- counterexample, and their meanings leave a definition of the instances that unfold the
+    -- typing of its rest out of the steps
+    if (atoms l).any (·.endsWith "free-domain\"") then none
+    else (setTyping0 (l, r)).map fun (_, symbols) => ([], symbols)
+  | p => setTyping0 p
 
 /-- What the clauses of a template state of its local symbols. -/
 structure Shape where
