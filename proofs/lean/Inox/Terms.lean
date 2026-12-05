@@ -1576,18 +1576,24 @@ def closeAll (σ : List (Term × Term × Term)) : List (Term × Term) :=
     fun (c, u, _) => (c, u)
 
 /-- The local symbols that the clauses `(=> g (= c u))` of the counterexamples of quantifiers
+define, with their definitions, each with the place of its rule among the counterexample rules. -/
+def cxDefsAt (applied : List (String × Nat)) (terms : List Term) :
+    List (Nat × Term × Term × Term) :=
+  let rec go : Nat → List (String × Nat) → List Term → List (Nat × Term × Term × Term)
+    | _, [], _ => []
+    | i, (k, n) :: rest, ts =>
+      if k == "Counterexample" then
+        ((ts.take n).filterMap fun t => match t with
+          | .Apply (.Apply (.UOp .imp) g) (.Apply (.Apply (.UOp .eq) c) u) =>
+            if (asConst (__eo_to_smt c)).isSome then some (i, c, u, g) else none
+          | _ => none) ++ go (i + 1) rest (ts.drop n)
+      else go i rest (ts.drop n)
+  go 0 applied terms
+
+/-- The local symbols that the clauses `(=> g (= c u))` of the counterexamples of quantifiers
 define, with their definitions. -/
 def cxDefs (applied : List (String × Nat)) (terms : List Term) : List (Term × Term × Term) :=
-  let rec go : List (String × Nat) → List Term → List (Term × Term × Term)
-    | [], _ => []
-    | (k, n) :: rest, ts =>
-      let here := if k == "Counterexample" then (ts.take n).filterMap fun t => match t with
-          | .Apply (.Apply (.UOp .imp) g) (.Apply (.Apply (.UOp .eq) c) u) =>
-            if (asConst (__eo_to_smt c)).isSome then some (c, u, g) else none
-          | _ => none
-        else []
-      here ++ go rest (ts.drop n)
-  go applied terms
+  (cxDefsAt applied terms).map (·.2)
 
 /-- The constants that a term mentions. -/
 def constTerms (acc : List Term) : Term → List Term
@@ -1627,6 +1633,22 @@ def counterexampleOf (names : Std.HashSet SmtEval.native_String) (fresh : List S
   match ks with
   | [k] => if skolemB k (abstractConst k ψ) ψ then some (k, abstractConst k ψ) else none
   | _ => none
+
+/-- The counterexample `k` of the instance `(=> true ψ)` of a quantifier of one variable, with the
+quantifier, where the certificate states that `k` is the constant numbered `n`: if `ψ` mentions
+it, every other constant of `ψ` is one that a clause of `names` mentions or a step of `fresh`
+defines, and the quantifier of which `ψ` is the instance at `k` is one (`skolemB`). -/
+def statedCounterexample (names : Std.HashSet SmtEval.native_String) (fresh : List Step) (n : Nat)
+    (u : Term) : Option (Term × Term) :=
+  let ψ := Instantiate.unguard u
+  let cs := valueConsts [] ψ
+  match cs.find? (constNumber · == some n) with
+  | some k =>
+    let others := cs.all fun k' => k' == k || match asConst (__eo_to_smt k') with
+      | some (s, _) => names.contains s || fresh.any (·.const == k')
+      | none => true
+    if others && skolemB k (abstractConst k ψ) ψ then some (k, abstractConst k ψ) else none
+  | none => none
 
 /-- The steps `fresh` with, before each definition `(=> g (= c u))` of a local symbol `c` of the
 counterexamples `cs` of quantifiers, a step that makes the constant `k` of `u` a counterexample of
@@ -1685,8 +1707,14 @@ def termStepsOf (checked : Checked) (terms : List Term)
     -- fresh where the source expressions are not base clauses
     let queryNames := addClauseNames {}
       (terms.take nq ++ completeTerms ++ rest.drop (nrules + nc + ndefs.sum))
-    let sks := cxs.filterMap fun (c, u, _) =>
-      (counterexampleOf queryNames fresh u).map fun (k, q) => (c, k, q)
+    -- where the certificate states the counterexample of each rule (`Checked.skolems`), it is that
+    -- of the quantifier of one variable, and there is none for one of several variables
+    let statedSkolems := checked.skolems.map (·.filterMap fun k => numbers.get? (text k))
+    let sks := (cxDefsAt counts ruleTerms).filterMap fun (i, c, u, _) =>
+      (match statedSkolems[i]? with
+        | some [] | none => counterexampleOf queryNames fresh u
+        | some [n] => statedCounterexample queryNames fresh n u
+        | some _ => none).map fun (k, q) => (c, k, q)
     let cx := closeAll cxs
     let exprTerms := (rest.drop (nrules + nc + ndefs.sum)).map (replaceAll cx)
     let exprs := exprTerms.filter (mentionsNone fresh)

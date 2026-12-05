@@ -296,6 +296,11 @@ the instance applies in turn, such as for the calls that it makes, are logged on
 their own. The log follows the solver's scopes and the order in which the
 solver applies the rules: the first `Enables` rule of a target is the one that
 introduces it, and a later one adds a path that reaches it afterwards.
+The `Instance` rule of the counterexample of a quantifier that doesn't hold
+gives the fresh symbols that stand for the quantifier's variables, in their
+order, as the terms of its `counterexample` argument: these are the values of
+the variables in the instance, and the counterexample where the quantifier is
+false.
 
 cvc5 then runs with `:produce-proofs`, and the unrolling solver checks it under
 a proof configuration in each check whose unsat answer can be its own. Under it,

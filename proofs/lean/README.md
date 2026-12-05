@@ -1135,7 +1135,12 @@ only. It does, and `reachedCheck` decides it:
   The counterexample `(=> g (= c u))` of a quantifier
   that the query negates defines its symbol `c`, a fresh-symbol step, and the
   source expressions have `u` in its place (`cxDefs`), so that the constants of
-  its variables are variables of the query. A clause of a counterexample
+  its variables are variables of the query. Where the certificate states the
+  counterexample of each such instance (`(counterexample k …)`), the constant
+  of a quantifier of one variable is that `k`, and the instance is at no
+  constant for a quantifier of several (`statedCounterexample`); an older
+  certificate has it found as the one constant of `u` that the other clauses
+  don't mention and no step defines (`counterexampleOf`). A clause of a counterexample
   instance is such a step only where it defines a constant that no rule and
   no earlier clause of the instance defines: the equation of a path that is
   stated with its literal on the right, `(= (and b c) p)`, or of a path that

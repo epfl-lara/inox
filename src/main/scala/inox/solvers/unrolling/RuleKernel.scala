@@ -45,7 +45,9 @@ trait RuleKernel { self: Templates =>
   enum InstanceOf {
     case Expression(exempt: App => Boolean)
     case OfAxiom
-    case Counterexample
+    /** The counterexample of a quantification, at the fresh symbols `skolems` that stand for its
+      * variables, in their order. */
+    case Counterexample(skolems: Seq[Encoded])
   }
 
   enum Rule {
@@ -113,8 +115,8 @@ trait RuleKernel { self: Templates =>
       *    path. A quantification that holds has all its instances. The manager instantiates the
       *    matchers of the instance itself.
       *  - an [[InstanceOf.Counterexample]]: the body of a quantification that doesn't hold where its
-      *    path does, on fresh symbols. They stand for a counterexample when the quantification
-      *    doesn't hold, and for any value otherwise. */
+      *    path does, on fresh symbols, its `skolems`. They stand for a counterexample when the
+      *    quantification doesn't hold, and for any value otherwise. */
     case Instance(instantiation: Instantiation, of: InstanceOf)
 
     /** `start`, where `start` is the root blocker of the query, or of the typing of a free variable.
@@ -247,7 +249,7 @@ trait RuleKernel { self: Templates =>
         case Instance(_, of) => of match {
           case InstanceOf.Expression(_) => flag("expression", true)
           case InstanceOf.OfAxiom => flag("axiom", true)
-          case InstanceOf.Counterexample => flag("counterexample", true)
+          case InstanceOf.Counterexample(skolems) => Seq("counterexample" -> skolems)
         }
         case Root(start) => one("start", start)
         case Typed(blocker, typing) => one("blocker", blocker) ++ one("typing", typing)
@@ -298,7 +300,7 @@ trait RuleKernel { self: Templates =>
       case Instance(instantiation, of) => of match {
         case InstanceOf.Expression(exempt) => instantiation.clauses(exempt = exempt)
         case InstanceOf.OfAxiom => instantiation.substClauses ++ instantiation.itemClauses(onMatcher = (_, _) => Seq.empty)
-        case InstanceOf.Counterexample => instantiation.clauses()
+        case InstanceOf.Counterexample(_) => instantiation.clauses()
       }
 
       case Root(start) =>
