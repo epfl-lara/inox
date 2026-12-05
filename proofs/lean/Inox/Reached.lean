@@ -63,7 +63,7 @@ open Inox.Semantics
 
 set_option linter.unusedSectionVars false
 
-variable [FunTyping]
+variable [FunTyping] [FunCodes]
 
 /-! ## The check -/
 
@@ -1413,7 +1413,7 @@ def reachedCheckUOnce (r : TermSteps) (R : List Refinement) (Rr : List ResultRef
     (let c := coverT r R Rr typed Ra Ls Lc
      r.facts.all fun t => c.covers t)
 
-omit [FunTyping] in
+omit [FunTyping] [FunCodes] in
 @[csimp] theorem reachedCheckU_eq_once : @reachedCheckU = @reachedCheckUOnce := by
   funext r R Rr typed Ra Ls Lc
   simp only [reachedCheckU, reachedCheckUOnce, reachedCoveredT_eq_cover]
@@ -2324,7 +2324,7 @@ theorem lamClos0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     simp only [List.map_cons] at hvs
     cases hvs with
     | cons hwC hws =>
-    obtain ⟨v0, hv0, hvv⟩ := hA.2.2.2.2.1 n w ws v (.ClosureV (lamParams xs) (bodyOf e) env) ws
+    obtain ⟨m, v0, hv0, hvv⟩ := hA.2.2.2.2.1 n w ws v (.ClosureV (lamParams xs) (bodyOf e) env) ws
       hvs0 (hs0p ▸ hps ▸ List.Forall₂.cons hclo hws)
       (by show trV D w :: ws.map (trV D) = _ :: ws.map (trV D); rw [hwc.trans hcveq]) hca
     cases env with
@@ -2391,8 +2391,8 @@ theorem lamClos0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
           rw [hnone]
           have := hM.vars y U hy u' hu'
           simpa only [__smtx_model_eval] using this
-    obtain ⟨hvT, hvM⟩ := ev hO hty hS hP.2 (call_ty' hO hty hS hP (n - 1)) hbty _ _ hEb hv0
-    rw [hvM _ hwf' (hcallsT (n - 1) (hM.calls (n - 1))) hV1, hvv, eval_eq_self hS.data hvT]
+    obtain ⟨hvT, hvM⟩ := ev hO hty hS hP.2 (call_ty' hO hty hS hP (m - 1)) hbty _ _ hEb hv0
+    rw [hvM _ hwf' (hcallsT (m - 1) (hM.calls (m - 1))) hV1, hvv, eval_eq_self hS.data hvT]
     rfl
   · simp at h
 

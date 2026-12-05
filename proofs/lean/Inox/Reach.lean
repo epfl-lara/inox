@@ -37,7 +37,7 @@ open Inox.Semantics
 
 set_option linter.unusedSectionVars false
 
-variable [FunTyping]
+variable [FunTyping] [FunCodes]
 
 /-- Whether `f`, applied to some arguments or to none, is a constant: the function of a call,
 and not a constructor, a tester or a selector. -/
