@@ -52,8 +52,12 @@ def hexBits (a : String) : Option String :=
 /-- `e` with its testers `((_ is C) e)` and `(is-C e)` as cvc5 prints them in its proofs,
 `(is C e)`, likewise its extractions and extensions of bit-vectors `((_ extract i j) e)` as
 `(extract i j e)`, the conversions between bit-vectors and integers by their names of SMT-LIB 2.7,
-hexadecimal literals in binary, and otherwise as it is. -/
+hexadecimal literals in binary, the insertion of several elements into a set
+`(set.insert a b s)` as the insertions of each `(set.insert a (set.insert b s))`, and otherwise
+as it is. -/
 partial def testers : Sexp → Sexp
+  | .expr (.atom "set.insert" :: a :: b :: c :: rest) =>
+    .expr [.atom "set.insert", testers a, testers (.expr (.atom "set.insert" :: b :: c :: rest))]
   | .expr (.expr [.atom "_", .atom "is", c] :: args) => .expr (.atom "is" :: c :: args.map testers)
   | .expr [.expr (.atom "_" :: .atom "int2bv" :: indices), x] =>
     .expr (.atom "int_to_bv" :: indices ++ [testers x])
