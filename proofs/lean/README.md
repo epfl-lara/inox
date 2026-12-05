@@ -1736,6 +1736,17 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   variables of the query, which may be function values (`argOkV`,
   `args_valsV`): another term of the sort of a function value may be the
   code of none.
+  Where evaluation goes through an application of the dispatcher under the
+  guard of a fact, and the literals that the guard makes known make the
+  function value the lambda, the body of the lambda has a value at the
+  arguments, so its failure term is false there (`closHoldClauses`,
+  `closHoldClause_sound`): the application has a value, and so has that of the
+  closure, which is the same value of Logos (`AppSig`). The facts that a
+  divisor of the body is not zero, or that an assumption of the body holds,
+  at an application of the query follow from this clause. The clause has the
+  failure term reduced, so that it makes the literals of the term known, and
+  it is stated without a guard where evaluation goes through the application
+  whatever the guard.
   A fact may state that a symbol is false, under a guard or not, where the
   certificate has no definition of the symbol: the failure of a call that the
   solver never reached. Such a symbol is defined as false where it is fresh
