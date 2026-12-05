@@ -1122,6 +1122,48 @@ def closFailClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (I
       (failK D S (r.equations.map fun e => (sigOf e, bodyOf e)) (r.equations.length + 1)) Γ · t)).flatMap
         (guardedAt t)
 
+/-- The failure term `t` is false as it is written: a disjunction of `false`. -/
+def trivF : SmtTerm → Bool
+  | .Boolean false => true
+  | .or a b => trivF a && trivF b
+  | _ => false
+
+/-- The clause of the value of the application `t` of the dispatcher to the lambda of the
+equation `e`: the application is the body of the lambda at the arguments, or the body fails
+there, which is left out where its failure term is false as it is written. -/
+def closValClause (D : List Data) (S : List Sig) (call : Id → List SmtTerm → Option SmtTerm)
+    (Γ : List (Id × Ty)) (e : Equation) (t : SmtTerm) : Option SmtTerm :=
+  match (sigOf e).params with
+  | (c, C) :: xs =>
+    if (decide (smtHead t = .UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty) &&
+        paramsB e.params (.UConst (nm c) (trT D C) :: (smtArgs t).tail) &&
+        decide (xs.length = (smtArgs t).tail.length) &&
+        (xs.zip (smtArgs t).tail).all (fun q => argOk q.1.2 q.2)) = true then
+      match failT D S call (xs ++ Γ) (bodyOf e) with
+      | some ft =>
+        if (noBinder ft && noBinder (tr D S (xs ++ Γ) (bodyOf e))) = true then
+          let σ := bindParams e.params (.UConst (nm c) (trT D C) :: (smtArgs t).tail)
+          let eq := SmtTerm.eq (spine (smtHead t) (.UConst (nm c) (trT D C) :: (smtArgs t).tail))
+            (substSmt σ (tr D S (xs ++ Γ) (bodyOf e)))
+          some (if trivF ft then eq else .or (substSmt σ ft) eq)
+        else none
+      | none => none
+    else none
+  | [] => none
+
+/-- The clauses of the values of the applications of the dispatchers to the lambdas of `Lc`, among
+the definitions of the steps and the applications in the facts, and what they say of the
+applications to a function value that is one of these lambdas (`guardedAt`). -/
+def closValClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
+    (Lc : List Equation) : List SmtTerm :=
+  if Lc.isEmpty then []
+  else (((pathsOf r).defs.map Prod.snd ++ (r.facts.map __eo_to_smt).flatMap appTerms).filter
+      fun t => Lc.any fun e =>
+        decide (smtHead t = .UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)).eraseDups.flatMap
+    fun t => (Lc.filterMap (closValClause D S
+      (failK D S (r.equations.map fun e => (sigOf e, bodyOf e)) (r.equations.length + 1)) Γ · t)).flatMap
+        (guardedAt t)
+
 /-- The clauses about the applications of lambdas: they don't fail where their bodies can't, and
 the witnesses. -/
 def lamClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
@@ -1406,6 +1448,7 @@ def reachedCoveredT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     guardedTrue r ++ exhaustClauses (dataOf r) ((r.base ++ r.facts).map __eo_to_smt) ++
     lamClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ls ++
     closFailClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
+    closValClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
     witClausesV r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) wit ++
     (substClauses r covered ++ refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra)
   fun t => covered t || (entailedBy [] C r.baseLits (__eo_to_smt t) ||
@@ -1544,6 +1587,7 @@ def coverT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
       guardedTrue r ++ exhaustClauses (dataOf r) ((r.base ++ r.facts).map __eo_to_smt) ++
       lamClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ls ++
       closFailClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
+      closValClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
       witClausesV r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) wit ++
       (substClauses r c0.covers ++
         refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra)) r.baseLits
@@ -4784,6 +4828,147 @@ theorem closFailClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
   obtain ⟨e', he', rfl⟩ := List.mem_map.mp hp
   exact ⟨(hEq e' he').1, (hEq e' he').2.1, (hEq e' he').2.2.1⟩
 
+theorem trivF_eval {M : SmtModel} : ∀ {t : SmtTerm}, trivF t = true →
+    __smtx_model_eval M t = .Boolean false
+  | .Boolean false, _ => by simp [__smtx_model_eval]
+  | .or a b, h => by
+    simp only [trivF, Bool.and_eq_true] at h
+    simp [__smtx_model_eval, trivF_eval h.1, trivF_eval h.2, __smtx_model_eval_or, native_or]
+  | .Boolean true, h => by simp [trivF] at h
+
+/-- A clause of `closValClause` holds: where the body of the lambda has a value at the arguments,
+it is the value of the application of its closure, which the dispatcher has in the model. -/
+theorem closValClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
+    {M : SmtModel} (hA : Agrees G O P D S Γ env M) (hw : model_wf M)
+    {call : Id → List SmtTerm → Option SmtTerm} (hcall : CallSpec G O P D S call)
+    {e : Equation} (hL : LamClos D S Γ env e) {t φ : SmtTerm}
+    (h : closValClause D S call Γ e t = some φ) :
+    __smtx_model_eval M φ = SmtValue.Boolean true := by
+  obtain ⟨c, C, xs, s0, hps, hΓc, hs0, happ, hs0n, hs0p, hs0r, hpnd, hfr, hbty, hpe, hterm,
+    hvals, cv, hcv, hclo, hcveq⟩ := hL
+  unfold closValClause at h
+  simp only [hps] at h
+  split at h
+  swap
+  · cases h
+  next hc =>
+  split at h
+  swap
+  · cases h
+  next ft hft =>
+  split at h
+  swap
+  · cases h
+  next hnb =>
+  simp only [Bool.and_eq_true] at hnb
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+  obtain ⟨⟨⟨hhd, hparams⟩, hlen⟩, hargs⟩ := hc
+  obtain ⟨hσ, _⟩ := params_of_paramsB hty hw hparams
+  generalize (smtArgs t).tail = us at *
+  obtain ⟨ws, hws, hwsT⟩ := args_vals (D := D) hty hw hlen hargs
+  have hxs : List.Forall₂ (fun u p => HasV D u p.2) ws xs :=
+    List.forall₂_map_right_iff.mp (hwsT.imp fun _ _ h => simpleV_hasV h)
+  have hmap : us.map (__smtx_model_eval M) = ws.map (trV D) := map_eq_of_forall₂ hws
+  have hcM : __smtx_model_eval M (.UConst (nm c) (trT D C)) =
+      trV D (.ClosureV (lamParams xs) (bodyOf e) env) := (hA.2 c C hΓc cv hcv).trans hcveq
+  have hvs' : List.Forall₂ (HasV D) (.ClosureV (lamParams xs) (bodyOf e) env :: ws)
+      ((sigOf e).params.map Prod.snd) := by
+    rw [hps]
+    exact .cons hclo (List.forall₂_map_right_iff.mpr hxs)
+  obtain ⟨hwf', hcallsT, -⟩ := bound_model' (G := G) (O := O) (P := P) hS hfr hw hvs'
+  rw [hps] at hwf' hcallsT
+  have hsub : ∀ u, noBinder u = true →
+      __smtx_model_eval M (substSmt (bindParams e.params (.UConst (nm c) (trT D C) :: us)) u) =
+      __smtx_model_eval (setConsts M (bindValues (ptys D ((c, C) :: xs))
+        ((Value.ClosureV (lamParams xs) (bodyOf e) env :: ws).map (trV D)))) u := by
+    intro u hu
+    rw [eval_subst hσ M _ hu, bindingValues_bindParams, hpe, hps]
+    simp only [List.map_cons]
+    rw [hcM, hmap]
+  cases env with
+  | Env tys vars =>
+  obtain ⟨bs, hbs⟩ := bind_all_ok (ids := xs.map Prod.fst) (vs := ws)
+    (by simpa using hxs.length_eq.symm)
+  have hEb := envTy_bounds hE hxs hbs
+  rw [hps] at hpnd
+  simp only [List.map_cons, List.nodup_cons] at hpnd
+  have hV1 := varsOk_closure hA.2 hpnd hΓc hcv hcveq.symm hxs hbs
+  have htot : ∀ x T, (xs ++ Γ).lookup x = some T →
+      ∃ v, lookup_var (env_vars (.Env tys (append_env bs vars))) x = .Ok v := by
+    intro x T hx
+    simp only [env_vars]
+    rcases bound_cases hxs x with ⟨T', u', h1, _, h3⟩ | ⟨h1, h2⟩
+    · exact ⟨u', lookup_bind_found vars hbs h3⟩
+    · rw [lookup_append_none h1] at hx
+      rw [lookup_bind_not vars hbs h2]
+      exact hvals x T hx
+  obtain ⟨b', hb', hbf⟩ := failT_spec hO hty hS hP hcall hbty hEb htot hwf'
+    (fun m => hcallsT m (hA.1 m)) hV1 hft
+  have heq : b' = false → __smtx_model_eval M (.eq
+      (spine (smtHead t) (.UConst (nm c) (trT D C) :: us))
+      (substSmt (bindParams e.params (.UConst (nm c) (trT D C) :: us))
+        (tr D S (xs ++ Γ) (bodyOf e)))) = SmtValue.Boolean true := by
+    intro hbv
+    obtain ⟨k, v, hk⟩ := hbf.mp hbv
+    have hap : fapply G O P (max k 0 + 1) (.ClosureV (lamParams xs) (bodyOf e) (.Env tys vars)) ws =
+        .Ok v := by
+      rw [fapply_closure hbs (by omega)]
+      exact (Inox.FMono.feval_mono_all (G := G) (O := O) (P := P) (n := k)
+        (m := max k 0 + 1 - 1) (by omega) (bodyOf e) (.Env tys (append_env bs vars))).ok hk
+    have hcA := (hA.1 (max k 0 + 1)).2 s0 hs0 happ _ ws v (by rw [hs0p]; exact hvs') hap
+    simp only [List.map_cons] at hcA
+    obtain ⟨hvT, hev⟩ := ev hO hty hS hP.data (call_ty' hO hty hS hP k) hbty _ v hEb hk
+    have hrhs := hev _ hwf' (hcallsT k (hA.1 k)) hV1
+    have hhd' : SmtTerm.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty =
+        .UConst (nm s0.name) (s0.toDef D).ty := by
+      rw [hs0n, toDef_ty_eq hs0p.symm hs0r.symm]
+    rw [eval_eq_term, hsub _ hnb.2, hrhs, hhd, hhd', eval_spine _ _ _ rfl]
+    simp only [List.map_cons]
+    rw [hcM, hmap, hcA, eval_eq_trV hS.data hvT]
+    simp [trV]
+  split at h
+  · cases h
+    exact heq (by
+      have := trivF_eval (M := setConsts M (bindValues (ptys D ((c, C) :: xs))
+        ((Value.ClosureV (lamParams xs) (bodyOf e) (.Env tys vars) :: ws).map (trV D)))) ‹_›
+      rw [hb'] at this
+      cases this; rfl)
+  · cases h
+    simp only [__smtx_model_eval]
+    rw [hsub _ hnb.1, hb']
+    cases b'
+    · have := heq rfl
+      rw [eval_eq_term] at this
+      rw [this]
+      rfl
+    · obtain ⟨x, hx⟩ := eval_eq_isBool
+        (__smtx_model_eval M (spine (smtHead t) (.UConst (nm c) (trT D C) :: us)))
+        (__smtx_model_eval M (substSmt (bindParams e.params (.UConst (nm c) (trT D C) :: us))
+          (tr D S (xs ++ Γ) (bodyOf e))))
+      rw [hx]
+      rfl
+
+/-- The clauses of `closValClauses` hold. -/
+theorem closValClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
+    {M : SmtModel} (hA : Agrees G O P D S Γ env M) (hw : model_wf M) {r : TermSteps}
+    (hEq : ∀ e ∈ r.equations, EqBody G P D S e)
+    {Lc : List Equation} (hL : ∀ e ∈ Lc, LamClos D S Γ env e) :
+    ∀ c ∈ closValClauses r D S Γ Lc, __smtx_model_eval M c = SmtValue.Boolean true := by
+  intro c hc
+  unfold closValClauses at hc
+  split at hc
+  · simp at hc
+  obtain ⟨t, _, hc⟩ := List.mem_flatMap.mp hc
+  obtain ⟨φ, hφ, hc⟩ := List.mem_flatMap.mp hc
+  obtain ⟨e, he, hφ⟩ := List.mem_filterMap.mp hφ
+  refine guardedAt_sound hty hw ?_ c hc
+  refine closValClause_sound hO hty hS hP hE hA hw (failK_spec hO hty hS hP ?_ _) (hL e he) hφ
+  intro p hp
+  obtain ⟨e', he', rfl⟩ := List.mem_map.mp hp
+  exact ⟨(hEq e' he').1, (hEq e' he').2.1, (hEq e' he').2.2.1⟩
+
 /-- The clauses about the applications of lambdas hold. -/
 theorem lamClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
@@ -5241,6 +5426,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         exhaustClauses (dataOf r) ((r.base ++ r.facts).map __eo_to_smt) ++
         lamClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ls ++
         closFailClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
+        closValClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
         witClausesV r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) wit ++
         (substClauses r (reachedCovered0T r R Rr typed Ra Ls Lc) ++
           refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra),
@@ -5271,6 +5457,10 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       swap
       · subst hDr hSr hΓr
         exact witClausesV_sound hS hP hty hEnv hG.1 hsat.1 hWv c hc
+      rcases List.mem_append.mp hc with hc | hc
+      swap
+      · subst hDr hSr hΓr
+        exact closValClauses_sound hO hty hS hP hEnv hG.1 hsat.1 hE hLc c hc
       rcases List.mem_append.mp hc with hc | hc
       swap
       · subst hDr hSr hΓr

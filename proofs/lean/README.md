@@ -1720,6 +1720,14 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   Where no application fails, the fact is only that the variable of whether
   the values differ is true where the two function values differ, and its
   clause holds where that is so of the values (`wit0Of`, `WitV0`).
+  The application of the dispatcher to a lambda that is the closure of its body
+  is the body at the arguments, or the body fails there, at any arguments and
+  not only at those where evaluation applies the closure (`closValClauses`,
+  `closValClause_sound`): the facts that compare two function values state
+  the bodies at the variables of a witness. They state them of fresh copies of
+  the lambdas, which the certificate declares without a definition, and a copy
+  is defined as the lambda of the query of the same equation where it is fresh
+  (`lambdaCopies` of [`Terms.lean`](Inox/Terms.lean)).
   [`Lowered.lean`](Inox/Lowered.lean) relates an expression of the input to
   what Logos reads of its lowering, whose symbols have other names, whose
   errors are assumptions that fail and whose sums and products of two integers
