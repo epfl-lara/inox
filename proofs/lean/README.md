@@ -1977,7 +1977,11 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   witness its parameters (`falseCheck`), whose values are values of the
   parameters that make its body false (`witness`, `false_sound`), and an
   implication from `true`, as Inox lowers the body at the skolems, is false
-  where its conclusion is. A
+  where its conclusion is. The negation of a call of a function without type
+  arguments is lowered as the negation of its body is, where its parameters
+  are its arguments, and the variables of the query witness the parameters of
+  the quantifiers of the body at the values of the arguments (`witsC`,
+  `argVals`, `witKeysC`). A
   parameter of a refinement of these types is witnessed the same way, and
   where it is the only parameter, the quantifier may be lowered to
   `(=> τ b)`, as Inox lowers it to its instance at a skolem, where `τ` is
