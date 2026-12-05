@@ -276,11 +276,49 @@ inductive LK where
   and not by the positions of their elements -/
   | mset (e : EK)
 
+mutual
+/-- The equality of kinds. -/
+def LK.eqB : LK → LK → Bool
+  | .int, .int | .prim, .prim | .any, .any | .bool, .bool => true
+  | .tuple ks, .tuple ks' => LK.eqBs ks ks'
+  | .data s, .data s' | .code s, .code s' | .wrap s, .wrap s' => s == s'
+  | .set e, .set e' | .mset e, .mset e' => decide (e = e')
+  | .map k w, .map k' w' => decide (k = k') && decide (w = w')
+  | _, _ => false
+/-- The equality of lists of kinds. -/
+def LK.eqBs : List LK → List LK → Bool
+  | [], [] => true
+  | k :: ks, k' :: ks' => LK.eqB k k' && LK.eqBs ks ks'
+  | _, _ => false
+end
+
+mutual
+theorem LK.eqB_eq : ∀ (a b : LK), LK.eqB a b = true → a = b
+  | .int, b, h | .prim, b, h | .any, b, h | .bool, b, h | .data _, b, h | .code _, b, h
+  | .wrap _, b, h | .set _, b, h | .map _ _, b, h | .mset _, b, h => by
+    cases b <;> simp_all [LK.eqB]
+  | .tuple ks, b, h => by
+    cases b with
+    | tuple ks' => rw [LK.eqBs_eq ks ks' (by simpa [LK.eqB] using h)]
+    | _ => simp [LK.eqB] at h
+theorem LK.eqBs_eq : ∀ (ks ks' : List LK), LK.eqBs ks ks' = true → ks = ks'
+  | [], [], _ => rfl
+  | k :: ks, k' :: ks', h => by
+    simp only [LK.eqBs, Bool.and_eq_true] at h
+    rw [LK.eqB_eq k k' h.1, LK.eqBs_eq ks ks' h.2]
+  | [], _ :: _, h | _ :: _, [], h => by simp [LK.eqBs] at h
+end
+
 /-- The kind of the values of the kind `e` of elements. -/
 def EK.lk : EK → LK
   | .prim => .prim
   | .wrap c => .wrap c
   | .data s => .data s
+
+/-- The kind at the position `i` of `ks`, from 1, as `nth` finds a value. -/
+def nthK : List LK → Int → Option LK
+  | [], _ => none
+  | k :: ks, i => if i = 1 then some k else nthK ks (i - 1)
 
 /-- The value `v` is of the kind `k`, where the constructors of `T` construct values of their
 datatypes from fields of their kinds. -/
@@ -306,7 +344,13 @@ inductive Has (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value 
   | mset {e : EK} {A : Ty} {xs : List Value} (h : ∀ x ∈ xs, Has T Cd e.lk x) :
       Has T Cd (.mset e) (.SetV A xs)
 
-/-- The kind `k` is in the kind `k'`. -/
+/-- The kinds that `VK` takes as `VR`: other than tuples and uninterpreted sorts. -/
+def LK.plain : LK → Bool
+  | .tuple _ | .wrap _ | .set _ | .map _ _ | .mset _ => false
+  | _ => true
+
+/-- The kind `k` is in the kind `k'`: a tuple of components of kinds that `VK` takes as `VR` is
+of any value. -/
 def Sub : LK → LK → Bool
   | .int, .int | .int, .prim | .int, .any | .prim, .prim | .prim, .any | .any, .any => true
   | .data s, .data s' => s == s'
@@ -319,6 +363,8 @@ def Sub : LK → LK → Bool
   | .set e, .mset e' => decide (e = e') && e.key
   | .mset e, .mset e' => decide (e = e')
   | .map k w, .map k' w' => decide (k = k') && decide (w = w')
+  | .tuple ks, .any => ks.all LK.plain
+  | .tuple ks, .tuple ks' => LK.eqBs ks ks'
   | _, _ => false
 
 theorem has_sub {T : Id → Option (Id × List Ty × List LK)} {k k' : LK} (hs : Sub k k' = true) {v : Value}
@@ -331,6 +377,7 @@ theorem has_sub {T : Id → Option (Id × List Ty × List LK)} {k k' : LK} (hs :
     | (subst hs; exact h)
     | (obtain ⟨rfl, rfl⟩ := hs; exact h)
     | (obtain ⟨rfl, -⟩ := hs; cases h with | set h => exact .mset h)
+    | (obtain rfl := LK.eqBs_eq _ _ hs; exact h)
 
 /-- What the lowering does with the names of the input: each function with the function that
 it is lowered to, the kinds of its parameters and the kind of its result, each constructor
@@ -611,11 +658,6 @@ def VKs (K : Id → Option Id) (C : Codes) : List LK → List Value → List Val
   | _, _, _ => False
 end
 
-/-- The kinds that `VK` takes as `VR`: other than tuples and uninterpreted sorts. -/
-def LK.plain : LK → Bool
-  | .tuple _ | .wrap _ | .set _ | .map _ _ | .mset _ => false
-  | _ => true
-
 theorem vk_plain {K : Id → Option Id} {k : LK} (hk : k.plain = true) {v v' : Value} :
     VK K C k v v' ↔ VR K C v v' := by
   cases k <;> simp [LK.plain] at hk <;> exact Iff.rfl
@@ -661,6 +703,9 @@ theorem vk_sub {K : Id → Option Id} {k k' : LK} (hs : Sub k k' = true) {v v' :
     | (obtain ⟨rfl, rfl⟩ := hs; exact h)
     | (obtain ⟨rfl, hk⟩ := hs
        cases v <;> cases v' <;> simp only [VK] at h ⊢ <;> first | exact h | exact pw_ms hk h)
+    | (obtain rfl := LK.eqBs_eq _ _ hs; exact h)
+    | (cases v <;> cases v' <;> simp only [VK] at h ⊢ <;>
+        exact .tuple (vks_vrs (List.all_eq_true.mpr hs) h))
 
 /-- `Γ` where the variable `x` is `o`. -/
 def bindCtx (Γ : Id → Option (Expr × LK)) (x : Id) (o : Option (Expr × LK)) :
@@ -848,6 +893,7 @@ def exprEq : Nat → Expr → Expr → Bool
     | .IfExpr c a b, .IfExpr c' a' b' => exprEq n c c' && exprEq n a a' && exprEq n b b'
     | .IsConstructor a c, .IsConstructor a' c' => c == c' && exprEq n a a'
     | .ADTSelector a f, .ADTSelector a' f' => f == f' && exprEq n a a'
+    | .TupleSelect a i, .TupleSelect a' i' => i == i' && exprEq n a a'
     | .And es, .And es' => all es es'
     | .Or es, .Or es' => all es es'
     | .Tuple es, .Tuple es' => all es es'
@@ -1193,9 +1239,26 @@ def wrapOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option Id
     | _ => none
   | _ => none
 
+/-- The kinds of the components of the tuple `e`: those of a variable that `Γ` gives the kind of
+a tuple or of the result of a function of `S` of such a kind, or of a component of such a tuple
+that is a tuple. -/
+def tupKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option (List LK)
+  | .Variable x => match Γ x with
+    | some (_, .tuple ks) => some ks
+    | _ => none
+  | .FunctionInvocation f _ _ => match S.funs f with
+    | some (_, _, .tuple ks) => some ks
+    | _ => none
+  | .TupleSelect a i => match tupKindOf S Γ a with
+    | some ks => match nthK ks i with
+      | some (.tuple ks') => some ks'
+      | _ => none
+    | none => none
+  | _ => none
+
 /-- The datatype of the values of `e`, where it is a variable or the result of a function of a
 kind of a datatype, a construction or a field of one, the value of a key in a map of values of a
-datatype, or a conditional of such a branch. -/
+datatype, a component of a tuple of such a kind, or a conditional of such a branch. -/
 def dataKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option Id
   | .Variable x => match Γ x with
     | some (_, .data s) => some s
@@ -1211,6 +1274,11 @@ def dataKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option Id
     | some (_, .data s) => some s
     | _ => none
   | .IfExpr _ a b => (dataKindOf S Γ a).orElse fun _ => dataKindOf S Γ b
+  | .TupleSelect a i => match tupKindOf S Γ a with
+    | some ks => match nthK ks i with
+      | some (.data s) => some s
+      | _ => none
+    | none => none
   | .Let _ _ b => dataKindOf S Γ b
   | .Assume _ b => dataKindOf S Γ b
   | _ => none
@@ -1539,9 +1607,17 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | some e => lowersCheck S n Γ e e' k
       | none => false
     | .TupleSelect a i, .TupleSelect a' i' =>
-      i == i' && Sub .any k && lowersCheck S n Γ a a' .any
+      i == i' && ((Sub .any k && lowersCheck S n Γ a a' .any) ||
+        match tupKindOf S Γ a with
+        | some ks => match nthK ks i with
+          | some k0 => Sub k0 k && lowersCheck S n Γ a a' (.tuple ks)
+          | none => false
+        | none => false)
     | .Tuple es, .Tuple es' =>
-      Sub .any k && lowersArgs S n Γ es es' (es.map fun _ => .any)
+      (Sub .any k && lowersArgs S n Γ es es' (es.map fun _ => .any)) ||
+        match k with
+        | .tuple ks => lowersArgs S n Γ es es' ks
+        | _ => false
     | .Not (.GreaterThan a b), .LessEquals a' b' =>
       Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any
     | .Not (.GreaterEquals a b), .LessThan a' b' =>
@@ -1881,6 +1957,11 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- The selection of a component of a tuple of any values. -/
   | tupSel {Γ : Id → Option (Expr × LK)} {e e' : Expr} {i : Int} (he : Lowers S Γ e e' .any) :
       Lowers S Γ (.TupleSelect e i) (.TupleSelect e' i) .any
+  /-- The selection of a component of a tuple of components of their kinds: the selection, of
+  the kind of the component. -/
+  | tupSelK {Γ : Id → Option (Expr × LK)} {e e' : Expr} {i : Int} {ks : List LK} {k : LK}
+      (he : Lowers S Γ e e' (.tuple ks)) (hk : nthK ks i = some k) :
+      Lowers S Γ (.TupleSelect e i) (.TupleSelect e' i) k
   /-- A tuple of values of kinds that relate them as any values. -/
   | tupAny {Γ : Id → Option (Expr × LK)} {ks : List LK} {es es' : List Expr}
       (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) (hp : ks.all LK.plain = true) :
@@ -2150,6 +2231,29 @@ theorem nth_vrs {K : Id → Option Id} : ∀ {vs vs' : List Value} {i : Int} {v 
     · simp only [hi, ↓reduceIte, ↓reduceDIte] at h
       obtain ⟨v', h', r⟩ := nth_vrs hs h
       exact ⟨v', by rw [nth]; simp only [hi, ↓reduceIte, ↓reduceDIte]; exact h', r⟩
+
+/-- The component of index `i` of a tuple of components of the kinds `ks` is of the kind at
+that index, and relates to that of the tuple it is lowered to. -/
+theorem nth_vks {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)}
+    {Cd : Id → Value → Prop} : ∀ {ks : List LK} {vs vs' : List Value} {i : Int} {k : LK}
+    {v : Value}, Has T Cd (.tuple ks) (.TupleV vs) → VKs K C ks vs vs' → nthK ks i = some k →
+      nth vs i = .Ok v → Has T Cd k v ∧ ∃ v', nth vs' i = .Ok v' ∧ VK K C k v v'
+  | [], _, _, _, _, _, _, _, hk, _ => by simp [nthK] at hk
+  | k0 :: ks, v0 :: vs, v0' :: vs', i, k, v, hh, hv, hk, hn => by
+    cases hh with
+    | tupleCons h1 hr =>
+    simp only [VKs] at hv
+    simp only [nthK] at hk
+    rw [nth] at hn
+    by_cases hi : i = 1
+    · simp only [hi, ↓reduceIte, Option.some.injEq, ↓reduceDIte, Result.Ok.injEq] at hk hn
+      subst hk; subst hn
+      exact ⟨h1, v0', by rw [nth]; simp [hi], hv.1⟩
+    · simp only [hi, ↓reduceIte, ↓reduceDIte] at hk hn
+      obtain ⟨h', v', hv', r⟩ := nth_vks hr hv.2 hk hn
+      exact ⟨h', v', by rw [nth]; simp only [hi, ↓reduceIte, ↓reduceDIte]; exact hv', r⟩
+  | _ :: _, [], _, _, _, _, hh, _, _, _ => by cases hh
+  | _ :: _, _ :: _, [], _, _, _, _, hv, _, _ => by simp [VKs] at hv
 
 /-- Selecting a field of the values `vs` and the field of `S` of the lowered values `vs'`. -/
 theorem select_lowered {S : LSig} (hinj : ∀ f g f', S.fields f = some f' → S.fields g = some f' →
@@ -5698,6 +5802,21 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       · cases hv
     · cases hv
     · cases hv
+  | @tupSelK Γ e e' i ks k _ hk ihe =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [feval] at hv
+    split at hv
+    · next t ht =>
+      split at hv
+      · next vs =>
+        obtain ⟨hh, t', rt, Ne1, Ue1, e1⟩ := ihe Bf env env' hΓ hTy fuel hfn _ ht
+        obtain ⟨vs', rfl, hvks⟩ := vk_tuple_inv rt
+        obtain ⟨hkv, v', hv', rv⟩ := nth_vks hh hvks hk hv
+        refine ⟨hkv, v', rv, (max Bf Ne1), fun hu => by have := Ue1 hu; omega, fun f hf' => ?_⟩
+        simp only [feval, e1 f (by omega), hv']
+      · cases hv
+    · cases hv
+    · cases hv
   | @tupAny Γ ks es es' _ hp iha =>
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
@@ -6341,11 +6460,23 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       · split at h
         · next e hi => exact .tupleSel hi (ih _ _ _ _ h)
         · cases h
-      · simp only [Bool.and_eq_true, beq_iff_eq] at h
-        obtain ⟨⟨rfl, hs⟩, ha⟩ := h
-        exact .weaken (.tupSel (ih _ _ _ _ ha)) hs
-      · simp only [Bool.and_eq_true] at h
-        exact .weaken (.tupAny (ihs _ _ _ _ h.2) (by simp [LK.plain])) h.1
+      · simp only [Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true] at h
+        obtain ⟨rfl, h⟩ := h
+        rcases h with ⟨hs, ha⟩ | h
+        · exact .weaken (.tupSel (ih _ _ _ _ ha)) hs
+        · split at h
+          · split at h
+            · next k0 hk =>
+              simp only [Bool.and_eq_true] at h
+              exact .weaken (.tupSelK (ih _ _ _ _ h.2) hk) h.1
+            · cases h
+          · cases h
+      · simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+        rcases h with h | h
+        · exact .weaken (.tupAny (ihs _ _ _ _ h.2) (by simp [LK.plain])) h.1
+        · split at h
+          · exact ihs _ _ _ _ h
+          · cases h
       · simp only [Bool.and_eq_true] at h
         obtain ⟨⟨hs, ha⟩, hb⟩ := h
         exact .weaken (.notGt (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
