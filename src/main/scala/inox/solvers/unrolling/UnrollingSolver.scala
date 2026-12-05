@@ -209,6 +209,10 @@ abstract class AbstractUnrollingSolver private
       // each template once, in the order of the rules
       val index = new java.util.IdentityHashMap[templates.TemplateContents, Int]  // scalafix:ok NoHashCollections; lookups only
       for (r <- applied; (contents, _) <- r.template if !index.containsKey(contents)) index.put(contents, index.size)
+      // and the template of each lambda whose captures a rule orders, whose source says what the
+      // lambda captures, also when no rule unfolds its body
+      for (r <- applied; (contents, subst) <- r.template; lambda <- templates.orderedLambda(contents, subst);
+           t <- templates.lambdaTemplate(lambda) if !index.containsKey(t.contents)) index.put(t.contents, index.size)
       import scala.jdk.CollectionConverters._
       val contents = index.asScala.toSeq.sortBy(_._2).map(_._1)
       val ruleSeq = applied.map { r =>

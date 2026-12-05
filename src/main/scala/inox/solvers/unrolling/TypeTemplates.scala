@@ -433,6 +433,11 @@ trait TypeTemplates { self: Templates =>
   private[unrolling] def orderFunction(tpe: FunctionType): Function =
     typeCaches.orders.getOrElseUpdate(tpe, mkFunction("order", Seq(tpe), IntegerType()))
 
+  /** The lambda that the instance of `contents` with the values `subst` of its parameters orders
+    * the captures of, when `contents` are those of a [[CaptureTemplate]]. */
+  private[unrolling] def orderedLambda(contents: TemplateContents, subst: Map[Encoded, Encoded]): Option[Encoded] =
+    typeCaches.captures.values.find(_.contents eq contents).map(t => subst.getOrElse(t.container, t.container))
+
   /** Template generator for [[CaptureTemplate]] instances. */
   object CaptureTemplate {
 
