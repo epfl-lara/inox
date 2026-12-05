@@ -94,13 +94,43 @@ def widthOf (t : SmtTerm) : Int :=
   | .BitVec n => n
   | _ => 0
 
+/-- What the certificate names of its function values, for the reading of its terms: the
+functions that apply function values, and the variables that are function values, with their
+types. Nothing relies on these: the check decides that the terms are the translations of the
+expressions that they are read as. -/
+structure BackHints where
+  apps : List Id := []
+  vars : List (Id × Ty) := []
+
+/-- The type of the function value that the term `a` is, where the hints name it. -/
+def BackHints.fnOf (al : BackHints) : SmtTerm → Option Ty
+  | .UConst s _ => al.vars.lookup (idOf s)
+  | _ => none
+
+/-- The set `e` with elements of the type `T`, where the term of the set has the sort of the
+integers of function values. -/
+def reBase (T : Ty) : Expr → Expr
+  | .FiniteSet es _ => .FiniteSet es T
+  | .SetAdd s a => .SetAdd (reBase T s) a
+  | .SetUnion a b => .SetUnion (reBase T a) (reBase T b)
+  | .SetIntersection a b => .SetIntersection (reBase T a) (reBase T b)
+  | .SetDifference a b => .SetDifference (reBase T a) (reBase T b)
+  | .IfExpr c a b => .IfExpr c (reBase T a) (reBase T b)
+  | e => e
+
+/-- `reBase` at the type of the function value that `a` is, if the hints name it. -/
+def BackHints.reSet (al : BackHints) (a : SmtTerm) (e : Expr) : Expr :=
+  match al.fnOf a with
+  | some T => reBase T e
+  | none => e
+
 mutual
 /-- The expression that the term `t` is read as. A term outside the fragment is read as `Error`,
 which no check accepts. An assumption is read from its mark (`markAssumes` of
 `Inox/Terms.lean`), and `mod` as `Modulo`, which is `Remainder` on integers. A constant of `gl`
 is read as a call of the function of no parameters of its name, and a call of a function of `al`
 as the application of its first argument, a function value, to the others. -/
-def backG (tl : List native_String) (al : List Id) (gl : List native_String) : SmtTerm → Expr
+def backG (tl : List native_String) (al : BackHints) (gl : List native_String) : SmtTerm → Expr
   | .UConst s _ => if gl.contains s then .FunctionInvocation (idOf s) [] [] else .Variable (idOf s)
   | .Numeral i => .IntegerLiteral i
   | .Boolean b => .BooleanLiteral b
@@ -168,12 +198,13 @@ def backG (tl : List native_String) (al : List Id) (gl : List native_String) : S
   | .and a r => .And (backG tl al gl a :: backAndG tl al gl r)
   | .or a r => .Or (backG tl al gl a :: backOrG tl al gl r)
   | .set_empty T => .FiniteSet [] (tyOf tl T)
-  | .set_singleton a => .FiniteSet [backG tl al gl a] (tyOf tl (__smtx_typeof a))
-  | .set_union (.set_singleton a) s => .SetAdd (backG tl al gl s) (backG tl al gl a)
+  | .set_singleton a =>
+    .FiniteSet [backG tl al gl a] ((al.fnOf a).getD (tyOf tl (__smtx_typeof a)))
+  | .set_union (.set_singleton a) s => .SetAdd (al.reSet a (backG tl al gl s)) (backG tl al gl a)
   | .set_union a b => .SetUnion (backG tl al gl a) (backG tl al gl b)
   | .set_inter a b => .SetIntersection (backG tl al gl a) (backG tl al gl b)
   | .set_minus a b => .SetDifference (backG tl al gl a) (backG tl al gl b)
-  | .set_member a s => .ElementOfSet (backG tl al gl a) (backG tl al gl s)
+  | .set_member a s => .ElementOfSet (backG tl al gl a) (al.reSet a (backG tl al gl s))
   | .set_subset a b => .SubsetOf (backG tl al gl a) (backG tl al gl b)
   | .select m k => .MapApply (backG tl al gl m) (backG tl al gl k)
   | .store m k w => .MapUpdated (backG tl al gl m) (backG tl al gl k) (backG tl al gl w)
@@ -188,7 +219,7 @@ def backG (tl : List native_String) (al : List Id) (gl : List native_String) : S
       if tl.contains s then .Tuple (backArgsG tl al gl f ++ [backG tl al gl a])
       else .ADT (ctorName s i) [] (backArgsG tl al gl f ++ [backG tl al gl a])
     | none =>
-      if al.contains (backHead f) then
+      if al.apps.contains (backHead f) then
         match backArgsG tl al gl f ++ [backG tl al gl a] with
         | g :: xs => .Application g xs
         | [] => .Error
@@ -196,12 +227,12 @@ def backG (tl : List native_String) (al : List Id) (gl : List native_String) : S
   | _ => .Error
 
 /-- The conjuncts of the rest `r` of a conjunction, which ends with `true`. -/
-def backAndG (tl : List native_String) (al : List Id) (gl : List native_String) : SmtTerm → List Expr
+def backAndG (tl : List native_String) (al : BackHints) (gl : List native_String) : SmtTerm → List Expr
   | .and a r => backG tl al gl a :: backAndG tl al gl r
   | _ => []
 
 /-- The disjuncts of the rest `r` of a disjunction, which ends with `false`. -/
-def backOrG (tl : List native_String) (al : List Id) (gl : List native_String) : SmtTerm → List Expr
+def backOrG (tl : List native_String) (al : BackHints) (gl : List native_String) : SmtTerm → List Expr
   | .or a r => backG tl al gl a :: backOrG tl al gl r
   | _ => []
 
@@ -212,16 +243,16 @@ def backHead : SmtTerm → Id
   | _ => ""
 
 /-- The arguments that the head `f` of an application already has. -/
-def backArgsG (tl : List native_String) (al : List Id) (gl : List native_String) : SmtTerm → List Expr
+def backArgsG (tl : List native_String) (al : BackHints) (gl : List native_String) : SmtTerm → List Expr
   | .Apply f a => backArgsG tl al gl f ++ [backG tl al gl a]
   | _ => []
 end
 
 /-- The expression that the term `t` is read as, its constants as variables. -/
-def back (tl : List native_String) (al : List Id) : SmtTerm → Expr := backG tl al []
+def back (tl : List native_String) (al : BackHints) : SmtTerm → Expr := backG tl al []
 
 /-- The arguments that the head `f` of an application already has. -/
-def backArgs (tl : List native_String) (al : List Id) : SmtTerm → List Expr :=
+def backArgs (tl : List native_String) (al : BackHints) : SmtTerm → List Expr :=
   backArgsG tl al []
 
 /-- The constants that `t` mentions other than as the function of an application, with their
@@ -350,6 +381,12 @@ theorem K.fos : ∀ ks : K, ks.isFo = true → Fos (K.tys ks)
   | .tuple _, _ | .fn _ _, _ => trivial
 end
 
+/-- Whether the kind is of a type of the elements of sets: one without a type of functions, or a
+type of functions. -/
+def K.isEl : K → Bool
+  | .fn _ _ => true
+  | k => k.isFo
+
 mutual
 /-- The kind of a type of the fragment. -/
 def kind (D : List Data) : Ty → Option K
@@ -360,7 +397,7 @@ def kind (D : List Data) : Ty → Option K
   | .ADTType s [] => if (findData D s).isSome then some (.data s) else none
   | .SetType A =>
     match kind D A with
-    | some k => if k.isFo then some (.set k) else none
+    | some k => if k.isEl then some (.set k) else none
     | none => none
   | .MapType A B =>
     match kind D A, kind D B with
@@ -464,6 +501,12 @@ theorem eqTy_of_kind {D : List Data} (hF : FoData D) {T : Ty} {k : K} (h : kind 
     (hfo : k.isFo = true) : EqTy D T :=
   ⟨fo_of_kind h hfo, .inr hF⟩
 
+theorem setEl_of_kind {D : List Data} (hF : FoData D) {T : Ty} {k : K} (h : kind D T = some k)
+    (hel : k.isEl = true) : SetEl D T := by
+  cases k with
+  | fn ks b => rw [kind_spec h]; exact .inr trivial
+  | _ => exact .inl (eqTy_of_kind hF h hel)
+
 mutual
 theorem fragTy_of_kind' {D : List Data} (hF : FoData D) :
     ∀ T : Ty, (kind D T).isSome = true → FragTy D T
@@ -486,7 +529,7 @@ theorem fragTy_of_kind' {D : List Data} (hF : FoData D) :
     · rename_i k hk
       split at h
       · rename_i hfo
-        exact ⟨fragTy_of_kind' hF A (by rw [hk]; rfl), eqTy_of_kind hF hk hfo⟩
+        exact ⟨fragTy_of_kind' hF A (by rw [hk]; rfl), setEl_of_kind hF hk hfo⟩
       · cases h
     · cases h
   | .FunctionType As B, h => by
@@ -563,6 +606,15 @@ equality of two such functions is then read against that dispatcher's condition.
 def fnEqB (S : List Sig) : K → Bool
   | .fn ks b => (findApp S (K.tys ks) b.ty).isSome
   | _ => false
+
+/-- The semantics compares the values of a kind that `infer` accepts in an equality. -/
+theorem cmp_of_kind {D : List Data} (hF : FoData D) {S : List Sig} {k : K}
+    (h : (k.isFo || fnEqB S k) = true) : EqTy D k.ty ∨ FunEq S k.ty := by
+  rcases Bool.or_eq_true_iff.mp h with hfo | hfn
+  · exact .inl ⟨K.fo _ hfo, .inr hF⟩
+  · cases k with
+    | fn ks b => exact .inr ⟨_, _, rfl, hfn⟩
+    | _ => cases hfn
 
 mutual
 /-- The kind of the type of `e`, if it is an expression of the fragment. -/
@@ -677,25 +729,28 @@ def infer (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Optio
   | .FiniteSet es A =>
     match kind D A with
     | some k =>
-      if (es.length ≤ 1 ∧ k.isFo = true) ∧ inferArgs D S Γ es (es.map fun _ => A) = true then
+      if (es.length ≤ 1 ∧ k.isEl = true) ∧ inferArgs D S Γ es (es.map fun _ => A) = true then
         some (.set k)
       else none
     | none => none
   | .SetAdd s a =>
     match infer D S Γ s, infer D S Γ a with
-    | some (.set k), some k' => if k = k' then some (.set k) else none
+    | some (.set k), some k' =>
+      if k = k' ∧ (k.isFo || fnEqB S k) = true then some (.set k) else none
     | _, _ => none
   | .ElementOfSet a s =>
     match infer D S Γ a, infer D S Γ s with
-    | some k', some (.set k) => if k = k' then some .bool else none
+    | some k', some (.set k) => if k = k' ∧ (k.isFo || fnEqB S k) = true then some .bool else none
     | _, _ => none
   | .SubsetOf s u =>
     match infer D S Γ s, infer D S Γ u with
-    | some (.set k), some (.set k') => if k = k' then some .bool else none
+    | some (.set k), some (.set k') =>
+      if k = k' ∧ (k.isFo || fnEqB S k) = true then some .bool else none
     | _, _ => none
   | .SetUnion s u | .SetIntersection s u | .SetDifference s u =>
     match infer D S Γ s, infer D S Γ u with
-    | some (.set k), some (.set k') => if k = k' then some (.set k) else none
+    | some (.set k), some (.set k') =>
+      if k = k' ∧ (k.isFo || fnEqB S k) = true then some (.set k) else none
     | _, _ => none
   | .MapApply m k =>
     match infer D S Γ m, infer D S Γ k with
@@ -971,8 +1026,8 @@ theorem infer_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (I
         rw [← hAT]
         match es, hl, hall with
         | [], _, _ =>
-          exact .setEmpty ⟨fragTy_of_kind hF (by rw [hA]; rfl), eqTy_of_kind hF hA hfo⟩
-        | [a], _, hall => exact .setOne (hall (a, A) (by simp)) (eqTy_of_kind hF hA hfo)
+          exact .setEmpty ⟨fragTy_of_kind hF (by rw [hA]; rfl), setEl_of_kind hF hA hfo⟩
+        | [a], _, hall => exact .setOne (hall (a, A) (by simp)) (setEl_of_kind hF hA hfo)
         | _ :: _ :: _, hl, _ => simp at hl
       · cases h
     · cases h
@@ -982,9 +1037,11 @@ theorem infer_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (I
     · rename_i k1 k2 hs ha
       split at h
       · rename_i hk
+        obtain ⟨hk, hcmp⟩ := hk
         subst hk
         simp only [Option.some.injEq] at h; subst h
         exact .setAdd (infer_sound hD hF S Γ s (.set k1) hs) (infer_sound hD hF S Γ a k1 ha)
+          (cmp_of_kind hF hcmp)
       · cases h
     · cases h
   | .MapApply m x, k, h => by
@@ -1016,9 +1073,11 @@ theorem infer_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (I
     · rename_i k2 k1 ha hs
       split at h
       · rename_i hk
+        obtain ⟨hk, hcmp⟩ := hk
         subst hk
         simp only [Option.some.injEq] at h; subst h
         exact .elementOf (infer_sound hD hF S Γ a k1 ha) (infer_sound hD hF S Γ s (.set k1) hs)
+          (cmp_of_kind hF hcmp)
       · cases h
     · cases h
   | .SubsetOf s u, k, h => by
@@ -1027,9 +1086,11 @@ theorem infer_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (I
     · rename_i k1 k2 hs hu
       split at h
       · rename_i hk
+        obtain ⟨hk, hcmp⟩ := hk
         subst hk
         simp only [Option.some.injEq] at h; subst h
         exact .subsetOf (infer_sound hD hF S Γ s (.set k1) hs) (infer_sound hD hF S Γ u (.set k1) hu)
+          (cmp_of_kind hF hcmp)
       · cases h
     · cases h
   | .SetUnion s u, k, h => by
@@ -1038,9 +1099,11 @@ theorem infer_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (I
     · rename_i k1 k2 hs hu
       split at h
       · rename_i hk
+        obtain ⟨hk, hcmp⟩ := hk
         subst hk
         simp only [Option.some.injEq] at h; subst h
         exact .setUnion (infer_sound hD hF S Γ s (.set k1) hs) (infer_sound hD hF S Γ u (.set k1) hu)
+          (cmp_of_kind hF hcmp)
       · cases h
     · cases h
   | .SetIntersection s u, k, h => by
@@ -1049,9 +1112,11 @@ theorem infer_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (I
     · rename_i k1 k2 hs hu
       split at h
       · rename_i hk
+        obtain ⟨hk, hcmp⟩ := hk
         subst hk
         simp only [Option.some.injEq] at h; subst h
         exact .setInter (infer_sound hD hF S Γ s (.set k1) hs) (infer_sound hD hF S Γ u (.set k1) hu)
+          (cmp_of_kind hF hcmp)
       · cases h
     · cases h
   | .SetDifference s u, k, h => by
@@ -1060,9 +1125,11 @@ theorem infer_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (I
     · rename_i k1 k2 hs hu
       split at h
       · rename_i hk
+        obtain ⟨hk, hcmp⟩ := hk
         subst hk
         simp only [Option.some.injEq] at h; subst h
         exact .setDiff (infer_sound hD hF S Γ s (.set k1) hs) (infer_sound hD hF S Γ u (.set k1) hu)
+          (cmp_of_kind hF hcmp)
       · cases h
     · cases h
   | .BVAnd a b, k, h => by
@@ -1727,7 +1794,11 @@ equation has its source, and the calls of the functions of no parameters that it
 (`globalsOf`). -/
 def bodyOf (e : Equation) : Expr :=
   match __eo_to_smt (e.source.getD e.term) with
-  | .eq _ rhs => backG e.tuples (e.fns.apps.map fun p => idOf p.1) ((globalsOf e).map Prod.fst) rhs
+  | .eq _ rhs =>
+    backG e.tuples
+      { apps := e.fns.apps.map fun p => idOf p.1
+        vars := (fnVars e.tuples e.fns).map fun p => (idOf p.1, p.2) }
+      ((globalsOf e).map Prod.fst) rhs
   | _ => .Error
 
 /-- The function that the equation `e` defines. -/
@@ -1923,12 +1994,15 @@ def varsOf (tl : List native_String) (fv : List (native_String × Ty)) (S : List
     fun p => (idOf p.1, (fv.lookup p.1).getD (tyOf tl p.2))).filter fun p =>
       S.all fun s => p.1 != s.name)
 
-/-- The names of the functions of `r` that apply function values. -/
-def appIds (r : TermSteps) : List Id := r.fns.apps.map fun p => idOf p.1
+/-- The names of the functions of `r` that apply function values, and its variables that are
+function values, with their types. -/
+def appIds (r : TermSteps) : BackHints :=
+  { apps := r.fns.apps.map fun p => idOf p.1
+    vars := (fnVars r.tuples r.fns).map fun p => (idOf p.1, p.2) }
 
 /-- The query: the expressions that the clauses `query` read as, which are the base clauses with
 the assumptions of the source expressions marked (`TermSteps.query`). -/
-def queryOf (tl : List native_String) (al : List Id) (query : List Term) : List Expr :=
+def queryOf (tl : List native_String) (al : BackHints) (query : List Term) : List Expr :=
   query.map fun t => back tl al (__eo_to_smt t)
 
 /-- The signatures `S` are of the fragment, with distinct names. -/
@@ -1995,7 +2069,7 @@ end
 /-- Each expression of the query is of `QTy`, and each base clause is the translation of one,
 which leaves its assumptions out, or of a condition of its assumptions that holds where it is
 true, which is a Boolean of the fragment. -/
-def baseCheck (tl : List native_String) (al : List Id) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
+def baseCheck (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     (base query : List Term) :
     Bool :=
   (query.all fun s => (inferQ D S Γ (back tl al (__eo_to_smt s))).isSome) &&
@@ -2265,7 +2339,7 @@ termination_by sizeOf es
 end
 
 theorem baseFor_of_check (hD : DataOk D) (hF : FoData D) {S : List Sig} {Γ : List (Id × Ty)}
-    {tl : List native_String} {al : List Id} {base query : List Term}
+    {tl : List native_String} {al : BackHints} {base query : List Term}
     (h : baseCheck tl al D S Γ base query = true) :
     BaseFor D S Γ (queryOf tl al query) base := by
   simp only [baseCheck, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
@@ -2281,7 +2355,7 @@ theorem baseFor_of_check (hD : DataOk D) (hF : FoData D) {S : List Sig} {Γ : Li
 
 /-- The expressions of the query are of `QTy`. -/
 theorem query_ty_of_check (hD : DataOk D) (hF : FoData D) {S : List Sig} {Γ : List (Id × Ty)}
-    {tl : List native_String} {al : List Id} {base query : List Term}
+    {tl : List native_String} {al : BackHints} {base query : List Term}
     (h : baseCheck tl al D S Γ base query = true) :
     ∀ q ∈ queryOf tl al query, ∃ q', QTy D S Γ q q' := by
   simp only [baseCheck, Bool.and_eq_true, List.all_eq_true] at h

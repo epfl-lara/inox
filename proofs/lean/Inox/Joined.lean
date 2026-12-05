@@ -3389,7 +3389,7 @@ def logosNames (checked : Checked) (ss : List String) : List (String × Id) :=
   match Eo.parseProof ("\n".intercalate ((decls ++ probes).map text) ++ "\n") with
   | .ok (terms, _) =>
     if terms.length != consts.length then ofData else
-    ofData ++ (consts.zip terms).filterMap fun (x, t) => match back [] [] (__eo_to_smt t) with
+    ofData ++ (consts.zip terms).filterMap fun (x, t) => match back [] {} (__eo_to_smt t) with
       | .Equals (.Variable y) _ => some (x, y)
       | .Equals (.FunctionInvocation y _ []) _ => some (x, y)
       | _ => none
@@ -8281,7 +8281,7 @@ theorem sm_hasV {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {ds :
         unfold lowerQ; simp [smKind, he]
       rw [hq]
       simp only [smTy, HasV]
-      refine ⟨trivial, ⟨ek_frag hel, ek_eqTy hF hel⟩, hasVall_iff.mpr fun x hx => ?_⟩
+      refine ⟨trivial, ⟨ek_frag hel, .inl (ek_eqTy hF hel)⟩, hasVall_iff.mpr fun x hx => ?_⟩
       obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
       exact ek_hasV hD hel he (h y hy)
   | MapType A B =>

@@ -1728,6 +1728,17 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   the lambdas, which the certificate declares without a definition, and a copy
   is defined as the lambda of the query of the same equation where it is fresh
   (`lambdaCopies` of [`Terms.lean`](Inox/Terms.lean)).
+  A set may hold function values (`SetEl` of [`Data.lean`](Inox/Data.lean)):
+  the semantics compares them where it inserts one or looks one up, and such
+  a comparison may have no result. Where it has one, the result is whether the
+  two are the same integer, by what the dispatcher of their type says
+  (`CmpV`, `cmpV_of`), so the operations of the sets that have values have
+  those of their terms (`set_contains_ok`, `subset_ok`, `set_insert_hasV`,
+  `set_filter_hasV`). The typing asks for a dispatcher of the type where an
+  operation compares elements (`HasTy.setAdd`, `HasTy.elementOf`). The term of
+  an empty set of function values has the sort of the sets of integers, and
+  is read with the type of the function value that is added to the set or
+  looked up in it, which the certificate names (`BackHints`, `reBase`).
   [`Lowered.lean`](Inox/Lowered.lean) relates an expression of the input to
   what Logos reads of its lowering, whose symbols have other names, whose
   errors are assumptions that fail and whose sums and products of two integers

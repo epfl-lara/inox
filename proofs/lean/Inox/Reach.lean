@@ -508,7 +508,7 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
     rename_i x hx
     simp only [tr, trs, reachesW] at hr
     exact ih env _ hE hx M hw hc hV N w hN hT K hK c hr
-  | setAdd _ _ ihs iha =>
+  | setAdd _ _ _ ihs iha =>
     intro env v hE he M hw hc hV N w hN hT K hK c hr
     rw [feval] at he
     ok_split he
@@ -519,7 +519,7 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
     rcases hr with hr | hr
     · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
     · exact ihs env _ hE (eval_set_ok hs') M hw hc hV N w hN hT K hK c hr
-  | elementOf _ _ iha ihs =>
+  | elementOf _ _ _ iha ihs =>
     intro env v hE he M hw hc hV N w hN hT K hK c hr
     rw [feval] at he
     ok_split he
@@ -530,7 +530,7 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
     rcases hr with hr | hr
     · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
     · exact ihs env _ hE (eval_set_ok hs') M hw hc hV N w hN hT K hK c hr
-  | subsetOf _ _ ihs ihu | setUnion _ _ ihs ihu | setInter _ _ ihs ihu | setDiff _ _ ihs ihu =>
+  | subsetOf _ _ _ ihs ihu | setUnion _ _ _ ihs ihu | setInter _ _ _ ihs ihu | setDiff _ _ _ ihs ihu =>
     intro env v hE he M hw hc hV N w hN hT K hK c hr
     rw [feval] at he
     ok_split he
@@ -1061,7 +1061,7 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     rename_i x hx
     simp only [assumesW, assumesAny, Bool.or_false] at hr
     exact ih env _ hE hx M hw hc hV N w hN hT K hK φ hr
-  | setAdd _ _ ihs iha =>
+  | setAdd _ _ _ ihs iha =>
     intro env v hE he M hw hc hV N w hN hT K hK φ hr
     rw [feval] at he
     ok_split he
@@ -1072,7 +1072,7 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     rcases hr with hr | hr
     · exact ihs env _ hE (eval_set_ok hs') M hw hc hV N w hN hT K hK φ hr
     · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
-  | elementOf _ _ iha ihs =>
+  | elementOf _ _ _ iha ihs =>
     intro env v hE he M hw hc hV N w hN hT K hK φ hr
     rw [feval] at he
     ok_split he
@@ -1083,7 +1083,7 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     rcases hr with hr | hr
     · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
     · exact ihs env _ hE (eval_set_ok hs') M hw hc hV N w hN hT K hK φ hr
-  | subsetOf _ _ ihs ihu | setUnion _ _ ihs ihu | setInter _ _ ihs ihu | setDiff _ _ ihs ihu =>
+  | subsetOf _ _ _ ihs ihu | setUnion _ _ _ ihs ihu | setInter _ _ _ ihs ihu | setDiff _ _ _ ihs ihu =>
     intro env v hE he M hw hc hV N w hN hT K hK φ hr
     rw [feval] at he
     ok_split he
