@@ -999,38 +999,55 @@ def failFnsOf (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × T
     List SmtTerm :=
   (witsOf r D S Γ).map fun w => .UConst (nm w.1.name) (w.1.toDef D).ty
 
-/-- The clause of the application `t` of a function of failures to the lambda of the equation `e`
-of `LamClos`, a variable of the query, and arguments of the sorts of integers and Booleans: `t` is
-the failure term (`failT`) of the body of the lambda at the arguments, which is true exactly where
-the body has no value. -/
-def closFailClause (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (e : Equation)
-    (t : SmtTerm) : Option SmtTerm :=
+/-- The clause of the application of a function of failures to the lambda of the equation `e` of
+`LamClos`, a variable of the query, and the arguments of the application `t` of that function to
+a function value, of the sorts of integers and Booleans: it is the failure term (`failT`) of the
+body of the lambda at the arguments, which is true exactly where the body has no value. -/
+def closFailClause (D : List Data) (S : List Sig) (call : Id → List SmtTerm → Option SmtTerm)
+    (Γ : List (Id × Ty)) (e : Equation) (t : SmtTerm) : Option SmtTerm :=
   match (sigOf e).params with
   | (c, C) :: xs =>
     if (S.any (fun sF => sF.fail && decide (smtHead t = .UConst (nm sF.name) (sF.toDef D).ty) &&
           tysBeq (sF.params.map Prod.snd) ((sigOf e).params.map Prod.snd)) &&
-        decide (spine (smtHead t) (smtArgs t) = t) && paramsB e.params (smtArgs t) &&
-        decide ((smtArgs t).head? = some (.UConst (nm c) (trT D C))) &&
+        paramsB e.params (.UConst (nm c) (trT D C) :: (smtArgs t).tail) &&
         decide (xs.length = (smtArgs t).tail.length) &&
         (xs.zip (smtArgs t).tail).all (fun q => argOk q.1.2 q.2)) = true then
-      match failT D S (xs ++ Γ) (bodyOf e) with
+      match failT D S call (xs ++ Γ) (bodyOf e) with
       | some ft =>
         if noBinder ft = true then
-          some (.eq t (substSmt (bindParams e.params (smtArgs t)) ft))
+          some (.eq (spine (smtHead t) (.UConst (nm c) (trT D C) :: (smtArgs t).tail))
+            (substSmt (bindParams e.params (.UConst (nm c) (trT D C) :: (smtArgs t).tail)) ft))
         else none
       | none => none
     else none
   | [] => none
 
+/-- The equation `φ` of an application whose first argument is `c`, with what it says of `t`, the
+same application at a first argument `u`, where `c` and `u` are the same integer. -/
+def guardedAt (t : SmtTerm) : SmtTerm → List SmtTerm
+  | .eq l r =>
+    match smtArgs l, smtArgs t with
+    | c :: cs, u :: us =>
+      if (decide (spine (smtHead t) (u :: us) = t) && decide (l = spine (smtHead t) (c :: us)) &&
+          plainHead (smtHead t) && decide (__smtx_typeof c = .Int) &&
+          decide (__smtx_typeof u = .Int)) = true then
+        [.eq l r, .imp (.eq c u) (.eq t r), .imp (.eq u c) (.eq t r)]
+      else [.eq l r]
+    | _, _ => [.eq l r]
+  | φ => [φ]
+
 /-- The clauses of the applications of the functions of failures to the lambdas of `Lc`, among
-the definitions of the steps and the applications in the facts. -/
+the definitions of the steps and the applications in the facts, and what they say of the
+applications to a function value that is one of these lambdas (`guardedAt`). -/
 def closFailClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     (Lc : List Equation) : List SmtTerm :=
   if Lc.isEmpty then []
   else (((pathsOf r).defs.map Prod.snd ++ (r.facts.map __eo_to_smt).flatMap appTerms).filter
       fun t => S.any fun sF =>
         sF.fail && decide (smtHead t = .UConst (nm sF.name) (sF.toDef D).ty)).eraseDups.flatMap
-    fun t => Lc.filterMap (closFailClause D S Γ · t)
+    fun t => (Lc.filterMap (closFailClause D S
+      (failK D S (r.equations.map fun e => (sigOf e, bodyOf e)) (r.equations.length + 1)) Γ · t)).flatMap
+        (guardedAt t)
 
 /-- The clauses about the applications of lambdas: they don't fail where their bodies can't, and
 the witnesses. -/
@@ -4351,8 +4368,9 @@ the closure of the lambda has no value, which is whether its body has none. -/
 theorem closFailClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
     {M : SmtModel} (hA : Agrees G O P D S Γ env M) (hw : model_wf M)
+    {call : Id → List SmtTerm → Option SmtTerm} (hcall : CallSpec G O P D S call)
     {e : Equation} (hL : LamClos D S Γ env e) {t φ : SmtTerm}
-    (h : closFailClause D S Γ e t = some φ) :
+    (h : closFailClause D S call Γ e t = some φ) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
   obtain ⟨c, C, xs, s0, hps, hΓc, hs0, happ, hs0n, hs0p, hs0r, hpnd, hfr, hbty, hpe, hterm,
     hvals, cv, hcv, hclo, hcveq⟩ := hL
@@ -4372,15 +4390,10 @@ theorem closFailClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   next hnb =>
   cases h
   simp only [Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at hc
-  obtain ⟨⟨⟨⟨⟨⟨sF, hsF, ⟨hfail, hhF⟩, htys⟩, hsp⟩, hparams⟩, hhd⟩, hlen⟩, hargs⟩ := hc
+  obtain ⟨⟨⟨⟨sF, hsF, ⟨hfail, hhF⟩, htys⟩, hparams⟩, hlen⟩, hargs⟩ := hc
   have hFp := tysBeq_eq _ _ htys
   obtain ⟨hσ, _⟩ := params_of_paramsB hty hw hparams
-  generalize hus : smtArgs t = us at *
-  cases us with
-  | nil => simp at hhd
-  | cons u us =>
-  simp only [List.head?_cons, Option.some.injEq, List.tail_cons] at hhd hlen hargs
-  subst hhd
+  generalize (smtArgs t).tail = us at *
   obtain ⟨ws, hws, hwsT⟩ := args_vals (D := D) hty hw hlen hargs
   have hxs : List.Forall₂ (fun u p => HasV D u p.2) ws xs :=
     List.forall₂_map_right_iff.mp (hwsT.imp fun _ _ h => simpleV_hasV h)
@@ -4395,8 +4408,9 @@ theorem closFailClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     exact .cons hclo (List.forall₂_map_right_iff.mpr hxs)
   have hcF := (hA.1 1).1 sF hsF [] (.ClosureV (lamParams xs) (bodyOf e) env :: ws) (.BoolV b)
     (by rw [hFp, ← hps]; exact hvs') (by rw [fcall_graph hg (by decide)]; exact hb)
-  have hlhs : __smtx_model_eval M t = SmtValue.Boolean b := by
-    rw [← hsp, hhF, eval_spine _ _ _ rfl]
+  have hlhs : __smtx_model_eval M (spine (smtHead t) (.UConst (nm c) (trT D C) :: us)) =
+      SmtValue.Boolean b := by
+    rw [hhF, eval_spine _ _ _ rfl]
     simp only [List.map_cons]
     rw [hcM, hmap]
     exact hcF
@@ -4426,7 +4440,7 @@ theorem closFailClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     · rw [lookup_append_none h1] at hx
       rw [lookup_bind_not vars hbs h2]
       exact hvals x T hx
-  obtain ⟨b', hb', hbf⟩ := failT_spec hO hty hS hP hbty hEb htot hwf'
+  obtain ⟨b', hb', hbf⟩ := failT_spec hO hty hS hP hcall hbty hEb htot hwf'
     (fun m => hcallsT m (hA.1 m)) hV1 hft
   rw [hb']
   have hiff : (∀ n a, fapply G O P n (.ClosureV (lamParams xs) (bodyOf e) (.Env tys vars)) ws ≠
@@ -4457,10 +4471,79 @@ theorem closFailClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   subst hbb
   cases b <;> rfl
 
+/-- Two integers that the model says equal are the same. -/
+theorem numeral_eq_true {i j : Int}
+    (h : __smtx_model_eval_eq (.Numeral i) (.Numeral j) = SmtValue.Boolean true) : i = j := by
+  simpa [__smtx_model_eval_eq, native_veq] using h
+
+/-- The clauses of `guardedAt` hold where the equation does. -/
+theorem guardedAt_sound (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {t φ : SmtTerm}
+    (h : __smtx_model_eval M φ = SmtValue.Boolean true) :
+    ∀ ψ ∈ guardedAt t φ, __smtx_model_eval M ψ = SmtValue.Boolean true := by
+  intro ψ hψ
+  unfold guardedAt at hψ
+  split at hψ
+  swap
+  · simp only [List.mem_singleton] at hψ
+    subst hψ
+    exact h
+  next l r =>
+  split at hψ
+  swap
+  · simp only [List.mem_singleton] at hψ
+    subst hψ
+    exact h
+  next c cs u us hcs hus =>
+  split at hψ
+  swap
+  · simp only [List.mem_singleton] at hψ
+    subst hψ
+    exact h
+  next hc =>
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+  obtain ⟨⟨⟨⟨hsp, hl⟩, hpl⟩, hcT⟩, huT⟩ := hc
+  obtain ⟨i, hi⟩ := int_value_canonical (by
+    have := (hty.1 M c hw (by rw [hcT]; simp)).1
+    rw [hcT] at this
+    exact this)
+  obtain ⟨j, hj⟩ := int_value_canonical (by
+    have := (hty.1 M u hw (by rw [huT]; simp)).1
+    rw [huT] at this
+    exact this)
+  have key : i = j → __smtx_model_eval M (.eq t r) = SmtValue.Boolean true := by
+    intro hij
+    have ht : __smtx_model_eval M t = __smtx_model_eval M l := by
+      rw [← hsp, hl, eval_spine _ _ _ hpl, eval_spine _ _ _ hpl]
+      simp only [List.map_cons, hi, hj, hij]
+    rw [← h, eval_eq_term, eval_eq_term, ht]
+  obtain ⟨b2, hb2⟩ := eval_eq_isBool (__smtx_model_eval M t) (__smtx_model_eval M r)
+  simp only [List.mem_cons, List.mem_nil_iff, or_false] at hψ
+  rcases hψ with rfl | rfl | rfl
+  · exact h
+  · show __smtx_model_eval_imp (__smtx_model_eval M (.eq c u)) (__smtx_model_eval M (.eq t r)) = _
+    rw [eval_eq_term M c u, hi, hj]
+    obtain ⟨b, hb⟩ := eval_eq_isBool (.Numeral i) (.Numeral j)
+    rw [hb]
+    cases b
+    · rw [eval_eq_term, hb2]
+      cases b2 <;> rfl
+    · rw [key (numeral_eq_true hb)]
+      rfl
+  · show __smtx_model_eval_imp (__smtx_model_eval M (.eq u c)) (__smtx_model_eval M (.eq t r)) = _
+    rw [eval_eq_term M u c, hi, hj]
+    obtain ⟨b, hb⟩ := eval_eq_isBool (.Numeral j) (.Numeral i)
+    rw [hb]
+    cases b
+    · rw [eval_eq_term, hb2]
+      cases b2 <;> rfl
+    · rw [key (numeral_eq_true hb).symm]
+      rfl
+
 /-- The clauses of `closFailClauses` hold. -/
 theorem closFailClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
     {M : SmtModel} (hA : Agrees G O P D S Γ env M) (hw : model_wf M) {r : TermSteps}
+    (hEq : ∀ e ∈ r.equations, EqBody G P D S e)
     {Lc : List Equation} (hL : ∀ e ∈ Lc, LamClos D S Γ env e) :
     ∀ c ∈ closFailClauses r D S Γ Lc, __smtx_model_eval M c = SmtValue.Boolean true := by
   intro c hc
@@ -4468,8 +4551,13 @@ theorem closFailClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
   split at hc
   · simp at hc
   obtain ⟨t, _, hc⟩ := List.mem_flatMap.mp hc
-  obtain ⟨e, he, hc⟩ := List.mem_filterMap.mp hc
-  exact closFailClause_sound hO hty hS hP hE hA hw (hL e he) hc
+  obtain ⟨φ, hφ, hc⟩ := List.mem_flatMap.mp hc
+  obtain ⟨e, he, hφ⟩ := List.mem_filterMap.mp hφ
+  refine guardedAt_sound hty hw ?_ c hc
+  refine closFailClause_sound hO hty hS hP hE hA hw (failK_spec hO hty hS hP ?_ _) (hL e he) hφ
+  intro p hp
+  obtain ⟨e', he', rfl⟩ := List.mem_map.mp hp
+  exact ⟨(hEq e' he').1, (hEq e' he').2.1, (hEq e' he').2.2.1⟩
 
 /-- The clauses about the applications of lambdas hold. -/
 theorem lamClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
@@ -4955,7 +5043,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       rcases List.mem_append.mp hc with hc | hc
       swap
       · subst hDr hSr hΓr
-        exact closFailClauses_sound hO hty hS hP hEnv hG.1 hsat.1 hLc c hc
+        exact closFailClauses_sound hO hty hS hP hEnv hG.1 hsat.1 hE hLc c hc
       rcases List.mem_append.mp hc with hc | hc
       swap
       · subst hDr hSr hΓr
