@@ -566,7 +566,7 @@ trait TemplateGenerator { self: Templates =>
           // capture template assumes
           val ordered = if (!loggingRules) BooleanLiteral(true) else Assume(tpe.getType match {
             case ft: FunctionType =>
-              LessThan(Application(orderFunction(ft)._1, Seq(arg)), Application(orderFunction(containerType)._1, Seq(variable)))
+              LessThan(functionSource(orderFunction(ft), Seq(arg)), functionSource(orderFunction(containerType), Seq(variable)))
             case _ => typingSource(g, tpe.getType, arg, false, false)
           }, BooleanLiteral(true))
           // @nv: note that we only store the non-dependent type here as we don't need

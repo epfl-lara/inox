@@ -68,6 +68,10 @@ trait Templates
 
   def mkFunction(name: String, from: Seq[Type], to: Type): Function
   def mkFunApp(f: Function, args: Seq[Encoded]): Encoded
+  /** The application of `f` to `args` in a source (see [[Source]]), which only solvers that log
+    * the rules have. */
+  def functionSource(f: Function, args: Seq[Expr]): Expr =
+    throw new UnsupportedOperationException("The sources of templates are only kept when the rules are logged")
 
   def extractNot(e: Encoded): Option[Encoded]
   def decodePartial(e: Encoded, tpe: Type): Option[Expr]
