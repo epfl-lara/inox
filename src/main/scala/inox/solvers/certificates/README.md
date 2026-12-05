@@ -15,7 +15,7 @@ certificate of that query on standard output:
     ...)
     (rules
     (<kind> (args (<name> <term> ...) ...) <the indices of the asserts of its clauses>)
-    (<kind> (args ...) (instance <template index> ((<template symbol> <value>) ...)) <the indices>)
+    (<kind> (args ...) (instance <template index> ((<template symbol> <value>) ...) (made <value> ...)) <the indices>)
     ...)
     (assumptions (query <the indices of their asserts>) (complete <the indices of their asserts>))
     (unconstrained <the symbols of the script that the unrolling left open> ...)
@@ -280,10 +280,16 @@ literal and the value of a `Define`, the blocker and the target of an
 `Enables`, and so on. A rule such as `Unfold`, whose clauses are an instance of
 a template (the clauses of a function's body, of a lambda's body, or of the
 query), names the template and the values of its symbols: its start blocker and
-arguments, then the symbols that replace its other symbols. These are fresh,
-except for the representative that equal lambdas share. The rules that the
-instance applies in turn, such as for the calls that it makes, are logged on
-their own. The log follows the solver's scopes.
+arguments, then the symbols that replace its other symbols, and which of these
+values the instantiation makes (`made`). These are fresh where the instance is:
+the symbols that replace the template's local symbols, and the value of a
+lambda or of the instances of a quantifier that the instance instantiates
+first. A lambda or a quantifier whose structure is that of one instantiated
+before has that one's value, which the instance doesn't make. The rules that
+the instance applies in turn, such as for the calls that it makes, are logged on
+their own. The log follows the solver's scopes and the order in which the
+solver applies the rules: the first `Enables` rule of a target is the one that
+introduces it, and a later one adds a path that reaches it afterwards.
 
 cvc5 then runs with `:produce-proofs`, and the unrolling solver checks it under
 a proof configuration in each check whose unsat answer can be its own. Under it,

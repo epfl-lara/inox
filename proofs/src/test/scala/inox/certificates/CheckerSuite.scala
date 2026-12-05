@@ -247,11 +247,11 @@ class CheckerSuite extends AnyFunSuite {
       }
       def renameValues(rule: SExpr): SExpr = rule match {
         case SList(kind :: args :: rest) => SList(kind :: rename(args) :: rest.map {
-          case SList(List(i @ Atom("instance"), n, SList(values))) => SList(List(i, n, SList(values.map {
+          case SList((i @ Atom("instance")) :: n :: SList(values) :: made) => SList(i :: n :: SList(values.map {
             case SList(List(symbol, value)) => SList(List(symbol, rename(value)))
             case other => other
           } ++ (if (templates(n) && !values.exists { case SList(List(Atom(`from`), _)) => true; case _ => false })
-            List(SList(List(Atom(from), Atom(to)))) else Nil))))
+            List(SList(List(Atom(from), Atom(to)))) else Nil)) :: made.map(rename))
           case other => other
         })
         case other => other

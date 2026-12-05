@@ -446,7 +446,9 @@ object Checker {
         case SList(Atom(kind) :: SList(Atom("args") :: args) :: rest) =>
           val arguments = new Arguments(kind, args)
           val (instance, indices) = rest match {
-            case SList(List(Atom("instance"), template, SList(values))) :: indices => (Some((template, values)), indices)
+            case SList(List(Atom("instance"), template, SList(values))) :: indices => (Some((template, values, None)), indices)
+            case SList(List(Atom("instance"), template, SList(values), SList(Atom("made") :: made))) :: indices =>
+              (Some((template, values, Some(made))), indices)
             case indices => (None, indices)
           }
           val is = indices.map(index(_, clauses.size, "the script"))
@@ -454,7 +456,7 @@ object Checker {
           is.foreach(named(_) = true)
 
           (kind, instance) match {
-            case ("Unfold" | "Instance", Some((template, values))) =>
+            case ("Unfold" | "Instance", Some((template, values, made))) =>
               if (kind == "Unfold") arguments.only("blocker", "failure")
               else {
                 arguments.only("expression", "axiom", "counterexample")
@@ -470,6 +472,9 @@ object Checker {
               // the template's other symbols are replaced by symbols of the instance
               for ((symbol, value) <- pairs.drop(params.size) if !symbol.isInstanceOf[Atom] || !value.isInstanceOf[Atom])
                 fail(s"$symbol is replaced by $value, and they are not both symbols")
+              // the values that the instance makes are values of its template's symbols
+              for (m <- made.toSeq.flatten if !pairs.exists(_._2 == m))
+                fail(s"$m is made by an instance, and it is not the value of one of its template's symbols")
               val subst: Map[SExpr, SExpr] = pairs.toMap
               val instantiated = body.map(substitute(_, subst)).toSet
               val normalized = instantiated.map(normal)

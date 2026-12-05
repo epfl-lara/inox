@@ -876,15 +876,18 @@ trait QuantificationTemplates { self: Templates =>
     }
   }
 
-  def instantiateQuantification(template: QuantificationTemplate): (Map[Encoded, Encoded], Clauses) = {
+  /** The values of the symbols of `template`, the clauses of its instantiation, and whether the
+    * values are fresh: a quantifier whose structure is that of a quantifier instantiated before has
+    * the values of that quantifier. */
+  def instantiateQuantification(template: QuantificationTemplate): (Map[Encoded, Encoded], Clauses, Boolean) = {
     templates.get(template.structure).orElse {
       templates.collectFirst { case (s, t) if s `subsumes` template.structure => t }
     }.map { case (tmpl, inst) =>
       template.polarity match {
         case Positive(subst) =>
-          (OrderedMap.empty[Encoded, Encoded], Rule.Holds(template.contents.pathVar._2, inst).clauses)
+          (OrderedMap.empty[Encoded, Encoded], Rule.Holds(template.contents.pathVar._2, inst).clauses, false)
         case Negative(insts) =>
-          (OrderedMap(insts._2 -> inst), Seq.empty[Encoded])
+          (OrderedMap(insts._2 -> inst), Seq.empty[Encoded], false)
       }
     }.getOrElse {
       reporter.debug("instantiating quantification " + template.body.asString)
@@ -917,7 +920,10 @@ trait QuantificationTemplates { self: Templates =>
           val freshQuants = newTemplate.quantifiers.map(p => encodeSymbol(p._1))
           val substMap = ((newTemplate.quantifiers.map(_._2) :+ insts._2) zip (freshQuants :+ instT).map(Left(_))).toOrderedMap
           // this will call `instantiateMatcher` on all matchers in `newTemplate.matchers`
-          clauses ++= Rule.Instance(newTemplate.contents.instantiation(newTemplate.contents.pathVar._2, substMap), InstanceOf.Counterexample).clauses
+          // the instance defines the literal of the quantifier's instances, while the counterexample
+          // is what the quantifier being false gives, which no clause of the instance defines
+          clauses ++= Rule.Instance(newTemplate.contents.instantiation(newTemplate.contents.pathVar._2, substMap,
+            Seq(insts._2)), InstanceOf.Counterexample).clauses
 
           (instT, OrderedMap(insts._2 -> instT))
       })
@@ -941,7 +947,7 @@ trait QuantificationTemplates { self: Templates =>
       }
 
       state.update(s => s.copy(templates = s.templates.updated(newTemplate.structure, (newTemplate, inst))))
-      (mapping, clauses.toSeq)
+      (mapping, clauses.toSeq, true)
     }
   }
 

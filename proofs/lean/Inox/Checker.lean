@@ -222,6 +222,9 @@ structure Checked where
   /-- the symbols that the unrolling left open, which no rule defines, when the certificate lists
   them (`(unconstrained …)`) -/
   unconstrained : Option (List Sexp) := none
+  /-- for each rule, in the order of `applied`, the values that its instance makes, which are fresh
+  where it is (`(made …)`), when the instance of each rule lists them -/
+  made : Option (List (List Sexp)) := none
 
 /-- The name, the premises and the conclusion of a trusted step of a CPC proof
 `(step @p :rule trust :premises (...) :args (F))`, which concludes `F`. -/
@@ -284,6 +287,9 @@ structure Rules where
   applied : Array (String × List Sexp) := #[]
   /-- the definitions of the local symbols of each rule's instance, as `applied` -/
   defined : Array (List (Sexp × Sexp)) := #[]
+  /-- the values that each rule's instance makes, as `applied`, where it lists them: none for an
+  instance that doesn't, and the empty list for a rule that is no instance -/
+  made : Array (Option (List Sexp)) := #[]
   /-- the meanings of the local symbols of the templates, by template -/
   meanings : Std.HashMap Nat (List (String × Sexp)) := {}
   /-- the source expressions of the instances of `expression` kind, instantiated -/
@@ -359,9 +365,11 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
   match line with
   | .expr (.atom kind :: .expr (.atom "args" :: args) :: rest) =>
     let arguments ← Arguments.make kind args
-    let (instance?, indices) := match rest with
-      | .expr [.atom "instance", template, .expr values] :: indices => (some (template, values), indices)
-      | indices => (none, indices)
+    let (instance?, made?, indices) := match rest with
+      | .expr [.atom "instance", template, .expr values] :: indices => (some (template, values), none, indices)
+      | .expr [.atom "instance", template, .expr values, .expr (.atom "made" :: made)] :: indices =>
+        (some (template, values), some made, indices)
+      | indices => (none, none, indices)
     let is ← indices.mapM (index · clauses.size "the script")
     if is.isEmpty then fail s!"a {kind} rule names no assert"
     let state := { state with named := is.foldl (fun named i => named.set! i true) state.named }
@@ -386,6 +394,10 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
       match (pairs.drop params.length).find? fun pair => !isAtom pair.1 || !isAtom pair.2 with
       | some (symbol, value) => fail s!"{text symbol} is replaced by {text value}, and they are not both symbols"
       | none => pure ()
+      -- the values that the instance makes are values of its template's symbols
+      if let some made := made? then
+        if let some m := made.find? fun m => !pairs.any (·.2 == m) then
+          fail s!"{text m} is made by an instance, and it is not the value of one of its template's symbols"
       -- a parameter is a symbol, or a term that the template has as it is
       let values : Std.HashMap String Sexp := Std.HashMap.ofList (pairs.filterMap fun pair => match pair.1 with
         | .atom symbol => some (symbol, pair.2)
@@ -429,14 +441,14 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
         | none => state.expressions
       pure { state with instances := state.instances + 1, applied := applied, expressions,
                         counterexamples, tags := state.tags.push (templateTags[ti]?.getD []),
-                        defined := state.defined.push defs,
+                        defined := state.defined.push defs, made := state.made.push made?,
                         meanings := state.meanings.insert ti ms }
     | none =>
       if isInstance then fail s!"a {kind} rule has no instance"
       let built := (← ruleClauses kind arguments).map testers
       let expected := built.map text
       let state := { state with applied := state.applied.push (kind, built),
-                                defined := state.defined.push [],
+                                defined := state.defined.push [], made := state.made.push (some []),
                                 tags := state.tags.push (built.map fun _ => none) }
       for i in is do
         if !expected.contains (text (testers clauses[i]!)) then
@@ -632,13 +644,18 @@ def check (certificate : Sexp) : Check Checked := do
         | .expr [.atom "=>", _, target] => some (text target)
         | _ => none
       else [])
+    -- where the instances list the values that they make, a definition is that of one of them
+    let made : Option (List (List Sexp)) := state.made.toList.mapM id
     let mut seen : Std.HashSet String := {}
     let mut defined : Array (List (Sexp × Sexp)) := #[]
-    for defs in state.defined do
+    for (defs, i) in state.defined.toList.zipIdx do
       let mut kept : Array (Sexp × Sexp) := #[]
       for (v, m) in defs do
         let name := text v
-        if !seen.contains name && !state.introduced.contains name && !enabled.contains name then
+        let isMade := match made with
+          | some ms => (ms.getD i []).any (text · == name)
+          | none => true
+        if isMade && !seen.contains name && !state.introduced.contains name && !enabled.contains name then
           seen := seen.insert name
           kept := kept.push (v, m)
       defined := defined.push kept.toList
@@ -653,7 +670,7 @@ def check (certificate : Sexp) : Check Checked := do
       templateScript := templateScript, sources := sources.toList,
       lambdaSources := lambdaSources.toList, defined := defined.toList,
       expressions := state.expressions.toList, counterexamples := state.counterexamples.toList,
-      tags := state.tags.toList, unconstrained }
+      tags := state.tags.toList, unconstrained, made }
   | .expr (.atom "inox-certificate" :: .atom v :: _) =>
     if v != version then fail s!"the certificate has version {v}, and the checker checks version {version}"
     else fail "this is not a certificate"

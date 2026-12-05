@@ -67,7 +67,8 @@ trait RuleChecker { self: Templates =>
     * the clauses that the generator gave for `template`, the instantiated template contents with
     * the values of their symbols. */
   protected def logged(kind: String, arguments: Seq[(String, Seq[Encoded])],
-                       template: Option[(TemplateContents, Map[Encoded, Encoded])], clauses: Clauses): Unit = ()
+                       template: Option[(TemplateContents, Map[Encoded, Encoded])], clauses: Clauses,
+                       made: Seq[Encoded] = Seq.empty): Unit = ()
 
   private def tracking: Boolean = checkingRules || loggingRules
 
@@ -107,16 +108,18 @@ trait RuleChecker { self: Templates =>
   }
 
   /** The clauses that the generator gave for `contents`, substituted with `subst`, which give the
-    * values of their start blocker and arguments and the fresh symbols that replace their other
-    * symbols, and which the innermost rule application instantiates. */
-  private[unrolling] def generated(contents: TemplateContents, subst: Map[Encoded, Encoded], clauses: Clauses): Clauses = {
+    * values of their start blocker and arguments and the symbols that replace their other symbols,
+    * of which the instantiation makes `made`, and which the innermost rule application
+    * instantiates. */
+  private[unrolling] def generated(contents: TemplateContents, subst: Map[Encoded, Encoded], made: Seq[Encoded],
+                                   clauses: Clauses): Clauses = {
     if (tracking) instantiations match {
       case (rule, gen) :: _ =>
         gen ++= clauses
         if (loggingRules && clauses.nonEmpty) {
           if (checkingRules && contents.source.isEmpty)
             fail("A template has no source: " + clauses.map(asString).mkString(", "))
-          logged(rule.productPrefix, rule.arguments, Some(contents -> subst), clauses)
+          logged(rule.productPrefix, rule.arguments, Some(contents -> subst), clauses, made)
         }
       case Nil =>
         if (checkingRules) fail("A template is instantiated outside of a rule: " + clauses.map(asString).mkString(", "))

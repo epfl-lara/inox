@@ -546,9 +546,10 @@ trait Templates
     def instantiation(aVar: Encoded, args: Seq[Arg]): Instantiation =
       instantiation(aVar, (this.args zip args).toOrderedMap + (pathVar._2 -> Left(aVar)))
 
-    /** Instantiates the contents under `aVar`, where `baseSubst` gives the values of their symbols. */
-    def instantiation(aVar: Encoded, baseSubst: Map[Encoded, Arg]): Instantiation =
-      new Instantiation(this, aVar, baseSubst)
+    /** Instantiates the contents under `aVar`, where `baseSubst` gives the values of their symbols,
+      * of which those of `fresh` are fresh symbols that the instance makes. */
+    def instantiation(aVar: Encoded, baseSubst: Map[Encoded, Arg], fresh: Seq[Encoded] = Seq.empty): Instantiation =
+      new Instantiation(this, aVar, baseSubst, fresh)
 
     def merge(
       condVars   : Map[Variable, Encoded],
@@ -989,11 +990,14 @@ trait Templates
   final class Instantiation private[unrolling] (
     contents: TemplateContents,
     aVar: Encoded,
-    baseSubst: Map[Encoded, Arg]
+    baseSubst: Map[Encoded, Arg],
+    fresh: Seq[Encoded] = Seq.empty
   ) {
     private val matcherSubst = baseSubst.collect { case (c, Right(m)) => c -> m }
     private var subst: Map[Encoded, Arg] = baseSubst
     private val buffer = new scala.collection.mutable.ListBuffer[Encoded]
+    // the symbols of the contents whose values the instantiation makes, in the order it makes them
+    private val made = new scala.collection.mutable.ListBuffer[Encoded] ++= fresh
 
     private def substitution: Map[Encoded, Encoded] = subst.view.mapValues(_.encoded).toOrderedMap
 
@@ -1001,6 +1005,7 @@ trait Templates
       val freshSubst = contents.exprVars.map { case (v, vT) => vT -> encodeSymbol(v) } ++
                        freshConds(aVar, contents.condVars, contents.condTree)
       subst = freshSubst.view.mapValues(Left(_)).toOrderedMap ++ baseSubst
+      made ++= freshSubst.keys.filterNot(baseSubst.contains)
     }
 
     // We instantiate types before quantifications in order to register functions
@@ -1028,8 +1033,9 @@ trait Templates
 
         if (!seen(lambda)) {
           val substLambda = lambda.substitute(mkSubstituter(substitution), matcherSubst)
-          val (idT, cls) = instantiateLambda(substLambda)
+          val (idT, cls, fresh) = instantiateLambda(substLambda)
           subst += lambda.ids._2 -> Left(idT)
+          if (fresh) made += lambda.ids._2
           buffer ++= cls
           seen += lambda
         }
@@ -1044,8 +1050,9 @@ trait Templates
       val (others, positives) = contents.quantifications.partition(_.polarity.isNegative)
       for (q <- others ++ positives) {
         val substQuant = q.substitute(mkSubstituter(substitution), matcherSubst)
-        val (map, cls) = instantiateQuantification(substQuant)
+        val (map, cls, fresh) = instantiateQuantification(substQuant)
         subst ++= map.view.mapValues(Left(_)).toOrderedMap
+        if (fresh) made ++= map.keys
         buffer ++= cls
       }
     }
@@ -1068,6 +1075,12 @@ trait Templates
 
     /** The values of the symbols of the contents. */
     val substMap: Map[Encoded, Arg] = subst
+
+    /** The values that the instantiation makes, which are fresh: those of the symbols of the
+      * contents other than its parameters, except a lambda or a quantifier whose structure is that
+      * of one instantiated before, which has the value of that one, and those of `fresh`, such as
+      * the literal of the instances of a quantifier that its counterexample defines. */
+    val madeValues: Seq[Encoded] = made.toSeq.map(substituter)
 
     lazy val substituter: Encoded => Encoded = mkSubstituter(substitution)
     lazy val msubst: Map[Encoded, Matcher] = substMap.collect { case (c, Right(m)) => c -> m }
@@ -1097,7 +1110,7 @@ trait Templates
 
       val allClauses = new scala.collection.mutable.ListBuffer[Encoded]
       if (failure.isEmpty) allClauses ++= literals.flatMap(f => Rule.Unreachable(substituter(f)).clauses)
-      allClauses ++= generated(contents, substMap.view.mapValues(_.encoded).toOrderedMap, contents.clauses.map(substituter))
+      allClauses ++= generated(contents, substMap.view.mapValues(_.encoded).toOrderedMap, madeValues, contents.clauses.map(substituter))
 
       // Applies `f` to the items that `select` picks, under their substituted blockers
       def each[I](select: PartialFunction[Item, I])(f: (Encoded, I) => Unit): Unit =

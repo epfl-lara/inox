@@ -239,10 +239,19 @@ introduces, the targets of `Enables` rules, and the duplicates. Logos reads
 them with the other clauses; nothing relies on how they were found.
 
 Each definition is one more fresh-symbol step (`addDefinitions`), ordered with
-the others so that each follows the steps that its term mentions; the
-definitions that can't (those in a cycle with an `Enables` step, where the
-start of an instance is enabled by a blocker whose definition mentions a symbol
-of that instance) are left out, and their clauses stay facts. The check decides
+the others so that each follows the steps that its term mentions. Where the
+certificate lists the values that each instance makes (`(made …)`), these are
+the definitions: those of the values that the instance makes, but those that
+the base clauses mention, such as a lambda of the query, and those of a symbol
+that has two; the clauses of a counterexample's instance only define the values
+that it makes, and the others are facts. An `Enables` step then
+introduces its target with the blocker of the first `Enables` rule of the
+target, in the order in which the solver applied the rules, and the clauses of
+the later ones, which add paths that reach the target afterwards, are facts.
+For an older certificate, the definitions that can't follow the others (those
+in a cycle with an `Enables` step, where the start of an instance is enabled by
+a blocker whose definition mentions a symbol of that instance) are left out,
+and their clauses stay facts. The check decides
 that the steps are fresh, as for the others: together, they extend a `Good`
 model to all the symbols of the instances, by the values of their meanings.
 
