@@ -28,7 +28,7 @@ def fcall (G : Id → Option (List Value → Result Value)) (O : Oracle) (P : Pr
     | (Option.some g) => (g vs)
     | Option.none =>
     (match P with
-    | (Program.Program fs _ _ _ _) =>
+    | (Program.Program fs _ _ _ _ _) =>
       (match (lookup_fun fs f) with
       | Result.Ok fd =>
         (match fd with
@@ -91,7 +91,7 @@ def feval (G : Id → Option (List Value → Result Value)) (O : Oracle) (P : Pr
         Result.OutOfFuel
       else
         (match P with
-        | (Program.Program _ _ _ is _) =>
+        | (Program.Program _ _ _ is _ _) =>
           (match (lookup_interpretation is f (O.resolve_all (env_types env) tps)) with
           | Result.Ok i =>
             (match i with
@@ -170,7 +170,7 @@ def feval (G : Id → Option (List Value → Result Value)) (O : Oracle) (P : Pr
       (match v with
       | (Value.ADTV c _ vs) =>
         (match P with
-        | (Program.Program _ cs _ _ _) =>
+        | (Program.Program _ cs _ _ _ _) =>
           (match (lookup_ctor cs c) with
           | Result.Ok k =>
             (match k with
@@ -1125,7 +1125,7 @@ termination_by (fuel.toNat, sizeOf e, 1)
 
 def fconstruct (G : Id → Option (List Value → Result Value)) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (c : Id) (tps : List Ty) (vs : List Value) : Result Value :=
   (match P with
-  | (Program.Program _ cs ss _ _) =>
+  | (Program.Program _ cs ss _ _ _) =>
     (match (lookup_ctor cs c) with
     | Result.Ok k =>
       (match k with

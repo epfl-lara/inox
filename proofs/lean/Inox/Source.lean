@@ -1819,7 +1819,7 @@ def dataOf (r : TermSteps) : List Data :=
 type parameters and no invariants. -/
 def programOf (D : List Data) (eqs : List Equation) : Program :=
   .Program (eqs.map funOf) (D.flatMap ctorsOfData) (D.map fun d => .Sort d.name [] none none) []
-    .NoFunctionEquality
+    .NoFunctionEquality .PartialFunctions
 
 theorem progData_programOf (D : List Data) (eqs : List Equation) :
     ProgData D (programOf D eqs) := by
@@ -1842,13 +1842,13 @@ def FreeBodies (G : Graph) (D : List Data) (S U : List Sig) (bodies : List Expr)
 the datatypes `D`. -/
 def programWith (D : List Data) (eqs : List Equation) (extra : List FunDef) : Program :=
   .Program (eqs.map funOf ++ extra) (D.flatMap ctorsOfData)
-    (D.map fun d => .Sort d.name [] none none) [] .NoFunctionEquality
+    (D.map fun d => .Sort d.name [] none none) [] .NoFunctionEquality .PartialFunctions
 
 /-- `programWith` where the fields of the constructors have the refinements `R`. -/
 def programWithR (D : List Data) (R : List Refinement) (eqs : List Equation)
     (extra : List FunDef) : Program :=
   .Program (eqs.map funOf ++ extra) (D.flatMap (ctorsOfDataR R))
-    (D.map fun d => .Sort d.name [] none none) [] .NoFunctionEquality
+    (D.map fun d => .Sort d.name [] none none) [] .NoFunctionEquality .PartialFunctions
 
 theorem programWithR_nil (D : List Data) (eqs : List Equation) (extra : List FunDef) :
     programWithR D [] eqs extra = programWith D eqs extra := by

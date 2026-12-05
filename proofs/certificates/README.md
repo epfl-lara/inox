@@ -101,7 +101,13 @@ rule of `unrolling.RuleKernel` builds. Two things are left to the reader:
   no source of the corpus uses.
 
   The `simplifications` section relates the sources to the input query and
-  its functions. Before generating templates, the solver simplifies each
+  its functions. It starts with how the program compares functions and
+  whether its function types are partial or total (`(function-types total)`
+  under `--assume-checked`), which say what semantics the certificate is
+  about: the checker says of a certificate of total function types that it
+  is (`, of total function types`), and checks its rules, sources and
+  steps as it checks the others. Under `--assume-checked`, the solver also takes the query to
+  apply functions only inside their domains, which no checker checks. Before generating templates, the solver simplifies each
   formula (inlining, path simplification, let and quantifier simplification).
   For each function whose source body differs from its original definition,
   and for each source expression that differs from the formula it was made

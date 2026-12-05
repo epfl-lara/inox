@@ -200,14 +200,14 @@ theorem closures_equal_ok (hO : O.Sound) {ps : List Param} {b : Expr} {env : Env
 
 /-- The program compares functions by their values. -/
 def IsExt : Program → Prop
-  | .Program _ _ _ _ eq => eq = .ExtensionalEquality
+  | .Program _ _ _ _ eq _ => eq = .ExtensionalEquality
 
 theorem value_eq_closure (hO : O.Sound) (hE : IsExt P) (ps : List Param) (b : Expr) (env : Env)
     (g : Value) :
     O.value_eq P (.ClosureV ps b env) g = O.closures_equal P (.ClosureV ps b env) g := by
   rw [hO.value_eq]
   cases P with
-  | Program fs cs ss is eq =>
+  | Program fs cs ss is eq _ =>
     simp only [IsExt] at hE
     subst hE
     rfl
@@ -343,7 +343,7 @@ theorem typed_fun (hO : O.Sound) {f : Value} {As : List Ty} {B : Ty} (hAs : ∀ 
   rw [hO.has_type] at h
   cases f <;> simp at h
   case ClosureV ps b env =>
-    refine ⟨by simp only [ptypes]; rw [h.1, erase_all_base hAs], fun vs hvs a ⟨n, hn⟩ => ?_⟩
+    refine ⟨by simp only [ptypes]; rw [h.1.1, erase_all_base hAs], fun vs hvs a ⟨n, hn⟩ => ?_⟩
     exact (has_type_base hO hB noEnv noEnv a).2 (apply_has_type hO h0 hvs hn)
 
 /-- Function values with values of `BaseV` have the same values either way. -/
@@ -473,7 +473,7 @@ theorem appSig_ext (hO : O.Sound) (hR : O.Respects) (hE : IsExt P) {s : Sig} {As
     {B : Ty} (happ : s.app = true) (hps : s.params.map Prod.snd = .FunctionType As B :: As)
     (hret : s.ret = B) (hAs : ArgTys As) (hAb : ∀ T ∈ As, BaseTy T) (hB : ArgTy B)
     (hBb : BaseTy B)
-    (hno : match P with | .Program fs _ _ _ _ => ∀ fd, lookup_fun fs s.name ≠ .Ok fd) :
+    (hno : match P with | .Program fs _ _ _ _ _ => ∀ fd, lookup_fun fs s.name ≠ .Ok fd) :
     letI := oracleTyping O P; letI := extCodes O P; AppSig noGraph O P D s := by
   letI := oracleTyping O P
   letI := extCodes O P

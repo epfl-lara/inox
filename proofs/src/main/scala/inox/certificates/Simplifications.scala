@@ -841,6 +841,20 @@ object Simplifications {
       catch { case _: Failure | _: StackOverflowError => false }
   }
 
+  /** Whether the values of function types are `partial` or `total` (the `function-types` of the
+    * program in `proofs/semantics.md`), which the entry `(function-types <partial or total>)` of
+    * `simplifications`, the section of a certificate, says after how the program compares
+    * functions. A certificate without it is of partial functions. The steps don't depend on it:
+    * where they preserve the values of partial functions, they preserve those of total ones. */
+  def functionTypes(simplifications: List[SExpr]): String = simplifications match {
+    case _ :: SList(List(Atom("function-types"), Atom(t @ ("partial" | "total")))) :: _ => t
+    case _ :: SList(Atom("function-types") :: rest) :: _ =>
+      fail(s"${SList(Atom("function-types") :: rest)} says neither that functions are partial nor that they are total")
+    case _ if simplifications.exists { case SList(Atom("function-types") :: _) => true; case _ => false } =>
+      fail("the function types are not given right after how the program compares functions")
+    case _ => "partial"
+  }
+
   // Steps
 
   /** Checks the steps of `simplifications`, the section of a certificate, where the program is the
@@ -853,9 +867,13 @@ object Simplifications {
     // steps there must preserve the values exactly. The steps are not checked under intensional
     // equality, which the semantics doesn't have.
     val (mode, simplifications) = simplifications0 match {
-      case SList(List(Atom("function-equality"), Atom(mode))) :: rest => (mode, rest)
+      case SList(List(Atom("function-equality"), Atom(mode))) :: rest => (mode, rest.filter {
+        case SList(Atom("function-types") :: _) => false
+        case _ => true
+      })
       case _ => fail("the simplifications don't say how the program compares functions")
     }
+    functionTypes(simplifications0)
     val (refining, extensional) = (mode == "none", mode == "extensional")
     val unexplained = List.newBuilder[String]
     // Replays the steps of the simplification of `what`, and reports those that are not checked:

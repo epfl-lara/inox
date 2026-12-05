@@ -193,7 +193,11 @@ object Semantics {
   final case class NoFunctionEquality() extends FunctionEquality
   final case class ExtensionalEquality() extends FunctionEquality
 
-  final case class Program(functions: List[FunDef], constructors: List[Constructor], sorts: List[Sort], interpretations: List[Interpretation], equality: FunctionEquality)
+  sealed abstract class FunctionTypes
+  final case class PartialFunctions() extends FunctionTypes
+  final case class TotalFunctions() extends FunctionTypes
+
+  final case class Program(functions: List[FunDef], constructors: List[Constructor], sorts: List[Sort], interpretations: List[Interpretation], equality: FunctionEquality, function_types: FunctionTypes)
 
   final case class Binding(id: Id, value: Value)
 
@@ -372,7 +376,7 @@ object Semantics {
         OutOfFuel()
       } else {
         ((v_P) match {
-          case Program(fs, _, _, _, _) => lookup_fun(fs, f) match {
+          case Program(fs, _, _, _, _, _) => lookup_fun(fs, f) match {
               case Ok(fd) => ((fd) match {
                 case FunDef(_, tparams, params, body) => bind_all(params, vs) match {
                     case Ok(bs) => eval(v_P, (fuel - BigInt(1)), Env(bind_types(tparams, tps, tenv), bs), body)
@@ -425,7 +429,7 @@ object Semantics {
             OutOfFuel()
           } else {
             ((v_P) match {
-              case Program(_, _, _, is, _) => lookup_interpretation(is, f, resolve_all(env_types(env), tps)) match {
+              case Program(_, _, _, is, _, _) => lookup_interpretation(is, f, resolve_all(env_types(env), tps)) match {
                   case Ok(i) => ((i) match {
                     case Interpretation(_, _, params, body) => bind_all(params, vs) match {
                         case Ok(bs) => eval(v_P, (fuel - BigInt(1)), Env(Nil(), bs), body)
@@ -504,7 +508,7 @@ object Semantics {
         eval(v_P, fuel, env, adt) match {
           case Ok(v) => ((v) match {
             case ADTV(c, _, vs) => ((v_P) match {
-                case Program(_, cs, _, _, _) => lookup_ctor(cs, c) match {
+                case Program(_, cs, _, _, _, _) => lookup_ctor(cs, c) match {
                     case Ok(k) => ((k) match {
                       case Constructor(_, _, fields) => select_field(fields, vs, sel)
                     })
@@ -1434,7 +1438,7 @@ object Semantics {
 
     def construct(v_P: Program, fuel: BigInt, env: Env, c: Id, tps: List[Type], vs: List[Value]): Result[Value] =
       ((v_P) match {
-        case Program(_, cs, ss, _, _) => lookup_ctor(cs, c) match {
+        case Program(_, cs, ss, _, _, _) => lookup_ctor(cs, c) match {
             case Ok(k) => ((k) match {
               case Constructor(_, s, _) => lookup_sort(ss, s) match {
                   case Ok(srt) => ((srt) match {
@@ -1483,7 +1487,7 @@ object Semantics {
         })
       case ClosureV(_, _, _) =>
         ((v_P) match {
-          case Program(_, _, _, _, eq) => ((eq) match {
+          case Program(_, _, _, _, eq, _) => ((eq) match {
               case NoFunctionEquality() => Stuck()
               case ExtensionalEquality() => closures_equal(v_P, a, b)
             })
@@ -1551,7 +1555,7 @@ object Semantics {
 
     def sort_equality(v_P: Program, c: Id): Option[Id] =
       ((v_P) match {
-        case Program(_, cs, ss, _, _) => ((lookup_ctor(cs, c)) match {
+        case Program(_, cs, ss, _, _, _) => ((lookup_ctor(cs, c)) match {
             case Ok(Constructor(_, s, _)) => ((lookup_sort(ss, s)) match {
                 case Ok(Sort(_, _, _, eq)) => eq
                 case _ => None()
@@ -3202,13 +3206,13 @@ object Semantics {
         })
       case FunctionType(from, to) =>
         ((v) match {
-          case ClosureV(params, _, _) => ((erase_all(param_types(params)) == erase_all(from)) && function_has_type(v_P, env, v, from, to))
+          case ClosureV(params, _, _) => (((erase_all(param_types(params)) == erase_all(from)) && function_has_type(v_P, env, v, from, to)) && function_terminates(v_P, env, v, from))
           case _ => false
         })
       case ADTType(s, args) =>
         ((v) match {
           case ADTV(c, tps, vs) => ((v_P) match {
-              case Program(_, cs, ss, _, _) => ((lookup_ctor(cs, c)) match {
+              case Program(_, cs, ss, _, _, _) => ((lookup_ctor(cs, c)) match {
                   case Ok(Constructor(_, s2, fields)) => ((lookup_sort(ss, s)) match {
                       case Ok(Sort(_, tparams, inv, _)) => (((s == s2) && (tps == erase_all(resolve_all(env_types(env), args)))) && (params_have_types(v_P, Env(bind_types(tparams, args, env_types(env)), Nil()), vs, fields) && ((inv) match {
                           case None() => true
@@ -3230,7 +3234,7 @@ object Semantics {
         })
       case PiType(ps, to) =>
         ((v) match {
-          case ClosureV(params, _, _) => ((erase_all(param_types(params)) == erase_params(ps)) && pi_has_type(v_P, env, v, ps, to))
+          case ClosureV(params, _, _) => (((erase_all(param_types(params)) == erase_params(ps)) && pi_has_type(v_P, env, v, ps, to)) && pi_terminates(v_P, env, v, ps))
           case _ => false
         })
       case SigmaType(ps, to) =>
@@ -3251,6 +3255,12 @@ object Semantics {
 
     /** `pi-has-type` in the semantics, which quantifies over values: an oracle gives it. */
     def pi_has_type(v_P: Program, env: Env, f: Value, ps: List[Param], to: Type): Boolean
+
+    /** `function-terminates` in the semantics, which quantifies over values: an oracle gives it. */
+    def function_terminates(v_P: Program, env: Env, f: Value, from: List[Type]): Boolean
+
+    /** `pi-terminates` in the semantics, which quantifies over values: an oracle gives it. */
+    def pi_terminates(v_P: Program, env: Env, f: Value, ps: List[Param]): Boolean
 
     def sigma_has_type(v_P: Program, env: Env, vs: List[Value], ps: List[Param], to: Type): Boolean =
       ((ps) match {

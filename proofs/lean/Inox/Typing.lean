@@ -146,7 +146,7 @@ def SortsWF (D : Sorts) (ok : Ty → Prop) : Prop :=
 
 /-- The program defines the sorts as `D` does, without invariants nor equalities. -/
 def SortsIn (D : Sorts) : Program → Prop
-  | .Program _ cs ss _ _ => ∀ s tps ctors, D s = some (tps, ctors) →
+  | .Program _ cs ss _ _ _ => ∀ s tps ctors, D s = some (tps, ctors) →
       lookup_sort ss s = .Ok (.Sort s tps none none) ∧
       (∀ c ps, (c, ps) ∈ ctors → lookup_ctor cs c = .Ok (.Constructor c s ps)) ∧
       (∀ c c' ps, lookup_ctor cs c = .Ok (.Constructor c' s ps) → (c, ps) ∈ ctors)
@@ -263,7 +263,7 @@ theorem has_type_adt (hO : O.Sound) {D : Sorts} {Q : Program} (hQ : SortsIn D Q)
       ∃ fs, ctors.lookup c = some fs ∧ vtps = erase_all (O.resolve_all tenv args) ∧
         O.params_have_types Q (.Env (bind_types tps args tenv) []) vs fs = true := by
   cases Q with
-  | Program fns cs ss is eqs =>
+  | Program fns cs ss is eqs _ =>
   obtain ⟨hsort, hctor, hcompl⟩ := hQ s tps ctors hs
   rw [hO.has_type]
   cases hl : ctors.lookup c with
@@ -439,5 +439,117 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Ps P : Prog
       simp only [decide_eq_true_eq, e]
     rw [hO.has_type, hO.has_type]
     simp only [ih vars vars' hC, env_bind, hh]
+
+/-! The termination that `TotalFunctions` puts in the types of functions. -/
+
+theorem have_types_length (hO : O.Sound) {P : Program} {env : Env} :
+    ∀ (vs : List Value) (Ts : List Ty), O.have_types P env vs Ts = true → vs.length = Ts.length
+  | [], [], _ => rfl
+  | [], _ :: _, h => by rw [hO.have_types] at h; simp at h
+  | _ :: _, [], h => by rw [hO.have_types] at h; simp at h
+  | _ :: vs, _ :: Ts, h => by
+    rw [hO.have_types] at h
+    simp only [Bool.and_eq_true] at h
+    simp [have_types_length hO vs Ts h.2]
+
+theorem params_have_types_length (hO : O.Sound) {P : Program} :
+    ∀ {env : Env} (vs : List Value) (ps : List Param), O.params_have_types P env vs ps = true →
+      vs.length = ps.length
+  | _, [], [], _ => rfl
+  | _, [], _ :: _, h => by rw [hO.params_have_types] at h; simp at h
+  | _, _ :: _, [], h => by rw [hO.params_have_types] at h; simp at h
+  | _, _ :: vs, .Param _ _ :: ps, h => by
+    rw [hO.params_have_types] at h
+    simp only [Bool.and_eq_true] at h
+    simp [params_have_types_length hO vs ps h.2]
+
+theorem bind_all_of_length : ∀ (ids : List Id) (vs : List Value), vs.length = ids.length →
+    ∃ bs, bind_all ids vs = .Ok bs
+  | [], [], _ => ⟨[], by simp [bind_all]⟩
+  | x :: ids, v :: vs, h => by
+    obtain ⟨bs, hbs⟩ := bind_all_of_length ids vs (by simpa using h)
+    exact ⟨.Binding x v :: bs, by simp [bind_all, hbs]⟩
+  | [], _ :: _, h => by simp at h
+  | _ :: _, [], h => by simp at h
+
+theorem param_ids_length' : ∀ ps : List Param, (param_ids ps).length = ps.length
+  | [] => rfl
+  | .Param _ _ :: ps => by simp [param_ids, param_ids_length' ps]
+
+/-- A closure whose body has a value in every environment, with some fuel, has a value on every
+list of arguments as long as its parameters. -/
+theorem apply_ok_of_body {P : Program} {ps : List Param} {body : Expr} {cenv : Env}
+    (hb : ∀ env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval O P fuel env' body = .Ok r)
+    {vs : List Value} (hlen : vs.length = ps.length) :
+    ∃ fuel r, apply O P fuel (.ClosureV ps body cenv) vs = .Ok r := by
+  obtain ⟨bs, hbs⟩ := bind_all_of_length (param_ids ps) vs (by rw [param_ids_length']; exact hlen)
+  obtain ⟨tys, vars⟩ := cenv
+  obtain ⟨fuel, hf, r, hr⟩ := hb (.Env tys (append_env bs vars))
+  refine ⟨fuel + 1, r, ?_⟩
+  have h1 : ¬ fuel + 1 ≤ 0 := by omega
+  simp only [apply, h1, dite_false, hbs, Int.add_sub_cancel]
+  exact hr
+
+/-- Such a closure is of the termination of any type of functions with as many parameters. -/
+theorem function_terminates_of_body (hO : O.Sound) {P : Program} {env : Env} {ps : List Param}
+    {body : Expr} {cenv : Env} {Ts : List Ty} (hlen : ps.length = Ts.length)
+    (hb : ∀ env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval O P fuel env' body = .Ok r) :
+    O.function_terminates P env (.ClosureV ps body cenv) Ts = true := by
+  rw [hO.function_terminates]
+  split
+  · rfl
+  · simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true']
+    intro vs
+    cases ht : O.have_types _ env vs Ts
+    · exact .inl rfl
+    · obtain ⟨fuel, r, h⟩ := apply_ok_of_body hb (vs := vs)
+        (by rw [have_types_length hO vs Ts ht, hlen])
+      exact .inr ⟨fuel, r, h⟩
+
+/-- Such a closure is of the termination of any dependent type of functions with as many
+parameters. -/
+theorem pi_terminates_of_body (hO : O.Sound) {P : Program} {env : Env} {ps : List Param}
+    {body : Expr} {cenv : Env} {qs : List Param} (hlen : ps.length = qs.length)
+    (hb : ∀ env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval O P fuel env' body = .Ok r) :
+    O.pi_terminates P env (.ClosureV ps body cenv) qs = true := by
+  rw [hO.pi_terminates]
+  split
+  · rfl
+  · simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true']
+    intro vs
+    cases ht : O.params_have_types _ env vs qs
+    · exact .inl rfl
+    · obtain ⟨fuel, r, h⟩ := apply_ok_of_body hb (vs := vs)
+        (by rw [params_have_types_length hO vs qs ht, hlen])
+      exact .inr ⟨fuel, r, h⟩
+
+/-- Whether the function types of a program are partial (`PartialFunctions`), so that a function
+type has values whatever its result type. -/
+def PartialFns : Program → Prop
+  | .Program _ _ _ _ _ ft => ft = .PartialFunctions
+
+theorem function_terminates_of_partial (hO : O.Sound) {P : Program} (hP : PartialFns P)
+    {env : Env} {f : Value} {Ts : List Ty} : O.function_terminates P env f Ts = true := by
+  rw [hO.function_terminates]
+  obtain ⟨_, _, _, _, _, ft⟩ := P
+  cases hP
+  rfl
+
+theorem function_terminates_congr (hO : O.Sound) {P : Program} {env1 env2 : Env} {f : Value}
+    {Ts : List Ty} (h : ∀ vs, O.have_types P env1 vs Ts = O.have_types P env2 vs Ts) :
+    O.function_terminates P env1 f Ts = O.function_terminates P env2 f Ts := by
+  rw [hO.function_terminates, hO.function_terminates]
+  obtain ⟨_, _, _, _, _, _ | _⟩ := P
+  · rfl
+  · exact decide_eq_decide.mpr (forall_congr' fun vs => by rw [h vs])
+
+theorem pi_terminates_congr (hO : O.Sound) {P : Program} {env1 env2 : Env} {f : Value}
+    {ps : List Param}
+    (h : ∀ vs, O.params_have_types P env1 vs ps = O.params_have_types P env2 vs ps) :
+    O.pi_terminates P env1 f ps = O.pi_terminates P env2 f ps := by
+  rw [hO.pi_terminates, hO.pi_terminates]
+  obtain ⟨_, _, _, _, _, _ | _⟩ := P
+  · rfl
+  · exact decide_eq_decide.mpr (forall_congr' fun vs => by rw [h vs])
 
 end Inox.Typing

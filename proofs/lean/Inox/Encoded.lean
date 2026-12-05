@@ -494,16 +494,16 @@ def paramNames : List Param → List Id
 /-- The program has the constructor `c` of the sort `s`, a sort without an invariant nor an
 equality, with the fields `fs`. -/
 def CtorIn (c s : Id) (fs : List (Id × Kind)) : Program → Prop
-  | .Program _ cs ss _ _ => ∃ params tps, lookup_ctor cs c = .Ok (.Constructor c s params) ∧
+  | .Program _ cs ss _ _ _ => ∃ params tps, lookup_ctor cs c = .Ok (.Constructor c s params) ∧
       paramNames params = fs.map Prod.fst ∧ lookup_sort ss s = .Ok (.Sort s tps none none)
 
 /-- The program has the function `f`. -/
 def FunIn (f : Id) (tparams params : List Id) (body : Expr) : Program → Prop
-  | .Program fs _ _ _ _ => lookup_fun fs f = .Ok (.FunDef f tparams params body)
+  | .Program fs _ _ _ _ _ => lookup_fun fs f = .Ok (.FunDef f tparams params body)
 
 /-- The program interprets the uninterpreted function `f` at the type arguments `tps`. -/
 def InterpIn (f : Id) (tps : List Ty) (params : List Id) (body : Expr) : Program → Prop
-  | .Program _ _ _ is _ =>
+  | .Program _ _ _ is _ _ =>
     lookup_interpretation is f tps = .Ok (.Interpretation f tps params body)
 
 /-- The program has the function `f` of the encoder of merges of maps, whose body calls the
@@ -544,7 +544,7 @@ structure Base (O : Oracle) (Ps P : Program) (N : Names) (K : Value → Prop)
   simple : SimpleTy T0
   elemsS : ∀ v, O.has_type Ps (.Env [] []) v T0 = true ↔ K v
   ints : S.elemKind = .int → T0 = .IntegerType
-  noFunEq : S.extEq = false → ∃ fns cs ss is, Ps = .Program fns cs ss is .NoFunctionEquality
+  noFunEq : S.extEq = false → ∃ fns cs ss is ft, Ps = .Program fns cs ss is .NoFunctionEquality ft
   sortsS : SortsIn S.sorts Ps
   sortsP : SortsIn S.sorts P
 
@@ -556,7 +556,7 @@ variable {O : Oracle} {Ps P : Program} {N : Names} {K : Value → Prop}
 theorem sort_equality_ctor {c s : Id} {fs : List (Id × Kind)} {Q : Program}
     (h : CtorIn c s fs Q) : sort_equality Q c = none := by
   cases Q with
-  | Program fns cs ss is eqs =>
+  | Program fns cs ss is eqs _ =>
   obtain ⟨params, tps, hc, _, hs⟩ := h
   simp [sort_equality, hc, hs]
 
@@ -891,7 +891,7 @@ theorem rel_value_eq (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {A : Id �
   | closure _ _ _ _ _ _ _ =>
     intro hfo b b' _ r he
     rcases hfo with hx | hk
-    · obtain ⟨fns, cs, ss, is, hP⟩ := hB.noFunEq hx
+    · obtain ⟨fns, cs, ss, is, ft, hP⟩ := hB.noFunEq hx
       subst hP
       rw [hB.sound.value_eq] at he
       cases he
@@ -1282,7 +1282,7 @@ theorem construct_ctor {Q : Program} {c s : Id} {fs : List (Id × Kind)} (h : Ct
     (fuel : Int) (env : Env) (tps : List Ty) (vs : List Value) :
     construct O Q fuel env c tps vs = .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) := by
   cases Q with
-  | Program fns cs ss is eqs =>
+  | Program fns cs ss is eqs _ =>
   obtain ⟨params, tparams, hc, _, hs⟩ := h
   rw [construct]
   simp only [hc, hs]
@@ -1298,7 +1298,7 @@ theorem sel_inv {Q : Program} {fuel : Int} {env : Env} {e : Expr} {sel : Id} {v 
 
 /-- The fields of the constructor `c` of a program. -/
 def fieldsOf : Program → Id → List Param
-  | .Program _ cs _ _ _, c =>
+  | .Program _ cs _ _ _ _, c =>
     match lookup_ctor cs c with
     | .Ok (.Constructor _ _ ps) => ps
     | _ => []
@@ -1324,7 +1324,7 @@ theorem sel_eval {Q : Program} {c s : Id} {fs : List (Id × Kind)} (h : CtorIn c
     paramNames (fieldsOf Q c) = fs.map Prod.fst ∧
       eval O Q fuel env (.ADTSelector e sel) = select_field (fieldsOf Q c) vs sel := by
   cases Q with
-  | Program fns cs ss is eqs =>
+  | Program fns cs ss is eqs _ =>
   obtain ⟨params, tparams, hc, hp, hs⟩ := h
   exact ⟨by simp only [fieldsOf, hc, hp], by simp only [eval, he, hc, fieldsOf]⟩
 
@@ -1334,7 +1334,7 @@ theorem call_inv {Q : Program} {f : Id} {tparams params : List Id} {body : Expr}
     0 < fuel ∧ ∃ bs, bind_all params vs = .Ok bs ∧
       eval O Q (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body = .Ok v := by
   cases Q with
-  | Program fns cs ss is eqs =>
+  | Program fns cs ss is eqs _ =>
   have h : lookup_fun fns f = .Ok (.FunDef f tparams params body) := h
   rw [call] at hc
   by_cases hf : fuel ≤ 0
@@ -1354,7 +1354,7 @@ theorem call_fun {Q : Program} {f : Id} {tparams params : List Id} {body : Expr}
     call O Q fuel f tps tenv vs =
       eval O Q (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body := by
   cases Q with
-  | Program fns cs ss is eqs =>
+  | Program fns cs ss is eqs _ =>
   have h : lookup_fun fns f = .Ok (.FunDef f tparams params body) := h
   rw [call, dite_eq_right_of_eq_false (eq_false (by omega))]
   simp only [h, hbs]
@@ -1367,7 +1367,7 @@ theorem uninterp_inv {Q : Program} {f : Id} {tps tps0 : List Ty} {params : List 
       ∃ bs, bind_all params vs = .Ok bs ∧
         eval O Q (fuel - 1) (Env.Env [] bs) body = .Ok v := by
   cases Q with
-  | Program fns cs ss is eqs =>
+  | Program fns cs ss is eqs _ =>
   have h : lookup_interpretation is f tps0 = .Ok (.Interpretation f tps0 params body) := h
   rw [eval] at hc
   split at hc
@@ -1392,7 +1392,7 @@ theorem uninterp_fun {Q : Program} {f : Id} {tps tps0 : List Ty} {params : List 
     eval O Q fuel env (.UninterpretedCall f tps es) =
       eval O Q (fuel - 1) (Env.Env [] bs) body := by
   cases Q with
-  | Program fns cs ss is eqs =>
+  | Program fns cs ss is eqs _ =>
   have h : lookup_interpretation is f tps0 = .Ok (.Interpretation f tps0 params body) := h
   rw [eval, hvs]
   simp only []
@@ -1745,7 +1745,9 @@ theorem inhab_typed (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h :
     obtain ⟨T1, he, hty⟩ := pick
     refine ⟨.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env [] []), ?_⟩
     rw [hO.has_type]
-    simp only [param_types_map, decide_true, Bool.true_and]
+    simp only [param_types_map, decide_true, Bool.true_and, Bool.and_eq_true]
+    refine ⟨?_, Inox.Typing.function_terminates_of_body hO (by simp)
+      (fun _ => ⟨0, Int.le_refl 0, _, he Q 0 _⟩)⟩
     rw [hO.function_has_type]
     refine decide_eq_true (fun vs fuel r => ?_)
     simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]

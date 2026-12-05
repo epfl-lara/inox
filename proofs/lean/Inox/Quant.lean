@@ -515,7 +515,7 @@ theorem has_type_iff_k {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk 
           simp only [Value.ADTV.sizeOf_spec] at hk
           omega
         cases P with
-        | Program fns cs ss is eq =>
+        | Program fns cs ss is eq _ =>
         rw [hO.has_type]
         simp only [HasV]
         cases hl : lookup_ctor cs c with
@@ -608,7 +608,7 @@ theorem hasV_of_has_type_k {O : Oracle} (hO : O.Sound) {D : List Data} (hD : Dat
           simp only [Value.ADTV.sizeOf_spec] at hk
           omega
         cases P with
-        | Program fns cs ss is eq =>
+        | Program fns cs ss is eq _ =>
         rw [hO.has_type] at h
         simp only [HasV]
         cases hl : lookup_ctor cs c with

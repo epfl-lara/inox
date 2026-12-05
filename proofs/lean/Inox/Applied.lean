@@ -94,7 +94,7 @@ theorem apply_has_type (hO : O.Sound) {env : Env} {f : Value} {As : List Ty} {B 
     (ha : apply O P n f vs = .Ok r) : O.has_type P env r B = true := by
   rw [hO.has_type] at hf
   cases f <;> simp only [Bool.and_eq_true, reduceCtorEq] at hf
-  have h := hf.2
+  have h := hf.1.2
   rw [hO.function_has_type] at h
   simp only [decide_eq_true_eq] at h
   have h := h vs n r
@@ -167,8 +167,8 @@ value of Logos for functions and arguments that are the same values of Logos. -/
 theorem appSig_noGraph (hO : O.Sound) (hR : O.Respects) {s : Sig} {As : List Ty} {B : Ty}
     (happ : s.app = true) (hps : s.params.map Prod.snd = .FunctionType As B :: As)
     (hret : s.ret = B) (hAs : ArgTys As) (hB : ArgTy B)
-    (hno : match P with | .Program fs _ _ _ _ => ∀ fd, lookup_fun fs s.name ≠ .Ok fd)
-    (hne : ∀ fs cs ss is eq, P = .Program fs cs ss is eq → eq = .NoFunctionEquality) :
+    (hno : match P with | .Program fs _ _ _ _ _ => ∀ fd, lookup_fun fs s.name ≠ .Ok fd)
+    (hne : ∀ fs cs ss is eq ft, P = .Program fs cs ss is eq ft → eq = .NoFunctionEquality) :
     letI := oracleTyping O P; AppSig noGraph O P D s := by
   letI := oracleTyping O P
   refine ⟨happ, rfl, hno, fun n f vs v hvs ha => ?_, fun n f vs v f' vs' hvs hvs' he ha => ?_,
@@ -187,8 +187,8 @@ theorem appSig_noGraph (hO : O.Sound) (hR : O.Respects) {s : Sig} {As : List Ty}
     cases f <;> try (simp [HasV] at hf; done)
     rw [hO.value_eq] at he
     cases P with
-    | Program fs cs ss is eq =>
-      have := hne fs cs ss is eq rfl
+    | Program fs cs ss is eq ft =>
+      have := hne fs cs ss is eq ft rfl
       subst this
       simp at he
   · rw [hps] at hvs

@@ -267,7 +267,12 @@ function of two arguments, if it has one (Inox's `HasADTEquality`). It also
 gives the uninterpreted functions of a model, one function of the arguments for
 each instantiation, and how functions are compared: under `NoFunctionEquality`
 (Inox's default) comparing two functions gets stuck, and under
-`ExtensionalEquality` they are equal when they agree on every input.
+`ExtensionalEquality` they are equal when they agree on every input. Last, it
+says whether the values of function types are partial or total (see Types
+below): under `PartialFunctions` (Inox's default), a function value may get
+stuck or diverge on the inputs of its type, and under `TotalFunctions` (Inox's
+`--assume-checked`, under which the front-end has checked that functions
+terminate on their domains) it has a value on each of them.
 
 ```inox-sem
 (datatype FunDef
@@ -286,13 +291,18 @@ each instantiation, and how functions are compared: under `NoFunctionEquality`
   (NoFunctionEquality)
   (ExtensionalEquality))
 
+(datatype FunctionTypes
+  (PartialFunctions)
+  (TotalFunctions))
+
 (datatype Program
   (Program
     (functions (List FunDef))
     (constructors (List Constructor))
     (sorts (List Sort))
     (interpretations (List Interpretation))
-    (equality FunctionEquality)))
+    (equality FunctionEquality)
+    (function-types FunctionTypes)))
 ```
 
 An environment gives values to the variables in scope, and types to the type
@@ -409,7 +419,7 @@ variables other than their parameters.
   (if (<= fuel 0)
     (OutOfFuel)
     (match P
-      ((Program fs _ _ _ _)
+      ((Program fs _ _ _ _ _)
         (let! ((fd (lookup-fun fs f)))
           (match fd
             ((FunDef _ tparams params body)
@@ -502,7 +512,7 @@ does.
 
 (define (construct (P Program) (fuel Int) (env Env) (c Id) (tps (List Type)) (vs (List Value))) (Result Value)
   (match P
-    ((Program _ cs ss _ _)
+    ((Program _ cs ss _ _ _)
       (let! ((k (lookup-ctor cs c)))
         (match k
           ((Constructor _ s _)
@@ -527,7 +537,7 @@ does.
     (match v
       ((ADTV c _ vs)
         (match P
-          ((Program _ cs _ _ _)
+          ((Program _ cs _ _ _ _)
             (let! ((k (lookup-ctor cs c)))
               (match k
                 ((Constructor _ _ fields) (select-field fields vs sel)))))))
@@ -560,7 +570,7 @@ environment of type parameters where it was built.
 
 (case value-eq (ClosureV _ _ _)
   (match P
-    ((Program _ _ _ _ eq)
+    ((Program _ _ _ _ eq _)
       (match eq
         ((NoFunctionEquality) (Stuck))
         ((ExtensionalEquality) (closures-equal P a b))))))
@@ -604,7 +614,7 @@ environment of type parameters where it was built.
 
 (define (sort-equality (P Program) (c Id)) (Option Id)
   (match P
-    ((Program _ cs ss _ _)
+    ((Program _ cs ss _ _ _)
       (match (lookup-ctor cs c)
         ((Ok (Constructor _ s _))
           (match (lookup-sort ss s)
@@ -2116,7 +2126,7 @@ model rather than by the program.
     (if (<= fuel 0)
       (OutOfFuel)
       (match P
-        ((Program _ _ _ is _)
+        ((Program _ _ _ is _ _)
           (let! ((i (lookup-interpretation is f (resolve-all (env-types env) tps))))
             (match i
               ((Interpretation _ _ params body)
@@ -2150,19 +2160,30 @@ the types of the first one's parameters, without their refinements: a closure
 of other parameter types would equal a lambda while disagreeing with it on
 the inputs of the function type. The refinements of the parameters don't
 matter to the equality: two lambdas that agree where the refinements hold
-and differ elsewhere are different. Function values
+and differ elsewhere are different. Under `PartialFunctions`, function values
 are partial, as Inox's lambdas are, which can get stuck or diverge when
 applied: quantifiers and free variables range over these too. A function type
 therefore always has values, also when its result type has none: the closure
 that has no value on any input is one. An expression that applies a function
 value where it has no value has no value either.
 
+Under `TotalFunctions`, termination is part of the type: a value of a function
+type also has a value, for some fuel, on every input of its parameter types,
+refinements included, which is then of its result type. Quantifiers and free
+variables range over these total functions only, so that a function type whose
+result type has no value has none either, unless its parameter types have none.
+Outside of the parameter types, a value of the type may still get stuck or
+diverge: the refinements of the parameters are the function's precondition.
+The definitions of the program are not typed, and their termination is not part
+of this mode: a proof that relies on it takes it as a hypothesis.
+
 Types are checked in an environment, as the predicates of refinements can
 refer to variables. The dependent types bind their parameters in it: a value
 of `(PiType params to)` is a closure whose parameters have the types of
 `params` and whose value on an input of these types, where it has one, is of
 `to` with the parameters bound to the input (and of `to` without its
-refinements on an input of the types without theirs), and a value of `(SigmaType params to)` is a
+refinements on an input of the types without theirs), under `TotalFunctions`
+has a value on each input of the types of `params`, and a value of `(SigmaType params to)` is a
 tuple whose first elements have the parameters' types, each with the previous
 ones bound, and whose last element has type `to` with all of them bound. A
 type that a type parameter is bound to is checked in the environment of its
@@ -2237,12 +2258,16 @@ The quantifiers over values and fuel are in their own functions, so that
 
 (case has-type (FunctionType from to)
   (match v
-    ((ClosureV params _ _) (and (= (erase-all (param-types params)) (erase-all from)) (function-has-type P env v from to)))
+    ((ClosureV params _ _)
+      (and (and (= (erase-all (param-types params)) (erase-all from)) (function-has-type P env v from to))
+        (function-terminates P env v from)))
     (_ false)))
 
 (case has-type (PiType ps to)
   (match v
-    ((ClosureV params _ _) (and (= (erase-all (param-types params)) (erase-params ps)) (pi-has-type P env v ps to)))
+    ((ClosureV params _ _)
+      (and (and (= (erase-all (param-types params)) (erase-params ps)) (pi-has-type P env v ps to))
+        (pi-terminates P env v ps)))
     (_ false)))
 
 (case has-type (SigmaType ps to)
@@ -2254,7 +2279,7 @@ The quantifiers over values and fuel are in their own functions, so that
   (match v
     ((ADTV c tps vs)
       (match P
-        ((Program _ cs ss _ _)
+        ((Program _ cs ss _ _ _)
           (match (lookup-ctor cs c)
             ((Ok (Constructor _ s2 fields))
               (match (lookup-sort ss s)
@@ -2292,6 +2317,24 @@ The quantifiers over values and fuel are in their own functions, so that
         (or (not (have-types P env vs (erase-params ps))) (has-type P env r (erase to)))
         (or (not (params-have-types P env vs ps))
           (has-type P (Env (env-types env) (append-env bs (env-vars env))) r to))))))
+
+;; under `TotalFunctions`, `f` has a value on every input of the types `from`
+(define (function-terminates (P Program) (env Env) (f Value) (from (List Type))) Bool
+  (match P
+    ((Program _ _ _ _ _ (PartialFunctions)) true)
+    ((Program _ _ _ _ _ (TotalFunctions))
+      (forall ((vs (List Value)))
+        (or (not (have-types P env vs from))
+          (exists ((fuel Int) (r Value)) (= (apply P fuel f vs) (Ok r))))))))
+
+;; under `TotalFunctions`, `f` has a value on every input of the types of the parameters `ps`
+(define (pi-terminates (P Program) (env Env) (f Value) (ps (List Param))) Bool
+  (match P
+    ((Program _ _ _ _ _ (PartialFunctions)) true)
+    ((Program _ _ _ _ _ (TotalFunctions))
+      (forall ((vs (List Value)))
+        (or (not (params-have-types P env vs ps))
+          (exists ((fuel Int) (r Value)) (= (apply P fuel f vs) (Ok r))))))))
 
 (define (sigma-has-type (P Program) (env Env) (vs (List Value)) (ps (List Param)) (to Type)) Bool
   (match ps

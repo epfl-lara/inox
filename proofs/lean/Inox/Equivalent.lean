@@ -1445,7 +1445,7 @@ theorem call_rr (f : Id) (tps : List Ty) (tenv : List TypeBinding) {vs ws : List
   · exact trivial
   · rename_i hn
     cases P with
-    | Program fs cs ss is eq =>
+    | Program fs cs ss is eq _ =>
       dsimp only
       split
       · rename_i fd _
@@ -1470,7 +1470,7 @@ theorem construct_rr (c : Id) (tps : List Ty) (tys : List TypeBinding) (v1 v2 : 
     RR EV (construct O P n (.Env tys v1) c tps vs) (construct O P n (.Env tys v2) c tps ws) := by
   unfold construct
   cases P with
-  | Program fs cs ss is eq =>
+  | Program fs cs ss is eq _ =>
     simp only [env_types]
     split
     · rename_i k _
@@ -1626,7 +1626,7 @@ theorem eval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
       split
       · exact trivial
       · cases P with
-        | Program fs cs ss is eq =>
+        | Program fs cs ss is eq _ =>
           dsimp only
           split
           · rename_i i _
@@ -1664,7 +1664,7 @@ theorem eval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
       case adt =>
         intro c tps vs ws hvs
         cases P with
-        | Program fs cs ss is eq =>
+        | Program fs cs ss is eq _ =>
           dsimp only
           split
           · rename_i k _

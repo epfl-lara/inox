@@ -1003,6 +1003,11 @@ theorem no_solution_of_check (sound : LogosSound) (hO : O.Sound)
       (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs
 ```
 
+The programs of these theorems, and that of the input (`InputRead.program`), have
+partial function types (`PartialFunctions` in `semantics.md`), whatever the
+certificate's `(function-types ...)` says: the theorems of total function types,
+the mode of `--assume-checked`, are still to be proved.
+
 The program read is the one that the certificate states, as Logos reads it: its
 names are those that Logos gives the constants, an n-ary operation is nested
 with its unit (`(+ a b)` reads as `a + (b + 0)`), and a body is the one that

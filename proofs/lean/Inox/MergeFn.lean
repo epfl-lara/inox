@@ -429,7 +429,7 @@ theorem keyV_of_has_type {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : L
     (hcs : ∀ c c0 ps, lookup_ctor cs c = .Ok (.Constructor c0 k ps) →
       ∃ y, ps = [.Param y .IntegerType])
     (env : Env) (w : Value)
-    (h : O.has_type (.Program fns cs ss is eqs) env w (.ADTType k []) = true) : KeyV w := by
+    (h : O.has_type (.Program fns cs ss is eqs ft) env w (.ADTType k []) = true) : KeyV w := by
   rw [hO.has_type] at h
   cases w with
   | ADTV c tps vs =>

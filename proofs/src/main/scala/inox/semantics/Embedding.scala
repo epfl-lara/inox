@@ -233,7 +233,8 @@ object Embedding {
       S.Sort(s.id, list(s.tparams.map(_.id)), option(s.invariant.map(_.id)), option(s.equality.map(_.id)))
     }),
     S.Nil(),
-    S.NoFunctionEquality())
+    S.NoFunctionEquality(),
+    S.PartialFunctions())
 
   final class Unsupported extends Exception
 
@@ -272,6 +273,8 @@ object Embedding {
       call(P, fuel, f, args, tenv, S.Cons(v, S.Nil())) == S.Ok(S.BoolV(true))
     def function_has_type(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type], to: S.Type): Boolean = throw Unsupported()
     def pi_has_type(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param], to: S.Type): Boolean = throw Unsupported()
+    def function_terminates(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type]): Boolean = throw Unsupported()
+    def pi_terminates(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param]): Boolean = throw Unsupported()
     def closures_equal(P: S.Program, f: S.Value, g: S.Value): S.Result[Boolean] = throw Unsupported()
     // the equality of a sort, with the fuel of the evaluation
     def adt_equal(P: S.Program, f: Identifier, tps: S.List[S.Type], a: S.Value, b: S.Value): S.Result[Boolean] =

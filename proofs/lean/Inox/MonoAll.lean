@@ -170,7 +170,7 @@ theorem le_call_of (hnm : n ≤ m)
   · exact call_zero h0 _ _ _ _
   have h1 : ¬m ≤ 0 := by omega
   cases P with
-  | Program fs cs ss is eq =>
+  | Program fs cs ss is eq _ =>
     rw [call, call, dite_eq_right_of_eq_false (eq_false h0),
       dite_eq_right_of_eq_false (eq_false h1)]
     dsimp only
