@@ -1732,6 +1732,10 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   (`lambdaCopies` of [`Terms.lean`](Inox/Terms.lean)).
   Where the body may fail, the clause of a copy holds unless the body fails
   at the arguments, as that of the lambda does (`guardedAt`).
+  The arguments are terms of integers or Booleans, or the constants of
+  variables of the query, which may be function values (`argOkV`,
+  `args_valsV`): another term of the sort of a function value may be the
+  code of none.
   A fact may state that a symbol is false, under a guard or not, where the
   certificate has no definition of the symbol: the failure of a call that the
   solver never reached. Such a symbol is defined as false where it is fresh

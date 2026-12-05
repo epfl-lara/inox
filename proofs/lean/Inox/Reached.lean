@@ -986,6 +986,14 @@ def argOk (T : Ty) (u : SmtTerm) : Bool :=
   | .BooleanType => decide (__smtx_typeof u = .Bool)
   | _ => false
 
+/-- `argOk`, or `u` is the constant of a variable of the query `Γ` of the type `T`: a function
+value that the query names is an argument too. -/
+def argOkV (D : List Data) (Γ : List (Id × Ty)) (T : Ty) (u : SmtTerm) : Bool :=
+  argOk T u || Γ.any fun q => decide (u = .UConst (nm q.1) (trT D T)) &&
+    match Γ.lookup q.1 with
+    | some T' => tyEqB D T' T
+    | none => false
+
 /-- The applications in the term `t`. -/
 def appTerms : SmtTerm → List SmtTerm
   | .Apply f a => .Apply f a :: (appTerms f ++ appTerms a)
@@ -1084,7 +1092,7 @@ def closFailClause (D : List Data) (S : List Sig) (call : Id → List SmtTerm �
           tysBeq (sF.params.map Prod.snd) ((sigOf e).params.map Prod.snd)) &&
         paramsB e.params (.UConst (nm c) (trT D C) :: (smtArgs t).tail) &&
         decide (xs.length = (smtArgs t).tail.length) &&
-        (xs.zip (smtArgs t).tail).all (fun q => argOk q.1.2 q.2)) = true then
+        (xs.zip (smtArgs t).tail).all (fun q => argOkV D Γ q.1.2 q.2)) = true then
       match failT D S call (xs ++ Γ) (bodyOf e) with
       | some ft =>
         if noBinder ft = true then
@@ -1144,7 +1152,7 @@ def closValClause (D : List Data) (S : List Sig) (call : Id → List SmtTerm →
     if (decide (smtHead t = .UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty) &&
         paramsB e.params (.UConst (nm c) (trT D C) :: (smtArgs t).tail) &&
         decide (xs.length = (smtArgs t).tail.length) &&
-        (xs.zip (smtArgs t).tail).all (fun q => argOk q.1.2 q.2)) = true then
+        (xs.zip (smtArgs t).tail).all (fun q => argOkV D Γ q.1.2 q.2)) = true then
       match failT D S call (xs ++ Γ) (bodyOf e) with
       | some ft =>
         if (noBinder ft && noBinder (tr D S (xs ++ Γ) (bodyOf e))) = true then
@@ -4369,6 +4377,43 @@ theorem args_vals (hty : LogosTyping) {D : List Data} {M : SmtModel} (hw : model
       obtain ⟨b, hb⟩ := eval_bool hty hw hT
       exact ⟨.BoolV b :: vs, .cons (by simp [hb, trV]) h1, .cons trivial h2⟩
 
+/-- Terms of the sorts of integers and Booleans and the constants of the variables of the query
+have values of their types. -/
+theorem args_valsV (hty : LogosTyping) {D : List Data} {M : SmtModel} (hw : model_wf M)
+    {Γ : List (Id × Ty)} {env : Env} (hV : VarsOk D Γ env M) (hE : EnvTy D Γ env)
+    (hvals : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v) :
+    ∀ {ps : List (Id × Ty)} {ts : List SmtTerm}, ps.length = ts.length →
+      (ps.zip ts).all (fun q => argOkV D Γ q.1.2 q.2) = true →
+      ∃ vs, List.Forall₂ (fun u v => __smtx_model_eval M u = trV D v) ts vs ∧
+        List.Forall₂ (fun v p => HasV D v p.2) vs ps
+  | [], [], _, _ => ⟨[], .nil, .nil⟩
+  | [], _ :: _, hl, _ => by simp at hl
+  | _ :: _, [], hl, _ => by simp at hl
+  | (x, T) :: ps, t :: ts, hl, h => by
+    simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at h
+    obtain ⟨vs, h1, h2⟩ := args_valsV hty hw hV hE hvals (by simpa using hl) h.2
+    have hT := h.1
+    simp only [argOkV, Bool.or_eq_true] at hT
+    rcases hT with hT | hT
+    · obtain ⟨ws, hw1, hw2⟩ := args_vals (D := D) hty hw (ps := [(x, T)]) (ts := [t]) rfl
+        (by simpa using hT)
+      cases hw1 with
+      | cons hu hnil =>
+        cases hnil
+        cases hw2 with
+        | cons hs _ => exact ⟨_ :: vs, .cons hu h1, .cons (simpleV_hasV hs) h2⟩
+    · obtain ⟨q, _, hq⟩ := List.any_eq_true.mp hT
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hq
+      obtain ⟨hu, hq⟩ := hq
+      split at hq
+      swap
+      · cases hq
+      next T' hT' =>
+      have := tyEqB_eq hq
+      subst this
+      obtain ⟨v, hv⟩ := hvals _ _ hT'
+      exact ⟨v :: vs, .cons (by rw [hu]; exact hV _ _ hT' v hv) h1, .cons (hE _ _ hT' v hv) h2⟩
+
 /-- The clause of an application of a function of an assumption holds. -/
 theorem callClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     {Γ : List (Id × Ty)} {env : Env} {M : SmtModel} (hA : Agrees G O P D S Γ env M)
@@ -4697,9 +4742,7 @@ theorem closFailClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   have hFp := tysBeq_eq _ _ htys
   obtain ⟨hσ, _⟩ := params_of_paramsB hty hw hparams
   generalize (smtArgs t).tail = us at *
-  obtain ⟨ws, hws, hwsT⟩ := args_vals (D := D) hty hw hlen hargs
-  have hxs : List.Forall₂ (fun u p => HasV D u p.2) ws xs :=
-    List.forall₂_map_right_iff.mp (hwsT.imp fun _ _ h => simpleV_hasV h)
+  obtain ⟨ws, hws, hxs⟩ := args_valsV (D := D) hty hw hA.2 hE hvals hlen hargs
   have hmap : us.map (__smtx_model_eval M) = ws.map (trV D) := map_eq_of_forall₂ hws
   have hcM : __smtx_model_eval M (.UConst (nm c) (trT D C)) =
       trV D (.ClosureV (lamParams xs) (bodyOf e) env) := (hA.2 c C hΓc cv hcv).trans hcveq
@@ -4956,9 +4999,7 @@ theorem closValClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   obtain ⟨⟨⟨hhd, hparams⟩, hlen⟩, hargs⟩ := hc
   obtain ⟨hσ, _⟩ := params_of_paramsB hty hw hparams
   generalize (smtArgs t).tail = us at *
-  obtain ⟨ws, hws, hwsT⟩ := args_vals (D := D) hty hw hlen hargs
-  have hxs : List.Forall₂ (fun u p => HasV D u p.2) ws xs :=
-    List.forall₂_map_right_iff.mp (hwsT.imp fun _ _ h => simpleV_hasV h)
+  obtain ⟨ws, hws, hxs⟩ := args_valsV (D := D) hty hw hA.2 hE hvals hlen hargs
   have hmap : us.map (__smtx_model_eval M) = ws.map (trV D) := map_eq_of_forall₂ hws
   have hcM : __smtx_model_eval M (.UConst (nm c) (trT D C)) =
       trV D (.ClosureV (lamParams xs) (bodyOf e) env) := (hA.2 c C hΓc cv hcv).trans hcveq
