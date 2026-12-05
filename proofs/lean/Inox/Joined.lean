@@ -11837,7 +11837,8 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     simp only [sourceCheck, Bool.and_eq_true] at hsrc'
     refine ⟨bs', hbs', hl', hvs', hvsT', hRa, ?_,
       freeOk_of_bodiesR _ (dataOk_of_check hsrc'.1.1.1.1) (foData_of_check hsrc'.1.1.1.1) hsrc'.1.1.1.2 hbodies
-        (freeSigs_app (by rw [Inox.termSteps_fns hr])), hRr⟩
+        (freeSigs_app (by rw [Inox.termSteps_fns hr]))
+        (freeSigs_fail (by rw [Inox.termSteps_fns hr])), hRr⟩
     intro q' hq'
     have hq1 := hq q' hq'
     simp only [Bool.or_eq_true, List.any_eq_true] at hq1

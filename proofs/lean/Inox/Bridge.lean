@@ -68,6 +68,10 @@ structure Sig where
   /-- Whether the applications of the function values of a type call it: its first parameter is
   then the function value, and the others the arguments. -/
   app : Bool := false
+  /-- Whether it says where the applications of the function values of a type fail: its first
+  parameter is then the function value, the others the arguments, and it is true where the
+  application has no value. -/
+  fail : Bool := false
 
 /-- The parameters `ps`, as the constants that stand for them. -/
 def ptys (D : List Data) (ps : List (Id × Ty)) : List (native_String × SmtType) :=
@@ -472,16 +476,27 @@ def AppSig (G : Graph) (O : Oracle) (P : Program) (D : List Data) (s : Sig) : Pr
   ∀ T f g c, s.params.head?.map Prod.snd = some T → HasV D f T → HasV D g T →
     O.value_eq P f g = .Ok c → c = decide (trV D f = trV D g)
 
+/-- The graph `G` answers the calls of `s` to a function value and arguments by whether the
+application of the function value to the arguments has no value, whatever the fuel: `s` says
+where the applications fail. -/
+def FailSig (G : Graph) (O : Oracle) (P : Program) (s : Sig) : Prop :=
+  ∃ g, G s.name = some g ∧ ∀ f vs, ∃ b, g (f :: vs) = .Ok (.BoolV b) ∧
+    (b = true ↔ ∀ n a, fapply G O P n f vs ≠ .Ok a)
+
 /-- Each function of `S` has a body of its type in `P`, with no type parameters, or the graph `G`
 answers its calls with values of its type, or it is what the applications of the function values
-of a type call (`AppSig`). -/
+of a type call (`AppSig`), and those that say where the applications of function values fail do
+(`FailSig`). -/
 def ProgTy (G : Graph) (O : Oracle) (D : List Data) (S : List Sig) (P : Program) : Prop :=
   (∀ s ∈ S, (s.app = false ∧
       ((∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s)) ∨
-    AppSig G O P D s) ∧ ProgData D P
+    AppSig G O P D s) ∧ ProgData D P ∧ ∀ s ∈ S, s.fail = true → FailSig G O P s
 
 theorem ProgTy.data {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
-    (h : ProgTy G O D S P) : ProgData D P := h.2
+    (h : ProgTy G O D S P) : ProgData D P := h.2.1
+
+theorem ProgTy.fails {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
+    (h : ProgTy G O D S P) : ∀ s ∈ S, s.fail = true → FailSig G O P s := h.2.2
 
 section Calls
 variable {G : Graph} {O : Oracle} {P : Program} {n : Int}
@@ -2780,7 +2795,7 @@ theorem call_ty (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy
         intro x T hx w hw
         obtain ⟨u, hu, huT⟩ := bind_lookup s.params vs bs hbs hvs x T hx
         rw [lookup_var_det hw hu]; exact huT
-      exact (ev hO hty hS hP.2 ih hbty _ _ hE hc).1
+      exact (ev hO hty hS hP.data ih hbty _ _ hE hc).1
     · rw [fcall_graph hg hn] at hc
       exact (hgT vs v hvs hc).1
 
@@ -3405,7 +3420,7 @@ theorem call_eval (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Prog
     obtain ⟨u, hu, huT⟩ := bind_lookup s.params vs bs hbs hvs x T hx
     rw [lookup_var_det hw hu]; exact huT
   have hV := hVgen bs hbs
-  obtain ⟨hvT, hvM⟩ := ev hO hty hS hP.2 (call_ty' hO hty hS hP (n - 1)) hbty _ _ hE hc
+  obtain ⟨hvT, hvM⟩ := ev hO hty hS hP.data (call_ty' hO hty hS hP (n - 1)) hbty _ _ hE hc
   exact ⟨hvT, hvM _ hwf' hcalls hV⟩
 
 /-- The calls to values that are the same SMT values give the same SMT value: the value of a

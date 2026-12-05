@@ -980,7 +980,7 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       (List.all_eq_true.mp hE' e he) (hGe e he)).2.1
   have hns := no_solution_of_reachedA (G := G) (extra := []) sound hO hty hAccept hr hcheck htrust
     hsrc hreached hGe
-    (fun sg hsg => by
+    ⟨(fun sg hsg => by
       refine Or.inl ⟨freeSigs_app (by rw [Inox.termSteps_fns hr]) sg hsg, Or.inr ?_⟩
       have hok := hfree sg hsg
       simp only [freeOk, Bool.and_eq_true] at hok
@@ -1024,7 +1024,8 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
             rw [hv] at hv'
             cases hv'
             rfl
-        · cases hok)
+        · cases hok), fun sg hsg hf => by
+      rw [freeSigs_fail (by rw [Inox.termSteps_fns hr]) sg hsg] at hf; cases hf⟩
     (fun _ he => by cases he) (fun _ => sigsR_app (by rw [Inox.termSteps_fns hr])) (vals i dv)
     (fun h => by cases h) (fun _ _ => raOk_nil _ _ _ _ _ _)
   have hbs : ∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) (vals i dv) = .Ok bs →

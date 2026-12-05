@@ -197,12 +197,28 @@ def fnHints : Logos.Sexp → FnHints
       symbols.any fun
         | .expr (.atom name :: .atom "variable" :: _) => name == p.1
         | _ => false).map fun p => (nat p.1, p.2)
-    { vars := applied ++ symbols.filterMap fun
+    let vars := applied ++ symbols.filterMap fun
         | .expr [.atom name, .atom "variable", _, text] => (tys.lookup text).map (nat name, ·)
         | .expr [.atom name, .atom "variable", _, _, ty] => match hintTy ty with
           | some (.fn as b) => some (nat name, .fn as b)
           | _ => none
         | _ => none
+    -- the functions of the failures of applications: the uninterpreted symbols that a rule
+    -- defines a literal as the application of to a function value, of the type of that value
+    let rules := items.flatMap fun
+      | .expr (.atom "rules" :: rules) => rules
+      | _ => []
+    let fails := (rules.filterMap fun
+      | .expr (.atom "Define" :: .expr (.atom "args" :: args) :: _) =>
+        args.findSome? fun
+          | .expr [.atom "value", .expr (.atom f :: .atom l :: _)] =>
+            if symbols.any (fun
+                | .expr (.atom name :: .atom "uninterpreted" :: _) => name == f
+                | _ => false) then (vars.lookup (nat l)).map (nat f, ·) else none
+          | _ => none
+      | _ => none).foldl (fun acc p => if acc.any (·.1 == p.1) then acc else acc ++ [p]) []
+    { vars
+      fails
       apps := symbols.filterMap fun
         | .expr [.atom name, .atom "application", _, ty] => match hintTy ty with
           | some (.fn as b) => some (nat name, .fn as b)
@@ -219,12 +235,12 @@ def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
     | .ok checked =>
       -- the names that Logos reads the symbols of the hints with
       let names := Inox.Joined.logosNames checked
-        ((fns.vars ++ fns.apps).map fun p => String.ofList (p.1.map Char.ofNat))
+        ((fns.vars ++ fns.apps ++ fns.fails).map fun p => String.ofList (p.1.map Char.ofNat))
       let named (l : List (SmtEval.native_String × FnTy)) := l.filterMap fun p =>
         (names.lookup (String.ofList (p.1.map Char.ofNat))).map fun y =>
           (y.toList.map Char.toNat, p.2)
       termSteps checked (tups.map fun s => s.toList.map Char.toNat)
-        { vars := named fns.vars, apps := named fns.apps }
+        { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails }
   let cover := match steps with
     | .ok r => if r.check && sourceCheck r then some (coverT r [] [] false [] [] (lamsOf r)) else none
     | .error _ => none

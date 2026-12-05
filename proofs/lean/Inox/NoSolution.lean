@@ -127,7 +127,7 @@ theorem satisfies_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     intro x T hx w hw'
     obtain ⟨u, hu, huT⟩ := bind_lookup Γ vs bs hbs hvs x T hx
     rw [lookup_var_det hw' hu]; exact huT
-  obtain ⟨_, hM⟩ := ev hO hty hS hP.2 (call_ty' hO hty hS hP n) hq _ _ hE hn
+  obtain ⟨_, hM⟩ := ev hO hty hS hP.data (call_ty' hO hty hS hP n) hq _ _ hE hn
   rw [htr, hM _ hw (callsOk_star hO hty hS hP cd hM0 (wf_varsModel hS.data hM0 hvs) rfl n)
     (varsOk_star hΓ M0 cd hbs tenv)]
   rfl
