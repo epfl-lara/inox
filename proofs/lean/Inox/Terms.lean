@@ -963,6 +963,9 @@ structure Equation where
   tuples : List SmtEval.native_String := []
   /-- the function values that the certificate names (`TermSteps.fns`) -/
   fns : FnHints := {}
+  /-- the names of the constants of the body that are variables and not functions of no
+  parameters: the variables of the query that the body of a lambda captures -/
+  locals : List String := []
 
 /-- The arguments of a call, if it is one. -/
 def callArgs : Term → Option (List Term)

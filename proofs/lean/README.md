@@ -1234,7 +1234,10 @@ values: its check also takes the instances of the equations `Lc` of the
 applications of lambdas (`Paths.lamClos`), each the equation of a dispatcher
 at a variable of the query and the parameters of the lambda, whose body is
 typed with these parameters and the variables of the query (`lamClosB`, which
-`lamsOf` filters the equations of the certificate with). It says that the
+`lamsOf` filters the equations of the certificate with). The body reads the
+variables of the query that it mentions as variables, which is what a lambda
+captures, where the body of a function reads a constant as a call of a
+function of no parameters (`Equation.locals`, `globalsOf`). It says that the
 query has no solution where each of these variables has the same value of
 Logos as the closure of the body of its equation in the environment of the
 solution, a value of its type (`LamVal`). An application that evaluation goes
