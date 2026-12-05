@@ -2032,9 +2032,17 @@ def testerR (s : SmtEval.native_String) (d : SmtDatatypeDecl) (i : SmtEval.nativ
     else .Apply (.DtTester s d i) x
   | none => .Apply (.DtTester s d i) x
 
+/-- The equality of `x` and `y`, decided where they are the same term or two integers. -/
+def eqR (x y : SmtTerm) : SmtTerm :=
+  if x = y then .Boolean true
+  else match x, y with
+    | .Numeral _, .Numeral _ => .Boolean false
+    | _, _ => .eq x y
+
 /-- `t` reduced under the literals `K`: the subterms that `K` gives a value are that value, an
 `ite` whose condition reduces to a literal is its branch, Boolean operators of literals are
-reduced, an equality of two terms that reduce to the same term is true, and the tester of a
+reduced, an equality of two terms that reduce to the same term is true and one of two
+integers is decided, and the tester of a
 constructor applied to a constructor is decided, as is one of `x` where that of another
 constructor is known true of it. -/
 def red (K : List (SmtTerm × Bool)) : SmtTerm → SmtTerm
@@ -2052,7 +2060,7 @@ def red (K : List (SmtTerm × Bool)) : SmtTerm → SmtTerm
   | .and x y => lookupOr K (.and x y) (andR (red K x) (red K y))
   | .imp x y => lookupOr K (.imp x y) (impR (red K x) (red K y))
   | .eq x y =>
-    lookupOr K (.eq x y) (if red K x = red K y then .Boolean true else .eq (red K x) (red K y))
+    lookupOr K (.eq x y) (eqR (red K x) (red K y))
   | .Apply (.DtTester s d i) x => lookupOr K (.Apply (.DtTester s d i) x)
     (if otherTester K s d i x then .Boolean false else testerR s d i x)
   | t => lookupOr K t t
@@ -2140,7 +2148,7 @@ def redM (m : Std.HashMap SmtTerm Bool) (K : List (SmtTerm × Bool)) : SmtTerm �
   | .imp x y => lookupOrM m (.imp x y) (impR (redM m K x) (redM m K y))
   | .eq x y =>
     lookupOrM m (.eq x y)
-      (if redM m K x = redM m K y then .Boolean true else .eq (redM m K x) (redM m K y))
+      (eqR (redM m K x) (redM m K y))
   | .Apply (.DtTester s d i) x => lookupOrM m (.Apply (.DtTester s d i) x)
     (if otherTester K s d i x then .Boolean false else testerR s d i x)
   | t => lookupOrM m t t

@@ -233,13 +233,22 @@ theorem eval_red (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {K : List
   case eq x y =>
     simp only [red]
     apply eval_lookupOr hK
+    have hx := eval_red hty hwf hK x
+    have hy := eval_red hty hwf hK y
+    unfold eqR
     split
     · next h =>
-      have hx := eval_red hty hwf hK x
-      have hy := eval_red hty hwf hK y
       rw [h] at hx
       simp only [__smtx_model_eval, ← hx, ← hy, eval_eq_self]
-    · simp only [__smtx_model_eval, eval_red hty hwf hK x, eval_red hty hwf hK y]
+    · next hne =>
+      split
+      · next i j hi hj =>
+        rw [hi] at hx hne
+        rw [hj] at hy hne
+        have hij : i ≠ j := fun e => hne (by rw [e])
+        simp only [__smtx_model_eval, ← hx, ← hy, __smtx_model_eval_eq, native_veq]
+        simp [hij]
+      · simp only [__smtx_model_eval, hx, hy]
   case Apply f x =>
     cases f
     case DtTester s d i =>

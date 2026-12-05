@@ -264,7 +264,7 @@ holds under the literals that `p` being true makes known, for each disjunct of
 `true` under the known literals (`red`: a known subterm is its value, an `ite`
 whose condition reduces to a literal is its branch, Boolean operators of
 literals are reduced, `(= x y)` is true when `x` and `y` reduce to the same
-term, and the tester of a constructor applied to a constructor is decided,
+term and false when they reduce to two different integers, `eqR`, and the tester of a constructor applied to a constructor is decided,
 `testerR`, as is one where the tester of another constructor of the same term
 is known true, `otherTester`); and an instance of a defining equation holds.
 The known literals include those that a true disjunction with an operand that reduces to false makes
