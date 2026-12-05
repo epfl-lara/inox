@@ -1285,7 +1285,10 @@ second reading also has the dispatchers and the function variables of the
 table (`fnHints`): the rows of kind `application`, and the variables whose
 row has a function type or that the script gives a dispatcher as its first
 argument. A function type may be over the datatypes of the script, which the
-rows of kind `sort` name the types of (`dataSorts`). `no_input_solution` is of the reading without them. Where the
+rows of kind `sort` name the types of (`dataSorts`). Each dispatcher of the
+hints has a signature, whether or not the query applies a function value of
+its type (`appHints`): the facts may apply one that the query only passes to
+another function. `no_input_solution` is of the reading without them. Where the
 equations of lambdas of that reading are those of closures (`lamsOf`), the
 reports are of `no_solution_of_reachedL` and say how many lambdas it takes as
 the closures of their bodies.
