@@ -1751,6 +1751,16 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   of a pure body: the check takes the clause of each such call in the facts,
   that the call is the body where the assumption holds (`closCallClauses`,
   as `callClauses` where the lambdas are those of `LamBody`).
+  The body may also call a function of the program at an application that
+  evaluation goes through: an activation literal then guards the call where
+  under each of its blockers the body of the lambda, with the arguments of
+  the application for its parameters, reaches the call (`reachesLam`,
+  `Paths.guardsL`). `guardedCallsL` adds these pairs to those of
+  `guardedCalls`, and the instances of the defining equations, the
+  assumptions and the refinements of these calls are covered as those of the
+  other guarded calls are; the application gives a value, the function value
+  is the closure, so its body has a value (`AppSig`) and so have the calls
+  that it reaches (`called_of_reachesLam`).
   The reduction of the entailment reduces the arguments of applications
   (`red`, `eval_red`), so that a call at a conditional argument is the call at
   the branch that the known literals choose. A clause of a step may define a

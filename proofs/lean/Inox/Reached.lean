@@ -27,7 +27,9 @@ The check, `reachedCheck`:
   constants they mention (`closeK`) and what the base makes known. Evaluation goes through a call
   when a base clause reaches it (`reaches` of `Inox/Reach.lean`), or when the body of a call
   already guarded, whose guard is known, reaches it with the arguments of that call for its
-  parameters (`reachesBody`);
+  parameters (`reachesBody`); where the check takes lambdas as the closures of their bodies,
+  `guardedCallsL` adds the calls that the body of a lambda reaches at an application of its
+  dispatcher that evaluation goes through (`reachesLam`);
 - `reachedCovered` accepts a fact that holds without the defining equations (`TermSteps.covered`
   with no equation), or that is an instance of a defining equation guarded by the literal that
   guards its call (`guardedEq`), or that states an assumption that the body of a guarded call
@@ -326,6 +328,63 @@ def pathsOf (r : TermSteps) : Paths where
 clauses of its instances. -/
 def guardedCalls (r : TermSteps) : List (SmtTerm × SmtTerm) :=
   (pathsOf r).calls
+    (r.facts.filterMap (fun t => candOf (__eo_to_smt t)) ++
+      (substituted r).filterMap fun q => candOf q.2)
+
+/-- The applications in the term `t`. -/
+def appTerms : SmtTerm → List SmtTerm
+  | .Apply f a => .Apply f a :: (appTerms f ++ appTerms a)
+  | .and x y | .or x y | .eq x y | .imp x y | .plus x y | .neg x y | .mult x y | .lt x y
+  | .leq x y | .gt x y | .geq x y => appTerms x ++ appTerms y
+  | .not x | .uneg x => appTerms x
+  | .ite c a b => appTerms c ++ appTerms a ++ appTerms b
+  | _ => []
+
+/-- Evaluating the application `t` of the dispatcher to the lambda of the equation `e` goes
+through the call `c`, under the literals `K`: the function value of `t` is the constant of the
+lambda, the first parameter of `e`, or `K` makes them equal, and the body of the lambda, with the
+arguments of `t` for its parameters, reaches `c`. -/
+def reachesLam (D : List Data) (K : List (SmtTerm × Bool)) (c : SmtTerm) (e : Equation)
+    (t : SmtTerm) : Bool :=
+  match (sigOf e).params, smtArgs t, __eo_to_smt e.term with
+  | (l, C) :: _, u :: us, .eq _ rhs =>
+    decide (smtHead t = .UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty) &&
+      paramsB e.params (.UConst (nm l) (trT D C) :: us) &&
+      (decide (u = .UConst (nm l) (trT D C)) ||
+        decide (known K (.eq (.UConst (nm l) (trT D C)) u) = some true) ||
+        decide (known K (.eq u (.UConst (nm l) (trT D C))) = some true)) &&
+      reachesW (substSmt (bindParams e.params (.UConst (nm l) (trT D C) :: us))) K c true rhs
+  | _, _, _ => false
+
+/-- `Paths.guards`, where evaluation also goes through the calls of the bodies of the lambdas of
+`Lc` at the applications `ts` of their dispatchers that it goes through. -/
+def Paths.guardsL (p : Paths) (D : List Data) (Lc : List Equation) (ts : List SmtTerm)
+    (J : List (SmtTerm × SmtTerm)) (d c : SmtTerm) : Bool :=
+  p.enab.any fun q => decide (q.1 = d) && !q.2.isEmpty && q.2.all fun b =>
+    reachedBy p.eqs p.base J (p.under b) c ||
+      Lc.any fun e => ts.any fun t =>
+        reachesLam D (p.under b) c e t && reachedBy p.eqs p.base J (p.under b) t
+
+/-- The pairs of `J0` and those of `cands` of an activation literal and a call that it guards
+(`Paths.guardsL`), each given those before it. -/
+def Paths.callsL (p : Paths) (D : List Data) (Lc : List Equation) (ts : List SmtTerm)
+    (J0 cands : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  cands.foldl (fun J q => if !J.contains q && p.guardsL D Lc ts J q.1 q.2 then q :: J else J) J0
+
+/-- The applications of the dispatchers of the lambdas of `Lc` in the definitions, the facts and
+the base clauses of `r`. -/
+def lamApps (r : TermSteps) (D : List Data) (Lc : List Equation) : List SmtTerm :=
+  (((pathsOf r).defs.map Prod.snd ++ (r.facts.map __eo_to_smt).flatMap appTerms ++
+      (r.base.map __eo_to_smt).flatMap appTerms).filter
+    fun t => Lc.any fun e =>
+      decide (smtHead t = .UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)).eraseDups
+
+/-- `guardedCalls`, with the calls that the bodies of the lambdas of `Lc` make, where the check
+takes them as the closures of their bodies. -/
+def guardedCallsL (r : TermSteps) (D : List Data) (Lc : List Equation) :
+    List (SmtTerm × SmtTerm) :=
+  if Lc.isEmpty then guardedCalls r
+  else (pathsOf r).callsL D Lc (lamApps r D Lc) (guardedCalls r)
     (r.facts.filterMap (fun t => candOf (__eo_to_smt t)) ++
       (substituted r).filterMap fun q => candOf q.2)
 
@@ -994,15 +1053,6 @@ def argOkV (D : List Data) (Γ : List (Id × Ty)) (T : Ty) (u : SmtTerm) : Bool 
     | some T' => tyEqB D T' T
     | none => false
 
-/-- The applications in the term `t`. -/
-def appTerms : SmtTerm → List SmtTerm
-  | .Apply f a => .Apply f a :: (appTerms f ++ appTerms a)
-  | .and x y | .or x y | .eq x y | .imp x y | .plus x y | .neg x y | .mult x y | .lt x y
-  | .leq x y | .gt x y | .geq x y => appTerms x ++ appTerms y
-  | .not x | .uneg x => appTerms x
-  | .ite c a b => appTerms c ++ appTerms a ++ appTerms b
-  | _ => []
-
 /-- The clause of the application `t` of a function of `eqs` whose body is an assumption `c` of
 a body `a`, pure expressions of its parameters, to terms of the types of its parameters: where
 `c` holds at the terms, the application is `a` at the terms. -/
@@ -1294,9 +1344,9 @@ instance of a defining equation whose guard guards its call, or an assumption of
 guard holds, or one of the query, in the program with the refinements `R`. -/
 def reachedCovered0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     (typed : Bool) (Ra : List AppRef) (Ls : List Equation := []) (Lc : List Equation := []) : Term → Bool :=
-  let J := guardedCalls r
   let p := pathsOf r
   let D := dataOf r
+  let J := guardedCallsL r D Lc
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
   let qs := queryOf r.tuples (appIds r) r.query
@@ -1622,9 +1672,9 @@ def Cover0.covers (c : Cover0) (t : Term) : Bool :=
 /-- What `reachedCovered0T r R Rr typed Ra Ls` reads from the certificate. -/
 def cover0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     (typed : Bool) (Ra : List AppRef) (Ls : List Equation := []) (Lc : List Equation := []) : Cover0 :=
-  let J := guardedCalls r
   let p := pathsOf r
   let D := dataOf r
+  let J := guardedCallsL r D Lc
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
   let qs := queryOf r.tuples (appIds r) r.query
@@ -5179,6 +5229,155 @@ theorem closValClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   obtain ⟨e', he', rfl⟩ := List.mem_map.mp hp
   exact ⟨(hEq e' he').1, (hEq e' he').2.1, (hEq e' he').2.2.1⟩
 
+/-- A call that the body of a lambda reaches, at an application of its dispatcher that gives a
+value, gives a value: the function value is the same value of Logos as the closure of the lambda,
+so the closure has a result at the arguments (`AppSig`), the value of its body. -/
+theorem called_of_reachesLam (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths}
+    {M : SmtModel} (hM : Ctx G O P D S Γ env p M) {K : List (SmtTerm × Bool)} (hK : KSound M K)
+    {e : Equation} (hL : LamClos D S Γ env e) {c t : SmtTerm}
+    (hpar : Called G O P D S M t) (h : reachesLam D K c e t = true) : Called G O P D S M c := by
+  obtain ⟨c0, C, xs, s0, hps, hΓc, hs0, happ, hs0n, hs0p, hs0r, hpnd, hfr, hbty, hpe, hterm,
+    hvals, cv, hcv, hclo, hcveq⟩ := hL
+  unfold reachesLam at h
+  cases hta : smtArgs t with
+  | nil => simp [hps, hta] at h
+  | cons u us =>
+  simp only [hps, hta, hterm, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨hhd, hparams⟩, hfirst⟩, hr⟩ := h
+  obtain ⟨hσ, _⟩ := params_of_paramsB hty hM.wf hparams
+  obtain ⟨s', hs'S, us', vs, hl, hus, hvs, n, v, hcall'⟩ := hpar
+  have hhead := congrArg smtHead hl
+  have hargs := congrArg smtArgs hl
+  simp only [smtHead_spine, smtArgs_spine, smtHead, smtArgs, List.nil_append] at hhead hargs
+  rw [hta] at hargs
+  subst hargs
+  rw [hhd] at hhead
+  have hss : s0 = s' :=
+    sig_eq_of_name hS.nodup hs0 hs'S (hs0n.trans (nm_inj (uconst_inj hhead)))
+  subst hss
+  rcases sres_cases hP hs0 hcall' with ⟨hf, -⟩ | ⟨hA, w, ws, rfl, hca⟩
+  · rw [happ] at hf; cases hf
+  simp only [List.map_cons, List.cons.injEq] at hus
+  have hvs0 := hvs
+  replace hvs : List.Forall₂ (HasV D) (w :: ws) ((sigOf e).params.map Prod.snd) := hs0p ▸ hvs
+  rw [hps] at hvs
+  simp only [List.map_cons] at hvs
+  cases hvs with
+  | cons hwC hws =>
+  have hcM : __smtx_model_eval M (.UConst (nm c0) (trT D C)) = trV D cv :=
+    hM.vars c0 C hΓc cv hcv
+  have hcvC : HasV D cv C := hE c0 C hΓc cv hcv
+  have hwc : trV D w = trV D cv := by
+    rcases hfirst with (hfirst | hfirst) | hfirst
+    · rw [← hus.1, hfirst, hcM]
+    · have := hK _ (known_mem hfirst)
+      rw [eval_eq_term, hcM, hus.1, eval_eq_trV hS.data hcvC] at this
+      simp only [trV, SmtValue.Boolean.injEq, decide_eq_true_eq] at this
+      exact this.symm
+    · have := hK _ (known_mem hfirst)
+      rw [eval_eq_term, hcM, hus.1, eval_eq_trV hS.data hwC] at this
+      simpa only [trV, SmtValue.Boolean.injEq, decide_eq_true_eq] using this
+  obtain ⟨m, v0, hv0, -⟩ := hA.2.2.2.2.1 n w ws v (.ClosureV (lamParams xs) (bodyOf e) env) ws
+    hvs0 (hs0p ▸ hps ▸ List.Forall₂.cons hclo hws)
+    (by show trV D w :: ws.map (trV D) = _ :: ws.map (trV D); rw [hwc.trans hcveq]) hca
+  have hxs : List.Forall₂ (fun u p => HasV D u p.2) ws xs :=
+    List.forall₂_map_right_iff.mp hws
+  have hvs' : List.Forall₂ (HasV D) (.ClosureV (lamParams xs) (bodyOf e) env :: ws)
+      ((sigOf e).params.map Prod.snd) := by
+    rw [hps]
+    exact .cons hclo hws
+  obtain ⟨hwf', hcallsT, -⟩ := bound_model' (G := G) (O := O) (P := P) hS hfr hM.wf hvs'
+  rw [hps] at hwf' hcallsT
+  have hT : Through D S (xs ++ Γ)
+      (substSmt (bindParams e.params (.UConst (nm c0) (trT D C) :: us))) M
+      (setConsts M (bindValues (ptys D ((c0, C) :: xs))
+        ((Value.ClosureV (lamParams xs) (bodyOf e) env :: ws).map (trV D)))) := by
+    intro e' T' h'
+    rw [eval_subst hσ M _ (noBinder_tr h'), bindingValues_bindParams, hpe, hps]
+    simp only [List.map_cons]
+    rw [hcM, hcveq, hus.2]
+  cases env with
+  | Env tys vars =>
+  rw [fapply] at hv0
+  split at hv0
+  · cases hv0
+  rw [param_ids_lamParams] at hv0
+  split at hv0
+  case h_2 => cases hv0
+  case h_3 => cases hv0
+  next bs hbs =>
+  have hEb := envTy_bounds hE hxs hbs
+  rw [hps] at hpnd
+  simp only [List.map_cons, List.nodup_cons] at hpnd
+  have hV1 := varsOk_closure hM.vars hpnd hΓc hcv hcveq.symm hxs hbs
+  obtain ⟨s2, hs2, us0, vs0, rfl, hus0, hvs0', hcall0⟩ :=
+    called_of_reachesW hO hty hS hP (call_ty' hO hty hS hP _) hbty _ _ hEb hv0 _ hwf'
+      (hcallsT _ (hM.calls _)) hV1 M _ hM.wf hT K hK c hr
+  refine ⟨s2, hs2, us0.map (substSmt (bindParams e.params (.UConst (nm c0) (trT D C) :: us))),
+    vs0, ?_, ?_, hvs0', hcall0⟩
+  · rw [substSmt_spine]
+    congr 1
+    simp only [substSmt, substConst]
+    rw [List.find?_eq_none.mpr]
+    intro b hb hbe
+    simp only [Bool.and_eq_true, beq_iff_eq] at hbe
+    have hm := mem_bindParams hb
+    rw [hpe, hps] at hm
+    simp only [ptys, List.mem_map] at hm
+    obtain ⟨q, hq, hqe⟩ := hm
+    have h1 : nm q.1 = b.1 := congrArg Prod.fst hqe
+    exact hfr q (hps ▸ hq) s2 hs2 (nm_inj (h1.trans hbe.1))
+  · rw [List.map_map]
+    exact hus0
+
+/-- An activation literal that guards a call, also through the bodies of the lambdas, implies
+that the call gives a value. -/
+theorem inv_guardsL (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
+    (hM : Ctx G O P D S Γ env p M) {Lc : List Equation} (hL : ∀ e ∈ Lc, LamClos D S Γ env e)
+    {ts : List SmtTerm} {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
+    {d c : SmtTerm} (h : p.guardsL D Lc ts J d c = true) : Inv G O P D S M ((d, c) :: J) := by
+  intro q hq hd
+  rcases List.mem_cons.mp hq with rfl | hq
+  · simp only [Paths.guardsL, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq,
+      Bool.not_eq_true', List.all_eq_true, Bool.or_eq_true] at h
+    obtain ⟨x, hx, ⟨hxd, hne⟩, hall⟩ := h
+    subst hxd
+    obtain ⟨b, hb, hbv⟩ := hM.enab x hx (by intro h0; simp [h0] at hne) hd
+    have hK := kSound_under hty hM.wf
+      (kSound_append (kSound_closeK hM.close (p.defs.length + p.ones.length)
+        (lits_sound b true hbv)) hM.known)
+    rcases hall b hb with h | ⟨e, he, t, _, hl, ht⟩
+    · exact called_of_reachedBy hO hty hS hP hE hM hJ hK h
+    · exact called_of_reachesLam hO hty hS hP hE hM hK (hL e he)
+        (called_of_reachedBy hO hty hS hP hE hM hJ hK ht) hl
+  · exact hJ q hq hd
+
+/-- The guards of `guardedCallsL` imply that their calls give values. -/
+theorem inv_callsL (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {r : TermSteps} {M : SmtModel}
+    (hM : Ctx G O P D S Γ env (pathsOf r) M) {Lc : List Equation}
+    (hL : ∀ e ∈ Lc, LamClos D S Γ env e) : Inv G O P D S M (guardedCallsL r D Lc) := by
+  have h0 : Inv G O P D S M (guardedCalls r) := inv_calls hO hty hS hP hE hM _
+  unfold guardedCallsL
+  split
+  · exact h0
+  have : ∀ (ts : List SmtTerm) (cands J : List (SmtTerm × SmtTerm)), Inv G O P D S M J →
+      Inv G O P D S M ((pathsOf r).callsL D Lc ts J cands) := by
+    intro ts cands
+    induction cands with
+    | nil => exact fun _ h => h
+    | cons q cands ih =>
+      intro J hJ
+      simp only [Paths.callsL, List.foldl_cons]
+      split
+      · next hg =>
+        simp only [Bool.and_eq_true] at hg
+        exact ih _ (inv_guardsL hO hty hS hP hE hM hL hJ hg.2)
+      · exact ih _ hJ
+  exact this _ _ _ h0
+
 /-- A clause of `closHoldClause` holds: where its guard is true, the application that evaluation
 goes through has a value, the function value is the same value of Logos as the closure of the
 lambda, so the closure has a result at the arguments (`AppSig`), the value of its body, whose
@@ -5435,19 +5634,17 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
   intro M ⟨hA, honly⟩ hsat
   have hM := ctx_of hty hA honly hsub hsat hbase
     (fun e he => ⟨sigOf e, (hE e he).1, bodyOf e, (hE e he).2⟩)
-  have hJ := inv_calls hO hty hS hP hEnv hM
-    (r.facts.filterMap (fun t => candOf (__eo_to_smt t)) ++
-      (substituted r).filterMap fun q => candOf q.2)
-  have hok : ∀ φ, (guardedEq r.equations (guardedCalls r) φ ||
-      (pathsOf r).assumed (dataOf r) (sigsR r) (guardedCalls r) φ ||
+  have hJ := inv_callsL hO hty hS hP hEnv hM hLc
+  have hok : ∀ φ, (guardedEq r.equations (guardedCallsL r (dataOf r) Lc) φ ||
+      (pathsOf r).assumed (dataOf r) (sigsR r) (guardedCallsL r (dataOf r) Lc) φ ||
       (pathsOf r).assumedQuery (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
         (queryOf r.tuples (appIds r) r.query) R.isEmpty φ ||
-      (pathsOf r).refined (dataOf r) (sigsR r) (guardedCalls r) Rr φ ||
-      (pathsOf r).refinedA (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (guardedCalls r) Ra φ ||
-      (pathsOf r).lamEq (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (guardedCalls r) Ls φ ||
-      R.isEmpty && (pathsOf r).bodyInst (dataOf r) (sigsR r) (guardedCalls r) φ ||
-      (pathsOf r).lamClos (guardedCalls r) Lc φ ||
-      (pathsOf r).unreach (dataOf r) (sigsR r) (guardedCalls r) φ)
+      (pathsOf r).refined (dataOf r) (sigsR r) (guardedCallsL r (dataOf r) Lc) Rr φ ||
+      (pathsOf r).refinedA (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (guardedCallsL r (dataOf r) Lc) Ra φ ||
+      (pathsOf r).lamEq (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (guardedCallsL r (dataOf r) Lc) Ls φ ||
+      R.isEmpty && (pathsOf r).bodyInst (dataOf r) (sigsR r) (guardedCallsL r (dataOf r) Lc) φ ||
+      (pathsOf r).lamClos (guardedCallsL r (dataOf r) Lc) Lc φ ||
+      (pathsOf r).unreach (dataOf r) (sigsR r) (guardedCallsL r (dataOf r) Lc) φ)
         = true → __smtx_model_eval M φ = SmtValue.Boolean true := by
     intro φ hφ
     rcases Bool.or_eq_true_iff.mp hφ with hφ | hφ
