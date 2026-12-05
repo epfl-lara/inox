@@ -55,19 +55,22 @@ def primTy : Sexp → Option Ty
   | .expr [.atom "_", .atom "BitVec", .atom n] =>
     if !n.isEmpty && n.all Char.isDigit && n.toNat! > 0 then some (.BVType true n.toNat!)
     else none
+  | .expr [.atom "!", .expr [.atom "_", .atom "BitVec", .atom n], .atom ":unsigned"] =>
+    if !n.isEmpty && n.all Char.isDigit && n.toNat! > 0 then some (.BVType false n.toNat!)
+    else none
   | _ => none
 
-/-- The types that are read: bit-vectors are signed, as Inox reads them by default. -/
+/-- The types that are read: bit-vectors are signed, as Inox reads them by default, or
+unsigned. -/
 def isPrimTy : Ty → Bool
-  | .IntegerType | .BooleanType | .RealType => true
-  | .BVType s _ => s
+  | .IntegerType | .BooleanType | .RealType | .BVType _ _ => true
   | _ => false
 
 /-- The type of a variable of the query is that of the variable of the input, where Logos
 reads a signed bit-vector as an unsigned one. -/
 def primEq : Ty → Ty → Bool
   | .IntegerType, .IntegerType | .BooleanType, .BooleanType | .RealType, .RealType => true
-  | .BVType s w, .BVType s' w' => s && !s' && w == w'
+  | .BVType _ w, .BVType s' w' => !s' && w == w'
   | _, _ => false
 
 theorem primEq_prim {a b : Ty} (h : primEq a b = true) : isPrimTy a = true := by
@@ -2792,8 +2795,8 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) : Except String In
   -- the sorts that no definition declares are uninterpreted sorts, which are type parameters
   let t0 := unintTable us symbols
   let dts := (Inox.Input.sortsOf t0 true "Int" definitions).map (·.1)
-  let t : Table := ⟨t0.rows.map fun (a, k, d) =>
-    if k == "sort" && !dts.contains (t0.id a) then (a, "usort", d) else (a, k, d)⟩
+  let t : Table := { t0 with rows := t0.rows.map fun (a, k, d) =>
+    if k == "sort" && !dts.contains (t0.id a) then (a, "usort", d) else (a, k, d) }
   let c : Ctx := ⟨t, "Int", true, []⟩
   let fs := funsOf t true "Int" definitions
   let sorts := Inox.Input.sortsOf t true "Int" definitions

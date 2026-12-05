@@ -1568,8 +1568,14 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   infinities and of the numbers out of range to a bit-vector unspecified, so
   Inox prints `FPToBV` as a `let` of the number, whose body gives NaN `0` and
   saturates the others around `fp.to_sbv` or `fp.to_ubv`: that whole form, and
-  only it, is read as the `FPToBV` (`fpToBVOf`). On the corpus it covers 48
-  of the 72 constraints, among which that of `bags/split-preserves-content`, with its two
+  only it, is read as the `FPToBV` (`fpToBVOf`). The operations on bit-vectors
+  are read as Inox prints them, where the signedness of the operator is that of
+  its operands: `bvslt` and `bvult` are both `LessThan`, `bvsrem` and `bvurem`
+  both `Remainder`, an extraction of the low bits is a `BVNarrowingCast`, and an
+  extension a `BVWideningCast` to the width of its operand, which the sort of a
+  variable, the digits of a literal or the operations around it give
+  (`widthOf`), and the extension. On the corpus it covers 48 of the 72
+  constraints, among which that of `bags/split-preserves-content`, with its two
   recursive functions, and those with quantifiers, uninterpreted functions,
   errors, sets, maps, merges of maps, reals or bitvectors. The others are those
   of the `simplifications` scripts, which have operations that the reader
@@ -1723,7 +1729,29 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   construction of a sort with an invariant is lowered to the assumption of the
   invariant of its arguments (`instInv`), where the body of the invariant
   doesn't depend on the fuel or the types, and a variable of a signed
-  bit-vector to the signed view of the unsigned variable of Logos. A constraint
+  bit-vector to the signed view of the unsigned variable of Logos, and one of
+  an unsigned bit-vector to the variable of Logos. An operation on
+  bit-vectors whose bits don't depend on the signedness of its operands
+  (`BvBin`, `BvUn`: the bitwise ones, the shifts, the sums, the differences,
+  the products and the negations) is lowered as itself on unsigned operands
+  (`Lowers.bin`, `Lowers.un`, which also cover the casts), and on signed ones
+  to the signed view of the operation on their unsigned views
+  (`Lowers.binSigned`, `Lowers.unSigned`), and a conditional of signed
+  bit-vectors to the signed view of the conditional of their unsigned views
+  (`Lowers.pullIte`). The division, the remainder and the modulo of signed
+  bit-vectors and the extension of a signed one, which Logos reads as the
+  operation on signed views turned unsigned, are lowered to the signed view of
+  that (`Lowers.resign`, `signedOut`), and the narrowing of a signed
+  bit-vector whose width the form of what it is lowered to shows (`widthE`) to
+  the signed view of the narrowing of the unsigned one (`Lowers.narrowSigned`,
+  `twos_low`). Logos reads `bvadd`, `bvmul`, `bvand`, `bvor` and `bvxor` with
+  a trailing neutral element of the width of their operands, as it reads `+`
+  with a trailing `0`: the lowering doesn't know the widths of variables, nor
+  that their values are below `2 ^ w`, which the neutral elements of the
+  bitwise operations need, so these and the narrowing of a variable stay
+  trusted, as do `bv2nat` and `int2bv`, which the translation doesn't
+  translate, and the functions of bit-vectors, whose parameters and results
+  are lowered as values of the kinds of Logos, unsigned. A constraint
   that the query assumes is lowered to the assumption of what it is lowered to
   (`holdsCheck`), the query may assume boolean variables of its own (`litOk`),
   and the functions that it calls and that no equation defines have the bodies

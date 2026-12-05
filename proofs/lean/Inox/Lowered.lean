@@ -24,7 +24,8 @@ value of the parameter: no lambdas yet. A
 construction of a sort with an invariant is lowered to the assumption of the invariant of its
 arguments (`instInv`), where its body doesn't depend on the fuel or the types. A signed
 bit-vector may be lowered to the signed view of an unsigned one, as Logos reads bit-vectors,
-whose unsigned view is then the unsigned one (`toUnsigned`). It follows the kinds of the
+whose unsigned view is then the unsigned one (`toUnsigned`), and an operation on signed
+bit-vectors to the signed view of the operation on their unsigned views (`bvArm`). It follows the kinds of the
 values, so that a field of a value of a datatype is known to be an integer where the field is
 of the integers and the value is a construction of fields of their kinds (`Has`).
 -/
@@ -1032,6 +1033,15 @@ def kids : Expr → Option (Nat × List Expr)
   | .IfExpr c a b => some (16, [c, a, b])
   | .Assume p a => some (17, [p, a])
   | .Tuple es => some (18, es)
+  | .BVNot a => some (19, [a])
+  | .BVAnd a b => some (20, [a, b])
+  | .BVOr a b => some (21, [a, b])
+  | .BVXor a b => some (22, [a, b])
+  | .BVShiftLeft a b => some (23, [a, b])
+  | .BVAShiftRight a b => some (24, [a, b])
+  | .BVLShiftRight a b => some (25, [a, b])
+  | .BVWideningCast a _ => some (26, [a])
+  | .BVNarrowingCast a _ => some (27, [a])
   | _ => none
 
 /-- What the lowering inlines for the variable `x` of `e`: the expression at its first position
@@ -1212,6 +1222,152 @@ theorem nullaryOf_spec {e : Expr} {c : Id} (h : nullaryOf e = some c) :
   split at h
   · cases h; exact ⟨_, rfl⟩
   · cases h
+
+/-! ## Operations on bit-vectors
+
+A signed bit-vector of the input is the signed view of an unsigned one in the query, as Logos
+reads bit-vectors. The operations whose bits don't depend on the signedness of their operands
+(`BvBin.flips`, `BvUn.flips`) are lowered to the signed view of the operation on the unsigned
+ones, and those that do (`signedOut`) to the signed view of the unsigned view of the operation
+on the signed views, which is what the query reads them as. -/
+
+/-- The binary operations on bit-vectors that are lowered as themselves. -/
+inductive BvBin where
+  | and | or | xor | shl | ashr | lshr | plus | minus | times
+  deriving DecidableEq
+
+def BvBin.e : BvBin → Expr → Expr → Expr
+  | .and, a, b => .BVAnd a b
+  | .or, a, b => .BVOr a b
+  | .xor, a, b => .BVXor a b
+  | .shl, a, b => .BVShiftLeft a b
+  | .ashr, a, b => .BVAShiftRight a b
+  | .lshr, a, b => .BVLShiftRight a b
+  | .plus, a, b => .Plus a b
+  | .minus, a, b => .Minus a b
+  | .times, a, b => .Times a b
+
+def BvBin.f : BvBin → Value → Value → Result Value
+  | .and, a, b => bv_binary .AndOp a b
+  | .or, a, b => bv_binary .OrOp a b
+  | .xor, a, b => bv_binary .XorOp a b
+  | .shl, a, b => bv_binary .ShiftLeftOp a b
+  | .ashr, a, b => bv_binary .AShiftRightOp a b
+  | .lshr, a, b => bv_binary .LShiftRightOp a b
+  | .plus, a, b => arith_plus a b
+  | .minus, a, b => arith_minus a b
+  | .times, a, b => arith_times a b
+
+/-- The binary operation that an expression is, with its operands. -/
+def binOf : Expr → Option (BvBin × Expr × Expr)
+  | .BVAnd a b => some (.and, a, b)
+  | .BVOr a b => some (.or, a, b)
+  | .BVXor a b => some (.xor, a, b)
+  | .BVShiftLeft a b => some (.shl, a, b)
+  | .BVAShiftRight a b => some (.ashr, a, b)
+  | .BVLShiftRight a b => some (.lshr, a, b)
+  | .Plus a b => some (.plus, a, b)
+  | .Minus a b => some (.minus, a, b)
+  | .Times a b => some (.times, a, b)
+  | _ => none
+
+theorem binOf_spec {e a b : Expr} {o : BvBin} (h : binOf e = some (o, a, b)) : e = o.e a b := by
+  unfold binOf at h
+  split at h <;> first | (cases h; rfl) | cases h
+
+/-- The unary operations on bit-vectors that are lowered as themselves. -/
+inductive BvUn where
+  | not | neg | wide (v : Int) | narrow (v : Int)
+  deriving DecidableEq
+
+def BvUn.e : BvUn → Expr → Expr
+  | .not, a => .BVNot a
+  | .neg, a => .UMinus a
+  | .wide v, a => .BVWideningCast a v
+  | .narrow v, a => .BVNarrowingCast a v
+
+def bvNotV : Value → Result Value
+  | .BVV s w x => .Ok (.BVV s w (pow2 w - 1 - x))
+  | _ => .Stuck
+
+def BvUn.f : BvUn → Value → Result Value
+  | .not, a => bvNotV a
+  | .neg, a => arith_neg a
+  | .wide v, a => bv_cast a v
+  | .narrow v, a => bv_cast a v
+
+/-- Whether the bits of the result don't depend on the signedness of the operand. -/
+def BvUn.flips : BvUn → Bool
+  | .not | .neg => true
+  | _ => false
+
+/-- The unary operation that an expression is, with its operand. -/
+def unOf : Expr → Option (BvUn × Expr)
+  | .BVNot a => some (.not, a)
+  | .UMinus a => some (.neg, a)
+  | .BVWideningCast a v => some (.wide v, a)
+  | .BVNarrowingCast a v => some (.narrow v, a)
+  | _ => none
+
+theorem unOf_spec {e a : Expr} {o : BvUn} (h : unOf e = some (o, a)) : e = o.e a := by
+  unfold unOf at h
+  split at h <;> first | (cases h; rfl) | cases h
+
+/-- The expressions whose values are signed bit-vectors where they have one: the operations
+whose result depends on the signedness of the operands, on a signed operand, and a signed
+view. -/
+def signedOut : Expr → Bool
+  | .Division (.BVUnsignedToSigned _) _ | .Remainder (.BVUnsignedToSigned _) _
+  | .Modulo (.BVUnsignedToSigned _) _ | .BVWideningCast (.BVUnsignedToSigned _) _ => true
+  | _ => false
+
+/-- The width of the bit-vectors that an expression evaluates to, where its form tells it. -/
+def widthE : Expr → Option Int
+  | .BVLiteral _ w _ => some w
+  | .BVWideningCast _ v | .BVNarrowingCast _ v => some v
+  | .BVSignedToUnsigned a | .BVUnsignedToSigned a => widthE a
+  | _ => none
+
+/-- The rules of the operations on bit-vectors, where `rec` is the check of the operands. -/
+def bvArm (rec : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool)
+    (Γ : Id → Option (Expr × LK)) (e e' : Expr) : Bool :=
+  (match binOf e, binOf e' with
+    | some (o, a, b), some (o', a', b') =>
+      decide (o = o') && rec Γ a a' .any && rec Γ b b' .any
+    | _, _ => false) ||
+  (match binOf e, e' with
+    | some (o, a, b), .BVUnsignedToSigned e'' =>
+      match binOf e'' with
+      | some (o', a', b') => decide (o = o') &&
+        rec Γ a (.BVUnsignedToSigned a') .prim &&
+        rec Γ b (.BVUnsignedToSigned b') .prim
+      | none => false
+    | _, _ => false) ||
+  (match unOf e, unOf e' with
+    | some (o, a), some (o', a') => decide (o = o') && rec Γ a a' .any
+    | _, _ => false) ||
+  (match unOf e, e' with
+    | some (o, a), .BVUnsignedToSigned e'' =>
+      match unOf e'' with
+      | some (o', a') => decide (o = o') && o.flips &&
+        rec Γ a (.BVUnsignedToSigned a') .prim
+      | none => false
+    | _, _ => false) ||
+  (match e, e' with
+    | .BVNarrowingCast a v, .BVUnsignedToSigned (.BVNarrowingCast a' v') =>
+      match widthE a' with
+      | some u => decide (v = v') && decide (v ≤ u) &&
+        rec Γ a (.BVUnsignedToSigned a') .prim
+      | none => false
+    | _, _ => false) ||
+  (match e' with
+    | .BVUnsignedToSigned (.BVSignedToUnsigned e'') =>
+      signedOut e'' && rec Γ e e'' .prim
+    | _ => false) ||
+  (match e' with
+    | .BVUnsignedToSigned (.IfExpr c' a' b') =>
+      rec Γ e (.IfExpr c' (.BVUnsignedToSigned a') (.BVUnsignedToSigned b')) .prim
+    | _ => false)
 
 mutual
 /-- Whether `e` is lowered to `e'` with values of the kind `k`, in at most `n` steps of the
@@ -1460,7 +1616,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     | .FiniteSet es T, .SetAdd t' a' =>
       foldArm S Γ (fun el x x' => lowersCheck S n Γ x x' el.lk) k (.FiniteSet es T)
         (.SetAdd t' a')
-    | _, _ => false
+    | e, e' => Sub .prim k && bvArm (lowersCheck S n) Γ e e'
 
 /-- Whether each of `es` is lowered to the expression of `es'` at its position, with any
 values. -/
@@ -1519,6 +1675,35 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (ha : Lowers S Γ a (.BVUnsignedToSigned a') .prim)
       (hb : Lowers S Γ b (.BVUnsignedToSigned b') .prim) :
       Lowers S Γ (.Equals a b) (.Equals a' b') .prim
+  /-- A binary operation on bit-vectors, of operands lowered as themselves. -/
+  | bin {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (o : BvBin) (ha : Lowers S Γ a a' .any)
+      (hb : Lowers S Γ b b' .any) : Lowers S Γ (o.e a b) (o.e a' b') .prim
+  /-- A binary operation on signed bit-vectors: the signed view of the operation on their
+  unsigned views, whose bits are the same. -/
+  | binSigned {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (o : BvBin)
+      (ha : Lowers S Γ a (.BVUnsignedToSigned a') .prim)
+      (hb : Lowers S Γ b (.BVUnsignedToSigned b') .prim) :
+      Lowers S Γ (o.e a b) (.BVUnsignedToSigned (o.e a' b')) .prim
+  /-- A unary operation on bit-vectors, of an operand lowered as itself. -/
+  | un {Γ : Id → Option (Expr × LK)} {a a' : Expr} (o : BvUn) (ha : Lowers S Γ a a' .any) :
+      Lowers S Γ (o.e a) (o.e a') .prim
+  /-- A unary operation on a signed bit-vector whose bits don't depend on its signedness. -/
+  | unSigned {Γ : Id → Option (Expr × LK)} {a a' : Expr} (o : BvUn) (ho : o.flips = true)
+      (ha : Lowers S Γ a (.BVUnsignedToSigned a') .prim) :
+      Lowers S Γ (o.e a) (.BVUnsignedToSigned (o.e a')) .prim
+  /-- The low bits of a signed bit-vector of a known width: those of its unsigned view. -/
+  | narrowSigned {Γ : Id → Option (Expr × LK)} {a a' : Expr} {u v : Int}
+      (ha : Lowers S Γ a (.BVUnsignedToSigned a') .prim) (hw : widthE a' = some u) (hv : v ≤ u) :
+      Lowers S Γ (.BVNarrowingCast a v) (.BVUnsignedToSigned (.BVNarrowingCast a' v)) .prim
+  /-- A conditional of signed bit-vectors: the signed view of the conditional of their unsigned
+  views. -/
+  | pullIte {Γ : Id → Option (Expr × LK)} {e c' a' b' : Expr}
+      (h : Lowers S Γ e (.IfExpr c' (.BVUnsignedToSigned a') (.BVUnsignedToSigned b')) .prim) :
+      Lowers S Γ e (.BVUnsignedToSigned (.IfExpr c' a' b')) .prim
+  /-- A signed bit-vector is the signed view of its unsigned view. -/
+  | resign {Γ : Id → Option (Expr × LK)} {e e' : Expr} (h : Lowers S Γ e e' .prim)
+      (hs : signedOut e' = true) :
+      Lowers S Γ e (.BVUnsignedToSigned (.BVSignedToUnsigned e')) .prim
   /-- An error has no value, whatever it is lowered to. -/
   | error {Γ : Id → Option (Expr × LK)} (e' : Expr) (k : LK) : Lowers S Γ .Error e' k
   | weaken {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k k' : LK} (h : Lowers S Γ e e' k)
@@ -2470,6 +2655,248 @@ theorem unsigned_of {Q : Program} {env : Env} {a' : Expr} {w x : Int} {m : Int}
   obtain ⟨w', x', he, h'⟩ := toSigned_inv (h f hf)
   cases he
   exact h'
+
+/-! ### Bit-vectors -/
+
+theorem toSigned_ok {Q : Program} {fuel : Int} {env : Env} {a : Expr} {w x : Int}
+    (h : feval G O Q fuel env a = .Ok (.BVV false w x)) :
+    feval G O Q fuel env (.BVUnsignedToSigned a) = .Ok (.BVV true w x) := by
+  simp only [feval, h]
+
+theorem toUnsigned_ok {Q : Program} {fuel : Int} {env : Env} {a : Expr} {w x : Int}
+    (h : feval G O Q fuel env a = .Ok (.BVV true w x)) :
+    feval G O Q fuel env (.BVSignedToUnsigned a) = .Ok (.BVV false w x) := by
+  simp only [feval, h]
+
+theorem feval_bin {Q : Program} {fuel : Int} {env : Env} (o : BvBin) (a b : Expr) :
+    feval G O Q fuel env (o.e a b) =
+      match feval G O Q fuel env a with
+      | .Ok va =>
+        (match feval G O Q fuel env b with
+        | .Ok vb => o.f va vb
+        | .Stuck => .Stuck
+        | .OutOfFuel => .OutOfFuel)
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel := by
+  cases o <;> simp only [BvBin.e, BvBin.f, feval] <;>
+    (generalize feval G O Q fuel env a = ra
+     generalize feval G O Q fuel env b = rb
+     cases ra <;> cases rb <;> rfl)
+
+theorem feval_un {Q : Program} {fuel : Int} {env : Env} (o : BvUn) (a : Expr) :
+    feval G O Q fuel env (o.e a) =
+      match feval G O Q fuel env a with
+      | .Ok va => o.f va
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel := by
+  cases o <;> simp only [BvUn.e, BvUn.f, feval] <;>
+    (generalize feval G O Q fuel env a = ra
+     cases ra with
+     | Ok va => cases va <;> rfl
+     | _ => rfl)
+
+theorem bin_args {o : BvBin} {a b v : Value} (h : o.f a b = .Ok v) :
+    IsPrim a = true ∧ IsPrim b = true ∧ IsPrim v = true := by
+  cases o
+  all_goals
+    simp only [BvBin.f] at h
+    first
+    | exact ⟨(plus_args h).1, (plus_args h).2, plus_prim h⟩
+    | exact ⟨(minus_args h).1, (minus_args h).2, minus_prim h⟩
+    | exact ⟨(times_args h).1, (times_args h).2, times_prim h⟩
+    | (unfold bv_binary at h
+       split at h
+       · split at h
+         · split at h
+           · cases h
+             exact ⟨rfl, rfl, rfl⟩
+           · cases h
+         · cases h
+       · cases h)
+
+theorem un_args {o : BvUn} {a v : Value} (h : o.f a = .Ok v) : IsPrim a = true ∧ IsPrim v = true := by
+  cases o
+  all_goals simp only [BvUn.f] at h
+  · unfold bvNotV at h; split at h
+    · cases h; exact ⟨rfl, rfl⟩
+    · cases h
+  · exact ⟨neg_args h, neg_prim h⟩
+  all_goals
+    unfold bv_cast at h; split at h
+    · cases h; exact ⟨rfl, rfl⟩
+    · cases h
+
+/-- The bits of a binary operation don't depend on the signedness of its operands. -/
+theorem bin_signed {o : BvBin} {w x w' y : Int} {v : Value}
+    (h : o.f (.BVV true w x) (.BVV true w' y) = .Ok v) :
+    ∃ r, v = .BVV true w r ∧ o.f (.BVV false w x) (.BVV false w' y) = .Ok (.BVV false w r) := by
+  cases o
+  all_goals
+    simp only [BvBin.f, bv_binary, arith_plus, arith_minus, arith_times, same_bv,
+      decide_true, Bool.true_and, Bool.and_true, decide_eq_true_eq] at h ⊢
+    split at h
+    · next hw =>
+      subst hw
+      cases h
+      refine ⟨_, rfl, ?_⟩
+      simp [bit_op, bv]
+    · cases h
+
+theorem un_signed {o : BvUn} (ho : o.flips = true) {w x : Int} {v : Value}
+    (h : o.f (.BVV true w x) = .Ok v) :
+    ∃ r, v = .BVV true w r ∧ o.f (.BVV false w x) = .Ok (.BVV false w r) := by
+  cases o
+  · simp only [BvUn.f, bvNotV] at h ⊢
+    cases h; exact ⟨_, rfl, rfl⟩
+  · simp only [BvUn.f, arith_neg, bv] at h ⊢
+    cases h; exact ⟨_, rfl, rfl⟩
+  · cases ho
+  · cases ho
+
+theorem eval_bin_inv {Q : Program} {fuel : Int} {env : Env} {a b : Expr} {v : Value}
+    {F : Expr → Expr → Expr} {g : Value → Value → Result Value}
+    (hF : ∀ a b, feval G O Q fuel env (F a b) =
+      match feval G O Q fuel env a with
+      | .Ok va =>
+        (match feval G O Q fuel env b with
+        | .Ok vb => g va vb
+        | .Stuck => .Stuck
+        | .OutOfFuel => .OutOfFuel)
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel)
+    (h : feval G O Q fuel env (F a b) = .Ok v) :
+    ∃ va vb, feval G O Q fuel env a = .Ok va ∧ feval G O Q fuel env b = .Ok vb ∧ g va vb = .Ok v := by
+  rw [hF] at h
+  split at h
+  · split at h
+    · exact ⟨_, _, ‹_›, ‹_›, h⟩
+    · cases h
+    · cases h
+  · cases h
+  · cases h
+
+local macro "signed_res" h:ident : tactic => `(tactic| (
+  repeat' (first | split at $h:ident | (dsimp only at $h:ident))
+  all_goals first
+    | (cases $h:ident; done)
+    | (cases $h:ident; exact ⟨_, _, rfl⟩)
+    | skip))
+
+/-- A conditional of signed views is the signed view of the conditional. -/
+theorem ite_signed {Q : Program} {fuel : Int} {env : Env} {c a b : Expr} {v : Value}
+    (h : feval G O Q fuel env (.IfExpr c (.BVUnsignedToSigned a) (.BVUnsignedToSigned b)) =
+      .Ok v) :
+    feval G O Q fuel env (.BVUnsignedToSigned (.IfExpr c a b)) = .Ok v := by
+  simp only [feval] at h ⊢
+  generalize feval_bool G O Q fuel env c = rc at h ⊢
+  cases rc with
+  | Ok bc =>
+    cases bc
+    · simp only [Bool.false_eq_true, dite_false] at h ⊢
+      exact h
+    · simp only [dite_true] at h ⊢
+      exact h
+  | Stuck => cases h
+  | OutOfFuel => cases h
+
+/-- What `signedOut` says of an expression: its values are signed bit-vectors. -/
+theorem signedOut_val {Q : Program} {fuel : Int} {env : Env} {e : Expr} {v : Value}
+    (hs : signedOut e = true) (h : feval G O Q fuel env e = .Ok v) : ∃ w x, v = .BVV true w x := by
+  unfold signedOut at hs
+  split at hs
+  · obtain ⟨va, vb, ha, _, hv⟩ := eval_bin_inv (F := .Division) (g := arith_div) (fun a b => by
+      simp only [feval]
+      generalize feval G O Q fuel env a = ra
+      generalize feval G O Q fuel env b = rb
+      cases ra <;> cases rb <;> rfl) h
+    obtain ⟨w, x, rfl, _⟩ := toSigned_inv ha
+    simp only [arith_div] at hv; signed_res hv
+  · obtain ⟨va, vb, ha, _, hv⟩ := eval_bin_inv (F := .Remainder) (g := arith_rem) (fun a b => by
+      simp only [feval]
+      generalize feval G O Q fuel env a = ra
+      generalize feval G O Q fuel env b = rb
+      cases ra <;> cases rb <;> rfl) h
+    obtain ⟨w, x, rfl, _⟩ := toSigned_inv ha
+    simp only [arith_rem] at hv; signed_res hv
+  · obtain ⟨va, vb, ha, _, hv⟩ := eval_bin_inv (F := .Modulo) (g := arith_mod) (fun a b => by
+      simp only [feval]
+      generalize feval G O Q fuel env a = ra
+      generalize feval G O Q fuel env b = rb
+      cases ra <;> cases rb <;> rfl) h
+    obtain ⟨w, x, rfl, _⟩ := toSigned_inv ha
+    simp only [arith_mod] at hv; signed_res hv
+  · rename_i a u
+    have h' := h
+    rw [show Expr.BVWideningCast (.BVUnsignedToSigned a) u = (BvUn.wide u).e (.BVUnsignedToSigned a)
+      from rfl, feval_un] at h'
+    split at h'
+    · next va ha =>
+      obtain ⟨w, x, rfl, _⟩ := toSigned_inv ha
+      simp only [BvUn.f, bv_cast, bv] at h'
+      cases h'
+      exact ⟨_, _, rfl⟩
+    · cases h'
+    · cases h'
+  · cases hs
+
+/-- What `widthE` says of an expression: the width of its values. -/
+theorem widthE_val {Q : Program} : ∀ {fuel : Int} {env : Env} {e : Expr} {u : Int} {s : Bool}
+    {w x : Int}, widthE e = some u → feval G O Q fuel env e = .Ok (.BVV s w x) → w = u
+  | fuel, env, .BVLiteral _ _ _, u, s, w, x, hw, h => by
+    simp only [widthE, Option.some.injEq] at hw
+    simp only [feval] at h
+    cases h; exact hw
+  | fuel, env, .BVWideningCast a v, u, s, w, x, hw, h => by
+    simp only [widthE, Option.some.injEq] at hw
+    rw [show Expr.BVWideningCast a v = (BvUn.wide v).e a from rfl, feval_un] at h
+    split at h
+    · simp only [BvUn.f, bv_cast, bv] at h
+      split at h
+      · cases h; exact hw
+      · cases h
+    · cases h
+    · cases h
+  | fuel, env, .BVNarrowingCast a v, u, s, w, x, hw, h => by
+    simp only [widthE, Option.some.injEq] at hw
+    rw [show Expr.BVNarrowingCast a v = (BvUn.narrow v).e a from rfl, feval_un] at h
+    split at h
+    · simp only [BvUn.f, bv_cast, bv] at h
+      split at h
+      · cases h; exact hw
+      · cases h
+    · cases h
+    · cases h
+  | fuel, env, .BVSignedToUnsigned a, u, s, w, x, hw, h => by
+    simp only [widthE] at hw
+    obtain ⟨_, _, he, ha⟩ := toUnsigned_inv h
+    cases he
+    exact widthE_val hw ha
+  | fuel, env, .BVUnsignedToSigned a, u, s, w, x, hw, h => by
+    simp only [widthE] at hw
+    obtain ⟨_, _, he, ha⟩ := toSigned_inv h
+    cases he
+    exact widthE_val hw ha
+
+theorem pow2_dvd : ∀ (k : Nat) (v w : Int), (w - v).toNat = k → v ≤ w → pow2 v ∣ pow2 w
+  | 0, v, w, hk, hvw => by
+    have : w = v := by omega
+    subst this; exact Int.dvd_refl _
+  | k + 1, v, w, hk, hvw => by
+    by_cases hw : w ≤ 0
+    · have h1 : pow2 w = 1 := by rw [pow2]; simp [hw]
+      have h2 : pow2 v = 1 := by rw [pow2]; simp [show v ≤ 0 by omega]
+      rw [h1, h2]; exact Int.dvd_refl 1
+    · have h1 : pow2 w = 2 * pow2 (w - 1) := by rw [pow2]; simp [hw]
+      rw [h1]
+      exact Int.dvd_trans (pow2_dvd k v (w - 1) (by omega) (by omega)) (Int.dvd_mul_left _ _)
+
+/-- The low bits of a signed bit-vector are those of its unsigned view. -/
+theorem twos_low {w v x : Int} (hvw : v ≤ w) : twos w x % pow2 v = x % pow2 v := by
+  unfold twos
+  split
+  · obtain ⟨c, hc⟩ := pow2_dvd _ v w rfl hvw
+    rw [hc, Int.sub_mul_emod_self_left]
+  · rfl
 
 /-- The variables of `Γ` in the body of a quantifier, where its parameter is the value `w` of
 its kind. -/
@@ -3602,6 +4029,106 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       · cases hv
     · cases hv
     · cases hv
+  | bin o _ _ iha ihb =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨va, vb, ha, hb, hv⟩ := eval_bin_inv (feval_bin o) hv
+    obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+    obtain ⟨hkb, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
+    obtain ⟨pa, pb, pv⟩ := bin_args hv
+    rw [vr_prim ra pa] at e1; rw [vr_prim rb pb] at e2
+    refine ⟨.prim pv, v, .prim pv, (max Bf (max Ne1 Ne2)),
+        fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
+    rw [feval_bin, e1 f (by omega), e2 f (by omega)]
+    exact hv
+  | binSigned o _ _ iha ihb =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨va, vb, ha, hb, hv⟩ := eval_bin_inv (feval_bin o) hv
+    obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+    obtain ⟨hkb, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
+    cases hka with
+    | prim hpa =>
+    cases hkb with
+    | prim hpb =>
+    rw [vr_prim ra hpa] at e1; rw [vr_prim rb hpb] at e2
+    obtain ⟨wa, xa, rfl, _⟩ := toSigned_inv (e1 _ (Int.le_refl _))
+    obtain ⟨wb, xb, rfl, _⟩ := toSigned_inv (e2 _ (Int.le_refl _))
+    have ea := unsigned_of e1
+    have eb := unsigned_of e2
+    obtain ⟨r, rfl, hr⟩ := bin_signed hv
+    refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
+        fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => toSigned_ok ?_⟩
+    rw [feval_bin, ea f (by omega), eb f (by omega)]
+    exact hr
+  | un o _ iha =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    rw [feval_un] at hv
+    split at hv
+    · next va ha =>
+      obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+      obtain ⟨pa, pv⟩ := un_args hv
+      rw [vr_prim ra pa] at e1
+      refine ⟨.prim pv, v, .prim pv, (max Bf Ne1), fun hu => by have := Ue1 hu; omega,
+        fun f hf => ?_⟩
+      rw [feval_un, e1 f (by omega)]
+      exact hv
+    · cases hv
+    · cases hv
+  | unSigned o ho _ iha =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    rw [feval_un] at hv
+    split at hv
+    · next va ha =>
+      obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+      cases hka with
+      | prim hpa =>
+      rw [vr_prim ra hpa] at e1
+      obtain ⟨wa, xa, rfl, _⟩ := toSigned_inv (e1 _ (Int.le_refl _))
+      have ea := unsigned_of e1
+      obtain ⟨r, rfl, hr⟩ := un_signed ho hv
+      refine ⟨.prim rfl, _, .prim rfl, (max Bf Ne1), fun hu => by have := Ue1 hu; omega,
+        fun f hf => toSigned_ok ?_⟩
+      rw [feval_un, ea f (by omega)]
+      exact hr
+    · cases hv
+    · cases hv
+  | @narrowSigned _ a a' u w0 _ hw hvu iha =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    rw [show Expr.BVNarrowingCast a w0 = (BvUn.narrow w0).e a from rfl, feval_un] at hv
+    split at hv
+    · next va ha =>
+      obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+      cases hka with
+      | prim hpa =>
+      rw [vr_prim ra hpa] at e1
+      obtain ⟨wa, xa, rfl, _⟩ := toSigned_inv (e1 _ (Int.le_refl _))
+      have ea := unsigned_of e1
+      have hwu := widthE_val hw (ea _ (Int.le_refl _))
+      subst hwu
+      simp only [BvUn.f, bv_cast, bv, bv_int, dite_true] at hv
+      cases hv
+      refine ⟨.prim rfl, _, .prim rfl, (max Bf Ne1), fun hu => by have := Ue1 hu; omega,
+        fun f hf => ?_⟩
+      rw [twos_low hvu]
+      apply toSigned_ok
+      rw [show Expr.BVNarrowingCast a' w0 = (BvUn.narrow w0).e a' from rfl, feval_un,
+        ea f (by omega)]
+      simp only [BvUn.f, bv_cast, bv, bv_int]
+      rfl
+    · cases hv
+    · cases hv
+  | pullIte _ ih =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨hk, v', r1, Ne1, Ue1, e1⟩ := ih Bf env env' hΓ hTy fuel hfn v hv
+    exact ⟨hk, v', r1, Ne1, Ue1, fun f hf => ite_signed (e1 f hf)⟩
+  | resign _ hs iha =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨hk, v', r1, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn v hv
+    cases hk with
+    | prim hp =>
+    rw [vr_prim r1 hp] at e1
+    obtain ⟨w, x, rfl⟩ := signedOut_val hs (e1 _ (Int.le_refl _))
+    exact ⟨.prim rfl, _, .prim rfl, (max Bf Ne1), fun hu => by have := Ue1 hu; omega,
+      fun f hf => toSigned_ok (toUnsigned_ok (e1 f (by omega)))⟩
   | weaken _ hs ih =>
     intro Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨hk, v', hr, e1⟩ := ih Bf env env' hΓ hTy fuel hfn v hv
@@ -5508,6 +6035,64 @@ theorem foldArm_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {chk : EK →
     exact .weaken (.foldSet hc.1.1 hf (lowers_tuple (h el) h1) hf' h2 h3) hc.1.2
   · cases hc
 
+/-- The rules of the operations on bit-vectors are sound where the check of the operands is. -/
+theorem bvArm_sound {S : LSig} {rec : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool}
+    (ih : ∀ Γ e e' k, rec Γ e e' k = true → Lowers S Γ e e' k) {Γ : Id → Option (Expr × LK)}
+    {e e' : Expr} (h : bvArm rec Γ e e' = true) : Lowers S Γ e e' .prim := by
+  unfold bvArm at h
+  simp only [Bool.or_eq_true] at h
+  rcases h with (((((h | h) | h) | h) | h) | h) | h
+  · split at h
+    · next o a b o' a' b' he he' =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      obtain ⟨⟨rfl, ha⟩, hb⟩ := h
+      rw [binOf_spec he, binOf_spec he']
+      exact .bin o (ih _ _ _ _ ha) (ih _ _ _ _ hb)
+    · cases h
+  · split at h
+    · next o a b e'' he =>
+      split at h
+      · next o' a' b' he'' =>
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        obtain ⟨⟨rfl, ha⟩, hb⟩ := h
+        rw [binOf_spec he, binOf_spec he'']
+        exact .binSigned o (ih _ _ _ _ ha) (ih _ _ _ _ hb)
+      · cases h
+    · cases h
+  · split at h
+    · next o a o' a' he he' =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      obtain ⟨rfl, ha⟩ := h
+      rw [unOf_spec he, unOf_spec he']
+      exact .un o (ih _ _ _ _ ha)
+    · cases h
+  · split at h
+    · next o a e'' he =>
+      split at h
+      · next o' a' he'' =>
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        obtain ⟨⟨rfl, ho⟩, ha⟩ := h
+        rw [unOf_spec he, unOf_spec he'']
+        exact .unSigned o ho (ih _ _ _ _ ha)
+      · cases h
+    · cases h
+  · split at h
+    · next a v a' v' =>
+      split at h
+      · next u hw =>
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        obtain ⟨⟨rfl, hv⟩, ha⟩ := h
+        exact .narrowSigned (ih _ _ _ _ ha) hw hv
+      · cases h
+    · cases h
+  · split at h
+    · simp only [Bool.and_eq_true] at h
+      exact .resign (ih _ _ _ _ h.2) h.1
+    · cases h
+  · split at h
+    · exact .pullIte (ih _ _ _ _ h)
+    · cases h
+
 theorem lowers_sound (S : LSig) : ∀ n : Nat,
     (∀ Γ e e' k, lowersCheck S n Γ e e' k = true → Lowers S Γ e e' k) ∧
     (∀ Γ es es', lowersAll S n Γ es es' = true →
@@ -5832,7 +6417,8 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           · cases h
         · exact foldArm_sound (fun el x x' hx => ih _ _ _ _ hx) h
       · exact foldArm_sound (fun el x x' hx => ih _ _ _ _ hx) h
-      · cases h
+      · simp only [Bool.and_eq_true] at h
+        exact .weaken (bvArm_sound ih h.2) h.1
     · cases es with
       | nil =>
         cases es' with
