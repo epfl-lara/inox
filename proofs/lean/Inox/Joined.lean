@@ -2979,21 +2979,32 @@ def alignBy (pr : Expr → Expr → Names) : List Expr → List Expr → Names
     if p.isEmpty then alignBy pr as (a' :: as') else p.app (alignBy pr as as')
 
 /-- The names of `e` with those of `e'` at the same positions. They are only candidates, which
-the check checks. -/
-def pairs : Nat → Expr → Expr → Names
+the check checks. A call of a function that `I` inlines, which isn't lowered to a call, is
+inlined: its parameters are then its arguments. -/
+def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Names
   | 0, _, _ => {}
   | n + 1, e, e' =>
     let all (es es' : List Expr) : Names :=
-      (es.zip es').foldl (fun acc (a, a') => acc.app (pairs n a a')) {}
+      (es.zip es').foldl (fun acc (a, a') => acc.app (pairsI I n a a')) {}
     match e, e' with
     | .Variable x, .Variable y => { vars := [(x, y)] }
     | .Let x a b, e' =>
       match findVar x 1000 b e', e' with
-      | some a', _ => (pairs n b e').app (pairs n a a')
-      | none, .And [.Equals a1 _, b'] => (pairs n a a1).app (pairs n b b')
-      | none, _ => pairs n b e'
+      | some a', _ => (pairsI I n b e').app (pairsI I n a a')
+      | none, .And [.Equals a1 _, b'] => (pairsI I n a a1).app (pairsI I n b b')
+      | none, _ => pairsI I n b e'
     | .FunctionInvocation f _ es, .FunctionInvocation g _ es' =>
       ({ funs := [(f, g)] } : Names).app (all es es')
+    | .FunctionInvocation f [] es, e' => match I f with
+      | some (ps, b) =>
+        let N := pairsI I n b e'
+        let rn (l : List (Id × Id)) : List (Id × Id) := l.filterMap fun (x, y) =>
+          match (ps.zip es).lookup x with
+          | some (.Variable z) => some (z, y)
+          | some _ => none
+          | none => some (x, y)
+        { N with vars := rn N.vars, apps := rn N.apps, rapps := rn N.rapps }
+      | none => {}
     | .UninterpretedCall f _ es, .FunctionInvocation g _ (.FunctionInvocation c _ [] :: es') =>
       ({ apps := [(f, g)], unints := [(f, c)] } : Names).app (all es es')
     | .UninterpretedCall f _ es,
@@ -3006,29 +3017,29 @@ def pairs : Nat → Expr → Expr → Names
       ({ vars := [(x, y)], apps := [(x, g1)], rapps := [(x, g0)] } : Names).app
         ((all es1 es1').app (all es2 es2'))
     | .Application (.ADTSelector a f) es, .FunctionInvocation g _ (.ADTSelector a' f' :: es') =>
-      ({ fields := [(f, f')], apps := [(f, g)] } : Names).app ((pairs n a a').app (all es es'))
+      ({ fields := [(f, f')], apps := [(f, g)] } : Names).app ((pairsI I n a a').app (all es es'))
     | .ADT c _ es, .ADT c' _ es' => ({ ctors := [(c, c')] } : Names).app (all es es')
     | .ADT c _ es, .Assume _ (.ADT c' _ es') => ({ ctors := [(c, c')] } : Names).app (all es es')
-    | .BVUnsignedToSigned a, .BVUnsignedToSigned a' => pairs n a a'
-    | .BVUnsignedToSigned a, e' => pairs n a e'
-    | .BVSignedToUnsigned a, e' => pairs n a e'
+    | .BVUnsignedToSigned a, .BVUnsignedToSigned a' => pairsI I n a a'
+    | .BVUnsignedToSigned a, e' => pairsI I n a e'
+    | .BVSignedToUnsigned a, e' => pairsI I n a e'
     | .IsConstructor a c, .IsConstructor a' c' =>
-      ({ ctors := [(c, c')] } : Names).app (pairs n a a')
+      ({ ctors := [(c, c')] } : Names).app (pairsI I n a a')
     | .ADTSelector a f, .ADTSelector a' f' =>
-      ({ fields := [(f, f')] } : Names).app (pairs n a a')
+      ({ fields := [(f, f')] } : Names).app (pairsI I n a a')
     | .Plus a b, .Plus a' (.Plus b' (.IntegerLiteral 0)) => all [a, b] [a', b']
     | .Times a b, .Times a' (.Times b' (.IntegerLiteral 1)) => all [a, b] [a', b']
-    | .Forall _ b, .Forall _ b' => pairs n b b'
-    | e, .Assume p (.BooleanLiteral true) => pairs n e p
-    | .Forall _ b, e' => pairs n b e'
+    | .Forall _ b, .Forall _ b' => pairsI I n b b'
+    | e, .Assume p (.BooleanLiteral true) => pairsI I n e p
+    | .Forall _ b, e' => pairsI I n b e'
     | .Not (.Implies a b), .And [a', b'] => all [a, .Not b] [a', b']
-    | .Not (.Implies a b), .And qs' => alignBy (pairs n) (conjs 1000 (.Not (.Implies a b))) qs'
-    | .Not (.Forall [.Param _ (.RefinementType _ _ _)] b), .Not (.Implies _ b') => pairs n b b'
-    | .Not (.Forall _ b), .Not b' => pairs n b b'
-    | .Not (.Not a), e' => pairs n a e'
+    | .Not (.Implies a b), .And qs' => alignBy (pairsI I n) (conjs 1000 (.Not (.Implies a b))) qs'
+    | .Not (.Forall [.Param _ (.RefinementType _ _ _)] b), .Not (.Implies _ b') => pairsI I n b b'
+    | .Not (.Forall _ b), .Not b' => pairsI I n b b'
+    | .Not (.Not a), e' => pairsI I n a e'
     | .Implies a b, .Implies (.BooleanLiteral true) (.Or [na, b']) => all [.Not a, b] [na, b']
     | .Implies a b, .Or [na, b'] => all [.Not a, b] [na, b']
-    | .Not a, .Implies (.BooleanLiteral true) a' => pairs n (.Not a) a'
+    | .Not a, .Implies (.BooleanLiteral true) a' => pairsI I n (.Not a) a'
     | .Not (.And es), .Or es' => all (es.map .Not) es'
     | .Not (.GreaterThan a b), .LessEquals a' b' => all [a, b] [a', b']
     | .Not (.GreaterEquals a b), .LessThan a' b' => all [a, b] [a', b']
@@ -3038,6 +3049,9 @@ def pairs : Nat → Expr → Expr → Names
       match kids e, kids e' with
       | some (i, es), some (j, es') => if i == j then all es es' else {}
       | _, _ => {}
+
+/-- `pairsI` without inlining. -/
+def pairs : Nat → Expr → Expr → Names := pairsI fun _ => none
 
 /-- The functions of the input with those that they are lowered to: those that the constraints
 call, and those that their bodies call, `n` calls deep. -/
@@ -3142,7 +3156,11 @@ def Link.found (R : InputRead) (r : TermSteps) : Names :=
     | .Assume p b' =>
       (typings R).foldl (fun acc e => acc.app (pairs 1000 e p)) (pairs 1000 q b')
     | _ => {}
-  let N0 := ((R.final.zip Qc).map fun (q, q') => (pairs 1000 q q').app (under q q')).foldl
+  -- the functions of the input, which a constraint may call where the query has their bodies
+  let I : Id → Option (List Id × Expr) := fun f => match lookup_fun R.funs f with
+    | .Ok (.FunDef f0 _ ps b) => if f0 = f then some (ps, b) else none
+    | _ => none
+  let N0 := ((R.final.zip Qc).map fun (q, q') => (pairsI I 1000 q q').app (under q q')).foldl
     Names.app {}
   funPairs R P (R.funs.length + 1) N0
 
@@ -4595,7 +4613,8 @@ def splitCheck (S : LSig) (Γ : Id → Option (Expr × LK)) (x : Id) (T : Ty) :
   | _, _, _ => false
 
 /-- Whether `e`, where it is false, is lowered to `b'`, which is then false, where the
-parameters of its quantifiers are the variables of the query that witness them. -/
+parameters of its quantifiers are the variables of the query that witness them. An implication
+from `true` is false where its conclusion is. -/
 def falseCheck (S : LSig) (ω : List (Id × Id)) :
     Nat → (Id → Option (Expr × LK)) → Expr → Expr → Bool
   | 0, _, _, _ => false
@@ -4604,7 +4623,7 @@ def falseCheck (S : LSig) (ω : List (Id × Id)) :
     | .Forall ps body => falseCheck S ω n (wctx Γ ω ps) body b'
     | .Not (.Not e) => falseCheck S ω n Γ e b'
     | _ => false) ||
-    match e, b' with
+    (match e, b' with
     | .Forall [.Param x (.RefinementType y U p)] body, .Implies τ b'' =>
       match witVar ω x (.RefinementType y U p) with
       | some (k, _) => lowersCheck S 1000 (wctx Γ [(y, k)] [.Param y U]) p τ .any &&
@@ -4614,7 +4633,10 @@ def falseCheck (S : LSig) (ω : List (Id × Id)) :
       match stripNN 1000 body with
       | .And cs => (witKind (baseTy T)).isSome && splitCheck S Γ x T (lookAll x ω) cs bs
       | _ => false
-    | _, _ => false
+    | _, _ => false) ||
+    match b' with
+    | .Implies (.BooleanLiteral true) b'' => falseCheck S ω n Γ e b''
+    | _ => false
 
 theorem finstance_mono {G : Graph} {O : Oracle} {P : Program} {n m : Int} (h : n ≤ m)
     (env : Env) (ps : List Param) (vs : List Value) (body : Expr) :
@@ -5009,7 +5031,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
   | n + 1, Γ, env, e, b', fuel, h0, hE, h, he, hw => by
     unfold falseCheck at h
     simp only [Bool.or_eq_true] at h
-    rcases h with (h | h) | h
+    rcases h with ((h | h) | h) | h
     · obtain ⟨_, v', rv, B', -, hm⟩ :=
         lowers_eval0 hO hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 fuel.toNat ((lowers_sound _
             1000).1 _ _ _
@@ -5140,6 +5162,12 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
             hO hL hX hvt _ cs bs hks hsc hcs
           exact ⟨B', fun f hf => by rw [feval]; exact hB' f hf⟩
         · cases h
+      · cases h
+    · split at h
+      · next b'' =>
+        obtain ⟨B1, h1⟩ := false_sound hO hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 n Γ env
+          e b'' fuel h0 hE h he hw
+        exact ⟨B1, fun f hf => implies_false_of (by simp [feval]) (h1 f hf)⟩
       · cases h
 
 /-! ## Universal quantifiers that hold -/
@@ -5880,7 +5908,10 @@ def andArgs : Expr → Option (List Expr)
 it holds: as an expression (`lowersCheck`), as the assumption that it holds, `(assume q' true)`,
 conjunct by conjunct, or, the negation of an implication, as the conjunction of its premise and
 of the negation of its conclusion, or as a conjunction of what expressions that hold where it
-does (`conjs`) are lowered to. The query may also assume what an expression of `T`, which
+does (`conjs`) are lowered to. A disjunction is lowered to a disjunction whose disjuncts before
+the last are what those of `q` are lowered to, and whose last is lowered from the last of `q` where
+it holds; anything that holds, a call of a function whose body is a quantifier among them, may be
+lowered to a quantifier (`trueCheck`). The query may also assume what an expression of `T`, which
 holds, is lowered to. -/
 def holdsCheck (S : LSig) (M : List (Id × List Ty × Id)) (Γ : Id → Option (Expr × LK))
     (T : List Expr) (ω : List (Id × Id)) (X : List Expr) : Nat → Expr → Expr → Bool
@@ -5895,14 +5926,17 @@ def holdsCheck (S : LSig) (M : List (Id × List Ty × Id)) (Γ : Id → Option (
       holdsCheck S M Γ T ω X n q b' && T.any fun e => lowersCheck S 1000 Γ e p .any
     | .And qs, .And qs' =>
       qs.length == qs'.length && (qs.zip qs').all fun (a, a') => holdsCheck S M Γ T ω X n a a'
+    | .Or [a], .Or [a'] => holdsCheck S M Γ T ω X n a a'
+    | .Or (a :: qs), .Or (a' :: qs') =>
+      lowersCheck S 1000 Γ a a' .any && holdsCheck S M Γ T ω X n (.Or qs) (.Or qs')
     | .Not (.Implies a b), .And [a', b'] =>
       holdsCheck S M Γ T ω X n a a' && holdsCheck S M Γ T ω X n (.Not b) b'
     | .IfExpr c a b, .IfExpr c' a' b' =>
       lowersCheck S 1000 Γ c c' .any && holdsCheck S M Γ T ω X n a a' &&
         holdsCheck S M Γ T ω X n b b'
-    | .Forall ps b, .Forall ps' b' =>
+    | q, .Forall ps' b' =>
       S.urefs.isEmpty && ps'.all (fun p => (uwitKind (pparam p).2).isSome) &&
-        trueCheck S M ω (ps'.map pparam) 1000 (shadow Γ (param_ids ps')) (.Forall ps b) b'
+        trueCheck S M ω (ps'.map pparam) 1000 (shadow Γ (param_ids ps')) q b'
     | .Not (.Forall ps body), .Not b' =>
       X.any (Inox.Lowered.exprEq 1000 (.Forall ps body)) &&
         falseCheck S ω 1000 Γ (.Forall ps body) b'
@@ -5919,6 +5953,7 @@ def topEx : Nat → Expr → List Expr
   | n + 1, .And qs => qs.flatMap (topEx n)
   | n + 1, .Not (.Implies a b) => topEx n a ++ topEx n (.Not b)
   | n + 1, .IfExpr _ a b => topEx n a ++ topEx n b
+  | n + 1, .Or qs => qs.flatMap (topEx n)
   | _ + 1, .Not (.Forall ps b) => [.Forall ps b]
   | _ + 1, _ => []
 
@@ -7072,6 +7107,42 @@ theorem eval_and_true {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : En
     | Stuck => simp [he]
     | OutOfFuel => simp [he]
 
+/-- A disjunction holds where its first disjunct does, or where it is false and the others
+hold. -/
+theorem or_cons_true {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} {a : Expr}
+    {as : List Expr} (h : feval G O P f env (.Or (a :: as)) = .Ok (.BoolV true)) :
+    feval G O P f env a = .Ok (.BoolV true) ∨
+      (feval G O P f env a = .Ok (.BoolV false) ∧ feval G O P f env (.Or as) = .Ok (.BoolV true)) := by
+  have h' : feval_or G O P f env (a :: as) = .Ok (.BoolV true) := by simpa only [feval] using h
+  rw [feval_or] at h'
+  unfold feval_bool at h'
+  cases he : feval G O P f env a with
+  | Ok v =>
+    rw [he] at h'
+    cases v
+    case BoolV b =>
+      cases b
+      · exact .inr ⟨rfl, by simpa only [feval, Bool.false_eq_true, dite_false] using h'⟩
+      · exact .inl rfl
+    all_goals simp at h'
+  | Stuck => rw [he] at h'; simp at h'
+  | OutOfFuel => rw [he] at h'; simp at h'
+
+theorem or_cons_of_true {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} {a : Expr}
+    {as : List Expr} (h : feval G O P f env a = .Ok (.BoolV true)) :
+    feval G O P f env (.Or (a :: as)) = .Ok (.BoolV true) := by
+  simp only [feval]
+  rw [feval_or]
+  simp [feval_bool, h]
+
+theorem or_cons_of_false {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} {a : Expr}
+    {as : List Expr} (h : feval G O P f env a = .Ok (.BoolV false))
+    (hs : feval G O P f env (.Or as) = .Ok (.BoolV true)) :
+    feval G O P f env (.Or (a :: as)) = .Ok (.BoolV true) := by
+  simp only [feval] at hs ⊢
+  rw [feval_or]
+  simp [feval_bool, h, hs]
+
 theorem not_implies_true {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} {a b : Expr}
     (h : feval G O P f env (.Not (.Implies a b)) = .Ok (.BoolV true)) :
     feval G O P f env a = .Ok (.BoolV true) ∧ feval G O P f env (.Not b) = .Ok (.BoolV true) := by
@@ -7540,6 +7611,29 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
         simp only [feval]
         rw [eval_and_true]
         exact hBq f hf
+      · next a a' =>
+        rcases or_cons_true hq with hq1 | ⟨-, hn⟩
+        · obtain ⟨B1, h1⟩ := holds_sound hO hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hU hty hE
+              hW n a a' fuel h0 hT h hq1
+          exact ⟨B1, fun f hf => or_cons_of_true (h1 f hf)⟩
+        · simp [feval, feval_or] at hn
+      · next a qs a' qs' _ =>
+        simp only [Bool.and_eq_true] at h
+        obtain ⟨ha, hr⟩ := h
+        rcases or_cons_true hq with hqa | ⟨hqa, hqr⟩
+        · obtain ⟨_, v', rv, B1, -, hm⟩ :=
+            lowers_eval0 hO hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 fuel.toNat
+              ((lowers_sound _ 1000).1 _ _ _ _ ha) B env env' hE fuel (Int.self_le_toNat fuel) _ hqa
+          rw [vr_bool rv] at hm
+          exact ⟨max fuel B1, fun f hf => or_cons_of_true (hm f hf)⟩
+        · obtain ⟨_, v', rv, B1, -, hm⟩ :=
+            lowers_eval0 hO hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 fuel.toNat
+              ((lowers_sound _ 1000).1 _ _ _ _ ha) B env env' hE fuel (Int.self_le_toNat fuel) _ hqa
+          rw [vr_bool rv] at hm
+          obtain ⟨B2, h2⟩ := holds_sound hO hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hU hty hE
+              hW n _ _ fuel h0 hT hr hqr
+          exact ⟨max (max fuel B1) B2, fun f hf =>
+            or_cons_of_false (hm f (by omega)) (h2 f (by omega))⟩
       · next a b a' b' =>
         simp only [Bool.and_eq_true] at h
         obtain ⟨h1, h2⟩ := not_implies_true hq
@@ -7588,7 +7682,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
             exact h2 f (by omega)
         · cases hq
         · cases hq
-      · next ps b ps' b' =>
+      · next ps' b' =>
         simp only [Bool.and_eq_true, List.isEmpty_iff] at h
         obtain ⟨⟨hNR, hk⟩, ht⟩ := h
         refine ⟨max (max fuel 0 + 2) B, fun f hf => ?_⟩
