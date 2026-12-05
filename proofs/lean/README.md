@@ -264,7 +264,9 @@ holds under the literals that `p` being true makes known, for each disjunct of
 `true` under the known literals (`red`: a known subterm is its value, an `ite`
 whose condition reduces to a literal is its branch, Boolean operators of
 literals are reduced, `(= x y)` is true when `x` and `y` reduce to the same
-term and false when they reduce to two different integers, `eqR`, and the tester of a constructor applied to a constructor is decided,
+term and false when they reduce to two different integers, `eqR`, a
+comparison of two terms of integers, sums and differences is decided,
+`cmpR`, and the tester of a constructor applied to a constructor is decided,
 `testerR`, as is one where the tester of another constructor of the same term
 is known true, `otherTester`); and an instance of a defining equation holds.
 The known literals include those that a true disjunction with an operand that reduces to false makes
@@ -1131,7 +1133,11 @@ only. It does, and `reachedCheck` decides it:
   `refClauses` under `tb`.
   An implication `(=> g φ)` also follows where `(=> g φ')` does, `φ'` being
   `φ` with the definitions of the guarded steps that `g` guards in place
-  (`guardedSubst`).
+  (`guardedSubst`). A fact also follows where it does with the definitions
+  without a guard of the symbols that are not Booleans in place
+  (`plainSubst`, `plainSubst_sound`): a fact states the value of the
+  application of a lambda as the local symbol of its body, where the clause
+  of the closure states it as the body.
   The counterexample `(=> g (= c u))` of a quantifier
   that the query negates defines its symbol `c`, a fresh-symbol step, and the
   source expressions have `u` in its place (`cxDefs`), so that the constants of

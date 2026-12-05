@@ -2106,12 +2106,40 @@ def eqR (x y : SmtTerm) : SmtTerm :=
     | .Numeral _, .Numeral _ => .Boolean false
     | _, _ => .eq x y
 
+/-- The integer that a term of integers, sums and differences is. -/
+def numR : SmtTerm → Option Int
+  | .Numeral i => some i
+  | .plus x y => match numR x, numR y with
+    | some i, some j => some (i + j)
+    | _, _ => none
+  | .neg x y => match numR x, numR y with
+    | some i, some j => some (i + -j)
+    | _, _ => none
+  | _ => none
+
+/-- A comparison of two terms that are integers (`numR`), decided; another term is left. -/
+def cmpR (t : SmtTerm) : SmtTerm :=
+  match t with
+  | .lt x y => match numR x, numR y with
+    | some i, some j => .Boolean (decide (i < j))
+    | _, _ => t
+  | .leq x y => match numR x, numR y with
+    | some i, some j => .Boolean (decide (i ≤ j))
+    | _, _ => t
+  | .gt x y => match numR x, numR y with
+    | some i, some j => .Boolean (decide (j < i))
+    | _, _ => t
+  | .geq x y => match numR x, numR y with
+    | some i, some j => .Boolean (decide (j ≤ i))
+    | _, _ => t
+  | _ => t
+
 /-- `t` reduced under the literals `K`: the subterms that `K` gives a value are that value, an
 `ite` whose condition reduces to a literal is its branch, Boolean operators of literals are
 reduced, an equality of two terms that reduce to the same term is true and one of two
 integers is decided, and the tester of a
 constructor applied to a constructor is decided, as is one of `x` where that of another
-constructor is known true of it. -/
+constructor is known true of it, and a comparison of two integers is decided (`cmpR`). -/
 def red (K : List (SmtTerm × Bool)) : SmtTerm → SmtTerm
   | .ite c a b => lookupOr K (.ite c a b) (match red K c with
     | .Boolean true => red K a
@@ -2130,7 +2158,7 @@ def red (K : List (SmtTerm × Bool)) : SmtTerm → SmtTerm
     lookupOr K (.eq x y) (eqR (red K x) (red K y))
   | .Apply (.DtTester s d i) x => lookupOr K (.Apply (.DtTester s d i) x)
     (if otherTester K s d i x then .Boolean false else testerR s d i x)
-  | t => lookupOr K t t
+  | t => lookupOr K t (cmpR t)
 
 /-- The literals that the true disjunctions of `K` with an operand that reduces to false under `K`
 make known: those of their other operand. -/
@@ -2218,7 +2246,7 @@ def redM (m : Std.HashMap SmtTerm Bool) (K : List (SmtTerm × Bool)) : SmtTerm �
       (eqR (redM m K x) (redM m K y))
   | .Apply (.DtTester s d i) x => lookupOrM m (.Apply (.DtTester s d i) x)
     (if otherTester K s d i x then .Boolean false else testerR s d i x)
-  | t => lookupOrM m t t
+  | t => lookupOrM m t (cmpR t)
 
 theorem redM_eq (K : List (SmtTerm × Bool)) (t : SmtTerm) : redM (litMap K) K t = red K t := by
   fun_induction red K t <;> simp only [redM, lookupOrM_eq, *] <;> rfl

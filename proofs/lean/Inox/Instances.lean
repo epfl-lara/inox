@@ -188,6 +188,49 @@ theorem eval_otherTester {M : SmtModel} {K : List (SmtTerm × Bool)} (hK : KSoun
     simp [hj]
   · cases hb
 
+/-- A term that `numR` gives an integer for has that value. -/
+theorem eval_numR {M : SmtModel} (t : SmtTerm) (i : Int) (h : numR t = some i) :
+    __smtx_model_eval M t = SmtValue.Numeral i := by
+  cases t
+  case Numeral j =>
+    simp only [numR, Option.some.injEq] at h
+    subst h
+    rfl
+  case plus x y =>
+    simp only [numR] at h
+    split at h
+    · next a b ha hb =>
+      simp only [Option.some.injEq] at h
+      subst h
+      simp only [__smtx_model_eval, eval_numR x a ha, eval_numR y b hb, __smtx_model_eval_plus,
+        native_zplus]
+    · cases h
+  case neg x y =>
+    simp only [numR] at h
+    split at h
+    · next a b ha hb =>
+      simp only [Option.some.injEq] at h
+      subst h
+      simp only [__smtx_model_eval, eval_numR x a ha, eval_numR y b hb, __smtx_model_eval__,
+        native_zplus, native_zneg]
+    · cases h
+  all_goals simp [numR] at h
+termination_by structural t
+
+/-- Deciding a comparison of two integers keeps the value of a term. -/
+theorem eval_cmpR {M : SmtModel} (t : SmtTerm) :
+    __smtx_model_eval M (cmpR t) = __smtx_model_eval M t := by
+  unfold cmpR
+  split
+  all_goals first
+    | rfl
+    | (split
+       · next i j hi hj =>
+         simp only [__smtx_model_eval, eval_numR _ _ hi, eval_numR _ _ hj, __smtx_model_eval_lt,
+           __smtx_model_eval_leq, __smtx_model_eval_gt, __smtx_model_eval_geq, native_zlt,
+           native_zleq]
+       · rfl)
+
 /-- Reducing a term under literals that have their values keeps its value. -/
 theorem eval_red (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {K : List (SmtTerm × Bool)}
     (hK : KSound M K) (t : SmtTerm) : __smtx_model_eval M (red K t) = __smtx_model_eval M t := by
@@ -259,10 +302,10 @@ theorem eval_red (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {K : List
       · exact eval_testerR hty hwf s d i x
     all_goals
       simp only [red]
-      exact eval_lookupOr hK rfl
+      exact eval_lookupOr hK (eval_cmpR _)
   all_goals
     simp only [red]
-    exact eval_lookupOr hK rfl
+    exact eval_lookupOr hK (eval_cmpR _)
 termination_by structural t
 
 theorem or_eq_true {x y : SmtValue} (h : __smtx_model_eval_or x y = SmtValue.Boolean true) :
