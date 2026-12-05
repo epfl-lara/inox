@@ -1396,6 +1396,45 @@ def rewriteAt (r : List Fact → Expr → Option Expr) (qr : List Fact → Expr 
     | 2, .Forall ps b => (rewriteAt r qr (paramFacts ps) p b).map (.Forall ps ·)
     | 2, .Not (.Forall ps (.Not b)) =>
       (rewriteAt r qr (paramFacts ps) p b).map fun b' => .Not (.Forall ps (.Not b'))
+    | 1, .FPEquals a b => (rewriteAt r qr Fs p a).map (.FPEquals · b)
+    | 2, .FPEquals a b => (rewriteAt r qr Fs p b).map (.FPEquals a ·)
+    | 1, .FPLessThan a b => (rewriteAt r qr Fs p a).map (.FPLessThan · b)
+    | 2, .FPLessThan a b => (rewriteAt r qr Fs p b).map (.FPLessThan a ·)
+    | 1, .FPGreaterThan a b => (rewriteAt r qr Fs p a).map (.FPGreaterThan · b)
+    | 2, .FPGreaterThan a b => (rewriteAt r qr Fs p b).map (.FPGreaterThan a ·)
+    | 1, .FPLessEquals a b => (rewriteAt r qr Fs p a).map (.FPLessEquals · b)
+    | 2, .FPLessEquals a b => (rewriteAt r qr Fs p b).map (.FPLessEquals a ·)
+    | 1, .FPGreaterEquals a b => (rewriteAt r qr Fs p a).map (.FPGreaterEquals · b)
+    | 2, .FPGreaterEquals a b => (rewriteAt r qr Fs p b).map (.FPGreaterEquals a ·)
+    | 1, .FPMax a b => (rewriteAt r qr Fs p a).map (.FPMax · b)
+    | 2, .FPMax a b => (rewriteAt r qr Fs p b).map (.FPMax a ·)
+    | 1, .FPMin a b => (rewriteAt r qr Fs p a).map (.FPMin · b)
+    | 2, .FPMin a b => (rewriteAt r qr Fs p b).map (.FPMin a ·)
+    | 1, .FPUMinus a => (rewriteAt r qr Fs p a).map .FPUMinus
+    | 1, .FPAbs a => (rewriteAt r qr Fs p a).map .FPAbs
+    | 1, .FPToReal a => (rewriteAt r qr Fs p a).map .FPToReal
+    | 1, .FPIsZero a => (rewriteAt r qr Fs p a).map .FPIsZero
+    | 1, .FPIsInfinite a => (rewriteAt r qr Fs p a).map .FPIsInfinite
+    | 1, .FPIsNaN a => (rewriteAt r qr Fs p a).map .FPIsNaN
+    | 1, .FPIsNegative a => (rewriteAt r qr Fs p a).map .FPIsNegative
+    | 1, .FPIsPositive a => (rewriteAt r qr Fs p a).map .FPIsPositive
+    | 1, .FPIsNormal a => (rewriteAt r qr Fs p a).map .FPIsNormal
+    | 1, .FPIsSubnormal a => (rewriteAt r qr Fs p a).map .FPIsSubnormal
+    | 2, .FPAdd m a b => (rewriteAt r qr Fs p a).map (.FPAdd m · b)
+    | 3, .FPAdd m a b => (rewriteAt r qr Fs p b).map (.FPAdd m a ·)
+    | 2, .FPSub m a b => (rewriteAt r qr Fs p a).map (.FPSub m · b)
+    | 3, .FPSub m a b => (rewriteAt r qr Fs p b).map (.FPSub m a ·)
+    | 2, .FPMul m a b => (rewriteAt r qr Fs p a).map (.FPMul m · b)
+    | 3, .FPMul m a b => (rewriteAt r qr Fs p b).map (.FPMul m a ·)
+    | 2, .FPDiv m a b => (rewriteAt r qr Fs p a).map (.FPDiv m · b)
+    | 3, .FPDiv m a b => (rewriteAt r qr Fs p b).map (.FPDiv m a ·)
+    | 2, .FPFMA m a b c => (rewriteAt r qr Fs p a).map (.FPFMA m · b c)
+    | 3, .FPFMA m a b c => (rewriteAt r qr Fs p b).map (.FPFMA m a · c)
+    | 4, .FPFMA m a b c => (rewriteAt r qr Fs p c).map (.FPFMA m a b ·)
+    | 2, .FPRound m a => (rewriteAt r qr Fs p a).map (.FPRound m ·)
+    | 2, .Sqrt m a => (rewriteAt r qr Fs p a).map (.Sqrt m ·)
+    | 2, .FPCast ei si m a => (rewriteAt r qr Fs p a).map (.FPCast ei si m ·)
+    | 1, .FPFromBinary ei si a => (rewriteAt r qr Fs p a).map (.FPFromBinary ei si ·)
     | _, _ => none
 termination_by _ p _ => p.length
 
@@ -1692,6 +1731,171 @@ theorem refines_ADTSelector {Fs : List Fact} {a a' : Expr} {f : Id} (h : Refines
   · next va ha => rw [h fuel env va hF ha]; exact hv
   · cases hv
   · cases hv
+
+/-- The congruence of refinement through an operand `x` of a floating-point operation, whose
+evaluation goes through the operand's result. -/
+local macro "fp_cong " h:term ", " x:term : tactic => `(tactic| (
+  intro fuel env v hF hv
+  simp only [eval] at hv ⊢
+  rcases hx : eval O P fuel env $x with vx | _ | _
+  · rw [hx] at hv; rw [$h fuel env vx hF hx]; exact hv
+  all_goals (simp only [hx] at hv; repeat' (first | (cases hv; done) | split at hv))))
+
+theorem refines_FPEquals_1 {Fs : List Fact} {a b a' : Expr}
+    (h : Refines O P Fs a a') : Refines O P Fs (.FPEquals a b) (.FPEquals a' b) := by
+  fp_cong h, a
+
+theorem refines_FPEquals_2 {Fs : List Fact} {a b b' : Expr}
+    (h : Refines O P Fs b b') : Refines O P Fs (.FPEquals a b) (.FPEquals a b') := by
+  fp_cong h, b
+
+theorem refines_FPLessThan_1 {Fs : List Fact} {a b a' : Expr}
+    (h : Refines O P Fs a a') : Refines O P Fs (.FPLessThan a b) (.FPLessThan a' b) := by
+  fp_cong h, a
+
+theorem refines_FPLessThan_2 {Fs : List Fact} {a b b' : Expr}
+    (h : Refines O P Fs b b') : Refines O P Fs (.FPLessThan a b) (.FPLessThan a b') := by
+  fp_cong h, b
+
+theorem refines_FPGreaterThan_1 {Fs : List Fact} {a b a' : Expr}
+    (h : Refines O P Fs a a') : Refines O P Fs (.FPGreaterThan a b) (.FPGreaterThan a' b) := by
+  fp_cong h, a
+
+theorem refines_FPGreaterThan_2 {Fs : List Fact} {a b b' : Expr}
+    (h : Refines O P Fs b b') : Refines O P Fs (.FPGreaterThan a b) (.FPGreaterThan a b') := by
+  fp_cong h, b
+
+theorem refines_FPLessEquals_1 {Fs : List Fact} {a b a' : Expr}
+    (h : Refines O P Fs a a') : Refines O P Fs (.FPLessEquals a b) (.FPLessEquals a' b) := by
+  fp_cong h, a
+
+theorem refines_FPLessEquals_2 {Fs : List Fact} {a b b' : Expr}
+    (h : Refines O P Fs b b') : Refines O P Fs (.FPLessEquals a b) (.FPLessEquals a b') := by
+  fp_cong h, b
+
+theorem refines_FPGreaterEquals_1 {Fs : List Fact} {a b a' : Expr}
+    (h : Refines O P Fs a a') : Refines O P Fs (.FPGreaterEquals a b) (.FPGreaterEquals a' b) := by
+  fp_cong h, a
+
+theorem refines_FPGreaterEquals_2 {Fs : List Fact} {a b b' : Expr}
+    (h : Refines O P Fs b b') : Refines O P Fs (.FPGreaterEquals a b) (.FPGreaterEquals a b') := by
+  fp_cong h, b
+
+theorem refines_FPMax_1 {Fs : List Fact} {a b a' : Expr}
+    (h : Refines O P Fs a a') : Refines O P Fs (.FPMax a b) (.FPMax a' b) := by
+  fp_cong h, a
+
+theorem refines_FPMax_2 {Fs : List Fact} {a b b' : Expr}
+    (h : Refines O P Fs b b') : Refines O P Fs (.FPMax a b) (.FPMax a b') := by
+  fp_cong h, b
+
+theorem refines_FPMin_1 {Fs : List Fact} {a b a' : Expr}
+    (h : Refines O P Fs a a') : Refines O P Fs (.FPMin a b) (.FPMin a' b) := by
+  fp_cong h, a
+
+theorem refines_FPMin_2 {Fs : List Fact} {a b b' : Expr}
+    (h : Refines O P Fs b b') : Refines O P Fs (.FPMin a b) (.FPMin a b') := by
+  fp_cong h, b
+
+theorem refines_FPUMinus_1 {Fs : List Fact} {a a' : Expr}
+    (h : Refines O P Fs a a') : Refines O P Fs (.FPUMinus a) (.FPUMinus a') := by
+  fp_cong h, a
+
+theorem refines_FPAbs_1 {Fs : List Fact} {a a' : Expr}
+    (h : Refines O P Fs a a') : Refines O P Fs (.FPAbs a) (.FPAbs a') := by
+  fp_cong h, a
+
+theorem refines_FPToReal_1 {Fs : List Fact} {a a' : Expr}
+    (h : Refines O P Fs a a') : Refines O P Fs (.FPToReal a) (.FPToReal a') := by
+  fp_cong h, a
+
+theorem refines_FPIsZero_1 {Fs : List Fact} {a a' : Expr}
+    (h : Refines O P Fs a a') : Refines O P Fs (.FPIsZero a) (.FPIsZero a') := by
+  fp_cong h, a
+
+theorem refines_FPIsInfinite_1 {Fs : List Fact} {a a' : Expr}
+    (h : Refines O P Fs a a') : Refines O P Fs (.FPIsInfinite a) (.FPIsInfinite a') := by
+  fp_cong h, a
+
+theorem refines_FPIsNaN_1 {Fs : List Fact} {a a' : Expr}
+    (h : Refines O P Fs a a') : Refines O P Fs (.FPIsNaN a) (.FPIsNaN a') := by
+  fp_cong h, a
+
+theorem refines_FPIsNegative_1 {Fs : List Fact} {a a' : Expr}
+    (h : Refines O P Fs a a') : Refines O P Fs (.FPIsNegative a) (.FPIsNegative a') := by
+  fp_cong h, a
+
+theorem refines_FPIsPositive_1 {Fs : List Fact} {a a' : Expr}
+    (h : Refines O P Fs a a') : Refines O P Fs (.FPIsPositive a) (.FPIsPositive a') := by
+  fp_cong h, a
+
+theorem refines_FPIsNormal_1 {Fs : List Fact} {a a' : Expr}
+    (h : Refines O P Fs a a') : Refines O P Fs (.FPIsNormal a) (.FPIsNormal a') := by
+  fp_cong h, a
+
+theorem refines_FPIsSubnormal_1 {Fs : List Fact} {a a' : Expr}
+    (h : Refines O P Fs a a') : Refines O P Fs (.FPIsSubnormal a) (.FPIsSubnormal a') := by
+  fp_cong h, a
+
+theorem refines_FPAdd_2 {Fs : List Fact} {m a b a' : Expr}
+    (h : Refines O P Fs a a') : Refines O P Fs (.FPAdd m a b) (.FPAdd m a' b) := by
+  fp_cong h, a
+
+theorem refines_FPAdd_3 {Fs : List Fact} {m a b b' : Expr}
+    (h : Refines O P Fs b b') : Refines O P Fs (.FPAdd m a b) (.FPAdd m a b') := by
+  fp_cong h, b
+
+theorem refines_FPSub_2 {Fs : List Fact} {m a b a' : Expr}
+    (h : Refines O P Fs a a') : Refines O P Fs (.FPSub m a b) (.FPSub m a' b) := by
+  fp_cong h, a
+
+theorem refines_FPSub_3 {Fs : List Fact} {m a b b' : Expr}
+    (h : Refines O P Fs b b') : Refines O P Fs (.FPSub m a b) (.FPSub m a b') := by
+  fp_cong h, b
+
+theorem refines_FPMul_2 {Fs : List Fact} {m a b a' : Expr}
+    (h : Refines O P Fs a a') : Refines O P Fs (.FPMul m a b) (.FPMul m a' b) := by
+  fp_cong h, a
+
+theorem refines_FPMul_3 {Fs : List Fact} {m a b b' : Expr}
+    (h : Refines O P Fs b b') : Refines O P Fs (.FPMul m a b) (.FPMul m a b') := by
+  fp_cong h, b
+
+theorem refines_FPDiv_2 {Fs : List Fact} {m a b a' : Expr}
+    (h : Refines O P Fs a a') : Refines O P Fs (.FPDiv m a b) (.FPDiv m a' b) := by
+  fp_cong h, a
+
+theorem refines_FPDiv_3 {Fs : List Fact} {m a b b' : Expr}
+    (h : Refines O P Fs b b') : Refines O P Fs (.FPDiv m a b) (.FPDiv m a b') := by
+  fp_cong h, b
+
+theorem refines_FPFMA_2 {Fs : List Fact} {m a b c a' : Expr}
+    (h : Refines O P Fs a a') : Refines O P Fs (.FPFMA m a b c) (.FPFMA m a' b c) := by
+  fp_cong h, a
+
+theorem refines_FPFMA_3 {Fs : List Fact} {m a b c b' : Expr}
+    (h : Refines O P Fs b b') : Refines O P Fs (.FPFMA m a b c) (.FPFMA m a b' c) := by
+  fp_cong h, b
+
+theorem refines_FPFMA_4 {Fs : List Fact} {m a b c c' : Expr}
+    (h : Refines O P Fs c c') : Refines O P Fs (.FPFMA m a b c) (.FPFMA m a b c') := by
+  fp_cong h, c
+
+theorem refines_FPRound_2 {Fs : List Fact} {m a a' : Expr}
+    (h : Refines O P Fs a a') : Refines O P Fs (.FPRound m a) (.FPRound m a') := by
+  fp_cong h, a
+
+theorem refines_Sqrt_2 {Fs : List Fact} {m a a' : Expr}
+    (h : Refines O P Fs a a') : Refines O P Fs (.Sqrt m a) (.Sqrt m a') := by
+  fp_cong h, a
+
+theorem refines_FPCast_2 {Fs : List Fact} {ei : Int} {si : Int} {m a a' : Expr}
+    (h : Refines O P Fs a a') : Refines O P Fs (.FPCast ei si m a) (.FPCast ei si m a') := by
+  fp_cong h, a
+
+theorem refines_FPFromBinary_1 {Fs : List Fact} {ei : Int} {si : Int} {a a' : Expr}
+    (h : Refines O P Fs a a') : Refines O P Fs (.FPFromBinary ei si a) (.FPFromBinary ei si a') := by
+  fp_cong h, a
 
 theorem refines_Not {Fs : List Fact} {a a' : Expr} (h : Refines O P Fs a a') :
     Refines O P Fs (.Not a) (.Not a') := by
@@ -2521,6 +2725,123 @@ theorem rewriteAt_equiv (hO : O.Sound) {r : List Fact → Expr → Option Expr}
         simp only [eval, eval_bool, ih fuel env hF]
       have hf := equiv_Forall (Fs := Fs) hO hn
       exact fun fuel env hF => by simp only [eval, eval_bool, hf fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      exact fun fuel env hF => by simp only [eval, ih fuel env hF]
     · cases h
 
 set_option maxHeartbeats 2000000 in
@@ -2652,6 +2973,84 @@ theorem rewriteAt_refines (hO : O.Sound) {r : List Fact → Expr → Option Expr
       exact refines_Forall hO (rewriteAt_refines hO hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
       exact refines_Not (refines_Forall hO (refines_Not (rewriteAt_refines hO hr hq _ _ _ _ ht)))
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPEquals_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPEquals_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPLessThan_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPLessThan_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPGreaterThan_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPGreaterThan_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPLessEquals_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPLessEquals_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPGreaterEquals_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPGreaterEquals_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPMax_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPMax_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPMin_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPMin_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPUMinus_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPAbs_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPToReal_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPIsZero_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPIsInfinite_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPIsNaN_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPIsNegative_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPIsPositive_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPIsNormal_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPIsSubnormal_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPAdd_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPAdd_3 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPSub_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPSub_3 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPMul_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPMul_3 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPDiv_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPDiv_3 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPFMA_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPFMA_3 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPFMA_4 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPRound_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_Sqrt_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPCast_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+    · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refines_FPFromBinary_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
     · cases h
 
 
@@ -3066,7 +3465,7 @@ def isTrue : Expr → Bool
 /-- The value of `e`, if it has one, is of a primitive type, under the facts `Fs`. -/
 def primShaped (Fs : List Fact) : Expr → Bool
   | .IntegerLiteral _ | .BooleanLiteral _ | .StringLiteral _ | .BVLiteral _ _ _ | .CharLiteral _
-  | .UnitLiteral | .Equals _ _ | .Plus _ _ | .Minus _ _ | .Times _ _ | .LessThan _ _
+  | .FractionLiteral _ _ | .UnitLiteral | .Equals _ _ | .Plus _ _ | .Minus _ _ | .Times _ _ | .LessThan _ _
   | .GreaterThan _ _ | .LessEquals _ _ | .GreaterEquals _ _ | .Not _ => true
   | .Variable x => Fs.any fun
     | .prim y => y == x
@@ -3210,6 +3609,7 @@ theorem primShaped_prim {Fs : List Fact} {fuel : Int} {env : Env} {a : Expr} {v 
     rw [eval] at hv
     repeat' split at hv
     all_goals first | (cases hv; rfl) | cases hv
+  case FractionLiteral => rw [eval] at hv; exact real_prim hv
   all_goals first
     | (rw [eval] at hv; cases hv; rfl)
     | simp [primShaped] at hs
@@ -3281,6 +3681,11 @@ def okB : Result Bool → Option Bool
   | .Ok b => some b
   | _ => none
 
+/-- The integer of a result, if it has one. -/
+def okI : Result Int → Option Int
+  | .Ok i => some i
+  | _ => none
+
 /-- Whether two values are equal, where the first is an integer or a Boolean, which the
 semantics compares by their equality. -/
 def eqLit : Value → Value → Option Value
@@ -3325,6 +3730,95 @@ def geval : Nat → Expr → Option Value
       | .BoolV true => geval n a
       | .BoolV false => geval n b
       | _ => none
+    | .FPLiteral e s x => some (.FPV e s (fp_canonical e s x))
+    | .RoundNearestTiesToEven => some (.RoundingModeV .RNE)
+    | .RoundNearestTiesToAway => some (.RoundingModeV .RNA)
+    | .RoundTowardPositive => some (.RoundingModeV .RTP)
+    | .RoundTowardNegative => some (.RoundingModeV .RTN)
+    | .RoundTowardZero => some (.RoundingModeV .RTZ)
+    | .FPEquals a b =>
+      (geval n a).bind fun x => (geval n b).bind fun y => okOf (fp_rel .FPEqRel x y)
+    | .FPLessThan a b =>
+      (geval n a).bind fun x => (geval n b).bind fun y => okOf (fp_rel .FPLtRel x y)
+    | .FPGreaterThan a b =>
+      (geval n a).bind fun x => (geval n b).bind fun y => okOf (fp_rel .FPLtRel y x)
+    | .FPLessEquals a b =>
+      (geval n a).bind fun x => (geval n b).bind fun y => okOf (fp_rel .FPLeRel x y)
+    | .FPGreaterEquals a b =>
+      (geval n a).bind fun x => (geval n b).bind fun y => okOf (fp_rel .FPLeRel y x)
+    | .FPIsZero a => (geval n a).bind fun x => okOf (fp_class .ZeroClass x)
+    | .FPIsInfinite a => (geval n a).bind fun x => okOf (fp_class .InfiniteClass x)
+    | .FPIsNaN a => (geval n a).bind fun x => okOf (fp_class .NaNClass x)
+    | .FPIsNegative a => (geval n a).bind fun x => okOf (fp_class .NegativeClass x)
+    | .FPIsPositive a => (geval n a).bind fun x => okOf (fp_class .PositiveClass x)
+    | .FPIsNormal a => (geval n a).bind fun x => okOf (fp_class .NormalClass x)
+    | .FPIsSubnormal a => (geval n a).bind fun x => okOf (fp_class .SubnormalClass x)
+    | .FPAdd rm a b => (geval n rm).bind fun
+      | .RoundingModeV m =>
+        (geval n a).bind fun x => (geval n b).bind fun y => okOf (fp_binary .FPAddOp m x y)
+      | _ => none
+    | .FPSub rm a b => (geval n rm).bind fun
+      | .RoundingModeV m =>
+        (geval n a).bind fun x => (geval n b).bind fun y => okOf (fp_binary .FPSubOp m x y)
+      | _ => none
+    | .FPMul rm a b => (geval n rm).bind fun
+      | .RoundingModeV m =>
+        (geval n a).bind fun x => (geval n b).bind fun y => okOf (fp_binary .FPMulOp m x y)
+      | _ => none
+    | .FPDiv rm a b => (geval n rm).bind fun
+      | .RoundingModeV m =>
+        (geval n a).bind fun x => (geval n b).bind fun y => okOf (fp_binary .FPDivOp m x y)
+      | _ => none
+    | .FPMax a b =>
+      (geval n a).bind fun x => (geval n b).bind fun y => okOf (fp_binary .FPMaxOp .RNE x y)
+    | .FPMin a b =>
+      (geval n a).bind fun x => (geval n b).bind fun y => okOf (fp_binary .FPMinOp .RNE x y)
+    | .FPUMinus a => (geval n a).bind fun
+      | .FPV e s x => some (.FPV e s (fp_neg e s x))
+      | _ => none
+    | .FPAbs a => (geval n a).bind fun
+      | .FPV e s x => some (.FPV e s (fp_abs e s x))
+      | _ => none
+    | .FPRound rm a => (geval n rm).bind fun
+      | .RoundingModeV m => (geval n a).bind fun
+        | .FPV e s x => some (.FPV e s (fp_round_integral m e s x))
+        | _ => none
+      | _ => none
+    | .Sqrt rm a => (geval n rm).bind fun
+      | .RoundingModeV m => (geval n a).bind fun
+        | .FPV e s x => some (.FPV e s (fp_sqrt m e s x))
+        | _ => none
+      | _ => none
+    | .FPCast e s rm a => (geval n rm).bind fun
+      | .RoundingModeV m => (geval n a).bind fun x => (okI (fp_cast m e s x)).map (.FPV e s)
+      | _ => none
+    | .FPFromBinary e s a => (geval n a).bind fun
+      | .BVV _ w x => if w = e + s then some (.FPV e s (fp_canonical e s x)) else none
+      | _ => none
+    | .FPFMA rm a b c => (geval n rm).bind fun
+      | .RoundingModeV m => (geval n a).bind fun x => (geval n b).bind fun y =>
+        (geval n c).bind fun z =>
+          match x, y, z with
+          | .FPV e s x, .FPV e2 s2 y, .FPV e3 s3 z =>
+            if (e = e2 ∧ s = s2) ∧ (e = e3 ∧ s = s3) then some (.FPV e s (fp_fma m e s x y z))
+            else none
+          | _, _, _ => none
+      | _ => none
+    | .FPToReal a => (geval n a).bind fun
+      | .FPV e s x =>
+        if fp_nan e s x = true ∨ fp_inf e s x = true then none
+        else match fp_rat e s x with
+          | .Rat p d => okOf (real p d)
+      | _ => none
+    | .FractionLiteral p d => okOf (real p d)
+    | .FPToBV w sg rm a => (geval n rm).bind fun
+      | .RoundingModeV m => (geval n a).bind fun
+        | .FPV e s x =>
+          let lo := if _h : sg = true then (0 : Int) - pow2 (w - 1) else 0
+          let hi := if _h : sg = true then pow2 (w - 1) - 1 else pow2 w - 1
+          some (bv sg w (fp_to_int m e s x lo hi))
+        | _ => none
+      | _ => none
     | _ => none
 
 /-- Two values of literals that are the same. -/
@@ -3333,6 +3827,8 @@ def litEq : Value → Value → Bool
   | .BoolV a, .BoolV b => a == b
   | .StringV a, .StringV b => a == b
   | .BVV s w x, .BVV s' w' x' => s == s' && w == w' && x == x'
+  | .FPV e s x, .FPV e' s' x' => e == e' && s == s' && x == x'
+  | .RealV a b, .RealV a' b' => a == a' && b == b'
   | _, _ => false
 
 /-- `evaluate`: a ground term is its value. -/
@@ -3357,6 +3853,9 @@ theorem geval_not {n : Nat} {a : Expr} {b : Bool} (h : geval n a = some (.BoolV 
 
 theorem okB_eq {r : Result Bool} {b : Bool} (h : okB r = some b) : r = .Ok b := by
   unfold okB at h; split at h <;> cases h; rfl
+
+theorem okI_eq {r : Result Int} {i : Int} (h : okI r = some i) : r = .Ok i := by
+  unfold okI at h; split at h <;> cases h; rfl
 
 theorem geval_eval (hO : O.Sound) {fuel : Int} {env : Env} :
     ∀ n e {v : Value}, geval n e = some v → eval O P fuel env e = .Ok v
@@ -3424,6 +3923,130 @@ theorem geval_eval (hO : O.Sound) {fuel : Int} {env : Env} :
       split at h
       · rw [eval]; simp [eval_bool, ih _ hx, ih _ h]
       · rw [eval]; simp [eval_bool, ih _ hx, ih _ h]
+      · cases h
+    · obtain ⟨x, hx, y, hy, h⟩ : ∃ x, geval n _ = some x ∧ ∃ y, geval n _ = some y ∧ _ := by
+        simpa only [Option.bind_eq_some_iff] using h
+      rw [eval, ih _ hx, ih _ hy]; exact okOf_eq h
+    · obtain ⟨x, hx, y, hy, h⟩ : ∃ x, geval n _ = some x ∧ ∃ y, geval n _ = some y ∧ _ := by
+        simpa only [Option.bind_eq_some_iff] using h
+      rw [eval, ih _ hx, ih _ hy]; exact okOf_eq h
+    · obtain ⟨x, hx, y, hy, h⟩ : ∃ x, geval n _ = some x ∧ ∃ y, geval n _ = some y ∧ _ := by
+        simpa only [Option.bind_eq_some_iff] using h
+      rw [eval, ih _ hx, ih _ hy]; exact okOf_eq h
+    · obtain ⟨x, hx, y, hy, h⟩ : ∃ x, geval n _ = some x ∧ ∃ y, geval n _ = some y ∧ _ := by
+        simpa only [Option.bind_eq_some_iff] using h
+      rw [eval, ih _ hx, ih _ hy]; exact okOf_eq h
+    · obtain ⟨x, hx, y, hy, h⟩ : ∃ x, geval n _ = some x ∧ ∃ y, geval n _ = some y ∧ _ := by
+        simpa only [Option.bind_eq_some_iff] using h
+      rw [eval, ih _ hx, ih _ hy]; exact okOf_eq h
+    · obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.mp h
+      rw [eval, ih _ hx]; exact okOf_eq h
+    · obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.mp h
+      rw [eval, ih _ hx]; exact okOf_eq h
+    · obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.mp h
+      rw [eval, ih _ hx]; exact okOf_eq h
+    · obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.mp h
+      rw [eval, ih _ hx]; exact okOf_eq h
+    · obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.mp h
+      rw [eval, ih _ hx]; exact okOf_eq h
+    · obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.mp h
+      rw [eval, ih _ hx]; exact okOf_eq h
+    · obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.mp h
+      rw [eval, ih _ hx]; exact okOf_eq h
+    · obtain ⟨r, hr, h⟩ := Option.bind_eq_some_iff.mp h
+      split at h
+      · obtain ⟨x, hx, y, hy, h⟩ : ∃ x, geval n _ = some x ∧ ∃ y, geval n _ = some y ∧ _ := by
+          simpa only [Option.bind_eq_some_iff] using h
+        rw [eval]; simp only [eval_rm, ih _ hr, ih _ hx, ih _ hy]; exact okOf_eq h
+      · cases h
+    · obtain ⟨r, hr, h⟩ := Option.bind_eq_some_iff.mp h
+      split at h
+      · obtain ⟨x, hx, y, hy, h⟩ : ∃ x, geval n _ = some x ∧ ∃ y, geval n _ = some y ∧ _ := by
+          simpa only [Option.bind_eq_some_iff] using h
+        rw [eval]; simp only [eval_rm, ih _ hr, ih _ hx, ih _ hy]; exact okOf_eq h
+      · cases h
+    · obtain ⟨r, hr, h⟩ := Option.bind_eq_some_iff.mp h
+      split at h
+      · obtain ⟨x, hx, y, hy, h⟩ : ∃ x, geval n _ = some x ∧ ∃ y, geval n _ = some y ∧ _ := by
+          simpa only [Option.bind_eq_some_iff] using h
+        rw [eval]; simp only [eval_rm, ih _ hr, ih _ hx, ih _ hy]; exact okOf_eq h
+      · cases h
+    · obtain ⟨r, hr, h⟩ := Option.bind_eq_some_iff.mp h
+      split at h
+      · obtain ⟨x, hx, y, hy, h⟩ : ∃ x, geval n _ = some x ∧ ∃ y, geval n _ = some y ∧ _ := by
+          simpa only [Option.bind_eq_some_iff] using h
+        rw [eval]; simp only [eval_rm, ih _ hr, ih _ hx, ih _ hy]; exact okOf_eq h
+      · cases h
+    · obtain ⟨x, hx, y, hy, h⟩ : ∃ x, geval n _ = some x ∧ ∃ y, geval n _ = some y ∧ _ := by
+        simpa only [Option.bind_eq_some_iff] using h
+      rw [eval, ih _ hx, ih _ hy]; exact okOf_eq h
+    · obtain ⟨x, hx, y, hy, h⟩ : ∃ x, geval n _ = some x ∧ ∃ y, geval n _ = some y ∧ _ := by
+        simpa only [Option.bind_eq_some_iff] using h
+      rw [eval, ih _ hx, ih _ hy]; exact okOf_eq h
+    · obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.mp h
+      split at h
+      · cases h; rw [eval]; simp only [ih _ hx]
+      · cases h
+    · obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.mp h
+      split at h
+      · cases h; rw [eval]; simp only [ih _ hx]
+      · cases h
+    · obtain ⟨r, hr, h⟩ := Option.bind_eq_some_iff.mp h
+      split at h
+      · obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.mp h
+        split at h
+        · cases h; rw [eval]; simp only [eval_rm, ih _ hr, ih _ hx]
+        · cases h
+      · cases h
+    · obtain ⟨r, hr, h⟩ := Option.bind_eq_some_iff.mp h
+      split at h
+      · obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.mp h
+        split at h
+        · cases h; rw [eval]; simp only [eval_rm, ih _ hr, ih _ hx]
+        · cases h
+      · cases h
+    · obtain ⟨r, hr, h⟩ := Option.bind_eq_some_iff.mp h
+      split at h
+      · obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.mp h
+        obtain ⟨i, hi, rfl⟩ := Option.map_eq_some_iff.mp h
+        rw [eval]; simp only [eval_rm, ih _ hr, ih _ hx, okI_eq hi]
+      · cases h
+    · obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.mp h
+      split at h
+      · split at h
+        · next hw => cases h; rw [eval]; simp only [ih _ hx, hw, dite_true]
+        · cases h
+      · cases h
+    · obtain ⟨r, hr, h⟩ := Option.bind_eq_some_iff.mp h
+      split at h
+      · obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.mp h
+        obtain ⟨y, hy, h⟩ := Option.bind_eq_some_iff.mp h
+        obtain ⟨z, hz, h⟩ := Option.bind_eq_some_iff.mp h
+        split at h
+        · split at h
+          · next hc =>
+            cases h
+            obtain ⟨⟨rfl, rfl⟩, rfl, rfl⟩ := hc
+            rw [eval]
+            simp only [eval_rm, ih _ hr, ih _ hx, ih _ hy, ih _ hz, and_self, dite_true]
+          · cases h
+        · cases h
+      · cases h
+    · obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.mp h
+      split at h
+      · split at h
+        · cases h
+        · next hn =>
+          rw [eval]; simp only [ih _ hx, hn, dite_false]
+          revert h; generalize fp_rat _ _ _ = q; cases q; exact okOf_eq
+      · cases h
+    · rw [eval]; exact okOf_eq h
+    · obtain ⟨r, hr, h⟩ := Option.bind_eq_some_iff.mp h
+      split at h
+      · obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.mp h
+        split at h
+        · cases h; rw [eval]; simp only [eval_rm, ih _ hr, ih _ hx]
+        · cases h
       · cases h
     · cases h
 
