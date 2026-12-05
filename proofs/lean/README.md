@@ -1905,15 +1905,25 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   the set of that element (`Lowers.addEmpty`), which is how the script writes
   it. Inox may also write the elements of a set in another order than the
   input does, and once where the input repeats them, which the positions do
-  not follow: a set of primitive or wrapped elements is then related to a set
-  of Logos member by member (the kind `LK.mset`, `MS`), a set that is built
-  of elements, a finite set with more elements added (`flat`), is lowered at
-  that kind to a set that is built of what each of them is lowered to, each
-  of which is what one of them is lowered to (`Lowers.foldSet`, `flat_eval`,
-  `flat_low`), and the membership in a set of that kind is lowered to the
-  membership (`Lowers.memberM`, `contains_src`, `contains_low`). The check
-  picks, for each element, the first that it is lowered to (`foldArm`,
-  `foldOk`, `foldOk_spec`). The
+  not follow: a set is then related to a set of Logos member by member (the
+  kind `LK.mset`, `MS`, `Pm`): each of its elements is lowered to one of those
+  of the set of Logos, and each of these is what one of its elements is
+  lowered to. A set that is built of elements, a finite set with more
+  elements added (`flat`), is lowered at that kind to a set that is built of
+  what each of them is lowered to, each of which is what one of them is
+  lowered to (`Lowers.foldSet`, `flat_eval`, `flat_low`), and the membership
+  in a set of that kind is lowered to the membership (`Lowers.memberM`,
+  `set_contains_pm`). This holds for the elements of each kind of `EK` whose
+  equality is kept: the semantics builds a set of values keeping one of
+  those that it finds equal, which may differ in their type arguments
+  (`SetOf`, `insert_all_setOf`, `insert_all_ok`), and a value of such a kind
+  is lowered to what a value that it is equal to is lowered to (`vh_close`,
+  `vr_close`), so that the sets are related member by member (`pm_setOf`).
+  The check picks, for each element, the first that it is lowered to
+  (`foldArm`, `foldOk`, `foldOk_spec`), and finds the kind of the elements
+  of a set from the type of its elements or from an element of a datatype
+  whose equality is kept, since the input names the type of the empty set of
+  values of a datatype by its sort (`elemKindOf`, `dataElemOf`). The
   equality of two values of a datatype is lowered to the equality of what they
   are lowered to (`Lowers.eqData`), for the datatypes of `Link.eqList`: those
   whose fields are integers, booleans, other primitive values or values of
