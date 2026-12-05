@@ -1697,6 +1697,18 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   facts that say that an application fails where the body of its lambda does
   follow. Where the application is of another function value, the equation is
   given under the condition that this value is the lambda (`guardedAt`).
+  A fact that two function values differ has variables of the query for the
+  arguments where they do, and for whether their values there differ: it says
+  that where the two differ, their applications at these arguments fail
+  differently, or neither fails and the values differ. It holds where the
+  values of these variables are such a witness (`WitV`): one function value has
+  a value at the arguments and the other has none, or both have one and the
+  variable of whether they differ is true, which the theorem asks of the
+  solution (`no_solution_of_reachedL`), and the check then takes the clause of
+  the fact (`witClausesV`, `witClausesV_sound`). Function values of different
+  integers have such arguments where the integers are those of the closures
+  with the same values (`witness_differ` of
+  [`Extensional.lean`](Inox/Extensional.lean)).
   [`Lowered.lean`](Inox/Lowered.lean) relates an expression of the input to
   what Logos reads of its lowering, whose symbols have other names, whose
   errors are assumptions that fail and whose sums and products of two integers
