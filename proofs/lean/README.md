@@ -1689,7 +1689,13 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   dispatcher of functions from integers, Booleans and bit-vectors to one of
   these (`appSig_ext`): function values with the same integer have the same
   values, with some fuel, and the semantics compares two of them equal
-  exactly when they have the same integer. The signatures read from a certificate have the
+  exactly when they have the same integer. The theorems of the check are of
+  the program of the certificate with either equality of functions
+  (`programWithR … fe`): the program that doesn't compare functions gets
+  stuck on an equality or a membership of function values, so that a query
+  that evaluates one has no solution there whatever its certificate, and the
+  theorems say something of such a query for the program that compares them
+  by their values. The signatures read from a certificate have the
   dispatchers that its hints name (see `Inox/Source.lean` above).
   The script also has, for a type of function values, a function that says
   where their applications fail. It is a function of the signatures
