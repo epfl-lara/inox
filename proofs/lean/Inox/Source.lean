@@ -2301,8 +2301,8 @@ program, or a graph that answers their calls. -/
 theorem freeOk_of_bodiesR (R : List Refinement) (hD : DataOk D) (hF : FoData D) {G : Graph} {eqs : List Equation}
     {U : List Sig} {bodies : List Expr} (hS : sigCheck D (sigsOf eqs ++ U) = true)
     (hB : FreeBodies G D (sigsOf eqs ++ U) U bodies) (hA : ∀ s ∈ U, s.app = false)
-    (hFl : ∀ s ∈ U, s.fail = false) (hOr : ∀ s ∈ U, s.ord = false) :
-    FreeOk G O (programWithR D R eqs (freeDefs U bodies)) D (sigsOf eqs ++ U) U := by
+    (hFl : ∀ s ∈ U, s.fail = false) (hOr : ∀ s ∈ U, s.ord = false) {fe : FunctionEquality} :
+    FreeOk G O (programWithR D R eqs (freeDefs U bodies) fe) D (sigsOf eqs ++ U) U := by
   refine ⟨?_, (fun s hs hf => by rw [hFl s hs] at hf; cases hf), ordOk_of_none hOr⟩
   intro s hs
   refine .inl ⟨hA s hs, ?_⟩
@@ -2326,7 +2326,7 @@ theorem freeOk_of_bodies (hD : DataOk D) (hF : FoData D) {G : Graph} {eqs : List
     (hB : FreeBodies G D (sigsOf eqs ++ U) U bodies) (hA : ∀ s ∈ U, s.app = false)
     (hFl : ∀ s ∈ U, s.fail = false) (hOr : ∀ s ∈ U, s.ord = false) :
     FreeOk G O (programWith D eqs (freeDefs U bodies)) D (sigsOf eqs ++ U) U := by
-  simpa only [programWithR_nil] using freeOk_of_bodiesR (O := O) [] hD hF hS hB hA hFl hOr
+  simpa only [programWithR_nil] using freeOk_of_bodiesR (O := O) [] hD hF hS hB hA hFl hOr (fe := .NoFunctionEquality)
 
 theorem varsFresh_of_check (hF : FoData D) {S : List Sig} {Γ : List (Id × Ty)}
     (h : varsCheck D S Γ = true) :

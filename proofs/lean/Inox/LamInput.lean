@@ -966,7 +966,7 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   have h12 : s.y2 ≠ s.y1 := by intro h; simp [h] at hnd
   obtain ⟨dv, hdv⟩ : ∃ dv, dv = decide (outV D1 i ≠ outV D2 i) := ⟨_, rfl⟩
   have hl := lookups hnd i dv
-  let P := programWithR (dataOf r) [] r.equations []
+  let P := programWithR (dataOf r) [] r.equations [] R.funEq
   have hGe : ∀ e ∈ r.equations, G (sigOf e).name = none := fun e he => by
     obtain ⟨h1, h2⟩ := heqs e he
     simp only [G, graph, h1, ite_false]
@@ -976,9 +976,9 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       cases h2
     · rfl
   have hB : ∀ e ∈ r.equations, HasBody G P (sigOf e) (bodyOf e) := fun e he =>
-    (eqBody_of_checkR [] (U := freeSigs r) (extra := []) (fe := .NoFunctionEquality) hD hF hS' he
+    (eqBody_of_checkR [] (U := freeSigs r) (extra := []) (fe := R.funEq) hD hF hS' he
       (List.all_eq_true.mp hE' e he) (hGe e he)).2.1
-  have hns := no_solution_of_reachedA (G := G) (extra := []) (fe := .NoFunctionEquality) sound hO hty hAccept hr hcheck htrust
+  have hns := no_solution_of_reachedA (G := G) (extra := []) (fe := R.funEq) sound hO hty hAccept hr hcheck htrust
     hsrc hreached hGe
     ⟨(fun sg hsg => by
       refine Or.inl ⟨freeSigs_app (by rw [Inox.termSteps_fns hr]) sg hsg, Or.inr (Or.inl ?_)⟩

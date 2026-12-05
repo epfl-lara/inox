@@ -2210,7 +2210,8 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   to the fields where the type parameters are the type arguments
   (`resolve_inst`). The program that the input is lowered to refines the fields
   of Logos as the input refines the fields that they are lowered from
-  (`Link.refinements`, `linkProgram`), so the theorem on the terms that it
+  (`Link.refinements`, `linkProgram`), and compares functions as the input
+  does (`InputRead.funEq`), so the theorem on the terms that it
   takes is `no_solution_of_reachedT`, for values of the variables of the query
   of their types in that program, which the values that the input's are
   lowered to are (`lower_typed`, where a refinement of a field may come from the
