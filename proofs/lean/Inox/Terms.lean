@@ -934,11 +934,13 @@ def Derived.clause (d : Derived) : Term := Extend.mkImp d.blocker d.target
 
 /-! ## The defining equations of the functions -/
 
-/-- The type of a symbol that the hints of a reading name as a function value: a sort of the
-script, or the functions from types to a type. -/
+/-- The type of a symbol that the hints of a reading name as a function value or as a set of
+function values: a sort of the script, the functions from types to a type, or the sets of a
+type. -/
 inductive FnTy where
   | base (T : SmtType)
   | fn (as : List FnTy) (b : FnTy)
+  | set (a : FnTy)
 
 /-- The function values that a certificate names, a hint of the reading of its terms. -/
 structure FnHints where

@@ -1669,7 +1669,13 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   values of that type says whether they are the same value of Logos, where it
   has an answer (the last condition of `AppSig`): a program that doesn't
   compare functions has none, and for the others it is a condition on the
-  integers of the function values. [`Applied.lean`](Inox/Applied.lean) proves these for the
+  integers of the function values. An equality of two sets of such function
+  values is of the fragment too (`setFnEqB`): the semantics compares two sets
+  by whether each element of one is in the other, which says whether they are
+  the same set of Logos where the comparisons of their elements have answers
+  (`subset_cmp`). A variable whose type is a set of function values is read
+  with that type from the hints (`FnTy.set`), as the variables of function
+  values are. [`Applied.lean`](Inox/Applied.lean) proves these for the
   applications of the semantics, where the oracle types the function values
   (`apply_has_type`, `apply_same`), so that a dispatcher of function values
   whose arguments and results are integers, Booleans, bit-vectors or function

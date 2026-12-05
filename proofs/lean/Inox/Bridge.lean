@@ -237,7 +237,7 @@ inductive HasTy (D : List Data) (S : List Sig) : List (Id × Ty) → Expr → Ty
   | implies {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .BooleanType → HasTy D S Γ b .BooleanType →
       HasTy D S Γ (.Implies a b) .BooleanType
   | equals {Γ : List (Id × Ty)} {a b : Expr} {T : Ty} : HasTy D S Γ a T → HasTy D S Γ b T →
-      EqTy D T ∨ FunEq S T →
+      EqTy D T ∨ FunEq S T ∨ (∃ A, T = .SetType A ∧ FunEq S A) →
       HasTy D S Γ (.Equals a b) .BooleanType
   | plus {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .IntegerType → HasTy D S Γ b .IntegerType →
       HasTy D S Γ (.Plus a b) .IntegerType
@@ -1984,10 +1984,36 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     refine ⟨trivial, fun M hw hc hV => ?_⟩
     simp only [tr, __smtx_model_eval, haM M hw hc hV, hbM M hw hc hV]
     have hsame' : same = decide (trV D x = trV D y) := by
-      rcases hEq with hEq | ⟨As, B, rfl, hfa⟩
+      rcases hEq with hEq | ⟨As, B, rfl, hfa⟩ | ⟨A, rfl, hA⟩
       · rw [value_eq_hasV hS.data hO P hPD hEq hxT hyT] at hsame
         cases hsame
         rfl
+      swap
+      · -- two sets of function values: each is a subset of the other, as their elements compare
+        obtain ⟨xs, rfl, _, hxs⟩ := hasV_set hxT
+        obtain ⟨ys, rfl, _, hys⟩ := hasV_set hyT
+        have hC := cmpV_of hO hS hPD hct (.inr hA)
+        have hiff := trV_set_eq hS.data hxs hys
+        rw [hO.value_eq] at hsame
+        dsimp only at hsame
+        ok_split hsame
+        rename_i sub hsub
+        have h1 := subset_cmp hO P hC hxs hys hsub
+        cases sub
+        · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at hsame
+          cases hsame
+          symm
+          apply decide_eq_false
+          rw [hiff]
+          intro h
+          have := (decide_eq_false_iff_not.mp h1.symm)
+          exact this fun w hw => (h w).mp hw
+        · rw [dite_eq_left_of_eq_true (eq_true rfl)] at hsame
+          rw [subset_cmp hO P hC hys hxs hsame]
+          apply decide_eq_decide.mpr
+          rw [hiff]
+          have h1' := of_decide_eq_true h1.symm
+          exact ⟨fun h2 w => ⟨h1' w, h2 w⟩, fun h w hw => (h w).mpr hw⟩
       · obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp hfa
         obtain ⟨hsS, happ, hps, -⟩ := findApp_spec hs
         exact hct.2.2 s hsS happ _ x y same (by

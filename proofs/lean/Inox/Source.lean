@@ -607,6 +607,12 @@ def fnEqB (S : List Sig) : K → Bool
   | .fn ks b => (findApp S (K.tys ks) b.ty).isSome
   | _ => false
 
+/-- Whether `k` is the kind of the sets of functions that a dispatcher of the script applies:
+two such sets are equal when each element of one is an element of the other. -/
+def setFnEqB (S : List Sig) : K → Bool
+  | .set k => fnEqB S k
+  | _ => false
+
 /-- The semantics compares the values of a kind that `infer` accepts in an equality. -/
 theorem cmp_of_kind {D : List Data} (hF : FoData D) {S : List Sig} {k : K}
     (h : (k.isFo || fnEqB S k) = true) : EqTy D k.ty ∨ FunEq S k.ty := by
@@ -634,7 +640,7 @@ def infer (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Optio
   | .Equals a b =>
     match infer D S Γ a, infer D S Γ b with
     | some k, some k' =>
-      if k = k' ∧ (k.isFo || fnEqB S k) = true then some .bool
+      if k = k' ∧ (k.isFo || fnEqB S k || setFnEqB S k) = true then some .bool
       else none
     | _, _ => none
   | .BVLiteral s w x =>
@@ -875,10 +881,18 @@ theorem infer_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (I
         obtain ⟨hk, hfo⟩ := hk
         subst hk; subst h
         refine .equals (infer_sound hD hF S Γ a _ ha) (infer_sound hD hF S Γ b _ hb) ?_
+        rcases Bool.or_eq_true_iff.mp hfo with hfo | hsn
+        swap
+        · cases k1 with
+          | set k =>
+            cases k with
+            | fn ks b => exact .inr (.inr ⟨_, rfl, _, _, rfl, hsn⟩)
+            | _ => cases hsn
+          | _ => cases hsn
         rcases Bool.or_eq_true_iff.mp hfo with hfo | hfn
         · exact .inl ⟨K.fo _ hfo, .inr hF⟩
         · cases k1 with
-          | fn ks b => exact .inr ⟨_, _, rfl, hfn⟩
+          | fn ks b => exact .inr (.inl ⟨_, _, rfl, hfn⟩)
           | _ => cases hfn
       · cases h
     · cases h
@@ -1751,6 +1765,7 @@ mutual
 def fnTy (tl : List native_String) : FnTy → Ty
   | .base T => tyOf tl T
   | .fn as b => .FunctionType (fnTys tl as) (fnTy tl b)
+  | .set a => .SetType (fnTy tl a)
 /-- The types of `fnTy`. -/
 def fnTys (tl : List native_String) : List FnTy → List Ty
   | [] => []

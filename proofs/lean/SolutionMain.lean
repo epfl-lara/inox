@@ -165,9 +165,16 @@ partial def hintTy (sorts : List (Logos.Sexp × String)) : Logos.Sexp → Option
       | some as, some b => some (.fn as b)
       | _, _ => none
     | [] => none
+  | .expr [.atom "Set", t] => (hintTy sorts t).map .set
   -- a refinement of a type, read as the type
   | .expr (.atom "!" :: t :: _) => hintTy sorts t
   | t => (sorts.lookup t).map fun name => .base (.TypeRef (name.toList.map Char.toNat))
+
+/-- Whether a type of the hints has a type of functions in it. -/
+partial def hasFn : FnTy → Bool
+  | .base _ => false
+  | .fn _ _ => true
+  | .set a => hasFn a
 
 /-- The symbols that `t` applies a function of `apps` to, at the positions of function values,
 with the types of these positions. -/
@@ -216,8 +223,19 @@ def fnHints : Logos.Sexp → FnHints
         | .expr [.atom name, .atom "variable", _, text] => (tys.lookup text).map (nat name, ·)
         | .expr [.atom name, .atom "variable", _, _, ty] => match hintTy sorts ty with
           | some (.fn as b) => some (nat name, .fn as b)
+          | some (.set a) => if hasFn (.set a) then some (nat name, .set a) else none
           | _ => none
         | _ => none
+    -- the variables of the source whose type is a set of function values: the table of the
+    -- solver's symbols has their types as texts only
+    let sourced := (items.flatMap fun
+      | .expr (.atom "source-symbols" :: symbols) => symbols
+      | _ => []).filterMap fun
+        | .expr [.atom name, .atom "variable", _, _, ty] => match hintTy sorts ty with
+          | some (.set a) => if hasFn (.set a) then some (nat name, FnTy.set a) else none
+          | _ => none
+        | _ => none
+    let vars := vars ++ sourced.filter fun p => vars.all (·.1 != p.1)
     -- the functions of the failures of applications: the uninterpreted symbols that a rule
     -- defines a literal as the application of to a function value, of the type of that value
     let rules := items.flatMap fun
