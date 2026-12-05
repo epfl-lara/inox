@@ -22,7 +22,8 @@ It accepts a certificate when:
   templates are and the symbols that instances of expressions `(= p e)`
   define), and the proof only assumes asserts of the script. Clauses
   are compared as text, up to how cvc5 prints testers (`(is C e)` for
-  `((_ is C) e)`), and the clauses of an instance of a template once their
+  `((_ is C) e)`) and the insertion of several elements into a set
+  (`(set.insert a (set.insert b s))` for `(set.insert a b s)`), and the clauses of an instance of a template once their
   conjunctions and disjunctions are built as the solver builds them, with
   the values of its parameters (`simplified`): the Scala checker compares
   them up to a normal form of their connectives;
@@ -2067,7 +2068,8 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   The encoders aren't in this theorem yet.
 - **The link between the proof and the script.** The checker checks that each
   assumption of the proof is the text of an assert of the script, up to how
-  cvc5 prints testers (`(is C e)` for `((_ is C) e)`), once the terms that the
+  cvc5 prints testers (`(is C e)` for `((_ is C) e)`) and the insertion of
+  several elements into a set, once the terms that the
   proof defines are in place. The theorem is about the assumptions as Logos
   reads them.
 
