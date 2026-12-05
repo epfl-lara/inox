@@ -1902,7 +1902,22 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   elements of sets, and keys and values of maps that are read, as the
   primitive values are (`EK.data`, `EK.ok`); the merges of maps keep to keys
   and values that are primitive or wrapped (`EK.key`), which the function that
-  they are lowered to compares. The parameters and the results of the
+  they are lowered to compares. A variable of the input of a set or a map of
+  values of such a datatype without type parameters, of the sort of a variable
+  of the query (`Link.elemData`), is of the kind of such sets or maps
+  (`smKind`, `ekOf`), and its value of the query is the set or the map of what
+  its elements are lowered to (`lowerQ`, `lowE`), whose type is that of the
+  datatype of Logos that the link matches with the datatype (`lowTy`,
+  `lowData`, `sm_hasV`), and whose elements are distinct, as those of the
+  input are, since the semantics compares them as it compares what they are
+  lowered to (`distinct_pw`, `sm_has_type`). The functions of the input whose
+  parameters or results are such sets or maps are read (`elemKind`), and the
+  empty set and the constant map of the input are of the type of the sort
+  that they are written with (`tyOf`), so that an empty set of values of a
+  datatype is of the kind of its elements (`elemKindOf`). The value of a key
+  of a map of values of a datatype is of that datatype (`dataKindOf`), so
+  that its equality is lowered. The
+  parameters and the results of the
   functions of the input of sets and maps of integers, booleans and values of
   datatypes may have
   the kinds of sets and maps, in place of the kind of any value, so that the

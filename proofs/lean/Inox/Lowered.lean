@@ -1194,7 +1194,8 @@ def wrapOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option Id
   | _ => none
 
 /-- The datatype of the values of `e`, where it is a variable or the result of a function of a
-kind of a datatype, a construction or a field of one, or a conditional of such a branch. -/
+kind of a datatype, a construction or a field of one, the value of a key in a map of values of a
+datatype, or a conditional of such a branch. -/
 def dataKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option Id
   | .Variable x => match Γ x with
     | some (_, .data s) => some s
@@ -1204,6 +1205,9 @@ def dataKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option Id
     | _ => none
   | .ADT c _ _ => (S.kinds c).map (·.1)
   | .ADTSelector _ f => match S.fieldKinds f with
+    | some (_, .data s) => some s
+    | _ => none
+  | .MapApply m _ => match mapKindOf Γ 100 m with
     | some (_, .data s) => some s
     | _ => none
   | .IfExpr _ a b => (dataKindOf S Γ a).orElse fun _ => dataKindOf S Γ b
