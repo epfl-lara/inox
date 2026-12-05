@@ -2803,6 +2803,12 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) : Except String In
     | _ => none
   if fs.length + sorts.length + invs.length + decls != definitions.length then
     throw "a definition of the input is not that of a function or a datatype that is read"
+  -- the kind of the elements of a sort: that of its type, or of the values of a datatype
+  let elemOf (B : List Id) (s : Sexp) : Option EK := match (primTy s).bind (ekOf []), s with
+    | some e, _ => some e
+    | none, .atom a =>
+      if !B.contains a && t.kind a == "sort" then some (.data (t.id a)) else none
+    | none, _ => none
   -- the kind of a sort: that of its type, or of the values of a datatype
   let kindOf (B : List Id) (s : Sexp) : Option LK := match primTy s, s with
     | some T, _ => some (kindOfTy T)
@@ -2811,11 +2817,11 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) : Except String In
       else if t.kind a == "sort" then some (.data (t.id a)) else none
     | none, .expr (.atom "->" :: _) => some .any
     | none, .expr [.atom "Set", a] =>
-      if setKinds then some (((primTy a).bind (ekOf [])).elim .any .set) else some .any
+      if setKinds then some ((elemOf B a).elim .any .set) else some .any
     | none, .expr (.atom "Tuple" :: _ :: _) => some .any
     | none, .expr [.atom "Array", a, b] =>
       if setKinds then
-        match (primTy a).bind (ekOf []), (primTy b).bind (ekOf []) with
+        match elemOf B a, elemOf B b with
         | some k, some w => some (.map k w)
         | _, _ => some .any
       else some .any
@@ -7660,32 +7666,38 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
 
 /-! ### Variables of sets and maps -/
 
-theorem ekOf_ve {cs : List Constructor} {ss : List ADTSort} {τ : List (Id × Id)} {A : Ty}
+theorem ekOf_ve {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → Option Id} {C : Codes} {cs : List Constructor} {ss : List ADTSort}
+    {τ : List (Id × Id)} {A : Ty}
     {e : EK} (he : ekOf τ A = some e) {x : Value} (hx : OfTy cs ss A x) :
-    HE e x ∧ VE e x (wrapE e x) := by
+    HE Tk Cd e x ∧ VE K C e x (wrapE e x) := by
   cases A with
-  | IntegerType => cases he; cases hx; exact ⟨rfl, rfl, rfl⟩
-  | BooleanType => cases he; cases hx; exact ⟨rfl, rfl, rfl⟩
+  | IntegerType => cases he; cases hx; exact ⟨.prim rfl, rfl, rfl⟩
+  | BooleanType => cases he; cases hx; exact ⟨.prim rfl, rfl, rfl⟩
   | TypeParameter a =>
     obtain ⟨c, -, rfl⟩ := Option.map_eq_some_iff.mp he
     cases hx with
-    | tparam _ i => exact ⟨⟨i, rfl⟩, i, [], rfl, rfl⟩
+    | tparam _ i => exact ⟨.wrap i, i, [], rfl, rfl⟩
   | _ => simp [ekOf] at he
 
-theorem ekOf_ves {cs : List Constructor} {ss : List ADTSort} {τ : List (Id × Id)} {A : Ty}
-    {e : EK} (he : ekOf τ A = some e) :
-    ∀ {xs : List Value}, (∀ x ∈ xs, OfTy cs ss A x) → VEs e xs (xs.map (wrapE e))
+theorem ekOf_ves {K : Id → Option Id} {C : Codes} {cs : List Constructor} {ss : List ADTSort}
+    {τ : List (Id × Id)} {A : Ty} {e : EK} (he : ekOf τ A = some e) :
+    ∀ {xs : List Value}, (∀ x ∈ xs, OfTy cs ss A x) → VEs K C e xs (xs.map (wrapE e))
   | [], _ => trivial
-  | x :: xs, h => ⟨(ekOf_ve he (h x (.head _))).2, ekOf_ves he fun y hy => h y (.tail _ hy)⟩
+  | x :: xs, h =>
+    ⟨(ekOf_ve (Tk := fun _ => none) (Cd := fun _ _ => True) he (h x (.head _))).2,
+      ekOf_ves he fun y hy => h y (.tail _ hy)⟩
 
-theorem ekOf_ventries {cs : List Constructor} {ss : List ADTSort} {τ : List (Id × Id)} {A B : Ty}
+theorem ekOf_ventries {K : Id → Option Id} {C : Codes} {cs : List Constructor}
+    {ss : List ADTSort} {τ : List (Id × Id)} {A B : Ty}
     {k w : EK} (hk : ekOf τ A = some k) (hw : ekOf τ B = some w) :
     ∀ {es : List MapEntry}, (∀ a b, MapEntry.MapEntry a b ∈ es → OfTy cs ss A a) →
       (∀ a b, MapEntry.MapEntry a b ∈ es → OfTy cs ss B b) →
-      VEntries k w es (es.map (wrapEntry k w))
+      VEntries K C k w es (es.map (wrapEntry k w))
   | [], _, _ => trivial
   | .MapEntry a b :: es, h1, h2 =>
-    ⟨(ekOf_ve hk (h1 a b (.head _))).2, (ekOf_ve hw (h2 a b (.head _))).2,
+    ⟨(ekOf_ve (Tk := fun _ => none) (Cd := fun _ _ => True) hk (h1 a b (.head _))).2,
+      (ekOf_ve (Tk := fun _ => none) (Cd := fun _ _ => True) hw (h2 a b (.head _))).2,
       ekOf_ventries hk hw (fun a' b' hm => h1 a' b' (.tail _ hm))
         (fun a' b' hm => h2 a' b' (.tail _ hm))⟩
 
@@ -7700,7 +7712,7 @@ theorem sm_env {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Valu
     obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp hs
     cases hv with
     | @set _ A' xs h =>
-      refine ⟨.set fun x hx => (ekOf_ve he (h x hx)).1, ?_⟩
+      refine ⟨.set fun x hx => (ekOf_ve (K := K) (C := C) he (h x hx)).1, ?_⟩
       have hq : lowerQ K' τ τs (.SetType A) (.SetV A' xs) =
           .SetV (lowTy τs A) (xs.map (wrapE e)) := by
         unfold lowerQ; simp [smKind, he]
@@ -7713,13 +7725,15 @@ theorem sm_env {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Valu
       cases hs
       cases hv with
       | @map _ _ A' B' es d h1 h2 hd =>
-        refine ⟨.map (fun a b hm => ⟨(ekOf_ve hk (h1 a b hm)).1, (ekOf_ve hw (h2 a b hm)).1⟩)
-          (ekOf_ve hw hd).1, ?_⟩
+        refine ⟨.map (fun a b hm => (ekOf_ve (K := K) (C := C) hk (h1 a b hm)).1)
+          (fun a b hm => (ekOf_ve (K := K) (C := C) hw (h2 a b hm)).1)
+          (ekOf_ve (K := K) (C := C) hw hd).1, ?_⟩
         have hq : lowerQ K' τ τs (.MapType A B) (.MapV A' B' es d) =
             .MapV (lowTy τs A) (lowTy τs B) (es.map (wrapEntry kk ww)) (wrapE ww d) := by
           unfold lowerQ; simp [smKind, hk, hw]
         rw [hq]
-        exact ⟨ekOf_ventries hk hw h1 h2, (ekOf_ve hw hd).2⟩
+        exact ⟨ekOf_ventries hk hw h1 h2,
+          (ekOf_ve (Tk := fun _ => none) (Cd := fun _ _ => True) hw hd).2⟩
     · cases hs
   | _ => simp [smKind] at hs
 
@@ -10432,6 +10446,9 @@ theorem kw_inj {e : EK} {x y : Value} (hx : IsPrim x = true) (hy : IsPrim y = tr
   | wrap c =>
     cases x <;> simp [IsPrim] at hx <;> cases y <;> simp [IsPrim] at hy <;>
       simp_all [wrapE, Inox.MergeFn.κ]
+  | data s =>
+    simp only [wrapE] at h
+    rwa [Inox.MergeFn.κ_prim hx, Inox.MergeFn.κ_prim hy] at h
 
 theorem map_keys_wrap (k w : EK) : ∀ es : List MapEntry,
     map_keys (es.map (wrapEntry k w)) = (map_keys es).map (wrapE k)

@@ -1808,20 +1808,29 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   of the component (`Lowers.tupAny`, `Lowers.tupSel`, `nth_vrs`): these are the
   tuples of the reading of the script with tuples. The operations that build a
   set of elements of a kind of `EK` (integers, booleans and other primitive
-  values, or the wrapped values of an uninterpreted sort) are lowered to the
+  values, the wrapped values of an uninterpreted sort, or the values of a
+  datatype of `Link.eqList`) are lowered to the
   same operations on what their operands are lowered to: the finite set, the
   addition of an element, the union, the intersection and the difference
   (`Lowers.finiteSet`, `Lowers.setAdd`, `Lowers.setUnion`, `Lowers.setInter`,
   `Lowers.setDiff`), as the elements of the results are lowered position by
-  position (`set_insert_ve`, `set_insert_all_ve`, `set_filter_ve`). The
+  position (`set_insert_pw`, `set_insert_all_pw`, `set_filter_pw`): the
+  semantics compares the elements of a kind as it compares what they are
+  lowered to (`vh_eq`), which is what these operations need of the relation
+  between them (`EqOn`). The
   equality of two values of a datatype is lowered to the equality of what they
   are lowered to (`Lowers.eqData`), for the datatypes of `Link.eqList`: those
   whose fields are integers, booleans, other primitive values or values of
   these datatypes, where no sort has an equality of its own. The semantics
   compares such values constructor by constructor and field by field, as it
   compares what they are lowered to, whose constructors are theirs up to an
-  injective renaming (`vr_eq`). The parameters and the results of the
-  functions of the input of sets and maps of integers and booleans may have
+  injective renaming (`vr_eq`). The values of such a datatype are then
+  elements of sets, and keys and values of maps that are read, as the
+  primitive values are (`EK.data`, `EK.ok`); the merges of maps keep to keys
+  and values that are primitive or wrapped (`EK.key`), which the function that
+  they are lowered to compares. The parameters and the results of the
+  functions of the input of sets and maps of integers, booleans and values of
+  datatypes may have
   the kinds of sets and maps, in place of the kind of any value, so that the
   bodies read their members: `readInput` takes whether they do, the theorems
   are stated for both readings, and `inox-solution` reports the reading with
