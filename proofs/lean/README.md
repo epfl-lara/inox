@@ -2115,7 +2115,19 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   (`joined`). The query may assume the invariant of a field
   of a variable of a datatype with one constructor, as Inox assumes it of the
   values of the datatype (`typings`), which holds of the values that Inox gives
-  their types (`typing_holds`), with enough fuel. A constraint that is the
+  their types (`typing_holds`), with enough fuel, and what a constraint of the
+  input, after its steps, is lowered to, as that holds where the constraints
+  do. A variable of a refinement of an integer, a Boolean, a real or a
+  bit-vector whose predicate mentions its own variable only is read as a
+  variable of the base sort, with its refinement as one more constraint of
+  the input, `(let y x p)` (`refinedVars` in `readInput`): its values of the
+  refined sort are those of the base sort where the constraint holds, and the
+  query, which assumes the refinement of the variable, may assume it as what
+  that constraint is lowered to. A variable of a set of such refined
+  elements is read the same way, as a variable of a set of the base sort with
+  the constraint `(forall ((y B)) (=> (member y x) p))` on its members,
+  except where the predicate is `false`, as the set is then empty and its
+  sort is read as such. A constraint that is the
   negation of a quantifier over integers and booleans is lowered to the
   negation of what its body is lowered to, where variables of the query
   witness its parameters (`falseCheck`), whose values are values of the

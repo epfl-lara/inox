@@ -2962,10 +2962,30 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) : Except String In
         | some .IntegerType => some o
         | _ => none) s).map fun T => (x, T)
     | _, _ => none
+  -- a variable of a refinement of a primitive sort whose predicate mentions its own variable only
+  -- is read as a variable of the sort, and its refinement as a constraint of the input,
+  -- `(let y x p)`: the values of the refined sort are those of the sort where the constraint holds
+  let refinedVars : List (String × Ty × Expr) := declared.filterMap fun (x, s) => match s with
+    | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] =>
+      match primTy base, (readExpr c 1000 p).toOption with
+      | some T, some e => if pureOver y e then some (x, T, .Let y (.Variable x) e) else none
+      | _, _ => none
+    -- a set of such elements, as a set of the base sort whose members satisfy the predicate,
+    -- `(forall ((y B)) (=> (member y x) p))`
+    | .expr [.atom "Set", .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p]] =>
+      match primTy base, (readExpr c 1000 p).toOption with
+      -- but where the predicate is `false`, which `neEmpty` reads as the empty set
+      | some T, some e => if pureOver y e && !(e matches .BooleanLiteral false) then
+          some (x, .SetType T, .Forall [.Param y T]
+          (.Implies (.ElementOfSet (.Variable y) (.Variable x)) e)) else none
+      | _, _ => none
+    | _ => none
   let vars ← (declared ++ unintVars).mapM fun (x, s) =>
       match primTy s, s with
       | some T, _ => pure (x, T)
-      | none, _ =>
+      | none, _ => match refinedVars.lookup x with
+      | some (T, _) => pure (x, T)
+      | none =>
         match Inox.Input.readSortTy c [] 100 s with
         | some (.ADTType a tps) => pure (x, .ADTType a tps)
         | some (.SetType A) => pure (x, .SetType A)
@@ -3002,7 +3022,7 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) : Except String In
       | none => (ps.mapM (Inox.Input.readSortTy c tps 100)).map (Ty.FunctionType · U)
     pure (t.id f, tps, T)
   pure
-    { funs := read.map (·.1) ++ invFuns, query, unintTys
+    { funs := read.map (·.1) ++ invFuns, query := query ++ refinedVars.map (·.2.2), unintTys
       ptps := fs.map fun f =>
         let tp : Sexp → Option Id := fun
           | .atom a => if f.tparams.contains a then some a else none
@@ -6416,7 +6436,7 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
     R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunTy p.2 ||
       (smKind L.τ (L.elemData R) p.2).isSome || isTupTy p.2) &&
     Qt.all (fun q' => litOk L W Γt Qt q' ||
-      R.final.any fun q => holdsCheck S M Γ (typings R) L.ω (Link.exs R) 1000 q q' ||
+      R.final.any fun q => holdsCheck S M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000 q q' ||
         S.urefs.isEmpty && letsCheck S M L.ω (skolemVars L Γt) 1000 Γ [] [] q q') &&
     L.φ.all (fun (f, _) => match S.funs f with
       | some (g, ks, k) => funCheck S R.funs
@@ -12622,8 +12642,8 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       · cases hlit
     obtain ⟨q0, hq0, hfq⟩ := List.mem_map.mp hqf
     obtain ⟨n, hn0⟩ := hsol q0 hq0
-    have hfacts : ∀ f ∈ R.facts, f.Holds O R.program n (Env.Env [] bs) := by
-      intro f hf
+    have hfacts' : ∀ n : Int, ∀ f ∈ R.facts, f.Holds O R.program n (Env.Env [] bs) := by
+      intro n f hf
       rcases List.mem_append.mp hf with hf | hf
       · obtain ⟨p, _, hpf⟩ := List.mem_filterMap.mp hf
         obtain ⟨T, hT, hpf⟩ := Option.bind_eq_some_iff.mp hpf
@@ -12644,11 +12664,28 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
           obtain ⟨v, hv1, hv2⟩ := bind_lookup_typed R.vars vs bs hbs hvs p.1 T hT
           exact ⟨v, hv1, primValue_of_typed hpT (typed_of_not_fun hv2 (by simp [hpT]))⟩
         · cases hpf
-    obtain ⟨_, hn, hx⟩ := finalOf_refines hO R q0 n _ _ hfacts hn0
+    obtain ⟨_, hn, hx⟩ := finalOf_refines hO R q0 n _ _ (hfacts' n) hn0
     rw [Inox.Closures.ext_bool hx, hfq] at hn
-    obtain ⟨Nt, hNt⟩ := fuel_all _ (typings_hold hO hbs hvsI)
-    have hqN := (Inox.FMono.feval_mono_all ((le_max_left n Nt).trans (le_max_left _ 0)) q _).ok
-      ((Inox.FMono.feval_none hO _ _ _).trans hn)
+    obtain ⟨Nt0, hNt0⟩ := fuel_all _ (typings_hold hO hbs hvsI)
+    -- the constraints of the input after their steps hold too, which the query may assume
+    have hFin : ∀ e ∈ R.final, ∃ N : Int, ∀ m, N ≤ m →
+        feval noGraph O R.program m (.Env [] bs) e = .Ok (.BoolV true) := by
+      intro e he
+      obtain ⟨e0, he0, hfe⟩ := List.mem_map.mp he
+      obtain ⟨n1, hn1⟩ := hsol e0 he0
+      obtain ⟨_, hm, hx1⟩ := finalOf_refines hO R e0 n1 _ _ (hfacts' n1) hn1
+      rw [Inox.Closures.ext_bool hx1, hfe] at hm
+      exact ⟨n1, fun m hm' => (Inox.FMono.feval_mono_all hm' e _).ok
+        ((Inox.FMono.feval_none hO _ _ _).trans hm)⟩
+    obtain ⟨Nf, hNf⟩ := fuel_all _ hFin
+    have hNt : ∀ e ∈ typings R ++ R.final, ∀ m, max Nt0 Nf ≤ m →
+        feval noGraph O R.program m (.Env [] bs) e = .Ok (.BoolV true) := by
+      intro e he m hm
+      rcases List.mem_append.mp he with he | he
+      · exact hNt0 e he m ((le_max_left _ _).trans hm)
+      · exact hNf e he m ((le_max_right _ _).trans hm)
+    have hqN := (Inox.FMono.feval_mono_all ((le_max_left n (max Nt0 Nf)).trans (le_max_left _ 0))
+      q _).ok ((Inox.FMono.feval_none hO _ _ _).trans hn)
     -- the witnesses are the values of the variables of the query that witness them
     have hW : ∀ e ∈ Link.exs R, ∀ p ∈ witsC O R.program L.ω (Env.Env [] bs) e,
         lookup_var (env_vars (Env.Env [] bs')) p.1 = .Ok p.2 := by
@@ -12703,8 +12740,8 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     · obtain ⟨B', hB'⟩ := holds_sound hO hF hC hGf hApp hUn hUnT hInl
         hRef hMerge hBase rfl hUp rfl hEnv hW
             1000 q q'
-        (max (max n Nt) 0)
-        (le_max_right _ _) (fun e he => hNt e he _ ((le_max_right n Nt).trans (le_max_left _ 0)))
+        (max (max n (max Nt0 Nf)) 0)
+        (le_max_right _ _) (fun e he => hNt e he _ ((le_max_right n (max Nt0 Nf)).trans (le_max_left _ 0)))
         hqq hqN
       exact ⟨_, hB' _ (Int.le_refl _)⟩
     · -- the skolems of the quantifiers of the input that hold are integers
@@ -12723,7 +12760,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         revert ht
         cases g y <;> simp [WitV]
       obtain ⟨B', hB'⟩ := lets_sound hO hF hC hGf hApp hUn hUnT hInl hRef hMerge hBase rfl hNR hUp
-        hSk 1000 _ [] [] _ q q' (max (max n Nt) 0) (le_max_right _ _) rfl hEnv (by simp)
+        hSk 1000 _ [] [] _ q q' (max (max n (max Nt0 Nf)) 0) (le_max_right _ _) rfl hEnv (by simp)
         (by simp) hqq hqN
       exact ⟨_, hB' _ (Int.le_refl _)⟩
   obtain ⟨bs0, hbs0, hl0, hvs0, hvsT0, hRa0, hsol0, hFree, hRr⟩ := key fun _ => 0
