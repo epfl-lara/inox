@@ -2268,6 +2268,7 @@ trait UnrollingSolver extends AbstractUnrollingSolver { self =>
     type Function = (Identifier, FunctionType)
     def mkFunction(name: String, from: Seq[Type], to: Type) = (FreshIdentifier(name, true), FunctionType(from, to))
     def mkFunApp(f: Function, args: Seq[Expr]) = UninterpretedCall(f._1, Seq.empty, args, f._2)
+    override def functionSource(f: Function, args: Seq[Expr]): Expr = mkFunApp(f, args)
 
     def extractNot(e: Expr) = e match {
       case Not(e2) => Some(e2)

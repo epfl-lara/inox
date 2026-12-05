@@ -172,7 +172,13 @@ the conditions that its type puts on `x` (and `((as reads!0 <sort>) ...)` those
 on the values that reads of a collection give, `(as inhabited!0 <sort>)` that
 the type has a value), and the functions that a lambda `f` captures through a
 value `x` come before `f`, `((as typing!0 <sort>) "capture" x f)`, which the
-source of the template that orders them assumes. The sort keeps the type's
+source of the template that orders them assumes: `(< (order!1 g) (order!0 f))`
+for each function `g` that `x` holds. The order of the functions of a type is a
+first-order function from that type to the integers (`order!N`, an
+`uninterpreted` symbol of the sources), one for each function type, which is no
+value of the program: the query has no variable for it, and no dispatcher
+applies it. Inox only orders captures under intensional equality, where a model
+can order function values by their size. The sort keeps the type's
 refinements, which are the conditions that the meaning states. The checker checks the clauses against the
 marker and its meaning; it doesn't check that the meaning is that of the type,
 nor that the functions that a capture orders are those of the value.

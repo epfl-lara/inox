@@ -425,17 +425,13 @@ trait TypeTemplates { self: Templates =>
     }
   }
 
-  /** The function that orders the values of `tpe` that lambdas capture, its symbol, and its
-    * application to a value (see [[CaptureTemplate]]). */
-  private[unrolling] def orderFunction(tpe: FunctionType): (Variable, Encoded, Encoded => Encoded) = typeCaches.orders.getOrElse(tpe, {
-    val a = Variable.fresh("arg", tpe)
-    val o = Variable.fresh("order", FunctionType(Seq(tpe), IntegerType()), true)
-    val (aT, oT) = (encodeSymbol(a), encodeSymbol(o))
-    val encoded = mkEncoder(OrderedMap(a -> aT, o -> oT))(Application(o, Seq(a)))
-    val res = (o, oT, (na: Encoded) => mkSubstituter(OrderedMap(aT -> na))(encoded))
-    typeCaches.orders(tpe) = res
-    res
-  })
+  /** The function that orders the values of `tpe` that lambdas capture (see [[CaptureTemplate]]):
+    * a first-order uninterpreted function from the values of `tpe` to the integers. It is no value
+    * of the program, so the query has no variable for it, and no dispatcher applies it: a model
+    * chooses it, such as the size of the values, which a lambda value is larger than the values it
+    * captures. */
+  private[unrolling] def orderFunction(tpe: FunctionType): Function =
+    typeCaches.orders.getOrElseUpdate(tpe, mkFunction("order", Seq(tpe), IntegerType()))
 
   /** Template generator for [[CaptureTemplate]] instances. */
   object CaptureTemplate {
@@ -449,7 +445,7 @@ trait TypeTemplates { self: Templates =>
       (nl: Encoded, nr: Encoded) => mkSubstituter(OrderedMap(lT -> nl, rT -> nr))(encoded)
     }
 
-    private def order(tpe: FunctionType): Encoded => Encoded = orderFunction(tpe)._3
+    private def order(tpe: FunctionType): Encoded => Encoded = arg => mkFunApp(orderFunction(tpe), Seq(arg))
 
     def apply(tpe: Type, containerType: FunctionType): CaptureTemplate = typeCaches.captures.getOrElse(tpe -> containerType, {
       val v = Variable.fresh("x", tpe.getType, true)
@@ -485,11 +481,9 @@ trait TypeTemplates { self: Templates =>
 
       // the typings of functions are replaced by `funClauses`, which are the assumptions of the
       // source that the functions come before the container (see `storeType`)
-      val orders = if (!loggingRules) OrderedMap.empty else
-        (types.values.flatten.map(_.tpe) ++ Seq(containerType)).collect { case ft: FunctionType => orderFunction(ft) }.map(o => o._1 -> o._2).toOrderedMap
       val (contents, _) = Template.contents(
         pathVar -> pathVarT, Seq(container -> containerT, v -> idT), tmplClauses.copy(types = typeBlockers) + (pathVar -> p, ClauseTag("capture", "holds")),
-        substMap = orders, source = Some((None, typingSource(generator, tpe, v, false, false))))
+        source = Some((None, typingSource(generator, tpe, v, false, false))))
 
       val res = new CaptureTemplate(contents.copy(clauses = contents.clauses ++ funClauses), functions)
 
@@ -531,7 +525,7 @@ trait TypeTemplates { self: Templates =>
     val constraints: MutableMap[(Type, TypingGenerator, Boolean, Boolean), ConstraintTemplate] = MutableOrderedMap.empty
     /** The template of each capture, and the order of the functions of each type (see [[CaptureTemplate]]). */
     val captures: MutableMap[(Type, FunctionType), CaptureTemplate] = MutableOrderedMap.empty
-    val orders: MutableMap[FunctionType, (Variable, Encoded, Encoded => Encoded)] = MutableOrderedMap.empty
+    val orders: MutableMap[FunctionType, Function] = MutableOrderedMap.empty
     /** The flag `tp_is_empty` of each type parameter, and its encoding (see [[typesManager.storeTypeParameter]]). */
     val tpSyms: MutableMap[TypeParameter, Variable] = MutableOrderedMap.empty
     val tpSubst: MutableMap[Variable, Encoded] = MutableOrderedMap.empty
