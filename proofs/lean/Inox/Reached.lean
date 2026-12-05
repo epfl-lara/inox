@@ -5,6 +5,7 @@ import Inox.Source
 import Inox.Instantiate
 import Inox.Entailed
 import Inox.Failures
+import Inox.FailTerm
 import Inox.BodyInst
 
 /-!
@@ -998,6 +999,39 @@ def failFnsOf (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × T
     List SmtTerm :=
   (witsOf r D S Γ).map fun w => .UConst (nm w.1.name) (w.1.toDef D).ty
 
+/-- The clause of the application `t` of a function of failures to the lambda of the equation `e`
+of `LamClos`, a variable of the query, and arguments of the sorts of integers and Booleans: `t` is
+the failure term (`failT`) of the body of the lambda at the arguments, which is true exactly where
+the body has no value. -/
+def closFailClause (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (e : Equation)
+    (t : SmtTerm) : Option SmtTerm :=
+  match (sigOf e).params with
+  | (c, C) :: xs =>
+    if (S.any (fun sF => sF.fail && decide (smtHead t = .UConst (nm sF.name) (sF.toDef D).ty) &&
+          tysBeq (sF.params.map Prod.snd) ((sigOf e).params.map Prod.snd)) &&
+        decide (spine (smtHead t) (smtArgs t) = t) && paramsB e.params (smtArgs t) &&
+        decide ((smtArgs t).head? = some (.UConst (nm c) (trT D C))) &&
+        decide (xs.length = (smtArgs t).tail.length) &&
+        (xs.zip (smtArgs t).tail).all (fun q => argOk q.1.2 q.2)) = true then
+      match failT D S (xs ++ Γ) (bodyOf e) with
+      | some ft =>
+        if noBinder ft = true then
+          some (.eq t (substSmt (bindParams e.params (smtArgs t)) ft))
+        else none
+      | none => none
+    else none
+  | [] => none
+
+/-- The clauses of the applications of the functions of failures to the lambdas of `Lc`, among
+the definitions of the steps and the applications in the facts. -/
+def closFailClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
+    (Lc : List Equation) : List SmtTerm :=
+  if Lc.isEmpty then []
+  else (((pathsOf r).defs.map Prod.snd ++ (r.facts.map __eo_to_smt).flatMap appTerms).filter
+      fun t => S.any fun sF =>
+        sF.fail && decide (smtHead t = .UConst (nm sF.name) (sF.toDef D).ty)).eraseDups.flatMap
+    fun t => Lc.filterMap (closFailClause D S Γ · t)
+
 /-- The clauses about the applications of lambdas: they don't fail where their bodies can't, and
 the witnesses. -/
 def lamClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
@@ -1280,6 +1314,7 @@ def reachedCoveredT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
   let C := (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter covered).map __eo_to_smt ++
     guardedTrue r ++ exhaustClauses (dataOf r) ((r.base ++ r.facts).map __eo_to_smt) ++
     lamClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ls ++
+    closFailClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
     (substClauses r covered ++ refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra)
   fun t => covered t || (entailedBy [] C r.baseLits (__eo_to_smt t) ||
     (guardedSubst r.fresh C r.baseLits t ||
@@ -1414,6 +1449,7 @@ def coverT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
       ((extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter c0.covers).map __eo_to_smt ++
       guardedTrue r ++ exhaustClauses (dataOf r) ((r.base ++ r.facts).map __eo_to_smt) ++
       lamClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ls ++
+      closFailClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
       (substClauses r c0.covers ++
         refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra)) r.baseLits
       (r.facts.flatMap fun t => boolConsts (__eo_to_smt t)).eraseDups
@@ -2262,9 +2298,70 @@ def LamClos (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (env : Env) (e
       (spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)
         ((ptys D (sigOf e).params).map fun q => .UConst q.1 q.2))
       (tr D S (xs ++ Γ) (bodyOf e)) ∧
+    (∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v) ∧
     ∃ cv, lookup_var (env_vars env) c = .Ok cv ∧
       HasV D (.ClosureV (lamParams xs) (bodyOf e) env) C ∧
       trV D cv = trV D (.ClosureV (lamParams xs) (bodyOf e) env)
+
+/-- The variables of the parameters of a lambda and of the query agree with the model where the
+constants of the parameters are the arguments, in the environment of the application of its
+closure, where the first parameter is the variable of the lambda. -/
+theorem varsOk_closure {Γ : List (Id × Ty)} {tys : List TypeBinding} {vars : List Binding}
+    {M : SmtModel} (hVars : VarsOk D Γ (.Env tys vars) M) {c : Id} {C : Ty}
+    {xs : List (Id × Ty)} (hpnd : c ∉ xs.map Prod.fst ∧ (xs.map Prod.fst).Nodup)
+    (hΓc : Γ.lookup c = some C) {cv w : Value} (hcv : lookup_var (env_vars (.Env tys vars)) c = .Ok cv)
+    (hwc : trV D w = trV D cv) {ws : List Value}
+    (hxs : List.Forall₂ (fun u p => HasV D u p.2) ws xs) {bs : List Binding}
+    (hbs : bind_all (xs.map Prod.fst) ws = .Ok bs) :
+    VarsOk D (xs ++ Γ) (.Env tys (append_env bs vars))
+      (setConsts M (bindValues (ptys D ((c, C) :: xs)) ((w :: ws).map (trV D)))) := by
+  intro y U hy u' hu'
+  simp only [env_vars] at hu'
+  simp only [__smtx_model_eval]
+  rw [lookup_setConsts]
+  simp only [ptys, List.map_cons, bindValues, List.zipWith_cons_cons, bindingOf,
+    List.find?_cons]
+  rcases bound_cases hxs y with ⟨T, u'', h1, _, h3⟩ | ⟨h1, h2⟩
+  · rw [lookup_append_some h1] at hy
+    cases hy
+    rw [lookup_bind_found vars hbs h3] at hu'
+    cases hu'
+    have hyc : (nm c == nm y) = false := by
+      simp only [beq_eq_false_iff_ne, ne_eq]
+      intro hcy
+      have := nm_inj hcy
+      subst this
+      exact hpnd.1 (List.mem_map.mpr
+        ⟨(c, U), (List.of_mem_zip (List.mem_of_find?_eq_some h3)).1, rfl⟩)
+    simp only [hyc, Bool.false_and]
+    have := bindingOf_bounds_found (D := D) (f := trV D) hpnd.2 h3
+    rw [← bindValues_triples] at this
+    simp only [ptys, bindValues, bindingOf] at this
+    rw [this]
+  · rw [lookup_append_none h1] at hy
+    rw [lookup_bind_not vars hbs h2] at hu'
+    by_cases hyc : y = c
+    · subst hyc
+      rw [hΓc] at hy
+      cases hy
+      simp only [env_vars] at hcv
+      rw [hcv] at hu'
+      cases hu'
+      simp only [beq_self_eq_true, Bool.and_self]
+      exact hwc
+    · have hne : (nm c == nm y) = false := by
+        simp only [beq_eq_false_iff_ne, ne_eq]
+        exact fun h => hyc (nm_inj h).symm
+      simp only [hne, Bool.false_and]
+      have hnone := bindingOf_bounds_none (D := D) (ps := xs) (ws := ws.map (trV D))
+        (a := nm y) (trT D U) (fun h => h2 (by
+          obtain ⟨q, hq, he⟩ := List.mem_map.mp h
+          exact List.mem_map.mpr ⟨q, hq, nm_inj he⟩))
+      rw [← bindValues_triples] at hnone
+      simp only [ptys, bindValues, bindingOf] at hnone
+      rw [hnone]
+      have := hVars y U hy u' hu'
+      simpa only [__smtx_model_eval] using this
 
 set_option maxHeartbeats 1000000 in
 /-- An instance of the equation of a lambda that is the closure of its body, at an application
@@ -2283,7 +2380,7 @@ theorem lamClos0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at h
     obtain ⟨⟨hg, hreach⟩, e, he, ⟨hinst, hhead⟩, hfirst⟩ := h
     obtain ⟨c, C, xs, s0, hps, hΓc, hs0, happ, hs0n, hs0p, hs0r, hpnd, hfr, hbty, hpe, hterm,
-      cv, hcv, hclo, hcveq⟩ := hL e he
+      -, cv, hcv, hclo, hcveq⟩ := hL e he
     simp only [eqInstB, Bool.and_eq_true, decide_eq_true_eq] at hinst
     obtain ⟨⟨hparams, hb⟩, hsubst⟩ := hinst
     obtain ⟨hσ, _⟩ := params_of_paramsB hty hM.wf hparams
@@ -4240,6 +4337,140 @@ theorem lamFailClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     hvM _ hwf' (hcallsT m (hA.1 m)) (hVgen bs hbs), ← hv', eval_eq_self hS.data hvT]
   rfl
 
+/-- The application of the closure of a lambda with fuel is the evaluation of its body where its
+parameters are the arguments. -/
+theorem fapply_closure {xs : List (Id × Ty)} {body : Expr} {tys : List TypeBinding}
+    {vars bs : List Binding} {ws : List Value} (hbs : bind_all (xs.map Prod.fst) ws = .Ok bs)
+    {n : Int} (hn : ¬n ≤ 0) :
+    fapply G O P n (.ClosureV (lamParams xs) body (.Env tys vars)) ws =
+      feval G O P (n - 1) (.Env tys (append_env bs vars)) body := by
+  rw [fapply, dite_eq_right_of_eq_false (eq_false hn), param_ids_lamParams, hbs]
+
+/-- A clause of `closFailClause` holds: the function of failures says whether the application of
+the closure of the lambda has no value, which is whether its body has none. -/
+theorem closFailClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
+    {M : SmtModel} (hA : Agrees G O P D S Γ env M) (hw : model_wf M)
+    {e : Equation} (hL : LamClos D S Γ env e) {t φ : SmtTerm}
+    (h : closFailClause D S Γ e t = some φ) :
+    __smtx_model_eval M φ = SmtValue.Boolean true := by
+  obtain ⟨c, C, xs, s0, hps, hΓc, hs0, happ, hs0n, hs0p, hs0r, hpnd, hfr, hbty, hpe, hterm,
+    hvals, cv, hcv, hclo, hcveq⟩ := hL
+  unfold closFailClause at h
+  simp only [hps] at h
+  split at h
+  swap
+  · cases h
+  next hc =>
+  split at h
+  swap
+  · cases h
+  next ft hft =>
+  split at h
+  swap
+  · cases h
+  next hnb =>
+  cases h
+  simp only [Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at hc
+  obtain ⟨⟨⟨⟨⟨⟨sF, hsF, ⟨hfail, hhF⟩, htys⟩, hsp⟩, hparams⟩, hhd⟩, hlen⟩, hargs⟩ := hc
+  have hFp := tysBeq_eq _ _ htys
+  obtain ⟨hσ, _⟩ := params_of_paramsB hty hw hparams
+  generalize hus : smtArgs t = us at *
+  cases us with
+  | nil => simp at hhd
+  | cons u us =>
+  simp only [List.head?_cons, Option.some.injEq, List.tail_cons] at hhd hlen hargs
+  subst hhd
+  obtain ⟨ws, hws, hwsT⟩ := args_vals (D := D) hty hw hlen hargs
+  have hxs : List.Forall₂ (fun u p => HasV D u p.2) ws xs :=
+    List.forall₂_map_right_iff.mp (hwsT.imp fun _ _ h => simpleV_hasV h)
+  have hmap : us.map (__smtx_model_eval M) = ws.map (trV D) := map_eq_of_forall₂ hws
+  have hcM : __smtx_model_eval M (.UConst (nm c) (trT D C)) =
+      trV D (.ClosureV (lamParams xs) (bodyOf e) env) := (hA.2 c C hΓc cv hcv).trans hcveq
+  obtain ⟨g, hg, hgf⟩ := hP.fails sF hsF hfail
+  obtain ⟨b, hb, hbt⟩ := hgf (.ClosureV (lamParams xs) (bodyOf e) env) ws
+  have hvs' : List.Forall₂ (HasV D) (.ClosureV (lamParams xs) (bodyOf e) env :: ws)
+      ((sigOf e).params.map Prod.snd) := by
+    rw [hps]
+    exact .cons hclo (List.forall₂_map_right_iff.mpr hxs)
+  have hcF := (hA.1 1).1 sF hsF [] (.ClosureV (lamParams xs) (bodyOf e) env :: ws) (.BoolV b)
+    (by rw [hFp, ← hps]; exact hvs') (by rw [fcall_graph hg (by decide)]; exact hb)
+  have hlhs : __smtx_model_eval M t = SmtValue.Boolean b := by
+    rw [← hsp, hhF, eval_spine _ _ _ rfl]
+    simp only [List.map_cons]
+    rw [hcM, hmap]
+    exact hcF
+  obtain ⟨hwf', hcallsT, -⟩ := bound_model' (G := G) (O := O) (P := P) hS hfr hw hvs'
+  rw [hps] at hwf' hcallsT
+  have hrhs : __smtx_model_eval M (substSmt (bindParams e.params (.UConst (nm c) (trT D C) :: us)) ft) =
+      __smtx_model_eval (setConsts M (bindValues (ptys D ((c, C) :: xs))
+        ((Value.ClosureV (lamParams xs) (bodyOf e) env :: ws).map (trV D)))) ft := by
+    rw [eval_subst hσ M _ hnb, bindingValues_bindParams, hpe, hps]
+    simp only [List.map_cons]
+    rw [hcM, hmap]
+  rw [eval_eq_term, hlhs, hrhs]
+  cases env with
+  | Env tys vars =>
+  obtain ⟨bs, hbs⟩ := bind_all_ok (ids := xs.map Prod.fst) (vs := ws)
+    (by simpa using hxs.length_eq.symm)
+  have hEb := envTy_bounds hE hxs hbs
+  rw [hps] at hpnd
+  simp only [List.map_cons, List.nodup_cons] at hpnd
+  have hV1 := varsOk_closure hA.2 hpnd hΓc hcv hcveq.symm hxs hbs
+  have htot : ∀ x T, (xs ++ Γ).lookup x = some T →
+      ∃ v, lookup_var (env_vars (.Env tys (append_env bs vars))) x = .Ok v := by
+    intro x T hx
+    simp only [env_vars]
+    rcases bound_cases hxs x with ⟨T', u', h1, _, h3⟩ | ⟨h1, h2⟩
+    · exact ⟨u', lookup_bind_found vars hbs h3⟩
+    · rw [lookup_append_none h1] at hx
+      rw [lookup_bind_not vars hbs h2]
+      exact hvals x T hx
+  obtain ⟨b', hb', hbf⟩ := failT_spec hO hty hS hP hbty hEb htot hwf'
+    (fun m => hcallsT m (hA.1 m)) hV1 hft
+  rw [hb']
+  have hiff : (∀ n a, fapply G O P n (.ClosureV (lamParams xs) (bodyOf e) (.Env tys vars)) ws ≠
+      .Ok a) ↔ ¬Val G O P (.Env tys (append_env bs vars)) (bodyOf e) := by
+    constructor
+    · rintro h ⟨k, v, hk⟩
+      refine h (max k 0 + 1) v ?_
+      rw [fapply_closure hbs (by omega)]
+      have := (Inox.FMono.feval_mono_all (G := G) (O := O) (P := P) (n := k)
+        (m := max k 0 + 1 - 1) (by omega) (bodyOf e) (.Env tys (append_env bs vars))).ok hk
+      exact this
+    · intro h n a hna
+      by_cases hn : n ≤ 0
+      · rw [fapply, dif_pos hn] at hna
+        cases hna
+      · rw [fapply_closure hbs hn] at hna
+        exact h ⟨_, _, hna⟩
+  have hbb : b = b' := by
+    by_cases hv : Val G O P (.Env tys (append_env bs vars)) (bodyOf e)
+    · rw [hbf.mpr hv]
+      cases b
+      · rfl
+      · exact absurd hv (hiff.mp (hbt.mp rfl))
+    · rw [hbt.mpr (hiff.mpr hv)]
+      cases b'
+      · exact absurd (hbf.mp rfl) hv
+      · rfl
+  subst hbb
+  cases b <;> rfl
+
+/-- The clauses of `closFailClauses` hold. -/
+theorem closFailClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
+    {M : SmtModel} (hA : Agrees G O P D S Γ env M) (hw : model_wf M) {r : TermSteps}
+    {Lc : List Equation} (hL : ∀ e ∈ Lc, LamClos D S Γ env e) :
+    ∀ c ∈ closFailClauses r D S Γ Lc, __smtx_model_eval M c = SmtValue.Boolean true := by
+  intro c hc
+  unfold closFailClauses at hc
+  split at hc
+  · simp at hc
+  obtain ⟨t, _, hc⟩ := List.mem_flatMap.mp hc
+  obtain ⟨e, he, hc⟩ := List.mem_filterMap.mp hc
+  exact closFailClause_sound hO hty hS hP hE hA hw (hL e he) hc
+
 /-- The clauses about the applications of lambdas hold. -/
 theorem lamClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
@@ -4695,6 +4926,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         (reachedCovered0T r R Rr typed Ra Ls Lc)).map __eo_to_smt ++ guardedTrue r ++
         exhaustClauses (dataOf r) ((r.base ++ r.facts).map __eo_to_smt) ++
         lamClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ls ++
+        closFailClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
         (substClauses r (reachedCovered0T r R Rr typed Ra Ls Lc) ++
           refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra),
         __smtx_model_eval M c = SmtValue.Boolean true := by
@@ -4720,6 +4952,10 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
               (r.facts.filterMap (fun t => candOf (__eo_to_smt t)) ++
                 (substituted r).filterMap fun q => candOf q.2)
             exact refinedA_sound hO hty hS hP (fun h => hNA (.inr (.inl h))) hEnv hM hJ hRa (List.mem_filter.mp hc).2
+      rcases List.mem_append.mp hc with hc | hc
+      swap
+      · subst hDr hSr hΓr
+        exact closFailClauses_sound hO hty hS hP hEnv hG.1 hsat.1 hLc c hc
       rcases List.mem_append.mp hc with hc | hc
       swap
       · subst hDr hSr hΓr
@@ -5178,6 +5414,33 @@ def lamClosB (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (e : Equation
       (tr D S (xs ++ Γ) (bodyOf e)))
   | [] => false
 
+/-- The variables that are bound to values have values. -/
+theorem bind_lookup_val : ∀ (ps : List (Id × Ty)) (vs : List Value) (bs : List Binding),
+    bind_all (ps.map Prod.fst) vs = .Ok bs →
+    ∀ x T, ps.lookup x = some T → ∃ v, lookup_var (env_vars (Env.Env [] bs)) x = .Ok v
+  | [], _, _, _, x, T, hx => by simp at hx
+  | (y, U) :: ps, [], bs, h, x, T, hx => by
+    simp only [List.map_cons] at h
+    rw [bind_all] at h
+    cases h
+  | (y, U) :: ps, v :: vs, bs, h, x, T, hx => by
+    simp only [List.map_cons] at h
+    rw [bind_all] at h
+    ok_split h
+    rename_i bs' hbs'
+    cases h
+    by_cases hxy : x = y
+    · subst hxy
+      exact ⟨v, by simp only [env_vars]; rw [lookup_var, dite_eq_left_of_eq_true (eq_true rfl)]⟩
+    · have hx' : ps.lookup x = some T := by
+        have hb : (x == y) = false := beq_false_of_ne hxy
+        simp only [List.lookup, hb] at hx
+        exact hx
+      obtain ⟨w, hw⟩ := bind_lookup_val ps vs bs' hbs' x T hx'
+      exact ⟨w, by
+        simp only [env_vars] at hw ⊢
+        rw [lookup_var, dite_eq_right_of_eq_false (eq_false hxy)]; exact hw⟩
+
 /-- The variable of the lambda of the equation `e`, its first parameter, has in `env` the same
 value of Logos as the closure in `env` of the body of `e` with its other parameters, which is of
 the type of the variable. -/
@@ -5189,7 +5452,8 @@ def LamVal (D : List Data) (env : Env) (e : Equation) : Prop :=
   | [] => True
 
 theorem lamClos_of_check (hD : DataOk D) (hF : FoData D) {Γ : List (Id × Ty)} {env : Env}
-    {e : Equation} (h : lamClosB D S Γ e = true) (hv : LamVal D env e) :
+    {e : Equation} (h : lamClosB D S Γ e = true) (hv : LamVal D env e)
+    (hvals : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v) :
     LamClos D S Γ env e := by
   unfold lamClosB at h
   unfold LamVal at hv
@@ -5210,7 +5474,7 @@ theorem lamClos_of_check (hD : DataOk D) (hF : FoData D) {Γ : List (Id × Ty)} 
     have hty := infer_sound hD hF S (xs ++ Γ) _ k hi
     rw [← kind_spec hk] at hty
     exact ⟨c, C, xs, s, hps, hΓ, hs, happ, hn, hp, hr, hps ▸ hnd, fun p hp' s' hs' =>
-      hfr p (hps ▸ hp') s' hs', hty, hpe, hterm, hv⟩
+      hfr p (hps ▸ hp') s' hs', hty, hpe, hterm, hvals, hv⟩
   · cases h
 
 /-- The equations of the applications of the lambdas of `r` that are those of closures of their
@@ -5255,7 +5519,7 @@ theorem no_solution_of_reachedLTr {G : Graph} {O : Oracle} (sound : LogosSound) 
       have hsrc' := hsrc
       simp only [sourceCheck, Bool.and_eq_true] at hsrc'
       exact lamClos_of_check (dataOk_of_check hsrc'.1.1.1.1) (foData_of_check hsrc'.1.1.1.1)
-        (List.all_eq_true.mp hLc e he) (hLv bs hbs e he))
+        (List.all_eq_true.mp hLc e he) (hLv bs hbs e he) (bind_lookup_val _ vs bs hbs))
     fun bs _ => htrustF bs
 
 /-- `no_solution_of_reachedLTr` where the check covers every fact. -/

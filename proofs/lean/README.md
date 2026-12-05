@@ -1649,6 +1649,17 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   (`FailSig`). The check then takes the facts that say that an application
   doesn't fail where evaluation goes through it (`Paths.unreach`,
   `unreach_sound`): the application has a value there.
+  [`FailTerm.lean`](Inox/FailTerm.lean) gives an expression its failure term
+  (`failT`), a Boolean term that is true exactly where the expression has no
+  value, whatever the fuel (`failT_spec`): a false assumption fails, and so
+  does an expression one of whose evaluated parts does. It covers the integer
+  and Boolean operations, conditionals and assumptions so far, not yet the
+  calls and the applications inside the expression. Where a lambda of the query is the closure of its body, the function
+  of failures at the lambda and arguments is the failure term of the body at
+  the arguments (`closFailClause`, `closFailClause_sound`), and the check
+  gives these equations to what it decides by entailment, which is how the
+  facts that say that an application fails where the body of its lambda does
+  follow.
   [`Lowered.lean`](Inox/Lowered.lean) relates an expression of the input to
   what Logos reads of its lowering, whose symbols have other names, whose
   errors are assumptions that fail and whose sums and products of two integers
