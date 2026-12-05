@@ -1278,7 +1278,8 @@ and nothing less (`pickRead`); `--tuples` reports it whatever it shows. The
 second reading also has the dispatchers and the function variables of the
 table (`fnHints`): the rows of kind `application`, and the variables whose
 row has a function type or that the script gives a dispatcher as its first
-argument. `no_input_solution` is of the reading without them. Where the
+argument. A function type may be over the datatypes of the script, which the
+rows of kind `sort` name the types of (`dataSorts`). `no_input_solution` is of the reading without them. Where the
 equations of lambdas of that reading are those of closures (`lamsOf`), the
 reports are of `no_solution_of_reachedL` and say how many lambdas it takes as
 the closures of their bodies.
@@ -1728,6 +1729,10 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   the lambdas, which the certificate declares without a definition, and a copy
   is defined as the lambda of the query of the same equation where it is fresh
   (`lambdaCopies` of [`Terms.lean`](Inox/Terms.lean)).
+  A fact may state that a symbol is false, under a guard or not, where the
+  certificate has no definition of the symbol: the failure of a call that the
+  solver never reached. Such a symbol is defined as false where it is fresh
+  (`unreachedDefs`), which the fact then follows from.
   A set may hold function values (`SetEl` of [`Data.lean`](Inox/Data.lean)):
   the semantics compares them where it inserts one or looks one up, and such
   a comparison may have no result. Where it has one, the result is whether the

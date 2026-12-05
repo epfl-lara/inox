@@ -1690,6 +1690,24 @@ def lambdaCopies (base : List Term) (lams : List Equation) : List Term :=
         | [] => none
     | [] => none
 
+/-- The definitions `(= c false)` of the Boolean symbols `c` that a fact says are false, `(not c)`
+or `(=> g (not c))`, and that are the symbol of no step of `fresh` or definition of `defs`: the
+failure of a call that cannot fail is a symbol that the certificate declares and only says is
+unreachable. Nothing relies on this: a definition is a step only where its symbol is fresh
+(`addDefinitions`). -/
+def unreachedDefs (fresh : List Step) (defs facts : List Term) : List Term :=
+  let taken (c : Term) : Bool := fresh.any (·.const == c) || defs.any fun d => match d with
+    | .Apply (.Apply (.UOp .eq) v) _ => v == c
+    | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) v) _) => v == c
+    | _ => false
+  (facts.filterMap fun t =>
+    let c? := match t with
+      | .Apply (.Apply (.UOp .imp) _) (.Apply (.UOp .not) c@(.UConst _ _)) => some c
+      | .Apply (.UOp .not) c@(.UConst _ _) => some c
+      | _ => none
+    c?.bind fun c =>
+      if taken c then none else some (.Apply (.Apply (.UOp .eq) c) (.Boolean false))).eraseDups
+
 /-- The steps of the clauses `terms` of the second parse: the base clauses are the query's
 assumptions, the source expressions of the instances of `expression` kind and the completeness
 assumptions, those of the latter two that mention none of the constants of the steps of the
@@ -1793,16 +1811,18 @@ def termStepsOf (checked : Checked) (terms : List Term)
     let lams := (lambdaEquations checked).map ({ · with tuples := tups, fns := fns })
     let copies := lambdaCopies base lams
     let tried :=
-      addDefinitions eqs base (unconstrained eqs base fresh defs facts defd given ++ fresh)
-        (defs ++ copies) stated
+      let fresh' := unconstrained eqs base fresh defs facts defd given ++ fresh
+      addDefinitions eqs base fresh' (defs ++ copies ++ unreachedDefs fresh' defs facts) stated
     let placed (c : Term) : Bool := defd c && tried.any fun st => match st with
       | .define c' _ => c' == c
       | .defineGuarded c' _ _ => c' == c
       | _ => false
     let fresh := unconstrained eqs base fresh defs facts placed given ++ fresh
+    let falses := unreachedDefs fresh defs facts
     let facts := facts ++ cyclic
     .ok { assums := [], base,
-          fresh := withSkolems base sks (addDefinitions eqs base fresh (defs ++ copies) stated),
+          fresh := withSkolems base sks
+            (addDefinitions eqs base fresh (defs ++ copies ++ falses) stated),
           facts, derived, equations := eqs, tuples := tups,
           lambdas := lams,
           instances := instances.1, shared := trues, axioms := axioms.length,

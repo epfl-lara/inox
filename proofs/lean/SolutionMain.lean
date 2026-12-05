@@ -139,21 +139,35 @@ def tupleNames : Logos.Sexp → List String
     | _ => []
   | _ => []
 
+/-- The datatypes of the script that the table of the solver's symbols gives a type for, other
+than the tuples (`tupleNames`): each type as the table writes it, with the name of its
+datatype in the script. -/
+def dataSorts : Logos.Sexp → List (Logos.Sexp × String)
+  | .expr items => items.flatMap fun
+    | .expr (.atom "solver-symbols" :: symbols) => symbols.filterMap fun
+      | .expr [.atom name, .atom "sort", _, ty] => match ty with
+        | .atom "Int" | .atom "Bool" | .expr (.atom "Tuple" :: _) | .expr (.atom "->" :: _)
+        | .expr (.atom "!" :: _) => none
+        | _ => if name == "Int" || name == "Bool" then none else some (ty, name)
+      | _ => none
+    | _ => []
+  | _ => []
+
 /-- The type that the table of the solver's symbols writes as `t`, where it is of integers, of
-Booleans or of functions over such types. -/
-partial def hintTy : Logos.Sexp → Option FnTy
+Booleans, a datatype of `sorts` or of functions over such types. -/
+partial def hintTy (sorts : List (Logos.Sexp × String)) : Logos.Sexp → Option FnTy
   | .atom "Int" => some (.base .Int)
   | .atom "Bool" => some (.base .Bool)
   | .expr (.atom "->" :: ts) =>
     match ts.reverse with
     | res :: args =>
-      match args.reverse.mapM hintTy, hintTy res with
+      match args.reverse.mapM (hintTy sorts), hintTy sorts res with
       | some as, some b => some (.fn as b)
       | _, _ => none
     | [] => none
   -- a refinement of a type, read as the type
-  | .expr (.atom "!" :: t :: _) => hintTy t
-  | _ => none
+  | .expr (.atom "!" :: t :: _) => hintTy sorts t
+  | t => (sorts.lookup t).map fun name => .base (.TypeRef (name.toList.map Char.toNat))
 
 /-- The symbols that `t` applies a function of `apps` to, at the positions of function values,
 with the types of these positions. -/
@@ -176,17 +190,18 @@ variables whose type the table gives a sort of functions, and the functions that
 function values of a type. A hint that nothing relies on (`termSteps`). -/
 def fnHints : Logos.Sexp → FnHints
   | .expr items =>
+    let sorts := dataSorts (.expr items)
     let symbols := items.flatMap fun
       | .expr (.atom "solver-symbols" :: symbols) => symbols
       | _ => []
     let tys := symbols.filterMap fun
-      | .expr [_, .atom "sort", text, ty] => match hintTy ty with
+      | .expr [_, .atom "sort", text, ty] => match hintTy sorts ty with
         | some (.fn as b) => some (text, FnTy.fn as b)
         | _ => none
       | _ => none
     let nat (s : String) := s.toList.map Char.toNat
     let apps := symbols.filterMap fun
-      | .expr [.atom name, .atom "application", _, ty] => match hintTy ty with
+      | .expr [.atom name, .atom "application", _, ty] => match hintTy sorts ty with
         | some (.fn as b) => some (name, FnTy.fn as b)
         | _ => none
       | _ => none
@@ -199,7 +214,7 @@ def fnHints : Logos.Sexp → FnHints
         | _ => false).map fun p => (nat p.1, p.2)
     let vars := applied ++ symbols.filterMap fun
         | .expr [.atom name, .atom "variable", _, text] => (tys.lookup text).map (nat name, ·)
-        | .expr [.atom name, .atom "variable", _, _, ty] => match hintTy ty with
+        | .expr [.atom name, .atom "variable", _, _, ty] => match hintTy sorts ty with
           | some (.fn as b) => some (nat name, .fn as b)
           | _ => none
         | _ => none
@@ -220,7 +235,7 @@ def fnHints : Logos.Sexp → FnHints
     { vars
       fails
       apps := symbols.filterMap fun
-        | .expr [.atom name, .atom "application", _, ty] => match hintTy ty with
+        | .expr [.atom name, .atom "application", _, ty] => match hintTy sorts ty with
           | some (.fn as b) => some (nat name, .fn as b)
           | _ => none
         | _ => none }
