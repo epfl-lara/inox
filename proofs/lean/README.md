@@ -2280,7 +2280,13 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   `(=> τ b)`, as Inox lowers it to its instance at a skolem, where `τ` is
   what the refinement is lowered to at the witness, which holds since the
   witness is of the parameter's type, and `b` what its body is lowered to,
-  which is false. Where the body of such a quantifier is a conjunction, Inox
+  which is false. A parameter of a tuple of integers and booleans, or of a
+  dependent pair of these, is witnessed by a variable of the query of the
+  tuple (`witKindT`, `witTupOk`), and a quantifier over a dependent pair may
+  be lowered to `(=> τ b)` too, where `τ` is what the refinement of its first
+  component, or that of its second one where the first is its first
+  selection, or the conjunction of both, is lowered to (`sigGuardOk`,
+  `sigGuard_sound`). Where the body of such a quantifier is a conjunction, Inox
   makes a quantifier of each conjunct, whose counterexample has a skolem of
   its own: the quantifier is lowered to the conjunction of what its conjuncts
   are lowered to, each at the variable of the query that witnesses the

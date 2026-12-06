@@ -755,7 +755,7 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
           | some (e, _) => ctxVar e == some y
           | _ => false)
       | none => match W.lookup y with
-        | some T' => witTyEq T' T
+        | some T' => witTyEq T' T || witTupOk D T' T
         | none => T matches .BooleanType)),
    ("the variables of the input are those of the query", L.ρ.all (fun (x, _) => match Γ x with
       | some (e, _) => match ctxVar e with
@@ -820,7 +820,22 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
       Inox.Joined.typedCheck R r L), ("the types of function variables are read", R.funTysOk),
     ("the query has no hints for function variables", r.fns.vars.isEmpty),
     ("the query has no hints for applications", r.fns.apps.isEmpty)].filter (!·.2) |>.map (·.1)
-  failed.map (s!"fails: {·}") ++ others.map (s!"fails: {·}") ++ stops ++ funStops ++ unmatched
+  let dbgApps := L.ψ.filterMap fun (x, g) => if appCheck R r L x g then none else
+    some s!"DBG app {x} {g}: xTy {(L.xTy R x).map (ppT 4 ·)} appTy {(L.appTy R g).map (ppT 4 ·)} eqs {(sigsOf r.equations).all (·.name != g)} phi {L.φ.all (·.2 != g)} free {(freeSigs r).any (·.name == g)} params {(freeSigs r).filter (·.name == g) |>.map fun s => s.params.map (ppT 4 ·.2)} ret {(freeSigs r).filter (·.name == g) |>.map fun s => ppT 4 s.ret}"
+  let dbgTys := Γt.filterMap fun (y, T) => match L.pre y with
+    | some x => some s!"DBG ty {y} pre {x} in {(R.vars.lookup x).map (ppT 4 ·)} q {ppT 4 T} ctx {match Γ x with | some (e, _) => ctxVar e == some y | _ => false}"
+    | none => match W.lookup y with
+      | some T' => if witTyEq T' T then none else some s!"DBG wit {y} {ppT 4 T'} {ppT 4 T} tup {witTupOk (dataOf r) T' T} X {(Link.exs R).length} hold {R.final.any fun q => (Qt.any fun q' => holdsCheck S M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000 q q')}"
+      | none => if T matches .BooleanType || T matches .IntegerType then none else some s!"DBG other {y} {ppT 4 T}"
+  let dbgSig := (R.final.zip Qc).filterMap fun (q, q') => match q, q' with
+    | .Not (.Forall [.Param x (.SigmaType [.Param a A] U)] body), .Not (.Implies τ b'') =>
+      match witVar L.ω x (.SigmaType [.Param a A] U) with
+      | some (k, .tuple [ka, kb]) => some s!"DBG sig {k} X {(Link.exs R).any (Inox.Lowered.exprEq 1000 (.Forall [.Param x (.SigmaType [.Param a A] U)] body))} fc {falseCheck S L.ω 1000 Γ (.Forall [.Param x (.SigmaType [.Param a A] U)] body) (.Implies τ b'')} data {(dataOf r).map (·.name)} ft {(findTuple (dataOf r) (trTs (dataOf r) [.IntegerType, .IntegerType])).isSome} guard {sigGuardOk S Γ k ka kb a A U τ} body {falseCheck S L.ω 1000 (wctx Γ L.ω [.Param x (.SigmaType [.Param a A] U)]) body b''} A {ppT 4 A} U {ppT 4 U} τ {ppE 6 τ}"
+      | some (k, kk) => some s!"DBG sig {k} kind {lkStr kk}"
+      | none => some s!"DBG sig nowit {(L.ω.lookup x)} {(witKindT (baseTy (.SigmaType [.Param a A] U))).map lkStr}"
+    | _, _ => none
+  failed.map (s!"fails: {·}") ++ others.map (s!"fails: {·}") ++ stops ++ funStops ++ unmatched ++
+    dbgApps ++ dbgTys ++ dbgSig
 
 end Census
 
@@ -878,7 +893,8 @@ def main (args : List String) : IO UInt32 := do
   let links := args.contains "--links"
   -- reads the datatypes of tuples as tuples whatever it shows: a diagnostic
   let tuples := args.contains "--tuples"
-  let files := args.filter fun a => a != "--remaining" && a != "--input" && a != "--compare" && a != "--links" && a != "--tuples" &&
+  let plain := args.contains "--plain"
+  let files := args.filter fun a => a != "--remaining" && a != "--input" && a != "--compare" && a != "--links" && a != "--tuples" && a != "--plain" &&
     a != "--trusted"
   if files.isEmpty then
     IO.eprintln "usage: inox-solution [--trusted] [--remaining] [--input [--compare]] <file>..."
@@ -900,7 +916,7 @@ def main (args : List String) : IO UInt32 := do
         | .error _ => none
         | .ok certificate => some (certificate, read certificate trusted)
       let read? := reads?.map fun (certificate, p) => match p with
-        | (_, some t) => if tuples then t else pickRead certificate remaining input p
+        | (d, some t) => if tuples then t else if plain then d else pickRead certificate remaining input p
         | p => pickRead certificate remaining input p
       -- the reports on the terms are of the reading that shows the most of them
       let terms? := reads?.map fun (_, p) => match p with
