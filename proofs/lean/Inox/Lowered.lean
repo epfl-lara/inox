@@ -92,6 +92,53 @@ theorem eval_bool_ok {Q : Program} {fuel : Int} {env : Env} {e : Expr} {b : Bool
   · cases h
   · cases h
 
+theorem feval_and_bool {Q : Program} {fuel : Int} {env : Env} :
+    ∀ (es : List Expr) {v : Value}, feval_and G O Q fuel env es = .Ok v → ∃ b, v = .BoolV b
+  | [], _, h => by rw [feval_and] at h; cases h; exact ⟨_, rfl⟩
+  | _ :: es, _, h => by
+    rw [feval_and] at h
+    split at h
+    · split at h
+      · exact feval_and_bool es h
+      · cases h; exact ⟨_, rfl⟩
+    · cases h
+    · cases h
+
+theorem feval_or_bool {Q : Program} {fuel : Int} {env : Env} :
+    ∀ (es : List Expr) {v : Value}, feval_or G O Q fuel env es = .Ok v → ∃ b, v = .BoolV b
+  | [], _, h => by rw [feval_or] at h; cases h; exact ⟨_, rfl⟩
+  | _ :: es, _, h => by
+    rw [feval_or] at h
+    split at h
+    · split at h
+      · cases h; exact ⟨_, rfl⟩
+      · exact feval_or_bool es h
+    · cases h
+    · cases h
+
+/-- Expressions whose values are Booleans, by their heads: conjunctions, disjunctions, negations
+and Boolean literals. -/
+def boolHead : Expr → Bool
+  | .And _ | .Or _ | .Not _ | .BooleanLiteral _ => true
+  | _ => false
+
+theorem boolHead_bool {Q : Program} {fuel : Int} {env : Env} {e : Expr} {v : Value}
+    (hh : boolHead e = true) (h : feval G O Q fuel env e = .Ok v) : ∃ b, v = .BoolV b := by
+  cases e with
+  | And es => simp only [feval] at h; exact feval_and_bool _ h
+  | Or es => simp only [feval] at h; exact feval_or_bool _ h
+  | Not a => obtain ⟨b, -, rfl⟩ := not_ok' h; exact ⟨_, rfl⟩
+  | BooleanLiteral b => simp only [feval] at h; cases h; exact ⟨_, rfl⟩
+  | _ => simp [boolHead] at hh
+where
+  not_ok' {e : Expr} {v : Value} (h : feval G O Q fuel env (.Not e) = .Ok v) :
+      ∃ b, feval G O Q fuel env e = .Ok (.BoolV b) ∧ v = .BoolV (!b) := by
+    simp only [feval] at h
+    split at h
+    · next b hb => cases h; exact ⟨b, eval_bool_ok hb, rfl⟩
+    · cases h
+    · cases h
+
 theorem fapply_closure {Q : Program} {fuel : Int} {w : Value} {vs : List Value} {v : Value}
     (h : fapply G O Q fuel w vs = .Ok v) :
     0 < fuel ∧ ∃ ps b e, w = .ClosureV ps b e := by
@@ -791,6 +838,44 @@ def inlineCtx (Γ : Id → Option (Expr × LK)) (ps : List Id) (es : List Expr) 
     | some (.Variable x) => Γ x
     | some (.IntegerLiteral i) => some (.IntegerLiteral i, .int)
     | _ => none
+
+/-- The variables of the body of a lambda that is applied to the arguments `es`: each of its
+parameters `ps` is as in `inlineCtx`, and the other variables, which it captures, are those of
+`Γ`. -/
+def betaCtx (Γ : Id → Option (Expr × LK)) (ps : List Id) (es : List Expr) :
+    Id → Option (Expr × LK) :=
+  fun z => if z ∈ ps then inlineCtx Γ ps es z else Γ z
+
+theorem lookup_append_of {z : Id} {w : Value} :
+    ∀ {bs : List Binding} (vars : List Binding), lookup_var bs z = .Ok w →
+      lookup_var (append_env bs vars) z = .Ok w
+  | [], _, h => by simp [lookup_var] at h
+  | .Binding y u :: bs, vars, h => by
+    simp only [append_env, lookup_var] at h ⊢
+    split
+    · next hz => rw [dif_pos hz] at h; exact h
+    · next hz => rw [dif_neg hz] at h; exact lookup_append_of vars h
+
+theorem lookup_append_not {z : Id} :
+    ∀ {ps : List Id} {vs : List Value} {bs : List Binding} (vars : List Binding),
+      bind_all ps vs = .Ok bs → z ∉ ps → lookup_var (append_env bs vars) z = lookup_var vars z
+  | [], vs, bs, vars, h, _ => by
+    cases vs with
+    | nil => simp only [bind_all, Result.Ok.injEq] at h; subst h; rfl
+    | cons _ _ => simp [bind_all] at h
+  | q :: ps, vs, bs, vars, h, hz => by
+    cases vs with
+    | nil => simp [bind_all] at h
+    | cons v vs =>
+      simp only [bind_all] at h
+      split at h
+      · next rest hrest =>
+        cases h
+        have hq : z ≠ q := fun e => hz (e ▸ List.mem_cons_self)
+        simp only [append_env, lookup_var, dif_neg hq]
+        exact lookup_append_not vars hrest (fun hm => hz (List.mem_cons_of_mem _ hm))
+      · cases h
+      · cases h
 
 /-- The context of the refinement of the result of a call of an uninterpreted function: its
 parameters `xs` are the lowered arguments `es'`, of the kinds `ks`, and its result `r` is the
@@ -1726,6 +1811,13 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | some (ks, k0) =>
         lowersCheck S n Γ f f' (.code g) && Sub k0 k && lowersArgs S n Γ es es' ks
       | none => false
+    | .Application (.Lambda ps b) es, e' =>
+      lowersCheck S n (betaCtx Γ (param_ids ps) es) b e' k
+    | .Application (.FunctionInvocation f _ []) es, e' =>
+      match S.inl f with
+      | some ([], .Lambda ps b) =>
+        S.tenv.isEmpty && lowersCheck S n (inlineCtx Γ (param_ids ps) es) b e' k
+      | _ => false
     | .UninterpretedCall f tps es, .FunctionInvocation g _ (c' :: es') =>
       (match S.unints f, S.apps g with
       | some (c, g'), some (ks, k0) =>
@@ -1823,6 +1915,9 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         lowersCheck S n Γ (.Not (.And es)) (.Or es') .prim
     | .Implies a b, .Or [na, b'] =>
       Sub .prim k && lowersCheck S n Γ (.Not a) na .any && lowersCheck S n Γ b b' .any
+    | .IfExpr c a (.BooleanLiteral true), .Or [nc, a'] =>
+      Sub .prim k && boolHead a && lowersCheck S n Γ (.Not c) nc .any &&
+        lowersCheck S n Γ a a' .any
     | .Not (.Implies a b), .And [a', nb] =>
       Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ (.Not b) nb .any
     | .ElementOfSet a t, .ElementOfSet a' t' =>
@@ -2125,6 +2220,11 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- An implication, as the disjunction of the negation of its premise and its conclusion. -/
   | implOr {Γ : Id → Option (Expr × LK)} {a b na b' : Expr} (ha : Lowers S Γ (.Not a) na .any)
       (hb : Lowers S Γ b b' .any) : Lowers S Γ (.Implies a b) (.Or [na, b']) .prim
+  /-- A conditional whose else branch is `true` and whose then branch is a Boolean, as the
+  disjunction of the negation of its condition and its then branch. -/
+  | iteOr {Γ : Id → Option (Expr × LK)} {c a nc a' : Expr} (hh : boolHead a = true)
+      (hc : Lowers S Γ (.Not c) nc .any) (ha : Lowers S Γ a a' .any) :
+      Lowers S Γ (.IfExpr c a (.BooleanLiteral true)) (.Or [nc, a']) .prim
   /-- The negation of an implication, as the conjunction of its premise and the negation of its
   conclusion. -/
   | notImpl {Γ : Id → Option (Expr × LK)} {a b a' nb : Expr} (ha : Lowers S Γ a a' .any)
@@ -2182,6 +2282,18 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       {tps' : List Ty} {es es' : List Expr} (hf : Lowers S Γ f f' (.code g))
       (hg : S.apps g = some (ks, k)) (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
       Lowers S Γ (.Application f es) (.FunctionInvocation g tps' (f' :: es')) k
+  /-- The application of a lambda: its body, where its parameters are its arguments, variables
+  or integers, and the variables that it captures are those of `Γ`. -/
+  | beta {Γ : Id → Option (Expr × LK)} {ps : List Param} {b : Expr} {es : List Expr} {e' : Expr}
+      {k : LK} (hb : Lowers S (betaCtx Γ (param_ids ps) es) b e' k) :
+      Lowers S Γ (.Application (.Lambda ps b) es) e' k
+  /-- The application of a call of a function of the input without parameters whose body is a
+  lambda: the body of the lambda, where its parameters are the arguments, variables or
+  integers. -/
+  | betaInl {Γ : Id → Option (Expr × LK)} {f : Id} {tps : List Ty} {ps : List Param} {b : Expr}
+      {es : List Expr} {e' : Expr} {k : LK} (hf : S.inl f = some ([], .Lambda ps b))
+      (h0 : S.tenv = []) (hb : Lowers S (inlineCtx Γ (param_ids ps) es) b e' k) :
+      Lowers S Γ (.Application (.FunctionInvocation f tps []) es) e' k
   /-- A call of an uninterpreted function without type arguments: the call of the function that
   applications of function values of the code of its interpretation call, with that code, which
   a function of no parameters gives, and the arguments. -/
@@ -6529,6 +6641,35 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
         simp [feval_bool, e1 f (by omega)]
     · cases hv
     · cases hv
+  | iteOr hh _ _ ihc iha =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [feval] at hv
+    split at hv
+    · next c hc =>
+      obtain ⟨_, _, r1, Ne1, Ue1, e1⟩ := ihc Bf env env' hΓ hTy fuel hfn _ (not_of (eval_bool_ok
+          hc))
+      rw [vr_bool r1] at e1
+      cases c with
+      | true =>
+        simp only [dite_true] at hv
+        obtain ⟨d, rfl⟩ := boolHead_bool hh hv
+        obtain ⟨_, _, r2, Ne2, Ue2, e2⟩ := iha Bf env env' hΓ hTy fuel hfn _ hv
+        rw [vr_bool r2] at e2
+        refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
+            fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
+        simp only [feval]
+        rw [feval_or, feval_or, feval_or]
+        cases d <;> simp [feval_bool, e1 f (by omega), e2 f (by omega)]
+      | false =>
+        simp [feval] at hv
+        cases hv
+        refine ⟨.prim rfl, _, .prim rfl, (max Bf Ne1), fun hu => by have := Ue1 hu; omega, fun f
+            hf => ?_⟩
+        simp only [feval]
+        rw [feval_or]
+        simp [feval_bool, e1 f (by omega)]
+    · cases hv
+    · cases hv
   | notImpl _ _ iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨c, hc, rfl⟩ := not_ok hv
@@ -7098,6 +7239,115 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       obtain ⟨hk, v', rv, Ne2, Ue2, e2⟩ := ihb Bf _ env' hE hTy0 (fuel - 1) (by omega) v hbody
       exact ⟨hk, v', rv, (max Bf Ne2), fun hu => by have := Ue2 hu; omega, fun f' hf' => e2 f'
           (by omega)⟩
+    · cases hv
+    · cases hv
+  | @beta Γ ps b es e' k _ ihb =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    cases env with
+    | Env tys vars =>
+    simp only [feval] at hv
+    split at hv
+    · next vs hvs =>
+      simp only [fapply] at hv
+      split at hv
+      · cases hv
+      · next hpos =>
+        split at hv
+        · next bs hbs =>
+          have hE : EnvOk G O P S.ctors C S.kinds Cd Bf (betaCtx Γ (param_ids ps) es)
+              (Env.Env tys (append_env bs vars)) env' := by
+            intro p y k' hp
+            unfold betaCtx at hp
+            split at hp
+            · next hmem =>
+              unfold inlineCtx at hp
+              split at hp
+              · next x hx =>
+                obtain ⟨w, hw1, hw2⟩ := zip_lookup_eval _ es hvs hbs p _ hx
+                obtain ⟨u, h1, h2, u', h3, h4⟩ := hΓ x y k' hp
+                simp only [feval, h1, Result.Ok.injEq] at hw2
+                subst hw2
+                exact ⟨_, by simpa [env_vars] using lookup_append_of vars hw1, h2, u', h3, h4⟩
+              · next i hx =>
+                simp only [Option.some.injEq, Prod.mk.injEq] at hp
+                obtain ⟨rfl, rfl⟩ := hp
+                obtain ⟨w, hw1, hw2⟩ := zip_lookup_eval _ es hvs hbs p _ hx
+                simp only [feval, Result.Ok.injEq] at hw2
+                subst hw2
+                exact ⟨_, by simpa [env_vars] using lookup_append_of vars hw1, .int i, _,
+                  .prim rfl, fun _ _ => by simp only [feval]⟩
+              · cases hp
+            · next hmem =>
+              obtain ⟨u, h1, h2, u', h3, h4⟩ := hΓ p y k' hp
+              refine ⟨u, ?_, h2, u', h3, h4⟩
+              simp only [env_vars] at h1 ⊢
+              rw [lookup_append_not vars hbs hmem]
+              exact h1
+          obtain ⟨hk, v', rv, Ne2, Ue2, e2⟩ := ihb Bf _ env' hE hTy (fuel - 1) (by omega) v hv
+          exact ⟨hk, v', rv, (max Bf Ne2), fun hu => by have := Ue2 hu; omega, fun f' hf' => e2 f'
+              (by omega)⟩
+        · cases hv
+        · cases hv
+    · cases hv
+    · cases hv
+  | @betaInl Γ f tps ps b es e' k hf h0 _ ihb =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨tparams, hFS⟩ := hInl f [] (.Lambda ps b) hf
+    simp only [feval] at hv
+    split at hv
+    · next cl hcl =>
+      split at hv
+      · next vs hvs =>
+        split at hcl
+        · next ws hws =>
+          obtain ⟨_, bs0, hbs0, hbody⟩ := fcall_inv rfl hFS hcl
+          simp only [bind_all] at hbs0
+          cases ws with
+          | cons _ _ => simp at hbs0
+          | nil =>
+          simp only [Result.Ok.injEq] at hbs0
+          subst hbs0
+          simp only [feval, Result.Ok.injEq] at hbody
+          subst hbody
+          simp only [fapply] at hv
+          split at hv
+          · cases hv
+          · next hpos =>
+            split at hv
+            · next bs hbs =>
+              have hE : EnvOk G O P S.ctors C S.kinds Cd Bf (inlineCtx Γ (param_ids ps) es)
+                  (Env.Env (bind_types tparams tps (env_types env)) (append_env bs [])) env' := by
+                intro p y k' hp
+                unfold inlineCtx at hp
+                split at hp
+                · next x hx =>
+                  obtain ⟨w, hw1, hw2⟩ := zip_lookup_eval _ es hvs hbs p _ hx
+                  obtain ⟨u, h1, h2, u', h3, h4⟩ := hΓ x y k' hp
+                  simp only [feval, h1, Result.Ok.injEq] at hw2
+                  subst hw2
+                  exact ⟨_, by simpa [env_vars] using lookup_append_of [] hw1, h2, u', h3, h4⟩
+                · next i hx =>
+                  simp only [Option.some.injEq, Prod.mk.injEq] at hp
+                  obtain ⟨rfl, rfl⟩ := hp
+                  obtain ⟨w, hw1, hw2⟩ := zip_lookup_eval _ es hvs hbs p _ hx
+                  simp only [feval, Result.Ok.injEq] at hw2
+                  subst hw2
+                  exact ⟨_, by simpa [env_vars] using lookup_append_of [] hw1, .int i, _,
+                    .prim rfl, fun _ _ => by simp only [feval]⟩
+                · cases hp
+              have hTy0 : TyOk O Θ (Env.Env (bind_types tparams tps (env_types env))
+                  (append_env bs [])) := by
+                have h0' : Θ = [] := h0
+                subst h0'; exact tyOk_nil _ _
+              obtain ⟨hk, v', rv, Ne2, Ue2, e2⟩ := ihb Bf _ env' hE hTy0 (fuel - 1) (by omega) v hv
+              exact ⟨hk, v', rv, (max Bf Ne2), fun hu => by have := Ue2 hu; omega,
+                fun f' hf' => e2 f' (by omega)⟩
+            · cases hv
+            · cases hv
+        · cases hcl
+        · cases hcl
+      · cases hv
+      · cases hv
     · cases hv
     · cases hv
   | @tupleSel Γ es i e e' k hi _ ih =>
@@ -7830,6 +8080,12 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           obtain ⟨⟨hf, hs⟩, ha⟩ := h
           exact .weaken (.app (ih _ _ _ _ hf) hg (ihs _ _ _ _ ha)) hs
         · cases h
+      · exact .beta (ih _ _ _ _ h)
+      · split at h
+        · next ps b hf =>
+          simp only [Bool.and_eq_true, List.isEmpty_iff] at h
+          exact .betaInl hf h.1 (ih _ _ _ _ h.2)
+        · cases h
       · rcases Bool.or_eq_true_iff.mp h with h | h
         · split at h
           · next c g' ks k0 hu hg =>
@@ -7955,6 +8211,9 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       · simp only [Bool.and_eq_true] at h
         obtain ⟨⟨hs, ha⟩, hb⟩ := h
         exact .weaken (.implOr (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
+      · simp only [Bool.and_eq_true] at h
+        obtain ⟨⟨⟨hs, hh⟩, hc⟩, ha⟩ := h
+        exact .weaken (.iteOr hh (ih _ _ _ _ hc) (ih _ _ _ _ ha)) hs
       · simp only [Bool.and_eq_true] at h
         obtain ⟨⟨hs, ha⟩, hb⟩ := h
         exact .weaken (.notImpl (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs

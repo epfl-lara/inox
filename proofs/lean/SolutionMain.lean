@@ -652,6 +652,58 @@ def shape (e : Expr) : String :=
   | some (_, es) => s!"{headName e}({", ".intercalate (es.map headName)})"
   | none => headName e
 
+def ppT : Nat → Inox.Semantics.Ty → String
+  | 0, _ => "…"
+  | n + 1, t => match t with
+    | .IntegerType => "Int" | .BooleanType => "Bool" | .UnitType => "Unit"
+    | .TypeParameter a => a
+    | .TupleType ts => s!"(Tuple{String.join (ts.map fun a => " " ++ ppT n a)})"
+    | .SetType a => s!"(Set {ppT n a})"
+    | .MapType a b => s!"(Map {ppT n a} {ppT n b})"
+    | .FunctionType ts r => s!"(->{String.join (ts.map fun a => " " ++ ppT n a)} {ppT n r})"
+    | .ADTType s ts => s!"({s}{String.join (ts.map fun a => " " ++ ppT n a)})"
+    | .RefinementType x b _ => s!"(! {x}: {ppT n b} | …)"
+    | .PiType ps r => s!"(Pi {ps.length} {ppT n r})"
+    | .SigmaType ps r => s!"(Sigma {ps.length} {ppT n r})"
+    | _ => "T"
+
+/-- A short rendering of `e`, `n` deep, for the census. -/
+def ppE : Nat → Inox.Semantics.Expr → String
+  | 0, _ => "…"
+  | n + 1, e => match e with
+    | .Variable x => x
+    | .IntegerLiteral v => s!"{v}"
+    | .BooleanLiteral b => s!"{b}"
+    | .FunctionInvocation f _ es => s!"({f}{String.join (es.map fun a => " " ++ ppE n a)})"
+    | .UninterpretedCall f _ es => s!"(u:{f}{String.join (es.map fun a => " " ++ ppE n a)})"
+    | .Application f es => s!"(@ {ppE n f}{String.join (es.map fun a => " " ++ ppE n a)})"
+    | .ADT c _ es => s!"({c}{String.join (es.map fun a => " " ++ ppE n a)})"
+    | .ADTSelector a f => s!"{ppE n a}.{f}"
+    | .IsConstructor a c => s!"(is {ppE n a} {c})"
+    | .Let x a b => s!"(let {x} {ppE n a} {ppE n b})"
+    | .Lambda ps b => s!"(lambda ({" ".intercalate (ps.map fun | .Param x T => s!"{x}:{ppT 4 T}")}) {ppE n b})"
+    | .Forall ps b => s!"(forall ({" ".intercalate (ps.map fun | .Param x T => s!"{x}:{ppT 4 T}")}) {ppE n b})"
+    | .Assume p b => s!"(assume {ppE n p} {ppE n b})"
+    | e => match kids e with
+      | some (_, es) => s!"({headName e}{String.join (es.map fun a => " " ++ ppE n a)})"
+      | none => headName e
+
+def lkStr : Inox.Lowered.LK → String
+  | .int => "int" | .prim => "prim" | .any => "any" | .bool => "bool"
+  | .tuple _ => "tuple" | .data s => s!"data {s}" | .code g => s!"code {g}"
+  | .wrap c => s!"wrap {c}" | .set _ => "set" | .map _ _ => "map" | .mset _ => "mset"
+  | .bv s w => s!"bv {s} {w}" | .char => "char" | .unit => "unit"
+
+def funNote (S : LSig) (Γ : Id → Option (Expr × LK)) (a' : Expr) : Expr → String
+  | .FunctionInvocation h tps es =>
+    let g : String := match S.funs h, a' with
+      | some (g, ks, k), .FunctionInvocation _ _ es' =>
+        s!"{g} at [{", ".intercalate (ks.map lkStr)}] : {lkStr k}, finst {finstOk S h tps}, args " ++
+          s!"{((es.zip es').zip ks).map fun ((x, x'), k) => lowersCheck S 1000 Γ x x' k}"
+      | _, _ => "none"
+    s!" (funs {h} ↦ {g}, inl {(S.inl h).isSome})"
+  | _ => ""
+
 /-- The checks of `linkCheck`, by name, as `linkCheck` makes them. -/
 def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool) :=
   let S := L.sig R
@@ -738,7 +790,18 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
   let Qc := if Qt.length == R.final.length then Qt else Qt.filter (!litShape ·)
   let stops := (R.final.zip Qc).filterMap fun (q, q') =>
     if litOk L W Γt Qt q' || holdsCheck S M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000 q q' then none
-    else (blame S Γ 1000 q q').map fun (a, a') => s!"stops at {shape a} lowered to {shape a'}"
+    else (blame S Γ 1000 q q').map fun (a, a') =>
+      let ctx := match a with
+        | .Variable x => match Γ x with
+          | some (y, k) => s!" [Γ {x} = {ppE 4 y} : {lkStr k}]"
+          | none => s!" [Γ {x} = none]"
+        | .Application (.Variable x) _ => (match Γ x with
+          | some (y, k) => s!" [Γ {x} = {ppE 4 y} : {lkStr k}]"
+          | none => s!" [Γ {x} = none]") ++ (match a' with
+          | .FunctionInvocation g _ _ => s!" [apps {g}: {(S.apps g).isSome}]"
+          | _ => "")
+        | _ => ""
+      s!"stops at {shape a} lowered to {shape a'}: {ppE 6 a} ~> {ppE 6 a'}{ctx}\n    in {ppE 12 q}\n    ~> {ppE 12 q'}"
   let unmatched := if Qt.length == R.final.length then [] else
     [s!"{R.final.length} constraints for {Qt.length} expressions of the query"]
   -- the functions of the input whose bodies aren't lowered to those of Logos, with where
@@ -749,11 +812,15 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
       else match lookup_fun R.funs f, lookup_fun P g with
         | .Ok (.FunDef _ tp ps b), .Ok (.FunDef _ _ ps' b') =>
           some (match blame (S.scope f tp) (paramsCtx ps ps' ks) 1000 b b' with
-            | some (a, a') => s!"the body of {f} stops at {shape a} lowered to {shape a'}"
+            | some (a, a') => s!"the body of {f} stops at {shape a} lowered to {shape a'}: {ppE 6 a} ~> {ppE 6 a'} {funNote (S.scope f tp) (paramsCtx ps ps' ks) a' a}"
             | none => s!"the body of {f} is lowered, but not at its kind or its parameters")
         | _, _ => some s!"{f} or {g} has no body"
     | none => none
-  failed.map (s!"fails: {·}") ++ stops ++ funStops ++ unmatched
+  let others := [("the refinements of the fields of Logos are those of the input",
+      Inox.Joined.typedCheck R r L), ("the types of function variables are read", R.funTysOk),
+    ("the query has no hints for function variables", r.fns.vars.isEmpty),
+    ("the query has no hints for applications", r.fns.apps.isEmpty)].filter (!·.2) |>.map (·.1)
+  failed.map (s!"fails: {·}") ++ others.map (s!"fails: {·}") ++ stops ++ funStops ++ unmatched
 
 end Census
 
