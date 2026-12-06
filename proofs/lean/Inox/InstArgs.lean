@@ -48,12 +48,14 @@ def eoMatch (xs : List Term) : List (Term × Term) → Term → Term → Option 
   | acc, .Apply f a, .Apply g b => (eoMatch xs acc f g).bind fun acc => eoMatch xs acc a b
   | acc, F, G => if F ∈ xs then bindVar acc F G else if F = G then some acc else none
 
-/-- The terms for the variables of the quantifier `Q` of which `ψ` is the instance, if it is one. -/
+/-- The terms for the variables of the quantifier `Q` of which `ψ` is the instance, if it is one.
+A variable that the body doesn't have is its own term: it isn't in the instance, whose value then
+doesn't depend on it. -/
 def instArgs (Q ψ : Term) : Option Term :=
   match Q with
   | .Apply (.Apply (.UOp .forall) xs) F =>
     match eoMatch (eoList xs) [] F ψ with
-    | some acc => ((eoList xs).mapM fun x => List.lookup x acc).map mkList
+    | some acc => some (mkList ((eoList xs).map fun x => (List.lookup x acc).getD x))
     | none => none
   | _ => none
 
