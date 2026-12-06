@@ -3,6 +3,7 @@ import Inox.Sexp
 import Inox.Lowering
 import Inox.Encoders
 import Inox.Meanings
+import Inox.Opaque
 
 /-!
 The checker of the certificates that Inox prints for its unsat answers, as the Scala checker
@@ -220,6 +221,9 @@ structure Checked where
   skolems : List (List Sexp) := []
   /-- what the trusted steps of cvc5's proof conclude, which `cpc` assumes in their place -/
   trusted : List Sexp := []
+  /-- how many of `trusted` are about the symbols that stand for what Logos doesn't read
+  (`Inox/Opaque.lean`): these are facts, which hold where the symbols mean what SMT-LIB says -/
+  opaqueTrusted : Nat := 0
   /-- the tag of each clause of each rule, as `applied` (`Rules.tags`) -/
   tags : List (List ClauseTag) := []
   /-- the symbols that the unrolling left open, which no rule defines (`(unconstrained …)`) -/
@@ -473,6 +477,55 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
       | _ => pure state
   | other => fail s!"{text other} is not a rule"
 
+/-- The certificate with the terms that Logos doesn't read, constant arrays and floating-point
+numbers, made declared symbols in everything that Logos reads (`Inox/Opaque.lean`), the
+declarations of these symbols in its proof, and the steps of `arrays-select-const` trusted ones,
+whose conclusions it assumes after its other assumptions. -/
+def Checked.abstracted (c : Checked) : Checked :=
+  if !(c.cpc.any Opaque.needed || c.script.any Opaque.needed) then c else
+  let run : Opaque.M Checked := do
+    let cpc ← c.cpc.mapM Opaque.absCommand
+    let script ← c.script.mapM Opaque.absCommand
+    let templateScript ← c.templateScript.mapM Opaque.absCommand
+    let t := Opaque.absTerm []
+    let applied ← c.applied.mapM fun (k, cs) => do pure (k, ← cs.mapM t)
+    let query ← c.query.mapM t
+    let complete ← c.complete.mapM t
+    let sources ← c.sources.mapM t
+    let lambdaSources ← c.lambdaSources.mapM t
+    let defined ← c.defined.mapM (·.mapM fun (v, m) => do pure (v, ← t m))
+    let expressions ← c.expressions.mapM t
+    let skolems ← c.skolems.mapM (·.mapM t)
+    let trusted ← c.trusted.mapM t
+    let unconstrained ← c.unconstrained.mapM t
+    let made ← c.made.mapM (·.mapM t)
+    pure { c with
+      cpc := cpc, script := script, templateScript := templateScript,
+      applied := applied, query := query, complete := complete, sources := sources,
+      lambdaSources := lambdaSources, defined := defined, expressions := expressions,
+      skolems := skolems, trusted := trusted, unconstrained := unconstrained, made := made }
+  let (a, st) := run.run {}
+  -- the steps that became trusted ones conclude what they trust, which the proof assumes after
+  -- its other assumptions, before its first step
+  let isAssume (s : Sexp) : Bool := match s with
+    | .expr (.atom "assume" :: _) => true
+    | _ => false
+  let newly := a.cpc.filterMap fun s => match trustedStep s with
+    | some (name, [], formula) => some (name, formula)
+    | _ => none
+  let rest := a.cpc.filter fun s => (trustedStep s).isNone
+  let last := (rest.zipIdx.filter fun (s, _) => isAssume s).getLast?.map (·.2 + 1) |>.getD 0
+  let cpc := rest.take last ++ newly.map (fun (n, f) => Sexp.expr [.atom "assume", n, f]) ++
+    rest.drop last
+  let trusted := a.trusted ++ newly.map (·.2)
+  let defs := Opaque.definesOpaque cpc
+  { a with cpc := Opaque.withDeclarations st cpc, trusted := trusted,
+           opaqueTrusted := (trusted.filter (Opaque.mentions defs)).length }
+
+/-- How many trusted steps of the proof the theorems take as holding in every model: those that
+aren't about the symbols that stand for what Logos doesn't read. -/
+def Checked.trustedSteps (c : Checked) : Nat := c.trusted.length - c.opaqueTrusted
+
 /-- The version of the format that the checker checks. -/
 def version : String := "9"
 
@@ -673,7 +726,7 @@ def check (certificate : Sexp) : Check Checked := do
           kept := kept.push (v, m)
       defined := defined.push kept.toList
 
-    pure {
+    pure (Checked.abstracted {
       asserts := clauses.size, rules := ruleLines.length, instances := state.instances,
       assumptions := queryIndices.length + completeIndices.length, templates := templates.size,
       lowered, cpc := proof.toList, trusted := trusted.toList,
@@ -684,7 +737,7 @@ def check (certificate : Sexp) : Check Checked := do
       lambdaSources := lambdaSources.toList, defined := defined.toList,
       expressions := state.expressions.toList, counterexamples := state.counterexamples.toList,
       skolems := state.skolems.toList,
-      tags := state.tags.toList, unconstrained, made }
+      tags := state.tags.toList, unconstrained, made })
   | .expr (.atom "inox-certificate" :: .atom v :: _) =>
     if v != version then fail s!"the certificate has version {v}, and the checker checks version {version}"
     else fail "this is not a certificate"

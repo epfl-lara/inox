@@ -324,7 +324,7 @@ def read (certificate : Logos.Sexp) (trusted : Bool) : Read × Option Read :=
   let accepted := match logos with
     | .ok checked =>
       -- Logos runs again only to say why the proof is refused
-      if !trusted && !checked.trusted.isEmpty then acceptTrusting trusted certificate
+      if !trusted && checked.trustedSteps != 0 then acceptTrusting trusted certificate
       else .ok checked
     | .error why => .error why
   let names := tupleNames certificate
@@ -663,6 +663,7 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
    ("the free functions of the query have bodies of their kinds",
     ((freeSigs r).zip (freeBodies R r L)).all (fun (s, b) => (S.apps s.name).isSome ||
       L.υ.any (·.2 == s.name) || L.mg.any (fun m => m.2.1 == s.name || m.2.2 == s.name) ||
+        L.cs.any (·.1 == s.name) ||
         (kind D s.ret).isSome && infer D (sigsR r) s.params b == kind D s.ret)),
    ("the variables of the input are primitive, of datatypes, of functions or of tuples",
     R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunTy p.2 ||
@@ -717,6 +718,7 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
    ("the witnesses of quantifiers are fresh variables of the query",
     decide (W.map Prod.fst).Nodup && W.all (fun (y, _) => L.pre y == none && Γt.any (·.1 == y))),
    ("the functions that merge maps are those of the encoder", L.mg.all (mergeCheck R r L)),
+   ("the functions of the constant arrays are free functions to maps", L.cs.all (constCheck R r L)),
    ("all of linkCheck", linkCheck R r L)]
 
 /-- Where the input of `certificate` isn't lowered to its query `r`: the first check of

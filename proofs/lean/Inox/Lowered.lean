@@ -426,6 +426,9 @@ structure LSig where
   /-- the functions of the lowered program that merges of maps are lowered to calls of, which
   evaluate to the merge of their arguments (`MergeOk`) -/
   merges : Id → Bool := fun _ => false
+  /-- the functions of the lowered program that constant maps are lowered to calls of, which
+  evaluate to the constant map of their argument (`ConstOk`) -/
+  consts : Id → Bool := fun _ => false
   /-- the datatypes of the input whose values the lowering keeps the equality of: those without
   an equality of their own, of fields of the kinds of `eqKind` -/
   eqSorts : Id → Bool := fun _ => false
@@ -450,7 +453,8 @@ def LSig.scope (S : LSig) (f : Id) (tparams : List Id) : LSig :=
 /-- `S` where the refinements of results of calls are lowered: with the functions of `rfuns`,
 no refinements of results of calls assumed, and no type parameters in scope. -/
 def LSig.base (S : LSig) : LSig :=
-  { S with funs := S.rfuns, urefs := [], tenv := [], merges := fun _ => false }
+  { S with
+    funs := S.rfuns, urefs := [], tenv := [], merges := fun _ => false, consts := fun _ => false }
 
 /-- The types that are the same in all type environments: the integers and the Booleans. -/
 def atomTy : Ty → Bool
@@ -1173,8 +1177,14 @@ theorem foldOk_spec {chk : Expr → Expr → Bool} {es es' : List Expr}
     exact hy
   · cases h
 
-/-- The kinds of the keys and of the values of the map `e`, where it is a variable of a map or
-a merge of maps of whose second map they are. -/
+/-- The kind of the keys or of the values of a constant map of the type `T`, where they are
+primitive values. -/
+def primEK : Ty → Option EK
+  | .IntegerType | .BooleanType | .RealType | .BVType _ _ => some .prim
+  | _ => none
+
+/-- The kinds of the keys and of the values of the map `e`, where it is a variable of a map, a
+merge of maps of whose second map they are, or a constant map of primitive keys and values. -/
 def mapKindOf (Γ : Id → Option (Expr × LK)) : Nat → Expr → Option (EK × EK)
   | 0, _ => none
   | _ + 1, .Variable x => match Γ x with
@@ -1182,6 +1192,9 @@ def mapKindOf (Γ : Id → Option (Expr × LK)) : Nat → Expr → Option (EK ×
     | _ => none
   | n + 1, .MapMerge _ a _ => mapKindOf Γ n a
   | n + 1, .MapUpdated m _ _ => mapKindOf Γ n m
+  | _ + 1, .FiniteMap [] _ K V => match primEK K, primEK V with
+    | some kk, some w => some (kk, w)
+    | _, _ => none
   | _ + 1, _ => none
 
 /-- The kinds of the components of the tuple `e`: those of a variable that `Γ` gives the kind of
@@ -1703,6 +1716,10 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           lowersCheck S n Γ a a' (.map kk w) && lowersCheck S n Γ b b' (.map kk w) &&
           kk.key && w.key
       | none => false
+    | .FiniteMap [] d K V, .FunctionInvocation g _ [d'] =>
+      match primEK K, primEK V with
+      | some kk, some w => S.consts g && Sub (.map kk w) k && lowersCheck S n Γ d d' w.lk
+      | _, _ => false
     | .SetAdd t a, .FiniteSet es' T' =>
       (match t, es', elemKindOf S Γ 100 (.SetAdd t a) with
         | .FiniteSet [] _, [a'], some e =>
@@ -2111,6 +2128,11 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (ht : Lowers S Γ t t' (.set kk)) (ha : Lowers S Γ a a' (.map kk w))
       (hb : Lowers S Γ b b' (.map kk w)) :
       Lowers S Γ (.MapMerge t a b) (.FunctionInvocation g tps [t', a', b']) (.map kk w)
+  /-- A constant map, lowered to a call of a function that evaluates to the constant map of its
+  argument (`ConstOk`), which Logos reads where it doesn't read constant arrays. -/
+  | constMap {Γ : Id → Option (Expr × LK)} {d d' : Expr} {K V : Ty} {kk w : EK} {g : Id}
+      {tps : List Ty} (hg : S.consts g = true) (hd : Lowers S Γ d d' w.lk) :
+      Lowers S Γ (.FiniteMap [] d K V) (.FunctionInvocation g tps [d']) (.map kk w)
 
 /-- The variables of the body of a function: its parameters `params`, which are the parameters
 `params'` of the function that it is lowered to, of the kinds `ks`. -/
@@ -3666,6 +3688,30 @@ def MergeOk (G : Graph) (O : Oracle) (P : Program) (g : Id) : Prop :=
     mergeRes O P ks m1 m2 = .Ok r → ∀ fuel, 2 ≤ fuel → ∀ tps tenv,
       fcall G O P fuel g tps tenv [ks, m1, m2] = .Ok r
 
+/-- The function `g` of the lowered program evaluates to the constant map of its argument, with
+the fuel `2` or more. -/
+def ConstOk (G : Graph) (O : Oracle) (P : Program) (g : Id) : Prop :=
+  ∀ v tps tenv, ∃ A B, ∀ fuel, 2 ≤ fuel → fcall G O P fuel g tps tenv [v] = .Ok (.MapV A B [] v)
+
+/-- The functions of `S` that merges of maps and constant maps are lowered to calls of evaluate
+to these. -/
+def MapsOk (G : Graph) (O : Oracle) (P : Program) (S : LSig) : Prop :=
+  (∀ g, S.merges g = true → MergeOk G O P g) ∧ (∀ g, S.consts g = true → ConstOk G O P g)
+
+/-- The graph of a function to the constant maps of keys of the type `K` and values of the type
+`V`: the constant map of its argument. -/
+def constG (K V : Ty) : List Value → Result Value
+  | [v] => .Ok (.MapV K V [] v)
+  | _ => .Stuck
+
+/-- A function whose graph is `constG` evaluates to the constant map of its argument. -/
+theorem constOk_graph {G : Graph} {O : Oracle} {P : Program} {g : Id} {K V : Ty}
+    (h : G g = some (constG K V)) : ConstOk G O P g := by
+  intro v tps tenv
+  refine ⟨K, V, fun fuel hf => ?_⟩
+  rw [fcall, dite_eq_right_of_eq_false (eq_false (by omega)), h]
+  rfl
+
 open Classical in
 /-- The equality of the semantics on primitive values is their equality. -/
 theorem veq_prim {O : Oracle} (hO : O.Sound) {P : Program} {x v : Value}
@@ -4342,7 +4388,7 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       Has S.kinds Cd (.tuple ks) (.TupleV vs) →
       unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
         feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
-    (hMerge : ∀ g, S.merges g = true → MergeOk G O P g)
+    (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) :
     ∀ (n : Nat) {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
       Lowers (S.at Θ) Γ e e' k →
@@ -5692,7 +5738,7 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
                         fun f hf => ?_⟩
                       simp only [feval, feval_list, e1 f (by omega), e2 f (by omega),
                         e3 f (by omega)]
-                      exact hMerge g hg kk w _ _ _ _ hkk hwk ⟨_, _, A', xs0, xs0', rfl, ru⟩
+                      exact hMerge.1 g hg kk w _ _ _ _ hkk hwk ⟨_, _, A', xs0, xs0', rfl, ru⟩
                         ⟨_, _, A1', B1', xs, xs', d1, d1', rfl, r1.1, r1.2⟩
                         ⟨_, _, kt', vt', ys, ys', d2, d2', rfl, r2.1, r2.2⟩ hm f (by omega) _ _
                     · cases hks
@@ -5708,6 +5754,21 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
         · cases hv
       · cases hv
       · cases hv
+    · cases hv
+    · cases hv
+  | @constMap _ d d' K V kk w g tps hg _ ihd =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [feval, feval_map_entries] at hv
+    split at hv
+    · next dv hd =>
+      cases hv
+      obtain ⟨hkd, dv', rd, Ne1, Ue1, e1⟩ := ihd Bf env env' hΓ hTy fuel hfn dv hd
+      obtain ⟨A', B', hc⟩ := hMerge.2 g hg dv' tps (env_types env')
+      refine ⟨.map (fun a b h => by simp at h) (fun a b h => by simp at h) hkd, .MapV A' B' [] dv',
+        ⟨trivial, lk_ve hkd rd⟩, max (max Bf Ne1) 2,
+        fun hu => by have := Ue1 hu; omega, fun f hf => ?_⟩
+      simp only [feval, feval_list, e1 f (by omega)]
+      exact hc f (by omega)
     · cases hv
     · cases hv
   | not _ iha =>
@@ -6689,7 +6750,7 @@ theorem lowers_eval0 (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       Has S.kinds Cd (.tuple ks) (.TupleV vs) →
       unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
         feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
-    (hMerge : ∀ g, S.merges g = true → MergeOk G O P g)
+    (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S)
     (hS0 : S.tenv = []) (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
     (h : Lowers S Γ e e' k) (B : Int) (env env' : Env)
@@ -6723,7 +6784,7 @@ theorem lowers_eval0U (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       Has S.kinds Cd (.tuple ks) (.TupleV vs) →
       unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
         feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
-    (hMerge : ∀ g, S.merges g = true → MergeOk G O P g)
+    (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S)
     (hS0 : S.tenv = []) (hNR : S.urefs = []) (n : Nat) {Γ : Id → Option (Expr × LK)}
     {e e' : Expr} {k : LK}
@@ -7179,6 +7240,11 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           obtain ⟨⟨⟨⟨⟨⟨hg, hs⟩, ht⟩, ha⟩, hb⟩, hkk⟩, hw⟩ := h
           exact .weaken (.mapMerge hg hkk hw (ih _ _ _ _ ht) (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
         · cases h
+      · split at h
+        · simp only [Bool.and_eq_true] at h
+          obtain ⟨⟨hg, hs⟩, hd⟩ := h
+          exact .weaken (.constMap hg (ih _ _ _ _ hd)) hs
+        · cases h
       · simp only [Bool.or_eq_true] at h
         rcases h with h | h
         · split at h
@@ -7241,8 +7307,8 @@ theorem base_sound (hO : O.Sound) (hF : Funs Ps P S.base) (hC : Ctors Ps P S)
   intro n Γ e e' k h B env env' hE fuel v hv
   obtain ⟨hk, v', rv, B', -, e2⟩ := lowers_eval0 (S := S.base) hO hF
     ⟨hC.ctor, hC.ctorInj, hC.fieldInj, hC.kinds, hC.inv, hC.noEq, hC.eqKinds, hC.eqSrc⟩ hG hApp hUn hUnT hInl
-    (fun f xs r pred h => by simp [LSig.base] at h) (fun g h => by simp [LSig.base] at h)
-    (fun h => absurd rfl h) rfl fuel.toNat
+    (fun f xs r pred h => by simp [LSig.base] at h)
+    ⟨fun g h => by simp [LSig.base] at h, fun g h => by simp [LSig.base] at h⟩ (fun h => absurd rfl h) rfl fuel.toNat
     ((lowers_sound _ n).1 _ _ _ _ h) B env env' hE fuel (Int.self_le_toNat fuel) v hv
   exact ⟨hk, v', rv, max fuel B', fun f hf => e2 f hf⟩
 

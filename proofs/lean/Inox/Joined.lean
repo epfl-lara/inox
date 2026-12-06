@@ -3230,6 +3230,10 @@ structure Link where
   functions whose results their bodies constrain and the free functions of no parameters of
   the codes that they pass them -/
   mg : List (Id × Id × Id) := []
+  /-- the free functions that the constant maps of the input are lowered to calls of, which Logos
+  reads where it doesn't read constant arrays, with the types of the keys and of the values of
+  their maps, whose graph is the constant map of their argument (`Inox.Lowered.constG`) -/
+  cs : List (Id × Ty × Ty) := []
 
 /-- The type parameter that a type is. -/
 def tpOf : Ty → Option Id
@@ -3384,7 +3388,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   ⟨ρ, N.funs.eraseDups, κ, σ, μ, N.apps.eraseDups,
     N.vars.eraseDups, ((τv ++ τf).eraseDups).map (fun (a, c, _) => (a, c)),
     ((τv ++ τf).eraseDups).map (fun (a, _, s) => (a, s)), N.unints.eraseDups, θu ++ θf, [], [],
-    N.rapps.eraseDups, []⟩
+    N.rapps.eraseDups, [], []⟩
 
 /-- The link of the input with the query that `pairs` finds. -/
 def Link.of (R : InputRead) (r : TermSteps) : Link := Link.ofNames R r (Link.found R r)
@@ -3745,6 +3749,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | _, _ => none
   finst f := L.θs.lookup f
   merges g := L.mg.any (·.1 == g)
+  consts g := L.cs.any (·.1 == g)
   ctors c := L.κ.lookup c
   fields f := L.σ.lookup f
   kinds c := match L.κ.lookup c, lookup_ctor R.ctors c with
@@ -5222,7 +5227,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
       Has S.kinds Cd (.tuple ks) (.TupleV vs) →
       unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
         feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
-    (hMerge : ∀ g, S.merges g = true → MergeOk G O P g)
+    (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S)
     (hS0 : S.tenv = [])
     {ω : List (Id × Id)} {B : Int} {env' : Env} :
@@ -5863,7 +5868,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
       Has S.kinds Cd (.tuple ks) (.TupleV vs) →
       unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
         feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
-    (hMerge : ∀ g, S.merges g = true → MergeOk G O P g)
+    (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S)
     (hS0 : S.tenv = []) (hNR : S.urefs = [])
     {up : Value → Value} {M : List (Id × List Ty × Id)} (hU : UpOk O Ps P S C Cd up M)
@@ -6413,6 +6418,22 @@ def mergeCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Id × Id → B
   L.φ.all (fun p => p.2 != h && p.2 != c) &&
   (sigsOf r.equations).all (fun s => s.name != h && s.name != c)
 
+/-- The free function `g` of the query is one that constant maps of keys of the type `K` and
+values of the type `V` are lowered to calls of: a function of a value of `V` to a map of these
+types, of the fragment, that nothing else gives a graph or a body. -/
+def constCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Ty × Ty → Bool
+  | (g, K, V) =>
+  (freeSigs r).any (fun s => s.name == g &&
+    (match s.params.map Prod.snd with
+      | [V'] => Inox.Lowered.tyEq 100 V' V
+      | _ => false) &&
+    match s.ret with
+    | .MapType K' V' => Inox.Lowered.tyEq 100 K' K && Inox.Lowered.tyEq 100 V' V
+    | _ => false) &&
+  (kind (dataOf r) (.MapType K V)).isSome && (L.appTy R g).isNone && L.υ.all (·.2 != g) &&
+  L.mg.all (fun m => m.2.1 != g && m.2.2 != g) && L.φ.all (·.2 != g) &&
+  (sigsOf r.equations).all (·.name != g)
+
 /-- The link that the checks are of: that of the certificate's lowering witness where it has
 one, and the one that `pairs` finds otherwise, with the witnesses of the parameters of quantifiers
 that the certificate gives (`readWitnesses`) in place of those that `pairs` finds. Any link will do for the theorem
@@ -6426,7 +6447,14 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
   let L := match readLowering certificate checked with
     | some W => Link.prune R r (Link.ofWitness R r W F)
     | none => Link.ofNames R r F
-  { L with mg := mergesOf r }
+  -- the free functions that Logos reads the constant arrays with
+  let cs := (freeSigs r).filterMap fun s =>
+    if (constFunNames checked).contains s.name then
+      match s.params.map Prod.snd, s.ret with
+      | [V], .MapType K _ => some (s.name, K, V)
+      | _, _ => none
+    else none
+  { L with mg := mergesOf r, cs }
 
 /-- The input is lowered to the program and the query that Logos reads from the certificate:
 the equations define every function that the query calls, each expression of the query is what a
@@ -6444,6 +6472,7 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   dataLinkCheck R L (linkProgram R r L) M &&
   ((freeSigs r).zip (freeBodies R r L)).all (fun (s, b) => (S.apps s.name).isSome ||
     L.υ.any (·.2 == s.name) || L.mg.any (fun m => m.2.1 == s.name || m.2.2 == s.name) ||
+      L.cs.any (·.1 == s.name) ||
       (kind D s.ret).isSome && infer D (sigsR r) s.params b == kind D s.ret) &&
     R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunTy p.2 ||
       (smKind L.τ (L.elemData R) p.2).isSome || isTupTy p.2) &&
@@ -6498,7 +6527,8 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
       | some (g, ks, k) => funCheck S.base R.funs
           (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) f g ks k
       | none => true) &&
-    L.mg.all (mergeCheck R r L)
+    L.mg.all (mergeCheck R r L) &&
+    L.cs.all (constCheck R r L)
 
 /-- The functions of `φ` whose bodies are lowered without assuming refinements of results of
 calls, where those of `rf` are: those that remain where the others are left out, `n` times. -/
@@ -7683,7 +7713,7 @@ theorem lets_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
       Has S.kinds Cd (.tuple ks) (.TupleV vs) →
       unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
         feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
-    (hMerge : ∀ g, S.merges g = true → MergeOk G O P g)
+    (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S)
     (hS0 : S.tenv = []) (hNR : S.urefs = [])
     {up : Value → Value} {M : List (Id × List Ty × Id)} (hU : UpOk O Ps P S C Cd up M)
@@ -7845,7 +7875,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
       Has S.kinds Cd (.tuple ks) (.TupleV vs) →
       unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
         feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
-    (hMerge : ∀ g, S.merges g = true → MergeOk G O P g)
+    (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S)
     (hS0 : S.tenv = [])
     {up : Value → Value} {M : List (Id × List Ty × Id)} (hU : UpOk O Ps P S C Cd up M)
@@ -8994,12 +9024,14 @@ noncomputable def interpAt (R : InputRead) (f : Id) (θ : List Ty) : Value :=
 theorem interpAt_nil (R : InputRead) (f : Id) : interpAt R f [] = interpOf R f := by
   simp only [interpAt, interpOf, List.zip_nil_right, tyAt_nil]
 
-/-- The graph of the free functions that the functions that merge maps call: the merge, and a
-code. -/
+/-- The graph of the free functions that the functions that merge maps call, the merge and a
+code, and of those that constant maps are lowered to calls of, the constant map. -/
 noncomputable def mergeGraph (L : Link) (g : Id) : Option (List Value → Result Value) :=
   if L.mg.any (·.2.1 == g) then some Inox.MergeFn.mergeG
   else if L.mg.any (·.2.2 == g) then some fun _ => .Ok (.IntV 0)
-  else none
+  else match L.cs.find? (·.1 == g) with
+    | some (_, K, V) => some (Inox.Lowered.constG K V)
+    | none => none
 
 /-- The graph of the functions that applications of function values call, and of the functions
 of no parameters that give the codes of the interpretations of uninterpreted functions. -/
@@ -9959,6 +9991,51 @@ theorem merge_graphC {O : Oracle} {R : InputRead} {L : Link} {C : Codes}
     obtain ⟨m', hm', he⟩ := List.any_eq_true.mp h'
     exact hc m' hm' (by simpa using he)
   rw [if_neg (by simp only [hn]; decide), if_pos (List.any_eq_true.mpr ⟨m, hm, by simp⟩)]
+
+theorem constCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {K V : Ty}
+    (hc : constCheck R r L (g, K, V) = true) :
+    (∃ s ∈ freeSigs r, s.name = g ∧ s.params.map Prod.snd = [V] ∧ s.ret = .MapType K V) ∧
+    (kind (dataOf r) (.MapType K V)).isSome = true ∧ L.appTy R g = none ∧
+    (∀ p ∈ L.υ, p.2 ≠ g) ∧ (∀ m ∈ L.mg, m.2.1 ≠ g ∧ m.2.2 ≠ g) ∧ (∀ p ∈ L.φ, p.2 ≠ g) ∧
+    (∀ e ∈ r.equations, (sigOf e).name ≠ g) := by
+  unfold constCheck at hc
+  simp only [Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq, Option.isNone_iff_eq_none]
+    at hc
+  obtain ⟨⟨⟨⟨⟨⟨hs, hk⟩, hT⟩, hυ⟩, hmg⟩, hφ⟩, he⟩ := hc
+  refine ⟨?_, hk, hT, hυ, fun m hm => ?_, hφ, fun e he' => ?_⟩
+  · obtain ⟨s, hs, h⟩ := List.any_eq_true.mp hs
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨hn, hp⟩, hr⟩ := h
+    refine ⟨s, hs, hn, ?_, ?_⟩
+    · split at hp
+      · next V' hV => rw [hV, Inox.Lowered.tyEq_eq _ _ _ hp]
+      · cases hp
+    · split at hr
+      · next K' V' hR =>
+        simp only [Bool.and_eq_true] at hr
+        rw [hR, Inox.Lowered.tyEq_eq _ _ _ hr.1, Inox.Lowered.tyEq_eq _ _ _ hr.2]
+      · cases hr
+  · exact hmg m hm
+  · exact he _ (List.mem_map.mpr ⟨e, he', rfl⟩)
+
+/-- The graph of a free function that constant maps are lowered to calls of is the constant map
+of its argument. -/
+theorem const_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {g : Id}
+    {c : Id × Ty × Ty} (hf : L.cs.find? (·.1 == g) = some c) (hT : L.appTy R g = none)
+    (hυ : ∀ p ∈ L.υ, p.2 ≠ g) (hm : ∀ m ∈ L.mg, m.2.1 ≠ g ∧ m.2.2 ≠ g) :
+    appGraph O R L C g = some (Inox.Lowered.constG c.2.1 c.2.2) := by
+  unfold appGraph
+  rw [hT, List.find?_eq_none.mpr fun q hq he => hυ q hq (by simpa using he)]
+  simp only [mergeGraph]
+  have h1 : L.mg.any (·.2.1 == g) = false :=
+    Bool.eq_false_iff.mpr fun h => by
+      obtain ⟨m, hm', he⟩ := List.any_eq_true.mp h
+      exact (hm m hm').1 (by simpa using he)
+  have h2 : L.mg.any (·.2.2 == g) = false :=
+    Bool.eq_false_iff.mpr fun h => by
+      obtain ⟨m, hm', he⟩ := List.any_eq_true.mp h
+      exact (hm m hm').2 (by simpa using he)
+  rw [if_neg (by simp only [h1]; decide), if_neg (by simp only [h2]; decide), hf]
 
 theorem instFields_interps (L : Link) (R : InputRead) (is : List Interpretation) :
     L.instFields { R with interps := is } = L.instFields R := rfl
@@ -11768,8 +11845,8 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   unfold linkCheckAt at hlink
   rw [← hLp0, ← hFb0] at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hdl, hfree⟩, hprim⟩, hq⟩, hfuns⟩, hvars⟩, hρ⟩, hctors⟩, hκ⟩, hσ⟩,
-    hfk⟩, hdm⟩, hψ⟩, hψr⟩, hυ⟩, hnd⟩, hwk⟩, hwl⟩, hrfuns⟩, hmgc⟩ := hlink
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hdl, hfree⟩, hprim⟩, hq⟩, hfuns⟩, hvars⟩, hρ⟩, hctors⟩, hκ⟩, hσ⟩,
+    hfk⟩, hdm⟩, hψ⟩, hψr⟩, hυ⟩, hnd⟩, hwk⟩, hwl⟩, hrfuns⟩, hmgc⟩, hcsc⟩ := hlink
   have hF : Funs R.program (linkProgram R r L0) (L.sig R) := by
     intro f g ks k hf
     have hf' := hf
@@ -11905,7 +11982,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   have hU := unintsCheck_spec hυ
   have hGsome : ∀ g', appGraph O R L (codes O R.program) g' ≠ none →
       (∃ x, (x, g') ∈ L.ψ) ∨ (∃ x, (x, g') ∈ L.ψr) ∨ (∃ f, (f, g') ∈ L.υ) ∨
-        ∃ m ∈ L.mg, m.2.1 = g' ∨ m.2.2 = g' := by
+        (∃ m ∈ L.mg, m.2.1 = g' ∨ m.2.2 = g') ∨ ∃ c ∈ L.cs, c.1 = g' := by
     intro g' h
     unfold appGraph at h
     split at h
@@ -11924,12 +12001,16 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         split at h
         · next hm =>
           obtain ⟨m, hm, he⟩ := List.any_eq_true.mp hm
-          exact .inr (.inr (.inr ⟨m, hm, .inl (by simpa using he)⟩))
+          exact .inr (.inr (.inr (.inl ⟨m, hm, .inl (by simpa using he)⟩)))
         · split at h
           · next hm =>
             obtain ⟨m, hm, he⟩ := List.any_eq_true.mp hm
-            exact .inr (.inr (.inr ⟨m, hm, .inr (by simpa using he)⟩))
-          · exact absurd rfl h
+            exact .inr (.inr (.inr (.inl ⟨m, hm, .inr (by simpa using he)⟩)))
+          · split at h
+            · next c K V hc =>
+              exact .inr (.inr (.inr (.inr ⟨_, List.mem_of_find?_eq_some hc,
+                by simpa using List.find?_some hc⟩)))
+            · exact absurd rfl h
   have hGf : ∀ f g' ks k, (L.sig R).funs f = some (g', ks, k) →
       appGraph O R L (codes O R.program) g' = none := by
     intro f g' ks k hf
@@ -11939,7 +12020,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     · next g0 ks0 k0 h1 _ =>
       have hg0 := (Prod.mk.inj (Option.some.inj hf)).1
       subst g0
-      rcases hGsome _ hne with ⟨x, hx⟩ | ⟨x, hx⟩ | ⟨f', hf'⟩ | hf'
+      rcases hGsome _ hne with ⟨x, hx⟩ | ⟨x, hx⟩ | ⟨f', hf'⟩ | hf' | hcs'
       · obtain ⟨-, -, -, -, -, -, -, hφ, -⟩ := appCheck_spec (hψ _ hx)
         exact hφ _ (Inox.Lowered.mem_of_lookup h1) rfl
       · obtain ⟨-, -, -, -, -, -, -, -, -, -, hφ, -⟩ := rappCheck_spec (hψr _ hx)
@@ -11949,12 +12030,16 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         have := (mergeCheck_spec (hmgc _ hm)).2.2.2.2.2.2.2.2.1 _ (Inox.Lowered.mem_of_lookup h1)
         rcases hmg with hmg | hmg <;> simp only at hmg <;> subst hmg
         exacts [this.1 rfl, this.2 rfl]
+      · obtain ⟨⟨c, K, V⟩, hm, hc⟩ := hcs'
+        simp only at hc
+        subst hc
+        exact (constCheck_spec (hcsc _ hm)).2.2.2.2.2.1 _ (Inox.Lowered.mem_of_lookup h1) rfl
     · cases hf
   have hGe : ∀ e ∈ r.equations,
       appGraph O R L (codes O R.program) (sigOf e).name = none := by
     intro e he
     by_contra hne
-    rcases hGsome _ hne with ⟨x, hx⟩ | ⟨x, hx⟩ | ⟨f', hf'⟩ | hf'
+    rcases hGsome _ hne with ⟨x, hx⟩ | ⟨x, hx⟩ | ⟨f', hf'⟩ | hf' | ⟨⟨c, K, V⟩, hm, hc⟩
     · obtain ⟨-, -, -, -, -, -, heq, -⟩ := appCheck_spec (hψ _ hx)
       exact heq e he rfl
     · obtain ⟨-, -, -, -, -, -, -, -, -, heq, -⟩ := rappCheck_spec (hψr _ hx)
@@ -11964,6 +12049,9 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       have := (mergeCheck_spec (hmgc _ hm)).2.2.2.2.2.2.2.2.2 e he
       rcases hmg with hmg | hmg <;> simp only at hmg
       exacts [this.1 hmg.symm, this.2 hmg.symm]
+    · simp only at hc
+      subst hc
+      exact (constCheck_spec (hcsc _ hm)).2.2.2.2.2.2 e he rfl
   -- the applications of the function values of the codes have the values that the graph
   -- gives them
   have hApp := app_link hO hdm hψ hψr hC.ctorInj
@@ -12661,10 +12749,44 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
           cases hv
           rw [hscr]
           exact ⟨trivial, fun vs' v' _ _ hv' => by cases hv'; rfl⟩
+      by_cases hcs : L.cs.any (·.1 == p.1.name) = true
+      · -- a free function that constant maps are lowered to calls of
+        right
+        obtain ⟨⟨g0, K, V⟩, hc0⟩ : ∃ c0, L.cs.find? (·.1 == p.1.name) = some c0 := by
+          rcases h' : L.cs.find? (·.1 == p.1.name) with _ | c0
+          · obtain ⟨c, hc, he⟩ := List.any_eq_true.mp hcs
+            exact absurd he (by simpa using List.find?_eq_none.mp h' _ hc)
+          · exact ⟨c0, h'⟩
+        have hm0 := List.mem_of_find?_eq_some hc0
+        have he0 : g0 = p.1.name := by simpa using List.find?_some hc0
+        obtain ⟨⟨s, hs, hsn, hsp, hsr⟩, hk, hT, hυc, hmc, -, -⟩ := constCheck_spec (hcsc _ hm0)
+        have hnd := (sigOk_of_check hD hF hsrc'.1.1.1.2).nodup
+        rw [sigsR, List.map_append] at hnd
+        have hps : p.1 = s :=
+          eq_of_nodup_map (List.nodup_append.mp hnd).2.1 (List.of_mem_zip hp).1 hs
+            (hsn.trans he0).symm
+        rw [← he0] at hc0
+        rw [hps]
+        refine ⟨_, by rw [hsn]; exact const_graph hc0 hT hυc hmc, ?_⟩
+        rw [hsp, hsr]
+        intro vs v hvs hv
+        match vs, hvs with
+        | [v0], .cons h0 .nil =>
+          simp only [Inox.Lowered.constG] at hv
+          cases hv
+          have hfr := fragTy_of_kind hF hk
+          refine ⟨⟨rfl, rfl, hfr.1, hfr.2.1, hfr.2.2, h0, by simp [HasEs]⟩,
+            fun vs' v' hvs' heq hv' => ?_⟩
+          match vs', hvs' with
+          | [v1], .cons _ .nil =>
+            simp only [Inox.Lowered.constG] at hv'
+            cases hv'
+            simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at heq
+            simp only [trV, trEs, heq]
       left
       refine ⟨?_, ?_⟩
       · by_contra hne
-        rcases hGsome _ hne with ⟨x, hx⟩ | ⟨x, hx⟩ | ⟨f', hf'⟩ | hf'
+        rcases hGsome _ hne with ⟨x, hx⟩ | ⟨x, hx⟩ | ⟨f', hf'⟩ | hf' | ⟨c, hc, he⟩
         · obtain ⟨Ts, U, -, hgT, -⟩ := appCheck_spec (hψ _ hx)
           apply ha
           show ((L.appTy R p.1.name).bind (fun T => (funKinds L.τ T).map fun (ks, k) =>
@@ -12680,8 +12802,9 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         · exact hu (List.any_eq_true.mpr ⟨_, hf', by simp⟩)
         · obtain ⟨m, hm, he⟩ := hf'
           exact hmg (List.any_eq_true.mpr ⟨m, hm, by rcases he with he | he <;> simp [he]⟩)
+        · exact hcs (List.any_eq_true.mpr ⟨c, hc, by simp [he]⟩)
       · have h := hfree p hp
-        simp only [ha, hu, hmg, Bool.false_or, Bool.and_eq_true, beq_iff_eq] at h
+        simp only [ha, hu, hmg, hcs, Bool.false_or, Bool.and_eq_true, beq_iff_eq] at h
         obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp h.1
         rw [kind_spec hk]
         exact infer_sound hD hF _ _ _ k (h.2.trans hk)
@@ -12864,9 +12987,21 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
           (codes O R.program) (CodeTy O R L)
           (L.sig R) := fun _ =>
       base_sound hO hFb hC (fun f g ks k h => hGf f g ks k (rfuns_funs h).1) hApp hUn hUnT hInl
-    have hMerge : ∀ g, (L.sig R).merges g = true →
-        MergeOk (appGraph O R L (codes O R.program)) O (linkProgram R r L0) g := by
-      intro g h
+    have hMerge : Inox.Lowered.MapsOk (appGraph O R L (codes O R.program)) O
+        (linkProgram R r L0) (L.sig R) := by
+      refine ⟨fun g h => ?_, fun g h => ?_⟩
+      swap
+      · -- a free function that constant maps are lowered to calls of
+        obtain ⟨c0, hc0⟩ : ∃ c0, L.cs.find? (·.1 == g) = some c0 := by
+          rcases h' : L.cs.find? (·.1 == g) with _ | c0
+          · obtain ⟨c, hc, he⟩ := List.any_eq_true.mp h
+            exact absurd he (by simpa using List.find?_eq_none.mp h' _ hc)
+          · exact ⟨c0, h'⟩
+        have he0 : c0.1 = g := by simpa using List.find?_some hc0
+        obtain ⟨-, -, hT, hυc, hmc, -, -⟩ := constCheck_spec (g := c0.1) (K := c0.2.1)
+          (V := c0.2.2) (hcsc _ (List.mem_of_find?_eq_some hc0))
+        rw [he0] at hT hυc hmc
+        exact Inox.Lowered.constOk_graph (const_graph hc0 hT hυc hmc)
       simp only [Link.sig, List.any_eq_true, beq_iff_eq] at h
       obtain ⟨⟨g', hh, c⟩, hm, hg⟩ := h
       simp only at hg

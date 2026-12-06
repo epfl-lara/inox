@@ -38,6 +38,39 @@ proof (from `no_good_model_of_accept` to `no_input_solution`) take as a
 hypothesis that what they conclude holds in every model
 (`TermSteps.TrustedHold`), which holds of a proof without any.
 
+Logos reads neither the constant arrays of SMT-LIB, `((as const (Array K V))
+v)`, nor floating-point numbers. Before Logos reads a proof and the clauses,
+the checker makes each of these a symbol that the proof declares
+([`Inox/Opaque.lean`](Inox/Opaque.lean), `Checked.abstracted`): a constant
+array the application `(inox.const v)` of a function of the sort of its values
+to that of the arrays, a floating-point sort `(_ FloatingPoint e s)` the sort
+`inox.fp!e!s` and `RoundingMode` the sort `inox.RoundingMode`, both declared
+without parameters, a literal, a special value or a rounding mode a constant of
+these sorts, and an operation on floating-point numbers the application of a
+function of the sorts of its operands (`inox.fp.lt` for `fp.lt`,
+`inox.to_fp!e!s` for `(_ to_fp e s)`). Logos tells functions of one name apart
+by their sorts. It reads these symbols as uninterpreted ones, so that a step
+that needs what they mean is not one it checks: cvc5 gives the steps about
+floating-point numbers as trusted ones, and the step of the rule
+`arrays-select-const`, whose conclusion is its argument, becomes one. What
+these trusted steps conclude doesn't hold in every model, only in those where
+the symbols mean what SMT-LIB says: the checker makes them facts of the kind
+`Trusted` (`termSteps`), which the theorems take as hypotheses as they take the
+other facts (`hfacts`), and doesn't refuse them without `--trusted`
+(`Checked.trustedSteps`). A term whose sorts the abstraction doesn't find, and
+the skolems that cvc5 introduces when it reduces floating-point numbers to
+bit-vectors (`(@fp.SIGN (_ BitVec 1))`, printed without the term they are the
+sign of, so that two of them can't be told apart), stay as they are, and Logos
+refuses to read them.
+
+A constant map of the input, `(FiniteMap [] d K V)` of primitive keys and
+values, is lowered to the call of the function that Logos reads `inox.const`
+with (`Lowers.constMap`), a free function of the query from the sort of `V` to
+the maps of `K` and `V` (`constCheck`, `Link.cs`), whose graph is the constant
+map of its argument (`Inox.Lowered.constG`, `const_graph`), so that the call
+evaluates to the constant map of what `d` is lowered to (`ConstOk`). The facts
+of `arrays-select-const` then say what this graph gives.
+
 With `--rules`, it checks the rules only. With `--terms`, it also checks the
 rules on the terms that Logos reads, and prints which facts it covers (see
 below); `--remaining` also prints the facts that remain.
@@ -2295,9 +2328,10 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   input gives one of the query, in a graph of the functions that no equation
   defines, in which the facts that the check doesn't cover hold. On the corpus
   these two cover 3 more certificates, 68 of 72 in all; of the others, 2 have
-  functions of `Unit`, which are outside the fragment, and Logos doesn't read
-  the proofs of the 2 of `domain-map-with-refined-values`, which have constant
-  arrays.
+  functions of `Unit`, which are outside the fragment, and the 2 of
+  `domain-map-with-refined-values`, whose constant arrays Logos reads as
+  declared symbols, are outside the fragment, as their base clauses are not
+  the translations of the input.
   `no_input_solution_lamNe`
   ([`LamInput.lean`](Inox/LamInput.lean)) says that an input whose only
   constraint is that two lambdas of an integer differ has no solution where
