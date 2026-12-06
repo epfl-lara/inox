@@ -240,19 +240,16 @@ introduces, the targets of `Enables` rules, and the duplicates. Logos reads
 them with the other clauses; nothing relies on how they were found.
 
 Each definition is one more fresh-symbol step (`addDefinitions`), ordered with
-the others so that each follows the steps that its term mentions. Where the
-certificate lists the values that each instance makes (`(made …)`), these are
-the definitions: those of the values that the instance makes, but those that
+the others so that each follows the steps that its term mentions. The
+certificate lists the values that each instance makes (`(made …)`), and these
+are the definitions: those of the values that the instance makes, but those that
 the base clauses mention, such as a lambda of the query, and those of a symbol
 that has two; the clauses of a counterexample's instance only define the values
 that it makes, and the others are facts. An `Enables` step then
 introduces its target with the blocker of the first `Enables` rule of the
 target, in the order in which the solver applied the rules, and the clauses of
 the later ones, which add paths that reach the target afterwards, are facts.
-For an older certificate, the definitions that can't follow the others (those
-in a cycle with an `Enables` step, where the start of an instance is enabled by
-a blocker whose definition mentions a symbol of that instance) are left out,
-and their clauses stay facts. The check decides
+The check decides
 that the steps are fresh, as for the others: together, they extend a `Good`
 model to all the symbols of the instances, by the values of their meanings.
 
@@ -386,10 +383,7 @@ accepts:
   conjunction or disjunction, such as the dispatch of an application, the
   result of a typing that wasn't unrolled, and the flag of an empty type
   parameter) and that neither the base clauses nor the equations mention
-  (`unconstrained`). Without the list, it finds them as the constants that end
-  the disjunction of a fact or conclude an implication in a definition, and
-  that neither the base clauses, the equations, the other steps nor the
-  definitions mention. The check of the steps decides them as for any other.
+  (`unconstrained`). The check of the steps decides them as for any other.
   So are the typings of the fields in the unrolling
   of a typing, `(ite (is C x) (and tp … true) true)`, and the typing constants
   that a fact `(=> b (= tp e))` unfolds (`typingConsts`), which only the base
@@ -1141,12 +1135,10 @@ only. It does, and `reachedCheck` decides it:
   The counterexample `(=> g (= c u))` of a quantifier
   that the query negates defines its symbol `c`, a fresh-symbol step, and the
   source expressions have `u` in its place (`cxDefs`), so that the constants of
-  its variables are variables of the query. Where the certificate states the
-  counterexample of each such instance (`(counterexample k …)`), the constant
-  of a quantifier of one variable is that `k`, and the instance is at no
-  constant for a quantifier of several (`statedCounterexample`); an older
-  certificate has it found as the one constant of `u` that the other clauses
-  don't mention and no step defines (`counterexampleOf`). A clause of a counterexample
+  its variables are variables of the query. The certificate states the counterexample
+  of each such instance (`(counterexample k …)`): the constant of a quantifier
+  of one variable is that `k`, and the instance is at no constant for a
+  quantifier of several (`statedCounterexample`). A clause of a counterexample
   instance is such a step only where it defines a constant that no rule and
   no earlier clause of the instance defines: the equation of a path that is
   stated with its literal on the right, `(= (and b c) p)`, or of a path that
