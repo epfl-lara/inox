@@ -1216,7 +1216,18 @@ that evaluation goes through under `g` holds (`Paths.refined`).
 `no_solution_of_reachedT` is that theorem for values of the variables of the
 query of their types in the program with the refinements, and `reachedCheckT`
 also takes the instances of a quantifier that the query assumes at a variable
-of the query of its type. `no_solution_of_reachedA` also assumes refinements
+of the query of its type, and the refinements of the fields of the variables of
+datatypes of the query, and of the fields of datatypes of their fields
+(`fieldClauses`, `fieldClauses_sound`): of a selector `(sel_j t)` of a term of
+the base clauses or the facts, where `t` is such a variable under such
+selectors (`pathOf`), whose field is an integer of a refinement `{y | p}` of
+the comparisons of `peval` (`pIntKind`), the clause
+`(=> (and gs (is_i t)) p[y := (sel_j t)])`, where `gs` are the testers of the
+constructors along the path to `t`: the value of `t` is then of its type
+(`pathOf_sound`), so is the field that the selector reads (`sel_sound`), and
+the refinement holds of it, which `peval` evaluates as Logos does `p`
+(`fieldRefClause_sound`). The disjunctions of the testers of these clauses
+(`exhaustClauses`) come with them. `no_solution_of_reachedA` also assumes refinements
 `Ra` of the results of the calls of a function where an argument is the result
 of a call of another one whose first argument is a variable of the query
 (`AppRef`, `RaOk`), which `reachedCheckU` decides with them (`Paths.refinedA`).
