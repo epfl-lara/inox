@@ -110,6 +110,9 @@ def reachesW (w : SmtTerm → SmtTerm) (K : List (SmtTerm × Bool)) (c : SmtTerm
   | _, .extract _ _ x => reachesW w K c true x
   | _, .zero_extend _ x => reachesW w K c true x
   | _, .sign_extend _ x => reachesW w K c true x
+  | _, .ubv_to_int x => reachesW w K c true x
+  | _, .sbv_to_int x => reachesW w K c true x
+  | _, .int_to_bv _ x => reachesW w K c true x
   | _, .set_singleton x => reachesW w K c true x
   | _, .set_union x y => reachesW w K c true x || reachesW w K c true y
   | _, .set_inter x y => reachesW w K c true x || reachesW w K c true y
@@ -488,6 +491,22 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
       | (split at hr <;>
           (simp only [reachesW] at hr
            exact ih env _ hE hx M hw hc hV N w hN hT K hK c hr))
+  | bv2int _ ih =>
+    intro env v hE he M hw hc hV N w hN hT K hK c hr
+    rw [feval] at he
+    ok_split he
+    rename_i x hx
+    simp only [tr] at hr
+    split at hr <;>
+      (simp only [reachesW] at hr
+       exact ih env _ hE hx M hw hc hV N w hN hT K hK c hr)
+  | int2bv _ _ ih =>
+    intro env v hE he M hw hc hV N w hN hT K hK c hr
+    rw [feval] at he
+    ok_split he
+    rename_i i hi
+    simp only [tr, reachesW] at hr
+    exact ih env _ hE (eval_int_ok hi) M hw hc hV N w hN hT K hK c hr
   | uminus ha ih | bvNeg ha ih | bvNot ha ih | rNeg ha ih =>
     intro env v hE he M hw hc hV N w hN hT K hK c hr
     rw [feval] at he
@@ -742,7 +761,8 @@ def assumesW (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm 
   | .And es => assumesAnd D S Γ w K φ es
   | .Or es => assumesOr D S Γ w K φ es
   | .Not a | .UMinus a | .BVNot a | .BVUnsignedToSigned a | .BVSignedToUnsigned a
-  | .BVNarrowingCast a _ | .BVWideningCast a _ => assumesW D S Γ w K φ a
+  | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVToInt a | .IntToBV _ _ a =>
+    assumesW D S Γ w K φ a
   | .Implies a b =>
     assumesW D S Γ w K φ a ||
       (decide (red K (w (tr D S Γ a)) = .Boolean true) && assumesW D S Γ w K φ b)
@@ -1041,13 +1061,20 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   | bvLit _ _ _ => intro env v hE he M hw hc hV N w hN hT K hK φ hr; simp [assumesW] at hr
   | frac _ => intro env v hE he M hw hc hV N w hN hT K hK φ hr; simp [assumesW] at hr
   | uminus _ ih | bvNeg _ ih | bvNot _ ih | rNeg _ ih | u2s _ ih | s2u _ ih
-    | narrow _ _ _ ih | widen _ _ ih =>
+    | narrow _ _ _ ih | widen _ _ ih | bv2int _ ih =>
     intro env v hE he M hw hc hV N w hN hT K hK φ hr
     rw [feval] at he
     ok_split he
     rename_i x hx
     simp only [assumesW] at hr
     exact ih env _ hE hx M hw hc hV N w hN hT K hK φ hr
+  | int2bv _ _ ih =>
+    intro env v hE he M hw hc hV N w hN hT K hK φ hr
+    rw [feval] at he
+    ok_split he
+    rename_i i hi
+    simp only [assumesW] at hr
+    exact ih env _ hE (eval_int_ok hi) M hw hc hV N w hN hT K hK φ hr
   | setEmpty _ =>
     intro env v hE he M hw hc hV N w hN hT K hK φ hr
     simp [assumesW, assumesAny] at hr

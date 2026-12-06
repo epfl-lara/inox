@@ -809,7 +809,9 @@ the bit-vectors with `Plus`, `Minus`, `Times`, `Division`, `Remainder`,
 `Modulo`, `UMinus`, `BVNot`, `BVAnd`, `BVOr`, `BVXor`, the three shifts and the
 four comparisons on them, signed or not, `BVUnsignedToSigned` and
 `BVSignedToUnsigned`, which translate to their operand, `BVNarrowingCast` to a
-smaller width and `BVWideningCast` to a larger one, and `ADT`, `IsConstructor`
+smaller width and `BVWideningCast` to a larger one, `BVToInt` of a bit-vector,
+to `ubv_to_int` or `sbv_to_int` by its sign, and `IntToBV` of an integer to a
+positive width, to `int_to_bv`, and `ADT`, `IsConstructor`
 and `ADTSelector` of a constructor or a field of `D`. A bit-vector of the
 semantics is its unsigned integer with a sign, which says how the division, the
 remainder, the modulo and the comparisons read it, and Logos defines the signed
@@ -822,8 +824,11 @@ those of `BitVec` (`bvand_eq`, `bvor_eq`, `bvxor_eq`), of the shifts, where the
 semantics cuts the amount at the width and the arithmetic one of Logos is by
 the cases of the top bit (`bvshl_eq`, `bvlshr_eq`, `bvashr_eq`), and of the
 casts, which Inox prints as `extract`, `sign_extend` and `zero_extend`
-(`extract_eq`, `sign_extend_eq`, `zero_extend_eq`). `BVToInt` and `IntToBV` are
-not there. The reals of the semantics are the fractions in lowest terms, and
+(`extract_eq`, `sign_extend_eq`, `zero_extend_eq`). The integer of a signed
+bit-vector is its two's complement, as `sbv_to_int` has it (`uts_eq`), and the
+bit-vector of an integer is the integer modulo `2 ^ w`, as `int_to_bv` has it.
+`back` reads `ubv_to_int`, `sbv_to_int` and `int_to_bv` back as `BVToInt`, the
+`BVToInt` of the signed view, and the unsigned `IntToBV`. The reals of the semantics are the fractions in lowest terms, and
 those of Logos the real numbers: the operators agree on the fractions
 (`real_eq`, `ratOf_add` and the like), and a real number that is not a fraction
 is the translation of no value. `DataOk D` asks that the names of the
@@ -1630,7 +1635,8 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   both `Remainder`, an extraction of the low bits is a `BVNarrowingCast`, and an
   extension a `BVWideningCast` to the width of its operand, which the sort of a
   variable, the digits of a literal or the operations around it give
-  (`widthOf`), and the extension. On the corpus it covers 48 of the 72
+  (`widthOf`), and the extension. `bv2nat` is a `BVToInt`, and `(_ int2bv w)` a
+  signed `IntToBV`, which Inox marks `:unsigned` where it isn't. On the corpus it covers 48 of the 72
   constraints, among which that of `bags/split-preserves-content`, with its two
   recursive functions, and those with quantifiers, uninterpreted functions,
   errors, sets, maps, merges of maps, reals or bitvectors. The others are those
@@ -1986,14 +1992,35 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   that (`Lowers.resign`, `signedOut`), and the narrowing of a signed
   bit-vector whose width the form of what it is lowered to shows (`widthE`) to
   the signed view of the narrowing of the unsigned one (`Lowers.narrowSigned`,
-  `twos_low`). Logos reads `bvadd`, `bvmul`, `bvand`, `bvor` and `bvxor` with
-  a trailing neutral element of the width of their operands, as it reads `+`
-  with a trailing `0`: the lowering doesn't know the widths of variables, nor
-  that their values are below `2 ^ w`, which the neutral elements of the
-  bitwise operations need, so these and the narrowing of a variable stay
-  trusted, as do `bv2nat` and `int2bv`, which the translation doesn't
-  translate, and the functions of bit-vectors, whose parameters and results
-  are lowered as values of the kinds of Logos, unsigned. A constraint
+  `twos_low`). A variable of a bit-vector has the kind of its signedness and
+  its width (`LK.bv`, `varKindOfTy`), whose values are bit-vectors of the width
+  whose bits are below `2 ^ w`, as Inox types them; literals of these bits,
+  and the operations of `BvBin` and `BvUn` on operands of a width, keep it
+  (`Lowers.bvLitW`, `Lowers.binW`, `Lowers.binSignedW`, `Lowers.unW`,
+  `Lowers.unSignedW`, `bin_bits`, `un_bits`). Logos reads `bvadd`, `bvmul`,
+  `bvand`, `bvor` and `bvxor` with a trailing neutral element of the width of
+  their operands, as it reads `+` with a trailing `0`: a bit-vector of a width
+  is the operation on it and the neutral element (`Lowers.neutral`,
+  `Lowers.neutralSigned`, `BvBin.unit`, `unit_bits`), which holds because its
+  bits are below `2 ^ w`. The narrowing of a signed bit-vector of a known
+  width is lowered to the signed view of the narrowing of the unsigned one
+  (`Lowers.narrowSignedW`), and a conditional of signed bit-vectors of a width
+  to the signed view of the conditional of their unsigned views at that kind.
+  `bvKindOf` gives the check the widths of operands. `BVToInt` is lowered to
+  the `BVToInt` of what its operand is lowered to, the same bit-vector
+  (`Lowers.bv2int`), and `IntToBV` to the `IntToBV` of what its integer is
+  lowered to, or for a signed one to the signed view of the unsigned one, which
+  has the same bits (`Lowers.int2bv`, `Lowers.int2bvSigned`). The functions of
+  bit-vectors stay out of reach, whose parameters and results are lowered as values
+  of the kinds of Logos, unsigned. A variable of characters is lowered to a
+  variable of bit-vectors of 16 bits, and one of the unit type to a variable of
+  the empty tuple (`LK.char`, `LK.unit`, `convEq`, `lowerV`): a literal of a
+  character is lowered to the literal of its code (`Lowers.charLit`), and an
+  equality of characters or of values of the unit type to the equality of what
+  they are lowered to (`Lowers.eqConv`, `convKindOf`), which holds as the
+  lowering of these values is injective. Their values are those that Inox types
+  (`OfTy.char`, `OfTy.unit`), and the functions of characters and of the unit
+  type stay out of reach. A constraint
   that the query assumes is lowered to the assumption of what it is lowered to
   (`holdsCheck`), the query may assume boolean variables of its own (`litOk`),
   and the functions that it calls and that no equation defines have the bodies

@@ -448,6 +448,7 @@ theorem failArgs_spec : ∀ (es : List Expr) (Ts : List Ty), es.length = Ts.leng
       rename_i ws h2
       exact ⟨⟨n, v, h1⟩, n, ws, h2⟩
 
+set_option maxHeartbeats 400000 in
 include hO hty hS hP in
 /-- The term of the failure of an expression of the fragment is a Boolean of the models that
 agree with the calls and the variables, false exactly where the expression has a value. -/
@@ -765,6 +766,9 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
       cases b
       · rfl
       · exact absurd hv (hbt.mp rfl m v)
+  | bv2int _ _ | int2bv _ _ _ =>
+    intro env M hE hV hwf hC hVars t ht
+    simp only [failT, reduceCtorEq] at ht
   | _ =>
     intro env M hE hV hwf hC hVars t ht
     first

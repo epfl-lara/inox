@@ -346,6 +346,10 @@ inductive HasTy (D : List Data) (S : List Sig) : List (Id × Ty) → Expr → Ty
       HasTy D S Γ (.BVNarrowingCast a v) (.BVType s v)
   | widen {Γ : List (Id × Ty)} {a : Expr} {s : Bool} {w v : Int} : HasTy D S Γ a (.BVType s w) → w < v →
       HasTy D S Γ (.BVWideningCast a v) (.BVType s v)
+  | bv2int {Γ : List (Id × Ty)} {a : Expr} {s : Bool} {w : Int} : HasTy D S Γ a (.BVType s w) →
+      HasTy D S Γ (.BVToInt a) .IntegerType
+  | int2bv {Γ : List (Id × Ty)} {a : Expr} {s : Bool} {w : Int} : HasTy D S Γ a .IntegerType →
+      0 < w → HasTy D S Γ (.IntToBV w s a) (.BVType s w)
   | frac {Γ : List (Id × Ty)} {n d : Int} : d ≠ 0 → HasTy D S Γ (.FractionLiteral n d) .RealType
   | rPlus {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .RealType → HasTy D S Γ b .RealType →
       HasTy D S Γ (.Plus a b) .RealType
@@ -746,7 +750,8 @@ mutual
 its term, and that of a component the operators of the terms over it. -/
 def tyE (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Ty
   | .Variable x => (Γ.lookup x).getD .UnitType
-  | .IntegerLiteral _ => .IntegerType
+  | .IntegerLiteral _ | .BVToInt _ => .IntegerType
+  | .IntToBV w s _ => .BVType s w
   | .BooleanLiteral _ | .And _ | .Or _ | .Not _ | .Implies _ _ | .Equals _ _ | .LessThan _ _
   | .GreaterThan _ _ | .LessEquals _ _ | .GreaterEquals _ _ | .IsConstructor _ _
   | .ElementOfSet _ _ | .SubsetOf _ _ | .Forall _ _ => .BooleanType
@@ -875,7 +880,7 @@ def isBv (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
   | .UMinus a | .BVNot a => isBv D S Γ a
   | .BVUnsignedToSigned _ | .BVSignedToUnsigned _ | .BVAnd _ _ | .BVOr _ _ | .BVXor _ _
   | .BVShiftLeft _ _ | .BVAShiftRight _ _ | .BVLShiftRight _ _ | .BVNarrowingCast _ _
-  | .BVWideningCast _ _ => true
+  | .BVWideningCast _ _ | .IntToBV _ _ _ => true
   | .FunctionInvocation f _ _ =>
     match findSig S f with
     | some s => s.ret.isBv
@@ -930,6 +935,7 @@ def isSigned (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bo
   | .BVAShiftRight a _ | .BVLShiftRight a _ | .BVNarrowingCast a _ | .BVWideningCast a _ =>
     isSigned D S Γ a
   | .BVUnsignedToSigned _ => true
+  | .IntToBV _ s _ => s
   | .FunctionInvocation f _ _ =>
     match findSig S f with
     | some s => s.ret.isSigned
@@ -967,6 +973,7 @@ theorem isSigned_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     simpa only [isSigned] using iha
   | @narrow Γ _ s _ _ _ _ _ iha | @widen Γ _ s _ _ _ _ iha =>
     cases s <;> simpa only [isSigned, Ty.isSigned] using iha
+  | @int2bv Γ _ s _ _ _ _ => cases s <;> rfl
   | _ => rfl
 
 /-- The width of a type of bit-vectors. -/
@@ -987,7 +994,7 @@ def width (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Int
   | .UMinus a | .BVNot a | .BVAnd a _ | .BVOr a _ | .BVXor a _ | .BVShiftLeft a _
   | .BVAShiftRight a _ | .BVLShiftRight a _ | .BVUnsignedToSigned a | .BVSignedToUnsigned a =>
     width D S Γ a
-  | .BVNarrowingCast _ v | .BVWideningCast _ v => v
+  | .BVNarrowingCast _ v | .BVWideningCast _ v | .IntToBV v _ _ => v
   | .FunctionInvocation f _ _ =>
     match findSig S f with
     | some s => s.ret.width
@@ -1111,6 +1118,8 @@ def tr (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → SmtTerm
     | some T => .UConst (nm x) (trT D T)
     | none => .Boolean false
   | .IntegerLiteral i => .Numeral i
+  | .BVToInt a => if isSigned D S Γ a then .sbv_to_int (tr D S Γ a) else .ubv_to_int (tr D S Γ a)
+  | .IntToBV w _ a => .int_to_bv (.Numeral w) (tr D S Γ a)
   | .BooleanLiteral b => .Boolean b
   | .IfExpr c a b => .ite (tr D S Γ c) (tr D S Γ a) (tr D S Γ b)
   | .And es => andT (trs D S Γ es)
@@ -1427,6 +1436,12 @@ theorem tr_typeof {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Ex
         native_zplus, native_nat_to_int, native_int_to_nat, Int.le_of_lt hwv] <;>
       rw [max_eq_left (Int.le_of_lt hw), Int.sub_add_cancel]
   | u2s _ ih | s2u _ ih => simpa only [tr, trT] using ih
+  | @bv2int Γ _ s w ha ih =>
+    cases s <;> simp [tr, isSigned_eq ha, Ty.isSigned, __smtx_typeof, ih, trT,
+      __smtx_typeof_bv_op_1_ret]
+  | @int2bv Γ _ s w ha hw ih =>
+    simp [tr, __smtx_typeof, ih, trT, __smtx_typeof_int_to_bv, native_ite, native_zleq,
+      Int.le_of_lt hw, native_int_to_nat]
   | bvNeg ha ih | bvNot ha ih =>
     simp [tr, isBv_eq ha, Ty.isBv, __smtx_typeof, ih, trT, __smtx_typeof_bv_op_1]
   | bvLt ha _ iha ihb | bvGt ha _ iha ihb | bvLe ha _ iha ihb | bvGe ha _ iha ihb
@@ -1561,6 +1576,15 @@ theorem eval_set_ok {env : Env} {e : Expr} {v : Value} (h : feval_set G O P n en
   rename_i w hw
   split at h
   · cases h; exact hw
+  · contradiction
+
+theorem eval_int_ok {env : Env} {e : Expr} {i : Int} (h : feval_int G O P n env e = .Ok i) :
+    feval G O P n env e = .Ok (.IntV i) := by
+  rw [Semantics.feval_int] at h
+  ok_split h
+  rename_i v hv
+  split at h
+  · cases h; exact hv
   · contradiction
 
 theorem lookup_var_det {bs : List Binding} {x : Id} {v v' : Value}
@@ -2467,6 +2491,34 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
       __smtx_model_eval, haM M hwf hc hV, hbM M hwf hc hV, trV, __smtx_model_eval_bvslt,
       __smtx_model_eval_bvsle, bvsgt_eq hw hi0 hi hj0 hj, bvsgt_eq hw hj0 hj hi0 hi,
       bvsge_eq hw hi0 hi hj0 hj, bvsge_eq hw hj0 hj hi0 hi]
+  | @bv2int Γ _ s _ ha ih =>
+    intro env v hE he
+    rw [feval] at he
+    ok_split he
+    rename_i x hx
+    obtain ⟨hxT, haM⟩ := ih env _ hE hx
+    obtain ⟨i, rfl, hw, hi0, hi⟩ := hasV_bv hxT
+    simp only [Result.Ok.injEq] at he
+    subst he
+    refine ⟨trivial, fun M hwf hc hV => ?_⟩
+    cases s
+    · simp only [tr, isSigned_eq ha, Ty.isSigned, Bool.false_eq_true, ↓reduceIte,
+        __smtx_model_eval, haM M hwf hc hV, trV, __smtx_model_eval_ubv_to_int, bv_int,
+        ↓reduceDIte]
+    · simp only [tr, isSigned_eq ha, Ty.isSigned, ↓reduceIte, __smtx_model_eval,
+        haM M hwf hc hV, trV, __smtx_model_eval_sbv_to_int, bv_int, ↓reduceDIte,
+        uts_eq hw hi0 hi]
+  | @int2bv Γ _ s w ha hw ih =>
+    intro env v hE he
+    rw [feval] at he
+    ok_split he
+    rename_i i hi
+    obtain ⟨-, haM⟩ := ih env _ hE (eval_int_ok hi)
+    simp only [Result.Ok.injEq] at he
+    subst he
+    refine ⟨hasV_bvmk hw _, fun M hwf hc hV => ?_⟩
+    simp [tr, __smtx_model_eval, haM M hwf hc hV, trV, __smtx_model_eval_int_to_bv,
+      native_mod_total, bv, pow2_eq (Int.le_of_lt hw), int_pow2_eq (Int.le_of_lt hw)]
   | u2s _ ih | s2u _ ih =>
     intro env v hE he
     rw [feval] at he

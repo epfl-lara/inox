@@ -142,6 +142,7 @@ def tupleNames : Logos.Sexp → List String
   | .expr items => items.flatMap fun
     | .expr (.atom "solver-symbols" :: symbols) => symbols.filterMap fun
       | .expr [.atom name, .atom "sort", _, .expr (.atom "Tuple" :: _)] => some name
+      | .expr [.atom name, .atom "sort", _, .atom "UnitTuple"] => some name
       | _ => none
     | _ => []
   | _ => []
@@ -153,7 +154,8 @@ def dataSorts : Logos.Sexp → List (Logos.Sexp × String)
   | .expr items => items.flatMap fun
     | .expr (.atom "solver-symbols" :: symbols) => symbols.filterMap fun
       | .expr [.atom name, .atom "sort", _, ty] => match ty with
-        | .atom "Int" | .atom "Bool" | .expr (.atom "Tuple" :: _) | .expr (.atom "->" :: _)
+        | .atom "Int" | .atom "Bool" | .atom "Char" | .atom "UnitTuple"
+        | .expr (.atom "Tuple" :: _) | .expr (.atom "->" :: _)
         | .expr (.atom "!" :: _) => none
         | _ => if name == "Int" || name == "Bool" then none else some (ty, name)
       | _ => none
