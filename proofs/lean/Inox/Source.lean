@@ -167,6 +167,9 @@ def backG (tl : List native_String) (al : BackHints) (gl : List native_String) :
   | .bvurem a b => .Remainder (backG tl al gl a) (backG tl al gl b)
   | .bvneg a => .UMinus (backG tl al gl a)
   | .bvnot a => .BVNot (backG tl al gl a)
+  | .ubv_to_int a => .BVToInt (backG tl al gl a)
+  | .sbv_to_int a => .BVToInt (.BVUnsignedToSigned (backG tl al gl a))
+  | .int_to_bv (.Numeral w) a => .IntToBV w false (backG tl al gl a)
   | .bvult a b => .LessThan (backG tl al gl a) (backG tl al gl b)
   | .bvugt a b => .GreaterThan (backG tl al gl a) (backG tl al gl b)
   | .bvule a b => .LessEquals (backG tl al gl a) (backG tl al gl b)
@@ -261,7 +264,8 @@ def consts : SmtTerm → List (native_String × SmtType)
   | .UConst s T => [(s, T)]
   | .ite c a b => consts c ++ consts a ++ consts b
   | .not a | .uneg a | .bvneg a | .bvnot a | .extract _ _ a | .zero_extend _ a
-  | .sign_extend _ a | .set_singleton a | .exists _ _ a => consts a
+  | .sign_extend _ a | .set_singleton a | .exists _ _ a | .ubv_to_int a | .sbv_to_int a
+  | .int_to_bv _ a => consts a
   | .xor a b => consts a ++ consts b
   | .imp a b | .eq a b | .plus a b | .neg a b | .mult a b | .div a b | .mod a b | .lt a b
   | .gt a b | .leq a b | .geq a b | .and a b | .or a b | .bvadd a b | .bvsub a b | .bvmul a b
@@ -279,7 +283,8 @@ def consts : SmtTerm → List (native_String × SmtType)
 def heads : SmtTerm → List (native_String × SmtType)
   | .ite c a b => heads c ++ heads a ++ heads b
   | .not a | .uneg a | .bvneg a | .bvnot a | .extract _ _ a | .zero_extend _ a
-  | .sign_extend _ a | .set_singleton a | .exists _ _ a => heads a
+  | .sign_extend _ a | .set_singleton a | .exists _ _ a | .ubv_to_int a | .sbv_to_int a
+  | .int_to_bv _ a => heads a
   | .xor a b => heads a ++ heads b
   | .imp a b | .eq a b | .plus a b | .neg a b | .mult a b | .div a b | .mod a b | .lt a b
   | .gt a b | .leq a b | .geq a b | .and a b | .or a b | .bvadd a b | .bvsub a b | .bvmul a b
@@ -692,6 +697,14 @@ def infer (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Optio
   | .BVWideningCast a v =>
     match infer D S Γ a with
     | some (.bv s w) => if w < v then some (.bv s v) else none
+    | _ => none
+  | .BVToInt a =>
+    match infer D S Γ a with
+    | some (.bv _ _) => some .int
+    | _ => none
+  | .IntToBV w s a =>
+    match infer D S Γ a with
+    | some .int => if 0 < w then some (.bv s w) else none
     | _ => none
   | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b =>
     match infer D S Γ a, infer D S Γ b with
@@ -1232,6 +1245,23 @@ theorem infer_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (I
         exact .widen (infer_sound hD hF S Γ a (.bv s w) ha) hv
       · cases h
     · cases h
+  | .BVToInt a, k, h => by
+    simp only [infer] at h
+    split at h
+    · rename_i s w ha
+      simp only [Option.some.injEq] at h; subst h
+      exact .bv2int (infer_sound hD hF S Γ a (.bv s w) ha)
+    · cases h
+  | .IntToBV w s a, k, h => by
+    simp only [infer] at h
+    split at h
+    · rename_i ha
+      split at h
+      · rename_i hw
+        simp only [Option.some.injEq] at h; subst h
+        exact .int2bv (infer_sound hD hF S Γ a .int ha) hw
+      · cases h
+    · cases h
   | .BVNot a, k, h => by
     simp only [infer] at h
     split at h
@@ -1429,7 +1459,7 @@ theorem infer_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (I
   | .RoundNearestTiesToAway, k, h | .RoundTowardPositive, k, h | .RoundTowardNegative, k, h
   | .RoundTowardZero, k, h
   | .StringConcat _ _, k, h | .SubString _ _ _, k, h | .StringLength _, k, h
-  | .BVToInt _, k, h | .IntToBV _ _ _, k, h | .FPEquals _ _, k, h | .FPAdd _ _ _, k, h
+  | .FPEquals _ _, k, h | .FPAdd _ _ _, k, h
   | .FPSub _ _ _, k, h | .FPUMinus _, k, h | .FPFMA _ _ _ _, k, h | .FPMul _ _ _, k, h
   | .FPDiv _ _ _, k, h | .FPAbs _, k, h | .FPMax _ _, k, h | .FPMin _ _, k, h
   | .FPRound _ _, k, h | .Sqrt _ _, k, h | .FPCast _ _ _ _, k, h | .FPFromBinary _ _ _, k, h
@@ -1526,7 +1556,8 @@ def typesOf : SmtTerm → List SmtType
   | .ite c a b => typesOf c ++ typesOf a ++ typesOf b
   | .set_empty T => [T]
   | .not a | .uneg a | .bvneg a | .bvnot a | .extract _ _ a | .zero_extend _ a
-  | .sign_extend _ a | .set_singleton a => typesOf a
+  | .sign_extend _ a | .set_singleton a | .ubv_to_int a | .sbv_to_int a
+  | .int_to_bv _ a => typesOf a
   | .xor a b | .imp a b | .eq a b | .plus a b | .neg a b | .mult a b | .div a b | .mod a b
   | .lt a b | .gt a b | .leq a b | .geq a b | .and a b | .or a b | .Apply a b | .bvadd a b
   | .bvsub a b | .bvmul a b | .bvudiv a b | .bvurem a b | .bvult a b | .bvugt a b | .bvule a b

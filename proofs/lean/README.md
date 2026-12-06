@@ -809,7 +809,9 @@ the bit-vectors with `Plus`, `Minus`, `Times`, `Division`, `Remainder`,
 `Modulo`, `UMinus`, `BVNot`, `BVAnd`, `BVOr`, `BVXor`, the three shifts and the
 four comparisons on them, signed or not, `BVUnsignedToSigned` and
 `BVSignedToUnsigned`, which translate to their operand, `BVNarrowingCast` to a
-smaller width and `BVWideningCast` to a larger one, and `ADT`, `IsConstructor`
+smaller width and `BVWideningCast` to a larger one, `BVToInt` of a bit-vector,
+to `ubv_to_int` or `sbv_to_int` by its sign, and `IntToBV` of an integer to a
+positive width, to `int_to_bv`, and `ADT`, `IsConstructor`
 and `ADTSelector` of a constructor or a field of `D`. A bit-vector of the
 semantics is its unsigned integer with a sign, which says how the division, the
 remainder, the modulo and the comparisons read it, and Logos defines the signed
@@ -822,8 +824,11 @@ those of `BitVec` (`bvand_eq`, `bvor_eq`, `bvxor_eq`), of the shifts, where the
 semantics cuts the amount at the width and the arithmetic one of Logos is by
 the cases of the top bit (`bvshl_eq`, `bvlshr_eq`, `bvashr_eq`), and of the
 casts, which Inox prints as `extract`, `sign_extend` and `zero_extend`
-(`extract_eq`, `sign_extend_eq`, `zero_extend_eq`). `BVToInt` and `IntToBV` are
-not there. The reals of the semantics are the fractions in lowest terms, and
+(`extract_eq`, `sign_extend_eq`, `zero_extend_eq`). The integer of a signed
+bit-vector is its two's complement, as `sbv_to_int` has it (`uts_eq`), and the
+bit-vector of an integer is the integer modulo `2 ^ w`, as `int_to_bv` has it.
+`back` reads `ubv_to_int`, `sbv_to_int` and `int_to_bv` back as `BVToInt`, the
+`BVToInt` of the signed view, and the unsigned `IntToBV`. The reals of the semantics are the fractions in lowest terms, and
 those of Logos the real numbers: the operators agree on the fractions
 (`real_eq`, `ratOf_add` and the like), and a real number that is not a fraction
 is the translation of no value. `DataOk D` asks that the names of the
@@ -1630,7 +1635,8 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   both `Remainder`, an extraction of the low bits is a `BVNarrowingCast`, and an
   extension a `BVWideningCast` to the width of its operand, which the sort of a
   variable, the digits of a literal or the operations around it give
-  (`widthOf`), and the extension. On the corpus it covers 48 of the 72
+  (`widthOf`), and the extension. `bv2nat` is a `BVToInt`, and `(_ int2bv w)` a
+  signed `IntToBV`, which Inox marks `:unsigned` where it isn't. On the corpus it covers 48 of the 72
   constraints, among which that of `bags/split-preserves-content`, with its two
   recursive functions, and those with quantifiers, uninterpreted functions,
   errors, sets, maps, merges of maps, reals or bitvectors. The others are those
@@ -2000,9 +2006,12 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   width is lowered to the signed view of the narrowing of the unsigned one
   (`Lowers.narrowSignedW`), and a conditional of signed bit-vectors of a width
   to the signed view of the conditional of their unsigned views at that kind.
-  `bvKindOf` gives the check the widths of operands. `bv2nat` and `int2bv`,
-  which the translation doesn't translate, stay out of reach, as do the
-  functions of bit-vectors, whose parameters and results are lowered as values
+  `bvKindOf` gives the check the widths of operands. `BVToInt` is lowered to
+  the `BVToInt` of what its operand is lowered to, the same bit-vector
+  (`Lowers.bv2int`), and `IntToBV` to the `IntToBV` of what its integer is
+  lowered to, or for a signed one to the signed view of the unsigned one, which
+  has the same bits (`Lowers.int2bv`, `Lowers.int2bvSigned`). The functions of
+  bit-vectors stay out of reach, whose parameters and results are lowered as values
   of the kinds of Logos, unsigned. A variable of characters is lowered to a
   variable of bit-vectors of 16 bits, and one of the unit type to a variable of
   the empty tuple (`LK.char`, `LK.unit`, `convEq`, `lowerV`): a literal of a

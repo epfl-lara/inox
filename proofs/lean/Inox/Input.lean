@@ -1320,6 +1320,7 @@ def widthOf (c : Ctx) : Nat → Sexp → Option Int
     | .expr [.atom "!", e, .atom ":signed"] | .expr [.atom "!", e, .atom ":unsigned"] =>
       widthOf c n e
     | .expr [.expr [.atom "_", .atom "extract", .atom i, .atom "0"], _] => (numeral i).map (· + 1)
+    | .expr [.expr [.atom "_", .atom "int2bv", .atom w], _] => numeral w
     | .expr [.expr [.atom "_", .atom "zero_extend", .atom k], e]
     | .expr [.expr [.atom "_", .atom "sign_extend", .atom k], e] => do
       pure ((← numeral k) + (← widthOf c n e))
@@ -1470,6 +1471,12 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
       pure (.BVAShiftRight (← readExpr c n a) (← readExpr c n b))
     | .expr [.atom "bvlshr", a, b] => do
       pure (.BVLShiftRight (← readExpr c n a) (← readExpr c n b))
+    -- the conversions between bit-vectors and integers
+    | .expr [.atom "bv2nat", a] => do pure (.BVToInt (← readExpr c n a))
+    | .expr [.expr [.atom "_", .atom "int2bv", .atom w], a] =>
+      match numeral w with
+      | some w => do pure (.IntToBV w true (← readExpr c n a))
+      | none => .error "int2bv"
     -- a narrowing, which Inox prints as the extraction of the low bits
     | .expr [.expr [.atom "_", .atom "extract", .atom i, .atom "0"], e] =>
       match numeral i with

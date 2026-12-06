@@ -1641,6 +1641,11 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         bvWArm (lowersCheck S n) Γ (.BVLiteral s w x) (.BVUnsignedToSigned (.BVLiteral s' w' x')) k
     | .BVSignedToUnsigned a, e' => Sub .prim k && lowersCheck S n Γ a (.BVUnsignedToSigned e') .prim
     | .BVUnsignedToSigned a, .BVUnsignedToSigned a' => Sub .prim k && lowersCheck S n Γ a a' .any
+    | .BVToInt a, .BVToInt a' => Sub .int k && lowersCheck S n Γ a a' .any
+    | .IntToBV w s a, .IntToBV w' s' a' =>
+      w == w' && s == s' && Sub .prim k && lowersCheck S n Γ a a' .int
+    | .IntToBV w s a, .BVUnsignedToSigned (.IntToBV w' s' a') =>
+      s && !s' && w == w' && Sub .prim k && lowersCheck S n Γ a a' .int
     | .Plus a b, .Plus a' b' =>
       (Sub .int k && lowersCheck S n Γ a a' .int &&
         match b' with
@@ -2058,6 +2063,18 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hb : Lowers S Γ b b' .any) : Lowers S Γ (.Times a b) (.Times a' b') .prim
   | uminusInt {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' .int) :
       Lowers S Γ (.UMinus a) (.UMinus a') .int
+  /-- The integer of a bit-vector, which is that of the bit-vector it is lowered to, the same
+  value. -/
+  | bv2int {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' .any) :
+      Lowers S Γ (.BVToInt a) (.BVToInt a') .int
+  /-- The bit-vector of an integer. -/
+  | int2bv {Γ : Id → Option (Expr × LK)} {a a' : Expr} (w : Int) (s : Bool)
+      (ha : Lowers S Γ a a' .int) : Lowers S Γ (.IntToBV w s a) (.IntToBV w s a') .prim
+  /-- The signed bit-vector of an integer, as Logos reads it: the signed view of the unsigned
+  one. -/
+  | int2bvSigned {Γ : Id → Option (Expr × LK)} {a a' : Expr} (w : Int)
+      (ha : Lowers S Γ a a' .int) :
+      Lowers S Γ (.IntToBV w true a) (.BVUnsignedToSigned (.IntToBV w false a')) .prim
   | uminus {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' .any) :
       Lowers S Γ (.UMinus a) (.UMinus a') .prim
   /-- A product of two integers, as Logos reads it. -/
@@ -5333,6 +5350,64 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
           by simp only [feval, e1 f (by omega), arith_neg]⟩
     · cases hv
     · cases hv
+  | bv2int _ iha =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [feval] at hv
+    split at hv
+    · next va ha =>
+      obtain ⟨-, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+      split at hv
+      · rw [vr_prim ra rfl] at e1
+        cases hv
+        exact ⟨.int _, _, .prim rfl, (max Bf Ne1), fun hu => by have := Ue1 hu; omega,
+          fun f hf => by simp only [feval, e1 f (by omega)]⟩
+      · cases hv
+    · cases hv
+    · cases hv
+  | @int2bv _ a _ w s _ iha =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [feval] at hv
+    split at hv
+    · next i hi =>
+      have ha : feval noGraph O Ps fuel env a = .Ok (.IntV i) := by
+        rw [feval_int] at hi
+        split at hi
+        · next va hva =>
+          split at hi
+          · cases hi; exact hva
+          · cases hi
+        · cases hi
+        · cases hi
+      obtain ⟨-, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ ha
+      rw [vr_prim ra rfl] at e1
+      cases hv
+      exact ⟨.prim (by simp [bv, IsPrim]), _, .prim (by simp [bv, IsPrim]), (max Bf Ne1),
+        fun hu => by have := Ue1 hu; omega,
+        fun f hf => by simp only [feval, feval_int, e1 f (by omega)]⟩
+    · cases hv
+    · cases hv
+  | @int2bvSigned _ a _ w _ iha =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [feval] at hv
+    split at hv
+    · next i hi =>
+      have ha : feval noGraph O Ps fuel env a = .Ok (.IntV i) := by
+        rw [feval_int] at hi
+        split at hi
+        · next va hva =>
+          split at hi
+          · cases hi; exact hva
+          · cases hi
+        · cases hi
+        · cases hi
+      obtain ⟨-, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ ha
+      rw [vr_prim ra rfl] at e1
+      cases hv
+      exact ⟨.prim (by simp [bv, IsPrim]), _, .prim (by simp [bv, IsPrim]), (max Bf Ne1),
+        fun hu => by have := Ue1 hu; omega,
+        fun f hf => by simp only [feval, feval_int, e1 f (by omega), bv]⟩
+    · cases hv
+    · cases hv
   | uminus _ iha =>
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
@@ -7618,6 +7693,15 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       · simp only [Bool.and_eq_true] at h
         obtain ⟨hs, ha⟩ := h
         exact .weaken (.toSigned (ih _ _ _ _ ha)) hs
+      · simp only [Bool.and_eq_true] at h
+        obtain ⟨hs, ha⟩ := h
+        exact .weaken (.bv2int (ih _ _ _ _ ha)) hs
+      · simp only [Bool.and_eq_true, beq_iff_eq] at h
+        obtain ⟨⟨⟨rfl, rfl⟩, hs⟩, ha⟩ := h
+        exact .weaken (.int2bv _ _ (ih _ _ _ _ ha)) hs
+      · simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at h
+        obtain ⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hs⟩, ha⟩ := h
+        exact .weaken (.int2bvSigned _ (ih _ _ _ _ ha)) hs
       · simp only [Bool.or_eq_true] at h
         rcases h with ((h | h) | h) | h
         · simp only [Bool.and_eq_true] at h
