@@ -1468,6 +1468,21 @@ def closeAll (σ : List (Term × Term × Term)) : List (Term × Term) :=
     (c, replaceAll ((ρ.filter (·.2.2 == g)).map fun (c', u', _) => (c', u')) u, g)) σ).map
     fun (c, u, _) => (c, u)
 
+/-- Whether `t` applies a constant to a constant: a function of the query to a variable, such as
+the invariant of a sort to a counterexample. -/
+def appliesConst : Term → Bool
+  | .Apply (.UConst _ _) (.UConst _ _) => true
+  | .Apply f a => appliesConst f || appliesConst a
+  | _ => false
+
+/-- `t` with the definitions `(= v m)` of `defs` of constants `v` in place, `n` times: in what
+they put too. -/
+def closeDefs (defs : List Term) (n : Nat) (t : Term) : Term :=
+  let σ := defs.filterMap fun d => match d with
+    | .Apply (.Apply (.UOp .eq) v) m => if (asConst (__eo_to_smt v)).isSome then some (v, m) else none
+    | _ => none
+  (List.range n).foldl (fun t _ => replaceAll σ t) t
+
 /-- The local symbols that the clauses `(=> g (= c u))` of the counterexamples of quantifiers
 define, with their definitions, each with the place of its rule among the counterexample rules. -/
 def cxDefsAt (applied : List (String × Nat)) (terms : List Term) :
@@ -1677,7 +1692,17 @@ def termStepsOf (checked : Checked) (terms : List Term)
         | some [n] => statedCounterexample queryNames fresh n u
         | _ => none).map fun (k, q) => (c, k, q)
     let cx := closeAll cxs
-    let exprTerms := (rest.drop (nrules + nc + ndefs.sum)).map (replaceAll cx)
+    -- a source expression that the definitions of the counterexamples leave with a local symbol
+    -- of another guard, such as the typing of the counterexample, has the definitions of the
+    -- symbols that name values in place too (`closeDefs`), where it applies no function of the
+    -- query to a variable, such as the invariant of a sort to a counterexample, which the link
+    -- doesn't lower typings to
+    let cxD := cx.map fun (c, u) => (c, closeDefs defs 8 u)
+    let exprTerms := (rest.drop (nrules + nc + ndefs.sum)).map fun e =>
+      let e1 := replaceAll cx e
+      if mentionsNone fresh e1 then e1 else
+        let e2 := replaceAll cxD e
+        if appliesConst e2 then e1 else e2
     let exprs := exprTerms.filter (mentionsNone fresh)
     let (completeBase, completeFacts) :=
       (completeTerms.zip checked.complete).partition fun (t, _) => mentionsNone fresh t
@@ -1955,7 +1980,8 @@ def lits (t : SmtTerm) (b : Bool) : List (SmtTerm × Bool) :=
     | .not x, b => lits x (!b)
     | .ite c x y, b =>
       if c = .Boolean true then lits x b else if c = .Boolean false then lits y b else []
-    | .imp a q, b => if a = .Boolean true then lits q b else []
+    | .imp a q, b =>
+      if a = .Boolean true then lits q b else if b then [] else lits a true ++ lits q false
     | .lt x y, b => [(.geq x y, !b)]
     | .geq x y, b => [(.lt x y, !b)]
     | .leq x y, b => [(.gt x y, !b)]

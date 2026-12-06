@@ -362,7 +362,8 @@ the query: such a completeness assumption stays a fact, and such a source
 expression is left out of the base. The clauses of an assertion's instance are
 then checked as those of a function's, given the base: the literals that the
 base clauses and the constants of the root steps make known
-(`TermSteps.baseLits`, by `lits`) are known to `verify` in each clause
+(`TermSteps.baseLits`, by `lits`, which reads a false implication as a true
+premise and a false conclusion) are known to `verify` in each clause
 (`instClauseB`, `kSound_baseLits`), so the meanings of the instance's symbols,
 substituted, reduce under the source expression.
 
@@ -1114,7 +1115,8 @@ only. It does, and `reachedCheck` decides it:
   of the steps and the facts accepted otherwise (`entailedBy` of
   [`Inox/Entailed.lean`](Inox/Entailed.lean)): under each value of a Boolean
   that is the premise of an implication, the literals that the clauses make
-  known make the fact true or a clause false. The clauses make literals known
+  known make the fact true, a clause false, or a term both true and false
+  (`conflict`). The clauses make literals known
   until a round makes none known that it didn't, an equality among the
   conjuncts of a clause gives one side the value of the other, and `(=> true
   q)` makes known what `q` does. The entailment is that check
@@ -1185,7 +1187,12 @@ only. It does, and `reachedCheck` decides it:
   other local symbols of the counterexamples under the same guard in place
   (`closeAll`), such as that of the variable of the refinement of a parameter,
   in `(=> (> lt 0) (> x 0))` where `lt` is `x`, so that the root of the query,
-  `(=> start (not c))`, follows from its source expression by `guardedSubst`;
+  `(=> start (not c))`, follows from its source expression by `guardedSubst`.
+  A source expression that this leaves with a local symbol of another guard,
+  such as the typing of a counterexample of a sort, has the definitions of the
+  symbols that name values in place too (`closeDefs`), unless that applies a
+  function of the query to a variable, such as the invariant of a sort to the
+  counterexample (`appliesConst`), which the link doesn't lower typings to;
   the instance `(=> g u)` that it
   states of a quantifier that the query assumes may be used too (`cxInst`);
 - no fresh symbol is a function of the program or a variable of the query
@@ -2289,7 +2296,18 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   conjunct has the value of what it is lowered to, so that the conjunction is
   false as the body is. The typing of a witness of nested refinements is
   lowered to the conjunction of what their predicates are lowered to, the
-  innermost first (`typCheck`). Negations of comparisons and conjunctions are lowered to the opposite
+  innermost first (`typCheck`). A parameter of a sort, whose type arguments
+  are closed (such as a list of positive integers), is witnessed the same way,
+  by a variable of the query of the datatype of Logos that the sort at these
+  arguments is matched with: the quantifier may be lowered to `(=> τ b)`,
+  where `τ` is what Inox's unrolling of the typing of the witness is lowered
+  to, which `typIn` rebuilds from the constructors of the sort and the
+  refinements of their fields (`typIn_true`, true of any value of the sort),
+  and the value of the witness is related to its lowering through its typing
+  (`lower_vh`), without a sort of the input being lowered to one datatype only
+  (`awit_vh`). Such a witness is that of a negated quantifier that is a
+  constraint of the input (`adtWitOk`), so that it has a value in a solution of
+  the input. Negations of comparisons and conjunctions are lowered to the opposite
   comparisons and to disjunctions, and implications to disjunctions. A
   constraint that is a quantifier, or a call of a function whose body is one,
   is lowered, where it holds, to a quantifier over several parameters, whose

@@ -724,7 +724,7 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
       (smKind L.τ (L.elemData R) p.2).isSome || isTupTy p.2)),
    ("each expression of the query is what a constraint is lowered to",
     Qt.all (fun q' => litOk L W Γt Qt q' ||
-      R.final.any fun q => holdsCheck S M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000 q q')),
+      R.final.any fun q => holdsCheck S R.sorted M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000 q q')),
    ("the functions of the input are lowered to those of Logos", L.φ.all (fun (f, _) =>
       match S.funs f with
       | some (g, ks, k) => funCheck S R.funs
@@ -755,7 +755,7 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
           | some (e, _) => ctxVar e == some y
           | _ => false)
       | none => match W.lookup y with
-        | some T' => witTyEq T' T
+        | some T' => witTyEq T' T || (fieldTyOk L.μ T' T && adtWitOk R L y)
         | none => T matches .BooleanType)),
    ("the variables of the input are those of the query", L.ρ.all (fun (x, _) => match Γ x with
       | some (e, _) => match ctxVar e with
@@ -789,7 +789,7 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
   let failed := (linkParts R r L).filter (!·.2) |>.map (·.1)
   let Qc := if Qt.length == R.final.length then Qt else Qt.filter (!litShape ·)
   let stops := (R.final.zip Qc).filterMap fun (q, q') =>
-    if litOk L W Γt Qt q' || holdsCheck S M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000 q q' then none
+    if litOk L W Γt Qt q' || holdsCheck S R.sorted M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000 q q' then none
     else (blame S Γ 1000 q q').map fun (a, a') =>
       let ctx := match a with
         | .Variable x => match Γ x with
