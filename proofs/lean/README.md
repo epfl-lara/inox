@@ -63,6 +63,14 @@ bit-vectors (`(@fp.SIGN (_ BitVec 1))`, printed without the term they are the
 sign of, so that two of them can't be told apart), stay as they are, and Logos
 refuses to read them.
 
+A constant map of the input, `(FiniteMap [] d K V)` of primitive keys and
+values, is lowered to the call of the function that Logos reads `inox.const`
+with (`Lowers.constMap`), a free function of the query from the sort of `V` to
+the maps of `K` and `V` (`constCheck`, `Link.cs`), whose graph is the constant
+map of its argument (`Inox.Lowered.constG`, `const_graph`), so that the call
+evaluates to the constant map of what `d` is lowered to (`ConstOk`). The facts
+of `arrays-select-const` then say what this graph gives.
+
 With `--rules`, it checks the rules only. With `--terms`, it also checks the
 rules on the terms that Logos reads, and prints which facts it covers (see
 below); `--remaining` also prints the facts that remain.

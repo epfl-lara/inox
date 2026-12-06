@@ -1790,6 +1790,19 @@ def opaqueNames (checked : Checked) : Std.HashSet SmtEval.native_String := Id.ru
     | _ => pure ()
   return out
 
+/-- The names that Logos reads the functions `inox.const` that the checker declares for the
+constant arrays (`Inox/Opaque.lean`) with, as `opaqueNames`. -/
+def constFunNames (checked : Checked) : List String := Id.run do
+  let mut i := 0
+  let mut out : List String := []
+  for c in declarations checked do
+    match c with
+    | .expr (.atom "declare-const" :: .atom n :: _) | .expr (.atom "declare-fun" :: .atom n :: _) =>
+      i := i + 1
+      if n == "inox.const" then out := s!"@u.{i}" :: out
+    | _ => pure ()
+  return out
+
 /-- Whether the term `t` mentions one of the symbols `names`. -/
 def mentionsAny (names : Std.HashSet SmtEval.native_String) (t : Term) : Bool :=
   (addClauseNames {} [t]).toList.any names.contains
