@@ -425,6 +425,9 @@ inductive Encodes (N : Names) (S : Sig) (Te : Ty) :
   | member {Γ : Id → Option Kind} {u : Bool} {k : Kind} {e e' a a' : Expr}
       (he : Encodes N S Te Γ e e' k u) (ha : Encodes N S Te Γ a a' (.set k) u) :
       Encodes N S Te Γ (.ElementOfSet e a) (.ElementOfSet e' a') .bool u
+  | subset {Γ : Id → Option Kind} {u : Bool} {k : Kind} {a a' b b' : Expr}
+      (ha : Encodes N S Te Γ a a' (.set k) u) (hb : Encodes N S Te Γ b b' (.set k) u) :
+      Encodes N S Te Γ (.SubsetOf a b) (.SubsetOf a' b') .bool u
   | setUnion {Γ : Id → Option Kind} {u : Bool} {k : Kind} {a a' b b' : Expr}
       (ha : Encodes N S Te Γ a a' (.set k) u) (hb : Encodes N S Te Γ b b' (.set k) u) :
       Encodes N S Te Γ (.SetUnion a b) (.SetUnion a' b') (.set k) u
@@ -2884,6 +2887,34 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
             .set t zs hk (set_filter_rel hxs hzs), fun f hf => by
               simp only [eval, eval_set, e1 f (by omega), e2 f (by omega), set_elems, hzs,
                 set_with]⟩
+        · cases hv
+        · cases hv
+      · cases hv
+      · cases hv
+    · cases hv
+    · cases hv
+  | subset _ _ iha ihb =>
+    intro env env' hT hΓ fuel hfn v hv
+    simp only [eval] at hv
+    split at hv
+    · next va ha =>
+      split at hv
+      · next vb hb =>
+        obtain ⟨ha, _⟩ := eval_set_ok ha
+        obtain ⟨hb, _⟩ := eval_set_ok hb
+        obtain ⟨_, n1, bd1, hR1, e1⟩ := iha env env' hT hΓ fuel hfn va ha
+        obtain ⟨_, n2, bd2, hR2, e2⟩ := ihb env env' hT hΓ fuel hfn vb hb
+        cases hR1 with
+        | set t xs hk hxs =>
+        cases hR2 with
+        | set t2 ys _ hys =>
+        simp only [set_elems] at hv
+        split at hv
+        · next b hsb =>
+          cases hv
+          rw [subset_same hB hk hys hxs] at hsb
+          exact ⟨_, max n1 n2, fun hu => by bnd hu, .bool b, fun f hf => by
+            simp only [eval, eval_set, e1 f (by omega), e2 f (by omega), set_elems, hsb]⟩
         · cases hv
         · cases hv
       · cases hv
