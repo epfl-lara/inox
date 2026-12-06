@@ -680,6 +680,10 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
     encodesCheck N S Te g Γ a a' (.set k) u && encodesCheck N S Te g Γ e e' k u
   | Γ, .ElementOfSet e a, .ElementOfSet e' a', .bool, u =>
     encodesCheck N S Te g Γ e e' (g Γ e) u && encodesCheck N S Te g Γ a a' (.set (g Γ e)) u
+  | Γ, .SubsetOf a b, .SubsetOf a' b', .bool, u =>
+    match g Γ a with
+    | .set k => encodesCheck N S Te g Γ a a' (.set k) u && encodesCheck N S Te g Γ b b' (.set k) u
+    | _ => false
   | Γ, .SetUnion a b, .SetUnion a' b', .set k, u =>
     encodesCheck N S Te g Γ a a' (.set k) u && encodesCheck N S Te g Γ b b' (.set k) u
   | Γ, .SetIntersection a b, .SetIntersection a' b', .set k, u =>
@@ -940,6 +944,10 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
   · next ihe iha =>
     simp only [Bool.and_eq_true] at h
     exact .member (ihe h.1) (iha h.2)
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .subset (iha h.1) (ihb h.2)
+  · simp at h
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
     exact .setUnion (iha h.1) (ihb h.2)
@@ -1487,6 +1495,7 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
         (.SetAdd (← readExpr c n a) (← readExpr c n e))
     | .expr [.atom "member", e, a] => do
       pure (.ElementOfSet (← readExpr c n e) (← readExpr c n a))
+    | .expr [.atom "subset", a, b] => do pure (.SubsetOf (← readExpr c n a) (← readExpr c n b))
     | .expr [.atom "union", a, b] => do pure (.SetUnion (← readExpr c n a) (← readExpr c n b))
     | .expr [.atom "intersection", a, b] => do
       pure (.SetIntersection (← readExpr c n a) (← readExpr c n b))
@@ -1602,7 +1611,7 @@ partial def kindOf (S : CSig) (Γ : List (Id × Kind)) : Expr → Kind
   | .Variable x => (Γ.lookup x).getD .int
   | .BooleanLiteral _ | .LessThan _ _ | .GreaterThan _ _ | .LessEquals _ _
   | .GreaterEquals _ _ | .Equals _ _ | .Not _ | .And _ | .Or _ | .Implies _ _
-  | .IsConstructor _ _ | .Forall _ _ | .ElementOfSet _ _ => .bool
+  | .IsConstructor _ _ | .Forall _ _ | .ElementOfSet _ _ | .SubsetOf _ _ => .bool
   | .FiniteSet _ t => .set (tyKind t)
   | .FractionLiteral _ _ | .BVLiteral _ _ _ | .BVUnsignedToSigned _ | .BVSignedToUnsigned _ =>
     .prim

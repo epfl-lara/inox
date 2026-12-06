@@ -1518,8 +1518,9 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   variables, literals, sums, differences, comparisons, equalities, connectives,
   conditionals, lets, assumptions, the bag operations above, multiplicities,
   where integers may be the elements of bags when the elements are integers,
-  the operations of sets of elements, integers or booleans and of maps from
-  these to these, which the encoders keep, the merges of maps, which the
+  the operations of sets of elements, integers or booleans, the inclusion of
+  such sets in others, and the operations of maps from these to these, which
+  the encoders keep, the merges of maps, which the
   encoder of merges makes calls of its function, the divisions of reals and of
   bitvectors and the casts of bitvectors between signed and unsigned, which
   they keep too, tuples, the constructors, selectors and testers of the sorts
@@ -2090,8 +2091,12 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   position (`set_insert_pw`, `set_insert_all_pw`, `set_filter_pw`): the
   semantics compares the elements of a kind as it compares what they are
   lowered to (`vh_eq`), which is what these operations need of the relation
-  between them (`EqOn`). The empty set with one more element is lowered to
-  the set of that element (`Lowers.addEmpty`), which is how the script writes
+  between them (`EqOn`). The value of a key in a map, and the map with the
+  value of a key updated, of keys and values of kinds of `EK`, are lowered
+  to the same operations on what their operands are lowered to
+  (`Lowers.mapApply`, `Lowers.mapUpdated`, `map_get_pw`, `map_put_pw`), as
+  the entries of the maps are lowered position by position. The empty set
+  with one more element is lowered to the set of that element (`Lowers.addEmpty`), which is how the script writes
   it. Inox may also write the elements of a set in another order than the
   input does, and once where the input repeats them, which the positions do
   not follow: a set is then related to a set of Logos member by member (the
@@ -2121,7 +2126,10 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   `Lowers.setDiffM`, `set_insert_pm`, `set_insert_all_pm`, `set_filter_pm`),
   so that a set of elements in another order may be an operand of them, and
   a set of the input, whose elements are related position by position, may be
-  one too. The
+  one too. The inclusion of a set in another and the equality of sets are
+  lowered at that kind to the inclusion and the equality of what they are
+  lowered to (`Lowers.subsetM`, `Lowers.eqSetM`, `subset_pm`, `seteq_pm`):
+  the semantics compares sets by their members. The
   equality of two values of a datatype is lowered to the equality of what they
   are lowered to (`Lowers.eqData`), for the datatypes of `Link.eqList`: those
   whose fields are integers, booleans, other primitive values or values of
@@ -2151,10 +2159,13 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   functions of the input of sets and maps of integers, booleans and values of
   datatypes may have
   the kinds of sets and maps, in place of the kind of any value, so that the
-  bodies read their members: `readInput` takes whether they do, the theorems
-  are stated for both readings, and `inox-solution` reports the reading with
-  these kinds where the other trusts something and this one trusts less
-  (`joined`). The query may assume the invariant of a field
+  bodies read their members: `readInput` takes whether they do, and whether
+  their sets are related member by member (`LK.mset`), which a set that is
+  an argument needs where the script writes its elements in another order,
+  the theorems are stated for all the readings, and `inox-solution` reports
+  the reading with these kinds where the other trusts something and this one
+  trusts less, and the reading by members where that still trusts something
+  and this one trusts less (`joined`). The query may assume the invariant of a field
   of a variable of a datatype with one constructor, as Inox assumes it of the
   values of the datatype (`typings`), which holds of the values that Inox gives
   their types (`typing_holds`), with enough fuel, and what a constraint of the

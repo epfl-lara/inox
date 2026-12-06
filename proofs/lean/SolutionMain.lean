@@ -127,6 +127,7 @@ structure Read where
   /-- the input read with the kinds of sets and maps for the parameters and the results of its
   functions, which `no_input_solution` is also tried with -/
   inputSets : Thunk (Except String Inox.Joined.InputRead)
+  inputMsets : Thunk (Except String Inox.Joined.InputRead)
 
 /-- The sorts of the script that the certificate's table of the solver's symbols gives a type of
 tuples: the names that the terms are read back with as tuples (`termSteps`), a hint that nothing
@@ -307,7 +308,8 @@ def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
     | .ok r => r.facts.map (cover.getD (coverT r [] [] false [] [] (lamsOf r) true)).covers
     | .error _ => []
   { logos, accepted, steps, cover, flags, input := Inox.Joined.readInput certificate,
-    inputSets := Thunk.mk fun _ => Inox.Joined.readInput certificate true }
+    inputSets := Thunk.mk fun _ => Inox.Joined.readInput certificate true,
+    inputMsets := Thunk.mk fun _ => Inox.Joined.readInput certificate true true }
 
 /-- The readings of a certificate: without tuples, and, where its table names datatypes of
 tuples, with these read back as tuples. -/
@@ -450,7 +452,8 @@ def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.J
 
 /-- `joinedAt` of the input as it is read, or, where that trusts something, of the input read
 with the kinds of sets and maps for the parameters and the results of its functions, where it
-has such kinds and that trusts less. -/
+has such kinds and that trusts less, or, where that still trusts something, of the input read
+with the kinds of sets related member by member, where it has sets and that trusts less. -/
 def joined (certificate : Logos.Sexp) (d : Read)
     (heuristic : Bool := false) : Bool × Nat × String :=
   let a := joinedAt certificate d d.input heuristic
@@ -461,7 +464,14 @@ def joined (certificate : Logos.Sexp) (d : Read)
   if (a.1 && a.2.1 == 0) || !differs then a
   else
     let b := joinedAt certificate d d.inputSets.get heuristic
-    if b.1 && (!a.1 || b.2.1 < a.2.1) then b else a
+    let best := if b.1 && (!a.1 || b.2.1 < a.2.1) then b else a
+    let msets := match d.inputMsets.get with
+      | .ok R => R.sigs.any fun (_, ks, k) => (k :: ks).any fun | .mset _ => true | _ => false
+      | .error _ => false
+    if (best.1 && best.2.1 == 0) || !msets then best
+    else
+      let c := joinedAt certificate d d.inputMsets.get heuristic
+      if c.1 && (!best.1 || c.2.1 < best.2.1) then c else best
 
 
 /-! ## The census: what the end-to-end check doesn't cover

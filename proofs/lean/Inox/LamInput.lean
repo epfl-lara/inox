@@ -935,7 +935,7 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     {r : TermSteps} (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
     (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true) {R : InputRead}
-    {sk : Bool} (_hR : readInput certificate sk = .ok R) (h : lamNeCheck R r = true) :
+    {sk ms : Bool} (_hR : readInput certificate sk ms = .ok R) (h : lamNeCheck R r = true) :
     ∀ (is : List Interpretation) vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is vs hsol
   unfold lamNeCheck at h
