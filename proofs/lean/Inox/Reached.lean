@@ -1566,6 +1566,93 @@ def exhaustClauses (D : List Data) (ts : List SmtTerm) : List SmtTerm :=
       else none
     | none => none)
 
+/-! ## The refinements of the fields of the variables of the query -/
+
+/-- The selector terms of `t`. -/
+def selTerms : SmtTerm → List SmtTerm
+  | .Apply (.DtSel s d i j) x => .Apply (.DtSel s d i j) x :: selTerms x
+  | .Apply f a => selTerms f ++ selTerms a
+  | .and x y | .or x y | .imp x y | .eq x y | .plus x y | .neg x y | .lt x y | .leq x y
+  | .gt x y | .geq x y => selTerms x ++ selTerms y
+  | .not x => selTerms x
+  | .ite c a b => selTerms c ++ selTerms a ++ selTerms b
+  | _ => []
+
+/-- The datatype of `D` of the sort `s` of `dd`. -/
+def dataOfSort (D : List Data) (s : native_String) (dd : SmtDatatypeDecl) : Option Data :=
+  D.find? fun d => decide (nm d.name = s ∧ d.decl = dd)
+
+/-- The type is a datatype of no parameters. -/
+def isData : Ty → Bool
+  | .ADTType _ [] => true
+  | _ => false
+
+/-- The testers that hold along `t`, a variable of `Γ` of a datatype under selectors of fields
+of datatypes, within `n` selectors. -/
+def pathOf (D : List Data) (Γ : List (Id × Ty)) : Nat → SmtTerm → Option (List SmtTerm)
+  | 0, _ => none
+  | _ + 1, .UConst s T =>
+    if Γ.any (fun (x, _) => decide (nm x = s) && match Γ.lookup x with
+      | some (.ADTType a []) => decide (T = trT D (.ADTType a []))
+      | _ => false) then some [] else none
+  | n + 1, .Apply (.DtSel s dd i j) t => match pathOf D Γ n t, dataOfSort D s dd with
+    | some gs, some d => match d.ctors[i]? with
+      | some (_, fs) => match fs[j]? with
+        | some (_, A) => if isData A then some (gs ++ [.Apply (.DtTester s dd i) t]) else none
+        | none => none
+      | none => none
+    | _, _ => none
+  | _ + 1, _ => none
+
+/-- The kind of the predicate `e` of a refinement of an integer `y`: `some true` for integers,
+`some false` for booleans, of the comparisons, negations and literals of `peval`. -/
+def pIntKind (y : Id) : Expr → Option Bool
+  | .IntegerLiteral _ => some true
+  | .BooleanLiteral _ => some false
+  | .Variable x => if x = y then some true else none
+  | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b =>
+    if pIntKind y a = some true ∧ pIntKind y b = some true then some false else none
+  | .Not a => if pIntKind y a = some false then some false else none
+  | _ => none
+
+/-- The conjunction of `gs`. -/
+def andAll : List SmtTerm → SmtTerm
+  | [] => .Boolean true
+  | g :: gs => .and g (andAll gs)
+
+/-- The refinement of the field `j` of the constructor `i` of `t` as a clause: under the testers of
+the path to `t` and of the constructor, the predicate of the refinement holds of the selector. -/
+def fieldRefClause (D : List Data) (Γ : List (Id × Ty)) (R : List Refinement) :
+    SmtTerm → Option SmtTerm
+  | .Apply (.DtSel s dd i j) t => match pathOf D Γ 32 t, dataOfSort D s dd with
+    | some gs, some d => match d.ctors[i]? with
+      | some (c, fs) => match fs[j]? with
+        | some (f, .IntegerType) => match R.find? (fun r => r.1 == c && r.2.1 == f) with
+          | some (_, _, y, p) =>
+            let φ := SmtTerm.imp (andAll (gs ++ [.Apply (.DtTester s dd i) t]))
+              (trP [(y, .Apply (.DtSel s dd i j) t)] p)
+            if pIntKind y p = some false ∧ __smtx_typeof φ = .Bool then some φ else none
+          | none => none
+        | _ => none
+      | none => none
+    | _, _ => none
+  | _ => none
+
+/-- The refinements of the fields that the selectors of `ts` select, of the terms of `pathOf`. -/
+def fieldRefClauses (D : List Data) (Γ : List (Id × Ty)) (R : List Refinement)
+    (ts : List SmtTerm) : List SmtTerm :=
+  (ts.flatMap selTerms).eraseDups.filterMap (fieldRefClause D Γ R)
+
+/-- The refinements of the fields of the terms of the base clauses and the facts that are
+selectors of the variables of the query (`fieldRefClauses`), where they are of their types, with
+the constructors of the testers that they add (`exhaustClauses`). -/
+def fieldClauses (r : TermSteps) (R : List Refinement) (typed : Bool) : List SmtTerm :=
+  if typed && !R.isEmpty then
+    let F := fieldRefClauses (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      R ((r.base ++ r.facts).map __eo_to_smt)
+    F ++ exhaustClauses (dataOf r) F
+  else []
+
 /-- The clauses of the instances that are clauses of the steps, or that `covered` accepts, with
 the definitions of their local symbols in place: the definition of the result of a typing then
 states it of the term that is typed. -/
@@ -1711,7 +1798,8 @@ def valueClauses (r : TermSteps) : List SmtTerm :=
 
 /-- The fact `t` holds where the calls that evaluation goes through have values: as
 `reachedCovered0` decides, or since it follows from the clauses of the steps, what the steps
-make true (`guardedTrue`), that a term of a datatype is one of its constructors (`exhaustClauses`)
+make true (`guardedTrue`), that a term of a datatype is one of its constructors (`exhaustClauses`),
+the refinements of the fields of the variables of the query of their types (`fieldClauses`)
 and the facts and the instances of the counterexamples (`cxInst`) that `reachedCovered0R`
 accepts, or, for an implication, from them with the definitions that its premise guards in place
 (`guardedSubst`). -/
@@ -1731,7 +1819,8 @@ def reachedCoveredT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     ordClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
     valueClauses r ++
     witClausesV r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) wit ++
-    (substClauses r covered ++ refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra)
+    (substClauses r covered ++ (refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra ++
+      fieldClauses r R typed))
   fun t => covered t || (entailedBy [] C r.baseLits (__eo_to_smt t) ||
     (guardedSubst r.fresh C r.baseLits t ||
       (typedFn r.fresh (pathsOf r).defs r.baseLits
@@ -1890,7 +1979,8 @@ def coverT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
       valueClauses r ++
       witClausesV r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) wit ++
       (substClauses r c0.covers ++
-        refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra)) r.baseLits
+        (refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra ++
+          fieldClauses r R typed))) r.baseLits
       (r.facts.flatMap fun t => boolConsts (__eo_to_smt t)).eraseDups
     K := r.baseLits
     defs := (pathsOf r).defs
@@ -4128,6 +4218,331 @@ theorem instQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP 
   · simp at h
 
 end Sound
+
+/-! ## The refinements of the fields of the variables of the query -/
+
+/-- The datatype of a sort is one of `D`, of that sort. -/
+theorem dataOfSort_spec {D : List Data} {s : native_String} {dd : SmtDatatypeDecl} {d : Data}
+    (h : dataOfSort D s dd = some d) : d ∈ D ∧ nm d.name = s ∧ d.decl = dd := by
+  unfold dataOfSort at h
+  have := List.find?_some h
+  simp only [decide_eq_true_eq] at this
+  exact ⟨List.mem_of_find?_eq_some h, this⟩
+
+/-- A type of `isData` is a datatype of no parameters. -/
+theorem isData_eq {A : Ty} (h : isData A = true) : ∃ s, A = .ADTType s [] := by
+  unfold isData at h
+  split at h
+  · exact ⟨_, rfl⟩
+  · cases h
+
+/-- The value of a selector of a constructor that a tester accepts. -/
+theorem eval_sel_of_tester {D : List Data} (hD : DataOk D) {M : SmtModel} {d : Data} (hd : d ∈ D)
+    {i j : Nat} {c' : Id} {vs : List Value} {d' : Data} {i' : Nat} {fs' : List (Id × Ty)}
+    (hc' : findCtor D c' = some (d', i', fs'))
+    (hvs : List.Forall₂ (HasV D) vs (fs'.map Prod.snd))
+    (ht : __smtx_model_eval_dt_tester (nm d.name) d.decl i (trV D (.ADTV c' [] vs)) =
+      .Boolean true) :
+    d' = d ∧ i' = i ∧ ∀ f T, fs'[j]? = some (f, T) → ∃ v, vs[j]? = some v ∧
+      __smtx_model_eval_dt_sel M (nm d.name) d.decl i j (trV D (.ADTV c' [] vs)) = trV D v := by
+  obtain ⟨hd', hi'⟩ := findCtor_spec hc'
+  simp only [__smtx_model_eval_dt_tester, trV, hc', trVs_eq, head_applyVs,
+    __smtx_apply_head_value, native_veq, SmtValue.Boolean.injEq, decide_eq_true_eq] at ht
+  injection ht with hn hdd hii
+  have hdd' : d' = d := data_eq_of_name hD.nodup hd' hd (nm_inj hn)
+  subst hdd' hii
+  refine ⟨rfl, rfl, fun f T hj => ?_⟩
+  have hlen : vs.length = fs'.length := by simpa using hvs.length_eq
+  obtain ⟨v, hv⟩ : ∃ v, vs[j]? = some v := by
+    have : j < fs'.length := (List.getElem?_eq_some_iff.mp hj).1
+    exact ⟨vs[j], List.getElem?_eq_getElem (by omega)⟩
+  refine ⟨v, hv, ?_⟩
+  simp only [__smtx_model_eval_dt_sel, trV, hc', trVs_eq, head_applyVs, __smtx_apply_head_value,
+    native_veq, native_ite, decide_true, ↓reduceIte]
+  rw [dt_num_sels d'.decl, ctorFields_data hD hd', hi']
+  simp only [Option.map_some, List.length_map, Option.getD_some, ← hlen]
+  have := arg_nth_applyVs (.DtCons (nm d'.name) d'.decl i') (vs.map (trV D)) j (trV D v)
+    (by simp [hv])
+  simpa using this
+
+/-- The fields of a value of a datatype in the program with the refinements `R` are of the types
+of their parameters. -/
+theorem has_type_fields {O : Oracle} (hO : O.Sound) {D : List Data}
+    {R : List Refinement} {eqs : List Equation} {extra : List FunDef} {E : Env} {c : Id}
+    {vs : List Value} {d : Data} {i : Nat} {fs : List (Id × Ty)}
+    (hc : findCtor D c = some (d, i, fs))
+    (h : O.has_type (programWithR D R eqs extra fe) E (.ADTV c [] vs) (.ADTType d.name []) = true) :
+    ∃ E', O.params_have_types (programWithR D R eqs extra fe) E' vs (refineParams R c fs) = true := by
+  have hdm := (findCtor_spec hc).1
+  rw [hO.has_type] at h
+  simp only [programWithR] at h
+  rw [lookup_ctor_ofR R hc, lookup_sort_of hdm] at h
+  simp only [decide_true, Bool.true_and, Bool.and_true, hO.resolve_all] at h
+  exact ⟨_, h⟩
+
+/-- A value of fields of the types of their parameters has the field `j` of the type of the
+parameter `j`, in some environment. -/
+theorem params_field {O : Oracle} (hO : O.Sound) {P : Program} {R : List Refinement}
+    {c : Id} : ∀ {E : Env} {vs : List Value} {fs : List (Id × Ty)} {j : Nat} {v : Value} {f : Id}
+    {A : Ty}, O.params_have_types P E vs (refineParams R c fs) = true → vs[j]? = some v →
+    fs[j]? = some (f, A) → ∃ E', O.has_type P E' v (refineTy R c f A) = true
+  | _, [], _, _, _, _, _, _, hv, _ => by cases hv
+  | _, _ :: _, [], _, _, _, _, _, _, hf => by cases hf
+  | E, w :: vs, g :: fs, 0, v, f, A, h, hv, hf => by
+    simp only [List.getElem?_cons_zero, Option.some.injEq] at hv hf
+    subst hv hf
+    simp only [refineParams, List.map_cons] at h
+    rw [hO.params_have_types] at h
+    exact ⟨E, (Bool.and_eq_true _ _ ▸ h).1⟩
+  | E, w :: vs, g :: fs, j + 1, v, f, A, h, hv, hf => by
+    simp only [List.getElem?_cons_succ] at hv hf
+    simp only [refineParams, List.map_cons] at h
+    rw [hO.params_have_types] at h
+    exact params_field hO (Bool.and_eq_true _ _ ▸ h).2 hv hf
+
+/-- A value of the type of a field with its refinement is of the type of the field. -/
+theorem has_type_unrefine {O : Oracle} (hO : O.Sound) {P : Program} {E : Env}
+    {R : List Refinement} {c f : Id} {A : Ty} {v : Value}
+    (h : O.has_type P E v (refineTy R c f A) = true) : O.has_type P E v A = true := by
+  unfold refineTy at h
+  split at h
+  · rw [hO.has_type] at h
+    exact (Bool.and_eq_true _ _ ▸ h).1
+  · exact h
+
+/-- The value of a selector of a term of a datatype that the tester of its constructor accepts
+is that of the field of its value, of the type of its parameter. -/
+theorem sel_sound {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk D)
+    {R : List Refinement} {eqs : List Equation} {extra : List FunDef} {M : SmtModel}
+    {t : SmtTerm} {v : Value} {a : Id} {E : Env} (hv : __smtx_model_eval M t = trV D v)
+    (hvT : HasV D v (.ADTType a []))
+    (hvt : O.has_type (programWithR D R eqs extra fe) E v (.ADTType a []) = true)
+    {s : native_String} {dd : SmtDatatypeDecl} {d : Data} {i j : Nat} {c f : Id}
+    {fs : List (Id × Ty)} {A : Ty} (hds : dataOfSort D s dd = some d)
+    (hci : d.ctors[i]? = some (c, fs)) (hfj : fs[j]? = some (f, A))
+    (htst : __smtx_model_eval M (.Apply (.DtTester s dd i) t) = .Boolean true) :
+    ∃ vj E', __smtx_model_eval M (.Apply (.DtSel s dd i j) t) = trV D vj ∧ HasV D vj A ∧
+      O.has_type (programWithR D R eqs extra fe) E' vj (refineTy R c f A) = true := by
+  obtain ⟨hd, rfl, rfl⟩ := dataOfSort_spec hds
+  obtain ⟨c', vs, d', i', fs', rfl, hc', hname, hvs⟩ := hasV_data hvT
+  simp only [__smtx_model_eval, hv] at htst
+  obtain ⟨rfl, rfl, hsel⟩ := eval_sel_of_tester (M := M) (j := j) hD hd hc' hvs htst
+  have hcf := (findCtor_spec hc').2
+  rw [hci] at hcf
+  cases hcf
+  obtain ⟨vj, hvj, hselv⟩ := hsel f _ hfj
+  have hvjT : HasV D vj A := forall₂_getElem? hvs hvj (by simp [hfj])
+  subst hname
+  obtain ⟨E', hfs⟩ := has_type_fields hO hc' hvt
+  obtain ⟨E'', hft⟩ := params_field hO hfs hvj hfj
+  refine ⟨vj, E'', ?_, hvjT, hft⟩
+  simp only [__smtx_model_eval, hv]
+  exact hselv
+
+set_option linter.internalConstructors false in
+/-- A term of `pathOf` whose testers hold has the value of a value of a datatype, of its type. -/
+theorem pathOf_sound {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk D)
+    {R : List Refinement} {eqs : List Equation} {extra : List FunDef} {Γ : List (Id × Ty)}
+    {env : Env} {M : SmtModel} (hE : EnvTy D Γ env) (hV : VarsOk D Γ env M)
+    (hTy : ∀ x A, simpleTy A = true → Γ.lookup x = some A → ∃ w,
+      lookup_var (env_vars env) x = .Ok w ∧
+        O.has_type (programWithR D R eqs extra fe) env w A = true) :
+    ∀ (n : Nat) (t : SmtTerm) (gs : List SmtTerm), pathOf D Γ n t = some gs →
+      (∀ g ∈ gs, __smtx_model_eval M g = .Boolean true) →
+      ∃ v a E, __smtx_model_eval M t = trV D v ∧ HasV D v (.ADTType a []) ∧
+        O.has_type (programWithR D R eqs extra fe) E v (.ADTType a []) = true
+  | 0, _, _, h, _ => by simp [pathOf] at h
+  | n + 1, t, gs, h, hg => by
+    cases t with
+    | UConst s T =>
+      simp only [pathOf] at h
+      split at h
+      · next hany =>
+        cases h
+        obtain ⟨⟨x, X⟩, _, hx⟩ := List.any_eq_true.mp hany
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hx
+        obtain ⟨rfl, hx⟩ := hx
+        split at hx
+        · next a hxa =>
+          simp only [decide_eq_true_eq] at hx
+          subst hx
+          obtain ⟨w, hw, hwt⟩ := hTy x _ (by simp [simpleTy]) hxa
+          exact ⟨w, a, env, hV x _ hxa w hw, hE x _ hxa w hw, hwt⟩
+        · cases hx
+      · cases h
+    | Apply f t =>
+      cases f with
+      | DtSel s dd i j =>
+        simp only [pathOf] at h
+        split at h
+        · next gs0 d hp hds =>
+          split at h
+          · next c fs hci =>
+            split at h
+            · next f A hfj =>
+              split at h
+              · next hA =>
+                cases h
+                obtain ⟨b, rfl⟩ := isData_eq hA
+                obtain ⟨v, a, E, hv, hvT, hvt⟩ := pathOf_sound hO hD hE hV hTy n t gs0 hp
+                  (fun g hg' => hg g (List.mem_append_left _ hg'))
+                obtain ⟨vj, E', h1, h2, h3⟩ := sel_sound hO hD hv hvT hvt hds hci hfj
+                  (hg _ (List.mem_append_right _ (List.mem_singleton_self _)))
+                exact ⟨vj, b, E', h1, h2, has_type_unrefine hO h3⟩
+              · cases h
+            · cases h
+          · cases h
+        · cases h
+      | _ => simp [pathOf] at h
+    | _ => simp [pathOf] at h
+
+/-- `peval` gives a value of its kind to the predicates of `pIntKind` of an integer. -/
+theorem peval_of_kind (y : Id) (i : Int) (e : Expr) (k : Bool) (h : pIntKind y e = some k) :
+    ∃ v, peval y (.IntV i) e = some v ∧ (k = true → ∃ m, v = .IntV m) ∧
+      (k = false → ∃ b, v = .BoolV b) := by
+  cases e
+  case IntegerLiteral => simp only [pIntKind, Option.some.injEq] at h; subst h; simp [peval]
+  case BooleanLiteral => simp only [pIntKind, Option.some.injEq] at h; subst h; simp [peval]
+  case Variable x =>
+    simp only [pIntKind] at h
+    split at h
+    · next hx => cases h; simp [peval, hx]
+    · cases h
+  case LessThan a b | GreaterThan a b | LessEquals a b | GreaterEquals a b =>
+    simp only [pIntKind] at h
+    split at h
+    · next hab =>
+      cases h
+      obtain ⟨va, ha, ha', _⟩ := peval_of_kind y i a true hab.1
+      obtain ⟨vb, hb, hb', _⟩ := peval_of_kind y i b true hab.2
+      obtain ⟨m, rfl⟩ := ha' rfl
+      obtain ⟨n, rfl⟩ := hb' rfl
+      simp only [peval, ha, hb]
+      exact ⟨_, rfl, by simp, fun _ => ⟨_, rfl⟩⟩
+    · cases h
+  case Not a =>
+    simp only [pIntKind] at h
+    split at h
+    · next ha0 =>
+      cases h
+      obtain ⟨va, ha, _, ha'⟩ := peval_of_kind y i a false ha0
+      obtain ⟨b, rfl⟩ := ha' rfl
+      simp only [peval, ha]
+      exact ⟨_, rfl, by simp, fun _ => ⟨_, rfl⟩⟩
+    · cases h
+  all_goals simp [pIntKind] at h
+termination_by structural e
+
+/-- `peval` is `pevalE` of the variable of the refinement alone. -/
+theorem peval_eq_pevalE (y : Id) (w : Value) (e : Expr) : peval y w e = pevalE [(y, w)] e := by
+  cases e
+  case Variable x =>
+    by_cases hx : x = y
+    · subst hx; simp [peval, pevalE]
+    · have hb : (x == y) = false := by simpa using hx
+      simp [peval, pevalE, hx, List.lookup, hb]
+  case LessThan a b | GreaterThan a b | LessEquals a b | GreaterEquals a b =>
+    simp only [peval, pevalE, peval_eq_pevalE y w a, peval_eq_pevalE y w b]
+  case Not a => simp only [peval, pevalE, peval_eq_pevalE y w a]
+  all_goals rfl
+termination_by structural e
+
+/-- Where the conjunction of `andAll` is true, so is each conjunct. -/
+theorem andAll_true {M : SmtModel} : ∀ {gs : List SmtTerm},
+    __smtx_model_eval M (andAll gs) = .Boolean true → ∀ g ∈ gs, __smtx_model_eval M g = .Boolean true
+  | [], _, _, hg => by cases hg
+  | g :: gs, h, g', hg' => by
+    simp only [andAll, __smtx_model_eval] at h
+    have hb : __smtx_model_eval M g = .Boolean true ∧ __smtx_model_eval M (andAll gs) = .Boolean true := by
+      revert h
+      cases __smtx_model_eval M g <;> cases __smtx_model_eval M (andAll gs) <;>
+        simp [__smtx_model_eval_and, native_and]
+    rcases List.mem_cons.mp hg' with rfl | hg'
+    · exact hb.1
+    · exact andAll_true hb.2 g' hg'
+
+set_option linter.internalConstructors false in
+/-- A clause of `fieldRefClause` is true where the variables of the query have their values, of
+their types in the program with the refinements: if its testers hold, the selector reads the field
+of the value of its term, whose refinement holds, as `peval` evaluates it. -/
+theorem fieldRefClause_sound {O : Oracle} (hO : O.Sound) (hty : LogosTyping) {D : List Data}
+    (hD : DataOk D) {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
+    {Γ : List (Id × Ty)} {env : Env} {M : SmtModel} (hwf : model_wf M) (hE : EnvTy D Γ env)
+    (hV : VarsOk D Γ env M)
+    (hTy : ∀ x A, simpleTy A = true → Γ.lookup x = some A → ∃ w,
+      lookup_var (env_vars env) x = .Ok w ∧
+        O.has_type (programWithR D R eqs extra fe) env w A = true)
+    {u φ : SmtTerm} (h : fieldRefClause D Γ R u = some φ) :
+    __smtx_model_eval M φ = .Boolean true := by
+  cases u with
+  | Apply f t =>
+    cases f with
+    | DtSel s dd i j =>
+      simp only [fieldRefClause] at h
+      split at h
+      · next gs d hp hds =>
+        split at h
+        · next c fs hci =>
+          split at h
+          · next f hfj =>
+            split at h
+            · next c0 f0 y p hR =>
+              split at h
+              · next hk =>
+                cases h
+                obtain ⟨hk, hT⟩ := hk
+                have key : __smtx_model_eval M (andAll (gs ++ [.Apply (.DtTester s dd i) t])) =
+                    .Boolean true → __smtx_model_eval M (trP [(y, .Apply (.DtSel s dd i j) t)] p) =
+                      .Boolean true := by
+                  intro hA
+                  have hg := andAll_true hA
+                  obtain ⟨v, a, E, hv, hvT, hvt⟩ := pathOf_sound hO hD hE hV hTy 32 t gs hp
+                    (fun g hg' => hg g (List.mem_append_left _ hg'))
+                  obtain ⟨vj, E', h1, h2, h3⟩ := sel_sound hO hD hv hvT hvt hds hci hfj
+                    (hg _ (List.mem_append_right _ (List.mem_singleton_self _)))
+                  obtain ⟨k, rfl⟩ := hasV_int h2
+                  obtain ⟨pv, hpv, _, hpb⟩ := peval_of_kind y k p false hk
+                  obtain ⟨pb, rfl⟩ := hpb rfl
+                  unfold refineTy at h3
+                  rw [hR] at h3
+                  simp only at h3
+                  rw [hO.has_type] at h3
+                  simp only [Bool.and_eq_true, hO.holds, decide_eq_true_eq] at h3
+                  obtain ⟨fuel, hfuel⟩ := h3.2
+                  have hpe : eval O (programWithR D R eqs extra fe) fuel (env_bind E' y (.IntV k)) p = .Ok (.BoolV pb) := by
+                    cases E'
+                    exact peval_sound (by simp [env_bind, env_vars, lookup_var]) p hpv
+                  rw [hpe] at hfuel
+                  cases hfuel
+                  rw [peval_eq_pevalE] at hpv
+                  have := eval_trP (M := M) (D := D) (σ := [(y, .Apply (.DtSel s dd i j) t)])
+                    (fun x w hx => by
+                      by_cases hxy : x = y
+                      · subst hxy
+                        simp only [List.lookup, beq_self_eq_true, Option.some.injEq] at hx ⊢
+                        exact ⟨_, rfl, hx ▸ h1⟩
+                      · have hb : (x == y) = false := by simpa using hxy
+                        simp [List.lookup, hb] at hx) p hpv
+                  simpa [trV] using this
+                obtain ⟨b, hb⟩ := eval_bool hty hwf hT
+                rw [hb]
+                cases b
+                · exfalso
+                  simp only [__smtx_model_eval, __smtx_model_eval_imp] at hb
+                  revert hb key
+                  generalize __smtx_model_eval M (andAll _) = va
+                  generalize __smtx_model_eval M (trP _ p) = vb
+                  intro key hb
+                  cases va <;> cases vb <;>
+                    simp_all [__smtx_model_eval_or, __smtx_model_eval_not, native_or, native_not]
+                · rfl
+              · cases h
+            · cases h
+          · cases h
+        · cases h
+      · cases h
+    | _ => simp [fieldRefClause] at h
+  | _ => simp [fieldRefClause] at h
 
 /-! ## The steps of a certificate -/
 
@@ -6540,6 +6955,29 @@ theorem typedFn_sound (hty : LogosTyping) {fresh : List Step} {M : SmtModel}
         rfl
   · cases h
 
+/-- The clauses of `fieldClauses` hold in the models where the variables of the query have their
+values, of their types in the program with the refinements. -/
+theorem fieldClauses_sound {O : Oracle} (hO : O.Sound) (hty : LogosTyping) {r : TermSteps}
+    (hD : DataOk (dataOf r)) {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
+    {P : Program} (hpw : P = programWithR (dataOf r) R eqs extra fe) {typed : Bool} {env : Env}
+    {M : SmtModel} (hwf : model_wf M)
+    (hE : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env)
+    (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
+    (hTy : typed = true → ∀ x A, simpleTy A = true →
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some A → ∃ w,
+        lookup_var (env_vars env) x = .Ok w ∧ O.has_type P env w A = true)
+    {c : SmtTerm} (hc : c ∈ fieldClauses r R typed) : __smtx_model_eval M c = .Boolean true := by
+  subst hpw
+  unfold fieldClauses at hc
+  split at hc
+  · next ht =>
+    simp only [Bool.and_eq_true] at ht
+    rcases List.mem_append.mp hc with hc | hc
+    · obtain ⟨u, _, hu⟩ := List.mem_filterMap.mp hc
+      exact fieldRefClause_sound hO hty hD hwf hE hV (hTy ht.1) hu
+    · exact eval_exhaustClauses hty hwf hD _ c hc
+  · cases hc
+
 /-- A fact that `reachedCovered` accepts holds in the models that the check is about. -/
 theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) 
@@ -6585,7 +7023,8 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         valueClauses r ++
         witClausesV r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) wit ++
         (substClauses r (reachedCovered0T r R Rr typed Ra Ls Lc) ++
-          refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra),
+          (refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra ++
+            fieldClauses r R typed)),
         __smtx_model_eval M c = SmtValue.Boolean true := by
       intro c hc
       rcases List.mem_append.mp hc with hc | hc
@@ -6599,6 +7038,10 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
           · exact hsat.2 _ (hsub hq')
           · exact holds_reachedCovered0 hO hty hS hP hNA hpw hEnv hbase hDr hSr hE hΓr hqs hRr hTy
               hRa hL hLc hq' hsub M hG hsat
+        rcases List.mem_append.mp hc with hc | hc
+        swap
+        · subst hDr hΓr
+          exact fieldClauses_sound hO hty hS.data hpw hsat.1 hEnv hG.1.2 hTy hc
         · unfold refClauses at hc
           split at hc
           · cases hc
@@ -6738,7 +7181,8 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         (fun e he => ⟨sigOf e, (hE e he).1, bodyOf e, (hE e he).2⟩)
       exact typedFn_sound hty hsat.1
         (fun st hst t ht => hsat.2 _ (hsub (clause_mem_extend hst ht))) hG.2 hM.defs hK
-        (fun c hc => hC c (List.mem_append_right _ (List.mem_append_right _ hc))) h
+        (fun c hc => hC c (List.mem_append_right _ (List.mem_append_right _
+          (List.mem_append_left _ hc)))) h
     · exact plainSubst_sound hty hsub hsat hC hK h
 
 end Steps
