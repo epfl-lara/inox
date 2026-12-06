@@ -258,7 +258,7 @@ theorem ev_ptypes {h h' : Value} (hev : EV h h') {As : List Ty} (hAs : ∀ T ∈
 
 /-- The function value `h` has parameters of the erased types `As` and the values of `f` at the
 arguments of these types. -/
-def Agrees (O : Oracle) (P : Program) (As : List Ty) (f h : Value) : Prop :=
+def AgreesAt (O : Oracle) (P : Program) (As : List Ty) (f h : Value) : Prop :=
   ptypes h = some As ∧
   ∀ vs, O.have_types P noEnv vs As = true → ∀ a, Has O P f vs a ↔ Has O P h vs a
 
@@ -268,7 +268,7 @@ def BaseFun (O : Oracle) (P : Program) (As : List Ty) (f : Value) : Prop :=
 
 theorem agrees_ev (hR : O.Respects) {As : List Ty} (hAs : ∀ T ∈ As, BaseTy T) {f : Value}
     (hf : BaseFun O P As f) {h h' : Value} (hev : EV h h') :
-    Agrees O P As f h ↔ Agrees O P As f h' := by
+    AgreesAt O P As f h ↔ AgreesAt O P As f h' := by
   have hrr : ∀ n vs, RR EV (apply O P n h vs) (apply O P n h' vs) := fun n vs =>
     (eqr_iff _ _).1 (apply_respects hR n hev (values_refl' vs))
   constructor
@@ -307,7 +307,7 @@ theorem agrees_ev (hR : O.Respects) {As : List Ty} (hAs : ∀ T ∈ As, BaseTy T
 
 theorem agrees_alike (hO : O.Sound) {As : List Ty} {f : Value} (hf : BaseFun O P As f)
     {h h' : Value} (hp' : ptypes h' = some As) (hal : Alike O P noEnv As h h') :
-    Agrees O P As f h → Agrees O P As f h' := by
+    AgreesAt O P As f h → AgreesAt O P As f h' := by
   intro ⟨_, ha⟩
   refine ⟨hp', fun vs hvs a => ?_⟩
   rcases hal vs hvs with ⟨h1, h2⟩ | ⟨a1, b1, h1, h2, h3⟩
@@ -320,8 +320,8 @@ theorem agrees_alike (hO : O.Sound) {As : List Ty} {f : Value} (hf : BaseFun O P
 /-- Values of the same class have the values of `f`, where one does. -/
 theorem agrees_same (hO : O.Sound) (hR : O.Respects) {As : List Ty}
     (hAs : ∀ T ∈ As, BaseTy T) {f : Value} (hf : BaseFun O P As f) {h h' : Value}
-    (hs : XSame O P h h') : Agrees O P As f h ↔ Agrees O P As f h' :=
-  gen_iff (p := Agrees O P As f) (fun a b hab => by
+    (hs : XSame O P h h') : AgreesAt O P As f h ↔ AgreesAt O P As f h' :=
+  gen_iff (p := AgreesAt O P As f) (fun a b hab => by
     rcases hab with hev | ⟨Ts, hpa, hpb, h1, h2⟩
     · exact agrees_ev hR hAs hf hev
     · constructor
@@ -371,7 +371,7 @@ theorem alike_of_value_eq (hO : O.Sound) (hE : IsExt P) {As : List Ty}
 /-- The semantics compares a function value with values of `BaseV` equal to one that has its
 values, where it compares them. -/
 theorem value_eq_agrees (hO : O.Sound) (hE : IsExt P) {As : List Ty} (hAs : ∀ T ∈ As, BaseTy T)
-    {f g : Value} (hpf : ptypes f = some As) (hf : BaseFun O P As f) (hag : Agrees O P As f g)
+    {f g : Value} (hpf : ptypes f = some As) (hf : BaseFun O P As f) (hag : AgreesAt O P As f g)
     {c : Bool} (h : O.value_eq P f g = .Ok c) : O.value_eq P f g = .Ok true := by
   cases f <;> try (simp [ptypes] at hpf; done)
   rename_i ps b env
@@ -500,9 +500,9 @@ theorem trV_eq_of_fapply_eq (hO : O.Sound) {As : List Ty} {B : Ty} (hAb : ∀ T 
   letI := oracleTyping O P
   letI := extCodes O P
   obtain ⟨hpf, hbf⟩ :=
-    typed_fun hO hAb hBb (has_type_of_hasV' (P := P) hO (T := .FunctionType As B) trivial hf)
+    typed_fun hO hAb hBb (has_type_of_hasV_arg' (P := P) hO (T := .FunctionType As B) trivial hf)
   obtain ⟨hpg, -⟩ :=
-    typed_fun hO hAb hBb (has_type_of_hasV' (P := P) hO (T := .FunctionType As B) trivial hg)
+    typed_fun hO hAb hBb (has_type_of_hasV_arg' (P := P) hO (T := .FunctionType As B) trivial hg)
   have hal : Alike O P noEnv As f g := by
     intro vs hvs
     by_cases hh : ∃ a, Has O P f vs a
@@ -533,7 +533,7 @@ theorem appSig_ext (hO : O.Sound) (hR : O.Respects) (hE : IsExt P) {s : Sig} {As
   letI := extCodes O P
   have htyped : ∀ {f : Value}, HasV D f (.FunctionType As B) →
       ptypes f = some As ∧ BaseFun O P As f := fun hf =>
-    typed_fun hO hAb hBb (has_type_of_hasV' (P := P) hO (T := .FunctionType As B) trivial hf)
+    typed_fun hO hAb hBb (has_type_of_hasV_arg' (P := P) hO (T := .FunctionType As B) trivial hf)
   refine ⟨happ, rfl, hno, fun n f vs v hvs ha => ?_, fun n f vs v f' vs' hvs hvs' he ha => ?_,
     fun T f g c hT hf hg he => ?_⟩
   · rw [hps] at hvs
@@ -541,11 +541,11 @@ theorem appSig_ext (hO : O.Sound) (hR : O.Respects) (hE : IsExt P) {s : Sig} {As
     cases hvs with
     | cons hf hvs =>
     rw [Inox.FMono.fapply_none hO] at ha
-    have hfT := has_type_of_hasV' (P := P) hO (T := .FunctionType As B) trivial hf
+    have hfT := has_type_of_hasV_arg' (P := P) hO (T := .FunctionType As B) trivial hf
     have hF : FragTy D B := by
       cases f <;> try (simp [HasV] at hf; done)
       exact hf.1.2
-    exact hasV_of_has_type hO hB hF
+    exact hasV_of_has_type_arg hO hB hF
       (apply_has_type hO hfT ((have_types_iff hO noEnv).2 (have_types_of_hasV hO hAs hvs)) ha)
   · rw [hps] at hvs hvs'
     cases hvs with

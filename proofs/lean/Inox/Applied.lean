@@ -43,7 +43,7 @@ variable {O : Oracle} {P : Program} {D : List Data}
 
 /-- The oracle types the values of the types of `ArgTy` that are not function values as the
 bridge does. -/
-theorem has_type_of_hasV [FunTyping] (hO : O.Sound) (env : Env) {v : Value} {T : Ty}
+theorem has_type_of_hasV_arg [FunTyping] (hO : O.Sound) (env : Env) {v : Value} {T : Ty}
     (hT : ArgTy T) (hf : ∀ As B, T ≠ .FunctionType As B) (h : HasV D v T) :
     O.has_type P env v T = true := by
   cases T <;> simp only [ArgTy] at hT
@@ -58,7 +58,7 @@ theorem has_type_of_hasV [FunTyping] (hO : O.Sound) (env : Env) {v : Value} {T :
 
 /-- A value that the oracle types at a type of `ArgTy` is a value of the bridge of that type,
 where the function values are typed by the oracle. -/
-theorem hasV_of_has_type (hO : O.Sound) {v : Value} {T : Ty} (hT : ArgTy T)
+theorem hasV_of_has_type_arg (hO : O.Sound) {v : Value} {T : Ty} (hT : ArgTy T)
     (hF : FragTy D T) (h : O.has_type P noEnv v T = true) :
     letI := oracleTyping O P; HasV D v T := by
   letI := oracleTyping O P
@@ -142,11 +142,11 @@ theorem apply_trV (hR : O.Respects) (D : List Data) {n : Int} {f g : Value} {vs 
 
 /-- The oracle types the values of the types of `ArgTy` as the bridge does, where the bridge
 types the function values as the oracle does. -/
-theorem has_type_of_hasV' (hO : O.Sound) {v : Value} {T : Ty} (hT : ArgTy T)
+theorem has_type_of_hasV_arg' (hO : O.Sound) {v : Value} {T : Ty} (hT : ArgTy T)
     (h : letI := oracleTyping O P; HasV D v T) : O.has_type P noEnv v T = true := by
   letI := oracleTyping O P
   by_cases hf : ∀ As B, T ≠ .FunctionType As B
-  · exact has_type_of_hasV hO noEnv hT hf h
+  · exact has_type_of_hasV_arg hO noEnv hT hf h
   · simp only [not_forall, not_not] at hf
     obtain ⟨As, B, rfl⟩ := hf
     cases v <;> try (simp [HasV] at h; done)
@@ -157,7 +157,7 @@ theorem have_types_of_hasV (hO : O.Sound) : ∀ {vs : List Value} {Ts : List Ty}
     List.Forall₂ (fun v T => O.has_type P noEnv v T = true) vs Ts
   | [], [], _, _ => .nil
   | _ :: _, _ :: _, hT, .cons hv hvs =>
-    .cons (has_type_of_hasV' hO (hT _ List.mem_cons_self) hv)
+    .cons (has_type_of_hasV_arg' hO (hT _ List.mem_cons_self) hv)
       (have_types_of_hasV hO (fun T hm => hT T (List.mem_cons_of_mem _ hm)) hvs)
 
 /-- A dispatcher of the function values from `As` to `B`, types of `ArgTy`, is one of the
@@ -196,11 +196,11 @@ theorem appSig_noGraph (hO : O.Sound) (hR : O.Respects) {s : Sig} {As : List Ty}
     cases hvs with
     | cons hf hvs =>
     rw [Inox.FMono.fapply_none hO] at ha
-    have hfT := has_type_of_hasV' (P := P) hO (T := .FunctionType As B) trivial hf
+    have hfT := has_type_of_hasV_arg' (P := P) hO (T := .FunctionType As B) trivial hf
     have hF : FragTy D B := by
       cases f <;> try (simp [HasV] at hf; done)
       exact hf.1.2
-    exact hasV_of_has_type hO hB hF
+    exact hasV_of_has_type_arg hO hB hF
       (apply_has_type hO hfT ((have_types_iff hO noEnv).2 (have_types_of_hasV hO hAs hvs)) ha)
   · rw [hps] at hvs hvs'
     cases hvs with

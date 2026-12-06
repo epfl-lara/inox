@@ -45,6 +45,8 @@ open Inox.Simplified (Fact Step stepsApply stepsApply_refines Refines primValue 
 open Inox.Input (sectionOf Table Ctx funsOf readExpr)
 open Inox.Encoded (FunIn IsPrim)
 
+variable {fe : FunctionEquality}
+
 /-! ## The input -/
 
 /-- The type of a sort of a variable or of a function of the input that is read. -/
@@ -590,6 +592,10 @@ structure InputRead where
 /-- The type of the variable `x` of the input, of the type `T` in `vars`. -/
 def InputRead.tyOf (R : InputRead) (x : Id) (T : Ty) : Ty := (R.funTys.lookup x).getD T
 
+/-- The equality of functions of the input. -/
+def InputRead.funEq (R : InputRead) : FunctionEquality :=
+  if R.extEq then .ExtensionalEquality else .NoFunctionEquality
+
 /-- The program of the input. -/
 def InputRead.program (R : InputRead) : Program :=
   .Program R.funs R.ctors R.sorts R.interps
@@ -638,7 +644,8 @@ theorem lookup_sort_noEq : ∀ {D : List Data} {s : Id} {x : ADTSort},
 
 /-- The sorts of the program of Logos have no equalities of their own. -/
 theorem sortEq_programWithR (D : List Data) (Rf : List Refinement) (eqs : List Equation)
-    (extra : List FunDef) (c : Id) : sort_equality (programWithR D Rf eqs extra) c = none := by
+    (extra : List FunDef) (c : Id) :
+    sort_equality (programWithR D Rf eqs extra fe) c = none := by
   simp only [sort_equality, programWithR]
   cases lookup_ctor (D.flatMap (ctorsOfDataR Rf)) c with
   | Ok k =>
@@ -6251,10 +6258,11 @@ def Link.refinements (L : Link) (R : InputRead) : List Refinement :=
           | _ => none
       | none => []
 
-/-- The program of Logos, with the functions that no equation defines lowered from the input. -/
+/-- The program of Logos, with the functions that no equation defines lowered from the input,
+and the equality of functions of the input. -/
 def linkProgram (R : InputRead) (r : TermSteps) (L : Link) : Program :=
   programWithR (dataOf r) (L.refinements R) r.equations
-    (freeDefs (freeSigs r) (freeBodies R r L))
+    (freeDefs (freeSigs r) (freeBodies R r L)) R.funEq
 
 /-- The function `f` of the input is lowered to the function `g` of `P`. -/
 def funCheck (S : LSig) (fs P : List FunDef) (f g : Id) (ks : List LK) (k : LK) : Bool :=
@@ -7087,7 +7095,7 @@ def DownIH (O : Oracle) (Pin Pout : Program) (K : Id → Option Id) (M : List (T
     O.has_type Pout E' (lowerV K v) T' = true
 
 theorem lower_fields (hO : O.Sound) {Pin : Program} {n : Nat}
-    (ih : DownIH O Pin (programWithR D Rf eqs extra) K M n) {c' : Id} {tps : List Id}
+    (ih : DownIH O Pin (programWithR D Rf eqs extra fe) K M n) {c' : Id} {tps : List Id}
     {args : List Ty} {tenv : List TypeBinding} :
     ∀ (fs : List Param) (fs' : List (Id × Ty)) (vs : List Value) (E E' : Env),
       env_types E = bind_types tps args tenv → (∀ v ∈ vs, sizeOf v < n) →
@@ -7095,7 +7103,7 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} {n : Nat}
       fieldsMatch M (Inox.Simplified.substParams (tps.zip (O.resolve_all tenv args)) fs) fs' =
         true →
       O.params_have_types Pin E vs fs = true →
-      O.params_have_types (programWithR D Rf eqs extra) E' (lowerVs K vs) (refineParams Rf c' fs')
+      O.params_have_types (programWithR D Rf eqs extra fe) E' (lowerVs K vs) (refineParams Rf c' fs')
         = true
   | [], [], [], _, _, _, _, _, _, _ => by
     simp only [lowerVs, refineParams, List.map_nil]
@@ -7231,7 +7239,7 @@ to a value of that type in the program of Logos with the refinements `Rf` of the
 constructors, which are those of the fields of the input they are lowered from. -/
 theorem lower_typed (hO : O.Sound) (hM : dataMapOk cs ss K D M = true)
     (hRC : RefCtors cs ss K D Rf M) :
-    ∀ n, DownIH O (.Program fns cs ss is eqm ft) (programWithR D Rf eqs extra) K M n
+    ∀ n, DownIH O (.Program fns cs ss is eqm ft) (programWithR D Rf eqs extra fe) K M n
   | 0, _, h, _, _, _, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
   | _ + 1, _, _, 0, _, _, _, _, hm, _, _ => absurd hm (Nat.not_lt_zero _)
   | n + 1, v, hsz, m + 1, T, T', E, E', hm, h, hT => by
@@ -10885,7 +10893,7 @@ theorem lower_tup_typed (hO : O.Sound) (hM : dataMapOk cs ss K D M = true)
     ∀ {T : Ty} {v : Value} {T' : Ty}, OfTy cs ss T v →
       O.has_type (.Program fns cs ss is eqm ft) (.Env [] []) v T = true →
       tupTyOk D M T T' = true →
-      O.has_type (programWithR D Rf eqs extra) (.Env [] []) (lowerV K v) T' = true
+      O.has_type (programWithR D Rf eqs extra fe) (.Env [] []) (lowerV K v) T' = true
   | _, _, _, @OfTy.tuple _ _ Ts vs hvs, h, hT => by
     obtain ⟨Ts0, Ts', he, rfl, hts, -⟩ := tupTyOk_tup hT
     cases he
@@ -10904,7 +10912,7 @@ theorem lower_tups_typed (hO : O.Sound) (hM : dataMapOk cs ss K D M = true)
     ∀ {fs : List Param} {vs : List Value} {Ts' : List Ty}, OfTys cs ss fs vs →
       O.have_types (.Program fns cs ss is eqm ft) (.Env [] []) vs (fs.map paramTy) = true →
       tupTysOk D M (fs.map paramTy) Ts' = true →
-      O.have_types (programWithR D Rf eqs extra) (.Env [] []) (lowerVs K vs) Ts' = true
+      O.have_types (programWithR D Rf eqs extra fe) (.Env [] []) (lowerVs K vs) Ts' = true
   | _, _, [], .nil, _, _ => by rw [hO.have_types]; simp [lowerVs]
   | _, _, _ :: _, .nil, _, h => by simp [tupTysOk] at h
   | _, _, [], .cons _ _, _, h => by simp [tupTysOk] at h
@@ -10947,7 +10955,7 @@ refinements. -/
 theorem wrap_has_type {O : Oracle} (hO : O.Sound) {D : List Data} {Rf : List Refinement}
     {eqs : List Equation} {extra : List FunDef} {c s : Id} (hw : wrapOk D c s = true)
     (hR : Rf.all (·.1 != c) = true) (i : Int) (E : Env) :
-    O.has_type (programWithR D Rf eqs extra) E (.ADTV c [] [.IntV i]) (.ADTType s []) = true := by
+    O.has_type (programWithR D Rf eqs extra fe) E (.ADTV c [] [.IntV i]) (.ADTType s []) = true := by
   unfold wrapOk at hw
   split at hw
   · next d k f hf =>
@@ -11016,11 +11024,11 @@ theorem ek_has_type {O : Oracle} (hO : O.Sound) {D : List Data} {Rf : List Refin
     (hR : ∀ a c, (a, c) ∈ τ → Rf.all (·.1 != c) = true)
     (hDt : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x →
       O.has_type P (.Env [] []) x (.ADTType s []) = true →
-      O.has_type (programWithR D Rf eqs extra) (.Env [] []) (lowerV K x)
+      O.has_type (programWithR D Rf eqs extra fe) (.Env [] []) (lowerV K x)
         (.ADTType (lowData M s) []) = true)
     (hok : ekTyOk D τ τs M A = true) (he : ekOf τ ds A = some e) {x : Value} (hx : OfTy cs ss A x)
     (ht : O.has_type P (.Env [] []) x A = true) :
-    O.has_type (programWithR D Rf eqs extra) (.Env [] []) (lowE K e x) (lowTy τs M A) = true := by
+    O.has_type (programWithR D Rf eqs extra fe) (.Env [] []) (lowE K e x) (lowTy τs M A) = true := by
   cases A with
   | IntegerType => cases he; cases hx; rw [hO.has_type]; rfl
   | BooleanType => cases he; cases hx; rw [hO.has_type]; rfl
@@ -11112,13 +11120,13 @@ theorem sm_has_type {O : Oracle} (hO : O.Sound) {D : List Data} {Rf : List Refin
     (hR : ∀ a c, (a, c) ∈ τ → Rf.all (·.1 != c) = true) (hD : DataHas Tk Cd K C cs ss ds)
     (hDt : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x →
       O.has_type P (.Env [] []) x (.ADTType s []) = true →
-      O.has_type (programWithR D Rf eqs extra) (.Env [] []) (lowerV K x)
+      O.has_type (programWithR D Rf eqs extra fe) (.Env [] []) (lowerV K x)
         (.ADTType (lowData M s) []) = true)
-    (hQ : ∀ {e : EK}, e.ok E = true → EqOn O P (programWithR D Rf eqs extra) (VH Tk Cd K C e))
+    (hQ : ∀ {e : EK}, e.ok E = true → EqOn O P (programWithR D Rf eqs extra fe) (VH Tk Cd K C e))
     (hdE : ∀ s, ds s = true → E s = true)
     (hT : smTyOk D τ τs ds M T' T = true) {v : Value} (hv : OfTy cs ss T' v)
     (ht : O.has_type P (.Env [] []) v T' = true) :
-    O.has_type (programWithR D Rf eqs extra) (.Env [] []) (lowerQ K τ τs ds M T' v) T = true := by
+    O.has_type (programWithR D Rf eqs extra fe) (.Env [] []) (lowerQ K τ τs ds M T' v) T = true := by
   simp only [smTyOk, Bool.and_eq_true] at hT
   obtain ⟨⟨hk, hty⟩, hel⟩ := hT
   cases Inox.Lowered.tyEq_eq _ _ _ hty
@@ -12333,7 +12341,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
             rw [lowerQ_none (by cases T' <;> first | rfl | simp [fieldTyOk] at hT), lowerIn_none hw]
             rcases hv with ⟨-, ht, -⟩ | hf
             · show O.has_type (programWithR (dataOf r) (L0.refinements R) r.equations
-                (freeDefs (freeSigs r) (freeBodies R r L0))) _ _ _ = true
+                (freeDefs (freeSigs r) (freeBodies R r L0)) R.funEq) _ _ _ = true
               rw [hLrefs]
               exact lower_typed (fns := R.funs) (is := R.interps) (eqm := _) hO hdm hRC
                 (sizeOf v + 1) v (by omega) (sizeOf (env_types (Env.Env [] [])) + sizeOf T' + 1)
@@ -12356,7 +12364,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
                 simp only [lowerIn, wrapTy, hw]
                 rw [hT2]
                 show O.has_type (programWithR (dataOf r) (L0.refinements R) r.equations
-                  (freeDefs (freeSigs r) (freeBodies R r L0))) _ _ _ = true
+                  (freeDefs (freeSigs r) (freeBodies R r L0)) R.funEq) _ _ _ = true
                 rw [hLrefs]
                 exact wrap_has_type hO hT (List.all_eq_true.mpr (hwr (a, c)
                   (Inox.Lowered.mem_of_lookup hw))) i _
@@ -12367,9 +12375,9 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
             simp only [hnf, Bool.false_eq_true, ↓reduceIte]
             rcases hv with ⟨ho, ht, -⟩ | hf
             · show O.has_type (programWithR (dataOf r) (L0.refinements R) r.equations
-                (freeDefs (freeSigs r) (freeBodies R r L0))) _ _ _ = true
+                (freeDefs (freeSigs r) (freeBodies R r L0)) R.funEq) _ _ _ = true
               have hP : linkProgram R r L0 = programWithR (dataOf r) (L.refinements R) r.equations
-                  (freeDefs (freeSigs r) (freeBodies R r L0)) := by
+                  (freeDefs (freeSigs r) (freeBodies R r L0)) R.funEq := by
                 unfold linkProgram; rw [hLrefs]
               rw [hLrefs]
               refine sm_has_type hO (fun a c hm => List.all_eq_true.mpr (hwr (a, c) hm)) hDH
@@ -12388,7 +12396,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
             rw [lowerQ_none (smKind_tup hT), lowerIn_none (wrapTy_tup hT)]
             rcases hv with ⟨ho, ht, -⟩ | hf
             · show O.has_type (programWithR (dataOf r) (L0.refinements R) r.equations
-                (freeDefs (freeSigs r) (freeBodies R r L0))) _ _ _ = true
+                (freeDefs (freeSigs r) (freeBodies R r L0)) R.funEq) _ _ _ = true
               rw [hLrefs]
               exact lower_tup_typed hO hdm hRC ho ht hT
             · obtain ⟨_, _, rfl, -⟩ := tupTyOk_tup hT
@@ -12837,7 +12845,7 @@ theorem fb_interps (r : TermSteps) (L : Link) :
     freeBodies { R with interps := is } r L = freeBodies R r L := rfl
 theorem lp_interps (r : TermSteps) (L : Link) :
     linkProgram { R with interps := is } r L = linkProgram R r L := by
-  unfold linkProgram; rw [refs_interps, fb_interps]
+  unfold linkProgram; rw [refs_interps, fb_interps]; rfl
 theorem final_interps : InputRead.final { R with interps := is } = R.final := rfl
 theorem typings_interps : typings { R with interps := is } = typings R := rfl
 theorem exs_interps : Link.exs { R with interps := is } = Link.exs R := rfl
