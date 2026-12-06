@@ -1,0 +1,39 @@
+(define-type PosInt () (! Int :var y :restrict (> y 0)))
+(declare-datatype Box ((box (bv PosInt))))
+(declare-datatype List ((Nil) (Cons (head PosInt) (tail List))))
+
+; field of a free variable
+(push 1)
+(declare-const b Box)
+(assert (<= (bv b) 0))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; field of a free variable under its tester
+(push 1)
+(declare-const l List)
+(assert ((_ is Cons) l))
+(assert (<= (head l) 0))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; field of a field of a free variable
+(push 1)
+(declare-const l List)
+(assert ((_ is Cons) l))
+(assert ((_ is Cons) (tail l)))
+(assert (<= (head (tail l)) 0))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; within the refinement
+(push 1)
+(declare-const l List)
+(assert ((_ is Cons) l))
+(assert (<= (head l) 1))
+(set-info :status sat)
+(check-sat)
+(pop 1)
