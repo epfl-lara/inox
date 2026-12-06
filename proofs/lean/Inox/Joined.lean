@@ -11572,6 +11572,139 @@ def SkolemsFree (G : Graph) (O : Oracle) (P : Program) (R : InputRead) (r : Term
     ∀ t ∈ r.base, __smtx_model_eval (Inox.Fresh.setConst (nm y) .Int M (.Numeral i))
       (__eo_to_smt t) = .Boolean true
 
+/-- The sets of refined integers of the input: a variable `x` of a set of integers whose members
+the input constrains, `(forall ((y Int)) (=> (member y x) e))` (`refinedVars` in `readInput`), with
+`y` and the predicate `e` of `y` that `pevalE` evaluates (`pShape`, of no other variable). -/
+def setPredsOf (R : InputRead) : List (Id × Id × Expr) :=
+  R.query.filterMap fun q => match q with
+    | .Forall [.Param y .IntegerType] (.Implies (.ElementOfSet (.Variable y') (.Variable x)) e) =>
+      if decide (y' = y) && decide (x ≠ y) && pShape e && (pVars e).all (· == y) &&
+          (R.vars.lookup x matches some (.SetType .IntegerType)) then some (x, y, e)
+      else none
+    | _ => none
+
+/-- The variables `q` of the query `Γt` of sets of integers that the link matches with the sets of
+refined integers of the input (`setPredsOf`), with the variable and the predicate of their
+members. -/
+def setQs (R : InputRead) (Γt : List (Id × Ty)) (L : Link) : List (Id × Id × Expr) :=
+  (setPredsOf R).flatMap fun (x, y, e) => L.ρ.filterMap fun (x', q) =>
+    if decide (x' = x) && decide (L.pre q = some x) &&
+        (Γt.lookup q matches some (.SetType .IntegerType)) then some (q, y, e)
+    else none
+
+/-- The values `bs` of the variables of the query of `qs` are sets of integers whose members
+satisfy their predicates. -/
+def SetBsOk (bs : List Binding) (qs : List (Id × Id × Expr)) : Prop :=
+  ∀ q y e, (q, y, e) ∈ qs → ∃ ws, lookup_var bs q = .Ok (.SetV .IntegerType ws) ∧
+    ∀ w ∈ ws, (∃ i, w = .IntV i) ∧ pevalE [(y, w)] e = some (.BoolV true)
+
+theorem setPredsOf_spec {R : InputRead} {x y : Id} {e : Expr} (h : (x, y, e) ∈ setPredsOf R) :
+    Expr.Forall [.Param y .IntegerType] (.Implies (.ElementOfSet (.Variable y) (.Variable x)) e)
+      ∈ R.query ∧ x ≠ y ∧ pShape e = true ∧ (∀ z ∈ pVars e, z = y) ∧
+      R.vars.lookup x = some (.SetType .IntegerType) := by
+  simp only [setPredsOf, List.mem_filterMap] at h
+  obtain ⟨qq, hq, hs⟩ := h
+  split at hs
+  · split at hs
+    · next hl =>
+      simp only [Bool.and_true, Option.ite_none_right_eq_some, Option.some.injEq, Prod.mk.injEq,
+        Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, beq_iff_eq] at hs
+      obtain ⟨⟨⟨⟨rfl, hxy⟩, hsh⟩, hv⟩, rfl, rfl, rfl⟩ := hs
+      exact ⟨hq, hxy, hsh, hv, hl⟩
+    · simp at hs
+  · cases hs
+
+theorem setQs_spec {R : InputRead} {Γt : List (Id × Ty)} {L : Link} {q y : Id} {e : Expr}
+    (h : (q, y, e) ∈ setQs R Γt L) : ∃ x, (x, y, e) ∈ setPredsOf R ∧ L.pre q = some x ∧
+      Γt.lookup q = some (.SetType .IntegerType) := by
+  simp only [setQs, List.mem_flatMap, List.mem_filterMap] at h
+  obtain ⟨⟨x, y0, e0⟩, hp, ⟨x', q'⟩, -, hif⟩ := h
+  split at hif
+  · next hl =>
+    simp only [Bool.and_true, Option.ite_none_right_eq_some, Option.some.injEq, Prod.mk.injEq,
+      Bool.and_eq_true, decide_eq_true_eq] at hif
+    obtain ⟨⟨-, hpre⟩, rfl, rfl, rfl⟩ := hif
+    exact ⟨x, hp, hpre, hl⟩
+  · simp at hif
+
+open Classical in
+/-- Where the members of the set `x` are constrained, `(forall ((y Int)) (=> (member y x) e))`,
+each integer member satisfies the predicate `e` of `y`. -/
+theorem setForall_members {O : Oracle} (hO : O.Sound) {P : Program} {n : Int}
+    {bs : List Binding} {x y : Id} {e : Expr} (hxy : x ≠ y) (hshape : pShape e = true)
+    (hvars : ∀ z ∈ pVars e, z = y) {A : Ty} {xs : List Value}
+    (hx : lookup_var bs x = .Ok (.SetV A xs)) (hints : ∀ w ∈ xs, ∃ a, w = .IntV a)
+    (h : eval O P n (.Env [] bs) (.Forall [.Param y .IntegerType]
+      (.Implies (.ElementOfSet (.Variable y) (.Variable x)) e)) = .Ok (.BoolV true)) :
+    ∀ i, .IntV i ∈ xs → pevalE [(y, .IntV i)] e = some (.BoolV true) := by
+  intro i hw
+  rw [eval, hO.forall_result] at h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · next h3 =>
+    have hi := of_decide_eq_true h3 [.IntV i]
+    have hty : O.params_have_types P (.Env [] bs) [.IntV i] [.Param y .IntegerType] = true := by
+      rw [(Inox.Bridge.pht_one hO P _ y .IntegerType [.IntV i])]
+      refine ⟨.IntV i, rfl, ?_⟩
+      rw [hO.has_type]
+    simp only [hty, Bool.not_true, Bool.false_or, decide_eq_true_eq] at hi
+    simp only [instance_, param_ids, bind_all, append_env] at hi
+    have hxl : lookup_var (Binding.Binding y (Value.IntV i) :: bs) x = .Ok (.SetV A xs) := by
+      simp only [lookup_var, hxy, dite_false]; exact hx
+    have hy : eval O P n (.Env [] (Binding.Binding y (Value.IntV i) :: bs)) (.Variable y) =
+        .Ok (.IntV i) := by
+      rw [eval]; simp [env_vars, lookup_var]
+    have hxs : eval_set O P n (.Env [] (Binding.Binding y (Value.IntV i) :: bs)) (.Variable x) =
+        .Ok (.SetV A xs) := by
+      rw [eval_set, eval]; simp only [env_vars, hxl]
+    have hm : eval_bool O P n (.Env [] (Binding.Binding y (Value.IntV i) :: bs))
+        (.ElementOfSet (.Variable y) (.Variable x)) = O.set_contains P xs (.IntV i) := by
+      rw [eval_bool, eval]; simp only [hy, hxs, set_elems]
+      cases O.set_contains P xs (.IntV i) <;> rfl
+    rw [eval] at hi
+    rw [hm] at hi
+    cases hc : O.set_contains P xs (.IntV i) with
+    | Stuck => rw [hc] at hi; cases hi
+    | OutOfFuel => rw [hc] at hi; cases hi
+    | Ok b =>
+      rw [hc] at hi
+      have hb' := set_contains_ok (D := []) hO P (.IntV i) xs b (fun w hw c hc => by
+        obtain ⟨a, rfl⟩ := hints w hw
+        have h1 : O.value_eq P (.IntV a) (.IntV i) = .Ok (decide (a = i)) := by
+          rw [hO.value_eq]; simp
+        rw [h1] at hc
+        cases hc
+        simp [trV]) hc
+      have hin : trV [] (.IntV i) ∈ xs.map (trV []) := List.mem_map.mpr ⟨_, hw, rfl⟩
+      simp only [hin, decide_true] at hb'
+      subst hb'
+      simp only [dite_true] at hi
+      split at hi
+      · next c hc =>
+        cases hi
+        have he : eval O P n (.Env [] (Binding.Binding y (Value.IntV i) :: bs)) e =
+            .Ok (.BoolV true) := by
+          simp only [eval_bool] at hc
+          split at hc
+          · next v hv =>
+            split at hc
+            · cases hc; exact hv
+            · cases hc
+          · cases hc
+          · cases hc
+        refine (eval_pevalV e hshape (fun z hz w hw' => ?_) _ he).1
+        have := hvars z hz
+        subst this
+        simp only [env_vars, lookup_var, dite_true, Result.Ok.injEq] at hw'
+        subst hw'
+        exact ⟨by simp, i, rfl⟩
+      · cases hi
+      · cases hi
+  · cases h
+
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend in
 /-- The facts that the check doesn't cover hold in the models that agree with the evaluation of
 the values that a solution of the input is lowered to, in the graph of the function values of the
@@ -11581,6 +11714,7 @@ values of `cxVars` (`SkolemsFree`). -/
 def InputTrusted (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) : Prop :=
   ∀ L, linkCheckAt R r L = true → ∀ bs,
     SkolemsFree (appGraph O R L (codes O R.program)) O (linkProgram R r L0) R r L0 bs →
+    SetBsOk bs (setQs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L0) →
     FactsHoldExcept (fun M => Agrees (appGraph O R L (codes O R.program)) O
       (linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M ∧
       ∀ st ∈ r.fresh, st.Only M)
@@ -11592,7 +11726,7 @@ theorem inputTrusted_of_trusted {O : Oracle} {R : InputRead} {r : TermSteps} {L0
       (linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
       (reachedCoveredT r (L0.refinements R) (resultRefsOf R r L0) true (appRefsOf R r L0))) :
     InputTrusted O R r L0 :=
-  fun L hL bs _ => h L hL bs
+  fun L hL bs _ _ => h L hL bs
 
 set_option maxHeartbeats 800000 in
 /-- `no_input_solution_at`, where the facts that the check doesn't cover are trusted
@@ -11615,20 +11749,21 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   have hvs := hvsI.imp fun {_ _} h => h.imp_left (And.imp_right And.right)
   -- the link that the check holds of: `L0`, or it with refinements of
   -- results of calls assumed, which differ in nothing else
-  obtain ⟨L, hlink, hLrefs, hLc, hLμ, hLτ, hLrr, hLur, hLar, hLp0, hFb0, hLcx⟩ : ∃ L,
+  obtain ⟨L, hlink, hLrefs, hLc, hLμ, hLτ, hLrr, hLur, hLar, hLp0, hFb0, hLcx, hLρ⟩ : ∃ L,
       linkCheckAt R r L = true ∧
       L0.refinements R = L.refinements R ∧
       (L0.sig R).ctors = (L.sig R).ctors ∧ L0.μ = L.μ ∧
       L0.τ = L.τ ∧ L0.resultRefs R r = L.resultRefs R r ∧
       (L.ur = [] ∨ L.ur = L.refsOf R) ∧ L0.appRefs R r = L.appRefs R r ∧
       linkProgram R r L0 = linkProgram R r L ∧ freeBodies R r L0 = freeBodies R r L ∧
-      cxVars R L0 (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) = cxVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) := by
+      cxVars R L0 (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) = cxVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) ∧
+      L0.ρ = L.ρ := by
     unfold linkCheck at hlink
     rcases Bool.or_eq_true_iff.mp hlink with h | h
-    · exact ⟨_, h, rfl, rfl, rfl, rfl, rfl, .inl rfl, rfl, rfl, rfl, rfl⟩
+    · exact ⟨_, h, rfl, rfl, rfl, rfl, rfl, .inl rfl, rfl, rfl, rfl, rfl, rfl⟩
     · exact ⟨_, (Bool.and_eq_true_iff.mp h).2, (withRefs_refinements _).symm,
         (withRefs_ctors _).symm, rfl, rfl, (withRefs_resultRefs _).symm, .inr (withRefs_ur _),
-        (withRefs_appRefs _).symm, rfl, rfl, rfl⟩
+        (withRefs_appRefs _).symm, rfl, rfl, rfl, rfl⟩
   have hlinkL := hlink
   unfold linkCheckAt at hlink
   rw [← hLp0, ← hFb0] at hlink
@@ -12776,6 +12911,33 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         (by simp) hqq hqN
       exact ⟨_, hB' _ (Int.le_refl _)⟩
   obtain ⟨bs0, hbs0, hl0, hvs0, hvsT0, hRa0, hsol0, hFree, hRr⟩ := key fun _ => 0
+  -- the sets of refined integers of the input are sets whose members satisfy their predicates
+  have hSetOk : SetBsOk bs0 (setQs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L0) := by
+    intro q y e hm
+    obtain ⟨x, hp, hpre, hΓ⟩ := setQs_spec hm
+    obtain ⟨hqm, hxy, hsh, hpv, hxT⟩ := setPredsOf_spec hp
+    have hpre' : L.pre q = some x := by
+      simp only [Link.pre] at hpre ⊢; rw [← hLρ]; exact hpre
+    have hqv : q ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst :=
+      List.mem_map.mpr ⟨(q, _), Inox.Lowered.mem_of_lookup hΓ, rfl⟩
+    rw [hl0 q hqv]
+    obtain ⟨v, hv1, hv2⟩ := bind_lookup_typed R.vars vs bs hbs hvs x _ hxT
+    rcases hv2 with ⟨hof, -⟩ | hfp
+    · cases hof with
+      | @set _ A' xs hall =>
+        have hints : ∀ w ∈ xs, ∃ a, w = .IntV a := fun w hw => by
+          cases hall w hw with
+          | int a => exact ⟨a, rfl⟩
+        refine ⟨xs, ?_, fun w hw => ?_⟩
+        · have hid : ∀ w ∈ xs, lowE (L.sig R).ctors EK.prim w = w := fun w hw => by
+            obtain ⟨a, rfl⟩ := hints w hw; rfl
+          simp only [gS, hpre', hxT, hv1, isFunTy, Bool.false_eq_true, ite_false, lowerQ, smKind,
+            ekOf, Option.map_some, lowTy, List.map_congr_left hid, List.map_id_fun, id_eq,
+            List.map_id']
+        · obtain ⟨a, rfl⟩ := hints w hw
+          obtain ⟨n, hn⟩ := hsol _ hqm
+          exact ⟨⟨a, rfl⟩, setForall_members hO hxy hsh hpv hv1 hints hn a hw⟩
+    · exact (hfp : False).elim
   refine no_solution_of_reachedTrAt (Rf := L0.refinements R) (Rr := resultRefsOf R r L0)
     (typed := true) (Ra := appRefsOf R r L0) (Ls := []) sound hO hty hAccept hr hcheck htrust hsrc
     hapart hGe hFree hRr (fun _ => sigsR_app (by rw [Inox.termSteps_fns hr])) _ (fun _ => hvsT0) (fun bs hb => by rw [hbs0] at hb; cases hb; exact hRa0)
@@ -12783,7 +12945,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (fun bs hb => ?_) ⟨hvs0, bs0, hbs0, hsol0⟩
   rw [hbs0] at hb
   cases hb
-  refine htrustF L hlinkL bs0 fun y hy M hwf hA i t ht => ?_
+  refine htrustF L hlinkL bs0 (fun y hy M hwf hA i t ht => ?_) hSetOk
   -- the base clauses hold at any value of a skolem, as the link holds at it
   have hAWnone : ∀ y, (L.wkeys R).lookup y = none → AW.lookup y = none := by
     intro y hy
@@ -12900,7 +13062,7 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     ∀ vs, ¬ InputSolution O R vs := by
   simp only [reachedCheckU, Bool.and_eq_true] at hreached
   exact no_input_solution_atTr sound hO hty hAccept hr hcheck htrust hsrc hreached.1
-    (fun _ _ _ _ => factsHoldExcept_of_all hreached.2) hlink htyped hft hit
+    (fun _ _ _ _ _ => factsHoldExcept_of_all hreached.2) hlink htyped hft hit
 
 /-- The input has no solution: where the theorem of `no_solution_of_reachedR` holds of a
 certificate, with the refinements of the fields of the input, and its input is lowered to the
