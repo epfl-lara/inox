@@ -9,6 +9,11 @@
 #   Stainless: skip termination/valid/Bar*.scala     or globs under Stainless's
 #                                                    frontends/benchmarks,
 #                                                    separated by spaces
+#   Stainless: skip semantics                        skip the tests and proofs
+#                                                    of Stainless's semantics,
+#                                                    for a change to Inox's
+#                                                    semantics that Stainless's
+#                                                    extension must follow
 #
 # The line must start the line in the commit message, so indented examples
 # (like the ones above, in a commit message) don't count.
@@ -31,7 +36,8 @@
 #                   skip them (for the job summary and the pull request comment)
 #
 # Writes `stainless` (the Stainless commit it looked at, for the tests to use),
-# `all=true|false` and `benchmarks` (one glob per line) to $GITHUB_OUTPUT, or
+# `all=true|false`, `semantics=true|false` and `benchmarks` (one glob per line)
+# to $GITHUB_OUTPUT, or
 # prints them.
 set -euo pipefail
 
@@ -63,6 +69,8 @@ echo "::notice::$STAINLESS_REPO@$STAINLESS_REF ($stainless) pins Inox commit $pi
 
 all=false
 all_commits=()      # the commits that skip all tests
+semantics=false
+semantics_commits=() # the commits that skip the tests of Stainless's semantics
 benchmarks=()       # the globs of the benchmarks to skip
 glob_commits=()     # the commit of each glob
 read -ra revs <<< "$INOX_REVS"
@@ -72,6 +80,10 @@ while read -r commit; do
       all=true
       all_commits+=("$commit")
       echo "::warning::Skipping all Stainless tests, as commit $commit says, until Stainless bumps Inox past it."
+    elif [ "$filter" = semantics ]; then
+      semantics=true
+      semantics_commits+=("$commit")
+      echo "::warning::Skipping the tests of Stainless's semantics, as commit $commit says, until Stainless bumps Inox past it."
     else
       read -ra globs <<< "$filter"
       for glob in "${globs[@]}"; do
@@ -91,6 +103,7 @@ done < <(git log --format=%H "${revs[@]}" "^$pinned")
 {
   echo "stainless=$stainless"
   echo "all=$all"
+  echo "semantics=$semantics"
   echo "benchmarks<<EOF_BENCHMARKS"
   if [ "${#benchmarks[@]}" -gt 0 ]; then
     printf '%s\n' "${benchmarks[@]}"
@@ -98,7 +111,7 @@ done < <(git log --format=%H "${revs[@]}" "^$pinned")
   echo "EOF_BENCHMARKS"
 } >> "$out"
 
-if [ -z "$SKIP_REPORT" ] || { [ "$all" = false ] && [ "${#benchmarks[@]}" -eq 0 ]; }; then
+if [ -z "$SKIP_REPORT" ] || { [ "$all" = false ] && [ "$semantics" = false ] && [ "${#benchmarks[@]}" -eq 0 ]; }; then
   exit 0
 fi
 
@@ -130,7 +143,21 @@ until_msg="> The skip lines apply until Stainless bumps Inox past their commits:
     done
     echo ">"
     echo "$until_msg"
+  elif [ "${#benchmarks[@]}" -eq 0 ]; then
+    echo "> **The Stainless downstream CI skips the tests of Stainless's semantics**, because of a \`Stainless: skip semantics\` line in:"
+    for commit in "${semantics_commits[@]}"; do
+      echo "> - $(commit_ref "$commit")"
+    done
+    echo ">"
+    echo "$until_msg"
   else
+    if [ "$semantics" = true ]; then
+      echo "> **The Stainless downstream CI skips the tests of Stainless's semantics**, because of a \`Stainless: skip semantics\` line in:"
+      for commit in "${semantics_commits[@]}"; do
+        echo "> - $(commit_ref "$commit")"
+      done
+      echo ">"
+    fi
     # Match the globs against Stainless's benchmarks, as the tests job does,
     # on empty files with the same names.
     mkdir -p "$tmp/tree"
