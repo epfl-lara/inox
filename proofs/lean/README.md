@@ -2320,9 +2320,10 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   input gives one of the query, in a graph of the functions that no equation
   defines, in which the facts that the check doesn't cover hold. On the corpus
   these two cover 3 more certificates, 68 of 72 in all; of the others, 2 have
-  functions of `Unit`, which are outside the fragment, and Logos doesn't read
-  the proofs of the 2 of `domain-map-with-refined-values`, which have constant
-  arrays.
+  functions of `Unit`, which are outside the fragment, and the 2 of
+  `domain-map-with-refined-values`, whose constant arrays Logos reads as
+  declared symbols, are outside the fragment, as their base clauses are not
+  the translations of the input.
   `no_input_solution_lamNe`
   ([`LamInput.lean`](Inox/LamInput.lean)) says that an input whose only
   constraint is that two lambdas of an integer differ has no solution where
