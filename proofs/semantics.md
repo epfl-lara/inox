@@ -2192,6 +2192,27 @@ binding, without variables.
 The quantifiers over values and fuel are in their own functions, so that
 `has-type` itself is computable from them.
 
+An evaluation that doesn't end has no value: a function that calls itself
+forever runs out of fuel for every amount of fuel. The types of the values
+that a quantifier ranges over are not evaluated that way. A value has a
+refinement type when the predicate holds of it, whatever fuel that takes, and
+a quantifier asks which values have the types of its parameters: where the
+predicate of a refinement is defined by a quantifier over this refinement,
+these definitions are an equation rather than a recursion, and the equation
+can have several solutions, or none. With
+
+    h(g) = not (forall x: {y: Int | h(g)}. false)
+
+`h` may be `true` everywhere (the type has values, and the quantifier is
+false) or `false` everywhere (the type is empty, and the quantifier is true),
+and with
+
+    h(g) = forall x: {y: Int | h(g)}. false
+
+it can be neither. Inox treats these alike: it finds the first satisfiable
+with `h(g)` true, and the second unsatisfiable with `h(g)` asserted as well
+as with its negation.
+
 ```inox-sem
 (define (has-type (P Program) (env Env) (v Value) (t Type)) Bool
   :cases t)
