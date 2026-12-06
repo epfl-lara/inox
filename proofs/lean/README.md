@@ -2003,7 +2003,15 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   `bvKindOf` gives the check the widths of operands. `bv2nat` and `int2bv`,
   which the translation doesn't translate, stay out of reach, as do the
   functions of bit-vectors, whose parameters and results are lowered as values
-  of the kinds of Logos, unsigned. A constraint
+  of the kinds of Logos, unsigned. A variable of characters is lowered to a
+  variable of bit-vectors of 16 bits, and one of the unit type to a variable of
+  the empty tuple (`LK.char`, `LK.unit`, `convEq`, `lowerV`): a literal of a
+  character is lowered to the literal of its code (`Lowers.charLit`), and an
+  equality of characters or of values of the unit type to the equality of what
+  they are lowered to (`Lowers.eqConv`, `convKindOf`), which holds as the
+  lowering of these values is injective. Their values are those that Inox types
+  (`OfTy.char`, `OfTy.unit`), and the functions of characters and of the unit
+  type stay out of reach. A constraint
   that the query assumes is lowered to the assumption of what it is lowered to
   (`holdsCheck`), the query may assume boolean variables of its own (`litOk`),
   and the functions that it calls and that no equation defines have the bodies

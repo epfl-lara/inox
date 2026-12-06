@@ -279,11 +279,15 @@ inductive LK where
   | mset (e : EK)
   /-- bit-vectors of the signedness `s` and of the width `w`, whose bits are below `2 ^ w` -/
   | bv (s : Bool) (w : Int)
+  /-- characters, lowered to the unsigned bit-vectors of 16 bits of their codes -/
+  | char
+  /-- the value of the unit type, lowered to the empty tuple -/
+  | unit
 
 mutual
 /-- The equality of kinds. -/
 def LK.eqB : LK → LK → Bool
-  | .int, .int | .prim, .prim | .any, .any | .bool, .bool => true
+  | .int, .int | .prim, .prim | .any, .any | .bool, .bool | .char, .char | .unit, .unit => true
   | .tuple ks, .tuple ks' => LK.eqBs ks ks'
   | .data s, .data s' | .code s, .code s' | .wrap s, .wrap s' => s == s'
   | .set e, .set e' | .mset e, .mset e' => decide (e = e')
@@ -300,7 +304,8 @@ end
 mutual
 theorem LK.eqB_eq : ∀ (a b : LK), LK.eqB a b = true → a = b
   | .int, b, h | .prim, b, h | .any, b, h | .bool, b, h | .data _, b, h | .code _, b, h
-  | .wrap _, b, h | .set _, b, h | .map _ _, b, h | .mset _, b, h | .bv _ _, b, h => by
+  | .wrap _, b, h | .set _, b, h | .map _ _, b, h | .mset _, b, h | .bv _ _, b, h
+  | .char, b, h | .unit, b, h => by
     cases b <;> simp_all [LK.eqB]
   | .tuple ks, b, h => by
     cases b with
@@ -350,10 +355,12 @@ inductive Has (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value 
       Has T Cd (.mset e) (.SetV A xs)
   | bv {s : Bool} {w x : Int} (h : 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat) :
       Has T Cd (.bv s w) (.BVV s w x)
+  | char {c : Int} (h : 0 ≤ c ∧ c < 65536) : Has T Cd .char (.CharV c)
+  | unit : Has T Cd .unit .UnitV
 
 /-- The kinds that `VK` takes as `VR`: other than tuples and uninterpreted sorts. -/
 def LK.plain : LK → Bool
-  | .tuple _ | .wrap _ | .set _ | .map _ _ | .mset _ => false
+  | .tuple _ | .wrap _ | .set _ | .map _ _ | .mset _ | .char | .unit => false
   | _ => true
 
 /-- The kind `k` is in the kind `k'`: a tuple of components of kinds that `VK` takes as `VR` is
@@ -372,6 +379,7 @@ def Sub : LK → LK → Bool
   | .map k w, .map k' w' => decide (k = k') && decide (w = w')
   | .bv s w, .bv s' w' => s == s' && w == w'
   | .bv _ _, .prim | .bv _ _, .any => true
+  | .char, .char | .unit, .unit => true
   | .tuple ks, .any => ks.all LK.plain
   | .tuple ks, .tuple ks' => LK.eqBs ks ks'
   | _, _ => false
@@ -630,6 +638,8 @@ theorem vr_has {K : Id → Option Id} {T : Id → Option (Id × List Ty × List 
   | _, .data _ _, hk => by simp at hk
   | _, .code _, hk => by simp at hk
   | _, .wrap _, hk => by simp at hk
+  | _, .bool _, hk | _, .set _, hk | _, .map _ _ _, hk | _, .mset _, hk | _, .bv _, hk
+  | _, .char _, hk | _, .unit, hk => by simp at hk
 
 mutual
 /-- The value `v` of the input is the value `v'` of the lowered program, of the kind `k`: as `VR`
@@ -652,6 +662,8 @@ def VK (K : Id → Option Id) (C : Codes) : LK → Value → Value → Prop
   | .mset e, .SetV _ xs, .SetV _ xs' => MS K C e xs xs'
   | .mset _, _, _ => False
   | .bv _ _, v, v' => VR K C v v'
+  | .char, v, v' => ∃ c, v = .CharV c ∧ v' = .BVV false 16 c
+  | .unit, v, v' => v = .UnitV ∧ v' = .TupleV []
 /-- `VK` of each value, of the kind at its position. -/
 def VKs (K : Id → Option Id) (C : Codes) : List LK → List Value → List Value → Prop
   | [], [], [] => True
@@ -1458,6 +1470,26 @@ def bvArm (rec : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool)
       rec Γ e (.IfExpr c' (.BVUnsignedToSigned a') (.BVUnsignedToSigned b')) .prim
     | _ => false)
 
+/-- The kinds of the characters and of the unit type. -/
+def LK.conv : LK → Bool
+  | .char | .unit => true
+  | _ => false
+
+theorem LK.conv_spec {k : LK} (h : k.conv = true) : k = .char ∨ k = .unit := by
+  cases k <;> simp_all [LK.conv]
+
+/-- The kind of the characters or of the unit type, where the kind of a variable or the form of
+an expression tells it. -/
+def convKindOf (Γ : Id → Option (Expr × LK)) : Expr → Option LK
+  | .Variable x => match Γ x with
+    | some (_, .char) => some .char
+    | some (_, .unit) => some .unit
+    | _ => none
+  | .CharLiteral _ => some .char
+  | .UnitLiteral => some .unit
+  | .IfExpr _ a _ => convKindOf Γ a
+  | _ => none
+
 /-- The neutral element of the binary operation `o` on unsigned bit-vectors of the width `w`:
 Logos reads `bvadd`, `bvmul`, `bvand`, `bvor` and `bvxor` with it as their last operand. -/
 def BvBin.unit : BvBin → Int → Option Int
@@ -1600,6 +1632,8 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     | .IntegerLiteral a, .IntegerLiteral b => a == b && Sub .int k
     | .BooleanLiteral a, .BooleanLiteral b => a == b && Sub .bool k
     | .FractionLiteral a b, .FractionLiteral c d => a == c && b == d && Sub .prim k
+    | .CharLiteral c, .BVLiteral s w x =>
+      !s && w == 16 && x == c && decide (0 ≤ c) && decide (c < 65536) && Sub .char k
     | .BVLiteral s w x, .BVLiteral s' w' x' => s == s' && w == w' && x == x' && Sub .prim k ||
       bvWArm (lowersCheck S n) Γ (.BVLiteral s w x) (.BVLiteral s' w' x') k
     | .BVLiteral s w x, .BVUnsignedToSigned (.BVLiteral s' w' x') =>
@@ -1661,6 +1695,10 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       (Sub .prim k && match elemKindOf S Γ 100 a with
         | some e => e.ok S.eqSorts && lowersCheck S n Γ a a' (.mset e) &&
           lowersCheck S n Γ b b' (.mset e)
+        | none => false) ||
+      (Sub .prim k && match (convKindOf Γ a).orElse fun _ => convKindOf Γ b with
+        | some kc => kc.conv && lowersCheck S n Γ a a' kc &&
+          lowersCheck S n Γ b b' kc
         | none => false)
     | .Not a, .Not a' => Sub .prim k && lowersCheck S n Γ a a' .any
     | .Implies a b, .Implies a' b' =>
@@ -1944,6 +1982,14 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | narrowSigned {Γ : Id → Option (Expr × LK)} {a a' : Expr} {u v : Int}
       (ha : Lowers S Γ a (.BVUnsignedToSigned a') .prim) (hw : widthE a' = some u) (hv : v ≤ u) :
       Lowers S Γ (.BVNarrowingCast a v) (.BVUnsignedToSigned (.BVNarrowingCast a' v)) .prim
+  /-- A character, as the unsigned bit-vector of 16 bits of its code. -/
+  | charLit {Γ : Id → Option (Expr × LK)} {c : Int} (h : 0 ≤ c ∧ c < 65536) :
+      Lowers S Γ (.CharLiteral c) (.BVLiteral false 16 c) .char
+  /-- The equality of characters, or of values of the unit type, is that of what they are
+  lowered to. -/
+  | eqConv {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {k : LK} (hk : k = .char ∨ k = .unit)
+      (ha : Lowers S Γ a a' k) (hb : Lowers S Γ b b' k) :
+      Lowers S Γ (.Equals a b) (.Equals a' b') .prim
   /-- An unsigned bit-vector of the width `w`. -/
   | bvLitW {Γ : Id → Option (Expr × LK)} {w x : Int} (h : 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat) :
       Lowers S Γ (.BVLiteral false w x) (.BVLiteral false w x) (.bv false w)
@@ -4964,6 +5010,44 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       rfl
     · cases hv
     · cases hv
+  | charLit hc =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [feval] at hv
+    cases hv
+    exact ⟨.char hc, _, ⟨_, rfl, rfl⟩, Bf, fun hu => by omega, fun _ _ => by simp only [feval]⟩
+  | eqConv hk _ _ iha ihb =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [feval] at hv
+    split at hv
+    · next va ha =>
+      split at hv
+      · next vb hb =>
+        obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        obtain ⟨hkb, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
+        split at hv
+        · next r hr =>
+          cases hv
+          have hr' : O.value_eq P va' vb' = .Ok r := by
+            rw [← hr]
+            rcases hk with rfl | rfl
+            · obtain ⟨x, rfl, rfl⟩ := ra
+              obtain ⟨y, rfl, rfl⟩ := rb
+              rw [hO.value_eq, hO.value_eq (P := Ps)]
+              simp
+            · obtain ⟨rfl, rfl⟩ := ra
+              obtain ⟨rfl, rfl⟩ := rb
+              rw [hO.value_eq, hO.value_eq (P := Ps)]
+              simp only [Result.Ok.injEq, decide_true]
+              rw [hO.values_eq]
+          refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
+              fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
+          simp only [feval, e1 f (by omega), e2 f (by omega), hr']
+        · cases hv
+        · cases hv
+      · cases hv
+      · cases hv
+    · cases hv
+    · cases hv
   | bvLitW hb =>
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
@@ -7513,6 +7597,9 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       · simp only [Bool.and_eq_true, beq_iff_eq] at h
         obtain ⟨⟨rfl, rfl⟩, hs⟩ := h
         exact .weaken (.frac _ _) hs
+      · simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', decide_eq_true_eq] at h
+        obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, h0⟩, h1⟩, hs⟩ := h
+        exact .weaken (.charLit ⟨h0, h1⟩) hs
       · simp only [Bool.or_eq_true] at h
         rcases h with h | h
         · simp only [Bool.and_eq_true, beq_iff_eq] at h
@@ -7604,7 +7691,8 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         obtain ⟨⟨hs, ha⟩, hb⟩ := h
         exact .weaken (.ge (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
       · simp only [Bool.and_eq_true, Bool.or_eq_true] at h
-        rcases h with (((⟨⟨hs, ha⟩, hb⟩ | ⟨⟨hs, ha⟩, hb⟩) | ⟨hs, h⟩) | ⟨hs, h⟩) | ⟨hs, h⟩
+        rcases h with ((((⟨⟨hs, ha⟩, hb⟩ | ⟨⟨hs, ha⟩, hb⟩) | ⟨hs, h⟩) | ⟨hs, h⟩) | ⟨hs, h⟩) |
+          ⟨hs, h⟩
         · exact .weaken (.eq (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
         · exact .weaken (.eqSigned (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
         · split at h
@@ -7618,6 +7706,10 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         · split at h
           · simp only [Bool.and_eq_true] at h
             exact .weaken (.eqSetM h.1.1 (ih _ _ _ _ h.1.2) (ih _ _ _ _ h.2)) hs
+          · cases h
+        · split at h
+          · simp only [Bool.and_eq_true] at h
+            exact .weaken (.eqConv (LK.conv_spec h.1.1) (ih _ _ _ _ h.1.2) (ih _ _ _ _ h.2)) hs
           · cases h
       · simp only [Bool.and_eq_true] at h
         obtain ⟨hs, ha⟩ := h

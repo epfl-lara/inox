@@ -1482,6 +1482,9 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
       match numeral k, widthOf c 100 e with
       | some k, some w => do pure (.BVWideningCast (← readExpr c n e) (k + w))
       | _, _ => .error "an extension of a bit-vector of unknown width"
+    | .expr [.atom "!", .atom a, .atom ":char"] =>
+      if a.startsWith "#x" && a.length == 6 then .ok (.CharLiteral (hexValue (a.toList.drop 2)))
+      else .error "a character"
     | .expr [.atom "!", e, .atom ":unsigned"] => do pure (.BVSignedToUnsigned (← readExpr c n e))
     | .expr [.atom "!", e, .atom ":signed"] => do pure (.BVUnsignedToSigned (← readExpr c n e))
     | .expr [.expr [.atom "as", .atom "const", .expr [.atom "Array", k, v]], d] => do
