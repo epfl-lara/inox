@@ -1957,8 +1957,11 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   values of the type of its result, refinements included, with the parameters
   of a dependent type bound to the arguments. The types of the variables of
   function values are those of parameters that are integers, Booleans, type
-  parameters or datatypes without type parameters nor invariants
-  (`argTyOk`), and of integer, Boolean, type parameter or function results
+  parameters, datatypes without type parameters nor invariants, or datatypes
+  without invariants of type arguments without type parameters, such as
+  `List[Int]`, whose fields are of these types or of their type parameters
+  (`argTyOk`, `groundOk`, `ctorsPlainG`; Inox types their fields where their
+  type parameters are bound to the type arguments, `has_type_gr_all`), and of integer, Boolean, type parameter or function results
   (`fnTyOk`, which `funTysOk` checks), of which
   the typing of Inox gives the one that the proof uses (`FunTyped`,
   `funTyped_of_has_type`), whatever the
