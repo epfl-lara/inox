@@ -1129,16 +1129,15 @@ structure TermSteps where
   tags : List ClauseTag := []
   /-- the counterexamples of the quantifiers of the counterexample instances: for the local
   symbol `c` of each, the constant `k` of the instance `ψ` of the quantifier `q` at it, where there
-  is one (`counterexampleOf`), as `(c, k, q, ψ)` -/
+  is one (`statedCounterexample`), as `(c, k, q, ψ)` -/
   skolems : List (Term × Term × Term × Term) := []
 
 /-- The steps of the clauses `terms` of the rules `applied`, the terms of the completeness
 assumptions following them, and the `Enables` clauses that follow from a definition: those whose
 blocker has a plain `Define` of which the target is a conjunct. -/
 def ruleSteps (applied : List (String × Nat)) (terms : List Term)
-    (made : Option (List (Std.HashSet Nat)) := none) :
+    (made : List (Std.HashSet Nat)) :
     Except String (List Step × List Term × List Derived × List Term) := do
-  let firstEnables := made.isSome
   -- the plain definitions, by the number of their constant, and the constants that the `Define`,
   -- `Root` and `Enables` rules define
   let mut defs : Std.HashMap Nat Term := {}
@@ -1172,12 +1171,10 @@ def ruleSteps (applied : List (String × Nat)) (terms : List Term)
   for ((kind, n), r) in applied.zipIdx do
     let ts := terms.take n
     terms := terms.drop n
-    -- whether the instance of the rule makes the constant `c`, where the certificate says
-    let makes (c : Term) : Bool := match made with
-      | some ms => match constNumber c with
-        | some i => (ms.getD r {}).contains i
-        | none => false
-      | none => true
+    -- whether the instance of the rule makes the constant `c`
+    let makes (c : Term) : Bool := match constNumber c with
+      | some i => (made.getD r {}).contains i
+      | none => false
     if ts.length != n then throw "the parse has fewer assumptions than there are clauses"
     match kind with
     | "Define" | "Hypothesis" | "Root" =>
@@ -1209,9 +1206,7 @@ def ruleSteps (applied : List (String × Nat)) (terms : List Term)
           | some i =>
             -- nor is one of a constant that a rule or an earlier clause defines: the equation of
             -- a path that is its blocker, `(= start b)`, or the second case of a definition by
-            -- cases
-            -- cases; nor one of a constant that the instance doesn't make, where the certificate
-            -- says which it makes
+            -- cases; nor one of a constant that the instance doesn't make
             if defined.contains i || fresh.any (·.const == st.const) || !makes st.const then
               facts := facts.push t
             else fresh := fresh.push st
@@ -1227,49 +1222,15 @@ def ruleSteps (applied : List (String × Nat)) (terms : List Term)
           else fresh := fresh.push (.defineGuardedR c g l)
         | _ => facts := facts.push t
     | _ => facts := facts ++ ts.toArray
-  -- A target that one of its blockers is defined from, through the definitions and the blockers
-  -- of the other targets, cannot follow that blocker. The target is then introduced with its
-  -- other blockers, and the clause of that blocker is a fact (`cyclic`), which holds where each
-  -- target holds only if one of its blockers does.
-  let mut deps : Std.HashMap Nat (List Nat) := {}
-  for st in fresh do
-    if let some i := constNumber st.const then
-      deps := deps.insert i ((st.parts.foldl uconsts {}).toList ++ deps.getD i [])
-  for i in targetOrder do
-    if let some (_, bs) := targets.get? i then
-      deps := deps.insert i ((bs.foldl uconsts {}).toList ++ deps.getD i [])
+  -- The rules are in the order in which the solver applied them: the first `Enables` rule of a
+  -- target introduces it, and the others add the blockers of paths that reach it afterwards, whose
+  -- clauses are facts (`cyclic`), which hold where each target holds only if one of its blockers
+  -- does.
   let mut cyclic : Array Term := #[]
-  -- where the certificate states which values the instances make, the rules are in the order in
-  -- which the solver applied them: the first `Enables` rule of a target introduces it, and the
-  -- others add the blockers of paths that reach it afterwards, whose clauses are facts
-  if firstEnables then
-    for i in targetOrder do
-      if let some (c, bs) := targets.get? i then
-        cyclic := cyclic ++ (bs.toList.drop 1).toArray.map (Extend.mkImp · c)
-        fresh := fresh.push (.enables c (bs.toList.take 1))
-    return (fresh.toList, facts.toList ++ terms, derived.toList, cyclic.toList)
   for i in targetOrder do
     if let some (c, bs) := targets.get? i then
-      let mut keep : Array Term := #[]
-      for b in bs do
-        -- the constants that `b` is defined from
-        let mut seen : Std.HashSet Nat := uconsts {} b
-        let mut frontier := seen.toList
-        for _ in [0:deps.size + 1] do
-          let mut next : List Nat := []
-          for k in frontier do
-            for d in deps.getD k [] do
-              if !seen.contains d then
-                seen := seen.insert d
-                next := d :: next
-          frontier := next
-        if seen.contains i then cyclic := cyclic.push (Extend.mkImp b c)
-        else keep := keep.push b
-      -- the other targets are no longer defined from this one through the blockers left out
-      let other := (fresh.toList.filter (·.const == c)).flatMap fun st =>
-        (st.parts.foldl uconsts {}).toList
-      deps := deps.insert i ((keep.foldl uconsts {}).toList ++ other)
-      fresh := fresh.push (.enables c keep.toList)
+      cyclic := cyclic ++ (bs.toList.drop 1).toArray.map (Extend.mkImp · c)
+      fresh := fresh.push (.enables c (bs.toList.take 1))
   return (fresh.toList, facts.toList ++ terms, derived.toList, cyclic.toList)
 
 /-! ## The check -/
@@ -1300,59 +1261,27 @@ def stepsFreshB : Std.HashSet SmtEval.native_String → List Step → Bool
   | _, [] => true
   | names, st :: sts => freshB st names && stepsFreshB (addClauseNames names st.clauses) sts
 
-/-- The definitions of the local symbols of the instances that can be fresh-symbol steps: their
-steps are added to `fresh`, and those that can't follow the others, or whose symbol the defining
-equations `eqs` mention, are left out, until the others can. Nothing relies on this: the check
-decides it. -/
-def addDefinitions (eqs : List Equation) (base : List Term) (fresh : List Step) (defs : List Term)
-    (stated : Bool := false) : List Step := Id.run do
+/-- The definitions of the local symbols of the instances that are fresh-symbol steps, added to
+`fresh` in the order of what their clauses mention: those of the values that the instances make,
+but those of the symbols that the base clauses mention, such as a lambda of the query, of those
+that have two definitions, such as the result of a typing that a fact also defines, and of those
+whose symbol the defining equations `eqs` mention. Nothing relies on this: the check decides
+it. -/
+def addDefinitions (eqs : List Equation) (base : List Term) (fresh : List Step) (defs : List Term) :
+    List Step :=
   let defSteps := defs.filterMap fun t => match freshStep "Define" t with
     | .ok st => some st
     | .error _ => none
-  let isDef : Std.HashSet Nat := Std.HashSet.ofList (defSteps.filterMap (constNumber ·.const))
   let keeps (st : Step) : Bool := match asConst (__eo_to_smt st.const) with
     | some (s, T) => keepsB eqs s T
     | none => true
-  -- where the certificate states the values that the instances make, their definitions are steps,
-  -- in the order of what their clauses mention, but those of the symbols that the base clauses
-  -- mention, such as a lambda of the query, and of those that have two definitions, such as the
-  -- result of a typing that a fact also defines
-  if stated then
-    let names := addClauseNames {} base
-    let unnamed (st : Step) : Bool := match asConst (__eo_to_smt st.const) with
-      | some (s, _) => !names.contains s
-      | none => false
-    let once (st : Step) : Bool := (defSteps.filter (·.const == st.const)).length == 1
-    return orderSteps (fresh ++ defSteps.filter fun st => keeps st && unnamed st && once st &&
-      !fresh.any (·.const == st.const))
-  let mut kept := defSteps.filter keeps
-  for _ in [0:16] do
-    let (order, placed) := orderStepsPlaced (fresh ++ kept)
-    -- the definitions in a cycle go first
-    let cyclic : Std.HashSet Nat := Std.HashSet.ofList ((order.drop placed).filterMap fun st =>
-      (constNumber st.const).filter isDef.contains)
-    if !cyclic.isEmpty then
-      kept := kept.filter fun st => !(constNumber st.const).any cyclic.contains
-      continue
-    let mut names := addClauseNames {} base
-    let mut bad : Std.HashSet Nat := {}
-    let mut before : Std.HashSet Nat := {}
-    let mut other := false
-    for st in order do
-      let n := constNumber st.const
-      let mine := n.any isDef.contains
-      if !freshB st names then
-        if mine then bad := bad.insert n.get!
-        else
-          other := true
-          break
-      if mine then before := before.insert n.get!
-      names := addClauseNames names st.clauses
-    if bad.isEmpty && !other then break
-    let drop := if bad.isEmpty then before else bad
-    if drop.isEmpty then break
-    kept := kept.filter fun st => !(constNumber st.const).any drop.contains
-  return orderSteps (fresh ++ kept)
+  let names := addClauseNames {} base
+  let unnamed (st : Step) : Bool := match asConst (__eo_to_smt st.const) with
+    | some (s, _) => !names.contains s
+    | none => false
+  let once (st : Step) : Bool := (defSteps.filter (·.const == st.const)).length == 1
+  orderSteps (fresh ++ defSteps.filter fun st => keeps st && unnamed st && once st &&
+    !fresh.any (·.const == st.const))
 
 /-- The source expressions and the definitions of the local symbols of the instances, as Logos
 reads them, without the definitions of the symbols that nothing declares, which no clause
@@ -1459,25 +1388,6 @@ def reflexivities (terms : List Term) (fresh : List Step) (kinds : List (String 
   let terms := (all.map (·.term)).eraseDups
   terms.filterMap fun t => (all.find? (·.term == t)).filter fun e => mentionsNone fresh e.term
 
-/-- The last disjunct of `t`, if it is a constant: of `(or … d)`, as Logos reads it with or
-without the `false` that ends it. -/
-def lastDisjunct : Term → Option Term
-  | .Apply (.Apply (.UOp .or) a) (.Boolean false) => match a with
-    | .UConst _ _ => some a
-    | _ => none
-  | .Apply (.Apply (.UOp .or) _) r => match r with
-    | .UConst _ _ => some r
-    | _ => lastDisjunct r
-  | _ => none
-
-/-- The constants that conclude implications in `t`. -/
-def concluded : Term → List Term
-  | .Apply (.Apply (.UOp .imp) a) c => (match c with
-      | .UConst _ _ => [c]
-      | _ => concluded c) ++ concluded a
-  | .Apply f a => concluded f ++ concluded a
-  | _ => []
-
 /-- The constants among the conjuncts of `t`. -/
 def conjConsts : Term → List Term
   | .Apply (.Apply (.UOp .and) a) b => conjConsts a ++ conjConsts b
@@ -1490,66 +1400,44 @@ def typingConsts : Term → List Term
   | .Apply (.Apply (.Apply (.UOp .ite) _) a) b => conjConsts a ++ typingConsts b
   | _ => []
 
-/-- A root step for each constant that ends the disjunction of a fact `(=> b (or … d))` or
-`(or … d)`, as the `diverges` of the decreases clauses, or whose negation implies a fact
-`(=> (not d) …)`, as the rest of a dispatch of an application, and that neither the base clauses,
-the equations, the steps `fresh` nor the definitions `defs` mention, or that concludes an
-implication in the value of a definition of `fresh`, as the result of a function that no clause
-constrains in the conjunction of a typing, or that ends the disjunction of such a value, as the
-rest of the dispatch of an application, or that is the typing of a term in the unrolling of a
-typing (`typingConsts`) of a definition, or that a fact `(=> b (= tp e))` unfolds, which the
-definitions may mention, unless `skip` takes it, and that is not the constant of a step: such a
-constant may be true. When the certificate lists the symbols that the unrolling left open
-(`given`), these take the place of the ends and of the results, but for those that `skip` takes
-or that the base clauses or the equations mention. Nothing relies on this: the check decides
-that the steps are fresh. -/
+/-- A root step for each symbol that the certificate lists as left open (`given`), and for each
+constant that is the typing of a term in the unrolling of a typing (`typingConsts`) of a
+definition, or that a fact `(=> b (= tp e))` unfolds, which the definitions may mention, unless
+`skip` takes it, and that neither the base clauses nor the equations mention and that is not the
+constant of a step: such a constant may be true. A root comes before the steps that mention it.
+Nothing relies on this: the check decides that the steps are fresh. -/
 def unconstrained (eqs : List Equation) (base : List Term) (fresh : List Step) (defs : List Term)
-    (facts : List Term) (skip : Term → Bool := fun _ => false) (given : Option (List Term) := none) :
+    (facts : List Term) (skip : Term → Bool := fun _ => false) (given : List Term := []) :
     List Step :=
   let namesB := addClauseNames {} (base ++ eqs.map (·.term))
-  let names0 := addClauseNames namesB defs
-  let names := addClauseNames names0 (fresh.flatMap (·.clauses))
   let consts := addClauseNames {} (fresh.map (·.const))
-  let ends := facts.filterMap fun t => match t with
-    | .Apply (.Apply (.UOp .imp) (.Apply (.UOp .not) d@(.UConst _ _))) _ => some d
-    | .Apply (.Apply (.UOp .imp) _) c => lastDisjunct c
-    | c => lastDisjunct c
-  let results := fresh.flatMap fun st => match st with
-    | .define _ rhs => concluded rhs ++ (lastDisjunct rhs).toList
-    | _ => []
   let typings := defs.flatMap (fun d => match d with
     | .Apply (.Apply (.UOp .eq) _) rhs => typingConsts rhs
     | _ => []) ++ facts.filterMap fun t => match t with
     | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) c@(.UConst _ _)) _) =>
       if skip c then none else some c
     | _ => none
-  let ok (names : Std.HashSet SmtEval.native_String) (c : Term) : Bool :=
+  let ok (c : Term) : Bool :=
     match asConst (__eo_to_smt c) with
-    | some (s, T) => T == SmtType.Bool && decide (Unreserved s) && !names.contains s &&
+    | some (s, T) => T == SmtType.Bool && decide (Unreserved s) && !namesB.contains s &&
         !consts.contains s && eqs.all fun e => !e.params.contains (s, T)
     | none => false
-  -- the symbols that the certificate lists as left open take the place of the ends and results;
-  -- a root comes before the steps that mention it, so only the base clauses and the equations
-  -- must not mention them
-  let candidates := match given with
-    | some syms => (syms.filter fun c => !skip c && ok namesB c) ++ typings.filter (ok namesB)
-    | none => ends.filter (ok names) ++ results.filter (ok names0) ++ typings.filter (ok namesB)
-  candidates.eraseDups.map Step.root
+  ((given.filter fun c => !skip c && ok c) ++ typings.filter ok).eraseDups.map Step.root
 
 /-- The symbols that the certificate lists as left open (`Checked.unconstrained`), as Logos reads
-them after the declarations: those that the declarations declare, if it lists them. -/
-def unconstrainedTerms (checked : Checked) : Option (List Term) :=
-  checked.unconstrained.map fun symbols =>
-    let names : Std.HashSet String :=
-      Std.HashSet.ofList ((declarations checked).flatMap fun c => (declaredNames c).getD [])
-    let declared := symbols.filter fun
-      | .atom n => names.contains n
-      | _ => false
-    let assumes := declared.zipIdx.map fun (c, i) =>
-      Sexp.expr [.atom "assume", .atom s!"inox.unconstrained.{i}", c]
-    match parseProof ("\n".intercalate ((declarations checked ++ assumes).map text) ++ "\n") with
-    | .ok (terms, _) => terms
-    | .error _ => []
+them after the declarations: those that the declarations declare. -/
+def unconstrainedTerms (checked : Checked) : List Term :=
+  let symbols := checked.unconstrained
+  let names : Std.HashSet String :=
+    Std.HashSet.ofList ((declarations checked).flatMap fun c => (declaredNames c).getD [])
+  let declared := symbols.filter fun
+    | .atom n => names.contains n
+    | _ => false
+  let assumes := declared.zipIdx.map fun (c, i) =>
+    Sexp.expr [.atom "assume", .atom s!"inox.unconstrained.{i}", c]
+  match parseProof ("\n".intercalate ((declarations checked ++ assumes).map text) ++ "\n") with
+  | .ok (terms, _) => terms
+  | .error _ => []
 
 /-- The source expressions among the clauses `terms` of the second parse, which come last. -/
 def expressionTerms (checked : Checked) (terms : List Term) : List Term :=
@@ -1621,19 +1509,6 @@ def abstractConst (k ψ : Term) : Term :=
       (replaceAll [(k, x)] ψ)
   | _ => ψ
 
-/-- The counterexample `k` of the instance `(=> true ψ)` of a quantifier, with the quantifier:
-the constant of `ψ` that no clause of `names` mentions, and no step of `fresh` defines, if there is
-one, and the quantifier of which `ψ` is the instance at it is one (`skolemB`). -/
-def counterexampleOf (names : Std.HashSet SmtEval.native_String) (fresh : List Step) (u : Term) :
-    Option (Term × Term) :=
-  let ψ := Instantiate.unguard u
-  let ks := (valueConsts [] ψ).filter fun k => match asConst (__eo_to_smt k) with
-    | some (s, _) => !names.contains s && !fresh.any (·.const == k)
-    | none => false
-  match ks with
-  | [k] => if skolemB k (abstractConst k ψ) ψ then some (k, abstractConst k ψ) else none
-  | _ => none
-
 /-- The counterexample `k` of the instance `(=> true ψ)` of a quantifier of one variable, with the
 quantifier, where the certificate states that `k` is the constant numbered `n`: if `ψ` mentions
 it, every other constant of `ψ` is one that a clause of `names` mentions or a step of `fresh`
@@ -1652,7 +1527,7 @@ def statedCounterexample (names : Std.HashSet SmtEval.native_String) (fresh : Li
 
 /-- The steps `fresh` with, before each definition `(=> g (= c u))` of a local symbol `c` of the
 counterexamples `cs` of quantifiers, a step that makes the constant `k` of `u` a counterexample of
-the quantifier of which `u` is the instance at `k` (`counterexampleOf`), if it can be fresh there.
+the quantifier of which `u` is the instance at `k` (`statedCounterexample`), if it can be fresh there.
 Nothing relies on this: the check decides it. -/
 def withSkolems (base : List Term) (cs : List (Term × Term × Term)) (fresh : List Step) :
     List Step := Id.run do
@@ -1769,15 +1644,14 @@ def termStepsOf (checked : Checked) (terms : List Term)
   let completeTerms := (rest.drop nrules).take nc
   let defs := (rest.drop (nrules + nc)).take ndefs.sum
   let cxs := cxDefs counts ruleTerms
-  let stated := checked.made.isSome
   -- the constants that the instances make, by their number, which is their place among the
   -- declarations
   let numbers : Std.HashMap String Nat := Std.HashMap.ofList
     (((declarations checked).filterMap fun d => match d with
       | .expr (.atom "declare-fun" :: .atom n :: _) | .expr (.atom "declare-const" :: .atom n :: _) => some n
       | _ => none).zipIdx.map fun (n, i) => (n, i + 1))
-  let made := checked.made.map (·.map fun ms =>
-    Std.HashSet.ofList (ms.filterMap fun m => numbers.get? (text m)))
+  let made := checked.made.map fun ms =>
+    Std.HashSet.ofList (ms.filterMap fun m => numbers.get? (text m))
   match ruleSteps counts ruleTerms made with
   | .error e => .error e
   | .ok (fresh0, facts, derived, cyclic) =>
@@ -1786,19 +1660,17 @@ def termStepsOf (checked : Checked) (terms : List Term)
       (·.2.1 == "Unreachable")).map (·.1)
     let (fresh, strict) := strictDefs fresh0 unreachable
     let unreached := (falseSyms facts ++ unreachedSyms fresh0 unreachable).eraseDups
-    -- the counterexamples of the quantifiers (`counterexampleOf`); the source expressions have
+    -- the counterexamples of the quantifiers that the certificate states (`Checked.skolems`): that
+    -- of a quantifier of one variable, and none for one of several; the source expressions have
     -- the instances at them in the place of the local symbols, so that a counterexample is only
     -- fresh where the source expressions are not base clauses
     let queryNames := addClauseNames {}
       (terms.take nq ++ completeTerms ++ rest.drop (nrules + nc + ndefs.sum))
-    -- where the certificate states the counterexample of each rule (`Checked.skolems`), it is that
-    -- of the quantifier of one variable, and there is none for one of several variables
     let statedSkolems := checked.skolems.map (·.filterMap fun k => numbers.get? (text k))
     let sks := (cxDefsAt counts ruleTerms).filterMap fun (i, c, u, _) =>
       (match statedSkolems[i]? with
-        | some [] | none => counterexampleOf queryNames fresh u
         | some [n] => statedCounterexample queryNames fresh n u
-        | some _ => none).map fun (k, q) => (c, k, q)
+        | _ => none).map fun (k, q) => (c, k, q)
     let cx := closeAll cxs
     let exprTerms := (rest.drop (nrules + nc + ndefs.sum)).map (replaceAll cx)
     let exprs := exprTerms.filter (mentionsNone fresh)
@@ -1857,7 +1729,7 @@ def termStepsOf (checked : Checked) (terms : List Term)
     let copies := lambdaCopies base lams
     let tried :=
       let fresh' := unconstrained eqs base fresh defs facts defd given ++ fresh
-      addDefinitions eqs base fresh' (defs ++ copies ++ unreachedDefs fresh' defs unreached) stated
+      addDefinitions eqs base fresh' (defs ++ copies ++ unreachedDefs fresh' defs unreached)
     let placed (c : Term) : Bool := defd c && tried.any fun st => match st with
       | .define c' _ => c' == c
       | .defineGuarded c' _ _ => c' == c
@@ -1867,7 +1739,7 @@ def termStepsOf (checked : Checked) (terms : List Term)
     let facts := facts ++ cyclic ++ strict
     .ok { assums := [], base,
           fresh := withSkolems base sks
-            (addDefinitions eqs base fresh (defs ++ copies ++ falses) stated),
+            (addDefinitions eqs base fresh (defs ++ copies ++ falses)),
           facts, derived, equations := eqs, tuples := tups,
           lambdas := lams,
           instances := instances.1, shared := trues, axioms := axioms.length,

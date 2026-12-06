@@ -31,7 +31,7 @@ object Checker {
   private[certificates] def fail(msg: String): Nothing = throw new Failure(msg)
 
   /** The version of the certificates that the checker checks. */
-  val Version = "8"
+  val Version = "9"
 
   /** The s-expressions of `text`, whose atoms keep their text. */
   def parse(text: String): List[SExpr] = {
@@ -446,9 +446,9 @@ object Checker {
         case SList(Atom(kind) :: SList(Atom("args") :: args) :: rest) =>
           val arguments = new Arguments(kind, args)
           val (instance, indices) = rest match {
-            case SList(List(Atom("instance"), template, SList(values))) :: indices => (Some((template, values, None)), indices)
+            case SList(List(Atom("instance"), _, SList(_))) :: _ => fail(s"an instance of a $kind rule doesn't list the values that it makes")
             case SList(List(Atom("instance"), template, SList(values), SList(Atom("made") :: made))) :: indices =>
-              (Some((template, values, Some(made))), indices)
+              (Some((template, values, made)), indices)
             case indices => (None, indices)
           }
           val is = indices.map(index(_, clauses.size, "the script"))
@@ -473,10 +473,11 @@ object Checker {
               for ((symbol, value) <- pairs.drop(params.size) if !symbol.isInstanceOf[Atom] || !value.isInstanceOf[Atom])
                 fail(s"$symbol is replaced by $value, and they are not both symbols")
               // the values that the instance makes are values of its template's symbols
-              for (m <- made.toSeq.flatten if !pairs.exists(_._2 == m))
+              for (m <- made if !pairs.exists(_._2 == m))
                 fail(s"$m is made by an instance, and it is not the value of one of its template's symbols")
               // the counterexamples of a quantifier are values of its template's symbols
               val skolems = if (arguments.has("counterexample")) arguments.several("counterexample") else Nil
+              if (arguments.has("counterexample") && skolems.isEmpty) fail("a counterexample instance doesn't give its counterexample")
               for (k <- skolems if !pairs.exists(_._2 == k))
                 fail(s"$k is a counterexample of an instance, and it is not the value of one of its template's symbols")
               val subst: Map[SExpr, SExpr] = pairs.toMap

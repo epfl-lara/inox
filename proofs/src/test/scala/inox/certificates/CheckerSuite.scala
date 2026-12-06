@@ -16,7 +16,7 @@ class CheckerSuite extends AnyFunSuite {
   // A template with the parameters `s` and `p` and its own symbol `c`, instantiated once under
   // the root blocker, a definition, an implication between blockers and an assumption.
   val certificate: String =
-    """(inox-certificate 8
+    """(inox-certificate 9
       |(script
       |(declare-const start Bool)
       |(declare-const b Bool)
@@ -42,7 +42,7 @@ class CheckerSuite extends AnyFunSuite {
       |)
       |(rules
       |(Root (args (start start)) 0)
-      |(Instance (args (expression)) (instance 0 ((s start) (p x) (c b))) 1 2)
+      |(Instance (args (expression)) (instance 0 ((s start) (p x) (c b)) (made b)) 1 2)
       |(Define (args (literal d) (value (not b))) 3)
       |(Enables (args (blocker start) (target d)) 4)
       |)
@@ -121,7 +121,7 @@ class CheckerSuite extends AnyFunSuite {
   }
 
   test("A certificate of another version is refused") {
-    assert(refused(changed("(inox-certificate 8", "(inox-certificate 2")).contains("version 2"))
+    assert(refused(changed("(inox-certificate 9", "(inox-certificate 2")).contains("version 2"))
   }
 
   test("An assert that no rule names is refused") {
@@ -147,7 +147,7 @@ class CheckerSuite extends AnyFunSuite {
   }
 
   test("An assert that is not a clause of its template's instance is refused") {
-    assert(refused(changed("((s start) (p x) (c b))", "((s start) (p x) (c d))")).contains("is not a clause of the instance"))
+    assert(refused(changed("((s start) (p x) (c b)) (made b)", "((s start) (p x) (c d)) (made d)")).contains("is not a clause of the instance"))
     assert(refused(changed("(assert (=> start b))", "(assert (=> start (not b)))")).contains("is not a clause of the instance"))
     assert(refused(changed("((s start) (p x) (c b))", "((p x) (s start) (c b))")).contains("parameters first"))
     assert(refused(changed("((s start) (p x) (c b))", "((s start) (p x) (c (not b)))")).contains("not both symbols"))
