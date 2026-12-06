@@ -2225,7 +2225,19 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   that the base clauses hold at any value of one of them (`SkolemsFree`); the
   instance at a skolem that follows from the base clauses then holds only if
   its quantifier does (`cxCheck`, `cxOk_of_free`), and so do the facts that
-  follow where it does (`justCovered`, `no_input_solution_cx`). A parameter
+  follow where it does (`justCovered`, `no_input_solution_cx`). A set of
+  integers of the input whose members a constraint refines,
+  `(forall ((y Int)) (=> (member y x) e))`, holds the members of the set that
+  the variable of the query is matched with, in a solution of the input
+  (`setPredsOf`, `setQs`, `SetBsOk`, `setForall_members`), so that the facts
+  that follow from clauses of the members of that set are not trusted either
+  (`Inox/SetRefs.lean`): that the set is empty or `e` holds of its
+  `set.choose`, and of a member that it is read at, along the chain of the
+  sets that remove their `set.choose` (`setClauses`, `setClauses_sound`), and
+  that removing it changes a set that is not empty; with the typing of a set
+  of refined integers that the checker reads as `true` at its rest, those
+  are the facts of the typing of such a set (`setJustCovered`,
+  `no_input_solution_sets`, `inputTrusted_of_setsCx`). A parameter
   of a datatype of the input is the value that the value of the query is
   lowered from (`upV`), which Inox gives the type of the parameter where Logos
   gives the value its type, as the fields of the datatype of Logos are of the

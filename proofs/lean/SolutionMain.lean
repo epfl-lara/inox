@@ -5,6 +5,7 @@ import Inox.Joined
 import Inox.LamInput
 import Inox.Trusted
 import Inox.Justified
+import Inox.SetRefs
 
 /-!
 `inox-solution <file>...` says, for each certificate of each file, whether
@@ -93,6 +94,11 @@ def unflagged (r : TermSteps) (flags : List Bool) :=
 says of which facts `covered` holds: `justCovered` reads `covered` at that fact only. -/
 def justFlags (r : TermSteps) (flags : List Bool) : List Bool :=
   (r.facts.zip flags).map fun (t, b) => Inox.Justified.justCovered r (fun _ => b) t
+
+/-- For each fact of `r`, whether `Inox.SetRefs.setJustCovered r zs covered` holds of it, where
+`flags` says of which facts `covered` holds: `setJustCovered` reads `covered` at that fact only. -/
+def setFlags (r : TermSteps) (zs : List (Smtm.SmtTerm × Inox.Semantics.Id × Inox.Semantics.Expr)) (flags : List Bool) : List Bool :=
+  (r.facts.zip flags).map fun (t, b) => Inox.SetRefs.setJustCovered r zs (fun _ => b) t
 
 /-- Why `reachedCheck r` fails: a fresh symbol that is not apart, or the facts that are not
 covered, by the kinds of their rules, with their clauses if `remaining`. -/
@@ -423,16 +429,28 @@ def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.J
     let linked := Inox.Joined.linkCheck R r L && Inox.Joined.typedCheck R r L && R.funTysOk &&
       r.fns.vars.isEmpty && r.fns.apps.isEmpty
     let (n, kinds) := uncovered r flags
+    -- the facts that also follow from the clauses of the sets of refined integers of the input
+    -- (`Inox.SetRefs.no_input_solution_sets`, `Inox.SetRefs.inputTrusted_of_setsCx`), and where
+    -- the counterexamples are ones if they are
+    let cx := Inox.Justified.cxCheck R r L
+    let zs := Inox.SetRefs.setZs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L
     if apart && linked && n == 0 then (true, 0, "the input has no solution")
-    else if apart && linked && (uncovered r (justFlags r flags)).1 == 0 &&
-        Inox.Justified.cxCheck R r L then
+    else if apart && linked && (uncovered r (justFlags r flags)).1 == 0 && cx then
       (true, 0, "the input has no solution, where its counterexamples are ones")
+    else
+    let (ns, kindsS) := if !(apart && linked) || zs.isEmpty then (n, kinds)
+      else uncovered r (setFlags r zs (if cx then justFlags r flags else flags))
+    if apart && linked && ns == 0 then
+      (true, 0, "the input has no solution, where the members of its sets satisfy their refinements")
     else if R.isFalse then
       (true, 0, "the input has no solution: a constraint simplifies to false")
     else if Inox.LamInput.lamNeCheck R r then
       (true, 0, "the input has no solution: its two lambdas don't differ")
     else if Inox.LamInput.lamAppCheck R then
       (true, 0, "the input has no solution: its lambda doesn't give the value of its application")
+    else if apart && linked && ns < n then
+      (true, ns, s!"the input has no solution, trusting {ns} of {r.facts.length} facts [{kindsS}]" ++
+        s!" ({n - ns} more follow where the members of its sets satisfy their refinements)")
     else if apart && linked then
       (true, n, s!"the input has no solution, trusting {n} of {r.facts.length} facts [{kinds}]")
     else if !apart then

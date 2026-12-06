@@ -547,7 +547,7 @@ theorem inputTrusted_of_justified (hty : LogosTyping) {O : Oracle} {R : Joined.I
         (justCovered r (reachedCoveredT r (L0.refinements R) (Joined.resultRefsOf R r L0) true
           (Joined.appRefsOf R r L0)))) :
     Joined.InputTrusted O R r L0 :=
-  fun L hL bs hfree => factsHold_of_justified hty
+  fun L hL bs hfree _ => factsHold_of_justified hty
     (fun _ hA hwf => cxOk_of_free hty hcx hfree hwf hA) (h L hL bs)
 
 /-- `Joined.no_input_solution`, where each fact is covered by the check or follows where the
