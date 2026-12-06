@@ -92,6 +92,53 @@ theorem eval_bool_ok {Q : Program} {fuel : Int} {env : Env} {e : Expr} {b : Bool
   · cases h
   · cases h
 
+theorem feval_and_bool {Q : Program} {fuel : Int} {env : Env} :
+    ∀ (es : List Expr) {v : Value}, feval_and G O Q fuel env es = .Ok v → ∃ b, v = .BoolV b
+  | [], _, h => by rw [feval_and] at h; cases h; exact ⟨_, rfl⟩
+  | _ :: es, _, h => by
+    rw [feval_and] at h
+    split at h
+    · split at h
+      · exact feval_and_bool es h
+      · cases h; exact ⟨_, rfl⟩
+    · cases h
+    · cases h
+
+theorem feval_or_bool {Q : Program} {fuel : Int} {env : Env} :
+    ∀ (es : List Expr) {v : Value}, feval_or G O Q fuel env es = .Ok v → ∃ b, v = .BoolV b
+  | [], _, h => by rw [feval_or] at h; cases h; exact ⟨_, rfl⟩
+  | _ :: es, _, h => by
+    rw [feval_or] at h
+    split at h
+    · split at h
+      · cases h; exact ⟨_, rfl⟩
+      · exact feval_or_bool es h
+    · cases h
+    · cases h
+
+/-- Expressions whose values are Booleans, by their heads: conjunctions, disjunctions, negations
+and Boolean literals. -/
+def boolHead : Expr → Bool
+  | .And _ | .Or _ | .Not _ | .BooleanLiteral _ => true
+  | _ => false
+
+theorem boolHead_bool {Q : Program} {fuel : Int} {env : Env} {e : Expr} {v : Value}
+    (hh : boolHead e = true) (h : feval G O Q fuel env e = .Ok v) : ∃ b, v = .BoolV b := by
+  cases e with
+  | And es => simp only [feval] at h; exact feval_and_bool _ h
+  | Or es => simp only [feval] at h; exact feval_or_bool _ h
+  | Not a => obtain ⟨b, -, rfl⟩ := not_ok' h; exact ⟨_, rfl⟩
+  | BooleanLiteral b => simp only [feval] at h; cases h; exact ⟨_, rfl⟩
+  | _ => simp [boolHead] at hh
+where
+  not_ok' {e : Expr} {v : Value} (h : feval G O Q fuel env (.Not e) = .Ok v) :
+      ∃ b, feval G O Q fuel env e = .Ok (.BoolV b) ∧ v = .BoolV (!b) := by
+    simp only [feval] at h
+    split at h
+    · next b hb => cases h; exact ⟨b, eval_bool_ok hb, rfl⟩
+    · cases h
+    · cases h
+
 theorem fapply_closure {Q : Program} {fuel : Int} {w : Value} {vs : List Value} {v : Value}
     (h : fapply G O Q fuel w vs = .Ok v) :
     0 < fuel ∧ ∃ ps b e, w = .ClosureV ps b e := by
@@ -1823,6 +1870,9 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         lowersCheck S n Γ (.Not (.And es)) (.Or es') .prim
     | .Implies a b, .Or [na, b'] =>
       Sub .prim k && lowersCheck S n Γ (.Not a) na .any && lowersCheck S n Γ b b' .any
+    | .IfExpr c a (.BooleanLiteral true), .Or [nc, a'] =>
+      Sub .prim k && boolHead a && lowersCheck S n Γ (.Not c) nc .any &&
+        lowersCheck S n Γ a a' .any
     | .Not (.Implies a b), .And [a', nb] =>
       Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ (.Not b) nb .any
     | .ElementOfSet a t, .ElementOfSet a' t' =>
@@ -2125,6 +2175,11 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- An implication, as the disjunction of the negation of its premise and its conclusion. -/
   | implOr {Γ : Id → Option (Expr × LK)} {a b na b' : Expr} (ha : Lowers S Γ (.Not a) na .any)
       (hb : Lowers S Γ b b' .any) : Lowers S Γ (.Implies a b) (.Or [na, b']) .prim
+  /-- A conditional whose else branch is `true` and whose then branch is a Boolean, as the
+  disjunction of the negation of its condition and its then branch. -/
+  | iteOr {Γ : Id → Option (Expr × LK)} {c a nc a' : Expr} (hh : boolHead a = true)
+      (hc : Lowers S Γ (.Not c) nc .any) (ha : Lowers S Γ a a' .any) :
+      Lowers S Γ (.IfExpr c a (.BooleanLiteral true)) (.Or [nc, a']) .prim
   /-- The negation of an implication, as the conjunction of its premise and the negation of its
   conclusion. -/
   | notImpl {Γ : Id → Option (Expr × LK)} {a b a' nb : Expr} (ha : Lowers S Γ a a' .any)
@@ -6529,6 +6584,35 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
         simp [feval_bool, e1 f (by omega)]
     · cases hv
     · cases hv
+  | iteOr hh _ _ ihc iha =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [feval] at hv
+    split at hv
+    · next c hc =>
+      obtain ⟨_, _, r1, Ne1, Ue1, e1⟩ := ihc Bf env env' hΓ hTy fuel hfn _ (not_of (eval_bool_ok
+          hc))
+      rw [vr_bool r1] at e1
+      cases c with
+      | true =>
+        simp only [dite_true] at hv
+        obtain ⟨d, rfl⟩ := boolHead_bool hh hv
+        obtain ⟨_, _, r2, Ne2, Ue2, e2⟩ := iha Bf env env' hΓ hTy fuel hfn _ hv
+        rw [vr_bool r2] at e2
+        refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
+            fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
+        simp only [feval]
+        rw [feval_or, feval_or, feval_or]
+        cases d <;> simp [feval_bool, e1 f (by omega), e2 f (by omega)]
+      | false =>
+        simp [feval] at hv
+        cases hv
+        refine ⟨.prim rfl, _, .prim rfl, (max Bf Ne1), fun hu => by have := Ue1 hu; omega, fun f
+            hf => ?_⟩
+        simp only [feval]
+        rw [feval_or]
+        simp [feval_bool, e1 f (by omega)]
+    · cases hv
+    · cases hv
   | notImpl _ _ iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨c, hc, rfl⟩ := not_ok hv
@@ -7955,6 +8039,9 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       · simp only [Bool.and_eq_true] at h
         obtain ⟨⟨hs, ha⟩, hb⟩ := h
         exact .weaken (.implOr (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
+      · simp only [Bool.and_eq_true] at h
+        obtain ⟨⟨⟨hs, hh⟩, hc⟩, ha⟩ := h
+        exact .weaken (.iteOr hh (ih _ _ _ _ hc) (ih _ _ _ _ ha)) hs
       · simp only [Bool.and_eq_true] at h
         obtain ⟨⟨hs, ha⟩, hb⟩ := h
         exact .weaken (.notImpl (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs

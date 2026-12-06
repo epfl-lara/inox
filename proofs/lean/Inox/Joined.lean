@@ -754,10 +754,20 @@ def invTyping (x sel f : Id) : Expr :=
   .IfExpr (.BooleanLiteral true) (.FunctionInvocation f [] [.ADTSelector (.Variable x) sel])
     (.BooleanLiteral true)
 
-/-- The invariants of the fields of the variables of the input of datatypes without type
-parameters and with one constructor, which hold of the values of their types. -/
+/-- The invariant `f` of the variable `x`, as Inox assumes it of a variable of a datatype where
+the lowering reads it: `(f x)`. -/
+def invVarTyping (x f : Id) : Expr :=
+  .FunctionInvocation f [] [.Variable x]
+
+/-- The invariants of the variables of the input of datatypes without type parameters, and those
+of the fields of the variables of datatypes without type parameters and with one constructor,
+which hold of the values of their types. -/
 def typings (R : InputRead) : List Expr :=
-  R.vars.flatMap fun p => match R.vars.lookup p.1 with
+  R.vars.flatMap fun p => (match R.vars.lookup p.1 with
+    | some (.ADTType s []) => match lookup_sort R.sorts s with
+      | .Ok (.Sort _ [] (some f) _) => [invVarTyping p.1 f]
+      | _ => []
+    | _ => []) ++ match R.vars.lookup p.1 with
     | some (.ADTType s []) => match lookup_sort R.sorts s, onlyCtor R.ctors s with
       | .Ok (.Sort _ [] _ _), some (.Constructor _ _ fs) =>
         (fieldNames fs).filterMap fun sel => match fieldTy fs sel with
@@ -853,6 +863,36 @@ theorem typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} {bs : List Bind
             env_vars]
         · simp at hwt
       | _ => simp at hwt
+    · simp at hv
+  | _ => simp at hv
+
+/-- The invariant of a variable of a datatype holds of a value of its type, with enough
+fuel. -/
+theorem var_typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} {bs : List Binding}
+    {x s f s0 : Id} {eq : Option Id} {v : Value} (hx : lookup_var bs x = .Ok v)
+    (hv : O.has_type R.program (.Env [] []) v (.ADTType s []) = true)
+    (hs : lookup_sort R.sorts s = .Ok (.Sort s0 [] (some f) eq)) :
+    ∃ N : Int, ∀ m, N ≤ m →
+      feval noGraph O R.program m (.Env [] bs) (invVarTyping x f) = .Ok (.BoolV true) := by
+  simp only [InputRead.program] at hv ⊢
+  rw [hO.has_type] at hv
+  cases v with
+  | ADTV c tps vs =>
+    simp only at hv
+    split at hv
+    · next c' s2 fs2 hc' =>
+      rw [hs] at hv
+      simp only [Bool.and_eq_true, hO.invariant_holds, decide_eq_true_eq] at hv
+      obtain ⟨_, _, N, hN⟩ := hv
+      simp only [env_types] at hN
+      refine ⟨N, fun m hm => ?_⟩
+      rw [Inox.FMono.feval_none hO]
+      have hcall := (Inox.FMono.fcall_mono_all (G := noGraph) (O := O)
+        (P := .Program R.funs R.ctors R.sorts R.interps
+          (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .PartialFunctions) hm f []
+        [] [.ADTV c tps vs]).ok (by rw [Inox.FMono.fcall_none hO]; exact hN)
+      rw [Inox.FMono.fcall_none hO] at hcall
+      simp [invVarTyping, eval, eval_list, lookup_var, hx, hcall, env_types, env_vars]
     · simp at hv
   | _ => simp at hv
 
@@ -3047,7 +3087,7 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
         (f.name, f.sorts.map tp, tp f.ret)
       vars := vars ++ funTys.map fun (f, T) => (f, plainTy T)
       sigs := read.map (·.2) ++ invs.map fun (s, _, _) =>
-        (s ++ "$inv", [.any], kindOfTy .BooleanType)
+        (s ++ "$inv", [.data s], kindOfTy .BooleanType)
       ctors := sorts.flatMap fun (s, _, cs) => cs.map fun (c, ps) => .Constructor c s ps
       sorts := sorts.map fun (s, tps, _) =>
         .Sort s tps (if invs.any (·.1 == s) then some (s ++ "$inv") else none) none
@@ -7542,8 +7582,20 @@ theorem typings_hold {O : Oracle} (hO : O.Sound) {R : InputRead} {vs : List Valu
     ∀ e ∈ typings R, ∃ N : Int, ∀ m, N ≤ m →
       feval noGraph O R.program m (.Env [] bs) e = .Ok (.BoolV true) := by
   intro e he
-  simp only [typings, List.mem_flatMap] at he
-  obtain ⟨p, _, he⟩ := he
+  simp only [typings, List.mem_flatMap, List.mem_append] at he
+  obtain ⟨p, _, he | he⟩ := he
+  · split at he
+    · next s hT =>
+      split at he
+      · next s0 f eq hs =>
+        simp only [List.mem_singleton] at he
+        subst he
+        obtain ⟨v, hx, hv⟩ := bind_lookup_typed R.vars vs bs hbs hvs p.1 _ hT
+        rcases hv with hv | hv
+        · exact var_typing_holds hO hx hv.2.1 hs
+        · simp [FunPlain] at hv
+      · simp at he
+    · simp at he
   split at he
   · next s hT =>
     split at he

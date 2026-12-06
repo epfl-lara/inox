@@ -2140,7 +2140,10 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   its arguments, variables or integers (`Lowers.inline`), the bound variable
   of a quantifier may be renamed, a constraint that holds through a
   conditional is lowered to the conditional of what its branches are lowered
-  to, and the selection of a component of a tuple that is constructed to the
+  to, a conditional whose else branch is `true` and whose then branch is a
+  conjunction, a disjunction, a negation or a literal to the disjunction of
+  the negation of its condition and of its then branch (`Lowers.iteOr`), as
+  Inox lowers the invariants of recursive datatypes, and the selection of a component of a tuple that is constructed to the
   component (`Lowers.tupleSel`). A tuple of components of kinds that relate
   them as any values is lowered to the tuple of what they are lowered to, as
   any value, and the selection of a component of such a tuple to the selection
@@ -2236,10 +2239,13 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   the theorems are stated for all the readings, and `inox-solution` reports
   the reading with these kinds where the other trusts something and this one
   trusts less, and the reading by members where that still trusts something
-  and this one trusts less (`joined`). The query may assume the invariant of a field
-  of a variable of a datatype with one constructor, as Inox assumes it of the
-  values of the datatype (`typings`), which holds of the values that Inox gives
-  their types (`typing_holds`), with enough fuel, and what a constraint of the
+  and this one trusts less (`joined`). The query may assume the invariant of a
+  variable of a datatype without type parameters, and that of a field
+  of a variable of a datatype with one constructor, as Inox assumes them of the
+  values of the datatypes where it reads their fields (`typings`), which hold of
+  the values that Inox gives their types (`var_typing_holds`, `typing_holds`),
+  with enough fuel; the parameter of an invariant is of the kind of the values of
+  its datatype, so that its body reads their fields; and what a constraint of the
   input, after its steps, is lowered to, as that holds where the constraints
   do. A variable of a refinement of an integer, a Boolean, a real or a
   bit-vector whose predicate mentions its own variable only is read as a
