@@ -1776,6 +1776,24 @@ def condTerms : Term → List Term
   | .Apply (.Apply (.UOp .and) a) b => condTerms a ++ condTerms b
   | _ => []
 
+/-- The names that Logos reads the symbols that the checker declares for what it doesn't read
+(`Inox/Opaque.lean`), whose names start with `inox.`, with: Logos names the `i`-th constant or
+function that the declarations declare `@u.i`. -/
+def opaqueNames (checked : Checked) : Std.HashSet SmtEval.native_String := Id.run do
+  let mut i := 0
+  let mut out : Std.HashSet SmtEval.native_String := {}
+  for c in declarations checked do
+    match c with
+    | .expr (.atom "declare-const" :: .atom n :: _) | .expr (.atom "declare-fun" :: .atom n :: _) =>
+      i := i + 1
+      if n.startsWith "inox." then out := out.insert (s!"@u.{i}".toList.map Char.toNat)
+    | _ => pure ()
+  return out
+
+/-- Whether the term `t` mentions one of the symbols `names`. -/
+def mentionsAny (names : Std.HashSet SmtEval.native_String) (t : Term) : Bool :=
+  (addClauseNames {} [t]).toList.any names.contains
+
 /-- What the trusted steps of the proof conclude (`Checked.trusted`), as Logos reads them after the
 declarations; none if Logos can't read them, which only makes the check fail. -/
 def trustedTerms (checked : Checked) : List Term :=
@@ -1815,7 +1833,15 @@ def termSteps (checked : Checked) (tups : List SmtEval.native_String := [])
       let conds := ((query.flatMap condTerms).filter fun c =>
         !hasMark c && noBinder (__eo_to_smt c) && mentionsNone r.fresh c &&
           !r.base.contains c).eraseDups
-      { r with assums, query, base := r.base ++ conds, trusted := trustedTerms checked, fns }
+      -- what a trusted step concludes of the symbols that stand for what Logos doesn't read
+      -- holds where they mean what SMT-LIB says, not in every model: it is a fact
+      let names := opaqueNames checked
+      let (opq, trusted) := (trustedTerms checked).zip checked.trusted |>.partition
+        fun (t, _) => !names.isEmpty && mentionsAny names t
+      { r with assums, query, base := r.base ++ conds, trusted := trusted.map (·.1), fns,
+               facts := r.facts ++ opq.map (·.1),
+               kinds := r.kinds ++ opq.map fun (_, c) => ("Trusted", c),
+               tags := r.tags ++ opq.map fun _ => none }
 
 /-- A hash of a term, for the set of the clauses: equal terms have equal hashes, which is all
 `Std.HashSet` needs of it. -/

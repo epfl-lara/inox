@@ -233,7 +233,12 @@ object Lowering {
 
     private def isLiteral(t: String): Boolean =
       t == "true" || t == "false" || t.nonEmpty && t.forall(_.isDigit) || t.matches("[0-9]+\\.[0-9]+") ||
-      t.matches("#b[01]+") || t.matches("#x[0-9a-fA-F]+") || t.startsWith("\"")
+      t.matches("#b[01]+") || t.matches("#x[0-9a-fA-F]+") || t.startsWith("\"") || roundingModes(t)
+
+    /** The rounding modes of SMT-LIB, by their long and short names, which are literals too. */
+    private val roundingModes: Set[String] = Set(
+      "roundNearestTiesToEven", "RNE", "roundNearestTiesToAway", "RNA", "roundTowardPositive", "RTP",
+      "roundTowardNegative", "RTN", "roundTowardZero", "RTZ")
 
     private def isVariable(a: Atom, bound: Set[Atom]): Boolean = bound(a) || source(a, "variable").nonEmpty
 

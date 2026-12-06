@@ -324,7 +324,7 @@ def read (certificate : Logos.Sexp) (trusted : Bool) : Read × Option Read :=
   let accepted := match logos with
     | .ok checked =>
       -- Logos runs again only to say why the proof is refused
-      if !trusted && !checked.trusted.isEmpty then acceptTrusting trusted certificate
+      if !trusted && checked.trustedSteps != 0 then acceptTrusting trusted certificate
       else .ok checked
     | .error why => .error why
   let names := tupleNames certificate

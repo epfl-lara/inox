@@ -90,8 +90,14 @@ def isBinary (t : String) : Bool := digitsAfter t "#b" fun c => c == '0' || c ==
 def isHex (t : String) : Bool :=
   digitsAfter t "#x" fun c => c.isDigit || ('a' ≤ c && c ≤ 'f') || ('A' ≤ c && c ≤ 'F')
 
+/-- The rounding modes of SMT-LIB, by their long and short names, which are literals too. -/
+def roundingModes : List String :=
+  ["roundNearestTiesToEven", "RNE", "roundNearestTiesToAway", "RNA", "roundTowardPositive", "RTP",
+    "roundTowardNegative", "RTN", "roundTowardZero", "RTZ"]
+
 def isLiteral (t : String) : Bool :=
-  t == "true" || t == "false" || isDigits t || isDecimal t || isBinary t || isHex t || t.startsWith "\""
+  t == "true" || t == "false" || isDigits t || isDecimal t || isBinary t || isHex t ||
+    t.startsWith "\"" || roundingModes.contains t
 
 def intSort : Sexp := .atom "Int"
 def bitVector (n : Nat) : Sexp := .expr [.atom "_", .atom "BitVec", .atom (toString n)]

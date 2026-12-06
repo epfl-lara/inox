@@ -38,6 +38,31 @@ proof (from `no_good_model_of_accept` to `no_input_solution`) take as a
 hypothesis that what they conclude holds in every model
 (`TermSteps.TrustedHold`), which holds of a proof without any.
 
+Logos reads neither the constant arrays of SMT-LIB, `((as const (Array K V))
+v)`, nor floating-point numbers. Before Logos reads a proof and the clauses,
+the checker makes each of these a symbol that the proof declares
+([`Inox/Opaque.lean`](Inox/Opaque.lean), `Checked.abstracted`): a constant
+array the application `(inox.const v)` of a function of the sort of its values
+to that of the arrays, a floating-point sort `(_ FloatingPoint e s)` the sort
+`inox.fp!e!s` and `RoundingMode` the sort `inox.RoundingMode`, both declared
+without parameters, a literal, a special value or a rounding mode a constant of
+these sorts, and an operation on floating-point numbers the application of a
+function of the sorts of its operands (`inox.fp.lt` for `fp.lt`,
+`inox.to_fp!e!s` for `(_ to_fp e s)`). Logos tells functions of one name apart
+by their sorts. It reads these symbols as uninterpreted ones, so that a step
+that needs what they mean is not one it checks: cvc5 gives the steps about
+floating-point numbers as trusted ones, and the step of the rule
+`arrays-select-const`, whose conclusion is its argument, becomes one. What
+these trusted steps conclude doesn't hold in every model, only in those where
+the symbols mean what SMT-LIB says: the checker makes them facts of the kind
+`Trusted` (`termSteps`), which the theorems take as hypotheses as they take the
+other facts (`hfacts`), and doesn't refuse them without `--trusted`
+(`Checked.trustedSteps`). A term whose sorts the abstraction doesn't find, and
+the skolems that cvc5 introduces when it reduces floating-point numbers to
+bit-vectors (`(@fp.SIGN (_ BitVec 1))`, printed without the term they are the
+sign of, so that two of them can't be told apart), stay as they are, and Logos
+refuses to read them.
+
 With `--rules`, it checks the rules only. With `--terms`, it also checks the
 rules on the terms that Logos reads, and prints which facts it covers (see
 below); `--remaining` also prints the facts that remain.

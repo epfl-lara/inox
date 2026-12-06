@@ -39,8 +39,8 @@ def main (args : List String) : IO UInt32 := do
         | .ok certificate =>
           match (if rulesOnly then check certificate else accept certificate) with
           | .ok c =>
-            if !trusted && !c.trusted.isEmpty then
-              .error s!"the proof has {c.trusted.length} trusted steps, which the checker trusts only with --trusted"
+            if !trusted && c.trustedSteps != 0 then
+              .error s!"the proof has {c.trustedSteps} trusted steps, which the checker trusts only with --trusted"
             else .ok c
           | .error e => .error e
       let result : Check (Checked × String) := match result with
@@ -66,7 +66,9 @@ def main (args : List String) : IO UInt32 := do
               if !ctx.contains d then IO.println s!"  dropped definition: {repr d}"
         IO.println (s!"ok   {file} {n}: {c.asserts} asserts, {c.rules} rules, " ++
           s!"{c.instances} instances, {c.templates} templates{onTerms}" ++
-          (if c.trusted.isEmpty then "" else s!", trusting {c.trusted.length} steps of the proof"))
+          (if c.trustedSteps == 0 then "" else s!", trusting {c.trustedSteps} steps of the proof") ++
+          (if c.opaqueTrusted == 0 then "" else
+            s!", {c.opaqueTrusted} trusted steps about what Logos doesn't read as facts"))
       | .error why =>
         failed := true
         IO.println s!"FAIL {file} {n}: {why}"
