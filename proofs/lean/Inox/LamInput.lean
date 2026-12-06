@@ -976,9 +976,9 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       cases h2
     · rfl
   have hB : ∀ e ∈ r.equations, HasBody G P (sigOf e) (bodyOf e) := fun e he =>
-    (eqBody_of_checkR [] (U := freeSigs r) (extra := []) hD hF hS' he
+    (eqBody_of_checkR [] (U := freeSigs r) (extra := []) (fe := .NoFunctionEquality) hD hF hS' he
       (List.all_eq_true.mp hE' e he) (hGe e he)).2.1
-  have hns := no_solution_of_reachedA (G := G) (extra := []) sound hO hty hAccept hr hcheck htrust
+  have hns := no_solution_of_reachedA (G := G) (extra := []) (fe := .NoFunctionEquality) sound hO hty hAccept hr hcheck htrust
     hsrc hreached hGe
     ⟨(fun sg hsg => by
       refine Or.inl ⟨freeSigs_app (by rw [Inox.termSteps_fns hr]) sg hsg, Or.inr ?_⟩

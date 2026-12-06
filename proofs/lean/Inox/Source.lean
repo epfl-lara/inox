@@ -607,6 +607,12 @@ def fnEqB (S : List Sig) : K → Bool
   | .fn ks b => (findApp S (K.tys ks) b.ty).isSome
   | _ => false
 
+/-- Whether `k` is the kind of the sets of functions that a dispatcher of the script applies:
+two such sets are equal when each element of one is an element of the other. -/
+def setFnEqB (S : List Sig) : K → Bool
+  | .set k => fnEqB S k
+  | _ => false
+
 /-- The semantics compares the values of a kind that `infer` accepts in an equality. -/
 theorem cmp_of_kind {D : List Data} (hF : FoData D) {S : List Sig} {k : K}
     (h : (k.isFo || fnEqB S k) = true) : EqTy D k.ty ∨ FunEq S k.ty := by
@@ -634,7 +640,7 @@ def infer (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Optio
   | .Equals a b =>
     match infer D S Γ a, infer D S Γ b with
     | some k, some k' =>
-      if k = k' ∧ (k.isFo || fnEqB S k) = true then some .bool
+      if k = k' ∧ (k.isFo || fnEqB S k || setFnEqB S k) = true then some .bool
       else none
     | _, _ => none
   | .BVLiteral s w x =>
@@ -875,10 +881,18 @@ theorem infer_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (I
         obtain ⟨hk, hfo⟩ := hk
         subst hk; subst h
         refine .equals (infer_sound hD hF S Γ a _ ha) (infer_sound hD hF S Γ b _ hb) ?_
+        rcases Bool.or_eq_true_iff.mp hfo with hfo | hsn
+        swap
+        · cases k1 with
+          | set k =>
+            cases k with
+            | fn ks b => exact .inr (.inr ⟨_, rfl, _, _, rfl, hsn⟩)
+            | _ => cases hsn
+          | _ => cases hsn
         rcases Bool.or_eq_true_iff.mp hfo with hfo | hfn
         · exact .inl ⟨K.fo _ hfo, .inr hF⟩
         · cases k1 with
-          | fn ks b => exact .inr ⟨_, _, rfl, hfn⟩
+          | fn ks b => exact .inr (.inl ⟨_, _, rfl, hfn⟩)
           | _ => cases hfn
       · cases h
     · cases h
@@ -1751,6 +1765,7 @@ mutual
 def fnTy (tl : List native_String) : FnTy → Ty
   | .base T => tyOf tl T
   | .fn as b => .FunctionType (fnTys tl as) (fnTy tl b)
+  | .set a => .SetType (fnTy tl a)
 /-- The types of `fnTy`. -/
 def fnTys (tl : List native_String) : List FnTy → List Ty
   | [] => []
@@ -1962,18 +1977,20 @@ def programWith (D : List Data) (eqs : List Equation) (extra : List FunDef) : Pr
   .Program (eqs.map funOf ++ extra) (D.flatMap ctorsOfData)
     (D.map fun d => .Sort d.name [] none none) [] .NoFunctionEquality .PartialFunctions
 
-/-- `programWith` where the fields of the constructors have the refinements `R`. -/
+/-- `programWith` where the fields of the constructors have the refinements `R`, which compares
+function values as `fe` says: not at all unless it is given, or by their values. -/
 def programWithR (D : List Data) (R : List Refinement) (eqs : List Equation)
-    (extra : List FunDef) : Program :=
+    (extra : List FunDef) (fe : FunctionEquality := .NoFunctionEquality) : Program :=
   .Program (eqs.map funOf ++ extra) (D.flatMap (ctorsOfDataR R))
-    (D.map fun d => .Sort d.name [] none none) [] .NoFunctionEquality .PartialFunctions
+    (D.map fun d => .Sort d.name [] none none) [] fe .PartialFunctions
 
 theorem programWithR_nil (D : List Data) (eqs : List Equation) (extra : List FunDef) :
     programWithR D [] eqs extra = programWith D eqs extra := by
   simp [programWithR, programWith, ctorsOfDataR_nil]
 
 theorem progData_programWithR (D : List Data) (R : List Refinement) (eqs : List Equation)
-    (extra : List FunDef) : ProgData D (programWithR D R eqs extra) := by
+    (extra : List FunDef) (fe : FunctionEquality := .NoFunctionEquality) :
+    ProgData D (programWithR D R eqs extra fe) := by
   simp only [programWithR, ProgData]
   exact ⟨fun c d i fs h => ⟨⟨_, lookup_ctor_ofR R h, fieldParams_refine R c fs⟩,
       lookup_sort_of (findCtor_spec h).1⟩,
@@ -2171,8 +2188,9 @@ variable {G : Graph} {O : Oracle} {D : List Data}
 `extra` after them and the refinements `R`. -/
 theorem eqCheck_specR (R : List Refinement) (hD : DataOk D) (hF : FoData D) {eqs : List Equation} {U : List Sig}
     {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true) {e : Equation}
-    (he : e ∈ eqs) (h : eqCheck D (sigsOf eqs ++ U) e = true) (hG : G (sigOf e).name = none) :
-    EqFor G (programWithR D R eqs extra) D (sigsOf eqs ++ U) (sigOf e) e := by
+    (he : e ∈ eqs) (h : eqCheck D (sigsOf eqs ++ U) e = true) (hG : G (sigOf e).name = none)
+    {fe : FunctionEquality} :
+    EqFor G (programWithR D R eqs extra fe) D (sigsOf eqs ++ U) (sigOf e) e := by
   simp only [eqCheck, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨hp, ht⟩, hk⟩, hi⟩ := h
   obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hk
@@ -2187,7 +2205,7 @@ theorem eqCheck_spec (hD : DataOk D) (hF : FoData D) {eqs : List Equation} {U : 
     {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true) {e : Equation}
     (he : e ∈ eqs) (h : eqCheck D (sigsOf eqs ++ U) e = true) (hG : G (sigOf e).name = none) :
     EqFor G (programWith D eqs extra) D (sigsOf eqs ++ U) (sigOf e) e := by
-  simpa only [programWithR_nil] using eqCheck_specR [] (extra := extra) hD hF hS he h hG
+  simpa only [programWithR_nil] using eqCheck_specR [] (extra := extra) (fe := .NoFunctionEquality) hD hF hS he h hG
 
 /-- The functions `U` that no equation defines have bodies of their types in `P`, or the graph
 `G` answers their calls with values of their types, or they apply function values as the
@@ -2201,9 +2219,10 @@ theorem progTy_of_checkR (R : List Refinement) (hD : DataOk D) (hF : FoData D) {
     {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true)
     (h : eqs.all (eqCheck D (sigsOf eqs ++ U)) = true)
     (hG : ∀ e ∈ eqs, G (sigOf e).name = none)
-    (hU : FreeOk G O (programWithR D R eqs extra) D (sigsOf eqs ++ U) U) :
-    ProgTy G O D (sigsOf eqs ++ U) (programWithR D R eqs extra) := by
-  refine ⟨fun s hs => ?_, progData_programWithR D R eqs _, fun s hs hf => ?_⟩
+    {fe : FunctionEquality}
+    (hU : FreeOk G O (programWithR D R eqs extra fe) D (sigsOf eqs ++ U) U) :
+    ProgTy G O D (sigsOf eqs ++ U) (programWithR D R eqs extra fe) := by
+  refine ⟨fun s hs => ?_, progData_programWithR D R eqs _ fe, fun s hs hf => ?_⟩
   swap
   · rcases List.mem_append.mp hs with hs | hs
     · obtain ⟨e, -, rfl⟩ := List.mem_map.mp hs
@@ -2222,7 +2241,7 @@ theorem progTy_of_check (hD : DataOk D) (hF : FoData D) {eqs : List Equation} {U
     (hU : FreeOk G O (programWith D eqs extra) D (sigsOf eqs ++ U) U) :
     ProgTy G O D (sigsOf eqs ++ U) (programWith D eqs extra) := by
   simpa only [programWithR_nil] using
-    progTy_of_checkR [] hD hF hS h hG (by simpa only [programWithR_nil] using hU)
+    progTy_of_checkR [] (fe := .NoFunctionEquality) hD hF hS h hG (by simpa only [programWithR_nil] using hU)
 
 /-- Bodies of their types for the functions that no equation defines, as functions of the
 program, or a graph that answers their calls. -/

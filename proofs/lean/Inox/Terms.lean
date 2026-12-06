@@ -934,11 +934,13 @@ def Derived.clause (d : Derived) : Term := Extend.mkImp d.blocker d.target
 
 /-! ## The defining equations of the functions -/
 
-/-- The type of a symbol that the hints of a reading name as a function value: a sort of the
-script, or the functions from types to a type. -/
+/-- The type of a symbol that the hints of a reading name as a function value or as a set of
+function values: a sort of the script, the functions from types to a type, or the sets of a
+type. -/
 inductive FnTy where
   | base (T : SmtType)
   | fn (as : List FnTy) (b : FnTy)
+  | set (a : FnTy)
 
 /-- The function values that a certificate names, a hint of the reading of its terms. -/
 structure FnHints where
@@ -2011,7 +2013,8 @@ def cmpR (t : SmtTerm) : SmtTerm :=
 reduced, an equality of two terms that reduce to the same term is true and one of two
 integers is decided, and the tester of a
 constructor applied to a constructor is decided, as is one of `x` where that of another
-constructor is known true of it, and a comparison of two integers is decided (`cmpR`). -/
+constructor is known true of it, and a comparison of two integers is decided (`cmpR`). The
+arguments of an application are reduced. -/
 def red (K : List (SmtTerm × Bool)) : SmtTerm → SmtTerm
   | .ite c a b => lookupOr K (.ite c a b) (match red K c with
     | .Boolean true => red K a
@@ -2030,6 +2033,10 @@ def red (K : List (SmtTerm × Bool)) : SmtTerm → SmtTerm
     lookupOr K (.eq x y) (eqR (red K x) (red K y))
   | .Apply (.DtTester s d i) x => lookupOr K (.Apply (.DtTester s d i) x)
     (if otherTester K s d i x then .Boolean false else testerR s d i x)
+  | .Apply (.Apply g y) x => lookupOr K (.Apply (.Apply g y) x) (match red K (.Apply g y) with
+    | .Apply g' y' => .Apply (.Apply g' y') (red K x)
+    | _ => .Apply (.Apply g y) (red K x))
+  | .Apply f x => lookupOr K (.Apply f x) (.Apply f (red K x))
   | t => lookupOr K t (cmpR t)
 
 /-- The literals that the true disjunctions of `K` with an operand that reduces to false under `K`
@@ -2118,6 +2125,10 @@ def redM (m : Std.HashMap SmtTerm Bool) (K : List (SmtTerm × Bool)) : SmtTerm �
       (eqR (redM m K x) (redM m K y))
   | .Apply (.DtTester s d i) x => lookupOrM m (.Apply (.DtTester s d i) x)
     (if otherTester K s d i x then .Boolean false else testerR s d i x)
+  | .Apply (.Apply g y) x => lookupOrM m (.Apply (.Apply g y) x) (match redM m K (.Apply g y) with
+    | .Apply g' y' => .Apply (.Apply g' y') (redM m K x)
+    | _ => .Apply (.Apply g y) (redM m K x))
+  | .Apply f x => lookupOrM m (.Apply f x) (.Apply f (redM m K x))
   | t => lookupOrM m t (cmpR t)
 
 theorem redM_eq (K : List (SmtTerm × Bool)) (t : SmtTerm) : redM (litMap K) K t = red K t := by

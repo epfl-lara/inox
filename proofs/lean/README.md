@@ -1669,7 +1669,13 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   values of that type says whether they are the same value of Logos, where it
   has an answer (the last condition of `AppSig`): a program that doesn't
   compare functions has none, and for the others it is a condition on the
-  integers of the function values. [`Applied.lean`](Inox/Applied.lean) proves these for the
+  integers of the function values. An equality of two sets of such function
+  values is of the fragment too (`setFnEqB`): the semantics compares two sets
+  by whether each element of one is in the other, which says whether they are
+  the same set of Logos where the comparisons of their elements have answers
+  (`subset_cmp`). A variable whose type is a set of function values is read
+  with that type from the hints (`FnTy.set`), as the variables of function
+  values are. [`Applied.lean`](Inox/Applied.lean) proves these for the
   applications of the semantics, where the oracle types the function values
   (`apply_has_type`, `apply_same`), so that a dispatcher of function values
   whose arguments and results are integers, Booleans, bit-vectors or function
@@ -1683,7 +1689,13 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   dispatcher of functions from integers, Booleans and bit-vectors to one of
   these (`appSig_ext`): function values with the same integer have the same
   values, with some fuel, and the semantics compares two of them equal
-  exactly when they have the same integer. The signatures read from a certificate have the
+  exactly when they have the same integer. The theorems of the check are of
+  the program of the certificate with either equality of functions
+  (`programWithR … fe`): the program that doesn't compare functions gets
+  stuck on an equality or a membership of function values, so that a query
+  that evaluates one has no solution there whatever its certificate, and the
+  theorems say something of such a query for the program that compares them
+  by their values. The signatures read from a certificate have the
   dispatchers that its hints name (see `Inox/Source.lean` above).
   The script also has, for a type of function values, a function that says
   where their applications fail. It is a function of the signatures
@@ -1732,6 +1744,42 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   (`lambdaCopies` of [`Terms.lean`](Inox/Terms.lean)).
   Where the body may fail, the clause of a copy holds unless the body fails
   at the arguments, as that of the lambda does (`guardedAt`).
+  The arguments are terms of integers or Booleans, or the constants of
+  variables of the query, which may be function values (`argOkV`,
+  `args_valsV`): another term of the sort of a function value may be the
+  code of none.
+  Where evaluation goes through an application of the dispatcher under the
+  guard of a fact, and the literals that the guard makes known make the
+  function value the lambda, the body of the lambda has a value at the
+  arguments, so its failure term is false there (`closHoldClauses`,
+  `closHoldClause_sound`): the application has a value, and so has that of the
+  closure, which is the same value of Logos (`AppSig`). The facts that a
+  divisor of the body is not zero, or that an assumption of the body holds,
+  at an application of the query follow from this clause. The clause has the
+  failure term reduced, so that it makes the literals of the term known, and
+  it is stated without a guard where evaluation goes through the application
+  whatever the guard.
+  The body of such a lambda may call a function whose body is an assumption
+  of a pure body: the check takes the clause of each such call in the facts,
+  that the call is the body where the assumption holds (`closCallClauses`,
+  as `callClauses` where the lambdas are those of `LamBody`).
+  The body may also call a function of the program at an application that
+  evaluation goes through: an activation literal then guards the call where
+  under each of its blockers the body of the lambda, with the arguments of
+  the application for its parameters, reaches the call (`reachesLam`,
+  `Paths.guardsL`). `guardedCallsL` adds these pairs to those of
+  `guardedCalls`, and the instances of the defining equations, the
+  assumptions and the refinements of these calls are covered as those of the
+  other guarded calls are; the application gives a value, the function value
+  is the closure, so its body has a value (`AppSig`) and so have the calls
+  that it reaches (`called_of_reachesLam`).
+  The reduction of the entailment reduces the arguments of applications
+  (`red`, `eval_red`), so that a call at a conditional argument is the call at
+  the branch that the known literals choose. A clause of a step may define a
+  Boolean from a local symbol that names a value, such as whether the
+  argument of a call is zero: the check also takes the clauses of the steps
+  with the definitions of these symbols in place (`valueClauses`), which the
+  reduction then decides.
   A fact may state that a symbol is false, under a guard or not, where the
   certificate has no definition of the symbol: the failure of a call that the
   solver never reached. Such a symbol is defined as false where it is fresh
