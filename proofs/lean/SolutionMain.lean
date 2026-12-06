@@ -153,6 +153,20 @@ def dataSorts : Logos.Sexp → List (Logos.Sexp × String)
     | _ => []
   | _ => []
 
+/-- The functions that the sexp `t` compares the values of, `(< (O a) (O' b))`. -/
+partial def comparedFns : Logos.Sexp → List String
+  | .expr [.atom "<", .expr [.atom o, _], .expr [.atom o', _]] => [o, o']
+  | .expr items => items.flatMap comparedFns
+  | .atom _ => []
+
+/-- The functions that the meanings of capture markers compare the values of: the orders of the
+function values that lambdas capture, `(((as typing S) "capture" x f) (assume (< (O x) (O f)) true))`. -/
+partial def captureOrders : Logos.Sexp → List String
+  | .expr [.expr (_ :: .atom q :: _), rhs] =>
+    if q == "\"capture\"" || q == "capture" then comparedFns rhs else captureOrders rhs
+  | .expr items => items.flatMap captureOrders
+  | .atom _ => []
+
 /-- The type that the table of the solver's symbols writes as `t`, where it is of integers, of
 Booleans, a datatype of `sorts` or of functions over such types. -/
 partial def hintTy (sorts : List (Logos.Sexp × String)) : Logos.Sexp → Option FnTy
@@ -250,8 +264,20 @@ def fnHints : Logos.Sexp → FnHints
                 | _ => false) then (vars.lookup (nat l)).map (nat f, ·) else none
           | _ => none
       | _ => none).foldl (fun acc p => if acc.any (·.1 == p.1) then acc else acc ++ [p]) []
+    -- the functions that order the function values that lambdas capture, at the types of their
+    -- parameters in the definitions of the sources
+    let decls := (items.flatMap fun
+      | .expr (.atom "source-definitions" :: ds) => ds
+      | _ => []).filterMap fun
+        | .expr [.atom "declare-fun", .atom name, .expr [ty], .atom "Int"] => match hintTy sorts ty with
+          | some (.fn as b) => some (name, FnTy.fn as b)
+          | _ => none
+        | _ => none
+    let ords := ((captureOrders (.expr items)).filterMap fun o => (decls.lookup o).map (nat o, ·)).foldl
+      (fun acc p => if acc.any (·.1 == p.1) then acc else acc ++ [p]) []
     { vars
       fails
+      ords
       apps := symbols.filterMap fun
         | .expr [.atom name, .atom "application", _, ty] => match hintTy sorts ty with
           | some (.fn as b) => some (nat name, .fn as b)
@@ -268,12 +294,12 @@ def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
     | .ok checked =>
       -- the names that Logos reads the symbols of the hints with
       let names := Inox.Joined.logosNames checked
-        ((fns.vars ++ fns.apps ++ fns.fails).map fun p => String.ofList (p.1.map Char.ofNat))
+        ((fns.vars ++ fns.apps ++ fns.fails ++ fns.ords).map fun p => String.ofList (p.1.map Char.ofNat))
       let named (l : List (SmtEval.native_String × FnTy)) := l.filterMap fun p =>
         (names.lookup (String.ofList (p.1.map Char.ofNat))).map fun y =>
           (y.toList.map Char.toNat, p.2)
       termSteps checked (tups.map fun s => s.toList.map Char.toNat)
-        { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails }
+        { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails, ords := named fns.ords }
   let cover := match steps with
     | .ok r => if r.check && sourceCheck r then some (coverT r [] [] false [] [] (lamsOf r) true) else none
     | .error _ => none
@@ -296,7 +322,7 @@ def read (certificate : Logos.Sexp) (trusted : Bool) : Read × Option Read :=
   let names := tupleNames certificate
   let fns := fnHints certificate
   (readWith certificate logos accepted [],
-    if names.isEmpty && fns.vars.isEmpty && fns.apps.isEmpty then none
+    if names.isEmpty && fns.vars.isEmpty && fns.apps.isEmpty && fns.ords.isEmpty then none
     else some (readWith certificate logos accepted names fns))
 
 /-- What to say where the check takes the equations of lambdas (`lamsOf`): the theorem is then

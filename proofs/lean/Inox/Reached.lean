@@ -1374,6 +1374,46 @@ their bodies may call the functions of an assumption. -/
 def closCallClauses (r : TermSteps) (D : List Data) (Lc : List Equation) : List SmtTerm :=
   if Lc.isEmpty then [] else callClauses r D
 
+/-- Whether the closure of the body `b` with the parameters `ps` captures the variable `y`: it
+occurs free in the body (`occursFree`) and is no parameter (`Captures`). -/
+def capturesB (ps : List (Id × Ty)) (b : Expr) (y : Id) : Bool :=
+  !(ps.any fun p => decide (p.1 = y)) && occursFree y b
+
+/-- Whether `T` is a function type. -/
+def isFnTyB : Ty → Bool
+  | .FunctionType _ _ => true
+  | _ => false
+
+/-- The clause that the function value of the variable `y` of the query, which the body of the
+lambda of the equation `e` captures, comes before the lambda in the orders `o` and `o'` of their
+types: `(< (o y) (o' l))`, where `l` is the variable of the lambda. -/
+def ordClause (D : List Data) (Γ : List (Id × Ty)) (e : Equation) (o o' : Sig) (y : Id) :
+    Option SmtTerm :=
+  match (sigOf e).params, o.params, o'.params, Γ.lookup y with
+  | (l, L) :: xs, [(_, T)], [(_, T')], some Y =>
+    if o.ord && o'.ord && tyBeq T Y && tyBeq T' L && isFnTyB Y && isFnTyB L &&
+        capturesB xs (bodyOf e) y then
+      some (.lt (.Apply (.UConst (nm o.name) (o.toDef D).ty) (.UConst (nm y) (trT D Y)))
+        (.Apply (.UConst (nm o'.name) (o'.toDef D).ty) (.UConst (nm l) (trT D L))))
+    else none
+  | _, _, _, _ => none
+
+/-- The clauses that the facts `(=> g (< (o y) (o' l)))` that order the captures of the lambdas
+of `Lc` follow from (`ordClause`): the function values of the variables of the query that a lambda
+captures come before it. -/
+def ordClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
+    (Lc : List Equation) : List SmtTerm :=
+  if Lc.isEmpty then []
+  else (r.facts.map __eo_to_smt).flatMap fun φ => match φ with
+    | .imp _ (.lt (.Apply (.UConst so _) (.UConst sy _)) (.Apply (.UConst so' _) (.UConst sl _))) =>
+      (S.filter fun o => o.ord && decide (nm o.name = so)).flatMap fun o =>
+        (S.filter fun o' => o'.ord && decide (nm o'.name = so')).flatMap fun o' =>
+          (Γ.filter fun p => decide (nm p.1 = sy)).flatMap fun p =>
+            (Lc.filter fun e => match (sigOf e).params with
+              | (l, _) :: _ => decide (nm l = sl)
+              | [] => false).filterMap fun e => ordClause D Γ e o o' p.1
+    | _ => []
+
 /-- The clauses about the applications of lambdas: they don't fail where their bodies can't, and
 the witnesses. -/
 def lamClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
@@ -1688,6 +1728,7 @@ def reachedCoveredT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
       (r.facts.map __eo_to_smt) ++
     closHoldClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
     closCallClauses r (dataOf r) Lc ++
+    ordClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
     valueClauses r ++
     witClausesV r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) wit ++
     (substClauses r covered ++ refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra)
@@ -1845,6 +1886,7 @@ def coverT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
       (r.facts.map __eo_to_smt) ++
       closHoldClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
       closCallClauses r (dataOf r) Lc ++
+      ordClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
       valueClauses r ++
       witClausesV r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) wit ++
       (substClauses r c0.covers ++
@@ -5310,6 +5352,103 @@ theorem closValClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       rw [hx]
       rfl
 
+/-- A value of a function type is a closure. -/
+theorem closure_of_hasV {v : Value} {As : List Ty} {B : Ty} (h : HasV D v (.FunctionType As B)) :
+    ∃ ps b e, v = .ClosureV ps b e := by
+  cases v <;> simp [HasV] at h
+  exact ⟨_, _, _, rfl⟩
+
+/-- The clause that a captured function value comes before the lambda (`ordClause`) holds where
+the calls and the variables agree, and the lambda is the closure of its body (`LamClos`): the
+orders are a rank of the codes that decreases along captures (`OrdOk`). -/
+theorem ordClause_sound (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
+    (hE : EnvTy D Γ env) {M : SmtModel} (hA : Agrees G O P D S Γ env M) {e : Equation}
+    (hL : LamClos D S Γ env e) {o o' : Sig} (ho : o ∈ S) (ho' : o' ∈ S) {y : Id} {c : SmtTerm}
+    (h : ordClause D Γ e o o' y = some c) : __smtx_model_eval M c = SmtValue.Boolean true := by
+  obtain ⟨l, L, xs, s, hps, hΓl, -, -, -, -, -, -, -, -, -, -, hvars, cv, hcv, hcl, htr⟩ := hL
+  unfold ordClause at h
+  rw [hps] at h
+  rcases hpo : o.params with _ | ⟨⟨pn, T⟩, _ | ⟨_, _⟩⟩ <;> rw [hpo] at h <;> try (cases h; done)
+  rcases hpo' : o'.params with _ | ⟨⟨pn', T'⟩, _ | ⟨_, _⟩⟩ <;> rw [hpo'] at h <;> try (cases h; done)
+  rcases hΓy : Γ.lookup y with _ | Y <;> rw [hΓy] at h
+  · cases h
+  dsimp only at h
+  split at h
+  swap
+  · cases h
+  rename_i hc
+  cases h
+  simp only [Bool.and_eq_true] at hc
+  obtain ⟨⟨⟨⟨⟨⟨hoo, hoo'⟩, hTY⟩, hTL⟩, hY⟩, hLf⟩, hcap⟩ := hc
+  have hTY := tyBeq_eq _ _ hTY
+  have hTL := tyBeq_eq _ _ hTL
+  subst hTY hTL
+  -- the values of the captured variable and of the lambda
+  obtain ⟨w, hw⟩ := hvars y _ hΓy
+  have hwT := hE y _ hΓy w hw
+  have hcvT := hE l _ hΓl cv hcv
+  obtain ⟨As, B, rfl⟩ : ∃ As B, T = .FunctionType As B := by
+    cases T <;> simp [isFnTyB] at hY; exact ⟨_, _, rfl⟩
+  obtain ⟨As', B', rfl⟩ : ∃ As B, T' = .FunctionType As B := by
+    cases T' <;> simp [isFnTyB] at hLf; exact ⟨_, _, rfl⟩
+  obtain ⟨wp, wb, we, rfl⟩ := closure_of_hasV hwT
+  obtain ⟨cp, cb, ce, rfl⟩ := closure_of_hasV hcvT
+  -- the orders are the rank of the codes
+  obtain ⟨rank, hrank⟩ := hP.ords
+  obtain ⟨hdec, g, hg, hgv⟩ := hrank o ho hoo
+  obtain ⟨-, g', hg', hgv'⟩ := hrank o' ho' hoo'
+  have happ : ∀ (q : Sig) (gq : List Value → Result Value), q ∈ S → G q.name = some gq →
+      (∀ v, gq [v] = .Ok (.IntV (rank (funCode v)))) → ∀ (v : Value) (pn : Id) (U : Ty),
+      q.params = [(pn, U)] → HasV D v U →
+      applyAll M (__smtx_model_eval M (.UConst (nm q.name) (q.toDef D).ty)) [trV D v] =
+        .Numeral (rank (funCode v)) := by
+    intro q gq hq hgq hgqv v pn U hqp hv
+    have hcall := hA.1 1 |>.1 q hq [] [v] (.IntV (rank (funCode v)))
+      (by rw [hqp]; exact .cons hv .nil)
+      (by rw [fcall_graph hgq (by omega)]; exact hgqv v)
+    simpa [trV] using hcall
+  have hy := hA.2 y _ hΓy _ hw
+  have hl := hA.2 l _ hΓl _ hcv
+  have h1 := happ o g ho hg hgv _ _ _ hpo hwT
+  have h2 := happ o' g' ho' hg' hgv' _ _ _ hpo' hcvT
+  simp only [applyAll, __smtx_model_eval] at hy hl h1 h2 ⊢
+  rw [hy, hl, h1, h2]
+  -- the codes of the lambda and of its closure are the same
+  have hcode : funCode (.ClosureV cp cb ce) = funCode (.ClosureV (lamParams xs) (bodyOf e) env) := by
+    simpa [trV] using htr
+  rw [hcode]
+  -- the closure captures the value of `y`, which is a closure
+  obtain ⟨tys, vars⟩ := env
+  have hcapt : Captures (.ClosureV (lamParams xs) (bodyOf e) (.Env tys vars)) (.ClosureV wp wb we) := by
+    simp only [capturesB, Bool.and_eq_true, Bool.not_eq_true', List.any_eq_false,
+      decide_eq_true_eq] at hcap
+    refine ⟨_, _, _, _, y, rfl, ?_, hcap.2, hw⟩
+    rw [param_ids_lamParams]
+    intro hy
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hy
+    exact hcap.1 p hp rfl
+  have hlt := hdec _ _ wp wb we hcapt (.refl _)
+  simp [__smtx_model_eval_lt, native_zlt, hlt]
+
+/-- `ordClause_sound` of each clause of `ordClauses`. -/
+theorem ordClauses_sound (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
+    (hE : EnvTy D Γ env) {M : SmtModel} (hA : Agrees G O P D S Γ env M) {r : TermSteps}
+    {Lc : List Equation} (hL : ∀ e ∈ Lc, LamClos D S Γ env e) :
+    ∀ c ∈ ordClauses r D S Γ Lc, __smtx_model_eval M c = SmtValue.Boolean true := by
+  intro c hc
+  unfold ordClauses at hc
+  split at hc
+  · simp at hc
+  obtain ⟨φ, -, hc⟩ := List.mem_flatMap.mp hc
+  split at hc
+  · obtain ⟨o, ho, hc⟩ := List.mem_flatMap.mp hc
+    obtain ⟨o', ho', hc⟩ := List.mem_flatMap.mp hc
+    obtain ⟨p, -, hc⟩ := List.mem_flatMap.mp hc
+    obtain ⟨e, he, hc⟩ := List.mem_filterMap.mp hc
+    exact ordClause_sound hP hE hA (hL e (List.mem_filter.mp he).1) (List.mem_filter.mp ho).1
+      (List.mem_filter.mp ho').1 hc
+  · cases hc
+
 /-- The clauses of `closValClauses` hold. -/
 theorem closValClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
@@ -6393,6 +6532,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       (r.facts.map __eo_to_smt) ++
         closHoldClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
         closCallClauses r (dataOf r) Lc ++
+        ordClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc ++
         valueClauses r ++
         witClausesV r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) wit ++
         (substClauses r (reachedCovered0T r R Rr typed Ra Ls Lc) ++
@@ -6447,6 +6587,10 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
                 (List.mem_singleton.mpr rfl))))
           rw [eval_substN hσ _ _ hnb.2]
           exact hsat.2 u (hsub hu)
+      rcases List.mem_append.mp hc with hc | hc
+      swap
+      · subst hDr hSr hΓr
+        exact ordClauses_sound hP hEnv hG.1 hLc c hc
       rcases List.mem_append.mp hc with hc | hc
       swap
       · subst hDr hSr hΓr
@@ -7161,7 +7305,7 @@ theorem no_solution_of_reached_closed {G : Graph} {O : Oracle} (sound : LogosSou
     ∀ vs, ¬ Solution G O (programOf (dataOf r) r.equations) (dataOf r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsOf r.equations) r.query) (queryOf r.tuples (appIds r) r.query) vs := by
   have h := no_solution_of_reached (G := G) (O := O) sound hO hty hAccept hr hcheck htrust hsrc hreached
-    (extra := []) hG (by rw [hfree]; unfold FreeOk; constructor <;> (intro s hs; cases hs))
+    (extra := []) hG (by rw [hfree]; exact ⟨fun s hs => by simp at hs, fun s hs => by simp at hs, ordOk_of_none fun s hs => by simp at hs⟩)
   simpa [hfree, programWith_nil, sigsR] using h
 
 end Inox.Bridge

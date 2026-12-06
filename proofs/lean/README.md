@@ -1759,6 +1759,26 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   failure term reduced, so that it makes the literals of the term known, and
   it is stated without a guard where evaluation goes through the application
   whatever the guard.
+  Under intensional equality, Inox orders each function value that a lambda
+  captures before the lambda, so that a lambda is not equal to a function it
+  captures: `(=> g (< (o y) (o' l)))`, where `o` and `o'` are the orders of the
+  function values of the types of `y` and of the lambda `l`, functions of the
+  script from codes to integers that no value of the program is. They are
+  functions of the signatures (`Sig.ord`, read from the hints: those that the
+  meanings of the capture markers compare), and the typing of the program asks
+  that the graph answers them by a rank of the codes that decreases from a
+  closure to the function values held by the values it captures (`OrdOk`,
+  `CapRanked`, `Captures`, `Within`): a condition on the coding of function
+  values. The coding by classes satisfies it with the size of the values,
+  which Inox relies on; the extensional coding doesn't, as `() => f()` and `f`
+  have the same code there, and Inox only orders captures under intensional
+  equality. Where `l` is the closure of its body and `y` is a variable of the
+  query that occurs free in the body (`occursFree`) and is none of its
+  parameters, the check takes the clause `(< (o y) (o' l))` (`ordClauses`,
+  `ordClause_sound`). The captures that are fields of a datatype or elements
+  of a list, `(o (fn (head l)))`, are not taken: the certificates with
+  function values in datatypes are outside the fragment where the hints read
+  them as function values.
   The body of such a lambda may call a function whose body is an assumption
   of a pure body: the check takes the clause of each such call in the facts,
   that the call is the body where the assumption holds (`closCallClauses`,
