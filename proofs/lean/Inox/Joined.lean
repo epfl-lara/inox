@@ -3816,10 +3816,20 @@ theorem refsOf_spec {L : Link} {R : InputRead} {f : Id} {xs : List Id} {y : Id} 
     · cases he
   · cases he
 
+/-- The kind of a variable of the input of the type `T`: that of the values of `T`, and for a
+bit-vector its signedness and its width. -/
+def varKindOfTy : Ty → LK
+  | .BVType s w => .bv s w
+  | T => kindOfTy T
+
+theorem varKindOfTy_plain (T : Ty) : (varKindOfTy T).plain = true := by
+  cases T <;> first | rfl | exact kindOfTy_plain _
+
 /-- What a variable of the input of the type `T` is lowered to, where it is matched with the
 variable `y` of the query, with its kind: the signed view of `y` for a signed bit-vector. -/
 def ctxOf (y : Id) (T : Ty) : Expr × LK :=
-  if isSignedTy T then (.BVUnsignedToSigned (.Variable y), .prim) else (.Variable y, kindOfTy T)
+  if isSignedTy T then (.BVUnsignedToSigned (.Variable y), varKindOfTy T)
+  else (.Variable y, varKindOfTy T)
 
 /-- The variable of the query in what a variable of the input is lowered to. -/
 def ctxVar : Expr → Option Id
@@ -6666,6 +6676,14 @@ theorem has_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : List C
   | _, _, .tuple _, _ => .any _
   | _, _, .refine h, hf => by rw [kindOfTy]; exact has_of_typed h (by simpa [isFnTy] using hf)
 
+/-- A value of a type has the kind of the variables of the type. -/
+theorem has_var_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : List Constructor}
+    {ss : List ADTSort} {T : Ty} {v : Value} (hv : OfTy cs ss T v) (hf : isFnTy T = false) :
+    Has K Cd (varKindOfTy T) v := by
+  cases T with
+  | BVType s w => cases hv with | bv h => exact .bv h
+  | _ => exact has_of_typed hv hf
+
 theorem instFields_eq (L : Link) (R : InputRead) (s : Id) (fs : List Param) :
     L.instFields R s fs = instFieldsA R.sorts (L.instTargs R) s fs := by
   unfold Link.instFields instFieldsA Link.instTargs
@@ -8545,6 +8563,7 @@ theorem ofTy_of_has {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {S :
   | set _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | mset _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | map _ _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
+  | bv _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | tupleNil =>
     refine ⟨fun _ h => (by cases h), fun fs h _ => ?_, fun h => (by cases h)⟩
     cases fs with
@@ -12279,12 +12298,14 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
               cases hyk
               cases hv2 <;> simp [isSignedTy] at hs
               subst hs
-              refine ⟨.prim rfl, _, .prim rfl, fun _ _ => ?_⟩
+              rename_i hbits
+              refine ⟨.bv hbits, _, .prim rfl, fun _ _ => ?_⟩
               simp only [feval, hlv, lowerV]
             · next hs =>
               cases hyk
-              refine ⟨hk, lowerV (L.sig R).ctors v, ?_, fun _ _ => by simp only [feval, hlv]⟩
-              exact vk_of_vr (kindOfTy_plain T) (hvr (by simpa using hs))
+              refine ⟨has_var_of_typed hv2 (nfn_of_prim' (hpd x T h2 (by simpa using hft) hsk)),
+                lowerV (L.sig R).ctors v, ?_, fun _ _ => by simp only [feval, hlv]⟩
+              exact vk_of_vr (varKindOfTy_plain T) (hvr (by simpa using hs))
           · rw [he] at hyk
             cases hyk
             rcases Bool.or_eq_true_iff.mp hdk with hdk | hfn

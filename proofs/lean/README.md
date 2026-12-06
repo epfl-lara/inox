@@ -1986,14 +1986,24 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   that (`Lowers.resign`, `signedOut`), and the narrowing of a signed
   bit-vector whose width the form of what it is lowered to shows (`widthE`) to
   the signed view of the narrowing of the unsigned one (`Lowers.narrowSigned`,
-  `twos_low`). Logos reads `bvadd`, `bvmul`, `bvand`, `bvor` and `bvxor` with
-  a trailing neutral element of the width of their operands, as it reads `+`
-  with a trailing `0`: the lowering doesn't know the widths of variables, nor
-  that their values are below `2 ^ w`, which the neutral elements of the
-  bitwise operations need, so these and the narrowing of a variable stay
-  trusted, as do `bv2nat` and `int2bv`, which the translation doesn't
-  translate, and the functions of bit-vectors, whose parameters and results
-  are lowered as values of the kinds of Logos, unsigned. A constraint
+  `twos_low`). A variable of a bit-vector has the kind of its signedness and
+  its width (`LK.bv`, `varKindOfTy`), whose values are bit-vectors of the width
+  whose bits are below `2 ^ w`, as Inox types them; literals of these bits,
+  and the operations of `BvBin` and `BvUn` on operands of a width, keep it
+  (`Lowers.bvLitW`, `Lowers.binW`, `Lowers.binSignedW`, `Lowers.unW`,
+  `Lowers.unSignedW`, `bin_bits`, `un_bits`). Logos reads `bvadd`, `bvmul`,
+  `bvand`, `bvor` and `bvxor` with a trailing neutral element of the width of
+  their operands, as it reads `+` with a trailing `0`: a bit-vector of a width
+  is the operation on it and the neutral element (`Lowers.neutral`,
+  `Lowers.neutralSigned`, `BvBin.unit`, `unit_bits`), which holds because its
+  bits are below `2 ^ w`. The narrowing of a signed bit-vector of a known
+  width is lowered to the signed view of the narrowing of the unsigned one
+  (`Lowers.narrowSignedW`), and a conditional of signed bit-vectors of a width
+  to the signed view of the conditional of their unsigned views at that kind.
+  `bvKindOf` gives the check the widths of operands. `bv2nat` and `int2bv`,
+  which the translation doesn't translate, stay out of reach, as do the
+  functions of bit-vectors, whose parameters and results are lowered as values
+  of the kinds of Logos, unsigned. A constraint
   that the query assumes is lowered to the assumption of what it is lowered to
   (`holdsCheck`), the query may assume boolean variables of its own (`litOk`),
   and the functions that it calls and that no equation defines have the bodies
