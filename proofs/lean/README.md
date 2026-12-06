@@ -2137,7 +2137,11 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   their parameters where their results aren't function values (`plainTy`).
   A call of a
   function of the input may be lowered to its body, where its parameters are
-  its arguments, variables or integers (`Lowers.inline`), the bound variable
+  its arguments, variables or integers (`Lowers.inline`), the application of a
+  lambda, or of a call of a function without parameters whose body is a lambda,
+  to the body of the lambda, where its parameters are the arguments and the
+  variables that it captures are what they are lowered to (`Lowers.beta`,
+  `Lowers.betaInl`), the bound variable
   of a quantifier may be renamed, a constraint that holds through a
   conditional is lowered to the conditional of what its branches are lowered
   to, a conditional whose else branch is `true` and whose then branch is a
