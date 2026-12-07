@@ -1414,14 +1414,14 @@ def typingConsts : Term → List Term
   | .Apply (.Apply (.Apply (.UOp .ite) _) a) b => conjConsts a ++ typingConsts b
   | _ => []
 
-/-- A root step for each symbol that the certificate lists as left open (`given`), and for each
+/-- A root step for each symbol that the certificate lists as left open (`leftOpen`), and for each
 constant that is the typing of a term in the unrolling of a typing (`typingConsts`) of a
 definition, or that a fact `(=> b (= tp e))` unfolds, which the definitions may mention, unless
 `skip` takes it, and that neither the base clauses nor the equations mention and that is not the
 constant of a step: such a constant may be true. A root comes before the steps that mention it.
 Nothing relies on this: the check decides that the steps are fresh. -/
 def unconstrained (eqs : List Equation) (base : List Term) (fresh : List Step) (defs : List Term)
-    (facts : List Term) (skip : Term → Bool := fun _ => false) (given : List Term := []) :
+    (facts : List Term) (skip : Term → Bool := fun _ => false) (leftOpen : List Term := []) :
     List Step :=
   let namesB := addClauseNames {} (base ++ eqs.map (·.term))
   let consts := addClauseNames {} (fresh.map (·.const))
@@ -1436,7 +1436,7 @@ def unconstrained (eqs : List Equation) (base : List Term) (fresh : List Step) (
     | some (s, T) => T == SmtType.Bool && decide (Unreserved s) && !namesB.contains s &&
         !consts.contains s && eqs.all fun e => !e.params.contains (s, T)
     | none => false
-  ((given.filter fun c => !skip c && ok c) ++ typings.filter ok).eraseDups.map Step.root
+  ((leftOpen.filter fun c => !skip c && ok c) ++ typings.filter ok).eraseDups.map Step.root
 
 /-- The symbols that the certificate lists as left open (`Checked.unconstrained`), as Logos reads
 them after the declarations: those that the declarations declare. -/

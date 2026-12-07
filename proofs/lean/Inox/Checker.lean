@@ -367,7 +367,7 @@ def isTypingMarker (tables : Lowering.Tables) (m : Sexp) : Bool :=
 /-- Checks that the asserts that the rule `line` names are its clauses. -/
 def checkRule (clauses : Array Sexp) (templates : Array Template)
     (templateTags : Array (List ClauseTag)) (sources : Array (Option Sexp))
-    (given : Array (List (String × Sexp) × Option Sexp)) (fresh : Array (Option (Sexp × Bool)))
+    (givens : Array (List (String × Sexp) × Option Sexp)) (fresh : Array (Option (Sexp × Bool)))
     (state : Rules) (line : Sexp) :
     Check Rules := do
   match line with
@@ -436,7 +436,7 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
       let ms := match state.meanings.get? ti with
         | some ms => ms
         | none =>
-          let (symbols, call) := given[ti]?.getD ([], none)
+          let (symbols, call) := givens[ti]?.getD ([], none)
           Meanings.meanings params ((pairs.drop params.length).filterMap fun pair =>
             match pair.1 with
             | .atom a => some a
@@ -446,7 +446,7 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
       let locals := (pairs.drop params.length).filterMap fun pair => match pair.1 with
         | .atom a => some a
         | _ => none
-      let globals := ((given[ti]?.getD ([], none)).1.filter fun (v, m) =>
+      let globals := ((givens[ti]?.getD ([], none)).1.filter fun (v, m) =>
         m == .atom "true" && !locals.contains v && !(params.map text).contains v &&
           !ms.any (·.1 == v))
       let defs := (ms ++ globals).map fun (v, m) =>
