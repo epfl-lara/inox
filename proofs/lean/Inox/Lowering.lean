@@ -520,6 +520,22 @@ partial def unmark (meanings : List (Sexp × Sexp)) (seen : List Sexp) (e : Sexp
     | .expr items => .expr (items.map (unmark meanings seen))
     | a => a
 
+/-- `e` with the predicate of `T` at `x` (`refinedPred`) in place of each typing of an element of
+a domain, `((as typing!k T) mode x …)` (`domainMode`), of a refinement `T` of the integers or the
+Booleans: its meaning, which is part of the formula, such as the guard of a quantifier over the
+values of `T`, which then has no marker. -/
+partial def domainTypings (e : Sexp) : Sexp :=
+  match e with
+  | .expr (.expr [.atom "as", .atom a, T] :: mode :: x :: rest) =>
+    let typing := t.isMarker a && match t.source a "uninterpreted" with
+      | some en => en.name.startsWith "typing"
+      | none => false
+    match (if typing && domainMode mode then refinedPred (domainTypings x) T else none) with
+    | some p => p
+    | none => .expr (.expr [.atom "as", .atom a, T] :: (mode :: x :: rest).map domainTypings)
+  | .expr items => .expr (items.map domainTypings)
+  | other => other
+
 /-- `e` without the assumptions whose conditions have a marker or are `true`, outside of the
 bodies of lambdas, `(assume c b)` being `b`. The value of `e`, where it has one, is that of the
 result: a quantifier whose instances have values has the value of the quantifier of their
@@ -568,7 +584,9 @@ partial def unusedLets : Sexp → Sexp
 
 /-- What the checker in Lean states of the expression of a lowered source of kind `expression`,
 which an instance of `expression` kind asserts: the expression, with the meanings that the source
-gives to its markers in place of the markers, its unused bindings evaluated (`unusedLets`),
+gives to its markers in place of the markers, the typings of the elements of domains of
+refinements of the integers and the Booleans as their predicates (`domainTypings`), its unused
+bindings evaluated (`unusedLets`),
 without the conjuncts that have markers left and without the assumptions that `strip` drops; nothing if a marker is left outside of them. The
 assumptions that are kept are left out or marked when Logos reads it (`Inox/Terms.lean`). This
 is the expression, or a weaker one: a model of the source's expression is one of it, given the
@@ -577,7 +595,7 @@ template. -/
 def statement : Source → Option Sexp
   | .expression e meanings =>
     let terms := meanings.filter fun (l, _) => match l with | .expr _ => true | _ => false
-    let stated := t.strip (unusedLets (unmark terms [] e))
+    let stated := t.strip (unusedLets (t.domainTypings (unmark terms [] e)))
     if t.hasMarker stated then none else some stated
   | _ => none
 
