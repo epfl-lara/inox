@@ -946,6 +946,9 @@ def tyEq : Nat → Ty → Ty → Bool
       x == x' && tyEq n T T' && predEq 100 p p'
     | .SetType A, .SetType A' => tyEq n A A'
     | .MapType A B, .MapType A' B' => tyEq n A A' && tyEq n B B'
+    | .TupleType Ts, .TupleType Ts' => all Ts Ts'
+    | .SigmaType [.Param x A] U, .SigmaType [.Param y A'] U' =>
+      x == y && tyEq n A A' && tyEq n U U'
     | _, _ => false
 
 /-- Whether two parameters are the same, with types of the fragment. -/
@@ -1063,6 +1066,8 @@ theorem tyEq_eq : ∀ n T T', tyEq n T T' = true → T = T'
       | (obtain ⟨⟨rfl, h1⟩, h2⟩ := h; rw [ih _ _ h1, predEq_eq _ _ _ h2])
       | (rw [ih _ _ h])
       | (obtain ⟨h1, h2⟩ := h; rw [ih _ _ h1, ih _ _ h2])
+      | (obtain ⟨h1, h2⟩ := h; rw [list_eq_of_all ih (by simpa using h1) h2])
+      | (obtain ⟨⟨rfl, h1⟩, h2⟩ := h; rw [ih _ _ h1, ih _ _ h2])
       | cases h
 
 /-- `TysAt`, as a check. -/
@@ -1739,6 +1744,10 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       (Sub .int k && lowersCheck S n Γ a a' .int && lowersCheck S n Γ b b' .int) ||
       (Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any) ||
       bvWArm (lowersCheck S n) Γ (.Plus a b) (.Plus a' b') k
+    | .Plus a (.IntegerLiteral 0), e' =>
+      (Sub .int k && lowersCheck S n Γ a e' .int) ||
+        (Sub .prim k && bvArm (lowersCheck S n) Γ (.Plus a (.IntegerLiteral 0)) e' ||
+          bvWArm (lowersCheck S n) Γ (.Plus a (.IntegerLiteral 0)) e' k)
     | .Minus a b, .Minus a' b' =>
       (Sub .int k && lowersCheck S n Γ a a' .int && lowersCheck S n Γ b b' .int) ||
       (Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any) ||
@@ -2146,6 +2155,9 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | plusZero {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .int)
       (hb : Lowers S Γ b b' .int) :
       Lowers S Γ (.Plus a b) (.Plus a' (.Plus b' (.IntegerLiteral 0))) .int
+  /-- A sum with zero, which Inox simplifies away. -/
+  | plusZeroR {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' .int) :
+      Lowers S Γ (.Plus a (.IntegerLiteral 0)) a' .int
   | plus {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .any)
       (hb : Lowers S Γ b b' .any) : Lowers S Γ (.Plus a b) (.Plus a' b') .prim
   | minusInt {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .int)
@@ -5354,6 +5366,18 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       · cases hv
     · cases hv
     · cases hv
+  | plusZeroR _ iha =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [feval] at hv
+    split at hv
+    · next va ha =>
+      obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+      cases hka
+      rw [vr_prim ra rfl] at e1
+      simp only [arith_plus, Int.add_zero] at hv; cases hv
+      exact ⟨.int _, _, .prim rfl, Ne1, Ue1, e1⟩
+    · cases hv
+    · cases hv
   | plus _ _ iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
@@ -7967,6 +7991,13 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         · simp only [Bool.and_eq_true] at h
           obtain ⟨⟨hs, ha⟩, hb⟩ := h
           exact .weaken (.plus (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
+        · exact bvWArm_sound (fun Γ e e' k hx => ih Γ e e' k hx) h
+      · simp only [Bool.or_eq_true] at h
+        rcases h with h | h | h
+        · simp only [Bool.and_eq_true] at h
+          exact .weaken (.plusZeroR (ih _ _ _ _ h.2)) h.1
+        · simp only [Bool.and_eq_true] at h
+          exact .weaken (bvArm_sound ih h.2) h.1
         · exact bvWArm_sound (fun Γ e e' k hx => ih Γ e e' k hx) h
       · simp only [Bool.or_eq_true] at h
         rcases h with (h | h) | h

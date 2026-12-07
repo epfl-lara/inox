@@ -755,7 +755,7 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
           | some (e, _) => ctxVar e == some y
           | _ => false)
       | none => match W.lookup y with
-        | some T' => witTyEq T' T || (fieldTyOk L.μ T' T && adtWitOk R L y)
+        | some T' => witTyEq T' T || (fieldTyOk L.μ T' T && adtWitOk R L y) || witTupOk D T' T
         | none => T matches .BooleanType)),
    ("the variables of the input are those of the query", L.ρ.all (fun (x, _) => match Γ x with
       | some (e, _) => match ctxVar e with
@@ -774,6 +774,22 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
    ("the functions that merge maps are those of the encoder", L.mg.all (mergeCheck R r L)),
    ("the functions of the constant arrays are free functions to maps", L.cs.all (constCheck R r L)),
    ("all of linkCheck", linkCheck R r L)]
+
+/-- For each conjunct of `q` that is a quantifier of one parameter whose counterpart in `q'` is
+the assumption of a quantifier of a guarded body, the checks of `trueCheck` on it. -/
+def guardNotes (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
+    (Γ : Id → Option (Expr × LK)) (q q' : Expr) : List String :=
+  let pairs := match q, q' with
+    | .And qs, .And qs' => qs.zip qs'
+    | _, _ => [(q, q')]
+  pairs.filterMap fun
+    | (.Forall [.Param x T] body, .Assume (.Forall ps' (.Implies g' b'')) (.BooleanLiteral true)) =>
+      let tps := ps'.map Inox.Joined.pparam
+      let Γ' := Inox.Joined.shadow Γ (param_ids ps')
+      let ω' := match tps with | (k, _) :: _ => (x, k) :: ω | [] => ω
+      let Γx := Inox.Joined.uwctx Γ' S.wraps ω' [.Param x .IntegerType]
+      some s!"guard of {x}: pickOk {Inox.Joined.pickOk M S.wraps ω' tps (.Param x .IntegerType)} refChain {(Inox.Joined.refChain T).isSome} guardOk {Inox.Joined.refGuardOk S Γx x T g'} body {Inox.Joined.trueCheck S M ω' tps 1000 Γx body b''}"
+    | _ => none
 
 /-- Where the input of `certificate` isn't lowered to its query `r`: the first check of
 `linkCheck` that fails, and for the expressions of the query that no constraint is lowered to,
@@ -820,7 +836,9 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
       Inox.Joined.typedCheck R r L), ("the types of function variables are read", R.funTysOk),
     ("the query has no hints for function variables", r.fns.vars.isEmpty),
     ("the query has no hints for applications", r.fns.apps.isEmpty)].filter (!·.2) |>.map (·.1)
-  failed.map (s!"fails: {·}") ++ others.map (s!"fails: {·}") ++ stops ++ funStops ++ unmatched
+  let notes := R.final.zip Qc |>.flatMap fun (q, q') => guardNotes S M L.ω Γ q q'
+  failed.map (s!"fails: {·}") ++ others.map (s!"fails: {·}") ++ stops ++ funStops ++ unmatched ++
+    notes
 
 end Census
 

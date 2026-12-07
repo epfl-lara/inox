@@ -926,7 +926,7 @@ trait TemplateGenerator { self: Templates =>
                 if (!p) storeMeaning(res, forall)
                 // an axiom holds where evaluation reaches it, and its instantiations are its
                 // templates' (see [[QuantificationTemplate]])
-                (res, if (p) Assume(forall, BooleanLiteral(true)) else res)
+                (res, if (p) Assume(guardDomains(forall), BooleanLiteral(true)) else res)
               case None =>
                 val (res, negTemplate) = QuantificationTemplate(pathVar -> encodedCond(pathVar), false, forall, localSubst)
 
@@ -1422,6 +1422,39 @@ trait TemplateGenerator { self: Templates =>
     * [[certificates.ClauseTag]]): the name of the tree's class, in lower case words. */
   protected def caseName(tree: Tree): String =
     tree.getClass.getSimpleName.replaceAll("([a-z0-9])([A-Z])", "$1-$2").toLowerCase
+
+  /** The quantifier `f` over the types that its parameters refine, whose body holds where the
+    * refinements do: what the source of an axiom says of the values of its domain, which are
+    * those that it is instantiated at (see [[QuantificationTemplate]]), without a type that a
+    * reader of the source would need to know the refinements of. Only refinements that evaluate
+    * wherever their variable has a value guard the body: where one may fail, the guard would
+    * not be what the domain is. */
+  protected def guardDomains(f: Forall): Forall = {
+    def strip(x: Variable, tpe: Type): (Type, Seq[Expr]) = tpe match {
+      case RefinementType(vd, prop) =>
+        val (base, guards) = strip(x, vd.tpe)
+        (base, guards :+ exprOps.replaceFromSymbols(OrderedMap(vd -> x), prop))
+      case _ => (tpe, Seq())
+    }
+    // the refinements of the domain evaluate wherever their variable has a value
+    def total(e: Expr): Boolean = !exprOps.exists {
+      case _: Assume | _: FunctionInvocation | _: UninterpretedCall | _: Application | _: Lambda
+         | _: Forall
+         | _: Division | _: Remainder | _: Modulo | _: ADTSelector | _: TupleSelect => true
+      case _ => false
+    }(e)
+    val refined = f.params.map(vd => strip(vd.toVariable, vd.tpe)._2)
+    if (!refined.exists(_.nonEmpty) || !refined.flatten.forall(total)) f
+    else {
+      val stripped = f.params.map { vd =>
+        val (base, _) = strip(vd.toVariable, vd.tpe)
+        val nvd = vd.copy(tpe = base)
+        (vd, nvd, strip(nvd.toVariable, vd.tpe)._2)
+      }
+      val body = exprOps.replaceFromSymbols(stripped.map(t => t._1 -> t._2.toVariable).toOrderedMap, f.body)
+      Forall(stripped.map(_._2), implies(andJoin(stripped.flatMap(_._3)), body)).copiedFrom(f)
+    }
+  }
 
   /** The mode of a typing marker (see [[TemplateGenerator]]). */
   protected def typingMode(generator: TypingGenerator, inDomain: Boolean, ground: Boolean): String =

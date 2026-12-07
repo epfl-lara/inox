@@ -2287,7 +2287,13 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   `(=> τ b)`, as Inox lowers it to its instance at a skolem, where `τ` is
   what the refinement is lowered to at the witness, which holds since the
   witness is of the parameter's type, and `b` what its body is lowered to,
-  which is false. Where the body of such a quantifier is a conjunction, Inox
+  which is false. A parameter of a tuple of integers and booleans, or of a
+  dependent pair of these, is witnessed by a variable of the query of the
+  tuple (`witKindT`, `witTupOk`), and a quantifier over a dependent pair may
+  be lowered to `(=> τ b)` too, where `τ` is what the refinement of its first
+  component, or that of its second one where the first is its first
+  selection, or the conjunction of both, is lowered to (`sigGuardOk`,
+  `sigGuard_sound`). Where the body of such a quantifier is a conjunction, Inox
   makes a quantifier of each conjunct, whose counterexample has a skolem of
   its own: the quantifier is lowered to the conjunction of what its conjuncts
   are lowered to, each at the variable of the query that witnesses the
@@ -2321,7 +2327,14 @@ without type parameters, but only a lemma (`call_tenv`) shows it.
   where `b` is its body at an integer variable of the query that no variable
   of the input is matched with, as Inox lowers a quantifier to its instance at
   a skolem; a call of a function without type arguments is lowered as its
-  body is. The `let`s of propositions of a constraint are lowered this way
+  body is. A quantifier of one parameter of refinements of the integers, which
+  compare it with literals, is lowered to a quantifier over the integers whose
+  body is implied by what the conjunction of the refinements is lowered to, as
+  Inox guards the source of an axiom by the refinements of its domain
+  (`refGuardOk`): where the refinements hold of the integer of the query, it is
+  of the domain and the body holds of it, and they are false otherwise, since
+  they evaluate wherever their variable has a value (`gPred_eval`,
+  `refChain_has`). The `let`s of propositions of a constraint are lowered this way
   where they hold, as conjuncts, or as equal to a conjunct (`letsCheck`,
   `lets_sound`). The link holds whatever integers it gives such skolems, so
   that the base clauses hold at any value of one of them (`SkolemsFree`); the

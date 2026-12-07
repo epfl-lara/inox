@@ -897,10 +897,6 @@ theorem named_of_keys {O : Oracle} (hO : O.Sound) {Q : Program} (ω : List (Id �
     · obtain ⟨u, hu⟩ := named_of_keys hO ω hp.2 h
       exact ⟨u, by simp [named, hu]⟩
 
-theorem witV_hasV {D : List Data} {v : Value} {T : Ty} (h : WitV v T) : HasV D v T := by
-  unfold WitV at h
-  split at h <;> simp_all [HasV]
-
 theorem lookup_nodup {β : Type} {l : List (Id × β)} {p : Id × β}
     (hn : (l.map Prod.fst).Nodup) (h : p ∈ l) : l.lookup p.1 = some p.2 := by
   obtain ⟨b, hb, hm⟩ := lookup_of_mem h
