@@ -1,0 +1,110 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.TypedSolutions.Check
+
+/-!
+# Solutions of the query whose values have the types of the input
+
+The script theorems (`no_solution_of_reached` and its variants) are about every value of the
+sorts of the query's variables: the typings of the variables, which the source expressions
+assume (`((as typing!k T) "free" x)`), are read as `true` (`typingsTrue`). The facts that Inox
+asserts of these typings (the clauses tagged `typing holds`, and the unrollings of the types that
+they reach) then don't hold of every solution, and the check can't cover them: in a query
+`x ∈ s ∧ x ≤ 0` over a set `s` of positive integers, the script reads `s` as a set of integers.
+
+The theorem here (`no_typed_solution_tr`) is about the solutions whose values have the types that
+the certificate's input declares (`Typed`), through the refinements of its link with the query:
+those of the fields of the constructors, of the results of the functions that no equation
+defines, of the applications of the variables of function values, and of the members of the sets
+of refined integers. The facts that
+follow from the types are then covered by the recognizers of these refinements, as in the
+theorem on the input (`Inox.Joined.no_input_solution`), but without the check that the input is
+lowered to the query (`linkCheck`). The refinements are a hint: the theorem holds of any, and
+says the most of those of the input.
+-/
+
+namespace Inox.TypedSolutions
+open Inox.Semantics Inox.Bridge Inox.Joined Logos
+
+/-- The values `vs` of the variables of the query of `r` have the types that the input `R` gives
+them through the link `L`: their types in the program with the refinements of the fields of the
+input, the refined results of the applications of the variables of function values
+(`appRefsOf`, `RaOk`), and members of the predicates of the sets of refined integers
+(`setQs`, `SetBsOk`). -/
+def Typed (G : Graph) (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link)
+    (extra : List FunDef) (fe : FunctionEquality) (vs : List Value) : Prop :=
+  List.Forall₂ (fun v T => O.has_type (progT R r L extra fe) (Env.Env [] []) v T = true) vs
+      ((varsR r).map Prod.snd) ∧
+    ∀ bs, bind_all ((varsR r).map Prod.fst) vs = .Ok bs →
+      RaOk G O (progT R r L extra fe) (dataOf r) (sigsR r) (Env.Env [] bs) (appRefsOf R r L) ∧
+      SetBsOk bs (setQs R (varsR r) L)
+
+/-- The query of an accepted certificate in the fragment, read without the hints for function
+values, has no solution whose values have the types that the certificate's input `R` gives them
+through a link `L` (`Typed`), in the program with the refinements of the fields of the input,
+whatever the functions that no equation defines, of their types and with the refined results of
+the input (`RrOk`), given that the facts that the check doesn't cover hold (`TrustedFacts`, which
+holds where it covers every fact, `trustedFacts_of_all`). As in `no_solution_of_reachedLTr`, the
+variables of the lambdas `Lc` are their closures, and the witnesses of `wit` are ones. Nothing is
+assumed of `L`: it only selects the refinements. -/
+theorem no_typed_solution_tr {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+    (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked}
+    {r : TermSteps} {R : InputRead} (L : Link) {Lc : List Equation} {wit : Bool}
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
+    (hr : termSteps checked tups = .ok r)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
+    (hapart : apart (dataOf r) (sigsR r) (varsR r) r = true)
+    {extra : List FunDef} {fe : FunctionEquality}
+    (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
+    (hU : FreeOk G O (progT R r L extra fe) (dataOf r) (sigsR r) (freeSigs r))
+    (hRr : RrOk G O (progT R r L extra fe) (dataOf r) (sigsR r) (resultRefsOf R r L))
+    (hLc : Lc.all (lamClosB (dataOf r) (sigsR r) (varsR r)) = true)
+    (hX : lamEqClauses (dataOf r) (varsR r) Lc wit (r.facts.map __eo_to_smt) ≠ [] →
+        AppExts G O (progT R r L extra fe) (dataOf r) (sigsR r))
+    (htrustF : TrustedFacts G O (progT R r L extra fe) (dataOf r) (sigsR r) (varsR r) r
+      (typedCovered R r L Lc wit)) :
+    ∀ vs, Typed G O R r L extra fe vs →
+      (∀ bs, bind_all ((varsR r).map Prod.fst) vs = .Ok bs →
+        ∀ e ∈ Lc, LamVal (dataOf r) (Env.Env [] bs) e) →
+      (∀ bs, bind_all ((varsR r).map Prod.fst) vs = .Ok bs → wit = true →
+        WitsV G O (progT R r L extra fe) (dataOf r) (sigsR r) (varsR r) (Env.Env [] bs) r) →
+      ¬ Solution G O (progT R r L extra fe) (dataOf r) (varsR r)
+        (queryOf r.tuples (appIds r) r.query) vs :=
+  fun vs hT hLv hWv => no_solution_of_reachedTrAtL sound hO hty hAccept hr hcheck htrust hsrc hapart
+    hG hU (Ls := []) hRr (fun _ => sigsR_app (by rw [Inox.termSteps_fns hr])) hX
+    vs (fun _ => hT.1) (fun bs hbs => (hT.2 bs hbs).1) (fun _ _ _ h => by cases h)
+    (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
+    (fun bs hbs e he => by
+      have hsrc' := hsrc
+      simp only [sourceCheck, Bool.and_eq_true] at hsrc'
+      exact lamClos_of_check (dataOk_of_check hsrc'.1.1.1.1) (foData_of_check hsrc'.1.1.1.1)
+        (List.all_eq_true.mp hLc e he) (hLv bs hbs e he) (bind_lookup_val _ vs bs hbs))
+    hWv fun bs hbs => Inox.SetRefs.factsHold_of_setJustified hty
+      (fun _ hA _ => Inox.SetRefs.setPredsHold_of hA.2 (hT.2 bs hbs).2) (htrustF bs)
+
+/-- `no_typed_solution_tr` where the check covers every fact. -/
+theorem no_typed_solution {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+    (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked}
+    {r : TermSteps} {R : InputRead} (L : Link) {Lc : List Equation} {wit : Bool}
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
+    (hr : termSteps checked tups = .ok r)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
+    (hapart : apart (dataOf r) (sigsR r) (varsR r) r = true)
+    (hall : r.facts.all (typedCovered R r L Lc wit) = true)
+    {extra : List FunDef} {fe : FunctionEquality}
+    (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
+    (hU : FreeOk G O (progT R r L extra fe) (dataOf r) (sigsR r) (freeSigs r))
+    (hRr : RrOk G O (progT R r L extra fe) (dataOf r) (sigsR r) (resultRefsOf R r L))
+    (hLc : Lc.all (lamClosB (dataOf r) (sigsR r) (varsR r)) = true)
+    (hX : lamEqClauses (dataOf r) (varsR r) Lc wit (r.facts.map __eo_to_smt) ≠ [] →
+        AppExts G O (progT R r L extra fe) (dataOf r) (sigsR r)) :
+    ∀ vs, Typed G O R r L extra fe vs →
+      (∀ bs, bind_all ((varsR r).map Prod.fst) vs = .Ok bs →
+        ∀ e ∈ Lc, LamVal (dataOf r) (Env.Env [] bs) e) →
+      (∀ bs, bind_all ((varsR r).map Prod.fst) vs = .Ok bs → wit = true →
+        WitsV G O (progT R r L extra fe) (dataOf r) (sigsR r) (varsR r) (Env.Env [] bs) r) →
+      ¬ Solution G O (progT R r L extra fe) (dataOf r) (varsR r)
+        (queryOf r.tuples (appIds r) r.query) vs :=
+  no_typed_solution_tr sound hO hty L hAccept hr hcheck htrust hsrc hapart hG hU hRr hLc hX
+    (trustedFacts_of_all hall)
+
+end Inox.TypedSolutions
