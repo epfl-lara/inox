@@ -601,6 +601,7 @@ theorem up_typed (hO : O.Sound) {Q : Program} (hM : dataLinkCheck R L Q M = true
                 · have hT : L.sortTargs s0 = Ts := by
                     rw [← hA']
                     simp [Link.targs, Link.sortTargs, hpre, hlc0]
+                    rfl
                   have hK : (L.sig R).kinds c0 = some (s0, erase_all Ts,
                       (Inox.Simplified.substParams (tps4.zip (erase_all Ts)) fs).map
                         fieldKindOf) := by
