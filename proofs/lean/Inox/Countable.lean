@@ -9,9 +9,11 @@ import Mathlib.Logic.Equiv.List
 The types of the semantics are nested inductive types, which the `Countable` deriving handler
 doesn't take. Each group of them is mirrored by a mutual inductive type without nesting, where a
 list is a type of the group, so the handler derives that it is countable, and a type of the
-semantics is sent to its mirror injectively, as the mirror is sent back to it (`back_to`). So
-there is an injection of the values into the integers (`valueCode`), the codes that the query of
-the solver gives to closures.
+semantics is sent to its mirror injectively, as the mirror is sent back to it (`back_to`). The
+mirror of `Expr` has one constructor per shape of fields, whose first field is the index of the
+constructor of `Expr` among those of that shape, so the handler has fewer constructors to tell
+apart. So there is an injection of the values into the integers (`valueCode`), the codes that
+the query of the solver gives to closures.
 -/
 
 namespace Inox.Countable
@@ -48,110 +50,32 @@ inductive MTy : Type where
 inductive MParam : Type where
   | Param : Id → MTy → MParam
 inductive MExpr : Type where
-  | Assume : MExpr → MExpr → MExpr
-  | Variable : Id → MExpr
-  | Let : Id → MExpr → MExpr → MExpr
-  | Application : MExpr → MLExpr → MExpr
-  | Lambda : MLParam → MExpr → MExpr
-  | Forall : MLParam → MExpr → MExpr
-  | UninterpretedCall : Id → MLTy → MLExpr → MExpr
-  | Error : MExpr
-  | FunctionInvocation : Id → MLTy → MLExpr → MExpr
-  | IfExpr : MExpr → MExpr → MExpr → MExpr
-  | CharLiteral : Int → MExpr
-  | BVLiteral : Bool → Int → Int → MExpr
-  | IntegerLiteral : Int → MExpr
-  | FractionLiteral : Int → Int → MExpr
-  | FPLiteral : Int → Int → Int → MExpr
-  | BooleanLiteral : Bool → MExpr
-  | StringLiteral : List Int → MExpr
-  | UnitLiteral : MExpr
-  | RoundNearestTiesToEven : MExpr
-  | RoundNearestTiesToAway : MExpr
-  | RoundTowardPositive : MExpr
-  | RoundTowardNegative : MExpr
-  | RoundTowardZero : MExpr
-  | ADT : Id → MLTy → MLExpr → MExpr
-  | IsConstructor : MExpr → Id → MExpr
-  | ADTSelector : MExpr → Id → MExpr
-  | Equals : MExpr → MExpr → MExpr
-  | And : MLExpr → MExpr
-  | Or : MLExpr → MExpr
-  | Implies : MExpr → MExpr → MExpr
-  | Not : MExpr → MExpr
-  | StringConcat : MExpr → MExpr → MExpr
-  | SubString : MExpr → MExpr → MExpr → MExpr
-  | StringLength : MExpr → MExpr
-  | Plus : MExpr → MExpr → MExpr
-  | Minus : MExpr → MExpr → MExpr
-  | UMinus : MExpr → MExpr
-  | Times : MExpr → MExpr → MExpr
-  | Division : MExpr → MExpr → MExpr
-  | Remainder : MExpr → MExpr → MExpr
-  | Modulo : MExpr → MExpr → MExpr
-  | LessThan : MExpr → MExpr → MExpr
-  | GreaterThan : MExpr → MExpr → MExpr
-  | LessEquals : MExpr → MExpr → MExpr
-  | GreaterEquals : MExpr → MExpr → MExpr
-  | BVNot : MExpr → MExpr
-  | BVAnd : MExpr → MExpr → MExpr
-  | BVOr : MExpr → MExpr → MExpr
-  | BVXor : MExpr → MExpr → MExpr
-  | BVShiftLeft : MExpr → MExpr → MExpr
-  | BVAShiftRight : MExpr → MExpr → MExpr
-  | BVLShiftRight : MExpr → MExpr → MExpr
-  | BVNarrowingCast : MExpr → Int → MExpr
-  | BVWideningCast : MExpr → Int → MExpr
-  | BVUnsignedToSigned : MExpr → MExpr
-  | BVSignedToUnsigned : MExpr → MExpr
-  | BVToInt : MExpr → MExpr
-  | IntToBV : Int → Bool → MExpr → MExpr
-  | FPEquals : MExpr → MExpr → MExpr
-  | FPAdd : MExpr → MExpr → MExpr → MExpr
-  | FPSub : MExpr → MExpr → MExpr → MExpr
-  | FPUMinus : MExpr → MExpr
-  | FPFMA : MExpr → MExpr → MExpr → MExpr → MExpr
-  | FPMul : MExpr → MExpr → MExpr → MExpr
-  | FPDiv : MExpr → MExpr → MExpr → MExpr
-  | FPAbs : MExpr → MExpr
-  | FPMax : MExpr → MExpr → MExpr
-  | FPMin : MExpr → MExpr → MExpr
-  | FPRound : MExpr → MExpr → MExpr
-  | Sqrt : MExpr → MExpr → MExpr
-  | FPCast : Int → Int → MExpr → MExpr → MExpr
-  | FPFromBinary : Int → Int → MExpr → MExpr
-  | FPToBV : Int → Bool → MExpr → MExpr → MExpr
-  | FPToReal : MExpr → MExpr
-  | FPLessThan : MExpr → MExpr → MExpr
-  | FPGreaterThan : MExpr → MExpr → MExpr
-  | FPLessEquals : MExpr → MExpr → MExpr
-  | FPGreaterEquals : MExpr → MExpr → MExpr
-  | FPIsZero : MExpr → MExpr
-  | FPIsInfinite : MExpr → MExpr
-  | FPIsNaN : MExpr → MExpr
-  | FPIsNegative : MExpr → MExpr
-  | FPIsPositive : MExpr → MExpr
-  | FPIsNormal : MExpr → MExpr
-  | FPIsSubnormal : MExpr → MExpr
-  | Tuple : MLExpr → MExpr
-  | TupleSelect : MExpr → Int → MExpr
-  | FiniteSet : MLExpr → MTy → MExpr
-  | SetAdd : MExpr → MExpr → MExpr
-  | ElementOfSet : MExpr → MExpr → MExpr
-  | SubsetOf : MExpr → MExpr → MExpr
-  | SetIntersection : MExpr → MExpr → MExpr
-  | SetUnion : MExpr → MExpr → MExpr
-  | SetDifference : MExpr → MExpr → MExpr
-  | FiniteBag : MLExprPair → MTy → MExpr
-  | BagAdd : MExpr → MExpr → MExpr
-  | MultiplicityInBag : MExpr → MExpr → MExpr
-  | BagIntersection : MExpr → MExpr → MExpr
-  | BagUnion : MExpr → MExpr → MExpr
-  | BagDifference : MExpr → MExpr → MExpr
-  | FiniteMap : MLExprPair → MExpr → MTy → MTy → MExpr
-  | MapApply : MExpr → MExpr → MExpr
-  | MapUpdated : MExpr → MExpr → MExpr → MExpr
-  | MapMerge : MExpr → MExpr → MExpr → MExpr
+  | node_ee : ℕ → MExpr → MExpr → MExpr
+  | node_d : ℕ → Id → MExpr
+  | node_dee : ℕ → Id → MExpr → MExpr → MExpr
+  | node_ex : ℕ → MExpr → MLExpr → MExpr
+  | node_pe : ℕ → MLParam → MExpr → MExpr
+  | node_dux : ℕ → Id → MLTy → MLExpr → MExpr
+  | leaf : ℕ → MExpr
+  | node_eee : ℕ → MExpr → MExpr → MExpr → MExpr
+  | node_i : ℕ → Int → MExpr
+  | node_bii : ℕ → Bool → Int → Int → MExpr
+  | node_ii : ℕ → Int → Int → MExpr
+  | node_iii : ℕ → Int → Int → Int → MExpr
+  | node_b : ℕ → Bool → MExpr
+  | node_s : ℕ → List Int → MExpr
+  | node_ed : ℕ → MExpr → Id → MExpr
+  | node_x : ℕ → MLExpr → MExpr
+  | node_e : ℕ → MExpr → MExpr
+  | node_ei : ℕ → MExpr → Int → MExpr
+  | node_ibe : ℕ → Int → Bool → MExpr → MExpr
+  | node_eeee : ℕ → MExpr → MExpr → MExpr → MExpr → MExpr
+  | node_iiee : ℕ → Int → Int → MExpr → MExpr → MExpr
+  | node_iie : ℕ → Int → Int → MExpr → MExpr
+  | node_ibee : ℕ → Int → Bool → MExpr → MExpr → MExpr
+  | node_xt : ℕ → MLExpr → MTy → MExpr
+  | node_yt : ℕ → MLExprPair → MTy → MExpr
+  | node_yett : ℕ → MLExprPair → MExpr → MTy → MTy → MExpr
 inductive MExprPair : Type where
   | ExprPair : MExpr → MExpr → MExprPair
 inductive MLTy : Type where
@@ -169,7 +93,6 @@ inductive MLExprPair : Type where
 end
 
 set_option maxHeartbeats 0 in
-set_option maxRecDepth 100000 in
 deriving instance Countable for MTy, MParam, MExpr, MExprPair, MLTy, MLParam, MLExpr, MLExprPair
 
 mutual
@@ -197,110 +120,110 @@ def toTy : Ty → MTy
 def toParam : Param → MParam
   | .Param x0 x1 => .Param (x0) (toTy x1)
 def toExpr : Expr → MExpr
-  | .Assume x0 x1 => .Assume (toExpr x0) (toExpr x1)
-  | .Variable x0 => .Variable (x0)
-  | .Let x0 x1 x2 => .Let (x0) (toExpr x1) (toExpr x2)
-  | .Application x0 x1 => .Application (toExpr x0) (toLExpr x1)
-  | .Lambda x0 x1 => .Lambda (toLParam x0) (toExpr x1)
-  | .Forall x0 x1 => .Forall (toLParam x0) (toExpr x1)
-  | .UninterpretedCall x0 x1 x2 => .UninterpretedCall (x0) (toLTy x1) (toLExpr x2)
-  | .Error => .Error
-  | .FunctionInvocation x0 x1 x2 => .FunctionInvocation (x0) (toLTy x1) (toLExpr x2)
-  | .IfExpr x0 x1 x2 => .IfExpr (toExpr x0) (toExpr x1) (toExpr x2)
-  | .CharLiteral x0 => .CharLiteral (x0)
-  | .BVLiteral x0 x1 x2 => .BVLiteral (x0) (x1) (x2)
-  | .IntegerLiteral x0 => .IntegerLiteral (x0)
-  | .FractionLiteral x0 x1 => .FractionLiteral (x0) (x1)
-  | .FPLiteral x0 x1 x2 => .FPLiteral (x0) (x1) (x2)
-  | .BooleanLiteral x0 => .BooleanLiteral (x0)
-  | .StringLiteral x0 => .StringLiteral (x0)
-  | .UnitLiteral => .UnitLiteral
-  | .RoundNearestTiesToEven => .RoundNearestTiesToEven
-  | .RoundNearestTiesToAway => .RoundNearestTiesToAway
-  | .RoundTowardPositive => .RoundTowardPositive
-  | .RoundTowardNegative => .RoundTowardNegative
-  | .RoundTowardZero => .RoundTowardZero
-  | .ADT x0 x1 x2 => .ADT (x0) (toLTy x1) (toLExpr x2)
-  | .IsConstructor x0 x1 => .IsConstructor (toExpr x0) (x1)
-  | .ADTSelector x0 x1 => .ADTSelector (toExpr x0) (x1)
-  | .Equals x0 x1 => .Equals (toExpr x0) (toExpr x1)
-  | .And x0 => .And (toLExpr x0)
-  | .Or x0 => .Or (toLExpr x0)
-  | .Implies x0 x1 => .Implies (toExpr x0) (toExpr x1)
-  | .Not x0 => .Not (toExpr x0)
-  | .StringConcat x0 x1 => .StringConcat (toExpr x0) (toExpr x1)
-  | .SubString x0 x1 x2 => .SubString (toExpr x0) (toExpr x1) (toExpr x2)
-  | .StringLength x0 => .StringLength (toExpr x0)
-  | .Plus x0 x1 => .Plus (toExpr x0) (toExpr x1)
-  | .Minus x0 x1 => .Minus (toExpr x0) (toExpr x1)
-  | .UMinus x0 => .UMinus (toExpr x0)
-  | .Times x0 x1 => .Times (toExpr x0) (toExpr x1)
-  | .Division x0 x1 => .Division (toExpr x0) (toExpr x1)
-  | .Remainder x0 x1 => .Remainder (toExpr x0) (toExpr x1)
-  | .Modulo x0 x1 => .Modulo (toExpr x0) (toExpr x1)
-  | .LessThan x0 x1 => .LessThan (toExpr x0) (toExpr x1)
-  | .GreaterThan x0 x1 => .GreaterThan (toExpr x0) (toExpr x1)
-  | .LessEquals x0 x1 => .LessEquals (toExpr x0) (toExpr x1)
-  | .GreaterEquals x0 x1 => .GreaterEquals (toExpr x0) (toExpr x1)
-  | .BVNot x0 => .BVNot (toExpr x0)
-  | .BVAnd x0 x1 => .BVAnd (toExpr x0) (toExpr x1)
-  | .BVOr x0 x1 => .BVOr (toExpr x0) (toExpr x1)
-  | .BVXor x0 x1 => .BVXor (toExpr x0) (toExpr x1)
-  | .BVShiftLeft x0 x1 => .BVShiftLeft (toExpr x0) (toExpr x1)
-  | .BVAShiftRight x0 x1 => .BVAShiftRight (toExpr x0) (toExpr x1)
-  | .BVLShiftRight x0 x1 => .BVLShiftRight (toExpr x0) (toExpr x1)
-  | .BVNarrowingCast x0 x1 => .BVNarrowingCast (toExpr x0) (x1)
-  | .BVWideningCast x0 x1 => .BVWideningCast (toExpr x0) (x1)
-  | .BVUnsignedToSigned x0 => .BVUnsignedToSigned (toExpr x0)
-  | .BVSignedToUnsigned x0 => .BVSignedToUnsigned (toExpr x0)
-  | .BVToInt x0 => .BVToInt (toExpr x0)
-  | .IntToBV x0 x1 x2 => .IntToBV (x0) (x1) (toExpr x2)
-  | .FPEquals x0 x1 => .FPEquals (toExpr x0) (toExpr x1)
-  | .FPAdd x0 x1 x2 => .FPAdd (toExpr x0) (toExpr x1) (toExpr x2)
-  | .FPSub x0 x1 x2 => .FPSub (toExpr x0) (toExpr x1) (toExpr x2)
-  | .FPUMinus x0 => .FPUMinus (toExpr x0)
-  | .FPFMA x0 x1 x2 x3 => .FPFMA (toExpr x0) (toExpr x1) (toExpr x2) (toExpr x3)
-  | .FPMul x0 x1 x2 => .FPMul (toExpr x0) (toExpr x1) (toExpr x2)
-  | .FPDiv x0 x1 x2 => .FPDiv (toExpr x0) (toExpr x1) (toExpr x2)
-  | .FPAbs x0 => .FPAbs (toExpr x0)
-  | .FPMax x0 x1 => .FPMax (toExpr x0) (toExpr x1)
-  | .FPMin x0 x1 => .FPMin (toExpr x0) (toExpr x1)
-  | .FPRound x0 x1 => .FPRound (toExpr x0) (toExpr x1)
-  | .Sqrt x0 x1 => .Sqrt (toExpr x0) (toExpr x1)
-  | .FPCast x0 x1 x2 x3 => .FPCast (x0) (x1) (toExpr x2) (toExpr x3)
-  | .FPFromBinary x0 x1 x2 => .FPFromBinary (x0) (x1) (toExpr x2)
-  | .FPToBV x0 x1 x2 x3 => .FPToBV (x0) (x1) (toExpr x2) (toExpr x3)
-  | .FPToReal x0 => .FPToReal (toExpr x0)
-  | .FPLessThan x0 x1 => .FPLessThan (toExpr x0) (toExpr x1)
-  | .FPGreaterThan x0 x1 => .FPGreaterThan (toExpr x0) (toExpr x1)
-  | .FPLessEquals x0 x1 => .FPLessEquals (toExpr x0) (toExpr x1)
-  | .FPGreaterEquals x0 x1 => .FPGreaterEquals (toExpr x0) (toExpr x1)
-  | .FPIsZero x0 => .FPIsZero (toExpr x0)
-  | .FPIsInfinite x0 => .FPIsInfinite (toExpr x0)
-  | .FPIsNaN x0 => .FPIsNaN (toExpr x0)
-  | .FPIsNegative x0 => .FPIsNegative (toExpr x0)
-  | .FPIsPositive x0 => .FPIsPositive (toExpr x0)
-  | .FPIsNormal x0 => .FPIsNormal (toExpr x0)
-  | .FPIsSubnormal x0 => .FPIsSubnormal (toExpr x0)
-  | .Tuple x0 => .Tuple (toLExpr x0)
-  | .TupleSelect x0 x1 => .TupleSelect (toExpr x0) (x1)
-  | .FiniteSet x0 x1 => .FiniteSet (toLExpr x0) (toTy x1)
-  | .SetAdd x0 x1 => .SetAdd (toExpr x0) (toExpr x1)
-  | .ElementOfSet x0 x1 => .ElementOfSet (toExpr x0) (toExpr x1)
-  | .SubsetOf x0 x1 => .SubsetOf (toExpr x0) (toExpr x1)
-  | .SetIntersection x0 x1 => .SetIntersection (toExpr x0) (toExpr x1)
-  | .SetUnion x0 x1 => .SetUnion (toExpr x0) (toExpr x1)
-  | .SetDifference x0 x1 => .SetDifference (toExpr x0) (toExpr x1)
-  | .FiniteBag x0 x1 => .FiniteBag (toLExprPair x0) (toTy x1)
-  | .BagAdd x0 x1 => .BagAdd (toExpr x0) (toExpr x1)
-  | .MultiplicityInBag x0 x1 => .MultiplicityInBag (toExpr x0) (toExpr x1)
-  | .BagIntersection x0 x1 => .BagIntersection (toExpr x0) (toExpr x1)
-  | .BagUnion x0 x1 => .BagUnion (toExpr x0) (toExpr x1)
-  | .BagDifference x0 x1 => .BagDifference (toExpr x0) (toExpr x1)
-  | .FiniteMap x0 x1 x2 x3 => .FiniteMap (toLExprPair x0) (toExpr x1) (toTy x2) (toTy x3)
-  | .MapApply x0 x1 => .MapApply (toExpr x0) (toExpr x1)
-  | .MapUpdated x0 x1 x2 => .MapUpdated (toExpr x0) (toExpr x1) (toExpr x2)
-  | .MapMerge x0 x1 x2 => .MapMerge (toExpr x0) (toExpr x1) (toExpr x2)
+  | .Assume x0 x1 => .node_ee 0 (toExpr x0) (toExpr x1)
+  | .Variable x0 => .node_d 0 (x0)
+  | .Let x0 x1 x2 => .node_dee 0 (x0) (toExpr x1) (toExpr x2)
+  | .Application x0 x1 => .node_ex 0 (toExpr x0) (toLExpr x1)
+  | .Lambda x0 x1 => .node_pe 0 (toLParam x0) (toExpr x1)
+  | .Forall x0 x1 => .node_pe 1 (toLParam x0) (toExpr x1)
+  | .UninterpretedCall x0 x1 x2 => .node_dux 0 (x0) (toLTy x1) (toLExpr x2)
+  | .Error => .leaf 0
+  | .FunctionInvocation x0 x1 x2 => .node_dux 1 (x0) (toLTy x1) (toLExpr x2)
+  | .IfExpr x0 x1 x2 => .node_eee 0 (toExpr x0) (toExpr x1) (toExpr x2)
+  | .CharLiteral x0 => .node_i 0 (x0)
+  | .BVLiteral x0 x1 x2 => .node_bii 0 (x0) (x1) (x2)
+  | .IntegerLiteral x0 => .node_i 1 (x0)
+  | .FractionLiteral x0 x1 => .node_ii 0 (x0) (x1)
+  | .FPLiteral x0 x1 x2 => .node_iii 0 (x0) (x1) (x2)
+  | .BooleanLiteral x0 => .node_b 0 (x0)
+  | .StringLiteral x0 => .node_s 0 (x0)
+  | .UnitLiteral => .leaf 1
+  | .RoundNearestTiesToEven => .leaf 2
+  | .RoundNearestTiesToAway => .leaf 3
+  | .RoundTowardPositive => .leaf 4
+  | .RoundTowardNegative => .leaf 5
+  | .RoundTowardZero => .leaf 6
+  | .ADT x0 x1 x2 => .node_dux 2 (x0) (toLTy x1) (toLExpr x2)
+  | .IsConstructor x0 x1 => .node_ed 0 (toExpr x0) (x1)
+  | .ADTSelector x0 x1 => .node_ed 1 (toExpr x0) (x1)
+  | .Equals x0 x1 => .node_ee 1 (toExpr x0) (toExpr x1)
+  | .And x0 => .node_x 0 (toLExpr x0)
+  | .Or x0 => .node_x 1 (toLExpr x0)
+  | .Implies x0 x1 => .node_ee 2 (toExpr x0) (toExpr x1)
+  | .Not x0 => .node_e 0 (toExpr x0)
+  | .StringConcat x0 x1 => .node_ee 3 (toExpr x0) (toExpr x1)
+  | .SubString x0 x1 x2 => .node_eee 1 (toExpr x0) (toExpr x1) (toExpr x2)
+  | .StringLength x0 => .node_e 1 (toExpr x0)
+  | .Plus x0 x1 => .node_ee 4 (toExpr x0) (toExpr x1)
+  | .Minus x0 x1 => .node_ee 5 (toExpr x0) (toExpr x1)
+  | .UMinus x0 => .node_e 2 (toExpr x0)
+  | .Times x0 x1 => .node_ee 6 (toExpr x0) (toExpr x1)
+  | .Division x0 x1 => .node_ee 7 (toExpr x0) (toExpr x1)
+  | .Remainder x0 x1 => .node_ee 8 (toExpr x0) (toExpr x1)
+  | .Modulo x0 x1 => .node_ee 9 (toExpr x0) (toExpr x1)
+  | .LessThan x0 x1 => .node_ee 10 (toExpr x0) (toExpr x1)
+  | .GreaterThan x0 x1 => .node_ee 11 (toExpr x0) (toExpr x1)
+  | .LessEquals x0 x1 => .node_ee 12 (toExpr x0) (toExpr x1)
+  | .GreaterEquals x0 x1 => .node_ee 13 (toExpr x0) (toExpr x1)
+  | .BVNot x0 => .node_e 3 (toExpr x0)
+  | .BVAnd x0 x1 => .node_ee 14 (toExpr x0) (toExpr x1)
+  | .BVOr x0 x1 => .node_ee 15 (toExpr x0) (toExpr x1)
+  | .BVXor x0 x1 => .node_ee 16 (toExpr x0) (toExpr x1)
+  | .BVShiftLeft x0 x1 => .node_ee 17 (toExpr x0) (toExpr x1)
+  | .BVAShiftRight x0 x1 => .node_ee 18 (toExpr x0) (toExpr x1)
+  | .BVLShiftRight x0 x1 => .node_ee 19 (toExpr x0) (toExpr x1)
+  | .BVNarrowingCast x0 x1 => .node_ei 0 (toExpr x0) (x1)
+  | .BVWideningCast x0 x1 => .node_ei 1 (toExpr x0) (x1)
+  | .BVUnsignedToSigned x0 => .node_e 4 (toExpr x0)
+  | .BVSignedToUnsigned x0 => .node_e 5 (toExpr x0)
+  | .BVToInt x0 => .node_e 6 (toExpr x0)
+  | .IntToBV x0 x1 x2 => .node_ibe 0 (x0) (x1) (toExpr x2)
+  | .FPEquals x0 x1 => .node_ee 20 (toExpr x0) (toExpr x1)
+  | .FPAdd x0 x1 x2 => .node_eee 2 (toExpr x0) (toExpr x1) (toExpr x2)
+  | .FPSub x0 x1 x2 => .node_eee 3 (toExpr x0) (toExpr x1) (toExpr x2)
+  | .FPUMinus x0 => .node_e 7 (toExpr x0)
+  | .FPFMA x0 x1 x2 x3 => .node_eeee 0 (toExpr x0) (toExpr x1) (toExpr x2) (toExpr x3)
+  | .FPMul x0 x1 x2 => .node_eee 4 (toExpr x0) (toExpr x1) (toExpr x2)
+  | .FPDiv x0 x1 x2 => .node_eee 5 (toExpr x0) (toExpr x1) (toExpr x2)
+  | .FPAbs x0 => .node_e 8 (toExpr x0)
+  | .FPMax x0 x1 => .node_ee 21 (toExpr x0) (toExpr x1)
+  | .FPMin x0 x1 => .node_ee 22 (toExpr x0) (toExpr x1)
+  | .FPRound x0 x1 => .node_ee 23 (toExpr x0) (toExpr x1)
+  | .Sqrt x0 x1 => .node_ee 24 (toExpr x0) (toExpr x1)
+  | .FPCast x0 x1 x2 x3 => .node_iiee 0 (x0) (x1) (toExpr x2) (toExpr x3)
+  | .FPFromBinary x0 x1 x2 => .node_iie 0 (x0) (x1) (toExpr x2)
+  | .FPToBV x0 x1 x2 x3 => .node_ibee 0 (x0) (x1) (toExpr x2) (toExpr x3)
+  | .FPToReal x0 => .node_e 9 (toExpr x0)
+  | .FPLessThan x0 x1 => .node_ee 25 (toExpr x0) (toExpr x1)
+  | .FPGreaterThan x0 x1 => .node_ee 26 (toExpr x0) (toExpr x1)
+  | .FPLessEquals x0 x1 => .node_ee 27 (toExpr x0) (toExpr x1)
+  | .FPGreaterEquals x0 x1 => .node_ee 28 (toExpr x0) (toExpr x1)
+  | .FPIsZero x0 => .node_e 10 (toExpr x0)
+  | .FPIsInfinite x0 => .node_e 11 (toExpr x0)
+  | .FPIsNaN x0 => .node_e 12 (toExpr x0)
+  | .FPIsNegative x0 => .node_e 13 (toExpr x0)
+  | .FPIsPositive x0 => .node_e 14 (toExpr x0)
+  | .FPIsNormal x0 => .node_e 15 (toExpr x0)
+  | .FPIsSubnormal x0 => .node_e 16 (toExpr x0)
+  | .Tuple x0 => .node_x 2 (toLExpr x0)
+  | .TupleSelect x0 x1 => .node_ei 2 (toExpr x0) (x1)
+  | .FiniteSet x0 x1 => .node_xt 0 (toLExpr x0) (toTy x1)
+  | .SetAdd x0 x1 => .node_ee 29 (toExpr x0) (toExpr x1)
+  | .ElementOfSet x0 x1 => .node_ee 30 (toExpr x0) (toExpr x1)
+  | .SubsetOf x0 x1 => .node_ee 31 (toExpr x0) (toExpr x1)
+  | .SetIntersection x0 x1 => .node_ee 32 (toExpr x0) (toExpr x1)
+  | .SetUnion x0 x1 => .node_ee 33 (toExpr x0) (toExpr x1)
+  | .SetDifference x0 x1 => .node_ee 34 (toExpr x0) (toExpr x1)
+  | .FiniteBag x0 x1 => .node_yt 0 (toLExprPair x0) (toTy x1)
+  | .BagAdd x0 x1 => .node_ee 35 (toExpr x0) (toExpr x1)
+  | .MultiplicityInBag x0 x1 => .node_ee 36 (toExpr x0) (toExpr x1)
+  | .BagIntersection x0 x1 => .node_ee 37 (toExpr x0) (toExpr x1)
+  | .BagUnion x0 x1 => .node_ee 38 (toExpr x0) (toExpr x1)
+  | .BagDifference x0 x1 => .node_ee 39 (toExpr x0) (toExpr x1)
+  | .FiniteMap x0 x1 x2 x3 => .node_yett 0 (toLExprPair x0) (toExpr x1) (toTy x2) (toTy x3)
+  | .MapApply x0 x1 => .node_ee 40 (toExpr x0) (toExpr x1)
+  | .MapUpdated x0 x1 x2 => .node_eee 6 (toExpr x0) (toExpr x1) (toExpr x2)
+  | .MapMerge x0 x1 x2 => .node_eee 7 (toExpr x0) (toExpr x1) (toExpr x2)
 def toExprPair : ExprPair → MExprPair
   | .ExprPair x0 x1 => .ExprPair (toExpr x0) (toExpr x1)
 def toLTy : List Ty → MLTy
@@ -342,110 +265,136 @@ def ofTy : MTy → Ty
 def ofParam : MParam → Param
   | .Param x0 x1 => .Param (x0) (ofTy x1)
 def ofExpr : MExpr → Expr
-  | .Assume x0 x1 => .Assume (ofExpr x0) (ofExpr x1)
-  | .Variable x0 => .Variable (x0)
-  | .Let x0 x1 x2 => .Let (x0) (ofExpr x1) (ofExpr x2)
-  | .Application x0 x1 => .Application (ofExpr x0) (ofLExpr x1)
-  | .Lambda x0 x1 => .Lambda (ofLParam x0) (ofExpr x1)
-  | .Forall x0 x1 => .Forall (ofLParam x0) (ofExpr x1)
-  | .UninterpretedCall x0 x1 x2 => .UninterpretedCall (x0) (ofLTy x1) (ofLExpr x2)
-  | .Error => .Error
-  | .FunctionInvocation x0 x1 x2 => .FunctionInvocation (x0) (ofLTy x1) (ofLExpr x2)
-  | .IfExpr x0 x1 x2 => .IfExpr (ofExpr x0) (ofExpr x1) (ofExpr x2)
-  | .CharLiteral x0 => .CharLiteral (x0)
-  | .BVLiteral x0 x1 x2 => .BVLiteral (x0) (x1) (x2)
-  | .IntegerLiteral x0 => .IntegerLiteral (x0)
-  | .FractionLiteral x0 x1 => .FractionLiteral (x0) (x1)
-  | .FPLiteral x0 x1 x2 => .FPLiteral (x0) (x1) (x2)
-  | .BooleanLiteral x0 => .BooleanLiteral (x0)
-  | .StringLiteral x0 => .StringLiteral (x0)
-  | .UnitLiteral => .UnitLiteral
-  | .RoundNearestTiesToEven => .RoundNearestTiesToEven
-  | .RoundNearestTiesToAway => .RoundNearestTiesToAway
-  | .RoundTowardPositive => .RoundTowardPositive
-  | .RoundTowardNegative => .RoundTowardNegative
-  | .RoundTowardZero => .RoundTowardZero
-  | .ADT x0 x1 x2 => .ADT (x0) (ofLTy x1) (ofLExpr x2)
-  | .IsConstructor x0 x1 => .IsConstructor (ofExpr x0) (x1)
-  | .ADTSelector x0 x1 => .ADTSelector (ofExpr x0) (x1)
-  | .Equals x0 x1 => .Equals (ofExpr x0) (ofExpr x1)
-  | .And x0 => .And (ofLExpr x0)
-  | .Or x0 => .Or (ofLExpr x0)
-  | .Implies x0 x1 => .Implies (ofExpr x0) (ofExpr x1)
-  | .Not x0 => .Not (ofExpr x0)
-  | .StringConcat x0 x1 => .StringConcat (ofExpr x0) (ofExpr x1)
-  | .SubString x0 x1 x2 => .SubString (ofExpr x0) (ofExpr x1) (ofExpr x2)
-  | .StringLength x0 => .StringLength (ofExpr x0)
-  | .Plus x0 x1 => .Plus (ofExpr x0) (ofExpr x1)
-  | .Minus x0 x1 => .Minus (ofExpr x0) (ofExpr x1)
-  | .UMinus x0 => .UMinus (ofExpr x0)
-  | .Times x0 x1 => .Times (ofExpr x0) (ofExpr x1)
-  | .Division x0 x1 => .Division (ofExpr x0) (ofExpr x1)
-  | .Remainder x0 x1 => .Remainder (ofExpr x0) (ofExpr x1)
-  | .Modulo x0 x1 => .Modulo (ofExpr x0) (ofExpr x1)
-  | .LessThan x0 x1 => .LessThan (ofExpr x0) (ofExpr x1)
-  | .GreaterThan x0 x1 => .GreaterThan (ofExpr x0) (ofExpr x1)
-  | .LessEquals x0 x1 => .LessEquals (ofExpr x0) (ofExpr x1)
-  | .GreaterEquals x0 x1 => .GreaterEquals (ofExpr x0) (ofExpr x1)
-  | .BVNot x0 => .BVNot (ofExpr x0)
-  | .BVAnd x0 x1 => .BVAnd (ofExpr x0) (ofExpr x1)
-  | .BVOr x0 x1 => .BVOr (ofExpr x0) (ofExpr x1)
-  | .BVXor x0 x1 => .BVXor (ofExpr x0) (ofExpr x1)
-  | .BVShiftLeft x0 x1 => .BVShiftLeft (ofExpr x0) (ofExpr x1)
-  | .BVAShiftRight x0 x1 => .BVAShiftRight (ofExpr x0) (ofExpr x1)
-  | .BVLShiftRight x0 x1 => .BVLShiftRight (ofExpr x0) (ofExpr x1)
-  | .BVNarrowingCast x0 x1 => .BVNarrowingCast (ofExpr x0) (x1)
-  | .BVWideningCast x0 x1 => .BVWideningCast (ofExpr x0) (x1)
-  | .BVUnsignedToSigned x0 => .BVUnsignedToSigned (ofExpr x0)
-  | .BVSignedToUnsigned x0 => .BVSignedToUnsigned (ofExpr x0)
-  | .BVToInt x0 => .BVToInt (ofExpr x0)
-  | .IntToBV x0 x1 x2 => .IntToBV (x0) (x1) (ofExpr x2)
-  | .FPEquals x0 x1 => .FPEquals (ofExpr x0) (ofExpr x1)
-  | .FPAdd x0 x1 x2 => .FPAdd (ofExpr x0) (ofExpr x1) (ofExpr x2)
-  | .FPSub x0 x1 x2 => .FPSub (ofExpr x0) (ofExpr x1) (ofExpr x2)
-  | .FPUMinus x0 => .FPUMinus (ofExpr x0)
-  | .FPFMA x0 x1 x2 x3 => .FPFMA (ofExpr x0) (ofExpr x1) (ofExpr x2) (ofExpr x3)
-  | .FPMul x0 x1 x2 => .FPMul (ofExpr x0) (ofExpr x1) (ofExpr x2)
-  | .FPDiv x0 x1 x2 => .FPDiv (ofExpr x0) (ofExpr x1) (ofExpr x2)
-  | .FPAbs x0 => .FPAbs (ofExpr x0)
-  | .FPMax x0 x1 => .FPMax (ofExpr x0) (ofExpr x1)
-  | .FPMin x0 x1 => .FPMin (ofExpr x0) (ofExpr x1)
-  | .FPRound x0 x1 => .FPRound (ofExpr x0) (ofExpr x1)
-  | .Sqrt x0 x1 => .Sqrt (ofExpr x0) (ofExpr x1)
-  | .FPCast x0 x1 x2 x3 => .FPCast (x0) (x1) (ofExpr x2) (ofExpr x3)
-  | .FPFromBinary x0 x1 x2 => .FPFromBinary (x0) (x1) (ofExpr x2)
-  | .FPToBV x0 x1 x2 x3 => .FPToBV (x0) (x1) (ofExpr x2) (ofExpr x3)
-  | .FPToReal x0 => .FPToReal (ofExpr x0)
-  | .FPLessThan x0 x1 => .FPLessThan (ofExpr x0) (ofExpr x1)
-  | .FPGreaterThan x0 x1 => .FPGreaterThan (ofExpr x0) (ofExpr x1)
-  | .FPLessEquals x0 x1 => .FPLessEquals (ofExpr x0) (ofExpr x1)
-  | .FPGreaterEquals x0 x1 => .FPGreaterEquals (ofExpr x0) (ofExpr x1)
-  | .FPIsZero x0 => .FPIsZero (ofExpr x0)
-  | .FPIsInfinite x0 => .FPIsInfinite (ofExpr x0)
-  | .FPIsNaN x0 => .FPIsNaN (ofExpr x0)
-  | .FPIsNegative x0 => .FPIsNegative (ofExpr x0)
-  | .FPIsPositive x0 => .FPIsPositive (ofExpr x0)
-  | .FPIsNormal x0 => .FPIsNormal (ofExpr x0)
-  | .FPIsSubnormal x0 => .FPIsSubnormal (ofExpr x0)
-  | .Tuple x0 => .Tuple (ofLExpr x0)
-  | .TupleSelect x0 x1 => .TupleSelect (ofExpr x0) (x1)
-  | .FiniteSet x0 x1 => .FiniteSet (ofLExpr x0) (ofTy x1)
-  | .SetAdd x0 x1 => .SetAdd (ofExpr x0) (ofExpr x1)
-  | .ElementOfSet x0 x1 => .ElementOfSet (ofExpr x0) (ofExpr x1)
-  | .SubsetOf x0 x1 => .SubsetOf (ofExpr x0) (ofExpr x1)
-  | .SetIntersection x0 x1 => .SetIntersection (ofExpr x0) (ofExpr x1)
-  | .SetUnion x0 x1 => .SetUnion (ofExpr x0) (ofExpr x1)
-  | .SetDifference x0 x1 => .SetDifference (ofExpr x0) (ofExpr x1)
-  | .FiniteBag x0 x1 => .FiniteBag (ofLExprPair x0) (ofTy x1)
-  | .BagAdd x0 x1 => .BagAdd (ofExpr x0) (ofExpr x1)
-  | .MultiplicityInBag x0 x1 => .MultiplicityInBag (ofExpr x0) (ofExpr x1)
-  | .BagIntersection x0 x1 => .BagIntersection (ofExpr x0) (ofExpr x1)
-  | .BagUnion x0 x1 => .BagUnion (ofExpr x0) (ofExpr x1)
-  | .BagDifference x0 x1 => .BagDifference (ofExpr x0) (ofExpr x1)
-  | .FiniteMap x0 x1 x2 x3 => .FiniteMap (ofLExprPair x0) (ofExpr x1) (ofTy x2) (ofTy x3)
-  | .MapApply x0 x1 => .MapApply (ofExpr x0) (ofExpr x1)
-  | .MapUpdated x0 x1 x2 => .MapUpdated (ofExpr x0) (ofExpr x1) (ofExpr x2)
-  | .MapMerge x0 x1 x2 => .MapMerge (ofExpr x0) (ofExpr x1) (ofExpr x2)
+  | .node_ee 0 x0 x1 => .Assume (ofExpr x0) (ofExpr x1)
+  | .node_d 0 x0 => .Variable (x0)
+  | .node_dee 0 x0 x1 x2 => .Let (x0) (ofExpr x1) (ofExpr x2)
+  | .node_ex 0 x0 x1 => .Application (ofExpr x0) (ofLExpr x1)
+  | .node_pe 0 x0 x1 => .Lambda (ofLParam x0) (ofExpr x1)
+  | .node_pe 1 x0 x1 => .Forall (ofLParam x0) (ofExpr x1)
+  | .node_dux 0 x0 x1 x2 => .UninterpretedCall (x0) (ofLTy x1) (ofLExpr x2)
+  | .leaf 0 => .Error
+  | .node_dux 1 x0 x1 x2 => .FunctionInvocation (x0) (ofLTy x1) (ofLExpr x2)
+  | .node_eee 0 x0 x1 x2 => .IfExpr (ofExpr x0) (ofExpr x1) (ofExpr x2)
+  | .node_i 0 x0 => .CharLiteral (x0)
+  | .node_bii 0 x0 x1 x2 => .BVLiteral (x0) (x1) (x2)
+  | .node_i 1 x0 => .IntegerLiteral (x0)
+  | .node_ii 0 x0 x1 => .FractionLiteral (x0) (x1)
+  | .node_iii 0 x0 x1 x2 => .FPLiteral (x0) (x1) (x2)
+  | .node_b 0 x0 => .BooleanLiteral (x0)
+  | .node_s 0 x0 => .StringLiteral (x0)
+  | .leaf 1 => .UnitLiteral
+  | .leaf 2 => .RoundNearestTiesToEven
+  | .leaf 3 => .RoundNearestTiesToAway
+  | .leaf 4 => .RoundTowardPositive
+  | .leaf 5 => .RoundTowardNegative
+  | .leaf 6 => .RoundTowardZero
+  | .node_dux 2 x0 x1 x2 => .ADT (x0) (ofLTy x1) (ofLExpr x2)
+  | .node_ed 0 x0 x1 => .IsConstructor (ofExpr x0) (x1)
+  | .node_ed 1 x0 x1 => .ADTSelector (ofExpr x0) (x1)
+  | .node_ee 1 x0 x1 => .Equals (ofExpr x0) (ofExpr x1)
+  | .node_x 0 x0 => .And (ofLExpr x0)
+  | .node_x 1 x0 => .Or (ofLExpr x0)
+  | .node_ee 2 x0 x1 => .Implies (ofExpr x0) (ofExpr x1)
+  | .node_e 0 x0 => .Not (ofExpr x0)
+  | .node_ee 3 x0 x1 => .StringConcat (ofExpr x0) (ofExpr x1)
+  | .node_eee 1 x0 x1 x2 => .SubString (ofExpr x0) (ofExpr x1) (ofExpr x2)
+  | .node_e 1 x0 => .StringLength (ofExpr x0)
+  | .node_ee 4 x0 x1 => .Plus (ofExpr x0) (ofExpr x1)
+  | .node_ee 5 x0 x1 => .Minus (ofExpr x0) (ofExpr x1)
+  | .node_e 2 x0 => .UMinus (ofExpr x0)
+  | .node_ee 6 x0 x1 => .Times (ofExpr x0) (ofExpr x1)
+  | .node_ee 7 x0 x1 => .Division (ofExpr x0) (ofExpr x1)
+  | .node_ee 8 x0 x1 => .Remainder (ofExpr x0) (ofExpr x1)
+  | .node_ee 9 x0 x1 => .Modulo (ofExpr x0) (ofExpr x1)
+  | .node_ee 10 x0 x1 => .LessThan (ofExpr x0) (ofExpr x1)
+  | .node_ee 11 x0 x1 => .GreaterThan (ofExpr x0) (ofExpr x1)
+  | .node_ee 12 x0 x1 => .LessEquals (ofExpr x0) (ofExpr x1)
+  | .node_ee 13 x0 x1 => .GreaterEquals (ofExpr x0) (ofExpr x1)
+  | .node_e 3 x0 => .BVNot (ofExpr x0)
+  | .node_ee 14 x0 x1 => .BVAnd (ofExpr x0) (ofExpr x1)
+  | .node_ee 15 x0 x1 => .BVOr (ofExpr x0) (ofExpr x1)
+  | .node_ee 16 x0 x1 => .BVXor (ofExpr x0) (ofExpr x1)
+  | .node_ee 17 x0 x1 => .BVShiftLeft (ofExpr x0) (ofExpr x1)
+  | .node_ee 18 x0 x1 => .BVAShiftRight (ofExpr x0) (ofExpr x1)
+  | .node_ee 19 x0 x1 => .BVLShiftRight (ofExpr x0) (ofExpr x1)
+  | .node_ei 0 x0 x1 => .BVNarrowingCast (ofExpr x0) (x1)
+  | .node_ei 1 x0 x1 => .BVWideningCast (ofExpr x0) (x1)
+  | .node_e 4 x0 => .BVUnsignedToSigned (ofExpr x0)
+  | .node_e 5 x0 => .BVSignedToUnsigned (ofExpr x0)
+  | .node_e 6 x0 => .BVToInt (ofExpr x0)
+  | .node_ibe 0 x0 x1 x2 => .IntToBV (x0) (x1) (ofExpr x2)
+  | .node_ee 20 x0 x1 => .FPEquals (ofExpr x0) (ofExpr x1)
+  | .node_eee 2 x0 x1 x2 => .FPAdd (ofExpr x0) (ofExpr x1) (ofExpr x2)
+  | .node_eee 3 x0 x1 x2 => .FPSub (ofExpr x0) (ofExpr x1) (ofExpr x2)
+  | .node_e 7 x0 => .FPUMinus (ofExpr x0)
+  | .node_eeee 0 x0 x1 x2 x3 => .FPFMA (ofExpr x0) (ofExpr x1) (ofExpr x2) (ofExpr x3)
+  | .node_eee 4 x0 x1 x2 => .FPMul (ofExpr x0) (ofExpr x1) (ofExpr x2)
+  | .node_eee 5 x0 x1 x2 => .FPDiv (ofExpr x0) (ofExpr x1) (ofExpr x2)
+  | .node_e 8 x0 => .FPAbs (ofExpr x0)
+  | .node_ee 21 x0 x1 => .FPMax (ofExpr x0) (ofExpr x1)
+  | .node_ee 22 x0 x1 => .FPMin (ofExpr x0) (ofExpr x1)
+  | .node_ee 23 x0 x1 => .FPRound (ofExpr x0) (ofExpr x1)
+  | .node_ee 24 x0 x1 => .Sqrt (ofExpr x0) (ofExpr x1)
+  | .node_iiee 0 x0 x1 x2 x3 => .FPCast (x0) (x1) (ofExpr x2) (ofExpr x3)
+  | .node_iie 0 x0 x1 x2 => .FPFromBinary (x0) (x1) (ofExpr x2)
+  | .node_ibee 0 x0 x1 x2 x3 => .FPToBV (x0) (x1) (ofExpr x2) (ofExpr x3)
+  | .node_e 9 x0 => .FPToReal (ofExpr x0)
+  | .node_ee 25 x0 x1 => .FPLessThan (ofExpr x0) (ofExpr x1)
+  | .node_ee 26 x0 x1 => .FPGreaterThan (ofExpr x0) (ofExpr x1)
+  | .node_ee 27 x0 x1 => .FPLessEquals (ofExpr x0) (ofExpr x1)
+  | .node_ee 28 x0 x1 => .FPGreaterEquals (ofExpr x0) (ofExpr x1)
+  | .node_e 10 x0 => .FPIsZero (ofExpr x0)
+  | .node_e 11 x0 => .FPIsInfinite (ofExpr x0)
+  | .node_e 12 x0 => .FPIsNaN (ofExpr x0)
+  | .node_e 13 x0 => .FPIsNegative (ofExpr x0)
+  | .node_e 14 x0 => .FPIsPositive (ofExpr x0)
+  | .node_e 15 x0 => .FPIsNormal (ofExpr x0)
+  | .node_e 16 x0 => .FPIsSubnormal (ofExpr x0)
+  | .node_x 2 x0 => .Tuple (ofLExpr x0)
+  | .node_ei 2 x0 x1 => .TupleSelect (ofExpr x0) (x1)
+  | .node_xt 0 x0 x1 => .FiniteSet (ofLExpr x0) (ofTy x1)
+  | .node_ee 29 x0 x1 => .SetAdd (ofExpr x0) (ofExpr x1)
+  | .node_ee 30 x0 x1 => .ElementOfSet (ofExpr x0) (ofExpr x1)
+  | .node_ee 31 x0 x1 => .SubsetOf (ofExpr x0) (ofExpr x1)
+  | .node_ee 32 x0 x1 => .SetIntersection (ofExpr x0) (ofExpr x1)
+  | .node_ee 33 x0 x1 => .SetUnion (ofExpr x0) (ofExpr x1)
+  | .node_ee 34 x0 x1 => .SetDifference (ofExpr x0) (ofExpr x1)
+  | .node_yt 0 x0 x1 => .FiniteBag (ofLExprPair x0) (ofTy x1)
+  | .node_ee 35 x0 x1 => .BagAdd (ofExpr x0) (ofExpr x1)
+  | .node_ee 36 x0 x1 => .MultiplicityInBag (ofExpr x0) (ofExpr x1)
+  | .node_ee 37 x0 x1 => .BagIntersection (ofExpr x0) (ofExpr x1)
+  | .node_ee 38 x0 x1 => .BagUnion (ofExpr x0) (ofExpr x1)
+  | .node_ee 39 x0 x1 => .BagDifference (ofExpr x0) (ofExpr x1)
+  | .node_yett 0 x0 x1 x2 x3 => .FiniteMap (ofLExprPair x0) (ofExpr x1) (ofTy x2) (ofTy x3)
+  | .node_ee 40 x0 x1 => .MapApply (ofExpr x0) (ofExpr x1)
+  | .node_eee 6 x0 x1 x2 => .MapUpdated (ofExpr x0) (ofExpr x1) (ofExpr x2)
+  | .node_eee 7 x0 x1 x2 => .MapMerge (ofExpr x0) (ofExpr x1) (ofExpr x2)
+  | .node_ee (_ + 41) _ _ => .Error
+  | .node_d (_ + 1) _ => .Error
+  | .node_dee (_ + 1) _ _ _ => .Error
+  | .node_ex (_ + 1) _ _ => .Error
+  | .node_pe (_ + 2) _ _ => .Error
+  | .node_dux (_ + 3) _ _ _ => .Error
+  | .leaf (_ + 7) => .Error
+  | .node_eee (_ + 8) _ _ _ => .Error
+  | .node_i (_ + 2) _ => .Error
+  | .node_bii (_ + 1) _ _ _ => .Error
+  | .node_ii (_ + 1) _ _ => .Error
+  | .node_iii (_ + 1) _ _ _ => .Error
+  | .node_b (_ + 1) _ => .Error
+  | .node_s (_ + 1) _ => .Error
+  | .node_ed (_ + 2) _ _ => .Error
+  | .node_x (_ + 3) _ => .Error
+  | .node_e (_ + 17) _ => .Error
+  | .node_ei (_ + 3) _ _ => .Error
+  | .node_ibe (_ + 1) _ _ _ => .Error
+  | .node_eeee (_ + 1) _ _ _ _ => .Error
+  | .node_iiee (_ + 1) _ _ _ _ => .Error
+  | .node_iie (_ + 1) _ _ _ => .Error
+  | .node_ibee (_ + 1) _ _ _ _ => .Error
+  | .node_xt (_ + 1) _ _ => .Error
+  | .node_yt (_ + 1) _ _ => .Error
+  | .node_yett (_ + 1) _ _ _ _ => .Error
 def ofExprPair : MExprPair → ExprPair
   | .ExprPair x0 x1 => .ExprPair (ofExpr x0) (ofExpr x1)
 def ofLTy : MLTy → List Ty
@@ -624,6 +573,7 @@ inductive MLTypeBinding : Type where
   | cons : MTypeBinding → MLTypeBinding → MLTypeBinding
 end
 
+set_option maxHeartbeats 0 in
 set_option maxHeartbeats 0 in
 deriving instance Countable for MTypeBinding, MLTypeBinding
 
