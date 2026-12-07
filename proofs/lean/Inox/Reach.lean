@@ -1724,8 +1724,8 @@ def AHolds (n : Int) (Γ : List (Id × Ty)) (env : Env) (w : SmtTerm → SmtTerm
     (φ : SmtTerm) : Prop :=
   ((BinderFree w → noBinder φ = true) ∧ __smtx_model_eval N φ = SmtValue.Boolean true) ∨
     ∃ x T q, QBinder D S x T ∧ HasTy D S ((x, T) :: Γ) q .BooleanType ∧
-      w (tr D S Γ (.Forall [.Param x T] q)) = φ ∧
-      feval G O P n env (.Forall [.Param x T] q) = .Ok (.BoolV true)
+      w (tr D S Γ (.BoolForall [.Param x T] q)) = φ ∧
+      feval G O P n env (.BoolForall [.Param x T] q) = .Ok (.BoolV true)
 
 /-- What `holds_of_assumesW` says of `e`: where it has a value, the assumptions that its
 evaluation goes through hold. -/

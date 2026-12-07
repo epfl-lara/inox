@@ -502,6 +502,8 @@ def Inv : Value → Value → Prop
   | .ClosureV ps b (.Env tys vars), w => ∃ qs c vars2 pairs, w = .ClosureV qs c (.Env tys vars2) ∧
       join_pairs (pair_params [] ps qs) (pair_expr (bind_pairs ps qs []) b c) = some pairs ∧
       equiv_captures pairs vars vars2 = true
+  | .PropV t (.Env tys vars), w => ∃ u vars2 pairs, w = .PropV u (.Env tys vars2) ∧
+      pair_expr [] t u = some pairs ∧ equiv_captures pairs vars vars2 = true
   | .SetV t xs, w => ∃ ys, w = .SetV t ys ∧ equiv_values xs ys = true
   | .BagV t xs, w => ∃ ys, w = .BagV t ys ∧ equiv_bag xs ys = true
   | .MapV k t xs d, w => ∃ ys e, w = .MapV k t ys e ∧ equiv_map xs ys = true ∧
@@ -523,6 +525,21 @@ theorem eqv_iff (v w : Value) : equiv_value v w = true ↔ Inv v w := by
         · rename_i hj; exact ⟨_, _, _, _, rfl, hj, h⟩
         · cases h
       · rintro ⟨qs', c', vars2', pairs, heq, hj, hc⟩
+        cases heq
+        exact ⟨rfl, by rw [hj]; exact hc⟩
+    all_goals simp
+  case PropV t env =>
+    cases env; unfold equiv_value; simp only [Inv]
+    cases w
+    case PropV u env2 =>
+      cases env2
+      simp only [Bool.and_eq_true, decide_eq_true_eq]
+      constructor
+      · rintro ⟨rfl, h⟩
+        split at h
+        · rename_i hj; exact ⟨_, _, _, rfl, hj, h⟩
+        · cases h
+      · rintro ⟨u', vars2', pairs, heq, hj, hc⟩
         cases heq
         exact ⟨rfl, by rw [hj]; exact hc⟩
     all_goals simp
@@ -597,6 +614,20 @@ theorem eqv_refl_k : ∀ (s : Nat) (v : Value), sizeOf v < s → equiv_value v v
           rcases List.mem_append.1 hm with hm | hm
           · exact dx x y hm
           · exact dy x y hm
+        subst hxy
+        refine lookup_refl _ _ fun v hl => ih v ?_
+        have := lookup_size hl
+        simp at hs
+        omega
+    case PropV t env =>
+      cases env with
+      | Env tys vars =>
+        simp only [Inv]
+        obtain ⟨ys, hy, dy⟩ := refl_expr Diag.nil t
+        refine ⟨t, vars, ys, rfl, hy, ?_⟩
+        rw [captures_iff]
+        intro x y hm
+        have hxy : x = y := dy x y hm
         subst hxy
         refine lookup_refl _ _ fun v hl => ih v ?_
         have := lookup_size hl
@@ -815,6 +846,12 @@ theorem ev_map {k t : Ty} {xs ys : List MapEntry} {d e : Value} (h : EM xs ys) (
 theorem ev_adt {c : Id} {tps : List Ty} {vs ws : List Value} (h : EVs vs ws) :
     EV (.ADTV c tps vs) (.ADTV c tps ws) :=
   (eqv_iff _ _).2 ⟨_, rfl, h⟩
+theorem ev_prop {t u : Expr} {tys : List TypeBinding} {vars vars2 : List Binding}
+    {pairs : List IdPair} (h : pair_expr [] t u = some pairs)
+    (hc : equiv_captures pairs vars vars2 = true) :
+    EV (.PropV t (.Env tys vars)) (.PropV u (.Env tys vars2)) :=
+  (eqv_iff _ _).2 ⟨_, _, _, rfl, h, hc⟩
+
 theorem ev_closure {ps qs : List Param} {b c : Expr} {tys : List TypeBinding}
     {vars vars2 : List Binding} {pairs : List IdPair}
     (h : join_pairs (pair_params [] ps qs) (pair_expr (bind_pairs ps qs []) b c) = some pairs)
@@ -824,7 +861,8 @@ theorem ev_closure {ps qs : List Param} {b c : Expr} {tys : List TypeBinding}
 
 /-- Values that hold no other values. -/
 def scalar : Value → Bool
-  | .TupleV _ | .ClosureV _ _ _ | .SetV _ _ | .BagV _ _ | .MapV _ _ _ _ | .ADTV _ _ _ => false
+  | .TupleV _ | .ClosureV _ _ _ | .PropV _ _ | .SetV _ _ | .BagV _ _ | .MapV _ _ _ _ | .ADTV _ _ _ =>
+    false
   | _ => true
 
 /-- Equivalent values are the same scalar, or have the same shape and equivalent parts. -/
@@ -838,9 +876,16 @@ theorem eqv_elim {motive : Value → Value → Prop} (v w : Value) (h : EV v w)
     (set : ∀ t xs ys, EVs xs ys → motive (.SetV t xs) (.SetV t ys))
     (bag : ∀ t xs ys, EB xs ys → motive (.BagV t xs) (.BagV t ys))
     (map : ∀ k t xs ys d e, EM xs ys → EV d e → motive (.MapV k t xs d) (.MapV k t ys e))
-    (adt : ∀ c tps vs ws, EVs vs ws → motive (.ADTV c tps vs) (.ADTV c tps ws)) : motive v w := by
+    (adt : ∀ c tps vs ws, EVs vs ws → motive (.ADTV c tps vs) (.ADTV c tps ws))
+    (prop : ∀ t tys vars u vars2 pairs, pair_expr [] t u = some pairs →
+      equiv_captures pairs vars vars2 = true →
+      motive (.PropV t (.Env tys vars)) (.PropV u (.Env tys vars2))) : motive v w := by
   rw [EV, eqv_iff] at h
   cases v
+  case PropV t env =>
+    cases env
+    obtain ⟨u, vars2, pairs, rfl, h1, h2⟩ := h
+    exact prop _ _ _ _ _ _ h1 h2
   case ClosureV ps b env =>
     cases env
     obtain ⟨qs, c, vars2, pairs, rfl, h1, h2⟩ := h
@@ -974,6 +1019,7 @@ theorem set_with_ev {s s' : Value} {xs ys : List Value} (h : EV s s') (hx : EVs 
   case scalar => intro v hv; cases v <;> simp [scalar] at hv <;> simp [EV, set_with, eqv_refl]
   case tuple => intros; exact ev_tuple ‹_›
   case closure => intros; exact ev_closure ‹_› ‹_›
+  case prop => intros; exact ev_prop ‹_› ‹_›
   case set => intros; exact ev_set hx
   case bag => intros; exact ev_bag ‹_›
   case map => intros; exact ev_map ‹_› ‹_›
@@ -990,6 +1036,7 @@ theorem bag_with_ev {s s' : Value} {xs ys : List BagEntry} (h : EV s s') (hx : E
   case scalar => intro v hv; cases v <;> simp [scalar] at hv <;> simp [EV, bag_with, eqv_refl]
   case tuple => intros; exact ev_tuple ‹_›
   case closure => intros; exact ev_closure ‹_› ‹_›
+  case prop => intros; exact ev_prop ‹_› ‹_›
   case set => intros; exact ev_set ‹_›
   case bag => intros; exact ev_bag hx
   case map => intros; exact ev_map ‹_› ‹_›
@@ -1259,6 +1306,16 @@ theorem closure_ev {rho : List IdPair} {v1 v2 : List Binding} {ps qs : List Para
   obtain ⟨xs0, h0, hcov⟩ := hr xs hx
   exact ev_closure h0 (hrel.captures hcov)
 
+/-- The propositions of two terms that match under `rho`. -/
+theorem prop_ev {rho : List IdPair} {v1 v2 : List Binding} {t u : Expr} (tys : List TypeBinding)
+    (h : G rho v1 v2 (pair_expr rho t u)) :
+    EV (.PropV t (.Env tys v1)) (.PropV u (.Env tys v2)) := by
+  obtain ⟨xs, hx, hrel⟩ := h
+  have hr : Restr rho (pair_expr ([] ++ rho) t u) (pair_expr [] t u) := restr_expr rho [] t u
+  simp only [List.nil_append] at hr
+  obtain ⟨xs0, h0, hcov⟩ := hr xs hx
+  exact ev_prop h0 (hrel.captures hcov)
+
 /-! ## Evaluation -/
 
 section
@@ -1484,6 +1541,7 @@ theorem construct_rr (c : Id) (tps : List Ty) (tys : List TypeBinding) (v1 v2 : 
               simpa [EVs] using ev_adt hv)) with holds hh
             apply eqv_elim _ _ hh
             case scalar => intro v _; split <;> first | exact ev_adt hv | exact trivial
+            case prop => intros; exact ev_adt hv
             all_goals (intros; exact trivial)
         · exact trivial
         · exact trivial
@@ -1554,6 +1612,7 @@ macro "eqv_auto" : tactic => `(tactic| repeat' (first
      case bag => intros; repeat' (first | exact trivial | split)
      case map => intros; repeat' (first | exact trivial | split)
      case adt => intros; repeat' (first | exact trivial | split)
+     case prop => intros; repeat' (first | exact trivial | split)
      intro _ _)
   | split))
 
@@ -1569,6 +1628,15 @@ macro "eqv_pre" : tactic => `(tactic| (
   try subst_vars
   rw [eval, eval]
   try simp only [env_bind, env_vars, env_types]))
+
+set_option hygiene false in
+/-- A proposition evaluates to itself, with its environment. -/
+macro "prop_case" : tactic => `(tactic| (
+  split at h
+  rotate_left
+  · exact (G.not_none h).elim
+  rw [eval, eval]
+  exact prop_ev _ (by unfold pair_expr; exact h)))
 
 /-- A scalar on which both sides are stuck. -/
 macro "scalar_stuck" : tactic =>
@@ -1609,7 +1677,15 @@ theorem eval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
       · exact (G.not_none h).elim
       rw [eval, eval]
       exact closure_ev _ h
-    case Forall ps b =>
+    case Forall ps b => prop_case
+    case PropAnd es => prop_case
+    case PropOr es => prop_case
+    case PropImplies a b => prop_case
+    case PropNot a => prop_case
+    case PropEquals a b => prop_case
+    case PropIf a b c => prop_case
+    case ExtEquals a b => prop_case
+    case BoolForall ps b =>
       split at h
       rotate_left
       · exact (G.not_none h).elim

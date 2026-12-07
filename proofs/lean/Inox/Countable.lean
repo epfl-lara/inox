@@ -224,6 +224,15 @@ def toExpr : Expr → MExpr
   | .MapApply x0 x1 => .node_ee 40 (toExpr x0) (toExpr x1)
   | .MapUpdated x0 x1 x2 => .node_eee 6 (toExpr x0) (toExpr x1) (toExpr x2)
   | .MapMerge x0 x1 x2 => .node_eee 7 (toExpr x0) (toExpr x1) (toExpr x2)
+  | .PropAnd x0 => .node_x 3 (toLExpr x0)
+  | .PropOr x0 => .node_x 4 (toLExpr x0)
+  | .PropImplies x0 x1 => .node_ee 41 (toExpr x0) (toExpr x1)
+  | .PropNot x0 => .node_e 17 (toExpr x0)
+  | .PropEquals x0 x1 => .node_ee 42 (toExpr x0) (toExpr x1)
+  | .PropIf x0 x1 x2 => .node_eee 8 (toExpr x0) (toExpr x1) (toExpr x2)
+  | .PropAssume x0 x1 => .node_ee 43 (toExpr x0) (toExpr x1)
+  | .BoolForall x0 x1 => .node_pe 2 (toLParam x0) (toExpr x1)
+  | .ExtEquals x0 x1 => .node_ee 44 (toExpr x0) (toExpr x1)
 def toExprPair : ExprPair → MExprPair
   | .ExprPair x0 x1 => .ExprPair (toExpr x0) (toExpr x1)
 def toLTy : List Ty → MLTy
@@ -369,14 +378,23 @@ def ofExpr : MExpr → Expr
   | .node_ee 40 x0 x1 => .MapApply (ofExpr x0) (ofExpr x1)
   | .node_eee 6 x0 x1 x2 => .MapUpdated (ofExpr x0) (ofExpr x1) (ofExpr x2)
   | .node_eee 7 x0 x1 x2 => .MapMerge (ofExpr x0) (ofExpr x1) (ofExpr x2)
-  | .node_ee (_ + 41) _ _ => .Error
+  | .node_x 3 x0 => .PropAnd (ofLExpr x0)
+  | .node_x 4 x0 => .PropOr (ofLExpr x0)
+  | .node_ee 41 x0 x1 => .PropImplies (ofExpr x0) (ofExpr x1)
+  | .node_e 17 x0 => .PropNot (ofExpr x0)
+  | .node_ee 42 x0 x1 => .PropEquals (ofExpr x0) (ofExpr x1)
+  | .node_eee 8 x0 x1 x2 => .PropIf (ofExpr x0) (ofExpr x1) (ofExpr x2)
+  | .node_ee 43 x0 x1 => .PropAssume (ofExpr x0) (ofExpr x1)
+  | .node_pe 2 x0 x1 => .BoolForall (ofLParam x0) (ofExpr x1)
+  | .node_ee 44 x0 x1 => .ExtEquals (ofExpr x0) (ofExpr x1)
+  | .node_ee (_ + 45) _ _ => .Error
   | .node_d (_ + 1) _ => .Error
   | .node_dee (_ + 1) _ _ _ => .Error
   | .node_ex (_ + 1) _ _ => .Error
-  | .node_pe (_ + 2) _ _ => .Error
+  | .node_pe (_ + 3) _ _ => .Error
   | .node_dux (_ + 3) _ _ _ => .Error
   | .leaf (_ + 7) => .Error
-  | .node_eee (_ + 8) _ _ _ => .Error
+  | .node_eee (_ + 9) _ _ _ => .Error
   | .node_i (_ + 2) _ => .Error
   | .node_bii (_ + 1) _ _ _ => .Error
   | .node_ii (_ + 1) _ _ => .Error
@@ -384,8 +402,8 @@ def ofExpr : MExpr → Expr
   | .node_b (_ + 1) _ => .Error
   | .node_s (_ + 1) _ => .Error
   | .node_ed (_ + 2) _ _ => .Error
-  | .node_x (_ + 3) _ => .Error
-  | .node_e (_ + 17) _ => .Error
+  | .node_x (_ + 5) _ => .Error
+  | .node_e (_ + 18) _ => .Error
   | .node_ei (_ + 3) _ _ => .Error
   | .node_ibe (_ + 1) _ _ _ => .Error
   | .node_eeee (_ + 1) _ _ _ _ => .Error
@@ -540,6 +558,15 @@ theorem back_toExpr : ∀ x : Expr, ofExpr (toExpr x) = x
   | .MapApply x0 x1 => by simp only [toExpr, ofExpr, back_toExpr x0, back_toExpr x1]
   | .MapUpdated x0 x1 x2 => by simp only [toExpr, ofExpr, back_toExpr x0, back_toExpr x1, back_toExpr x2]
   | .MapMerge x0 x1 x2 => by simp only [toExpr, ofExpr, back_toExpr x0, back_toExpr x1, back_toExpr x2]
+  | .PropAnd x0 => by simp only [toExpr, ofExpr, back_toLExpr x0]
+  | .PropOr x0 => by simp only [toExpr, ofExpr, back_toLExpr x0]
+  | .PropImplies x0 x1 => by simp only [toExpr, ofExpr, back_toExpr x0, back_toExpr x1]
+  | .PropNot x0 => by simp only [toExpr, ofExpr, back_toExpr x0]
+  | .PropEquals x0 x1 => by simp only [toExpr, ofExpr, back_toExpr x0, back_toExpr x1]
+  | .PropIf x0 x1 x2 => by simp only [toExpr, ofExpr, back_toExpr x0, back_toExpr x1, back_toExpr x2]
+  | .PropAssume x0 x1 => by simp only [toExpr, ofExpr, back_toExpr x0, back_toExpr x1]
+  | .BoolForall x0 x1 => by simp only [toExpr, ofExpr, back_toLParam x0, back_toExpr x1]
+  | .ExtEquals x0 x1 => by simp only [toExpr, ofExpr, back_toExpr x0, back_toExpr x1]
 theorem back_toExprPair : ∀ x : ExprPair, ofExprPair (toExprPair x) = x
   | .ExprPair x0 x1 => by simp only [toExprPair, ofExprPair, back_toExpr x0, back_toExpr x1]
 theorem back_toLTy : ∀ x : List Ty, ofLTy (toLTy x) = x
@@ -617,6 +644,7 @@ inductive MValue : Type where
   | RoundingModeV : RoundingMode → MValue
   | TupleV : MLValue → MValue
   | ClosureV : List Param → Expr → MEnv → MValue
+  | PropV : Expr → MEnv → MValue
   | SetV : Ty → MLValue → MValue
   | BagV : Ty → MLBagEntry → MValue
   | MapV : Ty → Ty → MLMapEntry → MValue → MValue
@@ -659,6 +687,7 @@ def toValue : Value → MValue
   | .RoundingModeV x0 => .RoundingModeV (x0)
   | .TupleV x0 => .TupleV (toLValue x0)
   | .ClosureV x0 x1 x2 => .ClosureV (x0) (x1) (toEnv x2)
+  | .PropV x0 x1 => .PropV (x0) (toEnv x1)
   | .SetV x0 x1 => .SetV (x0) (toLValue x1)
   | .BagV x0 x1 => .BagV (x0) (toLBagEntry x1)
   | .MapV x0 x1 x2 x3 => .MapV (x0) (x1) (toLMapEntry x2) (toValue x3)
@@ -698,6 +727,7 @@ def ofValue : MValue → Value
   | .RoundingModeV x0 => .RoundingModeV (x0)
   | .TupleV x0 => .TupleV (ofLValue x0)
   | .ClosureV x0 x1 x2 => .ClosureV (x0) (x1) (ofEnv x2)
+  | .PropV x0 x1 => .PropV (x0) (ofEnv x1)
   | .SetV x0 x1 => .SetV (x0) (ofLValue x1)
   | .BagV x0 x1 => .BagV (x0) (ofLBagEntry x1)
   | .MapV x0 x1 x2 x3 => .MapV (x0) (x1) (ofLMapEntry x2) (ofValue x3)
@@ -737,6 +767,7 @@ theorem back_toValue : ∀ x : Value, ofValue (toValue x) = x
   | .RoundingModeV x0 => by simp only [toValue, ofValue]
   | .TupleV x0 => by simp only [toValue, ofValue, back_toLValue x0]
   | .ClosureV x0 x1 x2 => by simp only [toValue, ofValue, back_toEnv x2]
+  | .PropV x0 x1 => by simp only [toValue, ofValue, back_toEnv x1]
   | .SetV x0 x1 => by simp only [toValue, ofValue, back_toLValue x1]
   | .BagV x0 x1 => by simp only [toValue, ofValue, back_toLBagEntry x1]
   | .MapV x0 x1 x2 x3 => by simp only [toValue, ofValue, back_toLMapEntry x2, back_toValue x3]

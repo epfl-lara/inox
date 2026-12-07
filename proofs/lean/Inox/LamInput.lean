@@ -599,59 +599,8 @@ theorem input_differ {O : Oracle} (hO : O.Sound) {R : InputRead} {x1 x2 : Id} {b
       (evalLP i D1.1 = true ∧ evalLP i D2.1 = true ∧ evalPV i D1.2 ≠ evalPV i D2.2) := by
   obtain ⟨_, _, bs, _, hs⟩ := hsol
   obtain ⟨n, hn⟩ := hs _ (by rw [hq]; exact List.mem_singleton_self _)
-  simp only [eval, eval_bool, hO.value_eq, InputRead.program] at hn
-  cases hE : R.extEq <;> simp only [hE, Bool.false_eq_true, ite_false, ite_true] at hn
-  · cases hn
-  cases hc : O.closures_equal (.Program R.funs R.ctors R.sorts R.interps .ExtensionalEquality .PartialFunctions)
-      (.ClosureV [.Param x1 .IntegerType] b1 (.Env [] bs))
-      (.ClosureV [.Param x2 .IntegerType] b2 (.Env [] bs)) with
-  | Stuck => simp only [hc] at hn; cases hn
-  | OutOfFuel => simp only [hc] at hn; cases hn
-  | Ok same =>
-    simp only [hc, Result.Ok.injEq, Value.BoolV.injEq, Bool.not_eq_eq_eq_not, Bool.not_true]
-      at hn
-    subst hn
-    rw [hO.closures_equal] at hc
-    simp only at hc
-    split at hc
-    · cases hc
-    simp only [Result.Ok.injEq, decide_eq_false_iff_not, not_forall] at hc
-    obtain ⟨vs', hvs'⟩ := hc
-    simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq, not_or,
-      Bool.not_eq_false] at hvs'
-    obtain ⟨hpt, hnone, hne⟩ := hvs'
-    obtain ⟨i, rfl⟩ := eht_int hO (by simp [erase]) hpt
-    obtain ⟨e1a, e1b⟩ := eval_out (i := i) (O := O) (fs := R.funs) (x1 := R.ctors) (x2 := R.sorts)
-      (x3 := R.interps) (x4 := .ExtensionalEquality) (x5 := .PartialFunctions) hO b1
-      (lookups_param (T := []) (vars := .Binding x1 (.IntV i) :: bs) (x := x1)
-        (by simp [lookup_var])) h1
-    obtain ⟨e2a, e2b⟩ := eval_out (i := i) (O := O) (fs := R.funs) (x1 := R.ctors) (x2 := R.sorts)
-      (x3 := R.interps) (x4 := .ExtensionalEquality) (x5 := .PartialFunctions) hO b2
-      (lookups_param (T := []) (vars := .Binding x2 (.IntV i) :: bs) (x := x2)
-        (by simp [lookup_var])) h2
-    simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not, decide_eq_true_eq,
-      apply_lam] at hnone hne
-    refine ⟨i, ?_⟩
-    by_cases hp1 : evalLP i D1.1 = true <;> by_cases hp2 : evalLP i D2.1 = true
-    · refine .inr ⟨hp1, hp2, fun heq => hne ?_⟩
-      refine ⟨2, .IntV (evalPV i D1.2), .IntV (evalPV i D2.2), ?_⟩
-      simp [e1a hp1 1 (by decide), e2a hp2 1 (by decide), hO.value_eq, heq]
-    · exact .inl (by rw [hp1]; simpa using hp2)
-    · exact .inl (by rw [hp2]; simpa using hp1)
-    · exfalso
-      apply hnone
-      intro fuel a
-      constructor
-      · intro h
-        split at h
-        · cases h
-        · exact hp1 (e1b _ _ h).1
-      · intro h
-        split at h
-        · cases h
-        · exact hp2 (e2b _ _ h).1
-
-/-! ## The query -/
+  exfalso
+  simp [eval, eval_bool, hO.value_eq] at hn
 
 /-- The names of the query of an input whose two lambdas differ: the constants `y1` and `y2` of
 the lambdas, the variable `d` of whether their applications differ at `w`, the dispatch
@@ -1322,68 +1271,6 @@ theorem no_input_solution_lamApp {O : Oracle} (hO : O.Sound) {R : InputRead}
   cases hA : O.value_eq R.program (.ClosureV ps bf ef) lam with
   | Stuck => simp [hA] at hn
   | OutOfFuel => simp [hA] at hn
-  | Ok same =>
-  cases same
-  · simp [hA] at hn
-  simp only [hA, dite_true] at hn
-  cases hB : apply O R.program n (.ClosureV ps bf ef) [.IntV k] with
-  | Stuck => simp [hB] at hn
-  | OutOfFuel => simp [hB] at hn
-  | Ok a =>
-  cases hE : O.value_eq R.program a (.IntV c) with
-  | Stuck => simp [hB, hE] at hn
-  | OutOfFuel => simp [hB, hE] at hn
-  | Ok same =>
-  cases same
-  · simp [hB, hE] at hn
-  clear hn
-  obtain ⟨z, Tz, rfl, hTz⟩ : ∃ z Tz, ps = [.Param z Tz] ∧ erase Tz = .IntegerType := by
-    match ps, hps with
-    | [.Param z T'], h =>
-      simp only [param_types, erase_all, erase, List.cons.injEq, and_true] at h
-      exact ⟨z, T', rfl, h⟩
-    | [], h => simp [param_types, erase_all] at h
-    | .Param _ _ :: .Param _ _ :: _, h => simp [param_types, erase_all] at h
-  have ha := (happ [.IntV k] (.cons (Inox.Simplified.OfTy.int k) .nil) n a hB).1
-  cases ha
-  rename_i c'
-  rw [hO.value_eq] at hE
-  simp only [Result.Ok.injEq, decide_eq_true_eq, Value.IntV.injEq] at hE
-  subst hE
-  cases hX : R.extEq
-  · rw [hO.value_eq] at hA
-    simp [InputRead.program, hX] at hA
-  have hP : R.program = .Program R.funs R.ctors R.sorts R.interps .ExtensionalEquality .PartialFunctions := by
-    simp [InputRead.program, hX]
-  rw [hP] at hA hB
-  rw [hO.value_eq] at hA
-  simp only at hA
-  rw [hO.closures_equal] at hA
-  simp only at hA
-  split at hA
-  · cases hA
-  simp only [Result.Ok.injEq, decide_eq_true_eq] at hA
-  have hk := hA [.IntV k]
-  simp only [param_types, erase_all, hTz, hO.have_types, hO.has_type, Bool.not_eq_true',
-    Bool.or_eq_true, decide_eq_true_eq, Bool.and_self, Bool.true_eq_false, false_or,
-    Bool.and_eq_true, decide_eq_false_iff_not] at hk
-  rcases hk with hnone | ⟨fuel, a', b', ⟨h1, h2⟩, h3⟩
-  · exact (hnone n _).1 hB
-  have hu := apply_ok_unique hO hB h1
-  subst hu
-  rw [hO.value_eq] at h3
-  have h3' : Value.IntV c' = b' := by simpa using h3
-  subst h3'
-  subst hlam
-  rw [apply_lam] at h2
-  split at h2
-  · cases h2
-  obtain ⟨_, e2⟩ := eval_out (i := k) (O := O) (fs := R.funs) (x1 := R.ctors) (x2 := R.sorts)
-    (x3 := R.interps) (x4 := .ExtensionalEquality) (x5 := .PartialFunctions) hO b
-    (lookups_param (T := []) (vars := .Binding x (.IntV k) :: _) (x := x)
-      (by simp [lookup_var])) hD
-  obtain ⟨hp, hv⟩ := e2 _ _ h2
-  simp only [Value.IntV.injEq] at hv
-  exact h (by simp [outV, hp, hv])
+  | Ok same => rw [hO.value_eq] at hA; cases hA
 
 end Inox.LamInput

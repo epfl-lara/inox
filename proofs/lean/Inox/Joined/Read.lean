@@ -3,6 +3,7 @@ import Inox.Reached
 import Inox.Input
 import Inox.Lowered
 import Inox.MergeFn
+import Inox.Joined.BoolInv
 import Inox.Simplified
 import Inox.Closures
 import Inox.Countable
@@ -794,7 +795,8 @@ theorem onlyCtor_eq {cs : List Constructor} {s c s2 : Id} {fs2 : List Param} {k 
 
 /-- The invariant of a field of a variable of a datatype holds of a value of its type, with
 enough fuel. -/
-theorem typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} {bs : List Binding}
+theorem typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hBI : InvsBool O R.program)
+    {bs : List Binding}
     {x s sel f s0 c0 s1 s' s'0 : Id} {inv eq eq' : Option Id} {tp' : List Id} {fs : List Param}
     {v : Value} (hx : lookup_var bs x = .Ok v)
     (hv : O.has_type R.program (.Env [] []) v (.ADTType s []) = true)
@@ -827,12 +829,13 @@ theorem typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} {bs : List Bind
         · next _ _ _ _ =>
           rw [hs'] at hwt
           simp only [Bool.and_eq_true, hO.invariant_holds, decide_eq_true_eq] at hwt
-          obtain ⟨_, _, N, hN⟩ := hwt
+          obtain ⟨_, _, N, r, hN, hr⟩ := hwt
+          obtain rfl := holds_bool (hBI _ _ _ _ _ hs' _ _ _ _ _ hN) hr
           rw [hwe] at hN
           simp only [env_types, bind_types] at hN
           refine ⟨N, fun m hm => ?_⟩
           rw [Inox.FMono.feval_none hO]
-          have hcall := (Inox.FMono.fcall_mono_all (G := noGraph) (O := O)
+          have hcall := (Inox.FMono.fcall_mono_all hO (G := noGraph) (O := O)
             (P := .Program R.funs R.ctors R.sorts R.interps
               (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .PartialFunctions) hm f []
             [] [.ADTV d tps' ws]).ok (by rw [Inox.FMono.fcall_none hO]; exact hN)
@@ -846,7 +849,8 @@ theorem typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} {bs : List Bind
 
 /-- The invariant of a variable of a datatype holds of a value of its type, with enough
 fuel. -/
-theorem var_typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} {bs : List Binding}
+theorem var_typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead}
+    (hBI : InvsBool O R.program) {bs : List Binding}
     {x s f s0 : Id} {tps : List Ty} {tparams : List Id} {eq : Option Id} {v : Value}
     (hx : lookup_var bs x = .Ok v)
     (hv : O.has_type R.program (.Env [] []) v (.ADTType s tps) = true)
@@ -862,11 +866,12 @@ theorem var_typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} {bs : List 
     · next c' s2 fs2 hc' =>
       rw [hs] at hv
       simp only [Bool.and_eq_true, hO.invariant_holds, decide_eq_true_eq] at hv
-      obtain ⟨_, _, N, hN⟩ := hv
+      obtain ⟨_, _, N, r, hN, hr⟩ := hv
+      obtain rfl := holds_bool (hBI _ _ _ _ _ hs _ _ _ _ _ hN) hr
       simp only [env_types] at hN
       refine ⟨N, fun m hm => ?_⟩
       rw [Inox.FMono.feval_none hO]
-      have hcall := (Inox.FMono.fcall_mono_all (G := noGraph) (O := O)
+      have hcall := (Inox.FMono.fcall_mono_all hO (G := noGraph) (O := O)
         (P := .Program R.funs R.ctors R.sorts R.interps
           (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .PartialFunctions) hm f tps
         [] [.ADTV c tps0 vs]).ok (by rw [Inox.FMono.fcall_none hO]; exact hN)
@@ -1226,6 +1231,28 @@ theorem eval_pevalE {O : Oracle} {P : Program} {fuel : Int} {env : Env} {ρ : Li
     ∀ p, pShape p = true → ∀ v, eval O P fuel env p = .Ok v →
       pevalE ρ p = some v ∧ ∀ w, v = w → (∃ i, w = .IntV i) ∨ ∃ b, w = .BoolV b :=
   fun p hp => eval_pevalV p hp fun x _ => hρ x
+
+/-- A predicate of `pShape` that holds partially evaluates to `true`. -/
+theorem eval_pevalV_holds {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {ρ : List (Id × Value)} (p : Expr) (hp : pShape p = true)
+    (hρ : ∀ x ∈ pVars p, ∀ w, lookup_var (env_vars env) x = .Ok w →
+      ρ.lookup x = some w ∧ ∃ i, w = .IntV i) {w : Value} (hev : eval O P fuel env p = .Ok w)
+    (hw : value_holds O P w = true) : pevalE ρ p = some (.BoolV true) := by
+  have h := eval_pevalV p hp hρ _ hev
+  obtain rfl : w = .BoolV true := holds_true (fun a b hab => by
+    rcases h.2 _ hab with ⟨_, h'⟩ | ⟨_, h'⟩ <;> cases h') hw
+  exact h.1
+
+/-- A predicate of `pShape` that holds partially evaluates to `true`. -/
+theorem eval_pevalE_holds {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {ρ : List (Id × Value)}
+    (hρ : ∀ x w, lookup_var (env_vars env) x = .Ok w → ρ.lookup x = some w ∧ ∃ i, w = .IntV i)
+    (p : Expr) (hp : pShape p = true) {w : Value} (hev : eval O P fuel env p = .Ok w)
+    (hw : value_holds O P w = true) : pevalE ρ p = some (.BoolV true) := by
+  have h := eval_pevalE hρ p hp _ hev
+  obtain rfl : w = .BoolV true := holds_true (fun a b hab => by
+    rcases h.2 _ hab with ⟨_, h'⟩ | ⟨_, h'⟩ <;> cases h') hw
+  exact h.1
 
 /-- The types of the parameters of a type of function values. -/
 def paramTys : Ty → List Ty
@@ -2688,7 +2715,7 @@ def neverTop : Nat → Expr → Bool
     match e with
     | .And es => es.any (neverTop n)
     | .Assume _ a => neverTop n a
-    | .Forall ps body => ps.all (fun | .Param _ T => inhabited T) &&
+    | .BoolForall ps body => ps.all (fun | .Param _ T => inhabited T) &&
       Inox.Closures.never 1000 true body
     | _ => false
 
@@ -2725,29 +2752,23 @@ theorem pht_inhabitants {O : Oracle} (hO : O.Sound) {P : Program}
     refine ⟨?_, by simpa [env_bind] using pht_inhabitants hO hPf ps _ h.2⟩
     exact inhabitant_typed hO hPf h.1 _
 
-open Classical in
 /-- The body of a universal quantifier that is `true` is `true` at the values `vs` of the types
 of its parameters. -/
-theorem forall_inst_true {O : Oracle} {P : Program} {fuel : Int} {vars : List Binding}
-    {ps : List Param} {body : Expr} {vs : List Value}
-    (h : feval noGraph O P fuel (.Env [] vars) (.Forall ps body) = .Ok (.BoolV true))
+theorem forall_inst_true {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
+    {vars : List Binding} {ps : List Param} {body : Expr} {vs : List Value}
+    (h : feval noGraph O P fuel (.Env [] vars) (.BoolForall ps body) = .Ok (.BoolV true))
     (hvs : O.params_have_types P (.Env [] vars) vs ps = true) :
     ∃ bs, feval noGraph O P fuel (.Env [] (append_env bs vars)) body = .Ok (.BoolV true) := by
-  simp only [feval] at h
-  split at h
+  obtain ⟨_, h⟩ := feval_bool_forall_inv h
+  rcases h with ⟨h, _⟩ | ⟨_, h⟩
   · cases h
-  · split at h
-    · cases h
-    · split at h
-      · next hx =>
-        have := of_decide_eq_true hx vs
-        simp only [hvs, Bool.not_true, Bool.false_or, decide_eq_true_eq] at this
-        simp only [finstance] at this
-        split at this
-        · next bs _ => exact ⟨bs, this⟩
-        · cases this
-        · cases this
-      · cases h
+  rcases ftyped_ok hO (h vs) with ⟨_, this⟩ | ⟨hf, _⟩
+  · simp only [finstance] at this
+    split at this
+    · next bs _ => exact ⟨bs, this⟩
+    · cases this
+    · cases this
+  · rw [hvs] at hf; cases hf
 
 theorem neverTop_sound {O : Oracle} (hO : O.Sound) {P : Program}
     (hPf : Inox.Typing.PartialFns P) {fuel : Int} :
@@ -2778,7 +2799,7 @@ theorem neverTop_sound {O : Oracle} (hO : O.Sound) {P : Program}
       · next ps body =>
         simp only [Bool.and_eq_true] at h
         rw [← Inox.FMono.feval_none hO] at hv
-        obtain ⟨bs, hb⟩ := forall_inst_true hv (pht_inhabitants hO hPf ps vars h.1)
+        obtain ⟨bs, hb⟩ := forall_inst_true hO hv (pht_inhabitants hO hPf ps vars h.1)
         rw [Inox.FMono.feval_none hO] at hb
         exact Inox.Closures.never_sound 1000 true body h.2 hb
       · cases h
@@ -2832,7 +2853,7 @@ theorem empty_of_has_type {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} 
         simp only [Bool.and_eq_true] at h2
         have h3 := h2.2
         rw [hO.holds] at h3
-        simp [eval] at h3
+        simp [eval, value_holds] at h3
     | _ => simp at h
 
 theorem forall₂_lookup {Q : Value → Ty → Prop} {f : Id × Ty → Ty} {x : Id} {w : Value} :
@@ -3420,7 +3441,7 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
       match primTy base, (readExpr c 1000 p).toOption with
       -- but where the predicate is `false`, which `neEmpty` reads as the empty set
       | some T, some e => if pureOver y e && !(e matches .BooleanLiteral false) then
-          some (x, .SetType T, .Forall [.Param y T]
+          some (x, .SetType T, .BoolForall [.Param y T]
           (.Implies (.ElementOfSet (.Variable y) (.Variable x)) e)) else none
       | _, _ => none
     | _ => none

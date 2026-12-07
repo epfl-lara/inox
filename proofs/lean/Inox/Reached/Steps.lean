@@ -1003,7 +1003,7 @@ theorem closFailClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     · rintro h ⟨k, v, hk⟩
       refine h (max k 0 + 1) v ?_
       rw [fapply_closure hbs (by omega)]
-      have := (Inox.FMono.feval_mono_all (G := G) (O := O) (P := P) (n := k)
+      have := (Inox.FMono.feval_mono_all hO (G := G) (O := O) (P := P) (n := k)
         (m := max k 0 + 1 - 1) (by omega) (bodyOf e) (.Env tys (append_env bs vars))).ok hk
       exact this
     · intro h n a hna
@@ -1253,7 +1253,7 @@ theorem closValClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     have hap : fapply G O P (max k 0 + 1) (.ClosureV (lamParams xs) (bodyOf e) (.Env tys vars)) ws =
         .Ok v := by
       rw [fapply_closure hbs (by omega)]
-      exact (Inox.FMono.feval_mono_all (G := G) (O := O) (P := P) (n := k)
+      exact (Inox.FMono.feval_mono_all hO (G := G) (O := O) (P := P) (n := k)
         (m := max k 0 + 1 - 1) (by omega) (bodyOf e) (.Env tys (append_env bs vars))).ok hk
     have hcA := (hA.1 (max k 0 + 1)).2.1 s0 hs0 happ _ ws v (by rw [hs0p]; exact hvs') hap
     simp only [List.map_cons] at hcA

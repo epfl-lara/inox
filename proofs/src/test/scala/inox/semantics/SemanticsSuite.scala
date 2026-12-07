@@ -41,6 +41,11 @@ class SemanticsSuite extends AnyFunSuite {
     }
     (reference, ours) match {
       case (evaluators.EvaluationResults.RuntimeError(msg), _) if msg.startsWith("Exceeded") => Outcome.Skipped
+      // a quantifier is a Boolean for Inox and a proposition for the semantics
+      case (evaluators.EvaluationResults.Successful(BooleanLiteral(b)), S.Ok(p: S.PropV)) =>
+        val ours = try Sem.value_holds(sp, p) catch { case _: Unsupported => return Outcome.Skipped }
+        assert(ours == b, s"$label: ${e.asString} gives $b, and a proposition that doesn't agree in the semantics")
+        Outcome.Value
       case (evaluators.EvaluationResults.Successful(v), S.Ok(w)) =>
         // collections are compared by their contents
         value(v).foreach(v => assert(Sem.value_eq(sp, v, w) == S.Ok(true), s"$label: ${e.asString} gives ${v} and ${w} in the semantics"))
@@ -285,8 +290,35 @@ class SemanticsSuite extends AnyFunSuite {
     ), 200)
   }
 
-  test("Quantifiers: a false instance wins, then running out of fuel, then getting stuck") {
-    given Symbols = NoSymbols
+  test("Quantifiers: a proposition, which holds when its body holds on every value") {
+    given Symbols = NoSymbols.withQuantifiers(inox.ast.QuantifierMode.Propositional)
+    val sp = program(Map())
+    def run(e: Expr) = Sem.eval(sp, fuel, S.Env(S.Nil(), S.Nil()), expr(e).get)
+    def holds(e: Expr) = run(e) match {
+      case S.Ok(p: S.PropV) => Sem.value_holds(sp, p)
+      case r => fail(s"${e.asString} gives $r, not a proposition")
+    }
+    val b = ValDef.fresh("b", BooleanType())
+    val x = ValDef.fresh("x", BVType(true, 3))
+    val v = b.toVariable
+    assert(holds(Forall(Seq(b), Or(v, Not(v)))))
+    assert(!holds(Forall(Seq(b), v)))
+    // evaluation doesn't look inside: a body that gets stuck for some value doesn't hold there
+    assert(!holds(Forall(Seq(b), IfExpr(v, Error(BooleanType(), "e"), BooleanLiteral(true)))))
+    assert(holds(Forall(Seq(x), LessEquals(x.toVariable, BVLiteral(true, 3, 3)))))
+    assert(!holds(Forall(Seq(x), LessThan(x.toVariable, BVLiteral(true, 3, 3)))))
+    // connectives of propositions are propositions, read logically
+    assert(holds(Not(Forall(Seq(b), v))))
+    assert(holds(Or(Forall(Seq(b), v), BooleanLiteral(true))))
+    assert(!holds(And(Forall(Seq(b), Or(v, Not(v))), Forall(Seq(b), v))))
+    assert(holds(Implies(Forall(Seq(b), v), BooleanLiteral(false))))
+    for (e <- Seq(Forall(Seq(b), Or(v, Not(v))), Forall(Seq(b), v),
+                  Forall(Seq(x, b), Implies(v, LessEquals(x.toVariable, BVLiteral(true, 3, 3))))))
+      assert(compare(e, sp, "forall") == Outcome.Value)
+  }
+
+  test("Boolean quantifiers: a Boolean, evaluated at every value with the fuel") {
+    given Symbols = NoSymbols.withQuantifiers(inox.ast.QuantifierMode.Boolean)
     val sp = program(Map())
     def run(e: Expr) = Sem.eval(sp, fuel, S.Env(S.Nil(), S.Nil()), expr(e).get)
     val b = ValDef.fresh("b", BooleanType())
@@ -294,11 +326,12 @@ class SemanticsSuite extends AnyFunSuite {
     val v = b.toVariable
     assert(run(Forall(Seq(b), Or(v, Not(v)))) == S.Ok(S.BoolV(true)))
     assert(run(Forall(Seq(b), v)) == S.Ok(S.BoolV(false)))
-    // stuck for `b = true`, false for `b = false`
+    // false takes precedence over a stuck instance
     assert(run(Forall(Seq(b), IfExpr(v, Error(BooleanType(), "e"), BooleanLiteral(false)))) == S.Ok(S.BoolV(false)))
     assert(run(Forall(Seq(b), IfExpr(v, Error(BooleanType(), "e"), BooleanLiteral(true)))) == S.Stuck())
-    assert(run(Forall(Seq(x), LessEquals(x.toVariable, BVLiteral(true, 3, 3)))) == S.Ok(S.BoolV(true)))
-    assert(run(Forall(Seq(x), LessThan(x.toVariable, BVLiteral(true, 3, 3)))) == S.Ok(S.BoolV(false)))
+    // a Boolean quantifier is a Boolean in Boolean connectives
+    assert(run(And(Forall(Seq(x), LessEquals(x.toVariable, BVLiteral(true, 3, 3))), BooleanLiteral(true))) ==
+      S.Ok(S.BoolV(true)))
     for (e <- Seq(Forall(Seq(b), Or(v, Not(v))), Forall(Seq(b), v),
                   Forall(Seq(x, b), Implies(v, LessEquals(x.toVariable, BVLiteral(true, 3, 3))))))
       assert(compare(e, sp, "forall") == Outcome.Value)
@@ -357,6 +390,10 @@ class SemanticsSuite extends AnyFunSuite {
     val sp = program(Map())
     val empty = S.Env(S.Nil(), S.Nil())
     def run(e: Expr) = Sem.eval(sp, fuel, empty, expr(e).get)
+    def holds(e: Expr) = run(e) match {
+      case S.Ok(v) => Sem.value_holds(sp, v)
+      case r => fail(s"${e.asString} gives $r")
+    }
     def ty(t: Type) = tpe(t).get
     def bv(i: Int) = BVLiteral(true, i, 3)
     val bv3 = BVType(true, 3)
@@ -367,8 +404,8 @@ class SemanticsSuite extends AnyFunSuite {
     val ordered = SigmaType(Seq(x), RefinementType(y, GreaterEquals(y.toVariable, x.toVariable)))
     val p = ValDef.fresh("p", ordered)
     val q = ValDef.fresh("q", TupleType(Seq(bv3, bv3)))
-    assert(run(Forall(Seq(p), GreaterEquals(TupleSelect(p.toVariable, 2), TupleSelect(p.toVariable, 1)))) == S.Ok(S.BoolV(true)))
-    assert(run(Forall(Seq(q), GreaterEquals(TupleSelect(q.toVariable, 2), TupleSelect(q.toVariable, 1)))) == S.Ok(S.BoolV(false)))
+    assert(holds(Forall(Seq(p), GreaterEquals(TupleSelect(p.toVariable, 2), TupleSelect(p.toVariable, 1)))))
+    assert(!holds(Forall(Seq(q), GreaterEquals(TupleSelect(q.toVariable, 2), TupleSelect(q.toVariable, 1)))))
     def pair(a: Int, b: Int) = S.TupleV(list(Seq(S.BVV(true, 3, a), S.BVV(true, 3, b))))
     assert(Sem.has_type(sp, empty, pair(1, 2), ty(ordered)))
     assert(Sem.has_type(sp, empty, pair(2, 2), ty(ordered)))
@@ -382,11 +419,12 @@ class SemanticsSuite extends AnyFunSuite {
     assert(Sem.has_type(sp, withN, S.BVV(true, 3, 3), ty(above)))
     assert(!Sem.has_type(sp, withN, S.BVV(true, 3, 1), ty(above)))
     val z = ValDef.fresh("z", above)
-    assert(run(Let(n, bv(2), Forall(Seq(z), GreaterEquals(z.toVariable, bv(2))))) == S.Ok(S.BoolV(true)))
-    assert(run(Let(n, bv(1), Forall(Seq(z), GreaterEquals(z.toVariable, bv(2))))) == S.Ok(S.BoolV(false)))
+    assert(holds(Let(n, bv(2), Forall(Seq(z), GreaterEquals(z.toVariable, bv(2))))))
+    assert(!holds(Let(n, bv(1), Forall(Seq(z), GreaterEquals(z.toVariable, bv(2))))))
 
-    // propositions are Booleans
+    // propositions are Booleans and quantifiers
     assert(Sem.has_type(sp, empty, S.BoolV(false), S.PropType()))
+    assert(Sem.has_type(sp, empty, run(Forall(Seq(x), BooleanLiteral(true))) match { case S.Ok(v) => v; case r => fail(r.toString) }, S.PropType()))
     assert(!Sem.has_type(sp, empty, S.IntV(0), S.PropType()))
 
     // values of dependent function types are applied as other functions

@@ -10,7 +10,7 @@ parameters of the call is the lambda where the parameters are the arguments. Val
 (`Ext`) where they are the same, constructions of related fields, sets of related elements, or
 closures that have related values at the same arguments and fuel. The equality of the semantics
 compares related values alike (`ext_same`), where the sorts have no equalities of their own, as
-it compares closures by their values.
+it is stuck on closures, whose equality is a proposition.
 
 A term refines another up to closures (`RefinesX`) where its values are related to those of the
 other. Comparisons, negations, selectors, applications, memberships and insertions keep that
@@ -126,113 +126,11 @@ theorem subset_left (hO : O.Sound) : ∀ {xs xs' : List Value}, Sames O P xs xs'
     rw [hO.subset, hO.subset]
     simp only [contains_elem hO h ys, subset_left hO hs ys]
 
-open Classical in
-/-- Closures that have values at the same arguments and fuel, which are compared alike, and that
-diverge at the same arguments, are compared alike to a value, as the second operand of the
-comparison of closures. -/
-theorem ce_right (hO : O.Sound) {f g g' : Value}
-    (hok : ∀ fuel vs, (∃ a, apply O P fuel g vs = .Ok a) ↔
-      (∃ a', apply O P fuel g' vs = .Ok a'))
-    (hoof : ∀ vs, (∀ fuel, apply O P fuel g vs = .OutOfFuel) ↔
-      (∀ fuel, apply O P fuel g' vs = .OutOfFuel))
-    (hr : ∀ fuel vs a a', apply O P fuel g vs = .Ok a → apply O P fuel g' vs = .Ok a' →
-      Same O P a a') :
-    O.closures_equal P f g = O.closures_equal P f g' := by
-  rw [hO.closures_equal, hO.closures_equal]
-  cases f with
-  | ClosureV ps b e =>
-    simp only
-    have hd : ∀ vs, (decide (∀ fuel, decide (apply O P fuel g vs = .OutOfFuel) = true)) =
-        decide (∀ fuel, decide (apply O P fuel g' vs = .OutOfFuel) = true) := by
-      intro vs
-      simp only [decide_eq_true_eq]
-      exact decide_eq_decide.mpr (hoof vs)
-    simp only [hd]
-    split
-    · rfl
-    · congr 1
-      apply Bool.eq_iff_iff.mpr
-      simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true,
-        decide_eq_false_iff_not]
-      refine forall_congr' fun vs => or_congr Iff.rfl (or_congr ?_ ?_)
-      · refine forall_congr' fun fuel => ?_
-        constructor
-        · intro h a
-          refine ⟨(h a).1, fun ha => ?_⟩
-          obtain ⟨a0, ha0⟩ := (hok fuel vs).2 ⟨a, ha⟩
-          exact (h a0).2 ha0
-        · intro h a
-          refine ⟨(h a).1, fun ha => ?_⟩
-          obtain ⟨a0, ha0⟩ := (hok fuel vs).1 ⟨a, ha⟩
-          exact (h a0).2 ha0
-      · constructor
-        · rintro ⟨fuel, a, c, ⟨ha, hc⟩, he⟩
-          obtain ⟨c', hc'⟩ := (hok fuel vs).1 ⟨c, hc⟩
-          exact ⟨fuel, a, c', ⟨ha, hc'⟩, by rw [← ((hr fuel vs c c' hc hc') a).1]; exact he⟩
-        · rintro ⟨fuel, a, c', ⟨ha, hc'⟩, he⟩
-          obtain ⟨c, hc⟩ := (hok fuel vs).2 ⟨c', hc'⟩
-          exact ⟨fuel, a, c, ⟨ha, hc⟩, by rw [((hr fuel vs c c' hc hc') a).1]; exact he⟩
-  | _ => rfl
-
-open Classical in
-/-- `ce_right`, as the first operand. -/
-theorem ce_left (hO : O.Sound) {ps ps' : List Param} {b b' : Expr} {e e' : Env} {g : Value}
-    (hty : ∀ vs, O.have_types P e vs (erase_all (param_types ps)) =
-        O.have_types P e' vs (erase_all (param_types ps')))
-    (hok : ∀ fuel vs, (∃ a, apply O P fuel (.ClosureV ps b e) vs = .Ok a) ↔
-      (∃ a', apply O P fuel (.ClosureV ps' b' e') vs = .Ok a'))
-    (hoof : ∀ vs, (∀ fuel, apply O P fuel (.ClosureV ps b e) vs = .OutOfFuel) ↔
-      (∀ fuel, apply O P fuel (.ClosureV ps' b' e') vs = .OutOfFuel))
-    (hr : ∀ fuel vs a a', apply O P fuel (.ClosureV ps b e) vs = .Ok a →
-      apply O P fuel (.ClosureV ps' b' e') vs = .Ok a' → Same O P a a') :
-    O.closures_equal P (.ClosureV ps b e) g = O.closures_equal P (.ClosureV ps' b' e') g := by
-  rw [hO.closures_equal, hO.closures_equal]
-  simp only
-  have hd : ∀ vs, (decide (∀ fuel,
-      decide (apply O P fuel (.ClosureV ps b e) vs = .OutOfFuel) = true)) =
-      decide (∀ fuel, decide (apply O P fuel (.ClosureV ps' b' e') vs = .OutOfFuel) = true) := by
-    intro vs
-    simp only [decide_eq_true_eq]
-    exact decide_eq_decide.mpr (hoof vs)
-  simp only [hd, hty]
-  split
-  · rfl
-  · congr 1
-    apply Bool.eq_iff_iff.mpr
-    simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true,
-      decide_eq_false_iff_not]
-    refine forall_congr' fun vs => or_congr Iff.rfl (or_congr ?_ ?_)
-    · refine forall_congr' fun fuel => ?_
-      constructor
-      · intro h a
-        refine ⟨fun ha => ?_, (h a).2⟩
-        obtain ⟨a0, ha0⟩ := (hok fuel vs).2 ⟨a, ha⟩
-        exact (h a0).1 ha0
-      · intro h a
-        refine ⟨fun ha => ?_, (h a).2⟩
-        obtain ⟨a0, ha0⟩ := (hok fuel vs).1 ⟨a, ha⟩
-        exact (h a0).1 ha0
-    · constructor
-      · rintro ⟨fuel, a, c, ⟨ha, hc⟩, he⟩
-        obtain ⟨a', ha'⟩ := (hok fuel vs).1 ⟨a, ha⟩
-        exact ⟨fuel, a', c, ⟨ha', hc⟩, by rw [← ((hr fuel vs a a' ha ha') c).2]; exact he⟩
-      · rintro ⟨fuel, a', c, ⟨ha', hc⟩, he⟩
-        obtain ⟨a, ha⟩ := (hok fuel vs).2 ⟨a', ha'⟩
-        exact ⟨fuel, a, c, ⟨ha, hc⟩, by rw [((hr fuel vs a a' ha ha') c).2]; exact he⟩
-
 theorem apply_stuck {f : Value} (hf : ∀ ps b e, f ≠ .ClosureV ps b e) (fuel : Int)
     (vs : List Value) : apply O P fuel f vs = .Stuck := by
   cases f with
   | ClosureV ps b e => exact absurd rfl (hf ps b e)
   | _ => unfold apply; rfl
-
-/-- `ce_right` where the second operands are not closures. -/
-theorem ce_nonclo (hO : O.Sound) {f g g' : Value} (hg : ∀ ps b e, g ≠ .ClosureV ps b e)
-    (hg' : ∀ ps b e, g' ≠ .ClosureV ps b e) :
-    O.closures_equal P f g = O.closures_equal P f g' :=
-  ce_right hO (fun fuel vs => by simp [apply_stuck hg, apply_stuck hg'])
-    (fun vs => by simp [apply_stuck hg, apply_stuck hg'])
-    (fun fuel vs a a' h _ => by simp [apply_stuck hg] at h)
 
 theorem same_adt (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {c : Id} {tps : List Ty}
     {vs vs' : List Value} (h : Sames O P vs vs') :
@@ -242,12 +140,7 @@ theorem same_adt (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {c : Id}
   · rw [hO.value_eq, hO.value_eq]
     cases x with
     | ADTV d _ ys => simp only [hEq d]; split <;> simp only [vals_right hO h ys]
-    | ClosureV ps b e =>
-      obtain ⟨_, _, _, _, eq, _⟩ := P
-      cases eq
-      · rfl
-      · simp only [ce_nonclo hO (g := .ADTV c tps vs) (g' := .ADTV c tps vs')
-          (fun _ _ _ h => nomatch h) (fun _ _ _ h => nomatch h)]
+    | ClosureV ps b e => rfl
     | _ => simp
   · rw [hO.value_eq, hO.value_eq]
     cases x with
@@ -261,12 +154,7 @@ theorem same_set (hO : O.Sound) {B B' : Ty} {xs xs' : List Value} (h : Sames O P
   · rw [hO.value_eq, hO.value_eq]
     cases x with
     | SetV _ ys => simp only [subset_right hO h ys, subset_left hO h ys]
-    | ClosureV ps b e =>
-      obtain ⟨_, _, _, _, eq, _⟩ := P
-      cases eq
-      · rfl
-      · simp only [ce_nonclo hO (g := .SetV B xs) (g' := .SetV B' xs')
-          (fun _ _ _ h => nomatch h) (fun _ _ _ h => nomatch h)]
+    | ClosureV ps b e => rfl
     | _ => simp
   · rw [hO.value_eq, hO.value_eq]
     cases x with
@@ -291,19 +179,8 @@ theorem same_clo (hO : O.Sound) {ps ps' : List Param} {b b' : Expr} {e e' : Env}
   intro x
   constructor
   · rw [hO.value_eq, hO.value_eq]
-    cases x with
-    | ClosureV ps b e =>
-      obtain ⟨_, _, _, _, eq, _⟩ := P
-      cases eq
-      · rfl
-      · simp only [ce_right hO (fun fuel vs => ⟨hok fuel vs, hback rfl fuel vs⟩) (hoof rfl) hr]
-    | _ => simp
+    cases x <;> first | rfl | simp
   · rw [hO.value_eq, hO.value_eq]
-    obtain ⟨_, _, _, _, eq, _⟩ := P
-    cases eq
-    · rfl
-    · simp only [ce_left hO (hty rfl) (fun fuel vs => ⟨hok fuel vs, hback rfl fuel vs⟩) (hoof rfl)
-        hr]
 
 /-- The equality compares related values alike, where the sorts have no equalities of their own. -/
 theorem ext_same (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {a a' : Value}
@@ -2323,11 +2200,10 @@ theorem refinesG_ADT {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr} {i :
     exact ⟨_, rfl, .adt hx⟩
   | _ => rw [hes] at hv; cases hv
 
-open Classical in
 theorem refinesG_Forall (hO : O.Sound) {Fs : List Fact} {G : List (Id × Expr)}
     {ps : List Param} {b b' : Expr}
     (h : RefinesG (O := O) (P := P) [] (lamG ps G) b b') :
-    RefinesG (O := O) (P := P) Fs G (.Forall ps b) (.Forall ps b') := by
+    RefinesG (O := O) (P := P) Fs G (.BoolForall ps b) (.BoolForall ps b') := by
   intro fuel env w _ hG hw
   simp only [eval] at hw ⊢
   cases env with
@@ -2354,41 +2230,22 @@ theorem refinesG_Forall (hO : O.Sound) {Fs : List Fact} {G : List (Id × Expr)}
       obtain ⟨a', ha', hx⟩ := h fuel _ _ (fun _ h => by simp at h) hG' ha
       simpa [ext_bool hx] using ha'
     | _ => rw [hb] at ha; cases ha
-  rw [hO.forall_result] at hw ⊢
+  have key' : ∀ vs x, typed_instance O P fuel (.Env tys vars) ps vs b = .Ok (.BoolV x) →
+      typed_instance O P fuel (.Env tys vars) ps vs b' = .Ok (.BoolV x) := by
+    intro vs x ha
+    cases hq : O.params_typed_at P (fuel - 1) (.Env tys vars) vs ps with
+    | Ok y =>
+      rw [Inox.Typing.typed_instance_of hq] at ha ⊢
+      cases y with
+      | true => exact key vs x ha
+      | false => exact ha
+    | Stuck => simp [typed_instance, hq] at ha
+    | OutOfFuel => simp [typed_instance, hq] at ha
   refine ⟨w, ?_, .refl w⟩
-  split at hw
-  · next hf =>
-    obtain ⟨vs, hvs⟩ := of_decide_eq_true hf
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hvs
-    rw [dif_pos (decide_eq_true ⟨vs, by simp [hvs.1, key vs false hvs.2]⟩)]
-    exact hw
-  · next hf =>
-    split at hw
-    · cases hw
-    · next ho =>
-      split at hw
-      · next ht =>
-        have ht' := of_decide_eq_true ht
-        have hall : ∀ vs, O.params_have_types P (.Env tys vars) vs ps = true →
-            instance_ O P fuel (.Env tys vars) ps vs b' = .Ok (.BoolV true) := by
-          intro vs hty
-          have := ht' vs
-          simp only [hty, Bool.not_true, Bool.false_or, decide_eq_true_eq] at this
-          exact key vs true this
-        rw [dif_neg (by
-          simp only [decide_eq_true_eq, not_exists, Bool.and_eq_true, not_and]
-          intro vs hty hi
-          rw [hall vs hty] at hi; cases hi)]
-        rw [dif_neg (by
-          simp only [decide_eq_true_eq, not_exists, Bool.and_eq_true, not_and]
-          intro vs hty hi
-          rw [hall vs hty] at hi; cases hi)]
-        rw [dif_pos (decide_eq_true (fun vs => by
-          cases hty : O.params_have_types P (.Env tys vars) vs ps
-          · simp
-          · simp [hall vs hty]))]
-        exact hw
-      · cases hw
+  obtain ⟨hf, hw⟩ := Inox.Typing.bool_forall_inv hO hw
+  rcases hw with ⟨rfl, vs, h0⟩ | ⟨rfl, hall⟩
+  · exact Inox.Typing.bool_forall_false hO hf ⟨vs, key' vs false h0⟩
+  · exact Inox.Typing.bool_forall_true hO hf (fun vs => key' vs true (hall vs))
 
 end
 
@@ -2443,7 +2300,7 @@ def rewriteX (fe : Bool) (nc : Id → Bool)
   | Fs, G, 2 :: p, .Implies a b => (rewriteX fe nc r Fs G p b).map (.Implies a ·)
   | Fs, G, 1 :: p, .Assume q a => (rewriteX fe nc r Fs G p q).map (.Assume · a)
   | Fs, G, 2 :: p, .Assume q a => (rewriteX fe nc r Fs G p a).map (.Assume q ·)
-  | _, G, 2 :: p, .Forall ps b => (rewriteX fe nc r [] (lamG ps G) p b).map (.Forall ps ·)
+  | _, G, 2 :: p, .BoolForall ps b => (rewriteX fe nc r [] (lamG ps G) p b).map (.BoolForall ps ·)
   | Fs, G, (i + 1) :: p, .And es => (atIdx (rewriteX fe nc r Fs G p) i es).map .And
   | Fs, G, (i + 1) :: p, .Or es => (atIdx (rewriteX fe nc r Fs G p) i es).map .Or
   | Fs, G, (i + 1) :: p, .ADT c tps es =>
@@ -2583,7 +2440,7 @@ def subAt : List Nat → Expr → Option Expr
   | 2 :: p, .Implies _ b => subAt p b
   | 1 :: p, .Assume q _ => subAt p q
   | 2 :: p, .Assume _ a => subAt p a
-  | 2 :: p, .Forall _ b => subAt p b
+  | 2 :: p, .BoolForall _ b => subAt p b
   | (i + 1) :: p, .And es | (i + 1) :: p, .Or es | (i + 1) :: p, .ADT _ _ es =>
     match es.drop i with
     | t :: _ => subAt p t

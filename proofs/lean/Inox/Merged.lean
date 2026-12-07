@@ -39,14 +39,18 @@ def simplePs : List Param → Bool
 
 mutual
 /-- The expression is first-order: it makes no closure and applies none, makes no set, bag or
-map, and its quantifiers are over simple types (`simpleTy`). -/
+map, makes no proposition, and its Boolean quantifiers are over simple types (`simpleTy`). -/
 def fo : Expr → Bool
   | .Assume x0 x1 => fo x0 && fo x1
   | .Variable _ => true
   | .Let _ x1 x2 => fo x1 && fo x2
   | .Application _ _ => false
   | .Lambda _ _ => false
-  | .Forall x0 x1 => simplePs x0 && fo x1
+  | .Forall _ _ => false
+  | .BoolForall x0 x1 => simplePs x0 && fo x1
+  | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _ | .PropIf _ _ _
+  | .ExtEquals _ _ => false
+  | .PropAssume x0 x1 => fo x0 && fo x1
   | .UninterpretedCall _ _ x2 => foL x2
   | .Error => true
   | .FunctionInvocation _ _ x2 => foL x2
@@ -499,15 +503,61 @@ theorem sim_or {env env' : Env} :
     · exact Sim.refl _
     · exact sim_or fun a ha => h a (List.mem_cons_of_mem _ ha)
 
+theorem and_then_ok (a b : Bool) : and_then (.Ok a) (.Ok b) = .Ok (a && b) := by
+  cases a <;> rfl
+
+mutual
+/-- Values of simple types are typed with fuel as without. -/
+theorem typed_at_simple (hO : O.Sound) {Q : Program} {fuel : Int} :
+    ∀ (t : Ty), simpleTy t = true → ∀ env v, O.typed_at Q fuel env v t = .Ok (O.has_type Q env v t)
+  | .TupleType ts, h, env, v => by
+    simp only [simpleTy] at h
+    rw [hO.typed_at, hO.has_type]
+    cases v <;> simp only [have_types_at_simple hO ts h]
+  | .IntegerType, _, _, _ | .BooleanType, _, _, _ | .UnitType, _, _, _ | .CharType, _, _, _
+  | .RealType, _, _, _ | .StringType, _, _, _ | .BVType _ _, _, _, _ | .FPType _ _, _, _, _
+  | .RoundingModeType, _, _, _ => by rw [hO.typed_at]
+  | .TypeParameter _, h, _, _ | .SetType _, h, _, _ | .BagType _, h, _, _
+  | .MapType _ _, h, _, _ | .FunctionType _ _, h, _, _ | .ADTType _ _, h, _, _
+  | .RefinementType _ _ _, h, _, _ | .PropType, h, _, _ | .PiType _ _, h, _, _
+  | .SigmaType _ _, h, _, _ => by simp [simpleTy] at h
+
+theorem have_types_at_simple (hO : O.Sound) {Q : Program} {fuel : Int} :
+    ∀ (ts : List Ty), simpleTys ts = true → ∀ env vs,
+      O.have_types_at Q fuel env vs ts = .Ok (O.have_types Q env vs ts)
+  | [], _, env, vs => by
+    rw [hO.have_types_at, hO.have_types]; cases vs <;> rfl
+  | t :: ts, h, env, vs => by
+    simp only [simpleTys, Bool.and_eq_true] at h
+    rw [hO.have_types_at, hO.have_types]
+    cases vs with
+    | nil => rfl
+    | cons v rest =>
+      simp only [typed_at_simple hO t h.1, have_types_at_simple hO ts h.2, and_then_ok]
+end
+
+theorem params_typed_at_simple (hO : O.Sound) {Q : Program} {fuel : Int} :
+    ∀ (ps : List Param), simplePs ps = true → ∀ env vs,
+      O.params_typed_at Q fuel env vs ps = .Ok (O.params_have_types Q env vs ps)
+  | [], _, env, vs => by
+    rw [hO.params_typed_at, hO.params_have_types]; cases vs <;> rfl
+  | .Param x t :: ps, h, env, vs => by
+    simp only [simplePs, Bool.and_eq_true] at h
+    rw [hO.params_typed_at, hO.params_have_types]
+    cases vs with
+    | nil => rfl
+    | cons v rest =>
+      simp only [typed_at_simple hO t h.1, params_typed_at_simple hO ps h.2, and_then_ok]
+
 open Classical in
-/-- A quantifier over simple types has the result in `P'` that it has in `P`, where its instances
-do. -/
+/-- A Boolean quantifier over simple types has the result in `P'` that it has in `P`, where its
+instances do. -/
 theorem sim_forall (hO : O.Sound) {tys : List TypeBinding} {vs vs' : List Binding}
     {ps : List Param} {body : Expr} (hps : simplePs ps = true)
     (h : ∀ bs, Sim (eval O P n (.Env tys (append_env bs vs)) body)
       (eval O P' n (.Env tys (append_env bs vs')) body)) :
-    Sim (O.forall_result P n (.Env tys vs) ps body)
-      (O.forall_result P' n (.Env tys vs') ps body) := by
+    Sim (O.bool_forall_result P n (.Env tys vs) ps body)
+      (O.bool_forall_result P' n (.Env tys vs') ps body) := by
   have hi : ∀ xs, Sim (instance_ O P n (.Env tys vs) ps xs body)
       (instance_ O P' n (.Env tys vs') ps xs body) := by
     intro xs
@@ -516,50 +566,40 @@ theorem sim_forall (hO : O.Sound) {tys : List TypeBinding} {vs vs' : List Bindin
     · exact h _
     · exact Sim.refl _
     · exact Sim.refl _
-  have ht := fun xs => params_have_types_ext (P := P) (P' := P') hO ps hps (.Env tys vs)
-    (.Env tys vs') xs
+  have hti : ∀ xs, Sim (typed_instance O P n (.Env tys vs) ps xs body)
+      (typed_instance O P' n (.Env tys vs') ps xs body) := by
+    intro xs
+    simp only [typed_instance, params_typed_at_simple hO ps hps,
+      params_have_types_ext (P := P) (P' := P') hO ps hps (.Env tys vs) (.Env tys vs') xs]
+    split <;> first | exact hi xs | exact Sim.refl _
   intro v hv
-  rw [hO.forall_result] at hv
-  rw [hO.forall_result]
+  rw [hO.bool_forall_result] at hv
+  rw [hO.bool_forall_result]
+  by_cases h0 : n ≤ 0
+  · rw [dif_pos h0] at hv; cases hv
+  rw [dif_neg h0] at hv ⊢
   split at hv
   · next hA =>
-    simp only [decide_eq_true_eq, Bool.and_eq_true] at hA
-    obtain ⟨xs, h1, h2⟩ := hA
-    split
-    · exact hv
-    · next hA' =>
-      simp only [decide_eq_true_eq, Bool.and_eq_true] at hA'
-      exact absurd ⟨xs, (ht xs) ▸ h1, hi xs _ h2⟩ hA'
+    cases hv
+    simp only [decide_eq_true_eq] at hA
+    obtain ⟨xs, hx⟩ := hA
+    rw [dif_pos (show decide (∃ xs, decide (typed_instance O P' n (.Env tys vs') ps xs body =
+      .Ok (.BoolV false)) = true) = true by simpa using ⟨xs, hti xs _ hx⟩)]
   · split at hv
     · cases hv
-    · split at hv
-      · next hC =>
-        simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hC
-        have hall : ∀ xs, O.params_have_types P' (.Env tys vs') xs ps = true →
-            instance_ O P' n (.Env tys vs') ps xs body = .Ok (.BoolV true) := by
-          intro xs hp
-          rcases hC xs with h1 | h1
-          · rw [← ht xs] at hp; rw [hp] at h1; cases h1
-          · exact hi xs _ h1
-        split
-        · next hA' =>
-          simp only [decide_eq_true_eq, Bool.and_eq_true] at hA'
-          obtain ⟨xs, h1, h2⟩ := hA'
-          rw [hall xs h1] at h2; cases h2
-        · split
-          · next hB' =>
-            simp only [decide_eq_true_eq, Bool.and_eq_true] at hB'
-            obtain ⟨xs, h1, h2⟩ := hB'
-            rw [hall xs h1] at h2; cases h2
-          · split
-            · exact hv
-            · next hC' =>
-              simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hC'
-              refine absurd (fun xs => ?_) hC'
-              cases hp : O.params_have_types P' (.Env tys vs') xs ps
-              · exact .inl rfl
-              · exact .inr (hall xs hp)
-      · cases hv
+    split at hv
+    · next hC =>
+      cases hv
+      simp only [decide_eq_true_eq] at hC
+      have hall : ∀ xs, typed_instance O P' n (.Env tys vs') ps xs body = .Ok (.BoolV true) :=
+        fun xs => hti xs _ (hC xs)
+      rw [dif_neg (show ¬ decide (∃ xs, decide (typed_instance O P' n (.Env tys vs') ps xs body =
+          .Ok (.BoolV false)) = true) = true by simp [hall]),
+        dif_neg (show ¬ decide (∃ xs, decide (typed_instance O P' n (.Env tys vs') ps xs body =
+          .OutOfFuel) = true) = true by simp [hall]),
+        dif_pos (show decide (∀ xs, decide (typed_instance O P' n (.Env tys vs') ps xs body =
+          .Ok (.BoolV true)) = true) = true by simp [hall])]
+    · cases hv
 
 end
 

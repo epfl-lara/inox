@@ -16,16 +16,16 @@ list of arguments of these types (`Alike`), either way. `extCodes` gives each cl
 
 For the functions from integers, Booleans and bit-vectors to one of these (`BaseTy`), which the
 oracle types, the values of a class have the same values at the arguments of these types
-(`agrees_same`), so the semantics compares two of them equal exactly when they are of one class
-(`alike_of_value_eq`, `value_eq_agrees`), where it compares them: it has no answer where one of
-them has no result whatever the fuel at some arguments. A dispatcher of such function values is
+(`agrees_same`). The semantics doesn't compare closures with `Equals`, which is stuck on them
+(`value_eq_closure`): their equality is the proposition `ext_equal` (`ext_equal_closure`), and
+two of them are extensionally equal where they are of one class (`alike_of_ext_equal`). A
+dispatcher of such function values is
 then one of the typing of the programs (`appSig_ext`), as `appSig_noGraph` is for the programs
 that don't compare functions. Two of them of different classes have arguments where one has a
 value and the other has none or another one (`witness_of_ne`).
 
 A step between two closures asks for the same values either way, as the values are compared by
-the equality of the semantics, which takes a closure without values as equal to every value
-that is not a closure.
+the extensional equality of the semantics.
 -/
 
 namespace Inox.Bridge
@@ -158,59 +158,52 @@ def Alike (O : Oracle) (P : Program) (env : Env) (Ts : List Ty) (f g : Value) : 
     ((∀ a, ¬Has O P f vs a) ∧ (∀ a, ¬Has O P g vs a)) ∨
     ∃ a b, Has O P f vs a ∧ Has O P g vs b ∧ O.value_eq P a b = .Ok true
 
-theorem closures_equal_true (hO : O.Sound) {ps : List Param} {b : Expr} {env : Env} {g : Value} :
-    O.closures_equal P (.ClosureV ps b env) g = .Ok true ↔
-      ¬Diverges O P env (erase_all (param_types ps)) (.ClosureV ps b env) g ∧
-      Alike O P env (erase_all (param_types ps)) (.ClosureV ps b env) g := by
-  rw [hO.closures_equal]
-  dsimp only
-  split
-  · rename_i h
-    have hd : Diverges O P env (erase_all (param_types ps)) (.ClosureV ps b env) g := by
-      simpa [Diverges] using h
-    exact ⟨fun h' => (nomatch h'), fun h' => absurd hd h'.1⟩
-  · rename_i h
-    have hnd : ¬Diverges O P env (erase_all (param_types ps)) (.ClosureV ps b env) g := by
-      simpa [Diverges] using h
-    simp only [Result.Ok.injEq, decide_eq_true_eq]
-    refine ⟨fun hall => ⟨hnd, fun vs hvs => ?_⟩, fun hal vs => ?_⟩
-    · have := hall vs
-      simp [hvs] at this
-      rcases this with h1 | ⟨n, a, b', ⟨h1, h2⟩, h3⟩
-      · exact .inl ⟨fun a ⟨n, hn⟩ => (h1 n a).1 hn, fun a ⟨n, hn⟩ => (h1 n a).2 hn⟩
-      · exact .inr ⟨a, b', ⟨n, h1⟩, ⟨n, h2⟩, h3⟩
-    · by_cases hvs : O.have_types P env vs (erase_all (param_types ps)) = true
-      · rcases hal.2 vs hvs with ⟨h1, h2⟩ | ⟨a, b', ⟨n, hn⟩, ⟨m, hm⟩, h3⟩
-        · simp [hvs]
-          exact .inl fun n a => ⟨fun hn => h1 a ⟨n, hn⟩, fun hn => h2 a ⟨n, hn⟩⟩
-        · simp [hvs]
-          refine .inr ⟨max n m, a, b', ⟨?_, ?_⟩, h3⟩
-          · exact (apply_mono_all hO (Int.le_max_left n m) _ vs).ok hn
-          · exact (apply_mono_all hO (Int.le_max_right n m) _ vs).ok hm
-      · simp [hvs]
-theorem closures_equal_ok (hO : O.Sound) {ps : List Param} {b : Expr} {env : Env} {g : Value}
-    {c : Bool} (h : O.closures_equal P (.ClosureV ps b env) g = .Ok c) :
-    ¬Diverges O P env (erase_all (param_types ps)) (.ClosureV ps b env) g := by
-  rw [hO.closures_equal] at h
-  dsimp only at h
-  split at h
-  · cases h
-  · rename_i hn
-    simpa [Diverges] using hn
-
 /-- The program compares functions by their values. -/
 def IsExt : Program → Prop
   | .Program _ _ _ _ eq _ => eq = .ExtensionalEquality
 
-theorem value_eq_closure (hO : O.Sound) (hE : IsExt P) (ps : List Param) (b : Expr) (env : Env)
-    (g : Value) :
-    O.value_eq P (.ClosureV ps b env) g = O.closures_equal P (.ClosureV ps b env) g := by
+/-- The semantics doesn't compare closures by `value_eq`: their equality is a proposition. -/
+theorem value_eq_closure (hO : O.Sound) (ps : List Param) (b : Expr) (env : Env) (g : Value) :
+    O.value_eq P (.ClosureV ps b env) g = .Stuck := by
   rw [hO.value_eq]
-  cases P with
-  | Program fs cs ss is eq _ =>
-    simp only [IsExt] at hE
-    subst hE
-    rfl
+
+/-- Where the program compares functions by their values, two closures are equal where, at each
+list of arguments of the types of the parameters of the first, neither has a value, or both have
+values that are equal. -/
+theorem ext_equal_closure (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b b' : Expr}
+    {env env' : Env} :
+    O.ext_equal P (.ClosureV ps b env) (.ClosureV ps' b' env') = true ↔
+      ∀ vs, O.have_types P env vs (erase_all (param_types ps)) = true →
+        ((∀ a, ¬Has O P (.ClosureV ps b env) vs a) ∧
+          (∀ a, ¬Has O P (.ClosureV ps' b' env') vs a)) ∨
+        ∃ a c, Has O P (.ClosureV ps b env) vs a ∧ Has O P (.ClosureV ps' b' env') vs c ∧
+          O.ext_equal P a c = true := by
+  obtain ⟨fs, cs, ss, is, eq, ft⟩ := P
+  simp only [IsExt] at hE
+  subst hE
+  rw [hO.ext_equal]
+  simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true,
+    decide_eq_false_iff_not]
+  refine forall_congr' fun vs => ?_
+  constructor
+  · rintro (h | h | ⟨n, a, c, ⟨ha, hc⟩, he⟩) hvs
+    · rw [hvs] at h; cases h
+    · exact .inl ⟨fun a ⟨n, hn⟩ => (h n a).1 hn, fun a ⟨n, hn⟩ => (h n a).2 hn⟩
+    · exact .inr ⟨a, c, ⟨n, ha⟩, ⟨n, hc⟩, he⟩
+  · intro h
+    by_cases hvs : O.have_types (.Program fs cs ss is .ExtensionalEquality ft) env vs
+        (erase_all (param_types ps)) = true
+    · rcases h hvs with ⟨h1, h2⟩ | ⟨a, c, ⟨n, hn⟩, ⟨m, hm⟩, he⟩
+      · exact .inr (.inl fun n a => ⟨fun hn => h1 a ⟨n, hn⟩, fun hn => h2 a ⟨n, hn⟩⟩)
+      · exact .inr (.inr ⟨max n m, a, c,
+          ⟨(apply_mono_all hO (Int.le_max_left n m) _ vs).ok hn,
+            (apply_mono_all hO (Int.le_max_right n m) _ vs).ok hm⟩, he⟩)
+    · exact .inl (by simpa using hvs)
+
+/-- Values of `BaseV` are equal where `value_eq` compares them equal. -/
+theorem ext_equal_base (hO : O.Sound) {a : Value} (ha : BaseV a) (c : Value) :
+    O.ext_equal P a c = true ↔ O.value_eq P a c = .Ok true := by
+  cases a <;> simp only [BaseV] at ha <;> rw [hO.ext_equal] <;> simp
 
 /-! ## The classes of closures with the same values -/
 
@@ -243,7 +236,7 @@ theorem ev_ptypes {h h' : Value} (hev : EV h h') {As : List Ty} (hAs : ∀ T ∈
   refine eqv_elim (motive := fun v w => ptypes v = some As ↔ ptypes w = some As) h h' hev
     (fun _ _ => Iff.rfl) (fun _ _ _ => by simp [ptypes]) ?_ (fun _ _ _ _ => by simp [ptypes])
     (fun _ _ _ _ => by simp [ptypes]) (fun _ _ _ _ _ _ _ _ => by simp [ptypes])
-    (fun _ _ _ _ _ => by simp [ptypes])
+    (fun _ _ _ _ _ => by simp [ptypes]) (fun _ _ _ _ _ _ _ _ => by simp [ptypes])
   intro ps b tys vars qs c vars2 pairs h1 _
   cases hp : pair_params [] ps qs with
   | none => simp [hp, join_pairs] at h1
@@ -356,33 +349,42 @@ theorem alike_symm (hO : O.Sound) {As : List Ty} {f g : Value} (hf : BaseFun O P
     subst hab
     exact .inr ⟨a, a, h2, h1, h3⟩
 
-/-- Function values that the semantics compares equal have the same values. -/
-theorem alike_of_value_eq (hO : O.Sound) (hE : IsExt P) {As : List Ty}
-    (hAs : ∀ T ∈ As, BaseTy T) {f g : Value} (hpf : ptypes f = some As)
-    (h : O.value_eq P f g = .Ok true) : Alike O P noEnv As f g := by
+/-- Function values that the semantics compares equal have the same values: `value_eq` doesn't
+compare closures. -/
+theorem alike_of_value_eq (hO : O.Sound) {As : List Ty} {f g : Value}
+    (hpf : ptypes f = some As) (h : O.value_eq P f g = .Ok true) : Alike O P noEnv As f g := by
+  cases f <;> try (simp [ptypes] at hpf; done)
+  rw [value_eq_closure hO] at h
+  cases h
+
+/-- Function values that are equal, of functions whose values are of `BaseV`, have the same
+values. -/
+theorem alike_of_ext_equal (hO : O.Sound) (hE : IsExt P) {As : List Ty}
+    (hAs : ∀ T ∈ As, BaseTy T) {f g : Value} (hpf : ptypes f = some As) (hf : BaseFun O P As f)
+    (h : O.ext_equal P f g = true) : Alike O P noEnv As f g := by
   cases f <;> try (simp [ptypes] at hpf; done)
   rename_i ps b env
   simp only [ptypes, Option.some.injEq] at hpf
-  rw [value_eq_closure hO hE] at h
-  intro vs hvs
-  exact ((closures_equal_true hO).1 h).2 vs
-    (by rw [hpf, have_types_base hO env noEnv hAs]; exact hvs)
+  cases g
+  case ClosureV ps' b' env' =>
+    rw [ext_equal_closure hO hE] at h
+    intro vs hvs
+    rcases h vs (by rw [hpf, have_types_base hO env noEnv hAs]; exact hvs) with h1 |
+      ⟨a, c, ha, hc, he⟩
+    · exact .inl h1
+    · refine .inr ⟨a, c, ha, hc, ?_⟩
+      exact (ext_equal_base hO (hf vs hvs a ha) c).1 he
+  all_goals
+    obtain ⟨fs, cs, ss, is, eq, ft⟩ := P
+    rw [hO.ext_equal] at h
+    simp at h
 
-/-- The semantics compares a function value with values of `BaseV` equal to one that has its
-values, where it compares them. -/
-theorem value_eq_agrees (hO : O.Sound) (hE : IsExt P) {As : List Ty} (hAs : ∀ T ∈ As, BaseTy T)
-    {f g : Value} (hpf : ptypes f = some As) (hf : BaseFun O P As f) (hag : AgreesAt O P As f g)
+/-- The semantics doesn't compare a function value by `value_eq`. -/
+theorem value_eq_agrees (hO : O.Sound) {As : List Ty} {f g : Value} (hpf : ptypes f = some As)
     {c : Bool} (h : O.value_eq P f g = .Ok c) : O.value_eq P f g = .Ok true := by
   cases f <;> try (simp [ptypes] at hpf; done)
-  rename_i ps b env
-  simp only [ptypes, Option.some.injEq] at hpf
-  rw [value_eq_closure hO hE] at h ⊢
-  refine (closures_equal_true hO).2 ⟨closures_equal_ok hO h, fun vs hvs => ?_⟩
-  rw [hpf, have_types_base hO env noEnv hAs] at hvs
-  by_cases hh : ∃ a, Has O P (.ClosureV ps b env) vs a
-  · obtain ⟨a, ha⟩ := hh
-    exact .inr ⟨a, a, ha, (hag.2 vs hvs a).1 ha, (value_eq_base hO (hf vs hvs a ha) a).1.2 rfl⟩
-  · exact .inl ⟨fun a h => hh ⟨a, h⟩, fun a h => hh ⟨a, (hag.2 vs hvs a).2 h⟩⟩
+  rw [value_eq_closure hO] at h
+  cases h
 
 /-! ## One integer per class -/
 
@@ -576,14 +578,14 @@ theorem appSig_ext (hO : O.Sound) (hR : O.Respects) (hE : IsExt P) {s : Sig} {As
     obtain ⟨hpg, -⟩ := htyped hg
     cases c with
     | true =>
-      have hal := alike_of_value_eq hO hE hAb hpf he
+      have hal := alike_of_value_eq hO hpf he
       exact (decide_eq_true ((trV_closure_iff hpf hpg).2
         (.step (.inr ⟨As, hpf, hpg, hal, alike_symm hO hbf hal⟩)))).symm
     | false =>
       refine (decide_eq_false fun h => ?_).symm
       have hag := (agrees_same hO hR hAb hbf ((trV_closure_iff hpf hpg).1 h)).1
         ⟨hpf, fun _ _ _ => Iff.rfl⟩
-      have := value_eq_agrees hO hE hAb hpf hbf hag he
+      have := value_eq_agrees hO hpf he
       rw [he] at this
       cases this
 

@@ -224,19 +224,21 @@ theorem fbool_of {n : Int} {e : Expr} {b : Bool} (h : feval G O P n env e = .Ok 
     feval_bool G O P n env e = .Ok b := by
   rw [Semantics.feval_bool, h]
 
+include hO in
 /-- Two values with some fuel are values with the same fuel. -/
 theorem val_both {a b : Expr} (ha : Val G O P env a) (hb : Val G O P env b) :
     ∃ n va vb, feval G O P n env a = .Ok va ∧ feval G O P n env b = .Ok vb := by
   obtain ⟨n, va, hva⟩ := ha
   obtain ⟨m, vb, hvb⟩ := hb
   rcases Int.le_total n m with hnm | hnm
-  · exact ⟨m, va, vb, (Inox.FMono.feval_mono_all hnm a env).ok hva, hvb⟩
-  · exact ⟨n, va, vb, hva, (Inox.FMono.feval_mono_all hnm b env).ok hvb⟩
+  · exact ⟨m, va, vb, (Inox.FMono.feval_mono_all hO hnm a env).ok hva, hvb⟩
+  · exact ⟨n, va, vb, hva, (Inox.FMono.feval_mono_all hO hnm b env).ok hvb⟩
 
+include hO in
 /-- A value with some fuel is one with more. -/
 theorem val_le {n m : Int} (hnm : n ≤ m) {e : Expr} {v : Value}
     (h : feval G O P n env e = .Ok v) : feval G O P m env e = .Ok v :=
-  (Inox.FMono.feval_mono_all hnm e env).ok h
+  (Inox.FMono.feval_mono_all hO hnm e env).ok h
 
 include hO hty hS hP hE hwf hC hVars in
 /-- The value of a Boolean expression is the Boolean of its term. -/
@@ -274,7 +276,7 @@ local macro "int_binop " ha:ident hb:ident iha:ident ihb:ident : tactic => `(tac
    refine falseIff_congr (falseIff_or ($iha hE hV hwf hC hVars hx) ($ihb hE hV hwf hC hVars hy))
      ⟨?_, ?_⟩
    · rintro ⟨hva, hvb⟩
-     obtain ⟨n, va, vb, h1, h2⟩ := val_both hva hvb
+     obtain ⟨n, va, vb, h1, h2⟩ := val_both hO hva hvb
      obtain ⟨i, rfl⟩ := val_int hO hty hS hP hE hwf hC hVars $ha h1
      obtain ⟨j, rfl⟩ := val_int hO hty hS hP hE hwf hC hVars $hb h2
      exact ⟨n, _, by rw [feval, h1, h2]; rfl⟩
@@ -296,7 +298,7 @@ local macro "int_divop " ha:ident hb:ident iha:ident ihb:ident : tactic => `(tac
    refine falseIff_congr (falseIff_or3 ($iha hE hV hwf hC hVars hx) ($ihb hE hV hwf hC hVars hy)
      hbz) ⟨?_, ?_⟩
    · rintro ⟨hva, hvb, hz⟩
-     obtain ⟨n, va, vb, h1, h2⟩ := val_both hva hvb
+     obtain ⟨n, va, vb, h1, h2⟩ := val_both hO hva hvb
      obtain ⟨i, rfl⟩ := val_int hO hty hS hP hE hwf hC hVars $ha h1
      obtain ⟨j, rfl⟩ := val_int hO hty hS hP hE hwf hC hVars $hb h2
      have hj : j ≠ 0 := (eq_zero_iff (val_ty hO hty hS hP hE hwf hC hVars $hb h2).2 hbz).mp hz
@@ -347,9 +349,9 @@ theorem failAnd_spec : ∀ (es : List Expr), (∀ e ∈ es, HasTy D S Γ e .Bool
                         rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)]⟩
       · obtain ⟨m, v, h2⟩ := hq rfl
         refine ⟨max n m, v, ?_⟩
-        have h2' := val_le (Int.le_max_right n m) h2
+        have h2' := val_le hO (Int.le_max_right n m) h2
         rw [feval] at h2'
-        rw [feval, feval_and, fbool_of (val_le (Int.le_max_left n m) h1)]
+        rw [feval, feval_and, fbool_of (val_le hO (Int.le_max_left n m) h1)]
         dsimp only
         rw [dite_eq_left_of_eq_true (eq_true rfl)]
         exact h2'
@@ -391,9 +393,9 @@ theorem failOr_spec : ∀ (es : List Expr), (∀ e ∈ es, HasTy D S Γ e .Boole
       cases bc
       · obtain ⟨m, v, h2⟩ := hq rfl
         refine ⟨max n m, v, ?_⟩
-        have h2' := val_le (Int.le_max_right n m) h2
+        have h2' := val_le hO (Int.le_max_right n m) h2
         rw [feval] at h2'
-        rw [feval, feval_or, fbool_of (val_le (Int.le_max_left n m) h1)]
+        rw [feval, feval_or, fbool_of (val_le hO (Int.le_max_left n m) h1)]
         dsimp only
         rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)]
         exact h2'
@@ -411,11 +413,13 @@ theorem failOr_spec : ∀ (es : List Expr), (∀ e ∈ es, HasTy D S Γ e .Boole
       rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at hv
       exact ⟨n, v, by rw [feval]; exact hv⟩
 
+include hO in
 /-- The values of expressions with some fuel are their values with more. -/
 theorem list_le {n m : Int} (hnm : n ≤ m) {es : List Expr} {vs : List Value}
     (h : feval_list G O P n env es = .Ok vs) : feval_list G O P m env es = .Ok vs :=
-  (Inox.FMono.le_eval_list fun a _ => Inox.FMono.feval_mono_all hnm a env).ok h
+  (Inox.FMono.le_eval_list fun a _ => Inox.FMono.feval_mono_all hO hnm a env).ok h
 
+include hO in
 /-- `failT_spec`, of the arguments of a call. -/
 theorem failArgs_spec : ∀ (es : List Expr) (Ts : List Ty), es.length = Ts.length →
     (∀ p ∈ es.zip Ts, FailSpec G O P D S call Γ p.1) →
@@ -437,9 +441,9 @@ theorem failArgs_spec : ∀ (es : List Expr) (Ts : List Ty), es.length = Ts.leng
         hE hV hwf hC hVars hy)) ⟨?_, ?_⟩
     · rintro ⟨⟨n, v, h1⟩, m, vs, h2⟩
       refine ⟨max n m, v :: vs, ?_⟩
-      rw [feval_list, val_le (Int.le_max_left n m) h1]
+      rw [feval_list, val_le hO (Int.le_max_left n m) h1]
       dsimp only
-      rw [list_le (Int.le_max_right n m) h2]
+      rw [list_le hO (Int.le_max_right n m) h2]
     · rintro ⟨n, vs, hv⟩
       rw [feval_list] at hv
       ok_split hv
@@ -523,7 +527,7 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
     refine falseIff_congr (falseIff_or (iha hE hV hwf hC hVars hx) (ihb hE hV hwf hC hVars hy))
       ⟨?_, ?_⟩
     · rintro ⟨hva, hvb⟩
-      obtain ⟨n, va, vb, h1, h2⟩ := val_both hva hvb
+      obtain ⟨n, va, vb, h1, h2⟩ := val_both hO hva hvb
       have hT := (val_ty hO hty hS hP hE hwf hC hVars ha h1).1
       obtain ⟨c, hc⟩ : ∃ c, O.value_eq P va vb = .Ok c := by
         rcases hU with rfl | rfl
@@ -552,16 +556,16 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
       cases bc
       · obtain ⟨m, v, h2⟩ := hr rfl
         refine ⟨max n m, v, ?_⟩
-        rw [feval, fbool_of (val_le (Int.le_max_left n m) h1)]
+        rw [feval, fbool_of (val_le hO (Int.le_max_left n m) h1)]
         dsimp only
         rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)]
-        exact val_le (Int.le_max_right n m) h2
+        exact val_le hO (Int.le_max_right n m) h2
       · obtain ⟨m, v, h2⟩ := hq rfl
         refine ⟨max n m, v, ?_⟩
-        rw [feval, fbool_of (val_le (Int.le_max_left n m) h1)]
+        rw [feval, fbool_of (val_le hO (Int.le_max_left n m) h1)]
         dsimp only
         rw [dite_eq_left_of_eq_true (eq_true rfl)]
-        exact val_le (Int.le_max_right n m) h2
+        exact val_le hO (Int.le_max_right n m) h2
     · rintro ⟨n, v, hv⟩
       rw [feval] at hv
       ok_split hv
@@ -592,10 +596,10 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
       · obtain ⟨m, v, h2⟩ := hq rfl
         obtain ⟨b', rfl, -⟩ := val_bool hO hty hS hP hE hwf hC hVars hb h2
         exact ⟨max n m, _, by
-          rw [feval, fbool_of (val_le (Int.le_max_left n m) h1)]
+          rw [feval, fbool_of (val_le hO (Int.le_max_left n m) h1)]
           dsimp only
           rw [dite_eq_left_of_eq_true (eq_true rfl),
-            fbool_of (val_le (Int.le_max_right n m) h2)]⟩
+            fbool_of (val_le hO (Int.le_max_right n m) h2)]⟩
     · rintro ⟨n, v, hv⟩
       rw [feval] at hv
       ok_split hv
@@ -620,10 +624,10 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
       have := val_tr hO hty hS hP hE hwf hC hVars hc h1 hbc
       subst this
       refine ⟨max n m, v, ?_⟩
-      rw [feval, fbool_of (val_le (Int.le_max_left n m) h1)]
+      rw [feval, fbool_of (val_le hO (Int.le_max_left n m) h1)]
       dsimp only
       rw [dite_eq_left_of_eq_true (eq_true rfl)]
-      exact val_le (Int.le_max_right n m) h2
+      exact val_le hO (Int.le_max_right n m) h2
     · rintro ⟨n, v, hv⟩
       rw [feval] at hv
       ok_split hv
@@ -649,7 +653,7 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
     obtain ⟨hmem, -⟩ := findSig_spec hs
     simp only [failT, Option.bind_eq_some_iff, Option.map_eq_some_iff] at ht
     obtain ⟨y, hy, z, hz, rfl⟩ := ht
-    obtain ⟨b, hb, hbp⟩ := failArgs_spec args (s.params.map Prod.snd) (by simpa using hl) ih
+    obtain ⟨b, hb, hbp⟩ := failArgs_spec hO args (s.params.map Prod.snd) (by simpa using hl) ih
       hE hV hwf hC hVars hy
     cases b
     · obtain ⟨n, vs, hvs⟩ := hbp.mp rfl
@@ -662,15 +666,15 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
       refine ⟨bz, by simp only [__smtx_model_eval, hb, hbz]; rfl, hzp.trans ⟨?_, ?_⟩⟩
       · rintro ⟨m, v, hv⟩
         refine ⟨max n m, v, ?_⟩
-        rw [feval, list_le (Int.le_max_left n m) hvs]
-        exact (Inox.FMono.fcall_mono_all (Int.le_max_right n m) _ _ _ _).ok hv
+        rw [feval, list_le hO (Int.le_max_left n m) hvs]
+        exact (Inox.FMono.fcall_mono_all hO (Int.le_max_right n m) _ _ _ _).ok hv
       · rintro ⟨m, v, hv⟩
         rw [feval] at hv
         ok_split hv
         rename_i vs' hvs'
         have : vs' = vs := by
-          have h1 := list_le (Int.le_max_left n m) hvs
-          have h2 := list_le (Int.le_max_right n m) hvs'
+          have h1 := list_le hO (Int.le_max_left n m) hvs
+          have h2 := list_le hO (Int.le_max_right n m) hvs'
           rw [h1] at h2
           cases h2
           rfl
@@ -696,7 +700,7 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
     simp only [Bool.and_eq_true] at hFp
     have hFps := tysBeq_eq _ _ hFp.2
     obtain ⟨bx, hbx, hxp⟩ := ihf hE hV hwf hC hVars hx
-    obtain ⟨by', hby, hyp⟩ := failArgs_spec args As hl ih hE hV hwf hC hVars hy
+    obtain ⟨by', hby, hyp⟩ := failArgs_spec hO args As hl ih hE hV hwf hC hVars hy
     cases bx
     swap
     · refine ⟨true, by simp only [__smtx_model_eval, hbx, hby]; rfl, ⟨fun h => Bool.noConfusion h, ?_⟩⟩
@@ -740,10 +744,10 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
         cases this
       obtain ⟨n3, a, ha⟩ := hex
       refine ⟨max (max n1 n2) n3, a, ?_⟩
-      rw [feval, val_le (by omega) hfv]
+      rw [feval, val_le hO (by omega) hfv]
       dsimp only
-      rw [list_le (by omega) hvs]
-      exact (Inox.FMono.fapply_mono_all (by omega) fv vs).ok ha
+      rw [list_le hO (by omega) hvs]
+      exact (Inox.FMono.fapply_mono_all hO (by omega) fv vs).ok ha
     · rintro ⟨m, v, hv⟩
       rw [feval] at hv
       ok_split hv
@@ -751,14 +755,14 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
       ok_split hv
       rename_i vs' hvs'
       have h1 : fv' = fv := by
-        have h1 := val_le (Int.le_max_left n1 m) hfv
-        have h2 := val_le (Int.le_max_right n1 m) hfv'
+        have h1 := val_le hO (Int.le_max_left n1 m) hfv
+        have h2 := val_le hO (Int.le_max_right n1 m) hfv'
         rw [h1] at h2
         cases h2
         rfl
       have h2 : vs' = vs := by
-        have h1 := list_le (Int.le_max_left n2 m) hvs
-        have h2 := list_le (Int.le_max_right n2 m) hvs'
+        have h1 := list_le hO (Int.le_max_left n2 m) hvs
+        have h2 := list_le hO (Int.le_max_right n2 m) hvs'
         rw [h1] at h2
         cases h2
         rfl
@@ -847,7 +851,7 @@ theorem failK_spec {B : List (Sig × Expr)}
     · rintro ⟨n, v, hv⟩
       refine ⟨max n 0 + 1, v, ?_⟩
       rw [fcall_body hbody (by omega), hbs]
-      exact val_le (by omega) hv
+      exact val_le hO (by omega) hv
     · rintro ⟨n, v, hv⟩
       by_cases hn : n ≤ 0
       · rw [fcall_zero hn] at hv

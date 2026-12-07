@@ -203,7 +203,7 @@ theorem get_eval_any {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN :
 
 /-- The body of the encoder's `equals` on the parameters `b1` and `b2`. -/
 def equalsBody (N : Names) (b1 b2 y : Id) : Expr :=
-  .Forall [.Param y (.TypeParameter N.T)]
+  .BoolForall [.Param y (.TypeParameter N.T)]
     (.Equals (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable y])
       (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable y]))
 
@@ -227,6 +227,17 @@ theorem params_one_rename {O : Oracle} (hO : O.Sound) (P : Program) (env : Env)
   | cons v rest =>
     simp only []
     rw [hO.params_have_types, hO.params_have_types (env := env_bind env y v)]
+
+/-- Whether values are of a single parameter with some fuel doesn't depend on its name. -/
+theorem params_typed_one_rename {O : Oracle} (hO : O.Sound) (P : Program) (fuel : Int)
+    (env : Env) (vs : List Value) (x y : Id) (T : Ty) :
+    O.params_typed_at P fuel env vs [.Param x T] = O.params_typed_at P fuel env vs [.Param y T] := by
+  rw [hO.params_typed_at, hO.params_typed_at]
+  cases vs with
+  | nil => rfl
+  | cons v rest =>
+    simp only []
+    rw [hO.params_typed_at, hO.params_typed_at (env := env_bind env y v)]
 
 /-- The instance of the body of `equals` on an element compares its multiplicities. -/
 theorem equals_instance {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.Distinct)
@@ -269,6 +280,11 @@ theorem equals_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : 
     (hK : ∀ vs, O.params_have_types P
         (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
         [.Param y (.TypeParameter N.T)] = true ↔ ∃ v, vs = [v] ∧ K v)
+    (hT : ∀ fuel vs, O.params_typed_at P fuel
+        (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
+        [.Param y (.TypeParameter N.T)] = .Ok (O.params_have_types P
+          (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
+          [.Param y (.TypeParameter N.T)]))
     {f g : Value → Int} {d1 d2 : Nat} (ha : ∀ w, K w → Mult O P N a w d1 (f w))
     (hb : ∀ w, K w → Mult O P N b w d2 (g w)) :
     (∀ fuel : Int,
@@ -276,93 +292,92 @@ theorem equals_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : 
         call O P fuel eq tps [] [a, b] = .OutOfFuel) ∧
     call O P (max d1 d2 + 2) eq tps [] [a, b] =
       .Ok (.BoolV (decide (∀ w, K w → f w = g w))) := by
+  have hTI : ∀ fuel vs, typed_instance O P fuel (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) [.Param y (.TypeParameter N.T)] vs (.Equals
+          (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable y])
+          (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable y])) =
+      if ∃ v, vs = [v] ∧ K v then instance_ O P fuel (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) [.Param y (.TypeParameter N.T)] vs (.Equals
+          (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable y])
+          (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable y])) else .Ok (.BoolV true) := by
+    intro fuel vs
+    simp only [typed_instance, hT (fuel - 1) vs]
+    by_cases h : ∃ v, vs = [v] ∧ K v
+    · simp [(hK vs).2 h, h]
+    · have : O.params_have_types P (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs [.Param y (.TypeParameter N.T)] = false := by
+        cases e : O.params_have_types P (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs [.Param y (.TypeParameter N.T)]
+        · rfl
+        · exact absurd ((hK vs).1 e) h
+      simp [this, h]
   have key : ∀ fuel : Int,
-      (O.forall_result P fuel (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b])
-          [.Param y (.TypeParameter N.T)]
-          (.Equals
-            (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable y])
-            (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable y]))
-          = .Ok (.BoolV (decide (∀ w, K w → f w = g w))) ∨
-        O.forall_result P fuel (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b])
-          [.Param y (.TypeParameter N.T)]
-          (.Equals
-            (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable y])
-            (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable y]))
-          = .OutOfFuel) ∧
+      (O.bool_forall_result P fuel (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) [.Param y (.TypeParameter N.T)] (.Equals
+          (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable y])
+          (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable y])) = .Ok (.BoolV (decide (∀ w, K w → f w = g w))) ∨
+        O.bool_forall_result P fuel (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) [.Param y (.TypeParameter N.T)] (.Equals
+          (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable y])
+          (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable y])) = .OutOfFuel) ∧
       ((d1 : Int) < fuel → (d2 : Int) < fuel →
-        O.forall_result P fuel (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b])
-          [.Param y (.TypeParameter N.T)]
-          (.Equals
-            (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable y])
-            (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable y]))
-          = .Ok (.BoolV (decide (∀ w, K w → f w = g w)))) := by
+        O.bool_forall_result P fuel (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) [.Param y (.TypeParameter N.T)] (.Equals
+          (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable y])
+          (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable y])) = .Ok (.BoolV (decide (∀ w, K w → f w = g w)))) := by
     intro fuel
     have hI := fun w (hw : K w) => equals_instance hO hN hP h1y h2y h12 (ha w hw) (hb w hw) fuel
       (bind_types [N.T] tps [])
-    rw [hO.forall_result]
-    by_cases c1 : ∃ vs, (O.params_have_types P
-        (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
-        [.Param y (.TypeParameter N.T)] && decide (instance_ O P fuel
-          (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b])
-          [.Param y (.TypeParameter N.T)] vs
-          (.Equals
-            (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable y])
-            (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable y]))
-          = .Ok (.BoolV false))) = true
-    · rw [dite_eq_left_of_eq_true (eq_true (decide_eq_true c1))]
+    rw [hO.bool_forall_result]
+    by_cases h0 : fuel ≤ 0
+    · rw [dif_pos h0]
+      exact ⟨Or.inr rfl, fun h _ => absurd h (by omega)⟩
+    rw [dif_neg h0]
+    split
+    · next c1 =>
+      simp only [decide_eq_true_eq] at c1
       obtain ⟨vs, h⟩ := c1
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      obtain ⟨v, rfl, hv⟩ := (hK vs).1 h.1
-      have hne : ¬ (∀ w, K w → f w = g w) := by
-        intro hall
-        rcases (hI v hv).1 with e | e
-        · rw [e] at h; simp [hall v hv] at h
-        · rw [e] at h; simp at h
-      simp [hne]
-    · rw [dite_eq_right_of_eq_false (eq_false (fun h => c1 (of_decide_eq_true h)))]
-      by_cases c2 : ∃ vs, (O.params_have_types P
-          (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
-          [.Param y (.TypeParameter N.T)] && decide (instance_ O P fuel
-            (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b])
-            [.Param y (.TypeParameter N.T)] vs
-            (.Equals
-              (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable y])
-              (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable y]))
-            = .OutOfFuel)) = true
-      · rw [dite_eq_left_of_eq_true (eq_true (decide_eq_true c2))]
+      rw [hTI] at h
+      split at h
+      · next hv =>
+        obtain ⟨v, rfl, hv⟩ := hv
+        have hne : ¬ (∀ w, K w → f w = g w) := by
+          intro hall
+          rcases (hI v hv).1 with e | e
+          · rw [e] at h; simp [hall v hv] at h
+          · rw [e] at h; simp at h
+        simp [hne]
+      · simp at h
+    · next c1 =>
+      simp only [decide_eq_true_eq] at c1
+      split
+      · next c2 =>
         refine ⟨Or.inr rfl, fun hf1 hf2 => ?_⟩
+        simp only [decide_eq_true_eq] at c2
         obtain ⟨vs, h⟩ := c2
-        simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-        obtain ⟨v, rfl, hv⟩ := (hK vs).1 h.1
-        rw [(hI v hv).2 hf1 hf2] at h
-        simp at h
-      · rw [dite_eq_right_of_eq_false (eq_false (fun h => c2 (of_decide_eq_true h)))]
+        rw [hTI] at h
+        split at h
+        · next hv =>
+          obtain ⟨v, rfl, hv⟩ := hv
+          rw [(hI v hv).2 hf1 hf2] at h
+          simp at h
+        · simp at h
+      · next c2 =>
+        simp only [decide_eq_true_eq] at c2
         have hall : ∀ w, K w → f w = g w := by
           intro w hw
-          have hw' := (hK [w]).2 ⟨w, rfl, hw⟩
           rcases (hI w hw).1 with e | e
           · apply Classical.byContradiction
             intro hne
-            exact c1 ⟨[w], by simp [hw', e, hne]⟩
-          · exact absurd ⟨[w], by simp [hw', e]⟩ c2
-        have c3 : ∀ vs, (!(O.params_have_types P
-            (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
-            [.Param y (.TypeParameter N.T)]) || decide (instance_ O P fuel
-              (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b])
-              [.Param y (.TypeParameter N.T)] vs
-              (.Equals
-                (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable y])
-                (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable y]))
-              = .Ok (.BoolV true))) = true := by
+            exact c1 ⟨[w], by rw [hTI, ite_cond_eq_true _ _ (eq_true ⟨w, rfl, hw⟩), e]; simp [hne]⟩
+          · exact absurd ⟨[w], by rw [hTI, ite_cond_eq_true _ _ (eq_true ⟨w, rfl, hw⟩), e]⟩ c2
+        have c3 : ∀ vs, decide (typed_instance O P fuel (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) [.Param y (.TypeParameter N.T)] vs (.Equals
+          (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable y])
+          (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable y])) =
+            .Ok (.BoolV true)) = true := by
           intro vs
-          by_cases ht : O.params_have_types P
-              (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
-              [.Param y (.TypeParameter N.T)] = true
-          · obtain ⟨v, rfl, hv⟩ := (hK vs).1 ht
+          simp only [decide_eq_true_eq]
+          rw [hTI]
+          split
+          · next hv =>
+            obtain ⟨v, rfl, hv⟩ := hv
             rcases (hI v hv).1 with e | e
             · simp [e, hall v hv]
-            · exact absurd ⟨[v], by simp [ht, e]⟩ c2
-          · simp [ht]
+            · exact absurd ⟨[v], by rw [hTI, ite_cond_eq_true _ _ (eq_true ⟨v, rfl, hv⟩), e]⟩ c2
+          · rfl
         rw [dite_eq_left_of_eq_true (eq_true (decide_eq_true c3)), decide_eq_true hall]
         exact ⟨Or.inl rfl, fun _ _ => rfl⟩
   cases P with
@@ -387,12 +402,20 @@ theorem adt_equal_eq {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN :
     (hK : ∀ vs, O.params_have_types P
         (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
         [.Param N.x (.TypeParameter N.T)] = true ↔ ∃ v, vs = [v] ∧ K v)
+    (hT : ∀ fuel vs, O.params_typed_at P fuel
+        (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
+        [.Param N.x (.TypeParameter N.T)] = .Ok (O.params_have_types P
+          (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
+          [.Param N.x (.TypeParameter N.T)]))
     {f g : Value → Int} {d1 d2 : Nat} (ha : ∀ w, K w → Mult O P N a w d1 (f w))
     (hb : ∀ w, K w → Mult O P N b w d2 (g w)) :
     O.adt_equal P eq tps a b = .Ok (decide (∀ w, K w → f w = g w)) := by
   obtain ⟨y, h1y, h2y, hE⟩ := hE
   obtain ⟨hany, hd⟩ := equals_eval hO hN hP hE h1y h2y h12
-    (fun vs => by rw [← params_one_rename hO P _ vs N.x y]; exact hK vs) ha hb
+    (fun vs => by rw [← params_one_rename hO P _ vs N.x y]; exact hK vs)
+    (fun fuel vs => by
+      rw [← params_typed_one_rename hO P fuel _ vs N.x y, ← params_one_rename hO P _ vs N.x y]
+      exact hT fuel vs) ha hb
   rw [hO.adt_equal]
   by_cases hall : ∀ w, K w → f w = g w
   · rw [decide_eq_true hall] at hany hd ⊢
@@ -907,13 +930,18 @@ theorem enc_equal {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.
     (hK : ∀ vs, O.params_have_types P
         (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
         [.Param N.x (.TypeParameter N.T)] = true ↔ ∃ v, vs = [v] ∧ K v)
+    (hT : ∀ fuel vs, O.params_typed_at P fuel
+        (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
+        [.Param N.x (.TypeParameter N.T)] = .Ok (O.params_have_types P
+          (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
+          [.Param N.x (.TypeParameter N.T)]))
     {xs ys : List BagEntry} (hxs : Canon E K xs) (hys : Canon E K ys)
     (ha : Enc O P N K E xs a) (hb : Enc O P N K E ys b) (t u : Ty) :
     O.adt_equal P eq tps a b = O.value_eq P (.BagV t xs) (.BagV u ys) := by
   obtain ⟨d1, h1⟩ := ha
   obtain ⟨d2, h2⟩ := hb
   rw [bag_value_eq hO hE hxs hys]
-  exact adt_equal_eq hO hN hP hQ h1x h2x h12 hK h1 h2
+  exact adt_equal_eq hO hN hP hQ h1x h2x h12 hK hT h1 h2
 
 end Encoding
 

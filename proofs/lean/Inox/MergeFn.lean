@@ -365,7 +365,7 @@ def mergeCall (h c p1 p2 p3 : Id) : Expr :=
 
 /-- The body of the function that merges, of the parameters `p1`, `p2` and `p3`. -/
 def mergeBody (h c p1 p2 p3 x : Id) (T : Ty) : Expr :=
-  .Assume (.Forall [.Param x T] (.Equals (.MapApply (mergeCall h c p1 p2 p3) (.Variable x))
+  .Assume (.BoolForall [.Param x T] (.Equals (.MapApply (mergeCall h c p1 p2 p3) (.Variable x))
       (.IfExpr (.ElementOfSet (.Variable x) (.Variable p1))
         (.MapApply (.Variable p2) (.Variable x)) (.MapApply (.Variable p3) (.Variable x)))))
     (mergeCall h c p1 p2 p3)
@@ -453,6 +453,41 @@ theorem keyV_of_has_type {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : L
     · cases h
   | _ => simp at h
 
+/-- The type of a datatype whose constructors take an integer, without an invariant, is typed at
+any fuel as by the oracle. -/
+theorem typed_at_key {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
+    {ss : List ADTSort} {is : List Interpretation} {eqs : FunctionEquality} {k : Id}
+    (hcs : ∀ c c0 ps, lookup_ctor cs c = .Ok (.Constructor c0 k ps) →
+      ∃ y, ps = [.Param y .IntegerType])
+    (hss : ∀ t x, lookup_sort ss t = .Ok x → ∃ t', x = .Sort t' [] none none)
+    (fuel : Int) (env : Env) (w : Value) :
+    O.typed_at (.Program fns cs ss is eqs ft) fuel env w (.ADTType k []) =
+      .Ok (O.has_type (.Program fns cs ss is eqs ft) env w (.ADTType k [])) := by
+  rw [hO.typed_at, hO.has_type]
+  cases w
+  case ADTV c tps vs =>
+    simp only
+    cases hl : lookup_ctor cs c with
+    | Ok kc =>
+      cases kc with
+      | Constructor c0 s2 fs =>
+      simp only
+      cases hs : lookup_sort ss k with
+      | Ok x =>
+        obtain ⟨t', rfl⟩ := hss k x hs
+        simp only
+        by_cases hk : k = s2
+        · subst hk
+          obtain ⟨y, rfl⟩ := hcs c c0 fs hl
+          rw [Inox.Typing.params_typed_one hO (Inox.Typing.typed_at_prim hO (.inl rfl))]
+          simp only [Inox.Typing.and_then_ok_ok]
+        · simp [hk, and_then]
+      | Stuck => rfl
+      | OutOfFuel => rfl
+    | Stuck => rfl
+    | OutOfFuel => rfl
+  all_goals rfl
+
 /-- A function of the body `mergeBody` evaluates to the merge of its arguments, where the graph
 answers the calls of `h` with the merge and those of `c`, and the values of the type of the
 parameter of the quantifier are keys. -/
@@ -463,7 +498,8 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
     (hGc : G c = some gc) {cv : Value} (hcv : gc [] = .Ok cv)
     (hx1 : x ≠ p1) (hx2 : x ≠ p2) (hx3 : x ≠ p3) (h12 : p1 ≠ p2) (h13 : p1 ≠ p3)
     (h23 : p2 ≠ p3)
-    (hT : ∀ env w, O.has_type P env w T = true → KeyV w) :
+    (hT : ∀ env w, O.has_type P env w T = true → KeyV w)
+    (hTT : ∀ fuel env w, O.typed_at P fuel env w T = .Ok (O.has_type P env w T)) :
     MergeOk G O P g := by
   intro kk w ks m1 m2 r hkk hwk hks hm1 hm2 hr fuel hf tps tenv
   obtain ⟨_, _, A, ks0, kl, rfl, hkl⟩ := hks
@@ -551,7 +587,6 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
         key_eq hO hne hv2 hv2]
       simp
   -- the quantifier is true, and the body is the result of the call
-  simp only [mergeBody, feval, feval_bool]
   have hq : ∀ vs, O.params_have_types P (.Env (bind_types [] tps tenv)
       [.Binding p1 (.SetV A kl), .Binding p2 (.MapV A1 B1 xs d1),
         .Binding p3 (.MapV kt vt ys d2)]) vs [.Param x T] = true →
@@ -564,59 +599,27 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
     intro vs hvs
     obtain ⟨u, rfl, hu⟩ := (pht_single hO vs).mp hvs
     exact hinst u hu
-  have hn1 : ¬ ∃ vs, (O.params_have_types P (.Env (bind_types [] tps tenv)
-      [.Binding p1 (.SetV A kl), .Binding p2 (.MapV A1 B1 xs d1),
-        .Binding p3 (.MapV kt vt ys d2)]) vs [.Param x T] &&
-      decide (finstance G O P (fuel - 1) (.Env (bind_types [] tps tenv)
-        [.Binding p1 (.SetV A kl), .Binding p2 (.MapV A1 B1 xs d1),
-          .Binding p3 (.MapV kt vt ys d2)]) [.Param x T] vs
-        (.Equals (.MapApply (mergeCall h c p1 p2 p3) (.Variable x))
+  have hfa := feval_bool_forall_true (G := G) (O := O) (P := P) (fuel := fuel - 1)
+    (env := .Env (bind_types [] tps tenv) [.Binding p1 (.SetV A kl),
+        .Binding p2 (.MapV A1 B1 xs d1), .Binding p3 (.MapV kt vt ys d2)])
+    (ps := [.Param x T])
+    (body := .Equals (.MapApply (mergeCall h c p1 p2 p3) (.Variable x))
           (.IfExpr (.ElementOfSet (.Variable x) (.Variable p1))
             (.MapApply (.Variable p2) (.Variable x)) (.MapApply (.Variable p3) (.Variable x))))
-        = .Ok (.BoolV false))) = true := by
-    intro ⟨vs, hvs⟩
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hvs
-    rw [hq vs hvs.1] at hvs
-    cases hvs.2
-  have hn2 : ¬ ∃ vs, (O.params_have_types P (.Env (bind_types [] tps tenv)
-      [.Binding p1 (.SetV A kl), .Binding p2 (.MapV A1 B1 xs d1),
-        .Binding p3 (.MapV kt vt ys d2)]) vs [.Param x T] &&
-      decide (finstance G O P (fuel - 1) (.Env (bind_types [] tps tenv)
-        [.Binding p1 (.SetV A kl), .Binding p2 (.MapV A1 B1 xs d1),
-          .Binding p3 (.MapV kt vt ys d2)]) [.Param x T] vs
-        (.Equals (.MapApply (mergeCall h c p1 p2 p3) (.Variable x))
-          (.IfExpr (.ElementOfSet (.Variable x) (.Variable p1))
-            (.MapApply (.Variable p2) (.Variable x)) (.MapApply (.Variable p3) (.Variable x))))
-        = .OutOfFuel)) = true := by
-    intro ⟨vs, hvs⟩
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hvs
-    rw [hq vs hvs.1] at hvs
-    cases hvs.2
-  have hp : ∀ vs, (!O.params_have_types P (.Env (bind_types [] tps tenv)
-      [.Binding p1 (.SetV A kl), .Binding p2 (.MapV A1 B1 xs d1),
-        .Binding p3 (.MapV kt vt ys d2)]) vs [.Param x T] ||
-      decide (finstance G O P (fuel - 1) (.Env (bind_types [] tps tenv)
-        [.Binding p1 (.SetV A kl), .Binding p2 (.MapV A1 B1 xs d1),
-          .Binding p3 (.MapV kt vt ys d2)]) [.Param x T] vs
-        (.Equals (.MapApply (mergeCall h c p1 p2 p3) (.Variable x))
-          (.IfExpr (.ElementOfSet (.Variable x) (.Variable p1))
-            (.MapApply (.Variable p2) (.Variable x)) (.MapApply (.Variable p3) (.Variable x))))
-        = .Ok (.BoolV true))) = true := by
-    intro vs
-    cases hh : O.params_have_types P (.Env (bind_types [] tps tenv)
-      [.Binding p1 (.SetV A kl), .Binding p2 (.MapV A1 B1 xs d1),
-        .Binding p3 (.MapV kt vt ys d2)]) vs [.Param x T]
-    · rfl
-    · simp only [hq vs hh, Bool.not_true, Bool.false_or, decide_true]
-  simp only [hn1, hn2, hp, decide_false, decide_true, dite_false, dite_true,
-    Bool.false_eq_true, implies_true]
+    (by omega) (fun vs => by
+      rw [ftyped_of (Inox.Typing.params_typed_one hO (hTT _ _) vs)]
+      split
+      · next hv => exact hq vs hv
+      · rfl)
+  rw [mergeBody, feval, feval_bool, hfa]
+  simp only [dite_true]
   exact hcall _ []
 
 /-- The function that merges, of a function of the body `mergeBody`: `h`, `c`, the parameters,
 the parameter of the quantifier and its type. -/
 def mergeShape : FunDef → Option (Id × Id × Id × Id × Id × Id × Ty)
   | .FunDef _ [] [p1, p2, p3]
-      (.Assume (.Forall [.Param x T] (.Equals (.MapApply (.FunctionInvocation h [] [
+      (.Assume (.BoolForall [.Param x T] (.Equals (.MapApply (.FunctionInvocation h [] [
           .FunctionInvocation c [] [], .Variable q1, .Variable q2, .Variable q3]) (.Variable x1))
         (.IfExpr (.ElementOfSet (.Variable x2) (.Variable q4))
           (.MapApply (.Variable q5) (.Variable x3)) (.MapApply (.Variable q6) (.Variable x4)))))
