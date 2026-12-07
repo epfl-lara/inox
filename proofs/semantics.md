@@ -2958,27 +2958,44 @@ The type parameters in scope are the same for both.
 
 ```inox-sem
 (define (equiv-value (v Value) (w Value)) Bool
-  (match v
-    ((TupleV vs) (match w ((TupleV ws) (equiv-values vs ws)) (_ false)))
-    ((ClosureV ps b (Env tys vars))
+  :cases v)
+
+(case equiv-value (IntV _) (= v w))
+(case equiv-value (BoolV _) (= v w))
+(case equiv-value (UnitV) (= v w))
+(case equiv-value (CharV _) (= v w))
+(case equiv-value (RealV _ _) (= v w))
+(case equiv-value (StringV _) (= v w))
+(case equiv-value (BVV _ _ _) (= v w))
+(case equiv-value (FPV _ _ _) (= v w))
+(case equiv-value (RoundingModeV _) (= v w))
+
+(case equiv-value (TupleV vs) (match w ((TupleV ws) (equiv-values vs ws)) (_ false)))
+
+(case equiv-value (ClosureV ps b env)
+  (match env
+    ((Env tys vars)
       (match w
         ((ClosureV qs c (Env tys2 vars2))
           (and (= tys tys2)
             (match (join-pairs (pair-params (Nil) ps qs) (pair-expr (bind-pairs ps qs (Nil)) b c))
               ((Some pairs) (equiv-captures pairs vars vars2))
               ((None) false))))
-        (_ false)))
-    ((SetV t xs) (match w ((SetV u ys) (and (= t u) (equiv-values xs ys))) (_ false)))
-    ((BagV t xs) (match w ((BagV u ys) (and (= t u) (equiv-bag xs ys))) (_ false)))
-    ((MapV k t xs d)
-      (match w
-        ((MapV k2 t2 ys e) (and (and (= k k2) (= t t2)) (and (equiv-map xs ys) (equiv-value d e))))
-        (_ false)))
-    ((ADTV c tps vs)
-      (match w
-        ((ADTV c2 tps2 ws) (and (and (= c c2) (= tps tps2)) (equiv-values vs ws)))
-        (_ false)))
-    (_ (= v w))))
+        (_ false)))))
+
+(case equiv-value (SetV t xs) (match w ((SetV u ys) (and (= t u) (equiv-values xs ys))) (_ false)))
+
+(case equiv-value (BagV t xs) (match w ((BagV u ys) (and (= t u) (equiv-bag xs ys))) (_ false)))
+
+(case equiv-value (MapV k t xs d)
+  (match w
+    ((MapV k2 t2 ys e) (and (and (= k k2) (= t t2)) (and (equiv-map xs ys) (equiv-value d e))))
+    (_ false)))
+
+(case equiv-value (ADTV c tps vs)
+  (match w
+    ((ADTV c2 tps2 ws) (and (and (= c c2) (= tps tps2)) (equiv-values vs ws)))
+    (_ false)))
 
 (define (equiv-values (vs (List Value)) (ws (List Value))) Bool
   (match vs
