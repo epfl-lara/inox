@@ -1,0 +1,68 @@
+# What is not proved yet
+
+- **The rules that are facts.** `no_good_model_of_accept` covers the rules that
+  introduce fresh symbols, and `no_good_model_of_instances` the unfoldings, the
+  clauses of instances that hold by the meanings of their symbols given the
+  base, and the facts that hold as they are (congruence, the reflexivity of the
+  declared equalities). The theorem to come is the one of an UNSAT answer in
+  [`semantics.md`](../../semantics.md): the query has no solution. `no_solution`
+  states it for the first-order programs over integers, Booleans, reals,
+  bit-vectors, datatypes and sets whose calls all give values, with hypotheses
+  (see
+  [The bridge to the semantics](bridge.md#the-bridge-to-the-semantics-partly-proved)),
+  and `no_solution_of_reached` for those programs whatever their calls, for the
+  certificates of which its checks hold. In general it needs the bridge beyond
+  that fragment, that its solutions give `Good` models (where the declared
+  equalities are reflexive and the completeness assumptions hold, and for the
+  programs with calls that give no value, with the clauses of instances
+  relativized as the unfoldings are), and for each other kind of rule, that its
+  clauses hold in them (`hfacts`): the preconditions, postconditions, ADT
+  invariants and refinements of the templates (`contract`), which are
+  assumptions about the program; the clauses of assertions about the instances
+  of quantifiers, and those whose source expression has a binder or mentions a
+  fresh symbol; the typing predicates; the templates whose source is not a
+  function; the clauses with binders; and the other rules (`Dispatched`,
+  `SameLambda`, the `Congruence` of instances of quantifiers, …).
+- **Longer cycles of `Enables` rules.** A cycle where a target reaches a
+  definition that enables it only through other definitions or targets
+  (`bs := (and d s)`, `(=> m s)`, `(=> bs2 m)`, `bs2 := (and d2 x)`,
+  `d2 := (or bs y)`) has no order in which each step is fresh. Its targets
+  would need to be introduced together, as the least model of the `Enables`
+  clauses of the cycle given the definitions, which are monotone in them.
+- **The sources of the templates.** The checker lowers the source of every
+  template to the syntax of the session, as the Scala checker does
+  ([`Lowering.lean`](../Inox/Lowering.lean), a port of
+  [`Lowering.scala`](../../src/main/scala/inox/certificates/Lowering.scala)), and
+  refuses a certificate with a source that doesn't lower. An error of a source,
+  `(error S "message")`, is lowered to an assumption that never holds,
+  `(assume false v)` with `v` the `0` or the `false` of its sort, since Logos
+  reads the terms of a source, and an error of another sort is refused. Only
+  the Scala checker checks that the clauses of a template are those of its
+  source
+  ([`Sources.scala`](../../src/main/scala/inox/certificates/Sources.scala)); this
+  checker only checks the clauses that it covers against the lowered source
+  (`unfoldB`, and the clauses of instances, given the meanings of their
+  symbols).
+- **The input and the encoders.** The checker checks that each encoded
+  constraint of the certificate's input is what the encoders that the
+  certificate names make of its constraint, and relates the input after its
+  simplification to the query that Logos reads, so that
+  `no_input_solution` says that the input has no solution where its checks
+  hold. [The input and the encoders](input.md) says what is checked and
+  proved of each part. What is left: no theorem yet states that an encoded
+  constraint has a solution whenever its constraint has one, nothing relates
+  the encoded constraints to the sources of the templates, so the encoders
+  aren't in the theorem yet; and the constructs that the lowering doesn't
+  relate, whose certificates trust their lowering (`no_input_solution_lowered`)
+  or the facts that the check doesn't cover (`no_input_solution_tr`).
+- **The link between the proof and the script.** The checker checks that each
+  assumption of the proof is the text of an assert of the script, up to how
+  cvc5 prints testers (`(is C e)` for `((_ is C) e)`) and the insertion of
+  several elements into a set, once the terms that the
+  proof defines are in place. The theorem is about the assumptions as Logos
+  reads them.
+
+As for Logos itself: its parser is not verified, it doesn't read the constant
+arrays of Inox's maps and bags, which are in cvc5's expert signature (the
+checker then checks the rules, and Ethos the proof), and it reports a proof
+outside of what its theorem covers as `incomplete`, which `inox-check` refuses.
