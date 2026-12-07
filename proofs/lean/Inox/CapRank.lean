@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Bridge
+import Inox.ClassCodes
 
 /-!
 # The coding by classes ranks the captures of closures

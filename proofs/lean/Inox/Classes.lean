@@ -1,5 +1,4 @@
 import Inox.Equivalent
-import Inox.Countable
 
 /-!
 # Classes of equivalent values
@@ -142,21 +141,5 @@ theorem rep_same (v : Value) : Same v (rep v) :=
 
 theorem rep_eq {v w : Value} (h : Same v w) : rep v = rep w :=
   choose_congr (funext fun _ => propext ⟨fun a => .trans (.symm h) a, fun a => .trans h a⟩) _ _
-
-/-- The integer of the class of `v`. -/
-noncomputable def classCode (v : Value) : Int := Inox.Countable.valueCode (rep v)
-
-/-- Two values have the same integer exactly when they are in the same class. -/
-theorem classCode_eq_iff {v w : Value} : classCode v = classCode w ↔ Same v w := by
-  constructor
-  · intro h
-    have := Inox.Countable.valueCode_inj h
-    exact .trans (rep_same v) (this ▸ .symm (rep_same w))
-  · intro h; simp only [classCode, rep_eq h]
-
-/-- A value that holds no other value has the integer of no other value. -/
-theorem classCode_scalar {v w : Value} (h : classCode v = classCode w) (hv : scalar v = true) :
-    w = v :=
-  (classCode_eq_iff.1 h).scalar hv
 
 end Inox.Classes

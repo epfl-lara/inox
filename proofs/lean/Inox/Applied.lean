@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Bridge
+import Inox.ClassCodes
 
 /-!
 # Applications of function values, for the bridge

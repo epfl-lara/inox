@@ -397,6 +397,7 @@ def guardedSubstC (fresh : List Step) (e : EntailCache) : Term → Bool
       e.entailedBy (.imp (__eo_to_smt g) (substN σ (σ.length + 1) (__eo_to_smt φ)))
   | _ => false
 
+omit [FunTyping] [FunCodes] in
 theorem guardedSubstC_eq (fresh : List Step) (C : List SmtTerm) (K : List (SmtTerm × Bool))
     (hint : List SmtTerm) (t : Term) :
     guardedSubstC fresh (entailCache [] C K hint) t = guardedSubst fresh C K t := by
@@ -411,6 +412,7 @@ def plainSubstC (fresh : List Step) (e : EntailCache) (t : Term) : Bool :=
   !σ.isEmpty && decide (substN σ 4 (__eo_to_smt t) ≠ __eo_to_smt t) &&
     substNB σ 4 (__eo_to_smt t) && e.entailedBy (substN σ 4 (__eo_to_smt t))
 
+omit [FunTyping] [FunCodes] in
 theorem plainSubstC_eq (fresh : List Step) (C : List SmtTerm) (K : List (SmtTerm × Bool))
     (hint : List SmtTerm) (t : Term) :
     plainSubstC fresh (entailCache [] C K hint) t = plainSubst fresh C K t := by
@@ -462,6 +464,7 @@ def coverT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     defs := (pathsOf r).defs
     refs := refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra }
 
+omit [FunTyping] [FunCodes] in
 theorem reachedCoveredT_eq_cover (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     (typed : Bool) (Ra : List AppRef) (Ls Lc : List Equation) (wit : Bool) :
     reachedCoveredT r R Rr typed Ra Ls Lc wit = (coverT r R Rr typed Ra Ls Lc wit).covers := by
