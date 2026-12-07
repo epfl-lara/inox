@@ -841,7 +841,7 @@ theorem inferForall_spec {D : List Data} (hF : FoData D) {S : List Sig} {Γ : Li
       QBinder D S x T ∧ infer D S ((x, T) :: Γ) q = some .bool := by
   intro p h
   cases p with
-  | Forall ps q =>
+  | BoolForall ps q =>
     simp only [inferForall] at h
     split at h
     · rename_i x T
