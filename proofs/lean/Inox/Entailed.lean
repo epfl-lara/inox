@@ -125,22 +125,44 @@ def boolConsts : SmtTerm → List SmtTerm
   | .ite c a b => boolConsts c ++ boolConsts a ++ boolConsts b
   | _ => []
 
+/-- A term that the literals `K` make both true and false: no model has them all. -/
+def conflict (K : List (SmtTerm × Bool)) : Bool :=
+  K.any fun (t, b) => b && K.contains (t, false)
+
+/-- `conflict`, with the literals in a hash set. -/
+def conflictFast (K : List (SmtTerm × Bool)) : Bool :=
+  let s := Std.HashSet.ofList K
+  K.any fun (t, b) => b && s.contains (t, false)
+
+theorem conflict_eq_fast (K : List (SmtTerm × Bool)) : conflictFast K = conflict K := by
+  simp only [conflictFast, conflict, Std.HashSet.contains_ofList]
+
+theorem not_conflict {M : SmtModel} {K : List (SmtTerm × Bool)} (hK : KSound M K)
+    (h : conflict K = true) : False := by
+  simp only [conflict, List.any_eq_true, Bool.and_eq_true, List.contains_iff_mem] at h
+  obtain ⟨⟨t, b⟩, hm, rfl, hf⟩ := h
+  have h1 := hK _ hm
+  have h2 := hK _ hf
+  simp only at h1 h2
+  rw [h1] at h2
+  cases h2
+
 /-- The literals that the clauses `C` make known from `K`, and whether a clause then reduces to
-`false`. -/
+`false`, or a term is both true and false in them (`conflict`). -/
 def closeUnder (C : List SmtTerm) (K : List (SmtTerm × Bool)) : List (SmtTerm × Bool) × Bool :=
   let K' := propagate C (C.length + 1) K
-  (K', C.any fun c => decide (red K' c = .Boolean false))
+  (K', C.any (fun c => decide (red K' c = .Boolean false)) || conflict K')
 
 /-- `closeUnder`, with the literals in a table. -/
 def closeUnderFast (C : List SmtTerm) (K : List (SmtTerm × Bool)) :
     List (SmtTerm × Bool) × Bool :=
   let K' := propagate C (C.length + 1) K
   let m := litMap K'
-  (K', C.any fun c => decide (redM m K' c = .Boolean false))
+  (K', C.any (fun c => decide (redM m K' c = .Boolean false)) || conflictFast K')
 
 @[csimp] theorem closeUnder_eq_fast : @closeUnder = @closeUnderFast := by
   funext C K
-  simp only [closeUnder, closeUnderFast, redM_fun]
+  simp only [closeUnder, closeUnderFast, redM_fun, conflict_eq_fast]
 
 /-- The equalities among the conjuncts of `t` make no literal known that the reduction `r`
 doesn't already give: each is of terms that are not Boolean, or of terms that both reduce to
@@ -564,11 +586,12 @@ theorem entails_sound (hty : LogosTyping) {eqs : List Equation} {M : SmtModel} (
     __smtx_model_eval M φ = SmtValue.Boolean true := by
   have hK' := kSound_closeUnder hty hwf hC hK
   simp only [entails, closeUnder, Bool.or_eq_true, List.any_eq_true, decide_eq_true_eq] at h hK'
-  rcases h with h | ⟨c, hc, hr⟩
+  rcases h with h | ⟨c, hc, hr⟩ | h
   · exact verify_sound hty hM hwf φ hK' h
   · have := eval_red hty hwf hK' c
     rw [hr, hC c hc] at this
     cases this
+  · exact (not_conflict hK' h).elim
 
 /-- What `splitOn` accepts holds. -/
 theorem splitOn_sound (hty : LogosTyping) {eqs : List Equation} {M : SmtModel} (hM : Good eqs M)

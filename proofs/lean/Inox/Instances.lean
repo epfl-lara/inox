@@ -431,7 +431,19 @@ theorem lits_sound {M : SmtModel} (t : SmtTerm) (b : Bool)
             simp [__smtx_model_eval_imp, __smtx_model_eval_or, __smtx_model_eval_not, native_or,
               native_not]
         exact lits_sound q b hq p hp
-      · simp [ha] at hp
+      · cases b
+        · simp only [ha, ↓reduceIte, Bool.false_eq_true, List.mem_append] at hp
+          have hb : __smtx_model_eval M a = SmtValue.Boolean true ∧
+              __smtx_model_eval M q = SmtValue.Boolean false := by
+            simp only [__smtx_model_eval] at h
+            revert h
+            cases __smtx_model_eval M a <;> cases __smtx_model_eval M q <;>
+              simp_all [__smtx_model_eval_imp, __smtx_model_eval_or, __smtx_model_eval_not,
+                native_or, native_not]
+          rcases hp with hp | hp
+          · exact lits_sound a true hb.1 p hp
+          · exact lits_sound q false hb.2 p hp
+        · simp [ha] at hp
   case lt x y =>
     simp only [lits, List.mem_cons, List.not_mem_nil, or_false] at hp
     simp only [__smtx_model_eval] at h
