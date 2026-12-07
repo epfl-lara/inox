@@ -1079,6 +1079,12 @@ conclusion is.
   without a sort of the input being lowered to one datatype only (`awit_vh`).
   Such a witness is that of a negated quantifier that is a constraint of the
   input (`adtWitOk`), so that it has a value in a solution of the input.
+  The typing of a witness of a sort without type parameters may start with the
+  invariant of the sort, and apply the invariants of its fields of such sorts
+  (`fieldInv`), which hold with enough fuel (`inv_true`). It is lowered where
+  the variable of the query is of the kind of the datatype of the sort
+  (`dataCtx`, `envOk_dctx`), for the sorts of `LSig.dsorts`, whose values are
+  of that kind from their typing (`has_data_of_has_type`, `dsorts_has`).
 
 ### Quantifiers that hold
 
