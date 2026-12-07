@@ -702,6 +702,47 @@ def Link.eqList (L : Link) (R : InputRead) : List Id :=
   if R.sorts.all (fun | .Sort _ _ _ eq => eq.isNone) && L.eqFields R (l.contains ·) (l.contains ·)
   then l else []
 
+mutual
+/-- The type of a field of a sort of the input that is matched with a sort of Logos, of which the
+type parameters are not yet the type arguments: the integers, the Booleans, a type parameter,
+refinements of the integers or the Booleans, and sorts of such type arguments. -/
+def instTy : Ty → Bool
+  | .IntegerType | .BooleanType | .TypeParameter _ => true
+  | .ADTType _ Ts => instTys Ts
+  | .RefinementType _ T _ => intOrBool T
+  | _ => false
+/-- `instTy` of each type. -/
+def instTys : List Ty → Bool
+  | [] => true
+  | T :: Ts => instTy T && instTys Ts
+end
+
+/-- The sorts of the input whose values, at the type arguments of the instance that is matched,
+are integers and values of such sorts. -/
+def Link.plainSorts (L : Link) (R : InputRead) : List Id :=
+  plainOf R.ctors R.sorts (L.instTargs R) (R.sorts.length + 1)
+    (R.sorts.map fun | .Sort s _ _ _ => s)
+
+/-- The plain sorts of the input whose constructors `κ` all matches, and whose fields are of
+such sorts. -/
+def Link.dataSorts (L : Link) (R : InputRead) : List Id :=
+  let ok := fun s => R.ctors.all fun
+    | .Constructor c s0 _ => s0 != s || (L.κ.lookup c).isSome
+  plainOf R.ctors R.sorts (L.instTargs R) (R.sorts.length + 1) ((L.plainSorts R).filter ok)
+
+/-- The sort `s` of the input is one of the sorts `dataSorts`, which `plainSort` holds of, and
+whose constructors `κ` all matches. -/
+def Link.dataKind (L : Link) (R : InputRead) (s : Id) : Bool :=
+  let S := L.dataSorts R
+  S.contains s && S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
+  R.ctors.all fun | .Constructor c s0 _ => !S.contains s0 || (L.κ.lookup c).isSome
+
+/-- The fields of the constructors of the sorts of `dataSorts` are of `instTy`. -/
+def Link.instCtorsOk (L : Link) (R : InputRead) : Bool :=
+  R.ctors.all fun c => match c with
+    | .Constructor _ s0 fs => !(L.dataSorts R).contains s0 || fs.all fun p => match p with
+      | .Param _ T => instTy T
+
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
   eqSorts s := (L.eqList R).contains s
@@ -723,6 +764,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   fieldKinds f := R.ctors.findSome? fun
     | .Constructor _ s fs =>
       ((L.instFields R s fs).find? (paramName · == f)).map fun p => (s, L.fieldKind R p)
+  dsorts s := L.dataKind R s && (L.instTargs R s).isEmpty && L.instCtorsOk R
   invs c := match lookup_ctor R.ctors c with
     | .Ok (.Constructor _ s fs) => match lookup_sort R.sorts s with
       | .Ok (.Sort _ _ (some inv) _) => match lookup_fun R.funs inv with
@@ -819,26 +861,6 @@ def ctxVar : Expr → Option Id
 
 theorem ctxVar_ctxOf (y : Id) (T : Ty) : ctxVar (ctxOf y T).1 = some y := by
   unfold ctxOf; split <;> rfl
-
-/-- The sorts of the input whose values, at the type arguments of the instance that is matched,
-are integers and values of such sorts. -/
-def Link.plainSorts (L : Link) (R : InputRead) : List Id :=
-  plainOf R.ctors R.sorts (L.instTargs R) (R.sorts.length + 1)
-    (R.sorts.map fun | .Sort s _ _ _ => s)
-
-/-- The plain sorts of the input whose constructors `κ` all matches, and whose fields are of
-such sorts. -/
-def Link.dataSorts (L : Link) (R : InputRead) : List Id :=
-  let ok := fun s => R.ctors.all fun
-    | .Constructor c s0 _ => s0 != s || (L.κ.lookup c).isSome
-  plainOf R.ctors R.sorts (L.instTargs R) (R.sorts.length + 1) ((L.plainSorts R).filter ok)
-
-/-- The sort `s` of the input is one of the sorts `dataSorts`, which `plainSort` holds of, and
-whose constructors `κ` all matches. -/
-def Link.dataKind (L : Link) (R : InputRead) (s : Id) : Bool :=
-  let S := L.dataSorts R
-  S.contains s && S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
-  R.ctors.all fun | .Constructor c s0 _ => !S.contains s0 || (L.κ.lookup c).isSome
 
 /-- The sort `s` of the input is not one of `dataSorts` but has fields of function values: its
 constructors are those that `κ` matches, and their fields, at the type arguments of the instance

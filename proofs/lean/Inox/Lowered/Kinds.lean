@@ -428,6 +428,9 @@ structure LSig where
   /-- the parameter of the invariant of each constructor of a sort with an invariant, its fields
   and the body of the invariant -/
   invs : Id → Option (Id × List Param × Expr) := fun _ => none
+  /-- the sorts without type parameters whose values the link relates to values of their
+  datatypes as such, where they witness parameters of quantifiers -/
+  dsorts : Id → Bool := fun _ => false
   /-- the kinds of the arguments and of the result of each function that applications of
   function values are lowered to, whose first argument is the code of the function value -/
   apps : Id → Option (List LK × LK) := fun _ => none

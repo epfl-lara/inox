@@ -1468,13 +1468,6 @@ def closeAll (σ : List (Term × Term × Term)) : List (Term × Term) :=
     (c, replaceAll ((ρ.filter (·.2.2 == g)).map fun (c', u', _) => (c', u')) u, g)) σ).map
     fun (c, u, _) => (c, u)
 
-/-- Whether `t` applies a constant to a constant: a function of the query to a variable, such as
-the invariant of a sort to a counterexample. -/
-def appliesConst : Term → Bool
-  | .Apply (.UConst _ _) (.UConst _ _) => true
-  | .Apply f a => appliesConst f || appliesConst a
-  | _ => false
-
 /-- `t` with the definitions `(= v m)` of `defs` of constants `v` in place, `n` times: in what
 they put too. -/
 def closeDefs (defs : List Term) (n : Nat) (t : Term) : Term :=
@@ -1694,15 +1687,11 @@ def termStepsOf (checked : Checked) (terms : List Term)
     let cx := closeAll cxs
     -- a source expression that the definitions of the counterexamples leave with a local symbol
     -- of another guard, such as the typing of the counterexample, has the definitions of the
-    -- symbols that name values in place too (`closeDefs`), where it applies no function of the
-    -- query to a variable, such as the invariant of a sort to a counterexample, which the link
-    -- doesn't lower typings to
+    -- symbols that name values in place too (`closeDefs`)
     let cxD := cx.map fun (c, u) => (c, closeDefs defs 8 u)
     let exprTerms := (rest.drop (nrules + nc + ndefs.sum)).map fun e =>
       let e1 := replaceAll cx e
-      if mentionsNone fresh e1 then e1 else
-        let e2 := replaceAll cxD e
-        if appliesConst e2 then e1 else e2
+      if mentionsNone fresh e1 then e1 else replaceAll cxD e
     let exprs := exprTerms.filter (mentionsNone fresh)
     let (completeBase, completeFacts) :=
       (completeTerms.zip checked.complete).partition fun (t, _) => mentionsNone fresh t

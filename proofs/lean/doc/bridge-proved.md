@@ -515,9 +515,7 @@ only. It does, and `reachedCheck` decides it:
   `(=> start (not c))`, follows from its source expression by `guardedSubst`.
   A source expression that this leaves with a local symbol of another guard,
   such as the typing of a counterexample of a sort, has the definitions of the
-  symbols that name values in place too (`closeDefs`), unless that applies a
-  function of the query to a variable, such as the invariant of a sort to the
-  counterexample (`appliesConst`), which the link doesn't lower typings to;
+  symbols that name values in place too (`closeDefs`);
   the instance `(=> g u)` that it
   states of a quantifier that the query assumes may be used too (`cxInst`);
 - no fresh symbol is a function of the program or a variable of the query

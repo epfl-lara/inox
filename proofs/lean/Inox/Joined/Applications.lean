@@ -3167,6 +3167,163 @@ theorem has_dataKind {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {s 
     exact sig_kinds hc (by simp [hc']) (plain_noFn (hS s hs) hc)
   exact has_data_of_ofTy (List.all_eq_true.mpr hS) hK hv ⟨by simpa using hsS, tysEqB_eq htp⟩
 
+section HasData
+variable {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+  {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
+  {S : List Id} {A : Id → List Ty} {K : Id → Option (Id × List Ty × List LK)}
+  {Cd : Id → Value → Prop}
+
+/-- The induction hypothesis of `has_data_of_has_type`. -/
+def HdIH (O : Oracle) (Pin : Program) (S : List Id) (A : Id → List Ty)
+    (K : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop) (n : Nat) : Prop :=
+  ∀ v, sizeOf v < n → ∀ (m : Nat) (T : Ty) (E : Env), sizeOf (env_types E) + sizeOf T < m →
+    O.has_type Pin E v T = true → PlainFieldE S A (O.resolve (env_types E) T) →
+    Has K Cd (fieldKindOfTy (O.resolve (env_types E) T)) v
+
+theorem hd_fields (hO : O.Sound) {Pin : Program} {n : Nat} (ih : HdIH O Pin S A K Cd n)
+    {tps : List Id} {args : List Ty} {tenv : List TypeBinding} :
+    ∀ (fs : List Param) (vs : List Value) (E : Env),
+      env_types E = bind_types tps args tenv → (∀ v ∈ vs, sizeOf v < n) →
+      (∀ f T, Param.Param f T ∈ fs → instTy T = true ∧
+        PlainFieldE S A (Inox.Simplified.substTy (tps.zip (erase_all (O.resolve_all tenv args))) T)) →
+      O.params_have_types Pin E vs fs = true →
+      Has K Cd (.tuple ((substParams (tps.zip (erase_all (O.resolve_all tenv args))) fs).map
+        fieldKindOf)) (.TupleV vs)
+  | [], [], _, _, _, _, _ => by simpa [substParams] using Has.tupleNil
+  | [], _ :: _, _, _, _, _, h => by rw [hO.params_have_types] at h; simp at h
+  | .Param _ _ :: _, [], _, _, _, _, h => by rw [hO.params_have_types] at h; simp at h
+  | .Param f T :: fs, v :: vs, E, henv, hsz, hfs, h => by
+    rw [hO.params_have_types] at h
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨hv, hvs⟩ := h
+    have hrest := hd_fields hO ih fs vs (env_bind E f v)
+      (by rw [Inox.Simplified.env_types_bind]; exact henv)
+      (fun w hw => hsz w (by simp [hw])) (fun g U hm => hfs g U (by simp [hm])) hvs
+    obtain ⟨hi, hp⟩ := hfs f T (by simp)
+    have hres : O.resolve (env_types E) T =
+        Inox.Simplified.substTy (tps.zip (O.resolve_all tenv args)) T := by
+      rw [henv]; exact resolve_inst hO tps args tenv hi
+    have hP : PlainFieldE S A (O.resolve (env_types E) T) := by
+      rw [hres, plainFieldE_subst]; exact hp
+    have h1 := ih v (hsz v (by simp)) (sizeOf (env_types E) + sizeOf T + 1) T E (by omega) hv hP
+    rw [hres, ← fieldKindOfTy_subst_erase] at h1
+    simp only [substParams, List.map_cons, fieldKindOf]
+    exact .tupleCons h1 hrest
+
+/-- A value of a field type of the sorts `S`, at their type arguments `A`, is of the kind of the
+field, from its typing, where the constructors of those sorts are of their fields' kinds in `K`
+and their fields are of `instTy`. -/
+theorem has_data_of_has_type (hO : O.Sound) (hS : S.all (plainSort cs ss S A) = true)
+    (hK : ∀ c s fs, lookup_ctor cs c = .Ok (.Constructor c s fs) → s ∈ S →
+      K c = some (s, A s, (instFieldsA ss A s fs).map fieldKindOf))
+    (hI : ∀ c s fs, lookup_ctor cs c = .Ok (.Constructor c s fs) → s ∈ S →
+      ∀ f T, Param.Param f T ∈ fs → instTy T = true) :
+    ∀ n, HdIH O (.Program fns cs ss is eqm ft) S A K Cd n
+  | 0, _, h, _, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
+  | _ + 1, _, _, 0, _, _, hm, _, _ => absurd hm (Nat.not_lt_zero _)
+  | n + 1, v, hsz, m + 1, T, E, hm, h, hP => by
+    rw [hO.resolve] at hP ⊢
+    cases T with
+    | IntegerType =>
+      rw [hO.has_type] at h
+      cases v <;> simp at h
+      exact .int _
+    | TypeParameter a =>
+      simp only at hP ⊢
+      split at hP
+      · next b u uenv hl =>
+        have hs := lookup_type_size2 hl
+        rw [hO.has_type] at h
+        simp only [hl] at h
+        exact has_data_of_has_type hO hS hK hI (n + 1) v hsz m u (.Env uenv [])
+          (by
+            have : sizeOf (Ty.TypeParameter a) = 1 + sizeOf a := rfl
+            show sizeOf uenv + sizeOf u < m
+            omega) h hP
+      · exact hP.elim
+    | RefinementType y U p =>
+      simp only [PlainFieldE, fieldKindOfTy] at hP ⊢
+      rw [hO.has_type] at h
+      simp only [Bool.and_eq_true] at h
+      exact has_data_of_has_type hO hS hK hI (n + 1) v hsz m U E
+        (by simp only [Ty.RefinementType.sizeOf_spec] at hm; omega) h.1 hP
+    | ADTType s args =>
+      simp only [PlainFieldE, fieldKindOfTy] at hP ⊢
+      obtain ⟨hsS, hA⟩ := hP
+      rw [hO.has_type] at h
+      cases v with
+      | ADTV c tps vs =>
+        simp only at h
+        split at h
+        · next c0 s2 fields hlc =>
+          split at h
+          · next s3 tparams inv eq hls =>
+            simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+            obtain ⟨⟨rfl, rfl⟩, hpv, -⟩ := h
+            obtain ⟨_, _, _, hk⟩ := lookup_ctor_mem hlc
+            cases hk
+            have hc := hK c s fields hlc hsS
+            obtain ⟨tparams', inv', eq', hls', -, -, hcs⟩ :=
+              plainSort_spec (List.all_eq_true.mp hS s hsS)
+            rw [hls] at hls'
+            cases hls'
+            rw [instFieldsA_of hls, ← hA] at hc
+            have hvs : ∀ w ∈ vs, sizeOf w < n := fun w hw => by
+              have := List.sizeOf_lt_of_mem hw
+              simp only [Value.ADTV.sizeOf_spec] at hsz
+              omega
+            refine .data hc (hd_fields hO (has_data_of_has_type hO hS hK hI n)
+              fields vs (.Env (bind_types tparams args (env_types E)) []) rfl hvs ?_ hpv)
+            intro f T hm
+            refine ⟨hI c s fields hlc hsS f T hm, ?_⟩
+            have hf := hcs _ _ _ (lookup_ctor_mem hlc).1 rfl
+            have := List.all_eq_true.mp hf _ (substParams_mem (σ := tparams.zip (A s)) hm)
+            rw [hA]
+            exact plainFieldE_of (fun s hs =>
+              (plainSort_spec (List.all_eq_true.mp hS s hs)).choose_spec.choose_spec.choose_spec.2.2.1)
+              this
+          · cases h
+        · cases h
+      | _ => simp at h
+    | _ => simp [PlainFieldE] at hP
+end HasData
+
+/-- A witness of a sort of `dsorts` is of the datatype of the sort, from its typing. -/
+theorem dsorts_has {O : Oracle} (hO : O.Sound) {L : Link} {R : InputRead}
+    {Cd : Id → Value → Prop} {s : Id} {E : Env} {v : Value} (hd : (L.sig R).dsorts s = true)
+    (ht : O.has_type R.program E v (.ADTType s []) = true) :
+    Has (L.sig R).kinds Cd (.data s) v := by
+  simp only [Link.sig, Link.instCtorsOk, Bool.and_eq_true, List.isEmpty_iff,
+    List.all_eq_true] at hd
+  obtain ⟨⟨hdk, hA⟩, hI⟩ := hd
+  simp only [Link.dataKind, Bool.and_eq_true, List.all_eq_true] at hdk
+  obtain ⟨⟨hsS, hS⟩, hκc⟩ := hdk
+  have hK : ∀ c s fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) →
+      s ∈ L.dataSorts R → (L.sig R).kinds c =
+        some (s, L.instTargs R s, (instFieldsA R.sorts (L.instTargs R) s fs).map
+          fieldKindOf) := by
+    intro c s fs hc hs
+    have := hκc _ (lookup_ctor_mem hc).1
+    simp [hs, Option.isSome_iff_exists] at this
+    obtain ⟨c', hc'⟩ := this
+    exact sig_kinds hc (by simp [hc']) (plain_noFn (hS s hs) hc)
+  have hI' : ∀ c s fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) →
+      s ∈ L.dataSorts R → ∀ f T, Param.Param f T ∈ fs → instTy T = true := by
+    intro c s fs hc hs f T hm
+    have := hI _ (lookup_ctor_mem hc).1
+    have hs' : (L.dataSorts R).contains s = true := by simpa using hs
+    simp only [hs', Bool.not_true, Bool.false_or, List.all_eq_true] at this
+    exact this _ hm
+  simp only [InputRead.program] at ht
+  have h := has_data_of_has_type (Cd := Cd) hO (List.all_eq_true.mpr hS) hK hI'
+    (sizeOf v + 1) v (by omega) (sizeOf (env_types E) + sizeOf (Ty.ADTType s []) + 1)
+    (.ADTType s []) E (by omega) ht (by
+      rw [hO.resolve]
+      simp only [hO.resolve_all, PlainFieldE]
+      exact ⟨by simpa using hsS, by rw [hA]; rfl⟩)
+  rw [hO.resolve] at h
+  simpa [hO.resolve_all, fieldKindOfTy] using h
+
 mutual
 /-- A component of a tuple of a type of `compKind` is of its kind, and relates to the value it
 is lowered to at that kind. -/
@@ -4698,7 +4855,8 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     simp only [Bool.or_eq_true, Bool.and_eq_true, List.isEmpty_iff] at hqq
     rcases hqq with hqq | ⟨hNR, hqq⟩
     · obtain ⟨B', hB'⟩ := holds_sound hO hF hC hGf hApp hUn hUnT hInl
-        hRef hMerge hBase rfl (Pc := R.sorted) ⟨rfl, rfl⟩ hUp rfl hEnv hW
+        hRef hMerge hBase rfl (Pc := R.sorted) ⟨rfl, rfl⟩
+        (fun _ _ _ hd ht => dsorts_has hO hd ht) hUp rfl hEnv hW
             1000 q q'
         (max (max n (max Nt0 Nf)) 0)
         (le_max_right _ _) (fun e he => hNt e he _ ((le_max_right n (max Nt0 Nf)).trans (le_max_left _ 0)))
