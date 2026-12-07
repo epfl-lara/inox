@@ -334,6 +334,27 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       · simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at h
         obtain ⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hs⟩, ha⟩ := h
         exact .weaken (.int2bvSigned _ (ih _ _ _ _ ha)) hs
+      · simp only [Bool.and_eq_true, beq_iff_eq] at h
+        obtain ⟨rfl, hs⟩ := h
+        exact .weaken (.strLit _) hs
+      · simp only [Bool.or_eq_true] at h
+        rcases h with h | h
+        · simp only [Bool.and_eq_true] at h
+          obtain ⟨⟨hs, ha⟩, hm⟩ := h
+          split at hm
+          · simp only [Bool.and_eq_true, List.isEmpty_iff] at hm
+            obtain ⟨rfl, hb⟩ := hm
+            exact .weaken (.concatNil (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
+          · cases hm
+        · simp only [Bool.and_eq_true] at h
+          obtain ⟨⟨hs, ha⟩, hb⟩ := h
+          exact .weaken (.strConcat (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
+      · simp only [Bool.and_eq_true] at h
+        obtain ⟨hs, ha⟩ := h
+        exact .weaken (.strLen (ih _ _ _ _ ha)) hs
+      · simp only [Bool.and_eq_true] at h
+        obtain ⟨⟨⟨hs, ha⟩, hb⟩, hc⟩ := h
+        exact .weaken (.substr (ih _ _ _ _ ha) (ih _ _ _ _ hb) (ih _ _ _ _ hc)) hs
       · simp only [Bool.or_eq_true] at h
         rcases h with ((h | h) | h) | h
         · simp only [Bool.and_eq_true] at h
@@ -490,11 +511,17 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           obtain ⟨tpc, rfl⟩ := nullaryOf_spec hn
           exact .weaken (.unintRef hu hg hr (ihs _ _ _ _ ha) hp) hs
         · cases h
-      · split at h
-        · next ps b hi =>
-          simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h
-          exact .inline hi h.1.1 h.1.2 (ih _ _ _ _ h.2)
-        · cases h
+      · rcases Bool.or_eq_true_iff.mp h with h | h
+        · split at h
+          · next ps b hi =>
+            simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h
+            exact .inline hi h.1.1 h.1.2 (ih _ _ _ _ h.2)
+          · cases h
+        · split at h
+          · simp only [Bool.and_eq_true, beq_iff_eq] at h
+            obtain ⟨⟨⟨rfl, hs⟩, hi⟩, ha⟩ := h
+            exact .weaken (.ofSbv (.call (by assumption) (finstOk_spec hi) (ihs _ _ _ _ ha))) hs
+          · cases h
       · split at h
         · next hc =>
           simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
@@ -708,7 +735,10 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           | cons k ks =>
             simp only [lowersArgs, Bool.and_eq_true] at h
             obtain ⟨ha, hr⟩ := h
-            exact .tupleCons (ih _ _ _ _ ha) (ihs _ _ _ _ hr)
+            refine .tupleCons ?_ (ihs _ _ _ _ hr)
+            cases k
+            case sbv w => exact .sbvOf (ih _ _ _ _ ha)
+            all_goals exact ih _ _ _ _ ha
 
 /-- The lowering of `S.base` is sound where the functions of `S.rfuns` are lowered with it. -/
 theorem base_sound (hO : O.Sound) (hF : Funs Ps P S.base) (hC : Ctors Ps P S)

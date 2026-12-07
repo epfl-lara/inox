@@ -280,9 +280,19 @@ theorem envOk_params {G : Graph} {O : Oracle} {P : Program} {K : Id → Option I
   intro x y k hx
   simp only [paramsCtx, Option.map_eq_some_iff] at hx
   obtain ⟨⟨y0, k0⟩, hl, he⟩ := hx
-  cases he
   obtain ⟨v, v', h1, h2, h3, h4⟩ := h x y0 k0 hl
-  exact ⟨v, h1, h4, v', h3, fun _ _ => by simp only [feval, env_vars, h2]⟩
+  cases k0
+  case sbv w =>
+    simp only [paramEntry, Prod.mk.injEq] at he
+    obtain ⟨rfl, rfl⟩ := he
+    obtain ⟨x', rfl, rfl⟩ := h3
+    cases h4 with
+    | sbv hb =>
+      exact ⟨_, h1, .bv hb, _, .prim rfl, fun _ _ => by simp only [feval, env_vars, h2]⟩
+  all_goals
+    simp only [paramEntry, Prod.mk.injEq] at he
+    obtain ⟨rfl, rfl⟩ := he
+    exact ⟨v, h1, h4, v', h3, fun _ _ => by simp only [feval, env_vars, h2]⟩
 
 theorem envOk_letIn {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
     {T : Id → Option (Id × List Ty × List LK)}
@@ -2072,6 +2082,34 @@ def BaseSound (G : Graph) (O : Oracle) (Ps P : Program) (C : Codes)
     EnvOk G O P S.ctors C S.kinds Cd B Γ env env' → ∀ fuel v,
       feval noGraph O Ps fuel env e = .Ok v → Has S.kinds Cd k v ∧ ∃ v', VK S.ctors C k v v' ∧
         ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' e' = .Ok v'
+
+theorem append_nil : ∀ xs : List Int, append_chars xs [] = xs
+  | [] => by unfold append_chars; rfl
+  | x :: xs => by unfold append_chars; simp [append_nil xs]
+
+theorem fstr_of {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program}
+    {fuel : Int} {env : Env} {a : Expr} {cs : List Int}
+    (h : feval_string G O P fuel env a = .Ok cs) : feval G O P fuel env a = .Ok (.StringV cs) := by
+  rw [feval_string] at h
+  split at h
+  · next v hv =>
+    split at h
+    · cases h; exact hv
+    · cases h
+  · cases h
+  · cases h
+
+theorem fint_of {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program}
+    {fuel : Int} {env : Env} {a : Expr} {i : Int}
+    (h : feval_int G O P fuel env a = .Ok i) : feval G O P fuel env a = .Ok (.IntV i) := by
+  rw [feval_int] at h
+  split at h
+  · next v hv =>
+    split at h
+    · cases h; exact hv
+    · cases h
+  · cases h
+  · cases h
 
 end Evaluation
 

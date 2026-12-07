@@ -673,6 +673,13 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
     encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
   | Γ, .BVUnsignedToSigned a, .BVUnsignedToSigned a', .prim, u =>
     encodesCheck N S Te g Γ a a' .prim u
+  | _, .StringLiteral cs, .StringLiteral cs', .prim, _ => cs == cs'
+  | Γ, .StringConcat a b, .StringConcat a' b', .prim, u =>
+    encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .prim u
+  | Γ, .StringLength a, .StringLength a', .int, u => encodesCheck N S Te g Γ a a' .prim u
+  | Γ, .SubString a b c, .SubString a' b' c', .prim, u =>
+    encodesCheck N S Te g Γ a a' .prim u && encodesCheck N S Te g Γ b b' .int u &&
+      encodesCheck N S Te g Γ c c' .int u
   | Γ, .BVSignedToUnsigned a, .BVSignedToUnsigned a', .prim, u =>
     encodesCheck N S Te g Γ a a' .prim u
   | _, .FiniteSet [] t, .FiniteSet [] t', .set k, _ => sameTy t Te && sameTy t' Te && setKind k
@@ -932,6 +939,16 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
     simp only [Bool.and_eq_true] at h
     exact .div (iha h.1) (ihb h.2)
   · next iha => exact .toSigned (iha h)
+  · simp only [beq_iff_eq] at h
+    subst h
+    exact .strLit _
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .strConcat (iha h.1) (ihb h.2)
+  · next iha => exact .strLen (iha h)
+  · next iha ihb ihc =>
+    simp only [Bool.and_eq_true] at h
+    exact .substr (iha h.1.1) (ihb h.1.2) (ihc h.2)
   · next iha => exact .toUnsigned (iha h)
   · simp only [Bool.and_eq_true] at h
     obtain ⟨⟨h1, h2⟩, h3⟩ := h
@@ -1042,7 +1059,7 @@ def kindOfSort (c : Ctx) : Nat → Sexp → Except String Kind
     match s with
     | .atom "Int" => .ok .int
     | .atom "Bool" => .ok .bool
-    | .atom "Real" => .ok .prim
+    | .atom "Real" | .atom "String" => .ok .prim
     | .expr [.atom "_", .atom "BitVec", _] => .ok .prim
     | .atom a =>
       if let some i := c.params.idxOf? a then .ok (.param i)
@@ -1115,8 +1132,9 @@ partial def tyKind : Ty → Kind
   | .MapType k v => .map (tyKind k) (tyKind v)
   | _ => .elem
 
-/-- The predicate of a refinement, of `PureExpr`. -/
-def readPure : Nat → Sexp → Option Expr
+/-- The predicate of a refinement: one of `PureExpr`, or with equalities, connectives,
+assumptions, calls, applications and selections, as the refinements of parameters have. -/
+def readPure (c : Ctx) : Nat → Sexp → Option Expr
   | 0, _ => none
   | n + 1, s =>
     match s with
@@ -1126,13 +1144,28 @@ def readPure : Nat → Sexp → Option Expr
       else if a == "false" then some (.BooleanLiteral false)
       else if a.contains '!' then some (.Variable a)
       else none
-    | .expr [.atom "not", a] => do pure (.Not (← readPure n a))
-    | .expr [.atom "+", a, b] => do pure (.Plus (← readPure n a) (← readPure n b))
-    | .expr [.atom "-", a, b] => do pure (.Minus (← readPure n a) (← readPure n b))
-    | .expr [.atom "<", a, b] => do pure (.LessThan (← readPure n a) (← readPure n b))
-    | .expr [.atom ">", a, b] => do pure (.GreaterThan (← readPure n a) (← readPure n b))
-    | .expr [.atom "<=", a, b] => do pure (.LessEquals (← readPure n a) (← readPure n b))
-    | .expr [.atom ">=", a, b] => do pure (.GreaterEquals (← readPure n a) (← readPure n b))
+    | .expr [.atom "not", a] => do pure (.Not (← readPure c n a))
+    | .expr [.atom "+", a, b] => do pure (.Plus (← readPure c n a) (← readPure c n b))
+    | .expr [.atom "-", a, b] => do pure (.Minus (← readPure c n a) (← readPure c n b))
+    | .expr [.atom "<", a, b] => do pure (.LessThan (← readPure c n a) (← readPure c n b))
+    | .expr [.atom ">", a, b] => do pure (.GreaterThan (← readPure c n a) (← readPure c n b))
+    | .expr [.atom "<=", a, b] => do pure (.LessEquals (← readPure c n a) (← readPure c n b))
+    | .expr [.atom ">=", a, b] => do pure (.GreaterEquals (← readPure c n a) (← readPure c n b))
+    | .expr [.atom "=", a, b] => do pure (.Equals (← readPure c n a) (← readPure c n b))
+    | .expr (.atom "and" :: as) => do pure (.And (← as.mapM (readPure c n)))
+    | .expr (.atom "or" :: as) => do pure (.Or (← as.mapM (readPure c n)))
+    | .expr [.atom "=>", a, b] => do pure (.Implies (← readPure c n a) (← readPure c n b))
+    | .expr [.atom "assume", a, b] => do pure (.Assume (← readPure c n a) (← readPure c n b))
+    | .expr (.atom f :: args@(_ :: _)) =>
+      if c.table.kind f == "function" then do
+        pure (.FunctionInvocation (c.table.id f) [] (← args.mapM (readPure c n)))
+      else if c.table.kind f == "uninterpreted" then do
+        pure (.UninterpretedCall (c.table.id f) [] (← args.mapM (readPure c n)))
+      else none
+    | .expr (.expr [.atom "as", .atom "@", _] :: f :: args) => do
+      pure (.Application (← readPure c n f) (← args.mapM (readPure c n)))
+    | .expr [.expr [.atom "as", .expr [.atom "_", .atom "tuple.select", .atom i], _], e] => do
+      pure (.TupleSelect (← readPure c n e) (i.toNat! + 1))
     | _ => none
 
 /-- The type that a sort reads as, of integers, booleans, the type parameters `B`, the elements,
@@ -1150,7 +1183,7 @@ def readSortTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
       else if c.table.kind a == "usort" then some (.TypeParameter a)
       else none
     | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] => do
-      pure (.RefinementType y (← readSortTy c B n base) (← readPure 100 p))
+      pure (.RefinementType y (← readSortTy c B n base) (← readPure c 100 p))
     | .expr [.atom "Array", k, v] => do
       pure (.MapType (← readSortTy c B n k) (← readSortTy c B n v))
     | .expr [.atom "Set", a] => do pure (.SetType (← readSortTy c B n a))
@@ -1160,7 +1193,7 @@ def readSortTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
         | .expr [.atom "!", base, .atom ":var", .atom y] => do
           pure (some y, ← readSortTy c B n base)
         | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] => do
-          pure (some y, .RefinementType y (← readSortTy c B n base) (← readPure 100 p))
+          pure (some y, .RefinementType y (← readSortTy c B n base) (← readPure c 100 p))
         | s => do pure (none, ← readSortTy c B n s)
       match cs.reverse with
       | (_, U) :: rest =>
@@ -1181,7 +1214,7 @@ def readSortTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
           | .expr [.atom "!", base, .atom ":var", .atom y] => do
             pure (Param.Param y (← readSortTy c B n base))
           | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] => do
-            pure (Param.Param y (.RefinementType y (← readSortTy c B n base) (← readPure 100 p)))
+            pure (Param.Param y (.RefinementType y (← readSortTy c B n base) (← readPure c 100 p)))
           | _ => none
         pure (.PiType ps (← readSortTy c B n (← xs.getLast?)))
       else do
@@ -1361,6 +1394,9 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
     | .expr [.atom "bvadd", a, b] => do pure (.Plus (← readExpr c n a) (← readExpr c n b))
     | .expr [.atom "str.++", a, b] => do
       pure (.StringConcat (← readExpr c n a) (← readExpr c n b))
+    | .expr [.atom "str.len", a] => do pure (.StringLength (← readExpr c n a))
+    | .expr [.atom "str.substr", a, b, d] => do
+      pure (.SubString (← readExpr c n a) (← readExpr c n b) (← readExpr c n d))
     | .expr (.atom "+" :: a :: b :: d :: es) => do
       pure (.Plus (← readExpr c n a) (← readExpr c n (.expr (.atom "+" :: b :: d :: es))))
     | .expr (.atom "*" :: a :: b :: d :: es) => do
@@ -1533,9 +1569,12 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
       pure (.Tuple (← args.mapM (readExpr c n)))
     | .expr [.atom "lambda", .expr ps, b] => do
       let ps ← ps.mapM fun
-        | .expr [.atom x, .expr (.atom "!" :: _)] => .error s!"the refined parameter {x}"
         | .expr [.atom x, sort] =>
-          if refinedIn 100 sort then .error s!"the refined parameter {x}"
+          -- a sort with refinements is read with them, as the kind of a sort is that of its
+          -- base, of which the lambda would take more values
+          if refinedIn 100 sort then match readSortTy c [] 100 sort with
+            | some t => pure (Param.Param x t)
+            | none => .error s!"the refined parameter {x}"
           else do pure (Param.Param x (kindTy c.elem (← kindOfSort c n sort)))
         | _ => .error "a parameter"
       pure (.Lambda ps (← readExpr c n b))
@@ -1623,8 +1662,9 @@ partial def kindOf (S : CSig) (Γ : List (Id × Kind)) : Expr → Kind
   | .GreaterEquals _ _ | .Equals _ _ | .Not _ | .And _ | .Or _ | .Implies _ _
   | .IsConstructor _ _ | .Forall _ _ | .ElementOfSet _ _ | .SubsetOf _ _ => .bool
   | .FiniteSet _ t => .set (tyKind t)
-  | .FractionLiteral _ _ | .BVLiteral _ _ _ | .BVUnsignedToSigned _ | .BVSignedToUnsigned _ =>
-    .prim
+  | .FractionLiteral _ _ | .BVLiteral _ _ _ | .BVUnsignedToSigned _ | .BVSignedToUnsigned _
+  | .StringLiteral _ | .StringConcat _ _ | .SubString _ _ _ => .prim
+  | .StringLength _ => .int
   | .Division a _ => kindOf S Γ a
   | .FiniteMap _ _ kt vt => .map (tyKind kt) (tyKind vt)
   | .MapApply m _ => match kindOf S Γ m with | .map _ v => v | _ => .int

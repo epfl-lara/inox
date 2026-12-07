@@ -122,6 +122,21 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     rw [vr_prim r1 rfl] at e1
     exact ⟨.prim rfl, _, .prim rfl, (max Bf Ne1), fun hu => by have := Ue1 hu; omega, fun f hf =>
         by simp only [feval, e1 f (by omega)]⟩
+  | sbvOf _ iha =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨hk, v', r1, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn v hv
+    cases hk with
+    | bv hb =>
+      rw [vr_prim r1 rfl] at e1
+      exact ⟨.sbv hb, _, ⟨_, rfl, rfl⟩, Ne1, Ue1, unsigned_of e1⟩
+  | ofSbv _ iha =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨hk, v', r1, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn v hv
+    cases hk with
+    | sbv hb =>
+      obtain ⟨x', h1, rfl⟩ := r1
+      cases h1
+      exact ⟨.bv hb, _, .prim rfl, Ne1, Ue1, fun f hf => toSigned_ok (e1 f hf)⟩
   | eqSigned _ _ iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [feval] at hv
@@ -599,6 +614,90 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       exact ⟨.prim (by simp [bv, IsPrim]), _, .prim (by simp [bv, IsPrim]), (max Bf Ne1),
         fun hu => by have := Ue1 hu; omega,
         fun f hf => by simp only [feval, feval_int, e1 f (by omega)]⟩
+    · cases hv
+    · cases hv
+  | strLit cs =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [feval] at hv
+    cases hv
+    exact ⟨.prim rfl, _, .prim rfl, Bf, fun hu => by omega, fun _ _ => by simp only [feval]⟩
+  | @strConcat _ a _ b _ _ _ iha ihb =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [feval] at hv
+    split at hv
+    · next x hx =>
+      split at hv
+      · next y hy =>
+        obtain ⟨-, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ (fstr_of hx)
+        obtain ⟨-, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ (fstr_of hy)
+        rw [vr_prim ra rfl] at e1
+        rw [vr_prim rb rfl] at e2
+        cases hv
+        exact ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
+          fun hu => by have := Ue1 hu; have := Ue2 hu; omega,
+          fun f hf => by simp only [feval, feval_string, e1 f (by omega), e2 f (by omega)]⟩
+      · cases hv
+      · cases hv
+    · cases hv
+    · cases hv
+  | @concatNil _ a _ b _ _ _ iha ihb =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [feval] at hv
+    split at hv
+    · next x hx =>
+      split at hv
+      · next y hy =>
+        obtain ⟨-, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ (fstr_of hx)
+        obtain ⟨-, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ (fstr_of hy)
+        rw [vr_prim ra rfl] at e1
+        rw [vr_prim rb rfl] at e2
+        cases hv
+        exact ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
+          fun hu => by have := Ue1 hu; have := Ue2 hu; omega,
+          fun f hf => by
+            simp only [feval, feval_string, e1 f (by omega), e2 f (by omega), append_nil]⟩
+      · cases hv
+      · cases hv
+    · cases hv
+    · cases hv
+  | @strLen _ a _ _ iha =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [feval] at hv
+    split at hv
+    · next x hx =>
+      obtain ⟨-, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ (fstr_of hx)
+      rw [vr_prim ra rfl] at e1
+      cases hv
+      exact ⟨.int _, _, .prim rfl, (max Bf Ne1), fun hu => by have := Ue1 hu; omega,
+        fun f hf => by simp only [feval, feval_string, e1 f (by omega)]⟩
+    · cases hv
+    · cases hv
+  | @substr _ a _ b _ c _ _ _ _ iha ihb ihc =>
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [feval] at hv
+    split at hv
+    · next x hx =>
+      split at hv
+      · next i hi =>
+        split at hv
+        · next j hj =>
+          obtain ⟨-, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ (fstr_of hx)
+          obtain ⟨-, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ (fint_of hi)
+          obtain ⟨-, vc', rc, Ne3, Ue3, e3⟩ := ihc Bf env env' hΓ hTy fuel hfn _ (fint_of hj)
+          rw [vr_prim ra rfl] at e1
+          rw [vr_prim rb rfl] at e2
+          rw [vr_prim rc rfl] at e3
+          have hp : IsPrim v = true := by split at hv <;> (cases hv; rfl)
+          exact ⟨.prim hp, _, .prim hp, (max Bf (max Ne1 (max Ne2 Ne3))),
+            fun hu => by have := Ue1 hu; have := Ue2 hu; have := Ue3 hu; omega,
+            fun f hf => by
+              simp only [feval, feval_string, feval_int, e1 f (by omega), e2 f (by omega),
+                e3 f (by omega)]
+              exact hv⟩
+        · cases hv
+        · cases hv
+      · cases hv
+      · cases hv
     · cases hv
     · cases hv
   | @int2bvSigned _ a _ w _ iha =>

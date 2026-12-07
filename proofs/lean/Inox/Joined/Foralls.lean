@@ -984,13 +984,25 @@ def linkProgram (R : InputRead) (r : TermSteps) (L : Link) : Program :=
   programWithR (dataOf r) (L.refinements R) r.equations
     (freeDefs (freeSigs r) (freeBodies R r L)) R.funEq
 
+/-- The body `b` is lowered to the body `b'` of the kind of the result `k`: a signed bit-vector
+to the unsigned bits of its signed view. -/
+def funBodyCheck (S : LSig) (Γ : Id → Option (Expr × LK)) (b b' : Expr) : LK → Bool
+  | .sbv w => lowersCheck S 1000 Γ b (.BVUnsignedToSigned b') (.bv true w)
+  | k => lowersCheck S 1000 Γ b b' k
+
+theorem funBodyCheck_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {b b' : Expr} {k : LK}
+    (h : funBodyCheck S Γ b b' k = true) : Lowers S Γ b b' k := by
+  cases k
+  case sbv w => exact .sbvOf ((lowers_sound _ 1000).1 _ _ _ _ h)
+  all_goals exact (lowers_sound _ 1000).1 _ _ _ _ h
+
 /-- The function `f` of the input is lowered to the function `g` of `P`. -/
 def funCheck (S : LSig) (fs P : List FunDef) (f g : Id) (ks : List LK) (k : LK) : Bool :=
   match lookup_fun fs f, lookup_fun P g with
   | .Ok (.FunDef f0 tp ps b), .Ok (.FunDef g0 tp' ps' b') =>
     f0 == f && g0 == g && tp'.isEmpty && decide ps'.Nodup &&
       ps.length == ks.length && ps'.length == ks.length &&
-      lowersCheck (S.scope f tp) 1000 (paramsCtx ps ps' ks) b b' k
+      funBodyCheck (S.scope f tp) (paramsCtx ps ps' ks) b b' k
   | _, _ => false
 
 /-- The fields `fs'` are those of `F` of the fields `fs`, position by position. -/

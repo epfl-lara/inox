@@ -36,13 +36,14 @@ def primTy : Sexp → Option Ty
 /-- The types that are read: bit-vectors are signed, as Inox reads them by default, or
 unsigned. -/
 def isPrimTy : Ty → Bool
-  | .IntegerType | .BooleanType | .RealType | .BVType _ _ => true
+  | .IntegerType | .BooleanType | .RealType | .BVType _ _ | .StringType => true
   | _ => false
 
 /-- The type of a variable of the query is that of the variable of the input, where Logos
 reads a signed bit-vector as an unsigned one. -/
 def primEq : Ty → Ty → Bool
-  | .IntegerType, .IntegerType | .BooleanType, .BooleanType | .RealType, .RealType => true
+  | .IntegerType, .IntegerType | .BooleanType, .BooleanType | .RealType, .RealType
+  | .StringType, .StringType => true
   | .BVType _ w, .BVType s' w' => !s' && w == w'
   | _, _ => false
 
@@ -3072,6 +3073,32 @@ def pureOver (x : Id) : Expr → Bool
   | .GreaterEquals a b => pureOver x a && pureOver x b
   | _ => false
 
+/-- The predicate of a refinement of a variable mentions no variable other than `x`: as `pureOver`,
+with equalities, connectives, assumptions, conditionals, calls and applications. -/
+def ownOnly (x : Id) : Nat → Expr → Bool
+  | 0, _ => false
+  | n + 1, e => match e with
+    | .IntegerLiteral _ | .BooleanLiteral _ => true
+    | .Variable z => z == x
+    | .Not a => ownOnly x n a
+    | .Plus a b | .Minus a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
+    | .GreaterEquals a b | .Equals a b | .Implies a b | .Assume a b => ownOnly x n a && ownOnly x n b
+    | .IfExpr a b c => ownOnly x n a && ownOnly x n b && ownOnly x n c
+    | .And es | .Or es | .FunctionInvocation _ _ es | .UninterpretedCall _ _ es =>
+      es.all (ownOnly x n)
+    | .Application f es => ownOnly x n f && es.all (ownOnly x n)
+    | _ => false
+
+/-- The sort of a nested refinement `(! (! B :var y :restrict p) :var x :restrict q)`, without its
+refinements, and the variables and predicates of these, innermost first. -/
+def peelRefs : Nat → Sexp → Sexp × List (String × Sexp)
+  | 0, s => (s, [])
+  | n + 1, s => match s with
+    | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] =>
+      let (b, rs) := peelRefs n base
+      (b, rs ++ [(y, p)])
+    | s => (s, [])
+
 /-- The refinements of the type mention no variable other than their own: a sort of function
 values whose refinements mention the variable of a parameter is a dependent type, which this
 type doesn't say. -/
@@ -3089,10 +3116,11 @@ def closedRefs : Nat → Ty → Bool
 
 /-- The dependent type of function values that a sort `(-> P ... U)` reads as, where the
 refinement of its result mentions the variables of its parameters: a parameter
-`(! Int :var x :restrict q)` is the parameter `x`, an integer refined by `q`, which mentions `x`
-and the integer variables `outs` of the input only, and a parameter `Int` is one of a name that
-no predicate mentions. The names are distinct, and none is one of `outs`; the refinement of the
-result mentions them, its own variable and `outs` only. -/
+`(! Int :var x :restrict q)` is the parameter `x`, an integer refined by `q`, which mentions `x`,
+the parameters before it and the integer variables `outs` of the input only, `(! Int :var x)`
+the parameter `x`, an integer, and a parameter `Int` is one of a name that no predicate mentions.
+The names are distinct, and none is one of `outs`; the refinement of the result mentions them,
+its own variable and `outs` only. -/
 def readPiSort (c : Ctx) (outs : List Id) : Sexp → Option Ty
   | .expr (.atom "->" :: xs) => do
     let (ps, u) ← match xs.reverse with
@@ -3100,9 +3128,16 @@ def readPiSort (c : Ctx) (outs : List Id) : Sexp → Option Ty
       | [] => none
     let params ← ps.zipIdx.mapM fun
       | (.atom "Int", i) => some (Param.Param s!"$arg{i}" .IntegerType)
-      | (.expr [.atom "!", .atom "Int", .atom ":var", .atom x, .atom ":restrict", q], _) => do
-        let q' ← Inox.Input.readPure 100 q
-        if pureIn (x :: outs) q' then some (Param.Param x (.RefinementType x .IntegerType q'))
+      | (.expr [.atom "!", .atom "Int", .atom ":var", .atom x], _) =>
+        if outs.contains x then none else some (Param.Param x .IntegerType)
+      | (.expr [.atom "!", .atom "Int", .atom ":var", .atom x, .atom ":restrict", q], i) => do
+        let q' ← Inox.Input.readPure c 100 q
+        -- the parameters before it
+        let before := (ps.take i).filterMap fun
+          | .expr (.atom "!" :: _ :: .atom ":var" :: .atom z :: _) => some z
+          | _ => none
+        if pureIn (x :: before ++ outs) q' then
+          some (Param.Param x (.RefinementType x .IntegerType q'))
         else none
       | _ => none
     let U ← Inox.Input.readSortTy c [] 100 u
@@ -3179,7 +3214,12 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
     | none, _ => none
   -- the kind of a sort: that of its type, or of the values of a datatype
   let kindOf (B : List Id) (s : Sexp) : Option LK := match primTy s, s with
+    -- a signed bit-vector is a parameter or a result of the kind of its unsigned bits
+    | some (.BVType true w), _ => some (.sbv w)
     | some T, _ => some (kindOfTy T)
+    | none, .atom "Char" => some .char
+    | none, .atom "UnitTuple" => some .unit
+    | none, .atom "String" => some .prim
     | none, .atom a =>
       if B.contains a || t.kind a == "usort" then some .any
       else if t.kind a == "sort" then some (.data (t.id a)) else none
@@ -3244,10 +3284,17 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
     | _ => throw why
   -- the types of the variables of function values, whose results may be refined
   let varFunTys : List (Id × Ty) := declared.filterMap fun (x, s) =>
+    -- of a refinement of a sort of function values, that sort, whose refinements `refinedVars`
+    -- reads as constraints
+    let s := (peelRefs 100 s).1
     match primTy s, Inox.Input.readSortTy c [] 100 s with
     | none, some (.FunctionType Ts U) =>
       if closedRefs 100 (.FunctionType Ts U) then some (x, .FunctionType Ts U)
       else (readPiSort c (declared.filterMap fun (o, s') => match primTy s' with
+        | some .IntegerType => some o
+        | _ => none) s).map fun T => (x, T)
+    | none, some (.PiType _ _) =>
+      (readPiSort c (declared.filterMap fun (o, s') => match primTy s' with
         | some .IntegerType => some o
         | _ => none) s).map fun T => (x, T)
     | _, _ => none
@@ -3256,9 +3303,26 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
   -- `(let y x p)`: the values of the refined sort are those of the sort where the constraint holds
   let refinedVars : List (String × Ty × Expr) := declared.filterMap fun (x, s) => match s with
     | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] =>
-      match primTy base, (readExpr c 1000 p).toOption with
-      | some T, some e => if pureOver y e then some (x, T, .Let y (.Variable x) e) else none
-      | _, _ => none
+      let simple := match primTy base, (readExpr c 1000 p).toOption with
+        | some T, some e => if pureOver y e then some (x, T, .Let y (.Variable x) e) else none
+        | _, _ => none
+      simple <|>
+        -- a refinement of a refinement, of a datatype or of function values, or whose predicate
+        -- has equalities, connectives, assumptions, calls or applications, as the conjunction of
+        -- the constraints of its refinements
+        let (b, rs) := peelRefs 100 s
+        let T? := match primTy b with
+          | some T => some T
+          | none => match Inox.Input.readSortTy c [] 100 b with
+            | some (.ADTType a []) => some (.ADTType a [])
+            | some (.FunctionType Ts U) => some (plainTy (.FunctionType Ts U))
+            | some (.PiType ps U) => some (plainTy (.PiType ps U))
+            | _ => none
+        match T?, rs.mapM fun (y, p) => do
+            let e ← (readExpr c 1000 p).toOption
+            if ownOnly y 100 e then some (Expr.Let y (.Variable x) e) else none with
+        | some T, some es => some (x, T, .And es)
+        | _, _ => none
     -- a set of such elements, as a set of the base sort whose members satisfy the predicate,
     -- `(forall ((y B)) (=> (member y x) p))`
     | .expr [.atom "Set", .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p]] =>
@@ -3276,6 +3340,7 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
       -- the empty tuple
       | none, .atom "Char" => pure (x, .CharType)
       | none, .atom "UnitTuple" => pure (x, .UnitType)
+      | none, .atom "String" => pure (x, .StringType)
       | none, _ => match refinedVars.lookup x with
       | some (T, _) => pure (x, T)
       | none =>
@@ -3288,6 +3353,12 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
         -- that takes functions: the links don't relate it to the query, whose lowering is then
         -- trusted
         | some (.FunctionType Ts U) => pure (x, plainTy (.FunctionType Ts U))
+        -- and a dependent function, whose refinements `readPiSort` reads where it can
+        | some (.PiType ps U) => pure (x, plainTy (.PiType ps U))
+        -- a dependent tuple is a tuple of the base types of its components, without their
+        -- refinements: the input is then that of more values
+        | some (.SigmaType ps U) =>
+          pure (x, .TupleType ((param_types ps ++ [U]).map fun T => plainTy (baseTy T)))
         | _ => match uninterpTy t s with
           | some T => pure (x, T)
           | none => throw s!"the variable {x} is of a sort that isn't read"

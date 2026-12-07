@@ -403,6 +403,18 @@ inductive Encodes (N : Names) (S : Sig) (Te : Ty) :
   | toSigned {Γ : Id → Option Kind} {u : Bool} {a a' : Expr}
       (ha : Encodes N S Te Γ a a' .prim u) :
       Encodes N S Te Γ (.BVUnsignedToSigned a) (.BVUnsignedToSigned a') .prim u
+  | strLit {Γ : Id → Option Kind} {u : Bool} (cs : List Int) :
+      Encodes N S Te Γ (.StringLiteral cs) (.StringLiteral cs) .prim u
+  | strConcat {Γ : Id → Option Kind} {u : Bool} {a a' b b' : Expr}
+      (ha : Encodes N S Te Γ a a' .prim u) (hb : Encodes N S Te Γ b b' .prim u) :
+      Encodes N S Te Γ (.StringConcat a b) (.StringConcat a' b') .prim u
+  | strLen {Γ : Id → Option Kind} {u : Bool} {a a' : Expr}
+      (ha : Encodes N S Te Γ a a' .prim u) :
+      Encodes N S Te Γ (.StringLength a) (.StringLength a') .int u
+  | substr {Γ : Id → Option Kind} {u : Bool} {a a' b b' c c' : Expr}
+      (ha : Encodes N S Te Γ a a' .prim u) (hb : Encodes N S Te Γ b b' .int u)
+      (hc : Encodes N S Te Γ c c' .int u) :
+      Encodes N S Te Γ (.SubString a b c) (.SubString a' b' c') .prim u
   | toUnsigned {Γ : Id → Option Kind} {u : Bool} {a a' : Expr}
       (ha : Encodes N S Te Γ a a' .prim u) :
       Encodes N S Te Γ (.BVSignedToUnsigned a) (.BVSignedToUnsigned a') .prim u
@@ -1250,6 +1262,28 @@ theorem real_prim {n d : Int} {v : Value} (h : real n d = .Ok v) : IsPrim v = tr
   split at h
   · cases h
   · cases h; rfl
+
+theorem estr_of {O : Oracle} {P : Program} {fuel : Int} {env : Env} {a : Expr} {cs : List Int}
+    (h : eval_string O P fuel env a = .Ok cs) : eval O P fuel env a = .Ok (.StringV cs) := by
+  rw [eval_string] at h
+  split at h
+  · next v hv =>
+    split at h
+    · cases h; exact hv
+    · cases h
+  · cases h
+  · cases h
+
+theorem eint_of {O : Oracle} {P : Program} {fuel : Int} {env : Env} {a : Expr} {i : Int}
+    (h : eval_int O P fuel env a = .Ok i) : eval O P fuel env a = .Ok (.IntV i) := by
+  rw [eval_int] at h
+  split at h
+  · next v hv =>
+    split at h
+    · cases h; exact hv
+    · cases h
+  · cases h
+  · cases h
 
 theorem arith_div_prim {a b v : Value} (h : arith_div a b = .Ok v) : IsPrim v = true := by
   unfold arith_div at h
@@ -2973,6 +3007,67 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         cases hR2
         exact ⟨_, max n1 n2, fun hu => by bnd hu, .prim _ (arith_div_prim hv), fun f hf => by
           simp only [eval, e1 f (by omega), e2 f (by omega), hv]⟩
+      · cases hv
+      · cases hv
+    · cases hv
+    · cases hv
+  | strLit cs =>
+    intro env env' hT hΓ fuel hfn v hv
+    simp only [eval] at hv
+    cases hv
+    exact ⟨_, 0, fun hu => by bnd hu, .prim _ rfl, fun _ _ => by simp only [eval]⟩
+  | strConcat _ _ iha ihb =>
+    intro env env' hT hΓ fuel hfn v hv
+    simp only [eval] at hv
+    split at hv
+    · next x hx =>
+      split at hv
+      · next y hy =>
+        obtain ⟨_, n1, bd1, hR1, e1⟩ := iha env env' hT hΓ fuel hfn _ (estr_of hx)
+        obtain ⟨_, n2, bd2, hR2, e2⟩ := ihb env env' hT hΓ fuel hfn _ (estr_of hy)
+        cases hR1
+        cases hR2
+        cases hv
+        exact ⟨_, max n1 n2, fun hu => by bnd hu, .prim _ rfl, fun f hf => by
+          simp only [eval, eval_string, e1 f (by omega), e2 f (by omega)]⟩
+      · cases hv
+      · cases hv
+    · cases hv
+    · cases hv
+  | strLen _ iha =>
+    intro env env' hT hΓ fuel hfn v hv
+    simp only [eval] at hv
+    split at hv
+    · next x hx =>
+      obtain ⟨_, n1, bd1, hR1, e1⟩ := iha env env' hT hΓ fuel hfn _ (estr_of hx)
+      cases hR1
+      cases hv
+      exact ⟨_, n1, fun hu => by bnd hu, .int _, fun f hf => by
+        simp only [eval, eval_string, e1 f hf]⟩
+    · cases hv
+    · cases hv
+  | substr _ _ _ iha ihb ihc =>
+    intro env env' hT hΓ fuel hfn v hv
+    simp only [eval] at hv
+    split at hv
+    · next x hx =>
+      split at hv
+      · next i hi =>
+        split at hv
+        · next j hj =>
+          obtain ⟨_, n1, bd1, hR1, e1⟩ := iha env env' hT hΓ fuel hfn _ (estr_of hx)
+          obtain ⟨_, n2, bd2, hR2, e2⟩ := ihb env env' hT hΓ fuel hfn _ (eint_of hi)
+          obtain ⟨_, n3, bd3, hR3, e3⟩ := ihc env env' hT hΓ fuel hfn _ (eint_of hj)
+          cases hR1
+          cases hR2
+          cases hR3
+          have hp : IsPrim v = true := by split at hv <;> (cases hv; rfl)
+          exact ⟨_, max n1 (max n2 n3), fun hu => by bnd hu, .prim _ hp, fun f hf => by
+            simp only [eval, eval_string, eval_int, e1 f (by omega), e2 f (by omega),
+              e3 f (by omega)]
+            exact hv⟩
+        · cases hv
+        · cases hv
       · cases hv
       · cases hv
     · cases hv

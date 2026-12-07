@@ -23,6 +23,7 @@ theorem hasV_of_typed {cs : List Constructor} {ss : List ADTSort} {T : Ty}
   cases h <;> simp [isPrimTy] at hT <;> simp only [HasV]
   next h => exact h
   next h => exact ⟨trivial, trivial, h⟩
+  next h => exact h
 
 /-- The value of a variable of the query is of its type. -/
 theorem hasV_query {cs : List Constructor} {ss : List ADTSort} {D : List Data} {T' T : Ty}
@@ -94,6 +95,7 @@ theorem has_of_hasV {D : List Data} {K : Id → Option (Id × List Ty × List LK
   · exact .prim rfl
   · exact .prim rfl
   · exact .prim rfl
+  · exact .prim rfl
 
 theorem prim_of_kind {K : Id → Option (Id × List Ty × List LK)} {T : Ty} (hT : isPrimTy T = true)
     {v : Value} (h : Has K Cd (kindOfTy T) v) : IsPrim v = true := by
@@ -111,6 +113,7 @@ theorem has_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : List C
   | _, _, .bv _, _ => .prim rfl
   | _, _, .char _, _ => .prim rfl
   | _, _, .unit, _ => .prim rfl
+  | _, _, .str _, _ => .prim rfl
   | _, _, .tparam _ _, _ => .prim rfl
   | _, _, .fn, hf => by simp [isFnTy] at hf
   | _, _, .set _, _ => .any _

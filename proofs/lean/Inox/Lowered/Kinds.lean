@@ -300,6 +300,9 @@ inductive LK where
   | char
   /-- the value of the unit type, lowered to the empty tuple -/
   | unit
+  /-- signed bit-vectors of the width `w`, lowered to their unsigned bits: the parameters and
+  the results of functions -/
+  | sbv (w : Int)
 
 mutual
 /-- The equality of kinds. -/
@@ -310,6 +313,7 @@ def LK.eqB : LK → LK → Bool
   | .set e, .set e' | .mset e, .mset e' => decide (e = e')
   | .map k w, .map k' w' => decide (k = k') && decide (w = w')
   | .bv s w, .bv s' w' => s == s' && w == w'
+  | .sbv w, .sbv w' => w == w'
   | _, _ => false
 /-- The equality of lists of kinds. -/
 def LK.eqBs : List LK → List LK → Bool
@@ -322,7 +326,7 @@ mutual
 theorem LK.eqB_eq : ∀ (a b : LK), LK.eqB a b = true → a = b
   | .int, b, h | .prim, b, h | .any, b, h | .bool, b, h | .data _, b, h | .code _, b, h
   | .wrap _, b, h | .set _, b, h | .map _ _, b, h | .mset _, b, h | .bv _ _, b, h
-  | .char, b, h | .unit, b, h => by
+  | .char, b, h | .unit, b, h | .sbv _, b, h => by
     cases b <;> simp_all [LK.eqB]
   | .tuple ks, b, h => by
     cases b with
@@ -374,10 +378,11 @@ inductive Has (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value 
       Has T Cd (.bv s w) (.BVV s w x)
   | char {c : Int} (h : 0 ≤ c ∧ c < 65536) : Has T Cd .char (.CharV c)
   | unit : Has T Cd .unit .UnitV
+  | sbv {w x : Int} (h : 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat) : Has T Cd (.sbv w) (.BVV true w x)
 
 /-- The kinds that `VK` takes as `VR`: other than tuples and uninterpreted sorts. -/
 def LK.plain : LK → Bool
-  | .tuple _ | .wrap _ | .set _ | .map _ _ | .mset _ | .char | .unit => false
+  | .tuple _ | .wrap _ | .set _ | .map _ _ | .mset _ | .char | .unit | .sbv _ => false
   | _ => true
 
 /-- The kind `k` is in the kind `k'`: a tuple of components of kinds that `VK` takes as `VR` is
@@ -397,6 +402,7 @@ def Sub : LK → LK → Bool
   | .bv s w, .bv s' w' => s == s' && w == w'
   | .bv _ _, .prim | .bv _ _, .any => true
   | .char, .char | .unit, .unit => true
+  | .sbv w, .sbv w' => w == w'
   | .tuple ks, .any => ks.all LK.plain
   | .tuple ks, .tuple ks' => LK.eqBs ks ks'
   | _, _ => false
@@ -659,7 +665,7 @@ theorem vr_has {K : Id → Option Id} {T : Id → Option (Id × List Ty × List 
   | _, .code _, hk => by simp at hk
   | _, .wrap _, hk => by simp at hk
   | _, .bool _, hk | _, .set _, hk | _, .map _ _ _, hk | _, .mset _, hk | _, .bv _, hk
-  | _, .char _, hk | _, .unit, hk => by simp at hk
+  | _, .char _, hk | _, .unit, hk | _, .sbv _, hk => by simp at hk
 
 mutual
 /-- The value `v` of the input is the value `v'` of the lowered program, of the kind `k`: as `VR`
@@ -684,6 +690,7 @@ def VK (K : Id → Option Id) (C : Codes) : LK → Value → Value → Prop
   | .bv _ _, v, v' => VR K C v v'
   | .char, v, v' => ∃ c, v = .CharV c ∧ v' = .BVV false 16 c
   | .unit, v, v' => v = .UnitV ∧ v' = .TupleV []
+  | .sbv w, v, v' => ∃ x, v = .BVV true w x ∧ v' = .BVV false w x
 /-- `VK` of each value, of the kind at its position. -/
 def VKs (K : Id → Option Id) (C : Codes) : List LK → List Value → List Value → Prop
   | [], [], [] => True
@@ -868,7 +875,7 @@ theorem list_eq_of_all {α : Type} {r : α → α → Bool} (hr : ∀ a b, r a b
     rw [hr a b h.1, list_eq_of_all hr (by simpa using hl) h.2]
 
 /-- Whether two predicates of refinements are the same, `n` deep, where they are of
-comparisons, arithmetic and connectives of variables and literals. -/
+comparisons, arithmetic, connectives and assumptions of variables and literals. -/
 def predEq : Nat → Expr → Expr → Bool
   | 0, _, _ => false
   | n + 1, e, e' =>
@@ -881,7 +888,7 @@ def predEq : Nat → Expr → Expr → Bool
     | .Plus a b, .Plus a' b' | .Minus a b, .Minus a' b' | .Times a b, .Times a' b'
     | .LessThan a b, .LessThan a' b' | .GreaterThan a b, .GreaterThan a' b'
     | .LessEquals a b, .LessEquals a' b' | .GreaterEquals a b, .GreaterEquals a' b'
-    | .Equals a b, .Equals a' b' | .Implies a b, .Implies a' b' =>
+    | .Equals a b, .Equals a' b' | .Implies a b, .Implies a' b' | .Assume a b, .Assume a' b' =>
       predEq n a a' && predEq n b b'
     | .Not a, .Not a' | .UMinus a, .UMinus a' => predEq n a a'
     | .And es, .And es' | .Or es, .Or es' => all es es'
@@ -1164,6 +1171,11 @@ def kids : Expr → Option (Nat × List Expr)
   | .BVLShiftRight a b => some (25, [a, b])
   | .BVWideningCast a _ => some (26, [a])
   | .BVNarrowingCast a _ => some (27, [a])
+  | .StringConcat a b => some (28, [a, b])
+  | .StringLength a => some (29, [a])
+  | .SubString a b c => some (30, [a, b, c])
+  | .BVToInt a => some (31, [a])
+  | .IntToBV _ _ a => some (32, [a])
   | _ => none
 
 /-- What the lowering inlines for the variable `x` of `e`: the expression at its first position

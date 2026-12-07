@@ -58,6 +58,7 @@ def tyOf (tl : List native_String) : SmtType → Ty
   | .Real => .RealType
   | .Set T => .SetType (tyOf tl T)
   | .Map A B => .MapType (tyOf tl A) (tyOf tl B)
+  | .Seq .Char => .StringType
   | _ => .UnitType
 
 /-- The types of the fields of the first constructor of the datatype `s` of a declaration. -/
@@ -170,6 +171,12 @@ def backG (tl : List native_String) (al : BackHints) (gl : List native_String) :
   | .ubv_to_int a => .BVToInt (backG tl al gl a)
   | .sbv_to_int a => .BVToInt (.BVUnsignedToSigned (backG tl al gl a))
   | .int_to_bv (.Numeral w) a => .IntToBV w false (backG tl al gl a)
+  | .String s => .StringLiteral (s.map Int.ofNat)
+  | .str_concat a b => .StringConcat (backG tl al gl a) (backG tl al gl b)
+  | .str_len a => .StringLength (backG tl al gl a)
+  | .str_substr a b (.neg c b') =>
+    if b' = b then .SubString (backG tl al gl a) (backG tl al gl b) (backG tl al gl c)
+    else .BooleanLiteral false
   | .bvult a b => .LessThan (backG tl al gl a) (backG tl al gl b)
   | .bvugt a b => .GreaterThan (backG tl al gl a) (backG tl al gl b)
   | .bvule a b => .LessEquals (backG tl al gl a) (backG tl al gl b)
@@ -265,8 +272,9 @@ def consts : SmtTerm → List (native_String × SmtType)
   | .ite c a b => consts c ++ consts a ++ consts b
   | .not a | .uneg a | .bvneg a | .bvnot a | .extract _ _ a | .zero_extend _ a
   | .sign_extend _ a | .set_singleton a | .exists _ _ a | .ubv_to_int a | .sbv_to_int a
-  | .int_to_bv _ a => consts a
-  | .xor a b => consts a ++ consts b
+  | .int_to_bv _ a | .str_len a => consts a
+  | .xor a b | .str_concat a b => consts a ++ consts b
+  | .str_substr a b c => consts a ++ consts b ++ consts c
   | .imp a b | .eq a b | .plus a b | .neg a b | .mult a b | .div a b | .mod a b | .lt a b
   | .gt a b | .leq a b | .geq a b | .and a b | .or a b | .bvadd a b | .bvsub a b | .bvmul a b
   | .bvudiv a b | .bvurem a b | .bvult a b | .bvugt a b | .bvule a b | .bvuge a b
@@ -284,8 +292,9 @@ def heads : SmtTerm → List (native_String × SmtType)
   | .ite c a b => heads c ++ heads a ++ heads b
   | .not a | .uneg a | .bvneg a | .bvnot a | .extract _ _ a | .zero_extend _ a
   | .sign_extend _ a | .set_singleton a | .exists _ _ a | .ubv_to_int a | .sbv_to_int a
-  | .int_to_bv _ a => heads a
-  | .xor a b => heads a ++ heads b
+  | .int_to_bv _ a | .str_len a => heads a
+  | .xor a b | .str_concat a b => heads a ++ heads b
+  | .str_substr a b c => heads a ++ heads b ++ heads c
   | .imp a b | .eq a b | .plus a b | .neg a b | .mult a b | .div a b | .mod a b | .lt a b
   | .gt a b | .leq a b | .geq a b | .and a b | .or a b | .bvadd a b | .bvsub a b | .bvmul a b
   | .bvudiv a b | .bvurem a b | .bvult a b | .bvugt a b | .bvule a b | .bvuge a b
@@ -307,6 +316,7 @@ inductive K where
   | bool
   | real
   | bv (s : Bool) (w : Int)
+  | str
   | data (s : Id)
   | set (k : K)
   | map (a b : K)
@@ -327,6 +337,7 @@ def K.ty : K → Ty
   | .bool => .BooleanType
   | .real => .RealType
   | .bv s w => .BVType s w
+  | .str => .StringType
   | .data s => .ADTType s []
   | .set k => .SetType k.ty
   | .map a b => .MapType a.ty b.ty
@@ -353,14 +364,15 @@ theorem K.tys_nth : ∀ (ks : K) (j : Nat) (k : K), K.nth ks j = some k →
   | .cons k' ks, j + 1, k, h => by
     simp only [K.nth] at h
     simpa [K.tys] using K.tys_nth ks j k h
-  | .int, _, _, h | .bool, _, _, h | .real, _, _, h | .bv _ _, _, _, h | .data _, _, _, h
+  | .int, _, _, h | .bool, _, _, h | .real, _, _, h | .bv _ _, _, _, h | .str, _, _, h
+  | .data _, _, _, h
   | .set _, _, _, h | .map _ _, _, _, h | .nil, _, _, h | .tuple _, _, _, h
   | .fn _ _, _, _, h => by
     simp [K.nth] at h
 
 /-- Whether the kind is of a type without a type of functions. -/
 def K.isFo : K → Bool
-  | .int | .bool | .real | .bv _ _ | .data _ | .nil => true
+  | .int | .bool | .real | .bv _ _ | .str | .data _ | .nil => true
   | .set k => k.isFo
   | .map a b => a.isFo && b.isFo
   | .tuple ks => ks.isFo
@@ -369,7 +381,7 @@ def K.isFo : K → Bool
 
 mutual
 theorem K.fo : ∀ k : K, k.isFo = true → Fo k.ty
-  | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .data _, _ => trivial
+  | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .data _, _ => trivial
   | .set k, h => k.fo h
   | .map a b, h => by
     simp only [K.isFo, Bool.and_eq_true] at h
@@ -382,7 +394,8 @@ theorem K.fos : ∀ ks : K, ks.isFo = true → Fos (K.tys ks)
   | .cons k ks, h => by
     simp only [K.isFo, Bool.and_eq_true] at h
     exact ⟨k.fo h.1, K.fos ks h.2⟩
-  | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .data _, _ | .set _, _ | .map _ _, _ | .nil, _
+  | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .data _, _ | .set _, _ | .map _ _, _
+  | .nil, _
   | .tuple _, _ | .fn _ _, _ => trivial
 end
 
@@ -399,6 +412,7 @@ def kind (D : List Data) : Ty → Option K
   | .BooleanType => some .bool
   | .RealType => some .real
   | .BVType s w => if 0 < w then some (.bv s w) else none
+  | .StringType => some .str
   | .ADTType s [] => if (findData D s).isSome then some (.data s) else none
   | .SetType A =>
     match kind D A with
@@ -432,6 +446,7 @@ theorem kind_spec' {D : List Data} : ∀ (T : Ty) (k : K), kind D T = some k →
   | .IntegerType, k, h => by simp only [kind, Option.some.injEq] at h; subst h; rfl
   | .BooleanType, k, h => by simp only [kind, Option.some.injEq] at h; subst h; rfl
   | .RealType, k, h => by simp only [kind, Option.some.injEq] at h; subst h; rfl
+  | .StringType, k, h => by simp only [kind, Option.some.injEq] at h; subst h; rfl
   | .BVType s w, k, h => by
     simp only [kind] at h
     split at h
@@ -476,7 +491,7 @@ theorem kind_spec' {D : List Data} : ∀ (T : Ty) (k : K), kind D T = some k →
         simp only [K.ty, ← kinds_spec Ts ks hks]
       · cases h
     · cases h
-  | .ADTType _ (_ :: _), _, h | .UnitType, _, h | .CharType, _, h | .StringType, _, h
+  | .ADTType _ (_ :: _), _, h | .UnitType, _, h | .CharType, _, h
   | .FPType _ _, _, h | .RoundingModeType, _, h | .TypeParameter _, _, h
   | .BagType _, _, h
   | .RefinementType _ _ _, _, h | .PropType, _, h | .PiType _ _, _, h
@@ -563,7 +578,8 @@ theorem fragTy_of_kind' {D : List Data} (hF : FoData D) :
         exact ⟨fragTys_of_kinds hF Ts (by rw [hks]; rfl), hf⟩
       · cases h
     · cases h
-  | .ADTType _ (_ :: _), h | .UnitType, h | .CharType, h | .StringType, h
+  | .StringType, _ => trivial
+  | .ADTType _ (_ :: _), h | .UnitType, h | .CharType, h
   | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h
   | .BagType _, h
   | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h
@@ -702,6 +718,14 @@ def infer (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Optio
     match infer D S Γ a with
     | some (.bv _ _) => some .int
     | _ => none
+  | .StringLiteral cs => if cs.all (fun c => 0 ≤ c && c < 196608) then some .str else none
+  | .StringConcat a b =>
+    if infer D S Γ a = some .str ∧ infer D S Γ b = some .str then some .str else none
+  | .StringLength a => if infer D S Γ a = some .str then some .int else none
+  | .SubString a b c =>
+    if infer D S Γ a = some .str ∧ infer D S Γ b = some .int ∧ infer D S Γ c = some .int then
+      some .str
+    else none
   | .IntToBV w s a =>
     match infer D S Γ a with
     | some .int => if 0 < w then some (.bv s w) else none
@@ -907,6 +931,57 @@ private theorem infer_sound_or (S : List Sig) (Γ : List (Id × Ty)) (k : K)
   · rename_i hall
     simp only [Option.some.injEq] at h; subst h
     exact .or (ih.sAll Γ es (by simp) hall)
+  · cases h
+
+/-- `infer_sound` for `Expr.StringLiteral`. -/
+private theorem infer_sound_stringLiteral (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (h : infer D S Γ (Expr.StringLiteral cs) = some k) :
+    HasTy D S Γ (Expr.StringLiteral cs) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i hc
+    simp only [Option.some.injEq] at h; subst h
+    refine .strLit fun c hm => ?_
+    have := List.all_eq_true.mp hc c hm
+    simpa using this
+  · cases h
+
+/-- `infer_sound` for `Expr.StringConcat`. -/
+private theorem infer_sound_stringConcat (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.StringConcat a b)))
+    (h : infer D S Γ (Expr.StringConcat a b) = some k) :
+    HasTy D S Γ (Expr.StringConcat a b) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i hab
+    simp only [Option.some.injEq] at h; subst h
+    exact .strConcat (ih.sInfer Γ a (by simp; omega) .str hab.1)
+      (ih.sInfer Γ b (by simp) .str hab.2)
+  · cases h
+
+/-- `infer_sound` for `Expr.StringLength`. -/
+private theorem infer_sound_stringLength (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.StringLength a)))
+    (h : infer D S Γ (Expr.StringLength a) = some k) :
+    HasTy D S Γ (Expr.StringLength a) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i ha
+    simp only [Option.some.injEq] at h; subst h
+    exact .strLen (ih.sInfer Γ a (by simp) .str ha)
+  · cases h
+
+/-- `infer_sound` for `Expr.SubString`. -/
+private theorem infer_sound_subString (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.SubString a b c)))
+    (h : infer D S Γ (Expr.SubString a b c) = some k) :
+    HasTy D S Γ (Expr.SubString a b c) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i habc
+    simp only [Option.some.injEq] at h; subst h
+    exact .substr (ih.sInfer Γ a (by simp <;> omega) .str habc.1)
+      (ih.sInfer Γ b (by simp <;> omega) .int habc.2.1) (ih.sInfer Γ c (by simp <;> omega) .int habc.2.2)
   · cases h
 
 /-- `infer_sound` for `Expr.Not`. -/
@@ -1733,6 +1808,10 @@ private theorem infer_sound_step (_hD : DataOk D) (hF : FoData D) (S : List Sig)
   | .And _, hlt, k, h => infer_sound_and S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
   | .Or _, hlt, k, h => infer_sound_or S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
   | .Not _, hlt, k, h => infer_sound_not S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .StringLiteral _, _, k, h => infer_sound_stringLiteral S Γ k h
+  | .StringConcat _ _, hlt, k, h => infer_sound_stringConcat S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .StringLength _, hlt, k, h => infer_sound_stringLength S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .SubString _ _ _, hlt, k, h => infer_sound_subString S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
   | .Implies _ _, hlt, k, h => infer_sound_implies S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
   | .Equals _ _, hlt, k, h => infer_sound_equals hF S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
   | .Plus _ _, hlt, k, h => infer_sound_plus S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
@@ -1806,10 +1885,9 @@ private theorem infer_sound_step (_hD : DataOk D) (hF : FoData D) (S : List Sig)
   | .ADTSelector _ _, hlt, k, h => infer_sound_adtSelector S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
   | .Let _ _ _, _, k, h | .Lambda _ _, _, k, h | .Forall _ _, _, k, h
   | .UninterpretedCall _ _ _, _, k, h | .Error, _, k, h | .CharLiteral _, _, k, h
-  | .FPLiteral _ _ _, _, k, h | .StringLiteral _, _, k, h | .UnitLiteral, _, k, h
+  | .FPLiteral _ _ _, _, k, h | .UnitLiteral, _, k, h
   | .RoundNearestTiesToEven, _, k, h | .RoundNearestTiesToAway, _, k, h
   | .RoundTowardPositive, _, k, h | .RoundTowardNegative, _, k, h | .RoundTowardZero, _, k, h
-  | .StringConcat _ _, _, k, h | .SubString _ _ _, _, k, h | .StringLength _, _, k, h
   | .FPEquals _ _, _, k, h | .FPAdd _ _ _, _, k, h | .FPSub _ _ _, _, k, h | .FPUMinus _, _, k, h
   | .FPFMA _ _ _ _, _, k, h | .FPMul _ _ _, _, k, h | .FPDiv _ _ _, _, k, h | .FPAbs _, _, k, h
   | .FPMax _ _, _, k, h | .FPMin _ _, _, k, h | .FPRound _ _, _, k, h | .Sqrt _ _, _, k, h
@@ -1939,15 +2017,15 @@ def typesOf : SmtTerm → List SmtType
   | .set_empty T => [T]
   | .not a | .uneg a | .bvneg a | .bvnot a | .extract _ _ a | .zero_extend _ a
   | .sign_extend _ a | .set_singleton a | .ubv_to_int a | .sbv_to_int a
-  | .int_to_bv _ a => typesOf a
-  | .xor a b | .imp a b | .eq a b | .plus a b | .neg a b | .mult a b | .div a b | .mod a b
+  | .int_to_bv _ a | .str_len a => typesOf a
+  | .str_concat a b | .xor a b | .imp a b | .eq a b | .plus a b | .neg a b | .mult a b | .div a b | .mod a b
   | .lt a b | .gt a b | .leq a b | .geq a b | .and a b | .or a b | .Apply a b | .bvadd a b
   | .bvsub a b | .bvmul a b | .bvudiv a b | .bvurem a b | .bvult a b | .bvugt a b | .bvule a b
   | .bvuge a b | .qdiv a b | .bvsdiv a b | .bvsrem a b | .bvsmod a b | .bvslt a b | .bvsgt a b
   | .bvsle a b | .bvsge a b | .bvand a b | .bvor a b | .bvxor a b | .bvshl a b | .bvashr a b
   | .bvlshr a b | .set_union a b | .set_inter a b | .set_minus a b | .set_member a b
   | .set_subset a b | .select a b => typesOf a ++ typesOf b
-  | .store a b c => typesOf a ++ typesOf b ++ typesOf c
+  | .store a b c | .str_substr a b c => typesOf a ++ typesOf b ++ typesOf c
   | _ => []
 
 /-- The fields of a constructor of the datatype `s`, of index `i`, from the field of index `j`

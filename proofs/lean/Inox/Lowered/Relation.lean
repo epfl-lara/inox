@@ -328,6 +328,17 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       w == w' && s == s' && Sub .prim k && lowersCheck S n Γ a a' .int
     | .IntToBV w s a, .BVUnsignedToSigned (.IntToBV w' s' a') =>
       s && !s' && w == w' && Sub .prim k && lowersCheck S n Γ a a' .int
+    | .StringLiteral cs, .StringLiteral cs' => cs == cs' && Sub .prim k
+    | .StringConcat a b, .StringConcat a' b' =>
+      (Sub .prim k && lowersCheck S n Γ a a' .prim &&
+        match b' with
+        | .StringConcat b'' (.StringLiteral z) => z.isEmpty && lowersCheck S n Γ b b'' .prim
+        | _ => false) ||
+      (Sub .prim k && lowersCheck S n Γ a a' .prim && lowersCheck S n Γ b b' .prim)
+    | .StringLength a, .StringLength a' => Sub .int k && lowersCheck S n Γ a a' .prim
+    | .SubString a b c, .SubString a' b' c' =>
+      Sub .prim k && lowersCheck S n Γ a a' .prim && lowersCheck S n Γ b b' .int &&
+        lowersCheck S n Γ c c' .int
     | .Plus a b, .Plus a' b' =>
       (Sub .int k && lowersCheck S n Γ a a' .int &&
         match b' with
@@ -434,11 +445,15 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           lowersCheck S.base n (refCtx xs ks es' r k0 (.FunctionInvocation g tps' (c' :: es')))
             pred p' .any
       | _, _, _ => false
-    | .FunctionInvocation f _ es, e' =>
-      match S.inl f with
+    | .FunctionInvocation f tps es, e' =>
+      (match S.inl f with
       | some (ps, b) => S.tenv.isEmpty && ps.length == es.length &&
         lowersCheck S n (inlineCtx Γ ps es) b e' k
-      | none => false
+      | none => false) ||
+      (match e', S.funs f with
+      | .BVUnsignedToSigned (.FunctionInvocation g _ es'), some (g0, ks, .sbv w) =>
+        g0 == g && Sub (.bv true w) k && finstOk S f tps && lowersArgs S n Γ es es' ks
+      | _, _ => false)
     | .ADT c tps es, .ADT c' _ es' =>
       match S.ctors c with
       | some c0 => c0 == c' &&
@@ -617,7 +632,9 @@ def lowersArgs (S : LSig) :
   | 0, _, _, _, _ => false
   | _ + 1, _, [], [], [] => true
   | n + 1, Γ, a :: es, a' :: es', k :: ks =>
-    lowersCheck S n Γ a a' k && lowersArgs S n Γ es es' ks
+    (match k with
+    | .sbv w => lowersCheck S n Γ a (.BVUnsignedToSigned a') (.bv true w)
+    | k => lowersCheck S n Γ a a' k) && lowersArgs S n Γ es es' ks
   | _ + 1, _, _, _, _ => false
 end
 
@@ -654,6 +671,12 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       Lowers S Γ (.BVSignedToUnsigned a) a' .prim
   | toSigned {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' .any) :
       Lowers S Γ (.BVUnsignedToSigned a) (.BVUnsignedToSigned a') .prim
+  /-- A signed bit-vector of a width, at the kind of its unsigned bits. -/
+  | sbvOf {Γ : Id → Option (Expr × LK)} {a a' : Expr} {w : Int}
+      (ha : Lowers S Γ a (.BVUnsignedToSigned a') (.bv true w)) : Lowers S Γ a a' (.sbv w)
+  /-- What is lowered to unsigned bits, as the signed bit-vector of a width. -/
+  | ofSbv {Γ : Id → Option (Expr × LK)} {a a' : Expr} {w : Int} (ha : Lowers S Γ a a' (.sbv w)) :
+      Lowers S Γ a (.BVUnsignedToSigned a') (.bv true w)
   /-- Signed bit-vectors are equal where their unsigned views are. -/
   | eqSigned {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr}
       (ha : Lowers S Γ a (.BVUnsignedToSigned a') .prim)
@@ -767,6 +790,24 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | int2bvSigned {Γ : Id → Option (Expr × LK)} {a a' : Expr} (w : Int)
       (ha : Lowers S Γ a a' .int) :
       Lowers S Γ (.IntToBV w true a) (.BVUnsignedToSigned (.IntToBV w false a')) .prim
+  /-- A string literal, the same string. -/
+  | strLit {Γ : Id → Option (Expr × LK)} (cs : List Int) :
+      Lowers S Γ (.StringLiteral cs) (.StringLiteral cs) .prim
+  /-- The concatenation of strings, those that they are lowered to. -/
+  | strConcat {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .prim)
+      (hb : Lowers S Γ b b' .prim) : Lowers S Γ (.StringConcat a b) (.StringConcat a' b') .prim
+  /-- A concatenation of two strings, as Logos reads it: of a list of strings that ends with the
+  empty one. -/
+  | concatNil {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .prim)
+      (hb : Lowers S Γ b b' .prim) :
+      Lowers S Γ (.StringConcat a b) (.StringConcat a' (.StringConcat b' (.StringLiteral []))) .prim
+  /-- The length of a string. -/
+  | strLen {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' .prim) :
+      Lowers S Γ (.StringLength a) (.StringLength a') .int
+  /-- A substring, between integers. -/
+  | substr {Γ : Id → Option (Expr × LK)} {a a' b b' c c' : Expr} (ha : Lowers S Γ a a' .prim)
+      (hb : Lowers S Γ b b' .int) (hc : Lowers S Γ c c' .int) :
+      Lowers S Γ (.SubString a b c) (.SubString a' b' c') .prim
   | uminus {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' .any) :
       Lowers S Γ (.UMinus a) (.UMinus a') .prim
   /-- A product of two integers, as Logos reads it. -/
@@ -1080,8 +1121,14 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
 
 /-- The variables of the body of a function: its parameters `params`, which are the parameters
 `params'` of the function that it is lowered to, of the kinds `ks`. -/
+def paramEntry (y : Id) : LK → Expr × LK
+  | .sbv w => (.BVUnsignedToSigned (.Variable y), .bv true w)
+  | k => (.Variable y, k)
+
+/-- The context of the parameters `params` of a function, whose values are those of `params'` of
+the kinds `ks`, where a signed bit-vector is the signed view of its unsigned bits. -/
 def paramsCtx (params params' : List Id) (ks : List LK) : Id → Option (Expr × LK) :=
-  fun x => ((params.zip (params'.zip ks)).lookup x).map fun p => (.Variable p.1, p.2)
+  fun x => ((params.zip (params'.zip ks)).lookup x).map fun p => paramEntry p.1 p.2
 
 /-- The functions of `S` are those of `Ps`, whose type parameters the relation ignores, and
 their bodies are lowered to those of their functions in `P`, without type parameters, whose

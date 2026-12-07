@@ -766,7 +766,7 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
       cases b
       · rfl
       · exact absurd hv (hbt.mp rfl m v)
-  | bv2int _ _ | int2bv _ _ _ =>
+  | bv2int _ _ | int2bv _ _ _ | strLit _ | strConcat _ _ | strLen _ | substr _ _ _ =>
     intro env M hE hV hwf hC hVars t ht
     simp only [failT, reduceCtorEq] at ht
   | _ =>

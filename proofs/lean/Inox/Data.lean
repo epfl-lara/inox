@@ -103,6 +103,7 @@ def trT (D : List Data) : Ty → SmtType
   | .BooleanType => .Bool
   | .RealType => .Real
   | .BVType _ w => .BitVec w.toNat
+  | .StringType => .Seq .Char
   | .SetType A => .Set (trT D A)
   | .MapType A B => .Map (trT D A) (trT D B)
   | .ADTType s [] =>
@@ -184,6 +185,7 @@ def FragTy (D : List Data) : Ty → Prop
   | .BooleanType => True
   | .RealType => True
   | .BVType _ w => 0 < w
+  | .StringType => True
   | .SetType A => FragTy D A ∧ SetEl D A
   | .MapType A B => FragTy D A ∧ FragTy D B ∧ KeyInf D A ∧ EqTy D A ∧ EqTy D B
   | .ADTType s [] => (findData D s).isSome
@@ -290,7 +292,7 @@ theorem fragTy_data {D : List Data} (hD : DataOk D) {d : Data} (hd : d ∈ D) :
 `D`, of sets of a type of the bridge, or of maps of such types with keys of an infinite sort. -/
 theorem fragTy_cases {D : List Data} {T : Ty} (h : FragTy D T) :
     T = .IntegerType ∨ T = .BooleanType ∨ T = .RealType ∨ (∃ s w, 0 < w ∧ T = .BVType s w) ∨
-      (∃ d ∈ D, T = .ADTType d.name []) ∨ (∃ A, FragTy D A ∧ T = .SetType A) ∨
+      T = .StringType ∨ (∃ d ∈ D, T = .ADTType d.name []) ∨ (∃ A, FragTy D A ∧ T = .SetType A) ∨
       (∃ A B, FragTy D A ∧ FragTy D B ∧ KeyInf D A ∧ T = .MapType A B) ∨
       (∃ As B, T = .FunctionType As B) ∨ ∃ Ts, T = .TupleType Ts := by
   cases T
@@ -298,19 +300,21 @@ theorem fragTy_cases {D : List Data} {T : Ty} (h : FragTy D T) :
   case BooleanType => exact .inr (.inl rfl)
   case RealType => exact .inr (.inr (.inl rfl))
   case BVType s w => exact .inr (.inr (.inr (.inl ⟨s, w, h, rfl⟩)))
-  case SetType A => exact .inr (.inr (.inr (.inr (.inr (.inl ⟨A, h.1, rfl⟩)))))
+  case StringType => exact .inr (.inr (.inr (.inr (.inl rfl))))
+  case SetType A => exact .inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨A, h.1, rfl⟩))))))
   case MapType A B =>
-    exact .inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨A, B, h.1, h.2.1, h.2.2.1, rfl⟩))))))
+    exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨A, B, h.1, h.2.1, h.2.2.1, rfl⟩)))))))
   case FunctionType As B =>
-    exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨As, B, rfl⟩)))))))
-  case TupleType Ts => exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨Ts, rfl⟩)))))))
+    exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨As, B, rfl⟩))))))))
+  case TupleType Ts =>
+    exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨Ts, rfl⟩))))))))
   case ADTType s args =>
     cases args with
     | nil =>
       simp only [FragTy] at h
       obtain ⟨d, hd⟩ := Option.isSome_iff_exists.mp h
       obtain ⟨hm, rfl⟩ := findData_spec hd
-      exact .inr (.inr (.inr (.inr (.inl ⟨d, hm, rfl⟩))))
+      exact .inr (.inr (.inr (.inr (.inr (.inl ⟨d, hm, rfl⟩)))))
     | cons _ _ => exact absurd h id
   all_goals exact absurd h id
 
@@ -319,7 +323,7 @@ mutual
 of a type where it holds, holds of all. -/
 theorem fragTy_induct {D : List Data} {motive : Ty → Prop} (int : motive .IntegerType)
     (bool : motive .BooleanType) (real : motive .RealType)
-    (bv : ∀ s w, 0 < w → motive (.BVType s w)) (data : ∀ d ∈ D, motive (.ADTType d.name []))
+    (bv : ∀ s w, 0 < w → motive (.BVType s w)) (str : motive .StringType) (data : ∀ d ∈ D, motive (.ADTType d.name []))
     (set : ∀ A, FragTy D A → motive A → motive (.SetType A))
     (map : ∀ A B, FragTy D A → FragTy D B → KeyInf D A → motive A → motive B →
       motive (.MapType A B))
@@ -330,25 +334,26 @@ theorem fragTy_induct {D : List Data} {motive : Ty → Prop} (int : motive .Inte
   | .BooleanType, _ => bool
   | .RealType, _ => real
   | .BVType s w, h => bv s w h
-  | .SetType A, h => set A h.1 (fragTy_induct int bool real bv data set map fn tup A h.1)
+  | .StringType, _ => str
+  | .SetType A, h => set A h.1 (fragTy_induct int bool real bv str data set map fn tup A h.1)
   | .MapType A B, h => map A B h.1 h.2.1 h.2.2.1
-    (fragTy_induct int bool real bv data set map fn tup A h.1)
-    (fragTy_induct int bool real bv data set map fn tup B h.2.1)
+    (fragTy_induct int bool real bv str data set map fn tup A h.1)
+    (fragTy_induct int bool real bv str data set map fn tup B h.2.1)
   | .FunctionType As B, h => fn As B h
-  | .TupleType Ts, h => tup Ts h (fragTys_induct int bool real bv data set map fn tup Ts h.1)
+  | .TupleType Ts, h => tup Ts h (fragTys_induct int bool real bv str data set map fn tup Ts h.1)
   | .ADTType s [], h => by
     simp only [FragTy] at h
     obtain ⟨d, hd⟩ := Option.isSome_iff_exists.mp h
     obtain ⟨hm, rfl⟩ := findData_spec hd
     exact data d hm
-  | .ADTType _ (_ :: _), h | .UnitType, h | .CharType, h | .StringType, h | .FPType _ _, h
+  | .ADTType _ (_ :: _), h | .UnitType, h | .CharType, h | .FPType _ _, h
   | .RoundingModeType, h | .TypeParameter _, h | .BagType _, h
   | .RefinementType _ _ _, h | .PropType, h
   | .PiType _ _, h | .SigmaType _ _, h => absurd h id
 
 theorem fragTys_induct {D : List Data} {motive : Ty → Prop} (int : motive .IntegerType)
     (bool : motive .BooleanType) (real : motive .RealType)
-    (bv : ∀ s w, 0 < w → motive (.BVType s w)) (data : ∀ d ∈ D, motive (.ADTType d.name []))
+    (bv : ∀ s w, 0 < w → motive (.BVType s w)) (str : motive .StringType) (data : ∀ d ∈ D, motive (.ADTType d.name []))
     (set : ∀ A, FragTy D A → motive A → motive (.SetType A))
     (map : ∀ A B, FragTy D A → FragTy D B → KeyInf D A → motive A → motive B →
       motive (.MapType A B))
@@ -358,19 +363,20 @@ theorem fragTys_induct {D : List Data} {motive : Ty → Prop} (int : motive .Int
   | [], _ => fun _ h => nomatch h
   | T :: Ts, h => fun U hU =>
     (List.mem_cons.mp hU).elim
-      (fun e => e ▸ fragTy_induct int bool real bv data set map fn tup T h.1)
-      (fun hU => fragTys_induct int bool real bv data set map fn tup Ts h.2 U hU)
+      (fun e => e ▸ fragTy_induct int bool real bv str data set map fn tup T h.1)
+      (fun hU => fragTys_induct int bool real bv str data set map fn tup Ts h.2 U hU)
 end
 
 theorem trT_component {D : List Data} (hD : DataOk D) {T : Ty} (h : FragTy D T) :
     __smtx_type_wf_component (trT D T) = true := by
   refine fragTy_induct (motive := fun T => __smtx_type_wf_component (trT D T) = true)
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ T h
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ T h
   · simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and]
   · simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and]
   · simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and, __smtx_inhabited_type]
   · intro s w _
     simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and, __smtx_inhabited_type]
+  · simp [trT, __smtx_type_wf_component, __smtx_type_wf_rec, native_and, __smtx_inhabited_type]
   · intro d hd
     rw [trT_data hD hd]
     have := hD.wf d hd
@@ -394,7 +400,7 @@ theorem trT_component {D : List Data} (hD : DataOk D) {T : Ty} (h : FragTy D T) 
 theorem trT_wf {D : List Data} (hD : DataOk D) {T : Ty} (h : FragTy D T) :
     __smtx_type_wf (trT D T) = true := by
   rcases fragTy_cases h with
-    rfl | rfl | rfl | ⟨sg, w, _, rfl⟩ | ⟨d, hd, rfl⟩ | ⟨A, _, rfl⟩ | ⟨A, B, _, _, _, rfl⟩ |
+    rfl | rfl | rfl | ⟨sg, w, _, rfl⟩ | rfl | ⟨d, hd, rfl⟩ | ⟨A, _, rfl⟩ | ⟨A, B, _, _, _, rfl⟩ |
       ⟨As, B, rfl⟩ | ⟨Ts, rfl⟩
   rotate_right 2
   · simp only [trT, __smtx_type_wf]; exact trT_component (T := .IntegerType) hD trivial
@@ -404,18 +410,20 @@ theorem trT_wf {D : List Data} (hD : DataOk D) {T : Ty} (h : FragTy D T) :
   · simp only [trT, __smtx_type_wf]; exact trT_component (T := .BooleanType) hD h
   · simp only [trT, __smtx_type_wf]; exact trT_component (T := .RealType) hD h
   · simp only [trT, __smtx_type_wf]; exact trT_component (T := .BVType sg w) hD h
+  · simp only [trT, __smtx_type_wf]; exact trT_component (T := .StringType) hD h
   · rw [trT_data hD hd]; exact hD.wf d hd
   · simp only [trT, __smtx_type_wf]; exact trT_component (T := .SetType A) hD h
   · simp only [trT, __smtx_type_wf]; exact trT_component (T := .MapType A B) hD h
 
 theorem trT_ne {D : List Data} (hD : DataOk D) {T : Ty} (h : FragTy D T) : trT D T ≠ .None := by
   rcases fragTy_cases h with
-    rfl | rfl | rfl | ⟨sg, w, _, rfl⟩ | ⟨d, hd, rfl⟩ | ⟨A, _, rfl⟩ | ⟨A, B, _, _, _, rfl⟩ |
+    rfl | rfl | rfl | ⟨sg, w, _, rfl⟩ | rfl | ⟨d, hd, rfl⟩ | ⟨A, _, rfl⟩ | ⟨A, B, _, _, _, rfl⟩ |
       ⟨As, B, rfl⟩ | ⟨Ts, rfl⟩
   rotate_right 2
   · simp [trT]
   · obtain ⟨_, d, _, _, _, hT⟩ := fragTy_tuple h
     rw [hT]; simp
+  · simp [trT]
   · simp [trT]
   · simp [trT]
   · simp [trT]
@@ -557,6 +565,7 @@ noncomputable def trV (D : List Data) : Value → SmtValue
   | .BoolV b => .Boolean b
   | .RealV n d => .Real (native_rat_to_real (ratOf n d))
   | .BVV _ w x => .Binary w x
+  | .StringV cs => .Seq (native_pack_string (cs.map Int.toNat))
   | .SetV A xs => .Set (setOf (trT D A) (trVl D xs))
   | .MapV A _ es d => .Map (mapOf (trT D A) (trV D d) (trEs D es))
   | .ADTV c _ vs =>
@@ -622,6 +631,7 @@ def HasV (D : List Data) : Value → Ty → Prop
   | .BoolV _, .BooleanType => True
   | .RealV n d, .RealType => ∃ q : ℚ, n = q.num ∧ d = q.den
   | .BVV s' w' x, .BVType s w => s' = s ∧ w' = w ∧ 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat
+  | .StringV cs, .StringType => ∀ c ∈ cs, 0 ≤ c ∧ c < 196608
   | .ADTV c tps vs, .ADTType s [] =>
     tps = [] ∧
       ∃ d i fs, findCtor D c = some (d, i, fs) ∧ d.name = s ∧ HasVs D vs (fs.map Prod.snd)
@@ -792,6 +802,7 @@ theorem hasV_fragTy {D : List Data} {v : Value} {T : Ty} (h : HasV D v T) : Frag
   case BVType s w =>
     obtain ⟨x, rfl, hw, _⟩ := hasV_bv h
     exact hw
+  case StringType => trivial
   case ADTType s args =>
     cases args with
     | nil =>
@@ -1105,12 +1116,75 @@ theorem forall₂_imp_mem {α β : Type} {R Q : α → β → Prop} :
   | _ :: _, _ :: _, .cons h hs, f =>
     .cons (f _ (.head _) _ h) (forall₂_imp_mem hs fun a ha => f a (.tail _ ha))
 
+/-- The string of the characters `cs` of the semantics, which are below `196608` as those of
+Logos are,, is a canonical
+string of Logos. -/
+theorem str_ok (uc : SmtUSortDom) : ∀ cs : List Int, (∀ c ∈ cs, 0 ≤ c ∧ c < 196608) →
+    __smtx_typeof_seq_value (native_pack_string (cs.map Int.toNat)) = .Seq .Char ∧
+      __smtx_seq_canonical uc (native_pack_string (cs.map Int.toNat)) = true
+  | [], _ => by simp [native_pack_string, native_pack_seq, __smtx_typeof_seq_value,
+      __smtx_seq_canonical]
+  | c :: cs, h => by
+    have ih := str_ok uc cs fun c hc => h c (.tail _ hc)
+    have hc : c.toNat < 196608 := by have := h c (.head _); omega
+    obtain ⟨ih1, ih2⟩ := ih
+    simp only [native_pack_string, List.map_cons, native_pack_seq] at ih1 ih2 ⊢
+    simp only [__smtx_typeof_seq_value, __smtx_seq_canonical, __smtx_typeof_value,
+      __smtx_value_canonical, ih1, ih2]
+    simp [native_char_valid, hc, native_ite, native_Teq, native_and]
+
+/-- Strings of characters of the semantics are the same string of Logos only if they are the
+same. -/
+theorem str_inj : ∀ (a b : List Int), (∀ c ∈ a, 0 ≤ c ∧ c < 196608) →
+    (∀ c ∈ b, 0 ≤ c ∧ c < 196608) →
+    native_pack_string (a.map Int.toNat) = native_pack_string (b.map Int.toNat) → a = b
+  | [], [], _, _, _ => rfl
+  | [], _ :: _, _, _, h => by simp [native_pack_string, native_pack_seq] at h
+  | _ :: _, [], _, _, h => by simp [native_pack_string, native_pack_seq] at h
+  | x :: a, y :: b, ha, hb, h => by
+    simp only [native_pack_string, List.map_cons, native_pack_seq] at h
+    injection h with h1 h2
+    injection h1 with h3
+    have hx := ha x (.head _)
+    have hy := hb y (.head _)
+    have hxy : x = y := by have h4 : x.toNat = y.toNat := h3; omega
+    rw [hxy, str_inj a b (fun c hc => ha c (.tail _ hc)) (fun c hc => hb c (.tail _ hc)) h2]
+
+/-- A canonical string of Logos is that of characters of the semantics. -/
+theorem str_inv (uc : SmtUSortDom) : ∀ q : SmtSeq, __smtx_typeof_seq_value q = .Seq .Char →
+    __smtx_seq_canonical uc q = true →
+    ∃ cs : List Int, (∀ c ∈ cs, 0 ≤ c ∧ c < 196608) ∧ q = native_pack_string (cs.map Int.toNat)
+  | .empty T, h, _ => by
+    simp only [__smtx_typeof_seq_value, SmtType.Seq.injEq] at h
+    subst h
+    exact ⟨[], by simp, by simp [native_pack_string, native_pack_seq]⟩
+  | .cons v vs, h, hc => by
+    have hvs : __smtx_typeof_seq_value vs = .Seq .Char ∧ __smtx_typeof_value v = .Char := by
+      by_cases hEq : native_Teq (SmtType.Seq (__smtx_typeof_value v)) (__smtx_typeof_seq_value vs)
+      · have h1 : __smtx_typeof_seq_value vs = .Seq .Char := by
+          simpa [__smtx_typeof_seq_value, native_ite, hEq] using h
+        have h2 : SmtType.Seq (__smtx_typeof_value v) = __smtx_typeof_seq_value vs := by
+          simpa [native_Teq] using hEq
+        rw [h1] at h2
+        exact ⟨h1, SmtType.Seq.inj h2⟩
+      · simp [__smtx_typeof_seq_value, native_ite, hEq] at h
+    obtain ⟨c, rfl, hcv⟩ := char_value_canonical hvs.2
+    simp only [__smtx_seq_canonical, native_and, Bool.and_eq_true] at hc
+    obtain ⟨cs, hcs, rfl⟩ := str_inv uc vs hvs.1 hc.2
+    refine ⟨((c : Nat) : Int) :: cs, ?_, ?_⟩
+    · intro x hx
+      rcases List.mem_cons.mp hx with rfl | hx
+      · have h0 : (c : Nat) < 196608 := by simpa [native_char_valid] using hcv
+        exact ⟨Int.natCast_nonneg _, Int.ofNat_lt.mpr h0⟩
+      · exact hcs x hx
+    · simp [native_pack_string, native_pack_seq]
+
 theorem agrees_k {D : List Data} (hD : DataOk D) (uc : SmtUSortDom) :
     ∀ (k : Nat) (v : Value) (T : Ty), sizeOf v < k → HasV D v T → ValueOk D uc v T
   | 0, _, _, h, _ => by omega
   | k + 1, v, T, hk, h => by
     rcases fragTy_cases (hasV_fragTy h) with
-      rfl | rfl | rfl | ⟨s, w, _, rfl⟩ | ⟨d, hd, rfl⟩ | ⟨A, hA, rfl⟩ | ⟨A, B, _, _, _, rfl⟩ |
+      rfl | rfl | rfl | ⟨s, w, _, rfl⟩ | rfl | ⟨d, hd, rfl⟩ | ⟨A, hA, rfl⟩ | ⟨A, B, _, _, _, rfl⟩ |
         ⟨As, B, rfl⟩ | ⟨Ts, rfl⟩
     rotate_right 2
     · cases v <;> try no_hasV h
@@ -1136,6 +1210,9 @@ theorem agrees_k {D : List Data} (hD : DataOk D) (uc : SmtUSortDom) :
       refine ⟨?_, ?_⟩
       · simp [trV, trT, __smtx_typeof_value, native_ite, native_and, hz, hm, native_int_to_nat]
       · simp [trV, __smtx_value_canonical, native_ite, hz, hm]
+    · cases v <;> try no_hasV h
+      simp only [ValueOk, trV, trT, __smtx_typeof_value, __smtx_value_canonical]
+      exact str_ok uc _ (by simpa only [HasV] using h)
     · obtain ⟨c, vs, d', i, fs, rfl, hc, hs, hvs⟩ := hasV_data h
       rw [← hs]
       exact agrees_adt hD uc hc (forall₂_imp_mem hvs fun a ha b hab => agrees_k hD uc k a b (by
@@ -1448,7 +1525,7 @@ theorem typed_inv_k {D : List Data} (hD : DataOk D) (hR : RealFree D)
   | 0, _, h, _, _, _, _, _ => by omega
   | k + 1, w, hk, T, hT, hne, hw, hcw => by
     rcases fragTy_cases hT with
-      rfl | rfl | rfl | ⟨sg, u, hu, rfl⟩ | ⟨d, hd, rfl⟩ | ⟨A, hA, rfl⟩ | ⟨A, B, hA, hB, hkA, rfl⟩ |
+      rfl | rfl | rfl | ⟨sg, u, hu, rfl⟩ | rfl | ⟨d, hd, rfl⟩ | ⟨A, hA, rfl⟩ | ⟨A, B, hA, hB, hkA, rfl⟩ |
         ⟨As, B, rfl⟩ | ⟨Ts, rfl⟩
     rotate_right 2
     · exact absurd hne id
@@ -1521,6 +1598,10 @@ theorem typed_inv_k {D : List Data} (hD : DataOk D) (hR : RealFree D)
         simp [native_int_pow2, native_zexp_total, Int.not_lt.mpr (Int.le_of_lt hu)]
       rw [hp] at hr
       exact ⟨.BVV sg u n, hasV_bv_of hu hr.1 hr.2, rfl⟩
+    · simp only [trT] at hw
+      obtain ⟨q, rfl⟩ := seq_value_canonical hw
+      obtain ⟨cs, hcs, rfl⟩ := str_inv uc q hw (by simpa only [__smtx_value_canonical] using hcw)
+      exact ⟨.StringV cs, by simpa only [HasV] using hcs, rfl⟩
     · rw [trT_data hD hd] at hw
       obtain ⟨s, dd, i, as, fs, rfl, hfs, hch, hall⟩ := spine_inv w (by rw [hw]; trivial)
       rw [hw] at hch
@@ -2008,7 +2089,7 @@ theorem value_eq_k {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
   | k + 1, a, b, T, hka, hkb, hE, ha, hb => by
     have hF := hasV_fragTy ha
     rcases fragTy_cases (hasV_fragTy ha) with
-      rfl | rfl | rfl | ⟨sg, w, _, rfl⟩ | ⟨d, hd, rfl⟩ | ⟨A, hA, rfl⟩ | ⟨A, B, _, _, _, rfl⟩ |
+      rfl | rfl | rfl | ⟨sg, w, _, rfl⟩ | rfl | ⟨d, hd, rfl⟩ | ⟨A, hA, rfl⟩ | ⟨A, B, _, _, _, rfl⟩ |
         ⟨As, B, rfl⟩ | ⟨Ts, rfl⟩
     rotate_right 2
     · exact absurd hE.1 id
@@ -2049,6 +2130,19 @@ theorem value_eq_k {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
     · obtain ⟨x, rfl, _⟩ := hasV_bv ha
       obtain ⟨y, rfl, _⟩ := hasV_bv hb
       rw [hO.value_eq]; simp [trV]
+    · cases a <;> try no_hasV ha
+      cases b <;> try no_hasV hb
+      rename_i xs ys
+      simp only [HasV] at ha hb
+      rw [hO.value_eq]
+      dsimp only
+      congr 1
+      apply decide_eq_decide.mpr
+      constructor
+      · intro h; rw [h]
+      · intro h
+        simp only [trV, SmtValue.Seq.injEq] at h
+        rw [str_inj xs ys ha hb h]
     · obtain ⟨c, xs, d1, i, fs, rfl, hc, hs, hxs⟩ := hasV_data ha
       obtain ⟨c', ys, d2, i', fs', rfl, hc', hs', hys⟩ := hasV_data hb
       rw [hO.value_eq]

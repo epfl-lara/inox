@@ -104,8 +104,8 @@ fuel. So a closure applied to values has at most one result, whatever the
 fuel (`apply_ok_unique`).
 
 **The agreement theorem** ([`Inox/Bridge.lean`](../Inox/Bridge.lean)). The
-translation is for integers, Booleans, reals, bit-vectors, datatypes without
-type parameters and sets ([`Inox/Data.lean`](../Inox/Data.lean)). `D : List Data`
+translation is for integers, Booleans, reals, bit-vectors, strings, datatypes
+without type parameters and sets ([`Inox/Data.lean`](../Inox/Data.lean)). `D : List Data`
 gives each datatype its name, its declaration in Logos and its constructors
 with their fields. `trT D` sends `IntegerType`, `BooleanType` and `RealType` to
 `Int`, `Bool` and `Real`, `BVType s w` to `BitVec w`, whatever the sign `s`,
@@ -137,8 +137,16 @@ four comparisons on them, signed or not, `BVUnsignedToSigned` and
 `BVSignedToUnsigned`, which translate to their operand, `BVNarrowingCast` to a
 smaller width and `BVWideningCast` to a larger one, `BVToInt` of a bit-vector,
 to `ubv_to_int` or `sbv_to_int` by its sign, and `IntToBV` of an integer to a
-positive width, to `int_to_bv`, and `ADT`, `IsConstructor`
-and `ADTSelector` of a constructor or a field of `D`. A bit-vector of the
+positive width, to `int_to_bv`, the literals of strings, of characters below
+`196608` as Inox and Logos have them, with `StringConcat`, `StringLength` and
+`SubString`, to `str.++`, `str.len` and `str.substr` of the start and the
+difference of the end and the start, and `ADT`, `IsConstructor`
+and `ADTSelector` of a constructor or a field of `D`. `StringType` is sent to
+`Seq Char` and `StringV cs` to the sequence of the characters of `cs`; the
+substring of the semantics, empty from a negative start or to an end before
+the start, is the extraction of Logos (`str_extract_eq`), and a canonical
+string of Logos is that of characters of the semantics (`str_inv`), so that
+quantifiers range over strings too. A bit-vector of the
 semantics is its unsigned integer with a sign, which says how the division, the
 remainder, the modulo and the comparisons read it, and Logos defines the signed
 operators of SMT-LIB from the unsigned ones by the cases of the top bits:
@@ -154,7 +162,9 @@ casts, which Inox prints as `extract`, `sign_extend` and `zero_extend`
 bit-vector is its two's complement, as `sbv_to_int` has it (`uts_eq`), and the
 bit-vector of an integer is the integer modulo `2 ^ w`, as `int_to_bv` has it.
 `back` reads `ubv_to_int`, `sbv_to_int` and `int_to_bv` back as `BVToInt`, the
-`BVToInt` of the signed view, and the unsigned `IntToBV`. The reals of the semantics are the fractions in lowest terms, and
+`BVToInt` of the signed view, and the unsigned `IntToBV`, and the string
+operations back as theirs, `str.substr` where its length is the difference of
+an end and its start. The reals of the semantics are the fractions in lowest terms, and
 those of Logos the real numbers: the operators agree on the fractions
 (`real_eq`, `ratOf_add` and the like), and a real number that is not a fraction
 is the translation of no value. `DataOk D` asks that the names of the
@@ -798,8 +808,8 @@ body with many nested assumptions is read slowly.
   than guarded unfoldings. `no_solution_of_reached` has none: `reachedCheck`
   asks that every fact be covered.
 
-The translation stops at integers, Booleans, reals, bit-vectors, datatypes
-without type parameters and sets. Not translated: unit, `Let`, `Error`,
+The translation stops at integers, Booleans, reals, bit-vectors, strings,
+datatypes without type parameters and sets. Not translated: unit, `Let`, `Error`,
 `Division`, `Remainder`, `Modulo`, type arguments, closures, `Forall` and
 `UninterpretedCall`.
 
