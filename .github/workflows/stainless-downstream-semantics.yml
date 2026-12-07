@@ -1,0 +1,120 @@
+name: Stainless semantics
+
+# Tests Stainless's semantics against this Inox. Stainless's semantics extends
+# Inox's (proofs/semantics.md), and Stainless's proofs project uses Inox's
+# (proofs/src), so this runs for the changes to proofs/ (but not to its
+# documentation), apart from the rest of Stainless's tests (see
+# stainless-downstream-CI.yml), which don't run for a change to proofs/ alone.
+on:
+  workflow_dispatch:
+    inputs:
+      ignore_skip:
+        description: 'Ignore the "Stainless: skip" commit lines and run the tests of the semantics'
+        type: boolean
+        required: false
+        default: false
+      stainless_repo:
+        description: 'The Stainless repository to test against (default epfl-lara/stainless)'
+        required: false
+        default: ''
+      stainless_ref:
+        description: 'The Stainless commit or branch to test against (default: the one check-skip picks)'
+        required: false
+        default: ''
+  pull_request:
+    paths:
+      - 'proofs/**'
+      - '!proofs/**.md'
+      - 'proofs/semantics.md'
+  push:
+    branches:
+      - main
+    paths:
+      - 'proofs/**'
+      - '!proofs/**.md'
+      - 'proofs/semantics.md'
+
+permissions:
+  contents: read
+
+# Cancel a pull request's superseded runs when new commits are pushed.
+# Runs on main are never cancelled, so every merge still gets a result.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # A `Stainless: skip semantics` line in a commit message, for a change to
+  # Inox's semantics that Stainless's extension must follow, or a `Stainless:
+  # skip` line that skips all tests, skips the next jobs until Stainless main
+  # bumps Inox past that commit (see .github/scripts/stainless-skip.sh), so
+  # that the skipped tests show as skipped checks.
+  check-skip:
+    runs-on: ubuntu-latest
+    outputs:
+      stainless: ${{ steps.check.outputs.stainless }}
+      skip: ${{ steps.skip.outputs.skip }}
+      semantics-unchanged: ${{ steps.changes.outputs.semantics-unchanged }}
+    steps:
+    - name: Checkout Inox
+      uses: actions/checkout@v7
+      with:
+        fetch-depth: 0
+    - name: Find the Stainless skip lines that Stainless hasn't picked up
+      id: check
+      run: .github/scripts/stainless-skip.sh
+    - name: Decide whether they skip the tests of the semantics
+      id: skip
+      env:
+        IGNORE_SKIP: ${{ inputs.ignore_skip }}
+        ALL: ${{ steps.check.outputs.all }}
+        SEMANTICS: ${{ steps.check.outputs.semantics }}
+      run: |
+        if [ "$IGNORE_SKIP" != true ] && { [ "$ALL" = true ] || [ "$SEMANTICS" = true ]; }; then
+          echo "skip=true" >> "$GITHUB_OUTPUT"
+          echo "A \`Stainless: skip\` line skips the tests of Stainless's semantics (see the log of the previous step)." >> "$GITHUB_STEP_SUMMARY"
+        fi
+    # A change to neither Inox's semantics (proofs/semantics.md) nor the code
+    # that Stainless's proofs project uses (proofs/src/main) doesn't build
+    # Stainless's Lean proofs, which depend on nothing else of Inox. A manual
+    # run builds them. When this fails, they are built.
+    - name: Find what the change touches
+      id: changes
+      if: github.event_name != 'workflow_dispatch'
+      continue-on-error: true
+      run: |
+        files=$(git diff --name-only HEAD^1 HEAD)
+        [ -n "$files" ] || exit 0
+        if ! grep -qE '^proofs/(semantics\.md$|src/main/)' <<< "$files"; then
+          echo "semantics-unchanged=true" >> "$GITHUB_OUTPUT"
+        fi
+
+  # The Inox to test, for Stainless's workflow to build instead of its inox
+  # submodule.
+  inox:
+    needs: check-skip
+    if: needs.check-skip.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout Inox
+      uses: actions/checkout@v7
+    - name: Archive Inox
+      run: tar --exclude=.git -cf "$RUNNER_TEMP/inox.tar" .
+    - name: Upload Inox
+      uses: actions/upload-artifact@v7
+      with:
+        name: inox
+        path: ${{ runner.temp }}/inox.tar
+        retention-days: 1
+
+  # The tests of Stainless's semantics, with Stainless's workflow on its main.
+  # Named for its check, "Stainless semantics / tests / semantics".
+  stainless:
+    name: tests
+    needs: [check-skip, inox]
+    uses: epfl-lara/stainless/.github/workflows/stainless-semantics.yml@main
+    with:
+      stainless-repository: ${{ inputs.stainless_repo || 'epfl-lara/stainless' }}
+      stainless-ref: ${{ inputs.stainless_ref || needs.check-skip.outputs.stainless }}
+      inox-artifact: inox
+      skip-lean-proofs: ${{ needs.check-skip.outputs.semantics-unchanged == 'true' }}

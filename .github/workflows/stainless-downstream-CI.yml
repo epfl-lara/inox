@@ -26,22 +26,21 @@ on:
         description: 'The Stainless commit or branch to test against (default: the one check-skip picks)'
         required: false
         default: ''
-  # Not for changes to the documentation alone. Stainless's semantics extends
-  # Inox's (proofs/semantics.md), and Stainless's proofs project uses Inox's
-  # (proofs/src), so a change to the proofs runs the tests of Stainless's
-  # semantics, and only those when it changes nothing else (see check-skip).
+  # Not for changes to the documentation or to proofs/ alone: the tests of
+  # Stainless's semantics, which extends Inox's, are in Stainless semantics
+  # (stainless-downstream-semantics.yml), which runs for changes to proofs/.
   pull_request:
     paths:
       - '**'
       - '!**.md'
-      - 'proofs/semantics.md'
+      - '!proofs/**'
   push:
     branches:
       - main
     paths:
       - '**'
       - '!**.md'
-      - 'proofs/semantics.md'
+      - '!proofs/**'
   # Saves the answers of the solvers for the following day's builds (see the smt-cache input of
   # the stainless job)
   schedule:
@@ -79,9 +78,6 @@ jobs:
       stainless: ${{ steps.check.outputs.stainless }}
       all: ${{ steps.check.outputs.all }}
       benchmarks: ${{ steps.check.outputs.benchmarks }}
-      semantics: ${{ steps.check.outputs.semantics }}
-      proofs-only: ${{ steps.changes.outputs.proofs-only }}
-      semantics-unchanged: ${{ steps.changes.outputs.semantics-unchanged }}
       reused-run: ${{ steps.previous.outputs.run-id }}
     steps:
     - name: Checkout Inox
@@ -109,44 +105,35 @@ jobs:
       env:
         IGNORE_SKIP: ${{ inputs.ignore_skip }}
         INOX_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
-    # What the change touches, from the merge of the pull request into main, or
-    # the push to main: a change to proofs/ alone runs only the tests of
-    # Stainless's semantics, not its unit and integration tests, and a change
-    # to neither Inox's semantics (proofs/semantics.md) nor the code that
-    # Stainless's proofs project uses (proofs/src/main) doesn't build
-    # Stainless's Lean proofs, which depend on nothing else of Inox. A manual
-    # or scheduled run tests everything. When this fails, everything runs.
-    - name: Find what the change touches
-      id: changes
-      if: steps.previous.outputs.run-id == '' && github.event_name != 'workflow_dispatch' && github.event_name != 'schedule'
-      continue-on-error: true
-      run: |
-        files=$(git diff --name-only HEAD^1 HEAD)
-        [ -n "$files" ] || exit 0
-        if ! grep -qv '^proofs/' <<< "$files"; then
-          echo "proofs-only=true" >> "$GITHUB_OUTPUT"
-          echo "The change only touches proofs/: only the tests of Stainless's semantics run." >> "$GITHUB_STEP_SUMMARY"
-        fi
-        if ! grep -qE '^proofs/(semantics\.md$|src/main/)' <<< "$files"; then
-          echo "semantics-unchanged=true" >> "$GITHUB_OUTPUT"
-        fi
 
   # The Inox to test, for Stainless's workflow to build instead of its inox
-  # submodule, and the benchmarks to leave out.
+  # submodule, and the benchmarks to leave out. A `Stainless: skip` line that
+  # skips all tests skips this job and the next ones, so that the skipped tests
+  # show as skipped checks. A push to main that reuses a pull request build
+  # runs them without doing anything, rather than skipping them.
   inox:
     needs: check-skip
-    if: needs.check-skip.outputs.reused-run == '' && (inputs.ignore_skip || needs.check-skip.outputs.all != 'true')
+    if: inputs.ignore_skip || needs.check-skip.outputs.all != 'true'
     runs-on: ubuntu-latest
+    env:
+      RUN: ${{ needs.check-skip.outputs.reused-run == '' }}
     outputs:
+      run: ${{ env.RUN }}
       skip-benchmarks: ${{ steps.skip.outputs.benchmarks }}
     steps:
+    - name: Nothing to test
+      if: env.RUN != 'true'
+      run: echo "::notice::No Stainless tests to run, as this build reuses a pull request build."
     - name: Checkout Inox
+      if: env.RUN == 'true'
       uses: actions/checkout@v7
       with:
         fetch-depth: 0
     - name: Archive Inox
+      if: env.RUN == 'true'
       run: tar --exclude=.git -cf "$RUNNER_TEMP/inox.tar" .
     - name: Upload Inox
+      if: env.RUN == 'true'
       uses: actions/upload-artifact@v7
       with:
         name: inox
@@ -154,6 +141,7 @@ jobs:
         retention-days: 1
     - name: List the benchmarks to skip
       id: skip
+      if: env.RUN == 'true'
       # The false-valid / false-invalid directories hold programs that
       # Stainless is known to get wrong: the suites expect the wrong verdict,
       # so an Inox fix that makes Stainless answer correctly turns them red.
@@ -186,9 +174,9 @@ jobs:
       stainless-ref: ${{ inputs.stainless_ref || needs.check-skip.outputs.stainless }}
       inox-artifact: inox
       skip-benchmarks: ${{ needs.inox.outputs.skip-benchmarks }}
-      only-semantics: ${{ needs.check-skip.outputs.proofs-only == 'true' }}
-      skip-lean-proofs: ${{ needs.check-skip.outputs.semantics-unchanged == 'true' }}
-      skip-semantics: ${{ !inputs.ignore_skip && needs.check-skip.outputs.semantics == 'true' }}
+      # Stainless's jobs run without doing anything when there is nothing to
+      # test (see the inox job).
+      nothing-to-test: ${{ needs.inox.outputs.run != 'true' }}
       # -Dskip-tags=slow leaves out the benchmarks that Stainless tags slow,
       # which mostly exercise Stainless rather than Inox, and some of which are
       # only fast with the VC cache, which this CI can't use.
@@ -207,8 +195,8 @@ jobs:
   # main at this commit.
   timings:
     needs: [check-skip, inox, stainless]
-    # Not for a change to proofs/ alone, which runs no tests to time
-    if: ${{ !cancelled() && needs.check-skip.outputs.proofs-only != 'true' && (needs.inox.result == 'success' || needs.check-skip.outputs.reused-run != '') }}
+    # Skipped with the inox job, for a `Stainless: skip` line that skips all tests
+    if: ${{ !cancelled() && needs.inox.result == 'success' }}
     runs-on: ubuntu-latest
     # To download the durations of a reused build
     permissions:
