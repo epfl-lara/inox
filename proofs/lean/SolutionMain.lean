@@ -7,6 +7,7 @@ import Inox.Trusted
 import Inox.Justified
 import Inox.SetRefs
 import Inox.Census
+import Inox.TypedSolutions.Sound
 
 /-!
 `inox-solution <file>...` says, for each certificate of each file, whether
@@ -25,6 +26,9 @@ Where only the coverage fails, it says whether `no_solution_of_reachedTr` applie
 trusts the facts that the check doesn't cover (`TrustedFacts`): how many, by the kinds of their
 rules and the tags of their clauses, so that each certificate in the fragment goes through one
 theorem or the other.
+These theorems read the typings of the query's variables as `true`, so it also says whether
+`Inox.TypedSolutions.no_typed_solution_tr` applies, of the solutions whose values have the types of
+the certificate's input, and how many facts it trusts.
 
 With `--input` it also says, for each certificate, how many constraints of its input the theorem on
 the encoders covers (`Inox.Input.covers_encoded`: where they all evaluate to `true`, so do their
@@ -415,6 +419,24 @@ def appliesTr (d : Read) : Option (Nat × String) :=
         s!"leaving {m'} [{kinds'}]" else ""
       some (m, s!"trusting {m} of {r.facts.length} facts [{kinds}]{cx}{lamNote r}")
 
+/-- Whether `Inox.TypedSolutions.no_typed_solution_tr` applies to `certificate`, read without
+the hints for function values (`d`): the query has no solution whose values have the types of the
+certificate's input, through the link of the input with the query, trusting the facts that
+`Inox.TypedSolutions.typedCovered` doesn't cover. It says how many it trusts, by the kinds of
+their rules and the tags of their clauses. -/
+def appliesTyped (certificate : Logos.Sexp) (d : Read) : Option (Nat × String) :=
+  match terms d, d.input with
+  | some (checked, r), .ok R =>
+    if !apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
+    then none
+    else
+      let L := Inox.Joined.Link.choose certificate checked R r
+      let (m, kinds) := uncoveredTagged r
+        (r.facts.map (Inox.TypedSolutions.typedCovered R r L (lamsOf r) true))
+      some (m, if m == 0 then "the query has no solution of the types of the input"
+        else s!"trusting {m} of {r.facts.length} facts [{kinds}]")
+  | _, _ => none
+
 /-- Whether `no_input_solution` applies to `certificate`, of which Logos reads the terms `r`, how
 many facts it trusts (`no_input_solution_tr`), and what to say of it. -/
 def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.Joined.InputRead)
@@ -589,6 +611,12 @@ def main (args : List String) : IO UInt32 := do
           if let some (_, why) := appliesTr d then
             provedTr := provedTr + 1
             IO.println s!"  no_solution_of_reachedTr: {why}"
+            -- where it trusts facts of typings, which the typed theorem may cover
+            if (why.splitOn "(typing ").length > 1 || (why.splitOn "(type-").length > 1 then
+              if let some (certificate, (d0, _)) := reads? then
+                if let some (m, why') := appliesTyped certificate d0 then
+                  IO.println (s!"  {if m == 0 then "no_typed_solution" else "no_typed_solution_tr"}: " ++
+                    why')
       if input then
         if let (.ok certificate, some d) := (parsed, read?) then
           let c := Inox.Input.covers certificate

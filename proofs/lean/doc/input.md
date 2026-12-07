@@ -1125,6 +1125,26 @@ hold, one that never evaluates to `true` (`never`):
 - that a variable of a set of a refinement whose predicate is `false` isn't the
   empty set (`neEmpty`): such a set is empty, as Inox types it.
 
+## Solutions of the types of the input ([`TypedSolutions/`](../Inox/TypedSolutions/Sound.lean))
+
+The theorems on the terms read the typings of the query's variables as `true`
+(`typingsTrue`), so they don't cover the facts that follow from these typings:
+the clauses tagged `typing holds`, and the unrollings of the types that these
+reach. `no_typed_solution_tr` is about the solutions whose values have the
+types of the certificate's input instead (`Typed`), through the link of the
+input with the query: their types in the program with the refinements of the
+fields of the input, the refined results of the applications of the variables
+of function values, and members of the sets of refined integers that satisfy
+their predicates. The check covers these facts with the recognizers of the
+theorem on the input (`typedCovered`, in `Check.lean`), without the check that
+the input is lowered to the query; the link only selects the refinements.
+
+A typing of an element of a domain under a binder, such as the guard
+`((as typing!k T) "contract-domain" w)` of a quantifier, is part of the
+formula: where `T` is a refinement of the integers or the Booleans, the source
+expressions read it as its predicate at the element (`refinedPred`), and as
+`true` otherwise.
+
 ## The variants that trust something
 
 - `no_input_solution_tr` is `no_input_solution` where the facts that the check
