@@ -3347,6 +3347,7 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
         match Inox.Input.readSortTy c [] 100 s with
         | some (.ADTType a tps) => pure (x, .ADTType a tps)
         | some (.SetType A) => pure (x, .SetType A)
+        | some (.BagType A) => pure (x, .BagType A)
         | some (.MapType K V) => pure (x, .MapType K V)
         | some (.TupleType Ts) => pure (x, .TupleType Ts)
         -- a function of other parameters or results than `isFunTy` reads, such as a function

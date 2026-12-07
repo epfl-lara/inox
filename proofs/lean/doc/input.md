@@ -186,6 +186,11 @@ How the input is read:
   operations around it give (`widthOf`), and the extension. `bv2nat` is a
   `BVToInt`, and `(_ int2bv w)` a signed `IntToBV`, which Inox marks
   `:unsigned` where it isn't.
+- **Bags.** A variable of a bag is read at its sort (`Bag A`), and
+  `(bag.singleton e n)` is the bag literal of the one element `e` with the
+  multiplicity `n`, of the elements of the input: the links don't relate bags
+  to the encoder's trees in the query yet, so that the lowering of a constraint
+  with bags is trusted.
 
 On the corpus it covers 48 of the 72 constraints, among which that of
 `bags/split-preserves-content`, with its two recursive functions, and those

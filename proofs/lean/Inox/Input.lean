@@ -1187,6 +1187,7 @@ def readSortTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
     | .expr [.atom "Array", k, v] => do
       pure (.MapType (← readSortTy c B n k) (← readSortTy c B n v))
     | .expr [.atom "Set", a] => do pure (.SetType (← readSortTy c B n a))
+    | .expr [.atom "Bag", a] => do pure (.BagType (← readSortTy c B n a))
     | .expr (.atom "Tuple" :: xs) => do
       -- a component that is named may be refined, and the components after it may depend on it
       let cs ← xs.mapM fun
@@ -1420,6 +1421,10 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
       | none => do pure (.Let x (← readExpr c n a) (← readExpr c n b))
     | .expr [.atom "assume", p, b] => do pure (.Assume (← readExpr c n p) (← readExpr c n b))
     | .expr [.atom "as", .atom "bag.empty", t] => pure (.FiniteBag [] (readTy t))
+    -- a bag of one element, of the elements, which Inox prints without its sort
+    | .expr [.atom "bag.singleton", e, k] => do
+      pure (.FiniteBag [.ExprPair (← readExpr c n e) (← readExpr c n k)]
+        (if c.ints then .IntegerType else .TypeParameter c.elem))
     | .expr [.atom "as", .atom "emptyset", t] => pure (.FiniteSet [] (tyOf c t))
     | .expr [.atom "/", .atom a, .atom b] =>
       if !a.isEmpty && a.all Char.isDigit && !b.isEmpty && b.all Char.isDigit then
