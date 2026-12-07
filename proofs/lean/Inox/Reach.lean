@@ -339,7 +339,1199 @@ theorem reach_or (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : Prog
 
 end Lists
 
-set_option maxHeartbeats 1600000 in
+/-- The case of `.Plus a b` of `called_of_reachesW`. -/
+private theorem reach_plus {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (ha : HasTy D S Γ a .IntegerType)
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.Plus a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, Ty.isBv, 
+    Bool.false_eq_true, ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.Minus a b` of `called_of_reachesW`. -/
+private theorem reach_minus {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (ha : HasTy D S Γ a .IntegerType)
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.Minus a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, Ty.isBv, 
+    Bool.false_eq_true, ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.Times a b` of `called_of_reachesW`. -/
+private theorem reach_times {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (ha : HasTy D S Γ a .IntegerType)
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.Times a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, Ty.isBv, 
+    Bool.false_eq_true, ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.Division a b` of `called_of_reachesW`. -/
+private theorem reach_div {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (ha : HasTy D S Γ a .IntegerType)
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.Division a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, isReal_eq ha, Ty.isBv, Ty.isReal, 
+    Bool.false_eq_true, ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.Remainder a b` of `called_of_reachesW`. -/
+private theorem reach_rem {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (ha : HasTy D S Γ a .IntegerType)
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.Remainder a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, Ty.isBv, 
+    Bool.false_eq_true, ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.Modulo a b` of `called_of_reachesW`. -/
+private theorem reach_mod {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (ha : HasTy D S Γ a .IntegerType)
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.Modulo a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, Ty.isBv, 
+    Bool.false_eq_true, ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.LessThan a b` of `called_of_reachesW`. -/
+private theorem reach_lt {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (ha : HasTy D S Γ a .IntegerType)
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.LessThan a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, Ty.isBv, 
+    Bool.false_eq_true, ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.GreaterThan a b` of `called_of_reachesW`. -/
+private theorem reach_gt {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (ha : HasTy D S Γ a .IntegerType)
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.GreaterThan a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, Ty.isBv, 
+    Bool.false_eq_true, ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.LessEquals a b` of `called_of_reachesW`. -/
+private theorem reach_le {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (ha : HasTy D S Γ a .IntegerType)
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.LessEquals a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, Ty.isBv, 
+    Bool.false_eq_true, ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.GreaterEquals a b` of `called_of_reachesW`. -/
+private theorem reach_ge {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (ha : HasTy D S Γ a .IntegerType)
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.GreaterEquals a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, Ty.isBv, 
+    Bool.false_eq_true, ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.Plus a b` of `called_of_reachesW`. -/
+private theorem reach_bvPlus {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {s : Bool} {m : Int}
+    (ha : HasTy D S Γ a (.BVType s m))
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.Plus a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, Ty.isBv, 
+    ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.Minus a b` of `called_of_reachesW`. -/
+private theorem reach_bvMinus {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {s : Bool} {m : Int}
+    (ha : HasTy D S Γ a (.BVType s m))
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.Minus a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, Ty.isBv, 
+    ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.Times a b` of `called_of_reachesW`. -/
+private theorem reach_bvTimes {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {s : Bool} {m : Int}
+    (ha : HasTy D S Γ a (.BVType s m))
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.Times a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, Ty.isBv, 
+    ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.Division a b` of `called_of_reachesW`. -/
+private theorem reach_bvDiv {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int}
+    (ha : HasTy D S Γ a (.BVType false m))
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.Division a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, isSigned_eq ha, Ty.isBv, Ty.isSigned,
+    Bool.false_eq_true, ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.Remainder a b` of `called_of_reachesW`. -/
+private theorem reach_bvRem {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int}
+    (ha : HasTy D S Γ a (.BVType false m))
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.Remainder a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, isSigned_eq ha, Ty.isBv, Ty.isSigned,
+    Bool.false_eq_true, ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.Modulo a b` of `called_of_reachesW`. -/
+private theorem reach_bvMod {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int}
+    (ha : HasTy D S Γ a (.BVType false m))
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.Modulo a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, isSigned_eq ha, Ty.isBv, Ty.isSigned,
+    Bool.false_eq_true, ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.LessThan a b` of `called_of_reachesW`. -/
+private theorem reach_bvLt {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int}
+    (ha : HasTy D S Γ a (.BVType false m))
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.LessThan a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, isSigned_eq ha, Ty.isBv, Ty.isSigned,
+    Bool.false_eq_true, ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.GreaterThan a b` of `called_of_reachesW`. -/
+private theorem reach_bvGt {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int}
+    (ha : HasTy D S Γ a (.BVType false m))
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.GreaterThan a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, isSigned_eq ha, Ty.isBv, Ty.isSigned,
+    Bool.false_eq_true, ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.LessEquals a b` of `called_of_reachesW`. -/
+private theorem reach_bvLe {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int}
+    (ha : HasTy D S Γ a (.BVType false m))
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.LessEquals a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, isSigned_eq ha, Ty.isBv, Ty.isSigned,
+    Bool.false_eq_true, ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.GreaterEquals a b` of `called_of_reachesW`. -/
+private theorem reach_bvGe {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int}
+    (ha : HasTy D S Γ a (.BVType false m))
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.GreaterEquals a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, isSigned_eq ha, Ty.isBv, Ty.isSigned,
+    Bool.false_eq_true, ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.Division a b` of `called_of_reachesW`. -/
+private theorem reach_sDiv {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int}
+    (ha : HasTy D S Γ a (.BVType true m))
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.Division a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, isSigned_eq ha, Ty.isBv, Ty.isSigned,
+    ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.Remainder a b` of `called_of_reachesW`. -/
+private theorem reach_sRem {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int}
+    (ha : HasTy D S Γ a (.BVType true m))
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.Remainder a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, isSigned_eq ha, Ty.isBv, Ty.isSigned,
+    ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.Modulo a b` of `called_of_reachesW`. -/
+private theorem reach_sMod {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int}
+    (ha : HasTy D S Γ a (.BVType true m))
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.Modulo a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, isSigned_eq ha, Ty.isBv, Ty.isSigned,
+    ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.LessThan a b` of `called_of_reachesW`. -/
+private theorem reach_sLt {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int}
+    (ha : HasTy D S Γ a (.BVType true m))
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.LessThan a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, isSigned_eq ha, Ty.isBv, Ty.isSigned,
+    ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.GreaterThan a b` of `called_of_reachesW`. -/
+private theorem reach_sGt {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int}
+    (ha : HasTy D S Γ a (.BVType true m))
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.GreaterThan a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, isSigned_eq ha, Ty.isBv, Ty.isSigned,
+    ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.LessEquals a b` of `called_of_reachesW`. -/
+private theorem reach_sLe {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int}
+    (ha : HasTy D S Γ a (.BVType true m))
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.LessEquals a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, isSigned_eq ha, Ty.isBv, Ty.isSigned,
+    ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.GreaterEquals a b` of `called_of_reachesW`. -/
+private theorem reach_sGe {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int}
+    (ha : HasTy D S Γ a (.BVType true m))
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.GreaterEquals a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, isSigned_eq ha, Ty.isBv, Ty.isSigned,
+    ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.BVAnd a b` of `called_of_reachesW`. -/
+private theorem reach_bvAnd {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.BVAnd a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, 
+    reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.BVOr a b` of `called_of_reachesW`. -/
+private theorem reach_bvOr {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.BVOr a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, 
+    reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.BVXor a b` of `called_of_reachesW`. -/
+private theorem reach_bvXor {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.BVXor a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, 
+    reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.BVShiftLeft a b` of `called_of_reachesW`. -/
+private theorem reach_bvShl {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.BVShiftLeft a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, 
+    reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.BVAShiftRight a b` of `called_of_reachesW`. -/
+private theorem reach_bvAShr {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.BVAShiftRight a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, 
+    reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.BVLShiftRight a b` of `called_of_reachesW`. -/
+private theorem reach_bvLShr {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.BVLShiftRight a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, 
+    reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.Plus a b` of `called_of_reachesW`. -/
+private theorem reach_rPlus {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (ha : HasTy D S Γ a .RealType)
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.Plus a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, Ty.isBv, 
+    Bool.false_eq_true, ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.Minus a b` of `called_of_reachesW`. -/
+private theorem reach_rMinus {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (ha : HasTy D S Γ a .RealType)
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.Minus a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, Ty.isBv, 
+    Bool.false_eq_true, ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.Times a b` of `called_of_reachesW`. -/
+private theorem reach_rTimes {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (ha : HasTy D S Γ a .RealType)
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.Times a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, Ty.isBv, 
+    Bool.false_eq_true, ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.Division a b` of `called_of_reachesW`. -/
+private theorem reach_rDiv {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (ha : HasTy D S Γ a .RealType)
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.Division a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, isReal_eq ha, Ty.isBv, Ty.isReal, 
+    Bool.false_eq_true, ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.LessThan a b` of `called_of_reachesW`. -/
+private theorem reach_rLt {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (ha : HasTy D S Γ a .RealType)
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.LessThan a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, Ty.isBv, 
+    Bool.false_eq_true, ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.GreaterThan a b` of `called_of_reachesW`. -/
+private theorem reach_rGt {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (ha : HasTy D S Γ a .RealType)
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.GreaterThan a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, Ty.isBv, 
+    Bool.false_eq_true, ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.LessEquals a b` of `called_of_reachesW`. -/
+private theorem reach_rLe {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (ha : HasTy D S Γ a .RealType)
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.LessEquals a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, Ty.isBv, 
+    Bool.false_eq_true, ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `.GreaterEquals a b` of `called_of_reachesW`. -/
+private theorem reach_rGe {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (ha : HasTy D S Γ a .RealType)
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.GreaterEquals a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, isBv_eq ha, Ty.isBv, 
+    Bool.false_eq_true, ↓reduceIte, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `if` of `called_of_reachesW`. -/
+private theorem reach_ite (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+    {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {ec et ee : Expr}
+    (htc : HasTy D S Γ ec .BooleanType) (ihc : Reach G O P D S n Γ ec)
+    (iha : Reach G O P D S n Γ et) (ihb : Reach G O P D S n Γ ee) :
+    Reach G O P D S n Γ (.IfExpr ec et ee) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i b hb
+  have hcM := (hT _ _ htc).trans
+    ((ev hO hty hS hPD hct htc env _ hE (eval_bool_ok hb)).2 M hw hc hV)
+  simp only [tr, reachesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
+  rcases hr with ((hr | ⟨hred, hr⟩) | ⟨hred, hr⟩) | ⟨hra, hrb⟩
+  · exact ihc env _ hE (eval_bool_ok hb) M hw hc hV N w hN hT K hK c hr
+  · have hb' := red_agrees hty hN hK hcM hred
+    subst hb'
+    rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
+    exact iha env v hE he M hw hc hV N w hN hT K hK c hr
+  · have hb' := red_agrees hty hN hK hcM hred
+    subst hb'
+    rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
+    exact ihb env v hE he M hw hc hV N w hN hT K hK c hr
+  · cases b
+    · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
+      exact ihb env v hE he M hw hc hV N w hN hT K hK c hrb
+    · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
+      exact iha env v hE he M hw hc hV N w hN hT K hK c hra
+
+/-- The case of `And` of `called_of_reachesW`. -/
+private theorem reach_conj (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
+    {es : List Expr} (hes : ∀ e ∈ es, HasTy D S Γ e .BooleanType)
+    (ih : ∀ e ∈ es, Reach G O P D S n Γ e) : Reach G O P D S n Γ (.And es) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  simp only [tr, trs_eq] at hr
+  exact reach_and hE hw hc hV hN hT hK hO hty hS hPD hct es v hes ih he hr
+
+/-- The case of `Or` of `called_of_reachesW`. -/
+private theorem reach_disj (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
+    {es : List Expr} (hes : ∀ e ∈ es, HasTy D S Γ e .BooleanType)
+    (ih : ∀ e ∈ es, Reach G O P D S n Γ e) : Reach G O P D S n Γ (.Or es) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  simp only [tr, trs_eq] at hr
+  exact reach_or hE hw hc hV hN hT hK hO hty hS hPD hct es v hes ih he hr
+
+/-- The case of `Not` of `called_of_reachesW`. -/
+private theorem reach_not {n : Int} {Γ : List (Id × Ty)} {a : Expr}
+    (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.Not a) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i b hb
+  simp only [tr, reachesW] at hr
+  exact ih env _ hE (eval_bool_ok hb) M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `Implies` of `called_of_reachesW`. -/
+private theorem reach_implies (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {a b : Expr}
+    (hta : HasTy D S Γ a .BooleanType)
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.Implies a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  have haM := (hT _ _ hta).trans
+    ((ev hO hty hS hPD hct hta env _ hE (eval_bool_ok hx)).2 M hw hc hV)
+  simp only [tr, reachesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
+  rcases hr with hr | ⟨hred, hr⟩
+  · exact iha env _ hE (eval_bool_ok hx) M hw hc hV N w hN hT K hK c hr
+  · have hb' := red_agrees hty hN hK haM hred
+    subst hb'
+    rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
+    ok_split he
+    rename_i y hy
+    exact ihb env _ hE (eval_bool_ok hy) M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `Equals` of `called_of_reachesW`. -/
+private theorem reach_equals {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.Equals a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `UMinus` of integers of `called_of_reachesW`. -/
+private theorem reach_uminus {n : Int} {Γ : List (Id × Ty)} {a : Expr}
+    (ha : HasTy D S Γ a .IntegerType) (ih : Reach G O P D S n Γ a) :
+    Reach G O P D S n Γ (.UMinus a) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  simp only [tr, isBv_eq ha, Ty.isBv, Bool.false_eq_true, ↓reduceIte, reachesW] at hr
+  exact ih env _ hE hx M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `UMinus` of bit-vectors of `called_of_reachesW`. -/
+private theorem reach_bvNeg {n : Int} {Γ : List (Id × Ty)} {a : Expr} {s : Bool} {m : Int}
+    (ha : HasTy D S Γ a (.BVType s m)) (ih : Reach G O P D S n Γ a) :
+    Reach G O P D S n Γ (.UMinus a) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  simp only [tr, isBv_eq ha, Ty.isBv, ↓reduceIte, reachesW] at hr
+  exact ih env _ hE hx M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `BVNot` of `called_of_reachesW`. -/
+private theorem reach_bvNot {n : Int} {Γ : List (Id × Ty)} {a : Expr}
+    (ih : Reach G O P D S n Γ a) :
+    Reach G O P D S n Γ (.BVNot a) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  simp only [tr, reachesW] at hr
+  exact ih env _ hE hx M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `UMinus` of reals of `called_of_reachesW`. -/
+private theorem reach_rNeg {n : Int} {Γ : List (Id × Ty)} {a : Expr}
+    (ha : HasTy D S Γ a .RealType) (ih : Reach G O P D S n Γ a) :
+    Reach G O P D S n Γ (.UMinus a) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  simp only [tr, isBv_eq ha, Ty.isBv, Bool.false_eq_true, ↓reduceIte, reachesW] at hr
+  exact ih env _ hE hx M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `BVUnsignedToSigned` of `called_of_reachesW`. -/
+private theorem reach_u2s {n : Int} {Γ : List (Id × Ty)} {a : Expr}
+    (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.BVUnsignedToSigned a) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  simp only [tr] at hr
+  exact ih env _ hE hx M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `BVSignedToUnsigned` of `called_of_reachesW`. -/
+private theorem reach_s2u {n : Int} {Γ : List (Id × Ty)} {a : Expr}
+    (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.BVSignedToUnsigned a) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  simp only [tr] at hr
+  exact ih env _ hE hx M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `BVNarrowingCast` of `called_of_reachesW`. -/
+private theorem reach_narrow {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Int}
+    (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.BVNarrowingCast a k) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  simp only [tr] at hr
+  simp only [reachesW] at hr
+  exact ih env _ hE hx M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `BVWideningCast` of `called_of_reachesW`. -/
+private theorem reach_widen {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Int}
+    (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.BVWideningCast a k) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  simp only [tr] at hr
+  split at hr <;> exact ih env _ hE hx M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `BVToInt` of `called_of_reachesW`. -/
+private theorem reach_bv2int {n : Int} {Γ : List (Id × Ty)} {a : Expr}
+    (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.BVToInt a) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  simp only [tr] at hr
+  split at hr <;>
+    (simp only [reachesW] at hr
+     exact ih env _ hE hx M hw hc hV N w hN hT K hK c hr)
+
+/-- The case of `IntToBV` of `called_of_reachesW`. -/
+private theorem reach_int2bv {n : Int} {Γ : List (Id × Ty)} {a : Expr} {s : Bool} {k : Int}
+    (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.IntToBV k s a) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i i hi
+  simp only [tr, reachesW] at hr
+  exact ih env _ hE (eval_int_ok hi) M hw hc hV N w hN hT K hK c hr
+
+/-- The case of a singleton set of `called_of_reachesW`. -/
+private theorem reach_setOne {n : Int} {Γ : List (Id × Ty)} {a : Expr} {A : Ty}
+    (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.FiniteSet [a] A) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i vs hvs
+  rw [feval_list] at hvs
+  ok_split hvs
+  rename_i x hx
+  simp only [tr, trs, reachesW] at hr
+  exact ih env _ hE hx M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `SetAdd` of `called_of_reachesW`. -/
+private theorem reach_setAdd {n : Int} {Γ : List (Id × Ty)} {s a : Expr}
+    (ihs : Reach G O P D S n Γ s) (iha : Reach G O P D S n Γ a) :
+    Reach G O P D S n Γ (.SetAdd s a) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i sv hs'
+  ok_split he
+  rename_i x hx
+  simp only [tr, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihs env _ hE (eval_set_ok hs') M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `ElementOfSet` of `called_of_reachesW`. -/
+private theorem reach_elementOf {n : Int} {Γ : List (Id × Ty)} {a s : Expr}
+    (iha : Reach G O P D S n Γ a) (ihs : Reach G O P D S n Γ s) :
+    Reach G O P D S n Γ (.ElementOfSet a s) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i sv hs'
+  simp only [tr, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihs env _ hE (eval_set_ok hs') M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `SubsetOf` of `called_of_reachesW`. -/
+private theorem reach_subsetOf {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
+    (ihs : Reach G O P D S n Γ s) (ihu : Reach G O P D S n Γ u) :
+    Reach G O P D S n Γ (.SubsetOf s u) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i sv hs'
+  ok_split he
+  rename_i uv hu'
+  simp only [tr, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact ihs env _ hE (eval_set_ok hs') M hw hc hV N w hN hT K hK c hr
+  · exact ihu env _ hE (eval_set_ok hu') M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `SetUnion` of `called_of_reachesW`. -/
+private theorem reach_setUnion {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
+    (ihs : Reach G O P D S n Γ s) (ihu : Reach G O P D S n Γ u) :
+    Reach G O P D S n Γ (.SetUnion s u) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i sv hs'
+  ok_split he
+  rename_i uv hu'
+  simp only [tr, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact ihs env _ hE (eval_set_ok hs') M hw hc hV N w hN hT K hK c hr
+  · exact ihu env _ hE (eval_set_ok hu') M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `SetIntersection` of `called_of_reachesW`. -/
+private theorem reach_setInter {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
+    (ihs : Reach G O P D S n Γ s) (ihu : Reach G O P D S n Γ u) :
+    Reach G O P D S n Γ (.SetIntersection s u) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i sv hs'
+  ok_split he
+  rename_i uv hu'
+  simp only [tr, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact ihs env _ hE (eval_set_ok hs') M hw hc hV N w hN hT K hK c hr
+  · exact ihu env _ hE (eval_set_ok hu') M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `SetDifference` of `called_of_reachesW`. -/
+private theorem reach_setDiff {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
+    (ihs : Reach G O P D S n Γ s) (ihu : Reach G O P D S n Γ u) :
+    Reach G O P D S n Γ (.SetDifference s u) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i sv hs'
+  ok_split he
+  rename_i uv hu'
+  simp only [tr, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact ihs env _ hE (eval_set_ok hs') M hw hc hV N w hN hT K hK c hr
+  · exact ihu env _ hE (eval_set_ok hu') M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `MapApply` of `called_of_reachesW`. -/
+private theorem reach_mapApply {n : Int} {Γ : List (Id × Ty)} {m k : Expr}
+    (ihm : Reach G O P D S n Γ m) (ihk : Reach G O P D S n Γ k) :
+    Reach G O P D S n Γ (.MapApply m k) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i mv hm
+  ok_split he
+  rename_i x hx
+  simp only [tr, reachesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact ihm env _ hE hm M hw hc hV N w hN hT K hK c hr
+  · exact ihk env _ hE hx M hw hc hV N w hN hT K hK c hr
+
+/-- The case of `MapUpdated` of `called_of_reachesW`. -/
+private theorem reach_mapUpdated {n : Int} {Γ : List (Id × Ty)} {m k u : Expr}
+    (ihm : Reach G O P D S n Γ m) (ihk : Reach G O P D S n Γ k) (ihw : Reach G O P D S n Γ u) :
+    Reach G O P D S n Γ (.MapUpdated m k u) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i mv hm
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [tr, reachesW, Bool.or_eq_true] at hr
+  rcases hr with (hr | hr) | hr
+  · exact ihm env _ hE hm M hw hc hV N w hN hT K hK c hr
+  · exact ihk env _ hE hx M hw hc hV N w hN hT K hK c hr
+  · exact ihw env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of the call of a function of `called_of_reachesW`. -/
+private theorem reach_invoke (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
+    {s : Sig} {args : List Expr} (hs : findSig S s.name = some s)
+    (hl : args.length = s.params.length)
+    (hargs : ∀ p ∈ args.zip (s.params.map Prod.snd), HasTy D S Γ p.1 p.2)
+    (ih : ∀ p ∈ args.zip (s.params.map Prod.snd), Reach G O P D S n Γ p.1) :
+    Reach G O P D S n Γ (.FunctionInvocation s.name [] args) := by
+  have hPD := hP.data
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i vs hvs
+  have hmem := (findSig_spec hs).1
+  have hlen : args.length = (s.params.map Prod.snd).length := by simpa using hl
+  simp only [tr, hs, trs_eq] at hr
+  rcases reaches_spine _ _ hr with hr | hr | hr
+  · obtain ⟨hvsT, hvsM⟩ := ev_list hE args (s.params.map Prod.snd) vs hlen
+      (fun p hp => ev hO hty hS hPD hct (hargs p hp)) hvs
+    rw [call_tenv hP hmem] at he
+    exact ⟨s, hmem, _, vs, hr.2.symm,
+      (through_list hT args _ hlen hargs).trans (hvsM M hw hc hV), hvsT, n, v, .inl he⟩
+  · split at hr <;> simp [reachesW] at hr
+  · exact reach_list hE hw hc hV hN hT hK args _ vs ih hlen hvs hr
+
+/-- The case of the application of a function value of `called_of_reachesW`. -/
+private theorem reach_app (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
+    {f : Expr} {args : List Expr} {As : List Ty} {B : Ty} {s : Sig}
+    (hs : findApp S As B = some s) (hf : HasTy D S Γ f (.FunctionType As B))
+    (hl : args.length = As.length) (hargs : ∀ p ∈ args.zip As, HasTy D S Γ p.1 p.2)
+    (ihf : Reach G O P D S n Γ f) (ih : ∀ p ∈ args.zip As, Reach G O P D S n Γ p.1) :
+    Reach G O P D S n Γ (.Application f args) := by
+  have hPD := hP.data
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i cv hcv
+  ok_split he
+  rename_i vs hvs
+  obtain ⟨hmem, happ, hps, hret⟩ := findApp_spec hs
+  have hall : ∀ p ∈ (f :: args).zip (.FunctionType As B :: As), HasTy D S Γ p.1 p.2 := by
+    intro p hp
+    simp only [List.zip_cons_cons, List.mem_cons] at hp
+    rcases hp with rfl | hp
+    · exact hf
+    · exact hargs p hp
+  have hih : ∀ p ∈ (f :: args).zip (.FunctionType As B :: As), Reach G O P D S n Γ p.1 := by
+    intro p hp
+    simp only [List.zip_cons_cons, List.mem_cons] at hp
+    rcases hp with rfl | hp
+    · exact ihf
+    · exact ih p hp
+  have hlen : (f :: args).length = (Ty.FunctionType As B :: As).length := by simp [hl]
+  have hfl : feval_list G O P n env (f :: args) = .Ok (cv :: vs) := by
+    rw [feval_list, hcv]; dsimp only; rw [hvs]
+  simp only [tr, tyE_eq hf, hs, trs_eq] at hr
+  rcases reaches_spine _ _ hr with hr | hr | hr
+  · obtain ⟨hvsT, hvsM⟩ := ev_list hE (f :: args) (.FunctionType As B :: As) (cv :: vs) hlen
+      (fun p hp => ev hO hty hS hPD hct (hall p hp)) hfl
+    exact ⟨s, hmem, _, cv :: vs, hr.2.symm,
+      (through_list hT (f :: args) _ hlen hall).trans (hvsM M hw hc hV),
+      by rw [hps]; exact hvsT, n, v, .inr ⟨happ, cv, vs, rfl, he⟩⟩
+  · split at hr <;> simp [reachesW] at hr
+  · exact reach_list hE hw hc hV hN hT hK (f :: args) _ (cv :: vs) hih hlen hfl hr
+
+/-- The case of `Assume` of `called_of_reachesW`. -/
+private theorem reach_assume {n : Int} {Γ : List (Id × Ty)} {p b : Expr}
+    (ihb : Reach G O P D S n Γ b) : Reach G O P D S n Γ (.Assume p b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  cases x
+  · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
+    cases he
+  · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
+    simp only [tr] at hr
+    exact ihb env v hE he M hw hc hV N w hN hT K hK c hr
+
+/-- The case of a universal assumption of `called_of_reachesW`. -/
+private theorem reach_assumeAll {n : Int} {Γ : List (Id × Ty)} {x : Id} {T : Ty} {q b : Expr}
+    (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.Assume (.Forall [.Param x T] q) b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i y hy
+  cases y
+  · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
+    cases he
+  · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
+    simp only [tr] at hr
+    exact ihb env v hE he M hw hc hV N w hN hT K hK c hr
+
+/-- The case of a constructor of `called_of_reachesW`. -/
+private theorem reach_adt {n : Int} {Γ : List (Id × Ty)} {k : Id} {d : Data} {i : Nat}
+    {fs : List (Id × Ty)} {args : List Expr} (hk : findCtor D k = some (d, i, fs))
+    (hl : args.length = fs.length)
+    (ih : ∀ p ∈ args.zip (fs.map Prod.snd), Reach G O P D S n Γ p.1) :
+    Reach G O P D S n Γ (.ADT k [] args) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i vs hvs
+  have hlen : args.length = (fs.map Prod.snd).length := by simpa using hl
+  simp only [tr, hk, trs_eq] at hr
+  rcases reaches_spine _ _ hr with hr | hr | hr
+  · simp [isCall] at hr
+  · split at hr <;> simp [reachesW] at hr
+  · exact reach_list hE hw hc hV hN hT hK args _ vs ih hlen hvs hr
+
+/-- The case of a tuple of `called_of_reachesW`. -/
+private theorem reach_tuple {n : Int} {Γ : List (Id × Ty)} {es : List Expr} {Ts : List Ty}
+    (hTT : FragTy D (.TupleType Ts)) (hl : es.length = Ts.length)
+    (hes : ∀ p ∈ es.zip Ts, HasTy D S Γ p.1 p.2)
+    (ih : ∀ p ∈ es.zip Ts, Reach G O P D S n Γ p.1) :
+    Reach G O P D S n Γ (.Tuple es) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i vs hvs
+  obtain ⟨_, d, _, _, _, hT'⟩ := fragTy_tuple hTT
+  simp only [tr, tyEs_of hl hes, hT', trs_eq] at hr
+  rcases reaches_spine _ _ hr with hr | hr | hr
+  · simp [isCall] at hr
+  · split at hr <;> simp [reachesW] at hr
+  · exact reach_list hE hw hc hV hN hT hK es _ vs ih hl hvs hr
+
+/-- The case of a tuple component of `called_of_reachesW`. -/
+private theorem reach_tupSel (hS : SigOk D S) {n : Int} {Γ : List (Id × Ty)} {a : Expr}
+    {Ts : List Ty} {i : Int} (hta : HasTy D S Γ a (.TupleType Ts))
+    (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.TupleSelect a i) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i y hy
+  obtain ⟨_, d, _, _, _, hT'⟩ := fragTy_tuple (hta.fragTy hS)
+  simp [tr, tyE_eq hta, hT', reachesW, isCall] at hr
+  exact ih env _ hE hy M hw hc hV N w hN hT K hK c hr
+
+/-- The case of a tester of `called_of_reachesW`. -/
+private theorem reach_isCons {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Id} {d : Data}
+    {i : Nat} {fs : List (Id × Ty)} (hk : findCtor D k = some (d, i, fs))
+    (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.IsConstructor a k) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  simp [tr, hk, reachesW, isCall] at hr
+  exact ih env _ hE hx M hw hc hV N w hN hT K hK c hr
+
+/-- The case of a selector of `called_of_reachesW`. -/
+private theorem reach_sel {n : Int} {Γ : List (Id × Ty)} {a : Expr} {x : Id} {d : Data}
+    {i j : Nat} {T : Ty} (hx : findSel D x = some (d, i, j, T))
+    (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.ADTSelector a x) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [feval] at he
+  ok_split he
+  rename_i y hy
+  simp [tr, hx, reachesW, isCall] at hr
+  exact ih env _ hE hy M hw hc hV N w hN hT K hK c hr
+
 /-- The calls that evaluation goes through have values: where an expression of the fragment has a
 value in the models where the calls and the variables agree, each call that its term reaches,
 through `w` and under literals that have their values in a model where the terms have through `w`
@@ -354,327 +1546,89 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
     simp [tr, hx, reachesW] at hr
   | int i => intro env v hE he M hw hc hV N w hN hT K hK c hr; simp [tr, reachesW] at hr
   | bool b => intro env v hE he M hw hc hV N w hN hT K hK c hr; simp [tr, reachesW] at hr
-  | ite htc _ _ ihc iha ihb =>
-    intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
-    ok_split he
-    rename_i b hb
-    have hcM := (hT _ _ htc).trans
-      ((ev hO hty hS hPD hct htc env _ hE (eval_bool_ok hb)).2 M hw hc hV)
-    simp only [tr, reachesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
-    rcases hr with ((hr | ⟨hred, hr⟩) | ⟨hred, hr⟩) | ⟨hra, hrb⟩
-    · exact ihc env _ hE (eval_bool_ok hb) M hw hc hV N w hN hT K hK c hr
-    · have hb' := red_agrees hty hN hK hcM hred
-      subst hb'
-      rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
-      exact iha env v hE he M hw hc hV N w hN hT K hK c hr
-    · have hb' := red_agrees hty hN hK hcM hred
-      subst hb'
-      rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
-      exact ihb env v hE he M hw hc hV N w hN hT K hK c hr
-    · cases b
-      · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
-        exact ihb env v hE he M hw hc hV N w hN hT K hK c hrb
-      · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
-        exact iha env v hE he M hw hc hV N w hN hT K hK c hra
-  | @and Γ es hes ih =>
-    intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
-    simp only [tr, trs_eq] at hr
-    exact reach_and hE hw hc hV hN hT hK hO hty hS hPD hct es v hes ih he hr
-  | @or Γ es hes ih =>
-    intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
-    simp only [tr, trs_eq] at hr
-    exact reach_or hE hw hc hV hN hT hK hO hty hS hPD hct es v hes ih he hr
-  | not _ ih =>
-    intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
-    ok_split he
-    rename_i b hb
-    simp only [tr, reachesW] at hr
-    exact ih env _ hE (eval_bool_ok hb) M hw hc hV N w hN hT K hK c hr
-  | @implies Γ a b hta _ iha ihb =>
-    intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
-    ok_split he
-    rename_i x hx
-    have haM := (hT _ _ hta).trans
-      ((ev hO hty hS hPD hct hta env _ hE (eval_bool_ok hx)).2 M hw hc hV)
-    simp only [tr, reachesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
-    rcases hr with hr | ⟨hred, hr⟩
-    · exact iha env _ hE (eval_bool_ok hx) M hw hc hV N w hN hT K hK c hr
-    · have hb' := red_agrees hty hN hK haM hred
-      subst hb'
-      rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
-      ok_split he
-      rename_i y hy
-      exact ihb env _ hE (eval_bool_ok hy) M hw hc hV N w hN hT K hK c hr
-  | @equals Γ a b T _ _ _ iha ihb =>
-    intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
-    ok_split he
-    rename_i x hx
-    ok_split he
-    rename_i y hy
-    simp only [tr, reachesW, Bool.or_eq_true] at hr
-    rcases hr with hr | hr
-    · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
-    · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
-  | plus ha _ iha ihb | minus ha _ iha ihb | times ha _ iha ihb | lt ha _ iha ihb
-    | gt ha _ iha ihb | div ha _ iha ihb | rem ha _ iha ihb | mod ha _ iha ihb
-    | le ha _ iha ihb | ge ha _ iha ihb | bvPlus ha _ iha ihb | bvMinus ha _ iha ihb
-    | bvTimes ha _ iha ihb | bvDiv ha _ iha ihb | bvRem ha _ iha ihb | bvLt ha _ iha ihb
-    | bvGt ha _ iha ihb | bvLe ha _ iha ihb | bvGe ha _ iha ihb | rPlus ha _ iha ihb
-    | rMinus ha _ iha ihb | rTimes ha _ iha ihb | rDiv ha _ iha ihb | rLt ha _ iha ihb
-    | rGt ha _ iha ihb | rLe ha _ iha ihb | rGe ha _ iha ihb | bvMod ha _ iha ihb
-    | sDiv ha _ iha ihb | sRem ha _ iha ihb | sMod ha _ iha ihb | sLt ha _ iha ihb
-    | sGt ha _ iha ihb | sLe ha _ iha ihb | sGe ha _ iha ihb | bvAnd ha _ iha ihb
-    | bvOr ha _ iha ihb | bvXor ha _ iha ihb | bvShl ha _ iha ihb | bvAShr ha _ iha ihb
-    | bvLShr ha _ iha ihb =>
-    intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
-    ok_split he
-    rename_i x hx
-    ok_split he
-    rename_i y hy
-    simp only [tr, isBv_eq ha, isReal_eq ha, isSigned_eq ha, Ty.isBv, Ty.isReal, Ty.isSigned,
-      Bool.false_eq_true, ↓reduceIte, reachesW, Bool.or_eq_true] at hr
-    rcases hr with hr | hr
-    · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
-    · exact ihb env _ hE hy M hw hc hV N w hN hT K hK c hr
+  | ite htc _ _ ihc iha ihb => exact reach_ite hO hty hS hPD hct htc ihc iha ihb
+  | and hes ih => exact reach_conj hO hty hS hPD hct hes ih
+  | or hes ih => exact reach_disj hO hty hS hPD hct hes ih
+  | not _ ih => exact reach_not ih
+  | implies hta _ iha ihb => exact reach_implies hO hty hS hPD hct hta iha ihb
+  | equals _ _ _ iha ihb => exact reach_equals iha ihb
+  | plus ha _ iha ihb => exact reach_plus ha iha ihb
+  | minus ha _ iha ihb => exact reach_minus ha iha ihb
+  | times ha _ iha ihb => exact reach_times ha iha ihb
+  | div ha _ iha ihb => exact reach_div ha iha ihb
+  | rem ha _ iha ihb => exact reach_rem ha iha ihb
+  | mod ha _ iha ihb => exact reach_mod ha iha ihb
+  | lt ha _ iha ihb => exact reach_lt ha iha ihb
+  | gt ha _ iha ihb => exact reach_gt ha iha ihb
+  | le ha _ iha ihb => exact reach_le ha iha ihb
+  | ge ha _ iha ihb => exact reach_ge ha iha ihb
+  | bvPlus ha _ iha ihb => exact reach_bvPlus ha iha ihb
+  | bvMinus ha _ iha ihb => exact reach_bvMinus ha iha ihb
+  | bvTimes ha _ iha ihb => exact reach_bvTimes ha iha ihb
+  | bvDiv ha _ iha ihb => exact reach_bvDiv ha iha ihb
+  | bvRem ha _ iha ihb => exact reach_bvRem ha iha ihb
+  | bvMod ha _ iha ihb => exact reach_bvMod ha iha ihb
+  | bvLt ha _ iha ihb => exact reach_bvLt ha iha ihb
+  | bvGt ha _ iha ihb => exact reach_bvGt ha iha ihb
+  | bvLe ha _ iha ihb => exact reach_bvLe ha iha ihb
+  | bvGe ha _ iha ihb => exact reach_bvGe ha iha ihb
+  | sDiv ha _ iha ihb => exact reach_sDiv ha iha ihb
+  | sRem ha _ iha ihb => exact reach_sRem ha iha ihb
+  | sMod ha _ iha ihb => exact reach_sMod ha iha ihb
+  | sLt ha _ iha ihb => exact reach_sLt ha iha ihb
+  | sGt ha _ iha ihb => exact reach_sGt ha iha ihb
+  | sLe ha _ iha ihb => exact reach_sLe ha iha ihb
+  | sGe ha _ iha ihb => exact reach_sGe ha iha ihb
+  | bvAnd _ _ iha ihb => exact reach_bvAnd iha ihb
+  | bvOr _ _ iha ihb => exact reach_bvOr iha ihb
+  | bvXor _ _ iha ihb => exact reach_bvXor iha ihb
+  | bvShl _ _ iha ihb => exact reach_bvShl iha ihb
+  | bvAShr _ _ iha ihb => exact reach_bvAShr iha ihb
+  | bvLShr _ _ iha ihb => exact reach_bvLShr iha ihb
+  | rPlus ha _ iha ihb => exact reach_rPlus ha iha ihb
+  | rMinus ha _ iha ihb => exact reach_rMinus ha iha ihb
+  | rTimes ha _ iha ihb => exact reach_rTimes ha iha ihb
+  | rDiv ha _ iha ihb => exact reach_rDiv ha iha ihb
+  | rLt ha _ iha ihb => exact reach_rLt ha iha ihb
+  | rGt ha _ iha ihb => exact reach_rGt ha iha ihb
+  | rLe ha _ iha ihb => exact reach_rLe ha iha ihb
+  | rGe ha _ iha ihb => exact reach_rGe ha iha ihb
   | bvLit _ _ _ => intro env v hE he M hw hc hV N w hN hT K hK c hr; simp [tr, reachesW] at hr
   | frac _ =>
     intro env v hE he M hw hc hV N w hN hT K hK c hr
     simp only [tr, reachesW, lit] at hr
     split at hr <;> split at hr <;> simp [reachesW] at hr
-  | u2s _ ih | s2u _ ih =>
-    intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
-    ok_split he
-    rename_i x hx
-    simp only [tr] at hr
-    exact ih env _ hE hx M hw hc hV N w hN hT K hK c hr
-  | narrow _ _ _ ih | widen _ _ ih =>
-    intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
-    ok_split he
-    rename_i x hx
-    simp only [tr] at hr
-    first
-      | (simp only [reachesW] at hr
-         exact ih env _ hE hx M hw hc hV N w hN hT K hK c hr)
-      | (split at hr <;>
-          (simp only [reachesW] at hr
-           exact ih env _ hE hx M hw hc hV N w hN hT K hK c hr))
-  | bv2int _ ih =>
-    intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
-    ok_split he
-    rename_i x hx
-    simp only [tr] at hr
-    split at hr <;>
-      (simp only [reachesW] at hr
-       exact ih env _ hE hx M hw hc hV N w hN hT K hK c hr)
-  | int2bv _ _ ih =>
-    intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
-    ok_split he
-    rename_i i hi
-    simp only [tr, reachesW] at hr
-    exact ih env _ hE (eval_int_ok hi) M hw hc hV N w hN hT K hK c hr
-  | uminus ha ih | bvNeg ha ih | bvNot ha ih | rNeg ha ih =>
-    intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
-    ok_split he
-    rename_i x hx
-    simp only [tr, isBv_eq ha, Ty.isBv, Bool.false_eq_true, ↓reduceIte, reachesW] at hr
-    exact ih env _ hE hx M hw hc hV N w hN hT K hK c hr
+  | u2s _ ih => exact reach_u2s ih
+  | s2u _ ih => exact reach_s2u ih
+  | narrow _ _ _ ih => exact reach_narrow ih
+  | widen _ _ ih => exact reach_widen ih
+  | bv2int _ ih => exact reach_bv2int ih
+  | int2bv _ _ ih => exact reach_int2bv ih
+  | uminus ha ih => exact reach_uminus ha ih
+  | bvNeg ha ih => exact reach_bvNeg ha ih
+  | bvNot _ ih => exact reach_bvNot ih
+  | rNeg ha ih => exact reach_rNeg ha ih
   | setEmpty _ =>
     intro env v hE he M hw hc hV N w hN hT K hK c hr
     simp [tr, trs, reachesW] at hr
-  | setOne _ _ ih =>
-    intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
-    ok_split he
-    rename_i vs hvs
-    rw [feval_list] at hvs
-    ok_split hvs
-    rename_i x hx
-    simp only [tr, trs, reachesW] at hr
-    exact ih env _ hE hx M hw hc hV N w hN hT K hK c hr
-  | setAdd _ _ _ ihs iha =>
-    intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
-    ok_split he
-    rename_i sv hs'
-    ok_split he
-    rename_i x hx
-    simp only [tr, reachesW, Bool.or_eq_true] at hr
-    rcases hr with hr | hr
-    · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
-    · exact ihs env _ hE (eval_set_ok hs') M hw hc hV N w hN hT K hK c hr
-  | elementOf _ _ _ iha ihs =>
-    intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
-    ok_split he
-    rename_i x hx
-    ok_split he
-    rename_i sv hs'
-    simp only [tr, reachesW, Bool.or_eq_true] at hr
-    rcases hr with hr | hr
-    · exact iha env _ hE hx M hw hc hV N w hN hT K hK c hr
-    · exact ihs env _ hE (eval_set_ok hs') M hw hc hV N w hN hT K hK c hr
-  | subsetOf _ _ _ ihs ihu | setUnion _ _ _ ihs ihu | setInter _ _ _ ihs ihu | setDiff _ _ _ ihs ihu =>
-    intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
-    ok_split he
-    rename_i sv hs'
-    ok_split he
-    rename_i uv hu'
-    simp only [tr, reachesW, Bool.or_eq_true] at hr
-    rcases hr with hr | hr
-    · exact ihs env _ hE (eval_set_ok hs') M hw hc hV N w hN hT K hK c hr
-    · exact ihu env _ hE (eval_set_ok hu') M hw hc hV N w hN hT K hK c hr
-  | mapApply _ _ ihm ihk =>
-    intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
-    ok_split he
-    rename_i mv hm
-    ok_split he
-    rename_i x hx
-    simp only [tr, reachesW, Bool.or_eq_true] at hr
-    rcases hr with hr | hr
-    · exact ihm env _ hE hm M hw hc hV N w hN hT K hK c hr
-    · exact ihk env _ hE hx M hw hc hV N w hN hT K hK c hr
-  | mapUpdated _ _ _ ihm ihk ihw =>
-    intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
-    ok_split he
-    rename_i mv hm
-    ok_split he
-    rename_i x hx
-    ok_split he
-    rename_i y hy
-    simp only [tr, reachesW, Bool.or_eq_true] at hr
-    rcases hr with (hr | hr) | hr
-    · exact ihm env _ hE hm M hw hc hV N w hN hT K hK c hr
-    · exact ihk env _ hE hx M hw hc hV N w hN hT K hK c hr
-    · exact ihw env _ hE hy M hw hc hV N w hN hT K hK c hr
-  | @invoke Γ s args hs hl hargs ih =>
-    intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
-    ok_split he
-    rename_i vs hvs
-    have hmem := (findSig_spec hs).1
-    have hlen : args.length = (s.params.map Prod.snd).length := by simpa using hl
-    simp only [tr, hs, trs_eq] at hr
-    rcases reaches_spine _ _ hr with hr | hr | hr
-    · obtain ⟨hvsT, hvsM⟩ := ev_list hE args (s.params.map Prod.snd) vs hlen
-        (fun p hp => ev hO hty hS hPD hct (hargs p hp)) hvs
-      rw [call_tenv hP hmem] at he
-      exact ⟨s, hmem, _, vs, hr.2.symm,
-        (through_list hT args _ hlen hargs).trans (hvsM M hw hc hV), hvsT, n, v, .inl he⟩
-    · split at hr <;> simp [reachesW] at hr
-    · exact reach_list hE hw hc hV hN hT hK args _ vs ih hlen hvs hr
-  | @app Γ f args As B s hs hf hl hargs ihf ih =>
-    intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
-    ok_split he
-    rename_i cv hcv
-    ok_split he
-    rename_i vs hvs
-    obtain ⟨hmem, happ, hps, hret⟩ := findApp_spec hs
-    have hall : ∀ p ∈ (f :: args).zip (.FunctionType As B :: As), HasTy D S Γ p.1 p.2 := by
-      intro p hp
-      simp only [List.zip_cons_cons, List.mem_cons] at hp
-      rcases hp with rfl | hp
-      · exact hf
-      · exact hargs p hp
-    have hih : ∀ p ∈ (f :: args).zip (.FunctionType As B :: As), Reach G O P D S n Γ p.1 := by
-      intro p hp
-      simp only [List.zip_cons_cons, List.mem_cons] at hp
-      rcases hp with rfl | hp
-      · exact ihf
-      · exact ih p hp
-    have hlen : (f :: args).length = (Ty.FunctionType As B :: As).length := by simp [hl]
-    have hfl : feval_list G O P n env (f :: args) = .Ok (cv :: vs) := by
-      rw [feval_list, hcv]; dsimp only; rw [hvs]
-    simp only [tr, tyE_eq hf, hs, trs_eq] at hr
-    rcases reaches_spine _ _ hr with hr | hr | hr
-    · obtain ⟨hvsT, hvsM⟩ := ev_list hE (f :: args) (.FunctionType As B :: As) (cv :: vs) hlen
-        (fun p hp => ev hO hty hS hPD hct (hall p hp)) hfl
-      exact ⟨s, hmem, _, cv :: vs, hr.2.symm,
-        (through_list hT (f :: args) _ hlen hall).trans (hvsM M hw hc hV),
-        by rw [hps]; exact hvsT, n, v, .inr ⟨happ, cv, vs, rfl, he⟩⟩
-    · split at hr <;> simp [reachesW] at hr
-    · exact reach_list hE hw hc hV hN hT hK (f :: args) _ (cv :: vs) hih hlen hfl hr
-  | assume _ _ ihp ihb =>
-    intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
-    ok_split he
-    rename_i b hb
-    cases b
-    · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
-      cases he
-    · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
-      simp only [tr] at hr
-      exact ihb env v hE he M hw hc hV N w hN hT K hK c hr
-  | assumeAll _ _ _ _ ihb =>
-    intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
-    ok_split he
-    rename_i b hb
-    cases b
-    · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
-      cases he
-    · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
-      simp only [tr] at hr
-      exact ihb env v hE he M hw hc hV N w hN hT K hK c hr
-  | @adt Γ k d i fs args hk hl hargs ih =>
-    intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
-    ok_split he
-    rename_i vs hvs
-    have hlen : args.length = (fs.map Prod.snd).length := by simpa using hl
-    simp only [tr, hk, trs_eq] at hr
-    rcases reaches_spine _ _ hr with hr | hr | hr
-    · simp [isCall] at hr
-    · split at hr <;> simp [reachesW] at hr
-    · exact reach_list hE hw hc hV hN hT hK args _ vs ih hlen hvs hr
-  | @tuple Γ es Ts hTT hl hes ih =>
-    intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
-    ok_split he
-    rename_i vs hvs
-    obtain ⟨_, d, _, _, _, hT'⟩ := fragTy_tuple hTT
-    simp only [tr, tyEs_of hl hes, hT', trs_eq] at hr
-    rcases reaches_spine _ _ hr with hr | hr | hr
-    · simp [isCall] at hr
-    · split at hr <;> simp [reachesW] at hr
-    · exact reach_list hE hw hc hV hN hT hK es _ vs ih hl hvs hr
-  | @tupSel Γ a Ts i T hta _ _ ih =>
-    intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
-    ok_split he
-    rename_i y hy
-    obtain ⟨_, d, _, _, _, hT'⟩ := fragTy_tuple (hta.fragTy hS)
-    simp [tr, tyE_eq hta, hT', reachesW, isCall] at hr
-    exact ih env _ hE hy M hw hc hV N w hN hT K hK c hr
-  | @isCons Γ a k d i fs hk _ ih =>
-    intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
-    ok_split he
-    rename_i x hx
-    simp [tr, hk, reachesW, isCall] at hr
-    exact ih env _ hE hx M hw hc hV N w hN hT K hK c hr
-  | @sel Γ a x d i j T hx _ ih =>
-    intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
-    ok_split he
-    rename_i y hy
-    simp [tr, hx, reachesW, isCall] at hr
-    exact ih env _ hE hy M hw hc hV N w hN hT K hK c hr
+  | setOne _ _ ih => exact reach_setOne ih
+  | setAdd _ _ _ ihs iha => exact reach_setAdd ihs iha
+  | elementOf _ _ _ iha ihs => exact reach_elementOf iha ihs
+  | subsetOf _ _ _ ihs ihu => exact reach_subsetOf ihs ihu
+  | setUnion _ _ _ ihs ihu => exact reach_setUnion ihs ihu
+  | setInter _ _ _ ihs ihu => exact reach_setInter ihs ihu
+  | setDiff _ _ _ ihs ihu => exact reach_setDiff ihs ihu
+  | mapApply _ _ ihm ihk => exact reach_mapApply ihm ihk
+  | mapUpdated _ _ _ ihm ihk ihw => exact reach_mapUpdated ihm ihk ihw
+  | invoke hs hl hargs ih => exact reach_invoke hO hty hS hP hct hs hl hargs ih
+  | app hs hf hl hargs ihf ih => exact reach_app hO hty hS hP hct hs hf hl hargs ihf ih
+  | assume _ _ _ ihb => exact reach_assume ihb
+  | assumeAll _ _ _ _ ihb => exact reach_assumeAll ihb
+  | adt hk hl _ ih => exact reach_adt hk hl ih
+  | tuple hTT hl hes ih => exact reach_tuple hTT hl hes ih
+  | tupSel hta _ _ ih => exact reach_tupSel hS hta ih
+  | isCons hk _ ih => exact reach_isCons hk ih
+  | sel hx _ ih => exact reach_sel hx ih
 
 /-- `called_of_reachesW` with the terms as they are: where an expression of the fragment has a
 value, each call that its term reaches, under literals that have their values in a well-formed
@@ -811,7 +1765,801 @@ theorem assumed_or (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : Pr
 
 end Lists
 
-set_option maxHeartbeats 1600000 in
+/-- The case of `Plus` of `holds_of_assumesW`. -/
+private theorem assumed_plus {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
+    Assumed G O P D S n Γ (.Plus a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [assumesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `Minus` of `holds_of_assumesW`. -/
+private theorem assumed_minus {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
+    Assumed G O P D S n Γ (.Minus a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [assumesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `Times` of `holds_of_assumesW`. -/
+private theorem assumed_times {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
+    Assumed G O P D S n Γ (.Times a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [assumesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `LessThan` of `holds_of_assumesW`. -/
+private theorem assumed_lt {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
+    Assumed G O P D S n Γ (.LessThan a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [assumesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `GreaterThan` of `holds_of_assumesW`. -/
+private theorem assumed_gt {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
+    Assumed G O P D S n Γ (.GreaterThan a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [assumesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `LessEquals` of `holds_of_assumesW`. -/
+private theorem assumed_le {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
+    Assumed G O P D S n Γ (.LessEquals a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [assumesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `GreaterEquals` of `holds_of_assumesW`. -/
+private theorem assumed_ge {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
+    Assumed G O P D S n Γ (.GreaterEquals a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [assumesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `BVAnd` of `holds_of_assumesW`. -/
+private theorem assumed_bvAnd {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
+    Assumed G O P D S n Γ (.BVAnd a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [assumesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `BVOr` of `holds_of_assumesW`. -/
+private theorem assumed_bvOr {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
+    Assumed G O P D S n Γ (.BVOr a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [assumesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `BVXor` of `holds_of_assumesW`. -/
+private theorem assumed_bvXor {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
+    Assumed G O P D S n Γ (.BVXor a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [assumesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `BVShiftLeft` of `holds_of_assumesW`. -/
+private theorem assumed_bvShl {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
+    Assumed G O P D S n Γ (.BVShiftLeft a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [assumesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `BVAShiftRight` of `holds_of_assumesW`. -/
+private theorem assumed_bvAShr {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
+    Assumed G O P D S n Γ (.BVAShiftRight a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [assumesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `BVLShiftRight` of `holds_of_assumesW`. -/
+private theorem assumed_bvLShr {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
+    Assumed G O P D S n Γ (.BVLShiftRight a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [assumesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `Division of bit-vectors` of `holds_of_assumesW`. -/
+private theorem assumed_bvDiv {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {s : Bool}
+    {m : Int} (ha : HasTy D S Γ a (.BVType s m))
+    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
+    Assumed G O P D S n Γ (.Division a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [assumesW, isBv_eq ha, isReal_eq ha, Ty.isBv, Ty.isReal, Bool.not_true,
+    Bool.false_and, Bool.false_or, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `Remainder of bit-vectors` of `holds_of_assumesW`. -/
+private theorem assumed_bvRem {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {s : Bool}
+    {m : Int} (ha : HasTy D S Γ a (.BVType s m))
+    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
+    Assumed G O P D S n Γ (.Remainder a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [assumesW, isBv_eq ha, isReal_eq ha, Ty.isBv, Ty.isReal, Bool.not_true,
+    Bool.false_and, Bool.false_or, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `Modulo of bit-vectors` of `holds_of_assumesW`. -/
+private theorem assumed_bvMod {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {s : Bool}
+    {m : Int} (ha : HasTy D S Γ a (.BVType s m))
+    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
+    Assumed G O P D S n Γ (.Modulo a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [assumesW, isBv_eq ha, isReal_eq ha, Ty.isBv, Ty.isReal, Bool.not_true,
+    Bool.false_and, Bool.false_or, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `UMinus` of `holds_of_assumesW`. -/
+private theorem assumed_uminus {n : Int} {Γ : List (Id × Ty)} {a : Expr}
+    (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.UMinus a) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  simp only [assumesW] at hr
+  exact ih env _ hE hx M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `BVNot` of `holds_of_assumesW`. -/
+private theorem assumed_bvNot {n : Int} {Γ : List (Id × Ty)} {a : Expr}
+    (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.BVNot a) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  simp only [assumesW] at hr
+  exact ih env _ hE hx M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `BVUnsignedToSigned` of `holds_of_assumesW`. -/
+private theorem assumed_u2s {n : Int} {Γ : List (Id × Ty)} {a : Expr}
+    (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.BVUnsignedToSigned a) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  simp only [assumesW] at hr
+  exact ih env _ hE hx M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `BVSignedToUnsigned` of `holds_of_assumesW`. -/
+private theorem assumed_s2u {n : Int} {Γ : List (Id × Ty)} {a : Expr}
+    (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.BVSignedToUnsigned a) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  simp only [assumesW] at hr
+  exact ih env _ hE hx M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `BVToInt` of `holds_of_assumesW`. -/
+private theorem assumed_bv2int {n : Int} {Γ : List (Id × Ty)} {a : Expr}
+    (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.BVToInt a) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  simp only [assumesW] at hr
+  exact ih env _ hE hx M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `BVNarrowingCast` of `holds_of_assumesW`. -/
+private theorem assumed_narrow {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Int}
+    (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.BVNarrowingCast a k) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  simp only [assumesW] at hr
+  exact ih env _ hE hx M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `BVWideningCast` of `holds_of_assumesW`. -/
+private theorem assumed_widen {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Int}
+    (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.BVWideningCast a k) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  simp only [assumesW] at hr
+  exact ih env _ hE hx M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `IsConstructor` of `holds_of_assumesW`. -/
+private theorem assumed_isCons {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Id}
+    (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.IsConstructor a k) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  simp only [assumesW] at hr
+  exact ih env _ hE hx M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `ADTSelector` of `holds_of_assumesW`. -/
+private theorem assumed_sel {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Id}
+    (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.ADTSelector a k) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  simp only [assumesW] at hr
+  exact ih env _ hE hx M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `TupleSelect` of `holds_of_assumesW`. -/
+private theorem assumed_tupSel {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Int}
+    (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.TupleSelect a k) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  simp only [assumesW] at hr
+  exact ih env _ hE hx M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `SubsetOf` of `holds_of_assumesW`. -/
+private theorem assumed_subsetOf {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
+    (ihs : Assumed G O P D S n Γ s) (ihu : Assumed G O P D S n Γ u) :
+    Assumed G O P D S n Γ (.SubsetOf s u) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i sv hs'
+  ok_split he
+  rename_i uv hu'
+  simp only [assumesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact ihs env _ hE (eval_set_ok hs') M hw hc hV N w hN hT K hK φ hr
+  · exact ihu env _ hE (eval_set_ok hu') M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `SetUnion` of `holds_of_assumesW`. -/
+private theorem assumed_setUnion {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
+    (ihs : Assumed G O P D S n Γ s) (ihu : Assumed G O P D S n Γ u) :
+    Assumed G O P D S n Γ (.SetUnion s u) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i sv hs'
+  ok_split he
+  rename_i uv hu'
+  simp only [assumesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact ihs env _ hE (eval_set_ok hs') M hw hc hV N w hN hT K hK φ hr
+  · exact ihu env _ hE (eval_set_ok hu') M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `SetIntersection` of `holds_of_assumesW`. -/
+private theorem assumed_setInter {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
+    (ihs : Assumed G O P D S n Γ s) (ihu : Assumed G O P D S n Γ u) :
+    Assumed G O P D S n Γ (.SetIntersection s u) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i sv hs'
+  ok_split he
+  rename_i uv hu'
+  simp only [assumesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact ihs env _ hE (eval_set_ok hs') M hw hc hV N w hN hT K hK φ hr
+  · exact ihu env _ hE (eval_set_ok hu') M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `SetDifference` of `holds_of_assumesW`. -/
+private theorem assumed_setDiff {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
+    (ihs : Assumed G O P D S n Γ s) (ihu : Assumed G O P D S n Γ u) :
+    Assumed G O P D S n Γ (.SetDifference s u) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i sv hs'
+  ok_split he
+  rename_i uv hu'
+  simp only [assumesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact ihs env _ hE (eval_set_ok hs') M hw hc hV N w hN hT K hK φ hr
+  · exact ihu env _ hE (eval_set_ok hu') M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `if` of `holds_of_assumesW`. -/
+private theorem assumed_ite (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
+    {ec et ee : Expr} (htc : HasTy D S Γ ec .BooleanType) (ihc : Assumed G O P D S n Γ ec)
+    (iha : Assumed G O P D S n Γ et) (ihb : Assumed G O P D S n Γ ee) :
+    Assumed G O P D S n Γ (.IfExpr ec et ee) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i b hb
+  have hcM := (hT _ _ htc).trans
+    ((ev hO hty hS hPD hct htc env _ hE (eval_bool_ok hb)).2 M hw hc hV)
+  simp only [assumesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
+  rcases hr with ((hr | ⟨hred, hr⟩) | ⟨hred, hr⟩) | ⟨hra, hrb⟩
+  · exact ihc env _ hE (eval_bool_ok hb) M hw hc hV N w hN hT K hK φ hr
+  · have hb' := red_agrees hty hN hK hcM hred
+    subst hb'
+    rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
+    exact iha env v hE he M hw hc hV N w hN hT K hK φ hr
+  · have hb' := red_agrees hty hN hK hcM hred
+    subst hb'
+    rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
+    exact ihb env v hE he M hw hc hV N w hN hT K hK φ hr
+  · cases b
+    · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
+      exact ihb env v hE he M hw hc hV N w hN hT K hK φ hrb
+    · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
+      exact iha env v hE he M hw hc hV N w hN hT K hK φ hra
+
+/-- The case of `And` of `holds_of_assumesW`. -/
+private theorem assumed_conj (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
+    {es : List Expr} (hes : ∀ e ∈ es, HasTy D S Γ e .BooleanType)
+    (ih : ∀ e ∈ es, Assumed G O P D S n Γ e) : Assumed G O P D S n Γ (.And es) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  simp only [assumesW] at hr
+  exact assumed_and hE hw hc hV hN hT hK hO hty hS hPD hct es v hes ih he hr
+
+/-- The case of `Or` of `holds_of_assumesW`. -/
+private theorem assumed_disj (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
+    {es : List Expr} (hes : ∀ e ∈ es, HasTy D S Γ e .BooleanType)
+    (ih : ∀ e ∈ es, Assumed G O P D S n Γ e) : Assumed G O P D S n Γ (.Or es) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  simp only [assumesW] at hr
+  exact assumed_or hE hw hc hV hN hT hK hO hty hS hPD hct es v hes ih he hr
+
+/-- The case of `Not` of `holds_of_assumesW`. -/
+private theorem assumed_not {n : Int} {Γ : List (Id × Ty)} {a : Expr}
+    (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.Not a) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i b hb
+  simp only [assumesW] at hr
+  exact ih env _ hE (eval_bool_ok hb) M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `Implies` of `holds_of_assumesW`. -/
+private theorem assumed_implies (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
+    {a b : Expr} (hta : HasTy D S Γ a .BooleanType)
+    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
+    Assumed G O P D S n Γ (.Implies a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  have haM := (hT _ _ hta).trans
+    ((ev hO hty hS hPD hct hta env _ hE (eval_bool_ok hx)).2 M hw hc hV)
+  simp only [assumesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
+  rcases hr with hr | ⟨hred, hr⟩
+  · exact iha env _ hE (eval_bool_ok hx) M hw hc hV N w hN hT K hK φ hr
+  · have hb' := red_agrees hty hN hK haM hred
+    subst hb'
+    rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
+    ok_split he
+    rename_i y hy
+    exact ihb env _ hE (eval_bool_ok hy) M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `Equals` of `holds_of_assumesW`. -/
+private theorem assumed_equals {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
+    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
+    Assumed G O P D S n Γ (.Equals a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [assumesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `Division` of integers of `holds_of_assumesW`. -/
+private theorem assumed_div (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
+    {a b : Expr} (hta : HasTy D S Γ a .IntegerType) (htb : HasTy D S Γ b .IntegerType)
+    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
+    Assumed G O P D S n Γ (.Division a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [assumesW, isBv_eq hta, isReal_eq hta, Ty.isBv, Ty.isReal, Bool.not_false,
+    Bool.true_and, Bool.false_and, Bool.or_false, Bool.or_eq_true, decide_eq_true_eq] at hr
+  rcases hr with (hr | hr) | hr
+  · obtain ⟨hyT, hbM⟩ := ev hO hty hS hPD hct htb env _ hE hy
+    obtain ⟨j, rfl⟩ := hasV_int hyT
+    have hj : j ≠ 0 := by
+      rintro rfl
+      cases x <;> simp [arith_div] at he
+    refine .inl ⟨fun hW => by rw [← hr]; simp [noBinder, hW _ (noBinder_tr htb)], ?_⟩
+    rw [← hr]
+    simp [__smtx_model_eval, (hT _ _ htb).trans (hbM M hw hc hV), trV, __smtx_model_eval_eq,
+      native_veq, hj, __smtx_model_eval_not, native_not]
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `Remainder` of integers of `holds_of_assumesW`. -/
+private theorem assumed_rem (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
+    {a b : Expr} (hta : HasTy D S Γ a .IntegerType) (htb : HasTy D S Γ b .IntegerType)
+    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
+    Assumed G O P D S n Γ (.Remainder a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [assumesW, isBv_eq hta, isReal_eq hta, Ty.isBv, Ty.isReal, Bool.not_false,
+    Bool.true_and, Bool.false_and, Bool.or_false, Bool.or_eq_true, decide_eq_true_eq] at hr
+  rcases hr with (hr | hr) | hr
+  · obtain ⟨hyT, hbM⟩ := ev hO hty hS hPD hct htb env _ hE hy
+    obtain ⟨j, rfl⟩ := hasV_int hyT
+    have hj : j ≠ 0 := by
+      rintro rfl
+      cases x <;> simp [arith_rem] at he
+    refine .inl ⟨fun hW => by rw [← hr]; simp [noBinder, hW _ (noBinder_tr htb)], ?_⟩
+    rw [← hr]
+    simp [__smtx_model_eval, (hT _ _ htb).trans (hbM M hw hc hV), trV, __smtx_model_eval_eq,
+      native_veq, hj, __smtx_model_eval_not, native_not]
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `Modulo` of integers of `holds_of_assumesW`. -/
+private theorem assumed_mod (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
+    {a b : Expr} (hta : HasTy D S Γ a .IntegerType) (htb : HasTy D S Γ b .IntegerType)
+    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
+    Assumed G O P D S n Γ (.Modulo a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [assumesW, isBv_eq hta, isReal_eq hta, Ty.isBv, Ty.isReal, Bool.not_false,
+    Bool.true_and, Bool.false_and, Bool.or_false, Bool.or_eq_true, decide_eq_true_eq] at hr
+  rcases hr with (hr | hr) | hr
+  · obtain ⟨hyT, hbM⟩ := ev hO hty hS hPD hct htb env _ hE hy
+    obtain ⟨j, rfl⟩ := hasV_int hyT
+    have hj : j ≠ 0 := by
+      rintro rfl
+      cases x <;> simp [arith_mod] at he
+    refine .inl ⟨fun hW => by rw [← hr]; simp [noBinder, hW _ (noBinder_tr htb)], ?_⟩
+    rw [← hr]
+    simp [__smtx_model_eval, (hT _ _ htb).trans (hbM M hw hc hV), trV, __smtx_model_eval_eq,
+      native_veq, hj, __smtx_model_eval_not, native_not]
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `Division` of reals of `holds_of_assumesW`. -/
+private theorem assumed_rDiv (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
+    {a b : Expr} (hta : HasTy D S Γ a .RealType) (htb : HasTy D S Γ b .RealType)
+    (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
+    Assumed G O P D S n Γ (.Division a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [assumesW, isBv_eq hta, isReal_eq hta, Ty.isBv, Ty.isReal, Bool.not_false,
+    Bool.not_true, Bool.true_and, Bool.false_and, Bool.and_false, Bool.false_or,
+    Bool.or_eq_true, decide_eq_true_eq] at hr
+  rcases hr with (hr | hr) | hr
+  · obtain ⟨hyT, hbM⟩ := ev hO hty hS hPD hct htb env _ hE hy
+    obtain ⟨q, rfl⟩ := hasV_real hyT
+    obtain ⟨p, rfl⟩ := hasV_real (ev hO hty hS hPD hct hta env _ hE hx).1
+    have hq : q.num ≠ 0 := by
+      intro h0
+      simp [arith_div, h0] at he
+    have hq' : (q : ℝ) ≠ 0 := by exact_mod_cast Rat.num_ne_zero.mp hq
+    refine .inl ⟨fun hW => by rw [← hr]; simp [noBinder, hW _ (noBinder_tr htb)], ?_⟩
+    rw [← hr]
+    simp [__smtx_model_eval, (hT _ _ htb).trans (hbM M hw hc hV), trV, ratOf_num_den,
+      __smtx_model_eval_eq, native_veq, __smtx_model_eval_not, native_not,
+      __smtx_to_real_coerce, __smtx_model_eval_ite, __smtx_model_eval_qdiv_total,
+      native_mk_real, native_rdiv_total, native_rat_to_real, native_int_to_real, hq']
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
+  · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `IntToBV` of `holds_of_assumesW`. -/
+private theorem assumed_int2bv {n : Int} {Γ : List (Id × Ty)} {a : Expr} {s : Bool} {k : Int}
+    (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.IntToBV k s a) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i i hi
+  simp only [assumesW] at hr
+  exact ih env _ hE (eval_int_ok hi) M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of a singleton set of `holds_of_assumesW`. -/
+private theorem assumed_setOne {n : Int} {Γ : List (Id × Ty)} {a : Expr} {A : Ty}
+    (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.FiniteSet [a] A) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i vs hvs
+  rw [feval_list] at hvs
+  ok_split hvs
+  rename_i x hx
+  simp only [assumesW, assumesAny, Bool.or_false] at hr
+  exact ih env _ hE hx M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `SetAdd` of `holds_of_assumesW`. -/
+private theorem assumed_setAdd {n : Int} {Γ : List (Id × Ty)} {s a : Expr}
+    (ihs : Assumed G O P D S n Γ s) (iha : Assumed G O P D S n Γ a) :
+    Assumed G O P D S n Γ (.SetAdd s a) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i sv hs'
+  ok_split he
+  rename_i x hx
+  simp only [assumesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact ihs env _ hE (eval_set_ok hs') M hw hc hV N w hN hT K hK φ hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `ElementOfSet` of `holds_of_assumesW`. -/
+private theorem assumed_elementOf {n : Int} {Γ : List (Id × Ty)} {a s : Expr}
+    (iha : Assumed G O P D S n Γ a) (ihs : Assumed G O P D S n Γ s) :
+    Assumed G O P D S n Γ (.ElementOfSet a s) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i sv hs'
+  simp only [assumesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
+  · exact ihs env _ hE (eval_set_ok hs') M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `MapApply` of `holds_of_assumesW`. -/
+private theorem assumed_mapApply {n : Int} {Γ : List (Id × Ty)} {m k : Expr}
+    (ihm : Assumed G O P D S n Γ m) (ihk : Assumed G O P D S n Γ k) :
+    Assumed G O P D S n Γ (.MapApply m k) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i mv hm
+  ok_split he
+  rename_i x hx
+  simp only [assumesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact ihm env _ hE hm M hw hc hV N w hN hT K hK φ hr
+  · exact ihk env _ hE hx M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of `MapUpdated` of `holds_of_assumesW`. -/
+private theorem assumed_mapUpdated {n : Int} {Γ : List (Id × Ty)} {m k u : Expr}
+    (ihm : Assumed G O P D S n Γ m) (ihk : Assumed G O P D S n Γ k)
+    (ihw : Assumed G O P D S n Γ u) : Assumed G O P D S n Γ (.MapUpdated m k u) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i mv hm
+  ok_split he
+  rename_i x hx
+  ok_split he
+  rename_i y hy
+  simp only [assumesW, Bool.or_eq_true] at hr
+  rcases hr with (hr | hr) | hr
+  · exact ihm env _ hE hm M hw hc hV N w hN hT K hK φ hr
+  · exact ihk env _ hE hx M hw hc hV N w hN hT K hK φ hr
+  · exact ihw env _ hE hy M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of the call of a function of `holds_of_assumesW`. -/
+private theorem assumed_invoke {n : Int} {Γ : List (Id × Ty)} {s : Sig} {args : List Expr}
+    (hl : args.length = s.params.length)
+    (ih : ∀ p ∈ args.zip (s.params.map Prod.snd), Assumed G O P D S n Γ p.1) :
+    Assumed G O P D S n Γ (.FunctionInvocation s.name [] args) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i vs hvs
+  have hlen : args.length = (s.params.map Prod.snd).length := by simpa using hl
+  simp only [assumesW] at hr
+  exact assumed_list hE hw hc hV hN hT hK args _ vs ih hlen hvs hr
+
+/-- The case of the application of a function value of `holds_of_assumesW`. -/
+private theorem assumed_app {n : Int} {Γ : List (Id × Ty)} {f : Expr} {args : List Expr}
+    {As : List Ty} (hl : args.length = As.length) (ihf : Assumed G O P D S n Γ f)
+    (ih : ∀ p ∈ args.zip As, Assumed G O P D S n Γ p.1) :
+    Assumed G O P D S n Γ (.Application f args) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i cv hcv
+  ok_split he
+  rename_i vs hvs
+  simp only [assumesW, Bool.or_eq_true] at hr
+  rcases hr with hr | hr
+  · exact ihf env cv hE hcv M hw hc hV N w hN hT K hK φ hr
+  · exact assumed_list hE hw hc hV hN hT hK args _ vs ih hl hvs hr
+
+/-- The case of `Assume` of `holds_of_assumesW`. -/
+private theorem assumed_assume (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
+    {p b : Expr} (htp : HasTy D S Γ p .BooleanType)
+    (ihp : Assumed G O P D S n Γ p) (ihb : Assumed G O P D S n Γ b) :
+    Assumed G O P D S n Γ (.Assume p b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i x hx
+  cases x
+  · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
+    cases he
+  · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
+    simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
+    rcases hr with (hr | hr) | hr
+    · rw [← hr]
+      exact .inl <| .intro (fun hW => hW _ (noBinder_tr htp)) <| (hT _ _ htp).trans
+        ((ev hO hty hS hPD hct htp env _ hE (eval_bool_ok hx)).2 M hw hc hV)
+    · exact ihp env _ hE (eval_bool_ok hx) M hw hc hV N w hN hT K hK φ hr
+    · exact ihb env v hE he M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of a universal assumption of `holds_of_assumesW`. -/
+private theorem assumed_assumeAll {n : Int} {Γ : List (Id × Ty)} {x : Id} {T : Ty} {q b : Expr}
+    (hB : QBinder D S x T) (hq : HasTy D S ((x, T) :: Γ) q .BooleanType)
+    (ihb : Assumed G O P D S n Γ b) :
+    Assumed G O P D S n Γ (.Assume (.Forall [.Param x T] q) b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i y hy
+  cases y
+  · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
+    cases he
+  · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
+    simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
+    rcases hr with (hr | hr) | hr
+    · exact .inr ⟨_, _, _, hB, hq, hr, eval_bool_ok hy⟩
+    · simp [assumesW] at hr
+    · exact ihb env v hE he M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of a constructor of `holds_of_assumesW`. -/
+private theorem assumed_adt {n : Int} {Γ : List (Id × Ty)} {k : Id} {fs : List (Id × Ty)}
+    {args : List Expr} (hl : args.length = fs.length)
+    (ih : ∀ p ∈ args.zip (fs.map Prod.snd), Assumed G O P D S n Γ p.1) :
+    Assumed G O P D S n Γ (.ADT k [] args) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i vs hvs
+  have hlen : args.length = (fs.map Prod.snd).length := by simpa using hl
+  simp only [assumesW] at hr
+  exact assumed_list hE hw hc hV hN hT hK args _ vs ih hlen hvs hr
+
+/-- The case of a tuple of `holds_of_assumesW`. -/
+private theorem assumed_tuple {n : Int} {Γ : List (Id × Ty)} {es : List Expr} {Ts : List Ty}
+    (hl : es.length = Ts.length) (ih : ∀ p ∈ es.zip Ts, Assumed G O P D S n Γ p.1) :
+    Assumed G O P D S n Γ (.Tuple es) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  rw [feval] at he
+  ok_split he
+  rename_i vs hvs
+  simp only [assumesW] at hr
+  exact assumed_list hE hw hc hV hN hT hK es _ vs ih hl hvs hr
+
 /-- The assumptions that evaluation goes through hold: where an expression of the fragment has a
 value in the models where the calls and the variables agree, the term of each assumption that its
 evaluation goes through, through `w` and under literals that have their values in a model where
@@ -827,310 +2575,67 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     simp [assumesW] at hr
   | int i => intro env v hE he M hw hc hV N w hN hT K hK φ hr; simp [assumesW] at hr
   | bool b => intro env v hE he M hw hc hV N w hN hT K hK φ hr; simp [assumesW] at hr
-  | ite htc _ _ ihc iha ihb =>
-    intro env v hE he M hw hc hV N w hN hT K hK φ hr
-    rw [feval] at he
-    ok_split he
-    rename_i b hb
-    have hcM := (hT _ _ htc).trans
-      ((ev hO hty hS hPD hct htc env _ hE (eval_bool_ok hb)).2 M hw hc hV)
-    simp only [assumesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
-    rcases hr with ((hr | ⟨hred, hr⟩) | ⟨hred, hr⟩) | ⟨hra, hrb⟩
-    · exact ihc env _ hE (eval_bool_ok hb) M hw hc hV N w hN hT K hK φ hr
-    · have hb' := red_agrees hty hN hK hcM hred
-      subst hb'
-      rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
-      exact iha env v hE he M hw hc hV N w hN hT K hK φ hr
-    · have hb' := red_agrees hty hN hK hcM hred
-      subst hb'
-      rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
-      exact ihb env v hE he M hw hc hV N w hN hT K hK φ hr
-    · cases b
-      · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
-        exact ihb env v hE he M hw hc hV N w hN hT K hK φ hrb
-      · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
-        exact iha env v hE he M hw hc hV N w hN hT K hK φ hra
-  | @and Γ es hes ih =>
-    intro env v hE he M hw hc hV N w hN hT K hK φ hr
-    rw [feval] at he
-    simp only [assumesW] at hr
-    exact assumed_and hE hw hc hV hN hT hK hO hty hS hPD hct es v hes ih he hr
-  | @or Γ es hes ih =>
-    intro env v hE he M hw hc hV N w hN hT K hK φ hr
-    rw [feval] at he
-    simp only [assumesW] at hr
-    exact assumed_or hE hw hc hV hN hT hK hO hty hS hPD hct es v hes ih he hr
-  | not _ ih =>
-    intro env v hE he M hw hc hV N w hN hT K hK φ hr
-    rw [feval] at he
-    ok_split he
-    rename_i b hb
-    simp only [assumesW] at hr
-    exact ih env _ hE (eval_bool_ok hb) M hw hc hV N w hN hT K hK φ hr
-  | @implies Γ a b hta _ iha ihb =>
-    intro env v hE he M hw hc hV N w hN hT K hK φ hr
-    rw [feval] at he
-    ok_split he
-    rename_i x hx
-    have haM := (hT _ _ hta).trans
-      ((ev hO hty hS hPD hct hta env _ hE (eval_bool_ok hx)).2 M hw hc hV)
-    simp only [assumesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
-    rcases hr with hr | ⟨hred, hr⟩
-    · exact iha env _ hE (eval_bool_ok hx) M hw hc hV N w hN hT K hK φ hr
-    · have hb' := red_agrees hty hN hK haM hred
-      subst hb'
-      rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
-      ok_split he
-      rename_i y hy
-      exact ihb env _ hE (eval_bool_ok hy) M hw hc hV N w hN hT K hK φ hr
-  | @equals Γ a b T _ _ _ iha ihb =>
-    intro env v hE he M hw hc hV N w hN hT K hK φ hr
-    rw [feval] at he
-    ok_split he
-    rename_i x hx
-    ok_split he
-    rename_i y hy
-    simp only [assumesW, Bool.or_eq_true] at hr
-    rcases hr with hr | hr
-    · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
-    · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
-  | plus _ _ iha ihb | minus _ _ iha ihb | times _ _ iha ihb | lt _ _ iha ihb | gt _ _ iha ihb
-    | le _ _ iha ihb | ge _ _ iha ihb | bvPlus _ _ iha ihb | bvMinus _ _ iha ihb
-    | bvTimes _ _ iha ihb | bvLt _ _ iha ihb | bvGt _ _ iha ihb | bvLe _ _ iha ihb
-    | bvGe _ _ iha ihb | rPlus _ _ iha ihb | rMinus _ _ iha ihb | rTimes _ _ iha ihb
-    | rLt _ _ iha ihb | rGt _ _ iha ihb | rLe _ _ iha ihb | rGe _ _ iha ihb | sLt _ _ iha ihb
-    | sGt _ _ iha ihb | sLe _ _ iha ihb | sGe _ _ iha ihb | bvAnd _ _ iha ihb
-    | bvOr _ _ iha ihb | bvXor _ _ iha ihb | bvShl _ _ iha ihb | bvAShr _ _ iha ihb
-    | bvLShr _ _ iha ihb =>
-    intro env v hE he M hw hc hV N w hN hT K hK φ hr
-    rw [feval] at he
-    ok_split he
-    rename_i x hx
-    ok_split he
-    rename_i y hy
-    simp only [assumesW, Bool.or_eq_true] at hr
-    rcases hr with hr | hr
-    · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
-    · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
-  | bvDiv ha _ iha ihb | bvRem ha _ iha ihb | bvMod ha _ iha ihb | sDiv ha _ iha ihb
-    | sRem ha _ iha ihb | sMod ha _ iha ihb =>
-    intro env v hE he M hw hc hV N w hN hT K hK φ hr
-    rw [feval] at he
-    ok_split he
-    rename_i x hx
-    ok_split he
-    rename_i y hy
-    simp only [assumesW, isBv_eq ha, isReal_eq ha, Ty.isBv, Ty.isReal, Bool.not_true,
-      Bool.false_and, Bool.false_or, Bool.or_eq_true] at hr
-    rcases hr with hr | hr
-    · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
-    · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
-  | @div Γ a b hta htb iha ihb | @rem Γ a b hta htb iha ihb | @mod Γ a b hta htb iha ihb =>
-    intro env v hE he M hw hc hV N w hN hT K hK φ hr
-    rw [feval] at he
-    ok_split he
-    rename_i x hx
-    ok_split he
-    rename_i y hy
-    simp only [assumesW, isBv_eq hta, isReal_eq hta, Ty.isBv, Ty.isReal, Bool.not_false,
-      Bool.true_and, Bool.false_and, Bool.or_false, Bool.or_eq_true, decide_eq_true_eq] at hr
-    rcases hr with (hr | hr) | hr
-    · obtain ⟨hyT, hbM⟩ := ev hO hty hS hPD hct htb env _ hE hy
-      obtain ⟨j, rfl⟩ := hasV_int hyT
-      have hj : j ≠ 0 := by
-        rintro rfl
-        cases x <;> simp [arith_div, arith_rem, arith_mod] at he
-      refine .inl ⟨fun hW => by rw [← hr]; simp [noBinder, hW _ (noBinder_tr htb)], ?_⟩
-      rw [← hr]
-      simp [__smtx_model_eval, (hT _ _ htb).trans (hbM M hw hc hV), trV, __smtx_model_eval_eq,
-        native_veq, hj, __smtx_model_eval_not, native_not]
-    · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
-    · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
-  | @rDiv Γ a b hta htb iha ihb =>
-    intro env v hE he M hw hc hV N w hN hT K hK φ hr
-    rw [feval] at he
-    ok_split he
-    rename_i x hx
-    ok_split he
-    rename_i y hy
-    simp only [assumesW, isBv_eq hta, isReal_eq hta, Ty.isBv, Ty.isReal, Bool.not_false,
-      Bool.not_true, Bool.true_and, Bool.false_and, Bool.and_false, Bool.false_or,
-      Bool.or_eq_true, decide_eq_true_eq] at hr
-    rcases hr with (hr | hr) | hr
-    · obtain ⟨hyT, hbM⟩ := ev hO hty hS hPD hct htb env _ hE hy
-      obtain ⟨q, rfl⟩ := hasV_real hyT
-      obtain ⟨p, rfl⟩ := hasV_real (ev hO hty hS hPD hct hta env _ hE hx).1
-      have hq : q.num ≠ 0 := by
-        intro h0
-        simp [arith_div, h0] at he
-      have hq' : (q : ℝ) ≠ 0 := by exact_mod_cast Rat.num_ne_zero.mp hq
-      refine .inl ⟨fun hW => by rw [← hr]; simp [noBinder, hW _ (noBinder_tr htb)], ?_⟩
-      rw [← hr]
-      simp [__smtx_model_eval, (hT _ _ htb).trans (hbM M hw hc hV), trV, ratOf_num_den,
-        __smtx_model_eval_eq, native_veq, __smtx_model_eval_not, native_not,
-        __smtx_to_real_coerce, __smtx_model_eval_ite, __smtx_model_eval_qdiv_total,
-        native_mk_real, native_rdiv_total, native_rat_to_real, native_int_to_real, hq']
-    · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
-    · exact ihb env _ hE hy M hw hc hV N w hN hT K hK φ hr
+  | ite htc _ _ ihc iha ihb => exact assumed_ite hO hty hS hPD hct htc ihc iha ihb
+  | and hes ih => exact assumed_conj hO hty hS hPD hct hes ih
+  | or hes ih => exact assumed_disj hO hty hS hPD hct hes ih
+  | not _ ih => exact assumed_not ih
+  | implies hta _ iha ihb => exact assumed_implies hO hty hS hPD hct hta iha ihb
+  | equals _ _ _ iha ihb => exact assumed_equals iha ihb
+  | plus _ _ iha ihb | bvPlus _ _ iha ihb | rPlus _ _ iha ihb => exact assumed_plus iha ihb
+  | minus _ _ iha ihb | bvMinus _ _ iha ihb | rMinus _ _ iha ihb => exact assumed_minus iha ihb
+  | times _ _ iha ihb | bvTimes _ _ iha ihb | rTimes _ _ iha ihb => exact assumed_times iha ihb
+  | lt _ _ iha ihb | bvLt _ _ iha ihb | rLt _ _ iha ihb | sLt _ _ iha ihb =>
+    exact assumed_lt iha ihb
+  | gt _ _ iha ihb | bvGt _ _ iha ihb | rGt _ _ iha ihb | sGt _ _ iha ihb =>
+    exact assumed_gt iha ihb
+  | le _ _ iha ihb | bvLe _ _ iha ihb | rLe _ _ iha ihb | sLe _ _ iha ihb =>
+    exact assumed_le iha ihb
+  | ge _ _ iha ihb | bvGe _ _ iha ihb | rGe _ _ iha ihb | sGe _ _ iha ihb =>
+    exact assumed_ge iha ihb
+  | bvAnd _ _ iha ihb => exact assumed_bvAnd iha ihb
+  | bvOr _ _ iha ihb => exact assumed_bvOr iha ihb
+  | bvXor _ _ iha ihb => exact assumed_bvXor iha ihb
+  | bvShl _ _ iha ihb => exact assumed_bvShl iha ihb
+  | bvAShr _ _ iha ihb => exact assumed_bvAShr iha ihb
+  | bvLShr _ _ iha ihb => exact assumed_bvLShr iha ihb
+  | bvDiv ha _ iha ihb | sDiv ha _ iha ihb => exact assumed_bvDiv ha iha ihb
+  | bvRem ha _ iha ihb | sRem ha _ iha ihb => exact assumed_bvRem ha iha ihb
+  | bvMod ha _ iha ihb | sMod ha _ iha ihb => exact assumed_bvMod ha iha ihb
+  | div hta htb iha ihb => exact assumed_div hO hty hS hPD hct hta htb iha ihb
+  | rem hta htb iha ihb => exact assumed_rem hO hty hS hPD hct hta htb iha ihb
+  | mod hta htb iha ihb => exact assumed_mod hO hty hS hPD hct hta htb iha ihb
+  | rDiv hta htb iha ihb => exact assumed_rDiv hO hty hS hPD hct hta htb iha ihb
   | bvLit _ _ _ => intro env v hE he M hw hc hV N w hN hT K hK φ hr; simp [assumesW] at hr
   | frac _ => intro env v hE he M hw hc hV N w hN hT K hK φ hr; simp [assumesW] at hr
-  | uminus _ ih | bvNeg _ ih | bvNot _ ih | rNeg _ ih | u2s _ ih | s2u _ ih
-    | narrow _ _ _ ih | widen _ _ ih | bv2int _ ih =>
-    intro env v hE he M hw hc hV N w hN hT K hK φ hr
-    rw [feval] at he
-    ok_split he
-    rename_i x hx
-    simp only [assumesW] at hr
-    exact ih env _ hE hx M hw hc hV N w hN hT K hK φ hr
-  | int2bv _ _ ih =>
-    intro env v hE he M hw hc hV N w hN hT K hK φ hr
-    rw [feval] at he
-    ok_split he
-    rename_i i hi
-    simp only [assumesW] at hr
-    exact ih env _ hE (eval_int_ok hi) M hw hc hV N w hN hT K hK φ hr
+  | uminus _ ih | bvNeg _ ih | rNeg _ ih => exact assumed_uminus ih
+  | bvNot _ ih => exact assumed_bvNot ih
+  | u2s _ ih => exact assumed_u2s ih
+  | s2u _ ih => exact assumed_s2u ih
+  | narrow _ _ _ ih => exact assumed_narrow ih
+  | widen _ _ ih => exact assumed_widen ih
+  | bv2int _ ih => exact assumed_bv2int ih
+  | int2bv _ _ ih => exact assumed_int2bv ih
   | setEmpty _ =>
     intro env v hE he M hw hc hV N w hN hT K hK φ hr
     simp [assumesW, assumesAny] at hr
-  | setOne _ _ ih =>
-    intro env v hE he M hw hc hV N w hN hT K hK φ hr
-    rw [feval] at he
-    ok_split he
-    rename_i vs hvs
-    rw [feval_list] at hvs
-    ok_split hvs
-    rename_i x hx
-    simp only [assumesW, assumesAny, Bool.or_false] at hr
-    exact ih env _ hE hx M hw hc hV N w hN hT K hK φ hr
-  | setAdd _ _ _ ihs iha =>
-    intro env v hE he M hw hc hV N w hN hT K hK φ hr
-    rw [feval] at he
-    ok_split he
-    rename_i sv hs'
-    ok_split he
-    rename_i x hx
-    simp only [assumesW, Bool.or_eq_true] at hr
-    rcases hr with hr | hr
-    · exact ihs env _ hE (eval_set_ok hs') M hw hc hV N w hN hT K hK φ hr
-    · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
-  | elementOf _ _ _ iha ihs =>
-    intro env v hE he M hw hc hV N w hN hT K hK φ hr
-    rw [feval] at he
-    ok_split he
-    rename_i x hx
-    ok_split he
-    rename_i sv hs'
-    simp only [assumesW, Bool.or_eq_true] at hr
-    rcases hr with hr | hr
-    · exact iha env _ hE hx M hw hc hV N w hN hT K hK φ hr
-    · exact ihs env _ hE (eval_set_ok hs') M hw hc hV N w hN hT K hK φ hr
-  | subsetOf _ _ _ ihs ihu | setUnion _ _ _ ihs ihu | setInter _ _ _ ihs ihu | setDiff _ _ _ ihs ihu =>
-    intro env v hE he M hw hc hV N w hN hT K hK φ hr
-    rw [feval] at he
-    ok_split he
-    rename_i sv hs'
-    ok_split he
-    rename_i uv hu'
-    simp only [assumesW, Bool.or_eq_true] at hr
-    rcases hr with hr | hr
-    · exact ihs env _ hE (eval_set_ok hs') M hw hc hV N w hN hT K hK φ hr
-    · exact ihu env _ hE (eval_set_ok hu') M hw hc hV N w hN hT K hK φ hr
-  | mapApply _ _ ihm ihk =>
-    intro env v hE he M hw hc hV N w hN hT K hK φ hr
-    rw [feval] at he
-    ok_split he
-    rename_i mv hm
-    ok_split he
-    rename_i x hx
-    simp only [assumesW, Bool.or_eq_true] at hr
-    rcases hr with hr | hr
-    · exact ihm env _ hE hm M hw hc hV N w hN hT K hK φ hr
-    · exact ihk env _ hE hx M hw hc hV N w hN hT K hK φ hr
-  | mapUpdated _ _ _ ihm ihk ihw =>
-    intro env v hE he M hw hc hV N w hN hT K hK φ hr
-    rw [feval] at he
-    ok_split he
-    rename_i mv hm
-    ok_split he
-    rename_i x hx
-    ok_split he
-    rename_i y hy
-    simp only [assumesW, Bool.or_eq_true] at hr
-    rcases hr with (hr | hr) | hr
-    · exact ihm env _ hE hm M hw hc hV N w hN hT K hK φ hr
-    · exact ihk env _ hE hx M hw hc hV N w hN hT K hK φ hr
-    · exact ihw env _ hE hy M hw hc hV N w hN hT K hK φ hr
-  | @invoke Γ s args hs hl hargs ih =>
-    intro env v hE he M hw hc hV N w hN hT K hK φ hr
-    rw [feval] at he
-    ok_split he
-    rename_i vs hvs
-    have hlen : args.length = (s.params.map Prod.snd).length := by simpa using hl
-    simp only [assumesW] at hr
-    exact assumed_list hE hw hc hV hN hT hK args _ vs ih hlen hvs hr
-  | @app Γ f args As B s hs hf hl hargs ihf ih =>
-    intro env v hE he M hw hc hV N w hN hT K hK φ hr
-    rw [feval] at he
-    ok_split he
-    rename_i cv hcv
-    ok_split he
-    rename_i vs hvs
-    simp only [assumesW, Bool.or_eq_true] at hr
-    rcases hr with hr | hr
-    · exact ihf env cv hE hcv M hw hc hV N w hN hT K hK φ hr
-    · exact assumed_list hE hw hc hV hN hT hK args _ vs ih hl hvs hr
-  | @assume Γ p b T htp _ ihp ihb =>
-    intro env v hE he M hw hc hV N w hN hT K hK φ hr
-    rw [feval] at he
-    ok_split he
-    rename_i x hx
-    cases x
-    · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
-      cases he
-    · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
-      simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
-      rcases hr with (hr | hr) | hr
-      · rw [← hr]
-        exact .inl <| .intro (fun hW => hW _ (noBinder_tr htp)) <| (hT _ _ htp).trans
-          ((ev hO hty hS hPD hct htp env _ hE (eval_bool_ok hx)).2 M hw hc hV)
-      · exact ihp env _ hE (eval_bool_ok hx) M hw hc hV N w hN hT K hK φ hr
-      · exact ihb env v hE he M hw hc hV N w hN hT K hK φ hr
-  | assumeAll hB hq _ _ ihb =>
-    intro env v hE he M hw hc hV N w hN hT K hK φ hr
-    rw [feval] at he
-    ok_split he
-    rename_i x hx
-    cases x
-    · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
-      cases he
-    · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
-      simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
-      rcases hr with (hr | hr) | hr
-      · exact .inr ⟨_, _, _, hB, hq, hr, eval_bool_ok hx⟩
-      · simp [assumesW] at hr
-      · exact ihb env v hE he M hw hc hV N w hN hT K hK φ hr
-  | @adt Γ k d i fs args hk hl hargs ih =>
-    intro env v hE he M hw hc hV N w hN hT K hK φ hr
-    rw [feval] at he
-    ok_split he
-    rename_i vs hvs
-    have hlen : args.length = (fs.map Prod.snd).length := by simpa using hl
-    simp only [assumesW] at hr
-    exact assumed_list hE hw hc hV hN hT hK args _ vs ih hlen hvs hr
-  | @tuple Γ es Ts _ hl hes ih =>
-    intro env v hE he M hw hc hV N w hN hT K hK φ hr
-    rw [feval] at he
-    ok_split he
-    rename_i vs hvs
-    simp only [assumesW] at hr
-    exact assumed_list hE hw hc hV hN hT hK es _ vs ih hl hvs hr
-  | isCons _ _ ih | sel _ _ ih | tupSel _ _ _ ih =>
-    intro env v hE he M hw hc hV N w hN hT K hK φ hr
-    rw [feval] at he
-    ok_split he
-    rename_i x hx
-    simp only [assumesW] at hr
-    exact ih env _ hE hx M hw hc hV N w hN hT K hK φ hr
+  | setOne _ _ ih => exact assumed_setOne ih
+  | setAdd _ _ _ ihs iha => exact assumed_setAdd ihs iha
+  | elementOf _ _ _ iha ihs => exact assumed_elementOf iha ihs
+  | subsetOf _ _ _ ihs ihu => exact assumed_subsetOf ihs ihu
+  | setUnion _ _ _ ihs ihu => exact assumed_setUnion ihs ihu
+  | setInter _ _ _ ihs ihu => exact assumed_setInter ihs ihu
+  | setDiff _ _ _ ihs ihu => exact assumed_setDiff ihs ihu
+  | mapApply _ _ ihm ihk => exact assumed_mapApply ihm ihk
+  | mapUpdated _ _ _ ihm ihk ihw => exact assumed_mapUpdated ihm ihk ihw
+  | invoke _ hl _ ih => exact assumed_invoke hl ih
+  | app _ _ hl _ ihf ih => exact assumed_app hl ihf ih
+  | assume htp _ ihp ihb => exact assumed_assume hO hty hS hPD hct htp ihp ihb
+  | assumeAll hB hq _ _ ihb => exact assumed_assumeAll hB hq ihb
+  | adt _ hl _ ih => exact assumed_adt hl ih
+  | tuple _ hl _ ih => exact assumed_tuple hl ih
+  | isCons _ _ ih => exact assumed_isCons ih
+  | sel _ _ ih => exact assumed_sel ih
+  | tupSel _ _ _ ih => exact assumed_tupSel ih
 
 /-- The assumptions that a call goes through hold: where a call of a function of `S` gives a
 value, the term of each assumption that the evaluation of its body goes through, through `w`, is
