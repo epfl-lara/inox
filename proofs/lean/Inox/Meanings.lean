@@ -151,7 +151,7 @@ structure Shape where
 
 /-- Reads the clauses of a template: `free` are its local symbols whose meanings the source doesn't
 give, `call` is the call of its source, if it is a function. -/
-def Shape.of (start : String) (free : String → Bool) (given : Std.HashMap String Sexp)
+def Shape.of (start : String) (free : String → Bool) (givenMeanings : Std.HashMap String Sexp)
     (call : Option Sexp) (body : List Sexp) : Shape := Id.run do
   let mut blockers : Std.HashMap String Sexp := {}
   let mut guarded : Array (String × Sexp) := #[]
@@ -190,14 +190,14 @@ def Shape.of (start : String) (free : String → Bool) (given : Std.HashMap Stri
       if definable v && !(atoms t).contains a then
         definitions := definitions.insert a (definitions.getD a [] ++ [t])
       else if let .atom w := t then
-        if definable t && !definable v && call != some v && !given.contains a then
+        if definable t && !definable v && call != some v && !givenMeanings.contains a then
           definitions := definitions.insert w (definitions.getD w [] ++ [v])
     | .expr [.atom "=", t, .atom v] =>
       if definable (.atom v) && !definable t && !(atoms t).contains v && call != some t &&
-          !(match t with | .atom a => given.contains a | _ => false) then
+          !(match t with | .atom a => givenMeanings.contains a | _ => false) then
         definitions := definitions.insert v (definitions.getD v [] ++ [t])
     | _ => pure ()
-  return { given, blockers, definitions }
+  return { given := givenMeanings, blockers, definitions }
 
 mutual
 
@@ -225,16 +225,16 @@ partial def Shape.expand (s : Shape) (visiting : List String) : Sexp → Option 
 end
 
 /-- The meaning of each local symbol of a template that has one, in the order of `locals`: the
-template's start is its first parameter, `given` are the meanings that its source's `where` gives
-of its symbols, with the meanings of the source's markers in place, and `call` is the call of its
-source, if it is a function. The source's assumptions are left out of the meanings, `(assume c v)`
+template's start is its first parameter, `givenMeanings` are the meanings that its source's `where`
+gives of its symbols, with the meanings of the source's markers in place, and `call` is the call of
+its source, if it is a function. The source's assumptions are left out of the meanings, `(assume c v)`
 being `v`. -/
 def meanings (params : List Sexp) (locals : List String) (body : List Sexp)
-    (given : List (String × Sexp)) (call : Option Sexp) : List (String × Sexp) :=
+    (givenMeanings : List (String × Sexp)) (call : Option Sexp) : List (String × Sexp) :=
   match params with
   | .atom start :: _ =>
     let localSet := Std.HashSet.ofList locals
-    let givenMap := Std.HashMap.ofList (given.filterMap fun (v, m) =>
+    let givenMap := Std.HashMap.ofList (givenMeanings.filterMap fun (v, m) =>
       if localSet.contains v then some (v, unassumed m) else none)
     let s :=
       Shape.of start (fun a => localSet.contains a && !givenMap.contains a) givenMap call body

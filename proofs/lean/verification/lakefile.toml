@@ -9,7 +9,7 @@ defaultTargets = ["InoxVerification"]
 [[require]]
 name = "LogosVerification"
 git = "https://github.com/cvc5/logos"
-rev = "33c7e71cd19f7d462895cf5f6c67d4ffbe059351"
+rev = "a9944ea7dcee950feb5e0d9b6271e83b421d206e"
 subDir = "verification"
 
 # The semantics of Inox, generated from semantics.md (proofs/semantics).
