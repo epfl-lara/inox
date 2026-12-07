@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered
 import Inox.Bridge
+import Inox.ClassCodes
 
 /-!
 # The functions that merge maps
