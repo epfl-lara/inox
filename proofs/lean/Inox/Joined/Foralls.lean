@@ -18,10 +18,53 @@ def witTyEq : Ty → Ty → Bool
   | .IntegerType, .IntegerType | .BooleanType, .BooleanType => true
   | _, _ => false
 
+theorem tup_hasV {D : List Data} {Ts : List Ty} (hT : ∀ U ∈ Ts, U = .IntegerType ∨ U = .BooleanType)
+    (hf : (findTuple D (trTs D Ts)).isSome) {vs : List Value}
+    (h : List.Forall₂ WitV.WitV0 vs Ts) : HasV D (.TupleV vs) (.TupleType Ts) := by
+  simp only [HasV, FragTy]
+  have hF : ∀ {Us : List Ty}, (∀ U ∈ Us, U = .IntegerType ∨ U = .BooleanType) → FragTys D Us := by
+    intro Us hU
+    induction Us with
+    | nil => trivial
+    | cons U Us ih =>
+      rcases hU U (by simp) with rfl | rfl <;>
+        exact ⟨trivial, ih fun V hV => hU V (List.mem_cons_of_mem _ hV)⟩
+  refine ⟨⟨hF hT, hf⟩, ?_⟩
+  clear hF hf
+  induction h with
+  | nil => trivial
+  | @cons v U vs Us h1 _ ih =>
+    refine ⟨?_, ih fun V hV => hT V (List.mem_cons_of_mem _ hV)⟩
+    rcases hT U (by simp) with rfl | rfl <;> cases v <;> simp_all [WitV.WitV0, HasV]
+
 theorem witTyEq_eq {T' T : Ty} (h : witTyEq T' T = true) :
     T' = T ∧ (T = .IntegerType ∨ T = .BooleanType) := by
   unfold witTyEq at h
   split at h <;> simp_all
+
+/-- A variable of the query of the type `T` witnesses a parameter of the type `T'` of tuples of
+integers or Booleans, which Logos has a datatype of. -/
+def witTupOk (D : List Data) : Ty → Ty → Bool
+  | .TupleType Ts', .TupleType Ts => Ts'.length == Ts.length &&
+      (Ts'.zip Ts).all (fun p => witTyEq p.1 p.2) &&
+      Ts.all (fun T => T matches .IntegerType || T matches .BooleanType) &&
+      (findTuple D (trTs D Ts)).isSome
+  | _, _ => false
+
+theorem witTupOk_spec {D : List Data} {T' T : Ty} (h : witTupOk D T' T = true) :
+    T' = T ∧ ∃ Ts, T = .TupleType Ts ∧
+      (∀ U ∈ Ts, U = .IntegerType ∨ U = .BooleanType) ∧ (findTuple D (trTs D Ts)).isSome := by
+  unfold witTupOk at h
+  split at h
+  · next Ts' Ts =>
+    simp only [Bool.and_eq_true, List.all_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨⟨hl, h1⟩, h2⟩, h3⟩ := h
+    have h1 : Ts' = Ts := Inox.Lowered.list_eq_of_all (fun _ _ h => (witTyEq_eq h).1) hl h1
+    subst h1
+    refine ⟨rfl, Ts', rfl, fun U hU => ?_, h3⟩
+    have := h2 U hU
+    cases U <;> simp_all
+  · cases h
 
 
 /-- `Γ` where the variables `ys` of the query, which a quantifier of the query binds, are
@@ -195,11 +238,28 @@ theorem forall_of_all {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env :
         · rfl
         · simp [h vs hp]
 
+theorem witV0_has {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) {v : Value} {T : Ty}
+    (h : WitV.WitV0 v T) : O.has_type Q E v T = true := by
+  rw [hO.has_type]
+  unfold WitV.WitV0 at h
+  split at h <;> simp_all
+
 theorem witV_has {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) {v : Value} {T : Ty}
     (h : WitV v T) : O.has_type Q E v T = true := by
   rw [hO.has_type]
   unfold WitV at h
-  split at h <;> simp_all
+  split at h
+  · rfl
+  · rfl
+  · next vs Ts =>
+    simp only
+    induction h with
+    | nil => rw [hO.have_types]
+    | cons h1 _ ih =>
+      rw [hO.have_types]
+      simp only [Bool.and_eq_true]
+      exact ⟨witV0_has hO h1, ih⟩
+  · cases h
 
 theorem has_witV {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) {v : Value} {T : Ty}
     (h : O.has_type Q E v T = true) (hk : (witKind T).isSome = true) : WitV v T := by
@@ -208,6 +268,19 @@ theorem has_witV {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) {v : Value}
 
 theorem dflt_witV {T : Ty} (hk : (witKind T).isSome = true) : WitV (dflt T) T := by
   cases T <;> simp [witKind] at hk <;> simp [dflt, WitV]
+
+/-- The default values of the components of a tuple that witnesses a parameter. -/
+def dfltT : Ty → Value
+  | .TupleType Ts => .TupleV (Ts.map dflt)
+  | T => dflt T
+
+theorem tup_dflt {Ts : List Ty} (hT : ∀ U ∈ Ts, U = .IntegerType ∨ U = .BooleanType) :
+    List.Forall₂ WitV.WitV0 (Ts.map dflt) Ts := by
+  induction Ts with
+  | nil => exact .nil
+  | cons U Us ih =>
+    refine .cons ?_ (ih fun V hV => hT V (List.mem_cons_of_mem _ hV))
+    rcases hT U (by simp) with rfl | rfl <;> simp [dflt, WitV.WitV0]
 
 /-- A value of the type `T` of a variable of the query that a universal quantifier binds: of the
 integers or the Booleans, or of a sort without type arguments that the program `Q` types it of. -/
@@ -1146,7 +1219,7 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
           | some (e, _) => ctxVar e == some y
           | _ => false)
       | none => match W.lookup y with
-        | some T' => witTyEq T' T || (fieldTyOk L.μ T' T && adtWitOk R L y)
+        | some T' => witTyEq T' T || (fieldTyOk L.μ T' T && adtWitOk R L y) || witTupOk D T' T
         | none => (match Γt.lookup y with
           | some .IntegerType => (T matches .IntegerType)
           | _ => (T matches .BooleanType))) &&
