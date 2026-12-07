@@ -390,6 +390,10 @@ abstract class AbstractPrincessSolver(override val program: Program,
       }
       expr.getType match {
         case BVType(true, bits) => Mod.cast2UnsignedBV(bits, res)
+        // Princess functions are declared without sorts: their applications are integers, which the bit-vector
+        // operations reject, so those of unsigned bit-vectors are cast as well
+        case BVType(false, bits) if expr.isInstanceOf[FunctionInvocation] || expr.isInstanceOf[Application] =>
+          Mod.cast2UnsignedBV(bits, res)
         case _ => res
       }
     }
