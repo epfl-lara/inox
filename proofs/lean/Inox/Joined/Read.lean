@@ -6,6 +6,7 @@ import Inox.MergeFn
 import Inox.Simplified
 import Inox.Closures
 import Inox.Countable
+import Inox.ClassCodes
 
 namespace Inox.Joined
 
