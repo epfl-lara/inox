@@ -35,9 +35,9 @@ jobs:
   semantics:
     name: Semantics (Lean)
     runs-on: ubuntu-latest
-    # To look for a pull request build to reuse
+    # To look for a pull request build to reuse, and to delete main's older Lake builds
     permissions:
-      actions: read
+      actions: write
       contents: read
       pull-requests: read
     steps:
@@ -115,6 +115,16 @@ jobs:
       with:
         path: proofs/semantics/.lake/build
         key: lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/semantics/lean-toolchain') }}-${{ hashFiles('proofs/semantics/lake-manifest.json') }}-${{ github.sha }}
+    # Pull requests restore only the newest build of main, and the older ones would fill the cache
+    # and evict the Lake packages (see .github/scripts/prune-caches.sh).
+    - name: Delete main's older Lake builds
+      if: github.event_name == 'push'
+      continue-on-error: true
+      timeout-minutes: 3
+      run: .github/scripts/prune-caches.sh "$PREFIX" "$PREFIX$GITHUB_SHA"
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PREFIX: lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/semantics/lean-toolchain') }}-${{ hashFiles('proofs/semantics/lake-manifest.json') }}-
     # Read by the push to main that can reuse this build.
     - name: Archive the build for main
       if: github.event_name == 'pull_request' && github.base_ref == 'main'
@@ -133,9 +143,9 @@ jobs:
     name: Lean proofs
     runs-on: ubuntu-latest
     timeout-minutes: 350
-    # To look for a pull request build to reuse
+    # To look for a pull request build to reuse, and to delete main's older Lake builds
     permissions:
-      actions: read
+      actions: write
       contents: read
       pull-requests: read
     steps:
@@ -227,6 +237,16 @@ jobs:
           proofs/lean/verification/.lake/build
           proofs/semantics/.lake/build
         key: lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/lean/verification/lean-toolchain') }}-${{ hashFiles('proofs/lean/verification/lake-manifest.json') }}-${{ github.sha }}
+    # Pull requests restore only the newest build of main, and the older ones would fill the cache
+    # and evict the Lake packages (see .github/scripts/prune-caches.sh).
+    - name: Delete main's older Lake builds
+      if: github.event_name == 'push'
+      continue-on-error: true
+      timeout-minutes: 3
+      run: .github/scripts/prune-caches.sh "$PREFIX" "$PREFIX$GITHUB_SHA"
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PREFIX: lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/lean/verification/lean-toolchain') }}-${{ hashFiles('proofs/lean/verification/lake-manifest.json') }}-
     # Read by the push to main that can reuse this build.
     - name: Archive the build for main
       if: github.event_name == 'pull_request' && github.base_ref == 'main'
