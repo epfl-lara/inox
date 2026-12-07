@@ -522,32 +522,43 @@ theorem total_eval {Γ : List (Id × Ty)} {env : Env}
     simp only [totalB, Bool.and_eq_true] at hb'
     obtain ⟨va, ha, hva⟩ := iha hb hb'.1 (.inl rfl)
     obtain ⟨vb, hb2, hvb⟩ := ihb hb hb'.2 (.inl rfl)
-    obtain ⟨x, rfl⟩ : ∃ x, va = .IntV x := by cases va <;> simp_all [HasV]
-    obtain ⟨y, rfl⟩ : ∃ y, vb = .IntV y := by cases vb <;> simp_all [HasV]
+    obtain ⟨x, rfl⟩ : ∃ x, va = .IntV x :=
+      by cases va <;> first | exact ⟨_, rfl⟩ | exact hva.elim
+    obtain ⟨y, rfl⟩ : ∃ y, vb = .IntV y :=
+      by cases vb <;> first | exact ⟨_, rfl⟩ | exact hvb.elim
     exact ⟨.IntV (x + y), by rw [feval, ha, hb2]; rfl, trivial⟩
   case minus _ a b _ _ iha ihb =>
     rename_i hb; intro hb' _
     simp only [totalB, Bool.and_eq_true] at hb'
     obtain ⟨va, ha, hva⟩ := iha hb hb'.1 (.inl rfl)
     obtain ⟨vb, hb2, hvb⟩ := ihb hb hb'.2 (.inl rfl)
-    obtain ⟨x, rfl⟩ : ∃ x, va = .IntV x := by cases va <;> simp_all [HasV]
-    obtain ⟨y, rfl⟩ : ∃ y, vb = .IntV y := by cases vb <;> simp_all [HasV]
+    obtain ⟨x, rfl⟩ : ∃ x, va = .IntV x :=
+      by cases va <;> first | exact ⟨_, rfl⟩ | exact hva.elim
+    obtain ⟨y, rfl⟩ : ∃ y, vb = .IntV y :=
+      by cases vb <;> first | exact ⟨_, rfl⟩ | exact hvb.elim
     exact ⟨.IntV (x - y), by rw [feval, ha, hb2]; rfl, trivial⟩
   case times _ a b _ _ iha ihb =>
     rename_i hb; intro hb' _
     simp only [totalB, Bool.and_eq_true] at hb'
     obtain ⟨va, ha, hva⟩ := iha hb hb'.1 (.inl rfl)
     obtain ⟨vb, hb2, hvb⟩ := ihb hb hb'.2 (.inl rfl)
-    obtain ⟨x, rfl⟩ : ∃ x, va = .IntV x := by cases va <;> simp_all [HasV]
-    obtain ⟨y, rfl⟩ : ∃ y, vb = .IntV y := by cases vb <;> simp_all [HasV]
+    obtain ⟨x, rfl⟩ : ∃ x, va = .IntV x :=
+      by cases va <;> first | exact ⟨_, rfl⟩ | exact hva.elim
+    obtain ⟨y, rfl⟩ : ∃ y, vb = .IntV y :=
+      by cases vb <;> first | exact ⟨_, rfl⟩ | exact hvb.elim
     exact ⟨.IntV (x * y), by rw [feval, ha, hb2]; rfl, trivial⟩
   case uminus _ a _ iha =>
     rename_i hb; intro hb' _
     simp only [totalB] at hb'
     obtain ⟨va, ha, hva⟩ := iha hb hb' (.inl rfl)
-    obtain ⟨x, rfl⟩ : ∃ x, va = .IntV x := by cases va <;> simp_all [HasV]
+    obtain ⟨x, rfl⟩ : ∃ x, va = .IntV x :=
+      by cases va <;> first | exact ⟨_, rfl⟩ | exact hva.elim
     exact ⟨.IntV (0 - x), by rw [feval, ha]; rfl, trivial⟩
-  all_goals intro hb' hT; simp_all [totalB]
+  all_goals
+    intro hb' hT
+    first
+      | (simp only [totalB, Bool.false_eq_true] at hb'; done)
+      | (rcases hT with h | h | ⟨x, h⟩ <;> cases h)
 
 /-- An instance of an equation of the applications of a lambda whose body gets a value wherever
 its variables have values, at a call that gives a value, holds. -/
@@ -2333,6 +2344,56 @@ theorem andAll_true {M : SmtModel} : ∀ {gs : List SmtTerm},
     · exact hb.1
     · exact andAll_true hb.2 g' hg'
 
+/-- The refinement of the field that a selector reads, where the testers hold and the selector
+reads the field of the value of its term, as `peval` evaluates it. -/
+private theorem fieldRef_key {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk D)
+    {R : List Refinement} {eqs : List Equation} {extra : List FunDef} {Γ : List (Id × Ty)}
+    {env : Env} {M : SmtModel} (hE : EnvTy D Γ env) (hV : VarsOk D Γ env M)
+    (hTy : ∀ x A, simpleTy A = true → Γ.lookup x = some A → ∃ w,
+      lookup_var (env_vars env) x = .Ok w ∧
+        O.has_type (programWithR D R eqs extra fe) env w A = true)
+    {s : native_String} {dd : SmtDatatypeDecl} {d : Data} {i j : Nat} {t : SmtTerm}
+    {gs : List SmtTerm} {c f c0 f0 y : Id} {p : Expr} {fs : List (Id × Ty)}
+    (hp : pathOf D Γ 32 t = some gs) (hds : dataOfSort D s dd = some d)
+    (hci : d.ctors[i]? = some (c, fs)) (hfj : fs[j]? = some (f, .IntegerType))
+    (hR : R.find? (fun r => r.1 == c && r.2.1 == f) = some (c0, f0, y, p))
+    (hk : pIntKind y p = some false) :
+    __smtx_model_eval M (andAll (gs ++ [SmtTerm.Apply (SmtTerm.DtTester s dd i) t])) =
+        SmtValue.Boolean true →
+      __smtx_model_eval M (trP [(y, SmtTerm.Apply (SmtTerm.DtSel s dd i j) t)] p) =
+        SmtValue.Boolean true := by
+  intro hA
+  have hg := andAll_true hA
+  obtain ⟨v, a, E, hv, hvT, hvt⟩ := pathOf_sound hO hD hE hV hTy 32 t gs hp
+    (fun g hg' => hg g (List.mem_append_left _ hg'))
+  obtain ⟨vj, E', h1, h2, h3⟩ := sel_sound hO hD hv hvT hvt hds hci hfj
+    (hg _ (List.mem_append_right _ (List.mem_singleton_self _)))
+  obtain ⟨k, rfl⟩ := hasV_int h2
+  obtain ⟨pv, hpv, _, hpb⟩ := peval_of_kind y k p false hk
+  obtain ⟨pb, rfl⟩ := hpb rfl
+  unfold refineTy at h3
+  rw [hR] at h3
+  simp only at h3
+  rw [hO.has_type] at h3
+  simp only [Bool.and_eq_true, hO.holds, decide_eq_true_eq] at h3
+  obtain ⟨fuel, hfuel⟩ := h3.2
+  have hpe : eval O (programWithR D R eqs extra fe) fuel (env_bind E' y (.IntV k)) p =
+      .Ok (.BoolV pb) := by
+    cases E'
+    exact peval_sound (by simp [env_bind, env_vars, lookup_var]) p hpv
+  rw [hpe] at hfuel
+  cases hfuel
+  rw [peval_eq_pevalE] at hpv
+  have := eval_trP (M := M) (D := D) (σ := [(y, .Apply (.DtSel s dd i j) t)])
+    (fun x w hx => by
+      by_cases hxy : x = y
+      · subst hxy
+        simp only [List.lookup, beq_self_eq_true, Option.some.injEq] at hx ⊢
+        exact ⟨_, rfl, hx ▸ h1⟩
+      · have hb : (x == y) = false := by simpa using hxy
+        simp [List.lookup, hb] at hx) p hpv
+  simpa [trV] using this
+
 set_option linter.internalConstructors false in
 /-- A clause of `fieldRefClause` is true where the variables of the query have their values, of
 their types in the program with the refinements: if its testers hold, the selector reads the field
@@ -2363,39 +2424,7 @@ theorem fieldRefClause_sound {O : Oracle} (hO : O.Sound) (hty : LogosTyping) {D 
               · next hk =>
                 cases h
                 obtain ⟨hk, hT⟩ := hk
-                have key : __smtx_model_eval M (andAll (gs ++ [.Apply (.DtTester s dd i) t])) =
-                    .Boolean true → __smtx_model_eval M (trP [(y, .Apply (.DtSel s dd i j) t)] p) =
-                      .Boolean true := by
-                  intro hA
-                  have hg := andAll_true hA
-                  obtain ⟨v, a, E, hv, hvT, hvt⟩ := pathOf_sound hO hD hE hV hTy 32 t gs hp
-                    (fun g hg' => hg g (List.mem_append_left _ hg'))
-                  obtain ⟨vj, E', h1, h2, h3⟩ := sel_sound hO hD hv hvT hvt hds hci hfj
-                    (hg _ (List.mem_append_right _ (List.mem_singleton_self _)))
-                  obtain ⟨k, rfl⟩ := hasV_int h2
-                  obtain ⟨pv, hpv, _, hpb⟩ := peval_of_kind y k p false hk
-                  obtain ⟨pb, rfl⟩ := hpb rfl
-                  unfold refineTy at h3
-                  rw [hR] at h3
-                  simp only at h3
-                  rw [hO.has_type] at h3
-                  simp only [Bool.and_eq_true, hO.holds, decide_eq_true_eq] at h3
-                  obtain ⟨fuel, hfuel⟩ := h3.2
-                  have hpe : eval O (programWithR D R eqs extra fe) fuel (env_bind E' y (.IntV k)) p = .Ok (.BoolV pb) := by
-                    cases E'
-                    exact peval_sound (by simp [env_bind, env_vars, lookup_var]) p hpv
-                  rw [hpe] at hfuel
-                  cases hfuel
-                  rw [peval_eq_pevalE] at hpv
-                  have := eval_trP (M := M) (D := D) (σ := [(y, .Apply (.DtSel s dd i j) t)])
-                    (fun x w hx => by
-                      by_cases hxy : x = y
-                      · subst hxy
-                        simp only [List.lookup, beq_self_eq_true, Option.some.injEq] at hx ⊢
-                        exact ⟨_, rfl, hx ▸ h1⟩
-                      · have hb : (x == y) = false := by simpa using hxy
-                        simp [List.lookup, hb] at hx) p hpv
-                  simpa [trV] using this
+                have key := fieldRef_key hO hD hE hV hTy hp hds hci hfj hR hk
                 obtain ⟨b, hb⟩ := eval_bool hty hwf hT
                 rw [hb]
                 cases b
@@ -2405,7 +2434,11 @@ theorem fieldRefClause_sound {O : Oracle} (hO : O.Sound) (hty : LogosTyping) {D 
                   generalize __smtx_model_eval M (andAll _) = va
                   generalize __smtx_model_eval M (trP _ p) = vb
                   intro key hb
-                  cases va <;> cases vb <;>
+                  obtain ⟨x, rfl⟩ : ∃ x, va = .Boolean x := by
+                    cases va <;> simp [__smtx_model_eval_or, __smtx_model_eval_not] at hb ⊢
+                  obtain ⟨y, rfl⟩ : ∃ y, vb = .Boolean y := by
+                    cases vb <;> simp [__smtx_model_eval_or, __smtx_model_eval_not] at hb ⊢
+                  cases x <;> cases y <;>
                     simp_all [__smtx_model_eval_or, __smtx_model_eval_not, native_or, native_not]
                 · rfl
               · cases h
