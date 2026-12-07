@@ -1,0 +1,179 @@
+name: Lean checker on the regression suite
+# Which theorem of the checker in Lean applies to each certificate of the whole regression suite
+# (smtlib3 and tip), not only the corpus that the Certificates workflow checks: Inox prints the
+# certificates of every file (proofs/lean/answers.sh), and inox-solution says of each whether the
+# input has no solution from the certificate alone, from a constraint that simplifies to false, by
+# a theorem on lambdas, or only trusting facts or the lowering (proofs/lean/measure.sh). It runs
+# every night and by hand, never on pull requests, and fails only when it can't measure: the
+# counts are a report, in the run's summary, with the verdicts that changed since the last run.
+on:
+  schedule:
+    - cron: '30 3 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  answers:
+    name: Certificates of the suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+      with:
+        submodules: recursive
+    - name: Setup JDK
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: 21
+    - name: Set Java and SBT options
+      run: |
+        echo "XDG_RUNTIME_DIR=$(realpath ..)" >> $GITHUB_ENV
+        echo "JAVA_OPTS=-Xss64M -Xms1024M -Xmx8G" >> $GITHUB_ENV
+        echo "SBT_OPTS=-Dsbt.global.base=$GITHUB_WORKSPACE/.sbt-global" >> $GITHUB_ENV
+    - name: Install sbt
+      uses: ./.github/actions/install-sbt
+    - name: Fetch sbt dependencies
+      uses: ./.github/actions/sbt-dependencies
+      with:
+        key: inox
+        sbt-args: update Test/update IntegrationTest/update
+    - name: Install solvers
+      uses: ./.github/actions/install-solvers
+    - name: Build Inox
+      run: sbt -batch compile script
+    - name: Run it on every file of the suite
+      run: proofs/lean/answers.sh "$RUNNER_TEMP/answers" 4 | tee "$RUNNER_TEMP/answers.log"
+    - name: Upload the certificates
+      uses: actions/upload-artifact@v7
+      with:
+        name: answers
+        path: ${{ runner.temp }}/answers/
+        retention-days: 30
+
+  checker:
+    name: inox-solution
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+    # The Lake packages and main's build, which lean-proofs.yml saves, without saving them again
+    - name: Restore the Lake packages
+      uses: actions/cache/restore@v6
+      with:
+        path: proofs/lean/verification/.lake/packages
+        key: lake-packages-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/lean/verification/lean-toolchain') }}-${{ hashFiles('proofs/lean/verification/lake-manifest.json') }}
+    - name: Restore main's Lake build
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          proofs/lean/verification/.lake/build
+          proofs/semantics/.lake/build
+        key: lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/lean/verification/lean-toolchain') }}-${{ hashFiles('proofs/lean/verification/lake-manifest.json') }}-${{ github.sha }}
+        restore-keys: lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/lean/verification/lean-toolchain') }}-${{ hashFiles('proofs/lean/verification/lake-manifest.json') }}-
+    # Linking the executable compiles to C every module that it imports, those of the packages
+    # too, which lean-proofs.yml doesn't. Their object files are cached once for each toolchain
+    # and manifest (those of Inox's own modules are compiled again in each run).
+    - name: Restore the object files of the packages
+      id: objects
+      uses: actions/cache/restore@v6
+      with:
+        path: proofs/lean/verification/.lake/packages/*/.lake/build/ir/**/*.c.o.export*
+        key: lake-objects-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/lean/verification/lean-toolchain') }}-${{ hashFiles('proofs/lean/verification/lake-manifest.json') }}
+    - name: Build inox-solution
+      uses: leanprover/lean-action@v1
+      with:
+        lake-package-directory: proofs/lean/verification
+        use-github-cache: false
+        build-args: inox-solution
+    - name: Save the object files of the packages
+      if: steps.objects.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: proofs/lean/verification/.lake/packages/*/.lake/build/ir/**/*.c.o.export*
+        key: lake-objects-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('proofs/lean/verification/lean-toolchain') }}-${{ hashFiles('proofs/lean/verification/lake-manifest.json') }}
+    - name: Upload inox-solution
+      uses: actions/upload-artifact@v7
+      with:
+        name: inox-solution
+        path: proofs/lean/verification/.lake/build/bin/inox-solution
+        retention-days: 7
+
+  measure:
+    name: Measure
+    needs: [answers, checker]
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    permissions:
+      actions: read
+      contents: read
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+    - name: Download the certificates
+      uses: actions/download-artifact@v8
+      env:
+        NODE_OPTIONS: --no-deprecation
+      with:
+        name: answers
+        path: ${{ runner.temp }}/answers
+    - name: Download inox-solution
+      uses: actions/download-artifact@v8
+      env:
+        NODE_OPTIONS: --no-deprecation
+      with:
+        name: inox-solution
+        path: ${{ runner.temp }}/bin
+    # the results of the last run on the same branch that measured, to say what changed
+    - name: Download the last results
+      id: base
+      continue-on-error: true
+      run: |
+        run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/lean-suite.yml/runs?branch=$GITHUB_REF_NAME&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')
+        [ -n "$run" ]
+        gh run download "$run" -R "$GITHUB_REPOSITORY" -n measure -D "$RUNNER_TEMP/base"
+        echo "dir=$RUNNER_TEMP/base" >> "$GITHUB_OUTPUT"
+        echo "url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run" >> "$GITHUB_OUTPUT"
+      env:
+        GH_TOKEN: ${{ github.token }}
+    - name: Run inox-solution on every certificate
+      run: |
+        chmod +x "$RUNNER_TEMP/bin/inox-solution"
+        proofs/lean/measure.sh -b "$RUNNER_TEMP/bin/inox-solution" -o "$RUNNER_TEMP/measure" -j 4 -t 1200 \
+          ${BASE:+-B "$BASE"} "$RUNNER_TEMP/answers" | tee "$RUNNER_TEMP/measure.log"
+      env:
+        BASE: ${{ steps.base.outputs.dir }}
+    - name: Summary
+      run: |
+        {
+          echo "### The checker in Lean on the regression suite"
+          echo
+          cat "$RUNNER_TEMP/measure/summary.md"
+          echo
+          if [ -f "$RUNNER_TEMP/measure/changed.txt" ]; then
+            echo "Verdicts that changed since [the last run]($BASE_URL) (- there, + here):"
+            echo
+            if [ -s "$RUNNER_TEMP/measure/changed.txt" ]; then
+              echo '```'; head -c 60000 "$RUNNER_TEMP/measure/changed.txt"; echo '```'
+            else
+              echo "none"
+            fi
+          fi
+        } >> "$GITHUB_STEP_SUMMARY"
+      env:
+        BASE_URL: ${{ steps.base.outputs.url }}
+    - name: Upload the results
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: measure
+        path: ${{ runner.temp }}/measure/
+        retention-days: 90
