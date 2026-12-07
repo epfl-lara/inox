@@ -669,6 +669,19 @@ cd proofs/lean/verification && lake build inox-solution
 .lake/build/bin/inox-solution answers.txt
 ```
 
+**On the whole regression suite.** [`answers.sh`](../answers.sh)` OUT [JOBS]`
+writes what Inox prints for each `smtlib3` and `tip` regression file, with a
+`get-proof` after each `check-sat`, to `OUT`, with the `inox` script that
+`sbt script` makes. [`measure.sh`](../measure.sh)` ANSWERS` then runs
+`inox-solution --input` on them, a few files at a time, and counts the
+certificates of each suite by the theorem that applies: from the certificate
+without trust, a constraint that simplifies to false, a theorem on lambdas,
+trusting facts, trusting the lowering, or none. `-B` lists the verdicts that
+differ from an earlier run, and the other options restrict or time the run
+(`measure.sh` without arguments lists them). The workflow `lean-suite.yml` does
+this every night and reports the counts in its summary, without failing on
+them.
+
 The link of the input with the query (`Link`), which `no_input_solution` takes
 as an argument, is that of the certificate's lowering witness where it has one
 (`Link.choose`, `readLowering`): the symbols of the script that the symbols of
