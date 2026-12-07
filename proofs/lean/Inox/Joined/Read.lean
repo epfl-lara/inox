@@ -732,17 +732,18 @@ def invTyping (x sel f : Id) : Expr :=
     (.BooleanLiteral true)
 
 /-- The invariant `f` of the variable `x`, as Inox assumes it of a variable of a datatype where
-the lowering reads it: `(f x)`. -/
-def invVarTyping (x f : Id) : Expr :=
-  .FunctionInvocation f [] [.Variable x]
+the lowering reads it: `(f x)`, at the type arguments `tps` of the sort of `x`. -/
+def invVarTyping (x f : Id) (tps : List Ty := []) : Expr :=
+  .FunctionInvocation f tps [.Variable x]
 
-/-- The invariants of the variables of the input of datatypes without type parameters, and those
-of the fields of the variables of datatypes without type parameters and with one constructor,
-which hold of the values of their types. -/
+/-- The invariants of the variables of the input of datatypes, at the type arguments of their
+sorts where these are integers or Booleans, and those of the fields of the variables of datatypes without type parameters and with one
+constructor, which hold of the values of their types. -/
 def typings (R : InputRead) : List Expr :=
   R.vars.flatMap fun p => (match R.vars.lookup p.1 with
-    | some (.ADTType s []) => match lookup_sort R.sorts s with
-      | .Ok (.Sort _ [] (some f) _) => [invVarTyping p.1 f]
+    | some (.ADTType s tps) => if !tps.all intOrBool then [] else
+      match lookup_sort R.sorts s with
+      | .Ok (.Sort _ _ (some f) _) => [invVarTyping p.1 f tps]
       | _ => []
     | _ => []) ++ match R.vars.lookup p.1 with
     | some (.ADTType s []) => match lookup_sort R.sorts s, onlyCtor R.ctors s with
@@ -846,15 +847,16 @@ theorem typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} {bs : List Bind
 /-- The invariant of a variable of a datatype holds of a value of its type, with enough
 fuel. -/
 theorem var_typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} {bs : List Binding}
-    {x s f s0 : Id} {eq : Option Id} {v : Value} (hx : lookup_var bs x = .Ok v)
-    (hv : O.has_type R.program (.Env [] []) v (.ADTType s []) = true)
-    (hs : lookup_sort R.sorts s = .Ok (.Sort s0 [] (some f) eq)) :
+    {x s f s0 : Id} {tps : List Ty} {tparams : List Id} {eq : Option Id} {v : Value}
+    (hx : lookup_var bs x = .Ok v)
+    (hv : O.has_type R.program (.Env [] []) v (.ADTType s tps) = true)
+    (hs : lookup_sort R.sorts s = .Ok (.Sort s0 tparams (some f) eq)) :
     ∃ N : Int, ∀ m, N ≤ m →
-      feval noGraph O R.program m (.Env [] bs) (invVarTyping x f) = .Ok (.BoolV true) := by
+      feval noGraph O R.program m (.Env [] bs) (invVarTyping x f tps) = .Ok (.BoolV true) := by
   simp only [InputRead.program] at hv ⊢
   rw [hO.has_type] at hv
   cases v with
-  | ADTV c tps vs =>
+  | ADTV c tps0 vs =>
     simp only at hv
     split at hv
     · next c' s2 fs2 hc' =>
@@ -866,8 +868,8 @@ theorem var_typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} {bs : List 
       rw [Inox.FMono.feval_none hO]
       have hcall := (Inox.FMono.fcall_mono_all (G := noGraph) (O := O)
         (P := .Program R.funs R.ctors R.sorts R.interps
-          (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .PartialFunctions) hm f []
-        [] [.ADTV c tps vs]).ok (by rw [Inox.FMono.fcall_none hO]; exact hN)
+          (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .PartialFunctions) hm f tps
+        [] [.ADTV c tps0 vs]).ok (by rw [Inox.FMono.fcall_none hO]; exact hN)
       rw [Inox.FMono.fcall_none hO] at hcall
       simp [invVarTyping, eval, eval_list, lookup_var, hx, hcall, env_types, env_vars]
     · simp at hv
@@ -3164,12 +3166,83 @@ def tupSortKinds (isSort : String → Bool) (id : String → Id) : Nat → Sexp 
       (xs.mapM (tupSortKinds isSort id n)).map .tuple
     | none, _ => none
 
+/-- The sort `(Bag A)` where Inox's bags are the datatype `b` of the encoder. -/
+def renameBag (b : String) : Nat → Sexp → Sexp
+  | 0, s => s
+  | n + 1, .expr [.atom "Bag", a] => .expr [.atom b, renameBag b n a]
+  | n + 1, .expr items => .expr (items.map (renameBag b n))
+  | _, s => s
+
+/-- The certificate whose input is what the encoders make of it: the definitions of the sources
+of the script, among which the datatype and the functions of the encoder of bags, the encoded
+constraints, and the sorts, constructors, selectors and functions of the sources. -/
+def encodedInput (certificate : Sexp) : Sexp :=
+  match certificate with
+  | .expr sections =>
+    let sdefs := sectionOf certificate "source-definitions"
+    let ssyms := (sectionOf certificate "source-symbols").filter fun
+      | .expr (_ :: .atom k :: _) =>
+        k == "sort" || k == "constructor" || k == "selector" || k == "function" || k == "tester"
+      | _ => false
+    -- the bodies of the functions as the encoders make them, before their simplifications
+    let bodies : List (String × Sexp) := (sectionOf certificate "input").filterMap fun
+      | .expr [.atom "function", .expr (.expr [.atom "as", .atom f, _] :: _), .expr [.atom "encoded", e]]
+      | .expr [.atom "function", .expr (.atom f :: _), .expr [.atom "encoded", e]] => some (f, e)
+      | _ => none
+    let withBody : Sexp → Sexp := fun
+      | .expr [.atom d, .expr [.atom "par", tps, .expr [.atom f, ps, r, b]]] =>
+        .expr [.atom d, .expr [.atom "par", tps, .expr [.atom f, ps, r, (bodies.lookup f).getD b]]]
+      | .expr [.atom d, .atom f, ps, r, b] =>
+        if d == "define-fun" || d == "define-fun-rec" then
+          .expr [.atom d, .atom f, ps, r, (bodies.lookup f).getD b]
+        else .expr [.atom d, .atom f, ps, r, b]
+      | d => d
+    let sdefs := sdefs.map withBody
+    -- the definitions of one type parameter name it as the first datatype of one does, which
+    -- renames a bound name only
+    let tp0 : Option Sexp := sdefs.findSome? fun (d : Sexp) => match d with
+      | .expr [.atom "declare-datatypes", _, .expr [.expr [.atom "par", .expr [t], _]]] => some t
+      | _ => none
+    let rename (t0 : Sexp) (d : Sexp) : Sexp := match d with
+      | .expr [.atom k, .expr (.atom "par" :: .expr [t] :: rest)] =>
+        if t == t0 then d else
+        .expr [.atom k, .expr (.atom "par" :: .expr [t0] :: rest.map (sexpReplace [(t, t0)] 100))]
+      | d => d
+    let sdefs := match tp0 with
+      | some t0 => sdefs.map (rename t0)
+      | none => sdefs
+    -- the invariant of a datatype that is a function of one parameter of the same body
+    let sdefs := sdefs.map fun
+      | d@(.expr [.atom "datatype-invariant",
+          .expr [.atom "par", tps, .atom p, .expr (.atom sort :: _), body]]) =>
+        match sdefs.findSome? (fun
+          | .expr [.atom _, .expr [.atom "par", tps', .expr [.atom f, .expr [.expr [.atom p', _]], _, b]]] =>
+            if tps' == tps && p' == p && b == body then some f else none
+          | _ => none) with
+        | some f => .expr [.atom "datatype-invariant", .atom sort, .atom f]
+        | none => d
+      | d => d
+    let b := (sdefs.findSome? fun
+      | .expr [.atom "declare-datatypes", .expr [.expr [.atom s, _]], _] => some s
+      | _ => none).getD "Bag"
+    .expr (sections.map fun
+      | .expr (.atom "input" :: items) => .expr (.atom "input" :: items.map fun
+        | .expr (.atom "definitions" :: _) => .expr (.atom "definitions" :: sdefs)
+        | .expr [.atom "constraint", _, .expr [.atom "encoded", e]] =>
+          .expr [.atom "constraint", e, .expr [.atom "encoded", e]]
+        | .expr (.atom "symbols" :: rows) =>
+          .expr (.atom "symbols" :: ssyms ++ rows.map (renameBag b 100))
+        | s => s)
+      | s => s)
+  | s => s
+
 /-- The input of the certificate, or why it isn't read: every definition is that of a function
 over the sorts that are read, that of a datatype or that of the invariant of a datatype, which
 is the function `s$inv` of the datatype `s`, and every constraint is read. With `setKinds`, the
 parameters and the results of the functions of sets and maps have the kinds of sets and maps,
 of sets related member by member with `msets`. -/
-def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := false) :
+def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := false)
+    (genData : Bool := false) :
     Except String InputRead := do
   let input := sectionOf certificate "input"
   let symbols := input.flatMap fun | .expr (.atom "symbols" :: rows) => rows | _ => []
@@ -3202,9 +3275,23 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
   let sorts := Inox.Input.sortsOf t true "Int" definitions
   -- the invariants of the datatypes: the datatype, the parameter and the body
   let invs := definitions.filterMap fun
-    | .expr [.atom "datatype-invariant", .atom p, .atom sort, body] => some (t.id sort, p, body)
+    | .expr [.atom "datatype-invariant", .atom p, .atom sort, body] =>
+      some (t.id sort, ([] : List Id), p, body)
+    -- of a sort with type parameters, a function of these type parameters
+    | .expr [.atom "datatype-invariant",
+        .expr [.atom "par", .expr tps, .atom p, .expr (.atom sort :: _), body]] =>
+      some (t.id sort, tps.filterMap (fun | .atom a => some a | _ => none), p, body)
     | _ => none
-  if fs.length + sorts.length + invs.length + decls != definitions.length then
+  -- the invariants of the datatypes that are functions of the input: the datatype and the function
+  let invRefs := definitions.filterMap fun
+    | .expr [.atom "datatype-invariant", .atom sort, .atom f] => some (t.id sort, t.id f)
+    | _ => none
+  -- the equalities of their own of the datatypes: the datatype and the function
+  let eqs := definitions.filterMap fun
+    | .expr [.atom "datatype-equality", .atom sort, .atom f] => some (t.id sort, t.id f)
+    | _ => none
+  if fs.length + sorts.length + invs.length + invRefs.length + eqs.length + decls !=
+      definitions.length then
     throw "a definition of the input is not that of a function or a datatype that is read"
   -- the kind of the elements of a sort: that of its type, or of the values of a datatype
   let elemOf (B : List Id) (s : Sexp) : Option EK := match (primTy s).bind (ekOf [] fun _ => false), s with
@@ -3238,20 +3325,24 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
         | some k, some w => some (.map k w)
         | _, _ => some .any
       else some .any
-    | none, .expr (.atom a :: _ :: _) => if t.kind a == "sort" then some .any else none
+    | none, .expr (.atom a :: _ :: _) =>
+      if t.kind a == "sort" then some (if genData then .data (t.id a) else .any) else none
     | none, _ => none
   let read ← fs.mapM fun f => do
-    let body ← (readExpr f.ctx 1000 f.body).mapError (s!"the body of {f.name} has `{·}`")
+    -- the type parameter of a function is one, not the integers that the encoders take as its
+    -- elements
+    let body ← (readExpr { f.ctx with ints := f.tparams.isEmpty } 1000 f.body).mapError
+      (s!"the body of {f.name} has `{·}`")
     let ks ← f.sorts.mapM fun s =>
       orThrow (kindOf f.tparams s) s!"a parameter of {f.name} is of a sort that isn't read"
     let k ← orThrow (kindOf f.tparams f.ret) s!"{f.name} is of a sort that isn't read"
     pure (FunDef.FunDef f.name f.tparams f.params body, (f.name, ks, k))
   -- the invariant of the datatype `s` is the function `s$inv`, of no other name
-  let invFuns ← invs.mapM fun (s, p, body) => do
+  let invFuns ← invs.mapM fun (s, tps, p, body) => do
     if fs.any (·.name == s ++ "$inv") || (invs.filter (·.1 == s)).length != 1 then
       throw s!"the invariant of {s} has the name of another function"
     let b ← (readExpr c 1000 body).mapError (s!"the invariant of {s} has `{·}`")
-    pure (FunDef.FunDef (s ++ "$inv") [] [p] b)
+    pure (FunDef.FunDef (s ++ "$inv") tps [p] b)
   let query ← constraints.mapM fun i =>
     (readExpr c 1000 i).mapError (s!"a constraint has `{·}`")
   let declared : List (String × Sexp) := symbols.filterMap fun
@@ -3394,11 +3485,13 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
           | _ => none
         (f.name, f.sorts.map tp, tp f.ret)
       vars := vars ++ funTys.map fun (f, T) => (f, plainTy T)
-      sigs := read.map (·.2) ++ invs.map fun (s, _, _) =>
+      sigs := read.map (·.2) ++ invs.map fun (s, _, _, _) =>
         (s ++ "$inv", [.data s], kindOfTy .BooleanType)
       ctors := sorts.flatMap fun (s, _, cs) => cs.map fun (c, ps) => .Constructor c s ps
       sorts := sorts.map fun (s, tps, _) =>
-        .Sort s tps (if invs.any (·.1 == s) then some (s ++ "$inv") else none) none
+        .Sort s tps (match invRefs.lookup s with
+          | some f => some f
+          | none => if invs.any (·.1 == s) then some (s ++ "$inv") else none) (eqs.lookup s)
       extEq := !(sectionOf certificate "simplifications").contains
         (.expr [.atom "function-equality", .atom "none"])
       simps := readSimps certificate us c encs

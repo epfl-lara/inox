@@ -696,7 +696,9 @@ The link of the input with the query (`Link`), which `no_input_solution` takes
 as an argument, is that of the certificate's lowering witness where it has one
 (`Link.choose`, `readLowering`): the symbols of the script that the symbols of
 the input stand for, as Inox names them, resolved to the names that Logos gives
-them. The witnesses of the parameters of the quantifiers of the input are
+them, including those of the definitions of the encoders, which an `encoders`
+block of the witness also lists by encoder (the checker finds the encoder of
+bags by the definition of its `get` instead, `namesOfGet`). The witnesses of the parameters of the quantifiers of the input are
 read from the certificate too (`readWitnesses`): the source of a template gives
 the quantifier that the literal of its instances means, and the `Instance` rule
 of a counterexample binds the parameters of the instance's template to the

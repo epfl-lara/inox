@@ -1,0 +1,138 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.BagValues
+import Inox.Lowered
+
+/-!
+# The names of the encoder of bags in a program
+
+The certificate names the definitions of the encoder of bags (its `encoders` witness): its datatype
+and its functions `get`, `inv` and `equals`. `namesOfGet` reads the other names of the encoder
+from the program, from the definition of `get` and the constructors that it tests, and
+`bagsCheck` decides that the program defines them as the encoder does (`HasBags`, `HasSort`,
+`HasEquals`), with distinct names (`Names.Distinct`): nothing is matched by the names that Inox
+gives these definitions, and nothing is trusted, as a program that doesn't define them so fails
+the check.
+-/
+
+namespace Inox.Bags
+
+open Inox.Semantics Inox.Lowered
+
+/-- The names of the encoder, read from the definition of its function `get` in the functions
+`fs` and the constructors `cs`. -/
+def namesOfGet (fs : List FunDef) (cs : List Constructor) (get : Id) : Option Names :=
+  match lookup_fun fs get with
+  | .Ok (.FunDef _ [T] [b, x] (.IfExpr (.IsConstructor _ node) (.Let v1 _ (.Let v2 _ _))
+      (.IfExpr (.And [.IsConstructor _ elem, _]) _ _))) =>
+    match lookup_ctor cs node, lookup_ctor cs elem with
+    | .Ok (.Constructor _ bag [.Param op _, .Param left _, .Param right _]),
+      .Ok (.Constructor _ _ [.Param key _, .Param value _]) =>
+      (cs.findSome? fun
+        | .Constructor c s [] => if s = bag then some c else none
+        | _ => none).map fun leaf =>
+        { bag, node, elem, leaf, op, left, right, key, value, get, T, b, x, v1, v2 }
+    | _, _ => none
+  | _ => none
+
+/-- Whether the names are distinct where `Names.Distinct` asks. -/
+def distinctCheck (N : Names) : Bool :=
+  N.node != N.elem && N.node != N.leaf && N.elem != N.leaf && N.op != N.left &&
+    N.op != N.right && N.left != N.right && N.key != N.value && N.b != N.x && N.b != N.v1 &&
+    N.b != N.v2 && N.x != N.v1 && N.x != N.v2 && N.v1 != N.v2
+
+theorem distinctCheck_sound {N : Names} (h : distinctCheck N = true) : N.Distinct := by
+  simp only [distinctCheck, Bool.and_eq_true, bne_iff_ne, ne_eq] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩ := h
+  exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩
+
+/-- Whether `d` is the definition of the function `f` of the type parameters `tps`, the
+parameters `ps` and the body `b`. -/
+def funIs (d : Result FunDef) (f : Id) (tps ps : List Id) (b : Expr) : Bool :=
+  match d with
+  | .Ok (.FunDef g tps' ps' b') => g == f && tps' == tps && ps' == ps && exprEq 1000 b' b
+  | _ => false
+
+theorem funIs_sound {d : Result FunDef} {f : Id} {tps ps : List Id} {b : Expr}
+    (h : funIs d f tps ps b = true) : d = .Ok (.FunDef f tps ps b) := by
+  unfold funIs at h
+  split at h
+  · simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, hb⟩ := h
+    rw [exprEq_eq _ _ _ hb]
+  · cases h
+
+/-- Whether the fields are those of the names and types `fs`. -/
+def fieldsAre : List Param → List (Id × Ty) → Bool
+  | [], [] => true
+  | .Param f T :: ps, (g, U) :: rest => f == g && tyEq 100 T U && fieldsAre ps rest
+  | _, _ => false
+
+theorem fieldsAre_sound : ∀ {ps : List Param} {fs : List (Id × Ty)}, fieldsAre ps fs = true →
+    ps = fs.map fun (f, T) => .Param f T
+  | [], [], _ => rfl
+  | .Param f T :: ps, (g, U) :: rest, h => by
+    simp only [fieldsAre, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨rfl, hT⟩, hr⟩ := h
+    rw [tyEq_eq _ _ _ hT, fieldsAre_sound hr]
+    rfl
+  | [], _ :: _, h | _ :: _, [], h => by simp [fieldsAre] at h
+
+/-- Whether `d` is the constructor `c` of the sort `s` with the fields `fs`. -/
+def ctorIs (d : Result Constructor) (c s : Id) (fs : List (Id × Ty)) : Bool :=
+  match d with
+  | .Ok (.Constructor c' s' ps) => c' == c && s' == s && fieldsAre ps fs
+  | _ => false
+
+theorem ctorIs_sound {d : Result Constructor} {c s : Id} {fs : List (Id × Ty)}
+    (h : ctorIs d c s fs = true) : d = .Ok (.Constructor c s (fs.map fun (f, T) => .Param f T)) := by
+  unfold ctorIs at h
+  split at h
+  · simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨rfl, rfl⟩, hf⟩ := h
+    rw [fieldsAre_sound hf]
+  · cases h
+
+/-- Whether the program defines the encoder of the names `N` as the encoder does, with the
+invariant `inv` of the parameter `bi` and the equality `eq` of the parameters `b1` and `b2`. -/
+def bagsCheck (N : Names) (inv bi eq b1 b2 : Id) : Program → Bool
+  | .Program fs cs ss _ _ _ =>
+    distinctCheck N &&
+    funIs (lookup_fun fs N.get) N.get [N.T] [N.b, N.x] (getBody N) &&
+    ctorIs (lookup_ctor cs N.node) N.node N.bag
+      [(N.op, .IntegerType), (N.left, .ADTType N.bag [.TypeParameter N.T]),
+       (N.right, .ADTType N.bag [.TypeParameter N.T])] &&
+    ctorIs (lookup_ctor cs N.elem) N.elem N.bag [(N.key, .TypeParameter N.T), (N.value, .IntegerType)] &&
+    ctorIs (lookup_ctor cs N.leaf) N.leaf N.bag [] &&
+    funIs (lookup_fun fs inv) inv [N.T] [bi] (invBody N bi) &&
+    (match lookup_sort ss N.bag with
+      | .Ok (.Sort s tps (some i) (some e)) => s == N.bag && tps == [N.T] && i == inv && e == eq
+      | _ => false) &&
+    (match lookup_fun fs eq with
+      | .Ok (.FunDef _ _ _ (.Forall [.Param y _] _)) =>
+        b1 != y && b2 != y && funIs (lookup_fun fs eq) eq [N.T] [b1, b2] (equalsBody N b1 b2 y)
+      | _ => false) &&
+    b1 != N.x && b2 != N.x && b1 != b2
+
+theorem bagsCheck_sound {N : Names} {inv bi eq b1 b2 : Id} {P : Program}
+    (h : bagsCheck N inv bi eq b1 b2 P = true) :
+    N.Distinct ∧ HasBags N P ∧ HasSort N inv bi eq P ∧ HasEquals N eq b1 b2 P ∧
+      b1 ≠ N.x ∧ b2 ≠ N.x ∧ b1 ≠ b2 := by
+  cases P with
+  | Program fs cs ss is eqm ft =>
+  simp only [bagsCheck, Bool.and_eq_true, bne_iff_ne, ne_eq] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hd, hg⟩, hn⟩, he⟩, hl⟩, hi⟩, hs⟩, hq⟩, h1⟩, h2⟩, h12⟩ := h
+  refine ⟨distinctCheck_sound hd, ⟨funIs_sound hg, ctorIs_sound hn, ctorIs_sound he⟩,
+    ⟨funIs_sound hi, ?_, ctorIs_sound hl⟩, ?_, h1, h2, h12⟩
+  rotate_left
+  · split at hq
+    · simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hq
+      exact ⟨_, hq.1.1, hq.1.2, funIs_sound hq.2⟩
+    · cases hq
+  split at hs
+  · next s tps i e hl' =>
+    simp only [Bool.and_eq_true, beq_iff_eq] at hs
+    obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩ := hs
+    exact hl'
+  · cases hs
+
+end Inox.Bags

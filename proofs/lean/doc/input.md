@@ -61,7 +61,15 @@ that are about the datatype alone, over the semantics of `semantics.md`:
 
 They assume that the program defines `get`, `equals` and the constructors as
 the encoder does, which the checker checks for `get` and the constructors, and
-that the elements have an equality that is an equivalence.
+that the elements have an equality that is an equivalence. `BagNames.lean`
+checks all of these definitions in a program (`bagsCheck`), each with its own
+names, such as the type parameter of each function and the variable of the
+quantifier of `equals`, which it reads from the definition of `get`
+(`namesOfGet`) rather than from the names Inox gives them, and `BagValues.lean`
+gives the encoding of the bags of a solution (`encodeEntries`): a bag of its
+type is canonical (`canon_of_typed`), and its encoding is of the encoder's
+datatype (`has_type_entries`, `ofTy_entries`) and relates to it
+(`rel_entries`).
 
 ### Encoded programs ([`Encoded.lean`](../Inox/Encoded.lean))
 
@@ -240,6 +248,12 @@ same results:
 - a closure is in a set of closures where it is equal to one of them;
 - a tester of a construction is a literal;
 - a conditional on a literal is its branch.
+
+Rules of their own, such as the conditional on a literal of the encoder of bags,
+are in the modules of [`Steps/`](../Inox/Steps/Table.lean), one per family of
+rules, each a check with the proof that it refines (`StepCheck`); the table of
+`Steps/Table.lean` gives them by the name of their rule, and `Closures.lean`
+takes a step where its own check or that of the table accepts it.
 
 These are taken through comparisons, negations, selectors, testers,
 applications, memberships, insertions, conditionals, lets, implications,
@@ -1187,6 +1201,24 @@ A typing of an element of a domain under a binder, such as the guard
 formula: where `T` is a refinement of the integers or the Booleans, the source
 expressions read it as its predicate at the element (`refinedPred`), and as
 `true` otherwise.
+
+## Inputs with bags ([`BagInput/`](../Inox/BagInput/Sound.lean))
+
+The link doesn't relate the bags of the input to the encoder's datatype in the
+query. Instead, `encodedInput` reads the input as the encoder makes it: the
+definitions of the encoder, which the certificate names in its `encoders`
+witness, and the encoded terms of the constraints, which the link lowers to the
+query as it does other datatypes. `no_input_solution_bags` gives the input with
+bags no solution from the encoded input's: where `check` holds (in
+`Check.lean`), a solution of the input with bags gives one of the encoded input
+(`solution_encoded`), through `covers_encoded` with the names that
+`bagsCheck` checks, so that nothing of the encoder is trusted. The check takes
+inputs of variables of the integers, the Booleans and the bags of integers,
+with no functions or datatypes of their own. `no_input_solution_bagsTr` is the
+variant that trusts the facts that the check on the terms doesn't cover.
+
+The constraints of `expressions/bags` with one bag operation and no bag
+literal have no solution so.
 
 ## The variants that trust something
 

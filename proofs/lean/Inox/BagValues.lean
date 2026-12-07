@@ -1,0 +1,279 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Encoded
+import Inox.Simplified
+
+/-!
+# The encodings of the bags of a solution
+
+A bag of the semantics, as its operations build it (`Canon`), has an encoding in the encoder's
+datatype: the `Node`s of the operation `0` of the `Elem` of each entry, ending with a `Leaf`
+(`encodeEntries`). It encodes the bag (`enc_entries`) and relates to it (`rel_entries`), so that a
+solution of an input with bags gives values of the variables of its encoding.
+-/
+
+namespace Inox.Bags
+
+open Inox.Semantics
+
+/-- The encoding of the entries `xs` at the type of the elements `T0`. -/
+def encodeEntries (N : Names) (T0 : Ty) : List BagEntry → Value
+  | [] => .ADTV N.leaf [T0] []
+  | .BagEntry v n :: rest =>
+    .ADTV N.node [T0] [.IntV 0, .ADTV N.elem [T0] [v, .IntV n], encodeEntries N T0 rest]
+
+section
+variable {O : Oracle} {P : Program} {N : Names} {K : Value → Prop} {E : Value → Value → Bool}
+
+theorem enc_entries (hE : KeyEq O P K E) (T0 : Ty) :
+    ∀ {xs : List BagEntry}, Canon E K xs → Enc O P N K E xs (encodeEntries N T0 xs)
+  | [], _ => enc_empty [T0]
+  | .BagEntry x n :: rest, ⟨hx, _, h0, hrest⟩ => by
+    obtain ⟨d, hd⟩ := enc_entries hE T0 hrest
+    refine ⟨max 0 d + 1, fun w hw => ?_⟩
+    have h1 := Mult.elem (O := O) (P := P) (N := N) [T0] x w n (E x w) (hE.eq x w hx hw)
+    have hm := Mult.node [T0] 0 _ _ w 0 d _ _ h1 (hd w hw)
+    simp only [encodeEntries, mult]
+    by_cases hxw : E x w = true
+    · have hr : mult E rest w = 0 := by rw [← mult_congr hE hrest hx hw hxw]; exact h0
+      simpa [combine, hxw, hr] using hm
+    · simpa [combine, hxw] using hm
+
+theorem encodeEntries_ctor (T0 : Ty) (xs : List BagEntry) :
+    ∃ c args, encodeEntries N T0 xs = .ADTV c [T0] args ∧ (c = N.node ∨ c = N.elem ∨ c = N.leaf) := by
+  cases xs with
+  | nil => exact ⟨_, _, rfl, .inr (.inr rfl)⟩
+  | cons e rest => cases e; exact ⟨_, _, rfl, .inl rfl⟩
+
+/-- A bag of the semantics relates to its encoding. -/
+theorem rel_entries (hE : KeyEq O P K E) {T0 : Ty} {Ko : Value → Prop} {S : Inox.Encoded.Sig}
+    (t : Ty) {xs : List BagEntry} (hxs : Canon E K xs) :
+    Inox.Encoded.Rel O P N K E T0 Ko S .bag (.BagV t xs) (encodeEntries N T0 xs) := by
+  obtain ⟨c, args, he, hc⟩ := encodeEntries_ctor (N := N) T0 xs
+  have henc := enc_entries (O := O) (P := P) (N := N) hE T0 hxs
+  rw [he] at henc ⊢
+  exact .bag t xs c args hxs henc hc
+
+end
+
+/-! ## The encodings are of the encoder's datatype -/
+
+section Typed
+variable {O : Oracle} {P : Program} {N : Names} {inv bi eq : Id}
+
+/-- The invariant of the encoder's datatype holds of a `Node`, of a `Leaf` and of an `Elem` of a
+multiplicity that is not negative. -/
+theorem inv_call (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv bi eq P) (tps : List Ty)
+    (tenv : List TypeBinding) {v : Value}
+    (hv : (∃ tv args, v = .ADTV N.node tv args) ∨ (∃ tv, v = .ADTV N.leaf tv []) ∨
+      ∃ tv k n, v = .ADTV N.elem tv [k, .IntV n] ∧ 0 ≤ n) :
+    call O P 1 inv tps tenv [v] = .Ok (.BoolV true) := by
+  cases P with
+  | Program fs cs ss is eqs _ =>
+  obtain ⟨hinv, -, -⟩ := hS
+  obtain ⟨-, -, helem⟩ := hP
+  rw [call, dite_eq_right_of_eq_false (eq_false (by omega))]
+  simp only [hinv, bind_all, invBody]
+  rcases hv with ⟨tv, args, rfl⟩ | ⟨tv, rfl⟩ | ⟨tv, k, n, rfl, hn⟩
+  · simp [eval, eval_or, eval_bool, lookup_var, env_vars, hN.node_elem, hN.node_elem.symm]
+  · simp [eval, eval_or, eval_bool, lookup_var, env_vars, hN.elem_leaf, hN.elem_leaf.symm]
+  · simp [eval, eval_or, eval_bool, lookup_var, env_vars, helem, select_field, hN.key_value,
+      arith_le, arith_lt, Int.not_lt.2 hn]
+
+open Classical in
+theorem inv_holds (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv bi eq P)
+    (tps : List Ty) (tenv : List TypeBinding) {v : Value}
+    (hv : (∃ tv args, v = .ADTV N.node tv args) ∨ (∃ tv, v = .ADTV N.leaf tv []) ∨
+      ∃ tv k n, v = .ADTV N.elem tv [k, .IntV n] ∧ 0 ≤ n) :
+    O.invariant_holds P inv tps tenv v = true := by
+  rw [hO.invariant_holds]
+  classical
+  simp only [decide_eq_true_eq]
+  exact ⟨1, inv_call hN hP hS tps tenv hv⟩
+
+/-- The types that the type parameter of the encoder's datatype stands for, in the environments
+of types where the fields of the encodings are typed: `T0` at the top, and the type parameter
+bound to the one before it below. -/
+inductive Chain (N : Names) (T0 : Ty) : List TypeBinding → Ty → Prop where
+  | base : Chain N T0 [] T0
+  | step {tenv : List TypeBinding} {A : Ty} (h : Chain N T0 tenv A) :
+      Chain N T0 (bind_types [N.T] [A] tenv) (.TypeParameter N.T)
+
+theorem chain_resolve (hO : O.Sound) {T0 : Ty} :
+    ∀ {tenv : List TypeBinding} {A : Ty}, Chain N T0 tenv A →
+      O.resolve tenv A = O.resolve [] T0
+  | _, _, .base => rfl
+  | _, _, .step h => by
+    rw [hO.resolve]
+    simp only [bind_types, lookup_type, dite_true]
+    exact chain_resolve hO h
+
+theorem chain_has_type (hO : O.Sound) {T0 : Ty}
+    (hT0 : ∀ bs v, O.has_type P (.Env [] bs) v T0 = O.has_type P (.Env [] []) v T0) :
+    ∀ {tenv : List TypeBinding} {A : Ty}, Chain N T0 tenv A → ∀ bs v,
+      O.has_type P (.Env tenv bs) v A = O.has_type P (.Env [] []) v T0
+  | _, _, .base, bs, v => hT0 bs v
+  | _, _, .step h, bs, v => by
+    rw [hO.has_type]
+    simp only [env_types, bind_types, lookup_type, dite_true]
+    exact chain_has_type hO hT0 h [] v
+
+end Typed
+
+section Typed2
+variable {O : Oracle} {P : Program} {N : Names} {inv bi eq : Id} {K : Value → Prop}
+  {E : Value → Value → Bool} {T0 : Ty}
+
+theorem chain_erase (hO : O.Sound) (hR : erase_all (O.resolve_all [] [T0]) = [T0])
+    {tenv : List TypeBinding} {A : Ty} (h : Chain N T0 tenv A) :
+    erase_all (O.resolve_all tenv [A]) = [T0] := by
+  rw [hO.resolve_all] at hR ⊢
+  simp only [hO.resolve_all] at hR ⊢
+  rw [chain_resolve hO h]
+  exact hR
+
+theorem has_type_elem (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
+    (hS : HasSort N inv bi eq P)
+    (hT0 : ∀ bs v, O.has_type P (.Env [] bs) v T0 = O.has_type P (.Env [] []) v T0)
+    (hR : erase_all (O.resolve_all [] [T0]) = [T0]) {k : Value} {n : Int}
+    (hk : O.has_type P (.Env [] []) k T0 = true) (hn : 0 ≤ n)
+    {tenv : List TypeBinding} {A : Ty} (hc : Chain N T0 tenv A) (bs : List Binding) :
+    O.has_type P (.Env tenv bs) (.ADTV N.elem [T0] [k, .IntV n]) (.ADTType N.bag [A]) = true := by
+  have he := chain_erase hO hR hc
+  have hinvh := inv_holds (O := O) hO hN hP hS [A] tenv
+    (v := .ADTV N.elem [T0] [k, .IntV n]) (.inr (.inr ⟨_, _, _, rfl, hn⟩))
+  cases P with
+  | Program fs cs ss is eqs ft =>
+  obtain ⟨-, -, helem⟩ := hP
+  obtain ⟨-, hsort, -⟩ := hS
+  rw [hO.has_type]
+  simp only [helem, hsort, env_types, he, decide_true, Bool.true_and, hinvh, Bool.and_true]
+  have hkA := (chain_has_type (P := .Program fs cs ss is eqs ft) hO hT0 hc [] k).trans hk
+  rw [hO.params_have_types]
+  simp only []
+  rw [hO.has_type _ _ k]
+  simp only [env_types, bind_types, lookup_type, dite_true, hkA, Bool.true_and]
+  rw [hO.params_have_types]
+  simp only []
+  rw [hO.has_type, hO.params_have_types]
+  rfl
+
+theorem has_type_entries (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
+    (hS : HasSort N inv bi eq P)
+    (hT0 : ∀ bs v, O.has_type P (.Env [] bs) v T0 = O.has_type P (.Env [] []) v T0)
+    (hR : erase_all (O.resolve_all [] [T0]) = [T0])
+    (hK : ∀ v, K v → O.has_type P (.Env [] []) v T0 = true) :
+    ∀ {xs : List BagEntry}, Canon E K xs → ∀ {tenv : List TypeBinding} {A : Ty},
+      Chain N T0 tenv A → ∀ bs : List Binding,
+      O.has_type P (.Env tenv bs) (encodeEntries N T0 xs) (.ADTType N.bag [A]) = true
+  | [], _, tenv, A, hc, bs => by
+    have he := chain_erase hO hR hc
+    have hinvh := inv_holds (O := O) hO hN hP hS [A] tenv
+      (v := .ADTV N.leaf [T0] []) (.inr (.inl ⟨_, rfl⟩))
+    cases P with
+    | Program fs cs ss is eqs ft =>
+    obtain ⟨-, hsort, hleaf⟩ := hS
+    rw [encodeEntries, hO.has_type]
+    simp only [hleaf, hsort, env_types, he, decide_true, Bool.true_and, hinvh, Bool.and_true]
+    rw [hO.params_have_types]
+  | .BagEntry x n :: rest, ⟨hx, hn, _, hrest⟩, tenv, A, hc, bs => by
+    have he := chain_erase hO hR hc
+    have hinvh := inv_holds (O := O) hO hN hP hS [A] tenv
+      (v := encodeEntries N T0 (.BagEntry x n :: rest)) (.inl ⟨_, _, rfl⟩)
+    have hel := has_type_elem hO hN hP hS hT0 hR (hK x hx) (Int.le_of_lt hn) (Chain.step hc)
+      [.Binding N.op (.IntV 0)]
+    have hr := has_type_entries hO hN hP hS hT0 hR hK hrest (Chain.step hc)
+      [.Binding N.left (.ADTV N.elem [T0] [x, .IntV n]), .Binding N.op (.IntV 0)]
+    cases P with
+    | Program fs cs ss is eqs ft =>
+    obtain ⟨-, hnode, -⟩ := hP
+    obtain ⟨-, hsort, -⟩ := hS
+    rw [encodeEntries, hO.has_type]
+    rw [encodeEntries] at hinvh
+    simp only [hnode, hsort, env_types, he, decide_true, Bool.true_and, hinvh, Bool.and_true]
+    rw [hO.params_have_types]
+    simp only []
+    rw [hO.has_type]
+    simp only [Bool.true_and]
+    rw [hO.params_have_types]
+    simp only []
+    simp only [env_bind, bind_types] at hel hr ⊢
+    rw [hel, Bool.true_and, hO.params_have_types]
+    simp only []
+    rw [hr, Bool.true_and, hO.params_have_types]
+
+/-- The encodings are of the encoder's datatype as `OfTy` types values. -/
+theorem ofTy_entries {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
+    (hP : HasBags N (.Program fns cs ss is eqm ft)) (hS : HasSort N inv bi eq (.Program fns cs ss is eqm ft))
+    (hE0 : erase_all [T0] = [T0]) (hK : ∀ v, K v → Inox.Simplified.OfTy cs ss T0 v) :
+    ∀ {xs : List BagEntry}, Canon E K xs →
+      Inox.Simplified.OfTy cs ss (.ADTType N.bag [T0]) (encodeEntries N T0 xs)
+  | [], _ => by
+    obtain ⟨-, hsort, hleaf⟩ := hS
+    exact .adt hleaf hsort rfl (by simp [Inox.Simplified.substParams]; exact .nil) hE0
+  | .BagEntry x n :: rest, ⟨hx, _, _, hrest⟩ => by
+    have hr := ofTy_entries hP hS hE0 hK hrest
+    obtain ⟨-, hnode, helem⟩ := hP
+    obtain ⟨-, hsort, -⟩ := hS
+    refine .adt hnode hsort rfl ?_ hE0
+    simp only [Inox.Simplified.substParams, Inox.Simplified.substTy, Inox.Simplified.substTys,
+      List.zip, List.zipWith, List.lookup, beq_self_eq_true, Option.getD_some]
+    refine .cons (.int 0) (.cons ?_ (.cons hr .nil))
+    refine .adt helem hsort rfl ?_ hE0
+    simp only [Inox.Simplified.substParams, Inox.Simplified.substTy, List.zip, List.zipWith,
+      List.lookup, beq_self_eq_true, Option.getD_some]
+    exact .cons (hK x hx) (.cons (.int n) .nil)
+
+end Typed2
+
+/-! ## The bags of a solution are canonical -/
+
+section Canonical
+variable {O : Oracle} {P : Program} {K : Value → Prop} {E : Value → Value → Bool}
+
+theorem mult_zero_of_contains (hO : O.Sound) (hE : KeyEq O P K E) {x : Value} (hx : K x) :
+    ∀ {xs : List BagEntry}, (∀ y n, BagEntry.BagEntry y n ∈ xs → K y) →
+      O.set_contains P (bag_elems xs) x = .Ok false → mult E xs x = 0
+  | [], _, _ => rfl
+  | .BagEntry y n :: rest, hk, h => by
+    have hy := hk y n List.mem_cons_self
+    rw [hO.set_contains] at h
+    simp only [bag_elems, hE.eq y x hy hx] at h
+    by_cases hyx : E y x = true
+    · simp [hyx] at h
+    · simp only [hyx, Bool.false_eq_true, ↓reduceDIte] at h
+      simp only [mult, hyx, Bool.false_eq_true, ↓reduceIte]
+      exact mult_zero_of_contains hO hE hx (fun z m hz => hk z m (List.mem_cons_of_mem _ hz)) h
+
+theorem keys_of_bag_has_type (hO : O.Sound) {env : Env} {T : Ty}
+    (hK : ∀ v, O.has_type P env v T = true → K v) :
+    ∀ {xs : List BagEntry}, O.bag_has_type P env xs T = true →
+      ∀ y n, BagEntry.BagEntry y n ∈ xs → K y
+  | [], _, _, _, h => by cases h
+  | .BagEntry x m :: rest, h, y, n, hm => by
+    rw [hO.bag_has_type] at h
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    rcases List.mem_cons.mp hm with he | he
+    · cases he; exact hK _ h.1.2
+    · exact keys_of_bag_has_type hO hK h.2 y n he
+
+/-- The entries of a bag of its type are canonical: of elements of `K`, distinct, and with
+positive multiplicities. -/
+theorem canon_of_typed (hO : O.Sound) (hE : KeyEq O P K E) {env : Env} {T : Ty}
+    (hK : ∀ v, O.has_type P env v T = true → K v) :
+    ∀ {xs : List BagEntry}, O.bag_has_type P env xs T = true →
+      distinct_values O P (bag_elems xs) = true → Canon E K xs
+  | [], _, _ => trivial
+  | .BagEntry x n :: rest, h, hd => by
+    have hks := keys_of_bag_has_type hO hK h
+    rw [hO.bag_has_type] at h
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    simp only [bag_elems, distinct_values, Bool.and_eq_true, decide_eq_true_eq] at hd
+    have hx := hK _ h.1.2
+    refine ⟨hx, h.1.1, ?_, canon_of_typed hO hE hK h.2 hd.2⟩
+    exact mult_zero_of_contains hO hE hx
+      (fun y m hy => hks y m (List.mem_cons_of_mem _ hy)) hd.1
+
+end Canonical
+
+end Inox.Bags

@@ -21,7 +21,8 @@ class BagEncoder private
     bagDec(sourceProgram)(theory)(evaluator).asInstanceOf,
     theory.extraFunctions,
     theory.extraSorts) {
-  override def encoders: Seq[String] = Seq("bags")
+  override def encoders: Seq[(String, Seq[Identifier])] =
+    Seq("bags" -> Seq(theory.BagID, theory.NodeID, theory.ElemID, theory.LeafID, theory.GetID, theory.EqualsID, theory.InvID))
 }
 
 private class BagTheory[Trees <: ast.Trees](val trees: Trees) {
@@ -97,11 +98,8 @@ private class BagTheory[Trees <: ast.Trees](val trees: Trees) {
   val InvID = FreshIdentifier("inv")
   val BagInvariant = mkFunDef(InvID)("T") { case Seq(aT) => (
     Seq("bag" :: Bag(aT)), BooleanType(), {
-    case Seq(bag) => if_ (bag `is` ElemID) {
-      bag.getField(value) >= E(BigInt(0))
-    } else_ {
-      E(true)
-    }
+    // as Inox's simplifier writes it, so that the definition is the one the solver gets
+    case Seq(bag) => Or(Not(bag `is` ElemID), bag.getField(value) >= E(BigInt(0)))
   })
   }
 

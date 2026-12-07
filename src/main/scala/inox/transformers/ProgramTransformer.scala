@@ -17,10 +17,11 @@ trait ProgramTransformer { self =>
     val t: self.sourceProgram.trees.type
   }
 
-  /** The names of the encoders that this transformer applies, in their order: those that the
-    * certificates of a solver name (see [[solvers.certificates.Input]]). A transformer that is
-    * none of them has none. */
-  def encoders: Seq[String] = Seq()
+  /** The encoders that this transformer applies, in their order: their names, which the
+    * certificates of a solver name (see [[solvers.certificates.Input]]), each with the
+    * definitions that it adds to the program, the identifiers of their sorts, constructors and
+    * functions. A transformer that is none of them has none. */
+  def encoders: Seq[(String, Seq[Identifier])] = Seq()
 
   def encode(vd: sourceProgram.trees.ValDef) = encoder.transform(vd)
   def decode(vd: targetProgram.trees.ValDef) = decoder.transform(vd)
@@ -44,7 +45,7 @@ trait ProgramTransformer { self =>
                       override val targetProgram: self.targetProgram.type,
                       override val encoder: enc.type,
                       override val decoder: dec.type) extends ProgramTransformer {
-      override def encoders: Seq[String] = that.encoders ++ self.encoders
+      override def encoders: Seq[(String, Seq[Identifier])] = that.encoders ++ self.encoders
     }
 
     new ComposeImpl(that.sourceProgram, self.targetProgram, enc, dec)
@@ -60,7 +61,7 @@ trait ProgramTransformer { self =>
                       override val targetProgram: that.targetProgram.type,
                       override val encoder: enc.type,
                       override val decoder: dec.type) extends ProgramTransformer {
-      override def encoders: Seq[String] = self.encoders ++ that.encoders
+      override def encoders: Seq[(String, Seq[Identifier])] = self.encoders ++ that.encoders
     }
 
     new AndThenImpl(self.sourceProgram, that.targetProgram, enc, dec)

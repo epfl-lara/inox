@@ -1,0 +1,93 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Input
+import Inox.BagNames
+import Inox.Joined
+
+/-!
+# The input with bags and its encoding: the check
+
+The input of a certificate may have bags, which the encoder of bags replaces by values of its
+datatype before the solver sees them. `Inox.Joined.readInput` reads the input `R0` with its bags
+and, of `Inox.Joined.encodedInput`, the encoded input `Re`, which is the one that the link lowers
+to the query of Logos. `check` decides that a solution of `R0` gives one of `Re`
+(`Inox.BagInput.solution_encoded`, in `Sound.lean`), so that where `Re` has no solution, neither
+has `R0`:
+
+* `Re` defines the encoder's datatype and its functions as the encoder does (`bagsCheck`), with
+  the names that its function `get` gives (`linkOf`), not the names that Inox gives them;
+* the constraints of `R0` and of `Re` are those that `covers_encoded` covers, with these names,
+  and nothing else is in its signature: the input has no functions or datatypes of its own;
+* the variables of `R0` and `Re` are the same, of the integers, the Booleans, or the bags of
+  integers in `R0` and the encoder's datatype of integers in `Re` (`varsOk`).
+-/
+
+namespace Inox.BagInput
+
+open Inox.Semantics Inox.Bags Inox.Encoded Inox.Input Inox.Joined Inox.Lowered
+
+deriving instance DecidableEq for Inox.Bags.Names
+
+/-- The names of the encoder of bags in a program, with those of its invariant `inv` and of its
+parameter `bi`, and those of its equality `eq` and of its parameters `b1` and `b2`. -/
+structure BagLink where
+  N : Inox.Bags.Names
+  inv : Id
+  bi : Id
+  eq : Id
+  b1 : Id
+  b2 : Id
+
+/-- The names of the encoder of bags in the encoded input: those of the first function that
+`namesOfGet` reads, and of the invariant and the equality of its datatype. -/
+def linkOf (Re : InputRead) : Option BagLink :=
+  match Re.funs.findSome? (fun | .FunDef g _ _ _ => namesOfGet Re.funs Re.ctors g) with
+  | some N => match lookup_sort Re.sorts N.bag with
+    | .Ok (.Sort _ _ (some inv) (some eq)) =>
+      match lookup_fun Re.funs inv, lookup_fun Re.funs eq with
+      | .Ok (.FunDef _ _ [bi] _), .Ok (.FunDef _ _ [b1, b2] _) => some ⟨N, inv, bi, eq, b1, b2⟩
+      | _, _ => none
+    | _ => none
+  | none => none
+
+/-- A variable of the type `T` in the input with bags and `U` in the encoded input is of the
+kind `k`: the integers, the Booleans, or the bags of integers and the encoder's datatype of
+integers. -/
+def varOk (N : Inox.Bags.Names) : Ty → Ty → Kind → Bool
+  | .IntegerType, .IntegerType, .int => true
+  | .BooleanType, .BooleanType, .bool => true
+  | .BagType .IntegerType, .ADTType b [.IntegerType], .bag => b == N.bag
+  | _, _, _ => false
+
+/-- The variables of the two inputs and of the coverage are the same, one by one (`varOk`). -/
+def varsOk (N : Inox.Bags.Names) : List (Id × Ty) → List (Id × Ty) → List (Id × Kind) → Bool
+  | [], [], [] => true
+  | (x, T) :: r0, (y, U) :: re, (z, k) :: rc =>
+    x == y && x == z && varOk N T U k && varsOk N r0 re rc
+  | _, _, _ => false
+
+/-- The constraints of the two inputs are those of the coverage, one by one. -/
+def queriesOk : List Expr → List Expr → List (Expr × Expr) → Bool
+  | [], [], [] => true
+  | q :: r0, q' :: re, p :: rc =>
+    Inox.Lowered.exprEq 1000 p.1 q && Inox.Lowered.exprEq 1000 p.2 q' && queriesOk r0 re rc
+  | _, _, _ => false
+
+/-- The signature of the coverage is empty, and its elements are the integers. -/
+def sigEmpty (C : Coverage) : Bool :=
+  C.sig.ctors.isEmpty && C.sig.funs.isEmpty && C.sig.unint.isEmpty && C.sig.sorts.isEmpty &&
+    C.sig.funsAt.isEmpty && C.sig.pctors.isEmpty && C.sig.merge.isNone &&
+    (match C.elem with | .IntegerType => true | _ => false)
+
+/-- A solution of the input `R0` of the certificate, with its bags, gives one of the encoded
+input `Re` (`Inox.BagInput.solution_encoded`). -/
+def check (certificate : Logos.Sexp) (R0 Re : InputRead) : Bool :=
+  match linkOf Re with
+  | some L =>
+    let C := coversAt certificate "Int" (some L.N)
+    decide (C.names = L.N) && bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program && sigEmpty C &&
+      (C.sig.extEq || !R0.extEq) && R0.funTys.isEmpty && Re.funTys.isEmpty &&
+      Re.unintTys.isEmpty && varsOk L.N R0.vars Re.vars C.vars &&
+      queriesOk R0.query Re.query C.covered
+  | none => false
+
+end Inox.BagInput

@@ -467,7 +467,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     | .ADT c tps es, .Assume J (.ADT c' _ es') =>
       match S.ctors c, S.invs c with
       | some c0, some (p, fields, B) => c0 == c' &&
-        (match instInv p fields es 1000 B with
+        (match instInv c p fields es 1000 B with
           | some I => lowersCheck S n Γ I J .any
           | none => false) &&
         ((match S.kinds c with
@@ -1008,7 +1008,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | adtInv {Γ : Id → Option (Expr × LK)} {c c' p : Id} {fields : List Param} {B I J : Expr}
       {n : Nat} {ks : List LK} {k : LK} {tps tps' : List Ty} {es es' : List Expr}
       (hc : S.ctors c = some c') (hv : S.invs c = some (p, fields, B))
-      (hI : instInv p fields es n B = some I) (hi : Lowers S Γ I J .any)
+      (hI : instInv c p fields es n B = some I) (hi : Lowers S Γ I J .any)
       (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks))
       (hk : k = .any ∨ ∃ s tps0, k = .data s ∧ S.kinds c = some (s, tps0, ks) ∧
         closedTys tps = true ∧ erase_all tps = tps0)

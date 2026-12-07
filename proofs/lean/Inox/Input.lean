@@ -1938,8 +1938,9 @@ theorem gate_ok (N : Names) (S : CSig) (defs : List (Id × List Id × Expr × Ex
   · exact ⟨by simp [Coverage.none, sigOk], by simp [Coverage.none, defsCheck],
       fun p hp => by simp [Coverage.none] at hp⟩
 
-/-- `covers` where the elements are of the sort `top`. -/
-def coversAt (certificate : Sexp) (top : String) : Coverage :=
+/-- `covers` where the elements are of the sort `top`, with the names `names` of the encoder
+where they are given, and otherwise those that `namesOf` finds by the names Inox gives them. -/
+def coversAt (certificate : Sexp) (top : String) (names : Option Names := none) : Coverage :=
   let input := sectionOf certificate "input"
   let symbols := input.flatMap fun | .expr (.atom "symbols" :: rows) => rows | _ => []
   let definitions := input.flatMap fun | .expr (.atom "definitions" :: ds) => ds | _ => []
@@ -1951,7 +1952,7 @@ def coversAt (certificate : Sexp) (top : String) : Coverage :=
     | _ => none
   let tin := Table.of symbols
   let tout := Table.of (sectionOf certificate "source-symbols")
-  let N := namesOf tout
+  let N := names.getD (namesOf tout)
   let ints := top == "Int"
   let ctors := ctorsOf tin ints definitions
   let pctors := ctorsOf tin ints definitions true
@@ -2055,7 +2056,8 @@ def coversAt (certificate : Sexp) (top : String) : Coverage :=
   gate N S defs Te Γ (checked.filterMap fun r => r.toOption) constraints.length
     (checked.findSome? fun | .error why => some why | .ok _ => none)
 
-theorem coversAt_ok (certificate : Sexp) (top : String) : (coversAt certificate top).Ok := by
+theorem coversAt_ok (certificate : Sexp) (top : String) (names : Option Names := none) :
+    (coversAt certificate top names).Ok := by
   unfold coversAt
   exact gate_ok _ _ _ _ _ _ _ _
 

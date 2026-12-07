@@ -758,22 +758,34 @@ def pick : List Param → List Expr → Id → Option Expr
   | .Param f _ :: fs, a :: as, sel => if f = sel then some a else pick fs as sel
   | _, _, _ => none
 
-/-- The body `e` of the invariant of a construction, of the parameter `p`, where the selection
-of each field of `p` is the argument `args` of the construction of the fields `fields`, `n`
-deep, for the bodies that don't depend on the fuel or the types: no calls, constructions or
-lets, and no other variables. -/
-def instInv (p : Id) (fields : List Param) (args : List Expr) : Nat → Expr → Option Expr
+/-- A comparison, whose value is a Boolean wherever it has one. -/
+def cmpShaped : Expr → Bool
+  | .GreaterEquals _ _ | .GreaterThan _ _ | .LessEquals _ _ | .LessThan _ _ => true
+  | _ => false
+
+/-- The body `e` of the invariant of a construction of the constructor `c`, of the parameter `p`,
+where the selection of each field of `p` is the argument `args` of the construction of the fields
+`fields`, whether `p` is of a constructor is whether it is `c`, and a conditional on a literal is
+its branch, `n` deep, for the bodies that don't depend on the fuel or the types: no calls,
+constructions or lets, and no other variables. -/
+def instInv (c p : Id) (fields : List Param) (args : List Expr) : Nat → Expr → Option Expr
   | 0, _ => none
   | n + 1, e =>
-    let r := instInv p fields args n
+    let r := instInv c p fields args n
     match e with
     | .IntegerLiteral i => some (.IntegerLiteral i)
     | .BooleanLiteral b => some (.BooleanLiteral b)
     | .FractionLiteral a b => some (.FractionLiteral a b)
     | .Error => some .Error
-    | .Not a => (r a).map .Not
+    | .Not a =>
+      match r a with
+      | some (.BooleanLiteral b) => some (.BooleanLiteral !b)
+      | ra => ra.map .Not
     | .UMinus a => (r a).map .UMinus
-    | .IsConstructor a c => (r a).map (.IsConstructor · c)
+    | .IsConstructor a d =>
+      match a with
+      | .Variable q => if q = p then some (.BooleanLiteral (decide (d = c))) else none
+      | _ => (r a).map (.IsConstructor · d)
     | .ADTSelector a f =>
       match a with
       | .Variable q => if q = p then pick fields args f else none
@@ -791,9 +803,16 @@ def instInv (p : Id) (fields : List Param) (args : List Expr) : Nat → Expr →
     | .Equals a b => (r a).bind fun a' => (r b).map (.Equals a' ·)
     | .Implies a b => (r a).bind fun a' => (r b).map (.Implies a' ·)
     | .Assume a b => (r a).bind fun a' => (r b).map (.Assume a' ·)
-    | .IfExpr c a b => (r c).bind fun c' => (r a).bind fun a' => (r b).map (.IfExpr c' a' ·)
+    | .IfExpr d a b =>
+      match r d with
+      | some (.BooleanLiteral true) => r a
+      | some (.BooleanLiteral false) => r b
+      | _ => (r d).bind fun d' => (r a).bind fun a' => (r b).map (.IfExpr d' a' ·)
     | .And es => (es.mapM r).map .And
-    | .Or es => (es.mapM r).map .Or
+    | .Or es =>
+      match es.mapM r with
+      | some [.BooleanLiteral false, x] => if cmpShaped x then some x else some (.Or [.BooleanLiteral false, x])
+      | o => o.map .Or
     | _ => none
 
 /-- `Γ` where the variable `x` is `true`. -/
@@ -992,6 +1011,12 @@ def exprEq : Nat → Expr → Expr → Bool
     | .SetAdd a b, .SetAdd a' b' => exprEq n a a' && exprEq n b b'
     | .FiniteSet es t, .FiniteSet es' t' => all es es' && tyEq 100 t t'
     | .MapApply a b, .MapApply a' b' => exprEq n a a' && exprEq n b b'
+    | .BagAdd a b, .BagAdd a' b' => exprEq n a a' && exprEq n b b'
+    | .MultiplicityInBag a b, .MultiplicityInBag a' b' => exprEq n a a' && exprEq n b b'
+    | .BagIntersection a b, .BagIntersection a' b' => exprEq n a a' && exprEq n b b'
+    | .BagUnion a b, .BagUnion a' b' => exprEq n a a' && exprEq n b b'
+    | .BagDifference a b, .BagDifference a' b' => exprEq n a a' && exprEq n b b'
+    | .FiniteBag [] t, .FiniteBag [] t' => tyEq 100 t t'
     | .MapMerge m a b, .MapMerge m' a' b' => exprEq n m m' && exprEq n a a' && exprEq n b b'
     | .FPLiteral e s x, .FPLiteral e' s' x' => e == e' && s == s' && x == x'
     | .RoundNearestTiesToEven, .RoundNearestTiesToEven => true
@@ -1113,6 +1138,7 @@ theorem exprEq_eq : ∀ n e e', exprEq n e e' = true → e = e'
       | (obtain ⟨rfl, rfl⟩ := h; rfl)
       | (obtain ⟨h1, h2⟩ := h; rw [ih _ _ h1, ih _ _ h2])
       | (rw [ih _ _ h])
+      | (rw [tyEq_eq _ _ _ h])
       | (subst h; rfl)
       | (obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h; rfl)
       | (obtain ⟨h1, h2⟩ := h; rw [paramsEq_eq h1, ih _ _ h2])
