@@ -827,698 +827,1080 @@ theorem inferForall_spec {D : List Data} (hF : FoData D) {S : List Sig} {Γ : Li
     · cases h
   | _ => simp [inferForall] at h
 
-set_option maxHeartbeats 2000000 in
-mutual
-theorem infer_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty)) :
-    ∀ (e : Expr) (k : K), infer D S Γ e = some k → HasTy D S Γ e (k.ty)
-  | .Variable x, k, h => by
-    simp only [infer] at h
-    cases hx : Γ.lookup x with
-    | none => simp [hx] at h
-    | some T =>
-      simp only [hx, Option.bind_some] at h
-      have := kind_spec h
-      subst this
-      exact .var hx (fragTy_of_kind hF (by rw [h]; rfl))
-  | .IntegerLiteral i, k, h => by
-    simp only [infer, Option.some.injEq] at h; subst h; exact .int i
-  | .BooleanLiteral b, k, h => by
-    simp only [infer, Option.some.injEq] at h; subst h; exact .bool b
-  | .IfExpr c a b, k, h => by
-    simp only [infer] at h
+/-- The soundness of `infer`, `inferAll`, `inferList` and `inferArgs` below the size `n`. -/
+private structure SoundBelow (D : List Data) (S : List Sig) (n : Nat) : Prop where
+  sInfer : ∀ (Γ : List (Id × Ty)) (e : Expr), sizeOf e < n → ∀ k : K,
+    infer D S Γ e = some k → HasTy D S Γ e (k.ty)
+  sAll : ∀ (Γ : List (Id × Ty)) (es : List Expr), sizeOf es < n →
+    inferAll D S Γ es = true → ∀ e ∈ es, HasTy D S Γ e .BooleanType
+  sList : ∀ (Γ : List (Id × Ty)) (es : List Expr), sizeOf es < n → ∀ ks : K,
+    inferList D S Γ es = some ks →
+      es.length = (K.tys ks).length ∧ ∀ p ∈ es.zip (K.tys ks), HasTy D S Γ p.1 p.2
+  sArgs : ∀ (Γ : List (Id × Ty)) (es : List Expr), sizeOf es < n → ∀ Ts : List Ty,
+    inferArgs D S Γ es Ts = true →
+      es.length = Ts.length ∧ ∀ p ∈ es.zip Ts, HasTy D S Γ p.1 p.2
+
+private theorem SoundBelow.mono {D : List Data} {S : List Sig} {m n : Nat}
+    (h : SoundBelow D S n) (hmn : m ≤ n) : SoundBelow D S m :=
+  ⟨fun Γ e hl => h.sInfer Γ e (Nat.lt_of_lt_of_le hl hmn),
+   fun Γ es hl => h.sAll Γ es (Nat.lt_of_lt_of_le hl hmn),
+   fun Γ es hl => h.sList Γ es (Nat.lt_of_lt_of_le hl hmn),
+   fun Γ es hl => h.sArgs Γ es (Nat.lt_of_lt_of_le hl hmn)⟩
+
+/-- `infer_sound` for `Expr.Variable`. -/
+private theorem infer_sound_variable (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (h : infer D S Γ (Expr.Variable x) = some k) : HasTy D S Γ (Expr.Variable x) k.ty := by
+  simp only [infer] at h
+  cases hx : Γ.lookup x with
+  | none => simp [hx] at h
+  | some T =>
+    simp only [hx, Option.bind_some] at h
+    have := kind_spec h
+    subst this
+    exact .var hx (fragTy_of_kind hF (by rw [h]; rfl))
+
+/-- `infer_sound` for `Expr.IntegerLiteral`. -/
+private theorem infer_sound_integerLiteral (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (h : infer D S Γ (Expr.IntegerLiteral i) = some k) :
+    HasTy D S Γ (Expr.IntegerLiteral i) k.ty := by
+  simp only [infer, Option.some.injEq] at h; subst h; exact .int i
+
+/-- `infer_sound` for `Expr.BooleanLiteral`. -/
+private theorem infer_sound_booleanLiteral (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (h : infer D S Γ (Expr.BooleanLiteral b) = some k) :
+    HasTy D S Γ (Expr.BooleanLiteral b) k.ty := by
+  simp only [infer, Option.some.injEq] at h; subst h; exact .bool b
+
+/-- `infer_sound` for `Expr.IfExpr`. -/
+private theorem infer_sound_ifExpr (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.IfExpr c a b)))
+    (h : infer D S Γ (Expr.IfExpr c a b) = some k) : HasTy D S Γ (Expr.IfExpr c a b) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i k1 k2 hc ha hb
     split at h
-    · rename_i k1 k2 hc ha hb
-      split at h
-      · rename_i hk
-        simp only [Option.some.injEq] at h
-        subst hk; subst h
-        exact .ite (infer_sound hD hF S Γ c .bool hc) (infer_sound hD hF S Γ a _ ha) (infer_sound hD hF S Γ
-            b _ hb)
-      · cases h
+    · rename_i hk
+      simp only [Option.some.injEq] at h
+      subst hk; subst h
+      exact .ite (ih.sInfer Γ c (by simp; omega) .bool hc) (ih.sInfer Γ a (by simp; omega) _ ha)
+          (ih.sInfer Γ b (by simp) _ hb)
     · cases h
-  | .And es, k, h => by
-    simp only [infer] at h
+  · cases h
+
+/-- `infer_sound` for `Expr.And`. -/
+private theorem infer_sound_and (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.And es)))
+    (h : infer D S Γ (Expr.And es) = some k) : HasTy D S Γ (Expr.And es) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i hall
+    simp only [Option.some.injEq] at h; subst h
+    exact .and (ih.sAll Γ es (by simp) hall)
+  · cases h
+
+/-- `infer_sound` for `Expr.Or`. -/
+private theorem infer_sound_or (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.Or es)))
+    (h : infer D S Γ (Expr.Or es) = some k) : HasTy D S Γ (Expr.Or es) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i hall
+    simp only [Option.some.injEq] at h; subst h
+    exact .or (ih.sAll Γ es (by simp) hall)
+  · cases h
+
+/-- `infer_sound` for `Expr.Not`. -/
+private theorem infer_sound_not (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.Not a)))
+    (h : infer D S Γ (Expr.Not a) = some k) : HasTy D S Γ (Expr.Not a) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i ha
+    simp only [Option.some.injEq] at h; subst h
+    exact .not (ih.sInfer Γ a (by simp) .bool ha)
+  · cases h
+
+/-- `infer_sound` for `Expr.Implies`. -/
+private theorem infer_sound_implies (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.Implies a b)))
+    (h : infer D S Γ (Expr.Implies a b) = some k) : HasTy D S Γ (Expr.Implies a b) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i hab
+    simp only [Option.some.injEq] at h; subst h
+    exact .implies (ih.sInfer Γ a (by simp; omega) .bool hab.1)
+        (ih.sInfer Γ b (by simp) .bool hab.2)
+  · cases h
+
+/-- `infer_sound` for `Expr.Equals`. -/
+private theorem infer_sound_equals (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.Equals a b)))
+    (h : infer D S Γ (Expr.Equals a b) = some k) : HasTy D S Γ (Expr.Equals a b) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i k1 k2 ha hb
     split at h
-    · rename_i hall
+    · rename_i hk
+      simp only [Option.some.injEq] at h
+      obtain ⟨hk, hfo⟩ := hk
+      subst hk; subst h
+      refine .equals (ih.sInfer Γ a (by simp; omega) _ ha) (ih.sInfer Γ b (by simp) _ hb) ?_
+      rcases Bool.or_eq_true_iff.mp hfo with hfo | hsn
+      swap
+      · cases k1 with
+        | set k =>
+          cases k with
+          | fn ks b => exact .inr (.inr ⟨_, rfl, _, _, rfl, hsn⟩)
+          | _ => cases hsn
+        | _ => cases hsn
+      rcases Bool.or_eq_true_iff.mp hfo with hfo | hfn
+      · exact .inl ⟨K.fo _ hfo, .inr hF⟩
+      · cases k1 with
+        | fn ks b => exact .inr (.inl ⟨_, _, rfl, hfn⟩)
+        | _ => cases hfn
+    · cases h
+  · cases h
+
+/-- `infer_sound` for `Expr.Plus`. -/
+private theorem infer_sound_plus (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.Plus a b)))
+    (h : infer D S Γ (Expr.Plus a b) = some k) : HasTy D S Γ (Expr.Plus a b) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i ha hb
+    simp only [Option.some.injEq] at h; subst h
+    exact .plus (ih.sInfer Γ a (by simp; omega) .int ha) (ih.sInfer Γ b (by simp) .int hb)
+  · rename_i s w s' w' ha hb
+    split at h
+    · rename_i hw
+      obtain ⟨rfl, rfl⟩ := hw
       simp only [Option.some.injEq] at h; subst h
-      exact .and (inferAll_sound hD hF S Γ es hall)
+      exact .bvPlus (ih.sInfer Γ a (by simp; omega) (.bv _ w) ha)
+          (ih.sInfer Γ b (by simp) (.bv _ w) hb)
     · cases h
-  | .Or es, k, h => by
-    simp only [infer] at h
+  · rename_i ha hb
+    simp only [Option.some.injEq] at h; subst h
+    exact .rPlus (ih.sInfer Γ a (by simp; omega) .real ha) (ih.sInfer Γ b (by simp) .real hb)
+  · cases h
+
+/-- `infer_sound` for `Expr.Minus`. -/
+private theorem infer_sound_minus (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.Minus a b)))
+    (h : infer D S Γ (Expr.Minus a b) = some k) : HasTy D S Γ (Expr.Minus a b) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i ha hb
+    simp only [Option.some.injEq] at h; subst h
+    exact .minus (ih.sInfer Γ a (by simp; omega) .int ha) (ih.sInfer Γ b (by simp) .int hb)
+  · rename_i s w s' w' ha hb
     split at h
-    · rename_i hall
+    · rename_i hw
+      obtain ⟨rfl, rfl⟩ := hw
       simp only [Option.some.injEq] at h; subst h
-      exact .or (inferAll_sound hD hF S Γ es hall)
+      exact .bvMinus (ih.sInfer Γ a (by simp; omega) (.bv _ w) ha)
+          (ih.sInfer Γ b (by simp) (.bv _ w) hb)
     · cases h
-  | .Not a, k, h => by
-    simp only [infer] at h
+  · rename_i ha hb
+    simp only [Option.some.injEq] at h; subst h
+    exact .rMinus (ih.sInfer Γ a (by simp; omega) .real ha) (ih.sInfer Γ b (by simp) .real hb)
+  · cases h
+
+/-- `infer_sound` for `Expr.Times`. -/
+private theorem infer_sound_times (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.Times a b)))
+    (h : infer D S Γ (Expr.Times a b) = some k) : HasTy D S Γ (Expr.Times a b) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i ha hb
+    simp only [Option.some.injEq] at h; subst h
+    exact .times (ih.sInfer Γ a (by simp; omega) .int ha) (ih.sInfer Γ b (by simp) .int hb)
+  · rename_i s w s' w' ha hb
     split at h
-    · rename_i ha
+    · rename_i hw
+      obtain ⟨rfl, rfl⟩ := hw
       simp only [Option.some.injEq] at h; subst h
-      exact .not (infer_sound hD hF S Γ a .bool ha)
+      exact .bvTimes (ih.sInfer Γ a (by simp; omega) (.bv _ w) ha)
+          (ih.sInfer Γ b (by simp) (.bv _ w) hb)
     · cases h
-  | .Implies a b, k, h => by
-    simp only [infer] at h
+  · rename_i ha hb
+    simp only [Option.some.injEq] at h; subst h
+    exact .rTimes (ih.sInfer Γ a (by simp; omega) .real ha) (ih.sInfer Γ b (by simp) .real hb)
+  · cases h
+
+/-- `infer_sound` for `Expr.Division`. -/
+private theorem infer_sound_division (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.Division a b)))
+    (h : infer D S Γ (Expr.Division a b) = some k) : HasTy D S Γ (Expr.Division a b) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i ha hb
+    simp only [Option.some.injEq] at h; subst h
+    exact .div (ih.sInfer Γ a (by simp; omega) .int ha) (ih.sInfer Γ b (by simp) .int hb)
+  · rename_i s w s' w' ha hb
+    split at h
+    · rename_i hw
+      obtain ⟨rfl, rfl⟩ := hw
+      simp only [Option.some.injEq] at h; subst h
+      cases s
+      · exact .bvDiv (ih.sInfer Γ a (by simp; omega) (.bv _ w) ha)
+          (ih.sInfer Γ b (by simp) (.bv _ w) hb)
+      · exact .sDiv (ih.sInfer Γ a (by simp; omega) (.bv _ w) ha)
+          (ih.sInfer Γ b (by simp) (.bv _ w) hb)
+    · cases h
+  · rename_i ha hb
+    simp only [Option.some.injEq] at h; subst h
+    exact .rDiv (ih.sInfer Γ a (by simp; omega) .real ha) (ih.sInfer Γ b (by simp) .real hb)
+  · cases h
+
+/-- `infer_sound` for `Expr.Remainder`. -/
+private theorem infer_sound_remainder (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.Remainder a b)))
+    (h : infer D S Γ (Expr.Remainder a b) = some k) : HasTy D S Γ (Expr.Remainder a b) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i ha hb
+    simp only [Option.some.injEq] at h; subst h
+    exact .rem (ih.sInfer Γ a (by simp; omega) .int ha) (ih.sInfer Γ b (by simp) .int hb)
+  · rename_i s w s' w' ha hb
+    split at h
+    · rename_i hw
+      obtain ⟨rfl, rfl⟩ := hw
+      simp only [Option.some.injEq] at h; subst h
+      cases s
+      · exact .bvRem (ih.sInfer Γ a (by simp; omega) (.bv _ w) ha)
+          (ih.sInfer Γ b (by simp) (.bv _ w) hb)
+      · exact .sRem (ih.sInfer Γ a (by simp; omega) (.bv _ w) ha)
+          (ih.sInfer Γ b (by simp) (.bv _ w) hb)
+    · cases h
+  · cases h
+
+/-- `infer_sound` for `Expr.Modulo`. -/
+private theorem infer_sound_modulo (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.Modulo a b)))
+    (h : infer D S Γ (Expr.Modulo a b) = some k) : HasTy D S Γ (Expr.Modulo a b) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i ha hb
+    simp only [Option.some.injEq] at h; subst h
+    exact .mod (ih.sInfer Γ a (by simp; omega) .int ha) (ih.sInfer Γ b (by simp) .int hb)
+  · rename_i s w s' w' ha hb
+    split at h
+    · rename_i hw
+      obtain ⟨rfl, rfl⟩ := hw
+      simp only [Option.some.injEq] at h; subst h
+      cases s
+      · exact .bvMod (ih.sInfer Γ a (by simp; omega) (.bv _ w) ha)
+          (ih.sInfer Γ b (by simp) (.bv _ w) hb)
+      · exact .sMod (ih.sInfer Γ a (by simp; omega) (.bv _ w) ha)
+          (ih.sInfer Γ b (by simp) (.bv _ w) hb)
+    · cases h
+  · cases h
+
+/-- `infer_sound` for `Expr.BVUnsignedToSigned`. -/
+private theorem infer_sound_bvUnsignedToSigned (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.BVUnsignedToSigned a)))
+    (h : infer D S Γ (Expr.BVUnsignedToSigned a) = some k) :
+    HasTy D S Γ (Expr.BVUnsignedToSigned a) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i w ha
+    simp only [Option.some.injEq] at h; subst h
+    exact .u2s (ih.sInfer Γ a (by simp) (.bv false w) ha)
+  · cases h
+
+/-- `infer_sound` for `Expr.BVSignedToUnsigned`. -/
+private theorem infer_sound_bvSignedToUnsigned (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.BVSignedToUnsigned a)))
+    (h : infer D S Γ (Expr.BVSignedToUnsigned a) = some k) :
+    HasTy D S Γ (Expr.BVSignedToUnsigned a) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i w ha
+    simp only [Option.some.injEq] at h; subst h
+    exact .s2u (ih.sInfer Γ a (by simp) (.bv true w) ha)
+  · cases h
+
+/-- `infer_sound` for `Expr.UMinus`. -/
+private theorem infer_sound_uMinus (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.UMinus a)))
+    (h : infer D S Γ (Expr.UMinus a) = some k) : HasTy D S Γ (Expr.UMinus a) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i ha
+    simp only [Option.some.injEq] at h; subst h
+    exact .uminus (ih.sInfer Γ a (by simp) .int ha)
+  · rename_i s w ha
+    simp only [Option.some.injEq] at h; subst h
+    exact .bvNeg (ih.sInfer Γ a (by simp) (.bv s w) ha)
+  · rename_i ha
+    simp only [Option.some.injEq] at h; subst h
+    exact .rNeg (ih.sInfer Γ a (by simp) .real ha)
+  · cases h
+
+/-- `infer_sound` for `Expr.FiniteSet`. -/
+private theorem infer_sound_finiteSet (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.FiniteSet es A)))
+    (h : infer D S Γ (Expr.FiniteSet es A) = some k) : HasTy D S Γ (Expr.FiniteSet es A) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i kA hA
+    split at h
+    · rename_i hc
+      simp only [Option.some.injEq] at h; subst h
+      obtain ⟨_, hall⟩ := ih.sArgs Γ es (by simp; omega) _ hc.2
+      have hAT := kind_spec hA
+      have hl := hc.1.1
+      have hfo := hc.1.2
+      simp only [K.ty]
+      rw [← hAT]
+      match es, hl, hall with
+      | [], _, _ =>
+        exact .setEmpty ⟨fragTy_of_kind hF (by rw [hA]; rfl), setEl_of_kind hF hA hfo⟩
+      | [a], _, hall => exact .setOne (hall (a, A) (by simp)) (setEl_of_kind hF hA hfo)
+      | _ :: _ :: _, hl, _ => simp at hl
+    · cases h
+  · cases h
+
+/-- `infer_sound` for `Expr.SetAdd`. -/
+private theorem infer_sound_setAdd (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.SetAdd s a)))
+    (h : infer D S Γ (Expr.SetAdd s a) = some k) : HasTy D S Γ (Expr.SetAdd s a) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i k1 k2 hs ha
+    split at h
+    · rename_i hk
+      obtain ⟨hk, hcmp⟩ := hk
+      subst hk
+      simp only [Option.some.injEq] at h; subst h
+      exact .setAdd (ih.sInfer Γ s (by simp; omega) (.set k1) hs) (ih.sInfer Γ a (by simp) k1 ha)
+        (cmp_of_kind hF hcmp)
+    · cases h
+  · cases h
+
+/-- `infer_sound` for `Expr.MapApply`. -/
+private theorem infer_sound_mapApply (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.MapApply m x)))
+    (h : infer D S Γ (Expr.MapApply m x) = some k) : HasTy D S Γ (Expr.MapApply m x) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i a b a' hm hx
     split at h
     · rename_i hab
+      subst hab
       simp only [Option.some.injEq] at h; subst h
-      exact .implies (infer_sound hD hF S Γ a .bool hab.1) (infer_sound hD hF S Γ b .bool hab.2)
+      exact .mapApply (ih.sInfer Γ m (by simp; omega) (.map a b) hm) (ih.sInfer Γ x (by simp) a hx)
     · cases h
-  | .Equals a b, k, h => by
-    simp only [infer] at h
+  · cases h
+
+/-- `infer_sound` for `Expr.MapUpdated`. -/
+private theorem infer_sound_mapUpdated (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.MapUpdated m x w)))
+    (h : infer D S Γ (Expr.MapUpdated m x w) = some k) :
+    HasTy D S Γ (Expr.MapUpdated m x w) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i a b a' b' hm hx hw
     split at h
-    · rename_i k1 k2 ha hb
-      split at h
-      · rename_i hk
-        simp only [Option.some.injEq] at h
-        obtain ⟨hk, hfo⟩ := hk
-        subst hk; subst h
-        refine .equals (infer_sound hD hF S Γ a _ ha) (infer_sound hD hF S Γ b _ hb) ?_
-        rcases Bool.or_eq_true_iff.mp hfo with hfo | hsn
-        swap
-        · cases k1 with
-          | set k =>
-            cases k with
-            | fn ks b => exact .inr (.inr ⟨_, rfl, _, _, rfl, hsn⟩)
-            | _ => cases hsn
-          | _ => cases hsn
-        rcases Bool.or_eq_true_iff.mp hfo with hfo | hfn
-        · exact .inl ⟨K.fo _ hfo, .inr hF⟩
-        · cases k1 with
-          | fn ks b => exact .inr (.inl ⟨_, _, rfl, hfn⟩)
-          | _ => cases hfn
-      · cases h
-    · cases h
-  | .Plus a b, k, h => by
-    simp only [infer] at h
-    split at h
-    · rename_i ha hb
+    · rename_i hab
+      obtain ⟨rfl, rfl⟩ := hab
       simp only [Option.some.injEq] at h; subst h
-      exact .plus (infer_sound hD hF S Γ a .int ha) (infer_sound hD hF S Γ b .int hb)
-    · rename_i s w s' w' ha hb
-      split at h
-      · rename_i hw
-        obtain ⟨rfl, rfl⟩ := hw
-        simp only [Option.some.injEq] at h; subst h
-        exact .bvPlus (infer_sound hD hF S Γ a (.bv _ w) ha) (infer_sound hD hF S Γ b (.bv _ w) hb)
-      · cases h
-    · rename_i ha hb
+      exact .mapUpdated (ih.sInfer Γ m (by simp; omega) (.map a b) hm)
+          (ih.sInfer Γ x (by simp; omega) a hx)
+        (ih.sInfer Γ w (by simp) b hw)
+    · cases h
+  · cases h
+
+/-- `infer_sound` for `Expr.ElementOfSet`. -/
+private theorem infer_sound_elementOfSet (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.ElementOfSet a s)))
+    (h : infer D S Γ (Expr.ElementOfSet a s) = some k) :
+    HasTy D S Γ (Expr.ElementOfSet a s) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i k2 k1 ha hs
+    split at h
+    · rename_i hk
+      obtain ⟨hk, hcmp⟩ := hk
+      subst hk
       simp only [Option.some.injEq] at h; subst h
-      exact .rPlus (infer_sound hD hF S Γ a .real ha) (infer_sound hD hF S Γ b .real hb)
+      exact .elementOf (ih.sInfer Γ a (by simp; omega) k1 ha) (ih.sInfer Γ s (by simp) (.set k1) hs)
+        (cmp_of_kind hF hcmp)
     · cases h
-  | .Minus a b, k, h => by
-    simp only [infer] at h
+  · cases h
+
+/-- `infer_sound` for `Expr.SubsetOf`. -/
+private theorem infer_sound_subsetOf (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.SubsetOf s u)))
+    (h : infer D S Γ (Expr.SubsetOf s u) = some k) : HasTy D S Γ (Expr.SubsetOf s u) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i k1 k2 hs hu
     split at h
-    · rename_i ha hb
+    · rename_i hk
+      obtain ⟨hk, hcmp⟩ := hk
+      subst hk
       simp only [Option.some.injEq] at h; subst h
-      exact .minus (infer_sound hD hF S Γ a .int ha) (infer_sound hD hF S Γ b .int hb)
-    · rename_i s w s' w' ha hb
-      split at h
-      · rename_i hw
-        obtain ⟨rfl, rfl⟩ := hw
-        simp only [Option.some.injEq] at h; subst h
-        exact .bvMinus (infer_sound hD hF S Γ a (.bv _ w) ha) (infer_sound hD hF S Γ b (.bv _ w) hb)
-      · cases h
-    · rename_i ha hb
+      exact .subsetOf (ih.sInfer Γ s (by simp; omega) (.set k1) hs)
+          (ih.sInfer Γ u (by simp) (.set k1) hu)
+        (cmp_of_kind hF hcmp)
+    · cases h
+  · cases h
+
+/-- `infer_sound` for `Expr.SetUnion`. -/
+private theorem infer_sound_setUnion (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.SetUnion s u)))
+    (h : infer D S Γ (Expr.SetUnion s u) = some k) : HasTy D S Γ (Expr.SetUnion s u) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i k1 k2 hs hu
+    split at h
+    · rename_i hk
+      obtain ⟨hk, hcmp⟩ := hk
+      subst hk
       simp only [Option.some.injEq] at h; subst h
-      exact .rMinus (infer_sound hD hF S Γ a .real ha) (infer_sound hD hF S Γ b .real hb)
+      exact .setUnion (ih.sInfer Γ s (by simp; omega) (.set k1) hs)
+          (ih.sInfer Γ u (by simp) (.set k1) hu)
+        (cmp_of_kind hF hcmp)
     · cases h
-  | .Times a b, k, h => by
-    simp only [infer] at h
+  · cases h
+
+/-- `infer_sound` for `Expr.SetIntersection`. -/
+private theorem infer_sound_setIntersection (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty))
+    (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.SetIntersection s u)))
+    (h : infer D S Γ (Expr.SetIntersection s u) = some k) :
+    HasTy D S Γ (Expr.SetIntersection s u) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i k1 k2 hs hu
     split at h
-    · rename_i ha hb
+    · rename_i hk
+      obtain ⟨hk, hcmp⟩ := hk
+      subst hk
       simp only [Option.some.injEq] at h; subst h
-      exact .times (infer_sound hD hF S Γ a .int ha) (infer_sound hD hF S Γ b .int hb)
-    · rename_i s w s' w' ha hb
-      split at h
-      · rename_i hw
-        obtain ⟨rfl, rfl⟩ := hw
-        simp only [Option.some.injEq] at h; subst h
-        exact .bvTimes (infer_sound hD hF S Γ a (.bv _ w) ha) (infer_sound hD hF S Γ b (.bv _ w) hb)
-      · cases h
-    · rename_i ha hb
+      exact .setInter (ih.sInfer Γ s (by simp; omega) (.set k1) hs)
+          (ih.sInfer Γ u (by simp) (.set k1) hu)
+        (cmp_of_kind hF hcmp)
+    · cases h
+  · cases h
+
+/-- `infer_sound` for `Expr.SetDifference`. -/
+private theorem infer_sound_setDifference (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty))
+    (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.SetDifference s u)))
+    (h : infer D S Γ (Expr.SetDifference s u) = some k) :
+    HasTy D S Γ (Expr.SetDifference s u) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i k1 k2 hs hu
+    split at h
+    · rename_i hk
+      obtain ⟨hk, hcmp⟩ := hk
+      subst hk
       simp only [Option.some.injEq] at h; subst h
-      exact .rTimes (infer_sound hD hF S Γ a .real ha) (infer_sound hD hF S Γ b .real hb)
+      exact .setDiff (ih.sInfer Γ s (by simp; omega) (.set k1) hs)
+          (ih.sInfer Γ u (by simp) (.set k1) hu)
+        (cmp_of_kind hF hcmp)
     · cases h
-  | .Division a b, k, h => by
-    simp only [infer] at h
+  · cases h
+
+/-- `infer_sound` for `Expr.BVAnd`. -/
+private theorem infer_sound_bvAnd (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.BVAnd a b)))
+    (h : infer D S Γ (Expr.BVAnd a b) = some k) : HasTy D S Γ (Expr.BVAnd a b) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i s w s' w' ha hb
     split at h
-    · rename_i ha hb
+    · rename_i hw
+      obtain ⟨rfl, rfl⟩ := hw
       simp only [Option.some.injEq] at h; subst h
-      exact .div (infer_sound hD hF S Γ a .int ha) (infer_sound hD hF S Γ b .int hb)
-    · rename_i s w s' w' ha hb
-      split at h
-      · rename_i hw
-        obtain ⟨rfl, rfl⟩ := hw
-        simp only [Option.some.injEq] at h; subst h
-        cases s
-        · exact .bvDiv (infer_sound hD hF S Γ a (.bv _ w) ha) (infer_sound hD hF S Γ b (.bv _ w) hb)
-        · exact .sDiv (infer_sound hD hF S Γ a (.bv _ w) ha) (infer_sound hD hF S Γ b (.bv _ w) hb)
-      · cases h
-    · rename_i ha hb
+      exact .bvAnd (ih.sInfer Γ a (by simp; omega) (.bv _ w) ha)
+          (ih.sInfer Γ b (by simp) (.bv _ w) hb)
+    · cases h
+  · cases h
+
+/-- `infer_sound` for `Expr.BVOr`. -/
+private theorem infer_sound_bvOr (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.BVOr a b)))
+    (h : infer D S Γ (Expr.BVOr a b) = some k) : HasTy D S Γ (Expr.BVOr a b) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i s w s' w' ha hb
+    split at h
+    · rename_i hw
+      obtain ⟨rfl, rfl⟩ := hw
       simp only [Option.some.injEq] at h; subst h
-      exact .rDiv (infer_sound hD hF S Γ a .real ha) (infer_sound hD hF S Γ b .real hb)
+      exact .bvOr (ih.sInfer Γ a (by simp; omega) (.bv _ w) ha)
+          (ih.sInfer Γ b (by simp) (.bv _ w) hb)
     · cases h
-  | .Remainder a b, k, h => by
-    simp only [infer] at h
+  · cases h
+
+/-- `infer_sound` for `Expr.BVXor`. -/
+private theorem infer_sound_bvXor (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.BVXor a b)))
+    (h : infer D S Γ (Expr.BVXor a b) = some k) : HasTy D S Γ (Expr.BVXor a b) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i s w s' w' ha hb
     split at h
-    · rename_i ha hb
+    · rename_i hw
+      obtain ⟨rfl, rfl⟩ := hw
       simp only [Option.some.injEq] at h; subst h
-      exact .rem (infer_sound hD hF S Γ a .int ha) (infer_sound hD hF S Γ b .int hb)
-    · rename_i s w s' w' ha hb
-      split at h
-      · rename_i hw
-        obtain ⟨rfl, rfl⟩ := hw
-        simp only [Option.some.injEq] at h; subst h
-        cases s
-        · exact .bvRem (infer_sound hD hF S Γ a (.bv _ w) ha) (infer_sound hD hF S Γ b (.bv _ w) hb)
-        · exact .sRem (infer_sound hD hF S Γ a (.bv _ w) ha) (infer_sound hD hF S Γ b (.bv _ w) hb)
-      · cases h
+      exact .bvXor (ih.sInfer Γ a (by simp; omega) (.bv _ w) ha)
+          (ih.sInfer Γ b (by simp) (.bv _ w) hb)
     · cases h
-  | .Modulo a b, k, h => by
-    simp only [infer] at h
+  · cases h
+
+/-- `infer_sound` for `Expr.BVShiftLeft`. -/
+private theorem infer_sound_bvShiftLeft (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.BVShiftLeft a b)))
+    (h : infer D S Γ (Expr.BVShiftLeft a b) = some k) :
+    HasTy D S Γ (Expr.BVShiftLeft a b) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i s w s' w' ha hb
     split at h
-    · rename_i ha hb
+    · rename_i hw
+      obtain ⟨rfl, rfl⟩ := hw
       simp only [Option.some.injEq] at h; subst h
-      exact .mod (infer_sound hD hF S Γ a .int ha) (infer_sound hD hF S Γ b .int hb)
-    · rename_i s w s' w' ha hb
-      split at h
-      · rename_i hw
-        obtain ⟨rfl, rfl⟩ := hw
-        simp only [Option.some.injEq] at h; subst h
-        cases s
-        · exact .bvMod (infer_sound hD hF S Γ a (.bv _ w) ha) (infer_sound hD hF S Γ b (.bv _ w) hb)
-        · exact .sMod (infer_sound hD hF S Γ a (.bv _ w) ha) (infer_sound hD hF S Γ b (.bv _ w) hb)
-      · cases h
+      exact .bvShl (ih.sInfer Γ a (by simp; omega) (.bv _ w) ha)
+          (ih.sInfer Γ b (by simp) (.bv _ w) hb)
     · cases h
-  | .BVUnsignedToSigned a, k, h => by
-    simp only [infer] at h
+  · cases h
+
+/-- `infer_sound` for `Expr.BVAShiftRight`. -/
+private theorem infer_sound_bvaShiftRight (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.BVAShiftRight a b)))
+    (h : infer D S Γ (Expr.BVAShiftRight a b) = some k) :
+    HasTy D S Γ (Expr.BVAShiftRight a b) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i s w s' w' ha hb
     split at h
-    · rename_i w ha
+    · rename_i hw
+      obtain ⟨rfl, rfl⟩ := hw
       simp only [Option.some.injEq] at h; subst h
-      exact .u2s (infer_sound hD hF S Γ a (.bv false w) ha)
+      exact .bvAShr (ih.sInfer Γ a (by simp; omega) (.bv _ w) ha)
+          (ih.sInfer Γ b (by simp) (.bv _ w) hb)
     · cases h
-  | .BVSignedToUnsigned a, k, h => by
-    simp only [infer] at h
+  · cases h
+
+/-- `infer_sound` for `Expr.BVLShiftRight`. -/
+private theorem infer_sound_bvlShiftRight (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.BVLShiftRight a b)))
+    (h : infer D S Γ (Expr.BVLShiftRight a b) = some k) :
+    HasTy D S Γ (Expr.BVLShiftRight a b) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i s w s' w' ha hb
     split at h
-    · rename_i w ha
+    · rename_i hw
+      obtain ⟨rfl, rfl⟩ := hw
       simp only [Option.some.injEq] at h; subst h
-      exact .s2u (infer_sound hD hF S Γ a (.bv true w) ha)
+      exact .bvLShr (ih.sInfer Γ a (by simp; omega) (.bv _ w) ha)
+          (ih.sInfer Γ b (by simp) (.bv _ w) hb)
     · cases h
-  | .UMinus a, k, h => by
-    simp only [infer] at h
+  · cases h
+
+/-- `infer_sound` for `Expr.BVNarrowingCast`. -/
+private theorem infer_sound_bvNarrowingCast (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.BVNarrowingCast a v)))
+    (h : infer D S Γ (Expr.BVNarrowingCast a v) = some k) :
+    HasTy D S Γ (Expr.BVNarrowingCast a v) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i s w ha
     split at h
-    · rename_i ha
+    · rename_i hv
       simp only [Option.some.injEq] at h; subst h
-      exact .uminus (infer_sound hD hF S Γ a .int ha)
-    · rename_i s w ha
+      exact .narrow (ih.sInfer Γ a (by simp; omega) (.bv s w) ha) hv.1 hv.2
+    · cases h
+  · cases h
+
+/-- `infer_sound` for `Expr.BVWideningCast`. -/
+private theorem infer_sound_bvWideningCast (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.BVWideningCast a v)))
+    (h : infer D S Γ (Expr.BVWideningCast a v) = some k) :
+    HasTy D S Γ (Expr.BVWideningCast a v) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i s w ha
+    split at h
+    · rename_i hv
       simp only [Option.some.injEq] at h; subst h
-      exact .bvNeg (infer_sound hD hF S Γ a (.bv s w) ha)
-    · rename_i ha
+      exact .widen (ih.sInfer Γ a (by simp; omega) (.bv s w) ha) hv
+    · cases h
+  · cases h
+
+/-- `infer_sound` for `Expr.BVToInt`. -/
+private theorem infer_sound_bvToInt (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.BVToInt a)))
+    (h : infer D S Γ (Expr.BVToInt a) = some k) : HasTy D S Γ (Expr.BVToInt a) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i s w ha
+    simp only [Option.some.injEq] at h; subst h
+    exact .bv2int (ih.sInfer Γ a (by simp) (.bv s w) ha)
+  · cases h
+
+/-- `infer_sound` for `Expr.IntToBV`. -/
+private theorem infer_sound_intToBV (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.IntToBV w s a)))
+    (h : infer D S Γ (Expr.IntToBV w s a) = some k) : HasTy D S Γ (Expr.IntToBV w s a) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i ha
+    split at h
+    · rename_i hw
       simp only [Option.some.injEq] at h; subst h
-      exact .rNeg (infer_sound hD hF S Γ a .real ha)
+      exact .int2bv (ih.sInfer Γ a (by simp) .int ha) hw
     · cases h
-  | .FiniteSet es A, k, h => by
-    simp only [infer] at h
+  · cases h
+
+/-- `infer_sound` for `Expr.BVNot`. -/
+private theorem infer_sound_bvNot (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.BVNot a)))
+    (h : infer D S Γ (Expr.BVNot a) = some k) : HasTy D S Γ (Expr.BVNot a) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i s w ha
+    simp only [Option.some.injEq] at h; subst h
+    exact .bvNot (ih.sInfer Γ a (by simp) (.bv s w) ha)
+  · cases h
+
+/-- `infer_sound` for `Expr.FractionLiteral`. -/
+private theorem infer_sound_fractionLiteral (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (h : infer D S Γ (Expr.FractionLiteral n d) = some k) :
+    HasTy D S Γ (Expr.FractionLiteral n d) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i hd
+    simp only [Option.some.injEq] at h; subst h
+    exact .frac hd
+  · cases h
+
+/-- `infer_sound` for `Expr.BVLiteral`. -/
+private theorem infer_sound_bvLiteral (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (h : infer D S Γ (Expr.BVLiteral s w x) = some k) :
+    HasTy D S Γ (Expr.BVLiteral s w x) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i hc
+    simp only [Option.some.injEq] at h; subst h
+    exact .bvLit hc.1 hc.2.1 hc.2.2
+  · cases h
+
+/-- `infer_sound` for `Expr.LessThan`. -/
+private theorem infer_sound_lessThan (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.LessThan a b)))
+    (h : infer D S Γ (Expr.LessThan a b) = some k) : HasTy D S Γ (Expr.LessThan a b) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i ha hb
+    simp only [Option.some.injEq] at h; subst h
+    exact .lt (ih.sInfer Γ a (by simp; omega) .int ha) (ih.sInfer Γ b (by simp) .int hb)
+  · rename_i s w s' w' ha hb
     split at h
-    · rename_i kA hA
-      split at h
-      · rename_i hc
-        simp only [Option.some.injEq] at h; subst h
-        obtain ⟨_, hall⟩ := inferArgs_sound hD hF S Γ es _ hc.2
-        have hAT := kind_spec hA
-        have hl := hc.1.1
-        have hfo := hc.1.2
-        simp only [K.ty]
-        rw [← hAT]
-        match es, hl, hall with
-        | [], _, _ =>
-          exact .setEmpty ⟨fragTy_of_kind hF (by rw [hA]; rfl), setEl_of_kind hF hA hfo⟩
-        | [a], _, hall => exact .setOne (hall (a, A) (by simp)) (setEl_of_kind hF hA hfo)
-        | _ :: _ :: _, hl, _ => simp at hl
-      · cases h
-    · cases h
-  | .SetAdd s a, k, h => by
-    simp only [infer] at h
-    split at h
-    · rename_i k1 k2 hs ha
-      split at h
-      · rename_i hk
-        obtain ⟨hk, hcmp⟩ := hk
-        subst hk
-        simp only [Option.some.injEq] at h; subst h
-        exact .setAdd (infer_sound hD hF S Γ s (.set k1) hs) (infer_sound hD hF S Γ a k1 ha)
-          (cmp_of_kind hF hcmp)
-      · cases h
-    · cases h
-  | .MapApply m x, k, h => by
-    simp only [infer] at h
-    split at h
-    · rename_i a b a' hm hx
-      split at h
-      · rename_i hab
-        subst hab
-        simp only [Option.some.injEq] at h; subst h
-        exact .mapApply (infer_sound hD hF S Γ m (.map a b) hm) (infer_sound hD hF S Γ x a hx)
-      · cases h
-    · cases h
-  | .MapUpdated m x w, k, h => by
-    simp only [infer] at h
-    split at h
-    · rename_i a b a' b' hm hx hw
-      split at h
-      · rename_i hab
-        obtain ⟨rfl, rfl⟩ := hab
-        simp only [Option.some.injEq] at h; subst h
-        exact .mapUpdated (infer_sound hD hF S Γ m (.map a b) hm) (infer_sound hD hF S Γ x a hx)
-          (infer_sound hD hF S Γ w b hw)
-      · cases h
-    · cases h
-  | .ElementOfSet a s, k, h => by
-    simp only [infer] at h
-    split at h
-    · rename_i k2 k1 ha hs
-      split at h
-      · rename_i hk
-        obtain ⟨hk, hcmp⟩ := hk
-        subst hk
-        simp only [Option.some.injEq] at h; subst h
-        exact .elementOf (infer_sound hD hF S Γ a k1 ha) (infer_sound hD hF S Γ s (.set k1) hs)
-          (cmp_of_kind hF hcmp)
-      · cases h
-    · cases h
-  | .SubsetOf s u, k, h => by
-    simp only [infer] at h
-    split at h
-    · rename_i k1 k2 hs hu
-      split at h
-      · rename_i hk
-        obtain ⟨hk, hcmp⟩ := hk
-        subst hk
-        simp only [Option.some.injEq] at h; subst h
-        exact .subsetOf (infer_sound hD hF S Γ s (.set k1) hs) (infer_sound hD hF S Γ u (.set k1) hu)
-          (cmp_of_kind hF hcmp)
-      · cases h
-    · cases h
-  | .SetUnion s u, k, h => by
-    simp only [infer] at h
-    split at h
-    · rename_i k1 k2 hs hu
-      split at h
-      · rename_i hk
-        obtain ⟨hk, hcmp⟩ := hk
-        subst hk
-        simp only [Option.some.injEq] at h; subst h
-        exact .setUnion (infer_sound hD hF S Γ s (.set k1) hs) (infer_sound hD hF S Γ u (.set k1) hu)
-          (cmp_of_kind hF hcmp)
-      · cases h
-    · cases h
-  | .SetIntersection s u, k, h => by
-    simp only [infer] at h
-    split at h
-    · rename_i k1 k2 hs hu
-      split at h
-      · rename_i hk
-        obtain ⟨hk, hcmp⟩ := hk
-        subst hk
-        simp only [Option.some.injEq] at h; subst h
-        exact .setInter (infer_sound hD hF S Γ s (.set k1) hs) (infer_sound hD hF S Γ u (.set k1) hu)
-          (cmp_of_kind hF hcmp)
-      · cases h
-    · cases h
-  | .SetDifference s u, k, h => by
-    simp only [infer] at h
-    split at h
-    · rename_i k1 k2 hs hu
-      split at h
-      · rename_i hk
-        obtain ⟨hk, hcmp⟩ := hk
-        subst hk
-        simp only [Option.some.injEq] at h; subst h
-        exact .setDiff (infer_sound hD hF S Γ s (.set k1) hs) (infer_sound hD hF S Γ u (.set k1) hu)
-          (cmp_of_kind hF hcmp)
-      · cases h
-    · cases h
-  | .BVAnd a b, k, h => by
-    simp only [infer] at h
-    split at h
-    · rename_i s w s' w' ha hb
-      split at h
-      · rename_i hw
-        obtain ⟨rfl, rfl⟩ := hw
-        simp only [Option.some.injEq] at h; subst h
-        exact .bvAnd (infer_sound hD hF S Γ a (.bv _ w) ha) (infer_sound hD hF S Γ b (.bv _ w) hb)
-      · cases h
-    · cases h
-  | .BVOr a b, k, h => by
-    simp only [infer] at h
-    split at h
-    · rename_i s w s' w' ha hb
-      split at h
-      · rename_i hw
-        obtain ⟨rfl, rfl⟩ := hw
-        simp only [Option.some.injEq] at h; subst h
-        exact .bvOr (infer_sound hD hF S Γ a (.bv _ w) ha) (infer_sound hD hF S Γ b (.bv _ w) hb)
-      · cases h
-    · cases h
-  | .BVXor a b, k, h => by
-    simp only [infer] at h
-    split at h
-    · rename_i s w s' w' ha hb
-      split at h
-      · rename_i hw
-        obtain ⟨rfl, rfl⟩ := hw
-        simp only [Option.some.injEq] at h; subst h
-        exact .bvXor (infer_sound hD hF S Γ a (.bv _ w) ha) (infer_sound hD hF S Γ b (.bv _ w) hb)
-      · cases h
-    · cases h
-  | .BVShiftLeft a b, k, h => by
-    simp only [infer] at h
-    split at h
-    · rename_i s w s' w' ha hb
-      split at h
-      · rename_i hw
-        obtain ⟨rfl, rfl⟩ := hw
-        simp only [Option.some.injEq] at h; subst h
-        exact .bvShl (infer_sound hD hF S Γ a (.bv _ w) ha) (infer_sound hD hF S Γ b (.bv _ w) hb)
-      · cases h
-    · cases h
-  | .BVAShiftRight a b, k, h => by
-    simp only [infer] at h
-    split at h
-    · rename_i s w s' w' ha hb
-      split at h
-      · rename_i hw
-        obtain ⟨rfl, rfl⟩ := hw
-        simp only [Option.some.injEq] at h; subst h
-        exact .bvAShr (infer_sound hD hF S Γ a (.bv _ w) ha) (infer_sound hD hF S Γ b (.bv _ w) hb)
-      · cases h
-    · cases h
-  | .BVLShiftRight a b, k, h => by
-    simp only [infer] at h
-    split at h
-    · rename_i s w s' w' ha hb
-      split at h
-      · rename_i hw
-        obtain ⟨rfl, rfl⟩ := hw
-        simp only [Option.some.injEq] at h; subst h
-        exact .bvLShr (infer_sound hD hF S Γ a (.bv _ w) ha) (infer_sound hD hF S Γ b (.bv _ w) hb)
-      · cases h
-    · cases h
-  | .BVNarrowingCast a v, k, h => by
-    simp only [infer] at h
-    split at h
-    · rename_i s w ha
-      split at h
-      · rename_i hv
-        simp only [Option.some.injEq] at h; subst h
-        exact .narrow (infer_sound hD hF S Γ a (.bv s w) ha) hv.1 hv.2
-      · cases h
-    · cases h
-  | .BVWideningCast a v, k, h => by
-    simp only [infer] at h
-    split at h
-    · rename_i s w ha
-      split at h
-      · rename_i hv
-        simp only [Option.some.injEq] at h; subst h
-        exact .widen (infer_sound hD hF S Γ a (.bv s w) ha) hv
-      · cases h
-    · cases h
-  | .BVToInt a, k, h => by
-    simp only [infer] at h
-    split at h
-    · rename_i s w ha
+    · rename_i hw
+      obtain ⟨rfl, rfl⟩ := hw
       simp only [Option.some.injEq] at h; subst h
-      exact .bv2int (infer_sound hD hF S Γ a (.bv s w) ha)
+      cases s
+      · exact .bvLt (ih.sInfer Γ a (by simp; omega) (.bv _ w) ha)
+          (ih.sInfer Γ b (by simp) (.bv _ w) hb)
+      · exact .sLt (ih.sInfer Γ a (by simp; omega) (.bv _ w) ha)
+          (ih.sInfer Γ b (by simp) (.bv _ w) hb)
     · cases h
-  | .IntToBV w s a, k, h => by
-    simp only [infer] at h
+  · rename_i ha hb
+    simp only [Option.some.injEq] at h; subst h
+    exact .rLt (ih.sInfer Γ a (by simp; omega) .real ha) (ih.sInfer Γ b (by simp) .real hb)
+  · cases h
+
+/-- `infer_sound` for `Expr.GreaterThan`. -/
+private theorem infer_sound_greaterThan (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.GreaterThan a b)))
+    (h : infer D S Γ (Expr.GreaterThan a b) = some k) :
+    HasTy D S Γ (Expr.GreaterThan a b) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i ha hb
+    simp only [Option.some.injEq] at h; subst h
+    exact .gt (ih.sInfer Γ a (by simp; omega) .int ha) (ih.sInfer Γ b (by simp) .int hb)
+  · rename_i s w s' w' ha hb
     split at h
-    · rename_i ha
-      split at h
-      · rename_i hw
-        simp only [Option.some.injEq] at h; subst h
-        exact .int2bv (infer_sound hD hF S Γ a .int ha) hw
-      · cases h
-    · cases h
-  | .BVNot a, k, h => by
-    simp only [infer] at h
-    split at h
-    · rename_i s w ha
+    · rename_i hw
+      obtain ⟨rfl, rfl⟩ := hw
       simp only [Option.some.injEq] at h; subst h
-      exact .bvNot (infer_sound hD hF S Γ a (.bv s w) ha)
+      cases s
+      · exact .bvGt (ih.sInfer Γ a (by simp; omega) (.bv _ w) ha)
+          (ih.sInfer Γ b (by simp) (.bv _ w) hb)
+      · exact .sGt (ih.sInfer Γ a (by simp; omega) (.bv _ w) ha)
+          (ih.sInfer Γ b (by simp) (.bv _ w) hb)
     · cases h
-  | .FractionLiteral n d, k, h => by
-    simp only [infer] at h
+  · rename_i ha hb
+    simp only [Option.some.injEq] at h; subst h
+    exact .rGt (ih.sInfer Γ a (by simp; omega) .real ha) (ih.sInfer Γ b (by simp) .real hb)
+  · cases h
+
+/-- `infer_sound` for `Expr.LessEquals`. -/
+private theorem infer_sound_lessEquals (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.LessEquals a b)))
+    (h : infer D S Γ (Expr.LessEquals a b) = some k) : HasTy D S Γ (Expr.LessEquals a b) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i ha hb
+    simp only [Option.some.injEq] at h; subst h
+    exact .le (ih.sInfer Γ a (by simp; omega) .int ha) (ih.sInfer Γ b (by simp) .int hb)
+  · rename_i s w s' w' ha hb
     split at h
-    · rename_i hd
+    · rename_i hw
+      obtain ⟨rfl, rfl⟩ := hw
       simp only [Option.some.injEq] at h; subst h
-      exact .frac hd
+      cases s
+      · exact .bvLe (ih.sInfer Γ a (by simp; omega) (.bv _ w) ha)
+          (ih.sInfer Γ b (by simp) (.bv _ w) hb)
+      · exact .sLe (ih.sInfer Γ a (by simp; omega) (.bv _ w) ha)
+          (ih.sInfer Γ b (by simp) (.bv _ w) hb)
     · cases h
-  | .BVLiteral s w x, k, h => by
-    simp only [infer] at h
+  · rename_i ha hb
+    simp only [Option.some.injEq] at h; subst h
+    exact .rLe (ih.sInfer Γ a (by simp; omega) .real ha) (ih.sInfer Γ b (by simp) .real hb)
+  · cases h
+
+/-- `infer_sound` for `Expr.GreaterEquals`. -/
+private theorem infer_sound_greaterEquals (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.GreaterEquals a b)))
+    (h : infer D S Γ (Expr.GreaterEquals a b) = some k) :
+    HasTy D S Γ (Expr.GreaterEquals a b) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i ha hb
+    simp only [Option.some.injEq] at h; subst h
+    exact .ge (ih.sInfer Γ a (by simp; omega) .int ha) (ih.sInfer Γ b (by simp) .int hb)
+  · rename_i s w s' w' ha hb
+    split at h
+    · rename_i hw
+      obtain ⟨rfl, rfl⟩ := hw
+      simp only [Option.some.injEq] at h; subst h
+      cases s
+      · exact .bvGe (ih.sInfer Γ a (by simp; omega) (.bv _ w) ha)
+          (ih.sInfer Γ b (by simp) (.bv _ w) hb)
+      · exact .sGe (ih.sInfer Γ a (by simp; omega) (.bv _ w) ha)
+          (ih.sInfer Γ b (by simp) (.bv _ w) hb)
+    · cases h
+  · rename_i ha hb
+    simp only [Option.some.injEq] at h; subst h
+    exact .rGe (ih.sInfer Γ a (by simp; omega) .real ha) (ih.sInfer Γ b (by simp) .real hb)
+  · cases h
+
+/-- `infer_sound` for `Expr.FunctionInvocation`. -/
+private theorem infer_sound_functionInvocation (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.FunctionInvocation f [] args)))
+    (h : infer D S Γ (Expr.FunctionInvocation f [] args) = some k) :
+    HasTy D S Γ (Expr.FunctionInvocation f [] args) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i s hs
+    split at h
+    · rename_i hargs
+      obtain ⟨_, rfl⟩ := findSig_spec hs
+      have hr := kind_spec h
+      obtain ⟨hlen, hall⟩ := ih.sArgs Γ args (by simp) _ hargs
+      rw [← hr]
+      exact .invoke hs (by simpa using hlen) hall
+    · cases h
+  · cases h
+
+/-- `infer_sound` for `Expr.Application`. -/
+private theorem infer_sound_application (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.Application f args)))
+    (h : infer D S Γ (Expr.Application f args) = some k) :
+    HasTy D S Γ (Expr.Application f args) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i ks b hf
     split at h
     · rename_i hc
       simp only [Option.some.injEq] at h; subst h
-      exact .bvLit hc.1 hc.2.1 hc.2.2
+      obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp hc.1
+      obtain ⟨hlen, hall⟩ := ih.sArgs Γ args (by simp) _ hc.2
+      exact .app hs (ih.sInfer Γ f (by simp; omega) _ hf) hlen hall
     · cases h
-  | .LessThan a b, k, h => by
-    simp only [infer] at h
+  · cases h
+
+/-- `infer_sound` for `Expr.Assume`. -/
+private theorem infer_sound_assume (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.Assume p b)))
+    (h : infer D S Γ (Expr.Assume p b) = some k) : HasTy D S Γ (Expr.Assume p b) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i hc
+    by_cases hp : infer D S Γ p = some .bool
+    · exact .assume (ih.sInfer Γ p (by simp; omega) .bool hp) (ih.sInfer Γ b (by simp) k h)
+    · have hf : inferForall D S Γ p = true := by simpa [hp] using hc
+      obtain ⟨x, T, q, rfl, hB, hq⟩ := inferForall_spec hF hf
+      have : sizeOf q < sizeOf (Expr.Assume (.Forall [.Param x T] q) b) := by
+        simp only [Expr.Assume.sizeOf_spec, Expr.Forall.sizeOf_spec]; omega
+      exact .assumeAll hB (ih.sInfer ((x, T) :: Γ) q (by simp; omega) .bool hq)
+          (ih.sInfer Γ b (by simp) k h)
+  · cases h
+
+/-- `infer_sound` for `Expr.ADT`. -/
+private theorem infer_sound_adt (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.ADT c [] args)))
+    (h : infer D S Γ (Expr.ADT c [] args) = some k) : HasTy D S Γ (Expr.ADT c [] args) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i d i fs hc
     split at h
-    · rename_i ha hb
+    · rename_i hargs
       simp only [Option.some.injEq] at h; subst h
-      exact .lt (infer_sound hD hF S Γ a .int ha) (infer_sound hD hF S Γ b .int hb)
-    · rename_i s w s' w' ha hb
-      split at h
-      · rename_i hw
-        obtain ⟨rfl, rfl⟩ := hw
-        simp only [Option.some.injEq] at h; subst h
-        cases s
-        · exact .bvLt (infer_sound hD hF S Γ a (.bv _ w) ha) (infer_sound hD hF S Γ b (.bv _ w) hb)
-        · exact .sLt (infer_sound hD hF S Γ a (.bv _ w) ha) (infer_sound hD hF S Γ b (.bv _ w) hb)
-      · cases h
-    · rename_i ha hb
+      obtain ⟨hlen, hall⟩ := ih.sArgs Γ args (by simp) _ hargs
+      exact .adt hc (by simpa using hlen) hall
+    · cases h
+  · cases h
+
+/-- `infer_sound` for `Expr.Tuple`. -/
+private theorem infer_sound_tuple (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.Tuple es)))
+    (h : infer D S Γ (Expr.Tuple es) = some k) : HasTy D S Γ (Expr.Tuple es) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i ks hks
+    split at h
+    · rename_i hk
       simp only [Option.some.injEq] at h; subst h
-      exact .rLt (infer_sound hD hF S Γ a .real ha) (infer_sound hD hF S Γ b .real hb)
+      obtain ⟨hlen, hall⟩ := ih.sList Γ es (by simp) ks hks
+      simp only [K.ty]
+      exact .tuple (fragTy_of_kind hF hk) hlen hall
     · cases h
-  | .GreaterThan a b, k, h => by
-    simp only [infer] at h
+  · cases h
+
+/-- `infer_sound` for `Expr.TupleSelect`. -/
+private theorem infer_sound_tupleSelect (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.TupleSelect e i)))
+    (h : infer D S Γ (Expr.TupleSelect e i) = some k) :
+    HasTy D S Γ (Expr.TupleSelect e i) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i ks he
     split at h
-    · rename_i ha hb
+    · rename_i hi
+      have := ih.sInfer Γ e (by simp; omega) _ he
+      simp only [K.ty] at this
+      exact .tupSel this hi (K.tys_nth ks _ k h)
+    · cases h
+  · cases h
+
+/-- `infer_sound` for `Expr.IsConstructor`. -/
+private theorem infer_sound_isConstructor (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.IsConstructor a c)))
+    (h : infer D S Γ (Expr.IsConstructor a c) = some k) :
+    HasTy D S Γ (Expr.IsConstructor a c) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i d i fs hc
+    split at h
+    · rename_i ha
       simp only [Option.some.injEq] at h; subst h
-      exact .gt (infer_sound hD hF S Γ a .int ha) (infer_sound hD hF S Γ b .int hb)
-    · rename_i s w s' w' ha hb
-      split at h
-      · rename_i hw
-        obtain ⟨rfl, rfl⟩ := hw
-        simp only [Option.some.injEq] at h; subst h
-        cases s
-        · exact .bvGt (infer_sound hD hF S Γ a (.bv _ w) ha) (infer_sound hD hF S Γ b (.bv _ w) hb)
-        · exact .sGt (infer_sound hD hF S Γ a (.bv _ w) ha) (infer_sound hD hF S Γ b (.bv _ w) hb)
-      · cases h
-    · rename_i ha hb
-      simp only [Option.some.injEq] at h; subst h
-      exact .rGt (infer_sound hD hF S Γ a .real ha) (infer_sound hD hF S Γ b .real hb)
+      exact .isCons hc (ih.sInfer Γ a (by simp; omega) _ ha)
     · cases h
-  | .LessEquals a b, k, h => by
-    simp only [infer] at h
+  · cases h
+
+/-- `infer_sound` for `Expr.ADTSelector`. -/
+private theorem infer_sound_adtSelector (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.ADTSelector a x)))
+    (h : infer D S Γ (Expr.ADTSelector a x) = some k) :
+    HasTy D S Γ (Expr.ADTSelector a x) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i d i j T hx
     split at h
-    · rename_i ha hb
-      simp only [Option.some.injEq] at h; subst h
-      exact .le (infer_sound hD hF S Γ a .int ha) (infer_sound hD hF S Γ b .int hb)
-    · rename_i s w s' w' ha hb
-      split at h
-      · rename_i hw
-        obtain ⟨rfl, rfl⟩ := hw
-        simp only [Option.some.injEq] at h; subst h
-        cases s
-        · exact .bvLe (infer_sound hD hF S Γ a (.bv _ w) ha) (infer_sound hD hF S Γ b (.bv _ w) hb)
-        · exact .sLe (infer_sound hD hF S Γ a (.bv _ w) ha) (infer_sound hD hF S Γ b (.bv _ w) hb)
-      · cases h
-    · rename_i ha hb
-      simp only [Option.some.injEq] at h; subst h
-      exact .rLe (infer_sound hD hF S Γ a .real ha) (infer_sound hD hF S Γ b .real hb)
+    · rename_i ha
+      rw [← kind_spec h]
+      exact .sel hx (ih.sInfer Γ a (by simp; omega) _ ha)
     · cases h
-  | .GreaterEquals a b, k, h => by
-    simp only [infer] at h
-    split at h
-    · rename_i ha hb
-      simp only [Option.some.injEq] at h; subst h
-      exact .ge (infer_sound hD hF S Γ a .int ha) (infer_sound hD hF S Γ b .int hb)
-    · rename_i s w s' w' ha hb
-      split at h
-      · rename_i hw
-        obtain ⟨rfl, rfl⟩ := hw
-        simp only [Option.some.injEq] at h; subst h
-        cases s
-        · exact .bvGe (infer_sound hD hF S Γ a (.bv _ w) ha) (infer_sound hD hF S Γ b (.bv _ w) hb)
-        · exact .sGe (infer_sound hD hF S Γ a (.bv _ w) ha) (infer_sound hD hF S Γ b (.bv _ w) hb)
-      · cases h
-    · rename_i ha hb
-      simp only [Option.some.injEq] at h; subst h
-      exact .rGe (infer_sound hD hF S Γ a .real ha) (infer_sound hD hF S Γ b .real hb)
-    · cases h
-  | .FunctionInvocation f [] args, k, h => by
-    simp only [infer] at h
-    split at h
-    · rename_i s hs
-      split at h
-      · rename_i hargs
-        obtain ⟨_, rfl⟩ := findSig_spec hs
-        have hr := kind_spec h
-        obtain ⟨hlen, hall⟩ := inferArgs_sound hD hF S Γ args _ hargs
-        rw [← hr]
-        exact .invoke hs (by simpa using hlen) hall
-      · cases h
-    · cases h
-  | .FunctionInvocation f (_ :: _) args, k, h => by simp [infer] at h
-  | .Application f args, k, h => by
-    simp only [infer] at h
-    split at h
-    · rename_i ks b hf
-      split at h
-      · rename_i hc
-        simp only [Option.some.injEq] at h; subst h
-        obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp hc.1
-        obtain ⟨hlen, hall⟩ := inferArgs_sound hD hF S Γ args _ hc.2
-        exact .app hs (infer_sound hD hF S Γ f _ hf) hlen hall
-      · cases h
-    · cases h
-  | .Assume p b, k, h => by
-    simp only [infer] at h
-    split at h
-    · rename_i hc
-      by_cases hp : infer D S Γ p = some .bool
-      · exact .assume (infer_sound hD hF S Γ p .bool hp) (infer_sound hD hF S Γ b k h)
-      · have hf : inferForall D S Γ p = true := by simpa [hp] using hc
-        obtain ⟨x, T, q, rfl, hB, hq⟩ := inferForall_spec hF hf
-        have : sizeOf q < sizeOf (Expr.Assume (.Forall [.Param x T] q) b) := by
-          simp only [Expr.Assume.sizeOf_spec, Expr.Forall.sizeOf_spec]; omega
-        exact .assumeAll hB (infer_sound hD hF S ((x, T) :: Γ) q .bool hq) (infer_sound hD hF S Γ b k h)
-    · cases h
-  | .ADT c [] args, k, h => by
-    simp only [infer] at h
-    split at h
-    · rename_i d i fs hc
-      split at h
-      · rename_i hargs
-        simp only [Option.some.injEq] at h; subst h
-        obtain ⟨hlen, hall⟩ := inferArgs_sound hD hF S Γ args _ hargs
-        exact .adt hc (by simpa using hlen) hall
-      · cases h
-    · cases h
-  | .ADT c (_ :: _) args, k, h => by simp [infer] at h
-  | .Tuple es, k, h => by
-    simp only [infer] at h
-    split at h
-    · rename_i ks hks
-      split at h
-      · rename_i hk
-        simp only [Option.some.injEq] at h; subst h
-        obtain ⟨hlen, hall⟩ := inferList_sound hD hF S Γ es ks hks
-        simp only [K.ty]
-        exact .tuple (fragTy_of_kind hF hk) hlen hall
-      · cases h
-    · cases h
-  | .TupleSelect e i, k, h => by
-    simp only [infer] at h
-    split at h
-    · rename_i ks he
-      split at h
-      · rename_i hi
-        have := infer_sound hD hF S Γ e _ he
-        simp only [K.ty] at this
-        exact .tupSel this hi (K.tys_nth ks _ k h)
-      · cases h
-    · cases h
-  | .IsConstructor a c, k, h => by
-    simp only [infer] at h
-    split at h
-    · rename_i d i fs hc
-      split at h
-      · rename_i ha
-        simp only [Option.some.injEq] at h; subst h
-        exact .isCons hc (infer_sound hD hF S Γ a _ ha)
-      · cases h
-    · cases h
-  | .ADTSelector a x, k, h => by
-    simp only [infer] at h
-    split at h
-    · rename_i d i j T hx
-      split at h
-      · rename_i ha
-        rw [← kind_spec h]
-        exact .sel hx (infer_sound hD hF S Γ a _ ha)
-      · cases h
-    · cases h
-  | .Let _ _ _, k, h | .Lambda _ _, k, h
-  | .Forall _ _, k, h | .UninterpretedCall _ _ _, k, h | .Error, k, h | .CharLiteral _, k, h
-  | .FPLiteral _ _ _, k, h
-  | .StringLiteral _, k, h | .UnitLiteral, k, h | .RoundNearestTiesToEven, k, h
-  | .RoundNearestTiesToAway, k, h | .RoundTowardPositive, k, h | .RoundTowardNegative, k, h
-  | .RoundTowardZero, k, h
-  | .StringConcat _ _, k, h | .SubString _ _ _, k, h | .StringLength _, k, h
-  | .FPEquals _ _, k, h | .FPAdd _ _ _, k, h
-  | .FPSub _ _ _, k, h | .FPUMinus _, k, h | .FPFMA _ _ _ _, k, h | .FPMul _ _ _, k, h
-  | .FPDiv _ _ _, k, h | .FPAbs _, k, h | .FPMax _ _, k, h | .FPMin _ _, k, h
-  | .FPRound _ _, k, h | .Sqrt _ _, k, h | .FPCast _ _ _ _, k, h | .FPFromBinary _ _ _, k, h
-  | .FPToBV _ _ _ _, k, h | .FPToReal _, k, h | .FPLessThan _ _, k, h | .FPGreaterThan _ _, k, h
-  | .FPLessEquals _ _, k, h | .FPGreaterEquals _ _, k, h | .FPIsZero _, k, h
-  | .FPIsInfinite _, k, h | .FPIsNaN _, k, h | .FPIsNegative _, k, h | .FPIsPositive _, k, h
-  | .FPIsNormal _, k, h | .FPIsSubnormal _, k, h
-  | .FiniteBag _ _, k, h | .BagAdd _ _, k, h | .MultiplicityInBag _ _, k, h
-  | .BagIntersection _ _, k, h | .BagUnion _ _, k, h | .BagDifference _ _, k, h
-  | .FiniteMap _ _ _ _, k, h
-  | .MapMerge _ _ _, k, h => by
+  · cases h
+
+private theorem infer_sound_step (_hD : DataOk D) (hF : FoData D) (S : List Sig)
+    (Γ : List (Id × Ty)) {n : Nat} (ih : SoundBelow D S n) :
+    ∀ (e : Expr), sizeOf e < n + 1 → ∀ (k : K), infer D S Γ e = some k → HasTy D S Γ e (k.ty)
+  | .Variable _, _, k, h => infer_sound_variable hF S Γ k h
+  | .IntegerLiteral _, _, k, h => infer_sound_integerLiteral S Γ k h
+  | .BooleanLiteral _, _, k, h => infer_sound_booleanLiteral S Γ k h
+  | .IfExpr _ _ _, hlt, k, h => infer_sound_ifExpr S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .And _, hlt, k, h => infer_sound_and S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .Or _, hlt, k, h => infer_sound_or S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .Not _, hlt, k, h => infer_sound_not S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .Implies _ _, hlt, k, h => infer_sound_implies S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .Equals _ _, hlt, k, h => infer_sound_equals hF S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .Plus _ _, hlt, k, h => infer_sound_plus S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .Minus _ _, hlt, k, h => infer_sound_minus S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .Times _ _, hlt, k, h => infer_sound_times S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .Division _ _, hlt, k, h => infer_sound_division S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .Remainder _ _, hlt, k, h => infer_sound_remainder S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .Modulo _ _, hlt, k, h => infer_sound_modulo S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+ 
+  | .BVUnsignedToSigned _, hlt, k, h => infer_sound_bvUnsignedToSigned S Γ k
+      (ih.mono (Nat.le_of_lt_succ hlt)) h
+ 
+  | .BVSignedToUnsigned _, hlt, k, h => infer_sound_bvSignedToUnsigned S Γ k
+      (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .UMinus _, hlt, k, h => infer_sound_uMinus S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .FiniteSet _ A, hlt, k, h => infer_sound_finiteSet hF S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .SetAdd _ _, hlt, k, h => infer_sound_setAdd hF S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .MapApply _ _, hlt, k, h => infer_sound_mapApply S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .MapUpdated _ _ _, hlt, k, h => infer_sound_mapUpdated S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+ 
+  | .ElementOfSet _ _, hlt, k, h => infer_sound_elementOfSet hF S Γ k
+      (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .SubsetOf _ _, hlt, k, h => infer_sound_subsetOf hF S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .SetUnion _ _, hlt, k, h => infer_sound_setUnion hF S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+ 
+  | .SetIntersection _ _, hlt, k, h => infer_sound_setIntersection hF S Γ k
+      (ih.mono (Nat.le_of_lt_succ hlt)) h
+ 
+  | .SetDifference _ _, hlt, k, h => infer_sound_setDifference hF S Γ k
+      (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .BVAnd _ _, hlt, k, h => infer_sound_bvAnd S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .BVOr _ _, hlt, k, h => infer_sound_bvOr S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .BVXor _ _, hlt, k, h => infer_sound_bvXor S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .BVShiftLeft _ _, hlt, k, h => infer_sound_bvShiftLeft S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+ 
+  | .BVAShiftRight _ _, hlt, k, h => infer_sound_bvaShiftRight S Γ k
+      (ih.mono (Nat.le_of_lt_succ hlt)) h
+ 
+  | .BVLShiftRight _ _, hlt, k, h => infer_sound_bvlShiftRight S Γ k
+      (ih.mono (Nat.le_of_lt_succ hlt)) h
+ 
+  | .BVNarrowingCast _ _, hlt, k, h => infer_sound_bvNarrowingCast S Γ k
+      (ih.mono (Nat.le_of_lt_succ hlt)) h
+ 
+  | .BVWideningCast _ _, hlt, k, h => infer_sound_bvWideningCast S Γ k
+      (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .BVToInt _, hlt, k, h => infer_sound_bvToInt S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .IntToBV _ _ _, hlt, k, h => infer_sound_intToBV S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .BVNot _, hlt, k, h => infer_sound_bvNot S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .FractionLiteral _ _, _, k, h => infer_sound_fractionLiteral S Γ k h
+  | .BVLiteral _ _ _, _, k, h => infer_sound_bvLiteral S Γ k h
+  | .LessThan _ _, hlt, k, h => infer_sound_lessThan S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .GreaterThan _ _, hlt, k, h => infer_sound_greaterThan S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .LessEquals _ _, hlt, k, h => infer_sound_lessEquals S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+ 
+  | .GreaterEquals _ _, hlt, k, h => infer_sound_greaterEquals S Γ k
+      (ih.mono (Nat.le_of_lt_succ hlt)) h
+ 
+  | .FunctionInvocation _ [] _, hlt, k, h => infer_sound_functionInvocation S Γ k
+      (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .FunctionInvocation _ (_ :: _) _, _, k, h => by simp [infer] at h
+  | .Application _ _, hlt, k, h => infer_sound_application S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .Assume _ _, hlt, k, h => infer_sound_assume hF S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .ADT _ [] _, hlt, k, h => infer_sound_adt S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .ADT _ (_ :: _) _, _, k, h => by simp [infer] at h
+  | .Tuple _, hlt, k, h => infer_sound_tuple hF S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .TupleSelect _ _, hlt, k, h => infer_sound_tupleSelect S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+ 
+  | .IsConstructor _ _, hlt, k, h => infer_sound_isConstructor S Γ k
+      (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .ADTSelector _ _, hlt, k, h => infer_sound_adtSelector S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .Let _ _ _, _, k, h | .Lambda _ _, _, k, h | .Forall _ _, _, k, h
+  | .UninterpretedCall _ _ _, _, k, h | .Error, _, k, h | .CharLiteral _, _, k, h
+  | .FPLiteral _ _ _, _, k, h | .StringLiteral _, _, k, h | .UnitLiteral, _, k, h
+  | .RoundNearestTiesToEven, _, k, h | .RoundNearestTiesToAway, _, k, h
+  | .RoundTowardPositive, _, k, h | .RoundTowardNegative, _, k, h | .RoundTowardZero, _, k, h
+  | .StringConcat _ _, _, k, h | .SubString _ _ _, _, k, h | .StringLength _, _, k, h
+  | .FPEquals _ _, _, k, h | .FPAdd _ _ _, _, k, h | .FPSub _ _ _, _, k, h | .FPUMinus _, _, k, h
+  | .FPFMA _ _ _ _, _, k, h | .FPMul _ _ _, _, k, h | .FPDiv _ _ _, _, k, h | .FPAbs _, _, k, h
+  | .FPMax _ _, _, k, h | .FPMin _ _, _, k, h | .FPRound _ _, _, k, h | .Sqrt _ _, _, k, h
+  | .FPCast _ _ _ _, _, k, h | .FPFromBinary _ _ _, _, k, h | .FPToBV _ _ _ _, _, k, h
+  | .FPToReal _, _, k, h | .FPLessThan _ _, _, k, h | .FPGreaterThan _ _, _, k, h
+  | .FPLessEquals _ _, _, k, h | .FPGreaterEquals _ _, _, k, h | .FPIsZero _, _, k, h
+  | .FPIsInfinite _, _, k, h | .FPIsNaN _, _, k, h | .FPIsNegative _, _, k, h
+  | .FPIsPositive _, _, k, h | .FPIsNormal _, _, k, h | .FPIsSubnormal _, _, k, h
+  | .FiniteBag _ _, _, k, h | .BagAdd _ _, _, k, h | .MultiplicityInBag _ _, _, k, h
+  | .BagIntersection _ _, _, k, h | .BagUnion _ _, _, k, h | .BagDifference _ _, _, k, h
+  | .FiniteMap _ _ _ _, _, k, h | .MapMerge _ _ _, _, k, h => by
     simp [infer] at h
 
-theorem inferAll_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty)) :
-    ∀ es : List Expr, inferAll D S Γ es = true → ∀ e ∈ es, HasTy D S Γ e .BooleanType
-  | [], _ => fun e he => by cases he
-  | a :: es, h => fun e he => by
+private theorem inferAll_sound_step (S : List Sig) (Γ : List (Id × Ty)) {n : Nat}
+    (ih : SoundBelow D S n) :
+    ∀ es : List Expr, sizeOf es < n + 1 → inferAll D S Γ es = true →
+      ∀ e ∈ es, HasTy D S Γ e .BooleanType
+  | [], _, _ => fun e he => by cases he
+  | a :: es, hlt, h => fun e he => by
     simp only [inferAll, Bool.and_eq_true, decide_eq_true_eq] at h
     rcases List.mem_cons.mp he with he | he
-    · rw [he]; exact infer_sound hD hF S Γ a .bool h.1
-    · exact inferAll_sound hD hF S Γ es h.2 e he
+    · rw [he]; exact ih.sInfer Γ a (by simp at hlt; omega) .bool h.1
+    · exact ih.sAll Γ es (by simp at hlt; omega) h.2 e he
 
-theorem inferList_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty)) :
-    ∀ (es : List Expr) (ks : K), inferList D S Γ es = some ks →
+private theorem inferList_sound_step (S : List Sig) (Γ : List (Id × Ty)) {n : Nat}
+    (ih : SoundBelow D S n) :
+    ∀ (es : List Expr), sizeOf es < n + 1 → ∀ (ks : K), inferList D S Γ es = some ks →
       es.length = (K.tys ks).length ∧ ∀ p ∈ es.zip (K.tys ks), HasTy D S Γ p.1 p.2
-  | [], ks, h => by
+  | [], _, ks, h => by
     simp only [inferList, Option.some.injEq] at h; subst h
     exact ⟨rfl, fun p hp => by cases hp⟩
-  | e :: es, ks, h => by
+  | e :: es, hlt, ks, h => by
     simp only [inferList] at h
     split at h
     · rename_i k ks' hk hks
       simp only [Option.some.injEq] at h; subst h
-      obtain ⟨hlen, hall⟩ := inferList_sound hD hF S Γ es ks' hks
+      obtain ⟨hlen, hall⟩ := ih.sList Γ es (by simp at hlt; omega) ks' hks
       refine ⟨by simp [K.tys, hlen], fun p hp => ?_⟩
       rw [K.tys, List.zip_cons_cons] at hp
       rcases List.mem_cons.mp hp with hp | hp
-      · rw [hp]; exact infer_sound hD hF S Γ e k hk
+      · rw [hp]; exact ih.sInfer Γ e (by simp at hlt; omega) k hk
       · exact hall p hp
     · cases h
 
-theorem inferArgs_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty)) :
-    ∀ (es : List Expr) (Ts : List Ty), inferArgs D S Γ es Ts = true →
+private theorem inferArgs_sound_step (S : List Sig) (Γ : List (Id × Ty)) {n : Nat}
+    (ih : SoundBelow D S n) :
+    ∀ (es : List Expr), sizeOf es < n + 1 → ∀ (Ts : List Ty), inferArgs D S Γ es Ts = true →
       es.length = Ts.length ∧ ∀ p ∈ es.zip Ts, HasTy D S Γ p.1 p.2
-  | [], [], _ => ⟨rfl, fun p hp => by cases hp⟩
-  | [], _ :: _, h => by simp [inferArgs] at h
-  | _ :: _, [], h => by simp [inferArgs] at h
-  | e :: es, T :: Ts, h => by
+  | [], _, [], _ => ⟨rfl, fun p hp => by cases hp⟩
+  | [], _, _ :: _, h => by simp [inferArgs] at h
+  | _ :: _, _, [], h => by simp [inferArgs] at h
+  | e :: es, hlt, T :: Ts, h => by
     simp only [inferArgs, Bool.and_eq_true, decide_eq_true_eq] at h
     obtain ⟨⟨hsome, hk⟩, hrest⟩ := h
     obtain ⟨k, hek⟩ := Option.isSome_iff_exists.mp hsome
     have hT := kind_spec (hek ▸ hk).symm
-    obtain ⟨hlen, hall⟩ := inferArgs_sound hD hF S Γ es Ts hrest
+    obtain ⟨hlen, hall⟩ := ih.sArgs Γ es (by simp at hlt; omega) Ts hrest
     refine ⟨by simp [hlen], fun p hp => ?_⟩
     rw [List.zip_cons_cons] at hp
     rcases List.mem_cons.mp hp with hp | hp
-    · rw [hp, hT]; exact infer_sound hD hF S Γ e k hek
+    · rw [hp, hT]; exact ih.sInfer Γ e (by simp at hlt; omega) k hek
     · exact hall p hp
-end
+
+private theorem sound_below (hD : DataOk D) (hF : FoData D) (S : List Sig) :
+    ∀ n : Nat, SoundBelow D S n
+  | 0 => ⟨fun _ _ hl => absurd hl (Nat.not_lt_zero _), fun _ _ hl => absurd hl (Nat.not_lt_zero _),
+      fun _ _ hl => absurd hl (Nat.not_lt_zero _), fun _ _ hl => absurd hl (Nat.not_lt_zero _)⟩
+  | n + 1 =>
+    have ih := sound_below hD hF S n
+    ⟨fun Γ e hl => infer_sound_step hD hF S Γ ih e hl,
+     fun Γ es hl => inferAll_sound_step S Γ ih es hl,
+     fun Γ es hl => inferList_sound_step S Γ ih es hl,
+     fun Γ es hl => inferArgs_sound_step S Γ ih es hl⟩
+
+theorem infer_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty)) :
+    ∀ (e : Expr) (k : K), infer D S Γ e = some k → HasTy D S Γ e (k.ty) :=
+  fun e => (sound_below hD hF S (sizeOf e + 1)).sInfer Γ e (Nat.lt_succ_self _)
+
+theorem inferAll_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty)) :
+    ∀ es : List Expr, inferAll D S Γ es = true → ∀ e ∈ es, HasTy D S Γ e .BooleanType :=
+  fun es => (sound_below hD hF S (sizeOf es + 1)).sAll Γ es (Nat.lt_succ_self _)
+
+theorem inferList_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty)) :
+    ∀ (es : List Expr) (ks : K), inferList D S Γ es = some ks →
+      es.length = (K.tys ks).length ∧ ∀ p ∈ es.zip (K.tys ks), HasTy D S Γ p.1 p.2 :=
+  fun es => (sound_below hD hF S (sizeOf es + 1)).sList Γ es (Nat.lt_succ_self _)
+
+theorem inferArgs_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty)) :
+    ∀ (es : List Expr) (Ts : List Ty), inferArgs D S Γ es Ts = true →
+      es.length = Ts.length ∧ ∀ p ∈ es.zip Ts, HasTy D S Γ p.1 p.2 :=
+  fun es => (sound_below hD hF S (sizeOf es + 1)).sArgs Γ es (Nat.lt_succ_self _)
 
 /-! ## The datatypes of a certificate -/
 
