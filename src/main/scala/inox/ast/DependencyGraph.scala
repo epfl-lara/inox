@@ -35,34 +35,52 @@ trait DependencyGraph extends CallGraph { self =>
 
   protected def getSortCollector: Collector = new ConcreteSortCollector
 
-  private def collectSorts(fd: FunDef): Set[Identifier] = {
-    val collector = getSortCollector
-    collector.traverse(fd)
-    collector.result
+  /** Collects every identifier a definition depends on in one walk: the functions it calls, as
+    * [[getFunctionCollector]] does, and the sorts it uses, as [[getSortCollector]] does.
+    */
+  protected trait DependencyCollector extends FunctionCollector with SortCollector
+  // Used as a default implementation for the trait DependencyCollector
+  protected class ConcreteDependencyCollector(override val trees: self.trees.type) extends DependencyCollector {
+    def this() = this(self.trees)
   }
 
-  private def collectSorts(sort: ADTSort): Set[Identifier] = {
-    val collector = getSortCollector
-    collector.traverse(sort)
-    collector.result
-  }
+  /** A collector that finds, in one walk, everything that [[getFunctionCollector]] and [[getSortCollector]]
+    * find, if there is one. The dependency graph then walks each definition once instead of twice, and no
+    * longer needs the call graph.
+    *
+    * None by default, as a subclass that extends the function or sort collector must extend this collector
+    * alike: otherwise, the dependency graph would miss the dependencies its collectors add.
+    */
+  protected def getDependencyCollector: Option[Collector] = None
 
-  private def collectCalls(sort: ADTSort): Set[Identifier] = {
-    val collector = getFunctionCollector
-    collector.traverse(sort)
-    collector.result
-  }
-
-  protected def computeDependencyGraph: DiGraph[Identifier, SimpleEdge[Identifier]] = {
-    var g = callGraph
-    for ((_, fd) <- symbols.functions; id <- collectSorts(fd)) {
-      g += SimpleEdge(fd.id, id)
+  private def collect(collector: Collector, d: Definition): Set[Identifier] = {
+    d match {
+      case fd: FunDef => collector.traverse(fd)
+      case sort: ADTSort => collector.traverse(sort)
+      case _ =>
     }
-    for ((_, sort) <- symbols.sorts) {
-      for (id <- collectSorts(sort)) g += SimpleEdge(sort.id, id)
-      for (id <- collectCalls(sort)) g += SimpleEdge(sort.id, id)
-    }
-    g
+    collector.result
+  }
+
+  protected def computeDependencyGraph: DiGraph[Identifier, SimpleEdge[Identifier]] = getDependencyCollector match {
+    case Some(_) =>
+      // Each definition is walked with a fresh collector.
+      var g = DiGraph[Identifier, SimpleEdge[Identifier]]()
+      for (d <- symbols.functions.values ++ symbols.sorts.values; collector <- getDependencyCollector; id <- collect(collector, d)) {
+        g += SimpleEdge(d.id, id)
+      }
+      g
+
+    case None =>
+      var g = callGraph
+      for (fd <- symbols.functions.values; id <- collect(getSortCollector, fd)) {
+        g += SimpleEdge(fd.id, id)
+      }
+      for (sort <- symbols.sorts.values) {
+        for (id <- collect(getSortCollector, sort)) g += SimpleEdge(sort.id, id)
+        for (id <- collect(getFunctionCollector, sort)) g += SimpleEdge(sort.id, id)
+      }
+      g
   }
 
   @inline def dependencyGraph: DiGraph[Identifier, SimpleEdge[Identifier]] = _dependencyGraph.get
