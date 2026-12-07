@@ -630,17 +630,21 @@ def check (certificate : Sexp) : Check Checked := do
           -- (`Inox/Unfold.lean`), without the conjuncts of the conditions of its assumptions that
           -- have markers, nor the assumptions that are then `true` (`strip`: the call equals the
           -- body without them where it has a value), unless it still has markers, which Logos
-          -- can't read; that of a defined function whose source names subterms of its body is
-          -- also kept with the body of its definition, when that lowers. So is an expression, which the instances of `expression`
+          -- can't read. A defined function whose source names subterms of its body is kept with
+          -- the body of its definition instead, when that lowers without markers: the program
+          -- has one body for each function, that of the input, where the names, such as the
+          -- literal of a quantifier, are symbols of the template that a function of no
+          -- parameters would not mean. So is an expression, which the instances of `expression`
           -- kind state of the query (`Inox/Terms.lean`), as `Lowering.Tables.statement` states it
           match source with
           | .function call body _ =>
-            for body in [body] ++ (definition.filter (· != body)).toList do
-              let body := tables.strip body
-              if !tables.hasMarker call && !tables.hasMarker body then
-                if applies then
-                  lambdaSources := lambdaSources.push (testers (.expr [.atom "=", call, body]))
-                else sources := sources.push (testers (.expr [.atom "=", call, body]))
+            let body := match definition.map tables.strip with
+              | some d => if tables.hasMarker d then tables.strip body else d
+              | none => tables.strip body
+            if !tables.hasMarker call && !tables.hasMarker body then
+              if applies then
+                lambdaSources := lambdaSources.push (testers (.expr [.atom "=", call, body]))
+              else sources := sources.push (testers (.expr [.atom "=", call, body]))
             expressions := expressions.push none
           | _ => expressions := expressions.push (tables.statement source)
         | .error why => fail s!"the source of template {i} can't be lowered: {why}"

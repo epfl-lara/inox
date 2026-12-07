@@ -124,8 +124,9 @@ The theorem without `Total` uses it (`no_solution_of_reached`, below).
 the unfoldings of functions without branches, with `Good` the models of the
 program's defining equations. The checker keeps the source of each template
 that is a function, `(function (f x1 … xn) body)` or the body of the function's
-definition that `(definition (f x1 … xn) ..)` instantiates (also without the
-names of its subterms, when it lowers without them), and `equations` reads each
+definition that `(definition (f x1 … xn) ..)` instantiates: without the names
+of its subterms when it lowers without them, so that each function has one
+equation, the body of the input, and with them otherwise. `equations` reads each
 `(= (f x1 … xn) body)` with Logos, after the clauses' declarations and those of
 the templates' script, without the assumptions of the body, which Logos
 doesn't read in a term: `(assume c b)` is `b`. The equation then holds on the

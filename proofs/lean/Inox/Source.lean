@@ -2006,14 +2006,30 @@ theorem sigsR_app {r : TermSteps} (hr : r.fns.apps = []) : NoApp (sigsR r) := by
     exact sigOf_app e
   · exact freeSigs_app hr s hs
 
+/-- The sorts of the functions that no equation defines (`freeSigs`): those that the query and
+the equations apply, the functions of no parameters that the bodies mention, those of the
+failures of applications, and those that the hints name (`failHints`, `appHints`, `ordHints`),
+as the facts apply them. Their signatures may mention datatypes that no term of the equations,
+the base clauses or the query has. -/
+def freeSorts (r : TermSteps) : List SmtType :=
+  let hs := ((r.query.map __eo_to_smt ++ r.equations.flatMap fun e =>
+        __eo_to_smt e.term :: (e.source.map __eo_to_smt).toList).flatMap heads ++
+      r.equations.flatMap globalsOf ++ failHeads r)
+  let names := (failHints r ++ appHints r ++ ordHints r).map (·.1)
+  let hinted := if names.isEmpty then [] else
+    ((r.facts.map __eo_to_smt).flatMap fun t => heads t ++ consts t).filter fun p =>
+      names.contains p.1
+  ((hs ++ hinted).map (·.2)).eraseDups
+
 /-- The datatypes of the certificate: those that its equations, with the sorts of their
-parameters, its base clauses and its query mention. -/
+parameters, its base clauses and its query mention, and those of the sorts of the functions that
+no equation defines (`freeSorts`). -/
 def dataOf (r : TermSteps) : List Data :=
   datasOf r.tuples
     ((r.equations.flatMap fun e =>
         __eo_to_smt e.term :: (e.source.map __eo_to_smt).toList) ++
       (r.base ++ r.query).map __eo_to_smt)
-    (r.equations.flatMap fun e => e.params.map (·.2))
+    (r.equations.flatMap (fun e => e.params.map (·.2)) ++ freeSorts r)
 
 /-- The program of the functions that the equations define, with the datatypes `D`, which have no
 type parameters and no invariants. -/
