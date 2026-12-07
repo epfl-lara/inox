@@ -135,7 +135,10 @@ theorem instFields_eq (L : Link) (R : InputRead) (s : Id) (fs : List Param) :
   · next tps _ _ h =>
     simp only [h]
     cases tps <;> simp
-  · rfl
+  · next hne =>
+    split
+    · next heq => exact (hne _ _ _ _ heq).elim
+    · rfl
 
 /-- The kinds of a constructor that `κ` matches are those of its fields at the type arguments
 of the instance of its sort that is matched. -/
