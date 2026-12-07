@@ -152,6 +152,68 @@ theorem reaches_spine {w : SmtTerm → SmtTerm} {K : List (SmtTerm × Bool)} {c 
 /-- `w` keeps the terms without binders without binders. -/
 def BinderFree (w : SmtTerm → SmtTerm) : Prop := ∀ t, noBinder t = true → noBinder (w t) = true
 
+mutual
+/-- Evaluating `e` goes through an operation that is only defined where `φ` holds, in the models
+where the literals `K` have their values: an `Assume` whose term, through `w`, is `φ`, or a
+division whose divisor `d`, through `w`, makes `φ` be `(not (= d 0))`, in an operand that is
+evaluated, as for `reachesW`. -/
+def assumesW (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm → SmtTerm)
+    (K : List (SmtTerm × Bool)) (φ : SmtTerm) : Expr → Bool
+  | .Assume p b =>
+    decide (w (tr D S Γ p) = φ) || assumesW D S Γ w K φ p || assumesW D S Γ w K φ b
+  | .IfExpr c a b =>
+    assumesW D S Γ w K φ c ||
+      (decide (red K (w (tr D S Γ c)) = .Boolean true) && assumesW D S Γ w K φ a) ||
+      (decide (red K (w (tr D S Γ c)) = .Boolean false) && assumesW D S Γ w K φ b) ||
+      (assumesW D S Γ w K φ a && assumesW D S Γ w K φ b)
+  | .And es => assumesAnd D S Γ w K φ es
+  | .Or es => assumesOr D S Γ w K φ es
+  | .Not a | .UMinus a | .BVNot a | .BVUnsignedToSigned a | .BVSignedToUnsigned a
+  | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVToInt a | .IntToBV _ _ a =>
+    assumesW D S Γ w K φ a
+  | .Implies a b =>
+    assumesW D S Γ w K φ a ||
+      (decide (red K (w (tr D S Γ a)) = .Boolean true) && assumesW D S Γ w K φ b)
+  | .Equals a b | .Plus a b | .Minus a b | .Times a b | .LessThan a b | .GreaterThan a b
+  | .LessEquals a b | .GreaterEquals a b | .BVAnd a b | .BVOr a b | .BVXor a b
+  | .BVShiftLeft a b | .BVAShiftRight a b | .BVLShiftRight a b | .SetAdd a b
+  | .ElementOfSet a b | .SubsetOf a b | .SetUnion a b | .SetIntersection a b
+  | .SetDifference a b | .MapApply a b =>
+    assumesW D S Γ w K φ a || assumesW D S Γ w K φ b
+  | .MapUpdated a b c =>
+    assumesW D S Γ w K φ a || assumesW D S Γ w K φ b || assumesW D S Γ w K φ c
+  | .FiniteSet es _ => assumesAny D S Γ w K φ es
+  | .Division a b | .Remainder a b | .Modulo a b =>
+    (!isBv D S Γ a && !isReal D S Γ a &&
+        decide (SmtTerm.not (.eq (w (tr D S Γ b)) (.Numeral 0)) = φ)) ||
+      (isReal D S Γ a &&
+        decide (SmtTerm.not (.eq (w (tr D S Γ b)) (.qdiv (.Numeral 0) (.Numeral 1))) = φ)) ||
+      assumesW D S Γ w K φ a || assumesW D S Γ w K φ b
+  | .FunctionInvocation _ _ args | .ADT _ _ args | .Tuple args => assumesAny D S Γ w K φ args
+  | .Application f args => assumesW D S Γ w K φ f || assumesAny D S Γ w K φ args
+  | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => assumesW D S Γ w K φ a
+  | _ => false
+
+def assumesAnd (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm → SmtTerm)
+    (K : List (SmtTerm × Bool)) (φ : SmtTerm) : List Expr → Bool
+  | [] => false
+  | e :: es =>
+    assumesW D S Γ w K φ e ||
+      (decide (red K (w (tr D S Γ e)) = .Boolean true) && assumesAnd D S Γ w K φ es)
+
+def assumesOr (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm → SmtTerm)
+    (K : List (SmtTerm × Bool)) (φ : SmtTerm) : List Expr → Bool
+  | [] => false
+  | e :: es =>
+    assumesW D S Γ w K φ e ||
+      (decide (red K (w (tr D S Γ e)) = .Boolean false) && assumesOr D S Γ w K φ es)
+
+def assumesAny (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm → SmtTerm)
+    (K : List (SmtTerm × Bool)) (φ : SmtTerm) : List Expr → Bool
+  | [] => false
+  | e :: es => assumesW D S Γ w K φ e || assumesAny D S Γ w K φ es
+end
+
 section Reach
 variable (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
 
@@ -657,68 +719,6 @@ theorem called_of_call (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP :
 end Reach
 
 /-! ## The assumptions that evaluation goes through hold -/
-
-mutual
-/-- Evaluating `e` goes through an operation that is only defined where `φ` holds, in the models
-where the literals `K` have their values: an `Assume` whose term, through `w`, is `φ`, or a
-division whose divisor `d`, through `w`, makes `φ` be `(not (= d 0))`, in an operand that is
-evaluated, as for `reachesW`. -/
-def assumesW (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm → SmtTerm)
-    (K : List (SmtTerm × Bool)) (φ : SmtTerm) : Expr → Bool
-  | .Assume p b =>
-    decide (w (tr D S Γ p) = φ) || assumesW D S Γ w K φ p || assumesW D S Γ w K φ b
-  | .IfExpr c a b =>
-    assumesW D S Γ w K φ c ||
-      (decide (red K (w (tr D S Γ c)) = .Boolean true) && assumesW D S Γ w K φ a) ||
-      (decide (red K (w (tr D S Γ c)) = .Boolean false) && assumesW D S Γ w K φ b) ||
-      (assumesW D S Γ w K φ a && assumesW D S Γ w K φ b)
-  | .And es => assumesAnd D S Γ w K φ es
-  | .Or es => assumesOr D S Γ w K φ es
-  | .Not a | .UMinus a | .BVNot a | .BVUnsignedToSigned a | .BVSignedToUnsigned a
-  | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVToInt a | .IntToBV _ _ a =>
-    assumesW D S Γ w K φ a
-  | .Implies a b =>
-    assumesW D S Γ w K φ a ||
-      (decide (red K (w (tr D S Γ a)) = .Boolean true) && assumesW D S Γ w K φ b)
-  | .Equals a b | .Plus a b | .Minus a b | .Times a b | .LessThan a b | .GreaterThan a b
-  | .LessEquals a b | .GreaterEquals a b | .BVAnd a b | .BVOr a b | .BVXor a b
-  | .BVShiftLeft a b | .BVAShiftRight a b | .BVLShiftRight a b | .SetAdd a b
-  | .ElementOfSet a b | .SubsetOf a b | .SetUnion a b | .SetIntersection a b
-  | .SetDifference a b | .MapApply a b =>
-    assumesW D S Γ w K φ a || assumesW D S Γ w K φ b
-  | .MapUpdated a b c =>
-    assumesW D S Γ w K φ a || assumesW D S Γ w K φ b || assumesW D S Γ w K φ c
-  | .FiniteSet es _ => assumesAny D S Γ w K φ es
-  | .Division a b | .Remainder a b | .Modulo a b =>
-    (!isBv D S Γ a && !isReal D S Γ a &&
-        decide (SmtTerm.not (.eq (w (tr D S Γ b)) (.Numeral 0)) = φ)) ||
-      (isReal D S Γ a &&
-        decide (SmtTerm.not (.eq (w (tr D S Γ b)) (.qdiv (.Numeral 0) (.Numeral 1))) = φ)) ||
-      assumesW D S Γ w K φ a || assumesW D S Γ w K φ b
-  | .FunctionInvocation _ _ args | .ADT _ _ args | .Tuple args => assumesAny D S Γ w K φ args
-  | .Application f args => assumesW D S Γ w K φ f || assumesAny D S Γ w K φ args
-  | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => assumesW D S Γ w K φ a
-  | _ => false
-
-def assumesAnd (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm → SmtTerm)
-    (K : List (SmtTerm × Bool)) (φ : SmtTerm) : List Expr → Bool
-  | [] => false
-  | e :: es =>
-    assumesW D S Γ w K φ e ||
-      (decide (red K (w (tr D S Γ e)) = .Boolean true) && assumesAnd D S Γ w K φ es)
-
-def assumesOr (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm → SmtTerm)
-    (K : List (SmtTerm × Bool)) (φ : SmtTerm) : List Expr → Bool
-  | [] => false
-  | e :: es =>
-    assumesW D S Γ w K φ e ||
-      (decide (red K (w (tr D S Γ e)) = .Boolean false) && assumesOr D S Γ w K φ es)
-
-def assumesAny (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm → SmtTerm)
-    (K : List (SmtTerm × Bool)) (φ : SmtTerm) : List Expr → Bool
-  | [] => false
-  | e :: es => assumesW D S Γ w K φ e || assumesAny D S Γ w K φ es
-end
 
 section Assumed
 variable (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
