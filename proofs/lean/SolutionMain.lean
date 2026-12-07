@@ -755,7 +755,7 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
           | some (e, _) => ctxVar e == some y
           | _ => false)
       | none => match W.lookup y with
-        | some T' => witTyEq T' T || (fieldTyOk L.μ T' T && adtWitOk R L y)
+        | some T' => witTyEq T' T || (fieldTyOk L.μ T' T && adtWitOk R L y) || witTupOk D T' T
         | none => T matches .BooleanType)),
    ("the variables of the input are those of the query", L.ρ.all (fun (x, _) => match Γ x with
       | some (e, _) => match ctxVar e with
