@@ -108,4 +108,16 @@ class CallGraphSuite extends AnyFunSuite {
     assert(symbols.dependencies(mainID) == Set(fID, gID, hID, wrapID, boxID))
     assert(!symbols.dependsOn(kID, boxID))
   }
+
+  test("Dependencies through cycles") {
+    // the members of a cycle depend on each other and on themselves, and share what the cycle reaches
+    assert(symbols.dependencies(fID) == Set(fID, gID) && symbols.dependencies(gID) == Set(fID, gID))
+    assert(symbols.dependencies(hID) == Set(hID))
+    // a definition outside any cycle does not depend on itself
+    assert(symbols.dependencies(kID).isEmpty && symbols.dependencies(loneID).isEmpty)
+    assert(symbols.dependencies(invID) == Set(kID, boxID))
+    assert(symbols.dependencies(wrapID) == Set(boxID))
+    // a definition that is not in the program has no dependencies
+    assert(symbols.dependencies(FreshIdentifier("unknown")).isEmpty)
+  }
 }
