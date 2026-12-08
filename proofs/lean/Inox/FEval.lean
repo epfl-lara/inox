@@ -75,20 +75,6 @@ def feval (G : Id → Option (List Value → Result Value)) (O : Oracle) (P : Pr
     (Result.Ok (Value.ClosureV params body env))
   | (Expr.Forall params body) =>
     (Result.Ok (Value.PropV e env))
-  | (Expr.BoolForall params body) =>
-    (if _h : fuel ≤ (0 : Int) then
-      Result.OutOfFuel
-    else
-      (if _h : (decide (∃ (vs : List Value), (decide ((ftyped G O P fuel env params vs body) = (Result.Ok (Value.BoolV false)))) = true)) = true then
-        (Result.Ok (Value.BoolV false))
-      else
-        (if _h : (decide (∃ (vs : List Value), (decide ((ftyped G O P fuel env params vs body) = Result.OutOfFuel)) = true)) = true then
-          Result.OutOfFuel
-        else
-          (if _h : (decide (∀ (vs : List Value), (decide ((ftyped G O P fuel env params vs body) = (Result.Ok (Value.BoolV true)))) = true)) = true then
-            (Result.Ok (Value.BoolV true))
-          else
-            Result.Stuck))))
   | (Expr.PropAnd _) => (Result.Ok (Value.PropV e env))
   | (Expr.PropOr _) => (Result.Ok (Value.PropV e env))
   | (Expr.PropImplies _ _) => (Result.Ok (Value.PropV e env))
@@ -1087,28 +1073,6 @@ def feval (G : Id → Option (List Value → Result Value)) (O : Oracle) (P : Pr
     | Result.OutOfFuel => Result.OutOfFuel)
 termination_by (fuel.toNat, sizeOf e, 0)
 
-def ftyped (G : Id → Option (List Value → Result Value)) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (params : List Param) (vs : List Value) (body : Expr) : Result Value :=
-  (match (O.params_typed_at P (fuel - 1) env vs params) with
-  | (Result.Ok true) =>
-    (finstance G O P fuel env params vs body)
-  | (Result.Ok false) =>
-    (Result.Ok (Value.BoolV true))
-  | Result.Stuck =>
-    Result.Stuck
-  | Result.OutOfFuel =>
-    Result.OutOfFuel)
-termination_by (fuel.toNat, sizeOf body, 2)
-
-def finstance (G : Id → Option (List Value → Result Value)) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (params : List Param) (vs : List Value) (body : Expr) : Result Value :=
-  (match env with
-  | (Env.Env tys vars) =>
-    (match (bind_all (param_ids params) vs) with
-    | Result.Ok bs =>
-      (feval G O P fuel (Env.Env tys (append_env bs vars)) body)
-    | Result.Stuck => Result.Stuck
-    | Result.OutOfFuel => Result.OutOfFuel))
-termination_by (fuel.toNat, sizeOf body, 1)
-
 def feval_list (G : Id → Option (List Value → Result Value)) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (es : List Expr) : Result (List Value) :=
   (match es with
   | List.nil =>
@@ -1314,80 +1278,5 @@ termination_by (fuel.toNat, sizeOf es, 0)
 end
 
 end
-
-/-! The value of a Boolean quantifier in the evaluator with a graph. -/
-
-section BoolForall
-variable {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program} {fuel : Int}
-  {env : Env} {ps : List Param} {body : Expr}
-
-theorem ftyped_of {vs : List Value} {b : Bool}
-    (h : O.params_typed_at P (fuel - 1) env vs ps = .Ok b) :
-    ftyped G O P fuel env ps vs body =
-      if b then finstance G O P fuel env ps vs body else .Ok (.BoolV true) := by
-  rw [ftyped, h]
-  cases b <;> rfl
-
-open Classical in
-theorem feval_bool_forall_false (hf : 0 < fuel)
-    (h : ∃ vs, ftyped G O P fuel env ps vs body = .Ok (.BoolV false)) :
-    feval G O P fuel env (.BoolForall ps body) = .Ok (.BoolV false) := by
-  rw [feval, dif_neg (show ¬ fuel ≤ 0 by omega),
-    dif_pos (show decide (∃ vs, decide (ftyped G O P fuel env ps vs body =
-      .Ok (.BoolV false)) = true) = true by simpa using h)]
-
-open Classical in
-theorem feval_bool_forall_true (hf : 0 < fuel)
-    (h : ∀ vs, ftyped G O P fuel env ps vs body = .Ok (.BoolV true)) :
-    feval G O P fuel env (.BoolForall ps body) = .Ok (.BoolV true) := by
-  rw [feval, dif_neg (show ¬ fuel ≤ 0 by omega),
-    dif_neg (show ¬ decide (∃ vs, decide (ftyped G O P fuel env ps vs body =
-      .Ok (.BoolV false)) = true) = true by simp [h]),
-    dif_neg (show ¬ decide (∃ vs, decide (ftyped G O P fuel env ps vs body =
-      .OutOfFuel) = true) = true by simp [h]),
-    dif_pos (show decide (∀ vs, decide (ftyped G O P fuel env ps vs body =
-      .Ok (.BoolV true)) = true) = true by simpa using h)]
-
-theorem feval_bool_forall_inv {v : Value}
-    (h : feval G O P fuel env (.BoolForall ps body) = .Ok v) :
-    0 < fuel ∧ ((v = .BoolV false ∧ ∃ vs, ftyped G O P fuel env ps vs body =
-      .Ok (.BoolV false)) ∨
-      (v = .BoolV true ∧ ∀ vs, ftyped G O P fuel env ps vs body = .Ok (.BoolV true))) := by
-  rw [feval] at h
-  split at h
-  · cases h
-  refine ⟨by omega, ?_⟩
-  split at h
-  · next hA => cases h; exact .inl ⟨rfl, by simpa using hA⟩
-  split at h
-  · cases h
-  split at h
-  · next hC => cases h; exact .inr ⟨rfl, by simpa using hC⟩
-  · cases h
-
-/-- An instance of a Boolean quantifier with a value is at values typed as by the oracle. -/
-theorem ftyped_ok (hO : O.Sound) {vs : List Value} {w : Value}
-    (h : ftyped G O P fuel env ps vs body = .Ok w) :
-    (O.params_have_types P env vs ps = true ∧ finstance G O P fuel env ps vs body = .Ok w) ∨
-      (O.params_have_types P env vs ps = false ∧ w = .BoolV true) := by
-  cases hq : O.params_typed_at P (fuel - 1) env vs ps with
-  | Ok x =>
-    rw [ftyped_of hq] at h
-    have hs := Inox.Bridge.params_typed_at_sound hO hq
-    cases x with
-    | true => exact .inl ⟨hs, h⟩
-    | false => cases h; exact .inr ⟨hs, rfl⟩
-  | Stuck => rw [ftyped] at h; simp [hq] at h
-  | OutOfFuel => rw [ftyped] at h; simp [hq] at h
-
-/-- An instance of a Boolean quantifier with a value is at values whose typing is well-founded. -/
-theorem ftyped_wf (hO : O.Sound) {vs : List Value} {w : Value}
-    (h : ftyped G O P fuel env ps vs body = .Ok w) : O.WF (.params_have_types P env vs ps) := by
-  cases hq : O.params_typed_at P (fuel - 1) env vs ps with
-  | Ok x => exact (Inox.Bridge.params_typed_at_det hO hq).wf
-  | Stuck => rw [ftyped] at h; simp [hq] at h
-  | OutOfFuel => rw [ftyped] at h; simp [hq] at h
-
-end BoolForall
 
 end Inox.Semantics

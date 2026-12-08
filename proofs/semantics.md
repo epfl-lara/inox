@@ -125,8 +125,8 @@ The expressions, with the fields of Inox's trees that evaluation uses, in the
 same order (`inox.ast.Expressions`), and the types (`inox.ast.Types`). The
 connectives, conditions, equalities and assumptions on propositions (Inox's
 expressions of type `PropType`) are expressions of their own, the `Prop`
-ones, and a quantifier is always one, except for the Boolean quantifiers
-(`BoolForall`) of Inox's Boolean quantifier mode, which evaluate to Booleans. A
+ones, and a quantifier is always one: evaluation never decides a quantifier.
+The quantifiers of Inox's Boolean quantifier mode are these propositions too. A
 refinement type `{x: base | prop}` holds the values of `base` for which
 `prop` evaluates to `true`.
 
@@ -270,7 +270,6 @@ refinement type `{x: base | prop}` holds the values of `base` for which
   (PropEquals (lhs Expr) (rhs Expr))
   (PropIf (cond Expr) (thenn Expr) (elze Expr))
   (PropAssume (pred Expr) (body Expr))
-  (BoolForall (params (List Param)) (body Expr))
   (ExtEquals (lhs Expr) (rhs Expr)))
 
 (datatype ExprPair
@@ -2568,194 +2567,6 @@ are, and other values when `value-eq` says so.
         ((Cons y more) (and (ext-equal P x y) (all-ext-equal P rest more)))))))
 ```
 
-### Boolean quantifiers
-
-A Boolean quantifier `(BoolForall params body)` is Inox's quantifier in its
-Boolean mode, as SMT-LIB's: it evaluates to `true` when `body` evaluates to
-`true` for all the values of the parameters' types, and to `false` as soon as it
-evaluates to `false` for some. Otherwise, it runs out of fuel when the body or a
-type does for some values, and gets stuck when either gets stuck for some, or
-the body evaluates to something else than a Boolean. More fuel never turns
-`false` or `Stuck` into anything else, since `false` takes precedence.
-
-Unlike a proposition's, its parameters' types are checked with the fuel of the
-quantifier, less one (`typed-at`), as the predicates of the types are not parts
-of the quantifier, and a quantifier runs out of fuel without any: a refinement or an invariant holds when it evaluates to
-`true` with that fuel, and runs out of fuel or gets stuck when it does. The
-evaluation of a Boolean quantifier therefore never asks the oracle whether
-something holds, and is a recursion on the fuel. A Boolean quantifier doesn't
-range over functions nor over propositions: it gets stuck on the types of these,
-whose values can't be checked with some fuel.
-
-```inox-sem
-(case eval (BoolForall params body)
-  (bool-forall-result P fuel env params body))
-
-(define (instance (P Program) (fuel Int) (env Env) (params (List Param)) (vs (List Value)) (body Expr)) (Result Value)
-  (match env
-    ((Env tys vars)
-      (let! ((bs (bind-all (param-ids params) vs)))
-        (eval P fuel (Env tys (append-env bs vars)) body)))))
-
-;; the instance at `vs`, where `vs` have the types of `params` with one unit of fuel less
-(define (typed-instance (P Program) (fuel Int) (env Env) (params (List Param)) (vs (List Value)) (body Expr)) (Result Value)
-  (match (params-typed-at P (- fuel 1) env vs params)
-    ((Ok true) (instance P fuel env params vs body))
-    ((Ok false) (Ok (BoolV true)))
-    ((Stuck) (Stuck))
-    ((OutOfFuel) (OutOfFuel))))
-
-(define (bool-forall-result (P Program) (fuel Int) (env Env) (params (List Param)) (body Expr)) (Result Value)
-  (if (<= fuel 0)
-    (OutOfFuel)
-    (if (exists ((vs (List Value)))
-          (= (typed-instance P fuel env params vs body) (Ok (BoolV false))))
-      (Ok (BoolV false))
-      (if (exists ((vs (List Value)))
-            (= (typed-instance P fuel env params vs body) (OutOfFuel)))
-        (OutOfFuel)
-        (if (forall ((vs (List Value)))
-              (= (typed-instance P fuel env params vs body) (Ok (BoolV true))))
-          (Ok (BoolV true))
-          (Stuck))))))
-
-;; `a` and then `b`, where `a` is `true`
-(define (and-then (a (Result Bool)) (b (Result Bool))) (Result Bool)
-  (match a
-    ((Ok true) b)
-    ((Ok false) (Ok false))
-    ((Stuck) (Stuck))
-    ((OutOfFuel) (OutOfFuel))))
-
-;; whether `prop` evaluates to `true` with this fuel: as for `holds`, a predicate that is
-;; stuck or that evaluates to another value does not hold; a proposition has no truth value
-;; to compute
-(define (holds-at (P Program) (fuel Int) (env Env) (prop Expr)) (Result Bool)
-  (match (eval P fuel env prop)
-    ((Ok (BoolV b)) (Ok b))
-    ((Ok (PropV _ _)) (Stuck))
-    ((Ok _) (Ok false))
-    ((Stuck) (Ok false))
-    ((OutOfFuel) (OutOfFuel))))
-
-(define (typed-at (P Program) (fuel Int) (env Env) (v Value) (t Type)) (Result Bool)
-  :cases t)
-
-(case typed-at (IntegerType) (Ok (prim-has-type v t)))
-(case typed-at (BooleanType) (Ok (prim-has-type v t)))
-(case typed-at (UnitType) (Ok (prim-has-type v t)))
-(case typed-at (CharType) (Ok (prim-has-type v t)))
-(case typed-at (RealType) (Ok (prim-has-type v t)))
-(case typed-at (StringType) (Ok (prim-has-type v t)))
-(case typed-at (BVType s w) (Ok (prim-has-type v t)))
-(case typed-at (FPType e s) (Ok (prim-has-type v t)))
-(case typed-at (RoundingModeType) (Ok (prim-has-type v t)))
-(case typed-at (PropType) (Stuck))
-(case typed-at (FunctionType from to) (Stuck))
-(case typed-at (PiType ps to) (Stuck))
-
-(case typed-at (TypeParameter x)
-  (match (lookup-type (env-types env) x)
-    ((Some (TypeBinding _ u uenv)) (typed-at P fuel (Env uenv (Nil)) v u))
-    ((None) (Ok (match v ((IntV _) true) (_ false))))))
-
-(case typed-at (TupleType ts)
-  (match v ((TupleV vs) (have-types-at P fuel env vs ts)) (_ (Ok false))))
-
-(case typed-at (SetType u)
-  (match v
-    ((SetV _ xs) (and-then (all-typed-at P fuel env xs u) (distinct-values P fuel xs)))
-    (_ (Ok false))))
-
-(case typed-at (BagType u)
-  (match v
-    ((BagV _ xs) (and-then (bag-typed-at P fuel env xs u) (distinct-values P fuel (bag-elems xs))))
-    (_ (Ok false))))
-
-(case typed-at (MapType u w)
-  (match v
-    ((MapV _ _ xs d)
-      (and-then (typed-at P fuel env d w)
-        (and-then (map-typed-at P fuel env xs u w) (distinct-values P fuel (map-keys xs)))))
-    (_ (Ok false))))
-
-(case typed-at (SigmaType ps to)
-  (match v
-    ((TupleV vs) (sigma-typed-at P fuel env vs ps to))
-    (_ (Ok false))))
-
-(case typed-at (ADTType s args)
-  (match v
-    ((ADTV c tps vs)
-      (match P
-        ((Program _ cs ss _ _ _)
-          (match (lookup-ctor cs c)
-            ((Ok (Constructor _ s2 fields))
-              (match (lookup-sort ss s)
-                ((Ok (Sort _ tparams inv _))
-                  (and-then (Ok (and (= s s2) (= tps (erase-all (resolve-all (env-types env) args)))))
-                    (and-then (params-typed-at P fuel (Env (bind-types tparams args (env-types env)) (Nil)) vs fields)
-                      (match inv
-                        ((None) (Ok true))
-                        ((Some f) (invariant-at P fuel f args (env-types env) v))))))
-                (_ (Ok false))))
-            (_ (Ok false))))))
-    (_ (Ok false))))
-
-(case typed-at (RefinementType x u prop)
-  (and-then (typed-at P fuel env v u) (holds-at P fuel (env-bind env x v) prop)))
-
-(define (invariant-at (P Program) (fuel Int) (f Id) (args (List Type)) (tenv (List TypeBinding)) (v Value)) (Result Bool)
-  (match (call P fuel f args tenv (Cons v (Nil)))
-    ((Ok (BoolV b)) (Ok b))
-    ((Ok _) (Stuck))
-    ((Stuck) (Stuck))
-    ((OutOfFuel) (OutOfFuel))))
-
-(define (have-types-at (P Program) (fuel Int) (env Env) (vs (List Value)) (ts (List Type))) (Result Bool)
-  (match vs
-    ((Nil) (match ts ((Nil) (Ok true)) (_ (Ok false))))
-    ((Cons v rest)
-      (match ts
-        ((Nil) (Ok false))
-        ((Cons t more) (and-then (typed-at P fuel env v t) (have-types-at P fuel env rest more)))))))
-
-(define (params-typed-at (P Program) (fuel Int) (env Env) (vs (List Value)) (ps (List Param))) (Result Bool)
-  (match vs
-    ((Nil) (match ps ((Nil) (Ok true)) (_ (Ok false))))
-    ((Cons v rest)
-      (match ps
-        ((Nil) (Ok false))
-        ((Cons (Param x t) more)
-          (and-then (typed-at P fuel env v t) (params-typed-at P fuel (env-bind env x v) rest more)))))))
-
-(define (sigma-typed-at (P Program) (fuel Int) (env Env) (vs (List Value)) (ps (List Param)) (to Type)) (Result Bool)
-  (match ps
-    ((Nil) (match vs ((Cons v (Nil)) (typed-at P fuel env v to)) (_ (Ok false))))
-    ((Cons (Param x t) more)
-      (match vs
-        ((Cons v rest) (and-then (typed-at P fuel env v t) (sigma-typed-at P fuel (env-bind env x v) rest more to)))
-        (_ (Ok false))))))
-
-(define (all-typed-at (P Program) (fuel Int) (env Env) (vs (List Value)) (t Type)) (Result Bool)
-  (match vs
-    ((Nil) (Ok true))
-    ((Cons v rest) (and-then (typed-at P fuel env v t) (all-typed-at P fuel env rest t)))))
-
-(define (bag-typed-at (P Program) (fuel Int) (env Env) (xs (List BagEntry)) (t Type)) (Result Bool)
-  (match xs
-    ((Nil) (Ok true))
-    ((Cons (BagEntry x n) rest)
-      (and-then (Ok (< 0 n)) (and-then (typed-at P fuel env x t) (bag-typed-at P fuel env rest t))))))
-
-(define (map-typed-at (P Program) (fuel Int) (env Env) (xs (List MapEntry)) (t Type) (u Type)) (Result Bool)
-  (match xs
-    ((Nil) (Ok true))
-    ((Cons (MapEntry k v) rest)
-      (and-then (typed-at P fuel env k t)
-        (and-then (typed-at P fuel env v u) (map-typed-at P fuel env rest t u))))))
-```
-
 ## Equivalent values
 
 Evaluation gives a lambda the closure of its parameters, its body and the
@@ -2868,8 +2679,6 @@ of parameters, in lambdas, quantifiers and types, are matched up to names.
 (case pair-expr (ExtEquals lhs1 rhs1)
   (match f ((ExtEquals lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
 
-(case pair-expr (BoolForall params1 body1)
-  (match f ((BoolForall params2 body2) (join-pairs (pair-params rho params1 params2) (pair-expr (bind-pairs params1 params2 rho) body1 body2))) (_ (None))))
 
 (case pair-expr (UninterpretedCall id1 tps1 args1)
   (match f ((UninterpretedCall id2 tps2 args2) (join-pairs (pairs-if (= id1 id2)) (join-pairs (join-pairs (pairs-if (= tps1 tps2)) (pair-types rho tps1 tps2)) (pair-exprs rho args1 args2)))) (_ (None))))
@@ -3384,12 +3193,6 @@ nothing of the types, so none of them is about types.
     (ys (List MapEntry)) (l Value) (e Value)) Bool
   (or (not (and (equiv-map xs ys) (and (equiv-value k l) (equiv-value d e))))
     (equiv-result (map-get P fuel xs k d) (map-get P fuel ys l e))))
-
-;; a Boolean quantifier is to its environment what a lambda is
-(define (respects-quantifier (P Program) (fuel Int) (env Env) (params (List Param)) (body Expr)
-    (env2 Env) (params2 (List Param)) (body2 Expr)) Bool
-  (or (not (equiv-value (ClosureV params body env) (ClosureV params2 body2 env2)))
-    (= (bool-forall-result P fuel env params body) (bool-forall-result P fuel env2 params2 body2))))
 ```
 
 ## The language of the blocks

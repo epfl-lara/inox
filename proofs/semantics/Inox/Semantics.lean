@@ -161,7 +161,6 @@ inductive Expr : Type where
   | PropEquals (lhs : Expr) (rhs : Expr) : Expr
   | PropIf (cond : Expr) (thenn : Expr) (elze : Expr) : Expr
   | PropAssume (pred : Expr) (body : Expr) : Expr
-  | BoolForall (params : List Param) (body : Expr) : Expr
   | ExtEquals (lhs : Expr) (rhs : Expr) : Expr
 
 inductive ExprPair : Type where
@@ -320,14 +319,6 @@ structure Oracle : Type where
   map_has_type : Program → Env → (List MapEntry) → Ty → Ty → Bool
   prop_holds : Program → Env → Expr → Bool
   ext_equal : Program → Value → Value → Bool
-  bool_forall_result : Program → Int → Env → (List Param) → Expr → (Result Value)
-  typed_at : Program → Int → Env → Value → Ty → (Result Bool)
-  have_types_at : Program → Int → Env → (List Value) → (List Ty) → (Result Bool)
-  params_typed_at : Program → Int → Env → (List Value) → (List Param) → (Result Bool)
-  sigma_typed_at : Program → Int → Env → (List Value) → (List Param) → Ty → (Result Bool)
-  all_typed_at : Program → Int → Env → (List Value) → Ty → (Result Bool)
-  bag_typed_at : Program → Int → Env → (List BagEntry) → Ty → (Result Bool)
-  map_typed_at : Program → Int → Env → (List MapEntry) → Ty → Ty → (Result Bool)
 
 def lookup_var (vars : List Binding) (x : Id) : Result Value :=
   (match vars with
@@ -2743,8 +2734,6 @@ def eval (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result
     (Result.Ok (Value.PropV e env))
   | (Expr.PropAssume pred body) =>
     (eval O P fuel env body)
-  | (Expr.BoolForall params body) =>
-    (O.bool_forall_result P fuel env params body)
   | (Expr.ExtEquals lhs rhs) =>
     (Result.Ok (Value.PropV e env))
 termination_by (fuel.toNat, sizeOf e, 0)
@@ -3104,61 +3093,6 @@ def all_ext_equal (O : Oracle) (P : Program) (xs : List Value) (ys : List Value)
       false
     | (List.cons y more) =>
       ((O.ext_equal P x y) && (all_ext_equal O P rest more))))
-
-def instance_ (O : Oracle) (P : Program) (fuel : Int) (env : Env) (params : List Param) (vs : List Value) (body : Expr) : Result Value :=
-  (match env with
-  | (Env.Env tys vars) =>
-    (match (bind_all (param_ids params) vs) with
-    | Result.Ok bs =>
-      (eval O P fuel (Env.Env tys (append_env bs vars)) body)
-    | Result.Stuck => Result.Stuck
-    | Result.OutOfFuel => Result.OutOfFuel))
-
-def typed_instance (O : Oracle) (P : Program) (fuel : Int) (env : Env) (params : List Param) (vs : List Value) (body : Expr) : Result Value :=
-  (match (O.params_typed_at P (fuel - (1 : Int)) env vs params) with
-  | (Result.Ok true) =>
-    (instance_ O P fuel env params vs body)
-  | (Result.Ok false) =>
-    (Result.Ok (Value.BoolV true))
-  | Result.Stuck =>
-    Result.Stuck
-  | Result.OutOfFuel =>
-    Result.OutOfFuel)
-
-def and_then (a : Result Bool) (b : Result Bool) : Result Bool :=
-  (match a with
-  | (Result.Ok true) =>
-    b
-  | (Result.Ok false) =>
-    (Result.Ok false)
-  | Result.Stuck =>
-    Result.Stuck
-  | Result.OutOfFuel =>
-    Result.OutOfFuel)
-
-def holds_at (O : Oracle) (P : Program) (fuel : Int) (env : Env) (prop : Expr) : Result Bool :=
-  (match (eval O P fuel env prop) with
-  | (Result.Ok (Value.BoolV b)) =>
-    (Result.Ok b)
-  | (Result.Ok (Value.PropV _ _)) =>
-    Result.Stuck
-  | (Result.Ok _) =>
-    (Result.Ok false)
-  | Result.Stuck =>
-    (Result.Ok false)
-  | Result.OutOfFuel =>
-    Result.OutOfFuel)
-
-def invariant_at (O : Oracle) (P : Program) (fuel : Int) (f : Id) (args : List Ty) (tenv : List TypeBinding) (v : Value) : Result Bool :=
-  (match (call O P fuel f args tenv (List.cons v List.nil)) with
-  | (Result.Ok (Value.BoolV b)) =>
-    (Result.Ok b)
-  | (Result.Ok _) =>
-    Result.Stuck
-  | Result.Stuck =>
-    Result.Stuck
-  | Result.OutOfFuel =>
-    Result.OutOfFuel)
 
 def append_pairs (xs : List IdPair) (ys : List IdPair) : List IdPair :=
   (match xs with
@@ -3877,12 +3811,6 @@ def pair_expr (rho : List IdPair) (e : Expr) (f : Expr) : Option (List IdPair) :
       (join_pairs (pair_expr rho pred1 pred2) (pair_expr rho body1 body2))
     | _ =>
       Option.none)
-  | (Expr.BoolForall params1 body1) =>
-    (match f with
-    | (Expr.BoolForall params2 body2) =>
-      (join_pairs (pair_params rho params1 params2) (pair_expr (bind_pairs params1 params2 rho) body1 body2))
-    | _ =>
-      Option.none)
   | (Expr.ExtEquals lhs1 rhs1) =>
     (match f with
     | (Expr.ExtEquals lhs2 rhs2) =>
@@ -4272,9 +4200,6 @@ def respects_bag_get (O : Oracle) (P : Program) (fuel : Int) (xs : List BagEntry
 
 def respects_map_get (O : Oracle) (P : Program) (fuel : Int) (xs : List MapEntry) (k : Value) (d : Value) (ys : List MapEntry) (l : Value) (e : Value) : Bool :=
   ((!((equiv_map xs ys) && ((equiv_value k l) && (equiv_value d e)))) || (equiv_result (O.map_get P fuel xs k d) (O.map_get P fuel ys l e)))
-
-def respects_quantifier (O : Oracle) (P : Program) (fuel : Int) (env : Env) (params : List Param) (body : Expr) (env2 : Env) (params2 : List Param) (body2 : Expr) : Bool :=
-  ((!(equiv_value (Value.ClosureV params body env) (Value.ClosureV params2 body2 env2))) || (decide ((O.bool_forall_result P fuel env params body) = (O.bool_forall_result P fuel env2 params2 body2))))
 
 def value_holds_with (O : Oracle) (qa : Question → Bool) (P : Program) (v : Value) : Bool :=
   (match v with
@@ -4873,176 +4798,6 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
     | (List.cons t rest) =>
       (List.cons (O.resolve tenv t) (O.resolve_all tenv rest)))
     )
-  bool_forall_result : ∀ (P : Program) (fuel : Int) (env : Env) (params : List Param) (body : Expr), O.bool_forall_result P fuel env params body = (
-    (if _h : fuel ≤ (0 : Int) then
-      Result.OutOfFuel
-    else
-      (if _h : (decide (∃ (vs : List Value), (decide ((typed_instance O P fuel env params vs body) = (Result.Ok (Value.BoolV false)))) = true)) = true then
-        (Result.Ok (Value.BoolV false))
-      else
-        (if _h : (decide (∃ (vs : List Value), (decide ((typed_instance O P fuel env params vs body) = Result.OutOfFuel)) = true)) = true then
-          Result.OutOfFuel
-        else
-          (if _h : (decide (∀ (vs : List Value), (decide ((typed_instance O P fuel env params vs body) = (Result.Ok (Value.BoolV true)))) = true)) = true then
-            (Result.Ok (Value.BoolV true))
-          else
-            Result.Stuck))))
-    )
-  typed_at : ∀ (P : Program) (fuel : Int) (env : Env) (v : Value) (t : Ty), O.typed_at P fuel env v t = (
-    match t with
-    | Ty.IntegerType =>
-      (Result.Ok (prim_has_type v t))
-    | Ty.BooleanType =>
-      (Result.Ok (prim_has_type v t))
-    | Ty.UnitType =>
-      (Result.Ok (prim_has_type v t))
-    | Ty.CharType =>
-      (Result.Ok (prim_has_type v t))
-    | Ty.RealType =>
-      (Result.Ok (prim_has_type v t))
-    | Ty.StringType =>
-      (Result.Ok (prim_has_type v t))
-    | (Ty.BVType s w) =>
-      (Result.Ok (prim_has_type v t))
-    | (Ty.FPType e s) =>
-      (Result.Ok (prim_has_type v t))
-    | Ty.RoundingModeType =>
-      (Result.Ok (prim_has_type v t))
-    | (Ty.TypeParameter x) =>
-      (match (lookup_type (env_types env) x) with
-      | (Option.some (TypeBinding.TypeBinding _ u uenv)) =>
-        (O.typed_at P fuel (Env.Env uenv List.nil) v u)
-      | Option.none =>
-        (Result.Ok (match v with
-        | (Value.IntV _) =>
-          true
-        | _ =>
-          false)))
-    | (Ty.TupleType ts) =>
-      (match v with
-      | (Value.TupleV vs) =>
-        (O.have_types_at P fuel env vs ts)
-      | _ =>
-        (Result.Ok false))
-    | (Ty.SetType u) =>
-      (match v with
-      | (Value.SetV _ xs) =>
-        (and_then (O.all_typed_at P fuel env xs u) (distinct_values O P fuel xs))
-      | _ =>
-        (Result.Ok false))
-    | (Ty.BagType u) =>
-      (match v with
-      | (Value.BagV _ xs) =>
-        (and_then (O.bag_typed_at P fuel env xs u) (distinct_values O P fuel (bag_elems xs)))
-      | _ =>
-        (Result.Ok false))
-    | (Ty.MapType u w) =>
-      (match v with
-      | (Value.MapV _ _ xs d) =>
-        (and_then (O.typed_at P fuel env d w) (and_then (O.map_typed_at P fuel env xs u w) (distinct_values O P fuel (map_keys xs))))
-      | _ =>
-        (Result.Ok false))
-    | (Ty.FunctionType from_ to) =>
-      Result.Stuck
-    | (Ty.ADTType s args) =>
-      (match v with
-      | (Value.ADTV c tps vs) =>
-        (match P with
-        | (Program.Program _ cs ss _ _ _) =>
-          (match (lookup_ctor cs c) with
-          | (Result.Ok (Constructor.Constructor _ s2 fields)) =>
-            (match (lookup_sort ss s) with
-            | (Result.Ok (ADTSort.Sort _ tparams inv _)) =>
-              (and_then (Result.Ok ((decide (s = s2)) && (decide (tps = (erase_all (O.resolve_all (env_types env) args)))))) (and_then (O.params_typed_at P fuel (Env.Env (bind_types tparams args (env_types env)) List.nil) vs fields) (match inv with
-              | Option.none =>
-                (Result.Ok true)
-              | (Option.some f) =>
-                (invariant_at O P fuel f args (env_types env) v))))
-            | _ =>
-              (Result.Ok false))
-          | _ =>
-            (Result.Ok false)))
-      | _ =>
-        (Result.Ok false))
-    | (Ty.RefinementType x u prop) =>
-      (and_then (O.typed_at P fuel env v u) (holds_at O P fuel (env_bind env x v) prop))
-    | Ty.PropType =>
-      Result.Stuck
-    | (Ty.PiType ps to) =>
-      Result.Stuck
-    | (Ty.SigmaType ps to) =>
-      (match v with
-      | (Value.TupleV vs) =>
-        (O.sigma_typed_at P fuel env vs ps to)
-      | _ =>
-        (Result.Ok false))
-    )
-  have_types_at : ∀ (P : Program) (fuel : Int) (env : Env) (vs : List Value) (ts : List Ty), O.have_types_at P fuel env vs ts = (
-    (match vs with
-    | List.nil =>
-      (match ts with
-      | List.nil =>
-        (Result.Ok true)
-      | _ =>
-        (Result.Ok false))
-    | (List.cons v rest) =>
-      (match ts with
-      | List.nil =>
-        (Result.Ok false)
-      | (List.cons t more) =>
-        (and_then (O.typed_at P fuel env v t) (O.have_types_at P fuel env rest more))))
-    )
-  params_typed_at : ∀ (P : Program) (fuel : Int) (env : Env) (vs : List Value) (ps : List Param), O.params_typed_at P fuel env vs ps = (
-    (match vs with
-    | List.nil =>
-      (match ps with
-      | List.nil =>
-        (Result.Ok true)
-      | _ =>
-        (Result.Ok false))
-    | (List.cons v rest) =>
-      (match ps with
-      | List.nil =>
-        (Result.Ok false)
-      | (List.cons (Param.Param x t) more) =>
-        (and_then (O.typed_at P fuel env v t) (O.params_typed_at P fuel (env_bind env x v) rest more))))
-    )
-  sigma_typed_at : ∀ (P : Program) (fuel : Int) (env : Env) (vs : List Value) (ps : List Param) (to : Ty), O.sigma_typed_at P fuel env vs ps to = (
-    (match ps with
-    | List.nil =>
-      (match vs with
-      | (List.cons v List.nil) =>
-        (O.typed_at P fuel env v to)
-      | _ =>
-        (Result.Ok false))
-    | (List.cons (Param.Param x t) more) =>
-      (match vs with
-      | (List.cons v rest) =>
-        (and_then (O.typed_at P fuel env v t) (O.sigma_typed_at P fuel (env_bind env x v) rest more to))
-      | _ =>
-        (Result.Ok false)))
-    )
-  all_typed_at : ∀ (P : Program) (fuel : Int) (env : Env) (vs : List Value) (t : Ty), O.all_typed_at P fuel env vs t = (
-    (match vs with
-    | List.nil =>
-      (Result.Ok true)
-    | (List.cons v rest) =>
-      (and_then (O.typed_at P fuel env v t) (O.all_typed_at P fuel env rest t)))
-    )
-  bag_typed_at : ∀ (P : Program) (fuel : Int) (env : Env) (xs : List BagEntry) (t : Ty), O.bag_typed_at P fuel env xs t = (
-    (match xs with
-    | List.nil =>
-      (Result.Ok true)
-    | (List.cons (BagEntry.BagEntry x n) rest) =>
-      (and_then (Result.Ok (decide ((0 : Int) < n))) (and_then (O.typed_at P fuel env x t) (O.bag_typed_at P fuel env rest t))))
-    )
-  map_typed_at : ∀ (P : Program) (fuel : Int) (env : Env) (xs : List MapEntry) (t : Ty) (u : Ty), O.map_typed_at P fuel env xs t u = (
-    (match xs with
-    | List.nil =>
-      (Result.Ok true)
-    | (List.cons (MapEntry.MapEntry k v) rest) =>
-      (and_then (O.typed_at P fuel env k t) (and_then (O.typed_at P fuel env v u) (O.map_typed_at P fuel env rest t u))))
-    )
 
 /-- The oracle gives each of its functions as the semantics defines it, and answers each
 well-founded question as the semantics defines it. -/
@@ -5313,7 +5068,6 @@ structure Oracle.Respects (O : Oracle) : Prop where
   subset : ∀ (P : Program) (fuel : Int) (xs : List Value) (ys : List Value) (xs2 : List Value) (ys2 : List Value), respects_subset O P fuel xs ys xs2 ys2 = true
   bag_get : ∀ (P : Program) (fuel : Int) (xs : List BagEntry) (v : Value) (ys : List BagEntry) (w : Value), respects_bag_get O P fuel xs v ys w = true
   map_get : ∀ (P : Program) (fuel : Int) (xs : List MapEntry) (k : Value) (d : Value) (ys : List MapEntry) (l : Value) (e : Value), respects_map_get O P fuel xs k d ys l e = true
-  quantifier : ∀ (P : Program) (fuel : Int) (env : Env) (params : List Param) (body : Expr) (env2 : Env) (params2 : List Param) (body2 : Expr), respects_quantifier O P fuel env params body env2 params2 body2 = true
 
 end
 

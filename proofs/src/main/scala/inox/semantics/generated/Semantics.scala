@@ -186,7 +186,6 @@ object Semantics {
   final case class PropEquals(lhs: Expr, rhs: Expr) extends Expr
   final case class PropIf(cond: Expr, thenn: Expr, elze: Expr) extends Expr
   final case class PropAssume(pred: Expr, body: Expr) extends Expr
-  final case class BoolForall(params: List[Param], body: Expr) extends Expr
   final case class ExtEquals(lhs: Expr, rhs: Expr) extends Expr
 
   final case class ExprPair(fst: Expr, snd: Expr)
@@ -1424,8 +1423,6 @@ object Semantics {
         Ok(PropV(e, env))
       case PropAssume(pred, body) =>
         eval(v_P, fuel, env, body)
-      case BoolForall(params, body) =>
-        bool_forall_result(v_P, fuel, env, params, body)
       case ExtEquals(lhs, rhs) =>
         Ok(PropV(e, env))
     }
@@ -3351,183 +3348,6 @@ object Semantics {
           })
       })
 
-    def instance(v_P: Program, fuel: BigInt, env: Env, params: List[Param], vs: List[Value], body: Expr): Result[Value] =
-      ((env) match {
-        case Env(tys, vars) => bind_all(param_ids(params), vs) match {
-            case Ok(bs) => eval(v_P, fuel, Env(tys, append_env(bs, vars)), body)
-            case Stuck() => Stuck()
-            case OutOfFuel() => OutOfFuel()
-          }
-      })
-
-    def typed_instance(v_P: Program, fuel: BigInt, env: Env, params: List[Param], vs: List[Value], body: Expr): Result[Value] =
-      ((params_typed_at(v_P, (fuel - BigInt(1)), env, vs, params)) match {
-        case Ok(true) => instance(v_P, fuel, env, params, vs, body)
-        case Ok(false) => Ok(BoolV(true))
-        case Stuck() => Stuck()
-        case OutOfFuel() => OutOfFuel()
-      })
-
-    /** `bool-forall-result` in the semantics, which quantifies over values: an oracle gives it. */
-    def bool_forall_result(v_P: Program, fuel: BigInt, env: Env, params: List[Param], body: Expr): Result[Value]
-
-    def and_then(a: Result[Boolean], b: Result[Boolean]): Result[Boolean] =
-      ((a) match {
-        case Ok(true) => b
-        case Ok(false) => Ok(false)
-        case Stuck() => Stuck()
-        case OutOfFuel() => OutOfFuel()
-      })
-
-    def holds_at(v_P: Program, fuel: BigInt, env: Env, prop: Expr): Result[Boolean] =
-      ((eval(v_P, fuel, env, prop)) match {
-        case Ok(BoolV(b)) => Ok(b)
-        case Ok(PropV(_, _)) => Stuck()
-        case Ok(_) => Ok(false)
-        case Stuck() => Ok(false)
-        case OutOfFuel() => OutOfFuel()
-      })
-
-    def typed_at(v_P: Program, fuel: BigInt, env: Env, v: Value, t: Type): Result[Boolean] = t match {
-      case IntegerType() =>
-        Ok(prim_has_type(v, t))
-      case BooleanType() =>
-        Ok(prim_has_type(v, t))
-      case UnitType() =>
-        Ok(prim_has_type(v, t))
-      case CharType() =>
-        Ok(prim_has_type(v, t))
-      case RealType() =>
-        Ok(prim_has_type(v, t))
-      case StringType() =>
-        Ok(prim_has_type(v, t))
-      case BVType(s, w) =>
-        Ok(prim_has_type(v, t))
-      case FPType(e, s) =>
-        Ok(prim_has_type(v, t))
-      case RoundingModeType() =>
-        Ok(prim_has_type(v, t))
-      case TypeParameter(x) =>
-        ((lookup_type(env_types(env), x)) match {
-          case Some(TypeBinding(_, u, uenv)) => typed_at(v_P, fuel, Env(uenv, Nil()), v, u)
-          case None() => Ok(((v) match {
-              case IntV(_) => true
-              case _ => false
-            }))
-        })
-      case TupleType(ts) =>
-        ((v) match {
-          case TupleV(vs) => have_types_at(v_P, fuel, env, vs, ts)
-          case _ => Ok(false)
-        })
-      case SetType(u) =>
-        ((v) match {
-          case SetV(_, xs) => and_then(all_typed_at(v_P, fuel, env, xs, u), distinct_values(v_P, fuel, xs))
-          case _ => Ok(false)
-        })
-      case BagType(u) =>
-        ((v) match {
-          case BagV(_, xs) => and_then(bag_typed_at(v_P, fuel, env, xs, u), distinct_values(v_P, fuel, bag_elems(xs)))
-          case _ => Ok(false)
-        })
-      case MapType(u, w) =>
-        ((v) match {
-          case MapV(_, _, xs, d) => and_then(typed_at(v_P, fuel, env, d, w), and_then(map_typed_at(v_P, fuel, env, xs, u, w), distinct_values(v_P, fuel, map_keys(xs))))
-          case _ => Ok(false)
-        })
-      case FunctionType(from, to) =>
-        Stuck()
-      case ADTType(s, args) =>
-        ((v) match {
-          case ADTV(c, tps, vs) => ((v_P) match {
-              case Program(_, cs, ss, _, _, _) => ((lookup_ctor(cs, c)) match {
-                  case Ok(Constructor(_, s2, fields)) => ((lookup_sort(ss, s)) match {
-                      case Ok(Sort(_, tparams, inv, _)) => and_then(Ok(((s == s2) && (tps == erase_all(resolve_all(env_types(env), args))))), and_then(params_typed_at(v_P, fuel, Env(bind_types(tparams, args, env_types(env)), Nil()), vs, fields), ((inv) match {
-                          case None() => Ok(true)
-                          case Some(f) => invariant_at(v_P, fuel, f, args, env_types(env), v)
-                        })))
-                      case _ => Ok(false)
-                    })
-                  case _ => Ok(false)
-                })
-            })
-          case _ => Ok(false)
-        })
-      case RefinementType(x, u, prop) =>
-        and_then(typed_at(v_P, fuel, env, v, u), holds_at(v_P, fuel, env_bind(env, x, v), prop))
-      case PropType() =>
-        Stuck()
-      case PiType(ps, to) =>
-        Stuck()
-      case SigmaType(ps, to) =>
-        ((v) match {
-          case TupleV(vs) => sigma_typed_at(v_P, fuel, env, vs, ps, to)
-          case _ => Ok(false)
-        })
-    }
-
-    def invariant_at(v_P: Program, fuel: BigInt, f: Id, args: List[Type], tenv: List[TypeBinding], v: Value): Result[Boolean] =
-      ((call(v_P, fuel, f, args, tenv, Cons(v, Nil()))) match {
-        case Ok(BoolV(b)) => Ok(b)
-        case Ok(_) => Stuck()
-        case Stuck() => Stuck()
-        case OutOfFuel() => OutOfFuel()
-      })
-
-    def have_types_at(v_P: Program, fuel: BigInt, env: Env, vs: List[Value], ts: List[Type]): Result[Boolean] =
-      ((vs) match {
-        case Nil() => ((ts) match {
-            case Nil() => Ok(true)
-            case _ => Ok(false)
-          })
-        case Cons(v, rest) => ((ts) match {
-            case Nil() => Ok(false)
-            case Cons(t, more) => and_then(typed_at(v_P, fuel, env, v, t), have_types_at(v_P, fuel, env, rest, more))
-          })
-      })
-
-    def params_typed_at(v_P: Program, fuel: BigInt, env: Env, vs: List[Value], ps: List[Param]): Result[Boolean] =
-      ((vs) match {
-        case Nil() => ((ps) match {
-            case Nil() => Ok(true)
-            case _ => Ok(false)
-          })
-        case Cons(v, rest) => ((ps) match {
-            case Nil() => Ok(false)
-            case Cons(Param(x, t), more) => and_then(typed_at(v_P, fuel, env, v, t), params_typed_at(v_P, fuel, env_bind(env, x, v), rest, more))
-          })
-      })
-
-    def sigma_typed_at(v_P: Program, fuel: BigInt, env: Env, vs: List[Value], ps: List[Param], to: Type): Result[Boolean] =
-      ((ps) match {
-        case Nil() => ((vs) match {
-            case Cons(v, Nil()) => typed_at(v_P, fuel, env, v, to)
-            case _ => Ok(false)
-          })
-        case Cons(Param(x, t), more) => ((vs) match {
-            case Cons(v, rest) => and_then(typed_at(v_P, fuel, env, v, t), sigma_typed_at(v_P, fuel, env_bind(env, x, v), rest, more, to))
-            case _ => Ok(false)
-          })
-      })
-
-    def all_typed_at(v_P: Program, fuel: BigInt, env: Env, vs: List[Value], t: Type): Result[Boolean] =
-      ((vs) match {
-        case Nil() => Ok(true)
-        case Cons(v, rest) => and_then(typed_at(v_P, fuel, env, v, t), all_typed_at(v_P, fuel, env, rest, t))
-      })
-
-    def bag_typed_at(v_P: Program, fuel: BigInt, env: Env, xs: List[BagEntry], t: Type): Result[Boolean] =
-      ((xs) match {
-        case Nil() => Ok(true)
-        case Cons(BagEntry(x, n), rest) => and_then(Ok((BigInt(0) < n)), and_then(typed_at(v_P, fuel, env, x, t), bag_typed_at(v_P, fuel, env, rest, t)))
-      })
-
-    def map_typed_at(v_P: Program, fuel: BigInt, env: Env, xs: List[MapEntry], t: Type, u: Type): Result[Boolean] =
-      ((xs) match {
-        case Nil() => Ok(true)
-        case Cons(MapEntry(k, v), rest) => and_then(typed_at(v_P, fuel, env, k, t), and_then(typed_at(v_P, fuel, env, v, u), map_typed_at(v_P, fuel, env, rest, t, u)))
-      })
-
     def append_pairs(xs: List[IdPair], ys: List[IdPair]): List[IdPair] =
       ((xs) match {
         case Nil() => ys
@@ -4129,11 +3949,6 @@ object Semantics {
           case PropAssume(pred2, body2) => join_pairs(pair_expr(rho, pred1, pred2), pair_expr(rho, body1, body2))
           case _ => None()
         })
-      case BoolForall(params1, body1) =>
-        ((f) match {
-          case BoolForall(params2, body2) => join_pairs(pair_params(rho, params1, params2), pair_expr(bind_pairs(params1, params2, rho), body1, body2))
-          case _ => None()
-        })
       case ExtEquals(lhs1, rhs1) =>
         ((f) match {
           case ExtEquals(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
@@ -4456,8 +4271,5 @@ object Semantics {
 
     def respects_map_get(v_P: Program, fuel: BigInt, xs: List[MapEntry], k: Value, d: Value, ys: List[MapEntry], l: Value, e: Value): Boolean =
       (!((equiv_map(xs, ys) && (equiv_value(k, l) && equiv_value(d, e)))) || equiv_result(map_get(v_P, fuel, xs, k, d), map_get(v_P, fuel, ys, l, e)))
-
-    def respects_quantifier(v_P: Program, fuel: BigInt, env: Env, params: List[Param], body: Expr, env2: Env, params2: List[Param], body2: Expr): Boolean =
-      (!(equiv_value(ClosureV(params, body, env), ClosureV(params2, body2, env2))) || (bool_forall_result(v_P, fuel, env, params, body) == bool_forall_result(v_P, fuel, env2, params2, body2)))
   }
 }

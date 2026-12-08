@@ -1685,17 +1685,6 @@ theorem eval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
     case PropEquals a b => prop_case
     case PropIf a b c => prop_case
     case ExtEquals a b => prop_case
-    case BoolForall ps b =>
-      split at h
-      rotate_left
-      · exact (G.not_none h).elim
-      rename_i qs c
-      rw [eval, eval]
-      have := hR.quantifier P n (.Env tys v1) ps b (.Env tys v2) qs c
-      simp only [respects_quantifier, show equiv_value _ _ = true from closure_ev tys h,
-        Bool.not_true, Bool.false_or, decide_eq_true_eq] at this
-      rw [this]
-      exact RR.refl_ev _
     case UninterpretedCall g tps args =>
       eqv_pre
       rr_step' (eqv_list _ _ ih_list (by assumption)) with vs ws hws

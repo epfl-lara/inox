@@ -124,80 +124,6 @@ theorem le_map_entries (hO : O.Sound) (hve : ∀ a b, Inox.Bridge.VeLe O P n m a
     le_step (Inox.Bridge.le_map_put hO hve)
     exact le_map_entries hO hve _ fun k c hm => h k c (List.mem_cons_of_mem _ hm)
 
-theorem le_instance {env : Env} {ps : List Param} {body : Expr}
-    (h : ∀ env', Le (feval G O P n env' body) (feval G O P m env' body)) (vs : List Value) :
-    Le (finstance G O P n env ps vs body) (finstance G O P m env ps vs body) := by
-  cases env
-  simp only [finstance]
-  split
-  · exact h _
-  · exact Le.refl _
-  · exact Le.refl _
-
-theorem le_finstance {env : Env} {ps : List Param} {body : Expr}
-    (h : ∀ env', Le (feval G O P n env' body) (feval G O P m env' body)) (vs : List Value) :
-    Le (finstance G O P n env ps vs body) (finstance G O P m env ps vs body) := by
-  cases env
-  rw [finstance, finstance]
-  split
-  · exact h _
-  · exact Le.refl _
-  · exact Le.refl _
-
-open Classical in
-/-- The result of a Boolean quantifier, as `Oracle.Sound.bool_forall_result` states it, with the
-fuel `n`, of the results `i` of its instances, typed with one unit of fuel less. -/
-noncomputable def bforallOf (n : Int) (i : List Value → Result Value) : Result Value :=
-  if _h : n ≤ (0 : Int) then .OutOfFuel
-  else if _h : decide (∃ vs, decide (i vs = .Ok (.BoolV false)) = true) = true then
-    .Ok (.BoolV false)
-  else if _h : decide (∃ vs, decide (i vs = .OutOfFuel) = true) = true then
-    .OutOfFuel
-  else if _h : decide (∀ vs, decide (i vs = .Ok (.BoolV true)) = true) = true then
-    .Ok (.BoolV true)
-  else .Stuck
-
-open Classical in
-theorem le_bforallOf (hnm : n ≤ m) {i i' : List Value → Result Value}
-    (hi' : 0 < n → ∀ vs, Le (i vs) (i' vs)) : Le (bforallOf n i) (bforallOf m i') := by
-  unfold bforallOf
-  by_cases h0 : n ≤ 0
-  · rw [dif_pos h0]; exact Or.inl rfl
-  rw [dif_neg h0, dif_neg (show ¬ m ≤ 0 by omega)]
-  have hi := hi' (by omega)
-  by_cases hA : ∃ vs, i vs = .Ok (.BoolV false)
-  · have hA' : ∃ vs, i' vs = .Ok (.BoolV false) := let ⟨vs, h⟩ := hA; ⟨vs, (hi vs).ok h⟩
-    rw [dif_pos (show decide (∃ vs, decide (i vs = .Ok (.BoolV false)) = true) = true by
-        simpa using hA),
-      dif_pos (show decide (∃ vs, decide (i' vs = .Ok (.BoolV false)) = true) = true by
-        simpa using hA')]
-    exact Le.refl _
-  by_cases hB : ∃ vs, i vs = .OutOfFuel
-  · rw [dif_neg (show ¬ decide (∃ vs, decide (i vs = .Ok (.BoolV false)) = true) = true by
-        simpa using hA),
-      dif_pos (show decide (∃ vs, decide (i vs = .OutOfFuel) = true) = true by simpa using hB)]
-    exact Or.inl rfl
-  have heq : i' = i := funext fun vs => by
-    rcases hi vs with h | h
-    · exact absurd ⟨vs, h⟩ hB
-    · exact h
-  subst heq
-  exact Le.refl _
-
-theorem le_ftyped {env : Env} {ps : List Param} {body : Expr} {vs : List Value}
-    (hT : Le (O.params_typed_at P (n - 1) env vs ps) (O.params_typed_at P (m - 1) env vs ps))
-    (hI : Le (finstance G O P n env ps vs body) (finstance G O P m env ps vs body)) :
-    Le (ftyped G O P n env ps vs body) (ftyped G O P m env ps vs body) := by
-  rw [ftyped, ftyped]
-  rcases hT with h | h
-  · rw [h]; exact Or.inl rfl
-  · rw [h]
-    split
-    · exact hI
-    · exact Le.refl _
-    · exact Le.refl _
-    · exact Le.refl _
-
 theorem le_call_of (hnm : n ≤ m)
     (hpred : 0 < n → ∀ e env, Le (feval G O P (n - 1) env e) (feval G O P (m - 1) env e))
     (f tps tenv vs) : Le (fcall G O P n f tps tenv vs) (fcall G O P m f tps tenv vs) := by
@@ -282,8 +208,6 @@ macro "mono_auto" : tactic => `(tactic| repeat' (first
   | exact Inox.Bridge.le_map_get' hO hve
   | exact le_and fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _
   | exact le_or fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _
-  | exact le_bforallOf hnm fun hn vs => le_ftyped (htyped hn vs _ _)
-      (le_finstance (fun env' => ih _ (by omega) env') vs)
   | rw [fconstruct, fconstruct]
   | split
   | (exfalso; omega)))
@@ -291,9 +215,7 @@ macro "mono_auto" : tactic => `(tactic| repeat' (first
 set_option maxHeartbeats 1000000 in
 /-- Monotonicity of `eval` at fuels `n ≤ m`, given it at `n - 1` and `m - 1`. -/
 theorem feval_step (hO : O.Sound) (hnm : n ≤ m)
-    (hpred : 0 < n → ∀ e env, Le (feval G O P (n - 1) env e) (feval G O P (m - 1) env e))
-    (htyped : 0 < n → ∀ vs env ps,
-      Le (O.params_typed_at P (n - 1) env vs ps) (O.params_typed_at P (m - 1) env vs ps)) :
+    (hpred : 0 < n → ∀ e env, Le (feval G O P (n - 1) env e) (feval G O P (m - 1) env e)) :
     ∀ e env, Le (feval G O P n env e) (feval G O P m env e) := by
   have hcall := le_call_of hnm hpred
   have happ := le_apply_of hnm hpred
@@ -308,20 +230,12 @@ theorem feval_step (hO : O.Sound) (hnm : n ≤ m)
     intro e hs env
     cases e <;> (try simp at hs) <;> rw [feval, feval] <;> mono_auto
 
-/-- Typing with fuel, which a Boolean quantifier asks of the program's evaluator, is monotone. -/
-theorem typed_mono (hO : O.Sound) (hnm : n ≤ m) :
-    0 < n → ∀ vs env ps,
-      Le (O.params_typed_at P (n - 1) env vs ps) (O.params_typed_at P (m - 1) env vs ps) :=
-  fun _ => Inox.Bridge.le_params_typed_at hO
-    (fun e env => Inox.Bridge.eval_mono_all hO (by omega) e env)
-    (fun f tps tenv vs => Inox.Bridge.call_mono_all hO (by omega) f tps tenv vs)
-
 theorem feval_mono_all_k (hO : O.Sound) :
     ∀ k : Nat, ∀ n m : Int, n.toNat ≤ k → n ≤ m → ∀ e env,
       Le (feval G O P n env e) (feval G O P m env e)
-  | 0 => fun _ _ hn hnm => feval_step hO hnm (fun h => absurd h (by omega)) (typed_mono hO hnm)
+  | 0 => fun _ _ hn hnm => feval_step hO hnm (fun h => absurd h (by omega))
   | k + 1 => fun _ _ hn hnm =>
-    feval_step hO hnm (fun _ => feval_mono_all_k hO k _ _ (by omega) (by omega)) (typed_mono hO hnm)
+    feval_step hO hnm (fun _ => feval_mono_all_k hO k _ _ (by omega) (by omega))
 
 /-- Fuel monotonicity of `eval`: with more fuel, the result is the same unless it was
 `OutOfFuel`. -/
@@ -441,24 +355,6 @@ theorem eq_map_entries {env : Env} :
     have ih := fun acc => eq_map_entries (es := rest) acc
       fun k c hm => h k c (List.mem_cons_of_mem _ hm)
     simp only [ih]; rfl
-
-theorem eq_instance {env : Env} {ps : List Param} {body : Expr}
-    (h : ∀ env', F env' body = eval O P n env' body) (vs : List Value) :
-    finstance noGraph O P n env ps vs body = instance_ O P n env ps vs body := by
-  cases env
-  rw [finstance]; simp only [instance_, h]; rfl
-
-theorem eq_bool_forall (hO : O.Sound) {env : Env} {ps : List Param} {body : Expr}
-    (h : ∀ vs, finstance noGraph O P n env ps vs body = instance_ O P n env ps vs body) :
-    bforallOf n (fun vs => ftyped noGraph O P n env ps vs body) =
-      O.bool_forall_result P n env ps body := by
-  have : (fun vs => ftyped noGraph O P n env ps vs body) =
-      (fun vs => typed_instance O P n env ps vs body) := funext fun vs => by
-    rw [ftyped, typed_instance, h]
-    generalize O.params_typed_at P (n - 1) env vs ps = r
-    rcases r with (_ | _) | _ | _ <;> rfl
-  rw [this, hO.bool_forall_result]
-  rfl
 
 theorem eq_call_of (hpred : 0 < n → ∀ e env,
       feval noGraph O P (n - 1) env e = eval O P (n - 1) env e)

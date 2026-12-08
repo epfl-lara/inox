@@ -54,22 +54,17 @@ object Embedding {
     if (cs.forall(_.isDefined)) Some(list(cs.flatten)) else None
   }
 
-  /** Whether Inox's quantifiers are Booleans, which the semantics evaluates with the fuel of the
-    * evaluation (`BoolForall`), rather than propositions. */
-  def booleanQuantifiers(using symbols: Symbols): Boolean =
-    symbols.modes.quantifiers == inox.ast.QuantifierMode.Boolean
-
   /** Whether the values of `t` may contain functions, whose equality is a proposition. */
   def hasFunctions(t: Type)(using Symbols): Boolean = typeOps.exists {
     case _: FunctionType | _: PiType => true
     case _ => false
   }(t)
 
-  /** Whether `e` is a proposition: a quantifier of the propositional mode, a term of type
+  /** Whether `e` is a proposition: a quantifier, of either quantifier mode, a term of type
     * `PropType`, or a connective, condition, equality or assumption of propositions. The semantics
     * has terms of their own for these, which evaluation doesn't decide. */
   def isProposition(e: Expr)(using Symbols): Boolean = e match {
-    case _: Forall => !booleanQuantifiers
+    case _: Forall => true
     case And(es) => es.exists(isProposition)
     case Or(es) => es.exists(isProposition)
     case Implies(l, r) => isProposition(l) || isProposition(r)
@@ -139,7 +134,7 @@ object Embedding {
       case Lambda(params, body) => for (ps <- paramList(params); b <- expr(body)) yield S.Lambda(ps, b)
       case Forall(params, body) =>
         for (ps <- paramList(params); b <- expr(body))
-          yield if (booleanQuantifiers) S.BoolForall(ps, b) else S.Forall(ps, b)
+          yield S.Forall(ps, b)
       case UninterpretedCall(id, tps, args, _) => for (ts <- types(tps); as <- all(args)) yield S.UninterpretedCall(id, ts, as)
       case Application(callee, args) => for (c <- expr(callee); as <- all(args)) yield S.Application(c, as)
       case Tuple(es) => all(es).map(S.Tuple(_))
@@ -322,15 +317,6 @@ object Embedding {
       case S.PropIf(c, a, b) => if (holds(P, env, c)) holds(P, env, a) else holds(P, env, b)
       case _ => false
     }
-    def bool_forall_result(P: S.Program, fuel: BigInt, env: S.Env, params: S.List[S.Param], body: S.Expr): S.Result[S.Value] =
-      if (fuel <= 0) S.OutOfFuel() else {
-      val inputs = product(toSeq(params).map { case S.Param(_, t) => domain(t) })
-      val results = inputs.map(vs => typed_instance(P, fuel, env, params, list(vs), body))
-      if (results.contains(S.Ok(S.BoolV(false)))) S.Ok(S.BoolV(false))
-      else if (results.contains(S.OutOfFuel())) S.OutOfFuel()
-      else if (results.forall(_ == S.Ok(S.BoolV(true)))) S.Ok(S.BoolV(true))
-      else S.Stuck()
-      }
     // a predicate that doesn't evaluate with `fuel` doesn't hold
     def holds(P: S.Program, env: S.Env, prop: S.Expr): Boolean = eval(P, fuel, env, prop) match {
       case S.Ok(v) => value_holds(P, v)
