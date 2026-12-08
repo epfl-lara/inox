@@ -209,6 +209,26 @@ theorem forall_of_all {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hT 
   (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).2
     ((Inox.FMono.asmC_true_iff hO).2 ⟨fun vs => hT.params_have_types env vs ps, h⟩)
 
+/-- A quantifier whose instances are total is two-valued: where each instance of its body, at
+values of the types of its parameters, holds or fails, the quantifier holds or fails. -/
+theorem forall_two_valued {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
+    (hT : O.TypingWF P) {env : Env} {ps : List Param} {body : Expr}
+    (h : ∀ vs, O.params_have_types P env vs ps = true →
+      ∃ m r, ftinstance G O P m env ps vs body = .Ok r) (fuel : Int) :
+    ∃ r, ftruth G O P fuel env (.Forall ps body) = .Ok r := by
+  by_cases hall : ∀ vs, O.params_have_types P env vs ps = true →
+      ∃ m, ftinstance G O P m env ps vs body = .Ok true
+  · exact ⟨true, forall_of_all hO hT hall fuel⟩
+  · simp only [not_forall] at hall
+    obtain ⟨vs, hvs, hn⟩ := hall
+    obtain ⟨m, r, hm⟩ := h vs hvs
+    cases r with
+    | true => exact absurd ⟨m, hm⟩ hn
+    | false =>
+      exact ⟨false, (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).2
+        ((Inox.FMono.asmC_false_iff hO).2
+          ⟨fun vs => hT.params_have_types env vs ps, vs, hvs, m, hm⟩)⟩
+
 theorem feval_implies_bool {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
     {a b : Expr} {v : Value} (h : feval G O P fuel env (.Implies a b) = .Ok v) :
     ∃ c, v = .BoolV c := by
