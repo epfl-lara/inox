@@ -2121,49 +2121,69 @@ instead, and the functions that reduce many terms under the same literals are co
 (`unitLits` here, `propagate` and `closeUnder` in `Inox/Entailed.lean`), building the table once
 for each set of literals. -/
 
-/-- A hash of a term, for the table of the literals: equal terms have equal hashes, which is all
-`Std.HashMap` needs of it. -/
-def smtHash : SmtTerm → UInt64
-  | .Boolean b => mixHash 1 (hash b)
-  | .Numeral n => mixHash 2 (hash n)
-  | .String s => mixHash 3 (hash s)
-  | .Apply f a => mixHash (mixHash 4 (smtHash f)) (smtHash a)
-  | .UConst s _ => mixHash 5 (hash s)
-  | .Var s _ => mixHash 6 (hash s)
-  | .DtCons s _ i => mixHash (mixHash 7 (hash s)) (hash i)
-  | .DtSel s _ i j => mixHash (mixHash (mixHash 8 (hash s)) (hash i)) (hash j)
-  | .DtTester s _ i => mixHash (mixHash 9 (hash s)) (hash i)
-  | .ite c a b => mixHash (mixHash (mixHash 10 (smtHash c)) (smtHash a)) (smtHash b)
-  | .not x => mixHash 11 (smtHash x)
-  | .or x y => mixHash (mixHash 12 (smtHash x)) (smtHash y)
-  | .and x y => mixHash (mixHash 13 (smtHash x)) (smtHash y)
-  | .imp x y => mixHash (mixHash 14 (smtHash x)) (smtHash y)
-  | .eq x y => mixHash (mixHash 15 (smtHash x)) (smtHash y)
-  | .plus x y => mixHash (mixHash 16 (smtHash x)) (smtHash y)
-  | .neg x y => mixHash (mixHash 17 (smtHash x)) (smtHash y)
-  | .mult x y => mixHash (mixHash 18 (smtHash x)) (smtHash y)
-  | .lt x y => mixHash (mixHash 19 (smtHash x)) (smtHash y)
-  | .leq x y => mixHash (mixHash 20 (smtHash x)) (smtHash y)
-  | .gt x y => mixHash (mixHash 21 (smtHash x)) (smtHash y)
-  | .geq x y => mixHash (mixHash 22 (smtHash x)) (smtHash y)
-  | .select x y => mixHash (mixHash 23 (smtHash x)) (smtHash y)
-  | t => hash t.ctorIdx
+/-- A hash of the top `n` levels of a term, for the table of the literals: equal terms have equal
+hashes, which is all `Std.HashMap` needs of it. Hashing the whole term at each of its subterms, as
+the reduction looks each of them up, would cost the square of its size. -/
+def smtHashD : Nat → SmtTerm → UInt64
+  | 0, t => hash t.ctorIdx
+  | _ + 1, .Boolean b => mixHash 1 (hash b)
+  | _ + 1, .Numeral n => mixHash 2 (hash n)
+  | _ + 1, .String s => mixHash 3 (hash s)
+  | n + 1, .Apply f a => mixHash (mixHash 4 (smtHashD n f)) (smtHashD n a)
+  | _ + 1, .UConst s _ => mixHash 5 (hash s)
+  | _ + 1, .Var s _ => mixHash 6 (hash s)
+  | _ + 1, .DtCons s _ i => mixHash (mixHash 7 (hash s)) (hash i)
+  | _ + 1, .DtSel s _ i j => mixHash (mixHash (mixHash 8 (hash s)) (hash i)) (hash j)
+  | _ + 1, .DtTester s _ i => mixHash (mixHash 9 (hash s)) (hash i)
+  | n + 1, .ite c a b => mixHash (mixHash (mixHash 10 (smtHashD n c)) (smtHashD n a)) (smtHashD n b)
+  | n + 1, .not x => mixHash 11 (smtHashD n x)
+  | n + 1, .or x y => mixHash (mixHash 12 (smtHashD n x)) (smtHashD n y)
+  | n + 1, .and x y => mixHash (mixHash 13 (smtHashD n x)) (smtHashD n y)
+  | n + 1, .imp x y => mixHash (mixHash 14 (smtHashD n x)) (smtHashD n y)
+  | n + 1, .eq x y => mixHash (mixHash 15 (smtHashD n x)) (smtHashD n y)
+  | n + 1, .plus x y => mixHash (mixHash 16 (smtHashD n x)) (smtHashD n y)
+  | n + 1, .neg x y => mixHash (mixHash 17 (smtHashD n x)) (smtHashD n y)
+  | n + 1, .mult x y => mixHash (mixHash 18 (smtHashD n x)) (smtHashD n y)
+  | n + 1, .lt x y => mixHash (mixHash 19 (smtHashD n x)) (smtHashD n y)
+  | n + 1, .leq x y => mixHash (mixHash 20 (smtHashD n x)) (smtHashD n y)
+  | n + 1, .gt x y => mixHash (mixHash 21 (smtHashD n x)) (smtHashD n y)
+  | n + 1, .geq x y => mixHash (mixHash 22 (smtHashD n x)) (smtHashD n y)
+  | n + 1, .select x y => mixHash (mixHash 23 (smtHashD n x)) (smtHashD n y)
+  | _ + 1, t => hash t.ctorIdx
+
+/-- `smtHashD`, of the top 32 levels. -/
+def smtHash (t : SmtTerm) : UInt64 := smtHashD 32 t
 
 instance : Hashable SmtTerm := ⟨smtHash⟩
 
+/-- Equality of terms that compares their pointers first: the literals and the subterms that the
+reduction looks up are mostly the same objects, which the derived equality would compare node by
+node, names and datatype declarations included. -/
+@[instance_reducible] def smtBEq : BEq SmtTerm := ⟨fun a b => @decide (a = b) (withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) a b fun _ => inferInstance)⟩
+
+theorem smtBEq_iff (a b : SmtTerm) : (@BEq.beq _ smtBEq a b) = true ↔ a = b :=
+  @decide_eq_true_iff (a = b) (withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) a b fun _ => inferInstance)
+
+theorem smtBEq_lawful : @LawfulBEq SmtTerm smtBEq := by
+  letI := smtBEq
+  exact { eq_of_beq := fun h => (smtBEq_iff _ _).mp h, rfl := (smtBEq_iff _ _).mpr rfl }
+
+/-- A table of the values of literals, with `smtBEq`. -/
+abbrev LitMap := @Std.HashMap SmtTerm Bool smtBEq _
+
 /-- The table of the values that the literals `K` give. -/
-def litMap (K : List (SmtTerm × Bool)) : Std.HashMap SmtTerm Bool :=
+def litMap (K : List (SmtTerm × Bool)) : LitMap :=
   K.foldr (fun p m => m.insert p.1 p.2) ∅
 
 theorem litMap_get (t : SmtTerm) : ∀ K : List (SmtTerm × Bool), (litMap K)[t]? = known K t
   | [] => by simp [litMap, known]
   | p :: K => by
     show ((litMap K).insert p.1 p.2)[t]? = _
-    rw [Std.HashMap.getElem?_insert, litMap_get t K]
-    simp only [known, beq_iff_eq]
+    rw [@Std.HashMap.getElem?_insert _ _ smtBEq _ _ (@instEquivBEqOfLawfulBEq _ smtBEq smtBEq_lawful) (@instLawfulHashableOfLawfulBEq _ smtBEq _ smtBEq_lawful), litMap_get t K]
+    simp only [known, smtBEq_iff]
 
 /-- `lookupOr`, with the literals in a table. -/
-def lookupOrM (m : Std.HashMap SmtTerm Bool) (t r : SmtTerm) : SmtTerm :=
+def lookupOrM (m : LitMap) (t r : SmtTerm) : SmtTerm :=
   match m[t]? with
   | some b => .Boolean b
   | none => r
@@ -2172,33 +2192,70 @@ theorem lookupOrM_eq (K : List (SmtTerm × Bool)) (t r : SmtTerm) :
     lookupOrM (litMap K) t r = lookupOr K t r := by
   simp only [lookupOrM, lookupOr, litMap_get]
 
+/-- `lookupOrM`, computing `r` only where the table has no value for `t`. -/
+@[inline] def lookupOrL (m : LitMap) (t : SmtTerm) (r : Unit → SmtTerm) :
+    SmtTerm :=
+  match m[t]? with
+  | some b => .Boolean b
+  | none => r ()
+
+theorem lookupOrL_eq (K : List (SmtTerm × Bool)) (t : SmtTerm) (r : Unit → SmtTerm) :
+    lookupOrL (litMap K) t r = lookupOr K t (r ()) := by
+  simp only [lookupOrL, lookupOr, litMap_get]
+
+/-- `otherTester`, comparing the cheap parts of a tester first. -/
+def otherTesterM (K : List (SmtTerm × Bool)) (s : SmtEval.native_String) (d : SmtDatatypeDecl)
+    (i : SmtEval.native_Nat) (x : SmtTerm) : Bool :=
+  K.any fun p => p.2 && match p.1 with
+    | .Apply (.DtTester s' d' j) x' =>
+      decide (j ≠ i) && (@BEq.beq _ smtBEq x' x) && decide (s' = s) &&
+        @decide (d' = d) (withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) d' d fun _ => inferInstance)
+    | _ => false
+
+theorem otherTesterM_eq (K : List (SmtTerm × Bool)) (s : SmtEval.native_String)
+    (d : SmtDatatypeDecl) (i : SmtEval.native_Nat) (x : SmtTerm) :
+    otherTesterM K s d i x = otherTester K s d i x := by
+  unfold otherTesterM otherTester
+  congr 1
+  funext p
+  congr 1
+  split
+  · next s' d' j x' _ =>
+    by_cases h1 : s' = s <;> by_cases h2 : d' = d <;> by_cases h3 : j = i <;>
+      by_cases h4 : x' = x <;>
+      simp [h1, h2, h3, h4, Bool.eq_false_iff]
+  · rfl
+
 /-- `red`, with the literals in a table. -/
-def redM (m : Std.HashMap SmtTerm Bool) (K : List (SmtTerm × Bool)) : SmtTerm → SmtTerm
-  | .ite c a b => lookupOrM m (.ite c a b) (match redM m K c with
+def redM (m : LitMap) (K : List (SmtTerm × Bool)) : SmtTerm → SmtTerm
+  | .ite c a b => lookupOrL m (.ite c a b) fun _ => (match redM m K c with
     | .Boolean true => redM m K a
     | .Boolean false => redM m K b
     | c' =>
-      if redM m K a = redM m K b && __smtx_typeof c = .Bool then redM m K a
-      else .ite c' (redM m K a) (redM m K b))
-  | .not x => lookupOrM m (.not x) (match redM m K x with
+      let ra := redM m K a
+      let rb := redM m K b
+      if ra = rb && __smtx_typeof c = .Bool then ra
+      else .ite c' ra rb)
+  | .not x => lookupOrL m (.not x) fun _ => (match redM m K x with
     | .Boolean b => .Boolean (SmtEval.native_not b)
     | x' => .not x')
-  | .or x y => lookupOrM m (.or x y) (orR (redM m K x) (redM m K y))
-  | .and x y => lookupOrM m (.and x y) (andR (redM m K x) (redM m K y))
-  | .imp x y => lookupOrM m (.imp x y) (impR (redM m K x) (redM m K y))
+  | .or x y => lookupOrL m (.or x y) fun _ => (orR (redM m K x) (redM m K y))
+  | .and x y => lookupOrL m (.and x y) fun _ => (andR (redM m K x) (redM m K y))
+  | .imp x y => lookupOrL m (.imp x y) fun _ => (impR (redM m K x) (redM m K y))
   | .eq x y =>
-    lookupOrM m (.eq x y)
+    lookupOrL m (.eq x y) fun _ =>
       (eqR (redM m K x) (redM m K y))
-  | .Apply (.DtTester s d i) x => lookupOrM m (.Apply (.DtTester s d i) x)
-    (if otherTester K s d i x then .Boolean false else testerR s d i x)
-  | .Apply (.Apply g y) x => lookupOrM m (.Apply (.Apply g y) x) (match redM m K (.Apply g y) with
+  | .Apply (.DtTester s d i) x => lookupOrL m (.Apply (.DtTester s d i) x) fun _ =>
+    (if otherTesterM K s d i x then .Boolean false else testerR s d i x)
+  | .Apply (.Apply g y) x => lookupOrL m (.Apply (.Apply g y) x) fun _ =>
+    (match redM m K (.Apply g y) with
     | .Apply g' y' => .Apply (.Apply g' y') (redM m K x)
     | _ => .Apply (.Apply g y) (redM m K x))
-  | .Apply f x => lookupOrM m (.Apply f x) (.Apply f (redM m K x))
-  | t => lookupOrM m t (cmpR t)
+  | .Apply f x => lookupOrL m (.Apply f x) fun _ => (.Apply f (redM m K x))
+  | t => lookupOrL m t fun _ => (cmpR t)
 
 theorem redM_eq (K : List (SmtTerm × Bool)) (t : SmtTerm) : redM (litMap K) K t = red K t := by
-  fun_induction red K t <;> simp only [redM, lookupOrM_eq, *] <;> rfl
+  fun_induction red K t <;> simp only [redM, lookupOrL_eq, otherTesterM_eq, *] <;> rfl
 
 theorem redM_fun (K : List (SmtTerm × Bool)) : redM (litMap K) K = red K :=
   funext (redM_eq K)
