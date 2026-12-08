@@ -319,6 +319,15 @@ macro "wf_of " "[" ws:term,* "]" : tactic => `(tactic|
 /-- Discharges the well-foundedness of a question whose definition consults no answer. -/
 macro "wf_leaf" : tactic => `(tactic| exact Oracle.WF.leaf fun _ _ => rfl)
 
+/-- A well-founded question has the answer of a sound oracle as its determined answer. -/
+theorem Oracle.Sound.det_answer (hO : O.Sound) {q : Question} (hw : O.WF q) :
+    O.Det q (O.answer q) :=
+  let ⟨_, hd⟩ := hw; (hO.det hd).symm ▸ hd
+
+theorem Oracle.Sound.det_true (hO : O.Sound) {q : Question} (hw : O.WF q)
+    (h : O.answer q = true) : O.Det q true :=
+  h ▸ hO.det_answer hw
+
 /-! ## Well-foundedness of typing questions -/
 
 /-- Answers that agree with determination give a determined question its answer. -/
@@ -469,6 +478,77 @@ theorem Oracle.Sound.wf_adt_params {fs : List FunDef} {cs : List Constructor}
   exact hO.wf_sub' hw _ (by
     simp only [Oracle.rhsWith, hc, hs, flipAt, if_pos, Oracle.answer] at h ⊢
     cases inv <;> simp_all)
+
+theorem Oracle.Sound.wf_have_types_tail' {P : Program} {env : Env} {v : Value}
+    {rest : List Value} {t : Ty} {ts : List Ty}
+    (hw : O.WF (.have_types P env (v :: rest) (t :: ts)))
+    (h : O.has_type P env v t = true) : O.WF (.have_types P env rest ts) := by
+  have e := hO.have_types _ _ _ _ hw
+  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h, e])
+
+theorem Oracle.Sound.wf_params_tail' {P : Program} {env : Env} {v : Value} {rest : List Value}
+    {x : Id} {t : Ty} {ps : List Param}
+    (hw : O.WF (.params_have_types P env (v :: rest) (.Param x t :: ps)))
+    (h : O.has_type P env v t = true) :
+    O.WF (.params_have_types P (env_bind env x v) rest ps) := by
+  have e := hO.params_have_types _ _ _ _ hw
+  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h, e])
+
+theorem Oracle.Sound.wf_function_has_type {P : Program} {env : Env} {ps : List Param}
+    {body : Expr} {cenv : Env} {As : List Ty} {B : Ty}
+    (hw : O.WF (.has_type P env (.ClosureV ps body cenv) (.FunctionType As B)))
+    (h : O.has_type P env (.ClosureV ps body cenv) (.FunctionType As B) = true) :
+    O.WF (.function_has_type P env (.ClosureV ps body cenv) As B) := by
+  have h' := h
+  rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
+  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2, h])
+
+theorem Oracle.Sound.wf_function_terminates {P : Program} {env : Env} {ps : List Param}
+    {body : Expr} {cenv : Env} {As : List Ty} {B : Ty}
+    (hw : O.WF (.has_type P env (.ClosureV ps body cenv) (.FunctionType As B)))
+    (h : O.has_type P env (.ClosureV ps body cenv) (.FunctionType As B) = true) :
+    O.WF (.function_terminates P env (.ClosureV ps body cenv) As) := by
+  have h' := h
+  rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
+  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2, h])
+
+open Classical in
+/-- The typing of the result of a function value applied to arguments of its types is
+well-founded, where its typing is. -/
+theorem Oracle.Sound.wf_apply_result {P : Program} {env : Env} {f : Value} {As : List Ty}
+    {B : Ty} (hw : O.WF (.function_has_type P env f As B))
+    (h : O.function_has_type P env f As B = true) {vs : List Value}
+    (hvs : O.have_types P env vs As = true) {n : Int} {r : Value}
+    (ha : apply O P n f vs = .Ok r) : O.WF (.has_type P env r B) := by
+  have e := hO.function_has_type _ _ _ _ _ hw
+  have hr : O.has_type P env r B = true := by
+    rw [e] at h
+    have := of_decide_eq_true h vs n r
+    simp only [ha, decide_true, Bool.not_true, Bool.false_or, hvs, Bool.and_eq_true] at this
+    exact this.2
+  refine hO.wf_sub' hw _ ?_
+  simp only [Oracle.rhsWith, Oracle.answer]
+  rw [h]
+  intro hc
+  have := of_decide_eq_true hc vs n r
+  simp [flipAt, ha, hvs, hr, Oracle.answer] at this
+
+theorem Oracle.Sound.wf_map_head {P : Program} {env : Env} {k w : Value} {xs : List MapEntry}
+    {u t : Ty} (hw : O.WF (.map_has_type P env (.MapEntry k w :: xs) u t))
+    (h : O.map_has_type P env (.MapEntry k w :: xs) u t = true) :
+    O.WF (.has_type P env k u) ∧ O.WF (.has_type P env w t) := by
+  have h' := h
+  rw [hO.map_has_type _ _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
+  exact ⟨hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2, h]),
+    hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2, h])⟩
+
+theorem Oracle.Sound.wf_map_tail {P : Program} {env : Env} {k w : Value} {xs : List MapEntry}
+    {u t : Ty} (hw : O.WF (.map_has_type P env (.MapEntry k w :: xs) u t))
+    (h : O.map_has_type P env (.MapEntry k w :: xs) u t = true) :
+    O.WF (.map_has_type P env xs u t) := by
+  have h' := h
+  rw [hO.map_has_type _ _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
+  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2, h])
 
 end Inversion
 

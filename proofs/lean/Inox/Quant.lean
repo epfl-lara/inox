@@ -105,7 +105,7 @@ theorem ev_forall (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   obtain ⟨_, he⟩ := feval_bool_forall_inv he
   rcases he with ⟨rfl, vs, h1⟩ | ⟨rfl, h3⟩
   · rcases ftyped_ok hO h1 with ⟨hp, hi⟩ | ⟨_, e⟩
-    · obtain ⟨u, rfl, hu⟩ := (pht_one hO P _ x T vs).1 hp
+    · obtain ⟨u, rfl, hu⟩ := (pht_one hO P _ x T vs (qbinder_wf hS.data hPD hpl hB)).1 hp
       have huT : HasV D u T := hasV_of_has_type hO hS.data hPD hpl hB hu
       rw [instance_one] at hi
       obtain ⟨_, hM⟩ := ih _ _ (envTy_bound hE huT) hi
@@ -122,7 +122,7 @@ theorem ev_forall (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     · rfl
     intro w hwT hwc hwv
     obtain ⟨u, rfl, huT, hu⟩ := value_of_typeof hO hS.data hPD hpl (.Env tys vars) hB hwT
-    have hpu := (pht_one hO P (.Env tys vars) x T [u]).2 ⟨u, rfl, hu⟩
+    have hpu := (pht_one hO P (.Env tys vars) x T [u] (qbinder_wf hS.data hPD hpl hB)).2 ⟨u, rfl, hu⟩
     rcases ftyped_ok hO (h3 [u]) with ⟨_, hi⟩ | ⟨hpf, _⟩
     · rw [instance_one] at hi
       obtain ⟨_, hM⟩ := ih _ _ (envTy_bound hE huT) hi
@@ -135,11 +135,11 @@ theorem ev_forall (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
 are of such types and may be refined, is a value of the type for the bridge. -/
 theorem hasV_of_has_type_w (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
     {env : Env} {x : Id} {T : Ty} (hB : QBinder D S x T) {u : Value}
-    (h : O.has_type P env u T = true) : HasV D u T := by
+    (hw : O.WF (.has_type P env u T)) (h : O.has_type P env u T = true) : HasV D u T := by
   rcases hB.data with rfl | rfl | hsd
-  · rw [hO.has_type] at h; cases u <;> simp_all [HasV]
-  · rw [hO.has_type] at h; cases u <;> simp_all [HasV]
-  · exact hasV_of_has_type_k hO hD hsd hPD _ u T env (Nat.lt_succ_self _) hB.ty.1 hB.ty.2 h
+  · rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
+  · rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
+  · exact hasV_of_has_type_k hO hD hsd hPD _ u T env (Nat.lt_succ_self _) hB.ty.1 hB.ty.2 hw h
 
 /-- Where a universal quantifier is true, its body is true at each value of its type, in the
 program, in the models where the calls and the variables agree: whether or not the fields of the
@@ -149,18 +149,18 @@ theorem forall_at (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
     (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
     (ih : Ev G O P D S n ((x, T) :: Γ) b .BooleanType) {env : Env} (hE : EnvTy D Γ env)
     (h : feval G O P n env (.BoolForall [.Param x T] b) = .Ok (.BoolV true)) {u : Value}
-    (hu : O.has_type P env u T = true) {M : SmtModel} (hw : model_wf M)
+    (hwT : ∀ u, O.WF (.has_type P env u T)) (hu : O.has_type P env u T = true) {M : SmtModel} (hw : model_wf M)
     (hc : CallsOk G O P D S n M) (hV : VarsOk D Γ env M) :
     __smtx_model_eval (native_model_push M (nm x) (trT D T) (trV D u))
       (substSmt (boundSubst (ptys D [(x, T)])) (tr D S ((x, T) :: Γ) b)) =
         SmtValue.Boolean true := by
   cases env with
   | Env tys vars =>
-  have huT : HasV D u T := hasV_of_has_type_w hO hS.data hPD hB hu
+  have huT : HasV D u T := hasV_of_has_type_w hO hS.data hPD hB (hwT u) hu
   obtain ⟨_, h⟩ := feval_bool_forall_inv h
   rcases h with ⟨e, -⟩ | ⟨-, h3⟩
   · cases e
-  have hpu := (pht_one hO P (.Env tys vars) x T [u]).2 ⟨u, rfl, hu⟩
+  have hpu := (pht_one hO P (.Env tys vars) x T [u] hwT).2 ⟨u, rfl, hu⟩
   rcases ftyped_ok hO (h3 [u]) with ⟨_, hi⟩ | ⟨hpf, _⟩
   · rw [instance_one] at hi
     obtain ⟨_, hM⟩ := ih _ _ (envTy_bound hE huT) hi
@@ -568,8 +568,8 @@ theorem has_type_of_hasV (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : Pro
     {x : Id} {T : Ty} (hB : QBinder D S x T) {u : Value} (h : HasV D u T) (env : Env) :
     O.has_type P env u T = true := by
   rcases hB.data with rfl | rfl | hsd
-  · cases u <;> simp_all [HasV, hO.has_type]
-  · cases u <;> simp_all [HasV, hO.has_type]
+  · rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u <;> simp_all [HasV]
+  · rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u <;> simp_all [HasV]
   · exact (has_type_iff_k hO hD hsd hPD hpl _ u T env (Nat.lt_succ_self _) hB.ty.1 hB.ty.2).mpr h
 
 theorem params_map_ids : ∀ ps : List (Id × Ty),
@@ -582,17 +582,30 @@ theorem paramPairs_map : ∀ ps : List (Id × Ty),
   | [] => rfl
   | _ :: ps => by simp [paramPairs, paramPairs_map ps]
 
+theorem pht_bounds_wf (hD : DataOk D) {P : Program} (hPD : ProgData D P)
+    (hpl : ProgPlain D P) :
+    ∀ {ps : List (Id × Ty)}, (∀ p ∈ ps, QBinder D S p.1 p.2) → ∀ (vs : List Value) (env : Env),
+      O.WF (.params_have_types P env vs (ps.map fun p => Param.Param p.1 p.2))
+  | [], _, vs, env => by cases vs <;> wf_leaf
+  | (x, T) :: ps, hB, vs, env => by
+    cases vs with
+    | nil => wf_leaf
+    | cons v vs =>
+      obtain ⟨β, h1⟩ := qbinder_wf (env := env) hD hPD hpl (hB (x, T) List.mem_cons_self) v
+      exact wf_params_cons h1 fun _ =>
+        pht_bounds_wf hD hPD hpl (fun p hp => hB p (List.mem_cons_of_mem _ hp)) vs _
+
 theorem pht_bounds (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
     (hpl : ProgPlain D P) :
     ∀ {ps : List (Id × Ty)}, (∀ p ∈ ps, QBinder D S p.1 p.2) → ∀ (vs : List Value) (env : Env),
       O.params_have_types P env vs (ps.map fun p => Param.Param p.1 p.2) = true ↔
         List.Forall₂ (fun u p => HasV D u p.2) vs ps
-  | [], _, vs, env => by cases vs <;> simp [hO.params_have_types]
+  | [], _, vs, env => by cases vs <;> simp (disch := wf_leaf) [hO.params_have_types]
   | (x, T) :: ps, hB, vs, env => by
     cases vs with
-    | nil => simp [hO.params_have_types]
+    | nil => simp (disch := wf_leaf) [hO.params_have_types]
     | cons v vs =>
-      rw [hO.params_have_types]
+      rw [hO.params_have_types _ _ _ _ (pht_bounds_wf hD hPD hpl hB _ _)]
       simp only [List.map_cons, Bool.and_eq_true, List.forall₂_cons]
       have hB0 := hB (x, T) List.mem_cons_self
       rw [pht_bounds hO hD hPD hpl (fun p hp => hB p (List.mem_cons_of_mem _ hp))]
