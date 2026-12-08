@@ -36,9 +36,19 @@ def ArgTy : Ty → Prop
 /-- The types of `Ts` are of `ArgTy`. -/
 def ArgTys (Ts : List Ty) : Prop := ∀ T ∈ Ts, ArgTy T
 
-/-- The typing of function values by the oracle `O` in the program `P`. -/
+/-- A value of the type `T` whose applications, where it is a function value, don't depend on
+the truth of quantifiers: the evaluator of the proofs, which gives quantifiers a truth value,
+applies it as the semantics does, to results that are such values too. -/
+def PureAt (O : Oracle) (P : Program) : Ty → Value → Prop
+  | .FunctionType _ B, f => (∀ n vs, fapply noGraph O P n f vs = apply O P n f vs) ∧
+      ∀ n vs r, apply O P n f vs = .Ok r → PureAt O P B r
+  | _, _ => True
+
+/-- The typing of function values by the oracle `O` in the program `P`, of the function values
+whose applications don't depend on the truth of quantifiers (`PureAt`). -/
 def oracleTyping (O : Oracle) (P : Program) : FunTyping :=
-  ⟨fun v As B => O.Det (.has_type P noEnv v (.FunctionType As B)) true⟩
+  ⟨fun v As B => O.Det (.has_type P noEnv v (.FunctionType As B)) true ∧
+    PureAt O P (.FunctionType As B) v⟩
 
 variable {O : Oracle} {P : Program} {D : List Data}
 
@@ -60,7 +70,8 @@ theorem has_type_of_hasV_arg [FunTyping] (hO : O.Sound) (env : Env) {v : Value} 
 /-- A value that the oracle types at a type of `ArgTy` is a value of the bridge of that type,
 where the function values are typed by the oracle. -/
 theorem hasV_of_has_type_arg (hO : O.Sound) {v : Value} {T : Ty} (hT : ArgTy T)
-    (hF : FragTy D T) (hw : O.WF (.has_type P noEnv v T)) (h : O.has_type P noEnv v T = true) :
+    (hF : FragTy D T) (hw : O.WF (.has_type P noEnv v T)) (h : O.has_type P noEnv v T = true)
+    (hp : PureAt O P T v) :
     letI := oracleTyping O P; HasV D v T := by
   letI := oracleTyping O P
   have h0 := h
@@ -75,7 +86,7 @@ theorem hasV_of_has_type_arg (hO : O.Sound) {v : Value} {T : Ty} (hT : ArgTy T)
   case FunctionType As B =>
     cases v <;> simp at h
     simp only [HasV]
-    exact ⟨hF, hO.det_true hw h0⟩
+    exact ⟨hF, hO.det_true hw h0, hp⟩
 
 /-- The lists of values that the oracle types at types of `ArgTy` and of the bridge. -/
 theorem have_types_iff (hO : O.Sound) (env : Env) : ∀ {vs : List Value} {Ts : List Ty},
@@ -158,7 +169,21 @@ theorem det_of_hasV_arg' (hO : O.Sound) {v : Value} {T : Ty} (hT : ArgTy T)
   · simp only [not_forall, not_not] at hf
     obtain ⟨As, B, rfl⟩ := hf
     cases v <;> try (simp [HasV] at h; done)
-    exact h.2
+    exact h.2.1
+
+/-- A function value of the bridge that the oracle types is applied as the semantics applies
+it. -/
+theorem pure_of_hasV (O : Oracle) (P : Program) {D : List Data} {f : Value} {As : List Ty}
+    {B : Ty} (h : letI := oracleTyping O P; HasV D f (.FunctionType As B)) :
+    PureAt O P (.FunctionType As B) f := by
+  letI := oracleTyping O P
+  cases f <;> try (simp [HasV] at h; done)
+  exact h.2.2
+
+theorem fapply_none_of_hasV (O : Oracle) (P : Program) {D : List Data} {f : Value}
+    {As : List Ty} {B : Ty} (h : letI := oracleTyping O P; HasV D f (.FunctionType As B))
+    (n : Int) (vs : List Value) : fapply noGraph O P n f vs = apply O P n f vs :=
+  (pure_of_hasV O P h).1 n vs
 
 theorem has_type_of_hasV_arg' (hO : O.Sound) {v : Value} {T : Ty} (hT : ArgTy T)
     (h : letI := oracleTyping O P; HasV D v T) : O.has_type P noEnv v T = true :=
@@ -215,7 +240,10 @@ theorem appSig_noGraph (hO : O.Sound) (hR : O.Respects) {s : Sig} {As : List Ty}
     rw [hret]
     cases hvs with
     | cons hf hvs =>
-    rw [Inox.FMono.fapply_none hO] at ha
+    have hfp : PureAt O P (.FunctionType As B) f := by
+      cases f <;> try (simp [HasV] at hf; done)
+      exact hf.2.2
+    rw [hfp.1] at ha
     have hfT := has_type_of_hasV_arg' (P := P) hO (T := .FunctionType As B) trivial hf
     have hF : FragTy D B := by
       cases f <;> try (simp [HasV] at hf; done)
@@ -235,7 +263,7 @@ theorem appSig_noGraph (hO : O.Sound) (hR : O.Respects) {s : Sig} {As : List Ty}
       exact hO.wf_function_has_type ⟨_, hfD⟩ (hO.det hfD)
     exact hasV_of_has_type_arg hO hB hF (hO.wf_apply_result hfw hfn
       ((have_types_iff hO noEnv (have_types_wf_of_hasV hO hAs hvs)).2
-        (have_types_of_hasV hO hAs hvs)) ha) hr
+        (have_types_of_hasV hO hAs hvs)) ha) hr (hfp.2 _ _ _ ha)
   · rw [hps] at hvs hvs'
     cases hvs with
     | cons hf hvs =>
@@ -243,7 +271,14 @@ theorem appSig_noGraph (hO : O.Sound) (hR : O.Respects) {s : Sig} {As : List Ty}
     | cons hf' hvs' =>
     simp only [List.map_cons, List.cons.injEq] at he
     refine ⟨n, ?_⟩
-    rw [Inox.FMono.fapply_none hO] at ha ⊢
+    have hfp : PureAt O P (.FunctionType As B) f := by
+      cases f <;> try (simp [HasV] at hf; done)
+      exact hf.2.2
+    have hfp' : PureAt O P (.FunctionType As B) f' := by
+      cases f' <;> try (simp [HasV] at hf'; done)
+      exact hf'.2.2
+    rw [hfp.1] at ha
+    rw [hfp'.1]
     obtain ⟨v', hv', hsame⟩ := (apply_same hR n
       (same_of_trV (T := .FunctionType As B) trivial hf hf' he.1)
       (sames_of_trV hAs hvs hvs' he.2)).rr.ok ha

@@ -204,7 +204,7 @@ theorem get_eval_any {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN :
 
 /-- The body of the encoder's `equals` on the parameters `b1` and `b2`. -/
 def equalsBody (N : Names) (b1 b2 y : Id) : Expr :=
-  .BoolForall [.Param y (.TypeParameter N.T)]
+  .Forall [.Param y (.TypeParameter N.T)]
     (.Equals (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable y])
       (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable y]))
 

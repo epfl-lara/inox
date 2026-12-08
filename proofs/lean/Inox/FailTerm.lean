@@ -222,7 +222,7 @@ theorem tr_bool {e : Expr} (h : HasTy D S Γ e .BooleanType) :
 
 theorem fbool_of {n : Int} {e : Expr} {b : Bool} (h : feval G O P n env e = .Ok (.BoolV b)) :
     feval_bool G O P n env e = .Ok b := by
-  rw [Semantics.feval_bool, h]
+  rw [Semantics.feval_boolA, h]
 
 include hO in
 /-- Two values with some fuel are values with the same fuel. -/

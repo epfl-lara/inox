@@ -1004,7 +1004,7 @@ def exprEq : Nat → Expr → Expr → Bool
       c == c' && (tps.length == tps'.length && (tps.zip tps').all fun p => tyEq 100 p.1 p.2) &&
         all es es'
     | .Let x a b, .Let y a' b' => x == y && exprEq n a a' && exprEq n b b'
-    | .BoolForall ps b, .BoolForall ps' b' => paramsEq 1000 ps ps' && exprEq n b b'
+    | .Forall ps b, .Forall ps' b' => paramsEq 1000 ps ps' && exprEq n b b'
     | .Lambda ps b, .Lambda ps' b' => paramsEq 1000 ps ps' && exprEq n b b'
     | .Application f es, .Application f' es' => exprEq n f f' && all es es'
     | .ElementOfSet a b, .ElementOfSet a' b' => exprEq n a a' && exprEq n b b'

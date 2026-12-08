@@ -18,7 +18,7 @@ open Inox.Semantics
 def boolRes (B : List Id) : Expr → Bool
   | .BooleanLiteral _ | .And _ | .Or _ | .Implies _ _ | .Not _ | .Equals _ _
   | .IsConstructor _ _ | .LessThan _ _ | .GreaterThan _ _ | .LessEquals _ _
-  | .GreaterEquals _ _ | .ElementOfSet _ _ | .BoolForall _ _ => true
+  | .GreaterEquals _ _ | .ElementOfSet _ _ => true
   | .IfExpr _ a b => boolRes B a && boolRes B b
   | .Let _ _ b => boolRes B b
   | .Assume _ b => boolRes B b
@@ -110,9 +110,6 @@ theorem eval_boolRes (hO : O.Sound) {P : Program} {B : List Id} {fuel : Int}
   | .BooleanLiteral _, _, _, _, he => by rw [eval] at he; cases he; exact ⟨_, rfl⟩
   | .And _, _, _, _, he => by rw [eval] at he; exact eval_and_bool he
   | .Or _, _, _, _, he => by rw [eval] at he; exact eval_or_bool he
-  | .BoolForall _ _, _, _, _, he => by
-    rw [eval] at he
-    rcases (Inox.Typing.bool_forall_inv hO he).2 with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> exact ⟨_, rfl⟩
   | .IfExpr c a b, env, v, h, he => by
     simp only [boolRes, Bool.and_eq_true] at h
     rw [eval] at he

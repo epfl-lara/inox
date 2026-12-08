@@ -670,7 +670,7 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
           encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple ks) u
       | none => false)
   | _, .Error, .Error, _, _ => true
-  | Γ, .BoolForall ps body, .BoolForall ps' body', .bool, _ =>
+  | Γ, .Forall ps body, .Forall ps' body', .bool, _ =>
     (match paramsCheck S Te ps ps' with
       | some ks => encodesCheck N S Te g ((param_ids ps).zip ks ++ Γ) body body' .bool true
       | none => paramsEq ps ps' && ps.all (fun p => inhabCheck Te (paramTy p)) &&
@@ -1616,7 +1616,7 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
         | _ => .error "a parameter"
       let b ← readExpr c n b
       -- an existential quantifier is the negation of the universal one of the negation
-      pure (if q == "forall" then .BoolForall ps b else .Not (.BoolForall ps (.Not b)))
+      pure (if q == "forall" then .Forall ps b else .Not (.Forall ps (.Not b)))
     | .expr (.expr [.atom "as", .atom "@", _] :: f :: args) => do
       pure (.Application (← readExpr c n f) (← args.mapM (readExpr c n)))
     | .expr [.atom "as", .atom k, .expr (.atom t :: ts)] =>
@@ -1681,7 +1681,7 @@ partial def kindOf (S : CSig) (Γ : List (Id × Kind)) : Expr → Kind
   | .Variable x => (Γ.lookup x).getD .int
   | .BooleanLiteral _ | .LessThan _ _ | .GreaterThan _ _ | .LessEquals _ _
   | .GreaterEquals _ _ | .Equals _ _ | .Not _ | .And _ | .Or _ | .Implies _ _
-  | .IsConstructor _ _ | .BoolForall _ _ | .ElementOfSet _ _ | .SubsetOf _ _ => .bool
+  | .IsConstructor _ _ | .Forall _ _ | .ElementOfSet _ _ | .SubsetOf _ _ => .bool
   | .FiniteSet _ t => .set (tyKind t)
   | .FractionLiteral _ _ | .BVLiteral _ _ _ | .BVUnsignedToSigned _ | .BVSignedToUnsigned _
   | .StringLiteral _ | .StringConcat _ _ | .SubString _ _ _ => .prim

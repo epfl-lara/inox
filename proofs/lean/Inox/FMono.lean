@@ -248,28 +248,44 @@ theorem feval_mono_all_k (hO : O.Sound) (hA : A.Le A') :
 
 /-- Fuel monotonicity of `eval`: with more fuel, the result is the same unless it was
 `OutOfFuel`. -/
-theorem feval_mono_all (hO : O.Sound) (hA : A.Le A') (hnm : n ≤ m) (e : Expr) (env : Env) :
+theorem feval_mono_allA (hO : O.Sound) (hA : A.Le A') (hnm : n ≤ m) (e : Expr) (env : Env) :
     Le (fevalA A G O P n env e) (fevalA A' G O P m env e) :=
   feval_mono_all_k hO hA _ n m (Nat.le_refl _) hnm e env
 
-theorem fpred_mono_all (hO : O.Sound) (hA : A.Le A') (hnm : n ≤ m) :
+theorem fpred_mono_allA (hO : O.Sound) (hA : A.Le A') (hnm : n ≤ m) :
     0 < n → ∀ e env, Le (fevalA A G O P (n - 1) env e) (fevalA A' G O P (m - 1) env e) :=
-  fun _ => feval_mono_all hO hA (by omega)
+  fun _ => feval_mono_allA hO hA (by omega)
 
-theorem fcall_mono_all (hO : O.Sound) (hA : A.Le A') (hnm : n ≤ m) (f tps tenv vs) :
+theorem fcall_mono_allA (hO : O.Sound) (hA : A.Le A') (hnm : n ≤ m) (f tps tenv vs) :
     Le (fcallA A G O P n f tps tenv vs) (fcallA A' G O P m f tps tenv vs) :=
-  le_call_of hnm (fpred_mono_all hO hA hnm) f tps tenv vs
+  le_call_of hnm (fpred_mono_allA hO hA hnm) f tps tenv vs
 
-theorem fapply_mono_all (hO : O.Sound) (hA : A.Le A') (hnm : n ≤ m) (f : Value) (vs : List Value) :
+theorem fapply_mono_allA (hO : O.Sound) (hA : A.Le A') (hnm : n ≤ m) (f : Value) (vs : List Value) :
     Le (fapplyA A G O P n f vs) (fapplyA A' G O P m f vs) :=
-  le_apply_of hnm (fpred_mono_all hO hA hnm) f vs
+  le_apply_of hnm (fpred_mono_allA hO hA hnm) f vs
+
+theorem feval_mono_all (hO : O.Sound) (hnm : n ≤ m) (e : Expr) (env : Env) :
+    Le (fevalA A G O P n env e) (fevalA A G O P m env e) :=
+  feval_mono_allA hO (Asm.Le.refl A) hnm e env
+
+theorem fpred_mono_all (hO : O.Sound) (hnm : n ≤ m) :
+    0 < n → ∀ e env, Le (fevalA A G O P (n - 1) env e) (fevalA A G O P (m - 1) env e) :=
+  fpred_mono_allA hO (Asm.Le.refl A) hnm
+
+theorem fcall_mono_all (hO : O.Sound) (hnm : n ≤ m) (f tps tenv vs) :
+    Le (fcallA A G O P n f tps tenv vs) (fcallA A G O P m f tps tenv vs) :=
+  fcall_mono_allA hO (Asm.Le.refl A) hnm f tps tenv vs
+
+theorem fapply_mono_all (hO : O.Sound) (hnm : n ≤ m) (f : Value) (vs : List Value) :
+    Le (fapplyA A G O P n f vs) (fapplyA A G O P m f vs) :=
+  fapply_mono_allA hO (Asm.Le.refl A) hnm f vs
 
 /-- A closure applied to values has at most one result, whatever the fuel. -/
 theorem fapply_ok_unique (hO : O.Sound) {f : Value} {vs : List Value} {v v' : Value}
     (h : fapplyA A G O P n f vs = .Ok v) (h' : fapplyA A G O P m f vs = .Ok v') : v = v' := by
   rcases Int.le_total n m with hnm | hnm
-  · have := (fapply_mono_all hO (Asm.Le.refl A) hnm f vs).ok h; rw [h'] at this; cases this; rfl
-  · have := (fapply_mono_all hO (Asm.Le.refl A) hnm f vs).ok h'; rw [h] at this; cases this; rfl
+  · have := (fapply_mono_allA hO (Asm.Le.refl A) hnm f vs).ok h; rw [h'] at this; cases this; rfl
+  · have := (fapply_mono_allA hO (Asm.Le.refl A) hnm f vs).ok h'; rw [h] at this; cases this; rfl
 
 end
 
@@ -290,7 +306,7 @@ theorem finstance_mono {A A' : Asm} (hO : O.Sound) (hA : A.Le A') {n m : Int} (h
   | Env tys vars =>
     dsimp only
     split
-    · exact feval_mono_all hO hA hnm _ _
+    · exact feval_mono_allA hO hA hnm _ _
     · exact Le.refl _
     · exact Le.refl _
 
@@ -312,7 +328,7 @@ theorem finstance_det {A : Asm} (hO : O.Sound) {n m : Int}
 
 theorem fevalA_le {A A' : Asm} (hO : O.Sound) (hA : A.Le A') {n : Int} {env : Env} {e : Expr}
     {v : Value} (h : fevalA A G O P n env e = .Ok v) : fevalA A' G O P n env e = .Ok v :=
-  (feval_mono_all hO hA (Int.le_refl n) e env).ok h
+  (feval_mono_allA hO hA (Int.le_refl n) e env).ok h
 
 /-- What the truth at a depth says of a quantifier. -/
 theorem asmD_node_inv {g : Env → List Param → Expr → List Value → Depth} {env : Env}

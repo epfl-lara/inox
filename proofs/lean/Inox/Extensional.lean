@@ -531,11 +531,11 @@ theorem trV_eq_of_fapply_eq (hO : O.Sound) {As : List Ty} {B : Ty} (hAb : ∀ T 
     · obtain ⟨a, n, hn⟩ := hh
       refine .inr ⟨a, a, ⟨n, hn⟩, ⟨n, ?_⟩, (value_eq_base' hO (hbf vs hvs a ⟨n, hn⟩) a).2 rfl⟩
       have := h n vs
-      rw [Inox.FMono.fapply_none hO, Inox.FMono.fapply_none hO] at this
+      rw [fapply_none_of_hasV O P hf, fapply_none_of_hasV O P hg] at this
       rw [← this]; exact hn
     · refine .inl ⟨fun a ha => hh ⟨a, ha⟩, fun a ⟨n, hn⟩ => hh ⟨a, n, ?_⟩⟩
       have := h n vs
-      rw [Inox.FMono.fapply_none hO, Inox.FMono.fapply_none hO] at this
+      rw [fapply_none_of_hasV O P hf, fapply_none_of_hasV O P hg] at this
       rw [this]; exact hn
   exact (trV_closure_iff hpf hpg).2 (.step (.inr ⟨As, hpf, hpg, hal, alike_symm hO hbf hal⟩))
 
@@ -562,7 +562,7 @@ theorem appSig_ext (hO : O.Sound) (hR : O.Respects) (hE : IsExt P) {s : Sig} {As
     rw [hret]
     cases hvs with
     | cons hf hvs =>
-    rw [Inox.FMono.fapply_none hO] at ha
+    rw [fapply_none_of_hasV O P hf] at ha
     have hfT := has_type_of_hasV_arg' (P := P) hO (T := .FunctionType As B) trivial hf
     have hF : FragTy D B := by
       cases f <;> try (simp [HasV] at hf; done)
@@ -570,7 +570,7 @@ theorem appSig_ext (hO : O.Sound) (hR : O.Respects) (hE : IsExt P) {s : Sig} {As
     exact hasV_of_has_type_arg hO hB hF (by cases B <;> first | exact hBb.elim | wf_leaf)
       (apply_has_type hO (det_of_hasV_arg' (P := P) hO (T := .FunctionType As B) trivial hf).wf hfT
         ((have_types_iff hO noEnv (have_types_wf_of_hasV hO hAs hvs)).2
-          (have_types_of_hasV hO hAs hvs)) ha)
+          (have_types_of_hasV hO hAs hvs)) ha) ((pure_of_hasV O P hf).2 _ _ _ ha)
   · rw [hps] at hvs hvs'
     cases hvs with
     | cons hf hvs =>
@@ -584,10 +584,10 @@ theorem appSig_ext (hO : O.Sound) (hR : O.Respects) (hE : IsExt P) {s : Sig} {As
     subst hvv
     have hty := (have_types_iff hO noEnv (have_types_wf_of_hasV (P := P) hO hAs hvs)).2
       (have_types_of_hasV (P := P) hO hAs hvs)
-    rw [Inox.FMono.fapply_none hO] at ha
+    rw [fapply_none_of_hasV O P hf] at ha
     have hag := (agrees_same hO hR hAb hbf hx).1 ⟨hpf, fun _ _ _ => Iff.rfl⟩
     obtain ⟨m, hm⟩ := (hag.2 vs hty v).1 ⟨n, ha⟩
-    exact ⟨m, v, by rw [Inox.FMono.fapply_none hO]; exact hm, rfl⟩
+    exact ⟨m, v, by rw [fapply_none_of_hasV O P hf']; exact hm, rfl⟩
   · have hT' : T = .FunctionType As B := by
       cases hp : s.params with
       | nil => simp [hp] at hps

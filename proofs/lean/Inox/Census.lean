@@ -34,7 +34,7 @@ def headName : Inox.Semantics.Expr → String
   | .Application .. => "Application"
   | .Lambda .. => "Lambda"
   | .Forall .. => "Forall"
-  | .BoolForall .. => "BoolForall"
+  | .Forall .. => "Forall"
   | .PropAnd .. => "PropAnd"
   | .PropOr .. => "PropOr"
   | .PropImplies .. => "PropImplies"
@@ -154,7 +154,7 @@ def blame (S : LSig) (Γ : Id → Option (Expr × LK)) : Nat → Expr → Expr �
     else
       let inner := match e, e' with
         | q, .Assume p (.BooleanLiteral true) => blame S Γ n q p
-        | .BoolForall [_] b, .Implies (.BooleanLiteral true) b' => blame S Γ n b b'
+        | .Forall [_] b, .Implies (.BooleanLiteral true) b' => blame S Γ n b b'
         | .FunctionInvocation f [] es, b' =>
           if (match b' with | .FunctionInvocation .. => false | _ => true) then
             (S.inl f).bind fun (ps, body) => blame S (inlineCtx Γ ps es) n body b'
@@ -172,7 +172,7 @@ def blame (S : LSig) (Γ : Id → Option (Expr × LK)) : Nat → Expr → Expr �
             else none
           | .TupleSelect a _, .TupleSelect a' _ | .ADTSelector a _, .ADTSelector a' _ =>
             blame S Γ n a a'
-          | .BoolForall _ b, .BoolForall _ b' | .Let _ _ b, b' => blame S Γ n b b'
+          | .Forall _ b, .Forall _ b' | .Let _ _ b, b' => blame S Γ n b b'
           | _, _ => none
       some (inner.getD (e, e'))
 
@@ -212,7 +212,7 @@ def ppE : Nat → Inox.Semantics.Expr → String
     | .IsConstructor a c => s!"(is {ppE n a} {c})"
     | .Let x a b => s!"(let {x} {ppE n a} {ppE n b})"
     | .Lambda ps b => s!"(lambda ({" ".intercalate (ps.map fun | .Param x T => s!"{x}:{ppT 4 T}")}) {ppE n b})"
-    | .BoolForall ps b => s!"(forall ({" ".intercalate (ps.map fun | .Param x T => s!"{x}:{ppT 4 T}")}) {ppE n b})"
+    | .Forall ps b => s!"(forall ({" ".intercalate (ps.map fun | .Param x T => s!"{x}:{ppT 4 T}")}) {ppE n b})"
     | .Assume p b => s!"(assume {ppE n p} {ppE n b})"
     | e => match kids e with
       | some (_, es) => s!"({headName e}{String.join (es.map fun a => " " ++ ppE n a)})"
