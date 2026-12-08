@@ -161,7 +161,7 @@ theorem no_solution_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSound
     obtain ⟨n, hn⟩ := hsol q hq
     rcases h with ⟨q', hqq, htr⟩ | ⟨p, hp, hpt, htr⟩
     · exact ⟨q', hasTy_of_q hqq, htr.trans (tr_of_q hqq), n, _, eval_of_q hqq _ _ hn⟩
-    · exact ⟨p, hpt, htr, n, _, cond_eval q hn p hp⟩
+    · exact ⟨p, hpt, htr, n, _, eval_of_pHolds hpt (cond_eval q hn p hp)⟩
   refine no_good_model_of_accept_only sound hty
     (Agrees G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r)
       (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)) hAccept hr hcheck htrust
@@ -180,7 +180,7 @@ theorem no_solution_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSound
   obtain ⟨n, hn⟩ := hsol q hq
   rcases h with ⟨q', hqq, htr⟩ | ⟨p, hp, hpt, htr⟩
   · exact ⟨q', hasTy_of_q hqq, htr.trans (tr_of_q hqq), n, eval_of_q hqq _ _ hn⟩
-  · exact ⟨p, hpt, htr, n, cond_eval q hn p hp⟩
+  · exact ⟨p, hpt, htr, n, eval_of_pHolds hpt (cond_eval q hn p hp)⟩
 
 /-- `no_solution_of_reachedA`, where the facts that the check doesn't cover are trusted at the
 values of a solution. The query of an accepted certificate has no solution in the program of the
@@ -270,7 +270,7 @@ theorem base_true_of_solution {G : Graph} {O : Oracle} (hO : O.Sound) (hty : Log
         .Ok (.BoolV true) := by
     rcases h with ⟨q', hqq, htr⟩ | ⟨p, hp, hpt, htr⟩
     · exact ⟨q', hasTy_of_q hqq, htr.trans (tr_of_q hqq), eval_of_q hqq _ _ hn⟩
-    · exact ⟨p, hpt, htr, cond_eval q hn p hp⟩
+    · exact ⟨p, hpt, htr, eval_of_pHolds hpt (cond_eval q hn p hp)⟩
   obtain ⟨_, hM⟩ := ev hO hty hS hP.data (call_ty' hO hty hS hP n) hpt _ _ hEnv hp
   rw [htr, hM _ hwf (hA.1 n) hA.2]
   rfl

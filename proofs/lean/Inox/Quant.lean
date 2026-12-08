@@ -148,7 +148,7 @@ theorem hasV_of_has_type_w (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : P
 /-- Where a universal quantifier is true, its body is true at each value of its type, in the
 program, in the models where the calls and the variables agree: whether or not the fields of the
 datatypes are refined, which `ev_forall` doesn't allow. -/
-theorem forall_at (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
+theorem forall_at (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     {Γ : List (Id × Ty)} {x : Id} {T : Ty} {b : Expr} (hB : QBinder D S x T)
     (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
     (ih : ∀ m, Ev G O P D S m ((x, T) :: Γ) b .BooleanType) {env : Env} (hE : EnvTy D Γ env)
@@ -828,6 +828,14 @@ theorem pHolds_of_eval {env : Env} {p : Expr} (h : feval G O P n env p = .Ok (.B
   cases p <;> first
     | exact h
     | (rw [fevalA] at h; cases h)
+
+/-- A Boolean of the fragment that holds evaluates to `true`. -/
+theorem eval_of_pHolds {Γ : List (Id × Ty)} {env : Env} {p : Expr}
+    (h : HasTy D S Γ p .BooleanType) (hp : PHolds G O P n env p) :
+    feval G O P n env p = .Ok (.BoolV true) := by
+  cases p <;> first
+    | exact hp
+    | (cases h; done)
 
 theorem cond_eval_lt {env : Env} : ∀ (k : Nat) (q : Expr), sizeOf q < k →
     feval G O P n env q = .Ok (.BoolV true) →

@@ -747,7 +747,9 @@ def infer (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Optio
       else none
     | _ => none
   | .Assume p b =>
-    if infer D S Γ p = some .bool || inferForall D S Γ p then infer D S Γ b else none
+    if infer D S Γ p = some .bool then infer D S Γ b else none
+  | .PropAssume p b =>
+    if inferForall D S Γ p then infer D S Γ b else none
   | .ADT c [] args =>
     match findCtor D c with
     | some (d, _, fs) =>
@@ -1710,15 +1712,23 @@ private theorem infer_sound_assume (hF : FoData D) (S : List Sig) (Γ : List (Id
     (h : infer D S Γ (Expr.Assume p b) = some k) : HasTy D S Γ (Expr.Assume p b) k.ty := by
   simp only [infer] at h
   split at h
-  · rename_i hc
-    by_cases hp : infer D S Γ p = some .bool
-    · exact .assume (ih.sInfer Γ p (by simp; omega) .bool hp) (ih.sInfer Γ b (by simp) k h)
-    · have hf : inferForall D S Γ p = true := by simpa [hp] using hc
-      obtain ⟨x, T, q, rfl, hB, hq⟩ := inferForall_spec hF hf
-      have : sizeOf q < sizeOf (Expr.Assume (.Forall [.Param x T] q) b) := by
-        simp only [Expr.Assume.sizeOf_spec, Expr.Forall.sizeOf_spec]; omega
-      exact .assumeAll hB (ih.sInfer ((x, T) :: Γ) q (by simp; omega) .bool hq)
-          (ih.sInfer Γ b (by simp) k h)
+  · rename_i hp
+    exact .assume (ih.sInfer Γ p (by simp; omega) .bool hp) (ih.sInfer Γ b (by simp) k h)
+  · cases h
+
+/-- `infer_sound` for `Expr.PropAssume`. -/
+private theorem infer_sound_propAssume (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty))
+    (k : K) (ih : SoundBelow D S (sizeOf (Expr.PropAssume p b)))
+    (h : infer D S Γ (Expr.PropAssume p b) = some k) :
+    HasTy D S Γ (Expr.PropAssume p b) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i hf
+    obtain ⟨x, T, q, rfl, hB, hq⟩ := inferForall_spec hF hf
+    have : sizeOf q < sizeOf (Expr.PropAssume (.Forall [.Param x T] q) b) := by
+      simp only [Expr.PropAssume.sizeOf_spec, Expr.Forall.sizeOf_spec]; omega
+    exact .assumeAll hB (ih.sInfer ((x, T) :: Γ) q (by simp; omega) .bool hq)
+        (ih.sInfer Γ b (by simp) k h)
   · cases h
 
 /-- `infer_sound` for `Expr.ADT`. -/
@@ -1875,6 +1885,8 @@ private theorem infer_sound_step (_hD : DataOk D) (hF : FoData D) (S : List Sig)
   | .FunctionInvocation _ (_ :: _) _, _, k, h => by simp [infer] at h
   | .Application _ _, hlt, k, h => infer_sound_application S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
   | .Assume _ _, hlt, k, h => infer_sound_assume hF S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .PropAssume _ _, hlt, k, h =>
+    infer_sound_propAssume hF S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
   | .ADT _ [] _, hlt, k, h => infer_sound_adt S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
   | .ADT _ (_ :: _) _, _, k, h => by simp [infer] at h
   | .Tuple _, hlt, k, h => infer_sound_tuple hF S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
@@ -2613,7 +2625,9 @@ mutual
 def inferQ (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (e : Expr) : Option Expr :=
   if infer D S Γ e = some .bool then some e else
   match e with
-  | .Assume p b => if formulaCheck D S Γ p then inferQ D S Γ b else none
+  | .Assume p b => if infer D S Γ p = some .bool then inferQ D S Γ b else none
+  | .PropAssume (.Forall ps q) b =>
+    if formulaCheck D S Γ (.Forall ps q) then inferQ D S Γ b else none
   | .IfExpr c a b =>
     if infer D S Γ c = some .bool then
       match inferQ D S Γ a, inferQ D S Γ b with
@@ -2876,7 +2890,12 @@ theorem inferQ_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (
     · rename_i p b _
       split at h
       · rename_i hp
-        exact .assume (formula_sound hD hF S Γ p hp) (inferQ_sound hD hF S Γ b e' h)
+        exact .assume (infer_sound hD hF S Γ p .bool hp) (inferQ_sound hD hF S Γ b e' h)
+      · cases h
+    · rename_i ps q b _
+      split at h
+      · rename_i hp
+        exact .assumeQ (formula_sound hD hF S Γ _ hp) (inferQ_sound hD hF S Γ b e' h)
       · cases h
     · rename_i c a b _
       split at h
