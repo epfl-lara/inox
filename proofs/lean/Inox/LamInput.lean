@@ -593,6 +593,8 @@ theorem input_differ {O : Oracle} (hO : O.Sound) {R : InputRead} {x1 x2 : Id} {b
       (evalLP i D1.1 = true ∧ evalLP i D2.1 = true ∧ evalPV i D1.2 ≠ evalPV i D2.2) := by
   obtain ⟨_, _, bs, _, hs⟩ := hsol
   obtain ⟨n, hn⟩ := hs _ (by rw [hq]; exact List.mem_singleton_self _)
+  replace hn := Inox.FMono.feval_sound (Inox.FMono.ftruth_bool hn
+    (fun _ hv => by first | exact feval_not_bool hv | exact feval_and_bool' hv))
   exfalso
   simp [eval, eval_bool, hO.value_eq] at hn
 
@@ -1259,10 +1261,12 @@ theorem no_input_solution_lamApp {O : Oracle} (hO : O.Sound) {R : InputRead} (hT
   simp only [List.map, bind_all] at hbs
   cases hbs
   obtain ⟨n, hn⟩ := hs _ (by rw [hq]; exact List.mem_singleton_self _)
+  replace hn := Inox.FMono.feval_sound (Inox.FMono.ftruth_bool hn
+    (fun _ hv => by first | exact feval_not_bool hv | exact feval_and_bool' hv))
   simp only [eval, eval_and, eval_bool, env_vars, lookup_var, eval_list, dite_true] at hn
   generalize hlam : Value.ClosureV [Param.Param x .IntegerType] b
     (Env.Env [] [Binding.Binding f' (Value.ClosureV ps bf ef)]) = lam at hn
-  cases hA : O.value_eq R.program (.ClosureV ps bf ef) lam with
+  cases hA : O.value_eq R.program n (.ClosureV ps bf ef) lam with
   | Stuck => simp [hA] at hn
   | OutOfFuel => simp [hA] at hn
   | Ok same => rw [hO.value_eq] at hA; cases hA

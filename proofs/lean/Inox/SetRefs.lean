@@ -561,11 +561,14 @@ theorem no_input_solution_sets {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hft : R.funTysOk = true) (hTQ : O.TypingWF (Joined.linkProgram R r L)) :
     ∀ (is : List Interpretation), Joined.InputRead.InterpsTyped O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
+      Joined.InvsHeld O { R with interps := is }.program →
+      Joined.RefsHeld O { R with interps := is }.program →
       ∀ vs, ¬ Joined.InputSolution O { R with interps := is } vs := by
-  intro is hit hTW
+  intro is hit hTW hIH hRH
   have e1 : L.refinements { R with interps := is } = L.refinements R := Joined.refs_interps R is L
   refine Joined.no_input_solution_tr sound hO hty hAccept hr hcheck htrust hsrc L hapart hR hlink
     htyped hft hTQ is hit hTW (inputTrusted_of_setsCx hty hcx fun _ _ => trustedFacts_of_all ?_)
+    hIH hRH
   rw [e1]
   exact hall
 
@@ -587,11 +590,14 @@ theorem no_input_solution_setsNoCx {O : Oracle} (sound : LogosSound) (hO : O.Sou
     (hft : R.funTysOk = true) (hTQ : O.TypingWF (Joined.linkProgram R r L)) :
     ∀ (is : List Interpretation), Joined.InputRead.InterpsTyped O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
+      Joined.InvsHeld O { R with interps := is }.program →
+      Joined.RefsHeld O { R with interps := is }.program →
       ∀ vs, ¬ Joined.InputSolution O { R with interps := is } vs := by
-  intro is hit hTW
+  intro is hit hTW hIH hRH
   have e1 : L.refinements { R with interps := is } = L.refinements R := Joined.refs_interps R is L
   refine Joined.no_input_solution_tr sound hO hty hAccept hr hcheck htrust hsrc L hapart hR hlink
     htyped hft hTQ is hit hTW (inputTrusted_of_sets hty fun _ _ => trustedFacts_of_all ?_)
+    hIH hRH
   rw [e1]
   exact hall
 

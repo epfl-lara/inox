@@ -34,7 +34,6 @@ def headName : Inox.Semantics.Expr → String
   | .Application .. => "Application"
   | .Lambda .. => "Lambda"
   | .Forall .. => "Forall"
-  | .Forall .. => "Forall"
   | .PropAnd .. => "PropAnd"
   | .PropOr .. => "PropOr"
   | .PropImplies .. => "PropImplies"

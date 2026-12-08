@@ -30,7 +30,7 @@ section
 variable {O : Oracle}
 
 theorem keyEq_int (hO : O.Sound) (P : Program) : KeyEq O P IsInt valEq where
-  eq a b ha _ := by
+  eq fuel a b ha _ := by
     obtain ⟨n, rfl⟩ := ha
     rw [hO.value_eq]
     rfl
@@ -40,7 +40,7 @@ theorem keyEq_int (hO : O.Sound) (P : Program) : KeyEq O P IsInt valEq where
     simp only [valEq, decide_eq_true_eq] at h1 h2 ⊢; exact h1.trans h2
 
 theorem keyEq_none (P : Program) : KeyEq O P (fun _ => False) valEq where
-  eq _ _ h _ := h.elim
+  eq _ _ _ h _ := h.elim
   refl _ h := h.elim
   symm _ _ h _ _ := h.elim
   trans _ _ _ h _ _ _ _ := h.elim
@@ -124,8 +124,9 @@ theorem good_of_typed (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : E
     cases v <;> try simp at ht
     rename_i t xs
     refine ⟨t, xs, rfl, ?_⟩
+    obtain ⟨f, hf⟩ := ht.2
     exact canon_of_typed hO (keyEq_int hO P) (fun w hw => (has_type_int hO P env w).1 hw) (by twf)
-      ht.1 ht.2
+      ht.1 hf
   · trivial
 
 /-- A value of a variable of the input with bags relates to its encoding. -/
@@ -331,7 +332,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
   simp only [sigEmpty, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at hsig
   obtain ⟨⟨⟨⟨⟨⟨⟨hc, _⟩, _⟩, hs⟩, _⟩, hpc⟩, hm⟩, _⟩ := hsig
   exact {
-    sound := hO, names := hN, bags := hP, sort := hS, equals := hQ, h1x := h1, h2x := h2,
+    sound := hO, names := hN, bags := hP, sort := hS, equals := hQ,
     h12 := h12, keyS := keyEq_int hO _, key := keyEq_int hO _, keyOS := keyEq_none _,
     keyO := keyEq_none _
     elems := elems_int hO hTW
@@ -422,7 +423,8 @@ theorem no_input_solution_bags {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (_hRe : readInput (encodedInput certificate) sk ms true = .ok Re)
     (hlink : linkCheck Re r L0 = true) (htyped : typedCheck Re r L0 = true)
     (hft : Re.funTysOk = true) (hbags : check certificate R0 Re = true)
-    (hTW : O.TypingWF Re.program) (hTQ : O.TypingWF (linkProgram Re r L0)) :
+    (hTW : O.TypingWF Re.program) (hTQ : O.TypingWF (linkProgram Re r L0))
+    (hIH : InvsHeld O Re.program) (hRH : RefsHeld O Re.program) :
     ∀ (is : List Interpretation), O.TypingWF { R0 with interps := is }.program →
       ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   intro is hTW0 vs hs
@@ -436,7 +438,7 @@ theorem no_input_solution_bags {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     ⟨fun f T h => by simp [hu] at h, fun f tparams T h => by simp [hu] at h⟩
   obtain ⟨vs', hs'⟩ := solution_encoded hO (R0 := { R0 with interps := is }) hTW0 hTW hbags hs
   exact no_input_solution_at sound hO hty hAccept hr hcheck htrust hsrc hreached hlink htyped hft
-    hit hTW hTQ vs' hs'
+    hit hTW hTQ hIH hRH vs' hs'
 
 theorem unintTys_of_check {certificate : Logos.Sexp} {R0 Re : InputRead}
     (h : check certificate R0 Re = true) : Re.unintTys = [] := by
@@ -460,7 +462,8 @@ theorem no_input_solution_bagsTr {O : Oracle} (sound : LogosSound) (hO : O.Sound
     (_hRe : readInput (encodedInput certificate) sk ms true = .ok Re)
     (hlink : linkCheck Re r L0 = true) (htyped : typedCheck Re r L0 = true)
     (hft : Re.funTysOk = true) (hbags : check certificate R0 Re = true)
-    (hTW : O.TypingWF Re.program) (hTQ : O.TypingWF (linkProgram Re r L0)) :
+    (hTW : O.TypingWF Re.program) (hTQ : O.TypingWF (linkProgram Re r L0))
+    (hIH : InvsHeld O Re.program) (hRH : RefsHeld O Re.program) :
     ∀ (is : List Interpretation), O.TypingWF { R0 with interps := is }.program →
       ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   intro is hTW0 vs hs
@@ -469,6 +472,6 @@ theorem no_input_solution_bagsTr {O : Oracle} (sound : LogosSound) (hO : O.Sound
     ⟨fun f T h => by simp [hu] at h, fun f tparams T h => by simp [hu] at h⟩
   obtain ⟨vs', hs'⟩ := solution_encoded hO (R0 := { R0 with interps := is }) hTW0 hTW hbags hs
   exact no_input_solution_atTr sound hO hty hAccept hr hcheck htrust hsrc hapart htrustF hlink
-    htyped hft hit hTW hTQ vs' hs'
+    htyped hft hit hTW hTQ hIH hRH vs' hs'
 
 end Inox.BagInput
