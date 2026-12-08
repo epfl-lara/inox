@@ -57,7 +57,7 @@ theorem instance_one (env : Env) (x : Id) (T : Ty) (u : Value) (b : Expr) (n : I
     finstance G O P n env [.Param x T] [u] b =
       feval G O P n (.Env (env_types env) (.Binding x u :: env_vars env)) b := by
   cases env
-  simp [finstance, param_ids, bind_all, append_env, env_types, env_vars]
+  simp [finstanceA, param_ids, bind_all, append_env, env_types, env_vars]
 
 theorem tr_forall (Γ : List (Id × Ty)) (x : Id) (T : Ty) (b : Expr) :
     tr D S Γ (.BoolForall [.Param x T] b) =
@@ -670,7 +670,7 @@ theorem ev_foralls (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     · have hus := (pht_bounds hO hS.data hPD hpl hB vs _).1 hp
       obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := vs)
         (by simp [forall₂_length hus])
-      simp only [finstance, params_map_ids, hbs] at hi
+      simp only [finstanceA, params_map_ids, hbs] at hi
       obtain ⟨_, hM⟩ := ih _ _ (envTy_bounds hE hus hbs) hi
       refine ⟨trivial, fun M hw hc hV => ?_⟩
       have ht := typedAll_trV hS.data M hus
@@ -694,7 +694,7 @@ theorem ev_foralls (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     rcases ftyped_ok hO (h3 us) with ⟨_, hi⟩ | ⟨hpf, _⟩
     · obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := us)
         (by simp [forall₂_length hus])
-      simp only [finstance, params_map_ids, hbs] at hi
+      simp only [finstanceA, params_map_ids, hbs] at hi
       obtain ⟨_, hM⟩ := ih _ _ (envTy_bounds hE hus hbs) hi
       rw [eval_not_def, eval_bounds hB hn M (by simp [forall₂_length hus]) hb,
         hM _ (wf_bounds hw hws) (callsOk_bounds hB hc _) (varsOk_bounds hn hV hus hbs)] at hwv
@@ -801,7 +801,7 @@ theorem and_true_mem {env : Env} : ∀ {es : List Expr},
       ∀ e ∈ es, feval G O P n env e = .Ok (.BoolV true)
   | [], _, e, he => by simp at he
   | a :: es, h, e, he => by
-    rw [feval_and] at h
+    rw [feval_andA] at h
     ok_split h
     rename_i b hb
     split at h
@@ -822,7 +822,7 @@ theorem cond_eval_lt {env : Env} : ∀ (k : Nat) (q : Expr), sizeOf q < k →
     case Assume a b =>
       simp only [condsE] at hp
       simp only [Expr.Assume.sizeOf_spec] at hk
-      rw [feval] at h
+      rw [fevalA] at h
       ok_split h
       rename_i c hc
       split at h
@@ -835,7 +835,7 @@ theorem cond_eval_lt {env : Env} : ∀ (k : Nat) (q : Expr), sizeOf q < k →
     case And es =>
       simp only [condsE, List.mem_flatMap] at hp
       simp only [Expr.And.sizeOf_spec] at hk
-      rw [feval] at h
+      rw [fevalA] at h
       obtain ⟨⟨e, he⟩, _, hpe⟩ := hp
       have := List.sizeOf_lt_of_mem he
       exact cond_eval_lt k e (by omega) (and_true_mem h e he) p hpe
@@ -858,7 +858,7 @@ theorem eval_and_of {env : Env} :
   | [], _ :: _, hl, _, _, _ => by simp at hl
   | _ :: _, [], hl, _, _, _ => by simp at hl
   | e :: es, e' :: es', hl, hq, v, h => by
-    rw [feval_and] at h ⊢
+    rw [feval_andA] at h ⊢
     ok_split h
     rename_i b hb
     rw [eval_bool_of (hq (e, e') (by simp)) hb]
@@ -877,7 +877,7 @@ theorem eval_or_of {env : Env} :
   | [], _ :: _, hl, _, _, _ => by simp at hl
   | _ :: _, [], hl, _, _, _ => by simp at hl
   | e :: es, e' :: es', hl, hq, v, h => by
-    rw [feval_or] at h ⊢
+    rw [feval_orA] at h ⊢
     ok_split h
     rename_i b hb
     rw [eval_bool_of (hq (e, e') (by simp)) hb]
@@ -895,7 +895,7 @@ theorem eval_of_q {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e') :
   | leaf => exact fun _ _ h => h
   | assume _ _ ih =>
     intro env v he
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i b hb
     cases b
@@ -905,7 +905,7 @@ theorem eval_of_q {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e') :
       exact ih env v he
   | ite _ _ _ iha ihb =>
     intro env v he
-    rw [feval] at he ⊢
+    rw [fevalA] at he ⊢
     ok_split he
     rename_i b hb
     cases b
@@ -915,15 +915,15 @@ theorem eval_of_q {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e') :
       exact iha env v he
   | and hl _ ih =>
     intro env v he
-    rw [feval] at he ⊢
+    rw [fevalA] at he ⊢
     exact eval_and_of hl (fun q hq => ih q hq env) he
   | or hl _ ih =>
     intro env v he
-    rw [feval] at he ⊢
+    rw [fevalA] at he ⊢
     exact eval_or_of hl (fun q hq => ih q hq env) he
   | not _ ih =>
     intro env v he
-    rw [feval] at he ⊢
+    rw [fevalA] at he ⊢
     ok_split he
     rename_i b hb
     rw [eval_bool_of (ih env) hb]
@@ -1006,7 +1006,7 @@ theorem q_assumed_and (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD :
   | [], _, _, _, _, _, _, hr => by simp [assumesAnd] at hr
   | _ :: _, [], _, hl, _, _, _, _ => by simp at hl
   | e :: es, e' :: es', v, hl, hq, ih, h, hr => by
-    rw [feval_and] at h
+    rw [feval_andA] at h
     ok_split h
     rename_i b hb
     simp only [assumesAnd, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
@@ -1028,7 +1028,7 @@ theorem q_assumed_or (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : 
   | [], _, _, _, _, _, _, hr => by simp [assumesOr] at hr
   | _ :: _, [], _, hl, _, _, _, _ => by simp at hl
   | e :: es, e' :: es', v, hl, hq, ih, h, hr => by
-    rw [feval_or] at h
+    rw [feval_orA] at h
     ok_split h
     rename_i b hb
     simp only [assumesOr, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
@@ -1054,7 +1054,7 @@ theorem q_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   | leaf h => exact qAssumed_of (holds_of_assumesW hO hty hS hPD hct h)
   | @assume p b b' hp _ ih =>
     intro env v hE he M hw hc hV K hK φ hr
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i x hx
     cases x
@@ -1083,7 +1083,7 @@ theorem q_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     · exact ih env v hE he M hw hc hV K hK φ hr
   | ite htc _ _ iha ihb =>
     intro env v hE he M hw hc hV K hK φ hr
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i b hb
     have hcM := (ev hO hty hS hPD hct htc env _ hE (eval_bool_ok hb)).2 M hw hc hV
@@ -1106,17 +1106,17 @@ theorem q_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         exact iha env v hE he M hw hc hV K hK φ hra
   | @and es es' hl hq ih =>
     intro env v hE he M hw hc hV K hK φ hr
-    rw [feval] at he
+    rw [fevalA] at he
     simp only [assumesW] at hr
     exact q_assumed_and hE hw hc hV hK hO hty hS hPD hct es es' v hl hq ih he hr
   | @or es es' hl hq ih =>
     intro env v hE he M hw hc hV K hK φ hr
-    rw [feval] at he
+    rw [fevalA] at he
     simp only [assumesW] at hr
     exact q_assumed_or hE hw hc hV hK hO hty hS hPD hct es es' v hl hq ih he hr
   | not _ ih =>
     intro env v hE he M hw hc hV K hK φ hr
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i b hb
     simp only [assumesW] at hr

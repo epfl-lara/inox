@@ -529,9 +529,9 @@ theorem total_eval {Γ : List (Id × Ty)} {env : Env}
   case var _ x T hx _ =>
     rename_i hb; intro _ _
     obtain ⟨v, hv, hvT⟩ := hb _ _ hx
-    exact ⟨v, by rw [feval]; exact hv, hvT⟩
-  case int _ i => rename_i hb; intro _ _; exact ⟨.IntV i, by rw [feval], trivial⟩
-  case bool _ b => rename_i hb; intro _ _; exact ⟨.BoolV b, by rw [feval], trivial⟩
+    exact ⟨v, by rw [fevalA]; exact hv, hvT⟩
+  case int _ i => rename_i hb; intro _ _; exact ⟨.IntV i, by rw [fevalA], trivial⟩
+  case bool _ b => rename_i hb; intro _ _; exact ⟨.BoolV b, by rw [fevalA], trivial⟩
   case plus _ a b _ _ iha ihb =>
     rename_i hb; intro hb' _
     simp only [totalB, Bool.and_eq_true] at hb'
@@ -541,7 +541,7 @@ theorem total_eval {Γ : List (Id × Ty)} {env : Env}
       by cases va <;> first | exact ⟨_, rfl⟩ | exact hva.elim
     obtain ⟨y, rfl⟩ : ∃ y, vb = .IntV y :=
       by cases vb <;> first | exact ⟨_, rfl⟩ | exact hvb.elim
-    exact ⟨.IntV (x + y), by rw [feval, ha, hb2]; rfl, trivial⟩
+    exact ⟨.IntV (x + y), by rw [fevalA, ha, hb2]; rfl, trivial⟩
   case minus _ a b _ _ iha ihb =>
     rename_i hb; intro hb' _
     simp only [totalB, Bool.and_eq_true] at hb'
@@ -551,7 +551,7 @@ theorem total_eval {Γ : List (Id × Ty)} {env : Env}
       by cases va <;> first | exact ⟨_, rfl⟩ | exact hva.elim
     obtain ⟨y, rfl⟩ : ∃ y, vb = .IntV y :=
       by cases vb <;> first | exact ⟨_, rfl⟩ | exact hvb.elim
-    exact ⟨.IntV (x - y), by rw [feval, ha, hb2]; rfl, trivial⟩
+    exact ⟨.IntV (x - y), by rw [fevalA, ha, hb2]; rfl, trivial⟩
   case times _ a b _ _ iha ihb =>
     rename_i hb; intro hb' _
     simp only [totalB, Bool.and_eq_true] at hb'
@@ -561,14 +561,14 @@ theorem total_eval {Γ : List (Id × Ty)} {env : Env}
       by cases va <;> first | exact ⟨_, rfl⟩ | exact hva.elim
     obtain ⟨y, rfl⟩ : ∃ y, vb = .IntV y :=
       by cases vb <;> first | exact ⟨_, rfl⟩ | exact hvb.elim
-    exact ⟨.IntV (x * y), by rw [feval, ha, hb2]; rfl, trivial⟩
+    exact ⟨.IntV (x * y), by rw [fevalA, ha, hb2]; rfl, trivial⟩
   case uminus _ a _ iha =>
     rename_i hb; intro hb' _
     simp only [totalB] at hb'
     obtain ⟨va, ha, hva⟩ := iha hb hb' (.inl rfl)
     obtain ⟨x, rfl⟩ : ∃ x, va = .IntV x :=
       by cases va <;> first | exact ⟨_, rfl⟩ | exact hva.elim
-    exact ⟨.IntV (0 - x), by rw [feval, ha]; rfl, trivial⟩
+    exact ⟨.IntV (0 - x), by rw [fevalA, ha]; rfl, trivial⟩
   all_goals
     intro hb' hT
     first
@@ -890,7 +890,7 @@ theorem lamClos0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       (by show trV D w :: ws.map (trV D) = _ :: ws.map (trV D); rw [hwc.trans hcveq]) hca
     cases env with
     | Env tys vars =>
-    rw [fapply] at hv0
+    rw [fapplyA] at hv0
     split at hv0
     · cases hv0
     rw [param_ids_lamParams] at hv0

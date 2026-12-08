@@ -452,7 +452,7 @@ theorem envOk_uwctx {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id
         obtain ⟨rfl, rfl⟩ := he
         obtain ⟨hk, v', hvk, hl⟩ := hn.1 y0 _ hw
         exact ⟨v, by simp [env_vars, append_env, lookup_var], hk, v', hvk,
-          fun _ _ => by simp only [feval]; exact hl⟩
+          fun _ _ => by simp only [fevalA]; exact hl⟩
       · simp only [hzx, ite_false] at hz
         obtain ⟨w, h1, h2, w', h3, h4⟩ := ih z y k hz
         refine ⟨w, ?_, h2, w', h3, h4⟩
@@ -523,7 +523,7 @@ theorem envOk_shadow {G : Graph} {O : Oracle} {P : Program} {K : Id → Option I
       obtain ⟨v, h1, h2, v', h3, h4⟩ := h z _ _ hΓz
       refine ⟨v, h1, h2, v', h3, fun f hf => ?_⟩
       have := h4 f hf
-      simp only [feval, env_vars] at this ⊢
+      simp only [fevalA, env_vars] at this ⊢
       rw [lookup_bind_not vars hb hy]
       exact this
   · next i k0 hΓz =>
@@ -532,7 +532,7 @@ theorem envOk_shadow {G : Graph} {O : Oracle} {P : Program} {K : Id → Option I
     obtain ⟨v, h1, h2, v', h3, h4⟩ := h z _ _ hΓz
     refine ⟨v, h1, h2, v', h3, fun f hf => ?_⟩
     have := h4 f hf
-    simp only [feval] at this ⊢
+    simp only [fevalA] at this ⊢
     exact this
   · cases hz
 
@@ -589,14 +589,14 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
         have e2 := true_sound hO hTW hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hNR hU
           (ω := (x, k) :: ω) htps n Γ env _ b'' fuel hty hE hk he
         intro f hf
-        simp [feval, feval_bool, e2 f hf]
+        simp [fevalA, feval_boolA, e2 f hf]
       · next b0 f es =>
         split at h
         · next ps body hinl =>
           simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h
           obtain ⟨⟨h0, hl⟩, hb⟩ := h
           obtain ⟨tparams, hFS⟩ := hInl f ps body hinl
-          simp only [feval] at he
+          simp only [fevalA] at he
           split at he
           · next vs hvs =>
             obtain ⟨hpos, bs, hbs, hbody⟩ := fcall_inv rfl hFS he
@@ -608,17 +608,17 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               · next x hx =>
                 obtain ⟨w, hw1, hw2⟩ := zip_lookup_eval ps es hvs hbs p _ hx
                 obtain ⟨u, h1, h2, u', h3, h4⟩ := hE x y k' hp
-                simp only [feval, h1, Result.Ok.injEq] at hw2
+                simp only [fevalA, h1, Result.Ok.injEq] at hw2
                 subst hw2
                 exact ⟨_, by simpa [env_vars] using hw1, h2, u', h3, h4⟩
               · next i hx =>
                 simp only [Option.some.injEq, Prod.mk.injEq] at hp
                 obtain ⟨rfl, rfl⟩ := hp
                 obtain ⟨w, hw1, hw2⟩ := zip_lookup_eval ps es hvs hbs p _ hx
-                simp only [feval, Result.Ok.injEq] at hw2
+                simp only [fevalA, Result.Ok.injEq] at hw2
                 subst hw2
                 exact ⟨_, by simpa [env_vars] using hw1, .int i, _, .prim rfl,
-                  fun _ _ => by simp only [feval]⟩
+                  fun _ _ => by simp only [fevalA]⟩
               · cases hp
             have hty' : env_types (Env.Env (bind_types tparams [] (env_types env)) bs) = [] := by
               cases tparams <;> rfl
@@ -644,7 +644,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
         simp only [Bool.and_eq_true] at h
         obtain ⟨hna, hq⟩ := h
         intro f hf
-        simp only [feval] at he
+        simp only [fevalA] at he
         split at he
         · next c hc =>
           obtain ⟨_, _, r1, e1⟩ :=
@@ -663,24 +663,24 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
                   env q b'' fuel
                   hty hE hq
                 (Lowered.eval_bool_ok hd) f hf
-              simp only [feval]
-              rw [feval_or, feval_or]
-              simp [feval_bool, e1 f hf, e2]
+              simp only [fevalA]
+              rw [feval_orA, feval_orA]
+              simp [feval_boolA, e1 f hf, e2]
             · cases he
             · cases he
           | false =>
             simp only [Bool.false_eq_true, dite_false] at he
-            simp only [feval]
-            rw [feval_or]
-            simp [feval_bool, e1 f hf]
+            simp only [fevalA]
+            rw [feval_orA]
+            simp [feval_boolA, e1 f hf]
         · cases he
         · cases he
       · next a q a' b'' =>
         simp only [Bool.and_eq_true] at h
         obtain ⟨ha, hq⟩ := h
         intro f hf
-        simp only [feval] at he
-        rw [feval_or] at he
+        simp only [fevalA] at he
+        rw [feval_orA] at he
         split at he
         · next c hc =>
           obtain ⟨_, _, r1, e1⟩ :=
@@ -691,24 +691,24 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
           rw [vr_bool r1] at e1
           cases c with
           | true =>
-            simp only [feval]
-            rw [feval_or]
-            simp [feval_bool, e1 f hf]
+            simp only [fevalA]
+            rw [feval_orA]
+            simp [feval_boolA, e1 f hf]
           | false =>
             simp only [Bool.false_eq_true, dite_false] at he
-            rw [feval_or] at he
+            rw [feval_orA] at he
             split at he
             · next d hd =>
               cases d with
               | true =>
                 have e2 := true_sound hO hTW hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hNR hU htps n
                     Γ env q b'' fuel hty hE hq (Lowered.eval_bool_ok hd) f hf
-                simp only [feval]
-                rw [feval_or, feval_or]
-                simp [feval_bool, e1 f hf, e2]
+                simp only [fevalA]
+                rw [feval_orA, feval_orA]
+                simp [feval_boolA, e1 f hf, e2]
               | false =>
                 simp only [Bool.false_eq_true, dite_false] at he
-                rw [feval_or] at he
+                rw [feval_orA] at he
                 cases he
             · cases he
             · cases he
@@ -751,7 +751,7 @@ theorem boolShaped_bool {O : Oracle} {Ps : Program} {S : LSig}
         obtain ⟨ps, body⟩ := pb
         simp only [hinl, Bool.and_eq_true] at h
         obtain ⟨tparams, hFS⟩ := hInl f ps body hinl
-        simp only [feval] at he
+        simp only [fevalA] at he
         split at he
         · next vs hvs =>
           obtain ⟨-, bs, -, hbody⟩ := fcall_inv rfl hFS he
