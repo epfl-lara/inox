@@ -2159,10 +2159,10 @@ instance : Hashable SmtTerm := ⟨smtHash⟩
 /-- Equality of terms that compares their pointers first: the literals and the subterms that the
 reduction looks up are mostly the same objects, which the derived equality would compare node by
 node, names and datatype declarations included. -/
-def smtBEq : BEq SmtTerm := ⟨fun a b => @decide (a = b) (withPtrEqDecEq a b fun _ => inferInstance)⟩
+@[instance_reducible] def smtBEq : BEq SmtTerm := ⟨fun a b => @decide (a = b) (withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) a b fun _ => inferInstance)⟩
 
 theorem smtBEq_iff (a b : SmtTerm) : (@BEq.beq _ smtBEq a b) = true ↔ a = b :=
-  @decide_eq_true_iff (a = b) (withPtrEqDecEq a b fun _ => inferInstance)
+  @decide_eq_true_iff (a = b) (withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) a b fun _ => inferInstance)
 
 theorem smtBEq_lawful : @LawfulBEq SmtTerm smtBEq := by
   letI := smtBEq
@@ -2209,7 +2209,7 @@ def otherTesterM (K : List (SmtTerm × Bool)) (s : SmtEval.native_String) (d : S
   K.any fun p => p.2 && match p.1 with
     | .Apply (.DtTester s' d' j) x' =>
       decide (j ≠ i) && (@BEq.beq _ smtBEq x' x) && decide (s' = s) &&
-        @decide (d' = d) (withPtrEqDecEq d' d fun _ => inferInstance)
+        @decide (d' = d) (withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) d' d fun _ => inferInstance)
     | _ => false
 
 theorem otherTesterM_eq (K : List (SmtTerm × Bool)) (s : SmtEval.native_String)
@@ -2223,7 +2223,7 @@ theorem otherTesterM_eq (K : List (SmtTerm × Bool)) (s : SmtEval.native_String)
   · next s' d' j x' _ =>
     by_cases h1 : s' = s <;> by_cases h2 : d' = d <;> by_cases h3 : j = i <;>
       by_cases h4 : x' = x <;>
-      simp [h1, h2, h3, h4, Bool.eq_false_iff, smtBEq_iff]
+      simp [h1, h2, h3, h4, Bool.eq_false_iff]
   · rfl
 
 /-- `red`, with the literals in a table. -/
