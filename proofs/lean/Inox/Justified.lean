@@ -66,12 +66,10 @@ def cxCoveredBy (r : TermSteps) (A : List Term) (t : Term) : Bool :=
 /-- `cxCoveredBy`, with what the entailments of the same clauses and literals share computed
 once (`EntailCache`). -/
 def cxCoveredByFast (r : TermSteps) (A : List Term) (t : Term) : Bool :=
-  let hint := (boolConsts (__eo_to_smt t) ++
-    r.skolems.flatMap fun (_, _, _, ψ) => boolConsts (__eo_to_smt ψ)).eraseDups
-  let c0 := entailCache [] (A.map __eo_to_smt) [] hint
+  let c0 := entailCache [] (A.map __eo_to_smt) []
   match t with
   | .Apply (.Apply (.UOp .imp) g) φ =>
-    let cg := entailCache [] (A.map __eo_to_smt) (lits (__eo_to_smt g) true) hint
+    let cg := entailCache [] (A.map __eo_to_smt) (lits (__eo_to_smt g) true)
     decide (__smtx_typeof (__eo_to_smt (.Apply (.Apply (.UOp .imp) g) φ)) = SmtType.Bool) &&
       (c0.entailedBy (__eo_to_smt (.Apply (.Apply (.UOp .imp) g) φ)) ||
       cg.entailedBy (__eo_to_smt φ) ||
