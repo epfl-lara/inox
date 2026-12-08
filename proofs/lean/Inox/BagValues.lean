@@ -28,8 +28,8 @@ theorem enc_entries (hE : KeyEq O P K E) (T0 : Ty) :
     ∀ {xs : List BagEntry}, Canon E K xs → Enc O P N K E xs (encodeEntries N T0 xs)
   | [], _ => enc_empty [T0]
   | .BagEntry x n :: rest, ⟨hx, _, h0, hrest⟩ => by
-    obtain ⟨d, hd⟩ := enc_entries hE T0 hrest
-    refine ⟨max 0 d + 1, fun w hw => ?_⟩
+    obtain ⟨⟨_, _, sh⟩, d, hd⟩ := enc_entries hE T0 hrest
+    refine ⟨⟨_, _, .node [T0] 0 _ _ _ _ _ _ (.elem [T0] x n hx) sh⟩, max 0 d + 1, fun w hw => ?_⟩
     have h1 := Mult.elem (O := O) (P := P) (N := N) [T0] x w n (E x w) (hE.eq x w hx hw)
     have hm := Mult.node [T0] 0 _ _ w 0 d _ _ h1 (hd w hw)
     simp only [encodeEntries, mult]

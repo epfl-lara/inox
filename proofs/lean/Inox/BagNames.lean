@@ -6,7 +6,7 @@ import Inox.Lowered
 # The names of the encoder of bags in a program
 
 The certificate names the definitions of the encoder of bags (its `encoders` witness): its datatype
-and its functions `get`, `inv` and `equals`. `namesOfGet` reads the other names of the encoder
+and its functions `get`, `inv` and `equals`, which names the function that goes through the keys of a bag. `namesOfGet` reads the other names of the encoder
 from the program, from the definition of `get` and the constructors that it tests, and
 `bagsCheck` decides that the program defines them as the encoder does (`HasBags`, `HasSort`,
 `HasEquals`), with distinct names (`Names.Distinct`): nothing is matched by the names that Inox
@@ -108,8 +108,13 @@ def bagsCheck (N : Names) (inv bi eq b1 b2 : Id) : Program → Bool
       | .Ok (.Sort s tps (some i) (some e)) => s == N.bag && tps == [N.T] && i == inv && e == eq
       | _ => false) &&
     (match lookup_fun fs eq with
-      | .Ok (.FunDef _ _ _ (.Forall [.Param y _] _)) =>
-        b1 != y && b2 != y && funIs (lookup_fun fs eq) eq [N.T] [b1, b2] (equalsBody N b1 b2 y)
+      | .Ok (.FunDef _ _ _ (.And (.FunctionInvocation same _ _ :: _))) =>
+        (match lookup_fun fs same with
+          | .Ok (.FunDef _ _ [keys, c1, c2] _) =>
+            keys != c1 && keys != c2 && c1 != c2 &&
+              funIs (lookup_fun fs eq) eq [N.T] [b1, b2] (equalsBody N same b1 b2) &&
+              funIs (lookup_fun fs same) same [N.T] [keys, c1, c2] (sameBody N same keys c1 c2)
+          | _ => false)
       | _ => false) &&
     b1 != N.x && b2 != N.x && b1 != b2
 
@@ -125,8 +130,11 @@ theorem bagsCheck_sound {N : Names} {inv bi eq b1 b2 : Id} {P : Program}
     ⟨funIs_sound hi, ?_, ctorIs_sound hl⟩, ?_, h1, h2, h12⟩
   rotate_left
   · split at hq
-    · simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hq
-      exact ⟨_, hq.1.1, hq.1.2, funIs_sound hq.2⟩
+    · split at hq
+      · simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hq
+        obtain ⟨⟨⟨⟨k1, k2⟩, k3⟩, k4⟩, k5⟩ := hq
+        exact ⟨_, _, _, _, k1, k2, k3, funIs_sound k4, funIs_sound k5⟩
+      · cases hq
     · cases hq
   split at hs
   · next s tps i e hl' =>
