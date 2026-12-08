@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Typing
+import Inox.FSound
 
 /-! Invariants that are Boolean.
 
@@ -73,6 +74,14 @@ def BoolFn (O : Oracle) (P : Program) (f : Id) : Prop :=
 def InvsBool (O : Oracle) : Program → Prop
   | P@(.Program _ _ ss _ _ _) => ∀ s s0 tps f eq,
       lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) → BoolFn O P f
+
+/-- The invariants of the sorts of the program have, in the evaluator of the proofs, the values
+that they have in the semantics: their evaluations go through no assumption of a proposition
+that doesn't hold. -/
+def InvsHeld (O : Oracle) : Program → Prop
+  | P@(.Program _ _ ss _ _ _) => ∀ s s0 tps f eq,
+      lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) → ∀ fuel targs tenv vs r,
+        call O P fuel f targs tenv vs = .Ok r → fcall noGraph O P fuel f targs tenv vs = .Ok r
 
 variable {O : Oracle}
 

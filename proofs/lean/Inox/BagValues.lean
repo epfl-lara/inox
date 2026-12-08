@@ -30,7 +30,7 @@ theorem enc_entries (hE : KeyEq O P K E) (T0 : Ty) :
   | .BagEntry x n :: rest, ⟨hx, _, h0, hrest⟩ => by
     obtain ⟨⟨_, _, sh⟩, d, hd⟩ := enc_entries hE T0 hrest
     refine ⟨⟨_, _, .node [T0] 0 _ _ _ _ _ _ (.elem [T0] x n hx) sh⟩, max 0 d + 1, fun w hw => ?_⟩
-    have h1 := Mult.elem (O := O) (P := P) (N := N) [T0] x w n (E x w) (hE.eq x w hx hw)
+    have h1 := Mult.elem (O := O) (P := P) (N := N) [T0] x w n (E x w) (fun fuel => hE.eq fuel x w hx hw)
     have hm := Mult.node [T0] 0 _ _ w 0 d _ _ h1 (hd w hw)
     simp only [encodeEntries, mult]
     by_cases hxw : E x w = true
@@ -237,14 +237,14 @@ end Typed2
 section Canonical
 variable {O : Oracle} {P : Program} {K : Value → Prop} {E : Value → Value → Bool}
 
-theorem mult_zero_of_contains (hO : O.Sound) (hE : KeyEq O P K E) {x : Value} (hx : K x) :
+theorem mult_zero_of_contains (hO : O.Sound) (hE : KeyEq O P K E) {fuel : Int} {x : Value} (hx : K x) :
     ∀ {xs : List BagEntry}, (∀ y n, BagEntry.BagEntry y n ∈ xs → K y) →
-      O.set_contains P (bag_elems xs) x = .Ok false → mult E xs x = 0
+      O.set_contains P fuel (bag_elems xs) x = .Ok false → mult E xs x = 0
   | [], _, _ => rfl
   | .BagEntry y n :: rest, hk, h => by
     have hy := hk y n List.mem_cons_self
     rw [hO.set_contains] at h
-    simp only [bag_elems, hE.eq y x hy hx] at h
+    simp only [bag_elems, hE.eq _ y x hy hx] at h
     by_cases hyx : E y x = true
     · simp [hyx] at h
     · simp only [hyx, Bool.false_eq_true, ↓reduceDIte] at h
@@ -266,21 +266,31 @@ theorem keys_of_bag_has_type (hO : O.Sound) {env : Env} {T : Ty}
 
 /-- The entries of a bag of its type are canonical: of elements of `K`, distinct, and with
 positive multiplicities. -/
-theorem canon_of_typed (hO : O.Sound) (hE : KeyEq O P K E) {env : Env} {T : Ty}
+theorem canon_of_typed (hO : O.Sound) (hE : KeyEq O P K E) {fuel : Int} {env : Env} {T : Ty}
     (hK : ∀ v, O.has_type P env v T = true → K v) :
     ∀ {xs : List BagEntry}, O.WF (.bag_has_type P env xs T) → O.bag_has_type P env xs T = true →
-      distinct_values O P (bag_elems xs) = true → Canon E K xs
+      distinct_values O P fuel (bag_elems xs) = .Ok true → Canon E K xs
   | [], _, _, _ => trivial
   | .BagEntry x n :: rest, hw, h, hd => by
     have hks := keys_of_bag_has_type hO hK hw h
     have hw' := hO.wf_bag_tail hw h
     rw [hO.bag_has_type _ _ _ _ hw] at h
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-    simp only [bag_elems, distinct_values, Bool.and_eq_true, decide_eq_true_eq] at hd
     have hx := hK _ h.1.2
-    refine ⟨hx, h.1.1, ?_, canon_of_typed hO hE hK hw' h.2 hd.2⟩
-    exact mult_zero_of_contains hO hE hx
-      (fun y m hy => hks y m (List.mem_cons_of_mem _ hy)) hd.1
+    simp only [bag_elems] at hd
+    rw [distinct_values] at hd
+    split at hd
+    · next c hc =>
+      split at hd
+      · cases hd
+      · next hcf =>
+        have hc' : c = false := by simpa using hcf
+        subst hc'
+        refine ⟨hx, h.1.1, ?_, canon_of_typed hO hE hK hw' h.2 hd⟩
+        exact mult_zero_of_contains hO hE hx
+          (fun y m hy => hks y m (List.mem_cons_of_mem _ hy)) hc
+    · cases hd
+    · cases hd
 
 end Canonical
 

@@ -796,6 +796,7 @@ theorem onlyCtor_eq {cs : List Constructor} {s c s2 : Id} {fs2 : List Param} {k 
 /-- The invariant of a field of a variable of a datatype holds of a value of its type, with
 enough fuel. -/
 theorem typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) (hBI : InvsBool O R.program)
+    (hIH : InvsHeld O R.program)
     {bs : List Binding}
     {x s sel f s0 c0 s1 s' s'0 : Id} {inv eq eq' : Option Id} {tp' : List Id} {fs : List Param}
     {v : Value} (hx : lookup_var bs x = .Ok v)
@@ -838,13 +839,11 @@ theorem typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
           rw [hwe] at hN
           simp only [env_types, bind_types] at hN
           refine ⟨N, fun m hm => ?_⟩
-          rw [Inox.FMono.feval_none hO]
           have hcall := (Inox.FMono.fcall_mono_all hO (G := noGraph) (O := O)
             (P := .Program R.funs R.ctors R.sorts R.interps
               (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .PartialFunctions) hm f []
-            [] [.ADTV d tps' ws]).ok (by rw [Inox.FMono.fcall_none hO]; exact hN)
-          rw [Inox.FMono.fcall_none hO] at hcall
-          simp [invTyping, eval, eval_bool, eval_list, lookup_var, hx, hc', hw, hcall, env_types,
+            [] [.ADTV d tps' ws]).ok (hIH _ _ _ _ _ hs' _ _ _ _ _ hN)
+          simp [invTyping, fevalA, feval_boolA, feval_listA, lookup_var, hx, hc', hw, hcall, env_types,
             env_vars]
         · simp at hwt
       | _ => simp at hwt
@@ -854,7 +853,7 @@ theorem typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
 /-- The invariant of a variable of a datatype holds of a value of its type, with enough
 fuel. -/
 theorem var_typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    (hBI : InvsBool O R.program) {bs : List Binding}
+    (hBI : InvsBool O R.program) (hIH : InvsHeld O R.program) {bs : List Binding}
     {x s f s0 : Id} {tps : List Ty} {tparams : List Id} {eq : Option Id} {v : Value}
     (hx : lookup_var bs x = .Ok v)
     (hv : O.has_type R.program (.Env [] []) v (.ADTType s tps) = true)
@@ -877,13 +876,11 @@ theorem var_typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Ty
       obtain rfl := holds_bool (hBI _ _ _ _ _ hs _ _ _ _ _ hN) hr
       simp only [env_types] at hN
       refine ⟨N, fun m hm => ?_⟩
-      rw [Inox.FMono.feval_none hO]
       have hcall := (Inox.FMono.fcall_mono_all hO (G := noGraph) (O := O)
         (P := .Program R.funs R.ctors R.sorts R.interps
           (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .PartialFunctions) hm f tps
-        [] [.ADTV c tps0 vs]).ok (by rw [Inox.FMono.fcall_none hO]; exact hN)
-      rw [Inox.FMono.fcall_none hO] at hcall
-      simp [invVarTyping, eval, eval_list, lookup_var, hx, hcall, env_types, env_vars]
+        [] [.ADTV c tps0 vs]).ok (hIH _ _ _ _ _ hs _ _ _ _ _ hN)
+      simp [invVarTyping, fevalA, feval_listA, lookup_var, hx, hcall, env_types, env_vars]
     · simp at hv
   | _ => simp at hv
 
@@ -2447,8 +2444,8 @@ theorem has_type_closed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typin
   (closed_indep hO hTW 100).1 [] T h E [] (fun _ hx => by cases hx) v
 
 
-/-- Values of the variables of the input, of their types, that make all its constraints evaluate
-to `true` in its program. A value is of its type as Inox types it (`has_type`), in the
+/-- Values of the variables of the input, of their types, that make all its constraints hold
+in its program. A value is of its type as Inox types it (`has_type`), in the
 environment of the values of the solution, which the refinements of the type may mention. A
 value other than a function value is of its type as `OfTy` types it too, and the function values
 of the fields of the values of datatypes are of their types as `FunPlain` types them
@@ -2460,7 +2457,7 @@ def InputSolution (O : Oracle) (R : InputRead) (vs : List Value) : Prop :=
     (R.vars.map fun p => R.tyOf p.1 p.2) ∧
     List.Forall₂ (fun v T => FieldFns O R T v) vs (R.vars.map Prod.snd) ∧
     ∃ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs ∧
-      ∀ q ∈ R.query, ∃ n, eval O R.program n (Env.Env [] bs) q = .Ok (.BoolV true)
+      ∀ q ∈ R.query, ∃ n, ftruth noGraph O R.program n (Env.Env [] bs) q = .Ok true
 
 /-- The types of `vars` are those of `funTys` without their refinements (`plainTy`). -/
 def InputRead.funTysOk (R : InputRead) : Bool :=
@@ -2765,56 +2762,77 @@ theorem pht_inhabitants {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typin
     refine ⟨?_, by simpa [env_bind] using pht_inhabitants hO hTW hPf ps _ h.2⟩
     exact inhabitant_typed hO hTW hPf h.1 _
 
-/-- The body of a universal quantifier that is `true` is `true` at the values `vs` of the types
-of its parameters. -/
-theorem forall_inst_true {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
-    {vars : List Binding} {ps : List Param} {body : Expr} {vs : List Value}
-    (h : feval noGraph O P fuel (.Env [] vars) (.Forall ps body) = .Ok (.BoolV true))
-    (hvs : O.params_have_types P (.Env [] vars) vs ps = true) :
-    ∃ bs, feval noGraph O P fuel (.Env [] (append_env bs vars)) body = .Ok (.BoolV true) := by
-  obtain ⟨_, h⟩ := feval_bool_forall_inv h
-  rcases h with ⟨h, _⟩ | ⟨_, h⟩
-  · cases h
-  rcases ftyped_ok hO (h vs) with ⟨_, this⟩ | ⟨hf, _⟩
-  · simp only [finstanceA] at this
-    split at this
-    · next bs _ => exact ⟨bs, this⟩
-    · cases this
-    · cases this
-  · rw [hvs] at hf; cases hf
+theorem never_bool {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
+    ∀ (n : Nat) (b : Bool) (e : Expr), Inox.Closures.never n b e = true →
+      ∀ v, feval noGraph O P fuel env e = .Ok v → ∃ c, v = .BoolV c
+  | 0, _, _, h => by simp [Inox.Closures.never] at h
+  | n + 1, b, e, h => by
+    unfold Inox.Closures.never at h
+    intro v hv
+    split at h
+    · simp only [fevalA, Result.Ok.injEq] at hv; exact ⟨_, hv.symm⟩
+    · simp only [fevalA] at hv
+      split at hv <;> first | (cases hv; exact ⟨_, rfl⟩) | cases hv
+    · next a =>
+      simp only [fevalA] at hv
+      split at hv
+      · split at hv
+        · exact never_bool n b a h v hv
+        · cases hv
+      · cases hv
+      · cases hv
+    · simp only [fevalA] at hv; exact Inox.Lowered.feval_and_bool _ hv
+    · simp only [fevalA] at hv; exact Inox.Lowered.feval_or_bool _ hv
+    · simp only [fevalA] at hv
+      repeat' (first | split at hv | (cases hv; exact ⟨_, rfl⟩) | (cases hv; done))
+    · cases h
+
+/-- An expression of `never` doesn't hold, or doesn't fail. -/
+theorem never_truth {O : Oracle} {P : Program} {fuel : Int} {env : Env} {n : Nat} {b : Bool}
+    {e : Expr} (h : Inox.Closures.never n b e = true) :
+    ftruth noGraph O P fuel env e ≠ .Ok b := fun ht =>
+  Inox.Closures.never_sound n b e h (Inox.FMono.ftruth_bool ht (never_bool n b e h))
 
 theorem neverTop_sound {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
-    (hPf : Inox.Typing.PartialFns P) {fuel : Int} :
+    (hPf : Inox.Typing.PartialFns P) :
     ∀ (n : Nat) (vars : List Binding) (e : Expr), neverTop n e = true →
-      eval O P fuel (.Env [] vars) e ≠ .Ok (.BoolV true)
+      ∀ fuel, ftruth noGraph O P fuel (.Env [] vars) e ≠ .Ok true
   | 0, _, _, h => by simp [neverTop] at h
   | n + 1, vars, e, h => by
     unfold neverTop at h
     simp only [Bool.or_eq_true] at h
+    intro fuel
     rcases h with h | h
-    · exact Inox.Closures.never_sound 1000 true e h
+    · exact never_truth h
     · intro hv
       split at h
       · next es =>
         obtain ⟨x, hx, hn⟩ := List.any_eq_true.mp h
-        simp only [eval] at hv
-        exact neverTop_sound hO hTW hPf n vars x hn (Inox.Closures.eval_and_true hv x hx)
+        have hb := Inox.FMono.ftruth_bool hv (fun v hv => by
+          simp only [fevalA] at hv; exact Inox.Lowered.feval_and_bool _ hv)
+        simp only [fevalA] at hb
+        exact neverTop_sound hO hTW hPf n vars x hn fuel
+          (Inox.FMono.ftruth_of_bool (Inox.Closures.eval_and_true hb x hx))
       · next q a =>
-        simp only [eval] at hv
-        cases hq : eval_bool O P fuel (.Env [] vars) q with
-        | Ok b =>
-          rw [hq] at hv
-          simp only at hv
-          split at hv
-          · exact neverTop_sound hO hTW hPf n vars a h hv
-          · cases hv
-        | _ => rw [hq] at hv; cases hv
+        obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hv
+        simp only [fevalA] at hev
+        split at hev
+        · split at hev
+          · obtain ⟨m, hm⟩ := Inox.Closures.vt_ftruth hO hev hvt
+            exact neverTop_sound hO hTW hPf n vars a h m hm
+          · cases hev
+        · cases hev
+        · cases hev
       · next ps body =>
         simp only [Bool.and_eq_true] at h
-        rw [← Inox.FMono.feval_none hO] at hv
-        obtain ⟨bs, hb⟩ := forall_inst_true hO hv (pht_inhabitants hO hTW hPf ps vars h.1)
-        rw [Inox.FMono.feval_none hO] at hb
-        exact Inox.Closures.never_sound 1000 true body h.2 hb
+        rw [Inox.FMono.ftruth_forall] at hv
+        obtain ⟨_, ht⟩ := (Inox.FMono.asmC_true_iff hO).1 hv
+        obtain ⟨m, hm⟩ := ht _ (pht_inhabitants hO hTW hPf ps vars h.1)
+        simp only [ftinstanceA] at hm
+        split at hm
+        · exact never_truth h.2 hm
+        · cases hm
+        · cases hm
       · cases h
 
 theorem bind_all_lookup : ∀ {xs : List Id} {as : List Value} {bs : List Binding} {x : Id}
@@ -2898,12 +2916,12 @@ theorem neEmpty_sound {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
       (O.has_type R.program (Env.Env [] (E T)) v T = true ∧ isFnTy T = true)) vs
       (R.vars.map fun p => R.tyOf p.1 p.2))
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) :
-    eval O R.program fuel (Env.Env [] bs) q ≠ .Ok (.BoolV true) := by
+    feval noGraph O R.program fuel (Env.Env [] bs) q ≠ .Ok (.BoolV true) := by
   match q, hq with
   | .Not (.Equals (.Variable x) (.FiniteSet [] B)), hq =>
     simp only [InputRead.neEmpty] at hq
     intro hv
-    simp only [eval, eval_bool, env_vars] at hv
+    simp only [fevalA, feval_boolA, env_vars] at hv
     split at hv
     · next b hb =>
       split at hb
@@ -2916,7 +2934,7 @@ theorem neEmpty_sound {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
           simp only at hq
           rcases hw with hw | hw
           · obtain ⟨A, rfl⟩ := empty_of_has_type hO hTW hq hw.2.1
-            simp only [eval_list, set_insert_all] at hu
+            simp only [feval_listA, set_insert_all] at hu
             rw [hO.value_eq] at hu
             simp only [hO.subset] at hu
             simp at hu
@@ -2945,16 +2963,20 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead} (
   rw [Bool.or_eq_true] at hn
   rcases hn with hn | hn
   swap
-  · exact neEmpty_sound hO hTW hn hvs hbs hv
+  · refine neEmpty_sound hO hTW hn hvs hbs (Inox.FMono.ftruth_bool hv fun v hv => ?_)
+    match q, hn with
+    | .Not _, _ =>
+      simp only [fevalA] at hv
+      split at hv <;> first | (cases hv; exact ⟨_, rfl⟩) | cases hv
   have hr : Inox.Closures.RefinesX (O := O) (P := R.program) [] q (R.partialOf q) := by
     unfold InputRead.partialOf
     split
     · exact Inox.Closures.stepsPartialX_refines (P := R.program) hO rfl
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h]) [] _ q
     · exact Inox.Closures.refinesX_of Inox.Simplified.refines_refl
-  obtain ⟨v', hv', hx⟩ := hr n _ _ (fun _ h => by simp at h) hv
-  rw [Inox.Closures.ext_bool hx] at hv'
-  exact neverTop_sound hO hTW (P := R.program) rfl 1000 bs _ hn hv'
+  obtain ⟨m, hm⟩ := Inox.Closures.refinesG_truth hO (Inox.Closures.refinesG_of (G := []) hr)
+    (fun _ h => by simp at h) (fun _ _ h => by simp at h) hv
+  exact neverTop_sound hO hTW (P := R.program) rfl 1000 bs _ hn m hm
 
 /-- The expression that a source expression of the simplifications assumes the typing of its
 free variables of, and how many of them it assumes. -/
