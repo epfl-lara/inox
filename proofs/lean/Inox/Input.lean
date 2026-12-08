@@ -587,6 +587,13 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
   | Γ, .Assume p b, .Assume p' b', k, u =>
     encodesCheck N S Te g Γ p p' .bool u && encodesCheck N S Te g Γ b b' k u
   | _, .FiniteBag [] _, .ADT c [t] [], .bag, false => c == N.leaf && sameTy t Te
+  | Γ, .FiniteBag [.ExprPair e (.IntegerLiteral n)] _,
+      .IfExpr (.BooleanLiteral b) (.ADT c0 [t0] [])
+        (.ADT c [t] [.IntegerLiteral op, .ADT c1 [t1] [], .ADT c2 [t2] [e', .IntegerLiteral m]]),
+      .bag, false =>
+    !b && c0 == N.leaf && sameTy t0 Te && c == N.node && sameTy t Te && op == 0 &&
+      c1 == N.leaf && sameTy t1 Te && c2 == N.elem && sameTy t2 Te && m == n && decide (0 < n) &&
+      bagKindCheck S.elemKind (g Γ e) && encodesCheck N S Te g Γ e e' (g Γ e) false
   | Γ, .BagAdd b e,
       .ADT c [t] [.IntegerLiteral op, b', .ADT c2 [t2] [e', .IntegerLiteral one]], .bag, false =>
     c == N.node && sameTy t Te && op == 0 && c2 == N.elem && sameTy t2 Te && one == 1 &&
@@ -789,6 +796,14 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
     obtain ⟨rfl, ht⟩ := h
     cases sameTy_eq ht
     exact .empty _
+  · next ihe =>
+    simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', decide_eq_true_eq] at h
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, ht0⟩, rfl⟩, ht⟩, rfl⟩, rfl⟩, ht1⟩, rfl⟩, ht2⟩, rfl⟩, hn⟩, hk⟩, he⟩ := h
+    cases sameTy_eq ht0
+    cases sameTy_eq ht
+    cases sameTy_eq ht1
+    cases sameTy_eq ht2
+    exact .single _ _ hn (bagKindCheck_sound hk) (ihe he)
   · next ihb ihe =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨rfl, ht⟩, rfl⟩, rfl⟩, ht2⟩, rfl⟩, hb⟩, hk⟩, he⟩ := h
