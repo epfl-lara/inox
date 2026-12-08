@@ -32,12 +32,40 @@ theorem insertLits_litMap (L K : List (SmtTerm × Bool)) :
 
 /-! ## The entailment -/
 
+/-- `verifyUnder` with the table `m` of the literals `K`: `k` is given the literals that `p` being
+true makes known, without `K`, and they are found by adding them to `m`, not by building a table
+of them with `K` again. -/
+def verifyUnderM (k : List (SmtTerm × Bool) → Bool) (K : List (SmtTerm × Bool)) (m : LitMap) :
+    SmtTerm → Bool
+  | .or p1 p2 => verifyUnderM k K m p1 && verifyUnderM k K m p2
+  | p => redM m K p = .Boolean false ||
+      (let L := lits (redM m K p) true ++ lits p true
+       k (unitLitsW (redM (insertLits L m) (L ++ K)) (L ++ K) ++ L))
+
+/-- `verifyUnderM`, with the table of `K`, is `verifyUnder` whose `k` reads the literals before
+`K`. -/
+theorem verifyUnderM_eq (k : List (SmtTerm × Bool) → Bool) (K : List (SmtTerm × Bool)) :
+    ∀ p, verifyUnderM k K (litMap K) p =
+      verifyUnder (fun K' => k (K'.take (K'.length - K.length))) K p := by
+  intro p
+  have h : ∀ U A B : List (SmtTerm × Bool),
+      (U ++ (A ++ (B ++ K))).take ((U ++ (A ++ (B ++ K))).length - K.length) = U ++ (A ++ B) := by
+    intro U A B
+    have e : U ++ (A ++ (B ++ K)) = (U ++ (A ++ B)) ++ K := by simp only [List.append_assoc]
+    rw [e, List.length_append, Nat.add_sub_cancel]
+    exact List.take_left' rfl
+  cases p
+  case or p1 p2 =>
+    simp only [verifyUnderM, verifyUnder, verifyUnderM_eq k K p1, verifyUnderM_eq k K p2]
+  all_goals
+    simp only [verifyUnderM, verifyUnder, redM_fun, insertLits_litMap, unitLitsW_red, withUnits,
+      List.append_assoc, h]
+
 /-- `verify` under the literals `d ++ K`, whose table is `m`, searching only those of `d` for a
 clash: those of `K` were searched once, where they were made known. -/
 def verifyD (eqs : List Equation) (d K : List (SmtTerm × Bool)) (m : LitMap) : SmtTerm → Bool
   | .imp p q => decide (__smtx_typeof p = .Bool) && decide (__smtx_typeof q = .Bool) &&
-      verifyUnder (fun K' => verifyD eqs (K'.take (K'.length - K.length))
-        (K'.drop (K'.length - K.length)) (litMap K') q) (d ++ K) p
+      verifyUnderM (fun pre => verifyD eqs (pre ++ d) K (insertLits pre m) q) (d ++ K) m p
   | φ => decide (redM m (d ++ K) φ = .Boolean true) || eqInst eqs φ ||
       mpInst eqs (d ++ K) φ || congEq (d ++ K) φ || setSplit (d ++ K) φ || clash d
 
@@ -138,10 +166,11 @@ theorem verifyD_sound (hty : LogosTyping) {eqs : List Equation} {M : SmtModel} (
     obtain ⟨bq, hbq⟩ := eval_bool hty hwf hq
     cases bp
     · rw [hbp, hbq]; cases bq <;> rfl
-    · obtain ⟨K', hK', hk⟩ := verifyUnder_sound hty hwf hdK p hv hbp
-      rw [hbp, verifyD_sound hty hM hwf q (by rw [List.take_append_drop])
-        (fun x hx => hK' x (List.mem_of_mem_take hx))
-        (fun x hx => hK' x (List.mem_of_mem_drop hx)) hk]
+    · rw [hm, verifyUnderM_eq] at hv
+      obtain ⟨K', hK', hk⟩ := verifyUnder_sound hty hwf hdK p hv hbp
+      rw [hbp, verifyD_sound hty hM hwf q
+        (by rw [insertLits_litMap, List.append_assoc])
+        (kSound_append (fun x hx => hK' x (List.mem_of_mem_take hx)) hd) hK hk]
       rfl
   all_goals
     simp only [verifyD] at hv
