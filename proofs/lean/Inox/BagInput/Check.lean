@@ -14,7 +14,8 @@ to the query of Logos. `check` decides that a solution of `R0` gives one of `Re`
 has `R0`:
 
 * `Re` defines the encoder's datatype and its functions as the encoder does (`bagsCheck`), with
-  the names that its function `get` gives (`linkOf`), not the names that Inox gives them;
+  the names that its function `get` gives, among the definitions that the witness of the
+  certificate gives for the encoder of bags (`encoderSymbols`, `linkOf`);
 * the constraints of `R0` and of `Re` are those that `covers_encoded` covers, with these names,
   and nothing else is in its signature: the input has no functions or datatypes of its own;
 * the variables of `R0` and `Re` are the same, of the integers, the Booleans, or the bags of
@@ -37,10 +38,23 @@ structure BagLink where
   b1 : Id
   b2 : Id
 
-/-- The names of the encoder of bags in the encoded input: those of the first function that
-`namesOfGet` reads, and of the invariant and the equality of its datatype. -/
-def linkOf (Re : InputRead) : Option BagLink :=
-  match Re.funs.findSome? (fun | .FunDef g _ _ _ => namesOfGet Re.funs Re.ctors g) with
+/-- The identifiers of the definitions that the encoder `name` adds, of the symbols that the
+witness of the certificate gives for them in its block `encoders`, as the symbols of the sources
+name them. -/
+def encoderSymbols (certificate : Logos.Sexp) (name : String) : List Id :=
+  let t := Table.of (sectionOf certificate "source-symbols")
+  (sectionOf certificate "lowering").flatMap fun
+    | .expr (.atom "encoders" :: rows) => rows.flatMap fun
+      | .expr (.atom n :: syms) =>
+        if n == name then syms.filterMap fun | .atom a => some (t.id a) | _ => none else []
+      | _ => []
+    | _ => []
+
+/-- The names of the encoder of bags in the encoded input: those that `namesOfGet` reads of the
+first of the definitions `syms` of the encoder that is its function `get`, and those of the
+invariant and the equality of its datatype. -/
+def linkOf (syms : List Id) (Re : InputRead) : Option BagLink :=
+  match syms.findSome? (namesOfGet Re.funs Re.ctors) with
   | some N => match lookup_sort Re.sorts N.bag with
     | .Ok (.Sort _ _ (some inv) (some eq)) =>
       match lookup_fun Re.funs inv, lookup_fun Re.funs eq with
@@ -81,7 +95,7 @@ def sigEmpty (C : Coverage) : Bool :=
 /-- A solution of the input `R0` of the certificate, with its bags, gives one of the encoded
 input `Re` (`Inox.BagInput.solution_encoded`). -/
 def check (certificate : Logos.Sexp) (R0 Re : InputRead) : Bool :=
-  match linkOf Re with
+  match linkOf (encoderSymbols certificate "bags") Re with
   | some L =>
     let C := coversAt certificate "Int" (some L.N)
     decide (C.names = L.N) && bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program && sigEmpty C &&

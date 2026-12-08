@@ -1017,6 +1017,8 @@ def exprEq : Nat → Expr → Expr → Bool
     | .BagUnion a b, .BagUnion a' b' => exprEq n a a' && exprEq n b b'
     | .BagDifference a b, .BagDifference a' b' => exprEq n a a' && exprEq n b b'
     | .FiniteBag [] t, .FiniteBag [] t' => tyEq 100 t t'
+    | .FiniteBag [.ExprPair a b] t, .FiniteBag [.ExprPair a' b'] t' =>
+      exprEq n a a' && exprEq n b b' && tyEq 100 t t'
     | .MapMerge m a b, .MapMerge m' a' b' => exprEq n m m' && exprEq n a a' && exprEq n b b'
     | .FPLiteral e s x, .FPLiteral e' s' x' => e == e' && s == s' && x == x'
     | .RoundNearestTiesToEven, .RoundNearestTiesToEven => true
@@ -1139,6 +1141,7 @@ theorem exprEq_eq : ∀ n e e', exprEq n e e' = true → e = e'
       | (obtain ⟨h1, h2⟩ := h; rw [ih _ _ h1, ih _ _ h2])
       | (rw [ih _ _ h])
       | (rw [tyEq_eq _ _ _ h])
+      | (obtain ⟨⟨h1, h2⟩, h3⟩ := h; rw [ih _ _ h1, ih _ _ h2, tyEq_eq _ _ _ h3])
       | (subst h; rfl)
       | (obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h; rfl)
       | (obtain ⟨h1, h2⟩ := h; rw [paramsEq_eq h1, ih _ _ h2])

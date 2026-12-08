@@ -870,6 +870,19 @@ theorem enc_add (hE : KeyEq O P K E) {xs : List BagEntry} (hxs : Canon E K xs) {
   · rw [if_neg hvw]
     simpa [combine, hvw] using this
 
+/-- The bag of the one element `v` with the multiplicity `n` is the `Node` of the operation 0 of
+a `Leaf` and of the `Elem` of `v` and `n`. -/
+theorem enc_single (hE : KeyEq O P K E) {v : Value} (hv : K v) (n : Int) (tps tps' tps'' : List Ty) :
+    Enc O P N K E [.BagEntry v n]
+      (.ADTV N.node tps [.IntV 0, .ADTV N.leaf tps'' [], .ADTV N.elem tps' [v, .IntV n]]) := by
+  refine ⟨1, fun w hw => ?_⟩
+  have h1 := Mult.leaf (O := O) (P := P) (N := N) tps'' w
+  have h2 := Mult.elem (N := N) tps' v w n (E v w) (hE.eq v w hv hw)
+  have := Mult.node tps 0 _ _ w 0 0 _ _ h1 h2
+  by_cases hvw : E v w = true
+  · simpa [mult, combine, hvw] using this
+  · simpa [mult, combine, hvw] using this
+
 /-- The difference of two bags is the `Node` of the operation 1 of their encodings. -/
 theorem enc_difference (hE : KeyEq O P K E) {xs ys : List BagEntry} (hxs : Canon E K xs)
     (hys : Canon E K ys) {a b : Value} (ha : Enc O P N K E xs a) (hb : Enc O P N K E ys b)

@@ -65,7 +65,8 @@ that the elements have an equality that is an equivalence. `BagNames.lean`
 checks all of these definitions in a program (`bagsCheck`), each with its own
 names, such as the type parameter of each function and the variable of the
 quantifier of `equals`, which it reads from the definition of `get`
-(`namesOfGet`) rather than from the names Inox gives them, and `BagValues.lean`
+(`namesOfGet`, of the `get` among the definitions that the `encoders` witness
+gives for the encoder of bags) rather than from the names Inox gives them, and `BagValues.lean`
 gives the encoding of the bags of a solution (`encodeEntries`): a bag of its
 type is canonical (`canon_of_typed`), and its encoding is of the encoder's
 datatype (`has_type_entries`, `ofTy_entries`) and relates to it
@@ -1217,8 +1218,13 @@ inputs of variables of the integers, the Booleans and the bags of integers,
 with no functions or datatypes of their own. `no_input_solution_bagsTr` is the
 variant that trusts the facts that the check on the terms doesn't cover.
 
-The constraints of `expressions/bags` with one bag operation and no bag
-literal have no solution so.
+A bag literal of one element with a positive multiplicity, `(bag.singleton e
+n)`, is encoded as the `Node` of a `Leaf` and of the `Elem` of `e` and `n`, under
+an `ite` whose condition is `false` (the encoder's test for the elements before
+it, of which there are none): `Encodes.single`, which `encodesCheck` checks.
+
+The constraints of `expressions/bags` with one bag operation, and those with
+bag literals of one element, have no solution so.
 
 ## The variants that trust something
 

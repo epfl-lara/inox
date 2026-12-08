@@ -293,6 +293,12 @@ inductive Encodes (N : Names) (S : Sig) (Te : Ty) :
       Encodes N S Te Γ (.Assume p b) (.Assume p' b') k u
   | empty {Γ : Id → Option Kind} (base : Ty) :
       Encodes N S Te Γ (.FiniteBag [] base) (.ADT N.leaf [Te] []) .bag false
+  | single {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} (base : Ty) (n : Int) (hn : 0 < n)
+      (hk : BagKind S.elemKind k) (he : Encodes N S Te Γ e e' k false) :
+      Encodes N S Te Γ (.FiniteBag [.ExprPair e (.IntegerLiteral n)] base)
+        (.IfExpr (.BooleanLiteral false) (.ADT N.leaf [Te] [])
+          (.ADT N.node [Te] [.IntegerLiteral 0, .ADT N.leaf [Te] [],
+            .ADT N.elem [Te] [e', .IntegerLiteral n]])) .bag false
   | add {Γ : Id → Option Kind} {b b' e e' : Expr} {k : Kind} (hk : BagKind S.elemKind k)
       (hb : Encodes N S Te Γ b b' .bag false) (he : Encodes N S Te Γ e e' k false) :
       Encodes N S Te Γ (.BagAdd b e)
@@ -2345,6 +2351,34 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       .bag _ [] N.leaf [] trivial (enc_empty _)
       (Or.inr (Or.inr rfl)), fun f hf => ?_⟩
     simp only [eval, eval_list, construct_leaf hB.names hB.sort (show 0 < f by omega), hT, hB.simple.erase_all]
+  | single base n hn hek _ ihe =>
+    intro env env' hT hΓ fuel hfn v hv
+    simp only [eval] at hv
+    split at hv
+    · next xs hxs =>
+      cases hv
+      simp only [eval_bag_entries] at hxs
+      split at hxs
+      · next ve he =>
+        obtain ⟨ve', n2, bd2, hR2, e2⟩ := ihe env env' hT hΓ fuel hfn ve he
+        obtain ⟨rfl, hk⟩ := rel_bagKind hB hek hR2
+        simp only [eval_int, eval, bag_set_eq hB.keyS (xs := []) trivial hk,
+          Bags.set, Bags.remove, if_pos hn, Result.Ok.injEq] at hxs
+        subst hxs
+        refine ⟨.ADTV N.node [T0] [.IntV 0, .ADTV N.leaf [T0] [], .ADTV N.elem [T0] [ve, .IntV n]],
+          max n2 1, fun hu => by bnd hu,
+          .bag _ _ N.node _ ⟨hk, hn, rfl, trivial⟩ (enc_single hB.key hk n _ _ _) (Or.inl rfl),
+          fun f hf => ?_⟩
+        simp only [eval, eval_bool, eval_list, e2 f (by omega),
+          construct_leaf hB.names hB.sort (show 0 < f by omega),
+          construct_elem hB.names hB.bags hB.sort (show 0 < f by omega) env' [Te] ve
+            (show (0 : Int) ≤ n by omega),
+          construct_node hB.names hB.bags hB.sort (show 0 < f by omega), hT, hB.simple.erase_all]
+        rfl
+      · cases hxs
+      · cases hxs
+    · cases hv
+    · cases hv
   | add hek _ _ ihb ihe =>
     intro env env' hT hΓ fuel hfn v hv
     simp only [eval] at hv

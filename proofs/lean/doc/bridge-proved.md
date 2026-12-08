@@ -697,8 +697,9 @@ as an argument, is that of the certificate's lowering witness where it has one
 (`Link.choose`, `readLowering`): the symbols of the script that the symbols of
 the input stand for, as Inox names them, resolved to the names that Logos gives
 them, including those of the definitions of the encoders, which an `encoders`
-block of the witness also lists by encoder (the checker finds the encoder of
-bags by the definition of its `get` instead, `namesOfGet`). The witnesses of the parameters of the quantifiers of the input are
+block of the witness also lists by encoder (the checker reads the names of the
+encoder of bags from the definition of its `get` among those that this block
+gives for it, `encoderSymbols` and `namesOfGet`). The witnesses of the parameters of the quantifiers of the input are
 read from the certificate too (`readWitnesses`): the source of a template gives
 the quantifier that the literal of its instances means, and the `Instance` rule
 of a counterexample binds the parameters of the instance's template to the
