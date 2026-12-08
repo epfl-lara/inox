@@ -10,22 +10,26 @@ with `G f = some g` has the result `g` of its arguments, whatever the program sa
 function of the query that no equation defines may then be any function of its arguments, such as
 the application of a closure of the input in the program of the input.
 
-The semantics never evaluates a quantifier: it is a proposition, which evaluates to a value that
-holds its term, and whether it holds is not a matter of evaluation. `fevalA` does the same. The
-semantics goes through the assumption of a proposition without deciding it either, and the
-theorems about certificates are about the evaluations in which the assumed quantifiers hold: that
-is their hypothesis, which the evaluator carries as the assignment `A`. It goes through the
-assumption of a quantifier only where `A` says that the quantifier holds, is stuck where `A` says
-that it fails, and is out of fuel where `A` says nothing. With the assignment that says that
-every quantifier holds (`Asm.top`), `fevalA` is the evaluator of the semantics.
+The semantics never evaluates a proposition: a quantifier or a connective of propositions
+evaluates to a value that holds its term, and whether it holds is not a matter of evaluation.
+`fevalA` does the same. The semantics goes through the assumption of a proposition without
+deciding it either, and the theorems about certificates are about the evaluations in which the
+assumed propositions hold: that is their hypothesis, which the evaluator carries. It goes through
+the assumption of a proposition only where the proposition holds, is stuck where it fails, and
+has no value where it does neither.
+
+Whether a proposition holds or fails is `ftruthA`, defined with the evaluator: a negation holds
+when its operand fails, the connectives read their operands in order, as those of Booleans do,
+and an operand that isn't a proposition is evaluated, to a Boolean or to a proposition. A
+quantifier holds or fails as the assignment `A` says.
 
 `feval G O P` is `fevalA` with the assignment `asmC G O P`, the truth of quantifiers: a
-quantifier holds when each instance at values of the types of its parameters evaluates to
-`true` with some fuel, which may differ from an instance to the next, and fails when one
-evaluates to `false`. The instances are evaluated with the same evaluator, so that the
-quantifiers that they assume hold too. That is a definition by recursion on a depth (`Depth`),
-which is well-founded: the instances of a quantifier are evaluated with the truth of quantifiers
-at the depths below (`asmD`), and `asmC` is the truth at a depth that reaches them all (`dstar`).
+quantifier holds when each instance at values of the types of its parameters holds with some
+fuel, which may differ from an instance to the next, and fails when one fails. The instances are
+read with the same evaluator, so that the propositions that they assume hold too. That is a
+definition by recursion on a depth (`Depth`), which is well-founded: the instances of a
+quantifier are read with the truth of quantifiers at the depths below (`asmD`), and `asmC` is
+the truth at a depth that reaches them all (`dstar`).
 -/
 
 set_option linter.unusedVariables false
@@ -46,17 +50,6 @@ abbrev Asm := Env → List Param → Expr → Option Bool
 
 /-- An assignment says what another one does, where that one says something. -/
 def Asm.Le (A A' : Asm) : Prop := ∀ env ps b r, A env ps b = some r → A' env ps b = some r
-
-/-- What an assignment says of an assumed proposition: of a quantifier, what it says of it, and
-of another proposition, that it holds, as the evaluation of the semantics goes through its
-assumption without deciding it. -/
-def assumedA (A : Asm) (env : Env) : Expr → Option Bool
-  | .Forall ps b => A env ps b
-  | _ => some true
-
-/-- The assignment that says of every quantifier that it holds: with it, the evaluator goes
-through every assumption, as the evaluation of the semantics does. -/
-def Asm.top : Asm := fun _ _ _ => some true
 
 theorem Asm.Le.refl (A : Asm) : A.Le A := fun _ _ _ _ h => h
 
@@ -127,10 +120,14 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
   | (Expr.PropIf _ _ _) => (Result.Ok (Value.PropV e env))
   | (Expr.ExtEquals _ _) => (Result.Ok (Value.PropV e env))
   | (Expr.PropAssume pred body) =>
-    (match assumedA A env pred with
-    | Option.some true => (fevalA A G O P fuel env body)
-    | Option.some false => Result.Stuck
-    | Option.none => Result.OutOfFuel)
+    (match (ftruthA A G O P fuel env pred) with
+    | Result.Ok b =>
+      (if _h : b = true then
+        (fevalA A G O P fuel env body)
+      else
+        Result.Stuck)
+    | Result.Stuck => Result.Stuck
+    | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.UninterpretedCall f tps args) =>
     (match (feval_listA A G O P fuel env args) with
     | Result.Ok vs =>
@@ -1322,7 +1319,104 @@ def feval_map_entriesA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel))
 termination_by (fuel.toNat, sizeOf es, 0)
+
+/-- Whether a proposition holds (`Ok true`) or fails (`Ok false`), with the assignment `A` for
+its quantifiers: the connectives read their operands in order, and an operand that isn't a
+proposition is evaluated, to a Boolean or to a proposition, which is then read with one unit of
+fuel less. An equality of functions neither holds nor fails here. -/
+def ftruthA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result Bool :=
+  match e with
+  | (Expr.Forall params body) =>
+    (match A env params body with
+    | Option.some r => Result.Ok r
+    | Option.none => Result.OutOfFuel)
+  | (Expr.PropAnd es) => (ftruth_allA A G O P fuel env es)
+  | (Expr.PropOr es) => (ftruth_anyA A G O P fuel env es)
+  | (Expr.PropImplies lhs rhs) =>
+    (match (ftruthA A G O P fuel env lhs) with
+    | Result.Ok b =>
+      (if _h : b = true then
+        (ftruthA A G O P fuel env rhs)
+      else
+        (Result.Ok true))
+    | Result.Stuck => Result.Stuck
+    | Result.OutOfFuel => Result.OutOfFuel)
+  | (Expr.PropNot a) =>
+    (match (ftruthA A G O P fuel env a) with
+    | Result.Ok b => (Result.Ok (!b))
+    | Result.Stuck => Result.Stuck
+    | Result.OutOfFuel => Result.OutOfFuel)
+  | (Expr.PropEquals lhs rhs) =>
+    (match (ftruthA A G O P fuel env lhs) with
+    | Result.Ok a =>
+      (match (ftruthA A G O P fuel env rhs) with
+      | Result.Ok b => (Result.Ok (a == b))
+      | Result.Stuck => Result.Stuck
+      | Result.OutOfFuel => Result.OutOfFuel)
+    | Result.Stuck => Result.Stuck
+    | Result.OutOfFuel => Result.OutOfFuel)
+  | (Expr.PropIf cond thenn elze) =>
+    (match (ftruthA A G O P fuel env cond) with
+    | Result.Ok b =>
+      (if _h : b = true then
+        (ftruthA A G O P fuel env thenn)
+      else
+        (ftruthA A G O P fuel env elze))
+    | Result.Stuck => Result.Stuck
+    | Result.OutOfFuel => Result.OutOfFuel)
+  | (Expr.ExtEquals _ _) => Result.OutOfFuel
+  | leaf =>
+    (match (fevalA A G O P fuel env leaf) with
+    | Result.Ok (Value.BoolV b) => (Result.Ok b)
+    | Result.Ok (Value.PropV t penv) =>
+      (if _h : fuel ≤ (0 : Int) then
+        Result.OutOfFuel
+      else
+        (ftruthA A G O P (fuel - (1 : Int)) penv t))
+    | Result.Ok _ => Result.Stuck
+    | Result.Stuck => Result.Stuck
+    | Result.OutOfFuel => Result.OutOfFuel)
+termination_by (fuel.toNat, sizeOf e, 2)
+
+def ftruth_allA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (es : List Expr) : Result Bool :=
+  (match es with
+  | List.nil => (Result.Ok true)
+  | (List.cons e rest) =>
+    (match (ftruthA A G O P fuel env e) with
+    | Result.Ok b =>
+      (if _h : b = true then
+        (ftruth_allA A G O P fuel env rest)
+      else
+        (Result.Ok false))
+    | Result.Stuck => Result.Stuck
+    | Result.OutOfFuel => Result.OutOfFuel))
+termination_by (fuel.toNat, sizeOf es, 0)
+
+def ftruth_anyA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (es : List Expr) : Result Bool :=
+  (match es with
+  | List.nil => (Result.Ok false)
+  | (List.cons e rest) =>
+    (match (ftruthA A G O P fuel env e) with
+    | Result.Ok b =>
+      (if _h : b = true then
+        (Result.Ok true)
+      else
+        (ftruth_anyA A G O P fuel env rest))
+    | Result.Stuck => Result.Stuck
+    | Result.OutOfFuel => Result.OutOfFuel))
+termination_by (fuel.toNat, sizeOf es, 0)
 end
+
+/-- Whether the instance of a quantifier of the parameters `params` and the body `body` at the
+values `vs` holds or fails. -/
+def ftinstanceA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (params : List Param) (vs : List Value) (body : Expr) : Result Bool :=
+  (match env with
+  | (Env.Env tys vars) =>
+    (match (bind_all (param_ids params) vs) with
+    | Result.Ok bs =>
+      (ftruthA A G O P fuel (Env.Env tys (append_env bs vars)) body)
+    | Result.Stuck => Result.Stuck
+    | Result.OutOfFuel => Result.OutOfFuel))
 
 /-- The instance of a quantifier of the parameters `params` and the body `body` at the values
 `vs`. -/
@@ -1352,10 +1446,10 @@ def asmD (G : Graph) (O : Oracle) (P : Program) : Depth → Asm
   | .node g => fun env ps b =>
     if ∀ vs, O.WF (.params_have_types P env vs ps) then
       if ∃ vs, O.params_have_types P env vs ps = true ∧
-          ∃ m, finstanceA (asmD G O P (g env ps b vs)) G O P m env ps vs b = .Ok (.BoolV false) then
+          ∃ m, ftinstanceA (asmD G O P (g env ps b vs)) G O P m env ps vs b = .Ok false then
         some false
       else if ∀ vs, O.params_have_types P env vs ps = true →
-          ∃ m, finstanceA (asmD G O P (g env ps b vs)) G O P m env ps vs b = .Ok (.BoolV true) then
+          ∃ m, ftinstanceA (asmD G O P (g env ps b vs)) G O P m env ps vs b = .Ok true then
         some true
       else none
     else none
@@ -1393,5 +1487,9 @@ notation:max "fapply " G:max O:max P:max => fapplyA (asmC G O P) G O P
 notation:max "fcall " G:max O:max P:max => fcallA (asmC G O P) G O P
 notation:max "feval " G:max O:max P:max => fevalA (asmC G O P) G O P
 notation:max "finstance " G:max O:max P:max => finstanceA (asmC G O P) G O P
+notation:max "ftruth " G:max O:max P:max => ftruthA (asmC G O P) G O P
+notation:max "ftruth_all " G:max O:max P:max => ftruth_allA (asmC G O P) G O P
+notation:max "ftruth_any " G:max O:max P:max => ftruth_anyA (asmC G O P) G O P
+notation:max "ftinstance " G:max O:max P:max => ftinstanceA (asmC G O P) G O P
 
 end Inox.Semantics

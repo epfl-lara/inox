@@ -1244,7 +1244,11 @@ theorem bodyForall_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
   · cases hF
   · obtain ⟨k, hi⟩ := h3 [u]
       ((pht_one hO P _ x T [u] (qbinder_wf hS.data hP.data hpl hB)).2 ⟨u, rfl, hu⟩)
-    · rw [instance_one] at hi
+    · replace hi := Inox.FMono.ftinstance_bool hi (by
+        rw [instance_one]
+        exact bool_of_ev (ev hO hty hS hP.data (call_ty' hO hty hS hP k) hq)
+          (envTy_bound hE huT))
+      rw [instance_one] at hi
       let s' : Sig := { s with params := (x, T) :: s.params }
       have hfr : ∀ p ∈ s'.params, ∀ s'' ∈ S, p.1 ≠ s''.name := by
         intro p hp s'' hs''

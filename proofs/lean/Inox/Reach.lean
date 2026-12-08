@@ -1459,12 +1459,9 @@ private theorem reach_assumeAll {n : Int} {Γ : List (Id × Ty)} {x : Id} {T : T
     (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.PropAssume (.Forall [.Param x T] q) b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [fevalA] at he
-  split at he
-  · simp only [tr] at hr
-    exact ihb env v hE he M hw hc hV N w hN hT K hK c hr
-  · cases he
-  · cases he
+  replace he := (Inox.FMono.feval_assume_inv he).2
+  simp only [tr] at hr
+  exact ihb env v hE he M hw hc hV N w hN hT K hK c hr
 
 /-- The case of a constructor of `called_of_reachesW`. -/
 private theorem reach_adt {n : Int} {Γ : List (Id × Ty)} {k : Id} {d : Data} {i : Nat}
@@ -2559,16 +2556,12 @@ private theorem assumed_assumeAll {n : Int} {Γ : List (Id × Ty)} {x : Id} {T :
     (ihb : Assumed G O P D S n Γ b) :
     Assumed G O P D S n Γ (.PropAssume (.Forall [.Param x T] q) b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [fevalA] at he
-  split at he
-  · next hy =>
-    simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
-    rcases hr with (hr | hr) | hr
-    · exact .inr ⟨_, _, _, hB, hq, hr, hy⟩
-    · simp [assumesW] at hr
-    · exact ihb env v hE he M hw hc hV N w hN hT K hK φ hr
-  · cases he
-  · cases he
+  obtain ⟨hy, he⟩ := Inox.FMono.feval_assume_inv he
+  simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
+  rcases hr with (hr | hr) | hr
+  · exact .inr ⟨_, _, _, hB, hq, hr, hy⟩
+  · simp [assumesW] at hr
+  · exact ihb env v hE he M hw hc hV N w hN hT K hK φ hr
 
 /-- The case of a constructor of `holds_of_assumesW`. -/
 private theorem assumed_adt {n : Int} {Γ : List (Id × Ty)} {k : Id} {fs : List (Id × Ty)}

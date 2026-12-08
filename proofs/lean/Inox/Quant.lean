@@ -59,6 +59,12 @@ theorem instance_one (env : Env) (x : Id) (T : Ty) (u : Value) (b : Expr) (n : I
   cases env
   simp [finstanceA, param_ids, bind_all, append_env, env_types, env_vars]
 
+/-- The values of a Boolean expression are Booleans. -/
+theorem bool_of_ev {D : List Data} {m : Int} {Γ : List (Id × Ty)} {env : Env} {b : Expr}
+    (ih : Ev G O P D S m Γ b .BooleanType) (hE : EnvTy D Γ env) :
+    ∀ v, feval G O P m env b = .Ok v → ∃ c, v = .BoolV c := fun v hv => by
+  exact hasV_bool (ih _ _ hE hv).1
+
 theorem tr_forall (Γ : List (Id × Ty)) (x : Id) (T : Ty) (b : Expr) :
     tr D S Γ (.Forall [.Param x T] b) =
       .not (.exists (nm x) (trT D T) (.not (substSmt (boundSubst (ptys D [(x, T)]))
@@ -115,6 +121,8 @@ theorem ev_forall (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   rcases he with ⟨rfl, vs, hp, m, hi⟩ | ⟨rfl, h3⟩
   · obtain ⟨u, rfl, hu⟩ := (pht_one hO P _ x T vs (qbinder_wf hS.data hPD hpl hB)).1 hp
     have huT : HasV D u T := hasV_of_has_type hO hS.data hPD hpl hB hu
+    replace hi := Inox.FMono.ftinstance_bool hi
+      (by rw [instance_one]; exact bool_of_ev (ih m) (envTy_bound hE huT))
     rw [instance_one] at hi
     obtain ⟨_, hM⟩ := ih m _ _ (envTy_bound hE huT) hi
     have hty := typed_trV hS.data M (nm x) huT
@@ -129,6 +137,8 @@ theorem ev_forall (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     obtain ⟨u, rfl, huT, hu⟩ := value_of_typeof hO hS.data hPD hpl (.Env tys vars) hB hwT
     have hpu := (pht_one hO P (.Env tys vars) x T [u] (qbinder_wf hS.data hPD hpl hB)).2 ⟨u, rfl, hu⟩
     obtain ⟨m, hi⟩ := h3 [u] hpu
+    replace hi := Inox.FMono.ftinstance_bool hi
+      (by rw [instance_one]; exact bool_of_ev (ih m) (envTy_bound hE huT))
     rw [instance_one] at hi
     obtain ⟨_, hM⟩ := ih m _ _ (envTy_bound hE huT) hi
     rw [eval_not_def, eval_bound hB M _ hb, hM _ (wf_bound hw x T hwT hwc) (callsOk_bound hB (hc m) _)
@@ -170,6 +180,8 @@ theorem forall_at (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     rw [hO.params_have_types _ _ _ _ (by wf_leaf)]
   have huT : HasV D u T := hasV_of_has_type_w hO hS.data hPD hB (hO.wf_params_head hwp hpu) hu
   obtain ⟨m, hi⟩ := h3 [u] hpu
+  replace hi := Inox.FMono.ftinstance_bool hi
+    (by rw [instance_one]; exact bool_of_ev (ih m) (envTy_bound hE huT))
   rw [instance_one] at hi
   obtain ⟨_, hM⟩ := ih m _ _ (envTy_bound hE huT) hi
   have hty := typed_trV hS.data M (nm x) huT
@@ -673,6 +685,8 @@ theorem ev_foralls (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   · have hus := (pht_bounds hO hS.data hPD hpl hB vs _).1 hp
     obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := vs)
       (by simp [forall₂_length hus])
+    replace hi := Inox.FMono.ftinstance_bool hi
+      (by simp only [finstanceA, params_map_ids, hbs]; exact bool_of_ev (ih m) (envTy_bounds hE hus hbs))
     simp only [finstanceA, params_map_ids, hbs] at hi
     obtain ⟨_, hM⟩ := ih m _ _ (envTy_bounds hE hus hbs) hi
     have ht := typedAll_trV hS.data M hus
@@ -694,6 +708,8 @@ theorem ev_foralls (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     obtain ⟨m, hi⟩ := h3 us hpu
     obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := us)
       (by simp [forall₂_length hus])
+    replace hi := Inox.FMono.ftinstance_bool hi
+      (by simp only [finstanceA, params_map_ids, hbs]; exact bool_of_ev (ih m) (envTy_bounds hE hus hbs))
     simp only [finstanceA, params_map_ids, hbs] at hi
     obtain ⟨_, hM⟩ := ih m _ _ (envTy_bounds hE hus hbs) hi
     rw [eval_not_def, eval_bounds hB hn M (by simp [forall₂_length hus]) hb,
