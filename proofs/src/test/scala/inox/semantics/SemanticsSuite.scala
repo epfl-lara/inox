@@ -48,7 +48,7 @@ class SemanticsSuite extends AnyFunSuite {
         Outcome.Value
       case (evaluators.EvaluationResults.Successful(v), S.Ok(w)) =>
         // collections are compared by their contents
-        value(v).foreach(v => assert(Sem.value_eq(sp, v, w) == S.Ok(true), s"$label: ${e.asString} gives ${v} and ${w} in the semantics"))
+        value(v).foreach(v => assert(Sem.value_eq(sp, fuel, v, w) == S.Ok(true), s"$label: ${e.asString} gives ${v} and ${w} in the semantics"))
         Outcome.Value
       case (evaluators.EvaluationResults.RuntimeError(_), S.Stuck()) => Outcome.Stuck
       case (r, o) => fail(s"$label: ${e.asString} gives $r and $o in the semantics")

@@ -109,7 +109,7 @@ private[certificates] final class Evaluation(definitions: List[SExpr]) {
   def same(a: SExpr, b: SExpr): Option[Boolean] = for {
     v <- value(a)
     w <- value(b)
-    r <- try Some(evaluator.value_eq(program, v, w)).collect { case S.Ok(r) => r }
+    r <- try Some(evaluator.value_eq(program, Evaluation.fuel, v, w)).collect { case S.Ok(r) => r }
          catch { case _: Exception | _: StackOverflowError => None }
   } yield r
 }

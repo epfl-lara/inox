@@ -342,17 +342,102 @@ object Embedding {
     def pi_has_type(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param], to: S.Type): Boolean = throw Unsupported()
     def function_terminates(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type]): Boolean = throw Unsupported()
     def pi_terminates(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param]): Boolean = throw Unsupported()
+    // `has-type`, where the distinctness of the elements of a collection is decided with `fuel`
+    def has_type(v_P: S.Program, env: S.Env, v: S.Value, t: S.Type): Boolean = {
+      import S.*
+      t match {
+      case IntegerType() =>
+        prim_has_type(v, t)
+      case BooleanType() =>
+        prim_has_type(v, t)
+      case UnitType() =>
+        prim_has_type(v, t)
+      case CharType() =>
+        prim_has_type(v, t)
+      case RealType() =>
+        prim_has_type(v, t)
+      case StringType() =>
+        prim_has_type(v, t)
+      case BVType(s, w) =>
+        prim_has_type(v, t)
+      case FPType(e, s) =>
+        prim_has_type(v, t)
+      case RoundingModeType() =>
+        prim_has_type(v, t)
+      case TypeParameter(x) =>
+        ((lookup_type(env_types(env), x)) match {
+          case Some(TypeBinding(_, u, uenv)) => has_type(v_P, Env(uenv, Nil()), v, u)
+          case None() => ((v) match {
+              case IntV(_) => true
+              case _ => false
+            })
+        })
+      case TupleType(ts) =>
+        ((v) match {
+          case TupleV(vs) => have_types(v_P, env, vs, ts)
+          case _ => false
+        })
+      case SetType(u) =>
+        ((v) match {
+          case SetV(_, xs) => (all_have_type(v_P, env, xs, u) && distinct_values(v_P, fuel, xs))
+          case _ => false
+        })
+      case BagType(u) =>
+        ((v) match {
+          case BagV(_, xs) => (bag_has_type(v_P, env, xs, u) && distinct_values(v_P, fuel, bag_elems(xs)))
+          case _ => false
+        })
+      case MapType(u, w) =>
+        ((v) match {
+          case MapV(_, _, xs, d) => (has_type(v_P, env, d, w) && (map_has_type(v_P, env, xs, u, w) && distinct_values(v_P, fuel, map_keys(xs))))
+          case _ => false
+        })
+      case FunctionType(from, to) =>
+        ((v) match {
+          case ClosureV(params, _, _) => (((erase_all(param_types(params)) == erase_all(from)) && function_has_type(v_P, env, v, from, to)) && function_terminates(v_P, env, v, from))
+          case _ => false
+        })
+      case ADTType(s, args) =>
+        ((v) match {
+          case ADTV(c, tps, vs) => ((v_P) match {
+              case Program(_, cs, ss, _, _, _) => ((lookup_ctor(cs, c)) match {
+                  case Ok(Constructor(_, s2, fields)) => ((lookup_sort(ss, s)) match {
+                      case Ok(Sort(_, tparams, inv, _)) => (((s == s2) && (tps == erase_all(resolve_all(env_types(env), args)))) && (params_have_types(v_P, Env(bind_types(tparams, args, env_types(env)), Nil()), vs, fields) && ((inv) match {
+                          case None() => true
+                          case Some(f) => invariant_holds(v_P, f, args, env_types(env), v)
+                        })))
+                      case _ => false
+                    })
+                  case _ => false
+                })
+            })
+          case _ => false
+        })
+      case RefinementType(x, u, prop) =>
+        (has_type(v_P, env, v, u) && holds(v_P, env_bind(env, x, v), prop))
+      case PropType() =>
+        ((v) match {
+          case BoolV(_) => true
+          case PropV(_, _) => true
+          case _ => false
+        })
+      case PiType(ps, to) =>
+        ((v) match {
+          case ClosureV(params, _, _) => (((erase_all(param_types(params)) == erase_params(ps)) && pi_has_type(v_P, env, v, ps, to)) && pi_terminates(v_P, env, v, ps))
+          case _ => false
+        })
+      case SigmaType(ps, to) =>
+        ((v) match {
+          case TupleV(vs) => sigma_has_type(v_P, env, vs, ps, to)
+          case _ => false
+        })
+    }
+    }
     def ext_equal(P: S.Program, a: S.Value, b: S.Value): Boolean = (a, b) match {
       case (_: S.ClosureV, _) | (_, _: S.ClosureV) => throw Unsupported()
       case (S.TupleV(xs), S.TupleV(ys)) => all_ext_equal(P, xs, ys)
-      case _ => value_eq(P, a, b) == S.Ok(true)
+      case _ => value_eq(P, fuel, a, b) == S.Ok(true)
     }
-    // the equality of a sort, with the fuel of the evaluation
-    def adt_equal(P: S.Program, f: Identifier, tps: S.List[S.Type], a: S.Value, b: S.Value): S.Result[Boolean] =
-      call(P, fuel, f, tps, S.Nil(), S.Cons(a, S.Cons(b, S.Nil()))) match {
-        case S.Ok(S.BoolV(same)) => S.Ok(same)
-        case _ => S.Stuck()
-      }
   }
 
   /** A value of Inox's evaluator in the semantics, or `None` for one that contains a function,

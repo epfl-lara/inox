@@ -294,15 +294,14 @@ themselves, through the evaluation of the functions that values hold. Such a def
 recursion that Lean accepts, so the semantics is relative to an oracle that gives them, and
 `Oracle.Sound` states that the oracle gives them as the semantics defines them. -/
 structure Oracle : Type where
-  value_eq : Program → Value → Value → (Result Bool)
-  adt_equal : Program → Id → (List Ty) → Value → Value → (Result Bool)
-  values_eq : Program → (List Value) → (List Value) → (Result Bool)
-  set_contains : Program → (List Value) → Value → (Result Bool)
-  subset : Program → (List Value) → (List Value) → (Result Bool)
-  bag_get : Program → (List BagEntry) → Value → (Result Int)
-  sub_bag : Program → (List BagEntry) → (List BagEntry) → (Result Bool)
-  map_get : Program → (List MapEntry) → Value → Value → (Result Value)
-  same_entries : Program → (List MapEntry) → (List MapEntry) → Value → (List MapEntry) → Value → (Result Bool)
+  value_eq : Program → Int → Value → Value → (Result Bool)
+  values_eq : Program → Int → (List Value) → (List Value) → (Result Bool)
+  set_contains : Program → Int → (List Value) → Value → (Result Bool)
+  subset : Program → Int → (List Value) → (List Value) → (Result Bool)
+  bag_get : Program → Int → (List BagEntry) → Value → (Result Int)
+  sub_bag : Program → Int → (List BagEntry) → (List BagEntry) → (Result Bool)
+  map_get : Program → Int → (List MapEntry) → Value → Value → (Result Value)
+  same_entries : Program → Int → (List MapEntry) → (List MapEntry) → Value → (List MapEntry) → Value → (Result Bool)
   resolve : (List TypeBinding) → Ty → Ty
   resolve_params : (List TypeBinding) → (List Param) → (List Param)
   resolve_all : (List TypeBinding) → (List Ty) → (List Ty)
@@ -1492,8 +1491,8 @@ def nth (vs : List Value) (i : Int) : Result Value :=
     else
       (nth rest (i - (1 : Int)))))
 
-def set_insert (O : Oracle) (P : Program) (xs : List Value) (v : Value) : Result (List Value) :=
-  (match (O.set_contains P xs v) with
+def set_insert (O : Oracle) (P : Program) (fuel : Int) (xs : List Value) (v : Value) : Result (List Value) :=
+  (match (O.set_contains P fuel xs v) with
   | Result.Ok in_ =>
     (if _h : in_ = true then
       (Result.Ok xs)
@@ -1502,14 +1501,14 @@ def set_insert (O : Oracle) (P : Program) (xs : List Value) (v : Value) : Result
   | Result.Stuck => Result.Stuck
   | Result.OutOfFuel => Result.OutOfFuel)
 
-def set_insert_all (O : Oracle) (P : Program) (xs : List Value) (vs : List Value) : Result (List Value) :=
+def set_insert_all (O : Oracle) (P : Program) (fuel : Int) (xs : List Value) (vs : List Value) : Result (List Value) :=
   (match vs with
   | List.nil =>
     (Result.Ok xs)
   | (List.cons v rest) =>
-    (match (set_insert O P xs v) with
+    (match (set_insert O P fuel xs v) with
     | Result.Ok ys =>
-      (set_insert_all O P ys rest)
+      (set_insert_all O P fuel ys rest)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel))
 
@@ -1527,14 +1526,14 @@ def set_with (v : Value) (xs : List Value) : Value :=
   | _ =>
     v)
 
-def set_filter (O : Oracle) (P : Program) (xs : List Value) (ys : List Value) (keep : Bool) : Result (List Value) :=
+def set_filter (O : Oracle) (P : Program) (fuel : Int) (xs : List Value) (ys : List Value) (keep : Bool) : Result (List Value) :=
   (match xs with
   | List.nil =>
     (Result.Ok List.nil)
   | (List.cons x rest) =>
-    (match (O.set_contains P ys x) with
+    (match (O.set_contains P fuel ys x) with
     | Result.Ok in_ =>
-      (match (set_filter O P rest ys keep) with
+      (match (set_filter O P fuel rest ys keep) with
       | Result.Ok zs =>
         (if _h : in_ = keep then
           (Result.Ok (List.cons x zs))
@@ -1545,17 +1544,17 @@ def set_filter (O : Oracle) (P : Program) (xs : List Value) (ys : List Value) (k
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel))
 
-def bag_remove (O : Oracle) (P : Program) (xs : List BagEntry) (v : Value) : Result (List BagEntry) :=
+def bag_remove (O : Oracle) (P : Program) (fuel : Int) (xs : List BagEntry) (v : Value) : Result (List BagEntry) :=
   (match xs with
   | List.nil =>
     (Result.Ok List.nil)
   | (List.cons (BagEntry.BagEntry x n) rest) =>
-    (match (O.value_eq P x v) with
+    (match (O.value_eq P fuel x v) with
     | Result.Ok same =>
       (if _h : same = true then
         (Result.Ok rest)
       else
-        (match (bag_remove O P rest v) with
+        (match (bag_remove O P fuel rest v) with
         | Result.Ok ys =>
           (Result.Ok (List.cons (BagEntry.BagEntry x n) ys))
         | Result.Stuck => Result.Stuck
@@ -1563,8 +1562,8 @@ def bag_remove (O : Oracle) (P : Program) (xs : List BagEntry) (v : Value) : Res
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel))
 
-def bag_set (O : Oracle) (P : Program) (xs : List BagEntry) (v : Value) (n : Int) : Result (List BagEntry) :=
-  (match (bag_remove O P xs v) with
+def bag_set (O : Oracle) (P : Program) (fuel : Int) (xs : List BagEntry) (v : Value) (n : Int) : Result (List BagEntry) :=
+  (match (bag_remove O P fuel xs v) with
   | Result.Ok ys =>
     (if _h : (0 : Int) < n then
       (Result.Ok (List.cons (BagEntry.BagEntry v n) ys))
@@ -1602,47 +1601,47 @@ def bag_combine (op : BagOp) (a : Int) (b : Int) : Int :=
   | BagOp.DifferenceOp =>
     (a - b))
 
-def bag_merge (O : Oracle) (P : Program) (op : BagOp) (acc : List BagEntry) (xs : List BagEntry) (ys : List BagEntry) : Result (List BagEntry) :=
+def bag_merge (O : Oracle) (P : Program) (fuel : Int) (op : BagOp) (acc : List BagEntry) (xs : List BagEntry) (ys : List BagEntry) : Result (List BagEntry) :=
   (match xs with
   | List.nil =>
     (Result.Ok acc)
   | (List.cons (BagEntry.BagEntry x n) rest) =>
-    (match (O.bag_get P ys x) with
+    (match (O.bag_get P fuel ys x) with
     | Result.Ok m =>
-      (match (bag_set O P acc x (bag_combine op n m)) with
+      (match (bag_set O P fuel acc x (bag_combine op n m)) with
       | Result.Ok acc2 =>
-        (bag_merge O P op acc2 rest ys)
+        (bag_merge O P fuel op acc2 rest ys)
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel))
 
-def bag_add_all (O : Oracle) (P : Program) (acc : List BagEntry) (xs : List BagEntry) : Result (List BagEntry) :=
+def bag_add_all (O : Oracle) (P : Program) (fuel : Int) (acc : List BagEntry) (xs : List BagEntry) : Result (List BagEntry) :=
   (match xs with
   | List.nil =>
     (Result.Ok acc)
   | (List.cons (BagEntry.BagEntry x n) rest) =>
-    (match (O.bag_get P acc x) with
+    (match (O.bag_get P fuel acc x) with
     | Result.Ok m =>
-      (match (bag_set O P acc x (m + n)) with
+      (match (bag_set O P fuel acc x (m + n)) with
       | Result.Ok acc2 =>
-        (bag_add_all O P acc2 rest)
+        (bag_add_all O P fuel acc2 rest)
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel))
 
-def map_remove (O : Oracle) (P : Program) (xs : List MapEntry) (k : Value) : Result (List MapEntry) :=
+def map_remove (O : Oracle) (P : Program) (fuel : Int) (xs : List MapEntry) (k : Value) : Result (List MapEntry) :=
   (match xs with
   | List.nil =>
     (Result.Ok List.nil)
   | (List.cons (MapEntry.MapEntry x v) rest) =>
-    (match (O.value_eq P x k) with
+    (match (O.value_eq P fuel x k) with
     | Result.Ok same =>
       (if _h : same = true then
         (Result.Ok rest)
       else
-        (match (map_remove O P rest k) with
+        (match (map_remove O P fuel rest k) with
         | Result.Ok ys =>
           (Result.Ok (List.cons (MapEntry.MapEntry x v) ys))
         | Result.Stuck => Result.Stuck
@@ -1650,21 +1649,21 @@ def map_remove (O : Oracle) (P : Program) (xs : List MapEntry) (k : Value) : Res
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel))
 
-def map_put (O : Oracle) (P : Program) (xs : List MapEntry) (k : Value) (v : Value) : Result (List MapEntry) :=
-  (match (map_remove O P xs k) with
+def map_put (O : Oracle) (P : Program) (fuel : Int) (xs : List MapEntry) (k : Value) (v : Value) : Result (List MapEntry) :=
+  (match (map_remove O P fuel xs k) with
   | Result.Ok ys =>
     (Result.Ok (List.cons (MapEntry.MapEntry k v) ys))
   | Result.Stuck => Result.Stuck
   | Result.OutOfFuel => Result.OutOfFuel)
 
-def map_without (O : Oracle) (P : Program) (xs : List MapEntry) (ks : List Value) : Result (List MapEntry) :=
+def map_without (O : Oracle) (P : Program) (fuel : Int) (xs : List MapEntry) (ks : List Value) : Result (List MapEntry) :=
   (match xs with
   | List.nil =>
     (Result.Ok List.nil)
   | (List.cons (MapEntry.MapEntry k v) rest) =>
-    (match (O.set_contains P ks k) with
+    (match (O.set_contains P fuel ks k) with
     | Result.Ok in_ =>
-      (match (map_without O P rest ks) with
+      (match (map_without O P fuel rest ks) with
       | Result.Ok ys =>
         (if _h : in_ = true then
           (Result.Ok ys)
@@ -1675,16 +1674,16 @@ def map_without (O : Oracle) (P : Program) (xs : List MapEntry) (ks : List Value
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel))
 
-def map_take (O : Oracle) (P : Program) (acc : List MapEntry) (ks : List Value) (xs : List MapEntry) (d : Value) : Result (List MapEntry) :=
+def map_take (O : Oracle) (P : Program) (fuel : Int) (acc : List MapEntry) (ks : List Value) (xs : List MapEntry) (d : Value) : Result (List MapEntry) :=
   (match ks with
   | List.nil =>
     (Result.Ok acc)
   | (List.cons k rest) =>
-    (match (O.map_get P xs k d) with
+    (match (O.map_get P fuel xs k d) with
     | Result.Ok v =>
-      (match (map_put O P acc k v) with
+      (match (map_put O P fuel acc k v) with
       | Result.Ok acc2 =>
-        (map_take O P acc2 rest xs d)
+        (map_take O P fuel acc2 rest xs d)
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
@@ -1846,7 +1845,7 @@ def eval (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result
     | Result.Ok a =>
       (match (eval O P fuel env rhs) with
       | Result.Ok b =>
-        (match (O.value_eq P a b) with
+        (match (O.value_eq P fuel a b) with
         | Result.Ok same =>
           (Result.Ok (Value.BoolV same))
         | Result.Stuck => Result.Stuck
@@ -2483,7 +2482,7 @@ def eval (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result
   | (Expr.FiniteSet es base) =>
     (match (eval_list O P fuel env es) with
     | Result.Ok vs =>
-      (match (set_insert_all O P List.nil vs) with
+      (match (set_insert_all O P fuel List.nil vs) with
       | Result.Ok xs =>
         (Result.Ok (Value.SetV (O.resolve (env_types env) base) xs))
       | Result.Stuck => Result.Stuck
@@ -2495,7 +2494,7 @@ def eval (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result
     | Result.Ok s =>
       (match (eval O P fuel env elem) with
       | Result.Ok v =>
-        (match (set_insert O P (set_elems s) v) with
+        (match (set_insert O P fuel (set_elems s) v) with
         | Result.Ok ys =>
           (Result.Ok (set_with s ys))
         | Result.Stuck => Result.Stuck
@@ -2509,7 +2508,7 @@ def eval (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result
     | Result.Ok v =>
       (match (eval_set O P fuel env set) with
       | Result.Ok s =>
-        (match (O.set_contains P (set_elems s) v) with
+        (match (O.set_contains P fuel (set_elems s) v) with
         | Result.Ok in_ =>
           (Result.Ok (Value.BoolV in_))
         | Result.Stuck => Result.Stuck
@@ -2523,7 +2522,7 @@ def eval (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result
     | Result.Ok s =>
       (match (eval_set O P fuel env rhs) with
       | Result.Ok u =>
-        (match (O.subset P (set_elems s) (set_elems u)) with
+        (match (O.subset P fuel (set_elems s) (set_elems u)) with
         | Result.Ok sub =>
           (Result.Ok (Value.BoolV sub))
         | Result.Stuck => Result.Stuck
@@ -2537,7 +2536,7 @@ def eval (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result
     | Result.Ok s =>
       (match (eval_set O P fuel env rhs) with
       | Result.Ok u =>
-        (match (set_filter O P (set_elems s) (set_elems u) true) with
+        (match (set_filter O P fuel (set_elems s) (set_elems u) true) with
         | Result.Ok zs =>
           (Result.Ok (set_with s zs))
         | Result.Stuck => Result.Stuck
@@ -2551,7 +2550,7 @@ def eval (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result
     | Result.Ok s =>
       (match (eval_set O P fuel env rhs) with
       | Result.Ok u =>
-        (match (set_insert_all O P (set_elems s) (set_elems u)) with
+        (match (set_insert_all O P fuel (set_elems s) (set_elems u)) with
         | Result.Ok zs =>
           (Result.Ok (set_with s zs))
         | Result.Stuck => Result.Stuck
@@ -2565,7 +2564,7 @@ def eval (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result
     | Result.Ok s =>
       (match (eval_set O P fuel env rhs) with
       | Result.Ok u =>
-        (match (set_filter O P (set_elems s) (set_elems u) false) with
+        (match (set_filter O P fuel (set_elems s) (set_elems u) false) with
         | Result.Ok zs =>
           (Result.Ok (set_with s zs))
         | Result.Stuck => Result.Stuck
@@ -2585,9 +2584,9 @@ def eval (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result
     | Result.Ok b =>
       (match (eval O P fuel env elem) with
       | Result.Ok v =>
-        (match (O.bag_get P (bag_entries b) v) with
+        (match (O.bag_get P fuel (bag_entries b) v) with
         | Result.Ok n =>
-          (match (bag_set O P (bag_entries b) v (n + (1 : Int))) with
+          (match (bag_set O P fuel (bag_entries b) v (n + (1 : Int))) with
           | Result.Ok ys =>
             (Result.Ok (bag_with b ys))
           | Result.Stuck => Result.Stuck
@@ -2603,7 +2602,7 @@ def eval (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result
     | Result.Ok v =>
       (match (eval_bag O P fuel env bag) with
       | Result.Ok b =>
-        (match (O.bag_get P (bag_entries b) v) with
+        (match (O.bag_get P fuel (bag_entries b) v) with
         | Result.Ok n =>
           (Result.Ok (Value.IntV n))
         | Result.Stuck => Result.Stuck
@@ -2617,7 +2616,7 @@ def eval (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result
     | Result.Ok b =>
       (match (eval_bag O P fuel env rhs) with
       | Result.Ok c =>
-        (match (bag_merge O P BagOp.IntersectionOp List.nil (bag_entries b) (bag_entries c)) with
+        (match (bag_merge O P fuel BagOp.IntersectionOp List.nil (bag_entries b) (bag_entries c)) with
         | Result.Ok zs =>
           (Result.Ok (bag_with b zs))
         | Result.Stuck => Result.Stuck
@@ -2631,7 +2630,7 @@ def eval (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result
     | Result.Ok b =>
       (match (eval_bag O P fuel env rhs) with
       | Result.Ok c =>
-        (match (bag_add_all O P (bag_entries b) (bag_entries c)) with
+        (match (bag_add_all O P fuel (bag_entries b) (bag_entries c)) with
         | Result.Ok zs =>
           (Result.Ok (bag_with b zs))
         | Result.Stuck => Result.Stuck
@@ -2645,7 +2644,7 @@ def eval (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result
     | Result.Ok b =>
       (match (eval_bag O P fuel env rhs) with
       | Result.Ok c =>
-        (match (bag_merge O P BagOp.DifferenceOp List.nil (bag_entries b) (bag_entries c)) with
+        (match (bag_merge O P fuel BagOp.DifferenceOp List.nil (bag_entries b) (bag_entries c)) with
         | Result.Ok zs =>
           (Result.Ok (bag_with b zs))
         | Result.Stuck => Result.Stuck
@@ -2671,7 +2670,7 @@ def eval (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result
       | Result.Ok k =>
         (match m with
         | (Value.MapV _ _ xs d) =>
-          (O.map_get P xs k d)
+          (O.map_get P fuel xs k d)
         | _ =>
           Result.Stuck)
       | Result.Stuck => Result.Stuck
@@ -2687,7 +2686,7 @@ def eval (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result
         | Result.Ok v =>
           (match m with
           | (Value.MapV kt vt xs d) =>
-            (match (map_put O P xs k v) with
+            (match (map_put O P fuel xs k v) with
             | Result.Ok ys =>
               (Result.Ok (Value.MapV kt vt ys d))
             | Result.Stuck => Result.Stuck
@@ -2711,9 +2710,9 @@ def eval (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result
           | (Value.MapV _ _ xs d1) =>
             (match m2 with
             | (Value.MapV kt vt ys d2) =>
-              (match (map_without O P ys (set_elems ks)) with
+              (match (map_without O P fuel ys (set_elems ks)) with
               | Result.Ok rest =>
-                (match (map_take O P rest (set_elems ks) xs d1) with
+                (match (map_take O P fuel rest (set_elems ks) xs d1) with
                 | Result.Ok zs =>
                   (Result.Ok (Value.MapV kt vt zs d2))
                 | Result.Stuck => Result.Stuck
@@ -2922,7 +2921,7 @@ def eval_bag_entries (O : Oracle) (P : Program) (fuel : Int) (env : Env) (acc : 
     | Result.Ok v =>
       (match (eval_int O P fuel env c) with
       | Result.Ok n =>
-        (match (bag_set O P acc v n) with
+        (match (bag_set O P fuel acc v n) with
         | Result.Ok acc2 =>
           (eval_bag_entries O P fuel env acc2 rest)
         | Result.Stuck => Result.Stuck
@@ -2942,7 +2941,7 @@ def eval_map_entries (O : Oracle) (P : Program) (fuel : Int) (env : Env) (acc : 
     | Result.Ok kv =>
       (match (eval O P fuel env v) with
       | Result.Ok vv =>
-        (match (map_put O P acc kv vv) with
+        (match (map_put O P fuel acc kv vv) with
         | Result.Ok acc2 =>
           (eval_map_entries O P fuel env acc2 rest)
         | Result.Stuck => Result.Stuck
@@ -3040,12 +3039,12 @@ def param_types (ps : List Param) : List Ty :=
   | (List.cons (Param.Param _ t) rest) =>
     (List.cons t (param_types rest)))
 
-def distinct_values (O : Oracle) (P : Program) (xs : List Value) : Bool :=
+def distinct_values (O : Oracle) (P : Program) (fuel : Int) (xs : List Value) : Bool :=
   (match xs with
   | List.nil =>
     true
   | (List.cons x rest) =>
-    ((decide ((O.set_contains P rest x) = (Result.Ok false))) && (distinct_values O P rest)))
+    ((decide ((O.set_contains P fuel rest x) = (Result.Ok false))) && (distinct_values O P fuel rest)))
 
 def bag_elems (xs : List BagEntry) : List Value :=
   (match xs with
@@ -4252,20 +4251,20 @@ def equiv_result (r : Result Value) (s : Result Value) : Bool :=
     | _ =>
       false))
 
-def respects_value_eq (O : Oracle) (P : Program) (a : Value) (b : Value) (a2 : Value) (b2 : Value) : Bool :=
-  ((!((equiv_value a a2) && (equiv_value b b2))) || (decide ((O.value_eq P a b) = (O.value_eq P a2 b2))))
+def respects_value_eq (O : Oracle) (P : Program) (fuel : Int) (a : Value) (b : Value) (a2 : Value) (b2 : Value) : Bool :=
+  ((!((equiv_value a a2) && (equiv_value b b2))) || (decide ((O.value_eq P fuel a b) = (O.value_eq P fuel a2 b2))))
 
-def respects_set_contains (O : Oracle) (P : Program) (xs : List Value) (v : Value) (ys : List Value) (w : Value) : Bool :=
-  ((!((equiv_values xs ys) && (equiv_value v w))) || (decide ((O.set_contains P xs v) = (O.set_contains P ys w))))
+def respects_set_contains (O : Oracle) (P : Program) (fuel : Int) (xs : List Value) (v : Value) (ys : List Value) (w : Value) : Bool :=
+  ((!((equiv_values xs ys) && (equiv_value v w))) || (decide ((O.set_contains P fuel xs v) = (O.set_contains P fuel ys w))))
 
-def respects_subset (O : Oracle) (P : Program) (xs : List Value) (ys : List Value) (xs2 : List Value) (ys2 : List Value) : Bool :=
-  ((!((equiv_values xs xs2) && (equiv_values ys ys2))) || (decide ((O.subset P xs ys) = (O.subset P xs2 ys2))))
+def respects_subset (O : Oracle) (P : Program) (fuel : Int) (xs : List Value) (ys : List Value) (xs2 : List Value) (ys2 : List Value) : Bool :=
+  ((!((equiv_values xs xs2) && (equiv_values ys ys2))) || (decide ((O.subset P fuel xs ys) = (O.subset P fuel xs2 ys2))))
 
-def respects_bag_get (O : Oracle) (P : Program) (xs : List BagEntry) (v : Value) (ys : List BagEntry) (w : Value) : Bool :=
-  ((!((equiv_bag xs ys) && (equiv_value v w))) || (decide ((O.bag_get P xs v) = (O.bag_get P ys w))))
+def respects_bag_get (O : Oracle) (P : Program) (fuel : Int) (xs : List BagEntry) (v : Value) (ys : List BagEntry) (w : Value) : Bool :=
+  ((!((equiv_bag xs ys) && (equiv_value v w))) || (decide ((O.bag_get P fuel xs v) = (O.bag_get P fuel ys w))))
 
-def respects_map_get (O : Oracle) (P : Program) (xs : List MapEntry) (k : Value) (d : Value) (ys : List MapEntry) (l : Value) (e : Value) : Bool :=
-  ((!((equiv_map xs ys) && ((equiv_value k l) && (equiv_value d e)))) || (equiv_result (O.map_get P xs k d) (O.map_get P ys l e)))
+def respects_map_get (O : Oracle) (P : Program) (fuel : Int) (xs : List MapEntry) (k : Value) (d : Value) (ys : List MapEntry) (l : Value) (e : Value) : Bool :=
+  ((!((equiv_map xs ys) && ((equiv_value k l) && (equiv_value d e)))) || (equiv_result (O.map_get P fuel xs k d) (O.map_get P fuel ys l e)))
 
 def respects_quantifier (O : Oracle) (P : Program) (fuel : Int) (env : Env) (params : List Param) (body : Expr) (env2 : Env) (params2 : List Param) (body2 : Expr) : Bool :=
   ((!(equiv_value (Value.ClosureV params body env) (Value.ClosureV params2 body2 env2))) || (decide ((O.bool_forall_result P fuel env params body) = (O.bool_forall_result P fuel env2 params2 body2))))
@@ -4369,19 +4368,19 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Ty.SetType u) =>
       (match v with
       | (Value.SetV _ xs) =>
-        ((qa (Question.all_have_type P env xs u)) && (distinct_values O P xs))
+        ((qa (Question.all_have_type P env xs u)) && (decide (∃ (fuel : Int), (distinct_values O P fuel xs) = true)))
       | _ =>
         false)
     | (Ty.BagType u) =>
       (match v with
       | (Value.BagV _ xs) =>
-        ((qa (Question.bag_has_type P env xs u)) && (distinct_values O P (bag_elems xs)))
+        ((qa (Question.bag_has_type P env xs u)) && (decide (∃ (fuel : Int), (distinct_values O P fuel (bag_elems xs)) = true)))
       | _ =>
         false)
     | (Ty.MapType u w) =>
       (match v with
       | (Value.MapV _ _ xs d) =>
-        ((qa (Question.has_type P env d w)) && ((qa (Question.map_has_type P env xs u w)) && (distinct_values O P (map_keys xs))))
+        ((qa (Question.has_type P env d w)) && ((qa (Question.map_has_type P env xs u w)) && (decide (∃ (fuel : Int), (distinct_values O P fuel (map_keys xs)) = true))))
       | _ =>
         false)
     | (Ty.FunctionType from_ to) =>
@@ -4564,7 +4563,7 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Value.ADTV c _ xs) =>
       (match (sort_equality P c) with
       | (Option.some _) =>
-        (decide ((O.value_eq P a b) = (Result.Ok true)))
+        (decide (∃ (fuel : Int), (decide ((O.value_eq P fuel a b) = (Result.Ok true))) = true))
       | Option.none =>
         (match b with
         | (Value.ADTV d _ ys) =>
@@ -4572,7 +4571,7 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
         | _ =>
           false))
     | _ =>
-      (decide ((O.value_eq P a b) = (Result.Ok true))))
+      (decide (∃ (fuel : Int), (decide ((O.value_eq P fuel a b) = (Result.Ok true))) = true)))
 
 /-- `O.detStep D q β`: the definition of `q` gives `β` whatever the answers of the questions
 that `D` doesn't answer, where the others have the answers that `D` gives them. -/
@@ -4612,7 +4611,7 @@ def Oracle.withAnswers (O : Oracle) (qa : Question → Bool) : Oracle :=
 
 /-- The oracle gives each of its functions that isn't a question as the semantics defines it. -/
 structure Oracle.SoundRest (O : Oracle) : Prop where
-  value_eq : ∀ (P : Program) (a : Value) (b : Value), O.value_eq P a b = (
+  value_eq : ∀ (P : Program) (fuel : Int) (a : Value) (b : Value), O.value_eq P fuel a b = (
     match a with
     | (Value.IntV _) =>
       (Result.Ok (decide (a = b)))
@@ -4635,7 +4634,7 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
     | (Value.TupleV xs) =>
       (match b with
       | (Value.TupleV ys) =>
-        (O.values_eq P xs ys)
+        (O.values_eq P fuel xs ys)
       | _ =>
         (Result.Ok false))
     | (Value.ClosureV _ _ _) =>
@@ -4643,10 +4642,10 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
     | (Value.SetV _ xs) =>
       (match b with
       | (Value.SetV _ ys) =>
-        (match (O.subset P xs ys) with
+        (match (O.subset P fuel xs ys) with
         | Result.Ok sub =>
           (if _h : sub = true then
-            (O.subset P ys xs)
+            (O.subset P fuel ys xs)
           else
             (Result.Ok false))
         | Result.Stuck => Result.Stuck
@@ -4656,10 +4655,10 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
     | (Value.BagV _ xs) =>
       (match b with
       | (Value.BagV _ ys) =>
-        (match (O.sub_bag P xs ys) with
+        (match (O.sub_bag P fuel xs ys) with
         | Result.Ok sub =>
           (if _h : sub = true then
-            (O.sub_bag P ys xs)
+            (O.sub_bag P fuel ys xs)
           else
             (Result.Ok false))
         | Result.Stuck => Result.Stuck
@@ -4669,13 +4668,13 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
     | (Value.MapV _ _ xs d) =>
       (match b with
       | (Value.MapV _ _ ys e) =>
-        (match (O.value_eq P d e) with
+        (match (O.value_eq P fuel d e) with
         | Result.Ok same =>
           (if _h : same = true then
-            (match (O.same_entries P xs xs d ys e) with
+            (match (O.same_entries P fuel xs xs d ys e) with
             | Result.Ok l =>
               (if _h : l = true then
-                (O.same_entries P ys xs d ys e)
+                (O.same_entries P fuel ys xs d ys e)
               else
                 (Result.Ok false))
             | Result.Stuck => Result.Stuck
@@ -4691,10 +4690,18 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
       | (Value.ADTV d _ ys) =>
         (match (sort_equality P c) with
         | (Option.some f) =>
-          (O.adt_equal P f tps a b)
+          (match (call O P fuel f tps List.nil (List.cons a (List.cons b List.nil))) with
+          | Result.Ok r =>
+            (match r with
+            | (Value.BoolV same) =>
+              (Result.Ok same)
+            | _ =>
+              Result.Stuck)
+          | Result.Stuck => Result.Stuck
+          | Result.OutOfFuel => Result.OutOfFuel)
         | Option.none =>
           (if _h : c = d then
-            (O.values_eq P xs ys)
+            (O.values_eq P fuel xs ys)
           else
             (Result.Ok false)))
       | _ =>
@@ -4702,16 +4709,7 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
     | (Value.PropV _ _) =>
       Result.Stuck
     )
-  adt_equal : ∀ (P : Program) (f : Id) (tps : List Ty) (a : Value) (b : Value), O.adt_equal P f tps a b = (
-    (if _h : (decide (∃ (fuel : Int), (decide ((call O P fuel f tps List.nil (List.cons a (List.cons b List.nil))) = (Result.Ok (Value.BoolV true)))) = true)) = true then
-      (Result.Ok true)
-    else
-      (if _h : (decide (∃ (fuel : Int), (decide ((call O P fuel f tps List.nil (List.cons a (List.cons b List.nil))) = (Result.Ok (Value.BoolV false)))) = true)) = true then
-        (Result.Ok false)
-      else
-        Result.Stuck))
-    )
-  values_eq : ∀ (P : Program) (xs : List Value) (ys : List Value), O.values_eq P xs ys = (
+  values_eq : ∀ (P : Program) (fuel : Int) (xs : List Value) (ys : List Value), O.values_eq P fuel xs ys = (
     (match xs with
     | List.nil =>
       (match ys with
@@ -4724,98 +4722,98 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
       | List.nil =>
         (Result.Ok false)
       | (List.cons y yr) =>
-        (match (O.value_eq P x y) with
+        (match (O.value_eq P fuel x y) with
         | Result.Ok same =>
           (if _h : same = true then
-            (O.values_eq P xr yr)
+            (O.values_eq P fuel xr yr)
           else
             (Result.Ok false))
         | Result.Stuck => Result.Stuck
         | Result.OutOfFuel => Result.OutOfFuel)))
     )
-  set_contains : ∀ (P : Program) (xs : List Value) (v : Value), O.set_contains P xs v = (
+  set_contains : ∀ (P : Program) (fuel : Int) (xs : List Value) (v : Value), O.set_contains P fuel xs v = (
     (match xs with
     | List.nil =>
       (Result.Ok false)
     | (List.cons x rest) =>
-      (match (O.value_eq P x v) with
+      (match (O.value_eq P fuel x v) with
       | Result.Ok same =>
         (if _h : same = true then
           (Result.Ok true)
         else
-          (O.set_contains P rest v))
+          (O.set_contains P fuel rest v))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel))
     )
-  subset : ∀ (P : Program) (xs : List Value) (ys : List Value), O.subset P xs ys = (
+  subset : ∀ (P : Program) (fuel : Int) (xs : List Value) (ys : List Value), O.subset P fuel xs ys = (
     (match xs with
     | List.nil =>
       (Result.Ok true)
     | (List.cons x rest) =>
-      (match (O.set_contains P ys x) with
+      (match (O.set_contains P fuel ys x) with
       | Result.Ok in_ =>
         (if _h : in_ = true then
-          (O.subset P rest ys)
+          (O.subset P fuel rest ys)
         else
           (Result.Ok false))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel))
     )
-  bag_get : ∀ (P : Program) (xs : List BagEntry) (v : Value), O.bag_get P xs v = (
+  bag_get : ∀ (P : Program) (fuel : Int) (xs : List BagEntry) (v : Value), O.bag_get P fuel xs v = (
     (match xs with
     | List.nil =>
       (Result.Ok (0 : Int))
     | (List.cons (BagEntry.BagEntry x n) rest) =>
-      (match (O.value_eq P x v) with
+      (match (O.value_eq P fuel x v) with
       | Result.Ok same =>
         (if _h : same = true then
           (Result.Ok n)
         else
-          (O.bag_get P rest v))
+          (O.bag_get P fuel rest v))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel))
     )
-  sub_bag : ∀ (P : Program) (xs : List BagEntry) (ys : List BagEntry), O.sub_bag P xs ys = (
+  sub_bag : ∀ (P : Program) (fuel : Int) (xs : List BagEntry) (ys : List BagEntry), O.sub_bag P fuel xs ys = (
     (match xs with
     | List.nil =>
       (Result.Ok true)
     | (List.cons (BagEntry.BagEntry x n) rest) =>
-      (match (O.bag_get P ys x) with
+      (match (O.bag_get P fuel ys x) with
       | Result.Ok m =>
         (if _h : n = m then
-          (O.sub_bag P rest ys)
+          (O.sub_bag P fuel rest ys)
         else
           (Result.Ok false))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel))
     )
-  map_get : ∀ (P : Program) (xs : List MapEntry) (k : Value) (d : Value), O.map_get P xs k d = (
+  map_get : ∀ (P : Program) (fuel : Int) (xs : List MapEntry) (k : Value) (d : Value), O.map_get P fuel xs k d = (
     (match xs with
     | List.nil =>
       (Result.Ok d)
     | (List.cons (MapEntry.MapEntry x v) rest) =>
-      (match (O.value_eq P x k) with
+      (match (O.value_eq P fuel x k) with
       | Result.Ok same =>
         (if _h : same = true then
           (Result.Ok v)
         else
-          (O.map_get P rest k d))
+          (O.map_get P fuel rest k d))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel))
     )
-  same_entries : ∀ (P : Program) (ks : List MapEntry) (xs : List MapEntry) (d : Value) (ys : List MapEntry) (e : Value), O.same_entries P ks xs d ys e = (
+  same_entries : ∀ (P : Program) (fuel : Int) (ks : List MapEntry) (xs : List MapEntry) (d : Value) (ys : List MapEntry) (e : Value), O.same_entries P fuel ks xs d ys e = (
     (match ks with
     | List.nil =>
       (Result.Ok true)
     | (List.cons (MapEntry.MapEntry k _) rest) =>
-      (match (O.map_get P xs k d) with
+      (match (O.map_get P fuel xs k d) with
       | Result.Ok a =>
-        (match (O.map_get P ys k e) with
+        (match (O.map_get P fuel ys k e) with
         | Result.Ok b =>
-          (match (O.value_eq P a b) with
+          (match (O.value_eq P fuel a b) with
           | Result.Ok same =>
             (if _h : same = true then
-              (O.same_entries P rest xs d ys e)
+              (O.same_entries P fuel rest xs d ys e)
             else
               (Result.Ok false))
           | Result.Stuck => Result.Stuck
@@ -4922,19 +4920,19 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
     | (Ty.SetType u) =>
       (match v with
       | (Value.SetV _ xs) =>
-        (and_then (O.all_typed_at P fuel env xs u) (Result.Ok (distinct_values O P xs)))
+        (and_then (O.all_typed_at P fuel env xs u) (Result.Ok (distinct_values O P fuel xs)))
       | _ =>
         (Result.Ok false))
     | (Ty.BagType u) =>
       (match v with
       | (Value.BagV _ xs) =>
-        (and_then (O.bag_typed_at P fuel env xs u) (Result.Ok (distinct_values O P (bag_elems xs))))
+        (and_then (O.bag_typed_at P fuel env xs u) (Result.Ok (distinct_values O P fuel (bag_elems xs))))
       | _ =>
         (Result.Ok false))
     | (Ty.MapType u w) =>
       (match v with
       | (Value.MapV _ _ xs d) =>
-        (and_then (O.typed_at P fuel env d w) (and_then (O.map_typed_at P fuel env xs u w) (Result.Ok (distinct_values O P (map_keys xs)))))
+        (and_then (O.typed_at P fuel env d w) (and_then (O.map_typed_at P fuel env xs u w) (Result.Ok (distinct_values O P fuel (map_keys xs)))))
       | _ =>
         (Result.Ok false))
     | (Ty.FunctionType from_ to) =>
@@ -5081,19 +5079,19 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
     | (Ty.SetType u) =>
       (match v with
       | (Value.SetV _ xs) =>
-        ((O.all_have_type P env xs u) && (distinct_values O P xs))
+        ((O.all_have_type P env xs u) && (decide (∃ (fuel : Int), (distinct_values O P fuel xs) = true)))
       | _ =>
         false)
     | (Ty.BagType u) =>
       (match v with
       | (Value.BagV _ xs) =>
-        ((O.bag_has_type P env xs u) && (distinct_values O P (bag_elems xs)))
+        ((O.bag_has_type P env xs u) && (decide (∃ (fuel : Int), (distinct_values O P fuel (bag_elems xs)) = true)))
       | _ =>
         false)
     | (Ty.MapType u w) =>
       (match v with
       | (Value.MapV _ _ xs d) =>
-        ((O.has_type P env d w) && ((O.map_has_type P env xs u w) && (distinct_values O P (map_keys xs))))
+        ((O.has_type P env d w) && ((O.map_has_type P env xs u w) && (decide (∃ (fuel : Int), (distinct_values O P fuel (map_keys xs)) = true))))
       | _ =>
         false)
     | (Ty.FunctionType from_ to) =>
@@ -5290,7 +5288,7 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
     | (Value.ADTV c _ xs) =>
       (match (sort_equality P c) with
       | (Option.some _) =>
-        (decide ((O.value_eq P a b) = (Result.Ok true)))
+        (decide (∃ (fuel : Int), (decide ((O.value_eq P fuel a b) = (Result.Ok true))) = true))
       | Option.none =>
         (match b with
         | (Value.ADTV d _ ys) =>
@@ -5298,16 +5296,16 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
         | _ =>
           false))
     | _ =>
-      (decide ((O.value_eq P a b) = (Result.Ok true))))
+      (decide (∃ (fuel : Int), (decide ((O.value_eq P fuel a b) = (Result.Ok true))) = true)))
     )
 
 /-- The oracle gives the same answers on equivalent values. -/
 structure Oracle.Respects (O : Oracle) : Prop where
-  value_eq : ∀ (P : Program) (a : Value) (b : Value) (a2 : Value) (b2 : Value), respects_value_eq O P a b a2 b2 = true
-  set_contains : ∀ (P : Program) (xs : List Value) (v : Value) (ys : List Value) (w : Value), respects_set_contains O P xs v ys w = true
-  subset : ∀ (P : Program) (xs : List Value) (ys : List Value) (xs2 : List Value) (ys2 : List Value), respects_subset O P xs ys xs2 ys2 = true
-  bag_get : ∀ (P : Program) (xs : List BagEntry) (v : Value) (ys : List BagEntry) (w : Value), respects_bag_get O P xs v ys w = true
-  map_get : ∀ (P : Program) (xs : List MapEntry) (k : Value) (d : Value) (ys : List MapEntry) (l : Value) (e : Value), respects_map_get O P xs k d ys l e = true
+  value_eq : ∀ (P : Program) (fuel : Int) (a : Value) (b : Value) (a2 : Value) (b2 : Value), respects_value_eq O P fuel a b a2 b2 = true
+  set_contains : ∀ (P : Program) (fuel : Int) (xs : List Value) (v : Value) (ys : List Value) (w : Value), respects_set_contains O P fuel xs v ys w = true
+  subset : ∀ (P : Program) (fuel : Int) (xs : List Value) (ys : List Value) (xs2 : List Value) (ys2 : List Value), respects_subset O P fuel xs ys xs2 ys2 = true
+  bag_get : ∀ (P : Program) (fuel : Int) (xs : List BagEntry) (v : Value) (ys : List BagEntry) (w : Value), respects_bag_get O P fuel xs v ys w = true
+  map_get : ∀ (P : Program) (fuel : Int) (xs : List MapEntry) (k : Value) (d : Value) (ys : List MapEntry) (l : Value) (e : Value), respects_map_get O P fuel xs k d ys l e = true
   quantifier : ∀ (P : Program) (fuel : Int) (env : Env) (params : List Param) (body : Expr) (env2 : Env) (params2 : List Param) (body2 : Expr), respects_quantifier O P fuel env params body env2 params2 body2 = true
 
 end
