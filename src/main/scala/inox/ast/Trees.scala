@@ -25,6 +25,22 @@ trait Trees
   abstract class Tree extends utils.Positioned with Serializable {
     def copiedFrom(o: Trees#Tree): this.type = setPos(o)
 
+    // Trees are immutable, and hashing one walks it whole, so its hash is computed once. As case
+    // classes don't generate a hash when a parent class defines one, this applies to all of them,
+    // except those that define their own. The hash is still structural, consistent with equality.
+    @transient private var cachedHash: Int = 0
+
+    override def hashCode: Int = this match {
+      case product: Product =>
+        var hash = cachedHash
+        if (hash == 0) {
+          hash = scala.util.hashing.MurmurHash3.caseClassHash(product)
+          cachedHash = hash
+        }
+        hash
+      case _ => super.hashCode
+    }
+
     // @EK: toString is considered harmful for non-internal things. Use asString(ctx) instead.
 
     def asString(using opts: PrinterOptions): String = prettyPrint(this, opts)
