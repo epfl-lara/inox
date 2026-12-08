@@ -637,6 +637,12 @@ trait Definitions { self: Trees =>
 
     val constructors: Seq[TypedADTConstructor] =
       definition.constructors map (TypedADTConstructor(_, this))
+
+    /** The constructor that has the field `selector`. */
+    def constructorOf(selector: Identifier): TypedADTConstructor = selectorConstructors(selector)
+
+    private lazy val selectorConstructors: inox.collections.LookupMap[Identifier, TypedADTConstructor] =
+      inox.collections.LookupMap.from(constructors.flatMap(c => c.definition.fields.map(_.id -> c)))
   }
 
   /** Represents an [[ADTConstructor]] whose type parameters have been instantiated to ''tps'' */
