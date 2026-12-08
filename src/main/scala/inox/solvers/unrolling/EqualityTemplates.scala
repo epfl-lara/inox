@@ -105,7 +105,7 @@ trait EqualityTemplates { self: Templates =>
             val tfd = sort.equality.get
             tfd.returnType match {
               case RefinementType(r, Equals(v, p)) if v == r.toVariable && !exprOps.variablesOf(p)(r.toVariable) =>
-                exprOps.replaceFromSymbols((tfd.params.map(_.toVariable) zip args).toMap, p)
+                exprOps.replaceFromSymbols((tfd.params.map(_.toVariable) zip args).toOrderedMap, p)
               case _ => tfd.applied(args)
             }
           } else {

@@ -48,7 +48,7 @@ trait TemplateGenerator { self: Templates =>
     * `p` at the arguments for the type `{ r: Boolean | r == p }`. */
   protected def specifiedEquality(tfd: TypedFunDef, args: Seq[Expr]): Option[Expr] = tfd.returnType match {
     case RefinementType(r, Equals(v, p)) if v == r.toVariable && !exprOps.variablesOf(p)(r.toVariable) =>
-      Some(exprOps.freshenLocals(exprOps.replaceFromSymbols((tfd.params.map(_.toVariable) zip args).toMap, p)))
+      Some(exprOps.freshenLocals(exprOps.replaceFromSymbols((tfd.params.map(_.toVariable) zip args).toOrderedMap, p)))
     case _ => None
   }
 
