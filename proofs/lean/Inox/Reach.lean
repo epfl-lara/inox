@@ -1457,7 +1457,7 @@ private theorem reach_assume {n : Int} {Γ : List (Id × Ty)} {p b : Expr}
 /-- The case of a universal assumption of `called_of_reachesW`. -/
 private theorem reach_assumeAll {n : Int} {Γ : List (Id × Ty)} {x : Id} {T : Ty} {q b : Expr}
     (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.Assume (.BoolForall [.Param x T] q) b) := by
+    Reach G O P D S n Γ (.Assume (.Forall [.Param x T] q) b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   rw [feval] at he
   ok_split he
@@ -1724,8 +1724,8 @@ def AHolds (n : Int) (Γ : List (Id × Ty)) (env : Env) (w : SmtTerm → SmtTerm
     (φ : SmtTerm) : Prop :=
   ((BinderFree w → noBinder φ = true) ∧ __smtx_model_eval N φ = SmtValue.Boolean true) ∨
     ∃ x T q, QBinder D S x T ∧ HasTy D S ((x, T) :: Γ) q .BooleanType ∧
-      w (tr D S Γ (.BoolForall [.Param x T] q)) = φ ∧
-      feval G O P n env (.BoolForall [.Param x T] q) = .Ok (.BoolV true)
+      w (tr D S Γ (.Forall [.Param x T] q)) = φ ∧
+      feval G O P n env (.Forall [.Param x T] q) = .Ok (.BoolV true)
 
 /-- What `holds_of_assumesW` says of `e`: where it has a value, the assumptions that its
 evaluation goes through hold. -/
@@ -2560,7 +2560,7 @@ private theorem assumed_assume (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D 
 private theorem assumed_assumeAll {n : Int} {Γ : List (Id × Ty)} {x : Id} {T : Ty} {q b : Expr}
     (hB : QBinder D S x T) (hq : HasTy D S ((x, T) :: Γ) q .BooleanType)
     (ihb : Assumed G O P D S n Γ b) :
-    Assumed G O P D S n Γ (.Assume (.BoolForall [.Param x T] q) b) := by
+    Assumed G O P D S n Γ (.Assume (.Forall [.Param x T] q) b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [feval] at he
   ok_split he

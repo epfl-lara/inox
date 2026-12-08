@@ -407,7 +407,7 @@ inductive HasTy (D : List Data) (S : List Sig) : List (Id × Ty) → Expr → Ty
   of the fragment. The term of an assumption is that of its body, so the quantifier has none. -/
   | assumeAll {Γ : List (Id × Ty)} {x : Id} {T U : Ty} {q b : Expr} : QBinder D S x T →
       HasTy D S ((x, T) :: Γ) q .BooleanType → HasTy D S Γ b U →
-      HasTy D S Γ (.Assume (.BoolForall [.Param x T] q) b) U
+      HasTy D S Γ (.Assume (.Forall [.Param x T] q) b) U
 
 theorem HasTy.fragTy {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : HasTy D S Γ e T) : FragTy D T := by
@@ -734,7 +734,7 @@ def tyE (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Ty
   | .StringLiteral _ | .StringConcat _ _ | .SubString _ _ _ => .StringType
   | .BooleanLiteral _ | .And _ | .Or _ | .Not _ | .Implies _ _ | .Equals _ _ | .LessThan _ _
   | .GreaterThan _ _ | .LessEquals _ _ | .GreaterEquals _ _ | .IsConstructor _ _
-  | .ElementOfSet _ _ | .SubsetOf _ _ | .BoolForall _ _ => .BooleanType
+  | .ElementOfSet _ _ | .SubsetOf _ _ | .Forall _ _ => .BooleanType
   | .BVLiteral s w _ => .BVType s w
   | .FractionLiteral _ _ => .RealType
   | .IfExpr _ a _ => tyE D S Γ a
@@ -1213,7 +1213,7 @@ def tr (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → SmtTerm
   | .SetDifference s u => .set_minus (tr D S Γ s) (tr D S Γ u)
   | .MapApply m k => .select (tr D S Γ m) (tr D S Γ k)
   | .MapUpdated m k w => .store (tr D S Γ m) (tr D S Γ k) (tr D S Γ w)
-  | .BoolForall ps b =>
+  | .Forall ps b =>
     .not (exs (ptys D (paramPairs ps)) (.not (substSmt (boundSubst (ptys D (paramPairs ps)))
       (tr D S (paramPairs ps ++ Γ) b))))
   | _ => .Boolean false

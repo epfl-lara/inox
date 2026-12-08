@@ -60,7 +60,7 @@ theorem instance_one (env : Env) (x : Id) (T : Ty) (u : Value) (b : Expr) (n : I
   simp [finstance, param_ids, bind_all, append_env, env_types, env_vars]
 
 theorem tr_forall (Γ : List (Id × Ty)) (x : Id) (T : Ty) (b : Expr) :
-    tr D S Γ (.BoolForall [.Param x T] b) =
+    tr D S Γ (.Forall [.Param x T] b) =
       .not (.exists (nm x) (trT D T) (.not (substSmt (boundSubst (ptys D [(x, T)]))
         (tr D S ((x, T) :: Γ) b)))) := by
   simp [tr, paramPairs, exs, ptys]
@@ -98,7 +98,7 @@ theorem ev_forall (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     {Γ : List (Id × Ty)} {x : Id}
     {T : Ty} {b : Expr} (hB : QBinder D S x T) (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
     (ih : Ev G O P D S n ((x, T) :: Γ) b .BooleanType) :
-    Ev G O P D S n Γ (.BoolForall [.Param x T] b) .BooleanType := by
+    Ev G O P D S n Γ (.Forall [.Param x T] b) .BooleanType := by
   intro env v hE he
   cases env with
   | Env tys vars =>
@@ -148,7 +148,7 @@ theorem forall_at (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
     {Γ : List (Id × Ty)} {x : Id} {T : Ty} {b : Expr} (hB : QBinder D S x T)
     (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
     (ih : Ev G O P D S n ((x, T) :: Γ) b .BooleanType) {env : Env} (hE : EnvTy D Γ env)
-    (h : feval G O P n env (.BoolForall [.Param x T] b) = .Ok (.BoolV true)) {u : Value}
+    (h : feval G O P n env (.Forall [.Param x T] b) = .Ok (.BoolV true)) {u : Value}
     (hu : O.has_type P env u T = true) {M : SmtModel} (hw : model_wf M)
     (hc : CallsOk G O P D S n M) (hV : VarsOk D Γ env M) :
     __smtx_model_eval (native_model_push M (nm x) (trT D T) (trV D u))
@@ -657,11 +657,11 @@ theorem ev_foralls (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     {Γ : List (Id × Ty)} {ps : List (Id × Ty)} {b : Expr} (hne : ps ≠ [])
     (hB : ∀ p ∈ ps, QBinder D S p.1 p.2) (hn : (ps.map Prod.fst).Nodup)
     (hb : HasTy D S (ps ++ Γ) b .BooleanType) (ih : Ev G O P D S n (ps ++ Γ) b .BooleanType) :
-    Ev G O P D S n Γ (.BoolForall (ps.map fun p => .Param p.1 p.2) b) .BooleanType := by
+    Ev G O P D S n Γ (.Forall (ps.map fun p => .Param p.1 p.2) b) .BooleanType := by
   intro env v hE he
   cases env with
   | Env tys vars =>
-  have htr : tr D S Γ (.BoolForall (ps.map fun p => .Param p.1 p.2) b) =
+  have htr : tr D S Γ (.Forall (ps.map fun p => .Param p.1 p.2) b) =
       .not (exs (ptys D ps) (.not (substSmt (boundSubst (ptys D ps)) (tr D S (ps ++ Γ) b)))) := by
     simp [tr, paramPairs_map]
   obtain ⟨_, he⟩ := feval_bool_forall_inv he
@@ -710,10 +710,10 @@ one parameter or more whose bodies are. -/
 inductive Formula (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Prop where
   | leaf {p : Expr} : HasTy D S Γ p .BooleanType → Formula D S Γ p
   | forall_ {x : Id} {T : Ty} {b : Expr} : QBinder D S x T →
-      HasTy D S ((x, T) :: Γ) b .BooleanType → Formula D S Γ (.BoolForall [.Param x T] b)
+      HasTy D S ((x, T) :: Γ) b .BooleanType → Formula D S Γ (.Forall [.Param x T] b)
   | foralls {ps : List (Id × Ty)} {b : Expr} : ps ≠ [] → (∀ p ∈ ps, QBinder D S p.1 p.2) →
       (ps.map Prod.fst).Nodup → HasTy D S (ps ++ Γ) b .BooleanType →
-      Formula D S Γ (.BoolForall (ps.map fun p => .Param p.1 p.2) b)
+      Formula D S Γ (.Forall (ps.map fun p => .Param p.1 p.2) b)
 
 /-- The expressions of the query: `QTy e e'` where `e` is the Boolean `e'` of the fragment with
 assumptions (`Formula`) around Booleans, under conjunctions, disjunctions, negations and the

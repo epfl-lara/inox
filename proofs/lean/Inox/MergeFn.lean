@@ -365,7 +365,7 @@ def mergeCall (h c p1 p2 p3 : Id) : Expr :=
 
 /-- The body of the function that merges, of the parameters `p1`, `p2` and `p3`. -/
 def mergeBody (h c p1 p2 p3 x : Id) (T : Ty) : Expr :=
-  .Assume (.BoolForall [.Param x T] (.Equals (.MapApply (mergeCall h c p1 p2 p3) (.Variable x))
+  .Assume (.Forall [.Param x T] (.Equals (.MapApply (mergeCall h c p1 p2 p3) (.Variable x))
       (.IfExpr (.ElementOfSet (.Variable x) (.Variable p1))
         (.MapApply (.Variable p2) (.Variable x)) (.MapApply (.Variable p3) (.Variable x)))))
     (mergeCall h c p1 p2 p3)
@@ -637,7 +637,7 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
 the parameter of the quantifier and its type. -/
 def mergeShape : FunDef → Option (Id × Id × Id × Id × Id × Id × Ty)
   | .FunDef _ [] [p1, p2, p3]
-      (.Assume (.BoolForall [.Param x T] (.Equals (.MapApply (.FunctionInvocation h [] [
+      (.Assume (.Forall [.Param x T] (.Equals (.MapApply (.FunctionInvocation h [] [
           .FunctionInvocation c [] [], .Variable q1, .Variable q2, .Variable q3]) (.Variable x1))
         (.IfExpr (.ElementOfSet (.Variable x2) (.Variable q4))
           (.MapApply (.Variable q5) (.Variable x3)) (.MapApply (.Variable q6) (.Variable x4)))))

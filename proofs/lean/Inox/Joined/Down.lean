@@ -1314,7 +1314,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
         have hee := Inox.Lowered.exprEq_eq _ _ _ hee
         subst hee
         obtain ⟨c, hc, hcv⟩ := not_ok hq
-        have hc' : feval noGraph O Ps fuel env (.BoolForall ps body) = .Ok (.BoolV false) := by
+        have hc' : feval noGraph O Ps fuel env (.Forall ps body) = .Ok (.BoolV false) := by
           cases c <;> simp_all
         obtain ⟨B1, h1⟩ :=
           false_sound hO hTW hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hPc hDK hBI 1000 Γ env _ b' fuel h0 hE hf

@@ -386,12 +386,12 @@ inductive Encodes (N : Names) (S : Sig) (Te : Ty) :
       {ks : List Kind} (hk : ParamsOk S Te ps ks)
       (hb : Encodes N S Te (fun x => (((param_ids ps).zip ks).lookup x).or (Γ x)) body body'
         .bool true) :
-      Encodes N S Te Γ (.BoolForall ps body) (.BoolForall ps body') .bool u
+      Encodes N S Te Γ (.Forall ps body) (.Forall ps body') .bool u
   | forallUnused {Γ : Id → Option Kind} {u : Bool} {ps : List Param} {body body' : Expr}
       (hps : ∀ p ∈ ps, Inhab Te (paramTy p))
       (hb : Encodes N S Te (fun x => if x ∈ param_ids ps then none else Γ x) body body'
         .bool true) :
-      Encodes N S Te Γ (.BoolForall ps body) (.BoolForall ps body') .bool u
+      Encodes N S Te Γ (.Forall ps body) (.Forall ps body') .bool u
   | uninterp {Γ : Id → Option Kind} {u p : Bool} {f : Id} {ks : List Kind} {k : Kind}
       {es es' : List Expr} (hf : S.unint f = some (p, ks, k))
       (hu : u = true → S.flat f = true)

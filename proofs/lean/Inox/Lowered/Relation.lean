@@ -489,7 +489,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           | none => false) ||
           (Sub .any k && lowersCheck S n Γ a a' .any))
       | none => false
-    | .BoolForall [.Param x T] b, .BoolForall [.Param x' T'] b' =>
+    | .Forall [.Param x T] b, .Forall [.Param x' T'] b' =>
       Sub .prim k && S.urefs.isEmpty &&
         match T, T' with
         | .IntegerType, .IntegerType => lowersCheck S n (forallCtx Γ x x' .int) b b' .any
@@ -902,7 +902,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hT : (T = .IntegerType ∧ k = .int) ∨ (T = .BooleanType ∧ k = .prim))
       (hnr : S.urefs = [])
       (hb : Lowers S (forallCtx Γ x x' k) b b' .any) :
-      Lowers S Γ (.BoolForall [.Param x T] b) (.BoolForall [.Param x' T] b') .prim
+      Lowers S Γ (.Forall [.Param x T] b) (.Forall [.Param x' T] b') .prim
   | tupleNil {Γ : Id → Option (Expr × LK)} : Lowers S Γ (.Tuple []) (.Tuple []) (.tuple [])
   | tupleCons {Γ : Id → Option (Expr × LK)} {e e' : Expr} {es es' : List Expr} {k : LK}
       {ks : List LK} (he : Lowers S Γ e e' k)

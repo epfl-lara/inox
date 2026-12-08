@@ -136,7 +136,7 @@ their values: those of `e`, a quantifier, and those of its body, where it is fal
 double negations. -/
 noncomputable def wits (O : Oracle) (P : Program) (ω : List (Id × Id)) :
     Env → Expr → List (Id × Value)
-  | env, .BoolForall ps body =>
+  | env, .Forall ps body =>
     named ω ps (witness O P env ps body) ++ (more ω ps (witness O P env ps body) ++
       wits O P ω (extEnv env ps (witness O P env ps body)) body)
   | env, .Not (.Not e) => wits O P ω env e
@@ -145,7 +145,7 @@ noncomputable def wits (O : Oracle) (P : Program) (ω : List (Id × Id)) :
 /-- The variables of the query that witness the parameters of the quantifiers of `e`, with
 their types. -/
 def witKeys (ω : List (Id × Id)) : Expr → List (Id × Ty)
-  | .BoolForall ps body => keysOf ω ps ++ (moreKeys ω ps ++ witKeys ω body)
+  | .Forall ps body => keysOf ω ps ++ (moreKeys ω ps ++ witKeys ω body)
   | .Not (.Not e) => witKeys ω e
   | _ => []
 
@@ -353,21 +353,21 @@ def falseCheck (S : LSig) (Pi : Program) (ω : List (Id × Id)) :
   | 0, _, _, _ => false
   | n + 1, Γ, e, b' => lowersCheck S 1000 Γ e b' .any ||
     (match e with
-    | .BoolForall ps body => falseCheck S Pi ω n (wctx Γ ω ps) body b'
+    | .Forall ps body => falseCheck S Pi ω n (wctx Γ ω ps) body b'
     | .Not (.Not e) => falseCheck S Pi ω n Γ e b'
     | _ => false) ||
     (match e, b' with
-    | .BoolForall [.Param x (.RefinementType y U p)] body, .Implies τ b'' =>
+    | .Forall [.Param x (.RefinementType y U p)] body, .Implies τ b'' =>
       match witVar ω x (.RefinementType y U p) with
       | some (k, _) => lowersCheck S 1000 (wctx Γ [(y, k)] [.Param y U]) p τ .any &&
           falseCheck S Pi ω n (wctx Γ ω [.Param x (.RefinementType y U p)]) body b''
       | none => false
-    | .BoolForall [.Param x (.SigmaType [.Param a A] U)] body, .Implies τ b'' =>
+    | .Forall [.Param x (.SigmaType [.Param a A] U)] body, .Implies τ b'' =>
       match witVar ω x (.SigmaType [.Param a A] U) with
       | some (k, .tuple [ka, kb]) => sigGuardOk S Γ k ka kb a A U τ &&
           falseCheck S Pi ω n (wctx Γ ω [.Param x (.SigmaType [.Param a A] U)]) body b''
       | _ => false
-    | .BoolForall [.Param x T] body, .And bs =>
+    | .Forall [.Param x T] body, .And bs =>
       match stripNN 1000 body with
       | .And cs => (witKind (baseTy T)).isSome && splitCheck S Γ x T (lookAll x ω) cs bs
       | _ => false
@@ -376,7 +376,7 @@ def falseCheck (S : LSig) (Pi : Program) (ω : List (Id × Id)) :
     | .Implies (.BooleanLiteral true) b'' => falseCheck S Pi ω n Γ e b''
     | _ => false) ||
     match e, b' with
-    | .BoolForall [.Param x (.ADTType s tps)] body, .Implies τ b'' =>
+    | .Forall [.Param x (.ADTType s tps)] body, .Implies τ b'' =>
       (match typIn S.ctors S.fields (Inox.Simplified.ctorsOf Pi) (Inox.Simplified.sortsOf Pi) x s
           tps 100 τ with
         | some τi => lowersCheck S 1000 (wctx Γ ω [.Param x (.ADTType s tps)]) τi τ .any ||
@@ -431,7 +431,7 @@ theorem witness_spec {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {ps :
 
 theorem forall_false {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
     {env : Env} {ps : List Param} {body : Expr}
-    (h : feval G O P fuel env (.BoolForall ps body) = .Ok (.BoolV false)) :
+    (h : feval G O P fuel env (.Forall ps body) = .Ok (.BoolV false)) :
     ∃ vs, O.params_have_types P env vs ps = true ∧
       finstance G O P fuel env ps vs body = .Ok (.BoolV false) := by
   obtain ⟨_, h⟩ := feval_bool_forall_inv h
