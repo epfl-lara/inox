@@ -305,16 +305,50 @@ object Embedding {
             }
           }
         }
-      case S.PropAnd(es) => toSeq(es).forall(holds(P, env, _))
-      case S.PropOr(es) => toSeq(es).exists(holds(P, env, _))
-      case S.PropImplies(l, r) => !holds(P, env, l) || holds(P, env, r)
-      case S.PropNot(a) => !holds(P, env, a)
-      case S.PropEquals(l, r) => holds(P, env, l) == holds(P, env, r)
+      case S.PropAnd(es) => all_hold(P, env, es)
+      case S.PropOr(es) => some_holds(P, env, es)
+      case S.PropImplies(l, r) => fails(P, env, l) || (holds(P, env, l) && holds(P, env, r))
+      case S.PropNot(a) => fails(P, env, a)
+      case S.PropEquals(l, r) =>
+        (holds(P, env, l) && holds(P, env, r)) || (fails(P, env, l) && fails(P, env, r))
       case S.ExtEquals(l, r) => (eval(P, fuel, env, l), eval(P, fuel, env, r)) match {
         case (S.Ok(a), S.Ok(b)) => ext_equal(P, a, b)
         case _ => false
       }
-      case S.PropIf(c, a, b) => if (holds(P, env, c)) holds(P, env, a) else holds(P, env, b)
+      case S.PropIf(c, a, b) =>
+        (holds(P, env, c) && holds(P, env, a)) || (fails(P, env, c) && holds(P, env, b))
+      case _ => false
+    }
+    // a proposition fails when it is refuted, which is more than not holding
+    def prop_fails(P: S.Program, env: S.Env, t: S.Expr): Boolean = t match {
+      case S.Forall(params, body) =>
+        val inputs = product(toSeq(params).map { case S.Param(_, t) => domain(t) })
+          .filter(vs => params_have_types(P, env, list(vs), params))
+        inputs.exists { vs =>
+          env match {
+            case S.Env(tys, vars) => bind_all(param_ids(params), list(vs)) match {
+              case S.Ok(bs) => fails(P, S.Env(tys, append_env(bs, vars)), body)
+              case _ => false
+            }
+          }
+        }
+      case S.PropAnd(es) => some_fails(P, env, es)
+      case S.PropOr(es) => all_fail(P, env, es)
+      case S.PropImplies(l, r) => holds(P, env, l) && fails(P, env, r)
+      case S.PropNot(a) => holds(P, env, a)
+      case S.PropEquals(l, r) =>
+        (holds(P, env, l) && fails(P, env, r)) || (fails(P, env, l) && holds(P, env, r))
+      case S.ExtEquals(l, r) => (eval(P, fuel, env, l), eval(P, fuel, env, r)) match {
+        case (S.Ok(a), S.Ok(b)) => !ext_equal(P, a, b)
+        case _ => false
+      }
+      case S.PropIf(c, a, b) =>
+        (holds(P, env, c) && fails(P, env, a)) || (fails(P, env, c) && fails(P, env, b))
+      case _ => false
+    }
+    // a predicate that doesn't evaluate with `fuel` doesn't fail either
+    def fails(P: S.Program, env: S.Env, prop: S.Expr): Boolean = eval(P, fuel, env, prop) match {
+      case S.Ok(v) => value_fails(P, v)
       case _ => false
     }
     // a predicate that doesn't evaluate with `fuel` doesn't hold

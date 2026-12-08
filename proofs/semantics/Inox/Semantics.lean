@@ -286,6 +286,8 @@ inductive Question : Type where
   | bag_has_type (P : Program) (env : Env) (xs : List BagEntry) (t : Ty) : Question
   | map_has_type (P : Program) (env : Env) (xs : List MapEntry) (t : Ty) (u : Ty) : Question
   | prop_holds (P : Program) (env : Env) (t : Expr) : Question
+  | prop_fails (P : Program) (env : Env) (t : Expr) : Question
+  | fails (P : Program) (env : Env) (prop : Expr) : Question
   | ext_equal (P : Program) (a : Value) (b : Value) : Question
 
 /-- The functions of the semantics that quantify over values and are defined in terms of
@@ -318,6 +320,8 @@ structure Oracle : Type where
   bag_has_type : Program → Env → (List BagEntry) → Ty → Bool
   map_has_type : Program → Env → (List MapEntry) → Ty → Ty → Bool
   prop_holds : Program → Env → Expr → Bool
+  prop_fails : Program → Env → Expr → Bool
+  fails : Program → Env → Expr → Bool
   ext_equal : Program → Value → Value → Bool
 
 def lookup_var (vars : List Binding) (x : Id) : Result Value :=
@@ -3065,6 +3069,15 @@ def value_holds (O : Oracle) (P : Program) (v : Value) : Bool :=
   | _ =>
     false)
 
+def value_fails (O : Oracle) (P : Program) (v : Value) : Bool :=
+  (match v with
+  | (Value.BoolV b) =>
+    (!b)
+  | (Value.PropV t env) =>
+    (O.prop_fails P env t)
+  | _ =>
+    false)
+
 def all_hold (O : Oracle) (P : Program) (env : Env) (es : List Expr) : Bool :=
   (match es with
   | List.nil =>
@@ -3077,7 +3090,21 @@ def some_holds (O : Oracle) (P : Program) (env : Env) (es : List Expr) : Bool :=
   | List.nil =>
     false
   | (List.cons e rest) =>
-    ((O.holds P env e) || (some_holds O P env rest)))
+    ((O.holds P env e) || ((O.fails P env e) && (some_holds O P env rest))))
+
+def some_fails (O : Oracle) (P : Program) (env : Env) (es : List Expr) : Bool :=
+  (match es with
+  | List.nil =>
+    false
+  | (List.cons e rest) =>
+    ((O.fails P env e) || ((O.holds P env e) && (some_fails O P env rest))))
+
+def all_fail (O : Oracle) (P : Program) (env : Env) (es : List Expr) : Bool :=
+  (match es with
+  | List.nil =>
+    true
+  | (List.cons e rest) =>
+    ((O.fails P env e) && (all_fail O P env rest)))
 
 def all_ext_equal (O : Oracle) (P : Program) (xs : List Value) (ys : List Value) : Bool :=
   (match xs with
@@ -4210,6 +4237,15 @@ def value_holds_with (O : Oracle) (qa : Question → Bool) (P : Program) (v : Va
   | _ =>
     false)
 
+def value_fails_with (O : Oracle) (qa : Question → Bool) (P : Program) (v : Value) : Bool :=
+  (match v with
+  | (Value.BoolV b) =>
+    (!b)
+  | (Value.PropV t env) =>
+    (qa (Question.prop_fails P env t))
+  | _ =>
+    false)
+
 def all_hold_with (O : Oracle) (qa : Question → Bool) (P : Program) (env : Env) (es : List Expr) : Bool :=
   (match es with
   | List.nil =>
@@ -4222,7 +4258,21 @@ def some_holds_with (O : Oracle) (qa : Question → Bool) (P : Program) (env : E
   | List.nil =>
     false
   | (List.cons e rest) =>
-    ((qa (Question.holds P env e)) || (some_holds_with O qa P env rest)))
+    ((qa (Question.holds P env e)) || ((qa (Question.fails P env e)) && (some_holds_with O qa P env rest))))
+
+def some_fails_with (O : Oracle) (qa : Question → Bool) (P : Program) (env : Env) (es : List Expr) : Bool :=
+  (match es with
+  | List.nil =>
+    false
+  | (List.cons e rest) =>
+    ((qa (Question.fails P env e)) || ((qa (Question.holds P env e)) && (some_fails_with O qa P env rest))))
+
+def all_fail_with (O : Oracle) (qa : Question → Bool) (P : Program) (env : Env) (es : List Expr) : Bool :=
+  (match es with
+  | List.nil =>
+    true
+  | (List.cons e rest) =>
+    ((qa (Question.fails P env e)) && (all_fail_with O qa P env rest)))
 
 def all_ext_equal_with (O : Oracle) (qa : Question → Bool) (P : Program) (xs : List Value) (ys : List Value) : Bool :=
   (match xs with
@@ -4255,6 +4305,8 @@ def Oracle.answer (O : Oracle) : Question → Bool
   | Question.bag_has_type P env xs t => O.bag_has_type P env xs t
   | Question.map_has_type P env xs t u => O.map_has_type P env xs t u
   | Question.prop_holds P env t => O.prop_holds P env t
+  | Question.prop_fails P env t => O.prop_fails P env t
+  | Question.fails P env prop => O.fails P env prop
   | Question.ext_equal P a b => O.ext_equal P a b
 
 /-- The answer that the definition of a question gives where the questions it asks have the
@@ -4458,20 +4510,45 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Expr.PropOr es) =>
       (some_holds_with O qa P env es)
     | (Expr.PropImplies l r) =>
-      ((!(qa (Question.holds P env l))) || (qa (Question.holds P env r)))
+      ((qa (Question.fails P env l)) || ((qa (Question.holds P env l)) && (qa (Question.holds P env r))))
     | (Expr.PropNot a) =>
-      (!(qa (Question.holds P env a)))
+      (qa (Question.fails P env a))
     | (Expr.PropEquals l r) =>
-      (decide ((qa (Question.holds P env l)) = (qa (Question.holds P env r))))
+      (((qa (Question.holds P env l)) && (qa (Question.holds P env r))) || ((qa (Question.fails P env l)) && (qa (Question.fails P env r))))
     | (Expr.PropIf c a b) =>
-      (if _h : (qa (Question.holds P env c)) = true then
-        (qa (Question.holds P env a))
-      else
-        (qa (Question.holds P env b)))
+      (((qa (Question.holds P env c)) && (qa (Question.holds P env a))) || ((qa (Question.fails P env c)) && (qa (Question.holds P env b))))
     | (Expr.ExtEquals l r) =>
       (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval O P fuel env l) = (Result.Ok a))) && (decide ((eval O P fuel env r) = (Result.Ok b)))) && (qa (Question.ext_equal P a b))) = true))
     | _ =>
       false)
+  | Question.prop_fails P env t =>
+    (match t with
+    | (Expr.Forall params body) =>
+      (decide (∃ (vs : List Value), ((qa (Question.params_have_types P env vs params)) && (match env with
+        | (Env.Env tys vars) =>
+          (match (bind_all (param_ids params) vs) with
+          | (Result.Ok bs) =>
+            (qa (Question.fails P (Env.Env tys (append_env bs vars)) body))
+          | _ =>
+            false))) = true))
+    | (Expr.PropAnd es) =>
+      (some_fails_with O qa P env es)
+    | (Expr.PropOr es) =>
+      (all_fail_with O qa P env es)
+    | (Expr.PropImplies l r) =>
+      ((qa (Question.holds P env l)) && (qa (Question.fails P env r)))
+    | (Expr.PropNot a) =>
+      (qa (Question.holds P env a))
+    | (Expr.PropEquals l r) =>
+      (((qa (Question.holds P env l)) && (qa (Question.fails P env r))) || ((qa (Question.fails P env l)) && (qa (Question.holds P env r))))
+    | (Expr.PropIf c a b) =>
+      (((qa (Question.holds P env c)) && (qa (Question.fails P env a))) || ((qa (Question.fails P env c)) && (qa (Question.fails P env b))))
+    | (Expr.ExtEquals l r) =>
+      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval O P fuel env l) = (Result.Ok a))) && (decide ((eval O P fuel env r) = (Result.Ok b)))) && (!(qa (Question.ext_equal P a b)))) = true))
+    | _ =>
+      false)
+  | Question.fails P env prop =>
+    (decide (∃ (fuel : Int) (v : Value), ((decide ((eval O P fuel env prop) = (Result.Ok v))) && (value_fails_with O qa P v)) = true))
   | Question.ext_equal P a b =>
     (match a with
     | (Value.ClosureV params _ cenv) =>
@@ -4539,6 +4616,8 @@ def Oracle.withAnswers (O : Oracle) (qa : Question → Bool) : Oracle :=
     bag_has_type := fun P env xs t => qa (Question.bag_has_type P env xs t),
     map_has_type := fun P env xs t u => qa (Question.map_has_type P env xs t u),
     prop_holds := fun P env t => qa (Question.prop_holds P env t),
+    prop_fails := fun P env t => qa (Question.prop_fails P env t),
+    fails := fun P env prop => qa (Question.fails P env prop),
     ext_equal := fun P a b => qa (Question.ext_equal P a b) }
 
 /-- The oracle gives each of its functions that isn't a question as the semantics defines it. -/
@@ -5012,20 +5091,47 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
     | (Expr.PropOr es) =>
       (some_holds O P env es)
     | (Expr.PropImplies l r) =>
-      ((!(O.holds P env l)) || (O.holds P env r))
+      ((O.fails P env l) || ((O.holds P env l) && (O.holds P env r)))
     | (Expr.PropNot a) =>
-      (!(O.holds P env a))
+      (O.fails P env a)
     | (Expr.PropEquals l r) =>
-      (decide ((O.holds P env l) = (O.holds P env r)))
+      (((O.holds P env l) && (O.holds P env r)) || ((O.fails P env l) && (O.fails P env r)))
     | (Expr.PropIf c a b) =>
-      (if _h : (O.holds P env c) = true then
-        (O.holds P env a)
-      else
-        (O.holds P env b))
+      (((O.holds P env c) && (O.holds P env a)) || ((O.fails P env c) && (O.holds P env b)))
     | (Expr.ExtEquals l r) =>
       (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval O P fuel env l) = (Result.Ok a))) && (decide ((eval O P fuel env r) = (Result.Ok b)))) && (O.ext_equal P a b)) = true))
     | _ =>
       false)
+    )
+  prop_fails : ∀ (P : Program) (env : Env) (t : Expr), O.WF (Question.prop_fails P env t) → O.prop_fails P env t = (
+    (match t with
+    | (Expr.Forall params body) =>
+      (decide (∃ (vs : List Value), ((O.params_have_types P env vs params) && (match env with
+        | (Env.Env tys vars) =>
+          (match (bind_all (param_ids params) vs) with
+          | (Result.Ok bs) =>
+            (O.fails P (Env.Env tys (append_env bs vars)) body)
+          | _ =>
+            false))) = true))
+    | (Expr.PropAnd es) =>
+      (some_fails O P env es)
+    | (Expr.PropOr es) =>
+      (all_fail O P env es)
+    | (Expr.PropImplies l r) =>
+      ((O.holds P env l) && (O.fails P env r))
+    | (Expr.PropNot a) =>
+      (O.holds P env a)
+    | (Expr.PropEquals l r) =>
+      (((O.holds P env l) && (O.fails P env r)) || ((O.fails P env l) && (O.holds P env r)))
+    | (Expr.PropIf c a b) =>
+      (((O.holds P env c) && (O.fails P env a)) || ((O.fails P env c) && (O.fails P env b)))
+    | (Expr.ExtEquals l r) =>
+      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval O P fuel env l) = (Result.Ok a))) && (decide ((eval O P fuel env r) = (Result.Ok b)))) && (!(O.ext_equal P a b))) = true))
+    | _ =>
+      false)
+    )
+  fails : ∀ (P : Program) (env : Env) (prop : Expr), O.WF (Question.fails P env prop) → O.fails P env prop = (
+    (decide (∃ (fuel : Int) (v : Value), ((decide ((eval O P fuel env prop) = (Result.Ok v))) && (value_fails O P v)) = true))
     )
   ext_equal : ∀ (P : Program) (a : Value) (b : Value), O.WF (Question.ext_equal P a b) → O.ext_equal P a b = (
     (match a with

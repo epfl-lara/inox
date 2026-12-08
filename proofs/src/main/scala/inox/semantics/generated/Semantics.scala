@@ -3318,8 +3318,21 @@ object Semantics {
         case _ => false
       })
 
+    def value_fails(v_P: Program, v: Value): Boolean =
+      ((v) match {
+        case BoolV(b) => !(b)
+        case PropV(t, env) => prop_fails(v_P, env, t)
+        case _ => false
+      })
+
     /** `prop-holds` in the semantics, which quantifies over values: an oracle gives it. */
     def prop_holds(v_P: Program, env: Env, t: Expr): Boolean
+
+    /** `prop-fails` in the semantics, which quantifies over values: an oracle gives it. */
+    def prop_fails(v_P: Program, env: Env, t: Expr): Boolean
+
+    /** `fails` in the semantics, which quantifies over values: an oracle gives it. */
+    def fails(v_P: Program, env: Env, prop: Expr): Boolean
 
     def all_hold(v_P: Program, env: Env, es: List[Expr]): Boolean =
       ((es) match {
@@ -3330,7 +3343,19 @@ object Semantics {
     def some_holds(v_P: Program, env: Env, es: List[Expr]): Boolean =
       ((es) match {
         case Nil() => false
-        case Cons(e, rest) => (holds(v_P, env, e) || some_holds(v_P, env, rest))
+        case Cons(e, rest) => (holds(v_P, env, e) || (fails(v_P, env, e) && some_holds(v_P, env, rest)))
+      })
+
+    def some_fails(v_P: Program, env: Env, es: List[Expr]): Boolean =
+      ((es) match {
+        case Nil() => false
+        case Cons(e, rest) => (fails(v_P, env, e) || (holds(v_P, env, e) && some_fails(v_P, env, rest)))
+      })
+
+    def all_fail(v_P: Program, env: Env, es: List[Expr]): Boolean =
+      ((es) match {
+        case Nil() => true
+        case Cons(e, rest) => (fails(v_P, env, e) && all_fail(v_P, env, rest))
       })
 
     /** `ext-equal` in the semantics, which quantifies over values: an oracle gives it. */
