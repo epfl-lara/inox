@@ -1,0 +1,7 @@
+; The value of the unit type, which every value of the type is
+(declare-const u UnitTuple)
+(set-info :status unsat)
+(push 1)
+(assert (not (= u tuple.unit)))
+(check-sat)
+(pop 1)

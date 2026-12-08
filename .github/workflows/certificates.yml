@@ -56,6 +56,10 @@ jobs:
       run: proofs/certificates/get-ethos.sh "$RUNNER_TEMP/ethos" | tee -a "$GITHUB_ENV"
     - name: Check the certificates of the corpus
       run: INOX_CPC_DIR="$RUNNER_TEMP/cpc" INOX_ANSWERS_DIR="$RUNNER_TEMP/answers" sbt -batch "proofs/testOnly inox.certificates.CheckerSuite"
+    # Each expression, kind of rule and rule of a step that proofs/lean/coverage.tsv gives a
+    # witness for is in a certificate of that file of the corpus
+    - name: Check the witnesses of the coverage table
+      run: python3 proofs/lean/coverage.py --answers "$RUNNER_TEMP/answers"
     - name: Check their proofs with Ethos
       run: proofs/certificates/check.sh "$RUNNER_TEMP/cpc" 4
     # As in lean-proofs.yml: the Lake packages are cached once for each toolchain and manifest, and
