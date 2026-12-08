@@ -46,9 +46,10 @@ concurrency:
 jobs:
   # A `Stainless: skip semantics` line in a commit message, for a change to
   # Inox's semantics that Stainless's extension must follow, or a `Stainless:
-  # skip` line that skips all tests, skips the next jobs until Stainless main
+  # skip` line that skips all tests, skips the tests job until Stainless main
   # bumps Inox past that commit (see .github/scripts/stainless-skip.sh), so
-  # that the skipped tests show as skipped checks.
+  # that the skipped tests show as skipped checks. Otherwise, this job also
+  # uploads the Inox to test.
   check-skip:
     runs-on: ubuntu-latest
     outputs:
@@ -88,19 +89,13 @@ jobs:
         if ! grep -qE '^proofs/(semantics\.md$|src/main/)' <<< "$files"; then
           echo "semantics-unchanged=true" >> "$GITHUB_OUTPUT"
         fi
-
-  # The Inox to test, for Stainless's workflow to build instead of its inox
-  # submodule.
-  inox:
-    needs: check-skip
-    if: needs.check-skip.outputs.skip != 'true'
-    runs-on: ubuntu-latest
-    steps:
-    - name: Checkout Inox
-      uses: actions/checkout@v7
+    # The Inox to test, for Stainless's workflow to build instead of its inox
+    # submodule.
     - name: Archive Inox
+      if: steps.skip.outputs.skip != 'true'
       run: tar --exclude=.git -cf "$RUNNER_TEMP/inox.tar" .
     - name: Upload Inox
+      if: steps.skip.outputs.skip != 'true'
       uses: actions/upload-artifact@v7
       with:
         name: inox
@@ -111,7 +106,8 @@ jobs:
   # Named for its check, "Stainless semantics / tests / semantics".
   stainless:
     name: tests
-    needs: [check-skip, inox]
+    needs: check-skip
+    if: needs.check-skip.outputs.skip != 'true'
     uses: epfl-lara/stainless/.github/workflows/stainless-semantics.yml@main
     with:
       stainless-repository: ${{ inputs.stainless_repo || 'epfl-lara/stainless' }}
