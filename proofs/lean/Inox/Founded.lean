@@ -544,6 +544,32 @@ theorem Oracle.Sound.wf_adt_params {fs : List FunDef} {cs : List Constructor}
     simp only [Oracle.rhsWith, hc, hs, flipAt, if_pos, Oracle.answer] at h ⊢
     cases inv <;> simp_all)
 
+theorem Oracle.Sound.wf_adt_inv {fs : List FunDef} {cs : List Constructor}
+    {ss : List ADTSort} {is : List Interpretation} {eq : FunctionEquality} {ft : FunctionTypes}
+    {env : Env} {c : Id} {tps : List Ty} {vs : List Value} {s : Id} {args : List Ty}
+    {c1 s2 : Id} {fields : List Param} {s3 : Id} {tparams : List Id} {f : Id}
+    {eqf : Option Id}
+    (hw : O.WF (.has_type (.Program fs cs ss is eq ft) env (.ADTV c tps vs) (.ADTType s args)))
+    (h : O.has_type (.Program fs cs ss is eq ft) env (.ADTV c tps vs) (.ADTType s args) = true)
+    (hc : lookup_ctor cs c = .Ok (.Constructor c1 s2 fields))
+    (hs : lookup_sort ss s = .Ok (.Sort s3 tparams (some f) eqf)) :
+    O.WF (.invariant_holds (.Program fs cs ss is eq ft) f args (env_types env)
+      (.ADTV c tps vs)) := by
+  have h' := h
+  rw [hO.has_type _ _ _ _ hw] at h'
+  simp only [hc, hs, Bool.and_eq_true] at h'
+  have hi := h'.2.2
+  have hp := h'.2.1
+  exact hO.wf_sub' hw _ (by
+    simp only [Oracle.rhsWith, hc, hs, flipAt, if_pos, Oracle.answer] at h ⊢
+    simp_all)
+
+theorem Oracle.Sound.wf_refinement_holds' {P : Program} {env : Env} {v : Value} {x : Id}
+    {u : Ty} {p : Expr} (hw : O.WF (.has_type P env v (.RefinementType x u p)))
+    (h : O.has_type P env v u = true) : O.WF (.holds P (env_bind env x v) p) := by
+  have e := hO.has_type _ _ _ _ hw
+  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h, e])
+
 theorem Oracle.Sound.wf_have_types_tail' {P : Program} {env : Env} {v : Value}
     {rest : List Value} {t : Ty} {ts : List Ty}
     (hw : O.WF (.have_types P env (v :: rest) (t :: ts)))
@@ -648,5 +674,119 @@ theorem Oracle.Sound.det_have_types_cons {P : Program} {env : Env} {v : Value}
     hO.det_true (hO.wf_have_types_tail hw ht) h'.2⟩
 
 end Inversion
+
+/-! ## Programs whose typing questions are well-founded
+
+The checkers that read programs of the input, whose refinements and invariants are arbitrary
+expressions, take as a hypothesis that the typing of the values of the program is well-founded
+(`TypingWF`): the questions of the typing of lists of values and of function values follow. -/
+
+/-- The typing questions of the values of the program `P` are well-founded. -/
+def Oracle.TypingWF (O : Oracle) (P : Program) : Prop :=
+  ∀ env v T, O.WF (.has_type P env v T)
+
+section TypingWF
+variable {P : Program} (hT : O.TypingWF P)
+include hT
+
+theorem Oracle.TypingWF.have_types : ∀ (env : Env) (vs : List Value) (Ts : List Ty),
+    O.WF (.have_types P env vs Ts)
+  | _, [], [] | _, [], _ :: _ | _, _ :: _, [] => by wf_leaf
+  | env, v :: vs, T :: Ts => Oracle.WF.have_types_cons (hT env v T) (Oracle.TypingWF.have_types env vs Ts)
+
+theorem Oracle.TypingWF.params_have_types : ∀ (env : Env) (vs : List Value) (ps : List Param),
+    O.WF (.params_have_types P env vs ps)
+  | _, [], [] | _, [], _ :: _ | _, _ :: _, [] => by wf_leaf
+  | env, v :: vs, .Param x T :: ps =>
+    Oracle.WF.params_cons (hT env v T) (Oracle.TypingWF.params_have_types _ vs ps)
+
+theorem Oracle.TypingWF.all_have_type : ∀ (env : Env) (vs : List Value) (T : Ty),
+    O.WF (.all_have_type P env vs T)
+  | _, [], _ => by wf_leaf
+  | env, v :: vs, T => by
+    have w1 := hT env v T
+    have w2 := Oracle.TypingWF.all_have_type env vs T
+    wf_of [w1, w2]
+
+theorem Oracle.TypingWF.bag_has_type : ∀ (env : Env) (xs : List BagEntry) (T : Ty),
+    O.WF (.bag_has_type P env xs T)
+  | _, [], _ => by wf_leaf
+  | env, .BagEntry x _ :: xs, T => by
+    have w1 := hT env x T
+    have w2 := Oracle.TypingWF.bag_has_type env xs T
+    wf_of [w1, w2]
+
+theorem Oracle.TypingWF.map_has_type : ∀ (env : Env) (xs : List MapEntry) (T U : Ty),
+    O.WF (.map_has_type P env xs T U)
+  | _, [], _, _ => by wf_leaf
+  | env, .MapEntry k w :: xs, T, U => by
+    have w1 := hT env k T
+    have w2 := hT env w U
+    have w3 := Oracle.TypingWF.map_has_type env xs T U
+    wf_of [w1, w2, w3]
+
+theorem Oracle.TypingWF.sigma_has_type : ∀ (env : Env) (vs : List Value) (ps : List Param)
+    (U : Ty), O.WF (.sigma_has_type P env vs ps U)
+  | _, [], [], _ | _, _ :: _ :: _, [], _ | _, [], _ :: _, _ => by wf_leaf
+  | env, [v], [], U => by
+    have w1 := hT env v U
+    wf_of [w1]
+  | env, v :: vs, .Param x T :: ps, U => by
+    have w1 := hT env v T
+    have w2 := Oracle.TypingWF.sigma_has_type (env_bind env x v) vs ps U
+    wf_of [w1, w2]
+
+theorem Oracle.TypingWF.function_has_type (env : Env) (f : Value) (Ts : List Ty) (U : Ty) :
+    O.WF (.function_has_type P env f Ts U) :=
+  Oracle.WF.intro fun qa hqa => by
+    have e1 : ∀ env v T, qa (.has_type P env v T) = O.detAnswer (.has_type P env v T) :=
+      fun env v T => (hT env v T).agree hqa Oracle.consistent_detAnswer
+    have e2 : ∀ env vs Ts, qa (.have_types P env vs Ts) = O.detAnswer (.have_types P env vs Ts) :=
+      fun env vs Ts => (Oracle.TypingWF.have_types hT env vs Ts).agree hqa Oracle.consistent_detAnswer
+    simp only [Oracle.rhsWith]
+    rw [decide_eq_decide]
+    simp only [e1, e2]
+
+theorem Oracle.TypingWF.pi_has_type (env : Env) (f : Value) (ps : List Param) (U : Ty) :
+    O.WF (.pi_has_type P env f ps U) :=
+  Oracle.WF.intro fun qa hqa => by
+    have e1 : ∀ env v T, qa (.has_type P env v T) = O.detAnswer (.has_type P env v T) :=
+      fun env v T => (hT env v T).agree hqa Oracle.consistent_detAnswer
+    have e2 : ∀ env vs Ts, qa (.have_types P env vs Ts) = O.detAnswer (.have_types P env vs Ts) :=
+      fun env vs Ts => (Oracle.TypingWF.have_types hT env vs Ts).agree hqa Oracle.consistent_detAnswer
+    have e3 : ∀ env vs ps, qa (.params_have_types P env vs ps) =
+        O.detAnswer (.params_have_types P env vs ps) :=
+      fun env vs ps => (Oracle.TypingWF.params_have_types hT env vs ps).agree hqa Oracle.consistent_detAnswer
+    simp only [Oracle.rhsWith]
+    rw [decide_eq_decide]
+    simp only [e1, e2, e3]
+
+theorem Oracle.TypingWF.function_terminates (env : Env) (f : Value) (Ts : List Ty) :
+    O.WF (.function_terminates P env f Ts) :=
+  Oracle.WF.intro fun qa hqa => by
+    have e2 : ∀ env vs Ts, qa (.have_types P env vs Ts) = O.detAnswer (.have_types P env vs Ts) :=
+      fun env vs Ts => (Oracle.TypingWF.have_types hT env vs Ts).agree hqa Oracle.consistent_detAnswer
+    simp only [Oracle.rhsWith]
+    split
+    · rfl
+    · rw [decide_eq_decide]
+      simp only [e2]
+
+theorem Oracle.TypingWF.pi_terminates (env : Env) (f : Value) (ps : List Param) :
+    O.WF (.pi_terminates P env f ps) :=
+  Oracle.WF.intro fun qa hqa => by
+    have e3 : ∀ env vs ps, qa (.params_have_types P env vs ps) =
+        O.detAnswer (.params_have_types P env vs ps) :=
+      fun env vs ps => (Oracle.TypingWF.params_have_types hT env vs ps).agree hqa Oracle.consistent_detAnswer
+    simp only [Oracle.rhsWith]
+    split
+    · rfl
+    · rw [decide_eq_decide]
+      simp only [e3]
+
+end TypingWF
+
+/-- Discharges the well-foundedness of a typing question of a program of `TypingWF`. -/
+macro "twf" : tactic => `(tactic| first | wf_leaf | exact ‹Oracle.TypingWF _ _› _ _ _ | exact Oracle.TypingWF.have_types ‹_› _ _ _ | exact Oracle.TypingWF.params_have_types ‹_› _ _ _ | exact Oracle.TypingWF.function_has_type ‹_› _ _ _ _ | exact Oracle.TypingWF.pi_has_type ‹_› _ _ _ _ | exact Oracle.TypingWF.function_terminates ‹_› _ _ _ | exact Oracle.TypingWF.pi_terminates ‹_› _ _ _ | exact Oracle.TypingWF.all_have_type ‹_› _ _ _ | exact Oracle.TypingWF.bag_has_type ‹_› _ _ _ | exact Oracle.TypingWF.map_has_type ‹_› _ _ _ _ | exact Oracle.TypingWF.sigma_has_type ‹_› _ _ _ _ | assumption)
 
 end Inox.Semantics
