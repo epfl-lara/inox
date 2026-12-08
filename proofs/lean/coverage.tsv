@@ -1,7 +1,7 @@
 # What the Lean checker has of each expression, kind of rule and rule of a step: see coverage.py.
 # kind	name	state	witness	note
 expression	Assume	lowered	smtlib3/inductive-unrolling/size-negative.smt3	
-expression	Variable	lowered	smtlib3/expressions/unit-literal.smt3	
+expression	Variable	lowered	smtlib3/expressions/tuples.smt3	
 expression	Let	lowered	smtlib3/expressions/lets-lambdas-and-applications.smt3	
 expression	Application	lowered	smtlib3/expressions/lets-lambdas-and-applications.smt3	Under the conditions on function values of [the input and the encoders](input.md#function-values).
 expression	Lambda	lowered	smtlib3/expressions/lets-lambdas-and-applications.smt3	Under the conditions on function values of [the input and the encoders](input.md#function-values).
@@ -17,7 +17,7 @@ expression	FractionLiteral	lowered	smtlib3/expressions/floating-point.smt3
 expression	FPLiteral	none	smtlib3/expressions/floating-point.smt3	Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones.
 expression	BooleanLiteral	lowered	smtlib3/expressions/tuples.smt3	
 expression	StringLiteral	lowered	smtlib3/expressions/strings.smt3	
-expression	UnitLiteral	lowered	smtlib3/expressions/unit-literal.smt3	Through the variables of the unit type (`LK.unit`); the functions of `Unit` are outside the fragment of the bridge.
+expression	UnitLiteral	lowered		Through the variables of the unit type (`LK.unit`); the functions of `Unit` are outside the fragment of the bridge. No witness: the Scala checker refuses the certificate of an input that writes the literal (`smtlib3/expressions/unit-literal.smt3`, which is not in the corpus), since Inox declares a constant for each literal and the checker lowers the literal to the constructor.
 expression	RoundNearestTiesToEven	none	smtlib3/expressions/floating-point.smt3	Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones.
 expression	RoundNearestTiesToAway	none	smtlib3/expressions/floating-point.smt3	Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones.
 expression	RoundTowardPositive	none	smtlib3/expressions/floating-point.smt3	Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones.
@@ -26,11 +26,11 @@ expression	RoundTowardZero	none	smtlib3/expressions/floating-point.smt3	Floating
 expression	ADT	lowered	tip/UNSAT/LambdaPointers-Issue115.tip	
 expression	IsConstructor	lowered	tip/UNSAT/LambdaPointers-Issue115.tip	
 expression	ADTSelector	lowered	tip/UNSAT/LambdaPointers-Issue115.tip	
-expression	Equals	lowered	smtlib3/expressions/unit-literal.smt3	
+expression	Equals	lowered	smtlib3/expressions/tuples.smt3	
 expression	And	lowered	smtlib3/expressions/strings.smt3	
 expression	Or	lowered	tip/UNSAT/Lambdas3.scala-1.tip	
 expression	Implies	lowered	tip/UNSAT/FunctionMatchers.tip	
-expression	Not	lowered	smtlib3/expressions/unit-literal.smt3	
+expression	Not	lowered	smtlib3/expressions/tuples.smt3	
 expression	StringConcat	lowered	smtlib3/expressions/strings.smt3	
 expression	SubString	lowered	smtlib3/expressions/strings.smt3	
 expression	StringLength	lowered	smtlib3/expressions/strings.smt3	

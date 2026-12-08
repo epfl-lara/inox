@@ -16,7 +16,7 @@ The constructors of `Expr` in `proofs/semantics/Inox/Semantics.lean`. 113 in all
 | Name | State | Witness | Note |
 | --- | --- | --- | --- |
 | `Assume` | lowered | `smtlib3/inductive-unrolling/size-negative.smt3` |  |
-| `Variable` | lowered | `smtlib3/expressions/unit-literal.smt3` |  |
+| `Variable` | lowered | `smtlib3/expressions/tuples.smt3` |  |
 | `Let` | lowered | `smtlib3/expressions/lets-lambdas-and-applications.smt3` |  |
 | `Application` | lowered | `smtlib3/expressions/lets-lambdas-and-applications.smt3` | Under the conditions on function values of [the input and the encoders](input.md#function-values). |
 | `Lambda` | lowered | `smtlib3/expressions/lets-lambdas-and-applications.smt3` | Under the conditions on function values of [the input and the encoders](input.md#function-values). |
@@ -32,7 +32,7 @@ The constructors of `Expr` in `proofs/semantics/Inox/Semantics.lean`. 113 in all
 | `FPLiteral` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
 | `BooleanLiteral` | lowered | `smtlib3/expressions/tuples.smt3` |  |
 | `StringLiteral` | lowered | `smtlib3/expressions/strings.smt3` |  |
-| `UnitLiteral` | lowered | `smtlib3/expressions/unit-literal.smt3` | Through the variables of the unit type (`LK.unit`); the functions of `Unit` are outside the fragment of the bridge. |
+| `UnitLiteral` | lowered | none | Through the variables of the unit type (`LK.unit`); the functions of `Unit` are outside the fragment of the bridge. No witness: the Scala checker refuses the certificate of an input that writes the literal (`smtlib3/expressions/unit-literal.smt3`, which is not in the corpus), since Inox declares a constant for each literal and the checker lowers the literal to the constructor. |
 | `RoundNearestTiesToEven` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
 | `RoundNearestTiesToAway` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
 | `RoundTowardPositive` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
@@ -41,11 +41,11 @@ The constructors of `Expr` in `proofs/semantics/Inox/Semantics.lean`. 113 in all
 | `ADT` | lowered | `tip/UNSAT/LambdaPointers-Issue115.tip` |  |
 | `IsConstructor` | lowered | `tip/UNSAT/LambdaPointers-Issue115.tip` |  |
 | `ADTSelector` | lowered | `tip/UNSAT/LambdaPointers-Issue115.tip` |  |
-| `Equals` | lowered | `smtlib3/expressions/unit-literal.smt3` |  |
+| `Equals` | lowered | `smtlib3/expressions/tuples.smt3` |  |
 | `And` | lowered | `smtlib3/expressions/strings.smt3` |  |
 | `Or` | lowered | `tip/UNSAT/Lambdas3.scala-1.tip` |  |
 | `Implies` | lowered | `tip/UNSAT/FunctionMatchers.tip` |  |
-| `Not` | lowered | `smtlib3/expressions/unit-literal.smt3` |  |
+| `Not` | lowered | `smtlib3/expressions/tuples.smt3` |  |
 | `StringConcat` | lowered | `smtlib3/expressions/strings.smt3` |  |
 | `SubString` | lowered | `smtlib3/expressions/strings.smt3` |  |
 | `StringLength` | lowered | `smtlib3/expressions/strings.smt3` |  |
