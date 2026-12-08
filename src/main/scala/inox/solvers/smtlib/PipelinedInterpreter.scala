@@ -288,6 +288,26 @@ object PipelinedCVC4Interpreter {
 class PipelinedCVC5Interpreter(executable: String, args: Array[String])
   extends CVC5Interpreter(executable, args) with PipelinedInterpreter {
 
+  /** Resets the process without waiting for it, before it is left in the [[ProcessPool]].
+    *
+    * A reset brings cvc5 back to its state at startup: the options of its command line are kept,
+    * those set since are undone, and its statistics (including the resource units) start over.
+    * The process is then ready once [[awaitReset]] returns true.
+    */
+  def resetLater(): Unit = {
+    // the last commands of a solver are usually evaluated, so that nothing is waited for here
+    flush()
+    pendingError()
+    send(Reset())
+    handOff()
+  }
+
+  /** Whether the reset sent by [[resetLater]] succeeded (otherwise, the process must be freed). */
+  def awaitReset(): Boolean = {
+    flush()
+    pendingError().isEmpty
+  }
+
   /** The resource units that the process spent so far (what `--rlimit-per` bounds), if it tells.
     *
     * cvc5 only gives this counter among all its statistics, which it answers on one line and

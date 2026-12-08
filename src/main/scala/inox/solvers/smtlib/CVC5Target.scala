@@ -18,10 +18,31 @@ trait CVC5Target extends CVCTarget {
 
   def targetName = "cvc5"
 
-  override protected val interpreter: ProcessInterpreter = {
+  // The processes are reused by solvers started with the same command line, as cvc5 keeps the
+  // options of its command line when it is reset (see [[ProcessPool]])
+  private def processKey: Seq[String] = targetName +: interpreterOpts
+
+  override protected val interpreter: ProcessInterpreter = takeIdle().getOrElse {
     val opts = interpreterOpts
     reporter.debug("Invoking solver with "+opts.mkString(" "))
     new PipelinedCVC5Interpreter("cvc5", opts.toArray)
+  }
+
+  // an idle process whose reset succeeded, the others are freed
+  @scala.annotation.tailrec
+  private def takeIdle(): Option[PipelinedCVC5Interpreter] = ProcessPool.take(processKey) match {
+    case Some(cvc5: PipelinedCVC5Interpreter) if cvc5.awaitReset() => Some(cvc5)
+    case Some(process) => process.free(); takeIdle()
+    case None => None
+  }
+
+  override protected def recycle(): Boolean = interpreter match {
+    // the process resets while it is idle, and the next solver to take it waits for that
+    case cvc5: PipelinedCVC5Interpreter =>
+      cvc5.resetLater()
+      ProcessPool.give(processKey, cvc5)
+      true
+    case _ => false
   }
 
   // CVC5 emits a warning when no (set-logic X) command is passed

@@ -12,6 +12,7 @@ import _root_.smtlib.trees.Terms._
 import _root_.smtlib.trees.Commands._
 import _root_.smtlib.trees.CommandsResponses._
 import _root_.smtlib.theories.Core._
+import _root_.smtlib.theories.Ints.IntSort
 
 /** The commands sent without waiting for their answers, and the errors they answer. */
 class PipelinedInterpreterSuite extends AnyFunSuite {
@@ -133,5 +134,34 @@ class PipelinedInterpreterSuite extends AnyFunSuite {
       z3.kill()
       assert(!z3.awaitReset())
     } finally z3.free()
+  }
+
+  test("cvc5: A reset that isn't waited for forgets the declarations, and is ready when awaited") {
+    assume(SolverFactory.hasCVC5, "cvc5 isn't available")
+    val cvc5 = new PipelinedCVC5Interpreter("cvc5", cvcArgs)
+    try {
+      assert(cvc5.eval(SetLogic(ALL())) == Success)
+      cvc5.send(DeclareConst(b, BoolSort()))
+      cvc5.send(Assert(Not(bRef)))
+      assert(cvc5.eval(CheckSat()) == CheckSatStatus(SatStatus))
+      cvc5.resetLater()
+      assert(cvc5.awaitReset())
+
+      // cvc5 stops at the first error, so that the reset is told by declaring b again, with another sort
+      assert(cvc5.eval(SetLogic(ALL())) == Success)
+      cvc5.send(DeclareConst(b, IntSort()))
+      assert(cvc5.eval(CheckSat()) == CheckSatStatus(SatStatus))
+      assert(cvc5.pendingError().isEmpty)
+    } finally cvc5.free()
+  }
+
+  test("cvc5: A reset that isn't waited for fails once the process is gone") {
+    assume(SolverFactory.hasCVC5, "cvc5 isn't available")
+    val cvc5 = new PipelinedCVC5Interpreter("cvc5", cvcArgs)
+    try {
+      cvc5.resetLater()
+      cvc5.kill()
+      assert(!cvc5.awaitReset())
+    } finally cvc5.free()
   }
 }
