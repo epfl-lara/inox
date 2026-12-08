@@ -253,6 +253,19 @@ def tupPairs : Nat → Ty → Ty → List (Ty × Id)
   | n + 1, .TupleType Ts, .TupleType Ts' => (Ts.zip Ts').flatMap fun (T, T') => tupPairs n T T'
   | _, _, _ => []
 
+/-- The constructors of the constructions of `e`, with their type arguments, `n` deep. -/
+def ctorInsts : Nat → Expr → List (Id × List Ty)
+  | 0, _ => []
+  | n + 1, e => match e with
+    | .ADT c tps es => (c, tps) :: es.flatMap (ctorInsts n)
+    | .FunctionInvocation _ _ es => es.flatMap (ctorInsts n)
+    | .Application f es => ctorInsts n f ++ es.flatMap (ctorInsts n)
+    | .Let _ a b => ctorInsts n a ++ ctorInsts n b
+    | .ADTSelector a _ | .IsConstructor a _ => ctorInsts n a
+    | e => match kids e with
+      | some (_, es) => es.flatMap (ctorInsts n)
+      | none => []
+
 /-- The link of the names `N` of the input with those of the query: the names themselves, and
 what follows from them, the constructors of the sorts of the variables and of their fields, the
 fields of the constructors, the datatypes of the types of the variables and the wrappers of the
@@ -298,6 +311,17 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
         | .Ok (.Sort _ [] _ _) => some (.ADTType s [], s')
         | _ => none
       | _, _ => none
+  -- and the instances of the sorts with type parameters of the constructions of the
+  -- constraints, at integers and Booleans, of the sorts that no variable gives an instance of
+  let μ0 := μ0 ++ ((R.query ++ R.final).flatMap (ctorInsts 1000)).filterMap fun (c, tps) =>
+    if tps.isEmpty || !tps.all intOrBool then none else
+    match lookup_ctor R.ctors c, κ1.lookup c with
+    | .Ok (.Constructor _ s _), some c' =>
+      if μ0.any (fun (p : Ty × Id) => match p.1 with | .ADTType s0 _ => s0 == s | _ => false)
+      then none else
+      (cs.findSome? fun | .Constructor c0 s' _ => if c0 == c' then some s' else none).map
+        fun s' => (.ADTType s tps, s')
+    | _, _ => none
   let μ1 := tyClosure R.ctors R.sorts (fun c => κ1.lookup c) D (R.ctors.length + 1) μ0
   -- the constructors of the sorts of the types of `μ1`, and of their fields
   let κ := ctorClosure R.ctors D (R.ctors.length + 1) (κ1 ++ μ1.flatMap fun
@@ -335,10 +359,9 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   let θf := N.funs.eraseDups.filterMap fun (f, g) =>
     match lookup_fun R.funs f, R.ptps.lookup f with
     | .Ok (.FunDef _ tps@(_ :: _) _ b), some (pos, _) =>
-      if hasUnintT 1000 b then match (sigsR r).find? (·.name == g) with
+      match (sigsR r).find? (·.name == g) with
         | some s => (instOf tps pos (s.params.map Prod.snd)).map (f, ·)
         | none => none
-      else none
     | _, _ => none
   let τf := N.apps.eraseDups.flatMap fun (x, g) => match R.vars.lookup x with
     | some (.FunctionType Ts U) => match (freeSigs r).find? (·.name == g) with

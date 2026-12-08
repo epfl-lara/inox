@@ -13,7 +13,7 @@ class RealEncoder private(override val sourceProgram: Program)
     theory.extraFunctions,
     theory.extraSorts
   ) {
-  override def encoders: Seq[String] = Seq("reals")
+  override def encoders: Seq[(String, Seq[Identifier])] = Seq("reals" -> Seq())
 }
 
 /** @param guardDivisions Whether a division by zero makes its path infeasible, as in the template

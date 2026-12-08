@@ -320,6 +320,15 @@ inductive HasTy (D : List Data) (S : List Sig) : List (Id × Ty) → Expr → Ty
       HasTy D S Γ (.BVToInt a) .IntegerType
   | int2bv {Γ : List (Id × Ty)} {a : Expr} {s : Bool} {w : Int} : HasTy D S Γ a .IntegerType →
       0 < w → HasTy D S Γ (.IntToBV w s a) (.BVType s w)
+  | strLit {Γ : List (Id × Ty)} {cs : List Int} : (∀ c ∈ cs, 0 ≤ c ∧ c < 196608) →
+      HasTy D S Γ (.StringLiteral cs) .StringType
+  | strConcat {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .StringType →
+      HasTy D S Γ b .StringType → HasTy D S Γ (.StringConcat a b) .StringType
+  | strLen {Γ : List (Id × Ty)} {a : Expr} : HasTy D S Γ a .StringType →
+      HasTy D S Γ (.StringLength a) .IntegerType
+  | substr {Γ : List (Id × Ty)} {a b c : Expr} : HasTy D S Γ a .StringType →
+      HasTy D S Γ b .IntegerType → HasTy D S Γ c .IntegerType →
+      HasTy D S Γ (.SubString a b c) .StringType
   | frac {Γ : List (Id × Ty)} {n d : Int} : d ≠ 0 → HasTy D S Γ (.FractionLiteral n d) .RealType
   | rPlus {Γ : List (Id × Ty)} {a b : Expr} : HasTy D S Γ a .RealType → HasTy D S Γ b .RealType →
       HasTy D S Γ (.Plus a b) .RealType
@@ -720,8 +729,9 @@ mutual
 its term, and that of a component the operators of the terms over it. -/
 def tyE (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Ty
   | .Variable x => (Γ.lookup x).getD .UnitType
-  | .IntegerLiteral _ | .BVToInt _ => .IntegerType
+  | .IntegerLiteral _ | .BVToInt _ | .StringLength _ => .IntegerType
   | .IntToBV w s _ => .BVType s w
+  | .StringLiteral _ | .StringConcat _ _ | .SubString _ _ _ => .StringType
   | .BooleanLiteral _ | .And _ | .Or _ | .Not _ | .Implies _ _ | .Equals _ _ | .LessThan _ _
   | .GreaterThan _ _ | .LessEquals _ _ | .GreaterEquals _ _ | .IsConstructor _ _
   | .ElementOfSet _ _ | .SubsetOf _ _ | .Forall _ _ => .BooleanType
@@ -1090,6 +1100,10 @@ def tr (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → SmtTerm
   | .IntegerLiteral i => .Numeral i
   | .BVToInt a => if isSigned D S Γ a then .sbv_to_int (tr D S Γ a) else .ubv_to_int (tr D S Γ a)
   | .IntToBV w _ a => .int_to_bv (.Numeral w) (tr D S Γ a)
+  | .StringLiteral cs => .String (cs.map Int.toNat)
+  | .StringConcat a b => .str_concat (tr D S Γ a) (tr D S Γ b)
+  | .StringLength a => .str_len (tr D S Γ a)
+  | .SubString a b c => .str_substr (tr D S Γ a) (tr D S Γ b) (.neg (tr D S Γ c) (tr D S Γ b))
   | .BooleanLiteral b => .Boolean b
   | .IfExpr c a b => .ite (tr D S Γ c) (tr D S Γ a) (tr D S Γ b)
   | .And es => andT (trs D S Γ es)
@@ -1412,6 +1426,20 @@ theorem tr_typeof {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Ex
   | @int2bv Γ _ s w ha hw ih =>
     simp [tr, __smtx_typeof, ih, trT, __smtx_typeof_int_to_bv, native_ite, native_zleq,
       Int.le_of_lt hw, native_int_to_nat]
+  | strLit h =>
+    have hv : native_string_valid ((‹List Int›).map Int.toNat) = true := by
+      simp only [native_string_valid, List.all_eq_true, List.mem_map]
+      rintro _ ⟨c, hc, rfl⟩
+      have := h c hc
+      simp only [native_char_valid, decide_eq_true_eq]
+      exact (by omega : c.toNat < 196608)
+    simp [tr, __smtx_typeof, trT, hv, native_ite]
+  | strConcat _ _ iha ihb =>
+    simp [tr, __smtx_typeof, iha, ihb, trT, __smtx_typeof_seq_op_2, native_ite, native_Teq]
+  | strLen _ ih => simp [tr, __smtx_typeof, ih, trT, __smtx_typeof_seq_op_1_ret]
+  | substr _ hb _ iha ihb ihc =>
+    simp only [tr, __smtx_typeof, iha, ihb, ihc, trT]
+    rfl
   | bvNeg ha ih | bvNot ha ih =>
     simp [tr, isBv_eq ha, Ty.isBv, __smtx_typeof, ih, trT, __smtx_typeof_bv_op_1]
   | bvLt ha _ iha ihb | bvGt ha _ iha ihb | bvLe ha _ iha ihb | bvGe ha _ iha ihb
@@ -1527,6 +1555,77 @@ gives no value. -/
 macro "ok_split " h:ident : tactic =>
   `(tactic| (split at $h:ident <;> try contradiction))
 
+/-! ## Strings -/
+
+theorem unpack_pack (T : SmtType) : ∀ l : List SmtValue, native_unpack_seq (native_pack_seq T l) = l
+  | [] => rfl
+  | v :: l => by simp [native_pack_seq, native_unpack_seq, unpack_pack T l]
+
+theorem elem_pack (T : SmtType) :
+    ∀ l : List SmtValue, __smtx_elem_typeof_seq_value (native_pack_seq T l) = T
+  | [] => rfl
+  | v :: l => by simp [native_pack_seq, __smtx_elem_typeof_seq_value, elem_pack T l]
+
+theorem append_chars_eq : ∀ a b : List Int, append_chars a b = a ++ b
+  | [], b => by unfold append_chars; rfl
+  | x :: a, b => by unfold append_chars; simp [append_chars_eq a b]
+
+theorem length_eq : ∀ a : List Int, Semantics.length a = a.length
+  | [] => by unfold Semantics.length; rfl
+  | x :: a => by unfold Semantics.length; rw [length_eq a]; simp; omega
+
+theorem take_eq : ∀ (n : Int) (xs : List Int), Semantics.take n xs = xs.take n.toNat
+  | n, [] => by unfold Semantics.take; split <;> simp
+  | n, x :: xs => by
+    unfold Semantics.take
+    split
+    · have : n.toNat = 0 := by omega
+      simp [this]
+    · have : n.toNat = (n - 1).toNat + 1 := by omega
+      rw [this]
+      simp [take_eq (n - 1) xs]
+
+theorem drop_eq : ∀ (n : Int) (xs : List Int), Semantics.drop n xs = xs.drop n.toNat
+  | n, [] => by unfold Semantics.drop; split <;> simp
+  | n, x :: xs => by
+    unfold Semantics.drop
+    split
+    · have : n.toNat = 0 := by omega
+      simp [this]
+    · have : n.toNat = (n - 1).toNat + 1 := by omega
+      rw [this]
+      simp [drop_eq (n - 1) xs]
+
+/-- The string of Logos of the characters `cs`. -/
+def strL (cs : List Int) : List SmtValue := (cs.map Int.toNat).map SmtValue.Char
+
+/-- The extraction of Logos is the substring of the semantics. -/
+theorem str_extract_eq (cs : List Int) (b n : Int) :
+    native_seq_extract (strL cs) b n =
+      if b < 0 ∨ n ≤ 0 then [] else strL ((cs.drop b.toNat).take n.toNat) := by
+  unfold native_seq_extract strL
+  simp only [List.length_map, Int.ofNat_eq_coe]
+  by_cases h1 : b < 0 ∨ n ≤ 0
+  · rw [if_pos h1]
+    rcases h1 with h1 | h1 <;> simp [h1]
+  · rw [if_neg h1]
+    split
+    · rename_i h2
+      have : cs.length ≤ b.toNat := by
+        simp only [Bool.or_eq_true, decide_eq_true_eq] at h2
+        rcases h2 with h2 | h2
+        · exact absurd h2 h1
+        · have h3 : (cs.length : Int) ≤ b := h2
+          omega
+      simp [List.drop_eq_nil_of_le this]
+    · rename_i h2
+      simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at h2
+      have h3 : b < (cs.length : Int) := Int.not_le.mp h2.2
+      simp only [List.map_drop, List.map_take]
+      rw [List.take_eq_take_iff]
+      simp only [List.length_drop, List.length_map]
+      omega
+
 section Eval
 variable {G : Graph} {O : Oracle} {P : Program} {n : Int}
 
@@ -1546,6 +1645,15 @@ theorem eval_set_ok {env : Env} {e : Expr} {v : Value} (h : feval_set G O P n en
   rename_i w hw
   split at h
   · cases h; exact hw
+  · contradiction
+
+theorem eval_string_ok {env : Env} {e : Expr} {cs : List Int}
+    (h : feval_string G O P n env e = .Ok cs) : feval G O P n env e = .Ok (.StringV cs) := by
+  rw [Semantics.feval_string] at h
+  ok_split h
+  rename_i v hv
+  split at h
+  · cases h; exact hv
   · contradiction
 
 theorem eval_int_ok {env : Env} {e : Expr} {i : Int} (h : feval_int G O P n env e = .Ok i) :
@@ -1759,8 +1867,9 @@ theorem trV_ne_regLan {D : List Data} (hD : DataOk D) {x : Value} {T : Ty} (hx :
     __smtx_typeof_value (trV D x) ≠ .RegLan := by
   rw [(agrees_trV hD default x T hx).1]
   rcases fragTy_cases (hasV_fragTy hx) with
-    rfl | rfl | rfl | ⟨sg, w, _, rfl⟩ | ⟨d, hd, rfl⟩ | ⟨A, _, rfl⟩ | ⟨A, B, _, _, _, rfl⟩ |
+    rfl | rfl | rfl | ⟨sg, w, _, rfl⟩ | rfl | ⟨d, hd, rfl⟩ | ⟨A, _, rfl⟩ | ⟨A, B, _, _, _, rfl⟩ |
       ⟨As, B, rfl⟩ | ⟨Ts, rfl⟩
+  · simp [trT]
   · simp [trT]
   · simp [trT]
   · simp [trT]
@@ -1797,7 +1906,8 @@ mutual
 /-- A type of the bridge has no type parameter to resolve. -/
 theorem resolve_frag {D : List Data} (hO : O.Sound) (tenv : List TypeBinding) :
     ∀ T, FragTy D T → O.resolve tenv T = T
-  | .IntegerType, _ | .BooleanType, _ | .RealType, _ | .BVType _ _, _ => by rw [hO.resolve]
+  | .IntegerType, _ | .BooleanType, _ | .RealType, _ | .BVType _ _, _ | .StringType, _ => by
+    rw [hO.resolve]
   | .SetType A, h => by rw [hO.resolve]; dsimp only; rw [resolve_frag hO tenv A h.1]
   | .MapType A B, h => by
     rw [hO.resolve]; dsimp only; rw [resolve_frag hO tenv A h.1, resolve_frag hO tenv B h.2.1]
@@ -1805,7 +1915,7 @@ theorem resolve_frag {D : List Data} (hO : O.Sound) (tenv : List TypeBinding) :
     rw [hO.resolve]; dsimp only; rw [resolve_frags hO tenv As h.1, resolve_frag hO tenv B h.2]
   | .TupleType Ts, h => by rw [hO.resolve]; dsimp only; rw [resolve_frags hO tenv Ts h.1]
   | .ADTType s [], _ => by rw [hO.resolve]; dsimp only; rw [hO.resolve_all]
-  | .ADTType _ (_ :: _), h | .UnitType, h | .CharType, h | .StringType, h | .FPType _ _, h
+  | .ADTType _ (_ :: _), h | .UnitType, h | .CharType, h | .FPType _ _, h
   | .RoundingModeType, h | .TypeParameter _, h | .BagType _, h
   | .RefinementType _ _ _, h | .PropType, h
   | .PiType _ _, h | .SigmaType _ _, h => absurd h id
@@ -1820,7 +1930,7 @@ theorem resolve_fragTy {D : List Data} (hO : O.Sound) (tenv : List TypeBinding) 
     ∀ T, FragTy D T → Fo T → O.resolve tenv T = T :=
   fragTy_induct (motive := fun T => Fo T → O.resolve tenv T = T)
     (fun _ => by rw [hO.resolve]) (fun _ => by rw [hO.resolve]) (fun _ => by rw [hO.resolve])
-    (fun _ _ _ _ => by rw [hO.resolve])
+    (fun _ _ _ _ => by rw [hO.resolve]) (fun _ => by rw [hO.resolve])
     (fun d _ _ => by rw [hO.resolve]; dsimp only; rw [hO.resolve_all])
     (fun A _ ih h => by rw [hO.resolve]; dsimp only; rw [ih h])
     (fun A B _ _ _ ihA ihB h => by rw [hO.resolve]; dsimp only; rw [ihA h.1, ihB h.2])

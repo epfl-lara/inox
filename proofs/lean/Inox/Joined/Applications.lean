@@ -73,6 +73,7 @@ theorem ofTy_of_has {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {S :
   | bv _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | char _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | unit => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
+  | sbv _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | tupleNil =>
     refine ⟨fun _ h => (by cases h), fun fs h _ => ?_, fun h => (by cases h)⟩
     cases fs with
@@ -152,7 +153,8 @@ theorem ofTy_prim_nfn {cs : List Constructor} {ss : List ADTSort} :
   | _, _, .refine h, hp => by simpa [isFnTy] using ofTy_prim_nfn h hp
   | _, _, .fn, hp => by simp [IsPrim] at hp
   | _, _, .int _, _ | _, _, .bool _, _ | _, _, .real _, _ | _, _, .bv _, _
-  | _, _, .tparam _ _, _ | _, _, .adt _ _ _ _ _, _ | _, _, .char _, _ | _, _, .unit, _ => rfl
+  | _, _, .tparam _ _, _ | _, _, .adt _ _ _ _ _, _ | _, _, .char _, _ | _, _, .unit, _
+  | _, _, .str _, _ => rfl
 
 theorem vr_unique_prim {K : Id → Option Id} {C : Codes} {cs : List Constructor}
     {ss : List ADTSort} {T : Ty} {v u v' : Value} (hp : IsPrim v = true) (hv : OfTy cs ss T v)
@@ -271,6 +273,7 @@ theorem vr_unique {K : Id → Option Id} {C : Codes} {cs : List Constructor}
   | _, _, _, _, hv@(.bv _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
   | _, _, _, _, hv@(.char _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
   | _, _, _, _, hv@.unit, hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
+  | _, _, _, _, hv@(.str _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
   | _, _, _, _, hv@(.tparam _ _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
   | _, _, _, _, .refine h, hu, hf, h1, h2 => by
     cases hu with
@@ -2567,6 +2570,15 @@ theorem conv_typed (hO : O.Sound) (hM : dataMapOk cs ss K D M = true)
     rw [hO.have_types]
 end
 
+/-- Characters of codes below `196608` are valid for Inox. -/
+theorem valid_chars_of : ∀ {xs : List Int}, (∀ c ∈ xs, 0 ≤ c ∧ c < 196608) → valid_chars xs = true
+  | [], _ => by unfold valid_chars; rfl
+  | c :: xs, h => by
+    unfold valid_chars
+    have := h c (.head _)
+    simp only [Bool.and_eq_true, decide_eq_true_eq]
+    exact ⟨⟨this.1, by omega⟩, valid_chars_of fun d hd => h d (.tail _ hd)⟩
+
 /-- A primitive value of the input is lowered to a value of its type in any program. -/
 theorem prim_has_type {O : Oracle} (hO : O.Sound) {cs : List Constructor} {ss : List ADTSort}
     {P : Program} {E : Env} {T' T : Ty} {v : Value} (h : primEq T' T = true)
@@ -2582,6 +2594,7 @@ theorem prim_has_type {O : Oracle} (hO : O.Sound) {cs : List Constructor} {ss : 
       unfold Inox.Semantics.abs; split <;> omega
     rw [ha, gcd_nat]
     exact_mod_cast q.reduced
+  · next xs hw => exact valid_chars_of hw
   · next w x hw =>
     rw [pow2_eq (by omega)]
     exact hw.2.2
@@ -4286,7 +4299,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       · next f0 tp ps b g1 tp' ps' b' hb hb' =>
         simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq] at hc
         obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, hl⟩ := hc
-        exact ⟨tp, ps, ps', b, b', hb, hb', hnd, hl1, hl2, (lowers_sound _ 1000).1 _ _ _ _ hl⟩
+        exact ⟨tp, ps, ps', b, b', hb, hb', hnd, hl1, hl2, funBodyCheck_sound hl⟩
       · cases hc
     · cases hf'
   have hFb : Funs R.program (linkProgram R r L0) (L.sig R).base := by
@@ -4299,7 +4312,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     · next f0 tp ps b g1 tp' ps' b' hb hb' =>
       simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq] at hc
       obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, hl⟩ := hc
-      exact ⟨tp, ps, ps', b, b', hb, hb', hnd, hl1, hl2, (lowers_sound _ 1000).1 _ _ _ _ hl⟩
+      exact ⟨tp, ps, ps', b, b', hb, hb', hnd, hl1, hl2, funBodyCheck_sound hl⟩
     · cases hc
   clear hrfuns
   have hC : Ctors R.program (linkProgram R r L0) (L.sig R) := by

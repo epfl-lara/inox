@@ -116,6 +116,8 @@ inductive OfTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Pr
   | char {c : Int} (h : 0 ≤ c ∧ c < 65536) : OfTy cs ss .CharType (.CharV c)
   /-- The value of the unit type. -/
   | unit : OfTy cs ss .UnitType .UnitV
+  /-- A string: of characters of codes below `196608`, as Inox types them. -/
+  | str {xs : List Int} (h : ∀ c ∈ xs, 0 ≤ c ∧ c < 196608) : OfTy cs ss .StringType (.StringV xs)
   /-- A value of a type parameter that no type argument binds, such as an uninterpreted sort of
   the input: an integer, as Inox types it. -/
   | tparam (a : Id) (i : Int) : OfTy cs ss (.TypeParameter a) (.IntV i)
@@ -4748,6 +4750,7 @@ theorem typed_refl (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)
   | _, _, .bv _, _ => by rw [hO.value_eq]; simp
   | _, _, .char _, _ => by rw [hO.value_eq]; simp
   | _, _, .unit, _ => by rw [hO.value_eq]; simp
+  | _, _, .str _, _ => by rw [hO.value_eq]; simp
   | _, _, .tparam _ _, _ => by rw [hO.value_eq]; simp
   | _, _, .fn, hT => by simp [noFnTy] at hT
   | _, _, .refine h, hT => typed_refl hO hEq hcs h (by simpa [noFnTy] using hT)
@@ -4793,7 +4796,7 @@ theorem ofTy_base {cs : List Constructor} {ss : List ADTSort} :
       ∃ T0, OfTy cs ss T0 v ∧ (T0 matches .RefinementType _ _ _) = false
   | _, _, .refine h => ofTy_base h
   | _, _, h@(.int _) | _, _, h@(.bool _) | _, _, h@(.real _) | _, _, h@(.bv _)
-  | _, _, h@(.char _) | _, _, h@.unit
+  | _, _, h@(.char _) | _, _, h@.unit | _, _, h@(.str _)
   | _, _, h@(.tparam _ _) | _, _, h@.fn => ⟨_, h, rfl⟩
   | _, _, .adt hc hs hl hvs he => ⟨_, .adt hc hs hl hvs he, rfl⟩
   | _, _, .set h => ⟨_, .set h, rfl⟩
@@ -4985,6 +4988,7 @@ theorem etaCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Construct
           | bv _ => simp at hw0
           | char _ => simp at hw0
           | unit => simp at hw0
+          | str _ => simp at hw0
           | tparam _ _ => simp at hw0
           | fn => simp at hw0
           | set _ => simp at hw0

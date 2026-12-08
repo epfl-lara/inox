@@ -202,57 +202,73 @@ theorem get_eval_any {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN :
 /-! ## The equality of the encoder's datatype -/
 
 /-- The body of the encoder's `equals` on the parameters `b1` and `b2`. -/
-def equalsBody (N : Names) (b1 b2 : Id) : Expr :=
-  .Forall [.Param N.x (.TypeParameter N.T)]
-    (.Equals (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable N.x])
-      (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable N.x]))
+def equalsBody (N : Names) (b1 b2 y : Id) : Expr :=
+  .Forall [.Param y (.TypeParameter N.T)]
+    (.Equals (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable y])
+      (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable y]))
 
-/-- The program defines `equals` as the encoder does. -/
-def HasEquals (N : Names) (eq b1 b2 : Id) : Program → Prop
+/-- The program defines `equals` as the encoder does, with the variable `y` of its quantifier. -/
+def HasEqualsAt (N : Names) (eq b1 b2 y : Id) : Program → Prop
   | .Program fs _ _ _ _ _ =>
-    lookup_fun fs eq = .Ok (.FunDef eq [N.T] [b1, b2] (equalsBody N b1 b2))
+    lookup_fun fs eq = .Ok (.FunDef eq [N.T] [b1, b2] (equalsBody N b1 b2 y))
+
+/-- The program defines `equals` as the encoder does, with a variable of its quantifier other
+than its parameters. -/
+def HasEquals (N : Names) (eq b1 b2 : Id) (P : Program) : Prop :=
+  ∃ y, b1 ≠ y ∧ b2 ≠ y ∧ HasEqualsAt N eq b1 b2 y P
+
+/-- Whether values are of a single parameter doesn't depend on its name. -/
+theorem params_one_rename {O : Oracle} (hO : O.Sound) (P : Program) (env : Env)
+    (vs : List Value) (x y : Id) (T : Ty) :
+    O.params_have_types P env vs [.Param x T] = O.params_have_types P env vs [.Param y T] := by
+  rw [hO.params_have_types, hO.params_have_types]
+  cases vs with
+  | nil => rfl
+  | cons v rest =>
+    simp only []
+    rw [hO.params_have_types, hO.params_have_types (env := env_bind env y v)]
 
 /-- The instance of the body of `equals` on an element compares its multiplicities. -/
 theorem equals_instance {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.Distinct)
-    (hP : HasBags N P) {b1 b2 : Id} (h1x : b1 ≠ N.x) (h2x : b2 ≠ N.x) (h12 : b1 ≠ b2)
+    (hP : HasBags N P) {b1 b2 y : Id} (h1y : b1 ≠ y) (h2y : b2 ≠ y) (h12 : b1 ≠ b2)
     {a b w : Value} {d1 d2 : Nat} {m1 m2 : Int} (ha : Mult O P N a w d1 m1)
     (hb : Mult O P N b w d2 m2) (fuel : Int) (tys : List TypeBinding) :
     (instance_ O P fuel (Env.Env tys [.Binding b1 a, .Binding b2 b])
-        [.Param N.x (.TypeParameter N.T)] [w]
-        (.Equals (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable N.x])
-          (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable N.x]))
+        [.Param y (.TypeParameter N.T)] [w]
+        (.Equals (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable y])
+          (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable y]))
         = .Ok (.BoolV (decide (m1 = m2))) ∨
       instance_ O P fuel (Env.Env tys [.Binding b1 a, .Binding b2 b])
-        [.Param N.x (.TypeParameter N.T)] [w]
-        (.Equals (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable N.x])
-          (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable N.x]))
+        [.Param y (.TypeParameter N.T)] [w]
+        (.Equals (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable y])
+          (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable y]))
         = .OutOfFuel) ∧
     ((d1 : Int) < fuel → (d2 : Int) < fuel →
       instance_ O P fuel (Env.Env tys [.Binding b1 a, .Binding b2 b])
-        [.Param N.x (.TypeParameter N.T)] [w]
-        (.Equals (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable N.x])
-          (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable N.x]))
+        [.Param y (.TypeParameter N.T)] [w]
+        (.Equals (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable y])
+          (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable y]))
         = .Ok (.BoolV (decide (m1 = m2)))) := by
   constructor
   · rcases get_eval_any hO hN hP ha fuel [Ty.TypeParameter N.T] tys with e1 | e1 <;>
       rcases get_eval_any hO hN hP hb fuel [Ty.TypeParameter N.T] tys with e2 | e2 <;>
       simp [instance_, param_ids, bind_all, append_env, eval, eval_list, lookup_var, env_vars,
-        env_types, h1x, h2x, h12, h1x.symm, h2x.symm, h12.symm, e1, e2, hO.value_eq]
+        env_types, h1y, h2y, h12, h1y.symm, h2y.symm, h12.symm, e1, e2, hO.value_eq]
   · intro f1 f2
     have e1 := get_eval hO hN hP ha fuel [Ty.TypeParameter N.T] tys f1
     have e2 := get_eval hO hN hP hb fuel [Ty.TypeParameter N.T] tys f2
     simp [instance_, param_ids, bind_all, append_env, eval, eval_list, lookup_var, env_vars,
-      env_types, h1x, h2x, h12, h1x.symm, h2x.symm, h12.symm, e1, e2, hO.value_eq]
+      env_types, h1y, h2y, h12, h1y.symm, h2y.symm, h12.symm, e1, e2, hO.value_eq]
 
 open Classical in
 /-- The encoder's `equals` decides whether two values of its datatype give the same
 multiplicity to every element of `K`, the values of the type of the elements. -/
 theorem equals_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.Distinct)
-    (hP : HasBags N P) {eq b1 b2 : Id} (hE : HasEquals N eq b1 b2 P) (h1x : b1 ≠ N.x)
-    (h2x : b2 ≠ N.x) (h12 : b1 ≠ b2) {a b : Value} {tps : List Ty} {K : Value → Prop}
+    (hP : HasBags N P) {eq b1 b2 y : Id} (hE : HasEqualsAt N eq b1 b2 y P) (h1y : b1 ≠ y)
+    (h2y : b2 ≠ y) (h12 : b1 ≠ b2) {a b : Value} {tps : List Ty} {K : Value → Prop}
     (hK : ∀ vs, O.params_have_types P
         (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
-        [.Param N.x (.TypeParameter N.T)] = true ↔ ∃ v, vs = [v] ∧ K v)
+        [.Param y (.TypeParameter N.T)] = true ↔ ∃ v, vs = [v] ∧ K v)
     {f g : Value → Int} {d1 d2 : Nat} (ha : ∀ w, K w → Mult O P N a w d1 (f w))
     (hb : ∀ w, K w → Mult O P N b w d2 (g w)) :
     (∀ fuel : Int,
@@ -262,36 +278,36 @@ theorem equals_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : 
       .Ok (.BoolV (decide (∀ w, K w → f w = g w))) := by
   have key : ∀ fuel : Int,
       (O.forall_result P fuel (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b])
-          [.Param N.x (.TypeParameter N.T)]
+          [.Param y (.TypeParameter N.T)]
           (.Equals
-            (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable N.x])
-            (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable N.x]))
+            (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable y])
+            (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable y]))
           = .Ok (.BoolV (decide (∀ w, K w → f w = g w))) ∨
         O.forall_result P fuel (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b])
-          [.Param N.x (.TypeParameter N.T)]
+          [.Param y (.TypeParameter N.T)]
           (.Equals
-            (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable N.x])
-            (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable N.x]))
+            (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable y])
+            (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable y]))
           = .OutOfFuel) ∧
       ((d1 : Int) < fuel → (d2 : Int) < fuel →
         O.forall_result P fuel (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b])
-          [.Param N.x (.TypeParameter N.T)]
+          [.Param y (.TypeParameter N.T)]
           (.Equals
-            (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable N.x])
-            (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable N.x]))
+            (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable y])
+            (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable y]))
           = .Ok (.BoolV (decide (∀ w, K w → f w = g w)))) := by
     intro fuel
-    have hI := fun w (hw : K w) => equals_instance hO hN hP h1x h2x h12 (ha w hw) (hb w hw) fuel
+    have hI := fun w (hw : K w) => equals_instance hO hN hP h1y h2y h12 (ha w hw) (hb w hw) fuel
       (bind_types [N.T] tps [])
     rw [hO.forall_result]
     by_cases c1 : ∃ vs, (O.params_have_types P
         (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
-        [.Param N.x (.TypeParameter N.T)] && decide (instance_ O P fuel
+        [.Param y (.TypeParameter N.T)] && decide (instance_ O P fuel
           (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b])
-          [.Param N.x (.TypeParameter N.T)] vs
+          [.Param y (.TypeParameter N.T)] vs
           (.Equals
-            (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable N.x])
-            (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable N.x]))
+            (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable y])
+            (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable y]))
           = .Ok (.BoolV false))) = true
     · rw [dite_eq_left_of_eq_true (eq_true (decide_eq_true c1))]
       obtain ⟨vs, h⟩ := c1
@@ -306,12 +322,12 @@ theorem equals_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : 
     · rw [dite_eq_right_of_eq_false (eq_false (fun h => c1 (of_decide_eq_true h)))]
       by_cases c2 : ∃ vs, (O.params_have_types P
           (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
-          [.Param N.x (.TypeParameter N.T)] && decide (instance_ O P fuel
+          [.Param y (.TypeParameter N.T)] && decide (instance_ O P fuel
             (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b])
-            [.Param N.x (.TypeParameter N.T)] vs
+            [.Param y (.TypeParameter N.T)] vs
             (.Equals
-              (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable N.x])
-              (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable N.x]))
+              (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable y])
+              (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable y]))
             = .OutOfFuel)) = true
       · rw [dite_eq_left_of_eq_true (eq_true (decide_eq_true c2))]
         refine ⟨Or.inr rfl, fun hf1 hf2 => ?_⟩
@@ -331,17 +347,17 @@ theorem equals_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : 
           · exact absurd ⟨[w], by simp [hw', e]⟩ c2
         have c3 : ∀ vs, (!(O.params_have_types P
             (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
-            [.Param N.x (.TypeParameter N.T)]) || decide (instance_ O P fuel
+            [.Param y (.TypeParameter N.T)]) || decide (instance_ O P fuel
               (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b])
-              [.Param N.x (.TypeParameter N.T)] vs
+              [.Param y (.TypeParameter N.T)] vs
               (.Equals
-                (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable N.x])
-                (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable N.x]))
+                (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b1, .Variable y])
+                (.FunctionInvocation N.get [.TypeParameter N.T] [.Variable b2, .Variable y]))
               = .Ok (.BoolV true))) = true := by
           intro vs
           by_cases ht : O.params_have_types P
               (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
-              [.Param N.x (.TypeParameter N.T)] = true
+              [.Param y (.TypeParameter N.T)] = true
           · obtain ⟨v, rfl, hv⟩ := (hK vs).1 ht
             rcases (hI v hv).1 with e | e
             · simp [e, hall v hv]
@@ -351,7 +367,7 @@ theorem equals_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : 
         exact ⟨Or.inl rfl, fun _ _ => rfl⟩
   cases P with
   | Program fs cs ss is eqs _ =>
-  have hE' : lookup_fun fs eq = .Ok (.FunDef eq [N.T] [b1, b2] (equalsBody N b1 b2)) := hE
+  have hE' : lookup_fun fs eq = .Ok (.FunDef eq [N.T] [b1, b2] (equalsBody N b1 b2 y)) := hE
   constructor
   · intro fuel
     by_cases hf : fuel ≤ 0
@@ -374,7 +390,9 @@ theorem adt_equal_eq {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN :
     {f g : Value → Int} {d1 d2 : Nat} (ha : ∀ w, K w → Mult O P N a w d1 (f w))
     (hb : ∀ w, K w → Mult O P N b w d2 (g w)) :
     O.adt_equal P eq tps a b = .Ok (decide (∀ w, K w → f w = g w)) := by
-  obtain ⟨hany, hd⟩ := equals_eval hO hN hP hE h1x h2x h12 hK ha hb
+  obtain ⟨y, h1y, h2y, hE⟩ := hE
+  obtain ⟨hany, hd⟩ := equals_eval hO hN hP hE h1y h2y h12
+    (fun vs => by rw [← params_one_rename hO P _ vs N.x y]; exact hK vs) ha hb
   rw [hO.adt_equal]
   by_cases hall : ∀ w, K w → f w = g w
   · rw [decide_eq_true hall] at hany hd ⊢
@@ -392,9 +410,8 @@ theorem adt_equal_eq {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN :
 
 /-- The body of the invariant of the encoder's datatype on the parameter `bi`. -/
 def invBody (N : Names) (bi : Id) : Expr :=
-  .IfExpr (.IsConstructor (.Variable bi) N.elem)
-    (.GreaterEquals (.ADTSelector (.Variable bi) N.value) (.IntegerLiteral 0))
-    (.BooleanLiteral true)
+  .Or [.Not (.IsConstructor (.Variable bi) N.elem),
+    .GreaterEquals (.ADTSelector (.Variable bi) N.value) (.IntegerLiteral 0)]
 
 /-- The program defines the encoder's sort, with its invariant `inv` and its equality `eq`,
 and the constructor `Leaf`. -/
@@ -418,7 +435,7 @@ theorem construct_leaf (hN : N.Distinct) (hS : HasSort N inv bi eq P) {fuel : In
   simp only [hleaf, hsort]
   rw [call, dite_eq_right_of_eq_false (eq_false (by omega))]
   simp only [hinv, bind_all, invBody]
-  simp [eval, eval_bool, lookup_var, env_vars, hN.elem_leaf]
+  simp [eval, eval_or, eval_bool, lookup_var, env_vars, hN.elem_leaf]
 
 theorem construct_node (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv bi eq P)
     {fuel : Int} (hf : 0 < fuel) (env : Env) (tps : List Ty) (vs : List Value) :
@@ -432,7 +449,7 @@ theorem construct_node (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv 
   simp only [hnode, hsort]
   rw [call, dite_eq_right_of_eq_false (eq_false (by omega))]
   simp only [hinv, bind_all, invBody]
-  simp [eval, eval_bool, lookup_var, env_vars, hN.node_elem, hN.node_elem.symm]
+  simp [eval, eval_or, eval_bool, lookup_var, env_vars, hN.node_elem, hN.node_elem.symm]
 
 theorem construct_elem (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv bi eq P)
     {fuel : Int} (hf : 0 < fuel) (env : Env) (tps : List Ty) (k : Value) {n : Int}
@@ -447,7 +464,7 @@ theorem construct_elem (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv 
   simp only [helem, hsort]
   rw [call, dite_eq_right_of_eq_false (eq_false (by omega))]
   simp only [hinv, bind_all, invBody]
-  simp [eval, eval_bool, lookup_var, env_vars, helem, select_field, hN.key_value, arith_le,
+  simp [eval, eval_or, eval_bool, lookup_var, env_vars, helem, select_field, hN.key_value, arith_le,
     arith_lt, Int.not_lt.2 hn]
 
 end Construct

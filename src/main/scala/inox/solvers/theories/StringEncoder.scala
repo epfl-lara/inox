@@ -16,7 +16,7 @@ class StringEncoder private(override val sourceProgram: Program)
     theory.extraFunctions,
     theory.extraSorts
   ) {
-  override def encoders: Seq[String] = Seq("strings")
+  override def encoders: Seq[(String, Seq[Identifier])] = Seq("strings" -> Seq())
 }
 
 /** Strings as lists of characters, which are unsigned bit-vectors of `charSize` bits whose values are at most

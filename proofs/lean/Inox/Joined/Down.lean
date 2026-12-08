@@ -697,6 +697,8 @@ theorem typings_hold {O : Oracle} (hO : O.Sound) {R : InputRead} {vs : List Valu
   · split at he
     · next s hT =>
       split at he
+      · simp at he
+      split at he
       · next s0 f eq hs =>
         simp only [List.mem_singleton] at he
         subst he

@@ -35,7 +35,7 @@ object Certificates {
     * `interpretations` are, for each uninterpreted function of the input under its type
     * arguments, the variable of the session that stands for it, whose applications are its calls
     * (see [[unrolling.TemplateGenerator.uninterpretedFunctions]]). */
-  final case class Encoding[E](encoders: Seq[String], printer: Printer[E], constraints: Seq[(E, E)],
+  final case class Encoding[E](encoders: Seq[(String, Seq[Identifier])], printer: Printer[E], constraints: Seq[(E, E)],
                                definitions: () => Seq[(E, E)] = () => Seq(),
                                interpretations: () => Seq[(Ref.Uninterpreted, Ref.Variable)] = () => Seq(),
                                invariants: () => Seq[(Identifier, Identifier)] = () => Seq(),
@@ -254,7 +254,7 @@ object Certificates {
       val (complete, query) = (clauses.size until asserts).partition(i => assumptions(i - clauses.size).complete)
       // what the encoders make of the constraints of the input are sources
       val encoded = encoding.map { case Encoding(encoders, _, constraints, _, _, _, _) =>
-        Input(encoders, Seq(), printer.printSources(constraints.map(_._2)).terms.map(a => Constraint(a, a)))
+        Input(encoders.map(_._1), Seq(), printer.printSources(constraints.map(_._2)).terms.map(a => Constraint(a, a)))
       }
       // the functions that the sources define, after those of `done`: printing a function may
       // define more of them, until the sources define them all
@@ -293,7 +293,7 @@ object Certificates {
       // the input: its constraints are printed by its printer, whose declarations they make
       val input = encoding.map { case Encoding(encoders, inputPrinter, constraints, _, _, _, _) =>
         val before = inputPrinter.printSources(constraints.map(_._1)).terms
-        val in = Input(encoders, inputPrinter.declarations, (before zip encoded.get.constraints).map { case (b, c) => c.copy(input = b) },
+        val in = Input(encoders.map(_._1), inputPrinter.declarations, (before zip encoded.get.constraints).map { case (b, c) => c.copy(input = b) },
           functions = withSorts.input.get.functions)
         val inputSorts = in.symbols.map(_._2).filter(ofSources).distinct.flatMap(ref => inputPrinter.sort(ref).map(ref -> _)).toOrderedMap
         // the sorts may declare more datatypes
@@ -305,7 +305,8 @@ object Certificates {
       val result = withSorts.copy(sourceDefinitions = printer.declarations, solverSorts = solverSorts, sourceSorts = sourceSorts,
         input = input, unconstrained = unconstrained)
       Right(result.copy(lowering = (input zip encoding).toSeq.flatMap { (in, e) =>
-        lowering(in.symbols, result.solverSymbols, e.interpretations(), e.invariants(), e.fields)
+        lowering(in.symbols, result.solverSymbols, e.interpretations(), e.invariants(), e.fields,
+          result.sourceSymbols, e.encoders)
       }))
     } catch {
       case NonFatal(e) =>
@@ -322,19 +323,40 @@ object Certificates {
     * (lowering
     * (names (<symbol of the input> <symbol of the session>) ...)
     * (interpretations (<uninterpreted function of the input> <variable of the session>) ...)
-    * (dispatchers (<variable or uninterpreted function of the input> <application of the session>) ...))
+    * (dispatchers (<variable or uninterpreted function of the input> <application of the session>) ...)
+    * (invariants (<sort of the input> <function of the session>) ...)
+    * (encoders (<encoder> <symbol of the sources> ...) ...))
     * }}}
     * `names` pairs the variables, the functions (one pair for each of the instances of a function
     * that the session has), the constructors, the selectors, the testers and the datatypes;
     * `interpretations` pairs each uninterpreted function with the variable of the session that
     * stands for it at the type arguments of the input; `dispatchers` pairs each variable of a
     * function type, and each uninterpreted function, with the function of the session that its
-    * applications call, that of its type without refinements. */
+    * applications call, that of its type without refinements; `invariants` pairs each sort with the
+    * function of the session that is its invariant. The symbols of the definitions that the
+    * encoders add, which the encoded constraints and functions of the input use, are those of the
+    * sources `sources`, and are paired as those of the input are; `encoders` lists, for each
+    * encoder that adds definitions, the symbols of the sources of its sorts, constructors and
+    * functions (`encoders`). */
   private[certificates] def lowering(input: Seq[(String, Ref)], session: Seq[(String, Ref)],
                                      interpretations: Seq[(Ref.Uninterpreted, Ref.Variable)],
                                      invariants: Seq[(Identifier, Identifier)] = Seq(),
-                                     fields: (Identifier, Seq[inox.trees.Type], Int) => Option[inox.trees.Type] = (_, _, _) => None): Seq[SExpr] = {
+                                     fields: (Identifier, Seq[inox.trees.Type], Int) => Option[inox.trees.Type] = (_, _, _) => None,
+                                     sources: Seq[(String, Ref)] = Seq(),
+                                     encoders: Seq[(String, Seq[Identifier])] = Seq()): Seq[SExpr] = {
     import inox.trees as t
+    def idOf(r: Ref): Option[Identifier] = r match {
+      case Ref.Function(f, _) => Some(f)
+      case Ref.Constructor(Some(c), _) => Some(c)
+      case Ref.Selector(Some(c), _, _) => Some(c)
+      case Ref.Tester(Some(c), _) => Some(c)
+      case Ref.Sort(t.ADTType(s, _)) => Some(s)
+      case _ => None
+    }
+    // the symbols of the sources of the definitions that the encoders add
+    val encoderIds = encoders.flatMap(_._2)
+    val ofEncoders = sources.filter((a, r) => idOf(r).exists(encoderIds.contains) && !input.exists(_._1 == a))
+    val encoded = input ++ ofEncoders
     def same(a: Ref, b: Ref): Boolean = (a, b) match {
       case (Ref.Variable(v), Ref.Variable(w)) => v.id == w.id
       case (Ref.Function(f, _), Ref.Function(g, _)) => f == g
@@ -345,7 +367,7 @@ object Certificates {
       case _ => false
     }
     def pair(a: String, b: String): SExpr = SList(Seq(Atom(a), Atom(b)))
-    val names = for ((a, ra) <- input; (b, rb) <- session if same(ra, rb)) yield pair(a, b)
+    val names = for ((a, ra) <- encoded; (b, rb) <- session if same(ra, rb)) yield pair(a, b)
     // the variable of the session of each uninterpreted function of the input, at its type arguments
     // or, of one with type parameters, that of its one instance
     val interpreted: Seq[(String, String, t.Variable)] = for {
@@ -386,13 +408,17 @@ object Certificates {
     } ++ functionFields
     // the function of the session that is the invariant of each sort of the input
     val invariantsOf = for {
-      case (a, Ref.Sort(t.ADTType(s, _))) <- input
+      case (a, Ref.Sort(t.ADTType(s, _))) <- encoded
       (s2, inv) <- invariants if s2 == s
       case (b, Ref.Function(f, _)) <- session if f == inv
     } yield pair(a, b)
     def block(name: String, rows: Seq[SExpr]): SExpr = SList(Atom(name) +: rows.distinct)
     Seq(block("names", names), block("interpretations", interpreted.map((a, b, _) => pair(a, b))),
-      block("dispatchers", dispatchers), block("invariants", invariantsOf))
+      block("dispatchers", dispatchers), block("invariants", invariantsOf),
+      block("encoders", encoders.flatMap { (name, ids) =>
+        val symbols = ofEncoders.collect { case (a, r @ (_: Ref.Function | _: Ref.Sort)) if idOf(r).exists(ids.contains) => Atom(a) }.distinct
+        if (symbols.isEmpty) None else Some(SList(Atom(name) +: symbols))
+      }))
   }
 
   /** The simplifications of a certificate whose templates have the sources `sources`, printed by

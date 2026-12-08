@@ -22,7 +22,7 @@ class PropEncoder private(override val sourceProgram: Program)
   def this(sourceProgram: Program) = this(sourceProgram)(sourceProgram.trees)(
     PropEncoder.eraser(sourceProgram.trees), new sourceProgram.trees.ConcreteIdentityTreeTransformer)
 
-  override def encoders: Seq[String] = Seq("propositions")
+  override def encoders: Seq[(String, Seq[Identifier])] = Seq("propositions" -> Seq())
 }
 
 object PropEncoder {

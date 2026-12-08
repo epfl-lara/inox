@@ -61,7 +61,15 @@ that are about the datatype alone, over the semantics of `semantics.md`:
 
 They assume that the program defines `get`, `equals` and the constructors as
 the encoder does, which the checker checks for `get` and the constructors, and
-that the elements have an equality that is an equivalence.
+that the elements have an equality that is an equivalence. `BagNames.lean`
+checks all of these definitions in a program (`bagsCheck`), each with its own
+names, such as the type parameter of each function and the variable of the
+quantifier of `equals`, which it reads from the definition of `get`
+(`namesOfGet`) rather than from the names Inox gives them, and `BagValues.lean`
+gives the encoding of the bags of a solution (`encodeEntries`): a bag of its
+type is canonical (`canon_of_typed`), and its encoding is of the encoder's
+datatype (`has_type_entries`, `ofTy_entries`) and relates to it
+(`rel_entries`).
 
 ### Encoded programs ([`Encoded.lean`](../Inox/Encoded.lean))
 
@@ -162,8 +170,10 @@ How the input is read:
 - **Sorts of parameters.** The sort of a parameter of a quantifier or of a
   lambda is read with its refinements. A tuple or a function sort with a named
   component is the dependent type that Inox reads it as (`SigmaType`,
-  `PiType`). A parameter whose sort has a refinement that isn't read is
-  refused, where reading the sort without it would state the theorem of another
+  `PiType`). A predicate may have comparisons, arithmetic, equalities,
+  connectives, assumptions, calls, applications and selections of components
+  of tuples (`readPure`). A parameter whose sort has a refinement that isn't
+  read is refused, where reading the sort without it would state the theorem of another
   input.
 - **Uninterpreted sorts.** The sorts that no definition declares are read as
   type parameters, whose values are the integers.
@@ -184,6 +194,11 @@ How the input is read:
   operations around it give (`widthOf`), and the extension. `bv2nat` is a
   `BVToInt`, and `(_ int2bv w)` a signed `IntToBV`, which Inox marks
   `:unsigned` where it isn't.
+- **Bags.** A variable of a bag is read at its sort (`Bag A`), and
+  `(bag.singleton e n)` is the bag literal of the one element `e` with the
+  multiplicity `n`, of the elements of the input: the links don't relate bags
+  to the encoder's trees in the query yet, so that the lowering of a constraint
+  with bags is trusted.
 
 On the corpus it covers 48 of the 72 constraints, among which that of
 `bags/split-preserves-content`, with its two recursive functions, and those
@@ -233,6 +248,12 @@ same results:
 - a closure is in a set of closures where it is equal to one of them;
 - a tester of a construction is a literal;
 - a conditional on a literal is its branch.
+
+Rules of their own, such as the conditional on a literal of the encoder of bags,
+are in the modules of [`Steps/`](../Inox/Steps/Table.lean), one per family of
+rules, each a check with the proof that it refines (`StepCheck`); the table of
+`Steps/Table.lean` gives them by the name of their rule, and `Closures.lean`
+takes a step where its own check or that of the table accepts it.
 
 These are taken through comparisons, negations, selectors, testers,
 applications, memberships, insertions, conditionals, lets, implications,
@@ -761,8 +782,12 @@ variable of Logos, and one of an unsigned bit-vector to the variable of Logos.
   one to the signed view of the unsigned one, which has the same bits
   (`Lowers.int2bv`, `Lowers.int2bvSigned`).
 
-The functions of bit-vectors stay out of reach, whose parameters and results
-are lowered as values of the kinds of Logos, unsigned.
+A parameter or a result of a function that is a signed bit-vector has the kind
+of its unsigned bits (`LK.sbv`), which Logos has: in the body the parameter is
+the signed view of its unsigned bits (`paramEntry`), an argument and the body
+are lowered to the unsigned bits of the signed view of what they are lowered to
+(`Lowers.sbvOf`, `funBodyCheck`), and a call to the signed view of the call
+(`Lowers.ofSbv`).
 
 ### Characters and the unit type
 
@@ -773,7 +798,18 @@ literal of its code (`Lowers.charLit`), and an equality of characters or of
 values of the unit type to the equality of what they are lowered to
 (`Lowers.eqConv`, `convKindOf`), which holds as the lowering of these values is
 injective. Their values are those that Inox types (`OfTy.char`, `OfTy.unit`).
-The functions of characters and of the unit type stay out of reach.
+The functions of characters and of the unit type have parameters and results
+of these kinds, and the uninterpreted ones stay out of reach.
+
+### Strings
+
+A variable of strings is a primitive variable, of the strings that Inox types
+(`OfTy.str`), and the literals of strings, `StringConcat`, `StringLength` and
+`SubString` are lowered to themselves over what their operands are lowered to
+(`Lowers.strLit`, `Lowers.strConcat`, `Lowers.strLen`, `Lowers.substr`), a
+concatenation also to that of its first operand with the list of its second
+and the empty string, as Logos reads `str.++` (`Lowers.concatNil`); the
+encoders leave them as they are (`Encodes.strLit` and the like).
 
 ### Tuples
 
@@ -866,7 +902,10 @@ types them.
   of a parameter is a dependent type: the variable is then read at the
   dependent type of function values of its parameters, the refined one named by
   its variable (`readPiSort`), whose refinement of the results may mention the
-  parameters (`Link.appRefsPi`, `piNames`, `raOk_linkPi`).
+  parameters (`Link.appRefsPi`, `piNames`, `raOk_linkPi`). A parameter may
+  also be only named, an integer that the refinement of the results mentions,
+  and the refinement of a parameter may mention the parameters before it, as
+  Inox reads the sort where a parameter is only named (`PiType`).
 - The predicates of such a type may also mention integer variables of the
   input: a function value is then of its type in the environment of the values
   of the variables of the input (`tyEnv`, `FunTypedE`), and the refinements
@@ -1017,6 +1056,24 @@ variable of a set of the base sort with the constraint
 `(forall ((y B)) (=> (member y x) p))` on its members, except where the
 predicate is `false`, as the set is then empty and its sort is read as such.
 
+A variable of a refinement of a refinement, of a refinement of a datatype
+without type arguments, or of a refinement whose predicate has equalities,
+connectives, assumptions, conditionals or calls of functions of the input, and
+mentions its own variable only (`ownOnly`), is read the same way, with the
+conjunction of the constraints of its refinements, innermost first
+(`peelRefs`): a value is of the sort where each predicate evaluates to `true`,
+which is where the conjunction does. The refinement of a parameter of a
+quantifier, of a lambda or of a function is read with equalities, connectives,
+assumptions, calls, applications and selections too (`Input.readPure`).
+
+A variable of a dependent function sort that `readPiSort` doesn't read, such as
+one that takes functions, is read as a variable of the function values of the
+base types, as one of a function sort with such refinements is, and a variable
+of a dependent tuple as one of the tuples of the base types of its components:
+the input is then one of more values, of which a theorem that it has no
+solution is the stronger one, and the links don't relate their refinements to
+the query, whose lowering is then trusted.
+
 **Sets whose members a constraint refines** ([`SetRefs.lean`](../Inox/SetRefs.lean)).
 A set of integers of the input whose members a constraint refines,
 `(forall ((y Int)) (=> (member y x) e))`, holds the members of the set that the
@@ -1144,6 +1201,24 @@ A typing of an element of a domain under a binder, such as the guard
 formula: where `T` is a refinement of the integers or the Booleans, the source
 expressions read it as its predicate at the element (`refinedPred`), and as
 `true` otherwise.
+
+## Inputs with bags ([`BagInput/`](../Inox/BagInput/Sound.lean))
+
+The link doesn't relate the bags of the input to the encoder's datatype in the
+query. Instead, `encodedInput` reads the input as the encoder makes it: the
+definitions of the encoder, which the certificate names in its `encoders`
+witness, and the encoded terms of the constraints, which the link lowers to the
+query as it does other datatypes. `no_input_solution_bags` gives the input with
+bags no solution from the encoded input's: where `check` holds (in
+`Check.lean`), a solution of the input with bags gives one of the encoded input
+(`solution_encoded`), through `covers_encoded` with the names that
+`bagsCheck` checks, so that nothing of the encoder is trusted. The check takes
+inputs of variables of the integers, the Booleans and the bags of integers,
+with no functions or datatypes of their own. `no_input_solution_bagsTr` is the
+variant that trusts the facts that the check on the terms doesn't cover.
+
+The constraints of `expressions/bags` with one bag operation and no bag
+literal have no solution so.
 
 ## The variants that trust something
 

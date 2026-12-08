@@ -1,0 +1,43 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Steps.Logic
+
+/-!
+# The table of the recorded steps
+
+Inox records each rewrite of its simplifier as a step `(<rule> <position> <subterm>)`. The checks
+of the steps that `Simplified.ruleCheck` doesn't take are here, by the name of their rule: each
+rule has a list of checks, each with the lemma that a step it accepts refines its subterm
+(`StepCheck`), one module per rule (`Steps/Logic.lean`, ...). `stepCheck` is the check of the
+table, and `stepCheck_refines` its lemma, which `Closures.stepX` takes with `ruleCheck`.
+
+To add a rewrite: write its check and lemma in the module of its rule and add it to the list of
+the rule in `table`.
+-/
+
+namespace Inox.Steps
+
+open Inox.Semantics Inox.Simplified
+
+/-- A check of the steps of a rule, with its lemma. -/
+structure StepCheck where
+  check : List Fact → Expr → Expr → Bool
+  sound : ∀ {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}, O.Sound →
+    check Fs t t' = true → Refines O P Fs t t'
+
+/-- The checks of the steps, by the name of their rule. -/
+def table : List (String × List StepCheck) :=
+  [("logic", [⟨Logic.litIte, fun _ h => Logic.litIte_refines h⟩])]
+
+/-- Whether a check of the rule `rule` accepts the step that rewrites `t` into `t'` under the
+facts `Fs`. -/
+def stepCheck (rule : String) (Fs : List Fact) (t t' : Expr) : Bool :=
+  ((table.lookup rule).getD []).any fun c => c.check Fs t t'
+
+theorem stepCheck_refines {O : Oracle} {P : Program} (hO : O.Sound) {rule : String}
+    {Fs : List Fact} {t t' : Expr} (h : stepCheck rule Fs t t' = true) :
+    Refines O P Fs t t' := by
+  unfold stepCheck at h
+  obtain ⟨c, _, hc⟩ := List.any_eq_true.mp h
+  exact c.sound hO hc
+
+end Inox.Steps

@@ -220,17 +220,86 @@ theorem eval_lists_eq {f1 f2 : Int} {env1 env2 : Env} {r : Expr → Option Expr}
 
 /-- Where `p` is a construction of `c` of the values `vs` of the arguments `args`, the body of
 an invariant has the value of what `instInv` makes of it, whatever the fuel and the types. -/
+theorem feval_cmpShaped {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} {x : Expr}
+    {v : Value} (hx : cmpShaped x = true) (h : feval G O P f env x = .Ok v) : ∃ b, v = .BoolV b := by
+  cases x <;> simp only [cmpShaped, Bool.false_eq_true] at hx <;> simp only [feval] at h <;>
+    (split at h <;> try cases h) <;> (split at h <;> try cases h) <;>
+    (split at h <;> try cases h) <;> exact ⟨_, rfl⟩
+
+theorem feval_or_false {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} {x : Expr}
+    (hx : cmpShaped x = true) :
+    feval G O P f env (.Or [.BooleanLiteral false, x]) = feval G O P f env x := by
+  simp only [feval, feval_or, feval_bool, Bool.false_eq_true, ↓reduceDIte]
+  cases h : feval G O P f env x with
+  | Ok v =>
+    obtain ⟨b, rfl⟩ := feval_cmpShaped hx h
+    cases b <;> simp [feval_or]
+  | Stuck => rfl
+  | OutOfFuel => rfl
+
 theorem instInv_eval {p : Id} {fields : List Param} {args : List Expr} {f1 f2 : Int}
     {env1 env2 : Env} {c s : Id} {tps : List Ty} {vs : List Value}
     (hp : lookup_var (env_vars env1) p = .Ok (.ADTV c tps vs))
     (hc : ∃ fns cs ss is eqm ft c0, P = .Program fns cs ss is eqm ft ∧
       lookup_ctor cs c = .Ok (.Constructor c0 s fields))
     (ha : feval_list G O P f2 env2 args = .Ok vs) :
-    ∀ n e e', instInv p fields args n e = some e' → feval G O P f1 env1 e = feval G O P f2 env2 e'
+    ∀ n e e', instInv c p fields args n e = some e' → feval G O P f1 env1 e = feval G O P f2 env2 e'
   | 0, _, _, h => by simp [instInv] at h
   | n + 1, e, e', h => by
     have ih := instInv_eval (f1 := f1) hp hc ha n
-    cases e <;> simp only [instInv, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
+    cases e
+    case IsConstructor a d =>
+      simp only [instInv] at h
+      split at h
+      · next q =>
+        by_cases hq : q = p
+        · subst hq
+          simp only [if_true, Option.some.injEq] at h
+          subst h
+          simp [feval, hp]
+        · simp [hq] at h
+      · obtain ⟨a', h1, rfl⟩ := Option.map_eq_some_iff.mp h
+        simp only [feval, ih _ _ h1]
+    case Not a =>
+      simp only [instInv] at h
+      split at h
+      · next b hb =>
+        cases h
+        simp only [feval, feval_bool, ih _ _ hb]
+        try (cases b <;> rfl)
+      · obtain ⟨a', h1, rfl⟩ := Option.map_eq_some_iff.mp h
+        simp only [feval, feval_bool, ih _ _ h1]
+    case Or es =>
+      simp only [instInv] at h
+      split at h
+      · next x hes =>
+        have heq := (eval_lists_eq ih _ _ hes).2
+        split at h
+        · next hx =>
+          cases h
+          have h2 := feval_or_false (G := G) (O := O) (P := P) (f := f2) (env := env2) hx
+          simp only [feval] at h2 ⊢
+          rw [heq, h2]
+        · cases h
+          simp only [feval]; exact heq
+      · obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
+        simp only [feval]
+        exact (eval_lists_eq ih _ _ hes).2
+    case IfExpr d a b =>
+      simp only [instInv] at h
+      split at h
+      · next hd =>
+        simp only [feval, feval_bool, ih _ _ hd]
+        try simp only [dite_true]
+        exact ih _ _ h
+      · next hd =>
+        simp only [feval, feval_bool, ih _ _ hd]
+        try simp only [dite_false, Bool.false_eq_true, ↓reduceDIte]
+        exact ih _ _ h
+      · simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
+        obtain ⟨d', h1, a', h2, b', h3, rfl⟩ := h
+        simp only [feval, feval_bool, ih _ _ h1, ih _ _ h2, ih _ _ h3]
+    all_goals simp only [instInv, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
     all_goals first
       | (obtain ⟨a', h1, b', h2, rfl⟩ := h; simp only [feval, feval_bool, ih _ _ h1, ih _ _ h2])
       | (obtain ⟨a', h1, rfl⟩ := h; simp only [feval, feval_bool, ih _ _ h1])
@@ -280,9 +349,19 @@ theorem envOk_params {G : Graph} {O : Oracle} {P : Program} {K : Id → Option I
   intro x y k hx
   simp only [paramsCtx, Option.map_eq_some_iff] at hx
   obtain ⟨⟨y0, k0⟩, hl, he⟩ := hx
-  cases he
   obtain ⟨v, v', h1, h2, h3, h4⟩ := h x y0 k0 hl
-  exact ⟨v, h1, h4, v', h3, fun _ _ => by simp only [feval, env_vars, h2]⟩
+  cases k0
+  case sbv w =>
+    simp only [paramEntry, Prod.mk.injEq] at he
+    obtain ⟨rfl, rfl⟩ := he
+    obtain ⟨x', rfl, rfl⟩ := h3
+    cases h4 with
+    | sbv hb =>
+      exact ⟨_, h1, .bv hb, _, .prim rfl, fun _ _ => by simp only [feval, env_vars, h2]⟩
+  all_goals
+    simp only [paramEntry, Prod.mk.injEq] at he
+    obtain ⟨rfl, rfl⟩ := he
+    exact ⟨v, h1, h4, v', h3, fun _ _ => by simp only [feval, env_vars, h2]⟩
 
 theorem envOk_letIn {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
     {T : Id → Option (Id × List Ty × List LK)}
@@ -2072,6 +2151,34 @@ def BaseSound (G : Graph) (O : Oracle) (Ps P : Program) (C : Codes)
     EnvOk G O P S.ctors C S.kinds Cd B Γ env env' → ∀ fuel v,
       feval noGraph O Ps fuel env e = .Ok v → Has S.kinds Cd k v ∧ ∃ v', VK S.ctors C k v v' ∧
         ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' e' = .Ok v'
+
+theorem append_nil : ∀ xs : List Int, append_chars xs [] = xs
+  | [] => by unfold append_chars; rfl
+  | x :: xs => by unfold append_chars; simp [append_nil xs]
+
+theorem fstr_of {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program}
+    {fuel : Int} {env : Env} {a : Expr} {cs : List Int}
+    (h : feval_string G O P fuel env a = .Ok cs) : feval G O P fuel env a = .Ok (.StringV cs) := by
+  rw [feval_string] at h
+  split at h
+  · next v hv =>
+    split at h
+    · cases h; exact hv
+    · cases h
+  · cases h
+  · cases h
+
+theorem fint_of {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program}
+    {fuel : Int} {env : Env} {a : Expr} {i : Int}
+    (h : feval_int G O P fuel env a = .Ok i) : feval G O P fuel env a = .Ok (.IntV i) := by
+  rw [feval_int] at h
+  split at h
+  · next v hv =>
+    split at h
+    · cases h; exact hv
+    · cases h
+  · cases h
+  · cases h
 
 end Evaluation
 

@@ -15,7 +15,7 @@ class SetEncoder private(override val sourceProgram: Program)
     theory.extraFunctions,
     theory.extraSorts
   ) {
-  override def encoders: Seq[String] = Seq("sets")
+  override def encoders: Seq[(String, Seq[Identifier])] = Seq("sets" -> Seq())
 }
 
 private class SetTheory[Trees <: ast.Trees](val trees: Trees) {

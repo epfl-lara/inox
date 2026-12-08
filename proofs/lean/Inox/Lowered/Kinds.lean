@@ -300,6 +300,9 @@ inductive LK where
   | char
   /-- the value of the unit type, lowered to the empty tuple -/
   | unit
+  /-- signed bit-vectors of the width `w`, lowered to their unsigned bits: the parameters and
+  the results of functions -/
+  | sbv (w : Int)
 
 mutual
 /-- The equality of kinds. -/
@@ -310,6 +313,7 @@ def LK.eqB : LK → LK → Bool
   | .set e, .set e' | .mset e, .mset e' => decide (e = e')
   | .map k w, .map k' w' => decide (k = k') && decide (w = w')
   | .bv s w, .bv s' w' => s == s' && w == w'
+  | .sbv w, .sbv w' => w == w'
   | _, _ => false
 /-- The equality of lists of kinds. -/
 def LK.eqBs : List LK → List LK → Bool
@@ -322,7 +326,7 @@ mutual
 theorem LK.eqB_eq : ∀ (a b : LK), LK.eqB a b = true → a = b
   | .int, b, h | .prim, b, h | .any, b, h | .bool, b, h | .data _, b, h | .code _, b, h
   | .wrap _, b, h | .set _, b, h | .map _ _, b, h | .mset _, b, h | .bv _ _, b, h
-  | .char, b, h | .unit, b, h => by
+  | .char, b, h | .unit, b, h | .sbv _, b, h => by
     cases b <;> simp_all [LK.eqB]
   | .tuple ks, b, h => by
     cases b with
@@ -374,10 +378,11 @@ inductive Has (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value 
       Has T Cd (.bv s w) (.BVV s w x)
   | char {c : Int} (h : 0 ≤ c ∧ c < 65536) : Has T Cd .char (.CharV c)
   | unit : Has T Cd .unit .UnitV
+  | sbv {w x : Int} (h : 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat) : Has T Cd (.sbv w) (.BVV true w x)
 
 /-- The kinds that `VK` takes as `VR`: other than tuples and uninterpreted sorts. -/
 def LK.plain : LK → Bool
-  | .tuple _ | .wrap _ | .set _ | .map _ _ | .mset _ | .char | .unit => false
+  | .tuple _ | .wrap _ | .set _ | .map _ _ | .mset _ | .char | .unit | .sbv _ => false
   | _ => true
 
 /-- The kind `k` is in the kind `k'`: a tuple of components of kinds that `VK` takes as `VR` is
@@ -397,6 +402,7 @@ def Sub : LK → LK → Bool
   | .bv s w, .bv s' w' => s == s' && w == w'
   | .bv _ _, .prim | .bv _ _, .any => true
   | .char, .char | .unit, .unit => true
+  | .sbv w, .sbv w' => w == w'
   | .tuple ks, .any => ks.all LK.plain
   | .tuple ks, .tuple ks' => LK.eqBs ks ks'
   | _, _ => false
@@ -659,7 +665,7 @@ theorem vr_has {K : Id → Option Id} {T : Id → Option (Id × List Ty × List 
   | _, .code _, hk => by simp at hk
   | _, .wrap _, hk => by simp at hk
   | _, .bool _, hk | _, .set _, hk | _, .map _ _ _, hk | _, .mset _, hk | _, .bv _, hk
-  | _, .char _, hk | _, .unit, hk => by simp at hk
+  | _, .char _, hk | _, .unit, hk | _, .sbv _, hk => by simp at hk
 
 mutual
 /-- The value `v` of the input is the value `v'` of the lowered program, of the kind `k`: as `VR`
@@ -684,6 +690,7 @@ def VK (K : Id → Option Id) (C : Codes) : LK → Value → Value → Prop
   | .bv _ _, v, v' => VR K C v v'
   | .char, v, v' => ∃ c, v = .CharV c ∧ v' = .BVV false 16 c
   | .unit, v, v' => v = .UnitV ∧ v' = .TupleV []
+  | .sbv w, v, v' => ∃ x, v = .BVV true w x ∧ v' = .BVV false w x
 /-- `VK` of each value, of the kind at its position. -/
 def VKs (K : Id → Option Id) (C : Codes) : List LK → List Value → List Value → Prop
   | [], [], [] => True
@@ -751,22 +758,34 @@ def pick : List Param → List Expr → Id → Option Expr
   | .Param f _ :: fs, a :: as, sel => if f = sel then some a else pick fs as sel
   | _, _, _ => none
 
-/-- The body `e` of the invariant of a construction, of the parameter `p`, where the selection
-of each field of `p` is the argument `args` of the construction of the fields `fields`, `n`
-deep, for the bodies that don't depend on the fuel or the types: no calls, constructions or
-lets, and no other variables. -/
-def instInv (p : Id) (fields : List Param) (args : List Expr) : Nat → Expr → Option Expr
+/-- A comparison, whose value is a Boolean wherever it has one. -/
+def cmpShaped : Expr → Bool
+  | .GreaterEquals _ _ | .GreaterThan _ _ | .LessEquals _ _ | .LessThan _ _ => true
+  | _ => false
+
+/-- The body `e` of the invariant of a construction of the constructor `c`, of the parameter `p`,
+where the selection of each field of `p` is the argument `args` of the construction of the fields
+`fields`, whether `p` is of a constructor is whether it is `c`, and a conditional on a literal is
+its branch, `n` deep, for the bodies that don't depend on the fuel or the types: no calls,
+constructions or lets, and no other variables. -/
+def instInv (c p : Id) (fields : List Param) (args : List Expr) : Nat → Expr → Option Expr
   | 0, _ => none
   | n + 1, e =>
-    let r := instInv p fields args n
+    let r := instInv c p fields args n
     match e with
     | .IntegerLiteral i => some (.IntegerLiteral i)
     | .BooleanLiteral b => some (.BooleanLiteral b)
     | .FractionLiteral a b => some (.FractionLiteral a b)
     | .Error => some .Error
-    | .Not a => (r a).map .Not
+    | .Not a =>
+      match r a with
+      | some (.BooleanLiteral b) => some (.BooleanLiteral !b)
+      | ra => ra.map .Not
     | .UMinus a => (r a).map .UMinus
-    | .IsConstructor a c => (r a).map (.IsConstructor · c)
+    | .IsConstructor a d =>
+      match a with
+      | .Variable q => if q = p then some (.BooleanLiteral (decide (d = c))) else none
+      | _ => (r a).map (.IsConstructor · d)
     | .ADTSelector a f =>
       match a with
       | .Variable q => if q = p then pick fields args f else none
@@ -784,9 +803,16 @@ def instInv (p : Id) (fields : List Param) (args : List Expr) : Nat → Expr →
     | .Equals a b => (r a).bind fun a' => (r b).map (.Equals a' ·)
     | .Implies a b => (r a).bind fun a' => (r b).map (.Implies a' ·)
     | .Assume a b => (r a).bind fun a' => (r b).map (.Assume a' ·)
-    | .IfExpr c a b => (r c).bind fun c' => (r a).bind fun a' => (r b).map (.IfExpr c' a' ·)
+    | .IfExpr d a b =>
+      match r d with
+      | some (.BooleanLiteral true) => r a
+      | some (.BooleanLiteral false) => r b
+      | _ => (r d).bind fun d' => (r a).bind fun a' => (r b).map (.IfExpr d' a' ·)
     | .And es => (es.mapM r).map .And
-    | .Or es => (es.mapM r).map .Or
+    | .Or es =>
+      match es.mapM r with
+      | some [.BooleanLiteral false, x] => if cmpShaped x then some x else some (.Or [.BooleanLiteral false, x])
+      | o => o.map .Or
     | _ => none
 
 /-- `Γ` where the variable `x` is `true`. -/
@@ -868,7 +894,7 @@ theorem list_eq_of_all {α : Type} {r : α → α → Bool} (hr : ∀ a b, r a b
     rw [hr a b h.1, list_eq_of_all hr (by simpa using hl) h.2]
 
 /-- Whether two predicates of refinements are the same, `n` deep, where they are of
-comparisons, arithmetic and connectives of variables and literals. -/
+comparisons, arithmetic, connectives and assumptions of variables and literals. -/
 def predEq : Nat → Expr → Expr → Bool
   | 0, _, _ => false
   | n + 1, e, e' =>
@@ -881,7 +907,7 @@ def predEq : Nat → Expr → Expr → Bool
     | .Plus a b, .Plus a' b' | .Minus a b, .Minus a' b' | .Times a b, .Times a' b'
     | .LessThan a b, .LessThan a' b' | .GreaterThan a b, .GreaterThan a' b'
     | .LessEquals a b, .LessEquals a' b' | .GreaterEquals a b, .GreaterEquals a' b'
-    | .Equals a b, .Equals a' b' | .Implies a b, .Implies a' b' =>
+    | .Equals a b, .Equals a' b' | .Implies a b, .Implies a' b' | .Assume a b, .Assume a' b' =>
       predEq n a a' && predEq n b b'
     | .Not a, .Not a' | .UMinus a, .UMinus a' => predEq n a a'
     | .And es, .And es' | .Or es, .Or es' => all es es'
@@ -985,6 +1011,12 @@ def exprEq : Nat → Expr → Expr → Bool
     | .SetAdd a b, .SetAdd a' b' => exprEq n a a' && exprEq n b b'
     | .FiniteSet es t, .FiniteSet es' t' => all es es' && tyEq 100 t t'
     | .MapApply a b, .MapApply a' b' => exprEq n a a' && exprEq n b b'
+    | .BagAdd a b, .BagAdd a' b' => exprEq n a a' && exprEq n b b'
+    | .MultiplicityInBag a b, .MultiplicityInBag a' b' => exprEq n a a' && exprEq n b b'
+    | .BagIntersection a b, .BagIntersection a' b' => exprEq n a a' && exprEq n b b'
+    | .BagUnion a b, .BagUnion a' b' => exprEq n a a' && exprEq n b b'
+    | .BagDifference a b, .BagDifference a' b' => exprEq n a a' && exprEq n b b'
+    | .FiniteBag [] t, .FiniteBag [] t' => tyEq 100 t t'
     | .MapMerge m a b, .MapMerge m' a' b' => exprEq n m m' && exprEq n a a' && exprEq n b b'
     | .FPLiteral e s x, .FPLiteral e' s' x' => e == e' && s == s' && x == x'
     | .RoundNearestTiesToEven, .RoundNearestTiesToEven => true
@@ -1106,6 +1138,7 @@ theorem exprEq_eq : ∀ n e e', exprEq n e e' = true → e = e'
       | (obtain ⟨rfl, rfl⟩ := h; rfl)
       | (obtain ⟨h1, h2⟩ := h; rw [ih _ _ h1, ih _ _ h2])
       | (rw [ih _ _ h])
+      | (rw [tyEq_eq _ _ _ h])
       | (subst h; rfl)
       | (obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h; rfl)
       | (obtain ⟨h1, h2⟩ := h; rw [paramsEq_eq h1, ih _ _ h2])
@@ -1164,6 +1197,11 @@ def kids : Expr → Option (Nat × List Expr)
   | .BVLShiftRight a b => some (25, [a, b])
   | .BVWideningCast a _ => some (26, [a])
   | .BVNarrowingCast a _ => some (27, [a])
+  | .StringConcat a b => some (28, [a, b])
+  | .StringLength a => some (29, [a])
+  | .SubString a b c => some (30, [a, b, c])
+  | .BVToInt a => some (31, [a])
+  | .IntToBV _ _ a => some (32, [a])
   | _ => none
 
 /-- What the lowering inlines for the variable `x` of `e`: the expression at its first position

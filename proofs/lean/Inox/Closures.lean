@@ -1,4 +1,5 @@
 import Inox.Simplified
+import Inox.Steps.Table
 
 /-!
 # Steps up to the values of closures
@@ -2609,7 +2610,8 @@ through those of `rewriteX`, where the sorts have no equalities of their own. -/
 def stepX (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : Bool)
     (Fs : List Fact) (e : Expr) (s0 : Step) : Option Expr :=
   let s := renameStep e s0
-  match rewriteAt (fun Fs t => if ruleCheck cs ss s.rule Fs t s.result then some s.result
+  match rewriteAt (fun Fs t => if ruleCheck cs ss s.rule Fs t s.result ||
+      Inox.Steps.stepCheck s.rule Fs t s.result then some s.result
       else none) (fun Fs t t' => revCheck cs ss s.rule Fs t t') Fs s.pos e with
   | some e1 => some e1
   | none =>
@@ -2652,13 +2654,21 @@ theorem stepX_refines {O : Oracle} {P : Program} {fns : List FunDef}
     refine refinesX_of (rewriteAt_refines hO ?_ ?_ Fs s.pos e e1 h1)
     · intro Fs t t' ht
       split at ht
-      · next hc => cases ht; exact ruleCheck_refines hO ⟨fns, is, eqm, _, hP⟩ hc
+      · next hc =>
+        cases ht
+        rcases Bool.or_eq_true_iff.mp hc with hc | hc
+        · exact ruleCheck_refines hO ⟨fns, is, eqm, _, hP⟩ hc
+        · exact Inox.Steps.stepCheck_refines hO hc
       · cases ht
     · intro Fs t t' ht hq
       split at ht
       · next hc =>
         cases ht
-        exact revCheck_equiv hP (ruleCheck_refines hO ⟨fns, is, eqm, _, hP⟩ hc) hq
+        have hr : Refines O P Fs t s.result := by
+          rcases Bool.or_eq_true_iff.mp hc with hc | hc
+          · exact ruleCheck_refines hO ⟨fns, is, eqm, _, hP⟩ hc
+          · exact Inox.Steps.stepCheck_refines hO hc
+        exact revCheck_equiv hP hr hq
       · cases ht
   · split at h
     · next hne =>

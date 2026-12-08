@@ -1247,6 +1247,77 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     exact ev_bv2int ha ih
   | @int2bv Γ _ s w _ hw ih =>
     exact ev_int2bv hw ih
+  | @strLit Γ cs h =>
+    intro env v hE he
+    rw [feval] at he
+    cases he
+    exact ⟨by simpa only [HasV] using h, fun _ _ _ _ => by
+      simp only [tr, __smtx_model_eval, trV]⟩
+  | @strConcat Γ _ _ _ _ iha ihb =>
+    intro env v hE he
+    rw [feval] at he
+    ok_split he
+    rename_i x hx
+    ok_split he
+    rename_i y hy
+    obtain ⟨hxT, haM⟩ := iha env _ hE (eval_string_ok hx)
+    obtain ⟨hyT, hbM⟩ := ihb env _ hE (eval_string_ok hy)
+    simp only [HasV] at hxT hyT
+    cases he
+    refine ⟨?_, fun M hw hc hV => ?_⟩
+    · simp only [HasV, append_chars_eq]
+      intro c hc
+      rcases List.mem_append.mp hc with hc | hc
+      · exact hxT c hc
+      · exact hyT c hc
+    · simp only [tr, __smtx_model_eval, haM M hw hc hV, hbM M hw hc hV, trV,
+        __smtx_model_eval_str_concat, native_pack_string, unpack_pack, elem_pack,
+        native_seq_concat, append_chars_eq, List.map_append]
+  | @strLen Γ _ _ ih =>
+    intro env v hE he
+    rw [feval] at he
+    ok_split he
+    rename_i x hx
+    obtain ⟨-, haM⟩ := ih env _ hE (eval_string_ok hx)
+    cases he
+    refine ⟨trivial, fun M hw hc hV => ?_⟩
+    simp only [tr, __smtx_model_eval, haM M hw hc hV, trV, __smtx_model_eval_str_len,
+      native_pack_string, unpack_pack, native_seq_len, length_eq, List.length_map,
+      Int.ofNat_eq_coe]
+  | @substr Γ a b c _ _ _ iha ihb ihc =>
+    intro env v hE he
+    rw [feval] at he
+    ok_split he
+    rename_i x hx
+    ok_split he
+    rename_i i hi
+    ok_split he
+    rename_i j hj
+    obtain ⟨hxT, haM⟩ := iha env _ hE (eval_string_ok hx)
+    obtain ⟨-, hbM⟩ := ihb env _ hE (eval_int_ok hi)
+    obtain ⟨-, hcM⟩ := ihc env _ hE (eval_int_ok hj)
+    simp only [HasV] at hxT
+    have hM : ∀ M, model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M →
+        __smtx_model_eval M (tr D S Γ (.SubString a b c)) =
+          .Seq (native_pack_seq .Char (if i < 0 ∨ j - i ≤ 0 then [] else
+            strL ((x.drop i.toNat).take (j - i).toNat))) := fun M hw hc hV => by
+      simp only [tr, __smtx_model_eval, haM M hw hc hV, hbM M hw hc hV, hcM M hw hc hV, trV,
+        __smtx_model_eval_str_substr, native_pack_string, unpack_pack, elem_pack,
+        __smtx_model_eval__, native_zplus, native_zneg, ← Int.sub_eq_add_neg]
+      rw [← str_extract_eq]
+      rfl
+    split at he
+    · cases he
+      refine ⟨by simp [HasV], fun M hw hc hV => ?_⟩
+      rw [hM M hw hc hV, if_pos (by omega)]
+      rfl
+    · cases he
+      refine ⟨?_, fun M hw hc hV => ?_⟩
+      · simp only [HasV, take_eq, drop_eq]
+        intro c hc
+        exact hxT c (List.mem_of_mem_drop (List.mem_of_mem_take hc))
+      · rw [hM M hw hc hV, if_neg (by omega)]
+        simp only [trV, take_eq, drop_eq, native_pack_string, strL]
   | u2s _ ih | s2u _ ih =>
     intro env v hE he
     rw [feval] at he

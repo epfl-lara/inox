@@ -8,6 +8,7 @@ import Inox.Justified
 import Inox.SetRefs
 import Inox.Census
 import Inox.TypedSolutions.Sound
+import Inox.BagInput
 
 /-!
 `inox-solution <file>...` says, for each certificate of each file, whether
@@ -497,7 +498,7 @@ def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.J
 with the kinds of sets and maps for the parameters and the results of its functions, where it
 has such kinds and that trusts less, or, where that still trusts something, of the input read
 with the kinds of sets related member by member, where it has sets and that trusts less. -/
-def joined (certificate : Logos.Sexp) (d : Read)
+def joinedRead (certificate : Logos.Sexp) (d : Read)
     (heuristic : Bool := false) : Bool × Nat × String :=
   let a := joinedAt certificate d d.input heuristic
   let differs := match d.inputSets.get with
@@ -515,6 +516,28 @@ def joined (certificate : Logos.Sexp) (d : Read)
     else
       let c := joinedAt certificate d d.inputMsets.get heuristic
       if c.1 && (!best.1 || c.2.1 < best.2.1) then c else best
+
+/-- `joinedRead`, or, where that trusts something, `joinedAt` of the encoded input, where a solution
+of the input with bags gives one of it (`Inox.BagInput.check`) and the theorem on it is
+`no_input_solution_at` or `no_input_solution_atTr` (`Inox.BagInput.no_input_solution_bags`,
+`Inox.BagInput.no_input_solution_bagsTr`), if that trusts less. -/
+def joined (certificate : Logos.Sexp) (d : Read)
+    (heuristic : Bool := false) : Bool × Nat × String :=
+  let a := joinedRead certificate d heuristic
+  if a.1 && a.2.1 == 0 then a else
+  let encoded := Inox.Joined.encodedInput certificate
+  match Inox.Joined.readInput certificate, Inox.Joined.readInput encoded false false true with
+  | .ok R0, .ok Re =>
+    if !Inox.BagInput.check certificate R0 Re then a else
+    let e := joinedAt encoded d (.ok Re) heuristic
+    let composes := e.2.2 == "the input has no solution" ||
+      ("the input has no solution, trusting ".isPrefixOf e.2.2 &&
+        (e.2.2.splitOn "trusting its lowering").length == 1 &&
+        (e.2.2.splitOn "more follow").length == 1)
+    if e.1 && composes && (!a.1 || e.2.1 < a.2.1) then
+      (true, e.2.1, e.2.2 ++ ", through the encoding of its bags")
+    else a
+  | _, _ => a
 
 
 /-- How many facts `no_solution_of_reachedTr` trusts with the reading `d`, where it applies: what

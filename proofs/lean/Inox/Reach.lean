@@ -113,6 +113,10 @@ def reachesW (w : SmtTerm → SmtTerm) (K : List (SmtTerm × Bool)) (c : SmtTerm
   | _, .ubv_to_int x => reachesW w K c true x
   | _, .sbv_to_int x => reachesW w K c true x
   | _, .int_to_bv _ x => reachesW w K c true x
+  | _, .str_len x => reachesW w K c true x
+  | _, .str_concat x y => reachesW w K c true x || reachesW w K c true y
+  | _, .str_substr x y z =>
+    reachesW w K c true x || reachesW w K c true y || reachesW w K c true z
   | _, .set_singleton x => reachesW w K c true x
   | _, .set_union x y => reachesW w K c true x || reachesW w K c true y
   | _, .set_inter x y => reachesW w K c true x || reachesW w K c true y
@@ -169,7 +173,8 @@ def assumesW (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm 
   | .And es => assumesAnd D S Γ w K φ es
   | .Or es => assumesOr D S Γ w K φ es
   | .Not a | .UMinus a | .BVNot a | .BVUnsignedToSigned a | .BVSignedToUnsigned a
-  | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVToInt a | .IntToBV _ _ a =>
+  | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVToInt a | .IntToBV _ _ a
+  | .StringLength a =>
     assumesW D S Γ w K φ a
   | .Implies a b =>
     assumesW D S Γ w K φ a ||
@@ -178,9 +183,9 @@ def assumesW (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm 
   | .LessEquals a b | .GreaterEquals a b | .BVAnd a b | .BVOr a b | .BVXor a b
   | .BVShiftLeft a b | .BVAShiftRight a b | .BVLShiftRight a b | .SetAdd a b
   | .ElementOfSet a b | .SubsetOf a b | .SetUnion a b | .SetIntersection a b
-  | .SetDifference a b | .MapApply a b =>
+  | .SetDifference a b | .MapApply a b | .StringConcat a b =>
     assumesW D S Γ w K φ a || assumesW D S Γ w K φ b
-  | .MapUpdated a b c =>
+  | .MapUpdated a b c | .SubString a b c =>
     assumesW D S Γ w K φ a || assumesW D S Γ w K φ b || assumesW D S Γ w K φ c
   | .FiniteSet es _ => assumesAny D S Γ w K φ es
   | .Division a b | .Remainder a b | .Modulo a b =>
@@ -1602,6 +1607,40 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
   | s2u _ ih => exact reach_s2u ih
   | narrow _ _ _ ih => exact reach_narrow ih
   | widen _ _ ih => exact reach_widen ih
+  | strLit _ => intro env v hE he M hw hc hV N w hN hT K hK c hr; simp [tr, reachesW] at hr
+  | strConcat _ _ iha ihb =>
+    intro env v hE he M hw hc hV N w hN hT K hK c hr
+    rw [feval] at he
+    ok_split he
+    rename_i x hx
+    ok_split he
+    rename_i y hy
+    simp only [tr, reachesW, Bool.or_eq_true] at hr
+    rcases hr with hr | hr
+    · exact iha env _ hE (eval_string_ok hx) M hw hc hV N w hN hT K hK c hr
+    · exact ihb env _ hE (eval_string_ok hy) M hw hc hV N w hN hT K hK c hr
+  | strLen _ ih =>
+    intro env v hE he M hw hc hV N w hN hT K hK c hr
+    rw [feval] at he
+    ok_split he
+    rename_i x hx
+    simp only [tr, reachesW] at hr
+    exact ih env _ hE (eval_string_ok hx) M hw hc hV N w hN hT K hK c hr
+  | substr _ _ _ iha ihb ihc =>
+    intro env v hE he M hw hc hV N w hN hT K hK c hr
+    rw [feval] at he
+    ok_split he
+    rename_i x hx
+    ok_split he
+    rename_i i hi
+    ok_split he
+    rename_i j hj
+    simp only [tr, reachesW, Bool.or_eq_true] at hr
+    rcases hr with (hr | hr) | (hr | hr)
+    · exact iha env _ hE (eval_string_ok hx) M hw hc hV N w hN hT K hK c hr
+    · exact ihb env _ hE (eval_int_ok hi) M hw hc hV N w hN hT K hK c hr
+    · exact ihc env _ hE (eval_int_ok hj) M hw hc hV N w hN hT K hK c hr
+    · exact ihb env _ hE (eval_int_ok hi) M hw hc hV N w hN hT K hK c hr
   | bv2int _ ih => exact reach_bv2int ih
   | int2bv _ _ ih => exact reach_int2bv ih
   | uminus ha ih => exact reach_uminus ha ih
@@ -2614,6 +2653,39 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   | narrow _ _ _ ih => exact assumed_narrow ih
   | widen _ _ ih => exact assumed_widen ih
   | bv2int _ ih => exact assumed_bv2int ih
+  | strLit _ => intro env v hE he M hw hc hV N w hN hT K hK φ hr; simp [assumesW] at hr
+  | strConcat _ _ iha ihb =>
+    intro env v hE he M hw hc hV N w hN hT K hK φ hr
+    rw [feval] at he
+    ok_split he
+    rename_i x hx
+    ok_split he
+    rename_i y hy
+    simp only [assumesW, Bool.or_eq_true] at hr
+    rcases hr with hr | hr
+    · exact iha env _ hE (eval_string_ok hx) M hw hc hV N w hN hT K hK φ hr
+    · exact ihb env _ hE (eval_string_ok hy) M hw hc hV N w hN hT K hK φ hr
+  | strLen _ ih =>
+    intro env v hE he M hw hc hV N w hN hT K hK φ hr
+    rw [feval] at he
+    ok_split he
+    rename_i x hx
+    simp only [assumesW] at hr
+    exact ih env _ hE (eval_string_ok hx) M hw hc hV N w hN hT K hK φ hr
+  | substr _ _ _ iha ihb ihc =>
+    intro env v hE he M hw hc hV N w hN hT K hK φ hr
+    rw [feval] at he
+    ok_split he
+    rename_i x hx
+    ok_split he
+    rename_i i hi
+    ok_split he
+    rename_i j hj
+    simp only [assumesW, Bool.or_eq_true] at hr
+    rcases hr with (hr | hr) | hr
+    · exact iha env _ hE (eval_string_ok hx) M hw hc hV N w hN hT K hK φ hr
+    · exact ihb env _ hE (eval_int_ok hi) M hw hc hV N w hN hT K hK φ hr
+    · exact ihc env _ hE (eval_int_ok hj) M hw hc hV N w hN hT K hK φ hr
   | int2bv _ _ ih => exact assumed_int2bv ih
   | setEmpty _ =>
     intro env v hE he M hw hc hV N w hN hT K hK φ hr
