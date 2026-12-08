@@ -764,7 +764,7 @@ def letsCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
       List Id → Expr → Expr → Bool
   | 0, _, _, _, _, _ => false
   | n + 1, Γ, Δ, K, q, q' =>
-    lowersCheck S 1000 Γ q q' .any ||
+    lowersCheck S 1000 Γ q q' .prim ||
     match q, q' with
     | .Let x a b, q' =>
       letsCheck S M ω tps n (bindCtx Γ x none) ((x, Γ, a) :: Δ.filter (·.1 != x))
@@ -774,12 +774,6 @@ def letsCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
     | .Variable x, q' => match Δ.find? (·.1 == x) with
       | some (_, Γx, a) => trueCheck S M ω tps 1000 Γx a q'
       | none => false
-    | .Equals (.Variable x) (.Variable y), .Equals a' b' =>
-      (K.contains x || K.contains y) && match Δ.find? (·.1 == x), Δ.find? (·.1 == y) with
-        | some (_, Γx, ax), some (_, Γy, ay) =>
-          boolShaped S 1000 ax && boolShaped S 1000 ay &&
-            trueCheck S M ω tps 1000 Γx ax a' && trueCheck S M ω tps 1000 Γy ay b'
-        | _, _ => false
     | _, _ => false
 
 /-- The conjuncts of a conjunction. -/
@@ -800,13 +794,13 @@ def holdsCheck (S : LSig) (Pi : Program) (M : List (Id × List Ty × Id)) (Γ : 
     (T : List Expr) (ω : List (Id × Id)) (X : List Expr) : Nat → Expr → Expr → Bool
   | 0, _, _ => false
   | n + 1, q, q' =>
-    lowersCheck S 1000 Γ q q' .any ||
+    lowersCheck S 1000 Γ q q' .prim ||
     (andArgs q').any (fun qs' =>
       qs'.all fun a' => (conjs 1000 q).any fun a => holdsCheck S Pi M Γ T ω X n a a') ||
     match q, q' with
     | q, .Assume p (.BooleanLiteral true) => holdsCheck S Pi M Γ T ω X n q p
     | q, .Assume p b' =>
-      holdsCheck S Pi M Γ T ω X n q b' && T.any fun e => lowersCheck S 1000 Γ e p .any
+      holdsCheck S Pi M Γ T ω X n q b' && T.any fun e => lowersCheck S 1000 Γ e p .prim
     | .And qs, .And qs' =>
       qs.length == qs'.length && (qs.zip qs').all fun (a, a') => holdsCheck S Pi M Γ T ω X n a a'
     | .Or [a], .Or [a'] => holdsCheck S Pi M Γ T ω X n a a'
@@ -817,10 +811,10 @@ def holdsCheck (S : LSig) (Pi : Program) (M : List (Id × List Ty × Id)) (Γ : 
     | .IfExpr c a b, .IfExpr c' a' b' =>
       lowersCheck S 1000 Γ c c' .any && holdsCheck S Pi M Γ T ω X n a a' &&
         holdsCheck S Pi M Γ T ω X n b b'
-    | q, .Forall ps' b' =>
+    | q, .PropAssume (.Forall ps' b') (.BooleanLiteral true) =>
       S.urefs.isEmpty && ps'.all (fun p => (witKind (pparam p).2).isSome) &&
         trueCheck S M ω (ps'.map pparam) 1000 (shadow Γ (param_ids ps')) q b'
-    | .Not (.Forall ps body), .Not b' =>
+    | .PropNot (.Forall ps body), .Not b' =>
       X.any (Inox.Lowered.exprEq 1000 (.Forall ps body)) &&
         falseCheck S Pi ω 1000 Γ (.Forall ps body) b'
     | .Not (.FunctionInvocation f [] es), .Not b' =>

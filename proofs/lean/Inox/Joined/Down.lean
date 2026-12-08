@@ -696,6 +696,7 @@ theorem forall_zip_holds {α : Type} {p : α → α → Prop} {f : α → α →
 /-- The expressions of `typings` hold of values of the variables of the input of their types,
 with enough fuel. -/
 theorem typings_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) (hBI : InvsBool O R.program)
+    (hIH : InvsHeld O R.program)
     {vs : List Value}
     {bs : List Binding} (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs)
     (hvs : List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
@@ -717,7 +718,7 @@ theorem typings_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
         subst he
         obtain ⟨v, hx, hv⟩ := bind_lookup_typed R.vars vs bs hbs hvs p.1 _ hT
         rcases hv with hv | hv
-        · exact var_typing_holds hO hTW hBI hx hv.2.1 hs
+        · exact var_typing_holds hO hTW hBI hIH hx hv.2.1 hs
         · simp [FunPlain] at hv
       · simp at he
     · simp at he
@@ -733,7 +734,7 @@ theorem typings_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
           cases he
           obtain ⟨v, hx, hv⟩ := bind_lookup_typed R.vars vs bs hbs hvs p.1 _ hT
           rcases hv with hv | hv
-          · exact typing_holds hO hTW hBI hx hv.2.1 hs hc hU hs'
+          · exact typing_holds hO hTW hBI hIH hx hv.2.1 hs hc hU hs'
           · simp [FunPlain] at hv
         · cases he
       · cases he
@@ -937,6 +938,35 @@ theorem conjs_true {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} 
          · exact conjs_true _ _ h1 a ha
          · exact conjs_true _ _ h2 a ha)
 
+theorem feval_and_bool' {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env}
+    {es : List Expr} {v : Value} (h : feval G O P f env (.And es) = .Ok v) : ∃ c, v = .BoolV c := by
+  simp only [fevalA] at h; exact Inox.Lowered.feval_and_bool _ h
+
+theorem feval_or_bool' {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env}
+    {es : List Expr} {v : Value} (h : feval G O P f env (.Or es) = .Ok v) : ∃ c, v = .BoolV c := by
+  simp only [fevalA] at h; exact Inox.Lowered.feval_or_bool _ h
+
+/-- The conjuncts of a constraint that holds hold. -/
+theorem conjs_holds {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} :
+    ∀ (n : Nat) (q : Expr), ftruth G O P f env q = .Ok true →
+      ∀ a ∈ conjs n q, ftruth G O P f env a = .Ok true
+  | 0, q, h, a, ha => by simp only [conjs, List.mem_singleton] at ha; subst ha; exact h
+  | n + 1, q, h, a, ha => by
+    by_cases hA : ∃ qs, q = .And qs
+    · obtain ⟨qs, rfl⟩ := hA
+      exact Inox.FMono.ftruth_of_bool (conjs_true (n + 1) _
+        (Inox.FMono.ftruth_bool h fun _ hv => feval_and_bool' hv) a ha)
+    by_cases hN : ∃ x y, q = .Not (.Implies x y)
+    · obtain ⟨x, y, rfl⟩ := hN
+      exact Inox.FMono.ftruth_of_bool (conjs_true (n + 1) _
+        (Inox.FMono.ftruth_bool h fun _ hv => feval_not_bool hv) a ha)
+    · unfold conjs at ha
+      split at ha
+      all_goals first
+        | exact absurd ⟨_, rfl⟩ hA
+        | exact absurd ⟨_, _, rfl⟩ hN
+        | (simp only [List.mem_singleton] at ha; subst ha; exact h)
+
 theorem lookup_bind_ne {env : Env} {x y : Id} {v : Value} (h : y ≠ x) :
     lookup_var (env_vars (env_bind env x v)) y = lookup_var (env_vars env) y := by
   cases env
@@ -948,7 +978,7 @@ theorem lookup_bind_eq {env : Env} {x : Id} {v : Value} :
   simp [env_bind, env_vars, lookup_var]
 
 theorem bool_of_eq {O : Oracle} (hO : O.Sound) {P : Program} {a b : Bool}
-    (h : O.value_eq P (.BoolV a) (.BoolV b) = .Ok true) : a = b := by
+    {fuel : Int} (h : O.value_eq P fuel (.BoolV a) (.BoolV b) = .Ok true) : a = b := by
   rw [hO.value_eq] at h
   simpa using h
 
@@ -986,33 +1016,39 @@ theorem lets_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
       env_types env = [] → EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
       (∀ e ∈ Δ, ∃ envx v, env_types envx = [] ∧
         EnvOk G O P S.ctors C S.kinds Cd B e.2.1 envx env' ∧
-        lookup_var (env_vars env) e.1 = .Ok v ∧ feval noGraph O Ps fuel envx e.2.2 = .Ok v) →
+        lookup_var (env_vars env) e.1 = .Ok v ∧ ∃ m, feval noGraph O Ps m envx e.2.2 = .Ok v) →
       (∀ x ∈ K, lookup_var (env_vars env) x = .Ok (.BoolV true)) →
       letsCheck S M ω tps n Γ Δ K q q' = true →
-      feval noGraph O Ps fuel env q = .Ok (.BoolV true) →
+      ftruth noGraph O Ps fuel env q = .Ok true →
       ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' q' = .Ok (.BoolV true)
   | 0, _, _, _, _, _, _, _, _, _, _, _, _, h, _ => by simp [letsCheck] at h
   | n + 1, Γ, Δ, K, env, q, q', fuel, h0, hty, hE, hΔ, hK, h, hq => by
     unfold letsCheck at h
     simp only [Bool.or_eq_true] at h
     rcases h with h | h
-    · obtain ⟨_, v', rv, B', -, hm⟩ :=
+    · obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hq
+      obtain ⟨hh, v', rv, B', -, hm⟩ :=
         lowers_eval0 hO hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 fuel.toNat
           ((lowers_sound _ 1000).1 _ _ _ _ h)
-        B env env' hE fuel (Int.self_le_toNat fuel) _ hq
+        B env env' hE fuel (Int.self_le_toNat fuel) _ hev
+      obtain rfl := vt_prim_bool hh hvt
       rw [vr_bool rv] at hm
       exact ⟨max fuel B', fun f hf => hm f hf⟩
     · split at h
       · next q'' x a b =>
+        obtain ⟨vq, hq, hvt⟩ := Inox.Closures.ftruth_vt hq
         simp only [fevalA] at hq
         split at hq
         · next va hva =>
+          obtain ⟨m, hm⟩ := Inox.Closures.vt_ftruth hO hq hvt
+          have hm := (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left m 0) b _).ok hm
           refine lets_sound hO hTW hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hNR hU htps n _ _ _
-            (env_bind env x va) b q' fuel h0 (by cases env; simpa [env_bind, env_types] using hty)
-            (envOk_letDrop hE) ?_ ?_ h hq
+            (env_bind env x va) b q' (max m 0) (le_max_right m 0)
+            (by cases env; simpa [env_bind, env_types] using hty)
+            (envOk_letDrop hE) ?_ ?_ h hm
           · intro e he
             rcases List.mem_cons.mp he with rfl | he
-            · exact ⟨env, va, hty, hE, lookup_bind_eq, hva⟩
+            · exact ⟨env, va, hty, hE, lookup_bind_eq, fuel, hva⟩
             · obtain ⟨he, hne⟩ := List.mem_filter.mp he
               obtain ⟨envx, v, h1, h2, h3, h4⟩ := hΔ e he
               have hne : e.1 ≠ x := by simpa using hne
@@ -1026,6 +1062,7 @@ theorem lets_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
         · cases hq
       · next qs qs' =>
         simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
+        have hq := Inox.FMono.ftruth_bool hq fun _ hv => feval_and_bool' hv
         simp only [fevalA] at hq
         rw [eval_and_true] at hq
         have hK' : ∀ y ∈ K ++ varConjs qs, lookup_var (env_vars env) y = .Ok (.BoolV true) := by
@@ -1045,7 +1082,7 @@ theorem lets_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               (fun a b hab => lets_sound hO hTW hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hNR hU
                 htps n Γ Δ _ env a b fuel h0 hty hE hΔ hK' hab)
               e' he'
-            exact hh (hq e he))
+            exact hh (Inox.FMono.ftruth_of_bool (hq e he)))
         refine ⟨Bq, fun f hf => ?_⟩
         simp only [fevalA]
         rw [eval_and_true]
@@ -1059,59 +1096,15 @@ theorem lets_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
           have hmem := List.mem_of_find?_eq_some hf
           have hx : x' = x := by simpa using List.find?_some hf
           subst hx
-          obtain ⟨envx, v, h1, h2, h3, h4⟩ := hΔ _ hmem
+          obtain ⟨envx, v, h1, h2, h3, m, h4⟩ := hΔ _ hmem
+          obtain ⟨vq, hq, hvt⟩ := Inox.Closures.ftruth_vt hq
           simp only [fevalA] at hq
           simp only at h3
           rw [h3] at hq
           cases hq
-          exact ⟨_, true_sound hO hTW hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hNR hU htps
-            1000 Γx envx a q' fuel h1 h2 h h4⟩
-      · next x y a' b' =>
-        simp only [Bool.and_eq_true, Bool.or_eq_true, List.contains_iff_mem] at h
-        obtain ⟨hxy, h⟩ := h
-        cases hfx : Δ.find? (·.1 == x) with
-        | none => simp [hfx] at h
-        | some ex =>
-          cases hfy : Δ.find? (·.1 == y) with
-          | none => simp [hfx, hfy] at h
-          | some ey =>
-            obtain ⟨x', Γx, ax⟩ := ex
-            obtain ⟨y', Γy, ay⟩ := ey
-            simp only [hfx, hfy, Bool.and_eq_true] at h
-            obtain ⟨⟨⟨hbx, hby⟩, htx⟩, hty'⟩ := h
-            have hx : x' = x := by simpa using List.find?_some hfx
-            have hy : y' = y := by simpa using List.find?_some hfy
-            subst hx hy
-            obtain ⟨envx, vx, h1, h2, h3, h4⟩ := hΔ _ (List.mem_of_find?_eq_some hfx)
-            obtain ⟨envy, vy, k1, k2, k3, k4⟩ := hΔ _ (List.mem_of_find?_eq_some hfy)
-            simp only at h3 k3
-            obtain ⟨bx, rfl⟩ := boolShaped_bool hInl 1000 envx ax fuel vx hbx h4
-            obtain ⟨by', rfl⟩ := boolShaped_bool hInl 1000 envy ay fuel vy hby k4
-            simp only [fevalA, h3, k3] at hq
-            split at hq
-            · next same hsame =>
-              cases hq
-              have heq := bool_of_eq hO hsame
-              subst heq
-              have hbt : bx = true := by
-                rcases hxy with hk | hk
-                · have := hK _ hk
-                  rw [h3] at this
-                  simpa using this
-                · have := hK _ hk
-                  rw [k3] at this
-                  simpa using this
-              subst hbt
-              have ex := true_sound hO hTW hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hNR hU htps
-                1000 Γx envx ax a' fuel h1 h2 htx h4
-              have ey := true_sound hO hTW hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hNR hU htps
-                1000 Γy envy ay b' fuel k1 k2 hty' k4
-              refine ⟨max (max fuel 0 + 2) B, fun f hf => ?_⟩
-              have hv : O.value_eq P (.BoolV true) (.BoolV true) = .Ok true := by
-                rw [hO.value_eq]; simp
-              simp [fevalA, ex f hf, ey f hf, hv]
-            · cases hq
-            · cases hq
+          obtain ⟨m', hm'⟩ := Inox.Closures.vt_ftruth hO h4 hvt
+          exact true_sound hO hTW hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hNR hU htps
+            1000 Γx envx a q' m' h1 h2 h hm'
       · cases h
 
 set_option maxHeartbeats 800000 in
@@ -1143,30 +1136,29 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
       Inox.Simplified.sortsOf Pc = Inox.Simplified.sortsOf Ps)
     (hDK : ∀ s E v, S.dsorts s = true → O.has_type Ps E v (.ADTType s []) = true →
       Has S.kinds Cd (.data s) v)
-    (hBI : InvsBool O Ps)
-    (hPT : ∀ (fuel : Int) (env : Env) (ws : List Value) (ps : List Param),
-      ps.all (fun p => (witKind (pparam p).2).isSome) = true →
-      O.params_typed_at P fuel env ws ps = .Ok (O.params_have_types P env ws ps))
+    (hBI : InvsBool O Ps) (hIH : InvsHeld O Ps) (hRH : RefsHeld O Ps)
     {up : Value → Value} {M : List (Id × List Ty × Id)} (hU : UpOk O Ps P S C Cd up M)
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} {T : List Expr}
     {ω : List (Id × Id)} {X : List Expr} (hty : env_types env = [])
     (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env')
     (hW : ∀ e ∈ X, ∀ p ∈ witsC O Ps ω env e, WitL S.ctors C env' p) :
     ∀ (n : Nat) (q q' : Expr) (fuel : Int), 0 ≤ fuel →
-      (∀ e ∈ T, feval noGraph O Ps fuel env e = .Ok (.BoolV true)) →
+      (∀ e ∈ T, ∃ m, ftruth noGraph O Ps m env e = .Ok true) →
       holdsCheck S Pc M Γ T ω X n q q' = true →
-      feval noGraph O Ps fuel env q = .Ok (.BoolV true) →
+      ftruth noGraph O Ps fuel env q = .Ok true →
       ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' q' = .Ok (.BoolV true)
   | 0, _, _, _, _, _, h, _ => by simp [holdsCheck] at h
   | n + 1, q, q', fuel, h0, hT, h, hq => by
     unfold holdsCheck at h
     simp only [Bool.or_eq_true] at h
     rcases h with (h | h) | h
-    · obtain ⟨_, v', rv, B', -, hm⟩ :=
+    · obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hq
+      obtain ⟨hh, v', rv, B', -, hm⟩ :=
         lowers_eval0 hO hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 fuel.toNat ((lowers_sound _
             1000).1 _ _ _
             _ h)
-        B env env' hE fuel (Int.self_le_toNat fuel) _ hq
+        B env env' hE fuel (Int.self_le_toNat fuel) _ hev
+      obtain rfl := vt_prim_bool hh hvt
       rw [vr_bool rv] at hm
       exact ⟨max fuel B', hm⟩
     · cases q' <;> simp only [andArgs, Option.any_none, Bool.false_eq_true,
@@ -1175,9 +1167,9 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
       obtain ⟨Bq, hBq⟩ := bound_all (l := qs')
         (Q := fun a' f => feval G O P f env' a' = .Ok (.BoolV true)) (fun a' ha' => by
           obtain ⟨a, ha, hh⟩ := List.any_eq_true.mp (List.all_eq_true.mp h a' ha')
-          exact holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hPc hDK hBI hPT hU hty hE hW n a a' fuel
+          exact holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hPc hDK hBI hIH hRH hU hty hE hW n a a' fuel
               h0 hT hh
-            (conjs_true 1000 q hq a ha))
+            (conjs_holds 1000 q hq a ha))
       refine ⟨Bq, fun f hf => ?_⟩
       simp only [fevalA]
       rw [eval_and_true]
@@ -1185,7 +1177,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
     · split at h
       · next p =>
         obtain ⟨B1, h1⟩ :=
-          holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hPc hDK hBI hPT hU hty hE hW n q p fuel h0 hT
+          holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hPc hDK hBI hIH hRH hU hty hE hW n q p fuel h0 hT
               h hq
         refine ⟨B1, fun f hf => ?_⟩
         have := h1 f hf
@@ -1193,43 +1185,49 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
       · next p b' _ =>
         simp only [Bool.and_eq_true, List.any_eq_true] at h
         obtain ⟨hb, e, he, hep⟩ := h
-        obtain ⟨_, v', rv, B1, -, hm⟩ :=
-          lowers_eval0 hO hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 fuel.toNat ((lowers_sound _
+        obtain ⟨m, hTe⟩ := hT e he
+        obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hTe
+        obtain ⟨hh, v', rv, B1, -, hm⟩ :=
+          lowers_eval0 hO hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 m.toNat ((lowers_sound _
               1000).1 _ _
               _ _ hep)
-          B env env' hE fuel (Int.self_le_toNat fuel) _ (hT e he)
+          B env env' hE m (Int.self_le_toNat m) _ hev
+        obtain rfl := vt_prim_bool hh hvt
         rw [vr_bool rv] at hm
         obtain ⟨B2, h2⟩ :=
-          holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hPc hDK hBI hPT hU hty hE hW n q b' fuel h0 hT
+          holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hPc hDK hBI hIH hRH hU hty hE hW n q b' fuel h0 hT
               hb hq
-        refine ⟨max (max fuel B1) B2, fun f hf => ?_⟩
+        refine ⟨max (max m B1) B2, fun f hf => ?_⟩
         have := h2 f (by omega)
         simp only [fevalA, feval_boolA, hm f (by omega), this, dite_true]
       · next qs qs' _ =>
         simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
+        have hq := Inox.FMono.ftruth_bool hq fun _ hv => feval_and_bool' hv
         simp only [fevalA] at hq
         rw [eval_and_true] at hq
         obtain ⟨Bq, hBq⟩ := bound_all
           (Q := fun a' f => feval G O P f env' a' = .Ok (.BoolV true)) (fun e' he' => by
             obtain ⟨e, he, hh⟩ := forall_zip_holds h.1 h.2
-              (fun a b hab => holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hPc hDK hBI hPT hU hty hE
+              (fun a b hab => holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hPc hDK hBI hIH hRH hU hty hE
                   hW n a b
                   fuel h0 hT hab)
               e' he'
-            exact hh (hq e he))
+            exact hh (Inox.FMono.ftruth_of_bool (hq e he)))
         refine ⟨Bq, fun f hf => ?_⟩
         simp only [fevalA]
         rw [eval_and_true]
         exact hBq f hf
       · next a a' =>
+        have hq := Inox.FMono.ftruth_bool hq fun _ hv => feval_or_bool' hv
         rcases or_cons_true hq with hq1 | ⟨-, hn⟩
-        · obtain ⟨B1, h1⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hPc hDK hBI hPT hU hty hE
-              hW n a a' fuel h0 hT h hq1
+        · obtain ⟨B1, h1⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hPc hDK hBI hIH hRH hU hty hE
+              hW n a a' fuel h0 hT h (Inox.FMono.ftruth_of_bool hq1)
           exact ⟨B1, fun f hf => or_cons_of_true (h1 f hf)⟩
         · simp [fevalA, feval_orA] at hn
       · next a qs a' qs' _ =>
         simp only [Bool.and_eq_true] at h
         obtain ⟨ha, hr⟩ := h
+        have hq := Inox.FMono.ftruth_bool hq fun _ hv => feval_or_bool' hv
         rcases or_cons_true hq with hqa | ⟨hqa, hqr⟩
         · obtain ⟨_, v', rv, B1, -, hm⟩ :=
             lowers_eval0 hO hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 fuel.toNat
@@ -1240,24 +1238,26 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
             lowers_eval0 hO hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 fuel.toNat
               ((lowers_sound _ 1000).1 _ _ _ _ ha) B env env' hE fuel (Int.self_le_toNat fuel) _ hqa
           rw [vr_bool rv] at hm
-          obtain ⟨B2, h2⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hPc hDK hBI hPT hU hty hE
-              hW n _ _ fuel h0 hT hr hqr
+          obtain ⟨B2, h2⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hPc hDK hBI hIH hRH hU hty hE
+              hW n _ _ fuel h0 hT hr (Inox.FMono.ftruth_of_bool hqr)
           exact ⟨max (max fuel B1) B2, fun f hf =>
             or_cons_of_false (hm f (by omega)) (h2 f (by omega))⟩
       · next a b a' b' =>
         simp only [Bool.and_eq_true] at h
-        obtain ⟨h1, h2⟩ := not_implies_true hq
-        obtain ⟨B1, e1⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hPc hDK hBI hPT hU hty hE hW
+        obtain ⟨h1, h2⟩ := not_implies_true
+          (Inox.FMono.ftruth_bool hq fun _ hv => feval_not_bool hv)
+        obtain ⟨B1, e1⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hPc hDK hBI hIH hRH hU hty hE hW
             n _ _ fuel
-            h0 hT h.1 h1
-        obtain ⟨B2, e2⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hPc hDK hBI hPT hU hty hE hW
+            h0 hT h.1 (Inox.FMono.ftruth_of_bool h1)
+        obtain ⟨B2, e2⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hPc hDK hBI hIH hRH hU hty hE hW
             n _ _ fuel
-            h0 hT h.2 h2
+            h0 hT h.2 (Inox.FMono.ftruth_of_bool h2)
         refine ⟨max B1 B2, fun f hf => ?_⟩
         simp only [fevalA, feval_andA, feval_boolA, e1 f (by omega), e2 f (by omega), dite_true]
       · next c a b c' a' b' =>
         simp only [Bool.and_eq_true] at h
         obtain ⟨⟨hc, ha⟩, hb⟩ := h
+        obtain ⟨vq, hq, hvt⟩ := Inox.Closures.ftruth_vt hq
         simp only [fevalA] at hq
         split at hq
         · next bc hbc =>
@@ -1269,9 +1269,11 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           rw [vr_bool rv] at hm
           cases bc
           · simp only [Bool.false_eq_true, dite_false] at hq
-            obtain ⟨B2, h2⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hPc hDK hBI hPT hU hty hE
+            obtain ⟨m, hm'⟩ := Inox.Closures.vt_ftruth hO hq hvt
+            have hm' := (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left m 0) b _).ok hm'
+            obtain ⟨B2, h2⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hPc hDK hBI hIH hRH hU hty hE
                 hW n _ _
-              fuel h0 hT hb hq
+              (max m 0) (le_max_right m 0) hT hb hm'
             refine ⟨max (max fuel B1) B2, fun f hf => ?_⟩
             have hc' : feval_bool G O P f env' c' = .Ok false := by
               simp [feval_boolA, hm f (by omega)]
@@ -1280,9 +1282,11 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
             simp only [Bool.false_eq_true, dite_false]
             exact h2 f (by omega)
           · simp only [dite_true] at hq
-            obtain ⟨B2, h2⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hPc hDK hBI hPT hU hty hE
+            obtain ⟨m, hm'⟩ := Inox.Closures.vt_ftruth hO hq hvt
+            have hm' := (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left m 0) a _).ok hm'
+            obtain ⟨B2, h2⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hPc hDK hBI hIH hRH hU hty hE
                 hW n _ _
-              fuel h0 hT ha hq
+              (max m 0) (le_max_right m 0) hT ha hm'
             refine ⟨max (max fuel B1) B2, fun f hf => ?_⟩
             have hc' : feval_bool G O P f env' c' = .Ok true := by
               simp [feval_boolA, hm f (by omega)]
@@ -1295,29 +1299,36 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
       · next ps' b' =>
         simp only [Bool.and_eq_true, List.isEmpty_iff] at h
         obtain ⟨⟨hNR, hk⟩, ht⟩ := h
-        refine ⟨max (max fuel 0 + 2) B, fun f hf => ?_⟩
+        refine ⟨0, fun f _ => ?_⟩
         obtain ⟨tys', vars'⟩ := env'
-        apply forall_of_all hO (by omega) (fun ws => hPT _ _ ws _ hk)
-        intro ws hws
-        obtain ⟨bs, hbs⟩ := bind_all_ok (pht_len hO hws)
-        have hE' := envOk_shadow hE hbs
-        have htps := tps_spec hO hTP vars' hws hbs
-        have := true_sound hO hTW hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hNR hU
-          (env' := .Env tys' (append_env bs vars'))
-          (fun y T h1 h2 => by simpa only [env_vars] using htps y T h1 h2) 1000 _ env _ b' fuel
-          hty hE' ht hq f (by omega)
-        simp only [finstanceA, hbs]
-        exact this
+        have hfa : ftruth G O P f (.Env tys' vars') (.Forall ps' b') = .Ok true := by
+          apply forall_of_all hO hTP
+          intro ws hws
+          obtain ⟨bs, hbs⟩ := bind_all_ok (pht_len hO hws)
+          have hE' := envOk_shadow hE hbs
+          have htps := tps_spec hO hTP vars' hws hbs
+          obtain ⟨N, hN⟩ := true_sound hO hTW hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hNR hU
+            (env' := .Env tys' (append_env bs vars'))
+            (fun y T h1 h2 => by simpa only [env_vars] using htps y T h1 h2) 1000 _ env _ b' fuel
+            hty hE' ht hq
+          refine ⟨N, ?_⟩
+          simp only [ftinstanceA, hbs]
+          exact Inox.FMono.ftruth_of_bool (hN N (Int.le_refl _))
+        simp only [fevalA, hfa]
+        rfl
       · next ps body b' =>
         simp only [Bool.and_eq_true, List.any_eq_true] at h
         obtain ⟨⟨e, he, hee⟩, hf⟩ := h
         have hee := Inox.Lowered.exprEq_eq _ _ _ hee
         subst hee
-        obtain ⟨c, hc, hcv⟩ := not_ok hq
-        have hc' : feval noGraph O Ps fuel env (.Forall ps body) = .Ok (.BoolV false) := by
-          cases c <;> simp_all
+        have hc' : ftruth noGraph O Ps fuel env (.Forall ps body) = .Ok false := by
+          rw [ftruthA] at hq
+          split at hq
+          · next c hc => cases c <;> simp_all
+          · cases hq
+          · cases hq
         obtain ⟨B1, h1⟩ :=
-          false_sound hO hTW hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hPc hDK hBI 1000 Γ env _ b' fuel h0 hE hf
+          false_sound hO hTW hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hPc hDK hBI hIH hRH 1000 Γ env _ b' fuel h0 hE hf
               hc'
             (fun p hp => hW _ he p hp)
         refine ⟨B1, fun f hf' => ?_⟩
@@ -1332,7 +1343,8 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
         · next ps body hinl =>
           simp only [Bool.and_eq_true, beq_iff_eq] at hf
           obtain ⟨-, hfc⟩ := hf
-          obtain ⟨c, hc, hcv⟩ := not_ok hq
+          obtain ⟨c, hc, hcv⟩ := not_ok
+            (Inox.FMono.ftruth_bool hq fun _ hv => feval_not_bool hv)
           have hc' : feval noGraph O Ps fuel env (.FunctionInvocation f [] es) =
               .Ok (.BoolV false) := by
             cases c <;> simp_all
@@ -1374,8 +1386,8 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
                 simp only [witsC, hl', hav, hbs]
                 exact hp
             obtain ⟨B1, h1⟩ :=
-              false_sound hO hTW hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hPc hDK hBI 1000 _ _ body b'
-                (fuel - 1) (by omega) hE' hfc hbody hw
+              false_sound hO hTW hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hPc hDK hBI hIH hRH 1000 _ _ body b'
+                (fuel - 1) (by omega) hE' hfc (Inox.FMono.ftruth_of_bool hbody) hw
             refine ⟨B1, fun f' hf' => ?_⟩
             have := h1 f' hf'
             simp [fevalA, feval_boolA, this]
@@ -1387,16 +1399,18 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
         obtain ⟨⟨⟨⟨b0, hs, hb0⟩, h12⟩, hk⟩, hb⟩ := h
         rw [Inox.Lowered.exprEq_eq _ _ _ hb0] at hs
         rw [← Inox.Lowered.exprEq_eq _ _ _ h12]
+        obtain ⟨vq, hq, hvt⟩ := Inox.Closures.ftruth_vt hq
         simp only [fevalA] at hq
         split at hq
         · next va hva =>
-          have hbq : feval noGraph O Ps fuel env b = .Ok (.BoolV true) := by
-            rw [Inox.FMono.feval_none hO] at hq hva ⊢
+          have hbq : feval noGraph O Ps fuel env b = .Ok vq := by
             rw [← Inox.Simplified.subst_eval hva 1000 b b hs]
             exact hq
-          obtain ⟨B2, e2⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hPc hDK hBI hPT hU hty hE
+          obtain ⟨m, hm'⟩ := Inox.Closures.vt_ftruth hO hbq hvt
+          have hm' := (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left m 0) b _).ok hm'
+          obtain ⟨B2, e2⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hPc hDK hBI hIH hRH hU hty hE
               hW n _ _
-            fuel h0 hT hb hbq
+            (max m 0) (le_max_right m 0) hT hb hm'
           have hv : ∃ B1 : Int, ∃ v', ∀ f, B1 ≤ f →
               feval G O P f env' a1 = .Ok v' ∧ IsPrim v' = true := by
             rcases hk with hk | hk
@@ -1418,8 +1432,8 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           obtain ⟨B1, v', hv⟩ := hv
           refine ⟨max B1 B2, fun f hf => ?_⟩
           obtain ⟨hv1, hv2⟩ := hv f (by omega)
-          have heq : O.value_eq P v' v' = .Ok true := by
-            clear hRef hMerge hBase
+          have heq : O.value_eq P f v' v' = .Ok true := by
+            clear hRef hMerge hBase hT hW hE hm' hbq hq hvt
             rw [hO.value_eq]
             cases v' <;> simp_all [IsPrim]
           simp only [fevalA, feval_andA, feval_boolA, hv1, heq, e2 f (by omega), dite_true]
@@ -1702,7 +1716,7 @@ theorem not_fun_of_field {M : List (Ty × Id)} {T T' : Ty} (h : fieldTyOk M T T'
 /-- The function values `u` and `v` behave the same: their applications to the same arguments
 have the same values. -/
 def Beh (O : Oracle) (P : Program) (u v : Value) : Prop :=
-  ∀ xs r, (∃ n, apply O P n u xs = .Ok r) ↔ (∃ n, apply O P n v xs = .Ok r)
+  ∀ xs r, (∃ n, fapply noGraph O P n u xs = .Ok r) ↔ (∃ n, fapply noGraph O P n v xs = .Ok r)
 
 open Classical in
 /-- The function values by their codes: the even code of a value stands for that value alone,
@@ -1761,20 +1775,18 @@ theorem codes_code (O : Oracle) (P : Program) (v : Value) :
 results. -/
 theorem det_codes {O : Oracle} (hO : O.Sound) {P : Program} {j : Int} {B : Value → Prop}
     {w : Value} (hj : codes O P j = some B) (hbj : B w) {xs : List Value} {n : Int} {r : Value}
-    (ha : apply O P n w xs = .Ok r) :
-    ∀ w0 n0 r0, B w0 → apply O P n0 w0 xs = .Ok r0 → r0 = r := by
+    (ha : fapply noGraph O P n w xs = .Ok r) :
+    ∀ w0 n0 r0, B w0 → fapply noGraph O P n0 w0 xs = .Ok r0 → r0 = r := by
   intro w0 n0 r0 h h0
   unfold codes at hj
   split at hj
   · cases hj
     subst h hbj
-    rw [← Inox.FMono.fapply_none hO] at ha h0
     exact Inox.FMono.fapply_ok_unique hO h0 ha
   · split at hj
     · cases hj
       obtain ⟨m, hm⟩ := (hbj xs r).mp ⟨n, ha⟩
       obtain ⟨m0, hm0⟩ := (h xs r0).mp ⟨n0, h0⟩
-      rw [← Inox.FMono.fapply_none hO] at hm hm0
       exact Inox.FMono.fapply_ok_unique hO hm0 hm
     · cases hj
 
