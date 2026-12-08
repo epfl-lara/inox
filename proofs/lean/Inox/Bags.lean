@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Semantics
 import Inox.MonoAll
+import Inox.FMono
 
 /-!
 The encoder of bags (`inox.solvers.theories.BagEncoder`), in the semantics of Inox.
@@ -119,25 +120,25 @@ multiplicity of the element, with more fuel than the depth of the value. -/
 theorem get_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.Distinct)
     (hP : HasBags N P) {t x : Value} {d : Nat} {m : Int} (h : Mult O P N t x d m) :
     ∀ (fuel : Int) (tps : List Ty) (tenv : List TypeBinding), (d : Int) < fuel →
-      call O P fuel N.get tps tenv [t, x] = .Ok (.IntV m) := by
+      fcall noGraph O P fuel N.get tps tenv [t, x] = .Ok (.IntV m) := by
   induction h with
   | leaf tps x =>
     intro fuel tps' tenv hf
     cases P with
     | Program fs cs ss is eq _ =>
     obtain ⟨hget, hnode, helem⟩ := hP
-    rw [call, dite_eq_right_of_eq_false (eq_false (by omega))]
+    rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
     simp only [hget, bind_all, getBody]
-    simp [eval, eval_bool, eval_and, lookup_var, env_vars, hN.node_leaf, hN.elem_leaf]
+    simp [fevalA, feval_boolA, feval_andA, lookup_var, env_vars, hN.node_leaf, hN.elem_leaf]
   | elem tps k x n same hsame =>
     intro fuel tps' tenv hf
     cases P with
     | Program fs cs ss is eq _ =>
     obtain ⟨hget, hnode, helem⟩ := hP
-    rw [call, dite_eq_right_of_eq_false (eq_false (by omega))]
+    rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
     simp only [hget, bind_all, getBody]
     cases same <;>
-      simp [eval, eval_bool, eval_and, lookup_var, env_vars, hN.node_elem, helem, select_field,
+      simp [fevalA, feval_boolA, feval_andA, lookup_var, env_vars, hN.node_elem, helem, select_field,
         hN.key_value, hN.b_x, hN.b_x.symm, hsame]
   | node tps op l r x d1 d2 m1 m2 _ _ ih1 ih2 =>
     intro fuel tps' tenv hf
@@ -146,19 +147,19 @@ theorem get_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.D
     cases P with
     | Program fs cs ss is eq _ =>
     obtain ⟨hget, hnode, helem⟩ := hP
-    rw [call, dite_eq_right_of_eq_false (eq_false (by omega))]
+    rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
     simp only [hget, bind_all, getBody]
     have e1 := fun tenv' => ih1 (fuel - 1) [Ty.TypeParameter N.T] tenv' hf1
     have e2 := fun tenv' => ih2 (fuel - 1) [Ty.TypeParameter N.T] tenv' hf2
     by_cases h0 : op = 0
     · by_cases hle : m1 ≤ m2 <;>
-        simp [eval, eval_bool, eval_list, lookup_var, env_vars, env_bind, env_types, hnode,
+        simp [fevalA, feval_boolA, feval_listA, lookup_var, env_vars, env_bind, env_types, hnode,
           select_field, hN.op_left, hN.op_right, hN.left_right, hN.b_x, hN.b_x.symm, hN.b_v1,
           hN.b_v1.symm, hN.b_v2, hN.b_v2.symm, hN.x_v1, hN.x_v1.symm, hN.x_v2, hN.x_v2.symm,
           hN.v1_v2, hN.v1_v2.symm, hN.op_left.symm, hN.op_right.symm, hN.left_right.symm, e1, e2,
           hO.value_eq, arith_plus, arith_minus, arith_le, arith_lt, combine, h0, hle]
     · by_cases h1 : op = 1 <;> by_cases hle : m1 ≤ m2 <;>
-        simp [eval, eval_bool, eval_list, lookup_var, env_vars, env_bind, env_types, hnode,
+        simp [fevalA, feval_boolA, feval_listA, lookup_var, env_vars, env_bind, env_types, hnode,
           select_field, hN.op_left, hN.op_right, hN.left_right, hN.b_x, hN.b_x.symm, hN.b_v1,
           hN.b_v1.symm, hN.b_v2, hN.b_v2.symm, hN.x_v1, hN.x_v1.symm, hN.x_v2, hN.x_v2.symm,
           hN.v1_v2, hN.v1_v2.symm, hN.op_left.symm, hN.op_right.symm, hN.left_right.symm, e1, e2,
@@ -168,33 +169,33 @@ theorem get_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.D
 theorem get_eval_any {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.Distinct)
     (hP : HasBags N P) {t x : Value} {d : Nat} {m : Int} (h : Mult O P N t x d m) :
     ∀ (fuel : Int) (tps : List Ty) (tenv : List TypeBinding),
-      call O P fuel N.get tps tenv [t, x] = .Ok (.IntV m) ∨
-        call O P fuel N.get tps tenv [t, x] = .OutOfFuel := by
+      fcall noGraph O P fuel N.get tps tenv [t, x] = .Ok (.IntV m) ∨
+        fcall noGraph O P fuel N.get tps tenv [t, x] = .OutOfFuel := by
   induction h with
   | leaf tps x =>
     intro fuel tps' tenv
     by_cases hf : fuel ≤ 0
-    · right; rw [call, dite_eq_left_of_eq_true (eq_true hf)]
+    · right; rw [fcallA, dite_eq_left_of_eq_true (eq_true hf)]
     · left; exact get_eval hO hN hP (Mult.leaf tps x) fuel tps' tenv (by simp; omega)
   | elem tps k x n same hsame =>
     intro fuel tps' tenv
     by_cases hf : fuel ≤ 0
-    · right; rw [call, dite_eq_left_of_eq_true (eq_true hf)]
+    · right; rw [fcallA, dite_eq_left_of_eq_true (eq_true hf)]
     · left; exact get_eval hO hN hP (Mult.elem tps k x n same hsame) fuel tps' tenv
         (by simp; omega)
   | node tps op l r x d1 d2 m1 m2 _ _ ih1 ih2 =>
     intro fuel tps' tenv
     by_cases hf : fuel ≤ 0
-    · right; rw [call, dite_eq_left_of_eq_true (eq_true hf)]
+    · right; rw [fcallA, dite_eq_left_of_eq_true (eq_true hf)]
     cases P with
     | Program fs cs ss is eq _ =>
     obtain ⟨hget, hnode, helem⟩ := hP
-    rw [call, dite_eq_right_of_eq_false (eq_false hf)]
+    rw [fcallA, dite_eq_right_of_eq_false (eq_false hf)]
     simp only [hget, bind_all, getBody]
     rcases ih1 (fuel - 1) [Ty.TypeParameter N.T] (bind_types [N.T] tps' tenv) with e1 | e1 <;>
       rcases ih2 (fuel - 1) [Ty.TypeParameter N.T] (bind_types [N.T] tps' tenv) with e2 | e2 <;>
       by_cases h0 : op = 0 <;> by_cases h1 : op = 1 <;> by_cases hle : m1 ≤ m2 <;>
-        simp [eval, eval_bool, eval_list, lookup_var, env_vars, env_bind, env_types, hnode,
+        simp [fevalA, feval_boolA, feval_listA, lookup_var, env_vars, env_bind, env_types, hnode,
           select_field, hN.op_left, hN.op_right, hN.left_right, hN.b_x, hN.b_x.symm, hN.b_v1,
           hN.b_v1.symm, hN.b_v2, hN.b_v2.symm, hN.x_v1, hN.x_v1.symm, hN.x_v2, hN.x_v2.symm,
           hN.v1_v2, hN.v1_v2.symm, hN.op_left.symm, hN.op_right.symm, hN.left_right.symm, e1, e2,
@@ -270,7 +271,7 @@ theorem same_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.
     {t : Value} {dk : Nat} {ks : List Value} (h : Shape N K t dk ks) :
     ∀ (fuel : Int) (tps : List Ty) (tenv : List TypeBinding),
       (dk : Int) + max d1 d2 + 1 < fuel →
-      call O P fuel same tps tenv [t, a, b] = .Ok (.BoolV (decide (∀ k ∈ ks, f k = g k))) := by
+      fcall noGraph O P fuel same tps tenv [t, a, b] = .Ok (.BoolV (decide (∀ k ∈ ks, f k = g k))) := by
   induction h with
   | leaf tps =>
     intro fuel tps' tenv hf
@@ -278,9 +279,9 @@ theorem same_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.
     | Program fs cs ss is eqm _ =>
     obtain ⟨hget, hnode, helem⟩ := hP
     obtain ⟨_, hsame⟩ := hE
-    rw [call, dite_eq_right_of_eq_false (eq_false (by omega))]
+    rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
     simp only [hsame, bind_all, sameBody]
-    simp [eval, eval_bool, eval_and, lookup_var, env_vars, hN.node_leaf, hN.elem_leaf]
+    simp [fevalA, feval_boolA, feval_andA, lookup_var, env_vars, hN.node_leaf, hN.elem_leaf]
   | elem tps k n hk =>
     intro fuel tps' tenv hf
     have e1 := fun tenv' => get_eval hO hN hP (ha k hk) (fuel - 1) [Ty.TypeParameter N.T] tenv'
@@ -291,9 +292,9 @@ theorem same_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.
     | Program fs cs ss is eqm _ =>
     obtain ⟨hget, hnode, helem⟩ := hP
     obtain ⟨_, hsame⟩ := hE
-    rw [call, dite_eq_right_of_eq_false (eq_false (by omega))]
+    rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
     simp only [hsame, bind_all, sameBody]
-    simp [eval, eval_bool, eval_and, eval_list, lookup_var, env_vars, env_types, hN.node_elem,
+    simp [fevalA, feval_boolA, feval_andA, feval_listA, lookup_var, env_vars, env_types, hN.node_elem,
       helem, select_field, hN.key_value, hk1, hk2, h12, hk1.symm, hk2.symm, h12.symm, e1, e2,
       hO.value_eq]
   | node tps op l r dl dr ks1 ks2 _ _ ih1 ih2 =>
@@ -304,7 +305,7 @@ theorem same_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.
     | Program fs cs ss is eqm _ =>
     obtain ⟨hget, hnode, helem⟩ := hP
     obtain ⟨_, hsame⟩ := hE
-    rw [call, dite_eq_right_of_eq_false (eq_false (by omega))]
+    rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
     simp only [hsame, bind_all, sameBody]
     have hd : decide (∀ k ∈ ks1 ++ ks2, f k = g k) =
         (decide (∀ k ∈ ks1, f k = g k) && decide (∀ k ∈ ks2, f k = g k)) := by
@@ -313,7 +314,7 @@ theorem same_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.
     generalize decide (∀ k ∈ ks1, f k = g k) = x1 at e1
     generalize decide (∀ k ∈ ks2, f k = g k) = x2 at e2
     cases x1 <;> cases x2 <;>
-      simp [eval, eval_bool, eval_and, eval_list, lookup_var, env_vars, env_types, hnode,
+      simp [fevalA, feval_boolA, feval_andA, feval_listA, lookup_var, env_vars, env_types, hnode,
         select_field, hN.op_left, hN.op_right, hN.left_right, hN.op_left.symm, hN.op_right.symm,
         hN.left_right.symm, hk1, hk2, h12, hk1.symm, hk2.symm, h12.symm, e1, e2]
 
@@ -326,13 +327,13 @@ theorem equal_call {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N
     {ks1 ks2 : List Value} (sa : Shape N K a da ks1) (sb : Shape N K b db ks2)
     (ha : ∀ w, K w → Mult O P N a w d1 (f w)) (hb : ∀ w, K w → Mult O P N b w d2 (g w)) :
     (∀ fuel : Int,
-      call O P fuel eq tps [] [a, b] = .Ok (.BoolV (decide (∀ k ∈ ks1 ++ ks2, f k = g k))) ∨
-        call O P fuel eq tps [] [a, b] = .OutOfFuel) ∧
+      fcall noGraph O P fuel eq tps [] [a, b] = .Ok (.BoolV (decide (∀ k ∈ ks1 ++ ks2, f k = g k))) ∨
+        fcall noGraph O P fuel eq tps [] [a, b] = .OutOfFuel) ∧
     ∃ m : Int, ∀ fuel : Int, m ≤ fuel →
-      call O P fuel eq tps [] [a, b] = .Ok (.BoolV (decide (∀ k ∈ ks1 ++ ks2, f k = g k))) := by
+      fcall noGraph O P fuel eq tps [] [a, b] = .Ok (.BoolV (decide (∀ k ∈ ks1 ++ ks2, f k = g k))) := by
   obtain ⟨same, keys, c1, c2, hk1, hk2, hc, hE⟩ := hE
   have key : ∀ fuel : Int, (max da db : Int) + max d1 d2 + 2 < fuel →
-      call O P fuel eq tps [] [a, b] = .Ok (.BoolV (decide (∀ k ∈ ks1 ++ ks2, f k = g k))) := by
+      fcall noGraph O P fuel eq tps [] [a, b] = .Ok (.BoolV (decide (∀ k ∈ ks1 ++ ks2, f k = g k))) := by
     intro fuel hf
     have e1 := fun tenv' => same_eval hO hN hP hE hk1 hk2 hc ha hb sa (fuel - 1)
       [Ty.TypeParameter N.T] tenv' (by omega)
@@ -341,7 +342,7 @@ theorem equal_call {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N
     cases P with
     | Program fs cs ss is eqm _ =>
     obtain ⟨heq, _⟩ := hE
-    rw [call, dite_eq_right_of_eq_false (eq_false (by omega))]
+    rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
     simp only [heq, bind_all, equalsBody]
     have hd : decide (∀ k ∈ ks1 ++ ks2, f k = g k) =
         (decide (∀ k ∈ ks1, f k = g k) && decide (∀ k ∈ ks2, f k = g k)) := by
@@ -350,11 +351,11 @@ theorem equal_call {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N
     generalize decide (∀ k ∈ ks1, f k = g k) = x1 at e1
     generalize decide (∀ k ∈ ks2, f k = g k) = x2 at e2
     cases x1 <;> cases x2 <;>
-      simp [eval, eval_bool, eval_and, eval_list, lookup_var, env_vars, env_types, h12,
+      simp [fevalA, feval_boolA, feval_andA, feval_listA, lookup_var, env_vars, env_types, h12,
         h12.symm, e1, e2]
   refine ⟨fun fuel => ?_, (max da db : Int) + max d1 d2 + 3, fun fuel hf => key fuel (by omega)⟩
   have hbig := key (max fuel ((max da db : Int) + max d1 d2 + 3)) (by omega)
-  rcases Inox.Bridge.call_mono_all (P := P) hO (Int.le_max_left fuel
+  rcases Inox.FMono.fcall_mono_all (P := P) hO (Int.le_max_left fuel
     ((max da db : Int) + max d1 d2 + 3)) eq tps [] [a, b] with h | h
   · exact .inr h
   · exact .inl (h ▸ hbig)
@@ -379,45 +380,45 @@ variable {O : Oracle} {P : Program} {N : Names} {inv bi eq : Id} {fuel : Int}
 
 theorem construct_leaf (hN : N.Distinct) (hS : HasSort N inv bi eq P) {fuel : Int}
     (hf : 0 < fuel) (env : Env) (tps : List Ty) :
-    construct O P fuel env N.leaf tps [] =
+    fconstruct noGraph O P fuel env N.leaf tps [] =
       .Ok (.ADTV N.leaf (erase_all (O.resolve_all (env_types env) tps)) []) := by
   cases P with
   | Program fs cs ss is eqs _ =>
   obtain ⟨hinv, hsort, hleaf⟩ := hS
-  rw [construct]
+  rw [fconstructA]
   simp only [hleaf, hsort]
-  rw [call, dite_eq_right_of_eq_false (eq_false (by omega))]
+  rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
   simp only [hinv, bind_all, invBody]
-  simp [eval, eval_or, eval_bool, lookup_var, env_vars, hN.elem_leaf]
+  simp [fevalA, feval_orA, feval_boolA, lookup_var, env_vars, hN.elem_leaf]
 
 theorem construct_node (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv bi eq P)
     {fuel : Int} (hf : 0 < fuel) (env : Env) (tps : List Ty) (vs : List Value) :
-    construct O P fuel env N.node tps vs =
+    fconstruct noGraph O P fuel env N.node tps vs =
       .Ok (.ADTV N.node (erase_all (O.resolve_all (env_types env) tps)) vs) := by
   cases P with
   | Program fs cs ss is eqs _ =>
   obtain ⟨hinv, hsort, hleaf⟩ := hS
   obtain ⟨hget, hnode, helem⟩ := hP
-  rw [construct]
+  rw [fconstructA]
   simp only [hnode, hsort]
-  rw [call, dite_eq_right_of_eq_false (eq_false (by omega))]
+  rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
   simp only [hinv, bind_all, invBody]
-  simp [eval, eval_or, eval_bool, lookup_var, env_vars, hN.node_elem, hN.node_elem.symm]
+  simp [fevalA, feval_orA, feval_boolA, lookup_var, env_vars, hN.node_elem, hN.node_elem.symm]
 
 theorem construct_elem (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv bi eq P)
     {fuel : Int} (hf : 0 < fuel) (env : Env) (tps : List Ty) (k : Value) {n : Int}
     (hn : 0 ≤ n) :
-    construct O P fuel env N.elem tps [k, .IntV n] =
+    fconstruct noGraph O P fuel env N.elem tps [k, .IntV n] =
       .Ok (.ADTV N.elem (erase_all (O.resolve_all (env_types env) tps)) [k, .IntV n]) := by
   cases P with
   | Program fs cs ss is eqs _ =>
   obtain ⟨hinv, hsort, hleaf⟩ := hS
   obtain ⟨hget, hnode, helem⟩ := hP
-  rw [construct]
+  rw [fconstructA]
   simp only [helem, hsort]
-  rw [call, dite_eq_right_of_eq_false (eq_false (by omega))]
+  rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
   simp only [hinv, bind_all, invBody]
-  simp [eval, eval_or, eval_bool, lookup_var, env_vars, helem, select_field, hN.key_value, arith_le,
+  simp [fevalA, feval_orA, feval_boolA, lookup_var, env_vars, helem, select_field, hN.key_value, arith_le,
     arith_lt, Int.not_lt.2 hn]
 
 end Construct
@@ -760,7 +761,7 @@ theorem enc_get (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hE : KeyEq 
     {xs : List BagEntry} (hxs : Canon E K xs) {t w : Value} (h : Enc O P N K E xs t) (hw : K w)
     (tps : List Ty) (tenv : List TypeBinding) :
     ∃ m, O.bag_get P fuel xs w = .Ok m ∧
-      ∃ fuel, call O P fuel N.get tps tenv [t, w] = .Ok (.IntV m) := by
+      ∃ fuel, fcall noGraph O P fuel N.get tps tenv [t, w] = .Ok (.IntV m) := by
   obtain ⟨_, d, hd⟩ := h
   exact ⟨_, bag_get_eq hO hE hxs hw, d + 1, get_eval hO hN hP (hd w hw) _ tps tenv (by omega)⟩
 
@@ -912,9 +913,9 @@ theorem enc_equal (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) {eq b1 b2 
     {tps : List Ty} {xs ys : List BagEntry} (hxs : Canon E K xs) (hys : Canon E K ys)
     (ha : Enc O P N K E xs a) (hb : Enc O P N K E ys b) :
     let r := decide (∀ w, K w → mult E xs w = mult E ys w)
-    (∀ fuel : Int, call O P fuel eq tps [] [a, b] = .Ok (.BoolV r) ∨
-        call O P fuel eq tps [] [a, b] = .OutOfFuel) ∧
-    ∃ m : Int, ∀ fuel : Int, m ≤ fuel → call O P fuel eq tps [] [a, b] = .Ok (.BoolV r) := by
+    (∀ fuel : Int, fcall noGraph O P fuel eq tps [] [a, b] = .Ok (.BoolV r) ∨
+        fcall noGraph O P fuel eq tps [] [a, b] = .OutOfFuel) ∧
+    ∃ m : Int, ∀ fuel : Int, m ≤ fuel → fcall noGraph O P fuel eq tps [] [a, b] = .Ok (.BoolV r) := by
   obtain ⟨⟨da, ks1, sa⟩, d1, h1⟩ := ha
   obtain ⟨⟨db, ks2, sb⟩, d2, h2⟩ := hb
   have e : (∀ k ∈ ks1 ++ ks2, mult E xs k = mult E ys k) ↔
@@ -954,9 +955,9 @@ section Expressions
 variable {O : Oracle} {P : Program} {N : Names} {K : Value → Prop} {E : Value → Value → Bool} {fuel : Int}
 
 theorem eval_bag_ok {fuel : Int} {env : Env} {e : Expr} {b : Value}
-    (h : eval_bag O P fuel env e = .Ok b) :
-    eval O P fuel env e = .Ok b ∧ ∃ t xs, b = .BagV t xs := by
-  rw [eval_bag] at h
+    (h : feval_bag noGraph O P fuel env e = .Ok b) :
+    feval noGraph O P fuel env e = .Ok b ∧ ∃ t xs, b = .BagV t xs := by
+  rw [feval_bagA] at h
   split at h
   · next v hv =>
     split at h
@@ -966,8 +967,8 @@ theorem eval_bag_ok {fuel : Int} {env : Env} {e : Expr} {b : Value}
   · cases h
 
 theorem eval_bool_ok {fuel : Int} {env : Env} {e : Expr} {b : Bool}
-    (h : eval_bool O P fuel env e = .Ok b) : eval O P fuel env e = .Ok (.BoolV b) := by
-  rw [eval_bool] at h
+    (h : feval_bool noGraph O P fuel env e = .Ok b) : feval noGraph O P fuel env e = .Ok (.BoolV b) := by
+  rw [feval_boolA] at h
   split at h
   · next v hv =>
     split at h
