@@ -113,6 +113,47 @@ theorem val_of_exp (hO : O.Sound) {r : Bool} {env : Env} {e : Expr}
 theorem bool_inv {r b : Bool} (h : Truth G O P r (.val (.BoolV b))) : r = b := by
   cases h; rfl
 
+/-- A quantifier that holds or fails evaluates to itself, and so does its value. -/
+theorem forall_val {r : Bool} {env : Env} {ps : List Param} {body : Expr}
+    (h : Truth G O P r (.exp env (.Forall ps body))) :
+    Truth G O P r (.val (.PropV (.Forall ps body) env)) := by
+  cases h with
+  | exp n v hv t => rw [feval] at hv; cases hv; exact t
+
+/-- A quantifier holds or fails as a value does. -/
+theorem forall_exp {r : Bool} {env : Env} {ps : List Param} {body : Expr}
+    (h : Truth G O P r (.val (.PropV (.Forall ps body) env))) :
+    Truth G O P r (.exp env (.Forall ps body)) :=
+  .exp 0 _ (by rw [feval]) h
+
+/-- What a quantifier that holds or fails says of its body: the questions of the types of its
+parameters are well-founded, and it fails with values of these types for which its body fails,
+or holds with its body holding for all of them. -/
+theorem forall_inv {r : Bool} {tys : List TypeBinding} {vars : List Binding} {ps : List Param}
+    {body : Expr} (h : Truth G O P r (.exp (.Env tys vars) (.Forall ps body))) :
+    (∀ vs, O.WF (.params_have_types P (.Env tys vars) vs ps)) ∧
+    ((r = false ∧ ∃ vs bs, O.params_have_types P (.Env tys vars) vs ps = true ∧
+        bind_all (param_ids ps) vs = .Ok bs ∧
+        Truth G O P false (.exp (.Env tys (append_env bs vars)) body)) ∨
+      (r = true ∧ ∀ vs, O.params_have_types P (.Env tys vars) vs ps = true →
+        ∃ bs, bind_all (param_ids ps) vs = .Ok bs ∧
+          Truth G O P true (.exp (.Env tys (append_env bs vars)) body))) := by
+  cases forall_val h with
+  | forallT hw hb ha =>
+    exact ⟨hw, .inr ⟨rfl, fun vs ht => let ⟨bs, e⟩ := hb vs ht; ⟨bs, e, ha vs bs ht e⟩⟩⟩
+  | forallF hw vs bs ht hbs hf => exact ⟨hw, .inl ⟨rfl, vs, bs, ht, hbs, hf⟩⟩
+
+/-- An expression whose values are Booleans evaluates to `true` when it holds and to `false`
+when it fails. -/
+theorem to_bool {r : Bool} {env : Env} {e : Expr} (h : Truth G O P r (.exp env e))
+    (hb : ∀ n v, feval G O P n env e = .Ok v → ∃ b, v = .BoolV b) :
+    ∃ n, feval G O P n env e = .Ok (.BoolV r) := by
+  cases h with
+  | exp n v hv t =>
+    obtain ⟨b, rfl⟩ := hb n v hv
+    cases bool_inv t
+    exact ⟨n, hv⟩
+
 /-- No item both holds and fails. -/
 theorem det (hO : O.Sound) {r : Bool} {i : Item} (h : Truth G O P r i) :
     ∀ {r' : Bool}, Truth G O P r' i → r = r' := by
