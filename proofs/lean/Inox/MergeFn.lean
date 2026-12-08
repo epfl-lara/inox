@@ -365,7 +365,7 @@ def mergeCall (h c p1 p2 p3 : Id) : Expr :=
 
 /-- The body of the function that merges, of the parameters `p1`, `p2` and `p3`. -/
 def mergeBody (h c p1 p2 p3 x : Id) (T : Ty) : Expr :=
-  .Assume (.Forall [.Param x T] (.Equals (.MapApply (mergeCall h c p1 p2 p3) (.Variable x))
+  .Assume (.BoolForall [.Param x T] (.Equals (.MapApply (mergeCall h c p1 p2 p3) (.Variable x))
       (.IfExpr (.ElementOfSet (.Variable x) (.Variable p1))
         (.MapApply (.Variable p2) (.Variable x)) (.MapApply (.Variable p3) (.Variable x)))))
     (mergeCall h c p1 p2 p3)
@@ -377,10 +377,10 @@ theorem mergeCall_eval {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env 
     (h3 : lookup_var (env_vars env) p3 = .Ok m2) :
     feval G O P fuel env (mergeCall h c p1 p2 p3) = mergeG [cv, ks, m1, m2] := by
   have ec : fcall G O P fuel c [] (env_types env) [] = .Ok cv := by
-    rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hGc]
+    rw [fcall, dite_eq_right_of_eq_false (eq_false (by omega)), hGc]
     exact hcv
-  simp only [mergeCall, fevalA, feval_listA, ec, h1, h2, h3]
-  rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hGh]
+  simp only [mergeCall, feval, feval_list, ec, h1, h2, h3]
+  rw [fcall, dite_eq_right_of_eq_false (eq_false (by omega)), hGh]
 
 theorem pht_single {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {x : Id} {T : Ty}
     (hw : ∀ w, O.WF (.has_type P env w T)) (vs : List Value) :
@@ -596,7 +596,7 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
     have sc := set_contains_eq hO hne hku hK
     have hv1 := lookK_keyV (w := u) (keyV_of_ve hwk hd1) hxv
     have hv2 := lookK_keyV (w := u) (keyV_of_ve hwk hd2) hyv
-    simp only [fevalA, feval_boolA, feval_setA, env_vars] at ec ⊢
+    simp only [feval, feval_bool, feval_set, env_vars] at ec ⊢
     simp only [ec, mergeG, lx, lp1, lp2, lp3, set_elems, sc, g0, g1, g2, lookK_merge]
     by_cases hc : ∃ y ∈ kl, κ y = κ u
     · simp only [hc, if_true, decide_true, dite_true, key_eq hO hne hv1 hv1]
@@ -629,7 +629,7 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
       split
       · next hv => exact hq vs hv
       · rfl)
-  rw [mergeBody, fevalA, feval_boolA, hfa]
+  rw [mergeBody, feval, feval_bool, hfa]
   simp only [dite_true]
   exact hcall _ []
 
@@ -637,7 +637,7 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
 the parameter of the quantifier and its type. -/
 def mergeShape : FunDef → Option (Id × Id × Id × Id × Id × Id × Ty)
   | .FunDef _ [] [p1, p2, p3]
-      (.Assume (.Forall [.Param x T] (.Equals (.MapApply (.FunctionInvocation h [] [
+      (.Assume (.BoolForall [.Param x T] (.Equals (.MapApply (.FunctionInvocation h [] [
           .FunctionInvocation c [] [], .Variable q1, .Variable q2, .Variable q3]) (.Variable x1))
         (.IfExpr (.ElementOfSet (.Variable x2) (.Variable q4))
           (.MapApply (.Variable q5) (.Variable x3)) (.MapApply (.Variable q6) (.Variable x4)))))

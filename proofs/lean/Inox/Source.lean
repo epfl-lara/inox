@@ -138,11 +138,11 @@ def backG (tl : List native_String) (al : BackHints) (gl : List native_String) :
   | .ite (.xor c (.Boolean false)) a _ => .Assume (backG tl al gl c) (backG tl al gl a)
   | .ite c a b => .IfExpr (backG tl al gl c) (backG tl al gl a) (backG tl al gl b)
   | .not (.exists s T (.exists s' T' (.exists s'' T'' (.not b)))) =>
-    .Forall [.Param (idOf s) (tyOf tl T), .Param (idOf s') (tyOf tl T'), .Param (idOf s'') (tyOf tl T'')]
+    .BoolForall [.Param (idOf s) (tyOf tl T), .Param (idOf s') (tyOf tl T'), .Param (idOf s'') (tyOf tl T'')]
       (backG tl al gl b)
   | .not (.exists s T (.exists s' T' (.not b))) =>
-    .Forall [.Param (idOf s) (tyOf tl T), .Param (idOf s') (tyOf tl T')] (backG tl al gl b)
-  | .not (.exists s T (.not b)) => .Forall [.Param (idOf s) (tyOf tl T)] (backG tl al gl b)
+    .BoolForall [.Param (idOf s) (tyOf tl T), .Param (idOf s') (tyOf tl T')] (backG tl al gl b)
+  | .not (.exists s T (.not b)) => .BoolForall [.Param (idOf s) (tyOf tl T)] (backG tl al gl b)
   | .not a => .Not (backG tl al gl a)
   | .Var s _ => .Variable (idOf s)
   | .imp a b => .Implies (backG tl al gl a) (backG tl al gl b)
@@ -827,7 +827,7 @@ def inferArgs (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List Expr 
 /-- `p` is an assumption of `HasTy.assumeAll`: the universal quantifier of a parameter of
 `bindsTy`, named after no function, over a Boolean. -/
 def inferForall (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
-  | .Forall ps q =>
+  | .BoolForall ps q =>
     match ps with
     | [.Param x T] =>
       bindsTy D T && S.all (fun s => x != s.name) && decide (Unreserved (nm x)) &&
@@ -837,11 +837,11 @@ def inferForall (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr →
 end
 
 theorem inferForall_spec {D : List Data} (hF : FoData D) {S : List Sig} {Γ : List (Id × Ty)} :
-    ∀ {p : Expr}, inferForall D S Γ p = true → ∃ x T q, p = .Forall [.Param x T] q ∧
+    ∀ {p : Expr}, inferForall D S Γ p = true → ∃ x T q, p = .BoolForall [.Param x T] q ∧
       QBinder D S x T ∧ infer D S ((x, T) :: Γ) q = some .bool := by
   intro p h
   cases p with
-  | Forall ps q =>
+  | BoolForall ps q =>
     simp only [inferForall] at h
     split at h
     · rename_i x T
@@ -1715,8 +1715,8 @@ private theorem infer_sound_assume (hF : FoData D) (S : List Sig) (Γ : List (Id
     · exact .assume (ih.sInfer Γ p (by simp; omega) .bool hp) (ih.sInfer Γ b (by simp) k h)
     · have hf : inferForall D S Γ p = true := by simpa [hp] using hc
       obtain ⟨x, T, q, rfl, hB, hq⟩ := inferForall_spec hF hf
-      have : sizeOf q < sizeOf (Expr.Assume (.Forall [.Param x T] q) b) := by
-        simp only [Expr.Assume.sizeOf_spec, Expr.Forall.sizeOf_spec]; omega
+      have : sizeOf q < sizeOf (Expr.Assume (.BoolForall [.Param x T] q) b) := by
+        simp only [Expr.Assume.sizeOf_spec, Expr.BoolForall.sizeOf_spec]; omega
       exact .assumeAll hB (ih.sInfer ((x, T) :: Γ) q (by simp; omega) .bool hq)
           (ih.sInfer Γ b (by simp) k h)
   · cases h
@@ -1883,7 +1883,7 @@ private theorem infer_sound_step (_hD : DataOk D) (hF : FoData D) (S : List Sig)
   | .IsConstructor _ _, hlt, k, h => infer_sound_isConstructor S Γ k
       (ih.mono (Nat.le_of_lt_succ hlt)) h
   | .ADTSelector _ _, hlt, k, h => infer_sound_adtSelector S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
-  | .Let _ _ _, _, k, h | .Lambda _ _, _, k, h | .Forall _ _, _, k, h
+  | .Let _ _ _, _, k, h | .Lambda _ _, _, k, h | .BoolForall _ _, _, k, h
   | .UninterpretedCall _ _ _, _, k, h | .Error, _, k, h | .CharLiteral _, _, k, h
   | .FPLiteral _ _ _, _, k, h | .UnitLiteral, _, k, h
   | .RoundNearestTiesToEven, _, k, h | .RoundNearestTiesToAway, _, k, h
@@ -2597,10 +2597,10 @@ def varsCheck (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Bool :=
 quantifier of parameters of types of `bindsTy`, of distinct names, named after no function, over
 a Boolean. -/
 def formulaCheck (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
-  | .Forall [.Param x T] b =>
+  | .BoolForall [.Param x T] b =>
     bindsTy D T && S.all (fun s => x != s.name) &&
       decide (Unreserved (nm x)) && decide (infer D S ((x, T) :: Γ) b = some .bool)
-  | .Forall ps b =>
+  | .BoolForall ps b =>
     let qs := paramPairs ps
     !qs.isEmpty && decide (qs.map Prod.fst).Nodup &&
       qs.all (fun p => bindsTy D p.2 && S.all (fun s => p.1 != s.name) &&

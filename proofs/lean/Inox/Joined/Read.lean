@@ -1148,7 +1148,7 @@ theorem fapply_interp {O : Oracle} {P : Program} {fuel : Int} {T : Ty} {ps : Lis
     fapply noGraph O P fuel (interpClosure T ps b) vs =
       feval noGraph O P (fuel - 1) (.Env [] bs) b := by
   simp only [interpClosure]
-  rw [fapplyA]
+  rw [fapply]
   simp only [hpos, dite_false, param_ids_interpParams, hbs, append_env_nil]
 
 /-- The predicates that `pevalE` evaluates: comparisons of integers, negations and literals. -/
@@ -2728,7 +2728,7 @@ def neverTop : Nat → Expr → Bool
     match e with
     | .And es => es.any (neverTop n)
     | .Assume _ a => neverTop n a
-    | .Forall ps body => ps.all (fun | .Param _ T => inhabited T) &&
+    | .BoolForall ps body => ps.all (fun | .Param _ T => inhabited T) &&
       Inox.Closures.never 1000 true body
     | _ => false
 
@@ -2769,14 +2769,14 @@ theorem pht_inhabitants {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typin
 of its parameters. -/
 theorem forall_inst_true {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
     {vars : List Binding} {ps : List Param} {body : Expr} {vs : List Value}
-    (h : feval noGraph O P fuel (.Env [] vars) (.Forall ps body) = .Ok (.BoolV true))
+    (h : feval noGraph O P fuel (.Env [] vars) (.BoolForall ps body) = .Ok (.BoolV true))
     (hvs : O.params_have_types P (.Env [] vars) vs ps = true) :
     ∃ bs, feval noGraph O P fuel (.Env [] (append_env bs vars)) body = .Ok (.BoolV true) := by
   obtain ⟨_, h⟩ := feval_bool_forall_inv h
   rcases h with ⟨h, _⟩ | ⟨_, h⟩
   · cases h
   rcases ftyped_ok hO (h vs) with ⟨_, this⟩ | ⟨hf, _⟩
-  · simp only [finstanceA] at this
+  · simp only [finstance] at this
     split at this
     · next bs _ => exact ⟨bs, this⟩
     · cases this
@@ -3454,7 +3454,7 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
       match primTy base, (readExpr c 1000 p).toOption with
       -- but where the predicate is `false`, which `neEmpty` reads as the empty set
       | some T, some e => if pureOver y e && !(e matches .BooleanLiteral false) then
-          some (x, .SetType T, .Forall [.Param y T]
+          some (x, .SetType T, .BoolForall [.Param y T]
           (.Implies (.ElementOfSet (.Variable y) (.Variable x)) e)) else none
       | _, _ => none
     | _ => none

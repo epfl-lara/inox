@@ -2455,13 +2455,26 @@ A proposition is evaluated to a value that holds it, with the environment, as
 a lambda is to a closure: evaluation doesn't look inside it, and nothing
 evaluates differently depending on whether it holds. A quantifier is a
 proposition. Whether a proposition holds is given by its term: a quantifier
-holds when its body holds for all the values of its parameters' types, and
-the connectives, conditions and equalities on propositions are read
-logically. Their operands are expressions that evaluate to Booleans or to
-propositions, for some fuel: an operand holds when it evaluates to `true`, or
-to a proposition that holds. An assumption of a proposition evaluates its body
-without deciding the proposition, which is a matter of types rather than of
-evaluation.
+holds when its body holds for all the values of its parameters' types. The
+operands of the connectives, conditions and equalities on propositions are
+expressions that evaluate to Booleans or to propositions, for some fuel: an
+operand holds when it evaluates to `true`, or to a proposition that holds. An
+assumption of a proposition evaluates its body without deciding the
+proposition, which is a matter of types rather than of evaluation.
+
+A proposition has three truth values, as a Boolean expression has: it holds,
+it fails, or it does neither, as an expression evaluates to `true`, to
+`false`, or to no value. An operand fails when it evaluates to `false`, or to
+a proposition that fails, and it does neither when it has no value, whatever
+the fuel. A quantifier fails when its body fails for some values of its
+parameters' types, and does neither when its body holds or has no value for
+each of them, with no value for some. The negation of a proposition holds
+when the proposition fails, not when it merely doesn't hold: the negation of
+a quantifier whose body gets stuck, or doesn't terminate, on the only values
+that it doesn't hold for, doesn't hold either. The connectives read their
+operands in order, as those of Booleans evaluate them: a conjunction fails
+when an operand fails and those before it hold, and does neither when one
+does neither and those before it hold.
 
 As evaluation never asks whether a proposition holds, the oracle's answers to
 the questions of types are an equation rather than a recursion only through
@@ -2487,6 +2500,13 @@ proposition that quantifies over this refinement.
     ((PropV t env) (prop-holds P env t))
     (_ false)))
 
+;; a Boolean fails when it is `false`, and a proposition when its term does
+(define (value-fails (P Program) (v Value)) Bool
+  (match v
+    ((BoolV b) (not b))
+    ((PropV t env) (prop-fails P env t))
+    (_ false)))
+
 (define (prop-holds (P Program) (env Env) (t Expr)) Bool
   (match t
     ((Forall params body)
@@ -2499,24 +2519,67 @@ proposition that quantifies over this refinement.
                 (_ false)))))))
     ((PropAnd es) (all-hold P env es))
     ((PropOr es) (some-holds P env es))
-    ((PropImplies l r) (or (not (holds P env l)) (holds P env r)))
-    ((PropNot a) (not (holds P env a)))
-    ((PropEquals l r) (= (holds P env l) (holds P env r)))
-    ((PropIf c a b) (if (holds P env c) (holds P env a) (holds P env b)))
+    ((PropImplies l r) (or (fails P env l) (and (holds P env l) (holds P env r))))
+    ((PropNot a) (fails P env a))
+    ((PropEquals l r)
+      (or (and (holds P env l) (holds P env r)) (and (fails P env l) (fails P env r))))
+    ((PropIf c a b)
+      (or (and (holds P env c) (holds P env a)) (and (fails P env c) (holds P env b))))
     ((ExtEquals l r)
       (exists ((fuel Int) (a Value) (b Value))
         (and (and (= (eval P fuel env l) (Ok a)) (= (eval P fuel env r) (Ok b))) (ext-equal P a b))))
     (_ false)))
+
+(define (prop-fails (P Program) (env Env) (t Expr)) Bool
+  (match t
+    ((Forall params body)
+      (exists ((vs (List Value)))
+        (and (params-have-types P env vs params)
+          (match env
+            ((Env tys vars)
+              (match (bind-all (param-ids params) vs)
+                ((Ok bs) (fails P (Env tys (append-env bs vars)) body))
+                (_ false)))))))
+    ((PropAnd es) (some-fails P env es))
+    ((PropOr es) (all-fail P env es))
+    ((PropImplies l r) (and (holds P env l) (fails P env r)))
+    ((PropNot a) (holds P env a))
+    ((PropEquals l r)
+      (or (and (holds P env l) (fails P env r)) (and (fails P env l) (holds P env r))))
+    ((PropIf c a b)
+      (or (and (holds P env c) (fails P env a)) (and (fails P env c) (fails P env b))))
+    ((ExtEquals l r)
+      (exists ((fuel Int) (a Value) (b Value))
+        (and (and (= (eval P fuel env l) (Ok a)) (= (eval P fuel env r) (Ok b)))
+          (not (ext-equal P a b)))))
+    (_ false)))
+
+;; an expression fails when it has a value that does
+(define (fails (P Program) (env Env) (prop Expr)) Bool
+  (exists ((fuel Int) (v Value))
+    (and (= (eval P fuel env prop) (Ok v)) (value-fails P v))))
 
 (define (all-hold (P Program) (env Env) (es (List Expr))) Bool
   (match es
     ((Nil) true)
     ((Cons e rest) (and (holds P env e) (all-hold P env rest)))))
 
+;; some operand holds, and those before it fail
 (define (some-holds (P Program) (env Env) (es (List Expr))) Bool
   (match es
     ((Nil) false)
-    ((Cons e rest) (or (holds P env e) (some-holds P env rest)))))
+    ((Cons e rest) (or (holds P env e) (and (fails P env e) (some-holds P env rest))))))
+
+;; some operand fails, and those before it hold
+(define (some-fails (P Program) (env Env) (es (List Expr))) Bool
+  (match es
+    ((Nil) false)
+    ((Cons e rest) (or (fails P env e) (and (holds P env e) (some-fails P env rest))))))
+
+(define (all-fail (P Program) (env Env) (es (List Expr))) Bool
+  (match es
+    ((Nil) true)
+    ((Cons e rest) (and (fails P env e) (all-fail P env rest)))))
 ```
 
 The equality of values that contain functions is a proposition (`ExtEquals`):

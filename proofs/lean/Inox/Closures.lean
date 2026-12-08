@@ -2205,7 +2205,7 @@ theorem refinesG_ADT {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr} {i :
 theorem refinesG_Forall (hO : O.Sound) {Fs : List Fact} {G : List (Id × Expr)}
     {ps : List Param} {b b' : Expr}
     (h : RefinesG (O := O) (P := P) [] (lamG ps G) b b') :
-    RefinesG (O := O) (P := P) Fs G (.Forall ps b) (.Forall ps b') := by
+    RefinesG (O := O) (P := P) Fs G (.BoolForall ps b) (.BoolForall ps b') := by
   intro fuel env w _ hG hw
   simp only [eval] at hw ⊢
   cases env with
@@ -2302,7 +2302,7 @@ def rewriteX (fe : Bool) (nc : Id → Bool)
   | Fs, G, 2 :: p, .Implies a b => (rewriteX fe nc r Fs G p b).map (.Implies a ·)
   | Fs, G, 1 :: p, .Assume q a => (rewriteX fe nc r Fs G p q).map (.Assume · a)
   | Fs, G, 2 :: p, .Assume q a => (rewriteX fe nc r Fs G p a).map (.Assume q ·)
-  | _, G, 2 :: p, .Forall ps b => (rewriteX fe nc r [] (lamG ps G) p b).map (.Forall ps ·)
+  | _, G, 2 :: p, .BoolForall ps b => (rewriteX fe nc r [] (lamG ps G) p b).map (.BoolForall ps ·)
   | Fs, G, (i + 1) :: p, .And es => (atIdx (rewriteX fe nc r Fs G p) i es).map .And
   | Fs, G, (i + 1) :: p, .Or es => (atIdx (rewriteX fe nc r Fs G p) i es).map .Or
   | Fs, G, (i + 1) :: p, .ADT c tps es =>
@@ -2442,7 +2442,7 @@ def subAt : List Nat → Expr → Option Expr
   | 2 :: p, .Implies _ b => subAt p b
   | 1 :: p, .Assume q _ => subAt p q
   | 2 :: p, .Assume _ a => subAt p a
-  | 2 :: p, .Forall _ b => subAt p b
+  | 2 :: p, .BoolForall _ b => subAt p b
   | (i + 1) :: p, .And es | (i + 1) :: p, .Or es | (i + 1) :: p, .ADT _ _ es =>
     match es.drop i with
     | t :: _ => subAt p t

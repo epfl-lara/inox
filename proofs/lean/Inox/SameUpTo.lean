@@ -97,9 +97,9 @@ theorem pairsL_feval {p : Expr → Expr → Option (List (Expr × Expr))}
       feval_or G O P fuel (.Env tys v1) as = feval_or G O P fuel (.Env tys v2) bs
   | [], [], _, _, _ => by
     refine ⟨?_, ?_, ?_⟩
-    · rw [feval_listA, feval_listA]
-    · rw [feval_andA, feval_andA]
-    · rw [feval_orA, feval_orA]
+    · rw [feval_list, feval_list]
+    · rw [feval_and, feval_and]
+    · rw [feval_or, feval_or]
   | [], _ :: _, _, h, _ => by simp [pairsL] at h
   | _ :: _, [], _, h, _ => by simp [pairsL] at h
   | a :: as, b :: bs, L, h, hL => by
@@ -108,9 +108,9 @@ theorem pairsL_feval {p : Expr → Expr → Option (List (Expr × Expr))}
     have hab := ih a b l hl hL.left
     obtain ⟨h1, h2, h3⟩ := pairsL_feval ih as bs r hr hL.right
     refine ⟨?_, ?_, ?_⟩
-    · rw [feval_listA, feval_listA, hab, h1]
-    · rw [feval_andA, feval_andA, feval_boolA, feval_boolA, hab, h2]
-    · rw [feval_orA, feval_orA, feval_boolA, feval_boolA, hab, h3]
+    · rw [feval_list, feval_list, hab, h1]
+    · rw [feval_and, feval_and, feval_bool, feval_bool, hab, h2]
+    · rw [feval_or, feval_or, feval_bool, feval_bool, hab, h3]
 
 set_option maxHeartbeats 4000000 in
 /-- Two expressions that are the same up to pairs of leaves that have the same results, at the
@@ -132,35 +132,35 @@ theorem pairsE_feval : ∀ (n : Nat) (e f : Expr) (L : List (Expr × Expr)),
       | exact leaf h
       | skip
     -- Not, UMinus
-    · simp only [fevalA, feval_boolA, ih _ _ _ h hL]
-    · simp only [fevalA, ih _ _ _ h hL]
+    · simp only [feval, feval_bool, ih _ _ _ h hL]
+    · simp only [feval, ih _ _ _ h hL]
     -- IsConstructor, ADTSelector
     · split at h
-      · subst_vars; simp only [fevalA, ih _ _ _ h hL]
+      · subst_vars; simp only [feval, ih _ _ _ h hL]
       · exact leaf h
     · split at h
-      · subst_vars; simp only [fevalA, ih _ _ _ h hL]
+      · subst_vars; simp only [feval, ih _ _ _ h hL]
       · exact leaf h
     -- the binary operations
     all_goals first
       | (obtain ⟨l, r, hl, hr, rfl⟩ := pairs2_some h
-         simp only [fevalA, feval_boolA, ih _ _ _ hl hL.left, ih _ _ _ hr hL.right]; done)
+         simp only [feval, feval_bool, ih _ _ _ hl hL.left, ih _ _ _ hr hL.right]; done)
       | skip
     -- IfExpr
     · obtain ⟨l, r, hl, hr, rfl⟩ := pairs2_some h
       obtain ⟨l2, r2, hl2, hr2, rfl⟩ := pairs2_some hr
-      simp only [fevalA, feval_boolA, ih _ _ _ hl hL.left, ih _ _ _ hl2 hL.right.left,
+      simp only [feval, feval_bool, ih _ _ _ hl hL.left, ih _ _ _ hl2 hL.right.left,
         ih _ _ _ hr2 hL.right.right]
     -- And, Or
-    · simp only [fevalA]; exact (pairsL_feval ih _ _ _ h hL).2.1
-    · simp only [fevalA]; exact (pairsL_feval ih _ _ _ h hL).2.2
+    · simp only [feval]; exact (pairsL_feval ih _ _ _ h hL).2.1
+    · simp only [feval]; exact (pairsL_feval ih _ _ _ h hL).2.2
     -- FunctionInvocation, ADT
     · split at h
       · next hc =>
         obtain ⟨rfl, h1, h2⟩ := hc
         simp only [List.isEmpty_iff] at h1 h2
         subst h1 h2
-        simp only [fevalA, (pairsL_feval ih _ _ _ h hL).1, env_types]
+        simp only [feval, (pairsL_feval ih _ _ _ h hL).1, env_types]
       · exact leaf h
     · split at h
       · next hc =>
@@ -169,8 +169,8 @@ theorem pairsE_feval : ∀ (n : Nat) (e f : Expr) (L : List (Expr × Expr)),
         subst h1 h2
         have hf : ∀ c tps vs, fconstruct G O P fuel (.Env tys v1) c tps vs =
             fconstruct G O P fuel (.Env tys v2) c tps vs := by
-          intro c tps vs; rw [fconstructA, fconstructA]; rfl
-        simp only [fevalA, (pairsL_feval ih _ _ _ h hL).1, hf]
+          intro c tps vs; rw [fconstruct, fconstruct]; rfl
+        simp only [feval, (pairsL_feval ih _ _ _ h hL).1, hf]
       · exact leaf h
 
 end

@@ -1678,12 +1678,12 @@ theorem rrOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {P : P
       simp only [baseTy, Option.some.injEq, Ty.FunctionType.injEq] at hxT
       obtain ⟨rfl, rfl⟩ := hxT
       have hn : ¬ n ≤ 0 := by
-        intro h0; rw [fcallA, dif_pos h0] at hv; cases hv
+        intro h0; rw [fcall, dif_pos h0] at hv; cases hv
       rw [fcall_graph (by simp only [appGraph, hgT]; rfl) hn] at hv
       refine ⟨⟨1, _, fcall_graph (unint_graph hυ hm hθ') (by omega) _ _ _⟩, ?_⟩
       intro m w hwm w' hw' htr
       have hm0 : ¬ m ≤ 0 := by
-        intro h0; rw [fcallA, dif_pos h0] at hwm; cases hwm
+        intro h0; rw [fcall, dif_pos h0] at hwm; cases hwm
       rw [fcall_graph (unint_graph hυ hm hθ') hm0] at hwm
       cases hwm
       simp only [List.zip_cons_cons, List.lookup_cons, beq_self_eq_true,
@@ -1938,7 +1938,7 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {
     simp [hxT, resTyOf]
   -- the application of the value of the variable
   have hm0 : ¬ m ≤ 0 := by
-    intro h0; rw [fcallA, dif_pos h0] at hw; cases hw
+    intro h0; rw [fcall, dif_pos h0] at hw; cases hw
   rw [fcall_graph (by simp only [appGraph, hg1T]; rfl) hm0] at hw
   obtain ⟨i, rfl⟩ := hwsI w0' List.mem_cons_self
   simp only [trV] at htr
@@ -1984,7 +1984,7 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {
   simp only [Bool.and_eq_true] at ht0
   have hf := ht0.1.2
   have hn0 : ¬ n ≤ 0 := by
-    intro h0; rw [fcallA, dif_pos h0] at hv'; cases hv'
+    intro h0; rw [fcall, dif_pos h0] at hv'; cases hv'
   rw [fcall_graph (by simp only [appGraph, hg0T]; rfl) hn0] at hv'
   obtain ⟨B2, w2, r1, xs2, hw2, hbw2, hvk2, hxs2, ⟨fuel1, ha1⟩, hr1⟩ := appFun_ok hv'
   rw [codes_eq] at hw2
@@ -2112,7 +2112,7 @@ theorem raOk_link1 {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {
     (C := (codes O R.program)) (τ := L.τ) hasI hTsI' hasl
   have hys := ofTys_of_base hysB
   have hn0 : ¬ n ≤ 0 := by
-    intro h0; rw [fcallA, dif_pos h0] at hv'; cases hv'
+    intro h0; rw [fcall, dif_pos h0] at hv'; cases hv'
   rw [fcall_graph (by simp only [appGraph, hg0T]; rfl) hn0] at hv'
   obtain ⟨B2, w2, r1, xs2, hw2, hbw2, hvk2, hxs2, ⟨fuel1, ha1⟩, hr1⟩ := appFun_ok hv'
   rw [codes_eq] at hw2
@@ -2290,7 +2290,7 @@ theorem raOk_linkPi {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
     (C := (codes O R.program)) (τ := L.τ) hasI hTsI' hasl
   have hys := ofTys_of_base hysB
   have hn0 : ¬ n ≤ 0 := by
-    intro h0; rw [fcallA, dif_pos h0] at hv'; cases hv'
+    intro h0; rw [fcall, dif_pos h0] at hv'; cases hv'
   rw [fcall_graph (by simp only [appGraph, hg0T]; rfl) hn0] at hv'
   obtain ⟨B2, w2, r1, xs2, hw2, hbw2, hvk2, hxs2, ⟨fuel1, ha1⟩, hr1⟩ := appFun_ok hv'
   rw [codes_eq] at hw2
@@ -3442,7 +3442,7 @@ the input constrains, `(forall ((y Int)) (=> (member y x) e))` (`refinedVars` in
 `y` and the predicate `e` of `y` that `pevalE` evaluates (`pShape`, of no other variable). -/
 def setPredsOf (R : InputRead) : List (Id × Id × Expr) :=
   R.query.filterMap fun q => match q with
-    | .Forall [.Param y .IntegerType] (.Implies (.ElementOfSet (.Variable y') (.Variable x)) e) =>
+    | .BoolForall [.Param y .IntegerType] (.Implies (.ElementOfSet (.Variable y') (.Variable x)) e) =>
       if decide (y' = y) && decide (x ≠ y) && pShape e && (pVars e).all (· == y) &&
           (R.vars.lookup x matches some (.SetType .IntegerType)) then some (x, y, e)
       else none
@@ -3464,7 +3464,7 @@ def SetBsOk (bs : List Binding) (qs : List (Id × Id × Expr)) : Prop :=
     ∀ w ∈ ws, (∃ i, w = .IntV i) ∧ pevalE [(y, w)] e = some (.BoolV true)
 
 theorem setPredsOf_spec {R : InputRead} {x y : Id} {e : Expr} (h : (x, y, e) ∈ setPredsOf R) :
-    Expr.Forall [.Param y .IntegerType] (.Implies (.ElementOfSet (.Variable y) (.Variable x)) e)
+    Expr.BoolForall [.Param y .IntegerType] (.Implies (.ElementOfSet (.Variable y) (.Variable x)) e)
       ∈ R.query ∧ x ≠ y ∧ pShape e = true ∧ (∀ z ∈ pVars e, z = y) ∧
       R.vars.lookup x = some (.SetType .IntegerType) := by
   simp only [setPredsOf, List.mem_filterMap] at h
@@ -3499,7 +3499,7 @@ theorem setForall_members {O : Oracle} (hO : O.Sound) {P : Program} {n : Int}
     {bs : List Binding} {x y : Id} {e : Expr} (hxy : x ≠ y) (hshape : pShape e = true)
     (hvars : ∀ z ∈ pVars e, z = y) {A : Ty} {xs : List Value}
     (hx : lookup_var bs x = .Ok (.SetV A xs)) (hints : ∀ w ∈ xs, ∃ a, w = .IntV a)
-    (h : eval O P n (.Env [] bs) (.Forall [.Param y .IntegerType]
+    (h : eval O P n (.Env [] bs) (.BoolForall [.Param y .IntegerType]
       (.Implies (.ElementOfSet (.Variable y) (.Variable x)) e)) = .Ok (.BoolV true)) :
     ∀ i, .IntV i ∈ xs → pevalE [(y, .IntV i)] e = some (.BoolV true) := by
   intro i hw
@@ -3643,7 +3643,7 @@ private theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L :
       obtain ⟨⟨ps, b, e, rfl, -⟩, _⟩ := hft'
       refine ⟨_, hv1, .code ⟨_, hgT, funTyped_of hv2 hft⟩, .IntV (vcode _),
         .code (codes_eq _ _ _) rfl, fun _ _ => ?_⟩
-      simp only [fevalA, env_vars, hl, hgv]
+      simp only [feval, env_vars, hl, hgv]
     · next hft =>
      cases hsk : smKind L.τ (L.elemData R) T with
      | some k0 =>
@@ -3656,7 +3656,7 @@ private theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L :
       have hv2 := typed_of_sm (τ := L.τ) (ds := L.elemData R) hv2 (by simp [hsk])
       have hl := hl' y0 (List.mem_map.mpr ⟨y1, hy1, hy⟩)
       obtain ⟨hh, hvk⟩ := sm_env (τs := L.τs) (M := L.μ) hDH hsk hv2
-      exact ⟨v, hv1, hh, _, hvk, fun _ _ => by simp only [fevalA, env_vars, hl, hgv]⟩
+      exact ⟨v, hv1, hh, _, hvk, fun _ _ => by simp only [feval, env_vars, hl, hgv]⟩
      | none =>
      simp only [hsk] at hx'
      split at hx'
@@ -3674,7 +3674,7 @@ private theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L :
       | tparam _ i =>
         simp only [lowerIn, wrapTy, hw] at hgv
         refine ⟨_, hv1, .wrap i, _, ⟨i, [], rfl, rfl⟩, fun _ _ => ?_⟩
-        simp only [fevalA, env_vars, hl, hgv]
+        simp only [feval, env_vars, hl, hgv]
      · next hw =>
       have hyk : L.ctxD R y0 T = (y, k) := Option.some.inj hx'
       have hyv : ctxVar y = some y0 := by
@@ -3723,11 +3723,11 @@ private theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L :
           subst hs
           rename_i hbits
           refine ⟨.bv hbits, _, .prim rfl, fun _ _ => ?_⟩
-          simp only [fevalA, hlv, lowerV]
+          simp only [feval, hlv, lowerV]
         · next hs =>
           cases hyk
           refine ⟨has_var_of_typed hv2 (nfn_of_prim' (hpd x T h2 (by simpa using hft) hsk)),
-            lowerV (L.sig R).ctors v, ?_, fun _ _ => by simp only [fevalA, hlv]⟩
+            lowerV (L.sig R).ctors v, ?_, fun _ _ => by simp only [feval, hlv]⟩
           cases hcf : isConvTy T
           · exact vk_of_vr (varKindOfTy_plain hcf) (hvr (by simpa using hs) hcf)
           · cases hv2 <;> simp [isConvTy] at hcf
@@ -3743,7 +3743,7 @@ private theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L :
           cases hv1'
           exact ⟨has_fnSort hψ hfn htp hv2 hF, lowerV (L.sig R).ctors v,
             vk_of_vr rfl (hvr rfl rfl),
-            fun _ _ => by simp only [fevalA, hlv]⟩
+            fun _ _ => by simp only [feval, hlv]⟩
         simp only [Link.dataKind, Bool.and_eq_true, List.all_eq_true] at hdk
         obtain ⟨⟨hsS, hS⟩, hκc⟩ := hdk
         have hK : ∀ c s fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) →
@@ -3758,13 +3758,13 @@ private theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L :
         have hd := has_data_of_ofTy (Cd := CodeTy O R L) (List.all_eq_true.mpr hS) hK hv2
           ⟨by simpa using hsS, tysEqB_eq htp⟩
         exact ⟨hd, lowerV (L.sig R).ctors v, vk_of_vr rfl (hvr rfl rfl),
-          fun _ _ => by simp only [fevalA, hlv]⟩
+          fun _ _ => by simp only [feval, hlv]⟩
       · -- a variable of a type of tuples, of the kinds of its components
         rw [he] at hyk
         cases hyk
         obtain ⟨hh, hvk⟩ := comp_has_vk (L := L) (R := R) (Cd := CodeTy O R L)
           (T := .TupleType Ts) hv2 (by simp only [compKind, hks]; rfl) (hvr rfl rfl)
-        exact ⟨hh, lowerV (L.sig R).ctors v, hvk, fun _ _ => by simp only [fevalA, hlv]⟩
+        exact ⟨hh, lowerV (L.sig R).ctors v, hvk, fun _ _ => by simp only [feval, hlv]⟩
   · cases hx'
 
 /-- The values of the variables of the query are of the types of the query in the data of the
@@ -4752,7 +4752,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
           simp only [List.any_eq_true, beq_iff_eq] at hqy
           obtain ⟨⟨y', T⟩, hm, rfl⟩ := hqy
           obtain ⟨v, hv⟩ := named_of_keys hO hTW L.ω hp (List.mem_map.mpr ⟨_, hm, rfl⟩)
-          refine ⟨v, List.mem_flatMap.mpr ⟨.Forall ps body, ?_, ?_⟩⟩
+          refine ⟨v, List.mem_flatMap.mpr ⟨.BoolForall ps body, ?_, ?_⟩⟩
           · exact List.mem_flatMap.mpr ⟨_, hq, by simp [topEx]⟩
           · simp only [witsC, wits, List.mem_append]
             exact .inl hv
@@ -4883,19 +4883,19 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         simp only [env_vars, hl]
       unfold litOk at hlit
       split at hlit
-      · exact ⟨0, by simp only [fevalA]⟩
+      · exact ⟨0, by simp only [feval]⟩
       · next y =>
         simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true',
           Option.isNone_iff_eq_none] at hlit
         obtain ⟨⟨⟨⟨hpre, hnw⟩, hy⟩, hn⟩, hyb⟩ := hlit
-        exact ⟨0, by simp only [fevalA, hlv y hy hpre hnw hyb, hn, Bool.not_false]⟩
+        exact ⟨0, by simp only [feval, hlv y hy hpre hnw hyb, hn, Bool.not_false]⟩
       · next y =>
         simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at hlit
         obtain ⟨⟨⟨hpre, hnw⟩, hy⟩, hyb⟩ := hlit
         have hn : negated (queryOf r.tuples (appIds r) r.query) y = true :=
           List.any_eq_true.mpr ⟨_, hq', by simp⟩
         exact ⟨0, by
-          simp only [fevalA, feval_boolA, hlv y hy hpre hnw hyb, hn, Bool.not_true, Bool.not_false]⟩
+          simp only [feval, feval_bool, hlv y hy hpre hnw hyb, hn, Bool.not_true, Bool.not_false]⟩
       · cases hlit
     obtain ⟨q0, hq0, hfq⟩ := List.mem_map.mp hqf
     obtain ⟨n, hn0⟩ := hsol q0 hq0

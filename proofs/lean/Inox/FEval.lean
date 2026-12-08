@@ -2,27 +2,13 @@
 import Inox.MonoAll
 
 /-!
-# The evaluator with a graph for the functions that no equation defines, and with a truth for
-quantifiers
+# The evaluator with a graph for the functions that no equation defines
 
-`fevalA A G` is a copy of the evaluator of the semantics (`eval`) where a call of a function `f`
-with `G f = some g` has the result `g` of its arguments, whatever the program says of `f`: a
-function of the query that no equation defines may then be any function of its arguments, such as
-the application of a closure of the input in the program of the input.
-
-The semantics never evaluates a quantifier: it is a proposition, and whether it holds is not a
-matter of evaluation. The theorems about certificates are about queries that assume quantifiers
-and ask whether quantifiers hold, so the evaluator of the proofs gives a quantifier a truth
-value, which it takes from the assignment `A`, and it goes through an assumption of a proposition
-only where the proposition is true. An assignment that says nothing of a quantifier leaves its
-evaluation out of fuel.
-
-`feval G O P` is `fevalA` with the assignment `asmC G O P`, the truth of quantifiers: a
-quantifier is true when each instance at values of the types of its parameters evaluates to
-`true` with some fuel, which may differ from an instance to the next, and false when one
-evaluates to `false`. That is a definition by recursion on a depth (`Depth`), which is
-well-founded: the instances of a quantifier are evaluated with the truth of quantifiers at the
-depths below (`asmD`), and `asmC` is the truth at a depth that reaches them all (`dstar`).
+`feval G` is a copy of the evaluator of the semantics (`eval`) where a call of a function `f`
+with `G f = some g` has the result `g` of its arguments, whatever the program says of `f`, and
+where a Boolean quantifier is evaluated as `Oracle.Sound.bool_forall_result` states, at instances
+that `feval` evaluates. A function of the query that no equation defines may then be any function of its
+arguments, such as the application of a closure of the input in the program of the input.
 -/
 
 set_option linter.unusedVariables false
@@ -33,24 +19,8 @@ noncomputable section
 
 open Classical
 
-/-- A graph answers the calls of some functions: `G f = some g` gives the result `g vs` to the
-calls of `f` to the values `vs`. -/
-abbrev Graph := Id → Option (List Value → Result Value)
-
-/-- A truth assignment says of some quantifiers, of an environment, parameters and a body, whether
-they hold. -/
-abbrev Asm := Env → List Param → Expr → Option Bool
-
-/-- An assignment says what another one does, where that one says something. -/
-def Asm.Le (A A' : Asm) : Prop := ∀ env ps b r, A env ps b = some r → A' env ps b = some r
-
-theorem Asm.Le.refl (A : Asm) : A.Le A := fun _ _ _ _ h => h
-
-theorem Asm.Le.trans {A B C : Asm} (h : A.Le B) (h' : B.Le C) : A.Le C :=
-  fun _ _ _ _ e => h' _ _ _ _ (h _ _ _ _ e)
-
 mutual
-def fcallA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (f : Id) (tps : List Ty) (tenv : List TypeBinding) (vs : List Value) : Result Value :=
+def fcall (G : Id → Option (List Value → Result Value)) (O : Oracle) (P : Program) (fuel : Int) (f : Id) (tps : List Ty) (tenv : List TypeBinding) (vs : List Value) : Result Value :=
   (if _h : fuel ≤ (0 : Int) then
     Result.OutOfFuel
   else
@@ -65,20 +35,20 @@ def fcallA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (f : Id
         | (FunDef.FunDef _ tparams params body) =>
           (match (bind_all params vs) with
           | Result.Ok bs =>
-            (fevalA A G O P (fuel - (1 : Int)) (Env.Env (bind_types tparams tps tenv) bs) body)
+            (feval G O P (fuel - (1 : Int)) (Env.Env (bind_types tparams tps tenv) bs) body)
           | Result.Stuck => Result.Stuck
           | Result.OutOfFuel => Result.OutOfFuel))
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel))))
 termination_by (fuel.toNat, 0, 0)
 
-def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result Value :=
+def feval (G : Id → Option (List Value → Result Value)) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result Value :=
   match e with
   | (Expr.Assume pred body) =>
-    (match (feval_boolA A G O P fuel env pred) with
+    (match (feval_bool G O P fuel env pred) with
     | Result.Ok b =>
       (if _h : b = true then
-        (fevalA A G O P fuel env body)
+        (feval G O P fuel env body)
       else
         Result.Stuck)
     | Result.Stuck => Result.Stuck
@@ -86,17 +56,17 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
   | (Expr.Variable x) =>
     (lookup_var (env_vars env) x)
   | (Expr.Let x value body) =>
-    (match (fevalA A G O P fuel env value) with
+    (match (feval G O P fuel env value) with
     | Result.Ok v =>
-      (fevalA A G O P fuel (env_bind env x v) body)
+      (feval G O P fuel (env_bind env x v) body)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Application callee args) =>
-    (match (fevalA A G O P fuel env callee) with
+    (match (feval G O P fuel env callee) with
     | Result.Ok f =>
-      (match (feval_listA A G O P fuel env args) with
+      (match (feval_list G O P fuel env args) with
       | Result.Ok vs =>
-        (fapplyA A G O P fuel f vs)
+        (fapply G O P fuel f vs)
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
     | Result.Stuck => Result.Stuck
@@ -104,9 +74,7 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
   | (Expr.Lambda params body) =>
     (Result.Ok (Value.ClosureV params body env))
   | (Expr.Forall params body) =>
-    (match A env params body with
-    | Option.some b => (Result.Ok (Value.BoolV b))
-    | Option.none => Result.OutOfFuel)
+    (Result.Ok (Value.PropV e env))
   | (Expr.PropAnd _) => (Result.Ok (Value.PropV e env))
   | (Expr.PropOr _) => (Result.Ok (Value.PropV e env))
   | (Expr.PropImplies _ _) => (Result.Ok (Value.PropV e env))
@@ -115,16 +83,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
   | (Expr.PropIf _ _ _) => (Result.Ok (Value.PropV e env))
   | (Expr.ExtEquals _ _) => (Result.Ok (Value.PropV e env))
   | (Expr.PropAssume pred body) =>
-    (match (feval_boolA A G O P fuel env pred) with
-    | Result.Ok b =>
-      (if _h : b = true then
-        (fevalA A G O P fuel env body)
-      else
-        Result.Stuck)
-    | Result.Stuck => Result.Stuck
-    | Result.OutOfFuel => Result.OutOfFuel)
+    (feval G O P fuel env body)
   | (Expr.UninterpretedCall f tps args) =>
-    (match (feval_listA A G O P fuel env args) with
+    (match (feval_list G O P fuel env args) with
     | Result.Ok vs =>
       (if _h : fuel ≤ (0 : Int) then
         Result.OutOfFuel
@@ -137,7 +98,7 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
             | (Interpretation.Interpretation _ _ params body) =>
               (match (bind_all params vs) with
               | Result.Ok bs =>
-                (fevalA A G O P (fuel - (1 : Int)) (Env.Env List.nil bs) body)
+                (feval G O P (fuel - (1 : Int)) (Env.Env List.nil bs) body)
               | Result.Stuck => Result.Stuck
               | Result.OutOfFuel => Result.OutOfFuel))
           | Result.Stuck => Result.Stuck
@@ -147,18 +108,18 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
   | Expr.Error =>
     Result.Stuck
   | (Expr.FunctionInvocation f tps args) =>
-    (match (feval_listA A G O P fuel env args) with
+    (match (feval_list G O P fuel env args) with
     | Result.Ok vs =>
-      (fcallA A G O P fuel f tps (env_types env) vs)
+      (fcall G O P fuel f tps (env_types env) vs)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.IfExpr cond thenn elze) =>
-    (match (feval_boolA A G O P fuel env cond) with
+    (match (feval_bool G O P fuel env cond) with
     | Result.Ok b =>
       (if _h : b = true then
-        (fevalA A G O P fuel env thenn)
+        (feval G O P fuel env thenn)
       else
-        (fevalA A G O P fuel env elze))
+        (feval G O P fuel env elze))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.CharLiteral c) =>
@@ -188,13 +149,13 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
   | Expr.RoundTowardZero =>
     (Result.Ok (Value.RoundingModeV RoundingMode.RTZ))
   | (Expr.ADT c tps args) =>
-    (match (feval_listA A G O P fuel env args) with
+    (match (feval_list G O P fuel env args) with
     | Result.Ok vs =>
-      (fconstructA A G O P fuel env c tps vs)
+      (fconstruct G O P fuel env c tps vs)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.IsConstructor adt c) =>
-    (match (fevalA A G O P fuel env adt) with
+    (match (feval G O P fuel env adt) with
     | Result.Ok v =>
       (match v with
       | (Value.ADTV d _ _) =>
@@ -204,7 +165,7 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.ADTSelector adt sel) =>
-    (match (fevalA A G O P fuel env adt) with
+    (match (feval G O P fuel env adt) with
     | Result.Ok v =>
       (match v with
       | (Value.ADTV c _ vs) =>
@@ -222,9 +183,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Equals lhs rhs) =>
-    (match (fevalA A G O P fuel env lhs) with
+    (match (feval G O P fuel env lhs) with
     | Result.Ok a =>
-      (match (fevalA A G O P fuel env rhs) with
+      (match (feval G O P fuel env rhs) with
       | Result.Ok b =>
         (match (O.value_eq P fuel a b) with
         | Result.Ok same =>
@@ -236,14 +197,14 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.And es) =>
-    (feval_andA A G O P fuel env es)
+    (feval_and G O P fuel env es)
   | (Expr.Or es) =>
-    (feval_orA A G O P fuel env es)
+    (feval_or G O P fuel env es)
   | (Expr.Implies lhs rhs) =>
-    (match (feval_boolA A G O P fuel env lhs) with
+    (match (feval_bool G O P fuel env lhs) with
     | Result.Ok a =>
       (if _h : a = true then
-        (match (feval_boolA A G O P fuel env rhs) with
+        (match (feval_bool G O P fuel env rhs) with
         | Result.Ok b =>
           (Result.Ok (Value.BoolV b))
         | Result.Stuck => Result.Stuck
@@ -253,15 +214,15 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Not expr) =>
-    (match (feval_boolA A G O P fuel env expr) with
+    (match (feval_bool G O P fuel env expr) with
     | Result.Ok a =>
       (Result.Ok (Value.BoolV (!a)))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.StringConcat lhs rhs) =>
-    (match (feval_stringA A G O P fuel env lhs) with
+    (match (feval_string G O P fuel env lhs) with
     | Result.Ok a =>
-      (match (feval_stringA A G O P fuel env rhs) with
+      (match (feval_string G O P fuel env rhs) with
       | Result.Ok b =>
         (Result.Ok (Value.StringV (append_chars a b)))
       | Result.Stuck => Result.Stuck
@@ -269,11 +230,11 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.SubString expr start end_) =>
-    (match (feval_stringA A G O P fuel env expr) with
+    (match (feval_string G O P fuel env expr) with
     | Result.Ok cs =>
-      (match (feval_intA A G O P fuel env start) with
+      (match (feval_int G O P fuel env start) with
       | Result.Ok b =>
-        (match (feval_intA A G O P fuel env end_) with
+        (match (feval_int G O P fuel env end_) with
         | Result.Ok c =>
           (if _h : (b < (0 : Int)) ∨ (c ≤ b) then
             (Result.Ok (Value.StringV List.nil))
@@ -286,15 +247,15 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.StringLength expr) =>
-    (match (feval_stringA A G O P fuel env expr) with
+    (match (feval_string G O P fuel env expr) with
     | Result.Ok cs =>
       (Result.Ok (Value.IntV (length cs)))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Plus lhs rhs) =>
-    (match (fevalA A G O P fuel env lhs) with
+    (match (feval G O P fuel env lhs) with
     | Result.Ok a =>
-      (match (fevalA A G O P fuel env rhs) with
+      (match (feval G O P fuel env rhs) with
       | Result.Ok b =>
         (arith_plus a b)
       | Result.Stuck => Result.Stuck
@@ -302,9 +263,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Minus lhs rhs) =>
-    (match (fevalA A G O P fuel env lhs) with
+    (match (feval G O P fuel env lhs) with
     | Result.Ok a =>
-      (match (fevalA A G O P fuel env rhs) with
+      (match (feval G O P fuel env rhs) with
       | Result.Ok b =>
         (arith_minus a b)
       | Result.Stuck => Result.Stuck
@@ -312,15 +273,15 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.UMinus expr) =>
-    (match (fevalA A G O P fuel env expr) with
+    (match (feval G O P fuel env expr) with
     | Result.Ok a =>
       (arith_neg a)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Times lhs rhs) =>
-    (match (fevalA A G O P fuel env lhs) with
+    (match (feval G O P fuel env lhs) with
     | Result.Ok a =>
-      (match (fevalA A G O P fuel env rhs) with
+      (match (feval G O P fuel env rhs) with
       | Result.Ok b =>
         (arith_times a b)
       | Result.Stuck => Result.Stuck
@@ -328,9 +289,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Division lhs rhs) =>
-    (match (fevalA A G O P fuel env lhs) with
+    (match (feval G O P fuel env lhs) with
     | Result.Ok a =>
-      (match (fevalA A G O P fuel env rhs) with
+      (match (feval G O P fuel env rhs) with
       | Result.Ok b =>
         (arith_div a b)
       | Result.Stuck => Result.Stuck
@@ -338,9 +299,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Remainder lhs rhs) =>
-    (match (fevalA A G O P fuel env lhs) with
+    (match (feval G O P fuel env lhs) with
     | Result.Ok a =>
-      (match (fevalA A G O P fuel env rhs) with
+      (match (feval G O P fuel env rhs) with
       | Result.Ok b =>
         (arith_rem a b)
       | Result.Stuck => Result.Stuck
@@ -348,9 +309,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Modulo lhs rhs) =>
-    (match (fevalA A G O P fuel env lhs) with
+    (match (feval G O P fuel env lhs) with
     | Result.Ok a =>
-      (match (fevalA A G O P fuel env rhs) with
+      (match (feval G O P fuel env rhs) with
       | Result.Ok b =>
         (arith_mod a b)
       | Result.Stuck => Result.Stuck
@@ -358,9 +319,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.LessThan lhs rhs) =>
-    (match (fevalA A G O P fuel env lhs) with
+    (match (feval G O P fuel env lhs) with
     | Result.Ok a =>
-      (match (fevalA A G O P fuel env rhs) with
+      (match (feval G O P fuel env rhs) with
       | Result.Ok b =>
         (match (arith_lt a b) with
         | Result.Ok r =>
@@ -372,9 +333,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.GreaterThan lhs rhs) =>
-    (match (fevalA A G O P fuel env lhs) with
+    (match (feval G O P fuel env lhs) with
     | Result.Ok a =>
-      (match (fevalA A G O P fuel env rhs) with
+      (match (feval G O P fuel env rhs) with
       | Result.Ok b =>
         (match (arith_lt b a) with
         | Result.Ok r =>
@@ -386,9 +347,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.LessEquals lhs rhs) =>
-    (match (fevalA A G O P fuel env lhs) with
+    (match (feval G O P fuel env lhs) with
     | Result.Ok a =>
-      (match (fevalA A G O P fuel env rhs) with
+      (match (feval G O P fuel env rhs) with
       | Result.Ok b =>
         (match (arith_le a b) with
         | Result.Ok r =>
@@ -400,9 +361,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.GreaterEquals lhs rhs) =>
-    (match (fevalA A G O P fuel env lhs) with
+    (match (feval G O P fuel env lhs) with
     | Result.Ok a =>
-      (match (fevalA A G O P fuel env rhs) with
+      (match (feval G O P fuel env rhs) with
       | Result.Ok b =>
         (match (arith_le b a) with
         | Result.Ok r =>
@@ -414,7 +375,7 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVNot expr) =>
-    (match (fevalA A G O P fuel env expr) with
+    (match (feval G O P fuel env expr) with
     | Result.Ok a =>
       (match a with
       | (Value.BVV s w x) =>
@@ -424,9 +385,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVAnd lhs rhs) =>
-    (match (fevalA A G O P fuel env lhs) with
+    (match (feval G O P fuel env lhs) with
     | Result.Ok a =>
-      (match (fevalA A G O P fuel env rhs) with
+      (match (feval G O P fuel env rhs) with
       | Result.Ok b =>
         (bv_binary BitOp.AndOp a b)
       | Result.Stuck => Result.Stuck
@@ -434,9 +395,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVOr lhs rhs) =>
-    (match (fevalA A G O P fuel env lhs) with
+    (match (feval G O P fuel env lhs) with
     | Result.Ok a =>
-      (match (fevalA A G O P fuel env rhs) with
+      (match (feval G O P fuel env rhs) with
       | Result.Ok b =>
         (bv_binary BitOp.OrOp a b)
       | Result.Stuck => Result.Stuck
@@ -444,9 +405,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVXor lhs rhs) =>
-    (match (fevalA A G O P fuel env lhs) with
+    (match (feval G O P fuel env lhs) with
     | Result.Ok a =>
-      (match (fevalA A G O P fuel env rhs) with
+      (match (feval G O P fuel env rhs) with
       | Result.Ok b =>
         (bv_binary BitOp.XorOp a b)
       | Result.Stuck => Result.Stuck
@@ -454,9 +415,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVShiftLeft lhs rhs) =>
-    (match (fevalA A G O P fuel env lhs) with
+    (match (feval G O P fuel env lhs) with
     | Result.Ok a =>
-      (match (fevalA A G O P fuel env rhs) with
+      (match (feval G O P fuel env rhs) with
       | Result.Ok b =>
         (bv_binary BitOp.ShiftLeftOp a b)
       | Result.Stuck => Result.Stuck
@@ -464,9 +425,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVAShiftRight lhs rhs) =>
-    (match (fevalA A G O P fuel env lhs) with
+    (match (feval G O P fuel env lhs) with
     | Result.Ok a =>
-      (match (fevalA A G O P fuel env rhs) with
+      (match (feval G O P fuel env rhs) with
       | Result.Ok b =>
         (bv_binary BitOp.AShiftRightOp a b)
       | Result.Stuck => Result.Stuck
@@ -474,9 +435,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVLShiftRight lhs rhs) =>
-    (match (fevalA A G O P fuel env lhs) with
+    (match (feval G O P fuel env lhs) with
     | Result.Ok a =>
-      (match (fevalA A G O P fuel env rhs) with
+      (match (feval G O P fuel env rhs) with
       | Result.Ok b =>
         (bv_binary BitOp.LShiftRightOp a b)
       | Result.Stuck => Result.Stuck
@@ -484,19 +445,19 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVNarrowingCast expr w) =>
-    (match (fevalA A G O P fuel env expr) with
+    (match (feval G O P fuel env expr) with
     | Result.Ok a =>
       (bv_cast a w)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVWideningCast expr w) =>
-    (match (fevalA A G O P fuel env expr) with
+    (match (feval G O P fuel env expr) with
     | Result.Ok a =>
       (bv_cast a w)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVUnsignedToSigned expr) =>
-    (match (fevalA A G O P fuel env expr) with
+    (match (feval G O P fuel env expr) with
     | Result.Ok a =>
       (match a with
       | (Value.BVV false w x) =>
@@ -506,7 +467,7 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVSignedToUnsigned expr) =>
-    (match (fevalA A G O P fuel env expr) with
+    (match (feval G O P fuel env expr) with
     | Result.Ok a =>
       (match a with
       | (Value.BVV true w x) =>
@@ -516,7 +477,7 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BVToInt expr) =>
-    (match (fevalA A G O P fuel env expr) with
+    (match (feval G O P fuel env expr) with
     | Result.Ok a =>
       (match a with
       | (Value.BVV s w x) =>
@@ -526,15 +487,15 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.IntToBV w s expr) =>
-    (match (feval_intA A G O P fuel env expr) with
+    (match (feval_int G O P fuel env expr) with
     | Result.Ok i =>
       (Result.Ok (bv s w i))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPEquals lhs rhs) =>
-    (match (fevalA A G O P fuel env lhs) with
+    (match (feval G O P fuel env lhs) with
     | Result.Ok a =>
-      (match (fevalA A G O P fuel env rhs) with
+      (match (feval G O P fuel env rhs) with
       | Result.Ok b =>
         (fp_rel FPRel.FPEqRel a b)
       | Result.Stuck => Result.Stuck
@@ -542,11 +503,11 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPAdd rm lhs rhs) =>
-    (match (feval_rmA A G O P fuel env rm) with
+    (match (feval_rm G O P fuel env rm) with
     | Result.Ok m =>
-      (match (fevalA A G O P fuel env lhs) with
+      (match (feval G O P fuel env lhs) with
       | Result.Ok a =>
-        (match (fevalA A G O P fuel env rhs) with
+        (match (feval G O P fuel env rhs) with
         | Result.Ok b =>
           (fp_binary FPOp.FPAddOp m a b)
         | Result.Stuck => Result.Stuck
@@ -556,11 +517,11 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPSub rm lhs rhs) =>
-    (match (feval_rmA A G O P fuel env rm) with
+    (match (feval_rm G O P fuel env rm) with
     | Result.Ok m =>
-      (match (fevalA A G O P fuel env lhs) with
+      (match (feval G O P fuel env lhs) with
       | Result.Ok a =>
-        (match (fevalA A G O P fuel env rhs) with
+        (match (feval G O P fuel env rhs) with
         | Result.Ok b =>
           (fp_binary FPOp.FPSubOp m a b)
         | Result.Stuck => Result.Stuck
@@ -570,7 +531,7 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPUMinus expr) =>
-    (match (fevalA A G O P fuel env expr) with
+    (match (feval G O P fuel env expr) with
     | Result.Ok a =>
       (match a with
       | (Value.FPV e s x) =>
@@ -580,13 +541,13 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPFMA rm e1 e2 e3) =>
-    (match (feval_rmA A G O P fuel env rm) with
+    (match (feval_rm G O P fuel env rm) with
     | Result.Ok m =>
-      (match (fevalA A G O P fuel env e1) with
+      (match (feval G O P fuel env e1) with
       | Result.Ok a =>
-        (match (fevalA A G O P fuel env e2) with
+        (match (feval G O P fuel env e2) with
         | Result.Ok b =>
-          (match (fevalA A G O P fuel env e3) with
+          (match (feval G O P fuel env e3) with
           | Result.Ok c =>
             (match a with
             | (Value.FPV e s x) =>
@@ -613,11 +574,11 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPMul rm lhs rhs) =>
-    (match (feval_rmA A G O P fuel env rm) with
+    (match (feval_rm G O P fuel env rm) with
     | Result.Ok m =>
-      (match (fevalA A G O P fuel env lhs) with
+      (match (feval G O P fuel env lhs) with
       | Result.Ok a =>
-        (match (fevalA A G O P fuel env rhs) with
+        (match (feval G O P fuel env rhs) with
         | Result.Ok b =>
           (fp_binary FPOp.FPMulOp m a b)
         | Result.Stuck => Result.Stuck
@@ -627,11 +588,11 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPDiv rm lhs rhs) =>
-    (match (feval_rmA A G O P fuel env rm) with
+    (match (feval_rm G O P fuel env rm) with
     | Result.Ok m =>
-      (match (fevalA A G O P fuel env lhs) with
+      (match (feval G O P fuel env lhs) with
       | Result.Ok a =>
-        (match (fevalA A G O P fuel env rhs) with
+        (match (feval G O P fuel env rhs) with
         | Result.Ok b =>
           (fp_binary FPOp.FPDivOp m a b)
         | Result.Stuck => Result.Stuck
@@ -641,7 +602,7 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPAbs expr) =>
-    (match (fevalA A G O P fuel env expr) with
+    (match (feval G O P fuel env expr) with
     | Result.Ok a =>
       (match a with
       | (Value.FPV e s x) =>
@@ -651,9 +612,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPMax lhs rhs) =>
-    (match (fevalA A G O P fuel env lhs) with
+    (match (feval G O P fuel env lhs) with
     | Result.Ok a =>
-      (match (fevalA A G O P fuel env rhs) with
+      (match (feval G O P fuel env rhs) with
       | Result.Ok b =>
         (fp_binary FPOp.FPMaxOp RoundingMode.RNE a b)
       | Result.Stuck => Result.Stuck
@@ -661,9 +622,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPMin lhs rhs) =>
-    (match (fevalA A G O P fuel env lhs) with
+    (match (feval G O P fuel env lhs) with
     | Result.Ok a =>
-      (match (fevalA A G O P fuel env rhs) with
+      (match (feval G O P fuel env rhs) with
       | Result.Ok b =>
         (fp_binary FPOp.FPMinOp RoundingMode.RNE a b)
       | Result.Stuck => Result.Stuck
@@ -671,9 +632,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPRound rm expr) =>
-    (match (feval_rmA A G O P fuel env rm) with
+    (match (feval_rm G O P fuel env rm) with
     | Result.Ok m =>
-      (match (fevalA A G O P fuel env expr) with
+      (match (feval G O P fuel env expr) with
       | Result.Ok a =>
         (match a with
         | (Value.FPV e s x) =>
@@ -685,9 +646,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Sqrt rm expr) =>
-    (match (feval_rmA A G O P fuel env rm) with
+    (match (feval_rm G O P fuel env rm) with
     | Result.Ok m =>
-      (match (fevalA A G O P fuel env expr) with
+      (match (feval G O P fuel env expr) with
       | Result.Ok a =>
         (match a with
         | (Value.FPV e s x) =>
@@ -699,9 +660,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPCast e s rm expr) =>
-    (match (feval_rmA A G O P fuel env rm) with
+    (match (feval_rm G O P fuel env rm) with
     | Result.Ok m =>
-      (match (fevalA A G O P fuel env expr) with
+      (match (feval G O P fuel env expr) with
       | Result.Ok a =>
         (match (fp_cast m e s a) with
         | Result.Ok x =>
@@ -713,7 +674,7 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPFromBinary e s expr) =>
-    (match (fevalA A G O P fuel env expr) with
+    (match (feval G O P fuel env expr) with
     | Result.Ok a =>
       (match a with
       | (Value.BVV _ w x) =>
@@ -726,9 +687,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPToBV w sg rm expr) =>
-    (match (feval_rmA A G O P fuel env rm) with
+    (match (feval_rm G O P fuel env rm) with
     | Result.Ok m =>
-      (match (fevalA A G O P fuel env expr) with
+      (match (feval G O P fuel env expr) with
       | Result.Ok a =>
         (match a with
         | (Value.FPV e s x) =>
@@ -748,7 +709,7 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPToReal expr) =>
-    (match (fevalA A G O P fuel env expr) with
+    (match (feval G O P fuel env expr) with
     | Result.Ok a =>
       (match a with
       | (Value.FPV e s x) =>
@@ -763,9 +724,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPLessThan lhs rhs) =>
-    (match (fevalA A G O P fuel env lhs) with
+    (match (feval G O P fuel env lhs) with
     | Result.Ok a =>
-      (match (fevalA A G O P fuel env rhs) with
+      (match (feval G O P fuel env rhs) with
       | Result.Ok b =>
         (fp_rel FPRel.FPLtRel a b)
       | Result.Stuck => Result.Stuck
@@ -773,9 +734,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPGreaterThan lhs rhs) =>
-    (match (fevalA A G O P fuel env lhs) with
+    (match (feval G O P fuel env lhs) with
     | Result.Ok a =>
-      (match (fevalA A G O P fuel env rhs) with
+      (match (feval G O P fuel env rhs) with
       | Result.Ok b =>
         (fp_rel FPRel.FPLtRel b a)
       | Result.Stuck => Result.Stuck
@@ -783,9 +744,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPLessEquals lhs rhs) =>
-    (match (fevalA A G O P fuel env lhs) with
+    (match (feval G O P fuel env lhs) with
     | Result.Ok a =>
-      (match (fevalA A G O P fuel env rhs) with
+      (match (feval G O P fuel env rhs) with
       | Result.Ok b =>
         (fp_rel FPRel.FPLeRel a b)
       | Result.Stuck => Result.Stuck
@@ -793,9 +754,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPGreaterEquals lhs rhs) =>
-    (match (fevalA A G O P fuel env lhs) with
+    (match (feval G O P fuel env lhs) with
     | Result.Ok a =>
-      (match (fevalA A G O P fuel env rhs) with
+      (match (feval G O P fuel env rhs) with
       | Result.Ok b =>
         (fp_rel FPRel.FPLeRel b a)
       | Result.Stuck => Result.Stuck
@@ -803,55 +764,55 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPIsZero expr) =>
-    (match (fevalA A G O P fuel env expr) with
+    (match (feval G O P fuel env expr) with
     | Result.Ok a =>
       (fp_class FPClass.ZeroClass a)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPIsInfinite expr) =>
-    (match (fevalA A G O P fuel env expr) with
+    (match (feval G O P fuel env expr) with
     | Result.Ok a =>
       (fp_class FPClass.InfiniteClass a)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPIsNaN expr) =>
-    (match (fevalA A G O P fuel env expr) with
+    (match (feval G O P fuel env expr) with
     | Result.Ok a =>
       (fp_class FPClass.NaNClass a)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPIsNegative expr) =>
-    (match (fevalA A G O P fuel env expr) with
+    (match (feval G O P fuel env expr) with
     | Result.Ok a =>
       (fp_class FPClass.NegativeClass a)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPIsPositive expr) =>
-    (match (fevalA A G O P fuel env expr) with
+    (match (feval G O P fuel env expr) with
     | Result.Ok a =>
       (fp_class FPClass.PositiveClass a)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPIsNormal expr) =>
-    (match (fevalA A G O P fuel env expr) with
+    (match (feval G O P fuel env expr) with
     | Result.Ok a =>
       (fp_class FPClass.NormalClass a)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FPIsSubnormal expr) =>
-    (match (fevalA A G O P fuel env expr) with
+    (match (feval G O P fuel env expr) with
     | Result.Ok a =>
       (fp_class FPClass.SubnormalClass a)
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Tuple es) =>
-    (match (feval_listA A G O P fuel env es) with
+    (match (feval_list G O P fuel env es) with
     | Result.Ok vs =>
       (Result.Ok (Value.TupleV vs))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.TupleSelect tuple i) =>
-    (match (fevalA A G O P fuel env tuple) with
+    (match (feval G O P fuel env tuple) with
     | Result.Ok t =>
       (match t with
       | (Value.TupleV vs) =>
@@ -861,7 +822,7 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FiniteSet es base) =>
-    (match (feval_listA A G O P fuel env es) with
+    (match (feval_list G O P fuel env es) with
     | Result.Ok vs =>
       (match (set_insert_all O P fuel List.nil vs) with
       | Result.Ok xs =>
@@ -871,9 +832,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.SetAdd set elem) =>
-    (match (feval_setA A G O P fuel env set) with
+    (match (feval_set G O P fuel env set) with
     | Result.Ok s =>
-      (match (fevalA A G O P fuel env elem) with
+      (match (feval G O P fuel env elem) with
       | Result.Ok v =>
         (match (set_insert O P fuel (set_elems s) v) with
         | Result.Ok ys =>
@@ -885,9 +846,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.ElementOfSet elem set) =>
-    (match (fevalA A G O P fuel env elem) with
+    (match (feval G O P fuel env elem) with
     | Result.Ok v =>
-      (match (feval_setA A G O P fuel env set) with
+      (match (feval_set G O P fuel env set) with
       | Result.Ok s =>
         (match (O.set_contains P fuel (set_elems s) v) with
         | Result.Ok in_ =>
@@ -899,9 +860,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.SubsetOf lhs rhs) =>
-    (match (feval_setA A G O P fuel env lhs) with
+    (match (feval_set G O P fuel env lhs) with
     | Result.Ok s =>
-      (match (feval_setA A G O P fuel env rhs) with
+      (match (feval_set G O P fuel env rhs) with
       | Result.Ok u =>
         (match (O.subset P fuel (set_elems s) (set_elems u)) with
         | Result.Ok sub =>
@@ -913,9 +874,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.SetIntersection lhs rhs) =>
-    (match (feval_setA A G O P fuel env lhs) with
+    (match (feval_set G O P fuel env lhs) with
     | Result.Ok s =>
-      (match (feval_setA A G O P fuel env rhs) with
+      (match (feval_set G O P fuel env rhs) with
       | Result.Ok u =>
         (match (set_filter O P fuel (set_elems s) (set_elems u) true) with
         | Result.Ok zs =>
@@ -927,9 +888,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.SetUnion lhs rhs) =>
-    (match (feval_setA A G O P fuel env lhs) with
+    (match (feval_set G O P fuel env lhs) with
     | Result.Ok s =>
-      (match (feval_setA A G O P fuel env rhs) with
+      (match (feval_set G O P fuel env rhs) with
       | Result.Ok u =>
         (match (set_insert_all O P fuel (set_elems s) (set_elems u)) with
         | Result.Ok zs =>
@@ -941,9 +902,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.SetDifference lhs rhs) =>
-    (match (feval_setA A G O P fuel env lhs) with
+    (match (feval_set G O P fuel env lhs) with
     | Result.Ok s =>
-      (match (feval_setA A G O P fuel env rhs) with
+      (match (feval_set G O P fuel env rhs) with
       | Result.Ok u =>
         (match (set_filter O P fuel (set_elems s) (set_elems u) false) with
         | Result.Ok zs =>
@@ -955,15 +916,15 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FiniteBag es base) =>
-    (match (feval_bag_entriesA A G O P fuel env List.nil es) with
+    (match (feval_bag_entries G O P fuel env List.nil es) with
     | Result.Ok xs =>
       (Result.Ok (Value.BagV (O.resolve (env_types env) base) xs))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BagAdd bag elem) =>
-    (match (feval_bagA A G O P fuel env bag) with
+    (match (feval_bag G O P fuel env bag) with
     | Result.Ok b =>
-      (match (fevalA A G O P fuel env elem) with
+      (match (feval G O P fuel env elem) with
       | Result.Ok v =>
         (match (O.bag_get P fuel (bag_entries b) v) with
         | Result.Ok n =>
@@ -979,9 +940,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.MultiplicityInBag elem bag) =>
-    (match (fevalA A G O P fuel env elem) with
+    (match (feval G O P fuel env elem) with
     | Result.Ok v =>
-      (match (feval_bagA A G O P fuel env bag) with
+      (match (feval_bag G O P fuel env bag) with
       | Result.Ok b =>
         (match (O.bag_get P fuel (bag_entries b) v) with
         | Result.Ok n =>
@@ -993,9 +954,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BagIntersection lhs rhs) =>
-    (match (feval_bagA A G O P fuel env lhs) with
+    (match (feval_bag G O P fuel env lhs) with
     | Result.Ok b =>
-      (match (feval_bagA A G O P fuel env rhs) with
+      (match (feval_bag G O P fuel env rhs) with
       | Result.Ok c =>
         (match (bag_merge O P fuel BagOp.IntersectionOp List.nil (bag_entries b) (bag_entries c)) with
         | Result.Ok zs =>
@@ -1007,9 +968,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BagUnion lhs rhs) =>
-    (match (feval_bagA A G O P fuel env lhs) with
+    (match (feval_bag G O P fuel env lhs) with
     | Result.Ok b =>
-      (match (feval_bagA A G O P fuel env rhs) with
+      (match (feval_bag G O P fuel env rhs) with
       | Result.Ok c =>
         (match (bag_add_all O P fuel (bag_entries b) (bag_entries c)) with
         | Result.Ok zs =>
@@ -1021,9 +982,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.BagDifference lhs rhs) =>
-    (match (feval_bagA A G O P fuel env lhs) with
+    (match (feval_bag G O P fuel env lhs) with
     | Result.Ok b =>
-      (match (feval_bagA A G O P fuel env rhs) with
+      (match (feval_bag G O P fuel env rhs) with
       | Result.Ok c =>
         (match (bag_merge O P fuel BagOp.DifferenceOp List.nil (bag_entries b) (bag_entries c)) with
         | Result.Ok zs =>
@@ -1035,9 +996,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.FiniteMap pairs default kt vt) =>
-    (match (feval_map_entriesA A G O P fuel env List.nil pairs) with
+    (match (feval_map_entries G O P fuel env List.nil pairs) with
     | Result.Ok xs =>
-      (match (fevalA A G O P fuel env default) with
+      (match (feval G O P fuel env default) with
       | Result.Ok d =>
         (Result.Ok (Value.MapV (O.resolve (env_types env) kt) (O.resolve (env_types env) vt) xs d))
       | Result.Stuck => Result.Stuck
@@ -1045,9 +1006,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.MapApply map key) =>
-    (match (fevalA A G O P fuel env map) with
+    (match (feval G O P fuel env map) with
     | Result.Ok m =>
-      (match (fevalA A G O P fuel env key) with
+      (match (feval G O P fuel env key) with
       | Result.Ok k =>
         (match m with
         | (Value.MapV _ _ xs d) =>
@@ -1059,11 +1020,11 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.MapUpdated map key value) =>
-    (match (fevalA A G O P fuel env map) with
+    (match (feval G O P fuel env map) with
     | Result.Ok m =>
-      (match (fevalA A G O P fuel env key) with
+      (match (feval G O P fuel env key) with
       | Result.Ok k =>
-        (match (fevalA A G O P fuel env value) with
+        (match (feval G O P fuel env value) with
         | Result.Ok v =>
           (match m with
           | (Value.MapV kt vt xs d) =>
@@ -1081,11 +1042,11 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.MapMerge mask map1 map2) =>
-    (match (feval_setA A G O P fuel env mask) with
+    (match (feval_set G O P fuel env mask) with
     | Result.Ok ks =>
-      (match (fevalA A G O P fuel env map1) with
+      (match (feval G O P fuel env map1) with
       | Result.Ok m1 =>
-        (match (fevalA A G O P fuel env map2) with
+        (match (feval G O P fuel env map2) with
         | Result.Ok m2 =>
           (match m1 with
           | (Value.MapV _ _ xs d1) =>
@@ -1112,14 +1073,14 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.OutOfFuel => Result.OutOfFuel)
 termination_by (fuel.toNat, sizeOf e, 0)
 
-def feval_listA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (es : List Expr) : Result (List Value) :=
+def feval_list (G : Id → Option (List Value → Result Value)) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (es : List Expr) : Result (List Value) :=
   (match es with
   | List.nil =>
     (Result.Ok List.nil)
   | (List.cons e rest) =>
-    (match (fevalA A G O P fuel env e) with
+    (match (feval G O P fuel env e) with
     | Result.Ok v =>
-      (match (feval_listA A G O P fuel env rest) with
+      (match (feval_list G O P fuel env rest) with
       | Result.Ok vs =>
         (Result.Ok (List.cons v vs))
       | Result.Stuck => Result.Stuck
@@ -1128,8 +1089,8 @@ def feval_listA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (e
     | Result.OutOfFuel => Result.OutOfFuel))
 termination_by (fuel.toNat, sizeOf es, 0)
 
-def feval_intA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result Int :=
-  (match (fevalA A G O P fuel env e) with
+def feval_int (G : Id → Option (List Value → Result Value)) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result Int :=
+  (match (feval G O P fuel env e) with
   | Result.Ok v =>
     (match v with
     | (Value.IntV i) =>
@@ -1140,8 +1101,8 @@ def feval_intA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (en
   | Result.OutOfFuel => Result.OutOfFuel)
 termination_by (fuel.toNat, sizeOf e, 1)
 
-def feval_boolA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result Bool :=
-  (match (fevalA A G O P fuel env e) with
+def feval_bool (G : Id → Option (List Value → Result Value)) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result Bool :=
+  (match (feval G O P fuel env e) with
   | Result.Ok v =>
     (match v with
     | (Value.BoolV b) =>
@@ -1152,7 +1113,7 @@ def feval_boolA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (e
   | Result.OutOfFuel => Result.OutOfFuel)
 termination_by (fuel.toNat, sizeOf e, 1)
 
-def fconstructA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (c : Id) (tps : List Ty) (vs : List Value) : Result Value :=
+def fconstruct (G : Id → Option (List Value → Result Value)) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (c : Id) (tps : List Ty) (vs : List Value) : Result Value :=
   (match P with
   | (Program.Program _ cs ss _ _ _) =>
     (match (lookup_ctor cs c) with
@@ -1165,7 +1126,7 @@ def fconstructA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (e
           | (ADTSort.Sort _ _ Option.none _) =>
             (Result.Ok (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
           | (ADTSort.Sort _ _ (Option.some inv) _) =>
-            (match (fcallA A G O P fuel inv tps (env_types env) (List.cons (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) List.nil)) with
+            (match (fcall G O P fuel inv tps (env_types env) (List.cons (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) List.nil)) with
             | Result.Ok holds =>
               (match holds with
               | (Value.BoolV true) =>
@@ -1182,37 +1143,37 @@ def fconstructA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (e
     | Result.OutOfFuel => Result.OutOfFuel))
 termination_by (fuel.toNat, 0, 1)
 
-def feval_andA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (es : List Expr) : Result Value :=
+def feval_and (G : Id → Option (List Value → Result Value)) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (es : List Expr) : Result Value :=
   (match es with
   | List.nil =>
     (Result.Ok (Value.BoolV true))
   | (List.cons e rest) =>
-    (match (feval_boolA A G O P fuel env e) with
+    (match (feval_bool G O P fuel env e) with
     | Result.Ok b =>
       (if _h : b = true then
-        (feval_andA A G O P fuel env rest)
+        (feval_and G O P fuel env rest)
       else
         (Result.Ok (Value.BoolV false)))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel))
 termination_by (fuel.toNat, sizeOf es, 0)
 
-def feval_orA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (es : List Expr) : Result Value :=
+def feval_or (G : Id → Option (List Value → Result Value)) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (es : List Expr) : Result Value :=
   (match es with
   | List.nil =>
     (Result.Ok (Value.BoolV false))
   | (List.cons e rest) =>
-    (match (feval_boolA A G O P fuel env e) with
+    (match (feval_bool G O P fuel env e) with
     | Result.Ok b =>
       (if _h : b = true then
         (Result.Ok (Value.BoolV true))
       else
-        (feval_orA A G O P fuel env rest))
+        (feval_or G O P fuel env rest))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel))
 termination_by (fuel.toNat, sizeOf es, 0)
 
-def fapplyA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (f : Value) (vs : List Value) : Result Value :=
+def fapply (G : Id → Option (List Value → Result Value)) (O : Oracle) (P : Program) (fuel : Int) (f : Value) (vs : List Value) : Result Value :=
   (match f with
   | (Value.ClosureV params body (Env.Env tys vars)) =>
     (if _h : fuel ≤ (0 : Int) then
@@ -1220,15 +1181,15 @@ def fapplyA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (f : V
     else
       (match (bind_all (param_ids params) vs) with
       | Result.Ok bs =>
-        (fevalA A G O P (fuel - (1 : Int)) (Env.Env tys (append_env bs vars)) body)
+        (feval G O P (fuel - (1 : Int)) (Env.Env tys (append_env bs vars)) body)
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel))
   | _ =>
     Result.Stuck)
 termination_by (fuel.toNat, 0, 0)
 
-def feval_rmA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result RoundingMode :=
-  (match (fevalA A G O P fuel env e) with
+def feval_rm (G : Id → Option (List Value → Result Value)) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result RoundingMode :=
+  (match (feval G O P fuel env e) with
   | Result.Ok v =>
     (match v with
     | (Value.RoundingModeV rm) =>
@@ -1239,8 +1200,8 @@ def feval_rmA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env
   | Result.OutOfFuel => Result.OutOfFuel)
 termination_by (fuel.toNat, sizeOf e, 1)
 
-def feval_stringA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result (List Int) :=
-  (match (fevalA A G O P fuel env e) with
+def feval_string (G : Id → Option (List Value → Result Value)) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result (List Int) :=
+  (match (feval G O P fuel env e) with
   | Result.Ok v =>
     (match v with
     | (Value.StringV cs) =>
@@ -1251,8 +1212,8 @@ def feval_stringA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) 
   | Result.OutOfFuel => Result.OutOfFuel)
 termination_by (fuel.toNat, sizeOf e, 1)
 
-def feval_setA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result Value :=
-  (match (fevalA A G O P fuel env e) with
+def feval_set (G : Id → Option (List Value → Result Value)) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result Value :=
+  (match (feval G O P fuel env e) with
   | Result.Ok v =>
     (match v with
     | (Value.SetV _ _) =>
@@ -1263,8 +1224,8 @@ def feval_setA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (en
   | Result.OutOfFuel => Result.OutOfFuel)
 termination_by (fuel.toNat, sizeOf e, 1)
 
-def feval_bagA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result Value :=
-  (match (fevalA A G O P fuel env e) with
+def feval_bag (G : Id → Option (List Value → Result Value)) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result Value :=
+  (match (feval G O P fuel env e) with
   | Result.Ok v =>
     (match v with
     | (Value.BagV _ _) =>
@@ -1275,18 +1236,18 @@ def feval_bagA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (en
   | Result.OutOfFuel => Result.OutOfFuel)
 termination_by (fuel.toNat, sizeOf e, 1)
 
-def feval_bag_entriesA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (acc : List BagEntry) (es : List ExprPair) : Result (List BagEntry) :=
+def feval_bag_entries (G : Id → Option (List Value → Result Value)) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (acc : List BagEntry) (es : List ExprPair) : Result (List BagEntry) :=
   (match es with
   | List.nil =>
     (Result.Ok acc)
   | (List.cons (ExprPair.ExprPair k c) rest) =>
-    (match (fevalA A G O P fuel env k) with
+    (match (feval G O P fuel env k) with
     | Result.Ok v =>
-      (match (feval_intA A G O P fuel env c) with
+      (match (feval_int G O P fuel env c) with
       | Result.Ok n =>
         (match (bag_set O P fuel acc v n) with
         | Result.Ok acc2 =>
-          (feval_bag_entriesA A G O P fuel env acc2 rest)
+          (feval_bag_entries G O P fuel env acc2 rest)
         | Result.Stuck => Result.Stuck
         | Result.OutOfFuel => Result.OutOfFuel)
       | Result.Stuck => Result.Stuck
@@ -1295,18 +1256,18 @@ def feval_bag_entriesA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : 
     | Result.OutOfFuel => Result.OutOfFuel))
 termination_by (fuel.toNat, sizeOf es, 0)
 
-def feval_map_entriesA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (acc : List MapEntry) (es : List ExprPair) : Result (List MapEntry) :=
+def feval_map_entries (G : Id → Option (List Value → Result Value)) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (acc : List MapEntry) (es : List ExprPair) : Result (List MapEntry) :=
   (match es with
   | List.nil =>
     (Result.Ok acc)
   | (List.cons (ExprPair.ExprPair k v) rest) =>
-    (match (fevalA A G O P fuel env k) with
+    (match (feval G O P fuel env k) with
     | Result.Ok kv =>
-      (match (fevalA A G O P fuel env v) with
+      (match (feval G O P fuel env v) with
       | Result.Ok vv =>
         (match (map_put O P fuel acc kv vv) with
         | Result.Ok acc2 =>
-          (feval_map_entriesA A G O P fuel env acc2 rest)
+          (feval_map_entries G O P fuel env acc2 rest)
         | Result.Stuck => Result.Stuck
         | Result.OutOfFuel => Result.OutOfFuel)
       | Result.Stuck => Result.Stuck
@@ -1316,74 +1277,6 @@ def feval_map_entriesA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : 
 termination_by (fuel.toNat, sizeOf es, 0)
 end
 
-/-- The instance of a quantifier of the parameters `params` and the body `body` at the values
-`vs`. -/
-def finstanceA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (params : List Param) (vs : List Value) (body : Expr) : Result Value :=
-  (match env with
-  | (Env.Env tys vars) =>
-    (match (bind_all (param_ids params) vs) with
-    | Result.Ok bs =>
-      (fevalA A G O P fuel (Env.Env tys (append_env bs vars)) body)
-    | Result.Stuck => Result.Stuck
-    | Result.OutOfFuel => Result.OutOfFuel))
-
-/-! ## The truth of quantifiers -/
-
-/-- The depths of the truth of quantifiers: at `node g`, the instance at `vs` of the quantifier
-`env`, `ps`, `b` is evaluated with the truth at the depth `g env ps b vs`. -/
-inductive Depth : Type where
-  | zero : Depth
-  | node (g : Env → List Param → Expr → List Value → Depth) : Depth
-
-/-- The truth of quantifiers at a depth: none at `zero`, and at `node g`, a quantifier whose
-questions of types are well-founded is false when an instance at values of the types of its
-parameters evaluates to `false` with some fuel, and true when they all evaluate to `true`, each
-with some fuel. -/
-def asmD (G : Graph) (O : Oracle) (P : Program) : Depth → Asm
-  | .zero => fun _ _ _ => none
-  | .node g => fun env ps b =>
-    if ∀ vs, O.WF (.params_have_types P env vs ps) then
-      if ∃ vs, O.params_have_types P env vs ps = true ∧
-          ∃ m, finstanceA (asmD G O P (g env ps b vs)) G O P m env ps vs b = .Ok (.BoolV false) then
-        some false
-      else if ∀ vs, O.params_have_types P env vs ps = true →
-          ∃ m, finstanceA (asmD G O P (g env ps b vs)) G O P m env ps vs b = .Ok (.BoolV true) then
-        some true
-      else none
-    else none
-
-/-- A depth at which the truth of a quantifier is what it is at any depth that gives it one. -/
-def dstar (G : Graph) (O : Oracle) (P : Program) : Depth :=
-  .node fun env ps b vs =>
-    if h : ∃ d, asmD G O P d env ps b ≠ none then
-      match choose h with
-      | .node g => g env ps b vs
-      | .zero => .zero
-    else .zero
-
-/-- The truth of quantifiers. -/
-def asmC (G : Graph) (O : Oracle) (P : Program) : Asm := asmD G O P (dstar G O P)
-
 end
-
-end Inox.Semantics
-
-namespace Inox.Semantics
-notation:max "feval_bag_entries " G:max O:max P:max => feval_bag_entriesA (asmC G O P) G O P
-notation:max "feval_map_entries " G:max O:max P:max => feval_map_entriesA (asmC G O P) G O P
-notation:max "feval_string " G:max O:max P:max => feval_stringA (asmC G O P) G O P
-notation:max "feval_list " G:max O:max P:max => feval_listA (asmC G O P) G O P
-notation:max "feval_bool " G:max O:max P:max => feval_boolA (asmC G O P) G O P
-notation:max "feval_int " G:max O:max P:max => feval_intA (asmC G O P) G O P
-notation:max "feval_and " G:max O:max P:max => feval_andA (asmC G O P) G O P
-notation:max "feval_or " G:max O:max P:max => feval_orA (asmC G O P) G O P
-notation:max "feval_rm " G:max O:max P:max => feval_rmA (asmC G O P) G O P
-notation:max "feval_set " G:max O:max P:max => feval_setA (asmC G O P) G O P
-notation:max "feval_bag " G:max O:max P:max => feval_bagA (asmC G O P) G O P
-notation:max "fconstruct " G:max O:max P:max => fconstructA (asmC G O P) G O P
-notation:max "fapply " G:max O:max P:max => fapplyA (asmC G O P) G O P
-notation:max "fcall " G:max O:max P:max => fcallA (asmC G O P) G O P
-notation:max "feval " G:max O:max P:max => fevalA (asmC G O P) G O P
-notation:max "finstance " G:max O:max P:max => finstanceA (asmC G O P) G O P
 
 end Inox.Semantics

@@ -1400,9 +1400,9 @@ def rewriteAt (r : List Fact → Expr → Option Expr) (qr : List Fact → Expr 
       match es.drop i with
       | t :: post => (rewriteAt r qr Fs p t).map fun t' => .ADT c tps (es.take i ++ t' :: post)
       | [] => none
-    | 2, .Forall ps b => (rewriteAt r qr (paramFacts ps) p b).map (.Forall ps ·)
-    | 2, .Not (.Forall ps (.Not b)) =>
-      (rewriteAt r qr (paramFacts ps) p b).map fun b' => .Not (.Forall ps (.Not b'))
+    | 2, .BoolForall ps b => (rewriteAt r qr (paramFacts ps) p b).map (.BoolForall ps ·)
+    | 2, .Not (.BoolForall ps (.Not b)) =>
+      (rewriteAt r qr (paramFacts ps) p b).map fun b' => .Not (.BoolForall ps (.Not b'))
     | 1, .FPEquals a b => (rewriteAt r qr Fs p a).map (.FPEquals · b)
     | 2, .FPEquals a b => (rewriteAt r qr Fs p b).map (.FPEquals a ·)
     | 1, .FPLessThan a b => (rewriteAt r qr Fs p a).map (.FPLessThan · b)
@@ -2259,7 +2259,7 @@ theorem ti_congr (hO : O.Sound) {fuel : Int} {env : Env} {ps : List Param} {b b'
 /-- A quantifier of a body that refines another refines the quantifier of the other. -/
 theorem refines_Forall (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' : Expr}
     (h : Refines O P (paramFacts ps) b b') :
-    Refines O P Fs (.Forall ps b) (.Forall ps b') := by
+    Refines O P Fs (.BoolForall ps b) (.BoolForall ps b') := by
   intro fuel env v _ hv
   simp only [eval] at hv ⊢
   have hi : ∀ vs w, O.Det (.params_have_types P env vs ps) true →
@@ -2397,7 +2397,7 @@ theorem bool_forall_ext (hO : O.Sound) {fuel : Int} {env : Env} {ps : List Param
 
 theorem equiv_Forall (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' : Expr}
     (h : Equiv O P (paramFacts ps) b b') :
-    Equiv O P Fs (.Forall ps b) (.Forall ps b') := by
+    Equiv O P Fs (.BoolForall ps b) (.BoolForall ps b') := by
   intro fuel env _
   simp only [eval]
   have hi : ∀ vs, O.Det (.params_have_types P env vs ps) true →
@@ -4250,8 +4250,8 @@ def inhabited : List Param → Bool
 body. -/
 def unusedCheck (t t' : Expr) : Bool :=
   match t with
-  | .Forall ps b => exprEq 1000 b t' && inhabited ps && (geval 1000 b).isSome
-  | .Not (.Forall ps (.Not b)) =>
+  | .BoolForall ps b => exprEq 1000 b t' && inhabited ps && (geval 1000 b).isSome
+  | .Not (.BoolForall ps (.Not b)) =>
     exprEq 1000 b t' && inhabited ps &&
       match geval 1000 b with
       | some (.BoolV _) => true
@@ -4365,7 +4365,7 @@ theorem inhabited_vals (hO : O.Sound) (ps : List Param) (h : inhabited ps = true
 every environment, has that value. -/
 theorem forall_const (hO : O.Sound) {ps : List Param} {c : Expr} {vc : Value} {fuel : Int}
     {env : Env} (hc : ∀ env', eval O P fuel env' c = .Ok vc) (hinh : inhabited ps = true)
-    {w : Value} (hv : eval O P fuel env (.Forall ps c) = .Ok w) : vc = w := by
+    {w : Value} (hv : eval O P fuel env (.BoolForall ps c) = .Ok w) : vc = w := by
   have hinst : ∀ vs, O.params_have_types P env vs ps = true →
       instance_ O P fuel env ps vs c = .Ok vc := by
     intro vs hvs
@@ -4918,7 +4918,7 @@ def qnorm : Nat → Expr → Expr
     | .And es => .And (es.map (qnorm n))
     | .Or es => .Or (es.map (qnorm n))
     | .Implies a b => .Implies (qnorm n a) (qnorm n b)
-    | .Forall ps (.Not (.Not b)) => .Forall ps b
+    | .BoolForall ps (.Not (.Not b)) => .BoolForall ps b
     | e => e
 
 section

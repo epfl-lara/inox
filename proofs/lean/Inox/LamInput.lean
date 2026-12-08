@@ -174,13 +174,13 @@ theorem feval_linE {G : Graph} {P : Program} {fuel : Int} {ev : Env}
       feval G O P fuel ev e = .Ok (.IntV (at_ L i)) := by
   intro e L h
   cases e <;> simp only [linE, reduceCtorEq] at h
-  case Variable y => rw [fevalA]; exact hρ y L h
-  case IntegerLiteral k => cases h; simp [fevalA, at_]
+  case Variable y => rw [feval]; exact hρ y L h
+  case IntegerLiteral k => cases h; simp [feval, at_]
   case Plus a b =>
     split at h
     · next p q p' q' ha hb =>
       cases h
-      rw [fevalA, feval_linE hρ a _ ha, feval_linE hρ b _ hb]
+      rw [feval, feval_linE hρ a _ ha, feval_linE hρ b _ hb]
       simp only [arith_plus, at_, Result.Ok.injEq, Value.IntV.injEq]
       ring
     · cases h
@@ -188,13 +188,13 @@ theorem feval_linE {G : Graph} {P : Program} {fuel : Int} {ev : Env}
     split at h
     · next p q p' q' ha hb =>
       cases h
-      rw [fevalA, feval_linE hρ a _ ha, feval_linE hρ b _ hb]
+      rw [feval, feval_linE hρ a _ ha, feval_linE hρ b _ hb]
       simp only [arith_minus, at_, Result.Ok.injEq, Value.IntV.injEq]
       ring
     · cases h
   case UMinus a =>
     obtain ⟨L', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-    rw [fevalA, feval_linE hρ a _ ha]
+    rw [feval, feval_linE hρ a _ ha]
     simp only [arith_neg, at_, Result.Ok.injEq, Value.IntV.injEq]
     ring
 
@@ -234,15 +234,15 @@ theorem feval_linP (hO : O.Sound) {G : Graph} {P : Program} {fuel : Int} {ev : E
       feval G O P fuel ev c = .Ok (.BoolV (evalLP i p)) := by
   intro c p h
   cases c <;> simp only [linP, reduceCtorEq] at h
-  case BooleanLiteral b => cases h; simp [fevalA, evalLP]
+  case BooleanLiteral b => cases h; simp [feval, evalLP]
   case Not a =>
     obtain ⟨p', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-    simp [fevalA, feval_boolA, feval_linP hO hρ a p' ha, evalLP]
+    simp [feval, feval_bool, feval_linP hO hρ a p' ha, evalLP]
   case Equals a b =>
     split at h
     · next L L' ha hb =>
       cases h
-      rw [fevalA, feval_linE hρ a _ ha, feval_linE hρ b _ hb]
+      rw [feval, feval_linE hρ a _ ha, feval_linE hρ b _ hb]
       simp only
       rw [hO.value_eq]
       simp [evalLP]
@@ -251,7 +251,7 @@ theorem feval_linP (hO : O.Sound) {G : Graph} {P : Program} {fuel : Int} {ev : E
     split at h
     · next L L' ha hb =>
       cases h
-      rw [fevalA, feval_linE hρ _ _ ha, feval_linE hρ _ _ hb]
+      rw [feval, feval_linE hρ _ _ ha, feval_linE hρ _ _ hb]
       simp [arith_lt, arith_le, evalLP]
       try (simp only [← decide_not, Int.not_le])
     · cases h
@@ -442,8 +442,8 @@ theorem feval_out (hO : O.Sound) {G : Graph} {P : Program} {eqs : List Equation}
     obtain ⟨h1, h2⟩ := feval_out hO hB b (lookups_bind hρ y L) hb
     subst he
     refine ⟨fun hp fuel hf => ?_, fun fuel w hw => ?_⟩
-    · rw [fevalA, feval_linE hρ v L hv]; exact h1 hp fuel hf
-    · rw [fevalA, feval_linE hρ v L hv] at hw; exact h2 fuel w hw
+    · rw [feval, feval_linE hρ v L hv]; exact h1 hp fuel hf
+    · rw [feval, feval_linE hρ v L hv] at hw; exact h2 fuel w hw
   · obtain ⟨ef, hef, hname, hps, hbody⟩ := eqFun_spec hf
     have hBe := hB ef hef
     rw [hbody] at hBe
@@ -453,22 +453,22 @@ theorem feval_out (hO : O.Sound) {G : Graph} {P : Program} {eqs : List Equation}
             (.Env (bind_types [] [] (env_types ev)) [.Binding q (.IntV (at_ L i))])
             (.Assume c a) := by
       intro fuel
-      conv_lhs => rw [fevalA]
-      rw [feval_listA.eq_def]
-      simp only [feval_linE hρ arg L hL', feval_listA.eq_def]
+      conv_lhs => rw [feval]
+      rw [feval_list.eq_def]
+      simp only [feval_linE hρ arg L hL', feval_list.eq_def]
       by_cases hfu : fuel ≤ 0
       · simp [hfu, fcall_zero hfu]
       · rw [← hname, fcall_body hBe hfu, hps]
         simp [hfu, bind_all]
     refine ⟨fun hp fuel hf => ?_, fun fuel w hw => ?_⟩
-    · rw [hcall, if_neg_eq hf, fevalA]
-      simp only [feval_boolA, feval_linP hO (lookups_one _ q L) c p hc, hp, dite_true]
+    · rw [hcall, if_neg_eq hf, feval]
+      simp only [feval_bool, feval_linP hO (lookups_one _ q L) c p hc, hp, dite_true]
       exact feval_linE (lookups_one _ q L) a W ha
     · rw [hcall] at hw
       split at hw
       · cases hw
-      rw [fevalA] at hw
-      simp only [feval_boolA, feval_linP hO (lookups_one _ q L) c p hc] at hw
+      rw [feval] at hw
+      simp only [feval_bool, feval_linP hO (lookups_one _ q L) c p hc] at hw
       split at hw
       · next hp =>
         rw [feval_linE (lookups_one _ q L) a W ha] at hw
@@ -482,15 +482,15 @@ theorem feval_out (hO : O.Sound) {G : Graph} {P : Program} {eqs : List Equation}
     subst he
     have hcq := fun fuel => feval_linP (G := G) (P := P) (fuel := fuel) hO hρ c q hq
     refine ⟨fun hp fuel hfu => ?_, fun fuel w hw => ?_⟩
-    · rw [fevalA]
-      simp only [feval_boolA, hcq]
+    · rw [feval]
+      simp only [feval_bool, hcq]
       cases hqv : evalLP i q
       · simp only [evalLP, evalPV, hqv, Bool.false_eq_true, ite_false, dite_false] at hp ⊢
         exact f1 hp fuel hfu
       · simp only [evalLP, evalPV, hqv, ite_true, dite_true] at hp ⊢
         exact t1 hp fuel hfu
-    · rw [fevalA] at hw
-      simp only [feval_boolA, hcq] at hw
+    · rw [feval] at hw
+      simp only [feval_bool, hcq] at hw
       cases hqv : evalLP i q
       · simp only [hqv, Bool.false_eq_true, dite_false] at hw
         simpa [evalLP, evalPV, hqv] using f2 fuel w hw
@@ -1156,21 +1156,21 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hq'
       rcases hq' with rfl | rfl
       · refine ⟨1, ?_⟩
-        simp [fevalA, feval_boolA, env_vars, hl.1, hl.2.1, hO.value_eq]
+        simp [feval, feval_bool, env_vars, hl.1, hl.2.1, hO.value_eq]
       · refine ⟨1, ?_⟩
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hya hyb
         rcases hya with ha | ha <;> rcases hyb with hb | hb
         · exact absurd (ha.trans hb.symm) hab
         · rw [ha, hb]
-          simp only [fevalA, env_vars]
-          rw [feval_boolA]
-          simp only [fevalA, feval_listA, env_vars, hl.1, hl.2.1, hl.2.2.1, hl.2.2.2,
+          simp only [feval, env_vars]
+          rw [feval_bool]
+          simp only [feval, feval_list, env_vars, hl.1, hl.2.1, hl.2.2.1, hl.2.2.2,
             fcall_graph hGf h1, gdyn0, gdyn1, hO.value_eq]
           simp [hdv]
         · rw [ha, hb]
-          simp only [fevalA, env_vars]
-          rw [feval_boolA]
-          simp only [fevalA, feval_listA, env_vars, hl.1, hl.2.1, hl.2.2.1, hl.2.2.2,
+          simp only [feval, env_vars]
+          rw [feval_bool]
+          simp only [feval, feval_list, env_vars, hl.1, hl.2.1, hl.2.2.1, hl.2.2.2,
             fcall_graph hGf h1, gdyn0, gdyn1, hO.value_eq]
           simp [hdv]
           exact eq_comm
