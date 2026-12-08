@@ -60,19 +60,29 @@ object Embedding {
     case _ => false
   }(t)
 
-  /** Whether `e` is a proposition: a quantifier, of either quantifier mode, a term of type
-    * `PropType`, or a connective, condition, equality or assumption of propositions. The semantics
-    * has terms of their own for these, which evaluation doesn't decide. */
-  def isProposition(e: Expr)(using Symbols): Boolean = e match {
+  /** Whether `e` is a proposition: a quantifier, a term of type `PropType`, a connective,
+    * condition, equality or assumption of propositions, or a call of a function whose body is
+    * one (apart from its own calls). The semantics has terms of their own for these, which
+    * evaluation doesn't decide. */
+  def isProposition(e: Expr)(using Symbols): Boolean = isProposition(e, Set.empty, propVars.value)
+
+  /** The variables in scope that are bound to propositions, where `expr` is in the body of
+    * their `let`. */
+  private val propVars = new scala.util.DynamicVariable[Set[Identifier]](Set.empty)
+
+  private def isProposition(e: Expr, seen: Set[Identifier], vars: Set[Identifier])(using symbols: Symbols): Boolean = e match {
     case _: Forall => true
-    case And(es) => es.exists(isProposition)
-    case Or(es) => es.exists(isProposition)
-    case Implies(l, r) => isProposition(l) || isProposition(r)
-    case Not(a) => isProposition(a)
-    case Equals(l, r) => isProposition(l) || isProposition(r) || hasFunctions(l.getType)
-    case IfExpr(_, t, f) => isProposition(t) || isProposition(f)
-    case Assume(_, b) => isProposition(b)
-    case Let(_, _, b) => isProposition(b)
+    case And(es) => es.exists(isProposition(_, seen, vars))
+    case Or(es) => es.exists(isProposition(_, seen, vars))
+    case Implies(l, r) => isProposition(l, seen, vars) || isProposition(r, seen, vars)
+    case Not(a) => isProposition(a, seen, vars)
+    case Equals(l, r) => isProposition(l, seen, vars) || isProposition(r, seen, vars) || hasFunctions(l.getType)
+    case IfExpr(_, t, f) => isProposition(t, seen, vars) || isProposition(f, seen, vars)
+    case Assume(_, b) => isProposition(b, seen, vars)
+    case Let(vd, v, b) => isProposition(b, seen, if (isProposition(v, seen, vars)) vars + vd.id else vars)
+    case v: Variable if vars(v.id) => true
+    case FunctionInvocation(id, _, _) if e.getType == BooleanType() =>
+      !seen(id) && symbols.functions.get(id).exists(fd => isProposition(fd.fullBody, seen + id, Set.empty))
     case _ => e.getType == PropType()
   }
 
@@ -173,7 +183,9 @@ object Embedding {
       case MapApply(a, b) => two(a, b)(S.MapApply(_, _))
       case MapUpdated(a, b, c) => for (x <- expr(a); y <- expr(b); z <- expr(c)) yield S.MapUpdated(x, y, z)
       case MapMerge(a, b, c) => for (x <- expr(a); y <- expr(b); z <- expr(c)) yield S.MapMerge(x, y, z)
-      case Let(vd, v, b) => two(v, b)(S.Let(vd.id, _, _))
+      case Let(vd, v, b) =>
+        val inner = if (isProposition(v)) propVars.value + vd.id else propVars.value
+        for (x <- expr(v); y <- propVars.withValue(inner)(expr(b))) yield S.Let(vd.id, x, y)
       case IfExpr(c, t, f) if isProposition(c) => for (a <- expr(c); b <- expr(t); d <- expr(f)) yield S.PropIf(a, b, d)
       case IfExpr(c, t, f) => for (a <- expr(c); b <- expr(t); d <- expr(f)) yield S.IfExpr(a, b, d)
       case Assume(p, b) if isProposition(p) => two(p, b)(S.PropAssume(_, _))
