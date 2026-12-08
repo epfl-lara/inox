@@ -3288,10 +3288,18 @@ object Semantics {
         case Cons(c, rest) => (((BigInt(0) <= c) && (c <= BigInt(196607))) && valid_chars(rest))
       })
 
-    def distinct_values(v_P: Program, fuel: BigInt, xs: List[Value]): Boolean =
+    def distinct_values(v_P: Program, fuel: BigInt, xs: List[Value]): Result[Boolean] =
       ((xs) match {
-        case Nil() => true
-        case Cons(x, rest) => ((set_contains(v_P, fuel, rest, x) == Ok(false)) && distinct_values(v_P, fuel, rest))
+        case Nil() => Ok(true)
+        case Cons(x, rest) => set_contains(v_P, fuel, rest, x) match {
+            case Ok(in) => (if (in) {
+              Ok(false)
+            } else {
+              distinct_values(v_P, fuel, rest)
+            })
+            case Stuck() => Stuck()
+            case OutOfFuel() => OutOfFuel()
+          }
       })
 
     def bag_elems(xs: List[BagEntry]): List[Value] =
@@ -3414,17 +3422,17 @@ object Semantics {
         })
       case SetType(u) =>
         ((v) match {
-          case SetV(_, xs) => and_then(all_typed_at(v_P, fuel, env, xs, u), Ok(distinct_values(v_P, fuel, xs)))
+          case SetV(_, xs) => and_then(all_typed_at(v_P, fuel, env, xs, u), distinct_values(v_P, fuel, xs))
           case _ => Ok(false)
         })
       case BagType(u) =>
         ((v) match {
-          case BagV(_, xs) => and_then(bag_typed_at(v_P, fuel, env, xs, u), Ok(distinct_values(v_P, fuel, bag_elems(xs))))
+          case BagV(_, xs) => and_then(bag_typed_at(v_P, fuel, env, xs, u), distinct_values(v_P, fuel, bag_elems(xs)))
           case _ => Ok(false)
         })
       case MapType(u, w) =>
         ((v) match {
-          case MapV(_, _, xs, d) => and_then(typed_at(v_P, fuel, env, d, w), and_then(map_typed_at(v_P, fuel, env, xs, u, w), Ok(distinct_values(v_P, fuel, map_keys(xs)))))
+          case MapV(_, _, xs, d) => and_then(typed_at(v_P, fuel, env, d, w), and_then(map_typed_at(v_P, fuel, env, xs, u, w), distinct_values(v_P, fuel, map_keys(xs))))
           case _ => Ok(false)
         })
       case FunctionType(from, to) =>

@@ -167,7 +167,7 @@ theorem foL_mem : ∀ {es : List Expr} {a : Expr}, foL es = true → a ∈ es �
     · exact foL_mem h.2 hm
 
 section
-variable {O : Oracle} {P P' : Program}
+variable {O : Oracle} {P P' : Program} {fuel : Int}
 
 /-- `r'` is `r` where `r` is a value. -/
 def Sim {α : Type} (r r' : Result α) : Prop := ∀ v, r = .Ok v → r' = .Ok v
@@ -179,11 +179,12 @@ theorem Sim.of_eq {α : Type} {r r' : Result α} (h : r = r') : Sim r r' := h �
 /-! ## Comparisons -/
 
 /-- `x` and `y` are compared in the same way in `P` and in `P'`. -/
-def VE (O : Oracle) (P P' : Program) (x y : Value) : Prop := O.value_eq P x y = O.value_eq P' x y
+def VE (O : Oracle) (P P' : Program) (x y : Value) : Prop :=
+  ∀ fuel, O.value_eq P fuel x y = O.value_eq P' fuel x y
 
 theorem values_eq_ext (hO : O.Sound) :
     ∀ {xs ys : List Value}, (∀ x ∈ xs, ∀ y ∈ ys, VE O P P' x y) →
-      O.values_eq P xs ys = O.values_eq P' xs ys
+      O.values_eq P fuel xs ys = O.values_eq P' fuel xs ys
   | [], ys, _ => by rw [hO.values_eq, hO.values_eq]
   | x :: xr, [], _ => by rw [hO.values_eq, hO.values_eq]
   | x :: xr, y :: yr, h => by
@@ -195,7 +196,7 @@ theorem values_eq_ext (hO : O.Sound) :
 
 theorem set_contains_ext (hO : O.Sound) {v : Value} :
     ∀ {xs : List Value}, (∀ x ∈ xs, VE O P P' x v) →
-      O.set_contains P xs v = O.set_contains P' xs v
+      O.set_contains P fuel xs v = O.set_contains P' fuel xs v
   | [], _ => by rw [hO.set_contains, hO.set_contains]
   | x :: rest, h => by
     rw [hO.set_contains, hO.set_contains]
@@ -204,7 +205,7 @@ theorem set_contains_ext (hO : O.Sound) {v : Value} :
 
 theorem subset_ext (hO : O.Sound) {ys : List Value} :
     ∀ {xs : List Value}, (∀ x ∈ xs, ∀ y ∈ ys, VE O P P' y x) →
-      O.subset P xs ys = O.subset P' xs ys
+      O.subset P fuel xs ys = O.subset P' fuel xs ys
   | [], _ => by rw [hO.subset, hO.subset]
   | x :: rest, h => by
     rw [hO.subset, hO.subset]
@@ -214,7 +215,7 @@ theorem subset_ext (hO : O.Sound) {ys : List Value} :
 
 theorem bag_get_ext (hO : O.Sound) {v : Value} :
     ∀ {xs : List BagEntry}, (∀ x n, BagEntry.BagEntry x n ∈ xs → VE O P P' x v) →
-      O.bag_get P xs v = O.bag_get P' xs v
+      O.bag_get P fuel xs v = O.bag_get P' fuel xs v
   | [], _ => by rw [hO.bag_get, hO.bag_get]
   | .BagEntry x n :: rest, h => by
     rw [hO.bag_get, hO.bag_get]
@@ -225,7 +226,7 @@ theorem bag_get_ext (hO : O.Sound) {v : Value} :
 theorem sub_bag_ext (hO : O.Sound) {ys : List BagEntry} :
     ∀ {xs : List BagEntry}, (∀ x n, BagEntry.BagEntry x n ∈ xs →
       ∀ y m, BagEntry.BagEntry y m ∈ ys → VE O P P' y x) →
-      O.sub_bag P xs ys = O.sub_bag P' xs ys
+      O.sub_bag P fuel xs ys = O.sub_bag P' fuel xs ys
   | [], _ => by rw [hO.sub_bag, hO.sub_bag]
   | .BagEntry x n :: rest, h => by
     rw [hO.sub_bag, hO.sub_bag]
@@ -235,7 +236,7 @@ theorem sub_bag_ext (hO : O.Sound) {ys : List BagEntry} :
 
 theorem map_get_ext (hO : O.Sound) {k d : Value} :
     ∀ {xs : List MapEntry}, (∀ x v, MapEntry.MapEntry x v ∈ xs → VE O P P' x k) →
-      O.map_get P xs k d = O.map_get P' xs k d
+      O.map_get P fuel xs k d = O.map_get P' fuel xs k d
   | [], _ => by rw [hO.map_get, hO.map_get]
   | .MapEntry x v :: rest, h => by
     rw [hO.map_get, hO.map_get]
@@ -244,7 +245,7 @@ theorem map_get_ext (hO : O.Sound) {k d : Value} :
       map_get_ext hO fun a b ha => h a b (List.mem_cons_of_mem _ ha)]
 
 theorem map_get_mem (hO : O.Sound) {k d r : Value} :
-    ∀ {xs : List MapEntry}, O.map_get P xs k d = .Ok r → r = d ∨ ∃ x, MapEntry.MapEntry x r ∈ xs
+    ∀ {xs : List MapEntry}, O.map_get P fuel xs k d = .Ok r → r = d ∨ ∃ x, MapEntry.MapEntry x r ∈ xs
   | [], h => by rw [hO.map_get] at h; cases h; exact .inl rfl
   | .MapEntry x v :: rest, h => by
     rw [hO.map_get] at h
@@ -264,7 +265,7 @@ theorem same_entries_ext (hO : O.Sound) {ks0 xs ys : List MapEntry} {d e : Value
     (hv : ∀ a, (a = d ∨ ∃ x, MapEntry.MapEntry x a ∈ xs) → ∀ b,
       (b = e ∨ ∃ y, MapEntry.MapEntry y b ∈ ys) → VE O P P' a b) :
     ∀ {ks : List MapEntry}, (∀ k u, MapEntry.MapEntry k u ∈ ks → MapEntry.MapEntry k u ∈ ks0) →
-      O.same_entries P ks xs d ys e = O.same_entries P' ks xs d ys e
+      O.same_entries P fuel ks xs d ys e = O.same_entries P' fuel ks xs d ys e
   | [], _ => by rw [hO.same_entries, hO.same_entries]
   | .MapEntry k u :: rest, hk => by
     rw [hO.same_entries, hO.same_entries]
@@ -305,7 +306,7 @@ theorem value_eq_ext (hO : O.Sound) {fs cs ss is fs' cs' ss' is'}
   | 0, _, _, h => by omega
   | M + 1, a, b, h => by
     have ih := value_eq_ext hO hs hs' M
-    unfold VE
+    intro fuel
     rw [hO.value_eq, hO.value_eq]
     cases a with
     | TupleV xs =>
@@ -721,8 +722,8 @@ theorem sim_construct (hX : Ext fs cs ss is fs' cs' ss')
     exact Sim.refl _
 
 theorem veq (hO : O.Sound) (hX : Ext fs cs ss is fs' cs' ss') (a b : Value) :
-    O.value_eq (prog fs' cs' ss' is) a b = O.value_eq (prog fs cs ss is) a b :=
-  (value_eq_ext hO hX.noEq hX.noEq' _ a b (Nat.lt_succ_self _)).symm
+    O.value_eq (prog fs' cs' ss' is) fuel a b = O.value_eq (prog fs cs ss is) fuel a b :=
+  (value_eq_ext hO hX.noEq hX.noEq' _ a b (Nat.lt_succ_self _) fuel).symm
 
 set_option hygiene false in
 /-- One step of the proof of `eval_ext_step`. -/

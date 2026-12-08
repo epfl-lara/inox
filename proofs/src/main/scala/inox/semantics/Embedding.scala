@@ -379,17 +379,17 @@ object Embedding {
         })
       case SetType(u) =>
         ((v) match {
-          case SetV(_, xs) => (all_have_type(v_P, env, xs, u) && distinct_values(v_P, fuel, xs))
+          case SetV(_, xs) => (all_have_type(v_P, env, xs, u) && distinct_values(v_P, fuel, xs) == Ok(true))
           case _ => false
         })
       case BagType(u) =>
         ((v) match {
-          case BagV(_, xs) => (bag_has_type(v_P, env, xs, u) && distinct_values(v_P, fuel, bag_elems(xs)))
+          case BagV(_, xs) => (bag_has_type(v_P, env, xs, u) && distinct_values(v_P, fuel, bag_elems(xs)) == Ok(true))
           case _ => false
         })
       case MapType(u, w) =>
         ((v) match {
-          case MapV(_, _, xs, d) => (has_type(v_P, env, d, w) && (map_has_type(v_P, env, xs, u, w) && distinct_values(v_P, fuel, map_keys(xs))))
+          case MapV(_, _, xs, d) => (has_type(v_P, env, d, w) && (map_has_type(v_P, env, xs, u, w) && distinct_values(v_P, fuel, map_keys(xs)) == Ok(true)))
           case _ => false
         })
       case FunctionType(from, to) =>

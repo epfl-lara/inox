@@ -108,7 +108,7 @@ inductive Mult (O : Oracle) (P : Program) (N : Names) :
     Value → Value → Nat → Int → Prop where
   | leaf (tps : List Ty) (x : Value) : Mult O P N (.ADTV N.leaf tps []) x 0 0
   | elem (tps : List Ty) (k x : Value) (n : Int) (same : Bool)
-      (h : O.value_eq P k x = .Ok same) :
+      (h : ∀ fuel, O.value_eq P fuel k x = .Ok same) :
       Mult O P N (.ADTV N.elem tps [k, .IntV n]) x 0 (if same then n else 0)
   | node (tps : List Ty) (op : Int) (l r x : Value) (d1 d2 : Nat) (m1 m2 : Int)
       (h1 : Mult O P N l x d1 m1) (h2 : Mult O P N r x d2 m2) :
@@ -417,8 +417,8 @@ theorem equals_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : 
     exact (key _).2 (by omega) (by omega)
 
 open Classical in
-/-- The equality of the encoder's datatype is the equality of multiplicities. -/
-theorem adt_equal_eq {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.Distinct)
+/-- The equality of the encoder's datatype is the equality of multiplicities, with enough fuel. -/
+theorem equal_call {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.Distinct)
     (hP : HasBags N P) {eq b1 b2 : Id} (hE : HasEquals N eq b1 b2 P) (h1x : b1 ≠ N.x)
     (h2x : b2 ≠ N.x) (h12 : b1 ≠ b2) {a b : Value} {tps : List Ty} {K : Value → Prop}
     (hK : ∀ vs, O.params_have_types P
@@ -431,7 +431,11 @@ theorem adt_equal_eq {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN :
           [.Param N.x (.TypeParameter N.T)]))
     {f g : Value → Int} {d1 d2 : Nat} (ha : ∀ w, K w → Mult O P N a w d1 (f w))
     (hb : ∀ w, K w → Mult O P N b w d2 (g w)) :
-    O.adt_equal P eq tps a b = .Ok (decide (∀ w, K w → f w = g w)) := by
+    (∀ fuel : Int,
+      call O P fuel eq tps [] [a, b] = .Ok (.BoolV (decide (∀ w, K w → f w = g w))) ∨
+        call O P fuel eq tps [] [a, b] = .OutOfFuel) ∧
+    ∃ m : Int, ∀ fuel : Int, m ≤ fuel →
+      call O P fuel eq tps [] [a, b] = .Ok (.BoolV (decide (∀ w, K w → f w = g w))) := by
   obtain ⟨y, h1y, h2y, hE⟩ := hE
   have hw : ∀ v, O.WF (.has_type P
       (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) v
@@ -443,18 +447,7 @@ theorem adt_equal_eq {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN :
     (fun fuel vs => by
       rw [← params_typed_one_rename hO P fuel _ vs N.x y, ← params_one_rename hO P _ vs N.x y _ hw]
       exact hT fuel vs) ha hb
-  rw [hO.adt_equal]
-  by_cases hall : ∀ w, K w → f w = g w
-  · rw [decide_eq_true hall] at hany hd ⊢
-    rw [dite_eq_left_of_eq_true (eq_true (decide_eq_true ⟨_, decide_eq_true hd⟩))]
-  · rw [decide_eq_false hall] at hany hd ⊢
-    have h1 : ¬ ∃ fuel : Int,
-        decide (call O P fuel eq tps [] [a, b] = .Ok (.BoolV true)) = true := by
-      rintro ⟨fuel, h⟩
-      have h := of_decide_eq_true h
-      rcases hany fuel with e | e <;> rw [e] at h <;> simp at h
-    rw [dite_eq_right_of_eq_false (eq_false (fun h => h1 (of_decide_eq_true h))),
-      dite_eq_left_of_eq_true (eq_true (decide_eq_true ⟨_, decide_eq_true hd⟩))]
+  exact ⟨hany, _, fun fuel hf => (Inox.Bridge.call_mono_all hO hf _ _ _ _).ok hd⟩
 
 /-! ## The construction of the encoder's values -/
 
@@ -472,7 +465,7 @@ def HasSort (N : Names) (inv bi eq : Id) : Program → Prop
     lookup_ctor cs N.leaf = .Ok (.Constructor N.leaf N.bag [])
 
 section Construct
-variable {O : Oracle} {P : Program} {N : Names} {inv bi eq : Id}
+variable {O : Oracle} {P : Program} {N : Names} {inv bi eq : Id} {fuel : Int}
 
 theorem construct_leaf (hN : N.Distinct) (hS : HasSort N inv bi eq P) {fuel : Int}
     (hf : 0 < fuel) (env : Env) (tps : List Ty) :
@@ -530,7 +523,7 @@ and the multiplicities of its result are those that the encoder's `get` computes
 /-- The equality of the program on the elements `K`: it decides the equivalence `E`. -/
 structure KeyEq (O : Oracle) (P : Program) (K : Value → Prop) (E : Value → Value → Bool) :
     Prop where
-  eq : ∀ a b, K a → K b → O.value_eq P a b = .Ok (E a b)
+  eq : ∀ fuel a b, K a → K b → O.value_eq P fuel a b = .Ok (E a b)
   refl : ∀ a, K a → E a a = true
   symm : ∀ a b, K a → K b → E a b = true → E b a = true
   trans : ∀ a b c, K a → K b → K c → E a b = true → E b c = true → E a c = true
@@ -570,7 +563,7 @@ def Canon (K : Value → Prop) : List BagEntry → Prop
   | [] => True
   | .BagEntry x n :: rest => K x ∧ 0 < n ∧ mult E rest x = 0 ∧ Canon K rest
 
-variable {E} {O : Oracle} {P : Program} {K : Value → Prop}
+variable {E} {O : Oracle} {P : Program} {K : Value → Prop} {fuel : Int}
 
 theorem keyEq_iff (hE : KeyEq O P K E) {a b c : Value} (ha : K a) (hb : K b) (hc : K c)
     (h : E a b = true) : E c a = E c b := by
@@ -693,33 +686,33 @@ theorem mult_merge (hE : KeyEq O P K E) (op : BagOp) {ys : List BagEntry}
 
 /-- The operations of the semantics compute these functions of the entries. -/
 theorem bag_get_eq (hO : O.Sound) (hE : KeyEq O P K E) : ∀ {xs : List BagEntry},
-    Canon E K xs → ∀ {v : Value}, K v → O.bag_get P xs v = .Ok (mult E xs v)
+    Canon E K xs → ∀ {v : Value}, K v → O.bag_get P fuel xs v = .Ok (mult E xs v)
   | [], _, _, _ => by rw [hO.bag_get]; rfl
   | .BagEntry x n :: rest, ⟨hx, _, _, hrest⟩, v, hv => by
     rw [hO.bag_get]
-    simp only [hE.eq x v hx hv, mult]
+    simp only [hE.eq _ x v hx hv, mult]
     split
     · rfl
     · exact bag_get_eq hO hE hrest hv
 
 theorem bag_remove_eq (hE : KeyEq O P K E) : ∀ {xs : List BagEntry},
-    Canon E K xs → ∀ {v : Value}, K v → bag_remove O P xs v = .Ok (remove E xs v)
+    Canon E K xs → ∀ {v : Value}, K v → bag_remove O P fuel xs v = .Ok (remove E xs v)
   | [], _, _, _ => by rw [bag_remove]; rfl
   | .BagEntry x n :: rest, ⟨hx, _, _, hrest⟩, v, hv => by
     rw [bag_remove]
-    simp only [hE.eq x v hx hv, remove]
+    simp only [hE.eq _ x v hx hv, remove]
     split
     · rfl
     · rw [bag_remove_eq hE hrest hv]
 
 theorem bag_set_eq (hE : KeyEq O P K E) {xs : List BagEntry} (hxs : Canon E K xs) {v : Value}
-    (hv : K v) (n : Int) : bag_set O P xs v n = .Ok (set E xs v n) := by
+    (hv : K v) (n : Int) : bag_set O P fuel xs v n = .Ok (set E xs v n) := by
   rw [bag_set, bag_remove_eq hE hxs hv]
   simp only [set]
   split <;> rfl
 
 theorem bag_add_all_eq (hO : O.Sound) (hE : KeyEq O P K E) : ∀ {xs acc : List BagEntry},
-    Canon E K acc → Canon E K xs → bag_add_all O P acc xs = .Ok (addAll E acc xs)
+    Canon E K acc → Canon E K xs → bag_add_all O P fuel acc xs = .Ok (addAll E acc xs)
   | [], _, _, _ => by rw [bag_add_all]; rfl
   | .BagEntry x n :: rest, acc, hacc, ⟨hx, _, _, hrest⟩ => by
     rw [bag_add_all]
@@ -728,7 +721,7 @@ theorem bag_add_all_eq (hO : O.Sound) (hE : KeyEq O P K E) : ∀ {xs acc : List 
 
 theorem bag_merge_eq (hO : O.Sound) (hE : KeyEq O P K E) (op : BagOp) {ys : List BagEntry}
     (hys : Canon E K ys) : ∀ {xs acc : List BagEntry}, Canon E K acc → Canon E K xs →
-      bag_merge O P op acc xs ys = .Ok (merge E op acc xs ys)
+      bag_merge O P fuel op acc xs ys = .Ok (merge E op acc xs ys)
   | [], _, _, _ => by rw [bag_merge]; rfl
   | .BagEntry x n :: rest, acc, hacc, ⟨hx, _, _, hrest⟩ => by
     rw [bag_merge]
@@ -744,7 +737,7 @@ def sub (E : Value → Value → Bool) : List BagEntry → List BagEntry → Boo
 
 theorem sub_bag_eq (hO : O.Sound) (hE : KeyEq O P K E) {ys : List BagEntry}
     (hys : Canon E K ys) : ∀ {xs : List BagEntry}, Canon E K xs →
-    O.sub_bag P xs ys = .Ok (sub E xs ys)
+    O.sub_bag P fuel xs ys = .Ok (sub E xs ys)
   | [], _ => by rw [hO.sub_bag]; rfl
   | .BagEntry x n :: rest, ⟨hx, _, _, hrest⟩ => by
     rw [hO.sub_bag]
@@ -807,7 +800,7 @@ open Classical in
 /-- Two bags are equal when every element has the same multiplicity in both. -/
 theorem bag_value_eq (hO : O.Sound) (hE : KeyEq O P K E) {xs ys : List BagEntry}
     (hxs : Canon E K xs) (hys : Canon E K ys) (t u : Ty) :
-    O.value_eq P (.BagV t xs) (.BagV u ys) =
+    O.value_eq P fuel (.BagV t xs) (.BagV u ys) =
       .Ok (decide (∀ w, K w → mult E xs w = mult E ys w)) := by
   have half : ∀ {xs ys : List BagEntry}, Canon E K xs → Canon E K ys →
       sub E xs ys = true → ∀ w, K w → mult E xs w ≠ 0 → mult E xs w = mult E ys w := by
@@ -850,13 +843,13 @@ def Enc (O : Oracle) (P : Program) (N : Names) (K : Value → Prop) (E : Value �
   ∃ d, ∀ w, K w → Mult O P N t w d (mult E xs w)
 
 section Encoding
-variable {O : Oracle} {P : Program} {N : Names} {K : Value → Prop} {E : Value → Value → Bool}
+variable {O : Oracle} {P : Program} {N : Names} {K : Value → Prop} {E : Value → Value → Bool} {fuel : Int}
 
 /-- The multiplicity of an element in a bag is what `get` evaluates to on its encoding. -/
 theorem enc_get (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hE : KeyEq O P K E)
     {xs : List BagEntry} (hxs : Canon E K xs) {t w : Value} (h : Enc O P N K E xs t) (hw : K w)
     (tps : List Ty) (tenv : List TypeBinding) :
-    ∃ m, O.bag_get P xs w = .Ok m ∧
+    ∃ m, O.bag_get P fuel xs w = .Ok m ∧
       ∃ fuel, call O P fuel N.get tps tenv [t, w] = .Ok (.IntV m) := by
   obtain ⟨d, hd⟩ := h
   exact ⟨_, bag_get_eq hO hE hxs hw, d + 1, get_eval hO hN hP (hd w hw) _ tps tenv (by omega)⟩
@@ -887,7 +880,7 @@ theorem enc_add (hE : KeyEq O P K E) {xs : List BagEntry} (hxs : Canon E K xs) {
   obtain ⟨d1, h1⟩ := ha
   refine ⟨max d1 0 + 1, fun w hw => ?_⟩
   have h1 := h1 w hw
-  have h2 := Mult.elem (N := N) tps' v w 1 (E v w) (hE.eq v w hv hw)
+  have h2 := Mult.elem (N := N) tps' v w 1 (E v w) (fun f => hE.eq f v w hv hw)
   have := Mult.node tps 0 a _ w d1 0 _ _ h1 h2
   rw [mult_set hE hxs hv hw]
   have h0 := mult_nonneg hxs v
@@ -904,7 +897,7 @@ theorem enc_single (hE : KeyEq O P K E) {v : Value} (hv : K v) (n : Int) (tps tp
       (.ADTV N.node tps [.IntV 0, .ADTV N.leaf tps'' [], .ADTV N.elem tps' [v, .IntV n]]) := by
   refine ⟨1, fun w hw => ?_⟩
   have h1 := Mult.leaf (O := O) (P := P) (N := N) tps'' w
-  have h2 := Mult.elem (N := N) tps' v w n (E v w) (hE.eq v w hv hw)
+  have h2 := Mult.elem (N := N) tps' v w n (E v w) (fun f => hE.eq f v w hv hw)
   have := Mult.node tps 0 _ _ w 0 0 _ _ h1 h2
   by_cases hvw : E v w = true
   · simpa [mult, combine, hvw] using this
@@ -962,11 +955,11 @@ theorem enc_intersection (hE : KeyEq O P K E) {xs ys : List BagEntry} (hxs : Can
 
 open Classical in
 /-- The equality of the encoder's datatype on the encodings of two bags is the equality of
-the bags. -/
+the bags, with enough fuel. -/
 theorem enc_equal {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.Distinct)
     (hP : HasBags N P) {eq b1 b2 : Id} (hQ : HasEquals N eq b1 b2 P) (h1x : b1 ≠ N.x)
     (h2x : b2 ≠ N.x) (h12 : b1 ≠ b2) {K : Value → Prop} {E : Value → Value → Bool}
-    (hE : KeyEq O P K E) {a b : Value} {tps : List Ty}
+    {a b : Value} {tps : List Ty}
     (hK : ∀ vs, O.params_have_types P
         (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
         [.Param N.x (.TypeParameter N.T)] = true ↔ ∃ v, vs = [v] ∧ K v)
@@ -975,13 +968,14 @@ theorem enc_equal {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.
         [.Param N.x (.TypeParameter N.T)] = .Ok (O.params_have_types P
           (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) vs
           [.Param N.x (.TypeParameter N.T)]))
-    {xs ys : List BagEntry} (hxs : Canon E K xs) (hys : Canon E K ys)
-    (ha : Enc O P N K E xs a) (hb : Enc O P N K E ys b) (t u : Ty) :
-    O.adt_equal P eq tps a b = O.value_eq P (.BagV t xs) (.BagV u ys) := by
+    {xs ys : List BagEntry} (ha : Enc O P N K E xs a) (hb : Enc O P N K E ys b) :
+    let r := decide (∀ w, K w → mult E xs w = mult E ys w)
+    (∀ fuel : Int, call O P fuel eq tps [] [a, b] = .Ok (.BoolV r) ∨
+        call O P fuel eq tps [] [a, b] = .OutOfFuel) ∧
+    ∃ m : Int, ∀ fuel : Int, m ≤ fuel → call O P fuel eq tps [] [a, b] = .Ok (.BoolV r) := by
   obtain ⟨d1, h1⟩ := ha
   obtain ⟨d2, h2⟩ := hb
-  rw [bag_value_eq hO hE hxs hys]
-  exact adt_equal_eq hO hN hP hQ h1x h2x h12 hK hT h1 h2
+  exact equal_call hO hN hP hQ h1x h2x h12 hK hT h1 h2
 
 end Encoding
 
@@ -990,7 +984,7 @@ end Encoding
 Lemmas on evaluation that `Inox/Encoded.lean` uses. -/
 
 section Expressions
-variable {O : Oracle} {P : Program} {N : Names} {K : Value → Prop} {E : Value → Value → Bool}
+variable {O : Oracle} {P : Program} {N : Names} {K : Value → Prop} {E : Value → Value → Bool} {fuel : Int}
 
 theorem eval_bag_ok {fuel : Int} {env : Env} {e : Expr} {b : Value}
     (h : eval_bag O P fuel env e = .Ok b) :

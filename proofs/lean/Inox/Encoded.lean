@@ -626,7 +626,7 @@ theorem params_typed_at_simple {O : Oracle} (hO : O.Sound) {P : Program} {N : Na
 section Values
 variable {O : Oracle} {Ps P : Program} {N : Names} {K : Value → Prop}
   {E : Value → Value → Bool}
-  {T0 : Ty} {Ko : Value → Prop} {S : Sig} {inv bi eq b1 b2 : Id}
+  {T0 : Ty} {Ko : Value → Prop} {S : Sig} {inv bi eq b1 b2 : Id} {fuel : Int}
 
 theorem sort_equality_ctor {c s : Id} {fs : List (Id × Kind)} {Q : Program}
     (h : CtorIn c s fs Q) : sort_equality Q c = none := by
@@ -638,11 +638,11 @@ theorem sort_equality_ctor {c s : Id} {fs : List (Id × Kind)} {Q : Program}
 /-- Elements of sets are equal in the input when they are in the encoded program. -/
 theorem elem_value_eq (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k : Kind}
     (hk : setKind k = true) {a b : Value} (ha : Rel O P N K E T0 Ko S k a a)
-    (hb : Rel O P N K E T0 Ko S k b b) : O.value_eq Ps a b = O.value_eq P a b := by
+    (hb : Rel O P N K E T0 Ko S k b b) : O.value_eq Ps fuel a b = O.value_eq P fuel a b := by
   cases k <;> simp [setKind] at hk
   · cases ha with
     | elem _ hv => cases hb with
-      | elem _ hw => rw [hB.keyS.eq _ _ hv hw, hB.key.eq _ _ hv hw]
+      | elem _ hw => rw [hB.keyS.eq _ _ _ hv hw, hB.key.eq _ _ _ hv hw]
   · cases ha; cases hb; simp only [hB.sound.value_eq]
   · cases ha; cases hb; simp only [hB.sound.value_eq]
   · cases ha with
@@ -651,7 +651,7 @@ theorem elem_value_eq (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k : Kind
       cases a <;> simp_all [IsPrim]
   · cases ha with
     | other _ _ hv => cases hb with
-      | other _ _ hw => rw [hB.keyOS.eq _ _ hv hw, hB.keyO.eq _ _ hv hw]
+      | other _ _ hw => rw [hB.keyOS.eq _ _ _ hv hw, hB.keyO.eq _ _ _ hv hw]
 
 theorem rel_set_elem {k : Kind} (hk : setKind k = true) {v v' : Value}
     (h : Rel O P N K E T0 Ko S k v v') : v' = v := by
@@ -660,7 +660,7 @@ theorem rel_set_elem {k : Kind} (hk : setKind k = true) {v v' : Value}
 theorem set_contains_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k : Kind}
     (hk : setKind k = true) {v : Value} (hv : Rel O P N K E T0 Ko S k v v) :
     ∀ {xs : List Value}, (∀ x ∈ xs, Rel O P N K E T0 Ko S k x x) →
-      O.set_contains Ps xs v = O.set_contains P xs v
+      O.set_contains Ps fuel xs v = O.set_contains P fuel xs v
   | [], _ => by rw [hB.sound.set_contains, hB.sound.set_contains (P := P)]
   | x :: xs, h => by
     rw [hB.sound.set_contains, hB.sound.set_contains (P := P)]
@@ -671,12 +671,12 @@ theorem set_contains_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k : 
 theorem set_insert_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k : Kind}
     (hk : setKind k = true) {v : Value} (hv : Rel O P N K E T0 Ko S k v v) {xs : List Value}
     (h : ∀ x ∈ xs, Rel O P N K E T0 Ko S k x x) :
-    set_insert O Ps xs v = set_insert O P xs v := by
+    set_insert O Ps fuel xs v = set_insert O P fuel xs v := by
   simp only [set_insert, set_contains_same hB hk hv h]
 
 theorem set_insert_rel {Q : Program} {k : Kind} {v : Value} (hv : Rel O P N K E T0 Ko S k v v)
     {xs ys : List Value} (h : ∀ x ∈ xs, Rel O P N K E T0 Ko S k x x)
-    (hi : set_insert O Q xs v = .Ok ys) : ∀ y ∈ ys, Rel O P N K E T0 Ko S k y y := by
+    (hi : set_insert O Q fuel xs v = .Ok ys) : ∀ y ∈ ys, Rel O P N K E T0 Ko S k y y := by
   simp only [set_insert] at hi
   split at hi
   · split at hi
@@ -693,7 +693,7 @@ theorem set_insert_all_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k 
     (hk : setKind k = true) :
     ∀ {vs xs : List Value}, (∀ x ∈ xs, Rel O P N K E T0 Ko S k x x) →
       (∀ x ∈ vs, Rel O P N K E T0 Ko S k x x) →
-      set_insert_all O Ps xs vs = set_insert_all O P xs vs
+      set_insert_all O Ps fuel xs vs = set_insert_all O P fuel xs vs
   | [], _, _, _ => by simp only [set_insert_all]
   | v :: vs, xs, h, hvs => by
     have hv := hvs v (List.mem_cons_self ..)
@@ -707,7 +707,7 @@ theorem set_insert_all_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k 
 
 theorem set_insert_all_rel {Q : Program} {k : Kind} :
     ∀ {vs xs zs : List Value}, (∀ x ∈ xs, Rel O P N K E T0 Ko S k x x) →
-      (∀ x ∈ vs, Rel O P N K E T0 Ko S k x x) → set_insert_all O Q xs vs = .Ok zs →
+      (∀ x ∈ vs, Rel O P N K E T0 Ko S k x x) → set_insert_all O Q fuel xs vs = .Ok zs →
       ∀ z ∈ zs, Rel O P N K E T0 Ko S k z z
   | [], xs, zs, h, _, hi => by simp only [set_insert_all] at hi; cases hi; exact h
   | v :: vs, xs, zs, h, hvs, hi => by
@@ -724,7 +724,7 @@ theorem set_filter_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k : Ki
     (hk : setKind k = true) {ys : List Value} (hys : ∀ y ∈ ys, Rel O P N K E T0 Ko S k y y)
     (keep : Bool) :
     ∀ {xs : List Value}, (∀ x ∈ xs, Rel O P N K E T0 Ko S k x x) →
-      set_filter O Ps xs ys keep = set_filter O P xs ys keep
+      set_filter O Ps fuel xs ys keep = set_filter O P fuel xs ys keep
   | [], _ => by simp only [set_filter]
   | x :: xs, h => by
     simp only [set_filter, set_contains_same hB hk (h x (List.mem_cons_self ..)) hys,
@@ -732,7 +732,7 @@ theorem set_filter_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k : Ki
 
 theorem set_filter_rel {Q : Program} {k : Kind} {ys : List Value} {keep : Bool} :
     ∀ {xs zs : List Value}, (∀ x ∈ xs, Rel O P N K E T0 Ko S k x x) →
-      set_filter O Q xs ys keep = .Ok zs → ∀ z ∈ zs, Rel O P N K E T0 Ko S k z z
+      set_filter O Q fuel xs ys keep = .Ok zs → ∀ z ∈ zs, Rel O P N K E T0 Ko S k z z
   | [], zs, _, hf => by simp only [set_filter] at hf; cases hf; simp
   | x :: xs, zs, h, hf => by
     simp only [set_filter] at hf
@@ -755,7 +755,7 @@ theorem set_filter_rel {Q : Program} {k : Kind} {ys : List Value} {keep : Bool} 
 theorem subset_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k : Kind}
     (hk : setKind k = true) {ys : List Value} (hys : ∀ y ∈ ys, Rel O P N K E T0 Ko S k y y) :
     ∀ {xs : List Value}, (∀ x ∈ xs, Rel O P N K E T0 Ko S k x x) →
-      O.subset Ps xs ys = O.subset P xs ys
+      O.subset Ps fuel xs ys = O.subset P fuel xs ys
   | [], _ => by rw [hB.sound.subset, hB.sound.subset (P := P)]
   | x :: xs, h => by
     rw [hB.sound.subset, hB.sound.subset (P := P)]
@@ -765,7 +765,7 @@ theorem subset_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k : Kind}
 theorem map_get_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {kk : Kind}
     (hk : setKind kk = true) {key : Value} (hkey : Rel O P N K E T0 Ko S kk key key) (d : Value) :
     ∀ {xs : List MapEntry}, (∀ k w, MapEntry.MapEntry k w ∈ xs → Rel O P N K E T0 Ko S kk k k) →
-      O.map_get Ps xs key d = O.map_get P xs key d
+      O.map_get Ps fuel xs key d = O.map_get P fuel xs key d
   | [], _ => by rw [hB.sound.map_get, hB.sound.map_get (P := P)]
   | .MapEntry x w :: xs, h => by
     rw [hB.sound.map_get, hB.sound.map_get (P := P)]
@@ -777,7 +777,7 @@ theorem map_get_rel (hO : O.Sound) {Q : Program} {kv : Kind} {key d : Value}
     (hd : Rel O P N K E T0 Ko S kv d d) :
     ∀ {xs : List MapEntry} {w : Value},
       (∀ k w, MapEntry.MapEntry k w ∈ xs → Rel O P N K E T0 Ko S kv w w) →
-      O.map_get Q xs key d = .Ok w → Rel O P N K E T0 Ko S kv w w
+      O.map_get Q fuel xs key d = .Ok w → Rel O P N K E T0 Ko S kv w w
   | [], w, _, hg => by rw [hO.map_get] at hg; cases hg; exact hd
   | .MapEntry x v :: xs, w, h, hg => by
     rw [hO.map_get] at hg
@@ -792,7 +792,7 @@ theorem map_get_rel (hO : O.Sound) {Q : Program} {kv : Kind} {key d : Value}
 theorem map_remove_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {kk : Kind}
     (hk : setKind kk = true) {key : Value} (hkey : Rel O P N K E T0 Ko S kk key key) :
     ∀ {xs : List MapEntry}, (∀ k w, MapEntry.MapEntry k w ∈ xs → Rel O P N K E T0 Ko S kk k k) →
-      map_remove O Ps xs key = map_remove O P xs key
+      map_remove O Ps fuel xs key = map_remove O P fuel xs key
   | [], _ => by simp only [map_remove]
   | .MapEntry x w :: xs, h => by
     simp only [map_remove]
@@ -800,7 +800,7 @@ theorem map_remove_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {kk : K
       map_remove_same hB hk hkey (fun k w' hm => h k w' (List.mem_cons_of_mem _ hm))]
 
 theorem map_remove_sub {Q : Program} {key : Value} :
-    ∀ {xs ys : List MapEntry}, map_remove O Q xs key = .Ok ys → ∀ e ∈ ys, e ∈ xs
+    ∀ {xs ys : List MapEntry}, map_remove O Q fuel xs key = .Ok ys → ∀ e ∈ ys, e ∈ xs
   | [], ys, h => by simp only [map_remove] at h; cases h; simp
   | .MapEntry x w :: xs, ys, h => by
     simp only [map_remove] at h
@@ -820,7 +820,7 @@ theorem map_remove_sub {Q : Program} {key : Value} :
     · cases h
 
 theorem map_put_sub {Q : Program} {key w : Value} {xs ys : List MapEntry}
-    (h : map_put O Q xs key w = .Ok ys) : ∀ e ∈ ys, e = .MapEntry key w ∨ e ∈ xs := by
+    (h : map_put O Q fuel xs key w = .Ok ys) : ∀ e ∈ ys, e = .MapEntry key w ∨ e ∈ xs := by
   simp only [map_put] at h
   split at h
   · next zs hzs =>
@@ -835,7 +835,7 @@ theorem map_put_sub {Q : Program} {key w : Value} {xs ys : List MapEntry}
 theorem map_without_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {kk : Kind}
     (hk : setKind kk = true) {ks : List Value} (hks : ∀ x ∈ ks, Rel O P N K E T0 Ko S kk x x) :
     ∀ {xs : List MapEntry}, (∀ k w, MapEntry.MapEntry k w ∈ xs → Rel O P N K E T0 Ko S kk k k) →
-      map_without O Ps xs ks = map_without O P xs ks
+      map_without O Ps fuel xs ks = map_without O P fuel xs ks
   | [], _ => by simp only [map_without]
   | .MapEntry x w :: xs, h => by
     simp only [map_without]
@@ -843,7 +843,7 @@ theorem map_without_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {kk : 
       map_without_same hB hk hks (fun k w' hm => h k w' (List.mem_cons_of_mem _ hm))]
 
 theorem map_without_sub {Q : Program} {ks : List Value} :
-    ∀ {xs ys : List MapEntry}, map_without O Q xs ks = .Ok ys → ∀ e ∈ ys, e ∈ xs
+    ∀ {xs ys : List MapEntry}, map_without O Q fuel xs ks = .Ok ys → ∀ e ∈ ys, e ∈ xs
   | [], ys, h => by simp only [map_without] at h; cases h; simp
   | .MapEntry x w :: xs, ys, h => by
     simp only [map_without] at h
@@ -867,17 +867,17 @@ theorem map_take_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {kk : Kin
     (hxs : ∀ k w, MapEntry.MapEntry k w ∈ xs → Rel O P N K E T0 Ko S kk k k) (d : Value) :
     ∀ {ks : List Value}, (∀ x ∈ ks, Rel O P N K E T0 Ko S kk x x) → ∀ {acc : List MapEntry},
       (∀ k w, MapEntry.MapEntry k w ∈ acc → Rel O P N K E T0 Ko S kk k k) →
-      map_take O Ps acc ks xs d = map_take O P acc ks xs d
+      map_take O Ps fuel acc ks xs d = map_take O P fuel acc ks xs d
   | [], _, acc, _ => by simp only [map_take]
   | x :: ks, hks, acc, hacc => by
     simp only [map_take]
     have hx := hks x List.mem_cons_self
     rw [map_get_same hB hk hx d hxs]
-    cases hg : O.map_get P xs x d with
+    cases hg : O.map_get P fuel xs x d with
     | Ok w =>
       simp only [map_put]
       rw [map_remove_same hB hk hx hacc]
-      cases hr : map_remove O P acc x with
+      cases hr : map_remove O P fuel acc x with
       | Ok zs =>
         simp only []
         refine map_take_same hB hk hxs d (fun y hy => hks y (List.mem_cons_of_mem _ hy)) ?_
@@ -896,7 +896,7 @@ theorem map_take_rel (hO : O.Sound) {Q : Program} {kk kv : Kind} {xs : List MapE
     ∀ {ks : List Value}, (∀ x ∈ ks, Rel O P N K E T0 Ko S kk x x) → ∀ {acc zs : List MapEntry},
       (∀ k w, MapEntry.MapEntry k w ∈ acc → Rel O P N K E T0 Ko S kk k k ∧
         Rel O P N K E T0 Ko S kv w w) →
-      map_take O Q acc ks xs d = .Ok zs →
+      map_take O Q fuel acc ks xs d = .Ok zs →
       ∀ k w, MapEntry.MapEntry k w ∈ zs → Rel O P N K E T0 Ko S kk k k ∧
         Rel O P N K E T0 Ko S kv w w
   | [], _, acc, zs, hacc, h => by simp only [map_take] at h; cases h; exact hacc
@@ -925,16 +925,16 @@ theorem same_entries_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {kk k
     (hyw : ∀ k w, MapEntry.MapEntry k w ∈ ys → Rel O P N K E T0 Ko S kv w w)
     (hd : Rel O P N K E T0 Ko S kv d d) (he : Rel O P N K E T0 Ko S kv e e) :
     ∀ {ks : List MapEntry}, (∀ k w, MapEntry.MapEntry k w ∈ ks → Rel O P N K E T0 Ko S kk k k) →
-      O.same_entries Ps ks xs d ys e = O.same_entries P ks xs d ys e
+      O.same_entries Ps fuel ks xs d ys e = O.same_entries P fuel ks xs d ys e
   | [], _ => by rw [hB.sound.same_entries, hB.sound.same_entries (P := P)]
   | .MapEntry k w :: ks, h => by
     have hkk := h k w List.mem_cons_self
     rw [hB.sound.same_entries, hB.sound.same_entries (P := P)]
     simp only []
     rw [map_get_same hB hk hkk d hxk, map_get_same hB hk hkk e hyk]
-    cases ha : O.map_get P xs k d with
+    cases ha : O.map_get P fuel xs k d with
     | Ok a =>
-      cases hb : O.map_get P ys k e with
+      cases hb : O.map_get P fuel ys k e with
       | Ok b =>
         simp only []
         rw [elem_value_eq hB hv (map_get_rel hB.sound hd hxw ha) (map_get_rel hB.sound he hyw hb),

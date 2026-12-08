@@ -115,7 +115,7 @@ private theorem ev_equals (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
         exact ⟨fun h2 w => ⟨h1' w, h2 w⟩, fun h w hw => (h w).mpr hw⟩
     · obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp hfa
       obtain ⟨hsS, happ, hps, -⟩ := findApp_spec hs
-      exact hct.2.2 s hsS happ _ x y same (by
+      exact hct.2.2 s hsS happ _ _ x y same (by
         cases hp : s.params with
         | nil => simp [hp] at hps
         | cons q qs =>

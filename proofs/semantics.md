@@ -2286,19 +2286,19 @@ its negation.
 
 (case has-type (SetType u)
   (match v
-    ((SetV _ xs) (and (all-have-type P env xs u) (exists ((fuel Int)) (distinct-values P fuel xs))))
+    ((SetV _ xs) (and (all-have-type P env xs u) (exists ((fuel Int)) (= (distinct-values P fuel xs) (Ok true)))))
     (_ false)))
 
 (case has-type (BagType u)
   (match v
-    ((BagV _ xs) (and (bag-has-type P env xs u) (exists ((fuel Int)) (distinct-values P fuel (bag-elems xs)))))
+    ((BagV _ xs) (and (bag-has-type P env xs u) (exists ((fuel Int)) (= (distinct-values P fuel (bag-elems xs)) (Ok true)))))
     (_ false)))
 
 (case has-type (MapType u w)
   (match v
     ((MapV _ _ xs d)
       (and (has-type P env d w)
-        (and (map-has-type P env xs u w) (exists ((fuel Int)) (distinct-values P fuel (map-keys xs))))))
+        (and (map-has-type P env xs u w) (exists ((fuel Int)) (= (distinct-values P fuel (map-keys xs)) (Ok true))))))
     (_ false)))
 
 (case has-type (FunctionType from to)
@@ -2432,10 +2432,12 @@ its negation.
     ((Nil) true)
     ((Cons c rest) (and (and (<= 0 c) (<= c 196607)) (valid-chars rest)))))
 
-(define (distinct-values (P Program) (fuel Int) (xs (List Value))) Bool
+(define (distinct-values (P Program) (fuel Int) (xs (List Value))) (Result Bool)
   (match xs
-    ((Nil) true)
-    ((Cons x rest) (and (= (set-contains P fuel rest x) (Ok false)) (distinct-values P fuel rest)))))
+    ((Nil) (Ok true))
+    ((Cons x rest)
+      (let! ((in (set-contains P fuel rest x)))
+        (if in (Ok false) (distinct-values P fuel rest))))))
 
 (define (bag-elems (xs (List BagEntry))) (List Value)
   (match xs
@@ -2662,19 +2664,19 @@ whose values can't be checked with some fuel.
 
 (case typed-at (SetType u)
   (match v
-    ((SetV _ xs) (and-then (all-typed-at P fuel env xs u) (Ok (distinct-values P fuel xs))))
+    ((SetV _ xs) (and-then (all-typed-at P fuel env xs u) (distinct-values P fuel xs)))
     (_ (Ok false))))
 
 (case typed-at (BagType u)
   (match v
-    ((BagV _ xs) (and-then (bag-typed-at P fuel env xs u) (Ok (distinct-values P fuel (bag-elems xs)))))
+    ((BagV _ xs) (and-then (bag-typed-at P fuel env xs u) (distinct-values P fuel (bag-elems xs))))
     (_ (Ok false))))
 
 (case typed-at (MapType u w)
   (match v
     ((MapV _ _ xs d)
       (and-then (typed-at P fuel env d w)
-        (and-then (map-typed-at P fuel env xs u w) (Ok (distinct-values P fuel (map-keys xs))))))
+        (and-then (map-typed-at P fuel env xs u w) (distinct-values P fuel (map-keys xs)))))
     (_ (Ok false))))
 
 (case typed-at (SigmaType ps to)

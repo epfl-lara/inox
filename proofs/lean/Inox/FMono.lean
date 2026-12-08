@@ -94,7 +94,7 @@ theorem le_eval_list {env : Env} :
       Le (feval_list G O P n env es) (feval_list G O P m env es) :=
   fun h => le_list h
 
-theorem le_bag_entries {env : Env} :
+theorem le_bag_entries (hO : O.Sound) (hve : ∀ a b, Inox.Bridge.VeLe O P n m a b) {env : Env} :
     ∀ {es : List ExprPair} (acc : List BagEntry),
       (∀ k c, ExprPair.ExprPair k c ∈ es →
         Le (feval G O P n env k) (feval G O P m env k) ∧
@@ -106,12 +106,10 @@ theorem le_bag_entries {env : Env} :
     have h1 := h k c List.mem_cons_self
     le_step h1.1
     le_step (le_int h1.2)
-    split
-    · exact le_bag_entries _ fun k c hm => h k c (List.mem_cons_of_mem _ hm)
-    · exact Le.refl _
-    · exact Le.refl _
+    le_step (Inox.Bridge.le_bag_set hO hve)
+    exact le_bag_entries hO hve _ fun k c hm => h k c (List.mem_cons_of_mem _ hm)
 
-theorem le_map_entries {env : Env} :
+theorem le_map_entries (hO : O.Sound) (hve : ∀ a b, Inox.Bridge.VeLe O P n m a b) {env : Env} :
     ∀ {es : List ExprPair} (acc : List MapEntry),
       (∀ k c, ExprPair.ExprPair k c ∈ es →
         Le (feval G O P n env k) (feval G O P m env k) ∧
@@ -123,10 +121,8 @@ theorem le_map_entries {env : Env} :
     have h1 := h k c List.mem_cons_self
     le_step h1.1
     le_step h1.2
-    split
-    · exact le_map_entries _ fun k c hm => h k c (List.mem_cons_of_mem _ hm)
-    · exact Le.refl _
-    · exact Le.refl _
+    le_step (Inox.Bridge.le_map_put hO hve)
+    exact le_map_entries hO hve _ fun k c hm => h k c (List.mem_cons_of_mem _ hm)
 
 theorem le_instance {env : Env} {ps : List Param} {body : Expr}
     (h : ∀ env', Le (feval G O P n env' body) (feval G O P m env' body)) (vs : List Value) :
@@ -254,19 +250,36 @@ macro "mono_auto" : tactic => `(tactic| repeat' (first
   | le_step (le_rm (ih _ (by omega) _))
   | le_step (le_string (ih _ (by omega) _))
   | le_step (le_list fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _)
-  | le_step (le_bag_entries _ fun k c hm => by
+  | le_step (le_bag_entries hO hve _ fun k c hm => by
       have h1 := List.sizeOf_lt_of_mem hm; rw [ExprPair.ExprPair.sizeOf_spec] at h1
       exact ⟨ih k (by omega) _, ih c (by omega) _⟩)
-  | le_step (le_map_entries _ fun k c hm => by
+  | le_step (le_map_entries hO hve _ fun k c hm => by
       have h1 := List.sizeOf_lt_of_mem hm; rw [ExprPair.ExprPair.sizeOf_spec] at h1
       exact ⟨ih k (by omega) _, ih c (by omega) _⟩)
   | le_step (hpred (by omega) _ _)
+  | le_step (hve _ _)
+  | le_step (Inox.Bridge.le_set_insert hO hve)
+  | le_step (Inox.Bridge.le_set_insert_all hO hve)
+  | le_step (Inox.Bridge.le_set_contains' hO hve)
+  | le_step (Inox.Bridge.le_subset' hO hve)
+  | le_step (Inox.Bridge.le_set_filter hO hve)
+  | le_step (Inox.Bridge.le_bag_get' hO hve)
+  | le_step (Inox.Bridge.le_bag_set hO hve)
+  | le_step (Inox.Bridge.le_bag_merge hO hve)
+  | le_step (Inox.Bridge.le_bag_add_all hO hve)
+  | le_step (Inox.Bridge.le_sub_bag' hO hve)
+  | le_step (Inox.Bridge.le_map_get' hO hve)
+  | le_step (Inox.Bridge.le_map_put hO hve)
+  | le_step (Inox.Bridge.le_map_remove hO hve)
+  | le_step (Inox.Bridge.le_map_without hO hve)
+  | le_step (Inox.Bridge.le_map_take hO hve)
   | le_step (hcall _ _ _ _)
   | le_step (happ _ _)
   | exact ih _ (by omega) _
   | exact hpred (by omega) _ _
   | exact hcall _ _ _ _
   | exact happ _ _
+  | exact Inox.Bridge.le_map_get' hO hve
   | exact le_and fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _
   | exact le_or fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _
   | exact le_bforallOf hnm fun hn vs => le_ftyped (htyped hn vs _ _)
@@ -277,13 +290,14 @@ macro "mono_auto" : tactic => `(tactic| repeat' (first
 
 set_option maxHeartbeats 1000000 in
 /-- Monotonicity of `eval` at fuels `n ≤ m`, given it at `n - 1` and `m - 1`. -/
-theorem feval_step (hnm : n ≤ m)
+theorem feval_step (hO : O.Sound) (hnm : n ≤ m)
     (hpred : 0 < n → ∀ e env, Le (feval G O P (n - 1) env e) (feval G O P (m - 1) env e))
     (htyped : 0 < n → ∀ vs env ps,
       Le (O.params_typed_at P (n - 1) env vs ps) (O.params_typed_at P (m - 1) env vs ps)) :
     ∀ e env, Le (feval G O P n env e) (feval G O P m env e) := by
   have hcall := le_call_of hnm hpred
   have happ := le_apply_of hnm hpred
+  have hve : ∀ a b, Inox.Bridge.VeLe O P n m a b := Inox.Bridge.value_eq_mono_all hO hnm
   suffices h : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env,
       Le (feval G O P n env e) (feval G O P m env e) from
     fun e => h _ e (Nat.lt_succ_self _)
@@ -305,9 +319,9 @@ theorem typed_mono (hO : O.Sound) (hnm : n ≤ m) :
 theorem feval_mono_all_k (hO : O.Sound) :
     ∀ k : Nat, ∀ n m : Int, n.toNat ≤ k → n ≤ m → ∀ e env,
       Le (feval G O P n env e) (feval G O P m env e)
-  | 0 => fun _ _ hn hnm => feval_step hnm (fun h => absurd h (by omega)) (typed_mono hO hnm)
+  | 0 => fun _ _ hn hnm => feval_step hO hnm (fun h => absurd h (by omega)) (typed_mono hO hnm)
   | k + 1 => fun _ _ hn hnm =>
-    feval_step hnm (fun _ => feval_mono_all_k hO k _ _ (by omega) (by omega)) (typed_mono hO hnm)
+    feval_step hO hnm (fun _ => feval_mono_all_k hO k _ _ (by omega) (by omega)) (typed_mono hO hnm)
 
 /-- Fuel monotonicity of `eval`: with more fuel, the result is the same unless it was
 `OutOfFuel`. -/

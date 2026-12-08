@@ -192,7 +192,7 @@ theorem appSig_noGraph (hO : O.Sound) (hR : O.Respects) {s : Sig} {As : List Ty}
     letI := oracleTyping O P; AppSig noGraph O P D s := by
   letI := oracleTyping O P
   refine ⟨happ, rfl, hno, fun n f vs v hvs ha => ?_, fun n f vs v f' vs' hvs hvs' he ha => ?_,
-    fun T f g c hT hf hg he => ?_⟩
+    fun _ T f g c hT hf hg he => ?_⟩
   rotate_left 2
   · -- the program doesn't compare function values
     have hT' : T = .FunctionType As B := by

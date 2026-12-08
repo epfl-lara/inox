@@ -306,14 +306,14 @@ theorem has_type_adt (hO : O.Sound) {D : Sorts} {Q : Program} (hQ : SortsIn D Q)
     | Stuck => simp [hc]
     | OutOfFuel => simp [hc]
 
-/-- Lists of integers have distinct values in any program alike. -/
-theorem distinct_ints (hO : O.Sound) {Q Q' : Program} :
+/-- Lists of integers have distinct values in any program alike, at any fuel. -/
+theorem distinct_ints (hO : O.Sound) {Q Q' : Program} {f f' : Int} :
     ∀ {ks : List Value}, (∀ k ∈ ks, ∃ n, k = .IntV n) →
-      distinct_values O Q ks = distinct_values O Q' ks
+      distinct_values O Q f ks = distinct_values O Q' f' ks
   | [], _ => by simp [distinct_values]
   | k :: ks, h => by
     have hc : ∀ (rest : List Value), (∀ k ∈ rest, ∃ n, k = .IntV n) → ∀ n,
-        O.set_contains Q rest (.IntV n) = O.set_contains Q' rest (.IntV n) := by
+        O.set_contains Q f rest (.IntV n) = O.set_contains Q' f' rest (.IntV n) := by
       intro rest hr n
       induction rest with
       | nil => rw [hO.set_contains, hO.set_contains]
@@ -325,6 +325,29 @@ theorem distinct_ints (hO : O.Sound) {Q Q' : Program} :
     have hks : ∀ k ∈ ks, ∃ n, k = .IntV n := fun k hk => h k (List.mem_cons_of_mem _ hk)
     simp only [distinct_values]
     rw [hc ks hks n, distinct_ints hO hks]
+
+/-- Lists of integers have distinct values or not, at any fuel. -/
+theorem distinct_ints_ok (hO : O.Sound) {Q : Program} {f : Int} :
+    ∀ {ks : List Value}, (∀ k ∈ ks, ∃ n, k = .IntV n) → ∃ b, distinct_values O Q f ks = .Ok b
+  | [], _ => ⟨true, by simp [distinct_values]⟩
+  | k :: ks, h => by
+    have hc : ∀ (rest : List Value), (∀ k ∈ rest, ∃ n, k = .IntV n) → ∀ n,
+        ∃ b, O.set_contains Q f rest (.IntV n) = .Ok b := by
+      intro rest hr n
+      induction rest with
+      | nil => rw [hO.set_contains]; exact ⟨_, rfl⟩
+      | cons x rest ih =>
+        obtain ⟨m, rfl⟩ := hr x List.mem_cons_self
+        obtain ⟨b, hb⟩ := ih (fun k hk => hr k (List.mem_cons_of_mem _ hk))
+        rw [hO.set_contains]
+        simp only [hO.value_eq, hb]
+        split <;> simp
+    obtain ⟨n, rfl⟩ := h k List.mem_cons_self
+    have hks : ∀ k ∈ ks, ∃ n, k = .IntV n := fun k hk => h k (List.mem_cons_of_mem _ hk)
+    obtain ⟨b, hb⟩ := hc ks hks n
+    obtain ⟨b', hb'⟩ := distinct_ints_ok hO (Q := Q) (f := f) hks
+    simp only [distinct_values, hb, hb']
+    cases b <;> simp
 
 theorem map_keys_int (hO : O.Sound) {Q : Program} {env : Env} {t : Ty} :
     ∀ {xs : List MapEntry}, O.WF (.map_has_type Q env xs .IntegerType t) →
@@ -492,23 +515,33 @@ theorem typed_at_pure_ok (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Q : Prog
         omega
       obtain ⟨bd, hd, _⟩ := ihs (sizeOf d) hsz.1 d (Nat.le_refl _) n vars ht hC
       have hm : ∀ ys : List MapEntry, (∀ k w, MapEntry.MapEntry k w ∈ ys → sizeOf w < sz) →
-          ∃ b, O.map_typed_at Q fuel (.Env tenv vars) ys .IntegerType t = .Ok b := by
+          ∃ b, O.map_typed_at Q fuel (.Env tenv vars) ys .IntegerType t = .Ok b ∧
+            (b = true → ∀ k ∈ map_keys ys, ∃ n, k = .IntV n) := by
         intro ys hys
         induction ys with
-        | nil => rw [hO.map_typed_at]; exact ⟨_, rfl⟩
+        | nil => rw [hO.map_typed_at]; exact ⟨_, rfl, by simp [map_keys]⟩
         | cons e ys ihy =>
           cases e with
           | MapEntry k w =>
           rw [hO.map_typed_at]
           simp only []
           obtain ⟨bw, hw, _⟩ := ihs (sizeOf w) (hys k w (by simp)) w (Nat.le_refl _) n vars ht hC
-          obtain ⟨br, hr⟩ := ihy (fun k w hw => hys k w (by simp [hw]))
+          obtain ⟨br, hr, hrk⟩ := ihy (fun k w hw => hys k w (by simp [hw]))
           rw [hO.typed_at (t := .IntegerType), hw, hr]
-          cases prim_has_type k .IntegerType <;> cases bw <;> exact ⟨_, rfl⟩
-      obtain ⟨bm, hbm⟩ := hm xs hsz.2
+          cases hk : prim_has_type k .IntegerType <;> cases bw <;> cases br <;>
+            refine ⟨_, rfl, ?_⟩ <;> simp [and_then] <;> try simp [map_keys]
+          refine ⟨?_, hrk rfl⟩
+          cases k <;> simp_all [prim_has_type]
+      obtain ⟨bm, hbm, hks⟩ := hm xs hsz.2
       rw [hO.typed_at]
       simp only [hd, hbm]
-      cases bd <;> cases bm <;> exact ⟨_, rfl, by rintro _ _ ⟨⟩⟩
+      cases bd <;> cases bm
+      · exact ⟨_, rfl, by rintro _ _ ⟨⟩⟩
+      · exact ⟨_, rfl, by rintro _ _ ⟨⟩⟩
+      · exact ⟨_, rfl, by rintro _ _ ⟨⟩⟩
+      · obtain ⟨b, hb⟩ := distinct_ints_ok hO (Q := Q) (f := fuel) (hks rfl)
+        simp only [and_then, hb]
+        exact ⟨_, rfl, by rintro _ _ ⟨⟩⟩
     all_goals (rw [hO.typed_at]; exact ⟨_, rfl, fun _ _ _ => rfl⟩)
   | @refine x t p ht hp ih =>
     intro hC
@@ -758,7 +791,14 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Ps P : Prog
       simp only [hd, hm xs hsz.2]
       cases hmt : O.map_has_type P (.Env tenv' vars') xs .IntegerType t
       · simp
-      · simp only [Bool.true_and, distinct_ints hO (Q := Ps) (Q' := P) (map_keys_int hO (by pwf) hmt)]
+      · have hk := map_keys_int hO (by pwf) hmt
+        have hd' : ∀ f, distinct_values O Ps f (map_keys xs) = distinct_values O P f (map_keys xs) :=
+          fun f => distinct_ints hO (Q := Ps) (Q' := P) (f := f) (f' := f) hk
+        classical
+        have he : (∃ f, decide (distinct_values O Ps f (map_keys xs) = .Ok true) = true) ↔
+            (∃ f, decide (distinct_values O P f (map_keys xs) = .Ok true) = true) := by
+          simp only [hd']
+        simp only [Bool.true_and, decide_eq_decide.mpr he]
     all_goals (rw [hO.has_type, hO.has_type] <;> try pwf)
   | @refine x t p ht hp ih =>
     intro hC

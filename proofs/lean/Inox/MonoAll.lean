@@ -42,7 +42,7 @@ theorem le_eval_list {env : Env} :
       Le (eval_list O P n env es) (eval_list O P m env es) :=
   fun h => le_list h
 
-theorem le_bag_entries {env : Env} :
+theorem le_bag_entries (hO : O.Sound) (hve : ∀ a b, VeLe O P n m a b) {env : Env} :
     ∀ {es : List ExprPair} (acc : List BagEntry),
       (∀ k c, ExprPair.ExprPair k c ∈ es →
         Le (eval O P n env k) (eval O P m env k) ∧ Le (eval O P n env c) (eval O P m env c)) →
@@ -53,12 +53,10 @@ theorem le_bag_entries {env : Env} :
     have h1 := h k c List.mem_cons_self
     le_step h1.1
     le_step (le_int h1.2)
-    split
-    · exact le_bag_entries _ fun k c hm => h k c (List.mem_cons_of_mem _ hm)
-    · exact Le.refl _
-    · exact Le.refl _
+    le_step (le_bag_set hO hve)
+    exact le_bag_entries hO hve _ fun k c hm => h k c (List.mem_cons_of_mem _ hm)
 
-theorem le_map_entries {env : Env} :
+theorem le_map_entries (hO : O.Sound) (hve : ∀ a b, VeLe O P n m a b) {env : Env} :
     ∀ {es : List ExprPair} (acc : List MapEntry),
       (∀ k c, ExprPair.ExprPair k c ∈ es →
         Le (eval O P n env k) (eval O P m env k) ∧ Le (eval O P n env c) (eval O P m env c)) →
@@ -69,10 +67,8 @@ theorem le_map_entries {env : Env} :
     have h1 := h k c List.mem_cons_self
     le_step h1.1
     le_step h1.2
-    split
-    · exact le_map_entries _ fun k c hm => h k c (List.mem_cons_of_mem _ hm)
-    · exact Le.refl _
-    · exact Le.refl _
+    le_step (le_map_put hO hve)
+    exact le_map_entries hO hve _ fun k c hm => h k c (List.mem_cons_of_mem _ hm)
 
 theorem le_instance {env : Env} {ps : List Param} {body : Expr}
     (h : ∀ env', Le (eval O P n env' body) (eval O P m env' body)) (vs : List Value) :
@@ -193,6 +189,7 @@ theorem le_typed_at_k
     ∀ (s : Nat) (v : Value), sizeOf v < s → ∀ (k : Nat) (env : Env) (t : Ty),
       sizeOf (env_types env) + sizeOf t < k →
         Le (O.typed_at P n env v t) (O.typed_at P m env v t) := by
+  have hve := le_value_eq' hO hc
   intro s
   induction s with
   | zero => intro v hv; omega
@@ -223,13 +220,15 @@ theorem le_typed_at_k
   | SetType u =>
     simp only
     split
-    · exact le_and_then (le_all_typed_at hO (hlist _ (by simp at hv; omega)) _ _) (Le.refl _)
+    · exact le_and_then (le_all_typed_at hO (hlist _ (by simp at hv; omega)) _ _)
+        (le_distinct_values hO hve)
     · exact Le.refl _
   | BagType u =>
     simp only
     split
     · next xs =>
-      refine le_and_then (le_bag_typed_at hO (fun x c hx => hT x ?_) _ _) (Le.refl _)
+      refine le_and_then (le_bag_typed_at hO (fun x c hx => hT x ?_) _ _)
+        (le_distinct_values hO hve)
       have := List.sizeOf_lt_of_mem hx
       simp only [Value.BagV.sizeOf_spec, BagEntry.BagEntry.sizeOf_spec] at this hv
       omega
@@ -240,7 +239,7 @@ theorem le_typed_at_k
     · next xs d =>
       simp only [Value.MapV.sizeOf_spec] at hv
       refine le_and_then (hT d (by omega) _ _)
-        (le_and_then (le_map_typed_at hO (fun x y hx => ?_) _ _ _) (Le.refl _))
+        (le_and_then (le_map_typed_at hO (fun x y hx => ?_) _ _ _) (le_distinct_values hO hve))
       have := List.sizeOf_lt_of_mem hx
       simp only [MapEntry.MapEntry.sizeOf_spec] at this
       exact ⟨hT x (by omega), hT y (by omega)⟩
@@ -387,13 +386,29 @@ macro "mono_auto" : tactic => `(tactic| repeat' (first
   | le_step (le_rm (ih _ (by omega) _))
   | le_step (le_string (ih _ (by omega) _))
   | le_step (le_list fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _)
-  | le_step (le_bag_entries _ fun k c hm => by
+  | le_step (le_bag_entries hO hve _ fun k c hm => by
       have h1 := List.sizeOf_lt_of_mem hm; rw [ExprPair.ExprPair.sizeOf_spec] at h1
       exact ⟨ih k (by omega) _, ih c (by omega) _⟩)
-  | le_step (le_map_entries _ fun k c hm => by
+  | le_step (le_map_entries hO hve _ fun k c hm => by
       have h1 := List.sizeOf_lt_of_mem hm; rw [ExprPair.ExprPair.sizeOf_spec] at h1
       exact ⟨ih k (by omega) _, ih c (by omega) _⟩)
   | le_step (hpred (by omega) _ _)
+  | le_step (hve _ _)
+  | le_step (le_set_insert hO hve)
+  | le_step (le_set_insert_all hO hve)
+  | le_step (le_set_contains' hO hve)
+  | le_step (le_subset' hO hve)
+  | le_step (le_set_filter hO hve)
+  | le_step (le_bag_get' hO hve)
+  | le_step (le_bag_set hO hve)
+  | le_step (le_bag_merge hO hve)
+  | le_step (le_bag_add_all hO hve)
+  | le_step (le_sub_bag' hO hve)
+  | le_step (le_map_get' hO hve)
+  | le_step (le_map_put hO hve)
+  | le_step (le_map_without hO hve)
+  | le_step (le_map_take hO hve)
+  | exact le_map_get' hO hve
   | le_step (hcall _ _ _ _)
   | le_step (happ _ _)
   | exact ih _ (by omega) _
@@ -408,6 +423,7 @@ macro "mono_auto" : tactic => `(tactic| repeat' (first
   | split
   | (exfalso; omega)))
 
+set_option maxHeartbeats 2000000 in
 /-- Monotonicity of `eval` at fuels `n ≤ m`, given it at `n - 1` and `m - 1`. -/
 theorem eval_step (hO : O.Sound) (hnm : n ≤ m)
     (hpred : 0 < n → ∀ e env, Le (eval O P (n - 1) env e) (eval O P (m - 1) env e))
@@ -416,6 +432,7 @@ theorem eval_step (hO : O.Sound) (hnm : n ≤ m)
     ∀ e env, Le (eval O P n env e) (eval O P m env e) := by
   have hcall := le_call_of hnm hpred
   have happ := le_apply_of hnm hpred
+  have hve := le_value_eq' hO hcall
   suffices h : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, Le (eval O P n env e) (eval O P m env e) from
     fun e => h _ e (Nat.lt_succ_self _)
   intro s
@@ -448,6 +465,10 @@ theorem pred_mono_all (hO : O.Sound) (hnm : n ≤ m) :
 theorem call_mono_all (hO : O.Sound) (hnm : n ≤ m) (f tps tenv vs) :
     Le (call O P n f tps tenv vs) (call O P m f tps tenv vs) :=
   le_call_of hnm (pred_mono_all hO hnm) f tps tenv vs
+
+theorem value_eq_mono_all (hO : O.Sound) (hnm : n ≤ m) (a b : Value) :
+    Le (O.value_eq P n a b) (O.value_eq P m a b) :=
+  le_value_eq' hO (call_mono_all hO hnm) a b
 
 theorem apply_mono_all (hO : O.Sound) (hnm : n ≤ m) (f : Value) (vs : List Value) :
     Le (apply O P n f vs) (apply O P m f vs) :=
@@ -562,6 +583,27 @@ abbrev TSound (O : Oracle) (P : Program) (fuel : Int) (w : Value) : Prop :=
 theorem det_qa {qa : Question → Bool} (hqa : ∀ r γ, O.Det r γ → qa r = γ) {q : Question}
     {a : Result Bool} (h : ∀ b, a = .Ok b → O.Det q b) : ∀ b, a = .Ok b → qa q = b :=
   fun b e => hqa _ _ (h b e)
+
+open Classical in
+/-- The distinctness of values that has an answer at some fuel has it at every fuel where it has
+one. -/
+theorem distinct_det (hO : O.Sound) {fuel : Int} {xs : List Value} {b : Bool}
+    (h : distinct_values O P fuel xs = .Ok b) :
+    decide (∃ f, decide (distinct_values O P f xs = .Ok true) = true) = b := by
+  have huniq : ∀ {f f' : Int} {c c' : Bool}, f ≤ f' → distinct_values O P f xs = .Ok c →
+      distinct_values O P f' xs = .Ok c' → c = c' := by
+    intro f f' c c' hle h1 h2
+    have := (le_distinct_values hO (le_value_eq' hO (call_mono_all hO hle))).ok h1
+    rw [h2] at this; cases this; rfl
+  cases b with
+  | true => exact decide_eq_true ⟨fuel, decide_eq_true h⟩
+  | false =>
+    refine decide_eq_false fun hex => ?_
+    obtain ⟨f, hf⟩ := hex
+    have hf := of_decide_eq_true hf
+    rcases Int.le_total fuel f with hle | hle
+    · exact Bool.false_ne_true (huniq hle h hf)
+    · exact Bool.false_ne_true (huniq hle hf h).symm
 
 section TypedSound
 variable (hO : O.Sound) {fuel : Int}
@@ -709,14 +751,14 @@ theorem typed_at_det_k :
     cases v
     case SetV _ xs =>
       exact and_then_sound (det_qa hqa (sound_all_typed_at hO (hlist _ (by simp at hv; omega)) _ _))
-        (fun b h => by cases h; rfl) h
+        (fun b h => distinct_det hO h) h
     all_goals (simp only [Result.Ok.injEq] at h; exact h)
   | BagType u =>
     try simp only at h ⊢
     cases v
     case BagV _ xs =>
       refine and_then_sound (det_qa hqa (sound_bag_typed_at hO (fun x c hx => hT x ?_) _ _))
-        (fun b h => by cases h; rfl) h
+        (fun b h => distinct_det hO h) h
       have := List.sizeOf_lt_of_mem hx
       simp only [Value.BagV.sizeOf_spec, BagEntry.BagEntry.sizeOf_spec] at this hv
       omega
@@ -730,7 +772,7 @@ theorem typed_at_det_k :
         (fun b h => and_then_sound (det_qa hqa (sound_map_typed_at hO (fun x y hx => by
           have := List.sizeOf_lt_of_mem hx
           simp only [MapEntry.MapEntry.sizeOf_spec] at this
-          exact ⟨hT x (by omega), hT y (by omega)⟩) _ _ _)) (fun b h => by cases h; rfl) h) h
+          exact ⟨hT x (by omega), hT y (by omega)⟩) _ _ _)) (fun b h => distinct_det hO h) h) h
       exact this
     all_goals (simp only [Result.Ok.injEq] at h; exact h)
   | SigmaType ps to =>

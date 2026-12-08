@@ -133,8 +133,14 @@ theorem have_types_base (hO : O.Sound) (env env' : Env) : ∀ {vs : List Value} 
 
 /-- The equality of the semantics at a value of `BaseV` is that of the values. -/
 theorem value_eq_base (hO : O.Sound) {a : Value} (ha : BaseV a) (b : Value) :
-    (O.value_eq P a b = .Ok true ↔ a = b) ∧ ∃ c, O.value_eq P a b = .Ok c := by
+    (O.value_eq P fuel a b = .Ok true ↔ a = b) ∧ ∃ c, O.value_eq P fuel a b = .Ok c := by
   cases a <;> first | exact ha.elim | (rw [hO.value_eq]; simp)
+
+/-- The equality of the semantics at a value of `BaseV`, at some fuel, is that of the values. -/
+theorem value_eq_base' (hO : O.Sound) {a : Value} (ha : BaseV a) (b : Value) :
+    (∃ n, O.value_eq P n a b = .Ok true) ↔ a = b :=
+  ⟨fun ⟨n, h⟩ => (value_eq_base (fuel := n) hO ha b).1.1 h,
+    fun h => ⟨0, (value_eq_base hO ha b).1.2 h⟩⟩
 
 /-- A value that is equivalent to one of `BaseV` is that value. -/
 theorem ev_base {a b : Value} (h : EV a b) (hb : BaseV a ∨ BaseV b) : a = b := by
@@ -167,7 +173,7 @@ compares equal. -/
 def Alike (O : Oracle) (P : Program) (env : Env) (Ts : List Ty) (f g : Value) : Prop :=
   ∀ vs, O.have_types P env vs Ts = true →
     ((∀ a, ¬Has O P f vs a) ∧ (∀ a, ¬Has O P g vs a)) ∨
-    ∃ a b, Has O P f vs a ∧ Has O P g vs b ∧ O.value_eq P a b = .Ok true
+    ∃ a b, Has O P f vs a ∧ Has O P g vs b ∧ ∃ n, O.value_eq P n a b = .Ok true
 
 /-- The program compares functions by their values. -/
 def IsExt : Program → Prop
@@ -175,7 +181,7 @@ def IsExt : Program → Prop
 
 /-- The semantics doesn't compare closures by `value_eq`: their equality is a proposition. -/
 theorem value_eq_closure (hO : O.Sound) (ps : List Param) (b : Expr) (env : Env) (g : Value) :
-    O.value_eq P (.ClosureV ps b env) g = .Stuck := by
+    O.value_eq P fuel (.ClosureV ps b env) g = .Stuck := by
   rw [hO.value_eq]
 
 /-- Where the program compares functions by their values, two closures are equal where, at each
@@ -213,8 +219,9 @@ theorem ext_equal_closure (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b
 
 /-- Values of `BaseV` are equal where `value_eq` compares them equal. -/
 theorem ext_equal_base (hO : O.Sound) {a : Value} (ha : BaseV a) (c : Value) :
-    O.ext_equal P a c = true ↔ O.value_eq P a c = .Ok true := by
-  cases a <;> simp only [BaseV] at ha <;> rw [hO.ext_equal _ _ _ (by wf_leaf)] <;> simp
+    O.ext_equal P a c = true ↔ ∃ n, O.value_eq P n a c = .Ok true := by
+  cases a <;> simp only [BaseV] at ha <;> rw [hO.ext_equal _ _ _ (by wf_leaf)] <;>
+    simp [hO.value_eq]
 
 /-! ## The classes of closures with the same values -/
 
@@ -317,7 +324,7 @@ theorem agrees_alike (hO : O.Sound) {As : List Ty} {f : Value} (hf : BaseFun O P
   rcases hal vs hvs with ⟨h1, h2⟩ | ⟨a1, b1, h1, h2, h3⟩
   · exact ⟨fun hfa => (h1 a ((ha vs hvs a).1 hfa)).elim, fun hh => (h2 a hh).elim⟩
   · have hfa1 := (ha vs hvs a1).2 h1
-    have hb1 : a1 = b1 := (value_eq_base hO (hf vs hvs a1 hfa1) b1).1.1 h3
+    have hb1 : a1 = b1 := (value_eq_base' hO (hf vs hvs a1 hfa1) b1).1 h3
     subst hb1
     exact ⟨fun hfa => Has.unique hO hfa1 hfa ▸ h2, fun hh => Has.unique hO h2 hh ▸ hfa1⟩
 
@@ -358,14 +365,14 @@ theorem alike_symm (hO : O.Sound) {As : List Ty} {f g : Value} (hf : BaseFun O P
   intro vs hvs
   rcases h vs hvs with ⟨h1, h2⟩ | ⟨a, b', h1, h2, h3⟩
   · exact .inl ⟨h2, h1⟩
-  · have hab : a = b' := (value_eq_base hO (hf vs hvs a h1) b').1.1 h3
+  · have hab : a = b' := (value_eq_base' hO (hf vs hvs a h1) b').1 h3
     subst hab
     exact .inr ⟨a, a, h2, h1, h3⟩
 
 /-- Function values that the semantics compares equal have the same values: `value_eq` doesn't
 compare closures. -/
 theorem alike_of_value_eq (hO : O.Sound) {As : List Ty} {f g : Value}
-    (hpf : ptypes f = some As) (h : O.value_eq P f g = .Ok true) : Alike O P noEnv As f g := by
+    (hpf : ptypes f = some As) (h : O.value_eq P fuel f g = .Ok true) : Alike O P noEnv As f g := by
   cases f <;> try (simp [ptypes] at hpf; done)
   rw [value_eq_closure hO] at h
   cases h
@@ -394,7 +401,7 @@ theorem alike_of_ext_equal (hO : O.Sound) (hE : IsExt P) {As : List Ty}
 
 /-- The semantics doesn't compare a function value by `value_eq`. -/
 theorem value_eq_agrees (hO : O.Sound) {As : List Ty} {f g : Value} (hpf : ptypes f = some As)
-    {c : Bool} (h : O.value_eq P f g = .Ok c) : O.value_eq P f g = .Ok true := by
+    {c : Bool} (h : O.value_eq P fuel f g = .Ok c) : O.value_eq P fuel f g = .Ok true := by
   cases f <;> try (simp [ptypes] at hpf; done)
   rw [value_eq_closure hO] at h
   cases h
@@ -475,7 +482,7 @@ theorem witness_of_ne (hO : O.Sound) {As : List Ty} {f g : Value} (hpf : ptypes 
     intro vs hvs
     rcases Classical.not_not.mp (fun hc => hn ⟨vs, hvs, hc⟩) with h1 | ⟨a, h1, h2⟩
     · exact .inl h1
-    · exact .inr ⟨a, a, h1, h2, (value_eq_base hO (hf vs hvs a h1) a).1.2 rfl⟩
+    · exact .inr ⟨a, a, h1, h2, (value_eq_base' hO (hf vs hvs a h1) a).2 rfl⟩
   exact .step (.inr ⟨As, hpf, hpg, hal, alike_symm hO hf hal⟩)
 
 /-- Two function values of different integers, with the coding by the closures with the same
@@ -522,7 +529,7 @@ theorem trV_eq_of_fapply_eq (hO : O.Sound) {As : List Ty} {B : Ty} (hAb : ∀ T 
     intro vs hvs
     by_cases hh : ∃ a, Has O P f vs a
     · obtain ⟨a, n, hn⟩ := hh
-      refine .inr ⟨a, a, ⟨n, hn⟩, ⟨n, ?_⟩, (value_eq_base hO (hbf vs hvs a ⟨n, hn⟩) a).1.2 rfl⟩
+      refine .inr ⟨a, a, ⟨n, hn⟩, ⟨n, ?_⟩, (value_eq_base' hO (hbf vs hvs a ⟨n, hn⟩) a).2 rfl⟩
       have := h n vs
       rw [Inox.FMono.fapply_none hO, Inox.FMono.fapply_none hO] at this
       rw [← this]; exact hn
@@ -550,7 +557,7 @@ theorem appSig_ext (hO : O.Sound) (hR : O.Respects) (hE : IsExt P) {s : Sig} {As
       ptypes f = some As ∧ BaseFun O P As f := fun hf =>
     typed_fun hO hAb hBb (det_of_hasV_arg' (P := P) hO (T := .FunctionType As B) trivial hf)
   refine ⟨happ, rfl, hno, fun n f vs v hvs ha => ?_, fun n f vs v f' vs' hvs hvs' he ha => ?_,
-    fun T f g c hT hf hg he => ?_⟩
+    fun _ T f g c hT hf hg he => ?_⟩
   · rw [hps] at hvs
     rw [hret]
     cases hvs with

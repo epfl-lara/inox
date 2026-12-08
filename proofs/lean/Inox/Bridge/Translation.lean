@@ -465,8 +465,8 @@ def AppSig (G : Graph) (O : Oracle) (P : Program) (D : List Data) (s : Sig) : Pr
     List.Forall₂ (HasV D) (f' :: vs') (s.params.map Prod.snd) →
     (f :: vs).map (trV D) = (f' :: vs').map (trV D) →
     fapply G O P n f vs = .Ok v → ∃ m v', fapply G O P m f' vs' = .Ok v' ∧ trV D v = trV D v') ∧
-  ∀ T f g c, s.params.head?.map Prod.snd = some T → HasV D f T → HasV D g T →
-    O.value_eq P f g = .Ok c → c = decide (trV D f = trV D g)
+  ∀ fuel T f g c, s.params.head?.map Prod.snd = some T → HasV D f T → HasV D g T →
+    O.value_eq P fuel f g = .Ok c → c = decide (trV D f = trV D g)
 
 /-- The application of the function value `f` to the arguments `vs` has no value, whatever the
 fuel. -/
@@ -1728,8 +1728,8 @@ def CallTy (n : Int) : Prop :=
     fcall G O P n s.name [] tenv vs = .Ok v → HasV D v s.ret) ∧
   (∀ s ∈ S, s.app = true → ∀ f vs v, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
     fapply G O P n f vs = .Ok v → HasV D v s.ret) ∧
-  ∀ s ∈ S, s.app = true → ∀ T f g c, s.params.head?.map Prod.snd = some T → HasV D f T →
-    HasV D g T → O.value_eq P f g = .Ok c → c = decide (trV D f = trV D g)
+  ∀ s ∈ S, s.app = true → ∀ fuel T f g c, s.params.head?.map Prod.snd = some T → HasV D f T →
+    HasV D g T → O.value_eq P fuel f g = .Ok c → c = decide (trV D f = trV D g)
 
 /-- The calls with `n` fuel of the functions of `S` agree with the constants of the functions in
 `M`, and those that say where the applications of function values fail say so in `M`. -/
@@ -1945,11 +1945,11 @@ theorem resolve_fragTy {D : List Data} (hO : O.Sound) (tenv : List TypeBinding) 
 them: always at a type without functions, and where the comparison has a result at a type of
 functions that a dispatcher applies. -/
 def CmpV (O : Oracle) (P : Program) (D : List Data) (A : Ty) : Prop :=
-  ∀ x y c, HasV D x A → HasV D y A → O.value_eq P x y = .Ok c →
+  ∀ fuel x y c, HasV D x A → HasV D y A → O.value_eq P fuel x y = .Ok c →
     c = decide (trV D x = trV D y)
 
 theorem cmpV_of_eqTy {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
-    (hPD : ProgData D P) {A : Ty} (hE : EqTy D A) : CmpV O P D A := fun x y c hx hy h => by
+    (hPD : ProgData D P) {A : Ty} (hE : EqTy D A) : CmpV O P D A := fun _ x y c hx hy h => by
   rw [value_eq_hasV hD hO P hPD hE hx hy] at h
   cases h
   rfl
@@ -1957,21 +1957,21 @@ theorem cmpV_of_eqTy {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program
 open Classical in
 theorem set_contains_cmp {D : List Data} (hO : O.Sound) (P : Program)
     {xs : List Value} {v : Value} {A : Ty} {b : Bool} (hC : CmpV O P D A)
-    (hxs : ∀ x ∈ xs, HasV D x A) (hv : HasV D v A) (h : O.set_contains P xs v = .Ok b) :
+    (hxs : ∀ x ∈ xs, HasV D x A) (hv : HasV D v A) (h : O.set_contains P fuel xs v = .Ok b) :
     b = decide (trV D v ∈ xs.map (trV D)) :=
-  set_contains_ok hO P v xs b (fun x hx c hc => hC x v c (hxs x hx) hv hc) h
+  set_contains_ok hO P v xs b (fun x hx c hc => hC _ x v c (hxs x hx) hv hc) h
 
 open Classical in
 theorem subset_cmp {D : List Data} (hO : O.Sound) (P : Program)
     {xs ys : List Value} {A : Ty} {b : Bool} (hC : CmpV O P D A)
-    (hxs : ∀ x ∈ xs, HasV D x A) (hys : ∀ y ∈ ys, HasV D y A) (h : O.subset P xs ys = .Ok b) :
+    (hxs : ∀ x ∈ xs, HasV D x A) (hys : ∀ y ∈ ys, HasV D y A) (h : O.subset P fuel xs ys = .Ok b) :
     b = decide (∀ w ∈ xs.map (trV D), w ∈ ys.map (trV D)) :=
-  subset_ok hO P ys xs b (fun x hx y hy c hc => hC y x c (hys y hy) (hxs x hx) hc) h
+  subset_ok hO P ys xs b (fun x hx y hy c hc => hC _ y x c (hys y hy) (hxs x hx) hc) h
 
 open Classical in
 theorem set_insert_hasV {D : List Data} (hO : O.Sound) (P : Program)
     {xs ys : List Value} {v : Value} {A : Ty} (hC : CmpV O P D A) (hxs : ∀ x ∈ xs, HasV D x A)
-    (hv : HasV D v A) (h : set_insert O P xs v = .Ok ys) :
+    (hv : HasV D v A) (h : set_insert O P fuel xs v = .Ok ys) :
     (∀ y ∈ ys, HasV D y A) ∧
       ∀ w, w ∈ ys.map (trV D) ↔ w = trV D v ∨ w ∈ xs.map (trV D) := by
   rw [set_insert] at h
@@ -1992,7 +1992,7 @@ theorem set_insert_hasV {D : List Data} (hO : O.Sound) (P : Program)
 
 theorem set_insert_all_hasV {D : List Data} (hO : O.Sound) (P : Program)
     {A : Ty} (hC : CmpV O P D A) : ∀ (vs xs zs : List Value), (∀ x ∈ xs, HasV D x A) →
-      (∀ v ∈ vs, HasV D v A) → set_insert_all O P xs vs = .Ok zs →
+      (∀ v ∈ vs, HasV D v A) → set_insert_all O P fuel xs vs = .Ok zs →
       (∀ z ∈ zs, HasV D z A) ∧
         ∀ w, w ∈ zs.map (trV D) ↔ w ∈ xs.map (trV D) ∨ w ∈ vs.map (trV D)
   | [], xs, zs, hxs, _, h => by
@@ -2015,7 +2015,7 @@ open Classical in
 theorem set_filter_hasV {D : List Data} (hO : O.Sound) (P : Program)
     {A : Ty} (hC : CmpV O P D A)
     (ys : List Value) (keep : Bool) (hys : ∀ y ∈ ys, HasV D y A) :
-    ∀ xs zs : List Value, (∀ x ∈ xs, HasV D x A) → set_filter O P xs ys keep = .Ok zs →
+    ∀ xs zs : List Value, (∀ x ∈ xs, HasV D x A) → set_filter O P fuel xs ys keep = .Ok zs →
       zs = xs.filter fun x => decide (trV D x ∈ ys.map (trV D)) == keep
   | [], zs, _, h => by
     rw [set_filter] at h
@@ -2041,7 +2041,7 @@ theorem set_filter_hasV {D : List Data} (hO : O.Sound) (P : Program)
 
 /-- The set of one value is made without a comparison. -/
 theorem set_insert_all_one (hO : O.Sound) (P : Program) (x : Value) :
-    set_insert_all O P [] [x] = .Ok [x] := by
+    set_insert_all O P fuel [] [x] = .Ok [x] := by
   rw [set_insert_all, set_insert, hO.set_contains]
   rfl
 
@@ -2166,7 +2166,7 @@ theorem cmpV_of (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
   · exact cmpV_of_eqTy hS.data hO P hPD hE
   · obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp hfa
     obtain ⟨hsS, happ, hps, -⟩ := findApp_spec hs
-    exact fun x y c hx hy hc => hct.2.2 s hsS happ _ x y c (by
+    exact fun fuel x y c hx hy hc => hct.2.2 s hsS happ fuel _ x y c (by
       cases hp : s.params with
       | nil => simp [hp] at hps
       | cons q qs =>

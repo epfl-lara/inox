@@ -1750,15 +1750,15 @@ theorem trV_subset {D : List Data} (hD : DataOk D) {A : Ty} {xs ys : List Value}
 /-! ## Equality -/
 
 section Equality
-variable {O : Oracle}
+variable {O : Oracle} {fuel : Int}
 
 open Classical in
 theorem values_eq_of {D : List Data} (hO : O.Sound) (P : Program) :
     ∀ (xs ys : List Value) (Ts : List Ty), List.Forall₂ (HasV D) xs Ts →
       List.Forall₂ (HasV D) ys Ts →
       (∀ x ∈ xs, ∀ y ∈ ys, ∀ T ∈ Ts, HasV D x T → HasV D y T →
-        O.value_eq P x y = .Ok (decide (trV D x = trV D y))) →
-      O.values_eq P xs ys = .Ok (decide (xs.map (trV D) = ys.map (trV D)))
+        O.value_eq P fuel x y = .Ok (decide (trV D x = trV D y))) →
+      O.values_eq P fuel xs ys = .Ok (decide (xs.map (trV D) = ys.map (trV D)))
   | [], [], _, _, _, _ => by rw [hO.values_eq]; simp
   | [], _ :: _, _, .nil, h2, _ => nomatch h2
   | _ :: _, [], _, .cons _ _, h2, _ => nomatch h2
@@ -1776,8 +1776,8 @@ theorem values_eq_of {D : List Data} (hO : O.Sound) (P : Program) :
 
 open Classical in
 theorem set_contains_of {D : List Data} (hO : O.Sound) (P : Program) (v : Value) :
-    ∀ xs : List Value, (∀ x ∈ xs, O.value_eq P x v = .Ok (decide (trV D x = trV D v))) →
-      O.set_contains P xs v = .Ok (decide (trV D v ∈ xs.map (trV D)))
+    ∀ xs : List Value, (∀ x ∈ xs, O.value_eq P fuel x v = .Ok (decide (trV D x = trV D v))) →
+      O.set_contains P fuel xs v = .Ok (decide (trV D v ∈ xs.map (trV D)))
   | [], _ => by rw [hO.set_contains]; simp
   | x :: xs, h => by
     rw [hO.set_contains]
@@ -1796,8 +1796,8 @@ open Classical in
 SMT values are the same, the result says whether its SMT value is among theirs. -/
 theorem set_contains_ok {D : List Data} (hO : O.Sound) (P : Program) (v : Value) :
     ∀ (xs : List Value) (b : Bool),
-      (∀ x ∈ xs, ∀ c, O.value_eq P x v = .Ok c → c = decide (trV D x = trV D v)) →
-      O.set_contains P xs v = .Ok b → b = decide (trV D v ∈ xs.map (trV D))
+      (∀ x ∈ xs, ∀ c, O.value_eq P fuel x v = .Ok c → c = decide (trV D x = trV D v)) →
+      O.set_contains P fuel xs v = .Ok b → b = decide (trV D v ∈ xs.map (trV D))
   | [], b, _, hb => by
     rw [hO.set_contains] at hb
     cases hb
@@ -1824,8 +1824,8 @@ whether the SMT values are the same, the result says whether its SMT values are 
 others. -/
 theorem subset_ok {D : List Data} (hO : O.Sound) (P : Program) (ys : List Value) :
     ∀ (xs : List Value) (b : Bool),
-      (∀ x ∈ xs, ∀ y ∈ ys, ∀ c, O.value_eq P y x = .Ok c → c = decide (trV D y = trV D x)) →
-      O.subset P xs ys = .Ok b → b = decide (∀ w ∈ xs.map (trV D), w ∈ ys.map (trV D))
+      (∀ x ∈ xs, ∀ y ∈ ys, ∀ c, O.value_eq P fuel y x = .Ok c → c = decide (trV D y = trV D x)) →
+      O.subset P fuel xs ys = .Ok b → b = decide (∀ w ∈ xs.map (trV D), w ∈ ys.map (trV D))
   | [], b, _, hb => by
     rw [hO.subset] at hb
     cases hb
@@ -1853,8 +1853,8 @@ theorem subset_ok {D : List Data} (hO : O.Sound) (P : Program) (ys : List Value)
 open Classical in
 theorem subset_of {D : List Data} (hO : O.Sound) (P : Program) (ys : List Value) :
     ∀ xs : List Value,
-      (∀ x ∈ xs, ∀ y ∈ ys, O.value_eq P y x = .Ok (decide (trV D y = trV D x))) →
-      O.subset P xs ys = .Ok (decide (∀ w ∈ xs.map (trV D), w ∈ ys.map (trV D)))
+      (∀ x ∈ xs, ∀ y ∈ ys, O.value_eq P fuel y x = .Ok (decide (trV D y = trV D x))) →
+      O.subset P fuel xs ys = .Ok (decide (∀ w ∈ xs.map (trV D), w ∈ ys.map (trV D)))
   | [], _ => by rw [hO.subset]; simp
   | x :: xs, h => by
     rw [hO.subset]
@@ -1903,13 +1903,13 @@ theorem getE_mem (D : List Data) (d k : Value) : ∀ xs : List MapEntry,
 open Classical in
 theorem map_get_of {D : List Data} (hO : O.Sound) (P : Program) (d k : Value) :
     ∀ xs : List MapEntry,
-      (∀ e ∈ xs, O.value_eq P (entKey e) k = .Ok (decide (trV D (entKey e) = trV D k))) →
-      O.map_get P xs k d = .Ok (getE D d k xs)
+      (∀ e ∈ xs, O.value_eq P fuel (entKey e) k = .Ok (decide (trV D (entKey e) = trV D k))) →
+      O.map_get P fuel xs k d = .Ok (getE D d k xs)
   | [], _ => by rw [hO.map_get]; rfl
   | .MapEntry a b :: xs, h => by
     rw [hO.map_get]
     dsimp only
-    rw [show O.value_eq P a k = _ from h (.MapEntry a b) (.head _)]
+    rw [show O.value_eq P fuel a k = _ from h (.MapEntry a b) (.head _)]
     dsimp only
     by_cases hak : trV D a = trV D k
     · simp [hak, getE, entKey, entVal]
@@ -1922,10 +1922,10 @@ theorem same_entries_of {D : List Data} (hO : O.Sound) (P : Program) (xs ys : Li
     (d e : Value) :
     ∀ ks : List MapEntry,
       (∀ k ∈ ks, ∀ x ∈ xs ++ ys,
-        O.value_eq P (entKey x) (entKey k) = .Ok (decide (trV D (entKey x) = trV D (entKey k)))) →
-      (∀ k ∈ ks, O.value_eq P (getE D d (entKey k) xs) (getE D e (entKey k) ys) =
+        O.value_eq P fuel (entKey x) (entKey k) = .Ok (decide (trV D (entKey x) = trV D (entKey k)))) →
+      (∀ k ∈ ks, O.value_eq P fuel (getE D d (entKey k) xs) (getE D e (entKey k) ys) =
         .Ok (decide (trV D (getE D d (entKey k) xs) = trV D (getE D e (entKey k) ys)))) →
-      O.same_entries P ks xs d ys e = .Ok (decide (∀ k ∈ ks,
+      O.same_entries P fuel ks xs d ys e = .Ok (decide (∀ k ∈ ks,
         trV D (getE D d (entKey k) xs) = trV D (getE D e (entKey k) ys)))
   | [], _, _ => by rw [hO.same_entries]; simp
   | .MapEntry a b :: ks, hk, hv => by
@@ -2085,7 +2085,7 @@ open Classical in
 theorem value_eq_k {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
     (hPD : ProgData D P) :
     ∀ (k : Nat) (a b : Value) (T : Ty), sizeOf a < k → sizeOf b < k → EqTy D T → HasV D a T →
-      HasV D b T → O.value_eq P a b = .Ok (decide (trV D a = trV D b))
+      HasV D b T → O.value_eq P fuel a b = .Ok (decide (trV D a = trV D b))
   | 0, _, _, _, h, _, _, _, _ => by omega
   | k + 1, a, b, T, hka, hkb, hE, ha, hb => by
     have hF := hasV_fragTy ha
@@ -2214,7 +2214,7 @@ theorem value_eq_k {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
         rcases List.mem_append.mp hx with hx | hx
         · exact ⟨(hxs x hx).1, by have := (sizeOf_entries hx).1; omega⟩
         · exact ⟨(hys x hx).1, by have := (sizeOf_entries hx).1; omega⟩
-      have hkeys : ∀ ks ∈ [xs, ys], ∀ q ∈ ks, ∀ x ∈ xs ++ ys, O.value_eq P (entKey x) (entKey q) =
+      have hkeys : ∀ ks ∈ [xs, ys], ∀ q ∈ ks, ∀ x ∈ xs ++ ys, O.value_eq P fuel (entKey x) (entKey q) =
           .Ok (decide (trV D (entKey x) = trV D (entKey q))) := by
         intro ks hks q hq x hx
         have hq' : q ∈ xs ++ ys := by
@@ -2225,7 +2225,7 @@ theorem value_eq_k {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
         exact value_eq_k hD hO P hPD k _ _ A (hent x hx).2 (hent q hq').2 hF.2.2.2.1
           (hent x hx).1 (hent q hq').1
       have hvals : ∀ (ks : List MapEntry), ∀ q ∈ ks,
-          O.value_eq P (getE D d (entKey q) xs) (getE D e (entKey q) ys) =
+          O.value_eq P fuel (getE D d (entKey q) xs) (getE D e (entKey q) ys) =
           .Ok (decide (trV D (getE D d (entKey q) xs) = trV D (getE D e (entKey q) ys))) := by
         intro ks q _
         have h1 := getE_props (k := entKey q) hd hxs
@@ -2272,7 +2272,7 @@ open Classical in
 theorem value_eq_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
     (hPD : ProgData D P) {a b : Value}
     {T : Ty} (hE : EqTy D T) (ha : HasV D a T) (hb : HasV D b T) :
-    O.value_eq P a b = .Ok (decide (trV D a = trV D b)) :=
+    O.value_eq P fuel a b = .Ok (decide (trV D a = trV D b)) :=
   value_eq_k hD hO P hPD (sizeOf a + sizeOf b + 1) a b T (by omega) (by omega) hE ha hb
 
 open Classical in
@@ -2282,7 +2282,7 @@ theorem map_get_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program
     (hE : EqTy D A)
     (hxs : ∀ e ∈ xs, HasV D (entKey e) A ∧ HasV D (entVal e) B) (hd : HasV D d B)
     (hk : HasV D k A) :
-    O.map_get P xs k d = .Ok (getE D d k xs) ∧ HasV D (getE D d k xs) B := by
+    O.map_get P fuel xs k d = .Ok (getE D d k xs) ∧ HasV D (getE D d k xs) B := by
   refine ⟨map_get_of hO P d k xs fun e he => value_eq_hasV hD hO P hPD hE (hxs e he).1 hk, ?_⟩
   rcases getE_mem D d k xs with h | ⟨e, he, h⟩
   · rw [h]; exact hd
@@ -2303,7 +2303,7 @@ open Classical in
 theorem map_remove_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
     (hPD : ProgData D P) {k : Value} {A B : Ty} (hE : EqTy D A) (hk : HasV D k A) :
     ∀ {xs ys : List MapEntry}, (∀ e ∈ xs, HasV D (entKey e) A ∧ HasV D (entVal e) B) →
-      map_remove O P xs k = .Ok ys →
+      map_remove O P fuel xs k = .Ok ys →
       (∀ e ∈ ys, HasV D (entKey e) A ∧ HasV D (entVal e) B) ∧
         ∀ (dd x : SmtValue), x ≠ trV D k → lookupE dd x (trEs D ys) = lookupE dd x (trEs D xs)
   | [], ys, _, h => by
@@ -2321,7 +2321,7 @@ theorem map_remove_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Prog
       simp only [trEs, lookupE]
       rw [if_neg (by rw [hak]; exact Ne.symm hx)]
     · rw [dite_eq_right_of_eq_false (by simp [hak])] at h
-      cases hr : map_remove O P xs k with
+      cases hr : map_remove O P fuel xs k with
       | Ok zs =>
         rw [hr] at h
         simp only [Result.Ok.injEq] at h
@@ -2341,12 +2341,12 @@ open Classical in
 theorem map_put_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
     (hPD : ProgData D P) {xs ys : List MapEntry} {k v : Value} {A B : Ty} (hE : EqTy D A)
     (hxs : ∀ e ∈ xs, HasV D (entKey e) A ∧ HasV D (entVal e) B) (hk : HasV D k A)
-    (hv : HasV D v B) (h : map_put O P xs k v = .Ok ys) :
+    (hv : HasV D v B) (h : map_put O P fuel xs k v = .Ok ys) :
     (∀ e ∈ ys, HasV D (entKey e) A ∧ HasV D (entVal e) B) ∧
       ∀ (dd x : SmtValue),
         lookupE dd x (trEs D ys) = lookupE dd x ((trV D k, trV D v) :: trEs D xs) := by
   simp only [map_put] at h
-  cases hr : map_remove O P xs k with
+  cases hr : map_remove O P fuel xs k with
   | Ok zs =>
     rw [hr] at h
     simp only [Result.Ok.injEq] at h
@@ -2390,7 +2390,7 @@ theorem set_contains_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Pr
     (hPD : ProgData D P)
     {xs : List Value} {v : Value} {A : Ty} (hE : EqTy D A) (hxs : ∀ x ∈ xs, HasV D x A)
     (hv : HasV D v A) :
-    O.set_contains P xs v = .Ok (decide (trV D v ∈ xs.map (trV D))) :=
+    O.set_contains P fuel xs v = .Ok (decide (trV D v ∈ xs.map (trV D))) :=
   set_contains_of hO P v xs fun x hx => value_eq_hasV hD hO P hPD hE (hxs x hx) hv
 
 open Classical in
@@ -2398,7 +2398,7 @@ theorem subset_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
     (hPD : ProgData D P)
     {xs ys : List Value} {A : Ty} (hE : EqTy D A) (hxs : ∀ x ∈ xs, HasV D x A)
     (hys : ∀ y ∈ ys, HasV D y A) :
-    O.subset P xs ys = .Ok (decide (∀ w ∈ xs.map (trV D), w ∈ ys.map (trV D))) :=
+    O.subset P fuel xs ys = .Ok (decide (∀ w ∈ xs.map (trV D), w ∈ ys.map (trV D))) :=
   subset_of hO P ys xs fun x hx y hy => value_eq_hasV hD hO P hPD hE (hys y hy) (hxs x hx)
 
 end Equality

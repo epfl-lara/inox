@@ -3039,12 +3039,19 @@ def param_types (ps : List Param) : List Ty :=
   | (List.cons (Param.Param _ t) rest) =>
     (List.cons t (param_types rest)))
 
-def distinct_values (O : Oracle) (P : Program) (fuel : Int) (xs : List Value) : Bool :=
+def distinct_values (O : Oracle) (P : Program) (fuel : Int) (xs : List Value) : Result Bool :=
   (match xs with
   | List.nil =>
-    true
+    (Result.Ok true)
   | (List.cons x rest) =>
-    ((decide ((O.set_contains P fuel rest x) = (Result.Ok false))) && (distinct_values O P fuel rest)))
+    (match (O.set_contains P fuel rest x) with
+    | Result.Ok in_ =>
+      (if _h : in_ = true then
+        (Result.Ok false)
+      else
+        (distinct_values O P fuel rest))
+    | Result.Stuck => Result.Stuck
+    | Result.OutOfFuel => Result.OutOfFuel))
 
 def bag_elems (xs : List BagEntry) : List Value :=
   (match xs with
@@ -4368,19 +4375,19 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Ty.SetType u) =>
       (match v with
       | (Value.SetV _ xs) =>
-        ((qa (Question.all_have_type P env xs u)) && (decide (∃ (fuel : Int), (distinct_values O P fuel xs) = true)))
+        ((qa (Question.all_have_type P env xs u)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true)))
       | _ =>
         false)
     | (Ty.BagType u) =>
       (match v with
       | (Value.BagV _ xs) =>
-        ((qa (Question.bag_has_type P env xs u)) && (decide (∃ (fuel : Int), (distinct_values O P fuel (bag_elems xs)) = true)))
+        ((qa (Question.bag_has_type P env xs u)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (bag_elems xs)) = (Result.Ok true))) = true)))
       | _ =>
         false)
     | (Ty.MapType u w) =>
       (match v with
       | (Value.MapV _ _ xs d) =>
-        ((qa (Question.has_type P env d w)) && ((qa (Question.map_has_type P env xs u w)) && (decide (∃ (fuel : Int), (distinct_values O P fuel (map_keys xs)) = true))))
+        ((qa (Question.has_type P env d w)) && ((qa (Question.map_has_type P env xs u w)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (map_keys xs)) = (Result.Ok true))) = true))))
       | _ =>
         false)
     | (Ty.FunctionType from_ to) =>
@@ -4920,19 +4927,19 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
     | (Ty.SetType u) =>
       (match v with
       | (Value.SetV _ xs) =>
-        (and_then (O.all_typed_at P fuel env xs u) (Result.Ok (distinct_values O P fuel xs)))
+        (and_then (O.all_typed_at P fuel env xs u) (distinct_values O P fuel xs))
       | _ =>
         (Result.Ok false))
     | (Ty.BagType u) =>
       (match v with
       | (Value.BagV _ xs) =>
-        (and_then (O.bag_typed_at P fuel env xs u) (Result.Ok (distinct_values O P fuel (bag_elems xs))))
+        (and_then (O.bag_typed_at P fuel env xs u) (distinct_values O P fuel (bag_elems xs)))
       | _ =>
         (Result.Ok false))
     | (Ty.MapType u w) =>
       (match v with
       | (Value.MapV _ _ xs d) =>
-        (and_then (O.typed_at P fuel env d w) (and_then (O.map_typed_at P fuel env xs u w) (Result.Ok (distinct_values O P fuel (map_keys xs)))))
+        (and_then (O.typed_at P fuel env d w) (and_then (O.map_typed_at P fuel env xs u w) (distinct_values O P fuel (map_keys xs))))
       | _ =>
         (Result.Ok false))
     | (Ty.FunctionType from_ to) =>
@@ -5079,19 +5086,19 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
     | (Ty.SetType u) =>
       (match v with
       | (Value.SetV _ xs) =>
-        ((O.all_have_type P env xs u) && (decide (∃ (fuel : Int), (distinct_values O P fuel xs) = true)))
+        ((O.all_have_type P env xs u) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true)))
       | _ =>
         false)
     | (Ty.BagType u) =>
       (match v with
       | (Value.BagV _ xs) =>
-        ((O.bag_has_type P env xs u) && (decide (∃ (fuel : Int), (distinct_values O P fuel (bag_elems xs)) = true)))
+        ((O.bag_has_type P env xs u) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (bag_elems xs)) = (Result.Ok true))) = true)))
       | _ =>
         false)
     | (Ty.MapType u w) =>
       (match v with
       | (Value.MapV _ _ xs d) =>
-        ((O.has_type P env d w) && ((O.map_has_type P env xs u w) && (decide (∃ (fuel : Int), (distinct_values O P fuel (map_keys xs)) = true))))
+        ((O.has_type P env d w) && ((O.map_has_type P env xs u w) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (map_keys xs)) = (Result.Ok true))) = true))))
       | _ =>
         false)
     | (Ty.FunctionType from_ to) =>

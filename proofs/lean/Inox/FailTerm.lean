@@ -529,7 +529,7 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
     · rintro ⟨hva, hvb⟩
       obtain ⟨n, va, vb, h1, h2⟩ := val_both hO hva hvb
       have hT := (val_ty hO hty hS hP hE hwf hC hVars ha h1).1
-      obtain ⟨c, hc⟩ : ∃ c, O.value_eq P va vb = .Ok c := by
+      obtain ⟨c, hc⟩ : ∃ c, O.value_eq P n va vb = .Ok c := by
         rcases hU with rfl | rfl
         · obtain ⟨i, rfl⟩ := hasV_int hT
           rw [hO.value_eq]; simp
