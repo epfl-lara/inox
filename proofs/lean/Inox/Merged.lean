@@ -387,15 +387,61 @@ theorem value_eq_ext (hO : O.Sound) {fs cs ss is fs' cs' ss' is'}
     | _ => rfl
 
 mutual
+/-- The typing of values of simple types is well-founded. -/
+theorem simple_wf {Q : Program} :
+    ∀ (T : Ty), simpleTy T = true → ∀ env v, O.WF (.has_type Q env v T)
+  | .IntegerType, _, _, _ | .BooleanType, _, _, _ | .UnitType, _, _, _
+  | .CharType, _, _, _ | .RealType, _, _, _ | .StringType, _, _, _
+  | .BVType _ _, _, _, _ | .FPType _ _, _, _, _ | .RoundingModeType, _, _, _ => by wf_leaf
+  | .TupleType ts, h, env, v => by
+    cases v
+    case TupleV vs =>
+      have w := simples_wf (Q := Q) ts (by simpa [simpleTy] using h) env vs
+      wf_of [w]
+    all_goals wf_leaf
+  | .TypeParameter _, h, _, _ | .SetType _, h, _, _ | .BagType _, h, _, _
+  | .MapType _ _, h, _, _ | .FunctionType _ _, h, _, _ | .ADTType _ _, h, _, _
+  | .RefinementType _ _ _, h, _, _ | .PropType, h, _, _ | .PiType _ _, h, _, _
+  | .SigmaType _ _, h, _, _ => by simp [simpleTy] at h
+
+theorem simples_wf {Q : Program} :
+    ∀ (ts : List Ty), simpleTys ts = true → ∀ env vs, O.WF (.have_types Q env vs ts)
+  | [], _, env, vs => by cases vs <;> wf_leaf
+  | t :: ts, h, env, vs => by
+    simp only [simpleTys, Bool.and_eq_true] at h
+    cases vs with
+    | nil => wf_leaf
+    | cons v rest =>
+      have w1 := simple_wf (Q := Q) t h.1 env v
+      have w2 := simples_wf (Q := Q) ts h.2 env rest
+      wf_of [w1, w2]
+end
+
+theorem simplePs_wf {Q : Program} :
+    ∀ (ps : List Param), simplePs ps = true → ∀ env vs, O.WF (.params_have_types Q env vs ps)
+  | [], _, env, vs => by cases vs <;> wf_leaf
+  | .Param x t :: ps, h, env, vs => by
+    simp only [simplePs, Bool.and_eq_true] at h
+    cases vs with
+    | nil => wf_leaf
+    | cons v rest =>
+      have w1 := simple_wf (O := O) (Q := Q) t h.1 env v
+      have w2 := simplePs_wf (Q := Q) ps h.2 (env_bind env x v) rest
+      wf_of [w1, w2]
+
+/-- Discharges the well-foundedness of a question of the typing of simple types. -/
+macro "swf" : tactic => `(tactic| first | wf_leaf | assumption | exact simple_wf _ (by assumption) _ _ | exact simple_wf _ (by simpa [simpleTy, simpleTys] using ‹_›) _ _ | exact simples_wf _ (by simpa [simpleTys] using ‹_›) _ _ | exact simplePs_wf _ (by simpa [simplePs] using ‹_›) _ _)
+
+mutual
 /-- A simple type has the same values in any two programs, in any environments. -/
 theorem has_type_ext (hO : O.Sound) :
     ∀ (T : Ty), simpleTy T = true → ∀ env env' v, O.has_type P env v T = O.has_type P' env' v T
   | .IntegerType, _, _, _, _ | .BooleanType, _, _, _, _ | .UnitType, _, _, _, _
   | .CharType, _, _, _, _ | .RealType, _, _, _, _ | .StringType, _, _, _, _
   | .BVType _ _, _, _, _, _ | .FPType _ _, _, _, _, _ | .RoundingModeType, _, _, _, _ => by
-    rw [hO.has_type, hO.has_type]
+    (rw [hO.has_type, hO.has_type] <;> try swf)
   | .TupleType ts, h, env, env', v => by
-    rw [hO.has_type, hO.has_type]
+    (rw [hO.has_type, hO.has_type] <;> try swf)
     cases v <;> try rfl
     exact have_types_ext hO ts (by simpa [simpleTy] using h) env env' _
 
@@ -403,10 +449,10 @@ theorem have_types_ext (hO : O.Sound) :
     ∀ (ts : List Ty), simpleTys ts = true → ∀ env env' vs,
       O.have_types P env vs ts = O.have_types P' env' vs ts
   | [], _, env, env', vs => by
-    rw [hO.have_types, hO.have_types]
+    (rw [hO.have_types, hO.have_types] <;> try swf)
   | t :: ts, h, env, env', vs => by
     simp only [simpleTys, Bool.and_eq_true] at h
-    rw [hO.have_types, hO.have_types]
+    (rw [hO.have_types, hO.have_types] <;> try swf)
     cases vs with
     | nil => rfl
     | cons v rest =>
@@ -418,10 +464,10 @@ theorem params_have_types_ext (hO : O.Sound) :
     ∀ (ps : List Param), simplePs ps = true → ∀ env env' vs,
       O.params_have_types P env vs ps = O.params_have_types P' env' vs ps
   | [], _, env, env', vs => by
-    rw [hO.params_have_types, hO.params_have_types]
+    (rw [hO.params_have_types, hO.params_have_types] <;> try swf)
   | .Param x t :: ps, h, env, env', vs => by
     simp only [simplePs, Bool.and_eq_true] at h
-    rw [hO.params_have_types, hO.params_have_types]
+    (rw [hO.params_have_types, hO.params_have_types] <;> try swf)
     cases vs with
     | nil => rfl
     | cons v rest =>
@@ -512,11 +558,11 @@ theorem typed_at_simple (hO : O.Sound) {Q : Program} {fuel : Int} :
     ∀ (t : Ty), simpleTy t = true → ∀ env v, O.typed_at Q fuel env v t = .Ok (O.has_type Q env v t)
   | .TupleType ts, h, env, v => by
     simp only [simpleTy] at h
-    rw [hO.typed_at, hO.has_type]
+    (rw [hO.typed_at, hO.has_type] <;> try swf)
     cases v <;> simp only [have_types_at_simple hO ts h]
   | .IntegerType, _, _, _ | .BooleanType, _, _, _ | .UnitType, _, _, _ | .CharType, _, _, _
   | .RealType, _, _, _ | .StringType, _, _, _ | .BVType _ _, _, _, _ | .FPType _ _, _, _, _
-  | .RoundingModeType, _, _, _ => by rw [hO.typed_at]
+  | .RoundingModeType, _, _, _ => by rw [hO.typed_at, hO.has_type _ _ _ _ (by wf_leaf)]
   | .TypeParameter _, h, _, _ | .SetType _, h, _, _ | .BagType _, h, _, _
   | .MapType _ _, h, _, _ | .FunctionType _ _, h, _, _ | .ADTType _ _, h, _, _
   | .RefinementType _ _ _, h, _, _ | .PropType, h, _, _ | .PiType _ _, h, _, _
@@ -526,10 +572,10 @@ theorem have_types_at_simple (hO : O.Sound) {Q : Program} {fuel : Int} :
     ∀ (ts : List Ty), simpleTys ts = true → ∀ env vs,
       O.have_types_at Q fuel env vs ts = .Ok (O.have_types Q env vs ts)
   | [], _, env, vs => by
-    rw [hO.have_types_at, hO.have_types]; cases vs <;> rfl
+    (rw [hO.have_types_at, hO.have_types] <;> try swf); cases vs <;> rfl
   | t :: ts, h, env, vs => by
     simp only [simpleTys, Bool.and_eq_true] at h
-    rw [hO.have_types_at, hO.have_types]
+    (rw [hO.have_types_at, hO.have_types] <;> try swf)
     cases vs with
     | nil => rfl
     | cons v rest =>
@@ -540,10 +586,10 @@ theorem params_typed_at_simple (hO : O.Sound) {Q : Program} {fuel : Int} :
     ∀ (ps : List Param), simplePs ps = true → ∀ env vs,
       O.params_typed_at Q fuel env vs ps = .Ok (O.params_have_types Q env vs ps)
   | [], _, env, vs => by
-    rw [hO.params_typed_at, hO.params_have_types]; cases vs <;> rfl
+    (rw [hO.params_typed_at, hO.params_have_types] <;> try swf); cases vs <;> rfl
   | .Param x t :: ps, h, env, vs => by
     simp only [simplePs, Bool.and_eq_true] at h
-    rw [hO.params_typed_at, hO.params_have_types]
+    (rw [hO.params_typed_at, hO.params_have_types] <;> try swf)
     cases vs with
     | nil => rfl
     | cons v rest =>

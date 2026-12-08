@@ -20,6 +20,8 @@ namespace Inox.Semantics
 
 variable {O : Oracle}
 
+attribute [simp] prim_has_type
+
 /-- A relation that gives each question at most one answer. -/
 def Functional (D : Question → Bool → Prop) : Prop := ∀ q β β', D q β → D q β' → β = β'
 
@@ -243,5 +245,231 @@ that make it sound. -/
 theorem Oracle.exists_sound (hO : O.SoundRest) :
     ∃ qa : Question → Bool, (O.withAnswers qa).Sound :=
   ⟨_, Oracle.sound_detAnswer hO⟩
+
+/-! ## Well-foundedness of particular questions -/
+
+/-- Answers that agree with determination. -/
+def Oracle.Consistent (O : Oracle) (qa : Question → Bool) : Prop := ∀ r γ, O.Det r γ → qa r = γ
+
+theorem Oracle.Sound.consistent (hO : O.Sound) : O.Consistent O.answer := fun _ _ h => hO.det h
+
+theorem Oracle.consistent_detAnswer : O.Consistent O.detAnswer :=
+  fun _ _ h => Oracle.detAnswer_eq h
+
+/-- A question is well-founded when all answers that agree with determination give its definition
+the same value. -/
+theorem Oracle.WF.intro {q : Question}
+    (h : ∀ qa, O.Consistent qa → O.rhsWith qa q = O.rhsWith O.detAnswer q) : O.WF q :=
+  ⟨_, Oracle.Det.step fun qa hqa => h qa hqa⟩
+
+/-- A question whose definition consults no answer is well-founded. -/
+theorem Oracle.WF.leaf {q : Question} (h : ∀ qa qa' : Question → Bool,
+    O.rhsWith qa q = O.rhsWith qa' q) : O.WF q :=
+  Oracle.WF.intro fun qa _ => h qa _
+
+/-- The well-founded question that a well-founded question consults: where changing the answer
+of `r` changes the value of the definition of `q`, with answers that agree with determination. -/
+theorem Oracle.Det.sub {q : Question} {β : Bool} (h : O.Det q β) {qa : Question → Bool}
+    (hqa : O.Consistent qa) {r : Question} {qa' : Question → Bool}
+    (hqa' : ∀ r', r' ≠ r → qa' r' = qa r') (hne : O.rhsWith qa' q ≠ O.rhsWith qa q) : O.WF r := by
+  obtain ⟨E, hE, _, hs⟩ := h.unfold
+  apply Classical.byContradiction
+  intro hr
+  have hnr : ∀ γ, ¬ E r γ := fun γ e => hr ⟨γ, hE r γ e⟩
+  have h1 := hs qa fun r' γ e => hqa r' γ (hE r' γ e)
+  have h2 := hs qa' fun r' γ e => by
+    have : r' ≠ r := fun e' => hnr γ (e' ▸ e)
+    rw [hqa' r' this]; exact hqa r' γ (hE r' γ e)
+  exact hne (h2.trans h1.symm)
+
+theorem Oracle.WF.sub {q : Question} (h : O.WF q) {qa : Question → Bool}
+    (hqa : O.Consistent qa) {r : Question} {qa' : Question → Bool}
+    (hqa' : ∀ r', r' ≠ r → qa' r' = qa r') (hne : O.rhsWith qa' q ≠ O.rhsWith qa q) : O.WF r :=
+  let ⟨_, hd⟩ := h; hd.sub hqa hqa' hne
+
+open Classical in
+/-- The answers `qa` with the answer of `r` flipped. -/
+noncomputable def flipAt (qa : Question → Bool) (r : Question) (r' : Question) : Bool :=
+  if r' = r then !qa r else qa r'
+
+theorem flipAt_ne {qa : Question → Bool} {r : Question} : ∀ r', r' ≠ r → flipAt qa r r' = qa r' :=
+  fun _ h => by simp [flipAt, h]
+
+@[simp] theorem flipAt_self {qa : Question → Bool} {r : Question} : flipAt qa r r = !qa r := by
+  simp [flipAt]
+
+/-- A well-founded question consults well-founded questions: the answer of `r` matters to the
+answer of `q`, given the answers of a sound oracle. -/
+theorem Oracle.Sound.wf_sub (hO : O.Sound) {q : Question} (h : O.WF q) (r : Question)
+    (hne : O.rhsWith (flipAt O.answer r) q ≠ O.rhsWith O.answer q) : O.WF r :=
+  h.sub hO.consistent flipAt_ne hne
+
+/-- Answers that agree with determination agree on a well-founded question. -/
+theorem Oracle.WF.agree {r : Question} (h : O.WF r) {qa qa' : Question → Bool}
+    (hqa : O.Consistent qa) (hqa' : O.Consistent qa') : qa r = qa' r :=
+  let ⟨_, hd⟩ := h; (hqa _ _ hd).trans (hqa' _ _ hd).symm
+
+/-- A question whose definition consults only the well-founded questions `ws` is well-founded:
+`wf_of [w₁, …]` rewrites the answers of the questions of `w₁ : O.WF r₁`, … -/
+macro "wf_of " "[" ws:term,* "]" : tactic => `(tactic|
+  exact Oracle.WF.intro fun qa hqa => by
+    simp only [Oracle.rhsWith]
+    $[rw [(($ws : Oracle.WF _ _)).agree hqa Oracle.consistent_detAnswer]];*)
+
+/-- Discharges the well-foundedness of a question whose definition consults no answer. -/
+macro "wf_leaf" : tactic => `(tactic| exact Oracle.WF.leaf fun _ _ => rfl)
+
+/-! ## Well-foundedness of typing questions -/
+
+/-- Answers that agree with determination give a determined question its answer. -/
+theorem Oracle.Det.agree {r : Question} {β : Bool} (h : O.Det r β) {qa : Question → Bool}
+    (hqa : O.Consistent qa) : qa r = β := hqa _ _ h
+
+theorem wf_params_cons {P : Program} {env : Env} {v : Value} {rest : List Value} {x : Id}
+    {t : Ty} {ps : List Param} {β : Bool} (h1 : O.Det (.has_type P env v t) β)
+    (h2 : β = true → O.WF (.params_have_types P (env_bind env x v) rest ps)) :
+    O.WF (.params_have_types P env (v :: rest) (.Param x t :: ps)) :=
+  Oracle.WF.intro fun qa hqa => by
+    simp only [Oracle.rhsWith]
+    rw [h1.agree hqa, h1.agree Oracle.consistent_detAnswer]
+    cases β
+    · rfl
+    · rw [(h2 rfl).agree hqa Oracle.consistent_detAnswer]
+
+theorem wf_have_types_cons {P : Program} {env : Env} {v : Value} {rest : List Value}
+    {t : Ty} {ts : List Ty} {β : Bool} (h1 : O.Det (.has_type P env v t) β)
+    (h2 : β = true → O.WF (.have_types P env rest ts)) :
+    O.WF (.have_types P env (v :: rest) (t :: ts)) :=
+  Oracle.WF.intro fun qa hqa => by
+    simp only [Oracle.rhsWith]
+    rw [h1.agree hqa, h1.agree Oracle.consistent_detAnswer]
+    cases β
+    · rfl
+    · rw [(h2 rfl).agree hqa Oracle.consistent_detAnswer]
+
+theorem wf_refinement {P : Program} {env : Env} {v : Value} {x : Id} {u : Ty} {p : Expr}
+    {β : Bool} (h1 : O.Det (.has_type P env v u) β)
+    (h2 : β = true → O.WF (.holds P (env_bind env x v) p)) :
+    O.WF (.has_type P env v (.RefinementType x u p)) :=
+  Oracle.WF.intro fun qa hqa => by
+    simp only [Oracle.rhsWith]
+    rw [h1.agree hqa, h1.agree Oracle.consistent_detAnswer]
+    cases β
+    · rfl
+    · rw [(h2 rfl).agree hqa Oracle.consistent_detAnswer]
+
+/-- The typing of a value of a sort is well-founded where that of its fields and its invariant
+are. -/
+theorem wf_adt {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is : List Interpretation} {eq : FunctionEquality} {ft : FunctionTypes} {env : Env} {c : Id}
+    {tps : List Ty} {vs : List Value} {s : Id} {args : List Ty}
+    (h : ∀ c1 s2 fields s3 tparams inv eqf,
+      lookup_ctor cs c = .Ok (.Constructor c1 s2 fields) →
+      lookup_sort ss s = .Ok (.Sort s3 tparams inv eqf) → s = s2 →
+      tps = erase_all (O.resolve_all (env_types env) args) →
+      ∃ β, O.Det (.params_have_types (.Program fs cs ss is eq ft)
+          (.Env (bind_types tparams args (env_types env)) []) vs fields) β ∧
+        (β = true → ∀ f, inv = some f →
+          O.WF (.invariant_holds (.Program fs cs ss is eq ft) f args (env_types env)
+            (.ADTV c tps vs)))) :
+    O.WF (.has_type (.Program fs cs ss is eq ft) env (.ADTV c tps vs) (.ADTType s args)) :=
+  Oracle.WF.intro fun qa hqa => by
+    simp only [Oracle.rhsWith]
+    split
+    · rename_i c1 s2 fields hc
+      split
+      · rename_i s3 tparams inv eqf hs
+        by_cases hss : s = s2
+        · by_cases htp : tps = erase_all (O.resolve_all (env_types env) args)
+          · obtain ⟨β, h1, h2⟩ := h c1 s2 fields s3 tparams inv eqf hc hs hss htp
+            rw [h1.agree hqa, h1.agree Oracle.consistent_detAnswer]
+            cases β
+            · simp
+            · cases inv with
+              | none => rfl
+              | some f => simp only []; rw [(h2 rfl f rfl).agree hqa Oracle.consistent_detAnswer]
+          · simp [htp]
+        · simp [hss]
+      · rfl
+    · rfl
+
+/-! ## The well-founded questions that a true answer consults -/
+
+theorem Oracle.Sound.wf_sub' (hO : O.Sound) {q : Question} (hw : O.WF q) (r : Question)
+    (hne : O.rhsWith (flipAt O.answer r) q ≠ O.answer q) : O.WF r :=
+  hO.wf_sub hw r (by rwa [← hO.answer hw])
+
+section Inversion
+variable (hO : O.Sound)
+include hO
+
+theorem Oracle.Sound.wf_params_head {P : Program} {env : Env} {v : Value} {rest : List Value}
+    {x : Id} {t : Ty} {ps : List Param}
+    (hw : O.WF (.params_have_types P env (v :: rest) (.Param x t :: ps)))
+    (h : O.params_have_types P env (v :: rest) (.Param x t :: ps) = true) :
+    O.WF (.has_type P env v t) := by
+  have h' := h
+  rw [hO.params_have_types _ _ _ _ hw, Bool.and_eq_true] at h'
+  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1, h'.2, h])
+
+theorem Oracle.Sound.wf_params_tail {P : Program} {env : Env} {v : Value} {rest : List Value}
+    {x : Id} {t : Ty} {ps : List Param}
+    (hw : O.WF (.params_have_types P env (v :: rest) (.Param x t :: ps)))
+    (h : O.params_have_types P env (v :: rest) (.Param x t :: ps) = true) :
+    O.WF (.params_have_types P (env_bind env x v) rest ps) := by
+  have h' := h
+  rw [hO.params_have_types _ _ _ _ hw, Bool.and_eq_true] at h'
+  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1, h'.2, h])
+
+theorem Oracle.Sound.wf_have_types_head {P : Program} {env : Env} {v : Value}
+    {rest : List Value} {t : Ty} {ts : List Ty}
+    (hw : O.WF (.have_types P env (v :: rest) (t :: ts)))
+    (h : O.have_types P env (v :: rest) (t :: ts) = true) : O.WF (.has_type P env v t) := by
+  have h' := h
+  rw [hO.have_types _ _ _ _ hw, Bool.and_eq_true] at h'
+  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1, h'.2, h])
+
+theorem Oracle.Sound.wf_have_types_tail {P : Program} {env : Env} {v : Value}
+    {rest : List Value} {t : Ty} {ts : List Ty}
+    (hw : O.WF (.have_types P env (v :: rest) (t :: ts)))
+    (h : O.have_types P env (v :: rest) (t :: ts) = true) : O.WF (.have_types P env rest ts) := by
+  have h' := h
+  rw [hO.have_types _ _ _ _ hw, Bool.and_eq_true] at h'
+  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1, h'.2, h])
+
+theorem Oracle.Sound.wf_refinement_base {P : Program} {env : Env} {v : Value} {x : Id}
+    {u : Ty} {p : Expr} (hw : O.WF (.has_type P env v (.RefinementType x u p)))
+    (h : O.has_type P env v (.RefinementType x u p) = true) : O.WF (.has_type P env v u) := by
+  have h' := h
+  rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true] at h'
+  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1, h'.2, h])
+
+theorem Oracle.Sound.wf_refinement_holds {P : Program} {env : Env} {v : Value} {x : Id}
+    {u : Ty} {p : Expr} (hw : O.WF (.has_type P env v (.RefinementType x u p)))
+    (h : O.has_type P env v (.RefinementType x u p) = true) :
+    O.WF (.holds P (env_bind env x v) p) := by
+  have h' := h
+  rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true] at h'
+  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1, h'.2, h])
+
+theorem Oracle.Sound.wf_adt_params {fs : List FunDef} {cs : List Constructor}
+    {ss : List ADTSort} {is : List Interpretation} {eq : FunctionEquality} {ft : FunctionTypes}
+    {env : Env} {c : Id} {tps : List Ty} {vs : List Value} {s : Id} {args : List Ty}
+    {c1 s2 : Id} {fields : List Param} {s3 : Id} {tparams : List Id} {inv : Option Id}
+    {eqf : Option Id}
+    (hw : O.WF (.has_type (.Program fs cs ss is eq ft) env (.ADTV c tps vs) (.ADTType s args)))
+    (h : O.has_type (.Program fs cs ss is eq ft) env (.ADTV c tps vs) (.ADTType s args) = true)
+    (hc : lookup_ctor cs c = .Ok (.Constructor c1 s2 fields))
+    (hs : lookup_sort ss s = .Ok (.Sort s3 tparams inv eqf)) :
+    O.WF (.params_have_types (.Program fs cs ss is eq ft)
+      (.Env (bind_types tparams args (env_types env)) []) vs fields) := by
+  have h' := h
+  rw [hO.has_type _ _ _ _ hw] at h'
+  simp only [hc, hs, Bool.and_eq_true] at h'
+  exact hO.wf_sub' hw _ (by
+    simp only [Oracle.rhsWith, hc, hs, flipAt, if_pos, Oracle.answer] at h ⊢
+    cases inv <;> simp_all)
+
+end Inversion
 
 end Inox.Semantics

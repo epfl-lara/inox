@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Semantics
+import Inox.MonoAll
 
 /-!
 The encoder of bags (`inox.solvers.theories.BagEncoder`), in the semantics of Inox.
@@ -219,14 +220,35 @@ def HasEquals (N : Names) (eq b1 b2 : Id) (P : Program) : Prop :=
 
 /-- Whether values are of a single parameter doesn't depend on its name. -/
 theorem params_one_rename {O : Oracle} (hO : O.Sound) (P : Program) (env : Env)
-    (vs : List Value) (x y : Id) (T : Ty) :
+    (vs : List Value) (x y : Id) (T : Ty) (hw : ∀ v, O.WF (.has_type P env v T)) :
     O.params_have_types P env vs [.Param x T] = O.params_have_types P env vs [.Param y T] := by
-  rw [hO.params_have_types, hO.params_have_types]
+  have wf : ∀ z, O.WF (.params_have_types P env vs [.Param z T]) := fun z => by
+    cases vs with
+    | nil => wf_leaf
+    | cons v rest =>
+      have w1 := hw v
+      have w2 : O.WF (.params_have_types P (env_bind env z v) rest []) := by cases rest <;> wf_leaf
+      wf_of [w1, w2]
+  rw [hO.params_have_types _ _ _ _ (wf x), hO.params_have_types _ _ _ _ (wf y)]
   cases vs with
   | nil => rfl
   | cons v rest =>
     simp only []
-    rw [hO.params_have_types, hO.params_have_types (env := env_bind env y v)]
+    rw [hO.params_have_types _ _ _ _ (by cases rest <;> wf_leaf),
+      hO.params_have_types _ (env_bind env y v) _ _ (by cases rest <;> wf_leaf)]
+
+/-- A single parameter that has a typing with some fuel has the typing of its value. -/
+theorem typed_at_of_params_one {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
+    {env : Env} {v : Value} {x : Id} {T : Ty} {b : Bool}
+    (h : O.params_typed_at P fuel env [v] [.Param x T] = .Ok b) :
+    ∃ c, O.typed_at P fuel env v T = .Ok c := by
+  rw [hO.params_typed_at] at h
+  simp only [] at h
+  revert h
+  cases O.typed_at P fuel env v T with
+  | Ok c => intro; exact ⟨c, rfl⟩
+  | Stuck => simp [and_then]
+  | OutOfFuel => simp [and_then]
 
 /-- Whether values are of a single parameter with some fuel doesn't depend on its name. -/
 theorem params_typed_one_rename {O : Oracle} (hO : O.Sound) (P : Program) (fuel : Int)
@@ -411,10 +433,15 @@ theorem adt_equal_eq {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN :
     (hb : ∀ w, K w → Mult O P N b w d2 (g w)) :
     O.adt_equal P eq tps a b = .Ok (decide (∀ w, K w → f w = g w)) := by
   obtain ⟨y, h1y, h2y, hE⟩ := hE
+  have hw : ∀ v, O.WF (.has_type P
+      (Env.Env (bind_types [N.T] tps []) [.Binding b1 a, .Binding b2 b]) v
+      (.TypeParameter N.T)) := fun v =>
+    let ⟨_, hc⟩ := typed_at_of_params_one hO (hT 0 [v])
+    ⟨_, Inox.Bridge.typed_at_det hO hc⟩
   obtain ⟨hany, hd⟩ := equals_eval hO hN hP hE h1y h2y h12
-    (fun vs => by rw [← params_one_rename hO P _ vs N.x y]; exact hK vs)
+    (fun vs => by rw [← params_one_rename hO P _ vs N.x y _ hw]; exact hK vs)
     (fun fuel vs => by
-      rw [← params_typed_one_rename hO P fuel _ vs N.x y, ← params_one_rename hO P _ vs N.x y]
+      rw [← params_typed_one_rename hO P fuel _ vs N.x y, ← params_one_rename hO P _ vs N.x y _ hw]
       exact hT fuel vs) ha hb
   rw [hO.adt_equal]
   by_cases hall : ∀ w, K w → f w = g w

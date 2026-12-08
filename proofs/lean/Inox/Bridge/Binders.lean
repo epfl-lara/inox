@@ -571,21 +571,75 @@ theorem value_of_sort_k {D : List Data} (hD : DataOk D) (hsd : simpleData D = tr
           refine ⟨.ADTV c [] us, ?_, hasV_adt hcD hus⟩
           simp only [trV, hcD, trVs_eq]
 
+theorem pht_wf {O : Oracle} {P : Program} {D : List Data} {k : Nat}
+    (ih : ∀ u T env, sizeOf u < k → simpleTy T = true → FragTy D T → O.WF (.has_type P env u T)) :
+    ∀ (vs : List Value) (fs : List (Id × Ty)) (env : Env), (∀ v ∈ vs, sizeOf v < k) →
+      (∀ f ∈ fs, simpleTy f.2 = true ∧ FragTy D f.2) →
+      O.WF (.params_have_types P env vs (fs.map fun f => .Param f.1 f.2))
+  | [], [], _, _, _ => by wf_leaf
+  | [], _ :: _, _, _, _ => by wf_leaf
+  | _ :: _, [], _, _, _ => by wf_leaf
+  | v :: vs, f :: fs, env, hv, hf => by
+    obtain ⟨β, h1⟩ := ih v f.2 env (hv v (.head _)) (hf f (.head _)).1 (hf f (.head _)).2
+    exact wf_params_cons h1 fun _ =>
+      pht_wf ih vs fs _ (fun w hw => hv w (.tail _ hw)) (fun g hg => hf g (.tail _ hg))
+
+/-- The typing of values of a type of `simpleTy`, in datatypes whose fields are of such types and
+not refined, is well-founded. -/
+theorem has_type_wf_k {O : Oracle} {D : List Data} (hD : DataOk D)
+    (hsd : simpleData D = true) {P : Program} (hPD : ProgData D P) (hpl : ProgPlain D P) :
+    ∀ (k : Nat) (u : Value) (T : Ty) (env : Env), sizeOf u < k → simpleTy T = true →
+      FragTy D T → O.WF (.has_type P env u T)
+  | 0, _, _, _, h, _, _ => by omega
+  | k + 1, u, T, env, hk, hs, hT => by
+    cases T <;> simp only [simpleTy, List.isEmpty_iff] at hs <;> try cases hs
+    · wf_leaf
+    · wf_leaf
+    · rename_i s
+      cases u
+      case ADTV c tps vs =>
+        have hv : ∀ v ∈ vs, sizeOf v < k := fun v hv => by
+          have := List.sizeOf_lt_of_mem hv
+          simp only [Value.ADTV.sizeOf_spec] at hk
+          omega
+        cases P with
+        | Program fns cs ss is eq _ =>
+        apply wf_adt
+        intro c1 s2 fields s3 tparams inv eqf hl hsort _ _
+        obtain ⟨d, i, fs, hc⟩ := hPD.2 c _ hl
+        have hlc := hpl c d i fs hc
+        obtain ⟨hd, hi⟩ := findCtor_spec hc
+        have hmem : (c, fs) ∈ d.ctors := List.mem_of_getElem? hi
+        have hf : ∀ f ∈ fs, simpleTy f.2 = true ∧ FragTy D f.2 := fun f hf =>
+          ⟨simpleTy_field hsd hd hmem hf, hD.fields d hd _ hmem f hf⟩
+        rw [hlc] at hl
+        cases hl
+        obtain ⟨w, hw⟩ := pht_wf (has_type_wf_k hD hsd hPD hpl k) vs fs
+          (.Env (bind_types tparams _ (env_types _)) []) hv hf
+        refine ⟨w, hw, fun _ f hf' => ?_⟩
+        obtain ⟨_, hls⟩ := hPD.1 c d i fs hc
+        by_cases hsn : s = d.name
+        · subst hsn; rw [hls] at hsort; cases hsort; cases hf'
+        · exact absurd ‹s = d.name› hsn
+      all_goals wf_leaf
+    all_goals wf_leaf
+
 theorem pht_iff {O : Oracle} (hO : O.Sound) {P : Program} {D : List Data} {k : Nat}
+    (ihw : ∀ u T env, sizeOf u < k → simpleTy T = true → FragTy D T → O.WF (.has_type P env u T))
     (ih : ∀ u T env, sizeOf u < k → simpleTy T = true → FragTy D T →
       (O.has_type P env u T = true ↔ HasV D u T)) :
     ∀ (vs : List Value) (fs : List (Id × Ty)) (env : Env), (∀ v ∈ vs, sizeOf v < k) →
       (∀ f ∈ fs, simpleTy f.2 = true ∧ FragTy D f.2) →
       (O.params_have_types P env vs (fs.map fun f => .Param f.1 f.2) = true ↔
         HasVs D vs (fs.map Prod.snd))
-  | [], [], _, _, _ => by simp [hO.params_have_types, HasVs]
-  | [], _ :: _, _, _, _ => by simp [hO.params_have_types, HasVs]
-  | _ :: _, [], _, _, _ => by simp [hO.params_have_types, HasVs]
+  | [], [], _, _, _ => by simp (disch := wf_leaf) [hO.params_have_types, HasVs]
+  | [], _ :: _, _, _, _ => by simp (disch := wf_leaf) [hO.params_have_types, HasVs]
+  | _ :: _, [], _, _, _ => by simp (disch := wf_leaf) [hO.params_have_types, HasVs]
   | v :: vs, f :: fs, env, hv, hf => by
-    rw [hO.params_have_types]
+    rw [hO.params_have_types _ _ _ _ (pht_wf ihw (v :: vs) (f :: fs) env hv hf)]
     simp only [List.map_cons, HasVs, Bool.and_eq_true]
     rw [ih v f.2 env (hv v (.head _)) (hf f (.head _)).1 (hf f (.head _)).2,
-      pht_iff hO ih vs fs _ (fun w hw => hv w (.tail _ hw)) (fun g hg => hf g (.tail _ hg))]
+      pht_iff hO ihw ih vs fs _ (fun w hw => hv w (.tail _ hw)) (fun g hg => hf g (.tail _ hg))]
 
 /-- The values of Inox of a type of `simpleTy`, in datatypes whose fields are of such types, are
 those that the bridge gives the type. -/
@@ -596,8 +650,8 @@ theorem has_type_iff_k {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk 
   | 0, _, _, _, h, _, _ => by omega
   | k + 1, u, T, env, hk, hs, hT => by
     cases T <;> simp only [simpleTy, List.isEmpty_iff] at hs <;> try cases hs
-    · rw [hO.has_type]; cases u <;> simp [HasV]
-    · rw [hO.has_type]; cases u <;> simp [HasV]
+    · rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u <;> simp [HasV]
+    · rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u <;> simp [HasV]
     · rename_i s
       cases u
       case ADTV c tps vs =>
@@ -607,7 +661,7 @@ theorem has_type_iff_k {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk 
           omega
         cases P with
         | Program fns cs ss is eq _ =>
-        rw [hO.has_type]
+        rw [hO.has_type _ _ _ _ (has_type_wf_k hD hsd hPD hpl (k + 1) _ _ env hk (by simp [simpleTy]) hT)]
         simp only [HasV]
         cases hl : lookup_ctor cs c with
         | Ok kc =>
@@ -624,7 +678,7 @@ theorem has_type_iff_k {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk 
           · subst hsn
             simp only [hls, decide_true, Bool.true_and, Bool.and_true, Bool.and_eq_true,
               decide_eq_true_eq, hO.resolve_all]
-            rw [pht_iff hO (has_type_iff_k hO hD hsd hPD hpl k) vs fs _ hv hf]
+            rw [pht_iff hO (has_type_wf_k hD hsd hPD hpl k) (has_type_iff_k hO hD hsd hPD hpl k) vs fs _ hv hf]
             constructor
             · intro ⟨h1, h2⟩
               exact ⟨h1, d, i, fs, hc, rfl, h2⟩
@@ -650,48 +704,54 @@ theorem has_type_iff_k {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk 
             obtain ⟨⟨_, hlc, _⟩, _⟩ := hPD.1 c d' i' fs' hc'
             rw [hlc] at hl
             cases hl
-      all_goals rw [hO.has_type]; simp [HasV]
+      all_goals rw [hO.has_type _ _ _ _ (by wf_leaf)]; simp [HasV]
 
 /-! ## The values of types with refined fields -/
 
 theorem pht_hasV {O : Oracle} (hO : O.Sound) {P : Program} {D : List Data} {k : Nat}
     (ih : ∀ u T env, sizeOf u < k → simpleTy T = true → FragTy D T →
-      O.has_type P env u T = true → HasV D u T) :
+      O.WF (.has_type P env u T) → O.has_type P env u T = true → HasV D u T) :
     ∀ (vs : List Value) (ps : List Param) (fs : List (Id × Ty)) (env : Env),
       (∀ v ∈ vs, sizeOf v < k) → (∀ f ∈ fs, simpleTy f.2 = true ∧ FragTy D f.2) →
-      List.Forall₂ FieldParam ps fs → O.params_have_types P env vs ps = true →
-        HasVs D vs (fs.map Prod.snd)
-  | [], [], [], _, _, _, _, _ => by simp [HasVs]
-  | [], _ :: _, _, _, _, _, _, h => by simp [hO.params_have_types] at h
-  | _ :: _, [], _, _, _, _, _, h => by simp [hO.params_have_types] at h
-  | v :: vs, .Param y T :: ps, f :: fs, env, hv, hf, .cons hp hps, h => by
-    rw [hO.params_have_types] at h
+      List.Forall₂ FieldParam ps fs → O.WF (.params_have_types P env vs ps) →
+        O.params_have_types P env vs ps = true → HasVs D vs (fs.map Prod.snd)
+  | [], [], [], _, _, _, _, _, _ => by simp [HasVs]
+  | [], _ :: _, _, _, _, _, _, hw, h => by
+    rw [hO.params_have_types _ _ _ _ hw] at h; simp at h
+  | _ :: _, [], _, _, _, _, _, hw, h => by
+    rw [hO.params_have_types _ _ _ _ hw] at h; simp at h
+  | v :: vs, .Param y T :: ps, f :: fs, env, hv, hf, .cons hp hps, hw, h => by
+    have w1 := hO.wf_params_head hw h
+    have w2 := hO.wf_params_tail hw h
+    rw [hO.params_have_types _ _ _ _ hw] at h
     simp only [Bool.and_eq_true] at h
     simp only [List.map_cons, HasVs]
     refine ⟨?_, pht_hasV hO ih vs ps fs _ (fun w hw => hv w (.tail _ hw))
-      (fun g hg => hf g (.tail _ hg)) hps h.2⟩
-    have hT : O.has_type P env v f.2 = true := by
+      (fun g hg => hf g (.tail _ hg)) hps w2 h.2⟩
+    have hT : O.WF (.has_type P env v f.2) ∧ O.has_type P env v f.2 = true := by
       rcases hp.2 with rfl | ⟨z, q, rfl⟩
-      · exact h.1
+      · exact ⟨w1, h.1⟩
       · have := h.1
-        rw [hO.has_type] at this
+        refine ⟨hO.wf_refinement_base w1 this, ?_⟩
+        rw [hO.has_type _ _ _ _ w1] at this
         simp only [Bool.and_eq_true] at this
         exact this.1
-    exact ih v f.2 env (hv v (.head _)) (hf f (.head _)).1 (hf f (.head _)).2 hT
+    exact ih v f.2 env (hv v (.head _)) (hf f (.head _)).1 (hf f (.head _)).2 hT.1 hT.2
 
 /-- A value of Inox of a type of `simpleTy`, in datatypes whose fields are of such types and may
-be refined in the program, is a value of the type for the bridge. -/
+be refined in the program, is a value of the type for the bridge, where its typing is
+well-founded. -/
 theorem hasV_of_has_type_k {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk D)
     (hsd : simpleData D = true) {P : Program} (hPD : ProgData D P) :
     ∀ (k : Nat) (u : Value) (T : Ty) (env : Env), sizeOf u < k → simpleTy T = true →
-      FragTy D T → O.has_type P env u T = true → HasV D u T
+      FragTy D T → O.WF (.has_type P env u T) → O.has_type P env u T = true → HasV D u T
   | 0, _, _, _, h, _, _ => by omega
   | k + 1, u, T, env, hk, hs, hT => by
     cases T <;> simp only [simpleTy, List.isEmpty_iff] at hs <;> try cases hs
-    · intro h; rw [hO.has_type] at h; cases u <;> simp_all [HasV]
-    · intro h; rw [hO.has_type] at h; cases u <;> simp_all [HasV]
+    · intro _ h; rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
+    · intro _ h; rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
     · rename_i s
-      intro h
+      intro hw h
       cases u
       case ADTV c tps vs =>
         have hv : ∀ v ∈ vs, sizeOf v < k := fun v hv => by
@@ -700,7 +760,8 @@ theorem hasV_of_has_type_k {O : Oracle} (hO : O.Sound) {D : List Data} (hD : Dat
           omega
         cases P with
         | Program fns cs ss is eq _ =>
-        rw [hO.has_type] at h
+        have h0 := h
+        rw [hO.has_type _ _ _ _ hw] at h
         simp only [HasV]
         cases hl : lookup_ctor cs c with
         | Ok kc =>
@@ -715,42 +776,59 @@ theorem hasV_of_has_type_k {O : Oracle} (hO : O.Sound) {D : List Data} (hD : Dat
           simp only [hlc] at h
           by_cases hsn : s = d.name
           · subst hsn
+            have wps := hO.wf_adt_params hw h0 hlc hls
             simp only [hls, decide_true, Bool.true_and, Bool.and_true, Bool.and_eq_true,
               decide_eq_true_eq, hO.resolve_all] at h
             exact ⟨h.1, d, i, fs, hc, rfl, hasVs_iff.mpr (List.forall₂_map_right_iff.mp
               (hasVs_iff.mp (pht_hasV hO (hasV_of_has_type_k hO hD hsd hPD k) vs ps fs _ hv hf
-                hps h.2)) |> List.forall₂_map_right_iff.mpr)⟩
+                hps wps h.2)) |> List.forall₂_map_right_iff.mpr)⟩
           · split at h
             · simp only [hsn, decide_false, Bool.false_and] at h
               cases h
             · cases h
         | _ => simp [hl] at h
-      all_goals rw [hO.has_type] at h; simp at h
+      all_goals rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; simp at h
 
 /-! ## The agreement -/
 
 section Agree
 variable {G : Graph} {O : Oracle} {P : Program} {S : List Sig}
 
-theorem pht_one (hO : O.Sound) (P : Program) (env : Env) (x : Id) (T : Ty) (vs : List Value) :
+theorem pht_one (hO : O.Sound) (P : Program) (env : Env) (x : Id) (T : Ty) (vs : List Value)
+    (hw : ∀ u, O.WF (.has_type P env u T)) :
     O.params_have_types P env vs [.Param x T] = true ↔
       ∃ u, vs = [u] ∧ O.has_type P env u T = true := by
-  rw [hO.params_have_types]
+  have wf : O.WF (.params_have_types P env vs [.Param x T]) := by
+    cases vs with
+    | nil => wf_leaf
+    | cons u rest =>
+      obtain ⟨β, h1⟩ := hw u
+      exact wf_params_cons h1 fun _ => by cases rest <;> wf_leaf
+  rw [hO.params_have_types _ _ _ _ wf]
   cases vs with
   | nil => simp
   | cons u rest =>
     cases rest with
-    | nil => simp [hO.params_have_types]
-    | cons _ _ => simp [hO.params_have_types]
+    | nil => simp (disch := wf_leaf) [hO.params_have_types]
+    | cons _ _ => simp (disch := wf_leaf) [hO.params_have_types]
 
 theorem hasV_of_has_type (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
     (hpl : ProgPlain D P)
     {env : Env} {x : Id} {T : Ty} (hB : QBinder D S x T) {u : Value}
     (h : O.has_type P env u T = true) : HasV D u T := by
   rcases hB.data with rfl | rfl | hsd
-  · rw [hO.has_type] at h; cases u <;> simp_all [HasV]
-  · rw [hO.has_type] at h; cases u <;> simp_all [HasV]
+  · rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
+  · rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
   · exact (has_type_iff_k hO hD hsd hPD hpl _ u T env (Nat.lt_succ_self _) hB.ty.1 hB.ty.2).mp h
+
+/-- The typing of values of the type of the parameter of a quantifier is well-founded. -/
+theorem qbinder_wf (hD : DataOk D) {P : Program} (hPD : ProgData D P) (hpl : ProgPlain D P)
+    {env : Env} {x : Id} {T : Ty} (hB : QBinder D S x T) (u : Value) :
+    O.WF (.has_type P env u T) := by
+  rcases hB.data with rfl | rfl | hsd
+  · wf_leaf
+  · wf_leaf
+  · exact has_type_wf_k hD hsd hPD hpl _ u T env (Nat.lt_succ_self _) hB.ty.1 hB.ty.2
 
 /-- A value of Logos of the sort of the type of the parameter of a quantifier is that of a value
 of Inox of its type. -/
@@ -761,9 +839,9 @@ theorem value_of_typeof (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : Prog
     ∃ u, trV D u = w ∧ HasV D u T ∧ O.has_type P env u T = true := by
   rcases hB.data with rfl | rfl | hsd
   · obtain ⟨i, rfl⟩ := int_of_typeof h
-    exact ⟨.IntV i, rfl, trivial, by rw [hO.has_type]⟩
+    exact ⟨.IntV i, rfl, trivial, by rw [hO.has_type _ _ _ _ (by wf_leaf)]; rfl⟩
   · obtain ⟨b, rfl⟩ := bool_of_typeof h
-    exact ⟨.BoolV b, rfl, trivial, by rw [hO.has_type]⟩
+    exact ⟨.BoolV b, rfl, trivial, by rw [hO.has_type _ _ _ _ (by wf_leaf)]; rfl⟩
   · obtain ⟨u, hu, hv⟩ := value_of_sort_k hD hsd _ w T (Nat.lt_succ_self _) hB.ty.1 hB.ty.2 h
     exact ⟨u, hu, hv,
       (has_type_iff_k hO hD hsd hPD hpl _ u T env (Nat.lt_succ_self _) hB.ty.1 hB.ty.2).mpr hv⟩
