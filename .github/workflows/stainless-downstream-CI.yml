@@ -59,14 +59,20 @@ jobs:
   # An Inox change that breaks Stainless until Stainless is updated for it can
   # skip all or some of the Stainless tests with a `Stainless: skip` line in a
   # commit message. The line applies until Stainless main bumps Inox past that
-  # commit (see .github/scripts/stainless-skip.sh).
+  # commit (see .github/scripts/stainless-skip.sh). A line that skips all tests
+  # skips the next jobs, so that the skipped tests show as skipped checks.
   #
   # A push to main whose Inox a pull request's passing build already tested
   # against Stainless (see .github/scripts/find-reusable-run.sh) reuses that
-  # build instead of running the Stainless tests again: the next jobs don't
-  # run, and the timings job takes its durations. That build may have tested
-  # an older Stainless commit than the one this job would pick now: this CI
-  # tests Inox changes, and Stainless's own CI tests Stainless changes.
+  # build instead of running the Stainless tests again: the next jobs run
+  # without doing anything, rather than being skipped, and the timings job
+  # takes its durations. That build may have tested an older Stainless commit
+  # than the one this job would pick now: this CI tests Inox changes, and
+  # Stainless's own CI tests Stainless changes.
+  #
+  # Otherwise, this job also uploads the Inox to test, for Stainless's workflow
+  # to build instead of its inox submodule, and lists the benchmarks to leave
+  # out.
   check-skip:
     runs-on: ubuntu-latest
     # To look for a pull request build to reuse
@@ -76,8 +82,9 @@ jobs:
       pull-requests: read
     outputs:
       stainless: ${{ steps.check.outputs.stainless }}
-      all: ${{ steps.check.outputs.all }}
-      benchmarks: ${{ steps.check.outputs.benchmarks }}
+      test: ${{ steps.decide.outputs.test }}
+      run: ${{ steps.decide.outputs.run }}
+      skip-benchmarks: ${{ steps.skip.outputs.benchmarks }}
       reused-run: ${{ steps.previous.outputs.run-id }}
     steps:
     - name: Checkout Inox
@@ -105,35 +112,27 @@ jobs:
       env:
         IGNORE_SKIP: ${{ inputs.ignore_skip }}
         INOX_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
-
-  # The Inox to test, for Stainless's workflow to build instead of its inox
-  # submodule, and the benchmarks to leave out. A `Stainless: skip` line that
-  # skips all tests skips this job and the next ones, so that the skipped tests
-  # show as skipped checks. A push to main that reuses a pull request build
-  # runs them without doing anything, rather than skipping them.
-  inox:
-    needs: check-skip
-    if: inputs.ignore_skip || needs.check-skip.outputs.all != 'true'
-    runs-on: ubuntu-latest
-    env:
-      RUN: ${{ needs.check-skip.outputs.reused-run == '' }}
-    outputs:
-      run: ${{ env.RUN }}
-      skip-benchmarks: ${{ steps.skip.outputs.benchmarks }}
-    steps:
-    - name: Nothing to test
-      if: env.RUN != 'true'
-      run: echo "::notice::No Stainless tests to run, as this build reuses a pull request build."
-    - name: Checkout Inox
-      if: env.RUN == 'true'
-      uses: actions/checkout@v7
-      with:
-        fetch-depth: 0
+    # test: whether the next jobs run, unless a line skips all tests.
+    # run: whether they test anything, unless this build reuses a pull request build.
+    - name: Decide what to test
+      id: decide
+      env:
+        IGNORE_SKIP: ${{ inputs.ignore_skip }}
+        ALL: ${{ steps.check.outputs.all }}
+        REUSED_RUN: ${{ steps.previous.outputs.run-id }}
+      run: |
+        test=true run=true
+        if [ "$IGNORE_SKIP" != true ] && [ "$ALL" = true ]; then test=false run=false; fi
+        if [ -n "$REUSED_RUN" ]; then
+          run=false
+          echo "::notice::No Stainless tests to run, as this build reuses a pull request build."
+        fi
+        printf 'test=%s\nrun=%s\n' "$test" "$run" >> "$GITHUB_OUTPUT"
     - name: Archive Inox
-      if: env.RUN == 'true'
+      if: steps.decide.outputs.run == 'true'
       run: tar --exclude=.git -cf "$RUNNER_TEMP/inox.tar" .
     - name: Upload Inox
-      if: env.RUN == 'true'
+      if: steps.decide.outputs.run == 'true'
       uses: actions/upload-artifact@v7
       with:
         name: inox
@@ -141,7 +140,7 @@ jobs:
         retention-days: 1
     - name: List the benchmarks to skip
       id: skip
-      if: env.RUN == 'true'
+      if: steps.decide.outputs.run == 'true'
       # The false-valid / false-invalid directories hold programs that
       # Stainless is known to get wrong: the suites expect the wrong verdict,
       # so an Inox fix that makes Stainless answer correctly turns them red.
@@ -150,7 +149,7 @@ jobs:
       env:
         FALSE_BENCHMARKS: ${{ !inputs.false_benchmarks && 'verification/false-valid/*.scala
           termination/false-invalid/*.scala' || '' }}
-        SKIP_LINES: ${{ !inputs.ignore_skip && needs.check-skip.outputs.benchmarks || '' }}
+        SKIP_LINES: ${{ !inputs.ignore_skip && steps.check.outputs.benchmarks || '' }}
       run: |
         set -f
         {
@@ -167,16 +166,17 @@ jobs:
   # to keep them short enough for GitHub's checks list on a phone.
   stainless:
     name: tests
-    needs: [check-skip, inox]
+    needs: check-skip
+    if: needs.check-skip.outputs.test == 'true'
     uses: epfl-lara/stainless/.github/workflows/stainless-tests.yml@main
     with:
       stainless-repository: ${{ inputs.stainless_repo || 'epfl-lara/stainless' }}
       stainless-ref: ${{ inputs.stainless_ref || needs.check-skip.outputs.stainless }}
       inox-artifact: inox
-      skip-benchmarks: ${{ needs.inox.outputs.skip-benchmarks }}
+      skip-benchmarks: ${{ needs.check-skip.outputs.skip-benchmarks }}
       # Stainless's jobs run without doing anything when there is nothing to
-      # test (see the inox job).
-      nothing-to-test: ${{ needs.inox.outputs.run != 'true' }}
+      # test (see the check-skip job).
+      nothing-to-test: ${{ needs.check-skip.outputs.run != 'true' }}
       # -Dskip-tags=slow leaves out the benchmarks that Stainless tags slow,
       # which mostly exercise Stainless rather than Inox, and some of which are
       # only fast with the VC cache, which this CI can't use.
@@ -194,9 +194,9 @@ jobs:
   # that reuses a pull request build takes that build's durations as those of
   # main at this commit.
   timings:
-    needs: [check-skip, inox, stainless]
-    # Skipped with the inox job, for a `Stainless: skip` line that skips all tests
-    if: ${{ !cancelled() && needs.inox.result == 'success' }}
+    needs: [check-skip, stainless]
+    # Skipped with the stainless job, for a `Stainless: skip` line that skips all tests
+    if: ${{ !cancelled() && needs.check-skip.result == 'success' && needs.check-skip.outputs.test == 'true' }}
     runs-on: ubuntu-latest
     # To download the durations of a reused build
     permissions:
