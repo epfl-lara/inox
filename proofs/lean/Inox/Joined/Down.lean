@@ -1716,7 +1716,7 @@ theorem not_fun_of_field {M : List (Ty × Id)} {T T' : Ty} (h : fieldTyOk M T T'
 /-- The function values `u` and `v` behave the same: their applications to the same arguments
 have the same values. -/
 def Beh (O : Oracle) (P : Program) (u v : Value) : Prop :=
-  ∀ xs r, (∃ n, fapply noGraph O P n u xs = .Ok r) ↔ (∃ n, fapply noGraph O P n v xs = .Ok r)
+  ∀ xs r, (∃ n, apply O P n u xs = .Ok r) ↔ (∃ n, apply O P n v xs = .Ok r)
 
 open Classical in
 /-- The function values by their codes: the even code of a value stands for that value alone,
@@ -1775,19 +1775,19 @@ theorem codes_code (O : Oracle) (P : Program) (v : Value) :
 results. -/
 theorem det_codes {O : Oracle} (hO : O.Sound) {P : Program} {j : Int} {B : Value → Prop}
     {w : Value} (hj : codes O P j = some B) (hbj : B w) {xs : List Value} {n : Int} {r : Value}
-    (ha : fapply noGraph O P n w xs = .Ok r) :
-    ∀ w0 n0 r0, B w0 → fapply noGraph O P n0 w0 xs = .Ok r0 → r0 = r := by
+    (ha : apply O P n w xs = .Ok r) :
+    ∀ w0 n0 r0, B w0 → apply O P n0 w0 xs = .Ok r0 → r0 = r := by
   intro w0 n0 r0 h h0
   unfold codes at hj
   split at hj
   · cases hj
     subst h hbj
-    exact Inox.FMono.fapply_ok_unique hO h0 ha
+    exact Inox.Bridge.apply_ok_unique hO h0 ha
   · split at hj
     · cases hj
       obtain ⟨m, hm⟩ := (hbj xs r).mp ⟨n, ha⟩
       obtain ⟨m0, hm0⟩ := (h xs r0).mp ⟨n0, h0⟩
-      exact Inox.FMono.fapply_ok_unique hO hm0 hm
+      exact Inox.Bridge.apply_ok_unique hO hm0 hm
     · cases hj
 
 end Inox.Joined

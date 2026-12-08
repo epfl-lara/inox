@@ -837,7 +837,7 @@ def topEx : Nat → Expr → List Expr
   | n + 1, .Not (.Implies a b) => topEx n a ++ topEx n (.Not b)
   | n + 1, .IfExpr _ a b => topEx n a ++ topEx n b
   | n + 1, .Or qs => qs.flatMap (topEx n)
-  | _ + 1, .Not (.Forall ps b) => [.Forall ps b]
+  | _ + 1, .PropNot (.Forall ps b) => [.Forall ps b]
   | _ + 1, .Not (.FunctionInvocation f tps es) => [.FunctionInvocation f tps es]
   | _ + 1, _ => []
 
@@ -852,7 +852,7 @@ def Link.wkeys (L : Link) (R : InputRead) : List (Id × Ty) :=
 of a negated quantifier that is a constraint of the input, which then has a witness. -/
 def adtWitOk (R : InputRead) (L : Link) (y : Id) : Bool :=
   R.final.any fun
-    | .Not (.Forall ps _) => (keysOf L.ω ps).any (·.1 == y)
+    | .PropNot (.Forall ps _) => (keysOf L.ω ps).any (·.1 == y)
     | _ => false
 
 /-- Whether the variable `y` of the query is negated in `Qt`. -/
