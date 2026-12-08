@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Mono
+import Inox.Founded
 
 /-!
 # Fuel monotonicity of the generated evaluator, on every expression
@@ -489,13 +490,15 @@ theorem call_det (hO : O.Sound) {f : Id} {tps : List Ty} {tenv : List TypeBindin
     · exact absurd h1 h'
     · exact h1
 
-theorem holds_at_sound (hO : O.Sound) {fuel : Int} {env : Env} {p : Expr} {b : Bool}
-    (h : holds_at O P fuel env p = .Ok b) : O.holds P env p = b := by
+theorem holds_at_det (hO : O.Sound) {fuel : Int} {env : Env} {p : Expr} {b : Bool}
+    (h : holds_at O P fuel env p = .Ok b) : O.Det (.holds P env p) b := by
+  apply Oracle.Det.step
+  intro qa _
   have hiff : ∀ r, eval O P fuel env p = r → r ≠ .OutOfFuel →
-      (O.holds P env p = true ↔ ∃ w, r = .Ok w ∧ value_holds O P w = true) := by
+      (O.rhsWith qa (.holds P env p) = true ↔
+        ∃ w, r = .Ok w ∧ value_holds_with O qa P w = true) := by
     intro r hr hn
-    rw [hO.holds]
-    simp only [decide_eq_true_eq, Bool.and_eq_true]
+    simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true]
     constructor
     · rintro ⟨f, w, h1, h2⟩
       refine ⟨w, ?_, h2⟩
@@ -509,34 +512,36 @@ theorem holds_at_sound (hO : O.Sound) {fuel : Int} {env : Env} {p : Expr} {b : B
     have hi := hiff _ he (by simp)
     cases w <;> simp at h <;> subst_vars <;>
       first
-      | (cases hb : O.holds P env p <;> simp_all [value_holds])
+      | (cases hb : O.rhsWith qa (.holds P env p) <;> simp_all [value_holds_with])
   | Stuck =>
     rw [he] at h
     cases h
     have hi := hiff _ he (by simp)
-    cases hb : O.holds P env p <;> simp_all
+    cases hb : O.rhsWith qa (.holds P env p) <;> simp_all
   | OutOfFuel => rw [he] at h; cases h
 
-theorem invariant_at_sound (hO : O.Sound) {fuel : Int} {f : Id} {args : List Ty}
+theorem invariant_at_det (hO : O.Sound) {fuel : Int} {f : Id} {args : List Ty}
     {tenv : List TypeBinding} {v : Value} {b : Bool}
     (h : invariant_at O P fuel f args tenv v = .Ok b) :
-    O.invariant_holds P f args tenv v = b := by
+    O.Det (.invariant_holds P f args tenv v) b := by
+  apply Oracle.Det.step
+  intro qa _
   simp only [invariant_at] at h
   split at h
   · next b' hc =>
     cases h
-    rw [hO.invariant_holds]
+    simp only [Oracle.rhsWith]
     cases b with
     | true =>
       simp only [decide_eq_true_eq, Bool.and_eq_true]
-      exact ⟨fuel, .BoolV true, by simp [hc], by simp [value_holds]⟩
+      exact ⟨fuel, .BoolV true, by simp [hc], by simp [value_holds_with]⟩
     | false =>
       rw [Bool.eq_false_iff]
       simp only [ne_eq, decide_eq_true_eq, Bool.and_eq_true, not_exists, not_and]
       intro f1 r h1 h2
       rw [call_det hO (by rw [h1]; simp) (by rw [hc]; simp) (m := fuel), hc] at h1
       cases h1
-      simp [value_holds] at h2
+      simp [value_holds_with] at h2
   all_goals cases h
 
 theorem and_then_sound {a c : Result Bool} {x y b : Bool} (ha : ∀ b, a = .Ok b → x = b)
@@ -549,105 +554,123 @@ theorem and_then_sound {a c : Result Bool} {x y b : Bool} (ha : ∀ b, a = .Ok b
   | Stuck => simp [and_then] at h
   | OutOfFuel => simp [and_then] at h
 
-/-- The values whose typing at the fuel is that of the oracle where it has a value. -/
+/-- The values whose typing at the fuel, where it has a value, determines their typing. -/
 abbrev TSound (O : Oracle) (P : Program) (fuel : Int) (w : Value) : Prop :=
-  ∀ env t b, O.typed_at P fuel env w t = .Ok b → O.has_type P env w t = b
+  ∀ env t b, O.typed_at P fuel env w t = .Ok b → O.Det (.has_type P env w t) b
+
+/-- The answer that answers consistent with determination give to a determined question. -/
+theorem det_qa {qa : Question → Bool} (hqa : ∀ r γ, O.Det r γ → qa r = γ) {q : Question}
+    {a : Result Bool} (h : ∀ b, a = .Ok b → O.Det q b) : ∀ b, a = .Ok b → qa q = b :=
+  fun b e => hqa _ _ (h b e)
 
 section TypedSound
 variable (hO : O.Sound) {fuel : Int}
 include hO
 
 theorem sound_have_types_at : ∀ {vs : List Value}, (∀ w ∈ vs, TSound O P fuel w) →
-    ∀ env ts b, O.have_types_at P fuel env vs ts = .Ok b → O.have_types P env vs ts = b
+    ∀ env ts b, O.have_types_at P fuel env vs ts = .Ok b → O.Det (.have_types P env vs ts) b
   | [], _, env, ts, b, h => by
-    rw [hO.have_types_at] at h; rw [hO.have_types]
+    apply Oracle.Det.step; intro qa _
+    rw [hO.have_types_at] at h; simp only [Oracle.rhsWith]
     cases ts <;> (simp only [Result.Ok.injEq] at h; exact h)
   | w :: ws, hw, env, ts, b, h => by
-    rw [hO.have_types_at] at h; rw [hO.have_types]
+    apply Oracle.Det.step; intro qa hqa
+    rw [hO.have_types_at] at h; simp only [Oracle.rhsWith]
     cases ts with
     | nil => simp only [Result.Ok.injEq] at h; exact h
     | cons t ts =>
-      exact and_then_sound (hw w List.mem_cons_self env t)
-        (sound_have_types_at (fun w h => hw w (List.mem_cons_of_mem _ h)) env ts) h
+      exact and_then_sound (det_qa hqa (hw w List.mem_cons_self env t))
+        (det_qa hqa (sound_have_types_at (fun w h => hw w (List.mem_cons_of_mem _ h)) env ts)) h
 
 theorem sound_params_typed_at : ∀ {vs : List Value}, (∀ w ∈ vs, TSound O P fuel w) →
-    ∀ env ps b, O.params_typed_at P fuel env vs ps = .Ok b → O.params_have_types P env vs ps = b
+    ∀ env ps b, O.params_typed_at P fuel env vs ps = .Ok b →
+      O.Det (.params_have_types P env vs ps) b
   | [], _, env, ps, b, h => by
-    rw [hO.params_typed_at] at h; rw [hO.params_have_types]
+    apply Oracle.Det.step; intro qa _
+    rw [hO.params_typed_at] at h; simp only [Oracle.rhsWith]
     cases ps <;> (simp only [Result.Ok.injEq] at h; exact h)
   | w :: ws, hw, env, ps, b, h => by
-    rw [hO.params_typed_at] at h; rw [hO.params_have_types]
+    apply Oracle.Det.step; intro qa hqa
+    rw [hO.params_typed_at] at h; simp only [Oracle.rhsWith]
     cases ps with
     | nil => simp only [Result.Ok.injEq] at h; exact h
     | cons p ps =>
       cases p with
       | Param x t =>
-      exact and_then_sound (hw w List.mem_cons_self env t)
-        (sound_params_typed_at (fun w h => hw w (List.mem_cons_of_mem _ h)) _ ps) h
+      exact and_then_sound (det_qa hqa (hw w List.mem_cons_self env t))
+        (det_qa hqa (sound_params_typed_at (fun w h => hw w (List.mem_cons_of_mem _ h)) _ ps)) h
 
 theorem sound_sigma_typed_at : ∀ {vs : List Value}, (∀ w ∈ vs, TSound O P fuel w) →
     ∀ env ps to b, O.sigma_typed_at P fuel env vs ps to = .Ok b →
-      O.sigma_has_type P env vs ps to = b
+      O.Det (.sigma_has_type P env vs ps to) b
   | [], _, env, ps, to, b, h => by
-    rw [hO.sigma_typed_at] at h; rw [hO.sigma_has_type]
+    apply Oracle.Det.step; intro qa _
+    rw [hO.sigma_typed_at] at h; simp only [Oracle.rhsWith]
     cases ps with
     | nil => simp only [Result.Ok.injEq] at h; exact h
     | cons p ps => cases p; simp only [Result.Ok.injEq] at h; exact h
   | w :: ws, hw, env, ps, to, b, h => by
-    rw [hO.sigma_typed_at] at h; rw [hO.sigma_has_type]
+    apply Oracle.Det.step; intro qa hqa
+    rw [hO.sigma_typed_at] at h; simp only [Oracle.rhsWith]
     cases ps with
     | nil =>
       cases ws with
-      | nil => exact hw w List.mem_cons_self env to b h
+      | nil => exact hqa _ _ (hw w List.mem_cons_self env to b h)
       | cons _ _ => simp only [Result.Ok.injEq] at h; exact h
     | cons p ps =>
       cases p with
       | Param x t =>
-      exact and_then_sound (hw w List.mem_cons_self env t)
-        (sound_sigma_typed_at (fun w h => hw w (List.mem_cons_of_mem _ h)) _ ps to) h
+      exact and_then_sound (det_qa hqa (hw w List.mem_cons_self env t))
+        (det_qa hqa (sound_sigma_typed_at (fun w h => hw w (List.mem_cons_of_mem _ h)) _ ps to)) h
 
 theorem sound_all_typed_at : ∀ {vs : List Value}, (∀ w ∈ vs, TSound O P fuel w) →
-    ∀ env t b, O.all_typed_at P fuel env vs t = .Ok b → O.all_have_type P env vs t = b
+    ∀ env t b, O.all_typed_at P fuel env vs t = .Ok b → O.Det (.all_have_type P env vs t) b
   | [], _, env, t, b, h => by
-    rw [hO.all_typed_at] at h; rw [hO.all_have_type]
+    apply Oracle.Det.step; intro qa _
+    rw [hO.all_typed_at] at h; simp only [Oracle.rhsWith]
     simp only [Result.Ok.injEq] at h; exact h
   | w :: ws, hw, env, t, b, h => by
-    rw [hO.all_typed_at] at h; rw [hO.all_have_type]
-    exact and_then_sound (hw w List.mem_cons_self env t)
-      (sound_all_typed_at (fun w h => hw w (List.mem_cons_of_mem _ h)) env t) h
+    apply Oracle.Det.step; intro qa hqa
+    rw [hO.all_typed_at] at h; simp only [Oracle.rhsWith]
+    exact and_then_sound (det_qa hqa (hw w List.mem_cons_self env t))
+      (det_qa hqa (sound_all_typed_at (fun w h => hw w (List.mem_cons_of_mem _ h)) env t)) h
 
 theorem sound_bag_typed_at : ∀ {xs : List BagEntry},
     (∀ x c, BagEntry.BagEntry x c ∈ xs → TSound O P fuel x) →
-    ∀ env t b, O.bag_typed_at P fuel env xs t = .Ok b → O.bag_has_type P env xs t = b
+    ∀ env t b, O.bag_typed_at P fuel env xs t = .Ok b → O.Det (.bag_has_type P env xs t) b
   | [], _, env, t, b, h => by
-    rw [hO.bag_typed_at] at h; rw [hO.bag_has_type]
+    apply Oracle.Det.step; intro qa _
+    rw [hO.bag_typed_at] at h; simp only [Oracle.rhsWith]
     simp only [Result.Ok.injEq] at h; exact h
   | .BagEntry x c :: es, hw, env, t, b, h => by
-    rw [hO.bag_typed_at] at h; rw [hO.bag_has_type]
+    apply Oracle.Det.step; intro qa hqa
+    rw [hO.bag_typed_at] at h; simp only [Oracle.rhsWith]
     have := and_then_sound (x := decide (0 < c)) (fun b h => by cases h; rfl)
-      (fun b h => and_then_sound (hw x c List.mem_cons_self env t)
-        (sound_bag_typed_at (fun x c h => hw x c (List.mem_cons_of_mem _ h)) env t) h) h
-    show (decide (0 < c) && O.has_type P env x t && O.bag_has_type P env es t) = b
+      (fun b h => and_then_sound (det_qa hqa (hw x c List.mem_cons_self env t))
+        (det_qa hqa (sound_bag_typed_at (fun x c h => hw x c (List.mem_cons_of_mem _ h)) env t))
+        h) h
     rw [Bool.and_assoc]; exact this
 
 theorem sound_map_typed_at : ∀ {xs : List MapEntry},
     (∀ x y, MapEntry.MapEntry x y ∈ xs → TSound O P fuel x ∧ TSound O P fuel y) →
-    ∀ env t u b, O.map_typed_at P fuel env xs t u = .Ok b → O.map_has_type P env xs t u = b
+    ∀ env t u b, O.map_typed_at P fuel env xs t u = .Ok b → O.Det (.map_has_type P env xs t u) b
   | [], _, env, t, u, b, h => by
-    rw [hO.map_typed_at] at h; rw [hO.map_has_type]
+    apply Oracle.Det.step; intro qa _
+    rw [hO.map_typed_at] at h; simp only [Oracle.rhsWith]
     simp only [Result.Ok.injEq] at h; exact h
   | .MapEntry x y :: es, hw, env, t, u, b, h => by
-    rw [hO.map_typed_at] at h; rw [hO.map_has_type]
-    have := and_then_sound ((hw x y List.mem_cons_self).1 env t)
-      (fun b h => and_then_sound ((hw x y List.mem_cons_self).2 env u)
-        (sound_map_typed_at (fun x y h => hw x y (List.mem_cons_of_mem _ h)) env t u) h) h
-    show (O.has_type P env x t && O.has_type P env y u && O.map_has_type P env es t u) = b
+    apply Oracle.Det.step; intro qa hqa
+    rw [hO.map_typed_at] at h; simp only [Oracle.rhsWith]
+    have := and_then_sound (det_qa hqa ((hw x y List.mem_cons_self).1 env t))
+      (fun b h => and_then_sound (det_qa hqa ((hw x y List.mem_cons_self).2 env u))
+        (det_qa hqa (sound_map_typed_at (fun x y h => hw x y (List.mem_cons_of_mem _ h))
+          env t u)) h) h
     rw [Bool.and_assoc]; exact this
 
-theorem typed_at_sound_k :
+theorem typed_at_det_k :
     ∀ (s : Nat) (v : Value), sizeOf v < s → ∀ (k : Nat) (env : Env) (t : Ty),
       sizeOf (env_types env) + sizeOf t < k → ∀ b,
-        O.typed_at P fuel env v t = .Ok b → O.has_type P env v t = b := by
+        O.typed_at P fuel env v t = .Ok b → O.Det (.has_type P env v t) b := by
   intro s
   induction s with
   | zero => intro v hv; omega
@@ -661,8 +684,10 @@ theorem typed_at_sound_k :
   | zero => intro env t hk; omega
   | succ k ihk =>
   intro env t hk b h
+  apply Oracle.Det.step
+  intro qa hqa
   rw [hO.typed_at] at h
-  rw [hO.has_type]
+  simp only [Oracle.rhsWith]
   cases t with
   | TypeParameter x =>
     try simp only at h ⊢
@@ -673,24 +698,24 @@ theorem typed_at_sound_k :
       | TypeBinding y u uenv =>
       rw [hl] at h
       have := lookup_type_sizes hl
-      exact ihk (.Env uenv []) u (by simp only [env_types]; simp at hk; omega) b h
+      exact hqa _ _ (ihk (.Env uenv []) u (by simp only [env_types]; simp at hk; omega) b h)
   | TupleType ts =>
     try simp only at h ⊢
     cases v
-    case TupleV vs => exact sound_have_types_at hO (hlist _ (by simp at hv; omega)) _ _ _ h
+    case TupleV vs => exact hqa _ _ (sound_have_types_at hO (hlist _ (by simp at hv; omega)) _ _ _ h)
     all_goals (simp only [Result.Ok.injEq] at h; exact h)
   | SetType u =>
     try simp only at h ⊢
     cases v
     case SetV _ xs =>
-      exact and_then_sound (sound_all_typed_at hO (hlist _ (by simp at hv; omega)) _ _)
+      exact and_then_sound (det_qa hqa (sound_all_typed_at hO (hlist _ (by simp at hv; omega)) _ _))
         (fun b h => by cases h; rfl) h
     all_goals (simp only [Result.Ok.injEq] at h; exact h)
   | BagType u =>
     try simp only at h ⊢
     cases v
     case BagV _ xs =>
-      refine and_then_sound (sound_bag_typed_at hO (fun x c hx => hT x ?_) _ _)
+      refine and_then_sound (det_qa hqa (sound_bag_typed_at hO (fun x c hx => hT x ?_) _ _))
         (fun b h => by cases h; rfl) h
       have := List.sizeOf_lt_of_mem hx
       simp only [Value.BagV.sizeOf_spec, BagEntry.BagEntry.sizeOf_spec] at this hv
@@ -701,17 +726,18 @@ theorem typed_at_sound_k :
     cases v
     case MapV _ _ xs d =>
       simp only [Value.MapV.sizeOf_spec] at hv
-      have := and_then_sound (hT d (by omega) _ _)
-        (fun b h => and_then_sound (sound_map_typed_at hO (fun x y hx => by
+      have := and_then_sound (det_qa hqa (hT d (by omega) _ _))
+        (fun b h => and_then_sound (det_qa hqa (sound_map_typed_at hO (fun x y hx => by
           have := List.sizeOf_lt_of_mem hx
           simp only [MapEntry.MapEntry.sizeOf_spec] at this
-          exact ⟨hT x (by omega), hT y (by omega)⟩) _ _ _) (fun b h => by cases h; rfl) h) h
+          exact ⟨hT x (by omega), hT y (by omega)⟩) _ _ _)) (fun b h => by cases h; rfl) h) h
       exact this
     all_goals (simp only [Result.Ok.injEq] at h; exact h)
   | SigmaType ps to =>
     try simp only at h ⊢
     cases v
-    case TupleV vs => exact sound_sigma_typed_at hO (hlist _ (by simp at hv; omega)) _ _ _ _ h
+    case TupleV vs =>
+      exact hqa _ _ (sound_sigma_typed_at hO (hlist _ (by simp at hv; omega)) _ _ _ _ h)
     all_goals (simp only [Result.Ok.injEq] at h; exact h)
   | ADTType s args =>
     try simp only at h ⊢
@@ -733,31 +759,41 @@ theorem typed_at_sound_k :
           rcases srt with ⟨s3, tparams, inv, eqf⟩
           try simp only at h ⊢
           refine and_then_sound (fun b h => by cases h; rfl)
-            (fun b h => and_then_sound (sound_params_typed_at hO hvs _ _) ?_ h) h
+            (fun b h => and_then_sound (det_qa hqa (sound_params_typed_at hO hvs _ _)) ?_ h) h
           intro b h
           cases inv with
           | none => cases h; rfl
-          | some f => exact invariant_at_sound hO h
+          | some f => exact hqa _ _ (invariant_at_det hO h)
         | Stuck => rw [hs] at h; simp only [Result.Ok.injEq] at h; exact h
         | OutOfFuel => rw [hs] at h; simp only [Result.Ok.injEq] at h; exact h
       | Stuck => rw [hl] at h; simp only [Result.Ok.injEq] at h; exact h
       | OutOfFuel => rw [hl] at h; simp only [Result.Ok.injEq] at h; exact h
     all_goals (simp only [Result.Ok.injEq] at h; exact h)
   | RefinementType x u p =>
-    exact and_then_sound (ihk env u (by simp at hk; omega)) (fun b h => holds_at_sound hO h) h
+    exact and_then_sound (det_qa hqa (ihk env u (by simp at hk; omega)))
+      (fun b h => hqa _ _ (holds_at_det hO h)) h
   | PropType => cases h
   | FunctionType _ _ => cases h
   | PiType _ _ => cases h
-  | _ => simp only [Result.Ok.injEq] at h; rw [← h, hO.has_type]
+  | _ => simp only [Result.Ok.injEq] at h; exact h
+
+/-- Where typing at a fuel has a value, it determines the typing question. -/
+theorem typed_at_det {env : Env} {v : Value} {t : Ty} {b : Bool}
+    (h : O.typed_at P fuel env v t = .Ok b) : O.Det (.has_type P env v t) b :=
+  typed_at_det_k hO _ v (Nat.lt_succ_self _) _ env t (Nat.lt_succ_self _) b h
+
+theorem params_typed_at_det {env : Env} {vs : List Value} {ps : List Param} {b : Bool}
+    (h : O.params_typed_at P fuel env vs ps = .Ok b) : O.Det (.params_have_types P env vs ps) b :=
+  sound_params_typed_at hO (fun _ _ _ _ _ h => typed_at_det hO h) env ps b h
 
 /-- Where typing at a fuel has a value, it is the typing of the oracle. -/
 theorem typed_at_sound {env : Env} {v : Value} {t : Ty} {b : Bool}
     (h : O.typed_at P fuel env v t = .Ok b) : O.has_type P env v t = b :=
-  typed_at_sound_k hO _ v (Nat.lt_succ_self _) _ env t (Nat.lt_succ_self _) b h
+  hO.det (typed_at_det hO h)
 
 theorem params_typed_at_sound {env : Env} {vs : List Value} {ps : List Param} {b : Bool}
     (h : O.params_typed_at P fuel env vs ps = .Ok b) : O.params_have_types P env vs ps = b :=
-  sound_params_typed_at hO (fun _ _ _ _ _ h => typed_at_sound hO h) env ps b h
+  hO.det (params_typed_at_det hO h)
 
 end TypedSound
 

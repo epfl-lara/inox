@@ -3156,52 +3156,66 @@ object Semantics {
           })
       })
 
+    def prim_has_type(v: Value, t: Type): Boolean =
+      ((t) match {
+        case IntegerType() => ((v) match {
+            case IntV(_) => true
+            case _ => false
+          })
+        case BooleanType() => ((v) match {
+            case BoolV(_) => true
+            case _ => false
+          })
+        case UnitType() => ((v) match {
+            case UnitV() => true
+            case _ => false
+          })
+        case CharType() => ((v) match {
+            case CharV(c) => ((BigInt(0) <= c) && (c < BigInt(65536)))
+            case _ => false
+          })
+        case RealType() => ((v) match {
+            case RealV(n, d) => ((BigInt(0) < d) && (gcd(abs(n), d) == BigInt(1)))
+            case _ => false
+          })
+        case StringType() => ((v) match {
+            case StringV(cs) => valid_chars(cs)
+            case _ => false
+          })
+        case BVType(s, w) => ((v) match {
+            case BVV(s2, w2, x) => (((s == s2) && (w == w2)) && ((BigInt(0) <= x) && (x < pow2(w))))
+            case _ => false
+          })
+        case FPType(e, s) => ((v) match {
+            case FPV(e2, s2, x) => (((e == e2) && (s == s2)) && (((BigInt(0) <= x) && (x < pow2((e + s)))) && (x == fp_canonical(e, s, x))))
+            case _ => false
+          })
+        case RoundingModeType() => ((v) match {
+            case RoundingModeV(_) => true
+            case _ => false
+          })
+        case _ => false
+      })
+
     def has_type(v_P: Program, env: Env, v: Value, t: Type): Boolean = t match {
       case IntegerType() =>
-        ((v) match {
-          case IntV(_) => true
-          case _ => false
-        })
+        prim_has_type(v, t)
       case BooleanType() =>
-        ((v) match {
-          case BoolV(_) => true
-          case _ => false
-        })
+        prim_has_type(v, t)
       case UnitType() =>
-        ((v) match {
-          case UnitV() => true
-          case _ => false
-        })
+        prim_has_type(v, t)
       case CharType() =>
-        ((v) match {
-          case CharV(c) => ((BigInt(0) <= c) && (c < BigInt(65536)))
-          case _ => false
-        })
+        prim_has_type(v, t)
       case RealType() =>
-        ((v) match {
-          case RealV(n, d) => ((BigInt(0) < d) && (gcd(abs(n), d) == BigInt(1)))
-          case _ => false
-        })
+        prim_has_type(v, t)
       case StringType() =>
-        ((v) match {
-          case StringV(cs) => valid_chars(cs)
-          case _ => false
-        })
+        prim_has_type(v, t)
       case BVType(s, w) =>
-        ((v) match {
-          case BVV(s2, w2, x) => (((s == s2) && (w == w2)) && ((BigInt(0) <= x) && (x < pow2(w))))
-          case _ => false
-        })
+        prim_has_type(v, t)
       case FPType(e, s) =>
-        ((v) match {
-          case FPV(e2, s2, x) => (((e == e2) && (s == s2)) && (((BigInt(0) <= x) && (x < pow2((e + s)))) && (x == fp_canonical(e, s, x))))
-          case _ => false
-        })
+        prim_has_type(v, t)
       case RoundingModeType() =>
-        ((v) match {
-          case RoundingModeV(_) => true
-          case _ => false
-        })
+        prim_has_type(v, t)
       case TypeParameter(x) =>
         ((lookup_type(env_types(env), x)) match {
           case Some(TypeBinding(_, u, uenv)) => has_type(v_P, Env(uenv, Nil()), v, u)
@@ -3449,23 +3463,23 @@ object Semantics {
 
     def typed_at(v_P: Program, fuel: BigInt, env: Env, v: Value, t: Type): Result[Boolean] = t match {
       case IntegerType() =>
-        Ok(has_type(v_P, env, v, t))
+        Ok(prim_has_type(v, t))
       case BooleanType() =>
-        Ok(has_type(v_P, env, v, t))
+        Ok(prim_has_type(v, t))
       case UnitType() =>
-        Ok(has_type(v_P, env, v, t))
+        Ok(prim_has_type(v, t))
       case CharType() =>
-        Ok(has_type(v_P, env, v, t))
+        Ok(prim_has_type(v, t))
       case RealType() =>
-        Ok(has_type(v_P, env, v, t))
+        Ok(prim_has_type(v, t))
       case StringType() =>
-        Ok(has_type(v_P, env, v, t))
+        Ok(prim_has_type(v, t))
       case BVType(s, w) =>
-        Ok(has_type(v_P, env, v, t))
+        Ok(prim_has_type(v, t))
       case FPType(e, s) =>
-        Ok(has_type(v_P, env, v, t))
+        Ok(prim_has_type(v, t))
       case RoundingModeType() =>
-        Ok(has_type(v_P, env, v, t))
+        Ok(prim_has_type(v, t))
       case TypeParameter(x) =>
         ((lookup_type(env_types(env), x)) match {
           case Some(TypeBinding(_, u, uenv)) => typed_at(v_P, fuel, Env(uenv, Nil()), v, u)

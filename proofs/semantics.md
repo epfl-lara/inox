@@ -2233,43 +2233,50 @@ not hold. Inox treats the first two alike: it finds the first satisfiable with
 its negation.
 
 ```inox-sem
+;; the values of the types without parameters, predicates or functions
+(define (prim-has-type (v Value) (t Type)) Bool
+  (match t
+    ((IntegerType) (match v ((IntV _) true) (_ false)))
+    ((BooleanType) (match v ((BoolV _) true) (_ false)))
+    ((UnitType) (match v ((UnitV) true) (_ false)))
+    ((CharType) (match v ((CharV c) (and (<= 0 c) (< c 65536))) (_ false)))
+    ((RealType) (match v ((RealV n d) (and (< 0 d) (= (gcd (abs n) d) 1))) (_ false)))
+    ((StringType) (match v ((StringV cs) (valid-chars cs)) (_ false)))
+    ((BVType s w)
+      (match v
+        ((BVV s2 w2 x) (and (and (= s s2) (= w w2)) (and (<= 0 x) (< x (pow2 w)))))
+        (_ false)))
+    ((FPType e s)
+      (match v
+        ((FPV e2 s2 x)
+          (and (and (= e e2) (= s s2)) (and (and (<= 0 x) (< x (pow2 (+ e s)))) (= x (fp-canonical e s x)))))
+        (_ false)))
+    ((RoundingModeType) (match v ((RoundingModeV _) true) (_ false)))
+    (_ false)))
+
 (define (has-type (P Program) (env Env) (v Value) (t Type)) Bool
   :cases t)
 
-(case has-type (IntegerType)
-  (match v ((IntV _) true) (_ false)))
+(case has-type (IntegerType) (prim-has-type v t))
 
-(case has-type (BooleanType)
-  (match v ((BoolV _) true) (_ false)))
+(case has-type (BooleanType) (prim-has-type v t))
 
 (case has-type (PropType)
   (match v ((BoolV _) true) ((PropV _ _) true) (_ false)))
 
-(case has-type (UnitType)
-  (match v ((UnitV) true) (_ false)))
+(case has-type (UnitType) (prim-has-type v t))
 
-(case has-type (CharType)
-  (match v ((CharV c) (and (<= 0 c) (< c 65536))) (_ false)))
+(case has-type (CharType) (prim-has-type v t))
 
-(case has-type (RealType)
-  (match v ((RealV n d) (and (< 0 d) (= (gcd (abs n) d) 1))) (_ false)))
+(case has-type (RealType) (prim-has-type v t))
 
-(case has-type (StringType)
-  (match v ((StringV cs) (valid-chars cs)) (_ false)))
+(case has-type (StringType) (prim-has-type v t))
 
-(case has-type (BVType s w)
-  (match v
-    ((BVV s2 w2 x) (and (and (= s s2) (= w w2)) (and (<= 0 x) (< x (pow2 w)))))
-    (_ false)))
+(case has-type (BVType s w) (prim-has-type v t))
 
-(case has-type (FPType e s)
-  (match v
-    ((FPV e2 s2 x)
-      (and (and (= e e2) (= s s2)) (and (and (<= 0 x) (< x (pow2 (+ e s)))) (= x (fp-canonical e s x)))))
-    (_ false)))
+(case has-type (FPType e s) (prim-has-type v t))
 
-(case has-type (RoundingModeType)
-  (match v ((RoundingModeV _) true) (_ false)))
+(case has-type (RoundingModeType) (prim-has-type v t))
 
 (case has-type (TypeParameter x)
   (match (lookup-type (env-types env) x)
@@ -2634,15 +2641,15 @@ whose values can't be checked with some fuel.
 (define (typed-at (P Program) (fuel Int) (env Env) (v Value) (t Type)) (Result Bool)
   :cases t)
 
-(case typed-at (IntegerType) (Ok (has-type P env v t)))
-(case typed-at (BooleanType) (Ok (has-type P env v t)))
-(case typed-at (UnitType) (Ok (has-type P env v t)))
-(case typed-at (CharType) (Ok (has-type P env v t)))
-(case typed-at (RealType) (Ok (has-type P env v t)))
-(case typed-at (StringType) (Ok (has-type P env v t)))
-(case typed-at (BVType s w) (Ok (has-type P env v t)))
-(case typed-at (FPType e s) (Ok (has-type P env v t)))
-(case typed-at (RoundingModeType) (Ok (has-type P env v t)))
+(case typed-at (IntegerType) (Ok (prim-has-type v t)))
+(case typed-at (BooleanType) (Ok (prim-has-type v t)))
+(case typed-at (UnitType) (Ok (prim-has-type v t)))
+(case typed-at (CharType) (Ok (prim-has-type v t)))
+(case typed-at (RealType) (Ok (prim-has-type v t)))
+(case typed-at (StringType) (Ok (prim-has-type v t)))
+(case typed-at (BVType s w) (Ok (prim-has-type v t)))
+(case typed-at (FPType e s) (Ok (prim-has-type v t)))
+(case typed-at (RoundingModeType) (Ok (prim-has-type v t)))
 (case typed-at (PropType) (Stuck))
 (case typed-at (FunctionType from to) (Stuck))
 (case typed-at (PiType ps to) (Stuck))
