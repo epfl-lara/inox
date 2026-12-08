@@ -118,13 +118,13 @@ theorem forall_val {r : Bool} {env : Env} {ps : List Param} {body : Expr}
     (h : Truth G O P r (.exp env (.Forall ps body))) :
     Truth G O P r (.val (.PropV (.Forall ps body) env)) := by
   cases h with
-  | exp n v hv t => rw [feval] at hv; cases hv; exact t
+  | exp n v hv t => rw [fevalA] at hv; cases hv; exact t
 
 /-- A quantifier holds or fails as a value does. -/
 theorem forall_exp {r : Bool} {env : Env} {ps : List Param} {body : Expr}
     (h : Truth G O P r (.val (.PropV (.Forall ps body) env))) :
     Truth G O P r (.exp env (.Forall ps body)) :=
-  .exp 0 _ (by rw [feval]) h
+  .exp 0 _ (by rw [fevalA]) h
 
 /-- What a quantifier that holds or fails says of its body: the questions of the types of its
 parameters are well-founded, and it fails with values of these types for which its body fails,

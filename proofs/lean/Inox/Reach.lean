@@ -163,7 +163,7 @@ division whose divisor `d`, through `w`, makes `φ` be `(not (= d 0))`, in an op
 evaluated, as for `reachesW`. -/
 def assumesW (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm → SmtTerm)
     (K : List (SmtTerm × Bool)) (φ : SmtTerm) : Expr → Bool
-  | .Assume p b =>
+  | .Assume p b | .PropAssume p b =>
     decide (w (tr D S Γ p) = φ) || assumesW D S Γ w K φ p || assumesW D S Γ w K φ b
   | .IfExpr c a b =>
     assumesW D S Γ w K φ c ||
@@ -289,7 +289,7 @@ theorem reach_list :
   | [], _, _, _, _, _, ⟨_, hu, _⟩ => by simp at hu
   | _ :: _, [], _, _, hl, _, _ => by simp at hl
   | a :: args, T :: Ts, vs, ih, hl, h, ⟨u, hu, hr⟩ => by
-    rw [feval_list] at h
+    rw [feval_listA] at h
     ok_split h
     rename_i v hv
     ok_split h
@@ -307,7 +307,7 @@ theorem reach_and (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : Pro
       reachesW w K c true (andT (es.map (tr D S Γ))) = true → CalledW G O P D S N w c
   | [], _, _, _, _, hr => by simp [andT, reachesW] at hr
   | e :: es, v, hes, ih, h, hr => by
-    rw [feval_and] at h
+    rw [feval_andA] at h
     ok_split h
     rename_i b hb
     simp only [List.map_cons, andT, reachesW, Bool.or_eq_true, Bool.and_eq_true,
@@ -328,7 +328,7 @@ theorem reach_or (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : Prog
       reachesW w K c true (orT (es.map (tr D S Γ))) = true → CalledW G O P D S N w c
   | [], _, _, _, _, hr => by simp [orT, reachesW] at hr
   | e :: es, v, hes, ih, h, hr => by
-    rw [feval_or] at h
+    rw [feval_orA] at h
     ok_split h
     rename_i b hb
     simp only [List.map_cons, orT, reachesW, Bool.or_eq_true, Bool.and_eq_true,
@@ -350,7 +350,7 @@ private theorem reach_plus {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.Plus a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -367,7 +367,7 @@ private theorem reach_minus {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.Minus a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -384,7 +384,7 @@ private theorem reach_times {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.Times a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -401,7 +401,7 @@ private theorem reach_div {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.Division a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -418,7 +418,7 @@ private theorem reach_rem {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.Remainder a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -435,7 +435,7 @@ private theorem reach_mod {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.Modulo a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -452,7 +452,7 @@ private theorem reach_lt {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.LessThan a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -469,7 +469,7 @@ private theorem reach_gt {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.GreaterThan a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -486,7 +486,7 @@ private theorem reach_le {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.LessEquals a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -503,7 +503,7 @@ private theorem reach_ge {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.GreaterEquals a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -520,7 +520,7 @@ private theorem reach_bvPlus {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {s : 
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.Plus a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -537,7 +537,7 @@ private theorem reach_bvMinus {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {s :
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.Minus a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -554,7 +554,7 @@ private theorem reach_bvTimes {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {s :
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.Times a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -571,7 +571,7 @@ private theorem reach_bvDiv {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : I
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.Division a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -588,7 +588,7 @@ private theorem reach_bvRem {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : I
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.Remainder a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -605,7 +605,7 @@ private theorem reach_bvMod {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : I
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.Modulo a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -622,7 +622,7 @@ private theorem reach_bvLt {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : In
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.LessThan a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -639,7 +639,7 @@ private theorem reach_bvGt {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : In
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.GreaterThan a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -656,7 +656,7 @@ private theorem reach_bvLe {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : In
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.LessEquals a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -673,7 +673,7 @@ private theorem reach_bvGe {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : In
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.GreaterEquals a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -690,7 +690,7 @@ private theorem reach_sDiv {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : In
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.Division a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -707,7 +707,7 @@ private theorem reach_sRem {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : In
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.Remainder a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -724,7 +724,7 @@ private theorem reach_sMod {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : In
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.Modulo a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -741,7 +741,7 @@ private theorem reach_sLt {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.LessThan a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -758,7 +758,7 @@ private theorem reach_sGt {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.GreaterThan a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -775,7 +775,7 @@ private theorem reach_sLe {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.LessEquals a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -792,7 +792,7 @@ private theorem reach_sGe {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {m : Int
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.GreaterEquals a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -808,7 +808,7 @@ private theorem reach_bvAnd {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.BVAnd a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -824,7 +824,7 @@ private theorem reach_bvOr {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.BVOr a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -840,7 +840,7 @@ private theorem reach_bvXor {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.BVXor a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -856,7 +856,7 @@ private theorem reach_bvShl {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.BVShiftLeft a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -872,7 +872,7 @@ private theorem reach_bvAShr {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.BVAShiftRight a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -888,7 +888,7 @@ private theorem reach_bvLShr {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.BVLShiftRight a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -905,7 +905,7 @@ private theorem reach_rPlus {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.Plus a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -922,7 +922,7 @@ private theorem reach_rMinus {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.Minus a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -939,7 +939,7 @@ private theorem reach_rTimes {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.Times a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -956,7 +956,7 @@ private theorem reach_rDiv {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.Division a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -973,7 +973,7 @@ private theorem reach_rLt {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.LessThan a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -990,7 +990,7 @@ private theorem reach_rGt {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.GreaterThan a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -1007,7 +1007,7 @@ private theorem reach_rLe {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.LessEquals a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -1024,7 +1024,7 @@ private theorem reach_rGe {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.GreaterEquals a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -1042,7 +1042,7 @@ private theorem reach_ite (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (h
     (iha : Reach G O P D S n Γ et) (ihb : Reach G O P D S n Γ ee) :
     Reach G O P D S n Γ (.IfExpr ec et ee) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i b hb
   have hcM := (hT _ _ htc).trans
@@ -1070,7 +1070,7 @@ private theorem reach_conj (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     {es : List Expr} (hes : ∀ e ∈ es, HasTy D S Γ e .BooleanType)
     (ih : ∀ e ∈ es, Reach G O P D S n Γ e) : Reach G O P D S n Γ (.And es) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   simp only [tr, trs_eq] at hr
   exact reach_and hE hw hc hV hN hT hK hO hty hS hPD hct es v hes ih he hr
 
@@ -1080,7 +1080,7 @@ private theorem reach_disj (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     {es : List Expr} (hes : ∀ e ∈ es, HasTy D S Γ e .BooleanType)
     (ih : ∀ e ∈ es, Reach G O P D S n Γ e) : Reach G O P D S n Γ (.Or es) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   simp only [tr, trs_eq] at hr
   exact reach_or hE hw hc hV hN hT hK hO hty hS hPD hct es v hes ih he hr
 
@@ -1088,7 +1088,7 @@ private theorem reach_disj (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 private theorem reach_not {n : Int} {Γ : List (Id × Ty)} {a : Expr}
     (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.Not a) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i b hb
   simp only [tr, reachesW] at hr
@@ -1101,7 +1101,7 @@ private theorem reach_implies (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.Implies a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   have haM := (hT _ _ hta).trans
@@ -1121,7 +1121,7 @@ private theorem reach_equals {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.Equals a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -1136,7 +1136,7 @@ private theorem reach_uminus {n : Int} {Γ : List (Id × Ty)} {a : Expr}
     (ha : HasTy D S Γ a .IntegerType) (ih : Reach G O P D S n Γ a) :
     Reach G O P D S n Γ (.UMinus a) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   simp only [tr, isBv_eq ha, Ty.isBv, Bool.false_eq_true, ↓reduceIte, reachesW] at hr
@@ -1147,7 +1147,7 @@ private theorem reach_bvNeg {n : Int} {Γ : List (Id × Ty)} {a : Expr} {s : Boo
     (ha : HasTy D S Γ a (.BVType s m)) (ih : Reach G O P D S n Γ a) :
     Reach G O P D S n Γ (.UMinus a) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   simp only [tr, isBv_eq ha, Ty.isBv, ↓reduceIte, reachesW] at hr
@@ -1158,7 +1158,7 @@ private theorem reach_bvNot {n : Int} {Γ : List (Id × Ty)} {a : Expr}
     (ih : Reach G O P D S n Γ a) :
     Reach G O P D S n Γ (.BVNot a) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   simp only [tr, reachesW] at hr
@@ -1169,7 +1169,7 @@ private theorem reach_rNeg {n : Int} {Γ : List (Id × Ty)} {a : Expr}
     (ha : HasTy D S Γ a .RealType) (ih : Reach G O P D S n Γ a) :
     Reach G O P D S n Γ (.UMinus a) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   simp only [tr, isBv_eq ha, Ty.isBv, Bool.false_eq_true, ↓reduceIte, reachesW] at hr
@@ -1179,7 +1179,7 @@ private theorem reach_rNeg {n : Int} {Γ : List (Id × Ty)} {a : Expr}
 private theorem reach_u2s {n : Int} {Γ : List (Id × Ty)} {a : Expr}
     (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.BVUnsignedToSigned a) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   simp only [tr] at hr
@@ -1189,7 +1189,7 @@ private theorem reach_u2s {n : Int} {Γ : List (Id × Ty)} {a : Expr}
 private theorem reach_s2u {n : Int} {Γ : List (Id × Ty)} {a : Expr}
     (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.BVSignedToUnsigned a) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   simp only [tr] at hr
@@ -1199,7 +1199,7 @@ private theorem reach_s2u {n : Int} {Γ : List (Id × Ty)} {a : Expr}
 private theorem reach_narrow {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Int}
     (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.BVNarrowingCast a k) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   simp only [tr] at hr
@@ -1210,7 +1210,7 @@ private theorem reach_narrow {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : In
 private theorem reach_widen {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Int}
     (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.BVWideningCast a k) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   simp only [tr] at hr
@@ -1220,7 +1220,7 @@ private theorem reach_widen {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Int
 private theorem reach_bv2int {n : Int} {Γ : List (Id × Ty)} {a : Expr}
     (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.BVToInt a) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   simp only [tr] at hr
@@ -1232,7 +1232,7 @@ private theorem reach_bv2int {n : Int} {Γ : List (Id × Ty)} {a : Expr}
 private theorem reach_int2bv {n : Int} {Γ : List (Id × Ty)} {a : Expr} {s : Bool} {k : Int}
     (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.IntToBV k s a) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i i hi
   simp only [tr, reachesW] at hr
@@ -1242,10 +1242,10 @@ private theorem reach_int2bv {n : Int} {Γ : List (Id × Ty)} {a : Expr} {s : Bo
 private theorem reach_setOne {n : Int} {Γ : List (Id × Ty)} {a : Expr} {A : Ty}
     (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.FiniteSet [a] A) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i vs hvs
-  rw [feval_list] at hvs
+  rw [feval_listA] at hvs
   ok_split hvs
   rename_i x hx
   simp only [tr, trs, reachesW] at hr
@@ -1256,7 +1256,7 @@ private theorem reach_setAdd {n : Int} {Γ : List (Id × Ty)} {s a : Expr}
     (ihs : Reach G O P D S n Γ s) (iha : Reach G O P D S n Γ a) :
     Reach G O P D S n Γ (.SetAdd s a) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i sv hs'
   ok_split he
@@ -1271,7 +1271,7 @@ private theorem reach_elementOf {n : Int} {Γ : List (Id × Ty)} {a s : Expr}
     (iha : Reach G O P D S n Γ a) (ihs : Reach G O P D S n Γ s) :
     Reach G O P D S n Γ (.ElementOfSet a s) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -1286,7 +1286,7 @@ private theorem reach_subsetOf {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
     (ihs : Reach G O P D S n Γ s) (ihu : Reach G O P D S n Γ u) :
     Reach G O P D S n Γ (.SubsetOf s u) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i sv hs'
   ok_split he
@@ -1301,7 +1301,7 @@ private theorem reach_setUnion {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
     (ihs : Reach G O P D S n Γ s) (ihu : Reach G O P D S n Γ u) :
     Reach G O P D S n Γ (.SetUnion s u) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i sv hs'
   ok_split he
@@ -1316,7 +1316,7 @@ private theorem reach_setInter {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
     (ihs : Reach G O P D S n Γ s) (ihu : Reach G O P D S n Γ u) :
     Reach G O P D S n Γ (.SetIntersection s u) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i sv hs'
   ok_split he
@@ -1331,7 +1331,7 @@ private theorem reach_setDiff {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
     (ihs : Reach G O P D S n Γ s) (ihu : Reach G O P D S n Γ u) :
     Reach G O P D S n Γ (.SetDifference s u) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i sv hs'
   ok_split he
@@ -1346,7 +1346,7 @@ private theorem reach_mapApply {n : Int} {Γ : List (Id × Ty)} {m k : Expr}
     (ihm : Reach G O P D S n Γ m) (ihk : Reach G O P D S n Γ k) :
     Reach G O P D S n Γ (.MapApply m k) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i mv hm
   ok_split he
@@ -1361,7 +1361,7 @@ private theorem reach_mapUpdated {n : Int} {Γ : List (Id × Ty)} {m k u : Expr}
     (ihm : Reach G O P D S n Γ m) (ihk : Reach G O P D S n Γ k) (ihw : Reach G O P D S n Γ u) :
     Reach G O P D S n Γ (.MapUpdated m k u) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i mv hm
   ok_split he
@@ -1384,7 +1384,7 @@ private theorem reach_invoke (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     Reach G O P D S n Γ (.FunctionInvocation s.name [] args) := by
   have hPD := hP.data
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i vs hvs
   have hmem := (findSig_spec hs).1
@@ -1409,7 +1409,7 @@ private theorem reach_app (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     Reach G O P D S n Γ (.Application f args) := by
   have hPD := hP.data
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i cv hcv
   ok_split he
@@ -1429,7 +1429,7 @@ private theorem reach_app (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     · exact ih p hp
   have hlen : (f :: args).length = (Ty.FunctionType As B :: As).length := by simp [hl]
   have hfl : feval_list G O P n env (f :: args) = .Ok (cv :: vs) := by
-    rw [feval_list, hcv]; dsimp only; rw [hvs]
+    rw [feval_listA, hcv]; dsimp only; rw [hvs]
   simp only [tr, tyE_eq hf, hs, trs_eq] at hr
   rcases reaches_spine _ _ hr with hr | hr | hr
   · obtain ⟨hvsT, hvsM⟩ := ev_list hE (f :: args) (.FunctionType As B :: As) (cv :: vs) hlen
@@ -1444,7 +1444,7 @@ private theorem reach_app (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 private theorem reach_assume {n : Int} {Γ : List (Id × Ty)} {p b : Expr}
     (ihb : Reach G O P D S n Γ b) : Reach G O P D S n Γ (.Assume p b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   cases x
@@ -1457,17 +1457,14 @@ private theorem reach_assume {n : Int} {Γ : List (Id × Ty)} {p b : Expr}
 /-- The case of a universal assumption of `called_of_reachesW`. -/
 private theorem reach_assumeAll {n : Int} {Γ : List (Id × Ty)} {x : Id} {T : Ty} {q b : Expr}
     (ihb : Reach G O P D S n Γ b) :
-    Reach G O P D S n Γ (.Assume (.Forall [.Param x T] q) b) := by
+    Reach G O P D S n Γ (.PropAssume (.Forall [.Param x T] q) b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
-  ok_split he
-  rename_i y hy
-  cases y
-  · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
-    cases he
-  · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
-    simp only [tr] at hr
+  rw [fevalA] at he
+  split at he
+  · simp only [tr] at hr
     exact ihb env v hE he M hw hc hV N w hN hT K hK c hr
+  · cases he
+  · cases he
 
 /-- The case of a constructor of `called_of_reachesW`. -/
 private theorem reach_adt {n : Int} {Γ : List (Id × Ty)} {k : Id} {d : Data} {i : Nat}
@@ -1476,7 +1473,7 @@ private theorem reach_adt {n : Int} {Γ : List (Id × Ty)} {k : Id} {d : Data} {
     (ih : ∀ p ∈ args.zip (fs.map Prod.snd), Reach G O P D S n Γ p.1) :
     Reach G O P D S n Γ (.ADT k [] args) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i vs hvs
   have hlen : args.length = (fs.map Prod.snd).length := by simpa using hl
@@ -1493,7 +1490,7 @@ private theorem reach_tuple {n : Int} {Γ : List (Id × Ty)} {es : List Expr} {T
     (ih : ∀ p ∈ es.zip Ts, Reach G O P D S n Γ p.1) :
     Reach G O P D S n Γ (.Tuple es) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i vs hvs
   obtain ⟨_, d, _, _, _, hT'⟩ := fragTy_tuple hTT
@@ -1508,7 +1505,7 @@ private theorem reach_tupSel (hS : SigOk D S) {n : Int} {Γ : List (Id × Ty)} {
     {Ts : List Ty} {i : Int} (hta : HasTy D S Γ a (.TupleType Ts))
     (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.TupleSelect a i) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i y hy
   obtain ⟨_, d, _, _, _, hT'⟩ := fragTy_tuple (hta.fragTy hS)
@@ -1520,7 +1517,7 @@ private theorem reach_isCons {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Id
     {i : Nat} {fs : List (Id × Ty)} (hk : findCtor D k = some (d, i, fs))
     (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.IsConstructor a k) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   simp [tr, hk, reachesW, isCall] at hr
@@ -1531,7 +1528,7 @@ private theorem reach_sel {n : Int} {Γ : List (Id × Ty)} {a : Expr} {x : Id} {
     {i j : Nat} {T : Ty} (hx : findSel D x = some (d, i, j, T))
     (ih : Reach G O P D S n Γ a) : Reach G O P D S n Γ (.ADTSelector a x) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i y hy
   simp [tr, hx, reachesW, isCall] at hr
@@ -1610,7 +1607,7 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
   | strLit _ => intro env v hE he M hw hc hV N w hN hT K hK c hr; simp [tr, reachesW] at hr
   | strConcat _ _ iha ihb =>
     intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -1621,14 +1618,14 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
     · exact ihb env _ hE (eval_string_ok hy) M hw hc hV N w hN hT K hK c hr
   | strLen _ ih =>
     intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i x hx
     simp only [tr, reachesW] at hr
     exact ih env _ hE (eval_string_ok hx) M hw hc hV N w hN hT K hK c hr
   | substr _ _ _ iha ihb ihc =>
     intro env v hE he M hw hc hV N w hN hT K hK c hr
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -1725,7 +1722,7 @@ def AHolds (n : Int) (Γ : List (Id × Ty)) (env : Env) (w : SmtTerm → SmtTerm
   ((BinderFree w → noBinder φ = true) ∧ __smtx_model_eval N φ = SmtValue.Boolean true) ∨
     ∃ x T q, QBinder D S x T ∧ HasTy D S ((x, T) :: Γ) q .BooleanType ∧
       w (tr D S Γ (.Forall [.Param x T] q)) = φ ∧
-      feval G O P n env (.Forall [.Param x T] q) = .Ok (.BoolV true)
+      asmC G O P env [.Param x T] q = some true
 
 /-- What `holds_of_assumesW` says of `e`: where it has a value, the assumptions that its
 evaluation goes through hold. -/
@@ -1752,7 +1749,7 @@ theorem assumed_list :
   | [], _, _, _, _, _, hr => by simp [assumesAny] at hr
   | _ :: _, [], _, _, hl, _, _ => by simp at hl
   | a :: args, T :: Ts, vs, ih, hl, h, hr => by
-    rw [feval_list] at h
+    rw [feval_listA] at h
     ok_split h
     rename_i v hv
     ok_split h
@@ -1769,7 +1766,7 @@ theorem assumed_and (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : P
       assumesAnd D S Γ w K φ es = true → AHolds G O P D S n Γ env w N φ
   | [], _, _, _, _, hr => by simp [assumesAnd] at hr
   | e :: es, v, hes, ih, h, hr => by
-    rw [feval_and] at h
+    rw [feval_andA] at h
     ok_split h
     rename_i b hb
     simp only [assumesAnd, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
@@ -1789,7 +1786,7 @@ theorem assumed_or (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : Pr
       assumesOr D S Γ w K φ es = true → AHolds G O P D S n Γ env w N φ
   | [], _, _, _, _, hr => by simp [assumesOr] at hr
   | e :: es, v, hes, ih, h, hr => by
-    rw [feval_or] at h
+    rw [feval_orA] at h
     ok_split h
     rename_i b hb
     simp only [assumesOr, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
@@ -1809,7 +1806,7 @@ private theorem assumed_plus {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
     Assumed G O P D S n Γ (.Plus a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -1824,7 +1821,7 @@ private theorem assumed_minus {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
     Assumed G O P D S n Γ (.Minus a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -1839,7 +1836,7 @@ private theorem assumed_times {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
     Assumed G O P D S n Γ (.Times a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -1854,7 +1851,7 @@ private theorem assumed_lt {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
     Assumed G O P D S n Γ (.LessThan a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -1869,7 +1866,7 @@ private theorem assumed_gt {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
     Assumed G O P D S n Γ (.GreaterThan a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -1884,7 +1881,7 @@ private theorem assumed_le {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
     Assumed G O P D S n Γ (.LessEquals a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -1899,7 +1896,7 @@ private theorem assumed_ge {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
     Assumed G O P D S n Γ (.GreaterEquals a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -1914,7 +1911,7 @@ private theorem assumed_bvAnd {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
     Assumed G O P D S n Γ (.BVAnd a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -1929,7 +1926,7 @@ private theorem assumed_bvOr {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
     Assumed G O P D S n Γ (.BVOr a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -1944,7 +1941,7 @@ private theorem assumed_bvXor {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
     Assumed G O P D S n Γ (.BVXor a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -1959,7 +1956,7 @@ private theorem assumed_bvShl {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
     Assumed G O P D S n Γ (.BVShiftLeft a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -1974,7 +1971,7 @@ private theorem assumed_bvAShr {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
     Assumed G O P D S n Γ (.BVAShiftRight a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -1989,7 +1986,7 @@ private theorem assumed_bvLShr {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
     Assumed G O P D S n Γ (.BVLShiftRight a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -2005,7 +2002,7 @@ private theorem assumed_bvDiv {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {s :
     (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
     Assumed G O P D S n Γ (.Division a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -2022,7 +2019,7 @@ private theorem assumed_bvRem {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {s :
     (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
     Assumed G O P D S n Γ (.Remainder a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -2039,7 +2036,7 @@ private theorem assumed_bvMod {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {s :
     (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
     Assumed G O P D S n Γ (.Modulo a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -2054,7 +2051,7 @@ private theorem assumed_bvMod {n : Int} {Γ : List (Id × Ty)} {a b : Expr} {s :
 private theorem assumed_uminus {n : Int} {Γ : List (Id × Ty)} {a : Expr}
     (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.UMinus a) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   simp only [assumesW] at hr
@@ -2064,7 +2061,7 @@ private theorem assumed_uminus {n : Int} {Γ : List (Id × Ty)} {a : Expr}
 private theorem assumed_bvNot {n : Int} {Γ : List (Id × Ty)} {a : Expr}
     (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.BVNot a) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   simp only [assumesW] at hr
@@ -2074,7 +2071,7 @@ private theorem assumed_bvNot {n : Int} {Γ : List (Id × Ty)} {a : Expr}
 private theorem assumed_u2s {n : Int} {Γ : List (Id × Ty)} {a : Expr}
     (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.BVUnsignedToSigned a) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   simp only [assumesW] at hr
@@ -2084,7 +2081,7 @@ private theorem assumed_u2s {n : Int} {Γ : List (Id × Ty)} {a : Expr}
 private theorem assumed_s2u {n : Int} {Γ : List (Id × Ty)} {a : Expr}
     (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.BVSignedToUnsigned a) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   simp only [assumesW] at hr
@@ -2094,7 +2091,7 @@ private theorem assumed_s2u {n : Int} {Γ : List (Id × Ty)} {a : Expr}
 private theorem assumed_bv2int {n : Int} {Γ : List (Id × Ty)} {a : Expr}
     (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.BVToInt a) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   simp only [assumesW] at hr
@@ -2104,7 +2101,7 @@ private theorem assumed_bv2int {n : Int} {Γ : List (Id × Ty)} {a : Expr}
 private theorem assumed_narrow {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Int}
     (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.BVNarrowingCast a k) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   simp only [assumesW] at hr
@@ -2114,7 +2111,7 @@ private theorem assumed_narrow {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : 
 private theorem assumed_widen {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Int}
     (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.BVWideningCast a k) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   simp only [assumesW] at hr
@@ -2124,7 +2121,7 @@ private theorem assumed_widen {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : I
 private theorem assumed_isCons {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Id}
     (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.IsConstructor a k) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   simp only [assumesW] at hr
@@ -2134,7 +2131,7 @@ private theorem assumed_isCons {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : 
 private theorem assumed_sel {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Id}
     (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.ADTSelector a k) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   simp only [assumesW] at hr
@@ -2144,7 +2141,7 @@ private theorem assumed_sel {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Id}
 private theorem assumed_tupSel {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Int}
     (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.TupleSelect a k) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   simp only [assumesW] at hr
@@ -2155,7 +2152,7 @@ private theorem assumed_subsetOf {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
     (ihs : Assumed G O P D S n Γ s) (ihu : Assumed G O P D S n Γ u) :
     Assumed G O P D S n Γ (.SubsetOf s u) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i sv hs'
   ok_split he
@@ -2170,7 +2167,7 @@ private theorem assumed_setUnion {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
     (ihs : Assumed G O P D S n Γ s) (ihu : Assumed G O P D S n Γ u) :
     Assumed G O P D S n Γ (.SetUnion s u) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i sv hs'
   ok_split he
@@ -2185,7 +2182,7 @@ private theorem assumed_setInter {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
     (ihs : Assumed G O P D S n Γ s) (ihu : Assumed G O P D S n Γ u) :
     Assumed G O P D S n Γ (.SetIntersection s u) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i sv hs'
   ok_split he
@@ -2200,7 +2197,7 @@ private theorem assumed_setDiff {n : Int} {Γ : List (Id × Ty)} {s u : Expr}
     (ihs : Assumed G O P D S n Γ s) (ihu : Assumed G O P D S n Γ u) :
     Assumed G O P D S n Γ (.SetDifference s u) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i sv hs'
   ok_split he
@@ -2217,7 +2214,7 @@ private theorem assumed_ite (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (iha : Assumed G O P D S n Γ et) (ihb : Assumed G O P D S n Γ ee) :
     Assumed G O P D S n Γ (.IfExpr ec et ee) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i b hb
   have hcM := (hT _ _ htc).trans
@@ -2245,7 +2242,7 @@ private theorem assumed_conj (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     {es : List Expr} (hes : ∀ e ∈ es, HasTy D S Γ e .BooleanType)
     (ih : ∀ e ∈ es, Assumed G O P D S n Γ e) : Assumed G O P D S n Γ (.And es) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   simp only [assumesW] at hr
   exact assumed_and hE hw hc hV hN hT hK hO hty hS hPD hct es v hes ih he hr
 
@@ -2255,7 +2252,7 @@ private theorem assumed_disj (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     {es : List Expr} (hes : ∀ e ∈ es, HasTy D S Γ e .BooleanType)
     (ih : ∀ e ∈ es, Assumed G O P D S n Γ e) : Assumed G O P D S n Γ (.Or es) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   simp only [assumesW] at hr
   exact assumed_or hE hw hc hV hN hT hK hO hty hS hPD hct es v hes ih he hr
 
@@ -2263,7 +2260,7 @@ private theorem assumed_disj (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 private theorem assumed_not {n : Int} {Γ : List (Id × Ty)} {a : Expr}
     (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.Not a) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i b hb
   simp only [assumesW] at hr
@@ -2276,7 +2273,7 @@ private theorem assumed_implies (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D
     (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
     Assumed G O P D S n Γ (.Implies a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   have haM := (hT _ _ hta).trans
@@ -2296,7 +2293,7 @@ private theorem assumed_equals {n : Int} {Γ : List (Id × Ty)} {a b : Expr}
     (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
     Assumed G O P D S n Γ (.Equals a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -2313,7 +2310,7 @@ private theorem assumed_div (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
     Assumed G O P D S n Γ (.Division a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -2340,7 +2337,7 @@ private theorem assumed_rem (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
     Assumed G O P D S n Γ (.Remainder a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -2367,7 +2364,7 @@ private theorem assumed_mod (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
     Assumed G O P D S n Γ (.Modulo a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -2394,7 +2391,7 @@ private theorem assumed_rDiv (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (iha : Assumed G O P D S n Γ a) (ihb : Assumed G O P D S n Γ b) :
     Assumed G O P D S n Γ (.Division a b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -2423,7 +2420,7 @@ private theorem assumed_rDiv (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 private theorem assumed_int2bv {n : Int} {Γ : List (Id × Ty)} {a : Expr} {s : Bool} {k : Int}
     (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.IntToBV k s a) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i i hi
   simp only [assumesW] at hr
@@ -2433,10 +2430,10 @@ private theorem assumed_int2bv {n : Int} {Γ : List (Id × Ty)} {a : Expr} {s : 
 private theorem assumed_setOne {n : Int} {Γ : List (Id × Ty)} {a : Expr} {A : Ty}
     (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.FiniteSet [a] A) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i vs hvs
-  rw [feval_list] at hvs
+  rw [feval_listA] at hvs
   ok_split hvs
   rename_i x hx
   simp only [assumesW, assumesAny, Bool.or_false] at hr
@@ -2447,7 +2444,7 @@ private theorem assumed_setAdd {n : Int} {Γ : List (Id × Ty)} {s a : Expr}
     (ihs : Assumed G O P D S n Γ s) (iha : Assumed G O P D S n Γ a) :
     Assumed G O P D S n Γ (.SetAdd s a) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i sv hs'
   ok_split he
@@ -2462,7 +2459,7 @@ private theorem assumed_elementOf {n : Int} {Γ : List (Id × Ty)} {a s : Expr}
     (iha : Assumed G O P D S n Γ a) (ihs : Assumed G O P D S n Γ s) :
     Assumed G O P D S n Γ (.ElementOfSet a s) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   ok_split he
@@ -2477,7 +2474,7 @@ private theorem assumed_mapApply {n : Int} {Γ : List (Id × Ty)} {m k : Expr}
     (ihm : Assumed G O P D S n Γ m) (ihk : Assumed G O P D S n Γ k) :
     Assumed G O P D S n Γ (.MapApply m k) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i mv hm
   ok_split he
@@ -2492,7 +2489,7 @@ private theorem assumed_mapUpdated {n : Int} {Γ : List (Id × Ty)} {m k u : Exp
     (ihm : Assumed G O P D S n Γ m) (ihk : Assumed G O P D S n Γ k)
     (ihw : Assumed G O P D S n Γ u) : Assumed G O P D S n Γ (.MapUpdated m k u) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i mv hm
   ok_split he
@@ -2511,7 +2508,7 @@ private theorem assumed_invoke {n : Int} {Γ : List (Id × Ty)} {s : Sig} {args 
     (ih : ∀ p ∈ args.zip (s.params.map Prod.snd), Assumed G O P D S n Γ p.1) :
     Assumed G O P D S n Γ (.FunctionInvocation s.name [] args) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i vs hvs
   have hlen : args.length = (s.params.map Prod.snd).length := by simpa using hl
@@ -2524,7 +2521,7 @@ private theorem assumed_app {n : Int} {Γ : List (Id × Ty)} {f : Expr} {args : 
     (ih : ∀ p ∈ args.zip As, Assumed G O P D S n Γ p.1) :
     Assumed G O P D S n Γ (.Application f args) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i cv hcv
   ok_split he
@@ -2541,7 +2538,7 @@ private theorem assumed_assume (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D 
     (ihp : Assumed G O P D S n Γ p) (ihb : Assumed G O P D S n Γ b) :
     Assumed G O P D S n Γ (.Assume p b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i x hx
   cases x
@@ -2560,20 +2557,18 @@ private theorem assumed_assume (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D 
 private theorem assumed_assumeAll {n : Int} {Γ : List (Id × Ty)} {x : Id} {T : Ty} {q b : Expr}
     (hB : QBinder D S x T) (hq : HasTy D S ((x, T) :: Γ) q .BooleanType)
     (ihb : Assumed G O P D S n Γ b) :
-    Assumed G O P D S n Γ (.Assume (.Forall [.Param x T] q) b) := by
+    Assumed G O P D S n Γ (.PropAssume (.Forall [.Param x T] q) b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
-  ok_split he
-  rename_i y hy
-  cases y
-  · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
-    cases he
-  · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
+  rw [fevalA] at he
+  split at he
+  · next hy =>
     simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
     rcases hr with (hr | hr) | hr
-    · exact .inr ⟨_, _, _, hB, hq, hr, eval_bool_ok hy⟩
+    · exact .inr ⟨_, _, _, hB, hq, hr, hy⟩
     · simp [assumesW] at hr
     · exact ihb env v hE he M hw hc hV N w hN hT K hK φ hr
+  · cases he
+  · cases he
 
 /-- The case of a constructor of `holds_of_assumesW`. -/
 private theorem assumed_adt {n : Int} {Γ : List (Id × Ty)} {k : Id} {fs : List (Id × Ty)}
@@ -2581,7 +2576,7 @@ private theorem assumed_adt {n : Int} {Γ : List (Id × Ty)} {k : Id} {fs : List
     (ih : ∀ p ∈ args.zip (fs.map Prod.snd), Assumed G O P D S n Γ p.1) :
     Assumed G O P D S n Γ (.ADT k [] args) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i vs hvs
   have hlen : args.length = (fs.map Prod.snd).length := by simpa using hl
@@ -2593,7 +2588,7 @@ private theorem assumed_tuple {n : Int} {Γ : List (Id × Ty)} {es : List Expr} 
     (hl : es.length = Ts.length) (ih : ∀ p ∈ es.zip Ts, Assumed G O P D S n Γ p.1) :
     Assumed G O P D S n Γ (.Tuple es) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  rw [feval] at he
+  rw [fevalA] at he
   ok_split he
   rename_i vs hvs
   simp only [assumesW] at hr
@@ -2656,7 +2651,7 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   | strLit _ => intro env v hE he M hw hc hV N w hN hT K hK φ hr; simp [assumesW] at hr
   | strConcat _ _ iha ihb =>
     intro env v hE he M hw hc hV N w hN hT K hK φ hr
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i x hx
     ok_split he
@@ -2667,14 +2662,14 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     · exact ihb env _ hE (eval_string_ok hy) M hw hc hV N w hN hT K hK φ hr
   | strLen _ ih =>
     intro env v hE he M hw hc hV N w hN hT K hK φ hr
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i x hx
     simp only [assumesW] at hr
     exact ih env _ hE (eval_string_ok hx) M hw hc hV N w hN hT K hK φ hr
   | substr _ _ _ iha ihb ihc =>
     intro env v hE he M hw hc hV N w hN hT K hK φ hr
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i x hx
     ok_split he

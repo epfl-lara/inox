@@ -407,7 +407,7 @@ inductive HasTy (D : List Data) (S : List Sig) : List (Id × Ty) → Expr → Ty
   of the fragment. The term of an assumption is that of its body, so the quantifier has none. -/
   | assumeAll {Γ : List (Id × Ty)} {x : Id} {T U : Ty} {q b : Expr} : QBinder D S x T →
       HasTy D S ((x, T) :: Γ) q .BooleanType → HasTy D S Γ b U →
-      HasTy D S Γ (.Assume (.Forall [.Param x T] q) b) U
+      HasTy D S Γ (.PropAssume (.Forall [.Param x T] q) b) U
 
 theorem HasTy.fragTy {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : HasTy D S Γ e T) : FragTy D T := by
@@ -497,7 +497,7 @@ mutual
 expressions that bind variables and those that this doesn't look into. -/
 def occursFree (y : Id) : Expr → Bool
   | .Variable x => decide (x = y)
-  | .Assume p b => occursFree y p || occursFree y b
+  | .Assume p b | .PropAssume p b => occursFree y p || occursFree y b
   | .Application f args => occursFree y f || occursFreeL y args
   | .UninterpretedCall _ _ args => occursFreeL y args
   | .FunctionInvocation _ _ args => occursFreeL y args
@@ -592,11 +592,11 @@ section Calls
 variable {G : Graph} {O : Oracle} {P : Program} {n : Int}
 
 theorem fcall_zero (hn : n ≤ 0) (f tps tenv vs) : fcall G O P n f tps tenv vs = .OutOfFuel := by
-  rw [fcall, dite_eq_left_of_eq_true (eq_true hn)]
+  rw [fcallA, dite_eq_left_of_eq_true (eq_true hn)]
 
 theorem fcall_graph {f : Id} {g : List Value → Result Value} (h : G f = some g) (hn : ¬n ≤ 0)
     (tps tenv vs) : fcall G O P n f tps tenv vs = g vs := by
-  rw [fcall, dite_eq_right_of_eq_false (eq_false hn), h]
+  rw [fcallA, dite_eq_right_of_eq_false (eq_false hn), h]
 
 /-- The closure that applies the function `fl` to itself twice and has a value exactly where
 that application is `true`: `(lambda ((h T)) (if (fl h h) 0 error))`. -/
@@ -608,14 +608,14 @@ def liar (fl : Id) (T : Ty) : Value :=
 theorem fapply_liar {fl : Id} {g : List Value → Result Value} (hg : G fl = some g) (T : Ty)
     {b : Bool} (hb : g [liar fl T, liar fl T] = .Ok (.BoolV b)) (m : Int) (hm : 1 < m) :
     fapply G O P m (liar fl T) [liar fl T] = if b then .Ok (.IntV 0) else .Stuck := by
-  rw [liar, fapply, dite_eq_right_of_eq_false (eq_false (by omega))]
+  rw [liar, fapplyA, dite_eq_right_of_eq_false (eq_false (by omega))]
   simp only [param_ids, bind_all, append_env]
-  rw [feval]
-  simp only [feval_bool]
-  rw [feval]
-  simp only [feval_list, feval, lookup_var, env_vars, ite_true, dite_true]
+  rw [fevalA]
+  simp only [feval_boolA]
+  rw [fevalA]
+  simp only [feval_listA, fevalA, lookup_var, env_vars, ite_true, dite_true]
   rw [fcall_graph hg (by omega), ← liar, hb]
-  cases b <;> simp [feval]
+  cases b <;> simp [fevalA]
 
 /-- No graph answers the calls of a function `fl` by whether the applications fail (`Fails`) in the
 evaluation with that graph: the closure `liar` applied to itself has a value exactly where the
@@ -632,14 +632,14 @@ theorem no_failure_graph (fl : Id) : ¬ ∃ g, G fl = some g ∧ ∀ f vs, ∃ b
     refine absurd (hiff.mpr fun m a ha => ?_) (by simp)
     by_cases hm : 1 < m
     · rw [hl m hm] at ha; cases ha
-    · rw [liar, fapply] at ha
+    · rw [liar, fapplyA] at ha
       split at ha
       · cases ha
       · simp only [param_ids, bind_all, append_env] at ha
-        rw [feval] at ha
-        simp only [feval_bool] at ha
-        rw [feval] at ha
-        simp only [feval_list, feval, lookup_var, env_vars, ite_true, dite_true] at ha
+        rw [fevalA] at ha
+        simp only [feval_boolA] at ha
+        rw [fevalA] at ha
+        simp only [feval_listA, fevalA, lookup_var, env_vars, ite_true, dite_true] at ha
         rw [fcall_zero (by omega)] at ha
         cases ha
 
@@ -653,7 +653,7 @@ theorem fcall_body {s : Sig} {body : Expr} (h : HasBody G P s body) (hn : ¬n �
   cases P with
   | Program fs _ _ _ _ _ =>
   dsimp only at hl
-  rw [fcall, dite_eq_right_of_eq_false (eq_false hn), hG]
+  rw [fcallA, dite_eq_right_of_eq_false (eq_false hn), hG]
   simp only [hl]; rfl
 
 /-- What the applications of function values call is not called as a function. -/
@@ -666,7 +666,7 @@ theorem AppSig.no_call {D : List Data} {s : Sig} (h : AppSig G O P D s) (tps ten
   cases P with
   | Program fs _ _ _ _ _ =>
   dsimp only at hp
-  rw [fcall, dite_eq_right_of_eq_false (eq_false hn), hg] at hc
+  rw [fcallA, dite_eq_right_of_eq_false (eq_false hn), hg] at hc
   dsimp only at hc
   cases hl : lookup_fun fs s.name with
   | Ok fd => exact hp fd hl
@@ -683,7 +683,7 @@ theorem FailSig.no_call {D : List Data} {s : Sig} (h : FailSig G O P D s) (tps t
   cases P with
   | Program fs _ _ _ _ _ =>
   dsimp only at hp
-  rw [fcall, dite_eq_right_of_eq_false (eq_false hn), hg] at hc
+  rw [fcallA, dite_eq_right_of_eq_false (eq_false hn), hg] at hc
   dsimp only at hc
   cases hl : lookup_fun fs s.name with
   | Ok fd => exact hp fd hl
@@ -757,7 +757,7 @@ def tyE (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Ty
     match findSig S f with
     | some s => s.ret
     | none => .UnitType
-  | .Assume _ b => tyE D S Γ b
+  | .Assume _ b | .PropAssume _ b => tyE D S Γ b
   | .ADT c _ _ =>
     match findCtor D c with
     | some (d, _, _) => .ADTType d.name []
@@ -816,7 +816,7 @@ def mapTyE (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Ty
     match findSig S f with
     | some s => s.ret
     | none => .UnitType
-  | .Assume _ b => mapTyE D S Γ b
+  | .Assume _ b | .PropAssume _ b => mapTyE D S Γ b
   | .ADTSelector _ x =>
     match findSel D x with
     | some (_, _, _, T) => T
@@ -865,7 +865,7 @@ def isBv (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
     match findSig S f with
     | some s => s.ret.isBv
     | none => false
-  | .Assume _ b => isBv D S Γ b
+  | .Assume _ b | .PropAssume _ b => isBv D S Γ b
   | .MapApply m _ => (mapTyE D S Γ m).valTy.isBv
   | .ADTSelector _ x =>
     match findSel D x with
@@ -920,7 +920,7 @@ def isSigned (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bo
     match findSig S f with
     | some s => s.ret.isSigned
     | none => false
-  | .Assume _ b => isSigned D S Γ b
+  | .Assume _ b | .PropAssume _ b => isSigned D S Γ b
   | .MapApply m _ => (mapTyE D S Γ m).valTy.isSigned
   | .ADTSelector _ x =>
     match findSel D x with
@@ -979,7 +979,7 @@ def width (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Int
     match findSig S f with
     | some s => s.ret.width
     | none => 0
-  | .Assume _ b => width D S Γ b
+  | .Assume _ b | .PropAssume _ b => width D S Γ b
   | .MapApply m _ => (mapTyE D S Γ m).valTy.width
   | .ADTSelector _ x =>
     match findSel D x with
@@ -1032,7 +1032,7 @@ def isReal (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
     match findSig S f with
     | some s => s.ret.isReal
     | none => false
-  | .Assume _ b => isReal D S Γ b
+  | .Assume _ b | .PropAssume _ b => isReal D S Γ b
   | .MapApply m _ => (mapTyE D S Γ m).valTy.isReal
   | .ADTSelector _ x =>
     match findSel D x with
@@ -1179,7 +1179,7 @@ def tr (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → SmtTerm
       | some s => spine (.UConst (nm s.name) (s.toDef D).ty) (tr D S Γ f :: trs D S Γ args)
       | none => .Boolean false
     | _ => .Boolean false
-  | .Assume _ b => tr D S Γ b
+  | .Assume _ b | .PropAssume _ b => tr D S Γ b
   | .ADT c _ args =>
     match findCtor D c with
     | some (d, i, _) => spine (.DtCons (nm d.name) d.decl i) (trs D S Γ args)
@@ -1631,7 +1631,7 @@ variable {G : Graph} {O : Oracle} {P : Program} {n : Int}
 
 theorem eval_bool_ok {env : Env} {e : Expr} {b : Bool} (h : feval_bool G O P n env e = .Ok b) :
     feval G O P n env e = .Ok (.BoolV b) := by
-  rw [Semantics.feval_bool] at h
+  rw [Semantics.feval_boolA] at h
   ok_split h
   rename_i v hv
   split at h
@@ -1640,7 +1640,7 @@ theorem eval_bool_ok {env : Env} {e : Expr} {b : Bool} (h : feval_bool G O P n e
 
 theorem eval_set_ok {env : Env} {e : Expr} {v : Value} (h : feval_set G O P n env e = .Ok v) :
     feval G O P n env e = .Ok v := by
-  rw [Semantics.feval_set] at h
+  rw [Semantics.feval_setA] at h
   ok_split h
   rename_i w hw
   split at h
@@ -1649,7 +1649,7 @@ theorem eval_set_ok {env : Env} {e : Expr} {v : Value} (h : feval_set G O P n en
 
 theorem eval_string_ok {env : Env} {e : Expr} {cs : List Int}
     (h : feval_string G O P n env e = .Ok cs) : feval G O P n env e = .Ok (.StringV cs) := by
-  rw [Semantics.feval_string] at h
+  rw [Semantics.feval_stringA] at h
   ok_split h
   rename_i v hv
   split at h
@@ -1658,7 +1658,7 @@ theorem eval_string_ok {env : Env} {e : Expr} {cs : List Int}
 
 theorem eval_int_ok {env : Env} {e : Expr} {i : Int} (h : feval_int G O P n env e = .Ok i) :
     feval G O P n env e = .Ok (.IntV i) := by
-  rw [Semantics.feval_int] at h
+  rw [Semantics.feval_intA] at h
   ok_split h
   rename_i v hv
   split at h
@@ -1772,11 +1772,11 @@ theorem ev_list {n : Int} {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ en
       List.Forall₂ (HasV D) vs Ts ∧ ∀ M, model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M →
         (args.map (tr D S Γ)).map (__smtx_model_eval M) = vs.map (trV D)
   | [], [], vs, _, _, h => by
-    rw [feval_list] at h; cases h; exact ⟨.nil, fun _ _ _ _ => rfl⟩
+    rw [feval_listA] at h; cases h; exact ⟨.nil, fun _ _ _ _ => rfl⟩
   | [], _ :: _, _, hl, _, _ => by simp at hl
   | _ :: _, [], _, hl, _, _ => by simp at hl
   | a :: args, T :: Ts, vs, hl, hev, h => by
-    rw [feval_list] at h
+    rw [feval_listA] at h
     ok_split h
     rename_i v hv
     ok_split h
@@ -1795,9 +1795,9 @@ theorem ev_and (hty : LogosTyping) {n : Int} {Γ : List (Id × Ty)} {env : Env}
       feval_and G O P n env es = .Ok v →
       HasV D v .BooleanType ∧ ∀ M, model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M →
         __smtx_model_eval M (andT (es.map (tr D S Γ))) = trV D v
-  | [], v, _, _, _, h => by rw [feval_and] at h; cases h; exact ⟨trivial, fun _ _ _ _ => rfl⟩
+  | [], v, _, _, _, h => by rw [feval_andA] at h; cases h; exact ⟨trivial, fun _ _ _ _ => rfl⟩
   | e :: es, v, hty', hev, hS, h => by
-    rw [feval_and] at h
+    rw [feval_andA] at h
     ok_split h
     rename_i b hb
     obtain ⟨_, heM⟩ := hev e (.head _) env _ hE (eval_bool_ok hb)
@@ -1829,9 +1829,9 @@ theorem ev_or (hty : LogosTyping) {n : Int} {Γ : List (Id × Ty)} {env : Env}
       feval_or G O P n env es = .Ok v →
       HasV D v .BooleanType ∧ ∀ M, model_wf M → CallsOk G O P D S n M → VarsOk D Γ env M →
         __smtx_model_eval M (orT (es.map (tr D S Γ))) = trV D v
-  | [], v, _, _, _, h => by rw [feval_or] at h; cases h; exact ⟨trivial, fun _ _ _ _ => rfl⟩
+  | [], v, _, _, _, h => by rw [feval_orA] at h; cases h; exact ⟨trivial, fun _ _ _ _ => rfl⟩
   | e :: es, v, hty', hev, hS, h => by
-    rw [feval_or] at h
+    rw [feval_orA] at h
     ok_split h
     rename_i b hb
     obtain ⟨_, heM⟩ := hev e (.head _) env _ hE (eval_bool_ok hb)

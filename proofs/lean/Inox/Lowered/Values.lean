@@ -244,7 +244,7 @@ theorem vr_bool {K : Id → Option Id} {b : Bool} {t : Value} (h : VR K C (.Bool
 theorem not_ok {Q : Program} {fuel : Int} {env : Env} {e : Expr} {v : Value}
     (h : feval G O Q fuel env (.Not e) = .Ok v) :
     ∃ b, feval G O Q fuel env e = .Ok (.BoolV b) ∧ v = .BoolV (!b) := by
-  simp only [feval] at h
+  simp only [fevalA] at h
   split at h
   · next b hb => cases h; exact ⟨b, eval_bool_ok hb, rfl⟩
   · cases h
@@ -253,7 +253,7 @@ theorem not_ok {Q : Program} {fuel : Int} {env : Env} {e : Expr} {v : Value}
 theorem not_of {Q : Program} {fuel : Int} {env : Env} {e : Expr} {b : Bool}
     (h : feval G O Q fuel env e = .Ok (.BoolV b)) :
     feval G O Q fuel env (.Not e) = .Ok (.BoolV (!b)) := by
-  simp [feval, feval_bool, h]
+  simp [fevalA, feval_boolA, h]
 
 theorem le_lt {a b : Value} {r : Bool} (h : arith_le a b = .Ok r) :
     arith_lt b a = .Ok (!r) := by
@@ -296,6 +296,6 @@ theorem construct_of {G : Graph} {O : Oracle} {Q : Program} {c : Id} {fs : List 
   cases Q with
   | Program fns cs ss is eqs _ =>
   obtain ⟨s, tps0, eq, hc, hs⟩ := h
-  simp [fconstruct, hc, hs]
+  simp [fconstructA, hc, hs]
 
 end Inox.Lowered

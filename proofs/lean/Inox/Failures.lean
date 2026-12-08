@@ -248,28 +248,28 @@ theorem feval_pv (hO : O.Sound) {ρ : List (Id × Value)} {env : Env}
     ∀ (e : Expr) (v : Value), pv ρ e = some v → feval G O P n env e = .Ok v := by
   intro e v h
   cases e <;> simp only [pv, reduceCtorEq] at h
-  case Variable x => rw [feval]; exact hρ x v h
-  case IntegerLiteral => cases h; rw [feval]
-  case BooleanLiteral => cases h; rw [feval]
+  case Variable x => rw [fevalA]; exact hρ x v h
+  case IntegerLiteral => cases h; rw [fevalA]
+  case BooleanLiteral => cases h; rw [fevalA]
   case UMinus a =>
     split at h
     · next i ha =>
       cases h
-      rw [feval, feval_pv hO hρ a _ ha]
+      rw [fevalA, feval_pv hO hρ a _ ha]
       simp [arith_neg]
     · cases h
   case Not a =>
     split at h
     · next b ha =>
       cases h
-      rw [feval]
-      simp [feval_bool, feval_pv hO hρ a _ ha]
+      rw [fevalA]
+      simp [feval_boolA, feval_pv hO hρ a _ ha]
     · cases h
   case Equals a b =>
     split at h
     · next i j ha hb =>
       cases h
-      rw [feval, feval_pv hO hρ a _ ha, feval_pv hO hρ b _ hb]
+      rw [fevalA, feval_pv hO hρ a _ ha, feval_pv hO hρ b _ hb]
       simp only
       rw [hO.value_eq]
       simp
@@ -278,7 +278,7 @@ theorem feval_pv (hO : O.Sound) {ρ : List (Id × Value)} {env : Env}
     split at h
     · next i j ha hb =>
       cases h
-      rw [feval, feval_pv hO hρ _ _ ha, feval_pv hO hρ _ _ hb]
+      rw [fevalA, feval_pv hO hρ _ _ ha, feval_pv hO hρ _ _ hb]
       simp [arith_plus, arith_minus, arith_times, arith_lt, arith_le]
       try (simp only [← decide_not, Int.not_le])
     · cases h
@@ -316,8 +316,8 @@ theorem fcall_assume (hO : O.Sound) {s : Sig} {c a : Expr}
   obtain ⟨bs, hbs⟩ := bind_all_ok (ids := s.params.map Prod.fst) (vs := vs) (by simpa using hlen)
   rw [fcall_body hB hm, hbs]
   simp only
-  rw [feval]
-  simp only [feval_bool, feval_pv (env := .Env (bind_types [] [] tenv) bs) hO (bind_zip hbs) c _ hc]
+  rw [fevalA]
+  simp only [feval_boolA, feval_pv (env := .Env (bind_types [] [] tenv) bs) hO (bind_zip hbs) c _ hc]
   cases bc
   · simp
   · simp [feval_pv (env := .Env (bind_types [] [] tenv) bs) hO (bind_zip hbs) a _ ha]
@@ -327,9 +327,9 @@ theorem feval_list_pv (hO : O.Sound) {ρ : List (Id × Value)} {env : Env}
     (hρ : ∀ x w, ρ.lookup x = some w → lookup_var (env_vars env) x = .Ok w) :
     ∀ {args : List Expr} {vas : List Value},
       List.Forall₂ (fun u v => pv ρ u = some v) args vas → feval_list G O P n env args = .Ok vas
-  | [], [], .nil => by rw [feval_list]
+  | [], [], .nil => by rw [feval_listA]
   | u :: _, v :: _, .cons h hs => by
-    rw [feval_list, feval_pv hO hρ u v h, feval_list_pv hO hρ hs]
+    rw [feval_listA, feval_pv hO hρ u v h, feval_list_pv hO hρ hs]
 
 end Eval
 

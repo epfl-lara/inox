@@ -19,7 +19,7 @@ theorem fcall_inv {Q : Program} {f : Id} {tparams params : List Id} {body : Expr
   cases Q with
   | Program fns cs ss is eqs _ =>
   have h : lookup_fun fns f = .Ok (.FunDef f tparams params body) := h
-  rw [fcall] at hc
+  rw [fcallA] at hc
   by_cases hf : fuel ≤ 0
   · rw [dite_eq_left_of_eq_true (eq_true hf)] at hc
     cases hc
@@ -39,13 +39,13 @@ theorem fcall_fun {Q : Program} {f : Id} {tparams params : List Id} {body : Expr
   cases Q with
   | Program fns cs ss is eqs _ =>
   have h : lookup_fun fns f = .Ok (.FunDef f tparams params body) := h
-  rw [fcall, dite_eq_right_of_eq_false (eq_false (by omega)), hG]
+  rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hG]
   simp only [h, hbs]
 
 theorem eval_tuple_inv {Q : Program} {fuel : Int} {env : Env} {es : List Expr}
     {vs : List Value} (h : feval G O Q fuel env (.Tuple es) = .Ok (.TupleV vs)) :
     feval_list G O Q fuel env es = .Ok vs := by
-  simp only [feval] at h
+  simp only [fevalA] at h
   split at h
   · next ws hws => cases h; exact hws
   · cases h
@@ -53,7 +53,7 @@ theorem eval_tuple_inv {Q : Program} {fuel : Int} {env : Env} {es : List Expr}
 
 theorem eval_bool_ok {Q : Program} {fuel : Int} {env : Env} {e : Expr} {b : Bool}
     (h : feval_bool G O Q fuel env e = .Ok b) : feval G O Q fuel env e = .Ok (.BoolV b) := by
-  rw [feval_bool] at h
+  rw [feval_boolA] at h
   split at h
   · next v hv =>
     split at h
@@ -64,9 +64,9 @@ theorem eval_bool_ok {Q : Program} {fuel : Int} {env : Env} {e : Expr} {b : Bool
 
 theorem feval_and_bool {Q : Program} {fuel : Int} {env : Env} :
     ∀ (es : List Expr) {v : Value}, feval_and G O Q fuel env es = .Ok v → ∃ b, v = .BoolV b
-  | [], _, h => by rw [feval_and] at h; cases h; exact ⟨_, rfl⟩
+  | [], _, h => by rw [feval_andA] at h; cases h; exact ⟨_, rfl⟩
   | _ :: es, _, h => by
-    rw [feval_and] at h
+    rw [feval_andA] at h
     split at h
     · split at h
       · exact feval_and_bool es h
@@ -76,9 +76,9 @@ theorem feval_and_bool {Q : Program} {fuel : Int} {env : Env} :
 
 theorem feval_or_bool {Q : Program} {fuel : Int} {env : Env} :
     ∀ (es : List Expr) {v : Value}, feval_or G O Q fuel env es = .Ok v → ∃ b, v = .BoolV b
-  | [], _, h => by rw [feval_or] at h; cases h; exact ⟨_, rfl⟩
+  | [], _, h => by rw [feval_orA] at h; cases h; exact ⟨_, rfl⟩
   | _ :: es, _, h => by
-    rw [feval_or] at h
+    rw [feval_orA] at h
     split at h
     · split at h
       · cases h; exact ⟨_, rfl⟩
@@ -95,15 +95,15 @@ def boolHead : Expr → Bool
 theorem boolHead_bool {Q : Program} {fuel : Int} {env : Env} {e : Expr} {v : Value}
     (hh : boolHead e = true) (h : feval G O Q fuel env e = .Ok v) : ∃ b, v = .BoolV b := by
   cases e with
-  | And es => simp only [feval] at h; exact feval_and_bool _ h
-  | Or es => simp only [feval] at h; exact feval_or_bool _ h
+  | And es => simp only [fevalA] at h; exact feval_and_bool _ h
+  | Or es => simp only [fevalA] at h; exact feval_or_bool _ h
   | Not a => obtain ⟨b, -, rfl⟩ := not_ok' h; exact ⟨_, rfl⟩
-  | BooleanLiteral b => simp only [feval] at h; cases h; exact ⟨_, rfl⟩
+  | BooleanLiteral b => simp only [fevalA] at h; cases h; exact ⟨_, rfl⟩
   | _ => simp [boolHead] at hh
 where
   not_ok' {e : Expr} {v : Value} (h : feval G O Q fuel env (.Not e) = .Ok v) :
       ∃ b, feval G O Q fuel env e = .Ok (.BoolV b) ∧ v = .BoolV (!b) := by
-    simp only [feval] at h
+    simp only [fevalA] at h
     split at h
     · next b hb => cases h; exact ⟨b, eval_bool_ok hb, rfl⟩
     · cases h
@@ -117,11 +117,11 @@ theorem fapply_closure {Q : Program} {fuel : Int} {w : Value} {vs : List Value} 
     cases e with
     | Env tys vars =>
     refine ⟨?_, ps, b, _, rfl⟩
-    rw [fapply] at h
+    rw [fapplyA] at h
     split at h
     · cases h
     · omega
-  | _ => simp [fapply] at h
+  | _ => simp [fapplyA] at h
 
 theorem zip_lookup_eval {Q : Program} {fuel : Int} {env : Env} :
     ∀ (ps : List Id) (es : List Expr) {vs : List Value} {bs : List Binding},
@@ -131,7 +131,7 @@ theorem zip_lookup_eval {Q : Program} {fuel : Int} {env : Env} :
   | [], _, _, _, _, _, p, e, h => by simp at h
   | _ :: _, [], _, _, _, _, p, e, h => by simp at h
   | q :: ps, a :: es, vs, bs, hl, hb, p, e, h => by
-    rw [feval_list] at hl
+    rw [feval_listA] at hl
     split at hl
     · next w hw =>
       split at hl
@@ -164,7 +164,7 @@ theorem nth_eval {Q : Program} {fuel : Int} {env : Env} :
         feval G O Q fuel env e = .Ok v
   | [], _, _, _, _, _, he, _ => by simp [nthE] at he
   | a :: es, vs, i, e, v, hl, he, hn => by
-    rw [feval_list] at hl
+    rw [feval_listA] at hl
     split at hl
     · next w hw =>
       split at hl

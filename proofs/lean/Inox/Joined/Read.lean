@@ -1148,7 +1148,7 @@ theorem fapply_interp {O : Oracle} {P : Program} {fuel : Int} {T : Ty} {ps : Lis
     fapply noGraph O P fuel (interpClosure T ps b) vs =
       feval noGraph O P (fuel - 1) (.Env [] bs) b := by
   simp only [interpClosure]
-  rw [fapply]
+  rw [fapplyA]
   simp only [hpos, dite_false, param_ids_interpParams, hbs, append_env_nil]
 
 /-- The predicates that `pevalE` evaluates: comparisons of integers, negations and literals. -/
@@ -2776,7 +2776,7 @@ theorem forall_inst_true {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
   rcases h with ⟨h, _⟩ | ⟨_, h⟩
   · cases h
   rcases ftyped_ok hO (h vs) with ⟨_, this⟩ | ⟨hf, _⟩
-  · simp only [finstance] at this
+  · simp only [finstanceA] at this
     split at this
     · next bs _ => exact ⟨bs, this⟩
     · cases this
