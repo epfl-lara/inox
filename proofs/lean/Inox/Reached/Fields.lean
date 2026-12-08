@@ -399,8 +399,8 @@ def guardedSubstC (fresh : List Step) (e : EntailCache) : Term → Bool
 
 omit [FunTyping] [FunCodes] in
 theorem guardedSubstC_eq (fresh : List Step) (C : List SmtTerm) (K : List (SmtTerm × Bool))
-    (hint : List SmtTerm) (t : Term) :
-    guardedSubstC fresh (entailCache [] C K hint) t = guardedSubst fresh C K t := by
+    (t : Term) :
+    guardedSubstC fresh (entailCache [] C K) t = guardedSubst fresh C K t := by
   unfold guardedSubstC guardedSubst
   split
   · simp only [entailCache_entailedBy]
@@ -414,8 +414,8 @@ def plainSubstC (fresh : List Step) (e : EntailCache) (t : Term) : Bool :=
 
 omit [FunTyping] [FunCodes] in
 theorem plainSubstC_eq (fresh : List Step) (C : List SmtTerm) (K : List (SmtTerm × Bool))
-    (hint : List SmtTerm) (t : Term) :
-    plainSubstC fresh (entailCache [] C K hint) t = plainSubst fresh C K t := by
+    (t : Term) :
+    plainSubstC fresh (entailCache [] C K) t = plainSubst fresh C K t := by
   simp only [plainSubstC, plainSubst, entailCache_entailedBy]
 
 /-- What `reachedCoveredT` reads from the certificate alone. -/
@@ -459,7 +459,6 @@ def coverT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
       (substClauses r c0.covers ++
         (refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra ++
           fieldClauses r R typed))) r.baseLits
-      (r.facts.flatMap fun t => boolConsts (__eo_to_smt t)).eraseDups
     K := r.baseLits
     defs := (pathsOf r).defs
     refs := refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra }
