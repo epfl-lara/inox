@@ -49,3 +49,5 @@ src/it/resources/regression/smtlib3/expressions/bags.smt3
 src/it/resources/regression/smtlib3/expressions/maps.smt3
 src/it/resources/regression/smtlib3/expressions/lets-lambdas-and-applications.smt3
 src/it/resources/regression/smtlib3/expressions/tuples.smt3
+src/it/resources/regression/tip/UNSAT/MergeSort2.scala-0.tip
+src/it/resources/regression/smtlib3/simplifications/lifted-assumptions-dropped-variables-and-folded-terms.smt3

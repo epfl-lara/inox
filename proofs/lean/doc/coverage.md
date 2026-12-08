@@ -4,176 +4,179 @@ Written by [`coverage.py`](../coverage.py) from the sources and from
 [`coverage.tsv`](../coverage.tsv), which CI checks against each other: an expression,
 a kind of rule or a rule of a step that Inox has and that this page doesn't list
 fails the build. A state says that the checker has a case for the entry, not that
-every use of it is covered.
+every use of it is covered. The witness of an entry is a file of the
+[corpus](../../certificates/corpus.txt), under `src/it/resources/regression`, one of
+whose certificates has it: CI checks that it does, on the certificates that Inox
+prints.
 
 ## Expressions of the semantics
 
 The constructors of `Expr` in `proofs/semantics/Inox/Semantics.lean`. 113 in all: 65 lowered, 48 none.
 
-| Name | State | Note |
-| --- | --- | --- |
-| `Assume` | lowered |  |
-| `Variable` | lowered |  |
-| `Let` | lowered |  |
-| `Application` | lowered | Under the conditions on function values of [the input and the encoders](input.md#function-values). |
-| `Lambda` | lowered | Under the conditions on function values of [the input and the encoders](input.md#function-values). |
-| `Forall` | none | Of the propositional semantics: nothing in the checker reads it yet. |
-| `UninterpretedCall` | lowered |  |
-| `Error` | lowered | Lowered to an assumption that never holds. |
-| `FunctionInvocation` | lowered |  |
-| `IfExpr` | lowered |  |
-| `CharLiteral` | lowered |  |
-| `BVLiteral` | lowered |  |
-| `IntegerLiteral` | lowered |  |
-| `FractionLiteral` | lowered |  |
-| `FPLiteral` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `BooleanLiteral` | lowered |  |
-| `StringLiteral` | lowered |  |
-| `UnitLiteral` | lowered | Through the variables of the unit type (`LK.unit`); the functions of `Unit` are outside the fragment of the bridge. |
-| `RoundNearestTiesToEven` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `RoundNearestTiesToAway` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `RoundTowardPositive` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `RoundTowardNegative` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `RoundTowardZero` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `ADT` | lowered |  |
-| `IsConstructor` | lowered |  |
-| `ADTSelector` | lowered |  |
-| `Equals` | lowered |  |
-| `And` | lowered |  |
-| `Or` | lowered |  |
-| `Implies` | lowered |  |
-| `Not` | lowered |  |
-| `StringConcat` | lowered |  |
-| `SubString` | lowered |  |
-| `StringLength` | lowered |  |
-| `Plus` | lowered |  |
-| `Minus` | lowered |  |
-| `UMinus` | lowered |  |
-| `Times` | lowered |  |
-| `Division` | lowered |  |
-| `Remainder` | lowered |  |
-| `Modulo` | lowered |  |
-| `LessThan` | lowered |  |
-| `GreaterThan` | lowered |  |
-| `LessEquals` | lowered |  |
-| `GreaterEquals` | lowered |  |
-| `BVNot` | lowered |  |
-| `BVAnd` | lowered |  |
-| `BVOr` | lowered |  |
-| `BVXor` | lowered |  |
-| `BVShiftLeft` | lowered |  |
-| `BVAShiftRight` | lowered |  |
-| `BVLShiftRight` | lowered |  |
-| `BVNarrowingCast` | lowered |  |
-| `BVWideningCast` | lowered |  |
-| `BVUnsignedToSigned` | lowered |  |
-| `BVSignedToUnsigned` | lowered |  |
-| `BVToInt` | lowered |  |
-| `IntToBV` | lowered |  |
-| `FPEquals` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPAdd` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPSub` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPUMinus` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPFMA` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPMul` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPDiv` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPAbs` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPMax` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPMin` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPRound` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `Sqrt` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPCast` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPFromBinary` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPToBV` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPToReal` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPLessThan` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPGreaterThan` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPLessEquals` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPGreaterEquals` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPIsZero` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPIsInfinite` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPIsNaN` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPIsNegative` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPIsPositive` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPIsNormal` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPIsSubnormal` | none | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `Tuple` | lowered |  |
-| `TupleSelect` | lowered |  |
-| `FiniteSet` | lowered |  |
-| `SetAdd` | lowered |  |
-| `ElementOfSet` | lowered |  |
-| `SubsetOf` | lowered |  |
-| `SetIntersection` | lowered |  |
-| `SetUnion` | lowered |  |
-| `SetDifference` | lowered |  |
-| `FiniteBag` | none | Bags are not lowered as they are: the inputs with bags are covered through the datatype that their encoder makes of them ([`BagInput/`](../Inox/BagInput/Sound.lean)). |
-| `BagAdd` | none | Bags are not lowered as they are: the inputs with bags are covered through the datatype that their encoder makes of them ([`BagInput/`](../Inox/BagInput/Sound.lean)). |
-| `MultiplicityInBag` | none | Bags are not lowered as they are: the inputs with bags are covered through the datatype that their encoder makes of them ([`BagInput/`](../Inox/BagInput/Sound.lean)). |
-| `BagIntersection` | none | Bags are not lowered as they are: the inputs with bags are covered through the datatype that their encoder makes of them ([`BagInput/`](../Inox/BagInput/Sound.lean)). |
-| `BagUnion` | none | Bags are not lowered as they are: the inputs with bags are covered through the datatype that their encoder makes of them ([`BagInput/`](../Inox/BagInput/Sound.lean)). |
-| `BagDifference` | none | Bags are not lowered as they are: the inputs with bags are covered through the datatype that their encoder makes of them ([`BagInput/`](../Inox/BagInput/Sound.lean)). |
-| `FiniteMap` | lowered | The constant maps of primitive keys and values (`Lowers.constMap`). |
-| `MapApply` | lowered |  |
-| `MapUpdated` | lowered |  |
-| `MapMerge` | lowered |  |
-| `PropAnd` | none | Of the propositional semantics: nothing in the checker reads it yet. |
-| `PropOr` | none | Of the propositional semantics: nothing in the checker reads it yet. |
-| `PropImplies` | none | Of the propositional semantics: nothing in the checker reads it yet. |
-| `PropNot` | none | Of the propositional semantics: nothing in the checker reads it yet. |
-| `PropEquals` | none | Of the propositional semantics: nothing in the checker reads it yet. |
-| `PropIf` | none | Of the propositional semantics: nothing in the checker reads it yet. |
-| `PropAssume` | none | Of the propositional semantics: nothing in the checker reads it yet. |
-| `BoolForall` | lowered | The quantifiers that are false, and those that hold where their checks pass. |
-| `ExtEquals` | none | Of the propositional semantics: nothing in the checker reads it yet. |
+| Name | State | Witness | Note |
+| --- | --- | --- | --- |
+| `Assume` | lowered | `smtlib3/inductive-unrolling/size-negative.smt3` |  |
+| `Variable` | lowered | `smtlib3/expressions/tuples.smt3` |  |
+| `Let` | lowered | `smtlib3/expressions/lets-lambdas-and-applications.smt3` |  |
+| `Application` | lowered | `smtlib3/expressions/lets-lambdas-and-applications.smt3` | Under the conditions on function values of [the input and the encoders](input.md#function-values). |
+| `Lambda` | lowered | `smtlib3/expressions/lets-lambdas-and-applications.smt3` | Under the conditions on function values of [the input and the encoders](input.md#function-values). |
+| `Forall` | none | none | Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it. |
+| `UninterpretedCall` | lowered | `smtlib3/expressions/chars-and-unit.smt3` |  |
+| `Error` | lowered | `smtlib3/partial-operations/error-is-infeasible.smt3` | Lowered to an assumption that never holds. |
+| `FunctionInvocation` | lowered | `smtlib3/expressions/lets-lambdas-and-applications.smt3` |  |
+| `IfExpr` | lowered | `smtlib3/expressions/floating-point.smt3` |  |
+| `CharLiteral` | lowered | `smtlib3/expressions/chars-and-unit.smt3` |  |
+| `BVLiteral` | lowered | `smtlib3/expressions/bitvectors.smt3` |  |
+| `IntegerLiteral` | lowered | `smtlib3/expressions/strings.smt3` |  |
+| `FractionLiteral` | lowered | `smtlib3/expressions/floating-point.smt3` |  |
+| `FPLiteral` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `BooleanLiteral` | lowered | `smtlib3/expressions/tuples.smt3` |  |
+| `StringLiteral` | lowered | `smtlib3/expressions/strings.smt3` |  |
+| `UnitLiteral` | lowered | none | Through the variables of the unit type (`LK.unit`); the functions of `Unit` are outside the fragment of the bridge. No witness: the Scala checker refuses the certificate of an input that writes the literal (`smtlib3/expressions/unit-literal.smt3`, which is not in the corpus), since Inox declares a constant for each literal and the checker lowers the literal to the constructor. |
+| `RoundNearestTiesToEven` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `RoundNearestTiesToAway` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `RoundTowardPositive` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `RoundTowardNegative` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `RoundTowardZero` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `ADT` | lowered | `tip/UNSAT/LambdaPointers-Issue115.tip` |  |
+| `IsConstructor` | lowered | `tip/UNSAT/LambdaPointers-Issue115.tip` |  |
+| `ADTSelector` | lowered | `tip/UNSAT/LambdaPointers-Issue115.tip` |  |
+| `Equals` | lowered | `smtlib3/expressions/tuples.smt3` |  |
+| `And` | lowered | `smtlib3/expressions/strings.smt3` |  |
+| `Or` | lowered | `tip/UNSAT/Lambdas3.scala-1.tip` |  |
+| `Implies` | lowered | `tip/UNSAT/FunctionMatchers.tip` |  |
+| `Not` | lowered | `smtlib3/expressions/tuples.smt3` |  |
+| `StringConcat` | lowered | `smtlib3/expressions/strings.smt3` |  |
+| `SubString` | lowered | `smtlib3/expressions/strings.smt3` |  |
+| `StringLength` | lowered | `smtlib3/expressions/strings.smt3` |  |
+| `Plus` | lowered | `smtlib3/expressions/strings.smt3` |  |
+| `Minus` | lowered | `smtlib3/simplifications/arithmetic-over-partial-operands.smt3` |  |
+| `UMinus` | lowered | `smtlib3/simplifications/arithmetic-over-partial-operands.smt3` |  |
+| `Times` | lowered | `smtlib3/expressions/lets-lambdas-and-applications.smt3` |  |
+| `Division` | lowered | `smtlib3/partial-operations/bitvector-division-by-zero-is-total.smt3` |  |
+| `Remainder` | lowered | `smtlib3/expressions/bitvectors.smt3` |  |
+| `Modulo` | lowered | `smtlib3/simplifications/lets-and-assumptions-around-partial-terms.smt3` |  |
+| `LessThan` | lowered | `smtlib3/expressions/strings.smt3` |  |
+| `GreaterThan` | lowered | `smtlib3/expressions/bitvectors.smt3` |  |
+| `LessEquals` | lowered | `smtlib3/simplifications/constructions-under-invariants.smt3` |  |
+| `GreaterEquals` | lowered | `smtlib3/inductive-unrolling/size-negative.smt3` |  |
+| `BVNot` | lowered | `smtlib3/expressions/bitvectors.smt3` |  |
+| `BVAnd` | lowered | `smtlib3/expressions/bitvectors.smt3` |  |
+| `BVOr` | lowered | `smtlib3/expressions/bitvectors.smt3` |  |
+| `BVXor` | lowered | `smtlib3/expressions/bitvectors.smt3` |  |
+| `BVShiftLeft` | lowered | `smtlib3/expressions/bitvectors.smt3` |  |
+| `BVAShiftRight` | lowered | `smtlib3/expressions/bitvectors.smt3` |  |
+| `BVLShiftRight` | lowered | `smtlib3/expressions/bitvectors.smt3` |  |
+| `BVNarrowingCast` | lowered | `smtlib3/expressions/bitvectors.smt3` |  |
+| `BVWideningCast` | lowered | `smtlib3/expressions/bitvectors.smt3` |  |
+| `BVUnsignedToSigned` | lowered | `smtlib3/expressions/bitvectors.smt3` |  |
+| `BVSignedToUnsigned` | lowered | `smtlib3/expressions/bitvectors.smt3` |  |
+| `BVToInt` | lowered | `smtlib3/expressions/bitvectors.smt3` |  |
+| `IntToBV` | lowered | `smtlib3/expressions/bitvectors.smt3` |  |
+| `FPEquals` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPAdd` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPSub` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPUMinus` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPFMA` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPMul` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPDiv` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPAbs` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPMax` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPMin` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPRound` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `Sqrt` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPCast` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPFromBinary` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPToBV` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPToReal` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPLessThan` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPGreaterThan` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPLessEquals` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPGreaterEquals` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPIsZero` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPIsInfinite` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPIsNaN` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPIsNegative` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPIsPositive` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPIsNormal` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPIsSubnormal` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `Tuple` | lowered | `smtlib3/expressions/tuples.smt3` |  |
+| `TupleSelect` | lowered | `smtlib3/expressions/tuples.smt3` |  |
+| `FiniteSet` | lowered | `smtlib3/expressions/sets.smt3` |  |
+| `SetAdd` | lowered | `smtlib3/expressions/sets.smt3` |  |
+| `ElementOfSet` | lowered | `smtlib3/expressions/sets.smt3` |  |
+| `SubsetOf` | lowered | `smtlib3/expressions/sets.smt3` |  |
+| `SetIntersection` | lowered | `smtlib3/expressions/sets.smt3` |  |
+| `SetUnion` | lowered | `smtlib3/expressions/sets.smt3` |  |
+| `SetDifference` | lowered | `smtlib3/expressions/sets.smt3` |  |
+| `FiniteBag` | none | `smtlib3/expressions/bags.smt3` | Bags are not lowered as they are: the inputs with bags are covered through the datatype that their encoder makes of them ([`BagInput/`](../Inox/BagInput/Sound.lean)). |
+| `BagAdd` | none | `smtlib3/expressions/bags.smt3` | Bags are not lowered as they are: the inputs with bags are covered through the datatype that their encoder makes of them ([`BagInput/`](../Inox/BagInput/Sound.lean)). |
+| `MultiplicityInBag` | none | `smtlib3/expressions/bags.smt3` | Bags are not lowered as they are: the inputs with bags are covered through the datatype that their encoder makes of them ([`BagInput/`](../Inox/BagInput/Sound.lean)). |
+| `BagIntersection` | none | `smtlib3/expressions/bags.smt3` | Bags are not lowered as they are: the inputs with bags are covered through the datatype that their encoder makes of them ([`BagInput/`](../Inox/BagInput/Sound.lean)). |
+| `BagUnion` | none | `smtlib3/expressions/bags.smt3` | Bags are not lowered as they are: the inputs with bags are covered through the datatype that their encoder makes of them ([`BagInput/`](../Inox/BagInput/Sound.lean)). |
+| `BagDifference` | none | `smtlib3/expressions/bags.smt3` | Bags are not lowered as they are: the inputs with bags are covered through the datatype that their encoder makes of them ([`BagInput/`](../Inox/BagInput/Sound.lean)). |
+| `FiniteMap` | lowered | `smtlib3/expressions/maps.smt3` | The constant maps of primitive keys and values (`Lowers.constMap`). |
+| `MapApply` | lowered | `smtlib3/expressions/maps.smt3` |  |
+| `MapUpdated` | lowered | `smtlib3/expressions/maps.smt3` |  |
+| `MapMerge` | lowered | `smtlib3/expressions/maps.smt3` |  |
+| `PropAnd` | none | none | Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it. |
+| `PropOr` | none | none | Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it. |
+| `PropImplies` | none | none | Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it. |
+| `PropNot` | none | none | Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it. |
+| `PropEquals` | none | none | Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it. |
+| `PropIf` | none | none | Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it. |
+| `PropAssume` | none | none | Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it. |
+| `BoolForall` | lowered | `tip/UNSAT/FunctionMatchers.tip` | The quantifiers that are false, and those that hold where their checks pass. |
+| `ExtEquals` | none | none | Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it. |
 
 ## Kinds of rules
 
 The cases of `Rule` in `src/main/scala/inox/solvers/unrolling/RuleKernel.scala`. 19 in all: 19 checked.
 
-| Name | State | Note |
-| --- | --- | --- |
-| `Define` | checked | Introduces its literal (`no_good_model_of_accept`). |
-| `Enables` | checked | The `Enables` rules of a target together introduce it (`no_good_model_of_accept`). A cycle through several definitions is refused. |
-| `Hypothesis` | checked | Introduces its literal (`no_good_model_of_accept`). |
-| `Unfold` | checked | A fact: proved for the bodies of functions of the fragment (`unfoldB`); otherwise the check of each certificate covers it, or it is trusted. |
-| `Instance` | checked | A fact: the check of each certificate covers it, or it is trusted. No theorem for the kind. |
-| `Root` | checked | Introduces its literal (`no_good_model_of_accept`). |
-| `Typed` | checked | A fact: the check of each certificate covers it, or it is trusted. No theorem for the kind. |
-| `Holds` | checked | A fact: the check of each certificate covers it, or it is trusted. No theorem for the kind. |
-| `Unreachable` | checked | A fact: the check of each certificate covers it, or it is trusted. No theorem for the kind. |
-| `Decreases` | checked | A fact that holds in every model once the symbols that the unrolling leaves open are fresh ([what is proved](proved.md#the-rules-that-hold-in-every-model)). |
-| `Congruence` | checked | A fact that holds in every model ([what is proved](proved.md#the-rules-that-hold-in-every-model)). |
-| `Witness` | checked | A fact about function values: covered under the conditions of [function values](input.md#function-values), or trusted. No theorem for the kind. |
-| `Reflexivity` | checked | A fact that holds in the models where the declared equalities are reflexive ([what is proved](proved.md#the-rules-that-hold-in-every-model)). |
-| `Symmetry` | checked | A fact that the check of each certificate would have to cover; none occurs in the corpus. |
-| `Transitivity` | checked | A fact that the check of each certificate would have to cover; none occurs in the corpus. |
-| `Dispatched` | checked | A fact about function values: covered under the conditions of [function values](input.md#function-values), or trusted. No theorem for the kind. |
-| `DispatchFailure` | checked | A fact about function values: covered under the conditions of [function values](input.md#function-values), or trusted. No theorem for the kind. |
-| `SameLambda` | checked | A fact about function values: covered under the conditions of [function values](input.md#function-values), or trusted. No theorem for the kind. |
-| `LambdaEquality` | checked | A fact about function values: covered under the conditions of [function values](input.md#function-values), or trusted. No theorem for the kind. |
+| Name | State | Witness | Note |
+| --- | --- | --- | --- |
+| `Define` | checked | `smtlib3/function-semantics/none-comparisons-with-constructors-without-functions.smt3` | Introduces its literal (`no_good_model_of_accept`). |
+| `Enables` | checked | `tip/UNSAT/FunctionMatchers.tip` | The `Enables` rules of a target together introduce it (`no_good_model_of_accept`). A cycle through several definitions is refused. |
+| `Hypothesis` | checked | `smtlib3/simplifications/lambdas-with-partial-bodies-extensional.smt3` | Introduces its literal (`no_good_model_of_accept`). |
+| `Unfold` | checked | `smtlib3/type-unrolling/empty-type-parameter.smt3` | A fact: proved for the bodies of functions of the fragment (`unfoldB`); otherwise the check of each certificate covers it, or it is trusted. |
+| `Instance` | checked | `smtlib3/partial-operations/bitvector-division-by-zero-is-total.smt3` | A fact: the check of each certificate covers it, or it is trusted. No theorem for the kind. |
+| `Root` | checked | `smtlib3/partial-operations/bitvector-division-by-zero-is-total.smt3` | Introduces its literal (`no_good_model_of_accept`). |
+| `Typed` | checked | `smtlib3/type-unrolling/empty-type-parameter.smt3` | A fact: the check of each certificate covers it, or it is trusted. No theorem for the kind. |
+| `Holds` | checked | none | A fact: the check of each certificate covers it, or it is trusted. No theorem for the kind. No certificate of the regression suite has a rule of this name: its clauses come among those of the instances of templates. |
+| `Unreachable` | checked | `smtlib3/simplifications/lambdas-with-partial-bodies-extensional.smt3` | A fact: the check of each certificate covers it, or it is trusted. No theorem for the kind. |
+| `Decreases` | checked | none | A fact that holds in every model once the symbols that the unrolling leaves open are fresh ([what is proved](proved.md#the-rules-that-hold-in-every-model)). No certificate of the regression suite has a rule of this name: its clauses come among those of the instances of templates. |
+| `Congruence` | checked | `tip/UNSAT/STLCTerms.scala-3.tip` | A fact that holds in every model ([what is proved](proved.md#the-rules-that-hold-in-every-model)). |
+| `Witness` | checked | `smtlib3/function-semantics/none-nullary-lambda-that-calls-a-captured-function.smt3` | A fact about function values: covered under the conditions of [function values](input.md#function-values), or trusted. No theorem for the kind. |
+| `Reflexivity` | checked | `smtlib3/bags/split-preserves-content.smt3` | A fact that holds in the models where the declared equalities are reflexive ([what is proved](proved.md#the-rules-that-hold-in-every-model)). |
+| `Symmetry` | checked | `smtlib3/bags/split-preserves-content.smt3` | A fact: the check of each certificate covers it, or it is trusted. No theorem for the kind. |
+| `Transitivity` | checked | `tip/UNSAT/MergeSort2.scala-0.tip` | A fact: the check of each certificate covers it, or it is trusted. No theorem for the kind. |
+| `Dispatched` | checked | `smtlib3/quantifiers/unification.smt3` | A fact about function values: covered under the conditions of [function values](input.md#function-values), or trusted. No theorem for the kind. |
+| `DispatchFailure` | checked | `smtlib3/simplifications/lambdas-with-partial-bodies-extensional.smt3` | A fact about function values: covered under the conditions of [function values](input.md#function-values), or trusted. No theorem for the kind. |
+| `SameLambda` | checked | `smtlib3/function-semantics/none-nullary-lambda-that-calls-a-captured-function.smt3` | A fact about function values: covered under the conditions of [function values](input.md#function-values), or trusted. No theorem for the kind. |
+| `LambdaEquality` | checked | `tip/UNSAT/Lambdas3.scala-0.tip` | A fact about function values: covered under the conditions of [function values](input.md#function-values), or trusted. No theorem for the kind. |
 
 ## Rules of the steps of the simplification
 
 The names that the simplifier records its steps under, in `src/main/scala/inox`. 19 in all: 9 values, 3 closures, 7 none.
 
-| Name | State | Note |
-| --- | --- | --- |
-| `expand` | values |  |
-| `beta` | closures |  |
-| `logic` | values |  |
-| `unused` | values |  |
-| `drop-variables` | none | No check: a certificate with such a step trusts its lowering. |
-| `prenex` | none | No check: a certificate with such a step trusts its lowering. |
-| `merge` | none | No check: a certificate with such a step trusts its lowering. |
-| `matchers` | none | No check: a certificate with such a step trusts its lowering. |
-| `unfold` | closures |  |
-| `lift-assumptions` | none | No check: a certificate with such a step trusts its lowering. |
-| `select` | values |  |
-| `rename` | closures |  |
-| `evaluate` | values |  |
-| `bind` | values |  |
-| `eta` | values |  |
-| `arith` | values |  |
-| `tuple` | values |  |
-| `lift` | none | No check: a certificate with such a step trusts its lowering. |
-| `fold` | none | No check: a certificate with such a step trusts its lowering. |
+| Name | State | Witness | Note |
+| --- | --- | --- | --- |
+| `expand` | values | `smtlib3/simplifications/ground-terms-that-evaluate.smt3` |  |
+| `beta` | closures | `smtlib3/simplifications/functions-in-sets-and-fields-extensional.smt3` |  |
+| `logic` | values | `smtlib3/simplifications/functions-in-sets-and-fields-extensional.smt3` |  |
+| `unused` | values | `smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3` |  |
+| `drop-variables` | none | `smtlib3/simplifications/lifted-assumptions-dropped-variables-and-folded-terms.smt3` | No check: a certificate with such a step trusts its lowering. |
+| `prenex` | none | `smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3` | No check: a certificate with such a step trusts its lowering. |
+| `merge` | none | `smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3` | No check: a certificate with such a step trusts its lowering. |
+| `matchers` | none | none | No check. No certificate of the regression suite has it: a set of elements is printed as its insertions, which is what the step makes of it. |
+| `unfold` | closures | `tip/UNSAT/LambdaPointers-Issue115.tip` |  |
+| `lift-assumptions` | none | `smtlib3/simplifications/lifted-assumptions-dropped-variables-and-folded-terms.smt3` | No check: a certificate with such a step trusts its lowering. |
+| `select` | values | `smtlib3/simplifications/functions-in-sets-and-fields-extensional.smt3` |  |
+| `rename` | closures | `tip/UNSAT/LambdaPointers-Issue115.tip` |  |
+| `evaluate` | values | `smtlib3/simplifications/functions-in-sets-and-fields-extensional.smt3` |  |
+| `bind` | values | `smtlib3/simplifications/selections-of-constructions-with-partial-fields.smt3` |  |
+| `eta` | values | `smtlib3/simplifications/selections-of-constructions-with-partial-fields.smt3` |  |
+| `arith` | values | `smtlib3/simplifications/functions-in-sets-and-fields-extensional.smt3` |  |
+| `tuple` | values | `smtlib3/expressions/tuples.smt3` |  |
+| `lift` | none | `smtlib3/simplifications/lifted-assumptions-dropped-variables-and-folded-terms.smt3` | No check: a certificate with such a step trusts its lowering. |
+| `fold` | none | `smtlib3/simplifications/lifted-assumptions-dropped-variables-and-folded-terms.smt3` | No check: a certificate with such a step trusts its lowering. |
