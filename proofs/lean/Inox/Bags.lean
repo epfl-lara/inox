@@ -952,11 +952,11 @@ end Encoding
 Lemmas on evaluation that `Inox/Encoded.lean` uses. -/
 
 section Expressions
-variable {O : Oracle} {P : Program} {N : Names} {K : Value → Prop} {E : Value → Value → Bool} {fuel : Int}
+variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {N : Names} {K : Value → Prop} {E : Value → Value → Bool} {fuel : Int}
 
 theorem eval_bag_ok {fuel : Int} {env : Env} {e : Expr} {b : Value}
-    (h : feval_bag noGraph O P fuel env e = .Ok b) :
-    feval noGraph O P fuel env e = .Ok b ∧ ∃ t xs, b = .BagV t xs := by
+    (h : feval_bagA A G O P fuel env e = .Ok b) :
+    fevalA A G O P fuel env e = .Ok b ∧ ∃ t xs, b = .BagV t xs := by
   rw [feval_bagA] at h
   split at h
   · next v hv =>
@@ -967,7 +967,7 @@ theorem eval_bag_ok {fuel : Int} {env : Env} {e : Expr} {b : Value}
   · cases h
 
 theorem eval_bool_ok {fuel : Int} {env : Env} {e : Expr} {b : Bool}
-    (h : feval_bool noGraph O P fuel env e = .Ok b) : feval noGraph O P fuel env e = .Ok (.BoolV b) := by
+    (h : feval_boolA A G O P fuel env e = .Ok b) : fevalA A G O P fuel env e = .Ok (.BoolV b) := by
   rw [feval_boolA] at h
   split at h
   · next v hv =>
