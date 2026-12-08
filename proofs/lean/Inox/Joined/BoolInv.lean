@@ -83,6 +83,13 @@ def InvsHeld (O : Oracle) : Program → Prop
       lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) → ∀ fuel targs tenv vs r,
         call O P fuel f targs tenv vs = .Ok r → fcall noGraph O P fuel f targs tenv vs = .Ok r
 
+/-- The predicates of the refinements that values are of have, in the evaluator of the proofs,
+the values that they have in the semantics: their evaluations go through no assumption of a
+proposition that doesn't hold. -/
+def RefsHeld (O : Oracle) (P : Program) : Prop :=
+  ∀ E y U p v, O.has_type P E v (.RefinementType y U p) = true → ∀ fuel w,
+    eval O P fuel (env_bind E y v) p = .Ok w → feval noGraph O P fuel (env_bind E y v) p = .Ok w
+
 variable {O : Oracle}
 
 theorem eval_and_bool {P : Program} {fuel : Int} {env : Env} :

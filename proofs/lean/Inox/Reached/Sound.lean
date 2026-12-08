@@ -110,6 +110,59 @@ theorem peval_sound {O : Oracle} {P : Program} {fuel : Int} {env : Env} {y : Id}
   all_goals simp [peval] at h
 termination_by structural e
 
+theorem fpeval_sound {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env} {y : Id} {w : Value}
+    (hy : lookup_var (env_vars env) y = .Ok w) (e : Expr) {v : Value}
+    (h : peval y w e = some v) : fevalA A G O P fuel env e = .Ok v := by
+  cases e
+  case IntegerLiteral => simp only [peval, Option.some.injEq] at h; subst h; rw [fevalA]
+  case BooleanLiteral => simp only [peval, Option.some.injEq] at h; subst h; rw [fevalA]
+  case Variable x =>
+    simp only [peval] at h
+    split at h
+    · next hx => subst hx; cases h; rw [fevalA]; exact hy
+    · cases h
+  case LessThan a b =>
+    simp only [peval] at h
+    split at h
+    · next m k ha hb =>
+      cases h
+      rw [fevalA, fpeval_sound hy a ha, fpeval_sound hy b hb]
+      simp [arith_lt]
+    · cases h
+  case GreaterThan a b =>
+    simp only [peval] at h
+    split at h
+    · next m k ha hb =>
+      cases h
+      rw [fevalA, fpeval_sound hy a ha, fpeval_sound hy b hb]
+      simp [arith_lt]
+    · cases h
+  case LessEquals a b =>
+    simp only [peval] at h
+    split at h
+    · next m k ha hb =>
+      cases h
+      rw [fevalA, fpeval_sound hy a ha, fpeval_sound hy b hb]
+      simp [arith_le, arith_lt]
+    · cases h
+  case GreaterEquals a b =>
+    simp only [peval] at h
+    split at h
+    · next m k ha hb =>
+      cases h
+      rw [fevalA, fpeval_sound hy a ha, fpeval_sound hy b hb]
+      simp [arith_le, arith_lt]
+    · cases h
+  case Not a =>
+    simp only [peval] at h
+    split at h
+    · next b ha =>
+      cases h
+      rw [fevalA, feval_boolA, fpeval_sound hy a ha]
+    · cases h
+  all_goals simp [peval] at h
+termination_by structural e
+
 open Classical in
 theorem has_type_refOk {O : Oracle} {P : Program} {R : List Refinement}
     {c f : Id} {v : Value} (h : refOk R c f v = true) (env : Env) (T : Ty)
