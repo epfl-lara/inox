@@ -290,7 +290,8 @@ theorem sizeOf_mem_lt {α : Type} [SizeOf α] {x : α} {xs : List α} (h : x ∈
 
 /-- The equality of values is monotone in the fuel where calls are. -/
 theorem le_value_eq (hO : O.Sound)
-    (hcall : ∀ f tps tenv vs, Le (call O P n f tps tenv vs) (call O P m f tps tenv vs)) :
+    (hcall : ∀ c f, sort_equality P c = some f →
+      ∀ tps tenv vs, Le (call O P n f tps tenv vs) (call O P m f tps tenv vs)) :
     ∀ N : Nat, ∀ a b : Value, sizeOf a < N → sizeOf b < N → VeLe O P n m a b
   | 0, _, _, h, _ => absurd h (Nat.not_lt_zero _)
   | N + 1, a, b, hs, hs' => by
@@ -379,7 +380,8 @@ theorem le_value_eq (hO : O.Sound)
         dsimp only
         simp only [Value.ADTV.sizeOf_spec] at hs hs'
         split
-        · le_step (hcall _ _ _ _)
+        · rename_i hse
+          le_step (hcall _ _ hse _ _ _)
           exact Le.refl _
         · split
           · exact le_values_eq hO fun x hx y hy =>
@@ -392,7 +394,26 @@ theorem le_value_eq (hO : O.Sound)
 theorem le_value_eq' (hO : O.Sound)
     (hcall : ∀ f tps tenv vs, Le (call O P n f tps tenv vs) (call O P m f tps tenv vs))
     (a b : Value) : VeLe O P n m a b :=
-  le_value_eq hO hcall (sizeOf a + sizeOf b + 1) a b (by omega) (by omega)
+  le_value_eq hO (fun _ _ _ => hcall _) (sizeOf a + sizeOf b + 1) a b (by omega) (by omega)
+
+theorem Le.antisymm {α : Type} {r r' : Result α} (h : Le r r') (h' : Le r' r) : r = r' := by
+  rcases h with h | h
+  · rcases h' with h' | h'
+    · rw [h, h']
+    · exact h'
+  · exact h.symm
+
+/-- The equality of values of a program without equalities of sorts is the same at all fuels. -/
+theorem value_eq_fuel (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) (n m : Int)
+    (a b : Value) : O.value_eq P n a b = O.value_eq P m a b :=
+  Le.antisymm
+    (le_value_eq hO (fun c f h => by rw [hEq c] at h; cases h) (sizeOf a + sizeOf b + 1) a b
+      (by omega) (by omega))
+    (le_value_eq hO (fun c f h => by rw [hEq c] at h; cases h) (sizeOf a + sizeOf b + 1) a b
+      (by omega) (by omega))
+
+theorem veLe_fuel (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) (n m : Int)
+    (a b : Value) : VeLe O P n m a b := Or.inr (value_eq_fuel hO hEq m n a b)
 
 section
 variable (hO : O.Sound) (hve : ∀ a b, VeLe O P n m a b)
@@ -517,6 +538,56 @@ theorem le_distinct_values : ∀ {xs : List Value},
     · exact Le.refl _
     · exact le_distinct_values
 
+
+end
+
+/-! The operations that compare values are the same at all fuels where the equality of values
+is: in a program without equalities of sorts. -/
+section
+variable (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) (n m : Int)
+include hO hEq
+
+theorem set_insert_fuel {xs : List Value} {v : Value} :
+    set_insert O P n xs v = set_insert O P m xs v :=
+  Le.antisymm (le_set_insert hO (veLe_fuel hO hEq n m)) (le_set_insert hO (veLe_fuel hO hEq m n))
+
+theorem set_insert_all_fuel {xs vs : List Value} :
+    set_insert_all O P n xs vs = set_insert_all O P m xs vs :=
+  Le.antisymm (le_set_insert_all hO (veLe_fuel hO hEq n m))
+    (le_set_insert_all hO (veLe_fuel hO hEq m n))
+
+theorem set_filter_fuel {xs ys : List Value} {keep : Bool} :
+    set_filter O P n xs ys keep = set_filter O P m xs ys keep :=
+  Le.antisymm (le_set_filter hO (veLe_fuel hO hEq n m)) (le_set_filter hO (veLe_fuel hO hEq m n))
+
+theorem subset_fuel {xs ys : List Value} : O.subset P n xs ys = O.subset P m xs ys :=
+  Le.antisymm (le_subset' hO (veLe_fuel hO hEq n m)) (le_subset' hO (veLe_fuel hO hEq m n))
+
+theorem set_contains_fuel {xs : List Value} {v : Value} :
+    O.set_contains P n xs v = O.set_contains P m xs v :=
+  Le.antisymm (le_set_contains' hO (veLe_fuel hO hEq n m))
+    (le_set_contains' hO (veLe_fuel hO hEq m n))
+
+theorem map_get_fuel {xs : List MapEntry} {k d : Value} :
+    O.map_get P n xs k d = O.map_get P m xs k d :=
+  Le.antisymm (le_map_get' hO (veLe_fuel hO hEq n m)) (le_map_get' hO (veLe_fuel hO hEq m n))
+
+theorem map_remove_fuel {xs : List MapEntry} {k : Value} :
+    map_remove O P n xs k = map_remove O P m xs k :=
+  Le.antisymm (le_map_remove hO (veLe_fuel hO hEq n m)) (le_map_remove hO (veLe_fuel hO hEq m n))
+
+theorem map_put_fuel {xs : List MapEntry} {k v : Value} :
+    map_put O P n xs k v = map_put O P m xs k v :=
+  Le.antisymm (le_map_put hO (veLe_fuel hO hEq n m)) (le_map_put hO (veLe_fuel hO hEq m n))
+
+theorem map_without_fuel {xs : List MapEntry} {ks : List Value} :
+    map_without O P n xs ks = map_without O P m xs ks :=
+  Le.antisymm (le_map_without hO (veLe_fuel hO hEq n m))
+    (le_map_without hO (veLe_fuel hO hEq m n))
+
+theorem map_take_fuel {xs acc : List MapEntry} {d : Value} {ks : List Value} :
+    map_take O P n acc ks xs d = map_take O P m acc ks xs d :=
+  Le.antisymm (le_map_take hO (veLe_fuel hO hEq n m)) (le_map_take hO (veLe_fuel hO hEq m n))
 
 end
 

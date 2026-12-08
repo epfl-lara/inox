@@ -652,6 +652,11 @@ theorem asmC_false_iff (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr} :
     exact asmD_le_asmC hO (.node fun _ _ _ _ => dstar G O P) _ _ _ _
       (asmD_node_false hw hf)
 
+/-- A proposition evaluates to itself: evaluation doesn't decide it. -/
+theorem feval_propForm {A : Asm} {n : Int} {env : Env} {e : Expr}
+    (h : propForm e = true) : fevalA A G O P n env e = .Ok (.PropV e env) := by
+  cases e <;> simp [propForm] at h <;> rw [fevalA]
+
 /-- A quantifier evaluates to itself: evaluation doesn't decide it. -/
 theorem feval_forall (G : Graph) (O : Oracle) (P : Program) (n : Int) (env : Env)
     (ps : List Param) (b : Expr) :

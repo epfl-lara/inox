@@ -79,10 +79,10 @@ theorem feval_unintAt {O : Oracle} {Ps : Program} {fuel : Int} {env : Env}
 section Evaluation
 variable {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig}
 
-theorem fpick_eval {fuel : Int} {env : Env} :
+theorem fpick_eval {Am : Asm} {fuel : Int} {env : Env} :
     ∀ (fields : List Param) (args : List Expr) (vs : List Value) (sel : Id) {v : Value}
-      {a : Expr}, select_field fields vs sel = .Ok v → feval_list G O P fuel env args = .Ok vs →
-      pick fields args sel = some a → feval G O P fuel env a = .Ok v
+      {a : Expr}, select_field fields vs sel = .Ok v → feval_listA Am G O P fuel env args = .Ok vs →
+      pick fields args sel = some a → fevalA Am G O P fuel env a = .Ok v
   | .Param f _ :: fs, b :: bs, vs, sel, v, a, hs, hl, hp => by
     rw [feval_listA] at hl
     split at hl
@@ -168,17 +168,17 @@ theorem pick_eq {fuel : Int} {env : Env} :
   | .Param _ _ :: _, [], _, _, _, _, hp => by simp [pick] at hp
 
 
-theorem fconstruct_ok {fuel : Int} {env : Env} {c : Id} {tps : List Ty} {vs : List Value}
-    {w : Value} (h : fconstruct G O P fuel env c tps vs = .Ok w) :
+theorem fconstruct_ok {Am : Asm} {fuel : Int} {env : Env} {c : Id} {tps : List Ty} {vs : List Value}
+    {w : Value} (h : fconstructA Am G O P fuel env c tps vs = .Ok w) :
     w = .ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs := by
   rw [fconstructA] at h
   repeat' (split at h)
   all_goals first | (cases h; rfl) | cases h
 
-theorem fpick_eq {fuel : Int} {env : Env} :
+theorem fpick_eq {Am : Asm} {fuel : Int} {env : Env} :
     ∀ (fields : List Param) (args : List Expr) (vs : List Value) (sel : Id) {a : Expr},
-      feval_list G O P fuel env args = .Ok vs → pick fields args sel = some a →
-      feval G O P fuel env a = select_field fields vs sel
+      feval_listA Am G O P fuel env args = .Ok vs → pick fields args sel = some a →
+      fevalA Am G O P fuel env a = select_field fields vs sel
   | .Param f _ :: fs, b :: bs, vs, sel, a, hl, hp => by
     rw [feval_listA] at hl
     split at hl
@@ -201,11 +201,11 @@ theorem fpick_eq {fuel : Int} {env : Env} :
   | [], _, _, _, _, _, hp => by simp [pick] at hp
   | .Param _ _ :: _, [], _, _, _, _, hp => by simp [pick] at hp
 
-theorem eval_lists_eq {f1 f2 : Int} {env1 env2 : Env} {r : Expr → Option Expr}
-    (ih : ∀ e e', r e = some e' → feval G O P f1 env1 e = feval G O P f2 env2 e') :
+theorem eval_lists_eq {Am : Asm} {f1 f2 : Int} {env1 env2 : Env} {r : Expr → Option Expr}
+    (ih : ∀ e e', r e = some e' → fevalA Am G O P f1 env1 e = fevalA Am G O P f2 env2 e') :
     ∀ (es es' : List Expr), es.mapM r = some es' →
-      feval_and G O P f1 env1 es = feval_and G O P f2 env2 es' ∧
-      feval_or G O P f1 env1 es = feval_or G O P f2 env2 es'
+      feval_andA Am G O P f1 env1 es = feval_andA Am G O P f2 env2 es' ∧
+      feval_orA Am G O P f1 env1 es = feval_orA Am G O P f2 env2 es'
   | [], es', h => by
     simp at h; subst h
     exact ⟨by rw [feval_andA, feval_andA], by rw [feval_orA, feval_orA]⟩
@@ -220,33 +220,34 @@ theorem eval_lists_eq {f1 f2 : Int} {env1 env2 : Env} {r : Expr → Option Expr}
 
 /-- Where `p` is a construction of `c` of the values `vs` of the arguments `args`, the body of
 an invariant has the value of what `instInv` makes of it, whatever the fuel and the types. -/
-theorem feval_cmpShaped {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} {x : Expr}
-    {v : Value} (hx : cmpShaped x = true) (h : feval G O P f env x = .Ok v) : ∃ b, v = .BoolV b := by
+theorem feval_cmpShaped {Am : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} {x : Expr}
+    {v : Value} (hx : cmpShaped x = true) (h : fevalA Am G O P f env x = .Ok v) : ∃ b, v = .BoolV b := by
   cases x <;> simp only [cmpShaped, Bool.false_eq_true] at hx <;> simp only [fevalA] at h <;>
     (split at h <;> try cases h) <;> (split at h <;> try cases h) <;>
     (split at h <;> try cases h) <;> exact ⟨_, rfl⟩
 
-theorem feval_or_false {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} {x : Expr}
+theorem feval_or_false {Am : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} {x : Expr}
     (hx : cmpShaped x = true) :
-    feval G O P f env (.Or [.BooleanLiteral false, x]) = feval G O P f env x := by
+    fevalA Am G O P f env (.Or [.BooleanLiteral false, x]) = fevalA Am G O P f env x := by
   simp only [fevalA, feval_orA, feval_boolA, Bool.false_eq_true, ↓reduceDIte]
-  cases h : feval G O P f env x with
+  cases h : fevalA Am G O P f env x with
   | Ok v =>
     obtain ⟨b, rfl⟩ := feval_cmpShaped hx h
     cases b <;> simp [feval_orA]
   | Stuck => rfl
   | OutOfFuel => rfl
 
-theorem instInv_eval {p : Id} {fields : List Param} {args : List Expr} {f1 f2 : Int}
+theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr} {f1 f2 : Int}
     {env1 env2 : Env} {c s : Id} {tps : List Ty} {vs : List Value}
     (hp : lookup_var (env_vars env1) p = .Ok (.ADTV c tps vs))
     (hc : ∃ fns cs ss is eqm ft c0, P = .Program fns cs ss is eqm ft ∧
       lookup_ctor cs c = .Ok (.Constructor c0 s fields))
-    (ha : feval_list G O P f2 env2 args = .Ok vs) :
-    ∀ n e e', instInv c p fields args n e = some e' → feval G O P f1 env1 e = feval G O P f2 env2 e'
+    (ha : feval_listA Am G O P f2 env2 args = .Ok vs) (hf : f1 = f2) :
+    ∀ n e e', instInv c p fields args n e = some e' → fevalA Am G O P f1 env1 e = fevalA Am G O P f2 env2 e'
   | 0, _, _, h => by simp [instInv] at h
   | n + 1, e, e', h => by
-    have ih := instInv_eval (f1 := f1) hp hc ha n
+    subst hf
+    have ih := instInv_eval (f1 := f1) hp hc ha rfl n
     cases e
     case IsConstructor a d =>
       simp only [instInv] at h
@@ -277,7 +278,7 @@ theorem instInv_eval {p : Id} {fields : List Param} {args : List Expr} {f1 f2 : 
         split at h
         · next hx =>
           cases h
-          have h2 := feval_or_false (G := G) (O := O) (P := P) (f := f2) (env := env2) hx
+          have h2 := feval_or_false (Am := Am) (G := G) (O := O) (P := P) (f := f1) (env := env2) hx
           simp only [fevalA] at h2 ⊢
           rw [heq, h2]
         · cases h
@@ -396,9 +397,9 @@ theorem envOk_letDrop {G : Graph} {O : Oracle} {P : Program} {K : Id → Option 
     obtain ⟨v, h1, h2, h3⟩ := h z y k hz
     exact ⟨v, by simpa [env_bind, env_vars, lookup_var, hzx] using h1, h2, h3⟩
 
-theorem toSigned_inv {Q : Program} {fuel : Int} {env : Env} {a : Expr} {v : Value}
-    (h : feval G O Q fuel env (.BVUnsignedToSigned a) = .Ok v) :
-    ∃ w x, v = .BVV true w x ∧ feval G O Q fuel env a = .Ok (.BVV false w x) := by
+theorem toSigned_inv {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {a : Expr} {v : Value}
+    (h : fevalA Am G O Q fuel env (.BVUnsignedToSigned a) = .Ok v) :
+    ∃ w x, v = .BVV true w x ∧ fevalA Am G O Q fuel env a = .Ok (.BVV false w x) := by
   simp only [fevalA] at h
   split at h
   · next va ha =>
@@ -408,9 +409,9 @@ theorem toSigned_inv {Q : Program} {fuel : Int} {env : Env} {a : Expr} {v : Valu
   · cases h
   · cases h
 
-theorem toUnsigned_inv {Q : Program} {fuel : Int} {env : Env} {a : Expr} {v : Value}
-    (h : feval G O Q fuel env (.BVSignedToUnsigned a) = .Ok v) :
-    ∃ w x, v = .BVV false w x ∧ feval G O Q fuel env a = .Ok (.BVV true w x) := by
+theorem toUnsigned_inv {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {a : Expr} {v : Value}
+    (h : fevalA Am G O Q fuel env (.BVSignedToUnsigned a) = .Ok v) :
+    ∃ w x, v = .BVV false w x ∧ fevalA Am G O Q fuel env a = .Ok (.BVV true w x) := by
   simp only [fevalA] at h
   split at h
   · next va ha =>
@@ -422,9 +423,9 @@ theorem toUnsigned_inv {Q : Program} {fuel : Int} {env : Env} {a : Expr} {v : Va
 
 /-- What is lowered to the signed view of `a'` is a signed bit-vector, whose unsigned view is the
 value of `a'`. -/
-theorem unsigned_of {Q : Program} {env : Env} {a' : Expr} {w x : Int} {m : Int}
-    (h : ∀ f : Int, m ≤ f → feval G O Q f env (.BVUnsignedToSigned a') = .Ok (.BVV true w x)) :
-    ∀ f : Int, m ≤ f → feval G O Q f env a' = .Ok (.BVV false w x) := by
+theorem unsigned_of {Am : Asm} {Q : Program} {env : Env} {a' : Expr} {w x : Int} {m : Int}
+    (h : ∀ f : Int, m ≤ f → fevalA Am G O Q f env (.BVUnsignedToSigned a') = .Ok (.BVV true w x)) :
+    ∀ f : Int, m ≤ f → fevalA Am G O Q f env a' = .Ok (.BVV false w x) := by
   intro f hf
   obtain ⟨w', x', he, h'⟩ := toSigned_inv (h f hf)
   cases he
@@ -432,39 +433,39 @@ theorem unsigned_of {Q : Program} {env : Env} {a' : Expr} {w x : Int} {m : Int}
 
 /-! ### Bit-vectors -/
 
-theorem toSigned_ok {Q : Program} {fuel : Int} {env : Env} {a : Expr} {w x : Int}
-    (h : feval G O Q fuel env a = .Ok (.BVV false w x)) :
-    feval G O Q fuel env (.BVUnsignedToSigned a) = .Ok (.BVV true w x) := by
+theorem toSigned_ok {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {a : Expr} {w x : Int}
+    (h : fevalA Am G O Q fuel env a = .Ok (.BVV false w x)) :
+    fevalA Am G O Q fuel env (.BVUnsignedToSigned a) = .Ok (.BVV true w x) := by
   simp only [fevalA, h]
 
-theorem toUnsigned_ok {Q : Program} {fuel : Int} {env : Env} {a : Expr} {w x : Int}
-    (h : feval G O Q fuel env a = .Ok (.BVV true w x)) :
-    feval G O Q fuel env (.BVSignedToUnsigned a) = .Ok (.BVV false w x) := by
+theorem toUnsigned_ok {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {a : Expr} {w x : Int}
+    (h : fevalA Am G O Q fuel env a = .Ok (.BVV true w x)) :
+    fevalA Am G O Q fuel env (.BVSignedToUnsigned a) = .Ok (.BVV false w x) := by
   simp only [fevalA, h]
 
-theorem feval_bin {Q : Program} {fuel : Int} {env : Env} (o : BvBin) (a b : Expr) :
-    feval G O Q fuel env (o.e a b) =
-      match feval G O Q fuel env a with
+theorem feval_bin {Am : Asm} {Q : Program} {fuel : Int} {env : Env} (o : BvBin) (a b : Expr) :
+    fevalA Am G O Q fuel env (o.e a b) =
+      match fevalA Am G O Q fuel env a with
       | .Ok va =>
-        (match feval G O Q fuel env b with
+        (match fevalA Am G O Q fuel env b with
         | .Ok vb => o.f va vb
         | .Stuck => .Stuck
         | .OutOfFuel => .OutOfFuel)
       | .Stuck => .Stuck
       | .OutOfFuel => .OutOfFuel := by
   cases o <;> simp only [BvBin.e, BvBin.f, fevalA] <;>
-    (generalize feval G O Q fuel env a = ra
-     generalize feval G O Q fuel env b = rb
+    (generalize fevalA Am G O Q fuel env a = ra
+     generalize fevalA Am G O Q fuel env b = rb
      cases ra <;> cases rb <;> rfl)
 
-theorem feval_un {Q : Program} {fuel : Int} {env : Env} (o : BvUn) (a : Expr) :
-    feval G O Q fuel env (o.e a) =
-      match feval G O Q fuel env a with
+theorem feval_un {Am : Asm} {Q : Program} {fuel : Int} {env : Env} (o : BvUn) (a : Expr) :
+    fevalA Am G O Q fuel env (o.e a) =
+      match fevalA Am G O Q fuel env a with
       | .Ok va => o.f va
       | .Stuck => .Stuck
       | .OutOfFuel => .OutOfFuel := by
   cases o <;> simp only [BvUn.e, BvUn.f, fevalA] <;>
-    (generalize feval G O Q fuel env a = ra
+    (generalize fevalA Am G O Q fuel env a = ra
      cases ra with
      | Ok va => cases va <;> rfl
      | _ => rfl)
@@ -724,19 +725,19 @@ theorem un_bits {o : BvUn} {s : Bool} {u v x : Int} {r : Value} (hw : o.width u 
       exact ⟨r', hr, hw0, h0, h1⟩
     · cases hw
 
-theorem eval_bin_inv {Q : Program} {fuel : Int} {env : Env} {a b : Expr} {v : Value}
+theorem eval_bin_inv {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {a b : Expr} {v : Value}
     {F : Expr → Expr → Expr} {g : Value → Value → Result Value}
-    (hF : ∀ a b, feval G O Q fuel env (F a b) =
-      match feval G O Q fuel env a with
+    (hF : ∀ a b, fevalA Am G O Q fuel env (F a b) =
+      match fevalA Am G O Q fuel env a with
       | .Ok va =>
-        (match feval G O Q fuel env b with
+        (match fevalA Am G O Q fuel env b with
         | .Ok vb => g va vb
         | .Stuck => .Stuck
         | .OutOfFuel => .OutOfFuel)
       | .Stuck => .Stuck
       | .OutOfFuel => .OutOfFuel)
-    (h : feval G O Q fuel env (F a b) = .Ok v) :
-    ∃ va vb, feval G O Q fuel env a = .Ok va ∧ feval G O Q fuel env b = .Ok vb ∧ g va vb = .Ok v := by
+    (h : fevalA Am G O Q fuel env (F a b) = .Ok v) :
+    ∃ va vb, fevalA Am G O Q fuel env a = .Ok va ∧ fevalA Am G O Q fuel env b = .Ok vb ∧ g va vb = .Ok v := by
   rw [hF] at h
   split at h
   · split at h
@@ -754,12 +755,12 @@ local macro "signed_res" h:ident : tactic => `(tactic| (
     | skip))
 
 /-- A conditional of signed views is the signed view of the conditional. -/
-theorem ite_signed {Q : Program} {fuel : Int} {env : Env} {c a b : Expr} {v : Value}
-    (h : feval G O Q fuel env (.IfExpr c (.BVUnsignedToSigned a) (.BVUnsignedToSigned b)) =
+theorem ite_signed {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {c a b : Expr} {v : Value}
+    (h : fevalA Am G O Q fuel env (.IfExpr c (.BVUnsignedToSigned a) (.BVUnsignedToSigned b)) =
       .Ok v) :
-    feval G O Q fuel env (.BVUnsignedToSigned (.IfExpr c a b)) = .Ok v := by
+    fevalA Am G O Q fuel env (.BVUnsignedToSigned (.IfExpr c a b)) = .Ok v := by
   simp only [fevalA] at h ⊢
-  generalize feval_bool G O Q fuel env c = rc at h ⊢
+  generalize feval_boolA Am G O Q fuel env c = rc at h ⊢
   cases rc with
   | Ok bc =>
     cases bc
@@ -771,28 +772,28 @@ theorem ite_signed {Q : Program} {fuel : Int} {env : Env} {c a b : Expr} {v : Va
   | OutOfFuel => cases h
 
 /-- What `signedOut` says of an expression: its values are signed bit-vectors. -/
-theorem signedOut_val {Q : Program} {fuel : Int} {env : Env} {e : Expr} {v : Value}
-    (hs : signedOut e = true) (h : feval G O Q fuel env e = .Ok v) : ∃ w x, v = .BVV true w x := by
+theorem signedOut_val {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {e : Expr} {v : Value}
+    (hs : signedOut e = true) (h : fevalA Am G O Q fuel env e = .Ok v) : ∃ w x, v = .BVV true w x := by
   unfold signedOut at hs
   split at hs
   · obtain ⟨va, vb, ha, _, hv⟩ := eval_bin_inv (F := .Division) (g := arith_div) (fun a b => by
       simp only [fevalA]
-      generalize feval G O Q fuel env a = ra
-      generalize feval G O Q fuel env b = rb
+      generalize fevalA Am G O Q fuel env a = ra
+      generalize fevalA Am G O Q fuel env b = rb
       cases ra <;> cases rb <;> rfl) h
     obtain ⟨w, x, rfl, _⟩ := toSigned_inv ha
     simp only [arith_div] at hv; signed_res hv
   · obtain ⟨va, vb, ha, _, hv⟩ := eval_bin_inv (F := .Remainder) (g := arith_rem) (fun a b => by
       simp only [fevalA]
-      generalize feval G O Q fuel env a = ra
-      generalize feval G O Q fuel env b = rb
+      generalize fevalA Am G O Q fuel env a = ra
+      generalize fevalA Am G O Q fuel env b = rb
       cases ra <;> cases rb <;> rfl) h
     obtain ⟨w, x, rfl, _⟩ := toSigned_inv ha
     simp only [arith_rem] at hv; signed_res hv
   · obtain ⟨va, vb, ha, _, hv⟩ := eval_bin_inv (F := .Modulo) (g := arith_mod) (fun a b => by
       simp only [fevalA]
-      generalize feval G O Q fuel env a = ra
-      generalize feval G O Q fuel env b = rb
+      generalize fevalA Am G O Q fuel env a = ra
+      generalize fevalA Am G O Q fuel env b = rb
       cases ra <;> cases rb <;> rfl) h
     obtain ⟨w, x, rfl, _⟩ := toSigned_inv ha
     simp only [arith_mod] at hv; signed_res hv
@@ -811,8 +812,8 @@ theorem signedOut_val {Q : Program} {fuel : Int} {env : Env} {e : Expr} {v : Val
   · cases hs
 
 /-- What `widthE` says of an expression: the width of its values. -/
-theorem widthE_val {Q : Program} : ∀ {fuel : Int} {env : Env} {e : Expr} {u : Int} {s : Bool}
-    {w x : Int}, widthE e = some u → feval G O Q fuel env e = .Ok (.BVV s w x) → w = u
+theorem widthE_val {Am : Asm} {Q : Program} : ∀ {fuel : Int} {env : Env} {e : Expr} {u : Int} {s : Bool}
+    {w x : Int}, widthE e = some u → fevalA Am G O Q fuel env e = .Ok (.BVV s w x) → w = u
   | fuel, env, .BVLiteral _ _ _, u, s, w, x, hw, h => by
     simp only [widthE, Option.some.injEq] at hw
     simp only [fevalA] at h
@@ -908,10 +909,10 @@ theorem envOk_forall {K : Id → Option Id} {T : Id → Option (Id × List Ty ×
       exact this
     · cases hz
 
-theorem instance_one {Q : Program} {fuel : Int} {tys : List TypeBinding} {vars : List Binding}
+theorem instance_one {Am : Asm} {Q : Program} {fuel : Int} {tys : List TypeBinding} {vars : List Binding}
     {x : Id} {T : Ty} {w : Value} {b : Expr} :
-    finstance G O Q fuel (.Env tys vars) [.Param x T] [w] b =
-      feval G O Q fuel (.Env tys (.Binding x w :: vars)) b := by
+    finstanceA Am G O Q fuel (.Env tys vars) [.Param x T] [w] b =
+      fevalA Am G O Q fuel (.Env tys (.Binding x w :: vars)) b := by
   simp [finstanceA, param_ids, bind_all, append_env]
 
 /-- The value `w` is of the type `T`, of the integers or the Booleans. -/
@@ -947,10 +948,10 @@ theorem pht_one (hO : O.Sound) {Q : Program} {env : Env} {x : Id} {T : Ty} {k : 
       rw [hO.has_type _ _ _ _ (hw w)]
       rcases hT with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> cases w <;> simp [primOf]
 
-theorem feval_list_cons_ok {Q : Program} {fuel : Int} {env : Env} {a : Expr}
+theorem feval_list_cons_ok {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {a : Expr}
     {es : List Expr} {v : Value} {vs : List Value}
-    (h : feval_list G O Q fuel env (a :: es) = .Ok (v :: vs)) :
-    feval G O Q fuel env a = .Ok v ∧ feval_list G O Q fuel env es = .Ok vs := by
+    (h : feval_listA Am G O Q fuel env (a :: es) = .Ok (v :: vs)) :
+    fevalA Am G O Q fuel env a = .Ok v ∧ feval_listA Am G O Q fuel env es = .Ok vs := by
   rw [feval_listA] at h
   split at h
   · next w hw =>
@@ -963,13 +964,13 @@ theorem feval_list_cons_ok {Q : Program} {fuel : Int} {env : Env} {a : Expr}
 
 /-- Binding the arguments of a call to the parameters of a refinement of its result gives these
 parameters the values of the lowered arguments. -/
-theorem bind_ref {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {B : Int}
+theorem bind_ref {Am : Asm} {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {B : Int}
     {env' : Env} :
     ∀ {xs : List Id} {es' : List Expr} {ks : List LK} {vs vs' : List Value} {bs : List Binding},
     Has T Cd (.tuple ks) (.TupleV vs) → VKs K C ks vs vs' →
-    (∀ f, B ≤ f → feval_list G O P f env' es' = .Ok vs') → bind_all xs vs = .Ok bs →
+    (∀ f, B ≤ f → feval_listA Am G O P f env' es' = .Ok vs') → bind_all xs vs = .Ok bs →
     ∀ x e k, (xs.zip (es'.zip ks)).lookup x = some (e, k) → ∃ u u', lookup_var bs x = .Ok u ∧
-      (∀ f, B ≤ f → feval G O P f env' e = .Ok u') ∧ VK K C k u u' ∧ Has T Cd k u
+      (∀ f, B ≤ f → fevalA Am G O P f env' e = .Ok u') ∧ VK K C k u u' ∧ Has T Cd k u
   | [], _, _, _, _, _, _, _, _, _, x, e, k, h => by simp at h
   | _ :: _, [], _, _, _, _, _, _, _, _, x, e, k, h => by simp at h
   | _ :: _, _ :: _, [], _, _, _, _, _, _, _, x, e, k, h => by simp at h
@@ -1042,7 +1043,7 @@ theorem vr_eq {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → Option Id
     (hs : ∀ c, sort_equality Ps c = none) (hne : ∀ c, sort_equality P c = none) :
     ∀ (n : Nat) {k : LK} {a b a' b' : Value}, sizeOf a < n → eqKind E k = true →
       Has T Cd k a → Has T Cd k b → VR K C a a' → VR K C b b' →
-      ∃ r : Bool, O.value_eq Ps a b = .Ok r ∧ O.value_eq P a' b' = .Ok r
+      ∃ r : Bool, O.value_eq Ps fuel a b = .Ok r ∧ O.value_eq P fuel a' b' = .Ok r
   | 0, _, _, _, _, _, h, _, _, _, _, _ => by omega
   | n + 1, k, a, b, a', b', hn, hk, ha, hb, ra, rb => by
     cases k <;> simp only [eqKind] at hk <;> try cases hk
@@ -1089,15 +1090,15 @@ theorem vrs_eq {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → Option I
     ∀ (n : Nat) {ks : List LK} {vs ws vs' ws' : List Value}, sizeOf vs < n →
       ks.all (eqKind E) = true → Has T Cd (.tuple ks) (.TupleV vs) →
       Has T Cd (.tuple ks) (.TupleV ws) → VRs K C vs vs' → VRs K C ws ws' →
-      ∃ r : Bool, O.values_eq Ps vs ws = .Ok r ∧ O.values_eq P vs' ws' = .Ok r
+      ∃ r : Bool, O.values_eq Ps fuel vs ws = .Ok r ∧ O.values_eq P fuel vs' ws' = .Ok r
   | 0, _, _, _, _, _, h, _, _, _, _, _ => by omega
   | n + 1, _, _, _, _, _, hn, hk, .tupleNil, .tupleNil, .nil, .nil => by
     rw [hO.values_eq, hO.values_eq]; exact ⟨_, rfl, rfl⟩
   | n + 1, _, _, _, _, _, hn, hk, .tupleCons h1 hr1, .tupleCons h2 hr2, .cons r1 rs1,
       .cons r2 rs2 => by
     simp only [List.all_cons, Bool.and_eq_true] at hk
-    obtain ⟨r, e1, e2⟩ := vr_eq hO hK hE hs hne n (by simp at hn; omega) hk.1 h1 h2 r1 r2
-    obtain ⟨q, e3, e4⟩ := vrs_eq hO hK hE hs hne n (by simp at hn; omega) hk.2 hr1 hr2 rs1 rs2
+    obtain ⟨r, e1, e2⟩ := vr_eq (fuel := fuel) hO hK hE hs hne n (by simp at hn; omega) hk.1 h1 h2 r1 r2
+    obtain ⟨q, e3, e4⟩ := vrs_eq (fuel := fuel) hO hK hE hs hne n (by simp at hn; omega) hk.2 hr1 hr2 rs1 rs2
     rw [hO.values_eq, hO.values_eq]
     simp only [e1, e2]
     cases r
@@ -1107,8 +1108,8 @@ end
 /-- The equality of the semantics compares values of the input that `R` relates as it compares
 what they are related to in the lowered program. -/
 def EqOn (O : Oracle) (Ps P : Program) (R : Value → Value → Prop) : Prop :=
-  ∀ {a a' b b' : Value}, R a a' → R b b' →
-    ∃ r : Bool, O.value_eq Ps a b = .Ok r ∧ O.value_eq P a' b' = .Ok r
+  ∀ {fuel : Int} {a a' b b' : Value}, R a a' → R b b' →
+    ∃ r : Bool, O.value_eq Ps fuel a b = .Ok r ∧ O.value_eq P fuel a' b' = .Ok r
 
 /-- Values of a kind of elements whose equality is kept are equal in the input where what they
 are lowered to are equal in the lowered program. -/
@@ -1119,7 +1120,7 @@ theorem vh_eq {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → Option Id
     (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none)
     (hne : ∀ c, sort_equality P c = none) {e : EK} (hok : e.ok E = true) :
     EqOn O Ps P (VH T Cd K C e) := by
-  intro a a' b b' ha hb
+  intro fuel a a' b b' ha hb
   cases e with
   | prim =>
     obtain ⟨-, hp, rfl⟩ := ha
@@ -1140,7 +1141,7 @@ theorem vh_eq {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → Option Id
       simp [hO.values_eq]
     · simp [hij]
   | data s =>
-    exact vr_eq hO hK hE (hs s hok) hne (sizeOf a + 1) (Nat.lt_succ_self _) (k := .data s) hok
+    exact vr_eq (fuel := fuel) hO hK hE (hs s hok) hne (sizeOf a + 1) (Nat.lt_succ_self _) (k := .data s) hok
       ha.1 hb.1 ha.2 hb.2
 
 /-- A value that is lowered as an element of its kind is lowered as a value of that kind. -/
@@ -1248,11 +1249,11 @@ theorem ves_of_vks {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → V
 theorem set_contains_pw {O : Oracle} (hO : O.Sound) {Ps P : Program}
     {R : Value → Value → Prop} (hq : EqOn O Ps P R) {v v' : Value} (hv : R v v') :
     ∀ {xs xs' : List Value}, Pw R xs xs' →
-      O.set_contains Ps xs v = O.set_contains P xs' v'
+      O.set_contains Ps fuel xs v = O.set_contains P fuel xs' v'
   | [], [], _ => by rw [hO.set_contains, hO.set_contains]
   | x :: xs, x' :: xs', ⟨hx, hr⟩ => by
     rw [hO.set_contains, hO.set_contains]
-    obtain ⟨b, e1, e2⟩ := hq hx hv
+    obtain ⟨b, e1, e2⟩ := hq (fuel := fuel) hx hv
     simp only [e1, e2]
     split
     · rfl
@@ -1262,8 +1263,8 @@ theorem set_contains_pw {O : Oracle} (hO : O.Sound) {Ps P : Program}
 /-- Adding an element to the elements of a set, and what it is lowered to to theirs. -/
 theorem set_insert_pw {O : Oracle} (hO : O.Sound) {Ps P : Program}
     {R : Value → Value → Prop} (hq : EqOn O Ps P R) {v v' : Value} (hv : R v v')
-    {xs xs' ys : List Value} (hx : Pw R xs xs') (h : set_insert O Ps xs v = .Ok ys) :
-    ∃ ys', set_insert O P xs' v' = .Ok ys' ∧ Pw R ys ys' := by
+    {xs xs' ys : List Value} (hx : Pw R xs xs') (h : set_insert O Ps fuel xs v = .Ok ys) :
+    ∃ ys', set_insert O P fuel xs' v' = .Ok ys' ∧ Pw R ys ys' := by
   unfold set_insert at h ⊢
   rw [← set_contains_pw (Ps := Ps) hO hq hv hx]
   split at h
@@ -1281,8 +1282,8 @@ theorem set_insert_pw {O : Oracle} (hO : O.Sound) {Ps P : Program}
 theorem set_insert_all_pw {O : Oracle} (hO : O.Sound) {Ps P : Program}
     {R : Value → Value → Prop} (hq : EqOn O Ps P R) :
     ∀ {vs vs' xs xs' zs : List Value}, Pw R vs vs' → Pw R xs xs' →
-      set_insert_all O Ps xs vs = .Ok zs →
-      ∃ zs', set_insert_all O P xs' vs' = .Ok zs' ∧ Pw R zs zs'
+      set_insert_all O Ps fuel xs vs = .Ok zs →
+      ∃ zs', set_insert_all O P fuel xs' vs' = .Ok zs' ∧ Pw R zs zs'
   | [], [], xs, xs', zs, _, hx, h => by
     unfold set_insert_all at h ⊢
     cases h
@@ -1302,8 +1303,8 @@ lowered to. -/
 theorem set_filter_pw {O : Oracle} (hO : O.Sound) {Ps P : Program}
     {R : Value → Value → Prop} (hq : EqOn O Ps P R) {keep : Bool} :
     ∀ {xs xs' ys ys' zs : List Value}, Pw R xs xs' → Pw R ys ys' →
-      set_filter O Ps xs ys keep = .Ok zs →
-      ∃ zs', set_filter O P xs' ys' keep = .Ok zs' ∧ Pw R zs zs'
+      set_filter O Ps fuel xs ys keep = .Ok zs →
+      ∃ zs', set_filter O P fuel xs' ys' keep = .Ok zs' ∧ Pw R zs zs'
   | [], [], ys, ys', zs, _, _, h => by
     simp only [set_filter, Result.Ok.injEq] at h ⊢
     subst h
@@ -1332,7 +1333,7 @@ theorem map_get_pw {O : Oracle} (hO : O.Sound) {Ps P : Program}
     {Rk Rw : Value → Value → Prop} (hq : EqOn O Ps P Rk) {a a' d d' : Value} (ha : Rk a a')
     (hd : Rw d d') :
     ∀ {xs xs' : List MapEntry} {r : Value}, PwE Rk Rw xs xs' →
-      O.map_get Ps xs a d = .Ok r → ∃ r', O.map_get P xs' a' d' = .Ok r' ∧ Rw r r'
+      O.map_get Ps fuel xs a d = .Ok r → ∃ r', O.map_get P fuel xs' a' d' = .Ok r' ∧ Rw r r'
   | [], [], r, _, h => by
     rw [hO.map_get] at h
     cases h
@@ -1340,7 +1341,7 @@ theorem map_get_pw {O : Oracle} (hO : O.Sound) {Ps P : Program}
   | .MapEntry x y :: xs, .MapEntry x' y' :: xs', r, ⟨hx, hy, hr⟩, h => by
     rw [hO.map_get] at h
     rw [hO.map_get]
-    obtain ⟨b, e1, e2⟩ := hq hx ha
+    obtain ⟨b, e1, e2⟩ := hq (fuel := fuel) hx ha
     simp only [e1] at h
     simp only [e2]
     cases b
@@ -1354,14 +1355,14 @@ theorem map_get_pw {O : Oracle} (hO : O.Sound) {Ps P : Program}
 theorem map_remove_pw {O : Oracle} (hO : O.Sound) {Ps P : Program}
     {Rk Rw : Value → Value → Prop} (hq : EqOn O Ps P Rk) {a a' : Value} (ha : Rk a a') :
     ∀ {xs xs' : List MapEntry} {ys : List MapEntry}, PwE Rk Rw xs xs' →
-      map_remove O Ps xs a = .Ok ys → ∃ ys', map_remove O P xs' a' = .Ok ys' ∧ PwE Rk Rw ys ys'
+      map_remove O Ps fuel xs a = .Ok ys → ∃ ys', map_remove O P fuel xs' a' = .Ok ys' ∧ PwE Rk Rw ys ys'
   | [], [], ys, _, h => by
     simp only [map_remove] at h
     cases h
     exact ⟨[], by simp only [map_remove], trivial⟩
   | .MapEntry x y :: xs, .MapEntry x' y' :: xs', ys, ⟨hx, hy, hr⟩, h => by
     simp only [map_remove] at h ⊢
-    obtain ⟨b, e1, e2⟩ := hq hx ha
+    obtain ⟨b, e1, e2⟩ := hq (fuel := fuel) hx ha
     simp only [e1] at h
     simp only [e2]
     cases b
@@ -1382,8 +1383,8 @@ theorem map_remove_pw {O : Oracle} (hO : O.Sound) {Ps P : Program}
 theorem map_put_pw {O : Oracle} (hO : O.Sound) {Ps P : Program}
     {Rk Rw : Value → Value → Prop} (hq : EqOn O Ps P Rk) {a a' v v' : Value} (ha : Rk a a')
     (hv : Rw v v') {xs xs' ys : List MapEntry} (hxs : PwE Rk Rw xs xs')
-    (h : map_put O Ps xs a v = .Ok ys) :
-    ∃ ys', map_put O P xs' a' v' = .Ok ys' ∧ PwE Rk Rw ys ys' := by
+    (h : map_put O Ps fuel xs a v = .Ok ys) :
+    ∃ ys', map_put O P fuel xs' a' v' = .Ok ys' ∧ PwE Rk Rw ys ys' := by
   simp only [map_put] at h ⊢
   split at h
   · next zs hz =>
@@ -1398,8 +1399,8 @@ theorem map_without_pw {O : Oracle} (hO : O.Sound) {Ps P : Program}
     {Rk Rw : Value → Value → Prop} (hq : EqOn O Ps P Rk) {ks ks' : List Value}
     (hks : Pw Rk ks ks') :
     ∀ {xs xs' : List MapEntry} {ys : List MapEntry}, PwE Rk Rw xs xs' →
-      map_without O Ps xs ks = .Ok ys →
-        ∃ ys', map_without O P xs' ks' = .Ok ys' ∧ PwE Rk Rw ys ys'
+      map_without O Ps fuel xs ks = .Ok ys →
+        ∃ ys', map_without O P fuel xs' ks' = .Ok ys' ∧ PwE Rk Rw ys ys'
   | [], [], ys, _, h => by
     simp only [map_without] at h
     cases h
@@ -1430,8 +1431,8 @@ theorem map_take_pw {O : Oracle} (hO : O.Sound) {Ps P : Program}
     {Rk Rw : Value → Value → Prop} (hq : EqOn O Ps P Rk) {xs xs' : List MapEntry} {d d' : Value}
     (hxs : PwE Rk Rw xs xs') (hd : Rw d d') :
     ∀ {ks ks' : List Value} {acc acc' zs : List MapEntry}, Pw Rk ks ks' →
-      PwE Rk Rw acc acc' → map_take O Ps acc ks xs d = .Ok zs →
-        ∃ zs', map_take O P acc' ks' xs' d' = .Ok zs' ∧ PwE Rk Rw zs zs'
+      PwE Rk Rw acc acc' → map_take O Ps fuel acc ks xs d = .Ok zs →
+        ∃ zs', map_take O P fuel acc' ks' xs' d' = .Ok zs' ∧ PwE Rk Rw zs zs'
   | [], [], acc, acc', zs, _, hacc, h => by
     simp only [map_take] at h
     cases h
@@ -1455,11 +1456,11 @@ theorem map_take_pw {O : Oracle} (hO : O.Sound) {Ps P : Program}
 
 /-- The merge of the set `ks` of keys and of the maps `m1` and `m2`, as the semantics merges
 them: the keys of `ks` take their values in `m1`, the others in `m2`. -/
-def mergeRes (O : Oracle) (P : Program) (ks m1 m2 : Value) : Result Value :=
+def mergeRes (O : Oracle) (P : Program) (fuel : Int) (ks m1 m2 : Value) : Result Value :=
   match m1, m2 with
   | .MapV _ _ xs d1, .MapV kt vt ys d2 =>
-    match map_without O P ys (set_elems ks) with
-    | .Ok rest => match map_take O P rest (set_elems ks) xs d1 with
+    match map_without O P fuel ys (set_elems ks) with
+    | .Ok rest => match map_take O P fuel rest (set_elems ks) xs d1 with
       | .Ok zs => .Ok (.MapV kt vt zs d2)
       | .Stuck => .Stuck
       | .OutOfFuel => .OutOfFuel
@@ -1482,7 +1483,7 @@ two maps of values that values of the input are lowered to, with the fuel `2` or
 def MergeOk (G : Graph) (O : Oracle) (P : Program) (g : Id) : Prop :=
   ∀ kk w ks m1 m2 r, kk.key = true → w.key = true → SetLow kk ks → MapLow kk w m1 →
     MapLow kk w m2 →
-    mergeRes O P ks m1 m2 = .Ok r → ∀ fuel, 2 ≤ fuel → ∀ tps tenv,
+    ∀ f0, mergeRes O P f0 ks m1 m2 = .Ok r → ∀ fuel, 2 ≤ fuel → ∀ tps tenv,
       fcall G O P fuel g tps tenv [ks, m1, m2] = .Ok r
 
 /-- The function `g` of the lowered program evaluates to the constant map of its argument, with
@@ -1513,7 +1514,7 @@ open Classical in
 /-- The equality of the semantics on primitive values is their equality. -/
 theorem veq_prim {O : Oracle} (hO : O.Sound) {P : Program} {x v : Value}
     (hx : IsPrim x = true) (hv : IsPrim v = true) :
-    O.value_eq P x v = .Ok (decide (x = v)) := by
+    O.value_eq P fuel x v = .Ok (decide (x = v)) := by
   rw [hO.value_eq]
   cases x <;> simp [IsPrim] at hx <;> cases v <;> simp_all [IsPrim]
 
@@ -1530,7 +1531,7 @@ theorem vr_close {O : Oracle} (hO : O.Sound) {Ps : Program} {K : Id → Option I
     (hs : ∀ c, sort_equality Ps c = none) :
     ∀ (n : Nat) {k : LK} {x y y' : Value}, sizeOf x < n → eqKind E k = true →
       Has T Cd k x → Has T Cd k y →
-      (O.value_eq Ps x y = .Ok true ∨ O.value_eq Ps y x = .Ok true) → VR K C y y' → VR K C x y'
+      (O.value_eq Ps fuel x y = .Ok true ∨ O.value_eq Ps fuel y x = .Ok true) → VR K C y y' → VR K C x y'
   | 0, _, _, _, _, h, _, _, _, _, _ => by omega
   | n + 1, k, x, y, y', hn, hk, hx, hy, he, ry => by
     cases k <;> simp only [eqKind] at hk <;> try cases hk
@@ -1542,7 +1543,7 @@ theorem vr_close {O : Oracle} (hO : O.Sound) {Ps : Program} {K : Id → Option I
       cases ry with
       | prim hp => simp [IsPrim] at hp
       | adt hKd r2 =>
-      have hcd : c = d ∧ (O.values_eq Ps vs ws = .Ok true ∨ O.values_eq Ps ws vs = .Ok true) := by
+      have hcd : c = d ∧ (O.values_eq Ps fuel vs ws = .Ok true ∨ O.values_eq Ps fuel ws vs = .Ok true) := by
         rcases he with he | he <;> rw [hO.value_eq] at he <;> simp only [hs] at he <;>
           (split at he
            · next h => exact ⟨by first | exact h | exact h.symm, by first | exact .inl he | exact .inr he⟩
@@ -1569,14 +1570,14 @@ theorem vrs_close {O : Oracle} (hO : O.Sound) {Ps : Program} {K : Id → Option 
     ∀ (n : Nat) {ks : List LK} {vs ws ws' : List Value}, sizeOf vs < n →
       ks.all (eqKind E) = true → Has T Cd (.tuple ks) (.TupleV vs) →
       Has T Cd (.tuple ks) (.TupleV ws) →
-      (O.values_eq Ps vs ws = .Ok true ∨ O.values_eq Ps ws vs = .Ok true) → VRs K C ws ws' →
+      (O.values_eq Ps fuel vs ws = .Ok true ∨ O.values_eq Ps fuel ws vs = .Ok true) → VRs K C ws ws' →
       VRs K C vs ws'
   | 0, _, _, _, _, h, _, _, _, _, _ => by omega
   | n + 1, _, _, _, _, hn, hk, .tupleNil, .tupleNil, _, .nil => .nil
   | n + 1, _, _, _, _, hn, hk, .tupleCons h1 hr1, .tupleCons h2 hr2, he, .cons r2 rs2 => by
     simp only [List.all_cons, Bool.and_eq_true] at hk
-    have hh : ∀ {a b : Value} {as bs : List Value}, O.values_eq Ps (a :: as) (b :: bs) = .Ok true →
-        O.value_eq Ps a b = .Ok true ∧ O.values_eq Ps as bs = .Ok true := by
+    have hh : ∀ {a b : Value} {as bs : List Value}, O.values_eq Ps fuel (a :: as) (b :: bs) = .Ok true →
+        O.value_eq Ps fuel a b = .Ok true ∧ O.values_eq Ps fuel as bs = .Ok true := by
       intro a b as bs h
       rw [hO.values_eq] at h
       simp only [] at h
@@ -1600,7 +1601,7 @@ theorem vh_close {O : Oracle} (hO : O.Sound) {Ps : Program} {K : Id → Option I
     (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
     (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none) {e : EK} (hok : e.ok E = true)
     {x y y' : Value} (hx : Has T Cd e.lk x)
-    (he : O.value_eq Ps x y = .Ok true ∨ O.value_eq Ps y x = .Ok true)
+    (he : O.value_eq Ps fuel x y = .Ok true ∨ O.value_eq Ps fuel y x = .Ok true)
     (hy : VH T Cd K C e y y') : VH T Cd K C e x y' := by
   refine ⟨hx, ?_⟩
   cases e with
@@ -1641,8 +1642,8 @@ theorem pm_vh {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value 
 open Classical in
 /-- Whether a value is in a list whose elements the equality compares with it. -/
 theorem contains_ok {O : Oracle} (hO : O.Sound) {P : Program} {v : Value} :
-    ∀ {xs : List Value}, (∀ x ∈ xs, ∃ b, O.value_eq P x v = .Ok b) →
-      O.set_contains P xs v = .Ok (decide (∃ x ∈ xs, O.value_eq P x v = .Ok true))
+    ∀ {xs : List Value}, (∀ x ∈ xs, ∃ b, O.value_eq P fuel x v = .Ok b) →
+      O.set_contains P fuel xs v = .Ok (decide (∃ x ∈ xs, O.value_eq P fuel x v = .Ok true))
   | [], _ => by rw [hO.set_contains]; simp
   | x :: xs, h => by
     obtain ⟨b, hb⟩ := h x (.head _)
@@ -1665,8 +1666,8 @@ theorem contains_ok {O : Oracle} (hO : O.Sound) {P : Program} {v : Value} :
 
 /-- A value that is in a list is equal to one of its elements. -/
 theorem contains_true {O : Oracle} (hO : O.Sound) {P : Program} {v : Value} :
-    ∀ {xs : List Value}, O.set_contains P xs v = .Ok true →
-      ∃ x ∈ xs, O.value_eq P x v = .Ok true
+    ∀ {xs : List Value}, O.set_contains P fuel xs v = .Ok true →
+      ∃ x ∈ xs, O.value_eq P fuel x v = .Ok true
   | [], h => by rw [hO.set_contains] at h; simp at h
   | x :: xs, h => by
     rw [hO.set_contains] at h
@@ -1685,7 +1686,7 @@ are lowered to, member by member. -/
 theorem set_contains_pm {O : Oracle} (hO : O.Sound) {Ps P : Program}
     {R : Value → Value → Prop} (hq : EqOn O Ps P R) {v v' : Value} (hv : R v v')
     {xs xs' : List Value} (h : Pm R xs xs') :
-    O.set_contains Ps xs v = O.set_contains P xs' v' := by
+    O.set_contains Ps fuel xs v = O.set_contains P fuel xs' v' := by
   rw [contains_ok hO (fun x hx => let ⟨_, _, r⟩ := h.1 x hx; let ⟨b, e1, _⟩ := hq r hv; ⟨b, e1⟩),
     contains_ok hO (fun x' hx' => let ⟨_, _, r⟩ := h.2 x' hx'; let ⟨b, _, e2⟩ := hq r hv; ⟨b, e2⟩)]
   congr 1
@@ -1706,8 +1707,8 @@ theorem set_contains_pm {O : Oracle} (hO : O.Sound) {Ps P : Program}
 member. -/
 theorem set_insert_pm {O : Oracle} (hO : O.Sound) {Ps P : Program}
     {R : Value → Value → Prop} (hq : EqOn O Ps P R) {v v' : Value} (hv : R v v')
-    {xs xs' ys : List Value} (hx : Pm R xs xs') (h : set_insert O Ps xs v = .Ok ys) :
-    ∃ ys', set_insert O P xs' v' = .Ok ys' ∧ Pm R ys ys' := by
+    {xs xs' ys : List Value} (hx : Pm R xs xs') (h : set_insert O Ps fuel xs v = .Ok ys) :
+    ∃ ys', set_insert O P fuel xs' v' = .Ok ys' ∧ Pm R ys ys' := by
   unfold set_insert at h ⊢
   rw [← set_contains_pm (Ps := Ps) hO hq hv hx]
   split at h
@@ -1723,13 +1724,13 @@ theorem set_insert_pm {O : Oracle} (hO : O.Sound) {Ps P : Program}
 
 /-- The list `zs` holds values of `L` and, for each value of `L`, that value or one that is
 equal to it. -/
-def SetOf (O : Oracle) (P : Program) (zs L : List Value) : Prop :=
-  (∀ z ∈ zs, z ∈ L) ∧ ∀ v ∈ L, v ∈ zs ∨ ∃ z ∈ zs, O.value_eq P z v = .Ok true
+def SetOf (O : Oracle) (P : Program) (fuel : Int) (zs L : List Value) : Prop :=
+  (∀ z ∈ zs, z ∈ L) ∧ ∀ v ∈ L, v ∈ zs ∨ ∃ z ∈ zs, O.value_eq P fuel z v = .Ok true
 
 /-- Adding elements to the elements of a set keeps these and makes a set of all of them. -/
 theorem insert_all_setOf {O : Oracle} (hO : O.Sound) {P : Program} :
-    ∀ {vs xs zs : List Value}, set_insert_all O P xs vs = .Ok zs →
-      (∀ x ∈ xs, x ∈ zs) ∧ SetOf O P zs (xs ++ vs)
+    ∀ {vs xs zs : List Value}, set_insert_all O P fuel xs vs = .Ok zs →
+      (∀ x ∈ xs, x ∈ zs) ∧ SetOf O P fuel zs (xs ++ vs)
   | [], xs, zs, h => by
     unfold set_insert_all at h
     cases h
@@ -1740,7 +1741,7 @@ theorem insert_all_setOf {O : Oracle} (hO : O.Sound) {P : Program} :
     · next ys hys =>
       obtain ⟨hsub, ⟨hzL, hL⟩⟩ := insert_all_setOf hO h
       have hy : (∀ x ∈ xs, x ∈ ys) ∧ (∀ y ∈ ys, y = v ∨ y ∈ xs) ∧
-          (v ∈ ys ∨ ∃ y ∈ ys, O.value_eq P y v = .Ok true) := by
+          (v ∈ ys ∨ ∃ y ∈ ys, O.value_eq P fuel y v = .Ok true) := by
         unfold set_insert at hys
         split at hys
         · next b hb =>
@@ -1772,17 +1773,17 @@ open Classical in
 /-- Adding elements to the elements of a set, where the equality compares all of them, gives a
 set. -/
 theorem insert_all_ok {O : Oracle} (hO : O.Sound) {P : Program} {L : List Value}
-    (hL : ∀ a ∈ L, ∀ b ∈ L, ∃ r, O.value_eq P a b = .Ok r) :
+    (hL : ∀ a ∈ L, ∀ b ∈ L, ∃ r, O.value_eq P fuel a b = .Ok r) :
     ∀ {vs xs : List Value}, (∀ v ∈ vs, v ∈ L) → (∀ x ∈ xs, x ∈ L) →
-      ∃ zs, set_insert_all O P xs vs = .Ok zs
+      ∃ zs, set_insert_all O P fuel xs vs = .Ok zs
   | [], xs, _, _ => ⟨xs, by unfold set_insert_all; rfl⟩
   | v :: vs, xs, hv, hx => by
     have hc := contains_ok hO (v := v) (xs := xs) (P := P)
       (fun x hm => hL x (hx x hm) v (hv v (.head _)))
-    have hy : ∃ ys, set_insert O P xs v = .Ok ys ∧ ∀ y ∈ ys, y ∈ L := by
+    have hy : ∃ ys, set_insert O P fuel xs v = .Ok ys ∧ ∀ y ∈ ys, y ∈ L := by
       unfold set_insert
       rw [hc]
-      by_cases hin : ∃ x ∈ xs, O.value_eq P x v = .Ok true
+      by_cases hin : ∃ x ∈ xs, O.value_eq P fuel x v = .Ok true
       · simp only [hin, decide_true, dite_true]
         exact ⟨xs, rfl, hx⟩
       · simp only [hin, decide_false, Bool.false_eq_true, dite_false]
@@ -1799,9 +1800,9 @@ relation. -/
 theorem pm_setOf {O : Oracle} {Ps P : Program} {R : Value → Value → Prop} {H : Value → Prop}
     (hq : EqOn O Ps P R)
     (hcl : ∀ {x y y' : Value}, H x →
-      (O.value_eq Ps x y = .Ok true ∨ O.value_eq Ps y x = .Ok true) → R y y' → R x y')
-    {L L' zs zs' : List Value} (hH : ∀ x ∈ L, H x) (hL : Pm R L L') (h1 : SetOf O Ps zs L)
-    (h2 : SetOf O P zs' L') : Pm R zs zs' := by
+      (O.value_eq Ps fuel x y = .Ok true ∨ O.value_eq Ps fuel y x = .Ok true) → R y y' → R x y')
+    {L L' zs zs' : List Value} (hH : ∀ x ∈ L, H x) (hL : Pm R L L') (h1 : SetOf O Ps fuel zs L)
+    (h2 : SetOf O P fuel zs' L') : Pm R zs zs' := by
   refine ⟨fun z hz => ?_, fun z' hz' => ?_⟩
   · obtain ⟨p', hp', r⟩ := hL.1 z (h1.1 z hz)
     rcases h2.2 p' hp' with hp | ⟨z', hz', he⟩
@@ -1819,7 +1820,7 @@ theorem pm_setOf {O : Oracle} {Ps P : Program} {R : Value → Value → Prop} {H
 related to. -/
 theorem eq_of_pm {O : Oracle} {Ps P : Program} {R : Value → Value → Prop} (hq : EqOn O Ps P R)
     {L L' : List Value} (hL : ∀ x' ∈ L', ∃ x ∈ L, R x x') :
-    ∀ a ∈ L', ∀ b ∈ L', ∃ r, O.value_eq P a b = .Ok r := fun a ha b hb =>
+    ∀ a ∈ L', ∀ b ∈ L', ∃ r, O.value_eq P fuel a b = .Ok r := fun a ha b hb =>
   let ⟨_, _, ra⟩ := hL a ha
   let ⟨_, _, rb⟩ := hL b hb
   let ⟨r, _, e⟩ := hq ra rb
@@ -1828,8 +1829,8 @@ theorem eq_of_pm {O : Oracle} {Ps P : Program} {R : Value → Value → Prop} (h
 /-- Keeping the elements of a set that are, or are not, in another. -/
 theorem set_filter_eq {O : Oracle} (hO : O.Sound) {P : Program} {ys : List Value} {keep : Bool}
     {f : Value → Bool} :
-    ∀ {xs : List Value}, (∀ x ∈ xs, O.set_contains P ys x = .Ok (f x)) →
-      set_filter O P xs ys keep = .Ok (xs.filter fun x => f x == keep)
+    ∀ {xs : List Value}, (∀ x ∈ xs, O.set_contains P fuel ys x = .Ok (f x)) →
+      set_filter O P fuel xs ys keep = .Ok (xs.filter fun x => f x == keep)
   | [], _ => by simp [set_filter]
   | x :: xs, h => by
     simp only [set_filter, h x (.head _), set_filter_eq hO (xs := xs) (fun y hy => h y (.tail _ hy))]
@@ -1855,17 +1856,17 @@ lowered to, member by member. -/
 theorem set_filter_pm {O : Oracle} (hO : O.Sound) {Ps P : Program}
     {R : Value → Value → Prop} (hq : EqOn O Ps P R) {keep : Bool}
     {xs xs' ys ys' zs : List Value} (hx : Pm R xs xs') (hy : Pm R ys ys')
-    (h : set_filter O Ps xs ys keep = .Ok zs) :
-    ∃ zs', set_filter O P xs' ys' keep = .Ok zs' ∧ Pm R zs zs' := by
-  have hs : ∀ x ∈ xs, O.set_contains Ps ys x =
-      .Ok (decide (∃ y ∈ ys, O.value_eq Ps y x = .Ok true)) := fun x hm =>
+    (h : set_filter O Ps fuel xs ys keep = .Ok zs) :
+    ∃ zs', set_filter O P fuel xs' ys' keep = .Ok zs' ∧ Pm R zs zs' := by
+  have hs : ∀ x ∈ xs, O.set_contains Ps fuel ys x =
+      .Ok (decide (∃ y ∈ ys, O.value_eq Ps fuel y x = .Ok true)) := fun x hm =>
     contains_ok hO (fun y hm' =>
       let ⟨_, _, ry⟩ := hy.1 y hm'
       let ⟨_, _, rx⟩ := hx.1 x hm
       let ⟨b, e, _⟩ := hq ry rx
       ⟨b, e⟩)
-  have hs' : ∀ x' ∈ xs', O.set_contains P ys' x' =
-      .Ok (decide (∃ y ∈ ys', O.value_eq P y x' = .Ok true)) := fun x' hm =>
+  have hs' : ∀ x' ∈ xs', O.set_contains P fuel ys' x' =
+      .Ok (decide (∃ y ∈ ys', O.value_eq P fuel y x' = .Ok true)) := fun x' hm =>
     contains_ok hO (fun y hm' =>
       let ⟨_, _, ry⟩ := hy.2 y hm'
       let ⟨_, _, rx⟩ := hx.2 x' hm
@@ -1909,10 +1910,10 @@ member. -/
 theorem set_insert_all_pm {O : Oracle} (hO : O.Sound) {Ps P : Program}
     {R : Value → Value → Prop} {H : Value → Prop} (hq : EqOn O Ps P R)
     (hcl : ∀ {x y y' : Value}, H x →
-      (O.value_eq Ps x y = .Ok true ∨ O.value_eq Ps y x = .Ok true) → R y y' → R x y')
+      (O.value_eq Ps fuel x y = .Ok true ∨ O.value_eq Ps fuel y x = .Ok true) → R y y' → R x y')
     {xs xs' vs vs' zs : List Value} (hH : ∀ x ∈ xs ++ vs, H x) (hx : Pm R xs xs')
-    (hv : Pm R vs vs') (h : set_insert_all O Ps xs vs = .Ok zs) :
-    ∃ zs', set_insert_all O P xs' vs' = .Ok zs' ∧ Pm R zs zs' := by
+    (hv : Pm R vs vs') (h : set_insert_all O Ps fuel xs vs = .Ok zs) :
+    ∃ zs', set_insert_all O P fuel xs' vs' = .Ok zs' ∧ Pm R zs zs' := by
   have hL := pm_append hx hv
   obtain ⟨zs', hzs'⟩ := insert_all_ok hO (eq_of_pm hq hL.2) (xs := xs') (vs := vs')
     (fun v hm => List.mem_append.mpr (.inr hm)) (fun x hm => List.mem_append.mpr (.inl hm))
@@ -1923,8 +1924,8 @@ open Classical in
 /-- Whether elements are all in a set, where the equality compares them with its elements. -/
 theorem subset_ok {O : Oracle} (hO : O.Sound) {P : Program} {ys : List Value}
     {f : Value → Bool} :
-    ∀ {xs : List Value}, (∀ x ∈ xs, O.set_contains P ys x = .Ok (f x)) →
-      O.subset P xs ys = .Ok (xs.all f)
+    ∀ {xs : List Value}, (∀ x ∈ xs, O.set_contains P fuel ys x = .Ok (f x)) →
+      O.subset P fuel xs ys = .Ok (xs.all f)
   | [], _ => by rw [hO.subset]; simp
   | x :: xs, h => by
     rw [hO.subset]
@@ -1940,23 +1941,23 @@ open Classical in
 all in what those are lowered to, member by member. -/
 theorem subset_pm {O : Oracle} (hO : O.Sound) {Ps P : Program}
     {R : Value → Value → Prop} (hq : EqOn O Ps P R) {xs xs' ys ys' : List Value}
-    (hx : Pm R xs xs') (hy : Pm R ys ys') : O.subset Ps xs ys = O.subset P xs' ys' := by
-  have hs : ∀ x ∈ xs, O.set_contains Ps ys x =
-      .Ok (decide (∃ y ∈ ys, O.value_eq Ps y x = .Ok true)) := fun x hm =>
+    (hx : Pm R xs xs') (hy : Pm R ys ys') : O.subset Ps fuel xs ys = O.subset P fuel xs' ys' := by
+  have hs : ∀ x ∈ xs, O.set_contains Ps fuel ys x =
+      .Ok (decide (∃ y ∈ ys, O.value_eq Ps fuel y x = .Ok true)) := fun x hm =>
     contains_ok hO (fun y hm' =>
       let ⟨_, _, ry⟩ := hy.1 y hm'
       let ⟨_, _, rx⟩ := hx.1 x hm
       let ⟨b, e, _⟩ := hq ry rx
       ⟨b, e⟩)
-  have hs' : ∀ x' ∈ xs', O.set_contains P ys' x' =
-      .Ok (decide (∃ y ∈ ys', O.value_eq P y x' = .Ok true)) := fun x' hm =>
+  have hs' : ∀ x' ∈ xs', O.set_contains P fuel ys' x' =
+      .Ok (decide (∃ y ∈ ys', O.value_eq P fuel y x' = .Ok true)) := fun x' hm =>
     contains_ok hO (fun y hm' =>
       let ⟨_, _, ry⟩ := hy.2 y hm'
       let ⟨_, _, rx⟩ := hx.2 x' hm
       let ⟨b, _, e⟩ := hq ry rx
       ⟨b, e⟩)
-  have hf : ∀ {x x'}, R x x' → ((∃ y ∈ ys, O.value_eq Ps y x = .Ok true) ↔
-      (∃ y ∈ ys', O.value_eq P y x' = .Ok true)) := fun {x x'} r => by
+  have hf : ∀ {x x'}, R x x' → ((∃ y ∈ ys, O.value_eq Ps fuel y x = .Ok true) ↔
+      (∃ y ∈ ys', O.value_eq P fuel y x' = .Ok true)) := fun {x x'} r => by
     constructor
     · rintro ⟨y, hy1, he⟩
       obtain ⟨y', hy', ry⟩ := hy.1 y hy1
@@ -1984,14 +1985,14 @@ theorem subset_pm {O : Oracle} (hO : O.Sound) {Ps P : Program}
 theorem seteq_pm {O : Oracle} (hO : O.Sound) {Ps P : Program}
     {R : Value → Value → Prop} (hq : EqOn O Ps P R) {A B A' B' : Ty}
     {xs xs' ys ys' : List Value} (hx : Pm R xs xs') (hy : Pm R ys ys') :
-    O.value_eq Ps (.SetV A xs) (.SetV B ys) = O.value_eq P (.SetV A' xs') (.SetV B' ys') := by
+    O.value_eq Ps fuel (.SetV A xs) (.SetV B ys) = O.value_eq P fuel (.SetV A' xs') (.SetV B' ys') := by
   rw [hO.value_eq, hO.value_eq (P := P)]
   simp only []
   rw [subset_pm hO hq hx hy, subset_pm hO hq hy hx]
 
 /-- A set of `L` with more elements added is a set of `L` and of these. -/
-theorem setOf_extend {O : Oracle} {P : Program} {xs ys L M : List Value} (h1 : SetOf O P xs L)
-    (hsub : ∀ x ∈ xs, x ∈ ys) (h2 : SetOf O P ys (xs ++ M)) : SetOf O P ys (M ++ L) := by
+theorem setOf_extend {O : Oracle} {P : Program} {xs ys L M : List Value} (h1 : SetOf O P fuel xs L)
+    (hsub : ∀ x ∈ xs, x ∈ ys) (h2 : SetOf O P fuel ys (xs ++ M)) : SetOf O P fuel ys (M ++ L) := by
   refine ⟨fun y hy => ?_, fun u hu => ?_⟩
   · rcases List.mem_append.mp (h2.1 y hy) with hy | hy
     · exact List.mem_append.mpr (.inr (h1.1 y hy))
@@ -2003,10 +2004,10 @@ theorem setOf_extend {O : Oracle} {P : Program} {xs ys L M : List Value} (h1 : S
       · exact .inr ⟨x, hsub x hx, he⟩
 
 /-- A set that is built of elements is a set of the values of these. -/
-theorem flat_eval {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Program} {fuel : Int} {env : Env} :
+theorem flat_eval {Am : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Program} {fuel : Int} {env : Env} :
     ∀ (t : Expr) {es : List Expr} {v : Value}, flat t = some es →
-      feval G O Q fuel env t = .Ok v →
-      ∃ vs A xs, feval_list G O Q fuel env es = .Ok vs ∧ v = .SetV A xs ∧ SetOf O Q xs vs
+      fevalA Am G O Q fuel env t = .Ok v →
+      ∃ vs A xs, feval_listA Am G O Q fuel env es = .Ok vs ∧ v = .SetV A xs ∧ SetOf O Q fuel xs vs
   | .FiniteSet es T, es0, v, hf, hv => by
     simp only [flat, Option.some.injEq] at hf
     subst hf
@@ -2039,7 +2040,7 @@ theorem flat_eval {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Program} {fuel : 
               obtain ⟨vs, A', xs', hl, hw', hm⟩ := flat_eval hO t hes hw
               cases hw'
               simp only [set_elems] at hys
-              have h1 : set_insert_all O Q xs [va] = .Ok ys := by
+              have h1 : set_insert_all O Q fuel xs [va] = .Ok ys := by
                 simp only [set_insert_all, hys]
               obtain ⟨hsub, h2⟩ := insert_all_setOf hO h1
               exact ⟨va :: vs, A, ys, by rw [feval_listA]; simp only [ha, hl], rfl,
@@ -2052,11 +2053,12 @@ theorem flat_eval {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Program} {fuel : 
 
 /-- A set that is built of elements whose values the equality compares has, with any fuel that
 these evaluate with, a value that is a set of them. -/
-theorem flat_low {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} :
+theorem flat_low {Am : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {env : Env}
+    (hne : ∀ c, sort_equality P c = none) :
     ∀ (t' : Expr) {es' : List Expr} {ws : List Value}, flat t' = some es' →
-      (∀ a ∈ ws, ∀ b ∈ ws, ∃ r, O.value_eq P a b = .Ok r) →
-      ∃ A zs, SetOf O P zs ws ∧
-        ∀ f, feval_list G O P f env es' = .Ok ws → feval G O P f env t' = .Ok (.SetV A zs)
+      (∀ a ∈ ws, ∀ b ∈ ws, ∃ r, O.value_eq P fuel a b = .Ok r) →
+      ∃ A zs, SetOf O P fuel zs ws ∧
+        ∀ f, feval_listA Am G O P f env es' = .Ok ws → fevalA Am G O P f env t' = .Ok (.SetV A zs)
   | .FiniteSet es T, es0, ws, hf, hw => by
     simp only [flat, Option.some.injEq] at hf
     subst hf
@@ -2064,20 +2066,25 @@ theorem flat_low {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {env : En
       (fun _ h => by cases h)
     refine ⟨O.resolve (env_types env) T, zs, by simpa using (insert_all_setOf hO hzs).2,
       fun f h => ?_⟩
-    simp only [fevalA, h, hzs]
+    have hzs' : set_insert_all O P f [] ws = .Ok zs := by
+      rw [← hzs]
+      exact Inox.Bridge.Le.antisymm
+        (Inox.Bridge.le_set_insert_all hO (Inox.Bridge.veLe_fuel hO hne _ _))
+        (Inox.Bridge.le_set_insert_all hO (Inox.Bridge.veLe_fuel hO hne _ _))
+    simp only [fevalA, h, hzs']
   | .SetAdd t a, es0, ws, hf, hw => by
     simp only [flat, Option.map_eq_some_iff] at hf
     obtain ⟨es, hes, rfl⟩ := hf
     cases ws with
     | nil =>
-      obtain ⟨A, zs, h1, -⟩ := flat_low hO (G := G) (env := env) t hes hw
+      obtain ⟨A, zs, h1, -⟩ := flat_low hO hne (Am := Am) (G := G) (env := env) t hes hw
       refine ⟨A, zs, h1, fun f h => ?_⟩
       rw [feval_listA] at h
       split at h
       · split at h <;> cases h
       all_goals cases h
     | cons w ws =>
-      obtain ⟨A, zs, h1, h3⟩ := flat_low hO (G := G) (env := env) t hes
+      obtain ⟨A, zs, h1, h3⟩ := flat_low hO hne (Am := Am) (G := G) (env := env) t hes
         (fun x hx y hy => hw x (.tail _ hx) y (.tail _ hy))
       obtain ⟨ys, hys⟩ := insert_all_ok hO hw (xs := zs) (vs := [w]) (fun _ h => by
         rcases List.mem_singleton.mp h with rfl; exact .head _)
@@ -2085,16 +2092,19 @@ theorem flat_low {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {env : En
       obtain ⟨hsub, h2⟩ := insert_all_setOf hO hys
       refine ⟨A, ys, setOf_extend h1 hsub h2 (M := [w]), fun f h => ?_⟩
       obtain ⟨e1, e2⟩ := feval_list_cons_ok h
-      have hys' : set_insert O P zs w = .Ok ys := by
+      have hys' : set_insert O P f zs w = .Ok ys := by
+        rw [Inox.Bridge.Le.antisymm
+          (Inox.Bridge.le_set_insert hO (Inox.Bridge.veLe_fuel hO hne f fuel))
+          (Inox.Bridge.le_set_insert hO (Inox.Bridge.veLe_fuel hO hne fuel f))]
         simp only [set_insert_all] at hys
         split at hys
         · next ys' hy => cases hys; exact hy
         all_goals cases hys
       simp only [fevalA, feval_setA, h3 f e2, e1, set_elems, hys', set_with]
 
-theorem list_pick {G : Graph} {O : Oracle} {Q : Program} {env : Env} {f0 : Int} :
-    ∀ {es : List Expr} {vs : List Value}, feval_list G O Q f0 env es = .Ok vs →
-      ∀ x ∈ es, ∃ w ∈ vs, ∀ f, feval_list G O Q f env es = .Ok vs → feval G O Q f env x = .Ok w
+theorem list_pick {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {env : Env} {f0 : Int} :
+    ∀ {es : List Expr} {vs : List Value}, feval_listA Am G O Q f0 env es = .Ok vs →
+      ∀ x ∈ es, ∃ w ∈ vs, ∀ f, feval_listA Am G O Q f env es = .Ok vs → fevalA Am G O Q f env x = .Ok w
   | [], _, _, x, hx => by cases hx
   | a :: es, vs, h, x, hx => by
     cases vs with
@@ -2111,9 +2121,9 @@ theorem list_pick {G : Graph} {O : Oracle} {Q : Program} {env : Env} {f0 : Int} 
         exact ⟨w, .tail _ hw, fun f hf' => hf f (feval_list_cons_ok hf').2⟩
 
 /-- Each value of a list that evaluates is that of an expression of the list. -/
-theorem list_unpick {G : Graph} {O : Oracle} {Q : Program} {env : Env} {f0 : Int} :
-    ∀ {es : List Expr} {vs : List Value}, feval_list G O Q f0 env es = .Ok vs →
-      ∀ w ∈ vs, ∃ x ∈ es, feval G O Q f0 env x = .Ok w
+theorem list_unpick {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {env : Env} {f0 : Int} :
+    ∀ {es : List Expr} {vs : List Value}, feval_listA Am G O Q f0 env es = .Ok vs →
+      ∀ w ∈ vs, ∃ x ∈ es, fevalA Am G O Q f0 env x = .Ok w
   | [], vs, h, w, hw => by
     rw [feval_listA] at h
     cases h
@@ -2130,12 +2140,12 @@ theorem list_unpick {G : Graph} {O : Oracle} {Q : Program} {env : Env} {f0 : Int
 
 /-- A list of expressions of a list that evaluates evaluates to values of the list, with any
 fuel that the list evaluates with, and to all of them where it has all the expressions. -/
-theorem list_sub {G : Graph} {O : Oracle} {Q : Program} {env : Env} {f0 : Int}
-    {es1 : List Expr} {vs1 : List Value} (h0 : feval_list G O Q f0 env es1 = .Ok vs1) :
+theorem list_sub {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {env : Env} {f0 : Int}
+    {es1 : List Expr} {vs1 : List Value} (h0 : feval_listA Am G O Q f0 env es1 = .Ok vs1) :
     ∀ (es : List Expr), (∀ x ∈ es, x ∈ es1) →
       ∃ ws, (∀ w ∈ ws, w ∈ vs1) ∧
-        (∀ f, feval_list G O Q f env es1 = .Ok vs1 → feval_list G O Q f env es = .Ok ws) ∧
-        ∀ x ∈ es, ∃ w ∈ ws, feval G O Q f0 env x = .Ok w
+        (∀ f, feval_listA Am G O Q f env es1 = .Ok vs1 → feval_listA Am G O Q f env es = .Ok ws) ∧
+        ∀ x ∈ es, ∃ w ∈ ws, fevalA Am G O Q f0 env x = .Ok w
   | [], _ => ⟨[], fun _ h => (by cases h), fun f _ => (by rw [feval_listA]), fun _ h => (by cases h)⟩
   | x :: es, h => by
     obtain ⟨w, hw, hf⟩ := list_pick h0 x (h x (.head _))
@@ -2163,9 +2173,9 @@ theorem append_nil : ∀ xs : List Int, append_chars xs [] = xs
   | [] => by unfold append_chars; rfl
   | x :: xs => by unfold append_chars; simp [append_nil xs]
 
-theorem fstr_of {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program}
+theorem fstr_of {Am : Asm} {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program}
     {fuel : Int} {env : Env} {a : Expr} {cs : List Int}
-    (h : feval_string G O P fuel env a = .Ok cs) : feval G O P fuel env a = .Ok (.StringV cs) := by
+    (h : feval_stringA Am G O P fuel env a = .Ok cs) : fevalA Am G O P fuel env a = .Ok (.StringV cs) := by
   rw [feval_stringA] at h
   split at h
   · next v hv =>
@@ -2175,9 +2185,9 @@ theorem fstr_of {G : Id → Option (List Value → Result Value)} {O : Oracle} {
   · cases h
   · cases h
 
-theorem fint_of {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program}
+theorem fint_of {Am : Asm} {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program}
     {fuel : Int} {env : Env} {a : Expr} {i : Int}
-    (h : feval_int G O P fuel env a = .Ok i) : feval G O P fuel env a = .Ok (.IntV i) := by
+    (h : feval_intA Am G O P fuel env a = .Ok i) : fevalA Am G O P fuel env a = .Ok (.IntV i) := by
   rw [feval_intA] at h
   split at h
   · next v hv =>
