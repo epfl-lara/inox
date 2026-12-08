@@ -96,8 +96,8 @@ theorem no_solution_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSound
     (hNA : (Rr ≠ [] ∨ Ra ≠ [] ∨ Ls ≠ []) → NoApp (sigsR r))
     (hX : lamEqClauses (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc
       wit (r.facts.map __eo_to_smt) ≠ [] → AppExts G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)) :
-    ∀ vs, (typed = true → List.Forall₂ (fun v T => O.has_type
-        (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] []) v T = true) vs
+    ∀ vs, (typed = true → List.Forall₂ (fun v T => O.Det (.has_type
+        (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] []) v T) true) vs
         ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd)) →
       (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
         RaOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
@@ -141,10 +141,11 @@ theorem no_solution_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSound
   have hTy : typed = true → ∀ x A, simpleTy A = true →
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some A → ∃ w,
       lookup_var (env_vars (Env.Env [] bs)) x = .Ok w ∧
-        O.has_type (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] bs) w A = true := by
+        O.Det (.has_type (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] bs) w A)
+          true := by
     intro ht x A hA hx
     obtain ⟨w, hw, hwt⟩ := bind_lookup_with _ vs bs hbs (htv ht) x A hx
-    exact ⟨w, hw, (has_type_vars hO bs [] w hA).trans hwt⟩
+    exact ⟨w, hw, has_type_vars_det bs [] w hA hwt⟩
   obtain ⟨cd⟩ := Codes.nonempty
   obtain ⟨M0, hM0⟩ := Smtm.model_wf_nonvacuous
   have hEnv : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) := by
@@ -206,8 +207,8 @@ theorem no_solution_of_reachedTrAt {G : Graph} {O : Oracle} (sound : LogosSound)
     (hRr : RrOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
       Rr)
     (hNA : (Rr ≠ [] ∨ Ra ≠ [] ∨ Ls ≠ []) → NoApp (sigsR r)) :
-    ∀ vs, (typed = true → List.Forall₂ (fun v T => O.has_type
-        (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] []) v T = true) vs
+    ∀ vs, (typed = true → List.Forall₂ (fun v T => O.Det (.has_type
+        (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] []) v T) true) vs
         ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd)) →
       (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
         RaOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
@@ -293,8 +294,8 @@ theorem no_solution_of_reachedTr {G : Graph} {O : Oracle} (sound : LogosSound) (
     (hNA : (Rr ≠ [] ∨ Ra ≠ [] ∨ Ls ≠ []) → NoApp (sigsR r))
     (htrustF : TrustedFacts G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r)
       (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r (reachedCoveredT r Rf Rr typed Ra Ls)) :
-    ∀ vs, (typed = true → List.Forall₂ (fun v T => O.has_type
-        (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] []) v T = true) vs
+    ∀ vs, (typed = true → List.Forall₂ (fun v T => O.Det (.has_type
+        (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] []) v T) true) vs
         ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd)) →
       (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
         RaOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
@@ -336,8 +337,8 @@ theorem no_solution_of_reachedA {G : Graph} {O : Oracle} (sound : LogosSound) (h
     (hRr : RrOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
       Rr)
     (hNA : (Rr ≠ [] ∨ Ra ≠ [] ∨ Ls ≠ []) → NoApp (sigsR r)) :
-    ∀ vs, (typed = true → List.Forall₂ (fun v T => O.has_type
-        (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] []) v T = true) vs
+    ∀ vs, (typed = true → List.Forall₂ (fun v T => O.Det (.has_type
+        (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] []) v T) true) vs
         ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd)) →
       (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
         RaOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
@@ -533,8 +534,8 @@ theorem no_solution_of_reachedU {G : Graph} {O : Oracle} (sound : LogosSound) (h
     (hRr : RrOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
       Rr)
     (hNA : Rr ≠ [] → NoApp (sigsR r)) :
-    ∀ vs, (typed = true → List.Forall₂ (fun v T => O.has_type
-        (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] []) v T = true) vs
+    ∀ vs, (typed = true → List.Forall₂ (fun v T => O.Det (.has_type
+        (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] []) v T) true) vs
         ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd)) →
       ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra fe)
         (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
@@ -578,8 +579,8 @@ theorem no_solution_of_reachedT {G : Graph} {O : Oracle} (sound : LogosSound) (h
     (hRr : RrOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
       Rr)
     (hNA : Rr ≠ [] → NoApp (sigsR r)) :
-    ∀ vs, List.Forall₂ (fun v T => O.has_type (programWithR (dataOf r) Rf r.equations extra fe)
-        (Env.Env [] []) v T = true) vs ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd) →
+    ∀ vs, List.Forall₂ (fun v T => O.Det (.has_type (programWithR (dataOf r) Rf r.equations extra fe)
+        (Env.Env [] []) v T) true) vs ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd) →
       ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra fe)
         (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
   fun vs h => no_solution_of_reachedU (typed := true) sound hO hty hAccept hr hcheck htrust hsrc

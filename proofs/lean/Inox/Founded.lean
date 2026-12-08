@@ -408,6 +408,65 @@ theorem wf_adt {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
       · rfl
     · rfl
 
+theorem Oracle.WF.have_types_cons {P : Program} {env : Env} {v : Value} {rest : List Value}
+    {t : Ty} {ts : List Ty} (h1 : O.WF (.has_type P env v t))
+    (h2 : O.WF (.have_types P env rest ts)) : O.WF (.have_types P env (v :: rest) (t :: ts)) :=
+  let ⟨_, d⟩ := h1; wf_have_types_cons d fun _ => h2
+
+theorem Oracle.WF.params_cons {P : Program} {env : Env} {v : Value} {rest : List Value} {x : Id}
+    {t : Ty} {ps : List Param} (h1 : O.WF (.has_type P env v t))
+    (h2 : O.WF (.params_have_types P (env_bind env x v) rest ps)) :
+    O.WF (.params_have_types P env (v :: rest) (.Param x t :: ps)) :=
+  let ⟨_, d⟩ := h1; wf_params_cons d fun _ => h2
+
+/-! ## Determined true typings, built from those of their parts -/
+
+theorem Oracle.Det.params_nil {P : Program} {env : Env} :
+    O.Det (.params_have_types P env [] []) true := Oracle.Det.leaf fun _ _ => rfl
+
+theorem Oracle.Det.params_cons {P : Program} {env : Env} {v : Value} {rest : List Value}
+    {x : Id} {t : Ty} {ps : List Param} (h1 : O.Det (.has_type P env v t) true)
+    (h2 : O.Det (.params_have_types P (env_bind env x v) rest ps) true) :
+    O.Det (.params_have_types P env (v :: rest) (.Param x t :: ps)) true :=
+  Oracle.Det.step fun qa hqa => by
+    simp only [Oracle.rhsWith, hqa _ _ h1, hqa _ _ h2, Bool.and_self]
+
+theorem Oracle.Det.int {P : Program} {env : Env} {n : Int} :
+    O.Det (.has_type P env (.IntV n) .IntegerType) true := Oracle.Det.leaf fun _ _ => rfl
+
+theorem Oracle.Det.tparam {P : Program} {env : Env} {v : Value} {x y : Id} {u : Ty}
+    {uenv : List TypeBinding} {β : Bool}
+    (hl : lookup_type (env_types env) x = some (.TypeBinding y u uenv))
+    (h : O.Det (.has_type P (.Env uenv []) v u) β) :
+    O.Det (.has_type P env v (.TypeParameter x)) β :=
+  Oracle.Det.step fun qa hqa => by
+    simp only [Oracle.rhsWith, hl, hqa _ _ h]
+
+theorem Oracle.Det.adt {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is : List Interpretation} {eq : FunctionEquality} {ft : FunctionTypes} {env : Env} {c : Id}
+    {tps : List Ty} {vs : List Value} {s : Id} {args : List Ty} {c1 s3 : Id}
+    {fields : List Param} {tparams : List Id} {inv eqf : Option Id}
+    (hc : lookup_ctor cs c = .Ok (.Constructor c1 s fields))
+    (hs : lookup_sort ss s = .Ok (.Sort s3 tparams inv eqf))
+    (ht : erase_all (O.resolve_all (env_types env) args) = tps)
+    (hp : O.Det (.params_have_types (.Program fs cs ss is eq ft)
+      (.Env (bind_types tparams args (env_types env)) []) vs fields) true)
+    (hi : ∀ f, inv = some f → O.Det (.invariant_holds (.Program fs cs ss is eq ft) f args
+      (env_types env) (.ADTV c tps vs)) true) :
+    O.Det (.has_type (.Program fs cs ss is eq ft) env (.ADTV c tps vs) (.ADTType s args)) true :=
+  Oracle.Det.step fun qa hqa => by
+    subst ht
+    simp only [Oracle.rhsWith, hc, hs, decide_true, Bool.true_and, hqa _ _ hp]
+    cases inv with
+    | none => rfl
+    | some f => simp only [hqa _ _ (hi f rfl)]
+
+/-- Discharges the well-foundedness of the typing of values at types without questions, and of
+lists of these. -/
+syntax "wf_tys" : tactic
+macro_rules
+  | `(tactic| wf_tys) => `(tactic| first | wf_leaf | (apply Oracle.WF.have_types_cons <;> wf_tys) | (apply Oracle.WF.params_cons <;> wf_tys))
+
 /-! ## The well-founded questions that a true answer consults -/
 
 theorem Oracle.Sound.wf_sub' (hO : O.Sound) {q : Question} (hw : O.WF q) (r : Question)
@@ -554,6 +613,14 @@ theorem Oracle.Sound.wf_map_tail {P : Program} {env : Env} {k w : Value} {xs : L
     O.WF (.map_has_type P env xs u t) := by
   have h' := h
   rw [hO.map_has_type _ _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
+  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2, h])
+
+theorem Oracle.Sound.wf_bag_tail {P : Program} {env : Env} {x : Value} {m : Int}
+    {xs : List BagEntry} {t : Ty} (hw : O.WF (.bag_has_type P env (.BagEntry x m :: xs) t))
+    (h : O.bag_has_type P env (.BagEntry x m :: xs) t = true) :
+    O.WF (.bag_has_type P env xs t) := by
+  have h' := h
+  rw [hO.bag_has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
   exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2, h])
 
 /-- A determined true typing of parameters determines that of the first and of the rest. -/

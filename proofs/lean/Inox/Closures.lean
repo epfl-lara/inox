@@ -1218,9 +1218,10 @@ theorem vf_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {fns : Lis
         (fun fuel vs a a' h1 h2 => ?_)⟩
       · cases T <;> simp [primParam] at hT <;>
           (cases vs with
-            | nil => simp [param_types, erase_all, erase, hO.have_types]
+            | nil => simp (disch := wf_tys) [param_types, erase_all, erase, hO.have_types]
             | cons u vs =>
-              cases vs <;> simp [param_types, erase_all, erase, hO.have_types, hO.has_type])
+              cases vs <;> simp (disch := wf_tys) [param_types, erase_all, erase, hO.have_types,
+                hO.has_type])
       · rw [hap, h2] at h1
         cases h1
         exact .refl _
@@ -1794,9 +1795,10 @@ theorem closedLam_ext (hO : O.Sound) {e : Expr} (h : closedLam e = true) {fuel1 
       (fun fuel vs a a' h1 h2 => ?_)
     · cases T <;> simp [primParam] at hT <;>
         (cases vs with
-          | nil => simp [param_types, erase_all, erase, hO.have_types]
+          | nil => simp (disch := wf_tys) [param_types, erase_all, erase, hO.have_types]
           | cons u vs =>
-            cases vs <;> simp [param_types, erase_all, erase, hO.have_types, hO.has_type])
+            cases vs <;> simp (disch := wf_tys) [param_types, erase_all, erase, hO.have_types,
+              hO.has_type])
     · rw [hap, h2] at h1
       cases h1
       exact .refl _

@@ -1900,7 +1900,7 @@ theorem varInst_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) {R : List
       (.Apply (.Apply .__eo_List_cons (.Var (.String s) T')) .__eo_List_nil)) F) ψ = some u)
     {A : Ty} (hA : tyOfD D (__eo_to_smt_type T') = some A) {y : Id}
     (hy : Γ.lookup y = some A) (huy : __eo_to_smt u = .UConst (nm y) (trT D A))
-    {w : Value} (hwv : lookup_var (env_vars env) y = .Ok w) (hwt : O.has_type P env w A = true) :
+    {w : Value} (hwv : lookup_var (env_vars env) y = .Ok w) (hwt : O.Det (.has_type P env w A) true) :
     __smtx_model_eval M (__eo_to_smt ψ) = SmtValue.Boolean true := by
   have hPD : ProgData D P := hpw ▸ progData_programWithR D R eqs extra fe
   simp only [tr, paramPairs, ptys, exs, List.map, List.cons_append, List.nil_append,
@@ -1913,7 +1913,7 @@ theorem varInst_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) {R : List
   cases hu'
   have hvM : __smtx_model_eval M (__eo_to_smt u) = trV D w := by
     rw [huy]; exact hV y T hy w hwv
-  have hat := forall_at hO hS hPD hB hb (ev hO hty hS hPD hct hb) hE hp hwt hw hc hV
+  have hat := forall_at hO hS hPD hB hb (ev hO hty hS hPD hct hb) hE hp (hO.det hwt) hw hc hV
   apply himp
   rw [← hT, hvM, ← hF]
   exact hat
@@ -1925,7 +1925,7 @@ theorem varInst_core (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {M : SmtModel} (hw : model_wf M)
     (hc : CallsOk G O P D S n M) (hV : VarsOk D Γ env M)
     (hTy : ∀ x A, simpleTy A = true → Γ.lookup x = some A → ∃ w,
-      lookup_var (env_vars env) x = .Ok w ∧ O.has_type P env w A = true)
+      lookup_var (env_vars env) x = .Ok w ∧ O.Det (.has_type P env w A) true)
     {s : native_String} {T' F ψ : Term}
     (hi : Inox.Instantiate.instanceOf (.Apply (.Apply (.UOp .forall)
       (.Apply (.Apply .__eo_List_cons (.Var (.String s) T')) .__eo_List_nil)) F) ψ = true)
@@ -1965,7 +1965,7 @@ theorem varInst_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {M : SmtModel} (hw : model_wf M)
     (hc : CallsOk G O P D S n M) (hV : VarsOk D Γ env M)
     (hTy : ∀ x A, simpleTy A = true → Γ.lookup x = some A → ∃ w,
-      lookup_var (env_vars env) x = .Ok w ∧ O.has_type P env w A = true) {Q ψ : Term}
+      lookup_var (env_vars env) x = .Ok w ∧ O.Det (.has_type P env w A) true) {Q ψ : Term}
     (h : varInst D Γ Q ψ = true) (hQ : QHolds G O P D S n Γ env M (__eo_to_smt Q)) :
     __smtx_model_eval M (__eo_to_smt ψ) = SmtValue.Boolean true := by
   unfold varInst at h
@@ -1992,7 +1992,7 @@ theorem varInstW_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {M : SmtModel} (hw : model_wf M)
     (hc : CallsOk G O P D S n M) (hV : VarsOk D Γ env M)
     (hTy : ∀ x A, simpleTy A = true → Γ.lookup x = some A → ∃ w,
-      lookup_var (env_vars env) x = .Ok w ∧ O.has_type P env w A = true) {Q ψ : Term}
+      lookup_var (env_vars env) x = .Ok w ∧ O.Det (.has_type P env w A) true) {Q ψ : Term}
     (h : varInstW D Γ Q ψ = true) (hQ : QHolds G O P D S n Γ env M (__eo_to_smt Q)) :
     __smtx_model_eval M (__eo_to_smt ψ) = SmtValue.Boolean true := by
   unfold varInstW at h
@@ -2074,7 +2074,7 @@ theorem instQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP 
     (hqs : ∀ q ∈ qs, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     {typed : Bool}
     (hTy : typed = true → ∀ x A, simpleTy A = true → Γ.lookup x = some A → ∃ w,
-      lookup_var (env_vars env) x = .Ok w ∧ O.has_type P env w A = true)
+      lookup_var (env_vars env) x = .Ok w ∧ O.Det (.has_type P env w A) true)
     {Qs : List Term} {t : Term} (h : p.instQuery D S Γ qs Qs R typed t = true) :
     __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
   unfold Paths.instQuery at h

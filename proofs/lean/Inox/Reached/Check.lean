@@ -809,6 +809,15 @@ theorem has_type_vars {O : Oracle} (hO : O.Sound) {P : Program} {tys : List Type
   cases A <;> simp only [simpleTy] at hA <;> try cases hA
   all_goals try rfl
 
+/-- The values of a type of a quantifier are determined to be of the type whatever the values of
+the variables. -/
+theorem has_type_vars_det {O : Oracle} {P : Program} {tys : List TypeBinding}
+    (vs vs' : List Binding) (v : Value) {A : Ty} (hA : simpleTy A = true) {β : Bool}
+    (h : O.Det (.has_type P (Env.Env tys vs') v A) β) :
+    O.Det (.has_type P (Env.Env tys vs) v A) β :=
+  h.of_rhs fun qa => by
+    cases A <;> simp only [simpleTy] at hA <;> (try cases hA) <;> rfl
+
 /-- The value `v` of the field `f` of the constructor `c` satisfies its refinement of `R`, if it
 has one, as `peval` decides. -/
 def refOk (R : List Refinement) (c f : Id) (v : Value) : Bool :=
