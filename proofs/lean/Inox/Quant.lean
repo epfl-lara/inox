@@ -60,7 +60,7 @@ theorem instance_one (env : Env) (x : Id) (T : Ty) (u : Value) (b : Expr) (n : I
   simp [finstance, param_ids, bind_all, append_env, env_types, env_vars]
 
 theorem tr_forall (Γ : List (Id × Ty)) (x : Id) (T : Ty) (b : Expr) :
-    tr D S Γ (.Forall [.Param x T] b) =
+    tr D S Γ (.BoolForall [.Param x T] b) =
       .not (.exists (nm x) (trT D T) (.not (substSmt (boundSubst (ptys D [(x, T)]))
         (tr D S ((x, T) :: Γ) b)))) := by
   simp [tr, paramPairs, exs, ptys]
@@ -98,49 +98,38 @@ theorem ev_forall (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     {Γ : List (Id × Ty)} {x : Id}
     {T : Ty} {b : Expr} (hB : QBinder D S x T) (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
     (ih : Ev G O P D S n ((x, T) :: Γ) b .BooleanType) :
-    Ev G O P D S n Γ (.Forall [.Param x T] b) .BooleanType := by
+    Ev G O P D S n Γ (.BoolForall [.Param x T] b) .BooleanType := by
   intro env v hE he
   cases env with
   | Env tys vars =>
-  rw [feval] at he
-  split at he
-  · next h1 =>
-    simp only [decide_eq_true_eq] at h1
-    obtain ⟨vs, hvs⟩ := h1
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hvs
-    obtain ⟨hp, hi⟩ := hvs
-    obtain ⟨u, rfl, hu⟩ := (pht_one hO P _ x T vs).1 hp
-    cases he
-    have huT : HasV D u T := hasV_of_has_type hO hS.data hPD hpl hB hu
-    rw [instance_one] at hi
-    obtain ⟨_, hM⟩ := ih _ _ (envTy_bound hE huT) hi
-    refine ⟨trivial, fun M hw hc hV => ?_⟩
-    have hty := typed_trV hS.data M (nm x) huT
-    rw [tr_forall, eval_not_def, eval_exists_true (trV D u) hty.1 hty.2]
-    · rfl
-    rw [eval_not_def, eval_bound hB M _ hb, hM _ (wf_bound hw x T hty.1 hty.2)
-      (callsOk_bound hB hc _) (varsOk_bound hV x T u)]
-    rfl
-  · split at he
-    · cases he
-    split at he
-    · next h3 =>
-      cases he
-      refine ⟨trivial, fun M hw hc hV => ?_⟩
-      rw [tr_forall, eval_not_def, eval_exists_false]
-      · rfl
-      intro w hwT hwc hwv
-      obtain ⟨u, rfl, huT, hu⟩ := value_of_typeof hO hS.data hPD hpl (.Env tys vars) hB hwT
-      simp only [decide_eq_true_eq] at h3
-      have hi := h3 [u]
-      rw [(pht_one hO P _ x T [u]).2 ⟨u, rfl, hu⟩] at hi
-      simp only [Bool.not_true, Bool.false_or, decide_eq_true_eq] at hi
+  obtain ⟨_, he⟩ := feval_bool_forall_inv he
+  rcases he with ⟨rfl, vs, h1⟩ | ⟨rfl, h3⟩
+  · rcases ftyped_ok hO h1 with ⟨hp, hi⟩ | ⟨_, e⟩
+    · obtain ⟨u, rfl, hu⟩ := (pht_one hO P _ x T vs).1 hp
+      have huT : HasV D u T := hasV_of_has_type hO hS.data hPD hpl hB hu
       rw [instance_one] at hi
+      obtain ⟨_, hM⟩ := ih _ _ (envTy_bound hE huT) hi
+      refine ⟨trivial, fun M hw hc hV => ?_⟩
+      have hty := typed_trV hS.data M (nm x) huT
+      rw [tr_forall, eval_not_def, eval_exists_true (trV D u) hty.1 hty.2]
+      · rfl
+      rw [eval_not_def, eval_bound hB M _ hb, hM _ (wf_bound hw x T hty.1 hty.2)
+        (callsOk_bound hB hc _) (varsOk_bound hV x T u)]
+      rfl
+    · cases e
+  · refine ⟨trivial, fun M hw hc hV => ?_⟩
+    rw [tr_forall, eval_not_def, eval_exists_false]
+    · rfl
+    intro w hwT hwc hwv
+    obtain ⟨u, rfl, huT, hu⟩ := value_of_typeof hO hS.data hPD hpl (.Env tys vars) hB hwT
+    have hpu := (pht_one hO P (.Env tys vars) x T [u]).2 ⟨u, rfl, hu⟩
+    rcases ftyped_ok hO (h3 [u]) with ⟨_, hi⟩ | ⟨hpf, _⟩
+    · rw [instance_one] at hi
       obtain ⟨_, hM⟩ := ih _ _ (envTy_bound hE huT) hi
       rw [eval_not_def, eval_bound hB M _ hb, hM _ (wf_bound hw x T hwT hwc) (callsOk_bound hB hc _)
         (varsOk_bound hV x T u)] at hwv
       simp [trV, __smtx_model_eval_not, native_not] at hwv
-    · cases he
+    · rw [hpu] at hpf; cases hpf
 
 /-- The value of Inox of a type of `simpleTy` that the program gives it, in datatypes whose fields
 are of such types and may be refined, is a value of the type for the bridge. -/
@@ -159,7 +148,7 @@ theorem forall_at (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
     {Γ : List (Id × Ty)} {x : Id} {T : Ty} {b : Expr} (hB : QBinder D S x T)
     (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
     (ih : Ev G O P D S n ((x, T) :: Γ) b .BooleanType) {env : Env} (hE : EnvTy D Γ env)
-    (h : feval G O P n env (.Forall [.Param x T] b) = .Ok (.BoolV true)) {u : Value}
+    (h : feval G O P n env (.BoolForall [.Param x T] b) = .Ok (.BoolV true)) {u : Value}
     (hu : O.has_type P env u T = true) {M : SmtModel} (hw : model_wf M)
     (hc : CallsOk G O P D S n M) (hV : VarsOk D Γ env M) :
     __smtx_model_eval (native_model_push M (nm x) (trT D T) (trV D u))
@@ -168,24 +157,18 @@ theorem forall_at (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
   cases env with
   | Env tys vars =>
   have huT : HasV D u T := hasV_of_has_type_w hO hS.data hPD hB hu
-  rw [feval] at h
-  split at h
-  · cases h
-  · split at h
-    · cases h
-    split at h
-    · next h3 =>
-      simp only [decide_eq_true_eq] at h3
-      have hi := h3 [u]
-      rw [(pht_one hO P _ x T [u]).2 ⟨u, rfl, hu⟩] at hi
-      simp only [Bool.not_true, Bool.false_or, decide_eq_true_eq] at hi
-      rw [instance_one] at hi
-      obtain ⟨_, hM⟩ := ih _ _ (envTy_bound hE huT) hi
-      have hty := typed_trV hS.data M (nm x) huT
-      rw [eval_bound hB M _ hb, hM _ (wf_bound hw x T hty.1 hty.2) (callsOk_bound hB hc _)
-        (varsOk_bound hV x T u)]
-      rfl
-    · cases h
+  obtain ⟨_, h⟩ := feval_bool_forall_inv h
+  rcases h with ⟨e, -⟩ | ⟨-, h3⟩
+  · cases e
+  have hpu := (pht_one hO P (.Env tys vars) x T [u]).2 ⟨u, rfl, hu⟩
+  rcases ftyped_ok hO (h3 [u]) with ⟨_, hi⟩ | ⟨hpf, _⟩
+  · rw [instance_one] at hi
+    obtain ⟨_, hM⟩ := ih _ _ (envTy_bound hE huT) hi
+    have hty := typed_trV hS.data M (nm x) huT
+    rw [eval_bound hB M _ hb, hM _ (wf_bound hw x T hty.1 hty.2) (callsOk_bound hB hc _)
+      (varsOk_bound hV x T u)]
+    rfl
+  · rw [hpu] at hpf; cases hpf
 
 /-! ## Quantifiers of several parameters -/
 
@@ -657,60 +640,49 @@ theorem ev_foralls (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     {Γ : List (Id × Ty)} {ps : List (Id × Ty)} {b : Expr} (hne : ps ≠ [])
     (hB : ∀ p ∈ ps, QBinder D S p.1 p.2) (hn : (ps.map Prod.fst).Nodup)
     (hb : HasTy D S (ps ++ Γ) b .BooleanType) (ih : Ev G O P D S n (ps ++ Γ) b .BooleanType) :
-    Ev G O P D S n Γ (.Forall (ps.map fun p => .Param p.1 p.2) b) .BooleanType := by
+    Ev G O P D S n Γ (.BoolForall (ps.map fun p => .Param p.1 p.2) b) .BooleanType := by
   intro env v hE he
   cases env with
   | Env tys vars =>
-  have htr : tr D S Γ (.Forall (ps.map fun p => .Param p.1 p.2) b) =
+  have htr : tr D S Γ (.BoolForall (ps.map fun p => .Param p.1 p.2) b) =
       .not (exs (ptys D ps) (.not (substSmt (boundSubst (ptys D ps)) (tr D S (ps ++ Γ) b)))) := by
     simp [tr, paramPairs_map]
-  rw [feval] at he
-  split at he
-  · next h1 =>
-    simp only [decide_eq_true_eq] at h1
-    obtain ⟨vs, hvs⟩ := h1
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hvs
-    obtain ⟨hp, hi⟩ := hvs
-    have hus := (pht_bounds hO hS.data hPD hpl hB vs _).1 hp
-    cases he
-    obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := vs)
-      (by simp [forall₂_length hus])
-    simp only [finstance, params_map_ids, hbs] at hi
-    obtain ⟨_, hM⟩ := ih _ _ (envTy_bounds hE hus hbs) hi
-    refine ⟨trivial, fun M hw hc hV => ?_⟩
-    have ht := typedAll_trV hS.data M hus
-    rw [htr, eval_not_def, eval_exs_true ht]
-    · rfl
-    rw [eval_not_def, eval_bounds hB hn M (by simp [forall₂_length hus]) hb,
-      hM _ (wf_bounds hw ht) (callsOk_bounds hB hc _) (varsOk_bounds hn hV hus hbs)]
-    rfl
-  · split at he
-    · cases he
-    split at he
-    · next h3 =>
-      cases he
+  obtain ⟨_, he⟩ := feval_bool_forall_inv he
+  rcases he with ⟨rfl, vs, h1⟩ | ⟨rfl, h3⟩
+  · rcases ftyped_ok hO h1 with ⟨hp, hi⟩ | ⟨_, e⟩
+    · have hus := (pht_bounds hO hS.data hPD hpl hB vs _).1 hp
+      obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := vs)
+        (by simp [forall₂_length hus])
+      simp only [finstance, params_map_ids, hbs] at hi
+      obtain ⟨_, hM⟩ := ih _ _ (envTy_bounds hE hus hbs) hi
       refine ⟨trivial, fun M hw hc hV => ?_⟩
-      obtain ⟨k, ks, hks⟩ : ∃ k ks, ptys D ps = k :: ks := by
-        cases ps with
-        | nil => exact absurd rfl hne
-        | cons p ps => exact ⟨_, _, rfl⟩
-      rw [htr, eval_not_def, hks, eval_exs_false]
+      have ht := typedAll_trV hS.data M hus
+      rw [htr, eval_not_def, eval_exs_true ht]
       · rfl
-      intro ws hws hwv
-      rw [← hks] at hws hwv
-      obtain ⟨us, rfl, hus⟩ := values_of_typedAll hO hS.data hPD hpl M hB hws
-      simp only [decide_eq_true_eq] at h3
-      have hi := h3 us
-      rw [(pht_bounds hO hS.data hPD hpl hB us _).2 hus] at hi
-      simp only [Bool.not_true, Bool.false_or, decide_eq_true_eq] at hi
-      obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := us)
+      rw [eval_not_def, eval_bounds hB hn M (by simp [forall₂_length hus]) hb,
+        hM _ (wf_bounds hw ht) (callsOk_bounds hB hc _) (varsOk_bounds hn hV hus hbs)]
+      rfl
+    · cases e
+  · refine ⟨trivial, fun M hw hc hV => ?_⟩
+    obtain ⟨k, ks, hks⟩ : ∃ k ks, ptys D ps = k :: ks := by
+      cases ps with
+      | nil => exact absurd rfl hne
+      | cons p ps => exact ⟨_, _, rfl⟩
+    rw [htr, eval_not_def, hks, eval_exs_false]
+    · rfl
+    intro ws hws hwv
+    rw [← hks] at hws hwv
+    obtain ⟨us, rfl, hus⟩ := values_of_typedAll hO hS.data hPD hpl M hB hws
+    have hpu := (pht_bounds hO hS.data hPD hpl hB us (.Env tys vars)).2 hus
+    rcases ftyped_ok hO (h3 us) with ⟨_, hi⟩ | ⟨hpf, _⟩
+    · obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := us)
         (by simp [forall₂_length hus])
       simp only [finstance, params_map_ids, hbs] at hi
       obtain ⟨_, hM⟩ := ih _ _ (envTy_bounds hE hus hbs) hi
       rw [eval_not_def, eval_bounds hB hn M (by simp [forall₂_length hus]) hb,
         hM _ (wf_bounds hw hws) (callsOk_bounds hB hc _) (varsOk_bounds hn hV hus hbs)] at hwv
       simp [trV, __smtx_model_eval_not, native_not] at hwv
-    · cases he
+    · rw [hpu] at hpf; cases hpf
 
 end Agree
 
@@ -721,10 +693,10 @@ one parameter or more whose bodies are. -/
 inductive Formula (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Prop where
   | leaf {p : Expr} : HasTy D S Γ p .BooleanType → Formula D S Γ p
   | forall_ {x : Id} {T : Ty} {b : Expr} : QBinder D S x T →
-      HasTy D S ((x, T) :: Γ) b .BooleanType → Formula D S Γ (.Forall [.Param x T] b)
+      HasTy D S ((x, T) :: Γ) b .BooleanType → Formula D S Γ (.BoolForall [.Param x T] b)
   | foralls {ps : List (Id × Ty)} {b : Expr} : ps ≠ [] → (∀ p ∈ ps, QBinder D S p.1 p.2) →
       (ps.map Prod.fst).Nodup → HasTy D S (ps ++ Γ) b .BooleanType →
-      Formula D S Γ (.Forall (ps.map fun p => .Param p.1 p.2) b)
+      Formula D S Γ (.BoolForall (ps.map fun p => .Param p.1 p.2) b)
 
 /-- The expressions of the query: `QTy e e'` where `e` is the Boolean `e'` of the fragment with
 assumptions (`Formula`) around Booleans, under conjunctions, disjunctions, negations and the

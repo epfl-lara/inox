@@ -17,8 +17,9 @@ In the body of a quantifier, whose instances refine those of the body that it is
 (`refines_Forall`), they are that its parameters of integers and booleans have primitive values
 (`paramFacts`). In the body of a lambda that is an operand of an equality, a step must keep the
 results of what it rewrites, so that the body has the same results as the one that it is
-rewritten from (`revCheck`, `rewriteAt_equiv`): functions are compared by their results, and
-comparing one that diverges diverges (`equiv_EqLam`).
+rewritten from (`revCheck`, `rewriteAt_equiv`). The Boolean equality of the semantics is stuck
+on closures, whose equality is a proposition, so such an equality has no value either way
+(`equiv_EqLam`).
 
 The rules that are checked here:
 - `logic`, three-valued propositional reasoning over the atoms of the subterm, under the facts
@@ -1399,9 +1400,9 @@ def rewriteAt (r : List Fact → Expr → Option Expr) (qr : List Fact → Expr 
       match es.drop i with
       | t :: post => (rewriteAt r qr Fs p t).map fun t' => .ADT c tps (es.take i ++ t' :: post)
       | [] => none
-    | 2, .Forall ps b => (rewriteAt r qr (paramFacts ps) p b).map (.Forall ps ·)
-    | 2, .Not (.Forall ps (.Not b)) =>
-      (rewriteAt r qr (paramFacts ps) p b).map fun b' => .Not (.Forall ps (.Not b'))
+    | 2, .BoolForall ps b => (rewriteAt r qr (paramFacts ps) p b).map (.BoolForall ps ·)
+    | 2, .Not (.BoolForall ps (.Not b)) =>
+      (rewriteAt r qr (paramFacts ps) p b).map fun b' => .Not (.BoolForall ps (.Not b'))
     | 1, .FPEquals a b => (rewriteAt r qr Fs p a).map (.FPEquals · b)
     | 2, .FPEquals a b => (rewriteAt r qr Fs p b).map (.FPEquals a ·)
     | 1, .FPLessThan a b => (rewriteAt r qr Fs p a).map (.FPLessThan · b)
@@ -2222,12 +2223,42 @@ theorem paramFacts_hold (hO : O.Sound) {ps : List Param} {vs : List Value} {bs :
       cases w <;> simp at hwt <;> rfl
   · simp at hf
 
+/-- The instances of a Boolean quantifier at values that have the types of its parameters, at
+the fuel of the typing, where those of the body are refined. -/
+theorem ti_refines (hO : O.Sound) {fuel : Int} {env : Env} {ps : List Param} {b b' : Expr}
+    (hi : ∀ vs w, O.params_have_types P env vs ps = true →
+      instance_ O P fuel env ps vs b = .Ok w → instance_ O P fuel env ps vs b' = .Ok w)
+    (vs : List Value) {w : Value} (h : typed_instance O P fuel env ps vs b = .Ok w) :
+    typed_instance O P fuel env ps vs b' = .Ok w := by
+  cases hq : O.params_typed_at P (fuel - 1) env vs ps with
+  | Ok x =>
+    rw [Inox.Typing.typed_instance_of hq] at h ⊢
+    cases x with
+    | true => exact hi vs w (Inox.Bridge.params_typed_at_sound hO hq) h
+    | false => exact h
+  | Stuck => simp [typed_instance, hq] at h
+  | OutOfFuel => simp [typed_instance, hq] at h
+
+theorem ti_congr (hO : O.Sound) {fuel : Int} {env : Env} {ps : List Param} {b b' : Expr}
+    (hi : ∀ vs, O.params_have_types P env vs ps = true →
+      instance_ O P fuel env ps vs b = instance_ O P fuel env ps vs b')
+    (vs : List Value) :
+    typed_instance O P fuel env ps vs b = typed_instance O P fuel env ps vs b' := by
+  cases hq : O.params_typed_at P (fuel - 1) env vs ps with
+  | Ok x =>
+    rw [Inox.Typing.typed_instance_of hq, Inox.Typing.typed_instance_of hq]
+    cases x with
+    | true => exact hi vs (Inox.Bridge.params_typed_at_sound hO hq)
+    | false => rfl
+  | Stuck => simp [typed_instance, hq]
+  | OutOfFuel => simp [typed_instance, hq]
+
 /-- A quantifier of a body that refines another refines the quantifier of the other. -/
 theorem refines_Forall (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' : Expr}
-    (h : Refines O P (paramFacts ps) b b') : Refines O P Fs (.Forall ps b) (.Forall ps b') := by
+    (h : Refines O P (paramFacts ps) b b') :
+    Refines O P Fs (.BoolForall ps b) (.BoolForall ps b') := by
   intro fuel env v _ hv
   simp only [eval] at hv ⊢
-  rw [hO.forall_result] at hv ⊢
   have hi : ∀ vs w, O.params_have_types P env vs ps = true →
       instance_ O P fuel env ps vs b = .Ok w → instance_ O P fuel env ps vs b' = .Ok w := by
     intro vs w hvs hw
@@ -2240,39 +2271,10 @@ theorem refines_Forall (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' :
       exact h fuel _ w (paramFacts_hold hO hvs hbs) hw
     · cases hw
     · cases hw
-  split at hv
-  · next hex =>
-    cases hv
-    simp only [decide_eq_true_eq, Bool.and_eq_true] at hex
-    obtain ⟨vs, hvs, hf⟩ := hex
-    rw [dif_pos]
-    simp only [decide_eq_true_eq, Bool.and_eq_true]
-    exact ⟨vs, hvs, hi vs _ hvs hf⟩
-  · split at hv
-    · cases hv
-    · split at hv
-      · next hall =>
-        cases hv
-        simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hall
-        have hall' : ∀ vs, O.params_have_types P env vs ps = true →
-            instance_ O P fuel env ps vs b' = .Ok (.BoolV true) := by
-          intro vs hvs
-          rcases hall vs with h0 | h0
-          · rw [hvs] at h0; cases h0
-          · exact hi vs _ hvs h0
-        rw [dif_neg, dif_neg, dif_pos]
-        · simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true']
-          intro vs
-          by_cases hvs : O.params_have_types P env vs ps = true
-          · exact .inr (hall' vs hvs)
-          · exact .inl (by simpa using hvs)
-        · simp only [decide_eq_true_eq, Bool.and_eq_true, not_exists, not_and]
-          intro vs hvs h0
-          rw [hall' vs hvs] at h0; cases h0
-        · simp only [decide_eq_true_eq, Bool.and_eq_true, not_exists, not_and]
-          intro vs hvs h0
-          rw [hall' vs hvs] at h0; cases h0
-      · cases hv
+  obtain ⟨hf, hv⟩ := Inox.Typing.bool_forall_inv hO hv
+  rcases hv with ⟨rfl, vs, h0⟩ | ⟨rfl, hall⟩
+  · exact Inox.Typing.bool_forall_false hO hf ⟨vs, ti_refines hO hi vs h0⟩
+  · exact Inox.Typing.bool_forall_true hO hf (fun vs => ti_refines hO hi vs (hall vs))
 
 theorem letFacts_hold {fuel : Int} {env : Env} {x : Id} {v : Expr} {vv : Value}
     (hvv : eval O P fuel env v = .Ok vv) :
@@ -2355,8 +2357,44 @@ theorem holds_cond {fuel : Int} {env : Env} {c : Expr} {b : Bool}
   · simpa [Fact.Holds] using eval_bool_ok.mp h
 
 open Classical in
+/-- Boolean quantifiers whose instances at a fuel have the same outcomes have the same value. -/
+theorem bool_forall_ext (hO : O.Sound) {fuel : Int} {env : Env} {ps : List Param}
+    {b b' : Expr}
+    (h1 : ∀ vs, typed_instance O P fuel env ps vs b = .Ok (.BoolV false) ↔
+      typed_instance O P fuel env ps vs b' = .Ok (.BoolV false))
+    (h2 : ∀ vs, typed_instance O P fuel env ps vs b = .OutOfFuel ↔
+      typed_instance O P fuel env ps vs b' = .OutOfFuel)
+    (h3 : ∀ vs, typed_instance O P fuel env ps vs b = .Ok (.BoolV true) ↔
+      typed_instance O P fuel env ps vs b' = .Ok (.BoolV true)) :
+    O.bool_forall_result P fuel env ps b = O.bool_forall_result P fuel env ps b' := by
+  rw [hO.bool_forall_result, hO.bool_forall_result]
+  by_cases hf : fuel ≤ 0
+  · rw [dif_pos hf, dif_pos hf]
+  rw [dif_neg hf, dif_neg hf]
+  have e1 : (∃ vs, decide (typed_instance O P fuel env ps vs b = .Ok (.BoolV false)) = true) ↔
+      (∃ vs, decide (typed_instance O P fuel env ps vs b' = .Ok (.BoolV false)) = true) := by
+    simp only [decide_eq_true_eq, h1]
+  have e2 : (∃ vs, decide (typed_instance O P fuel env ps vs b = .OutOfFuel) = true) ↔
+      (∃ vs, decide (typed_instance O P fuel env ps vs b' = .OutOfFuel) = true) := by
+    simp only [decide_eq_true_eq, h2]
+  have e3 : (∀ vs, decide (typed_instance O P fuel env ps vs b = .Ok (.BoolV true)) = true) ↔
+      (∀ vs, decide (typed_instance O P fuel env ps vs b' = .Ok (.BoolV true)) = true) := by
+    simp only [decide_eq_true_eq, h3]
+  split
+  · next c1 => rw [dif_pos (decide_eq_true (e1.mp (of_decide_eq_true c1)))]
+  · next c1 =>
+    rw [dif_neg (fun h => c1 (decide_eq_true (e1.mpr (of_decide_eq_true h))))]
+    split
+    · next c2 => rw [dif_pos (decide_eq_true (e2.mp (of_decide_eq_true c2)))]
+    · next c2 =>
+      rw [dif_neg (fun h => c2 (decide_eq_true (e2.mpr (of_decide_eq_true h))))]
+      split
+      · next c3 => rw [dif_pos (decide_eq_true (e3.mp (of_decide_eq_true c3)))]
+      · next c3 => rw [dif_neg (fun h => c3 (decide_eq_true (e3.mpr (of_decide_eq_true h))))]
+
 theorem equiv_Forall (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' : Expr}
-    (h : Equiv O P (paramFacts ps) b b') : Equiv O P Fs (.Forall ps b) (.Forall ps b') := by
+    (h : Equiv O P (paramFacts ps) b b') :
+    Equiv O P Fs (.BoolForall ps b) (.BoolForall ps b') := by
   intro fuel env _
   simp only [eval]
   have hi : ∀ vs, O.params_have_types P env vs ps = true →
@@ -2368,56 +2406,13 @@ theorem equiv_Forall (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' : E
     cases hbs : bind_all (param_ids ps) vs with
     | Ok bs => exact h fuel _ (paramFacts_hold hO hvs hbs)
     | _ => rfl
-  have hc : ∀ vs r, (O.params_have_types P env vs ps &&
-      decide (instance_ O P fuel env ps vs b = r)) =
-      (O.params_have_types P env vs ps && decide (instance_ O P fuel env ps vs b' = r)) := by
-    intro vs r
-    by_cases hvs : O.params_have_types P env vs ps = true
-    · rw [hi vs hvs]
-    · simp [hvs]
-  have hd : ∀ vs r, (!O.params_have_types P env vs ps ||
-      decide (instance_ O P fuel env ps vs b = r)) =
-      (!O.params_have_types P env vs ps || decide (instance_ O P fuel env ps vs b' = r)) := by
-    intro vs r
-    by_cases hvs : O.params_have_types P env vs ps = true
-    · rw [hi vs hvs]
-    · simp [hvs]
-  rw [hO.forall_result, hO.forall_result]
-  simp only [hc, hd]
+  exact bool_forall_ext hO (fun vs => by rw [ti_congr hO hi vs])
+    (fun vs => by rw [ti_congr hO hi vs]) (fun vs => by rw [ti_congr hO hi vs])
 
-open Classical in
-/-- Closures whose applications to the values of their parameters' types have the same results
-are compared alike. -/
-theorem ce_congr (hO : O.Sound) {ps : List Param} {b b' : Expr} {env : Env} {d : Value}
-    (h : ∀ vs, O.have_types P env vs (erase_all (param_types ps)) = true → ∀ fuel,
-      apply O P fuel (.ClosureV ps b env) vs = apply O P fuel (.ClosureV ps b' env) vs) :
-    O.closures_equal P (.ClosureV ps b env) d = O.closures_equal P (.ClosureV ps b' env) d := by
-  have hc : ∀ vs (X : (Int → Result Value) → Bool), (O.have_types P env vs (erase_all (param_types ps)) &&
-      X (fun fuel => apply O P fuel (.ClosureV ps b env) vs)) =
-      (O.have_types P env vs (erase_all (param_types ps)) &&
-        X (fun fuel => apply O P fuel (.ClosureV ps b' env) vs)) := by
-    intro vs X
-    by_cases hvs : O.have_types P env vs (erase_all (param_types ps)) = true
-    · rw [funext (h vs hvs)]
-    · simp [hvs]
-  have hd : ∀ vs (X : (Int → Result Value) → Bool), (!O.have_types P env vs (erase_all (param_types ps)) ||
-      X (fun fuel => apply O P fuel (.ClosureV ps b env) vs)) =
-      (!O.have_types P env vs (erase_all (param_types ps)) ||
-        X (fun fuel => apply O P fuel (.ClosureV ps b' env) vs)) := by
-    intro vs X
-    by_cases hvs : O.have_types P env vs (erase_all (param_types ps)) = true
-    · rw [funext (h vs hvs)]
-    · simp [hvs]
-  rw [hO.closures_equal, hO.closures_equal]
-  simp only
-  have e1 := fun vs => hc vs fun F => (decide (∀ fuel, decide (F fuel = .OutOfFuel) = true) ||
-    decide (∀ fuel, decide (apply O P fuel d vs = .OutOfFuel) = true))
-  have e2 := fun vs => hd vs fun F => (decide (∀ (fuel : Int) (a : Value),
-    (!decide (F fuel = .Ok a) && !decide (apply O P fuel d vs = .Ok a)) = true) ||
-    decide (∃ (fuel : Int) (a : Value) (b : Value), ((decide (F fuel = .Ok a) &&
-      decide (apply O P fuel d vs = .Ok b)) && decide (O.value_eq P a b = .Ok true)) = true))
-  simp only at e1 e2
-  simp only [e1, e2]
+/-- Closures are not compared by `value_eq`: their equality is a proposition. -/
+theorem value_eq_closure (hO : O.Sound) {ps : List Param} {b : Expr} {env : Env} {d : Value} :
+    O.value_eq P (.ClosureV ps b env) d = .Stuck := by
+  rw [hO.value_eq]
 
 theorem lookup_param_e (hO : O.Sound) {vars : List Binding} {env : Env} : ∀ (ps : List Param)
     (vs : List Value) (bs : List Binding), (param_ids ps).Nodup →
@@ -2483,30 +2478,12 @@ theorem paramFacts_hold_e (hO : O.Sound) {ps : List Param} {vs : List Value} {bs
 /-- An equality of a lambda, whose body has the same results as another, has the result of the
 equality of the lambda of the other. -/
 theorem equiv_EqLam (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' c : Expr}
-    (h : Equiv O P (paramFacts ps) b b') :
+    (_h : Equiv O P (paramFacts ps) b b') :
     Equiv O P Fs (.Equals (.Lambda ps b) c) (.Equals (.Lambda ps b') c) := by
   intro fuel env _
-  have key : ∀ vs, O.have_types P env vs (erase_all (param_types ps)) = true → ∀ f,
-      apply O P f (.ClosureV ps b env) vs = apply O P f (.ClosureV ps b' env) vs := by
-    intro vs hvs f
-    cases env with
-    | Env tys vars =>
-    simp only [apply]
-    split
-    · rfl
-    · cases hbs : bind_all (param_ids ps) vs with
-      | Ok bs => exact h _ _ (paramFacts_hold_e hO hvs hbs)
-      | _ => rfl
   simp only [eval]
   cases eval O P fuel env c with
-  | Ok d =>
-    simp only
-    rw [hO.value_eq, hO.value_eq]
-    cases P with
-    | Program fs cs ss is eqm ft =>
-      cases eqm
-      · rfl
-      · simp only [ce_congr hO key]
+  | Ok d => simp only [value_eq_closure hO]
   | _ => rfl
 
 theorem filter_some {o : Option Expr} {f : Expr → Bool} {t' : Expr} (h : o.filter f = some t') :
@@ -4180,59 +4157,7 @@ theorem lamNeCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
   intro fuel env v _ hv
   unfold lamNeCheck at h
   split at h
-  · next x b y b' =>
-    obtain ⟨i, -, hi⟩ := List.any_eq_true.mp h
-    split at hi
-    · next w w' h1 h2 =>
-      cases env with
-      | Env tys vars =>
-      simp only [eval] at hv
-      rw [hO.value_eq] at hv
-      cases P with
-      | Program fs cs ss is eqm ft =>
-      cases eqm
-      · cases hv
-      · obtain ⟨a1, a2⟩ := apply_at (P := .Program fs cs ss is .ExtensionalEquality ft) hO
-          (tys := tys) (vars := vars) h1
-        obtain ⟨b1, b2⟩ := apply_at (P := .Program fs cs ss is .ExtensionalEquality ft) hO
-          (tys := tys) (vars := vars) h2
-        have hce : ∀ r, O.closures_equal (.Program fs cs ss is .ExtensionalEquality ft)
-            (.ClosureV [.Param x .IntegerType] b (.Env tys vars))
-            (.ClosureV [.Param y .IntegerType] b' (.Env tys vars)) = .Ok r → r = false := by
-          intro r hr
-          rw [hO.closures_equal] at hr
-          simp only at hr
-          split at hr
-          · cases hr
-          cases hr
-          simp only [decide_eq_false_iff_not]
-          intro hall
-          have ht : O.have_types (.Program fs cs ss is .ExtensionalEquality ft) (.Env tys vars)
-              [.IntV i] (erase_all (param_types [.Param x .IntegerType])) = true := by
-            simp only [param_types, erase_all, erase]
-            rw [hO.have_types]
-            simp only [Bool.and_eq_true]
-            rw [hO.have_types, hO.has_type]
-            simp
-          have h0 := hall [.IntV i]
-          simp only [ht, Bool.not_true, Bool.false_or, Bool.or_eq_true, decide_eq_true_eq] at h0
-          rcases h0 with h0 | h0
-          · simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at h0
-            exact (h0 1 w).1 a1
-          · obtain ⟨f, a, c, hac⟩ := h0
-            simp only [Bool.and_eq_true, decide_eq_true_eq] at hac
-            obtain ⟨⟨ha, hc⟩, he⟩ := hac
-            rw [a2 f a ha, b2 f c hc] at he
-            cases w <;> cases w' <;> simp [distinctLits] at hi <;> simp [hO.value_eq, hi] at he
-        cases hc : O.closures_equal (.Program fs cs ss is .ExtensionalEquality ft)
-            (.ClosureV [.Param x .IntegerType] b (.Env tys vars))
-            (.ClosureV [.Param y .IntegerType] b' (.Env tys vars)) with
-        | Ok r =>
-          simp only [hc, hce r hc] at hv
-          cases hv
-          rw [eval]
-        | _ => simp only [hc] at hv; cases hv
-    · cases hi
+  · simp [eval, value_eq_closure hO] at hv
   · cases h
 
 end
@@ -4288,94 +4213,7 @@ theorem alphaCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
   intro fuel env v _ hv
   unfold alphaCheck at h
   split at h
-  · next x T b y T' b' =>
-    simp only [Bool.and_eq_true, Option.any_eq_true] at h
-    obtain ⟨⟨⟨⟨hT, hTT⟩, hp⟩, ⟨b1, hb1, he1⟩⟩, ⟨b2, hb2, he2⟩⟩ := h
-    rw [exprEq_eq _ _ _ he1] at hb1
-    rw [exprEq_eq _ _ _ he2] at hb2
-    rw [← Inox.Lowered.tyEq_eq _ _ _ hTT] at hv
-    cases env with
-    | Env tys vars =>
-    simp only [eval] at hv
-    rw [hO.value_eq] at hv
-    cases P with
-    | Program fs cs ss is eqm ft =>
-    cases eqm
-    · cases hv
-    · have hap : ∀ fuel vs, apply O (.Program fs cs ss is .ExtensionalEquality ft) fuel
-          (.ClosureV [.Param x T] b (.Env tys vars)) vs =
-          apply O (.Program fs cs ss is .ExtensionalEquality ft) fuel
-          (.ClosureV [.Param y T] b' (.Env tys vars)) vs := by
-        intro fuel vs
-        simp only [apply, param_ids]
-        split
-        · rfl
-        · cases vs with
-          | nil => simp [bind_all]
-          | cons v vs =>
-            cases vs with
-            | nil => simp only [bind_all, append_env]; exact alpha_eval hb1 hb2
-            | cons _ _ => simp [bind_all]
-      have hce : ∀ r, O.closures_equal (.Program fs cs ss is .ExtensionalEquality ft)
-          (.ClosureV [.Param x T] b (.Env tys vars))
-          (.ClosureV [.Param y T] b' (.Env tys vars)) = .Ok r → r = true := by
-        intro r hr
-        rw [hO.closures_equal] at hr
-        simp only at hr
-        split at hr
-        · cases hr
-        cases hr
-        simp only [decide_eq_true_eq]
-        intro vs
-        simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq]
-        by_cases hty : O.have_types (.Program fs cs ss is .ExtensionalEquality ft)
-          (.Env tys vars) vs (erase_all (param_types [.Param x T])) = true
-        · right
-          by_cases hex : ∃ fuel a, apply O (.Program fs cs ss is .ExtensionalEquality ft) fuel
-              (.ClosureV [.Param x T] b (.Env tys vars)) vs = .Ok a
-          · right
-            obtain ⟨f, a, ha⟩ := hex
-            refine ⟨f, a, a, ?_⟩
-            simp only [Bool.and_eq_true, decide_eq_true_eq]
-            refine ⟨⟨ha, by rw [← hap]; exact ha⟩, value_eq_refl hO _ ?_⟩
-            -- the value of the body is primitive
-            simp only [param_types, erase_all] at hty
-            rw [hO.have_types] at hty
-            cases vs with
-            | nil => simp at hty
-            | cons w ws =>
-              simp only [Bool.and_eq_true] at hty
-              obtain ⟨hw, -⟩ := hty
-              simp only [apply] at ha
-              split at ha
-              · cases ha
-              · cases ws with
-                | cons _ _ =>
-                  simp [param_ids, bind_all] at ha
-                | nil =>
-                  simp only [param_ids, bind_all, append_env] at ha
-                  refine primShaped_prim hp (fun f hf => ?_) ha
-                  simp only [List.mem_singleton] at hf
-                  subst hf
-                  refine ⟨w, by simp [env_vars, lookup_var], ?_⟩
-                  split at hT <;> simp at hT
-                  all_goals
-                    (simp only [erase] at hw; rw [hO.has_type] at hw; cases w <;> simp at hw <;> rfl)
-          · left
-            intro f a
-            simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
-            have hn : ¬ apply O (.Program fs cs ss is .ExtensionalEquality ft) f
-                (.ClosureV [.Param x T] b (.Env tys vars)) vs = .Ok a := fun h => hex ⟨f, a, h⟩
-            exact ⟨hn, by rw [← hap]; exact hn⟩
-        · first | (left; left; simpa using hty) | (left; simpa using hty) | simp [hty]
-      cases hc : O.closures_equal (.Program fs cs ss is .ExtensionalEquality ft)
-          (.ClosureV [.Param x T] b (.Env tys vars))
-          (.ClosureV [.Param y T] b' (.Env tys vars)) with
-      | Ok r =>
-        simp only [hc, hce r hc] at hv
-        cases hv
-        rw [eval]
-      | _ => simp only [hc] at hv; cases hv
+  · simp [eval, value_eq_closure hO] at hv
   · cases h
 
 end
@@ -4407,8 +4245,8 @@ def inhabited : List Param → Bool
 body. -/
 def unusedCheck (t t' : Expr) : Bool :=
   match t with
-  | .Forall ps b => exprEq 1000 b t' && inhabited ps && (geval 1000 b).isSome
-  | .Not (.Forall ps (.Not b)) =>
+  | .BoolForall ps b => exprEq 1000 b t' && inhabited ps && (geval 1000 b).isSome
+  | .Not (.BoolForall ps (.Not b)) =>
     exprEq 1000 b t' && inhabited ps &&
       match geval 1000 b with
       | some (.BoolV _) => true
@@ -4524,7 +4362,7 @@ theorem inhabited_vals (hO : O.Sound) : ∀ (ps : List Param), inhabited ps = tr
 every environment, has that value. -/
 theorem forall_const (hO : O.Sound) {ps : List Param} {c : Expr} {vc : Value} {fuel : Int}
     {env : Env} (hc : ∀ env', eval O P fuel env' c = .Ok vc) (hinh : inhabited ps = true)
-    {w : Value} (hv : eval O P fuel env (.Forall ps c) = .Ok w) : vc = w := by
+    {w : Value} (hv : eval O P fuel env (.BoolForall ps c) = .Ok w) : vc = w := by
   have hinst : ∀ vs, O.params_have_types P env vs ps = true →
       instance_ O P fuel env ps vs c = .Ok vc := by
     intro vs hvs
@@ -4535,24 +4373,31 @@ theorem forall_const (hO : O.Sound) {ps : List Param} {c : Expr} {vc : Value} {f
     exact hc _
   obtain ⟨vs0, hvs0⟩ := inhabited_vals hO ps hinh env
   simp only [eval] at hv
-  rw [hO.forall_result] at hv
-  split at hv
-  · next hex =>
-    cases hv
-    simp only [decide_eq_true_eq, Bool.and_eq_true] at hex
-    obtain ⟨vs, hvs, hf⟩ := hex
-    rw [hinst vs hvs] at hf
-    cases hf; rfl
-  · split at hv
-    · cases hv
-    · split at hv
-      · next hall =>
-        cases hv
-        simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hall
-        rcases hall vs0 with h0 | h0
-        · rw [hvs0] at h0; cases h0
-        · rw [hinst vs0 hvs0] at h0; cases h0; rfl
-      · cases hv
+  obtain ⟨_, hv⟩ := Inox.Typing.bool_forall_inv hO hv
+  have key : ∀ vs w, typed_instance O P fuel env ps vs c = .Ok w →
+      (O.params_typed_at P (fuel - 1) env vs ps = .Ok true ∧ vc = w) ∨
+      (O.params_typed_at P (fuel - 1) env vs ps = .Ok false ∧ w = .BoolV true) := by
+    intro vs w h
+    cases hq : O.params_typed_at P (fuel - 1) env vs ps with
+    | Ok x =>
+      rw [Inox.Typing.typed_instance_of hq] at h
+      cases x with
+      | true =>
+        rw [hinst vs (Inox.Bridge.params_typed_at_sound hO hq)] at h
+        cases h
+        exact .inl ⟨rfl, rfl⟩
+      | false => cases h; exact .inr ⟨rfl, rfl⟩
+    | Stuck => simp [typed_instance, hq] at h
+    | OutOfFuel => simp [typed_instance, hq] at h
+  rcases hv with ⟨rfl, vs, h0⟩ | ⟨rfl, hall⟩
+  · rcases key vs _ h0 with ⟨_, e⟩ | ⟨_, e⟩
+    · exact e
+    · cases e
+  · rcases key vs0 _ (hall vs0) with ⟨_, e⟩ | ⟨hq, _⟩
+    · exact e
+    · have := Inox.Bridge.params_typed_at_sound hO hq
+      rw [hvs0] at this
+      cases this
 
 theorem unusedCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
     (h : unusedCheck t t' = true) : Refines O P Fs t t' := by
@@ -5070,7 +4915,7 @@ def qnorm : Nat → Expr → Expr
     | .And es => .And (es.map (qnorm n))
     | .Or es => .Or (es.map (qnorm n))
     | .Implies a b => .Implies (qnorm n a) (qnorm n b)
-    | .Forall ps (.Not (.Not b)) => .Forall ps b
+    | .BoolForall ps (.Not (.Not b)) => .BoolForall ps b
     | e => e
 
 section
@@ -5124,8 +4969,16 @@ theorem inst_notNot_oof {fuel : Int} {env : Env} {ps : List Param} {vs : List Va
   | Ok bs => exact notNot_oof
   | _ => simp
 
-open Classical in
-theorem forall_result_congr (hO : O.Sound) {fuel : Int} {env : Env} {ps : List Param}
+theorem ti_iff {fuel : Int} {env : Env} {ps : List Param} {vs : List Value} {b b' : Expr}
+    {r : Result Value}
+    (h : instance_ O P fuel env ps vs b = r ↔ instance_ O P fuel env ps vs b' = r) :
+    typed_instance O P fuel env ps vs b = r ↔ typed_instance O P fuel env ps vs b' = r := by
+  simp only [typed_instance]
+  split
+  · exact h
+  all_goals exact Iff.rfl
+
+theorem bool_forall_congr (hO : O.Sound) {fuel : Int} {env : Env} {ps : List Param}
     {b b' : Expr}
     (h1 : ∀ vs, instance_ O P fuel env ps vs b = .Ok (.BoolV false) ↔
       instance_ O P fuel env ps vs b' = .Ok (.BoolV false))
@@ -5133,34 +4986,9 @@ theorem forall_result_congr (hO : O.Sound) {fuel : Int} {env : Env} {ps : List P
       instance_ O P fuel env ps vs b' = .OutOfFuel)
     (h3 : ∀ vs, instance_ O P fuel env ps vs b = .Ok (.BoolV true) ↔
       instance_ O P fuel env ps vs b' = .Ok (.BoolV true)) :
-    O.forall_result P fuel env ps b = O.forall_result P fuel env ps b' := by
-  rw [hO.forall_result, hO.forall_result]
-  have e1 : (∃ vs, (O.params_have_types P env vs ps &&
-      decide (instance_ O P fuel env ps vs b = .Ok (.BoolV false))) = true) ↔
-      (∃ vs, (O.params_have_types P env vs ps &&
-        decide (instance_ O P fuel env ps vs b' = .Ok (.BoolV false))) = true) := by
-    simp only [Bool.and_eq_true, decide_eq_true_eq, h1]
-  have e2 : (∃ vs, (O.params_have_types P env vs ps &&
-      decide (instance_ O P fuel env ps vs b = .OutOfFuel)) = true) ↔
-      (∃ vs, (O.params_have_types P env vs ps &&
-        decide (instance_ O P fuel env ps vs b' = .OutOfFuel)) = true) := by
-    simp only [Bool.and_eq_true, decide_eq_true_eq, h2]
-  have e3 : (∀ vs, (!O.params_have_types P env vs ps ||
-      decide (instance_ O P fuel env ps vs b = .Ok (.BoolV true))) = true) ↔
-      (∀ vs, (!O.params_have_types P env vs ps ||
-        decide (instance_ O P fuel env ps vs b' = .Ok (.BoolV true))) = true) := by
-    simp only [Bool.or_eq_true, decide_eq_true_eq, h3]
-  split
-  · next c1 => rw [dif_pos (decide_eq_true (e1.mp (of_decide_eq_true c1)))]
-  · next c1 =>
-    rw [dif_neg (fun h => c1 (decide_eq_true (e1.mpr (of_decide_eq_true h))))]
-    split
-    · next c2 => rw [dif_pos (decide_eq_true (e2.mp (of_decide_eq_true c2)))]
-    · next c2 =>
-      rw [dif_neg (fun h => c2 (decide_eq_true (e2.mpr (of_decide_eq_true h))))]
-      split
-      · next c3 => rw [dif_pos (decide_eq_true (e3.mp (of_decide_eq_true c3)))]
-      · next c3 => rw [dif_neg (fun h => c3 (decide_eq_true (e3.mpr (of_decide_eq_true h))))]
+    O.bool_forall_result P fuel env ps b = O.bool_forall_result P fuel env ps b' :=
+  bool_forall_ext hO (fun vs => ti_iff (h1 vs)) (fun vs => ti_iff (h2 vs))
+    (fun vs => ti_iff (h3 vs))
 
 /-- `qnorm` keeps the values. -/
 theorem qnorm_eval (hO : O.Sound) :
@@ -5177,7 +5005,7 @@ theorem qnorm_eval (hO : O.Sound) :
     · simp only [eval, eval_bool, ih]
     · next ps b =>
       simp only [eval]
-      exact forall_result_congr hO (fun _ => inst_notNot.symm) (fun _ => inst_notNot_oof.symm)
+      exact bool_forall_congr hO (fun _ => inst_notNot.symm) (fun _ => inst_notNot_oof.symm)
         (fun _ => inst_notNot.symm)
     · rfl
 

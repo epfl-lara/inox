@@ -937,7 +937,7 @@ theorem trV_equiv_k (D : List Data) : ∀ (k : Nat) (v w : Value), sizeOf v < k 
             ihl ys (by omega) h.2]
     revert hs
     refine eqv_elim (motive := fun v w => sizeOf v < k + 1 → trV D v = trV D w) v w h
-      ?_ ?_ ?_ ?_ ?_ ?_ ?_
+      ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
     · intro v _ _; rfl
     · intro vs ws h hs
       simp only [Value.TupleV.sizeOf_spec] at hs
@@ -961,6 +961,7 @@ theorem trV_equiv_k (D : List Data) : ∀ (k : Nat) (v w : Value), sizeOf v < k 
       split
       · exact hf vs ws (by omega) h _
       · rfl
+    · intros; simp only [trV]
 
 /-- Equivalent values are the same value of Logos. -/
 theorem trV_equiv (D : List Data) {v w : Value} (h : equiv_value v w = true) :

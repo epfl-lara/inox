@@ -149,7 +149,8 @@ object LeanBackend {
   val assumed: Set[String] = Set(
     "value-eq", "same-entries", "map-get", "sub-bag", "bag-get", "subset", "set-contains", "values-eq",
     "resolve", "resolve-params", "resolve-all",
-    "has-type", "params-have-types", "sigma-has-type", "map-has-type", "bag-has-type", "all-have-type", "have-types")
+    "has-type", "params-have-types", "sigma-has-type", "map-has-type", "bag-has-type", "all-have-type", "have-types",
+    "typed-at", "params-typed-at", "sigma-typed-at", "map-typed-at", "bag-typed-at", "all-typed-at", "have-types-at")
 
   private class Writer(spec: Spec, measures: Map[String, String], assumed: Set[String]) {
     /** The functions that quantify and are defined in terms of themselves: an oracle gives them. */

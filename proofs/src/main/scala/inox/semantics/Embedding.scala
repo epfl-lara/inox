@@ -20,7 +20,7 @@ object Embedding {
   def chars(s: Seq[Int]): S.List[BigInt] = list(s.map(BigInt(_)))
 
   /** An Inox type in the semantics, if it is in its fragment. */
-  def tpe(t: Type): Option[S.Type] = t match {
+  def tpe(t: Type)(using Symbols): Option[S.Type] = t match {
     case IntegerType() => Some(S.IntegerType())
     case BooleanType() => Some(S.BooleanType())
     case UnitType() => Some(S.UnitType())
@@ -44,18 +44,45 @@ object Embedding {
     case _ => None
   }
 
-  def types(ts: Seq[Type]): Option[S.List[S.Type]] = {
+  def types(ts: Seq[Type])(using Symbols): Option[S.List[S.Type]] = {
     val cs = ts.map(tpe)
     if (cs.forall(_.isDefined)) Some(list(cs.flatten)) else None
   }
 
-  def paramList(vds: Seq[ValDef]): Option[S.List[S.Param]] = {
+  def paramList(vds: Seq[ValDef])(using Symbols): Option[S.List[S.Param]] = {
     val cs = vds.map(vd => tpe(vd.tpe).map(S.Param(vd.id, _)))
     if (cs.forall(_.isDefined)) Some(list(cs.flatten)) else None
   }
 
+  /** Whether Inox's quantifiers are Booleans, which the semantics evaluates with the fuel of the
+    * evaluation (`BoolForall`), rather than propositions. */
+  def booleanQuantifiers(using symbols: Symbols): Boolean =
+    symbols.modes.quantifiers == inox.ast.QuantifierMode.Boolean
+
+  /** Whether the values of `t` may contain functions, whose equality is a proposition. */
+  def hasFunctions(t: Type)(using Symbols): Boolean = typeOps.exists {
+    case _: FunctionType | _: PiType => true
+    case _ => false
+  }(t)
+
+  /** Whether `e` is a proposition: a quantifier of the propositional mode, a term of type
+    * `PropType`, or a connective, condition, equality or assumption of propositions. The semantics
+    * has terms of their own for these, which evaluation doesn't decide. */
+  def isProposition(e: Expr)(using Symbols): Boolean = e match {
+    case _: Forall => !booleanQuantifiers
+    case And(es) => es.exists(isProposition)
+    case Or(es) => es.exists(isProposition)
+    case Implies(l, r) => isProposition(l) || isProposition(r)
+    case Not(a) => isProposition(a)
+    case Equals(l, r) => isProposition(l) || isProposition(r) || hasFunctions(l.getType)
+    case IfExpr(_, t, f) => isProposition(t) || isProposition(f)
+    case Assume(_, b) => isProposition(b)
+    case Let(_, _, b) => isProposition(b)
+    case _ => e.getType == PropType()
+  }
+
   /** An Inox expression in the semantics, if it is in its fragment. */
-  def expr(e: Expr): Option[S.Expr] = {
+  def expr(e: Expr)(using Symbols): Option[S.Expr] = {
     def all(es: Seq[Expr]): Option[S.List[S.Expr]] = {
       val cs = es.map(expr)
       if (cs.forall(_.isDefined)) Some(list(cs.flatten)) else None
@@ -110,7 +137,9 @@ object Embedding {
       // the values of type parameters are integers in the semantics
       case GenericValue(_, id) => Some(S.IntegerLiteral(BigInt(id)))
       case Lambda(params, body) => for (ps <- paramList(params); b <- expr(body)) yield S.Lambda(ps, b)
-      case Forall(params, body) => for (ps <- paramList(params); b <- expr(body)) yield S.Forall(ps, b)
+      case Forall(params, body) =>
+        for (ps <- paramList(params); b <- expr(body))
+          yield if (booleanQuantifiers) S.BoolForall(ps, b) else S.Forall(ps, b)
       case UninterpretedCall(id, tps, args, _) => for (ts <- types(tps); as <- all(args)) yield S.UninterpretedCall(id, ts, as)
       case Application(callee, args) => for (c <- expr(callee); as <- all(args)) yield S.Application(c, as)
       case Tuple(es) => all(es).map(S.Tuple(_))
@@ -150,13 +179,22 @@ object Embedding {
       case MapUpdated(a, b, c) => for (x <- expr(a); y <- expr(b); z <- expr(c)) yield S.MapUpdated(x, y, z)
       case MapMerge(a, b, c) => for (x <- expr(a); y <- expr(b); z <- expr(c)) yield S.MapMerge(x, y, z)
       case Let(vd, v, b) => two(v, b)(S.Let(vd.id, _, _))
+      case IfExpr(c, t, f) if isProposition(c) => for (a <- expr(c); b <- expr(t); d <- expr(f)) yield S.PropIf(a, b, d)
       case IfExpr(c, t, f) => for (a <- expr(c); b <- expr(t); d <- expr(f)) yield S.IfExpr(a, b, d)
+      case Assume(p, b) if isProposition(p) => two(p, b)(S.PropAssume(_, _))
       case Assume(p, b) => two(p, b)(S.Assume(_, _))
       case Error(_, _) => Some(S.Error())
       case FunctionInvocation(id, tps, args) => for (ts <- types(tps); as <- all(args)) yield S.FunctionInvocation(id, ts, as)
       case ADT(id, tps, args) => for (ts <- types(tps); as <- all(args)) yield S.ADT(id, ts, as)
       case IsConstructor(a, id) => expr(a).map(S.IsConstructor(_, id))
       case ADTSelector(a, id) => expr(a).map(S.ADTSelector(_, id))
+      case Equals(l, r) if !isProposition(l) && !isProposition(r) && hasFunctions(l.getType) =>
+        two(l, r)(S.ExtEquals(_, _))
+      case e @ Equals(l, r) if isProposition(e) => two(l, r)(S.PropEquals(_, _))
+      case e @ And(es) if isProposition(e) => all(es).map(S.PropAnd(_))
+      case e @ Or(es) if isProposition(e) => all(es).map(S.PropOr(_))
+      case e @ Implies(l, r) if isProposition(e) => two(l, r)(S.PropImplies(_, _))
+      case e @ Not(a) if isProposition(e) => expr(a).map(S.PropNot(_))
       case Equals(l, r) => two(l, r)(S.Equals(_, _))
       case And(es) => all(es).map(S.And(_))
       case Or(es) => all(es).map(S.Or(_))
@@ -202,7 +240,8 @@ object Embedding {
   /** The functions of `symbols` in the fragment, with the functions they call. */
   def coveredFunctions(using symbols: Symbols): Map[Identifier, S.FunDef] = {
     val candidates = symbols.functions.values.flatMap { fd =>
-      if (!inFragment(fd.fullBody) || !(fd.params.map(_.tpe) :+ fd.returnType).forall(supported)) None
+      if (!inFragment(fd.fullBody) ||
+          !(fd.params.map(_.tpe) :+ fd.returnType).forall(supported)) None
       else expr(fd.fullBody).map(b => fd.id -> S.FunDef(fd.id, list(fd.tparams.map(_.id)), list(fd.params.map(_.id)), b))
     }.toMap
     var covered = candidates
@@ -259,23 +298,55 @@ object Embedding {
       case S.Nil() => Seq()
       case S.Cons(h, t) => h +: toSeq(t)
     }
-    def forall_result(P: S.Program, fuel: BigInt, env: S.Env, params: S.List[S.Param], body: S.Expr): S.Result[S.Value] = {
+    def prop_holds(P: S.Program, env: S.Env, t: S.Expr): Boolean = t match {
+      case S.Forall(params, body) =>
+        val inputs = product(toSeq(params).map { case S.Param(_, t) => domain(t) })
+          .filter(vs => params_have_types(P, env, list(vs), params))
+        inputs.forall { vs =>
+          env match {
+            case S.Env(tys, vars) => bind_all(param_ids(params), list(vs)) match {
+              case S.Ok(bs) => holds(P, S.Env(tys, append_env(bs, vars)), body)
+              case _ => false
+            }
+          }
+        }
+      case S.PropAnd(es) => toSeq(es).forall(holds(P, env, _))
+      case S.PropOr(es) => toSeq(es).exists(holds(P, env, _))
+      case S.PropImplies(l, r) => !holds(P, env, l) || holds(P, env, r)
+      case S.PropNot(a) => !holds(P, env, a)
+      case S.PropEquals(l, r) => holds(P, env, l) == holds(P, env, r)
+      case S.ExtEquals(l, r) => (eval(P, fuel, env, l), eval(P, fuel, env, r)) match {
+        case (S.Ok(a), S.Ok(b)) => ext_equal(P, a, b)
+        case _ => false
+      }
+      case S.PropIf(c, a, b) => if (holds(P, env, c)) holds(P, env, a) else holds(P, env, b)
+      case _ => false
+    }
+    def bool_forall_result(P: S.Program, fuel: BigInt, env: S.Env, params: S.List[S.Param], body: S.Expr): S.Result[S.Value] =
+      if (fuel <= 0) S.OutOfFuel() else {
       val inputs = product(toSeq(params).map { case S.Param(_, t) => domain(t) })
-        .filter(vs => params_have_types(P, env, list(vs), params))
-      val results = inputs.map(vs => instance(P, fuel, env, params, list(vs), body))
+      val results = inputs.map(vs => typed_instance(P, fuel, env, params, list(vs), body))
       if (results.contains(S.Ok(S.BoolV(false)))) S.Ok(S.BoolV(false))
       else if (results.contains(S.OutOfFuel())) S.OutOfFuel()
       else if (results.forall(_ == S.Ok(S.BoolV(true)))) S.Ok(S.BoolV(true))
       else S.Stuck()
+      }
+    // a predicate that doesn't evaluate with `fuel` doesn't hold
+    def holds(P: S.Program, env: S.Env, prop: S.Expr): Boolean = eval(P, fuel, env, prop) match {
+      case S.Ok(v) => value_holds(P, v)
+      case _ => false
     }
-    def holds(P: S.Program, env: S.Env, prop: S.Expr): Boolean = eval(P, fuel, env, prop) == S.Ok(S.BoolV(true))
     def invariant_holds(P: S.Program, f: Identifier, args: S.List[S.Type], tenv: S.List[S.TypeBinding], v: S.Value): Boolean =
       call(P, fuel, f, args, tenv, S.Cons(v, S.Nil())) == S.Ok(S.BoolV(true))
     def function_has_type(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type], to: S.Type): Boolean = throw Unsupported()
     def pi_has_type(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param], to: S.Type): Boolean = throw Unsupported()
     def function_terminates(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type]): Boolean = throw Unsupported()
     def pi_terminates(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param]): Boolean = throw Unsupported()
-    def closures_equal(P: S.Program, f: S.Value, g: S.Value): S.Result[Boolean] = throw Unsupported()
+    def ext_equal(P: S.Program, a: S.Value, b: S.Value): Boolean = (a, b) match {
+      case (_: S.ClosureV, _) | (_, _: S.ClosureV) => throw Unsupported()
+      case (S.TupleV(xs), S.TupleV(ys)) => all_ext_equal(P, xs, ys)
+      case _ => value_eq(P, a, b) == S.Ok(true)
+    }
     // the equality of a sort, with the fuel of the evaluation
     def adt_equal(P: S.Program, f: Identifier, tps: S.List[S.Type], a: S.Value, b: S.Value): S.Result[Boolean] =
       call(P, fuel, f, tps, S.Nil(), S.Cons(a, S.Cons(b, S.Nil()))) match {
@@ -286,7 +357,7 @@ object Embedding {
 
   /** A value of Inox's evaluator in the semantics, or `None` for one that contains a function,
     * which the two evaluators represent differently. */
-  def value(e: Expr): scala.Option[S.Value] = {
+  def value(e: Expr)(using Symbols): scala.Option[S.Value] = {
     def all(es: Seq[Expr]) = {
       val vs = es.map(value)
       if (vs.forall(_.isDefined)) scala.Some(list(vs.flatten)) else scala.None

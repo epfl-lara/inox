@@ -1553,11 +1553,11 @@ def SRes (G : Graph) (O : Oracle) (P : Program) (n : Int) (s : Sig) (vs : List V
     (s.app = true ∧ ∃ f xs, vs = f :: xs ∧ fapply G O P n f xs = .Ok v)
 
 theorem SRes.mono {G : Graph} {O : Oracle} {P : Program} {n m : Int} {s : Sig}
-    {vs : List Value} {v : Value} (h : SRes G O P n s vs v) (hnm : n ≤ m) :
+    {vs : List Value} {v : Value} (hO : O.Sound) (h : SRes G O P n s vs v) (hnm : n ≤ m) :
     SRes G O P m s vs v := by
   rcases h with h | ⟨ha, f, xs, rfl, h⟩
-  · exact .inl ((fcall_mono_all hnm _ _ _ _).ok h)
-  · exact .inr ⟨ha, f, xs, rfl, (fapply_mono_all hnm _ _).ok h⟩
+  · exact .inl ((fcall_mono_all hO hnm _ _ _ _).ok h)
+  · exact .inr ⟨ha, f, xs, rfl, (fapply_mono_all hO hnm _ _).ok h⟩
 
 /-- A result of a function is that of its call, or that of an application where the
 applications of function values call it. -/
@@ -1704,7 +1704,8 @@ theorem interpAt_eq {G : Graph} {O : Oracle} {P : Program} {S : List Sig} (hS : 
   subst this
   exact (hcg s' hs' vs vs' v _ hvs hvs' hm hc hc').symm
 
-theorem interpOf_eq {G : Graph} {O : Oracle} {P : Program} {S : List Sig} (hS : SigOk D S)
+theorem interpOf_eq {G : Graph} {O : Oracle} {P : Program} {S : List Sig} (hO : O.Sound)
+    (hS : SigOk D S)
     (hP : ProgTy G O D S P)
     (hcg : ∀ n, CallCongr G O P D S n) {s : Sig} (hs : s ∈ S) {n : Int} {vs : List Value}
     {v : Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd))
@@ -1720,8 +1721,8 @@ theorem interpOf_eq {G : Graph} {O : Oracle} {P : Program} {S : List Sig} (hS : 
   have := sig_eq_of_name hS.nodup hs' hs (nm_inj (congrArg Def.name hd))
   subst this
   rcases Int.le_total n n' with hnn | hnn
-  · exact (hcg n' s' hs' vs vs' v _ hvs hvs' hm (hc.mono hnn) hc').symm
-  · exact (hcg n s' hs' vs vs' v _ hvs hvs' hm hc (hc'.mono hnn)).symm
+  · exact (hcg n' s' hs' vs vs' v _ hvs hvs' hm (hc.mono hO hnn) hc').symm
+  · exact (hcg n s' hs' vs vs' v _ hvs hvs' hm hc (hc'.mono hO hnn)).symm
 
 theorem typed_map {D : List Data} (hD : DataOk D) (M : SmtModel) :
     ∀ {ps : List (Id × Ty)} {vs : List Value}, List.Forall₂ (HasV D) vs (ps.map Prod.snd) →
@@ -2136,7 +2137,7 @@ theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
     · rcases sres_cases hP hs hc' with ⟨hf, -⟩ | ⟨-, f', xs', rfl, hca'⟩
       · rw [ha.1] at hf; cases hf
       · obtain ⟨m, w, hw, he⟩ := ha.2.2.2.2.1 n f xs v f' xs' hvs hvs' hm hca
-        rw [Inox.FMono.fapply_ok_unique hca' hw]
+        rw [Inox.FMono.fapply_ok_unique hO hca' hw]
         exact he
   | k + 1, n, hn => by
     have ih := call_congr hO hty hS hP cd hM0 hN hu k (n - 1) (by omega)
@@ -2146,7 +2147,7 @@ theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
     · rcases sres_cases hP hs hc' with ⟨hf, -⟩ | ⟨-, f', xs', rfl, hca'⟩
       · rw [ha.1] at hf; cases hf
       · obtain ⟨m, w, hw, he⟩ := ha.2.2.2.2.1 n f xs v f' xs' hvs hvs' hm hca
-        rw [Inox.FMono.fapply_ok_unique hca' hw]
+        rw [Inox.FMono.fapply_ok_unique hO hca' hw]
         exact he
     rcases sres_cases hP hs hc' with ⟨-, hc'⟩ | ⟨ha, -⟩
     rotate_left
@@ -2174,7 +2175,7 @@ theorem callsOk_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hu : N.usortDom = M0.usortDom) (n : Int) :
     CallsOk G O P D S n (Model.star (defs D S) (interpOf G O P D S) M0 cd N) :=
   callsOk_of hO hty hS hP _ M0 N cd n (fun _ hs _ _ hvs hc =>
-    interpOf_eq hS hP (fun m => call_congr hO hty hS hP cd hM0 hN hu _ m rfl) hs hvs hc)
+    interpOf_eq hO hS hP (fun m => call_congr hO hty hS hP cd hM0 hN hu _ m rfl) hs hvs hc)
     fun s hs hfl f vs hvs => failInterp_fail hS hs hfl (hP.fails s hs hfl) hvs _
 
 /-- A well-formed model where the calls agree satisfies the defining equations of the program on

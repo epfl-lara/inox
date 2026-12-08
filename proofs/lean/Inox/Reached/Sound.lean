@@ -122,8 +122,8 @@ theorem has_type_refOk {O : Oracle} (hO : O.Sound) {P : Program} {R : List Refin
     split at h
     · next hpe =>
       rw [hO.has_type]
-      simp only [hv, Bool.true_and, hO.holds, decide_eq_true_eq]
-      refine ⟨0, ?_⟩
+      simp only [hv, Bool.true_and, hO.holds, decide_eq_true_eq, Bool.and_eq_true]
+      refine ⟨0, .BoolV true, ?_, rfl⟩
       cases env
       exact peval_sound (by simp [env_bind, env_vars, lookup_var]) q hpe
     · cases h
@@ -1213,7 +1213,7 @@ theorem bodyForall_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
     (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) {bs : List Binding}
     (hbs : bind_all (s.params.map Prod.fst) vs = .Ok bs) {n : Int} {x : Id} {T : Ty} {q : Expr}
     (hB : QBinder D S x T) (hq : HasTy D S ((x, T) :: s.params) q .BooleanType)
-    (hF : feval G O P n (Env.Env (bind_types [] [] []) bs) (.Forall [.Param x T] q) =
+    (hF : feval G O P n (Env.Env (bind_types [] [] []) bs) (.BoolForall [.Param x T] q) =
       .Ok (.BoolV true))
     {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) {w : SmtValue}
     (hwT : __smtx_typeof_value w = trT D T) :
@@ -1225,18 +1225,13 @@ theorem bodyForall_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
     intro y U hy v hv
     obtain ⟨u', hu', hu'T⟩ := bind_lookup s.params vs bs hbs hvs y U hy
     rw [lookup_var_det hv hu']; exact hu'T
-  rw [feval] at hF
-  split at hF
+  obtain ⟨_, hF⟩ := feval_bool_forall_inv hF
+  rcases hF with ⟨hF, _⟩ | ⟨_, h3⟩
   · cases hF
-  · split at hF
-    · cases hF
-    split at hF
-    · next h3 =>
-      simp only [decide_eq_true_eq] at h3
-      have hi := h3 [u]
-      rw [(pht_one hO P _ x T [u]).2 ⟨u, rfl, hu⟩] at hi
-      simp only [Bool.not_true, Bool.false_or, decide_eq_true_eq] at hi
-      rw [instance_one] at hi
+  · rcases ftyped_ok hO (h3 [u]) with ⟨_, hi⟩ | ⟨hf, _⟩
+    swap
+    · rw [(pht_one hO P _ x T [u]).2 ⟨u, rfl, hu⟩] at hf; cases hf
+    · rw [instance_one] at hi
       let s' : Sig := { s with params := (x, T) :: s.params }
       have hfr : ∀ p ∈ s'.params, ∀ s'' ∈ S, p.1 ≠ s''.name := by
         intro p hp s'' hs''
@@ -1250,7 +1245,6 @@ theorem bodyForall_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
       obtain ⟨_, hM⟩ := ev hO hty hS hP.data (call_ty' hO hty hS hP n) hq _ _
         (envTy_bound hE huT) hi
       exact hM _ hw' (hc' n (hc n)) (hV' _ hb')
-    · cases hF
 
 /-- An instance of a universal quantifier that a body assumes, where evaluation goes through the
 assumption in a call that gives a value, holds, in a program without refinements. -/
@@ -1785,9 +1779,9 @@ theorem groundInst_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) {R : L
     {M : SmtModel} (hw : model_wf M) (hc : CallsOk G O P D S n M) (hV : VarsOk D Γ env M)
     {x : Id} {T : Ty} {b : Expr} (hB : QBinder D S x T)
     (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
-    (hp : feval G O P n env (.Forall [.Param x T] b) = .Ok (.BoolV true))
+    (hp : feval G O P n env (.BoolForall [.Param x T] b) = .Ok (.BoolV true))
     {s : native_String} {T' F ψ : Term}
-    (htr : tr D S Γ (.Forall [.Param x T] b) = __eo_to_smt (.Apply (.Apply (.UOp .forall)
+    (htr : tr D S Γ (.BoolForall [.Param x T] b) = __eo_to_smt (.Apply (.Apply (.UOp .forall)
       (.Apply (.Apply .__eo_List_cons (.Var (.String s) T')) .__eo_List_nil)) F))
     (hi : Inox.Instantiate.instanceOf (.Apply (.Apply (.UOp .forall)
       (.Apply (.Apply .__eo_List_cons (.Var (.String s) T')) .__eo_List_nil)) F) ψ = true)
@@ -1881,9 +1875,9 @@ theorem varInst_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) {R : List
     {M : SmtModel} (hw : model_wf M) (hc : CallsOk G O P D S n M) (hV : VarsOk D Γ env M)
     {x : Id} {T : Ty} {b : Expr} (hB : QBinder D S x T)
     (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
-    (hp : feval G O P n env (.Forall [.Param x T] b) = .Ok (.BoolV true))
+    (hp : feval G O P n env (.BoolForall [.Param x T] b) = .Ok (.BoolV true))
     {s : native_String} {T' F ψ : Term}
-    (htr : tr D S Γ (.Forall [.Param x T] b) = __eo_to_smt (.Apply (.Apply (.UOp .forall)
+    (htr : tr D S Γ (.BoolForall [.Param x T] b) = __eo_to_smt (.Apply (.Apply (.UOp .forall)
       (.Apply (.Apply .__eo_List_cons (.Var (.String s) T')) .__eo_List_nil)) F))
     (hi : Inox.Instantiate.instanceOf (.Apply (.Apply (.UOp .forall)
       (.Apply (.Apply .__eo_List_cons (.Var (.String s) T')) .__eo_List_nil)) F) ψ = true)
@@ -2376,13 +2370,15 @@ private theorem fieldRef_key {O : Oracle} (hO : O.Sound) {D : List Data} (hD : D
   simp only at h3
   rw [hO.has_type] at h3
   simp only [Bool.and_eq_true, hO.holds, decide_eq_true_eq] at h3
-  obtain ⟨fuel, hfuel⟩ := h3.2
+  obtain ⟨fuel, w, hfuel, hwh⟩ := h3.2
   have hpe : eval O (programWithR D R eqs extra fe) fuel (env_bind E' y (.IntV k)) p =
       .Ok (.BoolV pb) := by
     cases E'
     exact peval_sound (by simp [env_bind, env_vars, lookup_var]) p hpv
   rw [hpe] at hfuel
   cases hfuel
+  simp only [value_holds] at hwh
+  subst hwh
   rw [peval_eq_pevalE] at hpv
   have := eval_trP (M := M) (D := D) (σ := [(y, .Apply (.DtSel s dd i j) t)])
     (fun x w hx => by

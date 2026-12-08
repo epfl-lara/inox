@@ -88,7 +88,7 @@ theorem inv_holds (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hS : HasS
   rw [hO.invariant_holds]
   classical
   simp only [decide_eq_true_eq]
-  exact ⟨1, inv_call hN hP hS tps tenv hv⟩
+  exact ⟨1, .BoolV true, by simp [inv_call (O := O) hN hP hS tps tenv hv, value_holds]⟩
 
 /-- The types that the type parameter of the encoder's datatype stands for, in the environments
 of types where the fields of the encodings are typed: `T0` at the top, and the type parameter

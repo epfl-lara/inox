@@ -173,7 +173,7 @@ def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
   | 0, _, _, _ => false
   | n + 1, Γ, e, b' => lowersCheck S 1000 Γ e b' .any ||
     (match e, b' with
-      | .Forall [.Param x _] _, .Implies (.BooleanLiteral true) b'' =>
+      | .BoolForall [.Param x _] _, .Implies (.BooleanLiteral true) b'' =>
         tps.any fun (k, _) => trueCheck S M ((x, k) :: ω) tps n Γ e b''
       | .FunctionInvocation f [] es, b' => match S.inl f with
         | some (ps, body) => S.tenv.isEmpty && ps.length == es.length &&
@@ -181,7 +181,7 @@ def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
         | none => false
       | _, _ => false) ||
     match e, b' with
-    | .Forall ps body, b' =>
+    | .BoolForall ps body, b' =>
       ps.all (pickOk M S.wraps ω tps) && trueCheck S M ω tps n (uwctx Γ S.wraps ω ps) body b'
     | .Implies p q, .Or [na, b''] =>
       lowersCheck S 1000 Γ (.Not p) na .any && trueCheck S M ω tps n Γ q b''
@@ -189,54 +189,48 @@ def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
       lowersCheck S 1000 Γ a a' .any && trueCheck S M ω tps n Γ q b''
     | _, _ => false
 
-open Classical in
-theorem forall_true {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
-    {ps : List Param} {body : Expr}
-    (h : feval G O P fuel env (.Forall ps body) = .Ok (.BoolV true)) :
+theorem forall_true {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
+    {env : Env} {ps : List Param} {body : Expr}
+    (h : feval G O P fuel env (.BoolForall ps body) = .Ok (.BoolV true)) :
     ∀ vs, O.params_have_types P env vs ps = true →
       finstance G O P fuel env ps vs body = .Ok (.BoolV true) := by
-  simp only [feval] at h
-  split at h
+  intro vs hvs
+  obtain ⟨_, h⟩ := feval_bool_forall_inv h
+  rcases h with ⟨h, _⟩ | ⟨_, h⟩
   · cases h
-  · split at h
-    · cases h
-    · split at h
-      · next hx =>
-        intro vs hvs
-        have := of_decide_eq_true hx vs
-        simp only [hvs, Bool.not_true, Bool.false_or, decide_eq_true_eq] at this
-        exact this
-      · cases h
+  rcases ftyped_ok hO (h vs) with ⟨_, h2⟩ | ⟨hf, _⟩
+  · exact h2
+  · rw [hvs] at hf; cases hf
 
-open Classical in
-theorem forall_of_all {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
-    {ps : List Param} {body : Expr}
+/-- A universal quantifier is `true` where its body is at the values of the types of its
+parameters, where these are typed at the fuel as by the oracle. -/
+theorem forall_of_all {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
+    {env : Env} {ps : List Param} {body : Expr} (hf : 0 < fuel)
+    (hT : ∀ vs, O.params_typed_at P (fuel - 1) env vs ps = .Ok (O.params_have_types P env vs ps))
     (h : ∀ vs, O.params_have_types P env vs ps = true →
       finstance G O P fuel env ps vs body = .Ok (.BoolV true)) :
-    feval G O P fuel env (.Forall ps body) = .Ok (.BoolV true) := by
-  simp only [feval]
-  split
-  · next hx =>
-    obtain ⟨vs, hvs⟩ := of_decide_eq_true hx
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hvs
-    rw [h vs hvs.1] at hvs
-    cases hvs.2
-  · split
-    · next hx =>
-      obtain ⟨vs, hvs⟩ := of_decide_eq_true hx
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at hvs
-      rw [h vs hvs.1] at hvs
-      cases hvs.2
-    · split
-      · rfl
-      · next hx =>
-        exfalso
-        apply hx
-        apply decide_eq_true
-        intro vs
-        cases hp : O.params_have_types P env vs ps
-        · rfl
-        · simp [h vs hp]
+    feval G O P fuel env (.BoolForall ps body) = .Ok (.BoolV true) := by
+  refine feval_bool_forall_true hf fun vs => ?_
+  rw [ftyped_of (hT vs)]
+  cases hp : O.params_have_types P env vs ps
+  · rfl
+  · exact h vs hp
+
+/-- Parameters of integers and Booleans are typed at a fuel as by the oracle. -/
+theorem params_typed_prims {O : Oracle} (hO : O.Sound) {Q : Program} {fuel : Int} :
+    ∀ (ps : List Param) (env : Env) (vs : List Value),
+      ps.all (fun p => (witKind (pparam p).2).isSome) = true →
+      O.params_typed_at Q fuel env vs ps = .Ok (O.params_have_types Q env vs ps)
+  | [], env, vs, _ => by cases vs <;> rw [hO.params_typed_at, hO.params_have_types]
+  | .Param x T :: ps, env, [], _ => by rw [hO.params_typed_at, hO.params_have_types]
+  | .Param x T :: ps, env, v :: vs, h => by
+    simp only [List.all_cons, Bool.and_eq_true, pparam] at h
+    have hT : T = .IntegerType ∨ T = .BooleanType := by
+      cases T <;> simp [witKind] at h ⊢
+    rw [hO.params_typed_at, hO.params_have_types]
+    simp only []
+    rw [Inox.Typing.typed_at_prim hO hT v, params_typed_prims hO ps _ vs h.2,
+      Inox.Typing.and_then_ok_ok]
 
 theorem witV0_has {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) {v : Value} {T : Ty}
     (h : WitV.WitV0 v T) : O.has_type Q E v T = true := by
@@ -647,7 +641,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
         simp only [Bool.and_eq_true] at h
         obtain ⟨hall, hr⟩ := h
         obtain ⟨hp, hn⟩ := pick_spec (E := env) hO hU htps hty hall
-        obtain ⟨hb, tys, vars, bs, rfl, hbs, hx⟩ := finst_ok (forall_true he _ hp)
+        obtain ⟨hb, tys, vars, bs, rfl, hbs, hx⟩ := finst_ok (forall_true hO he _ hp)
         have hE' := envOk_uwctx (ω := ω) hE hbs hn
         rw [hx] at hb
         exact true_sound hO hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 hNR hU htps n _ _ body b'
@@ -733,7 +727,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
 without type arguments that is inlined, whose body is one. -/
 def boolShaped (S : LSig) : Nat → Expr → Bool
   | 0, _ => false
-  | _ + 1, .Forall _ _ => true
+  | _ + 1, .BoolForall _ _ => true
   | n + 1, .FunctionInvocation f [] es => match S.inl f with
     | some (ps, body) => S.tenv.isEmpty && ps.length == es.length && boolShaped S n body
     | none => false
@@ -741,15 +735,9 @@ def boolShaped (S : LSig) : Nat → Expr → Bool
 
 theorem forall_bool {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
     {ps : List Param} {body : Expr} {v : Value}
-    (h : feval G O P fuel env (.Forall ps body) = .Ok v) : ∃ b, v = .BoolV b := by
-  simp only [feval] at h
-  split at h
-  · cases h; exact ⟨_, rfl⟩
-  · split at h
-    · cases h
-    · split at h
-      · cases h; exact ⟨_, rfl⟩
-      · cases h
+    (h : feval G O P fuel env (.BoolForall ps body) = .Ok v) : ∃ b, v = .BoolV b := by
+  obtain ⟨_, h⟩ := feval_bool_forall_inv h
+  rcases h with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> exact ⟨_, rfl⟩
 
 theorem boolShaped_bool {O : Oracle} {Ps : Program} {S : LSig}
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps) :
@@ -758,7 +746,7 @@ theorem boolShaped_bool {O : Oracle} {Ps : Program} {S : LSig}
   | 0, _, _, _, _, h, _ => by simp [boolShaped] at h
   | n + 1, env, e, fuel, v, h, he => by
     cases e with
-    | Forall _ _ => exact forall_bool he
+    | BoolForall _ _ => exact forall_bool he
     | FunctionInvocation f tps es =>
       cases tps with
       | cons => simp [boolShaped] at h
@@ -848,12 +836,12 @@ def holdsCheck (S : LSig) (Pi : Program) (M : List (Id × List Ty × Id)) (Γ : 
     | .IfExpr c a b, .IfExpr c' a' b' =>
       lowersCheck S 1000 Γ c c' .any && holdsCheck S Pi M Γ T ω X n a a' &&
         holdsCheck S Pi M Γ T ω X n b b'
-    | q, .Forall ps' b' =>
-      S.urefs.isEmpty && ps'.all (fun p => (uwitKind (pparam p).2).isSome) &&
+    | q, .BoolForall ps' b' =>
+      S.urefs.isEmpty && ps'.all (fun p => (witKind (pparam p).2).isSome) &&
         trueCheck S M ω (ps'.map pparam) 1000 (shadow Γ (param_ids ps')) q b'
-    | .Not (.Forall ps body), .Not b' =>
-      X.any (Inox.Lowered.exprEq 1000 (.Forall ps body)) &&
-        falseCheck S Pi ω 1000 Γ (.Forall ps body) b'
+    | .Not (.BoolForall ps body), .Not b' =>
+      X.any (Inox.Lowered.exprEq 1000 (.BoolForall ps body)) &&
+        falseCheck S Pi ω 1000 Γ (.BoolForall ps body) b'
     | .Not (.FunctionInvocation f [] es), .Not b' =>
       X.any (Inox.Lowered.exprEq 1000 (.FunctionInvocation f [] es)) && match S.inl f with
         | some (ps, body) =>
@@ -874,7 +862,7 @@ def topEx : Nat → Expr → List Expr
   | n + 1, .Not (.Implies a b) => topEx n a ++ topEx n (.Not b)
   | n + 1, .IfExpr _ a b => topEx n a ++ topEx n b
   | n + 1, .Or qs => qs.flatMap (topEx n)
-  | _ + 1, .Not (.Forall ps b) => [.Forall ps b]
+  | _ + 1, .Not (.BoolForall ps b) => [.BoolForall ps b]
   | _ + 1, .Not (.FunctionInvocation f tps es) => [.FunctionInvocation f tps es]
   | _ + 1, _ => []
 
@@ -889,7 +877,7 @@ def Link.wkeys (L : Link) (R : InputRead) : List (Id × Ty) :=
 of a negated quantifier that is a constraint of the input, which then has a witness. -/
 def adtWitOk (R : InputRead) (L : Link) (y : Id) : Bool :=
   R.final.any fun
-    | .Not (.Forall ps _) => (keysOf L.ω ps).any (·.1 == y)
+    | .Not (.BoolForall ps _) => (keysOf L.ω ps).any (·.1 == y)
     | _ => false
 
 /-- Whether the variable `y` of the query is negated in `Qt`. -/
@@ -1262,7 +1250,8 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
           (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) f g ks k
       | none => true) &&
     L.mg.all (mergeCheck R r L) &&
-    L.cs.all (constCheck R r L)
+    L.cs.all (constCheck R r L) &&
+    invsBool R.funs R.sorts
 
 /-- The functions of `φ` whose bodies are lowered without assuming refinements of results of
 calls, where those of `rf` are: those that remain where the others are left out, `n` times. -/
