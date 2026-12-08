@@ -383,14 +383,15 @@ theorem mergeCall_eval {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env 
   rw [fcall, dite_eq_right_of_eq_false (eq_false (by omega)), hGh]
 
 theorem pht_single {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {x : Id} {T : Ty}
-    (vs : List Value) :
+    (hw : ∀ w, O.WF (.has_type P env w T)) (vs : List Value) :
     O.params_have_types P env vs [.Param x T] = true ↔
       ∃ w, vs = [w] ∧ O.has_type P env w T = true := by
-  rw [hO.params_have_types]
   match vs with
-  | [] => simp
-  | w :: _ :: _ => simp [hO.params_have_types]
-  | [w] => simp [hO.params_have_types]
+  | [] => rw [hO.params_have_types _ _ _ _ (by wf_leaf)]; simp
+  | w :: rest =>
+    rw [hO.params_have_types _ _ _ _
+      (wf_params_cons (hO.det_answer (hw w)) fun _ => by cases rest <;> wf_leaf)]
+    cases rest <;> simp (disch := wf_leaf) [hO.params_have_types]
 
 /-- The values of the entries are keys. -/
 def ValsV (es : List MapEntry) : Prop := ∀ k v, MapEntry.MapEntry k v ∈ es → KeyV v
@@ -428,42 +429,16 @@ theorem ventries_keyV {K : Id → Option Id} {C : Codes} {kk w : EK} (hkk : kk.k
       · exact h2 k v hm
   | [], _ :: _, h | _ :: _, [], h => by simp [PwE] at h
 
-/-- The values of a type of a datatype whose constructors take an integer are keys. -/
-theorem keyV_of_has_type {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
-    {ss : List ADTSort} {is : List Interpretation} {eqs : FunctionEquality} {k : Id}
-    (hcs : ∀ c c0 ps, lookup_ctor cs c = .Ok (.Constructor c0 k ps) →
-      ∃ y, ps = [.Param y .IntegerType])
-    (env : Env) (w : Value)
-    (h : O.has_type (.Program fns cs ss is eqs ft) env w (.ADTType k []) = true) : KeyV w := by
-  rw [hO.has_type] at h
-  cases w with
-  | ADTV c tps vs =>
-    simp only at h
-    split at h
-    · next c0 s2 fs hl =>
-      split at h
-      · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-        obtain ⟨⟨rfl, -⟩, hp, -⟩ := h
-        obtain ⟨y, rfl⟩ := hcs c c0 fs hl
-        obtain ⟨u, rfl, hu⟩ := (pht_single hO vs).mp hp
-        rw [hO.has_type] at hu
-        cases u <;> simp at hu
-        exact trivial
-      · cases h
-    · cases h
-  | _ => simp at h
-
 /-- The type of a datatype whose constructors take an integer, without an invariant, is typed at
-any fuel as by the oracle. -/
-theorem typed_at_key {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
+any fuel. -/
+theorem typed_at_key_ok {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqs : FunctionEquality} {k : Id}
     (hcs : ∀ c c0 ps, lookup_ctor cs c = .Ok (.Constructor c0 k ps) →
       ∃ y, ps = [.Param y .IntegerType])
     (hss : ∀ t x, lookup_sort ss t = .Ok x → ∃ t', x = .Sort t' [] none none)
     (fuel : Int) (env : Env) (w : Value) :
-    O.typed_at (.Program fns cs ss is eqs ft) fuel env w (.ADTType k []) =
-      .Ok (O.has_type (.Program fns cs ss is eqs ft) env w (.ADTType k [])) := by
-  rw [hO.typed_at, hO.has_type]
+    ∃ b, O.typed_at (.Program fns cs ss is eqs ft) fuel env w (.ADTType k []) = .Ok b := by
+  rw [hO.typed_at]
   cases w
   case ADTV c tps vs =>
     simp only
@@ -481,12 +456,54 @@ theorem typed_at_key {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : List 
           obtain ⟨y, rfl⟩ := hcs c c0 fs hl
           rw [Inox.Typing.params_typed_one hO (Inox.Typing.typed_at_prim hO (.inl rfl))]
           simp only [Inox.Typing.and_then_ok_ok]
+          exact ⟨_, rfl⟩
         · simp [hk, and_then]
-      | Stuck => rfl
-      | OutOfFuel => rfl
-    | Stuck => rfl
-    | OutOfFuel => rfl
-  all_goals rfl
+      | Stuck => exact ⟨_, rfl⟩
+      | OutOfFuel => exact ⟨_, rfl⟩
+    | Stuck => exact ⟨_, rfl⟩
+    | OutOfFuel => exact ⟨_, rfl⟩
+  all_goals exact ⟨_, rfl⟩
+
+/-- The type of a datatype whose constructors take an integer, without an invariant, is typed at
+any fuel as by the oracle. -/
+theorem typed_at_key {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
+    {ss : List ADTSort} {is : List Interpretation} {eqs : FunctionEquality} {k : Id}
+    (hcs : ∀ c c0 ps, lookup_ctor cs c = .Ok (.Constructor c0 k ps) →
+      ∃ y, ps = [.Param y .IntegerType])
+    (hss : ∀ t x, lookup_sort ss t = .Ok x → ∃ t', x = .Sort t' [] none none)
+    (fuel : Int) (env : Env) (w : Value) :
+    O.typed_at (.Program fns cs ss is eqs ft) fuel env w (.ADTType k []) =
+      .Ok (O.has_type (.Program fns cs ss is eqs ft) env w (.ADTType k [])) := by
+  obtain ⟨b, hb⟩ := typed_at_key_ok hO hcs hss fuel env w
+  rw [hb, Inox.Bridge.typed_at_sound hO hb]
+
+/-- The values of a type of a datatype whose constructors take an integer are keys. -/
+theorem keyV_of_has_type {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
+    {ss : List ADTSort} {is : List Interpretation} {eqs : FunctionEquality} {k : Id}
+    (hcs : ∀ c c0 ps, lookup_ctor cs c = .Ok (.Constructor c0 k ps) →
+      ∃ y, ps = [.Param y .IntegerType])
+    (hss : ∀ t x, lookup_sort ss t = .Ok x → ∃ t', x = .Sort t' [] none none)
+    (env : Env) (w : Value)
+    (h : O.has_type (.Program fns cs ss is eqs ft) env w (.ADTType k []) = true) : KeyV w := by
+  have hw : O.WF (.has_type (.Program fns cs ss is eqs ft) env w (.ADTType k [])) :=
+    let ⟨_, hb⟩ := typed_at_key_ok hO hcs hss 0 env w; (Inox.Bridge.typed_at_det hO hb).wf
+  rw [hO.has_type _ _ _ _ hw] at h
+  cases w with
+  | ADTV c tps vs =>
+    simp only at h
+    split at h
+    · next c0 s2 fs hl =>
+      split at h
+      · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        obtain ⟨⟨rfl, -⟩, hp, -⟩ := h
+        obtain ⟨y, rfl⟩ := hcs c c0 fs hl
+        obtain ⟨u, rfl, hu⟩ := (pht_single hO (fun _ => by wf_leaf) vs).mp hp
+        rw [hO.has_type _ _ _ _ (by wf_leaf)] at hu
+        cases u <;> simp at hu
+        exact trivial
+      · cases h
+    · cases h
+  | _ => simp at h
 
 /-- A function of the body `mergeBody` evaluates to the merge of its arguments, where the graph
 answers the calls of `h` with the merge and those of `c`, and the values of the type of the
@@ -597,7 +614,8 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
             (.MapApply (.Variable p2) (.Variable x)) (.MapApply (.Variable p3) (.Variable x)))) =
         .Ok (.BoolV true) := by
     intro vs hvs
-    obtain ⟨u, rfl, hu⟩ := (pht_single hO vs).mp hvs
+    obtain ⟨u, rfl, hu⟩ := (pht_single hO
+      (fun w => (Inox.Bridge.typed_at_det hO (hTT 0 _ w)).wf) vs).mp hvs
     exact hinst u hu
   have hfa := feval_bool_forall_true (G := G) (O := O) (P := P) (fuel := fuel - 1)
     (env := .Env (bind_types [] tps tenv) [.Binding p1 (.SetV A kl),

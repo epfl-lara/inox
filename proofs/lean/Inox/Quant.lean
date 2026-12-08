@@ -149,18 +149,22 @@ theorem forall_at (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
     (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
     (ih : Ev G O P D S n ((x, T) :: Γ) b .BooleanType) {env : Env} (hE : EnvTy D Γ env)
     (h : feval G O P n env (.BoolForall [.Param x T] b) = .Ok (.BoolV true)) {u : Value}
-    (hwT : ∀ u, O.WF (.has_type P env u T)) (hu : O.has_type P env u T = true) {M : SmtModel} (hw : model_wf M)
+    (hu : O.has_type P env u T = true) {M : SmtModel} (hw : model_wf M)
     (hc : CallsOk G O P D S n M) (hV : VarsOk D Γ env M) :
     __smtx_model_eval (native_model_push M (nm x) (trT D T) (trV D u))
       (substSmt (boundSubst (ptys D [(x, T)])) (tr D S ((x, T) :: Γ) b)) =
         SmtValue.Boolean true := by
   cases env with
   | Env tys vars =>
-  have huT : HasV D u T := hasV_of_has_type_w hO hS.data hPD hB (hwT u) hu
   obtain ⟨_, h⟩ := feval_bool_forall_inv h
   rcases h with ⟨e, -⟩ | ⟨-, h3⟩
   · cases e
-  have hpu := (pht_one hO P (.Env tys vars) x T [u] hwT).2 ⟨u, rfl, hu⟩
+  have hwp := ftyped_wf hO (h3 [u])
+  have hpu : O.params_have_types P (.Env tys vars) [u] [.Param x T] = true := by
+    rw [hO.params_have_types _ _ _ _ hwp]
+    simp only [hu, Bool.true_and]
+    rw [hO.params_have_types _ _ _ _ (by wf_leaf)]
+  have huT : HasV D u T := hasV_of_has_type_w hO hS.data hPD hB (hO.wf_params_head hwp hpu) hu
   rcases ftyped_ok hO (h3 [u]) with ⟨_, hi⟩ | ⟨hpf, _⟩
   · rw [instance_one] at hi
     obtain ⟨_, hM⟩ := ih _ _ (envTy_bound hE huT) hi

@@ -931,14 +931,21 @@ depend on the program or the types. -/
 theorem pht_one (hO : O.Sound) {Q : Program} {env : Env} {x : Id} {T : Ty} {k : LK}
     (hT : (T = .IntegerType ∧ k = .int) ∨ (T = .BooleanType ∧ k = .prim)) (vs : List Value) :
     O.params_have_types Q env vs [.Param x T] = true ↔ ∃ w, vs = [w] ∧ primOf T w = true := by
-  rw [hO.params_have_types]
+  have hw : ∀ w, O.WF (.has_type Q env w T) := by
+    intro w; rcases hT with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> wf_leaf
   match vs with
-  | [] => simp
-  | w :: _ :: _ => simp [hO.params_have_types]
-  | [w] =>
-    simp only [hO.params_have_types, Bool.and_true, List.cons.injEq, and_true, exists_eq_left']
-    rw [hO.has_type]
-    rcases hT with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> cases w <;> simp [primOf]
+  | [] => rw [hO.params_have_types _ _ _ _ (by wf_leaf)]; simp
+  | w :: rest =>
+    have hw' : O.WF (.params_have_types Q env (w :: rest) [.Param x T]) :=
+      wf_params_cons (hO.det_answer (hw w)) fun _ => by cases rest <;> wf_leaf
+    rw [hO.params_have_types _ _ _ _ hw']
+    cases rest with
+    | cons _ _ => simp (disch := wf_leaf) [hO.params_have_types]
+    | nil =>
+      simp (disch := wf_leaf) only [hO.params_have_types, Bool.and_true, List.cons.injEq,
+        and_true, exists_eq_left']
+      rw [hO.has_type _ _ _ _ (hw w)]
+      rcases hT with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> cases w <;> simp [primOf]
 
 theorem feval_list_cons_ok {Q : Program} {fuel : Int} {env : Env} {a : Expr}
     {es : List Expr} {v : Value} {vs : List Value}

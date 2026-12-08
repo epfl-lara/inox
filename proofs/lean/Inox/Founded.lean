@@ -86,6 +86,12 @@ theorem Oracle.Det.functional : Functional O.Det := by
 theorem Oracle.Det.step {q : Question} {β : Bool} (h : O.detStep O.Det q β) : O.Det q β :=
   Oracle.Det.closed ⟨O.Det, fun _ _ e => e, Oracle.Det.functional, h⟩
 
+/-- Questions of the same definition have the same determined answers. -/
+theorem Oracle.Det.of_rhs {q q' : Question} {β : Bool} (h : O.Det q β)
+    (e : ∀ qa, O.rhsWith qa q' = O.rhsWith qa q) : O.Det q' β :=
+  let ⟨E, hE, hf, hs⟩ := h.unfold
+  Oracle.Det.closed ⟨E, hE, hf, fun qa hqa => (e qa).trans (hs qa hqa)⟩
+
 /-- A question whose definition gives its answer without consulting any. -/
 theorem Oracle.Det.leaf {q : Question} {β : Bool} (h : O.detStep (fun _ _ => False) q β) :
     O.Det q β :=
@@ -549,6 +555,30 @@ theorem Oracle.Sound.wf_map_tail {P : Program} {env : Env} {k w : Value} {xs : L
   have h' := h
   rw [hO.map_has_type _ _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
   exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2, h])
+
+/-- A determined true typing of parameters determines that of the first and of the rest. -/
+theorem Oracle.Sound.det_params_cons {P : Program} {env : Env} {v : Value} {rest : List Value}
+    {x : Id} {t : Ty} {ps : List Param}
+    (h : O.Det (.params_have_types P env (v :: rest) (.Param x t :: ps)) true) :
+    O.Det (.has_type P env v t) true ∧
+      O.Det (.params_have_types P (env_bind env x v) rest ps) true := by
+  have hw := h.wf
+  have ht : O.params_have_types P env (v :: rest) (.Param x t :: ps) = true := hO.det h
+  have h' := ht
+  rw [hO.params_have_types _ _ _ _ hw, Bool.and_eq_true] at h'
+  exact ⟨hO.det_true (hO.wf_params_head hw ht) h'.1, hO.det_true (hO.wf_params_tail hw ht) h'.2⟩
+
+/-- A determined true typing of values determines that of the first and of the rest. -/
+theorem Oracle.Sound.det_have_types_cons {P : Program} {env : Env} {v : Value}
+    {rest : List Value} {t : Ty} {ts : List Ty}
+    (h : O.Det (.have_types P env (v :: rest) (t :: ts)) true) :
+    O.Det (.has_type P env v t) true ∧ O.Det (.have_types P env rest ts) true := by
+  have hw := h.wf
+  have ht : O.have_types P env (v :: rest) (t :: ts) = true := hO.det h
+  have h' := ht
+  rw [hO.have_types _ _ _ _ hw, Bool.and_eq_true] at h'
+  exact ⟨hO.det_true (hO.wf_have_types_head hw ht) h'.1,
+    hO.det_true (hO.wf_have_types_tail hw ht) h'.2⟩
 
 end Inversion
 

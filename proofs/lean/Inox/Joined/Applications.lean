@@ -4970,7 +4970,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         hx1 hx2 hx3 h12 h13 h23
         (fun env w hw => by
           unfold linkProgram programWithR at hw
-          exact Inox.MergeFn.keyV_of_has_type hO hcs env w hw)
+          exact Inox.MergeFn.keyV_of_has_type hO hcs (fun t x h => lookup_sort_noEq h) env w hw)
         (fun fuel env w => by
           unfold linkProgram programWithR
           exact Inox.MergeFn.typed_at_key hO hcs (fun t x h => lookup_sort_noEq h) fuel env w)

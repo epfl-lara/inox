@@ -802,10 +802,12 @@ theorem tyOfD_simple {D : List Data} {T : SmtType} {A : Ty} (h : tyOfD D T = som
 /-- The values of a type of a quantifier are those of the type whatever the values of the
 variables. -/
 theorem has_type_vars {O : Oracle} (hO : O.Sound) {P : Program} {tys : List TypeBinding}
-    (vs vs' : List Binding) (v : Value) {A : Ty} (hA : simpleTy A = true) :
+    (vs vs' : List Binding) (v : Value) {A : Ty} (hA : simpleTy A = true)
+    (hw : ∀ vs, O.WF (.has_type P (Env.Env tys vs) v A)) :
     O.has_type P (Env.Env tys vs) v A = O.has_type P (Env.Env tys vs') v A := by
+  rw [hO.has_type _ _ _ _ (hw vs), hO.has_type _ _ _ _ (hw vs')]
   cases A <;> simp only [simpleTy] at hA <;> try cases hA
-  all_goals (rw [hO.has_type, hO.has_type]; try rfl)
+  all_goals try rfl
 
 /-- The value `v` of the field `f` of the constructor `c` satisfies its refinement of `R`, if it
 has one, as `peval` decides. -/

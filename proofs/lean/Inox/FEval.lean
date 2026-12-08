@@ -1380,6 +1380,14 @@ theorem ftyped_ok (hO : O.Sound) {vs : List Value} {w : Value}
   | Stuck => rw [ftyped] at h; simp [hq] at h
   | OutOfFuel => rw [ftyped] at h; simp [hq] at h
 
+/-- An instance of a Boolean quantifier with a value is at values whose typing is well-founded. -/
+theorem ftyped_wf (hO : O.Sound) {vs : List Value} {w : Value}
+    (h : ftyped G O P fuel env ps vs body = .Ok w) : O.WF (.params_have_types P env vs ps) := by
+  cases hq : O.params_typed_at P (fuel - 1) env vs ps with
+  | Ok x => exact (Inox.Bridge.params_typed_at_det hO hq).wf
+  | Stuck => rw [ftyped] at h; simp [hq] at h
+  | OutOfFuel => rw [ftyped] at h; simp [hq] at h
+
 end BoolForall
 
 end Inox.Semantics

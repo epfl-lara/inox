@@ -2169,13 +2169,12 @@ theorem param_ids_mem {x : Id} {T : Ty} : ∀ {ps : List Param}, Param.Param x T
 
 theorem lookup_param (hO : O.Sound) {vars : List Binding} : ∀ (ps : List Param)
     (vs : List Value) (bs : List Binding) (env : Env), (param_ids ps).Nodup →
-    O.params_have_types P env vs ps = true → bind_all (param_ids ps) vs = .Ok bs →
+    O.Det (.params_have_types P env vs ps) true → bind_all (param_ids ps) vs = .Ok bs →
     ∀ x T, Param.Param x T ∈ ps → ∃ w env', lookup_var (append_env bs vars) x = .Ok w ∧
-      O.has_type P env' w T = true
+      O.Det (.has_type P env' w T) true
   | [], _, _, _, _, _, _, x, T, hm => by simp at hm
   | .Param y U :: ps, v :: vs, bs, env, hnd, hty, hbs, x, T, hm => by
-    rw [hO.params_have_types] at hty
-    simp only [Bool.and_eq_true] at hty
+    have hty := hO.det_params_cons hty
     simp only [param_ids] at hbs hnd
     rw [bind_all] at hbs
     split at hbs
@@ -2200,20 +2199,24 @@ theorem lookup_param (hO : O.Sound) {vars : List Binding} : ∀ (ps : List Param
     · cases hbs
     · cases hbs
   | .Param _ _ :: _, [], _, _, _, hty, _, _, _, _ => by
-    rw [hO.params_have_types] at hty; simp at hty
+    have hty := hO.det hty
+    simp only [Oracle.answer] at hty
+    rw [hO.params_have_types _ _ _ _ (by wf_leaf)] at hty; simp at hty
 
 /-- The facts of the parameters hold of the values of their types. -/
 theorem paramFacts_hold (hO : O.Sound) {ps : List Param} {vs : List Value} {bs : List Binding}
     {env : Env} {tys : List TypeBinding} {vars : List Binding} {fuel : Int}
-    (hty : O.params_have_types P env vs ps = true) (hbs : bind_all (param_ids ps) vs = .Ok bs) :
+    (hty : O.Det (.params_have_types P env vs ps) true)
+    (hbs : bind_all (param_ids ps) vs = .Ok bs) :
     ∀ f ∈ paramFacts ps, f.Holds O P fuel (Env.Env tys (append_env bs vars)) := by
   intro f hf
   unfold paramFacts at hf
   split at hf
   · next hnd =>
     obtain ⟨⟨x, T⟩, hm, hf⟩ := List.mem_filterMap.mp hf
-    obtain ⟨w, env', hw, hwt⟩ := lookup_param (vars := vars) hO ps vs bs env hnd hty hbs x T hm
-    rw [hO.has_type] at hwt
+    obtain ⟨w, env', hw, hwd⟩ := lookup_param (vars := vars) hO ps vs bs env hnd hty hbs x T hm
+    have hwt : O.has_type P env' w T = true := hO.det hwd
+    rw [hO.has_type _ _ _ _ hwd.wf] at hwt
     cases T
     all_goals first | (simp at hf; done) | skip
     all_goals
@@ -2226,7 +2229,7 @@ theorem paramFacts_hold (hO : O.Sound) {ps : List Param} {vs : List Value} {bs :
 /-- The instances of a Boolean quantifier at values that have the types of its parameters, at
 the fuel of the typing, where those of the body are refined. -/
 theorem ti_refines (hO : O.Sound) {fuel : Int} {env : Env} {ps : List Param} {b b' : Expr}
-    (hi : ∀ vs w, O.params_have_types P env vs ps = true →
+    (hi : ∀ vs w, O.Det (.params_have_types P env vs ps) true →
       instance_ O P fuel env ps vs b = .Ok w → instance_ O P fuel env ps vs b' = .Ok w)
     (vs : List Value) {w : Value} (h : typed_instance O P fuel env ps vs b = .Ok w) :
     typed_instance O P fuel env ps vs b' = .Ok w := by
@@ -2234,13 +2237,13 @@ theorem ti_refines (hO : O.Sound) {fuel : Int} {env : Env} {ps : List Param} {b 
   | Ok x =>
     rw [Inox.Typing.typed_instance_of hq] at h ⊢
     cases x with
-    | true => exact hi vs w (Inox.Bridge.params_typed_at_sound hO hq) h
+    | true => exact hi vs w (Inox.Bridge.params_typed_at_det hO hq) h
     | false => exact h
   | Stuck => simp [typed_instance, hq] at h
   | OutOfFuel => simp [typed_instance, hq] at h
 
 theorem ti_congr (hO : O.Sound) {fuel : Int} {env : Env} {ps : List Param} {b b' : Expr}
-    (hi : ∀ vs, O.params_have_types P env vs ps = true →
+    (hi : ∀ vs, O.Det (.params_have_types P env vs ps) true →
       instance_ O P fuel env ps vs b = instance_ O P fuel env ps vs b')
     (vs : List Value) :
     typed_instance O P fuel env ps vs b = typed_instance O P fuel env ps vs b' := by
@@ -2248,7 +2251,7 @@ theorem ti_congr (hO : O.Sound) {fuel : Int} {env : Env} {ps : List Param} {b b'
   | Ok x =>
     rw [Inox.Typing.typed_instance_of hq, Inox.Typing.typed_instance_of hq]
     cases x with
-    | true => exact hi vs (Inox.Bridge.params_typed_at_sound hO hq)
+    | true => exact hi vs (Inox.Bridge.params_typed_at_det hO hq)
     | false => rfl
   | Stuck => simp [typed_instance, hq]
   | OutOfFuel => simp [typed_instance, hq]
@@ -2259,7 +2262,7 @@ theorem refines_Forall (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' :
     Refines O P Fs (.BoolForall ps b) (.BoolForall ps b') := by
   intro fuel env v _ hv
   simp only [eval] at hv ⊢
-  have hi : ∀ vs w, O.params_have_types P env vs ps = true →
+  have hi : ∀ vs w, O.Det (.params_have_types P env vs ps) true →
       instance_ O P fuel env ps vs b = .Ok w → instance_ O P fuel env ps vs b' = .Ok w := by
     intro vs w hvs hw
     cases env with
@@ -2397,7 +2400,7 @@ theorem equiv_Forall (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' : E
     Equiv O P Fs (.BoolForall ps b) (.BoolForall ps b') := by
   intro fuel env _
   simp only [eval]
-  have hi : ∀ vs, O.params_have_types P env vs ps = true →
+  have hi : ∀ vs, O.Det (.params_have_types P env vs ps) true →
       instance_ O P fuel env ps vs b = instance_ O P fuel env ps vs b' := by
     intro vs hvs
     cases env with
@@ -2416,15 +2419,14 @@ theorem value_eq_closure (hO : O.Sound) {ps : List Param} {b : Expr} {env : Env}
 
 theorem lookup_param_e (hO : O.Sound) {vars : List Binding} {env : Env} : ∀ (ps : List Param)
     (vs : List Value) (bs : List Binding), (param_ids ps).Nodup →
-    O.have_types P env vs (erase_all (param_types ps)) = true →
+    O.Det (.have_types P env vs (erase_all (param_types ps))) true →
     bind_all (param_ids ps) vs = .Ok bs →
     ∀ x T, Param.Param x T ∈ ps → ∃ w, lookup_var (append_env bs vars) x = .Ok w ∧
-      O.has_type P env w (erase T) = true
+      O.Det (.has_type P env w (erase T)) true
   | [], _, _, _, _, _, x, T, hm => by simp at hm
   | .Param y U :: ps, v :: vs, bs, hnd, hty, hbs, x, T, hm => by
     simp only [param_types, erase_all] at hty
-    rw [hO.have_types] at hty
-    simp only [Bool.and_eq_true] at hty
+    have hty := hO.det_have_types_cons hty
     simp only [param_ids] at hbs hnd
     rw [bind_all] at hbs
     split at hbs
@@ -2450,12 +2452,14 @@ theorem lookup_param_e (hO : O.Sound) {vars : List Binding} {env : Env} : ∀ (p
     · cases hbs
   | .Param _ _ :: _, [], _, _, hty, _, _, _, _ => by
     simp only [param_types, erase_all] at hty
-    rw [hO.have_types] at hty; simp at hty
+    have hty := hO.det hty
+    simp only [Oracle.answer] at hty
+    rw [hO.have_types _ _ _ _ (by wf_leaf)] at hty; simp at hty
 
 /-- The facts of the parameters hold of the values of their types without their refinements. -/
 theorem paramFacts_hold_e (hO : O.Sound) {ps : List Param} {vs : List Value} {bs : List Binding}
     {env : Env} {tys : List TypeBinding} {vars : List Binding} {fuel : Int}
-    (hty : O.have_types P env vs (erase_all (param_types ps)) = true)
+    (hty : O.Det (.have_types P env vs (erase_all (param_types ps))) true)
     (hbs : bind_all (param_ids ps) vs = .Ok bs) :
     ∀ f ∈ paramFacts ps, f.Holds O P fuel (Env.Env tys (append_env bs vars)) := by
   intro f hf
@@ -2463,15 +2467,16 @@ theorem paramFacts_hold_e (hO : O.Sound) {ps : List Param} {vs : List Value} {bs
   split at hf
   · next hnd =>
     obtain ⟨⟨x, T⟩, hm, hf⟩ := List.mem_filterMap.mp hf
-    obtain ⟨w, hw, hwt⟩ := lookup_param_e (vars := vars) hO ps vs bs hnd hty hbs x T hm
+    obtain ⟨w, hw, hwd⟩ := lookup_param_e (vars := vars) hO ps vs bs hnd hty hbs x T hm
+    have hwt : O.has_type P env w (erase T) = true := hO.det hwd
     cases T
     all_goals first | (simp at hf; done) | skip
     all_goals
       simp only [Option.some.injEq] at hf
       subst hf
       refine ⟨w, hw, ?_⟩
-      simp only [erase] at hwt
-      rw [hO.has_type] at hwt
+      simp only [erase] at hwt hwd
+      rw [hO.has_type _ _ _ _ hwd.wf] at hwt
       cases w <;> simp at hwt <;> rfl
   · simp at hf
 
@@ -4260,26 +4265,13 @@ theorem param_types_wit : ∀ Ts : List Ty, param_types (witParams Ts) = Ts
   | [] => by simp [witParams, param_types]
   | T :: Ts => by simp [witParams, param_types, param_types_wit Ts]
 
-theorem have_types_length (hO : O.Sound) {env : Env} :
-    ∀ {vs : List Value} {Ts : List Ty}, O.have_types P env vs Ts = true → vs.length = Ts.length
-  | [], [], _ => rfl
-  | [], _ :: _, h => by rw [hO.have_types] at h; simp at h
-  | _ :: _, [], h => by rw [hO.have_types] at h; simp at h
-  | _ :: _, _ :: _, h => by
-    rw [hO.have_types] at h
-    simp only [Bool.and_eq_true] at h
-    simp [have_types_length hO h.2]
+theorem have_types_length (hO : O.Sound) {env : Env} {vs : List Value} {Ts : List Ty}
+    (h : O.have_types P env vs Ts = true) : vs.length = Ts.length :=
+  Inox.Typing.have_types_length hO vs Ts h
 
-theorem params_length (hO : O.Sound) :
-    ∀ {env : Env} {vs : List Value} {ps : List Param}, O.params_have_types P env vs ps = true →
-      vs.length = ps.length
-  | _, [], [], _ => rfl
-  | _, [], _ :: _, h => by rw [hO.params_have_types] at h; simp at h
-  | _, _ :: _, [], h => by rw [hO.params_have_types] at h; simp at h
-  | _, _ :: _, .Param _ _ :: _, h => by
-    rw [hO.params_have_types] at h
-    simp only [Bool.and_eq_true] at h
-    simp [params_length hO h.2]
+theorem params_length (hO : O.Sound) {env : Env} {vs : List Value} {ps : List Param}
+    (h : O.params_have_types P env vs ps = true) : vs.length = ps.length :=
+  Inox.Typing.params_have_types_length hO vs ps h
 
 theorem bind_of_length : ∀ (ids : List Id) (vs : List Value), vs.length = ids.length →
     ∃ bs, bind_all ids vs = .Ok bs
@@ -4300,63 +4292,74 @@ theorem witParams_length : ∀ Ts : List Ty, (witParams Ts).length = Ts.length
 
 theorem baseWitness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : baseWitness T = some w)
     (fuel : Int) (env : Env) :
-    ∃ v, eval O P fuel env w = .Ok v ∧ ∀ env', O.has_type P env' v T = true := by
+    ∃ v, eval O P fuel env w = .Ok v ∧ ∀ env', O.Det (.has_type P env' v T) true := by
+  have _ := hO
   unfold baseWitness at h
   split at h
-  · cases h; exact ⟨.IntV 0, by simp only [eval], fun env' => by rw [hO.has_type]⟩
-  · cases h; exact ⟨.BoolV true, by simp only [eval], fun env' => by rw [hO.has_type]⟩
+  · cases h; exact ⟨.IntV 0, by simp only [eval], fun env' => Oracle.Det.leaf fun _ _ => rfl⟩
+  · cases h; exact ⟨.BoolV true, by simp only [eval], fun env' => Oracle.Det.leaf fun _ _ => rfl⟩
   · cases h
 
+open Classical in
 /-- A witness has a value of its type. -/
 theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w)
     (fuel : Int) (env : Env) :
-    ∃ v, eval O P fuel env w = .Ok v ∧ ∀ env', O.has_type P env' v T = true := by
+    ∃ v, eval O P fuel env w = .Ok v ∧ ∀ env', O.Det (.has_type P env' v T) true := by
   unfold witness at h
   split at h
   · next Ts U =>
     obtain ⟨wu, hu, rfl⟩ := Option.map_eq_some_iff.mp h
     refine ⟨.ClosureV (witParams Ts) wu env, by simp only [eval], fun env' => ?_⟩
-    rw [hO.has_type]
-    simp only [param_types_wit, decide_true, Bool.true_and, Bool.and_eq_true]
-    refine ⟨?_, Inox.Typing.function_terminates_of_body hO (witParams_length Ts) fun env'' =>
-      have h0 := baseWitness_typed hO hu 0 env''
-      ⟨0, Int.le_refl 0, h0.choose, h0.choose_spec.1⟩⟩
-    rw [hO.function_has_type]
-    simp only [decide_eq_true_eq, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true',
-      decide_eq_false_iff_not]
-    intro vs fuel' r
+    have hft : O.Det (.function_terminates P env' (.ClosureV (witParams Ts) wu env) Ts) true :=
+      Inox.Typing.function_terminates_of_body_det (witParams_length Ts) fun env'' =>
+        have h0 := baseWitness_typed (P := P) hO hu 0 env''
+        ⟨0, Int.le_refl 0, h0.choose, h0.choose_spec.1⟩
     have hpl : erase U = U := by
       cases U <;> simp [baseWitness] at hu <;> first | rfl | simp [erase]
-    by_cases ha : apply O P fuel' (.ClosureV (witParams Ts) wu env) vs = .Ok r
-    · right
-      cases env with
-      | Env tys vars =>
-      simp only [apply] at ha
-      split at ha
-      · cases ha
-      · split at ha
-        · next bs hbs =>
-          obtain ⟨r', hr, hrt⟩ :=
-            baseWitness_typed hO hu (fuel' - 1) (Env.Env tys (append_env bs vars))
-          rw [hr] at ha
-          cases ha
-          rw [hpl]
-          exact ⟨.inr (hrt env'), .inr (hrt env')⟩
+    have hfh : O.Det (.function_has_type P env' (.ClosureV (witParams Ts) wu env) Ts U) true := by
+      apply Oracle.Det.step; intro qa hqa
+      simp only [Oracle.rhsWith]
+      refine decide_eq_true (fun vs fuel' r => ?_)
+      simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
+      by_cases ha : apply O P fuel' (.ClosureV (witParams Ts) wu env) vs = .Ok r
+      · right
+        cases env with
+        | Env tys vars =>
+        simp only [apply] at ha
+        split at ha
         · cases ha
-        · cases ha
-    · left; exact ha
+        · split at ha
+          · next bs hbs =>
+            obtain ⟨r', hr, hrt⟩ :=
+              baseWitness_typed (P := P) hO hu (fuel' - 1) (Env.Env tys (append_env bs vars))
+            rw [hr] at ha
+            cases ha
+            rw [hpl]
+            have hq := hqa _ _ (hrt env')
+            exact ⟨.inr hq, .inr hq⟩
+          · cases ha
+          · cases ha
+      · left; exact ha
+    apply Oracle.Det.step; intro qa hqa
+    simp only [Oracle.rhsWith, param_types_wit, decide_true, Bool.true_and, hqa _ _ hfh,
+      hqa _ _ hft]
   · exact baseWitness_typed hO h fuel env
 
 /-- Parameters whose types have values have values of their types. -/
-theorem inhabited_vals (hO : O.Sound) : ∀ (ps : List Param), inhabited ps = true →
-    ∀ env, ∃ vs, O.params_have_types P env vs ps = true
-  | [], _, env => ⟨[], by rw [hO.params_have_types]⟩
+theorem inhabited_vals_det (hO : O.Sound) : ∀ (ps : List Param), inhabited ps = true →
+    ∀ env, ∃ vs, O.Det (.params_have_types P env vs ps) true
+  | [], _, env => ⟨[], Oracle.Det.leaf fun _ _ => rfl⟩
   | .Param x T :: ps, h, env => by
     simp only [inhabited, Bool.and_eq_true, Option.isSome_iff_exists] at h
     obtain ⟨⟨w, hw⟩, hps⟩ := h
     obtain ⟨v, _, hv⟩ := witness_typed (P := P) hO hw 0 env
-    obtain ⟨vs, hvs⟩ := inhabited_vals hO ps hps (env_bind env x v)
-    exact ⟨v :: vs, by rw [hO.params_have_types]; simp [hv env, hvs]⟩
+    obtain ⟨vs, hvs⟩ := inhabited_vals_det hO ps hps (env_bind env x v)
+    exact ⟨v :: vs, Oracle.Det.step fun qa hqa => by
+      simp only [Oracle.rhsWith, hqa _ _ (hv env), hqa _ _ hvs, Bool.and_self]⟩
+
+theorem inhabited_vals (hO : O.Sound) (ps : List Param) (h : inhabited ps = true) (env : Env) :
+    ∃ vs, O.params_have_types P env vs ps = true :=
+  let ⟨vs, hvs⟩ := inhabited_vals_det (P := P) hO ps h env; ⟨vs, hO.det hvs⟩
 
 /-- A quantifier over parameters whose types have values, of a body that has the same value in
 every environment, has that value. -/
