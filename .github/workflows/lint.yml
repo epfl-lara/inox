@@ -10,6 +10,17 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # That proofs/lean/coverage.tsv says what the Lean checker makes of each expression of the
+  # semantics, kind of rule and rule of a step of the simplification that Inox has: a new one
+  # fails here until it is listed.
+  lean-coverage:
+    name: Lean checker coverage
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+    - name: Check the coverage table against the sources
+      run: python3 proofs/lean/coverage.py
   scalafix:
     name: Scalafix
     runs-on: ubuntu-latest
