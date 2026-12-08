@@ -787,6 +787,9 @@ theorem Oracle.TypingWF.pi_terminates (env : Env) (f : Value) (ps : List Param) 
 end TypingWF
 
 /-- Discharges the well-foundedness of a typing question of a program of `TypingWF`. -/
-macro "twf" : tactic => `(tactic| first | wf_leaf | exact ‹Oracle.TypingWF _ _› _ _ _ | exact Oracle.TypingWF.have_types ‹_› _ _ _ | exact Oracle.TypingWF.params_have_types ‹_› _ _ _ | exact Oracle.TypingWF.function_has_type ‹_› _ _ _ _ | exact Oracle.TypingWF.pi_has_type ‹_› _ _ _ _ | exact Oracle.TypingWF.function_terminates ‹_› _ _ _ | exact Oracle.TypingWF.pi_terminates ‹_› _ _ _ | exact Oracle.TypingWF.all_have_type ‹_› _ _ _ | exact Oracle.TypingWF.bag_has_type ‹_› _ _ _ | exact Oracle.TypingWF.map_has_type ‹_› _ _ _ _ | exact Oracle.TypingWF.sigma_has_type ‹_› _ _ _ _ | assumption)
+theorem Oracle.TypingWF.has_type {P : Program} (hT : O.TypingWF P) (env : Env) (v : Value)
+    (T : Ty) : O.WF (.has_type P env v T) := hT env v T
+
+macro "twf" : tactic => `(tactic| first | wf_leaf | (apply Oracle.TypingWF.has_type; assumption) | (apply Oracle.TypingWF.have_types; assumption) | (apply Oracle.TypingWF.params_have_types; assumption) | (apply Oracle.TypingWF.function_has_type; assumption) | (apply Oracle.TypingWF.pi_has_type; assumption) | (apply Oracle.TypingWF.function_terminates; assumption) | (apply Oracle.TypingWF.pi_terminates; assumption) | (apply Oracle.TypingWF.all_have_type; assumption) | (apply Oracle.TypingWF.bag_has_type; assumption) | (apply Oracle.TypingWF.map_has_type; assumption) | (apply Oracle.TypingWF.sigma_has_type; assumption) | assumption)
 
 end Inox.Semantics

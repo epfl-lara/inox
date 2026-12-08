@@ -895,7 +895,8 @@ def baseTy : Ty → Ty
 /-- The refinements of the type `U` hold of the value `r` in the environment `env`, as Inox
 checks them where it types `r` (`has_type`). -/
 def RefHolds (O : Oracle) (R : InputRead) (env : Env) : Ty → Value → Prop
-  | .RefinementType y B p, r => O.holds R.program (env_bind env y r) p = true ∧ RefHolds O R env B r
+  | .RefinementType y B p, r => (O.WF (.holds R.program (env_bind env y r) p) ∧
+      O.holds R.program (env_bind env y r) p = true) ∧ RefHolds O R env B r
   | _, _ => True
 
 /-- The value `v` is a function value of the type `T` of function values: a closure whose
@@ -1074,7 +1075,7 @@ theorem refHolds_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
   | .RefinementType y B p, h => by
     (rw [hO.has_type] at h <;> try twf)
     simp only [Bool.and_eq_true] at h
-    exact ⟨h.2, refHolds_of_has_type hO hTW B h.1⟩
+    exact ⟨⟨hO.wf_refinement_holds' (hTW _ _ _) h.1, h.2⟩, refHolds_of_has_type hO hTW B h.1⟩
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
   | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
   | .TypeParameter _, _ | .TupleType _, _ | .SetType _, _ | .BagType _, _ | .MapType _ _, _
@@ -1780,7 +1781,7 @@ theorem params_have_types_arg {O : Oracle} (hO : O.Sound) {fns cs ss is eqs} (hT
     exact ⟨has_type_arg hO hTW h (hT T (by simp [param_types])),
       params_have_types_arg hO hTW hs fun U hU => hT U (by simp [param_types, hU])⟩
 
-theorem ofTy_tparam {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {vars : List Binding}
+theorem ofTy_tparam {O : Oracle} (hO : O.Sound) {P : Program} {vars : List Binding}
     {cs : List Constructor} {ss : List ADTSort} {r : Value} {a : Id}
     (h : O.has_type P (.Env [] vars) r (.TypeParameter a) = true) :
     OfTy cs ss (.TypeParameter a) r := by
@@ -1905,7 +1906,7 @@ theorem ofTy_res {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
     exact .fn
   · next a he =>
     rw [he] at hb ⊢
-    exact ofTy_tparam hO hTW hb
+    exact ofTy_tparam hO hb
   · cases hU
 
 theorem ofTy_resE {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {vars : List Binding} {r : Value}
@@ -1935,7 +1936,7 @@ theorem ofTy_resE {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
   · next a he =>
     rw [he] at h ⊢
     simp only [erase] at h
-    exact ofTy_tparam hO hTW h
+    exact ofTy_tparam hO h
   · cases hU
 
 /-- A function value that Inox gives a type of `fnTyOk` is of it as `FunTyped` types it. -/
@@ -2653,7 +2654,7 @@ theorem param_ids_map_length (Ts : List Ty) :
 
 /-- The value of the literal of a type of `baseInhabited` is of that type, where no type argument
 binds the type parameters. -/
-theorem literalOf_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {U : Ty}
+theorem literalOf_typed {O : Oracle} (hO : O.Sound) {P : Program} {U : Ty}
     (hU : baseInhabited U = true) :
     ∃ r, (∀ fuel vars, eval O P fuel (.Env [] vars) (literalOf U) = .Ok r) ∧
       ∀ vars, O.has_type P (.Env [] vars) r U = true := by
@@ -2683,7 +2684,7 @@ theorem inhabitant_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typi
       · cases ha
       · split at ha
         · by_cases hU : baseInhabited U = true
-          · obtain ⟨r, hr, ht⟩ := literalOf_typed hO hTW (P := P) hU
+          · obtain ⟨r, hr, ht⟩ := literalOf_typed hO (P := P) hU
             simp only [bodyOf, hU, ↓reduceIte] at ha
             rw [hr] at ha
             cases ha

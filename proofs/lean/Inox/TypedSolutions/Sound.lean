@@ -56,6 +56,7 @@ theorem no_typed_solution_tr {G : Graph} {O : Oracle} (sound : LogosSound) (hO :
     {extra : List FunDef} {fe : FunctionEquality}
     (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
     (hU : FreeOk G O (progT R r L extra fe) (dataOf r) (sigsR r) (freeSigs r))
+    (hTW : O.TypingWF (progT R r L extra fe))
     (hRr : RrOk G O (progT R r L extra fe) (dataOf r) (sigsR r) (resultRefsOf R r L))
     (hLc : Lc.all (lamClosB (dataOf r) (sigsR r) (varsR r)) = true)
     (hX : lamEqClauses (dataOf r) (varsR r) Lc wit (r.facts.map __eo_to_smt) ≠ [] →
@@ -71,7 +72,7 @@ theorem no_typed_solution_tr {G : Graph} {O : Oracle} (sound : LogosSound) (hO :
         (queryOf r.tuples (appIds r) r.query) vs :=
   fun vs hT hLv hWv => no_solution_of_reachedTrAtL sound hO hty hAccept hr hcheck htrust hsrc hapart
     hG hU (Ls := []) hRr (fun _ => sigsR_app (by rw [Inox.termSteps_fns hr])) hX
-    vs (fun _ => hT.1) (fun bs hbs => (hT.2 bs hbs).1) (fun _ _ _ h => by cases h)
+    vs (fun _ => hT.1.imp fun _ _ h => hO.det_true (hTW _ _ _) h) (fun bs hbs => (hT.2 bs hbs).1) (fun _ _ _ h => by cases h)
     (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
     (fun bs hbs e he => by
       have hsrc' := hsrc
@@ -93,6 +94,7 @@ theorem no_typed_solution {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.
     {extra : List FunDef} {fe : FunctionEquality}
     (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
     (hU : FreeOk G O (progT R r L extra fe) (dataOf r) (sigsR r) (freeSigs r))
+    (hTW : O.TypingWF (progT R r L extra fe))
     (hRr : RrOk G O (progT R r L extra fe) (dataOf r) (sigsR r) (resultRefsOf R r L))
     (hLc : Lc.all (lamClosB (dataOf r) (sigsR r) (varsR r)) = true)
     (hX : lamEqClauses (dataOf r) (varsR r) Lc wit (r.facts.map __eo_to_smt) ≠ [] →
@@ -104,7 +106,7 @@ theorem no_typed_solution {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.
         WitsV G O (progT R r L extra fe) (dataOf r) (sigsR r) (varsR r) (Env.Env [] bs) r) →
       ¬ Solution G O (progT R r L extra fe) (dataOf r) (varsR r)
         (queryOf r.tuples (appIds r) r.query) vs :=
-  no_typed_solution_tr sound hO hty L hAccept hr hcheck htrust hsrc hapart hG hU hRr hLc hX
+  no_typed_solution_tr sound hO hty L hAccept hr hcheck htrust hsrc hapart hG hU hTW hRr hLc hX
     (trustedFacts_of_all hall)
 
 end Inox.TypedSolutions

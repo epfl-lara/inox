@@ -526,37 +526,31 @@ theorem eht_int {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {vs : List
     (h : O.have_types P env vs (erase_all (param_types [.Param x T])) = true) :
     ∃ i, vs = [.IntV i] := by
   simp only [param_types, erase_all, hT] at h
-  rw [hO.have_types] at h
-  match vs, h with
-  | [], h => simp at h
-  | [v], h =>
+  have hl := Inox.Typing.have_types_length hO _ _ h
+  match vs, hl, h with
+  | [], hl, _ => simp at hl
+  | _ :: _ :: _, hl, _ => simp at hl
+  | [v], _, h =>
+    (rw [hO.have_types] at h <;> try wf_tys)
     simp only [Bool.and_eq_true] at h
     have h1 := h.1
-    rw [hO.has_type] at h1
+    (rw [hO.has_type] at h1 <;> try wf_leaf)
     cases v <;> simp at h1
     exact ⟨_, rfl⟩
-  | _ :: _ :: _, h =>
-    simp only [Bool.and_eq_true] at h
-    have h2 := h.2
-    rw [hO.have_types] at h2
-    simp at h2
 
 theorem pht_int {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {vs : List Value} {x : Id}
     (h : O.params_have_types P env vs [.Param x .IntegerType] = true) : ∃ i, vs = [.IntV i] := by
-  rw [hO.params_have_types] at h
-  match vs, h with
-  | [], h => simp at h
-  | [v], h =>
+  have hl := Inox.Typing.params_have_types_length hO _ _ h
+  match vs, hl, h with
+  | [], hl, _ => simp at hl
+  | _ :: _ :: _, hl, _ => simp at hl
+  | [v], _, h =>
+    (rw [hO.params_have_types] at h <;> try wf_tys)
     simp only [Bool.and_eq_true] at h
     have h1 := h.1
-    rw [hO.has_type] at h1
+    (rw [hO.has_type] at h1 <;> try wf_leaf)
     cases v <;> simp at h1
     exact ⟨_, rfl⟩
-  | _ :: _ :: _, h =>
-    simp only [Bool.and_eq_true] at h
-    have h2 := h.2
-    rw [hO.params_have_types] at h2
-    simp at h2
 
 /-- The outcome of the body of a lambda: where its comparison holds, the value of its linear
 function. -/
@@ -1235,7 +1229,7 @@ def lamAppCheck (R : InputRead) : Bool :=
 /-- The input has no solution: where `lamAppCheck` holds, the lambda that the variable is fails
 at the argument or has another value, while the application of the variable, which equals it
 on the integers, has the value. -/
-theorem no_input_solution_lamApp {O : Oracle} (hO : O.Sound) {R : InputRead}
+theorem no_input_solution_lamApp {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     (h : lamAppCheck R = true) : ∀ vs, ¬ InputSolution O R vs := by
   intro vs hsol
   unfold lamAppCheck at h
@@ -1259,8 +1253,8 @@ theorem no_input_solution_lamApp {O : Oracle} (hO : O.Sound) {R : InputRead}
       simp only [hT] at h1
       rcases h1 with ⟨_, _, h⟩ | ⟨h, _⟩
       · simp [isFnTy] at h
-      · rw [has_type_closed hO (by rfl)] at h
-        exact ⟨vf, rfl, funTyped_of_has_type hO rfl h⟩
+      · rw [has_type_closed hO hTW (by rfl)] at h
+        exact ⟨vf, rfl, funTyped_of_has_type hO hTW rfl h⟩
   obtain ⟨⟨ps, bf, ef, rfl, hps⟩, happ⟩ := hvf
   simp only [List.map, bind_all] at hbs
   cases hbs
