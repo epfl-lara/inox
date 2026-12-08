@@ -100,7 +100,14 @@ trait EqualityTemplates { self: Templates =>
           val sort = adt.getSort
 
           if (sort.hasEquality) {
-            sort.equality.get.applied(args)
+            // Where the type of the result of the equality says what it is, `{ r: Boolean | r == p }`,
+            // the equality is `p` at the arguments: the body, which computes it, is not unrolled.
+            val tfd = sort.equality.get
+            tfd.returnType match {
+              case RefinementType(r, Equals(v, p)) if v == r.toVariable && !exprOps.variablesOf(p)(r.toVariable) =>
+                exprOps.replaceFromSymbols((tfd.params.map(_.toVariable) zip args).toMap, p)
+              case _ => tfd.applied(args)
+            }
           } else {
             orJoin(sort.constructors.map { tcons =>
               val instCond = and(isCons(e1, tcons.id), isCons(e2, tcons.id))
