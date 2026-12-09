@@ -3,6 +3,7 @@ import Inox.Reached
 import Inox.Input
 import Inox.Joined
 import Inox.LamInput
+import Inox.LamExt
 import Inox.Trusted
 import Inox.Justified
 import Inox.SetRefs
@@ -38,7 +39,9 @@ input itself applies (`Inox.Joined.no_input_solution`: the input has no solution
 `Inox.Joined.no_input_solution_of_false`, where a constraint simplifies to one that is never `true`,
 or `Inox.LamInput.no_input_solution_lamNe`, where its only constraint is that two lambdas differ, or
 `Inox.LamInput.no_input_solution_lamApp`, where it is that its variable is a lambda whose
-application has a value that the lambda doesn't give), or why not. The link of the input with the
+application has a value that the lambda doesn't give, or `Inox.LamInput.no_input_solution_lamExt`,
+where it is that two lambdas over an integer are, or aren't, extensionally equal while their bodies
+say otherwise), or why not. The link of the input with the
 query is the certificate's lowering witness where it has one (`Inox.Joined.Link.choose`);
 `--compare` also says where the link that matching finds (`Inox.Joined.Link.of`) gives another
 answer. Where the input is lowered to the query but the check doesn't cover every fact,
@@ -485,6 +488,8 @@ def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.J
       (true, 0, "the input has no solution: its two lambdas don't differ")
     else if Inox.LamInput.lamAppCheck R then
       (true, 0, "the input has no solution: its lambda doesn't give the value of its application")
+    else if Inox.LamInput.lamExtCheck R then
+      (true, 0, "the input has no solution: the bodies of its lambdas decide their extensional equality against it")
     else if apart && linked && ns < n then
       (true, ns, s!"the input has no solution, trusting {ns} of {r.facts.length} facts [{kindsS}]" ++
         s!" ({n - ns} more follow where the members of its sets satisfy their refinements)")
