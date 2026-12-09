@@ -40,18 +40,34 @@ trait TemplateGenerator { self: Templates =>
   import program.trees._
   import program.symbols.{given, _}
 
+  /** The typing of the result of the Boolean function `tfd` at `args`, by the truth of the result,
+    * where the type of the result refines `Boolean` and the arguments lie in the types of the
+    * parameters (as they do where these aren't refined): the refinement at `true`, which holds
+    * where the call does, and at `false`, which holds where it doesn't. E.g. for
+    * `{ r: Boolean | r == forall x. p(x) }`, these are `forall x. p(x)` and `!forall x. p(x)`.
+    *
+    * Where the polarity of the call is known, the solver states the one that the polarity needs
+    * with the call itself (see the equalities in [[mkExprClauses]]), rather than the whole typing
+    * once the call is unfolded (see [[FunctionTemplate]]): each quantifier of the refinement then
+    * also has a polarity, so that it is only instantiated where the call must hold, and only has
+    * a counterexample where it must not. */
+  protected def typingByTruth(tfd: TypedFunDef, args: Seq[Expr]): Option[(Expr, Expr)] = tfd.returnType match {
+    case RefinementType(r, pred) if r.getType == BooleanType() &&
+        (modes.assumeChecked || tfd.params.forall(vd => !(ContractUnrolling `unroll` vd.tpe))) =>
+      val inst = exprOps.freshenLocals(exprOps.replaceFromSymbols((tfd.params.map(_.toVariable) zip args).toOrderedMap, pred))
+      def at(b: Boolean): Expr = exprOps.postMap {
+        case Equals(BooleanLiteral(l), e) => Some(if (l) e else Not(e))
+        case Equals(e, BooleanLiteral(l)) => Some(if (l) e else Not(e))
+        case _ => None
+      } (exprOps.replaceFromSymbols(OrderedMap(r.toVariable -> BooleanLiteral(b)), inst))
+      Some((at(true), at(false)))
+    case _ => None
+  }
+
   /** Whether the equalities of a sort with the equality function `id` are also encoded by the
     * body of the function where their polarity is known: the simplifier inlines the calls of the
     * function, for the polarity of its quantifiers, and keeps the equalities of the sort (see
     * `FormulaSimplifier.inlines`). */
-  /** What the equality function `tfd` is at `args`, where the type of its result says so:
-    * `p` at the arguments for the type `{ r: Boolean | r == p }`. */
-  protected def specifiedEquality(tfd: TypedFunDef, args: Seq[Expr]): Option[Expr] = tfd.returnType match {
-    case RefinementType(r, Equals(v, p)) if v == r.toVariable && !exprOps.variablesOf(p)(r.toVariable) =>
-      Some(exprOps.freshenLocals(exprOps.replaceFromSymbols((tfd.params.map(_.toVariable) zip args).toOrderedMap, p)))
-    case _ => None
-  }
-
   private def inlinedEquality(id: Identifier): Boolean =
     formulaSimplifier(using PurityOptions(context)).inlines(id)
 
@@ -966,13 +982,25 @@ trait TemplateGenerator { self: Templates =>
         // the equality symbol is of these terms: the equality is not unfolded, and still has
         // the rules of its symbol (see [[instantiateEquality]]).
         (e1.getType, pol) match {
-          case (adt: ADTType, Some(_)) if adt.getSort.hasEquality &&
-              (specifiedEquality(adt.getSort.equality.get, Seq(re1, re2)).isDefined ||
-                inlinedEquality(adt.getSort.equality.get.id)) =>
+          // Where the polarity of the equality is known and the type of the result of the sort's
+          // equality function refines it, the equality implies the refinement at `true` where it
+          // must hold, and its negation the refinement at `false` where it must not (see
+          // [[typingByTruth]]). Where the refinement determines the result, as `r == p` does, that
+          // is all that the call says on this path, and the equality isn't unfolded into the call
+          // here (it still has the rules of its symbol); otherwise it is (see [[EqualityTemplate]]).
+          case (adt: ADTType, Some(p)) if adt.getSort.hasEquality &&
+              typingByTruth(adt.getSort.equality.get, Seq(re1, re2)).isDefined =>
+            val (holds, fails) = typingByTruth(adt.getSort.equality.get, Seq(re1, re2)).get
+            val determined = holds == Not(fails) || fails == Not(holds)
+            storeEquality(pathVar, re1, re2, defined = determined)
+            val typing = rec(pathVar, if (p) holds else fails, Some(true))
+            storeGuarded(pathVar, if (p) Implies(app, typing) else Implies(Not(app), typing), "typing-by-truth")
+            // the application of the equality symbol means the call of the equality function, whose
+            // result the clause types
+            storeMeaning(app, adt.getSort.equality.get.applied(Seq(re1, re2)))
+          case (adt: ADTType, Some(_)) if adt.getSort.hasEquality && inlinedEquality(adt.getSort.equality.get.id) =>
             storeEquality(pathVar, re1, re2, defined = true)
-            val definition = specifiedEquality(adt.getSort.equality.get, Seq(re1, re2))
-              .getOrElse(adt.getSort.equality.get.applied(Seq(re1, re2)).inlined)
-            rec(pathVar, definition, pol) match {
+            rec(pathVar, adt.getSort.equality.get.applied(Seq(re1, re2)).inlined, pol) match {
               // an equality that holds has its axioms, and nothing else to say
               case BooleanLiteral(true) =>
               case encoded =>
