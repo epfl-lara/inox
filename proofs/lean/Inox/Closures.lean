@@ -3021,15 +3021,22 @@ theorem lookupP_zip {f : Expr → Res4 × Res4} {A : List Expr} {a : Expr}
     have := List.find?_eq_none.mp hn (b, f b) (List.mem_map.mpr ⟨b, hb, rfl⟩)
     simp_all
 
+/-- An atom where a quantifier of a Boolean body `(not (not b))` is that of `b`: they hold or
+fail together. -/
+def anorm (e : Expr) : Expr :=
+  match e with
+  | .Forall ps (.Not (.Not b)) => if boolShaped 1000 b then .Forall ps b else e
+  | _ => e
+
 /-- `logic` over propositions: wherever the atoms of `t` and `t'` have results that `PairOk`
 allows and `t` holds or fails, `t'` does the same. At most 6 atoms are told apart. -/
 def propLogicCheck (t t' : Expr) : Bool :=
-  let all := tatoms 1000 t ++ tatoms 1000 t'
+  let all := (tatoms 1000 t ++ tatoms 1000 t').map anorm
   let A := dedup all
   decide (A.length ≤ 6) &&
   all.all (fun a => A.any fun b => Inox.Lowered.exprEq 1000 b a) &&
   (assignsP A.length).all fun vals =>
-    let ρ := lookupP (A.zip vals)
+    let ρ := fun a => lookupP (A.zip vals) (anorm a)
     match teval (fun a => (ρ a).1) (fun a => (ρ a).2) 1000 t with
     | some (.val b) =>
       decide (teval (fun a => (ρ a).1) (fun a => (ρ a).2) 1000 t' = some (.val b))
@@ -3169,27 +3176,81 @@ theorem teval_sound (fuel : Int) (env : Env) :
       · next hb => exact (truth4_boolShaped hb).trans (reval_sound fuel env 1000 _ r h)
       · cases h; rfl
 
+/-- `(not (not b))` holds or fails as `b` does, where `b` is of Boolean shape. -/
+theorem ftruth_notnot {b : Expr} (h : boolShaped 1000 b = true) (fuel : Int) (env : Env) :
+    ftruth noGraph O P fuel env (.Not (.Not b)) = ftruth noGraph O P fuel env b := by
+  have hf : Inox.FMono.propForm b = false := by
+    cases b <;> first | rfl | (exfalso; simp [boolShaped] at h)
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (e := .Not (.Not b)) rfl,
+    Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hf]
+  congr 1
+  simp only [fevalA, feval_boolA]
+  cases hv : feval noGraph O P fuel env b with
+  | Ok v =>
+    obtain ⟨x, rfl⟩ := boolShaped_bool fuel env 1000 b h hv
+    simp
+  | Stuck => rfl
+  | OutOfFuel => rfl
+
+/-- Quantifiers of bodies that refine each other as propositions hold or fail together. -/
+theorem asmC_eq_of (hO : O.Sound) {ps : List Param} {b b' : Expr} (h1 : RefinesT O P [] b b')
+    (h2 : RefinesT O P [] b' b) (env : Env) :
+    asmC noGraph O P env ps b = asmC noGraph O P env ps b' := by
+  have k : ∀ {b b' : Expr}, RefinesT O P [] b b' → ∀ r,
+      asmC noGraph O P env ps b = some r → asmC noGraph O P env ps b' = some r := by
+    intro b b' h r hr
+    obtain ⟨m, hm⟩ := refinesT_Forall (Fs := []) (ps := ps) hO h 0 env r
+      (fun _ h => by simp at h) ((Inox.FMono.ftruth_forall _ _ _ 0 _ _ _ _).2 hr)
+    exact (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).1 hm
+  cases ha : asmC noGraph O P env ps b with
+  | some r => exact (k h1 r ha).symm
+  | none =>
+    cases hb : asmC noGraph O P env ps b' with
+    | none => rfl
+    | some r => rw [k h2 r hb] at ha; cases ha
+
+/-- An atom has the results of what `anorm` makes of it. -/
+theorem anorm_val (hO : O.Sound) (fuel : Int) (env : Env) (a : Expr) :
+    (res4 (feval noGraph O P fuel env (anorm a)), truth4 (ftruth noGraph O P fuel env (anorm a))) =
+      (res4 (feval noGraph O P fuel env a), truth4 (ftruth noGraph O P fuel env a)) := by
+  unfold anorm
+  split
+  · next ps b =>
+    split
+    · next hb =>
+      have hr : ∀ c c' : Expr, (∀ fuel env, ftruth noGraph O P fuel env c =
+          ftruth noGraph O P fuel env c') → RefinesT O P [] c c' :=
+        fun c c' he fuel env r _ hk => ⟨fuel, by rw [← he]; exact hk⟩
+      have he := asmC_eq_of (ps := ps) hO (hr _ _ fun f v => (ftruth_notnot hb f v).symm)
+        (hr _ _ fun f v => ftruth_notnot hb f v) env
+      rw [Inox.FMono.feval_forall, Inox.FMono.feval_forall, ftruthA, ftruthA, he]
+      rfl
+    · rfl
+  · rfl
+
 /-- `logic` over propositions keeps whether the proposition holds or fails. -/
-theorem propLogicCheck_refinesT {Fs : List Fact} {t t' : Expr} (h : propLogicCheck t t' = true) :
-    RefinesT O P Fs t t' := by
+theorem propLogicCheck_refinesT (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
+    (h : propLogicCheck t t' = true) : RefinesT O P Fs t t' := by
   intro fuel env r _ ht
   refine ⟨fuel, ?_⟩
   unfold propLogicCheck at h
   simp only [Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨⟨_, hall⟩, hvals⟩ := h
   generalize hL : tatoms 1000 t ++ tatoms 1000 t' = L at hall hvals
-  generalize hA : dedup L = A at hall hvals
+  generalize hA : dedup (L.map anorm) = A at hall hvals
   let val : Expr → Res4 × Res4 := fun a =>
     (res4 (feval noGraph O P fuel env a), truth4 (ftruth noGraph O P fuel env a))
-  have hρ : ∀ a ∈ L, lookupP (A.zip (A.map val)) a = val a := fun a ha => lookupP_zip (hall a ha)
+  have hρ : ∀ a ∈ L, lookupP (A.zip (A.map val)) (anorm a) = val a := fun a ha => by
+    rw [lookupP_zip (hall _ (List.mem_map_of_mem ha))]
+    exact anorm_val hO fuel env a
   have hc := hvals (A.map val) (by
     have := mem_assignsP (A.map val) (fun v hv => by
       obtain ⟨a, _, rfl⟩ := List.mem_map.mp hv
       exact pairOk_val)
     rwa [List.length_map] at this)
   have hcongr : ∀ e, (∀ a ∈ tatoms 1000 e, a ∈ L) →
-      teval (fun a => (lookupP (A.zip (A.map val)) a).1)
-        (fun a => (lookupP (A.zip (A.map val)) a).2) 1000 e =
+      teval (fun a => (lookupP (A.zip (A.map val)) (anorm a)).1)
+        (fun a => (lookupP (A.zip (A.map val)) (anorm a)).2) 1000 e =
       teval (fun a => res4 (feval noGraph O P fuel env a))
         (fun a => truth4 (ftruth noGraph O P fuel env a)) 1000 e :=
     fun e he => teval_congr 1000 e fun a ha => by rw [hρ a (he a ha)]; exact ⟨rfl, rfl⟩
@@ -3397,7 +3458,7 @@ theorem stepX_refines {O : Oracle} {P : Program} {fns : List FunDef}
       simp only [Bool.or_eq_true, Bool.and_eq_true] at hc
       rcases hc with hc | hc
       · exact unusedCheck_refinesT hO hc.2
-      · exact propLogicCheck_refinesT hc.2
+      · exact propLogicCheck_refinesT hO hc.2
     · cases ht
 
 /-- The steps that hold refine the expression that they start from as a proposition. -/

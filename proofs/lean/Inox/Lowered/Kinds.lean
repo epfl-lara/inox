@@ -999,6 +999,11 @@ def exprEq : Nat → Expr → Expr → Bool
     | .TupleSelect a i, .TupleSelect a' i' => i == i' && exprEq n a a'
     | .And es, .And es' => all es es'
     | .Or es, .Or es' => all es es'
+    | .PropAnd es, .PropAnd es' => all es es'
+    | .PropOr es, .PropOr es' => all es es'
+    | .PropNot a, .PropNot a' => exprEq n a a'
+    | .PropImplies a b, .PropImplies a' b' => exprEq n a a' && exprEq n b b'
+    | .PropAssume a b, .PropAssume a' b' => exprEq n a a' && exprEq n b b'
     | .Tuple es, .Tuple es' => all es es'
     | .FunctionInvocation f tps es, .FunctionInvocation g tps' es' =>
       f == g && (tps.length == tps'.length && (tps.zip tps').all fun p => tyEq 100 p.1 p.2) &&

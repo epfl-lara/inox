@@ -454,6 +454,8 @@ def boolShaped : Nat → Expr → Bool
     | .GreaterEquals _ _ => true
     | .Equals _ _ => true
     | .IsConstructor _ _ => true
+    | .ElementOfSet _ _ => true
+    | .SubsetOf _ _ => true
     | .IfExpr _ a b => boolShaped n a && boolShaped n b
     | .Assume _ a => boolShaped n a
     | _ => false
