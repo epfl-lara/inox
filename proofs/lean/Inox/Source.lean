@@ -102,6 +102,8 @@ expressions that they are read as. -/
 structure BackHints where
   apps : List Id := []
   vars : List (Id × Ty) := []
+  /-- the functions of no parameters, whose constants are read as their calls -/
+  calls : List native_String := []
 
 /-- The type of the function value that the term `a` is, where the hints name it. -/
 def BackHints.fnOf (al : BackHints) : SmtTerm → Option Ty
@@ -262,8 +264,9 @@ def backArgsG (tl : List native_String) (al : BackHints) (gl : List native_Strin
   | _ => []
 end
 
-/-- The expression that the term `t` is read as, its constants as variables. -/
-def back (tl : List native_String) (al : BackHints) : SmtTerm → Expr := backG tl al []
+/-- The expression that the term `t` is read as, its constants as variables, except those of the
+functions of no parameters of the hints, which are read as their calls. -/
+def back (tl : List native_String) (al : BackHints) : SmtTerm → Expr := backG tl al al.calls
 
 /-- The arguments that the head `f` of an application already has. -/
 def backArgs (tl : List native_String) (al : BackHints) : SmtTerm → List Expr :=
@@ -2580,11 +2583,12 @@ def varsOf (tl : List native_String) (fv : List (native_String × Ty)) (S : List
     fun p => (idOf p.1, (fv.lookup p.1).getD (tyOf tl p.2))).filter fun p =>
       S.all fun s => p.1 != s.name)
 
-/-- The names of the functions of `r` that apply function values, and its variables that are
-function values, with their types. -/
+/-- The names of the functions of `r` that apply function values, its variables that are function
+values, with their types, and its functions of no parameters. -/
 def appIds (r : TermSteps) : BackHints :=
   { apps := r.fns.apps.map fun p => idOf p.1
-    vars := (fnVars r.tuples r.fns).map fun p => (idOf p.1, p.2) }
+    vars := (fnVars r.tuples r.fns).map fun p => (idOf p.1, p.2)
+    calls := ((sigsR r).filter fun s => s.params.isEmpty).map fun s => nm s.name }
 
 /-- The query: the expressions that the clauses `query` read as, which are the base clauses with
 the assumptions of the source expressions marked (`TermSteps.query`). -/
