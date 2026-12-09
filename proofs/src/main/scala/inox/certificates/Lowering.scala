@@ -191,6 +191,13 @@ object Lowering {
     /** A marker: an uninterpreted function of the sources that the declarations don't declare. */
     private def isMarker(a: Atom): Boolean = source(a, "uninterpreted").nonEmpty && !declared(a)
 
+    /** Whether `e`, a term of the sources, is the typing of a value, `((as typing!k S) mode x ..)`,
+      * which the semantics of the certificates takes as `true` (as `Inox.typingsTrue` does). */
+    def isTyping(e: SExpr): Boolean = e match {
+      case SList(SList(List(Atom("as"), m: Atom, _)) :: _) => isMarker(m) && m.text.startsWith("typing")
+      case _ => false
+    }
+
     /** The one session symbol that `p` holds of. */
     private def unique(what: => String, p: Entry => Boolean): Atom = session.filter(p) match {
       case Seq(e) => e.name
