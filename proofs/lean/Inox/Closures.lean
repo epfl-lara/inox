@@ -26,7 +26,8 @@ keep whether the proposition holds or fails (`RefinesT`, `rewriteT`), which ever
 values up to closures does (`refinesT_of`), and which is what the constraints of the input are
 read for. `unused` keeps that only: a quantifier, universal or existential, of a ground Boolean
 body holds or fails as the body does, over parameters whose types have values
-(`unusedCheck_refinesT`).
+(`unusedCheck_refinesT`). So does `logic` over the connectives of propositions, which it checks in
+the three-valued logic of their truth (`propLogicCheck_refinesT`).
 -/
 
 namespace Inox.Closures
@@ -2897,6 +2898,321 @@ theorem unusedCheck_refinesT (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
 
 end
 
+/-! ### Propositional reasoning over the connectives of propositions
+
+`logic` rewrites propositions as it rewrites Booleans. Whether a proposition holds or fails
+(`truth4`) is read from its connectives (`teval`): over the operands that are of Boolean shape,
+as the three-valued logic of `Inox.Simplified` reads them (`reval`), and over the others, the
+quantifiers among them, as atoms. An expression that is both an atom of a Boolean shape and an
+atom of a proposition has the same result in both, unless it has no Boolean value: it may then be
+a proposition, which holds or fails (`PairOk`). -/
+
+/-- Whether a proposition holds, fails, or neither. -/
+def truth4 : Result Bool → Res4
+  | .Ok b => .val b
+  | .Stuck => .stuck
+  | .OutOfFuel => .oof
+
+/-- The result of a proposition, where `ρb` gives the results of the atoms of its operands of
+Boolean shape and `ρt` whether the others hold, or `none` where `n` is not deep enough. -/
+def teval (ρb ρt : Expr → Res4) : Nat → Expr → Option Res4
+  | 0, _ => none
+  | n + 1, e =>
+    match e with
+    | .PropNot a => (teval ρb ρt n a).map Res4.not
+    | .PropAnd [] => some (.val true)
+    | .PropAnd (a :: es) =>
+      match teval ρb ρt n a with
+      | some (.val true) => teval ρb ρt n (.PropAnd es)
+      | some (.val false) => some (.val false)
+      | r => r
+    | .PropOr [] => some (.val false)
+    | .PropOr (a :: es) =>
+      match teval ρb ρt n a with
+      | some (.val true) => some (.val true)
+      | some (.val false) => teval ρb ρt n (.PropOr es)
+      | r => r
+    | .PropImplies a b =>
+      match teval ρb ρt n a with
+      | some (.val true) => teval ρb ρt n b
+      | some (.val false) => some (.val true)
+      | r => r
+    | e => if boolShaped 1000 e then reval ρb 1000 e else some (ρt e)
+
+/-- The atoms of a proposition: those of its operands of Boolean shape, and the others. -/
+def tatoms : Nat → Expr → List Expr
+  | 0, _ => []
+  | n + 1, e =>
+    match e with
+    | .PropNot a => tatoms n a
+    | .PropAnd [] => []
+    | .PropAnd (a :: es) => tatoms n a ++ tatoms n (.PropAnd es)
+    | .PropOr [] => []
+    | .PropOr (a :: es) => tatoms n a ++ tatoms n (.PropOr es)
+    | .PropImplies a b => tatoms n a ++ tatoms n b
+    | e => if boolShaped 1000 e then atoms 1000 e else [e]
+
+theorem teval_congr {ρb ρb' ρt ρt' : Expr → Res4} :
+    ∀ n e, (∀ a ∈ tatoms n e, ρb a = ρb' a ∧ ρt a = ρt' a) →
+      teval ρb ρt n e = teval ρb' ρt' n e
+  | 0, _, _ => rfl
+  | n + 1, e, h => by
+    have ih := teval_congr (ρb := ρb) (ρb' := ρb') (ρt := ρt) (ρt' := ρt') n
+    have hr := @reval_congr ρb ρb' 1000
+    unfold tatoms at h
+    unfold teval
+    split <;> (try split at h) <;> simp_all
+
+/-- The results that an atom may have as an atom of a Boolean shape and as one of a proposition:
+the same, unless it has no Boolean value. -/
+def PairOk (p : Res4 × Res4) : Bool :=
+  match p.1 with
+  | .stuck => true
+  | .val b => match p.2 with
+    | .val c => b == c
+    | _ => false
+  | .oof => match p.2 with
+    | .oof => true
+    | _ => false
+
+/-- The pairs of results of `k` atoms that `PairOk` allows. -/
+def assignsP : Nat → List (List (Res4 × Res4))
+  | 0 => [[]]
+  | k + 1 => (assignsP k).flatMap fun l =>
+    [(.val true, .val true) :: l, (.val false, .val false) :: l, (.oof, .oof) :: l,
+      (.stuck, .stuck) :: l, (.stuck, .oof) :: l, (.stuck, .val true) :: l,
+      (.stuck, .val false) :: l]
+
+theorem mem_assignsP : ∀ (vals : List (Res4 × Res4)), (∀ v ∈ vals, PairOk v = true) →
+    vals ∈ assignsP vals.length
+  | [], _ => by simp [assignsP]
+  | v :: vs, h => by
+    simp only [assignsP, List.length_cons, List.mem_flatMap]
+    refine ⟨vs, mem_assignsP vs fun w hw => h w (List.mem_cons_of_mem _ hw), ?_⟩
+    have hv := h v List.mem_cons_self
+    obtain ⟨b, t⟩ := v
+    rcases b with ((_ | _) | _) | _ <;> rcases t with ((_ | _) | _) | _ <;>
+      simp [PairOk] at hv ⊢
+
+/-- The pair of results of the atom `a` in `A`. -/
+def lookupP (A : List (Expr × (Res4 × Res4))) (a : Expr) : Res4 × Res4 :=
+  match A.find? (fun p => Inox.Lowered.exprEq 1000 p.1 a) with
+  | some p => p.2
+  | none => (.stuck, .stuck)
+
+theorem lookupP_zip {f : Expr → Res4 × Res4} {A : List Expr} {a : Expr}
+    (h : A.any (fun b => Inox.Lowered.exprEq 1000 b a) = true) : lookupP (A.zip (A.map f)) a = f a := by
+  have hz : ∀ A : List Expr, A.zip (A.map f) = A.map fun a => (a, f a) := by
+    intro A; induction A with
+    | nil => rfl
+    | cons a A ih => simp [ih]
+  unfold lookupP
+  rw [hz]
+  split
+  · next p hp =>
+    have hm := List.mem_of_find?_eq_some hp
+    have he := Inox.Lowered.exprEq_eq _ _ _ (by simpa using List.find?_some hp)
+    obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hm
+    simp only at he ⊢
+    rw [he]
+  · next hn =>
+    exfalso
+    obtain ⟨b, hb, hab⟩ := List.any_eq_true.mp h
+    have := List.find?_eq_none.mp hn (b, f b) (List.mem_map.mpr ⟨b, hb, rfl⟩)
+    simp_all
+
+/-- `logic` over propositions: wherever the atoms of `t` and `t'` have results that `PairOk`
+allows and `t` holds or fails, `t'` does the same. At most 6 atoms are told apart. -/
+def propLogicCheck (t t' : Expr) : Bool :=
+  let all := tatoms 1000 t ++ tatoms 1000 t'
+  let A := dedup all
+  decide (A.length ≤ 6) &&
+  all.all (fun a => A.any fun b => Inox.Lowered.exprEq 1000 b a) &&
+  (assignsP A.length).all fun vals =>
+    let ρ := lookupP (A.zip vals)
+    match teval (fun a => (ρ a).1) (fun a => (ρ a).2) 1000 t with
+    | some (.val b) =>
+      decide (teval (fun a => (ρ a).1) (fun a => (ρ a).2) 1000 t' = some (.val b))
+    | some _ => true
+    | none => false
+
+section
+variable {O : Oracle} {P : Program}
+
+/-- Where an expression of Boolean shape has a result, it holds or fails as that says. -/
+theorem truth4_boolShaped {fuel : Int} {env : Env} {e : Expr} (h : boolShaped 1000 e = true) :
+    truth4 (ftruth noGraph O P fuel env e) = res4 (feval noGraph O P fuel env e) := by
+  have hf : Inox.FMono.propForm e = false := by
+    cases e <;> first | rfl | (exfalso; simp [boolShaped] at h)
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hf]
+  cases hv : feval noGraph O P fuel env e with
+  | Ok v =>
+    obtain ⟨b, rfl⟩ := boolShaped_bool fuel env 1000 e h hv
+    rfl
+  | Stuck => rfl
+  | OutOfFuel => rfl
+
+/-- The results of an expression as an atom of a Boolean shape and of a proposition are ones
+that `PairOk` allows. -/
+theorem pairOk_val {fuel : Int} {env : Env} {a : Expr} :
+    PairOk (res4 (feval noGraph O P fuel env a), truth4 (ftruth noGraph O P fuel env a)) = true := by
+  by_cases hf : Inox.FMono.propForm a = false
+  · rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hf]
+    cases hv : feval noGraph O P fuel env a with
+    | Ok v => cases v <;> simp [res4, PairOk, Inox.FMono.leafT, truth4]
+    | Stuck => simp [res4, PairOk]
+    | OutOfFuel => simp [res4, PairOk, Inox.FMono.leafT, truth4]
+  · have hp : Inox.FMono.propForm a = true := by simpa using hf
+    rw [Inox.FMono.feval_propForm hp]
+    simp [res4, PairOk]
+
+/-- What `teval` gives a proposition where its atoms have their results in `env` is whether it
+holds. -/
+theorem teval_sound (fuel : Int) (env : Env) :
+    ∀ n e r, teval (fun a => res4 (feval noGraph O P fuel env a))
+        (fun a => truth4 (ftruth noGraph O P fuel env a)) n e = some r →
+      truth4 (ftruth noGraph O P fuel env e) = r
+  | 0, _, _, h => by simp [teval] at h
+  | n + 1, e, r, h => by
+    have ih := teval_sound fuel env n
+    unfold teval at h
+    split at h
+    · next a =>
+      obtain ⟨r0, h0, rfl⟩ := Option.map_eq_some_iff.mp h
+      have := ih a r0 h0
+      rw [ftruthA]
+      revert this
+      cases ftruth noGraph O P fuel env a <;> (intro h; subst h; rfl)
+    · cases h; rw [ftruthA, ftruth_allA]; rfl
+    · next a es =>
+      rw [ftruthA, ftruth_allA]
+      split at h
+      · next h1 =>
+        have ha := ih a _ h1
+        have hes := ih (.PropAnd es) r h
+        rw [ftruthA] at hes
+        revert ha
+        cases ftruth noGraph O P fuel env a with
+        | Ok x => cases x <;> intro ha <;> simp [truth4] at ha ⊢ <;> exact hes
+        | _ => intro ha; simp [truth4] at ha
+      · next h1 =>
+        cases h
+        have ha := ih a _ h1
+        revert ha
+        cases ftruth noGraph O P fuel env a with
+        | Ok x => cases x <;> intro ha <;> simp [truth4] at ha ⊢
+        | _ => intro ha; simp [truth4] at ha
+      · next r0 hr1 hr2 =>
+        have ha := ih a _ h
+        revert ha
+        cases ftruth noGraph O P fuel env a with
+        | Ok x =>
+          cases x <;> intro ha <;> simp only [truth4] at ha <;> subst ha <;>
+            first | exact absurd h hr1 | exact absurd h hr2
+        | Stuck => intro ha; subst ha; rfl
+        | OutOfFuel => intro ha; subst ha; rfl
+    · cases h; rw [ftruthA, ftruth_anyA]; rfl
+    · next a es =>
+      rw [ftruthA, ftruth_anyA]
+      split at h
+      · next h1 =>
+        cases h
+        have ha := ih a _ h1
+        revert ha
+        cases ftruth noGraph O P fuel env a with
+        | Ok x => cases x <;> intro ha <;> simp [truth4] at ha ⊢
+        | _ => intro ha; simp [truth4] at ha
+      · next h1 =>
+        have ha := ih a _ h1
+        have hes := ih (.PropOr es) r h
+        rw [ftruthA] at hes
+        revert ha
+        cases ftruth noGraph O P fuel env a with
+        | Ok x => cases x <;> intro ha <;> simp [truth4] at ha ⊢ <;> exact hes
+        | _ => intro ha; simp [truth4] at ha
+      · next r0 hr1 hr2 =>
+        have ha := ih a _ h
+        revert ha
+        cases ftruth noGraph O P fuel env a with
+        | Ok x =>
+          cases x <;> intro ha <;> simp only [truth4] at ha <;> subst ha <;>
+            first | exact absurd h hr1 | exact absurd h hr2
+        | Stuck => intro ha; subst ha; rfl
+        | OutOfFuel => intro ha; subst ha; rfl
+    · next a b =>
+      rw [ftruthA]
+      split at h
+      · next h1 =>
+        have ha := ih a _ h1
+        have hb := ih b r h
+        revert ha
+        cases ftruth noGraph O P fuel env a with
+        | Ok x => cases x <;> intro ha <;> simp [truth4] at ha ⊢ <;> exact hb
+        | _ => intro ha; simp [truth4] at ha
+      · next h1 =>
+        cases h
+        have ha := ih a _ h1
+        revert ha
+        cases ftruth noGraph O P fuel env a with
+        | Ok x => cases x <;> intro ha <;> simp [truth4] at ha ⊢
+        | _ => intro ha; simp [truth4] at ha
+      · next r0 hr1 hr2 =>
+        have ha := ih a _ h
+        revert ha
+        cases ftruth noGraph O P fuel env a with
+        | Ok x =>
+          cases x <;> intro ha <;> simp only [truth4] at ha <;> subst ha <;>
+            first | exact absurd h hr1 | exact absurd h hr2
+        | Stuck => intro ha; subst ha; rfl
+        | OutOfFuel => intro ha; subst ha; rfl
+    · split at h
+      · next hb => exact (truth4_boolShaped hb).trans (reval_sound fuel env 1000 _ r h)
+      · cases h; rfl
+
+/-- `logic` over propositions keeps whether the proposition holds or fails. -/
+theorem propLogicCheck_refinesT {Fs : List Fact} {t t' : Expr} (h : propLogicCheck t t' = true) :
+    RefinesT O P Fs t t' := by
+  intro fuel env r _ ht
+  refine ⟨fuel, ?_⟩
+  unfold propLogicCheck at h
+  simp only [Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨⟨_, hall⟩, hvals⟩ := h
+  generalize hL : tatoms 1000 t ++ tatoms 1000 t' = L at hall hvals
+  generalize hA : dedup L = A at hall hvals
+  let val : Expr → Res4 × Res4 := fun a =>
+    (res4 (feval noGraph O P fuel env a), truth4 (ftruth noGraph O P fuel env a))
+  have hρ : ∀ a ∈ L, lookupP (A.zip (A.map val)) a = val a := fun a ha => lookupP_zip (hall a ha)
+  have hc := hvals (A.map val) (by
+    have := mem_assignsP (A.map val) (fun v hv => by
+      obtain ⟨a, _, rfl⟩ := List.mem_map.mp hv
+      exact pairOk_val)
+    rwa [List.length_map] at this)
+  have hcongr : ∀ e, (∀ a ∈ tatoms 1000 e, a ∈ L) →
+      teval (fun a => (lookupP (A.zip (A.map val)) a).1)
+        (fun a => (lookupP (A.zip (A.map val)) a).2) 1000 e =
+      teval (fun a => res4 (feval noGraph O P fuel env a))
+        (fun a => truth4 (ftruth noGraph O P fuel env a)) 1000 e :=
+    fun e he => teval_congr 1000 e fun a ha => by rw [hρ a (he a ha)]; exact ⟨rfl, rfl⟩
+  rw [hcongr t (fun a ha => by rw [← hL]; exact List.mem_append_left _ ha),
+    hcongr t' (fun a ha => by rw [← hL]; exact List.mem_append_right _ ha)] at hc
+  have htr : truth4 (ftruth noGraph O P fuel env t) = .val r := by rw [ht]; rfl
+  cases hte : teval (fun a => res4 (feval noGraph O P fuel env a))
+      (fun a => truth4 (ftruth noGraph O P fuel env a)) 1000 t with
+  | none => rw [hte] at hc; cases hc
+  | some r0 =>
+    have h1 := teval_sound fuel env 1000 t r0 hte
+    rw [htr] at h1
+    subst h1
+    rw [hte] at hc
+    simp only [decide_eq_true_eq] at hc
+    have h2 := teval_sound fuel env 1000 t' _ hc
+    cases hx : ftruth noGraph O P fuel env t' with
+    | Ok x => rw [hx] at h2; simp [truth4] at h2; rw [h2]
+    | Stuck => rw [hx] at h2; simp [truth4] at h2
+    | OutOfFuel => rw [hx] at h2; simp [truth4] at h2
+
+end
+
 /-- `e` where the subterm at the position `p` is what `r` makes of it, through the connectives
 of propositions and the quantifiers: at the other positions, it is what `fb` makes of the term
 under the position, with the facts `Fs`. In the body of a quantifier, the facts are none. The
@@ -2987,7 +3303,8 @@ def stepX (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : 
     (Fs : List Fact) (e : Expr) (s0 : Step) : Option Expr :=
   let s := renameStep e s0
   (stepV cs ss fns fe s Fs s.pos e).or
-    (rewriteT (fun _ t => if s.rule == "unused" && unusedCheck t s.result then some s.result
+    (rewriteT (fun _ t => if (s.rule == "unused" && unusedCheck t s.result) ||
+        (s.rule == "logic" && propLogicCheck t s.result) then some s.result
       else none) (stepV cs ss fns fe s) Fs s.pos e)
 
 /-- `e` after the steps `ss`, if each of them holds (`stepX`). -/
@@ -3077,8 +3394,10 @@ theorem stepX_refines {O : Oracle} {P : Program} {fns : List FunDef}
     split at ht
     · next hc =>
       cases ht
-      simp only [Bool.and_eq_true] at hc
-      exact unusedCheck_refinesT hO hc.2
+      simp only [Bool.or_eq_true, Bool.and_eq_true] at hc
+      rcases hc with hc | hc
+      · exact unusedCheck_refinesT hO hc.2
+      · exact propLogicCheck_refinesT hc.2
     · cases ht
 
 /-- The steps that hold refine the expression that they start from as a proposition. -/
