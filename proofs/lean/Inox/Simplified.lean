@@ -4198,15 +4198,17 @@ theorem baseWitness_typed' (hO : O.Sound) {T : Ty} {w : Expr} (h : baseWitness T
   · cases h
 
 open Classical in
-/-- A witness has a value of its type. -/
+/-- A witness has a value of its type, where the type parameters stand for what they do where it
+is evaluated. -/
 theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w)
     (fuel : Int) (env : Env) :
-    ∃ v, feval noGraph O P fuel env w = .Ok v ∧ ∀ env', O.Det (.has_type P env' v T) true := by
+    ∃ v, feval noGraph O P fuel env w = .Ok v ∧
+      ∀ env', env_types env' = env_types env → O.Det (.has_type P env' v T) true := by
   unfold witness at h
   split at h
   · next Ts U =>
     obtain ⟨wu, hu, rfl⟩ := Option.map_eq_some_iff.mp h
-    refine ⟨.ClosureV (witParams Ts) wu env, by simp only [fevalA], fun env' => ?_⟩
+    refine ⟨.ClosureV (witParams Ts) wu env, by simp only [fevalA], fun env' henv => ?_⟩
     have hft : O.Det (.function_terminates P env' (.ClosureV (witParams Ts) wu env) Ts) true :=
       Inox.Typing.function_terminates_of_body_det (witParams_length Ts) fun env'' =>
         have h0 := baseWitness_typed' (P := P) hO hu 0 env''
@@ -4238,9 +4240,10 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
           · cases ha
       · left; exact ha
     apply Oracle.Det.step; intro qa hqa
-    simp only [Oracle.rhsWith, param_types_wit, decide_true, Bool.true_and, hqa _ _ hfh,
+    simp only [Oracle.rhsWith, param_types_wit, henv, decide_true, Bool.true_and, hqa _ _ hfh,
       hqa _ _ hft]
-  · exact baseWitness_typed hO h fuel env
+  · obtain ⟨v, hv, ht⟩ := baseWitness_typed (P := P) hO h fuel env
+    exact ⟨v, hv, fun env' _ => ht env'⟩
 
 /-- Parameters whose types have values have values of their types. -/
 theorem inhabited_vals_det (hO : O.Sound) : ∀ (ps : List Param), inhabited ps = true →
@@ -4252,7 +4255,7 @@ theorem inhabited_vals_det (hO : O.Sound) : ∀ (ps : List Param), inhabited ps 
     obtain ⟨v, _, hv⟩ := witness_typed (P := P) hO hw 0 env
     obtain ⟨vs, hvs⟩ := inhabited_vals_det hO ps hps (env_bind env x v)
     exact ⟨v :: vs, Oracle.Det.step fun qa hqa => by
-      simp only [Oracle.rhsWith, hqa _ _ (hv env), hqa _ _ hvs, Bool.and_self]⟩
+      simp only [Oracle.rhsWith, hqa _ _ (hv env rfl), hqa _ _ hvs, Bool.and_self]⟩
 
 theorem inhabited_vals (hO : O.Sound) (ps : List Param) (h : inhabited ps = true) (env : Env) :
     ∃ vs, O.params_have_types P env vs ps = true :=

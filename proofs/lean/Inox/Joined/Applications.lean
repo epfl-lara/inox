@@ -1420,7 +1420,7 @@ theorem lamClosed_code {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
     simp only [hext, Bool.not_true, Bool.false_or, Bool.and_eq_true, List.all_eq_true] at hexc
     obtain ⟨hTs, hU⟩ := hexc
     have hf : ∀ vs, FunPlain O R (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) := fun vs =>
-      funPlain_lam hO hpe (Γ := []) (by simpa using hT0) (fun x T hx => by simp [ibVarTy] at hx)
+      funPlain_lam hO (by rw [Inox.Bridge.resolve_all_empty hO]; exact hpe) (Γ := []) (by simpa using hT0) (fun x T hx => by simp [ibVarTy] at hx)
     exact lamCode_closed hO hpi hcaps hsc (abase_of_funPlain hO hTW hTs hU (hf []))
       (abase_of_funPlain hO hTW hTs hU (hf vs))
   · exact lamCode_clo hE hpi (by rw [hcaps, List.append_nil]; exact hsc)
@@ -2292,7 +2292,7 @@ theorem rrOk_link {O : Oracle} {R : InputRead} (hCB : CodesBeh O R.program cd) {
       obtain ⟨B2, w2, r0, xs2, hw2, hbw2, hvk2, hxs2, ⟨n', ha⟩, -⟩ := appFun_ok hv
       rw [codes_eq] at hw2
       cases hw2
-      obtain ⟨n', ha⟩ := app_of_code hCB hbw2 (by rw [hw]; exact ptypes_args hO hTW (pi_closure hft.1) hxs2) ha
+      obtain ⟨n', ha⟩ := app_of_code hCB hbw2 (by rw [hw]; exact ptypes_args hO hTW (pi_closure hO hft.1) hxs2) ha
       rw [vks_unique_tys hK hxs2 hxs (cloFree_ib (fun T h => by
         have := hpi T h; revert this; cases T <;> simp [intOrBool]) hxs2) hvk2 hvk] at ha
       rw [hw] at ha
@@ -2306,7 +2306,7 @@ theorem rrOk_link {O : Oracle} {R : InputRead} (hCB : CodesBeh O R.program cd) {
       rw [appFun_app hO hK (codes_eq _ _) rfl
         (fun _ hx => cloFree_ib (fun T h => by
           have := hpi T h; revert this; cases T <;> simp [intOrBool]) hx)
-        (det_codes hO hCB (codes_eq _ _) rfl (by rw [hw]; exact ptypes_args hO hTW (pi_closure hft.1) hxs) ha) hvk hxs ha hr0] at hv
+        (det_codes hO hCB (codes_eq _ _) rfl (by rw [hw]; exact ptypes_args hO hTW (pi_closure hO hft.1) hxs) ha) hvk hxs ha hr0] at hv
       cases hr0 with
       | int k =>
       simp only [Result.Ok.injEq] at hv
@@ -2603,7 +2603,7 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O
   obtain ⟨B1, w1, r0, xs1, hw1, hbw1, hvk1, hxs1, n1, ha⟩ := appFun_ok_fn hw
   rw [codes_eq] at hw1
   cases hw1
-  obtain ⟨n1, ha⟩ := app_of_code hCB hbw1 (ptypes_args hO hTW hvt.1 hxs1) ha
+  obtain ⟨n1, ha⟩ := app_of_code hCB hbw1 (ptypes_args hO hTW (closure_unbound hO hvt.1) hxs1) ha
   rw [vks_unique_tys hK hxs1 hxs (cloFree_ib (hib Ts hTsI) hxs1) hvk1 hvk] at ha
   obtain ⟨hr0, hth⟩ := hvt.2 ws (args_of_intOrBool hxs (hib Ts hTsI)) n1 r0 ha
   have hr0f : OfTy R.ctors R.sorts (.FunctionType Ts' (.RefinementType y .IntegerType p)) r0 :=
@@ -2611,7 +2611,7 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O
   obtain ⟨ps0, b0, e0, rfl⟩ : ∃ ps b e, r0 = .ClosureV ps b e := by
     cases hr0f; exact ⟨_, _, _, rfl⟩
   rw [appFun_app hO hK (codes_eq _ _) rfl (fun _ hx => cloFree_ib (hib Ts hTsI) hx)
-    (det_codes hO hCB (codes_eq _ _) rfl (ptypes_args hO hTW hvt.1 hxs) ha) hvk hxs ha .fn] at hw
+    (det_codes hO hCB (codes_eq _ _) rfl (ptypes_args hO hTW (closure_unbound hO hvt.1) hxs) ha) hvk hxs ha .fn] at hw
   simp only [lowerIn, wrapTy, lowerV, Result.Ok.injEq] at hw
   subst hw
   -- the application of its result
@@ -2640,11 +2640,11 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O
   obtain ⟨B2, w2, r1, xs2, hw2, hbw2, hvk2, hxs2, ⟨fuel1, ha1⟩, hr1⟩ := appFun_ok hv'
   rw [codes_eq] at hw2
   cases hw2
-  obtain ⟨fuel1, ha1⟩ := app_of_code hCB hbw2 (ptypes_args hO hTW ⟨ps0, b0, e0, rfl, by simpa using ht0.1.1⟩ hxs2) ha1
+  obtain ⟨fuel1, ha1⟩ := app_of_code hCB hbw2 (ptypes_args hO hTW (closure_unbound hO (E := []) ⟨ps0, b0, e0, rfl, by simpa using ht0.1.1⟩) hxs2) ha1
   rw [vks_unique_tys hK hxs2 hys (cloFree_ib (hib Ts' hTsI') hxs2) hvk2 hvk'] at ha1
   have ht1 := fht_typed hO hTW hf (have_types_intOrBool hO hTW hys (hib Ts' hTsI')) ha1
   rw [appFun_app hO hK (codes_eq _ _) rfl (fun _ hx => cloFree_ib (hib Ts' hTsI') hx)
-    (det_codes hO hCB (codes_eq _ _) rfl (ptypes_args hO hTW ⟨ps0, b0, e0, rfl, by simpa using ht0.1.1⟩ hys) ha1) hvk' hys ha1 hr1] at hv'
+    (det_codes hO hCB (codes_eq _ _) rfl (ptypes_args hO hTW (closure_unbound hO (E := []) ⟨ps0, b0, e0, rfl, by simpa using ht0.1.1⟩) hys) ha1) hvk' hys ha1 hr1] at hv'
   cases hr1 with
   | int k1 =>
   simp only [lowerIn, wrapTy, lowerV, Result.Ok.injEq] at hv'
@@ -2770,11 +2770,11 @@ theorem raOk_link1 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O
   obtain ⟨B2, w2, r1, xs2, hw2, hbw2, hvk2, hxs2, ⟨fuel1, ha1⟩, hr1⟩ := appFun_ok hv'
   rw [codes_eq] at hw2
   cases hw2
-  obtain ⟨fuel1, ha1⟩ := app_of_code hCB hbw2 (ptypes_args hO hTW (closure_baseTy hvt.1) hxs2) ha1
+  obtain ⟨fuel1, ha1⟩ := app_of_code hCB hbw2 (ptypes_args hO hTW (closure_baseTy (closure_unbound hO hvt.1)) hxs2) ha1
   rw [vks_unique_tys hK hxs2 hysB (cloFree_ib (hib _ hTsI') hxs2) hvk2 hvk'] at ha1
   have ht1 := (hvt.2 as (args_of_ofTy hys fun T h => by rw [← isFnTy_baseTy, hbase T h]; rfl) fuel1 r1 ha1).2
   rw [appFun_app hO hK (codes_eq _ _) rfl (fun _ hx => cloFree_ib (hib _ hTsI') hx)
-    (det_codes hO hCB (codes_eq _ _) rfl (ptypes_args hO hTW hvt.1 hys) ha1) hvk' hysB ha1 hr1] at hv'
+    (det_codes hO hCB (codes_eq _ _) rfl (ptypes_args hO hTW (closure_unbound hO hvt.1) hys) ha1) hvk' hysB ha1 hr1] at hv'
   cases hr1 with
   | int k1 =>
   simp only [lowerIn, wrapTy, lowerV, Result.Ok.injEq] at hv'
@@ -2950,11 +2950,11 @@ theorem raOk_linkPi {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh 
   obtain ⟨B2, w2, r1, xs2, hw2, hbw2, hvk2, hxs2, ⟨fuel1, ha1⟩, hr1⟩ := appFun_ok hv'
   rw [codes_eq] at hw2
   cases hw2
-  obtain ⟨fuel1, ha1⟩ := app_of_code hCB hbw2 (ptypes_args hO hTW (closure_baseTy (pi_closure hvt.1)) hxs2) ha1
+  obtain ⟨fuel1, ha1⟩ := app_of_code hCB hbw2 (ptypes_args hO hTW (closure_baseTy (pi_closure hO hvt.1)) hxs2) ha1
   rw [vks_unique_tys hK hxs2 hysB (cloFree_ib (hib _ hTsI') hxs2) hvk2 hvk'] at ha1
   have ht1 := (hvt.2 as hys fuel1 r1 ha1).2
   rw [appFun_app hO hK (codes_eq _ _) rfl (fun _ hx => cloFree_ib (hib _ hTsI') hx)
-    (det_codes hO hCB (codes_eq _ _) rfl (ptypes_args hO hTW (pi_closure hvt.1) hys) ha1) hvk' hysB ha1 hr1] at hv'
+    (det_codes hO hCB (codes_eq _ _) rfl (ptypes_args hO hTW (pi_closure hO hvt.1) hys) ha1) hvk' hysB ha1 hr1] at hv'
   cases hr1 with
   | int k1 =>
   simp only [lowerIn, wrapTy, lowerV, Result.Ok.injEq] at hv'
@@ -5504,7 +5504,8 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
           simp only [env_types] at hty0
           subst hty0
           obtain ⟨-, -, -, hTn, hυc, hmc, hcsc', -, -, -⟩ := lamFree_spec (hlmc _ hmem)
-          refine ⟨.fn ⟨_, hT, funPlain_lam hO (Inox.Lowered.tysEqB_eq hpe) (Γ := [])
+          refine ⟨.fn ⟨_, hT, funPlain_lam hO (by
+                rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe) (Γ := [])
               (by simpa using hT0) (fun x T hx => by simp [ibVarTy] at hx)⟩,
             cd (.ClosureV ps0 b0 (.Env [] [])), _, Inox.Lowered.fnParams ps0.length,
             codes_eq _ _, ?_, Inox.Lowered.fnParams_nodup _, Inox.Lowered.fnParams_length _,
@@ -5956,7 +5957,8 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
               obtain ⟨hTsI, hUI⟩ := hexc'
               have hkT : kindTys R L (.fn h ps.length) = Ts := by simp [kindTys, hT]
               have hfp : FunPlain O R (.FunctionType Ts U) (.ClosureV ps b (.Env [] bs)) :=
-                funPlain_lam hO (Inox.Lowered.tysEqB_eq hpe) (Γ := []) (by simpa using hT0)
+                funPlain_lam hO (by
+                rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe) (Γ := []) (by simpa using hT0)
                   (fun x T hx => by simp [ibVarTy] at hx)
               have hcm : c ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map
                   Prod.fst := List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hcT, rfl⟩

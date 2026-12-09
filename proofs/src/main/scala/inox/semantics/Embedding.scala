@@ -442,7 +442,7 @@ object Embedding {
         })
       case FunctionType(from, to) =>
         ((v) match {
-          case ClosureV(params, _, _) => (((erase_all(param_types(params)) == erase_all(from)) && function_has_type(v_P, env, v, from, to)) && function_terminates(v_P, env, v, from))
+          case ClosureV(params, _, cenv) => (((erase_all(resolve_all(env_types(cenv), param_types(params))) == erase_all(resolve_all(env_types(env), from))) && function_has_type(v_P, env, v, from, to)) && function_terminates(v_P, env, v, from))
           case _ => false
         })
       case ADTType(s, args) =>
@@ -471,7 +471,7 @@ object Embedding {
         })
       case PiType(ps, to) =>
         ((v) match {
-          case ClosureV(params, _, _) => (((erase_all(param_types(params)) == erase_params(ps)) && pi_has_type(v_P, env, v, ps, to)) && pi_terminates(v_P, env, v, ps))
+          case ClosureV(params, _, cenv) => (((erase_all(resolve_all(env_types(cenv), param_types(params))) == erase_params(resolve_params(env_types(env), ps))) && pi_has_type(v_P, env, v, ps, to)) && pi_terminates(v_P, env, v, ps))
           case _ => false
         })
       case SigmaType(ps, to) =>

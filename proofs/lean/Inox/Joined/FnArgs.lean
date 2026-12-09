@@ -120,7 +120,9 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     · simp [ha]
   exact hTW.up_has_type hO fun qa hqa => by
     simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq]
-    exact ⟨⟨by rw [hpe, erase_all_erase_all], hqa _ (hO.det hf)⟩,
+    exact ⟨⟨by
+      rw [hpe]; simp only [env_types]
+      rw [Inox.Bridge.resolve_all_empty hO, erase_all_erase_all], hqa _ (hO.det hf)⟩,
       hqa _ (Inox.Typing.function_terminates_of_partial hO
         (by simp [InputRead.program, Inox.Typing.PartialFns]))⟩
 

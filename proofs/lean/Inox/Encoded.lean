@@ -1964,20 +1964,20 @@ theorem inhab_det (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : I
       · exact ⟨.BooleanType, fun _ _ _ => litOf_eval _ _ _ _, Oracle.Det.leaf fun _ _ => rfl⟩
       · exact ⟨T0, fun _ _ _ => litOf_eval _ _ _ _, hel⟩
     obtain ⟨T1, he, hty⟩ := pick
-    refine ⟨.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env [] []), ?_⟩
+    refine ⟨.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env tys []), ?_⟩
     have hft : O.Det (.function_terminates Q (.Env tys vars)
-        (.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env [] [])) ts) true :=
+        (.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env tys [])) ts) true :=
       Inox.Typing.function_terminates_of_body_det (by simp)
         (fun _ => ⟨0, Int.le_refl 0, _, he Q 0 _⟩)
     have hfh : O.Det (.function_has_type Q (.Env tys vars)
-        (.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env [] [])) ts t) true := by
+        (.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env tys [])) ts t) true := by
       apply Oracle.Det.step; intro qa hqa
       have hq := hqa _ _ hty
       simp only [Oracle.rhsWith]
       refine decide_eq_true (fun vs fuel r => ?_)
       simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
       by_cases ha : apply O Q fuel
-          (.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env [] [])) vs = .Ok r
+          (.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env tys [])) vs = .Ok r
       · right
         have hr : r = valOf T1 := by
           simp only [apply] at ha
@@ -1989,8 +1989,8 @@ theorem inhab_det (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : I
         exact ⟨.inr hq, .inr hq⟩
       · left; exact ha
     apply Oracle.Det.step; intro qa hqa
-    simp only [Oracle.rhsWith, param_types_map, decide_true, Bool.true_and, hqa _ _ hfh,
-      hqa _ _ hft]
+    simp only [Oracle.rhsWith, param_types_map, env_types, decide_true, Bool.true_and,
+      hqa _ _ hfh, hqa _ _ hft]
 
 /-- Types of `Inhab` have values in any program. -/
 theorem inhab_typed (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : Inhab Te t)

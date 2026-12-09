@@ -329,7 +329,8 @@ theorem differ_at (hO : O.Sound) (hE : IsExt P) (hTW : O.TypingWF P) {Ts : List 
   cases vg <;> simp only [ptypes, reduceCtorEq] at hpg
   rename_i ps b env ps' b' env'
   have hw := wf_ext_abase hO (v := .ClosureV ps b env) ⟨hib, hpf, hbf⟩ (.ClosureV ps' b' env')
-  have hn : ¬ ∀ vs, O.have_types P env vs (erase_all (param_types ps)) = true →
+  have hn : ¬ ∀ vs, O.have_types P noEnv vs
+      (erase_all (O.resolve_all (env_types env) (param_types ps))) = true →
       ((∀ a, ¬Has O P (.ClosureV ps b env) vs a) ∧
         (∀ a, ¬Has O P (.ClosureV ps' b' env') vs a)) ∨
       ∃ a c, Has O P (.ClosureV ps b env) vs a ∧ Has O P (.ClosureV ps' b' env') vs c ∧
@@ -339,8 +340,7 @@ theorem differ_at (hO : O.Sound) (hE : IsExt P) (hTW : O.TypingWF P) {Ts : List 
   obtain ⟨vs, hvs, hn⟩ := hn
   have hBT : ∀ T ∈ Ts, BaseTy T := fun T hT => by rw [hTs T hT]; trivial
   rw [Option.some.inj hpf] at hvs
-  have hvs0 : O.have_types P noEnv vs Ts = true := by
-    rw [← have_types_base hO env noEnv hBT]; exact hvs
+  have hvs0 : O.have_types P noEnv vs Ts = true := hvs
   obtain ⟨cs, rfl, hl⟩ := bools_of_have_types hO hTW hTs (by rwa [erase_all_base hBT])
   obtain ⟨m1, ra, hra⟩ := htf cs hl
   obtain ⟨m2, rb, hrb⟩ := htg cs hl
