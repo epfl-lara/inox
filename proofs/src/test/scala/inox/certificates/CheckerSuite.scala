@@ -219,7 +219,7 @@ class CheckerSuite extends AnyFunSuite {
   // (see `proofs/lean`)
   val answersDir: Option[java.nio.file.Path] = sys.env.get("INOX_ANSWERS_DIR").map(Paths.get(_))
 
-  test("A symbol that a lambda's template or a definition by an expression introduces, and something else too, is refused") {
+  test("A symbol that a lambda's template or a definition by an expression introduces, and something else too, or a literal, is refused") {
     assume(solvers.SolverFactory.hasCVC5, "needs cvc5")
     val text = answers("src/it/resources/regression/smtlib3/function-semantics/extensional-lambdas-in-sets.smt3")
     assume(!text.contains("(error \"certificates need cvc5"))
@@ -267,6 +267,8 @@ class CheckerSuite extends AnyFunSuite {
     assert(intercept[Failure](check(renamed("body!1", "body!0"))).getMessage.contains("body!0 is introduced by both an instance of template"))
     // the probe defines a symbol that a hypothesis introduces
     assert(intercept[Failure](check(renamed("agree!0", "b_eq!0"))).getMessage.contains("b_eq!0 is introduced by both"))
+    // the probe defines `true`, which only the instances of a typing may give the symbol they define
+    assert(intercept[Failure](check(renamed("agree!0", "true"))).getMessage.contains("true, which an instance of template"))
   }
 
   for (file <- corpus) test(s"The certificates of $file hold") {

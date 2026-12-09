@@ -416,17 +416,22 @@ object Checker {
       // template is, `(@ f x1 .. xn)`, which must be a symbol of the template and not a parameter,
       // as its instances define the lambda, and the parameter `p` of an expression `(= p e)` (under
       // its assumptions), such as the result of a probe, which its instance defines as `e`
-      def defined(e: SExpr): Option[SExpr] = e match {
+      // A typing `(= p ((as typing!k S) mode x ..))`, such as that of the result of a call, may
+      // instead be instantiated at `p = true`: the instance then defines nothing, and states the
+      // typing, which the semantics of the certificates takes as `true` like every typing (see
+      // `Lowering.Tables.isTyping`). Any other instance must give `p` a symbol that it introduces.
+      def defined(e: SExpr): Option[(SExpr, Boolean)] = e match {
         case SList(List(Atom("assume"), _, body)) => defined(body)
-        case SList(List(Atom("="), p: Atom, _)) => Some(p)
+        case SList(List(Atom("="), p: Atom, t)) => Some(p -> tables.isTyping(t))
         case _ => None
       }
-      val freshSymbols: Vector[Option[(SExpr, Boolean)]] = templateLines.zipWithIndex.map {
+      final case class Fresh(symbol: SExpr, lambda: Boolean, typing: Boolean = false)
+      val freshSymbols: Vector[Option[Fresh]] = templateLines.zipWithIndex.map {
         case (SList(_ :: SList(Atom("params") :: params) :: Sources.Source(source) :: _), n) => source match {
           case Sources.Function(SList(SList(List(Atom("as"), Atom("@"), _)) :: f :: _), _, _) =>
             if (params.contains(f)) fail(s"the lambda $f whose body template $n is is one of its parameters")
-            Some(f -> true)
-          case Sources.Expression(e, _) => defined(e).filter(params.contains).map(_ -> false)
+            Some(Fresh(f, lambda = true))
+          case Sources.Expression(e, _) => defined(e).filter((p, _) => params.contains(p)).map((p, typing) => Fresh(p, false, typing))
           case _ => None
         }
         case _ => None
@@ -436,7 +441,7 @@ object Checker {
       // the symbols that the rules and the instances introduce, with what does
       val introduced = scala.collection.mutable.Map[SExpr, String]()
       def introduce(symbol: SExpr, by: String, again: Boolean = false): Unit = {
-        if (!symbol.isInstanceOf[Atom]) fail(s"$symbol, which $by introduces, is not a symbol")
+        if (!symbol.isInstanceOf[Atom] || symbol == True || symbol == Atom("false")) fail(s"$symbol, which $by introduces, is not a symbol")
         for (other <- introduced.get(symbol) if !again || other != by) fail(s"$symbol is introduced by both $other and $by")
         introduced(symbol) = by
       }
@@ -486,8 +491,9 @@ object Checker {
               for (i <- is if !instantiated(clauses(i)) && !normalized(normal(clauses(i))))
                 fail(s"assert $i, ${clauses(i)}, is not a clause of the instance that a $kind rule names")
               // the instances of a lambda's template all define the same lambda
-              for ((symbol, lambda) <- freshSymbols(index(template, templates.size, "the templates")))
-                introduce(subst.getOrElse(symbol, symbol), s"an instance of template $template", again = lambda)
+              for (Fresh(symbol, lambda, typing) <- freshSymbols(index(template, templates.size, "the templates"));
+                   value = subst.getOrElse(symbol, symbol) if !(typing && value == True))
+                introduce(value, s"an instance of template $template", again = lambda)
               instances += 1
 
             case ("Unfold" | "Instance", None) => fail(s"a $kind rule has no instance")

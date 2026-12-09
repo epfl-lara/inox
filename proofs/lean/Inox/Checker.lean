@@ -313,6 +313,7 @@ structure Rules where
 def Rules.introduce (state : Rules) (symbol : Sexp) (kind : String) : Check Rules :=
   match symbol with
   | .atom a =>
+    if a == "true" || a == "false" then fail s!"{a}, which a {kind} rule introduces, is not a symbol" else
     match state.introduced.get? a, state.byInstances.get? a with
     | some other, _ => fail s!"{a} is introduced by both a {other} and a {kind} rule"
     | none, some t => fail s!"{a} is introduced by both an instance of template {t} and a {kind} rule"
@@ -324,6 +325,7 @@ all introduce it (see `freshSymbol`). -/
 def Rules.introduceBy (state : Rules) (symbol : Sexp) (t : Nat) (again : Bool) : Check Rules :=
   match symbol with
   | .atom a =>
+    if a == "true" || a == "false" then fail s!"{a}, which an instance of template {t} introduces, is not a symbol" else
     match state.introduced.get? a, state.byInstances.get? a with
     | some other, _ => fail s!"{a} is introduced by both a {other} rule and an instance of template {t}"
     | none, some t' =>
@@ -332,21 +334,25 @@ def Rules.introduceBy (state : Rules) (symbol : Sexp) (t : Nat) (again : Bool) :
     | none, none => pure { state with byInstances := state.byInstances.insert a t }
   | other => fail s!"{text other}, which an instance of template {t} introduces, is not a symbol"
 
-/-- The symbol `p` that an expression `(= p e)` defines, under its assumptions. -/
-def definedBy : Sexp → Option Sexp
+/-- The symbol `p` that an expression `(= p e)` defines, under its assumptions, with `e`. -/
+def definedBy : Sexp → Option (Sexp × Sexp)
   | .expr [.atom "assume", _, body] => definedBy body
-  | .expr [.atom "=", p@(.atom _), _] => some p
+  | .expr [.atom "=", p@(.atom _), e] => some (p, e)
   | _ => none
 
 /-- The symbol of a template that its instances introduce, if any, with whether all of them
 introduce the same one: the lambda whose body the template is, `(@ f x1 … xn)`, which must be a
 symbol of the template and not a parameter, as its instances define the lambda, and the parameter
-`p` of an expression `(= p e)`, such as the result of a probe, which its instance defines as `e`. -/
-def freshSymbol (i : String) (params : List Sexp) : Lowering.Source → Check (Option (Sexp × Bool))
+`p` of an expression `(= p e)`, such as the result of a probe, which its instance defines as `e`.
+The last component says whether `e` is a typing (`isTyping`), such as that of the result of a call,
+whose instances may instead give `p` the value `true`: such an instance defines nothing, and states
+the typing, which the semantics of the certificates takes as `true` (`Inox.typingsTrue`). -/
+def freshSymbol (isTyping : Sexp → Bool) (i : String) (params : List Sexp) :
+    Lowering.Source → Check (Option (Sexp × Bool × Bool))
   | .function (.expr (.expr [.atom "as", .atom "@", _] :: f :: _)) _ _ =>
     if params.contains f then fail s!"the lambda {text f} whose body template {i} is is one of its parameters"
-    else pure (some (f, true))
-  | .expression t _ => pure ((definedBy t).filter (params.contains ·) |>.map (·, false))
+    else pure (some (f, true, false))
+  | .expression t _ => pure ((definedBy t).filter (params.contains ·.1) |>.map fun (p, e) => (p, false, isTyping e))
   | _ => pure none
 
 /-- `m` is the typing of a value, `((as typing!0 T) mode x)`, or the inhabitedness of a type,
@@ -367,7 +373,7 @@ def isTypingMarker (tables : Lowering.Tables) (m : Sexp) : Bool :=
 /-- Checks that the asserts that the rule `line` names are its clauses. -/
 def checkRule (clauses : Array Sexp) (templates : Array Template)
     (templateTags : Array (List ClauseTag)) (sources : Array (Option Sexp))
-    (givens : Array (List (String × Sexp) × Option Sexp)) (fresh : Array (Option (Sexp × Bool)))
+    (givens : Array (List (String × Sexp) × Option Sexp)) (fresh : Array (Option (Sexp × Bool × Bool)))
     (state : Rules) (line : Sexp) :
     Check Rules := do
   match line with
@@ -425,7 +431,9 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
           fail s!"assert {i}, {text clauses[i]!}, is not a clause of the instance that a {kind} rule names"
       -- the instances of a lambda's template all define the same lambda
       let state ← match fresh[ti]?.join with
-        | some (symbol, again) => state.introduceBy (substitute values terms symbol) ti again
+        | some (symbol, again, typing) =>
+          let value := substitute values terms symbol
+          if typing && value == .atom "true" then pure state else state.introduceBy value ti again
         | none => pure state
       let isCx := kind == "Instance" && arguments.has "counterexample"
       let counterexamples := if isCx then
@@ -576,7 +584,7 @@ def check (certificate : Sexp) : Check Checked := do
     let mut lambdaSources : Array Sexp := #[]
     let mut expressions : Array (Option Sexp) := #[]
     let mut given : Array (List (String × Sexp) × Option Sexp) := #[]
-    let mut fresh : Array (Option (Sexp × Bool)) := #[]
+    let mut fresh : Array (Option (Sexp × Bool × Bool)) := #[]
     for line in templateLines do
       match line with
       | .expr (.atom i :: .expr (.atom "params" :: params) :: rest) =>
@@ -648,7 +656,7 @@ def check (certificate : Sexp) : Check Checked := do
             expressions := expressions.push none
           | _ => expressions := expressions.push (tables.statement source)
         | .error why => fail s!"the source of template {i} can't be lowered: {why}"
-        fresh := fresh.push (← freshSymbol i params source)
+        fresh := fresh.push (← freshSymbol (isTypingMarker tables) i params source)
         let body ← indices.mapM fun i => do
           pure templateClauses[← index i templateClauses.size "the templates"]!
         templates := templates.push (params, body)
