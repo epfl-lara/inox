@@ -979,26 +979,54 @@ theorem refutes_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T :
       (propagate_sound hty hwf hT P fuel (assign_sound hs hb)) h.2).elim
   · exact hb
 
+/-- `propagate`, with the nodes that it read before `tr`: with those that are left to read, they
+are the nodes that got a value, when the nodes to read are those that just got one. -/
+def propagateT (T : Nodes) (P : Adj) : Nat → PState → List Nat → PState × List Nat
+  | 0, s, tr => (s, tr)
+  | fuel + 1, s, tr =>
+    if s.bad then (s, tr)
+    else match s with
+      | ⟨V, [], bad⟩ => (⟨V, [], bad⟩, tr)
+      | ⟨V, n :: q, bad⟩ => propagateT T P fuel (PState.step T P ⟨V, q, bad⟩ n) (n :: tr)
+
+/-- `s` without the values of the nodes `tr` and of those that are left to read: the state that
+`propagateT` started from, before the split that gave the first of them its value. -/
+def PState.undo (s : PState) (tr : List Nat) : PState :=
+  match s with
+  | ⟨V, q, _⟩ =>
+    ⟨q.foldl (fun V n => V.setIfInBounds n none) (tr.foldl (fun V n => V.setIfInBounds n none) V),
+      [], false⟩
+
+/-- `search`, with the state it was given back where it finds a tree: the values that a split
+gives are taken back after it, so that the values are updated in place and not copied at each
+split. -/
+def searchT (T : Nodes) (P : Adj) (fuel : Nat) :
+    List Nat → PState → Nat → Option STree × Nat × PState
+  | [], s, bud => (if s.bad then some .leaf else none, bud, s)
+  | a :: dec, s, bud =>
+    if s.bad then (some .leaf, bud, s)
+    else if (valAt s.V a).isSome then searchT T P fuel dec s bud
+    else if bud = 0 then (none, 0, s)
+    else
+      match propagateT T P fuel (s.assign a false) [] with
+      | (s1, tr) =>
+        match searchT T P fuel dec s1 (bud - 1) with
+        | (none, b, s1) => (none, b, s1)
+        | (some tf, b, s1) =>
+          match propagateT T P fuel ((s1.undo tr).assign a true) [] with
+          | (s2, tr2) =>
+            match searchT T P fuel dec s2 b with
+            | (none, b, s2) => (none, b, s2)
+            | (some tt, b, s2) => (some (.split a tt tf), b, s2.undo tr2)
+
 /-- A tree of splits on the nodes `dec` that `closes` accepts from `s`, if the search finds one
 within `bud` splits: each node that has no value is split on, its value `false` first, until a
 node has both values. The search stops where every node of `dec` has a value and none has both:
 the tree doesn't exist then. Nothing is proved about it. -/
-def search (T : Nodes) (P : Adj) (fuel : Nat) :
-    List Nat → PState → Nat → Option STree × Nat
-  | [], s, bud => (if s.bad then some .leaf else none, bud)
-  | a :: dec, s, bud =>
-    if s.bad then (some .leaf, bud)
-    else if (valAt s.V a).isSome then search T P fuel dec s bud
-    else if bud = 0 then (none, 0)
-    else
-      let rf := search T P fuel dec (propagate T P fuel (s.assign a false)) (bud - 1)
-      match rf.1 with
-      | none => (none, rf.2)
-      | some tf =>
-        let rt := search T P fuel dec (propagate T P fuel (s.assign a true)) rf.2
-        match rt.1 with
-        | none => (none, rt.2)
-        | some tt => (some (.split a tt tf), rt.2)
+def search (T : Nodes) (P : Adj) (fuel : Nat) (dec : List Nat) (s : PState) (bud : Nat) :
+    Option STree × Nat :=
+  let r := searchT T P fuel dec s bud
+  (r.1, r.2.1)
 
 /-! ## Building the table -/
 
