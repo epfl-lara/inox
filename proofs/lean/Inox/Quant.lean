@@ -150,10 +150,11 @@ are of such types and may be refined, is a value of the type for the bridge. -/
 theorem hasV_of_has_type_w (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
     {env : Env} {x : Id} {T : Ty} (hB : QBinder D S x T) {u : Value}
     (hw : O.WF (.has_type P env u T)) (h : O.has_type P env u T = true) : HasV D u T := by
-  rcases hB.data with rfl | rfl | hsd
+  rcases hB.data with rfl | rfl | ⟨sg, wd, rfl⟩ | hsd
   · rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
   · rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
-  · exact hasV_of_has_type_k hO hD hsd hPD _ u T env (Nat.lt_succ_self _) hB.ty.1 hB.ty.2 hw h
+  · exact hasV_bv_of_has_type hO hB.ty h
+  · exact hasV_of_has_type_k hO hD hsd.2 hPD _ u T env (Nat.lt_succ_self _) hsd.1 hB.ty hw h
 
 /-- Where a universal quantifier is true, its body is true at each value of its type, in the
 program, in the models where the calls and the variables agree: whether or not the fields of the
@@ -586,10 +587,11 @@ theorem has_type_of_hasV (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : Pro
     (hpl : ProgPlain D P)
     {x : Id} {T : Ty} (hB : QBinder D S x T) {u : Value} (h : HasV D u T) (env : Env) :
     O.has_type P env u T = true := by
-  rcases hB.data with rfl | rfl | hsd
+  rcases hB.data with rfl | rfl | ⟨sg, wd, rfl⟩ | hsd
   · rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u <;> simp_all [HasV]
   · rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u <;> simp_all [HasV]
-  · exact (has_type_iff_k hO hD hsd hPD hpl _ u T env (Nat.lt_succ_self _) hB.ty.1 hB.ty.2).mpr h
+  · exact has_type_bv_of_hasV hO h
+  · exact (has_type_iff_k hO hD hsd.2 hPD hpl _ u T env (Nat.lt_succ_self _) hsd.1 hB.ty).mpr h
 
 theorem params_map_ids : ∀ ps : List (Id × Ty),
     param_ids (ps.map fun p => Param.Param p.1 p.2) = ps.map Prod.fst

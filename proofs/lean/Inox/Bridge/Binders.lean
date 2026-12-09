@@ -416,6 +416,53 @@ theorem bool_of_typeof {w : SmtValue} (h : __smtx_typeof_value w = .Bool) :
   case Char => simp only [__smtx_typeof_value, native_ite] at h; split at h <;> cases h
   all_goals simp [__smtx_typeof_value] at h
 
+/-- A value of Logos of the sort of the bit vectors of width `w` is that of a bit vector of that
+width. -/
+theorem bv_of_typeof {w : SmtValue} {wd : Int} (hw : 0 < wd)
+    (h : __smtx_typeof_value w = .BitVec wd.toNat) :
+    ∃ x, w = .Binary wd x ∧ 0 ≤ x ∧ x < 2 ^ wd.toNat := by
+  cases w
+  case Binary m x =>
+    simp only [__smtx_typeof_value] at h
+    revert h
+    unfold native_ite
+    split
+    · next hc =>
+      intro h
+      simp only [native_and, native_zleq, native_zeq, Bool.and_eq_true,
+        decide_eq_true_eq] at hc
+      simp only [SmtType.BitVec.injEq, native_int_to_nat] at h
+      have hm : m = wd := by
+        have h0 : (0 : Int) ≤ m := hc.1
+        rw [← Int.toNat_of_nonneg h0, ← Int.toNat_of_nonneg (Int.le_of_lt hw)]
+        exact congrArg _ h
+      subst hm
+      have hx : x = x % 2 ^ m.toNat := by
+        have := hc.2; simp only [native_mod_total, int_pow2_eq hc.1] at this; exact this
+      have hp := two_pow_pos m.toNat
+      refine ⟨x, rfl, ?_, ?_⟩
+      · rw [hx]; exact Int.emod_nonneg _ (by omega)
+      · rw [hx]; exact Int.emod_lt_of_pos _ hp
+    · intro h; cases h
+  case Apply f a => have := dtcTy_apply f a; rw [h] at this; exact this.elim
+  case DtCons s dd n =>
+    have := dtcTy_rec s dd (__smtx_dt_resolve (__smtx_dd_lookup s dd) dd) n
+    simp only [__smtx_typeof_value] at h
+    rw [h] at this; exact this.elim
+  case Map m =>
+    simp only [__smtx_typeof_value] at h
+    rcases typeof_map_value_shape m with ⟨_, _, h'⟩ | h' <;> rw [h'] at h <;> cases h
+  case Set m =>
+    simp only [__smtx_typeof_value] at h
+    rcases typeof_map_value_shape m with ⟨A, B, h'⟩ | h' <;> rw [h'] at h
+    · cases B <;> simp [__smtx_map_to_set_type] at h
+    · simp [__smtx_map_to_set_type] at h
+  case Seq q =>
+    simp only [__smtx_typeof_value] at h
+    rcases typeof_seq_value_shape q with ⟨_, h'⟩ | h' <;> rw [h'] at h <;> cases h
+  case Char => simp only [__smtx_typeof_value, native_ite] at h; split at h <;> cases h
+  all_goals simp [__smtx_typeof_value] at h
+
 /-! ## Values of datatypes -/
 
 theorem chainT_inj {s s' : native_String} {dd dd' : SmtDatatypeDecl} :
@@ -812,23 +859,47 @@ theorem pht_one (hO : O.Sound) (P : Program) (env : Env) (x : Id) (T : Ty) (vs :
     | nil => simp (disch := wf_leaf) [hO.params_have_types]
     | cons _ _ => simp (disch := wf_leaf) [hO.params_have_types]
 
+/-- The bit vectors that the program gives a type of bit vectors are values of that type for the
+bridge. -/
+theorem hasV_bv_of_has_type (hO : O.Sound) {P : Program} {env : Env} {sg : Bool} {wd : Int}
+    (hw : FragTy D (.BVType sg wd)) {u : Value} (h : O.has_type P env u (.BVType sg wd) = true) :
+    HasV D u (.BVType sg wd) := by
+  rw [hO.has_type _ _ _ _ (by wf_leaf)] at h
+  simp only [FragTy] at hw
+  cases u <;> simp [Oracle.rhsWith, prim_has_type] at h
+  next s2 w2 x =>
+    obtain ⟨⟨rfl, rfl⟩, h0, hx⟩ := h
+    exact hasV_bv_of hw h0 (by rw [← pow2_eq (Int.le_of_lt hw)]; exact hx)
+
+/-- The bit vectors that are values of a type of bit vectors for the bridge have that type in the
+program. -/
+theorem has_type_bv_of_hasV (hO : O.Sound) {P : Program} {env : Env} {sg : Bool} {wd : Int}
+    {u : Value} (h : HasV D u (.BVType sg wd)) : O.has_type P env u (.BVType sg wd) = true := by
+  rw [hO.has_type _ _ _ _ (by wf_leaf)]
+  cases u <;> simp [HasV] at h
+  next s2 w2 x =>
+    obtain ⟨rfl, rfl, hw, h0, hx⟩ := h
+    simp [Oracle.rhsWith, prim_has_type, h0, pow2_eq (Int.le_of_lt hw), hx]
+
 theorem hasV_of_has_type (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
     (hpl : ProgPlain D P)
     {env : Env} {x : Id} {T : Ty} (hB : QBinder D S x T) {u : Value}
     (h : O.has_type P env u T = true) : HasV D u T := by
-  rcases hB.data with rfl | rfl | hsd
+  rcases hB.data with rfl | rfl | ⟨sg, wd, rfl⟩ | hsd
   · rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
   · rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
-  · exact (has_type_iff_k hO hD hsd hPD hpl _ u T env (Nat.lt_succ_self _) hB.ty.1 hB.ty.2).mp h
+  · exact hasV_bv_of_has_type hO hB.ty h
+  · exact (has_type_iff_k hO hD hsd.2 hPD hpl _ u T env (Nat.lt_succ_self _) hsd.1 hB.ty).mp h
 
 /-- The typing of values of the type of the parameter of a quantifier is well-founded. -/
 theorem qbinder_wf (hD : DataOk D) {P : Program} (hPD : ProgData D P) (hpl : ProgPlain D P)
     {env : Env} {x : Id} {T : Ty} (hB : QBinder D S x T) (u : Value) :
     O.WF (.has_type P env u T) := by
-  rcases hB.data with rfl | rfl | hsd
+  rcases hB.data with rfl | rfl | ⟨sg, wd, rfl⟩ | hsd
   · wf_leaf
   · wf_leaf
-  · exact has_type_wf_k hD hsd hPD hpl _ u T env (Nat.lt_succ_self _) hB.ty.1 hB.ty.2
+  · wf_leaf
+  · exact has_type_wf_k hD hsd.2 hPD hpl _ u T env (Nat.lt_succ_self _) hsd.1 hB.ty
 
 /-- A value of Logos of the sort of the type of the parameter of a quantifier is that of a value
 of Inox of its type. -/
@@ -837,14 +908,18 @@ theorem value_of_typeof (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : Prog
     (env : Env) {x : Id} {T : Ty} (hB : QBinder D S x T) {w : SmtValue}
     (h : __smtx_typeof_value w = trT D T) :
     ∃ u, trV D u = w ∧ HasV D u T ∧ O.has_type P env u T = true := by
-  rcases hB.data with rfl | rfl | hsd
+  rcases hB.data with rfl | rfl | ⟨sg, wd, rfl⟩ | hsd
   · obtain ⟨i, rfl⟩ := int_of_typeof h
     exact ⟨.IntV i, rfl, trivial, by rw [hO.has_type _ _ _ _ (by wf_leaf)]; rfl⟩
   · obtain ⟨b, rfl⟩ := bool_of_typeof h
     exact ⟨.BoolV b, rfl, trivial, by rw [hO.has_type _ _ _ _ (by wf_leaf)]; rfl⟩
-  · obtain ⟨u, hu, hv⟩ := value_of_sort_k hD hsd _ w T (Nat.lt_succ_self _) hB.ty.1 hB.ty.2 h
+  · have hw : 0 < wd := hB.ty
+    obtain ⟨x, rfl, h0, hx⟩ := bv_of_typeof hw h
+    exact ⟨.BVV sg wd x, rfl, hasV_bv_of hw h0 hx,
+      has_type_bv_of_hasV (D := D) hO (hasV_bv_of hw h0 hx)⟩
+  · obtain ⟨u, hu, hv⟩ := value_of_sort_k hD hsd.2 _ w T (Nat.lt_succ_self _) hsd.1 hB.ty h
     exact ⟨u, hu, hv,
-      (has_type_iff_k hO hD hsd hPD hpl _ u T env (Nat.lt_succ_self _) hB.ty.1 hB.ty.2).mpr hv⟩
+      (has_type_iff_k hO hD hsd.2 hPD hpl _ u T env (Nat.lt_succ_self _) hsd.1 hB.ty).mpr hv⟩
 
 end Agree
 

@@ -57,6 +57,16 @@ theorem tyOfD_trT {D : List Data} {T : Ty} (hs : simpleTy T = true) (hT : FragTy
       simp only [decide_eq_true_eq] at this
       simp [nm_inj this]
 
+/-- The type that a sort of the type of the parameter of a quantifier gives back is that type: no
+sort gives back a bit vector. -/
+theorem tyOfD_binder {D : List Data} {S : List Sig} {x : Id} {T A : Ty} (hB : QBinder D S x T)
+    (hA : tyOfD D (trT D T) = some A) : A = T := by
+  rcases hB.data with rfl | rfl | ⟨sg, wd, rfl⟩ | hsd
+  · simp [trT, tyOfD] at hA; exact hA.symm
+  · simp [trT, tyOfD] at hA; exact hA.symm
+  · simp [trT, tyOfD] at hA
+  · rw [tyOfD_trT hsd.1 hB.ty] at hA; exact (Option.some.inj hA).symm
+
 theorem peval_sound {O : Oracle} {P : Program} {fuel : Int} {env : Env} {y : Id} {w : Value}
     (hy : lookup_var (env_vars env) y = .Ok w) (e : Expr) {v : Value}
     (h : peval y w e = some v) : eval O P fuel env e = .Ok v := by
@@ -1864,8 +1874,8 @@ theorem groundInst_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) {R : L
   simp only [tr, paramPairs, ptys, exs, List.map, List.cons_append, List.nil_append,
     __eo_to_smt, __eo_to_smt_exists, SmtTerm.not.injEq, SmtTerm.exists.injEq] at htr
   obtain ⟨rfl, hT, hF⟩ := htr
-  rw [← hT, tyOfD_trT hB.ty.1 hB.ty.2] at hA
-  cases hA
+  rw [← hT] at hA
+  cases tyOfD_binder hB hA
   obtain ⟨u', hu', _, himp⟩ := Inox.Instantiate.instanceOf_eval hw hi
   rw [hu] at hu'
   cases hu'
@@ -1961,8 +1971,8 @@ theorem varInst_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) {R : List
   simp only [tr, paramPairs, ptys, exs, List.map, List.cons_append, List.nil_append,
     __eo_to_smt, __eo_to_smt_exists, SmtTerm.not.injEq, SmtTerm.exists.injEq] at htr
   obtain ⟨rfl, hT, hF⟩ := htr
-  rw [← hT, tyOfD_trT hB.ty.1 hB.ty.2] at hA
-  cases hA
+  rw [← hT] at hA
+  cases tyOfD_binder hB hA
   obtain ⟨u', hu', _, himp⟩ := Inox.Instantiate.instanceOf_eval hw hi
   rw [hu] at hu'
   cases hu'

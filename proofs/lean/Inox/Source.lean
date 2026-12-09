@@ -608,23 +608,25 @@ theorem kind_data {D : List Data} (hD : DataOk D) {d : Data} (hd : d ∈ D) :
     kind D (.ADTType d.name []) = some (.data d.name) := by
   simp [kind, findData_of_mem hD.nodup hd]
 
-/-- Whether `T` is the type of a parameter of a quantifier: an integer, a Boolean, or a datatype
-of `D` when the fields of the datatypes of `D` are integers, Booleans or datatypes. -/
+/-- Whether `T` is the type of a parameter of a quantifier: an integer, a Boolean, a bit vector,
+or a datatype of `D` when the fields of the datatypes of `D` are integers, Booleans or
+datatypes. -/
 def bindsTy (D : List Data) (T : Ty) : Bool :=
-  simpleTy T && (kind D T).isSome && match T with
-    | .IntegerType | .BooleanType => true
-    | _ => simpleData D
+  (kind D T).isSome && match T with
+    | .IntegerType | .BooleanType | .BVType _ _ => true
+    | _ => simpleTy T && simpleData D
 
 theorem bindsTy_spec {D : List Data} (hF : FoData D) {S : List Sig} {x : Id} {T : Ty}
     (h : bindsTy D T = true)
     (hx : ∀ s ∈ S, x ≠ s.name) (hu : Unreserved (nm x)) : QBinder D S x T := by
   simp only [bindsTy, Bool.and_eq_true] at h
-  obtain ⟨⟨hs, hk⟩, hd⟩ := h
-  refine ⟨⟨hs, fragTy_of_kind hF hk⟩, ?_, hx, hu⟩
+  obtain ⟨hk, hd⟩ := h
+  refine ⟨fragTy_of_kind hF hk, ?_, hx, hu⟩
   split at hd
   · exact .inl rfl
   · exact .inr (.inl rfl)
-  · exact .inr (.inr hd)
+  · exact .inr (.inr (.inl ⟨_, _, rfl⟩))
+  · exact .inr (.inr (.inr (by simpa only [Bool.and_eq_true] using hd)))
 
 /-- Whether the dispatchers of the script hold one for the functions of kind `k`: the
 equality of two such functions is then read against that dispatcher's condition. -/
