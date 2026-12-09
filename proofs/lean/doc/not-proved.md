@@ -49,12 +49,15 @@
   simplification to the query that Logos reads, so that
   `no_input_solution` says that the input has no solution where its checks
   hold. [The input and the encoders](input.md) says what is checked and
-  proved of each part. What is left: no theorem yet states that an encoded
-  constraint has a solution whenever its constraint has one, nothing relates
-  the encoded constraints to the sources of the templates, so the encoders
-  aren't in the theorem yet; and the constructs that the lowering doesn't
-  relate, whose certificates trust their lowering (`no_input_solution_lowered`)
-  or the facts that the check doesn't cover (`no_input_solution_tr`).
+  proved of each part. The theorem trusts none of the encoders: it is about
+  the input as it is, with its propositions and merges of maps, and about the
+  encoded input only for bags, where a solution of the input gives one of it
+  (`no_input_solution_bags`). What is left: bags in inputs with functions or
+  datatypes of their own, or of other elements than integers; nothing relates
+  the encoded constraints to the sources of the templates; and the constructs
+  that the lowering doesn't relate, whose certificates trust their lowering
+  (`no_input_solution_lowered`) or the facts that the check doesn't cover
+  (`no_input_solution_tr`).
 - **The link between the proof and the script.** Nothing is left to prove
   here, but the text of the script is not what the theorems are about. The
   checker checks that each assumption of the proof is the text of an assert of

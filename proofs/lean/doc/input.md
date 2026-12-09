@@ -9,7 +9,8 @@ The short version:
 
 - The checker checks that each encoded constraint is what the encoders make of
   its constraint, and proves that the encoded program evaluates as the input
-  does, for a fragment ([Encoders](#the-encoders)).
+  does, for a fragment ([Encoders](#the-encoders)). The final theorem trusts
+  none of the encoders (below).
 - It checks the steps that simplify a constraint and proves that they refine
   it ([Simplification steps](#the-steps-of-the-simplification)).
 - It proves what the bridge needs of function values: their codes, their
@@ -23,10 +24,26 @@ The short version:
   lowering that it doesn't cover, and say how many
   ([Trusted variants](#the-variants-that-trust-something)).
 
-**The encoders aren't in the final theorem yet.** No theorem states that an
-encoded constraint has a solution whenever its constraint has one, and nothing
-relates the encoded constraints to the sources of the templates: the theorem is
-about the sources.
+**The encoders in the final theorem.** A certificate comes from cvc5, whose
+encoders are `propositions`, `bags` and `map-merge` (the others are Princess's),
+and the final theorem trusts none of them:
+
+- `propositions` changes no term, only the types of propositions, which become
+  Booleans. The lowering reads the constraints of the input as they are, with
+  their propositions ([Props.lean](../Inox/Props.lean)).
+- `map-merge` makes a merge of maps the call of the encoder's function. The
+  lowering relates the merge of the input to that call, which evaluates to the
+  merge (`MergeFn.merge_ok`), so the theorem is about the input with its merges.
+- `bags` is the one whose encoding the theorem goes through: where the input
+  has bags of integers and no functions or datatypes of its own, a solution of
+  the input gives one of the encoded input (`BagInput.solution_encoded`), so
+  that `no_input_solution_bags` says that the input has no solution. Other
+  inputs with bags are not lowered (the bag operations are `none` in the
+  [coverage](coverage.md)) and get no theorem without trusting their lowering.
+
+What is left of the encoders is that fragment of bags. The sources of the
+templates are another matter: nothing relates the encoded constraints to them
+(see [What is not proved yet](not-proved.md)).
 
 ## The encoders
 
