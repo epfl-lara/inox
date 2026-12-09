@@ -354,12 +354,13 @@ class Printer private(override val program: InoxProgram,
       val (params, newBindings) = binders(args)
       SMTForall(params.head, params.tail, toSMT(body)(using newBindings))
 
-    // The negation of a quantifier is an existential one only where its body is a negation: the
-    // existential quantifier of a body `b` reads as the negation of the universal one of
-    // `(not b)`, so that `(exists x (not b))` would be that of `(not (not b))`, not of `b`.
-    case Not(Forall(args, Not(body))) =>
+    case Not(Forall(args, body)) =>
       val (params, newBindings) = binders(args)
-      Exists(params.head, params.tail, toSMT(body)(using newBindings))
+      val negated = body match {
+        case Not(b) => b
+        case b => Not(b)
+      }
+      Exists(params.head, params.tail, toSMT(negated)(using newBindings))
 
     case Application(caller, args) => SMTApplication(toSMT(caller), args.map(toSMT))
 
