@@ -128,14 +128,18 @@ def BackHints.reSet (al : BackHints) (a : SmtTerm) (e : Expr) : Expr :=
 mutual
 /-- The expression that the term `t` is read as. A term outside the fragment is read as `Error`,
 which no check accepts. An assumption is read from its mark (`markAssumes` of
-`Inox/Terms.lean`), and `mod` as `Modulo`, which is `Remainder` on integers. A constant of `gl`
-is read as a call of the function of no parameters of its name, and a call of a function of `al`
-as the application of its first argument, a function value, to the others. -/
+`Inox/Terms.lean`), as a `PropAssume` where it is a quantifier, which is a proposition, and `mod`
+as `Modulo`, which is `Remainder` on integers. A constant of `gl` is read as a call of the
+function of no parameters of its name, and a call of a function of `al` as the application of its
+first argument, a function value, to the others. -/
 def backG (tl : List native_String) (al : BackHints) (gl : List native_String) : SmtTerm → Expr
   | .UConst s _ => if gl.contains s then .FunctionInvocation (idOf s) [] [] else .Variable (idOf s)
   | .Numeral i => .IntegerLiteral i
   | .Boolean b => .BooleanLiteral b
-  | .ite (.xor c (.Boolean false)) a _ => .Assume (backG tl al gl c) (backG tl al gl a)
+  | .ite (.xor c (.Boolean false)) a _ =>
+    match backG tl al gl c with
+    | .Forall ps q => .PropAssume (.Forall ps q) (backG tl al gl a)
+    | p => .Assume p (backG tl al gl a)
   | .ite c a b => .IfExpr (backG tl al gl c) (backG tl al gl a) (backG tl al gl b)
   | .not (.exists s T (.exists s' T' (.exists s'' T'' (.not b)))) =>
     .Forall [.Param (idOf s) (tyOf tl T), .Param (idOf s') (tyOf tl T'), .Param (idOf s'') (tyOf tl T'')]
