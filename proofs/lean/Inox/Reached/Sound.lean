@@ -1197,10 +1197,12 @@ theorem assumesBody_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (h
     intro e' T' h'
     rw [← hM']
     exact eval_subst hσ M _ (noBinder_tr h')
-  obtain ⟨_, _, h | ⟨x, T, q, _, _, rfl, _⟩⟩ :=
+  obtain ⟨_, _, h | ⟨x, T, q, _, _, rfl, _⟩ | ⟨ps, q, hl, _, _, _, rfl, _⟩⟩ :=
     assumed_of_call hO hty hS hP hbody hbty hvs (hcall.call hP hs hbody) hw' hc' hV' hw hT hK hr
   · exact h.2
   · simp [tr, exs, ptys, paramPairs, substSmt, noBinder] at hnb
+  · match ps, hl with
+    | _ :: _ :: _, _ => simp [tr, exs, ptys, paramPairs, paramPairs_map, substSmt, noBinder] at hnb
 
 theorem noVarB_andT : ∀ ts : List SmtTerm, (∀ t ∈ ts, noVarB t = true) →
     noVarB (andT ts) = true
@@ -1254,6 +1256,7 @@ theorem noVarB_tr {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
       exact all_of_zip (Q := fun a => noVarB (tr D S Γ a) = true) hl ih e he
   | assume _ _ _ ihb => simpa [tr] using ihb
   | assumeAll _ _ _ _ ihb => simpa [tr] using ihb
+  | assumeAlls _ _ _ _ _ _ ihb => simpa [tr] using ihb
   | @adt Γ c d i fs args hc hl _ ih =>
     simp only [tr, hc, trs_eq]
     refine noVarB_spine _ _ rfl fun t ht => ?_
@@ -1364,7 +1367,7 @@ theorem bodyInstB_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     obtain ⟨kc, _, hpk, rfl⟩ := hm
     obtain ⟨bs, hbs, hA⟩ :=
       assumed_of_call hO hty hS hP hbody hbty hvs (hcall.call hP hs hbody) hw' hc' hV' hw hT hK hr
-    rcases hA with ⟨hnb, _⟩ | ⟨x, T', q, hB, hq, hφ', hF⟩
+    rcases hA with ⟨hnb, _⟩ | ⟨x, T', q, hB, hq, hφ', hF⟩ | ⟨ps, q, hl, _, _, _, hφ', _⟩
     · have := hnb hWB
       rw [hφ] at this
       simp [noBinder] at this
@@ -1386,6 +1389,9 @@ theorem bodyInstB_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         rw [this]
       rw [hbv]
       exact bodyForall_at hO hty hS hP hpl hs hvs hbs hB hq hF hw hcalls hb.1.1
+    · rw [hφ] at hφ'
+      match ps, hl with
+      | _ :: _ :: _, _ => simp [tr, exs, ptys, paramPairs, paramPairs_map, substSmt] at hφ'
   · simp at hm
 
 /-- A clause that states an instance of a universal quantifier that a body assumes, where the

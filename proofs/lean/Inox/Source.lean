@@ -835,21 +835,33 @@ def inferArgs (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List Expr 
   | e :: es, T :: Ts => (infer D S Γ e).isSome && infer D S Γ e = kind D T && inferArgs D S Γ es Ts
   | _, _ => false
 
-/-- `p` is an assumption of `HasTy.assumeAll`: the universal quantifier of a parameter of
-`bindsTy`, named after no function, over a Boolean. -/
+/-- `p` is an assumption of `HasTy.assumeAll` or `HasTy.assumeAlls`: the universal quantifier of
+parameters of `bindsTy` of distinct names, named after no function, over a Boolean. -/
 def inferForall (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
   | .Forall ps q =>
     match ps with
     | [.Param x T] =>
       bindsTy D T && S.all (fun s => x != s.name) && decide (Unreserved (nm x)) &&
         decide (infer D S ((x, T) :: Γ) q = some .bool)
-    | _ => false
+    | _ =>
+      !(paramPairs ps).isEmpty && decide ((paramPairs ps).map Prod.fst).Nodup &&
+        (paramPairs ps).all (fun p => bindsTy D p.2 && S.all (fun s => p.1 != s.name) &&
+          decide (Unreserved (nm p.1))) &&
+        decide (infer D S (paramPairs ps ++ Γ) q = some .bool)
   | _ => false
 end
 
+theorem map_paramPairs : ∀ ps : List Param,
+    (paramPairs ps).map (fun p => Param.Param p.1 p.2) = ps
+  | [] => rfl
+  | .Param _ _ :: ps => by simp [paramPairs, map_paramPairs ps]
+
 theorem inferForall_spec {D : List Data} (hF : FoData D) {S : List Sig} {Γ : List (Id × Ty)} :
-    ∀ {p : Expr}, inferForall D S Γ p = true → ∃ x T q, p = .Forall [.Param x T] q ∧
-      QBinder D S x T ∧ infer D S ((x, T) :: Γ) q = some .bool := by
+    ∀ {p : Expr}, inferForall D S Γ p = true → (∃ x T q, p = .Forall [.Param x T] q ∧
+      QBinder D S x T ∧ infer D S ((x, T) :: Γ) q = some .bool) ∨
+      ∃ ps q, p = .Forall (ps.map fun p => .Param p.1 p.2) q ∧ 1 < ps.length ∧
+        (∀ p ∈ ps, QBinder D S p.1 p.2) ∧ (ps.map Prod.fst).Nodup ∧
+        infer D S (ps ++ Γ) q = some .bool := by
   intro p h
   cases p with
   | Forall ps q =>
@@ -858,8 +870,24 @@ theorem inferForall_spec {D : List Data} (hF : FoData D) {S : List Sig} {Γ : Li
     · rename_i x T
       simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, bne_iff_ne, ne_eq] at h
       obtain ⟨⟨⟨hb, hs⟩, hu⟩, hq⟩ := h
-      exact ⟨x, T, q, rfl, bindsTy_spec hF hb hs hu, hq⟩
-    · cases h
+      exact .inl ⟨x, T, q, rfl, bindsTy_spec hF hb hs hu, hq⟩
+    · next hps =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, bne_iff_ne,
+        Bool.not_eq_true', List.isEmpty_eq_false_iff] at h
+      obtain ⟨⟨⟨hne, hn⟩, hall⟩, hq⟩ := h
+      have hl : ∀ qs : List Param, (paramPairs qs).length = qs.length := by
+        intro qs; induction qs with
+        | nil => rfl
+        | cons a qs ih => cases a; simp [paramPairs, ih]
+      have hlen : 1 < (paramPairs ps).length := by
+        rw [hl]
+        match ps, hps, hne with
+        | [], _, hne => simp [paramPairs] at hne
+        | [.Param x T], hps, _ => exact absurd rfl (hps x T)
+        | _ :: _ :: _, _, _ => simp
+      refine .inr ⟨paramPairs ps, q, by rw [map_paramPairs], hlen,
+        fun p hp => bindsTy_spec hF (hall p hp).1.1 (fun s hs => (hall p hp).1.2 s hs)
+          (hall p hp).2, hn, hq⟩
   | _ => simp [inferForall] at h
 
 /-- The soundness of `infer`, `inferAll`, `inferList` and `inferArgs` below the size `n`. -/
@@ -1733,11 +1761,13 @@ private theorem infer_sound_propAssume (hF : FoData D) (S : List Sig) (Γ : List
   simp only [infer] at h
   split at h
   · rename_i hf
-    obtain ⟨x, T, q, rfl, hB, hq⟩ := inferForall_spec hF hf
-    have : sizeOf q < sizeOf (Expr.PropAssume (.Forall [.Param x T] q) b) := by
-      simp only [Expr.PropAssume.sizeOf_spec, Expr.Forall.sizeOf_spec]; omega
-    exact .assumeAll hB (ih.sInfer ((x, T) :: Γ) q (by simp; omega) .bool hq)
-        (ih.sInfer Γ b (by simp) k h)
+    rcases inferForall_spec hF hf with ⟨x, T, q, rfl, hB, hq⟩ | ⟨ps, q, rfl, hne, hB, hn, hq⟩
+    · have : sizeOf q < sizeOf (Expr.PropAssume (.Forall [.Param x T] q) b) := by
+        simp only [Expr.PropAssume.sizeOf_spec, Expr.Forall.sizeOf_spec]; omega
+      exact .assumeAll hB (ih.sInfer ((x, T) :: Γ) q (by simp; omega) .bool hq)
+          (ih.sInfer Γ b (by simp) k h)
+    · exact .assumeAlls hne hB hn (ih.sInfer (ps ++ Γ) q (by simp; omega) .bool hq)
+          (ih.sInfer Γ b (by simp) k h)
   · cases h
 
 /-- `infer_sound` for `Expr.ADT`. -/
@@ -2864,11 +2894,6 @@ theorem varsFresh_of_check (hF : FoData D) {S : List Sig} {Γ : List (Id × Ty)}
     VarsFresh D S Γ := by
   simp only [varsCheck, Bool.and_eq_true, List.all_eq_true, bne_iff_ne] at h
   exact ⟨fun p hp => fragTy_of_kind hF (h p hp).1, fun p hp s hs => (h p hp).2 s hs⟩
-
-theorem map_paramPairs : ∀ ps : List Param,
-    (paramPairs ps).map (fun p => Param.Param p.1 p.2) = ps
-  | [] => rfl
-  | .Param _ _ :: ps => by simp [paramPairs, map_paramPairs ps]
 
 theorem formula_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (Γ : List (Id × Ty)) (p : Expr)
     (h : formulaCheck D S Γ p = true) : Formula D S Γ p := by

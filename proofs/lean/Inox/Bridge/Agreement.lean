@@ -1383,6 +1383,10 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     intro env v hE he
     obtain ⟨hv, hM⟩ := ihb env v hE (Inox.FMono.feval_propAssume_inv he).2
     exact ⟨hv, fun M hw hc hV => by simp only [tr]; exact hM M hw hc hV⟩
+  | assumeAlls _ _ _ _ _ _ ihb =>
+    intro env v hE he
+    obtain ⟨hv, hM⟩ := ihb env v hE (Inox.FMono.feval_propAssume_inv he).2
+    exact ⟨hv, fun M hw hc hV => by simp only [tr]; exact hM M hw hc hV⟩
   | @adt Γ c d i fs args hc hl _ ih =>
     exact ev_adt hO hS hPD hc hl ih
   | @tuple Γ es Ts hT hl hes ih =>

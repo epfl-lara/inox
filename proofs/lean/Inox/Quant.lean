@@ -1037,10 +1037,15 @@ def QAssumed (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Si
 Inox (`HasTy.assumeAll`), which is an assumption of the query (`Formula`). -/
 theorem qHolds_of_aHolds {env : Env} {M : SmtModel} {φ : SmtTerm}
     (h : AHolds G O P D S n Γ env (fun t => t) M φ) : QHolds G O P D S n Γ env M φ := by
-  rcases h with h | ⟨x, T, q, hB, hq, hr, he⟩
+  rcases h with h | ⟨x, T, q, hB, hq, hr, he⟩ | ⟨ps, q, hne, hB, hn, hq, hr, he⟩
   · exact .inl h.2
   · refine .inr ⟨_, .forall_ hB hq, hr, he, ?_⟩
     rw [← hr]
+    simp [tr, isQuant, exs, ptys, paramPairs]
+  · have hne' : ps ≠ [] := fun h => by simp [h] at hne
+    refine .inr ⟨_, .foralls hne' hB hn hq, hr, he, ?_⟩
+    rw [← hr]
+    obtain ⟨p, ps', rfl⟩ := List.exists_cons_of_ne_nil hne'
     simp [tr, isQuant, exs, ptys, paramPairs]
 
 theorem qAssumed_of (h : Assumed G O P D S n Γ e) : QAssumed G O P D S n Γ e :=
