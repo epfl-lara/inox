@@ -1501,6 +1501,8 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
       if !a.isEmpty && a.all Char.isDigit then .ok (.IntegerLiteral a.toNat!)
       else if a == "true" then .ok (.BooleanLiteral true)
       else if a == "false" then .ok (.BooleanLiteral false)
+      -- the value of the unit type, which the certificate writes `tuple.unit`
+      else if a == "tuple.unit" then .ok .UnitLiteral
       else if let some cs := strChars a then .ok (.StringLiteral cs)
       else if a.startsWith "#b" then
         let bits := a.toList.drop 2
