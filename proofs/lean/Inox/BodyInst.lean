@@ -356,12 +356,188 @@ theorem substVar_subst (s : native_String) (T : SmtType) (k : SmtTerm)
     (try simp_all [noVarB])
 termination_by structural t
 
+/-- Whether a term has no binder other than quantifiers (`forall`, `exists`). -/
+def quantOnly : SmtTerm → Bool
+  | .None => true
+  | .Boolean _ => true
+  | .Numeral _ => true
+  | .Rational _ => true
+  | .String _ => true
+  | .Binary _ _ => true
+  | .Apply x1 x2 => quantOnly x1 && quantOnly x2
+  | .Var _ _ => true
+  | .DtCons _ _ _ => true
+  | .DtSel _ _ _ _ => true
+  | .DtTester _ _ _ => true
+  | .UConst _ _ => true
+  | .ite x1 x2 x3 => quantOnly x1 && quantOnly x2 && quantOnly x3
+  | .not x1 => quantOnly x1
+  | .or x1 x2 => quantOnly x1 && quantOnly x2
+  | .and x1 x2 => quantOnly x1 && quantOnly x2
+  | .imp x1 x2 => quantOnly x1 && quantOnly x2
+  | .xor x1 x2 => quantOnly x1 && quantOnly x2
+  | .eq x1 x2 => quantOnly x1 && quantOnly x2
+  | ._at_purify x1 => quantOnly x1
+  | .plus x1 x2 => quantOnly x1 && quantOnly x2
+  | .neg x1 x2 => quantOnly x1 && quantOnly x2
+  | .mult x1 x2 => quantOnly x1 && quantOnly x2
+  | .lt x1 x2 => quantOnly x1 && quantOnly x2
+  | .leq x1 x2 => quantOnly x1 && quantOnly x2
+  | .gt x1 x2 => quantOnly x1 && quantOnly x2
+  | .geq x1 x2 => quantOnly x1 && quantOnly x2
+  | .to_real x1 => quantOnly x1
+  | .to_int x1 => quantOnly x1
+  | .is_int x1 => quantOnly x1
+  | .abs x1 => quantOnly x1
+  | .uneg x1 => quantOnly x1
+  | .div x1 x2 => quantOnly x1 && quantOnly x2
+  | .mod x1 x2 => quantOnly x1 && quantOnly x2
+  | .divisible x1 x2 => quantOnly x1 && quantOnly x2
+  | .int_pow2 x1 => quantOnly x1
+  | .int_log2 x1 => quantOnly x1
+  | .div_total x1 x2 => quantOnly x1 && quantOnly x2
+  | .mod_total x1 x2 => quantOnly x1 && quantOnly x2
+  | .select x1 x2 => quantOnly x1 && quantOnly x2
+  | .store x1 x2 x3 => quantOnly x1 && quantOnly x2 && quantOnly x3
+  | .map_diff x1 x2 => quantOnly x1 && quantOnly x2
+  | .concat x1 x2 => quantOnly x1 && quantOnly x2
+  | .extract x1 x2 x3 => quantOnly x1 && quantOnly x2 && quantOnly x3
+  | .repeat x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvnot x1 => quantOnly x1
+  | .bvand x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvor x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvnand x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvnor x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvxor x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvxnor x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvcomp x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvneg x1 => quantOnly x1
+  | .bvadd x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvmul x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvudiv x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvurem x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvsub x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvsdiv x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvsrem x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvsmod x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvult x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvule x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvugt x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvuge x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvslt x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvsle x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvsgt x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvsge x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvshl x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvlshr x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvashr x1 x2 => quantOnly x1 && quantOnly x2
+  | .zero_extend x1 x2 => quantOnly x1 && quantOnly x2
+  | .sign_extend x1 x2 => quantOnly x1 && quantOnly x2
+  | .rotate_left x1 x2 => quantOnly x1 && quantOnly x2
+  | .rotate_right x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvuaddo x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvnego x1 => quantOnly x1
+  | .bvsaddo x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvumulo x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvsmulo x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvusubo x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvssubo x1 x2 => quantOnly x1 && quantOnly x2
+  | .bvsdivo x1 x2 => quantOnly x1 && quantOnly x2
+  | .seq_empty _ => true
+  | .str_len x1 => quantOnly x1
+  | .str_concat x1 x2 => quantOnly x1 && quantOnly x2
+  | .str_substr x1 x2 x3 => quantOnly x1 && quantOnly x2 && quantOnly x3
+  | .str_contains x1 x2 => quantOnly x1 && quantOnly x2
+  | .str_replace x1 x2 x3 => quantOnly x1 && quantOnly x2 && quantOnly x3
+  | .str_indexof x1 x2 x3 => quantOnly x1 && quantOnly x2 && quantOnly x3
+  | .str_at x1 x2 => quantOnly x1 && quantOnly x2
+  | .str_prefixof x1 x2 => quantOnly x1 && quantOnly x2
+  | .str_suffixof x1 x2 => quantOnly x1 && quantOnly x2
+  | .str_rev x1 => quantOnly x1
+  | .str_update x1 x2 x3 => quantOnly x1 && quantOnly x2 && quantOnly x3
+  | .str_to_lower x1 => quantOnly x1
+  | .str_to_upper x1 => quantOnly x1
+  | .str_to_code x1 => quantOnly x1
+  | .str_from_code x1 => quantOnly x1
+  | .str_is_digit x1 => quantOnly x1
+  | .str_to_int x1 => quantOnly x1
+  | .str_from_int x1 => quantOnly x1
+  | .str_lt x1 x2 => quantOnly x1 && quantOnly x2
+  | .str_leq x1 x2 => quantOnly x1 && quantOnly x2
+  | .str_replace_all x1 x2 x3 => quantOnly x1 && quantOnly x2 && quantOnly x3
+  | .str_replace_re x1 x2 x3 => quantOnly x1 && quantOnly x2 && quantOnly x3
+  | .str_replace_re_all x1 x2 x3 => quantOnly x1 && quantOnly x2 && quantOnly x3
+  | .str_indexof_re x1 x2 x3 => quantOnly x1 && quantOnly x2 && quantOnly x3
+  | .re_allchar => true
+  | .re_none => true
+  | .re_all => true
+  | .str_to_re x1 => quantOnly x1
+  | .re_mult x1 => quantOnly x1
+  | .re_plus x1 => quantOnly x1
+  | .re_exp x1 x2 => quantOnly x1 && quantOnly x2
+  | .re_opt x1 => quantOnly x1
+  | .re_comp x1 => quantOnly x1
+  | .re_range x1 x2 => quantOnly x1 && quantOnly x2
+  | .re_concat x1 x2 => quantOnly x1 && quantOnly x2
+  | .re_inter x1 x2 => quantOnly x1 && quantOnly x2
+  | .re_union x1 x2 => quantOnly x1 && quantOnly x2
+  | .re_diff x1 x2 => quantOnly x1 && quantOnly x2
+  | .re_loop x1 x2 x3 => quantOnly x1 && quantOnly x2 && quantOnly x3
+  | .str_in_re x1 x2 => quantOnly x1 && quantOnly x2
+  | .seq_unit x1 => quantOnly x1
+  | .seq_nth x1 x2 => quantOnly x1 && quantOnly x2
+  | .str_indexof_re_split x1 x2 x3 => quantOnly x1 && quantOnly x2 && quantOnly x3
+  | .seq_diff x1 x2 => quantOnly x1 && quantOnly x2
+  | ._at_strings_occur_index x1 x2 x3 => quantOnly x1 && quantOnly x2 && quantOnly x3
+  | ._at_strings_occur_index_re x1 x2 x3 => quantOnly x1 && quantOnly x2 && quantOnly x3
+  | .choice _ _ _ => false
+  | .set_empty _ => true
+  | .set_singleton x1 => quantOnly x1
+  | .set_union x1 x2 => quantOnly x1 && quantOnly x2
+  | .set_inter x1 x2 => quantOnly x1 && quantOnly x2
+  | .set_minus x1 x2 => quantOnly x1 && quantOnly x2
+  | .set_member x1 x2 => quantOnly x1 && quantOnly x2
+  | .set_subset x1 x2 => quantOnly x1 && quantOnly x2
+  | .qdiv x1 x2 => quantOnly x1 && quantOnly x2
+  | .qdiv_total x1 x2 => quantOnly x1 && quantOnly x2
+  | .«forall» _ _ x3 => quantOnly x3
+  | .«exists» _ _ x3 => quantOnly x3
+  | .bind _ _ _ _ => false
+  | .int_to_bv x1 x2 => quantOnly x1 && quantOnly x2
+  | .ubv_to_int x1 => quantOnly x1
+  | .sbv_to_int x1 => quantOnly x1
+
 theorem noBinder_of_noVarB (t : SmtTerm) (h : noVarB t = true) : noBinder t = true := by
   cases t
   all_goals
     (try simp only [noVarB, Bool.and_eq_true] at h)
     (try simp only [noBinder, Bool.and_eq_true, noBinder_of_noVarB _ h])
     (try simp_all [noBinder, noVarB, noBinder_of_noVarB])
+termination_by structural t
+
+/-- A term without binders has no binders other than quantifiers. -/
+theorem quantOnly_of_noBinder (t : SmtTerm) (h : noBinder t = true) : quantOnly t = true := by
+  cases t
+  all_goals
+    (try simp only [noBinder, Bool.and_eq_true] at h)
+    (try simp only [quantOnly, Bool.and_eq_true, quantOnly_of_noBinder _ h])
+    (try simp_all [noBinder, quantOnly, quantOnly_of_noBinder])
+termination_by structural t
+
+/-- Substituting terms whose binders are quantifiers keeps the binders quantifiers. -/
+theorem quantOnly_substSmt {σ : List (native_String × SmtType × SmtTerm)}
+    (hσ : ∀ e ∈ σ, quantOnly e.2.2 = true) (t : SmtTerm) (h : quantOnly t = true) :
+    quantOnly (substSmt σ t) = true := by
+  cases t
+  case UConst c U =>
+    simp only [substSmt, substConst]
+    cases he : List.find? (fun e => e.1 == c && e.2.1 == U) σ with
+    | none => rfl
+    | some e => exact hσ e (List.mem_of_find?_eq_some he)
+  all_goals
+    (try simp only [quantOnly, Bool.and_eq_true] at h)
+    (try simp only [substSmt, quantOnly, Bool.and_eq_true, quantOnly_substSmt hσ _ h])
+    (try simp_all [quantOnly, substSmt, quantOnly_substSmt hσ])
 termination_by structural t
 
 theorem noBinder_substSmt {σ : List (native_String × SmtType × SmtTerm)}
