@@ -475,6 +475,10 @@ structure LSig where
   /-- the datatypes of the input whose values the lowering keeps the equality of: those without
   an equality of their own, of fields of the kinds of `eqKind` -/
   eqSorts : Id → Bool := fun _ => false
+  /-- the functions of the input whose bodies are held (`Inox.Joined.heldSet`): the predicates
+  of the refinements that the checks read are held with them, so that they have the same values
+  in the semantics and in the evaluator of the proofs (`Inox.Joined.RefsHeld`) -/
+  held : List Id := []
 
 /-- The kinds of values whose equality the lowering keeps: integers, primitive values, Booleans
 and the values of the datatypes of `E`. -/

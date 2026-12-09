@@ -87,7 +87,7 @@ theorem has_type_refined {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typi
       obtain ⟨rfl, -, rfl⟩ := hr
       (rw [hO.has_type] at h <;> try twf)
       simp only [Bool.and_eq_true] at h
-      exact ⟨E, hO.wf_refinement_holds' (hTW _ _ _) h.1, h.2⟩
+      exact ⟨E, hTW (.holds _ _ _) h.2, h.2⟩
     | _ => simp at hr
 
 /-- A type that Inox gives a function value is a type of function values, once resolved. -/
@@ -204,9 +204,11 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin)
         obtain ⟨ps, b, e, rfl⟩ := fn_of_has_type hO hTW
           (sizeOf (env_types E) + sizeOf (Ty.FunctionType Ts U) + 1) _ E v (by omega) hv hres
         simp only [lowerVs, refineParams, List.map_cons]
-        (rw [hO.params_have_types] <;> try (first | twf | rfl))
+        refine hTQ.up_params hO fun qa hqa => ?_
         simp only [refineParams] at hrest
-        simp only [hrest, Bool.and_true]
+        simp only [Oracle.rhsWith, hqa (.params_have_types _ _ _ _) hrest, Bool.and_true]
+        apply hqa (.has_type _ _ _ _)
+        show O.has_type _ _ _ _ = true
         unfold refineTy
         split at href
         · next hf => simp only [hf]; (rw [hO.has_type] <;> try (first | twf | rfl)) <;> simp [lowerV]
@@ -228,9 +230,11 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin)
       obtain ⟨ps, b, e, rfl⟩ := fn_of_has_type hO hTW (sizeOf (env_types E) + sizeOf T + 1) T E v
         (by omega) hv hres
       simp only [lowerVs, refineParams, List.map_cons]
-      (rw [hO.params_have_types] <;> try (first | twf | rfl))
+      refine hTQ.up_params hO fun qa hqa => ?_
       simp only [refineParams] at hrest
-      simp only [hrest, Bool.and_true]
+      simp only [Oracle.rhsWith, hqa (.params_have_types _ _ _ _) hrest, Bool.and_true]
+      apply hqa (.has_type _ _ _ _)
+      show O.has_type _ _ _ _ = true
       unfold refineTy
       split at href
       · next hf => simp only [hf]; (rw [hO.has_type] <;> try (first | twf | rfl)) <;> simp [lowerV]
@@ -248,9 +252,11 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin)
       (env_bind E' f' (lowerV K v)) (by rw [Inox.Simplified.env_types_bind]; exact henv)
       (fun w hw => hsz w (by simp [hw])) hr hm.2 hvs
     simp only [lowerVs, refineParams, List.map_cons]
-    (rw [hO.params_have_types] <;> try (first | twf | rfl))
+    refine hTQ.up_params hO fun qa hqa => ?_
     simp only [refineParams] at hrest
-    simp only [hrest, Bool.and_true]
+    simp only [Oracle.rhsWith, hqa (.params_have_types _ _ _ _) hrest, Bool.and_true]
+    apply hqa (.has_type _ _ _ _)
+    show O.has_type _ _ _ _ = true
     unfold refineTy
     split at href
     · next hf => simp only [hf]; exact hv'
@@ -277,11 +283,12 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin)
           | _ =>
             cases U <;> simp [intOrBool] at hU <;> cases T' <;> simp [fieldTyOk] at hT <;>
               (rw [hO.has_type] at hv' <;> try twf) <;> simp_all [lowerV]
-        (rw [hO.has_type] <;> try (first | twf | rfl))
-        simp only [hv', Bool.true_and]
+        refine hTQ.up_has_type hO fun qa hqa => ?_
+        simp only [Oracle.rhsWith, hqa (.has_type _ _ _ _) hv', Bool.true_and]
+        apply hqa (.holds _ _ _)
         rw [hO.holds _ _ _ hw2] at hv2
-        rw [hO.holds _ _ _ (hO.wf_refinement_holds' (hTQ _ _ _) hv')]
-        simp only [decide_eq_true_eq, Bool.and_eq_true] at hv2 ⊢
+        refine hO.det (Oracle.Det.leaf fun qa' _ => ?_)
+        simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true] at hv2 ⊢
         obtain ⟨fuel, w, hfu, hw⟩ := hv2
         have hnp : ∀ a b, v ≠ .PropV a b := by
           intro a b h; subst h
@@ -386,12 +393,15 @@ theorem lower_typed (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqm 
                   (.Env (bind_types tparams args (env_types E)) []) (.Env [] []) rfl hvs
                   (hRC s _ s' hmem c fields c' d i fs' s3 tparams inv eq hlc hls hK hf) hfs hpv
                 simp only [lowerV, hK, Option.getD_some]
-                (rw [hO.has_type] <;> try (first | twf | rfl))
+                refine hTQ.up_has_type hO fun qa hqa => ?_
+                simp only [Oracle.rhsWith]
                 simp only [programWithR]
                 rw [lookup_ctor_ofR Rf hf]
                 simp only [← hn]
                 rw [lookup_sort_of (findCtor_spec hf).1]
                 simp only [decide_true, Bool.true_and, Bool.and_true, hO.resolve_all, bind_types]
+                refine hqa (.params_have_types _ _ _ _) ?_
+                show O.params_have_types _ _ _ _ = true
                 simpa [bind_types, programWithR] using hfl
               · cases hk
             · cases hk
@@ -1136,7 +1146,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
       Inox.Simplified.sortsOf Pc = Inox.Simplified.sortsOf Ps)
     (hDK : ∀ s E v, S.dsorts s = true → O.has_type Ps E v (.ADTType s []) = true →
       Has S.kinds Cd (.data s) v)
-    (hBI : InvsBool O Ps) (hIH : InvsHeld O Ps) (hRH : RefsHeld O Ps)
+    (hBI : InvsBool O Ps) (hIH : InvsHeld O Ps) (hRH : RefsHeld O Ps S.held)
     {up : Value → Value} {M : List (Id × List Ty × Id)} (hU : UpOk O Ps P S C Cd up M)
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} {T : List Expr}
     {ω : List (Id × Id)} {X : List Expr} (hty : env_types env = [])
@@ -1302,7 +1312,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
         refine ⟨0, fun f _ => ?_⟩
         obtain ⟨tys', vars'⟩ := env'
         have hfa : ftruth G O P f (.Env tys' vars') (.Forall ps' b') = .Ok true := by
-          apply forall_of_all hO hTP
+          apply forall_of_all hO (fun vs => wf_params_wit ps' _ vs hk)
           intro ws hws
           obtain ⟨bs, hbs⟩ := bind_all_ok (pht_len hO hws)
           have hE' := envOk_shadow hE hbs

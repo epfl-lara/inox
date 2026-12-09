@@ -125,7 +125,7 @@ theorem good_of_typed (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : E
     rename_i t xs
     refine ⟨t, xs, rfl, ?_⟩
     obtain ⟨f, hf⟩ := ht.2
-    exact canon_of_typed hO (keyEq_int hO P) (fun w hw => (has_type_int hO P env w).1 hw) (by twf)
+    exact canon_of_typed hO (keyEq_int hO P) (fun w hw => (has_type_int hO P env w).1 hw) (hTW (.bag_has_type _ _ _ _) ht.1)
       ht.1 hf
   · trivial
 
@@ -295,7 +295,16 @@ theorem elems_int (hO : O.Sound) {N : Inox.Bags.Names} {P : Program} (hTW : O.Ty
     (vs : List Value) :
     O.params_have_types P (Env.Env (bind_types [N.T] [.IntegerType] []) bs) vs
       [.Param N.x (.TypeParameter N.T)] = true ↔ ∃ v, vs = [v] ∧ IsInt v := by
-  (rw [hO.params_have_types] <;> try (first | twf | rfl))
+  have hw : O.WF (.params_have_types P (Env.Env (bind_types [N.T] [.IntegerType] []) bs) vs
+      [.Param N.x (.TypeParameter N.T)]) := by
+    cases vs with
+    | nil => wf_leaf
+    | cons v rest =>
+      refine Oracle.WF.params_cons ⟨_, Oracle.Det.tparam (u := .IntegerType) (uenv := [])
+        (y := N.T) (by simp [bind_types, env_types, lookup_type])
+        (Oracle.Det.leaf (β := prim_has_type v .IntegerType) fun _ _ => rfl)⟩ ?_
+      cases rest <;> wf_leaf
+  rw [hO.params_have_types _ _ _ _ hw]
   cases vs with
   | nil => simp
   | cons v rest =>
@@ -423,8 +432,7 @@ theorem no_input_solution_bags {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (_hRe : readInput (encodedInput certificate) sk ms true = .ok Re)
     (hlink : linkCheck Re r L0 = true) (htyped : typedCheck Re r L0 = true)
     (hft : Re.funTysOk = true) (hbags : check certificate R0 Re = true)
-    (hTW : O.TypingWF Re.program) (hTQ : O.TypingWF (linkProgram Re r L0))
-    (hIH : InvsHeld O Re.program) (hRH : RefsHeld O Re.program) :
+    (hTW : O.TypingWF Re.program) (hTQ : O.TypingWF (linkProgram Re r L0)) :
     ∀ (is : List Interpretation), O.TypingWF { R0 with interps := is }.program →
       ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   intro is hTW0 vs hs
@@ -438,7 +446,7 @@ theorem no_input_solution_bags {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     ⟨fun f T h => by simp [hu] at h, fun f tparams T h => by simp [hu] at h⟩
   obtain ⟨vs', hs'⟩ := solution_encoded hO (R0 := { R0 with interps := is }) hTW0 hTW hbags hs
   exact no_input_solution_at sound hO hty hAccept hr hcheck htrust hsrc hreached hplain hlink htyped hft
-    hit hTW hTQ hIH hRH vs' hs'
+    hit hTW hTQ vs' hs'
 
 theorem unintTys_of_check {certificate : Logos.Sexp} {R0 Re : InputRead}
     (h : check certificate R0 Re = true) : Re.unintTys = [] := by
@@ -463,8 +471,7 @@ theorem no_input_solution_bagsTr {O : Oracle} (sound : LogosSound) (hO : O.Sound
     (_hRe : readInput (encodedInput certificate) sk ms true = .ok Re)
     (hlink : linkCheck Re r L0 = true) (htyped : typedCheck Re r L0 = true)
     (hft : Re.funTysOk = true) (hbags : check certificate R0 Re = true)
-    (hTW : O.TypingWF Re.program) (hTQ : O.TypingWF (linkProgram Re r L0))
-    (hIH : InvsHeld O Re.program) (hRH : RefsHeld O Re.program) :
+    (hTW : O.TypingWF Re.program) (hTQ : O.TypingWF (linkProgram Re r L0)) :
     ∀ (is : List Interpretation), O.TypingWF { R0 with interps := is }.program →
       ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   intro is hTW0 vs hs
@@ -473,6 +480,6 @@ theorem no_input_solution_bagsTr {O : Oracle} (sound : LogosSound) (hO : O.Sound
     ⟨fun f T h => by simp [hu] at h, fun f tparams T h => by simp [hu] at h⟩
   obtain ⟨vs', hs'⟩ := solution_encoded hO (R0 := { R0 with interps := is }) hTW0 hTW hbags hs
   exact no_input_solution_atTr sound hO hty hAccept hr hcheck htrust hsrc hapart hplain htrustF hlink
-    htyped hft hit hTW hTQ hIH hRH vs' hs'
+    htyped hft hit hTW hTQ vs' hs'
 
 end Inox.BagInput

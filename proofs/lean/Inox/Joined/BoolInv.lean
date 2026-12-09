@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Typing
 import Inox.FSound
+import Inox.Joined.HeldExpr
 
 /-! Invariants that are Boolean.
 
@@ -51,10 +52,6 @@ def growN (fs : List FunDef) : Nat → List Id → List Id
   | 0, B => B
   | n + 1, B => growN fs n (growB fs B)
 
-/-- The invariants of the sorts `ss`. -/
-def invNames (ss : List ADTSort) : List Id :=
-  ss.filterMap fun | .Sort _ _ (some f) _ => some f | _ => none
-
 /-- The invariants of the sorts `ss` give Booleans, with the functions whose calls give their
 results. -/
 def invsBool (fs : List FunDef) (ss : List ADTSort) : Bool :=
@@ -83,11 +80,13 @@ def InvsHeld (O : Oracle) : Program → Prop
       lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) → ∀ fuel targs tenv vs r,
         call O P fuel f targs tenv vs = .Ok r → fcall noGraph O P fuel f targs tenv vs = .Ok r
 
-/-- The predicates of the refinements that values are of have, in the evaluator of the proofs,
-the values that they have in the semantics: their evaluations go through no assumption of a
-proposition that doesn't hold. -/
-def RefsHeld (O : Oracle) (P : Program) : Prop :=
-  ∀ E y U p v, O.has_type P E v (.RefinementType y U p) = true → ∀ fuel w,
+/-- The predicates of the refinements that values are of, where they are held with the functions
+of `B` (`heldE`), have, in the evaluator of the proofs, the values that they have in the
+semantics. A predicate that isn't held may go through the assumption of a proposition that
+fails, which the semantics goes through and the evaluator of the proofs doesn't
+(`not_refsHeldAll`). -/
+def RefsHeld (O : Oracle) (P : Program) (B : List Id) : Prop :=
+  ∀ E y U p v, O.has_type P E v (.RefinementType y U p) = true → heldE B p = true → ∀ fuel w,
     eval O P fuel (env_bind E y v) p = .Ok w → feval noGraph O P fuel (env_bind E y v) p = .Ok w
 
 variable {O : Oracle}
