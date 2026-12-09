@@ -432,8 +432,12 @@ def appliesTyped (certificate : Logos.Sexp) (d : Read) : Option (Nat × String) 
     then none
     else
       let L := Inox.Joined.Link.choose certificate checked R r
+      -- `typedCovered`, reading the certificate once (`reachedCoveredT_eq_cover`)
+      let cover := coverT r (L.refinements R) (Inox.Joined.resultRefsOf R r L) true
+        (Inox.Joined.appRefsOf R r L) [] (lamsOf r) true
       let (m, kinds) := uncoveredTagged r
-        (r.facts.map (Inox.TypedSolutions.typedCovered R r L (lamsOf r) true))
+        (setFlags r (Inox.SetRefs.setZs R (Inox.TypedSolutions.varsR r) L)
+          (r.facts.map cover.covers))
       some (m, if m == 0 then "the query has no solution of the types of the input"
         else s!"trusting {m} of {r.facts.length} facts [{kinds}]")
   | _, _ => none

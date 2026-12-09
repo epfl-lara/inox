@@ -513,6 +513,31 @@ def closHoldClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (I
       | .imp _ q => !U.contains (.imp (.Boolean true) q)
       | _ => true
 
+/-- `closHoldClauses`, reading the paths, the guarded calls and the failure conditions of the
+steps once and not at each application. -/
+def closHoldClausesOnce (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
+    (Lc : List Equation) : List SmtTerm :=
+  if Lc.isEmpty then []
+  else
+    let p := pathsOf r
+    let J := guardedCalls r
+    let fk := failK D S (r.equations.map fun e => (sigOf e, bodyOf e)) (r.equations.length + 1)
+    let ts := ((p.defs.map Prod.snd ++ (r.facts.map __eo_to_smt).flatMap appTerms ++
+        (r.base.map __eo_to_smt).flatMap appTerms).filter
+      fun t => Lc.any fun e =>
+        decide (smtHead t = .UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)).eraseDups
+    let under (g : SmtTerm) : List SmtTerm :=
+      let K := p.under g
+      let reached := reachedBy p.eqs p.base J K
+      ts.flatMap fun t => Lc.filterMap (closHoldClause D S fk Γ reached K g · t)
+    let U := under (.Boolean true)
+    U ++ (factGuards r).flatMap fun g => (under g).filter fun c => match c with
+      | .imp _ q => !U.contains (.imp (.Boolean true) q)
+      | _ => true
+
+omit [FunTyping] [FunCodes] in
+@[csimp] theorem closHoldClauses_eq_once : @closHoldClauses = @closHoldClausesOnce := rfl
+
 /-- `callClauses`, where the check takes the lambdas of `Lc` as the closures of their bodies:
 their bodies may call the functions of an assumption. -/
 def closCallClauses (r : TermSteps) (D : List Data) (Lc : List Equation) : List SmtTerm :=
