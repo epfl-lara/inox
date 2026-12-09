@@ -214,6 +214,31 @@ theorem no_solutionQ_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSoun
         (Env.Env [] bs) q = .Ok v := fun t ht => by
     obtain ⟨q, hq, htr, n, hn⟩ := hplainT t ht
     exact ⟨q, hq, htr, n, _, hn⟩
+  have hEP : ∀ e ∈ r.equations, (sigOf e).prop = true →
+      PredEq G (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r) e :=
+    fun e he hp => by
+      have hq := peqCheck_of_P (List.all_eq_true.mp hE' e he) hp
+      simp only [peqCheck, Bool.and_eq_true, decide_eq_true_eq] at hq
+      exact ⟨List.mem_append_left _ (List.mem_map_of_mem he),
+        hasBody_of_eq Rf hD hF hS' he (hG e he), hq.1.1.1, hq.1.1.2⟩
+  have hpq : ∀ q ∈ propQuery r, PTy (dataOf r) (sigsR r) true
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q ∧
+      ∃ n, ftruth G O (programWithR (dataOf r) Rf r.equations extra fe) n (Env.Env [] bs) q =
+        .Ok true := by
+    intro q hq
+    obtain ⟨hq0, hni⟩ := List.mem_filter.mp hq
+    refine ⟨?_, ?_⟩
+    swap
+    · obtain ⟨n, hn⟩ := hsol q hq0
+      rcases hn with hn | ⟨_, hi, _⟩
+      · exact ⟨n, hn⟩
+      · simp [hi] at hni
+    have hB := hB'
+    simp only [baseCheck, Bool.and_eq_true, List.all_eq_true] at hB
+    obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hq0
+    rcases Bool.or_eq_true_iff.mp (hB.1 s hs) with h' | h'
+    · simp [h'] at hni
+    · exact pinfer_sound hD hF _ true _ _ h'
   have hN := wf_varsModel hS.data hM0 hvs
   have hw := wf_star (defs (dataOf r) (sigsR r)) (interpP G O
     (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)) M0 cd hM0 hN rfl
@@ -227,10 +252,10 @@ theorem no_solutionQ_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSoun
     (keeps_of_apart hapart)
     (factsHold_of_except_sub
       (fun _ h _ hsub => holds_reachedCovered hO hty hS hP hNA rfl hEnv hbase rfl rfl hE rfl
-        (fun q hq => ⟨(hsolP q hq).1, (hsolP q hq).2.imp fun _ hn => ⟨_, hn⟩⟩) hRr hTy
+        (fun q hq => ⟨(hsolP q hq).1, (hsolP q hq).2.imp fun _ hn => ⟨_, hn⟩⟩) hPB hEP hpq hRr hTy
         (hRa bs hbs) (hLs bs hbs) (hFs bs hbs) (hWs bs hbs) (hLcs bs hbs) (hWvs bs hbs) hX h hsub)
       (fun _ h => h)
-      (htrustF bs hbs)) _ ⟨hcalls, hvars⟩ ⟨hw, fun t ht => ?_⟩
+      (htrustF bs hbs)) _ ⟨hcalls, hvars, hpcalls⟩ ⟨hw, fun t ht => ?_⟩
   by_cases hpb : plainBaseB r.tuples (appIds r) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r.query t = true
   · obtain ⟨q, hq, hqi, h⟩ := baseFor_of_check hD hF hpb
@@ -424,8 +449,9 @@ theorem base_true_of_solution {G : Graph} {O : Oracle} (hO : O.Sound) (hty : Log
     (hsol : ∀ q ∈ queryOf r.tuples (appIds r) r.query, ∃ n, feval G O (programWithR (dataOf r) Rf r.equations extra fe)
       n (Env.Env [] bs) q = .Ok (.BoolV true))
     {M : SmtModel} (hwf : model_wf M)
-    (hA : Agrees G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M) :
+    (hA : (∀ m, CallsOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r)
+      (sigsR r) m M) ∧ VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      (Env.Env [] bs) M) :
     ∀ t ∈ r.base, __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   obtain ⟨⟨⟨⟨hD', hS'⟩, hE'⟩, _⟩, hB'⟩ := hsrc
@@ -469,8 +495,9 @@ theorem base_true_of_solutionQR {G : Graph} {O : Oracle} (hO : O.Sound) (hty : L
       QH G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r) n
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) q)
     {M : SmtModel} (hwf : model_wf M)
-    (hA : Agrees G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M) :
+    (hA : (∀ m, CallsOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r)
+      (sigsR r) m M) ∧ VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      (Env.Env [] bs) M) :
     ∀ t ∈ r.base, __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   obtain ⟨⟨⟨⟨hD', hS'⟩, hE'⟩, _⟩, -⟩ := hsrc
