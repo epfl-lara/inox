@@ -1,0 +1,57 @@
+; A call of a Boolean function whose result type says what the result is states that, where the
+; call must hold, and its negation, where it must not, so that the quantifier of the result type
+; is instantiated where it holds, and has a counterexample where it doesn't.
+(declare-datatypes ((List 1)) ((par (A) ((Nil) (Cons (head A) (tail (List A)))))))
+(define-fun-rec mem ((x Int) (ys (List Int))) Bool
+  (ite ((_ is Cons) ys) (or (= (head ys) x) (mem x (tail ys))) false))
+(define-fun-rec allPositive ((ys (List Int)))
+  (! Bool :var r :restrict (= r (forall ((x Int)) (=> (mem x ys) (> x 0)))))
+  (ite ((_ is Cons) ys) (and (> (head ys) 0) (allPositive (tail ys))) true))
+; a result type that only says what holds where the result does
+(define-fun-rec noneZero ((ys (List Int)))
+  (! Bool :var r :restrict (=> r (forall ((x Int)) (=> (mem x ys) (not (= x 0))))))
+  (ite ((_ is Cons) ys) (and (not (= (head ys) 0)) (noneZero (tail ys))) true))
+(declare-const xs (List Int))
+(declare-const c Int)
+
+; where the call holds
+(push 1)
+(assert (allPositive xs))
+(assert (mem c xs))
+(assert (not (> c 0)))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; where it doesn't
+(push 1)
+(assert (not (allPositive xs)))
+(assert (forall ((x Int)) (=> (mem x xs) (> x 0))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; under a condition
+(push 1)
+(assert (> c 0))
+(assert (=> (> c 0) (allPositive xs)))
+(assert (mem (- c) xs))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; where the call holds, of a result type that is not an equation
+(push 1)
+(assert (noneZero xs))
+(assert (mem 0 xs))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; and where it doesn't, which says nothing
+(push 1)
+(assert (not (noneZero xs)))
+(assert (= xs (Cons 1 (as Nil (List Int)))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)

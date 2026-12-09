@@ -248,6 +248,11 @@ object Sources {
     * at the arguments of the application (see [[Lowering.Tables.lower]]). */
   val InlinedEquality = "inlined-equality!"
 
+  /** The mark of what the type of the result of a call says, in a lowered source: `(by-truth!
+    * holds fails)`, what holds where the call does, and where it doesn't (see
+    * [[Lowering.Tables.lower]]). */
+  val ByTruth = "by-truth!"
+
   /** `e` with the variables that its quantifiers bind named by where they are bound, so that two
     * terms that only differ by these names are the same. */
   private def renamed(e: SExpr, bound: Map[SExpr, SExpr] = Map.empty): SExpr = e match {
@@ -323,8 +328,12 @@ object Sources {
     val equalityMeanings: Map[SExpr, SExpr] = source.where.collect {
       case (l: SList, SList(List(Atom(InlinedEquality), body))) => l -> body
     }.toMap
+    // what the result types of the calls of the source say where they hold, and where they don't
+    val byTruth: Seq[(SExpr, SExpr, SExpr)] = source.where.collect {
+      case (l: SList, SList(List(Atom(ByTruth), holds, fails))) => (l, holds, fails)
+    }
     val termMeanings: Map[SExpr, SExpr] = source.where.collect {
-      case (l: SList, r) if !equalityMeanings.contains(l) => l -> r
+      case (l: SList, r) if !equalityMeanings.contains(l) && !(r match { case SList(Atom(ByTruth) :: _) => true; case _ => false }) => l -> r
     }.flatMap((l, r) => List(unname(l) -> r, l -> r)).toMap
     def unmark(e: SExpr, seen: Set[SExpr] = Set.empty): SExpr = termMeanings.get(e) match {
       case Some(r) =>
@@ -568,11 +577,15 @@ object Sources {
         // the application of the equality symbol of a sort is the body of the equality function
         // of the sort, which the template encodes in its place
         case SList(List(Atom("="), t: SList, v)) if equalityMeanings.get(t).exists(b => renamed(reduced(v, p)) == renamed(reduced(b, p))) => true
-        // where the equality must hold, it implies what the equality function's result type says
-        // that it is, and where it must not, its negation implies the negation of that
-        case SList(List(Atom("=>"), t: SList, v)) if equalityMeanings.get(t).exists(b => renamed(reduced(v, p)) == renamed(reduced(b, p))) => true
-        case SList(List(Atom("=>"), SList(List(Atom("not"), t: SList)), v))
-            if equalityMeanings.get(t).exists(b => renamed(reduced(v, p)) == renamed(reduced(app("not", b), p))) => true
+        // where a call must hold, it implies what the type of its result says that it is then, and
+        // where it must not, its negation implies what it says that it is then
+        case SList(List(Atom("=>"), t, v)) if byTruth.exists { (c, h, f) =>
+              def is(x: SExpr, y: SExpr) = renamed(reduced(x, p)) == renamed(reduced(y, p))
+              t match {
+                case SList(List(Atom("not"), u)) => is(u, c) && is(v, f)
+                case _ => is(t, c) && is(v, h)
+              }
+            } => true
         case _ =>
           val c = reduced(clause, p)
           c == True || holds(p, c) || conjuncts(c).subsetOf(assumptions(p)) ||

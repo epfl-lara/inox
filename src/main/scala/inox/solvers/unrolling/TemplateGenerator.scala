@@ -42,21 +42,19 @@ trait TemplateGenerator { self: Templates =>
 
   /** The typing of the result of the Boolean function `tfd` at `args`, by the truth of the result,
     * where the type of the result refines `Boolean` and the arguments lie in the types of the
-    * parameters (as they do where these aren't refined): the refinement at `true`, which holds
-    * where the call does, and at `false`, which holds where it doesn't. E.g. for
-    * `{ r: Boolean | r == forall x. p(x) }`, these are `forall x. p(x)` and `!forall x. p(x)`.
+    * parameters (as they do where these aren't refined, or where the front-end checked them): the
+    * refinement where the call holds, and where it doesn't. `{ r | r == p }` is `p` and `!p`, and
+    * any other refinement is itself at `r = true` and at `r = false`.
     *
-    * Where the polarity of the call is known, the solver states the one that the polarity needs
-    * with the call itself (see the equalities in [[mkExprClauses]]), rather than the whole typing
-    * once the call is unfolded (see [[FunctionTemplate]]): each quantifier of the refinement then
-    * also has a polarity, so that it is only instantiated where the call must hold, and only has
-    * a counterexample where it must not. */
+    * Where the polarity of a call is known, the solver states the one that the polarity needs with
+    * the call itself (see [[mkExprClauses]]), next to the whole typing that the call has once it
+    * is unfolded (see [[FunctionTemplate]]): each quantifier of the refinement then also has a
+    * polarity, so that it is only instantiated where the call must hold, and only has a
+    * counterexample where it must not, and it is there before the call is unfolded. */
   protected def typingByTruth(tfd: TypedFunDef, args: Seq[Expr]): Option[(Expr, Expr)] = tfd.returnType match {
     case RefinementType(r, pred) if r.getType == BooleanType() &&
         (modes.assumeChecked || tfd.params.forall(vd => !(ContractUnrolling `unroll` vd.tpe))) =>
       val inst = exprOps.freshenLocals(exprOps.replaceFromSymbols((tfd.params.map(_.toVariable) zip args).toOrderedMap, pred))
-      // `{ r | r == p }` is `p` where the result is true and `!p` where it is false; any other
-      // refinement is itself, at `r = true` and at `r = false`
       val res = r.toVariable
       inst match {
         case Equals(`res`, p) if !exprOps.variablesOf(p).contains(res) => Some((p, Not(p)))
@@ -746,6 +744,13 @@ trait TemplateGenerator { self: Templates =>
       SeqUtils.groupWhile(parts zip facts)(isSimple(_, _)).map(_.map(_._1))
     }
 
+    // Under `pathVar`, where the Boolean `term` must be `p`, states what the type of its result
+    // says that it is then, of the typing by truth `(holds, fails)` (see [[typingByTruth]])
+    def storeTypingByTruth(pathVar: Variable, term: Expr, byTruth: (Expr, Expr), p: Boolean): Unit = {
+      val typing = rec(pathVar, if (p) byTruth._1 else byTruth._2, Some(true))
+      storeGuarded(pathVar, if (p) Implies(term, typing) else Implies(Not(term), typing), "typing-by-truth")
+    }
+
     def rec(pathVar: Variable, expr: Expr, pol: Option[Boolean]): Expr = inCase(caseName(expr)) { expr match {
       case a @ Assume(cond, body) =>
         // The condition only holds positively unless the assumption may fail (see [[storeFailure]]),
@@ -992,16 +997,15 @@ trait TemplateGenerator { self: Templates =>
           // hold, and its negation the refinement at `false` where it must not (see [[typingByTruth]])
           case (adt: ADTType, Some(p)) if adt.getSort.hasEquality &&
               typingByTruth(adt.getSort.equality.get, Seq(re1, re2)).isDefined =>
-            val (holds, fails) = typingByTruth(adt.getSort.equality.get, Seq(re1, re2)).get
             storeEquality(pathVar, re1, re2)
-            val typing = rec(pathVar, if (p) holds else fails, Some(true))
-            storeGuarded(pathVar, if (p) Implies(app, typing) else Implies(Not(app), typing), "typing-by-truth")
+            storeTypingByTruth(pathVar, app, typingByTruth(adt.getSort.equality.get, Seq(re1, re2)).get, p)
             // the application of the equality symbol means the call of the equality function, whose
             // result the clause types
             storeMeaning(app, adt.getSort.equality.get.applied(Seq(re1, re2)))
           case (adt: ADTType, Some(_)) if adt.getSort.hasEquality && inlinedEquality(adt.getSort.equality.get.id) =>
             storeEquality(pathVar, re1, re2, defined = true)
-            rec(pathVar, adt.getSort.equality.get.applied(Seq(re1, re2)).inlined, pol) match {
+            val definition = adt.getSort.equality.get.applied(Seq(re1, re2)).inlined
+            rec(pathVar, definition, pol) match {
               // an equality that holds has its axioms, and nothing else to say
               case BooleanLiteral(true) =>
               case encoded =>
@@ -1014,6 +1018,16 @@ trait TemplateGenerator { self: Templates =>
             storeEquality(pathVar, re1, re2)
         }
         app
+
+      // A call of a Boolean function whose result type refines `Boolean`, where its polarity is
+      // known, also implies the refinement at `true` where it must hold, and its negation the
+      // refinement at `false` where it must not (see [[typingByTruth]])
+      case fi: FunctionInvocation if pol.isDefined && typingByTruth(fi.tfd, fi.args).isDefined =>
+        val Operator(as, r) = fi: @unchecked
+        val call = r(as.map(a => rec(pathVar, a, None))).asInstanceOf[FunctionInvocation]
+        if (guard(fi).isDefined && !guard(fi).exists(factsOf(pathVar))) definedness(call).foreach(storeFailure(pathVar, _))
+        storeTypingByTruth(pathVar, call, typingByTruth(call.tfd, call.args).get, pol.get)
+        call
 
       case adt: ADT if guard(adt).isDefined =>
         // The construction fails unless the value satisfies the sort's invariant, which may call the
