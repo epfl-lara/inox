@@ -4733,9 +4733,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       intro e he
       obtain ⟨e0, he0, hfe⟩ := List.mem_map.mp he
       obtain ⟨n1, hn1⟩ := hsol e0 he0
-      have := Inox.Closures.refinesG_truth hO
-        (Inox.Closures.refinesG_of (G := []) (finalOf_refines hO R e0))
-        (hfacts' n1) (fun _ _ h => by simp at h) hn1
+      have := finalOf_refines hO R e0 _ _ _ (hfacts' n1) hn1
       rwa [hfe] at this
     have hRCw : RefCtors R.ctors R.sorts (L.sig R).ctors (dataOf r) (L.refinements R) L.μ := by
       have ht := htyped
@@ -4902,9 +4900,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       · cases hlit
     obtain ⟨q0, hq0, hfq⟩ := List.mem_map.mp hqf
     obtain ⟨n, hn0⟩ := hsol q0 hq0
-    obtain ⟨n', hn⟩ := Inox.Closures.refinesG_truth hO
-      (Inox.Closures.refinesG_of (G := []) (finalOf_refines hO R q0))
-      (hfacts' n) (fun _ _ h => by simp at h) hn0
+    obtain ⟨n', hn⟩ := finalOf_refines hO R q0 _ _ _ (hfacts' n) hn0
     rw [hfq] at hn
     obtain ⟨Nt0, hNt0⟩ := fuel_all _ (typings_hold hO hTW hBI hIH hbs hvsI)
     have hNt : ∀ e ∈ typings R ++ R.final, ∃ m,

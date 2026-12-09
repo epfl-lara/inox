@@ -2574,17 +2574,17 @@ def InputRead.finalOf (R : InputRead) (q : Expr) : Expr :=
 def InputRead.final (R : InputRead) : List Expr := R.query.map R.finalOf
 
 theorem finalOf_refines {O : Oracle} (hO : O.Sound) (R : InputRead) (q : Expr) :
-    Inox.Closures.RefinesX (O := O) (P := R.program) R.facts q (R.finalOf q) := by
+    Inox.Closures.RefinesT O R.program R.facts q (R.finalOf q) := by
   unfold InputRead.finalOf
   split
   · next ss _ =>
     cases h : Inox.Closures.stepsApplyX R.ctors R.sorts R.funs R.extEq R.facts ss q with
-    | none => exact Inox.Closures.refinesX_of Inox.Simplified.refines_refl
+    | none => exact Inox.Closures.refinesT_refl
     | some e =>
       simp only [Option.getD_some]
       exact Inox.Closures.stepsApplyX_refines (P := R.program) hO rfl
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h]) R.facts ss q e h
-  · exact Inox.Closures.refinesX_of Inox.Simplified.refines_refl
+  · exact Inox.Closures.refinesT_refl
 
 /-- What the constraint `q` is after the steps of its simplification that hold, each where those
 before it that hold have been taken, without the facts of the variables. -/
@@ -2968,14 +2968,13 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead} (
     | .Not _, _ =>
       simp only [fevalA] at hv
       split at hv <;> first | (cases hv; exact ⟨_, rfl⟩) | cases hv
-  have hr : Inox.Closures.RefinesX (O := O) (P := R.program) [] q (R.partialOf q) := by
+  have hr : Inox.Closures.RefinesT O R.program [] q (R.partialOf q) := by
     unfold InputRead.partialOf
     split
     · exact Inox.Closures.stepsPartialX_refines (P := R.program) hO rfl
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h]) [] _ q
-    · exact Inox.Closures.refinesX_of Inox.Simplified.refines_refl
-  obtain ⟨m, hm⟩ := Inox.Closures.refinesG_truth hO (Inox.Closures.refinesG_of (G := []) hr)
-    (fun _ h => by simp at h) (fun _ _ h => by simp at h) hv
+    · exact Inox.Closures.refinesT_refl
+  obtain ⟨m, hm⟩ := hr _ _ _ (fun _ h => by simp at h) hv
   exact neverTop_sound hO hTW (P := R.program) rfl 1000 bs _ hn m hm
 
 /-- The expression that a source expression of the simplifications assumes the typing of its
