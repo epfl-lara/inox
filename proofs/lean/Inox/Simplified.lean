@@ -13,11 +13,10 @@ Rewriting a subterm into one that refines it refines the whole expression (`rewr
 so that a sequence of steps of which each refines its subterm refines the expression that it
 starts from (`stepsApply_refines`). The facts of a position are the conditions that hold where
 evaluation reaches it, and in the body of a let, that its variable has the value of its binding.
-In the body of a quantifier, whose instances refine those of the body that it is rewritten from
-(`refines_Forall`), they are that its parameters of integers and booleans have primitive values
-(`paramFacts`). In the body of a lambda that is an operand of an equality, a step must keep the
-results of what it rewrites, so that the body has the same results as the one that it is
-rewritten from (`revCheck`, `rewriteAt_equiv`). The Boolean equality of the semantics is stuck
+A quantifier evaluates to itself, so a step under one only keeps whether it holds: such steps are
+checked in `Inox/Closures.lean` (`rewriteT`). In the body of a lambda that is an operand of an
+equality, a step must keep the results of what it rewrites, so that the body has the same results
+as the one that it is rewritten from (`revCheck`, `rewriteAt_equiv`). The Boolean equality of the semantics is stuck
 on closures, whose equality is a proposition, so such an equality has no value either way
 (`equiv_EqLam`).
 
@@ -47,8 +46,9 @@ The rules that are checked here:
 - `eta`, the construction of the fields of a variable of a datatype, in their order, is the
   variable, where its first field is of no other constructor: a free variable of the input has a
   value of its type (a fact `typed`), and the selections of its fields are its fields.
-- `unused`, a quantifier, universal or existential, over parameters whose types have values, as
-  integers, booleans and functions into them do (`witness`), of a ground body, is the body.
+
+`unused`, a quantifier of a ground body is the body, is defined here (`unusedCheck`) and checked
+in `Inox/Closures.lean`, as it keeps the truth of the quantifier and not its value.
 -/
 
 namespace Inox.Simplified
@@ -4125,15 +4125,21 @@ def inhabited : List Param → Bool
   | [] => true
   | .Param _ T :: ps => (witness T).isSome && inhabited ps
 
-/-- `unused`: a quantifier over parameters whose types have values, of a ground body, is the
-body. -/
+/-- `unused`: a quantifier, universal or existential, of a ground Boolean body, is the body, over
+parameters whose types have values, or where the body is the value that the quantifier has over
+no values (`true` for a universal one, `false` for an existential one). An existential quantifier
+is the negation of the universal quantifier of the negation of its body. -/
 def unusedCheck (t t' : Expr) : Bool :=
   match t with
-  | .Forall ps b => exprEq 1000 b t' && inhabited ps && (geval 1000 b).isSome
-  | .Not (.Forall ps (.Not b)) =>
-    exprEq 1000 b t' && inhabited ps &&
+  | .Forall ps b =>
+    exprEq 1000 b t' &&
       match geval 1000 b with
-      | some (.BoolV _) => true
+      | some (.BoolV x) => inhabited ps || x
+      | _ => false
+  | .PropNot (.Forall ps (.Not b)) =>
+    exprEq 1000 b t' &&
+      match geval 1000 b with
+      | some (.BoolV x) => inhabited ps || !x
       | _ => false
   | _ => false
 

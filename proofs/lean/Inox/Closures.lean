@@ -20,6 +20,13 @@ renamings of lambdas and of the closures in sets (`vfCheck`), applications of la
 literals (`betaCheck`), renamings of lets of literals (`letLitCheck`) and memberships of
 closures (`memberCheck`). `stepsApplyX` applies the steps of a simplification with those of
 `Inox.Simplified` and these.
+
+At the positions of propositions, through their connectives and quantifiers, a step only needs to
+keep whether the proposition holds or fails (`RefinesT`, `rewriteT`), which every step that keeps
+values up to closures does (`refinesT_of`), and which is what the constraints of the input are
+read for. `unused` keeps that only: a quantifier, universal or existential, of a ground Boolean
+body holds or fails as the body does, over parameters whose types have values
+(`unusedCheck_refinesT`).
 -/
 
 namespace Inox.Closures
@@ -2607,16 +2614,359 @@ def renameStep (e : Expr) (s : Step) : Step :=
     | _, _ => s
   else s
 
-/-- `e` after the step `s0`, if it holds, in a program whose functions are `fns`, whose
-constructors are `cs` and that compares functions where `fe`, where the facts `Fs` hold: a step
-that doesn't keep the value through the operands of `rewriteAt` may keep it up to closures,
-through those of `rewriteX`, where the sorts have no equalities of their own. -/
-def stepX (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : Bool)
-    (Fs : List Fact) (e : Expr) (s0 : Step) : Option Expr :=
-  let s := renameStep e s0
+/-! ## Steps that keep the truth of propositions
+
+A step at a position of a proposition, through its negations, conjunctions, disjunctions,
+implications and quantifiers, only needs to keep whether it holds or fails (`RefinesT`): a
+quantifier is not a value of its body, but over values that the body doesn't depend on, it holds
+or fails as its body does (`unusedCheck`). -/
+
+/-- `t'` refines `t` as a proposition: in every environment where the facts hold, wherever `t`
+holds or fails, `t'` holds or fails alike, with some fuel. -/
+def RefinesT (O : Oracle) (P : Program) (Fs : List Fact) (t t' : Expr) : Prop :=
+  ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
+    ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r
+
+section
+variable {O : Oracle} {P : Program}
+
+theorem refinesT_refl {Fs : List Fact} {t : Expr} : RefinesT O P Fs t t :=
+  fun fuel _ _ _ ht => ⟨fuel, ht⟩
+
+theorem refinesT_of (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
+    (h : RefinesX (O := O) (P := P) Fs t t') : RefinesT O P Fs t t' :=
+  fun _ _ _ hF ht => refinesG_truth hO (refinesG_of (G := []) h) hF (fun _ _ h => by simp at h) ht
+
+/-- A truth at a fuel is the same at more fuel. -/
+theorem truth_up (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {e : Expr} {r : Bool}
+    (h : ftruth noGraph O P n env e = .Ok r) : ftruth noGraph O P m env e = .Ok r :=
+  (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) hnm e env).ok h
+
+theorem refinesT_trans (hO : O.Sound) {Fs : List Fact} {a b c : Expr} (h1 : RefinesT O P Fs a b)
+    (h2 : RefinesT O P Fs b c) : RefinesT O P Fs a c := by
+  intro fuel env r hF ht
+  obtain ⟨m, hm⟩ := h1 fuel env r hF ht
+  exact h2 ((fuel.toNat + m.toNat : Nat) : Int) env r
+    (facts_mono hO (show fuel ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) hF)
+    (truth_up hO (show m ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) hm)
+
+theorem refinesT_PropNot {Fs : List Fact} {a a' : Expr} (h : RefinesT O P Fs a a') :
+    RefinesT O P Fs (.PropNot a) (.PropNot a') := by
+  intro fuel env r hF ht
+  rw [ftruthA] at ht
+  split at ht
+  · next x hx =>
+    cases ht
+    obtain ⟨m, hm⟩ := h fuel env x hF hx
+    exact ⟨m, by rw [ftruthA, hm]⟩
+  · cases ht
+  · cases ht
+
+/-- A quantifier of a body that refines another as a proposition holds or fails where that of
+the other does. -/
+theorem refinesT_Forall (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' : Expr}
+    (h : RefinesT O P [] b b') : RefinesT O P Fs (.Forall ps b) (.Forall ps b') := by
+  intro fuel env r _ hk
+  rw [Inox.FMono.ftruth_forall] at hk
+  suffices hs : asmC noGraph O P env ps b' = some r from
+    ⟨1, (Inox.FMono.ftruth_forall _ _ _ 1 _ _ _ _).2 hs⟩
+  have key : ∀ vs m x, ftinstance noGraph O P m env ps vs b = .Ok x →
+      ∃ m', ftinstance noGraph O P m' env ps vs b' = .Ok x := by
+    intro vs m x ha
+    cases env with
+    | Env tys vars =>
+    simp only [ftinstanceA] at ha ⊢
+    cases hb : bind_all (param_ids ps) vs with
+    | Ok bs =>
+      rw [hb] at ha
+      simp only at ha ⊢
+      exact h m _ x (fun _ h => by simp at h) ha
+    | _ => rw [hb] at ha; cases ha
+  cases r with
+  | false =>
+    obtain ⟨hw, vs, hvs, m, hm⟩ := (Inox.FMono.asmC_false_iff hO).1 hk
+    obtain ⟨m', hm'⟩ := key vs m false hm
+    exact (Inox.FMono.asmC_false_iff hO).2 ⟨hw, vs, hvs, m', hm'⟩
+  | true =>
+    obtain ⟨hw, ht⟩ := (Inox.FMono.asmC_true_iff hO).1 hk
+    exact (Inox.FMono.asmC_true_iff hO).2
+      ⟨hw, fun vs hvs => let ⟨m, hm⟩ := ht vs hvs; key vs m true hm⟩
+
+theorem all_up (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {es : List Expr} {r : Bool}
+    (h : ftruth_all noGraph O P n env es = .Ok r) : ftruth_all noGraph O P m env es = .Ok r := by
+  have := truth_up hO hnm (e := .PropAnd es) (by rw [ftruthA]; exact h)
+  rwa [ftruthA] at this
+
+theorem any_up (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {es : List Expr} {r : Bool}
+    (h : ftruth_any noGraph O P n env es = .Ok r) : ftruth_any noGraph O P m env es = .Ok r := by
+  have := truth_up hO hnm (e := .PropOr es) (by rw [ftruthA]; exact h)
+  rwa [ftruthA] at this
+
+theorem all_at (hO : O.Sound) {Fs : List Fact} {t t' : Expr} (h : RefinesT O P Fs t t')
+    {fuel : Int} {env : Env} (hF : ∀ f ∈ Fs, f.Holds O P fuel env) (post : List Expr) :
+    ∀ (pre : List Expr) {r : Bool}, ftruth_all noGraph O P fuel env (pre ++ t :: post) = .Ok r →
+      ∃ m, ftruth_all noGraph O P m env (pre ++ t' :: post) = .Ok r
+  | [], r, ht => by
+    simp only [List.nil_append] at ht ⊢
+    rw [ftruth_allA] at ht
+    split at ht
+    · next x hx =>
+      obtain ⟨m, hm⟩ := h fuel env x hF hx
+      refine ⟨((fuel.toNat + m.toNat : Nat) : Int), ?_⟩
+      rw [ftruth_allA, truth_up hO (show m ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) hm]
+      split at ht
+      · next hx1 =>
+        dsimp only; rw [dif_pos hx1]
+        exact all_up hO (show fuel ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) ht
+      · next hx1 => dsimp only; rw [dif_neg hx1]; exact ht
+    · cases ht
+    · cases ht
+  | a :: pre, r, ht => by
+    simp only [List.cons_append] at ht ⊢
+    rw [ftruth_allA] at ht
+    split at ht
+    · next x hx =>
+      split at ht
+      · next hx1 =>
+        obtain ⟨m, hm⟩ := all_at hO h hF post pre ht
+        refine ⟨((fuel.toNat + m.toNat : Nat) : Int), ?_⟩
+        rw [ftruth_allA,
+          truth_up hO (show fuel ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) hx]
+        dsimp only; rw [dif_pos hx1]
+        exact all_up hO (show m ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) hm
+      · next hx1 =>
+        exact ⟨fuel, by rw [ftruth_allA, hx]; dsimp only; rw [dif_neg hx1]; exact ht⟩
+    · cases ht
+    · cases ht
+
+theorem any_at (hO : O.Sound) {Fs : List Fact} {t t' : Expr} (h : RefinesT O P Fs t t')
+    {fuel : Int} {env : Env} (hF : ∀ f ∈ Fs, f.Holds O P fuel env) (post : List Expr) :
+    ∀ (pre : List Expr) {r : Bool}, ftruth_any noGraph O P fuel env (pre ++ t :: post) = .Ok r →
+      ∃ m, ftruth_any noGraph O P m env (pre ++ t' :: post) = .Ok r
+  | [], r, ht => by
+    simp only [List.nil_append] at ht ⊢
+    rw [ftruth_anyA] at ht
+    split at ht
+    · next x hx =>
+      obtain ⟨m, hm⟩ := h fuel env x hF hx
+      refine ⟨((fuel.toNat + m.toNat : Nat) : Int), ?_⟩
+      rw [ftruth_anyA, truth_up hO (show m ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) hm]
+      split at ht
+      · next hx1 => dsimp only; rw [dif_pos hx1]; exact ht
+      · next hx1 =>
+        dsimp only; rw [dif_neg hx1]
+        exact any_up hO (show fuel ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) ht
+    · cases ht
+    · cases ht
+  | a :: pre, r, ht => by
+    simp only [List.cons_append] at ht ⊢
+    rw [ftruth_anyA] at ht
+    split at ht
+    · next x hx =>
+      split at ht
+      · next hx1 =>
+        exact ⟨fuel, by rw [ftruth_anyA, hx]; dsimp only; rw [dif_pos hx1]; exact ht⟩
+      · next hx1 =>
+        obtain ⟨m, hm⟩ := any_at hO h hF post pre ht
+        refine ⟨((fuel.toNat + m.toNat : Nat) : Int), ?_⟩
+        rw [ftruth_anyA,
+          truth_up hO (show fuel ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) hx]
+        dsimp only; rw [dif_neg hx1]
+        exact any_up hO (show m ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) hm
+    · cases ht
+    · cases ht
+
+theorem refinesT_PropAnd (hO : O.Sound) {Fs : List Fact} {t t' : Expr} {i : Nat}
+    {es post : List Expr} (hd : es.drop i = t :: post) (h : RefinesT O P Fs t t') :
+    RefinesT O P Fs (.PropAnd es) (.PropAnd (es.take i ++ t' :: post)) := by
+  intro fuel env r hF ht
+  rw [ftruthA, ← List.take_append_drop i es, hd] at ht
+  obtain ⟨m, hm⟩ := all_at hO h hF post (es.take i) ht
+  exact ⟨m, by rw [ftruthA]; exact hm⟩
+
+theorem refinesT_PropOr (hO : O.Sound) {Fs : List Fact} {t t' : Expr} {i : Nat}
+    {es post : List Expr} (hd : es.drop i = t :: post) (h : RefinesT O P Fs t t') :
+    RefinesT O P Fs (.PropOr es) (.PropOr (es.take i ++ t' :: post)) := by
+  intro fuel env r hF ht
+  rw [ftruthA, ← List.take_append_drop i es, hd] at ht
+  obtain ⟨m, hm⟩ := any_at hO h hF post (es.take i) ht
+  exact ⟨m, by rw [ftruthA]; exact hm⟩
+
+theorem refinesT_PropImplies_1 (hO : O.Sound) {Fs : List Fact} {a a' b : Expr}
+    (h : RefinesT O P Fs a a') : RefinesT O P Fs (.PropImplies a b) (.PropImplies a' b) := by
+  intro fuel env r hF ht
+  rw [ftruthA] at ht
+  split at ht
+  · next x hx =>
+    obtain ⟨m, hm⟩ := h fuel env x hF hx
+    refine ⟨((fuel.toNat + m.toNat : Nat) : Int), ?_⟩
+    rw [ftruthA, truth_up hO (show m ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) hm]
+    split at ht
+    · next hx1 =>
+      dsimp only; rw [dif_pos hx1]
+      exact truth_up hO (show fuel ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) ht
+    · next hx1 => dsimp only; rw [dif_neg hx1]; exact ht
+  · cases ht
+  · cases ht
+
+theorem refinesT_PropImplies_2 (hO : O.Sound) {Fs : List Fact} {a b b' : Expr}
+    (h : RefinesT O P Fs b b') : RefinesT O P Fs (.PropImplies a b) (.PropImplies a b') := by
+  intro fuel env r hF ht
+  rw [ftruthA] at ht
+  split at ht
+  · next x hx =>
+    split at ht
+    · next hx1 =>
+      obtain ⟨m, hm⟩ := h fuel env r hF ht
+      refine ⟨((fuel.toNat + m.toNat : Nat) : Int), ?_⟩
+      rw [ftruthA, truth_up hO (show fuel ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) hx]
+      dsimp only; rw [dif_pos hx1]
+      exact truth_up hO (show m ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) hm
+    · next hx1 => exact ⟨fuel, by rw [ftruthA, hx]; dsimp only; rw [dif_neg hx1]; exact ht⟩
+  · cases ht
+  · cases ht
+
+/-- A quantifier of a ground Boolean body `c`, whose value is `x`, holds or fails as `x` says,
+unless it holds over parameters whose types may have no values. -/
+theorem forall_ground (hO : O.Sound) {n : Nat} {ps : List Param} {c : Expr} {x y : Bool}
+    {env : Env} (hc : geval n c = some (.BoolV x))
+    (ht : asmC noGraph O P env ps c = some y) :
+    y = x ∨ (y = true ∧ inhabited ps = false) := by
+  have hinst : ∀ vs m z, ftinstance noGraph O P m env ps vs c = .Ok z → z = x := by
+    intro vs m z hz
+    cases env with
+    | Env tys vars =>
+    simp only [ftinstanceA] at hz
+    split at hz
+    · rw [Inox.FMono.ftruth_of_bool (geval_eval hO n c hc)] at hz
+      cases hz; rfl
+    · cases hz
+    · cases hz
+  cases y with
+  | false =>
+    obtain ⟨_, vs, _, m, hm⟩ := (Inox.FMono.asmC_false_iff hO).1 ht
+    exact .inl (hinst vs m false hm)
+  | true =>
+    cases hi : inhabited ps with
+    | false => exact .inr ⟨rfl, rfl⟩
+    | true =>
+      obtain ⟨_, hall⟩ := (Inox.FMono.asmC_true_iff hO).1 ht
+      obtain ⟨vs, hvs⟩ := inhabited_vals hO ps hi env
+      obtain ⟨m, hm⟩ := hall vs hvs
+      exact .inl (hinst vs m true hm)
+
+/-- `unused` keeps the truth of the quantifier that it drops. -/
+theorem unusedCheck_refinesT (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
+    (h : unusedCheck t t' = true) : RefinesT O P Fs t t' := by
+  intro fuel env r _ ht
+  unfold unusedCheck at h
+  split at h
+  · next ps b =>
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨hb, hg⟩ := h
+    rw [← Inox.Lowered.exprEq_eq _ _ _ hb]
+    split at hg
+    · next x hgx =>
+      rw [Inox.FMono.ftruth_forall] at ht
+      refine ⟨fuel, ?_⟩
+      rw [Inox.FMono.ftruth_of_bool (geval_eval hO 1000 b hgx)]
+      rcases forall_ground hO hgx ht with rfl | ⟨rfl, hi⟩
+      · rfl
+      · simp [hi] at hg; rw [hg]
+    · cases hg
+  · next ps b =>
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨hb, hg⟩ := h
+    rw [← Inox.Lowered.exprEq_eq _ _ _ hb]
+    split at hg
+    · next x hgx =>
+      rw [ftruthA] at ht
+      split at ht
+      · next y hy =>
+        cases ht
+        rw [Inox.FMono.ftruth_forall] at hy
+        refine ⟨fuel, ?_⟩
+        rw [Inox.FMono.ftruth_of_bool (geval_eval hO 1000 b hgx)]
+        rcases forall_ground hO (geval_not hgx) hy with rfl | ⟨rfl, hi⟩
+        · simp
+        · simp [hi] at hg; rw [hg]; rfl
+      · cases ht
+      · cases ht
+    · cases hg
+  · cases h
+
+end
+
+/-- `e` where the subterm at the position `p` is what `r` makes of it, through the connectives
+of propositions and the quantifiers: at the other positions, it is what `fb` makes of the term
+under the position, with the facts `Fs`. In the body of a quantifier, the facts are none. The
+body of an existential quantifier, `(not (forall ps (not b)))`, is its position 2. -/
+def rewriteT (r : List Fact → Expr → Option Expr)
+    (fb : List Fact → List Nat → Expr → Option Expr) :
+    List Fact → List Nat → Expr → Option Expr
+  | Fs, [], e => (r Fs e).or (fb Fs [] e)
+  | Fs, 1 :: p, .PropNot a => (rewriteT r fb Fs p a).map .PropNot
+  | _, 2 :: p, .PropNot (.Forall ps (.PropNot b)) =>
+    (rewriteT r fb [] p b).map fun b' => .PropNot (.Forall ps (.PropNot b'))
+  | _, 2 :: p, .PropNot (.Forall ps (.Not b)) =>
+    (fb [] p b).map fun b' => .PropNot (.Forall ps (.Not b'))
+  | _, 2 :: p, .Forall ps b => (rewriteT r fb [] p b).map (.Forall ps ·)
+  | Fs, (i + 1) :: p, .PropAnd es => (atIdx (rewriteT r fb Fs p) i es).map .PropAnd
+  | Fs, (i + 1) :: p, .PropOr es => (atIdx (rewriteT r fb Fs p) i es).map .PropOr
+  | Fs, 1 :: p, .PropImplies a b => (rewriteT r fb Fs p a).map (.PropImplies · b)
+  | Fs, 2 :: p, .PropImplies a b => (rewriteT r fb Fs p b).map (.PropImplies a ·)
+  | Fs, p, e => fb Fs p e
+
+section
+variable {O : Oracle} {P : Program}
+
+theorem rewriteT_refines (hO : O.Sound) {r : List Fact → Expr → Option Expr}
+    {fb : List Fact → List Nat → Expr → Option Expr}
+    (hr : ∀ Fs t t', r Fs t = some t' → RefinesT O P Fs t t')
+    (hfb : ∀ Fs p t t', fb Fs p t = some t' → RefinesX (O := O) (P := P) Fs t t') :
+    ∀ (Fs : List Fact) (p : List Nat) (e e' : Expr),
+      rewriteT r fb Fs p e = some e' → RefinesT O P Fs e e'
+  | Fs, p, e, e', h => by
+    unfold rewriteT at h
+    split at h
+    · rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
+      · exact hr _ _ _ h
+      · exact refinesT_of hO (hfb _ _ _ _ h)
+    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refinesT_PropNot (rewriteT_refines hO hr hfb _ _ _ _ ha)
+    · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refinesT_PropNot (refinesT_Forall hO (refinesT_PropNot
+        (rewriteT_refines hO hr hfb _ _ _ _ hb)))
+    · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refinesT_PropNot (refinesT_Forall hO (refinesT_of hO
+        (refinesX_of_G (refinesX_Not (refinesG_of (hfb _ _ _ _ hb))))))
+    · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refinesT_Forall hO (rewriteT_refines hO hr hfb _ _ _ _ hb)
+    · obtain ⟨es', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      obtain ⟨t, t', post, hd, ht', rfl⟩ := atIdx_some ht
+      exact refinesT_PropAnd hO hd (rewriteT_refines hO hr hfb _ _ _ _ ht')
+    · obtain ⟨es', ht, rfl⟩ := Option.map_eq_some_iff.mp h
+      obtain ⟨t, t', post, hd, ht', rfl⟩ := atIdx_some ht
+      exact refinesT_PropOr hO hd (rewriteT_refines hO hr hfb _ _ _ _ ht')
+    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refinesT_PropImplies_1 hO (rewriteT_refines hO hr hfb _ _ _ _ ha)
+    · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact refinesT_PropImplies_2 hO (rewriteT_refines hO hr hfb _ _ _ _ hb)
+    · exact refinesT_of hO (hfb _ _ _ _ h)
+termination_by _ p => p.length
+decreasing_by all_goals (simp_wf; (try simp_all); (try omega))
+
+end
+
+/-- `e` after the step `s`, if it holds, at the position `p`, in a program whose functions are
+`fns`, whose constructors are `cs` and that compares functions where `fe`, where the facts `Fs`
+hold: a step that doesn't keep the value through the operands of `rewriteAt` may keep it up to
+closures, through those of `rewriteX`, where the sorts have no equalities of their own. -/
+def stepV (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : Bool) (s : Step)
+    (Fs : List Fact) (p : List Nat) (e : Expr) : Option Expr :=
   match rewriteAt (fun Fs t => if ruleCheck cs ss s.rule Fs t s.result ||
       Inox.Steps.stepCheck s.rule Fs t s.result then some s.result
-      else none) (fun Fs t t' => revCheck cs ss s.rule Fs t t') Fs s.pos e with
+      else none) (fun Fs t t' => revCheck cs ss s.rule Fs t t') Fs p e with
   | some e1 => some e1
   | none =>
     if noEq ss then
@@ -2628,8 +2978,17 @@ def stepX (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : 
           (s.rule == "beta" && (betaCheck t s.result || betaVarCheck t s.result)) ||
           (s.rule == "logic" && (letLitCheck t s.result || testerCheck t s.result)) ||
           (s.rule == "expand" && gExpand G t s.result) then some s.result else none)
-        Fs [] s.pos e
+        Fs [] p e
     else none
+
+/-- `e` after the step `s0`, if it holds (`stepV`), or, at a position of a proposition, if it
+keeps its truth (`rewriteT`): `unused` drops a quantifier. -/
+def stepX (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : Bool)
+    (Fs : List Fact) (e : Expr) (s0 : Step) : Option Expr :=
+  let s := renameStep e s0
+  (stepV cs ss fns fe s Fs s.pos e).or
+    (rewriteT (fun _ t => if s.rule == "unused" && unusedCheck t s.result then some s.result
+      else none) (stepV cs ss fns fe s) Fs s.pos e)
 
 /-- `e` after the steps `ss`, if each of them holds (`stepX`). -/
 def stepsApplyX (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : Bool)
@@ -2644,18 +3003,18 @@ def stepsPartialX (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef
   | [], e => e
   | s0 :: steps, e => stepsPartialX cs ss fns fe Fs steps ((stepX cs ss fns fe Fs e s0).getD e)
 
-/-- A step that holds refines the expression that it starts from, up to closures. -/
-theorem stepX_refines {O : Oracle} {P : Program} {fns : List FunDef}
+/-- A step that holds at a position refines the expression that it starts from, up to
+closures. -/
+theorem stepV_refines {O : Oracle} {P : Program} {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
     {eqm : FunctionEquality} (hO : O.Sound) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
-    (hfe : fe = false → funEq P = false) (Fs : List Fact) (s0 : Step) (e e1 : Expr)
-    (h : stepX cs ss fns fe Fs e s0 = some e1) : RefinesX (O := O) (P := P) Fs e e1 := by
-  simp only [stepX] at h
-  generalize renameStep e s0 = s at h
+    (hfe : fe = false → funEq P = false) (s : Step) (Fs : List Fact) (p : List Nat) (e e1 : Expr)
+    (h : stepV cs ss fns fe s Fs p e = some e1) : RefinesX (O := O) (P := P) Fs e e1 := by
+  simp only [stepV] at h
   split at h
   · next e2 h1 =>
     cases h
-    refine refinesX_of (rewriteAt_refines hO ?_ ?_ Fs s.pos e e1 h1)
+    refine refinesX_of (rewriteAt_refines hO ?_ ?_ Fs p e e1 h1)
     · intro Fs t t' ht
       split at ht
       · next hc =>
@@ -2679,7 +3038,7 @@ theorem stepX_refines {O : Oracle} {P : Program} {fns : List FunDef}
       have hEq := fun c => (hP ▸ sort_equality_none (fs := fns) (is := is) (eqm := eqm) hne c :
         sort_equality P c = none)
       refine refinesX_of_G (rewriteX_refines hO hEq hfe (fun c hc tps => construct_noinv' hO hP hc)
-        (fun Fs G t t' ht => ?_) Fs [] s.pos e e1 h)
+        (fun Fs G t t' ht => ?_) Fs [] p e e1 h)
       split at ht
       · next hc =>
         cases ht
@@ -2703,35 +3062,54 @@ theorem stepX_refines {O : Oracle} {P : Program} {fns : List FunDef}
       · cases ht
     · cases h
 
-/-- The steps that hold refine the expression that they start from, up to closures. -/
+/-- A step that holds refines the expression that it starts from as a proposition. -/
+theorem stepX_refines {O : Oracle} {P : Program} {fns : List FunDef}
+    {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
+    {eqm : FunctionEquality} (hO : O.Sound) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
+    (hfe : fe = false → funEq P = false) (Fs : List Fact) (s0 : Step) (e e1 : Expr)
+    (h : stepX cs ss fns fe Fs e s0 = some e1) : RefinesT O P Fs e e1 := by
+  simp only [stepX] at h
+  generalize renameStep e s0 = s at h
+  rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
+  · exact refinesT_of hO (stepV_refines hO hP hfe s Fs s.pos e e1 h)
+  · refine rewriteT_refines hO (fun Fs t t' ht => ?_)
+      (fun Fs p t t' ht => stepV_refines hO hP hfe s Fs p t t' ht) Fs s.pos e e1 h
+    split at ht
+    · next hc =>
+      cases ht
+      simp only [Bool.and_eq_true] at hc
+      exact unusedCheck_refinesT hO hc.2
+    · cases ht
+
+/-- The steps that hold refine the expression that they start from as a proposition. -/
 theorem stepsApplyX_refines {O : Oracle} {P : Program} {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
     {eqm : FunctionEquality} (hO : O.Sound) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
     (hfe : fe = false → funEq P = false) (Fs : List Fact) :
     ∀ (steps : List Step) (e e' : Expr), stepsApplyX cs ss fns fe Fs steps e = some e' →
-      RefinesX (O := O) (P := P) Fs e e'
+      RefinesT O P Fs e e'
   | [], e, e', h => by
-    simp [stepsApplyX] at h; subst h; exact refinesX_of refines_refl
+    simp [stepsApplyX] at h; subst h; exact refinesT_refl
   | s0 :: steps, e, e', h => by
     simp only [stepsApplyX] at h
     obtain ⟨e1, h1, h2⟩ := Option.bind_eq_some_iff.mp h
-    exact refinesX_trans (stepX_refines hO hP hfe Fs s0 e e1 h1)
+    exact refinesT_trans hO (stepX_refines hO hP hfe Fs s0 e e1 h1)
       (stepsApplyX_refines hO hP hfe Fs steps e1 e' h2)
 
-/-- The steps of a simplification that hold refine the expression that they start from, up to
-closures. -/
+/-- The steps of a simplification that hold refine the expression that they start from as a
+proposition. -/
 theorem stepsPartialX_refines {O : Oracle} {P : Program} {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
     {eqm : FunctionEquality} (hO : O.Sound) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
     (hfe : fe = false → funEq P = false) (Fs : List Fact) :
     ∀ (steps : List Step) (e : Expr),
-      RefinesX (O := O) (P := P) Fs e (stepsPartialX cs ss fns fe Fs steps e)
-  | [], e => refinesX_of refines_refl
+      RefinesT O P Fs e (stepsPartialX cs ss fns fe Fs steps e)
+  | [], e => refinesT_refl
   | s0 :: steps, e => by
     simp only [stepsPartialX]
-    refine refinesX_trans ?_ (stepsPartialX_refines hO hP hfe Fs steps _)
+    refine refinesT_trans hO ?_ (stepsPartialX_refines hO hP hfe Fs steps _)
     cases h : stepX cs ss fns fe Fs e s0 with
-    | none => exact refinesX_of refines_refl
+    | none => exact refinesT_refl
     | some e1 => exact stepX_refines hO hP hfe Fs s0 e e1 h
 
 /-- Whether `e` never evaluates to `true` (`never` is `true`) or never to `false`, `n` deep: a

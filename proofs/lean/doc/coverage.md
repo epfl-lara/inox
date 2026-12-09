@@ -156,14 +156,14 @@ The cases of `Rule` in `src/main/scala/inox/solvers/unrolling/RuleKernel.scala`.
 
 ## Rules of the steps of the simplification
 
-The names that the simplifier records its steps under, in `src/main/scala/inox`. 19 in all: 8 values, 3 closures, 8 none.
+The names that the simplifier records its steps under, in `src/main/scala/inox`. 19 in all: 8 values, 4 closures, 7 none.
 
 | Name | State | Witness | Note |
 | --- | --- | --- | --- |
 | `expand` | values | `smtlib3/simplifications/ground-terms-that-evaluate.smt3` |  |
 | `beta` | closures | `smtlib3/simplifications/functions-in-sets-and-fields-extensional.smt3` |  |
 | `logic` | values | `smtlib3/simplifications/functions-in-sets-and-fields-extensional.smt3` |  |
-| `unused` | none | `smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3` | No check: a certificate with such a step trusts its lowering. |
+| `unused` | closures | `smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3` | As a proposition: a quantifier, universal or existential, of a ground Boolean body holds or fails as the body does, over parameters whose types have values (`unusedCheck_refinesT`). A step that drops some of the parameters only is not checked. |
 | `drop-variables` | none | `smtlib3/simplifications/lifted-assumptions-dropped-variables-and-folded-terms.smt3` | No check: a certificate with such a step trusts its lowering. |
 | `prenex` | none | `smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3` | No check: a certificate with such a step trusts its lowering. |
 | `merge` | none | `smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3` | No check: a certificate with such a step trusts its lowering. |
