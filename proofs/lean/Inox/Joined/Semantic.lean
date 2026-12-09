@@ -21,7 +21,8 @@ that hold, and reaches no equality of functions (`ExtEquals`), which `ftruth` le
 
 namespace Inox.Joined
 
-open Inox.Semantics
+open Inox.Semantics Inox.Bridge Inox.Lowered Logos
+open Inox.Simplified (OfTy)
 
 /-- Values of the variables of the input, of their types as in `InputSolution`, that make each
 constraint of the input hold in the semantics, as the oracle answers `holds` (where the question
