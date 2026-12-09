@@ -3940,7 +3940,7 @@ def pair_type (rho : List IdPair) (t : Ty) (u : Ty) : Option (List IdPair) :=
   | (Ty.ADTType sort1 args1) =>
     (match u with
     | (Ty.ADTType sort2 args2) =>
-      (join_pairs (pairs_if (decide (sort1 = sort2))) (pair_types rho args1 args2))
+      (join_pairs (pairs_if (decide (sort1 = sort2))) (join_pairs (pairs_if (decide (args1 = args2))) (pair_types rho args1 args2)))
     | _ =>
       Option.none)
   | (Ty.RefinementType id1 base1 prop1) =>

@@ -2643,8 +2643,10 @@ Two expressions match when they are the same up to the names of their bound
 variables. Matching them gives the pairs of their free variables, which no
 binder of theirs pairs, at the positions where they occur. The types that an
 expression gives to a call, a constructor, a set, a bag or a map are also the
-same texts, as values and the environments of calls hold them: only the types
-of parameters, in lambdas, quantifiers and types, are matched up to names.
+same texts, as values and the environments of calls hold them, and so are the
+type arguments of an ADT type, which the typing of its values binds for the
+fields and gives to the invariant: only the types of parameters, in lambdas,
+quantifiers and types, are matched up to names.
 
 ```inox-sem
 (datatype IdPair
@@ -3104,7 +3106,7 @@ of parameters, in lambdas, quantifiers and types, are matched up to names.
   (match u ((FunctionType from2 to2) (join-pairs (pair-types rho from1 from2) (pair-type rho to1 to2))) (_ (None))))
 
 (case pair-type (ADTType sort1 args1)
-  (match u ((ADTType sort2 args2) (join-pairs (pairs-if (= sort1 sort2)) (pair-types rho args1 args2))) (_ (None))))
+  (match u ((ADTType sort2 args2) (join-pairs (pairs-if (= sort1 sort2)) (join-pairs (pairs-if (= args1 args2)) (pair-types rho args1 args2)))) (_ (None))))
 
 (case pair-type (RefinementType id1 base1 prop1)
   (match u ((RefinementType id2 base2 prop2) (join-pairs (pair-type rho base1 base2) (pair-expr (Cons (IdPair id1 id2) rho) prop1 prop2))) (_ (None))))

@@ -4059,7 +4059,7 @@ object Semantics {
         })
       case ADTType(sort1, args1) =>
         ((u) match {
-          case ADTType(sort2, args2) => join_pairs(pairs_if((sort1 == sort2)), pair_types(rho, args1, args2))
+          case ADTType(sort2, args2) => join_pairs(pairs_if((sort1 == sort2)), join_pairs(pairs_if((args1 == args2)), pair_types(rho, args1, args2)))
           case _ => None()
         })
       case RefinementType(id1, base1, prop1) =>
