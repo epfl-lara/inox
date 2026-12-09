@@ -55,12 +55,16 @@ trait TemplateGenerator { self: Templates =>
     case RefinementType(r, pred) if r.getType == BooleanType() &&
         (modes.assumeChecked || tfd.params.forall(vd => !(ContractUnrolling `unroll` vd.tpe))) =>
       val inst = exprOps.freshenLocals(exprOps.replaceFromSymbols((tfd.params.map(_.toVariable) zip args).toOrderedMap, pred))
-      def at(b: Boolean): Expr = exprOps.postMap {
-        case Equals(BooleanLiteral(l), e) => Some(if (l) e else Not(e))
-        case Equals(e, BooleanLiteral(l)) => Some(if (l) e else Not(e))
-        case _ => None
-      } (exprOps.replaceFromSymbols(OrderedMap(r.toVariable -> BooleanLiteral(b)), inst))
-      Some((at(true), at(false)))
+      // `{ r | r == p }` is `p` where the result is true and `!p` where it is false; any other
+      // refinement is itself, at `r = true` and at `r = false`
+      val res = r.toVariable
+      inst match {
+        case Equals(`res`, p) if !exprOps.variablesOf(p).contains(res) => Some((p, Not(p)))
+        case Equals(p, `res`) if !exprOps.variablesOf(p).contains(res) => Some((p, Not(p)))
+        case _ =>
+          def at(b: Boolean): Expr = exprOps.replaceFromSymbols(OrderedMap(res -> BooleanLiteral(b)), inst)
+          Some((at(true), at(false)))
+      }
     case _ => None
   }
 
