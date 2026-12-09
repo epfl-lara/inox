@@ -1929,7 +1929,9 @@ def funsOf (t : Table) (ints : Bool) (top : String) (definitions : List Sexp) : 
   definitions.filterMap fun d =>
     let read (tparams : List String) (elem : String) (f : String) (params : List Sexp)
         (ret body : Sexp) : Option Fun :=
-      let c : Ctx := ⟨t, elem, ints, []⟩
+      -- the sorts of the parameters, which give the widths of the bit-vectors (`widthOf`)
+      let ss := params.filterMap fun | .expr [.atom p, sort] => some (p, sort) | _ => none
+      let c : Ctx := ⟨{ t with sorts := ss ++ t.sorts }, elem, ints, []⟩
       match params.mapM fun
         | .expr [.atom p, sort] => (kindOfSort c 100 sort).toOption.map fun k => (p, k)
         | _ => none, (kindOfSort c 100 ret).toOption with

@@ -1092,6 +1092,19 @@ reports the reading with these kinds where the other trusts something and this
 one trusts less, and the reading by members where that still trusts something
 and this one trusts less (`joined`).
 
+A parameter or a result of a function of the input of a refinement has the
+kind of its base sort (`peelRefs` in `readInput`), as a parameter or a result
+of a type alias of it does: the functions of the program of the semantics have
+no types, so that the refinement of a result is not part of the function that
+is read, only a fact about its calls, which the encoders state as the typing
+of a call and the link doesn't derive. A certificate that rests on it then
+trusts that fact, or its lowering.
+
+The width of a bit-vector that a parameter of a function is comes from the
+sort of the parameter (`widthOf` reads the sorts of the parameters, with
+those of the variables of the input), so that the body of a function reads
+the extensions of its parameters.
+
 ### Refined variables
 
 A variable of a refinement of an integer, a Boolean, a real or a bit-vector
