@@ -98,7 +98,7 @@ object Encoders {
             val (ps, xs, range, inBody) = inFuns(g)
             val tparams = bind(ps, ps2, Map.empty, g, f)
             val params = bind(xs, xs2, tparams, g, f)
-            relation.relate(range, range2, tparams)
+            relation.relate(range, range2, tparams ++ params)
             relation.relate(inBody, body, tparams ++ params)
           }
           defined += f
