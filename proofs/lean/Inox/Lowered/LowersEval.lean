@@ -419,6 +419,13 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     simp only [fevalA] at hv
     cases hv
     exact ⟨.char hc, _, ⟨_, rfl, rfl⟩, Bf, fun hu => by omega, fun _ _ => by simp only [fevalA]⟩
+  | unitLit =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [fevalA] at hv
+    cases hv
+    exact ⟨.unit, _, ⟨rfl, rfl⟩, Bf, fun hu => by omega,
+      fun _ _ => by simp only [fevalA, feval_listA]⟩
   | eqConv hk _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
