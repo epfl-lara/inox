@@ -983,16 +983,13 @@ trait TemplateGenerator { self: Templates =>
         // the rules of its symbol (see [[instantiateEquality]]).
         (e1.getType, pol) match {
           // Where the polarity of the equality is known and the type of the result of the sort's
-          // equality function refines it, the equality implies the refinement at `true` where it
-          // must hold, and its negation the refinement at `false` where it must not (see
-          // [[typingByTruth]]). Where the refinement determines the result, as `r == p` does, that
-          // is all that the call says on this path, and the equality isn't unfolded into the call
-          // here (it still has the rules of its symbol); otherwise it is (see [[EqualityTemplate]]).
+          // equality function refines it, the equality is unfolded into the call as anywhere else
+          // (see [[EqualityTemplate]]), and it also implies the refinement at `true` where it must
+          // hold, and its negation the refinement at `false` where it must not (see [[typingByTruth]])
           case (adt: ADTType, Some(p)) if adt.getSort.hasEquality &&
               typingByTruth(adt.getSort.equality.get, Seq(re1, re2)).isDefined =>
             val (holds, fails) = typingByTruth(adt.getSort.equality.get, Seq(re1, re2)).get
-            val determined = holds == Not(fails) || fails == Not(holds)
-            storeEquality(pathVar, re1, re2, defined = determined)
+            storeEquality(pathVar, re1, re2)
             val typing = rec(pathVar, if (p) holds else fails, Some(true))
             storeGuarded(pathVar, if (p) Implies(app, typing) else Implies(Not(app), typing), "typing-by-truth")
             // the application of the equality symbol means the call of the equality function, whose
