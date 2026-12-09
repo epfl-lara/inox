@@ -55,12 +55,19 @@
   aren't in the theorem yet; and the constructs that the lowering doesn't
   relate, whose certificates trust their lowering (`no_input_solution_lowered`)
   or the facts that the check doesn't cover (`no_input_solution_tr`).
-- **The link between the proof and the script.** The checker checks that each
-  assumption of the proof is the text of an assert of the script, up to how
-  cvc5 prints testers (`(is C e)` for `((_ is C) e)`) and the insertion of
-  several elements into a set, once the terms that the
-  proof defines are in place. The theorem is about the assumptions as Logos
-  reads them.
+- **The link between the proof and the script.** Nothing is left to prove
+  here, but the text of the script is not what the theorems are about. The
+  checker checks that each assumption of the proof is the text of an assert of
+  the script, up to how cvc5 prints testers (`(is C e)` for `((_ is C) e)`)
+  and the insertion of several elements into a set, once the terms that the
+  proof defines are in place; that check only refuses a certificate early.
+  What the theorems rely on is `TermSteps.check`
+  ([`Inox/Terms.lean`](../Inox/Terms.lean)): every assumption of the proof, as
+  Logos reads it, is a clause as Logos reads it, or what a trusted step
+  concludes ([What is proved](proved.md)). The clauses are related to the
+  input by `linkCheck` and `sourceCheck`, so each theorem that concludes that
+  the input has no solution (`no_input_solution` and its variants) has these
+  checks as hypotheses, and none mentions the script's own text.
 
 As for Logos itself: its parser is not verified, it doesn't read the constant
 arrays of Inox's maps and bags, which are in cvc5's expert signature (the

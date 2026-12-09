@@ -5,7 +5,9 @@ import Cpc.Spec
 /-!
 What the checker's answer gives, given the soundness of Logos: the assumptions of the proof of a
 certificate that the checker accepts have no model. The checker checks that each is an assert of
-the certificate's script as it is, up to how cvc5 prints testers.
+the certificate's script as it is, up to how cvc5 prints testers, which only refuses a certificate
+early: the theorems that go on to the input rely on `TermSteps.check` instead, which decides that
+each, as Logos reads it, is a clause as Logos reads it (`Inox/RuleSteps.lean`).
 
 The soundness of Logos is a hypothesis here, `LogosSound`, so that this module only needs the
 definitions of Logos. `Inox/Closed.lean` discharges it with the theorem of Logos, whose proofs
