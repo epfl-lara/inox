@@ -5,7 +5,7 @@ expression	Variable	lowered	smtlib3/expressions/tuples.smt3
 expression	Let	lowered	smtlib3/expressions/lets-lambdas-and-applications.smt3	
 expression	Application	lowered	smtlib3/expressions/lets-lambdas-and-applications.smt3	Under the conditions on function values of [the input and the encoders](input.md#function-values).
 expression	Lambda	lowered	smtlib3/expressions/lets-lambdas-and-applications.smt3	Under the conditions on function values of [the input and the encoders](input.md#function-values).
-expression	Forall	none		Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it.
+expression	Forall	lowered	tip/UNSAT/FunctionMatchers.tip	The quantifiers that are false, and those that hold where their checks pass.
 expression	UninterpretedCall	lowered	smtlib3/expressions/chars-and-unit.smt3	
 expression	Error	lowered	smtlib3/partial-operations/error-is-infeasible.smt3	Lowered to an assumption that never holds.
 expression	FunctionInvocation	lowered	smtlib3/expressions/lets-lambdas-and-applications.smt3	
@@ -107,11 +107,10 @@ expression	MapMerge	lowered	smtlib3/expressions/maps.smt3
 expression	PropAnd	none		Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it.
 expression	PropOr	none		Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it.
 expression	PropImplies	none		Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it.
-expression	PropNot	none		Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it.
+expression	PropNot	lowered		The reader of the checker makes it of a negation or an assumption of a proposition, which the certificate writes as that of a Boolean: no witness is told from the text of a certificate.
 expression	PropEquals	none		Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it.
 expression	PropIf	none		Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it.
-expression	PropAssume	none		Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it.
-expression	BoolForall	lowered	tip/UNSAT/FunctionMatchers.tip	The quantifiers that are false, and those that hold where their checks pass.
+expression	PropAssume	lowered		The reader of the checker makes it of a negation or an assumption of a proposition, which the certificate writes as that of a Boolean: no witness is told from the text of a certificate.
 expression	ExtEquals	none		Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it.
 rule	Define	checked	smtlib3/function-semantics/none-comparisons-with-constructors-without-functions.smt3	Introduces its literal (`no_good_model_of_accept`).
 rule	Enables	checked	tip/UNSAT/FunctionMatchers.tip	The `Enables` rules of a target together introduce it (`no_good_model_of_accept`). A cycle through several definitions is refused.
@@ -135,7 +134,7 @@ rule	LambdaEquality	checked	tip/UNSAT/Lambdas3.scala-0.tip	A fact about function
 step	expand	values	smtlib3/simplifications/ground-terms-that-evaluate.smt3	
 step	beta	closures	smtlib3/simplifications/functions-in-sets-and-fields-extensional.smt3	
 step	logic	values	smtlib3/simplifications/functions-in-sets-and-fields-extensional.smt3	
-step	unused	values	smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3	
+step	unused	none	smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3	No check: a certificate with such a step trusts its lowering.
 step	drop-variables	none	smtlib3/simplifications/lifted-assumptions-dropped-variables-and-folded-terms.smt3	No check: a certificate with such a step trusts its lowering.
 step	prenex	none	smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3	No check: a certificate with such a step trusts its lowering.
 step	merge	none	smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3	No check: a certificate with such a step trusts its lowering.

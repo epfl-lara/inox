@@ -57,10 +57,16 @@ theorem instance_one (env : Env) (x : Id) (T : Ty) (u : Value) (b : Expr) (n : I
     finstance G O P n env [.Param x T] [u] b =
       feval G O P n (.Env (env_types env) (.Binding x u :: env_vars env)) b := by
   cases env
-  simp [finstance, param_ids, bind_all, append_env, env_types, env_vars]
+  simp [finstanceA, param_ids, bind_all, append_env, env_types, env_vars]
+
+/-- The values of a Boolean expression are Booleans. -/
+theorem bool_of_ev {D : List Data} {m : Int} {Γ : List (Id × Ty)} {env : Env} {b : Expr}
+    (ih : Ev G O P D S m Γ b .BooleanType) (hE : EnvTy D Γ env) :
+    ∀ v, feval G O P m env b = .Ok v → ∃ c, v = .BoolV c := fun v hv => by
+  exact hasV_bool (ih _ _ hE hv).1
 
 theorem tr_forall (Γ : List (Id × Ty)) (x : Id) (T : Ty) (b : Expr) :
-    tr D S Γ (.BoolForall [.Param x T] b) =
+    tr D S Γ (.Forall [.Param x T] b) =
       .not (.exists (nm x) (trT D T) (.not (substSmt (boundSubst (ptys D [(x, T)]))
         (tr D S ((x, T) :: Γ) b)))) := by
   simp [tr, paramPairs, exs, ptys]
@@ -92,83 +98,96 @@ theorem eval_exists_false {M : SmtModel} {s : native_String} {T : SmtType} {body
     then SmtValue.Boolean true else SmtValue.Boolean false) = _
   rw [dite_eq_right (fun ⟨w, hT, hc, hv⟩ => h w hT hc hv)]
 
+/-- The agreement of a quantifier: where it holds or fails, its term is true or false, in the
+models where the calls agree with every fuel, as the instances of a quantifier are evaluated
+each with its own fuel. -/
+def QAll (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
+    (Γ : List (Id × Ty)) (ps : List Param) (b : Expr) : Prop :=
+  ∀ env r, EnvTy D Γ env → asmC G O P env ps b = some r →
+    ∀ M, model_wf M → (∀ m, CallsOk G O P D S m M) → VarsOk D Γ env M →
+      __smtx_model_eval M (tr D S Γ (.Forall ps b)) = SmtValue.Boolean r
+
 /-- The agreement of a universal quantifier. -/
 theorem ev_forall (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
-    (hpl : ProgPlain D P) {n : Int}
+    (hpl : ProgPlain D P)
     {Γ : List (Id × Ty)} {x : Id}
     {T : Ty} {b : Expr} (hB : QBinder D S x T) (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
-    (ih : Ev G O P D S n ((x, T) :: Γ) b .BooleanType) :
-    Ev G O P D S n Γ (.BoolForall [.Param x T] b) .BooleanType := by
-  intro env v hE he
+    (ih : ∀ m, Ev G O P D S m ((x, T) :: Γ) b .BooleanType) :
+    QAll G O P D S Γ [.Param x T] b := by
+  intro env r hE he M hw hc hV
   cases env with
   | Env tys vars =>
-  obtain ⟨_, he⟩ := feval_bool_forall_inv he
-  rcases he with ⟨rfl, vs, h1⟩ | ⟨rfl, h3⟩
-  · rcases ftyped_ok hO h1 with ⟨hp, hi⟩ | ⟨_, e⟩
-    · obtain ⟨u, rfl, hu⟩ := (pht_one hO P _ x T vs).1 hp
-      have huT : HasV D u T := hasV_of_has_type hO hS.data hPD hpl hB hu
-      rw [instance_one] at hi
-      obtain ⟨_, hM⟩ := ih _ _ (envTy_bound hE huT) hi
-      refine ⟨trivial, fun M hw hc hV => ?_⟩
-      have hty := typed_trV hS.data M (nm x) huT
-      rw [tr_forall, eval_not_def, eval_exists_true (trV D u) hty.1 hty.2]
-      · rfl
-      rw [eval_not_def, eval_bound hB M _ hb, hM _ (wf_bound hw x T hty.1 hty.2)
-        (callsOk_bound hB hc _) (varsOk_bound hV x T u)]
-      rfl
-    · cases e
-  · refine ⟨trivial, fun M hw hc hV => ?_⟩
-    rw [tr_forall, eval_not_def, eval_exists_false]
+  obtain ⟨_, he⟩ := Inox.FMono.asmC_inv hO he
+  rcases he with ⟨rfl, vs, hp, m, hi⟩ | ⟨rfl, h3⟩
+  · obtain ⟨u, rfl, hu⟩ := (pht_one hO P _ x T vs (qbinder_wf hS.data hPD hpl hB)).1 hp
+    have huT : HasV D u T := hasV_of_has_type hO hS.data hPD hpl hB hu
+    replace hi := Inox.FMono.ftinstance_bool hi
+      (by rw [instance_one]; exact bool_of_ev (ih m) (envTy_bound hE huT))
+    rw [instance_one] at hi
+    obtain ⟨_, hM⟩ := ih m _ _ (envTy_bound hE huT) hi
+    have hty := typed_trV hS.data M (nm x) huT
+    rw [tr_forall, eval_not_def, eval_exists_true (trV D u) hty.1 hty.2]
+    · rfl
+    rw [eval_not_def, eval_bound hB M _ hb, hM _ (wf_bound hw x T hty.1 hty.2)
+      (callsOk_bound hB (hc m) _) (varsOk_bound hV x T u)]
+    rfl
+  · rw [tr_forall, eval_not_def, eval_exists_false]
     · rfl
     intro w hwT hwc hwv
     obtain ⟨u, rfl, huT, hu⟩ := value_of_typeof hO hS.data hPD hpl (.Env tys vars) hB hwT
-    have hpu := (pht_one hO P (.Env tys vars) x T [u]).2 ⟨u, rfl, hu⟩
-    rcases ftyped_ok hO (h3 [u]) with ⟨_, hi⟩ | ⟨hpf, _⟩
-    · rw [instance_one] at hi
-      obtain ⟨_, hM⟩ := ih _ _ (envTy_bound hE huT) hi
-      rw [eval_not_def, eval_bound hB M _ hb, hM _ (wf_bound hw x T hwT hwc) (callsOk_bound hB hc _)
-        (varsOk_bound hV x T u)] at hwv
-      simp [trV, __smtx_model_eval_not, native_not] at hwv
-    · rw [hpu] at hpf; cases hpf
+    have hpu := (pht_one hO P (.Env tys vars) x T [u] (qbinder_wf hS.data hPD hpl hB)).2 ⟨u, rfl, hu⟩
+    obtain ⟨m, hi⟩ := h3 [u] hpu
+    replace hi := Inox.FMono.ftinstance_bool hi
+      (by rw [instance_one]; exact bool_of_ev (ih m) (envTy_bound hE huT))
+    rw [instance_one] at hi
+    obtain ⟨_, hM⟩ := ih m _ _ (envTy_bound hE huT) hi
+    rw [eval_not_def, eval_bound hB M _ hb, hM _ (wf_bound hw x T hwT hwc) (callsOk_bound hB (hc m) _)
+      (varsOk_bound hV x T u)] at hwv
+    simp [trV, __smtx_model_eval_not, native_not] at hwv
 
 /-- The value of Inox of a type of `simpleTy` that the program gives it, in datatypes whose fields
 are of such types and may be refined, is a value of the type for the bridge. -/
 theorem hasV_of_has_type_w (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
     {env : Env} {x : Id} {T : Ty} (hB : QBinder D S x T) {u : Value}
-    (h : O.has_type P env u T = true) : HasV D u T := by
+    (hw : O.WF (.has_type P env u T)) (h : O.has_type P env u T = true) : HasV D u T := by
   rcases hB.data with rfl | rfl | hsd
-  · rw [hO.has_type] at h; cases u <;> simp_all [HasV]
-  · rw [hO.has_type] at h; cases u <;> simp_all [HasV]
-  · exact hasV_of_has_type_k hO hD hsd hPD _ u T env (Nat.lt_succ_self _) hB.ty.1 hB.ty.2 h
+  · rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
+  · rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
+  · exact hasV_of_has_type_k hO hD hsd hPD _ u T env (Nat.lt_succ_self _) hB.ty.1 hB.ty.2 hw h
 
 /-- Where a universal quantifier is true, its body is true at each value of its type, in the
 program, in the models where the calls and the variables agree: whether or not the fields of the
 datatypes are refined, which `ev_forall` doesn't allow. -/
-theorem forall_at (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
+theorem forall_at (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     {Γ : List (Id × Ty)} {x : Id} {T : Ty} {b : Expr} (hB : QBinder D S x T)
     (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
-    (ih : Ev G O P D S n ((x, T) :: Γ) b .BooleanType) {env : Env} (hE : EnvTy D Γ env)
-    (h : feval G O P n env (.BoolForall [.Param x T] b) = .Ok (.BoolV true)) {u : Value}
+    (ih : ∀ m, Ev G O P D S m ((x, T) :: Γ) b .BooleanType) {env : Env} (hE : EnvTy D Γ env)
+    (h : asmC G O P env [.Param x T] b = some true) {u : Value}
     (hu : O.has_type P env u T = true) {M : SmtModel} (hw : model_wf M)
-    (hc : CallsOk G O P D S n M) (hV : VarsOk D Γ env M) :
+    (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M) :
     __smtx_model_eval (native_model_push M (nm x) (trT D T) (trV D u))
       (substSmt (boundSubst (ptys D [(x, T)])) (tr D S ((x, T) :: Γ) b)) =
         SmtValue.Boolean true := by
   cases env with
   | Env tys vars =>
-  have huT : HasV D u T := hasV_of_has_type_w hO hS.data hPD hB hu
-  obtain ⟨_, h⟩ := feval_bool_forall_inv h
+  obtain ⟨hwf, h⟩ := Inox.FMono.asmC_inv hO h
   rcases h with ⟨e, -⟩ | ⟨-, h3⟩
   · cases e
-  have hpu := (pht_one hO P (.Env tys vars) x T [u]).2 ⟨u, rfl, hu⟩
-  rcases ftyped_ok hO (h3 [u]) with ⟨_, hi⟩ | ⟨hpf, _⟩
-  · rw [instance_one] at hi
-    obtain ⟨_, hM⟩ := ih _ _ (envTy_bound hE huT) hi
-    have hty := typed_trV hS.data M (nm x) huT
-    rw [eval_bound hB M _ hb, hM _ (wf_bound hw x T hty.1 hty.2) (callsOk_bound hB hc _)
-      (varsOk_bound hV x T u)]
-    rfl
-  · rw [hpu] at hpf; cases hpf
+  have hwp := hwf [u]
+  have hpu : O.params_have_types P (.Env tys vars) [u] [.Param x T] = true := by
+    rw [hO.params_have_types _ _ _ _ hwp]
+    simp only [hu, Bool.true_and]
+    rw [hO.params_have_types _ _ _ _ (by wf_leaf)]
+  have huT : HasV D u T := hasV_of_has_type_w hO hS.data hPD hB (hO.wf_params_head hwp hpu) hu
+  obtain ⟨m, hi⟩ := h3 [u] hpu
+  replace hi := Inox.FMono.ftinstance_bool hi
+    (by rw [instance_one]; exact bool_of_ev (ih m) (envTy_bound hE huT))
+  rw [instance_one] at hi
+  obtain ⟨_, hM⟩ := ih m _ _ (envTy_bound hE huT) hi
+  have hty := typed_trV hS.data M (nm x) huT
+  rw [eval_bound hB M _ hb, hM _ (wf_bound hw x T hty.1 hty.2) (callsOk_bound hB (hc m) _)
+    (varsOk_bound hV x T u)]
+  rfl
 
 /-! ## Quantifiers of several parameters -/
 
@@ -568,8 +587,8 @@ theorem has_type_of_hasV (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : Pro
     {x : Id} {T : Ty} (hB : QBinder D S x T) {u : Value} (h : HasV D u T) (env : Env) :
     O.has_type P env u T = true := by
   rcases hB.data with rfl | rfl | hsd
-  · cases u <;> simp_all [HasV, hO.has_type]
-  · cases u <;> simp_all [HasV, hO.has_type]
+  · rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u <;> simp_all [HasV]
+  · rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u <;> simp_all [HasV]
   · exact (has_type_iff_k hO hD hsd hPD hpl _ u T env (Nat.lt_succ_self _) hB.ty.1 hB.ty.2).mpr h
 
 theorem params_map_ids : ∀ ps : List (Id × Ty),
@@ -582,17 +601,30 @@ theorem paramPairs_map : ∀ ps : List (Id × Ty),
   | [] => rfl
   | _ :: ps => by simp [paramPairs, paramPairs_map ps]
 
+theorem pht_bounds_wf (hD : DataOk D) {P : Program} (hPD : ProgData D P)
+    (hpl : ProgPlain D P) :
+    ∀ {ps : List (Id × Ty)}, (∀ p ∈ ps, QBinder D S p.1 p.2) → ∀ (vs : List Value) (env : Env),
+      O.WF (.params_have_types P env vs (ps.map fun p => Param.Param p.1 p.2))
+  | [], _, vs, env => by cases vs <;> wf_leaf
+  | (x, T) :: ps, hB, vs, env => by
+    cases vs with
+    | nil => wf_leaf
+    | cons v vs =>
+      obtain ⟨β, h1⟩ := qbinder_wf (env := env) hD hPD hpl (hB (x, T) List.mem_cons_self) v
+      exact wf_params_cons h1 fun _ =>
+        pht_bounds_wf hD hPD hpl (fun p hp => hB p (List.mem_cons_of_mem _ hp)) vs _
+
 theorem pht_bounds (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
     (hpl : ProgPlain D P) :
     ∀ {ps : List (Id × Ty)}, (∀ p ∈ ps, QBinder D S p.1 p.2) → ∀ (vs : List Value) (env : Env),
       O.params_have_types P env vs (ps.map fun p => Param.Param p.1 p.2) = true ↔
         List.Forall₂ (fun u p => HasV D u p.2) vs ps
-  | [], _, vs, env => by cases vs <;> simp [hO.params_have_types]
+  | [], _, vs, env => by cases vs <;> simp (disch := wf_leaf) [hO.params_have_types]
   | (x, T) :: ps, hB, vs, env => by
     cases vs with
-    | nil => simp [hO.params_have_types]
+    | nil => simp (disch := wf_leaf) [hO.params_have_types]
     | cons v vs =>
-      rw [hO.params_have_types]
+      rw [hO.params_have_types _ _ _ _ (pht_bounds_wf hD hPD hpl hB _ _)]
       simp only [List.map_cons, Bool.and_eq_true, List.forall₂_cons]
       have hB0 := hB (x, T) List.mem_cons_self
       rw [pht_bounds hO hD hPD hpl (fun p hp => hB p (List.mem_cons_of_mem _ hp))]
@@ -636,35 +668,34 @@ theorem forall₂_length {α β : Type} {R : α → β → Prop} :
 
 /-- The agreement of a universal quantifier of several parameters. -/
 theorem ev_foralls (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
-    (hpl : ProgPlain D P) {n : Int}
+    (hpl : ProgPlain D P)
     {Γ : List (Id × Ty)} {ps : List (Id × Ty)} {b : Expr} (hne : ps ≠ [])
     (hB : ∀ p ∈ ps, QBinder D S p.1 p.2) (hn : (ps.map Prod.fst).Nodup)
-    (hb : HasTy D S (ps ++ Γ) b .BooleanType) (ih : Ev G O P D S n (ps ++ Γ) b .BooleanType) :
-    Ev G O P D S n Γ (.BoolForall (ps.map fun p => .Param p.1 p.2) b) .BooleanType := by
-  intro env v hE he
+    (hb : HasTy D S (ps ++ Γ) b .BooleanType)
+    (ih : ∀ m, Ev G O P D S m (ps ++ Γ) b .BooleanType) :
+    QAll G O P D S Γ (ps.map fun p => .Param p.1 p.2) b := by
+  intro env r hE he M hw hc hV
   cases env with
   | Env tys vars =>
-  have htr : tr D S Γ (.BoolForall (ps.map fun p => .Param p.1 p.2) b) =
+  have htr : tr D S Γ (.Forall (ps.map fun p => .Param p.1 p.2) b) =
       .not (exs (ptys D ps) (.not (substSmt (boundSubst (ptys D ps)) (tr D S (ps ++ Γ) b)))) := by
     simp [tr, paramPairs_map]
-  obtain ⟨_, he⟩ := feval_bool_forall_inv he
-  rcases he with ⟨rfl, vs, h1⟩ | ⟨rfl, h3⟩
-  · rcases ftyped_ok hO h1 with ⟨hp, hi⟩ | ⟨_, e⟩
-    · have hus := (pht_bounds hO hS.data hPD hpl hB vs _).1 hp
-      obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := vs)
-        (by simp [forall₂_length hus])
-      simp only [finstance, params_map_ids, hbs] at hi
-      obtain ⟨_, hM⟩ := ih _ _ (envTy_bounds hE hus hbs) hi
-      refine ⟨trivial, fun M hw hc hV => ?_⟩
-      have ht := typedAll_trV hS.data M hus
-      rw [htr, eval_not_def, eval_exs_true ht]
-      · rfl
-      rw [eval_not_def, eval_bounds hB hn M (by simp [forall₂_length hus]) hb,
-        hM _ (wf_bounds hw ht) (callsOk_bounds hB hc _) (varsOk_bounds hn hV hus hbs)]
-      rfl
-    · cases e
-  · refine ⟨trivial, fun M hw hc hV => ?_⟩
-    obtain ⟨k, ks, hks⟩ : ∃ k ks, ptys D ps = k :: ks := by
+  obtain ⟨_, he⟩ := Inox.FMono.asmC_inv hO he
+  rcases he with ⟨rfl, vs, hp, m, hi⟩ | ⟨rfl, h3⟩
+  · have hus := (pht_bounds hO hS.data hPD hpl hB vs _).1 hp
+    obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := vs)
+      (by simp [forall₂_length hus])
+    replace hi := Inox.FMono.ftinstance_bool hi
+      (by simp only [finstanceA, params_map_ids, hbs]; exact bool_of_ev (ih m) (envTy_bounds hE hus hbs))
+    simp only [finstanceA, params_map_ids, hbs] at hi
+    obtain ⟨_, hM⟩ := ih m _ _ (envTy_bounds hE hus hbs) hi
+    have ht := typedAll_trV hS.data M hus
+    rw [htr, eval_not_def, eval_exs_true ht]
+    · rfl
+    rw [eval_not_def, eval_bounds hB hn M (by simp [forall₂_length hus]) hb,
+      hM _ (wf_bounds hw ht) (callsOk_bounds hB (hc m) _) (varsOk_bounds hn hV hus hbs)]
+    rfl
+  · obtain ⟨k, ks, hks⟩ : ∃ k ks, ptys D ps = k :: ks := by
       cases ps with
       | nil => exact absurd rfl hne
       | cons p ps => exact ⟨_, _, rfl⟩
@@ -674,15 +705,16 @@ theorem ev_foralls (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     rw [← hks] at hws hwv
     obtain ⟨us, rfl, hus⟩ := values_of_typedAll hO hS.data hPD hpl M hB hws
     have hpu := (pht_bounds hO hS.data hPD hpl hB us (.Env tys vars)).2 hus
-    rcases ftyped_ok hO (h3 us) with ⟨_, hi⟩ | ⟨hpf, _⟩
-    · obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := us)
-        (by simp [forall₂_length hus])
-      simp only [finstance, params_map_ids, hbs] at hi
-      obtain ⟨_, hM⟩ := ih _ _ (envTy_bounds hE hus hbs) hi
-      rw [eval_not_def, eval_bounds hB hn M (by simp [forall₂_length hus]) hb,
-        hM _ (wf_bounds hw hws) (callsOk_bounds hB hc _) (varsOk_bounds hn hV hus hbs)] at hwv
-      simp [trV, __smtx_model_eval_not, native_not] at hwv
-    · rw [hpu] at hpf; cases hpf
+    obtain ⟨m, hi⟩ := h3 us hpu
+    obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := us)
+      (by simp [forall₂_length hus])
+    replace hi := Inox.FMono.ftinstance_bool hi
+      (by simp only [finstanceA, params_map_ids, hbs]; exact bool_of_ev (ih m) (envTy_bounds hE hus hbs))
+    simp only [finstanceA, params_map_ids, hbs] at hi
+    obtain ⟨_, hM⟩ := ih m _ _ (envTy_bounds hE hus hbs) hi
+    rw [eval_not_def, eval_bounds hB hn M (by simp [forall₂_length hus]) hb,
+      hM _ (wf_bounds hw hws) (callsOk_bounds hB (hc m) _) (varsOk_bounds hn hV hus hbs)] at hwv
+    simp [trV, __smtx_model_eval_not, native_not] at hwv
 
 end Agree
 
@@ -693,17 +725,20 @@ one parameter or more whose bodies are. -/
 inductive Formula (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Prop where
   | leaf {p : Expr} : HasTy D S Γ p .BooleanType → Formula D S Γ p
   | forall_ {x : Id} {T : Ty} {b : Expr} : QBinder D S x T →
-      HasTy D S ((x, T) :: Γ) b .BooleanType → Formula D S Γ (.BoolForall [.Param x T] b)
+      HasTy D S ((x, T) :: Γ) b .BooleanType → Formula D S Γ (.Forall [.Param x T] b)
   | foralls {ps : List (Id × Ty)} {b : Expr} : ps ≠ [] → (∀ p ∈ ps, QBinder D S p.1 p.2) →
       (ps.map Prod.fst).Nodup → HasTy D S (ps ++ Γ) b .BooleanType →
-      Formula D S Γ (.BoolForall (ps.map fun p => .Param p.1 p.2) b)
+      Formula D S Γ (.Forall (ps.map fun p => .Param p.1 p.2) b)
 
 /-- The expressions of the query: `QTy e e'` where `e` is the Boolean `e'` of the fragment with
 assumptions (`Formula`) around Booleans, under conjunctions, disjunctions, negations and the
 branches of conditionals. The term of `e` is that of `e'`, and so is its value where it has one. -/
 inductive QTy (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Expr → Prop where
   | leaf {e : Expr} : HasTy D S Γ e .BooleanType → QTy D S Γ e e
-  | assume {p b b' : Expr} : Formula D S Γ p → QTy D S Γ b b' → QTy D S Γ (.Assume p b) b'
+  | assume {p b b' : Expr} : HasTy D S Γ p .BooleanType → QTy D S Γ b b' →
+      QTy D S Γ (.Assume p b) b'
+  | assumeQ {ps : List Param} {q b b' : Expr} : Formula D S Γ (.Forall ps q) → QTy D S Γ b b' →
+      QTy D S Γ (.PropAssume (.Forall ps q) b) b'
   | ite {c a a' b b' : Expr} : HasTy D S Γ c .BooleanType → QTy D S Γ a a' → QTy D S Γ b b' →
       QTy D S Γ (.IfExpr c a b) (.IfExpr c a' b')
   | and {es es' : List Expr} : es.length = es'.length → (∀ q ∈ es.zip es', QTy D S Γ q.1 q.2) →
@@ -748,6 +783,7 @@ theorem hasTy_of_q {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e') :
   induction h with
   | leaf h => exact h
   | assume _ _ ih => exact ih
+  | assumeQ _ _ ih => exact ih
   | ite hc _ _ iha ihb => exact .ite hc iha ihb
   | and hl _ ih =>
     exact .and fun e he => by
@@ -764,6 +800,7 @@ theorem tr_of_q {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e') :
   induction h with
   | leaf => rfl
   | assume _ _ ih => simp only [tr]; exact ih
+  | assumeQ _ _ ih => simp only [tr]; exact ih
   | ite _ _ _ iha ihb => simp only [tr, iha, ihb]
   | and hl _ ih => simp only [tr, trs_eq]; rw [map_zip_eq _ hl ih]
   | or hl _ ih => simp only [tr, trs_eq]; rw [map_zip_eq _ hl ih]
@@ -773,6 +810,7 @@ theorem tr_of_q {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e') :
 assumptions around it, and of those of its conjuncts. -/
 def condsE : Expr → List Expr
   | .Assume p b => p :: condsE b
+  | .PropAssume (.Forall ps q) b => .Forall ps q :: condsE b
   | .And es => es.attach.flatMap fun ⟨e, _⟩ => condsE e
   | _ => []
 
@@ -784,7 +822,7 @@ theorem and_true_mem {env : Env} : ∀ {es : List Expr},
       ∀ e ∈ es, feval G O P n env e = .Ok (.BoolV true)
   | [], _, e, he => by simp at he
   | a :: es, h, e, he => by
-    rw [feval_and] at h
+    rw [feval_andA] at h
     ok_split h
     rename_i b hb
     split at h
@@ -795,9 +833,29 @@ theorem and_true_mem {env : Env} : ∀ {es : List Expr},
       · exact and_true_mem h e he
     · cases h
 
+/-- An assumption holds: a quantifier as the truth of quantifiers says, and a Boolean when it
+evaluates to `true`. -/
+def PHolds (G : Graph) (O : Oracle) (P : Program) (n : Int) (env : Env) : Expr → Prop
+  | .Forall ps b => asmC G O P env ps b = some true
+  | p => feval G O P n env p = .Ok (.BoolV true)
+
+theorem pHolds_of_eval {env : Env} {p : Expr} (h : feval G O P n env p = .Ok (.BoolV true)) :
+    PHolds G O P n env p := by
+  cases p <;> first
+    | exact h
+    | (rw [fevalA] at h; cases h)
+
+/-- A Boolean of the fragment that holds evaluates to `true`. -/
+theorem eval_of_pHolds {Γ : List (Id × Ty)} {env : Env} {p : Expr}
+    (h : HasTy D S Γ p .BooleanType) (hp : PHolds G O P n env p) :
+    feval G O P n env p = .Ok (.BoolV true) := by
+  cases p <;> first
+    | exact hp
+    | (cases h; done)
+
 theorem cond_eval_lt {env : Env} : ∀ (k : Nat) (q : Expr), sizeOf q < k →
     feval G O P n env q = .Ok (.BoolV true) →
-      ∀ p ∈ condsE q, feval G O P n env p = .Ok (.BoolV true)
+      ∀ p ∈ condsE q, PHolds G O P n env p
   | 0, _, hk, _, _, _ => absurd hk (Nat.not_lt_zero _)
   | k + 1, q, hk, h, p, hp => by
     cases q
@@ -805,33 +863,43 @@ theorem cond_eval_lt {env : Env} : ∀ (k : Nat) (q : Expr), sizeOf q < k →
     case Assume a b =>
       simp only [condsE] at hp
       simp only [Expr.Assume.sizeOf_spec] at hk
-      rw [feval] at h
+      rw [fevalA] at h
       ok_split h
       rename_i c hc
       split at h
       · next hct =>
         subst hct
         rcases List.mem_cons.mp hp with rfl | hp
-        · exact eval_bool_ok hc
+        · exact pHolds_of_eval (eval_bool_ok hc)
         · exact cond_eval_lt k b (by omega) h p hp
       · cases h
     case And es =>
       simp only [condsE, List.mem_flatMap] at hp
       simp only [Expr.And.sizeOf_spec] at hk
-      rw [feval] at h
+      rw [fevalA] at h
       obtain ⟨⟨e, he⟩, _, hpe⟩ := hp
       have := List.sizeOf_lt_of_mem he
       exact cond_eval_lt k e (by omega) (and_true_mem h e he) p hpe
+    case PropAssume a b =>
+      cases a
+      all_goals first | (simp [condsE] at hp; done) | skip
+      case Forall ps q =>
+        simp only [condsE] at hp
+        simp only [Expr.PropAssume.sizeOf_spec] at hk
+        obtain ⟨hq, hb⟩ := Inox.FMono.feval_assume_inv h
+        rcases List.mem_cons.mp hp with rfl | hp
+        · exact hq
+        · exact cond_eval_lt k b (by omega) hb p hp
 
-/-- Where `q` is true, so are the conditions of its assumptions. -/
+/-- Where `q` is true, the conditions of its assumptions hold. -/
 theorem cond_eval {env : Env} (q : Expr) (h : feval G O P n env q = .Ok (.BoolV true)) :
-    ∀ p ∈ condsE q, feval G O P n env p = .Ok (.BoolV true) :=
+    ∀ p ∈ condsE q, PHolds G O P n env p :=
   cond_eval_lt _ q (Nat.lt_succ_self _) h
 
 theorem eval_bool_of {env : Env} {e e' : Expr}
     (h : ∀ v, feval G O P n env e = .Ok v → feval G O P n env e' = .Ok v) {b : Bool}
     (hb : feval_bool G O P n env e = .Ok b) : feval_bool G O P n env e' = .Ok b := by
-  rw [Semantics.feval_bool, h _ (eval_bool_ok hb)]
+  rw [Semantics.feval_boolA, h _ (eval_bool_ok hb)]
 
 theorem eval_and_of {env : Env} :
     ∀ {es es' : List Expr}, es.length = es'.length →
@@ -841,7 +909,7 @@ theorem eval_and_of {env : Env} :
   | [], _ :: _, hl, _, _, _ => by simp at hl
   | _ :: _, [], hl, _, _, _ => by simp at hl
   | e :: es, e' :: es', hl, hq, v, h => by
-    rw [feval_and] at h ⊢
+    rw [feval_andA] at h ⊢
     ok_split h
     rename_i b hb
     rw [eval_bool_of (hq (e, e') (by simp)) hb]
@@ -860,7 +928,7 @@ theorem eval_or_of {env : Env} :
   | [], _ :: _, hl, _, _, _ => by simp at hl
   | _ :: _, [], hl, _, _, _ => by simp at hl
   | e :: es, e' :: es', hl, hq, v, h => by
-    rw [feval_or] at h ⊢
+    rw [feval_orA] at h ⊢
     ok_split h
     rename_i b hb
     rw [eval_bool_of (hq (e, e') (by simp)) hb]
@@ -878,7 +946,7 @@ theorem eval_of_q {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e') :
   | leaf => exact fun _ _ h => h
   | assume _ _ ih =>
     intro env v he
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i b hb
     cases b
@@ -886,9 +954,12 @@ theorem eval_of_q {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e') :
       cases he
     · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
       exact ih env v he
+  | assumeQ _ _ ih =>
+    intro env v he
+    exact ih env v (Inox.FMono.feval_assume_inv he).2
   | ite _ _ _ iha ihb =>
     intro env v he
-    rw [feval] at he ⊢
+    rw [fevalA] at he ⊢
     ok_split he
     rename_i b hb
     cases b
@@ -898,15 +969,15 @@ theorem eval_of_q {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e') :
       exact iha env v he
   | and hl _ ih =>
     intro env v he
-    rw [feval] at he ⊢
+    rw [fevalA] at he ⊢
     exact eval_and_of hl (fun q hq => ih q hq env) he
   | or hl _ ih =>
     intro env v he
-    rw [feval] at he ⊢
+    rw [fevalA] at he ⊢
     exact eval_or_of hl (fun q hq => ih q hq env) he
   | not _ ih =>
     intro env v he
-    rw [feval] at he ⊢
+    rw [fevalA] at he ⊢
     ok_split he
     rename_i b hb
     rw [eval_bool_of (ih env) hb]
@@ -917,15 +988,27 @@ end Eval
 section Assumed
 variable {G : Graph} {O : Oracle} {P : Program} {n : Int}
 
-/-- The agreement of an assumption of the query. -/
+/-- The agreement of an assumption of the query: where it holds, its term is true, in the
+models where the calls agree with every fuel. -/
 theorem ev_formula (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hpl : ProgPlain D P)
-    (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {p : Expr} (h : Formula D S Γ p) :
-    Ev G O P D S n Γ p .BooleanType := by
+    (hct : ∀ m, CallTy G O P D S m) {Γ : List (Id × Ty)} {p : Expr} (h : Formula D S Γ p)
+    {env : Env} (hE : EnvTy D Γ env) (hp : PHolds G O P n env p) {M : SmtModel}
+    (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M) :
+    __smtx_model_eval M (tr D S Γ p) = SmtValue.Boolean true := by
   cases h with
-  | leaf h => exact ev hO hty hS hPD hct h
-  | forall_ hB hb => exact ev_forall hO hS hPD hpl hB hb (ev hO hty hS hPD hct hb)
-  | foralls hne hB hn hb => exact ev_foralls hO hS hPD hpl hne hB hn hb (ev hO hty hS hPD hct hb)
+  | leaf h =>
+    have he : feval G O P n env p = .Ok (.BoolV true) := by
+      cases p <;> first
+        | exact hp
+        | (cases h; done)
+    exact (ev hO hty hS hPD (hct n) h env _ hE he).2 M hw (hc n) hV
+  | forall_ hB hb =>
+    exact ev_forall hO hS hPD hpl hB hb (fun m => ev hO hty hS hPD (hct m) hb) env _ hE hp M hw
+      hc hV
+  | foralls hne hB hn hb =>
+    exact ev_foralls hO hS hPD hpl hne hB hn hb (fun m => ev hO hty hS hPD (hct m) hb) env _ hE
+      hp M hw hc hV
 
 /-- The term of a universal quantifier. -/
 def isQuant : SmtTerm → Bool
@@ -939,7 +1022,7 @@ def QHolds (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
     (Γ : List (Id × Ty)) (env : Env) (M : SmtModel) (φ : SmtTerm) : Prop :=
   __smtx_model_eval M φ = SmtValue.Boolean true ∨
     ∃ p, Formula D S Γ p ∧ tr D S Γ p = φ ∧
-      feval G O P n env p = .Ok (.BoolV true) ∧ isQuant φ = true
+      PHolds G O P n env p ∧ isQuant φ = true
 
 /-- What `q_assumes` says of `e`: `Assumed` with the terms as they are. -/
 def QAssumed (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (n : Int)
@@ -989,7 +1072,7 @@ theorem q_assumed_and (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD :
   | [], _, _, _, _, _, _, hr => by simp [assumesAnd] at hr
   | _ :: _, [], _, hl, _, _, _, _ => by simp at hl
   | e :: es, e' :: es', v, hl, hq, ih, h, hr => by
-    rw [feval_and] at h
+    rw [feval_andA] at h
     ok_split h
     rename_i b hb
     simp only [assumesAnd, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
@@ -1011,7 +1094,7 @@ theorem q_assumed_or (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : 
   | [], _, _, _, _, _, _, hr => by simp [assumesOr] at hr
   | _ :: _, [], _, hl, _, _, _, _ => by simp at hl
   | e :: es, e' :: es', v, hl, hq, ih, h, hr => by
-    rw [feval_or] at h
+    rw [feval_orA] at h
     ok_split h
     rename_i b hb
     simp only [assumesOr, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
@@ -1037,7 +1120,7 @@ theorem q_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   | leaf h => exact qAssumed_of (holds_of_assumesW hO hty hS hPD hct h)
   | @assume p b b' hp _ ih =>
     intro env v hE he M hw hc hV K hK φ hr
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i x hx
     cases x
@@ -1047,26 +1130,28 @@ theorem q_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
     rcases hr with (hr | hr) | hr
     · subst hr
+      exact .inl ((ev hO hty hS hPD hct hp env _ hE (eval_bool_ok hx)).2 M hw hc hV)
+    · exact qHolds_of_aHolds <| holds_of_assumesW hO hty hS hPD hct hp env _ hE (eval_bool_ok hx) M hw hc hV M
+        (fun t => t) hw (fun _ _ _ => rfl) K hK φ hr
+    · exact ih env v hE he M hw hc hV K hK φ hr
+  | @assumeQ ps q b b' hp _ ih =>
+    intro env v hE he M hw hc hV K hK φ hr
+    obtain ⟨hq, he⟩ := Inox.FMono.feval_assume_inv he
+    simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
+    rcases hr with (hr | hr) | hr
+    · subst hr
+      refine .inr ⟨_, hp, rfl, hq, ?_⟩
       cases hp with
-      | leaf hp' =>
-        exact .inl ((ev hO hty hS hPD hct hp' env _ hE (eval_bool_ok hx)).2 M hw hc hV)
-      | forall_ hB hb =>
-        exact .inr ⟨_, .forall_ hB hb, rfl, eval_bool_ok hx, by simp [tr, isQuant, exs, ptys,
-          paramPairs]⟩
+      | leaf hp' => cases hp'
+      | forall_ hB hb => simp [tr, isQuant, exs, ptys, paramPairs]
       | foralls hne hB hn hb =>
-        refine .inr ⟨_, .foralls hne hB hn hb, rfl, eval_bool_ok hx, ?_⟩
         obtain ⟨p, ps, rfl⟩ := List.exists_cons_of_ne_nil hne
         simp [tr, isQuant, exs, ptys, paramPairs]
-    · cases hp with
-      | leaf hp =>
-        exact qHolds_of_aHolds <| holds_of_assumesW hO hty hS hPD hct hp env _ hE (eval_bool_ok hx) M hw hc hV M
-          (fun t => t) hw (fun _ _ _ => rfl) K hK φ hr
-      | forall_ => simp [assumesW] at hr
-      | foralls => simp [assumesW] at hr
+    · simp [assumesW] at hr
     · exact ih env v hE he M hw hc hV K hK φ hr
   | ite htc _ _ iha ihb =>
     intro env v hE he M hw hc hV K hK φ hr
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i b hb
     have hcM := (ev hO hty hS hPD hct htc env _ hE (eval_bool_ok hb)).2 M hw hc hV
@@ -1089,17 +1174,17 @@ theorem q_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         exact iha env v hE he M hw hc hV K hK φ hra
   | @and es es' hl hq ih =>
     intro env v hE he M hw hc hV K hK φ hr
-    rw [feval] at he
+    rw [fevalA] at he
     simp only [assumesW] at hr
     exact q_assumed_and hE hw hc hV hK hO hty hS hPD hct es es' v hl hq ih he hr
   | @or es es' hl hq ih =>
     intro env v hE he M hw hc hV K hK φ hr
-    rw [feval] at he
+    rw [fevalA] at he
     simp only [assumesW] at hr
     exact q_assumed_or hE hw hc hV hK hO hty hS hPD hct es es' v hl hq ih he hr
   | not _ ih =>
     intro env v hE he M hw hc hV K hK φ hr
-    rw [feval] at he
+    rw [fevalA] at he
     ok_split he
     rename_i b hb
     simp only [assumesW] at hr
@@ -1109,16 +1194,17 @@ theorem q_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 has a value, in the models where the calls and the variables agree, in a program without
 refinements (`ProgPlain`), where its quantifiers agree. -/
 theorem q_holds_of_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hPD : ProgData D P) (hpl : ProgPlain D P) (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
+    (hPD : ProgData D P) (hpl : ProgPlain D P) (hct : ∀ m, CallTy G O P D S m)
+    {Γ : List (Id × Ty)}
     {e e' : Expr} (h : QTy D S Γ e e') (env : Env) (v : Value) (hE : EnvTy D Γ env)
     (he : feval G O P n env e = .Ok v) (M : SmtModel) (hw : model_wf M)
-    (hc : CallsOk G O P D S n M) (hV : VarsOk D Γ env M) (K : List (SmtTerm × Bool))
+    (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M) (K : List (SmtTerm × Bool))
     (hK : KSound M K) (φ : SmtTerm) (hr : assumesW D S Γ (fun t => t) K φ e = true) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
-  rcases q_assumes hO hty hS hPD hct h env v hE he M hw hc hV K hK φ hr with
+  rcases q_assumes hO hty hS hPD (hct n) h env v hE he M hw (hc n) hV K hK φ hr with
     h | ⟨p, hp, rfl, hp', _⟩
   · exact h
-  · exact (ev_formula hO hty hS hPD hpl hct hp env _ hE hp').2 M hw hc hV
+  · exact ev_formula hO hty hS hPD hpl hct hp hE hp' hw hc hV
 
 end Assumed
 

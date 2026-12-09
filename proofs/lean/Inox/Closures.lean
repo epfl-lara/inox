@@ -47,17 +47,21 @@ inductive Ext : Value → Value → Prop where
       (hty : funEq P = true →
         ∀ vs, O.have_types P e vs (erase_all (param_types ps)) =
         O.have_types P e' vs (erase_all (param_types ps')))
-      (hok : ∀ fuel vs, (∃ a, apply O P fuel (.ClosureV ps b e) vs = .Ok a) →
-        (∃ a', apply O P fuel (.ClosureV ps' b' e') vs = .Ok a'))
+      (hok : ∀ fuel vs, (∃ a, fapply noGraph O P fuel (.ClosureV ps b e) vs = .Ok a) →
+        (∃ a', fapply noGraph O P fuel (.ClosureV ps' b' e') vs = .Ok a'))
       (hback : funEq P = true → ∀ fuel vs,
-        (∃ a', apply O P fuel (.ClosureV ps' b' e') vs = .Ok a') →
-          (∃ a, apply O P fuel (.ClosureV ps b e) vs = .Ok a))
+        (∃ a', fapply noGraph O P fuel (.ClosureV ps' b' e') vs = .Ok a') →
+          (∃ a, fapply noGraph O P fuel (.ClosureV ps b e) vs = .Ok a))
       (hoof : funEq P = true → ∀ vs,
-        (∀ fuel, apply O P fuel (.ClosureV ps b e) vs = .OutOfFuel) ↔
-          (∀ fuel, apply O P fuel (.ClosureV ps' b' e') vs = .OutOfFuel))
-      (hr : ∀ fuel vs a a', apply O P fuel (.ClosureV ps b e) vs = .Ok a →
-        apply O P fuel (.ClosureV ps' b' e') vs = .Ok a' → Ext a a') :
+        (∀ fuel, fapply noGraph O P fuel (.ClosureV ps b e) vs = .OutOfFuel) ↔
+          (∀ fuel, fapply noGraph O P fuel (.ClosureV ps' b' e') vs = .OutOfFuel))
+      (hr : ∀ fuel vs a a', fapply noGraph O P fuel (.ClosureV ps b e) vs = .Ok a →
+        fapply noGraph O P fuel (.ClosureV ps' b' e') vs = .Ok a' → Ext a a') :
       Ext (.ClosureV ps b e) (.ClosureV ps' b' e')
+  | prop {p p' : Expr} {e e' : Env}
+      (h : ∀ r, (∃ n, ftruth noGraph O P n e p = .Ok r) →
+        ∃ n, ftruth noGraph O P n e' p' = .Ok r) :
+      Ext (.PropV p e) (.PropV p' e')
 /-- Lists of related values, position by position. -/
 inductive Exts : List Value → List Value → Prop where
   | nil : Exts [] []
@@ -67,7 +71,8 @@ end
 
 /-- Values that the equality of the semantics compares alike. -/
 def Same (a a' : Value) : Prop :=
-  ∀ x, O.value_eq P x a = O.value_eq P x a' ∧ O.value_eq P a x = O.value_eq P a' x
+  ∀ fuel x, O.value_eq P fuel x a = O.value_eq P fuel x a' ∧
+    O.value_eq P fuel a x = O.value_eq P fuel a' x
 
 /-- Lists of values that the equality compares alike, position by position. -/
 inductive Sames : List Value → List Value → Prop where
@@ -81,61 +86,61 @@ section
 variable {O : Oracle} {P : Program}
 
 theorem vals_right (hO : O.Sound) : ∀ {xs xs' : List Value}, Sames O P xs xs' →
-    ∀ ys, O.values_eq P ys xs = O.values_eq P ys xs'
+    ∀ ys, O.values_eq P fuel ys xs = O.values_eq P fuel ys xs'
   | [], [], .nil, ys => rfl
   | x :: xs, x' :: xs', .cons h hs, ys => by
     rw [hO.values_eq, hO.values_eq]
     cases ys with
     | nil => rfl
-    | cons y ys => simp only [(h y).1, vals_right hO hs ys]
+    | cons y ys => simp only [(h _ y).1, vals_right hO hs ys]
 
 theorem vals_left (hO : O.Sound) : ∀ {xs xs' : List Value}, Sames O P xs xs' →
-    ∀ ys, O.values_eq P xs ys = O.values_eq P xs' ys
+    ∀ ys, O.values_eq P fuel xs ys = O.values_eq P fuel xs' ys
   | [], [], .nil, ys => rfl
   | x :: xs, x' :: xs', .cons h hs, ys => by
     rw [hO.values_eq, hO.values_eq]
     cases ys with
     | nil => rfl
-    | cons y ys => simp only [(h y).2, vals_left hO hs ys]
+    | cons y ys => simp only [(h _ y).2, vals_left hO hs ys]
 
 theorem contains_list (hO : O.Sound) : ∀ {xs xs' : List Value}, Sames O P xs xs' →
-    ∀ v, O.set_contains P xs v = O.set_contains P xs' v
+    ∀ v, O.set_contains P fuel xs v = O.set_contains P fuel xs' v
   | [], [], .nil, v => rfl
   | x :: xs, x' :: xs', .cons h hs, v => by
     rw [hO.set_contains, hO.set_contains]
-    simp only [(h v).2, contains_list hO hs v]
+    simp only [(h _ v).2, contains_list hO hs v]
 
 theorem contains_elem (hO : O.Sound) {v v' : Value} (h : Same O P v v') :
-    ∀ ys, O.set_contains P ys v = O.set_contains P ys v'
+    ∀ ys, O.set_contains P fuel ys v = O.set_contains P fuel ys v'
   | [] => by rw [hO.set_contains, hO.set_contains]
   | y :: ys => by
     rw [hO.set_contains, hO.set_contains]
-    simp only [(h y).1, contains_elem hO h ys]
+    simp only [(h _ y).1, contains_elem hO h ys]
 
 theorem subset_right (hO : O.Sound) {xs xs' : List Value} (h : Sames O P xs xs') :
-    ∀ ys, O.subset P ys xs = O.subset P ys xs'
+    ∀ ys, O.subset P fuel ys xs = O.subset P fuel ys xs'
   | [] => by rw [hO.subset, hO.subset]
   | y :: ys => by
     rw [hO.subset, hO.subset]
     simp only [contains_list hO h y, subset_right hO h ys]
 
 theorem subset_left (hO : O.Sound) : ∀ {xs xs' : List Value}, Sames O P xs xs' →
-    ∀ ys, O.subset P xs ys = O.subset P xs' ys
+    ∀ ys, O.subset P fuel xs ys = O.subset P fuel xs' ys
   | [], [], .nil, ys => rfl
   | x :: xs, x' :: xs', .cons h hs, ys => by
     rw [hO.subset, hO.subset]
     simp only [contains_elem hO h ys, subset_left hO hs ys]
 
 theorem apply_stuck {f : Value} (hf : ∀ ps b e, f ≠ .ClosureV ps b e) (fuel : Int)
-    (vs : List Value) : apply O P fuel f vs = .Stuck := by
+    (vs : List Value) : fapply noGraph O P fuel f vs = .Stuck := by
   cases f with
   | ClosureV ps b e => exact absurd rfl (hf ps b e)
-  | _ => unfold apply; rfl
+  | _ => unfold fapplyA; rfl
 
 theorem same_adt (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {c : Id} {tps : List Ty}
     {vs vs' : List Value} (h : Sames O P vs vs') :
     Same O P (.ADTV c tps vs) (.ADTV c tps vs') := by
-  intro x
+  intro fuel x
   constructor
   · rw [hO.value_eq, hO.value_eq]
     cases x with
@@ -149,7 +154,7 @@ theorem same_adt (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {c : Id}
 
 theorem same_set (hO : O.Sound) {B B' : Ty} {xs xs' : List Value} (h : Sames O P xs xs') :
     Same O P (.SetV B xs) (.SetV B' xs') := by
-  intro x
+  intro fuel x
   constructor
   · rw [hO.value_eq, hO.value_eq]
     cases x with
@@ -165,18 +170,26 @@ theorem same_clo (hO : O.Sound) {ps ps' : List Param} {b b' : Expr} {e e' : Env}
     (hty : funEq P = true →
       ∀ vs, O.have_types P e vs (erase_all (param_types ps)) =
         O.have_types P e' vs (erase_all (param_types ps')))
-    (hok : ∀ fuel vs, (∃ a, apply O P fuel (.ClosureV ps b e) vs = .Ok a) →
-      (∃ a', apply O P fuel (.ClosureV ps' b' e') vs = .Ok a'))
+    (hok : ∀ fuel vs, (∃ a, fapply noGraph O P fuel (.ClosureV ps b e) vs = .Ok a) →
+      (∃ a', fapply noGraph O P fuel (.ClosureV ps' b' e') vs = .Ok a'))
     (hback : funEq P = true → ∀ fuel vs,
-      (∃ a', apply O P fuel (.ClosureV ps' b' e') vs = .Ok a') →
-        (∃ a, apply O P fuel (.ClosureV ps b e) vs = .Ok a))
+      (∃ a', fapply noGraph O P fuel (.ClosureV ps' b' e') vs = .Ok a') →
+        (∃ a, fapply noGraph O P fuel (.ClosureV ps b e) vs = .Ok a))
     (hoof : funEq P = true → ∀ vs,
-      (∀ fuel, apply O P fuel (.ClosureV ps b e) vs = .OutOfFuel) ↔
-        (∀ fuel, apply O P fuel (.ClosureV ps' b' e') vs = .OutOfFuel))
-    (hr : ∀ fuel vs a a', apply O P fuel (.ClosureV ps b e) vs = .Ok a →
-      apply O P fuel (.ClosureV ps' b' e') vs = .Ok a' → Same O P a a') :
+      (∀ fuel, fapply noGraph O P fuel (.ClosureV ps b e) vs = .OutOfFuel) ↔
+        (∀ fuel, fapply noGraph O P fuel (.ClosureV ps' b' e') vs = .OutOfFuel))
+    (hr : ∀ fuel vs a a', fapply noGraph O P fuel (.ClosureV ps b e) vs = .Ok a →
+      fapply noGraph O P fuel (.ClosureV ps' b' e') vs = .Ok a' → Same O P a a') :
     Same O P (.ClosureV ps b e) (.ClosureV ps' b' e') := by
-  intro x
+  intro fuel x
+  constructor
+  · rw [hO.value_eq, hO.value_eq]
+    cases x <;> first | rfl | simp
+  · rw [hO.value_eq, hO.value_eq]
+
+theorem same_prop (hO : O.Sound) {p p' : Expr} {e e' : Env} :
+    Same O P (.PropV p e) (.PropV p' e') := by
+  intro fuel x
   constructor
   · rw [hO.value_eq, hO.value_eq]
     cases x <;> first | rfl | simp
@@ -186,8 +199,9 @@ theorem same_clo (hO : O.Sound) {ps ps' : List Param} {b b' : Expr} {e e' : Env}
 theorem ext_same (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {a a' : Value}
     (h : Ext O P a a') : Same O P a a' :=
   Ext.rec (motive_1 := fun a a' _ => Same O P a a') (motive_2 := fun xs xs' _ => Sames O P xs xs')
-    (fun _ _ => ⟨rfl, rfl⟩) (fun _ ih => same_adt hO hEq ih) (fun _ ih => same_set hO ih)
-    (fun hty hok hback hoof _ ih => same_clo hO hty hok hback hoof ih) .nil
+    (fun _ _ _ => ⟨rfl, rfl⟩) (fun _ ih => same_adt hO hEq ih) (fun _ ih => same_set hO ih)
+    (fun hty hok hback hoof _ ih => same_clo hO hty hok hback hoof ih)
+    (fun _ => same_prop hO) .nil
     (fun _ _ ih ihs => .cons ih ihs) h
 
 theorem ext_bool {b : Bool} {v : Value} (h : Ext O P (.BoolV b) v) : v = .BoolV b := by
@@ -217,6 +231,10 @@ theorem ext_trans {a b c : Value} (h1 : Ext O P a b) (h2 : Ext O P b c) : Ext O 
         intro fuel vs a a'' ha ha''
         obtain ⟨a', ha'⟩ := hok fuel vs ⟨a, ha⟩
         exact ih fuel vs a a' ha ha' _ (hr2 fuel vs a' a'' ha' ha''))
+    (fun h _ h2 => by
+      cases h2 with
+      | refl => exact .prop h
+      | prop h2 => exact .prop (fun r hr => h2 r (h r hr)))
     (fun _ h2 => by cases h2; exact .nil)
     (fun _ _ ih ihs _ h2 => by
       cases h2 with
@@ -227,7 +245,7 @@ theorem ext_trans {a b c : Value} (h1 : Ext O P a b) (h2 : Ext O P b c) : Ext O 
 a value, `t'` has a related value with the same fuel. -/
 def RefinesX (Fs : List Fact) (t t' : Expr) : Prop :=
   ∀ (fuel : Int) (env : Env) (v : Value), (∀ f ∈ Fs, f.Holds O P fuel env) →
-    eval O P fuel env t = .Ok v → ∃ v', eval O P fuel env t' = .Ok v' ∧ Ext O P v v'
+    feval noGraph O P fuel env t = .Ok v → ∃ v', feval noGraph O P fuel env t' = .Ok v' ∧ Ext O P v v'
 
 theorem refinesX_of {Fs : List Fact} {t t' : Expr} (h : Refines O P Fs t t') :
     RefinesX (O := O) (P := P) Fs t t' :=
@@ -243,14 +261,14 @@ theorem refinesX_trans {Fs : List Fact} {a b c : Expr} (h1 : RefinesX (O := O) (
 /-- The variables of `G` have values related to those of their expressions. -/
 def GHolds (G : List (Id × Expr)) (fuel : Int) (env : Env) : Prop :=
   ∀ y e, (y, e) ∈ G → ∃ w, lookup_var (env_vars env) y = .Ok w ∧
-    ∃ w', eval O P fuel env e = .Ok w' ∧ Ext O P w w'
+    ∃ w', feval noGraph O P fuel env e = .Ok w' ∧ Ext O P w w'
 
 /-- `RefinesX` where the variables of `G` also have values related to those of their
 expressions. -/
 def RefinesG (Fs : List Fact) (G : List (Id × Expr)) (t t' : Expr) : Prop :=
   ∀ (fuel : Int) (env : Env) (v : Value), (∀ f ∈ Fs, f.Holds O P fuel env) →
     GHolds (O := O) (P := P) G fuel env →
-    eval O P fuel env t = .Ok v → ∃ v', eval O P fuel env t' = .Ok v' ∧ Ext O P v v'
+    feval noGraph O P fuel env t = .Ok v → ∃ v', feval noGraph O P fuel env t' = .Ok v' ∧ Ext O P v v'
 
 theorem refinesG_of {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr}
     (h : RefinesX (O := O) (P := P) Fs t t') : RefinesG (O := O) (P := P) Fs G t t' :=
@@ -276,11 +294,11 @@ theorem setv_ext {B : Ty} {xs : List Value} {S' : Value} (h : Ext O P (.SetV B x
   | set h => exact ⟨_, _, rfl, h⟩
 
 theorem insert_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {xs xs' ys : List Value}
-    {v v' : Value} (hs : Exts O P xs xs') (he : Ext O P v v') (h : set_insert O P xs v = .Ok ys) :
-    ∃ ys', set_insert O P xs' v' = .Ok ys' ∧ Exts O P ys ys' := by
+    {v v' : Value} (hs : Exts O P xs xs') (he : Ext O P v v') (h : set_insert O P fuel xs v = .Ok ys) :
+    ∃ ys', set_insert O P fuel xs' v' = .Ok ys' ∧ Exts O P ys ys' := by
   unfold set_insert at h ⊢
   rw [contains_list hO (exts_sames hO hEq hs) v, contains_elem hO (ext_same hO hEq he) xs'] at h
-  cases hc : O.set_contains P xs' v' with
+  cases hc : O.set_contains P fuel xs' v' with
   | Ok b =>
     rw [hc] at h
     simp only at h ⊢
@@ -293,8 +311,8 @@ theorem refinesX_Not {Fs : List Fact} {G : List (Id × Expr)} {a a' : Expr}
     (h : RefinesG (O := O) (P := P) Fs G a a') :
     RefinesG (O := O) (P := P) Fs G (.Not a) (.Not a') := by
   intro fuel env v hF hG hv
-  simp only [eval, eval_bool] at hv ⊢
-  cases ha : eval O P fuel env a with
+  simp only [fevalA, feval_boolA] at hv ⊢
+  cases ha : feval noGraph O P fuel env a with
   | Ok va =>
     obtain ⟨va', ha', he⟩ := h fuel env va hF hG ha
     rw [ha] at hv
@@ -323,13 +341,13 @@ theorem refinesX_num_1 {op : Expr → Expr → Expr} (hop : NumOp op) {Fs : List
     RefinesG (O := O) (P := P) Fs G (op a b) (op a' b) := by
   intro fuel env v hF hG hv
   cases hop <;>
-  · simp only [eval] at hv ⊢
-    cases ha : eval O P fuel env a with
+  · simp only [fevalA] at hv ⊢
+    cases ha : feval noGraph O P fuel env a with
     | Ok va =>
       obtain ⟨va', ha', he⟩ := h fuel env va hF hG ha
       rw [ha] at hv
       rw [ha']
-      cases hb : eval O P fuel env b with
+      cases hb : feval noGraph O P fuel env b with
       | Ok vb =>
         rw [hb] at hv
         have : va' = va := by
@@ -348,11 +366,11 @@ theorem refinesX_num_2 {op : Expr → Expr → Expr} (hop : NumOp op) {Fs : List
     RefinesG (O := O) (P := P) Fs G (op a b) (op a b') := by
   intro fuel env v hF hG hv
   cases hop <;>
-  · simp only [eval] at hv ⊢
-    cases ha : eval O P fuel env a with
+  · simp only [fevalA] at hv ⊢
+    cases ha : feval noGraph O P fuel env a with
     | Ok va =>
       rw [ha] at hv
-      cases hb : eval O P fuel env b with
+      cases hb : feval noGraph O P fuel env b with
       | Ok vb =>
         obtain ⟨vb', hb', he⟩ := h fuel env vb hF hG hb
         rw [hb] at hv
@@ -372,8 +390,8 @@ theorem refinesX_UMinus {Fs : List Fact} {G : List (Id × Expr)} {a a' : Expr}
     (h : RefinesG (O := O) (P := P) Fs G a a') :
     RefinesG (O := O) (P := P) Fs G (.UMinus a) (.UMinus a') := by
   intro fuel env v hF hG hv
-  simp only [eval] at hv ⊢
-  cases ha : eval O P fuel env a with
+  simp only [fevalA] at hv ⊢
+  cases ha : feval noGraph O P fuel env a with
   | Ok va =>
     obtain ⟨va', ha', he⟩ := h fuel env va hF hG ha
     rw [ha] at hv
@@ -391,17 +409,17 @@ theorem refinesX_Equals_1 (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)
     {a a' b : Expr} (h : RefinesG (O := O) (P := P) Fs G a a') :
     RefinesG (O := O) (P := P) Fs G (.Equals a b) (.Equals a' b) := by
   intro fuel env v hF hG hv
-  simp only [eval] at hv ⊢
-  cases ha : eval O P fuel env a with
+  simp only [fevalA] at hv ⊢
+  cases ha : feval noGraph O P fuel env a with
   | Ok va =>
     obtain ⟨va', ha', he⟩ := h fuel env va hF hG ha
     rw [ha] at hv
     rw [ha']
-    cases hb : eval O P fuel env b with
+    cases hb : feval noGraph O P fuel env b with
     | Ok vb =>
       rw [hb] at hv
       simp only
-      rw [← ((ext_same hO hEq he) vb).2]
+      rw [← (ext_same hO hEq he _ vb).2]
       exact ⟨v, hv, .refl v⟩
     | _ => rw [hb] at hv; cases hv
   | _ => rw [ha] at hv; cases hv
@@ -411,18 +429,18 @@ theorem refinesX_Equals_2 (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)
     {a b b' : Expr} (h : RefinesG (O := O) (P := P) Fs G b b') :
     RefinesG (O := O) (P := P) Fs G (.Equals a b) (.Equals a b') := by
   intro fuel env v hF hG hv
-  simp only [eval] at hv ⊢
-  cases ha : eval O P fuel env a with
+  simp only [fevalA] at hv ⊢
+  cases ha : feval noGraph O P fuel env a with
   | Ok va =>
     rw [ha] at hv
     simp only
-    cases hb : eval O P fuel env b with
+    cases hb : feval noGraph O P fuel env b with
     | Ok vb =>
       obtain ⟨vb', hb', he⟩ := h fuel env vb hF hG hb
       rw [hb] at hv
       rw [hb']
       simp only
-      rw [← ((ext_same hO hEq he) va).1]
+      rw [← (ext_same hO hEq he _ va).1]
       exact ⟨v, hv, .refl v⟩
     | _ => rw [hb] at hv; cases hv
   | _ => rw [ha] at hv; cases hv
@@ -442,13 +460,14 @@ theorem refinesX_ADTSelector {Fs : List Fact} {G : List (Id × Expr)} {a a' : Ex
     (h : RefinesG (O := O) (P := P) Fs G a a') :
     RefinesG (O := O) (P := P) Fs G (.ADTSelector a f) (.ADTSelector a' f) := by
   intro fuel env v hF hG hv
-  simp only [eval] at hv ⊢
-  cases ha : eval O P fuel env a with
+  simp only [fevalA] at hv ⊢
+  cases ha : feval noGraph O P fuel env a with
   | Ok va =>
     obtain ⟨va', ha', he⟩ := h fuel env va hF hG ha
     rw [ha] at hv
     rw [ha']
     cases he with
+    | prop _ => first | cases hv | (unfold fapplyA at hv; cases hv) | (simp at hv)
     | refl => exact ⟨v, hv, .refl v⟩
     | adt hs =>
       obtain ⟨_, cs, _, _, _, _⟩ := P
@@ -467,20 +486,21 @@ theorem refinesX_Application {Fs : List Fact} {G : List (Id × Expr)} {a a' : Ex
     (h : RefinesG (O := O) (P := P) Fs G a a') :
     RefinesG (O := O) (P := P) Fs G (.Application a es) (.Application a' es) := by
   intro fuel env v hF hG hv
-  simp only [eval] at hv ⊢
-  cases ha : eval O P fuel env a with
+  simp only [fevalA] at hv ⊢
+  cases ha : feval noGraph O P fuel env a with
   | Ok va =>
     obtain ⟨va', ha', he⟩ := h fuel env va hF hG ha
     rw [ha] at hv
     rw [ha']
-    cases hvs : eval_list O P fuel env es with
+    cases hvs : feval_list noGraph O P fuel env es with
     | Ok vs =>
       rw [hvs] at hv
       simp only
       cases he with
+      | prop _ => first | cases hv | (unfold fapplyA at hv; cases hv) | (simp at hv)
       | refl => exact ⟨v, hv, .refl v⟩
-      | adt _ => unfold apply at hv; cases hv
-      | set _ => unfold apply at hv; cases hv
+      | adt _ => unfold fapplyA at hv; cases hv
+      | set _ => unfold fapplyA at hv; cases hv
       | clo hty hok hback _ hr =>
         obtain ⟨v', hv'⟩ := hok fuel vs ⟨v, hv⟩
         exact ⟨v', hv', hr fuel vs v v' hv hv'⟩
@@ -492,14 +512,14 @@ theorem refinesX_ElementOfSet_1 (hO : O.Sound) (hEq : ∀ c, sort_equality P c =
     (h : RefinesG (O := O) (P := P) Fs G a a') :
     RefinesG (O := O) (P := P) Fs G (.ElementOfSet a s) (.ElementOfSet a' s) := by
   intro fuel env v hF hG hv
-  simp only [eval] at hv ⊢
-  cases ha : eval O P fuel env a with
+  simp only [fevalA] at hv ⊢
+  cases ha : feval noGraph O P fuel env a with
   | Ok va =>
     obtain ⟨va', ha', he⟩ := h fuel env va hF hG ha
     rw [ha] at hv
     rw [ha']
     simp only at hv ⊢
-    cases hs : eval_set O P fuel env s with
+    cases hs : feval_set noGraph O P fuel env s with
     | Ok S =>
       rw [hs] at hv
       simp only at hv ⊢
@@ -509,10 +529,10 @@ theorem refinesX_ElementOfSet_1 (hO : O.Sound) (hEq : ∀ c, sort_equality P c =
   | _ => rw [ha] at hv; cases hv
 
 theorem eval_set_some {fuel : Int} {env : Env} {s : Expr} {S : Value}
-    (h : eval_set O P fuel env s = .Ok S) :
-    ∃ B xs, S = .SetV B xs ∧ eval O P fuel env s = .Ok (.SetV B xs) := by
-  unfold eval_set at h
-  cases he : eval O P fuel env s with
+    (h : feval_set noGraph O P fuel env s = .Ok S) :
+    ∃ B xs, S = .SetV B xs ∧ feval noGraph O P fuel env s = .Ok (.SetV B xs) := by
+  unfold feval_setA at h
+  cases he : feval noGraph O P fuel env s with
   | Ok w =>
     rw [he] at h
     cases w with
@@ -521,18 +541,18 @@ theorem eval_set_some {fuel : Int} {env : Env} {s : Expr} {S : Value}
   | _ => rw [he] at h; cases h
 
 theorem eval_set_of {fuel : Int} {env : Env} {s : Expr} {B : Ty} {xs : List Value}
-    (h : eval O P fuel env s = .Ok (.SetV B xs)) : eval_set O P fuel env s = .Ok (.SetV B xs) := by
-  unfold eval_set; rw [h]
+    (h : feval noGraph O P fuel env s = .Ok (.SetV B xs)) : feval_set noGraph O P fuel env s = .Ok (.SetV B xs) := by
+  unfold feval_setA; rw [h]
 
 theorem eval_set_ext {Fs : List Fact} {G : List (Id × Expr)} {s s' : Expr}
     (h : RefinesG (O := O) (P := P) Fs G s s')
     {fuel : Int} {env : Env} (hF : ∀ f ∈ Fs, f.Holds O P fuel env)
     (hG : GHolds (O := O) (P := P) G fuel env) {S : Value}
-    (hs : eval_set O P fuel env s = .Ok S) :
-    ∃ B xs, S = .SetV B xs ∧ ∃ B' xs', eval_set O P fuel env s' = .Ok (.SetV B' xs') ∧
+    (hs : feval_set noGraph O P fuel env s = .Ok S) :
+    ∃ B xs, S = .SetV B xs ∧ ∃ B' xs', feval_set noGraph O P fuel env s' = .Ok (.SetV B' xs') ∧
       Exts O P xs xs' := by
-  unfold eval_set at hs ⊢
-  cases he : eval O P fuel env s with
+  unfold feval_setA at hs ⊢
+  cases he : feval noGraph O P fuel env s with
   | Ok w =>
     rw [he] at hs
     obtain ⟨w', hw', hx⟩ := h fuel env w hF hG he
@@ -550,12 +570,12 @@ theorem refinesX_ElementOfSet_2 (hO : O.Sound) (hEq : ∀ c, sort_equality P c =
     (h : RefinesG (O := O) (P := P) Fs G s s') :
     RefinesG (O := O) (P := P) Fs G (.ElementOfSet a s) (.ElementOfSet a s') := by
   intro fuel env v hF hG hv
-  simp only [eval] at hv ⊢
-  cases ha : eval O P fuel env a with
+  simp only [fevalA] at hv ⊢
+  cases ha : feval noGraph O P fuel env a with
   | Ok va =>
     rw [ha] at hv
     simp only at hv ⊢
-    cases hs : eval_set O P fuel env s with
+    cases hs : feval_set noGraph O P fuel env s with
     | Ok S =>
       rw [hs] at hv
       obtain ⟨B, xs, rfl, B', xs', hs', hxs⟩ := eval_set_ext h hF hG hs
@@ -571,18 +591,18 @@ theorem refinesX_SetAdd_1 (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)
     (h : RefinesG (O := O) (P := P) Fs G s s') :
     RefinesG (O := O) (P := P) Fs G (.SetAdd s a) (.SetAdd s' a) := by
   intro fuel env v hF hG hv
-  simp only [eval] at hv ⊢
-  cases hs : eval_set O P fuel env s with
+  simp only [fevalA] at hv ⊢
+  cases hs : feval_set noGraph O P fuel env s with
   | Ok S =>
     rw [hs] at hv
     obtain ⟨B, xs, rfl, B', xs', hs', hxs⟩ := eval_set_ext h hF hG hs
     rw [hs']
     simp only at hv ⊢
-    cases ha : eval O P fuel env a with
+    cases ha : feval noGraph O P fuel env a with
     | Ok va =>
       rw [ha] at hv
       simp only [set_elems, set_with] at hv ⊢
-      cases hi : set_insert O P xs va with
+      cases hi : set_insert O P fuel xs va with
       | Ok ys =>
         rw [hi] at hv
         cases hv
@@ -598,26 +618,26 @@ theorem refinesX_SetAdd_2 (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)
     (h : RefinesG (O := O) (P := P) Fs G a a') :
     RefinesG (O := O) (P := P) Fs G (.SetAdd s a) (.SetAdd s a') := by
   intro fuel env v hF hG hv
-  simp only [eval] at hv ⊢
-  cases hs : eval_set O P fuel env s with
+  simp only [fevalA] at hv ⊢
+  cases hs : feval_set noGraph O P fuel env s with
   | Ok S =>
     rw [hs] at hv
     simp only at hv ⊢
-    cases ha : eval O P fuel env a with
+    cases ha : feval noGraph O P fuel env a with
     | Ok va =>
       rw [ha] at hv
       obtain ⟨va', ha', he⟩ := h fuel env va hF hG ha
       rw [ha']
       simp only at hv ⊢
-      cases hi : set_insert O P (set_elems S) va with
+      cases hi : set_insert O P fuel (set_elems S) va with
       | Ok ys =>
         rw [hi] at hv
         cases hv
         obtain ⟨ys', hi', hys⟩ := insert_ext hO hEq (exts_refl _) he hi
         rw [hi']
         refine ⟨_, rfl, ?_⟩
-        unfold eval_set at hs
-        cases hS : eval O P fuel env s with
+        unfold feval_setA at hs
+        cases hS : feval noGraph O P fuel env s with
         | Ok w =>
           rw [hS] at hs
           cases w with
@@ -711,17 +731,17 @@ section
 variable {O : Oracle} {P : Program}
 
 theorem msubst_list {σ : List (Id × Expr)} {n : Nat} {fuel : Int} {env env' : Env}
-    (ih : ∀ e e', msubst σ n e = some e' → eval O P fuel env' e = eval O P fuel env e') :
+    (ih : ∀ e e', msubst σ n e = some e' → feval noGraph O P fuel env' e = feval noGraph O P fuel env e') :
     ∀ (es es' : List Expr), es.mapM (msubst σ n) = some es' →
-      eval_list O P fuel env' es = eval_list O P fuel env es' ∧
-      eval_and O P fuel env' es = eval_and O P fuel env es' ∧
-      eval_or O P fuel env' es = eval_or O P fuel env es'
+      feval_list noGraph O P fuel env' es = feval_list noGraph O P fuel env es' ∧
+      feval_and noGraph O P fuel env' es = feval_and noGraph O P fuel env es' ∧
+      feval_or noGraph O P fuel env' es = feval_or noGraph O P fuel env es'
   | [], es', h => by
     simp at h; subst h
     refine ⟨?_, ?_, ?_⟩
-    · rw [eval_list, eval_list]
-    · rw [eval_and, eval_and]
-    · rw [eval_or, eval_or]
+    · rw [feval_listA, feval_listA]
+    · rw [feval_andA, feval_andA]
+    · rw [feval_orA, feval_orA]
   | a :: as, es', h => by
     simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff,
       Option.pure_def, Option.some.injEq] at h
@@ -729,17 +749,17 @@ theorem msubst_list {σ : List (Id × Expr)} {n : Nat} {fuel : Int} {env env' : 
     obtain ⟨h1, h2, h3⟩ := msubst_list ih as as' has
     have hae := ih a a' ha
     refine ⟨?_, ?_, ?_⟩
-    · rw [eval_list, eval_list, hae, h1]
-    · rw [eval_and, eval_and, eval_bool, eval_bool, hae, h2]
-    · rw [eval_or, eval_or, eval_bool, eval_bool, hae, h3]
+    · rw [feval_listA, feval_listA, hae, h1]
+    · rw [feval_andA, feval_andA, feval_boolA, feval_boolA, hae, h2]
+    · rw [feval_orA, feval_orA, feval_boolA, feval_boolA, hae, h3]
 
 
 /-- Where each variable that `σ` substitutes has in `env'` the value that its substitute has in
 `env`, an expression has in `env'` the value of its substitution in `env`. -/
 theorem msubst_eval {σ : List (Id × Expr)} {fuel : Int} {env env' : Env}
     (hvar : ∀ y w, σ.lookup y = some w →
-      eval O P fuel env' (.Variable y) = eval O P fuel env w) :
-    ∀ n e e', msubst σ n e = some e' → eval O P fuel env' e = eval O P fuel env e'
+      feval noGraph O P fuel env' (.Variable y) = feval noGraph O P fuel env w) :
+    ∀ n e e', msubst σ n e = some e' → feval noGraph O P fuel env' e = feval noGraph O P fuel env e'
   | 0, _, _, h => by simp [msubst] at h
   | n + 1, e, e', h => by
     have ih := msubst_eval hvar n
@@ -748,64 +768,64 @@ theorem msubst_eval {σ : List (Id × Expr)} {fuel : Int} {env env' : Env}
     · next y =>
       exact hvar y e' h
     all_goals first
-      | (cases h; simp only [eval]; done)
+      | (cases h; simp only [fevalA]; done)
       | skip
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [eval, eval_bool, ih _ _ ha]
+      simp only [fevalA, feval_boolA, ih _ _ ha]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [eval, eval_bool, ih _ _ ha]
+      simp only [fevalA, feval_boolA, ih _ _ ha]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [eval, eval_bool, ih _ _ ha]
+      simp only [fevalA, feval_boolA, ih _ _ ha]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [eval, eval_bool, ih _ _ ha]
+      simp only [fevalA, feval_boolA, ih _ _ ha]
     · split at h
-      · next a' b' ha hb => cases h; simp only [eval, eval_bool, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [eval, eval_bool, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [eval, eval_bool, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [eval, eval_bool, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [eval, eval_bool, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [eval, eval_bool, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [eval, eval_bool, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [eval, eval_bool, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [eval, eval_bool, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [eval, eval_bool, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [eval, eval_bool, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [eval, eval_bool, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
-      · next a' b' ha hb => cases h; simp only [eval, eval_bool, ih _ _ ha, ih _ _ hb]
+      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
       · cases h
     · split at h
       · next c' a' b' hc ha hb =>
-        cases h; simp only [eval, eval_bool, ih _ _ hc, ih _ _ ha, ih _ _ hb]
+        cases h; simp only [fevalA, feval_boolA, ih _ _ hc, ih _ _ ha, ih _ _ hb]
       · cases h
     · obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [eval]
+      simp only [fevalA]
       exact (msubst_list ih _ _ hes).2.1
     · obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [eval]
+      simp only [fevalA]
       exact (msubst_list ih _ _ hes).2.2
     · cases h
 
@@ -915,10 +935,10 @@ def memberCheck (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) (t 
 section
 variable {O : Oracle} {P : Program}
 
-theorem insert_mem {xs ys : List Value} {v y : Value} (h : set_insert O P xs v = .Ok ys)
+theorem insert_mem {xs ys : List Value} {v y : Value} (h : set_insert O P fuel xs v = .Ok ys)
     (hy : y ∈ ys) : y ∈ xs ∨ y = v := by
   unfold set_insert at h
-  cases hc : O.set_contains P xs v with
+  cases hc : O.set_contains P fuel xs v with
   | Ok b =>
     rw [hc] at h
     simp only at h
@@ -932,12 +952,12 @@ theorem insert_mem {xs ys : List Value} {v y : Value} (h : set_insert O P xs v =
   | _ => rw [hc] at h; cases h
 
 theorem contains_true (hO : O.Sound) {v : Value} : ∀ {xs : List Value},
-    O.set_contains P xs v = .Ok true → ∃ y ∈ xs, O.value_eq P y v = .Ok true
+    O.set_contains P fuel xs v = .Ok true → ∃ y ∈ xs, O.value_eq P fuel y v = .Ok true
   | [], h => by rw [hO.set_contains] at h; cases h
   | x :: xs, h => by
     rw [hO.set_contains] at h
     simp only at h
-    cases he : O.value_eq P x v with
+    cases he : O.value_eq P fuel x v with
     | Ok b =>
       rw [he] at h
       simp only at h
@@ -949,27 +969,27 @@ theorem contains_true (hO : O.Sound) {v : Value} : ∀ {xs : List Value},
     | _ => rw [he] at h; cases h
 
 theorem elems_of {fuel : Int} {env : Env} : ∀ {s : Expr} {bs : List Expr} {S : Value},
-    setElems s = some bs → eval_set O P fuel env s = .Ok S →
-      ∀ y ∈ set_elems S, ∃ b ∈ bs, eval O P fuel env b = .Ok y
+    setElems s = some bs → feval_set noGraph O P fuel env s = .Ok S →
+      ∀ y ∈ set_elems S, ∃ b ∈ bs, feval noGraph O P fuel env b = .Ok y
   | .FiniteSet [] _, bs, S, _, hs, y, hy => by
     obtain ⟨B, xs, rfl, he⟩ := eval_set_some hs
-    simp only [eval, eval_list, set_insert_all] at he
+    simp only [fevalA, feval_listA, set_insert_all] at he
     cases he
     simp [set_elems] at hy
   | .SetAdd s b, bs, S, h, hs, y, hy => by
     simp only [setElems, Option.map_eq_some_iff] at h
     obtain ⟨bs0, h0, rfl⟩ := h
     obtain ⟨B, xs, rfl, he⟩ := eval_set_some hs
-    simp only [eval] at he
-    cases hs0 : eval_set O P fuel env s with
+    simp only [fevalA] at he
+    cases hs0 : feval_set noGraph O P fuel env s with
     | Ok S0 =>
       rw [hs0] at he
       obtain ⟨B0, xs0, rfl, _⟩ := eval_set_some hs0
-      cases hb : eval O P fuel env b with
+      cases hb : feval noGraph O P fuel env b with
       | Ok vb =>
         rw [hb] at he
         simp only [set_elems, set_with] at he
-        cases hi : set_insert O P xs0 vb with
+        cases hi : set_insert O P fuel xs0 vb with
         | Ok ys =>
           rw [hi] at he
           cases he
@@ -991,15 +1011,15 @@ theorem memberCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Constr
   · next a s =>
     split at h
     · next bs hbs =>
-      simp only [eval] at hv ⊢
-      cases ha : eval O P fuel env a with
+      simp only [fevalA] at hv ⊢
+      cases ha : feval noGraph O P fuel env a with
       | Ok va =>
         rw [ha] at hv
-        cases hs : eval_set O P fuel env s with
+        cases hs : feval_set noGraph O P fuel env s with
         | Ok S =>
           rw [hs] at hv
           simp only at hv
-          cases hc : O.set_contains P (set_elems S) va with
+          cases hc : O.set_contains P fuel (set_elems S) va with
           | Ok r =>
             rw [hc] at hv
             cases hv
@@ -1009,26 +1029,26 @@ theorem memberCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Constr
               obtain ⟨y, hy, hyv⟩ := contains_true hO hc
               obtain ⟨b, hb, hev⟩ := elems_of hbs hs y hy
               have hr := ruleCheck_refines hO ⟨fns, is, eqm, _, hP⟩ (List.all_eq_true.mp h b hb)
-                fuel env (.BoolV true) hF (by simp [eval, hev, ha, hyv])
-              simp [eval] at hr
+                fuel env (.BoolV true) hF (by simp [fevalA, hev, ha, hyv])
+              simp [fevalA] at hr
           | _ => rw [hc] at hv; cases hv
         | _ => rw [hs] at hv; cases hv
       | _ => rw [ha] at hv; cases hv
     · cases h
   · next a B b =>
-    simp only [eval] at hv ⊢
-    cases ha : eval O P fuel env a with
+    simp only [fevalA] at hv ⊢
+    cases ha : feval noGraph O P fuel env a with
     | Ok va =>
       rw [ha] at hv
-      cases hb : eval O P fuel env b with
+      cases hb : feval noGraph O P fuel env b with
       | Ok vb =>
-        have h0 : eval_set O P fuel env (.FiniteSet [] B) =
+        have h0 : feval_set noGraph O P fuel env (.FiniteSet [] B) =
             .Ok (.SetV (O.resolve (env_types env) B) []) :=
-          eval_set_of (by simp [eval, eval_list, set_insert_all])
-        have hS : eval_set O P fuel env (.SetAdd (.FiniteSet [] B) b) =
+          eval_set_of (by simp [fevalA, feval_listA, set_insert_all])
+        have hS : feval_set noGraph O P fuel env (.SetAdd (.FiniteSet [] B) b) =
             .Ok (.SetV (O.resolve (env_types env) B) [vb]) := by
           apply eval_set_of
-          simp only [eval]
+          simp only [fevalA]
           rw [h0, hb]
           simp only [set_elems, set_insert]
           rw [hO.set_contains]
@@ -1037,25 +1057,25 @@ theorem memberCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Constr
         simp only [set_elems] at hv
         rw [hO.set_contains] at hv
         simp only at hv
-        cases he : O.value_eq P vb va with
+        cases he : O.value_eq P fuel vb va with
         | Ok r =>
           rw [he] at hv
           rw [hO.set_contains] at hv
           have hr := ruleCheck_refines hO ⟨fns, is, eqm, _, hP⟩ h fuel env (.BoolV r) hF
-            (by simp [eval, hb, ha, he])
-          simp only [eval, Result.Ok.injEq, Value.BoolV.injEq] at hr
+            (by simp [fevalA, hb, ha, he])
+          simp only [fevalA, Result.Ok.injEq, Value.BoolV.injEq] at hr
           subst hr
           simp at hv
           rw [hv]
         | _ => rw [he] at hv; simp at hv
-      | _ => simp [eval_set, eval, eval_list, set_insert_all, hb] at hv
+      | _ => simp [feval_setA, fevalA, feval_listA, set_insert_all, hb] at hv
     | _ => rw [ha] at hv; cases hv
   · cases h
 
 theorem construct_noinv (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
     (hP : P = .Program fns cs ss is eqm ft) {c : Id} (h : noInvCtor cs ss c = true) (fuel : Int)
-    (env : Env) (vs : List Value) : construct O P fuel env c [] vs = .Ok (.ADTV c [] vs) := by
+    (env : Env) (vs : List Value) : fconstruct noGraph O P fuel env c [] vs = .Ok (.ADTV c [] vs) := by
   subst hP
   unfold noInvCtor at h
   cases hc : lookup_ctor cs c with
@@ -1068,7 +1088,7 @@ theorem construct_noinv (hO : O.Sound) {fns : List FunDef} {cs : List Constructo
       rw [hs] at h
       obtain ⟨_, _, inv, _⟩ := srt
       cases inv
-      · simp [construct, hc, hs, hO.resolve_all]
+      · simp [fconstructA, hc, hs, hO.resolve_all]
       · simp at h
     | _ => rw [hs] at h; cases h
   | _ => rw [hc] at h; cases h
@@ -1077,7 +1097,7 @@ theorem construct_noinv' (hO : O.Sound) {fns : List FunDef} {cs : List Construct
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
     (hP : P = .Program fns cs ss is eqm ft) {c : Id} (h : noInvCtor cs ss c = true) {tps : List Ty}
     (fuel : Int) (env : Env) (vs : List Value) :
-    construct O P fuel env c tps vs = .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) := by
+    fconstruct noGraph O P fuel env c tps vs = .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) := by
   subst hP
   unfold noInvCtor at h
   cases hc : lookup_ctor cs c with
@@ -1090,7 +1110,7 @@ theorem construct_noinv' (hO : O.Sound) {fns : List FunDef} {cs : List Construct
       rw [hs] at h
       obtain ⟨_, _, inv, _⟩ := srt
       cases inv
-      · simp [construct, hc, hs]
+      · simp [fconstructA, hc, hs]
       · simp at h
     | _ => rw [hs] at h; cases h
   | _ => rw [hc] at h; cases h
@@ -1111,36 +1131,36 @@ theorem lit_var (hO : O.Sound) {σ : List (Id × Expr)} {vars : List Binding}
       ∃ u, geval 100 w = some u ∧ lookup_var vars y = .Ok u)
     {tys : List TypeBinding} {fuel : Int} {env : Env} :
     ∀ y w, σ.lookup y = some w →
-      eval O P fuel (.Env tys vars) (.Variable y) = eval O P fuel env w := by
+      feval noGraph O P fuel (.Env tys vars) (.Variable y) = feval noGraph O P fuel env w := by
   intro y w hy
   obtain ⟨u, hu, hl⟩ := hσ y w hy
   rw [geval_eval hO 100 w hu]
-  simp [eval, env_vars, hl]
+  simp [fevalA, env_vars, hl]
 
 theorem vfs_ext {σ : List (Id × Expr)} {cs : List Constructor} {ss : List ADTSort} {n : Nat}
     {fuel1 fuel2 : Int} {env1 env2 : Env}
-    (ih : ∀ e e' {v : Value}, vfCheck cs ss σ n e e' = true → eval O P fuel1 env1 e = .Ok v →
-      ∃ v', eval O P fuel2 env2 e' = .Ok v' ∧ Ext O P v v') :
+    (ih : ∀ e e' {v : Value}, vfCheck cs ss σ n e e' = true → feval noGraph O P fuel1 env1 e = .Ok v →
+      ∃ v', feval noGraph O P fuel2 env2 e' = .Ok v' ∧ Ext O P v v') :
     ∀ (es es' : List Expr) {vs : List Value}, es.length = es'.length →
       ((es.zip es').all fun p => vfCheck cs ss σ n p.1 p.2) = true →
-      eval_list O P fuel1 env1 es = .Ok vs →
-        ∃ vs', eval_list O P fuel2 env2 es' = .Ok vs' ∧ Exts O P vs vs'
+      feval_list noGraph O P fuel1 env1 es = .Ok vs →
+        ∃ vs', feval_list noGraph O P fuel2 env2 es' = .Ok vs' ∧ Exts O P vs vs'
   | [], [], vs, _, _, h => by
-    rw [eval_list] at h; cases h; exact ⟨[], by rw [eval_list], .nil⟩
+    rw [feval_listA] at h; cases h; exact ⟨[], by rw [feval_listA], .nil⟩
   | e :: es, e' :: es', vs, hlen, hall, h => by
     simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at hall
     simp only [List.length_cons, Nat.add_right_cancel_iff] at hlen
-    rw [eval_list] at h
-    cases he : eval O P fuel1 env1 e with
+    rw [feval_listA] at h
+    cases he : feval noGraph O P fuel1 env1 e with
     | Ok v =>
       rw [he] at h
-      cases hes : eval_list O P fuel1 env1 es with
+      cases hes : feval_list noGraph O P fuel1 env1 es with
       | Ok ws =>
         rw [hes] at h
         cases h
         obtain ⟨v', hv', hx⟩ := ih e e' hall.1 he
         obtain ⟨ws', hws', hxs⟩ := vfs_ext ih es es' hlen hall.2 hes
-        exact ⟨v' :: ws', by rw [eval_list, hv', hws'], .cons hx hxs⟩
+        exact ⟨v' :: ws', by rw [feval_listA, hv', hws'], .cons hx hxs⟩
       | _ => rw [hes] at h; cases h
     | _ => rw [he] at h; cases h
   | [], _ :: _, _, hlen, _, _ => by simp at hlen
@@ -1155,8 +1175,8 @@ theorem vf_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {fns : Lis
       ∃ u, geval 100 w = some u ∧ lookup_var vars1 y = .Ok u)
     {fuel1 fuel2 : Int} {env2 : Env} :
     ∀ n e e' {v : Value}, vfCheck cs ss σ n e e' = true →
-      eval O P fuel1 (.Env tys1 vars1) e = .Ok v →
-        ∃ v', eval O P fuel2 env2 e' = .Ok v' ∧ Ext O P v v'
+      feval noGraph O P fuel1 (.Env tys1 vars1) e = .Ok v →
+        ∃ v', feval noGraph O P fuel2 env2 e' = .Ok v' ∧ Ext O P v v'
   | 0, _, _, _, h, _ => by simp [vfCheck] at h
   | n + 1, e, e', v, h, hv => by
     unfold vfCheck at h
@@ -1167,8 +1187,8 @@ theorem vf_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {fns : Lis
       simp only [Bool.and_eq_true, beq_iff_eq] at h
       obtain ⟨⟨⟨⟨⟨⟨rfl, hinv⟩, hlen⟩, hall⟩, hpr⟩, htl⟩, hts⟩ := h
       obtain rfl := Inox.Lowered.list_eq_of_all (Inox.Lowered.tyEq_eq 100) htl (by simpa using hts)
-      simp only [eval] at hv ⊢
-      cases hl : eval_list O P fuel1 (.Env tys1 vars1) es with
+      simp only [fevalA] at hv ⊢
+      cases hl : feval_list noGraph O P fuel1 (.Env tys1 vars1) es with
       | Ok vs =>
         rw [hl] at hv
         simp only [construct_noinv' hO hP hinv, resolve_prims hO hpr] at hv
@@ -1184,14 +1204,14 @@ theorem vf_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {fns : Lis
       obtain ⟨⟨hT, hTT⟩, b0, hb0, he⟩ := h
       rw [Inox.Lowered.exprEq_eq _ _ _ he] at hb0
       rw [← Inox.Lowered.tyEq_eq _ _ _ hTT]
-      simp only [eval] at hv ⊢
+      simp only [fevalA] at hv ⊢
       cases hv
       cases env2 with
       | Env tys2 vars2 =>
-      have hap : ∀ fuel vs, apply O P fuel (.ClosureV [.Param x T] b (.Env tys1 vars1)) vs =
-          apply O P fuel (.ClosureV [.Param y T] b' (.Env tys2 vars2)) vs := by
+      have hap : ∀ fuel vs, fapply noGraph O P fuel (.ClosureV [.Param x T] b (.Env tys1 vars1)) vs =
+          fapply noGraph O P fuel (.ClosureV [.Param y T] b' (.Env tys2 vars2)) vs := by
         intro fuel vs
-        simp only [apply, param_ids]
+        simp only [fapplyA, param_ids]
         split
         · rfl
         · cases vs with
@@ -1207,28 +1227,29 @@ theorem vf_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {fns : Lis
               · subst hzx
                 simp only [beq_self_eq_true] at hz
                 cases hz
-                simp [eval, env_vars, lookup_var]
+                simp [fevalA, env_vars, lookup_var]
               · have hne : (z == x) = false := by simp [hzx]
                 rw [hne] at hz
                 obtain ⟨u', hu', hl⟩ := hσ z w hz
                 rw [geval_eval hO 100 w hu']
-                simp [eval, env_vars, lookup_var, hzx, hl]
+                simp [fevalA, env_vars, lookup_var, hzx, hl]
       refine ⟨_, rfl, .clo (fun _ vs => ?_) (fun fuel vs h => by rw [← hap]; exact h)
         (fun _ fuel vs h => by rw [hap]; exact h) (fun _ vs => by simp only [hap])
         (fun fuel vs a a' h1 h2 => ?_)⟩
       · cases T <;> simp [primParam] at hT <;>
           (cases vs with
-            | nil => simp [param_types, erase_all, erase, hO.have_types]
+            | nil => simp (disch := wf_tys) [param_types, erase_all, erase, hO.have_types]
             | cons u vs =>
-              cases vs <;> simp [param_types, erase_all, erase, hO.have_types, hO.has_type])
+              cases vs <;> simp (disch := wf_tys) [param_types, erase_all, erase, hO.have_types,
+                hO.has_type])
       · rw [hap, h2] at h1
         cases h1
         exact .refl _
     · next m s e s' e' heq =>
       obtain rfl : n = m := by omega
       simp only [Bool.and_eq_true] at h
-      simp only [eval] at hv ⊢
-      cases hs : eval_set O P fuel1 (.Env tys1 vars1) s with
+      simp only [fevalA] at hv ⊢
+      cases hs : feval_set noGraph O P fuel1 (.Env tys1 vars1) s with
       | Ok S =>
         rw [hs] at hv
         obtain ⟨B, xs, rfl, hS⟩ := eval_set_some hs
@@ -1237,24 +1258,25 @@ theorem vf_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {fns : Lis
         obtain ⟨B', xs', rfl, hxs⟩ := setv_ext hx
         rw [eval_set_of hw']
         simp only [set_elems, set_with] at hv ⊢
-        cases he : eval O P fuel1 (.Env tys1 vars1) e with
+        cases he : feval noGraph O P fuel1 (.Env tys1 vars1) e with
         | Ok va =>
           rw [he] at hv
           obtain ⟨va', he', hxa⟩ :=
             vf_ext hO hEq hP hσ (fuel2 := fuel2) (env2 := env2) n e e' h.2 he
           rw [he']
           simp only at hv ⊢
-          cases hi : set_insert O P xs va with
+          cases hi : set_insert O P fuel1 xs va with
           | Ok ys =>
             rw [hi] at hv
             cases hv
+            rw [Inox.Bridge.set_insert_fuel hO hEq fuel1 fuel2] at hi
             obtain ⟨ys', hi', hys⟩ := insert_ext hO hEq hxs hxa hi
             rw [hi']
             exact ⟨_, rfl, .set hys⟩
           | _ => rw [hi] at hv; cases hv
         | _ => rw [he] at hv; cases hv
       | _ => rw [hs] at hv; cases hv
-    · simp only [eval, eval_list, set_insert_all] at hv ⊢
+    · simp only [fevalA, feval_listA, set_insert_all] at hv ⊢
       cases hv
       exact ⟨_, rfl, .set .nil⟩
     · next =>
@@ -1269,13 +1291,13 @@ theorem vf_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {fns : Lis
 
 theorem eval_list_geval (hO : O.Sound) {fuel : Int} {env : Env} :
     ∀ (es : List Expr) {vs : List Value}, es.mapM (geval 100) = some vs →
-      eval_list O P fuel env es = .Ok vs
-  | [], vs, h => by simp at h; subst h; rw [eval_list]
+      feval_list noGraph O P fuel env es = .Ok vs
+  | [], vs, h => by simp at h; subst h; rw [feval_listA]
   | e :: es, vs, h => by
     simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff,
       Option.pure_def, Option.some.injEq] at h
     obtain ⟨v, hv, ws, hws, rfl⟩ := h
-    rw [eval_list, geval_eval hO 100 e hv, eval_list_geval hO es hws]
+    rw [feval_listA, geval_eval hO 100 e hv, eval_list_geval hO es hws]
 
 theorem zip_lookup : ∀ (params : List Id) (args : List Expr) {vals : List Value}
     {bs : List Binding}, args.mapM (geval 100) = some vals → bind_all params vals = .Ok bs →
@@ -1317,10 +1339,10 @@ theorem callCheck_refinesX (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none
     · next params body vals hf hvals =>
       simp only [Bool.and_eq_true, beq_iff_eq] at h
       obtain ⟨_, hvf⟩ := h
-      simp only [eval] at hv
+      simp only [fevalA] at hv
       rw [eval_list_geval hO args hvals] at hv
       simp only at hv
-      rw [call] at hv
+      rw [fcallA] at hv
       split at hv
       · cases hv
       · rw [hP] at hv
@@ -1339,7 +1361,7 @@ theorem callCheck_refinesX (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none
 theorem lit_one (hO : O.Sound) {x : Id} {a : Expr} {va : Value} (hva : geval 100 a = some va)
     {tys : List TypeBinding} {vars : List Binding} {fuel : Int} {env : Env} :
     ∀ z w, [(x, a)].lookup z = some w →
-      eval O P fuel (.Env tys (.Binding x va :: vars)) (.Variable z) = eval O P fuel env w := by
+      feval noGraph O P fuel (.Env tys (.Binding x va :: vars)) (.Variable z) = feval noGraph O P fuel env w := by
   intro z w hz
   rw [List.lookup_cons] at hz
   by_cases hzx : z = x
@@ -1347,7 +1369,7 @@ theorem lit_one (hO : O.Sound) {x : Id} {a : Expr} {va : Value} (hva : geval 100
     simp only [beq_self_eq_true] at hz
     cases hz
     rw [geval_eval hO 100 _ hva]
-    simp [eval, env_vars, lookup_var]
+    simp [fevalA, env_vars, lookup_var]
   · have hne : (z == x) = false := by simp [hzx]
     rw [hne] at hz
     simp at hz
@@ -1367,15 +1389,15 @@ theorem betaCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
       obtain ⟨b1, hb1, hg1⟩ := Option.bind_eq_some_iff.mp hw'
       cases env with
       | Env tys vars =>
-      simp only [eval, eval_list, geval_eval hO 100 a hva] at hv
-      simp only [apply, param_ids] at hv
+      simp only [fevalA, feval_listA, geval_eval hO 100 a hva] at hv
+      simp only [fapplyA, param_ids] at hv
       split at hv
       · cases hv
       · simp only [bind_all, append_env] at hv
         rw [msubst_eval (env := .Env tys (.Binding x va :: vars)) (lit_one hO hva) 100 b b0 hb0,
           geval_eval hO 100 b0 hg0] at hv
         cases hv
-        simp only [eval, geval_eval hO 100 a hva, env_bind]
+        simp only [fevalA, geval_eval hO 100 a hva, env_bind]
         rw [msubst_eval (env := .Env tys (.Binding y va :: vars)) (lit_one hO hva) 100 b' b1 hb1,
           geval_eval hO 100 b1 hg1, litEq_eq h]
     · cases h
@@ -1393,11 +1415,11 @@ theorem betaVarCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
     · next w w' hw hw' =>
       cases env with
       | Env tys vars =>
-      simp only [eval, eval_list] at hv ⊢
+      simp only [fevalA, feval_listA] at hv ⊢
       cases hz : lookup_var (env_vars (.Env tys vars)) z with
       | Ok vz =>
         rw [hz] at hv
-        simp only [apply, param_ids] at hv
+        simp only [fapplyA, param_ids] at hv
         split at hv
         · cases hv
         · simp only [bind_all, append_env] at hv
@@ -1423,7 +1445,7 @@ theorem letLitCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
       rw [Inox.Lowered.exprEq_eq _ _ _ h] at hc
       cases env with
       | Env tys vars =>
-      simp only [eval, geval_eval hO 100 a hva, env_bind] at hv ⊢
+      simp only [fevalA, geval_eval hO 100 a hva, env_bind] at hv ⊢
       rw [msubst_eval (env := .Env tys vars) (lit_one hO hva) 100 b c' hc] at hv
       rw [msubst_eval (env := .Env tys vars) (lit_one hO hva) 100 b' c' hc']
       exact hv
@@ -1445,21 +1467,21 @@ theorem testerCheck_refines {Fs : List Fact} {t t' : Expr} (h : testerCheck t t'
   · next d tps es c b =>
     simp only [beq_iff_eq] at h
     subst h
-    simp only [eval] at hv ⊢
-    cases hl : eval_list O P fuel env es with
+    simp only [fevalA] at hv ⊢
+    cases hl : feval_list noGraph O P fuel env es with
     | Ok vs =>
       rw [hl] at hv
       simp only at hv
-      cases hc : construct O P fuel env d tps vs with
+      cases hc : fconstruct noGraph O P fuel env d tps vs with
       | Ok w =>
         rw [hc] at hv
-        obtain ⟨_, rfl⟩ := Inox.Lowered.construct_ok hc
+        obtain ⟨_, rfl⟩ := Inox.Lowered.fconstruct_ok hc
         simp only at hv
         exact hv.symm ▸ rfl
       | _ => rw [hc] at hv; cases hv
     | _ => rw [hl] at hv; cases hv
   · rw [← Inox.Lowered.exprEq_eq _ _ _ h]
-    simp only [eval, eval_bool] at hv
+    simp only [fevalA, feval_boolA] at hv
     split at hv <;> simp_all
   · cases h
 
@@ -1561,62 +1583,62 @@ theorem envRel_bind {X : List Id} {tys1 tys2 : List TypeBinding} {vars1 vars2 : 
       exact (h.2 y).2 this
 
 theorem atom_eval {X : List Id} {E1 E2 : Env} (h : EnvRel (O := O) (P := P) X E1 E2)
-    {fuel : Int} : ∀ {e : Expr}, atomFree X e = true → eval O P fuel E1 e = eval O P fuel E2 e
+    {fuel : Int} : ∀ {e : Expr}, atomFree X e = true → feval noGraph O P fuel E1 e = feval noGraph O P fuel E2 e
   | .Variable y, ha => by
     simp only [atomFree, Bool.not_eq_true', contains_false] at ha
-    simp only [eval]; exact (h.2 y).2 ha
-  | .IntegerLiteral _, _ => by simp [eval]
-  | .BooleanLiteral _, _ => by simp [eval]
+    simp only [fevalA]; exact (h.2 y).2 ha
+  | .IntegerLiteral _, _ => by simp [fevalA]
+  | .BooleanLiteral _, _ => by simp [fevalA]
 
 theorem atoms_eval {X : List Id} {E1 E2 : Env} (h : EnvRel (O := O) (P := P) X E1 E2)
     {fuel : Int} : ∀ {es : List Expr}, es.all (atomFree X) = true →
-      eval_list O P fuel E1 es = eval_list O P fuel E2 es
-  | [], _ => by rw [eval_list, eval_list]
+      feval_list noGraph O P fuel E1 es = feval_list noGraph O P fuel E2 es
+  | [], _ => by rw [feval_listA, feval_listA]
   | e :: es, ha => by
     simp only [List.all_cons, Bool.and_eq_true] at ha
-    rw [eval_list, eval_list, atom_eval h ha.1, atoms_eval h ha.2]
+    rw [feval_listA, feval_listA, atom_eval h ha.1, atoms_eval h ha.2]
 
 theorem apply_det {f : Value} {vs : List Value} {fuel : Int} {a b : Value}
-    (ha : apply O P fuel f vs = .Ok a) (hb : apply O P fuel f vs = .Ok b) : a = b := by
+    (ha : fapply noGraph O P fuel f vs = .Ok a) (hb : fapply noGraph O P fuel f vs = .Ok b) : a = b := by
   rw [ha] at hb; cases hb; rfl
 
 /-- A safe term evaluates, where the variables `X` have related values, to related values. -/
 theorem fl_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) (hNo : funEq P = false) :
     ∀ (n : Nat) (X : List Id) (e : Expr) {E1 E2 : Env} {fuel : Int} {v : Value},
-      safe X n e = true → EnvRel (O := O) (P := P) X E1 E2 → eval O P fuel E1 e = .Ok v →
-        ∃ v', eval O P fuel E2 e = .Ok v' ∧ Ext O P v v'
+      safe X n e = true → EnvRel (O := O) (P := P) X E1 E2 → feval noGraph O P fuel E1 e = .Ok v →
+        ∃ v', feval noGraph O P fuel E2 e = .Ok v' ∧ Ext O P v v'
   | 0, _, _, _, _, _, _, h, _, _ => by simp [safe] at h
   | n + 1, X, e, E1, E2, fuel, v, h, hR, hv => by
     have ih := fl_ext hO hEq hNo n
     unfold safe at h
     split at h
     · next y =>
-      simp only [eval] at hv ⊢
+      simp only [fevalA] at hv ⊢
       by_cases hy : y ∈ X
       · exact (hR.2 y).1 hy v hv
       · rw [← (hR.2 y).2 hy]; exact ⟨v, hv, .refl v⟩
-    · simp only [eval] at hv ⊢; exact ⟨v, hv, .refl v⟩
-    · simp only [eval] at hv ⊢; exact ⟨v, hv, .refl v⟩
+    · simp only [fevalA] at hv ⊢; exact ⟨v, hv, .refl v⟩
+    · simp only [fevalA] at hv ⊢; exact ⟨v, hv, .refl v⟩
     · next a b =>
       simp only [Bool.and_eq_true] at h
-      simp only [eval] at hv ⊢
-      cases ha : eval O P fuel E1 a with
+      simp only [fevalA] at hv ⊢
+      cases ha : feval noGraph O P fuel E1 a with
       | Ok va =>
         rw [ha] at hv
         obtain ⟨va', ha', hxa⟩ := ih X a h.1 hR ha
-        cases hb : eval O P fuel E1 b with
+        cases hb : feval noGraph O P fuel E1 b with
         | Ok vb =>
           rw [hb] at hv
           obtain ⟨vb', hb', hxb⟩ := ih X b h.2 hR hb
           rw [ha', hb']
           simp only at hv ⊢
-          rw [← ((ext_same hO hEq hxb) va').1, ← ((ext_same hO hEq hxa) vb).2]
+          rw [← (ext_same hO hEq hxb _ va').1, ← (ext_same hO hEq hxa _ vb).2]
           exact ⟨v, hv, .refl v⟩
         | _ => rw [hb] at hv; cases hv
       | _ => rw [ha] at hv; cases hv
     · next a =>
-      simp only [eval, eval_bool] at hv ⊢
-      cases ha : eval O P fuel E1 a with
+      simp only [fevalA, feval_boolA] at hv ⊢
+      cases ha : feval noGraph O P fuel E1 a with
       | Ok va =>
         obtain ⟨va', ha', he⟩ := ih X a h hR ha
         rw [ha] at hv
@@ -1628,8 +1650,8 @@ theorem fl_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) (hNo : fun
     · next c a b =>
       simp only [Bool.and_eq_true] at h
       obtain ⟨⟨hc, hca⟩, hcb⟩ := h
-      simp only [eval, eval_bool] at hv ⊢
-      cases hcv : eval O P fuel E1 c with
+      simp only [fevalA, feval_boolA] at hv ⊢
+      cases hcv : feval noGraph O P fuel E1 c with
       | Ok vc =>
         obtain ⟨vc', hc', he⟩ := ih X c hc hR hcv
         rw [hcv] at hv
@@ -1644,26 +1666,28 @@ theorem fl_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) (hNo : fun
         | _ => simp at hv
       | _ => rw [hcv] at hv; cases hv
     · next a c =>
-      simp only [eval] at hv ⊢
-      cases ha : eval O P fuel E1 a with
+      simp only [fevalA] at hv ⊢
+      cases ha : feval noGraph O P fuel E1 a with
       | Ok va =>
         obtain ⟨va', ha', he⟩ := ih X a h hR ha
         rw [ha] at hv
         rw [ha']
         cases he with
+        | prop _ => first | cases hv | (unfold fapplyA at hv; cases hv) | (simp at hv)
         | refl => exact ⟨v, hv, .refl v⟩
         | adt _ => exact ⟨v, hv, .refl v⟩
         | set _ => cases hv
         | clo _ _ _ _ => cases hv
       | _ => rw [ha] at hv; cases hv
     · next a f =>
-      simp only [eval] at hv ⊢
-      cases ha : eval O P fuel E1 a with
+      simp only [fevalA] at hv ⊢
+      cases ha : feval noGraph O P fuel E1 a with
       | Ok va =>
         obtain ⟨va', ha', he⟩ := ih X a h hR ha
         rw [ha] at hv
         rw [ha']
         cases he with
+        | prop _ => first | cases hv | (unfold fapplyA at hv; cases hv) | (simp at hv)
         | refl => exact ⟨v, hv, .refl v⟩
         | adt hs =>
           obtain ⟨_, cs, _, _, _, _⟩ := P
@@ -1678,42 +1702,43 @@ theorem fl_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) (hNo : fun
         | clo _ _ _ _ => cases hv
       | _ => rw [ha] at hv; cases hv
     · next f tps es =>
-      simp only [eval] at hv ⊢
+      simp only [fevalA] at hv ⊢
       rw [← atoms_eval hR h, ← hR.1]
       exact ⟨v, hv, .refl v⟩
     · next f es =>
       simp only [Bool.and_eq_true] at h
-      simp only [eval] at hv ⊢
-      cases ha : eval O P fuel E1 f with
+      simp only [fevalA] at hv ⊢
+      cases ha : feval noGraph O P fuel E1 f with
       | Ok va =>
         obtain ⟨va', ha', he⟩ := ih X f h.1 hR ha
         rw [ha] at hv
         rw [ha', ← atoms_eval hR h.2]
-        cases hvs : eval_list O P fuel E1 es with
+        cases hvs : feval_list noGraph O P fuel E1 es with
         | Ok vs =>
           rw [hvs] at hv
           simp only at hv ⊢
           cases he with
+          | prop _ => first | cases hv | (unfold fapplyA at hv; cases hv) | (simp at hv)
           | refl => exact ⟨v, hv, .refl v⟩
-          | adt _ => unfold apply at hv; cases hv
-          | set _ => unfold apply at hv; cases hv
+          | adt _ => unfold fapplyA at hv; cases hv
+          | set _ => unfold fapplyA at hv; cases hv
           | clo hty hok hback _ hr =>
             obtain ⟨v', hv'⟩ := hok fuel vs ⟨v, hv⟩
             exact ⟨v', hv', hr fuel vs v v' hv hv'⟩
         | _ => rw [hvs] at hv; cases hv
       | _ => rw [ha] at hv; cases hv
     · next ps b =>
-      simp only [eval] at hv ⊢
+      simp only [fevalA] at hv ⊢
       cases hv
       cases E1 with
       | Env tys1 vars1 =>
       cases E2 with
       | Env tys2 vars2 =>
-      have key : ∀ fuel vs a, apply O P fuel (.ClosureV ps b (.Env tys1 vars1)) vs = .Ok a →
-          ∃ a', apply O P fuel (.ClosureV ps b (.Env tys2 vars2)) vs = .Ok a' ∧
+      have key : ∀ fuel vs a, fapply noGraph O P fuel (.ClosureV ps b (.Env tys1 vars1)) vs = .Ok a →
+          ∃ a', fapply noGraph O P fuel (.ClosureV ps b (.Env tys2 vars2)) vs = .Ok a' ∧
             Ext O P a a' := by
         intro fuel vs a ha
-        simp only [apply] at ha ⊢
+        simp only [fapplyA] at ha ⊢
         split at ha
         · cases ha
         · next hf =>
@@ -1736,19 +1761,19 @@ theorem fl_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) (hNo : fun
 
 theorem closed_body {x : Id} {b b0 : Expr} (h : msubst [(x, .Variable x)] 100 b = some b0)
     {fuel : Int} {tys1 tys2 : List TypeBinding} {vars1 vars2 : List Binding} {u : Value} :
-    eval O P fuel (.Env tys1 (.Binding x u :: vars1)) b =
-      eval O P fuel (.Env tys2 (.Binding x u :: vars2)) b := by
+    feval noGraph O P fuel (.Env tys1 (.Binding x u :: vars1)) b =
+      feval noGraph O P fuel (.Env tys2 (.Binding x u :: vars2)) b := by
   have hv : ∀ (tys tys' : List TypeBinding) (vars vars' : List Binding),
       ∀ z w, [(x, Expr.Variable x)].lookup z = some w →
-        eval O P fuel (.Env tys (.Binding x u :: vars)) (.Variable z) =
-          eval O P fuel (.Env tys' (.Binding x u :: vars')) w := by
+        feval noGraph O P fuel (.Env tys (.Binding x u :: vars)) (.Variable z) =
+          feval noGraph O P fuel (.Env tys' (.Binding x u :: vars')) w := by
     intro tys tys' vars vars' z w hz
     rw [List.lookup_cons] at hz
     by_cases hzx : z = x
     · subst hzx
       simp only [beq_self_eq_true] at hz
       cases hz
-      simp [eval, env_vars, lookup_var]
+      simp [fevalA, env_vars, lookup_var]
     · have hne : (z == x) = false := by simp [hzx]
       rw [hne] at hz
       simp at hz
@@ -1756,31 +1781,31 @@ theorem closed_body {x : Id} {b b0 : Expr} (h : msubst [(x, .Variable x)] 100 b 
     ← msubst_eval (hv tys2 tys2 vars2 vars2) 100 b b0 h]
 
 theorem closedLam_ok {e : Expr} (h : closedLam e = true) (fuel : Int) (E : Env) :
-    ∃ w, eval O P fuel E e = .Ok w := by
+    ∃ w, feval noGraph O P fuel E e = .Ok w := by
   unfold closedLam at h
   split at h
-  · simp [eval]
+  · simp [fevalA]
   · cases h
 
 theorem closedLam_ext (hO : O.Sound) {e : Expr} (h : closedLam e = true) {fuel1 fuel2 : Int}
-    {E1 E2 : Env} {w1 w2 : Value} (h1 : eval O P fuel1 E1 e = .Ok w1)
-    (h2 : eval O P fuel2 E2 e = .Ok w2) : Ext O P w1 w2 := by
+    {E1 E2 : Env} {w1 w2 : Value} (h1 : feval noGraph O P fuel1 E1 e = .Ok w1)
+    (h2 : feval noGraph O P fuel2 E2 e = .Ok w2) : Ext O P w1 w2 := by
   unfold closedLam at h
   split at h
   · next x T b =>
     simp only [Bool.and_eq_true, Option.isSome_iff_exists] at h
     obtain ⟨hT, b0, hb0⟩ := h
-    simp only [eval] at h1 h2
+    simp only [fevalA] at h1 h2
     cases h1
     cases h2
     cases E1 with
     | Env tys1 vars1 =>
     cases E2 with
     | Env tys2 vars2 =>
-    have hap : ∀ fuel vs, apply O P fuel (.ClosureV [.Param x T] b (.Env tys1 vars1)) vs =
-        apply O P fuel (.ClosureV [.Param x T] b (.Env tys2 vars2)) vs := by
+    have hap : ∀ fuel vs, fapply noGraph O P fuel (.ClosureV [.Param x T] b (.Env tys1 vars1)) vs =
+        fapply noGraph O P fuel (.ClosureV [.Param x T] b (.Env tys2 vars2)) vs := by
       intro fuel vs
-      simp only [apply, param_ids]
+      simp only [fapplyA, param_ids]
       split
       · rfl
       · cases vs with
@@ -1794,9 +1819,10 @@ theorem closedLam_ext (hO : O.Sound) {e : Expr} (h : closedLam e = true) {fuel1 
       (fun fuel vs a a' h1 h2 => ?_)
     · cases T <;> simp [primParam] at hT <;>
         (cases vs with
-          | nil => simp [param_types, erase_all, erase, hO.have_types]
+          | nil => simp (disch := wf_tys) [param_types, erase_all, erase, hO.have_types]
           | cons u vs =>
-            cases vs <;> simp [param_types, erase_all, erase, hO.have_types, hO.has_type])
+            cases vs <;> simp (disch := wf_tys) [param_types, erase_all, erase, hO.have_types,
+              hO.has_type])
     · rw [hap, h2] at h1
       cases h1
       exact .refl _
@@ -1828,7 +1854,7 @@ theorem gExpand_refines {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr}
     obtain ⟨e, he, hq⟩ := h
     rw [← Inox.Lowered.exprEq_eq _ _ _ hq]
     obtain ⟨w, hw, w', hw', hx⟩ := hG y e (mem_of_lookup' he)
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     rw [hv] at hw
     cases hw
     exact ⟨w', hw', hx⟩
@@ -1838,13 +1864,14 @@ theorem refinesG_IsConstructor {Fs : List Fact} {G : List (Id × Expr)} {a a' : 
     (h : RefinesG (O := O) (P := P) Fs G a a') :
     RefinesG (O := O) (P := P) Fs G (.IsConstructor a c) (.IsConstructor a' c) := by
   intro fuel env v hF hG hv
-  simp only [eval] at hv ⊢
-  cases ha : eval O P fuel env a with
+  simp only [fevalA] at hv ⊢
+  cases ha : feval noGraph O P fuel env a with
   | Ok va =>
     obtain ⟨va', ha', he⟩ := h fuel env va hF hG ha
     rw [ha] at hv
     rw [ha']
     cases he with
+    | prop _ => first | cases hv | (unfold fapplyA at hv; cases hv) | (simp at hv)
     | refl => exact ⟨v, hv, .refl v⟩
     | adt _ => exact ⟨v, hv, .refl v⟩
     | set _ => cases hv
@@ -1855,8 +1882,8 @@ theorem refinesG_IfExpr_1 {Fs : List Fact} {G : List (Id × Expr)} {c c' a b : E
     (h : RefinesG (O := O) (P := P) Fs G c c') :
     RefinesG (O := O) (P := P) Fs G (.IfExpr c a b) (.IfExpr c' a b) := by
   intro fuel env v hF hG hv
-  simp only [eval, eval_bool] at hv ⊢
-  cases hcv : eval O P fuel env c with
+  simp only [fevalA, feval_boolA] at hv ⊢
+  cases hcv : feval noGraph O P fuel env c with
   | Ok vc =>
     obtain ⟨vc', hc', he⟩ := h fuel env vc hF hG hcv
     rw [hcv] at hv
@@ -1870,8 +1897,8 @@ theorem refinesG_IfExpr_2 {Fs : List Fact} {G : List (Id × Expr)} {c a a' b : E
     (h : RefinesG (O := O) (P := P) Fs G a a') :
     RefinesG (O := O) (P := P) Fs G (.IfExpr c a b) (.IfExpr c a' b) := by
   intro fuel env v hF hG hv
-  simp only [eval] at hv ⊢
-  cases hcv : eval_bool O P fuel env c with
+  simp only [fevalA] at hv ⊢
+  cases hcv : feval_bool noGraph O P fuel env c with
   | Ok bc =>
     rw [hcv] at hv
     simp only at hv ⊢
@@ -1884,8 +1911,8 @@ theorem refinesG_IfExpr_3 {Fs : List Fact} {G : List (Id × Expr)} {c a b b' : E
     (h : RefinesG (O := O) (P := P) Fs G b b') :
     RefinesG (O := O) (P := P) Fs G (.IfExpr c a b) (.IfExpr c a b') := by
   intro fuel env v hF hG hv
-  simp only [eval] at hv ⊢
-  cases hcv : eval_bool O P fuel env c with
+  simp only [fevalA] at hv ⊢
+  cases hcv : feval_bool noGraph O P fuel env c with
   | Ok bc =>
     rw [hcv] at hv
     simp only at hv ⊢
@@ -1899,8 +1926,8 @@ theorem refinesG_LetV (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)
     (hs : safe [x] 100 b = true) (h : RefinesG (O := O) (P := P) Fs G v v') :
     RefinesG (O := O) (P := P) Fs G (.Let x v b) (.Let x v' b) := by
   intro fuel env w hF hG hw
-  simp only [eval] at hw ⊢
-  cases hv : eval O P fuel env v with
+  simp only [fevalA] at hw ⊢
+  cases hv : feval noGraph O P fuel env v with
   | Ok vv =>
     rw [hv] at hw
     obtain ⟨vv', hv', he⟩ := h fuel env vv hF hG hv
@@ -1920,7 +1947,7 @@ theorem refinesG_LetV (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)
   | _ => rw [hv] at hw; cases hw
 
 theorem gHolds_let (hO : O.Sound) {G : List (Id × Expr)} {x : Id} {v : Expr} {fuel : Int}
-    {env : Env} {vv : Value} (hv : eval O P fuel env v = .Ok vv)
+    {env : Env} {vv : Value} (hv : feval noGraph O P fuel env v = .Ok vv)
     (hG : GHolds (O := O) (P := P) G fuel env) :
     GHolds (O := O) (P := P) (letG x v G) fuel (env_bind env x vv) := by
   intro y e hye
@@ -1946,8 +1973,8 @@ theorem refinesG_LetB (hO : O.Sound) {Fs : List Fact} {G : List (Id × Expr)} {x
     {v b b' : Expr} (h : RefinesG (O := O) (P := P) [] (letG x v G) b b') :
     RefinesG (O := O) (P := P) Fs G (.Let x v b) (.Let x v b') := by
   intro fuel env w _ hG hw
-  simp only [eval] at hw ⊢
-  cases hv : eval O P fuel env v with
+  simp only [fevalA] at hw ⊢
+  cases hv : feval noGraph O P fuel env v with
   | Ok vv =>
     rw [hv] at hw
     simp only at hw ⊢
@@ -1959,14 +1986,14 @@ theorem refinesG_Lam (hO : O.Sound) (hNo : funEq P = false) {Fs : List Fact}
     (h : RefinesG (O := O) (P := P) [] (lamG ps G) b b') :
     RefinesG (O := O) (P := P) Fs G (.Lambda ps b) (.Lambda ps b') := by
   intro fuel env w _ hG hw
-  simp only [eval] at hw ⊢
+  simp only [fevalA] at hw ⊢
   cases hw
   cases env with
   | Env tys vars =>
-  have key : ∀ fuel' vs a, apply O P fuel' (.ClosureV ps b (.Env tys vars)) vs = .Ok a →
-      ∃ a', apply O P fuel' (.ClosureV ps b' (.Env tys vars)) vs = .Ok a' ∧ Ext O P a a' := by
+  have key : ∀ fuel' vs a, fapply noGraph O P fuel' (.ClosureV ps b (.Env tys vars)) vs = .Ok a →
+      ∃ a', fapply noGraph O P fuel' (.ClosureV ps b' (.Env tys vars)) vs = .Ok a' ∧ Ext O P a a' := by
     intro fuel' vs a ha
-    simp only [apply] at ha ⊢
+    simp only [fapplyA] at ha ⊢
     split at ha
     · cases ha
     · next hf =>
@@ -1998,7 +2025,7 @@ theorem refinesG_Lam (hO : O.Sound) (hNo : funEq P = false) {Fs : List Fact}
 theorem bool_of_G {Fs : List Fact} {G : List (Id × Expr)} {a a' : Expr}
     (h : RefinesG (O := O) (P := P) Fs G a a') {fuel : Int} {env : Env}
     (hF : ∀ f ∈ Fs, f.Holds O P fuel env) (hG : GHolds (O := O) (P := P) G fuel env) {b : Bool}
-    (ha : eval_bool O P fuel env a = .Ok b) : eval_bool O P fuel env a' = .Ok b := by
+    (ha : feval_bool noGraph O P fuel env a = .Ok b) : feval_bool noGraph O P fuel env a' = .Ok b := by
   obtain ⟨v', hv', hx⟩ := h fuel env _ hF hG (eval_bool_ok.mp ha)
   rw [ext_bool hx] at hv'
   exact eval_bool_ok.mpr hv'
@@ -2007,8 +2034,8 @@ theorem refinesG_Implies_1 {Fs : List Fact} {G : List (Id × Expr)} {a a' b : Ex
     (h : RefinesG (O := O) (P := P) Fs G a a') :
     RefinesG (O := O) (P := P) Fs G (.Implies a b) (.Implies a' b) := by
   intro fuel env v hF hG hv
-  simp only [eval] at hv ⊢
-  cases ha : eval_bool O P fuel env a with
+  simp only [fevalA] at hv ⊢
+  cases ha : feval_bool noGraph O P fuel env a with
   | Ok x => rw [ha] at hv; rw [bool_of_G h hF hG ha]; exact ⟨v, hv, .refl v⟩
   | _ => rw [ha] at hv; cases hv
 
@@ -2016,15 +2043,15 @@ theorem refinesG_Implies_2 {Fs : List Fact} {G : List (Id × Expr)} {a b b' : Ex
     (h : RefinesG (O := O) (P := P) Fs G b b') :
     RefinesG (O := O) (P := P) Fs G (.Implies a b) (.Implies a b') := by
   intro fuel env v hF hG hv
-  simp only [eval] at hv ⊢
-  cases ha : eval_bool O P fuel env a with
+  simp only [fevalA] at hv ⊢
+  cases ha : feval_bool noGraph O P fuel env a with
   | Ok x =>
     rw [ha] at hv
     simp only at hv ⊢
     split at hv
     · next hx =>
       rw [dite_cond_eq_true (eq_true hx)]
-      cases hb : eval_bool O P fuel env b with
+      cases hb : feval_bool noGraph O P fuel env b with
       | Ok y => rw [hb] at hv; rw [bool_of_G h hF hG hb]; exact ⟨v, hv, .refl v⟩
       | _ => rw [hb] at hv; cases hv
     · next hx => rw [dite_cond_eq_false (eq_false hx)]; exact ⟨v, hv, .refl v⟩
@@ -2034,8 +2061,8 @@ theorem refinesG_Assume_1 {Fs : List Fact} {G : List (Id × Expr)} {q q' a : Exp
     (h : RefinesG (O := O) (P := P) Fs G q q') :
     RefinesG (O := O) (P := P) Fs G (.Assume q a) (.Assume q' a) := by
   intro fuel env v hF hG hv
-  simp only [eval] at hv ⊢
-  cases hq : eval_bool O P fuel env q with
+  simp only [fevalA] at hv ⊢
+  cases hq : feval_bool noGraph O P fuel env q with
   | Ok x => rw [hq] at hv; rw [bool_of_G h hF hG hq]; exact ⟨v, hv, .refl v⟩
   | _ => rw [hq] at hv; cases hv
 
@@ -2043,8 +2070,8 @@ theorem refinesG_Assume_2 {Fs : List Fact} {G : List (Id × Expr)} {q a a' : Exp
     (h : RefinesG (O := O) (P := P) Fs G a a') :
     RefinesG (O := O) (P := P) Fs G (.Assume q a) (.Assume q a') := by
   intro fuel env v hF hG hv
-  simp only [eval] at hv ⊢
-  cases hq : eval_bool O P fuel env q with
+  simp only [fevalA] at hv ⊢
+  cases hq : feval_bool noGraph O P fuel env q with
   | Ok x =>
     rw [hq] at hv
     simp only at hv ⊢
@@ -2073,22 +2100,22 @@ theorem eval_and_at {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr}
     (h : RefinesG (O := O) (P := P) Fs G t t') {fuel : Int} {env : Env}
     (hF : ∀ f ∈ Fs, f.Holds O P fuel env) (hG : GHolds (O := O) (P := P) G fuel env) :
     ∀ (i : Nat) (es post : List Expr) {v : Value}, es.drop i = t :: post →
-      eval_and O P fuel env es = .Ok v →
-        eval_and O P fuel env (es.take i ++ t' :: post) = .Ok v
+      feval_and noGraph O P fuel env es = .Ok v →
+        feval_and noGraph O P fuel env (es.take i ++ t' :: post) = .Ok v
   | _, [], _, _, hd, _ => by simp at hd
   | 0, e :: es, post, v, hd, hv => by
     simp only [List.drop_zero, List.cons.injEq] at hd
     obtain ⟨rfl, rfl⟩ := hd
     simp only [List.take_zero, List.nil_append]
-    rw [eval_and] at hv ⊢
-    cases hb : eval_bool O P fuel env e with
+    rw [feval_andA] at hv ⊢
+    cases hb : feval_bool noGraph O P fuel env e with
     | Ok b => rw [hb] at hv; rw [bool_of_G h hF hG hb]; exact hv
     | _ => rw [hb] at hv; cases hv
   | i + 1, e :: es, post, v, hd, hv => by
     simp only [List.drop_succ_cons] at hd
     simp only [List.take_succ_cons, List.cons_append]
-    rw [eval_and] at hv ⊢
-    cases hb : eval_bool O P fuel env e with
+    rw [feval_andA] at hv ⊢
+    cases hb : feval_bool noGraph O P fuel env e with
     | Ok b =>
       rw [hb] at hv
       simp only at hv ⊢
@@ -2101,22 +2128,22 @@ theorem eval_or_at {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr}
     (h : RefinesG (O := O) (P := P) Fs G t t') {fuel : Int} {env : Env}
     (hF : ∀ f ∈ Fs, f.Holds O P fuel env) (hG : GHolds (O := O) (P := P) G fuel env) :
     ∀ (i : Nat) (es post : List Expr) {v : Value}, es.drop i = t :: post →
-      eval_or O P fuel env es = .Ok v →
-        eval_or O P fuel env (es.take i ++ t' :: post) = .Ok v
+      feval_or noGraph O P fuel env es = .Ok v →
+        feval_or noGraph O P fuel env (es.take i ++ t' :: post) = .Ok v
   | _, [], _, _, hd, _ => by simp at hd
   | 0, e :: es, post, v, hd, hv => by
     simp only [List.drop_zero, List.cons.injEq] at hd
     obtain ⟨rfl, rfl⟩ := hd
     simp only [List.take_zero, List.nil_append]
-    rw [eval_or] at hv ⊢
-    cases hb : eval_bool O P fuel env e with
+    rw [feval_orA] at hv ⊢
+    cases hb : feval_bool noGraph O P fuel env e with
     | Ok b => rw [hb] at hv; rw [bool_of_G h hF hG hb]; exact hv
     | _ => rw [hb] at hv; cases hv
   | i + 1, e :: es, post, v, hd, hv => by
     simp only [List.drop_succ_cons] at hd
     simp only [List.take_succ_cons, List.cons_append]
-    rw [eval_or] at hv ⊢
-    cases hb : eval_bool O P fuel env e with
+    rw [feval_orA] at hv ⊢
+    cases hb : feval_bool noGraph O P fuel env e with
     | Ok b =>
       rw [hb] at hv
       simp only at hv ⊢
@@ -2130,7 +2157,7 @@ theorem refinesG_And {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr} {i :
     (h : RefinesG (O := O) (P := P) Fs G t t') :
     RefinesG (O := O) (P := P) Fs G (.And es) (.And (es.take i ++ t' :: post)) := by
   intro fuel env v hF hG hv
-  simp only [eval] at hv ⊢
+  simp only [fevalA] at hv ⊢
   exact ⟨v, eval_and_at h hF hG i es post hd hv, .refl v⟩
 
 theorem refinesG_Or {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr} {i : Nat}
@@ -2138,28 +2165,28 @@ theorem refinesG_Or {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr} {i : 
     (h : RefinesG (O := O) (P := P) Fs G t t') :
     RefinesG (O := O) (P := P) Fs G (.Or es) (.Or (es.take i ++ t' :: post)) := by
   intro fuel env v hF hG hv
-  simp only [eval] at hv ⊢
+  simp only [fevalA] at hv ⊢
   exact ⟨v, eval_or_at h hF hG i es post hd hv, .refl v⟩
 
 theorem eval_list_at {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr}
     (h : RefinesG (O := O) (P := P) Fs G t t') {fuel : Int} {env : Env}
     (hF : ∀ f ∈ Fs, f.Holds O P fuel env) (hG : GHolds (O := O) (P := P) G fuel env) :
     ∀ (i : Nat) (es post : List Expr) {vs : List Value}, es.drop i = t :: post →
-      eval_list O P fuel env es = .Ok vs →
-        ∃ vs', eval_list O P fuel env (es.take i ++ t' :: post) = .Ok vs' ∧ Exts O P vs vs'
+      feval_list noGraph O P fuel env es = .Ok vs →
+        ∃ vs', feval_list noGraph O P fuel env (es.take i ++ t' :: post) = .Ok vs' ∧ Exts O P vs vs'
   | _, [], _, _, hd, _ => by simp at hd
   | 0, e :: es, post, vs, hd, hv => by
     simp only [List.drop_zero, List.cons.injEq] at hd
     obtain ⟨h1, h2⟩ := hd
     subst h1 h2
     simp only [List.take_zero, List.nil_append]
-    rw [eval_list] at hv ⊢
-    cases he : eval O P fuel env e with
+    rw [feval_listA] at hv ⊢
+    cases he : feval noGraph O P fuel env e with
     | Ok w =>
       rw [he] at hv
       obtain ⟨w', hw', hx⟩ := h fuel env w hF hG he
       rw [hw']
-      cases hes : eval_list O P fuel env es with
+      cases hes : feval_list noGraph O P fuel env es with
       | Ok ws =>
         rw [hes] at hv; cases hv
         exact ⟨_, rfl, .cons hx (exts_refl _)⟩
@@ -2168,11 +2195,11 @@ theorem eval_list_at {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr}
   | i + 1, e :: es, post, vs, hd, hv => by
     simp only [List.drop_succ_cons] at hd
     simp only [List.take_succ_cons, List.cons_append]
-    rw [eval_list] at hv ⊢
-    cases he : eval O P fuel env e with
+    rw [feval_listA] at hv ⊢
+    cases he : feval noGraph O P fuel env e with
     | Ok w =>
       rw [he] at hv
-      cases hes : eval_list O P fuel env es with
+      cases hes : feval_list noGraph O P fuel env es with
       | Ok ws =>
         rw [hes] at hv; cases hv
         obtain ⟨ws', hws', hx⟩ := eval_list_at h hF hG i es post hd hes
@@ -2183,13 +2210,13 @@ theorem eval_list_at {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr}
 
 theorem refinesG_ADT {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr} {i : Nat} {c : Id}
     {tps : List Ty} {es post : List Expr}
-    (hc : ∀ fuel env vs, construct O P fuel env c tps vs =
+    (hc : ∀ fuel env vs, fconstruct noGraph O P fuel env c tps vs =
       .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
     (hd : es.drop i = t :: post) (h : RefinesG (O := O) (P := P) Fs G t t') :
     RefinesG (O := O) (P := P) Fs G (.ADT c tps es) (.ADT c tps (es.take i ++ t' :: post)) := by
   intro fuel env v hF hG hv
-  simp only [eval] at hv ⊢
-  cases hes : eval_list O P fuel env es with
+  simp only [fevalA] at hv ⊢
+  cases hes : feval_list noGraph O P fuel env es with
   | Ok vs =>
     rw [hes] at hv
     obtain ⟨vs', hvs', hx⟩ := eval_list_at h hF hG i es post hd hes
@@ -2200,52 +2227,168 @@ theorem refinesG_ADT {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr} {i :
     exact ⟨_, rfl, .adt hx⟩
   | _ => rw [hes] at hv; cases hv
 
+/-- A value holds or fails: a Boolean as it says, and a proposition as its truth. -/
+def VT (v : Value) (r : Bool) : Prop :=
+  v = .BoolV r ∨ ∃ p e n, v = .PropV p e ∧ ftruth noGraph O P n e p = .Ok r
+
+theorem ftruth_vt {n : Int} {env : Env} {a : Expr} {r : Bool}
+    (h : ftruth noGraph O P n env a = .Ok r) :
+    ∃ v, feval noGraph O P n env a = .Ok v ∧ VT (O := O) (P := P) v r := by
+  by_cases hf : Inox.FMono.propForm a = false
+  · rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hf] at h
+    cases hv : feval noGraph O P n env a with
+    | Ok v =>
+      rw [hv] at h
+      refine ⟨v, rfl, ?_⟩
+      cases v <;> simp only [Inox.FMono.leafT] at h <;> try cases h
+      · exact .inl rfl
+      · split at h
+        · cases h
+        · exact .inr ⟨_, _, _, rfl, h⟩
+    | Stuck => rw [hv] at h; cases h
+    | OutOfFuel => rw [hv] at h; cases h
+  · have hp : Inox.FMono.propForm a = true := by simpa using hf
+    exact ⟨_, Inox.FMono.feval_propForm hp, .inr ⟨a, env, n, rfl, h⟩⟩
+
+theorem vt_ftruth (hO : O.Sound) {n : Int} {env : Env} {a : Expr} {v : Value} {r : Bool}
+    (hv : feval noGraph O P n env a = .Ok v) (ht : VT (O := O) (P := P) v r) :
+    ∃ m, ftruth noGraph O P m env a = .Ok r := by
+  rcases ht with rfl | ⟨p, e, k, rfl, hk⟩
+  · exact ⟨n, Inox.FMono.ftruth_of_bool hv⟩
+  · by_cases hf : Inox.FMono.propForm a = false
+    · refine ⟨((n.toNat + k.toNat + 1 : Nat) : Int), ?_⟩
+      have hv' := (Inox.FMono.feval_mono_all hO
+        (show n ≤ ((n.toNat + k.toNat + 1 : Nat) : Int) by omega) a env).ok hv
+      rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hf, hv']
+      simp only [Inox.FMono.leafT]
+      rw [if_neg (by omega)]
+      exact (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (by omega) p e).ok hk
+    · have hp : Inox.FMono.propForm a = true := by simpa using hf
+      rw [Inox.FMono.feval_propForm hp] at hv
+      cases hv
+      exact ⟨k, hk⟩
+
+theorem ext_vt {v v' : Value} {r : Bool} (h : Ext O P v v') (ht : VT (O := O) (P := P) v r) :
+    VT (O := O) (P := P) v' r := by
+  rcases ht with rfl | ⟨p, e, k, rfl, hk⟩
+  · rw [ext_bool h]; exact .inl rfl
+  · cases h with
+    | refl => exact .inr ⟨p, e, k, rfl, hk⟩
+    | prop hp => obtain ⟨m, hm⟩ := hp r ⟨k, hk⟩; exact .inr ⟨_, _, m, rfl, hm⟩
+
+theorem facts_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {Fs : List Fact}
+    (h : ∀ f ∈ Fs, f.Holds O P n env) : ∀ f ∈ Fs, f.Holds O P m env := by
+  intro f hf
+  have := h f hf
+  cases f with
+  | holds e => exact (Inox.FMono.feval_mono_all hO hnm e env).ok this
+  | binds x v =>
+    obtain ⟨w, hw, he⟩ := this
+    exact ⟨w, hw, (Inox.FMono.feval_mono_all hO hnm v env).ok he⟩
+  | prim x => exact this
+  | typed x T => exact this
+
+theorem gholds_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {G : List (Id × Expr)}
+    (h : GHolds (O := O) (P := P) G n env) : GHolds (O := O) (P := P) G m env := by
+  intro y e hye
+  obtain ⟨w, hw, w', hw', hx⟩ := h y e hye
+  exact ⟨w, hw, w', (Inox.FMono.feval_mono_all hO hnm e env).ok hw', hx⟩
+
+/-- Where a term refines another up to closures and it holds or fails, so does the other. -/
+theorem refinesG_truth (hO : O.Sound) {Fs : List Fact} {G : List (Id × Expr)} {a a' : Expr}
+    (h : RefinesG (O := O) (P := P) Fs G a a') {n : Int} {env : Env}
+    (hF : ∀ f ∈ Fs, f.Holds O P n env) (hG : GHolds (O := O) (P := P) G n env) {r : Bool}
+    (ht : ftruth noGraph O P n env a = .Ok r) : ∃ m, ftruth noGraph O P m env a' = .Ok r := by
+  obtain ⟨v, hv, hvt⟩ := ftruth_vt ht
+  obtain ⟨v', hv', hx⟩ := h n env v hF hG hv
+  exact vt_ftruth hO hv' (ext_vt hx hvt)
+
+/-- The same, at the fuel of a truth of the term that isn't that of the facts. -/
+theorem refinesG_truth' (hO : O.Sound) {Fs : List Fact} {G : List (Id × Expr)} {a a' : Expr}
+    (h : RefinesG (O := O) (P := P) Fs G a a') {n k : Int} {env : Env}
+    (hF : ∀ f ∈ Fs, f.Holds O P n env) (hG : GHolds (O := O) (P := P) G n env) {r : Bool}
+    (ht : ftruth noGraph O P k env a = .Ok r) : ∃ m, ftruth noGraph O P m env a' = .Ok r :=
+  refinesG_truth hO h
+    (facts_mono hO (show n ≤ ((n.toNat + k.toNat : Nat) : Int) by omega) hF)
+    (gholds_mono hO (show n ≤ ((n.toNat + k.toNat : Nat) : Int) by omega) hG)
+    ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _)
+      (show k ≤ ((n.toNat + k.toNat : Nat) : Int) by omega) a env).ok ht)
+
+/-- The negation of a proposition that refines another refines that of the other. -/
+theorem refinesG_PropNot (hO : O.Sound) {Fs : List Fact} {G : List (Id × Expr)} {a a' : Expr}
+    (h : RefinesG (O := O) (P := P) Fs G a a') :
+    RefinesG (O := O) (P := P) Fs G (.PropNot a) (.PropNot a') := by
+  intro fuel env w hF hG hw
+  rw [Inox.FMono.feval_propForm rfl] at hw ⊢
+  cases hw
+  refine ⟨_, rfl, .prop fun r ⟨k, hk⟩ => ?_⟩
+  rw [ftruthA] at hk
+  split at hk
+  · next x hx =>
+    cases hk
+    obtain ⟨m, hm⟩ := refinesG_truth' hO h hF hG hx
+    exact ⟨m, by rw [ftruthA, hm]⟩
+  · cases hk
+  · cases hk
+
+/-- An expression under the assumption of a proposition, where it refines another. -/
+theorem refinesG_PropAssume_2 {Fs : List Fact} {G : List (Id × Expr)} {q a a' : Expr}
+    (h : RefinesG (O := O) (P := P) Fs G a a') :
+    RefinesG (O := O) (P := P) Fs G (.PropAssume q a) (.PropAssume q a') := by
+  intro fuel env w hF hG hw
+  obtain ⟨hq, ha⟩ := Inox.FMono.feval_propAssume_inv hw
+  obtain ⟨v', hv', hx⟩ := h fuel env w hF hG ha
+  exact ⟨v', by rw [fevalA, hq]; simpa using hv', hx⟩
+
+/-- A quantifier of a body that refines another, up to closures, holds or fails where that of
+the other does: their values are related propositions. -/
 theorem refinesG_Forall (hO : O.Sound) {Fs : List Fact} {G : List (Id × Expr)}
     {ps : List Param} {b b' : Expr}
     (h : RefinesG (O := O) (P := P) [] (lamG ps G) b b') :
-    RefinesG (O := O) (P := P) Fs G (.BoolForall ps b) (.BoolForall ps b') := by
+    RefinesG (O := O) (P := P) Fs G (.Forall ps b) (.Forall ps b') := by
   intro fuel env w _ hG hw
-  simp only [eval] at hw ⊢
-  cases env with
-  | Env tys vars =>
-  have key : ∀ vs x, instance_ O P fuel (.Env tys vars) ps vs b = .Ok (.BoolV x) →
-      instance_ O P fuel (.Env tys vars) ps vs b' = .Ok (.BoolV x) := by
-    intro vs x ha
-    simp only [instance_] at ha ⊢
+  rw [Inox.FMono.feval_propForm rfl] at hw ⊢
+  cases hw
+  refine ⟨_, rfl, .prop fun r ⟨k, hk⟩ => ?_⟩
+  rw [Inox.FMono.ftruth_forall] at hk
+  suffices hs : asmC noGraph O P env ps b' = some r from
+    ⟨1, (Inox.FMono.ftruth_forall _ _ _ 1 _ _ _ _).2 hs⟩
+  have key : ∀ vs m x, ftinstance noGraph O P m env ps vs b = .Ok x →
+      ∃ m', ftinstance noGraph O P m' env ps vs b' = .Ok x := by
+    intro vs m x ha
+    cases env with
+    | Env tys vars =>
+    simp only [ftinstanceA] at ha ⊢
     cases hb : bind_all (param_ids ps) vs with
     | Ok bs =>
       rw [hb] at ha
       simp only at ha ⊢
-      have hG' : GHolds (O := O) (P := P) (lamG ps G) fuel (.Env tys (append_env bs vars)) := by
+      have hG0 := gholds_mono hO (show fuel ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) hG
+      have hG' : GHolds (O := O) (P := P) (lamG ps G) ((fuel.toNat + m.toNat : Nat) : Int)
+          (.Env tys (append_env bs vars)) := by
         intro y e hye
         simp only [lamG, List.mem_filter, Bool.and_eq_true, Bool.not_eq_true',
         contains_false] at hye
         obtain ⟨hye, hyi, hc⟩ := hye
-        obtain ⟨u, hu, u', hu', hx⟩ := hG y e hye
-        obtain ⟨u'', hu''⟩ := closedLam_ok (O := O) (P := P) hc fuel
-          (.Env tys (append_env bs vars))
+        obtain ⟨u, hu, u', hu', hx⟩ := hG0 y e hye
+        obtain ⟨u'', hu''⟩ := closedLam_ok (O := O) (P := P) hc
+          ((fuel.toNat + m.toNat : Nat) : Int) (.Env tys (append_env bs vars))
         refine ⟨u, ?_, u'', hu'', ext_trans hx (closedLam_ext hO hc hu' hu'')⟩
         simp only [env_vars, lookup_append _ vs hb, hyi, ite_false] at hu ⊢
         exact hu
-      obtain ⟨a', ha', hx⟩ := h fuel _ _ (fun _ h => by simp at h) hG' ha
-      simpa [ext_bool hx] using ha'
+      exact refinesG_truth hO h (fun _ h => by simp at h) hG'
+        ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _)
+          (show m ≤ ((fuel.toNat + m.toNat : Nat) : Int) by omega) b _).ok ha)
     | _ => rw [hb] at ha; cases ha
-  have key' : ∀ vs x, typed_instance O P fuel (.Env tys vars) ps vs b = .Ok (.BoolV x) →
-      typed_instance O P fuel (.Env tys vars) ps vs b' = .Ok (.BoolV x) := by
-    intro vs x ha
-    cases hq : O.params_typed_at P (fuel - 1) (.Env tys vars) vs ps with
-    | Ok y =>
-      rw [Inox.Typing.typed_instance_of hq] at ha ⊢
-      cases y with
-      | true => exact key vs x ha
-      | false => exact ha
-    | Stuck => simp [typed_instance, hq] at ha
-    | OutOfFuel => simp [typed_instance, hq] at ha
-  refine ⟨w, ?_, .refl w⟩
-  obtain ⟨hf, hw⟩ := Inox.Typing.bool_forall_inv hO hw
-  rcases hw with ⟨rfl, vs, h0⟩ | ⟨rfl, hall⟩
-  · exact Inox.Typing.bool_forall_false hO hf ⟨vs, key' vs false h0⟩
-  · exact Inox.Typing.bool_forall_true hO hf (fun vs => key' vs true (hall vs))
+  cases r with
+  | false =>
+    obtain ⟨hw, vs, hvs, m, hm⟩ := (Inox.FMono.asmC_false_iff hO).1 hk
+    obtain ⟨m', hm'⟩ := key vs m false hm
+    exact (Inox.FMono.asmC_false_iff hO).2 ⟨hw, vs, hvs, m', hm'⟩
+  | true =>
+    obtain ⟨hw, ht⟩ := (Inox.FMono.asmC_true_iff hO).1 hk
+    exact (Inox.FMono.asmC_true_iff hO).2
+      ⟨hw, fun vs hvs => let ⟨m, hm⟩ := ht vs hvs; key vs m true hm⟩
 
 end
 
@@ -2300,7 +2443,9 @@ def rewriteX (fe : Bool) (nc : Id → Bool)
   | Fs, G, 2 :: p, .Implies a b => (rewriteX fe nc r Fs G p b).map (.Implies a ·)
   | Fs, G, 1 :: p, .Assume q a => (rewriteX fe nc r Fs G p q).map (.Assume · a)
   | Fs, G, 2 :: p, .Assume q a => (rewriteX fe nc r Fs G p a).map (.Assume q ·)
-  | _, G, 2 :: p, .BoolForall ps b => (rewriteX fe nc r [] (lamG ps G) p b).map (.BoolForall ps ·)
+  | _, G, 2 :: p, .Forall ps b => (rewriteX fe nc r [] (lamG ps G) p b).map (.Forall ps ·)
+  | Fs, G, 1 :: p, .PropNot a => (rewriteX fe nc r Fs G p a).map .PropNot
+  | Fs, G, 2 :: p, .PropAssume q a => (rewriteX fe nc r Fs G p a).map (.PropAssume q ·)
   | Fs, G, (i + 1) :: p, .And es => (atIdx (rewriteX fe nc r Fs G p) i es).map .And
   | Fs, G, (i + 1) :: p, .Or es => (atIdx (rewriteX fe nc r Fs G p) i es).map .Or
   | Fs, G, (i + 1) :: p, .ADT c tps es =>
@@ -2314,7 +2459,7 @@ set_option maxHeartbeats 3200000 in
 theorem rewriteX_refines (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {fe : Bool}
     (hfe : fe = false → funEq P = false)
     {nc : Id → Bool} (hnc : ∀ c, nc c = true → ∀ tps fuel env vs,
-      construct O P fuel env c tps vs = .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
+      fconstruct noGraph O P fuel env c tps vs = .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
     {r : List Fact → List (Id × Expr) → Expr → Option Expr}
     (hr : ∀ Fs G t t', r Fs G t = some t' → RefinesG (O := O) (P := P) Fs G t t') :
     ∀ (Fs : List Fact) (G : List (Id × Expr)) (p : List Nat) (e e' : Expr),
@@ -2338,6 +2483,8 @@ theorem rewriteX_refines (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) 
           | exact refinesG_Assume_1 ih
           | exact refinesG_Assume_2 ih
           | exact refinesG_Forall hO ih
+          | exact refinesG_PropNot hO ih
+          | exact refinesG_PropAssume_2 ih
           | exact refinesX_Not ih
           | exact refinesX_UMinus ih
           | exact refinesX_num_1 .plus ih
@@ -2440,7 +2587,7 @@ def subAt : List Nat → Expr → Option Expr
   | 2 :: p, .Implies _ b => subAt p b
   | 1 :: p, .Assume q _ => subAt p q
   | 2 :: p, .Assume _ a => subAt p a
-  | 2 :: p, .BoolForall _ b => subAt p b
+  | 2 :: p, .Forall _ b => subAt p b
   | (i + 1) :: p, .And es | (i + 1) :: p, .Or es | (i + 1) :: p, .ADT _ _ es =>
     match es.drop i with
     | t :: _ => subAt p t
@@ -2604,12 +2751,12 @@ def never : Nat → Bool → Expr → Bool
     | _, _ => false
 
 theorem eval_and_true {fuel : Int} {env : Env} :
-    ∀ {es : List Expr}, eval_and O P fuel env es = .Ok (.BoolV true) →
-      ∀ e ∈ es, eval O P fuel env e = .Ok (.BoolV true)
+    ∀ {es : List Expr}, feval_and noGraph O P fuel env es = .Ok (.BoolV true) →
+      ∀ e ∈ es, feval noGraph O P fuel env e = .Ok (.BoolV true)
   | [], _ => by simp
   | e :: es, h => by
-    rw [eval_and] at h
-    cases hb : eval_bool O P fuel env e with
+    rw [feval_andA] at h
+    cases hb : feval_bool noGraph O P fuel env e with
     | Ok b =>
       rw [hb] at h
       simp only at h
@@ -2624,12 +2771,12 @@ theorem eval_and_true {fuel : Int} {env : Env} :
     | _ => rw [hb] at h; cases h
 
 theorem eval_or_false {fuel : Int} {env : Env} :
-    ∀ {es : List Expr}, eval_or O P fuel env es = .Ok (.BoolV false) →
-      ∀ e ∈ es, eval O P fuel env e = .Ok (.BoolV false)
+    ∀ {es : List Expr}, feval_or noGraph O P fuel env es = .Ok (.BoolV false) →
+      ∀ e ∈ es, feval noGraph O P fuel env e = .Ok (.BoolV false)
   | [], _ => by simp
   | e :: es, h => by
-    rw [eval_or] at h
-    cases hb : eval_bool O P fuel env e with
+    rw [feval_orA] at h
+    cases hb : feval_bool noGraph O P fuel env e with
     | Ok b =>
       rw [hb] at h
       simp only at h
@@ -2647,18 +2794,18 @@ theorem eval_or_false {fuel : Int} {env : Env} :
 /-- What `never` finds holds. -/
 theorem never_sound {fuel : Int} {env : Env} :
     ∀ (n : Nat) (b : Bool) (e : Expr), never n b e = true →
-      eval O P fuel env e ≠ .Ok (.BoolV b)
+      feval noGraph O P fuel env e ≠ .Ok (.BoolV b)
   | 0, _, _, h => by simp [never] at h
   | n + 1, b, e, h => by
     unfold never at h
     split at h
     · next c =>
-      simp only [eval, ne_eq, Result.Ok.injEq, Value.BoolV.injEq]
+      simp only [fevalA, ne_eq, Result.Ok.injEq, Value.BoolV.injEq]
       simpa using h
     · next a =>
       intro hv
-      simp only [eval] at hv
-      cases hb : eval_bool O P fuel env a with
+      simp only [fevalA] at hv
+      cases hb : feval_bool noGraph O P fuel env a with
       | Ok x =>
         rw [hb] at hv
         simp only [Result.Ok.injEq, Value.BoolV.injEq] at hv
@@ -2667,8 +2814,8 @@ theorem never_sound {fuel : Int} {env : Env} :
       | _ => rw [hb] at hv; cases hv
     · next a =>
       intro hv
-      simp only [eval] at hv
-      cases hb : eval_bool O P fuel env _ with
+      simp only [fevalA] at hv
+      cases hb : feval_bool noGraph O P fuel env _ with
       | Ok x =>
         rw [hb] at hv
         simp only at hv
@@ -2678,23 +2825,23 @@ theorem never_sound {fuel : Int} {env : Env} :
       | _ => rw [hb] at hv; cases hv
     · next es =>
       intro hv
-      simp only [eval] at hv
+      simp only [fevalA] at hv
       obtain ⟨x, hx, hn⟩ := List.any_eq_true.mp h
       exact never_sound n true x hn (eval_and_true hv x hx)
     · next es =>
       intro hv
-      simp only [eval] at hv
+      simp only [fevalA] at hv
       obtain ⟨x, hx, hn⟩ := List.any_eq_true.mp h
       exact never_sound n false x hn (eval_or_false hv x hx)
     · next q a =>
       intro hv
-      simp only [eval] at hv
-      cases hq : eval_bool O P fuel env q with
+      simp only [fevalA] at hv
+      cases hq : feval_bool noGraph O P fuel env q with
       | Ok x =>
         rw [hq] at hv
         simp only at hv
         split at hv
-        · cases hb : eval_bool O P fuel env a with
+        · cases hb : feval_bool noGraph O P fuel env a with
           | Ok y =>
             rw [hb] at hv
             simp only [Result.Ok.injEq, Value.BoolV.injEq] at hv

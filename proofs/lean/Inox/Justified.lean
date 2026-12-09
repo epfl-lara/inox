@@ -564,13 +564,17 @@ theorem no_input_solution_cx {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hcx : cxCheck R r L = true)
     {sk ms : Bool} (hR : Joined.readInput certificate sk ms = .ok R)
     (hlink : Joined.linkCheck R r L = true) (htyped : Joined.typedCheck R r L = true)
-    (hft : R.funTysOk = true) :
+    (hft : R.funTysOk = true) (hTQ : O.TypingWF (Joined.linkProgram R r L)) :
     ∀ (is : List Interpretation), Joined.InputRead.InterpsTyped O { R with interps := is } →
+      O.TypingWF { R with interps := is }.program →
+      Joined.InvsHeld O { R with interps := is }.program →
+      Joined.RefsHeld O { R with interps := is }.program →
       ∀ vs, ¬ Joined.InputSolution O { R with interps := is } vs := by
-  intro is hit
+  intro is hit hTW hIH hRH
   have e1 : L.refinements { R with interps := is } = L.refinements R := Joined.refs_interps R is L
   refine Joined.no_input_solution_tr sound hO hty hAccept hr hcheck htrust hsrc L hapart hR hlink
-    htyped hft is hit (inputTrusted_of_justified hty hcx fun _ _ => trustedFacts_of_all ?_)
+    htyped hft hTQ is hit hTW (inputTrusted_of_justified hty hcx fun _ _ => trustedFacts_of_all ?_)
+    hIH hRH
   rw [e1]
   exact hall
 

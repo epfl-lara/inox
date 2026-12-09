@@ -578,6 +578,10 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         · exact .weaken (.forallQ (.inl ⟨rfl, rfl⟩) hnr (ih _ _ _ _ h)) hs
         · exact .weaken (.forallQ (.inr ⟨rfl, rfl⟩) hnr (ih _ _ _ _ h)) hs
         · cases h
+      · simp only [Bool.and_eq_true] at h
+        exact .propAssume (ih _ _ _ _ h.1) (ih _ _ _ _ h.2)
+      · simp only [Bool.and_eq_true] at h
+        exact .weaken (.propNot (ih _ _ _ _ h.2)) h.1
       · split at h
         · next e hi => exact .tupleSel hi (ih _ _ _ _ h)
         · cases h

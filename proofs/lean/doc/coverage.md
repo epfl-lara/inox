@@ -11,7 +11,7 @@ prints.
 
 ## Expressions of the semantics
 
-The constructors of `Expr` in `proofs/semantics/Inox/Semantics.lean`. 113 in all: 65 lowered, 48 none.
+The constructors of `Expr` in `proofs/semantics/Inox/Semantics.lean`. 112 in all: 67 lowered, 45 none.
 
 | Name | State | Witness | Note |
 | --- | --- | --- | --- |
@@ -20,7 +20,7 @@ The constructors of `Expr` in `proofs/semantics/Inox/Semantics.lean`. 113 in all
 | `Let` | lowered | `smtlib3/expressions/lets-lambdas-and-applications.smt3` |  |
 | `Application` | lowered | `smtlib3/expressions/lets-lambdas-and-applications.smt3` | Under the conditions on function values of [the input and the encoders](input.md#function-values). |
 | `Lambda` | lowered | `smtlib3/expressions/lets-lambdas-and-applications.smt3` | Under the conditions on function values of [the input and the encoders](input.md#function-values). |
-| `Forall` | none | none | Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it. |
+| `Forall` | lowered | `tip/UNSAT/FunctionMatchers.tip` | The quantifiers that are false, and those that hold where their checks pass. |
 | `UninterpretedCall` | lowered | `smtlib3/expressions/chars-and-unit.smt3` |  |
 | `Error` | lowered | `smtlib3/partial-operations/error-is-infeasible.smt3` | Lowered to an assumption that never holds. |
 | `FunctionInvocation` | lowered | `smtlib3/expressions/lets-lambdas-and-applications.smt3` |  |
@@ -122,11 +122,10 @@ The constructors of `Expr` in `proofs/semantics/Inox/Semantics.lean`. 113 in all
 | `PropAnd` | none | none | Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it. |
 | `PropOr` | none | none | Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it. |
 | `PropImplies` | none | none | Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it. |
-| `PropNot` | none | none | Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it. |
+| `PropNot` | lowered | none | The reader of the checker makes it of a negation or an assumption of a proposition, which the certificate writes as that of a Boolean: no witness is told from the text of a certificate. |
 | `PropEquals` | none | none | Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it. |
 | `PropIf` | none | none | Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it. |
-| `PropAssume` | none | none | Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it. |
-| `BoolForall` | lowered | `tip/UNSAT/FunctionMatchers.tip` | The quantifiers that are false, and those that hold where their checks pass. |
+| `PropAssume` | lowered | none | The reader of the checker makes it of a negation or an assumption of a proposition, which the certificate writes as that of a Boolean: no witness is told from the text of a certificate. |
 | `ExtEquals` | none | none | Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it. |
 
 ## Kinds of rules
@@ -157,14 +156,14 @@ The cases of `Rule` in `src/main/scala/inox/solvers/unrolling/RuleKernel.scala`.
 
 ## Rules of the steps of the simplification
 
-The names that the simplifier records its steps under, in `src/main/scala/inox`. 19 in all: 9 values, 3 closures, 7 none.
+The names that the simplifier records its steps under, in `src/main/scala/inox`. 19 in all: 8 values, 3 closures, 8 none.
 
 | Name | State | Witness | Note |
 | --- | --- | --- | --- |
 | `expand` | values | `smtlib3/simplifications/ground-terms-that-evaluate.smt3` |  |
 | `beta` | closures | `smtlib3/simplifications/functions-in-sets-and-fields-extensional.smt3` |  |
 | `logic` | values | `smtlib3/simplifications/functions-in-sets-and-fields-extensional.smt3` |  |
-| `unused` | values | `smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3` |  |
+| `unused` | none | `smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3` | No check: a certificate with such a step trusts its lowering. |
 | `drop-variables` | none | `smtlib3/simplifications/lifted-assumptions-dropped-variables-and-folded-terms.smt3` | No check: a certificate with such a step trusts its lowering. |
 | `prenex` | none | `smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3` | No check: a certificate with such a step trusts its lowering. |
 | `merge` | none | `smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3` | No check: a certificate with such a step trusts its lowering. |

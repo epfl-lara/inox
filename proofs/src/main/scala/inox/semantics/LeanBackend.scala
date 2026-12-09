@@ -152,7 +152,18 @@ object LeanBackend {
     "has-type", "params-have-types", "sigma-has-type", "map-has-type", "bag-has-type", "all-have-type", "have-types",
     "typed-at", "params-typed-at", "sigma-typed-at", "map-typed-at", "bag-typed-at", "all-typed-at", "have-types-at")
 
-  private class Writer(spec: Spec, measures: Map[String, String], assumed: Set[String]) {
+  /** The functions of the oracle that answer questions of types and truth. Their definitions are
+    * equations that may have no solution, or several: a closure that applies its argument to
+    * itself makes a proposition that holds exactly when it doesn't. `Oracle.Sound` states their
+    * equations for the well-founded questions only (`Oracle.WF`): those whose definitions
+    * determine their answers, through the answers of the questions that they consult, as far as
+    * these matter, and so on in finitely many steps. */
+  val questions: Set[String] = Set(
+    "has-type", "params-have-types", "sigma-has-type", "map-has-type", "bag-has-type", "all-have-type", "have-types",
+    "holds", "invariant-holds", "function-has-type", "pi-has-type", "function-terminates", "pi-terminates",
+    "prop-holds", "prop-fails", "fails", "ext-equal")
+
+  private class Writer(spec: Spec, measures: Map[String, String], assumed: Set[String], questionNames: Set[String]) {
     /** The functions that quantify and are defined in terms of themselves: an oracle gives them. */
     val oracle: Set[String] = {
       val groups = components[Function](spec.functions, f => calls(f).flatMap(spec.functionsByName.get))
@@ -172,6 +183,27 @@ object LeanBackend {
       }
       res
     }
+
+    /** The questions: the functions of the oracle that `questionNames` names. */
+    val questions: Set[String] = questionNames.filter(oracle)
+
+    /** The functions outside the oracle that ask questions, directly or through each other. */
+    val asking: Set[String] = {
+      var res = Set[String]()
+      var changed = true
+      while (changed) {
+        changed = false
+        for (f <- spec.functions if !oracle(f.name) && !res(f.name) && calls(f).exists(g => questions(g) || res(g))) {
+          res += f.name; changed = true
+        }
+      }
+      res
+    }
+
+    // The other functions of the oracle, and so evaluation, must ask no question: the questions
+    // that a question asks are those of its own definition.
+    for (f <- spec.functions if oracle(f.name) && !questions(f.name); g <- calls(f) if questions(g) || asking(g))
+      throw SpecError(s"${f.name} asks the question ${g}, but isn't a question")
 
     private val builtinLists = spec.datatypes.filter(isLeanList).map(_.name).toSet
     private val builtinOptions = spec.datatypes.filter(isLeanOption).map(_.name).toSet
@@ -226,6 +258,10 @@ object LeanBackend {
       case Term.BoolLit(v) => v.toString
       case Term.Ctor(c, Seq()) => ctor(c)
       case Term.Ctor(c, args) => args.map(term(_, d)).mkString(s"(${ctor(c)} ", " ", ")")
+      case Term.Call(f, args) if withAnswers && questions(f) =>
+        (s"Question.${name(f)}" +: args.map(term(_, d))).mkString("(qa (", " ", "))")
+      case Term.Call(f, args) if withAnswers && asking(f) =>
+        (s"${name(f)}_with" +: (Seq("O", "qa") ++ args.map(term(_, d)))).mkString("(", " ", ")")
       case Term.Call(f, args) =>
         val head = if (oracle(f)) s"O.${name(f)}" else name(f)
         val all = (if (relative(f)) Seq("O") else Seq()) ++ args.map(term(_, d))
@@ -266,6 +302,86 @@ object LeanBackend {
       case Term.Match(s, cases) =>
         val cs = cases.map { case (p, b) => s"${ind(d)}| ${pattern(p)} =>\n${ind(d + 1)}${term(b, d + 1)}" }
         s"(match ${term(s, d + 1)} with\n${cs.mkString("\n")})"
+    }
+
+    /** Whether `t` asks a question. */
+    private def asks(t: Term): Boolean = t match {
+      case Term.Call(g, args) => questions(g) || asking(g) || args.exists(asks)
+      case Term.Ctor(_, args) => args.exists(asks)
+      case Term.Builtin(_, args) => args.exists(asks)
+      case Term.Let(bs, b) => bs.exists(b => asks(b._2)) || asks(b)
+      case Term.LetBang(bs, b) => bs.exists(b => asks(b._2)) || asks(b)
+      case Term.If(c, a, b) => asks(c) || asks(a) || asks(b)
+      case Term.Match(sc, cs) => asks(sc) || cs.exists(c => asks(c._2))
+      case Term.Quant(_, _, b) => asks(b)
+      case _ => false
+    }
+
+    /** Whether calls to questions render as the answers `a` gives them, rather than the oracle's. */
+    private var withAnswers = false
+
+    private def answered[A](body: => A): A = {
+      withAnswers = true
+      try body finally withAnswers = false
+    }
+
+    /** A function outside the oracle that asks questions, with the answers `qa` instead. */
+    def withFunction(f: Function): String = answered {
+      val ps = f.params.map { case (x, t) => s" (${name(x)} : ${tpe(t)})" }.mkString
+      s"def ${name(f.name)}_with (O : Oracle) (qa : Question → Bool)$ps : ${tpe(f.result)} :=\n" + body(f, 1)
+    }
+
+    def askingCalls(f: Function): Seq[String] = calls(f).filter(asking)
+
+    private def questionFunctions: Seq[Function] = oracleFunctions.filter(f => questions(f.name))
+
+    /** A question of the oracle, as a value. */
+    def questionType: String = {
+      val b = new StringBuilder
+      b ++= "/-- A question of types or truth that the oracle answers, with its arguments. -/\n"
+      b ++= "inductive Question : Type where\n"
+      for (f <- questionFunctions) {
+        val fields = f.params.map { case (x, t) => s" (${name(x)} : ${tpe(t)})" }.mkString
+        b ++= s"  | ${name(f.name)}$fields : Question\n"
+      }
+      b.result()
+    }
+
+    /** The oracle's answers to the questions, their definitions from other answers, and the
+      * questions that their definitions determine. */
+    def oracleDet: String = {
+      val b = new StringBuilder
+      b ++= "/-- The oracle's answer to a question. -/\n"
+      b ++= "def Oracle.answer (O : Oracle) : Question → Bool\n"
+      for (f <- questionFunctions) {
+        val args = f.params.map(p => " " + name(p._1)).mkString
+        b ++= s"  | Question.${name(f.name)}$args => O.${name(f.name)}$args\n"
+      }
+      b ++= "\n/-- The answer that the definition of a question gives where the questions it asks have the\n"
+      b ++= "answers `qa`, and evaluation is that of the oracle, which asks no question. -/\n"
+      b ++= "def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :=\n"
+      b ++= "  match q with\n"
+      answered {
+        for (f <- questionFunctions) {
+          val args = f.params.map(p => " " + name(p._1)).mkString
+          b ++= s"  | Question.${name(f.name)}$args =>\n${body(f, 2)}"
+        }
+      }
+      b ++= "\n/-- `O.detStep D q β`: the definition of `q` gives `β` whatever the answers of the questions\n"
+      b ++= "that `D` doesn't answer, where the others have the answers that `D` gives them. -/\n"
+      b ++= "def Oracle.detStep (O : Oracle) (D : Question → Bool → Prop) (q : Question) (β : Bool) : Prop :=\n"
+      b ++= "  ∀ qa : Question → Bool, (∀ r γ, D r γ → qa r = γ) → O.rhsWith qa q = β\n"
+      b ++= "\n/-- `O.Det q β`: the definition of `q` determines its answer `β`, in finitely many steps, each\n"
+      b ++= "of which consults the answers that earlier steps determined, possibly infinitely many. It is\n"
+      b ++= "the least relation closed under these steps. -/\n"
+      b ++= "def Oracle.Det (O : Oracle) (q : Question) (β : Bool) : Prop :=\n"
+      b ++= "  ∀ D : Question → Bool → Prop,\n"
+      b ++= "    (∀ q β, (∃ E : Question → Bool → Prop, (∀ r γ, E r γ → D r γ) ∧\n"
+      b ++= "      (∀ r γ γ', E r γ → E r γ' → γ = γ') ∧ O.detStep E q β) → D q β) →\n"
+      b ++= "    D q β\n"
+      b ++= "\n/-- A question is well-founded when its definition determines its answer. -/\n"
+      b ++= "def Oracle.WF (O : Oracle) (q : Question) : Prop := ∃ β, O.Det q β\n"
+      b.result()
     }
 
     def calls(f: Function): Seq[String] = {
@@ -323,13 +439,33 @@ object LeanBackend {
     /** The equations of the functions that the oracle gives. */
     def oracleSound: String = {
       val b = new StringBuilder
-      b ++= "/-- The oracle gives each of its functions as the semantics defines it. -/\n"
-      b ++= "structure Oracle.Sound (O : Oracle) : Prop where\n"
-      for (f <- oracleFunctions) {
+      def field(f: Function): Unit = {
         val ps = f.params.map { case (x, t) => s" (${name(x)} : ${tpe(t)})" }.mkString
         val args = f.params.map(p => " " + name(p._1)).mkString
-        b ++= s"  ${name(f.name)} : ∀$ps, O.${name(f.name)}$args = (\n${body(f, 2)}${ind(2)})\n"
+        val wf = if (questions(f.name)) s" O.WF (Question.${name(f.name)}$args) →" else ""
+        b ++= s"  ${name(f.name)} : ∀$ps,$wf O.${name(f.name)}$args = (\n${body(f, 2)}${ind(2)})\n"
       }
+      b ++= "/-- The oracle gives each of its functions that isn't a question as the semantics defines it. -/\n"
+      b ++= "structure Oracle.SoundRest (O : Oracle) : Prop where\n"
+      oracleFunctions.filterNot(f => questions(f.name)).foreach(field)
+      b ++= "\n/-- The oracle gives each of its functions as the semantics defines it, and answers each\n"
+      b ++= "well-founded question as the semantics defines it. -/\n"
+      b ++= "structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where\n"
+      questionFunctions.foreach(field)
+      b.result()
+    }
+
+    /** The oracle `O` with the answers `qa` to the questions. */
+    def oracleWithAnswers: String = {
+      val b = new StringBuilder
+      b ++= "/-- The oracle `O` with the answers `qa` to the questions. -/\n"
+      b ++= "def Oracle.withAnswers (O : Oracle) (qa : Question → Bool) : Oracle :=\n"
+      b ++= "  { O with\n"
+      b ++= questionFunctions.map { f =>
+        val args = f.params.map(p => " " + name(p._1)).mkString
+        s"    ${name(f.name)} := fun$args => qa (Question.${name(f.name)}$args)"
+      }.mkString(",\n")
+      b ++= " }\n"
       b.result()
     }
 
@@ -357,8 +493,9 @@ object LeanBackend {
   /** The Lean source of `spec`, read from `source`, in `namespace`. `measures` maps the names of
     * functions to the `termination_by` and `decreasing_by` clauses that end their definitions. */
   def apply(spec: Spec, source: String, namespace: String,
-      measures: Map[String, String] = Map(), assumed: Set[String] = Set()): String = {
-    val w = new Writer(spec, measures, assumed)
+      measures: Map[String, String] = Map(), assumed: Set[String] = Set(),
+      questions: Set[String] = LeanBackend.questions): String = {
+    val w = new Writer(spec, measures, assumed, questions)
     val b = new StringBuilder
     b ++= "/- Copyright 2009-2026 EPFL, Lausanne -/\n\n"
     b ++= s"-- Generated from $source by inox.semantics.Codegen. Do not edit: change $source\n"
@@ -382,6 +519,7 @@ object LeanBackend {
 
     b ++= "noncomputable section\n\n"
     b ++= "open Classical\n\n"
+    if (w.questions.nonEmpty) b ++= w.questionType + "\n"
     if (w.oracle.nonEmpty) b ++= w.oracleStructure + "\n"
     val functions = spec.functions.filterNot(f => w.oracle(f.name))
     for (group <- components[Function](functions,
@@ -391,6 +529,18 @@ object LeanBackend {
       b ++= group.map(w.function).mkString("\n")
       if (recursive) b ++= "end\n"
       b ++= "\n"
+    }
+    if (w.questions.nonEmpty) {
+      val asking = spec.functions.filter(f => w.asking(f.name))
+      for (group <- components[Function](asking, f => w.askingCalls(f).flatMap(spec.functionsByName.get))) {
+        val recursive = group.size > 1
+        if (recursive) b ++= "mutual\n"
+        b ++= group.map(w.withFunction).mkString("\n")
+        if (recursive) b ++= "end\n"
+        b ++= "\n"
+      }
+      b ++= w.oracleDet + "\n"
+      b ++= w.oracleWithAnswers + "\n"
     }
     if (w.oracle.nonEmpty) b ++= w.oracleSound + "\n"
     if (w.conditions.nonEmpty) b ++= w.oracleRespects + "\n"

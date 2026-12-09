@@ -241,19 +241,19 @@ theorem vr_bool {K : Id → Option Id} {b : Bool} {t : Value} (h : VR K C (.Bool
     t = .BoolV b :=
   vr_prim h rfl
 
-theorem not_ok {Q : Program} {fuel : Int} {env : Env} {e : Expr} {v : Value}
-    (h : feval G O Q fuel env (.Not e) = .Ok v) :
-    ∃ b, feval G O Q fuel env e = .Ok (.BoolV b) ∧ v = .BoolV (!b) := by
-  simp only [feval] at h
+theorem not_ok {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {e : Expr} {v : Value}
+    (h : fevalA Am G O Q fuel env (.Not e) = .Ok v) :
+    ∃ b, fevalA Am G O Q fuel env e = .Ok (.BoolV b) ∧ v = .BoolV (!b) := by
+  simp only [fevalA] at h
   split at h
   · next b hb => cases h; exact ⟨b, eval_bool_ok hb, rfl⟩
   · cases h
   · cases h
 
-theorem not_of {Q : Program} {fuel : Int} {env : Env} {e : Expr} {b : Bool}
-    (h : feval G O Q fuel env e = .Ok (.BoolV b)) :
-    feval G O Q fuel env (.Not e) = .Ok (.BoolV (!b)) := by
-  simp [feval, feval_bool, h]
+theorem not_of {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {e : Expr} {b : Bool}
+    (h : fevalA Am G O Q fuel env e = .Ok (.BoolV b)) :
+    fevalA Am G O Q fuel env (.Not e) = .Ok (.BoolV (!b)) := by
+  simp [fevalA, feval_boolA, h]
 
 theorem le_lt {a b : Value} {r : Bool} (h : arith_le a b = .Ok r) :
     arith_lt b a = .Ok (!r) := by
@@ -262,10 +262,10 @@ theorem le_lt {a b : Value} {r : Bool} (h : arith_le a b = .Ok r) :
   simp_all
 
 /-- What a comparison of `a` and `b` evaluates to: a comparison of their values. -/
-theorem cmp_ok {Q : Program} {fuel : Int} {env : Env} {a b : Expr} {v : Value}
+theorem cmp_ok {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {a b : Expr} {v : Value}
     {c : Expr → Expr → Expr} {op : Value → Value → Result Bool}
-    (hc : ∀ x y, feval G O Q fuel env (c x y) = match feval G O Q fuel env x with
-      | .Ok va => (match feval G O Q fuel env y with
+    (hc : ∀ x y, fevalA Am G O Q fuel env (c x y) = match fevalA Am G O Q fuel env x with
+      | .Ok va => (match fevalA Am G O Q fuel env y with
         | .Ok vb => (match op va vb with
           | .Ok r => .Ok (.BoolV r)
           | .Stuck => .Stuck
@@ -274,8 +274,8 @@ theorem cmp_ok {Q : Program} {fuel : Int} {env : Env} {a b : Expr} {v : Value}
         | .OutOfFuel => .OutOfFuel)
       | .Stuck => .Stuck
       | .OutOfFuel => .OutOfFuel)
-    (h : feval G O Q fuel env (c a b) = .Ok v) :
-    ∃ va vb r, feval G O Q fuel env a = .Ok va ∧ feval G O Q fuel env b = .Ok vb ∧
+    (h : fevalA Am G O Q fuel env (c a b) = .Ok v) :
+    ∃ va vb r, fevalA Am G O Q fuel env a = .Ok va ∧ fevalA Am G O Q fuel env b = .Ok vb ∧
       op va vb = .Ok r ∧ v = .BoolV r := by
   rw [hc] at h
   split at h
@@ -289,13 +289,13 @@ theorem cmp_ok {Q : Program} {fuel : Int} {env : Env} {a b : Expr} {v : Value}
   · cases h
   · cases h
 
-theorem construct_of {G : Graph} {O : Oracle} {Q : Program} {c : Id} {fs : List Param}
+theorem construct_of {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {c : Id} {fs : List Param}
     (h : CtorOf c fs Q) (fuel : Int) (env : Env) (tps : List Ty) (vs : List Value) :
-    fconstruct G O Q fuel env c tps vs = .Ok (.ADTV c (erase_all (O.resolve_all (env_types env)
+    fconstructA Am G O Q fuel env c tps vs = .Ok (.ADTV c (erase_all (O.resolve_all (env_types env)
         tps)) vs) := by
   cases Q with
   | Program fns cs ss is eqs _ =>
   obtain ⟨s, tps0, eq, hc, hs⟩ := h
-  simp [fconstruct, hc, hs]
+  simp [fconstructA, hc, hs]
 
 end Inox.Lowered

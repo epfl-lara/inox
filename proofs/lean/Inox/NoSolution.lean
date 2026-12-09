@@ -177,6 +177,6 @@ theorem no_solution (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping) (hS 
   obtain ⟨n, hn⟩ := hsol q hq
   rcases h with ⟨q', hqq, htr⟩ | ⟨p, hp, hpt, htr⟩
   · exact ⟨q', hasTy_of_q hqq, htr.trans (tr_of_q hqq), n, eval_of_q hqq _ _ hn⟩
-  · exact ⟨p, hpt, htr, n, cond_eval q hn p hp⟩
+  · exact ⟨p, hpt, htr, n, eval_of_pHolds hpt (cond_eval q hn p hp)⟩
 
 end Inox.Bridge

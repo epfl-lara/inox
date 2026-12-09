@@ -231,7 +231,6 @@ def toExpr : Expr → MExpr
   | .PropEquals x0 x1 => .node_ee 42 (toExpr x0) (toExpr x1)
   | .PropIf x0 x1 x2 => .node_eee 8 (toExpr x0) (toExpr x1) (toExpr x2)
   | .PropAssume x0 x1 => .node_ee 43 (toExpr x0) (toExpr x1)
-  | .BoolForall x0 x1 => .node_pe 2 (toLParam x0) (toExpr x1)
   | .ExtEquals x0 x1 => .node_ee 44 (toExpr x0) (toExpr x1)
 def toExprPair : ExprPair → MExprPair
   | .ExprPair x0 x1 => .ExprPair (toExpr x0) (toExpr x1)
@@ -385,13 +384,12 @@ def ofExpr : MExpr → Expr
   | .node_ee 42 x0 x1 => .PropEquals (ofExpr x0) (ofExpr x1)
   | .node_eee 8 x0 x1 x2 => .PropIf (ofExpr x0) (ofExpr x1) (ofExpr x2)
   | .node_ee 43 x0 x1 => .PropAssume (ofExpr x0) (ofExpr x1)
-  | .node_pe 2 x0 x1 => .BoolForall (ofLParam x0) (ofExpr x1)
   | .node_ee 44 x0 x1 => .ExtEquals (ofExpr x0) (ofExpr x1)
   | .node_ee (_ + 45) _ _ => .Error
   | .node_d (_ + 1) _ => .Error
   | .node_dee (_ + 1) _ _ _ => .Error
   | .node_ex (_ + 1) _ _ => .Error
-  | .node_pe (_ + 3) _ _ => .Error
+  | .node_pe (_ + 2) _ _ => .Error
   | .node_dux (_ + 3) _ _ _ => .Error
   | .leaf (_ + 7) => .Error
   | .node_eee (_ + 9) _ _ _ => .Error
@@ -565,7 +563,6 @@ theorem back_toExpr : ∀ x : Expr, ofExpr (toExpr x) = x
   | .PropEquals x0 x1 => by simp only [toExpr, ofExpr, back_toExpr x0, back_toExpr x1]
   | .PropIf x0 x1 x2 => by simp only [toExpr, ofExpr, back_toExpr x0, back_toExpr x1, back_toExpr x2]
   | .PropAssume x0 x1 => by simp only [toExpr, ofExpr, back_toExpr x0, back_toExpr x1]
-  | .BoolForall x0 x1 => by simp only [toExpr, ofExpr, back_toLParam x0, back_toExpr x1]
   | .ExtEquals x0 x1 => by simp only [toExpr, ofExpr, back_toExpr x0, back_toExpr x1]
 theorem back_toExprPair : ∀ x : ExprPair, ofExprPair (toExprPair x) = x
   | .ExprPair x0 x1 => by simp only [toExprPair, ofExprPair, back_toExpr x0, back_toExpr x1]

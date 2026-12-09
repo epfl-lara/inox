@@ -796,11 +796,11 @@ theorem failClause_sound (hO : O.Sound) (hS : SigOk D S) {Γ : List (Id × Ty)} 
   have hbody' : ∀ m, feval G O P m (.Env (bind_types [] [] []) bs) (bodyOf e) =
       if m ≤ 0 then .OutOfFuel else if bc then .Ok va else .Stuck := by
     intro m
-    rw [hbody, feval,
+    rw [hbody, fevalA,
       feval_list_pv (env := .Env (bind_types [] [] []) bs) hO (bind_zip hbs) hvas]
     simp only
     by_cases hm : m ≤ 0
-    · rw [if_pos hm, fcall, dif_pos hm]
+    · rw [if_pos hm, fcallA, dif_pos hm]
     · rw [if_neg hm, ← hfname, fcall_assume hO hBf (by rw [hqlen]; exact hvas.length_eq)
         hm _ hvc hva]
   have hb : b = !bc := by
@@ -914,7 +914,7 @@ theorem fapply_closure {xs : List (Id × Ty)} {body : Expr} {tys : List TypeBind
     {n : Int} (hn : ¬n ≤ 0) :
     fapply G O P n (.ClosureV (lamParams xs) body (.Env tys vars)) ws =
       feval G O P (n - 1) (.Env tys (append_env bs vars)) body := by
-  rw [fapply, dite_eq_right_of_eq_false (eq_false hn), param_ids_lamParams, hbs]
+  rw [fapplyA, dite_eq_right_of_eq_false (eq_false hn), param_ids_lamParams, hbs]
 
 /-- A clause of `closFailClause` holds: the function of failures says whether the application of
 the closure of the lambda has no value, which is whether its body has none. -/
@@ -1008,7 +1008,7 @@ theorem closFailClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       exact this
     · intro h n a hna
       by_cases hn : n ≤ 0
-      · rw [fapply, dif_pos hn] at hna
+      · rw [fapplyA, dif_pos hn] at hna
         cases hna
       · rw [fapply_closure hbs hn] at hna
         exact h ⟨_, _, hna⟩
@@ -1434,10 +1434,10 @@ theorem lamAtom_val {G : Graph} {O : Oracle} {P : Program} {Γ : List (Id × Ty)
   cases a <;> simp only [lamAtom, reduceCtorEq] at h
   case IntegerLiteral i =>
     cases h
-    exact ⟨.IntV i, fun n => by rw [feval], trivial, by simp [__smtx_model_eval, trV], .inl rfl⟩
+    exact ⟨.IntV i, fun n => by rw [fevalA], trivial, by simp [__smtx_model_eval, trV], .inl rfl⟩
   case BooleanLiteral b =>
     cases h
-    exact ⟨.BoolV b, fun n => by rw [feval], trivial, by simp [__smtx_model_eval, trV], .inr rfl⟩
+    exact ⟨.BoolV b, fun n => by rw [fevalA], trivial, by simp [__smtx_model_eval, trV], .inr rfl⟩
   case Variable x =>
     split at h
     · cases h
@@ -1447,7 +1447,7 @@ theorem lamAtom_val {G : Graph} {O : Oracle} {P : Program} {Γ : List (Id × Ty)
       rename_i hΓ
       obtain ⟨v, hv⟩ := hvals x _ hΓ
       refine ⟨v, fun n => ?_, hE x _ hΓ v hv, hV x _ hΓ v hv, by simp⟩
-      rw [feval]
+      rw [fevalA]
       simp only [env_vars] at hv ⊢
       rw [Inox.SameUpTo.lookup_append_bind ps ws bs vars hbs x hx, hv]
 
@@ -1541,7 +1541,7 @@ theorem lamPair_agree {G : Graph} {O : Oracle} {P : Program} (hD : DataOk D)
   · next x y =>
     split at h
     · next hxy =>
-      rw [feval, feval]
+      rw [fevalA, fevalA]
       simp only [env_vars]
       exact Inox.SameUpTo.lookup_zip_bind ps1 ps2 ws bs1 bs2 vars vars hn1 hn2 hb1 hb2 x y hxy
     · exact lamPairAtoms_agree hD hE hvals hV hb1 hb2 h hl n
@@ -1609,7 +1609,7 @@ theorem lamEqClause_sound (hS : SigOk D S) {Γ : List (Id × Ty)} {env : Env}
         simp [hs1p.1]
     refine hX s1 hs1 happ1 C1 _ _ hhd hclo1 hclo2 fun n vs => ?_
     by_cases hn : n ≤ 0
-    · rw [fapply, fapply, dif_pos hn, dif_pos hn]
+    · rw [fapplyA, fapplyA, dif_pos hn, dif_pos hn]
     rcases Inox.Equivalent.bind_cases (xs1.map Prod.fst) vs with ⟨bs1, hb1, hl1⟩ | ⟨hb1, hl1⟩ <;>
       rcases Inox.Equivalent.bind_cases (xs2.map Prod.fst) vs with ⟨bs2, hb2, hl2⟩ | ⟨hb2, hl2⟩
     · rw [fapply_closure hb1 hn, fapply_closure hb2 hn]
@@ -1619,7 +1619,7 @@ theorem lamEqClause_sound (hS : SigOk D S) {Γ : List (Id × Ty)} {env : Env}
         (fun q hq' => hq q (hle q hq')) (n - 1)
     · omega
     · omega
-    · rw [fapply, fapply, dif_neg hn, dif_neg hn, param_ids_lamParams, param_ids_lamParams,
+    · rw [fapplyA, fapplyA, dif_neg hn, dif_neg hn, param_ids_lamParams, param_ids_lamParams,
         hb1, hb2]
   have hM1 : __smtx_model_eval M (.UConst (nm c1) (trT D C1)) =
       trV D (.ClosureV (lamParams xs1) (bodyOf e1) (.Env tys vars)) :=
@@ -1743,7 +1743,7 @@ theorem called_of_reachesLam (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     rw [hcM, hcveq, hus.2]
   cases env with
   | Env tys vars =>
-  rw [fapply] at hv0
+  rw [fapplyA] at hv0
   split at hv0
   · cases hv0
   rw [param_ids_lamParams] at hv0
@@ -1922,7 +1922,7 @@ theorem closHoldClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     rw [hcM, hcveq, hus.2]
   cases env with
   | Env tys vars =>
-  rw [fapply] at hv0
+  rw [fapplyA] at hv0
   split at hv0
   · cases hv0
   rw [param_ids_lamParams] at hv0
@@ -2067,7 +2067,7 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
     {t : Term}
     (hRr : RrOk G O P D S Rr) {typed : Bool}
     (hTy : typed = true → ∀ x A, simpleTy A = true → Γ.lookup x = some A → ∃ w,
-      lookup_var (env_vars env) x = .Ok w ∧ O.has_type P env w A = true)
+      lookup_var (env_vars env) x = .Ok w ∧ O.Det (.has_type P env w A) true)
     (hRa : RaOk G O P D S env Ra)
     (hL : ∀ e ∈ Ls, LamBody G O P D S Γ env e)
     {Lc : List Equation} (hLc : ∀ e ∈ Lc, LamClos D S Γ env e)
@@ -2437,7 +2437,7 @@ theorem fieldClauses_sound {O : Oracle} (hO : O.Sound) (hty : LogosTyping) {r : 
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     (hTy : typed = true → ∀ x A, simpleTy A = true →
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some A → ∃ w,
-        lookup_var (env_vars env) x = .Ok w ∧ O.has_type P env w A = true)
+        lookup_var (env_vars env) x = .Ok w ∧ O.Det (.has_type P env w A) true)
     {c : SmtTerm} (hc : c ∈ fieldClauses r R typed) : __smtx_model_eval M c = .Boolean true := by
   subst hpw
   unfold fieldClauses at hc
@@ -2465,7 +2465,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     {t : Term}
     (hRr : RrOk G O P D S Rr) {typed : Bool}
     (hTy : typed = true → ∀ x A, simpleTy A = true → Γ.lookup x = some A → ∃ w,
-      lookup_var (env_vars env) x = .Ok w ∧ O.has_type P env w A = true)
+      lookup_var (env_vars env) x = .Ok w ∧ O.Det (.has_type P env w A) true)
     (hRa : RaOk G O P D S env Ra)
     (hL : ∀ e ∈ Ls, LamBody G O P D S Γ env e)
     (hF : Ls ≠ [] → FailOk G O P D S Γ env Ls (failFnsOf r D S Γ))

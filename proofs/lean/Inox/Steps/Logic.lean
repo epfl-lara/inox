@@ -29,7 +29,7 @@ theorem litIte_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
   split at h
   · next c a b =>
     rw [← exprEq_eq _ _ _ h]
-    simp only [eval, eval_bool] at hv
+    simp only [fevalA, feval_boolA] at hv
     cases c <;> simpa using hv
   · cases h
 

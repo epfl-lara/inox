@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Bags
 import Inox.Typing
+import Inox.FSound
 
 /-!
 # What the encoder of bags makes of a program
@@ -39,6 +40,8 @@ inductive Kind where
   | map (k v : Kind)
   /-- The values of another type parameter than that of the elements. -/
   | other (a : Id)
+  /-- The propositions. -/
+  | prop
 
 mutual
 /-- Whether two kinds are the same. -/
@@ -56,6 +59,7 @@ def kindEq : Kind → Kind → Bool
   | .param i, .param j => i == j
   | .map k v, .map l w => kindEq k l && kindEq v w
   | .other a, .other b => a == b
+  | .prop, .prop => true
   | _, _ => false
 def kindsEq : List Kind → List Kind → Bool
   | [], [] => true
@@ -65,7 +69,7 @@ end
 
 mutual
 theorem kindEq_eq : ∀ {a b : Kind}, kindEq a b = true → a = b
-  | .elem, b, h | .int, b, h | .bool, b, h | .bag, b, h | .prim, b, h => by
+  | .elem, b, h | .int, b, h | .bool, b, h | .bag, b, h | .prim, b, h | .prop, b, h => by
     cases b <;> simp [kindEq] at h ⊢
   | .adt s, b, h | .param s, b, h | .other s, b, h => by cases b <;> simp_all [kindEq]
   | .tuple ks, b, h => by
@@ -166,6 +170,23 @@ def foKinds (A : Id → Bool) : List Kind → Bool
   | k :: ks => foKind A k && foKinds A ks
 end
 
+mutual
+/-- Whether a kind has no bags in it, given the sorts `B` that have none: the equality of its
+values needs no more fuel in the encoded program. -/
+def nbKind (B : Id → Bool) : Kind → Bool
+  | .bag | .app _ _ => false
+  | .tuple ks => nbKinds B ks
+  | .adt s => B s
+  | _ => true
+def nbKinds (B : Id → Bool) : List Kind → Bool
+  | [] => true
+  | k :: ks => nbKind B k && nbKinds B ks
+end
+
+/-- The sorts `B` have no bags in them: no constructor of theirs has a bag in its fields. -/
+def Sig.nb (S : Sig) (B : Id → Bool) : Prop :=
+  ∀ c s fs, S.ctors c = some (s, fs) → B s = true → nbKinds B (fs.map Prod.snd) = true
+
 /-- The sorts `A` have no functions in them: no constructor of theirs has a function in its
 fields. -/
 def Sig.fo (S : Sig) (A : Id → Bool) : Prop :=
@@ -233,6 +254,9 @@ def SimpleTy : Ty → Prop
 theorem SimpleTy.erase_all {T : Ty} (h : SimpleTy T) : erase_all [T] = [T] := by
   cases T <;> simp_all [SimpleTy] <;> rfl
 
+/-- Some parameter is a function. -/
+def HasFn (ps : List Param) : Prop := ∃ p ∈ ps, ∃ ts u, paramTy p = .FunctionType ts u
+
 /-- `e'` is what the encoder makes of `e`, an expression of the kind `k`, with `Te` the type
 of the elements and `Γ` the kinds of the variables. A function keeps the kinds `Γ0` of the
 variables of its body other than its parameters. The encoding is flat (`u`) when it has no
@@ -264,8 +288,9 @@ inductive Encodes (N : Names) (S : Sig) (Te : Ty) :
   | ge {Γ : Id → Option Kind} {u : Bool} {a a' b b' : Expr}
       (ha : Encodes N S Te Γ a a' .int u) (hb : Encodes N S Te Γ b b' .int u) :
       Encodes N S Te Γ (.GreaterEquals a b) (.GreaterEquals a' b') .bool u
-  | eq {Γ : Id → Option Kind} {u : Bool} {a a' b b' : Expr} {k : Kind} {A : Id → Bool}
+  | eq {Γ : Id → Option Kind} {u : Bool} {a a' b b' : Expr} {k : Kind} {A B : Id → Bool}
       (hS : S.extEq = true → S.fo A) (hk : S.extEq = false ∨ foKind A k = true)
+      (hN : S.nb B) (hu : nbKind B k = true)
       (ha : Encodes N S Te Γ a a' k u) (hb : Encodes N S Te Γ b b' k u) :
       Encodes N S Te Γ (.Equals a b) (.Equals a' b') .bool u
   | not {Γ : Id → Option Kind} {u : Bool} {a a' : Expr} (ha : Encodes N S Te Γ a a' .bool u) :
@@ -383,15 +408,24 @@ inductive Encodes (N : Names) (S : Sig) (Te : Ty) :
       (ha : Encodes N S Te Γ (.Tuple es) (.Tuple es') (.tuple ks) u) :
       Encodes N S Te Γ (.Application f es) (.Application f' es') k u
   | forall_ {Γ : Id → Option Kind} {u : Bool} {ps : List Param} {body body' : Expr}
-      {ks : List Kind} (hk : ParamsOk S Te ps ks)
+      {ks : List Kind} {kb : Kind} (hk : ParamsOk S Te ps ks)
+      (hkb : kb = .bool ∨ Inox.FMono.propForm body = true)
       (hb : Encodes N S Te (fun x => (((param_ids ps).zip ks).lookup x).or (Γ x)) body body'
-        .bool true) :
-      Encodes N S Te Γ (.BoolForall ps body) (.BoolForall ps body') .bool u
+        kb true) :
+      Encodes N S Te Γ (.Forall ps body) (.Forall ps body') .prop u
   | forallUnused {Γ : Id → Option Kind} {u : Bool} {ps : List Param} {body body' : Expr}
-      (hps : ∀ p ∈ ps, Inhab Te (paramTy p))
+      {kb : Kind} (hps : ∀ p ∈ ps, Inhab Te (paramTy p)) (hnf : ¬ HasFn ps)
+      (hkb : kb = .bool ∨ Inox.FMono.propForm body = true)
       (hb : Encodes N S Te (fun x => if x ∈ param_ids ps then none else Γ x) body body'
-        .bool true) :
-      Encodes N S Te Γ (.BoolForall ps body) (.BoolForall ps body') .bool u
+        kb true) :
+      Encodes N S Te Γ (.Forall ps body) (.Forall ps body') .prop u
+  | propNot {Γ : Id → Option Kind} {u : Bool} {a a' : Expr} {ka : Kind}
+      (hka : ka = .bool ∨ Inox.FMono.propForm a = true) (ha : Encodes N S Te Γ a a' ka u) :
+      Encodes N S Te Γ (.PropNot a) (.PropNot a') .prop u
+  | propAssume {Γ : Id → Option Kind} {u : Bool} {p p' b b' : Expr} {kp k : Kind}
+      (hkp : kp = .bool ∨ Inox.FMono.propForm p = true) (hp : Encodes N S Te Γ p p' kp u)
+      (hb : Encodes N S Te Γ b b' k u) :
+      Encodes N S Te Γ (.PropAssume p b) (.PropAssume p' b') k u
   | uninterp {Γ : Id → Option Kind} {u p : Bool} {f : Id} {ks : List Kind} {k : Kind}
       {es es' : List Expr} (hf : S.unint f = some (p, ks, k))
       (hu : u = true → S.flat f = true)
@@ -506,6 +540,9 @@ inductive Rel (O : Oracle) (P : Program) (N : Names) (K : Value → Prop)
   | set {k : Kind} (t : Ty) (xs : List Value) (hk : setKind k = true)
       (h : ∀ x ∈ xs, Rel O P N K E T0 Ko S k x x) :
       Rel O P N K E T0 Ko S (.set k) (.SetV t xs) (.SetV t xs)
+  /-- Propositions relate as values whatever they are: evaluation doesn't look inside them, and
+  whether they hold is a matter of their terms (`encodes_both`). -/
+  | prop (p p' : Expr) (env env' : Env) : Rel O P N K E T0 Ko S .prop (.PropV p env) (.PropV p' env')
 
 /-- The names of parameters. -/
 def paramNames : List Param → List Id
@@ -547,10 +584,6 @@ structure Base (O : Oracle) (Ps P : Program) (N : Names) (K : Value → Prop)
   names : N.Distinct
   bags : HasBags N P
   sort : HasSort N inv bi eq P
-  equals : HasEquals N eq b1 b2 P
-  h1x : b1 ≠ N.x
-  h2x : b2 ≠ N.x
-  h12 : b1 ≠ b2
   keyS : KeyEq O Ps K E
   key : KeyEq O P K E
   keyOS : KeyEq O Ps Ko E
@@ -569,39 +602,39 @@ structure Base (O : Oracle) (Ps P : Program) (N : Names) (K : Value → Prop)
   sortsS : SortsIn S.sorts Ps
   sortsP : SortsIn S.sorts P
 
-/-- Typing at a fuel agrees with the typing of the oracle on a variable whose type is a simple
-type: neither has refinements or invariants to evaluate. -/
-theorem params_typed_at_simple {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} {T0 : Ty}
-    (hs : SimpleTy T0) (fuel : Int) (bs : List Binding) (vs : List Value) :
-    O.params_typed_at P fuel (Env.Env (bind_types [N.T] [T0] []) bs) vs
-        [.Param N.x (.TypeParameter N.T)] = .Ok (O.params_have_types P
-          (Env.Env (bind_types [N.T] [T0] []) bs) vs [.Param N.x (.TypeParameter N.T)]) := by
-  have ht : ∀ v, O.typed_at P fuel (Env.Env (bind_types [N.T] [T0] []) bs) v
-      (.TypeParameter N.T) = .Ok (O.has_type P (Env.Env (bind_types [N.T] [T0] []) bs) v
-        (.TypeParameter N.T)) := by
-    intro v
-    rw [hO.typed_at, hO.has_type]
-    simp only [bind_types, env_types, lookup_type, dite_true]
-    rw [hO.typed_at, hO.has_type]
-    cases T0 <;> simp_all [SimpleTy, env_types, lookup_type]
+theorem simple_leaf_wf {O : Oracle} {P : Program} {T0 : Ty} (hs : SimpleTy T0) (v : Value) :
+    O.WF (.has_type P (.Env [] []) v T0) := by
+  cases T0 <;> simp [SimpleTy] at hs <;> wf_leaf
+
+theorem tparam_wf {O : Oracle} {P : Program} {N : Names} {T0 : Ty} (hs : SimpleTy T0)
+    (bs : List Binding) (v : Value) :
+    O.WF (.has_type P (.Env (bind_types [N.T] [T0] []) bs) v (.TypeParameter N.T)) := by
+  have w := simple_leaf_wf (O := O) (P := P) hs v
+  exact Oracle.WF.intro fun qa hqa => by
+    simp only [Oracle.rhsWith, bind_types, env_types, lookup_type, beq_self_eq_true, ite_true, ↓reduceDIte]
+    rw [w.agree hqa Oracle.consistent_detAnswer]
+
+theorem params_tparam_wf {O : Oracle} {P : Program} {N : Names} {T0 : Ty} (hs : SimpleTy T0)
+    (bs : List Binding) (vs : List Value) :
+    O.WF (.params_have_types P (.Env (bind_types [N.T] [T0] []) bs) vs
+      [.Param N.x (.TypeParameter N.T)]) := by
   cases vs with
-  | nil => rw [hO.params_typed_at, hO.params_have_types]
+  | nil => wf_leaf
   | cons v rest =>
-    rw [hO.params_typed_at, hO.params_have_types]
-    simp only []
-    rw [ht]
-    cases rest with
-    | nil =>
-      rw [hO.params_typed_at, hO.params_have_types]
-      cases O.has_type P _ v _ <;> rfl
-    | cons w rest =>
-      rw [hO.params_typed_at, hO.params_have_types]
-      cases O.has_type P _ v _ <;> rfl
+    obtain ⟨β, h⟩ := tparam_wf (O := O) (P := P) (N := N) hs bs v
+    exact wf_params_cons h fun _ => by cases rest <;> wf_leaf
+
+/-- Discharges the well-foundedness of the typing questions of simple types. -/
+macro "ewf" : tactic => `(tactic| first | wf_leaf | assumption | exact tparam_wf ‹_› _ _ | exact params_tparam_wf ‹_› _ _ | exact simple_leaf_wf ‹_› _ | exact tparam_wf (by assumption) _ _ | exact tparam_wf ‹Base _ _ _ _ _ _ _ _ _ _ _ _ _ _›.simple _ _ | exact params_tparam_wf ‹Base _ _ _ _ _ _ _ _ _ _ _ _ _ _›.simple _ _ | exact simple_leaf_wf ‹Base _ _ _ _ _ _ _ _ _ _ _ _ _ _›.simple _)
 
 section Values
 variable {O : Oracle} {Ps P : Program} {N : Names} {K : Value → Prop}
   {E : Value → Value → Bool}
-  {T0 : Ty} {Ko : Value → Prop} {S : Sig} {inv bi eq b1 b2 : Id}
+  {T0 : Ty} {Ko : Value → Prop} {S : Sig} {inv bi eq b1 b2 : Id} {fuel : Int}
+
+/-- The equality of values with more fuel. -/
+theorem ve_up {O : Oracle} (hO : O.Sound) {Q : Program} {n m : Int} (h : n ≤ m) :
+    ∀ a b, Inox.Bridge.VeLe O Q n m a b := fun a b => Inox.Bridge.value_eq_mono_all hO h a b
 
 theorem sort_equality_ctor {c s : Id} {fs : List (Id × Kind)} {Q : Program}
     (h : CtorIn c s fs Q) : sort_equality Q c = none := by
@@ -613,11 +646,11 @@ theorem sort_equality_ctor {c s : Id} {fs : List (Id × Kind)} {Q : Program}
 /-- Elements of sets are equal in the input when they are in the encoded program. -/
 theorem elem_value_eq (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k : Kind}
     (hk : setKind k = true) {a b : Value} (ha : Rel O P N K E T0 Ko S k a a)
-    (hb : Rel O P N K E T0 Ko S k b b) : O.value_eq Ps a b = O.value_eq P a b := by
+    (hb : Rel O P N K E T0 Ko S k b b) : O.value_eq Ps fuel a b = O.value_eq P fuel a b := by
   cases k <;> simp [setKind] at hk
   · cases ha with
     | elem _ hv => cases hb with
-      | elem _ hw => rw [hB.keyS.eq _ _ hv hw, hB.key.eq _ _ hv hw]
+      | elem _ hw => rw [hB.keyS.eq _ _ _ hv hw, hB.key.eq _ _ _ hv hw]
   · cases ha; cases hb; simp only [hB.sound.value_eq]
   · cases ha; cases hb; simp only [hB.sound.value_eq]
   · cases ha with
@@ -626,7 +659,7 @@ theorem elem_value_eq (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k : Kind
       cases a <;> simp_all [IsPrim]
   · cases ha with
     | other _ _ hv => cases hb with
-      | other _ _ hw => rw [hB.keyOS.eq _ _ hv hw, hB.keyO.eq _ _ hv hw]
+      | other _ _ hw => rw [hB.keyOS.eq _ _ _ hv hw, hB.keyO.eq _ _ _ hv hw]
 
 theorem rel_set_elem {k : Kind} (hk : setKind k = true) {v v' : Value}
     (h : Rel O P N K E T0 Ko S k v v') : v' = v := by
@@ -635,7 +668,7 @@ theorem rel_set_elem {k : Kind} (hk : setKind k = true) {v v' : Value}
 theorem set_contains_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k : Kind}
     (hk : setKind k = true) {v : Value} (hv : Rel O P N K E T0 Ko S k v v) :
     ∀ {xs : List Value}, (∀ x ∈ xs, Rel O P N K E T0 Ko S k x x) →
-      O.set_contains Ps xs v = O.set_contains P xs v
+      O.set_contains Ps fuel xs v = O.set_contains P fuel xs v
   | [], _ => by rw [hB.sound.set_contains, hB.sound.set_contains (P := P)]
   | x :: xs, h => by
     rw [hB.sound.set_contains, hB.sound.set_contains (P := P)]
@@ -646,12 +679,12 @@ theorem set_contains_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k : 
 theorem set_insert_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k : Kind}
     (hk : setKind k = true) {v : Value} (hv : Rel O P N K E T0 Ko S k v v) {xs : List Value}
     (h : ∀ x ∈ xs, Rel O P N K E T0 Ko S k x x) :
-    set_insert O Ps xs v = set_insert O P xs v := by
+    set_insert O Ps fuel xs v = set_insert O P fuel xs v := by
   simp only [set_insert, set_contains_same hB hk hv h]
 
 theorem set_insert_rel {Q : Program} {k : Kind} {v : Value} (hv : Rel O P N K E T0 Ko S k v v)
     {xs ys : List Value} (h : ∀ x ∈ xs, Rel O P N K E T0 Ko S k x x)
-    (hi : set_insert O Q xs v = .Ok ys) : ∀ y ∈ ys, Rel O P N K E T0 Ko S k y y := by
+    (hi : set_insert O Q fuel xs v = .Ok ys) : ∀ y ∈ ys, Rel O P N K E T0 Ko S k y y := by
   simp only [set_insert] at hi
   split at hi
   · split at hi
@@ -668,7 +701,7 @@ theorem set_insert_all_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k 
     (hk : setKind k = true) :
     ∀ {vs xs : List Value}, (∀ x ∈ xs, Rel O P N K E T0 Ko S k x x) →
       (∀ x ∈ vs, Rel O P N K E T0 Ko S k x x) →
-      set_insert_all O Ps xs vs = set_insert_all O P xs vs
+      set_insert_all O Ps fuel xs vs = set_insert_all O P fuel xs vs
   | [], _, _, _ => by simp only [set_insert_all]
   | v :: vs, xs, h, hvs => by
     have hv := hvs v (List.mem_cons_self ..)
@@ -682,7 +715,7 @@ theorem set_insert_all_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k 
 
 theorem set_insert_all_rel {Q : Program} {k : Kind} :
     ∀ {vs xs zs : List Value}, (∀ x ∈ xs, Rel O P N K E T0 Ko S k x x) →
-      (∀ x ∈ vs, Rel O P N K E T0 Ko S k x x) → set_insert_all O Q xs vs = .Ok zs →
+      (∀ x ∈ vs, Rel O P N K E T0 Ko S k x x) → set_insert_all O Q fuel xs vs = .Ok zs →
       ∀ z ∈ zs, Rel O P N K E T0 Ko S k z z
   | [], xs, zs, h, _, hi => by simp only [set_insert_all] at hi; cases hi; exact h
   | v :: vs, xs, zs, h, hvs, hi => by
@@ -699,7 +732,7 @@ theorem set_filter_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k : Ki
     (hk : setKind k = true) {ys : List Value} (hys : ∀ y ∈ ys, Rel O P N K E T0 Ko S k y y)
     (keep : Bool) :
     ∀ {xs : List Value}, (∀ x ∈ xs, Rel O P N K E T0 Ko S k x x) →
-      set_filter O Ps xs ys keep = set_filter O P xs ys keep
+      set_filter O Ps fuel xs ys keep = set_filter O P fuel xs ys keep
   | [], _ => by simp only [set_filter]
   | x :: xs, h => by
     simp only [set_filter, set_contains_same hB hk (h x (List.mem_cons_self ..)) hys,
@@ -707,7 +740,7 @@ theorem set_filter_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k : Ki
 
 theorem set_filter_rel {Q : Program} {k : Kind} {ys : List Value} {keep : Bool} :
     ∀ {xs zs : List Value}, (∀ x ∈ xs, Rel O P N K E T0 Ko S k x x) →
-      set_filter O Q xs ys keep = .Ok zs → ∀ z ∈ zs, Rel O P N K E T0 Ko S k z z
+      set_filter O Q fuel xs ys keep = .Ok zs → ∀ z ∈ zs, Rel O P N K E T0 Ko S k z z
   | [], zs, _, hf => by simp only [set_filter] at hf; cases hf; simp
   | x :: xs, zs, h, hf => by
     simp only [set_filter] at hf
@@ -730,7 +763,7 @@ theorem set_filter_rel {Q : Program} {k : Kind} {ys : List Value} {keep : Bool} 
 theorem subset_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k : Kind}
     (hk : setKind k = true) {ys : List Value} (hys : ∀ y ∈ ys, Rel O P N K E T0 Ko S k y y) :
     ∀ {xs : List Value}, (∀ x ∈ xs, Rel O P N K E T0 Ko S k x x) →
-      O.subset Ps xs ys = O.subset P xs ys
+      O.subset Ps fuel xs ys = O.subset P fuel xs ys
   | [], _ => by rw [hB.sound.subset, hB.sound.subset (P := P)]
   | x :: xs, h => by
     rw [hB.sound.subset, hB.sound.subset (P := P)]
@@ -740,7 +773,7 @@ theorem subset_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k : Kind}
 theorem map_get_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {kk : Kind}
     (hk : setKind kk = true) {key : Value} (hkey : Rel O P N K E T0 Ko S kk key key) (d : Value) :
     ∀ {xs : List MapEntry}, (∀ k w, MapEntry.MapEntry k w ∈ xs → Rel O P N K E T0 Ko S kk k k) →
-      O.map_get Ps xs key d = O.map_get P xs key d
+      O.map_get Ps fuel xs key d = O.map_get P fuel xs key d
   | [], _ => by rw [hB.sound.map_get, hB.sound.map_get (P := P)]
   | .MapEntry x w :: xs, h => by
     rw [hB.sound.map_get, hB.sound.map_get (P := P)]
@@ -752,7 +785,7 @@ theorem map_get_rel (hO : O.Sound) {Q : Program} {kv : Kind} {key d : Value}
     (hd : Rel O P N K E T0 Ko S kv d d) :
     ∀ {xs : List MapEntry} {w : Value},
       (∀ k w, MapEntry.MapEntry k w ∈ xs → Rel O P N K E T0 Ko S kv w w) →
-      O.map_get Q xs key d = .Ok w → Rel O P N K E T0 Ko S kv w w
+      O.map_get Q fuel xs key d = .Ok w → Rel O P N K E T0 Ko S kv w w
   | [], w, _, hg => by rw [hO.map_get] at hg; cases hg; exact hd
   | .MapEntry x v :: xs, w, h, hg => by
     rw [hO.map_get] at hg
@@ -767,7 +800,7 @@ theorem map_get_rel (hO : O.Sound) {Q : Program} {kv : Kind} {key d : Value}
 theorem map_remove_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {kk : Kind}
     (hk : setKind kk = true) {key : Value} (hkey : Rel O P N K E T0 Ko S kk key key) :
     ∀ {xs : List MapEntry}, (∀ k w, MapEntry.MapEntry k w ∈ xs → Rel O P N K E T0 Ko S kk k k) →
-      map_remove O Ps xs key = map_remove O P xs key
+      map_remove O Ps fuel xs key = map_remove O P fuel xs key
   | [], _ => by simp only [map_remove]
   | .MapEntry x w :: xs, h => by
     simp only [map_remove]
@@ -775,7 +808,7 @@ theorem map_remove_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {kk : K
       map_remove_same hB hk hkey (fun k w' hm => h k w' (List.mem_cons_of_mem _ hm))]
 
 theorem map_remove_sub {Q : Program} {key : Value} :
-    ∀ {xs ys : List MapEntry}, map_remove O Q xs key = .Ok ys → ∀ e ∈ ys, e ∈ xs
+    ∀ {xs ys : List MapEntry}, map_remove O Q fuel xs key = .Ok ys → ∀ e ∈ ys, e ∈ xs
   | [], ys, h => by simp only [map_remove] at h; cases h; simp
   | .MapEntry x w :: xs, ys, h => by
     simp only [map_remove] at h
@@ -795,7 +828,7 @@ theorem map_remove_sub {Q : Program} {key : Value} :
     · cases h
 
 theorem map_put_sub {Q : Program} {key w : Value} {xs ys : List MapEntry}
-    (h : map_put O Q xs key w = .Ok ys) : ∀ e ∈ ys, e = .MapEntry key w ∨ e ∈ xs := by
+    (h : map_put O Q fuel xs key w = .Ok ys) : ∀ e ∈ ys, e = .MapEntry key w ∨ e ∈ xs := by
   simp only [map_put] at h
   split at h
   · next zs hzs =>
@@ -810,7 +843,7 @@ theorem map_put_sub {Q : Program} {key w : Value} {xs ys : List MapEntry}
 theorem map_without_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {kk : Kind}
     (hk : setKind kk = true) {ks : List Value} (hks : ∀ x ∈ ks, Rel O P N K E T0 Ko S kk x x) :
     ∀ {xs : List MapEntry}, (∀ k w, MapEntry.MapEntry k w ∈ xs → Rel O P N K E T0 Ko S kk k k) →
-      map_without O Ps xs ks = map_without O P xs ks
+      map_without O Ps fuel xs ks = map_without O P fuel xs ks
   | [], _ => by simp only [map_without]
   | .MapEntry x w :: xs, h => by
     simp only [map_without]
@@ -818,7 +851,7 @@ theorem map_without_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {kk : 
       map_without_same hB hk hks (fun k w' hm => h k w' (List.mem_cons_of_mem _ hm))]
 
 theorem map_without_sub {Q : Program} {ks : List Value} :
-    ∀ {xs ys : List MapEntry}, map_without O Q xs ks = .Ok ys → ∀ e ∈ ys, e ∈ xs
+    ∀ {xs ys : List MapEntry}, map_without O Q fuel xs ks = .Ok ys → ∀ e ∈ ys, e ∈ xs
   | [], ys, h => by simp only [map_without] at h; cases h; simp
   | .MapEntry x w :: xs, ys, h => by
     simp only [map_without] at h
@@ -842,17 +875,17 @@ theorem map_take_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {kk : Kin
     (hxs : ∀ k w, MapEntry.MapEntry k w ∈ xs → Rel O P N K E T0 Ko S kk k k) (d : Value) :
     ∀ {ks : List Value}, (∀ x ∈ ks, Rel O P N K E T0 Ko S kk x x) → ∀ {acc : List MapEntry},
       (∀ k w, MapEntry.MapEntry k w ∈ acc → Rel O P N K E T0 Ko S kk k k) →
-      map_take O Ps acc ks xs d = map_take O P acc ks xs d
+      map_take O Ps fuel acc ks xs d = map_take O P fuel acc ks xs d
   | [], _, acc, _ => by simp only [map_take]
   | x :: ks, hks, acc, hacc => by
     simp only [map_take]
     have hx := hks x List.mem_cons_self
     rw [map_get_same hB hk hx d hxs]
-    cases hg : O.map_get P xs x d with
+    cases hg : O.map_get P fuel xs x d with
     | Ok w =>
       simp only [map_put]
       rw [map_remove_same hB hk hx hacc]
-      cases hr : map_remove O P acc x with
+      cases hr : map_remove O P fuel acc x with
       | Ok zs =>
         simp only []
         refine map_take_same hB hk hxs d (fun y hy => hks y (List.mem_cons_of_mem _ hy)) ?_
@@ -871,7 +904,7 @@ theorem map_take_rel (hO : O.Sound) {Q : Program} {kk kv : Kind} {xs : List MapE
     ∀ {ks : List Value}, (∀ x ∈ ks, Rel O P N K E T0 Ko S kk x x) → ∀ {acc zs : List MapEntry},
       (∀ k w, MapEntry.MapEntry k w ∈ acc → Rel O P N K E T0 Ko S kk k k ∧
         Rel O P N K E T0 Ko S kv w w) →
-      map_take O Q acc ks xs d = .Ok zs →
+      map_take O Q fuel acc ks xs d = .Ok zs →
       ∀ k w, MapEntry.MapEntry k w ∈ zs → Rel O P N K E T0 Ko S kk k k ∧
         Rel O P N K E T0 Ko S kv w w
   | [], _, acc, zs, hacc, h => by simp only [map_take] at h; cases h; exact hacc
@@ -900,16 +933,16 @@ theorem same_entries_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {kk k
     (hyw : ∀ k w, MapEntry.MapEntry k w ∈ ys → Rel O P N K E T0 Ko S kv w w)
     (hd : Rel O P N K E T0 Ko S kv d d) (he : Rel O P N K E T0 Ko S kv e e) :
     ∀ {ks : List MapEntry}, (∀ k w, MapEntry.MapEntry k w ∈ ks → Rel O P N K E T0 Ko S kk k k) →
-      O.same_entries Ps ks xs d ys e = O.same_entries P ks xs d ys e
+      O.same_entries Ps fuel ks xs d ys e = O.same_entries P fuel ks xs d ys e
   | [], _ => by rw [hB.sound.same_entries, hB.sound.same_entries (P := P)]
   | .MapEntry k w :: ks, h => by
     have hkk := h k w List.mem_cons_self
     rw [hB.sound.same_entries, hB.sound.same_entries (P := P)]
     simp only []
     rw [map_get_same hB hk hkk d hxk, map_get_same hB hk hkk e hyk]
-    cases ha : O.map_get P xs k d with
+    cases ha : O.map_get P fuel xs k d with
     | Ok a =>
-      cases hb : O.map_get P ys k e with
+      cases hb : O.map_get P fuel ys k e with
       | Ok b =>
         simp only []
         rw [elem_value_eq hB hv (map_get_rel hB.sound hd hxw ha) (map_get_rel hB.sound he hyw hb),
@@ -930,116 +963,140 @@ theorem closed_resolve (hO : O.Sound) {Te t : Ty} (hc : ClosedTy Te t) {tys tys'
   · rw [hO.resolve, hO.resolve]
 
 /-- Values that relate are equal in the encoded program when they are in the input, which
-compares no functions unless `S.extEq`, and then values of kinds without functions. -/
+compares no functions unless `S.extEq`, and then values of kinds without functions, with the
+fuel of the input. The values are of kinds without bags: the equality of the encoder's datatype
+is a proposition, which the equality of values doesn't decide. -/
 theorem rel_value_eq (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {A : Id → Bool}
-    (hS : S.extEq = true → S.fo A) :
+    (hS : S.extEq = true → S.fo A) {B : Id → Bool} (hN : S.nb B) :
     ∀ {k : Kind} {a a' : Value}, Rel O P N K E T0 Ko S k a a' →
-      S.extEq = false ∨ foKind A k = true → ∀ {b b' : Value}, Rel O P N K E T0 Ko S k b b' →
-        ∀ {r : Bool}, O.value_eq Ps a b = .Ok r → O.value_eq P a' b' = .Ok r := by
+      S.extEq = false ∨ foKind A k = true → nbKind B k = true →
+        ∀ {b b' : Value}, Rel O P N K E T0 Ko S k b b' →
+        ∀ {r : Bool}, O.value_eq Ps fuel a b = .Ok r →
+          ∃ m : Int, m ≤ fuel ∧
+            ∀ f, m ≤ f → O.value_eq P f a' b' = .Ok r := by
+  have same : ∀ {a' b' : Value} {r : Bool}, O.value_eq P fuel a' b' = .Ok r →
+      ∃ m : Int, m ≤ fuel ∧
+        ∀ f, m ≤ f → O.value_eq P f a' b' = .Ok r := fun h =>
+    ⟨fuel, Int.le_refl _, fun f hf =>
+      (Inox.Bridge.value_eq_mono_all hB.sound hf _ _).ok h⟩
   intro k a a' h
   induction h with
   | closure _ _ _ _ _ _ _ =>
-    intro hfo b b' _ r he
+    intro hfo hnb b b' _ r he
     rcases hfo with hx | hk
     · obtain ⟨fns, cs, ss, is, ft, hP⟩ := hB.noFunEq hx
       subst hP
       rw [hB.sound.value_eq] at he
       cases he
     · simp [foKind] at hk
+  | prop p p' env env' =>
+    intro hfo hnb b b' _ r he
+    rw [hB.sound.value_eq] at he
+    cases he
   | prim v hv =>
-    intro hfo b b' hb r he
+    intro hfo hnb b b' hb r he
     cases hb with
     | prim _ hw =>
+      refine same ?_
       rw [← he, hB.sound.value_eq, hB.sound.value_eq (P := Ps)]
       cases v <;> simp_all [IsPrim]
   | set t xs hk hxs _ =>
-    intro hfo b b' hb r he
+    intro hfo hnb b b' hb r he
     cases hb with
     | set u ys _ hys =>
+      refine same ?_
       rw [← he, hB.sound.value_eq, hB.sound.value_eq (P := Ps)]
       simp only [subset_same hB hk hys hxs, subset_same hB hk hxs hys]
   | map kt vt xs d hk hv hks hws hd _ _ _ =>
-    intro hfo b b' hb r he
+    intro hfo hnb b b' hb r he
     cases hb with
     | map kt2 vt2 ys e _ _ hks2 hws2 he2 =>
+      refine same ?_
       rw [← he, hB.sound.value_eq, hB.sound.value_eq (P := Ps)]
       simp only [elem_value_eq hB hv hd he2,
         same_entries_same hB hk hv hks hws hks2 hws2 hd he2 hks,
         same_entries_same hB hk hv hks hws hks2 hws2 hd he2 hks2]
   | elem v hv =>
-    intro hfo b b' hb r he
+    intro hfo hnb b b' hb r he
     cases hb with
-    | elem _ hw => rw [← he, hB.keyS.eq _ _ hv hw, hB.key.eq _ _ hv hw]
+    | elem _ hw => exact same (by rw [← he, hB.keyS.eq _ _ _ hv hw, hB.key.eq _ _ _ hv hw])
   | other a v hv =>
-    intro hfo b b' hb r he
+    intro hfo hnb b b' hb r he
     cases hb with
-    | other _ _ hw => rw [← he, hB.keyOS.eq _ _ hv hw, hB.keyO.eq _ _ hv hw]
+    | other _ _ hw => exact same (by rw [← he, hB.keyOS.eq _ _ _ hv hw, hB.keyO.eq _ _ _ hv hw])
   | int n =>
-    intro hfo b b' hb r he
+    intro hfo hnb b b' hb r he
     cases hb
+    refine same ?_
     rw [← he]
     simp only [hB.sound.value_eq]
   | bool n =>
-    intro hfo b b' hb r he
+    intro hfo hnb b b' hb r he
     cases hb
+    refine same ?_
     rw [← he]
     simp only [hB.sound.value_eq]
   | bag t xs c args hxs henc hc =>
-    intro hfo b b' hb r he
-    cases hb with
-    | bag u ys c2 args2 hys henc2 hc2 =>
-      have heq := enc_equal hB.sound hB.names hB.bags hB.equals hB.h1x hB.h2x hB.h12 hB.key
-        (hB.elems _) (fun fuel vs => params_typed_at_simple hB.sound hB.simple fuel _ vs) hxs hys henc henc2 t u
-      rw [bag_value_eq hB.sound hB.key hxs hys] at heq
-      rw [← he, bag_value_eq hB.sound hB.keyS hxs hys, hB.sound.value_eq]
-      simp only [sort_equality_bag hB.bags hB.sort hc, heq]
+    intro hfo hnb
+    simp [nbKind] at hnb
   | tupleNil =>
-    intro hfo b b' hb r he
+    intro hfo hnb b b' hb r he
     cases hb
+    refine same ?_
     rw [← he]
     simp only [hB.sound.value_eq, hB.sound.values_eq]
-  | tupleCons h hr ih ihr =>
-    intro hfo b b' hb r he
+  | @tupleCons k1 ks1 _ _ _ _ h hr ih ihr =>
+    intro hfo hnb b b' hb r he
     cases hb with
     | @tupleCons _ _ w w' ws ws' h2 hr2 =>
       rw [hB.sound.value_eq] at he
-      rw [hB.sound.value_eq (P := P)]
-      simp only [] at he ⊢
+      simp only [] at he
       rw [hB.sound.values_eq] at he
-      rw [hB.sound.values_eq (P := P)]
-      simp only [] at he ⊢
+      simp only [] at he
       split at he
-      · next same h1 =>
-        rw [ih (hfo.imp id fun h => by
-          simp only [foKind, foKinds, Bool.and_eq_true] at h; exact h.1) h2 h1]
-        simp only []
+      · next sm h1 =>
+        have hnb1 : nbKind B k1 = true := by
+          simp only [nbKind, nbKinds, Bool.and_eq_true] at hnb; exact hnb.1
+        have hnb2 : nbKind B (.tuple ks1) = true := by
+          simp only [nbKind, nbKinds, Bool.and_eq_true] at hnb; simpa [nbKind] using hnb.2
+        obtain ⟨m1, bd1, e1⟩ := ih (hfo.imp id fun h => by
+          simp only [foKind, foKinds, Bool.and_eq_true] at h; exact h.1) hnb1 h2 h1
         split at he
         · next hs =>
-          rw [dite_cond_eq_true (eq_true hs)]
-          have e2 := @ihr (hfo.imp id fun h => by
-            simp only [foKind, foKinds, Bool.and_eq_true] at h; simpa [foKind] using h.2) _ _ hr2
+          obtain ⟨m2, bd2, e2⟩ := @ihr (hfo.imp id fun h => by
+            simp only [foKind, foKinds, Bool.and_eq_true] at h; simpa [foKind] using h.2) hnb2 _ _ hr2
             r (by rw [hB.sound.value_eq]; exact he)
-          rw [hB.sound.value_eq] at e2
-          exact e2
+          refine ⟨max m1 m2, by omega, fun f hf => ?_⟩
+          · have e2' := e2 f (by omega)
+            rw [hB.sound.value_eq] at e2'
+            rw [hB.sound.value_eq (P := P)]
+            simp only []
+            rw [hB.sound.values_eq (P := P)]
+            simp only [e1 f (by omega)]
+            rw [dite_cond_eq_true (eq_true hs)]
+            exact e2'
         · next hs =>
+          cases he
+          refine ⟨m1, bd1, fun f hf => ?_⟩
+          rw [hB.sound.value_eq (P := P)]
+          simp only []
+          rw [hB.sound.values_eq (P := P)]
+          simp only [e1 f hf]
           rw [dite_cond_eq_false (eq_false hs)]
-          exact he
       · cases he
       · cases he
   | @adt c s fs tps tps' vs vs' h hr ih =>
-    intro hfo b b' hb r he
+    intro hfo hnb b b' hb r he
     cases hb with
     | @adt d _ fs2 _ _ ws ws' h2 hr2 =>
       rw [hB.sound.value_eq] at he
-      rw [hB.sound.value_eq (P := P)]
       simp only [sort_equality_ctor (hB.ctorS _ _ _ h)] at he
-      simp only [sort_equality_ctor (hB.ctor _ _ _ h)]
       by_cases hcd : c = d
       · subst hcd
         have hfs := h.symm.trans h2
         simp only [Option.some.injEq, Prod.mk.injEq] at hfs
         obtain ⟨_, rfl⟩ := hfs
-        simp only [dite_true] at he ⊢
+        simp only [dite_true] at he
         have hk' : S.extEq = false ∨ foKind A (.tuple (fs.map Prod.snd)) = true := by
           cases hx : S.extEq
           · exact .inl rfl
@@ -1049,34 +1106,23 @@ theorem rel_value_eq (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {A : Id �
               · rw [hx] at h'; cases h'
               · simpa [foKind] using h'
             simpa [foKind] using hS hx _ _ _ h hs
-        have e := @ih hk' _ _ hr2 r (by rw [hB.sound.value_eq]; exact he)
+        obtain ⟨m, bd, em⟩ := @ih hk'
+          (by simpa [nbKind] using hN _ _ _ h (by simpa [nbKind] using hnb)) _ _ hr2 r
+          (by rw [hB.sound.value_eq]; exact he)
+        refine ⟨m, bd, fun f hf => ?_⟩
+        have e := em f hf
         rw [hB.sound.value_eq] at e
+        rw [hB.sound.value_eq (P := P)]
+        simp only [sort_equality_ctor (hB.ctor _ _ _ h), dite_true]
         exact e
-      · simp only [hcd, dite_false] at he ⊢
-        exact he
+      · simp only [hcd, dite_false] at he
+        cases he
+        refine same ?_
+        rw [hB.sound.value_eq (P := P)]
+        simp only [sort_equality_ctor (hB.ctor _ _ _ h), hcd, dite_false]
   | @app c s fs ks tps tps' vs vs' h hr ih =>
-    intro hfo b b' hb r he
-    cases hb with
-    | @app d _ fs2 _ _ _ ws ws' h2 hr2 =>
-      rw [hB.sound.value_eq] at he
-      rw [hB.sound.value_eq (P := P)]
-      simp only [sort_equality_ctor (hB.pctorS _ _ _ h)] at he
-      simp only [sort_equality_ctor (hB.pctor _ _ _ h)]
-      by_cases hcd : c = d
-      · subst hcd
-        have hfs := h.symm.trans h2
-        simp only [Option.some.injEq, Prod.mk.injEq] at hfs
-        obtain ⟨_, rfl⟩ := hfs
-        simp only [dite_true] at he ⊢
-        have hk' : S.extEq = false := by
-          rcases hfo with h' | h'
-          · exact h'
-          · simp [foKind] at h'
-        have e := @ih (.inl hk') _ _ hr2 r (by rw [hB.sound.value_eq]; exact he)
-        rw [hB.sound.value_eq] at e
-        exact e
-      · simp only [hcd, dite_false] at he ⊢
-        exact he
+    intro hfo hnb
+    simp [nbKind] at hnb
 
 theorem rel_tuple_inv {k : Kind} {v v' : Value} {ks : List Kind}
     (h : Rel O P N K E T0 Ko S k v v') (hk : k = .tuple ks) :
@@ -1276,7 +1322,7 @@ def Funs (O : Oracle) (Ps P : Program) (N : Names) (T0 : Ty) (S : Sig) : Prop :=
       ∀ tys, O.resolve_all (bind_types tparams tps tys) [Tf] = [T0])
 
 section Evaluation
-variable {O : Oracle} {Ps P : Program} {N : Names} {K : Value → Prop}
+variable {A : Asm} {O : Oracle} {Ps P : Program} {N : Names} {K : Value → Prop}
   {E : Value → Value → Bool}
   {T0 : Ty} {Ko : Value → Prop} {S : Sig} {inv bi eq b1 b2 : Id}
 
@@ -1290,7 +1336,7 @@ theorem rel_bagKind (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k : Kind}
     | int n =>
       have h0 := hB.ints hκ
       subst h0
-      exact ⟨rfl, (hB.elemsS _).1 (by rw [hB.sound.has_type])⟩
+      exact ⟨rfl, (hB.elemsS _).1 (by (rw [hB.sound.has_type] <;> first | ewf | rfl))⟩
 
 theorem real_prim {n d : Int} {v : Value} (h : real n d = .Ok v) : IsPrim v = true := by
   unfold real at h
@@ -1299,8 +1345,8 @@ theorem real_prim {n d : Int} {v : Value} (h : real n d = .Ok v) : IsPrim v = tr
   · cases h; rfl
 
 theorem estr_of {O : Oracle} {P : Program} {fuel : Int} {env : Env} {a : Expr} {cs : List Int}
-    (h : eval_string O P fuel env a = .Ok cs) : eval O P fuel env a = .Ok (.StringV cs) := by
-  rw [eval_string] at h
+    (h : feval_stringA A noGraph O P fuel env a = .Ok cs) : fevalA A noGraph O P fuel env a = .Ok (.StringV cs) := by
+  rw [feval_stringA] at h
   split at h
   · next v hv =>
     split at h
@@ -1310,8 +1356,8 @@ theorem estr_of {O : Oracle} {P : Program} {fuel : Int} {env : Env} {a : Expr} {
   · cases h
 
 theorem eint_of {O : Oracle} {P : Program} {fuel : Int} {env : Env} {a : Expr} {i : Int}
-    (h : eval_int O P fuel env a = .Ok i) : eval O P fuel env a = .Ok (.IntV i) := by
-  rw [eval_int] at h
+    (h : feval_intA A noGraph O P fuel env a = .Ok i) : fevalA A noGraph O P fuel env a = .Ok (.IntV i) := by
+  rw [feval_intA] at h
   split at h
   · next v hv =>
     split at h
@@ -1330,9 +1376,9 @@ theorem arith_div_prim {a b v : Value} (h : arith_div a b = .Ok v) : IsPrim v = 
     | cases h
 
 theorem eval_set_ok {Q : Program} {fuel : Int} {env : Env} {e : Expr} {b : Value}
-    (h : eval_set O Q fuel env e = .Ok b) :
-    eval O Q fuel env e = .Ok b ∧ ∃ t xs, b = .SetV t xs := by
-  rw [eval_set] at h
+    (h : feval_setA A noGraph O Q fuel env e = .Ok b) :
+    fevalA A noGraph O Q fuel env e = .Ok b ∧ ∃ t xs, b = .SetV t xs := by
+  rw [feval_setA] at h
   split at h
   · next v hv =>
     split at h
@@ -1342,9 +1388,9 @@ theorem eval_set_ok {Q : Program} {fuel : Int} {env : Env} {e : Expr} {b : Value
   · cases h
 
 theorem eval_tuple_inv {Q : Program} {fuel : Int} {env : Env} {es : List Expr}
-    {vs : List Value} (h : eval O Q fuel env (.Tuple es) = .Ok (.TupleV vs)) :
-    eval_list O Q fuel env es = .Ok vs := by
-  simp only [eval] at h
+    {vs : List Value} (h : fevalA A noGraph O Q fuel env (.Tuple es) = .Ok (.TupleV vs)) :
+    feval_listA A noGraph O Q fuel env es = .Ok vs := by
+  simp only [fevalA] at h
   split at h
   · next ws hws => cases h; exact hws
   · cases h
@@ -1352,17 +1398,17 @@ theorem eval_tuple_inv {Q : Program} {fuel : Int} {env : Env} {es : List Expr}
 
 theorem construct_ctor {Q : Program} {c s : Id} {fs : List (Id × Kind)} (h : CtorIn c s fs Q)
     (fuel : Int) (env : Env) (tps : List Ty) (vs : List Value) :
-    construct O Q fuel env c tps vs = .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) := by
+    fconstructA A noGraph O Q fuel env c tps vs = .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) := by
   cases Q with
   | Program fns cs ss is eqs _ =>
   obtain ⟨params, tparams, hc, _, hs⟩ := h
-  rw [construct]
+  rw [fconstructA]
   simp only [hc, hs]
 
 theorem sel_inv {Q : Program} {fuel : Int} {env : Env} {e : Expr} {sel : Id} {v : Value}
-    (h : eval O Q fuel env (.ADTSelector e sel) = .Ok v) :
-    ∃ w, eval O Q fuel env e = .Ok w := by
-  simp only [eval] at h
+    (h : fevalA A noGraph O Q fuel env (.ADTSelector e sel) = .Ok v) :
+    ∃ w, fevalA A noGraph O Q fuel env e = .Ok w := by
+  simp only [fevalA] at h
   split at h
   · next w hw => exact ⟨w, hw⟩
   · cases h
@@ -1392,23 +1438,23 @@ theorem fieldKind_subst (ks : List Kind) (sel : Id) :
 
 theorem sel_eval {Q : Program} {c s : Id} {fs : List (Id × Kind)} (h : CtorIn c s fs Q)
     {fuel : Int} {env : Env} {e : Expr} {tps : List Ty} {vs : List Value}
-    (he : eval O Q fuel env e = .Ok (.ADTV c tps vs)) (sel : Id) :
+    (he : fevalA A noGraph O Q fuel env e = .Ok (.ADTV c tps vs)) (sel : Id) :
     paramNames (fieldsOf Q c) = fs.map Prod.fst ∧
-      eval O Q fuel env (.ADTSelector e sel) = select_field (fieldsOf Q c) vs sel := by
+      fevalA A noGraph O Q fuel env (.ADTSelector e sel) = select_field (fieldsOf Q c) vs sel := by
   cases Q with
   | Program fns cs ss is eqs _ =>
   obtain ⟨params, tparams, hc, hp, hs⟩ := h
-  exact ⟨by simp only [fieldsOf, hc, hp], by simp only [eval, he, hc, fieldsOf]⟩
+  exact ⟨by simp only [fieldsOf, hc, hp], by simp only [fevalA, he, hc, fieldsOf]⟩
 
 theorem call_inv {Q : Program} {f : Id} {tparams params : List Id} {body : Expr}
     (h : FunIn f tparams params body Q) {fuel : Int} {tps : List Ty} {tenv : List TypeBinding}
-    {vs : List Value} {v : Value} (hc : call O Q fuel f tps tenv vs = .Ok v) :
+    {vs : List Value} {v : Value} (hc : fcallA A noGraph O Q fuel f tps tenv vs = .Ok v) :
     0 < fuel ∧ ∃ bs, bind_all params vs = .Ok bs ∧
-      eval O Q (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body = .Ok v := by
+      fevalA A noGraph O Q (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body = .Ok v := by
   cases Q with
   | Program fns cs ss is eqs _ =>
   have h : lookup_fun fns f = .Ok (.FunDef f tparams params body) := h
-  rw [call] at hc
+  rw [fcallA] at hc
   by_cases hf : fuel ≤ 0
   · rw [dite_eq_left_of_eq_true (eq_true hf)] at hc
     cases hc
@@ -1423,25 +1469,25 @@ theorem call_fun {Q : Program} {f : Id} {tparams params : List Id} {body : Expr}
     (h : FunIn f tparams params body Q) {fuel : Int} (hf : 0 < fuel) (tps : List Ty)
     (tenv : List TypeBinding) {vs : List Value} {bs : List Binding}
     (hbs : bind_all params vs = .Ok bs) :
-    call O Q fuel f tps tenv vs =
-      eval O Q (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body := by
+    fcallA A noGraph O Q fuel f tps tenv vs =
+      fevalA A noGraph O Q (fuel - 1) (Env.Env (bind_types tparams tps tenv) bs) body := by
   cases Q with
   | Program fns cs ss is eqs _ =>
   have h : lookup_fun fns f = .Ok (.FunDef f tparams params body) := h
-  rw [call, dite_eq_right_of_eq_false (eq_false (by omega))]
+  rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
   simp only [h, hbs]
 
 theorem uninterp_inv {Q : Program} {f : Id} {tps tps0 : List Ty} {params : List Id}
     {body : Expr} (h : InterpIn f tps0 params body Q) {fuel : Int} {env : Env}
     (hr : O.resolve_all (env_types env) tps = tps0) {es : List Expr} {v : Value}
-    (hc : eval O Q fuel env (.UninterpretedCall f tps es) = .Ok v) :
-    ∃ vs, eval_list O Q fuel env es = .Ok vs ∧ 0 < fuel ∧
+    (hc : fevalA A noGraph O Q fuel env (.UninterpretedCall f tps es) = .Ok v) :
+    ∃ vs, feval_listA A noGraph O Q fuel env es = .Ok vs ∧ 0 < fuel ∧
       ∃ bs, bind_all params vs = .Ok bs ∧
-        eval O Q (fuel - 1) (Env.Env [] bs) body = .Ok v := by
+        fevalA A noGraph O Q (fuel - 1) (Env.Env [] bs) body = .Ok v := by
   cases Q with
   | Program fns cs ss is eqs _ =>
   have h : lookup_interpretation is f tps0 = .Ok (.Interpretation f tps0 params body) := h
-  rw [eval] at hc
+  rw [fevalA] at hc
   split at hc
   · next vs hvs =>
     by_cases hf : fuel ≤ 0
@@ -1459,14 +1505,14 @@ theorem uninterp_inv {Q : Program} {f : Id} {tps tps0 : List Ty} {params : List 
 theorem uninterp_fun {Q : Program} {f : Id} {tps tps0 : List Ty} {params : List Id}
     {body : Expr} (h : InterpIn f tps0 params body Q) {fuel : Int} {env : Env}
     (hr : O.resolve_all (env_types env) tps = tps0) {es : List Expr} {vs : List Value}
-    (hvs : eval_list O Q fuel env es = .Ok vs) (hf : 0 < fuel) {bs : List Binding}
+    (hvs : feval_listA A noGraph O Q fuel env es = .Ok vs) (hf : 0 < fuel) {bs : List Binding}
     (hbs : bind_all params vs = .Ok bs) :
-    eval O Q fuel env (.UninterpretedCall f tps es) =
-      eval O Q (fuel - 1) (Env.Env [] bs) body := by
+    fevalA A noGraph O Q fuel env (.UninterpretedCall f tps es) =
+      fevalA A noGraph O Q (fuel - 1) (Env.Env [] bs) body := by
   cases Q with
   | Program fns cs ss is eqs _ =>
   have h : lookup_interpretation is f tps0 = .Ok (.Interpretation f tps0 params body) := h
-  rw [eval, hvs]
+  rw [fevalA, hvs]
   simp only []
   rw [dite_eq_right_of_eq_false (eq_false (by omega))]
   simp only [hr, h, hbs]
@@ -1490,12 +1536,36 @@ theorem lookup_type_size : ∀ {tenv : List TypeBinding} {x y : Id} {u : Ty}
       simp +arith only [List.cons.sizeOf_spec] at *
       omega
 
+theorem has_type_simple_wf (hO : O.Sound) (Q : Program) {T0 : Ty} (hs : SimpleTy T0)
+    (v : Value) : ∀ (tenv : List TypeBinding) (vars : List Binding) (T : Ty),
+      O.resolve tenv T = T0 → O.WF (.has_type Q (.Env tenv vars) v T)
+  | tenv, vars, T, h => by
+    rw [hO.resolve] at h
+    cases T <;> simp only [] at h
+    case TypeParameter x =>
+      cases hl : lookup_type tenv x with
+      | none => exact Oracle.WF.intro fun qa hqa => by simp only [Oracle.rhsWith, env_types, hl]
+      | some b =>
+        cases b with
+        | TypeBinding y u uenv =>
+        rw [hl] at h
+        have := lookup_type_size hl
+        have w := has_type_simple_wf hO Q hs v uenv [] u h
+        exact Oracle.WF.intro fun qa hqa => by
+          simp only [Oracle.rhsWith, env_types, hl]
+          rw [w.agree hqa Oracle.consistent_detAnswer]
+    all_goals first
+      | (subst h; simp [SimpleTy] at hs; done)
+      | wf_leaf
+termination_by tenv => sizeOf tenv
+
 /-- Values of a simple type have it in an environment whatever the environment, when the type
 resolves to it there. -/
 theorem has_type_simple (hO : O.Sound) (Q : Program) {T0 : Ty} (hs : SimpleTy T0) (v : Value) :
     ∀ (tenv : List TypeBinding) (vars : List Binding) (T : Ty), O.resolve tenv T = T0 →
       O.has_type Q (.Env tenv vars) v T = O.has_type Q (.Env [] []) v T0
   | tenv, vars, T, h => by
+    have hw := has_type_simple_wf hO Q hs v tenv vars T h
     rw [hO.resolve] at h
     cases T <;> simp only [] at h
     case TypeParameter x =>
@@ -1503,42 +1573,44 @@ theorem has_type_simple (hO : O.Sound) (Q : Program) {T0 : Ty} (hs : SimpleTy T0
       | none =>
         rw [hl] at h
         subst h
-        rw [hO.has_type, hO.has_type]
+        rw [hO.has_type _ _ _ _ hw, hO.has_type _ _ _ _ (by wf_leaf)]
         simp [env_types, hl, lookup_type]
       | some b =>
         cases b with
         | TypeBinding y u uenv =>
         rw [hl] at h
         have := lookup_type_size hl
-        rw [hO.has_type]
+        rw [hO.has_type _ _ _ _ hw]
         simp only [env_types, hl]
         exact has_type_simple hO Q hs v uenv [] u h
     all_goals first
       | (subst h; simp [SimpleTy] at hs; done)
-      | (subst h; rw [hO.has_type, hO.has_type])
+      | (subst h; (rw [hO.has_type, hO.has_type] <;> try ewf))
 termination_by tenv => sizeOf tenv
 
 /-- The values of the type of elements in the encoded program are the elements. -/
 theorem elems_typed (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (v : Value) :
     O.has_type P (.Env [] []) v T0 = true ↔ K v := by
   have h := hB.elems [] [v]
-  rw [hB.sound.params_have_types] at h
+  (rw [hB.sound.params_have_types] at h <;> try ewf)
   simp only [Bool.and_eq_true] at h
-  rw [hB.sound.params_have_types, hB.sound.has_type] at h
+  (rw [hB.sound.params_have_types, hB.sound.has_type] at h <;> try ewf)
   simpa [env_types, bind_types, lookup_type, env_bind] using h
 
 theorem map_has_type_mem (hO : O.Sound) {Q : Program} {env : Env} {u t : Ty} :
-    ∀ {xs : List MapEntry}, O.map_has_type Q env xs u t = true →
+    ∀ {xs : List MapEntry}, O.WF (.map_has_type Q env xs u t) →
+      O.map_has_type Q env xs u t = true →
       ∀ k w, MapEntry.MapEntry k w ∈ xs → O.has_type Q env k u = true ∧
         O.has_type Q env w t = true
-  | [], _ => by simp
-  | .MapEntry x v :: xs, h => by
-    rw [hO.map_has_type] at h
+  | [], _, _ => by simp
+  | .MapEntry x v :: xs, hw, h => by
+    have w2 := hO.wf_map_tail hw h
+    rw [hO.map_has_type _ _ _ _ _ hw] at h
     simp only [Bool.and_eq_true] at h
     intro k w hm
     cases List.mem_cons.1 hm with
     | inl e => cases e; exact h.1
-    | inr e => exact map_has_type_mem hO h.2 k w e
+    | inr e => exact map_has_type_mem hO w2 h.2 k w e
 
 theorem flat_setKind {κ : Kind} : ∀ {t : Ty}, FlatTy t → setKind (pureKind κ t) = true
   | _, .int => rfl
@@ -1551,6 +1623,7 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
       {tenv : List TypeBinding} (vars : List Binding), PureTy S.sorts S.ok B T →
         Cond S.sorts S.ok n B tenv tenv → O.has_type Q (.Env tenv vars) v T = true →
           Rel O P N K E T0 Ko S (pureKind S.elemKind T) v v := by
+  have hW := hSo.1
   intro sz
   induction sz using Nat.strongRecOn with
   | _ sz ihs =>
@@ -1561,12 +1634,12 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
   induction hT generalizing tenv vars with
   | int =>
     intro _ h
-    rw [hO.has_type] at h
+    (rw [hO.has_type] at h <;> try (first | ewf | pwf))
     cases v <;> simp at h
     exact .int _
   | bool =>
     intro _ h
-    rw [hO.has_type] at h
+    (rw [hO.has_type] at h <;> try (first | ewf | pwf))
     cases v <;> simp at h
     exact .bool _
   | @tparam a h =>
@@ -1577,7 +1650,7 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
       obtain ⟨y, u, uenv, uenv', B', h1, h2, hu, hok, hC'⟩ := hC a h
       rw [h1] at h2
       cases h2
-      rw [hO.has_type] at hty
+      (rw [hO.has_type] at hty <;> try (first | ewf | pwf))
       simp only [env_types] at hty
       rw [h1] at hty
       have hr := ihn m (Nat.lt_succ_self m) [] hu hC' hty
@@ -1588,7 +1661,7 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
     intro hC hty
     cases v
     case ADTV c vtps vs =>
-      obtain ⟨fs, hlc, _, hps⟩ := (has_type_adt hO hQ hs tenv vars c vtps vs args).1 hty
+      obtain ⟨fs, hlc, _, hps⟩ := (has_type_adt hO hQ hs tenv vars c vtps vs args (by pwf)).1 hty
       have hc := hSo.2 s tps ctors hs c fs (mem_of_lookup' hlc)
       have hC2 := cond_bind (tenv := tenv) (tenv' := tenv) ha hok hl hC
       have hfs := hSo.1 s tps ctors hs c fs (mem_of_lookup' hlc)
@@ -1608,15 +1681,15 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
         intro _ _ hps
         cases fs with
         | nil => exact .tupleNil
-        | cons _ _ => rw [hO.params_have_types] at hps; simp at hps
+        | cons _ _ => (rw [hO.params_have_types] at hps <;> try (first | ewf | pwf)); simp at hps
       | cons w rest ih =>
         intro hfs hsz hps
         cases fs with
-        | nil => rw [hO.params_have_types] at hps; simp at hps
+        | nil => (rw [hO.params_have_types] at hps <;> try (first | ewf | pwf)); simp at hps
         | cons p fs =>
           cases p with
           | Param x t =>
-          rw [hO.params_have_types] at hps
+          (rw [hO.params_have_types] at hps <;> try (first | ewf | pwf))
           simp only [Bool.and_eq_true, env_bind] at hps
           simp only [List.map_cons, Function.comp, paramTy]
           exact .tupleCons
@@ -1624,12 +1697,12 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
               (by simpa [paramTy] using hfs (.Param x t) (by simp)) hC2 hps.1)
             (ih fs _ (fun p hp => hfs p (by simp [hp])) (fun w hw => hsz w (by simp [hw]))
               hps.2)
-    all_goals rw [hO.has_type] at hty; simp at hty
+    all_goals (rw [hO.has_type] at hty <;> try (first | ewf | pwf)); simp at hty
   | @map t ht hf ih =>
     intro hC hty
     cases v
     case MapV kt vt xs d =>
-      rw [hO.has_type] at hty
+      (rw [hO.has_type] at hty <;> try (first | ewf | pwf))
       simp only [Bool.and_eq_true] at hty
       obtain ⟨hdt, hmt, _⟩ := hty
       have hsz : sizeOf d < sz ∧ ∀ k w, MapEntry.MapEntry k w ∈ xs → sizeOf w < sz := by
@@ -1638,23 +1711,47 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
         have := List.sizeOf_lt_of_mem hw
         simp only [MapEntry.MapEntry.sizeOf_spec] at this
         omega
-      have hent := map_has_type_mem hO hmt
+      have hent := map_has_type_mem hO (by pwf) hmt
       simp only [pureKind]
       exact .map kt vt xs d rfl (flat_setKind hf)
         (fun k w hm => by
           have hk := (hent k w hm).1
-          rw [hO.has_type] at hk
+          (rw [hO.has_type] at hk <;> try (first | ewf | pwf))
           cases k <;> simp at hk
           exact .int _)
         (fun k w hm => ihs (sizeOf w) (hsz.2 k w hm) w (Nat.le_refl _) n vars ht hC
           (hent k w hm).2)
         (ihs (sizeOf d) hsz.1 d (Nat.le_refl _) n vars ht hC hdt)
-    all_goals rw [hO.has_type] at hty; simp at hty
+    all_goals (rw [hO.has_type] at hty <;> try (first | ewf | pwf)); simp at hty
   | refine ht hp ih =>
     intro hC hty
-    rw [hO.has_type] at hty
+    (rw [hO.has_type] at hty <;> try (first | ewf | pwf))
     simp only [Bool.and_eq_true] at hty
     exact ih vars hC hty.1
+
+/-- The typing of the parameters of a quantifier is well-founded. -/
+theorem params_ok_wf (hO : O.Sound) {Q : Program} (hQ : SortsIn S.sorts Q)
+    (hW : SortsWF S.sorts S.ok) {Te T0 : Ty} (hs : SimpleTy T0) :
+    ∀ {ps : List Param} {ks : List Kind}, ParamsOk S Te ps ks →
+      ∀ (tys : List TypeBinding) (vars : List Binding), O.resolve_all tys [Te] = [T0] →
+        ∀ vs, O.WF (.params_have_types Q (.Env tys vars) vs ps) := by
+  intro ps ks h
+  induction h with
+  | nil => intro _ _ _ vs; cases vs <;> wf_leaf
+  | @cons x t ps k ks hk hr ih =>
+    intro tys vars hT vs
+    cases vs with
+    | nil => wf_leaf
+    | cons v rest =>
+      have hw : O.WF (.has_type Q (.Env tys vars) v t) := by
+        cases hk with
+        | @elem a h =>
+          subst h
+          exact has_type_simple_wf hO Q hs v tys vars _ (by
+            simp only [hO.resolve_all, List.cons.injEq] at hT
+            exact hT.1)
+        | pure h => exact pure_wf hO hQ hW (n := 0) (tenv' := tys) vars h (by simp [Cond]) v
+      exact wf_params_cons (hO.det_answer hw) fun _ => ih tys _ hT rest
 
 /-- The parameters of a quantifier are typed alike in both programs, and their values relate to
 themselves. -/
@@ -1673,19 +1770,23 @@ theorem params_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
     intro tys tys' vars vars' _ _ vs
     cases vs with
     | nil =>
-      rw [hO.params_have_types, hO.params_have_types]
+      (rw [hO.params_have_types, hO.params_have_types] <;> try ewf)
       exact ⟨rfl, fun _ => .tupleNil⟩
     | cons _ _ =>
-      rw [hO.params_have_types, hO.params_have_types]
+      (rw [hO.params_have_types, hO.params_have_types] <;> try ewf)
       simp
   | @cons x t ps k ks hk hr ih =>
     intro tys tys' vars vars' hT hT' vs
     cases vs with
     | nil =>
-      rw [hO.params_have_types, hO.params_have_types]
+      (rw [hO.params_have_types, hO.params_have_types] <;> try ewf)
       simp
     | cons v rest =>
-      rw [hO.params_have_types, hO.params_have_types]
+      have hw1 := params_ok_wf hO hB.sortsS hSo.1 hB.simple (.cons (x := x) hk hr) tys vars hT
+        (v :: rest)
+      have hw2 := params_ok_wf hO hB.sortsP hSo.1 hB.simple (.cons (x := x) hk hr) tys' vars' hT'
+        (v :: rest)
+      (rw [hO.params_have_types, hO.params_have_types] <;> try ewf)
       simp only [env_bind]
       obtain ⟨e2, r2⟩ := ih tys tys' (.Binding x v :: vars) (.Binding x v :: vars') hT hT' rest
       have h1 : O.has_type Ps (.Env tys vars) v t = O.has_type P (.Env tys' vars') v t ∧
@@ -1740,25 +1841,13 @@ theorem lookup_other : ∀ {ids : List Id} {vs : List Value} {bs : List Binding}
     · cases h
   | [], _ :: _, _, h, _, _, _ | _ :: _, [], _, h, _, _, _ => by simp [bind_all] at h
 
-theorem pht_len (hO : O.Sound) (Q : Program) : ∀ (env : Env) (vs : List Value) (ps : List Param),
-    O.params_have_types Q env vs ps = true → vs.length = ps.length
-  | env, [], [], _ => rfl
-  | env, v :: vs, .Param x t :: ps, h => by
-    rw [hO.params_have_types] at h
-    simp only [Bool.and_eq_true] at h
-    simp [pht_len hO Q _ vs ps h.2]
-  | env, [], _ :: _, h => by rw [hO.params_have_types] at h; simp at h
-  | env, _ :: _, [], h => by rw [hO.params_have_types] at h; simp at h
+theorem pht_len (hO : O.Sound) (Q : Program) (env : Env) (vs : List Value) (ps : List Param)
+    (h : O.params_have_types Q env vs ps = true) : vs.length = ps.length :=
+  Inox.Typing.params_have_types_length hO vs ps h
 
-theorem ht_len (hO : O.Sound) (Q : Program) : ∀ (env : Env) (vs : List Value) (ts : List Ty),
-    O.have_types Q env vs ts = true → vs.length = ts.length
-  | env, [], [], _ => rfl
-  | env, v :: vs, t :: ts, h => by
-    rw [hO.have_types] at h
-    simp only [Bool.and_eq_true] at h
-    simp [ht_len hO Q _ vs ts h.2]
-  | env, [], _ :: _, h => by rw [hO.have_types] at h; simp at h
-  | env, _ :: _, [], h => by rw [hO.have_types] at h; simp at h
+theorem ht_len (hO : O.Sound) (Q : Program) (env : Env) (vs : List Value) (ts : List Ty)
+    (h : O.have_types Q env vs ts = true) : vs.length = ts.length :=
+  Inox.Typing.have_types_length hO vs ts h
 
 /-- A value of a simple type, and a literal of it. -/
 def valOf : Ty → Value
@@ -1771,7 +1860,7 @@ def litOf : Ty → Expr
 
 theorem valOf_typed (hO : O.Sound) (Q : Program) {T0 : Ty} (hs : SimpleTy T0) :
     O.has_type Q (.Env [] []) (valOf T0) T0 = true := by
-  cases T0 <;> simp [SimpleTy] at hs <;> rw [hO.has_type] <;> simp [valOf, env_types, lookup_type]
+  cases T0 <;> simp [SimpleTy] at hs <;> (rw [hO.has_type] <;> try ewf) <;> simp [valOf, env_types, lookup_type]
 
 theorem litOf_eval (Q : Program) (fuel : Int) (env : Env) (T : Ty) :
     eval O Q fuel env (litOf T) = .Ok (valOf T) := by
@@ -1790,16 +1879,17 @@ theorem erase_of_simple (hO : O.Sound) {T0 : Ty} (hs : SimpleTy T0) :
       first | rfl | (simp [erase]; done) | (subst h; simp [SimpleTy] at hs)
 
 open Classical in
-/-- Types of `Inhab` have values in any program. -/
-theorem inhab_typed (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : Inhab Te t)
+/-- Types of `Inhab` have values in any program, of a determined typing. -/
+theorem inhab_det (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : Inhab Te t)
     (Q : Program) (tys : List TypeBinding) (vars : List Binding) (hT : O.resolve tys Te = T0) :
-    ∃ v, O.has_type Q (.Env tys vars) v t = true := by
+    ∃ v, O.Det (.has_type Q (.Env tys vars) v t) true := by
+  have hel : O.Det (.has_type Q (.Env tys vars) (valOf T0) Te) true :=
+    hO.det_true (has_type_simple_wf hO Q hs _ tys vars _ hT)
+      (by rw [Oracle.answer, has_type_simple hO Q hs _ tys vars _ hT]; exact valOf_typed hO Q hs)
   cases h with
-  | int => exact ⟨.IntV 0, by rw [hO.has_type]⟩
-  | bool => exact ⟨.BoolV true, by rw [hO.has_type]⟩
-  | @elem a h =>
-    subst h
-    exact ⟨valOf T0, by rw [has_type_simple hO Q hs _ tys vars _ hT]; exact valOf_typed hO Q hs⟩
+  | int => exact ⟨.IntV 0, Oracle.Det.leaf fun _ _ => rfl⟩
+  | bool => exact ⟨.BoolV true, Oracle.Det.leaf fun _ _ => rfl⟩
+  | @elem a h => subst h; exact ⟨valOf T0, hel⟩
   | @fn ts t ht =>
     have hpl : erase t = t := by
       rcases ht with rfl | rfl | rfl
@@ -1808,204 +1898,160 @@ theorem inhab_typed (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h :
       · exact erase_of_simple hO hs tys _ hT
     have pick : ∃ T1, (∀ (Q : Program) (fuel : Int) (env : Env),
         eval O Q fuel env (litOf T1) = .Ok (valOf T1)) ∧
-          O.has_type Q (.Env tys vars) (valOf T1) t = true := by
+          O.Det (.has_type Q (.Env tys vars) (valOf T1) t) true := by
       rcases ht with rfl | rfl | rfl
-      · exact ⟨.IntegerType, fun _ _ _ => litOf_eval _ _ _ _, by simp [valOf, hO.has_type]⟩
-      · exact ⟨.BooleanType, fun _ _ _ => litOf_eval _ _ _ _, by simp [valOf, hO.has_type]⟩
-      · exact ⟨T0, fun _ _ _ => litOf_eval _ _ _ _, by
-          rw [has_type_simple hO Q hs _ tys vars _ hT]; exact valOf_typed hO Q hs⟩
+      · exact ⟨.IntegerType, fun _ _ _ => litOf_eval _ _ _ _, Oracle.Det.leaf fun _ _ => rfl⟩
+      · exact ⟨.BooleanType, fun _ _ _ => litOf_eval _ _ _ _, Oracle.Det.leaf fun _ _ => rfl⟩
+      · exact ⟨T0, fun _ _ _ => litOf_eval _ _ _ _, hel⟩
     obtain ⟨T1, he, hty⟩ := pick
     refine ⟨.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env [] []), ?_⟩
-    rw [hO.has_type]
-    simp only [param_types_map, decide_true, Bool.true_and, Bool.and_eq_true]
-    refine ⟨?_, Inox.Typing.function_terminates_of_body hO (by simp)
-      (fun _ => ⟨0, Int.le_refl 0, _, he Q 0 _⟩)⟩
-    rw [hO.function_has_type]
-    refine decide_eq_true (fun vs fuel r => ?_)
-    simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
-    by_cases ha : apply O Q fuel
-        (.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env [] [])) vs = .Ok r
-    · right
-      have hr : r = valOf T1 := by
-        simp only [apply] at ha
-        split at ha
-        · cases ha
-        · split at ha <;> first | cases ha | (rw [he] at ha; exact (Result.Ok.inj ha).symm)
-      subst hr
-      rw [hpl]
-      exact ⟨.inr hty, .inr hty⟩
-    · left; exact ha
+    have hft : O.Det (.function_terminates Q (.Env tys vars)
+        (.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env [] [])) ts) true :=
+      Inox.Typing.function_terminates_of_body_det (by simp)
+        (fun _ => ⟨0, Int.le_refl 0, _, he Q 0 _⟩)
+    have hfh : O.Det (.function_has_type Q (.Env tys vars)
+        (.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env [] [])) ts t) true := by
+      apply Oracle.Det.step; intro qa hqa
+      have hq := hqa _ _ hty
+      simp only [Oracle.rhsWith]
+      refine decide_eq_true (fun vs fuel r => ?_)
+      simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
+      by_cases ha : apply O Q fuel
+          (.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env [] [])) vs = .Ok r
+      · right
+        have hr : r = valOf T1 := by
+          simp only [apply] at ha
+          split at ha
+          · cases ha
+          · split at ha <;> first | cases ha | (rw [he] at ha; exact (Result.Ok.inj ha).symm)
+        subst hr
+        rw [hpl]
+        exact ⟨.inr hq, .inr hq⟩
+      · left; exact ha
+    apply Oracle.Det.step; intro qa hqa
+    simp only [Oracle.rhsWith, param_types_map, decide_true, Bool.true_and, hqa _ _ hfh,
+      hqa _ _ hft]
 
-theorem params_inhab (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) (Q : Program)
+/-- Types of `Inhab` have values in any program. -/
+theorem inhab_typed (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : Inhab Te t)
+    (Q : Program) (tys : List TypeBinding) (vars : List Binding) (hT : O.resolve tys Te = T0) :
+    ∃ v, O.has_type Q (.Env tys vars) v t = true :=
+  let ⟨v, hv⟩ := inhab_det hO hs h Q tys vars hT; ⟨v, hO.det hv⟩
+
+theorem params_inhab_det (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) (Q : Program)
     (tys : List TypeBinding) (hT : O.resolve tys Te = T0) :
     ∀ (ps : List Param), (∀ p ∈ ps, Inhab Te (paramTy p)) → ∀ (vars : List Binding),
-      ∃ vs, O.params_have_types Q (.Env tys vars) vs ps = true
-  | [], _, vars => ⟨[], by rw [hO.params_have_types]⟩
+      ∃ vs, O.Det (.params_have_types Q (.Env tys vars) vs ps) true
+  | [], _, vars => ⟨[], Oracle.Det.leaf fun _ _ => rfl⟩
   | .Param x t :: ps, h, vars => by
-    obtain ⟨v, hv⟩ := inhab_typed hO hs (h (.Param x t) (by simp)) Q tys vars hT
-    obtain ⟨vs, hvs⟩ := params_inhab hO hs Q tys hT ps (fun p hp => h p (by simp [hp]))
+    obtain ⟨v, hv⟩ := inhab_det hO hs (by simpa [paramTy] using h (.Param x t) (by simp)) Q tys
+      vars hT
+    obtain ⟨vs, hvs⟩ := params_inhab_det hO hs Q tys hT ps (fun p hp => h p (by simp [hp]))
       (.Binding x v :: vars)
-    have hv' : O.has_type Q (.Env tys vars) v t = true := by simpa [paramTy] using hv
-    exact ⟨v :: vs, by rw [hO.params_have_types]; simp [env_bind, hv', hvs]⟩
+    refine ⟨v :: vs, Oracle.Det.step fun qa hqa => ?_⟩
+    simp only [Oracle.rhsWith, env_bind, hqa _ _ hv, hqa _ _ hvs, Bool.and_self]
+
+theorem params_inhab (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) (Q : Program)
+    (tys : List TypeBinding) (hT : O.resolve tys Te = T0) (ps : List Param)
+    (h : ∀ p ∈ ps, Inhab Te (paramTy p)) (vars : List Binding) :
+    ∃ vs, O.params_have_types Q (.Env tys vars) vs ps = true :=
+  let ⟨vs, hvs⟩ := params_inhab_det hO hs Q tys hT ps h vars; ⟨vs, hO.det hvs⟩
 
 /-- The bound on the fuel of an encoding without operations of bags, from those of its parts. -/
 local macro "bnd" hu:ident : tactic => `(tactic| first
   | exact absurd $hu (by decide)
   | (subst $hu; (try simp only [eq_self_iff_true, true_implies, forall_const] at *); omega))
 
-/-! Typing at a fuel of the parameters of quantifiers. -/
-
-/-- The typing at a fuel of a type that resolves to a simple type. -/
-theorem typed_at_resolve (hO : O.Sound) (Q : Program) {T0 : Ty} (hs : SimpleTy T0)
-    (fuel : Int) (v : Value) :
-    ∀ (tenv : List TypeBinding) (vars : List Binding) (T : Ty), O.resolve tenv T = T0 →
-      O.typed_at Q fuel (.Env tenv vars) v T = .Ok (O.has_type Q (.Env tenv vars) v T)
-  | tenv, vars, T, h => by
-    rw [hO.resolve] at h
-    cases T <;> simp only [] at h
-    case TypeParameter x =>
-      cases hl : lookup_type tenv x with
-      | none =>
-        rw [hO.typed_at, hO.has_type]
-        simp [env_types, hl]
-      | some b =>
-        cases b with
-        | TypeBinding y u uenv =>
-        rw [hl] at h
-        have := lookup_type_size hl
-        rw [hO.typed_at, hO.has_type]
-        simp only [env_types, hl]
-        exact typed_at_resolve hO Q hs fuel v uenv [] u h
-    all_goals first
-      | (subst h; simp [SimpleTy] at hs; done)
-      | (subst h; rw [hO.typed_at])
-termination_by tenv => sizeOf tenv
-
-/-- The parameters of a quantifier of the encoding are typed at any fuel as by the oracle. -/
-theorem params_typed_ok (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
-    {Q : Program} (hQ : SortsIn S.sorts Q) {Te : Ty} :
-    ∀ {ps : List Param} {ks : List Kind}, ParamsOk S Te ps ks →
-      ∀ (tys : List TypeBinding) (vars : List Binding), O.resolve_all tys [Te] = [T0] →
-        ∀ (fuel : Int) (vs : List Value), O.params_typed_at Q fuel (.Env tys vars) vs ps =
-          .Ok (O.params_have_types Q (.Env tys vars) vs ps) := by
-  have hO := hB.sound
-  intro ps ks h
-  induction h with
-  | nil =>
-    intro tys vars _ fuel vs
-    cases vs <;> rw [hO.params_typed_at, hO.params_have_types]
-  | @cons x t ps k ks hk hr ih =>
-    intro tys vars hT fuel vs
-    cases vs with
-    | nil => rw [hO.params_typed_at, hO.params_have_types]
-    | cons v rest =>
-      rw [hO.params_typed_at, hO.params_have_types]
-      simp only [env_bind]
-      have h1 : O.typed_at Q fuel (.Env tys vars) v t =
-          .Ok (O.has_type Q (.Env tys vars) v t) := by
-        cases hk with
-        | @elem a h =>
-          subst h
-          exact typed_at_resolve hO Q hB.simple fuel v tys vars _ (by
-            simp only [hO.resolve_all, List.cons.injEq] at hT
-            exact hT.1)
-        | pure h =>
-          exact typed_at_pure hO hQ hSo.1 fuel (sizeOf v) v (Nat.le_refl _) 0 (tenv' := tys)
-            vars h (by simp [Cond])
-      rw [h1, ih tys _ hT fuel rest, and_then_ok_ok]
-
-/-- Some parameter is a function. -/
-def HasFn (ps : List Param) : Prop := ∃ p ∈ ps, ∃ ts u, paramTy p = .FunctionType ts u
-
-theorem typed_inhab (hO : O.Sound) (Q : Program) {Te T0 : Ty} (hs : SimpleTy T0) (fuel : Int)
-    {t : Ty} (h : Inhab Te t) (hn : ∀ ts u, t ≠ .FunctionType ts u) (tys : List TypeBinding)
+theorem inhab_wf (hO : O.Sound) (Q : Program) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty}
+    (h : Inhab Te t) (hn : ∀ ts u, t ≠ .FunctionType ts u) (tys : List TypeBinding)
     (vars : List Binding) (hT : O.resolve tys Te = T0) (v : Value) :
-    O.typed_at Q fuel (.Env tys vars) v t = .Ok (O.has_type Q (.Env tys vars) v t) := by
+    O.WF (.has_type Q (.Env tys vars) v t) := by
   cases h with
-  | int => rw [hO.typed_at]
-  | bool => rw [hO.typed_at]
-  | @elem a h =>
-    subst h
-    exact typed_at_resolve hO Q hs fuel v tys vars _ hT
+  | int => wf_leaf
+  | bool => wf_leaf
+  | @elem a h => subst h; exact has_type_simple_wf hO Q hs v tys vars _ hT
   | fn => exact absurd rfl (hn _ _)
 
-/-- Parameters of `Inhab` other than functions are typed at any fuel as by the oracle. -/
-theorem params_typed_inhab (hO : O.Sound) (Q : Program) {Te T0 : Ty} (hs : SimpleTy T0)
-    (tys : List TypeBinding) (hT : O.resolve tys Te = T0) (fuel : Int) :
+theorem params_inhab_wf (hO : O.Sound) (Q : Program) {Te T0 : Ty} (hs : SimpleTy T0)
+    (tys : List TypeBinding) (hT : O.resolve tys Te = T0) :
     ∀ (ps : List Param), (∀ p ∈ ps, Inhab Te (paramTy p)) → ¬ HasFn ps →
-      ∀ (vars : List Binding) (vs : List Value), O.params_typed_at Q fuel (.Env tys vars) vs ps =
-        .Ok (O.params_have_types Q (.Env tys vars) vs ps)
-  | [], _, _, vars, vs => by cases vs <;> rw [hO.params_typed_at, hO.params_have_types]
+      ∀ (vars : List Binding) (vs : List Value), O.WF (.params_have_types Q (.Env tys vars) vs ps)
+  | [], _, _, vars, vs => by cases vs <;> wf_leaf
   | .Param x t :: ps, h, hn, vars, vs => by
     cases vs with
-    | nil => rw [hO.params_typed_at, hO.params_have_types]
+    | nil => wf_leaf
     | cons v rest =>
-      rw [hO.params_typed_at, hO.params_have_types]
-      simp only [env_bind]
-      rw [typed_inhab hO Q hs fuel (by simpa [paramTy] using h (.Param x t) (by simp))
-          (fun ts u e => hn ⟨.Param x t, by simp, ts, u, by simpa [paramTy] using e⟩) tys vars hT v,
-        params_typed_inhab hO Q hs tys hT fuel ps (fun p hp => h p (by simp [hp]))
-          (fun ⟨p, hp, r⟩ => hn ⟨p, by simp [hp], r⟩) _ rest, and_then_ok_ok]
+      have hw := inhab_wf hO Q hs (by simpa [paramTy] using h (.Param x t) (by simp))
+        (fun ts u e => hn ⟨.Param x t, by simp, ts, u, by simpa [paramTy] using e⟩) tys vars hT v
+      exact wf_params_cons (hO.det_answer hw) fun _ =>
+        params_inhab_wf hO Q hs tys hT ps (fun p hp => h p (by simp [hp]))
+          (fun ⟨p, hp, r⟩ => hn ⟨p, by simp [hp], r⟩) _ rest
 
-/-- A Boolean quantifier over a function is never `true` at an instance, and is stuck at
-some instance. -/
-theorem params_typed_fn (hO : O.Sound) (Q : Program) {Te T0 : Ty} (hs : SimpleTy T0)
-    (tys : List TypeBinding) (hT : O.resolve tys Te = T0) (fuel : Int) :
-    ∀ (ps : List Param), (∀ p ∈ ps, Inhab Te (paramTy p)) → HasFn ps →
-      ∀ (vars : List Binding),
-        (∀ vs, O.params_typed_at Q fuel (.Env tys vars) vs ps ≠ .Ok true) ∧
-        ∃ vs, O.params_typed_at Q fuel (.Env tys vars) vs ps = .Stuck
-  | [], _, ⟨_, hp, _⟩, _ => absurd hp (List.not_mem_nil)
-  | .Param x t :: ps, h, hf, vars => by
-    by_cases ht : ∃ ts u, t = .FunctionType ts u
-    · obtain ⟨ts, u, rfl⟩ := ht
-      have hst : ∀ v env, O.typed_at Q fuel env v (.FunctionType ts u) = .Stuck :=
-        fun v env => by rw [hO.typed_at]
-      refine ⟨fun vs => ?_, ⟨[.IntV 0], ?_⟩⟩
-      · cases vs with
-        | nil => rw [hO.params_typed_at]; simp
-        | cons v rest => rw [hO.params_typed_at]; simp [hst, and_then]
-      · rw [hO.params_typed_at]; simp [hst, and_then]
-    · have hf' : HasFn ps := by
-        obtain ⟨p, hp, ts, u, e⟩ := hf
-        simp only [List.mem_cons] at hp
-        rcases hp with rfl | hp
-        · exact absurd ⟨ts, u, by simpa [paramTy] using e⟩ ht
-        · exact ⟨p, hp, ts, u, e⟩
-      have hi : Inhab Te t := by simpa [paramTy] using h (.Param x t) (by simp)
-      have h1 := typed_inhab hO Q hs fuel hi (fun ts u e => ht ⟨ts, u, e⟩) tys vars hT
-      have ih := params_typed_fn hO Q hs tys hT fuel ps (fun p hp => h p (by simp [hp])) hf'
-      refine ⟨fun vs => ?_, ?_⟩
-      · cases vs with
-        | nil => rw [hO.params_typed_at]; simp
-        | cons v rest =>
-          rw [hO.params_typed_at]
-          simp only [env_bind, h1 v]
-          cases O.has_type Q _ v t
-          · simp [and_then]
-          · exact (ih _).1 rest
-      · obtain ⟨v, hv⟩ := inhab_typed hO hs hi Q tys vars hT
-        obtain ⟨rest, hr⟩ := (ih (.Binding x v :: vars)).2
-        refine ⟨v :: rest, ?_⟩
-        rw [hO.params_typed_at]
-        simp only [env_bind, h1 v, hv]
-        exact hr
+/-- The truth of an operand of a proposition, a Boolean or a proposition, from what
+`encodes_both` gives of it. -/
+theorem operand_truth {a a' : Expr} {ka : Kind} {u : Bool}
+    (hka : ka = .bool ∨ Inox.FMono.propForm a = true) {n : Nat} {env env' : Env}
+    (h1 : ∀ (fuel : Int), fuel ≤ n → ∀ (v : Value), fevalA A noGraph O Ps fuel env a = .Ok v →
+      ∃ (v' : Value) (m : Int), (u = true → m ≤ max fuel 0) ∧
+        Rel O P N K E T0 Ko S ka v v' ∧
+        ∀ fuel' : Int, m ≤ fuel' → feval noGraph O P fuel' env' a' = .Ok v')
+    (h2 : Inox.FMono.propForm a = true → ∀ (fuel : Int), fuel ≤ n → ∀ (r : Bool),
+      ftruthA A noGraph O Ps fuel env a = .Ok r →
+        ∃ m : Int, (u = true → m ≤ max fuel 0) ∧
+          ∀ f : Int, m ≤ f → ftruth noGraph O P f env' a' = .Ok r) :
+    ∀ (fuel : Int), fuel ≤ n → ∀ (r : Bool), ftruthA A noGraph O Ps fuel env a = .Ok r →
+      ∃ m : Int, (u = true → m ≤ max fuel 0) ∧
+        ∀ f : Int, m ≤ f → ftruth noGraph O P f env' a' = .Ok r := by
+  intro fuel hfn r hr
+  by_cases hf : Inox.FMono.propForm a = true
+  · exact h2 hf fuel hfn r hr
+  · have hf' : Inox.FMono.propForm a = false := by simpa using hf
+    rcases hka with rfl | hka
+    · rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hf'] at hr
+      cases hv : fevalA A noGraph O Ps fuel env a with
+      | Ok v =>
+        obtain ⟨v', m, bd, hR, e⟩ := h1 fuel hfn v hv
+        rw [hv] at hr
+        cases hR
+        cases hr
+        exact ⟨m, bd, fun f hf => Inox.FMono.ftruth_of_bool (e f hf)⟩
+      | Stuck => rw [hv] at hr; cases hr
+      | OutOfFuel => rw [hv] at hr; cases hr
+    · exact absurd hka hf
 
 open Classical in
 /-- An encoded expression evaluates, with enough fuel, to a value that relates to the value of
-the expression, and with no more fuel than it does when it has no operations of bags. -/
-theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
-    (hF : Funs O Ps P N T0 S) :
-    ∀ (n : Nat) {Te : Ty} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool},
-      Encodes N S Te Γ e e' k u →
+the expression, and with no more fuel than it does when it has no operations of bags. An encoded
+proposition holds when the proposition does, and fails when it does. The quantifiers of the
+input are read with any assignment `A` that says no more of them than the truth of quantifiers
+says of the encoded ones (`hA`). -/
+theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S)
+    (hA : ∀ {Te : Ty} {Γ : Id → Option Kind} {ps : List Param} {body body' : Expr} {u : Bool},
+      Encodes N S Te Γ (.Forall ps body) (.Forall ps body') .prop u →
       ∀ (env env' : Env), O.resolve_all (env_types env) [Te] = [T0] ∧
         O.resolve_all (env_types env') [Te] = [T0] →
         (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
           lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N K E T0 Ko S k v v') →
-        ∀ (fuel : Int), fuel ≤ n → ∀ (v : Value), eval O Ps fuel env e = .Ok v →
+        ∀ r, A env ps body = some r → asmC noGraph O P env' ps body' = some r) :
+    ∀ (n : Nat) {Te : Ty} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool},
+      Encodes N S Te Γ e e' k u →
+      (∀ (env env' : Env), O.resolve_all (env_types env) [Te] = [T0] ∧
+        O.resolve_all (env_types env') [Te] = [T0] →
+        (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
+          lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N K E T0 Ko S k v v') →
+        ∀ (fuel : Int), fuel ≤ n → ∀ (v : Value), fevalA A noGraph O Ps fuel env e = .Ok v →
           ∃ (v' : Value) (m : Int), (u = true → m ≤ max fuel 0) ∧
             Rel O P N K E T0 Ko S k v v' ∧
-            ∀ fuel' : Int, m ≤ fuel' → eval O P fuel' env' e' = .Ok v' := by
+            ∀ fuel' : Int, m ≤ fuel' → fevalA (asmC noGraph O P) noGraph O P fuel' env' e' = .Ok v') ∧
+      (Inox.FMono.propForm e = true → ∀ (env env' : Env),
+        O.resolve_all (env_types env) [Te] = [T0] ∧
+          O.resolve_all (env_types env') [Te] = [T0] →
+        (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
+          lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N K E T0 Ko S k v v') →
+        ∀ (fuel : Int), fuel ≤ n → ∀ (r : Bool), ftruthA A noGraph O Ps fuel env e = .Ok r →
+          ∃ m : Int, (u = true → m ≤ max fuel 0) ∧
+            ∀ f : Int, m ≤ f → ftruth noGraph O P f env' e' = .Ok r) := by
   have hO := hB.sound
   intro n
   induction n using Nat.strongRecOn with
@@ -2013,24 +2059,30 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
   intro Te Γ e e' k u h
   induction h with
   | var x k hx =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v hv
     obtain ⟨w, w', h1, h2, hR⟩ := hΓ x k hx
-    simp only [eval, h1] at hv
+    simp only [fevalA, h1] at hv
     cases hv
-    exact ⟨w', 0, fun hu => by bnd hu, hR, fun _ _ => by simp only [eval, h2]⟩
+    exact ⟨w', 0, fun hu => by bnd hu, hR, fun _ _ => by simp only [fevalA, h2]⟩
   | int n =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     cases hv
-    exact ⟨_, 0, fun hu => by bnd hu, .int n, fun _ _ => by simp only [eval]⟩
+    exact ⟨_, 0, fun hu => by bnd hu, .int n, fun _ _ => by simp only [fevalA]⟩
   | bool b =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     cases hv
-    exact ⟨_, 0, fun hu => by bnd hu, .bool b, fun _ _ => by simp only [eval]⟩
+    exact ⟨_, 0, fun hu => by bnd hu, .bool b, fun _ _ => by simp only [fevalA]⟩
   | plus _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next va ha =>
       split at hv
@@ -2042,14 +2094,17 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         simp only [arith_plus] at hv
         cases hv
         exact ⟨_, max n1 n2, fun hu => by bnd hu, .int _, fun f hf => by
-          simp only [eval, e1 f (by omega), e2 f (by omega), arith_plus]⟩
+          simp only [fevalA, e1 f (by omega), e2 f (by omega), arith_plus]⟩
       · cases hv
       · cases hv
     · cases hv
     · cases hv
   | minus _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next va ha =>
       split at hv
@@ -2061,14 +2116,17 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         simp only [arith_minus] at hv
         cases hv
         exact ⟨_, max n1 n2, fun hu => by bnd hu, .int _, fun f hf => by
-          simp only [eval, e1 f (by omega), e2 f (by omega), arith_minus]⟩
+          simp only [fevalA, e1 f (by omega), e2 f (by omega), arith_minus]⟩
       · cases hv
       · cases hv
     · cases hv
     · cases hv
   | lt _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next va ha =>
       split at hv
@@ -2081,7 +2139,7 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         · next same hsame =>
           cases hv
           exact ⟨_, max n1 n2, fun hu => by bnd hu, .bool _, fun f hf => by
-            simp only [eval, e1 f (by omega), e2 f (by omega), hsame]⟩
+            simp only [fevalA, e1 f (by omega), e2 f (by omega), hsame]⟩
         · cases hv
         · cases hv
       · cases hv
@@ -2089,8 +2147,11 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     · cases hv
     · cases hv
   | gt _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next va ha =>
       split at hv
@@ -2103,7 +2164,7 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         · next same hsame =>
           cases hv
           exact ⟨_, max n1 n2, fun hu => by bnd hu, .bool _, fun f hf => by
-            simp only [eval, e1 f (by omega), e2 f (by omega), hsame]⟩
+            simp only [fevalA, e1 f (by omega), e2 f (by omega), hsame]⟩
         · cases hv
         · cases hv
       · cases hv
@@ -2111,8 +2172,11 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     · cases hv
     · cases hv
   | le _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next va ha =>
       split at hv
@@ -2125,7 +2189,7 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         · next same hsame =>
           cases hv
           exact ⟨_, max n1 n2, fun hu => by bnd hu, .bool _, fun f hf => by
-            simp only [eval, e1 f (by omega), e2 f (by omega), hsame]⟩
+            simp only [fevalA, e1 f (by omega), e2 f (by omega), hsame]⟩
         · cases hv
         · cases hv
       · cases hv
@@ -2133,8 +2197,11 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     · cases hv
     · cases hv
   | ge _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next va ha =>
       split at hv
@@ -2147,16 +2214,19 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         · next same hsame =>
           cases hv
           exact ⟨_, max n1 n2, fun hu => by bnd hu, .bool _, fun f hf => by
-            simp only [eval, e1 f (by omega), e2 f (by omega), hsame]⟩
+            simp only [fevalA, e1 f (by omega), e2 f (by omega), hsame]⟩
         · cases hv
         · cases hv
       · cases hv
       · cases hv
     · cases hv
     · cases hv
-  | eq hS hk _ _ iha ihb =>
+  | eq hS hk hN hub _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next va ha =>
       split at hv
@@ -2166,9 +2236,10 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         split at hv
         · next same hsame =>
           cases hv
-          have hsame := rel_value_eq hB hS hR1 hk hR2 hsame
-          exact ⟨_, max n1 n2, fun hu => by bnd hu, .bool _, fun f hf => by
-            simp only [eval, e1 f (by omega), e2 f (by omega), hsame]⟩
+          obtain ⟨n3, bd3, e3⟩ := rel_value_eq hB hS hN hR1 hk hub hR2 hsame
+          exact ⟨_, max (max n1 n2) n3, fun hu => by bnd hu, .bool _,
+            fun f hf => by
+              simp only [fevalA, e1 f (by omega), e2 f (by omega), e3 f (by omega)]⟩
         · cases hv
         · cases hv
       · cases hv
@@ -2176,27 +2247,33 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     · cases hv
     · cases hv
   | not _ iha =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next a ha =>
       cases hv
       obtain ⟨_, n1, bd1, hR, e1⟩ := iha env env' hT hΓ fuel hfn _ (eval_bool_ok ha)
       cases hR
       exact ⟨_, n1, fun hu => by bnd hu,
-          .bool _, fun f hf => by simp only [eval, eval_bool, e1 f hf]⟩
+          .bool _, fun f hf => by simp only [fevalA, feval_boolA, e1 f hf]⟩
     · cases hv
     · cases hv
   | andNil =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
-    rw [eval_and] at hv
+    simp only [fevalA] at hv
+    rw [feval_andA] at hv
     cases hv
-    exact ⟨_, 0, fun hu => by bnd hu, .bool _, fun _ _ => by simp only [eval]; rw [eval_and]⟩
+    exact ⟨_, 0, fun hu => by bnd hu, .bool _, fun _ _ => by simp only [fevalA]; rw [feval_andA]⟩
   | andCons _ _ iha ihr =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihr := ihr.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
-    rw [eval_and] at hv
+    simp only [fevalA] at hv
+    rw [feval_andA] at hv
     split at hv
     · next b hb =>
       obtain ⟨_, n1, bd1, hR, e1⟩ := iha env env' hT hΓ fuel hfn _ (eval_bool_ok hb)
@@ -2205,31 +2282,35 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       | true =>
         simp only [dite_true] at hv
         obtain ⟨v', n2, bd2, hR, e2⟩ :=
-          ihr env env' hT hΓ fuel hfn v (by simp only [eval]; exact hv)
+          ihr env env' hT hΓ fuel hfn v (by simp only [fevalA]; exact hv)
         refine ⟨v', max n1 n2, fun hu => by bnd hu, hR, fun f hf => ?_⟩
         have h2 := e2 f (by omega)
-        simp only [eval] at h2 ⊢
-        rw [eval_and]
-        simp only [eval_bool, e1 f (by omega), dite_true, h2]
+        simp only [fevalA] at h2 ⊢
+        rw [feval_andA]
+        simp only [feval_boolA, e1 f (by omega), dite_true, h2]
       | false =>
         simp at hv
         cases hv
         refine ⟨_, n1, fun hu => by bnd hu, .bool _, fun f hf => ?_⟩
-        simp only [eval]
-        rw [eval_and]
-        simp [eval_bool, e1 f hf]
+        simp only [fevalA]
+        rw [feval_andA]
+        simp [feval_boolA, e1 f hf]
     · cases hv
     · cases hv
   | orNil =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
-    rw [eval_or] at hv
+    simp only [fevalA] at hv
+    rw [feval_orA] at hv
     cases hv
-    exact ⟨_, 0, fun hu => by bnd hu, .bool _, fun _ _ => by simp only [eval]; rw [eval_or]⟩
+    exact ⟨_, 0, fun hu => by bnd hu, .bool _, fun _ _ => by simp only [fevalA]; rw [feval_orA]⟩
   | orCons _ _ iha ihr =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihr := ihr.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
-    rw [eval_or] at hv
+    simp only [fevalA] at hv
+    rw [feval_orA] at hv
     split at hv
     · next b hb =>
       obtain ⟨_, n1, bd1, hR, e1⟩ := iha env env' hT hΓ fuel hfn _ (eval_bool_ok hb)
@@ -2238,24 +2319,27 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       | false =>
         simp at hv
         obtain ⟨v', n2, bd2, hR, e2⟩ :=
-          ihr env env' hT hΓ fuel hfn v (by simp only [eval]; exact hv)
+          ihr env env' hT hΓ fuel hfn v (by simp only [fevalA]; exact hv)
         refine ⟨v', max n1 n2, fun hu => by bnd hu, hR, fun f hf => ?_⟩
         have h2 := e2 f (by omega)
-        simp only [eval] at h2 ⊢
-        rw [eval_or]
-        simp [eval_bool, e1 f (by omega), h2]
+        simp only [fevalA] at h2 ⊢
+        rw [feval_orA]
+        simp [feval_boolA, e1 f (by omega), h2]
       | true =>
         simp only [dite_true] at hv
         cases hv
         refine ⟨_, n1, fun hu => by bnd hu, .bool _, fun f hf => ?_⟩
-        simp only [eval]
-        rw [eval_or]
-        simp [eval_bool, e1 f hf]
+        simp only [fevalA]
+        rw [feval_orA]
+        simp [feval_boolA, e1 f hf]
     · cases hv
     · cases hv
   | implies _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next a ha =>
       obtain ⟨_, n1, bd1, hR, e1⟩ := iha env env' hT hΓ fuel hfn _ (eval_bool_ok ha)
@@ -2269,19 +2353,23 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
           cases hR
           cases hv
           exact ⟨_, max n1 n2, fun hu => by bnd hu, .bool _, fun f hf => by
-            simp [eval, eval_bool, e1 f (by omega), e2 f (by omega)]⟩
+            simp [fevalA, feval_boolA, e1 f (by omega), e2 f (by omega)]⟩
         · cases hv
         · cases hv
       | false =>
         simp at hv
         cases hv
         exact ⟨_, n1, fun hu => by bnd hu, .bool _,
-          fun f hf => by simp [eval, eval_bool, e1 f hf]⟩
+          fun f hf => by simp [fevalA, feval_boolA, e1 f hf]⟩
     · cases hv
     · cases hv
   | ite _ _ _ ihc iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihc := ihc.1
+    replace iha := iha.1
+    replace ihb := ihb.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next c hc =>
       obtain ⟨_, n1, bd1, hR, e1⟩ := ihc env env' hT hΓ fuel hfn _ (eval_bool_ok hc)
@@ -2291,17 +2379,20 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         simp only [dite_true] at hv
         obtain ⟨v', n2, bd2, hR, e2⟩ := iha env env' hT hΓ fuel hfn v hv
         exact ⟨v', max n1 n2, fun hu => by bnd hu, hR, fun f hf => by
-          simp [eval, eval_bool, e1 f (by omega), e2 f (by omega)]⟩
+          simp [fevalA, feval_boolA, e1 f (by omega), e2 f (by omega)]⟩
       | false =>
         simp at hv
         obtain ⟨v', n2, bd2, hR, e2⟩ := ihb env env' hT hΓ fuel hfn v hv
         exact ⟨v', max n1 n2, fun hu => by bnd hu, hR, fun f hf => by
-          simp [eval, eval_bool, e1 f (by omega), e2 f (by omega)]⟩
+          simp [fevalA, feval_boolA, e1 f (by omega), e2 f (by omega)]⟩
     · cases hv
     · cases hv
   | let_ x _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next w hw =>
       obtain ⟨w', n1, bd1, hR, e1⟩ := iha env env' hT hΓ fuel hfn w hw
@@ -2322,13 +2413,16 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
               by simpa [env_bind, env_vars, lookup_var, hyx] using h2, hRu⟩)
         fuel hfn v hv
       exact ⟨v', max n1 n2, fun hu => by bnd hu, hR2, fun f hf => by
-        simp only [eval, e1 f (by omega)]
+        simp only [fevalA, e1 f (by omega)]
         exact e2 f (by omega)⟩
     · cases hv
     · cases hv
   | assume _ _ ihp ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihp := ihp.1
+    replace ihb := ihb.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next c hc =>
       obtain ⟨_, n1, bd1, hR, e1⟩ := ihp env env' hT hΓ fuel hfn _ (eval_bool_ok hc)
@@ -2338,38 +2432,41 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         simp only [dite_true] at hv
         obtain ⟨v', n2, bd2, hR, e2⟩ := ihb env env' hT hΓ fuel hfn v hv
         exact ⟨v', max n1 n2, fun hu => by bnd hu, hR, fun f hf => by
-          simp [eval, eval_bool, e1 f (by omega), e2 f (by omega)]⟩
+          simp [fevalA, feval_boolA, e1 f (by omega), e2 f (by omega)]⟩
       | false =>
         simp at hv
     · cases hv
     · cases hv
   | empty base =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval, eval_bag_entries] at hv
+    simp only [fevalA, feval_bag_entriesA] at hv
     cases hv
     refine ⟨.ADTV N.leaf [T0] [], 1, fun hu => by bnd hu,
       .bag _ [] N.leaf [] trivial (enc_empty _)
       (Or.inr (Or.inr rfl)), fun f hf => ?_⟩
-    simp only [eval, eval_list, construct_leaf hB.names hB.sort (show 0 < f by omega), hT, hB.simple.erase_all]
+    simp only [fevalA, feval_listA, construct_leaf hB.names hB.sort (show 0 < f by omega), hT, hB.simple.erase_all]
   | single base n hn hek _ ihe =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihe := ihe.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next xs hxs =>
       cases hv
-      simp only [eval_bag_entries] at hxs
+      simp only [feval_bag_entriesA] at hxs
       split at hxs
       · next ve he =>
         obtain ⟨ve', n2, bd2, hR2, e2⟩ := ihe env env' hT hΓ fuel hfn ve he
         obtain ⟨rfl, hk⟩ := rel_bagKind hB hek hR2
-        simp only [eval_int, eval, bag_set_eq hB.keyS (xs := []) trivial hk,
+        simp only [feval_intA, fevalA, bag_set_eq hB.keyS (xs := []) trivial hk,
           Bags.set, Bags.remove, if_pos hn, Result.Ok.injEq] at hxs
         subst hxs
         refine ⟨.ADTV N.node [T0] [.IntV 0, .ADTV N.leaf [T0] [], .ADTV N.elem [T0] [ve, .IntV n]],
           max n2 1, fun hu => by bnd hu,
           .bag _ _ N.node _ ⟨hk, hn, rfl, trivial⟩ (enc_single hB.key hk n _ _ _) (Or.inl rfl),
           fun f hf => ?_⟩
-        simp only [eval, eval_bool, eval_list, e2 f (by omega),
+        simp only [fevalA, feval_boolA, feval_listA, e2 f (by omega),
           construct_leaf hB.names hB.sort (show 0 < f by omega),
           construct_elem hB.names hB.bags hB.sort (show 0 < f by omega) env' [Te] ve
             (show (0 : Int) ≤ n by omega),
@@ -2380,8 +2477,11 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     · cases hv
     · cases hv
   | add hek _ _ ihb ihe =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihb := ihb.1
+    replace ihe := ihe.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next vb hb =>
       split at hv
@@ -2398,7 +2498,7 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         refine ⟨.ADTV N.node [T0] [.IntV 0, .ADTV c [T0] args, .ADTV N.elem [T0] [ve, .IntV 1]],
           max (max n1 n2) 1, fun hu => by bnd hu, .bag _ _ N.node _ (canon_set hB.key hxs hk _)
             (enc_add hB.key hxs henc hk _ _) (Or.inl rfl), fun f hf => ?_⟩
-        simp only [eval, eval_list, e1 f (by omega), e2 f (by omega),
+        simp only [fevalA, feval_listA, e1 f (by omega), e2 f (by omega),
           construct_elem hB.names hB.bags hB.sort (show 0 < f by omega) env' [Te] ve
             (show (0 : Int) ≤ 1 by omega),
           construct_node hB.names hB.bags hB.sort (show 0 < f by omega), hT, hB.simple.erase_all]
@@ -2407,8 +2507,11 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     · cases hv
     · cases hv
   | union _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next va ha =>
       split at hv
@@ -2426,15 +2529,18 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         refine ⟨.ADTV N.node [T0] [.IntV 0, .ADTV c [T0] args, .ADTV c2 [T0] args2],
           max (max n1 n2) 1, fun hu => by bnd hu, .bag _ _ N.node _ (canon_addAll hB.key hxs hys)
             (enc_union hB.key hxs hys hea heb _) (Or.inl rfl), fun f hf => ?_⟩
-        simp only [eval, eval_list, e1 f (by omega), e2 f (by omega),
+        simp only [fevalA, feval_listA, e1 f (by omega), e2 f (by omega),
           construct_node hB.names hB.bags hB.sort (show 0 < f by omega), hT, hB.simple.erase_all]
       · cases hv
       · cases hv
     · cases hv
     · cases hv
   | difference _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next va ha =>
       split at hv
@@ -2454,15 +2560,18 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
           max (max n1 n2) 1, fun hu => by bnd hu,
               .bag _ _ N.node _ (canon_merge hB.key _ ys (acc := []) trivial hxs)
             (enc_difference hB.key hxs hys hea heb _) (Or.inl rfl), fun f hf => ?_⟩
-        simp only [eval, eval_list, e1 f (by omega), e2 f (by omega),
+        simp only [fevalA, feval_listA, e1 f (by omega), e2 f (by omega),
           construct_node hB.names hB.bags hB.sort (show 0 < f by omega), hT, hB.simple.erase_all]
       · cases hv
       · cases hv
     · cases hv
     · cases hv
   | intersection _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next va ha =>
       split at hv
@@ -2482,15 +2591,18 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
           max (max n1 n2) 1, fun hu => by bnd hu,
               .bag _ _ N.node _ (canon_merge hB.key _ ys (acc := []) trivial hxs)
             (enc_intersection hB.key hxs hys hea heb _) (Or.inl rfl), fun f hf => ?_⟩
-        simp only [eval, eval_list, e1 f (by omega), e2 f (by omega),
+        simp only [fevalA, feval_listA, e1 f (by omega), e2 f (by omega),
           construct_node hB.names hB.bags hB.sort (show 0 < f by omega), hT, hB.simple.erase_all]
       · cases hv
       · cases hv
     · cases hv
     · cases hv
   | mult hek _ _ ihe ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihe := ihe.1
+    replace ihb := ihb.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next ve he =>
       split at hv
@@ -2505,21 +2617,25 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         simp only [bag_entries, bag_get_eq hO hB.keyS hxs hk] at hv
         cases hv
         refine ⟨_, max (max n1 n2) (d + 1), fun hu => by bnd hu, .int _, fun f hf => ?_⟩
-        simp only [eval, eval_list, e1 f (by omega), e2 f (by omega)]
+        simp only [fevalA, feval_listA, e1 f (by omega), e2 f (by omega)]
         exact get_eval hO hB.names hB.bags (hd ve hk) f _ _ (by omega)
       · cases hv
       · cases hv
     · cases hv
     · cases hv
   | tupleNil =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval, eval_list] at hv
+    simp only [fevalA, feval_listA] at hv
     cases hv
-    exact ⟨_, 0, fun hu => by bnd hu, .tupleNil, fun _ _ => by simp only [eval, eval_list]⟩
+    exact ⟨_, 0, fun hu => by bnd hu, .tupleNil, fun _ _ => by simp only [fevalA, feval_listA]⟩
   | tupleCons _ _ ihe ihr =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihe := ihe.1
+    replace ihr := ihr.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
-    rw [eval_list] at hv
+    simp only [fevalA] at hv
+    rw [feval_listA] at hv
     split at hv
     · next vs hvs =>
       cases hv
@@ -2530,12 +2646,12 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
           cases hvs
           obtain ⟨w', n1, bd1, hR1, e1⟩ := ihe env env' hT hΓ fuel hfn w hw
           obtain ⟨t', n2, bd2, hR2, e2⟩ :=
-            ihr env env' hT hΓ fuel hfn (.TupleV ws) (by simp only [eval, hws])
+            ihr env env' hT hΓ fuel hfn (.TupleV ws) (by simp only [fevalA, hws])
           obtain ⟨_, ws', h1, rfl⟩ := rel_tuple_inv hR2 rfl
           cases h1
           refine ⟨_, max n1 n2, fun hu => by bnd hu, .tupleCons hR1 hR2, fun f hf => ?_⟩
-          simp only [eval]
-          rw [eval_list]
+          simp only [fevalA]
+          rw [feval_listA]
           simp only [e1 f (by omega), eval_tuple_inv (e2 f (by omega))]
         · cases hvs
         · cases hvs
@@ -2544,8 +2660,10 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     · cases hv
     · cases hv
   | tupleSelect i _ hk iht =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iht := iht.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next tv htv =>
       obtain ⟨t', n1, bd1, hR, e1⟩ := iht env env' hT hΓ fuel hfn tv htv
@@ -2554,26 +2672,30 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       obtain ⟨v', k2, hk2, hn, hRv⟩ := rel_nth hR hv
       rw [hk] at hk2
       cases hk2
-      exact ⟨v', n1, fun hu => by bnd hu, hRv, fun f hf => by simp only [eval, e1 f hf, hn]⟩
+      exact ⟨v', n1, fun hu => by bnd hu, hRv, fun f hf => by simp only [fevalA, e1 f hf, hn]⟩
     · cases hv
     · cases hv
   | adt tps tps' hc _ iha =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next vs hvs =>
       rw [construct_ctor (hB.ctorS _ _ _ hc)] at hv
       cases hv
       obtain ⟨t', n1, bd1, hR, e1⟩ :=
-        iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [eval, hvs])
+        iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
       obtain ⟨_, vs', h1, rfl⟩ := rel_tuple_inv hR rfl
       cases h1
       exact ⟨.ADTV _ (erase_all (O.resolve_all (env_types env') tps')) vs', n1, fun hu => by bnd hu,
           .adt hc hR, fun f hf => by
-        simp only [eval, eval_tuple_inv (e1 f hf), construct_ctor (hB.ctor _ _ _ hc)]⟩
+        simp only [fevalA, eval_tuple_inv (e1 f hf), construct_ctor (hB.ctor _ _ _ hc)]⟩
     · cases hv
     · cases hv
   | sel sel _ hk ihe =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihe := ihe.1
     intro env env' hT hΓ fuel hfn v hv
     obtain ⟨w, hw⟩ := sel_inv hv
     obtain ⟨w', n1, bd1, hR, e1⟩ := ihe env env' hT hΓ fuel hfn w hw
@@ -2588,8 +2710,10 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     rw [(sel_eval (hB.ctor _ _ _ hc) (e1 f hf) sel).2]
     exact hs'
   | isCtor c _ ihe =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihe := ihe.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next w hw =>
       obtain ⟨w', n1, bd1, hR, e1⟩ := ihe env env' hT hΓ fuel hfn w hw
@@ -2597,26 +2721,30 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       | adt hc hr =>
       simp only [] at hv
       cases hv
-      exact ⟨_, n1, fun hu => by bnd hu, .bool _, fun f hf => by simp only [eval, e1 f hf]⟩
+      exact ⟨_, n1, fun hu => by bnd hu, .bool _, fun f hf => by simp only [fevalA, e1 f hf]⟩
     · cases hv
     · cases hv
   | adtApp tps tps' hc _ iha =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next vs hvs =>
       rw [construct_ctor (hB.pctorS _ _ _ hc)] at hv
       cases hv
       obtain ⟨t', n1, bd1, hR, e1⟩ :=
-        iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [eval, hvs])
+        iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
       obtain ⟨_, vs', h1, rfl⟩ := rel_tuple_inv hR rfl
       cases h1
       exact ⟨.ADTV _ (erase_all (O.resolve_all (env_types env') tps')) vs', n1, fun hu => by bnd hu,
           .app hc hR, fun f hf => by
-        simp only [eval, eval_tuple_inv (e1 f hf), construct_ctor (hB.pctor _ _ _ hc)]⟩
+        simp only [fevalA, eval_tuple_inv (e1 f hf), construct_ctor (hB.pctor _ _ _ hc)]⟩
     · cases hv
     · cases hv
   | @selApp Γ u e e' s ks sel k _ hk ihe =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihe := ihe.1
     intro env env' hT hΓ fuel hfn v hv
     obtain ⟨w, hw⟩ := sel_inv hv
     obtain ⟨w', n1, bd1, hR, e1⟩ := ihe env env' hT hΓ fuel hfn w hw
@@ -2634,8 +2762,10 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     rw [(sel_eval (hB.pctor _ _ _ hc) (e1 f hf) sel).2]
     exact hs'
   | isCtorApp c _ ihe =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihe := ihe.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next w hw =>
       obtain ⟨w', n1, bd1, hR, e1⟩ := ihe env env' hT hΓ fuel hfn w hw
@@ -2643,99 +2773,109 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       | app hc hr =>
       simp only [] at hv
       cases hv
-      exact ⟨_, n1, fun hu => by bnd hu, .bool _, fun f hf => by simp only [eval, e1 f hf]⟩
+      exact ⟨_, n1, fun hu => by bnd hu, .bool _, fun f hf => by simp only [fevalA, e1 f hf]⟩
     · cases hv
     · cases hv
   | @callPoly Γ u f A ks k es es' hf hu0 _ iha =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
     intro env env' hT hΓ fuel hfn v hv
     obtain ⟨params, body, body', hFS, hFP, hEnc, _⟩ := hF.1 _ _ _ _ _ hf
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next vs hvs =>
       obtain ⟨hpos, bs, hbs, hbody⟩ := call_inv hFS hv
       obtain ⟨t', n1, bd1, hR, e1⟩ :=
-        iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [eval, hvs])
+        iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
       obtain ⟨_, vs', h1, rfl⟩ := rel_tuple_inv hR rfl
       cases h1
       obtain ⟨bs', hbs', hl⟩ := rel_bind hR hbs
       cases n with
       | zero => omega
       | succ m =>
-      obtain ⟨v', m2, bdm, hRv, e2⟩ := ihn m (Nat.lt_succ_self m) hEnc
+      obtain ⟨v', m2, bdm, hRv, e2⟩ := (ihn m (Nat.lt_succ_self m) hEnc).1
         (Env.Env (bind_types [A] [Te] (env_types env)) bs)
         (Env.Env (bind_types [A] [Te] (env_types env')) bs')
         (by simpa [env_types, resolve_bind hO] using hT)
         (fun x k hx => hl x k hx) (fuel - 1) (by omega) v hbody
       refine ⟨v', max (max n1 (m2 + 1)) 1,
         fun hu => by have := bd1 hu; have := bdm (hu0 hu); omega, hRv, fun f' hf' => ?_⟩
-      simp only [eval, eval_tuple_inv (e1 f' (by omega))]
+      simp only [fevalA, eval_tuple_inv (e1 f' (by omega))]
       rw [call_fun hFP (by omega) _ _ hbs']
       exact e2 (f' - 1) (by omega)
     · cases hv
     · cases hv
   | @callMono Γ u f Tf ks k tps es es' hf hu0 _ iha =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
     intro env env' hT hΓ fuel hfn v hv
     obtain ⟨params, body, body', hFS, hFP, hEnc, hTf⟩ := hF.1 _ _ _ _ _ hf
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next vs hvs =>
       obtain ⟨hpos, bs, hbs, hbody⟩ := call_inv hFS hv
       obtain ⟨t', n1, bd1, hR, e1⟩ :=
-        iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [eval, hvs])
+        iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
       obtain ⟨_, vs', h1, rfl⟩ := rel_tuple_inv hR rfl
       cases h1
       obtain ⟨bs', hbs', hl⟩ := rel_bind hR hbs
       cases n with
       | zero => omega
       | succ m =>
-      obtain ⟨v', m2, bdm, hRv, e2⟩ := ihn m (Nat.lt_succ_self m) hEnc
+      obtain ⟨v', m2, bdm, hRv, e2⟩ := (ihn m (Nat.lt_succ_self m) hEnc).1
         (Env.Env (bind_types [] tps (env_types env)) bs)
         (Env.Env (bind_types [] [] (env_types env')) bs')
         (by simpa [env_types, bind_types] using And.intro (hTf rfl) (hTf rfl))
         (fun x k hx => hl x k hx) (fuel - 1) (by omega) v hbody
       refine ⟨v', max (max n1 (m2 + 1)) 1,
         fun hu => by have := bd1 hu; have := bdm (hu0 hu); omega, hRv, fun f' hf' => ?_⟩
-      simp only [eval, eval_tuple_inv (e1 f' (by omega))]
+      simp only [fevalA, eval_tuple_inv (e1 f' (by omega))]
       rw [call_fun hFP (by omega) _ _ hbs']
       exact e2 (f' - 1) (by omega)
     · cases hv
     · cases hv
 
   | @callAt Γ f tps Tf ks k es es' hf _ iha =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
     intro env env' hT hΓ fuel hfn v hv
     obtain ⟨tparams, params, body, body', hFS, hFP, hEnc, hTf⟩ := hF.2.2 _ _ _ _ _ hf
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next vs hvs =>
       obtain ⟨hpos, bs, hbs, hbody⟩ := call_inv hFS hv
       obtain ⟨t', n1, _, hR, e1⟩ :=
-        iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [eval, hvs])
+        iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
       obtain ⟨_, vs', h1, rfl⟩ := rel_tuple_inv hR rfl
       cases h1
       obtain ⟨bs', hbs', hl⟩ := rel_bind hR hbs
       cases n with
       | zero => omega
       | succ m =>
-      obtain ⟨v', m2, _, hRv, e2⟩ := ihn m (Nat.lt_succ_self m) hEnc
+      obtain ⟨v', m2, _, hRv, e2⟩ := (ihn m (Nat.lt_succ_self m) hEnc).1
         (Env.Env (bind_types tparams tps (env_types env)) bs)
         (Env.Env (bind_types tparams tps (env_types env')) bs')
         ⟨hTf _, hTf _⟩
         (fun x k hx => hl x k hx) (fuel - 1) (by omega) v hbody
       refine ⟨v', max (max n1 (m2 + 1)) 1,
         fun (hu : false = true) => absurd hu Bool.false_ne_true, hRv, fun f' hf' => ?_⟩
-      simp only [eval, eval_tuple_inv (e1 f' (by omega))]
+      simp only [fevalA, eval_tuple_inv (e1 f' (by omega))]
       rw [call_fun hFP (by omega) _ _ hbs']
       exact e2 (f' - 1) (by omega)
     · cases hv
     · cases hv
   | @mapMerge Γ f g kk kv tps m m' a a' b b' hS hk hv _ _ _ ihm iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihm := ihm.1
+    replace iha := iha.1
+    replace ihb := ihb.1
     intro env env' hT hΓ fuel hfn v hv'
     obtain ⟨A, B, x, y, z, q0, q1, q2, hxy, hxz, hyz, h01, h02, h12, hFP, hI⟩ :=
       hB.merge f g hS
-    simp only [eval] at hv'
+    simp only [fevalA] at hv'
     split at hv'
     · next sv hsv =>
-      simp only [eval_set] at hsv
+      simp only [feval_setA] at hsv
       split at hsv
       · next sv0 hsv0 =>
         split at hsv
@@ -2772,22 +2912,26 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
                       have hz := map_take_rel hO hxw hd1 hks (fun k w hm =>
                         ⟨hyk k w (map_without_sub hrest _ hm),
                           hyw k w (map_without_sub hrest _ hm)⟩) hzs
-                      refine ⟨_, max (max (max n1 n2) n3) 2,
+                      refine ⟨_, max (max (max n1 n2) n3) (max fuel 0 + 2),
                         fun (hu : false = true) => absurd hu Bool.false_ne_true,
                         .map kt vt zs d2 hk hv (fun k w hm => (hz k w hm).1)
                           (fun k w hm => (hz k w hm).2) hd2, fun f' hf' => ?_⟩
-                      have hargs : eval_list O P f' env' [m', a', b'] =
+                      have hargs : feval_listA (asmC noGraph O P) noGraph O P f' env' [m', a', b'] =
                           .Ok [.SetV t0 ks, .MapV kt1 vt1 xs d1, .MapV kt vt ys d2] := by
-                        simp only [eval_list, e1 f' (by omega), e2 f' (by omega),
+                        simp only [feval_listA, e1 f' (by omega), e2 f' (by omega),
                           e3 f' (by omega)]
-                      simp only [eval, hargs]
+                      simp only [fevalA, hargs]
                       rw [call_fun hFP (by omega) _ _ rfl]
                       rw [uninterp_fun (hI _) rfl
                         (vs := [.SetV t0 ks, .MapV kt1 vt1 xs d1, .MapV kt vt ys d2]) (by
-                          simp only [eval_list, eval, env_vars, lookup_var, hxy, hxz, hyz,
+                          simp only [feval_listA, fevalA, env_vars, lookup_var, hxy, hxz, hyz,
                             dite_true, dite_false, Ne.symm hxy, Ne.symm hxz, Ne.symm hyz])
                         (by omega) rfl]
-                      simp only [eval, eval_set, env_vars, lookup_var, h01, h02, h12, dite_true,
+                      have hrest' := (Inox.Bridge.le_map_without hO
+                        (ve_up hO (by omega : fuel ≤ f' - 1 - 1))).ok hrest'
+                      have hzs' := (Inox.Bridge.le_map_take hO
+                        (ve_up hO (by omega : fuel ≤ f' - 1 - 1))).ok hzs'
+                      simp only [fevalA, feval_setA, env_vars, lookup_var, h01, h02, h12, dite_true,
                         dite_false, Ne.symm h01, Ne.symm h02, Ne.symm h12, set_elems, hrest',
                         hzs']
                     · cases hv'
@@ -2806,34 +2950,38 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     · cases hv'
     · cases hv'
   | lambda Γ0 hΓ0 hp _ _ =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v hv
     cases env with
     | Env tys vars =>
     cases env' with
     | Env tys' vars' =>
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     cases hv
     obtain ⟨vs, vs', hr, h1, h2⟩ := rel_capture (vars := vars) (vars' := vars') Γ0
       (fun p hp => hΓ p.1 p.2 (hΓ0 p hp))
     exact ⟨_, 0, fun hu => by bnd hu,
         .closure Γ0 hp (by simpa [env_types] using hT) (by assumption) hr h1 h2,
-      fun _ _ => by rw [eval]⟩
+      fun _ _ => by rw [fevalA]⟩
   | app _ _ ihf iha =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihf := ihf.1
+    replace iha := iha.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next fv hfv =>
       split at hv
       · next vs hvs =>
         obtain ⟨fv', n1, bd1, hRf, e1⟩ := ihf env env' hT hΓ fuel hfn fv hfv
         obtain ⟨t', n2, bd2, hR, e2⟩ :=
-          iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [eval, hvs])
+          iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
         obtain ⟨_, vs', h1, rfl⟩ := rel_tuple_inv hR rfl
         cases h1
         cases hRf with
         | @closure Tc Γ0 ps ps' body body' ks k tys tys' vars vars' cvs cvs' hp hTc hb hr
             hv1 hv2 =>
-          rw [apply] at hv
+          rw [fapplyA] at hv
           by_cases hf0 : fuel ≤ 0
           · rw [dite_eq_left_of_eq_true (eq_true hf0)] at hv
             cases hv
@@ -2844,7 +2992,7 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
               cases n with
               | zero => omega
               | succ m =>
-              obtain ⟨v', m2, bdm, hRv, e3⟩ := ihn m (Nat.lt_succ_self m) hb
+              obtain ⟨v', m2, bdm, hRv, e3⟩ := (ihn m (Nat.lt_succ_self m) hb).1
                 (Env.Env tys (append_env bs vars)) (Env.Env tys' (append_env bs' vars'))
                 (by simpa [env_types] using hTc)
                 (fun x kx hx => by
@@ -2859,8 +3007,8 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
               refine ⟨v', max (max n1 n2) (max (m2 + 1) 1),
                 fun hu => by have := bd1 hu; have := bd2 hu; have := bdm rfl; omega, hRv,
                 fun f' hf' => ?_⟩
-              simp only [eval, e1 f' (by omega), eval_tuple_inv (e2 f' (by omega))]
-              rw [apply, dite_eq_right_of_eq_false (eq_false (by omega))]
+              simp only [fevalA, e1 f' (by omega), eval_tuple_inv (e2 f' (by omega))]
+              rw [fapplyA, dite_eq_right_of_eq_false (eq_false (by omega))]
               simp only [← hp, hbs']
               exact e3 (f' - 1) (by omega)
             · cases hv
@@ -2870,166 +3018,9 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     · cases hv
     · cases hv
 
-  | @forall_ Γ u ps body body' ks hk _ ihb =>
-    intro env env' hT hΓ fuel hfn v hv
-    cases env with
-    | Env tys vars =>
-    cases env' with
-    | Env tys' vars' =>
-    have g := params_same hB hSo hk tys tys' vars vars' hT.1 hT.2
-    have inst : ∀ vs, Rel O P N K E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs) → ∀ w,
-        instance_ O Ps fuel (.Env tys vars) ps vs body = .Ok w →
-        ∃ w' m, m ≤ max fuel 0 ∧ Rel O P N K E T0 Ko S .bool w w' ∧
-          ∀ fuel', m ≤ fuel' →
-            instance_ O P fuel' (.Env tys' vars') ps vs body' = .Ok w' := by
-      intro vs hg w hw
-      simp only [instance_] at hw ⊢
-      split at hw
-      · next bs hbs =>
-        obtain ⟨bs', hbs', hl, hn⟩ := rel_bind_app vars vars' hg hbs
-        obtain ⟨w', m, bd, hR, e⟩ := ihb (.Env tys (append_env bs vars))
-          (.Env tys' (append_env bs' vars')) (by simpa [env_types] using hT)
-          (fun x kx hx => by
-            simp only [env_vars]
-            rcases Option.or_eq_some_iff.mp hx with hz | ⟨hz, hx⟩
-            · exact hl x _ hz
-            · obtain ⟨u1, u1', h1, h2, h3⟩ := hΓ x kx hx
-              obtain ⟨g1, g2⟩ := hn x hz
-              exact ⟨u1, u1', by rw [g1]; exact h1, by rw [g2]; exact h2, h3⟩)
-          fuel hfn w hw
-        exact ⟨w', m, bd rfl, hR, fun f hf => by
-          rw [hbs] at hbs'; cases hbs'; exact e f hf⟩
-      · cases hw
-      · cases hw
-    have hTs : ∀ f vs, O.params_typed_at Ps f (.Env tys vars) vs ps =
-        .Ok (O.params_have_types Ps (.Env tys vars) vs ps) :=
-      params_typed_ok hB hSo hB.sortsS hk tys vars hT.1
-    have hTp : ∀ f vs, O.params_typed_at P f (.Env tys' vars') vs ps =
-        .Ok (O.params_have_types P (.Env tys' vars') vs ps) :=
-      params_typed_ok hB hSo hB.sortsP hk tys' vars' hT.2
-    simp only [eval] at hv
-    obtain ⟨hf0, hv⟩ := bool_forall_inv hO hv
-    rcases hv with ⟨rfl, vs, hvs⟩ | ⟨rfl, hall⟩
-    · rw [typed_instance_of (hTs _ vs)] at hvs
-      split at hvs
-      · next hg =>
-        obtain ⟨w', m, bd, hR, e⟩ := inst vs ((g vs).2 hg) _ hvs
-        cases hR
-        refine ⟨_, max m 1, fun _ => by omega, .bool false, fun f hf => ?_⟩
-        simp only [eval]
-        refine bool_forall_false hO (by omega) ⟨vs, ?_⟩
-        rw [typed_instance_of (hTp _ vs), ← (g vs).1]
-        simp only [hg, ↓reduceIte]
-        exact e f (by omega)
-      · cases hvs
-    · have hP : ∀ vs, O.params_have_types P (.Env tys' vars') vs ps = true → ∀ f,
-          max fuel 0 ≤ f →
-            instance_ O P f (.Env tys' vars') ps vs body' = .Ok (.BoolV true) := by
-        intro vs hg f hf
-        have hg' : O.params_have_types Ps (.Env tys vars) vs ps = true := by
-          rw [(g vs).1]; exact hg
-        have h1 := hall vs
-        rw [typed_instance_of (hTs _ vs)] at h1
-        simp only [hg', ↓reduceIte] at h1
-        obtain ⟨w', m, bd, hR, e⟩ := inst vs ((g vs).2 hg') _ h1
-        cases hR
-        exact e f (by omega)
-      refine ⟨_, max fuel 0, fun _ => Int.le_refl _, .bool true, fun f hf => ?_⟩
-      simp only [eval]
-      refine bool_forall_true hO (by omega) (fun vs => ?_)
-      rw [typed_instance_of (hTp _ vs)]
-      split
-      · next hg => exact hP vs hg f hf
-      · rfl
-
-  | @forallUnused Γ u ps body body' hps _ ihb =>
-    intro env env' hT hΓ fuel hfn v hv
-    cases env with
-    | Env tys vars =>
-    cases env' with
-    | Env tys' vars' =>
-    have r1 : O.resolve tys Te = T0 := by
-      have := hT.1
-      simp only [hO.resolve_all, env_types, List.cons.injEq] at this
-      exact this.1
-    have r2 : O.resolve tys' Te = T0 := by
-      have := hT.2
-      simp only [hO.resolve_all, env_types, List.cons.injEq] at this
-      exact this.1
-    obtain ⟨vsS, hvsS⟩ := params_inhab hO hB.simple Ps tys r1 ps hps vars
-    obtain ⟨vsP, hvsP⟩ := params_inhab hO hB.simple P tys' r2 ps hps vars'
-    have inst : ∀ vs vs', O.params_have_types P (.Env tys' vars') vs' ps = true → ∀ w,
-        instance_ O Ps fuel (.Env tys vars) ps vs body = .Ok w →
-        ∃ w' m, m ≤ max fuel 0 ∧ Rel O P N K E T0 Ko S .bool w w' ∧
-          ∀ fuel', m ≤ fuel' →
-            instance_ O P fuel' (.Env tys' vars') ps vs' body' = .Ok w' := by
-      intro vs vs' hg w hw
-      obtain ⟨bs', hbs'⟩ := bind_len (param_ids ps) vs'
-        (by rw [param_ids_length, pht_len hO P _ vs' ps hg])
-      simp only [instance_] at hw ⊢
-      split at hw
-      · next bs hbs =>
-        obtain ⟨w', m, bd, hR, e⟩ := ihb (.Env tys (append_env bs vars))
-          (.Env tys' (append_env bs' vars')) (by simpa [env_types] using hT)
-          (fun x kx hx => by
-            simp only [env_vars]
-            simp only [] at hx
-            split at hx
-            · cases hx
-            · next hxn =>
-              obtain ⟨u1, u1', h1, h2, h3⟩ := hΓ x kx hx
-              exact ⟨u1, u1', by rw [lookup_other hbs vars x hxn]; exact h1,
-                by rw [lookup_other hbs' vars' x hxn]; exact h2, h3⟩)
-          fuel hfn w hw
-        exact ⟨w', m, bd rfl, hR, fun f hf => by rw [hbs']; exact e f hf⟩
-      · cases hw
-      · cases hw
-    simp only [eval] at hv
-    obtain ⟨hf0, hv⟩ := bool_forall_inv hO hv
-    by_cases hfn : HasFn ps
-    · exfalso
-      rcases hv with ⟨_, vs, hvs⟩ | ⟨_, hall⟩
-      · simp only [typed_instance] at hvs
-        split at hvs
-        · next hq => exact (params_typed_fn hO Ps hB.simple tys r1 _ ps hps hfn vars).1 vs hq
-        all_goals cases hvs
-      · obtain ⟨vs, hst⟩ := (params_typed_fn hO Ps hB.simple tys r1 (fuel - 1) ps hps hfn vars).2
-        have := hall vs
-        simp only [typed_instance, hst] at this
-        cases this
-    have hTs := params_typed_inhab hO Ps hB.simple tys r1 (fuel - 1) ps hps hfn vars
-    have hTp := fun f => params_typed_inhab hO P hB.simple tys' r2 f ps hps hfn vars'
-    rcases hv with ⟨rfl, vs, hvs⟩ | ⟨rfl, hall⟩
-    · rw [typed_instance_of (hTs vs)] at hvs
-      split at hvs
-      · obtain ⟨w', m, bd, hR, e⟩ := inst vs vsP hvsP _ hvs
-        cases hR
-        refine ⟨_, max m 1, fun _ => by omega, .bool false, fun f hf => ?_⟩
-        simp only [eval]
-        refine bool_forall_false hO (by omega) ⟨vsP, ?_⟩
-        rw [typed_instance_of (hTp _ vsP)]
-        simp only [hvsP, ↓reduceIte]
-        exact e f (by omega)
-      · cases hvs
-    · have h1 := hall vsS
-      rw [typed_instance_of (hTs vsS)] at h1
-      simp only [hvsS, ↓reduceIte] at h1
-      have hP : ∀ vs, O.params_have_types P (.Env tys' vars') vs ps = true → ∀ f,
-          max fuel 0 ≤ f →
-            instance_ O P f (.Env tys' vars') ps vs body' = .Ok (.BoolV true) := by
-        intro vs hg f hf
-        obtain ⟨w', m, bd, hR, e⟩ := inst vsS vs hg _ h1
-        cases hR
-        exact e f (by omega)
-      refine ⟨_, max fuel 0, fun _ => Int.le_refl _, .bool true, fun f hf => ?_⟩
-      simp only [eval]
-      refine bool_forall_true hO (by omega) (fun vs => ?_)
-      rw [typed_instance_of (hTp _ vs)]
-      split
-      · next hg => exact hP vs hg f hf
-      · rfl
-
   | @uninterp Γ u p f ks k es es' hf hu0 _ iha =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
     intro env env' hT hΓ fuel hfn v hv
     obtain ⟨params, body, body', Tu, hIS, hIP, hEnc, hTu⟩ := hF.2.1 _ _ _ _ hf
     have hr : ∀ tys, O.resolve_all tys [Te] = [T0] →
@@ -3040,14 +3031,14 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       · exact h
     obtain ⟨vs, hvs, hpos, bs, hbs, hbody⟩ := uninterp_inv hIS (hr _ hT.1) hv
     obtain ⟨t', n1, bd1, hR, e1⟩ :=
-      iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [eval, hvs])
+      iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
     obtain ⟨_, vs', h1, rfl⟩ := rel_tuple_inv hR rfl
     cases h1
     obtain ⟨bs', hbs', hl⟩ := rel_bind hR hbs
     cases n with
     | zero => omega
     | succ m =>
-    obtain ⟨v', m2, bdm, hRv, e2⟩ := ihn m (Nat.lt_succ_self m) hEnc
+    obtain ⟨v', m2, bdm, hRv, e2⟩ := (ihn m (Nat.lt_succ_self m) hEnc).1
       (Env.Env [] bs) (Env.Env [] bs') (by simpa [env_types] using And.intro hTu hTu)
       (fun x k hx => hl x k hx) (fuel - 1) (by omega) v hbody
     refine ⟨v', max (max n1 (m2 + 1)) 1,
@@ -3055,12 +3046,16 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     rw [uninterp_fun hIP (hr _ hT.2) (eval_tuple_inv (e1 f' (by omega))) (by omega) hbs']
     exact e2 (f' - 1) (by omega)
   | error k =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     cases hv
   | setUnion _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next va ha =>
       split at hv
@@ -3078,9 +3073,10 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         · next zs hzs =>
           cases hv
           rw [set_insert_all_same hB hk hxs hys] at hzs
-          exact ⟨_, max n1 n2, fun hu => by bnd hu,
+          exact ⟨_, max (max n1 n2) fuel, fun hu => by bnd hu,
             .set t zs hk (set_insert_all_rel hxs hys hzs), fun f hf => by
-              simp only [eval, eval_set, e1 f (by omega), e2 f (by omega), set_elems, hzs,
+              have hzs := (Inox.Bridge.le_set_insert_all hO (ve_up hO (by omega : fuel ≤ f))).ok hzs
+              simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hzs,
                 set_with]⟩
         · cases hv
         · cases hv
@@ -3089,8 +3085,11 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     · cases hv
     · cases hv
   | setInter _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next va ha =>
       split at hv
@@ -3108,9 +3107,10 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         · next zs hzs =>
           cases hv
           rw [set_filter_same hB hk hys true hxs] at hzs
-          exact ⟨_, max n1 n2, fun hu => by bnd hu,
+          exact ⟨_, max (max n1 n2) fuel, fun hu => by bnd hu,
             .set t zs hk (set_filter_rel hxs hzs), fun f hf => by
-              simp only [eval, eval_set, e1 f (by omega), e2 f (by omega), set_elems, hzs,
+              have hzs := (Inox.Bridge.le_set_filter hO (ve_up hO (by omega : fuel ≤ f))).ok hzs
+              simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hzs,
                 set_with]⟩
         · cases hv
         · cases hv
@@ -3119,8 +3119,11 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     · cases hv
     · cases hv
   | subset _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next va ha =>
       split at hv
@@ -3138,8 +3141,9 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         · next b hsb =>
           cases hv
           rw [subset_same hB hk hys hxs] at hsb
-          exact ⟨_, max n1 n2, fun hu => by bnd hu, .bool b, fun f hf => by
-            simp only [eval, eval_set, e1 f (by omega), e2 f (by omega), set_elems, hsb]⟩
+          exact ⟨_, max (max n1 n2) fuel, fun hu => by bnd hu, .bool b, fun f hf => by
+            have hsb := (Inox.Bridge.le_subset' hO (ve_up hO (by omega : fuel ≤ f))).ok hsb
+            simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hsb]⟩
         · cases hv
         · cases hv
       · cases hv
@@ -3147,8 +3151,11 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     · cases hv
     · cases hv
   | setDiff _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next va ha =>
       split at hv
@@ -3166,9 +3173,10 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         · next zs hzs =>
           cases hv
           rw [set_filter_same hB hk hys false hxs] at hzs
-          exact ⟨_, max n1 n2, fun hu => by bnd hu,
+          exact ⟨_, max (max n1 n2) fuel, fun hu => by bnd hu,
             .set t zs hk (set_filter_rel hxs hzs), fun f hf => by
-              simp only [eval, eval_set, e1 f (by omega), e2 f (by omega), set_elems, hzs,
+              have hzs := (Inox.Bridge.le_set_filter hO (ve_up hO (by omega : fuel ≤ f))).ok hzs
+              simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hzs,
                 set_with]⟩
         · cases hv
         · cases hv
@@ -3177,17 +3185,22 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     · cases hv
     · cases hv
   | frac n d =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
-    exact ⟨_, 0, fun hu => by bnd hu, .prim _ (real_prim hv), fun _ _ => by simp only [eval, hv]⟩
+    simp only [fevalA] at hv
+    exact ⟨_, 0, fun hu => by bnd hu, .prim _ (real_prim hv), fun _ _ => by simp only [fevalA, hv]⟩
   | bvLit sg w x =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     cases hv
-    exact ⟨_, 0, fun hu => by bnd hu, .prim _ rfl, fun _ _ => by simp only [eval]⟩
+    exact ⟨_, 0, fun hu => by bnd hu, .prim _ rfl, fun _ _ => by simp only [fevalA]⟩
   | div _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next va ha =>
       split at hv
@@ -3197,19 +3210,23 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         cases hR1
         cases hR2
         exact ⟨_, max n1 n2, fun hu => by bnd hu, .prim _ (arith_div_prim hv), fun f hf => by
-          simp only [eval, e1 f (by omega), e2 f (by omega), hv]⟩
+          simp only [fevalA, e1 f (by omega), e2 f (by omega), hv]⟩
       · cases hv
       · cases hv
     · cases hv
     · cases hv
   | strLit cs =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     cases hv
-    exact ⟨_, 0, fun hu => by bnd hu, .prim _ rfl, fun _ _ => by simp only [eval]⟩
+    exact ⟨_, 0, fun hu => by bnd hu, .prim _ rfl, fun _ _ => by simp only [fevalA]⟩
   | strConcat _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next x hx =>
       split at hv
@@ -3220,26 +3237,32 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         cases hR2
         cases hv
         exact ⟨_, max n1 n2, fun hu => by bnd hu, .prim _ rfl, fun f hf => by
-          simp only [eval, eval_string, e1 f (by omega), e2 f (by omega)]⟩
+          simp only [fevalA, feval_stringA, e1 f (by omega), e2 f (by omega)]⟩
       · cases hv
       · cases hv
     · cases hv
     · cases hv
   | strLen _ iha =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next x hx =>
       obtain ⟨_, n1, bd1, hR1, e1⟩ := iha env env' hT hΓ fuel hfn _ (estr_of hx)
       cases hR1
       cases hv
       exact ⟨_, n1, fun hu => by bnd hu, .int _, fun f hf => by
-        simp only [eval, eval_string, e1 f hf]⟩
+        simp only [fevalA, feval_stringA, e1 f hf]⟩
     · cases hv
     · cases hv
   | substr _ _ _ iha ihb ihc =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
+    replace ihc := ihc.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next x hx =>
       split at hv
@@ -3254,7 +3277,7 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
           cases hR3
           have hp : IsPrim v = true := by split at hv <;> (cases hv; rfl)
           exact ⟨_, max n1 (max n2 n3), fun hu => by bnd hu, .prim _ hp, fun f hf => by
-            simp only [eval, eval_string, eval_int, e1 f (by omega), e2 f (by omega),
+            simp only [fevalA, feval_stringA, feval_intA, e1 f (by omega), e2 f (by omega),
               e3 f (by omega)]
             exact hv⟩
         · cases hv
@@ -3264,8 +3287,10 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     · cases hv
     · cases hv
   | toSigned _ iha =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next va ha =>
       obtain ⟨_, n1, bd1, hR1, e1⟩ := iha env env' hT hΓ fuel hfn va ha
@@ -3273,13 +3298,15 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       split at hv
       · cases hv
         exact ⟨_, n1, fun hu => by bnd hu, .prim _ rfl, fun f hf => by
-          simp only [eval, e1 f hf]⟩
+          simp only [fevalA, e1 f hf]⟩
       · cases hv
     · cases hv
     · cases hv
   | toUnsigned _ iha =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next va ha =>
       obtain ⟨_, n1, bd1, hR1, e1⟩ := iha env env' hT hΓ fuel hfn va ha
@@ -3287,13 +3314,15 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       split at hv
       · cases hv
         exact ⟨_, n1, fun hu => by bnd hu, .prim _ rfl, fun f hf => by
-          simp only [eval, e1 f hf]⟩
+          simp only [fevalA, e1 f hf]⟩
       · cases hv
     · cases hv
     · cases hv
   | mapEmpty hk hv hkt hvt _ ihd =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihd := ihd.1
     intro env env' hT hΓ fuel hfn v hv'
-    simp only [eval, eval_map_entries] at hv'
+    simp only [fevalA, feval_map_entriesA] at hv'
     split at hv'
     · next dv hd =>
       cases hv'
@@ -3302,12 +3331,15 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       subst h1
       rw [closed_resolve hO hkt hT.1 hT.2, closed_resolve hO hvt hT.1 hT.2]
       exact ⟨_, n1, fun hu => by bnd hu, .map _ _ [] _ hk hv (by simp) (by simp) hR,
-        fun f hf => by simp only [eval, eval_map_entries, e1 f hf]⟩
+        fun f hf => by simp only [fevalA, feval_map_entriesA, e1 f hf]⟩
     · cases hv'
     · cases hv'
   | mapApply _ _ ihm ihk =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihm := ihm.1
+    replace ihk := ihk.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next mv hm =>
       split at hv
@@ -3320,15 +3352,20 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         subst h2
         simp only [] at hv
         rw [map_get_same hB hkk hR2 d hks] at hv
-        exact ⟨_, max n1 n2, fun hu => by bnd hu, map_get_rel hO hd hws hv, fun f hf => by
-          simp only [eval, e1 f (by omega), e2 f (by omega), hv]⟩
+        exact ⟨_, max (max n1 n2) fuel, fun hu => by bnd hu, map_get_rel hO hd hws hv, fun f hf => by
+          have hv := (Inox.Bridge.le_map_get' hO (ve_up hO (by omega : fuel ≤ f))).ok hv
+          simp only [fevalA, e1 f (by omega), e2 f (by omega), hv]⟩
       · cases hv
       · cases hv
     · cases hv
     · cases hv
   | mapUpdated _ _ _ ihm ihk ihw =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihm := ihm.1
+    replace ihk := ihk.1
+    replace ihw := ihw.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next mv hm =>
       split at hv
@@ -3350,13 +3387,14 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
             cases hv
             simp only [map_put] at hys
             rw [map_remove_same hB hkk hR2 hks] at hys
-            have hsub := map_put_sub (Q := P) (show map_put O P xs _ _ = .Ok ys by
-              simp only [map_put]; exact hys)
-            refine ⟨_, max (max n1 n2) n3, fun hu => by bnd hu,
+            have hput : map_put O P fuel xs kv' wv' = .Ok ys := by
+              simp only [map_put]; exact hys
+            have hsub := map_put_sub (Q := P) hput
+            refine ⟨_, max (max (max n1 n2) n3) fuel, fun hu => by bnd hu,
               .map kt vt ys d hkk hkv (fun k w hm => ?_) (fun k w hm => ?_) hd,
               fun f hf => by
-                simp only [eval, e1 f (by omega), e2 f (by omega), e3 f (by omega), map_put,
-                  hys]⟩
+                have hput := (Inox.Bridge.le_map_put hO (ve_up hO (by omega : fuel ≤ f))).ok hput
+                simp only [fevalA, e1 f (by omega), e2 f (by omega), e3 f (by omega), hput]⟩
             · rcases hsub _ hm with e | e
               · cases e; exact hR2
               · exact hks k w e
@@ -3372,18 +3410,22 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     · cases hv
     · cases hv
   | @setEmpty Γ u k hk =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval, eval_list, set_insert_all] at hv
+    simp only [fevalA, feval_listA, set_insert_all] at hv
     cases hv
     have h1 := hT.1
     have h2 := hT.2
     simp only [hO.resolve_all, List.cons.injEq, and_true] at h1 h2
     rw [h1]
     exact ⟨_, 0, fun hu => by bnd hu, .set T0 [] hk (by simp), fun f hf => by
-      simp only [eval, eval_list, set_insert_all, h2]⟩
+      simp only [fevalA, feval_listA, set_insert_all, h2]⟩
   | setAdd _ _ iha ihe =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihe := ihe.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next va ha =>
       split at hv
@@ -3400,9 +3442,10 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         · next zs hzs =>
           cases hv
           rw [set_insert_same hB hk hR2 hxs] at hzs
-          exact ⟨_, max n1 n2, fun hu => by bnd hu,
+          exact ⟨_, max (max n1 n2) fuel, fun hu => by bnd hu,
             .set t zs hk (set_insert_rel hR2 hxs hzs), fun f hf => by
-              simp only [eval, eval_set, e1 f (by omega), e2 f (by omega), set_elems, hzs,
+              have hzs := (Inox.Bridge.le_set_insert hO (ve_up hO (by omega : fuel ≤ f))).ok hzs
+              simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hzs,
                 set_with]⟩
         · cases hv
         · cases hv
@@ -3411,8 +3454,11 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     · cases hv
     · cases hv
   | member _ _ ihe iha =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihe := ihe.1
+    replace iha := iha.1
     intro env env' hT hΓ fuel hfn v hv
-    simp only [eval] at hv
+    simp only [fevalA] at hv
     split at hv
     · next ve he =>
       split at hv
@@ -3429,14 +3475,263 @@ theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         · next b hb =>
           cases hv
           rw [set_contains_same hB hk hR2 hxs] at hb
-          exact ⟨_, max n1 n2, fun hu => by bnd hu, .bool b, fun f hf => by
-            simp only [eval, eval_set, e1 f (by omega), e2 f (by omega), set_elems, hb]⟩
+          exact ⟨_, max (max n1 n2) fuel, fun hu => by bnd hu, .bool b, fun f hf => by
+            have hb := (Inox.Bridge.le_set_contains' hO (ve_up hO (by omega : fuel ≤ f))).ok hb
+            simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hb]⟩
         · cases hv
         · cases hv
       · cases hv
       · cases hv
     · cases hv
     · cases hv
+
+  | @forall_ Γ u ps body body' ks kb hk hkb hb _ =>
+    refine ⟨?_, fun _ => ?_⟩
+    · intro env env' hT hΓ fuel hfn v hv
+      simp only [fevalA] at hv
+      cases hv
+      exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [fevalA]⟩
+    · intro env env' hT hΓ fuel hfn r hr
+      rw [ftruthA] at hr
+      cases hq : A env ps body with
+      | none => rw [hq] at hr; cases hr
+      | some c =>
+        rw [hq] at hr
+        cases hr
+        have := hA (.forall_ (u := u) hk hkb hb) env env' hT hΓ r hq
+        exact ⟨0, fun _ => by omega, fun f _ => by rw [ftruthA, this]⟩
+  | @forallUnused Γ u ps body body' kb hps hnf hkb hb _ =>
+    refine ⟨?_, fun _ => ?_⟩
+    · intro env env' hT hΓ fuel hfn v hv
+      simp only [fevalA] at hv
+      cases hv
+      exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [fevalA]⟩
+    · intro env env' hT hΓ fuel hfn r hr
+      rw [ftruthA] at hr
+      cases hq : A env ps body with
+      | none => rw [hq] at hr; cases hr
+      | some c =>
+        rw [hq] at hr
+        cases hr
+        have := hA (.forallUnused (u := u) hps hnf hkb hb) env env' hT hΓ r hq
+        exact ⟨0, fun _ => by omega, fun f _ => by rw [ftruthA, this]⟩
+  | @propNot Γ u a a' ka hka _ iha =>
+    refine ⟨?_, fun _ => ?_⟩
+    · intro env env' hT hΓ fuel hfn v hv
+      simp only [fevalA] at hv
+      cases hv
+      exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [fevalA]⟩
+    · intro env env' hT hΓ fuel hfn r hr
+      rw [ftruthA] at hr
+      split at hr
+      · next c hc =>
+        cases hr
+        obtain ⟨m, bd, em⟩ := operand_truth hka (iha.1 env env' hT hΓ)
+          (fun hp => iha.2 hp env env' hT hΓ) fuel hfn c hc
+        exact ⟨m, bd, fun f hf => by rw [ftruthA, em f hf]⟩
+      · cases hr
+      · cases hr
+  | @propAssume Γ u p p' b b' kp k hkp _ _ ihp ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    intro env env' hT hΓ fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · next c hc =>
+      split at hv
+      · next hct =>
+        subst hct
+        obtain ⟨m1, bd1, e1⟩ := operand_truth hkp (ihp.1 env env' hT hΓ)
+          (fun hp => ihp.2 hp env env' hT hΓ) fuel hfn true hc
+        obtain ⟨v', m2, bd2, hR, e2⟩ := ihb.1 env env' hT hΓ fuel hfn v hv
+        exact ⟨v', max m1 m2, fun hu => by have := bd1 hu; have := bd2 hu; omega, hR,
+          fun f hf => by simp only [fevalA, e1 f (by omega), e2 f (by omega), dite_true]⟩
+      · cases hv
+    · cases hv
+    · cases hv
+
+/-- An encoded expression evaluates, with enough fuel, to a value that relates to the value of
+the expression, and with no more fuel than it does when it has no operations of bags
+(`encodes_both`). -/
+theorem encodes_evalA (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S)
+    (hA : ∀ {Te : Ty} {Γ : Id → Option Kind} {ps : List Param} {body body' : Expr} {u : Bool},
+      Encodes N S Te Γ (.Forall ps body) (.Forall ps body') .prop u →
+      ∀ (env env' : Env), O.resolve_all (env_types env) [Te] = [T0] ∧
+        O.resolve_all (env_types env') [Te] = [T0] →
+        (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
+          lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N K E T0 Ko S k v v') →
+        ∀ r, A env ps body = some r → asmC noGraph O P env' ps body' = some r) :
+    ∀ (n : Nat) {Te : Ty} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool},
+      Encodes N S Te Γ e e' k u →
+      ∀ (env env' : Env), O.resolve_all (env_types env) [Te] = [T0] ∧
+        O.resolve_all (env_types env') [Te] = [T0] →
+        (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
+          lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N K E T0 Ko S k v v') →
+        ∀ (fuel : Int), fuel ≤ n → ∀ (v : Value), fevalA A noGraph O Ps fuel env e = .Ok v →
+          ∃ (v' : Value) (m : Int), (u = true → m ≤ max fuel 0) ∧
+            Rel O P N K E T0 Ko S k v v' ∧
+            ∀ fuel' : Int, m ≤ fuel' → feval noGraph O P fuel' env' e' = .Ok v' :=
+  fun n _ _ _ _ _ _ h => (encodes_both hB hSo hF hA n h).1
+
+
+/-- The truth of the quantifiers of the input at a depth is that of the encoded ones: the
+hypothesis of `encodes_both`, by induction on the depth, with `encodes_both` for the instances,
+which are read at the depths below. -/
+theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) :
+    ∀ (d : Depth) {Te : Ty} {Γ : Id → Option Kind} {ps : List Param} {body body' : Expr}
+      {u : Bool}, Encodes N S Te Γ (.Forall ps body) (.Forall ps body') .prop u →
+      ∀ (env env' : Env), O.resolve_all (env_types env) [Te] = [T0] ∧
+        O.resolve_all (env_types env') [Te] = [T0] →
+        (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
+          lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N K E T0 Ko S k v v') →
+        ∀ r, asmD noGraph O Ps d env ps body = some r →
+          asmC noGraph O P env' ps body' = some r := by
+  have hO := hB.sound
+  intro d
+  induction d with
+  | zero =>
+    intro Te Γ ps body body' u _ env env' _ _ r hr
+    rw [asmD] at hr
+    cases hr
+  | node g ih =>
+    intro Te Γ ps body body' u henc env env' hT hΓ r hr
+    obtain ⟨_, hc⟩ := Inox.FMono.asmD_node_inv hr
+    cases env with
+    | Env tys vars =>
+    cases env' with
+    | Env tys' vars' =>
+    cases henc with
+    | @forall_ _ _ _ _ _ ks kb hk hkb hb =>
+      have g' := params_same hB hSo hk tys tys' vars vars' hT.1 hT.2
+      have hwP := params_ok_wf hO hB.sortsP hSo.1 hB.simple hk tys' vars' hT.2
+      have inst : ∀ vs, Rel O P N K E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs) →
+          ∀ (c : Bool) (m : Int),
+            ftinstanceA (asmD noGraph O Ps (g (.Env tys vars) ps body vs)) noGraph O Ps m
+              (.Env tys vars) ps vs body = .Ok c →
+            ∃ m', ftinstance noGraph O P m' (.Env tys' vars') ps vs body' = .Ok c := by
+        intro vs hg c m hm
+        simp only [ftinstanceA] at hm ⊢
+        split at hm
+        · next bs hbs =>
+          obtain ⟨bs', hbs', hl, hn⟩ := rel_bind_app vars vars' hg hbs
+          have both := encodes_both (A := asmD noGraph O Ps (g (.Env tys vars) ps body vs))
+            hB hSo hF (ih _ _ _ vs) m.toNat hb
+          have hΓ' : ∀ x k, (((param_ids ps).zip ks).lookup x).or (Γ x) = some k →
+              ∃ v v', lookup_var (env_vars (.Env tys (append_env bs vars))) x = .Ok v ∧
+                lookup_var (env_vars (.Env tys' (append_env bs' vars'))) x = .Ok v' ∧
+                Rel O P N K E T0 Ko S k v v' := by
+            intro x kx hx
+            simp only [env_vars]
+            rcases Option.or_eq_some_iff.mp hx with hz | ⟨hz, hx⟩
+            · exact hl x _ hz
+            · obtain ⟨u1, u1', h1, h2, h3⟩ := hΓ x kx hx
+              obtain ⟨g1, g2⟩ := hn x hz
+              exact ⟨u1, u1', by rw [g1]; exact h1, by rw [g2]; exact h2, h3⟩
+          obtain ⟨m', _, em⟩ := operand_truth hkb
+            (both.1 (.Env tys (append_env bs vars)) (.Env tys' (append_env bs' vars'))
+              (by simpa [env_types] using hT) hΓ')
+            (fun hp => both.2 hp (.Env tys (append_env bs vars))
+              (.Env tys' (append_env bs' vars')) (by simpa [env_types] using hT) hΓ')
+            m (Int.self_le_toNat m) c hm
+          exact ⟨m', by rw [hbs] at hbs'; cases hbs'; exact em m' (Int.le_refl _)⟩
+        · cases hm
+        · cases hm
+      rcases hc with ⟨rfl, vs, hvs, m, hm⟩ | ⟨rfl, hall⟩
+      · obtain ⟨m', hm'⟩ := inst vs ((g' vs).2 hvs) _ _ hm
+        exact (Inox.FMono.asmC_false_iff hO).2
+          ⟨hwP, vs, by rw [← (g' vs).1]; exact hvs, m', hm'⟩
+      · refine (Inox.FMono.asmC_true_iff hO).2 ⟨hwP, fun vs hvs => ?_⟩
+        have hvs' : O.params_have_types Ps (.Env tys vars) vs ps = true := by
+          rw [(g' vs).1]; exact hvs
+        obtain ⟨m, hm⟩ := hall vs hvs'
+        exact inst vs ((g' vs).2 hvs') _ _ hm
+    | @forallUnused _ _ _ _ _ kb hps hnf hkb hb =>
+      have r1 : O.resolve tys Te = T0 := by
+        have := hT.1
+        simp only [hO.resolve_all, env_types, List.cons.injEq] at this
+        exact this.1
+      have r2 : O.resolve tys' Te = T0 := by
+        have := hT.2
+        simp only [hO.resolve_all, env_types, List.cons.injEq] at this
+        exact this.1
+      obtain ⟨vsS, hvsS⟩ := params_inhab hO hB.simple Ps tys r1 ps hps vars
+      obtain ⟨vsP, hvsP⟩ := params_inhab hO hB.simple P tys' r2 ps hps vars'
+      have hwP := fun vs => params_inhab_wf hO P hB.simple tys' r2 ps hps hnf vars' vs
+      have inst : ∀ vs vs', O.params_have_types P (.Env tys' vars') vs' ps = true →
+          ∀ (c : Bool) (m : Int),
+            ftinstanceA (asmD noGraph O Ps (g (.Env tys vars) ps body vs)) noGraph O Ps m
+              (.Env tys vars) ps vs body = .Ok c →
+            ∃ m', ftinstance noGraph O P m' (.Env tys' vars') ps vs' body' = .Ok c := by
+        intro vs vs' hg c m hm
+        obtain ⟨bs', hbs'⟩ := bind_len (param_ids ps) vs'
+          (by rw [param_ids_length, pht_len hO P _ vs' ps hg])
+        simp only [ftinstanceA] at hm ⊢
+        split at hm
+        · next bs hbs =>
+          have both := encodes_both (A := asmD noGraph O Ps (g (.Env tys vars) ps body vs))
+            hB hSo hF (ih _ _ _ vs) m.toNat hb
+          have hΓ' : ∀ x k, (if x ∈ param_ids ps then none else Γ x) = some k →
+              ∃ v v', lookup_var (env_vars (.Env tys (append_env bs vars))) x = .Ok v ∧
+                lookup_var (env_vars (.Env tys' (append_env bs' vars'))) x = .Ok v' ∧
+                Rel O P N K E T0 Ko S k v v' := by
+            intro x kx hx
+            simp only [env_vars]
+            split at hx
+            · cases hx
+            · next hxn =>
+              obtain ⟨u1, u1', h1, h2, h3⟩ := hΓ x kx hx
+              exact ⟨u1, u1', by rw [lookup_other hbs vars x hxn]; exact h1,
+                by rw [lookup_other hbs' vars' x hxn]; exact h2, h3⟩
+          obtain ⟨m', _, em⟩ := operand_truth hkb
+            (both.1 (.Env tys (append_env bs vars)) (.Env tys' (append_env bs' vars'))
+              (by simpa [env_types] using hT) hΓ')
+            (fun hp => both.2 hp (.Env tys (append_env bs vars))
+              (.Env tys' (append_env bs' vars')) (by simpa [env_types] using hT) hΓ')
+            m (Int.self_le_toNat m) c hm
+          exact ⟨m', by rw [hbs']; exact em m' (Int.le_refl _)⟩
+        · cases hm
+        · cases hm
+      rcases hc with ⟨rfl, vs, hvs, m, hm⟩ | ⟨rfl, hall⟩
+      · obtain ⟨m', hm'⟩ := inst vs vsP hvsP _ _ hm
+        exact (Inox.FMono.asmC_false_iff hO).2 ⟨hwP, vsP, hvsP, m', hm'⟩
+      · refine (Inox.FMono.asmC_true_iff hO).2 ⟨hwP, fun vs hvs => ?_⟩
+        obtain ⟨m, hm⟩ := hall vsS hvsS
+        exact inst vsS vs hvs _ _ hm
+
+/-- An encoded expression evaluates, with enough fuel, to a value that relates to the value of
+the expression, and with no more fuel than it does when it has no operations of bags, where the
+propositions that the evaluations assume hold. -/
+theorem encodes_eval (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) :
+    ∀ (n : Nat) {Te : Ty} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool},
+      Encodes N S Te Γ e e' k u →
+      ∀ (env env' : Env), O.resolve_all (env_types env) [Te] = [T0] ∧
+        O.resolve_all (env_types env') [Te] = [T0] →
+        (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
+          lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N K E T0 Ko S k v v') →
+        ∀ (fuel : Int), fuel ≤ n → ∀ (v : Value), feval noGraph O Ps fuel env e = .Ok v →
+          ∃ (v' : Value) (m : Int), (u = true → m ≤ max fuel 0) ∧
+            Rel O P N K E T0 Ko S k v v' ∧
+            ∀ fuel' : Int, m ≤ fuel' → feval noGraph O P fuel' env' e' = .Ok v' :=
+  encodes_evalA hB hSo hF (encodes_asm hB hSo hF (dstar noGraph O Ps))
+
+/-- An encoded proposition holds where the proposition does, and fails where it does. -/
+theorem encodes_truth (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) {Te : Ty} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind}
+    {u : Bool} (h : Encodes N S Te Γ e e' k u)
+    (hk : k = .bool ∨ Inox.FMono.propForm e = true) {env env' : Env}
+    (hT : O.resolve_all (env_types env) [Te] = [T0] ∧
+      O.resolve_all (env_types env') [Te] = [T0])
+    (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
+      lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N K E T0 Ko S k v v')
+    {fuel : Int} {r : Bool} (hr : ftruth noGraph O Ps fuel env e = .Ok r) :
+    ∃ m : Int, ∀ f : Int, m ≤ f → ftruth noGraph O P f env' e' = .Ok r := by
+  have both := encodes_both (A := asmC noGraph O Ps) hB hSo hF
+    (encodes_asm hB hSo hF (dstar noGraph O Ps)) fuel.toNat h
+  obtain ⟨m, _, em⟩ := operand_truth hk (both.1 env env' hT hΓ)
+    (fun hp => both.2 hp env env' hT hΓ) fuel (Int.self_le_toNat fuel) r hr
+  exact ⟨m, em⟩
 
 end Evaluation
 
