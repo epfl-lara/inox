@@ -631,6 +631,26 @@ lowered to the query and the program that Logos reads (`linkCheck`), no values
 of the variables of the input, of their types, make all its constraints
 evaluate to `true` in its program.
 
+**In the semantics.** A constraint holds in a solution as the evaluator of the
+proofs reads it (`ftruth`). Where `ftruth` decides an expression, with some
+fuel, the definitions of the semantics determine the same answer
+([`Truth.lean`](../Inox/Truth.lean), `ftruth_det`): the questions whether it
+holds and whether it fails are well-founded, and a sound oracle answers them as
+`ftruth` does (`ftruth_holds`, `ftruth_fails`, and `ftruth_prop` for the
+oracle's `prop-holds` and `prop-fails` of a proposition). The proof is by
+induction on the depth of the truth of quantifiers (`asmD_pd`): a quantifier
+holds where its instances at the values of the types of its parameters do,
+which at a lower depth are determined to. So the solutions of the input are
+the solutions of the semantics whose constraints `ftruth` decides
+(`inputSolution_iff`, [`Joined/Semantic.lean`](../Inox/Joined/Semantic.lean)),
+and `no_input_solution_sem` reads `no_input_solution` in the semantics: of
+values of their types whose constraints `ftruth` decides, one constraint
+doesn't hold. `ftruth` decides a constraint where its evaluation goes only
+through assumptions of propositions that hold and reaches no equality of
+functions (`ExtEquals`), which `ftruth` leaves undecided; a proposition value
+whose term isn't a proposition, which the type of propositions admits, neither
+holds nor fails, in `ftruth` as in the semantics.
+
 **The values it is about.** A value is of its type when Inox gives it that type
 (`has_type`) in the environment of the values of the solution, which the
 refinements of the types may mention.

@@ -121,12 +121,6 @@ theorem le_map_entries (hO : O.Sound) (hve : ∀ a b, Inox.Bridge.VeLe O P n m a
     le_step (Inox.Bridge.le_map_put hO hve)
     exact le_map_entries hO hve _ fun k c hm => h k c (List.mem_cons_of_mem _ hm)
 
-/-- The expressions that `ftruthA` reads as propositions, without evaluating them. -/
-def propForm : Expr → Bool
-  | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _
-  | .PropIf _ _ _ | .ExtEquals _ _ => true
-  | _ => false
-
 /-- Whether the value of an expression that isn't read as a proposition holds or fails, given
 that of the propositions that it may hold. -/
 def leafT (r : Result Value) (k : Expr → Env → Result Bool) : Result Bool :=
@@ -142,7 +136,8 @@ set_option maxHeartbeats 1000000 in
 theorem ftruthA_leaf (A : Asm) (G : Graph) (O : Oracle) (P : Program) (n : Int) (env : Env)
     {e : Expr} (h : propForm e = false) :
     ftruthA A G O P n env e = leafT (fevalA A G O P n env e) fun t penv =>
-      if n ≤ 0 then .OutOfFuel else ftruthA A G O P (n - 1) penv t := by
+      if n ≤ 0 then .OutOfFuel else if propForm t then ftruthA A G O P (n - 1) penv t
+      else .Stuck := by
   cases e <;> first
     | (simp [propForm] at h; done)
     | (rw [ftruthA] <;> first | (unfold leafT; split <;> simp_all; done) | simp)
@@ -310,7 +305,10 @@ theorem feval_step (hO : O.Sound) (hA : A.Le A') (hnm : n ≤ m)
       refine le_leafT hE fun t penv => ?_
       by_cases h0 : n ≤ 0
       · rw [if_pos h0]; exact Or.inl rfl
-      · rw [if_neg h0, if_neg (by omega)]; exact hpredT (by omega) _ _
+      · rw [if_neg h0, if_neg (show ¬ m ≤ 0 by omega)]
+        by_cases hp : propForm t = true
+        · rw [if_pos hp, if_pos hp]; exact hpredT (by omega) _ _
+        · rw [if_neg hp, if_neg hp]; exact Le.refl _
     · cases e <;> (try simp [propForm] at hf) <;> (try simp at hs) <;> rw [ftruthA, ftruthA]
       case Forall ps b =>
         cases h' : A env ps b with
