@@ -317,8 +317,8 @@ def sharedBindings (r : TermSteps) : List (native_String × SmtType × SmtTerm) 
 /-- What `Paths` reads from the steps of `r`: a definition is read with the shared definitions in
 place, as the clauses of the instances are. -/
 def pathsOf (r : TermSteps) : Paths where
-  eqs := r.equations
-  base := r.base
+  eqs := funEqs r
+  base := plainBase r
   defs := r.fresh.filterMap fun st => match st with
     | .define c rhs =>
       some (__eo_to_smt c, if noBinder (__eo_to_smt rhs) then
@@ -332,8 +332,8 @@ def pathsOf (r : TermSteps) : Paths where
 /-- `pathsOf`, reading the shared definitions once and not at each definition. -/
 def pathsOfOnce (r : TermSteps) : Paths :=
   let sb := sharedBindings r
-  { eqs := r.equations
-    base := r.base
+  { eqs := funEqs r
+    base := plainBase r
     defs := r.fresh.filterMap fun st => match st with
       | .define c rhs =>
         some (__eo_to_smt c, if noBinder (__eo_to_smt rhs) then
@@ -538,7 +538,7 @@ def guardB (D : List Data) (S : List Sig) (e : ResultRef) (us : List SmtTerm) : 
   match e.guard with
   | none => true
   | some (x, h) => match (e.xs.zip us).lookup x, findSig S h with
-    | some u, some s => decide (s.params = [] ∧ u = .UConst (nm h) (s.toDef D).ty)
+    | some u, some s => decide (s.params = [] ∧ s.prop = false ∧ u = .UConst (nm h) (s.toDef D).ty)
     | _, _ => false
 
 /-- `φ` is `(=> g ψ)`, where `ψ` is the refinement of `Rr` of the result of a call `c`, which a

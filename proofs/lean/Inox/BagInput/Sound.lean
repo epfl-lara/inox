@@ -418,7 +418,7 @@ theorem no_input_solution_bags {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     {R0 Re : InputRead} {L0 : Link}
     (hreached : reachedCheckU r (L0.refinements Re) (resultRefsOf Re r L0) true
-      (appRefsOf Re r L0) = true)
+      (appRefsOf Re r L0) = true) (hplain : plainCheck r = true)
     {sk ms : Bool} (_hR0 : readInput certificate sk ms = .ok R0)
     (_hRe : readInput (encodedInput certificate) sk ms true = .ok Re)
     (hlink : linkCheck Re r L0 = true) (htyped : typedCheck Re r L0 = true)
@@ -437,7 +437,7 @@ theorem no_input_solution_bags {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   have hit : Re.InterpsTyped O :=
     ⟨fun f T h => by simp [hu] at h, fun f tparams T h => by simp [hu] at h⟩
   obtain ⟨vs', hs'⟩ := solution_encoded hO (R0 := { R0 with interps := is }) hTW0 hTW hbags hs
-  exact no_input_solution_at sound hO hty hAccept hr hcheck htrust hsrc hreached hlink htyped hft
+  exact no_input_solution_at sound hO hty hAccept hr hcheck htrust hsrc hreached hplain hlink htyped hft
     hit hTW hTQ hIH hRH vs' hs'
 
 theorem unintTys_of_check {certificate : Logos.Sexp} {R0 Re : InputRead}
@@ -457,6 +457,7 @@ theorem no_input_solution_bagsTr {O : Oracle} (sound : LogosSound) (hO : O.Sound
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     {R0 Re : InputRead} {L0 : Link}
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
+    (hplain : plainCheck r = true)
     (htrustF : InputTrusted O Re r L0)
     {sk ms : Bool} (_hR0 : readInput certificate sk ms = .ok R0)
     (_hRe : readInput (encodedInput certificate) sk ms true = .ok Re)
@@ -471,7 +472,7 @@ theorem no_input_solution_bagsTr {O : Oracle} (sound : LogosSound) (hO : O.Sound
   have hit : Re.InterpsTyped O :=
     ⟨fun f T h => by simp [hu] at h, fun f tparams T h => by simp [hu] at h⟩
   obtain ⟨vs', hs'⟩ := solution_encoded hO (R0 := { R0 with interps := is }) hTW0 hTW hbags hs
-  exact no_input_solution_atTr sound hO hty hAccept hr hcheck htrust hsrc hapart htrustF hlink
+  exact no_input_solution_atTr sound hO hty hAccept hr hcheck htrust hsrc hapart hplain htrustF hlink
     htyped hft hit hTW hTQ hIH hRH vs' hs'
 
 end Inox.BagInput

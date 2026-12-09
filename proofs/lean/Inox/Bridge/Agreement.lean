@@ -720,7 +720,7 @@ private theorem ev_rcmp {a b e : Expr} (ha : HasTy D S Γ a .RealType)
 
 /-- The agreement for a call of a function of the program. -/
 private theorem ev_invoke (hct : CallTy G O P D S n) {s : Sig} {args : List Expr}
-    (hs : findSig S s.name = some s) (hl : args.length = s.params.length)
+    (hs : findSig S s.name = some s) (hl : args.length = s.params.length) (hp : s.prop = false)
     (ih : ∀ p ∈ args.zip (s.params.map Prod.snd), Ev G O P D S n Γ p.1 p.2) :
     Ev G O P D S n Γ (.FunctionInvocation s.name [] args) s.ret := by
   intro env v hE he
@@ -729,10 +729,10 @@ private theorem ev_invoke (hct : CallTy G O P D S n) {s : Sig} {args : List Expr
   rename_i vs hvs
   have hmem := (findSig_spec hs).1
   obtain ⟨hvsT, hvsM⟩ := ev_list hE args (s.params.map Prod.snd) vs (by simpa using hl) ih hvs
-  refine ⟨hct.1 s hmem _ vs v hvsT he, fun M hw hc hV => ?_⟩
+  refine ⟨hct.1 s hmem hp _ vs v hvsT he, fun M hw hc hV => ?_⟩
   simp only [tr, hs, trs_eq]
   rw [eval_spine M _ _ rfl, hvsM M hw hc hV]
-  exact hc.1 s hmem _ vs v hvsT he
+  exact hc.1 s hmem hp _ vs v hvsT he
 
 /-- The agreement for the application of a function value. -/
 private theorem ev_app (hct : CallTy G O P D S n) {f : Expr} {args : List Expr} {As : List Ty}
@@ -1364,8 +1364,8 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     exact ev_rcmp ha iha ihb (Or.inr (Or.inr (Or.inl rfl)))
   | rGe ha _ iha ihb =>
     exact ev_rcmp ha iha ihb (Or.inr (Or.inr (Or.inr (rfl))))
-  | @invoke Γ s args hs hl _ ih =>
-    exact ev_invoke hct hs hl ih
+  | @invoke Γ s args hs hl _ hp ih =>
+    exact ev_invoke hct hs hl hp ih
   | @app Γ f args As B s hs hf hl _ ihf ih =>
     exact ev_app hct hs hf hl ihf ih
   | assume _ _ ihp ihb =>
@@ -1380,6 +1380,10 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
       obtain ⟨hv, hM⟩ := ihb env v hE he
       exact ⟨hv, fun M hw hc hV => by simp only [tr]; exact hM M hw hc hV⟩
   | assumeAll _ _ _ _ ihb =>
+    intro env v hE he
+    obtain ⟨hv, hM⟩ := ihb env v hE (Inox.FMono.feval_propAssume_inv he).2
+    exact ⟨hv, fun M hw hc hV => by simp only [tr]; exact hM M hw hc hV⟩
+  | assumeAlls _ _ _ _ _ _ ihb =>
     intro env v hE he
     obtain ⟨hv, hM⟩ := ihb env v hE (Inox.FMono.feval_propAssume_inv he).2
     exact ⟨hv, fun M hw hc hV => by simp only [tr]; exact hM M hw hc hV⟩
@@ -1425,29 +1429,21 @@ any fuel. -/
 theorem call_ty (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) :
     ∀ (k : Nat) (n : Int), n.toNat = k → CallTy G O P D S n
   | 0, n, hn => by
-    refine ⟨?_, fun s hs happ f vs v hvs hc => ?_, fun s hs happ T f g c hT hf hg he => by
-      rcases hP.1 s hs with ⟨hf', -⟩ | ha
-      · rw [hf'] at happ; cases happ
-      · exact ha.2.2.2.2.2 T f g c hT hf hg he⟩
-    · intro s _ tenv vs v _ hc
+    refine ⟨?_, fun s hs happ f vs v hvs hc => ?_, fun s hs happ T f g c hT hf hg he =>
+      (hP.app hs happ).2.2.2.2.2 T f g c hT hf hg he⟩
+    · intro s _ _ tenv vs v _ hc
       rw [fcall_zero (by omega)] at hc
       cases hc
-    · rcases hP.1 s hs with ⟨hf, -⟩ | ha
-      · rw [hf] at happ; cases happ
-      · exact ha.2.2.2.1 n f vs v hvs hc
+    · exact (hP.app hs happ).2.2.2.1 n f vs v hvs hc
   | k + 1, n, hn => by
     have ih := call_ty hO hty hS hP k (n - 1) (by omega)
-    refine ⟨?_, fun s hs happ f vs v hvs hc => ?_, fun s hs happ T f g c hT hf hg he => by
-      rcases hP.1 s hs with ⟨hf', -⟩ | ha
-      · rw [hf'] at happ; cases happ
-      · exact ha.2.2.2.2.2 T f g c hT hf hg he⟩
+    refine ⟨?_, fun s hs happ f vs v hvs hc => ?_, fun s hs happ T f g c hT hf hg he =>
+      (hP.app hs happ).2.2.2.2.2 T f g c hT hf hg he⟩
     rotate_left
-    · rcases hP.1 s hs with ⟨hf, -⟩ | ha
-      · rw [hf] at happ; cases happ
-      · exact ha.2.2.2.1 n f vs v hvs hc
-    intro s hs tenv vs v hvs hc
+    · exact (hP.app hs happ).2.2.2.1 n f vs v hvs hc
+    intro s hs hp tenv vs v hvs hc
     have hn : ¬n ≤ 0 := by omega
-    rcases hP.1 s hs with ⟨-, ⟨body, hbody, hbty⟩ | ⟨g, hg, hgT⟩ | hfl⟩ | ha
+    rcases hP.np hs hp with ⟨-, ⟨body, hbody, hbty⟩ | ⟨g, hg, hgT⟩ | hfl⟩ | ha
     rotate_left 2
     · exact absurd hc (hfl.no_call _ _ _ _)
     · exact absurd hc (ha.no_call _ _ _ _)
@@ -1542,14 +1538,14 @@ the application of the first value to the others, where the applications of func
 `s`. -/
 def SRes (G : Graph) (O : Oracle) (P : Program) (n : Int) (s : Sig) (vs : List Value)
     (v : Value) : Prop :=
-  fcall G O P n s.name [] [] vs = .Ok v ∨
+  (s.prop = false ∧ fcall G O P n s.name [] [] vs = .Ok v) ∨
     (s.app = true ∧ ∃ f xs, vs = f :: xs ∧ fapply G O P n f xs = .Ok v)
 
 theorem SRes.mono {G : Graph} {O : Oracle} {P : Program} {n m : Int} {s : Sig}
     {vs : List Value} {v : Value} (hO : O.Sound) (h : SRes G O P n s vs v) (hnm : n ≤ m) :
     SRes G O P m s vs v := by
-  rcases h with h | ⟨ha, f, xs, rfl, h⟩
-  · exact .inl ((fcall_mono_all hO hnm _ _ _ _).ok h)
+  rcases h with ⟨hp, h⟩ | ⟨ha, f, xs, rfl, h⟩
+  · exact .inl ⟨hp, (fcall_mono_all hO hnm _ _ _ _).ok h⟩
   · exact .inr ⟨ha, f, xs, rfl, (fapply_mono_all hO hnm _ _).ok h⟩
 
 /-- A result of a function is that of its call, or that of an application where the
@@ -1557,22 +1553,28 @@ applications of function values call it. -/
 theorem sres_cases {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     (hP : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) {n : Int} {vs : List Value} {v : Value}
     (h : SRes G O P n s vs v) :
-    (s.app = false ∧ fcall G O P n s.name [] [] vs = .Ok v) ∨
+    (s.app = false ∧ s.prop = false ∧ fcall G O P n s.name [] [] vs = .Ok v) ∨
       (AppSig G O P D s ∧ ∃ f xs, vs = f :: xs ∧ fapply G O P n f xs = .Ok v) := by
-  rcases hP.1 s hs with ⟨hf, -⟩ | ha
-  · rcases h with h | ⟨happ, -⟩
-    · exact .inl ⟨hf, h⟩
-    · rw [hf] at happ; cases happ
-  · rcases h with h | ⟨-, h⟩
+  rcases h with ⟨hp, h⟩ | ⟨happ, h⟩
+  · rcases hP.np hs hp with ⟨hf, -⟩ | ha
+    · exact .inl ⟨hf, hp, h⟩
     · exact absurd h (ha.no_call _ _ _ _)
-    · exact .inr ⟨ha, h⟩
+  · exact .inr ⟨hP.app hs happ, h⟩
 
 /-- A result of a function that is no dispatcher is that of its call. -/
 theorem SRes.call_of {G : Graph} {O : Oracle} {P : Program} {n : Int} {s : Sig}
     {vs : List Value} {v : Value} (h : SRes G O P n s vs v) (hf : s.app = false) :
     fcall G O P n s.name [] [] vs = .Ok v := by
-  rcases h with h | ⟨happ, -⟩
+  rcases h with ⟨-, h⟩ | ⟨happ, -⟩
   · exact h
+  · rw [hf] at happ; cases happ
+
+/-- A function that is no dispatcher and has a result is no predicate. -/
+theorem SRes.prop_of {G : Graph} {O : Oracle} {P : Program} {n : Int} {s : Sig}
+    {vs : List Value} {v : Value} (h : SRes G O P n s vs v) (hf : s.app = false) :
+    s.prop = false := by
+  rcases h with ⟨hp, -⟩ | ⟨happ, -⟩
+  · exact hp
   · rw [hf] at happ; cases happ
 
 /-- A result of a function that has a body is that of its call. -/
@@ -1580,7 +1582,7 @@ theorem SRes.call {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : Li
     {n : Int} {s : Sig} {vs : List Value} {v : Value} (h : SRes G O P n s vs v)
     (hP : ProgTy G O D S P) (hs : s ∈ S) {body : Expr} (hb : HasBody G P s body) :
     fcall G O P n s.name [] [] vs = .Ok v := by
-  rcases sres_cases hP hs h with ⟨-, h⟩ | ⟨ha, -⟩
+  rcases sres_cases hP hs h with ⟨-, -, h⟩ | ⟨ha, -⟩
   · exact h
   · obtain ⟨-, -, hp, -⟩ := ha
     cases P with
@@ -1596,8 +1598,8 @@ theorem CallsOk.sres {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S :
     (h : SRes G O P n s vs v) :
     applyAll M (__smtx_model_eval M (.UConst (nm s.name) (s.toDef D).ty)) (vs.map (trV D)) =
       trV D v := by
-  rcases h with h | ⟨ha, f, xs, rfl, h⟩
-  · exact hc.1 s hs [] vs v hvs h
+  rcases h with ⟨hp, h⟩ | ⟨ha, f, xs, rfl, h⟩
+  · exact hc.1 s hs hp [] vs v hvs h
   · exact hc.2.1 s hs ha f xs v hvs h
 
 /-- A function that says where the applications of function values fail has no result. -/
@@ -1607,7 +1609,7 @@ theorem SRes.not_fail {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S 
   cases hf : s.fail
   · rfl
   have hF := hP.fails s hs hf
-  rcases h with h | ⟨happ, -⟩
+  rcases h with ⟨-, h⟩ | ⟨happ, -⟩
   · exact absurd h (hF.no_call _ _ _ _)
   · rw [hF.2.2.2.1] at happ; cases happ
 
@@ -1798,9 +1800,12 @@ theorem call_tenv (hP : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) (n : Int)
     fcall G O P n s.name [] tenv vs = fcall G O P n s.name [] [] vs := by
   by_cases hn : n ≤ 0
   · rw [fcall_zero hn, fcall_zero hn]
-  rcases hP.1 s hs with ⟨-, ⟨body, hbody, _⟩ | ⟨g, hg, _⟩ | ⟨-, hg, hp, -⟩⟩ | ⟨-, hg, hp, -⟩
+  rcases hP.cases hs with ⟨-, ⟨-, ⟨body, hbody, _⟩ | ⟨g, hg, _⟩ | ⟨-, hg, hp, -⟩⟩ |
+      ⟨-, hg, hp, -⟩⟩ | ⟨-, -, -, -, body, hbody⟩
   · rw [fcall_body hbody hn, fcall_body hbody hn]; simp only [bind_types]
   · rw [fcall_graph hg hn, fcall_graph hg hn]
+  rotate_left 2
+  · rw [fcall_body hbody hn, fcall_body hbody hn]; simp only [bind_types]
   all_goals
     cases P with
     | Program fs _ _ _ _ _ =>
@@ -1871,15 +1876,15 @@ theorem callsOk_of (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
     (hIf : ∀ s ∈ S, s.fail = true → ∀ f vs, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
       I (s.toDef D) ((f :: vs).map (trV D)) = .Boolean (decide (Fails G O P f vs))) :
     CallsOk G O P D S n (Model.star (defs D S) I M0 cd N) := by
-  refine ⟨fun s hs tenv vs v hvs hc => ?_, fun s hs happ f vs v hvs hc => ?_,
+  refine ⟨fun s hs hp tenv vs v hvs hc => ?_, fun s hs happ f vs v hvs hc => ?_,
     fun s hs hfl f vs hvs => ?_⟩
   rotate_left 2
   · have hv : HasV D (.BoolV (decide (Fails G O P f vs))) s.ret := by
       rw [(hP.fails s hs hfl).1]; trivial
     exact star_apply hS I M0 N cd hs hvs hv (hIf s hs hfl f vs hvs)
   · rw [call_tenv hP hs] at hc
-    exact star_apply hS I M0 N cd hs hvs ((call_ty' hO hty hS hP n).1 s hs [] vs v hvs hc)
-      (hIn s hs vs v hvs (.inl hc))
+    exact star_apply hS I M0 N cd hs hvs ((call_ty' hO hty hS hP n).1 s hs hp [] vs v hvs hc)
+      (hIn s hs vs v hvs (.inl ⟨hp, hc⟩))
   · exact star_apply hS I M0 N cd hs hvs ((call_ty' hO hty hS hP n).2.1 s hs happ f vs v hvs hc)
       (hIn s hs _ v hvs (.inr ⟨happ, f, vs, rfl, hc⟩))
 
@@ -1990,6 +1995,7 @@ those of `s`, and its term equates the constant of `s` applied to them with the 
 the body of `s`. -/
 def EqFor (G : Graph) (P : Program) (D : List Data) (S : List Sig) (s : Sig) (e : Equation) :
     Prop :=
+  s.prop = false ∧
   ∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret ∧ e.params = ptys D s.params ∧
     __eo_to_smt e.term = .eq
       (spine (.UConst (nm s.name) (s.toDef D).ty) ((ptys D s.params).map fun q => .UConst q.1 q.2))
@@ -2124,10 +2130,10 @@ theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
     {M0 N : SmtModel} (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N)
     (hu : N.usortDom = M0.usortDom) : ∀ (k : Nat) (n : Int), n.toNat = k → CallCongr G O P D S n
   | 0, n, hn => fun s hs vs vs' v v' hvs hvs' hm hc hc' => by
-    rcases sres_cases hP hs hc with ⟨-, hc⟩ | ⟨ha, f, xs, rfl, hca⟩
+    rcases sres_cases hP hs hc with ⟨-, -, hc⟩ | ⟨ha, f, xs, rfl, hca⟩
     · rw [fcall_zero (by omega)] at hc
       cases hc
-    · rcases sres_cases hP hs hc' with ⟨hf, -⟩ | ⟨-, f', xs', rfl, hca'⟩
+    · rcases sres_cases hP hs hc' with ⟨hf, -, -⟩ | ⟨-, f', xs', rfl, hca'⟩
       · rw [ha.1] at hf; cases hf
       · obtain ⟨m, w, hw, he⟩ := ha.2.2.2.2.1 n f xs v f' xs' hvs hvs' hm hca
         rw [Inox.FMono.fapply_ok_unique hO hca' hw]
@@ -2135,14 +2141,14 @@ theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
   | k + 1, n, hn => by
     have ih := call_congr hO hty hS hP cd hM0 hN hu k (n - 1) (by omega)
     intro s hs vs vs' v v' hvs hvs' hm hc hc'
-    rcases sres_cases hP hs hc with ⟨hf, hc⟩ | ⟨ha, f, xs, rfl, hca⟩
+    rcases sres_cases hP hs hc with ⟨hf, hp, hc⟩ | ⟨ha, f, xs, rfl, hca⟩
     rotate_left
-    · rcases sres_cases hP hs hc' with ⟨hf, -⟩ | ⟨-, f', xs', rfl, hca'⟩
+    · rcases sres_cases hP hs hc' with ⟨hf, -, -⟩ | ⟨-, f', xs', rfl, hca'⟩
       · rw [ha.1] at hf; cases hf
       · obtain ⟨m, w, hw, he⟩ := ha.2.2.2.2.1 n f xs v f' xs' hvs hvs' hm hca
         rw [Inox.FMono.fapply_ok_unique hO hca' hw]
         exact he
-    rcases sres_cases hP hs hc' with ⟨-, hc'⟩ | ⟨ha, -⟩
+    rcases sres_cases hP hs hc' with ⟨-, -, hc'⟩ | ⟨ha, -⟩
     rotate_left
     · rw [ha.1] at hf; cases hf
     have hw : model_wf (Model.star (defs D S) (interpAt G O P D S (n - 1)) M0 cd N) :=
@@ -2151,7 +2157,7 @@ theorem call_congr (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
         (Model.star (defs D S) (interpAt G O P D S (n - 1)) M0 cd N) :=
       callsOk_of hO hty hS hP _ M0 N cd (n - 1) (fun s hs vs v hvs hc => interpAt_eq hS hP ih hs hvs hc)
         fun s hs hfl f vs hvs => failInterp_fail hS hs hfl (hP.fails s hs hfl) hvs _
-    rcases hP.1 s hs with ⟨-, ⟨body, hlook, hbty⟩ | ⟨g, hg, hgT⟩ | hfl⟩ | ha
+    rcases hP.np hs hp with ⟨-, ⟨body, hlook, hbty⟩ | ⟨g, hg, hgT⟩ | hfl⟩ | ha
     rotate_left 2
     · exact absurd hc (hfl.no_call _ _ _ _)
     · rw [ha.1] at hf; cases hf
@@ -2179,11 +2185,11 @@ theorem goodOn_callsV (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
     GoodOn (okCallV G O P D S) eqs M := by
   intro e he ws hws
   obtain ⟨s, hs, hfor⟩ := hE e he
-  obtain ⟨body, hbody, hbty, hpe, hterm⟩ := hfor
+  obtain ⟨hp, body, hbody, hbty, hpe, hterm⟩ := hfor
   rw [hterm, eval_eq_term]
   refine ⟨eval_eq_bool _ _, fun hok => ?_⟩
   rw [hpe] at hws ⊢
-  obtain ⟨vs, hvs, rfl, n, v, hc⟩ := hok s hs ⟨body, hbody, hbty, hpe, hterm⟩
+  obtain ⟨vs, hvs, rfl, n, v, hc⟩ := hok s hs ⟨hp, body, hbody, hbty, hpe, hterm⟩
   obtain ⟨hwf', hcallsT, hVgen⟩ := bound_model (G := G) (O := O) (P := P) hS hs hw hvs
   have hnd : ((ptys D s.params).map Prod.fst).Nodup := by
     have : (ptys D s.params).map Prod.fst = (s.params.map Prod.fst).map nm := by
@@ -2194,7 +2200,7 @@ theorem goodOn_callsV (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
     simpa [ptys] using hvs.length_eq
   have hl := eval_consts M (ptys D s.params) (vs.map (trV D)) [] hnd hlen (by simp)
   rw [List.nil_append] at hl
-  rw [eval_spine _ _ _ rfl, hl, (hcallsT n (hcalls0 n)).1 s hs [] vs v hvs hc]
+  rw [eval_spine _ _ _ rfl, hl, (hcallsT n (hcalls0 n)).1 s hs hp [] vs v hvs hc]
   obtain ⟨hvT, hvM⟩ := call_eval hO hty hS hP hs hbody hbty hw (hcalls0 (n - 1)) hvs hc
   rw [hvM]
   exact eval_eq_self hS.data hvT
@@ -2209,7 +2215,7 @@ theorem goodOn_calls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : P
   have hg := goodOn_callsV hO hty hS hP hE hw hcalls0 e he ws hws
   refine ⟨hg.1, fun hok => hg.2 fun s hs hfor => ?_⟩
   have hfor' := hfor
-  obtain ⟨_, _, _, hpe, _⟩ := hfor'
+  obtain ⟨_, _, _, _, hpe, _⟩ := hfor'
   rw [hpe] at hws
   obtain ⟨vs, hvs, rfl⟩ := typed_inv hS.data hdis.data (hS.params s hs) (hdis.params s hs) hws
   exact ⟨vs, hvs, rfl, hok s hs hfor vs hvs rfl⟩

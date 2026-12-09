@@ -1379,7 +1379,7 @@ private theorem reach_invoke (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
     {s : Sig} {args : List Expr} (hs : findSig S s.name = some s)
     (hl : args.length = s.params.length)
-    (hargs : ∀ p ∈ args.zip (s.params.map Prod.snd), HasTy D S Γ p.1 p.2)
+    (hargs : ∀ p ∈ args.zip (s.params.map Prod.snd), HasTy D S Γ p.1 p.2) (hp : s.prop = false)
     (ih : ∀ p ∈ args.zip (s.params.map Prod.snd), Reach G O P D S n Γ p.1) :
     Reach G O P D S n Γ (.FunctionInvocation s.name [] args) := by
   have hPD := hP.data
@@ -1395,7 +1395,7 @@ private theorem reach_invoke (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       (fun p hp => ev hO hty hS hPD hct (hargs p hp)) hvs
     rw [call_tenv hP hmem] at he
     exact ⟨s, hmem, _, vs, hr.2.symm,
-      (through_list hT args _ hlen hargs).trans (hvsM M hw hc hV), hvsT, n, v, .inl he⟩
+      (through_list hT args _ hlen hargs).trans (hvsM M hw hc hV), hvsT, n, v, .inl ⟨hp, he⟩⟩
   · split at hr <;> simp [reachesW] at hr
   · exact reach_list hE hw hc hV hN hT hK args _ vs ih hlen hvs hr
 
@@ -1458,6 +1458,15 @@ private theorem reach_assume {n : Int} {Γ : List (Id × Ty)} {p b : Expr}
 private theorem reach_assumeAll {n : Int} {Γ : List (Id × Ty)} {x : Id} {T : Ty} {q b : Expr}
     (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.PropAssume (.Forall [.Param x T] q) b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  replace he := (Inox.FMono.feval_assume_inv he).2
+  simp only [tr] at hr
+  exact ihb env v hE he M hw hc hV N w hN hT K hK c hr
+
+/-- The case of a universal assumption of several parameters of `called_of_reachesW`. -/
+private theorem reach_assumeAlls {n : Int} {Γ : List (Id × Ty)} {ps : List Param} {q b : Expr}
+    (ihb : Reach G O P D S n Γ b) :
+    Reach G O P D S n Γ (.PropAssume (.Forall ps q) b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
   replace he := (Inox.FMono.feval_assume_inv he).2
   simp only [tr] at hr
@@ -1653,10 +1662,11 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
   | setDiff _ _ _ ihs ihu => exact reach_setDiff ihs ihu
   | mapApply _ _ ihm ihk => exact reach_mapApply ihm ihk
   | mapUpdated _ _ _ ihm ihk ihw => exact reach_mapUpdated ihm ihk ihw
-  | invoke hs hl hargs ih => exact reach_invoke hO hty hS hP hct hs hl hargs ih
+  | invoke hs hl hargs hp ih => exact reach_invoke hO hty hS hP hct hs hl hargs hp ih
   | app hs hf hl hargs ihf ih => exact reach_app hO hty hS hP hct hs hf hl hargs ihf ih
   | assume _ _ _ ihb => exact reach_assume ihb
   | assumeAll _ _ _ _ ihb => exact reach_assumeAll ihb
+  | assumeAlls _ _ _ _ _ _ ihb => exact reach_assumeAlls ihb
   | adt hk hl _ ih => exact reach_adt hk hl ih
   | tuple hTT hl hes ih => exact reach_tuple hTT hl hes ih
   | tupSel hta _ _ ih => exact reach_tupSel hS hta ih
@@ -1711,15 +1721,19 @@ section Assumed
 variable (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
 
 /-- What an assumption that evaluation goes through, of term `φ` through `w`, says: `φ` is true
-in `N`, or the assumption is a universal quantifier (`HasTy.assumeAll`), which is true for Inox
-in `env`. The term of a quantifier has a binder, so `Through` says nothing of it: only its
+in `N`, or the assumption is a universal quantifier (`HasTy.assumeAll`, `HasTy.assumeAlls`),
+which is true for Inox in `env`. The term of a quantifier has a binder, so `Through` says nothing of it: only its
 instances are facts (`Inox/Reached.lean`). -/
 def AHolds (n : Int) (Γ : List (Id × Ty)) (env : Env) (w : SmtTerm → SmtTerm) (N : SmtModel)
     (φ : SmtTerm) : Prop :=
   ((BinderFree w → noBinder φ = true) ∧ __smtx_model_eval N φ = SmtValue.Boolean true) ∨
-    ∃ x T q, QBinder D S x T ∧ HasTy D S ((x, T) :: Γ) q .BooleanType ∧
+    (∃ x T q, QBinder D S x T ∧ HasTy D S ((x, T) :: Γ) q .BooleanType ∧
       w (tr D S Γ (.Forall [.Param x T] q)) = φ ∧
-      asmC G O P env [.Param x T] q = some true
+      asmC G O P env [.Param x T] q = some true) ∨
+    ∃ ps q, 1 < ps.length ∧ (∀ p ∈ ps, QBinder D S p.1 p.2) ∧ (ps.map Prod.fst).Nodup ∧
+      HasTy D S (ps ++ Γ) q .BooleanType ∧
+      w (tr D S Γ (.Forall (ps.map fun p => .Param p.1 p.2) q)) = φ ∧
+      asmC G O P env (ps.map fun p => .Param p.1 p.2) q = some true
 
 /-- What `holds_of_assumesW` says of `e`: where it has a value, the assumptions that its
 evaluation goes through hold. -/
@@ -2559,7 +2573,20 @@ private theorem assumed_assumeAll {n : Int} {Γ : List (Id × Ty)} {x : Id} {T :
   obtain ⟨hy, he⟩ := Inox.FMono.feval_assume_inv he
   simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
   rcases hr with (hr | hr) | hr
-  · exact .inr ⟨_, _, _, hB, hq, hr, hy⟩
+  · exact .inr (.inl ⟨_, _, _, hB, hq, hr, hy⟩)
+  · simp [assumesW] at hr
+  · exact ihb env v hE he M hw hc hV N w hN hT K hK φ hr
+
+/-- The case of a universal assumption of several parameters of `holds_of_assumesW`. -/
+private theorem assumed_assumeAlls {n : Int} {Γ : List (Id × Ty)} {ps : List (Id × Ty)} {q b : Expr}
+    (hne : 1 < ps.length) (hB : ∀ p ∈ ps, QBinder D S p.1 p.2) (hn : (ps.map Prod.fst).Nodup)
+    (hq : HasTy D S (ps ++ Γ) q .BooleanType) (ihb : Assumed G O P D S n Γ b) :
+    Assumed G O P D S n Γ (.PropAssume (.Forall (ps.map fun p => .Param p.1 p.2) q) b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK φ hr
+  obtain ⟨hy, he⟩ := Inox.FMono.feval_assume_inv he
+  simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
+  rcases hr with (hr | hr) | hr
+  · exact .inr (.inr ⟨_, _, hne, hB, hn, hq, hr, hy⟩)
   · simp [assumesW] at hr
   · exact ihb env v hE he M hw hc hV N w hN hT K hK φ hr
 
@@ -2687,10 +2714,11 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   | setDiff _ _ _ ihs ihu => exact assumed_setDiff ihs ihu
   | mapApply _ _ ihm ihk => exact assumed_mapApply ihm ihk
   | mapUpdated _ _ _ ihm ihk ihw => exact assumed_mapUpdated ihm ihk ihw
-  | invoke _ hl _ ih => exact assumed_invoke hl ih
+  | invoke _ hl _ _ ih => exact assumed_invoke hl ih
   | app _ _ hl _ ihf ih => exact assumed_app hl ihf ih
   | assume htp _ ihp ihb => exact assumed_assume hO hty hS hPD hct htp ihp ihb
   | assumeAll hB hq _ _ ihb => exact assumed_assumeAll hB hq ihb
+  | assumeAlls hne hB hn hq _ _ ihb => exact assumed_assumeAlls hne hB hn hq ihb
   | adt _ hl _ ih => exact assumed_adt hl ih
   | tuple _ hl _ ih => exact assumed_tuple hl ih
   | isCons _ _ ih => exact assumed_isCons ih

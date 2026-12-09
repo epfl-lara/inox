@@ -45,7 +45,7 @@ theorem no_input_solution_lowered {O : Oracle} (sound : LogosSound) (hO : O.Soun
   intro vs hsol
   obtain ⟨G, vs', hG, hU, htrustF, hs⟩ := hlow vs hsol
   exact no_solution_of_reachedTr (Rf := []) (Rr := []) (typed := false) (Ra := []) (Ls := [])
-    (extra := []) (fe := fe) sound hO hty hAccept hr hcheck htrust hsrc hapart hG hU (fun _ he => by cases he)
+    (extra := []) (fe := fe) sound hO hty hAccept hr hcheck htrust hsrc hapart (by simp [propsOk]) hG hU (fun _ he => by cases he)
     (fun _ => sigsR_app (by rw [Inox.termSteps_fns hr])) htrustF vs' (fun h => by cases h) (fun _ _ => raOk_nil _ _ _ _ _ _) (fun _ _ _ h => by cases h)
     (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h) hs
 

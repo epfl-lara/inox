@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Bridge
 import Inox.Quant
+import Inox.Props
 import Inox.Codes
 import Cpc.Proofs.TypePreservation.Nonvacuity
 
@@ -141,12 +142,22 @@ def BaseFor (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (qs : List Exp
     ∃ p ∈ condsE q, HasTy D S Γ p .BooleanType ∧ __eo_to_smt t = tr D S Γ p
 
 /-- The values `vs` of the free variables `Γ` are a solution of the query `qs`: each of its
-expressions evaluates to `true`, with some fuel. -/
+expressions holds, with some fuel. An expression that is a Boolean holds where it evaluates to
+`true` (`feval_of_truth_q`). -/
 def Solution (G : Graph) (O : Oracle) (P : Program) (D : List Data) (Γ : List (Id × Ty))
     (qs : List Expr) (vs : List Value) : Prop :=
   List.Forall₂ (HasV D) vs (Γ.map Prod.snd) ∧
     ∃ bs, bind_all (Γ.map Prod.fst) vs = .Ok bs ∧
-      ∀ q ∈ qs, ∃ n, feval G O P n (Env.Env [] bs) q = .Ok (.BoolV true)
+      ∀ q ∈ qs, ∃ n, ftruth G O P n (Env.Env [] bs) q = .Ok true
+
+/-- An expression of the query of `QTy` holds or fails as it evaluates to `true` or `false`. -/
+theorem feval_of_truth_q (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {q q' : Expr} (hq : QTy D S Γ q q') {env : Env}
+    (hE : EnvTy D Γ env) {n : Int} {b : Bool} (h : ftruth G O P n env q = .Ok b) :
+    feval G O P n env q = .Ok (.BoolV b) :=
+  Inox.FMono.ftruth_bool h fun v hv =>
+    bool_of_ev (ev hO hty hS hP.data (call_ty' hO hty hS hP n) (hasTy_of_q hq)) hE v
+      (eval_of_q hq _ _ hv)
 
 /-- The query has no solution: if the checker accepts a certificate whose defining equations are
 those of the functions of `S` in `P` (`hE`) and whose base clauses are the translations of the
@@ -163,6 +174,7 @@ theorem no_solution (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping) (hS 
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hkeeps : r.keeps = true)
     (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor G P D S s e)
     {Γ : List (Id × Ty)} (hΓ : VarsFresh D S Γ) {qs : List Expr} (hbase : BaseFor D S Γ qs r.base)
+    (hqs : ∀ q ∈ qs, ∃ q', QTy D S Γ q q')
     (hfacts : FactsHoldExcept (Good r.equations) r.covered (extend r.base r.fresh) r.facts) :
     ∀ vs, ¬ Solution G O P D Γ qs vs := by
   intro vs ⟨hvs, bs, hbs, hsol⟩
@@ -175,6 +187,12 @@ theorem no_solution (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping) (hS 
   intro t ht
   obtain ⟨q, hq, h⟩ := hbase t ht
   obtain ⟨n, hn⟩ := hsol q hq
+  have hE : EnvTy D Γ (Env.Env [] bs) := by
+    intro x T hx w hw'
+    obtain ⟨u, hu, huT⟩ := bind_lookup Γ vs bs hbs hvs x T hx
+    rw [lookup_var_det hw' hu]; exact huT
+  obtain ⟨q₀, hq₀⟩ := hqs q hq
+  have hn := feval_of_truth_q hO hty hS hP hq₀ hE hn
   rcases h with ⟨q', hqq, htr⟩ | ⟨p, hp, hpt, htr⟩
   · exact ⟨q', hasTy_of_q hqq, htr.trans (tr_of_q hqq), n, eval_of_q hqq _ _ hn⟩
   · exact ⟨p, hpt, htr, n, eval_of_pHolds hpt (cond_eval q hn p hp)⟩

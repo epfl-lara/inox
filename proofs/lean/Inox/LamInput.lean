@@ -760,7 +760,7 @@ def lamOk (D : List Data) (S : List Sig) (eqs : List Equation) (s : Shape) (D1 D
   (sigOf e).name == s.f && eqCheck D S e &&
     S.any (fun s' => s'.name == (sigOf e).name &&
       Inox.Input.tysEq (s'.params.map Prod.snd) ((sigOf e).params.map Prod.snd) &&
-      Inox.Input.tyEq s'.ret (sigOf e).ret) &&
+      Inox.Input.tyEq s'.ret (sigOf e).ret && !s'.prop) &&
     match (sigOf e).params with
     | [(y, .IntegerType), (p, .IntegerType)] =>
       p != y && S.all (fun s' => s'.name != y && s'.name != p) &&
@@ -921,8 +921,7 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       cases h2
     · rfl
   have hB : ∀ e ∈ r.equations, HasBody G P (sigOf e) (bodyOf e) := fun e he =>
-    (eqBody_of_checkR [] (U := freeSigs r) (extra := []) (fe := R.funEq) hD hF hS' he
-      (List.all_eq_true.mp hE' e he) (hGe e he)).2.1
+    hasBody_of_eq [] (U := freeSigs r) (extra := []) (fe := R.funEq) hD hF hS' he (hGe e he)
   have hns := no_solution_of_reachedA (G := G) (extra := []) (fe := R.funEq) sound hO hty hAccept hr hcheck htrust
     hsrc hreached hGe
     ⟨(fun sg hsg => by
@@ -989,7 +988,7 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     rw [hbs bs hb]
     have hok := hlams e he
     simp only [lamOk, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at hok
-    obtain ⟨⟨⟨hname, heq⟩, sg, hsg, ⟨hsn, hsp⟩, hsr⟩, hm⟩ := hok
+    obtain ⟨⟨⟨hname, heq⟩, sg, hsg, ⟨⟨hsn, hsp⟩, hsr⟩, hsnp⟩, hm⟩ := hok
     have heq' := heq
     simp only [eqCheck, Bool.and_eq_true, decide_eq_true_eq] at heq'
     obtain ⟨⟨⟨hp, ht⟩, hk⟩, hi'⟩ := heq'
@@ -1002,7 +1001,8 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     obtain ⟨⟨hpy, hfr⟩, hcase⟩ := hm
     obtain ⟨hyin, hout⟩ := lam_out h12 hcase
     generalize hDk : gD D1 D2 (code s y) = Dk at hout
-    refine ⟨⟨sg, hsg, hsn, Inox.Input.tysEq_eq hsp, Inox.Input.tyEq_eq hsr⟩, ?_, ?_, ?_, hp, ht,
+    refine ⟨⟨sg, hsg, hsn, Inox.Input.tysEq_eq hsp, Inox.Input.tyEq_eq hsr, by simpa using hsnp⟩,
+      ?_, ?_, ?_, hp, ht,
       ?_⟩
     · rw [hps]
       simp [Ne.symm hpy]
@@ -1157,9 +1157,9 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       intro q hq'
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hq'
       rcases hq' with rfl | rfl
-      · refine ⟨1, ?_⟩
+      · refine ⟨1, Inox.FMono.ftruth_of_bool ?_⟩
         simp [fevalA, feval_boolA, env_vars, hl.1, hl.2.1, hO.value_eq]
-      · refine ⟨1, ?_⟩
+      · refine ⟨1, Inox.FMono.ftruth_of_bool ?_⟩
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hya hyb
         rcases hya with ha | ha <;> rcases hyb with hb | hb
         · exact absurd (ha.trans hb.symm) hab

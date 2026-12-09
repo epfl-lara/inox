@@ -39,7 +39,7 @@ def noFailB (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (Ls : List Equ
     match smtArgs φ with
     | l :: us =>
       us.all (fun u => decide (__smtx_typeof u = .Int)) &&
-        S.any fun s => decide (smtHead φ = .UConst (nm s.name) (s.toDef D).ty) &&
+        S.any fun s => decide (smtHead φ = .UConst (nm s.name) (s.toDef D).ty) && !s.prop &&
           simpleEqs (s.params.map Prod.snd) ((l :: us).map fun _ => .IntegerType) &&
           match gvar D Γ l with
           | some (x, .IntegerType) => Ls.any fun e => totalB (bodyOf e) && intBool (sigOf e).ret &&
@@ -87,7 +87,7 @@ def witOfDefs (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (A B d : Smt
     let bv ← gvar D Γ b
     let ws ← as.mapM (gvar D Γ)
     let dv ← gvar D Γ d
-    if as = bs ∧ smtHead A = smtHead B ∧ (tysEqB D (s.params.map Prod.snd)
+    if as = bs ∧ smtHead A = smtHead B ∧ (!s.prop && tysEqB D (s.params.map Prod.snd)
         (av.2 :: ws.map Prod.snd) && tyEqB D bv.2 av.2 && simpleEq dv.2 .BooleanType) = true then
       some (s, av, bv, ws, dv)
     else none
@@ -221,7 +221,7 @@ def callClause (D : List Data) (eqs : List Equation) (t : SmtTerm) : Option SmtT
 
 /-- The clauses of the applications in the facts of functions of an assumption. -/
 def callClauses (r : TermSteps) (D : List Data) : List SmtTerm :=
-  ((r.facts.map __eo_to_smt).flatMap appTerms).eraseDups.filterMap (callClause D r.equations)
+  ((r.facts.map __eo_to_smt).flatMap appTerms).eraseDups.filterMap (callClause D (funEqs r))
 
 /-- The clause of whether the application of the function of failures of the witness `w` to the
 lambda `lv` and the arguments of the witness fails, where the equation `e` of the lambda has a
@@ -269,7 +269,7 @@ equations where they don't fail. -/
 def failClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     (Ls : List Equation) : List SmtTerm :=
   (witsOf r D S Γ).flatMap fun w => [w.2.1, w.2.2.1].flatMap fun lv =>
-    Ls.filterMap (failClause D r.equations w lv) ++ Ls.filterMap (lamFailClause D w lv)
+    Ls.filterMap (failClause D (funEqs r) w lv) ++ Ls.filterMap (lamFailClause D w lv)
 
 /-- The functions of failures: those of the witnesses. -/
 def failFnsOf (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) :
@@ -329,7 +329,7 @@ def closFailClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (I
       fun t => S.any fun sF =>
         sF.fail && decide (smtHead t = .UConst (nm sF.name) (sF.toDef D).ty)).eraseDups.flatMap
     fun t => (Lc.filterMap (closFailClause D S
-      (failK D S (r.equations.map fun e => (sigOf e, bodyOf e)) (r.equations.length + 1)) Γ · t)).flatMap
+      (failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1)) Γ · t)).flatMap
         (guardedAt t)
 
 /-- The failure term `t` is false as it is written: a disjunction of `false`. -/
@@ -371,7 +371,7 @@ def closValClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id
       fun t => Lc.any fun e =>
         decide (smtHead t = .UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)).eraseDups.flatMap
     fun t => (Lc.filterMap (closValClause D S
-      (failK D S (r.equations.map fun e => (sigOf e, bodyOf e)) (r.equations.length + 1)) Γ · t)).flatMap
+      (failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1)) Γ · t)).flatMap
         (guardedAt t)
 
 /-- The term and the type of an atom of the body of a lambda with the parameters `ps`: a literal of
@@ -506,7 +506,7 @@ def closHoldClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (I
       let K := (pathsOf r).under g
       ts.flatMap fun t => Lc.filterMap
         (closHoldClause D S
-          (failK D S (r.equations.map fun e => (sigOf e, bodyOf e)) (r.equations.length + 1)) Γ
+          (failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1)) Γ
           (reachedBy (pathsOf r).eqs (pathsOf r).base (guardedCalls r) K) K g · t)
     let U := under (.Boolean true)
     U ++ (factGuards r).flatMap fun g => (under g).filter fun c => match c with
@@ -521,7 +521,7 @@ def closHoldClausesOnce (r : TermSteps) (D : List Data) (S : List Sig) (Γ : Lis
   else
     let p := pathsOf r
     let J := guardedCalls r
-    let fk := failK D S (r.equations.map fun e => (sigOf e, bodyOf e)) (r.equations.length + 1)
+    let fk := failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1)
     let ts := ((p.defs.map Prod.snd ++ (r.facts.map __eo_to_smt).flatMap appTerms ++
         (r.base.map __eo_to_smt).flatMap appTerms).filter
       fun t => Lc.any fun e =>
@@ -641,8 +641,8 @@ def reachedCovered0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
   let J := guardedCallsL r D Lc
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
-  let qs := queryOf r.tuples (appIds r) r.query
-  let ok := fun φ => guardedEq r.equations J φ || p.assumed D S J φ ||
+  let qs := plainQuery r
+  let ok := fun φ => guardedEq (funEqs r) J φ || p.assumed D S J φ ||
     p.assumedQuery D S Γ qs R.isEmpty φ || p.refined D S J Rr φ || p.refinedA D S Γ J Ra φ ||
     p.lamEq D Γ J Ls φ || R.isEmpty && p.bodyInst D S J φ || p.lamClos J Lc φ ||
     p.unreach D S J φ
