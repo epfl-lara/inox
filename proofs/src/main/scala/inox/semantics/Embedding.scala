@@ -66,6 +66,18 @@ object Embedding {
     * evaluation doesn't decide. */
   def isProposition(e: Expr)(using Symbols): Boolean = isProposition(e, Set.empty, propVars.value)
 
+  /** The equality function of the sort of `t`, where it is a proposition: the equality of two
+    * values of the sort is then the call of the function on them, as it is for the solver, and
+    * not a comparison that evaluation makes. */
+  def propEquality(t: Type)(using Symbols): Option[TypedFunDef] = propEquality(t, Set.empty)
+
+  private def propEquality(t: Type, seen: Set[Identifier])(using symbols: Symbols): Option[TypedFunDef] = t match {
+    case adt: ADTType if adt.getSort.hasEquality =>
+      val tfd = adt.getSort.equality.get
+      if (!seen(tfd.id) && isProposition(tfd.fd.fullBody, seen + tfd.id, Set.empty)) Some(tfd) else None
+    case _ => None
+  }
+
   /** The variables in scope that are bound to propositions, where `expr` is in the body of
     * their `let`. */
   private val propVars = new scala.util.DynamicVariable[Set[Identifier]](Set.empty)
@@ -76,7 +88,8 @@ object Embedding {
     case Or(es) => es.exists(isProposition(_, seen, vars))
     case Implies(l, r) => isProposition(l, seen, vars) || isProposition(r, seen, vars)
     case Not(a) => isProposition(a, seen, vars)
-    case Equals(l, r) => isProposition(l, seen, vars) || isProposition(r, seen, vars) || hasFunctions(l.getType)
+    case Equals(l, r) => isProposition(l, seen, vars) || isProposition(r, seen, vars) || hasFunctions(l.getType) ||
+      propEquality(l.getType, seen).isDefined
     case IfExpr(_, t, f) => isProposition(t, seen, vars) || isProposition(f, seen, vars)
     case Assume(_, b) => isProposition(b, seen, vars)
     case Let(vd, v, b) => isProposition(b, seen, if (isProposition(v, seen, vars)) vars + vd.id else vars)
@@ -195,6 +208,9 @@ object Embedding {
       case ADT(id, tps, args) => for (ts <- types(tps); as <- all(args)) yield S.ADT(id, ts, as)
       case IsConstructor(a, id) => expr(a).map(S.IsConstructor(_, id))
       case ADTSelector(a, id) => expr(a).map(S.ADTSelector(_, id))
+      case Equals(l, r) if !isProposition(l) && !isProposition(r) && propEquality(l.getType).isDefined =>
+        val tfd = propEquality(l.getType).get
+        for (ts <- types(tfd.tps); a <- expr(l); b <- expr(r)) yield S.FunctionInvocation(tfd.id, ts, list(Seq(a, b)))
       case Equals(l, r) if !isProposition(l) && !isProposition(r) && hasFunctions(l.getType) =>
         two(l, r)(S.ExtEquals(_, _))
       case e @ Equals(l, r) if isProposition(e) => two(l, r)(S.PropEquals(_, _))
