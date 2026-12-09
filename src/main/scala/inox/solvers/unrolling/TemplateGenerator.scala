@@ -44,6 +44,14 @@ trait TemplateGenerator { self: Templates =>
     * body of the function where their polarity is known: the simplifier inlines the calls of the
     * function, for the polarity of its quantifiers, and keeps the equalities of the sort (see
     * `FormulaSimplifier.inlines`). */
+  /** What the equality function `tfd` is at `args`, where the type of its result says so:
+    * `p` at the arguments for the type `{ r: Boolean | r == p }`. */
+  protected def specifiedEquality(tfd: TypedFunDef, args: Seq[Expr]): Option[Expr] = tfd.returnType match {
+    case RefinementType(r, Equals(v, p)) if v == r.toVariable && !exprOps.variablesOf(p)(r.toVariable) =>
+      Some(exprOps.freshenLocals(exprOps.replaceFromSymbols((tfd.params.map(_.toVariable) zip args).toOrderedMap, p)))
+    case _ => None
+  }
+
   private def inlinedEquality(id: Identifier): Boolean =
     formulaSimplifier(using PurityOptions(context)).inlines(id)
 
@@ -958,9 +966,12 @@ trait TemplateGenerator { self: Templates =>
         // the equality symbol is of these terms: the equality is not unfolded, and still has
         // the rules of its symbol (see [[instantiateEquality]]).
         (e1.getType, pol) match {
-          case (adt: ADTType, Some(_)) if adt.getSort.hasEquality && inlinedEquality(adt.getSort.equality.get.id) =>
+          case (adt: ADTType, Some(_)) if adt.getSort.hasEquality &&
+              (specifiedEquality(adt.getSort.equality.get, Seq(re1, re2)).isDefined ||
+                inlinedEquality(adt.getSort.equality.get.id)) =>
             storeEquality(pathVar, re1, re2, defined = true)
-            val definition = adt.getSort.equality.get.applied(Seq(re1, re2)).inlined
+            val definition = specifiedEquality(adt.getSort.equality.get, Seq(re1, re2))
+              .getOrElse(adt.getSort.equality.get.applied(Seq(re1, re2)).inlined)
             rec(pathVar, definition, pol) match {
               // an equality that holds has its axioms, and nothing else to say
               case BooleanLiteral(true) =>

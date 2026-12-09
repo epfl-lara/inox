@@ -112,22 +112,50 @@ private class SetTheory[Trees <: ast.Trees](val trees: Trees) {
   })
   }
 
-  val EqualsID = FreshIdentifier("equals")
-  val SetEquals = mkFunDef(EqualsID)("T") { case Seq(aT) => (
-    Seq("s1" :: Set(aT), "s2" :: Set(aT)), BooleanType(), {
-    case Seq(s1, s2) => forall("y" :: aT) { y =>
-      E(ContainsID)(aT)(s1, y) === E(ContainsID)(aT)(s2, y)
+  // Whether each element of `elems` is in `s`.
+  val IncludedID = FreshIdentifier("included")
+  val Included = mkFunDef(IncludedID)("T") { case Seq(aT) => (
+    Seq("elems" :: Set(aT), "s" :: Set(aT)), BooleanType(), {
+    case Seq(elems, s) => if_ (elems.is(SumID)) {
+      E(IncludedID)(aT)(elems.getField(left), s) && E(IncludedID)(aT)(elems.getField(right), s)
+    } else_ {
+      if_ (elems.is(ElemID)) {
+        E(ContainsID)(aT)(s, elems.getField(value))
+      } else_ {
+        E(true)
+      }
     }
   })
   }
 
+  // Two sets are equal when they have the same elements, and one is a subset of another when
+  // its elements are in it. The bodies go through the elements, without a quantifier, so that
+  // they evaluate, and the quantifiers are in the types of the results, which is what the
+  // solver reasons with.
+  val EqualsID = FreshIdentifier("equals")
+  val SetEquals = mkFunDef(EqualsID)("T") { case Seq(aT) =>
+    val s1 = "s1" :: Set(aT)
+    val s2 = "s2" :: Set(aT)
+    val res = "res" :: BooleanType()
+    (Seq(s1, s2),
+      RefinementType(res, res.toVariable === forall("y" :: aT) { y =>
+        E(ContainsID)(aT)(s1.toVariable, y) === E(ContainsID)(aT)(s2.toVariable, y)
+      }), {
+      case Seq(s1, s2) => E(IncludedID)(aT)(s1, s2) && E(IncludedID)(aT)(s2, s1)
+    })
+  }
+
   val SubsetID = FreshIdentifier("subset")
-  val Subset = mkFunDef(SubsetID)("T") { case Seq(aT) => (
-    Seq("s1" :: Set(aT), "s2" :: Set(aT)), BooleanType(), {
-    case Seq(s1, s2) => forall("y" :: aT) { y =>
-      E(ContainsID)(aT)(s1, y) ==> E(ContainsID)(aT)(s2, y)
-    }
-  })
+  val Subset = mkFunDef(SubsetID)("T") { case Seq(aT) =>
+    val s1 = "s1" :: Set(aT)
+    val s2 = "s2" :: Set(aT)
+    val res = "res" :: BooleanType()
+    (Seq(s1, s2),
+      RefinementType(res, res.toVariable === forall("y" :: aT) { y =>
+        E(ContainsID)(aT)(s1.toVariable, y) ==> E(ContainsID)(aT)(s2.toVariable, y)
+      }), {
+      case Seq(s1, s2) => E(IncludedID)(aT)(s1, s2)
+    })
   }
 
   val setSort = mkSort(SetID, HasADTEquality(EqualsID))("T") {
@@ -138,7 +166,7 @@ private class SetTheory[Trees <: ast.Trees](val trees: Trees) {
     )
   }
 
-  val extraFunctions = Seq(Contains, Remove, Add, Union, Difference, Intersect, SetEquals, Subset)
+  val extraFunctions = Seq(Contains, Remove, Add, Union, Difference, Intersect, Included, SetEquals, Subset)
   val extraSorts = Seq(setSort)
 }
 

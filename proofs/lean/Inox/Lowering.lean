@@ -114,6 +114,20 @@ structure Definition where
   params : List String
   arguments : List String
   body : Sexp
+  /-- What the type of the result says that the result is: `p` for the range
+  `(! Bool :var r :restrict (= r p))`, where `p` doesn't have `r`. -/
+  specified : Option Sexp := none
+
+/-- Whether the atom `r` is in `e`. -/
+partial def hasAtom (r : String) : Sexp → Bool
+  | .atom a => a == r
+  | .expr es => es.any (hasAtom r)
+
+/-- What a range says that the result is (`Definition.specified`). -/
+def specifiedBy : Sexp → Option Sexp
+  | .expr [.atom "!", .atom "Bool", .atom ":var", .atom r, .atom ":restrict",
+      .expr [.atom "=", .atom r', p]] => if r == r' && !hasAtom r p then some p else none
+  | _ => none
 
 /-- What the source of a template is of: `(function <call> <body>)`, `(definition <call> [(names
 (<name> <subterm>) ..)])` or `(expression <term>)`, each with an optional `(where (l r) ..)` at its
@@ -184,18 +198,20 @@ def definitionsOf (d : Sexp) : Lower (List (String × Definition)) := do
     | .expr [.atom f, .expr xs, range] => do pure (f, [], ← parameters xs, range)
     | other => refuse s!"{text other} is not the signature of a function"
   match d with
-  | .expr [.atom k, .atom f, .expr xs, _, body] =>
-    if k == "define-fun" || k == "define-fun-rec" then pure [(f, ⟨[], (← parameters xs).map (·.1), body⟩)]
-    else pure []
-  | .expr [.atom k, .expr [.atom "par", .expr ps, .expr [.atom f, .expr xs, _, body]]] =>
+  | .expr [.atom k, .atom f, .expr xs, range, body] =>
     if k == "define-fun" || k == "define-fun-rec" then
-      pure [(f, ⟨← ps.mapM (atomOf "a sort parameter"), (← parameters xs).map (·.1), body⟩)]
+      pure [(f, ⟨[], (← parameters xs).map (·.1), body, specifiedBy range⟩)]
+    else pure []
+  | .expr [.atom k, .expr [.atom "par", .expr ps, .expr [.atom f, .expr xs, range, body]]] =>
+    if k == "define-fun" || k == "define-fun-rec" then
+      pure [(f, ⟨← ps.mapM (atomOf "a sort parameter"), (← parameters xs).map (·.1), body,
+        specifiedBy range⟩)]
     else pure []
   | .expr [.atom "define-funs-rec", .expr decs, .expr bodies] =>
     if decs.length != bodies.length then refuse s!"{text d} is not a definition"
     (decs.zip bodies).mapM fun (dec, body) => do
-      let (f, ps, xs, _) ← signature dec
-      pure (f, ⟨ps, xs.map (·.1), body⟩)
+      let (f, ps, xs, range) ← signature dec
+      pure (f, ⟨ps, xs.map (·.1), body, specifiedBy range⟩)
   | .expr (.atom k :: _) =>
     if k == "define-fun" || k == "define-fun-rec" || k == "define-funs-rec" then refuse s!"{text d} is not a definition"
     else pure []
@@ -467,7 +483,7 @@ arguments, where each outermost subterm that is the right of a pair of `names` i
 pair. Sorts are compared without their refinements. It refuses a name that names no subterm of the
 body, and a subterm named twice. The uninterpreted functions of the body are those of its type
 arguments (`instanceOf`). -/
-def defined (call : Sexp) (names : List (Sexp × Sexp)) : Lower Sexp := do
+def defined (call : Sexp) (names : List (Sexp × Sexp)) (equality : Bool := false) : Lower Sexp := do
   let (f, sorts, args) ← match keyed call, call with
     | some (.atom f, .expr sorts, args), _ => pure (f, sorts, args)
     | _, .expr (.atom f :: args) => pure (f, [], args)
@@ -479,7 +495,10 @@ def defined (call : Sexp) (names : List (Sexp × Sexp)) : Lower Sexp := do
   if d.arguments.length != args.length then
     refuse s!"{text call} has {args.length} arguments, not {d.arguments.length}"
   let subst := Std.HashMap.ofList (d.params.zip sorts ++ d.arguments.zip args)
-  let body ← t.instanceOf (erase (instantiate subst d.body))
+  -- an equality function is what the type of its result says, where it says so: the solver
+  -- encodes that and not the body, which computes it
+  let meaning := if equality then d.specified.getD d.body else d.body
+  let body ← t.instanceOf (erase (instantiate subst meaning))
   let table := names.map fun (name, original) => (erase original, name)
   if (table.map (·.1)).eraseDups.length != table.length then refuse s!"the names of {text call} name a subterm twice"
   let (source, used) := (named table body).run []
@@ -493,8 +512,9 @@ def inlinedEquality : String := "inlined-equality!"
 
 /-- The lowering of the source `s` and of its `where`: a symbol of the template that the left of a
 pair names is kept. The application of the equality symbol of a sort means the call of the
-equality function of the sort, which the session doesn't have: its body, at the sorts and the
-arguments of the call, marked as such (`inlinedEquality`). -/
+equality function of the sort, which the session doesn't have: what the type of its result says
+that it is, or else its body, at the sorts and the arguments of the call, marked as such
+(`inlinedEquality`). -/
 def lowerSource (s : Source) : Lower Source := do
   let equalityCall (r : Sexp) : Bool := match keyed r, r with
     | some (.atom f, _, _), _ => t.equalities.contains f
@@ -505,7 +525,7 @@ def lowerSource (s : Source) : Lower Source := do
     | .atom _ => pure (l, ← t.lower {} r)
     | _ =>
       if equalityCall r then
-        pure (← t.lower {} l, .expr [.atom inlinedEquality, ← t.lower {} (← t.defined r [])])
+        pure (← t.lower {} l, .expr [.atom inlinedEquality, ← t.lower {} (← t.defined r [] true)])
       else pure (← t.lower {} l, ← t.lower {} r)
   match s with
   | .function call body _ => pure (.function (← t.lower {} call) (← t.lower {} body) pairs)
