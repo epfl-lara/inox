@@ -219,6 +219,21 @@ class CheckerSuite extends AnyFunSuite {
   // (see `proofs/lean`)
   val answersDir: Option[java.nio.file.Path] = sys.env.get("INOX_ANSWERS_DIR").map(Paths.get(_))
 
+  test("A call implies what the type of its result says only at the truth that its path needs") {
+    assume(solvers.SolverFactory.hasCVC5, "needs cvc5")
+    val text = answers("src/it/resources/regression/smtlib3/quantifiers/refined-boolean-results.smt3")
+    assume(!text.contains("(error \"certificates need cvc5"))
+    // where the call must not hold, its negation implies the negation of the quantifier, and not
+    // the quantifier
+    val clause = "(=> (not (allPositive!0 xs!0)) (not inst!1))"
+    assert(text.indexOf(clause) >= 0 && text.indexOf(clause) == text.lastIndexOf(clause), clause)
+    val certificate = certificates(text).find(c => c.toString.contains(clause)).get
+    check(certificate)
+    val changed = certificates(text.replace(clause, "(=> (not (allPositive!0 xs!0)) inst!1)")).find(_.toString.contains("(=> (not (allPositive!0 xs!0)) inst!1)")).get
+    val why = intercept[Failure](check(changed)).getMessage
+    assert(why.contains("is not one of the source"), why)
+  }
+
   test("A symbol that a lambda's template or a definition by an expression introduces, and something else too, or a literal, is refused") {
     assume(solvers.SolverFactory.hasCVC5, "needs cvc5")
     val text = answers("src/it/resources/regression/smtlib3/function-semantics/extensional-lambdas-in-sets.smt3")

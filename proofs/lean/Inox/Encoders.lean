@@ -401,7 +401,7 @@ def check (input sourceDefinitions sourceSymbols : List Sexp) (simplifications :
           let some inp := inFuns.lookup g | pure ()
           let tparams ← r.bind inp.params out.params [] (.atom g) (.atom f)
           let ps ← r.bind inp.args out.args tparams (.atom g) (.atom f)
-          r.relate inp.range out.range tparams
+          r.relate inp.range out.range (ps ++ tparams)
           r.relate inp.body body (ps ++ tparams)
         | none => pure ()
         defined := f :: defined
