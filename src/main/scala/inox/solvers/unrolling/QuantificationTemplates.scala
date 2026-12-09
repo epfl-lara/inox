@@ -448,20 +448,17 @@ trait QuantificationTemplates { self: Templates =>
   private def instantiateMatcher0(blockers: Set[Encoded], matcher: Matcher, defer: Boolean = false): Clauses = {
     val clauses = new scala.collection.mutable.ListBuffer[Encoded]
 
-    val matcherBlocker = matcherBlockers.get(matcher) match {
-      case Some(matcherBlocker) =>
-        matcherBlocker
-
+    val (matcherBlocker, isNew) = matcherBlockers.get(matcher) match {
+      case Some(matcherBlocker) => (matcherBlocker, false)
       case None =>
         val matcherBlocker = encodeSymbol(Variable.fresh("m", BooleanType(), true))
         state.update(s => s.copy(matcherBlockers = s.matcherBlockers.updated(matcher, matcherBlocker)))
-
-        reporter.debug(" -> instantiating matcher " + matcherBlocker + " ==> " + matcher)
-        for (q <- axioms) clauses ++= q.instantiate(matcherBlocker, matcher, defer)
-
-        matcherBlocker
+        (matcherBlocker, true)
     }
 
+    // The clauses that enable the blocker of a new matcher come before the instances of the
+    // axioms, which it guards: an instance can reach the matcher again, and the blocker it then
+    // enables it from must not be the first to name it.
     if (blockers != OrderedSet(matcherBlocker)) {
       val (blocker, blockerClauses) = encodeBlockers(blockers)
       registerImplication(blocker, matcherBlocker)
@@ -474,6 +471,11 @@ trait QuantificationTemplates { self: Templates =>
       } else {
         clauses ++= enables(blocker, matcherBlocker)
       }
+    }
+
+    if (isNew) {
+      reporter.debug(" -> instantiating matcher " + matcherBlocker + " ==> " + matcher)
+      for (q <- axioms) clauses ++= q.instantiate(matcherBlocker, matcher, defer)
     }
 
     clauses.toSeq

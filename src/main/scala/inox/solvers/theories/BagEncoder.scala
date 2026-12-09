@@ -22,7 +22,7 @@ class BagEncoder private
     theory.extraFunctions,
     theory.extraSorts) {
   override def encoders: Seq[(String, Seq[Identifier])] =
-    Seq("bags" -> Seq(theory.BagID, theory.NodeID, theory.ElemID, theory.LeafID, theory.GetID, theory.EqualsID, theory.InvID))
+    Seq("bags" -> Seq(theory.BagID, theory.NodeID, theory.ElemID, theory.LeafID, theory.GetID, theory.EqualsID, theory.InvID, theory.SameID))
 }
 
 private class BagTheory[Trees <: ast.Trees](val trees: Trees) {
@@ -88,11 +88,35 @@ private class BagTheory[Trees <: ast.Trees](val trees: Trees) {
   def Difference(aT: Type)(b1: Expr, b2: Expr): Expr = Node(aT)(E(DifferenceOp), b1, b2)
   def Intersect(aT: Type)(b1: Expr, b2: Expr): Expr = Node(aT)(E(IntersectionOp), b1, b2)
 
-  val EqualsID = FreshIdentifier("equals")
-  val BagEquals = mkFunDef(EqualsID)("T") { case Seq(aT) => (
-    Seq("b1" :: Bag(aT), "b2" :: Bag(aT)), BooleanType(), {
-    case Seq(b1, b2) => forall("x" :: aT)(x => Get(aT)(b1, x) === Get(aT)(b2, x))
+  // Whether `b1` and `b2` have the same multiplicity at each key of `keys`.
+  val SameID = FreshIdentifier("sameOn")
+  val Same = mkFunDef(SameID)("T") { case Seq(aT) => (
+    Seq("keys" :: Bag(aT), "b1" :: Bag(aT), "b2" :: Bag(aT)), BooleanType(), {
+    case Seq(keys, b1, b2) => if_ (keys `is` NodeID) {
+      E(SameID)(aT)(keys.getField(left), b1, b2) && E(SameID)(aT)(keys.getField(right), b1, b2)
+    } else_ {
+      if_ (keys `is` ElemID) {
+        E(GetID)(aT)(b1, keys.getField(key)) === E(GetID)(aT)(b2, keys.getField(key))
+      } else_ {
+        E(true)
+      }
+    }
   })
+  }
+
+  // Two bags are equal when they have the same multiplicity at every key. The body compares
+  // them at the keys of both, without a quantifier, so that it evaluates, and the quantifier
+  // is in the type of the result, which is what the solver reasons with.
+  val EqualsID = FreshIdentifier("equals")
+  val BagEquals = mkFunDef(EqualsID)("T") { case Seq(aT) =>
+    val b1 = "b1" :: Bag(aT)
+    val b2 = "b2" :: Bag(aT)
+    val res = "res" :: BooleanType()
+    (Seq(b1, b2),
+      RefinementType(res, res.toVariable === forall("x" :: aT)(x =>
+        E(GetID)(aT)(b1.toVariable, x) === E(GetID)(aT)(b2.toVariable, x))), {
+      case Seq(b1, b2) => E(SameID)(aT)(b1, b1, b2) && E(SameID)(aT)(b2, b1, b2)
+    })
   }
 
   val InvID = FreshIdentifier("inv")
@@ -112,7 +136,7 @@ private class BagTheory[Trees <: ast.Trees](val trees: Trees) {
   }
 
   val extraFunctions =
-    Seq(Get, BagEquals, BagInvariant)
+    Seq(Get, Same, BagEquals, BagInvariant)
 
   val extraSorts = Seq(bagSort)
 }

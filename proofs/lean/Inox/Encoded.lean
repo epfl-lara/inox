@@ -290,7 +290,7 @@ inductive Encodes (N : Names) (S : Sig) (Te : Ty) :
       Encodes N S Te Γ (.GreaterEquals a b) (.GreaterEquals a' b') .bool u
   | eq {Γ : Id → Option Kind} {u : Bool} {a a' b b' : Expr} {k : Kind} {A B : Id → Bool}
       (hS : S.extEq = true → S.fo A) (hk : S.extEq = false ∨ foKind A k = true)
-      (hN : S.nb B) (hu : nbKind B k = true)
+      (hN : S.nb B) (hu : u = true → nbKind B k = true)
       (ha : Encodes N S Te Γ a a' k u) (hb : Encodes N S Te Γ b b' k u) :
       Encodes N S Te Γ (.Equals a b) (.Equals a' b') .bool u
   | not {Γ : Id → Option Kind} {u : Bool} {a a' : Expr} (ha : Encodes N S Te Γ a a' .bool u) :
@@ -584,6 +584,8 @@ structure Base (O : Oracle) (Ps P : Program) (N : Names) (K : Value → Prop)
   names : N.Distinct
   bags : HasBags N P
   sort : HasSort N inv bi eq P
+  equals : HasEquals N eq b1 b2 P
+  h12 : b1 ≠ b2
   keyS : KeyEq O Ps K E
   key : KeyEq O P K E
   keyOS : KeyEq O Ps Ko E
@@ -963,26 +965,25 @@ theorem closed_resolve (hO : O.Sound) {Te t : Ty} (hc : ClosedTy Te t) {tys tys'
   · rw [hO.resolve, hO.resolve]
 
 /-- Values that relate are equal in the encoded program when they are in the input, which
-compares no functions unless `S.extEq`, and then values of kinds without functions, with the
-fuel of the input. The values are of kinds without bags: the equality of the encoder's datatype
-is a proposition, which the equality of values doesn't decide. -/
+compares no functions unless `S.extEq`, and then values of kinds without functions: with enough
+fuel, and with that of the input for values of kinds without bags, which the encoded program
+compares by calling their equality. -/
 theorem rel_value_eq (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {A : Id → Bool}
     (hS : S.extEq = true → S.fo A) {B : Id → Bool} (hN : S.nb B) :
     ∀ {k : Kind} {a a' : Value}, Rel O P N K E T0 Ko S k a a' →
-      S.extEq = false ∨ foKind A k = true → nbKind B k = true →
-        ∀ {b b' : Value}, Rel O P N K E T0 Ko S k b b' →
+      S.extEq = false ∨ foKind A k = true → ∀ {b b' : Value}, Rel O P N K E T0 Ko S k b b' →
         ∀ {r : Bool}, O.value_eq Ps fuel a b = .Ok r →
-          ∃ m : Int, m ≤ fuel ∧
+          ∃ m : Int, (nbKind B k = true → m ≤ fuel) ∧
             ∀ f, m ≤ f → O.value_eq P f a' b' = .Ok r := by
-  have same : ∀ {a' b' : Value} {r : Bool}, O.value_eq P fuel a' b' = .Ok r →
-      ∃ m : Int, m ≤ fuel ∧
+  have same : ∀ {k : Kind} {a' b' : Value} {r : Bool}, O.value_eq P fuel a' b' = .Ok r →
+      ∃ m : Int, (nbKind B k = true → m ≤ fuel) ∧
         ∀ f, m ≤ f → O.value_eq P f a' b' = .Ok r := fun h =>
-    ⟨fuel, Int.le_refl _, fun f hf =>
+    ⟨fuel, fun _ => Int.le_refl _, fun f hf =>
       (Inox.Bridge.value_eq_mono_all hB.sound hf _ _).ok h⟩
   intro k a a' h
   induction h with
   | closure _ _ _ _ _ _ _ =>
-    intro hfo hnb b b' _ r he
+    intro hfo b b' _ r he
     rcases hfo with hx | hk
     · obtain ⟨fns, cs, ss, is, ft, hP⟩ := hB.noFunEq hx
       subst hP
@@ -990,25 +991,25 @@ theorem rel_value_eq (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {A : Id �
       cases he
     · simp [foKind] at hk
   | prop p p' env env' =>
-    intro hfo hnb b b' _ r he
+    intro hfo b b' _ r he
     rw [hB.sound.value_eq] at he
     cases he
   | prim v hv =>
-    intro hfo hnb b b' hb r he
+    intro hfo b b' hb r he
     cases hb with
     | prim _ hw =>
       refine same ?_
       rw [← he, hB.sound.value_eq, hB.sound.value_eq (P := Ps)]
       cases v <;> simp_all [IsPrim]
   | set t xs hk hxs _ =>
-    intro hfo hnb b b' hb r he
+    intro hfo b b' hb r he
     cases hb with
     | set u ys _ hys =>
       refine same ?_
       rw [← he, hB.sound.value_eq, hB.sound.value_eq (P := Ps)]
       simp only [subset_same hB hk hys hxs, subset_same hB hk hxs hys]
   | map kt vt xs d hk hv hks hws hd _ _ _ =>
-    intro hfo hnb b b' hb r he
+    intro hfo b b' hb r he
     cases hb with
     | map kt2 vt2 ys e _ _ hks2 hws2 he2 =>
       refine same ?_
@@ -1017,36 +1018,44 @@ theorem rel_value_eq (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {A : Id �
         same_entries_same hB hk hv hks hws hks2 hws2 hd he2 hks,
         same_entries_same hB hk hv hks hws hks2 hws2 hd he2 hks2]
   | elem v hv =>
-    intro hfo hnb b b' hb r he
+    intro hfo b b' hb r he
     cases hb with
     | elem _ hw => exact same (by rw [← he, hB.keyS.eq _ _ _ hv hw, hB.key.eq _ _ _ hv hw])
   | other a v hv =>
-    intro hfo hnb b b' hb r he
+    intro hfo b b' hb r he
     cases hb with
     | other _ _ hw => exact same (by rw [← he, hB.keyOS.eq _ _ _ hv hw, hB.keyO.eq _ _ _ hv hw])
   | int n =>
-    intro hfo hnb b b' hb r he
+    intro hfo b b' hb r he
     cases hb
     refine same ?_
     rw [← he]
     simp only [hB.sound.value_eq]
   | bool n =>
-    intro hfo hnb b b' hb r he
+    intro hfo b b' hb r he
     cases hb
     refine same ?_
     rw [← he]
     simp only [hB.sound.value_eq]
   | bag t xs c args hxs henc hc =>
-    intro hfo hnb
-    simp [nbKind] at hnb
+    intro hfo b b' hb r he
+    cases hb with
+    | bag u ys c2 args2 hys henc2 hc2 =>
+      rw [bag_value_eq hB.sound hB.keyS hxs hys] at he
+      cases he
+      obtain ⟨_, m, hm⟩ := enc_equal hB.sound hB.names hB.bags hB.equals hB.h12 hB.key
+        (tps := [T0]) hxs hys henc henc2
+      refine ⟨m, fun hk => by simp [nbKind] at hk, fun f hf => ?_⟩
+      rw [hB.sound.value_eq]
+      simp only [sort_equality_bag hB.bags hB.sort hc, Inox.FMono.fcall_sound (hm f hf)]
   | tupleNil =>
-    intro hfo hnb b b' hb r he
+    intro hfo b b' hb r he
     cases hb
     refine same ?_
     rw [← he]
     simp only [hB.sound.value_eq, hB.sound.values_eq]
-  | @tupleCons k1 ks1 _ _ _ _ h hr ih ihr =>
-    intro hfo hnb b b' hb r he
+  | tupleCons h hr ih ihr =>
+    intro hfo b b' hb r he
     cases hb with
     | @tupleCons _ _ w w' ws ws' h2 hr2 =>
       rw [hB.sound.value_eq] at he
@@ -1055,18 +1064,18 @@ theorem rel_value_eq (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {A : Id �
       simp only [] at he
       split at he
       · next sm h1 =>
-        have hnb1 : nbKind B k1 = true := by
-          simp only [nbKind, nbKinds, Bool.and_eq_true] at hnb; exact hnb.1
-        have hnb2 : nbKind B (.tuple ks1) = true := by
-          simp only [nbKind, nbKinds, Bool.and_eq_true] at hnb; simpa [nbKind] using hnb.2
         obtain ⟨m1, bd1, e1⟩ := ih (hfo.imp id fun h => by
-          simp only [foKind, foKinds, Bool.and_eq_true] at h; exact h.1) hnb1 h2 h1
+          simp only [foKind, foKinds, Bool.and_eq_true] at h; exact h.1) h2 h1
         split at he
         · next hs =>
           obtain ⟨m2, bd2, e2⟩ := @ihr (hfo.imp id fun h => by
-            simp only [foKind, foKinds, Bool.and_eq_true] at h; simpa [foKind] using h.2) hnb2 _ _ hr2
+            simp only [foKind, foKinds, Bool.and_eq_true] at h; simpa [foKind] using h.2) _ _ hr2
             r (by rw [hB.sound.value_eq]; exact he)
-          refine ⟨max m1 m2, by omega, fun f hf => ?_⟩
+          refine ⟨max m1 m2, fun hk => ?_, fun f hf => ?_⟩
+          · simp only [nbKind, nbKinds, Bool.and_eq_true] at hk
+            have := bd1 hk.1
+            have := bd2 (by simpa [nbKind] using hk.2)
+            omega
           · have e2' := e2 f (by omega)
             rw [hB.sound.value_eq] at e2'
             rw [hB.sound.value_eq (P := P)]
@@ -1077,16 +1086,18 @@ theorem rel_value_eq (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {A : Id �
             exact e2'
         · next hs =>
           cases he
-          refine ⟨m1, bd1, fun f hf => ?_⟩
-          rw [hB.sound.value_eq (P := P)]
-          simp only []
-          rw [hB.sound.values_eq (P := P)]
-          simp only [e1 f hf]
-          rw [dite_cond_eq_false (eq_false hs)]
+          refine ⟨m1, fun hk => ?_, fun f hf => ?_⟩
+          · simp only [nbKind, nbKinds, Bool.and_eq_true] at hk
+            exact bd1 hk.1
+          · rw [hB.sound.value_eq (P := P)]
+            simp only []
+            rw [hB.sound.values_eq (P := P)]
+            simp only [e1 f hf]
+            rw [dite_cond_eq_false (eq_false hs)]
       · cases he
       · cases he
   | @adt c s fs tps tps' vs vs' h hr ih =>
-    intro hfo hnb b b' hb r he
+    intro hfo b b' hb r he
     cases hb with
     | @adt d _ fs2 _ _ ws ws' h2 hr2 =>
       rw [hB.sound.value_eq] at he
@@ -1106,10 +1117,9 @@ theorem rel_value_eq (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {A : Id �
               · rw [hx] at h'; cases h'
               · simpa [foKind] using h'
             simpa [foKind] using hS hx _ _ _ h hs
-        obtain ⟨m, bd, em⟩ := @ih hk'
-          (by simpa [nbKind] using hN _ _ _ h (by simpa [nbKind] using hnb)) _ _ hr2 r
-          (by rw [hB.sound.value_eq]; exact he)
-        refine ⟨m, bd, fun f hf => ?_⟩
+        obtain ⟨m, bd, em⟩ := @ih hk' _ _ hr2 r (by rw [hB.sound.value_eq]; exact he)
+        refine ⟨m, fun hk => bd (by simpa [nbKind] using hN _ _ _ h (by simpa [nbKind] using hk)),
+          fun f hf => ?_⟩
         have e := em f hf
         rw [hB.sound.value_eq] at e
         rw [hB.sound.value_eq (P := P)]
@@ -1121,8 +1131,33 @@ theorem rel_value_eq (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {A : Id �
         rw [hB.sound.value_eq (P := P)]
         simp only [sort_equality_ctor (hB.ctor _ _ _ h), hcd, dite_false]
   | @app c s fs ks tps tps' vs vs' h hr ih =>
-    intro hfo hnb
-    simp [nbKind] at hnb
+    intro hfo b b' hb r he
+    cases hb with
+    | @app d _ fs2 _ _ _ ws ws' h2 hr2 =>
+      rw [hB.sound.value_eq] at he
+      simp only [sort_equality_ctor (hB.pctorS _ _ _ h)] at he
+      by_cases hcd : c = d
+      · subst hcd
+        have hfs := h.symm.trans h2
+        simp only [Option.some.injEq, Prod.mk.injEq] at hfs
+        obtain ⟨_, rfl⟩ := hfs
+        simp only [dite_true] at he
+        have hk' : S.extEq = false := by
+          rcases hfo with h' | h'
+          · exact h'
+          · simp [foKind] at h'
+        obtain ⟨m, _, em⟩ := @ih (.inl hk') _ _ hr2 r (by rw [hB.sound.value_eq]; exact he)
+        refine ⟨m, fun hk => by simp [nbKind] at hk, fun f hf => ?_⟩
+        have e := em f hf
+        rw [hB.sound.value_eq] at e
+        rw [hB.sound.value_eq (P := P)]
+        simp only [sort_equality_ctor (hB.pctor _ _ _ h), dite_true]
+        exact e
+      · simp only [hcd, dite_false] at he
+        cases he
+        refine same ?_
+        rw [hB.sound.value_eq (P := P)]
+        simp only [sort_equality_ctor (hB.pctor _ _ _ h), hcd, dite_false]
 
 theorem rel_tuple_inv {k : Kind} {v v' : Value} {ks : List Kind}
     (h : Rel O P N K E T0 Ko S k v v') (hk : k = .tuple ks) :
@@ -2236,8 +2271,8 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         split at hv
         · next same hsame =>
           cases hv
-          obtain ⟨n3, bd3, e3⟩ := rel_value_eq hB hS hN hR1 hk hub hR2 hsame
-          exact ⟨_, max (max n1 n2) n3, fun hu => by bnd hu, .bool _,
+          obtain ⟨n3, bd3, e3⟩ := rel_value_eq hB hS hN hR1 hk hR2 hsame
+          exact ⟨_, max (max n1 n2) n3, fun hu => by have := bd3 (hub hu); bnd hu, .bool _,
             fun f hf => by
               simp only [fevalA, e1 f (by omega), e2 f (by omega), e3 f (by omega)]⟩
         · cases hv
@@ -2613,7 +2648,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         cases hR1 with
         | bag t xs c args hxs henc hc =>
         obtain ⟨rfl, hk⟩ := rel_bagKind hB hek hR2
-        obtain ⟨d, hd⟩ := henc
+        obtain ⟨_, d, hd⟩ := henc
         simp only [bag_entries, bag_get_eq hO hB.keyS hxs hk] at hv
         cases hv
         refine ⟨_, max (max n1 n2) (d + 1), fun hu => by bnd hu, .int _, fun f hf => ?_⟩

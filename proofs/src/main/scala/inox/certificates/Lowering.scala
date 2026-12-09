@@ -123,7 +123,20 @@ object Lowering {
   }
 
   /** The definition of a function of the sources, of type parameters `params`. */
-  private final case class Definition(params: List[Atom], arguments: List[Atom], body: SExpr)
+  /** A definition of the sources. `specified` is what the type of its result says that the result
+    * is, `p` for the range `(! Bool :var r :restrict (= r p))` where `p` doesn't have `r`. */
+  private final case class Definition(params: List[Atom], arguments: List[Atom], body: SExpr, specified: Option[SExpr] = None)
+
+  private def specifiedBy(range: SExpr): Option[SExpr] = {
+    def has(e: SExpr, r: Atom): Boolean = e match {
+      case SList(items) => items.exists(has(_, r))
+      case a => a == r
+    }
+    range match {
+      case SList(List(Atom("!"), Atom("Bool"), Atom(":var"), r: Atom, Atom(":restrict"), SList(List(Atom("="), r2, p)))) if r2 == r && !has(p, r) => Some(p)
+      case _ => None
+    }
+  }
 
   /** The symbol `x` under the key `k` that picks its symbol of the session, `(as x k)`, and the
     * arguments that it is applied to. */
@@ -159,13 +172,13 @@ object Lowering {
       }
       declarations.flatMap {
         case SList(List(Atom("define-fun" | "define-fun-rec"), f: Atom, SList(xs), range, body)) =>
-          List(f -> Definition(Nil, parameters(xs).map(_._1), body))
+          List(f -> Definition(Nil, parameters(xs).map(_._1), body, specifiedBy(range)))
         case SList(List(Atom("define-fun" | "define-fun-rec"), SList(List(Atom("par"), SList(ps), SList(List(f: Atom, SList(xs), range, body)))))) =>
-          List(f -> Definition(sortParameters(ps), parameters(xs).map(_._1), body))
+          List(f -> Definition(sortParameters(ps), parameters(xs).map(_._1), body, specifiedBy(range)))
         case SList(List(Atom("define-funs-rec"), SList(decs), SList(bodies))) if decs.size == bodies.size =>
           (decs zip bodies).map { case (dec, body) =>
             val (f, ps, xs, range) = signature(dec)
-            f -> Definition(ps, xs.map(_._1), body)
+            f -> Definition(ps, xs.map(_._1), body, specifiedBy(range))
           }
         case d @ SList(Atom("define-fun" | "define-fun-rec" | "define-funs-rec") :: _) => fail(s"$d is not a definition")
         case _ => Nil
@@ -359,10 +372,10 @@ object Lowering {
     def lower(s: Sources.Source): Sources.Source = {
       def pairs = s.where.map {
         // the application of the equality symbol of a sort means the call of the equality
-        // function of the sort, which the session doesn't have: its body, at the sorts and the
-        // arguments of the call, marked as such (see [[Sources.InlinedEquality]])
-        case (l: SList, r @ Keyed(f: Atom, _, _)) if equalities(f) => lower(l) -> app(Sources.InlinedEquality, lower(defined(r, Nil)))
-        case (l: SList, r @ SList((f: Atom) :: _)) if equalities(f) => lower(l) -> app(Sources.InlinedEquality, lower(defined(r, Nil)))
+        // function of the sort, which the session doesn't have: what the type of its result says
+        // that it is, or else its body, at the sorts and the arguments of the call, marked as such (see [[Sources.InlinedEquality]])
+        case (l: SList, r @ Keyed(f: Atom, _, _)) if equalities(f) => lower(l) -> app(Sources.InlinedEquality, lower(defined(r, Nil, equality = true)))
+        case (l: SList, r @ SList((f: Atom) :: _)) if equalities(f) => lower(l) -> app(Sources.InlinedEquality, lower(defined(r, Nil, equality = true)))
         case (l: Atom, r) => l -> lower(r)
         case (l, r) => lower(l) -> lower(r)
       }
@@ -378,7 +391,7 @@ object Lowering {
       * and at its arguments, where each outermost subterm that is the right of a pair of `names`
       * is the left of the pair. Sorts are compared without their refinements. It refuses a name
       * that names no subterm of the body. */
-    private def defined(call: SExpr, names: List[(SExpr, SExpr)]): SExpr = {
+    private def defined(call: SExpr, names: List[(SExpr, SExpr)], equality: Boolean = false): SExpr = {
       val (f, sorts, args) = call match {
         case Keyed(f: Atom, SList(sorts), args) => (f, sorts, args)
         case SList((f: Atom) :: args) => (f, Nil, args)
@@ -388,7 +401,10 @@ object Lowering {
       val definition = definitions.getOrElse(f, refuse(s"the function $f has no definition"))
       if (definition.params.size != sorts.size) refuse(s"$call has ${sorts.size} type arguments, not ${definition.params.size}")
       if (definition.arguments.size != args.size) refuse(s"$call has ${args.size} arguments, not ${definition.arguments.size}")
-      val body = instance(erase(instantiate(definition.body, (definition.params zip sorts).toMap ++ (definition.arguments zip args))))
+      // an equality function is what the type of its result says, where it says so: the solver
+      // encodes that and not the body, which computes it
+      val meaning = if (equality) definition.specified.getOrElse(definition.body) else definition.body
+      val body = instance(erase(instantiate(meaning, (definition.params zip sorts).toMap ++ (definition.arguments zip args))))
       val named = names.map { case (name, original) => erase(original) -> name }
       if (named.map(_._1).distinct.size != named.size) refuse(s"the names of $call name a subterm twice")
       val table = named.toMap

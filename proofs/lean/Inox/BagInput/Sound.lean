@@ -328,12 +328,12 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     Base O R0.program Re.program C.names IsInt valEq .IntegerType (fun _ => False) C.sig.sig
       L.inv L.bi L.eq L.b1 L.b2 := by
   rw [hnames]
-  obtain ⟨hN, hP, hS, h1, h2, h12⟩ := bagsCheck_sound hb
+  obtain ⟨hN, hP, hS, hQ, h1, h2, h12⟩ := bagsCheck_sound hb
   simp only [sigEmpty, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at hsig
   obtain ⟨⟨⟨⟨⟨⟨⟨hc, _⟩, _⟩, hs⟩, _⟩, hpc⟩, hm⟩, _⟩ := hsig
   exact {
-    sound := hO, names := hN, bags := hP, sort := hS,
-    keyS := keyEq_int hO _, key := keyEq_int hO _, keyOS := keyEq_none _,
+    sound := hO, names := hN, bags := hP, sort := hS, equals := hQ,
+    h12 := h12, keyS := keyEq_int hO _, key := keyEq_int hO _, keyOS := keyEq_none _,
     keyO := keyEq_none _
     elems := elems_int hO hTW
     ctorS := fun c s fs h => by simp [CSig.sig, hc] at h

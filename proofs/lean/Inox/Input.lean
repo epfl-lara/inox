@@ -613,7 +613,7 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
     encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u
   | Γ, .Equals a b, .Equals a' b', .bool, u =>
     (!S.extEq || foKind (foSorts S).contains (g Γ a) && foSig S (foSorts S)) &&
-      nbSig S (nbSorts S) && nbKind (nbSorts S).contains (g Γ a) &&
+      nbSig S (nbSorts S) && (!u || nbKind (nbSorts S).contains (g Γ a)) &&
       encodesCheck N S Te g Γ a a' (g Γ a) u && encodesCheck N S Te g Γ b b' (g Γ a) u
   | Γ, .Not a, .Not a', .bool, u => encodesCheck N S Te g Γ a a' .bool u
   | _, .And [], .And [], .bool, _ => true
@@ -819,9 +819,9 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
     rcases h0 with hx | ⟨hk, hs⟩
     · exact .eq (A := fun _ => true) (fun h' => by simp [CSig.sig, hx] at h')
         (.inl (by simpa [CSig.sig] using hx)) (nbSig_sound hn)
-        hu (iha h1) (ihb h2)
+        (fun e => hu.resolve_left (by simp [e])) (iha h1) (ihb h2)
     · exact .eq (fun _ => foSig_sound hs) (.inr hk) (nbSig_sound hn)
-        hu (iha h1) (ihb h2)
+        (fun e => hu.resolve_left (by simp [e])) (iha h1) (ihb h2)
   · next iha => exact .not (iha h)
   · exact .andNil
   · next iha ihb =>

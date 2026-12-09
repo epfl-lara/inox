@@ -568,6 +568,11 @@ object Sources {
         // the application of the equality symbol of a sort is the body of the equality function
         // of the sort, which the template encodes in its place
         case SList(List(Atom("="), t: SList, v)) if equalityMeanings.get(t).exists(b => renamed(reduced(v, p)) == renamed(reduced(b, p))) => true
+        // where the equality must hold, it implies what the equality function's result type says
+        // that it is, and where it must not, its negation implies the negation of that
+        case SList(List(Atom("=>"), t: SList, v)) if equalityMeanings.get(t).exists(b => renamed(reduced(v, p)) == renamed(reduced(b, p))) => true
+        case SList(List(Atom("=>"), SList(List(Atom("not"), t: SList)), v))
+            if equalityMeanings.get(t).exists(b => renamed(reduced(v, p)) == renamed(reduced(app("not", b), p))) => true
         case _ =>
           val c = reduced(clause, p)
           c == True || holds(p, c) || conjuncts(c).subsetOf(assumptions(p)) ||
