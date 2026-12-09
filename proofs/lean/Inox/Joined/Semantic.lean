@@ -71,18 +71,16 @@ theorem no_input_solution_sem {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     {R : InputRead} (L : Link)
     (hreached : reachedCheckU r (L.refinements R) (resultRefsOf R r L) true
-      (appRefsOf R r L) = true)
+      (appRefsOf R r L) = true) (hplain : plainCheck r = true)
     {sk ms : Bool} (hR : readInput certificate sk ms = .ok R)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hTQ : O.TypingWF (linkProgram R r L)) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
-      InvsHeld O { R with interps := is }.program →
-      RefsHeld O { R with interps := is }.program →
       ∀ vs, ¬ DecidedSolution O { R with interps := is } vs := by
-  intro is hit hTW hIH hRH
+  intro is hit hTW
   exact no_decided_solution hO
-    (no_input_solution sound hO hty hAccept hr hcheck htrust hsrc L hreached hR hlink htyped hft
-      hTQ is hit hTW hIH hRH)
+    (no_input_solution sound hO hty hAccept hr hcheck htrust hsrc L hreached hplain hR hlink htyped
+      hft hTQ is hit hTW)
 
 end Inox.Joined
