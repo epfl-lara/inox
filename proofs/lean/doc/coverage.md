@@ -32,7 +32,7 @@ The constructors of `Expr` in `proofs/semantics/Inox/Semantics.lean`. 112 in all
 | `FPLiteral` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
 | `BooleanLiteral` | lowered | `smtlib3/expressions/tuples.smt3` |  |
 | `StringLiteral` | lowered | `smtlib3/expressions/strings.smt3` |  |
-| `UnitLiteral` | lowered | none | Through the variables of the unit type (`LK.unit`); the functions of `Unit` are outside the fragment of the bridge. No witness: the Scala checker refuses the certificate of an input that writes the literal (`smtlib3/expressions/unit-literal.smt3`, which is not in the corpus), since Inox declares a constant for each literal and the checker lowers the literal to the constructor. |
+| `UnitLiteral` | lowered | `smtlib3/expressions/unit-literal.smt3` | Through the variables of the unit type (`LK.unit`); the functions of `Unit` are outside the fragment of the bridge. Inox lowers the literal to the constructor of its datatype `Unit`, as the checkers do. |
 | `RoundNearestTiesToEven` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
 | `RoundNearestTiesToAway` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
 | `RoundTowardPositive` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |

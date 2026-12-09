@@ -97,7 +97,7 @@ rule of `unrolling.RuleKernel` builds. Two things are left to the reader:
 
   The lowering refuses a source whose symbol the session has none or several
   of, or that uses a construct that it doesn't lower:
-  lambdas, `tuple.unit`, bags, string operations and floating points, which
+  lambdas, bags, string operations and floating points, which
   no source of the corpus uses.
 
   The `simplifications` section relates the sources to the input query and

@@ -25,7 +25,7 @@ where `v` is a value of its sort that Logos reads, `0` or `false`, in place of t
 checker's `(error S')`: the terms of a source are read by Logos. An error of another sort is
 refused.
 
-It refuses a symbol of which the session has no symbol or several, and lambdas, `tuple.unit`,
+It refuses a symbol of which the session has no symbol or several, and lambdas,
 bags, string operations and floating points, which it doesn't lower.
 -/
 
