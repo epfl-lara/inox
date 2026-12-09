@@ -11,7 +11,7 @@ prints.
 
 ## Expressions of the semantics
 
-The constructors of `Expr` in `proofs/semantics/Inox/Semantics.lean`. 112 in all: 67 lowered, 45 none.
+The constructors of `Expr` in `proofs/semantics/Inox/Semantics.lean`. 112 in all: 72 lowered, 40 none.
 
 | Name | State | Witness | Note |
 | --- | --- | --- | --- |
@@ -119,12 +119,12 @@ The constructors of `Expr` in `proofs/semantics/Inox/Semantics.lean`. 112 in all
 | `MapApply` | lowered | `smtlib3/expressions/maps.smt3` |  |
 | `MapUpdated` | lowered | `smtlib3/expressions/maps.smt3` |  |
 | `MapMerge` | lowered | `smtlib3/expressions/maps.smt3` |  |
-| `PropAnd` | none | none | Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it. |
-| `PropOr` | none | none | Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it. |
-| `PropImplies` | none | none | Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it. |
+| `PropAnd` | lowered | none | The reader of the checker makes it of a conjunction of which an operand is a proposition, which the certificate writes as that of Booleans: no witness is told from the text of a certificate. |
+| `PropOr` | lowered | none | The reader of the checker makes it of a disjunction of which an operand is a proposition, which the certificate writes as that of Booleans: no witness is told from the text of a certificate. |
+| `PropImplies` | lowered | none | The reader of the checker makes it of an implication of which an operand is a proposition, which the certificate writes as that of Booleans: no witness is told from the text of a certificate. |
 | `PropNot` | lowered | none | The reader of the checker makes it of a negation or an assumption of a proposition, which the certificate writes as that of a Boolean: no witness is told from the text of a certificate. |
-| `PropEquals` | none | none | Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it. |
-| `PropIf` | none | none | Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it. |
+| `PropEquals` | lowered | none | The reader of the checker makes it of an equality of propositions, which the certificate writes as that of Booleans: no witness is told from the text of a certificate. |
+| `PropIf` | lowered | none | The reader of the checker makes it of a conditional on a proposition, which the certificate writes as that of a Boolean: no witness is told from the text of a certificate. |
 | `PropAssume` | lowered | none | The reader of the checker makes it of a negation or an assumption of a proposition, which the certificate writes as that of a Boolean: no witness is told from the text of a certificate. |
 | `ExtEquals` | none | none | Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it. |
 

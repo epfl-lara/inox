@@ -3,13 +3,16 @@ import Inox.Joined.Foralls
 
 namespace Inox.Joined
 
+set_option linter.unusedSectionVars false
+variable [Inox.Bridge.FunTyping]
+
 open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Inox.Simplified (Fact Step stepsApply stepsApply_refines Refines primValue OfTy OfTys
   substParams substTy substTys lookup_ctor_mem)
 open Inox.Input (sectionOf Table Ctx funsOf readExpr)
 open Inox.Encoded (FunIn IsPrim)
 
-variable {fe : FunctionEquality}
+variable {fe : FunctionEquality} {cd : Value → Int}
 
 /-! ## The theorem -/
 
@@ -324,7 +327,7 @@ end
 
 /-- A value of a primitive type is lowered to its unsigned view. -/
 theorem lowerV_prim {K : Id → Option Id} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
-    (hT : isPrimTy T = true) {v : Value} (h : OfTy cs ss T v) : lowerV K v = unsignedOf v := by
+    (hT : isPrimTy T = true) {v : Value} (h : OfTy cs ss T v) : lowerV cd K v = unsignedOf v := by
   cases h <;> simp [isPrimTy] at hT <;> rfl
 
 theorem fieldTyOk_adt {M : List (Ty × Id)} {s : Id} {tps : List Ty} {T' : Ty}
@@ -351,9 +354,9 @@ mutual
 /-- A value of a type of the input that is lowered to a type of Logos is related to its
 lowering, which is of that type. -/
 theorem lower_ty (hM : dataMapOk cs ss K D M = true)
-    (hC : ∀ v, ∃ B, C (vcode v) = some B ∧ B v) :
+    (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) :
     ∀ {T : Ty} {v : Value} {T' : Ty},
-    OfTy cs ss T v → fieldTyOk M T T' = true → VR K C v (lowerV K v) ∧ HasV D (lowerV K v) T'
+    OfTy cs ss T v → fieldTyOk M T T' = true → VR K C v (lowerV cd K v) ∧ HasV D (lowerV cd K v) T'
   | _, _, T', .int _, h => by
     cases T' <;> simp [fieldTyOk] at h
     exact ⟨.prim rfl, trivial⟩
@@ -380,7 +383,7 @@ theorem lower_ty (hM : dataMapOk cs ss K D M = true)
         simp only [Bool.and_eq_true, beq_iff_eq] at hk
         obtain ⟨hn, hfs⟩ := hk
         obtain ⟨hr, hv⟩ := lower_tys hM hC hvs hfs
-        have hl : lowerV K (.ADTV c vtps vs) = .ADTV c' [] (lowerVs K vs) := by
+        have hl : lowerV cd K (.ADTV c vtps vs) = .ADTV c' [] (lowerVs cd K vs) := by
           simp only [lowerV, hK, Option.getD_some]
         rw [hl]
         exact ⟨.adt hK hr, by simp only [HasV, true_and]; exact ⟨d, i, fs', hf, hn, hv⟩⟩
@@ -388,10 +391,10 @@ theorem lower_ty (hM : dataMapOk cs ss K D M = true)
     · cases hk
 /-- `lower_ty` of each field. -/
 theorem lower_tys (hM : dataMapOk cs ss K D M = true)
-    (hC : ∀ v, ∃ B, C (vcode v) = some B ∧ B v) :
+    (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) :
     ∀ {fs : List Param} {vs : List Value}
     {fs' : List (Id × Ty)}, OfTys cs ss fs vs → fieldsMatch M fs fs' = true →
-    VRs K C vs (lowerVs K vs) ∧ HasVs D (lowerVs K vs) (fs'.map Prod.snd)
+    VRs K C vs (lowerVs cd K vs) ∧ HasVs D (lowerVs cd K vs) (fs'.map Prod.snd)
   | _, _, [], .nil, _ => ⟨.nil, by simp [lowerVs, HasVs]⟩
   | _, _, _ :: _, .nil, h => by simp [fieldsMatch] at h
   | _, _, [], .cons _ _, h => by simp [fieldsMatch] at h
@@ -419,9 +422,9 @@ mutual
 /-- A value of a type of tuples of the input that is lowered to a type of tuples of Logos is
 related to its lowering, which is of that type. -/
 theorem lower_tup (hM : dataMapOk cs ss K D M = true)
-    (hC : ∀ v, ∃ B, C (vcode v) = some B ∧ B v) :
+    (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) :
     ∀ {T : Ty} {v : Value} {T' : Ty},
-    OfTy cs ss T v → tupTyOk D M T T' = true → VR K C v (lowerV K v) ∧ HasV D (lowerV K v) T'
+    OfTy cs ss T v → tupTyOk D M T T' = true → VR K C v (lowerV cd K v) ∧ HasV D (lowerV cd K v) T'
   | _, _, _, @OfTy.tuple _ _ Ts vs h, hT => by
     obtain ⟨Ts0, Ts', he, rfl, hts, hf⟩ := tupTyOk_tup hT
     cases he
@@ -437,10 +440,10 @@ theorem lower_tup (hM : dataMapOk cs ss K D M = true)
     simp [tupTyOk] at hT
 /-- `lower_tup` of each component. -/
 theorem lower_tups (hM : dataMapOk cs ss K D M = true)
-    (hC : ∀ v, ∃ B, C (vcode v) = some B ∧ B v) :
+    (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) :
     ∀ {fs : List Param} {vs : List Value} {Ts' : List Ty}, OfTys cs ss fs vs →
       tupTysOk D M (fs.map paramTy) Ts' = true →
-      VRs K C vs (lowerVs K vs) ∧ HasVs D (lowerVs K vs) Ts'
+      VRs K C vs (lowerVs cd K vs) ∧ HasVs D (lowerVs cd K vs) Ts'
   | _, _, [], .nil, _ => ⟨.nil, by simp [lowerVs, HasVs]⟩
   | _, _, _ :: _, .nil, h => by simp [tupTysOk] at h
   | _, _, [], .cons _ _, h => by simp [tupTysOk] at h
@@ -458,8 +461,8 @@ end
 /-- A character or the value of the unit type of the input, of a type that `convEq` lowers, is
 lowered to a value of that type. -/
 theorem conv_hasV {C : Codes} (hM : dataMapOk cs ss K D M = true)
-    (hC : ∀ v, ∃ B, C (vcode v) = some B ∧ B v) {T : Ty} {v : Value} {T' : Ty}
-    (hv : OfTy cs ss T v) (h : convEq D M T T' = true) : HasV D (lowerV K v) T' := by
+    (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) {T : Ty} {v : Value} {T' : Ty}
+    (hv : OfTy cs ss T v) (h : convEq D M T T' = true) : HasV D (lowerV cd K v) T' := by
   cases hv <;> simp only [convEq, Bool.false_eq_true] at h
   · next c hc =>
     cases T' <;> simp at h

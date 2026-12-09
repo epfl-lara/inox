@@ -649,7 +649,7 @@ open Eo SmtEval Smtm
 def WrapData (D : List Data) (k : Id) : Prop :=
   ∀ c d i fs, findCtor D c = some (d, i, fs) → d.name = k → ∃ f, fs = [(f, .IntegerType)]
 
-variable {D : List Data} {k : Id}
+variable [Inox.Bridge.FunTyping] {D : List Data} {k : Id}
 
 theorem hasV_key (hw : WrapData D k) {v : Value} (h : HasV D v (.ADTType k [])) :
     ∃ c i, v = .ADTV c [] [.IntV i] ∧ ∃ d j fs, findCtor D c = some (d, j, fs) ∧

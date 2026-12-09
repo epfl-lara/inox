@@ -73,6 +73,33 @@ theorem ex_eval_eq (hO : O.Sound) {n : Int} {env : Env} {e : Expr} {v : Value}
   · exact decide_eq_false fun h => by rw [key.1 h] at hf; cases hf
   · exact decide_eq_true (key.2 hf)
 
+/-- Whether the values of two evaluations that have one, at a common fuel, have a property:
+whether their values have it. -/
+theorem ex_eval2_eq (hO : O.Sound) {n : Int} {env : Env} {l r : Expr} {a b : Value}
+    (hl : eval O P n env l = .Ok a) (hr : eval O P n env r = .Ok b) (f : Value → Value → Bool) :
+    decide (∃ (fuel : Int) (x : Value) (y : Value),
+      ((decide (eval O P fuel env l = .Ok x) && decide (eval O P fuel env r = .Ok y)) && f x y)
+        = true) = f a b := by
+  have key : (∃ (fuel : Int) (x : Value) (y : Value),
+      ((decide (eval O P fuel env l = .Ok x) && decide (eval O P fuel env r = .Ok y)) && f x y)
+        = true) ↔ f a b = true := by
+    constructor
+    · rintro ⟨fuel, x, y, h⟩
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      obtain ⟨⟨h1, h2⟩, h3⟩ := h
+      have e1 := Inox.Bridge.eval_det hO (by rw [h1]; simp) (by rw [hl]; simp)
+      have e2 := Inox.Bridge.eval_det hO (by rw [h2]; simp) (by rw [hr]; simp)
+      rw [h1, hl] at e1
+      rw [h2, hr] at e2
+      cases e1
+      cases e2
+      exact h3
+    · intro h
+      exact ⟨n, a, b, by simp [hl, hr, h]⟩
+  cases hf : f a b
+  · exact decide_eq_false fun h => by rw [key.1 h] at hf; cases hf
+  · exact decide_eq_true (key.2 hf)
+
 /-- An expression whose value holds as `r` is determined to hold as `r`. -/
 theorem td_of_feval (hO : O.Sound) {A : Asm} {n : Int} {env : Env} {e : Expr} {v : Value}
     {r : Bool} (hv : fevalA A noGraph O P n env e = .Ok v) (hd : VD O P v r) : TD O P env e r := by
@@ -280,7 +307,27 @@ theorem truth_step (hO : O.Sound) {A : Asm}
         · cases h
       case ExtEquals l q =>
         rw [ftruthA] at h
-        cases h
+        split at h
+        · next a ha =>
+          split at h
+          · next b hb =>
+            split at h
+            · next hd =>
+              cases h
+              have hl := feval_sound ha
+              have hr := feval_sound hb
+              exact ⟨Oracle.Det.step fun qa hqa => by
+                  simp only [Oracle.rhsWith]
+                  rw [ex_eval2_eq hO hl hr]
+                  exact hqa _ _ hd,
+                Oracle.Det.step fun qa hqa => by
+                  simp only [Oracle.rhsWith]
+                  rw [ex_eval2_eq hO hl hr, hqa _ _ hd]⟩
+            · cases h
+          · cases h
+          · cases h
+        · cases h
+        · cases h
 
 theorem truth_det_k (hO : O.Sound) {A : Asm}
     (hA : ∀ env ps b r, A env ps b = some r → PD O P env (.Forall ps b) r) :

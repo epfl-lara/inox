@@ -314,6 +314,10 @@ theorem feval_step (hO : O.Sound) (hA : A.Le A') (hnm : n ≤ m)
         cases h' : A env ps b with
         | none => exact Or.inl rfl
         | some r => rw [hA _ _ _ _ h']; exact Le.refl _
+      case ExtEquals l r =>
+        le_step (ih l (by omega) env)
+        le_step (ih r (by omega) env)
+        exact Le.refl _
       all_goals truth_auto
 
 theorem feval_mono_all_k (hO : O.Sound) (hA : A.Le A') :

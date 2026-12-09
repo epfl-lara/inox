@@ -26,6 +26,12 @@ theorem lowers_eval0 (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
+      env_types env = [] → (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
+        lookup_var (env_vars env) p.1 = .Ok w) →
+      Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
+        B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (mkClo h ps' j))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
@@ -34,15 +40,17 @@ theorem lowers_eval0 (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
         feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S)
+    (hNT : NoTP S Ps)
     (hS0 : S.tenv = []) (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
     (h : Lowers S Γ e e' k) (B : Int) (env env' : Env)
-    (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env') (fuel : Int) (hf : fuel ≤ n)
+    (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env') (hT : LamTy S env) (fuel : Int)
+    (hf : fuel ≤ n)
     (v : Value) (hv : feval noGraph O Ps fuel env e = .Ok v) :
     Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.ctors C k v v' ∧ ∃ B' : Int,
       (S.urefs = [] → B' ≤ max (max fuel 0 + 2) B) ∧
       ∀ fuel' : Int, max fuel B' ≤ fuel' → feval G O P fuel' env' e' = .Ok v' :=
-  lowers_eval hO hF hC hG hApp hUn hUnT hInl hRef hMerge hBase n (Θ := [])
-    (by rw [LSig.at_self S hS0]; exact h) B env env' hE (tyOk_nil _ _) fuel hf v hv
+  lowers_eval hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT n (Θ := [])
+    (by rw [LSig.at_self S hS0]; exact h) B env env' hE ⟨tyOk_nil _ _, hT⟩ fuel hf v hv
 
 /-- `lowers_eval0` with a bound of the fuel uniform in the values, where no refinement of a
 result is assumed. -/
@@ -60,6 +68,12 @@ theorem lowers_eval0U (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
+      env_types env = [] → (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
+        lookup_var (env_vars env) p.1 = .Ok w) →
+      Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
+        B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (mkClo h ps' j))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
@@ -68,15 +82,18 @@ theorem lowers_eval0U (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
         feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S)
+    (hNT : NoTP S Ps)
     (hS0 : S.tenv = []) (hNR : S.urefs = []) (n : Nat) {Γ : Id → Option (Expr × LK)}
     {e e' : Expr} {k : LK}
     (h : Lowers S Γ e e' k) (B : Int) (env env' : Env)
-    (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env') (fuel : Int) (hf : fuel ≤ n)
+    (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env') (hT : LamTy S env) (fuel : Int)
+    (hf : fuel ≤ n)
     (v : Value) (hv : feval noGraph O Ps fuel env e = .Ok v) :
     Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.ctors C k v v' ∧
       ∀ fuel' : Int, max (max fuel 0 + 2) B ≤ fuel' → feval G O P fuel' env' e' = .Ok v' := by
   obtain ⟨hk, v', rv, B', hB, e⟩ :=
-    lowers_eval0 hO hF hC hG hApp hUn hUnT hInl hRef hMerge hBase hS0 n h B env env' hE fuel hf v hv
+    lowers_eval0 hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 n h B env env' hE hT
+      fuel hf v hv
   have := hB hNR
   exact ⟨hk, v', rv, fun f hf => e f (by omega)⟩
 
@@ -266,6 +283,21 @@ theorem bvWArm_sound {S : LSig} {rec : (Id → Option (Expr × LK)) → Expr →
   · split at h
     · exact .pullIte (ih _ _ _ _ h)
     · cases h
+
+/-- Conjunctions and disjunctions of propositions whose operands are lowered to those at the
+same positions. -/
+theorem lowers_propConn {S : LSig} {Γ : Id → Option (Expr × LK)} :
+    ∀ {es es' : List Expr}, es.length = es'.length →
+      (∀ p ∈ es.zip es', Lowers S Γ p.1 p.2 (propK p.1)) →
+      Lowers S Γ (.PropAnd es) (.PropAnd es') .any ∧ Lowers S Γ (.PropOr es) (.PropOr es') .any
+  | [], [], _, _ => ⟨.propAndNil, .propOrNil⟩
+  | [], _ :: _, hl, _ => by simp at hl
+  | _ :: _, [], hl, _ => by simp at hl
+  | a :: es, a' :: es', hl, h => by
+    have ha := h (a, a') (by simp)
+    have hr := lowers_propConn (es := es) (es' := es') (by simpa using hl)
+      fun p hp => h p (by simp [hp])
+    exact ⟨.propAndCons ha hr.1, .propOrCons ha hr.2⟩
 
 theorem lowers_sound (S : LSig) : ∀ n : Nat,
     (∀ Γ e e' k, lowersCheck S n Γ e e' k = true → Lowers S Γ e e' k) ∧
@@ -483,6 +515,14 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           obtain ⟨⟨hf, hs⟩, ha⟩ := h
           exact .weaken (.app (ih _ _ _ _ hf) hg (ihs _ _ _ _ ha)) hs
         · cases h
+      · split at h
+        · split at h
+          · next ks k0 hg =>
+            simp only [Bool.and_eq_true, beq_iff_eq] at h
+            obtain ⟨⟨⟨hn, hf⟩, hs⟩, ha⟩ := h
+            exact .weaken (.appFn (ih _ _ _ _ hf) hg hn (ihs _ _ _ _ ha)) hs
+          · cases h
+        · cases h
       · exact .beta (ih _ _ _ _ h)
       · split at h
         · next ps b hf =>
@@ -582,6 +622,21 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         exact .propAssume (ih _ _ _ _ h.1) (ih _ _ _ _ h.2)
       · simp only [Bool.and_eq_true] at h
         exact .weaken (.propNot (ih _ _ _ _ h.2)) h.1
+      · simp only [Bool.and_eq_true] at h
+        obtain ⟨⟨hs, ha⟩, hb⟩ := h
+        exact .weaken (.propImplies (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
+      · simp only [Bool.and_eq_true] at h
+        obtain ⟨⟨hs, ha⟩, hb⟩ := h
+        exact .weaken (.propEquals (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
+      · simp only [Bool.and_eq_true] at h
+        obtain ⟨⟨⟨hs, hc⟩, ha⟩, hb⟩ := h
+        exact .weaken (.propIf (ih _ _ _ _ hc) (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
+      · simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
+        obtain ⟨⟨hs, hl⟩, h⟩ := h
+        exact .weaken (lowers_propConn hl fun p hp => ih _ _ _ _ (h p hp)).1 hs
+      · simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
+        obtain ⟨⟨hs, hl⟩, h⟩ := h
+        exact .weaken (lowers_propConn hl fun p hp => ih _ _ _ _ (h p hp)).2 hs
       · split at h
         · next e hi => exact .tupleSel hi (ih _ _ _ _ h)
         · cases h
@@ -704,6 +759,19 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           · cases h
         · exact foldArm_sound (fun el x x' hx => ih _ _ _ _ hx) h
       · exact foldArm_sound (fun el x x' hx => ih _ _ _ _ hx) h
+      · split at h
+        · next ps0 b0 hh m caps hl =>
+          simp only [Bool.and_eq_true, List.all_eq_true] at h
+          obtain ⟨⟨he, hs⟩, hc⟩ := h
+          cases exprEq_eq _ _ _ he
+          refine .weaken (.lam hl fun p hp => ?_) hs
+          have h1 := hc p hp
+          split at h1
+          · next y hy => simp only [beq_iff_eq] at h1; subst h1; exact ⟨_, hy, .inl rfl⟩
+          · next y hy => simp only [beq_iff_eq] at h1; subst h1; exact ⟨_, hy, .inr (.inl rfl)⟩
+          · next y hy => simp only [beq_iff_eq] at h1; subst h1; exact ⟨_, hy, .inr (.inr rfl)⟩
+          · cases h1
+        · cases h
       · simp only [Bool.or_eq_true] at h
         rcases h with h | h
         · simp only [Bool.and_eq_true] at h
@@ -759,14 +827,21 @@ theorem base_sound (hO : O.Sound) (hF : Funs Ps P S.base) (hC : Ctors Ps P S)
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
-    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps) :
+    (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
+      env_types env = [] → (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
+        lookup_var (env_vars env) p.1 = .Ok w) →
+      Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
+        B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (mkClo h ps' j))
+    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps)
+    (hNT : NoTP S Ps) :
     BaseSound G O Ps P C Cd S := by
-  intro n Γ e e' k h B env env' hE fuel v hv
+  intro n Γ e e' k h B env env' hE hT fuel v hv
   obtain ⟨hk, v', rv, B', -, e2⟩ := lowers_eval0 (S := S.base) hO hF
-    ⟨hC.ctor, hC.ctorInj, hC.fieldInj, hC.kinds, hC.inv, hC.noEq, hC.eqKinds, hC.eqSrc⟩ hG hApp hUn hUnT hInl
+    ⟨hC.ctor, hC.ctorInj, hC.fieldInj, hC.kinds, hC.inv, hC.noEq, hC.eqKinds, hC.eqSrc⟩ hG hApp hUn hUnT hLam hInl
     (fun f xs r pred h => by simp [LSig.base] at h)
-    ⟨fun g h => by simp [LSig.base] at h, fun g h => by simp [LSig.base] at h⟩ (fun h => absurd rfl h) rfl fuel.toNat
-    ((lowers_sound _ n).1 _ _ _ _ h) B env env' hE fuel (Int.self_le_toNat fuel) v hv
+    ⟨fun g h => by simp [LSig.base] at h, fun g h => by simp [LSig.base] at h⟩ (fun h => absurd rfl h) hNT rfl fuel.toNat
+    ((lowers_sound _ n).1 _ _ _ _ h) B env env' hE hT fuel (Int.self_le_toNat fuel) v hv
   exact ⟨hk, v', rv, max fuel B', fun f hf => e2 f hf⟩
 
 end Inox.Lowered

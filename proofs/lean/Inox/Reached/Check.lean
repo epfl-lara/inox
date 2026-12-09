@@ -2,6 +2,7 @@
 import Inox.Reach
 import Inox.Quant
 import Inox.Source
+import Inox.FnEq
 import Inox.Instantiate
 import Inox.Entailed
 import Inox.Failures
@@ -318,7 +319,7 @@ def sharedBindings (r : TermSteps) : List (native_String × SmtType × SmtTerm) 
 place, as the clauses of the instances are. -/
 def pathsOf (r : TermSteps) : Paths where
   eqs := funEqs r
-  base := plainBase r
+  base := baseEv r
   defs := r.fresh.filterMap fun st => match st with
     | .define c rhs =>
       some (__eo_to_smt c, if noBinder (__eo_to_smt rhs) then
@@ -333,7 +334,7 @@ def pathsOf (r : TermSteps) : Paths where
 def pathsOfOnce (r : TermSteps) : Paths :=
   let sb := sharedBindings r
   { eqs := funEqs r
-    base := plainBase r
+    base := baseEv r
     defs := r.fresh.filterMap fun st => match st with
       | .define c rhs =>
         some (__eo_to_smt c, if noBinder (__eo_to_smt rhs) then
@@ -599,7 +600,7 @@ def ChainV (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
   | [], w => ∃ w0, lookup_var (env_vars env) z = .Ok w0 ∧ trV D w = trV D w0
   | h :: hs, w => ∃ sh ∈ S, sh.name = h ∧ ∃ m w0' ws w1,
       List.Forall₂ (HasV D) (w0' :: ws) (sh.params.map Prod.snd) ∧
-      fcall G O P m h [] [] (w0' :: ws) = .Ok w1 ∧ trV D w = trV D w1 ∧
+      SRes G O P m sh (w0' :: ws) w1 ∧ trV D w = trV D w1 ∧
       ChainV G O P D S env z hs w0'
 
 theorem chainV_congr {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
@@ -617,7 +618,7 @@ def RaOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (
   ∀ e ∈ Ra, (∃ w0, lookup_var (env_vars env) e.z = .Ok w0) ∧ ∃ ρo, OuterV env e.os ρo ∧
     ∀ s ∈ S, s.name = e.g → ∀ n vs v,
     List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
-    fcall G O P n e.g [] [] vs = .Ok v → vs.length = e.xs.length →
+    SRes G O P n s vs v → vs.length = e.xs.length →
     ∀ w', (e.xs.zip vs).lookup e.x = some w' → ChainV G O P D S env e.z e.hs w' →
       (∀ q, e.d = some q → ∃ b, pevalE (e.xs.zip vs ++ ρo) q = some (.BoolV b)) ∧
       ((∀ q, e.d = some q → pevalE (e.xs.zip vs ++ ρo) q = some (.BoolV true)) →
@@ -625,6 +626,10 @@ def RaOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (
 
 theorem raOk_nil (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
     (env : Env) : RaOk G O P D S env [] := fun _ he => by cases he
+
+theorem raOk_filter {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+    {env : Env} {Ra : List AppRef} {f : AppRef → Bool} (h : RaOk G O P D S env Ra) :
+    RaOk G O P D S env (Ra.filter f) := fun e he => h e (List.mem_filter.mp he).1
 
 /-- `ψ` is the refinement `t2` of the result of a call, or `t1` of the constant `c` that names
 it, or the equality with one of them of a constant that the literals `K` make true, as the

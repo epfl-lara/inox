@@ -166,13 +166,53 @@ their values differ is true. -/
 def wit0Clause (D : List Data) (w : Wit0) : SmtTerm :=
   .imp (.not (.eq (gconst D w.1) (gconst D w.2.1))) (gconst D w.2.2)
 
+/-- The Boolean of a Boolean literal. -/
+def litB : Expr → Option Bool
+  | .BooleanLiteral c => some c
+  | _ => none
+
+/-- The applications of variables at Boolean literals whose values `e` needs: those of its
+equalities. -/
+def boolApps : Expr → List (Id × List Bool)
+  | .Equals a b => boolApps a ++ boolApps b
+  | .Application (.Variable f) es =>
+    match es.mapM litB with
+    | some cs => [(f, cs)]
+    | none => []
+  | _ => []
+
+/-- `boolApps` of the conjuncts of a conjunction, or of the expression. -/
+def boolAppsT : Expr → List (Id × List Bool)
+  | .And es => es.flatMap boolApps
+  | e => boolApps e
+
+/-- An application of a variable of the query of function values at Boolean literals that a
+constraint of the query needs, which compares no function values, with the function of `S` that
+says where such applications fail. -/
+abbrev AppOk := Sig × (Id × Ty) × List Bool
+
+/-- The applications of `AppOk` of the constraints of the query. -/
+def appOksOf (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List AppOk :=
+  (queryOf r.tuples (appIds r) r.query).flatMap fun q =>
+    (boolAppsT q).filterMap fun (f, cs) => do
+      let T ← Γ.lookup f
+      let s ← S.find? fun s => s.fail &&
+        tysEqB D (s.params.map Prod.snd) (T :: cs.map fun _ => .BooleanType)
+      pure (s, (f, T), cs)
+
+/-- The clause of such an application: it doesn't fail. -/
+def appOkClause (D : List Data) (a : AppOk) : SmtTerm :=
+  .not (spine (.UConst (nm a.1.name) (a.1.toDef D).ty)
+    (gconst D a.2.1 :: a.2.2.map .Boolean))
+
 /-- The clauses of the witnesses, where `wit` asks for them: these hold where the values of the
 variables of the witnesses are witnesses (`WitsV`). -/
 def witClausesV (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     (wit : Bool) : List SmtTerm :=
   if wit then ((witsOf r D S Γ).filter fun w => w.1.fail).map (witClause D) ++
     ((witConstsOf r D S Γ).filter fun q => q.1.1.fail).map
-      (fun (w, fa, fb) => witClauseC D w fa fb) ++ (wits0Of r D Γ).map (wit0Clause D)
+      (fun (w, fa, fb) => witClauseC D w fa fb) ++ (wits0Of r D Γ).map (wit0Clause D) ++
+    (appOksOf r D S Γ).map (appOkClause D)
   else []
 
 /-- `o` is the type `T` of integers or of Booleans. -/
@@ -641,7 +681,7 @@ def reachedCovered0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
   let J := guardedCallsL r D Lc
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
-  let qs := plainQuery r
+  let qs := queryEv r
   let ok := fun φ => guardedEq (funEqs r) J φ || p.assumed D S J φ ||
     p.assumedQuery D S Γ qs R.isEmpty φ || p.refined D S J Rr φ || p.refinedA D S Γ J Ra φ ||
     p.lamEq D Γ J Ls φ || R.isEmpty && p.bodyInst D S J φ || p.lamClos J Lc φ ||

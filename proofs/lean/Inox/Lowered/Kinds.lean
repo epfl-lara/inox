@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Encoded
 import Inox.FMono
+import Inox.Lowered.Mk
 
 namespace Inox.Lowered
 
@@ -303,6 +304,9 @@ inductive LK where
   /-- signed bit-vectors of the width `w`, lowered to their unsigned bits: the parameters and
   the results of functions -/
   | sbv (w : Int)
+  /-- function values of the code kind of `h`, lowered to closures of `n` parameters that apply
+  them through `h` (`mkClo`) -/
+  | fn (h : Id) (n : Nat)
 
 mutual
 /-- The equality of kinds. -/
@@ -314,6 +318,7 @@ def LK.eqB : LK → LK → Bool
   | .map k w, .map k' w' => decide (k = k') && decide (w = w')
   | .bv s w, .bv s' w' => s == s' && w == w'
   | .sbv w, .sbv w' => w == w'
+  | .fn h n, .fn h' n' => h == h' && n == n'
   | _, _ => false
 /-- The equality of lists of kinds. -/
 def LK.eqBs : List LK → List LK → Bool
@@ -326,7 +331,7 @@ mutual
 theorem LK.eqB_eq : ∀ (a b : LK), LK.eqB a b = true → a = b
   | .int, b, h | .prim, b, h | .any, b, h | .bool, b, h | .data _, b, h | .code _, b, h
   | .wrap _, b, h | .set _, b, h | .map _ _, b, h | .mset _, b, h | .bv _ _, b, h
-  | .char, b, h | .unit, b, h | .sbv _, b, h => by
+  | .char, b, h | .unit, b, h | .sbv _, b, h | .fn _ _, b, h => by
     cases b <;> simp_all [LK.eqB]
   | .tuple ks, b, h => by
     cases b with
@@ -379,10 +384,11 @@ inductive Has (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value 
   | char {c : Int} (h : 0 ≤ c ∧ c < 65536) : Has T Cd .char (.CharV c)
   | unit : Has T Cd .unit .UnitV
   | sbv {w x : Int} (h : 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat) : Has T Cd (.sbv w) (.BVV true w x)
+  | fn {h : Id} {n : Nat} {v : Value} (hc : Cd h v) : Has T Cd (.fn h n) v
 
 /-- The kinds that `VK` takes as `VR`: other than tuples and uninterpreted sorts. -/
 def LK.plain : LK → Bool
-  | .tuple _ | .wrap _ | .set _ | .map _ _ | .mset _ | .char | .unit | .sbv _ => false
+  | .tuple _ | .wrap _ | .set _ | .map _ _ | .mset _ | .char | .unit | .sbv _ | .fn _ _ => false
   | _ => true
 
 /-- The kind `k` is in the kind `k'`: a tuple of components of kinds that `VK` takes as `VR` is
@@ -403,6 +409,7 @@ def Sub : LK → LK → Bool
   | .bv _ _, .prim | .bv _ _, .any => true
   | .char, .char | .unit, .unit => true
   | .sbv w, .sbv w' => w == w'
+  | .fn h n, .fn h' n' => h == h' && n == n'
   | .tuple ks, .any => ks.all LK.plain
   | .tuple ks, .tuple ks' => LK.eqBs ks ks'
   | _, _ => false
@@ -479,6 +486,11 @@ structure LSig where
   of the refinements that the checks read are held with them, so that they have the same values
   in the semantics and in the evaluator of the proofs (`Inox.Joined.RefsHeld`) -/
   held : List Id := []
+  /-- the constants of the lowered program that name the closures of lambdas of the input, with
+the parameters and the body of the lambda, the function that applies their code, the number of
+its parameters, and the variables of the input of primitive values that the lambda captures,
+each with the constant of the lowered program whose call without arguments gives its value -/
+  lams : Id → Option (List Param × Expr × Id × Nat × List (Id × Id)) := fun _ => none
 
 /-- The kinds of values whose equality the lowering keeps: integers, primitive values, Booleans
 and the values of the datatypes of `E`. -/
@@ -698,6 +710,8 @@ def VK (K : Id → Option Id) (C : Codes) : LK → Value → Value → Prop
   | .char, v, v' => ∃ c, v = .CharV c ∧ v' = .BVV false 16 c
   | .unit, v, v' => v = .UnitV ∧ v' = .TupleV []
   | .sbv w, v, v' => ∃ x, v = .BVV true w x ∧ v' = .BVV false w x
+  | .fn h n, v, v' => ∃ j ps, VR K C v (.IntV j) ∧ v' = mkClo h ps j ∧ (param_ids ps).Nodup ∧
+    (param_ids ps).length = n
 /-- `VK` of each value, of the kind at its position. -/
 def VKs (K : Id → Option Id) (C : Codes) : List LK → List Value → List Value → Prop
   | [], [], [] => True

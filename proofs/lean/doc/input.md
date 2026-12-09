@@ -134,6 +134,8 @@ encoded program.
   their values are typed alike in both.
 - Quantifiers whose bodies don't use their parameters, of types that have
   values in any program, such as functions to integers.
+- The connectives, conditionals and equalities of propositions, whose
+  operands are propositions or Boolean expressions that are encoded so.
 - Calls of uninterpreted functions without type arguments or at the elements,
   whose interpretations in the encoded program are what the encoder makes of
   their interpretations in the input.
@@ -359,6 +361,15 @@ the conditions of a dispatcher of functions from integers, Booleans and
 bit-vectors to one of these (`appSig_ext`): function values with the same
 integer have the same values, with some fuel, and the semantics compares two of
 them equal exactly when they have the same integer.
+
+Where the certificate compares functions (its `function-equality` isn't
+`none`), the reader reads an equality of values of a type that contains
+functions (of function values, or of tuples, datatypes, sets, bags or maps
+with components, fields or elements that do) as the extensional equality of
+the semantics, the proposition `ExtEquals`, and the connectives, conditionals
+and assumptions over such a proposition as propositional ones, as it does
+those over quantifiers ([`PropRead.lean`](../Inox/PropRead.lean)). A
+constraint then holds where its truth (`ftruth`) is true, as any other.
 
 The theorems of the check are of the program of the certificate with either
 equality of functions (`programWithR … fe`). The program that doesn't compare
@@ -646,8 +657,9 @@ the solutions of the semantics whose constraints `ftruth` decides
 and `no_input_solution_sem` reads `no_input_solution` in the semantics: of
 values of their types whose constraints `ftruth` decides, one constraint
 doesn't hold. `ftruth` decides a constraint where its evaluation goes only
-through assumptions of propositions that hold and reaches no equality of
-functions (`ExtEquals`), which `ftruth` leaves undecided; a proposition value
+through assumptions of propositions that hold, and decides an equality of
+functions (`ExtEquals`) where the oracle's answer to `ext_equal` of the values
+of its operands is determined; a proposition value
 whose term isn't a proposition, which the type of propositions admits, neither
 holds nor fails, in `ftruth` as in the semantics.
 
@@ -682,8 +694,9 @@ refinements of the types may mention.
 booleans, reals and datatypes, whose constructors, testers and selectors have
 other names in the reading of Logos, and whose fields of integers are known to
 be integers; lets, which the lowering inlines or drops; universal quantifiers
-over integers, booleans and datatypes, where each step of a constraint is of
-the rules above; and variables of datatypes, which the steps remove or which
+over integers, booleans and datatypes, and the connectives, conditionals and
+equalities of propositions, where each step of a constraint is of the rules
+above; and variables of datatypes, which the steps remove or which
 are of datatypes of Logos. The sections below give the rest by construct.
 
 **The fuel.** The fuel that what an expression is lowered to needs is bounded

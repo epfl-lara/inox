@@ -767,6 +767,21 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
     encodesCheck N S Te g Γ m m' (.map kk kv) u && encodesCheck N S Te g Γ k k' kk u &&
       encodesCheck N S Te g Γ w w' kv u
   | Γ, .PropNot a, .PropNot a', .prop, u => encodesCheck N S Te g Γ a a' (propKind a) u
+  | Γ, .PropImplies a b, .PropImplies a' b', .prop, u =>
+    encodesCheck N S Te g Γ a a' (propKind a) u && encodesCheck N S Te g Γ b b' (propKind b) u
+  | Γ, .PropEquals a b, .PropEquals a' b', .prop, u =>
+    encodesCheck N S Te g Γ a a' (propKind a) u && encodesCheck N S Te g Γ b b' (propKind b) u
+  | Γ, .PropIf c a b, .PropIf c' a' b', .prop, u =>
+    encodesCheck N S Te g Γ c c' (propKind c) u && encodesCheck N S Te g Γ a a' (propKind a) u &&
+      encodesCheck N S Te g Γ b b' (propKind b) u
+  | _, .PropAnd [], .PropAnd [], .prop, _ => true
+  | Γ, .PropAnd (a :: as), .PropAnd (a' :: as'), .prop, u =>
+    encodesCheck N S Te g Γ a a' (propKind a) u &&
+      encodesCheck N S Te g Γ (.PropAnd as) (.PropAnd as') .prop u
+  | _, .PropOr [], .PropOr [], .prop, _ => true
+  | Γ, .PropOr (a :: as), .PropOr (a' :: as'), .prop, u =>
+    encodesCheck N S Te g Γ a a' (propKind a) u &&
+      encodesCheck N S Te g Γ (.PropOr as) (.PropOr as') .prop u
   | Γ, .PropAssume p b, .PropAssume p' b', k, u =>
     encodesCheck N S Te g Γ p p' (propKind p) u && encodesCheck N S Te g Γ b b' k u
   | _, _, _, _, _ => false
@@ -1068,6 +1083,23 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
     simp only [Bool.and_eq_true] at h
     exact .mapUpdated (ihm h.1.1) (ihk h.1.2) (ihw h.2)
   · next iha => exact .propNot (propKind_ok _) (iha h)
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .propImplies (propKind_ok _) (iha h.1) (propKind_ok _) (ihb h.2)
+  · next iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .propEquals (propKind_ok _) (iha h.1) (propKind_ok _) (ihb h.2)
+  · next ihc iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    exact .propIf (propKind_ok _) (ihc h.1.1) (propKind_ok _) (iha h.1.2) (propKind_ok _) (ihb h.2)
+  · exact .propAndNil
+  · next iha ihr =>
+    simp only [Bool.and_eq_true] at h
+    exact .propAndCons (propKind_ok _) (iha h.1) (ihr h.2)
+  · exact .propOrNil
+  · next iha ihr =>
+    simp only [Bool.and_eq_true] at h
+    exact .propOrCons (propKind_ok _) (iha h.1) (ihr h.2)
   · next ihp ihb =>
     simp only [Bool.and_eq_true] at h
     exact .propAssume (propKind_ok _) (ihp h.1) (ihb h.2)

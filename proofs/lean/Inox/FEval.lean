@@ -1336,8 +1336,9 @@ termination_by (fuel.toNat, sizeOf es, 0)
 its quantifiers: the connectives read their operands in order, and an operand that isn't a
 proposition is evaluated, to a Boolean or to a proposition, which is then read with one unit of
 fuel less. A proposition value whose term isn't a proposition neither holds nor fails, as in the
-semantics, where `prop-holds` and `prop-fails` are false of it. An equality of functions neither
-holds nor fails here. -/
+semantics, where `prop-holds` and `prop-fails` are false of it. An equality of functions
+(`ExtEquals`) evaluates its operands and holds as the oracle's answer to `ext_equal` of their
+values, where that answer is determined (`Oracle.Det`); elsewhere it is undecided. -/
 def ftruthA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result Bool :=
   match e with
   | (Expr.Forall params body) =>
@@ -1378,7 +1379,19 @@ def ftruthA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env :
         (ftruthA A G O P fuel env elze))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
-  | (Expr.ExtEquals _ _) => Result.OutOfFuel
+  | (Expr.ExtEquals lhs rhs) =>
+    (match (fevalA A G O P fuel env lhs) with
+    | Result.Ok a =>
+      (match (fevalA A G O P fuel env rhs) with
+      | Result.Ok b =>
+        (if _h : O.Det (.ext_equal P a b) (O.ext_equal P a b) then
+          Result.Ok (O.ext_equal P a b)
+        else
+          Result.OutOfFuel)
+      | Result.Stuck => Result.Stuck
+      | Result.OutOfFuel => Result.OutOfFuel)
+    | Result.Stuck => Result.Stuck
+    | Result.OutOfFuel => Result.OutOfFuel)
   | leaf =>
     (match (fevalA A G O P fuel env leaf) with
     | Result.Ok (Value.BoolV b) => (Result.Ok b)

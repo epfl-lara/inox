@@ -2621,9 +2621,11 @@ theorem progData_programOf (D : List Data) (eqs : List Equation) :
       lookup_sort_of (findCtor_spec h).1⟩,
     fun c k h => findCtor_of_lookup h⟩
 
-/-- The functions of the signatures `U`, with the bodies `bodies`. -/
+/-- The functions of the signatures `U`, with the bodies `bodies`, but for those that apply
+function values (`Sig.app`), which the semantics applies itself (`AppSig`). -/
 def freeDefs (U : List Sig) (bodies : List Expr) : List FunDef :=
-  (U.zip bodies).map fun p => .FunDef p.1.name [] (p.1.params.map Prod.fst) p.2
+  (U.zip bodies).filterMap fun p =>
+    if p.1.app || p.1.fail then none else some (.FunDef p.1.name [] (p.1.params.map Prod.fst) p.2)
 
 /-- The bodies `bodies` of the functions of `U` are of their types, where the functions have the
 signatures `S`, or the graph `G` answers their calls with values of their types. -/
@@ -2920,21 +2922,69 @@ theorem lookup_fun_append_right {f : Id} :
     rw [dite_eq_right_of_eq_false (eq_false hg)]
     exact lookup_fun_append_right l' fun fd hfd => h fd (.tail _ hfd)
 
+theorem freeDefs_cons (t : Sig) (U : List Sig) (b : Expr) (bodies : List Expr) :
+    freeDefs (t :: U) (b :: bodies) = if t.app || t.fail then freeDefs U bodies else
+      .FunDef t.name [] (t.params.map Prod.fst) b :: freeDefs U bodies := by
+  simp only [freeDefs, List.zip_cons_cons, List.filterMap_cons]
+  cases t.app <;> cases t.fail <;> rfl
+
 theorem lookup_freeDefs : ∀ {U : List Sig} {bodies : List Expr}, (U.map Sig.name).Nodup →
-    ∀ p ∈ U.zip bodies, lookup_fun (freeDefs U bodies) p.1.name =
+    ∀ p ∈ U.zip bodies, (p.1.app || p.1.fail) = false → lookup_fun (freeDefs U bodies) p.1.name =
       .Ok (.FunDef p.1.name [] (p.1.params.map Prod.fst) p.2)
-  | [], _, _, p, hp => by cases hp
-  | _ :: _, [], _, p, hp => by cases hp
-  | s :: U, b :: bodies, hnd, p, hp => by
+  | [], _, _, p, hp, _ => by cases hp
+  | _ :: _, [], _, p, hp, _ => by cases hp
+  | s :: U, b :: bodies, hnd, p, hp, ha => by
     simp only [List.map_cons, List.nodup_cons] at hnd
-    simp only [freeDefs, List.zip_cons_cons, List.map_cons, lookup_fun]
     rw [List.zip_cons_cons] at hp
+    rw [freeDefs_cons]
     rcases List.mem_cons.mp hp with rfl | hp
-    · simp
+    · simp only at ha
+      rw [ha, if_neg (by simp), lookup_fun]
+      simp
     · have hne : p.1.name ≠ s.name := fun heq =>
         hnd.1 (heq ▸ List.mem_map_of_mem (List.of_mem_zip hp).1)
-      rw [dite_eq_right_of_eq_false (eq_false hne)]
-      exact lookup_freeDefs hnd.2 p hp
+      have ih := lookup_freeDefs hnd.2 p hp ha
+      split
+      · exact ih
+      · rw [lookup_fun, dite_eq_right_of_eq_false (eq_false hne)]
+        exact ih
+
+theorem lookup_fun_none_of {f : Id} (l : List FunDef) (h : ∀ fd ∈ l, fdName fd ≠ f) {fd : FunDef} :
+    lookup_fun l f ≠ .Ok fd := by
+  have := lookup_fun_append_right (f := f) (l := l) [] h
+  rw [List.append_nil] at this
+  rw [this]
+  simp [lookup_fun]
+
+theorem fdName_freeDefs : ∀ {U : List Sig} {bodies : List Expr} {fd : FunDef},
+    fd ∈ freeDefs U bodies → fdName fd ∈ U.map Sig.name
+  | [], _, _, h => by simp [freeDefs] at h
+  | _ :: _, [], _, h => by simp [freeDefs] at h
+  | t :: U, b :: bodies, fd, h => by
+    rw [freeDefs_cons] at h
+    split at h
+    · exact List.mem_cons_of_mem _ (fdName_freeDefs h)
+    · rcases List.mem_cons.mp h with rfl | h
+      · simp [fdName]
+      · exact List.mem_cons_of_mem _ (fdName_freeDefs h)
+
+/-- The functions that apply function values are no functions of `freeDefs`. -/
+theorem lookup_freeDefs_app : ∀ {U : List Sig} {bodies : List Expr}, (U.map Sig.name).Nodup →
+    ∀ s ∈ U, (s.app || s.fail) = true → ∀ fd, lookup_fun (freeDefs U bodies) s.name ≠ .Ok fd
+  | [], _, _, s, hs, _, _ => by cases hs
+  | _ :: _, [], _, _, _, _, fd => by simp [freeDefs, lookup_fun]
+  | t :: U, b :: bodies, hnd, s, hs, ha, fd => by
+    simp only [List.map_cons, List.nodup_cons] at hnd
+    rw [freeDefs_cons]
+    rcases List.mem_cons.mp hs with rfl | hs
+    · rw [if_pos ha]
+      exact lookup_fun_none_of _ fun fd' hfd' heq => hnd.1 (by rw [← heq]; exact fdName_freeDefs hfd')
+    · have ih := lookup_freeDefs_app (bodies := bodies) hnd.2 s hs ha fd
+      split
+      · exact ih
+      · have hne : s.name ≠ t.name := fun heq => hnd.1 (heq ▸ List.mem_map_of_mem hs)
+        rw [lookup_fun, dite_eq_right_of_eq_false (eq_false hne)]
+        exact ih
 
 variable {G : Graph} {O : Oracle} {D : List Data}
 
@@ -3063,7 +3113,62 @@ theorem freeOk_of_bodiesR (R : List Refinement) (hD : DataOk D) (hF : FoData D) 
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp hfd
     exact hdis _ (List.mem_map_of_mem (List.mem_map_of_mem he)) _
       (List.mem_map_of_mem hs) heq)]
-  exact lookup_freeDefs hnd2 (s, b) hp
+  exact lookup_freeDefs hnd2 (s, b) hp (by simp [hA s hs, hFl s hs])
+
+/-- The functions that apply function values are no functions of the program of the equations
+and of `freeDefs`. -/
+theorem noFun_app (R : List Refinement) (hD : DataOk D) (hF : FoData D) {eqs : List Equation}
+    {U : List Sig} (bodies : List Expr) (hS : sigCheck D (sigsOf eqs ++ U) = true) {s : Sig}
+    (hs : s ∈ U) (ha : (s.app || s.fail) = true) (fe : FunctionEquality) :
+    match programWithR D R eqs (freeDefs U bodies) fe with
+    | .Program fs _ _ _ _ _ => ∀ fd, lookup_fun fs s.name ≠ .Ok fd := by
+  have hnd := (sigOk_of_check hD hF hS).nodup
+  rw [List.map_append] at hnd
+  obtain ⟨-, hnd2, hdis⟩ := List.nodup_append.mp hnd
+  show ∀ fd, lookup_fun (eqs.map funOf ++ freeDefs U bodies) s.name ≠ .Ok fd
+  intro fd
+  rw [lookup_fun_append_right _ (fun fd hfd heq => by
+    obtain ⟨e, he, rfl⟩ := List.mem_map.mp hfd
+    exact hdis _ (List.mem_map_of_mem (List.mem_map_of_mem he)) _
+      (List.mem_map_of_mem hs) heq)]
+  exact lookup_freeDefs_app hnd2 s hs ha fd
+
+/-- `freeOk_of_bodiesR` where some of the functions apply function values as the semantics
+does (`AppSig`): the bodies are of their types, or the graph answers the calls, for the others. -/
+theorem freeOk_of_bodiesApp (R : List Refinement) (hD : DataOk D) (hF : FoData D) {G : Graph}
+    {eqs : List Equation} {U : List Sig} {bodies : List Expr}
+    (hS : sigCheck D (sigsOf eqs ++ U) = true) {fe : FunctionEquality}
+    (hB : bodies.length = U.length ∧ ∀ p ∈ U.zip bodies, p.1.app = false → p.1.fail = false →
+      (G p.1.name = none ∧ HasTy D (sigsOf eqs ++ U) p.1.params p.2 p.1.ret) ∨ GraphTy G D p.1)
+    (hApp : ∀ s ∈ U, s.app = true →
+      AppSig G O (programWithR D R eqs (freeDefs U bodies) fe) D s)
+    (hFail : ∀ s ∈ U, s.fail = true →
+      FailSig G O (programWithR D R eqs (freeDefs U bodies) fe) D s)
+    (hOr : ∀ s ∈ U, s.ord = false) :
+    FreeOk G O (programWithR D R eqs (freeDefs U bodies) fe) D (sigsOf eqs ++ U) U := by
+  refine ⟨?_, hFail, ordOk_of_none hOr⟩
+  intro s hs
+  by_cases hA' : s.app = true
+  · exact .inr (hApp s hs hA')
+  have hA : s.app = false := by simpa using hA'
+  refine .inl ⟨hA, ?_⟩
+  by_cases hFl' : s.fail = true
+  · exact .inr (.inr (hFail s hs hFl'))
+  have hFl : s.fail = false := by simpa using hFl'
+  have hnd := (sigOk_of_check hD hF hS).nodup
+  rw [List.map_append] at hnd
+  obtain ⟨hnd1, hnd2, hdis⟩ := List.nodup_append.mp hnd
+  obtain ⟨b, hp⟩ := exists_zip_left hB.1.symm hs
+  rcases hB.2 _ hp hA hFl with ⟨hG, hty⟩ | hgr
+  swap
+  · exact .inr (.inl hgr)
+  refine .inl ⟨b, ⟨hG, ?_⟩, hty⟩
+  show lookup_fun (eqs.map funOf ++ freeDefs U bodies) s.name = _
+  rw [lookup_fun_append_right _ (fun fd hfd heq => by
+    obtain ⟨e, he, rfl⟩ := List.mem_map.mp hfd
+    exact hdis _ (List.mem_map_of_mem (List.mem_map_of_mem he)) _
+      (List.mem_map_of_mem hs) heq)]
+  exact lookup_freeDefs hnd2 (s, b) hp (by simp [hA, hFl])
 
 theorem freeOk_of_bodies (hD : DataOk D) (hF : FoData D) {G : Graph} {eqs : List Equation} {U : List Sig}
     {bodies : List Expr} (hS : sigCheck D (sigsOf eqs ++ U) = true)

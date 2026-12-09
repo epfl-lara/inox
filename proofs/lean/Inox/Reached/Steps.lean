@@ -66,7 +66,7 @@ activation literals hold only as their blockers do, is one that the check is abo
 theorem ctx_of {Γ : List (Id × Ty)} {env : Env} (hty : LogosTyping) {r : TermSteps}
     {M : SmtModel} (hA : Agrees G O P D S Γ env M) (honly : ∀ st ∈ r.fresh, st.Only M)
     {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums) (hsat : Satisfies M assums)
-    (hbase : ∀ t ∈ plainBase r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
+    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e) : Ctx G O P D S Γ env (pathsOf r) M where
   wf := hsat.1
@@ -426,10 +426,60 @@ def WitV0 (D : List Data) (env : Env) (Ws : List Wit0) : Prop :=
     lookup_var (env_vars env) w.2.1.1 = .Ok cb ∧ lookup_var (env_vars env) w.2.2.1 = .Ok cd ∧
     (trV D ca ≠ trV D cb → cd = .BoolV true)
 
-/-- The values of the variables of the witnesses of `r` are witnesses (`WitV`, `WitV0`). -/
+/-- The applications of `AppOk` have values: the constraints of the query that need them hold. -/
+def AppOkV (G : Graph) (O : Oracle) (P : Program) (env : Env) (As : List AppOk) : Prop :=
+  ∀ a ∈ As, ∃ cf, lookup_var (env_vars env) a.2.1.1 = .Ok cf ∧
+    ∃ n x, fapply G O P n cf (a.2.2.map .BoolV) = .Ok x
+
+/-- The values of the variables of the witnesses of `r` are witnesses (`WitV`, `WitV0`), and the
+applications that the constraints of the query need have values (`AppOkV`). -/
 def WitsV (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
     (Γ : List (Id × Ty)) (env : Env) (r : TermSteps) : Prop :=
-  WitV G O P D env ((witsOf r D S Γ).filter fun w => w.1.fail) ∧ WitV0 D env (wits0Of r D Γ)
+  WitV G O P D env ((witsOf r D S Γ).filter fun w => w.1.fail) ∧ WitV0 D env (wits0Of r D Γ) ∧
+    AppOkV G O P env (appOksOf r D S Γ)
+
+theorem appOksOf_spec {r : TermSteps} {D : List Data} {S : List Sig} {Γ : List (Id × Ty)}
+    {a : AppOk} (h : a ∈ appOksOf r D S Γ) :
+    a.1 ∈ S ∧ a.1.fail = true ∧ Γ.lookup a.2.1.1 = some a.2.1.2 ∧
+      a.1.params.map Prod.snd = a.2.1.2 :: a.2.2.map fun _ => .BooleanType := by
+  simp only [appOksOf, List.mem_flatMap] at h
+  obtain ⟨q, -, hq⟩ := h
+  obtain ⟨⟨f, cs⟩, -, hp⟩ := List.mem_filterMap.mp hq
+  simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+    Option.some.injEq] at hp
+  obtain ⟨T, hT, s, hs, rfl⟩ := hp
+  have hm := List.mem_of_find?_eq_some hs
+  have hp := List.find?_some hs
+  simp only [Bool.and_eq_true] at hp
+  exact ⟨hm, hp.1, hT, tysEqB_eq hp.2⟩
+
+theorem appOkClause_sound {Γ : List (Id × Ty)} {env : Env} {S : List Sig}
+    (hE : EnvTy D Γ env) {M : SmtModel} (hA : Agrees G O P D S Γ env M) {a : AppOk}
+    (hs : a.1 ∈ S) (hf : a.1.fail = true) (hΓ : Γ.lookup a.2.1.1 = some a.2.1.2)
+    (ht : a.1.params.map Prod.snd = a.2.1.2 :: a.2.2.map fun _ => .BooleanType)
+    (h : ∃ cf, lookup_var (env_vars env) a.2.1.1 = .Ok cf ∧
+      ∃ n x, fapply G O P n cf (a.2.2.map .BoolV) = .Ok x) :
+    __smtx_model_eval M (appOkClause D a) = SmtValue.Boolean true := by
+  obtain ⟨cf, hcf, n, x, hx⟩ := h
+  have hc : __smtx_model_eval M (gconst D a.2.1) = trV D cf := hA.2 a.2.1.1 a.2.1.2 hΓ cf hcf
+  have hcv := hE a.2.1.1 a.2.1.2 hΓ cf hcf
+  have hbs : (a.2.2.map SmtTerm.Boolean).map (__smtx_model_eval M) =
+      (a.2.2.map Value.BoolV).map (trV D) := by
+    simp only [List.map_map]
+    congr 1
+  have hargs : List.Forall₂ (HasV D) (cf :: a.2.2.map Value.BoolV) (a.1.params.map Prod.snd) := by
+    rw [ht]
+    refine .cons hcv ?_
+    clear hbs
+    induction a.2.2 with
+    | nil => exact .nil
+    | cons c cs ih => exact .cons (by simp [HasV]) ih
+  have hF := (hA.1 0).2.2 a.1 hs hf cf (a.2.2.map Value.BoolV) hargs
+  have hnf : decide (Fails G O P cf (a.2.2.map Value.BoolV)) = false :=
+    decide_eq_false fun hfl => hfl n x hx
+  simp only [appOkClause, __smtx_model_eval]
+  rw [eval_spine _ _ _ rfl, List.map_cons, hc, hbs, ← List.map_cons, hF, hnf]
+  rfl
 
 theorem wit0Of_spec {r : TermSteps} {D : List Data} {Γ : List (Id × Ty)} {φ : SmtTerm}
     {w : Wit0} (h : wit0Of r D Γ φ = some w) :
@@ -524,9 +574,14 @@ theorem witClausesV_sound (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (I
         · exact absurd h2 (hbbt.1 rfl m b)
   rcases List.mem_append.mp hc with hc | hc
   swap
+  · obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hc
+    obtain ⟨h1, h2, h3, h4⟩ := appOksOf_spec ha
+    exact appOkClause_sound hE hA h1 h2 h3 h4 ((hW hwit).2.2 a ha)
+  rcases List.mem_append.mp hc with hc | hc
+  swap
   · obtain ⟨w, hw', rfl⟩ := List.mem_map.mp hc
     obtain ⟨φ, _, hφ⟩ := List.mem_filterMap.mp hw'
-    exact wit0Clause_sound hS hE hA (wit0Of_spec hφ) ((hW hwit).2 w hw')
+    exact wit0Clause_sound hS hE hA (wit0Of_spec hφ) ((hW hwit).2.1 w hw')
   rcases List.mem_append.mp hc with hc | hc
   · obtain ⟨w, hw', rfl⟩ := List.mem_map.mp hc
     obtain ⟨φ, _, hφ⟩ := List.mem_filterMap.mp (List.mem_filter.mp hw').1
@@ -2057,14 +2112,14 @@ theorem lamClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) 
     {Rr : List ResultRef} {Ra : List AppRef} {Ls : List Equation} 
-    (hNA : (Rr ≠ [] ∨ Ra ≠ [] ∨ Ls ≠ []) → NoApp S) {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
+    (hNA : (Rr ≠ [] ∨ Ls ≠ []) → NoApp S) {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
     (hpw : P = programWithR D R eqs extra fe) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {r : TermSteps}
-    (hbase : ∀ t ∈ plainBase r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
+    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
     (hDr : D = dataOf r) (hSr : S = sigsR r) (hE : ∀ e ∈ funEqs r, EqBody G P D S e)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (hqs : ∀ q ∈ plainQuery r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
+    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     {t : Term}
     (hRr : RrOk G O P D S Rr) {typed : Bool}
     (hTy : typed = true → ∀ x A, simpleTy A = true → Γ.lookup x = some A → ∃ w,
@@ -2083,7 +2138,7 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
   have hok : ∀ φ, (guardedEq (funEqs r) (guardedCallsL r (dataOf r) Lc) φ ||
       (pathsOf r).assumed (dataOf r) (sigsR r) (guardedCallsL r (dataOf r) Lc) φ ||
       (pathsOf r).assumedQuery (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-        (plainQuery r) R.isEmpty φ ||
+        (queryEv r) R.isEmpty φ ||
       (pathsOf r).refined (dataOf r) (sigsR r) (guardedCallsL r (dataOf r) Lc) Rr φ ||
       (pathsOf r).refinedA (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (guardedCallsL r (dataOf r) Lc) Ra φ ||
       (pathsOf r).lamEq (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (guardedCallsL r (dataOf r) Lc) Ls φ ||
@@ -2108,11 +2163,11 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
     rcases Bool.or_eq_true_iff.mp hφ with hφ | hφ
     swap
     · subst hΓr
-      exact lamEq_sound hO hty hS hP (fun h => hNA (.inr (.inr h))) hEnv hM hJ hL hφ
+      exact lamEq_sound hO hty hS hP (fun h => hNA (.inr h)) hEnv hM hJ hL hφ
     rcases Bool.or_eq_true_iff.mp hφ with hφ | hφ
     swap
     · subst hΓr
-      exact refinedA_sound hO hty hS hP (fun h => hNA (.inr (.inl h))) hEnv hM hJ hRa (hSr ▸ hφ)
+      exact refinedA_sound hO hty hS hP hEnv hM hJ hRa (hSr ▸ hφ)
     rcases Bool.or_eq_true_iff.mp hφ with hφ | hφ
     swap
     · exact refined_sound hO hty hS hP (fun h => hNA (.inl h)) hEnv hM hJ hRr (hSr ▸ hφ)
@@ -2455,14 +2510,14 @@ theorem fieldClauses_sound {O : Oracle} (hO : O.Sound) (hty : LogosTyping) {r : 
 theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) 
     {Rr : List ResultRef} {Ra : List AppRef} {Ls : List Equation} 
-    (hNA : (Rr ≠ [] ∨ Ra ≠ [] ∨ Ls ≠ []) → NoApp S) {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
+    (hNA : (Rr ≠ [] ∨ Ls ≠ []) → NoApp S) {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
     (hpw : P = programWithR D R eqs extra fe) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {r : TermSteps}
-    (hbase : ∀ t ∈ plainBase r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
+    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
     (hDr : D = dataOf r) (hSr : S = sigsR r) (hE : ∀ e ∈ funEqs r, EqBody G P D S e)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (hqs : ∀ q ∈ plainQuery r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
+    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     {t : Term}
     (hRr : RrOk G O P D S Rr) {typed : Bool}
     (hTy : typed = true → ∀ x A, simpleTy A = true → Γ.lookup x = some A → ∃ w,
@@ -2524,7 +2579,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
             have hJ := inv_calls hO hty hS hP hEnv hM
               (r.facts.filterMap (fun t => candOf (__eo_to_smt t)) ++
                 (substituted r).filterMap fun q => candOf q.2)
-            exact refinedA_sound hO hty hS hP (fun h => hNA (.inr (.inl h))) hEnv hM hJ hRa (List.mem_filter.mp hc).2
+            exact refinedA_sound hO hty hS hP hEnv hM hJ hRa (List.mem_filter.mp hc).2
       rcases List.mem_append.mp hc with hc | hc
       swap
       · subst hDr hSr hΓr

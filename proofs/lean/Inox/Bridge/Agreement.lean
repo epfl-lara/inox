@@ -1577,6 +1577,19 @@ theorem SRes.prop_of {G : Graph} {O : Oracle} {P : Program} {n : Int} {s : Sig}
   · exact hp
   · rw [hf] at happ; cases happ
 
+/-- A result of a function on values whose first is no closure is that of its call. -/
+theorem SRes.call_of_head {G : Graph} {O : Oracle} {P : Program} {n : Int} {s : Sig}
+    {w : Value} {vs : List Value} {v : Value} (h : SRes G O P n s (w :: vs) v)
+    (hw : ∀ ps b E, w ≠ .ClosureV ps b E) :
+    fcall G O P n s.name [] [] (w :: vs) = .Ok v := by
+  rcases h with ⟨-, h⟩ | ⟨-, f, xs, he, h⟩
+  · exact h
+  · simp only [List.cons.injEq] at he
+    obtain ⟨rfl, rfl⟩ := he
+    cases w with
+    | ClosureV ps b E => exact absurd rfl (hw ps b E)
+    | _ => simp [fapplyA] at h
+
 /-- A result of a function that has a body is that of its call. -/
 theorem SRes.call {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     {n : Int} {s : Sig} {vs : List Value} {v : Value} (h : SRes G O P n s vs v)

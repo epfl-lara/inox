@@ -89,7 +89,12 @@ def whySource (r : TermSteps) : String :=
     s!"{(r.equations.filter fun e => !eqCheckP D S e).length} of {r.equations.length} defining " ++
       "equations are not the translations of bodies of the fragment"
   else if !varsCheck D S Γ then "the free variables of its query are not of the fragment"
-  else "its base clauses are not the translations of expressions of the fragment"
+  else
+    let al := appIds r
+    let qs := r.query.map fun s => back r.tuples al (__eo_to_smt s)
+    match qs.find? fun q => (inferQ D S Γ q).isNone with
+    | some q => s!"an expression of its query is not typed: {ppE 12 q}"
+    | none => "its base clauses are not the translations of expressions of the fragment"
 
 /-- The facts of `r`, with their kinds, whose flags are `false`: `flags` says, for each fact, whether
 a check covers it. -/
@@ -452,13 +457,14 @@ def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.J
   | .ok R, some (checked, r) =>
     let L := if heuristic then Inox.Joined.Link.of R r
       else Inox.Joined.Link.choose certificate checked R r
-    let cover := coverT r (L.refinements R) (Inox.Joined.resultRefsOf R r L) true
-      (Inox.Joined.appRefsOf R r L)
+    let cover := coverT r (L.refinements R) (Inox.Joined.resultRefsOf R r L) L.fnT.isEmpty
+      (Inox.Joined.appRefsOf R r L) [] [] (Inox.Joined.witFlag R r L)
     let flags := r.facts.map cover.covers
     let apart := apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
-    -- `no_input_solution` is of the reading without the hints for function values
+    -- `no_input_solution` is of either reading: with the hints for function values, the
+    -- functions that apply them are dispatchers (`Inox.Joined.appSigOk`, `Inox.Joined.fnTCheck`)
     let linked := Inox.Joined.linkCheck R r L && Inox.Joined.typedCheck R r L && R.funTysOk &&
-      r.fns.vars.isEmpty && r.fns.apps.isEmpty && plainCheck r
+      Inox.Joined.fnTCheck R r L && plainCheck r
     let (n, kinds) := uncovered r flags
     -- the facts that also follow from the clauses of the sets of refined integers of the input
     -- (`Inox.SetRefs.no_input_solution_sets`, `Inox.SetRefs.inputTrusted_of_setsCx`), and where

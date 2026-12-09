@@ -423,6 +423,9 @@ theorem factsHoldExcept_weaken {Good : SmtModel → Prop} {cov1 cov2 : Term → 
         (by simpa using h2)
       simpa using this
 
+set_option linter.unusedSectionVars false
+variable [Inox.Bridge.FunTyping]
+
 /-- Where the counterexamples have values that are ones (`CxOk`) in the models that agree with
 the values `bs`, trusting the facts that `justCovered` doesn't cover at them trusts those that
 `covered` doesn't. -/
@@ -540,10 +543,10 @@ query that the link gives any value and follows from the base clauses (`cxCheck`
 theorem inputTrusted_of_justified (hty : LogosTyping) {O : Oracle} {R : Joined.InputRead}
     {r : TermSteps} {L0 : Joined.Link} (hcx : cxCheck R r L0 = true)
     (h : ∀ L, Joined.linkCheckAt R r L = true →
-      TrustedFacts (Joined.appGraph O R L (Joined.codes O R.program)) O
+      TrustedFacts (Joined.appGraph (Joined.lamCode O R.program) O R L (Joined.codes (Joined.lamCode O R.program))) O
         (Joined.linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
-        (justCovered r (reachedCoveredT r (L0.refinements R) (Joined.resultRefsOf R r L0) true
-          (Joined.appRefsOf R r L0)))) :
+        (justCovered r (reachedCoveredT r (L0.refinements R) (Joined.resultRefsOf R r L0) L0.fnT.isEmpty
+          (Joined.appRefsOf R r L0) [] [] (Joined.witFlag R r L0)))) :
     Joined.InputTrusted O R r L0 :=
   fun L hL bs hfree _ => factsHold_of_justified hty
     (fun _ hA hwf => cxOk_of_free hty hcx hfree hwf hA) (h L hL bs)
@@ -552,28 +555,30 @@ theorem inputTrusted_of_justified (hty : LogosTyping) {O : Oracle} {R : Joined.I
 counterexamples are ones (`justCovered`), as they are where each counterexample instance is at a
 variable of the query that the link gives any value and follows from the base clauses
 (`cxCheck`). -/
-theorem no_input_solution_cx {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+theorem no_input_solution_cx {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hRsp : O.Respects)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
-    (hr : termSteps checked tups = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     {R : Joined.InputRead} (L : Joined.Link)
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
     (hplain : plainCheck r = true)
     (hall : r.facts.all (justCovered r (reachedCoveredT r (L.refinements R)
-      (Joined.resultRefsOf R r L) true (Joined.appRefsOf R r L))) = true)
+      (Joined.resultRefsOf R r L) L.fnT.isEmpty (Joined.appRefsOf R r L) [] [] (Joined.witFlag R r L))) = true)
     (hcx : cxCheck R r L = true)
     {sk ms : Bool} (hR : Joined.readInput certificate sk ms = .ok R)
     (hlink : Joined.linkCheck R r L = true) (htyped : Joined.typedCheck R r L = true)
-    (hft : R.funTysOk = true) (hTQ : O.TypingWF (Joined.linkProgram R r L)) :
+    (hft : R.funTysOk = true) (hfnT : Joined.fnTCheck R r L = true)
+    (hTQ : O.TypingWF (Joined.linkProgram R r L)) :
     ∀ (is : List Interpretation), Joined.InputRead.InterpsTyped O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       ∀ vs, ¬ Joined.InputSolution O { R with interps := is } vs := by
   intro is hit hTW
+  letI : Inox.Bridge.FunTyping := Joined.mkTyping (Joined.linkHs R r L)
   have e1 : L.refinements { R with interps := is } = L.refinements R := Joined.refs_interps R is L
-  refine Joined.no_input_solution_tr sound hO hty hAccept hr hcheck htrust hsrc L hapart hplain hR hlink
-    htyped hft hTQ is hit hTW (inputTrusted_of_justified hty hcx fun _ _ => trustedFacts_of_all ?_)
-  rw [e1]
+  refine Joined.no_input_solution_tr sound hO hRsp hty hAccept hr hcheck htrust hsrc L hapart hplain hR hlink
+    htyped hft hfnT rfl hTQ is hit hTW (inputTrusted_of_justified hty hcx fun _ _ => trustedFacts_of_all ?_)
+  rw [e1, Joined.witFlag_interps]
   exact hall
 
 end Inox.Justified

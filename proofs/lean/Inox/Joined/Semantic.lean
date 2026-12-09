@@ -16,12 +16,15 @@ proofs decides every constraint, one of them doesn't hold in the semantics
 (`no_input_solution_sem`).
 
 `ftruth` decides a constraint where its evaluation goes only through assumptions of propositions
-that hold, and reaches no equality of functions (`ExtEquals`), which `ftruth` leaves undecided.
+that hold, and through equalities of functions (`ExtEquals`) only where the oracle's answer to
+`ext_equal` of the values of their operands is determined.
 -/
 
 namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Lowered Logos
+
+variable [Inox.Bridge.FunTyping]
 open Inox.Simplified (OfTy)
 
 /-- Values of the variables of the input, of their types as in `InputSolution`, that make each
@@ -64,23 +67,24 @@ then, whatever the interpretations of its uninterpreted functions, for values of
 of the input of their types whose constraints the evaluator of the proofs decides, one of the
 constraints doesn't hold in the semantics: the question whether it holds is well-founded, and
 the oracle answers `false`. -/
-theorem no_input_solution_sem {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+theorem no_input_solution_sem {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hRsp : O.Respects)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
-    (hr : termSteps checked tups = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     {R : InputRead} (L : Link)
-    (hreached : reachedCheckU r (L.refinements R) (resultRefsOf R r L) true
-      (appRefsOf R r L) = true) (hplain : plainCheck r = true)
+    (hreached : reachedCheckU r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty
+      (appRefsOf R r L) [] [] (witFlag R r L) = true) (hplain : plainCheck r = true)
     {sk ms : Bool} (hR : readInput certificate sk ms = .ok R)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
+    (hfnT : fnTCheck R r L = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
     (hTQ : O.TypingWF (linkProgram R r L)) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       ∀ vs, ¬ DecidedSolution O { R with interps := is } vs := by
   intro is hit hTW
   exact no_decided_solution hO
-    (no_input_solution sound hO hty hAccept hr hcheck htrust hsrc L hreached hplain hR hlink htyped
-      hft hTQ is hit hTW)
+    (no_input_solution sound hO hRsp hty hAccept hr hcheck htrust hsrc L hreached hplain hR hlink htyped hft
+      hfnT hinst hTQ is hit hTW)
 
 end Inox.Joined
