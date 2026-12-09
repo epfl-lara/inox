@@ -2100,17 +2100,28 @@ model rather than by the program.
     ((Cons t rest) (Cons (resolve tenv t) (resolve-all tenv rest)))))
 
 (define (erase (t Type)) Type
-  (match t
-    ((TupleType ts) (TupleType (erase-all ts)))
-    ((SetType u) (SetType (erase u)))
-    ((BagType u) (BagType (erase u)))
-    ((MapType u w) (MapType (erase u) (erase w)))
-    ((FunctionType ts u) (FunctionType (erase-all ts) (erase u)))
-    ((ADTType s ts) (ADTType s (erase-all ts)))
-    ((RefinementType _ u _) (erase u))
-    ((PiType ps u) (FunctionType (erase-params ps) (erase u)))
-    ((SigmaType ps u) (TupleType (append-types (erase-params ps) (Cons (erase u) (Nil)))))
-    (_ t)))
+  :cases t)
+
+(case erase (IntegerType) t)
+(case erase (BooleanType) t)
+(case erase (UnitType) t)
+(case erase (CharType) t)
+(case erase (RealType) t)
+(case erase (StringType) t)
+(case erase (BVType _ _) t)
+(case erase (FPType _ _) t)
+(case erase (RoundingModeType) t)
+(case erase (TypeParameter _) t)
+(case erase (TupleType ts) (TupleType (erase-all ts)))
+(case erase (SetType u) (SetType (erase u)))
+(case erase (BagType u) (BagType (erase u)))
+(case erase (MapType u w) (MapType (erase u) (erase w)))
+(case erase (FunctionType ts u) (FunctionType (erase-all ts) (erase u)))
+(case erase (ADTType s ts) (ADTType s (erase-all ts)))
+(case erase (RefinementType _ u _) (erase u))
+(case erase (PropType) t)
+(case erase (PiType ps u) (FunctionType (erase-params ps) (erase u)))
+(case erase (SigmaType ps u) (TupleType (append-types (erase-params ps) (Cons (erase u) (Nil)))))
 
 (define (erase-all (ts (List Type))) (List Type)
   (match ts
@@ -2643,8 +2654,10 @@ Two expressions match when they are the same up to the names of their bound
 variables. Matching them gives the pairs of their free variables, which no
 binder of theirs pairs, at the positions where they occur. The types that an
 expression gives to a call, a constructor, a set, a bag or a map are also the
-same texts, as values and the environments of calls hold them: only the types
-of parameters, in lambdas, quantifiers and types, are matched up to names.
+same texts, as values and the environments of calls hold them, and so are the
+type arguments of an ADT type, which the typing of its values binds for the
+fields and gives to the invariant: only the types of parameters, in lambdas,
+quantifiers and types, are matched up to names.
 
 ```inox-sem
 (datatype IdPair
@@ -2679,6 +2692,16 @@ of parameters, in lambdas, quantifiers and types, are matched up to names.
       (match qs
         ((Nil) rho)
         ((Cons (Param y _) qs2) (Cons (IdPair x y) (bind-pairs ps2 qs2 rho)))))))
+
+;; the last parameters come first, as the typing of the values of a Sigma type
+;; binds each parameter for the next ones and for the last type
+(define (bind-pairs-seq (ps (List Param)) (qs (List Param)) (rho (List IdPair))) (List IdPair)
+  (match ps
+    ((Nil) rho)
+    ((Cons (Param x _) ps2)
+      (match qs
+        ((Nil) rho)
+        ((Cons (Param y _) qs2) (bind-pairs-seq ps2 qs2 (Cons (IdPair x y) rho)))))))
 
 (define (pair-expr (rho (List IdPair)) (e Expr) (f Expr)) (Option (List IdPair))
   :cases e)
@@ -3104,7 +3127,7 @@ of parameters, in lambdas, quantifiers and types, are matched up to names.
   (match u ((FunctionType from2 to2) (join-pairs (pair-types rho from1 from2) (pair-type rho to1 to2))) (_ (None))))
 
 (case pair-type (ADTType sort1 args1)
-  (match u ((ADTType sort2 args2) (join-pairs (pairs-if (= sort1 sort2)) (pair-types rho args1 args2))) (_ (None))))
+  (match u ((ADTType sort2 args2) (join-pairs (pairs-if (= sort1 sort2)) (join-pairs (pairs-if (= args1 args2)) (pair-types rho args1 args2)))) (_ (None))))
 
 (case pair-type (RefinementType id1 base1 prop1)
   (match u ((RefinementType id2 base2 prop2) (join-pairs (pair-type rho base1 base2) (pair-expr (Cons (IdPair id1 id2) rho) prop1 prop2))) (_ (None))))
@@ -3116,7 +3139,7 @@ of parameters, in lambdas, quantifiers and types, are matched up to names.
   (match u ((PiType params2 to2) (join-pairs (pair-params rho params1 params2) (pair-type (bind-pairs params1 params2 rho) to1 to2))) (_ (None))))
 
 (case pair-type (SigmaType params1 to1)
-  (match u ((SigmaType params2 to2) (join-pairs (pair-params rho params1 params2) (pair-type (bind-pairs params1 params2 rho) to1 to2))) (_ (None))))
+  (match u ((SigmaType params2 to2) (join-pairs (pair-params rho params1 params2) (pair-type (bind-pairs-seq params1 params2 rho) to1 to2))) (_ (None))))
 ```
 
 Two values are equivalent when they are the same up to the closures and the
@@ -3282,8 +3305,8 @@ path relative to it, and may then use two more forms:
 - `(extend-datatype Name (Ctor (field Type) ...) ...)` adds constructors to a
   datatype of an imported file; a function defined by `:cases` on it then
   needs a case for each of them too. `eval` on expressions, `value-eq` on values
-  and `has-type` on types are defined by `:cases`, so that an extension can
-  add expressions, values and types.
+  and `has-type`, `erase` and `pair-type` on types are defined by `:cases`, so
+  that an extension can add expressions, values and types.
 - Extending `Result` adds outcomes of evaluation, which `let!` propagates as it
   does `Stuck` and `OutOfFuel`. They can't hold a value of the result's type.
 

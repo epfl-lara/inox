@@ -53,6 +53,15 @@ theorem bind_pairs_append (ps qs : List Param) (pre rho : List IdPair) :
     | nil => simp [bind_pairs]
     | cons q qs => cases q; simp [bind_pairs, ih]
 
+theorem bind_pairs_seq_append (ps qs : List Param) (pre rho : List IdPair) :
+    bind_pairs_seq ps qs (pre ++ rho) = bind_pairs_seq ps qs pre ++ rho := by
+  induction ps generalizing qs pre with
+  | nil => simp [bind_pairs_seq]
+  | cons p ps ih =>
+    cases p; cases qs with
+    | nil => simp [bind_pairs_seq]
+    | cons q qs => cases q; simp only [bind_pairs_seq]; exact ih qs (_ :: pre)
+
 /-! ## Matching under fewer binders
 
 A match under the binders `pre ++ rho` is one under `pre`, whose free pairs are those of the
@@ -184,6 +193,7 @@ macro "restr_auto" : tactic => `(tactic| repeat' (first
   | exact ih.1 _ (by omega) (_ :: _) _
   | (rw [bind_pairs_append]; exact ih.1 _ (by omega) _ _)
   | (rw [bind_pairs_append]; exact ih.2 _ (by omega) _ _)
+  | (rw [bind_pairs_seq_append]; exact ih.2 _ (by omega) _ _)
   | exact restr_exprs _ _ _ fun a ha => ih.1 a (by have := List.sizeOf_lt_of_mem ha; omega)
   | exact restr_types _ _ _ fun a ha => ih.2 a (by have := List.sizeOf_lt_of_mem ha; omega)
   | exact restr_params _ _ _ fun x t ha => ih.2 t (by have := param_size ha; omega)
@@ -235,6 +245,11 @@ theorem Diag.bind {rho : List IdPair} (h : Diag rho) :
     ∀ ps : List Param, Diag (bind_pairs ps ps rho)
   | [] => by simpa [bind_pairs] using h
   | .Param x _ :: ps => by simp only [bind_pairs]; exact Diag.cons x (Diag.bind h ps)
+
+theorem Diag.seq : ∀ (ps : List Param) {rho : List IdPair}, Diag rho →
+    Diag (bind_pairs_seq ps ps rho)
+  | [], _, h => by simpa [bind_pairs_seq] using h
+  | .Param x _ :: ps, _, h => by simp only [bind_pairs_seq]; exact Diag.seq ps (Diag.cons x h)
 
 theorem Refl.nil : Refl (some []) := ⟨[], rfl, Diag.nil⟩
 
@@ -315,6 +330,7 @@ macro "refl_auto" : tactic => `(tactic| repeat' (first
   | exact ih.1 _ (by omega) _ (Diag.cons _ hd)
   | exact ih.1 _ (by omega) _ (Diag.bind hd _)
   | exact ih.2 _ (by omega) _ (Diag.bind hd _)
+  | exact ih.2 _ (by omega) _ (Diag.seq _ hd)
   | exact refl_exprs _ _ hd fun a ha => ih.1 a (by have := List.sizeOf_lt_of_mem ha; omega)
   | exact refl_types _ _ hd fun a ha => ih.2 a (by have := List.sizeOf_lt_of_mem ha; omega)
   | exact refl_params _ _ hd fun x t ha => ih.2 t (by have := param_size ha; omega)

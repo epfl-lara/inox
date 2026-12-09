@@ -3113,19 +3113,48 @@ object Semantics {
         case Cons(t, rest) => Cons(resolve(tenv, t), resolve_all(tenv, rest))
       })
 
-    def erase(t: Type): Type =
-      ((t) match {
-        case TupleType(ts) => TupleType(erase_all(ts))
-        case SetType(u) => SetType(erase(u))
-        case BagType(u) => BagType(erase(u))
-        case MapType(u, w) => MapType(erase(u), erase(w))
-        case FunctionType(ts, u) => FunctionType(erase_all(ts), erase(u))
-        case ADTType(s, ts) => ADTType(s, erase_all(ts))
-        case RefinementType(_, u, _) => erase(u)
-        case PiType(ps, u) => FunctionType(erase_params(ps), erase(u))
-        case SigmaType(ps, u) => TupleType(append_types(erase_params(ps), Cons(erase(u), Nil())))
-        case _ => t
-      })
+    def erase(t: Type): Type = t match {
+      case IntegerType() =>
+        t
+      case BooleanType() =>
+        t
+      case UnitType() =>
+        t
+      case CharType() =>
+        t
+      case RealType() =>
+        t
+      case StringType() =>
+        t
+      case BVType(_, _) =>
+        t
+      case FPType(_, _) =>
+        t
+      case RoundingModeType() =>
+        t
+      case TypeParameter(_) =>
+        t
+      case TupleType(ts) =>
+        TupleType(erase_all(ts))
+      case SetType(u) =>
+        SetType(erase(u))
+      case BagType(u) =>
+        BagType(erase(u))
+      case MapType(u, w) =>
+        MapType(erase(u), erase(w))
+      case FunctionType(ts, u) =>
+        FunctionType(erase_all(ts), erase(u))
+      case ADTType(s, ts) =>
+        ADTType(s, erase_all(ts))
+      case RefinementType(_, u, _) =>
+        erase(u)
+      case PropType() =>
+        t
+      case PiType(ps, u) =>
+        FunctionType(erase_params(ps), erase(u))
+      case SigmaType(ps, u) =>
+        TupleType(append_types(erase_params(ps), Cons(erase(u), Nil())))
+    }
 
     def erase_all(ts: List[Type]): List[Type] =
       ((ts) match {
@@ -3415,6 +3444,15 @@ object Semantics {
         case Cons(Param(x, _), ps2) => ((qs) match {
             case Nil() => rho
             case Cons(Param(y, _), qs2) => Cons(IdPair(x, y), bind_pairs(ps2, qs2, rho))
+          })
+      })
+
+    def bind_pairs_seq(ps: List[Param], qs: List[Param], rho: List[IdPair]): List[IdPair] =
+      ((ps) match {
+        case Nil() => rho
+        case Cons(Param(x, _), ps2) => ((qs) match {
+            case Nil() => rho
+            case Cons(Param(y, _), qs2) => bind_pairs_seq(ps2, qs2, Cons(IdPair(x, y), rho))
           })
       })
 
@@ -4059,7 +4097,7 @@ object Semantics {
         })
       case ADTType(sort1, args1) =>
         ((u) match {
-          case ADTType(sort2, args2) => join_pairs(pairs_if((sort1 == sort2)), pair_types(rho, args1, args2))
+          case ADTType(sort2, args2) => join_pairs(pairs_if((sort1 == sort2)), join_pairs(pairs_if((args1 == args2)), pair_types(rho, args1, args2)))
           case _ => None()
         })
       case RefinementType(id1, base1, prop1) =>
@@ -4079,7 +4117,7 @@ object Semantics {
         })
       case SigmaType(params1, to1) =>
         ((u) match {
-          case SigmaType(params2, to2) => join_pairs(pair_params(rho, params1, params2), pair_type(bind_pairs(params1, params2, rho), to1, to2))
+          case SigmaType(params2, to2) => join_pairs(pair_params(rho, params1, params2), pair_type(bind_pairs_seq(params1, params2, rho), to1, to2))
           case _ => None()
         })
     }
