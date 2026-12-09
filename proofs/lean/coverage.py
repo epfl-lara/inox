@@ -129,7 +129,7 @@ def table():
 OPERATORS = {
     "not": "Not", "and": "And", "or": "Or", "=>": "Implies", "=": "Equals", "ite": "IfExpr",
     "let": "Let", "assume": "Assume", "error": "Error", "lambda": "Lambda", "@": "Application",
-    "forall": "BoolForall", "exists": "BoolForall",
+    "forall": "Forall", "exists": "Forall",
     "+": "Plus", "*": "Times", "div": "Division", "mod": "Modulo",
     "<": "LessThan", ">": "GreaterThan", "<=": "LessEquals", ">=": "GreaterEquals",
     "bvadd": "Plus", "bvsub": "Minus", "bvmul": "Times", "bvneg": "UMinus",
