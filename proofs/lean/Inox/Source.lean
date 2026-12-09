@@ -127,11 +127,24 @@ def BackHints.reSet (al : BackHints) (a : SmtTerm) (e : Expr) : Expr :=
   | some T => reBase T e
   | none => e
 
+/-- The assumptions of the conjuncts `ps`, in turn, around `b`: a `PropAssume` for a quantifier,
+which is a proposition, and an `Assume` for the others. -/
+def assumeEach : List Expr → Expr → Expr
+  | [], b => b
+  | .Forall qs q :: ps, b => .PropAssume (.Forall qs q) (assumeEach ps b)
+  | p :: ps, b => .Assume p (assumeEach ps b)
+
+/-- Whether `p` is a quantifier. -/
+def isForall : Expr → Bool
+  | .Forall _ _ => true
+  | _ => false
+
 mutual
 /-- The expression that the term `t` is read as. A term outside the fragment is read as `Error`,
 which no check accepts. An assumption is read from its mark (`markAssumes` of
-`Inox/Terms.lean`), as a `PropAssume` where it is a quantifier, which is a proposition, and `mod`
-as `Modulo`, which is `Remainder` on integers. A constant of `gl` is read as a call of the
+`Inox/Terms.lean`), as a `PropAssume` where it is a quantifier, which is a proposition, and as
+the assumptions of its conjuncts in turn where it is a conjunction of which one is (`assumeEach`),
+and `mod` as `Modulo`, which is `Remainder` on integers. A constant of `gl` is read as a call of the
 function of no parameters of its name, and a call of a function of `al` as the application of its
 first argument, a function value, to the others. -/
 def backG (tl : List native_String) (al : BackHints) (gl : List native_String) : SmtTerm → Expr
@@ -141,6 +154,9 @@ def backG (tl : List native_String) (al : BackHints) (gl : List native_String) :
   | .ite (.xor c (.Boolean false)) a _ =>
     match backG tl al gl c with
     | .Forall ps q => .PropAssume (.Forall ps q) (backG tl al gl a)
+    | .And es =>
+      if es.any isForall then assumeEach es (backG tl al gl a)
+      else .Assume (.And es) (backG tl al gl a)
     | p => .Assume p (backG tl al gl a)
   | .ite c a b => .IfExpr (backG tl al gl c) (backG tl al gl a) (backG tl al gl b)
   | .not (.exists s T (.exists s' T' (.exists s'' T'' (.not b)))) =>
