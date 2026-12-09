@@ -37,12 +37,19 @@
   `(error S "message")`, is lowered to an assumption that never holds,
   `(assume false v)` with `v` the `0` or the `false` of its sort, since Logos
   reads the terms of a source, and an error of another sort is refused. Only
-  the Scala checker checks that the clauses of a template are those of its
+  the Scala checker checks that every clause of a template is one of its
   source
-  ([`Sources.scala`](../../src/main/scala/inox/certificates/Sources.scala)); this
-  checker only checks the clauses that it covers against the lowered source
-  (`unfoldB`, and the clauses of instances, given the meanings of their
-  symbols).
+  ([`Sources.scala`](../../src/main/scala/inox/certificates/Sources.scala)), and
+  the theorems don't need it: the sources give the equations, which the link
+  relates to the functions of the input (`funCheck`), and each clause of a
+  template is a fact, which the check covers by these equations and the
+  meanings of the template's symbols (`unfoldB`, the clauses of instances,
+  `reachedCheck`) or which `no_input_solution_tr` trusts and counts among the
+  facts it doesn't cover. A clause that is not one of its source is then
+  not covered, so that `no_input_solution` doesn't apply and
+  `no_input_solution_tr` counts it as trusted: it is never relied on
+  unchecked. What remains is
+  covering those facts, as the first item says.
 - **The input and the encoders.** The checker checks that each encoded
   constraint of the certificate's input is what the encoders that the
   certificate names make of its constraint, and relates the input after its
