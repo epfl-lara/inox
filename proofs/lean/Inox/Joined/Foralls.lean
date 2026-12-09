@@ -200,25 +200,28 @@ theorem forall_true {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {fuel 
   exact ((Inox.FMono.asmC_true_iff hO).1 h).2
 
 /-- A universal quantifier holds where its body does at the values of the types of its
-parameters. -/
-theorem forall_of_all {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hT : O.TypingWF P)
+parameters, where the typing of its parameters is determined. -/
+theorem forall_of_all {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
     {env : Env} {ps : List Param} {body : Expr}
+    (hw : ∀ vs, O.WF (.params_have_types P env vs ps))
     (h : ∀ vs, O.params_have_types P env vs ps = true →
       ∃ m, ftinstance G O P m env ps vs body = .Ok true) (fuel : Int) :
     ftruth G O P fuel env (.Forall ps body) = .Ok true :=
   (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).2
-    ((Inox.FMono.asmC_true_iff hO).2 ⟨fun vs => hT.params_have_types env vs ps, h⟩)
+    ((Inox.FMono.asmC_true_iff hO).2 ⟨hw, h⟩)
 
 /-- A quantifier whose instances are total is two-valued: where each instance of its body, at
-values of the types of its parameters, holds or fails, the quantifier holds or fails. -/
+values of the types of its parameters, holds or fails, the quantifier holds or fails, where the
+typing of its parameters is determined. -/
 theorem forall_two_valued {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
-    (hT : O.TypingWF P) {env : Env} {ps : List Param} {body : Expr}
+    {env : Env} {ps : List Param} {body : Expr}
+    (hw : ∀ vs, O.WF (.params_have_types P env vs ps))
     (h : ∀ vs, O.params_have_types P env vs ps = true →
       ∃ m r, ftinstance G O P m env ps vs body = .Ok r) (fuel : Int) :
     ∃ r, ftruth G O P fuel env (.Forall ps body) = .Ok r := by
   by_cases hall : ∀ vs, O.params_have_types P env vs ps = true →
       ∃ m, ftinstance G O P m env ps vs body = .Ok true
-  · exact ⟨true, forall_of_all hO hT hall fuel⟩
+  · exact ⟨true, forall_of_all hO hw hall fuel⟩
   · simp only [not_forall] at hall
     obtain ⟨vs, hvs, hn⟩ := hall
     obtain ⟨m, r, hm⟩ := h vs hvs
@@ -226,8 +229,19 @@ theorem forall_two_valued {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
     | true => exact absurd ⟨m, hm⟩ hn
     | false =>
       exact ⟨false, (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).2
-        ((Inox.FMono.asmC_false_iff hO).2
-          ⟨fun vs => hT.params_have_types env vs ps, vs, hvs, m, hm⟩)⟩
+        ((Inox.FMono.asmC_false_iff hO).2 ⟨hw, vs, hvs, m, hm⟩)⟩
+
+/-- The typing of values at parameters of the integers or the Booleans is determined. -/
+theorem wf_params_wit {O : Oracle} {P : Program} :
+    ∀ (ps : List Param) (env : Env) (vs : List Value),
+      ps.all (fun p => (witKind (pparam p).2).isSome) = true →
+      O.WF (.params_have_types P env vs ps)
+  | [], _, [], _ | [], _, _ :: _, _ | _ :: _, _, [], _ => by wf_leaf
+  | .Param x T :: ps, env, v :: vs, h => by
+    simp only [List.all_cons, Bool.and_eq_true, pparam] at h
+    have h1 : O.Det (.has_type P env v T) (prim_has_type v T) := by
+      cases T <;> simp [witKind] at h <;> exact Oracle.Det.leaf fun _ _ => rfl
+    exact wf_params_cons h1 fun _ => wf_params_wit ps _ vs h.2
 
 theorem feval_implies_bool {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
     {a b : Expr} {v : Value} (h : feval G O P fuel env (.Implies a b) = .Ok v) :
@@ -235,26 +249,27 @@ theorem feval_implies_bool {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {
   simp only [fevalA] at h
   repeat' (first | split at h | (cases h; exact ⟨_, rfl⟩) | (cases h; done))
 
-theorem witV0_has {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) {v : Value} {T : Ty}
-    (h : WitV.WitV0 v T) : O.has_type Q E v T = true := by
+theorem witV0_det {O : Oracle} {Q : Program} {E : Env} {v : Value} {T : Ty}
+    (h : WitV.WitV0 v T) : O.Det (.has_type Q E v T) true := by
   unfold WitV.WitV0 at h
-  split at h <;> (rw [hO.has_type] <;> try wf_leaf) <;> simp_all
+  split at h <;> exact Oracle.Det.leaf fun _ _ => by simp_all [Oracle.rhsWith]
 
-theorem witV_has {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.TypingWF Q) {v : Value} {T : Ty}
+theorem witV0_has {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) {v : Value} {T : Ty}
+    (h : WitV.WitV0 v T) : O.has_type Q E v T = true := hO.has_type_of_det (witV0_det h)
+
+theorem witV_has {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (_hTW : O.TypingWF Q) {v : Value} {T : Ty}
     (h : WitV v T) : O.has_type Q E v T = true := by
-  (rw [hO.has_type] <;> try (first | twf | rfl))
+  refine hO.has_type_of_det ?_
   unfold WitV at h
   split at h
-  · rfl
-  · rfl
+  · exact Oracle.Det.leaf fun _ _ => rfl
+  · exact Oracle.Det.leaf fun _ _ => rfl
   · next vs Ts =>
-    simp only
-    induction h with
-    | nil => (rw [hO.have_types] <;> try (first | twf | rfl))
-    | cons h1 _ ih =>
-      (rw [hO.have_types] <;> try (first | twf | rfl))
-      simp only [Bool.and_eq_true]
-      exact ⟨witV0_has hO h1, ih⟩
+    have hd : O.Det (.have_types Q E vs Ts) true := by
+      induction h with
+      | nil => exact Oracle.Det.have_types_nil
+      | cons h1 _ ih => exact Oracle.Det.have_types_cons (witV0_det h1) ih
+    exact Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith]; exact hqa _ _ hd
   · cases h
 
 theorem has_witV {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) {v : Value} {T : Ty}
@@ -316,9 +331,7 @@ theorem pick_spec {O : Oracle} {Ps Q : Program} {S : LSig} {C : Codes}
     ∀ {ps : List Param} {E : Env}, env_types E = [] → ps.all (pickOk M S.wraps ω tps) = true →
       O.params_have_types Ps E (pick up S.wraps ω vars ps) ps = true ∧
         UOk S.ctors C S.kinds Cd S.wraps ω vars ps (pick up S.wraps ω vars ps)
-  | [], E, _, _ => by
-    (rw [hO.params_have_types] <;> try (first | twf | rfl))
-    exact ⟨rfl, by simp [pick, UOk]⟩
+  | [], E, _, _ => ⟨hO.params_of_det Oracle.Det.params_nil, by simp [pick, UOk]⟩
   | .Param x T :: ps, E, hty, h => by
     simp only [List.all_cons, Bool.and_eq_true] at h
     obtain ⟨hp, hr⟩ := h
@@ -407,8 +420,8 @@ theorem pick_spec {O : Oracle} {Ps Q : Program} {S : LSig} {C : Codes}
                 cases he
                 obtain ⟨i, rfl⟩ := hU.wrap _ a c s0 E' hW ht
                 refine ⟨.IntV i, by simp [pick, hv, hl, unwrapV], ?_, fun y' k' h => ?_⟩
-                · (rw [hO.has_type] <;> try (first | twf | rfl))
-                  simp [hty, lookup_type]
+                · exact hO.has_type_of_det (Oracle.Det.leaf fun _ _ => by
+                    simp [Oracle.rhsWith, hty, lookup_type])
                 · simp only [Option.some.injEq, Prod.mk.injEq] at h
                   obtain ⟨rfl, rfl⟩ := h
                   exact ⟨.wrap i, _, ⟨i, [], rfl, rfl⟩, hl⟩
@@ -419,9 +432,7 @@ theorem pick_spec {O : Oracle} {Ps Q : Program} {S : LSig} {C : Codes}
       (by cases E; simpa [env_bind, env_types] using hty) hr
     rw [hpick]
     refine ⟨?_, hl, ih2⟩
-    (rw [hO.params_have_types] <;> try (first | twf | rfl))
-    simp only [Bool.and_eq_true]
-    exact ⟨hv, ih1⟩
+    exact hO.params_of_det (Oracle.Det.params_cons (hTW.det_has_type hO hv) (hTW.det_params hO ih1))
 
 theorem envOk_uwctx {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
     {T : Id → Option (Id × List Ty × List LK)} {B : Int} {Γ : Id → Option (Expr × LK)}
@@ -1246,7 +1257,8 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
       | none => true) &&
     L.mg.all (mergeCheck R r L) &&
     L.cs.all (constCheck R r L) &&
-    invsBool R.funs R.sorts
+    invsBool R.funs R.sorts &&
+    heldOk R.funs R.sorts
 
 /-- The functions of `φ` whose bodies are lowered without assuming refinements of results of
 calls, where those of `rf` are: those that remain where the others are left out, `n` times. -/

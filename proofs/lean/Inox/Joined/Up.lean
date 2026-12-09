@@ -390,9 +390,7 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
             show sizeOf uenv + sizeOf u < m
             omega) hsz hp h
         refine ⟨?_, h2, by rw [hO.resolve]; simp only [hl]; exact h3⟩
-        (rw [hO.has_type] <;> try (first | twf | rfl))
-        simp only [hl]
-        exact h1
+        exact hO.has_type_of_det (Oracle.Det.tparam hl (hTW.det_has_type hO h1))
       · cases T' <;> simp [fieldPair] at hp
     | ADTType s args =>
       simp only at hp
@@ -422,29 +420,34 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
           rcases key _ _ hU hp with rfl | rfl <;> cases v <;> simp_all [IsPrim]
         rw [upV_prim hprim] at a c d ⊢
         refine ⟨?_, c, by rw [hO.resolve, fieldKindOfTy]; exact d⟩
-        (rw [hO.has_type] <;> try (first | twf | rfl))
-        simp only [a, Bool.true_and]
-        rw [hO.holds _ _ _ (hO.wf_refinement_holds' (hTQ _ _ _) h1)] at h2
-        rw [hO.holds _ _ _ (hO.wf_refinement_holds' (hTW _ _ _) a)]
-        simp only [decide_eq_true_eq, Bool.and_eq_true] at h2 ⊢
+        rw [hO.holds _ _ _ (hTQ _ h2)] at h2
+        simp only [decide_eq_true_eq, Bool.and_eq_true] at h2
         obtain ⟨fuel, w, hf, hw⟩ := h2
-        have hw' : value_holds O R.program w = true := by
-          by_cases hp' : ∃ t e, w = .PropV t e
-          · exfalso
-            obtain ⟨t0, e0, rfl⟩ := hp'
-            cases E' with
-            | Env t' vs' =>
-            exact eval_pure_noprop (Inox.Input.pureExprCheck_sound hpure)
-              (by intro t e h; subst h; simp [IsPrim] at hprim) hf t0 e0 rfl
-          · cases w <;> simp_all [value_holds]
-        refine ⟨fuel, w, ?_, hw'⟩
-        cases E with
-        | Env t vs =>
-        cases E' with
-        | Env t' vs' =>
-        simp only [env_bind] at hf ⊢
-        rw [Inox.Typing.eval_pure (Q' := Q) (Inox.Input.pureExprCheck_sound hpure) fuel t t' vs vs']
-        exact hf
+        have hnp : ∀ t e, w ≠ .PropV t e := by
+          intro t0 e0 hw0
+          subst hw0
+          cases E' with
+          | Env t' vs' =>
+          exact eval_pure_noprop (Inox.Input.pureExprCheck_sound hpure)
+            (by intro t e h; subst h; simp [IsPrim] at hprim) hf t0 e0 rfl
+        have hf' : eval O R.program fuel (env_bind E y v) p = .Ok w := by
+          cases E with
+          | Env t vs =>
+          cases E' with
+          | Env t' vs' =>
+          simp only [env_bind] at hf ⊢
+          rw [Inox.Typing.eval_pure (Q' := Q) (Inox.Input.pureExprCheck_sound hpure) fuel t t' vs vs']
+          simpa using hf
+        have hholds : O.Det (.holds R.program (env_bind E y v) p) true :=
+          Oracle.Det.leaf fun qa _ => by
+            simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true]
+            refine ⟨fuel, w, by simp [hf'], ?_⟩
+            cases w with
+            | BoolV b => simpa [value_holds_with, value_holds] using hw
+            | PropV t e => exact absurd rfl (hnp t e)
+            | _ => simp [value_holds] at hw
+        exact hO.has_type_of_det (Oracle.Det.step fun qa hqa => by
+          simp only [Oracle.rhsWith, hqa _ _ (hTW.det_has_type hO a), hqa _ _ hholds, Bool.and_self])
       | _ => simp [fieldPair] at hp
     | _ => cases T' <;> simp [fieldPair] at hp
 
@@ -461,7 +464,7 @@ theorem up_fields (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ
   | [], [], [], _, _, _, _, _, _ => by
     refine ⟨?_, .nil, .tupleNil⟩
     simp only [upVs]
-    (rw [hO.params_have_types] <;> try (first | twf | rfl))
+    exact hO.params_of_det Oracle.Det.params_nil
   | [], [], _ :: _, _, _, _, _, _, h => by (rw [hO.params_have_types] at h <;> try twf); simp at h
   | .Param f T :: fs, .Param f' T' :: fs', v :: vs, E, E', hsz, hl, hp, h => by
     simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at hp
@@ -475,8 +478,7 @@ theorem up_fields (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ
     rw [Inox.Simplified.env_types_bind] at d'
     refine ⟨?_, .cons c c', .tupleCons d d'⟩
     simp only [upVs]
-    (rw [hO.params_have_types] <;> try (first | twf | rfl))
-    simp [a, a']
+    exact hO.params_of_det (Oracle.Det.params_cons (hTW.det_has_type hO a) (hTW.det_params hO a'))
   | .Param _ _ :: _, .Param _ _ :: _, [], _, _, _, _, _, h => by
     (rw [hO.params_have_types] at h <;> try twf); simp at h
   | [], _ :: _, _, _, _, _, hl, _, _ | _ :: _, [], _, _, _, _, hl, _, _ => by simp at hl
@@ -591,9 +593,10 @@ theorem up_typed (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
                   (by simpa [bind_types] using hpv)
                 simp only [upV, hpre, Option.getD_some]
                 refine ⟨?_, .adt hκ c, ?_⟩
-                · (rw [hO.has_type] <;> try (first | twf | rfl))
-                  simp only [InputRead.program] at a
-                  simp [InputRead.program, hlc0, hls4, hA', hres, a]
+                · simp only [InputRead.program] at a ⊢
+                  refine hO.has_type_of_det (Oracle.Det.step fun qa hqa => ?_)
+                  have ha := hqa _ _ (hTW.det_params hO a)
+                  simp [Oracle.rhsWith, hlc0, hls4, hA', hres, ha]
                 · have hT : L.sortTargs s0 = Ts := by
                     rw [← hA']
                     simp [Link.targs, Link.sortTargs, hpre, hlc0]

@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Down
+import Inox.Joined.Held
 
 namespace Inox.Joined
 
@@ -759,9 +760,9 @@ theorem have_types_ints {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typin
     obtain ⟨i, rfl⟩ := ha a List.mem_cons_self
     have hT0 := hT T List.mem_cons_self
     subst hT0
-    (rw [hO.have_types] <;> try (first | twf | rfl))
+    (up_typing <;> try rfl)
     simp only [Bool.and_eq_true]
-    exact ⟨by (rw [hO.has_type] <;> try (first | twf | rfl)), have_types_ints hO hTW (fun a h => ha a (List.mem_cons_of_mem _ h))
+    exact ⟨by (up_typing <;> try rfl), have_types_ints hO hTW (fun a h => ha a (List.mem_cons_of_mem _ h))
       (fun T h => hT T (List.mem_cons_of_mem _ h)) (by simpa using h)⟩
 
 theorem all_int {l : List Ty} (h : l.all (· matches .IntegerType) = true) :
@@ -844,9 +845,9 @@ theorem refNames_spec {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingW
         have hcons : O.have_types P (.Env [] []) as Ts = true →
             O.have_types P (.Env [] []) (.IntV i :: as) (.IntegerType :: Ts) = true := by
           intro h
-          (rw [hO.have_types] <;> try (first | twf | rfl))
+          (up_typing <;> try rfl)
           simp only [Bool.and_eq_true]
-          exact ⟨by (rw [hO.has_type] <;> try (first | twf | rfl)), h⟩
+          exact ⟨by (up_typing <;> try rfl), h⟩
         refine ⟨fun hd => hcons (h1 hd), fun x q hd => ?_⟩
         obtain ⟨hx, hq, j, hj, hh⟩ := h2 x q hd
         refine ⟨hx, hq, j, ?_, fun he => hcons (hh he)⟩
@@ -865,13 +866,13 @@ theorem refNames_spec {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingW
         obtain ⟨rfl, rfl⟩ := hd
         refine ⟨hc.2, hc.1.2, i, by simp, fun hex => ?_⟩
         obtain ⟨fuel, he⟩ := hex
-        (rw [hO.have_types] <;> try (first | twf | rfl))
+        (up_typing <;> try rfl)
         simp only [Bool.and_eq_true]
         refine ⟨?_, have_types_ints hO hTW ha' (all_int hc.1.1) hl'⟩
-        (rw [hO.has_type] <;> try (first | twf | rfl))
+        (up_typing <;> try rfl)
         simp only [Bool.and_eq_true]
-        refine ⟨by (rw [hO.has_type] <;> try (first | twf | rfl)), ?_⟩
-        (rw [hO.holds] <;> try exact hO.wf_refinement_holds' (u := .IntegerType) (hTW _ _ _) (by (rw [hO.has_type] <;> try (first | twf | rfl))))
+        refine ⟨by (up_typing <;> try rfl), ?_⟩
+        (up_typing <;> try rfl)
         simp only [decide_eq_true_eq]
         exact ⟨fuel, .BoolV true, by simp [he, value_holds]⟩
       · cases h
@@ -1005,9 +1006,9 @@ theorem piNames_spec {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF
       cases heq
       obtain ⟨h1, h2⟩ := piNames_spec hO hTW (P := P) h ha' hl' hnd.2
       refine ⟨fun hd env => ?_, fun x q hd => ?_⟩
-      · (rw [hO.params_have_types] <;> try (first | twf | rfl))
+      · (up_typing <;> try rfl)
         simp only [Bool.and_eq_true]
-        exact ⟨by (rw [hO.has_type] <;> try (first | twf | rfl)), h1 hd _⟩
+        exact ⟨by (up_typing <;> try rfl), h1 hd _⟩
       obtain ⟨hq, j, hj, hh⟩ := h2 x q hd
       have hx : (x == z) = false := by
         simp only [beq_eq_false_iff_ne, ne_eq]
@@ -1016,9 +1017,9 @@ theorem piNames_spec {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF
       refine ⟨hq, j, ?_, fun env hex => ?_⟩
       · simp only [param_ids, List.zip_cons_cons, List.lookup_cons, hx]
         exact hj
-      (rw [hO.params_have_types] <;> try (first | twf | rfl))
+      (up_typing <;> try rfl)
       simp only [Bool.and_eq_true]
-      refine ⟨by (rw [hO.has_type] <;> try (first | twf | rfl)), hh _ fun env' hx' hag => hex env' hx' fun o ho => ?_⟩
+      refine ⟨by (up_typing <;> try rfl), hh _ fun env' hx' hag => hex env' hx' fun o ho => ?_⟩
       simp only [param_ids, List.mem_cons, not_or] at ho
       rw [hag o ho.2]
       cases env
@@ -1035,13 +1036,13 @@ theorem piNames_spec {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF
         simp only [Option.some.injEq, Prod.mk.injEq] at hd
         obtain ⟨rfl, rfl⟩ := hd
         refine ⟨hq, i, by simp [param_ids], fun env hex => ?_⟩
-        (rw [hO.params_have_types] <;> try (first | twf | rfl))
+        (up_typing <;> try rfl)
         simp only [Bool.and_eq_true]
         refine ⟨?_, params_have_types_ints hO hTW ps as _ (all_int hints) ha' hl'⟩
-        (rw [hO.has_type] <;> try (first | twf | rfl))
+        (up_typing <;> try rfl)
         simp only [Bool.and_eq_true]
-        refine ⟨by (rw [hO.has_type] <;> try (first | twf | rfl)), ?_⟩
-        (rw [hO.holds] <;> try exact hO.wf_refinement_holds' (u := .IntegerType) (hTW _ _ _) (by (rw [hO.has_type] <;> try (first | twf | rfl))))
+        refine ⟨by (up_typing <;> try rfl), ?_⟩
+        (up_typing <;> try rfl)
         obtain ⟨fuel, hf⟩ := hex (env_bind env z (.IntV i))
           (by cases env; simp [env_bind, env_vars, lookup_var]) (fun o ho => by
             simp only [param_ids, List.mem_cons, not_or] at ho
@@ -2516,7 +2517,7 @@ theorem lower_tup_typed (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is 
   | _, _, _, @OfTy.tuple _ _ Ts vs hvs, h, hT => by
     obtain ⟨Ts0, Ts', he, rfl, hts, -⟩ := tupTyOk_tup hT
     cases he
-    (rw [hO.has_type] at h ⊢ <;> try twf)
+    (rw [hO.has_type] at h <;> try twf); (up_typing <;> try rfl)
     simp only [lowerV]
     simp only at h
     rw [← map_paramTy Ts] at hts h
@@ -2538,7 +2539,7 @@ theorem lower_tups_typed (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is
   | _, _, [], .cons _ _, _, h => by simp [tupTysOk] at h
   | _, _, T' :: Ts', @OfTys.cons _ _ f T _ v _ hv hr, ht, h => by
     simp only [List.map_cons, paramTy, tupTysOk, Bool.and_eq_true, Bool.or_eq_true] at h
-    (rw [hO.have_types] at ht ⊢ <;> try twf)
+    (rw [hO.have_types] at ht <;> try twf); (up_typing <;> try rfl)
     simp only [List.map_cons, paramTy, Bool.and_eq_true] at ht
     simp only [lowerVs, Bool.and_eq_true]
     refine ⟨?_, lower_tups_typed hO hTW hTQ hM hRC hr ht.2 h.2⟩
@@ -2568,10 +2569,10 @@ theorem conv_typed (hO : O.Sound) (hTQ : O.TypingWF (programWithR D Rf eqs extra
   · obtain ⟨Ts0, Ts', he, rfl, hts, -⟩ := tupTyOk_tup h
     cases he
     cases Ts' <;> simp [tupTysOk] at hts
-    (rw [hO.has_type] <;> try (first | twf | rfl))
+    (up_typing <;> try rfl)
     simp only [lowerV]
     try simp only
-    (rw [hO.have_types] <;> try (first | twf | rfl))
+    (up_typing <;> try rfl)
 end
 
 /-- Characters of codes below `196608` are valid for Inox. -/
@@ -2620,13 +2621,11 @@ theorem wrap_has_type {O : Oracle} (hO : O.Sound) {D : List Data} {Rf : List Ref
       intro x hx
       have := List.all_eq_true.mp hR x hx
       simp_all
-    (rw [hO.has_type] <;> try (first | twf | rfl))
+    (up_typing <;> try rfl)
     simp only [programWithR]
     rw [lookup_ctor_ofR Rf hf, lookup_sort_of (findCtor_spec hf).1]
     simp only [refineParams, refineTy, hn, List.map_cons, List.map_nil]
-    (rw [hO.params_have_types] <;> try (first | twf | rfl))
-    simp only
-    (rw [hO.has_type, hO.params_have_types] <;> try (first | twf | rfl))
+    rw [hTQ.params_cons_up hO hO.int_typed (Oracle.TypingWF.params_up hTQ hO rfl)]
     simp [hO.resolve_all]
   · cases hw
 
@@ -2634,7 +2633,7 @@ theorem all_have_type_of {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typi
     ∀ {xs : List Value}, (∀ x ∈ xs, O.has_type P E x t = true) → O.all_have_type P E xs t = true
   | [], _ => by (rw [hO.all_have_type] <;> try (first | twf | rfl))
   | x :: xs, h => by
-    (rw [hO.all_have_type] <;> try (first | twf | rfl))
+    (up_typing <;> try rfl)
     simp only [h x (.head _), all_have_type_of hO hTW (fun y hy => h y (.tail _ hy)), Bool.and_self]
 
 theorem map_has_type_of {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {E : Env} {t u : Ty} :
@@ -2642,7 +2641,7 @@ theorem map_has_type_of {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typin
       O.has_type P E a t = true ∧ O.has_type P E b u = true) → O.map_has_type P E es t u = true
   | [], _ => by (rw [hO.map_has_type] <;> try (first | twf | rfl))
   | .MapEntry a b :: es, h => by
-    (rw [hO.map_has_type] <;> try (first | twf | rfl))
+    (up_typing <;> try rfl)
     simp only [(h a b (.head _)).1, (h a b (.head _)).2,
       map_has_type_of hO hTW (fun a' b' hm => h a' b' (.tail _ hm)), Bool.and_self]
 
@@ -2794,7 +2793,7 @@ theorem sm_has_type {O : Oracle} (hO : O.Sound) {D : List Data} {Rf : List Refin
           .SetV (lowTy τs M A) (xs.map (lowE K e)) := by
         unfold lowerQ; simp [smKind, he]
       rw [hq]
-      (rw [hO.has_type] at ht ⊢ <;> try twf)
+      (rw [hO.has_type] at ht <;> try twf); (up_typing <;> try rfl)
       simp only [smTy, Bool.and_eq_true] at ht ⊢
       refine ⟨all_have_type_of hO hTQ fun y hy => ?_, ?_⟩
       · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hy
@@ -2815,7 +2814,7 @@ theorem sm_has_type {O : Oracle} (hO : O.Sound) {D : List Data} {Rf : List Refin
             .MapV (lowTy τs M A) (lowTy τs M B) (es.map (lowEntry K kk ww)) (lowE K ww d) := by
           unfold lowerQ; simp [smKind, hka, hwb]
         rw [hq]
-        (rw [hO.has_type] at ht ⊢ <;> try twf)
+        (rw [hO.has_type] at ht <;> try twf); (up_typing <;> try rfl)
         simp only [smTy, Bool.and_eq_true] at ht ⊢
         obtain ⟨htd, htm, htk⟩ := ht
         refine ⟨ek_has_type hO hTQ hR hDt hB hwb hd htd, map_has_type_of hO hTQ fun a b hm => ?_, ?_⟩
@@ -3115,16 +3114,16 @@ theorem pht_prims {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
   | .Param x T :: ps, a :: xs, env, h => by
     simp only [param_types] at h
     obtain ⟨h, hr⟩ := List.forall₂_cons.mp h
-    (rw [hO.params_have_types] <;> try (first | twf | rfl))
+    (up_typing <;> try rfl)
     simp only [Bool.and_eq_true]
     refine ⟨?_, pht_prims hO hTW ps xs _ hr⟩
-    rcases h with ⟨rfl, i, rfl⟩ | ⟨rfl, b, rfl⟩ <;> (rw [hO.has_type] <;> try (first | twf | rfl))
+    rcases h with ⟨rfl, i, rfl⟩ | ⟨rfl, b, rfl⟩ <;> (up_typing <;> try rfl)
 
 /-- The refinements of the results of the uninterpreted functions of `refsOf` hold of the
 results of their interpretations, with some fuel, where their arguments are of the kinds of the
 parameters of the functions that applications of their codes call. -/
 theorem ref_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {r : TermSteps} {L : Link}
-    {Cd : Id → Value → Prop} (hRH : RefsHeld O R.program) (hit : R.InterpsTyped O) (hυ : unintsCheck R r L = true)
+    {Cd : Id → Value → Prop} (hRH : RefsHeld O R.program (heldSet R.funs)) (hit : R.InterpsTyped O) (hυ : unintsCheck R r L = true)
     (hψ : ∀ p ∈ L.ψ, appCheck R r L p.1 p.2 = true) :
     ∀ f xs y pred, (L.refsOf R).lookup f = some (xs, y, pred) → ∀ c g ks k,
       (L.sig R).unints f = some (c, g) → (L.sig R).apps g = some (ks, k) → ∀ fuel vs v,
@@ -3133,7 +3132,7 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
         feval noGraph O R.program fuel0 (.Env [] (.Binding y v :: bs)) pred =
           .Ok (.BoolV true) := by
   intro f xs y pred hr c g ks k hu hg fuel vs v hHas hv
-  obtain ⟨f', ps, B, hfd, rfl, hpt, hbe⟩ := refsOf_spec hr
+  obtain ⟨f', ps, B, hfd, rfl, hpt, hbe, hhe⟩ := refsOf_spec hr
   simp only [Link.sig] at hu
   split at hu
   · next c0 g0 hc hgψ _ =>
@@ -3181,7 +3180,7 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
           simp only [InputRead.program] at he
           exact boolExpr_eval hO hbe he) hw0
         refine ⟨fuel0, bs, hbs, ?_⟩
-        simpa [env_bind, append_env_nil] using hRH _ _ _ _ _ ht _ _ he
+        simpa [env_bind, append_env_nil] using hRH _ _ _ _ _ ht hhe _ _ he
       · cases hv
       · cases hv
     · cases hv
@@ -3627,8 +3626,8 @@ private theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L :
   unfold linkCheckAt at hlink
   rw [← hLp0, ← hFb0] at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, hvars⟩, hρ⟩, -⟩, -⟩, -⟩, -⟩, hdm⟩, hψ⟩, -⟩, -⟩,
-    -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hlink
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, hvars⟩, hρ⟩, -⟩, -⟩, -⟩, -⟩, hdm⟩, hψ⟩, -⟩, -⟩,
+    -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hlink
 
   intro x y k hx
   have hx' := hx
@@ -3801,8 +3800,8 @@ private theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {L : L
       ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd) := by
   unfold linkCheckAt at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, hvars⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hdm⟩, -⟩, -⟩, -⟩,
-    -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hlink
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, hvars⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hdm⟩, -⟩, -⟩, -⟩,
+    -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hlink
 
   refine forall₂_map (queryVal R r L bs AW sk) fun p hp => ?_
   have hc := hvars p hp
@@ -3934,8 +3933,8 @@ private theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L
   unfold linkCheckAt at hlink
   rw [← hLp0, ← hFb0] at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, hvars⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hdm⟩, -⟩, -⟩, -⟩,
-    -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hlink
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, hvars⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hdm⟩, -⟩, -⟩, -⟩,
+    -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hlink
 
   have ht := htyped
   simp only [typedCheck, Bool.and_eq_true, List.all_eq_true] at ht
@@ -4108,8 +4107,8 @@ private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 
   unfold linkCheckAt at hlink
   rw [← hLp0, ← hFb0] at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hfree⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hdm⟩, hψ⟩, hψr⟩,
-    hυ⟩, -⟩, -⟩, -⟩, -⟩, hmgc⟩, hcsc⟩, -⟩ := hlink
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hfree⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hdm⟩, hψ⟩, hψr⟩,
+    hυ⟩, -⟩, -⟩, -⟩, -⟩, hmgc⟩, hcsc⟩, -⟩, -⟩ := hlink
 
   have hU := unintsCheck_spec hυ
   refine ⟨by simp [freeBodies], fun p hp => ?_⟩
@@ -4276,8 +4275,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (htrustF : InputTrusted O R r L0)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
-    (hTQ : O.TypingWF (linkProgram R r L0))
-    (hIH : InvsHeld O R.program) (hRH : RefsHeld O R.program) :
+    (hTQ : O.TypingWF (linkProgram R r L0)) :
     ∀ vs, ¬ InputSolution O R vs := by
   intro vs ⟨hvsT, hff, bs, hbs, hsol⟩
   replace hvsT := closed_vars hO hTW hft R.vars vs (fun _ h => h) hvsT
@@ -4305,9 +4303,11 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   unfold linkCheckAt at hlink
   rw [← hLp0, ← hFb0] at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hdl, hfree⟩, hprim⟩, hq⟩, hfuns⟩, hvars⟩, hρ⟩, hctors⟩, hκ⟩, hσ⟩,
-    hfk⟩, hdm⟩, hψ⟩, hψr⟩, hυ⟩, hnd⟩, hwk⟩, hwl⟩, hrfuns⟩, hmgc⟩, hcsc⟩, hinvb⟩ := hlink
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hdl, hfree⟩, hprim⟩, hq⟩, hfuns⟩, hvars⟩, hρ⟩, hctors⟩, hκ⟩, hσ⟩,
+    hfk⟩, hdm⟩, hψ⟩, hψr⟩, hυ⟩, hnd⟩, hwk⟩, hwl⟩, hrfuns⟩, hmgc⟩, hcsc⟩, hinvb⟩, hheld⟩ := hlink
   have hBI : InvsBool O R.program := invsBool_sound hO hinvb
+  have hIH : InvsHeld O R.program := invsHeld_of_heldOk hheld
+  have hRH : RefsHeld O R.program (heldSet R.funs) := refsHeld_of_heldOk hheld
   have hF : Funs R.program (linkProgram R r L0) (L.sig R) := by
     intro f g ks k hf
     have hf' := hf
@@ -5040,7 +5040,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     · exact (hfp : False).elim
   refine no_solution_of_reachedTrAt (Rf := L0.refinements R) (Rr := resultRefsOf R r L0)
     (typed := true) (Ra := appRefsOf R r L0) (Ls := []) sound hO hty hAccept hr hcheck htrust hsrc
-    hapart (by simp [propsOk, hplain]) hGe hFree hRr (fun _ => sigsR_app (by rw [Inox.termSteps_fns hr])) _ (fun _ => hvsT0.imp fun _ _ h => hO.det_true (hTQ _ _ _) h) (fun bs hb => by rw [hbs0] at hb; cases hb; exact hRa0)
+    hapart (by simp [propsOk, hplain]) hGe hFree hRr (fun _ => sigsR_app (by rw [Inox.termSteps_fns hr])) _ (fun _ => hvsT0.imp fun _ _ h => hO.det_true (hTQ _ h) h) (fun bs hb => by rw [hbs0] at hb; cases hb; exact hRa0)
     (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
     (fun bs hb => ?_) ⟨hvs0, bs0, hbs0, fun q hq => (hsol0 q hq).imp fun _ h => Inox.FMono.ftruth_of_bool h⟩
   rw [hbs0] at hb
@@ -5159,12 +5159,11 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       (appRefsOf R r L0) = true) (hplain : plainCheck r = true)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
-    (hTQ : O.TypingWF (linkProgram R r L0))
-    (hIH : InvsHeld O R.program) (hRH : RefsHeld O R.program) :
+    (hTQ : O.TypingWF (linkProgram R r L0)) :
     ∀ vs, ¬ InputSolution O R vs := by
   simp only [reachedCheckU, Bool.and_eq_true] at hreached
   exact no_input_solution_atTr sound hO hty hAccept hr hcheck htrust hsrc hreached.1.1 hplain
-    (fun _ _ _ _ _ => factsHoldExcept_of_all hreached.2) hlink htyped hft hit hTW hTQ hIH hRH
+    (fun _ _ _ _ _ => factsHoldExcept_of_all hreached.2) hlink htyped hft hit hTW hTQ
 
 /-- The input has no solution: where the theorem of `no_solution_of_reachedR` holds of a
 certificate, with the refinements of the fields of the input, and its input is lowered to the
@@ -5184,10 +5183,8 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hTQ : O.TypingWF (linkProgram R r L)) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
-      InvsHeld O { R with interps := is }.program →
-      RefsHeld O { R with interps := is }.program →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
-  intro is hit hTW hIH hRH
+  intro is hit hTW
   have e1 : reachedCheckU r (L.refinements { R with interps := is })
       (resultRefsOf { R with interps := is } r L) true (appRefsOf { R with interps := is } r L) =
       reachedCheckU r (L.refinements R) (resultRefsOf R r L) true (appRefsOf R r L) := by
@@ -5202,7 +5199,7 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     simp only [sig_interps, refs_interps]
   exact no_input_solution_at sound hO hty hAccept hr hcheck htrust hsrc (R := { R with interps := is })
     (by rw [e1]; exact hreached) hplain (by rw [e2]; exact hlink) (by rw [e4]; exact htyped)
-    (by rw [e3]; exact hft) hit hTW (by rw [lp_interps]; exact hTQ) hIH hRH
+    (by rw [e3]; exact hft) hit hTW (by rw [lp_interps]; exact hTQ)
 
 /-- `no_input_solution`, where the facts that the check doesn't cover are trusted, whatever the
 interpretations of the uninterpreted functions (`InputTrusted`). -/
@@ -5220,10 +5217,8 @@ theorem no_input_solution_tr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       InputTrusted O { R with interps := is } r L →
-      InvsHeld O { R with interps := is }.program →
-      RefsHeld O { R with interps := is }.program →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
-  intro is hit hTW htrustF hIH hRH
+  intro is hit hTW htrustF
   have e2 : linkCheck { R with interps := is } r L = linkCheck R r L := by
     unfold linkCheck
     simp only [withRefs_interps, refsOf_interps, linkCheckAt_interps]
@@ -5233,6 +5228,6 @@ theorem no_input_solution_tr {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     simp only [sig_interps, refs_interps]
   exact no_input_solution_atTr sound hO hty hAccept hr hcheck htrust hsrc
     (R := { R with interps := is }) hapart hplain htrustF (by rw [e2]; exact hlink)
-    (by rw [e4]; exact htyped) (by rw [e3]; exact hft) hit hTW (by rw [lp_interps]; exact hTQ) hIH hRH
+    (by rw [e4]; exact htyped) (by rw [e3]; exact hft) hit hTW (by rw [lp_interps]; exact hTQ)
 
 end Inox.Joined
