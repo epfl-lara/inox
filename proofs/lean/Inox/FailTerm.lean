@@ -648,7 +648,7 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
     intro env M hE hV hwf hC hVars t ht
     rw [failT] at ht
     exact failOr_spec hO hty hS hP _ hes ih hE hV hwf hC hVars ht
-  | @invoke Γ s args hs hl hargs ih =>
+  | @invoke Γ s args hs hl hargs _ ih =>
     intro env M hE hV hwf hC hVars t ht
     obtain ⟨hmem, -⟩ := findSig_spec hs
     simp only [failT, Option.bind_eq_some_iff, Option.map_eq_some_iff] at ht

@@ -1379,7 +1379,7 @@ private theorem reach_invoke (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)}
     {s : Sig} {args : List Expr} (hs : findSig S s.name = some s)
     (hl : args.length = s.params.length)
-    (hargs : ∀ p ∈ args.zip (s.params.map Prod.snd), HasTy D S Γ p.1 p.2)
+    (hargs : ∀ p ∈ args.zip (s.params.map Prod.snd), HasTy D S Γ p.1 p.2) (hp : s.prop = false)
     (ih : ∀ p ∈ args.zip (s.params.map Prod.snd), Reach G O P D S n Γ p.1) :
     Reach G O P D S n Γ (.FunctionInvocation s.name [] args) := by
   have hPD := hP.data
@@ -1395,7 +1395,7 @@ private theorem reach_invoke (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       (fun p hp => ev hO hty hS hPD hct (hargs p hp)) hvs
     rw [call_tenv hP hmem] at he
     exact ⟨s, hmem, _, vs, hr.2.symm,
-      (through_list hT args _ hlen hargs).trans (hvsM M hw hc hV), hvsT, n, v, .inl he⟩
+      (through_list hT args _ hlen hargs).trans (hvsM M hw hc hV), hvsT, n, v, .inl ⟨hp, he⟩⟩
   · split at hr <;> simp [reachesW] at hr
   · exact reach_list hE hw hc hV hN hT hK args _ vs ih hlen hvs hr
 
@@ -1662,7 +1662,7 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
   | setDiff _ _ _ ihs ihu => exact reach_setDiff ihs ihu
   | mapApply _ _ ihm ihk => exact reach_mapApply ihm ihk
   | mapUpdated _ _ _ ihm ihk ihw => exact reach_mapUpdated ihm ihk ihw
-  | invoke hs hl hargs ih => exact reach_invoke hO hty hS hP hct hs hl hargs ih
+  | invoke hs hl hargs hp ih => exact reach_invoke hO hty hS hP hct hs hl hargs hp ih
   | app hs hf hl hargs ihf ih => exact reach_app hO hty hS hP hct hs hf hl hargs ihf ih
   | assume _ _ _ ihb => exact reach_assume ihb
   | assumeAll _ _ _ _ ihb => exact reach_assumeAll ihb
@@ -2714,7 +2714,7 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   | setDiff _ _ _ ihs ihu => exact assumed_setDiff ihs ihu
   | mapApply _ _ ihm ihk => exact assumed_mapApply ihm ihk
   | mapUpdated _ _ _ ihm ihk ihw => exact assumed_mapUpdated ihm ihk ihw
-  | invoke _ hl _ ih => exact assumed_invoke hl ih
+  | invoke _ hl _ _ ih => exact assumed_invoke hl ih
   | app _ _ hl _ ihf ih => exact assumed_app hl ihf ih
   | assume htp _ ihp ihb => exact assumed_assume hO hty hS hPD hct htp ihp ihb
   | assumeAll hB hq _ _ ihb => exact assumed_assumeAll hB hq ihb

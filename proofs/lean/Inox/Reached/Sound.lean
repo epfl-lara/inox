@@ -391,7 +391,7 @@ theorem called_of_reachesBody (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
     {K : List (SmtTerm × Bool)} (hK : KSound M K) {c c' : SmtTerm}
     (hpar : Called G O P D S M c') (h : reachesBody eqs K c c' = true) : Called G O P D S M c := by
   obtain ⟨e, he, h⟩ := List.any_eq_true.mp h
-  obtain ⟨s, hs, body, hbody, hbty, hpe, hterm⟩ := hE e he
+  obtain ⟨s, hs, -, body, hbody, hbty, hpe, hterm⟩ := hE e he
   obtain ⟨s', hs', us, vs, rfl, hus, hvs, n, v, hcall⟩ := hpar
   rw [hterm] at h
   simp only [Bool.and_eq_true, decide_eq_true_eq, smtHead_spine, smtArgs_spine, smtHead,
@@ -507,7 +507,7 @@ theorem guardedEq0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP
     · exact eval_imp_true hty hM.wf hg
     · intro s hs hfor
       obtain ⟨s', hs', us, vs, hl, hus, hvs, n, v, hcall⟩ := hJ _ hmem hbg
-      obtain ⟨body, hbody, _, _, hterm⟩ := hfor
+      obtain ⟨-, body, hbody, _, _, hterm⟩ := hfor
       replace hl : lhs = _ := hl
       rw [hl] at hhead ⊢
       simp only [lhsOf, hterm, smtHead_spine, smtHead, smtArgs_spine, smtArgs,
@@ -543,14 +543,18 @@ theorem guardedEq_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP 
     cases bg <;> cases bk <;> cases be <;> first | rfl | exact h0
   · simp at h
 
-/-- The equation `e` is that of the function read from it, with the body read from it. -/
+/-- The equation `e` is that of the function read from it, with the body read from it, which is
+not a predicate. -/
 def EqBody (G : Graph) (P : Program) (D : List Data) (S : List Sig) (e : Equation) : Prop :=
   sigOf e ∈ S ∧ HasBody G P (sigOf e) (bodyOf e) ∧
     HasTy D S (sigOf e).params (bodyOf e) (sigOf e).ret ∧ e.params = ptys D (sigOf e).params ∧
     __eo_to_smt e.term = .eq
       (spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)
         ((ptys D (sigOf e).params).map fun q => .UConst q.1 q.2))
-      (tr D S (sigOf e).params (bodyOf e))
+      (tr D S (sigOf e).params (bodyOf e)) ∧ (sigOf e).prop = false
+
+theorem EqBody.prop {G : Graph} {P : Program} {D : List Data} {S : List Sig} {e : Equation}
+    (h : EqBody G P D S e) : (sigOf e).prop = false := h.2.2.2.2.2
 
 /-- The equation `e` of the applications of a lambda is that of its dispatch function, read from
 it with its body, whose first parameter is the lambda, and where the value of the lambda in `env`
@@ -559,7 +563,7 @@ one, the body gives that value. -/
 def LamBody (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
     (Γ : List (Id × Ty)) (env : Env) (e : Equation) : Prop :=
   (∃ s ∈ S, s.name = (sigOf e).name ∧ s.params.map Prod.snd = (sigOf e).params.map Prod.snd ∧
-    s.ret = (sigOf e).ret) ∧ ((sigOf e).params.map Prod.fst).Nodup ∧
+    s.ret = (sigOf e).ret ∧ s.prop = false) ∧ ((sigOf e).params.map Prod.fst).Nodup ∧
     (∀ p ∈ (sigOf e).params, ∀ s' ∈ S, p.1 ≠ s'.name) ∧
     HasTy D S (sigOf e).params (bodyOf e) (sigOf e).ret ∧
     e.params = ptys D (sigOf e).params ∧
@@ -650,7 +654,7 @@ theorem lamEq0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : P
   · next g lhs rhs =>
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at h
     obtain ⟨⟨hg, hreach⟩, e, he, ⟨⟨⟨⟨⟨hinst, hhead⟩, hvar⟩, htot⟩, hret⟩, hfirst⟩⟩ := h
-    obtain ⟨⟨s0, hs0, hs0n, hs0p, hs0r⟩, hpnd, hfr, hbty, hpe, hterm, hsem⟩ := hL e he
+    obtain ⟨⟨s0, hs0, hs0n, hs0p, hs0r, hs0pr'⟩, hpnd, hfr, hbty, hpe, hterm, hsem⟩ := hL e he
     simp only [eqInstB, Bool.and_eq_true, decide_eq_true_eq] at hinst
     obtain ⟨⟨hparams, hb⟩, hsubst⟩ := hinst
     obtain ⟨hσ, _⟩ := params_of_paramsB hty hM.wf hparams
@@ -680,6 +684,7 @@ theorem lamEq0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : P
     have hhd : SmtTerm.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty =
         .UConst (nm s0.name) (s0.toDef D).ty := by
       rw [hs0n, toDef_ty_eq hs0p.symm hs0r.symm]
+    have hs0pr := hcall.prop_of (hNA (List.ne_nil_of_mem he) _ hs0)
     replace hcall : fcall G O P n (sigOf e).name [] [] vs = .Ok v :=
       hs0n ▸ hcall.call_of (hNA (List.ne_nil_of_mem he) _ hs0)
     rw [hs', hterm, eval_eq_term]
@@ -699,7 +704,7 @@ theorem lamEq0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : P
     have hlc := eval_consts M (ptys D (sigOf e).params) (vs.map (trV D)) [] hnd hlen (by simp)
     rw [List.nil_append] at hlc
     rw [eval_spine _ _ _ rfl, hlc, hhd,
-      (hcallsT n (hM.calls n)).1 _ hs0 [] vs v hvs0 (hs0n ▸ hcall)]
+      (hcallsT n (hM.calls n)).1 _ hs0 hs0pr [] vs v hvs0 (hs0n ▸ hcall)]
     obtain ⟨bs, hbs⟩ := bind_all_ok (ids := (sigOf e).params.map Prod.fst) (vs := vs)
       (by simpa using hvs.length_eq.symm)
     have hEb : EnvTy D (sigOf e).params (Env.Env (bind_types [] [] []) bs) := by
@@ -1242,7 +1247,7 @@ theorem noVarB_tr {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     exact noVarB_orT _ fun t ht => by
       obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
       exact ih e he
-  | @invoke Γ s args hs hl _ ih =>
+  | @invoke Γ s args hs hl _ _ ih =>
     simp only [tr, hs, trs_eq]
     refine noVarB_spine _ _ rfl fun t ht => ?_
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
@@ -1660,11 +1665,11 @@ theorem refined_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
           split at hgd
           · next u sh hu hsh =>
             simp only [decide_eq_true_eq] at hgd
-            obtain ⟨hpar, rfl⟩ := hgd
+            obtain ⟨hpar, hshp, rfl⟩ := hgd
             obtain ⟨hsh', hshn⟩ := findSig_spec hsh
             obtain ⟨⟨_, h2⟩, _⟩ := lookup_zip_vals (M := M) (D := D) x e.xs us vs hus
             obtain ⟨w', hw', hu'⟩ := h2 _ hu
-            have hcall := (hM.calls m).1 sh hsh' [] [] w (by rw [hpar]; exact .nil)
+            have hcall := (hM.calls m).1 sh hsh' hshp [] [] w (by rw [hpar]; exact .nil)
               (by rw [hshn]; exact hw)
             simp only [List.map_nil, applyAll, hshn] at hcall
             exact hall m w hw w' hw' (hu'.symm.trans hcall)

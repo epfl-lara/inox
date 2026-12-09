@@ -308,7 +308,7 @@ def Solution (G : Graph) (O : Oracle) (P : Program) (D : List Data)
     (Γ : List (Id × Ty)) (qs : List Expr) (vs : List Value) : Prop :=
   List.Forall₂ (HasV D) vs (Γ.map Prod.snd) ∧
     ∃ bs, bind_all (Γ.map Prod.fst) vs = .Ok bs ∧
-      ∀ q ∈ qs, ∃ n, feval G O P n (Env.Env [] bs) q = .Ok (.BoolV true)
+      ∀ q ∈ qs, ∃ n, ftruth G O P n (Env.Env [] bs) q = .Ok true
 
 theorem no_solution (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G D S P) (htot : Total G O P D S)
@@ -317,10 +317,14 @@ theorem no_solution (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
     (hcheck : r.check = true) (hkeeps : r.keeps = true)
     (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor G P D S s e)
     (hΓ : VarsFresh D S Γ) (hbase : BaseFor D S Γ qs r.base)
+    (hqs : ∀ q ∈ qs, ∃ q', QTy D S Γ q q')
     (hfacts : FactsHoldExcept (Good r.equations) r.covered
       (extend r.base r.fresh) r.facts) :
     ∀ vs, ¬ Solution G O P D Γ qs vs
 ```
+
+A solution makes each expression of the query hold (`ftruth`); an expression of
+`QTy`, a Boolean, holds where it evaluates to `true` (`feval_of_truth_q`).
 
 `BaseFor D S Γ qs base` says that each base clause is `tr D S Γ q` for a
 Boolean expression `q` of the query, and `VarsFresh` that the free variables
@@ -384,7 +388,7 @@ theorem no_solution_of_check (sound : LogosSound) (hO : O.Sound)
     (hAccept : accept certificate = .ok checked)
     (hr : termSteps checked tups = .ok r)
     (hcheck : r.check = true) (hkeeps : r.keeps = true)
-    (hsrc : sourceCheck r = true)
+    (hsrc : sourceCheck r = true) (hplain : plainCheck r = true)
     {extra : List FunDef} (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
     (hU : FreeOk G (programWith (dataOf r) r.equations extra) (dataOf r)
       (sigsR r) (freeSigs r))
@@ -842,3 +846,29 @@ classical instance. The root module `Inox` is shared between `proofs/semantics`
 (`Inox.Semantics`) and this package, so a file outside either package can't
 import both. `call` takes a type environment that doesn't matter for functions
 without type parameters, but only a lemma (`call_tenv`) shows it.
+
+## Predicates
+
+A function whose body reads as a proposition (a quantifier, or a connective of
+propositions, `BackHints.propE`) is a predicate (`Sig.prop`). Its equation is
+checked by `peqCheck`: its body is a proposition of the fragment that calls no
+predicate (`PTy D S false`, decided by `pinfer`), and its result is a Boolean.
+The query may call predicates: each of its expressions is of `QTy` or a
+proposition of the fragment (`PTy D S true`), and each base clause is the
+translation of one (`plainBaseB`, `propBaseB`). The reading puts the connectives
+of propositions (`PropAnd`, `PropOr`, `PropNot`, `PropImplies`, `PropEquals`,
+`PropIf`) around quantifiers and calls of the predicates that the equations
+define (`BackHints.props`).
+
+The intended model interprets a predicate as true on the arguments where its
+call holds (`interpP`, `Inox/Props.lean`). Its calls agree with it
+(`pcallsOk_star`): the body of a predicate is a proposition of the fragment,
+whose term is true or false in the model of its parameters as the body holds or
+fails (`pev`), so that two calls on arguments of the same terms hold or fail
+alike. This needs the quantifiers of the bodies to range over the values of the
+models, so the program has no refinements where the certificate has predicates
+(`propsOk`, which `reachedCheckU` checks). The steps of the check cover nothing
+from the equations of the predicates (`funEqs`), nor from the base clauses and
+the expressions of the query that are propositions (`plainBase`, `plainQuery`):
+their facts are trusted. The theorems of the input (`Inox/Joined`) still take a
+certificate without predicates (`plainCheck`).

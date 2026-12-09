@@ -67,7 +67,7 @@ theorem noBinder_tr {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     exact noBinder_orT _ fun t ht => by
       obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
       exact ih e he
-  | @invoke Γ s args hs hl _ ih =>
+  | @invoke Γ s args hs hl _ _ ih =>
     simp only [tr, hs, trs_eq]
     refine noBinder_spine _ _ rfl fun t ht => ?_
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht

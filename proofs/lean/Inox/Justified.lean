@@ -559,6 +559,7 @@ theorem no_input_solution_cx {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     {R : Joined.InputRead} (L : Joined.Link)
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
+    (hplain : plainCheck r = true)
     (hall : r.facts.all (justCovered r (reachedCoveredT r (L.refinements R)
       (Joined.resultRefsOf R r L) true (Joined.appRefsOf R r L))) = true)
     (hcx : cxCheck R r L = true)
@@ -572,7 +573,7 @@ theorem no_input_solution_cx {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       ∀ vs, ¬ Joined.InputSolution O { R with interps := is } vs := by
   intro is hit hTW hIH hRH
   have e1 : L.refinements { R with interps := is } = L.refinements R := Joined.refs_interps R is L
-  refine Joined.no_input_solution_tr sound hO hty hAccept hr hcheck htrust hsrc L hapart hR hlink
+  refine Joined.no_input_solution_tr sound hO hty hAccept hr hcheck htrust hsrc L hapart hplain hR hlink
     htyped hft hTQ is hit hTW (inputTrusted_of_justified hty hcx fun _ _ => trustedFacts_of_all ?_)
     hIH hRH
   rw [e1]

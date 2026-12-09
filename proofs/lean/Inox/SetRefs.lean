@@ -551,6 +551,7 @@ theorem no_input_solution_sets {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     {R : Joined.InputRead} (L : Joined.Link)
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
+    (hplain : plainCheck r = true)
     (hall : r.facts.all (setJustCovered r
       (setZs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L)
       (Inox.Justified.justCovered r (reachedCoveredT r (L.refinements R)
@@ -566,7 +567,7 @@ theorem no_input_solution_sets {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       ∀ vs, ¬ Joined.InputSolution O { R with interps := is } vs := by
   intro is hit hTW hIH hRH
   have e1 : L.refinements { R with interps := is } = L.refinements R := Joined.refs_interps R is L
-  refine Joined.no_input_solution_tr sound hO hty hAccept hr hcheck htrust hsrc L hapart hR hlink
+  refine Joined.no_input_solution_tr sound hO hty hAccept hr hcheck htrust hsrc L hapart hplain hR hlink
     htyped hft hTQ is hit hTW (inputTrusted_of_setsCx hty hcx fun _ _ => trustedFacts_of_all ?_)
     hIH hRH
   rw [e1]
@@ -581,6 +582,7 @@ theorem no_input_solution_setsNoCx {O : Oracle} (sound : LogosSound) (hO : O.Sou
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     {R : Joined.InputRead} (L : Joined.Link)
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
+    (hplain : plainCheck r = true)
     (hall : r.facts.all (setJustCovered r
       (setZs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L)
       (reachedCoveredT r (L.refinements R)
@@ -595,7 +597,7 @@ theorem no_input_solution_setsNoCx {O : Oracle} (sound : LogosSound) (hO : O.Sou
       ∀ vs, ¬ Joined.InputSolution O { R with interps := is } vs := by
   intro is hit hTW hIH hRH
   have e1 : L.refinements { R with interps := is } = L.refinements R := Joined.refs_interps R is L
-  refine Joined.no_input_solution_tr sound hO hty hAccept hr hcheck htrust hsrc L hapart hR hlink
+  refine Joined.no_input_solution_tr sound hO hty hAccept hr hcheck htrust hsrc L hapart hplain hR hlink
     htyped hft hTQ is hit hTW (inputTrusted_of_sets hty fun _ _ => trustedFacts_of_all ?_)
     hIH hRH
   rw [e1]
