@@ -340,51 +340,51 @@ deriving instance DecidableEq for FPClass
 
 /-- The operation without a rounding mode on a floating-point number that an expression of the
 input is, with its operand. -/
-def unOf : Expr → Option (FpU × Expr)
+def fpuOf : Expr → Option (FpU × Expr)
   | .FPUMinus a => some (.neg, a)
   | .FPAbs a => some (.abs, a)
   | _ => none
 
-theorem unOf_spec {e a : Expr} {u : FpU} (h : unOf e = some (u, a)) : e = u.expr a := by
-  unfold unOf at h
+theorem fpuOf_spec {e a : Expr} {u : FpU} (h : fpuOf e = some (u, a)) : e = u.expr a := by
+  unfold fpuOf at h
   split at h <;> cases h <;> rfl
 
 /-- The operation without a rounding mode on two floating-point numbers that an expression of the
 input is, with its operands. -/
-def binOf : Expr → Option (FpB × Expr × Expr)
+def fpbOf : Expr → Option (FpB × Expr × Expr)
   | .FPMin a b => some (.min, a, b)
   | .FPMax a b => some (.max, a, b)
   | _ => none
 
-theorem binOf_spec {e a b : Expr} {o : FpB} (h : binOf e = some (o, a, b)) :
+theorem fpbOf_spec {e a b : Expr} {o : FpB} (h : fpbOf e = some (o, a, b)) :
     e = o.expr a b := by
-  unfold binOf at h
+  unfold fpbOf at h
   split at h <;> cases h <;> rfl
 
 /-- The operation with a rounding mode on a floating-point number that an expression of the
 input is, with its rounding mode and its operand. -/
-def runOf : Expr → Option (FpRU × Expr × Expr)
+def fpruOf : Expr → Option (FpRU × Expr × Expr)
   | .Sqrt r a => some (.sqrt, r, a)
   | .FPRound r a => some (.rti, r, a)
   | _ => none
 
-theorem runOf_spec {e r a : Expr} {u : FpRU} (h : runOf e = some (u, r, a)) :
+theorem fpruOf_spec {e r a : Expr} {u : FpRU} (h : fpruOf e = some (u, r, a)) :
     e = u.expr r a := by
-  unfold runOf at h
+  unfold fpruOf at h
   split at h <;> cases h <;> rfl
 
 /-- The operation with a rounding mode on two floating-point numbers that an expression of the
 input is, with its rounding mode and its operands. -/
-def rbinOf : Expr → Option (FpRB × Expr × Expr × Expr)
+def fprbOf : Expr → Option (FpRB × Expr × Expr × Expr)
   | .FPAdd r a b => some (.add, r, a, b)
   | .FPSub r a b => some (.sub, r, a, b)
   | .FPMul r a b => some (.mul, r, a, b)
   | .FPDiv r a b => some (.div, r, a, b)
   | _ => none
 
-theorem rbinOf_spec {e r a b : Expr} {o : FpRB} (h : rbinOf e = some (o, r, a, b)) :
+theorem fprbOf_spec {e r a b : Expr} {o : FpRB} (h : fprbOf e = some (o, r, a, b)) :
     e = o.expr r a b := by
-  unfold rbinOf at h
+  unfold fprbOf at h
   split at h <;> cases h <;> rfl
 
 /-- The rules of floating-point numbers, which Logos reads as the bit-vectors of their bits
@@ -415,7 +415,7 @@ def fpArm (S : LSig) (rec : (Id → Option (Expr × LK)) → Expr → Expr → L
       | some (.cls c' es ss) => decide (c = c') && rec Γ a a' (.fp es ss) && Sub .bool k
       | _ => false
     | _, _ => false) ||
-  (match unOf e, e' with
+  (match fpuOf e, e' with
     | some (u, a), .FunctionInvocation g _ [a'] =>
       match S.fps g with
       | some (.un u' es ss) =>
@@ -423,7 +423,7 @@ def fpArm (S : LSig) (rec : (Id → Option (Expr × LK)) → Expr → Expr → L
           Sub (.fp es ss) k
       | _ => false
     | _, _ => false) ||
-  (match binOf e, e' with
+  (match fpbOf e, e' with
     | some (o, a, b), .FunctionInvocation g _ [a', b'] =>
       match S.fps g with
       | some (.bin o' es ss) =>
@@ -431,7 +431,7 @@ def fpArm (S : LSig) (rec : (Id → Option (Expr × LK)) → Expr → Expr → L
           rec Γ b b' (.fp es ss) && Sub (.fp es ss) k
       | _ => false
     | _, _ => false) ||
-  (match runOf e, e' with
+  (match fpruOf e, e' with
     | some (u, r, a), .FunctionInvocation g _ [r', a'] =>
       match S.fps g with
       | some (.run u' es ss) =>
@@ -439,7 +439,7 @@ def fpArm (S : LSig) (rec : (Id → Option (Expr × LK)) → Expr → Expr → L
           rec Γ a a' (.fp es ss) && Sub (.fp es ss) k
       | _ => false
     | _, _ => false) ||
-  (match rbinOf e, e' with
+  (match fprbOf e, e' with
     | some (o, r, a, b), .FunctionInvocation g _ [r', a', b'] =>
       match S.fps g with
       | some (.rbin o' es ss) =>

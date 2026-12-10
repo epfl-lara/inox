@@ -233,7 +233,7 @@ theorem fpArm_sound {S : LSig} {rec : (Id → Option (Expr × LK)) → Expr → 
       · next u' es ss hg =>
         simp only [Bool.and_eq_true, decide_eq_true_eq] at h
         obtain ⟨⟨⟨rfl, hes⟩, ha⟩, hk⟩ := h
-        rw [unOf_spec hc]
+        rw [fpuOf_spec hc]
         exact .weaken (.fpUn hg hes (ih _ _ _ _ ha)) hk
       · cases h
     · cases h
@@ -243,7 +243,7 @@ theorem fpArm_sound {S : LSig} {rec : (Id → Option (Expr × LK)) → Expr → 
       · next o' es ss hg =>
         simp only [Bool.and_eq_true, decide_eq_true_eq] at h
         obtain ⟨⟨⟨⟨rfl, hes⟩, ha⟩, hb⟩, hk⟩ := h
-        rw [binOf_spec hc]
+        rw [fpbOf_spec hc]
         exact .weaken (.fpBin hg hes (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hk
       · cases h
     · cases h
@@ -253,7 +253,7 @@ theorem fpArm_sound {S : LSig} {rec : (Id → Option (Expr × LK)) → Expr → 
       · next u' es ss hg =>
         simp only [Bool.and_eq_true, decide_eq_true_eq] at h
         obtain ⟨⟨⟨⟨rfl, hes⟩, hr⟩, ha⟩, hk⟩ := h
-        rw [runOf_spec hc]
+        rw [fpruOf_spec hc]
         exact .weaken (.fpRUn hg hes (ih _ _ _ _ hr) (ih _ _ _ _ ha)) hk
       · cases h
     · cases h
@@ -263,7 +263,7 @@ theorem fpArm_sound {S : LSig} {rec : (Id → Option (Expr × LK)) → Expr → 
       · next o' es ss hg =>
         simp only [Bool.and_eq_true, decide_eq_true_eq] at h
         obtain ⟨⟨⟨⟨⟨rfl, hes⟩, hr⟩, ha⟩, hb⟩, hk⟩ := h
-        rw [rbinOf_spec hc]
+        rw [fprbOf_spec hc]
         exact .weaken (.fpRBin hg hes (ih _ _ _ _ hr) (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hk
       · cases h
     · cases h
