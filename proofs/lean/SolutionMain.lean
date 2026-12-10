@@ -637,8 +637,9 @@ def trusts (d : Read) : Option Nat :=
 more than the one without and nothing less, and the one without otherwise. `no_solution_of_reached`
 applies with it where it does without, `no_solution_of_reachedTr` trusts no more facts, and, with
 `input`, `no_input_solution` applies where it didn't, or trusts less. -/
-def pickRead (certificate : Logos.Sexp) (remaining input : Bool) : Read × Option Read → Read
-  | (d, none) => d
+def pickRead (certificate : Logos.Sexp) (remaining input : Bool) :
+    Read × Option Read → Read × Option (Bool × Nat × String)
+  | (d, none) => (d, none)
   | (d0, some t0) =>
     -- the choice of `no_solution_of_reached` is of the terms as they are without the typings of the
     -- counterexamples closed through their unrolling; that of the input is of the readings as
@@ -651,12 +652,17 @@ def pickRead (certificate : Logos.Sexp) (remaining input : Bool) : Read × Optio
       | none, _ => true
       | some m, some m' => m' ≤ m
       | some _, none => a'
-    if !noWorse then d0
+    if !noWorse then (d0, none)
     else if input then
-      let (h, k, _) := joined certificate d0
-      let (h', k', _) := joined certificate t0
-      if h' && (!h || k' < k) then t0 else if a' && !a && (h' || !h) && (!h || k' ≤ k) then t0 else d0
-    else if a' && !a then t0 else d0
+      let j := joined certificate d0
+      let j' := joined certificate t0
+      -- a verdict that trusts the lowering is worse than one that doesn't, whatever facts they trust
+      let lowers (e : Bool × Nat × String) := (e.2.2.splitOn "trusting its lowering").length > 1
+      let better (x y : Bool × Nat × String) : Bool :=
+        x.1 && (!y.1 || (lowers y && !lowers x) || (lowers x == lowers y && x.2.1 < y.2.1))
+      if better j' j then (t0, some j')
+      else if a' && !a && !better j j' then (t0, some j') else (d0, some j)
+    else if a' && !a then (t0, none) else (d0, none)
 
 /-- The reading of a certificate that the reports on its terms are of: the one with the hints
 where `no_solution_of_reached` applies with it and not without, or where neither applies and
@@ -703,9 +709,11 @@ def main (args : List String) : IO UInt32 := do
       let reads? := match parsed with
         | .error _ => none
         | .ok certificate => some (certificate, read certificate trusted)
-      let read? := reads?.map fun (certificate, p) => match p with
-        | (_, some t) => if tuples then t else pickRead certificate remaining input p
+      -- with the verdict of `joined` on it, where the choice computed it
+      let picked? := reads?.map fun (certificate, p) => match p with
+        | (_, some t) => if tuples then (t, none) else pickRead certificate remaining input p
         | p => pickRead certificate remaining input p
+      let read? := picked?.map (·.1)
       -- the reports on the terms are of the reading that shows the most of them
       let terms? := reads?.map fun (_, p) => match p with
         | (_, some t) => if tuples then t else pickTerms remaining p
@@ -737,7 +745,9 @@ def main (args : List String) : IO UInt32 := do
             | some why => s!"; of the first other, {why}"
             | none => ""
           IO.println s!"  input: {c.covered.length} of {c.constraints} constraints{first}"
-          let (holds, k, why) := joined certificate d
+          let (holds, k, why) := match picked?.bind (·.2) with
+            | some j => j
+            | none => joined certificate d
           if holds then inputs := inputs + 1
           if holds && k > 0 then trusting := trusting + 1
           let hasWitness := match d.logos with
