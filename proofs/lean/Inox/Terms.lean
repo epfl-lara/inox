@@ -1164,6 +1164,10 @@ structure TermSteps where
   /-- the local symbols that the counterexamples of quantifiers define, with their definitions,
   which the source expressions have in their place -/
   cx : List (Term × Term) := []
+  /-- whether a source expression still has a local symbol with the definitions of the
+  counterexamples and of the symbols that name values in place, where closing the typings
+  through their unrolling (`FnHints.fold`) may change it -/
+  foldable : Bool := false
   /-- the instances `(=> g u)` that the counterexamples `(=> g (= c u))` state of the
   quantifiers -/
   cxInst : List Term := []
@@ -1890,6 +1894,7 @@ def termStepsOf (checked : Checked) (terms : List Term)
           lambdas := lams,
           instances := instances.1, shared := trues, axioms := axioms.length,
           expressions := exprs.length,
+          foldable := exprTerms.any fun e => !mentionsNone fresh e,
           completeBase := completeBase.length,
           kinds := factKinds checked counts ruleTerms (fresh ++ fresh0) ++
             (completeFacts.map fun (_, c) => ("complete", c)) ++

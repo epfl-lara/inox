@@ -353,11 +353,15 @@ def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
       -- source expression and the terms are then checked and in the fragment, and as they are
       -- otherwise
       let plain := steps false
-      match steps true, plain with
-      | .ok r, .ok r0 =>
-        if r.base != r0.base && r.check && sourceCheck r then (.ok r, some (Thunk.mk fun _ => plain))
-        else (plain, none)
-      | _, _ => (plain, none)
+      match plain with
+      | .ok r0 =>
+        if !r0.foldable then (plain, none) else
+        match steps true with
+        | .ok r =>
+          if r.base != r0.base && r.check && sourceCheck r then (.ok r, some (Thunk.mk fun _ => plain))
+          else (plain, none)
+        | .error _ => (plain, none)
+      | .error _ => (plain, none)
   let (steps, plainSteps) := steps
   let cover : Option CoverT := none
   let flags : Thunk (List Bool) := Thunk.mk fun _ => []
