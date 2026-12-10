@@ -104,12 +104,12 @@ expression	FiniteMap	lowered	smtlib3/expressions/maps.smt3	The constant maps of 
 expression	MapApply	lowered	smtlib3/expressions/maps.smt3	
 expression	MapUpdated	lowered	smtlib3/expressions/maps.smt3	
 expression	MapMerge	lowered	smtlib3/expressions/maps.smt3	
-expression	PropAnd	none		Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it.
-expression	PropOr	none		Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it.
-expression	PropImplies	none		Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it.
+expression	PropAnd	lowered		The reader of the checker makes it of a conjunction of which an operand is a proposition, which the certificate writes as that of Booleans: no witness is told from the text of a certificate.
+expression	PropOr	lowered		The reader of the checker makes it of a disjunction of which an operand is a proposition, which the certificate writes as that of Booleans: no witness is told from the text of a certificate.
+expression	PropImplies	lowered		The reader of the checker makes it of an implication of which an operand is a proposition, which the certificate writes as that of Booleans: no witness is told from the text of a certificate.
 expression	PropNot	lowered		The reader of the checker makes it of a negation or an assumption of a proposition, which the certificate writes as that of a Boolean: no witness is told from the text of a certificate.
-expression	PropEquals	none		Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it.
-expression	PropIf	none		Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it.
+expression	PropEquals	lowered		The reader of the checker makes it of an equality of propositions, which the certificate writes as that of Booleans: no witness is told from the text of a certificate.
+expression	PropIf	lowered		The reader of the checker makes it of a conditional on a proposition, which the certificate writes as that of a Boolean: no witness is told from the text of a certificate.
 expression	PropAssume	lowered		The reader of the checker makes it of a negation or an assumption of a proposition, which the certificate writes as that of a Boolean: no witness is told from the text of a certificate.
 expression	ExtEquals	none		Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it.
 rule	Define	checked	smtlib3/function-semantics/none-comparisons-with-constructors-without-functions.smt3	Introduces its literal (`no_good_model_of_accept`).

@@ -422,6 +422,31 @@ inductive Encodes (N : Names) (S : Sig) (Te : Ty) :
   | propNot {Γ : Id → Option Kind} {u : Bool} {a a' : Expr} {ka : Kind}
       (hka : ka = .bool ∨ Inox.FMono.propForm a = true) (ha : Encodes N S Te Γ a a' ka u) :
       Encodes N S Te Γ (.PropNot a) (.PropNot a') .prop u
+  | propImplies {Γ : Id → Option Kind} {u : Bool} {a a' b b' : Expr} {ka kb : Kind}
+      (hka : ka = .bool ∨ Inox.FMono.propForm a = true) (ha : Encodes N S Te Γ a a' ka u)
+      (hkb : kb = .bool ∨ Inox.FMono.propForm b = true) (hb : Encodes N S Te Γ b b' kb u) :
+      Encodes N S Te Γ (.PropImplies a b) (.PropImplies a' b') .prop u
+  | propEquals {Γ : Id → Option Kind} {u : Bool} {a a' b b' : Expr} {ka kb : Kind}
+      (hka : ka = .bool ∨ Inox.FMono.propForm a = true) (ha : Encodes N S Te Γ a a' ka u)
+      (hkb : kb = .bool ∨ Inox.FMono.propForm b = true) (hb : Encodes N S Te Γ b b' kb u) :
+      Encodes N S Te Γ (.PropEquals a b) (.PropEquals a' b') .prop u
+  | propIf {Γ : Id → Option Kind} {u : Bool} {c c' a a' b b' : Expr} {kc ka kb : Kind}
+      (hkc : kc = .bool ∨ Inox.FMono.propForm c = true) (hc : Encodes N S Te Γ c c' kc u)
+      (hka : ka = .bool ∨ Inox.FMono.propForm a = true) (ha : Encodes N S Te Γ a a' ka u)
+      (hkb : kb = .bool ∨ Inox.FMono.propForm b = true) (hb : Encodes N S Te Γ b b' kb u) :
+      Encodes N S Te Γ (.PropIf c a b) (.PropIf c' a' b') .prop u
+  | propAndNil {Γ : Id → Option Kind} {u : Bool} :
+      Encodes N S Te Γ (.PropAnd []) (.PropAnd []) .prop u
+  | propAndCons {Γ : Id → Option Kind} {u : Bool} {a a' : Expr} {es es' : List Expr} {ka : Kind}
+      (hka : ka = .bool ∨ Inox.FMono.propForm a = true) (ha : Encodes N S Te Γ a a' ka u)
+      (hr : Encodes N S Te Γ (.PropAnd es) (.PropAnd es') .prop u) :
+      Encodes N S Te Γ (.PropAnd (a :: es)) (.PropAnd (a' :: es')) .prop u
+  | propOrNil {Γ : Id → Option Kind} {u : Bool} :
+      Encodes N S Te Γ (.PropOr []) (.PropOr []) .prop u
+  | propOrCons {Γ : Id → Option Kind} {u : Bool} {a a' : Expr} {es es' : List Expr} {ka : Kind}
+      (hka : ka = .bool ∨ Inox.FMono.propForm a = true) (ha : Encodes N S Te Γ a a' ka u)
+      (hr : Encodes N S Te Γ (.PropOr es) (.PropOr es') .prop u) :
+      Encodes N S Te Γ (.PropOr (a :: es)) (.PropOr (a' :: es')) .prop u
   | propAssume {Γ : Id → Option Kind} {u : Bool} {p p' b b' : Expr} {kp k : Kind}
       (hkp : kp = .bool ∨ Inox.FMono.propForm p = true) (hp : Encodes N S Te Γ p p' kp u)
       (hb : Encodes N S Te Γ b b' k u) :
@@ -3564,6 +3589,153 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         obtain ⟨m, bd, em⟩ := operand_truth hka (iha.1 env env' hT hΓ)
           (fun hp => iha.2 hp env env' hT hΓ) fuel hfn c hc
         exact ⟨m, bd, fun f hf => by rw [ftruthA, em f hf]⟩
+      · cases hr
+      · cases hr
+  | @propImplies Γ u a a' b b' ka kb hka _ hkb _ iha ihb =>
+    refine ⟨?_, fun _ => ?_⟩
+    · intro env env' hT hΓ fuel hfn v hv
+      simp only [fevalA] at hv
+      cases hv
+      exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [fevalA]⟩
+    · intro env env' hT hΓ fuel hfn r hr
+      rw [ftruthA] at hr
+      split at hr
+      · next c hc =>
+        obtain ⟨m1, bd1, e1⟩ := operand_truth hka (iha.1 env env' hT hΓ)
+          (fun hp => iha.2 hp env env' hT hΓ) fuel hfn c hc
+        split at hr
+        · next hct =>
+          subst hct
+          obtain ⟨m2, bd2, e2⟩ := operand_truth hkb (ihb.1 env env' hT hΓ)
+            (fun hp => ihb.2 hp env env' hT hΓ) fuel hfn r hr
+          exact ⟨max m1 m2, fun hu => by have := bd1 hu; have := bd2 hu; omega,
+            fun f hf => by rw [ftruthA, e1 f (by omega)]; exact e2 f (by omega)⟩
+        · next hct =>
+          cases hr
+          exact ⟨m1, bd1, fun f hf => by rw [ftruthA, e1 f hf]; simp [hct]⟩
+      · cases hr
+      · cases hr
+  | @propEquals Γ u a a' b b' ka kb hka _ hkb _ iha ihb =>
+    refine ⟨?_, fun _ => ?_⟩
+    · intro env env' hT hΓ fuel hfn v hv
+      simp only [fevalA] at hv
+      cases hv
+      exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [fevalA]⟩
+    · intro env env' hT hΓ fuel hfn r hr
+      rw [ftruthA] at hr
+      split at hr
+      · next c hc =>
+        split at hr
+        · next d hd =>
+          cases hr
+          obtain ⟨m1, bd1, e1⟩ := operand_truth hka (iha.1 env env' hT hΓ)
+            (fun hp => iha.2 hp env env' hT hΓ) fuel hfn c hc
+          obtain ⟨m2, bd2, e2⟩ := operand_truth hkb (ihb.1 env env' hT hΓ)
+            (fun hp => ihb.2 hp env env' hT hΓ) fuel hfn d hd
+          exact ⟨max m1 m2, fun hu => by have := bd1 hu; have := bd2 hu; omega,
+            fun f hf => by rw [ftruthA, e1 f (by omega), e2 f (by omega)]⟩
+        · cases hr
+        · cases hr
+      · cases hr
+      · cases hr
+  | @propIf Γ u c c' a a' b b' kc ka kb hkc _ hka _ hkb _ ihc iha ihb =>
+    refine ⟨?_, fun _ => ?_⟩
+    · intro env env' hT hΓ fuel hfn v hv
+      simp only [fevalA] at hv
+      cases hv
+      exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [fevalA]⟩
+    · intro env env' hT hΓ fuel hfn r hr
+      rw [ftruthA] at hr
+      split at hr
+      · next t ht =>
+        obtain ⟨m1, bd1, e1⟩ := operand_truth hkc (ihc.1 env env' hT hΓ)
+          (fun hp => ihc.2 hp env env' hT hΓ) fuel hfn t ht
+        split at hr
+        · next htt =>
+          subst htt
+          obtain ⟨m2, bd2, e2⟩ := operand_truth hka (iha.1 env env' hT hΓ)
+            (fun hp => iha.2 hp env env' hT hΓ) fuel hfn r hr
+          exact ⟨max m1 m2, fun hu => by have := bd1 hu; have := bd2 hu; omega,
+            fun f hf => by rw [ftruthA, e1 f (by omega)]; exact e2 f (by omega)⟩
+        · next htt =>
+          obtain ⟨m2, bd2, e2⟩ := operand_truth hkb (ihb.1 env env' hT hΓ)
+            (fun hp => ihb.2 hp env env' hT hΓ) fuel hfn r hr
+          exact ⟨max m1 m2, fun hu => by have := bd1 hu; have := bd2 hu; omega,
+            fun f hf => by rw [ftruthA, e1 f (by omega)]; simp only [htt, dite_false]; exact e2 f (by omega)⟩
+      · cases hr
+      · cases hr
+  | propAndNil =>
+    refine ⟨?_, fun _ => ?_⟩
+    · intro env env' hT hΓ fuel hfn v hv
+      simp only [fevalA] at hv
+      cases hv
+      exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [fevalA]⟩
+    · intro env env' hT hΓ fuel hfn r hr
+      rw [ftruthA, ftruth_allA] at hr
+      cases hr
+      exact ⟨0, fun _ => by omega, fun f _ => by rw [ftruthA, ftruth_allA]⟩
+  | @propAndCons Γ u a a' es es' ka hka _ _ iha ihr =>
+    refine ⟨?_, fun _ => ?_⟩
+    · intro env env' hT hΓ fuel hfn v hv
+      simp only [fevalA] at hv
+      cases hv
+      exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [fevalA]⟩
+    · intro env env' hT hΓ fuel hfn r hr
+      rw [ftruthA, ftruth_allA] at hr
+      split at hr
+      · next c hc =>
+        obtain ⟨m1, bd1, e1⟩ := operand_truth hka (iha.1 env env' hT hΓ)
+          (fun hp => iha.2 hp env env' hT hΓ) fuel hfn c hc
+        split at hr
+        · next hct =>
+          subst hct
+          obtain ⟨m2, bd2, e2⟩ := ihr.2 rfl env env' hT hΓ fuel hfn r (by rw [ftruthA]; exact hr)
+          exact ⟨max m1 m2, fun hu => by have := bd1 hu; have := bd2 hu; omega,
+            fun f hf => by
+              have e2' := e2 f (by omega)
+              rw [ftruthA] at e2'
+              rw [ftruthA, ftruth_allA, e1 f (by omega)]
+              exact e2'⟩
+        · next hct =>
+          cases hr
+          exact ⟨m1, bd1, fun f hf => by rw [ftruthA, ftruth_allA, e1 f hf]; simp [hct]⟩
+      · cases hr
+      · cases hr
+  | propOrNil =>
+    refine ⟨?_, fun _ => ?_⟩
+    · intro env env' hT hΓ fuel hfn v hv
+      simp only [fevalA] at hv
+      cases hv
+      exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [fevalA]⟩
+    · intro env env' hT hΓ fuel hfn r hr
+      rw [ftruthA, ftruth_anyA] at hr
+      cases hr
+      exact ⟨0, fun _ => by omega, fun f _ => by rw [ftruthA, ftruth_anyA]⟩
+  | @propOrCons Γ u a a' es es' ka hka _ _ iha ihr =>
+    refine ⟨?_, fun _ => ?_⟩
+    · intro env env' hT hΓ fuel hfn v hv
+      simp only [fevalA] at hv
+      cases hv
+      exact ⟨_, 0, fun _ => by omega, .prop _ _ _ _, fun f _ => by rw [fevalA]⟩
+    · intro env env' hT hΓ fuel hfn r hr
+      rw [ftruthA, ftruth_anyA] at hr
+      split at hr
+      · next c hc =>
+        obtain ⟨m1, bd1, e1⟩ := operand_truth hka (iha.1 env env' hT hΓ)
+          (fun hp => iha.2 hp env env' hT hΓ) fuel hfn c hc
+        split at hr
+        · next hct =>
+          cases hr
+          exact ⟨m1, bd1, fun f hf => by rw [ftruthA, ftruth_anyA, e1 f hf]; simp [hct]⟩
+        · next hct =>
+          obtain ⟨m2, bd2, e2⟩ := ihr.2 rfl env env' hT hΓ fuel hfn r (by rw [ftruthA]; exact hr)
+          exact ⟨max m1 m2, fun hu => by have := bd1 hu; have := bd2 hu; omega,
+            fun f hf => by
+              have e2' := e2 f (by omega)
+              rw [ftruthA] at e2'
+              rw [ftruthA, ftruth_anyA, e1 f (by omega)]
+              simp only [hct, dite_false]
+              exact e2'⟩
       · cases hr
       · cases hr
   | @propAssume Γ u p p' b b' kp k hkp _ _ ihp ihb =>

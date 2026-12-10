@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Applications
+import Inox.Joined.WitDefs
 
 /-!
 # The input has no solution

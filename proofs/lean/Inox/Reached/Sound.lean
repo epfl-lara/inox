@@ -1730,7 +1730,7 @@ theorem refForm_sound (hty : LogosTyping) {M : SmtModel} (hw : model_wf M)
 
 /-- A term that `chainB` accepts has a value of its chain. -/
 theorem chain_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) (hNA : NoApp S) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths}
+    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths}
     {M : SmtModel} (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O P D S M J) {K : List (SmtTerm × Bool)} (hK : KSound M K) {z : Id} {w0 : Value}
     (hw0 : lookup_var (env_vars env) z = .Ok w0) :
@@ -1771,20 +1771,18 @@ theorem chain_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         cases vs' with
         | nil => simp at hus'
         | cons a b => exact ⟨a, b, rfl⟩
-      obtain ⟨wi, hwi, hci⟩ := chain_sound hO hty hS hP hNA hEnv hM hJ hK hw0 hs zc harg
+      obtain ⟨wi, hwi, hci⟩ := chain_sound hO hty hS hP hEnv hM hJ hK hw0 hs zc harg
       simp only [List.map_cons, List.cons.injEq] at hus'
       have hucv : __smtx_model_eval M u = trV D w := by
         rw [hc', eval_spine M _ _ rfl]
         simp only [List.map_cons, hus'.1, hus'.2]
         exact (hM.calls m).sres hsh hvs' hw
-      replace hw := hw.call_of (hNA _ hsh)
-      rw [hname'] at hw
       exact ⟨w, hucv, sh, hsh, hname', m, w0', ws, w, hvs', hw, rfl,
         chainV_congr hci (hwi.symm.trans hus'.1)⟩
 
 /-- What `Paths.refinedA` accepts holds. -/
 theorem refinedA_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Ra : List AppRef} (hNA : Ra ≠ [] → NoApp S) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths}
+    (hP : ProgTy G O D S P) {Ra : List AppRef} {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths}
     {M : SmtModel} (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O P D S M J) (hRa : RaOk G O P D S env Ra)
     {φ : SmtTerm} (h : p.refinedA D S Γ J Ra φ = true) :
@@ -1814,12 +1812,10 @@ theorem refinedA_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       have hcv : __smtx_model_eval M d.2 = trV D v := by
         rw [hc, eval_spine M _ _ rfl, hus]
         exact (hM.calls n).sres hs hvs hv
-      replace hv := hv.call_of (hNA (List.ne_nil_of_mem he) _ hs)
-      rw [hname] at hv
       obtain ⟨⟨w0, hw0⟩, ρo, hρo, hall⟩ := hRa e he
       split at harg
       · next u hu =>
-        obtain ⟨w, huw, hch⟩ := chain_sound hO hty hS hP (hNA (List.ne_nil_of_mem he)) hEnv hM hJ hK hw0 e.hs u harg
+        obtain ⟨w, huw, hch⟩ := chain_sound hO hty hS hP hEnv hM hJ hK hw0 e.hs u harg
         obtain ⟨⟨_, h2⟩, _⟩ := lookup_zip_vals (M := M) (D := D) e.x e.xs us vs hus
         obtain ⟨w', hw', hu'⟩ := h2 _ hu
         obtain ⟨htot, hp⟩ := hall s hs hname n vs v hvs hv hvlen w' hw'

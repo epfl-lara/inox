@@ -34,6 +34,18 @@ the truth at a depth that reaches them all (`dstar`).
 
 set_option linter.unusedVariables false
 
+namespace Inox.FMono
+open Inox.Semantics
+
+/-- The expressions that `ftruthA` reads as propositions, without evaluating them: those that
+evaluate to a value that holds them, which the oracle's `prop-holds` and `prop-fails` answer. -/
+def propForm : Expr → Bool
+  | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _
+  | .PropIf _ _ _ | .ExtEquals _ _ => true
+  | _ => false
+
+end Inox.FMono
+
 namespace Inox.Semantics
 
 noncomputable section
@@ -1323,7 +1335,10 @@ termination_by (fuel.toNat, sizeOf es, 0)
 /-- Whether a proposition holds (`Ok true`) or fails (`Ok false`), with the assignment `A` for
 its quantifiers: the connectives read their operands in order, and an operand that isn't a
 proposition is evaluated, to a Boolean or to a proposition, which is then read with one unit of
-fuel less. An equality of functions neither holds nor fails here. -/
+fuel less. A proposition value whose term isn't a proposition neither holds nor fails, as in the
+semantics, where `prop-holds` and `prop-fails` are false of it. An equality of functions
+(`ExtEquals`) evaluates its operands and holds as the oracle's answer to `ext_equal` of their
+values, where that answer is determined (`Oracle.Det`); elsewhere it is undecided. -/
 def ftruthA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result Bool :=
   match e with
   | (Expr.Forall params body) =>
@@ -1364,15 +1379,29 @@ def ftruthA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env :
         (ftruthA A G O P fuel env elze))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
-  | (Expr.ExtEquals _ _) => Result.OutOfFuel
+  | (Expr.ExtEquals lhs rhs) =>
+    (match (fevalA A G O P fuel env lhs) with
+    | Result.Ok a =>
+      (match (fevalA A G O P fuel env rhs) with
+      | Result.Ok b =>
+        (if _h : O.Det (.ext_equal P a b) (O.ext_equal P a b) then
+          Result.Ok (O.ext_equal P a b)
+        else
+          Result.OutOfFuel)
+      | Result.Stuck => Result.Stuck
+      | Result.OutOfFuel => Result.OutOfFuel)
+    | Result.Stuck => Result.Stuck
+    | Result.OutOfFuel => Result.OutOfFuel)
   | leaf =>
     (match (fevalA A G O P fuel env leaf) with
     | Result.Ok (Value.BoolV b) => (Result.Ok b)
     | Result.Ok (Value.PropV t penv) =>
       (if _h : fuel ≤ (0 : Int) then
         Result.OutOfFuel
+      else if Inox.FMono.propForm t then
+        (ftruthA A G O P (fuel - (1 : Int)) penv t)
       else
-        (ftruthA A G O P (fuel - (1 : Int)) penv t))
+        Result.Stuck)
     | Result.Ok _ => Result.Stuck
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)

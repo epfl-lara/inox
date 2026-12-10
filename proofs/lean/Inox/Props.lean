@@ -169,7 +169,7 @@ truth of the proposition that it evaluates to. -/
 noncomputable def ptruth (G : Graph) (O : Oracle) (P : Program) (n : Int) (f : Id) (tenv : List TypeBinding)
     (vs : List Value) : Result Bool :=
   leafT (fcall G O P n f [] tenv vs) fun t penv =>
-    if n ≤ 0 then .OutOfFuel else ftruth G O P (n - 1) penv t
+    if n ≤ 0 then .OutOfFuel else if propForm t then ftruth G O P (n - 1) penv t else .Stuck
 
 /-- The calls of the predicates of `S` with `n` fuel that hold or fail are true or false in `M`. -/
 def PCallsOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (n : Int)
@@ -356,7 +356,9 @@ theorem ptruth_body (hO : O.Sound) {s : Sig} {body : Expr} (hb : HasBody G P s b
         rw [hv] at h; exact h
       | Stuck => rw [hv] at h; cases h
       | OutOfFuel => rw [hv] at h; cases h
-    · rw [feval_propForm (by simpa using hf)] at h
+    · have hp : propForm body = true := by simpa using hf
+      rw [feval_propForm hp] at h
+      simp only [leafT, hp, if_true] at h
       exact (ftruth_mono_allA hO (Asm.Le.refl _) (by omega : n - 1 ≤ n) body _).ok h
 
 /-- A call of a predicate that holds or fails makes the term of its body true or false in the

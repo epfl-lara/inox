@@ -68,7 +68,8 @@ inductive Ext : Value → Value → Prop where
       Ext (.ClosureV ps b e) (.ClosureV ps' b' e')
   | prop {p p' : Expr} {e e' : Env}
       (h : ∀ r, (∃ n, ftruth noGraph O P n e p = .Ok r) →
-        ∃ n, ftruth noGraph O P n e' p' = .Ok r) :
+        ∃ n, ftruth noGraph O P n e' p' = .Ok r)
+      (hp : Inox.FMono.propForm p = true → Inox.FMono.propForm p' = true) :
       Ext (.PropV p e) (.PropV p' e')
 /-- Lists of related values, position by position. -/
 inductive Exts : List Value → List Value → Prop where
@@ -209,7 +210,7 @@ theorem ext_same (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {a a' : 
   Ext.rec (motive_1 := fun a a' _ => Same O P a a') (motive_2 := fun xs xs' _ => Sames O P xs xs')
     (fun _ _ _ => ⟨rfl, rfl⟩) (fun _ ih => same_adt hO hEq ih) (fun _ ih => same_set hO ih)
     (fun hty hok hback hoof _ ih => same_clo hO hty hok hback hoof ih)
-    (fun _ => same_prop hO) .nil
+    (fun _ _ => same_prop hO) .nil
     (fun _ _ ih ihs => .cons ih ihs) h
 
 theorem ext_bool {b : Bool} {v : Value} (h : Ext O P (.BoolV b) v) : v = .BoolV b := by
@@ -239,10 +240,10 @@ theorem ext_trans {a b c : Value} (h1 : Ext O P a b) (h2 : Ext O P b c) : Ext O 
         intro fuel vs a a'' ha ha''
         obtain ⟨a', ha'⟩ := hok fuel vs ⟨a, ha⟩
         exact ih fuel vs a a' ha ha' _ (hr2 fuel vs a' a'' ha' ha''))
-    (fun h _ h2 => by
+    (fun h hp _ h2 => by
       cases h2 with
-      | refl => exact .prop h
-      | prop h2 => exact .prop (fun r hr => h2 r (h r hr)))
+      | refl => exact .prop h hp
+      | prop h2 hp2 => exact .prop (fun r hr => h2 r (h r hr)) (fun x => hp2 (hp x)))
     (fun _ h2 => by cases h2; exact .nil)
     (fun _ _ ih ihs _ h2 => by
       cases h2 with
@@ -2237,7 +2238,8 @@ theorem refinesG_ADT {Fs : List Fact} {G : List (Id × Expr)} {t t' : Expr} {i :
 
 /-- A value holds or fails: a Boolean as it says, and a proposition as its truth. -/
 def VT (v : Value) (r : Bool) : Prop :=
-  v = .BoolV r ∨ ∃ p e n, v = .PropV p e ∧ ftruth noGraph O P n e p = .Ok r
+  v = .BoolV r ∨
+    ∃ p e n, v = .PropV p e ∧ Inox.FMono.propForm p = true ∧ ftruth noGraph O P n e p = .Ok r
 
 theorem ftruth_vt {n : Int} {env : Env} {a : Expr} {r : Bool}
     (h : ftruth noGraph O P n env a = .Ok r) :
@@ -2252,16 +2254,18 @@ theorem ftruth_vt {n : Int} {env : Env} {a : Expr} {r : Bool}
       · exact .inl rfl
       · split at h
         · cases h
-        · exact .inr ⟨_, _, _, rfl, h⟩
+        · split at h
+          · exact .inr ⟨_, _, _, rfl, ‹_›, h⟩
+          · cases h
     | Stuck => rw [hv] at h; cases h
     | OutOfFuel => rw [hv] at h; cases h
   · have hp : Inox.FMono.propForm a = true := by simpa using hf
-    exact ⟨_, Inox.FMono.feval_propForm hp, .inr ⟨a, env, n, rfl, h⟩⟩
+    exact ⟨_, Inox.FMono.feval_propForm hp, .inr ⟨a, env, n, rfl, hp, h⟩⟩
 
 theorem vt_ftruth (hO : O.Sound) {n : Int} {env : Env} {a : Expr} {v : Value} {r : Bool}
     (hv : feval noGraph O P n env a = .Ok v) (ht : VT (O := O) (P := P) v r) :
     ∃ m, ftruth noGraph O P m env a = .Ok r := by
-  rcases ht with rfl | ⟨p, e, k, rfl, hk⟩
+  rcases ht with rfl | ⟨p, e, k, rfl, hpf, hk⟩
   · exact ⟨n, Inox.FMono.ftruth_of_bool hv⟩
   · by_cases hf : Inox.FMono.propForm a = false
     · refine ⟨((n.toNat + k.toNat + 1 : Nat) : Int), ?_⟩
@@ -2269,7 +2273,7 @@ theorem vt_ftruth (hO : O.Sound) {n : Int} {env : Env} {a : Expr} {v : Value} {r
         (show n ≤ ((n.toNat + k.toNat + 1 : Nat) : Int) by omega) a env).ok hv
       rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hf, hv']
       simp only [Inox.FMono.leafT]
-      rw [if_neg (by omega)]
+      rw [if_neg (by omega), if_pos hpf]
       exact (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (by omega) p e).ok hk
     · have hp : Inox.FMono.propForm a = true := by simpa using hf
       rw [Inox.FMono.feval_propForm hp] at hv
@@ -2278,11 +2282,12 @@ theorem vt_ftruth (hO : O.Sound) {n : Int} {env : Env} {a : Expr} {v : Value} {r
 
 theorem ext_vt {v v' : Value} {r : Bool} (h : Ext O P v v') (ht : VT (O := O) (P := P) v r) :
     VT (O := O) (P := P) v' r := by
-  rcases ht with rfl | ⟨p, e, k, rfl, hk⟩
+  rcases ht with rfl | ⟨p, e, k, rfl, hpf, hk⟩
   · rw [ext_bool h]; exact .inl rfl
   · cases h with
-    | refl => exact .inr ⟨p, e, k, rfl, hk⟩
-    | prop hp => obtain ⟨m, hm⟩ := hp r ⟨k, hk⟩; exact .inr ⟨_, _, m, rfl, hm⟩
+    | refl => exact .inr ⟨p, e, k, rfl, hpf, hk⟩
+    | prop hp hpp =>
+      obtain ⟨m, hm⟩ := hp r ⟨k, hk⟩; exact .inr ⟨_, _, m, rfl, hpp hpf, hm⟩
 
 theorem facts_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {Fs : List Fact}
     (h : ∀ f ∈ Fs, f.Holds O P n env) : ∀ f ∈ Fs, f.Holds O P m env := by
@@ -2329,7 +2334,7 @@ theorem refinesG_PropNot (hO : O.Sound) {Fs : List Fact} {G : List (Id × Expr)}
   intro fuel env w hF hG hw
   rw [Inox.FMono.feval_propForm rfl] at hw ⊢
   cases hw
-  refine ⟨_, rfl, .prop fun r ⟨k, hk⟩ => ?_⟩
+  refine ⟨_, rfl, .prop (fun r ⟨k, hk⟩ => ?_) fun _ => rfl⟩
   rw [ftruthA] at hk
   split at hk
   · next x hx =>
@@ -2357,7 +2362,7 @@ theorem refinesG_Forall (hO : O.Sound) {Fs : List Fact} {G : List (Id × Expr)}
   intro fuel env w _ hG hw
   rw [Inox.FMono.feval_propForm rfl] at hw ⊢
   cases hw
-  refine ⟨_, rfl, .prop fun r ⟨k, hk⟩ => ?_⟩
+  refine ⟨_, rfl, .prop (fun r ⟨k, hk⟩ => ?_) fun _ => rfl⟩
   rw [Inox.FMono.ftruth_forall] at hk
   suffices hs : asmC noGraph O P env ps b' = some r from
     ⟨1, (Inox.FMono.ftruth_forall _ _ _ 1 _ _ _ _).2 hs⟩

@@ -423,6 +423,14 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | some (ks, k0) =>
         lowersCheck S n Γ f f' (.code g) && Sub k0 k && lowersArgs S n Γ es es' ks
       | none => false
+    | .Application (.Variable x) es, .Application f' es' =>
+      match Γ x with
+      | some (_, .fn h m) =>
+        match S.apps h with
+        | some (ks, k0) => ks.length == m &&
+          lowersCheck S n Γ (.Variable x) f' (.fn h m) && Sub k0 k && lowersArgs S n Γ es es' ks
+        | none => false
+      | _ => false
     | .Application (.Lambda ps b) es, e' =>
       lowersCheck S n (betaCtx Γ (param_ids ps) es) b e' k
     | .Application (.FunctionInvocation f _ []) es, e' =>
@@ -502,6 +510,17 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     | .PropAssume p a, .PropAssume p' a' =>
       lowersCheck S n Γ p p' (propK p) && lowersCheck S n Γ a a' k
     | .PropNot a, .PropNot a' => Sub .any k && lowersCheck S n Γ a a' (propK a)
+    | .PropImplies a b, .PropImplies a' b' =>
+      Sub .any k && lowersCheck S n Γ a a' (propK a) && lowersCheck S n Γ b b' (propK b)
+    | .PropEquals a b, .PropEquals a' b' =>
+      Sub .any k && lowersCheck S n Γ a a' (propK a) && lowersCheck S n Γ b b' (propK b)
+    | .PropIf c a b, .PropIf c' a' b' =>
+      Sub .any k && lowersCheck S n Γ c c' (propK c) && lowersCheck S n Γ a a' (propK a) &&
+        lowersCheck S n Γ b b' (propK b)
+    | .PropAnd es, .PropAnd es' => Sub .any k && es.length == es'.length &&
+      (es.zip es').all fun p => lowersCheck S n Γ p.1 p.2 (propK p.1)
+    | .PropOr es, .PropOr es' => Sub .any k && es.length == es'.length &&
+      (es.zip es').all fun p => lowersCheck S n Γ p.1 p.2 (propK p.1)
     | .TupleSelect (.Tuple es) i, e' =>
       match nthE es i with
       | some e => lowersCheck S n Γ e e' k
@@ -622,6 +641,15 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     | .FiniteSet es T, .SetAdd t' a' =>
       foldArm S Γ (fun el x x' => lowersCheck S n Γ x x' el.lk) k (.FiniteSet es T)
         (.SetAdd t' a')
+    | .Lambda ps b, .FunctionInvocation c _ [] =>
+      match S.lams c with
+      | some (ps0, b0, h, m, caps) =>
+        exprEq 10000 (.Lambda ps0 b0) (.Lambda ps b) && Sub (.fn h m) k && caps.all fun p =>
+          match Γ p.1 with
+          | some (.FunctionInvocation y [] [], .int) | some (.FunctionInvocation y [] [], .prim)
+          | some (.FunctionInvocation y [] [], .bool) => y == p.2
+          | _ => false
+      | none => false
     | e, e' => Sub .prim k && bvArm (lowersCheck S n) Γ e e' || bvWArm (lowersCheck S n) Γ e e' k
 
 /-- Whether each of `es` is lowered to the expression of `es'` at its position, with any
@@ -918,6 +946,28 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- The negation of a proposition. -/
   | propNot {Γ : Id → Option (Expr × LK)} {a a' : Expr}
       (ha : Lowers S Γ a a' (propK a)) : Lowers S Γ (.PropNot a) (.PropNot a') .any
+  /-- An implication of propositions. -/
+  | propImplies {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr}
+      (ha : Lowers S Γ a a' (propK a)) (hb : Lowers S Γ b b' (propK b)) :
+      Lowers S Γ (.PropImplies a b) (.PropImplies a' b') .any
+  /-- An equivalence of propositions. -/
+  | propEquals {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr}
+      (ha : Lowers S Γ a a' (propK a)) (hb : Lowers S Γ b b' (propK b)) :
+      Lowers S Γ (.PropEquals a b) (.PropEquals a' b') .any
+  /-- A conditional of propositions. -/
+  | propIf {Γ : Id → Option (Expr × LK)} {c c' a a' b b' : Expr}
+      (hc : Lowers S Γ c c' (propK c)) (ha : Lowers S Γ a a' (propK a))
+      (hb : Lowers S Γ b b' (propK b)) :
+      Lowers S Γ (.PropIf c a b) (.PropIf c' a' b') .any
+  /-- Conjunctions and disjunctions of propositions. -/
+  | propAndNil {Γ : Id → Option (Expr × LK)} : Lowers S Γ (.PropAnd []) (.PropAnd []) .any
+  | propAndCons {Γ : Id → Option (Expr × LK)} {a a' : Expr} {es es' : List Expr}
+      (ha : Lowers S Γ a a' (propK a)) (hr : Lowers S Γ (.PropAnd es) (.PropAnd es') .any) :
+      Lowers S Γ (.PropAnd (a :: es)) (.PropAnd (a' :: es')) .any
+  | propOrNil {Γ : Id → Option (Expr × LK)} : Lowers S Γ (.PropOr []) (.PropOr []) .any
+  | propOrCons {Γ : Id → Option (Expr × LK)} {a a' : Expr} {es es' : List Expr}
+      (ha : Lowers S Γ a a' (propK a)) (hr : Lowers S Γ (.PropOr es) (.PropOr es') .any) :
+      Lowers S Γ (.PropOr (a :: es)) (.PropOr (a' :: es')) .any
   | tupleNil {Γ : Id → Option (Expr × LK)} : Lowers S Γ (.Tuple []) (.Tuple []) (.tuple [])
   | tupleCons {Γ : Id → Option (Expr × LK)} {e e' : Expr} {es es' : List Expr} {k : LK}
       {ks : List LK} (he : Lowers S Γ e e' k)
@@ -935,6 +985,12 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       {tps' : List Ty} {es es' : List Expr} (hf : Lowers S Γ f f' (.code g))
       (hg : S.apps g = some (ks, k)) (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
       Lowers S Γ (.Application f es) (.FunctionInvocation g tps' (f' :: es')) k
+  /-- An application of a function value of the kind `.fn h n`, which is lowered to a closure
+  that applies it through `h` (`mkClo`): the application of the closure to the arguments. -/
+  | appFn {Γ : Id → Option (Expr × LK)} {f f' : Expr} {h : Id} {n : Nat} {ks : List LK} {k : LK}
+      {es es' : List Expr} (hf : Lowers S Γ f f' (.fn h n)) (hg : S.apps h = some (ks, k))
+      (hn : ks.length = n) (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
+      Lowers S Γ (.Application f es) (.Application f' es') k
   /-- The application of a lambda: its body, where its parameters are its arguments, variables
   or integers, and the variables that it captures are those of `Γ`. -/
   | beta {Γ : Id → Option (Expr × LK)} {ps : List Param} {b : Expr} {es : List Expr} {e' : Expr}
@@ -1133,6 +1189,15 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | constMap {Γ : Id → Option (Expr × LK)} {d d' : Expr} {K V : Ty} {kk w : EK} {g : Id}
       {tps : List Ty} (hg : S.consts g = true) (hd : Lowers S Γ d d' w.lk) :
       Lowers S Γ (.FiniteMap [] d K V) (.FunctionInvocation g tps [d']) (.map kk w)
+  /-- A lambda whose closures the query names by the constant `c`, read as a call of a function
+without parameters: its value applies the code of the lambda's closures through `h` (`mkClo`).
+Each variable of primitive values that it captures is lowered to the call of a constant, whose
+value doesn't depend on the environment. -/
+  | lam {Γ : Id → Option (Expr × LK)} {ps : List Param} {b : Expr} {c h : Id} {n : Nat}
+      {caps : List (Id × Id)} {tps : List Ty} (hl : S.lams c = some (ps, b, h, n, caps))
+      (hcap : ∀ p ∈ caps, ∃ k, Γ p.1 = some (.FunctionInvocation p.2 [] [], k) ∧
+        (k = .int ∨ k = .prim ∨ k = .bool)) :
+      Lowers S Γ (.Lambda ps b) (.FunctionInvocation c tps []) (.fn h n)
 
 /-- The variables of the body of a function: its parameters `params`, which are the parameters
 `params'` of the function that it is lowered to, of the kinds `ks`. -/

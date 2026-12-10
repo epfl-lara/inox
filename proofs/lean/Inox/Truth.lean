@@ -1,0 +1,448 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.FSound
+
+/-!
+# The truth of the proofs is the truth of the oracle
+
+The evaluator of the proofs reads whether a proposition holds or fails with `ftruth`
+(`Inox/FEval.lean`), where the truth of a quantifier is `asmC`. The semantics leaves it to the
+oracle: `holds` and `fails` of an expression, and `prop-holds` and `prop-fails` of the term of a
+proposition value, whose equations `Oracle.Sound` states on the well-founded questions only
+(`Inox/Founded.lean`).
+
+Where `ftruth` gives an answer, with any fuel, the definitions of these questions determine the
+same answer (`ftruth_det`): the questions are well-founded, and a sound oracle answers them as
+`ftruth` does (`ftruth_holds`, `ftruth_fails`, `ftruth_prop`). The evaluator of the proofs goes
+through the assumption of a proposition only where it holds, and its values are those of the
+semantics (`feval_sound`), which has one value at most whatever the fuel; the connectives of
+propositions read their operands as their definitions do; and a quantifier holds where its
+instances at the values of the types of its parameters hold, which, by induction on the depth of
+the truth of quantifiers (`asmD`), are determined to hold.
+
+So where `ftruth` decides an expression, it holds in the semantics exactly where `ftruth` says it
+does (`holds_iff_ftruth`), and the constraints of an input that `ftruth` decides have a
+solution of the proofs exactly where they have one of the semantics.
+-/
+
+namespace Inox.Truth
+open Inox.Semantics Inox.FMono
+
+/-- The questions whether `e` holds and whether it fails in `env` are determined, as `r` and
+`!r`. -/
+def TD (O : Oracle) (P : Program) (env : Env) (e : Expr) (r : Bool) : Prop :=
+  O.Det (.holds P env e) r ∧ O.Det (.fails P env e) (!r)
+
+/-- The questions whether the proposition `t` of the environment `env` holds and whether it fails
+are determined, as `r` and `!r`. -/
+def PD (O : Oracle) (P : Program) (env : Env) (t : Expr) (r : Bool) : Prop :=
+  O.Det (.prop_holds P env t) r ∧ O.Det (.prop_fails P env t) (!r)
+
+/-- The value `v` holds as `r` and fails as `!r`, with all answers that agree with
+determination. -/
+def VD (O : Oracle) (P : Program) (v : Value) (r : Bool) : Prop :=
+  ∀ qa, O.Consistent qa → value_holds_with O qa P v = r ∧ value_fails_with O qa P v = !r
+
+section
+open Classical
+variable {O : Oracle} {P : Program}
+
+theorem vd_bool (b : Bool) : VD O P (.BoolV b) b := fun _ _ => ⟨rfl, rfl⟩
+
+theorem vd_prop {t : Expr} {env : Env} {r : Bool} (h : PD O P env t r) :
+    VD O P (.PropV t env) r :=
+  fun _ hqa => ⟨hqa _ _ h.1, hqa _ _ h.2⟩
+
+/-- Whether a value of an evaluation that has one has a property: whether its value has it. -/
+theorem ex_eval_eq (hO : O.Sound) {n : Int} {env : Env} {e : Expr} {v : Value}
+    (hv : eval O P n env e = .Ok v) (f : Value → Bool) :
+    decide (∃ (fuel : Int) (w : Value),
+      (decide (eval O P fuel env e = .Ok w) && f w) = true) = f v := by
+  have key : (∃ (fuel : Int) (w : Value),
+      (decide (eval O P fuel env e = .Ok w) && f w) = true) ↔ f v = true := by
+    constructor
+    · rintro ⟨fuel, w, h⟩
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      obtain ⟨h1, h2⟩ := h
+      have := Inox.Bridge.eval_det hO (by rw [h1]; simp) (by rw [hv]; simp)
+      rw [h1, hv] at this
+      cases this
+      exact h2
+    · intro h
+      exact ⟨n, v, by simp [hv, h]⟩
+  cases hf : f v
+  · exact decide_eq_false fun h => by rw [key.1 h] at hf; cases hf
+  · exact decide_eq_true (key.2 hf)
+
+/-- Whether the values of two evaluations that have one, at a common fuel, have a property:
+whether their values have it. -/
+theorem ex_eval2_eq (hO : O.Sound) {n : Int} {env : Env} {l r : Expr} {a b : Value}
+    (hl : eval O P n env l = .Ok a) (hr : eval O P n env r = .Ok b) (f : Value → Value → Bool) :
+    decide (∃ (fuel : Int) (x : Value) (y : Value),
+      ((decide (eval O P fuel env l = .Ok x) && decide (eval O P fuel env r = .Ok y)) && f x y)
+        = true) = f a b := by
+  have key : (∃ (fuel : Int) (x : Value) (y : Value),
+      ((decide (eval O P fuel env l = .Ok x) && decide (eval O P fuel env r = .Ok y)) && f x y)
+        = true) ↔ f a b = true := by
+    constructor
+    · rintro ⟨fuel, x, y, h⟩
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      obtain ⟨⟨h1, h2⟩, h3⟩ := h
+      have e1 := Inox.Bridge.eval_det hO (by rw [h1]; simp) (by rw [hl]; simp)
+      have e2 := Inox.Bridge.eval_det hO (by rw [h2]; simp) (by rw [hr]; simp)
+      rw [h1, hl] at e1
+      rw [h2, hr] at e2
+      cases e1
+      cases e2
+      exact h3
+    · intro h
+      exact ⟨n, a, b, by simp [hl, hr, h]⟩
+  cases hf : f a b
+  · exact decide_eq_false fun h => by rw [key.1 h] at hf; cases hf
+  · exact decide_eq_true (key.2 hf)
+
+/-- An expression whose value holds as `r` is determined to hold as `r`. -/
+theorem td_of_feval (hO : O.Sound) {A : Asm} {n : Int} {env : Env} {e : Expr} {v : Value}
+    {r : Bool} (hv : fevalA A noGraph O P n env e = .Ok v) (hd : VD O P v r) : TD O P env e r := by
+  have he := feval_sound hv
+  refine ⟨Oracle.Det.step fun qa hqa => ?_, Oracle.Det.step fun qa hqa => ?_⟩
+  · simp only [Oracle.rhsWith]
+    rw [ex_eval_eq hO he]
+    exact (hd qa hqa).1
+  · simp only [Oracle.rhsWith]
+    rw [ex_eval_eq hO he]
+    exact (hd qa hqa).2
+
+/-- A proposition is determined to hold as its term is. -/
+theorem td_of_pd (hO : O.Sound) {env : Env} {e : Expr} {r : Bool} (hp : propForm e = true)
+    (h : PD O P env e r) : TD O P env e r :=
+  td_of_feval hO (A := fun _ _ _ => none) (n := 0) (feval_propForm hp) (vd_prop h)
+
+/-- A conjunction holds and fails as the truth of its operands says. -/
+theorem all_det {A : Asm} {n : Int} {env : Env} :
+    ∀ {es : List Expr} {r : Bool},
+      (∀ e ∈ es, ∀ r, ftruthA A noGraph O P n env e = .Ok r → TD O P env e r) →
+      ftruth_allA A noGraph O P n env es = .Ok r → ∀ qa, O.Consistent qa →
+        all_hold_with O qa P env es = r ∧ some_fails_with O qa P env es = !r
+  | [], r, _, h, qa, _ => by rw [ftruth_allA] at h; cases h; exact ⟨rfl, rfl⟩
+  | e :: es, r, ih, h, qa, hqa => by
+    rw [ftruth_allA] at h
+    split at h
+    · next b hb =>
+      have hd := ih e (List.mem_cons_self ..) b hb
+      have q1 := hqa _ _ hd.1
+      have q2 := hqa _ _ hd.2
+      simp only [all_hold_with, some_fails_with, q1, q2]
+      cases b
+      · simp at h; subst h; simp
+      · simp only at h
+        have := all_det (fun e he => ih e (List.mem_cons_of_mem _ he)) h qa hqa
+        simp [this.1, this.2]
+    · cases h
+    · cases h
+
+/-- A disjunction holds and fails as the truth of its operands says. -/
+theorem any_det {A : Asm} {n : Int} {env : Env} :
+    ∀ {es : List Expr} {r : Bool},
+      (∀ e ∈ es, ∀ r, ftruthA A noGraph O P n env e = .Ok r → TD O P env e r) →
+      ftruth_anyA A noGraph O P n env es = .Ok r → ∀ qa, O.Consistent qa →
+        some_holds_with O qa P env es = r ∧ all_fail_with O qa P env es = !r
+  | [], r, _, h, qa, _ => by rw [ftruth_anyA] at h; cases h; exact ⟨rfl, rfl⟩
+  | e :: es, r, ih, h, qa, hqa => by
+    rw [ftruth_anyA] at h
+    split at h
+    · next b hb =>
+      have hd := ih e (List.mem_cons_self ..) b hb
+      have q1 := hqa _ _ hd.1
+      have q2 := hqa _ _ hd.2
+      simp only [some_holds_with, all_fail_with, q1, q2]
+      cases b
+      · simp only [Bool.false_eq_true] at h
+        have := any_det (fun e he => ih e (List.mem_cons_of_mem _ he)) h qa hqa
+        simp [this.1, this.2]
+      · simp at h; subst h; simp
+    · cases h
+    · cases h
+
+/-- The statement of `truth_step`: what `ftruthA A` says of an expression is determined. -/
+def TruthDet (O : Oracle) (P : Program) (A : Asm) (n : Int) : Prop :=
+  ∀ e env r, ftruthA A noGraph O P n env e = .Ok r →
+    TD O P env e r ∧ (propForm e = true → PD O P env e r)
+
+set_option maxHeartbeats 1000000 in
+/-- One step of the proof that the truth of propositions is determined, at a fuel, given it with
+one unit of fuel less, for an assignment of quantifiers whose truth is determined. -/
+theorem truth_step (hO : O.Sound) {A : Asm}
+    (hA : ∀ env ps b r, A env ps b = some r → PD O P env (.Forall ps b) r) {n : Int}
+    (hpred : 0 < n → TruthDet O P A (n - 1)) : TruthDet O P A n := by
+  suffices h : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env r,
+      ftruthA A noGraph O P n env e = .Ok r →
+        TD O P env e r ∧ (propForm e = true → PD O P env e r) from
+    fun e => h _ e (Nat.lt_succ_self _)
+  intro s
+  induction s with
+  | zero => intro e hs; omega
+  | succ s ih =>
+    intro e hs env r h
+    by_cases hf : propForm e = false
+    · refine ⟨?_, fun hp => by rw [hf] at hp; cases hp⟩
+      rw [ftruthA_leaf _ _ _ _ _ _ hf] at h
+      cases hv : fevalA A noGraph O P n env e with
+      | Ok v =>
+        rw [hv] at h
+        cases v with
+        | BoolV b =>
+          simp only [leafT] at h
+          cases h
+          exact td_of_feval hO hv (vd_bool _)
+        | PropV t penv =>
+          simp only [leafT] at h
+          split at h
+          · cases h
+          · next hn =>
+            split at h
+            · next ht =>
+              exact td_of_feval hO hv (vd_prop ((hpred (by omega) t penv r h).2 ht))
+            · cases h
+        | _ => simp [leafT] at h
+      | Stuck => rw [hv] at h; cases h
+      | OutOfFuel => rw [hv] at h; cases h
+    · have hp : propForm e = true := by simpa using hf
+      suffices hpd : PD O P env e r from ⟨td_of_pd hO hp hpd, fun _ => hpd⟩
+      have ihT : ∀ a, sizeOf a < s → ∀ r, ftruthA A noGraph O P n env a = .Ok r → TD O P env a r :=
+        fun a ha r h => (ih a ha env r h).1
+      cases e <;> simp [propForm] at hp <;> simp at hs
+      case Forall ps b =>
+        rw [ftruthA] at h
+        split at h
+        · next r' hr => cases h; exact hA env ps b _ hr
+        · cases h
+      case PropAnd es =>
+        rw [ftruthA] at h
+        have hl : ∀ a ∈ es, ∀ r, ftruthA A noGraph O P n env a = .Ok r → TD O P env a r :=
+          fun a ha => ihT a (by have := List.sizeOf_lt_of_mem ha; omega)
+        exact ⟨Oracle.Det.step fun qa hqa => by
+            simp only [Oracle.rhsWith]; exact (all_det hl h qa hqa).1,
+          Oracle.Det.step fun qa hqa => by
+            simp only [Oracle.rhsWith]; exact (all_det hl h qa hqa).2⟩
+      case PropOr es =>
+        rw [ftruthA] at h
+        have hl : ∀ a ∈ es, ∀ r, ftruthA A noGraph O P n env a = .Ok r → TD O P env a r :=
+          fun a ha => ihT a (by have := List.sizeOf_lt_of_mem ha; omega)
+        exact ⟨Oracle.Det.step fun qa hqa => by
+            simp only [Oracle.rhsWith]; exact (any_det hl h qa hqa).1,
+          Oracle.Det.step fun qa hqa => by
+            simp only [Oracle.rhsWith]; exact (any_det hl h qa hqa).2⟩
+      case PropNot a =>
+        rw [ftruthA] at h
+        split at h
+        · next b hb =>
+          cases h
+          have hd := ihT a (by omega) b hb
+          exact ⟨Oracle.Det.step fun qa hqa => by
+              simp only [Oracle.rhsWith]; exact hqa _ _ hd.2,
+            Oracle.Det.step fun qa hqa => by
+              simp only [Oracle.rhsWith, Bool.not_not]; exact hqa _ _ hd.1⟩
+        · cases h
+        · cases h
+      case PropImplies l q =>
+        rw [ftruthA] at h
+        split at h
+        · next b hb =>
+          have hd := ihT l (by omega) b hb
+          cases b
+          · simp only [Bool.false_eq_true, dite_false] at h
+            cases h
+            exact ⟨Oracle.Det.step fun qa hqa => by
+                simp only [Oracle.rhsWith, hqa _ _ hd.2]; simp,
+              Oracle.Det.step fun qa hqa => by
+                simp only [Oracle.rhsWith, hqa _ _ hd.1]; simp⟩
+          · simp only [dite_true] at h
+            have hd' := ihT q (by omega) r h
+            exact ⟨Oracle.Det.step fun qa hqa => by
+                simp only [Oracle.rhsWith, hqa _ _ hd.1, hqa _ _ hd.2, hqa _ _ hd'.1]; simp,
+              Oracle.Det.step fun qa hqa => by
+                simp only [Oracle.rhsWith, hqa _ _ hd.1, hqa _ _ hd'.2]; simp⟩
+        · cases h
+        · cases h
+      case PropEquals l q =>
+        rw [ftruthA] at h
+        split at h
+        · next b hb =>
+          split at h
+          · next c hc =>
+            cases h
+            have hd := ihT l (by omega) b hb
+            have hd' := ihT q (by omega) c hc
+            exact ⟨Oracle.Det.step fun qa hqa => by
+                simp only [Oracle.rhsWith, hqa _ _ hd.1, hqa _ _ hd.2, hqa _ _ hd'.1,
+                  hqa _ _ hd'.2]
+                cases b <;> cases c <;> rfl,
+              Oracle.Det.step fun qa hqa => by
+                simp only [Oracle.rhsWith, hqa _ _ hd.1, hqa _ _ hd.2, hqa _ _ hd'.1,
+                  hqa _ _ hd'.2]
+                cases b <;> cases c <;> rfl⟩
+          · cases h
+          · cases h
+        · cases h
+        · cases h
+      case PropIf c a b =>
+        rw [ftruthA] at h
+        split at h
+        · next x hx =>
+          have hd := ihT c (by omega) x hx
+          cases x
+          · simp only [Bool.false_eq_true, dite_false] at h
+            have hd' := ihT b (by omega) r h
+            exact ⟨Oracle.Det.step fun qa hqa => by
+                simp only [Oracle.rhsWith, hqa _ _ hd.1, hqa _ _ hd.2, hqa _ _ hd'.1]; simp,
+              Oracle.Det.step fun qa hqa => by
+                simp only [Oracle.rhsWith, hqa _ _ hd.1, hqa _ _ hd.2, hqa _ _ hd'.2]; simp⟩
+          · simp only [dite_true] at h
+            have hd' := ihT a (by omega) r h
+            exact ⟨Oracle.Det.step fun qa hqa => by
+                simp only [Oracle.rhsWith, hqa _ _ hd.1, hqa _ _ hd.2, hqa _ _ hd'.1]; simp,
+              Oracle.Det.step fun qa hqa => by
+                simp only [Oracle.rhsWith, hqa _ _ hd.1, hqa _ _ hd.2, hqa _ _ hd'.2]; simp⟩
+        · cases h
+        · cases h
+      case ExtEquals l q =>
+        rw [ftruthA] at h
+        split at h
+        · next a ha =>
+          split at h
+          · next b hb =>
+            split at h
+            · next hd =>
+              cases h
+              have hl := feval_sound ha
+              have hr := feval_sound hb
+              exact ⟨Oracle.Det.step fun qa hqa => by
+                  simp only [Oracle.rhsWith]
+                  rw [ex_eval2_eq hO hl hr]
+                  exact hqa _ _ hd,
+                Oracle.Det.step fun qa hqa => by
+                  simp only [Oracle.rhsWith]
+                  rw [ex_eval2_eq hO hl hr, hqa _ _ hd]⟩
+            · cases h
+          · cases h
+          · cases h
+        · cases h
+        · cases h
+
+theorem truth_det_k (hO : O.Sound) {A : Asm}
+    (hA : ∀ env ps b r, A env ps b = some r → PD O P env (.Forall ps b) r) :
+    ∀ k : Nat, ∀ n : Int, n.toNat ≤ k → TruthDet O P A n
+  | 0 => fun _ hn => truth_step hO hA fun h => absurd h (by omega)
+  | k + 1 => fun _ hn => truth_step hO hA fun _ => truth_det_k hO hA k _ (by omega)
+
+/-- What `ftruthA A` says is determined, for an assignment of quantifiers whose truth is. -/
+theorem truth_det (hO : O.Sound) {A : Asm}
+    (hA : ∀ env ps b r, A env ps b = some r → PD O P env (.Forall ps b) r) (n : Int) :
+    TruthDet O P A n :=
+  truth_det_k hO hA _ n (Nat.le_refl _)
+
+/-- The truth of quantifiers at each depth is determined: by induction on the depth, the truth of
+their instances is. -/
+theorem asmD_pd (hO : O.Sound) :
+    ∀ (d : Depth) (env : Env) (ps : List Param) (b : Expr) (r : Bool),
+      asmD noGraph O P d env ps b = some r → PD O P env (.Forall ps b) r
+  | .zero, env, ps, b, r, h => by simp [asmD] at h
+  | .node g, env, ps, b, r, h => by
+    obtain ⟨hw, hc⟩ := asmD_node_inv h
+    have hpht : ∀ vs qa, O.Consistent qa →
+        qa (.params_have_types P env vs ps) = O.params_have_types P env vs ps :=
+      fun vs qa hqa => hqa _ _ (hO.det_answer (hw vs))
+    -- What an instance says is determined, by the induction hypothesis.
+    have hinst : ∀ vs m x, ftinstanceA (asmD noGraph O P (g env ps b vs)) noGraph O P m env ps
+        vs b = .Ok x → ∃ tys vars bs, env = .Env tys vars ∧
+          bind_all (param_ids ps) vs = .Ok bs ∧ TD O P (.Env tys (append_env bs vars)) b x := by
+      intro vs m x hm
+      cases env with
+      | Env tys vars =>
+        unfold ftinstanceA at hm
+        dsimp only at hm
+        split at hm
+        · next bs hbs =>
+          exact ⟨tys, vars, bs, rfl, hbs,
+            (truth_det hO (asmD_pd hO (g (.Env tys vars) ps b vs)) m b _ x hm).1⟩
+        · cases hm
+        · cases hm
+    rcases hc with ⟨rfl, vs, hvs, m, hm⟩ | ⟨rfl, ht⟩
+    · obtain ⟨tys, vars, bs, rfl, hbs, hd⟩ := hinst vs m false hm
+      refine ⟨Oracle.Det.step fun qa hqa => ?_, Oracle.Det.step fun qa hqa => ?_⟩
+      · simp only [Oracle.rhsWith]
+        refine decide_eq_false fun hall => ?_
+        have := hall vs
+        simp [hpht vs qa hqa, hvs, hbs, hqa _ _ hd.1] at this
+      · simp only [Oracle.rhsWith]
+        refine decide_eq_true ⟨vs, ?_⟩
+        simp [hpht vs qa hqa, hvs, hbs, hqa _ _ hd.2]
+    · refine ⟨Oracle.Det.step fun qa hqa => ?_, Oracle.Det.step fun qa hqa => ?_⟩
+      · simp only [Oracle.rhsWith]
+        refine decide_eq_true fun vs => ?_
+        rw [hpht vs qa hqa]
+        cases hvs : O.params_have_types P env vs ps
+        · rfl
+        · obtain ⟨m, hm⟩ := ht vs hvs
+          obtain ⟨tys, vars, bs, rfl, hbs, hd⟩ := hinst vs m true hm
+          simp [hbs, hqa _ _ hd.1]
+      · simp only [Oracle.rhsWith, Bool.not_true]
+        refine decide_eq_false fun ⟨vs, hex⟩ => ?_
+        rw [hpht vs qa hqa] at hex
+        cases hvs : O.params_have_types P env vs ps
+        · rw [hvs] at hex; cases hex
+        · obtain ⟨m, hm⟩ := ht vs hvs
+          obtain ⟨tys, vars, bs, rfl, hbs, hd⟩ := hinst vs m true hm
+          simp [hvs, hbs, hqa _ _ hd.2] at hex
+
+/-- The truth of quantifiers is determined. -/
+theorem asmC_pd (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr} {r : Bool}
+    (h : asmC noGraph O P env ps b = some r) : PD O P env (.Forall ps b) r :=
+  asmD_pd hO _ env ps b r h
+
+/-- What `ftruth` says of an expression is what its definitions in the semantics determine: it
+holds as `ftruth` says, and fails as it doesn't, and so does its term if it is a proposition. -/
+theorem ftruth_det (hO : O.Sound) {n : Int} {env : Env} {e : Expr} {r : Bool}
+    (h : ftruth noGraph O P n env e = .Ok r) :
+    TD O P env e r ∧ (propForm e = true → PD O P env e r) :=
+  truth_det hO (fun _ _ _ _ => asmC_pd hO) n e env r h
+
+/-- Where `ftruth` gives an answer, the question whether the expression holds is well-founded,
+and a sound oracle answers it as `ftruth` does. -/
+theorem ftruth_holds (hO : O.Sound) {n : Int} {env : Env} {e : Expr} {r : Bool}
+    (h : ftruth noGraph O P n env e = .Ok r) :
+    O.WF (.holds P env e) ∧ O.holds P env e = r :=
+  ⟨(ftruth_det hO h).1.1.wf, hO.det (ftruth_det hO h).1.1⟩
+
+/-- Where `ftruth` gives an answer, the question whether the expression fails is well-founded,
+and a sound oracle answers it as the negation of what `ftruth` says. -/
+theorem ftruth_fails (hO : O.Sound) {n : Int} {env : Env} {e : Expr} {r : Bool}
+    (h : ftruth noGraph O P n env e = .Ok r) :
+    O.WF (.fails P env e) ∧ O.fails P env e = !r :=
+  ⟨(ftruth_det hO h).1.2.wf, hO.det (ftruth_det hO h).1.2⟩
+
+/-- Where `ftruth` gives an answer of a proposition, the oracle's `prop-holds` and `prop-fails`
+are well-founded on it, and answer as `ftruth` does. -/
+theorem ftruth_prop (hO : O.Sound) {n : Int} {env : Env} {e : Expr} {r : Bool}
+    (hp : propForm e = true) (h : ftruth noGraph O P n env e = .Ok r) :
+    O.WF (.prop_holds P env e) ∧ O.prop_holds P env e = r ∧
+      O.WF (.prop_fails P env e) ∧ O.prop_fails P env e = !r :=
+  have hd := (ftruth_det hO h).2 hp
+  ⟨hd.1.wf, hO.det hd.1, hd.2.wf, hO.det hd.2⟩
+
+/-- Where `ftruth` decides an expression, with some fuel, the expression holds in the semantics
+exactly where `ftruth` says it does. -/
+theorem holds_iff_ftruth (hO : O.Sound) {env : Env} {e : Expr}
+    (hdec : ∃ n r, ftruth noGraph O P n env e = .Ok r) :
+    O.holds P env e = true ↔ ∃ n, ftruth noGraph O P n env e = .Ok true := by
+  obtain ⟨n, r, h⟩ := hdec
+  constructor
+  · intro ht
+    rw [(ftruth_holds hO h).2] at ht
+    exact ⟨n, ht ▸ h⟩
+  · rintro ⟨m, hm⟩
+    exact (ftruth_holds hO hm).2
+
+end
+
+end Inox.Truth
