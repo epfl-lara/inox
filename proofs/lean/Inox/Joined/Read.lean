@@ -3215,9 +3215,14 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
     -- elements
     let body ← (readExpr { f.ctx with ints := f.tparams.isEmpty } 1000 f.body).mapError
       (s!"the body of {f.name} has `{·}`")
+    -- a refined parameter or result has the kind of its base: the program of the semantics
+    -- doesn't type its functions, so that the refinement is a fact about the calls that the
+    -- encoders state (the typing of a call), which the link doesn't derive from the program
     let ks ← f.sorts.mapM fun s =>
-      orThrow (kindOf f.tparams s) s!"a parameter of {f.name} is of a sort that isn't read"
-    let k ← orThrow (kindOf f.tparams f.ret) s!"{f.name} is of a sort that isn't read"
+      orThrow (kindOf f.tparams (peelRefs 100 s).1)
+        s!"a parameter of {f.name} is of a sort that isn't read"
+    let k ← orThrow (kindOf f.tparams (peelRefs 100 f.ret).1)
+      s!"{f.name} is of a sort that isn't read"
     pure (FunDef.FunDef f.name f.tparams f.params body, (f.name, ks, k))
   -- the invariant of the datatype `s` is the function `s$inv`, of no other name
   let invFuns ← invs.mapM fun (s, tps, p, body) => do

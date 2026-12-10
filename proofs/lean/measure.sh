@@ -74,7 +74,8 @@ done < "$OUT/files" | sort > "$OUT/verdicts.tsv"
 
 # The counts, by suite. Each certificate is counted once on the theorem on the input, by the first
 # of: from its certificate without trust (where the counterexamples are ones, or the members of
-# sets satisfy their refinements, included), a constraint that simplifies to false (`isFalse`),
+# sets satisfy their refinements, or through the encoding of its bags, included), a constraint that
+# simplifies to false (`isFalse`),
 # one of the theorems on lambdas, trusting facts, trusting the lowering, or none.
 {
   echo "Ran in ${wall} s, $JOBS files at a time, with ${TMO} s for each file."
@@ -89,7 +90,7 @@ done < "$OUT/files" | sort > "$OUT/verdicts.tsv"
       if ($3 == "applies") add(s, "script", 1)
       else if ($3 ~ /^tr: /) add(s, "scriptTr", 1)
       i = $4
-      if (i ~ /^the input has no solution($|, where | \()/) add(s, "proved", 1)
+      if (i ~ /^the input has no solution($|, where | \(|, through the encoding of its bags$)/) add(s, "proved", 1)
       else if (i ~ /^the input has no solution: a constraint simplifies to false/) add(s, "isFalse", 1)
       else if (i ~ /^the input has no solution: its (two lambdas|lambda)/) add(s, "special", 1)
       else if (i ~ /^the input has no solution, trusting its lowering/) add(s, "lowering", 1)
