@@ -30,8 +30,9 @@ package certificates
   *
   * Each construct lowers as follows, where `t'` is the lowering of `t` and `S'` that of the sort
   * `S`:
-  *  - literals, variables, `let`, `assume`, `ite`, and the Boolean, arithmetic, bit-vector and
-  *    array operations are the same; `(! t :unsigned)`, `(! t :signed)` and `(! t :char)` are `t'`;
+  *  - literals, variables, `let`, `assume`, `ite`, and the Boolean, arithmetic, bit-vector,
+  *    floating-point and array operations are the same, as are floating-point literals
+  *    `(fp s e m)`, special values `(_ +zero e s)` and the conversions `(_ to_fp e s)`; `(! t :unsigned)`, `(! t :signed)` and `(! t :char)` are `t'`;
   *  - `(error S "message")` is `(assume false (error S'))`: an assumption that never holds, of a
   *    value that stands for no other;
   *  - `C`, `(C ts)`, `(s t)` and `((_ is C) t)` are the session's constructor, selector and
@@ -62,7 +63,7 @@ package certificates
   * It refuses a symbol of which the session has no symbol, outside of an assumption, which it
   * leaves out then, or one for which it has several, and
   * the constructs that the corpus doesn't use and that it doesn't lower: lambdas,
-  * bags, strings operations and floating points. */
+  * bags and strings operations. */
 object Lowering {
   import Checker._
 
@@ -254,7 +255,7 @@ object Lowering {
       "store", "/", "bv2nat", "ite", "select", "str.len", "str.++",
       "fp.lt", "fp.leq", "fp.gt", "fp.geq", "fp.eq", "fp.isNaN", "fp.isZero", "fp.isInfinite", "fp.isNormal",
       "fp.isSubnormal", "fp.isNegative", "fp.isPositive", "fp.neg", "fp.abs", "fp.add", "fp.sub", "fp.mul", "fp.div",
-      "fp.sqrt", "fp.rem", "fp.fma", "fp.roundToIntegral", "fp.min", "fp.max")
+      "fp.sqrt", "fp.rem", "fp.fma", "fp.roundToIntegral", "fp.min", "fp.max", "fp.to_real")
     private val setOperations = Map("member" -> "set.member", "subset" -> "set.subset", "union" -> "set.union",
       "intersection" -> "set.inter", "setminus" -> "set.minus")
 
@@ -336,6 +337,13 @@ object Lowering {
 
         case SList(List(head @ SList(Atom("_") :: Atom("int2bv" | "zero_extend" | "sign_extend" | "extract") :: _), t)) =>
           SList(List(head, rec(t)))
+
+        // floating-point literals and special values, and the conversions of floating-point
+        // numbers, which are SMT-LIB's own
+        case SList(Atom("fp") :: args) if args.forall { case Atom(a) => isLiteral(a) case _ => false } => e
+        case SList(List(Atom("_"), Atom("+zero" | "-zero" | "+oo" | "-oo" | "NaN"), Atom(_), Atom(_))) => e
+        case SList((head @ SList(Atom("_") :: Atom("to_fp" | "to_fp_unsigned" | "fp.to_sbv" | "fp.to_ubv") :: _)) :: args) =>
+          SList(head :: args.map(rec))
 
         case SList(List(Atom("let"), SList(bs), body)) =>
           val bindings = this.bindings(bs)
