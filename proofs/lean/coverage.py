@@ -17,7 +17,8 @@ checker makes of it.
 The states are read from the text of the sources:
 
 - an expression is `lowered` when the relation `Lowers` and its definitions mention its
-  constructor (`Inox/Lowered/Relation.lean`), and `none` otherwise;
+  constructor (`Inox/Lowered/Relation.lean`), or the lowering of the propositions of the input
+  does (`Inox/Joined/PropLink.lean`), and `none` otherwise;
 - a kind of rule is `checked` when `Inox/Checker.lean` matches its name, and `none` otherwise;
 - a rule of a step is `values` when `Inox/Simplified.lean` matches its name (its steps are proved
   to keep the values), `closures` when only `Inox/Closures.lean` does (up to closures, or as
@@ -32,7 +33,11 @@ are run on it. With `--answers DIR`, where DIR has what Inox prints for each fil
 (as `CheckerSuite` writes it under `INOX_ANSWERS_DIR`), the script fails when a witness is not a
 file of the corpus, or none of its certificates has the entry: an expression in the definitions or
 the constraints of its input, a kind of rule among its rules, a rule of a step among the steps of
-its simplifications. An entry without a witness has a note that says why no certificate has it.
+its simplifications. The propositional connectives are told as the reader of the checker makes
+them (`Inox.Input.mkAnd` and the others): of a connective of which an operand is a proposition, a
+quantifier or a connective of one. An extensional equality is told where an operand of an equality
+is a lambda and the certificate doesn't say that the solver compares no functions. An entry without
+a witness has a note that says why no certificate has it.
 """
 import re
 import sys
@@ -98,8 +103,8 @@ def mentions(path, pattern):
 def state(kind, name):
     inox = LEAN / "Inox"
     if kind == "expression":
-        relation = read(inox / "Lowered" / "Relation.lean")
-        return "lowered" if re.search(r"\.%s\b" % name, relation) else "none"
+        relations = [inox / "Lowered" / "Relation.lean", inox / "Joined" / "PropLink.lean"]
+        return "lowered" if any(mentions(r, r"\.%s\b" % name) for r in relations) else "none"
     if kind == "rule":
         return "checked" if mentions(inox / "Checker.lean", r'"%s"' % name) else "none"
     quoted = r'"%s"' % re.escape(name)
@@ -308,6 +313,57 @@ def expressions_of(term, names, found, bound=frozenset()):
         expressions_of(a, names, found, bound)
 
 
+PROPOSITIONAL = {"and": "PropAnd", "or": "PropOr", "=>": "PropImplies", "=": "PropEquals"}
+
+
+def propositions_of(term, found, extensional):
+    """Adds to `found` the propositional constructors that the reader of the checker makes of
+    `term`, and says whether `term` is a proposition for it (`Inox.Input.isProp`)."""
+    if not isinstance(term, list) or not term:
+        return False
+    head, args = term[0], term[1:]
+    if head in ("forall", "exists") and len(term) == 3:
+        propositions_of(term[2], found, extensional)
+        if head == "exists":
+            # read as the negation of the quantifier of the negation of its body
+            found.add("PropNot")
+        return True
+    if head == "lambda" and len(term) == 3:
+        propositions_of(term[2], found, extensional)
+        return False
+    if head == "let" and len(term) == 3:
+        for binding in term[1]:
+            if isinstance(binding, list) and len(binding) == 2:
+                propositions_of(binding[1], found, extensional)
+        return propositions_of(term[2], found, extensional)
+    props = [propositions_of(a, found, extensional) for a in args]
+    if not isinstance(head, str):
+        propositions_of(head, found, extensional)
+        return False
+    if head == "not" and len(args) == 1:
+        if props[0]:
+            found.add("PropNot")
+        return props[0]
+    if head in PROPOSITIONAL and len(args) >= 2:
+        if any(props):
+            found.add(PROPOSITIONAL[head])
+            return True
+        if head == "=" and extensional and any(
+                isinstance(a, list) and a[:1] == ["lambda"] for a in args):
+            found.add("ExtEquals")
+            return True
+        return False
+    if head == "ite" and len(args) == 3:
+        if props[0]:
+            found.add("PropIf")
+        return props[1] or props[2]
+    if head == "assume" and len(args) == 2:
+        if props[0]:
+            found.add("PropAssume")
+        return props[1]
+    return False
+
+
 def certificate_cells(certificate):
     """The entries that a certificate has, by kind."""
     found = {"expression": set(), "rule": set(), "step": set()}
@@ -320,6 +376,15 @@ def certificate_cells(certificate):
                         found["step"].add(s[0])
             for t in term:
                 steps(t)
+
+    # as `Inox.Joined.readInput` tells where the equalities of functions are extensional
+    extensional = not any(
+        isinstance(section, list) and section[:1] == ["simplifications"]
+        and ["function-equality", "none"] in section for section in certificate)
+
+    def expressions(term, names, bound=frozenset()):
+        expressions_of(term, names, found["expression"], bound)
+        propositions_of(term, found["expression"], extensional)
 
     for section in certificate:
         if not isinstance(section, list) or not section:
@@ -338,10 +403,10 @@ def certificate_cells(certificate):
                         d = [d[0]] + d[1][2]
                     if len(d) == 5:
                         params = frozenset(p[0] for p in d[2])
-                        expressions_of(d[4], names, found["expression"], params)
+                        expressions(d[4], names, params)
             for s in section[1:]:
                 if isinstance(s, list) and s[:1] == ["constraint"] and len(s) > 1:
-                    expressions_of(s[1], names, found["expression"])
+                    expressions(s[1], names)
         steps(section)
     return found
 
