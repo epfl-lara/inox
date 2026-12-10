@@ -349,14 +349,15 @@ def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
       let steps (fold : Bool) := termSteps checked (tups.map fun s => s.toList.map Char.toNat)
         { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails,
           ords := named fns.ords, fold }
-      -- the typings of the counterexamples closed through their unrolling where the terms are
-      -- then checked and in the fragment, and as they are otherwise
-      match steps true with
-      | .ok r =>
-        if r.check && sourceCheck r then
-          (.ok r, some (Thunk.mk fun _ => steps false))
-        else (steps false, none)
-      | .error _ => (steps false, none)
+      -- the typings of the counterexamples closed through their unrolling where that changes a
+      -- source expression and the terms are then checked and in the fragment, and as they are
+      -- otherwise
+      let plain := steps false
+      match steps true, plain with
+      | .ok r, .ok r0 =>
+        if r.base != r0.base && r.check && sourceCheck r then (.ok r, some (Thunk.mk fun _ => plain))
+        else (plain, none)
+      | _, _ => (plain, none)
   let (steps, plainSteps) := steps
   let cover : Option CoverT := none
   let flags : Thunk (List Bool) := Thunk.mk fun _ => []
