@@ -284,7 +284,8 @@ partial def absTerm (loc : List (String × Sexp)) (t : Sexp) : M Sexp := do
     | _, _, _ => return t
   -- a skolem of cvc5's reduction of floating-point numbers to bit-vectors, `(@fp.SIGN S)`, which
   -- cvc5 prints with its sort but without the term it is of, so that two of them can't be told
-  -- apart: each occurrence is a constant of its own
+  -- apart: each occurrence is a constant of its own, which steps make values at which what cvc5
+  -- concludes of them holds, where some values make it hold (`witnessSteps`)
   | .expr [.atom k, S] =>
     if k.startsWith "@fp." then
       let i := (← get).skolems
