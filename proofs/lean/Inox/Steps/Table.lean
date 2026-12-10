@@ -3,6 +3,7 @@ import Inox.Steps.Beta
 import Inox.Steps.Drop
 import Inox.Steps.Fold
 import Inox.Steps.Lift
+import Inox.Steps.LiftAssumptions
 import Inox.Steps.Logic
 
 /-!
@@ -69,7 +70,8 @@ structure TruthCheck where
 /-- The checks of the steps at the positions of propositions, by the name of their rule. -/
 def truthTable : List (String × List TruthCheck) :=
   [("drop-variables", [⟨Drop.dropCheck, fun hO h => Drop.dropCheck_sound hO h⟩]),
-   ("unused", [⟨Drop.dropCheck, fun hO h => Drop.dropCheck_sound hO h⟩])]
+   ("unused", [⟨Drop.dropCheck, fun hO h => Drop.dropCheck_sound hO h⟩]),
+   ("lift-assumptions", [⟨LiftAsm.liftAsm, fun hO h => LiftAsm.liftAsm_sound hO h⟩])]
 
 /-- Whether a check of `truthTable` for the rule `rule` accepts the step that rewrites the
 proposition `t` into `t'` under the facts `Fs`. -/

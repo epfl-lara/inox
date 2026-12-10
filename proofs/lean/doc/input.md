@@ -292,7 +292,9 @@ table of `Steps/Table.lean` (`truthTable`, `TruthRefines`): a quantifier over
 parameters whose types have values, floating-point numbers included, of a body
 of literals, arithmetic, comparisons and connectives of Booleans that doesn't
 read them, is its body (`drop-variables`, and `unused` where the body isn't
-ground).
+ground); and the assumption of `p` on such a quantifier of the assumption of
+`q` on `b`, where `q` is of that fragment and doesn't read the parameters, is
+the assumption of `p` and `q` on the quantifier of `b` (`lift-assumptions`).
 
 It proves that
 

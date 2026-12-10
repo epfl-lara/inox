@@ -156,7 +156,7 @@ The cases of `Rule` in `src/main/scala/inox/solvers/unrolling/RuleKernel.scala`.
 
 ## Rules of the steps of the simplification
 
-The names that the simplifier records its steps under, in `src/main/scala/inox`. 19 in all: 8 values, 7 closures, 4 none.
+The names that the simplifier records its steps under, in `src/main/scala/inox`. 19 in all: 8 values, 8 closures, 3 none.
 
 | Name | State | Witness | Note |
 | --- | --- | --- | --- |
@@ -169,7 +169,7 @@ The names that the simplifier records its steps under, in `src/main/scala/inox`.
 | `merge` | none | `smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3` | No check: a certificate with such a step trusts its lowering. |
 | `matchers` | none | none | No check. No certificate of the regression suite has it: a set of elements is printed as its insertions, which is what the step makes of it. |
 | `unfold` | closures | `tip/UNSAT/LambdaPointers-Issue115.tip` |  |
-| `lift-assumptions` | none | `smtlib3/simplifications/lifted-assumptions-dropped-variables-and-folded-terms.smt3` | No check: a certificate with such a step trusts its lowering. |
+| `lift-assumptions` | closures | `smtlib3/simplifications/lifted-assumptions-dropped-variables-and-folded-terms.smt3` | The assumption of `p` on a quantifier, over parameters whose types have values, of the assumption of `q` on `b` is the assumption of `p` and `q` on the quantifier of `b`, where `q` is of the fragment of `drop-variables` and doesn't read the parameters (`Steps/LiftAssumptions.lean`). A step that lifts the assumptions of quantifiers without an outer assumption, or several assumptions at once, is not checked. |
 | `select` | values | `smtlib3/simplifications/functions-in-sets-and-fields-extensional.smt3` |  |
 | `rename` | closures | `tip/UNSAT/LambdaPointers-Issue115.tip` |  |
 | `evaluate` | values | `smtlib3/simplifications/functions-in-sets-and-fields-extensional.smt3` |  |
