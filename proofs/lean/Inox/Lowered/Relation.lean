@@ -336,6 +336,8 @@ theorem clsOf_spec {e a : Expr} {c : FPClass} (h : clsOf e = some (c, a)) :
   unfold clsOf at h
   split at h <;> cases h <;> rfl
 
+deriving instance DecidableEq for FPClass
+
 /-- The rules of floating-point numbers, which Logos reads as the bit-vectors of their bits
 (`Inox/Opaque.lean`): a literal is lowered to the bit-vector of its bits, a rounding mode to that
 of its code (`rmCode`), and a comparison or a test of a class to the call of the function of

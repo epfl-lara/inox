@@ -326,6 +326,17 @@ inductive FpFn where
   | cmp (c : FpCmp) (e s : Int)
   | cls (c : FPClass) (e s : Int)
 
+/-- The types of the parameters of the function of Logos that stands for an operation on
+floating-point numbers: the bit-vectors of the bits of its operands. -/
+def FpFn.params : FpFn → List Ty
+  | .cmp _ e s => List.replicate 2 (.BVType false (e + s))
+  | .cls _ e s => List.replicate 1 (.BVType false (e + s))
+
+/-- The type of the result of the function of Logos that stands for an operation on
+floating-point numbers. -/
+def FpFn.ret : FpFn → Ty
+  | .cmp _ _ _ | .cls _ _ _ => .BooleanType
+
 /-- What the function of Logos that stands for an operation on floating-point numbers evaluates
 to: the operation on the floating-point numbers of the bits of its arguments. -/
 def FpFn.graph : FpFn → List Value → Result Value

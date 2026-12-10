@@ -1840,6 +1840,19 @@ def constFunNames (checked : Checked) : List String := Id.run do
     | _ => pure ()
   return out
 
+/-- The names that Logos reads the functions that the checker declares for the operations on
+floating-point numbers (`Inox/Opaque.lean`) with, as `opaqueNames`, with their names. -/
+def fpFunNames (checked : Checked) : List (String × String) := Id.run do
+  let mut i := 0
+  let mut out : List (String × String) := []
+  for c in declarations checked do
+    match c with
+    | .expr (.atom "declare-const" :: .atom n :: _) | .expr (.atom "declare-fun" :: .atom n :: _) =>
+      i := i + 1
+      if n.startsWith "inox.fp." then out := (s!"@u.{i}", n) :: out
+    | _ => pure ()
+  return out
+
 /-- Whether the term `t` mentions one of the symbols `names`. -/
 def mentionsAny (names : Std.HashSet SmtEval.native_String) (t : Term) : Bool :=
   (addClauseNames {} [t]).toList.any names.contains

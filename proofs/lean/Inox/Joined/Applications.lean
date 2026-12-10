@@ -830,15 +830,21 @@ theorem interpAt_nil (R : InputRead) (f : Id) : interpAt R f [] = interpOf R f :
   simp only [interpAt, interpOf, List.zip_nil_right, tyAt_nil]
 
 /-- The graph of the free functions that the functions that merge maps call, the merge and a
-code, and of those that constant maps are lowered to calls of, the constant map. -/
+code, of those that constant maps are lowered to calls of, the constant map, of the constants of
+closed lambdas, their closures, and of those that operations on floating-point numbers are
+lowered to calls of, the operation. -/
 noncomputable def mergeGraph (cd : Value → Int) (L : Link) (g : Id) :
     Option (List Value → Result Value) :=
   if L.mg.any (·.2.1 == g) then some Inox.MergeFn.mergeG
   else if L.mg.any (·.2.2 == g) then some fun _ => .Ok (.IntV 0)
   else match L.cs.find? (·.1 == g) with
     | some (_, K, V) => some (Inox.Lowered.constG K V)
-    | none => (L.lm.lookup g).map fun (ps, b, h) => fun _ =>
-      .Ok (mkClo h (Inox.Lowered.fnParams ps.length) (cd (.ClosureV ps b (.Env [] []))))
+    | none => match L.lm.lookup g with
+      | some (ps, b, h) => some fun _ =>
+        .Ok (mkClo h (Inox.Lowered.fnParams ps.length) (cd (.ClosureV ps b (.Env [] []))))
+      | none => match L.fps.find? (·.1 == g) with
+        | some q => some q.2.graph
+        | none => none
 
 /-- The graph of the functions that applications of function values call, and of the functions
 of no parameters that give the codes of the interpretations of uninterpreted functions. -/
@@ -2167,6 +2173,89 @@ theorem lam_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {c h : Id}
   rw [if_neg (by simp only [h1]; decide), if_neg (by simp only [h2]; decide),
     List.find?_eq_none.mpr fun q hq he => hcs q hq (by simpa using he), hl]
   rfl
+
+theorem tys_eq_of_zip : ∀ {l1 l2 : List Ty}, l1.length = l2.length →
+    (l1.zip l2).all (fun p => Inox.Lowered.tyEq 100 p.1 p.2) = true → l1 = l2
+  | [], [], _, _ => rfl
+  | A :: l1, B :: l2, hl, h => by
+    simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at h
+    rw [Inox.Lowered.tyEq_eq _ _ _ h.1, tys_eq_of_zip (by simpa using hl) h.2]
+  | [], _ :: _, hl, _ => by simp at hl
+  | _ :: _, [], hl, _ => by simp at hl
+
+theorem fpCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {g : Id}
+    {o : Inox.Lowered.FpFn} (hc : fpCheck R r L (g, o) = true) :
+    (∃ s ∈ freeSigs r, s.name = g ∧ s.app = false ∧ s.fail = false ∧
+      s.params.map Prod.snd = o.params ∧ s.ret = o.ret) ∧
+    L.appTy R g = none ∧ (∀ p ∈ L.υ, p.2 ≠ g) ∧ (∀ m ∈ L.mg, m.2.1 ≠ g ∧ m.2.2 ≠ g) ∧
+    (∀ p ∈ L.cs, p.1 ≠ g) ∧ L.lm.lookup g = none ∧ (∀ p ∈ L.φ, p.2 ≠ g) ∧
+    (∀ e ∈ r.equations, (sigOf e).name ≠ g) := by
+  unfold fpCheck at hc
+  simp only [Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq, Option.isNone_iff_eq_none]
+    at hc
+  obtain ⟨⟨⟨⟨⟨⟨⟨hs, hT⟩, hυ⟩, hmg⟩, hcs⟩, hlm⟩, hφ⟩, he⟩ := hc
+  refine ⟨?_, hT, hυ, fun m hm => hmg m hm, hcs, hlm, hφ, fun e he' => ?_⟩
+  · obtain ⟨s, hs, h⟩ := List.any_eq_true.mp hs
+    simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at h
+    obtain ⟨⟨⟨⟨⟨hn, ha⟩, hf⟩, hl⟩, hz⟩, hr⟩ := h
+    exact ⟨s, hs, hn, ha, hf, tys_eq_of_zip hl hz, Inox.Lowered.tyEq_eq _ _ _ hr⟩
+  · exact he _ (List.mem_map.mpr ⟨e, he', rfl⟩)
+
+/-- The graph of a free function that an operation on floating-point numbers is lowered to calls
+of is the operation. -/
+theorem fp_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {g : Id}
+    {q : Id × Inox.Lowered.FpFn} (hf : L.fps.find? (·.1 == g) = some q)
+    (hT : L.appTy R g = none) (hυ : ∀ p ∈ L.υ, p.2 ≠ g)
+    (hm : ∀ m ∈ L.mg, m.2.1 ≠ g ∧ m.2.2 ≠ g) (hcs : ∀ p ∈ L.cs, p.1 ≠ g)
+    (hl : L.lm.lookup g = none) :
+    appGraph cd O R L C g = some q.2.graph := by
+  unfold appGraph
+  rw [hT, List.find?_eq_none.mpr fun q hq he => hυ q hq (by simpa using he)]
+  simp only [mergeGraph]
+  have h1 : L.mg.any (·.2.1 == g) = false :=
+    Bool.eq_false_iff.mpr fun h => by
+      obtain ⟨m, hm', he⟩ := List.any_eq_true.mp h
+      exact (hm m hm').1 (by simpa using he)
+  have h2 : L.mg.any (·.2.2 == g) = false :=
+    Bool.eq_false_iff.mpr fun h => by
+      obtain ⟨m, hm', he⟩ := List.any_eq_true.mp h
+      exact (hm m hm').2 (by simpa using he)
+  rw [if_neg (by simp only [h1]; decide), if_neg (by simp only [h2]; decide),
+    List.find?_eq_none.mpr fun q hq he => hcs q hq (by simpa using he), hl, hf]
+
+/-- The parameters of the function of Logos that stands for an operation on floating-point
+numbers are bit-vectors. -/
+theorem fpFn_params_bv (o : Inox.Lowered.FpFn) : ∀ T ∈ o.params, ∃ w, T = .BVType false w := by
+  intro T hT
+  cases o <;> exact ⟨_, List.eq_of_mem_replicate hT⟩
+
+/-- The results of an operation on floating-point numbers are of the type of the result of the
+function of Logos that stands for it. -/
+theorem fpFn_ret_ty {D : List Data} {o : Inox.Lowered.FpFn} {vs : List Value} {v : Value}
+    (hv : o.graph vs = .Ok v) : HasV D v o.ret := by
+  unfold Inox.Lowered.FpFn.graph at hv
+  split at hv
+  · obtain ⟨r, rfl⟩ := Inox.Lowered.fpCmp_bool hv
+    simp [HasV, Inox.Lowered.FpFn.ret]
+  · obtain ⟨r, rfl⟩ := Inox.Lowered.fp_class_bool hv
+    simp [HasV, Inox.Lowered.FpFn.ret]
+  · cases hv
+
+/-- Values of bit-vector types with the same SMT values are the same. -/
+theorem bv_args_eq {D : List Data} {vs vs' : List Value} {Ts : List Ty}
+    (hT : ∀ T ∈ Ts, ∃ w, T = .BVType false w) (h1 : List.Forall₂ (HasV D) vs Ts)
+    (h2 : List.Forall₂ (HasV D) vs' Ts) (h : vs.map (trV D) = vs'.map (trV D)) : vs = vs' := by
+  induction h1 generalizing vs' with
+  | nil => cases h2; rfl
+  | @cons v T vs Ts hv _ ih =>
+    cases h2 with
+    | @cons v' _ vs' _ hv' r2 =>
+      simp only [List.map_cons, List.cons.injEq] at h
+      obtain ⟨w, rfl⟩ := hT T (by simp)
+      have hvv : v = v' := by
+        cases v <;> (try simp [HasV] at hv) <;> cases v' <;> (try simp [HasV] at hv') <;>
+          simp_all [trV]
+      rw [hvv, ih (fun T' hT' => hT T' (by simp [hT'])) r2 h.2]
 
 theorem instFields_interps (L : Link) (R : InputRead) (is : List Interpretation) :
     L.instFields { R with interps := is } = L.instFields R := rfl
@@ -4840,7 +4929,7 @@ private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 
     (hGsome : ∀ g', appGraph cd O R L (codes cd) g' ≠ none →
       (∃ x, (x, g') ∈ L.ψ) ∨ (∃ x, (x, g') ∈ L.ψr) ∨ (∃ f, (f, g') ∈ L.υ) ∨
         (∃ m ∈ L.mg, m.2.1 = g' ∨ m.2.2 = g') ∨ (∃ c ∈ L.cs, c.1 = g') ∨
-        (∃ p ∈ L.gt, p.1 = g') ∨ ∃ p ∈ L.lm, p.1 = g') :
+        (∃ q ∈ L.fps, q.1 = g') ∨ (∃ p ∈ L.gt, p.1 = g') ∨ ∃ p ∈ L.lm, p.1 = g') :
     (freeBodies R r L0).length = (freeSigs r).length ∧
       ∀ p ∈ (freeSigs r).zip (freeBodies R r L0), p.1.app = false → p.1.fail = false →
         (appGraph cd O R L (codes cd) p.1.name = none ∧
@@ -4850,7 +4939,7 @@ private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 
   rw [← hLp0, ← hFb0] at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hfree⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hdm⟩, hψ⟩, hψr⟩,
-    hυ⟩, -⟩, -⟩, -⟩, -⟩, hmgc⟩, hcsc⟩, -⟩, hlmc⟩, hgtc⟩, -⟩ := hlink
+    hυ⟩, -⟩, -⟩, -⟩, -⟩, hmgc⟩, ⟨hcsc, hfpc⟩⟩, -⟩, hlmc⟩, hgtc⟩, -⟩ := hlink
 
   have hU := unintsCheck_spec hυ
   refine ⟨by simp [freeBodies], fun p hp hpA hpF => ?_⟩
@@ -4985,7 +5074,7 @@ private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 
   refine ⟨?_, ?_⟩
   · by_contra hne
     rcases hGsome _ hne with ⟨x, hx⟩ | ⟨x, hx⟩ | ⟨f', hf'⟩ | hf' | ⟨c, hc, he⟩ |
-      ⟨t, ht, hte⟩ | ⟨q, hq, hqe⟩
+      ⟨q', hq', hqe'⟩ | ⟨t, ht, hte⟩ | ⟨q, hq, hqe⟩
     rotate_right
     rotate_right
     · exact (gtCheck_names (hgtc t ht)).2.2 _ (List.of_mem_zip hp).1 hte.symm
@@ -5006,8 +5095,9 @@ private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 
     · obtain ⟨m, hm, he⟩ := hf'
       exact hmg (List.any_eq_true.mpr ⟨m, hm, by rcases he with he | he <;> simp [he]⟩)
     · exact hcs (List.any_eq_true.mpr ⟨c, hc, by simp [he]⟩)
+    · exact hfps (List.any_eq_true.mpr ⟨q', hq', by simp [hqe']⟩)
   · have h := hfree p hp
-    simp only [hpA, hpF, Bool.false_eq_true, ↓reduceIte, ha, hu, hmg, hcs, Bool.false_or,
+    simp only [hpA, hpF, Bool.false_eq_true, ↓reduceIte, ha, hu, hmg, hcs, hfps, Bool.false_or,
       Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp h.1
     rw [kind_spec hk]
@@ -5074,7 +5164,8 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
   rw [← hLp0, ← hFb0] at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hdl, hfree⟩, hprim⟩, hq⟩, hfuns⟩, hvars⟩, hρ⟩, hctors⟩, hκ⟩, hσ⟩,
-    hfk⟩, hdm⟩, hψ⟩, hψr⟩, hυ⟩, hnd⟩, hwk⟩, hwl⟩, hrfuns⟩, hmgc⟩, hcsc⟩, hinvb⟩, hlmc⟩,
+    hfk⟩, hdm⟩, hψ⟩, hψr⟩, hυ⟩, hnd⟩, hwk⟩, hwl⟩, hrfuns⟩, hmgc⟩, ⟨hcsc, hfpc⟩⟩, hinvb⟩,
+    hlmc⟩,
     hgtc⟩, hheld⟩ := hlink
   have hBI : InvsBool O R.program := invsBool_sound hO hinvb
   have hIH : InvsHeld O R.program := invsHeld_of_heldOk hheld
@@ -5215,7 +5306,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
   have hGsome : ∀ g', appGraph cd O R L (codes cd) g' ≠ none →
       (∃ x, (x, g') ∈ L.ψ) ∨ (∃ x, (x, g') ∈ L.ψr) ∨ (∃ f, (f, g') ∈ L.υ) ∨
         (∃ m ∈ L.mg, m.2.1 = g' ∨ m.2.2 = g') ∨ (∃ c ∈ L.cs, c.1 = g') ∨
-        (∃ p ∈ L.gt, p.1 = g') ∨ ∃ p ∈ L.lm, p.1 = g' := by
+        (∃ q ∈ L.fps, q.1 = g') ∨ (∃ p ∈ L.gt, p.1 = g') ∨ ∃ p ∈ L.lm, p.1 = g' := by
     intro g' h
     unfold appGraph at h
     split at h
@@ -5223,7 +5314,8 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
       rcases appTy_cases hT with ⟨x, hf, -⟩ | ⟨-, x, -, hf, -⟩ | ⟨-, -, hgl⟩
       · exact .inl ⟨x, List.mem_of_find?_eq_some hf⟩
       · exact .inr (.inl ⟨x, List.mem_of_find?_eq_some hf⟩)
-      · exact .inr (.inr (.inr (.inr (.inr (.inl ⟨_, Inox.Lowered.mem_of_lookup hgl, rfl⟩)))))
+      · exact .inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨_, Inox.Lowered.mem_of_lookup hgl,
+          rfl⟩))))))
     · split at h
       · next f c hf =>
         have hm := List.mem_of_find?_eq_some hf
@@ -5245,10 +5337,15 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
               exact .inr (.inr (.inr (.inr (.inl ⟨_, List.mem_of_find?_eq_some hc,
                 by simpa using List.find?_some hc⟩))))
             · cases hl : L.lm.lookup g' with
-              | none => simp [hl] at h
+              | none =>
+                cases hq : L.fps.find? (·.1 == g') with
+                | none => simp [hl, hq] at h
+                | some q =>
+                  exact .inr (.inr (.inr (.inr (.inr (.inl ⟨q, List.mem_of_find?_eq_some hq,
+                    by simpa using List.find?_some hq⟩)))))
               | some p =>
-                exact .inr (.inr (.inr (.inr (.inr (.inr ⟨(g', p), Inox.Lowered.mem_of_lookup hl,
-                  rfl⟩)))))
+                exact .inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨(g', p),
+                  Inox.Lowered.mem_of_lookup hl, rfl⟩))))))
   have hGf : ∀ f g' ks k, (L.sig R).funs f = some (g', ks, k) →
       appGraph cd O R L (codes cd) g' = none := by
     intro f g' ks k hf
@@ -5258,8 +5355,8 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
     · next g0 ks0 k0 h1 _ =>
       have hg0 := (Prod.mk.inj (Option.some.inj hf)).1
       subst g0
-      rcases hGsome _ hne with ⟨x, hx⟩ | ⟨x, hx⟩ | ⟨f', hf'⟩ | hf' | hcs' | ⟨t, ht, hte⟩ |
-        ⟨p, hp, hpe⟩
+      rcases hGsome _ hne with ⟨x, hx⟩ | ⟨x, hx⟩ | ⟨f', hf'⟩ | hf' | hcs' | hfp' |
+        ⟨t, ht, hte⟩ | ⟨p, hp, hpe⟩
       rotate_right
       rotate_right
       · exact (gtCheck_names (hgtc t ht)).1 _ (Inox.Lowered.mem_of_lookup h1) hte.symm
@@ -5278,13 +5375,17 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
         simp only at hc
         subst hc
         exact (constCheck_spec (hcsc _ hm)).2.2.2.2.2.1 _ (Inox.Lowered.mem_of_lookup h1) rfl
+      · obtain ⟨⟨q1, o⟩, hq, hqe⟩ := hfp'
+        simp only at hqe
+        subst hqe
+        exact (fpCheck_spec (hfpc _ hq)).2.2.2.2.2.2.1 _ (Inox.Lowered.mem_of_lookup h1) rfl
     · cases hf
   have hGe : ∀ e ∈ r.equations,
       appGraph cd O R L (codes cd) (sigOf e).name = none := by
     intro e he
     by_contra hne
     rcases hGsome _ hne with ⟨x, hx⟩ | ⟨x, hx⟩ | ⟨f', hf'⟩ | hf' | ⟨⟨c, K, V⟩, hm, hc⟩ |
-      ⟨t, ht, hte⟩ | ⟨p, hp, hpe⟩
+      ⟨⟨q1, o⟩, hq, hqe⟩ | ⟨t, ht, hte⟩ | ⟨p, hp, hpe⟩
     rotate_right
     rotate_right
     · exact (gtCheck_names (hgtc t ht)).2.1 e he hte.symm
@@ -5301,6 +5402,9 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
     · simp only at hc
       subst hc
       exact (constCheck_spec (hcsc _ hm)).2.2.2.2.2.2 e he rfl
+    · simp only at hqe
+      subst hqe
+      exact (fpCheck_spec (hfpc _ hq)).2.2.2.2.2.2.2 e he rfl
   -- the applications of the function values of the codes have the values that the graph
   -- gives them
   have hApp := app_link hO hTW hCB hdm hψ hψr hgtc hRsp
@@ -5736,7 +5840,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
         · simp [hsF, failSigOk, hsA] at h0
       simp only [appSigOk, Bool.and_eq_true, Bool.not_eq_true',
         List.any_eq_false, beq_iff_eq, Bool.or_eq_false_iff] at h
-      obtain ⟨⟨⟨⟨⟨hnψ, hnψr⟩, hnυ⟩, hnmg⟩, hncs⟩, hSD, hps⟩ := h
+      obtain ⟨⟨⟨⟨⟨⟨hnψ, hnψr⟩, hnυ⟩, hnmg⟩, hncs⟩, hnfp⟩, hSD, hps⟩ := h
       split at hps
       · next As B As' hps0 =>
         simp only [Bool.and_eq_true, List.all_eq_true] at hps
@@ -5752,7 +5856,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
           · rfl
           exfalso
           rcases hGsome _ (by rw [hg]; simp) with ⟨x, hx⟩ | ⟨x, hx⟩ | ⟨f', hf'⟩ | ⟨m, hm, he⟩ |
-            ⟨c, hc, he⟩ | ⟨t, ht, hte⟩ | ⟨q, hq, hqe⟩
+            ⟨c, hc, he⟩ | ⟨q', hq', hqe'⟩ | ⟨t, ht, hte⟩ | ⟨q, hq, hqe⟩
           rotate_right
           rotate_right
           · exact (gtCheck_names (hgtc t ht)).2.2 _ hs hte.symm
@@ -5762,6 +5866,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
           · exact hnυ _ hf' rfl
           · exact hnmg m hm (by rcases he with he | he <;> simp [he])
           · exact hncs c hc he
+          · exact hnfp q' hq' hqe'
         · rintro h ⟨Ts, U, hT, hres⟩
           rw [hLap] at hT
           refine ⟨appFun cd O R (L.sig R).ctors (codes cd) L.τ L.fg (L.cg R) Ts U,
@@ -5788,7 +5893,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
       have h : failSigOk r L s = true := by simpa [hsF] using hfree _ hp
       simp only [failSigOk, Bool.and_eq_true, Bool.not_eq_true',
         List.any_eq_false, beq_iff_eq, Bool.or_eq_false_iff] at h
-      obtain ⟨⟨⟨⟨⟨⟨⟨hret, hsA⟩, hnψ⟩, hnψr⟩, hnυ⟩, hnmg⟩, hncs⟩, hSD, hps⟩ := h
+      obtain ⟨⟨⟨⟨⟨⟨⟨⟨hret, hsA⟩, hnψ⟩, hnψr⟩, hnυ⟩, hnmg⟩, hncs⟩, hnfp⟩, hSD, hps⟩ := h
       split at hps
       · next As B As' hps0 =>
         simp only [Bool.and_eq_true, List.all_eq_true] at hps
@@ -5803,7 +5908,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
           · rfl
           exfalso
           rcases hGsome _ (by rw [hg]; simp) with ⟨x, hx⟩ | ⟨x, hx⟩ | ⟨f', hf'⟩ | ⟨m, hm, he⟩ |
-            ⟨c, hc, he⟩ | ⟨t, ht, hte⟩ | ⟨q, hq, hqe⟩
+            ⟨c, hc, he⟩ | ⟨q', hq', hqe'⟩ | ⟨t, ht, hte⟩ | ⟨q, hq, hqe⟩
           rotate_right
           rotate_right
           · exact (gtCheck_names (hgtc t ht)).2.2 _ hs hte.symm
@@ -5813,6 +5918,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
           · exact hnυ _ hf' rfl
           · exact hnmg m hm (by rcases he with he | he <;> simp [he])
           · exact hncs c hc he
+          · exact hnfp q' hq' hqe'
         · rintro h ⟨Ts, U, hT, -⟩
           rw [hLap] at hT
           exact ⟨appFun cd O R (L.sig R).ctors (codes cd) L.τ L.fg (L.cg R) Ts U, by simp only [appGraph, hT]⟩
@@ -5889,7 +5995,20 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
         hNT
     have hMerge : Inox.Lowered.MapsOk (appGraph cd O R L (codes cd)) O
         (linkProgram R r L0) (L.sig R) := by
-      refine ⟨fun g h => ?_, fun g h => ?_, fun g o h => by simp [Link.sig] at h⟩
+      refine ⟨fun g h => ?_, fun g h => ?_, fun g o h => ?_⟩
+      rotate_right
+      · -- a free function that an operation on floating-point numbers is lowered to calls of
+        simp only [Link.sig] at h
+        cases hq : L.fps.find? (·.1 == g) with
+        | none => simp [hq] at h
+        | some q =>
+          simp [hq] at h
+          subst h
+          have he0 : q.1 = g := by simpa using List.find?_some hq
+          obtain ⟨-, hT, hυc, hmc, hcs0, hlm, -, -⟩ := fpCheck_spec (g := q.1) (o := q.2)
+            (hfpc _ (List.mem_of_find?_eq_some hq))
+          rw [he0] at hT hυc hmc hcs0 hlm
+          exact Inox.Lowered.fpOk_graph (fp_graph hq hT hυc hmc hcs0 hlm)
       swap
       · -- a free function that constant maps are lowered to calls of
         obtain ⟨c0, hc0⟩ : ∃ c0, L.cs.find? (·.1 == g) = some c0 := by

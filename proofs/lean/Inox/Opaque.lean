@@ -16,8 +16,9 @@ declares (`Checked.opaque`):
   `(_ BitVec e+s)`, and `RoundingMode` that of the bit-vectors of 3 bits, as the semantics holds
   a floating-point number as its bits: the bridge then reads them as bit-vectors, which it
   already reads;
-- a literal `(fp #bS #bE #bM)`, a special value such as `(_ +zero e s)`, and a rounding mode
-  constants of these sorts;
+- a literal `(fp #bS #bE #bM)` or a special value such as `(_ +zero e s)` the bit-vector literal
+  of its bits, with the bits of the one NaN of the semantics for a NaN, and a rounding mode the
+  bit-vector literal of its code, in the order of SMT-LIB (`#b000` for `RNE`);
 - an operation on floating-point numbers the application of a function of the sorts of its
   operands, named after the operation and the formats of its operands, which the bit-vectors
   don't tell apart: `inox.fp.lt!8!24` for `fp.lt` on `Float32`, and `inox.to_fp!11!53!8!24` for
@@ -103,6 +104,23 @@ def fpArith : List String :=
 /-- The special values `(_ +zero e s)`, … and the names that they are declared with. -/
 def fpSpecials : List (String × String) :=
   [("+zero", "pzero"), ("-zero", "nzero"), ("+oo", "pinf"), ("-oo", "ninf"), ("NaN", "nan")]
+
+/-- The bit-vector of 3 bits of the code of a rounding mode, by its short name, in the order of
+SMT-LIB and of the semantics (`Inox.Lowered.rmCode`). -/
+def rmBits : String → String
+  | "RNE" => "#b000"
+  | "RNA" => "#b001"
+  | "RTP" => "#b010"
+  | "RTN" => "#b011"
+  | _ => "#b100"
+
+/-- The bit-vector of the bits of a floating-point number, of its sign, exponent and significand
+bits, with the bits of the one NaN of the semantics (`fp_canonical`) for a NaN: the exponent all
+ones and the significand its highest bit. -/
+def fpBits (sg e m : String) : String :=
+  if e.all (· == '1') && m.any (· == '1') then
+    "#b0" ++ e ++ (if m.isEmpty then "" else "1" ++ String.ofList (List.replicate (m.length - 1) '0'))
+  else "#b" ++ sg ++ e ++ m
 
 /-- The value sort of a sort of arrays. -/
 def valueSort : Sexp → Option Sexp
@@ -242,11 +260,7 @@ partial def absTerm (loc : List (String × Sexp)) (t : Sexp) : M Sexp := do
   | .atom a =>
     if (loc.lookup a).isNone && !(← get).env.contains a then
       match roundingMode a with
-      | some r =>
-        let rm ← absSort (.atom "RoundingMode")
-        let name := s!"inox.rm!{r}"
-        declareFun name [] rm
-        return .atom name
+      | some r => return .atom (rmBits r)
       | none => return t
     return t
   -- a constant array
@@ -262,23 +276,25 @@ partial def absTerm (loc : List (String × Sexp)) (t : Sexp) : M Sexp := do
   -- a floating-point literal
   | .expr [.atom "fp", .atom sg, .atom e, .atom m] =>
     match bitsWidth sg, bitsWidth e, bitsWidth m with
-    | some 1, some ew, some mw =>
-      let T ← absSort (mkFpSort ew (mw + 1))
+    | some 1, some _, some _ =>
       let bits (a : String) : String := match hexBits a with
         | some b => b
         | none => (a.drop 2).toString
-      let name := s!"inox.fp!{ew}!{mw + 1}!{bits sg}!{bits e}!{bits m}"
-      declareFun name [] T
-      return .atom name
+      return .atom (fpBits (bits sg) (bits e) (bits m))
     | _, _, _ => return t
   -- a special value
   | .expr [.atom "_", .atom n, .atom e, .atom s] =>
     match fpSpecials.lookup n, e.toNat?, s.toNat? with
     | some k, some e, some s =>
-      let T ← absSort (mkFpSort e s)
-      let name := s!"inox.fp.{k}!{e}!{s}"
-      declareFun name [] T
-      return .atom name
+      if s = 0 then return t else
+      let ones (n : Nat) := String.ofList (List.replicate n '1')
+      let zeros (n : Nat) := String.ofList (List.replicate n '0')
+      return .atom (match k with
+        | "pzero" => fpBits "0" (zeros e) (zeros (s - 1))
+        | "nzero" => fpBits "1" (zeros e) (zeros (s - 1))
+        | "pinf" => fpBits "0" (ones e) (zeros (s - 1))
+        | "ninf" => fpBits "1" (ones e) (zeros (s - 1))
+        | _ => fpBits "0" (ones e) ("1" ++ zeros (s - 2)))
     | _, _, _ => return t
   | .expr (.atom "!" :: e :: attrs) => return .expr (.atom "!" :: (← absTerm loc e) :: attrs)
   | .expr [.atom "as", x, S] => return .expr [.atom "as", ← absTerm loc x, ← absSort S]

@@ -1214,6 +1214,56 @@ def constCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Ty × Ty → B
   L.mg.all (fun m => m.2.1 != g && m.2.2 != g) && L.φ.all (·.2 != g) &&
   (sigsOf r.equations).all (·.name != g)
 
+/-- The comparison of floating-point numbers of an operation of SMT-LIB, by its name. -/
+def fpCmpOf : String → Option Inox.Lowered.FpCmp
+  | "eq" => some .eq
+  | "lt" => some .lt
+  | "gt" => some .gt
+  | "leq" => some .le
+  | "geq" => some .ge
+  | _ => none
+
+/-- The class of floating-point numbers of a test of SMT-LIB, by its name. -/
+def fpClassOf : String → Option FPClass
+  | "isZero" => some .ZeroClass
+  | "isInfinite" => some .InfiniteClass
+  | "isNaN" => some .NaNClass
+  | "isNegative" => some .NegativeClass
+  | "isPositive" => some .PositiveClass
+  | "isNormal" => some .NormalClass
+  | "isSubnormal" => some .SubnormalClass
+  | _ => none
+
+/-- The operation on floating-point numbers that a function that the checker declares stands for,
+by its name (`Inox/Opaque.lean`): `inox.fp.lt!8!24!8!24` for `fp.lt` on `Float32`. -/
+def fpFnOf (n : String) : Option Inox.Lowered.FpFn :=
+  match ((n.drop 8).toString.splitOn "!") with
+  | [op, e, s] => match e.toInt?, s.toInt? with
+    | some e, some s => (fpClassOf op).map fun c => .cls c e s
+    | _, _ => none
+  | [op, e, s, e', s'] =>
+    if e == e' && s == s' then
+      match e.toInt?, s.toInt? with
+      | some e, some s => (fpCmpOf op).map fun c => .cmp c e s
+      | _, _ => none
+    else none
+  | _ => none
+
+/-- The free function `g` of the query is one that an operation `o` on floating-point numbers is
+lowered to calls of: a function of the bit-vectors of the bits of its operands to the type of
+its result (`Inox.Lowered.FpFn.params`, `Inox.Lowered.FpFn.ret`), that nothing else gives a graph
+or a body. -/
+def fpCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Inox.Lowered.FpFn → Bool
+  | (g, o) =>
+  (freeSigs r).any (fun s => s.name == g && !s.app && !s.fail &&
+    (s.params.map Prod.snd).length == o.params.length &&
+    ((s.params.map Prod.snd).zip o.params).all (fun p => Inox.Lowered.tyEq 100 p.1 p.2) &&
+    Inox.Lowered.tyEq 100 s.ret o.ret) &&
+  (L.appTy R g).isNone && L.υ.all (·.2 != g) &&
+  L.mg.all (fun m => m.2.1 != g && m.2.2 != g) && L.cs.all (·.1 != g) &&
+  (L.lm.lookup g).isNone && L.φ.all (·.2 != g) &&
+  (sigsOf r.equations).all (·.name != g)
+
 /-- The link that the checks are of: that of the certificate's lowering witness where it has
 one, and the one that `pairs` finds otherwise, with the witnesses of the parameters of quantifiers
 that the certificate gives (`readWitnesses`) in place of those that `pairs` finds. Any link will do for the theorem
@@ -1234,6 +1284,9 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
       | [V], .MapType K _ => some (s.name, K, V)
       | _, _ => none
     else none
+  -- the free functions that Logos reads the operations on floating-point numbers with
+  let fps := (freeSigs r).filterMap fun s =>
+    (((fpFunNames checked).lookup s.name).bind fpFnOf).map (s.name, ·)
   -- the types of the datatypes of the variables of the query that witness parameters of sorts
   let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   let μw := (L.wkeys R).filterMap fun (y, T) => match T, Γt.lookup y with
@@ -1281,7 +1334,7 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
   let fnT := fnT ++ gt.filterMap fun (h, T) => match T with
     | .FunctionType Ts _ => some (h, Ts.length)
     | _ => none
-  { L with mg := mergesOf r, cs, μ := L.μ ++ μw, ω, fnT, lm := L.lm ++ lm, gt }
+  { L with mg := mergesOf r, cs, μ := L.μ ++ μw, ω, fnT, lm := L.lm ++ lm, gt, fps }
 
 /-- The function `s` of Logos applies the function values of a type (a dispatcher of the
 reading with the hints for function values): the link answers it with no graph, its parameters
@@ -1292,6 +1345,7 @@ The typing of function values that the link theorem picks (`mkTyping`, `linkHs`)
 def appSigOk (r : TermSteps) (L : Link) (s : Sig) : Bool :=
   !(L.ψ.any (·.2 == s.name)) && !(L.ψr.any (·.2 == s.name)) && !(L.υ.any (·.2 == s.name)) &&
   !(L.mg.any (fun m => m.2.1 == s.name || m.2.2 == s.name)) && !(L.cs.any (·.1 == s.name)) &&
+  !(L.fps.any (·.1 == s.name)) &&
   let SD := plainDatas (dataOf r)
   SD.all (plainData (dataOf r) SD) &&
   match s.params.map Prod.snd with
@@ -1309,6 +1363,7 @@ def failSigOk (r : TermSteps) (L : Link) (s : Sig) : Bool :=
   (s.ret matches .BooleanType) && !s.app &&
   !(L.ψ.any (·.2 == s.name)) && !(L.ψr.any (·.2 == s.name)) && !(L.υ.any (·.2 == s.name)) &&
   !(L.mg.any (fun m => m.2.1 == s.name || m.2.2 == s.name)) && !(L.cs.any (·.1 == s.name)) &&
+  !(L.fps.any (·.1 == s.name)) &&
   let SD := plainDatas (dataOf r)
   SD.all (plainData (dataOf r) SD) &&
   match s.params.map Prod.snd with
@@ -1451,7 +1506,7 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
     if s.app then appSigOk r L s else
     (S.apps s.name).isSome ||
     L.υ.any (·.2 == s.name) || L.mg.any (fun m => m.2.1 == s.name || m.2.2 == s.name) ||
-      L.cs.any (·.1 == s.name) ||
+      L.cs.any (·.1 == s.name) || L.fps.any (·.1 == s.name) ||
       (kind D s.ret).isSome && infer D (sigsR r) s.params b == kind D s.ret) &&
     R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunTy p.2 ||
       (smKind L.τ (L.elemData R) p.2).isSome || isTupTy p.2 || isConvTy p.2) &&
@@ -1516,7 +1571,7 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
           (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) f g ks k
       | none => true) &&
     L.mg.all (mergeCheck R r L) &&
-    L.cs.all (constCheck R r L) &&
+    (L.cs.all (constCheck R r L) && L.fps.all (fpCheck R r L)) &&
     invsBool R.funs R.sorts &&
     L.lm.all (fun p => lamFree R r L p.1) &&
     L.gt.all (gtCheck R r L) &&
