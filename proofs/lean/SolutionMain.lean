@@ -640,8 +640,9 @@ applies with it where it does without, `no_solution_of_reachedTr` trusts no more
 def pickRead (certificate : Logos.Sexp) (remaining input : Bool) : Read × Option Read → Read
   | (d, none) => d
   | (d0, some t0) =>
-    -- the choice is of the terms as they are without the typings of the counterexamples closed
-    -- through their unrolling, which `joined` also tries
+    -- the choice of `no_solution_of_reached` is of the terms as they are without the typings of the
+    -- counterexamples closed through their unrolling; that of the input is of the readings as
+    -- `joined` checks them
     let d := d0.plain
     let t := t0.plain
     let a := (applies d remaining).1.isSome
@@ -652,8 +653,8 @@ def pickRead (certificate : Logos.Sexp) (remaining input : Bool) : Read × Optio
       | some _, none => a'
     if !noWorse then d0
     else if input then
-      let (h, k, _) := joined certificate d
-      let (h', k', _) := joined certificate t
+      let (h, k, _) := joined certificate d0
+      let (h', k', _) := joined certificate t0
       if h' && (!h || k' < k) then t0 else if a' && !a && (h' || !h) && (!h || k' ≤ k) then t0 else d0
     else if a' && !a then t0 else d0
 
