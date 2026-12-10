@@ -1562,7 +1562,7 @@ def witnessSteps (ks φs : List Term) : List Step :=
         let q := Term.Apply (.Apply (.UOp .forall) (.Apply (.Apply .__eo_List_cons x)
           .__eo_List_nil)) (replaceAll [(k, x)] ψ)
         (Step.skolem k q ψ :: acc, Term.Apply (.UOp .not) q)
-      | _ => (acc, g)) ([], rest.foldl mkAnd φ)).1
+      | _ => (acc, g)) ([], rest.foldl Extend.mkAnd φ)).1
 
 /-- The counterexample `k` of the instance `(=> true ψ)` of a quantifier of one variable, with the
 quantifier, where the certificate states that `k` is the constant numbered `n`: if `ψ` mentions
