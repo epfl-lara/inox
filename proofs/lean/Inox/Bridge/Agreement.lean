@@ -609,7 +609,10 @@ private theorem ev_frac {k d : Int} (hd : d ≠ 0) :
   cases he
   refine ⟨hasV_real_of _, fun M _ _ _ => ?_⟩
   have hd' : (d : ℝ) ≠ 0 := by exact_mod_cast hd
-  simp [tr, __smtx_model_eval, lit_eval, trV, ratOf_num_den, __smtx_to_real_coerce,
+  by_cases hneg : d < 0
+  · simp [tr, hneg, __smtx_model_eval, trV, ratOf_num_den, native_mk_rational, native_rat_to_real]
+    simp [ratOf, neg_div_neg_eq]
+  simp [tr, hneg, __smtx_model_eval, lit_eval, trV, ratOf_num_den, __smtx_to_real_coerce,
     __smtx_model_eval_eq, native_veq, __smtx_model_eval_ite, __smtx_model_eval_qdiv_total,
     native_rdiv_total, native_rat_to_real, native_mk_real, native_int_to_real, hd', hd]
   simp [ratOf]

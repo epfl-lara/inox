@@ -1168,7 +1168,10 @@ def tr (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → SmtTerm
   | .Implies a b => .imp (tr D S Γ a) (tr D S Γ b)
   | .Equals a b => .eq (tr D S Γ a) (tr D S Γ b)
   | .BVLiteral _ w x => .Binary w x
-  | .FractionLiteral n d => .qdiv (lit n) (lit d)
+  -- a fraction of a negative denominator, which Inox doesn't write, is a rational literal of
+  -- Logos, which ends its sums and products of reals (`back`)
+  | .FractionLiteral n d => if d < 0 then .Rational (native_mk_rational (-n) (-d))
+    else .qdiv (lit n) (lit d)
   | .Plus a b =>
     if isBv D S Γ a then .bvadd (tr D S Γ a) (tr D S Γ b) else .plus (tr D S Γ a) (tr D S Γ b)
   | .Minus a b =>
@@ -1449,7 +1452,7 @@ theorem tr_typeof {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Ex
     simp only [tr, isBv_eq ha, isReal_eq ha, Ty.isBv, Ty.isReal, Bool.false_eq_true, ↓reduceIte,
       __smtx_typeof, iha, ihb, trT]
     rfl
-  | frac _ => simp only [tr, __smtx_typeof, lit_typeof]; rfl
+  | frac _ => simp only [tr]; split <;> simp only [__smtx_typeof, lit_typeof] <;> rfl
   | uminus ha ih | rNeg ha ih =>
     simp only [tr, isBv_eq ha, Ty.isBv, Bool.false_eq_true, ↓reduceIte, __smtx_typeof, ih, trT]
     rfl

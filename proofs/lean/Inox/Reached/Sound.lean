@@ -1276,7 +1276,7 @@ theorem noVarB_tr {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     · rfl
   | isCons hc _ ih => simpa [tr, hc, noVarB] using ih
   | sel hx _ ih => simpa [tr, hx, noVarB] using ih
-  | frac _ => simp only [tr, lit, noVarB]; split <;> split <;> simp [noVarB]
+  | frac _ => simp only [tr, lit, noVarB]; split <;> (try split) <;> (try split) <;> simp [noVarB]
   | setEmpty _ => simp [tr, trs, noVarB]
   | setOne _ _ ih => simpa [tr, trs, noVarB] using ih
   | _ => simp only [tr]; (try split) <;> (try split) <;> simp_all [noVarB]

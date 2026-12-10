@@ -200,6 +200,9 @@ def backG (tl : List native_String) (al : BackHints) (gl : List native_String) :
   | .qdiv (.Numeral n) (.Numeral d) => .FractionLiteral n d
   | .qdiv (.uneg (.Numeral n)) (.Numeral d) => .FractionLiteral (-n) d
   | .qdiv a b => .Division (backG tl al gl a) (backG tl al gl b)
+  -- a rational literal, which ends the sums and products of reals of Logos (`1/1` of a product),
+  -- as the fraction of its negated numerator and denominator, which `tr` translates back to it
+  | .Rational q => .FractionLiteral (-q.num) (-(q.den : Int))
   | .mod a b => .Modulo (backG tl al gl a) (backG tl al gl b)
   | .uneg a => .UMinus (backG tl al gl a)
   | .lt a b => .LessThan (backG tl al gl a) (backG tl al gl b)
