@@ -1,34 +1,73 @@
 # What is not proved yet
 
-- **The rules that are facts.** `no_good_model_of_accept` covers the rules that
-  introduce fresh symbols, and `no_good_model_of_instances` the unfoldings, the
-  clauses of instances that hold by the meanings of their symbols given the
-  base, and the facts that hold as they are (congruence, the reflexivity of the
-  declared equalities). The theorem to come is the one of an UNSAT answer in
-  [`semantics.md`](../../semantics.md): the query has no solution. `no_solution`
-  states it for the first-order programs over integers, Booleans, reals,
-  bit-vectors, datatypes and sets whose calls all give values, with hypotheses
-  (see
-  [The bridge to the semantics](bridge.md#the-bridge-to-the-semantics-partly-proved)),
-  and `no_solution_of_reached` for those programs whatever their calls, for the
-  certificates of which its checks hold. In general it needs the bridge beyond
-  that fragment, that its solutions give `Good` models (where the declared
-  equalities are reflexive and the completeness assumptions hold, and for the
-  programs with calls that give no value, with the clauses of instances
-  relativized as the unfoldings are), and for each other kind of rule, that its
-  clauses hold in them (`hfacts`): the preconditions, postconditions, ADT
-  invariants and refinements of the templates (`contract`), which are
-  assumptions about the program; the clauses of assertions about the instances
-  of quantifiers, and those whose source expression has a binder or mentions a
-  fresh symbol; the typing predicates; the templates whose source is not a
-  function; the clauses with binders; and the other rules (`Dispatched`,
-  `SameLambda`, the `Congruence` of instances of quantifiers, …).
+The theorem of an UNSAT answer in [`semantics.md`](../../semantics.md) is
+`no_input_solution` ([The input and the encoders](input.md)): the input of the
+certificate has no solution. Its hypotheses are checks that are computed,
+besides those on Logos and on the oracle (below), and
+`inox-solution --input` says of each certificate which of them hold. A
+certificate then gets the theorem, or one of its variants for an input of a
+particular shape (`no_input_solution_of_false`, `no_input_solution_bags`, those
+of [`LamInput.lean`](../Inox/LamInput.lean)), or one of three lesser answers,
+which are what is left. [`measure.sh`](../measure.sh) counts them over the
+answers of the test suite, as the `Lean checker on the regression suite` workflow
+does.
+
+- **The facts that the check doesn't cover.** Each clause of the certificate
+  that is neither an equation, a base clause nor the clause of a step that
+  introduces a fresh symbol is a fact, which has to hold where the input has a
+  solution. The check covers the unfoldings of the defining equations, the
+  clauses of instances that hold by the meanings of their symbols, and the
+  facts that hold as they are ([What is proved](proved.md),
+  [the clauses about lambdas](input.md#the-clauses-about-lambdas-that-the-check-takes)).
+  Where it doesn't cover a fact, only `no_input_solution_tr` applies, which
+  takes that the fact holds as a hypothesis (`InputTrusted`), and
+  `inox-solution` counts these facts by the kinds of their rules and the tags
+  of their clauses. On the suite they are: the typings of function values, of
+  sets and of values of datatypes with invariants (`typing holds`,
+  `typing result`, `root holds`, `type-adttype guarded`,
+  `type-set-type assumption`); the unfoldings of bodies of lambdas, and of
+  bodies of functions under quantifiers or assumptions (`lambda body`,
+  `function body`, `assume holds`, `uninterpreted-call refinement`); instances
+  of quantifiers (`forall body`); and rules about function values
+  (`DispatchFailure`, `Witness`, `LambdaEquality`, `SameLambda`) and `Enables`.
+- **The inputs that the lowering doesn't relate to the query.** Where the input
+  is read and the certificate is in the fragment, but `linkCheck` doesn't
+  relate the input after its simplification to the query that Logos reads,
+  only `no_input_solution_lowered` applies, which also takes as a hypothesis
+  that a solution of the input gives one of the query (`LowerTrusted`). This is
+  the answer of most certificates of the suite that don't get the theorem. The
+  expressions that the lowering has no case for, and the steps of the
+  simplification that no theorem covers, are the `none` of the
+  [coverage](coverage.md); a certificate may also fail the link though each of
+  its expressions has a case, where the query is not what its constraints are
+  lowered to, or the typing of a variable or the dispatcher of a function
+  variable is not the one that the link expects, and `inox-solution` says which.
+- **The inputs that are not read.** A certificate whose input has a sort, a
+  parameter or an expression that [`Input.lean`](../Inox/Input.lean) doesn't
+  read gets no theorem about its input, only those about the query that Logos
+  reads (`no_solution_of_reached` and its variants); `inox-solution` says what
+  is not read. So does a certificate outside the fragment of `sourceCheck`
+  (functions of `Unit`, the constant arrays that Logos reads as declared
+  symbols).
+- **The hypotheses on Logos and on the oracle.** The theorems take the
+  soundness of Logos (`LogosSound`) and that its evaluation preserves types
+  (`LogosTyping`), which [`Inox/Closed.lean`](../Inox/Closed.lean) discharges
+  with the proofs of Logos; and of the oracle of the semantics, which answers
+  for the quantifiers over values and for typing, that it answers as the
+  semantics defines (`O.Sound`), that its answers respect the equivalence of
+  function values (`O.Respects`), and that it answers `true` only to
+  well-founded questions of typing (`O.TypingWF`). The oracle of determined
+  answers has the first, where the rest of the oracle is sound, and the last
+  (`Oracle.sound_detAnswer`, `Oracle.typingWF_detAnswer`); no theorem yet
+  gives an oracle with the three.
 - **Longer cycles of `Enables` rules.** A cycle where a target reaches a
   definition that enables it only through other definitions or targets
   (`bs := (and d s)`, `(=> m s)`, `(=> bs2 m)`, `bs2 := (and d2 x)`,
   `d2 := (or bs y)`) has no order in which each step is fresh. Its targets
   would need to be introduced together, as the least model of the `Enables`
-  clauses of the cycle given the definitions, which are monotone in them.
+  clauses of the cycle given the definitions, which are monotone in them. Until
+  then the clauses of such a cycle are facts that the check doesn't cover
+  (`Enables`), as in the first item.
 - **The sources of the templates.** The checker lowers the source of every
   template to the syntax of the session, as the Scala checker does
   ([`Lowering.lean`](../Inox/Lowering.lean), a port of
