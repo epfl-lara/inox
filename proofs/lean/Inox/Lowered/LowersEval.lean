@@ -2641,7 +2641,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     simp only [fevalA, feval_listA, e0' f (by omega), e1 f (by omega)]
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
     simp only [FpFn.graph, rmOfCode_rmCode]
-    rw [bvBits_ok hes.2.2 hb]; rfl
+    rw [bvBits_ok hes.2.2 hb]
   | @fpToBvS _ w es ss g tps r r' a a' hg hes _ _ ihr iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihr := ihr.1
@@ -2662,7 +2662,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     simp only [fevalA, feval_listA, e0' f (by omega), e1 f (by omega)]
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
     simp only [FpFn.graph, rmOfCode_rmCode]
-    rw [bvBits_ok hes.2.2 hb]; rfl
+    rw [bvBits_ok hes.2.2 hb]
   | @fpToBvEnc _ w es ss sg r a a' e' k hes _ _ iha ih =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv
