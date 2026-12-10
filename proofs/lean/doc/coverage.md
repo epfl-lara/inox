@@ -156,7 +156,7 @@ The cases of `Rule` in `src/main/scala/inox/solvers/unrolling/RuleKernel.scala`.
 
 ## Rules of the steps of the simplification
 
-The names that the simplifier records its steps under, in `src/main/scala/inox`. 19 in all: 8 values, 5 closures, 6 none.
+The names that the simplifier records its steps under, in `src/main/scala/inox`. 19 in all: 8 values, 6 closures, 5 none.
 
 | Name | State | Witness | Note |
 | --- | --- | --- | --- |
@@ -178,4 +178,4 @@ The names that the simplifier records its steps under, in `src/main/scala/inox`.
 | `arith` | values | `smtlib3/simplifications/functions-in-sets-and-fields-extensional.smt3` |  |
 | `tuple` | values | `smtlib3/expressions/tuples.smt3` |  |
 | `lift` | closures | `smtlib3/simplifications/lifted-assumptions-dropped-variables-and-folded-terms.smt3` | The application of an assumption on a caller is the assumption on its application (`Steps/Lift.lean`). |
-| `fold` | none | `smtlib3/simplifications/lifted-assumptions-dropped-variables-and-folded-terms.smt3` | No check: a certificate with such a step trusts its lowering. |
+| `fold` | closures | `smtlib3/simplifications/lifted-assumptions-dropped-variables-and-folded-terms.smt3` | An equality of literals of a primitive type is its value (`Steps/Fold.lean`). The identities of the arithmetic of bit-vectors and reals (a sum with `0`, a product with `1`) are not checked: they keep the value only of normalized operands. |
