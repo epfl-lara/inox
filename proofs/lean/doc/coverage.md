@@ -11,7 +11,7 @@ prints.
 
 ## Expressions of the semantics
 
-The constructors of `Expr` in `proofs/semantics/Inox/Semantics.lean`. 112 in all: 72 lowered, 40 none.
+The constructors of `Expr` in `proofs/semantics/Inox/Semantics.lean`. 112 in all: 73 lowered, 39 none.
 
 | Name | State | Witness | Note |
 | --- | --- | --- | --- |
@@ -119,14 +119,14 @@ The constructors of `Expr` in `proofs/semantics/Inox/Semantics.lean`. 112 in all
 | `MapApply` | lowered | `smtlib3/expressions/maps.smt3` |  |
 | `MapUpdated` | lowered | `smtlib3/expressions/maps.smt3` |  |
 | `MapMerge` | lowered | `smtlib3/expressions/maps.smt3` |  |
-| `PropAnd` | lowered | none | The reader of the checker makes it of a conjunction of which an operand is a proposition, which the certificate writes as that of Booleans: no witness is told from the text of a certificate. |
-| `PropOr` | lowered | none | The reader of the checker makes it of a disjunction of which an operand is a proposition, which the certificate writes as that of Booleans: no witness is told from the text of a certificate. |
-| `PropImplies` | lowered | none | The reader of the checker makes it of an implication of which an operand is a proposition, which the certificate writes as that of Booleans: no witness is told from the text of a certificate. |
-| `PropNot` | lowered | none | The reader of the checker makes it of a negation or an assumption of a proposition, which the certificate writes as that of a Boolean: no witness is told from the text of a certificate. |
-| `PropEquals` | lowered | none | The reader of the checker makes it of an equality of propositions, which the certificate writes as that of Booleans: no witness is told from the text of a certificate. |
-| `PropIf` | lowered | none | The reader of the checker makes it of a conditional on a proposition, which the certificate writes as that of a Boolean: no witness is told from the text of a certificate. |
-| `PropAssume` | lowered | none | The reader of the checker makes it of a negation or an assumption of a proposition, which the certificate writes as that of a Boolean: no witness is told from the text of a certificate. |
-| `ExtEquals` | none | none | Of the propositional semantics: the reader of the checker makes no expression of it, so no certificate is known to have it. |
+| `PropAnd` | lowered | `smtlib3/expressions/propositional-connectives.smt3` | The reader of the checker makes it of a conjunction of which an operand is a proposition, which the certificate writes as that of Booleans. |
+| `PropOr` | lowered | `smtlib3/expressions/propositional-connectives.smt3` | The reader of the checker makes it of a disjunction of which an operand is a proposition, which the certificate writes as that of Booleans. |
+| `PropImplies` | lowered | `smtlib3/expressions/propositional-connectives.smt3` | The reader of the checker makes it of an implication of which an operand is a proposition, which the certificate writes as that of Booleans. |
+| `PropNot` | lowered | `smtlib3/expressions/propositional-connectives.smt3` | The reader of the checker makes it of a negation of a proposition, which the certificate writes as that of a Boolean, and of an existential quantifier. |
+| `PropEquals` | lowered | `smtlib3/expressions/propositional-connectives.smt3` | The reader of the checker makes it of an equality of which an operand is a proposition, which the certificate writes as that of Booleans. |
+| `PropIf` | lowered | `smtlib3/expressions/propositional-connectives.smt3` | The reader of the checker makes it of a conditional on a proposition, which the certificate writes as that of a Boolean. |
+| `PropAssume` | lowered | `smtlib3/expressions/propositional-connectives.smt3` | The reader of the checker makes it of an assumption of a proposition, which the certificate writes as that of a Boolean. |
+| `ExtEquals` | lowered | `smtlib3/function-semantics/extensional-lambdas-in-sets.smt3` | The reader of the checker makes it of an equality of values of a type that contains functions, where the solver compares functions by their values. Lowered between variables of function values and lambdas, under the propositional connectives ([`PropLink.lean`](../Inox/Joined/PropLink.lean)); the inputs that compare two lambdas over an integer have a theorem of their own ([`LamExt.lean`](../Inox/LamExt.lean)). |
 
 ## Kinds of rules
 
@@ -135,7 +135,7 @@ The cases of `Rule` in `src/main/scala/inox/solvers/unrolling/RuleKernel.scala`.
 | Name | State | Witness | Note |
 | --- | --- | --- | --- |
 | `Define` | checked | `smtlib3/function-semantics/none-comparisons-with-constructors-without-functions.smt3` | Introduces its literal (`no_good_model_of_accept`). |
-| `Enables` | checked | `tip/UNSAT/FunctionMatchers.tip` | The `Enables` rules of a target together introduce it (`no_good_model_of_accept`). A cycle through several definitions is refused. |
+| `Enables` | checked | `tip/UNSAT/FunctionMatchers.tip` | The `Enables` rules of a target together introduce it (`no_good_model_of_accept`). The clauses of a cycle through several definitions are facts that no check covers ([what is not proved](not-proved.md)). |
 | `Hypothesis` | checked | `smtlib3/simplifications/lambdas-with-partial-bodies-extensional.smt3` | Introduces its literal (`no_good_model_of_accept`). |
 | `Unfold` | checked | `smtlib3/type-unrolling/empty-type-parameter.smt3` | A fact: proved for the bodies of functions of the fragment (`unfoldB`); otherwise the check of each certificate covers it, or it is trusted. |
 | `Instance` | checked | `smtlib3/partial-operations/bitvector-division-by-zero-is-total.smt3` | A fact: the check of each certificate covers it, or it is trusted. No theorem for the kind. |
