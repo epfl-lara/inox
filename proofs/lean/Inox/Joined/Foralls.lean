@@ -249,6 +249,32 @@ theorem wf_params_wit {O : Oracle} {P : Program} :
       cases T <;> simp [witKind] at h <;> exact Oracle.Det.leaf fun _ _ => rfl
     exact wf_params_cons h1 fun _ => wf_params_wit ps _ vs h.2
 
+/-- Whether `T` is a sort of the query, without type arguments, whose typing `qd` says is
+well-founded. -/
+def qdTy (qd : Id → Bool) : Ty → Bool
+  | .ADTType s [] => qd s
+  | _ => false
+
+/-- The typing of values of parameters of integers, Booleans or sorts whose typing is
+well-founded is well-founded. -/
+theorem wf_params_qd {O : Oracle} (hO : O.Sound) {P : Program} {qd : Id → Bool}
+    (hQW : ∀ s, qd s = true → ∀ env v, O.WF (.has_type P env v (.ADTType s []))) :
+    ∀ (ps : List Param) (env : Env) (vs : List Value),
+      ps.all (fun p => (witKind (pparam p).2).isSome || qdTy qd (pparam p).2) = true →
+      O.WF (.params_have_types P env vs ps)
+  | [], _, [], _ | [], _, _ :: _, _ | _ :: _, _, [], _ => by wf_leaf
+  | .Param x T :: ps, env, v :: vs, h => by
+    simp only [List.all_cons, Bool.and_eq_true, Bool.or_eq_true, pparam] at h
+    have hw : O.WF (.has_type P env v T) := by
+      rcases h.1 with hk | hq
+      · cases T <;> simp [witKind] at hk <;> wf_leaf
+      · cases T <;> simp only [qdTy, Bool.false_eq_true] at hq
+        rename_i s args
+        cases args with
+        | nil => exact hQW s hq env v
+        | cons _ _ => simp [qdTy] at hq
+    exact wf_params_cons (hO.det_answer hw) fun _ => wf_params_qd hO hQW ps _ vs h.2
+
 theorem feval_implies_bool {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
     {a b : Expr} {v : Value} (h : feval G O P fuel env (.Implies a b) = .Ok v) :
     ∃ c, v = .BoolV c := by
@@ -824,6 +850,12 @@ def andArgs : Expr → Option (List Expr)
   | .And qs => some qs
   | _ => none
 
+/-- The parameters of the quantifier `q` of the input matched with those, `ps'`, of the
+quantifier of the query that it is lowered to, in order. -/
+def fwits : Expr → List Param → List (Id × Id)
+  | .Forall ps _, ps' => (param_ids ps).zip (param_ids ps')
+  | _, _ => []
+
 /-- Whether the constraint `q` of the input is lowered to the expression `q'` of the query where
 it holds: as an expression (`lowersCheck`), as the assumption that it holds, `(assume q' true)`,
 conjunct by conjunct, or, the negation of an implication, as the conjunction of its premise and
@@ -833,30 +865,30 @@ the last are what those of `q` are lowered to, and whose last is lowered from th
 it holds; anything that holds, a call of a function whose body is a quantifier among them, may be
 lowered to a quantifier (`trueCheck`). The query may also assume what an expression of `T`, which
 holds, is lowered to. -/
-def holdsCheck (S : LSig) (Pi : Program) (M : List (Id × List Ty × Id)) (Γ : Id → Option (Expr × LK))
+def holdsCheck (S : LSig) (Pi : Program) (qd : Id → Bool) (M : List (Id × List Ty × Id)) (Γ : Id → Option (Expr × LK))
     (T : List Expr) (ω : List (Id × Id)) (X : List Expr) : Nat → Expr → Expr → Bool
   | 0, _, _ => false
   | n + 1, q, q' =>
     lowersCheck S 1000 Γ q q' .prim ||
     (andArgs q').any (fun qs' =>
-      qs'.all fun a' => (conjs 1000 q).any fun a => holdsCheck S Pi M Γ T ω X n a a') ||
+      qs'.all fun a' => (conjs 1000 q).any fun a => holdsCheck S Pi qd M Γ T ω X n a a') ||
     match q, q' with
-    | q, .Assume p (.BooleanLiteral true) => holdsCheck S Pi M Γ T ω X n q p
+    | q, .Assume p (.BooleanLiteral true) => holdsCheck S Pi qd M Γ T ω X n q p
     | q, .Assume p b' =>
-      holdsCheck S Pi M Γ T ω X n q b' && T.any fun e => lowersCheck S 1000 Γ e p .prim
+      holdsCheck S Pi qd M Γ T ω X n q b' && T.any fun e => lowersCheck S 1000 Γ e p .prim
     | .And qs, .And qs' =>
-      qs.length == qs'.length && (qs.zip qs').all fun (a, a') => holdsCheck S Pi M Γ T ω X n a a'
-    | .Or [a], .Or [a'] => holdsCheck S Pi M Γ T ω X n a a'
+      qs.length == qs'.length && (qs.zip qs').all fun (a, a') => holdsCheck S Pi qd M Γ T ω X n a a'
+    | .Or [a], .Or [a'] => holdsCheck S Pi qd M Γ T ω X n a a'
     | .Or (a :: qs), .Or (a' :: qs') =>
-      lowersCheck S 1000 Γ a a' .any && holdsCheck S Pi M Γ T ω X n (.Or qs) (.Or qs')
+      lowersCheck S 1000 Γ a a' .any && holdsCheck S Pi qd M Γ T ω X n (.Or qs) (.Or qs')
     | .Not (.Implies a b), .And [a', b'] =>
-      holdsCheck S Pi M Γ T ω X n a a' && holdsCheck S Pi M Γ T ω X n (.Not b) b'
+      holdsCheck S Pi qd M Γ T ω X n a a' && holdsCheck S Pi qd M Γ T ω X n (.Not b) b'
     | .IfExpr c a b, .IfExpr c' a' b' =>
-      lowersCheck S 1000 Γ c c' .any && holdsCheck S Pi M Γ T ω X n a a' &&
-        holdsCheck S Pi M Γ T ω X n b b'
+      lowersCheck S 1000 Γ c c' .any && holdsCheck S Pi qd M Γ T ω X n a a' &&
+        holdsCheck S Pi qd M Γ T ω X n b b'
     | q, .PropAssume (.Forall ps' b') (.BooleanLiteral true) =>
-      S.urefs.isEmpty && ps'.all (fun p => (witKind (pparam p).2).isSome) &&
-        trueCheck S M ω (ps'.map pparam) 1000 (shadow Γ (param_ids ps')) q b'
+      S.urefs.isEmpty && ps'.all (fun p => (witKind (pparam p).2).isSome || qdTy qd (pparam p).2) &&
+        trueCheck S M (fwits q ps' ++ ω) (ps'.map pparam) 1000 (shadow Γ (param_ids ps')) q b'
     | .PropNot (.Forall ps body), .Not b' =>
       X.any (Inox.Lowered.exprEq 1000 (.Forall ps body)) &&
         falseCheck S Pi ω 1000 Γ (.Forall ps body) b'
@@ -869,7 +901,7 @@ def holdsCheck (S : LSig) (Pi : Program) (M : List (Id × List Ty × Id)) (Γ : 
       (Inox.Simplified.subst x a 1000 b).any (Inox.Lowered.exprEq 1000 · b) &&
         Inox.Lowered.exprEq 1000 a1 a2 &&
         (lowersCheck S 1000 Γ a a1 .int || lowersCheck S 1000 Γ a a1 .prim) &&
-        holdsCheck S Pi M Γ T ω X n b b'
+        holdsCheck S Pi qd M Γ T ω X n b b'
     | _, _ => false
 
 /-- The quantifiers of the constraint `q`, and the calls of functions, whose negations
@@ -1003,6 +1035,11 @@ and the equality of functions of the input. -/
 def linkProgram (R : InputRead) (r : TermSteps) (L : Link) : Program :=
   programWithR (dataOf r) (L.refinements R) r.equations
     (freeDefs (freeSigs r) (freeBodies R r L)) .NoFunctionEquality
+
+/-- The sorts of the query whose typing is well-founded: those of Logos, where their fields are of
+integers, Booleans or sorts, without refinements. -/
+def qdOf (R : InputRead) (r : TermSteps) (L : Link) (s : Id) : Bool :=
+  (L.refinements R).isEmpty && Inox.Bridge.simpleData (dataOf r) && (findData (dataOf r) s).isSome
 
 /-- The body `b` is lowered to the body `b'` of the kind of the result `k`: a signed bit-vector
 to the unsigned bits of its signed view. -/
@@ -1420,12 +1457,12 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
       (smKind L.τ (L.elemData R) p.2).isSome || isTupTy p.2 || isConvTy p.2) &&
     Qt.all (fun q' => litOk L W Γt Qt q' ||
       (R.final.any fun q =>
-        holdsCheck S R.sorted M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000 q (lamSub L q') ||
+        holdsCheck S R.sorted (qdOf R r L) M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000 q (lamSub L q') ||
         S.urefs.isEmpty && letsCheck S M L.ω (skolemVars L Γt) 1000 Γ [] [] q (lamSub L q')) ||
       (Inox.Bridge.hasFnEq D (sigsR r) Γt q' || evalShape true q') && R.extEq &&
       (R.query.any fun q => Inox.PropRead.isPropE q &&
-        plowP S Γ (fun e e' => boolE e &&
-            holdsCheck S R.sorted M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000 e (lamSub L e'))
+        plowP S Γ (fun e e' =>
+            holdsCheck S R.sorted (qdOf R r L) M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000 e (lamSub L e'))
           (fkA R L D (sigsR r) Γt) (fkA R L D (sigsR r) Γt) 1000 q q') ||
       R.extEq && witDefOk R L W Γt Qt q') &&
     L.φ.all (fun (f, _) => match S.funs f with
