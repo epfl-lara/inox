@@ -1028,9 +1028,37 @@ those of what they are lowered to. -/
 
 /-- A value of a kind of integers, primitive values or Booleans is primitive. -/
 theorem has_eq_prim {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
-    {k : LK} (hk : k = .int ∨ k = .prim ∨ k = .bool ∨ ∃ s w, k = .bv s w) {v : Value}
+    {k : LK} (hk : k = .int ∨ k = .prim ∨ k = .bool ∨ k = .real ∨ ∃ s w, k = .bv s w) {v : Value}
     (h : Has T Cd k v) : IsPrim v = true := by
-  rcases hk with rfl | rfl | rfl | ⟨s, w, rfl⟩ <;> cases h <;> first | rfl | assumption
+  rcases hk with rfl | rfl | rfl | rfl | ⟨s, w, rfl⟩ <;> cases h <;> first | rfl | assumption
+
+/-- The kind of primitive values that values of a kind are. -/
+def LK.pk : LK → Option PK
+  | .int => some .int
+  | .bool => some .bool
+  | .real => some .real
+  | .bv s w => some (.bv s w)
+  | _ => none
+
+theorem has_pk {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {k : LK}
+    {p : PK} {v : Value} (h : Has T Cd k v) (hp : k.pk = some p) : p.ofV v := by
+  cases h <;> simp [LK.pk] at hp <;> subst hp <;> first | exact ⟨_, rfl⟩ | exact ⟨_, _, rfl⟩
+
+theorem ek_pk (p : PK) : (EK.prim p).lk.pk = some p := by
+  cases p <;> rfl
+
+theorem ofV_prim {p : PK} {v : Value} (h : p.ofV v) : IsPrim v = true := by
+  cases p <;> simp only [PK.ofV] at h
+  all_goals first | (obtain ⟨_, rfl⟩ := h; rfl) | (obtain ⟨_, _, rfl⟩ := h; rfl)
+
+open Classical in
+/-- The equality of the semantics compares primitive values of the same kind as they are. -/
+theorem ofV_veq {O : Oracle} (hO : O.Sound) {P : Program} {p : PK} {a b : Value}
+    (ha : p.ofV a) (hb : p.ofV b) : O.value_eq P fuel a b = .Ok (decide (a = b)) := by
+  cases p <;> simp only [PK.ofV] at ha hb
+  all_goals first
+    | (obtain ⟨_, rfl⟩ := ha; obtain ⟨_, rfl⟩ := hb; rw [hO.value_eq]; try simp)
+    | (obtain ⟨_, _, rfl⟩ := ha; obtain ⟨_, _, rfl⟩ := hb; rw [hO.value_eq]; try simp)
 
 mutual
 /-- Values of a kind of `eqKind` are equal in the input where what they are lowered to are equal
@@ -1075,12 +1103,11 @@ theorem vr_eq {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → Option Id
         subst h
         exact hcd (hK _ _ _ hKc hKd)
     all_goals
-      have hpa := has_eq_prim (by simp) ha
-      have hpb := has_eq_prim (by simp) hb
-      cases vr_prim ra hpa
-      cases vr_prim rb hpb
-      rw [hO.value_eq, hO.value_eq]
-      cases a <;> simp [IsPrim] at hpa <;> exact ⟨_, rfl, rfl⟩
+      have hpa := has_pk ha rfl
+      have hpb := has_pk hb rfl
+      cases vr_prim ra (ofV_prim hpa)
+      cases vr_prim rb (ofV_prim hpb)
+      exact ⟨_, ofV_veq hO hpa hpb, ofV_veq hO hpa hpb⟩
 /-- `vr_eq` of the fields of a constructor. -/
 theorem vrs_eq {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → Option Id} {C : Codes}
     {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
@@ -1122,11 +1149,10 @@ theorem vh_eq {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → Option Id
     EqOn O Ps P (VH T Cd K C e) := by
   intro fuel a a' b b' ha hb
   cases e with
-  | prim =>
-    obtain ⟨-, hp, rfl⟩ := ha
-    obtain ⟨-, -, rfl⟩ := hb
-    rw [hO.value_eq, hO.value_eq]
-    cases a' <;> simp [IsPrim] at hp <;> exact ⟨_, rfl, rfl⟩
+  | prim p =>
+    obtain ⟨-, hpa, rfl⟩ := ha
+    obtain ⟨-, hpb, rfl⟩ := hb
+    exact ⟨_, ofV_veq hO hpa hpb, ofV_veq hO hpa hpb⟩
   | wrap c =>
     obtain ⟨-, i, tpa, rfl, rfl⟩ := ha
     obtain ⟨-, j, tpb, rfl, rfl⟩ := hb
@@ -1148,7 +1174,7 @@ theorem vh_eq {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → Option Id
 theorem ve_vk {K : Id → Option Id} {C : Codes} {e : EK} {v v' : Value} (h : VE K C e v v') :
     VK K C e.lk v v' := by
   cases e with
-  | prim => obtain ⟨hp, rfl⟩ := h; exact .prim hp
+  | prim p => obtain ⟨hp, rfl⟩ := h; cases p <;> exact .prim (ofV_prim hp)
   | wrap c => exact h
   | data s => exact h
 
@@ -1156,9 +1182,9 @@ theorem lk_ve {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value 
     {K : Id → Option Id} {C : Codes} {e : EK} {v v' : Value}
     (hk : Has T Cd e.lk v) (h : VK K C e.lk v v') : VE K C e v v' := by
   cases e with
-  | prim =>
-    cases hk with
-    | prim hp => exact ⟨hp, vr_prim h hp⟩
+  | prim p =>
+    have hp := has_pk hk (ek_pk p)
+    cases p <;> exact ⟨hp, vr_prim h (ofV_prim hp)⟩
   | wrap c => exact h
   | data s => exact h
 
@@ -1481,7 +1507,7 @@ def MapLow (kk w : EK) (m : Value) : Prop :=
 /-- The function `g` of the lowered program evaluates to the merge of its arguments, a set and
 two maps of values that values of the input are lowered to, with the fuel `2` or more. -/
 def MergeOk (G : Graph) (O : Oracle) (P : Program) (g : Id) : Prop :=
-  ∀ kk w ks m1 m2 r, kk.key = true → w.key = true → SetLow kk ks → MapLow kk w m1 →
+  ∀ kk w ks m1 m2 r, kk.isWrap = true → w.key = true → SetLow kk ks → MapLow kk w m1 →
     MapLow kk w m2 →
     ∀ f0, mergeRes O P f0 ks m1 m2 = .Ok r → ∀ fuel, 2 ≤ fuel → ∀ tps tenv,
       fcall G O P fuel g tps tenv [ks, m1, m2] = .Ok r
@@ -1511,12 +1537,12 @@ theorem constOk_graph {G : Graph} {O : Oracle} {P : Program} {g : Id} {K V : Ty}
   rfl
 
 open Classical in
-/-- The equality of the semantics on primitive values is their equality. -/
+/-- The equality of the semantics says that a primitive value is equal to a value only where it
+is that value. -/
 theorem veq_prim {O : Oracle} (hO : O.Sound) {P : Program} {x v : Value}
-    (hx : IsPrim x = true) (hv : IsPrim v = true) :
-    O.value_eq P fuel x v = .Ok (decide (x = v)) := by
-  rw [hO.value_eq]
-  cases x <;> simp [IsPrim] at hx <;> cases v <;> simp_all [IsPrim]
+    (hx : IsPrim x = true) (h : O.value_eq P fuel x v = .Ok true) : x = v := by
+  rw [hO.value_eq] at h
+  cases x <;> simp [IsPrim] at hx <;> cases v <;> simp_all
 
 section
 open Classical
@@ -1558,8 +1584,8 @@ theorem vr_close {O : Oracle} (hO : O.Sound) {Ps : Program} {K : Id → Option I
       have hpy := has_eq_prim (by simp) hy
       have hxy : x = y := by
         rcases he with he | he
-        · rw [veq_prim hO hpx hpy] at he; exact of_decide_eq_true (Result.Ok.inj he)
-        · rw [veq_prim hO hpy hpx] at he; exact (of_decide_eq_true (Result.Ok.inj he)).symm
+        · exact veq_prim hO hpx he
+        · exact (veq_prim hO hpy he).symm
       subst hxy
       exact ry
 /-- `vr_close` of the fields of a constructor. -/
@@ -1605,14 +1631,13 @@ theorem vh_close {O : Oracle} (hO : O.Sound) {Ps : Program} {K : Id → Option I
     (hy : VH T Cd K C e y y') : VH T Cd K C e x y' := by
   refine ⟨hx, ?_⟩
   cases e with
-  | prim =>
-    obtain ⟨hpy0, hpy, hyy⟩ := hy
-    cases hx with
-    | prim hpx =>
+  | prim p =>
+    obtain ⟨-, hpy, hyy⟩ := hy
+    have hpx := has_pk hx (ek_pk p)
     have : x = y := by
       rcases he with he | he
-      · rw [veq_prim hO hpx hpy] at he; exact of_decide_eq_true (Result.Ok.inj he)
-      · rw [veq_prim hO hpy hpx] at he; exact (of_decide_eq_true (Result.Ok.inj he)).symm
+      · rw [ofV_veq hO hpx hpy] at he; simpa using he
+      · rw [ofV_veq hO hpy hpx] at he; exact (by simpa using he : y = x).symm
     exact ⟨hpx, hyy.trans this.symm⟩
   | wrap c =>
     obtain ⟨-, i, tps, rfl, rfl⟩ := hy
@@ -1620,9 +1645,8 @@ theorem vh_close {O : Oracle} (hO : O.Sound) {Ps : Program} {K : Id → Option I
     | wrap j =>
     have : j = i := by
       rcases he with he | he
-      · rw [veq_prim hO rfl rfl] at he; exact Value.IntV.inj (of_decide_eq_true (Result.Ok.inj he))
-      · rw [veq_prim hO rfl rfl] at he
-        exact (Value.IntV.inj (of_decide_eq_true (Result.Ok.inj he))).symm
+      · exact Value.IntV.inj (veq_prim hO rfl he)
+      · exact (Value.IntV.inj (veq_prim hO rfl he)).symm
     subst this
     exact ⟨j, tps, rfl, rfl⟩
   | data s =>

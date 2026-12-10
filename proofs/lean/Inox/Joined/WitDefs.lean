@@ -148,11 +148,19 @@ def boolFnVar (R : InputRead) (f : Id) (n : Nat) : Bool :=
     intOrBool U
   | _ => false
 
+/-- Whether the results of the variable `f` of the input of a type of function values are the
+Booleans, or the integers. -/
+def fnResB (R : InputRead) (f : Id) : Option Bool :=
+  match R.vars.lookup f with
+  | some (.FunctionType _ .IntegerType) => some false
+  | some (.FunctionType _ .BooleanType) => some true
+  | _ => none
+
 /-- A definition `d = ¬(a(ws) = b(ws))` of the query that the values of the query that the
 theorem gives `d` and `ws` make true: `a` and `b` are the variables of the query of two variables
 `f` and `g` of the input of a type of function values of Booleans to integers or Booleans
 (`boolFnVar`), which the input applies at all lists of Booleans (`totalIn`) and says differ
-(`neqIn`); `d` and `ws` are Boolean variables of the query that are matched with no variable of
+(`neqIn`), of the same type; `d` and `ws` are Boolean variables of the query that are matched with no variable of
 the input, nor witnesses of quantifiers, distinct, in no other such definition and not literals of
 the query; and the definition is the lowering of `¬(f(ws) = g(ws))` where `ws` are the variables
 of the query. -/
@@ -171,7 +179,8 @@ def witDefOk (R : InputRead) (L : Link) (W Γt : List (Id × Ty)) (Qt : List Exp
           | q => witDefParts q == some (d, a, b, ws) ||
             (witDefVars q).all fun z => !(d :: ws).contains z) &&
         totalIn R f ws.length && totalIn R g ws.length &&
-        lowersCheck (L.sig R) 1000 (witCtx (L.ctx R) ws) (witNe f g ws) (witNe a b ws) .prim
+        lowersCheck (L.sig R) 1000 (witCtx (L.ctx R) ws) (witNe f g ws) (witNe a b ws) .prim &&
+        decide (fnResB R f = fnResB R g)
     | _, _ => false
   | none => false
 

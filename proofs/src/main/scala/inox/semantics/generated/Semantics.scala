@@ -1489,27 +1489,54 @@ object Semantics {
 
     def value_eq(v_P: Program, fuel: BigInt, a: Value, b: Value): Result[Boolean] = a match {
       case IntV(_) =>
-        Ok((a == b))
+        ((b) match {
+          case IntV(_) => Ok((a == b))
+          case _ => Stuck()
+        })
       case BoolV(_) =>
-        Ok((a == b))
+        ((b) match {
+          case BoolV(_) => Ok((a == b))
+          case _ => Stuck()
+        })
       case UnitV() =>
-        Ok((a == b))
+        ((b) match {
+          case UnitV() => Ok((a == b))
+          case _ => Stuck()
+        })
       case CharV(_) =>
-        Ok((a == b))
+        ((b) match {
+          case CharV(_) => Ok((a == b))
+          case _ => Stuck()
+        })
       case RealV(_, _) =>
-        Ok((a == b))
+        ((b) match {
+          case RealV(_, _) => Ok((a == b))
+          case _ => Stuck()
+        })
       case StringV(_) =>
-        Ok((a == b))
+        ((b) match {
+          case StringV(_) => Ok((a == b))
+          case _ => Stuck()
+        })
       case BVV(_, _, _) =>
-        Ok((a == b))
+        ((b) match {
+          case BVV(_, _, _) => Ok((a == b))
+          case _ => Stuck()
+        })
       case FPV(_, _, _) =>
-        Ok((a == b))
+        ((b) match {
+          case FPV(_, _, _) => Ok((a == b))
+          case _ => Stuck()
+        })
       case RoundingModeV(_) =>
-        Ok((a == b))
+        ((b) match {
+          case RoundingModeV(_) => Ok((a == b))
+          case _ => Stuck()
+        })
       case TupleV(xs) =>
         ((b) match {
           case TupleV(ys) => values_eq(v_P, fuel, xs, ys)
-          case _ => Ok(false)
+          case _ => Stuck()
         })
       case ClosureV(_, _, _) =>
         Stuck()
@@ -1524,7 +1551,7 @@ object Semantics {
               case Stuck() => Stuck()
               case OutOfFuel() => OutOfFuel()
             }
-          case _ => Ok(false)
+          case _ => Stuck()
         })
       case BagV(_, xs) =>
         ((b) match {
@@ -1537,7 +1564,7 @@ object Semantics {
               case Stuck() => Stuck()
               case OutOfFuel() => OutOfFuel()
             }
-          case _ => Ok(false)
+          case _ => Stuck()
         })
       case MapV(_, _, xs, d) =>
         ((b) match {
@@ -1558,7 +1585,7 @@ object Semantics {
               case Stuck() => Stuck()
               case OutOfFuel() => OutOfFuel()
             }
-          case _ => Ok(false)
+          case _ => Stuck()
         })
       case ADTV(c, tps, xs) =>
         ((b) match {
@@ -1577,7 +1604,7 @@ object Semantics {
                   Ok(false)
                 })
             })
-          case _ => Ok(false)
+          case _ => Stuck()
         })
       case PropV(_, _) =>
         Stuck()

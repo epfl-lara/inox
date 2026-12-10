@@ -193,7 +193,6 @@ theorem same_clo (hO : O.Sound) {ps ps' : List Param} {b b' : Expr} {e e' : Env}
   intro fuel x
   constructor
   · rw [hO.value_eq, hO.value_eq]
-    cases x <;> first | rfl | simp
   · rw [hO.value_eq, hO.value_eq]
 
 theorem same_prop (hO : O.Sound) {p p' : Expr} {e e' : Env} :
@@ -201,7 +200,6 @@ theorem same_prop (hO : O.Sound) {p p' : Expr} {e e' : Env} :
   intro fuel x
   constructor
   · rw [hO.value_eq, hO.value_eq]
-    cases x <;> first | rfl | simp
   · rw [hO.value_eq, hO.value_eq]
 
 /-- The equality compares related values alike, where the sorts have no equalities of their own. -/

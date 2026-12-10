@@ -87,7 +87,7 @@ theorem ext_of_lamCode_eq (hO : O.Sound) (hE : IsExt P) {As : List Ty} {v w : Va
   · obtain ⟨a, ha⟩ := hx
     refine .inr ⟨a, a, ha, (hR vs hvs a).1 ha, ?_⟩
     exact (ext_equal_base hO (hv.2.2 vs hvs a ha) a).2
-      ⟨0, (value_eq_base hO (hv.2.2 vs hvs a ha) a).1.2 rfl⟩
+      ⟨0, (value_eq_base hO (hv.2.2 vs hvs a ha) a).2 rfl⟩
   · exact .inl ⟨fun a ha => hx ⟨a, ha⟩, fun a ha => hx ⟨a, (hR vs hvs a).2 ha⟩⟩
 
 /-- The closures of a lambda that captures nothing, of `ABase`, have one code, whatever their
@@ -115,7 +115,7 @@ theorem lamCode_closed (hO : O.Sound) {As : List Ty} {ps : List Param} {b : Expr
     · obtain ⟨a, ha⟩ := hx
       refine .inr ⟨a, a, ha, (hR xs a).1 ha, ?_⟩
       exact (ext_equal_base hO (hv.2.2 xs hxs a ha) a).2
-        ⟨0, (value_eq_base hO (hv.2.2 xs hxs a ha) a).1.2 rfl⟩
+        ⟨0, (value_eq_base hO (hv.2.2 xs hxs a ha) a).2 rfl⟩
     · exact .inl ⟨fun a ha => hx ⟨a, ha⟩, fun a ha => hx ⟨a, (hR xs a).2 ha⟩⟩
   · exact lamCode_clo hE hp (by rw [hcaps]; exact hs') (fun x hx => by rw [hcaps] at hx; cases hx)
 
@@ -175,6 +175,29 @@ theorem abase_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} (hTW : O.Ty
     have := (hr vs hA n a ha).1
     cases U <;> simp only [intOrBool, Bool.false_eq_true] at hU <;> simp only [baseTy] at this <;>
       cases this <;> trivial
+
+/-- The values of a closure of a type of function values from integers and Booleans to integers
+or Booleans, as `FunPlain` types it, at arguments of the types of its parameters, are of its
+type of results. -/
+theorem rt_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} (hTW : O.TypingWF R.program)
+    {Ts : List Ty} {U : Ty}
+    {v : Value} (hTs : ∀ T ∈ Ts, intOrBool T = true) (hU : intOrBool U = true)
+    (h : FunPlain O R (.FunctionType Ts U) v) :
+    ∀ vs, O.have_types R.program noEnv vs Ts = true → ∀ a, Has O R.program v vs a → RT U a := by
+  obtain ⟨⟨ps, b, e, rfl, hpe⟩, hr⟩ := h
+  have hB := intOrBool_base hTs
+  intro vs hvs a ⟨n, ha⟩
+  have hib : ∀ T ∈ Ts, intOrBool (baseTy T) = true := fun T hT => by
+    have := hTs T hT; cases T <;> simp_all [baseTy, intOrBool]
+  have hof := ofTys_of_have_types (cs := R.ctors) (ss := R.sorts) hO hTW hib
+    (by rw [erase_all_base hB]; exact hvs)
+  have hA := args_of_ofTy (O := O) (R := R) hof (fun T hT => by
+    have := hTs T hT; cases T <;> simp_all [intOrBool, isFnTy])
+  have := (hr vs hA n a ha).1
+  cases U <;> simp only [intOrBool, Bool.false_eq_true] at hU <;> simp only [baseTy] at this <;>
+    cases this
+  · exact .inl ⟨rfl, _, rfl⟩
+  · exact .inr ⟨rfl, _, rfl⟩
 
 /-- The value of the query of a function value of the kind `k` of the code `j`. -/
 def kindVal : LK → Int → Value

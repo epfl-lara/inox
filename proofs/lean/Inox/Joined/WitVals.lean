@@ -316,6 +316,8 @@ Booleans, and that aren't extensionally equal, have distinct values at some list
 theorem differ_at (hO : O.Sound) (hE : IsExt P) (hTW : O.TypingWF P) {Ts : List Ty}
     (hTs : ∀ T ∈ Ts, T = .BooleanType) {vf vg : Value}
     (hvf : ABase O P Ts vf) (hvg : ABase O P Ts vg) (hne : O.ext_equal P vf vg = false)
+    {U : Ty} (hrf : ∀ vs, O.have_types P noEnv vs Ts = true → ∀ a, Has O P vf vs a → RT U a)
+    (hrg : ∀ vs, O.have_types P noEnv vs Ts = true → ∀ a, Has O P vg vs a → RT U a)
     (htf : ∀ cs : List Bool, cs.length = Ts.length → ∃ m r,
       fapply noGraph O P m vf (cs.map .BoolV) = .Ok r)
     (htg : ∀ cs : List Bool, cs.length = Ts.length → ∃ m r,
@@ -351,15 +353,14 @@ theorem differ_at (hO : O.Sound) (hE : IsExt P) (hTW : O.TypingWF P) {Ts : List 
   have hHb : Has O P (.ClosureV ps' b' env') (cs.map .BoolV) rb :=
     ⟨_, Inox.FMono.fapply_sound hrb⟩
   have hBa : BaseV ra := hbf _ hvs0 ra hHa
-  obtain ⟨⟨h1, -⟩, c, hc⟩ := value_eq_base (P := P) (fuel := max m1 m2) hO hBa rb
+  have hc := value_eq_rt (P := P) (fuel := max m1 m2) hO (hrf _ hvs0 ra hHa) (hrg _ hvs0 rb hHb)
   refine ⟨cs, hl, max m1 m2, ra, rb, hra', hrb', ?_⟩
-  cases c
-  · exact hc
+  by_cases he : ra = rb
   · exfalso
-    have he := h1 hc
     subst he
     exact hn (.inr ⟨ra, ra, hHa, hHb, (ext_equal_base hO hBa ra).2
-      ⟨0, (value_eq_base hO hBa ra).1.2 rfl⟩⟩)
+      ⟨0, (value_eq_base hO hBa ra).2 rfl⟩⟩)
+  · rw [hc]; simp [he]
 
 /-- The values of the variables `ws` in an environment are the Booleans `cs`: their list
 evaluates to them. -/
@@ -500,16 +501,16 @@ theorem witDefOk_spec {R : InputRead} {L : Link} {W Γt : List (Id × Ty)} {Qt :
         (witDefParts q = some (d, a, b, ws) ∨ ∀ z ∈ witDefVars q, z ∉ d :: ws)) ∧
       totalIn R f ws.length = true ∧ totalIn R g ws.length = true ∧
       lowersCheck (L.sig R) 1000 (witCtx (L.ctx R) ws) (witNe f g ws) (witNe a b ws) .prim =
-        true := by
+        true ∧ fnResB R f = fnResB R g := by
   unfold witDefOk at h
   split at h
   · next d a b ws hp =>
     split at h
     · next f g hf hg =>
       simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
-      obtain ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h
+      obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := h
       refine ⟨d, a, b, ws, f, g, hp, hf, hg, h1, h2, h3, fun z hz => ?_, h5, fun q hq => ?_,
-        h7, h8, h9⟩
+        h7, h8, h9, h10⟩
       · have := h4 z hz
         simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none, bne_iff_ne,
           ne_eq] at this
@@ -730,6 +731,16 @@ theorem base_of_abase {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingW
   hv.2.2 _ (have_types_intOrBool (cs := []) (ss := []) hO hTW (ofTys_bools hTs hl) hv.1) r
     ⟨m, Inox.FMono.fapply_sound h⟩
 
+/-- The values of a function value of `ABase` of Boolean parameters at lists of Booleans are of
+the type `U` where its values at arguments of its types are. -/
+theorem rt_of_abase {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P)
+    {Ts : List Ty} (hTs : ∀ T ∈ Ts, T = .BooleanType) {v : Value} (hv : ABase O P Ts v) {U : Ty}
+    (hr : ∀ vs, O.have_types P noEnv vs Ts = true → ∀ a, Has O P v vs a → RT U a)
+    {cs : List Bool} (hl : cs.length = Ts.length) {m : Int} {r : Value}
+    (h : fapply noGraph O P m v (cs.map .BoolV) = .Ok r) : RT U r :=
+  hr _ (have_types_intOrBool (cs := []) (ss := []) hO hTW (ofTys_bools hTs hl) hv.1) r
+    ⟨m, Inox.FMono.fapply_sound h⟩
+
 /-- The applications that the input says have values do, for every list of Booleans of the
 length that `totalIn` checks. -/
 theorem total_of {O : Oracle} {R : InputRead} {bs : List Binding}
@@ -756,7 +767,10 @@ theorem witArgs_true {O : Oracle} {R : InputRead} (hO : O.Sound) (hE : IsExt R.p
     {vf vg : Value} {Ts : List Ty} (hlf : lookup_var bs f = .Ok vf)
     (hlg : lookup_var bs g = .Ok vg) (hTs : ∀ T ∈ Ts, T = .BooleanType)
     (hlen : Ts.length = ws.length) (hvf : ABase O R.program Ts vf)
-    (hvg : ABase O R.program Ts vg) (hne : neqIn R f g = true)
+    (hvg : ABase O R.program Ts vg) {U : Ty}
+    (hrf : ∀ vs, O.have_types R.program noEnv vs Ts = true → ∀ a, Has O R.program vf vs a → RT U a)
+    (hrg : ∀ vs, O.have_types R.program noEnv vs Ts = true → ∀ a, Has O R.program vg vs a → RT U a)
+    (hne : neqIn R f g = true)
     (htf : totalIn R f ws.length = true) (htg : totalIn R g ws.length = true) :
     ∃ m, fevalA (asmC noGraph O R.program) noGraph O R.program m
       (.Env [] (witBinds ws (witArgs O R.program bs f g ws) ++ bs)) (witNe f g ws) =
@@ -777,31 +791,35 @@ theorem witArgs_true {O : Oracle} {R : InputRead} (hO : O.Sound) (hE : IsExt R.p
     rcases hpe with rfl | rfl
     · rw [hlf] at hx; rw [hlg] at hy
       cases hx; cases hy
-      obtain ⟨cs, hl, m, ra, rb, hra, hrb, hv⟩ := differ_at hO hE hTW hTs hvf hvg hxy
+      obtain ⟨cs, hl, m, ra, rb, hra, hrb, hv⟩ := differ_at hO hE hTW hTs hvf hvg hxy hrf hrg
         (fun cs h => tf cs (h.trans hlen)) (fun cs h => tg cs (h.trans hlen))
       refine ⟨cs, hl, m, ra, rb, hra, hrb, fun he => ?_⟩
       subst he
-      rw [(value_eq_base hO (base_of_abase hO hTW hTs hvf hl hra) ra).1.2 rfl] at hv
+      rw [(value_eq_base hO (base_of_abase hO hTW hTs hvf hl hra) ra).2 rfl] at hv
       cases hv
     · rw [hlg] at hx; rw [hlf] at hy
       cases hx; cases hy
-      obtain ⟨cs, hl, m, rb, ra, hrb, hra, hv⟩ := differ_at hO hE hTW hTs hvg hvf hxy
+      obtain ⟨cs, hl, m, rb, ra, hrb, hra, hv⟩ := differ_at hO hE hTW hTs hvg hvf hxy hrg hrf
         (fun cs h => tg cs (h.trans hlen)) (fun cs h => tf cs (h.trans hlen))
       refine ⟨cs, hl, m, ra, rb, hra, hrb, fun he => ?_⟩
       subst he
-      rw [(value_eq_base hO (base_of_abase hO hTW hTs hvg hl hrb) ra).1.2 rfl] at hv
+      rw [(value_eq_base hO (base_of_abase hO hTW hTs hvg hl hrb) ra).2 rfl] at hv
       cases hv
-  have hBa := base_of_abase hO hTW hTs hvf hl hra
-  obtain ⟨⟨h1, -⟩, c, hc⟩ := value_eq_base (P := R.program) (fuel := m) hO hBa rb
-  have hcf : c = false := by
-    cases c
-    · rfl
-    · exact absurd (h1 hc) hd
-  subst hcf
+  have hc : O.value_eq R.program m ra rb = .Ok false := by
+    rw [value_eq_rt hO (rt_of_abase hO hTW hTs hvf hrf hl hra) (rt_of_abase hO hTW hTs hvg hrg hl hrb)]
+    simp [hd]
   refine ⟨cs, hl.trans hlen, m, ?_⟩
   exact feval_witNe (by simpa [env_vars, lookup_witBinds_none hfw] using hlf)
     (by simpa [env_vars, lookup_witBinds_none hgw] using hlg)
     (feval_list_vars (lookup_witBinds hnd (hl.trans hlen))) hra hrb hc
+
+theorem fnResB_eq {R : InputRead} {f g : Id} {Ts Ts' : List Ty} {U U' : Ty}
+    (hf : R.vars.lookup f = some (.FunctionType Ts U))
+    (hg : R.vars.lookup g = some (.FunctionType Ts' U')) (hU : intOrBool U = true)
+    (hU' : intOrBool U' = true) (h : fnResB R f = fnResB R g) : U' = U := by
+  unfold fnResB at h
+  rw [hf, hg] at h
+  cases U <;> cases U' <;> simp_all [intOrBool]
 
 theorem boolFnVar_spec {R : InputRead} {f : Id} {n : Nat} (h : boolFnVar R f n = true) :
     ∃ U, R.vars.lookup f = some (.FunctionType (List.replicate n .BooleanType) U) ∧

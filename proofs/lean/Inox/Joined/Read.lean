@@ -84,7 +84,8 @@ def wrapTy (τ : List (Id × Id)) : Ty → Option Id
 the integers and the Booleans, the wrappers of a type parameter that `τ` matches with a
 constructor, or the values of a datatype without type parameters of `ds`. -/
 def ekOf (τ : List (Id × Id)) (ds : Id → Bool) : Ty → Option EK
-  | .IntegerType | .BooleanType => some .prim
+  | .IntegerType => some (.prim .int)
+  | .BooleanType => some (.prim .bool)
   | .TypeParameter a => (τ.lookup a).map .wrap
   | .ADTType s [] => if ds s then some (.data s) else none
   | _ => none
@@ -396,11 +397,13 @@ def ctorClosure (cs : List Constructor) (D : List Data) :
     let κ' := (κ ++ more).eraseDups
     if κ'.length == κ.length then κ else ctorClosure cs D n κ'
 
-/-- The kind of a field of the type `T`: integers, other primitive values, values of a
-datatype, or any value. -/
+/-- The kind of a field of the type `T`: integers, Booleans, reals, values of a
+datatype, or any value. Booleans and reals have kinds of their own, which keep the equality of
+the sort. -/
 def fieldKindOfTy : Ty → LK
   | .IntegerType => .int
-  | .BooleanType | .RealType => .prim
+  | .BooleanType => .bool
+  | .RealType => .real
   | .ADTType s _ => .data s
   | .RefinementType _ T _ => fieldKindOfTy T
   | _ => .any

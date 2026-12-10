@@ -214,7 +214,12 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [fevalA] at hv
-    exact ⟨.prim (real_prim hv), v, .prim (real_prim hv),
+    obtain ⟨n', d', rfl⟩ : ∃ n' d', v = .RealV n' d' := by
+      unfold real at hv
+      split at hv
+      · cases hv
+      · cases hv; exact ⟨_, _, rfl⟩
+    exact ⟨.real _ _, _, .prim rfl,
       Bf, fun hu => by omega, fun _ _ => by simp only [fevalA]; exact hv⟩
   | error e' k =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
@@ -2036,7 +2041,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                       have h1e := fun a b hm => And.intro (h1k a b hm) (h1w a b hm)
                       have h2e := fun a b hm => And.intro (h2k a b hm) (h2w a b hm)
                       have hqk : EqOn O Ps P (VH S.kinds Cd S.ctors C kk) :=
-                        hQ (EK.ok_of_key (E := S.eqSorts) hkk)
+                        hQ (EK.ok_of_key (E := S.eqSorts) (EK.key_of_isWrap hkk))
                       have ru' := set_vh hu0 ru
                       obtain ⟨rest', hrest', rr⟩ := map_without_pw hO hqk ru' (pwe_vh h2e r2.1) hrest
                       obtain ⟨zs', hzs', rz⟩ := map_take_pw hO hqk (pwe_vh h1e r1.1)

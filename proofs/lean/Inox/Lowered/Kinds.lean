@@ -232,6 +232,23 @@ theorem resolve_all_closed {O : Oracle} (hO : O.Sound) (tenv : List TypeBinding)
     rw [hO.resolve_all]; dsimp only; rw [resolve_closed hO tenv h.1, resolve_all_closed hO tenv h.2]
 end
 
+/-- The kinds of primitive elements of sets and of keys and values of maps: the integers, the
+Booleans, the reals, and the bit-vectors of the signedness `s` and of the width `w`. The equality
+of the semantics compares values of the same kind only. -/
+inductive PK where
+  | int
+  | bool
+  | real
+  | bv (s : Bool) (w : Int)
+deriving DecidableEq
+
+/-- The value `v` is a primitive value of the kind `p`. -/
+def PK.ofV : PK → Value → Prop
+  | .int, v => ∃ i, v = .IntV i
+  | .bool, v => ∃ b, v = .BoolV b
+  | .real, v => ∃ n d, v = .RealV n d
+  | .bv s w, v => ∃ x, v = .BVV s w x
+
 /-- The kinds of the elements of sets and of the keys and the values of maps: primitive values,
 values of an uninterpreted sort of the input, which are integers lowered to the
 construction of the constructor `c` of a datatype that wraps them, or values of the datatype
@@ -239,7 +256,8 @@ construction of the constructor `c` of a datatype that wraps them, or values of 
 as it compares what they are lowered to (`vh_eq`), where the equality of the datatype is kept
 (`EK.ok`). -/
 inductive EK where
-  | prim
+  /-- primitive values of the kind `p`, which are lowered to themselves -/
+  | prim (p : PK)
   | wrap (c : Id)
   | data (s : Id)
 deriving DecidableEq
@@ -257,6 +275,16 @@ def EK.key : EK → Bool
 
 theorem EK.ok_of_key {E : Id → Bool} {e : EK} (h : e.key = true) : e.ok E = true := by
   cases e <;> simp_all [EK.key, EK.ok]
+
+/-- The kinds of keys that merges of maps are lowered for: wrapped integers, the values of the
+type that the parameter of the quantifier of the function that merges ranges over. -/
+def EK.isWrap : EK → Bool
+  | .wrap _ => true
+  | _ => false
+
+theorem EK.key_of_isWrap {e : EK} (h : e.isWrap = true) : e.key = true := by
+  cases e <;> simp_all [EK.isWrap, EK.key]
+
 
 /-- The lists `xs` and `xs'` are related by `R`, position by position. -/
 def Pw (R : Value → Value → Prop) : List Value → List Value → Prop
@@ -299,6 +327,8 @@ inductive LK where
   | bv (s : Bool) (w : Int)
   /-- characters, lowered to the unsigned bit-vectors of 16 bits of their codes -/
   | char
+  /-- the reals -/
+  | real
   /-- the value of the unit type, lowered to the empty tuple -/
   | unit
   /-- signed bit-vectors of the width `w`, lowered to their unsigned bits: the parameters and
@@ -311,7 +341,8 @@ inductive LK where
 mutual
 /-- The equality of kinds. -/
 def LK.eqB : LK → LK → Bool
-  | .int, .int | .prim, .prim | .any, .any | .bool, .bool | .char, .char | .unit, .unit => true
+  | .int, .int | .prim, .prim | .any, .any | .bool, .bool | .char, .char | .unit, .unit
+  | .real, .real => true
   | .tuple ks, .tuple ks' => LK.eqBs ks ks'
   | .data s, .data s' | .code s, .code s' | .wrap s, .wrap s' => s == s'
   | .set e, .set e' | .mset e, .mset e' => decide (e = e')
@@ -331,7 +362,7 @@ mutual
 theorem LK.eqB_eq : ∀ (a b : LK), LK.eqB a b = true → a = b
   | .int, b, h | .prim, b, h | .any, b, h | .bool, b, h | .data _, b, h | .code _, b, h
   | .wrap _, b, h | .set _, b, h | .map _ _, b, h | .mset _, b, h | .bv _ _, b, h
-  | .char, b, h | .unit, b, h | .sbv _, b, h | .fn _ _, b, h => by
+  | .char, b, h | .unit, b, h | .sbv _, b, h | .fn _ _, b, h | .real, b, h => by
     cases b <;> simp_all [LK.eqB]
   | .tuple ks, b, h => by
     cases b with
@@ -347,7 +378,10 @@ end
 
 /-- The kind of the values of the kind `e` of elements. -/
 def EK.lk : EK → LK
-  | .prim => .prim
+  | .prim .int => .int
+  | .prim .bool => .bool
+  | .prim .real => .real
+  | .prim (.bv s w) => .bv s w
   | .wrap c => .wrap c
   | .data s => .data s
 
@@ -383,6 +417,7 @@ inductive Has (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value 
       Has T Cd (.bv s w) (.BVV s w x)
   | char {c : Int} (h : 0 ≤ c ∧ c < 65536) : Has T Cd .char (.CharV c)
   | unit : Has T Cd .unit .UnitV
+  | real (n d : Int) : Has T Cd .real (.RealV n d)
   | sbv {w x : Int} (h : 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat) : Has T Cd (.sbv w) (.BVV true w x)
   | fn {h : Id} {n : Nat} {v : Value} (hc : Cd h v) : Has T Cd (.fn h n) v
 
@@ -407,6 +442,7 @@ def Sub : LK → LK → Bool
   | .map k w, .map k' w' => decide (k = k') && decide (w = w')
   | .bv s w, .bv s' w' => s == s' && w == w'
   | .bv _ _, .prim | .bv _ _, .any => true
+  | .real, .real | .real, .prim | .real, .any => true
   | .char, .char | .unit, .unit => true
   | .sbv w, .sbv w' => w == w'
   | .fn h n, .fn h' n' => h == h' && n == n'
@@ -495,7 +531,7 @@ each with the constant of the lowered program whose call without arguments gives
 /-- The kinds of values whose equality the lowering keeps: integers, primitive values, Booleans
 and the values of the datatypes of `E`. -/
 def eqKind (E : Id → Bool) : LK → Bool
-  | .int | .prim | .bool | .bv _ _ => true
+  | .int | .bool | .real | .bv _ _ => true
   | .data s => E s
   | _ => false
 
@@ -611,7 +647,7 @@ abbrev HE (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → 
 
 /-- The value `v` of the input of the kind `e` is lowered to `v'`. -/
 def VE (K : Id → Option Id) (C : Codes) : EK → Value → Value → Prop
-  | .prim, v, v' => IsPrim v = true ∧ v' = v
+  | .prim p, v, v' => p.ofV v ∧ v' = v
   | .wrap c, v, v' => ∃ i tps, v = .IntV i ∧ v' = .ADTV c tps [.IntV i]
   | .data _, v, v' => VR K C v v'
 
@@ -684,7 +720,7 @@ theorem vr_has {K : Id → Option Id} {T : Id → Option (Id × List Ty × List 
   | _, .code _, hk => by simp at hk
   | _, .wrap _, hk => by simp at hk
   | _, .bool _, hk | _, .set _, hk | _, .map _ _ _, hk | _, .mset _, hk | _, .bv _, hk
-  | _, .char _, hk | _, .unit, hk | _, .sbv _, hk => by simp at hk
+  | _, .char _, hk | _, .unit, hk | _, .sbv _, hk | _, .real _ _, hk => by simp at hk
 
 mutual
 /-- The value `v` of the input is the value `v'` of the lowered program, of the kind `k`: as `VR`
@@ -707,6 +743,7 @@ def VK (K : Id → Option Id) (C : Codes) : LK → Value → Value → Prop
   | .mset e, .SetV _ xs, .SetV _ xs' => MS K C e xs xs'
   | .mset _, _, _ => False
   | .bv _ _, v, v' => VR K C v v'
+  | .real, v, v' => VR K C v v'
   | .char, v, v' => ∃ c, v = .CharV c ∧ v' = .BVV false 16 c
   | .unit, v, v' => v = .UnitV ∧ v' = .TupleV []
   | .sbv w, v, v' => ∃ x, v = .BVV true w x ∧ v' = .BVV false w x
@@ -1332,7 +1369,10 @@ theorem foldOk_spec {chk : Expr → Expr → Bool} {es es' : List Expr}
 /-- The kind of the keys or of the values of a constant map of the type `T`, where they are
 primitive values. -/
 def primEK : Ty → Option EK
-  | .IntegerType | .BooleanType | .RealType | .BVType _ _ => some .prim
+  | .IntegerType => some (.prim .int)
+  | .BooleanType => some (.prim .bool)
+  | .RealType => some (.prim .real)
+  | .BVType s w => some (.prim (.bv s w))
   | _ => none
 
 /-- The kinds of the keys and of the values of the map `e`, where it is a variable of a map, a
@@ -1411,7 +1451,8 @@ def elemKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Nat → Expr → O
     | some (_, _, .set e) | some (_, _, .mset e) => some e
     | _ => none
   | _ + 1, .FiniteSet es T => match T with
-    | .IntegerType | .BooleanType => some .prim
+    | .IntegerType => some (.prim .int)
+    | .BooleanType => some (.prim .bool)
     | .ADTType s _ => if S.eqSorts s then some (.data s) else none
     | _ => es.findSome? (dataElemOf S Γ)
   | _ + 1, _ => none
