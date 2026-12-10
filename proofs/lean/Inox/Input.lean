@@ -1180,6 +1180,20 @@ def elemKind : Kind → Bool
   | .adt _ => true
   | k => setKind k
 
+/-- The type of a floating-point sort, `(_ FloatingPoint e s)` or one of its abbreviations, or of
+`RoundingMode`. -/
+def fpSortTy : Sexp → Option Ty
+  | .expr [.atom "_", .atom "FloatingPoint", .atom e, .atom s] =>
+    if !e.isEmpty && e.all Char.isDigit && !s.isEmpty && s.all Char.isDigit then
+      some (.FPType e.toNat! s.toNat!)
+    else none
+  | .atom "Float16" => some (.FPType 5 11)
+  | .atom "Float32" => some (.FPType 8 24)
+  | .atom "Float64" => some (.FPType 11 53)
+  | .atom "Float128" => some (.FPType 15 113)
+  | .atom "RoundingMode" => some .RoundingModeType
+  | _ => none
+
 /-- The kind of a sort of the input. -/
 def kindOfSort (c : Ctx) : Nat → Sexp → Except String Kind
   | 0, _ => .error "a sort too deep"
@@ -1189,6 +1203,9 @@ def kindOfSort (c : Ctx) : Nat → Sexp → Except String Kind
     | .atom "Bool" => .ok .bool
     | .atom "Real" | .atom "String" => .ok .prim
     | .expr [.atom "_", .atom "BitVec", _] => .ok .prim
+    | .expr [.atom "_", .atom "FloatingPoint", _, _] => .ok .prim
+    | .atom "RoundingMode" | .atom "Float16" | .atom "Float32" | .atom "Float64"
+    | .atom "Float128" => .ok .prim
     | .atom a =>
       if let some i := c.params.idxOf? a then .ok (.param i)
       else if a == c.elem then .ok (if c.ints then .int else .elem)

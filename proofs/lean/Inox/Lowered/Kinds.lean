@@ -271,6 +271,15 @@ def PwE (Rk Rw : Value → Value → Prop) : List MapEntry → List MapEntry →
   | .MapEntry a b :: xs, .MapEntry a' b' :: xs' => Rk a a' ∧ Rw b b' ∧ PwE Rk Rw xs xs'
   | _, _ => False
 
+/-- The code of a rounding mode, in the order of SMT-LIB and of the semantics: the bit-vector of 3
+bits that the abstraction of what Logos doesn't read makes it (`Inox/Opaque.lean`). -/
+def rmCode : RoundingMode → Int
+  | .RNE => 0
+  | .RNA => 1
+  | .RTP => 2
+  | .RTN => 3
+  | .RTZ => 4
+
 /-- The kinds of values that the relation follows: integers, which a trailing `+ 0` keeps,
 primitive values, whose equality is that of the values whatever the program, any value,
 tuples, of the arguments of calls, values of the datatype `s`, whose fields are of their
@@ -307,6 +316,11 @@ inductive LK where
   /-- function values of the code kind of `h`, lowered to closures of `n` parameters that apply
   them through `h` (`mkClo`) -/
   | fn (h : Id) (n : Nat)
+  /-- floating-point numbers of `e` exponent bits and `s` significand bits, lowered to the
+  unsigned bit-vectors of their `e + s` bits -/
+  | fp (e s : Int)
+  /-- rounding modes, lowered to the unsigned bit-vectors of 3 bits of their codes (`rmCode`) -/
+  | rm
 
 mutual
 /-- The equality of kinds. -/
@@ -319,6 +333,8 @@ def LK.eqB : LK → LK → Bool
   | .bv s w, .bv s' w' => s == s' && w == w'
   | .sbv w, .sbv w' => w == w'
   | .fn h n, .fn h' n' => h == h' && n == n'
+  | .fp e s, .fp e' s' => e == e' && s == s'
+  | .rm, .rm => true
   | _, _ => false
 /-- The equality of lists of kinds. -/
 def LK.eqBs : List LK → List LK → Bool
@@ -331,7 +347,7 @@ mutual
 theorem LK.eqB_eq : ∀ (a b : LK), LK.eqB a b = true → a = b
   | .int, b, h | .prim, b, h | .any, b, h | .bool, b, h | .data _, b, h | .code _, b, h
   | .wrap _, b, h | .set _, b, h | .map _ _, b, h | .mset _, b, h | .bv _ _, b, h
-  | .char, b, h | .unit, b, h | .sbv _, b, h | .fn _ _, b, h => by
+  | .char, b, h | .unit, b, h | .sbv _, b, h | .fn _ _, b, h | .fp _ _, b, h | .rm, b, h => by
     cases b <;> simp_all [LK.eqB]
   | .tuple ks, b, h => by
     cases b with
@@ -385,10 +401,13 @@ inductive Has (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value 
   | unit : Has T Cd .unit .UnitV
   | sbv {w x : Int} (h : 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat) : Has T Cd (.sbv w) (.BVV true w x)
   | fn {h : Id} {n : Nat} {v : Value} (hc : Cd h v) : Has T Cd (.fn h n) v
+  | fp {e s x : Int} (h : 0 ≤ x ∧ x < 2 ^ (e + s).toNat) : Has T Cd (.fp e s) (.FPV e s x)
+  | rm (m : RoundingMode) : Has T Cd .rm (.RoundingModeV m)
 
 /-- The kinds that `VK` takes as `VR`: other than tuples and uninterpreted sorts. -/
 def LK.plain : LK → Bool
-  | .tuple _ | .wrap _ | .set _ | .map _ _ | .mset _ | .char | .unit | .sbv _ | .fn _ _ => false
+  | .tuple _ | .wrap _ | .set _ | .map _ _ | .mset _ | .char | .unit | .sbv _ | .fn _ _
+  | .fp _ _ | .rm => false
   | _ => true
 
 /-- The kind `k` is in the kind `k'`: a tuple of components of kinds that `VK` takes as `VR` is
@@ -410,6 +429,8 @@ def Sub : LK → LK → Bool
   | .char, .char | .unit, .unit => true
   | .sbv w, .sbv w' => w == w'
   | .fn h n, .fn h' n' => h == h' && n == n'
+  | .fp e s, .fp e' s' => e == e' && s == s'
+  | .rm, .rm => true
   | .tuple ks, .any => ks.all LK.plain
   | .tuple ks, .tuple ks' => LK.eqBs ks ks'
   | _, _ => false
@@ -684,7 +705,7 @@ theorem vr_has {K : Id → Option Id} {T : Id → Option (Id × List Ty × List 
   | _, .code _, hk => by simp at hk
   | _, .wrap _, hk => by simp at hk
   | _, .bool _, hk | _, .set _, hk | _, .map _ _ _, hk | _, .mset _, hk | _, .bv _, hk
-  | _, .char _, hk | _, .unit, hk | _, .sbv _, hk => by simp at hk
+  | _, .char _, hk | _, .unit, hk | _, .sbv _, hk | _, .fp _, hk | _, .rm _, hk => by simp at hk
 
 mutual
 /-- The value `v` of the input is the value `v'` of the lowered program, of the kind `k`: as `VR`
@@ -712,6 +733,8 @@ def VK (K : Id → Option Id) (C : Codes) : LK → Value → Value → Prop
   | .sbv w, v, v' => ∃ x, v = .BVV true w x ∧ v' = .BVV false w x
   | .fn h n, v, v' => ∃ j ps, VR K C v (.IntV j) ∧ v' = mkClo h ps j ∧ (param_ids ps).Nodup ∧
     (param_ids ps).length = n
+  | .fp e s, v, v' => ∃ x, v = .FPV e s x ∧ v' = .BVV false (e + s) x
+  | .rm, v, v' => ∃ m, v = .RoundingModeV m ∧ v' = .BVV false 3 (rmCode m)
 /-- `VK` of each value, of the kind at its position. -/
 def VKs (K : Id → Option Id) (C : Codes) : List LK → List Value → List Value → Prop
   | [], [], [] => True

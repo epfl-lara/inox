@@ -90,6 +90,8 @@ theorem ofTy_of_has {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {S :
   | char _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | unit => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | sbv _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
+  | fp _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
+  | rm _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | tupleNil =>
     refine ⟨fun _ h => (by cases h), fun fs h _ => ?_, fun h => (by cases h)⟩
     cases fs with
@@ -171,7 +173,7 @@ theorem ofTy_prim_nfn {cs : List Constructor} {ss : List ADTSort} :
   | _, _, .fn, hp => by simp [IsPrim] at hp
   | _, _, .int _, _ | _, _, .bool _, _ | _, _, .real _, _ | _, _, .bv _, _
   | _, _, .tparam _ _, _ | _, _, .adt _ _ _ _ _, _ | _, _, .char _, _ | _, _, .unit, _
-  | _, _, .str _, _ => rfl
+  | _, _, .str _, _ | _, _, .fp _, _ | _, _, .rm _, _ => rfl
 
 theorem vr_unique_prim {K : Id → Option Id} {C : Codes} {cs : List Constructor}
     {ss : List ADTSort} {T : Ty} {v u v' : Value} (hp : IsPrim v = true) (hv : OfTy cs ss T v)
@@ -334,6 +336,8 @@ theorem vr_unique {K : Id → Option Id} {C : Codes} {cs : List Constructor}
   | _, _, _, _, hv@(.bv _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
   | _, _, _, _, hv@(.char _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
   | _, _, _, _, hv@.unit, hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
+  | _, _, _, _, hv@(.fp _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
+  | _, _, _, _, hv@(.rm _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
   | _, _, _, _, hv@(.str _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
   | _, _, _, _, hv@(.tparam _ _), hu, _, h1, h2 => vr_unique_prim rfl hv hu h1 h2
   | _, _, _, _, .refine h, hu, hf, h1, h2 => by
@@ -3226,6 +3230,22 @@ theorem conv_typed (hO : O.Sound) (hTQ : O.TypingWF (programWithR D Rf eqs extra
     simp only [lowerV]
     try simp only
     (up_typing <;> try rfl)
+  · next e s x hx =>
+    cases T' <;> simp at h
+    obtain ⟨⟨rfl, rfl⟩, hw⟩ := h
+    (rw [hO.has_type] <;> try (first | twf | rfl))
+    simp only [lowerV]
+    simp
+    rw [pow2_eq (by omega)]
+    simpa using hx
+  · next m =>
+    cases T' <;> simp at h
+    obtain ⟨rfl, rfl⟩ := h
+    (rw [hO.has_type] <;> try (first | twf | rfl))
+    simp only [lowerV]
+    simp
+    rw [pow2_eq (by omega)]
+    cases m <;> decide
 end
 
 /-- Characters of codes below `196608` are valid for Inox. -/
@@ -4408,6 +4428,8 @@ private theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L :
           · cases hv2 <;> simp [isConvTy] at hcf
             · exact ⟨_, rfl, rfl⟩
             · exact ⟨rfl, rfl⟩
+            · exact ⟨_, rfl, rfl⟩
+            · exact ⟨_, rfl, rfl⟩
       · rw [he] at hyk
         cases hyk
         rcases Bool.or_eq_true_iff.mp hdk with hdk | hfn

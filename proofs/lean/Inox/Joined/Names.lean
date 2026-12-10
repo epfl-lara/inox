@@ -933,11 +933,13 @@ def varKindOfTy : Ty → LK
   | .BVType s w => .bv s w
   | .CharType => .char
   | .UnitType => .unit
+  | .FPType e s => .fp e s
+  | .RoundingModeType => .rm
   | T => kindOfTy T
 
 /-- The types of the characters and of the unit type, whose values are lowered to others. -/
 def isConvTy : Ty → Bool
-  | .CharType | .UnitType => true
+  | .CharType | .UnitType | .FPType _ _ | .RoundingModeType => true
   | _ => false
 
 theorem varKindOfTy_plain {T : Ty} (h : isConvTy T = false) : (varKindOfTy T).plain = true := by
@@ -948,6 +950,8 @@ variable of Logos of the type `T'`: bit-vectors of 16 bits for the characters, a
 tuple for the unit type. -/
 def convEq (D : List Data) (M : List (Ty × Id)) : Ty → Ty → Bool
   | .CharType, .BVType s w => !s && w == 16
+  | .FPType e s, .BVType b w => !b && w == e + s && decide (0 < w)
+  | .RoundingModeType, .BVType b w => !b && w == 3
   | .UnitType, T => tupTyOk D M (.TupleType []) T
   | _, _ => false
 
