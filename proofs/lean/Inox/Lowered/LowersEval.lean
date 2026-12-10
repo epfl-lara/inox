@@ -219,9 +219,9 @@ theorem fevalA_toReal_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel 
       split at h
       · cases h
       · rw [if_neg ‹_›]
-        split at h
-        rename_i heq
-        rw [heq]
+        split
+        rename_i n d heq
+        rw [heq] at h
         exact h
     · cases h
   · cases h
