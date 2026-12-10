@@ -116,7 +116,7 @@ theorem apply_has_type (hO : O.Sound) {env : Env} {f : Value} {As : List Ty} {B 
   simp only [decide_eq_true_eq] at h
   have h := h vs n r
   simp only [ha, decide_true, Bool.not_true, Bool.false_or, hvs, Bool.and_eq_true] at h
-  exact h.2
+  exact h.2.2
 
 /-- Values of a type of `ArgTy` that are the same value of Logos are of one class. -/
 theorem same_of_trV [FunTyping] {v w : Value} {T : Ty} (hT : ArgTy T) (hv : HasV D v T) (hw : HasV D w T)

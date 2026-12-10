@@ -681,7 +681,7 @@ theorem Oracle.Sound.wf_apply_result {P : Program} {env : Env} {f : Value} {As :
     rw [e] at h
     have := of_decide_eq_true h vs n r
     simp only [ha, decide_true, Bool.not_true, Bool.false_or, hvs, Bool.and_eq_true] at this
-    exact this.2
+    exact this.2.2
   refine hO.wf_sub' hw _ ?_
   simp only [Oracle.rhsWith, Oracle.answer]
   rw [h]

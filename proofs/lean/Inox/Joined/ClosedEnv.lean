@@ -505,7 +505,8 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     simp only [Oracle.rhsWith, Function.comp]
     refine decide_eq_decide.mpr ?_
     simp only [fE_have_types hx hTe, fE_has_type hx (cl_erase hU xs),
-      fE_have_types hx hTs, fE_has_type hx hU]
+      fE_have_types hx hTs, fE_has_type hx hU, fE_have_types (P := shape_program P) hx hTe,
+      fE_has_type (P := shape_program P) hx (cl_erase hU xs)]
   | function_terminates P env f Ts =>
     obtain ⟨xs, ⟨pre, rfl, hx⟩, hT⟩ := hq
     simp only [mvQ, mvEnv, dropE_append, Oracle.rhsWith, Function.comp]
@@ -524,6 +525,7 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     simp only [Oracle.rhsWith, Function.comp]
     refine decide_eq_decide.mpr ?_
     simp only [fE_have_types hx hTs, fE_has_type hx hU,
+      fE_have_types (P := shape_program P) hx hTs, fE_has_type (P := shape_program P) hx hU,
       fE_params hx hT, env_types, env_vars, append_env_eq]
     refine forall_congr' fun vs => forall_congr' fun fuel => forall_congr' fun r =>
       forall_congr' fun bs => ?_

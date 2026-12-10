@@ -1121,6 +1121,29 @@ theorem det_have_types_ib_any {O : Oracle} {P : Program} {env : Env} :
     exact ⟨b1 && b2, Oracle.Det.step fun qa hqa => by
       simp only [Oracle.rhsWith, hqa _ _ h1, hqa _ _ h2]⟩
 
+/-- The typing of a value of the integers or the Booleans is the same in any program and any
+environment. -/
+theorem det_has_type_ib_two {O : Oracle} {P Q : Program} {env env' : Env} {T : Ty}
+    (hT : intOrBool T = true) (v : Value) :
+    ∃ β, O.Det (.has_type P env v T) β ∧ O.Det (.has_type Q env' v T) β := by
+  cases T <;> simp [intOrBool] at hT <;>
+    exact ⟨_, Oracle.Det.leaf fun _ _ => rfl, Oracle.Det.leaf fun _ _ => rfl⟩
+
+theorem det_have_types_ib_two {O : Oracle} {P Q : Program} {env env' : Env} :
+    ∀ (vs : List Value) {Ts : List Ty}, (∀ T ∈ Ts, intOrBool T = true) →
+      ∃ β, O.Det (.have_types P env vs Ts) β ∧ O.Det (.have_types Q env' vs Ts) β
+  | [], [], _ => ⟨_, Oracle.Det.have_types_nil, Oracle.Det.have_types_nil⟩
+  | [], _ :: _, _ => ⟨_, Oracle.Det.leaf fun _ _ => rfl, Oracle.Det.leaf fun _ _ => rfl⟩
+  | _ :: _, [], _ => ⟨_, Oracle.Det.leaf fun _ _ => rfl, Oracle.Det.leaf fun _ _ => rfl⟩
+  | v :: vs, T :: Ts, hT => by
+    obtain ⟨b1, h1, h1'⟩ := det_has_type_ib_two (O := O) (P := P) (Q := Q) (env := env)
+      (env' := env') (hT T List.mem_cons_self) v
+    obtain ⟨b2, h2, h2'⟩ := det_have_types_ib_two (O := O) (P := P) (Q := Q) (env := env)
+      (env' := env') vs fun U hU => hT U (List.mem_cons_of_mem _ hU)
+    exact ⟨b1 && b2, Oracle.Det.step fun qa hqa => by
+      simp only [Oracle.rhsWith, hqa _ _ h1, hqa _ _ h2], Oracle.Det.step fun qa hqa => by
+      simp only [Oracle.rhsWith, hqa _ _ h1', hqa _ _ h2']⟩
+
 theorem det_params_have_types_intOrBool {O : Oracle} {P : Program} {env : Env}
     {cs : List Constructor} {ss : List ADTSort} :
     ∀ {xs : List Value} {ps : List Param},
@@ -1157,7 +1180,7 @@ theorem fht_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
   simp only [decide_eq_true_eq] at h
   have := h vs fuel r
   simp only [ha, hvs, decide_true, Bool.not_true, Bool.false_or, Bool.and_eq_true] at this
-  exact this.2
+  exact this.2.2
 
 /-- A function value of a dependent type of function values has, on arguments of the types of
 its parameters, values of the type of its result where the parameters are the arguments. -/
@@ -1171,7 +1194,7 @@ theorem pht_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
   have := h vs fuel r bs
   simp only [ha, hbs, hvs, decide_true, Bool.and_self, Bool.not_true, Bool.false_or,
     Bool.and_eq_true] at this
-  exact this.2
+  exact this.2.2
 
 /-- A value that Inox gives its type is of it as `FunInner` types it. -/
 theorem funInner_of {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {env : Env} {U : Ty}
@@ -2120,7 +2143,7 @@ theorem fht_erased {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P
   simp only [decide_eq_true_eq] at h
   have := h vs fuel r
   simp only [ha, hvs, decide_true, Bool.not_true, Bool.false_or, Bool.and_eq_true] at this
-  exact this.1
+  exact this.2.1
 
 /-- A function value of a dependent type of function values has, on arguments of the types of
 its parameters without their refinements, values of the type of its result without its
@@ -2135,7 +2158,7 @@ theorem pht_erased {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P
   have := h vs fuel r bs
   simp only [ha, hbs, hvs, decide_true, Bool.and_self, Bool.not_true, Bool.false_or,
     Bool.and_eq_true] at this
-  exact this.1
+  exact this.2.1
 
 /-- The types of function values of which `ArgOf` and Inox give the arguments the same types:
 of parameters of `argTyOk`, which a type of function values may refine, or, where it is not
@@ -2498,9 +2521,11 @@ binds the type parameters. -/
 theorem literalOf_typed {O : Oracle} (hO : O.Sound) {P : Program} {U : Ty}
     (hU : baseInhabited U = true) :
     ∃ r, (∀ fuel vars, eval O P fuel (.Env [] vars) (literalOf U) = .Ok r) ∧
-      ∀ vars, O.has_type P (.Env [] vars) r U = true := by
+      ∀ Q vars, O.Det (.has_type Q (.Env [] vars) r U) true := by
+  have _ := hO
   cases U <;> simp [baseInhabited] at hU <;>
-    simp (disch := twf) [literalOf, eval, hO.has_type, env_types, lookup_type]
+    simp only [literalOf, eval, Result.Ok.injEq, exists_eq_left', forall_const] <;>
+    exact fun _ _ => Oracle.Det.leaf fun _ _ => rfl
 
 mutual
 /-- The value that `inhabitant` gives of an `inhabited` type is of that type, where no type
@@ -2531,8 +2556,9 @@ theorem inhabitant_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typi
               have hpl : erase U = U := by
                 cases U <;> simp [baseInhabited] at hU <;> first | rfl | simp [erase]
               rw [hpl]
-              have hq := hqa _ _ (hTW.det_has_type hO (ht vars))
-              exact ⟨.inr hq, .inr hq⟩
+              have hq := hqa _ _ (ht P vars)
+              have hq' := hqa _ _ (ht (shape_program P) vars)
+              exact ⟨.inr hq', .inr hq, .inr hq⟩
             · simp only [bodyOf, hU, Bool.false_eq_true, ↓reduceIte, eval] at ha
               cases ha
           · cases ha
