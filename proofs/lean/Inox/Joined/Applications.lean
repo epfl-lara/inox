@@ -2172,7 +2172,6 @@ theorem lam_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {c h : Id}
       exact (hm m hm').2 (by simpa using he)
   rw [if_neg (by simp only [h1]; decide), if_neg (by simp only [h2]; decide),
     List.find?_eq_none.mpr fun q hq he => hcs q hq (by simpa using he), hl]
-  rfl
 
 theorem tys_eq_of_zip : ∀ {l1 l2 : List Ty}, l1.length = l2.length →
     (l1.zip l2).all (fun p => Inox.Lowered.tyEq 100 p.1 p.2) = true → l1 = l2
@@ -5070,6 +5069,32 @@ private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 
         cases hv'
         simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at heq
         simp only [trV, trEs, heq]
+  by_cases hfps : L.fps.any (·.1 == p.1.name) = true
+  · -- a free function that an operation on floating-point numbers is lowered to calls of
+    right
+    obtain ⟨q, hq0⟩ : ∃ q, L.fps.find? (·.1 == p.1.name) = some q := by
+      rcases h' : L.fps.find? (·.1 == p.1.name) with _ | q
+      · obtain ⟨c, hc, he⟩ := List.any_eq_true.mp hfps
+        exact absurd he (by simpa using List.find?_eq_none.mp h' _ hc)
+      · exact ⟨q, h'⟩
+    have hm0 := List.mem_of_find?_eq_some hq0
+    have he0 : q.1 = p.1.name := by simpa using List.find?_some hq0
+    obtain ⟨⟨s, hs, hsn, -, -, hsp, hsr⟩, hT, hυc, hmc, hcs0, hlm, -, -⟩ :=
+      fpCheck_spec (g := q.1) (o := q.2) (hfpc _ hm0)
+    have hnd := (sigOk_of_check hD hF hsrc'.1.1.1.2).nodup
+    rw [sigsR, List.map_append] at hnd
+    have hps : p.1 = s :=
+      eq_of_nodup_map (List.nodup_append.mp hnd).2.1 (List.of_mem_zip hp).1 hs
+        (hsn.trans he0).symm
+    rw [← he0] at hq0
+    rw [hps]
+    refine ⟨_, by rw [hsn]; exact fp_graph hq0 hT hυc hmc hcs0 hlm, ?_⟩
+    rw [hsp, hsr]
+    intro vs v hvs hv
+    refine ⟨fpFn_ret_ty hv, fun vs' v' hvs' heq hv' => ?_⟩
+    rw [bv_args_eq (fpFn_params_bv q.2) hvs hvs' heq, hv'] at hv
+    cases hv
+    rfl
   left
   refine ⟨?_, ?_⟩
   · by_contra hne
