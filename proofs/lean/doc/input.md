@@ -270,7 +270,8 @@ same results:
 - a conditional on a literal is its branch.
 
 Rules of their own, such as the conditional on a literal of the encoder of bags,
-are in the modules of [`Steps/`](../Inox/Steps/Table.lean), one per family of
+or the assumption on the caller of an application, which becomes one on the
+application (`lift`), are in the modules of [`Steps/`](../Inox/Steps/Table.lean), one per family of
 rules, each a check with the proof that it refines (`StepCheck`); the table of
 `Steps/Table.lean` gives them by the name of their rule, and `Closures.lean`
 takes a step where its own check or that of the table accepts it.

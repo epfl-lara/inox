@@ -148,5 +148,5 @@ step	bind	values	smtlib3/simplifications/selections-of-constructions-with-partia
 step	eta	values	smtlib3/simplifications/selections-of-constructions-with-partial-fields.smt3	
 step	arith	values	smtlib3/simplifications/functions-in-sets-and-fields-extensional.smt3	
 step	tuple	values	smtlib3/expressions/tuples.smt3	
-step	lift	none	smtlib3/simplifications/lifted-assumptions-dropped-variables-and-folded-terms.smt3	No check: a certificate with such a step trusts its lowering.
+step	lift	closures	smtlib3/simplifications/lifted-assumptions-dropped-variables-and-folded-terms.smt3	The application of an assumption on a caller is the assumption on its application (`Steps/Lift.lean`).
 step	fold	none	smtlib3/simplifications/lifted-assumptions-dropped-variables-and-folded-terms.smt3	No check: a certificate with such a step trusts its lowering.

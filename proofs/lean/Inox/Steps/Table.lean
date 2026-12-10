@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Steps.Lift
 import Inox.Steps.Logic
 
 /-!
@@ -26,7 +27,8 @@ structure StepCheck where
 
 /-- The checks of the steps, by the name of their rule. -/
 def table : List (String × List StepCheck) :=
-  [("logic", [⟨Logic.litIte, fun _ h => Logic.litIte_refines h⟩])]
+  [("logic", [⟨Logic.litIte, fun _ h => Logic.litIte_refines h⟩]),
+   ("lift", [⟨Lift.lift, fun _ h => Lift.lift_refines h⟩])]
 
 /-- Whether a check of the rule `rule` accepts the step that rewrites `t` into `t'` under the
 facts `Fs`. -/
