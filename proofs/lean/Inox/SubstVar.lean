@@ -93,4 +93,73 @@ theorem forall_inst {M : SmtModel} (hwf : model_wf M) {s : native_String} {T : S
     cases h
   · rfl
 
+/-- Putting a term without binders in place of a variable of a term without binders leaves no
+binders. -/
+theorem noBinder_substVar (s : native_String) (T : SmtType) {k : SmtTerm}
+    (hk : noBinder k = true) (t : SmtTerm) (h : noBinder t = true) :
+    noBinder (substVar s T k t) = true := by
+  cases t
+  case Var x X =>
+    simp only [substVar]
+    split
+    · exact hk
+    · rfl
+  all_goals
+    (try simp only [noBinder, Bool.and_eq_true] at h)
+    (try simp only [substVar, noBinder, Bool.and_eq_true, noBinder_substVar s T hk _ h])
+    (try simp_all [noBinder, substVar, noBinder_substVar s T hk])
+termination_by structural t
+
+/-- The instance of a universal quantifier of two variables that holds, at constants of the sorts
+of its variables in a model, holds. -/
+theorem forall2_inst {M : SmtModel} (hwf : model_wf M) {s1 s2 : native_String} {T1 T2 : SmtType}
+    {b : SmtTerm} (hb : noBinder b = true) {k1 k2 : native_String}
+    (hT1 : __smtx_type_wf T1 = true) (hT2 : __smtx_type_wf T2 = true)
+    (hbool : ∀ w1 w2, __smtx_typeof_value w1 = T1 →
+      __smtx_value_canonical M.usortDom w1 = true → __smtx_typeof_value w2 = T2 →
+      __smtx_value_canonical M.usortDom w2 = true →
+      ∃ x, __smtx_model_eval (native_model_push (native_model_push M s1 T1 w1) s2 T2 w2) b =
+        SmtValue.Boolean x)
+    (h : __smtx_model_eval M (.not (.exists s1 T1 (.exists s2 T2 (.not b)))) =
+      SmtValue.Boolean true) :
+    __smtx_model_eval M (substVar s1 T1 (.UConst k1 T1) (substVar s2 T2 (.UConst k2 T2) b)) =
+      SmtValue.Boolean true := by
+  rw [eval_substVar s1 T1 (k := .UConst k1 T1) rfl rfl M _
+    (noBinder_substVar s2 T2 rfl b hb)]
+  rw [eval_substVar s2 T2 (k := .UConst k2 T2) rfl rfl _ b hb]
+  have hk1T := hwf.1 false k1 T1 hT1
+  have hk1c := hwf.2.1 false k1 T1 hT1
+  have hk2T := hwf.1 false k2 T2 hT2
+  have hk2c := hwf.2.1 false k2 T2 hT2
+  simp only [__smtx_model_eval, lookup_push] at hk1T hk1c hk2T hk2c ⊢
+  set w1 := native_model_lookup M k1 T1
+  set w2 := native_model_lookup M k2 T2
+  obtain ⟨x, hx⟩ := hbool w1 w2 hk1T hk1c hk2T hk2c
+  rw [hx]
+  cases x
+  · exfalso
+    have he2 : __smtx_model_eval (native_model_push M s1 T1 w1) (.exists s2 T2 (.not b)) =
+        .Boolean true := by
+      classical
+      show (if _ : (∃ w : SmtValue, __smtx_typeof_value w = T2 ∧
+          __smtx_value_canonical (native_model_push M s1 T1 w1).usortDom w = true ∧
+          __smtx_model_eval (native_model_push (native_model_push M s1 T1 w1) s2 T2 w)
+            (.not b) = .Boolean true)
+        then SmtValue.Boolean true else SmtValue.Boolean false) = _
+      rw [dite_eq_left ⟨w2, hk2T, by rw [show (native_model_push M s1 T1 w1).usortDom = M.usortDom from rfl]; exact hk2c,
+        by simp only [__smtx_model_eval, hx]; rfl⟩]
+    have he : __smtx_model_eval M (.exists s1 T1 (.exists s2 T2 (.not b))) = .Boolean true := by
+      classical
+      show (if _ : (∃ w : SmtValue, __smtx_typeof_value w = T1 ∧
+          __smtx_value_canonical M.usortDom w = true ∧
+          __smtx_model_eval (native_model_push M s1 T1 w) (.exists s2 T2 (.not b)) =
+            .Boolean true)
+        then SmtValue.Boolean true else SmtValue.Boolean false) = _
+      rw [dite_eq_left ⟨w1, hk1T, hk1c, he2⟩]
+    rw [show __smtx_model_eval M (.not (.exists s1 T1 (.exists s2 T2 (.not b)))) =
+      __smtx_model_eval_not (__smtx_model_eval M (.exists s1 T1 (.exists s2 T2 (.not b))))
+        from rfl, he] at h
+    cases h
+  · rfl
+
 end Inox.Fresh

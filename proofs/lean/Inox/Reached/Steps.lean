@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Reached.Sound
 import Inox.Reached.PredSound
+import Inox.Reached.BodyInst2Sound
 
 namespace Inox.Bridge
 
@@ -2153,9 +2154,15 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
       (pathsOf r).lamClos (guardedCallsL r (dataOf r) Lc) Lc φ ||
       (pathsOf r).unreach (dataOf r) (sigsR r) (guardedCallsL r (dataOf r) Lc) φ ||
       R.isEmpty && predEq (dataOf r) (sigsR r)
-        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r.equations (propQuery r) r.fresh φ)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r.equations (propQuery r) r.fresh φ ||
+      R.isEmpty && (pathsOf r).bodyInst2 (dataOf r) (sigsR r) (guardedCallsL r (dataOf r) Lc) φ)
         = true → __smtx_model_eval M φ = SmtValue.Boolean true := by
     intro φ hφ
+    rcases Bool.or_eq_true_iff.mp hφ with hφ | hφ
+    swap
+    · simp only [Bool.and_eq_true, List.isEmpty_iff] at hφ
+      exact bodyInst2_sound hO hty hS hP (progPlain_programWithR_nil hpw hφ.1) hM hE hJ
+        (hSr ▸ hφ.2)
     rcases Bool.or_eq_true_iff.mp hφ with hφ | hφ
     swap
     · simp only [Bool.and_eq_true, List.isEmpty_iff] at hφ

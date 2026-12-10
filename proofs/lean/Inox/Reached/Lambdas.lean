@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Reached.PredCheck
+import Inox.Reached.BodyInst2
 
 namespace Inox.Bridge
 
@@ -686,7 +687,8 @@ def reachedCovered0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
   let ok := fun φ => guardedEq (funEqs r) J φ || p.assumed D S J φ ||
     p.assumedQuery D S Γ qs R.isEmpty φ || p.refined D S J Rr φ || p.refinedA D S Γ J Ra φ ||
     p.lamEq D Γ J Ls φ || R.isEmpty && p.bodyInst D S J φ || p.lamClos J Lc φ ||
-    p.unreach D S J φ || R.isEmpty && predEq D S Γ r.equations pq r.fresh φ
+    p.unreach D S J φ || R.isEmpty && predEq D S Γ r.equations pq r.fresh φ ||
+    R.isEmpty && p.bodyInst2 D S J φ
   let sub := (substituted r).filter fun q => ok q.2
   let inst := Std.HashSet.ofList (sub.map Prod.fst)
   let Qs := r.query.flatMap Inox.Instantiate.foralls
