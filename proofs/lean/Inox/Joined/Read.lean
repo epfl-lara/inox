@@ -2865,8 +2865,27 @@ def unintApps (us : List String) : Nat → Sexp → Sexp
     let args' := (a :: args).map (unintApps us n)
     if us.contains f then .expr (.expr [.atom "as", .atom "@", .atom "_"] :: .atom f :: args')
     else .expr (.atom f :: args')
+  -- a call of a function with type parameters, `((as f S) args)`
+  | n + 1, .expr (.expr [.atom "as", .atom f, srt] :: a :: args) =>
+    if us.contains f then
+      .expr (.expr [.atom "as", .atom "@", .atom "_"] :: .atom f :: (a :: args).map (unintApps us n))
+    else .expr ((.expr [.atom "as", .atom f, srt] :: a :: args).map (unintApps us n))
   | n + 1, .expr items => .expr (items.map (unintApps us n))
   | _, s => s
+
+/-- Every call of `f` in `s`, `n` deep, is `((as f S) xs)` of variables `xs` whose sorts in
+`decl` are the sorts `ps` of its parameters, and `f` is mentioned nowhere else: the type
+parameters of `f` are then the sorts that they are named as, at every call. -/
+def parCallsOk (f : String) (ps : List Sexp) (decl : List (String × Sexp)) : Nat → Sexp → Bool
+  | 0, _ => false
+  | _, .atom a => a != f
+  | n + 1, .expr (.expr [.atom "as", .atom g, _] :: args) =>
+    if g == f then
+      args.length == ps.length && (args.zip ps).all fun
+        | (.atom x, p) => decl.lookup x == some p
+        | _ => false
+    else args.all (parCallsOk f ps decl n)
+  | n + 1, .expr items => items.all (parCallsOk f ps decl n)
 
 /-- The declarations of the datatypes of a declaration of mutually recursive ones, one by one,
 which are the same sorts of the program. -/
@@ -3152,7 +3171,21 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
   -- that definitions call are called in the program, where they have interpretations, since
   -- a body doesn't bind variables
   let called := calledIn definitions
-  let unints := (unintsOf definitions).filter fun (f, _, _) => !called f
+  let unints0 := (unintsOf definitions).filter fun (f, _, _) => !called f
+  -- an uninterpreted function whose type parameters are sorts of the variables of the input,
+  -- which Inox declares over the uninterpreted sorts that it mentions, and that the input only
+  -- calls at these sorts (`parCallsOk`): it is the function of these sorts
+  let declSorts : List (String × Sexp) := symbols.filterMap fun
+    | .expr [.atom x, .atom "variable", _, _, srt] => some (x, srt)
+    | _ => none
+  let parUnints := definitions.filterMap fun
+    | .expr [.atom "declare-fun",
+        .expr [.atom "par", .expr tps, .expr [.atom f, .expr ps@(_ :: _), ret]]] =>
+      if !called f && tps.all (fun tp => declSorts.any (·.2 == tp)) &&
+          (input.filter fun | .expr (.atom "constraint" :: _) => true | _ => false).all
+            (parCallsOk f ps declSorts 1000) then some (f, ps, ret) else none
+    | _ => none
+  let unints := unints0 ++ parUnints
   let us := unints.map (·.1)
   let decls := (definitions.filter fun | .expr (.atom "declare-fun" :: _) => true | _ => false).length
   let definitions0 := definitions
@@ -3264,14 +3297,18 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
     let named : Option (List (String × Sexp)) := ps.mapM fun
       | .expr [.atom x, s] => some (x, s)
       | _ => none
-    let U ← orThrow (Inox.Input.readSortTy c [] 100 ret) why
+    -- a sort of the input that no definition declares is a type parameter (`uninterpTy`)
+    let sortTy (s : Sexp) : Option Ty := (Inox.Input.readSortTy c [] 100 s).orElse fun _ =>
+      match s with
+      | .atom _ => uninterpTy t s
+      | _ => none
+    let U ← orThrow (sortTy ret) why
     let T ← match named with
       | some nps => do
-        let ts ← orThrow (nps.mapM fun (x, s) =>
-          (Inox.Input.readSortTy c [] 100 s).map (Param.Param x)) why
+        let ts ← orThrow (nps.mapM fun (x, s) => (sortTy s).map (Param.Param x)) why
         pure (Ty.PiType ts U)
       | none => do
-        let T := Ty.FunctionType (← orThrow (ps.mapM (Inox.Input.readSortTy c [] 100)) why) U
+        let T := Ty.FunctionType (← orThrow (ps.mapM sortTy) why) U
         if closedRefs 100 T then pure T else throw why
     match plainTy T with
     | .FunctionType Ts U' =>
