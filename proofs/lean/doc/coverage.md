@@ -11,7 +11,7 @@ prints.
 
 ## Expressions of the semantics
 
-The constructors of `Expr` in `proofs/semantics/Inox/Semantics.lean`. 112 in all: 90 lowered, 22 none.
+The constructors of `Expr` in `proofs/semantics/Inox/Semantics.lean`. 112 in all: 101 lowered, 11 none.
 
 | Name | State | Witness | Note |
 | --- | --- | --- | --- |
@@ -74,17 +74,17 @@ The constructors of `Expr` in `proofs/semantics/Inox/Semantics.lean`. 112 in all
 | `BVToInt` | lowered | `smtlib3/expressions/bitvectors.smt3` |  |
 | `IntToBV` | lowered | `smtlib3/expressions/bitvectors.smt3` |  |
 | `FPEquals` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted. |
-| `FPAdd` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPSub` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPUMinus` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPFMA` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPMul` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPDiv` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPAbs` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPMax` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPMin` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPRound` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `Sqrt` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPAdd` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to a call of a function of Logos that stands for it on the code of its rounding mode and the bits of its operands, for formats of at least one bit of exponent and two of significand; what cvc5 proves about that function stays trusted. |
+| `FPSub` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to a call of a function of Logos that stands for it on the code of its rounding mode and the bits of its operands, for formats of at least one bit of exponent and two of significand; what cvc5 proves about that function stays trusted. |
+| `FPUMinus` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to a call of a function of Logos that stands for it on the code of its rounding mode and the bits of its operands, for formats of at least one bit of exponent and two of significand; what cvc5 proves about that function stays trusted. |
+| `FPFMA` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to a call of a function of Logos that stands for it on the code of its rounding mode and the bits of its operands, for formats of at least one bit of exponent and two of significand; what cvc5 proves about that function stays trusted. |
+| `FPMul` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to a call of a function of Logos that stands for it on the code of its rounding mode and the bits of its operands, for formats of at least one bit of exponent and two of significand; what cvc5 proves about that function stays trusted. |
+| `FPDiv` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to a call of a function of Logos that stands for it on the code of its rounding mode and the bits of its operands, for formats of at least one bit of exponent and two of significand; what cvc5 proves about that function stays trusted. |
+| `FPAbs` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to a call of a function of Logos that stands for it on the code of its rounding mode and the bits of its operands, for formats of at least one bit of exponent and two of significand; what cvc5 proves about that function stays trusted. |
+| `FPMax` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to a call of a function of Logos that stands for it on the code of its rounding mode and the bits of its operands, for formats of at least one bit of exponent and two of significand; what cvc5 proves about that function stays trusted. |
+| `FPMin` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to a call of a function of Logos that stands for it on the code of its rounding mode and the bits of its operands, for formats of at least one bit of exponent and two of significand; what cvc5 proves about that function stays trusted. |
+| `FPRound` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to a call of a function of Logos that stands for it on the code of its rounding mode and the bits of its operands, for formats of at least one bit of exponent and two of significand; what cvc5 proves about that function stays trusted. |
+| `Sqrt` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to a call of a function of Logos that stands for it on the code of its rounding mode and the bits of its operands, for formats of at least one bit of exponent and two of significand; what cvc5 proves about that function stays trusted. |
 | `FPCast` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
 | `FPFromBinary` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
 | `FPToBV` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
