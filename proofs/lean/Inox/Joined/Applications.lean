@@ -4956,8 +4956,13 @@ private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 
     rw [sigsR, List.map_append] at hnd
     rcases appTy_cases hT with ⟨x, hf, -⟩ | ⟨-, x, -, hf, -⟩ | ⟨-, -, hgl⟩ | ⟨-, -, -, hwl⟩
     rotate_right
-    · exact absurd rfl ((waCheck_names (hwac _ (Inox.Lowered.mem_of_lookup hwl))).2.2 _
-        (List.of_mem_zip hp).1)
+    · -- a function of the query that the certificate states applies function values
+      obtain ⟨Ts, U, hTU, -, -, -, hfw, -⟩ := waCheck_spec (hwac _ (Inox.Lowered.mem_of_lookup hwl))
+      simp only at hTU
+      subst hTU
+      obtain ⟨-, -, hres, hSD, ⟨Ts', hps, hTs'⟩, -⟩ :=
+        waFree_spec (hfw _ (List.of_mem_zip hp).1) rfl
+      exact appGraph_ty hD hT hSD hps hTs' hdm (.inl hres)
     rotate_right
     · exact absurd rfl ((gtCheck_names (hgtc _ (Inox.Lowered.mem_of_lookup hgl))).2.2 _
         (List.of_mem_zip hp).1)
@@ -5104,7 +5109,9 @@ private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 
       ⟨q', hq', hqe'⟩ | ⟨t, ht, hte⟩ | ⟨q, hq, hqe⟩
     rotate_right
     rotate_right
-    · exact (gtwa_names hgtc hwac ht).2.2 _ (List.of_mem_zip hp).1 hte.symm
+    · rcases List.mem_append.mp ht with ht | ht
+      · exact (gtCheck_names (hgtc _ ht)).2.2 _ (List.of_mem_zip hp).1 hte.symm
+      · exact ha (by rw [← hte]; exact wa_apps hwac ht (List.of_mem_zip hp).1 hte.symm)
     · exact (lamFree_spec (hlmc q hq)).2.2.2.2.2.2.2.2.2 _ (List.of_mem_zip hp).1 hqe.symm
     · obtain ⟨Ts, U, -, hgT, -⟩ := appCheckL_spec (hψ _ hx)
       apply ha
@@ -6007,7 +6014,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
             ⟨c, hc, he⟩ | ⟨q', hq', hqe'⟩ | ⟨t, ht, hte⟩ | ⟨q, hq, hqe⟩
           rotate_right
           rotate_right
-          · exact (gtwa_names hgtc hwac ht).2.2 _ hs hte.symm
+          · exact absurd ((gtwa_names hgtc hwac ht).2.2 _ hs hte.symm).1 (by simp [hsA])
           · exact (lamFree_spec (hlmc q hq)).2.2.2.2.2.2.2.2.2 _ hs hqe.symm
           · exact hnψ _ hx rfl
           · exact hnψr _ hx rfl
@@ -6059,7 +6066,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
             ⟨c, hc, he⟩ | ⟨q', hq', hqe'⟩ | ⟨t, ht, hte⟩ | ⟨q, hq, hqe⟩
           rotate_right
           rotate_right
-          · exact (gtwa_names hgtc hwac ht).2.2 _ hs hte.symm
+          · exact absurd ((gtwa_names hgtc hwac ht).2.2 _ hs hte.symm).2 (by simp [hsF])
           · exact (lamFree_spec (hlmc q hq)).2.2.2.2.2.2.2.2.2 _ hs hqe.symm
           · exact hnψ _ hx rfl
           · exact hnψr _ hx rfl
