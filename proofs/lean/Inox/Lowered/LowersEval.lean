@@ -88,7 +88,8 @@ theorem fevalA_cmp {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int}
         | .OutOfFuel => .OutOfFuel)
       | .Stuck => .Stuck
       | .OutOfFuel => .OutOfFuel) := by
-  cases c <;> simp only [FpCmp.expr, FpCmp.sem, fevalA]
+  cases c <;> simp only [FpCmp.expr, FpCmp.sem, fevalA] <;>
+    cases fevalA A G O P fuel env a <;> (try cases fevalA A G O P fuel env b) <;> rfl
 
 /-- A test of a class of floating-point numbers evaluates its operand, then tests it. -/
 theorem fevalA_cls {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
@@ -97,7 +98,7 @@ theorem fevalA_cls {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int}
       | .Ok va => fp_class c va
       | .Stuck => .Stuck
       | .OutOfFuel => .OutOfFuel) := by
-  cases c <;> simp only [fpClassExpr, fevalA]
+  cases c <;> simp only [fpClassExpr, fevalA] <;> cases fevalA A G O P fuel env a <;> rfl
 
 theorem fp_rel_bool {rel : FPRel} {a b v : Value} (h : fp_rel rel a b = .Ok v) :
     ∃ r, v = .BoolV r := by
@@ -106,7 +107,7 @@ theorem fp_rel_bool {rel : FPRel} {a b v : Value} (h : fp_rel rel a b = .Ok v) :
   all_goals first | (cases h; exact ⟨_, rfl⟩) | cases h
 
 theorem fpCmp_bool {c : FpCmp} {a b v : Value} (h : c.sem a b = .Ok v) : ∃ r, v = .BoolV r := by
-  cases c <;> exact fp_rel_bool h
+  cases c <;> simp only [FpCmp.sem] at h <;> exact fp_rel_bool h
 
 theorem fp_class_bool {c : FPClass} {a v : Value} (h : fp_class c a = .Ok v) :
     ∃ r, v = .BoolV r := by
