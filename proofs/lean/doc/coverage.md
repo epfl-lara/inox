@@ -11,7 +11,7 @@ prints.
 
 ## Expressions of the semantics
 
-The constructors of `Expr` in `proofs/semantics/Inox/Semantics.lean`. 112 in all: 72 lowered, 40 none.
+The constructors of `Expr` in `proofs/semantics/Inox/Semantics.lean`. 112 in all: 90 lowered, 22 none.
 
 | Name | State | Witness | Note |
 | --- | --- | --- | --- |
@@ -29,15 +29,15 @@ The constructors of `Expr` in `proofs/semantics/Inox/Semantics.lean`. 112 in all
 | `BVLiteral` | lowered | `smtlib3/expressions/bitvectors.smt3` |  |
 | `IntegerLiteral` | lowered | `smtlib3/expressions/strings.smt3` |  |
 | `FractionLiteral` | lowered | `smtlib3/expressions/floating-point.smt3` |  |
-| `FPLiteral` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPLiteral` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to the bit-vector of its bits. |
 | `BooleanLiteral` | lowered | `smtlib3/expressions/tuples.smt3` |  |
 | `StringLiteral` | lowered | `smtlib3/expressions/strings.smt3` |  |
 | `UnitLiteral` | lowered | `smtlib3/expressions/unit-literal.smt3` | Through the variables of the unit type (`LK.unit`); the functions of `Unit` are outside the fragment of the bridge. Inox lowers the literal to the constructor of its datatype `Unit`, as the checkers do. |
-| `RoundNearestTiesToEven` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `RoundNearestTiesToAway` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `RoundTowardPositive` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `RoundTowardNegative` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `RoundTowardZero` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `RoundNearestTiesToEven` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to the bit-vector of its code. |
+| `RoundNearestTiesToAway` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to the bit-vector of its code. |
+| `RoundTowardPositive` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to the bit-vector of its code. |
+| `RoundTowardNegative` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to the bit-vector of its code. |
+| `RoundTowardZero` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to the bit-vector of its code. |
 | `ADT` | lowered | `tip/UNSAT/LambdaPointers-Issue115.tip` |  |
 | `IsConstructor` | lowered | `tip/UNSAT/LambdaPointers-Issue115.tip` |  |
 | `ADTSelector` | lowered | `tip/UNSAT/LambdaPointers-Issue115.tip` |  |
@@ -73,7 +73,7 @@ The constructors of `Expr` in `proofs/semantics/Inox/Semantics.lean`. 112 in all
 | `BVSignedToUnsigned` | lowered | `smtlib3/expressions/bitvectors.smt3` |  |
 | `BVToInt` | lowered | `smtlib3/expressions/bitvectors.smt3` |  |
 | `IntToBV` | lowered | `smtlib3/expressions/bitvectors.smt3` |  |
-| `FPEquals` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPEquals` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted. |
 | `FPAdd` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
 | `FPSub` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
 | `FPUMinus` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
@@ -89,17 +89,17 @@ The constructors of `Expr` in `proofs/semantics/Inox/Semantics.lean`. 112 in all
 | `FPFromBinary` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
 | `FPToBV` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
 | `FPToReal` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPLessThan` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPGreaterThan` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPLessEquals` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPGreaterEquals` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPIsZero` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPIsInfinite` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPIsNaN` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPIsNegative` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPIsPositive` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPIsNormal` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
-| `FPIsSubnormal` | none | `smtlib3/expressions/floating-point.smt3` | Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones. |
+| `FPLessThan` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted. |
+| `FPGreaterThan` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted. |
+| `FPLessEquals` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted. |
+| `FPGreaterEquals` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted. |
+| `FPIsZero` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted. |
+| `FPIsInfinite` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted. |
+| `FPIsNaN` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted. |
+| `FPIsNegative` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted. |
+| `FPIsPositive` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted. |
+| `FPIsNormal` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted. |
+| `FPIsSubnormal` | lowered | `smtlib3/expressions/floating-point.smt3` | Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted. |
 | `Tuple` | lowered | `smtlib3/expressions/tuples.smt3` |  |
 | `TupleSelect` | lowered | `smtlib3/expressions/tuples.smt3` |  |
 | `FiniteSet` | lowered | `smtlib3/expressions/sets.smt3` |  |

@@ -14,15 +14,15 @@ expression	CharLiteral	lowered	smtlib3/expressions/chars-and-unit.smt3
 expression	BVLiteral	lowered	smtlib3/expressions/bitvectors.smt3	
 expression	IntegerLiteral	lowered	smtlib3/expressions/strings.smt3	
 expression	FractionLiteral	lowered	smtlib3/expressions/floating-point.smt3	
-expression	FPLiteral	none	smtlib3/expressions/floating-point.smt3	Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones.
+expression	FPLiteral	lowered	smtlib3/expressions/floating-point.smt3	Lowered to the bit-vector of its bits.
 expression	BooleanLiteral	lowered	smtlib3/expressions/tuples.smt3	
 expression	StringLiteral	lowered	smtlib3/expressions/strings.smt3	
 expression	UnitLiteral	lowered	smtlib3/expressions/unit-literal.smt3	Through the variables of the unit type (`LK.unit`); the functions of `Unit` are outside the fragment of the bridge. Inox lowers the literal to the constructor of its datatype `Unit`, as the checkers do.
-expression	RoundNearestTiesToEven	none	smtlib3/expressions/floating-point.smt3	Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones.
-expression	RoundNearestTiesToAway	none	smtlib3/expressions/floating-point.smt3	Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones.
-expression	RoundTowardPositive	none	smtlib3/expressions/floating-point.smt3	Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones.
-expression	RoundTowardNegative	none	smtlib3/expressions/floating-point.smt3	Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones.
-expression	RoundTowardZero	none	smtlib3/expressions/floating-point.smt3	Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones.
+expression	RoundNearestTiesToEven	lowered	smtlib3/expressions/floating-point.smt3	Lowered to the bit-vector of its code.
+expression	RoundNearestTiesToAway	lowered	smtlib3/expressions/floating-point.smt3	Lowered to the bit-vector of its code.
+expression	RoundTowardPositive	lowered	smtlib3/expressions/floating-point.smt3	Lowered to the bit-vector of its code.
+expression	RoundTowardNegative	lowered	smtlib3/expressions/floating-point.smt3	Lowered to the bit-vector of its code.
+expression	RoundTowardZero	lowered	smtlib3/expressions/floating-point.smt3	Lowered to the bit-vector of its code.
 expression	ADT	lowered	tip/UNSAT/LambdaPointers-Issue115.tip	
 expression	IsConstructor	lowered	tip/UNSAT/LambdaPointers-Issue115.tip	
 expression	ADTSelector	lowered	tip/UNSAT/LambdaPointers-Issue115.tip	
@@ -58,7 +58,7 @@ expression	BVUnsignedToSigned	lowered	smtlib3/expressions/bitvectors.smt3
 expression	BVSignedToUnsigned	lowered	smtlib3/expressions/bitvectors.smt3	
 expression	BVToInt	lowered	smtlib3/expressions/bitvectors.smt3	
 expression	IntToBV	lowered	smtlib3/expressions/bitvectors.smt3	
-expression	FPEquals	none	smtlib3/expressions/floating-point.smt3	Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones.
+expression	FPEquals	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted.
 expression	FPAdd	none	smtlib3/expressions/floating-point.smt3	Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones.
 expression	FPSub	none	smtlib3/expressions/floating-point.smt3	Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones.
 expression	FPUMinus	none	smtlib3/expressions/floating-point.smt3	Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones.
@@ -74,17 +74,17 @@ expression	FPCast	none	smtlib3/expressions/floating-point.smt3	Floating-point nu
 expression	FPFromBinary	none	smtlib3/expressions/floating-point.smt3	Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones.
 expression	FPToBV	none	smtlib3/expressions/floating-point.smt3	Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones.
 expression	FPToReal	none	smtlib3/expressions/floating-point.smt3	Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones.
-expression	FPLessThan	none	smtlib3/expressions/floating-point.smt3	Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones.
-expression	FPGreaterThan	none	smtlib3/expressions/floating-point.smt3	Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones.
-expression	FPLessEquals	none	smtlib3/expressions/floating-point.smt3	Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones.
-expression	FPGreaterEquals	none	smtlib3/expressions/floating-point.smt3	Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones.
-expression	FPIsZero	none	smtlib3/expressions/floating-point.smt3	Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones.
-expression	FPIsInfinite	none	smtlib3/expressions/floating-point.smt3	Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones.
-expression	FPIsNaN	none	smtlib3/expressions/floating-point.smt3	Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones.
-expression	FPIsNegative	none	smtlib3/expressions/floating-point.smt3	Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones.
-expression	FPIsPositive	none	smtlib3/expressions/floating-point.smt3	Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones.
-expression	FPIsNormal	none	smtlib3/expressions/floating-point.smt3	Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones.
-expression	FPIsSubnormal	none	smtlib3/expressions/floating-point.smt3	Floating-point numbers are not lowered: Logos doesn't read them, and cvc5 gives its steps about them as trusted ones.
+expression	FPLessThan	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted.
+expression	FPGreaterThan	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted.
+expression	FPLessEquals	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted.
+expression	FPGreaterEquals	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted.
+expression	FPIsZero	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted.
+expression	FPIsInfinite	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted.
+expression	FPIsNaN	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted.
+expression	FPIsNegative	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted.
+expression	FPIsPositive	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted.
+expression	FPIsNormal	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted.
+expression	FPIsSubnormal	lowered	smtlib3/expressions/floating-point.smt3	Lowered to a call of a function of Logos that stands for it on the bits of its operands; what cvc5 proves about that function stays trusted.
 expression	Tuple	lowered	smtlib3/expressions/tuples.smt3	
 expression	TupleSelect	lowered	smtlib3/expressions/tuples.smt3	
 expression	FiniteSet	lowered	smtlib3/expressions/sets.smt3	
