@@ -2226,19 +2226,37 @@ theorem fp_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {g : Id}
 numbers are bit-vectors. -/
 theorem fpFn_params_bv (o : Inox.Lowered.FpFn) : ∀ T ∈ o.params, ∃ w, T = .BVType false w := by
   intro T hT
-  cases o <;> exact ⟨_, List.eq_of_mem_replicate hT⟩
+  cases o <;> simp only [Inox.Lowered.FpFn.params, List.mem_cons] at hT <;>
+    first
+      | exact ⟨_, List.eq_of_mem_replicate hT⟩
+      | (rcases hT with rfl | hT
+         · exact ⟨_, rfl⟩
+         · exact ⟨_, List.eq_of_mem_replicate hT⟩)
 
 /-- The results of an operation on floating-point numbers are of the type of the result of the
 function of Logos that stands for it. -/
 theorem fpFn_ret_ty {D : List Data} {o : Inox.Lowered.FpFn} {vs : List Value} {v : Value}
     (hv : o.graph vs = .Ok v) : HasV D v o.ret := by
+  have hb : ∀ {e s x : Int}, Inox.Lowered.fpBits e s x = .Ok v →
+      HasV D v (.BVType false (e + s)) := by
+    intro e s x h
+    unfold Inox.Lowered.fpBits at h
+    split at h
+    · next hx => cases h; exact ⟨rfl, rfl, hx⟩
+    · cases h
   unfold Inox.Lowered.FpFn.graph at hv
   split at hv
   · obtain ⟨r, rfl⟩ := Inox.Lowered.fpCmp_bool hv
     simp [HasV, Inox.Lowered.FpFn.ret]
   · obtain ⟨r, rfl⟩ := Inox.Lowered.fp_class_bool hv
     simp [HasV, Inox.Lowered.FpFn.ret]
-  · cases hv
+  · exact hb hv
+  · exact hb hv
+  all_goals first
+    | cases hv
+    | (split at hv
+       · exact hb hv
+       · cases hv)
 
 /-- Values of bit-vector types with the same SMT values are the same. -/
 theorem bv_args_eq {D : List Data} {vs vs' : List Value} {Ts : List Ty}

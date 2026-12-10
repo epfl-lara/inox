@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered.Eval
+import Inox.Lowered.FpRange
 
 namespace Inox.Lowered
 
@@ -114,6 +115,104 @@ theorem fp_class_bool {c : FPClass} {a v : Value} (h : fp_class c a = .Ok v) :
   unfold fp_class at h
   repeat' split at h
   all_goals first | (cases h; exact ⟨_, rfl⟩) | cases h
+
+theorem feval_rmA_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {r : Expr} {m : RoundingMode} (h : feval_rmA A G O P fuel env r = .Ok m) :
+    fevalA A G O P fuel env r = .Ok (.RoundingModeV m) := by
+  rw [feval_rmA] at h
+  split at h
+  · split at h
+    · cases h; assumption
+    · cases h
+  · cases h
+  · cases h
+
+theorem fp_binary_ok {op : FPOp} {m : RoundingMode} {a b v : Value}
+    (h : fp_binary op m a b = .Ok v) :
+    ∃ e s x y, a = .FPV e s x ∧ b = .FPV e s y ∧ v = .FPV e s (fp_op op m e s x y) := by
+  unfold fp_binary at h
+  split at h
+  · split at h
+    · split at h
+      · next hes =>
+        obtain ⟨rfl, rfl⟩ := hes
+        cases h
+        exact ⟨_, _, _, _, rfl, rfl, rfl⟩
+      · cases h
+    · cases h
+  · cases h
+
+theorem fevalA_un_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {u : FpU} {a : Expr} {v : Value} (h : fevalA A G O P fuel env (u.expr a) = .Ok v) :
+    ∃ e s x, fevalA A G O P fuel env a = .Ok (.FPV e s x) ∧ v = .FPV e s (u.op e s x) := by
+  cases u <;> simp only [FpU.expr, fevalA] at h <;> split at h <;> (try split at h) <;>
+    first | (cases h; exact ⟨_, _, _, ‹_›, rfl⟩) | cases h
+
+theorem fevalA_bin_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {o : FpB} {a b : Expr} {v : Value} (h : fevalA A G O P fuel env (o.expr a b) = .Ok v) :
+    ∃ va vb, fevalA A G O P fuel env a = .Ok va ∧ fevalA A G O P fuel env b = .Ok vb ∧
+      fp_binary o.op .RNE va vb = .Ok v := by
+  cases o <;> simp only [FpB.expr, fevalA] at h <;> split at h <;> (try split at h) <;>
+    first | exact ⟨_, _, ‹_›, ‹_›, h⟩ | cases h
+
+theorem fevalA_run_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {u : FpRU} {r a : Expr} {v : Value} (h : fevalA A G O P fuel env (u.expr r a) = .Ok v) :
+    ∃ m e s x, fevalA A G O P fuel env r = .Ok (.RoundingModeV m) ∧
+      fevalA A G O P fuel env a = .Ok (.FPV e s x) ∧ v = .FPV e s (u.op m e s x) := by
+  cases u <;> simp only [FpRU.expr, fevalA] at h <;> split at h <;> (try split at h) <;>
+    (try split at h) <;>
+    first | (cases h; exact ⟨_, _, _, _, feval_rmA_ok ‹_›, ‹_›, rfl⟩) | cases h
+
+theorem fevalA_rbin_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {o : FpRB} {r a b : Expr} {v : Value} (h : fevalA A G O P fuel env (o.expr r a b) = .Ok v) :
+    ∃ m va vb, fevalA A G O P fuel env r = .Ok (.RoundingModeV m) ∧
+      fevalA A G O P fuel env a = .Ok va ∧ fevalA A G O P fuel env b = .Ok vb ∧
+      fp_binary o.op m va vb = .Ok v := by
+  cases o <;> simp only [FpRB.expr, fevalA] at h <;> split at h <;> (try split at h) <;>
+    (try split at h) <;>
+    first | exact ⟨_, _, _, feval_rmA_ok ‹_›, ‹_›, ‹_›, h⟩ | cases h
+
+theorem fevalA_fma_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {r a b c : Expr} {v : Value} (h : fevalA A G O P fuel env (.FPFMA r a b c) = .Ok v) :
+    ∃ m e s x y z, fevalA A G O P fuel env r = .Ok (.RoundingModeV m) ∧
+      fevalA A G O P fuel env a = .Ok (.FPV e s x) ∧ fevalA A G O P fuel env b = .Ok (.FPV e s y) ∧
+      fevalA A G O P fuel env c = .Ok (.FPV e s z) ∧ v = .FPV e s (fp_fma m e s x y z) := by
+  simp only [fevalA] at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (rename_i hes
+       obtain ⟨⟨rfl, rfl⟩, rfl, rfl⟩ := hes
+       cases h
+       exact ⟨_, _, _, _, _, _, feval_rmA_ok ‹_›, ‹_›, ‹_›, ‹_›, rfl⟩)
+
+theorem fp_has {T : Id → Option (Id × List Ty × List LK)} {e s x : Int}
+    (h : Has T Cd (.fp e s) (.FPV e s x)) : 0 ≤ x ∧ x < 2 ^ (e + s).toNat := by
+  cases h; assumption
+
+theorem fpBits_ok {e s x : Int} (hes : 1 ≤ e ∧ 2 ≤ s) (h : 0 ≤ x ∧ x < 2 ^ (e + s).toNat) :
+    fpBits e s x = .Ok (.BVV false (e + s) x) := by
+  unfold fpBits; rw [if_pos ⟨by omega, h⟩]
+
+/-- The bits that an operation on floating-point numbers gives on bits of the format are bits of
+the format (`Inox/Lowered/FpRange.lean`). -/
+theorem fp_res {e s r : Int} (hes : 1 ≤ e ∧ 2 ≤ s) (h : FpRange.InR e s r) :
+    0 ≤ r ∧ r < 2 ^ (e + s).toNat := (FpRange.inR_iff (by omega)).1 h
+
+theorem fp_arg {e s x : Int} (hes : 1 ≤ e ∧ 2 ≤ s) (h : 0 ≤ x ∧ x < 2 ^ (e + s).toNat) :
+    FpRange.InR e s x := (FpRange.inR_iff (by omega)).2 h
+
+theorem fpU_range {u : FpU} {e s x : Int} (hes : 1 ≤ e ∧ 2 ≤ s) (hx : FpRange.InR e s x) :
+    FpRange.InR e s (u.op e s x) := by
+  cases u
+  · exact FpRange.fp_neg_range hes.1 hes.2 hx
+  · exact FpRange.fp_abs_range hes.1 hes.2 hx
+
+theorem fpRU_range {u : FpRU} {m : RoundingMode} {e s x : Int} (hes : 1 ≤ e ∧ 2 ≤ s)
+    (hx : FpRange.InR e s x) : FpRange.InR e s (u.op m e s x) := by
+  cases u
+  · exact FpRange.fp_sqrt_range hes.1 hes.2 hx
+  · exact FpRange.fp_round_integral_range hes.1 hes.2 hx
 
 /-- A call without type arguments doesn't read the types of its environment. -/
 theorem fcall_nil_tenv {G : Graph} {O : Oracle} {P : Program} {n : Int} (f : Id)
@@ -2178,6 +2277,114 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       exact hv
     · cases hv
     · cases hv
+  | @fpUn _ u es ss g tps a a' hg hes _ iha =>
+    refine ⟨?_, fun hp => by cases u <;> simp [Inox.FMono.propForm, FpU.expr] at hp⟩
+    replace iha := iha.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨e0, s0, x, ha, rfl⟩ := fevalA_un_ok hv
+    obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ ha
+    obtain ⟨x', hx', rfl⟩ := ra
+    cases hx'
+    have hr := fp_res hes (fpU_range (u := u) hes (fp_arg hes (fp_has hka)))
+    refine ⟨.fp hr, _, ⟨_, rfl, rfl⟩, max Bf (max Ne1 2),
+      fun hu => by have := Ue1 hu; omega, fun f hf => ?_⟩
+    simp only [fevalA, feval_listA, e1 f (by omega)]
+    rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
+    exact fpBits_ok hes hr
+  | @fpBin _ o es ss g tps a a' b b' hg hes _ _ iha ihb =>
+    refine ⟨?_, fun hp => by cases o <;> simp [Inox.FMono.propForm, FpB.expr] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨va, vb, ha, hb, hv⟩ := fevalA_bin_ok hv
+    obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ ha
+    obtain ⟨hkb, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ hb
+    obtain ⟨x, rfl, rfl⟩ := ra
+    obtain ⟨y, rfl, rfl⟩ := rb
+    obtain ⟨e0, s0, x0, y0, hx0, hy0, rfl⟩ := fp_binary_ok hv
+    cases hx0
+    cases hy0
+    have hr := fp_res hes (FpRange.fp_op_range (op := o.op) (rm := .RNE) hes.1 hes.2
+      (fp_arg hes (fp_has hka)) (fp_arg hes (fp_has hkb)))
+    refine ⟨.fp hr, _, ⟨_, rfl, rfl⟩, max Bf (max (max Ne1 Ne2) 2),
+      fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
+    simp only [fevalA, feval_listA, e1 f (by omega), e2 f (by omega)]
+    rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
+    exact fpBits_ok hes hr
+  | @fpRUn _ u es ss g tps r r' a a' hg hes _ _ ihr iha =>
+    refine ⟨?_, fun hp => by cases u <;> simp [Inox.FMono.propForm, FpRU.expr] at hp⟩
+    replace ihr := ihr.1
+    replace iha := iha.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨m, e0, s0, x, hrm, ha, rfl⟩ := fevalA_run_ok hv
+    obtain ⟨-, vr', rr, Ne0, Ue0, e0'⟩ := ihr Bf env env' hΓ hTy fuel hfn _ hrm
+    obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ ha
+    obtain ⟨m', hm', rfl⟩ := rr
+    cases hm'
+    obtain ⟨x', hx', rfl⟩ := ra
+    cases hx'
+    have hr := fp_res hes (fpRU_range (u := u) (m := m) hes (fp_arg hes (fp_has hka)))
+    refine ⟨.fp hr, _, ⟨_, rfl, rfl⟩, max Bf (max (max Ne0 Ne1) 2),
+      fun hu => by have := Ue0 hu; have := Ue1 hu; omega, fun f hf => ?_⟩
+    simp only [fevalA, feval_listA, e0' f (by omega), e1 f (by omega)]
+    rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
+    simp only [FpFn.graph, rmOfCode_rmCode]
+    exact fpBits_ok hes hr
+  | @fpRBin _ o es ss g tps r r' a a' b b' hg hes _ _ _ ihr iha ihb =>
+    refine ⟨?_, fun hp => by cases o <;> simp [Inox.FMono.propForm, FpRB.expr] at hp⟩
+    replace ihr := ihr.1
+    replace iha := iha.1
+    replace ihb := ihb.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨m, va, vb, hrm, ha, hb, hv⟩ := fevalA_rbin_ok hv
+    obtain ⟨-, vr', rr, Ne0, Ue0, e0'⟩ := ihr Bf env env' hΓ hTy fuel hfn _ hrm
+    obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ ha
+    obtain ⟨hkb, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ hb
+    obtain ⟨m', hm', rfl⟩ := rr
+    cases hm'
+    obtain ⟨x, rfl, rfl⟩ := ra
+    obtain ⟨y, rfl, rfl⟩ := rb
+    obtain ⟨e0, s0, x0, y0, hx0, hy0, rfl⟩ := fp_binary_ok hv
+    cases hx0
+    cases hy0
+    have hr := fp_res hes (FpRange.fp_op_range (op := o.op) (rm := m) hes.1 hes.2
+      (fp_arg hes (fp_has hka)) (fp_arg hes (fp_has hkb)))
+    refine ⟨.fp hr, _, ⟨_, rfl, rfl⟩, max Bf (max (max Ne0 (max Ne1 Ne2)) 2),
+      fun hu => by have := Ue0 hu; have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
+    simp only [fevalA, feval_listA, e0' f (by omega), e1 f (by omega), e2 f (by omega)]
+    rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
+    simp only [FpFn.graph, rmOfCode_rmCode]
+    exact fpBits_ok hes hr
+  | @fpFma _ es ss g tps r r' a a' b b' c c' hg hes _ _ _ _ ihr iha ihb ihc =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihr := ihr.1
+    replace iha := iha.1
+    replace ihb := ihb.1
+    replace ihc := ihc.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨m, e0, s0, x, y, z, hrm, ha, hb, hc, rfl⟩ := fevalA_fma_ok hv
+    obtain ⟨-, vr', rr, Ne0, Ue0, e0'⟩ := ihr Bf env env' hΓ hTy fuel hfn _ hrm
+    obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ ha
+    obtain ⟨hkb, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ hb
+    obtain ⟨hkc, vc', rc, Ne3, Ue3, e3⟩ := ihc Bf env env' hΓ hTy fuel hfn _ hc
+    obtain ⟨m', hm', rfl⟩ := rr
+    cases hm'
+    obtain ⟨x', hx', rfl⟩ := ra
+    cases hx'
+    obtain ⟨y', hy', rfl⟩ := rb
+    cases hy'
+    obtain ⟨z', hz', rfl⟩ := rc
+    cases hz'
+    have hr := fp_res hes (FpRange.fp_fma_range (rm := m) (x := x) (y := y) hes.1 hes.2
+      (fp_arg hes (fp_has hkc)))
+    refine ⟨.fp hr, _, ⟨_, rfl, rfl⟩, max Bf (max (max (max Ne0 Ne1) (max Ne2 Ne3)) 2),
+      fun hu => by have := Ue0 hu; have := Ue1 hu; have := Ue2 hu; have := Ue3 hu; omega,
+      fun f hf => ?_⟩
+    simp only [fevalA, feval_listA, e0' f (by omega), e1 f (by omega), e2 f (by omega),
+      e3 f (by omega)]
+    rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
+    simp only [FpFn.graph, rmOfCode_rmCode]
+    exact fpBits_ok hes hr
   | @lam _ ps b c h n caps tps hl hcap =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv

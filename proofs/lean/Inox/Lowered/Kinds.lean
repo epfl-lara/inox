@@ -319,29 +319,125 @@ def fpClassExpr : FPClass → Expr → Expr
   | .NormalClass => .FPIsNormal
   | .SubnormalClass => .FPIsSubnormal
 
+/-- The rounding mode of a code (`rmCode`). -/
+def rmOfCode : Int → Option RoundingMode
+  | 0 => some .RNE
+  | 1 => some .RNA
+  | 2 => some .RTP
+  | 3 => some .RTN
+  | 4 => some .RTZ
+  | _ => none
+
+theorem rmOfCode_rmCode (m : RoundingMode) : rmOfCode (rmCode m) = some m := by
+  cases m <;> rfl
+
+/-- The operations of the input on a floating-point number without a rounding mode. -/
+inductive FpU where
+  | neg | abs
+  deriving DecidableEq, Repr
+
+def FpU.expr : FpU → Expr → Expr
+  | .neg => .FPUMinus
+  | .abs => .FPAbs
+
+def FpU.op : FpU → Int → Int → Int → Int
+  | .neg => fp_neg
+  | .abs => fp_abs
+
+/-- The operations of the input on two floating-point numbers without a rounding mode. -/
+inductive FpB where
+  | min | max
+  deriving DecidableEq, Repr
+
+def FpB.expr : FpB → Expr → Expr → Expr
+  | .min => .FPMin
+  | .max => .FPMax
+
+def FpB.op : FpB → FPOp
+  | .min => .FPMinOp
+  | .max => .FPMaxOp
+
+/-- The operations of the input on a floating-point number with a rounding mode. -/
+inductive FpRU where
+  | sqrt | rti
+  deriving DecidableEq, Repr
+
+def FpRU.expr : FpRU → Expr → Expr → Expr
+  | .sqrt => .Sqrt
+  | .rti => .FPRound
+
+def FpRU.op : FpRU → RoundingMode → Int → Int → Int → Int
+  | .sqrt => fp_sqrt
+  | .rti => fp_round_integral
+
+/-- The operations of the input on two floating-point numbers with a rounding mode. -/
+inductive FpRB where
+  | add | sub | mul | div
+  deriving DecidableEq, Repr
+
+def FpRB.expr : FpRB → Expr → Expr → Expr → Expr
+  | .add => .FPAdd
+  | .sub => .FPSub
+  | .mul => .FPMul
+  | .div => .FPDiv
+
+def FpRB.op : FpRB → FPOp
+  | .add => .FPAddOp
+  | .sub => .FPSubOp
+  | .mul => .FPMulOp
+  | .div => .FPDivOp
+
 /-- An operation on floating-point numbers of the format `e`, `s`, which the input's are lowered
-to calls of a function of Logos that stands for it on the bits of its operands
-(`Inox/Opaque.lean`): a comparison, and a test of a class. -/
+to calls of a function of Logos that stands for it on the bits of its operands, and on the code of
+its rounding mode (`Inox/Opaque.lean`): a comparison, a test of a class, and the operations whose
+results are floating-point numbers of the format. -/
 inductive FpFn where
   | cmp (c : FpCmp) (e s : Int)
   | cls (c : FPClass) (e s : Int)
+  | un (u : FpU) (e s : Int)
+  | bin (b : FpB) (e s : Int)
+  | run (u : FpRU) (e s : Int)
+  | rbin (b : FpRB) (e s : Int)
+  | fma (e s : Int)
 
 /-- The types of the parameters of the function of Logos that stands for an operation on
-floating-point numbers: the bit-vectors of the bits of its operands. -/
+floating-point numbers: the bit-vectors of the code of its rounding mode and of the bits of its
+operands. -/
 def FpFn.params : FpFn → List Ty
-  | .cmp _ e s => List.replicate 2 (.BVType false (e + s))
-  | .cls _ e s => List.replicate 1 (.BVType false (e + s))
+  | .cmp _ e s | .bin _ e s => List.replicate 2 (.BVType false (e + s))
+  | .cls _ e s | .un _ e s => List.replicate 1 (.BVType false (e + s))
+  | .run _ e s => .BVType false 3 :: List.replicate 1 (.BVType false (e + s))
+  | .rbin _ e s => .BVType false 3 :: List.replicate 2 (.BVType false (e + s))
+  | .fma e s => .BVType false 3 :: List.replicate 3 (.BVType false (e + s))
 
 /-- The type of the result of the function of Logos that stands for an operation on
 floating-point numbers. -/
 def FpFn.ret : FpFn → Ty
   | .cmp _ _ _ | .cls _ _ _ => .BooleanType
+  | .un _ e s | .bin _ e s | .run _ e s | .rbin _ e s | .fma e s => .BVType false (e + s)
+
+/-- The bit-vector of the bits `x` of a floating-point number of the format `e`, `s`, where they
+are bits of the format. -/
+def fpBits (e s x : Int) : Result Value :=
+  if 0 < e + s ∧ 0 ≤ x ∧ x < 2 ^ (e + s).toNat then .Ok (.BVV false (e + s) x) else .Stuck
 
 /-- What the function of Logos that stands for an operation on floating-point numbers evaluates
-to: the operation on the floating-point numbers of the bits of its arguments. -/
+to: the operation on the floating-point numbers of the bits of its arguments, with the rounding
+mode of the code of its first one where it has one. -/
 def FpFn.graph : FpFn → List Value → Result Value
   | .cmp c e s, [.BVV _ _ x, .BVV _ _ y] => c.sem (.FPV e s x) (.FPV e s y)
   | .cls c e s, [.BVV _ _ x] => fp_class c (.FPV e s x)
+  | .un u e s, [.BVV _ _ x] => fpBits e s (u.op e s x)
+  | .bin b e s, [.BVV _ _ x, .BVV _ _ y] => fpBits e s (fp_op b.op .RNE e s x y)
+  | .run u e s, [.BVV _ _ c, .BVV _ _ x] => match rmOfCode c with
+    | some m => fpBits e s (u.op m e s x)
+    | none => .Stuck
+  | .rbin b e s, [.BVV _ _ c, .BVV _ _ x, .BVV _ _ y] => match rmOfCode c with
+    | some m => fpBits e s (fp_op b.op m e s x y)
+    | none => .Stuck
+  | .fma e s, [.BVV _ _ c, .BVV _ _ x, .BVV _ _ y, .BVV _ _ z] => match rmOfCode c with
+    | some m => fpBits e s (fp_fma m e s x y z)
+    | none => .Stuck
   | _, _ => .Stuck
 
 /-- The kinds of values that the relation follows: integers, which a trailing `+ 0` keeps,

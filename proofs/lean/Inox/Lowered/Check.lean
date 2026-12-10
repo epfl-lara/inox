@@ -194,7 +194,7 @@ theorem fpArm_sound {S : LSig} {rec : (Id → Option (Expr × LK)) → Expr → 
     {e e' : Expr} {k : LK} (h : fpArm S rec Γ e e' k = true) : Lowers S Γ e e' k := by
   unfold fpArm at h
   simp only [Bool.or_eq_true] at h
-  rcases h with ((h | h) | h) | h
+  rcases h with ((((((((h | h) | h) | h) | h) | h) | h) | h) | h)
   · split at h
     · simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at h
       obtain ⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hb⟩, hk⟩ := h
@@ -225,6 +225,56 @@ theorem fpArm_sound {S : LSig} {rec : (Id → Option (Expr × LK)) → Expr → 
         obtain ⟨⟨rfl, ha⟩, hk⟩ := h
         rw [clsOf_spec hc]
         exact .weaken (.fpCls hg (ih _ _ _ _ ha)) hk
+      · cases h
+    · cases h
+  · split at h
+    · next u a g tps a' hc =>
+      split at h
+      · next u' es ss hg =>
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        obtain ⟨⟨⟨rfl, hes⟩, ha⟩, hk⟩ := h
+        rw [unOf_spec hc]
+        exact .weaken (.fpUn hg hes (ih _ _ _ _ ha)) hk
+      · cases h
+    · cases h
+  · split at h
+    · next o a b g tps a' b' hc =>
+      split at h
+      · next o' es ss hg =>
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        obtain ⟨⟨⟨⟨rfl, hes⟩, ha⟩, hb⟩, hk⟩ := h
+        rw [binOf_spec hc]
+        exact .weaken (.fpBin hg hes (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hk
+      · cases h
+    · cases h
+  · split at h
+    · next u r a g tps r' a' hc =>
+      split at h
+      · next u' es ss hg =>
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        obtain ⟨⟨⟨⟨rfl, hes⟩, hr⟩, ha⟩, hk⟩ := h
+        rw [runOf_spec hc]
+        exact .weaken (.fpRUn hg hes (ih _ _ _ _ hr) (ih _ _ _ _ ha)) hk
+      · cases h
+    · cases h
+  · split at h
+    · next o r a b g tps r' a' b' hc =>
+      split at h
+      · next o' es ss hg =>
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        obtain ⟨⟨⟨⟨⟨rfl, hes⟩, hr⟩, ha⟩, hb⟩, hk⟩ := h
+        rw [rbinOf_spec hc]
+        exact .weaken (.fpRBin hg hes (ih _ _ _ _ hr) (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hk
+      · cases h
+    · cases h
+  · split at h
+    · next r a b c g tps r' a' b' c' =>
+      split at h
+      · next es ss hg =>
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        obtain ⟨⟨⟨⟨⟨hes, hr⟩, ha⟩, hb⟩, hc⟩, hk⟩ := h
+        exact .weaken (.fpFma hg hes (ih _ _ _ _ hr) (ih _ _ _ _ ha) (ih _ _ _ _ hb)
+          (ih _ _ _ _ hc)) hk
       · cases h
     · cases h
 

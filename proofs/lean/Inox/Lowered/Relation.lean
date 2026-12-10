@@ -338,10 +338,61 @@ theorem clsOf_spec {e a : Expr} {c : FPClass} (h : clsOf e = some (c, a)) :
 
 deriving instance DecidableEq for FPClass
 
+/-- The operation without a rounding mode on a floating-point number that an expression of the
+input is, with its operand. -/
+def unOf : Expr → Option (FpU × Expr)
+  | .FPUMinus a => some (.neg, a)
+  | .FPAbs a => some (.abs, a)
+  | _ => none
+
+theorem unOf_spec {e a : Expr} {u : FpU} (h : unOf e = some (u, a)) : e = u.expr a := by
+  unfold unOf at h
+  split at h <;> cases h <;> rfl
+
+/-- The operation without a rounding mode on two floating-point numbers that an expression of the
+input is, with its operands. -/
+def binOf : Expr → Option (FpB × Expr × Expr)
+  | .FPMin a b => some (.min, a, b)
+  | .FPMax a b => some (.max, a, b)
+  | _ => none
+
+theorem binOf_spec {e a b : Expr} {o : FpB} (h : binOf e = some (o, a, b)) :
+    e = o.expr a b := by
+  unfold binOf at h
+  split at h <;> cases h <;> rfl
+
+/-- The operation with a rounding mode on a floating-point number that an expression of the
+input is, with its rounding mode and its operand. -/
+def runOf : Expr → Option (FpRU × Expr × Expr)
+  | .Sqrt r a => some (.sqrt, r, a)
+  | .FPRound r a => some (.rti, r, a)
+  | _ => none
+
+theorem runOf_spec {e r a : Expr} {u : FpRU} (h : runOf e = some (u, r, a)) :
+    e = u.expr r a := by
+  unfold runOf at h
+  split at h <;> cases h <;> rfl
+
+/-- The operation with a rounding mode on two floating-point numbers that an expression of the
+input is, with its rounding mode and its operands. -/
+def rbinOf : Expr → Option (FpRB × Expr × Expr × Expr)
+  | .FPAdd r a b => some (.add, r, a, b)
+  | .FPSub r a b => some (.sub, r, a, b)
+  | .FPMul r a b => some (.mul, r, a, b)
+  | .FPDiv r a b => some (.div, r, a, b)
+  | _ => none
+
+theorem rbinOf_spec {e r a b : Expr} {o : FpRB} (h : rbinOf e = some (o, r, a, b)) :
+    e = o.expr r a b := by
+  unfold rbinOf at h
+  split at h <;> cases h <;> rfl
+
 /-- The rules of floating-point numbers, which Logos reads as the bit-vectors of their bits
 (`Inox/Opaque.lean`): a literal is lowered to the bit-vector of its bits, a rounding mode to that
-of its code (`rmCode`), and a comparison or a test of a class to the call of the function of
-Logos that stands for it on these bits (`S.fps`). -/
+of its code (`rmCode`), and an operation to the call of the function of Logos that stands for it
+on these bits and codes (`S.fps`). The operations whose results are floating-point numbers are of
+formats of at least one bit of exponent and two of significand, where the semantics gives bits of
+the format (`Inox/Lowered/FpRange.lean`). -/
 def fpArm (S : LSig) (rec : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool)
     (Γ : Id → Option (Expr × LK)) (e e' : Expr) (k : LK) : Bool :=
   (match e, e' with
@@ -362,6 +413,46 @@ def fpArm (S : LSig) (rec : (Id → Option (Expr × LK)) → Expr → Expr → L
     | some (c, a), .FunctionInvocation g _ [a'] =>
       match S.fps g with
       | some (.cls c' es ss) => decide (c = c') && rec Γ a a' (.fp es ss) && Sub .bool k
+      | _ => false
+    | _, _ => false) ||
+  (match unOf e, e' with
+    | some (u, a), .FunctionInvocation g _ [a'] =>
+      match S.fps g with
+      | some (.un u' es ss) =>
+        decide (u = u') && decide (1 ≤ es ∧ 2 ≤ ss) && rec Γ a a' (.fp es ss) &&
+          Sub (.fp es ss) k
+      | _ => false
+    | _, _ => false) ||
+  (match binOf e, e' with
+    | some (o, a, b), .FunctionInvocation g _ [a', b'] =>
+      match S.fps g with
+      | some (.bin o' es ss) =>
+        decide (o = o') && decide (1 ≤ es ∧ 2 ≤ ss) && rec Γ a a' (.fp es ss) &&
+          rec Γ b b' (.fp es ss) && Sub (.fp es ss) k
+      | _ => false
+    | _, _ => false) ||
+  (match runOf e, e' with
+    | some (u, r, a), .FunctionInvocation g _ [r', a'] =>
+      match S.fps g with
+      | some (.run u' es ss) =>
+        decide (u = u') && decide (1 ≤ es ∧ 2 ≤ ss) && rec Γ r r' .rm &&
+          rec Γ a a' (.fp es ss) && Sub (.fp es ss) k
+      | _ => false
+    | _, _ => false) ||
+  (match rbinOf e, e' with
+    | some (o, r, a, b), .FunctionInvocation g _ [r', a', b'] =>
+      match S.fps g with
+      | some (.rbin o' es ss) =>
+        decide (o = o') && decide (1 ≤ es ∧ 2 ≤ ss) && rec Γ r r' .rm &&
+          rec Γ a a' (.fp es ss) && rec Γ b b' (.fp es ss) && Sub (.fp es ss) k
+      | _ => false
+    | _, _ => false) ||
+  (match e, e' with
+    | .FPFMA r a b c, .FunctionInvocation g _ [r', a', b', c'] =>
+      match S.fps g with
+      | some (.fma es ss) =>
+        decide (1 ≤ es ∧ 2 ≤ ss) && rec Γ r r' .rm && rec Γ a a' (.fp es ss) &&
+          rec Γ b b' (.fp es ss) && rec Γ c c' (.fp es ss) && Sub (.fp es ss) k
       | _ => false
     | _, _ => false)
 
@@ -1287,6 +1378,41 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | fpCls {Γ : Id → Option (Expr × LK)} {c : FPClass} {e s : Int} {g : Id} {tps : List Ty}
       {a a' : Expr} (hg : S.fps g = some (.cls c e s)) (ha : Lowers S Γ a a' (.fp e s)) :
       Lowers S Γ (fpClassExpr c a) (.FunctionInvocation g tps [a']) .bool
+  /-- An operation without a rounding mode on a floating-point number, lowered to a call of a
+  function that evaluates to it on the bits of its argument (`FpOk`). -/
+  | fpUn {Γ : Id → Option (Expr × LK)} {u : FpU} {e s : Int} {g : Id} {tps : List Ty}
+      {a a' : Expr} (hg : S.fps g = some (.un u e s)) (hes : 1 ≤ e ∧ 2 ≤ s)
+      (ha : Lowers S Γ a a' (.fp e s)) :
+      Lowers S Γ (u.expr a) (.FunctionInvocation g tps [a']) (.fp e s)
+  /-- An operation without a rounding mode on two floating-point numbers, lowered to a call of a
+  function that evaluates to it on the bits of its arguments (`FpOk`). -/
+  | fpBin {Γ : Id → Option (Expr × LK)} {o : FpB} {e s : Int} {g : Id} {tps : List Ty}
+      {a a' b b' : Expr} (hg : S.fps g = some (.bin o e s)) (hes : 1 ≤ e ∧ 2 ≤ s)
+      (ha : Lowers S Γ a a' (.fp e s)) (hb : Lowers S Γ b b' (.fp e s)) :
+      Lowers S Γ (o.expr a b) (.FunctionInvocation g tps [a', b']) (.fp e s)
+  /-- An operation with a rounding mode on a floating-point number, lowered to a call of a
+  function that evaluates to it on the code of the rounding mode and the bits of its argument
+  (`FpOk`). -/
+  | fpRUn {Γ : Id → Option (Expr × LK)} {u : FpRU} {e s : Int} {g : Id} {tps : List Ty}
+      {r r' a a' : Expr} (hg : S.fps g = some (.run u e s)) (hes : 1 ≤ e ∧ 2 ≤ s)
+      (hr : Lowers S Γ r r' .rm) (ha : Lowers S Γ a a' (.fp e s)) :
+      Lowers S Γ (u.expr r a) (.FunctionInvocation g tps [r', a']) (.fp e s)
+  /-- An operation with a rounding mode on two floating-point numbers, lowered to a call of a
+  function that evaluates to it on the code of the rounding mode and the bits of its arguments
+  (`FpOk`). -/
+  | fpRBin {Γ : Id → Option (Expr × LK)} {o : FpRB} {e s : Int} {g : Id} {tps : List Ty}
+      {r r' a a' b b' : Expr} (hg : S.fps g = some (.rbin o e s)) (hes : 1 ≤ e ∧ 2 ≤ s)
+      (hr : Lowers S Γ r r' .rm) (ha : Lowers S Γ a a' (.fp e s))
+      (hb : Lowers S Γ b b' (.fp e s)) :
+      Lowers S Γ (o.expr r a b) (.FunctionInvocation g tps [r', a', b']) (.fp e s)
+  /-- A fused multiplication and addition of floating-point numbers, lowered to a call of a
+  function that evaluates to it on the code of the rounding mode and the bits of its arguments
+  (`FpOk`). -/
+  | fpFma {Γ : Id → Option (Expr × LK)} {e s : Int} {g : Id} {tps : List Ty}
+      {r r' a a' b b' c c' : Expr} (hg : S.fps g = some (.fma e s)) (hes : 1 ≤ e ∧ 2 ≤ s)
+      (hr : Lowers S Γ r r' .rm) (ha : Lowers S Γ a a' (.fp e s))
+      (hb : Lowers S Γ b b' (.fp e s)) (hc : Lowers S Γ c c' (.fp e s)) :
+      Lowers S Γ (.FPFMA r a b c) (.FunctionInvocation g tps [r', a', b', c']) (.fp e s)
   /-- A lambda whose closures the query names by the constant `c`, read as a call of a function
 without parameters: its value applies the code of the lambda's closures through `h` (`mkClo`).
 Each variable of primitive values that it captures is lowered to the call of a constant, whose

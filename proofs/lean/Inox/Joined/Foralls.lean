@@ -1234,17 +1234,60 @@ def fpClassOf : String → Option FPClass
   | "isSubnormal" => some .SubnormalClass
   | _ => none
 
+/-- The operation without a rounding mode on a floating-point number of an operation of SMT-LIB,
+by its name. -/
+def fpUnOf : String → Option Inox.Lowered.FpU
+  | "neg" => some .neg
+  | "abs" => some .abs
+  | _ => none
+
+/-- The operation without a rounding mode on two floating-point numbers of an operation of
+SMT-LIB, by its name. -/
+def fpBinOf : String → Option Inox.Lowered.FpB
+  | "min" => some .min
+  | "max" => some .max
+  | _ => none
+
+/-- The operation with a rounding mode on a floating-point number of an operation of SMT-LIB, by
+its name. -/
+def fpRUnOf : String → Option Inox.Lowered.FpRU
+  | "sqrt" => some .sqrt
+  | "roundToIntegral" => some .rti
+  | _ => none
+
+/-- The operation with a rounding mode on two floating-point numbers of an operation of SMT-LIB,
+by its name. -/
+def fpRBinOf : String → Option Inox.Lowered.FpRB
+  | "add" => some .add
+  | "sub" => some .sub
+  | "mul" => some .mul
+  | "div" => some .div
+  | _ => none
+
 /-- The operation on floating-point numbers that a function that the checker declares stands for,
-by its name (`Inox/Opaque.lean`): `inox.fp.lt!8!24!8!24` for `fp.lt` on `Float32`. -/
+by its name (`Inox/Opaque.lean`): `inox.fp.lt!8!24!8!24` for `fp.lt` on `Float32`, whose
+operands are all of one format, which the rounding mode adds nothing to. -/
 def fpFnOf (n : String) : Option Inox.Lowered.FpFn :=
   match ((n.drop 8).toString.splitOn "!") with
   | [op, e, s] => match e.toInt?, s.toInt? with
-    | some e, some s => (fpClassOf op).map fun c => .cls c e s
+    | some e, some s =>
+      ((fpClassOf op).map fun c => .cls c e s).orElse fun _ =>
+      ((fpUnOf op).map fun u => .un u e s).orElse fun _ =>
+      (fpRUnOf op).map fun u => .run u e s
     | _, _ => none
   | [op, e, s, e', s'] =>
     if e == e' && s == s' then
       match e.toInt?, s.toInt? with
-      | some e, some s => (fpCmpOf op).map fun c => .cmp c e s
+      | some e, some s =>
+        ((fpCmpOf op).map fun c => .cmp c e s).orElse fun _ =>
+        ((fpBinOf op).map fun o => .bin o e s).orElse fun _ =>
+        (fpRBinOf op).map fun o => .rbin o e s
+      | _, _ => none
+    else none
+  | [op, e, s, e', s', e'', s''] =>
+    if op == "fma" && e == e' && s == s' && e == e'' && s == s'' then
+      match e.toInt?, s.toInt? with
+      | some e, some s => some (.fma e s)
       | _, _ => none
     else none
   | _ => none
