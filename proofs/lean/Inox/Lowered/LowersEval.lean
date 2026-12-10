@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered.Eval
 import Inox.Lowered.FpRange
+import Inox.Lowered.FpToInt
 
 namespace Inox.Lowered
 
