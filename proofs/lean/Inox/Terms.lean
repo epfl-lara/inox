@@ -1778,7 +1778,8 @@ def termStepsOf (checked : Checked) (terms : List Term)
     -- a typing that the solver unrolls, such as that of a function with a refined codomain, has
     -- its definitions through the unrolling in place (`TypingFold.closeTyping`), where those of the
     -- symbols that name values leave a local symbol
-    let cxT := cxD.map fun (c, u) => (c, TypingFold.closeTyping
+    -- only computed for the folded reading: it is costly on large certificates
+    let cxT := if !fns.fold then [] else cxD.map fun (c, u) => (c, TypingFold.closeTyping
       (TypingFold.typingSubst defs (ruleTerms ++ facts) (TypingFold.enablesClauses counts ruleTerms)
         (unconstrainedTerms checked)) 16 u)
     let exprTerms := (rest.drop (nrules + nc + ndefs.sum)).map fun e =>
