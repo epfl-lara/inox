@@ -117,7 +117,12 @@ Logos term: a variable `x` of type `T` in `Γ` to `UConst (nm x) (trT D T)`, an
 invocation of `f` to the application spine of `f`'s constant, `ADT`,
 `IsConstructor` and `ADTSelector` to the constructor, the tester and the
 selector of Logos, which are indices into the declaration, a `FractionLiteral`
-to the division of its integers, as Inox prints it (`(/ (- 1) 2)`), and the
+to the division of its integers, as Inox prints it (`(/ (- 1) 2)`), except one
+of a negative denominator, which Inox doesn't write, to the rational literal of
+Logos of the same value: Logos ends its sums and products of reals with one,
+`1/1` for a product (`(* x (/ 1 2))` is `(* x (* (/ 1 2) 1/1))`), which `back`
+reads as the fraction of its negated numerator and denominator, so that `tr`
+gives it back, and the
 operators to their SMT-LIB counterparts. Those of the integers are also those
 of the reals, except `/` for `Division`, and the bit-vectors have others
 (`bvadd` for `Plus`, `bvudiv` or `bvsdiv` for `Division`, `bvult` or `bvslt`

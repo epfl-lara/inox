@@ -1605,7 +1605,7 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
   | frac _ =>
     intro env v hE he M hw hc hV N w hN hT K hK c hr
     simp only [tr, reachesW, lit] at hr
-    split at hr <;> split at hr <;> simp [reachesW] at hr
+    split at hr <;> (try split at hr) <;> (try split at hr) <;> simp [reachesW] at hr
   | u2s _ ih => exact reach_u2s ih
   | s2u _ ih => exact reach_s2u ih
   | narrow _ _ _ ih => exact reach_narrow ih

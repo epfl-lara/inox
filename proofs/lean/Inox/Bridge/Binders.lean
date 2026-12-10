@@ -94,7 +94,7 @@ theorem noBinder_tr {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | tupSel _ _ _ ih => simp only [tr]; split <;> simp_all [noBinder]
   | isCons hc _ ih => simpa [tr, hc, noBinder] using ih
   | sel hx _ ih => simpa [tr, hx, noBinder] using ih
-  | frac _ => simp only [tr, lit, noBinder]; split <;> split <;> simp [noBinder]
+  | frac _ => simp only [tr, lit, noBinder]; split <;> (try split) <;> (try split) <;> simp [noBinder]
   | setEmpty _ => simp [tr, trs, noBinder]
   | setOne _ _ ih => simpa [tr, trs, noBinder] using ih
   | _ => simp only [tr]; (try split) <;> (try split) <;> simp_all [noBinder]
