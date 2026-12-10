@@ -2512,43 +2512,43 @@ it holds; anything that holds, a call of a function whose body is a quantifier a
 lowered to a quantifier (`trueCheck`). The query may also assume what an expression of `T`, which
 holds, is lowered to. -/
 def holdsCheck (S : LSig) (Pi : Program) (qd : Id → Bool) (M : List (Id × List Ty × Id)) (Γ : Id → Option (Expr × LK))
-    (T : List Expr) (ω : List (Id × Id)) (X : List Expr) : Nat → Expr → Expr → Bool
+    (T : List Expr) (cg : List (Ty × Id)) (ω : List (Id × Id)) (X : List Expr) : Nat → Expr → Expr → Bool
   | 0, _, _ => false
   | n + 1, q, q' =>
     lowersCheck S 1000 Γ q q' .prim ||
     (andArgs q').any (fun qs' =>
-      qs'.all fun a' => (conjs 1000 q).any fun a => holdsCheck S Pi qd M Γ T ω X n a a') ||
+      qs'.all fun a' => (conjs 1000 q).any fun a => holdsCheck S Pi qd M Γ T cg ω X n a a') ||
     match q, q' with
-    | q, .Assume p (.BooleanLiteral true) => holdsCheck S Pi qd M Γ T ω X n q p
+    | q, .Assume p (.BooleanLiteral true) => holdsCheck S Pi qd M Γ T cg ω X n q p
     | q, .Assume p b' =>
-      holdsCheck S Pi qd M Γ T ω X n q b' && T.any fun e => lowersCheck S 1000 Γ e p .prim
+      holdsCheck S Pi qd M Γ T cg ω X n q b' && T.any fun e => lowersCheck S 1000 Γ e p .prim
     | .And qs, .And qs' =>
-      qs.length == qs'.length && (qs.zip qs').all fun (a, a') => holdsCheck S Pi qd M Γ T ω X n a a'
-    | .Or [a], .Or [a'] => holdsCheck S Pi qd M Γ T ω X n a a'
+      qs.length == qs'.length && (qs.zip qs').all fun (a, a') => holdsCheck S Pi qd M Γ T cg ω X n a a'
+    | .Or [a], .Or [a'] => holdsCheck S Pi qd M Γ T cg ω X n a a'
     | .Or (a :: qs), .Or (a' :: qs') =>
-      lowersCheck S 1000 Γ a a' .any && holdsCheck S Pi qd M Γ T ω X n (.Or qs) (.Or qs')
+      lowersCheck S 1000 Γ a a' .any && holdsCheck S Pi qd M Γ T cg ω X n (.Or qs) (.Or qs')
     | .Not (.Implies a b), .And [a', b'] =>
-      holdsCheck S Pi qd M Γ T ω X n a a' && holdsCheck S Pi qd M Γ T ω X n (.Not b) b'
+      holdsCheck S Pi qd M Γ T cg ω X n a a' && holdsCheck S Pi qd M Γ T cg ω X n (.Not b) b'
     | .IfExpr c a b, .IfExpr c' a' b' =>
-      lowersCheck S 1000 Γ c c' .any && holdsCheck S Pi qd M Γ T ω X n a a' &&
-        holdsCheck S Pi qd M Γ T ω X n b b'
+      lowersCheck S 1000 Γ c c' .any && holdsCheck S Pi qd M Γ T cg ω X n a a' &&
+        holdsCheck S Pi qd M Γ T cg ω X n b b'
     | q, .PropAssume (.Forall ps' b') (.BooleanLiteral true) =>
       S.urefs.isEmpty && ps'.all (fun p => (witKind (pparam p).2).isSome || qdTy qd (pparam p).2 ||
         tupTy (pparam p).2) &&
         trueCheck S M (fwits q ps' ++ ω) (ps'.map pparam) 1000 (shadow Γ (param_ids ps')) q b'
     | .PropNot (.Forall ps body), .Not b' =>
       X.any (Inox.Lowered.exprEq 1000 (.Forall ps body)) &&
-        falseCheck S Pi ω 1000 Γ (.Forall ps body) b'
+        falseCheck S Pi cg ω 1000 Γ (.Forall ps body) b'
     | .Not (.FunctionInvocation f [] es), .Not b' =>
       X.any (Inox.Lowered.exprEq 1000 (.FunctionInvocation f [] es)) && match S.inl f with
         | some (ps, body) =>
-          ps.length == es.length && falseCheck S Pi ω 1000 (inlineCtx Γ ps es) body b'
+          ps.length == es.length && falseCheck S Pi cg ω 1000 (inlineCtx Γ ps es) body b'
         | none => false
     | .Let x a b, .And [.Equals a1 a2, b'] =>
       (Inox.Simplified.subst x a 1000 b).any (Inox.Lowered.exprEq 1000 · b) &&
         Inox.Lowered.exprEq 1000 a1 a2 &&
         (lowersCheck S 1000 Γ a a1 .int || lowersCheck S 1000 Γ a a1 .prim) &&
-        holdsCheck S Pi qd M Γ T ω X n b b'
+        holdsCheck S Pi qd M Γ T cg ω X n b b'
     | _, _ => false
 
 /-- The quantifiers of the constraint `q`, and the calls of functions, whose negations
@@ -2569,7 +2569,7 @@ def Link.exs (R : InputRead) : List Expr := R.final.flatMap (topEx 1000)
 
 /-- The variables of the query that witness the parameters of those, with their types. -/
 def Link.wkeys (L : Link) (R : InputRead) : List (Id × Ty) :=
-  (Link.exs R).flatMap (witKeysC R.funs L.ω)
+  (Link.exs R).flatMap (witKeysC R.funs (L.cg R) L.ω)
 
 /-- The quantifiers whose negations are conjuncts of `q`, `n` deep: those that are false where
 `q` holds. -/
@@ -2600,7 +2600,7 @@ of a negated quantifier that is a conjunct of a constraint of the input, which t
 witness. -/
 def adtWitOk (R : InputRead) (L : Link) (y : Id) : Bool :=
   R.final.any fun q => (conjNegs 1000 q).any fun
-    | .Forall ps _ => (keysOf L.ω ps).any (·.1 == y)
+    | .Forall ps _ => (keysOf (L.cg R) L.ω ps).any (·.1 == y)
     | _ => false
 
 /-- Whether the variable `y` of the query is negated in `Qt`. -/
@@ -3296,13 +3296,13 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
       (smKind L.τ (L.elemData R) p.2).isSome || isTupTy p.2 || isConvTy p.2) &&
     Qt.all (fun q' => litOk L W Γt Qt q' ||
       (R.final.any fun q =>
-        holdsCheck S R.sorted (qdOf R r L) M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000 q (lamSub L q') ||
+        holdsCheck S R.sorted (qdOf R r L) M Γ (typings R ++ R.final) (L.cg R) L.ω (Link.exs R) 1000 q (lamSub L q') ||
         S.urefs.isEmpty && letsCheck S M L.ω (skolemVars L Γt) 1000 Γ [] [] q (lamSub L q')) ||
       ((Inox.Bridge.hasFnEq D (sigsR r) Γt q' || evalShape true q') && R.extEq ||
         !Inox.Bridge.hasFnEq D (sigsR r) Γt q' && evalShape true q') &&
       (R.query.any fun q => Inox.PropRead.isPropE q &&
         plowP S Γ (fun e e' =>
-            holdsCheck S R.sorted (qdOf R r L) M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000 e (lamSub L e'))
+            holdsCheck S R.sorted (qdOf R r L) M Γ (typings R ++ R.final) (L.cg R) L.ω (Link.exs R) 1000 e (lamSub L e'))
           (boolExpr R.funs) (fkX R L D (sigsR r) Γt) (fkX R L D (sigsR r) Γt) 1000 q q') ||
       R.extEq && witDefOk R L W Γt Qt q') &&
     L.φ.all (fun (f, _) => match S.funs f with

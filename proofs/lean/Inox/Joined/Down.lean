@@ -800,12 +800,12 @@ theorem more_ty {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) (
         simp [witKind] at hk <;> cases v <;> simp_all [WitV]
   · cases hp
 
-theorem wits_sub (O : Oracle) (P : Program) (ω : List (Id × Id)) (env : Env) (e : Expr) :
-    List.Sublist ((wits O P ω env e).map Prod.fst) ((witKeys ω e).map Prod.fst) := by
-  fun_induction wits O P ω env e
+theorem wits_sub (O : Oracle) (P : Program) (cg : List (Ty × Id)) (ω : List (Id × Id)) (env : Env) (e : Expr) :
+    List.Sublist ((wits O P cg ω env e).map Prod.fst) ((witKeys cg ω e).map Prod.fst) := by
+  fun_induction wits O P cg ω env e
   next env ps body ih =>
     simp only [witKeys, List.map_append]
-    exact (named_sub ω ps _).append ((more_sub ω ps _).append ih)
+    exact (named_sub cg ω ps _).append ((more_sub ω ps _).append ih)
   next env e ih => simpa only [witKeys] using ih
   next => simp
 
@@ -818,19 +818,19 @@ theorem witness_cases (O : Oracle) (P : Program) (env : Env) (ps : List Param) (
   · next h => exact .inl (Classical.choose_spec (Nat.find_spec h)).1
   · exact .inr rfl
 
-theorem named_nil (ω : List (Id × Id)) : ∀ ps : List Param, named ω ps [] = []
+theorem named_nil (cg : List (Ty × Id)) (ω : List (Id × Id)) : ∀ ps : List Param, named cg ω ps [] = []
   | [] => rfl
   | .Param _ _ :: _ => rfl
 
-theorem wits_ty {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P) (ω : List (Id × Id)) (env : Env)
-    (e : Expr) : ∀ p ∈ wits O P ω env e, ∃ T, (p.1, T) ∈ witKeys ω e ∧ AWitV O P p.2 T := by
-  fun_induction wits O P ω env e
+theorem wits_ty {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P) (cg : List (Ty × Id)) (ω : List (Id × Id)) (env : Env)
+    (e : Expr) : ∀ p ∈ wits O P cg ω env e, ∃ T, (p.1, T) ∈ witKeys cg ω e ∧ AWitV O P p.2 T := by
+  fun_induction wits O P cg ω env e
   next env ps body ih =>
     intro p hp
     simp only [witKeys, List.mem_append] at hp ⊢
     rcases hp with hp | hp | hp
     · rcases witness_cases O P env ps body with h | h
-      · obtain ⟨T, hT, hw⟩ := named_ty hO hTW ω h p hp
+      · obtain ⟨T, hT, hw⟩ := named_ty hO hTW cg ω h p hp
         exact ⟨T, .inl hT, hw⟩
       · rw [h, named_nil] at hp
         cases hp
@@ -845,10 +845,10 @@ theorem wits_ty {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P) (
   next => simp
 
 theorem witsC_sub (O : Oracle) {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-    {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} (ω : List (Id × Id))
+    {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} (cg : List (Ty × Id)) (ω : List (Id × Id))
     (env : Env) (e : Expr) :
-    List.Sublist ((witsC O (.Program fns cs ss is eqs ft) ω env e).map Prod.fst)
-      ((witKeysC fns ω e).map Prod.fst) := by
+    List.Sublist ((witsC O (.Program fns cs ss is eqs ft) cg ω env e).map Prod.fst)
+      ((witKeysC fns cg ω e).map Prod.fst) := by
   cases e
   case FunctionInvocation f tps es =>
     simp only [witsC, witKeysC]
@@ -858,16 +858,16 @@ theorem witsC_sub (O : Oracle) {fns : List FunDef} {cs : List Constructor} {ss :
       | FunDef _ tparams ps body =>
         simp only []
         cases bind_all ps (argVals O (.Program fns cs ss is eqs ft) env es) with
-        | Ok bs => exact wits_sub O _ ω _ body
+        | Ok bs => exact wits_sub O _ cg ω _ body
         | _ => simp
     | _ => simp
-  all_goals exact wits_sub O _ ω env _
+  all_goals exact wits_sub O _ cg ω env _
 
 theorem witsC_ty {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqs ft))
-    (ω : List (Id × Id)) (env : Env) (e : Expr) :
-    ∀ p ∈ witsC O (.Program fns cs ss is eqs ft) ω env e,
-      ∃ T, (p.1, T) ∈ witKeysC fns ω e ∧ AWitV O (.Program fns cs ss is eqs ft) p.2 T := by
+    (cg : List (Ty × Id)) (ω : List (Id × Id)) (env : Env) (e : Expr) :
+    ∀ p ∈ witsC O (.Program fns cs ss is eqs ft) cg ω env e,
+      ∃ T, (p.1, T) ∈ witKeysC fns cg ω e ∧ AWitV O (.Program fns cs ss is eqs ft) p.2 T := by
   cases e
   case FunctionInvocation f tps es =>
     simp only [witsC, witKeysC]
@@ -877,10 +877,10 @@ theorem witsC_ty {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : 
       | FunDef _ tparams ps body =>
         simp only []
         cases bind_all ps (argVals O (.Program fns cs ss is eqs ft) env es) with
-        | Ok bs => exact wits_ty hO hTW ω _ body
+        | Ok bs => exact wits_ty hO hTW cg ω _ body
         | _ => simp
     | _ => simp
-  all_goals exact wits_ty hO hTW ω env _
+  all_goals exact wits_ty hO hTW cg ω env _
 
 open Classical in
 theorem argVals_eq {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {es : List Expr} {fuel : Int}
@@ -906,9 +906,9 @@ theorem flatMap_sub {α β γ : Type} {f : α → List (Id × β)} {g : α → L
     simp only [List.flatMap_cons, List.map_append]
     exact (h x List.mem_cons_self).append (flatMap_sub fun y hy => h y (List.mem_cons_of_mem _ hy))
 
-theorem named_of_keys {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) (ω : List (Id × Id)) {y : Id} :
+theorem named_of_keys {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) (cg : List (Ty × Id)) (ω : List (Id × Id)) {y : Id} :
     ∀ {ps : List Param} {vs : List Value} {E : Env}, O.params_have_types Q E vs ps = true →
-      y ∈ (keysOf ω ps).map Prod.fst → ∃ v, (y, v) ∈ named ω ps vs
+      y ∈ (keysOf cg ω ps).map Prod.fst → ∃ v, (y, v) ∈ named cg ω ps vs
   | [], _, _, _, h => by simp [keysOf] at h
   | .Param _ _ :: _, [], _, hp, _ => by (rw [hO.params_have_types] at hp <;> try twf); simp at hp
   | .Param x T :: ps, v :: vs, E, hp, h => by
@@ -916,14 +916,14 @@ theorem named_of_keys {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingW
     simp only [Bool.and_eq_true] at hp
     simp only [keysOf, List.map_append, List.mem_append] at h
     rcases h with h | h
-    · cases hw : witVar ω x T with
+    · cases hw : witVar cg ω x T with
       | none => simp [hw] at h
       | some yk =>
         simp only [hw, Option.map_some, Option.toList_some, List.map_cons, List.map_nil,
           List.mem_singleton] at h
         subst h
         exact ⟨v, by simp [named, hw]⟩
-    · obtain ⟨u, hu⟩ := named_of_keys hO hTW ω hp.2 h
+    · obtain ⟨u, hu⟩ := named_of_keys hO hTW cg ω hp.2 h
       exact ⟨u, by simp [named, hu]⟩
 
 theorem lookup_nodup {β : Type} {l : List (Id × β)} {p : Id × β}
@@ -1191,13 +1191,13 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
     (hBI : InvsBool O Ps) (hIH : InvsHeld O Ps) (hRH : RefsHeld O Ps S.held)
     {up : Value → Value} {M : List (Id × List Ty × Id)} (hU : UpOk O Ps P S C Cd up M)
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} {T : List Expr}
-    {ω : List (Id × Id)} {X : List Expr} (hty : env_types env = [])
+    {cg : List (Ty × Id)} {ω : List (Id × Id)} {X : List Expr} (hty : env_types env = [])
     (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env')
-    (hW : ∀ e ∈ X, ∀ p ∈ witsC O Ps ω env e, WitL S.ctors C env' p)
+    (hW : ∀ e ∈ X, ∀ p ∈ witsC O Ps cg ω env e, WitL S.ctors C env' p)
     {qd : Id → Bool} (hQW : ∀ s, qd s = true → ∀ env v, O.WF (.has_type P env v (.ADTType s []))) :
     ∀ (n : Nat) (q q' : Expr) (fuel : Int), 0 ≤ fuel →
       (∀ e ∈ T, ∃ m, ftruth noGraph O Ps m env e = .Ok true) →
-      holdsCheck S Pc qd M Γ T ω X n q q' = true →
+      holdsCheck S Pc qd M Γ T cg ω X n q q' = true →
       ftruth noGraph O Ps fuel env q = .Ok true →
       ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' q' = .Ok (.BoolV true)
   | 0, _, _, _, _, _, h, _ => by simp [holdsCheck] at h
@@ -1427,7 +1427,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
                   fun _ _ => by simp only [fevalA]⟩
               · cases hp
             have hav : argVals O Ps env es = vs := argVals_eq hO h0 (by simp only [fevalA, hvs])
-            have hw : ∀ p ∈ wits O Ps ω (Env.Env (bind_types tparams [] (env_types env)) bs) body,
+            have hw : ∀ p ∈ wits O Ps cg ω (Env.Env (bind_types tparams [] (env_types env)) bs) body,
                 WitL S.ctors C env' p := by
               intro p hp
               apply hW _ he p
