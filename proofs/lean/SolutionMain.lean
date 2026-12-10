@@ -6,6 +6,7 @@ import Inox.LamInput
 import Inox.LamExt
 import Inox.Trusted
 import Inox.Justified
+import Inox.Reached.CxFalse
 import Inox.SetRefs
 import Inox.Census
 import Inox.TypedSolutions.Sound
@@ -22,7 +23,10 @@ a certificate the query that it reads has no solution in the program that it rea
 bodies of the functions that no equation defines, given the soundness of Logos. Otherwise it says which check fails, and with `--remaining` it prints the
 facts that are not covered. It refuses a proof with trusted steps unless run with `--trusted`, and
 the theorems then take what they conclude as a hypothesis (`TermSteps.TrustedHold`). It exits with
-1 unless the theorem applies to every certificate.
+1 unless the theorem applies to every certificate. Where the other facts follow where the
+counterexamples of the quantifiers of the query are ones (`Inox.Justified.justCovered`), and the
+query makes their instances false or a skolem step makes them fresh (`cxFalseCheck`),
+`no_solution_of_reachedLCx` applies instead, which trusts nothing either.
 
 Where only the coverage fails, it says whether `no_solution_of_reachedTr` applies instead, which
 trusts the facts that the check doesn't cover (`TrustedFacts`): how many, by the kinds of their
@@ -379,7 +383,14 @@ def applies (d : Read) (remaining : Bool) : Option TermSteps × String :=
       else if !sourceCheck r then (none, s!"outside the fragment: {whySource r}")
       else
         -- `reachedCheckWith r cover`, with the facts that `cover` covers computed once
-        if !(apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r && d.flags.get.all id) then
+        let ap := apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
+        if ap && !d.flags.get.all id && (justFlags r d.flags.get).all id && cxFalseCheck r then
+          -- `no_solution_of_reachedLCx`: the other facts follow where the counterexamples are
+          -- ones, as they are where the query makes their instances false
+          (some r, s!"{r.equations.length} functions, {r.query.length} expressions of the " ++
+            s!"query, {r.facts.length} facts; {(d.flags.get.filter (!·)).length} follow from the " ++
+            s!"counterexamples of the quantifiers of the query{lamNote r}")
+        else if !(ap && d.flags.get.all id) then
           (none, whyReached r remaining d.flags.get)
         else (some r, s!"{r.equations.length} functions, {r.query.length} expressions of the " ++
           s!"query, {r.facts.length} facts{lamNote r}")
