@@ -228,6 +228,121 @@ theorem fevalA_toReal_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel 
   · cases h
   · cases h
 
+section
+open FpRange FpToInt
+
+/-- The bounds of the saturation, converted to the format, are `+∞` or the upper bound, and `-∞`
+or the lower bound. -/
+theorem fpToBv_bounds {sg : Bool} {w e s : Int} (he : 1 ≤ e) (hs : 2 ≤ s) (hb1 : 1 ≤ fp_bias e)
+    (hw : 1 ≤ w) :
+    bv_int true (w + 2) (fpToBvHi sg w % pow2 (w + 2)) = fpToBvHi sg w ∧
+    bv_int true (w + 2) (fpToBvLo sg w % pow2 (w + 2)) = fpToBvLo sg w ∧
+    HiOk e s (fp_of_rat .RTP e s (.Rat (fpToBvHi sg w) 1)) (fpToBvHi sg w) ∧
+    LoOk e s (fp_of_rat .RTN e s (.Rat (fpToBvLo sg w) 1)) (fpToBvLo sg w) ∧
+    fpToBvLo sg w < fpToBvHi sg w := by
+  have p1 := pow2_sub_one (n := w + 2) (by omega)
+  have p2 := pow2_sub_one (n := w + 1) (by omega)
+  have p3 := pow2_sub_one (n := w) (by omega)
+  have q := pow2_pos (w - 1)
+  simp only [show w + 2 - 1 = w + 1 by omega, show w + 1 - 1 = w by omega] at p1 p2
+  have hP := pow2_pos (w + 2)
+  unfold bv_int twos
+  cases sg
+  · simp only [fpToBvHi, fpToBvLo, Bool.false_eq_true, ite_false, dite_true]
+    refine ⟨?_, ?_, hiOk_pow he hs hb1 (by omega), loOk_zero he hs, by omega⟩
+    · rw [Int.emod_eq_of_lt (by omega) (by omega), show w + 2 - 1 = w + 1 by omega]
+      rw [dite_eq_right (by omega)]
+    · simp; intro h; have := pow2_pos (w + 2 - 1); omega
+  · simp only [fpToBvHi, fpToBvLo, ite_true, dite_true]
+    refine ⟨?_, ?_, hiOk_pow he hs hb1 (by omega), ?_, by omega⟩
+    · rw [Int.emod_eq_of_lt (by omega) (by omega), show w + 2 - 1 = w + 1 by omega]
+      rw [dite_eq_right (by omega)]
+    · have : (0 - pow2 (w - 1)) % pow2 (w + 2) = pow2 (w + 2) - pow2 (w - 1) := by
+        rw [show (0 : Int) - pow2 (w - 1) = (pow2 (w + 2) - pow2 (w - 1)) + (-1) * pow2 (w + 2) by omega,
+          Int.add_mul_emod_self_right, Int.emod_eq_of_lt (by omega) (by omega)]
+      rw [this, show w + 2 - 1 = w + 1 by omega, dite_eq_left (by omega)]; omega
+    · rw [show (0 : Int) - pow2 (w - 1) = -pow2 (w - 1) by omega]
+      exact loOk_pow he hs hb1 (by omega)
+
+theorem fevalA_toBv_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {w : Int} {sg : Bool} {r a : Expr} {v : Value}
+    (h : fevalA A G O P fuel env (.FPToBV w sg r a) = .Ok v) :
+    ∃ m e s x, fevalA A G O P fuel env r = .Ok (.RoundingModeV m) ∧
+      fevalA A G O P fuel env a = .Ok (.FPV e s x) ∧
+      v = bv sg w (fp_to_int m e s x (fpToBvLo sg w) (fpToBvHi sg w - 1)) := by
+  simp only [fevalA] at h
+  split at h
+  · rename_i m hm
+    split at h
+    · split at h
+      · cases h
+        refine ⟨m, _, _, _, ?_, ‹_›, ?_⟩
+        · unfold feval_rmA at hm; split at hm
+          · split at hm
+            · cases hm; assumption
+            · cases hm
+          · cases hm
+          · cases hm
+        · cases sg <;> simp [fpToBvLo, fpToBvHi]
+      · cases h
+    · cases h
+    · cases h
+  · cases h
+  · cases h
+
+/-- The conversion of a floating-point number to a bit-vector evaluates as Inox prints it, guarded
+by its saturation, where the integers of `s` bits are numbers of the format. -/
+theorem fevalA_toBvEnc {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {w e s : Int} {sg : Bool} {r a : Expr} {v : Value}
+    (hes : 1 ≤ e ∧ 2 ≤ s ∧ s - 1 ≤ fp_bias e ∧ 1 ≤ w)
+    (hfmt : ∀ e' s' x, fevalA A G O P fuel env a = .Ok (.FPV e' s' x) → e' = e ∧ s' = s)
+    (h : fevalA A G O P fuel env (.FPToBV w sg r a) = .Ok v) :
+    fevalA A G O P fuel env (fpToBvEnc w sg e s r a) = .Ok v := by
+  obtain ⟨he, hs, hb, hw⟩ := hes
+  obtain ⟨m, e0, s0, x, hr, ha, rfl⟩ := fevalA_toBv_ok h
+  obtain ⟨rfl, rfl⟩ := hfmt _ _ _ ha
+  obtain ⟨bh, bl, hH, hL, hlh⟩ := fpToBv_bounds (sg := sg) (w := w) he hs (by omega) hw
+  have hrm : feval_rmA A G O P fuel env r = .Ok m := by simp only [feval_rmA, hr]
+  have hP : feval_rmA A G O P fuel env (rmExpr .RTP) = .Ok .RTP := by
+    simp only [feval_rmA, rmExpr, fevalA]
+  have hN : feval_rmA A G O P fuel env (rmExpr .RTN) = .Ok .RTN := by
+    simp only [feval_rmA, rmExpr, fevalA]
+  unfold fpToBvEnc
+  simp only [feval_boolA, fevalA, ha, hrm, hP, hN, fp_class, fp_cast, bh, bl]
+  generalize fp_of_rat .RTP e0 s0 (.Rat (fpToBvHi sg w) 1) = HB at hH ⊢
+  generalize fp_of_rat .RTN e0 s0 (.Rat (fpToBvLo sg w) 1) = LB at hL ⊢
+  by_cases hn : fp_nan e0 s0 x = true
+  · simp only [hn, dite_true]
+    unfold fp_to_int; simp [hn, bv]
+  · simp only [hn, Bool.false_eq_true, dite_false]
+    simp only [fp_rel, and_self, dite_true]
+    simp only [Bool.not_eq_true] at hn
+    have hRn : fp_nan e0 s0 (fp_round_integral m e0 s0 x) = false := by
+      by_cases hi : fp_inf e0 s0 x = true
+      · rw [rti_inf hn hi]; exact hn
+      · exact (rti_exact he hs hb hn (by simpa using hi)).1
+    simp only [hH.1, hL.1, hRn, Bool.false_eq_true, or_self, dite_false]
+    by_cases g1 : fp_cmp e0 s0 HB (fp_round_integral m e0 s0 x) ≤ 0
+    · simp only [g1, decide_true, dite_true]
+      rw [guard_hi he hs hb hn hlh hH g1]; rfl
+    · simp only [g1, decide_false, Bool.false_eq_true, dite_false]
+      by_cases g2 : fp_cmp e0 s0 (fp_round_integral m e0 s0 x) LB < 0
+      · simp only [g2, decide_true, dite_true]
+        rw [guard_lo he hs hb hn hL g2]; rfl
+      · simp only [g2, decide_false, Bool.false_eq_true, dite_false]
+        cases sg <;> simp [fpToBvLo, fpToBvHi]
+
+end
+
+theorem bvBits_ok {w x : Int} (hw : 0 < w) (h : 0 ≤ x ∧ x < 2 ^ w.toNat) :
+    bvBits w x = .Ok (.BVV false w x) := by
+  unfold bvBits; rw [if_pos ⟨hw, h⟩]
+
+theorem bv_mod_range {w x : Int} (hw : 0 < w) : 0 ≤ x % pow2 w ∧ x % pow2 w < 2 ^ w.toNat := by
+  have hp := FpRange.pow2_pos w
+  rw [← FpRange.pow2_eq_pow w.toNat w rfl (by omega)]
+  exact ⟨Int.emod_nonneg _ (by omega), Int.emod_lt_of_pos _ hp⟩
+
 theorem bv_has {T : Id → Option (Id × List Ty × List LK)} {sg : Bool} {w : Int} {v : Value}
     (h : Has T Cd (.bv sg w) v) : ∃ x, v = .BVV sg w x ∧ 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat := by
   cases h; exact ⟨_, rfl, ‹_›⟩
@@ -2506,6 +2621,57 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     simp only [fevalA, feval_listA, e1 f (by omega)]
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
     exact hfx
+  | @fpToBvU _ w es ss g tps r r' a a' hg hes _ _ ihr iha =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihr := ihr.1
+    replace iha := iha.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨m, e0, s0, x, hrm, ha, rfl⟩ := fevalA_toBv_ok hv
+    obtain ⟨-, vr', rr, Ne0, Ue0, e0'⟩ := ihr Bf env env' hΓ hTy fuel hfn _ hrm
+    obtain ⟨-, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ ha
+    obtain ⟨m', hm', rfl⟩ := rr
+    cases hm'
+    obtain ⟨x', hx', rfl⟩ := ra
+    cases hx'
+    have hb := bv_mod_range (x := fpToInt m false w es ss x) hes.2.2
+    rw [show bv false w (fp_to_int m es ss x (fpToBvLo false w) (fpToBvHi false w - 1)) =
+      .BVV false w (fpToInt m false w es ss x % pow2 w) from rfl]
+    refine ⟨.bv ⟨hes.2.2, hb⟩, _, .prim rfl, max Bf (max (max Ne0 Ne1) 2),
+      fun hu => by have := Ue0 hu; have := Ue1 hu; omega, fun f hf => ?_⟩
+    simp only [fevalA, feval_listA, e0' f (by omega), e1 f (by omega)]
+    rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
+    simp only [FpFn.graph, rmOfCode_rmCode]
+    rw [bvBits_ok hes.2.2 hb]; rfl
+  | @fpToBvS _ w es ss g tps r r' a a' hg hes _ _ ihr iha =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihr := ihr.1
+    replace iha := iha.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨m, e0, s0, x, hrm, ha, rfl⟩ := fevalA_toBv_ok hv
+    obtain ⟨-, vr', rr, Ne0, Ue0, e0'⟩ := ihr Bf env env' hΓ hTy fuel hfn _ hrm
+    obtain ⟨-, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ ha
+    obtain ⟨m', hm', rfl⟩ := rr
+    cases hm'
+    obtain ⟨x', hx', rfl⟩ := ra
+    cases hx'
+    have hb := bv_mod_range (x := fpToInt m true w es ss x) hes.2.2
+    rw [show bv true w (fp_to_int m es ss x (fpToBvLo true w) (fpToBvHi true w - 1)) =
+      .BVV true w (fpToInt m true w es ss x % pow2 w) from rfl]
+    refine ⟨.bv ⟨hes.2.2, hb⟩, _, .prim rfl, max Bf (max (max Ne0 Ne1) 2),
+      fun hu => by have := Ue0 hu; have := Ue1 hu; omega, fun f hf => ?_⟩
+    simp only [fevalA, feval_listA, e0' f (by omega), e1 f (by omega)]
+    rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
+    simp only [FpFn.graph, rmOfCode_rmCode]
+    rw [bvBits_ok hes.2.2 hb]; rfl
+  | @fpToBvEnc _ w es ss sg r a a' e' k hes _ _ iha ih =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    have hfmt : ∀ e1 s1 x, fevalA A noGraph O Ps fuel env a = .Ok (.FPV e1 s1 x) →
+        e1 = es ∧ s1 = ss := by
+      intro e1 s1 x hx
+      have := (iha.1 Bf env env' hΓ hTy fuel hfn _ hx).1
+      cases this; exact ⟨rfl, rfl⟩
+    exact ih.1 Bf env env' hΓ hTy fuel hfn v (fevalA_toBvEnc hes hfmt hv)
   | @lam _ ps b c h n caps tps hl hcap =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv

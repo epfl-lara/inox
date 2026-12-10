@@ -407,6 +407,9 @@ inductive FpFn where
   | fromBits (e s : Int)
   /-- the real number of a floating-point number of the format -/
   | toReal (e s : Int)
+  /-- the conversion of a floating-point number of the format to the bit-vectors of the signedness
+  `sg` and of the width `w`, which saturates, as Inox's semantics has it -/
+  | toBv (sg : Bool) (w e s : Int)
 
 /-- The types of the parameters of the function of Logos that stands for an operation on
 floating-point numbers: the bit-vectors of the code of its rounding mode and of the bits of its
@@ -420,6 +423,7 @@ def FpFn.params : FpFn → List Ty
   | .cast _ _ e2 s2 => .BVType false 3 :: List.replicate 1 (.BVType false (e2 + s2))
   | .ofBv _ w _ _ => .BVType false 3 :: List.replicate 1 (.BVType false w)
   | .fromBits e s | .toReal e s => List.replicate 1 (.BVType false (e + s))
+  | .toBv _ _ e s => .BVType false 3 :: List.replicate 1 (.BVType false (e + s))
 
 /-- The type of the result of the function of Logos that stands for an operation on
 floating-point numbers. -/
@@ -428,6 +432,7 @@ def FpFn.ret : FpFn → Ty
   | .un _ e s | .bin _ e s | .run _ e s | .rbin _ e s | .fma e s | .cast e s _ _ | .ofBv _ _ e s
   | .fromBits e s => .BVType false (e + s)
   | .toReal _ _ => .RealType
+  | .toBv _ w _ _ => .BVType false w
 
 /-- The bit-vector of the bits `x` of a floating-point number of the format `e`, `s`, where they
 are bits of the format. -/
@@ -440,6 +445,37 @@ def fpCastBits (m : RoundingMode) (e s : Int) (v : Value) : Result Value :=
   | .Ok r => fpBits e s r
   | .Stuck => .Stuck
   | .OutOfFuel => .OutOfFuel
+
+/-- The bounds of the saturation of the conversion of a floating-point number to the bit-vectors
+of the signedness `sg` and of the width `w`, as Inox prints it: the lower bound, and the upper bound
+plus one. -/
+def fpToBvLo (sg : Bool) (w : Int) : Int := if sg then 0 - pow2 (w - 1) else 0
+def fpToBvHi (sg : Bool) (w : Int) : Int := if sg then pow2 (w - 1) else pow2 w
+
+/-- The integer that Inox's semantics converts the floating-point number of the bits `x` of the
+format `e`, `s` to, as a bit-vector of the signedness `sg` and of the width `w`: saturated to the
+bounds of the bit-vectors, and `0` for NaN. -/
+def fpToInt (m : RoundingMode) (sg : Bool) (w e s x : Int) : Int :=
+  fp_to_int m e s x (fpToBvLo sg w) (fpToBvHi sg w - 1)
+
+/-- The conversion of `a`, a floating-point number of the format `e`, `s`, to the bit-vectors of
+the signedness `sg` and of the width `w`, as Inox prints it: SMT-LIB leaves the conversion of NaN,
+of infinities and of the numbers out of range unspecified, so the conversion of SMT-LIB is guarded
+by the saturation of Inox's semantics, with the bounds as bit-vectors of `w + 2` bits converted to
+the format. -/
+def fpToBvEnc (w : Int) (sg : Bool) (e s : Int) (r a : Expr) : Expr :=
+  .IfExpr (.FPIsNaN a) (.BVLiteral sg w 0)
+    (.IfExpr (.FPGreaterEquals (.FPRound r a)
+        (.FPCast e s (rmExpr .RTP) (.BVLiteral true (w + 2) (fpToBvHi sg w % pow2 (w + 2)))))
+      (.BVLiteral sg w ((fpToBvHi sg w - 1) % pow2 w))
+      (.IfExpr (.FPLessThan (.FPRound r a)
+          (.FPCast e s (rmExpr .RTN) (.BVLiteral true (w + 2) (fpToBvLo sg w % pow2 (w + 2)))))
+        (.BVLiteral sg w (fpToBvLo sg w % pow2 w))
+        (.FPToBV w sg r a)))
+
+/-- The unsigned bit-vector of the bits `x` of the width `w`, where they are bits of the width. -/
+def bvBits (w x : Int) : Result Value :=
+  if 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat then .Ok (.BVV false w x) else .Stuck
 
 /-- The real number of the floating-point number of the bits `x` of the format `e`, `s`, as the
 semantics converts it. -/
@@ -473,6 +509,9 @@ def FpFn.graph : FpFn → List Value → Result Value
     | none => .Stuck
   | .fromBits e s, [.BVV _ _ x] => fpBits e s (fp_canonical e s x)
   | .toReal e s, [.BVV _ _ x] => fpToReal e s x
+  | .toBv sg w e s, [.BVV _ _ c, .BVV _ _ x] => match rmOfCode c with
+    | some m => bvBits w (fpToInt m sg w e s x % pow2 w)
+    | none => .Stuck
   | _, _ => .Stuck
 
 /-- The kinds of values that the relation follows: integers, which a trailing `+ 0` keeps,

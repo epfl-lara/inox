@@ -2265,6 +2265,12 @@ theorem fpFn_ret_ty {D : List Data} {o : Inox.Lowered.FpFn} {vs : List Value} {v
       rw [real_eq (by omega)] at h
       cases h
       exact hasV_real_of _
+  have hw : ∀ {w x : Int}, Inox.Lowered.bvBits w x = .Ok v → HasV D v (.BVType false w) := by
+    intro w x h
+    unfold Inox.Lowered.bvBits at h
+    split at h
+    · next hx => cases h; exact ⟨rfl, rfl, hx⟩
+    · cases h
   unfold Inox.Lowered.FpFn.graph at hv
   split at hv
   · obtain ⟨r, rfl⟩ := Inox.Lowered.fpCmp_bool hv
@@ -2276,7 +2282,7 @@ theorem fpFn_ret_ty {D : List Data} {o : Inox.Lowered.FpFn} {vs : List Value} {v
     | exact hr hv
     | cases hv
     | (split at hv
-       · first | exact hb hv | exact hc hv
+       · first | exact hb hv | exact hc hv | exact hw hv
        · cases hv)
 
 /-- Values of bit-vector types with the same SMT values are the same. -/

@@ -194,7 +194,7 @@ theorem fpArm_sound {S : LSig} {rec : (Id → Option (Expr × LK)) → Expr → 
     {e e' : Expr} {k : LK} (h : fpArm S rec Γ e e' k = true) : Lowers S Γ e e' k := by
   unfold fpArm at h
   simp only [Bool.or_eq_true] at h
-  rcases h with ((((((((((h | h) | h) | h) | h) | h) | h) | h) | h) | h) | h) | h
+  rcases h with ((((((((((((h | h) | h) | h) | h) | h) | h) | h) | h) | h) | h) | h) | h) | h
   · split at h
     · simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at h
       obtain ⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hb⟩, hk⟩ := h
@@ -307,6 +307,27 @@ theorem fpArm_sound {S : LSig} {rec : (Id → Option (Expr × LK)) → Expr → 
       · next es ss hg =>
         simp only [Bool.and_eq_true] at h
         exact .weaken (.fpToReal hg (ih _ _ _ _ h.1)) h.2
+      · cases h
+    · cases h
+  · split at h
+    · split at h
+      · rename_i hg
+        simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, decide_eq_true_eq] at h
+        obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hes⟩, hr⟩, ha⟩, hk⟩ := h
+        exact .weaken (.fpToBvU hg hes (ih _ _ _ _ hr) (ih _ _ _ _ ha)) hk
+      · cases h
+    · split at h
+      · rename_i hg
+        simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
+        obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hes⟩, hr⟩, ha⟩, hk⟩ := h
+        exact .weaken (.fpToBvS hg hes (ih _ _ _ _ hr) (ih _ _ _ _ ha)) hk
+      · cases h
+    · cases h
+  · split at h
+    · split at h
+      · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        obtain ⟨⟨hes, ha⟩, he⟩ := h
+        exact .fpToBvEnc hes (ih _ _ _ _ ha) (ih _ _ _ _ he)
       · cases h
     · cases h
 

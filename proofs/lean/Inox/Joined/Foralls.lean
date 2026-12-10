@@ -1279,6 +1279,13 @@ def fpFnOf (n : String) (arity : Nat) : Option Inox.Lowered.FpFn :=
         ((fpRUnOf op).map fun u => .run u e s).orElse fun _ =>
         if op == "to_real" then some (.toReal e s) else none
       | _, _ => none
+    | [op, w, e, s] =>
+      -- the conversion to the bit-vectors of the width `w`
+      match w.toInt?, e.toInt?, s.toInt? with
+      | some w, some e, some s =>
+        if op == "to_sbv" then some (.toBv true w e s)
+        else if op == "to_ubv" then some (.toBv false w e s) else none
+      | _, _, _ => none
     | [op, e, s, e', s'] =>
       if e == e' && s == s' then
         match e.toInt?, s.toInt? with

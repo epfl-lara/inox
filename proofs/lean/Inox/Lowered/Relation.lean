@@ -291,6 +291,13 @@ def bvWArm (rec : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool
       rec Γ e (.IfExpr c' (.BVUnsignedToSigned a') (.BVUnsignedToSigned b')) k
     | _, _ => false)
 
+/-- The function and the operand of the test of NaN of the conversion of a floating-point number
+to a bit-vector, as Inox prints it (`fpToBvEnc`), lowered. -/
+def nanTestOf : Expr → Option (Id × Expr)
+  | .IfExpr (.FunctionInvocation g _ [a']) _ _ => some (g, a')
+  | .BVUnsignedToSigned (.IfExpr (.FunctionInvocation g _ [a']) _ _) => some (g, a')
+  | _ => none
+
 /-- The rounding mode of an expression of the input that is one. -/
 def rmOf : Expr → Option RoundingMode
   | .RoundNearestTiesToEven => some .RNE
@@ -479,6 +486,28 @@ def fpArm (S : LSig) (rec : (Id → Option (Expr × LK)) → Expr → Expr → L
     | .FPToReal a, .FunctionInvocation g _ [a'] =>
       match S.fps g with
       | some (.toReal es ss) => rec Γ a a' (.fp es ss) && Sub .prim k
+      | _ => false
+    | _, _ => false) ||
+  (match e, e' with
+    | .FPToBV w sg r a, .FunctionInvocation g _ [r', a'] =>
+      match S.fps g with
+      | some (.toBv sg' w' es ss) =>
+        !sg && !sg' && w == w' && decide (1 ≤ es ∧ 2 ≤ ss ∧ 0 < w) && rec Γ r r' .rm &&
+          rec Γ a a' (.fp es ss) && Sub (.bv false w) k
+      | _ => false
+    | .FPToBV w sg r a, .BVUnsignedToSigned (.FunctionInvocation g _ [r', a']) =>
+      match S.fps g with
+      | some (.toBv sg' w' es ss) =>
+        sg && sg' && w == w' && decide (1 ≤ es ∧ 2 ≤ ss ∧ 0 < w) && rec Γ r r' .rm &&
+          rec Γ a a' (.fp es ss) && Sub (.bv true w) k
+      | _ => false
+    | _, _ => false) ||
+  (match e, nanTestOf e' with
+    | .FPToBV w sg r a, some (g, a') =>
+      match S.fps g with
+      | some (.cls .NaNClass es ss) =>
+        decide (1 ≤ es ∧ 2 ≤ ss ∧ ss - 1 ≤ fp_bias es ∧ 1 ≤ w) && rec Γ a a' (.fp es ss) &&
+          rec Γ (fpToBvEnc w sg es ss r a) e' k
       | _ => false
     | _, _ => false)
 
@@ -1462,6 +1491,28 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | fpToReal {Γ : Id → Option (Expr × LK)} {e s : Int} {g : Id} {tps : List Ty} {a a' : Expr}
       (hg : S.fps g = some (.toReal e s)) (ha : Lowers S Γ a a' (.fp e s)) :
       Lowers S Γ (.FPToReal a) (.FunctionInvocation g tps [a']) .prim
+  /-- A conversion of a floating-point number to an unsigned bit-vector, lowered to a call of a
+  function that evaluates to it on the code of the rounding mode and the bits of its argument
+  (`FpOk`). -/
+  | fpToBvU {Γ : Id → Option (Expr × LK)} {w e s : Int} {g : Id} {tps : List Ty}
+      {r r' a a' : Expr} (hg : S.fps g = some (.toBv false w e s)) (hes : 1 ≤ e ∧ 2 ≤ s ∧ 0 < w)
+      (hr : Lowers S Γ r r' .rm) (ha : Lowers S Γ a a' (.fp e s)) :
+      Lowers S Γ (.FPToBV w false r a) (.FunctionInvocation g tps [r', a']) (.bv false w)
+  /-- A conversion of a floating-point number to a signed bit-vector, lowered to the signed
+  bit-vector of a call of a function that evaluates to its bits on the code of the rounding mode
+  and the bits of its argument (`FpOk`). -/
+  | fpToBvS {Γ : Id → Option (Expr × LK)} {w e s : Int} {g : Id} {tps : List Ty}
+      {r r' a a' : Expr} (hg : S.fps g = some (.toBv true w e s)) (hes : 1 ≤ e ∧ 2 ≤ s ∧ 0 < w)
+      (hr : Lowers S Γ r r' .rm) (ha : Lowers S Γ a a' (.fp e s)) :
+      Lowers S Γ (.FPToBV w true r a)
+        (.BVUnsignedToSigned (.FunctionInvocation g tps [r', a'])) (.bv true w)
+  /-- A conversion of a floating-point number to a bit-vector, lowered as Inox prints it, guarded
+  by its saturation (`fpToBvEnc`), which agrees with it where the integers of `s` bits are numbers
+  of the format (`Inox/Lowered/FpToInt.lean`). -/
+  | fpToBvEnc {Γ : Id → Option (Expr × LK)} {w e s : Int} {sg : Bool} {r a a' e' : Expr} {k : LK}
+      (hes : 1 ≤ e ∧ 2 ≤ s ∧ s - 1 ≤ fp_bias e ∧ 1 ≤ w) (ha : Lowers S Γ a a' (.fp e s))
+      (h : Lowers S Γ (fpToBvEnc w sg e s r a) e' k) :
+      Lowers S Γ (.FPToBV w sg r a) e' k
   /-- A lambda whose closures the query names by the constant `c`, read as a call of a function
 without parameters: its value applies the code of the lambda's closures through `h` (`mkClo`).
 Each variable of primitive values that it captures is lowered to the call of a constant, whose
