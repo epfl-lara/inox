@@ -3300,6 +3300,8 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
     -- a sort of the input that no definition declares is a type parameter (`uninterpTy`)
     let sortTy (s : Sexp) : Option Ty := (Inox.Input.readSortTy c [] 100 s).orElse fun _ =>
       match s with
+      -- the unit type, whose value is lowered to the empty tuple
+      | .atom "UnitTuple" => some .UnitType
       | .atom _ => uninterpTy t s
       | _ => none
     let U ← orThrow (sortTy ret) why
@@ -3312,7 +3314,8 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
         if closedRefs 100 T then pure T else throw why
     match plainTy T with
     | .FunctionType Ts U' =>
-      if U' :: Ts |>.all fun T => isPrimTy T || isDataTy T then pure (some (f, T))
+      if U' :: Ts |>.all fun T => isPrimTy T || isDataTy T || T matches .UnitType then
+        pure (some (f, T))
       else throw why
     | _ => throw why
   -- the types of the variables of function values, whose results may be refined
