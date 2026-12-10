@@ -932,6 +932,24 @@ theorem lookup_nodup {β : Type} {l : List (Id × β)} {p : Id × β}
   have := List.inj_on_of_nodup_map hn hm h rfl
   rw [hb, ← this]
 
+theorem ftruth_all_mem' {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env} :
+    ∀ {es : List Expr},
+    ftruth_allA A G O P n env es = .Ok true → ∀ e ∈ es, ftruthA A G O P n env e = .Ok true
+  | [], _, e, he => by cases he
+  | e :: es, h, e', he' => by
+    rw [ftruth_allA] at h
+    split at h
+    · next b hb =>
+      split at h
+      · next hbt =>
+        subst hbt
+        rcases List.mem_cons.mp he' with rfl | he'
+        · exact hb
+        · exact ftruth_all_mem' h e' he'
+      · cases h
+    · cases h
+    · cases h
+
 /-- Where a constraint of the input holds, the expression of the query that it is lowered to
 holds (`holdsCheck`). -/
 theorem conjs_true {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} :
@@ -943,6 +961,7 @@ theorem conjs_true {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} 
     split at ha
     all_goals first
       | (simp only [List.mem_singleton] at ha; subst ha; exact h)
+      | (rw [fevalA] at h; cases h; done)
       | (obtain ⟨e, he, hae⟩ := List.mem_flatMap.mp ha
          simp only [fevalA] at h
          exact conjs_true _ e ((eval_and_true _).mp h e he) a hae)
@@ -973,11 +992,18 @@ theorem conjs_holds {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env}
     · obtain ⟨x, y, rfl⟩ := hN
       exact Inox.FMono.ftruth_of_bool (conjs_true (n + 1) _
         (Inox.FMono.ftruth_bool h fun _ hv => feval_not_bool hv) a ha)
+    by_cases hP : ∃ qs, q = .PropAnd qs
+    · obtain ⟨qs, rfl⟩ := hP
+      simp only [conjs] at ha
+      obtain ⟨e, he, hae⟩ := List.mem_flatMap.mp ha
+      rw [ftruthA] at h
+      exact conjs_holds n e (ftruth_all_mem' h e he) a hae
     · unfold conjs at ha
       split at ha
       all_goals first
         | exact absurd ⟨_, rfl⟩ hA
         | exact absurd ⟨_, _, rfl⟩ hN
+        | exact absurd ⟨_, rfl⟩ hP
         | (simp only [List.mem_singleton] at ha; subst ha; exact h)
 
 theorem lookup_bind_ne {env : Env} {x y : Id} {v : Value} (h : y ≠ x) :
@@ -1166,10 +1192,11 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} {T : List Expr}
     {ω : List (Id × Id)} {X : List Expr} (hty : env_types env = [])
     (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env')
-    (hW : ∀ e ∈ X, ∀ p ∈ witsC O Ps ω env e, WitL S.ctors C env' p) :
+    (hW : ∀ e ∈ X, ∀ p ∈ witsC O Ps ω env e, WitL S.ctors C env' p)
+    {qd : Id → Bool} (hQW : ∀ s, qd s = true → ∀ env v, O.WF (.has_type P env v (.ADTType s []))) :
     ∀ (n : Nat) (q q' : Expr) (fuel : Int), 0 ≤ fuel →
       (∀ e ∈ T, ∃ m, ftruth noGraph O Ps m env e = .Ok true) →
-      holdsCheck S Pc M Γ T ω X n q q' = true →
+      holdsCheck S Pc qd M Γ T ω X n q q' = true →
       ftruth noGraph O Ps fuel env q = .Ok true →
       ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' q' = .Ok (.BoolV true)
   | 0, _, _, _, _, _, h, _ => by simp [holdsCheck] at h
@@ -1192,7 +1219,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
       obtain ⟨Bq, hBq⟩ := bound_all (l := qs')
         (Q := fun a' f => feval G O P f env' a' = .Ok (.BoolV true)) (fun a' ha' => by
           obtain ⟨a, ha, hh⟩ := List.any_eq_true.mp (List.all_eq_true.mp h a' ha')
-          exact holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hPc hDK hBI hIH hRH hU hty hE hW n a a' fuel
+          exact holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hPc hDK hBI hIH hRH hU hty hE hW hQW n a a' fuel
               h0 hT hh
             (conjs_holds 1000 q hq a ha))
       refine ⟨Bq, fun f hf => ?_⟩
@@ -1202,7 +1229,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
     · split at h
       · next p =>
         obtain ⟨B1, h1⟩ :=
-          holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hPc hDK hBI hIH hRH hU hty hE hW n q p fuel h0 hT
+          holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hPc hDK hBI hIH hRH hU hty hE hW hQW n q p fuel h0 hT
               h hq
         refine ⟨B1, fun f hf => ?_⟩
         have := h1 f hf
@@ -1220,7 +1247,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
         obtain rfl := vt_prim_bool hh hvt
         rw [vr_bool rv] at hm
         obtain ⟨B2, h2⟩ :=
-          holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hPc hDK hBI hIH hRH hU hty hE hW n q b' fuel h0 hT
+          holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hPc hDK hBI hIH hRH hU hty hE hW hQW n q b' fuel h0 hT
               hb hq
         refine ⟨max (max m B1) B2, fun f hf => ?_⟩
         have := h2 f (by omega)
@@ -1234,7 +1261,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           (Q := fun a' f => feval G O P f env' a' = .Ok (.BoolV true)) (fun e' he' => by
             obtain ⟨e, he, hh⟩ := forall_zip_holds h.1 h.2
               (fun a b hab => holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hPc hDK hBI hIH hRH hU hty hE
-                  hW n a b
+                  hW hQW n a b
                   fuel h0 hT hab)
               e' he'
             exact hh (Inox.FMono.ftruth_of_bool (hq e he)))
@@ -1246,7 +1273,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
         have hq := Inox.FMono.ftruth_bool hq fun _ hv => feval_or_bool' hv
         rcases or_cons_true hq with hq1 | ⟨-, hn⟩
         · obtain ⟨B1, h1⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hPc hDK hBI hIH hRH hU hty hE
-              hW n a a' fuel h0 hT h (Inox.FMono.ftruth_of_bool hq1)
+              hW hQW n a a' fuel h0 hT h (Inox.FMono.ftruth_of_bool hq1)
           exact ⟨B1, fun f hf => or_cons_of_true (h1 f hf)⟩
         · simp [fevalA, feval_orA] at hn
       · next a qs a' qs' _ =>
@@ -1264,17 +1291,17 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
               ((lowers_sound _ 1000).1 _ _ _ _ ha) B env env' hE (.inl hty) fuel (Int.self_le_toNat fuel) _ hqa
           rw [vr_bool rv] at hm
           obtain ⟨B2, h2⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hPc hDK hBI hIH hRH hU hty hE
-              hW n _ _ fuel h0 hT hr (Inox.FMono.ftruth_of_bool hqr)
+              hW hQW n _ _ fuel h0 hT hr (Inox.FMono.ftruth_of_bool hqr)
           exact ⟨max (max fuel B1) B2, fun f hf =>
             or_cons_of_false (hm f (by omega)) (h2 f (by omega))⟩
       · next a b a' b' =>
         simp only [Bool.and_eq_true] at h
         obtain ⟨h1, h2⟩ := not_implies_true
           (Inox.FMono.ftruth_bool hq fun _ hv => feval_not_bool hv)
-        obtain ⟨B1, e1⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hPc hDK hBI hIH hRH hU hty hE hW
+        obtain ⟨B1, e1⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hPc hDK hBI hIH hRH hU hty hE hW hQW
             n _ _ fuel
             h0 hT h.1 (Inox.FMono.ftruth_of_bool h1)
-        obtain ⟨B2, e2⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hPc hDK hBI hIH hRH hU hty hE hW
+        obtain ⟨B2, e2⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hPc hDK hBI hIH hRH hU hty hE hW hQW
             n _ _ fuel
             h0 hT h.2 (Inox.FMono.ftruth_of_bool h2)
         refine ⟨max B1 B2, fun f hf => ?_⟩
@@ -1297,7 +1324,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
             obtain ⟨m, hm'⟩ := Inox.Closures.vt_ftruth hO hq hvt
             have hm' := (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left m 0) b _).ok hm'
             obtain ⟨B2, h2⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hPc hDK hBI hIH hRH hU hty hE
-                hW n _ _
+                hW hQW n _ _
               (max m 0) (le_max_right m 0) hT hb hm'
             refine ⟨max (max fuel B1) B2, fun f hf => ?_⟩
             have hc' : feval_bool G O P f env' c' = .Ok false := by
@@ -1310,7 +1337,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
             obtain ⟨m, hm'⟩ := Inox.Closures.vt_ftruth hO hq hvt
             have hm' := (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left m 0) a _).ok hm'
             obtain ⟨B2, h2⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hPc hDK hBI hIH hRH hU hty hE
-                hW n _ _
+                hW hQW n _ _
               (max m 0) (le_max_right m 0) hT ha hm'
             refine ⟨max (max fuel B1) B2, fun f hf => ?_⟩
             have hc' : feval_bool G O P f env' c' = .Ok true := by
@@ -1327,7 +1354,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
         refine ⟨0, fun f _ => ?_⟩
         obtain ⟨tys', vars'⟩ := env'
         have hfa : ftruth G O P f (.Env tys' vars') (.Forall ps' b') = .Ok true := by
-          apply forall_of_all hO (fun vs => wf_params_wit ps' _ vs hk)
+          apply forall_of_all hO (fun vs => wf_params_qd hO hQW ps' _ vs hk)
           intro ws hws
           obtain ⟨bs, hbs⟩ := bind_all_ok (pht_len hO hws)
           have hE' := envOk_shadow hE hbs
@@ -1435,7 +1462,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           obtain ⟨m, hm'⟩ := Inox.Closures.vt_ftruth hO hbq hvt
           have hm' := (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left m 0) b _).ok hm'
           obtain ⟨B2, e2⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hPc hDK hBI hIH hRH hU hty hE
-              hW n _ _
+              hW hQW n _ _
             (max m 0) (le_max_right m 0) hT hb hm'
           have hv : ∃ B1 : Int, ∃ v', ∀ f, B1 ≤ f →
               feval G O P f env' a1 = .Ok v' ∧ IsPrim v' = true := by

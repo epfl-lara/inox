@@ -4990,6 +4990,20 @@ private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 
     obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp h.1
     rw [kind_spec hk]
     exact infer_sound hD hF _ _ _ k (h.2.trans hk)
+/-- The typing of the sorts of `qdOf` in the program of Logos is well-founded. -/
+theorem qdOf_wf {O : Oracle} {R : InputRead} {r : TermSteps} {L L0 : Link}
+    (hD : DataOk (dataOf r)) (hL : L0.refinements R = L.refinements R) :
+    ∀ s, qdOf R r L s = true → ∀ env v,
+      O.WF (.has_type (linkProgram R r L0) env v (.ADTType s [])) := by
+  intro s hs env v
+  simp only [qdOf, Bool.and_eq_true, List.isEmpty_iff] at hs
+  obtain ⟨⟨hR, hsd⟩, hf⟩ := hs
+  have hpl : ProgPlain (dataOf r) (linkProgram R r L0) :=
+    progPlain_programWithR_nil rfl (hL.trans hR)
+  have hPD : ProgData (dataOf r) (linkProgram R r L0) := progData_programWithR _ _ _ _ _
+  exact has_type_wf_k hD hsd hPD hpl (sizeOf v + 1) v _ env (Nat.lt_succ_self _) rfl
+    (by simp only [FragTy]; exact hf)
+
 set_option maxHeartbeats 800000 in
 /-- `no_input_solution_at`, where the facts that the check doesn't cover are trusted
 (`InputTrusted`). -/
@@ -6001,7 +6015,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
           exact hfv _
         · exact hfe m hm
       -- the Boolean expressions under the propositions are lowered as the other constraints
-      have hB : ∀ e e', holdsCheck (L.sig R) R.sorted
+      have hB : ∀ e e', holdsCheck (L.sig R) R.sorted (qdOf R r L)
             (if dataLinkCheck R L (linkProgram R r L0) L.sortPairs = true then L.sortPairs else [])
             (L.ctx R) (typings R ++ R.final) L.ω (Link.exs R) 1000 e (lamSub L e') = true →
           ftruthA (asmC noGraph O R.program) noGraph O R.program (max f0 0) (Env.Env [] bs) e =
@@ -6013,6 +6027,8 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
         exact hLS e' (holds_sound hO hTW hTQ hF hC hGf hApp hUn hUnT hLam hInl
           hRef hMerge hBase hNT rfl (Pc := R.sorted) ⟨rfl, rfl⟩
           (fun _ _ _ hd ht => dsorts_has hO hTW hd ht) hBI hIH hRH hUp rfl hEnv hW
+          (qdOf_wf (dataOk_of_check (by
+            simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs)
           1000 e (lamSub L e') (max f0 0) (le_max_right _ _) hNt hH he)
       obtain ⟨N, hN⟩ := (plow_sound (Rel := RelK O R.program (kindTys R L)) hL hB
         (fun k v w v' w' a b a' b' m hf hf' hv hw h ha hb => extP_fkA (b := b) hO hE hf hv hw h ha hb)
@@ -6135,6 +6151,8 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
     · obtain ⟨B', hB'⟩ := holds_sound hO hTW hTQ hF hC hGf hApp hUn hUnT hLam hInl
         hRef hMerge hBase hNT rfl (Pc := R.sorted) ⟨rfl, rfl⟩
         (fun _ _ _ hd ht => dsorts_has hO hTW hd ht) hBI hIH hRH hUp rfl hEnv hW
+          (qdOf_wf (dataOk_of_check (by
+            simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs)
             1000 q (lamSub L q')
         (max n' 0)
         (le_max_right _ _) hNt

@@ -44,6 +44,7 @@ and the negation of the conclusion of the negation of an implication, `n` deep. 
 def conjs : Nat → Expr → List Expr
   | 0, q => [q]
   | n + 1, .And qs => qs.flatMap (conjs n)
+  | n + 1, .PropAnd qs => qs.flatMap (conjs n)
   | n + 1, .Not (.Implies a b) => conjs n a ++ conjs n (.Not b)
   | _ + 1, q => [q]
 
