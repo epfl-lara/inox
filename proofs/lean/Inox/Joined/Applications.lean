@@ -6368,7 +6368,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
       have hg1 : gS sk1 x = gS (fun _ => 0) x := by
         simp only [gS, queryVal, sk1, Function.update_of_ne hxy]
       rw [hg1]
-      exact hA.2 x T hx _ (by simpa only [env_vars] using hl0 x hxm)
+      exact hA.2.1 x T hx _ (by simpa only [env_vars] using hl0 x hxm)
 
 section Interps
 variable (R : InputRead) (is : List Interpretation)

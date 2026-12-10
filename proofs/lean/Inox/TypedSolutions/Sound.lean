@@ -81,7 +81,7 @@ theorem no_typed_solution_tr {G : Graph} {O : Oracle} (sound : LogosSound) (hO :
       exact lamClos_of_check (dataOk_of_check hsrc'.1.1.1.1) (foData_of_check hsrc'.1.1.1.1)
         (List.all_eq_true.mp hLc e he) (hLv bs hbs e he) (bind_lookup_val _ vs bs hbs))
     hWv fun bs hbs => Inox.SetRefs.factsHold_of_setJustified hty
-      (fun _ hA _ => Inox.SetRefs.setPredsHold_of hA.2 (hT.2 bs hbs).2) (htrustF bs)
+      (fun _ hA _ => Inox.SetRefs.setPredsHold_of hA.2.1 (hT.2 bs hbs).2) (htrustF bs)
 
 /-- `no_typed_solution_tr` where the check covers every fact. -/
 theorem no_typed_solution {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)

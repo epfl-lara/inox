@@ -525,7 +525,7 @@ theorem inputTrusted_of_sets (hty : LogosTyping) {O : Oracle} {R : Joined.InputR
             (Joined.appRefsOf R r L0) [] [] (Joined.witFlag R r L0)))) :
     Joined.InputTrusted O R r L0 :=
   fun L hL bs _ hset => factsHold_of_setJustified hty
-    (fun _ hA _ => setPredsHold_of hA.2 hset) (h L hL bs)
+    (fun _ hA _ => setPredsHold_of hA.2.1 hset) (h L hL bs)
 
 /-- `inputTrusted_of_sets`, where the facts may also follow where the counterexamples are ones
 (`Inox.Justified.justCovered`, with `Inox.Justified.cxCheck`). -/
@@ -542,7 +542,7 @@ theorem inputTrusted_of_setsCx (hty : LogosTyping) {O : Oracle} {R : Joined.Inpu
     Joined.InputTrusted O R r L0 :=
   fun L hL bs hfree hset => Inox.Justified.factsHold_of_justified hty
     (fun _ hA hwf => Inox.Justified.cxOk_of_free hty hcx hfree hwf hA)
-    (factsHold_of_setJustified hty (fun _ hA _ => setPredsHold_of hA.2 hset) (h L hL bs))
+    (factsHold_of_setJustified hty (fun _ hA _ => setPredsHold_of hA.2.1 hset) (h L hL bs))
 
 /-- `Joined.no_input_solution`, where each fact is covered by the check, or follows from the
 clauses of the sets of refined integers of the input (`setJustCovered`), or where the
