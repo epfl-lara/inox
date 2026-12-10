@@ -5889,7 +5889,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
         hNT
     have hMerge : Inox.Lowered.MapsOk (appGraph cd O R L (codes cd)) O
         (linkProgram R r L0) (L.sig R) := by
-      refine ⟨fun g h => ?_, fun g h => ?_⟩
+      refine ⟨fun g h => ?_, fun g h => ?_, fun g o h => by simp [Link.sig] at h⟩
       swap
       · -- a free function that constant maps are lowered to calls of
         obtain ⟨c0, hc0⟩ : ∃ c0, L.cs.find? (·.1 == g) = some c0 := by

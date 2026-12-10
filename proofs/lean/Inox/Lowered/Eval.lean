@@ -1491,10 +1491,22 @@ the fuel `2` or more. -/
 def ConstOk (G : Graph) (O : Oracle) (P : Program) (g : Id) : Prop :=
   ∀ v tps tenv, ∃ A B, ∀ fuel, 2 ≤ fuel → fcall G O P fuel g tps tenv [v] = .Ok (.MapV A B [] v)
 
-/-- The functions of `S` that merges of maps and constant maps are lowered to calls of evaluate
-to these. -/
+/-- The function `g` of the lowered program evaluates to the operation `o` on floating-point
+numbers of the bits of its arguments, with the fuel `2` or more. -/
+def FpOk (G : Graph) (O : Oracle) (P : Program) (g : Id) (o : FpFn) : Prop :=
+  ∀ vs tps tenv fuel, 2 ≤ fuel → fcall G O P fuel g tps tenv vs = o.graph vs
+
+/-- The functions of `S` that merges of maps, constant maps and operations on floating-point
+numbers are lowered to calls of evaluate to these. -/
 def MapsOk (G : Graph) (O : Oracle) (P : Program) (S : LSig) : Prop :=
-  (∀ g, S.merges g = true → MergeOk G O P g) ∧ (∀ g, S.consts g = true → ConstOk G O P g)
+  (∀ g, S.merges g = true → MergeOk G O P g) ∧ (∀ g, S.consts g = true → ConstOk G O P g) ∧
+    (∀ g o, S.fps g = some o → FpOk G O P g o)
+
+/-- A function whose graph is that of an operation on floating-point numbers evaluates to it. -/
+theorem fpOk_graph {G : Graph} {O : Oracle} {P : Program} {g : Id} {o : FpFn}
+    (h : G g = some o.graph) : FpOk G O P g o := by
+  intro vs tps tenv fuel hf
+  rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), h]
 
 /-- The graph of a function to the constant maps of keys of the type `K` and values of the type
 `V`: the constant map of its argument. -/

@@ -291,6 +291,78 @@ def bvWArm (rec : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool
       rec Γ e (.IfExpr c' (.BVUnsignedToSigned a') (.BVUnsignedToSigned b')) k
     | _, _ => false)
 
+/-- The rounding mode of an expression of the input that is one. -/
+def rmOf : Expr → Option RoundingMode
+  | .RoundNearestTiesToEven => some .RNE
+  | .RoundNearestTiesToAway => some .RNA
+  | .RoundTowardPositive => some .RTP
+  | .RoundTowardNegative => some .RTN
+  | .RoundTowardZero => some .RTZ
+  | _ => none
+
+theorem rmOf_spec {e : Expr} {m : RoundingMode} (h : rmOf e = some m) : e = rmExpr m := by
+  unfold rmOf at h
+  split at h <;> cases h <;> rfl
+
+/-- The comparison of floating-point numbers that an expression of the input is, with its
+operands. -/
+def cmpOf : Expr → Option (FpCmp × Expr × Expr)
+  | .FPEquals a b => some (.eq, a, b)
+  | .FPLessThan a b => some (.lt, a, b)
+  | .FPGreaterThan a b => some (.gt, a, b)
+  | .FPLessEquals a b => some (.le, a, b)
+  | .FPGreaterEquals a b => some (.ge, a, b)
+  | _ => none
+
+theorem cmpOf_spec {e a b : Expr} {c : FpCmp} (h : cmpOf e = some (c, a, b)) :
+    e = c.expr a b := by
+  unfold cmpOf at h
+  split at h <;> cases h <;> rfl
+
+/-- The test of a class of floating-point numbers that an expression of the input is, with its
+operand. -/
+def clsOf : Expr → Option (FPClass × Expr)
+  | .FPIsZero a => some (.ZeroClass, a)
+  | .FPIsInfinite a => some (.InfiniteClass, a)
+  | .FPIsNaN a => some (.NaNClass, a)
+  | .FPIsNegative a => some (.NegativeClass, a)
+  | .FPIsPositive a => some (.PositiveClass, a)
+  | .FPIsNormal a => some (.NormalClass, a)
+  | .FPIsSubnormal a => some (.SubnormalClass, a)
+  | _ => none
+
+theorem clsOf_spec {e a : Expr} {c : FPClass} (h : clsOf e = some (c, a)) :
+    e = fpClassExpr c a := by
+  unfold clsOf at h
+  split at h <;> cases h <;> rfl
+
+/-- The rules of floating-point numbers, which Logos reads as the bit-vectors of their bits
+(`Inox/Opaque.lean`): a literal is lowered to the bit-vector of its bits, a rounding mode to that
+of its code (`rmCode`), and a comparison or a test of a class to the call of the function of
+Logos that stands for it on these bits (`S.fps`). -/
+def fpArm (S : LSig) (rec : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool)
+    (Γ : Id → Option (Expr × LK)) (e e' : Expr) (k : LK) : Bool :=
+  (match e, e' with
+    | .FPLiteral es ss x, .BVLiteral sg w y =>
+      !sg && w == es + ss && y == fp_canonical es ss x && bitsOk w y && Sub (.fp es ss) k
+    | _, _ => false) ||
+  (match rmOf e, e' with
+    | some m, .BVLiteral sg w c => !sg && w == 3 && c == rmCode m && Sub .rm k
+    | _, _ => false) ||
+  (match cmpOf e, e' with
+    | some (c, a, b), .FunctionInvocation g _ [a', b'] =>
+      match S.fps g with
+      | some (.cmp c' es ss) =>
+        decide (c = c') && rec Γ a a' (.fp es ss) && rec Γ b b' (.fp es ss) && Sub .bool k
+      | _ => false
+    | _, _ => false) ||
+  (match clsOf e, e' with
+    | some (c, a), .FunctionInvocation g _ [a'] =>
+      match S.fps g with
+      | some (.cls c' es ss) => decide (c = c') && rec Γ a a' (.fp es ss) && Sub .bool k
+      | _ => false
+    | _, _ => false)
+
 /-- The kind that an operand of a proposition is lowered at: any for a proposition, which its
 truth reads, and a primitive value for another expression, whose value is its truth. -/
 def propK (e : Expr) : LK := if Inox.FMono.propForm e = true then .any else .prim
@@ -651,7 +723,8 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           | some (.FunctionInvocation y [] [], .bool) => y == p.2
           | _ => false
       | none => false
-    | e, e' => Sub .prim k && bvArm (lowersCheck S n) Γ e e' || bvWArm (lowersCheck S n) Γ e e' k
+    | e, e' => Sub .prim k && bvArm (lowersCheck S n) Γ e e' || bvWArm (lowersCheck S n) Γ e e' k ||
+      fpArm S (lowersCheck S n) Γ e e' k
 
 /-- Whether each of `es` is lowered to the expression of `es'` at its position, with any
 values. -/
@@ -1193,6 +1266,25 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | constMap {Γ : Id → Option (Expr × LK)} {d d' : Expr} {K V : Ty} {kk w : EK} {g : Id}
       {tps : List Ty} (hg : S.consts g = true) (hd : Lowers S Γ d d' w.lk) :
       Lowers S Γ (.FiniteMap [] d K V) (.FunctionInvocation g tps [d']) (.map kk w)
+  /-- A floating-point literal, lowered to the bit-vector of its bits, as Logos reads
+  floating-point numbers (`Inox/Opaque.lean`). -/
+  | fpLit {Γ : Id → Option (Expr × LK)} {e s x : Int}
+      (h : 0 < e + s ∧ 0 ≤ fp_canonical e s x ∧ fp_canonical e s x < 2 ^ (e + s).toNat) :
+      Lowers S Γ (.FPLiteral e s x) (.BVLiteral false (e + s) (fp_canonical e s x)) (.fp e s)
+  /-- A rounding mode, lowered to the bit-vector of its code. -/
+  | rmLit {Γ : Id → Option (Expr × LK)} (m : RoundingMode) :
+      Lowers S Γ (rmExpr m) (.BVLiteral false 3 (rmCode m)) .rm
+  /-- A comparison of floating-point numbers, lowered to a call of a function that evaluates to
+  it on the bits of its arguments (`FpOk`). -/
+  | fpCmp {Γ : Id → Option (Expr × LK)} {c : FpCmp} {e s : Int} {g : Id} {tps : List Ty}
+      {a a' b b' : Expr} (hg : S.fps g = some (.cmp c e s)) (ha : Lowers S Γ a a' (.fp e s))
+      (hb : Lowers S Γ b b' (.fp e s)) :
+      Lowers S Γ (c.expr a b) (.FunctionInvocation g tps [a', b']) .bool
+  /-- A test of a class of floating-point numbers, lowered to a call of a function that evaluates
+  to it on the bits of its argument (`FpOk`). -/
+  | fpCls {Γ : Id → Option (Expr × LK)} {c : FPClass} {e s : Int} {g : Id} {tps : List Ty}
+      {a a' : Expr} (hg : S.fps g = some (.cls c e s)) (ha : Lowers S Γ a a' (.fp e s)) :
+      Lowers S Γ (fpClassExpr c a) (.FunctionInvocation g tps [a']) .bool
   /-- A lambda whose closures the query names by the constant `c`, read as a call of a function
 without parameters: its value applies the code of the lambda's closures through `h` (`mkClo`).
 Each variable of primitive values that it captures is lowered to the call of a constant, whose

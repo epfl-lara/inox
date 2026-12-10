@@ -78,6 +78,42 @@ theorem operand_truth {A : Asm} {a a' : Expr} {n : Nat} {Bf : Int} {env env' : E
     | Stuck => rw [hv] at hr; cases hr
     | OutOfFuel => rw [hv] at hr; cases hr
 
+/-- A comparison of floating-point numbers evaluates its operands in order, then compares them. -/
+theorem fevalA_cmp {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    (c : FpCmp) (a b : Expr) :
+    fevalA A G O P fuel env (c.expr a b) = (match fevalA A G O P fuel env a with
+      | .Ok va => (match fevalA A G O P fuel env b with
+        | .Ok vb => c.sem va vb
+        | .Stuck => .Stuck
+        | .OutOfFuel => .OutOfFuel)
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel) := by
+  cases c <;> simp only [FpCmp.expr, FpCmp.sem, fevalA]
+
+/-- A test of a class of floating-point numbers evaluates its operand, then tests it. -/
+theorem fevalA_cls {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    (c : FPClass) (a : Expr) :
+    fevalA A G O P fuel env (fpClassExpr c a) = (match fevalA A G O P fuel env a with
+      | .Ok va => fp_class c va
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel) := by
+  cases c <;> simp only [fpClassExpr, fevalA]
+
+theorem fp_rel_bool {rel : FPRel} {a b v : Value} (h : fp_rel rel a b = .Ok v) :
+    ∃ r, v = .BoolV r := by
+  unfold fp_rel at h
+  repeat' split at h
+  all_goals first | (cases h; exact ⟨_, rfl⟩) | cases h
+
+theorem fpCmp_bool {c : FpCmp} {a b v : Value} (h : c.sem a b = .Ok v) : ∃ r, v = .BoolV r := by
+  cases c <;> exact fp_rel_bool h
+
+theorem fp_class_bool {c : FPClass} {a v : Value} (h : fp_class c a = .Ok v) :
+    ∃ r, v = .BoolV r := by
+  unfold fp_class at h
+  repeat' split at h
+  all_goals first | (cases h; exact ⟨_, rfl⟩) | cases h
+
 /-- A call without type arguments doesn't read the types of its environment. -/
 theorem fcall_nil_tenv {G : Graph} {O : Oracle} {P : Program} {n : Int} (f : Id)
     (tenv : List TypeBinding) (vs : List Value) :
@@ -2079,12 +2115,66 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     · next dv hd =>
       cases hv
       obtain ⟨hkd, dv', rd, Ne1, Ue1, e1⟩ := ihd Bf env env' hΓ hTy fuel hfn dv hd
-      obtain ⟨A', B', hc⟩ := hMerge.2 g hg dv' tps (env_types env')
+      obtain ⟨A', B', hc⟩ := hMerge.2.1 g hg dv' tps (env_types env')
       refine ⟨.map (fun a b h => by simp at h) (fun a b h => by simp at h) hkd, .MapV A' B' [] dv',
         ⟨trivial, lk_ve hkd rd⟩, max (max Bf Ne1) 2,
         fun hu => by have := Ue1 hu; omega, fun f hf => ?_⟩
       simp only [fevalA, feval_listA, e1 f (by omega)]
       exact hc f (by omega)
+    · cases hv
+    · cases hv
+  | fpLit hb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [fevalA] at hv
+    cases hv
+    exact ⟨.fp hb.2, _, ⟨_, rfl, rfl⟩, Bf, fun hu => by omega, fun _ _ => by simp only [fevalA]⟩
+  | rmLit m =>
+    refine ⟨?_, fun hp => by cases m <;> simp [Inox.FMono.propForm, rmExpr] at hp⟩
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    have hm : v = .RoundingModeV m := by
+      cases m <;> simp only [rmExpr, fevalA] at hv <;> cases hv <;> rfl
+    subst hm
+    exact ⟨.rm m, _, ⟨m, rfl, rfl⟩, Bf, fun hu => by omega, fun _ _ => by simp only [fevalA]⟩
+  | @fpCmp _ c es ss g tps a a' b b' hg _ _ iha ihb =>
+    refine ⟨?_, fun hp => by cases c <;> simp [Inox.FMono.propForm, FpCmp.expr] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    rw [fevalA_cmp] at hv
+    split at hv
+    · next va ha =>
+      split at hv
+      · next vb hb =>
+        obtain ⟨-, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        obtain ⟨-, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
+        obtain ⟨x, rfl, rfl⟩ := ra
+        obtain ⟨y, rfl, rfl⟩ := rb
+        obtain ⟨r, rfl⟩ := fpCmp_bool hv
+        refine ⟨.bool r, _, .prim rfl, max Bf (max (max Ne1 Ne2) 2),
+          fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
+        simp only [fevalA, feval_listA, e1 f (by omega), e2 f (by omega)]
+        rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
+        exact hv
+      · cases hv
+      · cases hv
+    · cases hv
+    · cases hv
+  | @fpCls _ c es ss g tps a a' hg _ iha =>
+    refine ⟨?_, fun hp => by cases c <;> simp [Inox.FMono.propForm, fpClassExpr] at hp⟩
+    replace iha := iha.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    rw [fevalA_cls] at hv
+    split at hv
+    · next va ha =>
+      obtain ⟨-, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+      obtain ⟨x, rfl, rfl⟩ := ra
+      obtain ⟨r, rfl⟩ := fp_class_bool hv
+      refine ⟨.bool r, _, .prim rfl, max Bf (max Ne1 2),
+        fun hu => by have := Ue1 hu; omega, fun f hf => ?_⟩
+      simp only [fevalA, feval_listA, e1 f (by omega)]
+      rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
+      exact hv
     · cases hv
     · cases hv
   | @lam _ ps b c h n caps tps hl hcap =>

@@ -188,6 +188,46 @@ theorem bvArm_sound {S : LSig} {rec : (Id → Option (Expr × LK)) → Expr → 
     · exact .pullIte (ih _ _ _ _ h)
     · cases h
 
+/-- The rules of floating-point numbers are sound where the check of the operands is. -/
+theorem fpArm_sound {S : LSig} {rec : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool}
+    (ih : ∀ Γ e e' k, rec Γ e e' k = true → Lowers S Γ e e' k) {Γ : Id → Option (Expr × LK)}
+    {e e' : Expr} {k : LK} (h : fpArm S rec Γ e e' k = true) : Lowers S Γ e e' k := by
+  unfold fpArm at h
+  simp only [Bool.or_eq_true] at h
+  rcases h with ((h | h) | h) | h
+  · split at h
+    · simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at h
+      obtain ⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hb⟩, hk⟩ := h
+      exact .weaken (.fpLit (bitsOk_spec hb)) hk
+    · cases h
+  · split at h
+    · next m sg w c hm =>
+      simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at h
+      obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, hk⟩ := h
+      rw [rmOf_spec hm]
+      exact .weaken (.rmLit m) hk
+    · cases h
+  · split at h
+    · next c a b g tps a' b' hc =>
+      split at h
+      · next c' es ss hg =>
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        obtain ⟨⟨⟨rfl, ha⟩, hb⟩, hk⟩ := h
+        rw [cmpOf_spec hc]
+        exact .weaken (.fpCmp hg (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hk
+      · cases h
+    · cases h
+  · split at h
+    · next c a g tps a' hc =>
+      split at h
+      · next c' es ss hg =>
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        obtain ⟨⟨rfl, ha⟩, hk⟩ := h
+        rw [clsOf_spec hc]
+        exact .weaken (.fpCls hg (ih _ _ _ _ ha)) hk
+      · cases h
+    · cases h
+
 /-- The rules of the bit-vectors of a width are sound where the check of the operands is. -/
 theorem bvWArm_sound {S : LSig} {rec : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool}
     (ih : ∀ Γ e e' k, rec Γ e e' k = true → Lowers S Γ e e' k) {Γ : Id → Option (Expr × LK)}
@@ -774,10 +814,11 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           · cases h1
         · cases h
       · simp only [Bool.or_eq_true] at h
-        rcases h with h | h
+        rcases h with (h | h) | h
         · simp only [Bool.and_eq_true] at h
           exact .weaken (bvArm_sound ih h.2) h.1
         · exact bvWArm_sound (fun Γ e e' k hx => ih Γ e e' k hx) h
+        · exact fpArm_sound (fun Γ e e' k hx => ih Γ e e' k hx) h
     · cases es with
       | nil =>
         cases es' with
@@ -841,7 +882,8 @@ theorem base_sound (hO : O.Sound) (hF : Funs Ps P S.base) (hC : Ctors Ps P S)
   obtain ⟨hk, v', rv, B', -, e2⟩ := lowers_eval0 (S := S.base) hO hF
     ⟨hC.ctor, hC.ctorInj, hC.fieldInj, hC.kinds, hC.inv, hC.noEq, hC.eqKinds, hC.eqSrc⟩ hG hApp hUn hUnT hLam hInl
     (fun f xs r pred h => by simp [LSig.base] at h)
-    ⟨fun g h => by simp [LSig.base] at h, fun g h => by simp [LSig.base] at h⟩ (fun h => absurd rfl h) hNT rfl fuel.toNat
+    ⟨fun g h => by simp [LSig.base] at h, fun g h => by simp [LSig.base] at h,
+      fun g o h => by simp [LSig.base] at h⟩ (fun h => absurd rfl h) hNT rfl fuel.toNat
     ((lowers_sound _ n).1 _ _ _ _ h) B env env' hE hT fuel (Int.self_le_toNat fuel) v hv
   exact ⟨hk, v', rv, max fuel B', fun f hf => e2 f hf⟩
 

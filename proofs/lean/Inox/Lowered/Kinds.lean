@@ -280,6 +280,59 @@ def rmCode : RoundingMode → Int
   | .RTN => 3
   | .RTZ => 4
 
+/-- The expression of the input of a rounding mode. -/
+def rmExpr : RoundingMode → Expr
+  | .RNE => .RoundNearestTiesToEven
+  | .RNA => .RoundNearestTiesToAway
+  | .RTP => .RoundTowardPositive
+  | .RTN => .RoundTowardNegative
+  | .RTZ => .RoundTowardZero
+
+/-- The comparisons of floating-point numbers of the input. -/
+inductive FpCmp where
+  | eq | lt | gt | le | ge
+  deriving DecidableEq, Repr
+
+/-- The expression of the input of a comparison. -/
+def FpCmp.expr : FpCmp → Expr → Expr → Expr
+  | .eq => .FPEquals
+  | .lt => .FPLessThan
+  | .gt => .FPGreaterThan
+  | .le => .FPLessEquals
+  | .ge => .FPGreaterEquals
+
+/-- What a comparison evaluates to, of the values of its operands, in the semantics. -/
+def FpCmp.sem : FpCmp → Value → Value → Result Value
+  | .eq, a, b => fp_rel .FPEqRel a b
+  | .lt, a, b => fp_rel .FPLtRel a b
+  | .gt, a, b => fp_rel .FPLtRel b a
+  | .le, a, b => fp_rel .FPLeRel a b
+  | .ge, a, b => fp_rel .FPLeRel b a
+
+/-- The expression of the input of a test of the class of a floating-point number. -/
+def fpClassExpr : FPClass → Expr → Expr
+  | .ZeroClass => .FPIsZero
+  | .InfiniteClass => .FPIsInfinite
+  | .NaNClass => .FPIsNaN
+  | .NegativeClass => .FPIsNegative
+  | .PositiveClass => .FPIsPositive
+  | .NormalClass => .FPIsNormal
+  | .SubnormalClass => .FPIsSubnormal
+
+/-- An operation on floating-point numbers of the format `e`, `s`, which the input's are lowered
+to calls of a function of Logos that stands for it on the bits of its operands
+(`Inox/Opaque.lean`): a comparison, and a test of a class. -/
+inductive FpFn where
+  | cmp (c : FpCmp) (e s : Int)
+  | cls (c : FPClass) (e s : Int)
+
+/-- What the function of Logos that stands for an operation on floating-point numbers evaluates
+to: the operation on the floating-point numbers of the bits of its arguments. -/
+def FpFn.graph : FpFn → List Value → Result Value
+  | .cmp c e s, [.BVV _ _ x, .BVV _ _ y] => c.sem (.FPV e s x) (.FPV e s y)
+  | .cls c e s, [.BVV _ _ x] => fp_class c (.FPV e s x)
+  | _, _ => .Stuck
+
 /-- The kinds of values that the relation follows: integers, which a trailing `+ 0` keeps,
 primitive values, whose equality is that of the values whatever the program, any value,
 tuples, of the arguments of calls, values of the datatype `s`, whose fields are of their
@@ -500,6 +553,10 @@ structure LSig where
   /-- the functions of the lowered program that constant maps are lowered to calls of, which
   evaluate to the constant map of their argument (`ConstOk`) -/
   consts : Id → Bool := fun _ => false
+  /-- the functions of the lowered program that operations on floating-point numbers are lowered
+  to calls of, which evaluate to the operation on the floating-point numbers of the bits of
+  their arguments (`FpOk`) -/
+  fps : Id → Option FpFn := fun _ => none
   /-- the datatypes of the input whose values the lowering keeps the equality of: those without
   an equality of their own, of fields of the kinds of `eqKind` -/
   eqSorts : Id → Bool := fun _ => false
@@ -534,7 +591,8 @@ def LSig.scope (S : LSig) (f : Id) (tparams : List Id) : LSig :=
 no refinements of results of calls assumed, and no type parameters in scope. -/
 def LSig.base (S : LSig) : LSig :=
   { S with
-    funs := S.rfuns, urefs := [], tenv := [], merges := fun _ => false, consts := fun _ => false }
+    funs := S.rfuns, urefs := [], tenv := [], merges := fun _ => false, consts := fun _ => false,
+    fps := fun _ => none }
 
 /-- The types that are the same in all type environments: the integers and the Booleans. -/
 def atomTy : Ty → Bool
