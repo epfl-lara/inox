@@ -272,7 +272,9 @@ same results:
 Rules of their own, such as the conditional on a literal of the encoder of bags,
 the assumption on the caller of an application, which becomes one on the
 application (`lift`), or an equality of literals of a primitive type, which is
-its value (`fold`), are in the modules of [`Steps/`](../Inox/Steps/Table.lean), one per family of
+its value (`fold`), an assumption of `true`, which is its body (`logic`), or
+the application of a lambda of one parameter, which is the let of the parameter
+(`beta`), are in the modules of [`Steps/`](../Inox/Steps/Table.lean), one per family of
 rules, each a check with the proof that it refines (`StepCheck`); the table of
 `Steps/Table.lean` gives them by the name of their rule, and `Closures.lean`
 takes a step where its own check or that of the table accepts it.
