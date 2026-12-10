@@ -824,6 +824,12 @@ def andArgs : Expr → Option (List Expr)
   | .And qs => some qs
   | _ => none
 
+/-- The parameters of the quantifier `q` of the input matched with those, `ps'`, of the
+quantifier of the query that it is lowered to, in order. -/
+def fwits : Expr → List Param → List (Id × Id)
+  | .Forall ps _, ps' => (param_ids ps).zip (param_ids ps')
+  | _, _ => []
+
 /-- Whether the constraint `q` of the input is lowered to the expression `q'` of the query where
 it holds: as an expression (`lowersCheck`), as the assumption that it holds, `(assume q' true)`,
 conjunct by conjunct, or, the negation of an implication, as the conjunction of its premise and
@@ -856,7 +862,7 @@ def holdsCheck (S : LSig) (Pi : Program) (M : List (Id × List Ty × Id)) (Γ : 
         holdsCheck S Pi M Γ T ω X n b b'
     | q, .PropAssume (.Forall ps' b') (.BooleanLiteral true) =>
       S.urefs.isEmpty && ps'.all (fun p => (witKind (pparam p).2).isSome) &&
-        trueCheck S M ω (ps'.map pparam) 1000 (shadow Γ (param_ids ps')) q b'
+        trueCheck S M (fwits q ps' ++ ω) (ps'.map pparam) 1000 (shadow Γ (param_ids ps')) q b'
     | .PropNot (.Forall ps body), .Not b' =>
       X.any (Inox.Lowered.exprEq 1000 (.Forall ps body)) &&
         falseCheck S Pi ω 1000 Γ (.Forall ps body) b'
@@ -1424,7 +1430,7 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
         S.urefs.isEmpty && letsCheck S M L.ω (skolemVars L Γt) 1000 Γ [] [] q (lamSub L q')) ||
       (Inox.Bridge.hasFnEq D (sigsR r) Γt q' || evalShape true q') && R.extEq &&
       (R.query.any fun q => Inox.PropRead.isPropE q &&
-        plowP S Γ (fun e e' => boolE e &&
+        plowP S Γ (fun e e' =>
             holdsCheck S R.sorted M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000 e (lamSub L e'))
           (fkA R L D (sigsR r) Γt) (fkA R L D (sigsR r) Γt) 1000 q q') ||
       R.extEq && witDefOk R L W Γt Qt q') &&

@@ -6001,21 +6001,19 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
           exact hfv _
         · exact hfe m hm
       -- the Boolean expressions under the propositions are lowered as the other constraints
-      have hB : ∀ e e', (boolE e && holdsCheck (L.sig R) R.sorted
+      have hB : ∀ e e', holdsCheck (L.sig R) R.sorted
             (if dataLinkCheck R L (linkProgram R r L0) L.sortPairs = true then L.sortPairs else [])
-            (L.ctx R) (typings R ++ R.final) L.ω (Link.exs R) 1000 e (lamSub L e')) = true →
-          Inox.PropRead.isPropE e = false →
+            (L.ctx R) (typings R ++ R.final) L.ω (Link.exs R) 1000 e (lamSub L e') = true →
           ftruthA (asmC noGraph O R.program) noGraph O R.program (max f0 0) (Env.Env [] bs) e =
             .Ok true →
           ∃ N : Int, ∀ m, N ≤ m →
             feval (appGraph cd O R L (codes cd)) O (linkProgram R r L0) m (Env.Env [] bs') e' =
               .Ok (.BoolV true) := by
-        intro e e' hH _ he
-        simp only [Bool.and_eq_true] at hH
+        intro e e' hH he
         exact hLS e' (holds_sound hO hTW hTQ hF hC hGf hApp hUn hUnT hLam hInl
           hRef hMerge hBase hNT rfl (Pc := R.sorted) ⟨rfl, rfl⟩
           (fun _ _ _ hd ht => dsorts_has hO hTW hd ht) hBI hIH hRH hUp rfl hEnv hW
-          1000 e (lamSub L e') (max f0 0) (le_max_right _ _) hNt hH.2 he)
+          1000 e (lamSub L e') (max f0 0) (le_max_right _ _) hNt hH he)
       obtain ⟨N, hN⟩ := (plow_sound (Rel := RelK O R.program (kindTys R L)) hL hB
         (fun k v w v' w' a b a' b' m hf hf' hv hw h ha hb => extP_fkA (b := b) hO hE hf hv hw h ha hb)
         (fun k k' v w v' w' a b a' b' m hf hf' hc hv hw h ha hb =>

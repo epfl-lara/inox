@@ -84,7 +84,7 @@ def plowP (S : LSig) (Γ : Id → Option (Expr × LK)) (H : Expr → Expr → Bo
   | n + 1, .PropNot p, .Not p' => plowN S Γ H FkP FkN n p p'
   | n + 1, .PropAnd ps, .And ps' => plowPs S Γ H FkP FkN n ps ps'
   | n + 1, .PropImplies l r, .Implies l' r' => plowN S Γ H FkP FkN n l l' && plowP S Γ H FkP FkN n r r'
-  | _ + 1, e, e' => !isPropE e && H e e'
+  | _ + 1, e, e' => H e e'
 /-- `plowP` of each proposition. -/
 def plowPs (S : LSig) (Γ : Id → Option (Expr × LK)) (H : Expr → Expr → Bool)
     (FkP FkN : Expr → Expr → LK → Bool) : Nat → List Expr → List Expr → Bool
@@ -117,7 +117,7 @@ theorem plowP_succ {S : LSig} {Γ : Id → Option (Expr × LK)} {H : Expr → Ex
     (∃ ps ps', p = .PropAnd ps ∧ p' = .And ps' ∧ plowPs S Γ H FkP FkN n ps ps' = true) ∨
     (∃ l r l' r', p = .PropImplies l r ∧ p' = .Implies l' r' ∧ plowN S Γ H FkP FkN n l l' = true ∧
       plowP S Γ H FkP FkN n r r' = true) ∨
-    (isPropE p = false ∧ H p p' = true) := by
+    H p p' = true := by
   unfold plowP at h
   split at h <;> simp_all
 
@@ -204,7 +204,7 @@ variable {A : Asm} {f : Int}
     ∀ v, fevalA A noGraph O P f env e = .Ok v →
       ∃ v', Rel k v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok v')
   -- Boolean expressions that hold are lowered to expressions that are true
-  (hB : ∀ e e', H e e' = true → isPropE e = false →
+  (hB : ∀ e e', H e e' = true →
     ftruthA A noGraph O P f env e = .Ok true →
       ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok (.BoolV true))
   -- function values of one kind that are extensionally equal are lowered to an equality that
@@ -306,7 +306,7 @@ theorem plow_sound : ∀ n,
         ∃ N, ∀ m, N ≤ m → PH O G Pq D Sq Γq env' m p' := by
       intro p p' h hh
       rcases plowP_succ h with ⟨a, b, a', b', rfl, rfl, hq⟩ | ⟨a, a', rfl, rfl, hq⟩ |
-        ⟨ps, ps', rfl, rfl, hq⟩ | ⟨l, r, l', r', rfl, rfl, hl, hr⟩ | ⟨hp, hq⟩
+        ⟨ps, ps', rfl, rfl, hq⟩ | ⟨l, r, l', r', rfl, rfl, hl, hr⟩ | hq
       · -- an extensional equality that holds
         unfold extLow at hq
         split at hq
@@ -352,7 +352,7 @@ theorem plow_sound : ∀ n,
         · cases hh
         · cases hh
       · -- a Boolean expression
-        obtain ⟨N, hN⟩ := hB _ _ hq hp hh
+        obtain ⟨N, hN⟩ := hB _ _ hq hh
         exact ⟨N, fun m hm => ⟨.bool (hN m hm), fun _ _ => hN m hm⟩⟩
     have hN : ∀ p p', plowN S Γ H FkP FkN (n + 1) p p' = true →
         ftruthA A noGraph O P f env p = .Ok false →
