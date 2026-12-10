@@ -117,11 +117,14 @@ theorem det_ext_same (hO : O.Sound) {R : InputRead} (hext : R.extEq = true) {x1 
   refine Oracle.Det.step fun qa hqa => ?_
   have hP : R.program = .Program R.funs R.ctors R.sorts R.interps .ExtensionalEquality
       .PartialFunctions := by simp [InputRead.program, hext]
+  have hres : erase_all (O.resolve_all (env_types (.Env [] bs))
+      (param_types [.Param x1 .IntegerType])) = erase_all (param_types [.Param x1 .IntegerType]) := by
+    simp only [env_types]; rw [Inox.Bridge.resolve_all_empty hO]
   rw [hP]
   simp only [Oracle.rhsWith, decide_eq_true_eq]
-  rw [← hP]
+  rw [← hP, hres]
   intro vs
-  obtain ⟨β, hβ⟩ := have_types_det_int (O := O) (P := R.program) (env := .Env [] bs) x1 vs
+  obtain ⟨β, hβ⟩ := have_types_det_int (O := O) (P := R.program) (env := .Env [] []) x1 vs
   cases β
   · simp [hqa _ _ hβ]
   obtain ⟨i, rfl⟩ := ints_of_have_types hO hβ
@@ -147,7 +150,10 @@ theorem det_ext_differ (hO : O.Sound) {R : InputRead} {x1 x2 : Id}
     O.Det (.ext_equal R.program (.ClosureV [.Param x1 .IntegerType] b1 (.Env [] bs))
       (.ClosureV [.Param x2 .IntegerType] b2 (.Env [] bs))) false := by
   refine Oracle.Det.step fun qa hqa => ?_
-  have hht : O.Det (.have_types R.program (.Env [] bs) [.IntV i]
+  have hres : erase_all (O.resolve_all (env_types (.Env [] bs))
+      (param_types [.Param x1 .IntegerType])) = erase_all (param_types [.Param x1 .IntegerType]) := by
+    simp only [env_types]; rw [Inox.Bridge.resolve_all_empty hO]
+  have hht : O.Det (.have_types R.program (.Env [] []) [.IntV i]
       (erase_all (param_types [.Param x1 .IntegerType]))) true :=
     Oracle.Det.have_types_cons Oracle.Det.int Oracle.Det.have_types_nil
   have a1 := apply_out hO h1 bs i
@@ -156,6 +162,7 @@ theorem det_ext_differ (hO : O.Sound) {R : InputRead} {x1 x2 : Id}
   cases hE : R.extEq
   · rfl
   simp only [Oracle.rhsWith, ite_true, decide_eq_false_iff_not, not_forall]
+  rw [hres]
   refine ⟨[.IntV i], ?_⟩
   have hq := hqa _ _ hht
   unfold InputRead.program at hq

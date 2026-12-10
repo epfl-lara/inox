@@ -46,7 +46,7 @@ theorem wf_ext_abase (hO : O.Sound) {As : List Ty} {v : Value} (hv : ABase O P A
   case ClosureV ps b env =>
     subst hp
     exact wf_ext_equal_closure hO (intOrBool_base hib) fun vs hvs n x hx =>
-      hf vs ((have_types_base hO env noEnv (intOrBool_base hib)).symm.trans hvs) x ⟨n, hx⟩
+      hf vs hvs x ⟨n, hx⟩
 
 /-- Extensionally equal closures of `ABase` of the same types have the same code. -/
 theorem lamCode_eq_of_ext (hO : O.Sound) (hE : IsExt P) {As : List Ty} {v w : Value}
@@ -82,7 +82,7 @@ theorem ext_of_lamCode_eq (hO : O.Sound) (hE : IsExt P) {As : List Ty} {v w : Va
   rename_i ps b env ps' b' env'
   rw [ext_equal_closure hO hE (wf_ext_abase hO hv _)]
   intro vs hvs
-  rw [Option.some.inj hpv, have_types_base hO env noEnv hAs] at hvs
+  rw [Option.some.inj hpv] at hvs
   by_cases hx : ∃ a, Has O P (.ClosureV ps b env) vs a
   · obtain ⟨a, ha⟩ := hx
     refine .inr ⟨a, a, ha, (hR vs hvs a).1 ha, ?_⟩

@@ -438,8 +438,10 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
       cases hT with
       | fn hTs hU =>
       simp only [Oracle.rhsWith, Function.comp, fE_fht hx (Cl.fn hTs hU), fE_fterm hx hTs]
+      rfl
     | PiType ps U =>
       simp only [Oracle.rhsWith, Function.comp, fE_pht hx hT, fE_pterm hx hT]
+      rfl
     | TupleType Ts =>
       cases hT with
       | tup hTs => simp only [Oracle.rhsWith, Function.comp, fE_have_types hx hTs]

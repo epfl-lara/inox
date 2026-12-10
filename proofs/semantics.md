@@ -2073,21 +2073,31 @@ model rather than by the program.
 
 ```inox-sem
 (define (resolve (tenv (List TypeBinding)) (t Type)) Type
-  (match t
-    ((TypeParameter x)
-      (match (lookup-type tenv x)
-        ((Some (TypeBinding _ u uenv)) (resolve uenv u))
-        ((None) t)))
-    ((TupleType ts) (TupleType (resolve-all tenv ts)))
-    ((SetType u) (SetType (resolve tenv u)))
-    ((BagType u) (BagType (resolve tenv u)))
-    ((MapType u w) (MapType (resolve tenv u) (resolve tenv w)))
-    ((FunctionType ts u) (FunctionType (resolve-all tenv ts) (resolve tenv u)))
-    ((ADTType s ts) (ADTType s (resolve-all tenv ts)))
-    ((RefinementType x u prop) (RefinementType x (resolve tenv u) prop))
-    ((PiType ps u) (PiType (resolve-params tenv ps) (resolve tenv u)))
-    ((SigmaType ps u) (SigmaType (resolve-params tenv ps) (resolve tenv u)))
-    (_ t)))
+  :cases t)
+
+(case resolve (IntegerType) t)
+(case resolve (BooleanType) t)
+(case resolve (UnitType) t)
+(case resolve (CharType) t)
+(case resolve (RealType) t)
+(case resolve (StringType) t)
+(case resolve (BVType _ _) t)
+(case resolve (FPType _ _) t)
+(case resolve (RoundingModeType) t)
+(case resolve (TypeParameter x)
+  (match (lookup-type tenv x)
+    ((Some (TypeBinding _ u uenv)) (resolve uenv u))
+    ((None) t)))
+(case resolve (TupleType ts) (TupleType (resolve-all tenv ts)))
+(case resolve (SetType u) (SetType (resolve tenv u)))
+(case resolve (BagType u) (BagType (resolve tenv u)))
+(case resolve (MapType u w) (MapType (resolve tenv u) (resolve tenv w)))
+(case resolve (FunctionType ts u) (FunctionType (resolve-all tenv ts) (resolve tenv u)))
+(case resolve (ADTType s ts) (ADTType s (resolve-all tenv ts)))
+(case resolve (RefinementType x u prop) (RefinementType x (resolve tenv u) prop))
+(case resolve (PropType) t)
+(case resolve (PiType ps u) (PiType (resolve-params tenv ps) (resolve tenv u)))
+(case resolve (SigmaType ps u) (SigmaType (resolve-params tenv ps) (resolve tenv u)))
 
 (define (resolve-params (tenv (List TypeBinding)) (ps (List Param))) (List Param)
   (match ps
@@ -2173,7 +2183,9 @@ integers if it isn't bound. `PropType`, the type of propositions, has the
 Booleans and the propositions as values.
 
 A value of a function type is a closure whose parameters have the parameter
-types of the function type, up to their refinements, and whose value on an
+types of the function type, up to their refinements and with the type
+parameters of each replaced by what they stand for where it was written
+(`resolve`), and whose value on an
 input of these types, where it has one, is of its result type. Outside of
 these types, its value on an input of the parameter types without their
 refinements (`erase`), where it has one, is of the result type without its
@@ -2313,15 +2325,17 @@ its negation.
 
 (case has-type (FunctionType from to)
   (match v
-    ((ClosureV params _ _)
-      (and (and (= (erase-all (param-types params)) (erase-all from)) (function-has-type P env v from to))
+    ((ClosureV params _ cenv)
+      (and (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-all (resolve-all (env-types env) from)))
+                (function-has-type P env v from to))
         (function-terminates P env v from)))
     (_ false)))
 
 (case has-type (PiType ps to)
   (match v
-    ((ClosureV params _ _)
-      (and (and (= (erase-all (param-types params)) (erase-params ps)) (pi-has-type P env v ps to))
+    ((ClosureV params _ cenv)
+      (and (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-params (resolve-params (env-types env) ps)))
+                (pi-has-type P env v ps to))
         (pi-terminates P env v ps)))
     (_ false)))
 
@@ -2596,7 +2610,8 @@ proposition that quantifies over this refinement.
 The equality of values that contain functions is a proposition (`ExtEquals`):
 evaluation never compares closures, and gets stuck where `Equals` would.
 Under `ExtensionalEquality`, two closures are equal when, on every input of the
-first one's parameter types without their refinements, either neither has a
+first one's parameter types without their refinements, with its type
+parameters replaced by what they stand for, either neither has a
 value, whatever the fuel, or both have equal values, for some fuel. They
 differ on an input on which one of them gets stuck and the other has a value,
 as in Inox. Under `NoFunctionEquality`, no two closures are equal. Tuples, and
@@ -2617,7 +2632,8 @@ are, and other values when `value-eq` says so.
                 ((NoFunctionEquality) false)
                 ((ExtensionalEquality)
                   (forall ((vs (List Value)))
-                    (or (not (have-types P cenv vs (erase-all (param-types params))))
+                    (or (not (have-types P (Env (Nil) (Nil)) vs
+                               (erase-all (resolve-all (env-types cenv) (param-types params)))))
                       (or
                         (forall ((fuel Int) (x Value))
                           (and (not (= (apply P fuel a vs) (Ok x))) (not (= (apply P fuel b vs) (Ok x)))))

@@ -27,7 +27,7 @@ same types of integers and Booleans and the same values at the arguments of thes
 the same values at all arguments. -/
 def CodesBeh (O : Oracle) (P : Program) (cd : Value → Int) : Prop :=
   ∀ {u w : Value}, cd u = cd w → u = w ∨ (∃ As, (∀ T ∈ As, intOrBool T = true) ∧
-    ptypes u = some As ∧ ptypes w = some As ∧ ∀ xs, O.have_types P noEnv xs As = true →
+    ptypes O u = some As ∧ ptypes O w = some As ∧ ∀ xs, O.have_types P noEnv xs As = true →
       ∀ r, (∃ n, apply O P n u xs = .Ok r) ↔ (∃ n, apply O P n w xs = .Ok r)) ∨
     ∀ xs r, (∃ n, apply O P n u xs = .Ok r) ↔ (∃ n, apply O P n w xs = .Ok r)
 
@@ -40,7 +40,7 @@ variable {O : Oracle} {P : Program}
 /-- A closure of parameters of the types `As` of integers and Booleans, whose values at the
 arguments of these types are integers, Booleans or bit-vectors. -/
 def ABase (O : Oracle) (P : Program) (As : List Ty) (v : Value) : Prop :=
-  (∀ T ∈ As, intOrBool T = true) ∧ ptypes v = some As ∧ BaseFun O P As v
+  (∀ T ∈ As, intOrBool T = true) ∧ ptypes O v = some As ∧ BaseFun O P As v
 
 /-- Closures of `ABase` of the same types with the same values, either way. -/
 def AStep (O : Oracle) (P : Program) (a b : Value) : Prop :=
@@ -82,7 +82,7 @@ theorem arep_eq {v w : Value} (h : ASame O P v w) : arep O P v = arep O P w := b
   rw [this]
 
 /-- Closures of the same class have the same types of parameters. -/
-theorem asame_ptypes {a b : Value} (h : ASame O P a b) : ptypes a = ptypes b := by
+theorem asame_ptypes {a b : Value} (h : ASame O P a b) : ptypes O a = ptypes O b := by
   induction h with
   | step hs =>
     obtain ⟨As, ha, hb, -⟩ := hs
@@ -134,7 +134,7 @@ theorem codesBeh_linkCode (hO : O.Sound) : CodesBeh O P (linkCode O P) := by
 `v`, at arguments of the types of the parameters of `v`. -/
 theorem app_of_code {cd : Value → Int} (hD : CodesBeh O P cd) {v w : Value}
     (hw : (fun u => cd u = cd v) w) {xs : List Value}
-    (hxs : ∀ As, (∀ T ∈ As, intOrBool T = true) → ptypes v = some As →
+    (hxs : ∀ As, (∀ T ∈ As, intOrBool T = true) → ptypes O v = some As →
       O.have_types P noEnv xs As = true) {n : Int} {r : Value}
     (ha : apply O P n w xs = .Ok r) : ∃ n', apply O P n' v xs = .Ok r := by
   rcases hD hw with rfl | ⟨As, hA, -, hv, hb⟩ | hb
@@ -146,7 +146,7 @@ theorem app_of_code {cd : Value → Int} (hD : CodesBeh O P cd) {v w : Value}
 of the parameters of one of them, have the same results. -/
 theorem det_codes {cd : Value → Int} (hO : O.Sound) (hD : CodesBeh O P cd) {j : Int}
     {B : Value → Prop} {w : Value} (hj : codes cd j = some B) (hbj : B w) {xs : List Value}
-    (hxs : ∀ As, (∀ T ∈ As, intOrBool T = true) → ptypes w = some As →
+    (hxs : ∀ As, (∀ T ∈ As, intOrBool T = true) → ptypes O w = some As →
       O.have_types P noEnv xs As = true)
     {n : Int} {r : Value} (ha : apply O P n w xs = .Ok r) :
     ∀ w0 n0 r0, B w0 → apply O P n0 w0 xs = .Ok r0 → r0 = r := by
@@ -189,9 +189,10 @@ theorem have_types_erase_ib (hO : O.Sound) (hTW : O.TypingWF P) {env : Env} {cs 
 the same erased types, where these are integers and Booleans. -/
 theorem ptypes_args (hO : O.Sound) (hTW : O.TypingWF P) {cs : List Constructor} {ss : List ADTSort} {v : Value}
     {Ts : List Ty} {xs : List Value}
-    (hv : ∃ ps b e, v = .ClosureV ps b e ∧ erase_all (param_types ps) = erase_all Ts)
+    (hv : ∃ ps b e, v = .ClosureV ps b e ∧
+      erase_all (O.resolve_all (env_types e) (param_types ps)) = erase_all Ts)
     (hxs : List.Forall₂ (fun x T => OfTy cs ss T x) xs Ts) :
-    ∀ As, (∀ T ∈ As, intOrBool T = true) → ptypes v = some As →
+    ∀ As, (∀ T ∈ As, intOrBool T = true) → ptypes O v = some As →
       O.have_types P noEnv xs As = true := by
   intro As hA hp
   obtain ⟨ps, b, e, rfl, he⟩ := hv
@@ -199,14 +200,35 @@ theorem ptypes_args (hO : O.Sound) (hTW : O.TypingWF P) {cs : List Constructor} 
   rw [← hp, he] at hA ⊢
   exact have_types_erase_ib hO hTW hxs hA
 
-theorem pi_closure {v : Value} {ps : List Param}
-    (h : ∃ qs b e, v = .ClosureV qs b e ∧ erase_all (param_types qs) = erase_params ps) :
-    ∃ qs b e, v = .ClosureV qs b e ∧ erase_all (param_types qs) = erase_all (param_types ps) :=
-  let ⟨qs, b, e, hq, he⟩ := h; ⟨qs, b, e, hq, he.trans (erase_params_types ps)⟩
+theorem pi_closure (hO : O.Sound) {v : Value} {ps : List Param} {E : List Binding}
+    (h : ∃ qs b e, v = .ClosureV qs b e ∧
+      erase_all (O.resolve_all (env_types e) (param_types qs)) =
+        erase_params (O.resolve_params (env_types (Env.Env [] E)) ps)) :
+    ∃ qs b e, v = .ClosureV qs b e ∧
+      erase_all (O.resolve_all (env_types e) (param_types qs)) = erase_all (param_types ps) :=
+  let ⟨qs, b, e, hq, he⟩ := h
+  ⟨qs, b, e, hq, by
+    rw [he]; simp only [env_types]
+    rw [resolve_params_empty hO, erase_params_types]⟩
+
+/-- The types of the parameters of a type of function values have no type parameters to
+resolve where no type is bound. -/
+theorem closure_unbound (hO : O.Sound) {v : Value} {Ts : List Ty} {E : List Binding}
+    (h : ∃ qs b e, v = .ClosureV qs b e ∧
+      erase_all (O.resolve_all (env_types e) (param_types qs)) =
+        erase_all (O.resolve_all (env_types (Env.Env [] E)) Ts)) :
+    ∃ qs b e, v = .ClosureV qs b e ∧
+      erase_all (O.resolve_all (env_types e) (param_types qs)) = erase_all Ts :=
+  let ⟨qs, b, e, hq, he⟩ := h
+  ⟨qs, b, e, hq, by
+    rw [he]; simp only [env_types]
+    rw [resolve_all_empty hO]⟩
 
 theorem closure_baseTy {v : Value} {Ts : List Ty}
-    (h : ∃ qs b e, v = .ClosureV qs b e ∧ erase_all (param_types qs) = erase_all Ts) :
-    ∃ qs b e, v = .ClosureV qs b e ∧ erase_all (param_types qs) = erase_all (Ts.map baseTy) :=
+    (h : ∃ qs b e, v = .ClosureV qs b e ∧
+      erase_all (O.resolve_all (env_types e) (param_types qs)) = erase_all Ts) :
+    ∃ qs b e, v = .ClosureV qs b e ∧
+      erase_all (O.resolve_all (env_types e) (param_types qs)) = erase_all (Ts.map baseTy) :=
   let ⟨qs, b, e, hq, he⟩ := h; ⟨qs, b, e, hq, he.trans (erase_all_map_baseTy Ts).symm⟩
 
 end Inox.Joined

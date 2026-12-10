@@ -257,10 +257,10 @@ where its parameters have the types of the parameters of that type and the varia
 have values of their types, is a function value of that type. -/
 theorem funPlain_lam {O : Oracle} (hO : O.Sound) {R : InputRead} {Γ : List (Id × Ty)}
     {Ts : List Ty} {U : Ty} {ps : List Param} {b : Expr} {tys : List TypeBinding}
-    {vs : List Binding} (hpe : erase_all (param_types ps) = erase_all Ts)
+    {vs : List Binding} (hpe : erase_all (O.resolve_all tys (param_types ps)) = erase_all Ts)
     (hU : ibTy (ibCtx (param_ids ps) Ts ++ Γ) b = some (baseTy U)) (hE : IBEnv Γ vs) :
     FunPlain O R (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)) := by
-  refine ⟨⟨ps, b, _, rfl, hpe⟩, fun xs hxs m r hr => ?_⟩
+  refine ⟨⟨ps, b, _, rfl, by simpa only [env_types] using hpe⟩, fun xs hxs m r hr => ?_⟩
   rw [apply] at hr
   split at hr
   · cases hr

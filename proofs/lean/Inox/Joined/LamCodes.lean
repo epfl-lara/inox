@@ -25,7 +25,7 @@ query names by a constant, stands for the lambda wherever it is evaluated with t
 /-- Function values that `nm` maps to values with the same parameters and the same values at all
 arguments keep `CodesBeh` through `nm`. -/
 theorem codesBeh_comp {O : Oracle} {P : Program} {cd : Value → Int} (hD : CodesBeh O P cd)
-    (nm : Value → Value) (hp : ∀ u, ptypes (nm u) = ptypes u)
+    (nm : Value → Value) (hp : ∀ u, ptypes O (nm u) = ptypes O u)
     (ha : ∀ u xs r, (∃ n, apply O P n u xs = .Ok r) ↔ (∃ n, apply O P n (nm u) xs = .Ok r)) :
     CodesBeh O P (fun v => cd (nm v)) := by
   intro u w h
@@ -133,7 +133,7 @@ alike. -/
 noncomputable def lamCode (O : Oracle) (P : Program) (v : Value) : Int :=
   linkCode O P (lamNorm P v)
 
-theorem ptypes_lamNorm (P : Program) (u : Value) : ptypes (lamNorm P u) = ptypes u := by
+theorem ptypes_lamNorm (P : Program) (u : Value) : ptypes O (lamNorm P u) = ptypes O u := by
   cases u <;> try rfl
   rename_i ps b env
   obtain ⟨tys, vs⟩ := env
