@@ -286,6 +286,14 @@ fields of constructions of sorts without invariants. Where functions aren't
 compared, they are also taken in the values of lets and the bodies of lambdas,
 where a variable bound to a lambda of a ground body is that lambda.
 
+At the positions of propositions, where a step only needs to keep whether the
+proposition holds or fails, `Closures.lean` also takes the checks of the second
+table of `Steps/Table.lean` (`truthTable`, `TruthRefines`): a quantifier over
+parameters whose types have values, floating-point numbers included, of a body
+of literals, arithmetic, comparisons and connectives of Booleans that doesn't
+read them, is its body (`drop-variables`, and `unused` where the body isn't
+ground).
+
 It proves that
 
 - the equality compares such values alike (`ext_same`), where the sorts have no

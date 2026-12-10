@@ -156,15 +156,15 @@ The cases of `Rule` in `src/main/scala/inox/solvers/unrolling/RuleKernel.scala`.
 
 ## Rules of the steps of the simplification
 
-The names that the simplifier records its steps under, in `src/main/scala/inox`. 19 in all: 8 values, 6 closures, 5 none.
+The names that the simplifier records its steps under, in `src/main/scala/inox`. 19 in all: 8 values, 7 closures, 4 none.
 
 | Name | State | Witness | Note |
 | --- | --- | --- | --- |
 | `expand` | values | `smtlib3/simplifications/ground-terms-that-evaluate.smt3` |  |
 | `beta` | closures | `smtlib3/simplifications/functions-in-sets-and-fields-extensional.smt3` |  |
 | `logic` | values | `smtlib3/simplifications/functions-in-sets-and-fields-extensional.smt3` |  |
-| `unused` | closures | `smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3` | As a proposition: a quantifier, universal or existential, of a ground Boolean body holds or fails as the body does, over parameters whose types have values (`unusedCheck_refinesT`). A step that drops some of the parameters only is not checked. |
-| `drop-variables` | none | `smtlib3/simplifications/lifted-assumptions-dropped-variables-and-folded-terms.smt3` | No check: a certificate with such a step trusts its lowering. |
+| `unused` | closures | `smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3` | As a proposition: a quantifier, universal or existential, of a ground Boolean body holds or fails as the body does, over parameters whose types have values (`unusedCheck_refinesT`), and so does a universal one of a body that reads other variables only (`Steps/Drop.lean`). A step that drops some of the parameters only is not checked. |
+| `drop-variables` | closures | `smtlib3/simplifications/lifted-assumptions-dropped-variables-and-folded-terms.smt3` | A quantifier over parameters whose types have values (also floating-point numbers), of a body of literals, arithmetic, comparisons and connectives of Booleans over other variables, is its body (`Steps/Drop.lean`). A step that drops some of the parameters only is not checked. The witness certificate is not read: the input reader has no floating-point sorts. |
 | `prenex` | none | `smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3` | No check: a certificate with such a step trusts its lowering. |
 | `merge` | none | `smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3` | No check: a certificate with such a step trusts its lowering. |
 | `matchers` | none | none | No check. No certificate of the regression suite has it: a set of elements is printed as its insertions, which is what the step makes of it. |

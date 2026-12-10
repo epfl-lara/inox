@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Steps.Beta
+import Inox.Steps.Drop
 import Inox.Steps.Fold
 import Inox.Steps.Lift
 import Inox.Steps.Logic
@@ -45,6 +46,40 @@ theorem stepCheck_refines {O : Oracle} {P : Program} (hO : O.Sound) {rule : Stri
     {Fs : List Fact} {t t' : Expr} (h : stepCheck rule Fs t t' = true) :
     Refines O P Fs t t' := by
   unfold stepCheck at h
+  obtain ⟨c, _, hc⟩ := List.any_eq_true.mp h
+  exact c.sound hO hc
+
+/-! ## Steps that keep the truth of propositions
+
+A step at a position of a proposition only needs to keep whether it holds or fails, as
+`Closures.RefinesT` says (`TruthRefines`): `Closures.stepX` takes the checks of `truthTable` there,
+as it takes `unused`. -/
+
+/-- `t'` holds or fails wherever `t` does, with some fuel, where the facts `Fs` hold. -/
+def TruthRefines (O : Oracle) (P : Program) (Fs : List Fact) (t t' : Expr) : Prop :=
+  ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
+    ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r
+
+/-- A check of the steps of a rule at the positions of propositions, with its lemma. -/
+structure TruthCheck where
+  check : List Fact → Expr → Expr → Bool
+  sound : ∀ {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}, O.Sound →
+    check Fs t t' = true → TruthRefines O P Fs t t'
+
+/-- The checks of the steps at the positions of propositions, by the name of their rule. -/
+def truthTable : List (String × List TruthCheck) :=
+  [("drop-variables", [⟨Drop.dropCheck, fun hO h => Drop.dropCheck_sound hO h⟩]),
+   ("unused", [⟨Drop.dropCheck, fun hO h => Drop.dropCheck_sound hO h⟩])]
+
+/-- Whether a check of `truthTable` for the rule `rule` accepts the step that rewrites the
+proposition `t` into `t'` under the facts `Fs`. -/
+def truthCheck (rule : String) (Fs : List Fact) (t t' : Expr) : Bool :=
+  ((truthTable.lookup rule).getD []).any fun c => c.check Fs t t'
+
+theorem truthCheck_refines {O : Oracle} {P : Program} (hO : O.Sound) {rule : String}
+    {Fs : List Fact} {t t' : Expr} (h : truthCheck rule Fs t t' = true) :
+    TruthRefines O P Fs t t' := by
+  unfold truthCheck at h
   obtain ⟨c, _, hc⟩ := List.any_eq_true.mp h
   exact c.sound hO hc
 
