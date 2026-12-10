@@ -170,9 +170,9 @@ theorem prenexWith_sound (hO : O.Sound) {x : Id} {T : Ty} {a : Expr} {z : Id} {U
       have hb1 := (truth_bool hbb).1 hm'
       have ha1 := (truth_bool hba).1 ha
       have ha2 := (Inox.FMono.feval_mono_all (A := asmC noGraph O P) (G := noGraph) hO
-        (le_max_left m m') a _).ok ha1
+        (show m ≤ max m m' by omega) a _).ok ha1
       have hb2 := (Inox.FMono.feval_mono_all (A := asmC noGraph O P) (G := noGraph) hO
-        (le_max_right m m') b _).ok hb1
+        (show m' ≤ max m m' by omega) b _).ok hb1
       refine (Inox.FMono.asmC_false_iff hO).2 ⟨hwm, [v, w], by simp [hty, hvs, hws], max m m', ?_⟩
       rw [hinst2]
       apply Inox.FMono.ftruth_of_bool
@@ -196,9 +196,9 @@ theorem prenexWith_sound (hO : O.Sound) {x : Id} {T : Ty} {a : Expr} {z : Id} {U
       have hb1 := (truth_bool hbb).1 hm'
       have ha1 := (truth_bool hba).1 ha
       have ha2 := (Inox.FMono.feval_mono_all (A := asmC noGraph O P) (G := noGraph) hO
-        (le_max_left m m') a _).ok ha1
+        (show m ≤ max m m' by omega) a _).ok ha1
       have hb2 := (Inox.FMono.feval_mono_all (A := asmC noGraph O P) (G := noGraph) hO
-        (le_max_right m m') b _).ok hb1
+        (show m' ≤ max m m' by omega) b _).ok hb1
       refine ⟨max m m', ?_⟩
       rw [hinst2]
       apply Inox.FMono.ftruth_of_bool
