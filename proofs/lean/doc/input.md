@@ -297,7 +297,11 @@ ground); and the assumption of `p` on such a quantifier of the assumption of
 the assumption of `p` and `q` on the quantifier of `b` (`lift-assumptions`);
 and a quantifier over one parameter `x` of a quantifier over parameters of
 primitive types, not `x`, of a body of that fragment, is the quantifier over
-all of them (`merge`).
+all of them (`merge`); and a quantifier over one parameter `x` of the
+disjunction of `a` and of a quantifier over one parameter `z`, of a primitive
+type, of `b`, is the quantifier over `x` and `z'` of the disjunction of `a` and
+`b` where `z` is `z'`, where `a` and `b` are of Boolean shape and of that
+fragment and `a` doesn't read `z'` (`prenex`).
 
 It proves that
 
