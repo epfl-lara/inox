@@ -1849,7 +1849,7 @@ def fpFunNames (checked : Checked) : List (String × String) := Id.run do
     match c with
     | .expr (.atom "declare-const" :: .atom n :: _) | .expr (.atom "declare-fun" :: .atom n :: _) =>
       i := i + 1
-      if n.startsWith "inox.fp." then out := (s!"@u.{i}", n) :: out
+      if n.startsWith "inox.fp." || n.startsWith "inox.to_fp" then out := (s!"@u.{i}", n) :: out
     | _ => pure ()
   return out
 

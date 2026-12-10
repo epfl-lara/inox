@@ -194,7 +194,7 @@ theorem fpArm_sound {S : LSig} {rec : (Id → Option (Expr × LK)) → Expr → 
     {e e' : Expr} {k : LK} (h : fpArm S rec Γ e e' k = true) : Lowers S Γ e e' k := by
   unfold fpArm at h
   simp only [Bool.or_eq_true] at h
-  rcases h with ((((((((h | h) | h) | h) | h) | h) | h) | h) | h)
+  rcases h with ((((((((((h | h) | h) | h) | h) | h) | h) | h) | h) | h) | h) | h
   · split at h
     · simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at h
       obtain ⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hb⟩, hk⟩ := h
@@ -275,6 +275,38 @@ theorem fpArm_sound {S : LSig} {rec : (Id → Option (Expr × LK)) → Expr → 
         obtain ⟨⟨⟨⟨⟨hes, hr⟩, ha⟩, hb⟩, hc⟩, hk⟩ := h
         exact .weaken (.fpFma hg hes (ih _ _ _ _ hr) (ih _ _ _ _ ha) (ih _ _ _ _ hb)
           (ih _ _ _ _ hc)) hk
+      · cases h
+    · cases h
+  · split at h
+    · next es ss r a g tps r' a' =>
+      split at h
+      · next es' ss' e2 s2 hg =>
+        simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+        obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, hes⟩, hr⟩, ha⟩, hk⟩ := h
+        exact .weaken (.fpCast hg hes (ih _ _ _ _ hr) (ih _ _ _ _ ha)) hk
+      · next sg w es' ss' hg =>
+        simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+        obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, hes⟩, hr⟩, ha⟩, hk⟩ := h
+        exact .weaken (.fpOfBv hg hes (ih _ _ _ _ hr) (ih _ _ _ _ ha)) hk
+      · cases h
+    · cases h
+  · split at h
+    · next es ss a g tps a' =>
+      split at h
+      · next es' ss' hg =>
+        simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+        obtain ⟨⟨⟨⟨rfl, rfl⟩, hes⟩, ha⟩, hk⟩ := h
+        rcases ha with ha | ha
+        · exact .weaken (.fpFromBits hg hes (ih _ _ _ _ ha)) hk
+        · exact .weaken (.fpFromBits hg hes (ih _ _ _ _ ha)) hk
+      · cases h
+    · cases h
+  · split at h
+    · next a g tps a' =>
+      split at h
+      · next es ss hg =>
+        simp only [Bool.and_eq_true] at h
+        exact .weaken (.fpToReal hg (ih _ _ _ _ h.1)) h.2
       · cases h
     · cases h
 

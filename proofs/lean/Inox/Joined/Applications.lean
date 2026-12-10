@@ -2244,18 +2244,39 @@ theorem fpFn_ret_ty {D : List Data} {o : Inox.Lowered.FpFn} {vs : List Value} {v
     split at h
     · next hx => cases h; exact ⟨rfl, rfl, hx⟩
     · cases h
+  have hc : ∀ {m : RoundingMode} {e s : Int} {w : Value}, Inox.Lowered.fpCastBits m e s w = .Ok v →
+      HasV D v (.BVType false (e + s)) := by
+    intro m e s w h
+    unfold Inox.Lowered.fpCastBits at h
+    split at h
+    · exact hb h
+    · cases h
+    · cases h
+  have hr : ∀ {e s x : Int}, Inox.Lowered.fpToReal e s x = .Ok v → HasV D v .RealType := by
+    intro e s x h
+    unfold Inox.Lowered.fpToReal at h
+    split at h
+    · cases h
+    · split at h
+      rename_i n d heq
+      have hd := Inox.Lowered.FpRange.fp_rat_den_pos (e := e) (s := s) (x := x)
+      rw [heq] at hd
+      simp only [Inox.Lowered.FpRange.ratDen] at hd
+      rw [real_eq (by omega)] at h
+      cases h
+      exact hasV_real_of _
   unfold Inox.Lowered.FpFn.graph at hv
   split at hv
   · obtain ⟨r, rfl⟩ := Inox.Lowered.fpCmp_bool hv
     simp [HasV, Inox.Lowered.FpFn.ret]
   · obtain ⟨r, rfl⟩ := Inox.Lowered.fp_class_bool hv
     simp [HasV, Inox.Lowered.FpFn.ret]
-  · exact hb hv
-  · exact hb hv
   all_goals first
+    | exact hb hv
+    | exact hr hv
     | cases hv
     | (split at hv
-       · exact hb hv
+       · first | exact hb hv | exact hc hv
        · cases hv)
 
 /-- Values of bit-vector types with the same SMT values are the same. -/

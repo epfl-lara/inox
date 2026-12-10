@@ -280,6 +280,10 @@ theorem fp_rat_den {e s x : Int} : 0 ≤ ratDen (fp_rat e s x) := by
   unfold fp_rat; simp only
   split <;> split <;> simp only [ratDen] <;> first | exact Int.le_of_lt (pow2_pos _) | decide
 
+theorem fp_rat_den_pos {e s x : Int} : 0 < ratDen (fp_rat e s x) := by
+  unfold fp_rat; simp only
+  split <;> split <;> simp only [ratDen] <;> first | exact pow2_pos _ | decide
+
 theorem rat_add_den {a b : Semantics.Rat} (ha : 0 ≤ ratDen a) (hb : 0 ≤ ratDen b) :
     0 ≤ ratDen (rat_add a b) := by
   cases a; cases b; exact Int.mul_nonneg ha hb

@@ -399,6 +399,14 @@ inductive FpFn where
   | run (u : FpRU) (e s : Int)
   | rbin (b : FpRB) (e s : Int)
   | fma (e s : Int)
+  /-- the conversion of the floating-point numbers of the format `e2`, `s2` to the format -/
+  | cast (e s e2 s2 : Int)
+  /-- the conversion of the bit-vectors of the signedness `sg` and of the width `w` -/
+  | ofBv (sg : Bool) (w e s : Int)
+  /-- the floating-point number of bits of the format -/
+  | fromBits (e s : Int)
+  /-- the real number of a floating-point number of the format -/
+  | toReal (e s : Int)
 
 /-- The types of the parameters of the function of Logos that stands for an operation on
 floating-point numbers: the bit-vectors of the code of its rounding mode and of the bits of its
@@ -409,17 +417,36 @@ def FpFn.params : FpFn → List Ty
   | .run _ e s => .BVType false 3 :: List.replicate 1 (.BVType false (e + s))
   | .rbin _ e s => .BVType false 3 :: List.replicate 2 (.BVType false (e + s))
   | .fma e s => .BVType false 3 :: List.replicate 3 (.BVType false (e + s))
+  | .cast _ _ e2 s2 => .BVType false 3 :: List.replicate 1 (.BVType false (e2 + s2))
+  | .ofBv _ w _ _ => .BVType false 3 :: List.replicate 1 (.BVType false w)
+  | .fromBits e s | .toReal e s => List.replicate 1 (.BVType false (e + s))
 
 /-- The type of the result of the function of Logos that stands for an operation on
 floating-point numbers. -/
 def FpFn.ret : FpFn → Ty
   | .cmp _ _ _ | .cls _ _ _ => .BooleanType
-  | .un _ e s | .bin _ e s | .run _ e s | .rbin _ e s | .fma e s => .BVType false (e + s)
+  | .un _ e s | .bin _ e s | .run _ e s | .rbin _ e s | .fma e s | .cast e s _ _ | .ofBv _ _ e s
+  | .fromBits e s => .BVType false (e + s)
+  | .toReal _ _ => .RealType
 
 /-- The bit-vector of the bits `x` of a floating-point number of the format `e`, `s`, where they
 are bits of the format. -/
 def fpBits (e s x : Int) : Result Value :=
   if 0 < e + s ∧ 0 ≤ x ∧ x < 2 ^ (e + s).toNat then .Ok (.BVV false (e + s) x) else .Stuck
+
+/-- The bit-vector of the bits of the conversion of `v` to the format `e`, `s`. -/
+def fpCastBits (m : RoundingMode) (e s : Int) (v : Value) : Result Value :=
+  match fp_cast m e s v with
+  | .Ok r => fpBits e s r
+  | .Stuck => .Stuck
+  | .OutOfFuel => .OutOfFuel
+
+/-- The real number of the floating-point number of the bits `x` of the format `e`, `s`, as the
+semantics converts it. -/
+def fpToReal (e s x : Int) : Result Value :=
+  if (fp_nan e s x) = true ∨ (fp_inf e s x) = true then .Stuck else
+    match fp_rat e s x with
+    | .Rat n d => real n d
 
 /-- What the function of Logos that stands for an operation on floating-point numbers evaluates
 to: the operation on the floating-point numbers of the bits of its arguments, with the rounding
@@ -438,6 +465,14 @@ def FpFn.graph : FpFn → List Value → Result Value
   | .fma e s, [.BVV _ _ c, .BVV _ _ x, .BVV _ _ y, .BVV _ _ z] => match rmOfCode c with
     | some m => fpBits e s (fp_fma m e s x y z)
     | none => .Stuck
+  | .cast e s e2 s2, [.BVV _ _ c, .BVV _ _ x] => match rmOfCode c with
+    | some m => fpCastBits m e s (.FPV e2 s2 x)
+    | none => .Stuck
+  | .ofBv sg w e s, [.BVV _ _ c, .BVV _ _ x] => match rmOfCode c with
+    | some m => fpCastBits m e s (.BVV sg w x)
+    | none => .Stuck
+  | .fromBits e s, [.BVV _ _ x] => fpBits e s (fp_canonical e s x)
+  | .toReal e s, [.BVV _ _ x] => fpToReal e s x
   | _, _ => .Stuck
 
 /-- The kinds of values that the relation follows: integers, which a trailing `+ 0` keeps,

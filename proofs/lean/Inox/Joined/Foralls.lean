@@ -1265,32 +1265,57 @@ def fpRBinOf : String → Option Inox.Lowered.FpRB
   | _ => none
 
 /-- The operation on floating-point numbers that a function that the checker declares stands for,
-by its name (`Inox/Opaque.lean`): `inox.fp.lt!8!24!8!24` for `fp.lt` on `Float32`, whose
-operands are all of one format, which the rounding mode adds nothing to. -/
-def fpFnOf (n : String) : Option Inox.Lowered.FpFn :=
-  match ((n.drop 8).toString.splitOn "!") with
-  | [op, e, s] => match e.toInt?, s.toInt? with
-    | some e, some s =>
-      ((fpClassOf op).map fun c => .cls c e s).orElse fun _ =>
-      ((fpUnOf op).map fun u => .un u e s).orElse fun _ =>
-      (fpRUnOf op).map fun u => .run u e s
-    | _, _ => none
-  | [op, e, s, e', s'] =>
-    if e == e' && s == s' then
-      match e.toInt?, s.toInt? with
+by its name and its number of parameters (`Inox/Opaque.lean`): `inox.fp.lt!8!24!8!24` for `fp.lt`
+on `Float32`, whose operands are all of one format, which the rounding mode adds nothing to, and
+`inox.to_fp!11!53!8!24` for the conversion of a `Float32` to `Float64`, whose first two indices are
+those of its result. -/
+def fpFnOf (n : String) (arity : Nat) : Option Inox.Lowered.FpFn :=
+  if n.startsWith "inox.fp." then
+    match ((n.drop 8).toString.splitOn "!") with
+    | [op, e, s] => match e.toInt?, s.toInt? with
       | some e, some s =>
-        ((fpCmpOf op).map fun c => .cmp c e s).orElse fun _ =>
-        ((fpBinOf op).map fun o => .bin o e s).orElse fun _ =>
-        (fpRBinOf op).map fun o => .rbin o e s
+        ((fpClassOf op).map fun c => .cls c e s).orElse fun _ =>
+        ((fpUnOf op).map fun u => .un u e s).orElse fun _ =>
+        ((fpRUnOf op).map fun u => .run u e s).orElse fun _ =>
+        if op == "to_real" then some (.toReal e s) else none
       | _, _ => none
-    else none
-  | [op, e, s, e', s', e'', s''] =>
-    if op == "fma" && e == e' && s == s' && e == e'' && s == s'' then
-      match e.toInt?, s.toInt? with
-      | some e, some s => some (.fma e s)
-      | _, _ => none
-    else none
-  | _ => none
+    | [op, e, s, e', s'] =>
+      if e == e' && s == s' then
+        match e.toInt?, s.toInt? with
+        | some e, some s =>
+          ((fpCmpOf op).map fun c => .cmp c e s).orElse fun _ =>
+          ((fpBinOf op).map fun o => .bin o e s).orElse fun _ =>
+          (fpRBinOf op).map fun o => .rbin o e s
+        | _, _ => none
+      else none
+    | [op, e, s, e', s', e'', s''] =>
+      if op == "fma" && e == e' && s == s' && e == e'' && s == s'' then
+        match e.toInt?, s.toInt? with
+        | some e, some s => some (.fma e s)
+        | _, _ => none
+      else none
+    | _ => none
+  else if n.startsWith "inox.to_fp_unsigned!" then
+    match ((n.drop 20).toString.splitOn "!") with
+    | [e, s, w] => match e.toInt?, s.toInt?, ((w.drop 2).toString).toInt? with
+      | some e, some s, some w' =>
+        if w.startsWith "bv" && arity == 2 then some (.ofBv false w' e s) else none
+      | _, _, _ => none
+    | _ => none
+  else if n.startsWith "inox.to_fp!" then
+    match ((n.drop 11).toString.splitOn "!") with
+    | [e, s, w] => match e.toInt?, s.toInt?, ((w.drop 2).toString).toInt? with
+      | some e, some s, some w' =>
+        if !w.startsWith "bv" then none
+        else if arity == 2 then some (.ofBv true w' e s)
+        else if arity == 1 && w' == e + s then some (.fromBits e s)
+        else none
+      | _, _, _ => none
+    | [e, s, e2, s2] => match e.toInt?, s.toInt?, e2.toInt?, s2.toInt? with
+      | some e, some s, some e2, some s2 => if arity == 2 then some (.cast e s e2 s2) else none
+      | _, _, _, _ => none
+    | _ => none
+  else none
 
 /-- The free function `g` of the query is one that an operation `o` on floating-point numbers is
 lowered to calls of: a function of the bit-vectors of the bits of its operands to the type of
@@ -1329,7 +1354,7 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
     else none
   -- the free functions that Logos reads the operations on floating-point numbers with
   let fps := (freeSigs r).filterMap fun s =>
-    (((fpFunNames checked).lookup s.name).bind fpFnOf).map (s.name, ·)
+    (((fpFunNames checked).lookup s.name).bind (fpFnOf · s.params.length)).map (s.name, ·)
   -- the types of the datatypes of the variables of the query that witness parameters of sorts
   let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   let μw := (L.wkeys R).filterMap fun (y, T) => match T, Γt.lookup y with

@@ -454,6 +454,32 @@ def fpArm (S : LSig) (rec : (Id → Option (Expr × LK)) → Expr → Expr → L
         decide (1 ≤ es ∧ 2 ≤ ss) && rec Γ r r' .rm && rec Γ a a' (.fp es ss) &&
           rec Γ b b' (.fp es ss) && rec Γ c c' (.fp es ss) && Sub (.fp es ss) k
       | _ => false
+    | _, _ => false) ||
+  (match e, e' with
+    | .FPCast es ss r a, .FunctionInvocation g _ [r', a'] =>
+      match S.fps g with
+      | some (.cast es' ss' e2 s2) =>
+        es == es' && ss == ss' && decide (1 ≤ es ∧ 2 ≤ ss) && rec Γ r r' .rm &&
+          rec Γ a a' (.fp e2 s2) && Sub (.fp es ss) k
+      | some (.ofBv sg w es' ss') =>
+        es == es' && ss == ss' && decide (1 ≤ es ∧ 2 ≤ ss) && rec Γ r r' .rm &&
+          rec Γ a a' (.bv sg w) && Sub (.fp es ss) k
+      | _ => false
+    | _, _ => false) ||
+  (match e, e' with
+    | .FPFromBinary es ss a, .FunctionInvocation g _ [a'] =>
+      match S.fps g with
+      | some (.fromBits es' ss') =>
+        es == es' && ss == ss' && decide (1 ≤ es ∧ 2 ≤ ss) &&
+          (rec Γ a a' (.bv false (es + ss)) || rec Γ a a' (.bv true (es + ss))) &&
+          Sub (.fp es ss) k
+      | _ => false
+    | _, _ => false) ||
+  (match e, e' with
+    | .FPToReal a, .FunctionInvocation g _ [a'] =>
+      match S.fps g with
+      | some (.toReal es ss) => rec Γ a a' (.fp es ss) && Sub .prim k
+      | _ => false
     | _, _ => false)
 
 /-- The kind that an operand of a proposition is lowered at: any for a proposition, which its
@@ -1413,6 +1439,29 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hr : Lowers S Γ r r' .rm) (ha : Lowers S Γ a a' (.fp e s))
       (hb : Lowers S Γ b b' (.fp e s)) (hc : Lowers S Γ c c' (.fp e s)) :
       Lowers S Γ (.FPFMA r a b c) (.FunctionInvocation g tps [r', a', b', c']) (.fp e s)
+  /-- A conversion of a floating-point number to another format, lowered to a call of a function
+  that evaluates to it on the code of the rounding mode and the bits of its argument (`FpOk`). -/
+  | fpCast {Γ : Id → Option (Expr × LK)} {e s e2 s2 : Int} {g : Id} {tps : List Ty}
+      {r r' a a' : Expr} (hg : S.fps g = some (.cast e s e2 s2)) (hes : 1 ≤ e ∧ 2 ≤ s)
+      (hr : Lowers S Γ r r' .rm) (ha : Lowers S Γ a a' (.fp e2 s2)) :
+      Lowers S Γ (.FPCast e s r a) (.FunctionInvocation g tps [r', a']) (.fp e s)
+  /-- A conversion of a bit-vector to a floating-point number, lowered to a call of a function
+  that evaluates to it on the code of the rounding mode and the bits of its argument (`FpOk`). -/
+  | fpOfBv {Γ : Id → Option (Expr × LK)} {sg : Bool} {w e s : Int} {g : Id} {tps : List Ty}
+      {r r' a a' : Expr} (hg : S.fps g = some (.ofBv sg w e s)) (hes : 1 ≤ e ∧ 2 ≤ s)
+      (hr : Lowers S Γ r r' .rm) (ha : Lowers S Γ a a' (.bv sg w)) :
+      Lowers S Γ (.FPCast e s r a) (.FunctionInvocation g tps [r', a']) (.fp e s)
+  /-- The floating-point number of bits, lowered to a call of a function that evaluates to it on
+  the bits (`FpOk`). -/
+  | fpFromBits {Γ : Id → Option (Expr × LK)} {sg : Bool} {e s : Int} {g : Id} {tps : List Ty}
+      {a a' : Expr} (hg : S.fps g = some (.fromBits e s)) (hes : 1 ≤ e ∧ 2 ≤ s)
+      (ha : Lowers S Γ a a' (.bv sg (e + s))) :
+      Lowers S Γ (.FPFromBinary e s a) (.FunctionInvocation g tps [a']) (.fp e s)
+  /-- The real number of a floating-point number, lowered to a call of a function that evaluates
+  to it on its bits (`FpOk`). -/
+  | fpToReal {Γ : Id → Option (Expr × LK)} {e s : Int} {g : Id} {tps : List Ty} {a a' : Expr}
+      (hg : S.fps g = some (.toReal e s)) (ha : Lowers S Γ a a' (.fp e s)) :
+      Lowers S Γ (.FPToReal a) (.FunctionInvocation g tps [a']) .prim
   /-- A lambda whose closures the query names by the constant `c`, read as a call of a function
 without parameters: its value applies the code of the lambda's closures through `h` (`mkClo`).
 Each variable of primitive values that it captures is lowered to the call of a constant, whose
