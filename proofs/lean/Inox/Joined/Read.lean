@@ -397,11 +397,13 @@ def ctorClosure (cs : List Constructor) (D : List Data) :
     let κ' := (κ ++ more).eraseDups
     if κ'.length == κ.length then κ else ctorClosure cs D n κ'
 
-/-- The kind of a field of the type `T`: integers, other primitive values, values of a
-datatype, or any value. -/
+/-- The kind of a field of the type `T`: integers, Booleans, reals, values of a
+datatype, or any value. Booleans and reals have kinds of their own, which keep the equality of
+the sort. -/
 def fieldKindOfTy : Ty → LK
   | .IntegerType => .int
-  | .BooleanType | .RealType => .prim
+  | .BooleanType => .bool
+  | .RealType => .real
   | .ADTType s _ => .data s
   | .RefinementType _ T _ => fieldKindOfTy T
   | _ => .any

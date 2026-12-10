@@ -381,7 +381,7 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
       cases T' <;> simp [fieldPair] at hp
       (rw [hO.has_type] at h <;> try twf)
       cases v <;> simp at h
-      exact ⟨by (rw [hO.has_type] <;> try (first | twf | rfl)) <;> rfl, .prim rfl, by rw [hO.resolve]; exact .prim rfl⟩
+      exact ⟨by (rw [hO.has_type] <;> try (first | twf | rfl)) <;> rfl, .prim rfl, by rw [hO.resolve]; exact .bool _⟩
     | TypeParameter a =>
       simp only at hp
       split at hp
