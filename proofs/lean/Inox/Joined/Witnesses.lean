@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Up
+import Inox.Joined.PiTypings
 
 namespace Inox.Joined
 
@@ -237,7 +237,8 @@ lowered to `b`, where the variable `k` of the query witnesses `x`: under the typ
 def pairCheck (S : LSig) (Γ : Id → Option (Expr × LK)) (x : Id) (T : Ty) (k : Id) (c b : Expr) :
     Bool :=
   match refsOf 100 T with
-  | [] => lowersCheck S 1000 (wctx Γ [] [(x, k)] [.Param x T]) c b .prim
+  | [] => lowersCheck S 1000 (wctx Γ [] [(x, k)] [.Param x T]) c b .prim ||
+    piPairCheck S (wctx Γ [] [(x, k)] [.Param x T]) x T c b
   | _ :: _ => match b with
     | .Implies τ b'' =>
       typCheck S Γ k T τ && lowersCheck S 1000 (wctx Γ [] [(x, k)] [.Param x T]) c b'' .prim
@@ -915,12 +916,6 @@ theorem and_all_true {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env
     simp only [feval_boolA, h e List.mem_cons_self]
     simpa using and_all_true fun e' he' => h e' (List.mem_cons_of_mem _ he')
 
-theorem implies_of_true {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env}
-    {a b : Expr} {β : Bool} (ha : feval G O P f env a = .Ok (.BoolV true))
-    (hb : feval G O P f env b = .Ok (.BoolV β)) :
-    feval G O P f env (.Implies a b) = .Ok (.BoolV β) := by
-  simp [fevalA, feval_boolA, ha, hb]
-
 /-- A value of a type satisfies the predicates of its refinements. -/
 theorem refs_spec {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingWF Ps)
     {B : List Id} (hRH : RefsHeld O Ps B) {tys : List TypeBinding}
@@ -946,7 +941,7 @@ theorem refs_spec {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingWF P
         rw [hO.holds _ _ _ (hTW _ hp)] at hp
         simp only [decide_eq_true_eq, Bool.and_eq_true] at hp
         obtain ⟨f0, w, hf0, hw⟩ := hp
-        have hf0 := hRH _ _ _ _ _ h0 (hb _ (List.mem_append_right _ List.mem_cons_self)) _ _ hf0
+        have hf0 := hRH _ _ (hb _ (List.mem_append_right _ List.mem_cons_self)) _ _ hf0
         exact ⟨f0, w, by simpa [env_bind] using hf0, hw⟩
     all_goals simp [refsOf] at hr
 
@@ -1024,7 +1019,10 @@ theorem pair_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S.h
     ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' b = .Ok (.BoolV β) := by
   unfold pairCheck at hc
   split at hc
-  · exact (hL _ _ c b fuel _ (hX x k T hT hk) hc he).2 β rfl
+  · rcases Bool.or_eq_true_iff.mp hc with hc | hc
+    · exact (hL _ _ c b fuel _ (hX x k T hT hk) hc he).2 β rfl
+    · exact piPair_sound hO hTW hRH
+        (fun e t fl w hc he => hL _ _ e t fl w (hX x k T hT hk) hc he) hT hc he
   · split at hc
     · next τ b'' =>
       simp only [Bool.and_eq_true] at hc
@@ -1548,7 +1546,7 @@ theorem sigGuard_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {env
     rw [hO.holds _ _ _ (hTW _ hh)] at hh
     simp only [decide_eq_true_eq, Bool.and_eq_true] at hh
     obtain ⟨f0, w, hf0, hw⟩ := hh
-    have hf0 := hRH _ _ _ _ _ hva0 hq _ _ hf0
+    have hf0 := hRH _ _ hq _ _ hf0
     refine (fun hL1 => hL1.2 true (holds_true hL1.1 hw)) (hL _ _ _ _ f0 w
       (envOk_letIn hE hka hra (fun f _ => (tsel_eval hk f).1)) rfl hc hf0)
   have hp : ∀ {b B0 p p'}, U = .RefinementType b B0 p → heldE S.held p = true →
@@ -1564,7 +1562,7 @@ theorem sigGuard_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {env
     rw [hO.holds _ _ _ (hTW _ hh)] at hh
     simp only [decide_eq_true_eq, Bool.and_eq_true] at hh
     obtain ⟨f0, w, hf0, hw⟩ := hh
-    have hf0 := hRH _ _ _ _ _ hvb0 hp _ _ hf0
+    have hf0 := hRH _ _ hp _ _ hf0
     refine (fun hL1 => hL1.2 true (holds_true hL1.1 hw)) (hL _ _ _ _ f0 w
       (envOk_letIn (envOk_letIn hE hka hra (fun f _ => (tsel_eval hk f).1)) hkb hrb
         (fun f _ => (tsel_eval hk f).2)) rfl hc hf0)
@@ -1822,7 +1820,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           rw [hO.holds _ _ _ (hTW _ hvp)] at hvp
           simp only [decide_eq_true_eq, Bool.and_eq_true] at hvp
           obtain ⟨f0, w0, hf0, hw0⟩ := hvp
-          have hf0 := hRH _ _ _ _ _ hvt0 hph _ _ hf0
+          have hf0 := hRH _ _ hph _ _ hf0
           have hEy := envOk_wctx (cg := []) (ω := [(y, k)]) (ps := [.Param y U]) (vs := [v])
             (bs := [.Binding y v]) (Q := Ps) (E := .Env tys vars) hO hTW (by simp) hty hE
             (hO.params_of_det (Oracle.Det.params_cons (hTW.det_has_type hO hvU) Oracle.Det.params_nil))
@@ -2084,14 +2082,13 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
             simp only [Bool.and_eq_true] at hc
             obtain ⟨hph, hτ⟩ := hc
             obtain ⟨U, hU⟩ := hparts _ ha
-            have hU0 := hU
             (rw [hO.has_type] at hU <;> try twf)
             simp only [Bool.and_eq_true] at hU
             obtain ⟨-, hvp⟩ := hU
             rw [hO.holds _ _ _ (hTW _ hvp)] at hvp
             simp only [decide_eq_true_eq, Bool.and_eq_true] at hvp
             obtain ⟨f0, w0, hf0, hw0⟩ := hvp
-            have hf0 := hRH _ _ _ _ _ hU0 hph _ _ hf0
+            have hf0 := hRH _ _ hph _ _ hf0
             have hs := stripAssumes_eval p hf0
             have hEy := envOk_wctx (ω := [(y, k)]) (ps := [.Param y .IntegerType]) (vs := [v])
               (bs := [.Binding y v]) (Q := Ps) (E := .Env tys vars) hO hTW hE
@@ -2105,7 +2102,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
                   split at hq
                   · next k' _ hl _ =>
                     simp [List.lookup] at hl; subst hl; simpa using hq
-                  · simp at hq
+                  all_goals simp at hq
                 subst hq'; exact hkv)
             simp only [append_env] at hEy
             obtain ⟨hh, v', rv, B', -, hm⟩ :=

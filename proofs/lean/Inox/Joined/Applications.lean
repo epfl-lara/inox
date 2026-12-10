@@ -3903,7 +3903,7 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
           simp only [InputRead.program] at he
           exact boolExpr_eval hO hbe he) hw0
         refine ⟨fuel0, bs, hbs, ?_⟩
-        simpa [env_bind, append_env_nil] using hRH _ _ _ _ _ ht hhe _ _ he
+        simpa [env_bind, append_env_nil] using hRH _ _ hhe _ _ he
       · cases hv
       · cases hv
     · cases hv

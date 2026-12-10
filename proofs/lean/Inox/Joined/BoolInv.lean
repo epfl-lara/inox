@@ -80,14 +80,14 @@ def InvsHeld (O : Oracle) : Program → Prop
       lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) → ∀ fuel targs tenv vs r,
         call O P fuel f targs tenv vs = .Ok r → fcall noGraph O P fuel f targs tenv vs = .Ok r
 
-/-- The predicates of the refinements that values are of, where they are held with the functions
-of `B` (`heldE`), have, in the evaluator of the proofs, the values that they have in the
+/-- The predicates of refinements, where they are held with the functions of `B` (`heldE`),
+have, in the evaluator of the proofs and in any environment, the values that they have in the
 semantics. A predicate that isn't held may go through the assumption of a proposition that
 fails, which the semantics goes through and the evaluator of the proofs doesn't
 (`not_refsHeldAll`). -/
 def RefsHeld (O : Oracle) (P : Program) (B : List Id) : Prop :=
-  ∀ E y U p v, O.has_type P E v (.RefinementType y U p) = true → heldE B p = true → ∀ fuel w,
-    eval O P fuel (env_bind E y v) p = .Ok w → feval noGraph O P fuel (env_bind E y v) p = .Ok w
+  ∀ E p, heldE B p = true → ∀ fuel w,
+    eval O P fuel E p = .Ok w → feval noGraph O P fuel E p = .Ok w
 
 variable {O : Oracle}
 

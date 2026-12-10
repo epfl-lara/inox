@@ -260,7 +260,7 @@ evaluators (`RefsHeld`). -/
 theorem refsHeld_of_heldOk {O : Oracle} {fs cs ss is eqs ft} (h : heldOk fs ss = true) :
     RefsHeld O (.Program fs cs ss is eqs ft) (heldSet fs) := by
   simp only [heldOk, Bool.and_eq_true] at h
-  intro E y U p v _ hp fuel w he
+  intro E p hp fuel w he
   exact eval_held h.1 h.2 hp he
 
 /-- Where `heldOk` holds of the functions and the sorts of a program, a predicate of a refinement
