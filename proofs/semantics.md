@@ -570,7 +570,10 @@ have the same contents, functions, which are compared as the program says
 are compared by calling its equality on them, at the type arguments of the
 first one, with the fuel of the evaluation: they are equal when it evaluates
 to `true` and differ when it evaluates to `false`. Comparing them runs out of
-fuel when the call does, and gets stuck when it gives anything else. So
+fuel when the call does, and gets stuck when it gives anything else. Values of
+different kinds, such as an integer and a boolean, or a tuple and a value of a
+sort, are not compared: comparing them gets stuck, since a program that has
+its types never compares them. So
 evaluation compares values at its fuel, and the questions of types and truth,
 which have no fuel, ask whether the comparison has its answer for some fuel. A value of a sort
 holds the type arguments that it was built with, as Inox's values do, in the
@@ -580,15 +583,42 @@ environment of type parameters where it was built.
 (define (value-eq (P Program) (fuel Int) (a Value) (b Value)) (Result Bool)
   :cases a)
 
-(case value-eq (IntV _) (Ok (= a b)))
-(case value-eq (BoolV _) (Ok (= a b)))
-(case value-eq (UnitV) (Ok (= a b)))
-(case value-eq (CharV _) (Ok (= a b)))
-(case value-eq (RealV _ _) (Ok (= a b)))
-(case value-eq (StringV _) (Ok (= a b)))
-(case value-eq (BVV _ _ _) (Ok (= a b)))
-(case value-eq (FPV _ _ _) (Ok (= a b)))
-(case value-eq (RoundingModeV _) (Ok (= a b)))
+(case value-eq (IntV _)
+  (match b
+    ((IntV _) (Ok (= a b)))
+    (_ (Stuck))))
+(case value-eq (BoolV _)
+  (match b
+    ((BoolV _) (Ok (= a b)))
+    (_ (Stuck))))
+(case value-eq (UnitV)
+  (match b
+    ((UnitV) (Ok (= a b)))
+    (_ (Stuck))))
+(case value-eq (CharV _)
+  (match b
+    ((CharV _) (Ok (= a b)))
+    (_ (Stuck))))
+(case value-eq (RealV _ _)
+  (match b
+    ((RealV _ _) (Ok (= a b)))
+    (_ (Stuck))))
+(case value-eq (StringV _)
+  (match b
+    ((StringV _) (Ok (= a b)))
+    (_ (Stuck))))
+(case value-eq (BVV _ _ _)
+  (match b
+    ((BVV _ _ _) (Ok (= a b)))
+    (_ (Stuck))))
+(case value-eq (FPV _ _ _)
+  (match b
+    ((FPV _ _ _) (Ok (= a b)))
+    (_ (Stuck))))
+(case value-eq (RoundingModeV _)
+  (match b
+    ((RoundingModeV _) (Ok (= a b)))
+    (_ (Stuck))))
 
 (case value-eq (PropV _ _) (Stuck))
 
@@ -604,26 +634,26 @@ environment of type parameters where it was built.
               ((BoolV same) (Ok same))
               (_ (Stuck)))))
         ((None) (if (= c d) (values-eq P fuel xs ys) (Ok false)))))
-    (_ (Ok false))))
+    (_ (Stuck))))
 
 (case value-eq (TupleV xs)
   (match b
     ((TupleV ys) (values-eq P fuel xs ys))
-    (_ (Ok false))))
+    (_ (Stuck))))
 
 (case value-eq (SetV _ xs)
   (match b
     ((SetV _ ys)
       (let! ((sub (subset P fuel xs ys)))
         (if sub (subset P fuel ys xs) (Ok false))))
-    (_ (Ok false))))
+    (_ (Stuck))))
 
 (case value-eq (BagV _ xs)
   (match b
     ((BagV _ ys)
       (let! ((sub (sub-bag P fuel xs ys)))
         (if sub (sub-bag P fuel ys xs) (Ok false))))
-    (_ (Ok false))))
+    (_ (Stuck))))
 
 (case value-eq (MapV _ _ xs d)
   (match b
@@ -633,7 +663,7 @@ environment of type parameters where it was built.
           (let! ((l (same-entries P fuel xs xs d ys e)))
             (if l (same-entries P fuel ys xs d ys e) (Ok false)))
           (Ok false))))
-    (_ (Ok false))))
+    (_ (Stuck))))
 
 (define (sort-equality (P Program) (c Id)) (Option Id)
   (match P

@@ -202,14 +202,25 @@ theorem have_types_base (hO : O.Sound) (env env' : Env) : ∀ {vs : List Value} 
 
 /-- The equality of the semantics at a value of `BaseV` is that of the values. -/
 theorem value_eq_base (hO : O.Sound) {a : Value} (ha : BaseV a) (b : Value) :
-    (O.value_eq P fuel a b = .Ok true ↔ a = b) ∧ ∃ c, O.value_eq P fuel a b = .Ok c := by
-  cases a <;> first | exact ha.elim | (rw [hO.value_eq]; simp)
+    O.value_eq P fuel a b = .Ok true ↔ a = b := by
+  cases a <;> first | exact ha.elim | (rw [hO.value_eq]; cases b <;> simp)
+
+/-- The value `r` is an integer or a Boolean, as the type `U` says. -/
+def RT (U : Ty) (r : Value) : Prop :=
+  (U = .IntegerType ∧ ∃ i, r = .IntV i) ∨ (U = .BooleanType ∧ ∃ b, r = .BoolV b)
+
+open Classical in
+/-- The equality of the semantics compares values of the same type of `RT` as they are. -/
+theorem value_eq_rt (hO : O.Sound) {U : Ty} {a b : Value} (ha : RT U a) (hb : RT U b) :
+    O.value_eq P fuel a b = .Ok (decide (a = b)) := by
+  rcases ha with ⟨rfl, i, rfl⟩ | ⟨rfl, i, rfl⟩ <;> rcases hb with ⟨h, j, rfl⟩ | ⟨h, j, rfl⟩ <;>
+    cases h <;> rw [hO.value_eq] <;> try simp
 
 /-- The equality of the semantics at a value of `BaseV`, at some fuel, is that of the values. -/
 theorem value_eq_base' (hO : O.Sound) {a : Value} (ha : BaseV a) (b : Value) :
     (∃ n, O.value_eq P n a b = .Ok true) ↔ a = b :=
-  ⟨fun ⟨n, h⟩ => (value_eq_base (fuel := n) hO ha b).1.1 h,
-    fun h => ⟨0, (value_eq_base hO ha b).1.2 h⟩⟩
+  ⟨fun ⟨n, h⟩ => (value_eq_base (fuel := n) hO ha b).1 h,
+    fun h => ⟨0, (value_eq_base hO ha b).2 h⟩⟩
 
 /-- A value that is equivalent to one of `BaseV` is that value. -/
 theorem ev_base {a b : Value} (h : EV a b) (hb : BaseV a ∨ BaseV b) : a = b := by

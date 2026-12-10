@@ -317,7 +317,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | none => lowersCheck S n (bindCtx Γ x none) b e' k
     | .IntegerLiteral a, .IntegerLiteral b => a == b && Sub .int k
     | .BooleanLiteral a, .BooleanLiteral b => a == b && Sub .bool k
-    | .FractionLiteral a b, .FractionLiteral c d => a == c && b == d && Sub .prim k
+    | .FractionLiteral a b, .FractionLiteral c d => a == c && b == d && Sub .real k
     | .CharLiteral c, .BVLiteral s w x =>
       !s && w == 16 && x == c && decide (0 ≤ c) && decide (c < 65536) && Sub .char k
     | .UnitLiteral, .Tuple [] => Sub .unit k
@@ -626,7 +626,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | some (kk, w) =>
         S.merges g && Sub (.map kk w) k && lowersCheck S n Γ t t' (.set kk) &&
           lowersCheck S n Γ a a' (.map kk w) && lowersCheck S n Γ b b' (.map kk w) &&
-          kk.key && w.key
+          kk.isWrap && w.key
       | none => false
     | .FiniteMap [] d K V, .FunctionInvocation g _ [d'] =>
       match primEK K, primEK V with
@@ -695,7 +695,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | bool {Γ : Id → Option (Expr × LK)} (b : Bool) :
       Lowers S Γ (.BooleanLiteral b) (.BooleanLiteral b) .bool
   | frac {Γ : Id → Option (Expr × LK)} (n d : Int) :
-      Lowers S Γ (.FractionLiteral n d) (.FractionLiteral n d) .prim
+      Lowers S Γ (.FractionLiteral n d) (.FractionLiteral n d) .real
   | bvLit {Γ : Id → Option (Expr × LK)} (s : Bool) (w x : Int) :
       Lowers S Γ (.BVLiteral s w x) (.BVLiteral s w x) .prim
   /-- A signed bit-vector, as Logos reads it: the signed view of an unsigned one. -/
@@ -1184,7 +1184,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- A merge of maps, lowered to a call of a function that evaluates to the merge of its
   arguments (`MergeOk`). -/
   | mapMerge {Γ : Id → Option (Expr × LK)} {t t' a a' b b' : Expr} {kk w : EK} {g : Id}
-      {tps : List Ty} (hg : S.merges g = true) (hkk : kk.key = true) (hw : w.key = true)
+      {tps : List Ty} (hg : S.merges g = true) (hkk : kk.isWrap = true) (hw : w.key = true)
       (ht : Lowers S Γ t t' (.set kk)) (ha : Lowers S Γ a a' (.map kk w))
       (hb : Lowers S Γ b b' (.map kk w)) :
       Lowers S Γ (.MapMerge t a b) (.FunctionInvocation g tps [t', a', b']) (.map kk w)

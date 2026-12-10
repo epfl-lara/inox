@@ -88,6 +88,7 @@ theorem ofTy_of_has {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {S :
   | map _ _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | bv _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | char _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
+  | real _ _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | unit => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | sbv _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | tupleNil =>
@@ -6046,11 +6047,13 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
       simp only [Bool.and_eq_true] at hwit
       obtain ⟨hext, hok⟩ := hwit
       have hE : IsExt R.program := by simp [IsExt, InputRead.program, hext]
-      obtain ⟨d, a, b, ws, f, f', hp, hf, hf', hbf, hbf', hne, hvars, hnd, -, htf, htf', hlow⟩ :=
-        witDefOk_spec hok
+      obtain ⟨d, a, b, ws, f, f', hp, hf, hf', hbf, hbf', hne, hvars, hnd, -, htf, htf', hlow,
+        hsame⟩ := witDefOk_spec hok
       rw [witDefParts_spec hp]
       obtain ⟨U, hxf, hU⟩ := boolFnVar_spec hbf
       obtain ⟨U', hxf', hU'⟩ := boolFnVar_spec hbf'
+      have hUU : U' = U := fnResB_eq hxf hxf' hU hU' hsame
+      subst U'
       have hTs : ∀ T ∈ List.replicate ws.length Ty.BooleanType, T = .BooleanType :=
         fun T hT => List.eq_of_mem_replicate hT
       have hib : ∀ T ∈ List.replicate ws.length Ty.BooleanType, intOrBool T = true :=
@@ -6061,18 +6064,18 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
         rcases hvfT with ⟨-, -, hnf⟩ | hfp
         · simp only [isFnTy] at hnf; cases hnf
         · exact hfp
-      have hgp : FunPlain O R (.FunctionType (List.replicate ws.length Ty.BooleanType) U') vg := by
+      have hgp : FunPlain O R (.FunctionType (List.replicate ws.length Ty.BooleanType) U) vg := by
         rcases hvgT with ⟨-, -, hnf⟩ | hfp
         · simp only [isFnTy] at hnf; cases hnf
         · exact hfp
       have hvf := abase_of_funPlain hO hTW hib hU hfp
-      have hvg := abase_of_funPlain hO hTW hib hU' hgp
+      have hvg := abase_of_funPlain hO hTW hib hU hgp
       have hfw : f ∉ ws := fun h => (hvars f (List.mem_cons_of_mem _ h)).2.2.2.1 rfl
       have hgw : f' ∉ ws := fun h => (hvars f' (List.mem_cons_of_mem _ h)).2.2.2.2 rfl
       have hnd' : ws.Nodup := (List.nodup_cons.mp hnd).2
       -- the arguments where the input says the functions differ
       obtain ⟨m0, hm0⟩ := witArgs_true hO hE hTW hsol hnd' hfw hgw hlf hlg hTs (by simp) hvf hvg
-        hne htf htf'
+        (rt_of_funPlain hO hTW hib hU hfp) (rt_of_funPlain hO hTW hib hU hgp) hne htf htf'
       -- which are the values of the query of the arguments, and `true` that of `d`
       have hWV := witVal_def (O := O) (bs := bs) hq' hok hp hf hf'
       have hqv : ∀ y c, y ∈ d :: ws →
@@ -6196,7 +6199,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
           cases hall w hw with
           | int a => exact ⟨a, rfl⟩
         refine ⟨xs, ?_, fun w hw => ?_⟩
-        · have hid : ∀ w ∈ xs, lowE cd (L.sig R).ctors EK.prim w = w := fun w hw => by
+        · have hid : ∀ w ∈ xs, lowE cd (L.sig R).ctors (EK.prim .int) w = w := fun w hw => by
             obtain ⟨a, rfl⟩ := hints w hw; rfl
           simp only [gS, queryVal, hpre', hxT, hv1, isFunTy, Bool.false_eq_true, ite_false, lowerQ,
             smKind, ekOf, Option.map_some, lowTy, List.map_congr_left hid, List.map_id_fun, id_eq,

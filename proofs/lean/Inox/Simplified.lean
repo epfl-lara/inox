@@ -3601,12 +3601,10 @@ def okI : Result Int → Option Int
   | _ => none
 
 /-- Whether two values are equal, where the first is an integer or a Boolean, which the
-semantics compares by their equality. -/
+semantics compares by their equality, and the second of the same kind. -/
 def eqLit : Value → Value → Option Value
   | .IntV a, .IntV b => some (.BoolV (a == b))
-  | .IntV _, _ => some (.BoolV false)
   | .BoolV a, .BoolV b => some (.BoolV (a == b))
-  | .BoolV _, _ => some (.BoolV false)
   | _, _ => none
 
 /-- The value of a ground term of literals, arithmetic, comparisons, conditionals and

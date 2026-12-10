@@ -30,8 +30,9 @@ section
 variable {O : Oracle}
 
 theorem keyEq_int (hO : O.Sound) (P : Program) : KeyEq O P IsInt valEq where
-  eq fuel a b ha _ := by
+  eq fuel a b ha hb := by
     obtain ⟨n, rfl⟩ := ha
+    obtain ⟨m, rfl⟩ := hb
     rw [hO.value_eq]
     rfl
   refl a _ := by simp [valEq]

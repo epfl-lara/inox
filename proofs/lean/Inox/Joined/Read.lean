@@ -84,7 +84,8 @@ def wrapTy (τ : List (Id × Id)) : Ty → Option Id
 the integers and the Booleans, the wrappers of a type parameter that `τ` matches with a
 constructor, or the values of a datatype without type parameters of `ds`. -/
 def ekOf (τ : List (Id × Id)) (ds : Id → Bool) : Ty → Option EK
-  | .IntegerType | .BooleanType => some .prim
+  | .IntegerType => some (.prim .int)
+  | .BooleanType => some (.prim .bool)
   | .TypeParameter a => (τ.lookup a).map .wrap
   | .ADTType s [] => if ds s then some (.data s) else none
   | _ => none

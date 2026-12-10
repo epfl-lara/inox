@@ -1510,8 +1510,8 @@ theorem ekOf_ve {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Val
     {e : EK} (he : ekOf τ ds A = some e) {x : Value} (hx : OfTy cs ss A x) :
     HE Tk Cd e x ∧ VE K C e x (lowE cd K e x) := by
   cases A with
-  | IntegerType => cases he; cases hx; exact ⟨.prim rfl, rfl, rfl⟩
-  | BooleanType => cases he; cases hx; exact ⟨.prim rfl, rfl, rfl⟩
+  | IntegerType => cases he; cases hx; exact ⟨.int _, ⟨_, rfl⟩, rfl⟩
+  | BooleanType => cases he; cases hx; exact ⟨.bool _, ⟨_, rfl⟩, rfl⟩
   | TypeParameter a =>
     obtain ⟨c, -, rfl⟩ := Option.map_eq_some_iff.mp he
     cases hx with
