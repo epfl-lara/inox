@@ -30,7 +30,8 @@ structure StepCheck where
 /-- The checks of the steps, by the name of their rule. -/
 def table : List (String × List StepCheck) :=
   [("logic", [⟨Logic.litIte, fun _ h => Logic.litIte_refines h⟩,
-     ⟨Logic.trueAssume, fun _ h => Logic.trueAssume_refines h⟩]),
+     ⟨Logic.trueAssume, fun _ h => Logic.trueAssume_refines h⟩,
+     ⟨Logic.letSubst, fun _ h => Logic.letSubst_refines h⟩]),
    ("beta", [⟨Beta.betaLet, fun hO h => Beta.betaLet_refines hO h⟩]),
    ("lift", [⟨Lift.lift, fun _ h => Lift.lift_refines h⟩]),
    ("fold", [⟨Fold.foldEq, fun hO h => Fold.foldEq_refines hO h⟩])]
