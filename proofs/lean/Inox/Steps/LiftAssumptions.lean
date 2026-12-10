@@ -75,8 +75,7 @@ theorem assume_inv {n : Int} {env : Env} {q b : Expr} {c : Bool}
     simp only [Inox.FMono.leafT] at h
     split at h
     · cases h
-    · rw [if_pos hpb] at h
-      exact ⟨n - 1, h⟩
+    · exact ⟨n - 1, h⟩
 
 /-- An assumption whose condition is `true` holds or fails as its body does. -/
 theorem assume_of (hO : O.Sound) {n k : Int} {env : Env} {q b : Expr} {c : Bool}
@@ -92,8 +91,15 @@ theorem assume_of (hO : O.Sound) {n k : Int} {env : Env} {q b : Expr} {c : Bool}
   | true =>
     rw [Inox.FMono.feval_propForm hpb]
     simp only [Inox.FMono.leafT]
-    rw [if_neg (show ¬ max (max n (k + 1)) 1 ≤ 0 by omega), if_pos hpb]
-    exact (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (show k ≤ max (max n (k + 1)) 1 - 1 by omega) b env).ok hb
+    have hb' := (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _)
+      (show k ≤ max (max n (k + 1)) 1 - 1 by omega) b env).ok hb
+    split
+    · omega
+    · first
+        | exact hb'
+        | (split
+           · exact hb'
+           · next hn => exact absurd hpb hn)
 
 end
 
