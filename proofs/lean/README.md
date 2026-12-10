@@ -44,11 +44,13 @@ the checker makes each of these a symbol that the proof declares
 ([`Inox/Opaque.lean`](Inox/Opaque.lean), `Checked.abstracted`): a constant
 array the application `(inox.const v)` of a function of the sort of its values
 to that of the arrays, a floating-point sort `(_ FloatingPoint e s)` the sort
-`inox.fp!e!s` and `RoundingMode` the sort `inox.RoundingMode`, both declared
-without parameters, a literal, a special value or a rounding mode a constant of
-these sorts, and an operation on floating-point numbers the application of a
-function of the sorts of its operands (`inox.fp.lt` for `fp.lt`,
-`inox.to_fp!e!s` for `(_ to_fp e s)`). Logos tells functions of one name apart
+of the bit-vectors of its bits `(_ BitVec e+s)` and `RoundingMode` that of the
+bit-vectors of 3 bits, a literal, a special value or a rounding mode a constant
+of these sorts, and an operation on floating-point numbers the application of a
+function of the sorts of its operands, named after the formats of its operands,
+which the bit-vectors don't tell apart (`inox.fp.lt!8!24` for `fp.lt` on
+`Float32`, `inox.to_fp!11!53!8!24` for `(_ to_fp 11 53)` of a `Float32`).
+Logos tells functions of one name apart
 by their sorts. It reads these symbols as uninterpreted ones, so that a step
 that needs what they mean is not one it checks: cvc5 gives the steps about
 floating-point numbers as trusted ones, and the step of the rule

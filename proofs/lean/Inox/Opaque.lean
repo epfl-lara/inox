@@ -12,13 +12,16 @@ declares (`Checked.opaque`):
 - a constant array of the sort `S` the application `(inox.const v)` of a function
   `(declare-fun inox.const (V) S)`, where `V` is the sort of its values; Logos tells the
   functions of one name apart by their sorts, as it reads a constant with its sort;
-- a floating-point sort `(_ FloatingPoint e s)` the sort `inox.fp!e!s`, and `RoundingMode` the
-  sort `inox.RoundingMode`, both declared without parameters;
+- a floating-point sort `(_ FloatingPoint e s)` the sort of the bit-vectors of its bits,
+  `(_ BitVec e+s)`, and `RoundingMode` that of the bit-vectors of 3 bits, as the semantics holds
+  a floating-point number as its bits: the bridge then reads them as bit-vectors, which it
+  already reads;
 - a literal `(fp #bS #bE #bM)`, a special value such as `(_ +zero e s)`, and a rounding mode
   constants of these sorts;
 - an operation on floating-point numbers the application of a function of the sorts of its
-  operands, `inox.fp.lt` for `fp.lt`, and `inox.to_fp!e!s` for `(_ to_fp e s)`, whose indices
-  give the sort of its result.
+  operands, named after the operation and the formats of its operands, which the bit-vectors
+  don't tell apart: `inox.fp.lt!8!24` for `fp.lt` on `Float32`, and `inox.to_fp!11!53!8!24` for
+  `(_ to_fp 11 53)` of a `Float32`, whose indices give the sort of its result.
 
 Logos then reads the symbols as uninterpreted ones. A step of the proof that needs what these
 mean is not one that Logos can check: cvc5 already gives the steps about floating-point numbers as
@@ -185,11 +188,6 @@ partial def sortOf (st : St) (loc : List (String × Sexp)) : Sexp → Option Sex
   | _ => none
 end
 
-def declareSort (name : String) : M Unit := do
-  if !(← get).names.contains name then
-    let decl := Sexp.expr [.atom "declare-sort", .atom name, .atom "0"]
-    modify fun st => { st with sorts := st.sorts.push decl, names := st.names.insert name }
-
 def declareFun (name : String) (params : List Sexp) (ret : Sexp) : M Unit := do
   let key := text (.expr [.atom name, .expr params, ret])
   if !(← get).names.contains key then
@@ -197,19 +195,26 @@ def declareFun (name : String) (params : List Sexp) (ret : Sexp) : M Unit := do
       else .expr [.atom "declare-fun", .atom name, .expr params, ret]
     modify fun st => { st with funs := st.funs.push decl, names := st.names.insert key }
 
-/-- The sort `T` with its floating-point sorts and `RoundingMode` declared sorts. -/
+/-- The sort `T` with its floating-point sorts the bit-vectors of their bits, `(_ BitVec e+s)`
+for `(_ FloatingPoint e s)`, and `RoundingMode` the bit-vectors of 3 bits of their codes. -/
 partial def absSort (T : Sexp) : M Sexp := do
   match fpSort T with
-  | some (e, s) =>
-    let name := s!"inox.fp!{e}!{s}"
-    declareSort name
-    pure (.atom name)
+  | some (e, s) => pure (bvSort (e + s))
   | none => match T with
-    | .atom "RoundingMode" =>
-      declareSort "inox.RoundingMode"
-      pure (.atom "inox.RoundingMode")
+    | .atom "RoundingMode" => pure (bvSort 3)
     | .expr es => pure (.expr (← es.mapM absSort))
     | a => pure a
+
+/-- What the name of an operation says of the sort `T` of an operand, which the bit-vectors that
+the floating-point sorts become don't tell apart: `!e!s` of `(_ FloatingPoint e s)`, nothing of
+`RoundingMode`, and `!<sort>` of another sort. -/
+def sortSuffix (T : Sexp) : String :=
+  match fpSort T with
+  | some (e, s) => s!"!{e}!{s}"
+  | none => match T with
+    | .atom "RoundingMode" => ""
+    | .expr [.atom "_", .atom "BitVec", .atom w] => s!"!bv{w}"
+    | other => "!" ++ text other
 
 /-- The application of the declared function `name` of the sorts of the operands to them, of the
 result sort `ret`, if the sorts of the operands are found. -/
@@ -220,6 +225,7 @@ def opApp (name : String) (loc : List (String × Sexp)) (args args' : List Sexp)
   | some Ts =>
     let Ts' ← Ts.mapM absSort
     let ret' ← absSort ret
+    let name := name ++ String.join (Ts.map sortSuffix)
     declareFun name Ts' ret'
     pure (some (if args'.isEmpty then .atom name else .expr (.atom name :: args')))
   | none => pure none
