@@ -4991,18 +4991,121 @@ private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 
     obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp h.1
     rw [kind_spec hk]
     exact infer_sound hD hF _ _ _ k (h.2.trans hk)
+/-- The refinements of the fields of the constructors of the program are predicates of
+`PureExpr` on their variables. -/
+def ProgPure (D : List Data) : Program → Prop
+  | .Program _ cs _ _ _ _ => ∀ c d i fs ps, findCtor D c = some (d, i, fs) →
+      lookup_ctor cs c = .Ok (.Constructor c d.name ps) →
+      ∀ x y T q, Param.Param x (.RefinementType y T q) ∈ ps → Inox.Typing.PureExpr y q
+
+theorem progPure_programWithR {D : List Data} {R : List Refinement} {eqs : List Equation}
+    {extra : List FunDef} {fe : FunctionEquality} (hsd : simpleData D = true)
+    (hR : R.all (fun r => Inox.Input.pureExprCheck r.2.2.1 r.2.2.2) = true) :
+    ProgPure D (programWithR D R eqs extra fe) := by
+  simp only [programWithR, ProgPure]
+  intro c d i fs ps hc hl x y T q hm
+  rw [lookup_ctor_ofR R hc] at hl
+  cases hl
+  obtain ⟨hd, hi⟩ := findCtor_spec hc
+  have hmem : (c, fs) ∈ d.ctors := List.mem_of_getElem? hi
+  simp only [refineParams, List.mem_map] at hm
+  obtain ⟨f, hf, he⟩ := hm
+  simp only [Param.Param.injEq] at he
+  obtain ⟨_, he⟩ := he
+  unfold refineTy at he
+  split at he
+  · next r0 c0 f0 y0 q0 hfind =>
+    cases he
+    have hrm := List.mem_of_find?_eq_some hfind
+    exact Inox.Input.pureExprCheck_sound (List.all_eq_true.mp hR _ hrm)
+  · have := simpleTy_field hsd hd hmem hf
+    rw [he] at this
+    simp [simpleTy] at this
+
+theorem has_type_propV_false {O : Oracle} {P : Program} {env : Env} {t : Expr} {e : Env}
+    {T : Ty} (hs : simpleTy T = true) : O.Det (.has_type P env (.PropV t e) T) false := by
+  cases T <;> simp only [simpleTy, List.isEmpty_iff] at hs <;> (try cases hs) <;>
+    exact Oracle.Det.leaf fun _ _ => rfl
+
+theorem pht_wf_r {O : Oracle} (hO : O.Sound) {P : Program} {D : List Data} {k : Nat}
+    (ih : ∀ u T env, sizeOf u < k → simpleTy T = true → FragTy D T → O.WF (.has_type P env u T)) :
+    ∀ (vs : List Value) (ps : List Param) (fs : List (Id × Ty)) (env : Env),
+      List.Forall₂ FieldParam ps fs →
+      (∀ x y T q, Param.Param x (.RefinementType y T q) ∈ ps → Inox.Typing.PureExpr y q) →
+      (∀ v ∈ vs, sizeOf v < k) → (∀ f ∈ fs, simpleTy f.2 = true ∧ FragTy D f.2) →
+      O.WF (.params_have_types P env vs ps)
+  | [], [], _, _, _, _, _, _ => by wf_leaf
+  | [], _ :: _, _, _, _, _, _, _ => by wf_leaf
+  | _ :: _, [], _, _, _, _, _, _ => by wf_leaf
+  | v :: vs, .Param x T :: ps, f :: fs, env, .cons hp hF, hpure, hv, hf => by
+    obtain ⟨hf1, hf2⟩ := hf f (.head _)
+    obtain ⟨β, h1⟩ := ih v f.2 env (hv v (.head _)) hf1 hf2
+    have hT : O.WF (.has_type P env v T) := by
+      obtain ⟨_, hT | ⟨y, q, rfl⟩⟩ := hp
+      · subst hT; exact ⟨β, h1⟩
+      · refine wf_refinement h1 fun hβ => ?_
+        cases env with
+        | Env t bs =>
+          refine Inox.Typing.holds_pure_wf hO (hpure x y f.2 q (.head _)) (fun t' e he => ?_) t bs
+          subst he hβ
+          exact absurd (Oracle.Det.functional _ _ _ h1 (has_type_propV_false hf1)) (by simp)
+    obtain ⟨β', h1'⟩ := hT
+    exact wf_params_cons h1' fun _ => pht_wf_r hO ih vs ps fs _ hF
+      (fun x y T q h => hpure x y T q (.tail _ h)) (fun w hw => hv w (.tail _ hw))
+      (fun g hg => hf g (.tail _ hg))
+
+/-- The typing of values of a type of `simpleTy`, in datatypes whose fields are of such types and
+refined by predicates of `PureExpr`, is well-founded. -/
+theorem has_type_wf_r {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk D)
+    (hsd : simpleData D = true) {P : Program} (hPD : ProgData D P) (hpu : ProgPure D P) :
+    ∀ (k : Nat) (u : Value) (T : Ty) (env : Env), sizeOf u < k → simpleTy T = true →
+      FragTy D T → O.WF (.has_type P env u T)
+  | 0, _, _, _, h, _, _ => by omega
+  | k + 1, u, T, env, hk, hs, hT => by
+    cases T <;> simp only [simpleTy, List.isEmpty_iff] at hs <;> try cases hs
+    · wf_leaf
+    · wf_leaf
+    · rename_i s
+      cases u
+      case ADTV c tps vs =>
+        have hv : ∀ v ∈ vs, sizeOf v < k := fun v hv => by
+          have := List.sizeOf_lt_of_mem hv
+          simp only [Value.ADTV.sizeOf_spec] at hk
+          omega
+        cases P with
+        | Program fns cs ss is eq _ =>
+        apply wf_adt
+        intro c1 s2 fields s3 tparams inv eqf hl hsort _ _
+        obtain ⟨d, i, fs, hc⟩ := hPD.2 c _ hl
+        obtain ⟨⟨ps, hlc, hF⟩, hls⟩ := hPD.1 c d i fs hc
+        obtain ⟨hd, hi⟩ := findCtor_spec hc
+        have hmem : (c, fs) ∈ d.ctors := List.mem_of_getElem? hi
+        have hf : ∀ f ∈ fs, simpleTy f.2 = true ∧ FragTy D f.2 := fun f hf =>
+          ⟨simpleTy_field hsd hd hmem hf, hD.fields d hd _ hmem f hf⟩
+        have hpc := hpu c d i fs ps hc hlc
+        rw [hlc] at hl
+        cases hl
+        obtain ⟨w, hw⟩ := pht_wf_r hO (has_type_wf_r hO hD hsd hPD hpu k) vs _ fs
+          (.Env (bind_types tparams _ (env_types _)) []) hF hpc hv hf
+        refine ⟨w, hw, fun _ f hf' => ?_⟩
+        by_cases hsn : s = d.name
+        · subst hsn; rw [hls] at hsort; cases hsort; cases hf'
+        · exact absurd ‹s = d.name› hsn
+      all_goals wf_leaf
+    all_goals wf_leaf
+
 /-- The typing of the sorts of `qdOf` in the program of Logos is well-founded. -/
-theorem qdOf_wf {O : Oracle} {R : InputRead} {r : TermSteps} {L L0 : Link}
+theorem qdOf_wf {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L L0 : Link}
     (hD : DataOk (dataOf r)) (hL : L0.refinements R = L.refinements R) :
     ∀ s, qdOf R r L s = true → ∀ env v,
       O.WF (.has_type (linkProgram R r L0) env v (.ADTType s [])) := by
   intro s hs env v
-  simp only [qdOf, Bool.and_eq_true, List.isEmpty_iff] at hs
+  simp only [qdOf, Bool.and_eq_true] at hs
   obtain ⟨⟨hR, hsd⟩, hf⟩ := hs
-  have hpl : ProgPlain (dataOf r) (linkProgram R r L0) :=
-    progPlain_programWithR_nil rfl (hL.trans hR)
+  have hpu : ProgPure (dataOf r) (linkProgram R r L0) :=
+    progPure_programWithR hsd (hL ▸ hR)
   have hPD : ProgData (dataOf r) (linkProgram R r L0) := progData_programWithR _ _ _ _ _
-  exact has_type_wf_k hD hsd hPD hpl (sizeOf v + 1) v _ env (Nat.lt_succ_self _) rfl
+  exact has_type_wf_r hO hD hsd hPD hpu (sizeOf v + 1) v _ env (Nat.lt_succ_self _) rfl
     (by simp only [FragTy]; exact hf)
 
 set_option maxHeartbeats 800000 in
@@ -6028,7 +6131,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
         exact hLS e' (holds_sound hO hTW hTQ hF hC hGf hApp hUn hUnT hLam hInl
           hRef hMerge hBase hNT rfl (Pc := R.sorted) ⟨rfl, rfl⟩
           (fun _ _ _ hd ht => dsorts_has hO hTW hd ht) hBI hIH hRH hUp rfl hEnv hW
-          (qdOf_wf (dataOk_of_check (by
+          (qdOf_wf hO (dataOk_of_check (by
             simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs)
           1000 e (lamSub L e') (max f0 0) (le_max_right _ _) hNt hH he)
       obtain ⟨N, hN⟩ := (plow_sound (Rel := RelK O R.program (kindTys R L)) hL hB
@@ -6154,7 +6257,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
     · obtain ⟨B', hB'⟩ := holds_sound hO hTW hTQ hF hC hGf hApp hUn hUnT hLam hInl
         hRef hMerge hBase hNT rfl (Pc := R.sorted) ⟨rfl, rfl⟩
         (fun _ _ _ hd ht => dsorts_has hO hTW hd ht) hBI hIH hRH hUp rfl hEnv hW
-          (qdOf_wf (dataOk_of_check (by
+          (qdOf_wf hO (dataOk_of_check (by
             simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs)
             1000 q (lamSub L q')
         (max n' 0)
