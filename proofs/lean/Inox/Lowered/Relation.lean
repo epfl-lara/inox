@@ -320,6 +320,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     | .FractionLiteral a b, .FractionLiteral c d => a == c && b == d && Sub .prim k
     | .CharLiteral c, .BVLiteral s w x =>
       !s && w == 16 && x == c && decide (0 ≤ c) && decide (c < 65536) && Sub .char k
+    | .UnitLiteral, .Tuple [] => Sub .unit k
     | .BVLiteral s w x, .BVLiteral s' w' x' => s == s' && w == w' && x == x' && Sub .prim k ||
       bvWArm (lowersCheck S n) Γ (.BVLiteral s w x) (.BVLiteral s' w' x') k
     | .BVLiteral s w x, .BVUnsignedToSigned (.BVLiteral s' w' x') =>
@@ -740,6 +741,9 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- A character, as the unsigned bit-vector of 16 bits of its code. -/
   | charLit {Γ : Id → Option (Expr × LK)} {c : Int} (h : 0 ≤ c ∧ c < 65536) :
       Lowers S Γ (.CharLiteral c) (.BVLiteral false 16 c) .char
+  /-- The value of the unit type, as the constructor of `Unit`, which the script reads as the
+  empty tuple. -/
+  | unitLit {Γ : Id → Option (Expr × LK)} : Lowers S Γ .UnitLiteral (.Tuple []) .unit
   /-- The equality of characters, or of values of the unit type, is that of what they are
   lowered to. -/
   | eqConv {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {k : LK} (hk : k = .char ∨ k = .unit)

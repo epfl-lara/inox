@@ -61,7 +61,7 @@ package certificates
   *
   * It refuses a symbol of which the session has no symbol, outside of an assumption, which it
   * leaves out then, or one for which it has several, and
-  * the constructs that the corpus doesn't use and that it doesn't lower: lambdas, `tuple.unit`,
+  * the constructs that the corpus doesn't use and that it doesn't lower: lambdas,
   * bags, strings operations and floating points. */
 object Lowering {
   import Checker._

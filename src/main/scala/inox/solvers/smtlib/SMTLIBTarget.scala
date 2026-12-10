@@ -527,7 +527,7 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
 
     case UnitLiteral() =>
       declareSort(UnitType())
-      declareVariable(Variable.fresh("Unit", UnitType()))
+      constructors.toB(UnitCons)
 
     case IntegerLiteral(i)     => intToTerm(i)
     case BVLiteral(_, bits, size) => FixedSizeBitVectors.BitVectorLit(List.range(1, size + 1).map(i => bits(size + 1 - i)))

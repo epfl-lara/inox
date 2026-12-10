@@ -339,6 +339,7 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       · simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', decide_eq_true_eq] at h
         obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, h0⟩, h1⟩, hs⟩ := h
         exact .weaken (.charLit ⟨h0, h1⟩) hs
+      · exact .weaken .unitLit h
       · simp only [Bool.or_eq_true] at h
         rcases h with h | h
         · simp only [Bool.and_eq_true, beq_iff_eq] at h
