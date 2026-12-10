@@ -3479,10 +3479,10 @@ theorem sm_has_type {O : Oracle} (hO : O.Sound) {D : List Data} {Rf : List Refin
       rw [hq]
       (rw [hO.has_type] at ht <;> try twf); (up_typing <;> try rfl)
       simp only [smTy, Bool.and_eq_true] at ht ⊢
-      refine ⟨all_have_type_of hO hTQ fun y hy => ?_, ?_⟩
+      refine ⟨by simp [env_types, resolve_empty hO], all_have_type_of hO hTQ fun y hy => ?_, ?_⟩
       · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hy
-        exact ek_has_type hO hTQ hR hDt hel he (h x hx) (all_have_type_mem hO hTW ht.1 x hx)
-      · have h2 := ht.2
+        exact ek_has_type hO hTQ hR hDt hel he (h x hx) (all_have_type_mem hO hTW ht.2.1 x hx)
+      · have h2 := ht.2.2
         simp only [decide_eq_true_eq] at h2 ⊢
         obtain ⟨f, hf⟩ := h2
         exact ⟨f, by rw [← distinct_pw hO (hQ (ekOf_ok hdE he)) (ekOf_vhs hD he h)]; exact hf⟩
@@ -3500,8 +3500,9 @@ theorem sm_has_type {O : Oracle} (hO : O.Sound) {D : List Data} {Rf : List Refin
         rw [hq]
         (rw [hO.has_type] at ht <;> try twf); (up_typing <;> try rfl)
         simp only [smTy, Bool.and_eq_true] at ht ⊢
-        obtain ⟨htd, htm, htk⟩ := ht
-        refine ⟨ek_has_type hO hTQ hR hDt hB hwb hd htd, map_has_type_of hO hTQ fun a b hm => ?_, ?_⟩
+        obtain ⟨_, htd, htm, htk⟩ := ht
+        refine ⟨⟨by simp [env_types, resolve_empty hO], by simp [env_types, resolve_empty hO]⟩,
+          ek_has_type hO hTQ hR hDt hB hwb hd htd, map_has_type_of hO hTQ fun a b hm => ?_, ?_⟩
         · obtain ⟨en, hab, he⟩ := List.mem_map.mp hm
           cases en with
           | MapEntry a' b' =>

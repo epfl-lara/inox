@@ -2925,7 +2925,7 @@ theorem empty_of_has_type {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typ
       | nil => exact ⟨A, rfl⟩
       | cons x xs =>
         simp only [Bool.and_eq_true] at h
-        have h1 := h.1
+        have h1 := h.2.1
         (rw [hO.all_have_type] at h1 <;> try twf)
         simp only [Bool.and_eq_true] at h1
         have h2 := h1.1

@@ -1764,7 +1764,7 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
     case MapV kt vt xs d =>
       (rw [hO.has_type] at hty <;> try (first | ewf | pwf))
       simp only [Bool.and_eq_true] at hty
-      obtain ⟨hdt, hmt, _⟩ := hty
+      obtain ⟨_, hdt, hmt, _⟩ := hty
       have hsz : sizeOf d < sz ∧ ∀ k w, MapEntry.MapEntry k w ∈ xs → sizeOf w < sz := by
         simp only [Value.MapV.sizeOf_spec] at hv
         refine ⟨by omega, fun k w hw => ?_⟩
