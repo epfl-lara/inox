@@ -326,8 +326,14 @@ def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
       let named (l : List (SmtEval.native_String × FnTy)) := l.filterMap fun p =>
         (names.lookup (String.ofList (p.1.map Char.ofNat))).map fun y =>
           (y.toList.map Char.toNat, p.2)
-      termSteps checked (tups.map fun s => s.toList.map Char.toNat)
-        { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails, ords := named fns.ords }
+      let steps (fold : Bool) := termSteps checked (tups.map fun s => s.toList.map Char.toNat)
+        { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails,
+          ords := named fns.ords, fold }
+      -- the typings of the counterexamples closed through their unrolling where the terms are
+      -- then checked and in the fragment, and as they are otherwise
+      match steps true with
+      | .ok r => if r.check && sourceCheck r then .ok r else steps false
+      | .error _ => steps false
   let cover := match steps with
     | .ok r => if r.check && sourceCheck r then some (coverT r [] [] false [] [] (lamsOf r) true) else none
     | .error _ => none

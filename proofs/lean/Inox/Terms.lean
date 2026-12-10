@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Accept
 import Inox.InstArgs
+import Inox.TypingFold
 import Cpc.SmtTranslate
 
 /-!
@@ -995,6 +996,9 @@ structure FnHints where
   /-- the functions of the script that order the function values of a type, which lambdas capture,
   with the type -/
   ords : List (SmtEval.native_String × FnTy) := []
+  /-- whether the typings of the counterexamples are closed through their unrolling
+  (`TypingFold.closeTyping`) -/
+  fold : Bool := false
 
 /-- The defining equation `(= (f x1 … xn) body)` of a function, as Logos reads it: the term,
 the parameters `x1 … xn` as Logos reads them, and their constants, which the equation holds for
@@ -1767,9 +1771,18 @@ def termStepsOf (checked : Checked) (terms : List Term)
     -- of another guard, such as the typing of the counterexample, has the definitions of the
     -- symbols that name values in place too (`closeDefs`)
     let cxD := cx.map fun (c, u) => (c, closeDefs defs 8 u)
+    -- a typing that the solver unrolls, such as that of a function with a refined codomain, has
+    -- its definitions through the unrolling in place (`TypingFold.closeTyping`), where those of the
+    -- symbols that name values leave a local symbol
+    let cxT := cxD.map fun (c, u) => (c, TypingFold.closeTyping
+      (TypingFold.typingSubst defs (ruleTerms ++ facts) (TypingFold.enablesClauses counts ruleTerms)
+        (unconstrainedTerms checked)) 16 u)
     let exprTerms := (rest.drop (nrules + nc + ndefs.sum)).map fun e =>
       let e1 := replaceAll cx e
-      if mentionsNone fresh e1 then e1 else replaceAll cxD e
+      if mentionsNone fresh e1 then e1 else
+      let e2 := replaceAll cxD e
+      if mentionsNone fresh e2 then e2 else
+      if fns.fold then replaceAll cxT e else e2
     let exprs := exprTerms.filter (mentionsNone fresh)
     let (completeBase, completeFacts) :=
       (completeTerms.zip checked.complete).partition fun (t, _) => mentionsNone fresh t

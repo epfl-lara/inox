@@ -233,6 +233,11 @@ structure Link where
   that they stand for on the bits of their arguments, whose graph is that operation
   (`Inox.Lowered.FpFn.graph`) -/
   fps : List (Id × Inox.Lowered.FpFn) := []
+  /-- the functions of Logos that the certificate states apply function values (its `application`
+  solver-symbols), which no variable of `ψ` or `ψr` and no graph of `gt` owns, with the types of
+  their function values: the codes of the function values of witnesses of parameters of these
+  types are passed to them (`.code`) -/
+  wa : List (Id × Ty) := []
 
 /-- The types without refinements of the function values that the graphs of `gt` apply, with
 these graphs. -/
@@ -460,7 +465,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   ⟨ρ, N.funs.eraseDups, κ, σ, μ, N.apps.eraseDups,
     N.vars.eraseDups, ((τv ++ τf).eraseDups).map (fun (a, c, _) => (a, c)),
     ((τv ++ τf).eraseDups).map (fun (a, _, s) => (a, s)), N.unints.eraseDups, θu ++ θf, [], [],
-    N.rapps.eraseDups, [], [], [], [], [], []⟩
+    N.rapps.eraseDups, [], [], [], [], [], [], []⟩
 
 /-- The link of the input with the query that `pairs` finds. -/
 def Link.of (R : InputRead) (r : TermSteps) : Link := Link.ofNames R r (Link.found R r)
@@ -543,6 +548,30 @@ def readLowering (certificate : Sexp) (checked : Checked) : Option Names :=
     unints := ((pairsOf "interpretations").filter (!asVar ·.1)).map fun (a, b) => (t.id a, b) }
   let session := (W.vars ++ W.funs ++ W.ctors ++ W.fields ++ W.apps ++ W.unints).map (·.2)
   some (W.rename (logosNames checked session.eraseDups))
+
+/-- The type of a sort of the session's table of symbols: the integers, the Booleans, or the
+function values of these. -/
+partial def symbolTy : Sexp → Option Ty
+  | .atom "Int" => some .IntegerType
+  | .atom "Bool" => some .BooleanType
+  | .expr (.atom "->" :: ts) => match ts.reverse with
+    | res :: args => match args.reverse.mapM symbolTy, symbolTy res with
+      | some As, some B => some (.FunctionType As B)
+      | _, _ => none
+    | [] => none
+  | _ => none
+
+/-- The functions that the certificate states apply function values (its `application`
+solver-symbols), with the types of these function values, as Logos reads their names
+(`logosNames`). A function whose type the table doesn't give as one of `symbolTy` is left out. -/
+def readApps (certificate : Sexp) (checked : Checked) : List (Id × Ty) :=
+  let apps := (sectionOf certificate "solver-symbols").filterMap fun
+    | .expr [.atom f, .atom "application", _, ty] => match symbolTy ty with
+      | some T@(.FunctionType _ _) => some (f, T)
+      | _ => none
+    | _ => none
+  let names := logosNames checked (apps.map (·.1)).eraseDups
+  apps.filterMap fun (f, T) => (names.lookup f).map (·, T)
 
 /-- The witnesses that the certificate gives of the parameters of the quantifiers of the input,
 with the variables of the query that witness them. A source abstracts a quantifier to the
@@ -710,7 +739,9 @@ def Link.appTy (L : Link) (R : InputRead) (g : Id) : Option Ty :=
   | some (x, _) => L.xTy R x
   | none => match L.ψr.find? (·.2 == g) with
     | some (x, _) => (L.xTy R x).bind resTyOf
-    | none => L.gt.lookup g
+    | none => match L.gt.lookup g with
+      | some T => some T
+      | none => L.wa.lookup g
 
 /-- The functions that apply the function values of a type read as codes, for each type
 without refinements (`fnTyGraph`): the functions of `ψ` that are no graphs of typed function
@@ -747,6 +778,51 @@ theorem fnTyGraph_cg {L : Link} {R : InputRead} {T : Ty} {h : Id}
       | some n => rw [hl] at hn; cases hn rfl
     · cases hq
 
+/-- The types of parameters and of the result of a type of function values that `wg` applies:
+parameters of `argFnOk` and a result of `resTyOk` that is no function value. -/
+def wgOk (R : InputRead) (Ts : List Ty) (U : Ty) : Bool :=
+  Ts.all (argFnOk R.ctors R.sorts) && resTyOk U &&
+    match U with
+    | .FunctionType _ _ => false
+    | _ => true
+
+/-- The functions of `wa` at the types without refinements of the function values that they
+apply (`fnTyGraph`): a witness of a parameter of a quantifier of a type of these is the code of a
+closure that they apply (`.code`). -/
+def Link.wg (L : Link) (R : InputRead) : List (Ty × Id) :=
+  L.wa.filterMap fun (g, _) => match L.appTy R g with
+    | some (.FunctionType Ts U) =>
+      if wgOk R Ts U then
+        some (erase (.FunctionType Ts U), g)
+      else none
+    | _ => none
+
+/-- The function that `wg` gives the function values of a type is a function of `wa` that
+applies function values of a type with the same erasure, of parameters of `argFnOk` and of a
+result of `resTyOk` that is no function value. -/
+theorem fnTyGraph_wg {L : Link} {R : InputRead} {T : Ty} {h : Id}
+    (hf : fnTyGraph (L.wg R) T = some h) :
+    ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧ erase (.FunctionType Ts U) = erase T ∧
+      (∀ A ∈ Ts, argFnOk R.ctors R.sorts A = true) ∧ resTyOk U = true ∧
+      (∀ As W, U ≠ .FunctionType As W) ∧ ∃ T0, (h, T0) ∈ L.wa := by
+  unfold fnTyGraph at hf
+  obtain ⟨⟨T0, h0⟩, hp, rfl⟩ := Option.map_eq_some_iff.mp hf
+  have hm := List.mem_of_find?_eq_some hp
+  have he := Inox.Lowered.tyEq_eq _ _ _ (by simpa using List.find?_some hp)
+  obtain ⟨⟨g, T1⟩, hg, hq⟩ := List.mem_filterMap.mp hm
+  simp only at hq ⊢
+  split at hq
+  · next Ts U hT =>
+    by_cases hc : wgOk R Ts U = true
+    · simp only [hc, ite_true, Option.some.injEq, Prod.mk.injEq] at hq
+      obtain ⟨rfl, rfl⟩ := hq
+      simp only [wgOk, Bool.and_eq_true, List.all_eq_true] at hc
+      obtain ⟨⟨hTs, hU⟩, hF⟩ := hc
+      refine ⟨Ts, U, hT, he, hTs, hU, ?_, T1, hg⟩
+      rintro As W rfl; simp at hF
+    · simp [hc] at hq
+  · cases hq
+
 /-- The applications that call `g` are of function values of the type of `x`. -/
 def Link.sameApp (L : Link) (R : InputRead) (g x : Id) : Bool :=
   match L.appTy R g, L.xTy R x with
@@ -773,7 +849,9 @@ theorem appTy_cases {L : Link} {R : InputRead} {g : Id} {T : Ty} (h : L.appTy R 
       (L.ψ.find? (·.2 == g) = none ∧ ∃ x T0, L.ψr.find? (·.2 == g) = some (x, g) ∧
         L.xTy R x = some T0 ∧ resTyOf T0 = some T) ∨
       (L.ψ.find? (·.2 == g) = none ∧ L.ψr.find? (·.2 == g) = none ∧
-        L.gt.lookup g = some T) := by
+        L.gt.lookup g = some T) ∨
+      (L.ψ.find? (·.2 == g) = none ∧ L.ψr.find? (·.2 == g) = none ∧
+        L.gt.lookup g = none ∧ L.wa.lookup g = some T) := by
   unfold Link.appTy at h
   split at h
   · next x g' hf =>
@@ -789,16 +867,23 @@ theorem appTy_cases {L : Link} {R : InputRead} {g : Id} {T : Ty} (h : L.appTy R 
       simp only [beq_iff_eq] at he
       subst he
       exact .inr (.inl ⟨hf, x, T0, hf', h1, h2⟩)
-    · next hf' => exact .inr (.inr ⟨hf, hf', h⟩)
+    · next hf' =>
+      split at h
+      · next T' hg => cases h; exact .inr (.inr (.inl ⟨hf, hf', hg⟩))
+      · next hg => exact .inr (.inr (.inr ⟨hf, hf', hg, h⟩))
 
 theorem appTy_none {L : Link} {R : InputRead} {g : Id} (h1 : ∀ p ∈ L.ψ, p.2 ≠ g)
-    (h2 : (∀ p ∈ L.ψr, p.2 ≠ g) ∧ ∀ p ∈ L.gt, p.1 ≠ g) : L.appTy R g = none := by
+    (h2 : (∀ p ∈ L.ψr, p.2 ≠ g) ∧ ∀ p ∈ L.gt, p.1 ≠ g) (h3 : ∀ p ∈ L.wa, p.1 ≠ g) :
+    L.appTy R g = none := by
   unfold Link.appTy
   rw [List.find?_eq_none.mpr fun q hq he => h1 q hq (by simpa using he),
     List.find?_eq_none.mpr fun q hq he => h2.1 q hq (by simpa using he)]
   simp only
   cases hl : L.gt.lookup g with
-  | none => rfl
+  | none =>
+    cases hw : L.wa.lookup g with
+    | none => rfl
+    | some T => exact absurd rfl (h3 _ (Inox.Lowered.mem_of_lookup hw))
   | some T => exact absurd rfl (h2.2 _ (Inox.Lowered.mem_of_lookup hl))
 
 /-- The kind of a field of the input, at the type arguments of the instance of its sort that is
