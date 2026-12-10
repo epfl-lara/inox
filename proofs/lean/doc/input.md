@@ -290,11 +290,14 @@ At the positions of propositions, where a step only needs to keep whether the
 proposition holds or fails, `Closures.lean` also takes the checks of the second
 table of `Steps/Table.lean` (`truthTable`, `TruthRefines`): a quantifier over
 parameters whose types have values, floating-point numbers included, of a body
-of literals, arithmetic, comparisons and connectives of Booleans that doesn't
-read them, is its body (`drop-variables`, and `unused` where the body isn't
+of literals, arithmetic, comparisons, connectives of Booleans, operations of
+sets and applications that doesn't read them, is its body (`drop-variables`, and `unused` where the body isn't
 ground); and the assumption of `p` on such a quantifier of the assumption of
 `q` on `b`, where `q` is of that fragment and doesn't read the parameters, is
-the assumption of `p` and `q` on the quantifier of `b` (`lift-assumptions`).
+the assumption of `p` and `q` on the quantifier of `b` (`lift-assumptions`);
+and a quantifier over one parameter `x` of a quantifier over parameters of
+primitive types, not `x`, of a body of that fragment, is the quantifier over
+all of them (`merge`).
 
 It proves that
 

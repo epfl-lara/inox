@@ -13,7 +13,8 @@ the types are among those that `Simplified.inhabited` knows to have values, and 
 `drop-variables` otherwise, as for floating-point numbers, which have the value of `+0`.
 
 The body is of a fragment that reads its variables only (`avoids`): literals, arithmetic,
-comparisons, equalities, the connectives of Booleans, conditionals and assumptions. A step that
+comparisons, equalities, the connectives of Booleans, conditionals, assumptions, operations of
+sets and applications. A step that
 drops some of the parameters only is not checked.
 -/
 
@@ -23,16 +24,20 @@ open Inox.Semantics Inox.Simplified Inox.Lowered
 
 mutual
 /-- The expression reads no variable of `X`, and is made of literals, arithmetic, comparisons,
-equalities, connectives of Booleans, conditionals and assumptions. -/
+equalities, connectives of Booleans, conditionals, assumptions, operations of sets and
+applications. -/
 def avoids (X : List Id) : Expr → Bool
   | .Variable x => !X.contains x
   | .IntegerLiteral _ | .BooleanLiteral _ | .FractionLiteral _ _ | .BVLiteral _ _ _
   | .CharLiteral _ | .StringLiteral _ => true
   | .Not a | .UMinus a => avoids X a
   | .Plus a b | .Minus a b | .Times a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
-  | .GreaterEquals a b | .Equals a b | .Implies a b | .Assume a b => avoids X a && avoids X b
+  | .GreaterEquals a b | .Equals a b | .Implies a b | .Assume a b | .Division a b | .Remainder a b
+  | .Modulo a b | .ElementOfSet a b | .SubsetOf a b | .SetUnion a b | .SetIntersection a b
+  | .SetDifference a b | .SetAdd a b => avoids X a && avoids X b
   | .IfExpr c a b => avoids X c && avoids X a && avoids X b
   | .And es | .Or es => avoidsL X es
+  | .Application f args => avoids X f && avoidsL X args
   | _ => false
 /-- `avoids` of each expression. -/
 def avoidsL (X : List Id) : List Expr → Bool
@@ -89,6 +94,14 @@ theorem orA_agree {env1 env2 : Env} : ∀ es : List Expr,
     simp only [feval_orA, feval_boolA, h a List.mem_cons_self,
       orA_agree es fun b hb => h b (List.mem_cons_of_mem _ hb)]
 
+theorem listA_agree {env1 env2 : Env} : ∀ es : List Expr,
+    (∀ a ∈ es, fevalA A G O P n env1 a = fevalA A G O P n env2 a) →
+    feval_listA A G O P n env1 es = feval_listA A G O P n env2 es
+  | [], _ => by simp only [feval_listA]
+  | a :: es, h => by
+    simp only [feval_listA, h a List.mem_cons_self,
+      listA_agree es fun b hb => h b (List.mem_cons_of_mem _ hb)]
+
 /-- An expression of `avoids X` has the same result in environments whose variables outside `X`
 have the same values. -/
 theorem feval_avoids {X : List Id} {tys : List TypeBinding} {vs vs' : List Binding}
@@ -109,10 +122,12 @@ theorem feval_avoids {X : List Id} {tys : List TypeBinding} {vs vs' : List Bindi
     simp only [avoids] at hp
     simp only [fevalA, feval_boolA, ih _ (by subst hn; simp) a rfl hp]
   | Plus a b | Minus a b | Times a b | LessThan a b | GreaterThan a b | LessEquals a b
-  | GreaterEquals a b | Equals a b | Implies a b | Assume a b =>
+  | GreaterEquals a b | Equals a b | Implies a b | Assume a b | Division a b | Remainder a b
+  | Modulo a b | ElementOfSet a b | SubsetOf a b | SetUnion a b | SetIntersection a b
+  | SetDifference a b | SetAdd a b =>
     intro hp
     simp only [avoids, Bool.and_eq_true] at hp
-    simp only [fevalA, feval_boolA, ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl hp.1,
+    simp only [fevalA, feval_boolA, feval_setA, ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl hp.1,
       ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl hp.2]
   | IfExpr c a b =>
     intro hp
@@ -133,6 +148,12 @@ theorem feval_avoids {X : List Id} {tys : List TypeBinding} {vs vs' : List Bindi
     simp only [fevalA]
     exact orA_agree es fun a ha => ih _ (by subst hn; have := List.sizeOf_lt_of_mem ha; simp; omega)
       a rfl (avoidsL_mem hp ha)
+  | Application f args =>
+    intro hp
+    simp only [avoids, Bool.and_eq_true] at hp
+    simp only [fevalA, ih _ (by subst hn; first | (simp; done) | (simp; omega)) f rfl hp.1,
+      listA_agree args fun a ha => ih _ (by subst hn; have := List.sizeOf_lt_of_mem ha; simp; omega)
+        a rfl (avoidsL_mem hp.2 ha)]
   | _ => intro hp; simp [avoids] at hp
 
 /-- An expression of `avoids X` holds or fails alike in environments whose variables outside `X`

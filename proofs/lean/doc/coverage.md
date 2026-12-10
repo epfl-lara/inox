@@ -156,7 +156,7 @@ The cases of `Rule` in `src/main/scala/inox/solvers/unrolling/RuleKernel.scala`.
 
 ## Rules of the steps of the simplification
 
-The names that the simplifier records its steps under, in `src/main/scala/inox`. 19 in all: 8 values, 8 closures, 3 none.
+The names that the simplifier records its steps under, in `src/main/scala/inox`. 19 in all: 8 values, 9 closures, 2 none.
 
 | Name | State | Witness | Note |
 | --- | --- | --- | --- |
@@ -164,9 +164,9 @@ The names that the simplifier records its steps under, in `src/main/scala/inox`.
 | `beta` | closures | `smtlib3/simplifications/functions-in-sets-and-fields-extensional.smt3` |  |
 | `logic` | values | `smtlib3/simplifications/functions-in-sets-and-fields-extensional.smt3` |  |
 | `unused` | closures | `smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3` | As a proposition: a quantifier, universal or existential, of a ground Boolean body holds or fails as the body does, over parameters whose types have values (`unusedCheck_refinesT`), and so does a universal one of a body that reads other variables only (`Steps/Drop.lean`). A step that drops some of the parameters only is not checked. |
-| `drop-variables` | closures | `smtlib3/simplifications/lifted-assumptions-dropped-variables-and-folded-terms.smt3` | A quantifier over parameters whose types have values (also floating-point numbers), of a body of literals, arithmetic, comparisons and connectives of Booleans over other variables, is its body (`Steps/Drop.lean`). A step that drops some of the parameters only is not checked. The witness certificate is not read: the input reader has no floating-point sorts. |
+| `drop-variables` | closures | `smtlib3/simplifications/lifted-assumptions-dropped-variables-and-folded-terms.smt3` | A quantifier over parameters whose types have values (also floating-point numbers), of a body of literals, arithmetic, comparisons, connectives of Booleans, operations of sets and applications over other variables, is its body (`Steps/Drop.lean`). A step that drops some of the parameters only is not checked. The witness certificate is not read: the input reader has no floating-point sorts. |
 | `prenex` | none | `smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3` | No check: a certificate with such a step trusts its lowering. |
-| `merge` | none | `smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3` | No check: a certificate with such a step trusts its lowering. |
+| `merge` | closures | `smtlib3/simplifications/quantifiers-in-connectives-over-partial-bodies.smt3` | A quantifier over one parameter `x` of a quantifier over parameters `qs` of primitive types, not `x`, is the quantifier over `x` and `qs`, where the body is of the fragment of `drop-variables` (`Steps/Merge.lean`). A step that merges an outer quantifier over several parameters, or inner parameters of other types, is not checked. |
 | `matchers` | none | none | No check. No certificate of the regression suite has it: a set of elements is printed as its insertions, which is what the step makes of it. |
 | `unfold` | closures | `tip/UNSAT/LambdaPointers-Issue115.tip` |  |
 | `lift-assumptions` | closures | `smtlib3/simplifications/lifted-assumptions-dropped-variables-and-folded-terms.smt3` | The assumption of `p` on a quantifier, over parameters whose types have values, of the assumption of `q` on `b` is the assumption of `p` and `q` on the quantifier of `b`, where `q` is of the fragment of `drop-variables` and doesn't read the parameters (`Steps/LiftAssumptions.lean`). A step that lifts the assumptions of quantifiers without an outer assumption, or several assumptions at once, is not checked. |
