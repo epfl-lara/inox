@@ -2533,7 +2533,8 @@ value on an input of the shapes of the parameter types, where it has one, is
 of the shape of the result type, where the closure is applied in the program
 itself, so that constructing a value of a sort still checks its invariant.
 Termination is not part of a shape: a lambda of `{y: Int | y != 0} => Int`
-may get stuck on `0`.
+may get stuck on `0`. The types of the dependent parameters of Pi and Sigma types are
+erased, as their refinements, which may mention the parameters, don't matter.
 Like typing, shapes are questions to the oracle: a sort with a field of a
 function type that takes the sort itself has a shape that is defined in terms
 of itself, negatively.
@@ -2590,12 +2591,12 @@ of itself, negatively.
   (match v
     ((ClosureV params _ cenv)
       (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-params (resolve-params (env-types env) ps)))
-        (function-has-shape P env v (param-types ps) to)))
+        (function-has-shape P env v (erase-params ps) (erase to))))
     (_ false)))
 
 (case has-shape (SigmaType ps to)
   (match v
-    ((TupleV vs) (have-shapes P env vs (append-types (param-types ps) (Cons to (Nil)))))
+    ((TupleV vs) (have-shapes P env vs (append-types (erase-params ps) (Cons (erase to) (Nil)))))
     (_ false)))
 
 (case has-shape (ADTType s args)

@@ -4633,13 +4633,13 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Ty.PiType ps to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.function_has_shape P env v (param_types ps) to)))
+        ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.function_has_shape P env v (erase_params ps) (erase to))))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>
       (match v with
       | (Value.TupleV vs) =>
-        (qa (Question.have_shapes P env vs (append_types (param_types ps) (List.cons to List.nil))))
+        (qa (Question.have_shapes P env vs (append_types (erase_params ps) (List.cons (erase to) List.nil))))
       | _ =>
         false)
   | Question.function_has_shape P env f from_ to =>
@@ -5406,13 +5406,13 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
     | (Ty.PiType ps to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (O.function_has_shape P env v (param_types ps) to))
+        ((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (O.function_has_shape P env v (erase_params ps) (erase to)))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>
       (match v with
       | (Value.TupleV vs) =>
-        (O.have_shapes P env vs (append_types (param_types ps) (List.cons to List.nil)))
+        (O.have_shapes P env vs (append_types (erase_params ps) (List.cons (erase to) List.nil)))
       | _ =>
         false)
     )
