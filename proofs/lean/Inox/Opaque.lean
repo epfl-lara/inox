@@ -98,6 +98,12 @@ def fpPredicates : List String :=
   ["fp.eq", "fp.lt", "fp.gt", "fp.leq", "fp.geq", "fp.isNormal", "fp.isSubnormal", "fp.isZero",
     "fp.isInfinite", "fp.isNaN", "fp.isNegative", "fp.isPositive"]
 
+/-- The conversions of floating-point numbers to bit-vectors, of the width of their index, and
+their total forms in cvc5's proofs, of the value where SMT-LIB leaves it unspecified as their
+last argument, `(fp.to_sbv_total 8 rm x u)`. -/
+def fpToBv : List String :=
+  ["fp.to_sbv", "fp.to_ubv", "fp.to_sbv_total", "fp.to_ubv_total"]
+
 /-- The operations on floating-point numbers whose result is of the sort of their operands. -/
 def fpArith : List String :=
   ["fp.add", "fp.sub", "fp.mul", "fp.div", "fp.fma", "fp.sqrt", "fp.rem", "fp.roundToIntegral",
@@ -161,6 +167,8 @@ partial def sortOf (st : St) (loc : List (String × Sexp)) : Sexp → Option Sex
   | .expr [.atom "!", e] => sortOf st loc e
   -- cvc5's purification of a term, a symbol of its sort
   | .expr [.atom "@purify", e] => sortOf st loc e
+  -- the application of one of cvc5's skolem functions, `(_ (@const i (-> T₁ … R)) a₁ …)`
+  | .expr (.atom "_" :: .expr [.atom "@const", _, .expr (.atom "->" :: Ts)] :: _) => Ts.getLast?
   | .expr (.atom "!" :: e :: _) => sortOf st loc e
   | .expr [.atom "ite", _, a, b] => (sortOf st loc a).orElse fun _ => sortOf st loc b
   | .expr [.atom "let", .expr binds, body] =>
@@ -179,7 +187,7 @@ partial def sortOf (st : St) (loc : List (String × Sexp)) : Sexp → Option Sex
       | _, _ => none
     else none
   | .expr (.expr [.atom "_", .atom op, .atom w] :: args) =>
-    if op == "fp.to_sbv" || op == "fp.to_ubv" then w.toNat?.map bvSort
+    if fpToBv.contains op then w.toNat?.map bvSort
     else if op == "extract" then none
     else if op == "zero_extend" || op == "sign_extend" then
       match args, w.toNat? with
@@ -196,7 +204,8 @@ partial def sortOf (st : St) (loc : List (String × Sexp)) : Sexp → Option Sex
       args.reverse.findSome? fun a => match sortOf st loc a with
         | some T => if (fpSort T).isSome then some T else none
         | none => none
-    else if op == "fp.to_real" || op == "/" || op == "to_real" then some (.atom "Real")
+    else if op == "fp.to_real" || op == "fp.to_real_total" || op == "/" || op == "to_real" then
+      some (.atom "Real")
     else if op == "div" || op == "mod" || op == "to_int" then some (.atom "Int")
     else if op == "select" then
       match args with
@@ -312,6 +321,22 @@ partial def absTerm (loc : List (String × Sexp)) (t : Sexp) : M Sexp := do
       declareFun name [] (← absSort S)
       return .atom name
     else absApp loc t
+  -- the application of one of the skolem functions of cvc5 that give the values SMT-LIB leaves
+  -- unspecified, of `fp.to_real` of the infinities and NaN and of `fp.to_ubv` and `fp.to_sbv` out
+  -- of range, `(_ (@const i (-> T₁ … R)) a₁ …)` of a domain with a floating-point sort, as in the
+  -- term `(fp.to_real_total x (_ (@const i (-> (_ FloatingPoint e s) Real)) x))` that cvc5 writes
+  -- `(fp.to_real x)` as: the application of a function of its own, `inox.fpfn!i` followed by its
+  -- sorts (`inox.fpfn!i!e!s!Real`), one for each index and sort as cvc5 makes them
+  | .expr (.atom "_" :: .expr [.atom "@const", .atom i, T@(.expr (.atom "->" :: Ts@(_ :: _)))]
+      :: args) =>
+    let dom := Ts.dropLast
+    if dom.any (fun D => (fpSort D).isSome) then
+      let args' ← args.mapM (absTerm loc)
+      let R := Ts.getLast?.getD T
+      let name := s!"inox.fpfn!{i}" ++ String.join (Ts.map sortSuffix)
+      declareFun name (← dom.mapM absSort) (← absSort R)
+      return if args'.isEmpty then .atom name else .expr (.atom name :: args')
+    else absApp loc t
   | .expr (.atom "!" :: e :: attrs) => return .expr (.atom "!" :: (← absTerm loc e) :: attrs)
   | .expr [.atom "as", x, S] => return .expr [.atom "as", ← absTerm loc x, ← absSort S]
   | .expr [.atom "let", .expr binds, body] =>
@@ -343,7 +368,7 @@ partial def absApp (loc : List (String × Sexp)) (t : Sexp) : M Sexp := do
     let st ← get
     let ret : Option Sexp :=
       if fpPredicates.contains op then some (.atom "Bool")
-      else if op == "fp.to_real" then some (.atom "Real")
+      else if op == "fp.to_real" || op == "fp.to_real_total" then some (.atom "Real")
       else if fpArith.contains op then sortOf st loc t
       else none
     let same := Sexp.expr (.atom op :: args')
@@ -362,7 +387,7 @@ partial def absApp (loc : List (String × Sexp)) (t : Sexp) : M Sexp := do
   | .expr (.expr [.atom "_", .atom op, .atom w] :: args) =>
     let args' ← args.mapM (absTerm loc)
     let same := Sexp.expr (.expr [.atom "_", .atom op, .atom w] :: args')
-    if op == "fp.to_sbv" || op == "fp.to_ubv" then
+    if fpToBv.contains op then
       match w.toNat? with
       | some w' => return orSame (← opApp s!"inox.{op}!{w}" loc args args' (bvSort w')) same
       | none => return same
@@ -380,7 +405,7 @@ partial def smtIndexed : Sexp → Sexp
     let nums := rest.takeWhile (fun a => match a with | .atom a => isNumeral a | _ => false)
     if (op == "to_fp" || op == "to_fp_unsigned") && nums.length == 2 && rest.length > 2 then
       .expr (.expr (.atom "_" :: .atom op :: nums) :: rest.drop 2)
-    else if (op == "fp.to_sbv" || op == "fp.to_ubv") && nums.length ≥ 1 && rest.length > 1 then
+    else if fpToBv.contains op && nums.length ≥ 1 && rest.length > 1 then
       .expr (.expr [.atom "_", .atom op, rest.head!] :: rest.drop 1)
     else .expr (.atom op :: rest)
   | .expr items => .expr (items.map smtIndexed)
