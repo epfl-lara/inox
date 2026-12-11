@@ -3454,7 +3454,11 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
       definitions.length then
     throw "a definition of the input is not that of a function or a datatype that is read"
   -- the kind of the elements of a sort: that of its type, or of the values of a datatype
-  let elemOf (B : List Id) (s : Sexp) : Option EK := match (primTy s).bind (ekOf [] fun _ => false), s with
+  -- (without its refinements, which the program of the semantics doesn't type, as for the kinds
+  -- of parameters and results)
+  let elemOf (B : List Id) (s0 : Sexp) : Option EK :=
+    let s := (peelRefs 100 s0).1
+    match (primTy s).bind (ekOf [] fun _ => false), s with
     | some e, _ => some e
     | none, .atom a =>
       if !B.contains a && t.kind a == "sort" then some (.data (t.id a)) else none

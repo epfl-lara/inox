@@ -214,6 +214,11 @@ def ppE : Nat → Inox.Semantics.Expr → String
     | .Lambda ps b => s!"(lambda ({" ".intercalate (ps.map fun | .Param x T => s!"{x}:{ppT 4 T}")}) {ppE n b})"
     | .Forall ps b => s!"(forall ({" ".intercalate (ps.map fun | .Param x T => s!"{x}:{ppT 4 T}")}) {ppE n b})"
     | .Assume p b => s!"(assume {ppE n p} {ppE n b})"
+    | .ElementOfSet a t => s!"(in {ppE n a} {ppE n t})"
+    | .SetAdd t a => s!"(setadd {ppE n t} {ppE n a})"
+    | .FiniteSet es T => s!"(set:{ppT 3 T}{String.join (es.map fun a => " " ++ ppE n a)})"
+    | .SetUnion a b => s!"(union {ppE n a} {ppE n b})"
+    | .SubsetOf a b => s!"(subset {ppE n a} {ppE n b})"
     | e => match kids e with
       | some (_, es) => s!"({headName e}{String.join (es.map fun a => " " ++ ppE n a)})"
       | none => headName e
@@ -406,6 +411,11 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
           | none => s!" [Γ {x} = none]") ++ (match a' with
           | .FunctionInvocation g _ _ => s!" [apps {g}: {(S.apps g).isSome}]"
           | _ => "")
+        | .ElementOfSet x t => match a' with
+          | .ElementOfSet x' t' => match Inox.Lowered.elemKindOf S Γ 100 t with
+            | some e => s!" [elem {match e with | .prim _ => "prim" | .wrap c => s!"wrap {c}" | .data s => s!"data {s}"} ok {e.ok S.eqSorts} a {Inox.Lowered.lowersCheck S 1000 Γ x x' e.lk} set {Inox.Lowered.lowersCheck S 1000 Γ t t' (.set e)} mset {Inox.Lowered.lowersCheck S 1000 Γ t t' (.mset e)}]"
+            | none => s!" [elem none: {shape t}]"
+          | _ => ""
         | _ => ""
       s!"stops at {shape a} lowered to {shape a'}: {ppE 6 a} ~> {ppE 6 a'}{ctx}\n    in {ppE 12 q}\n    ~> {ppE 12 q'}"
   let unmatched := if Qt.length == R.final.length then [] else
