@@ -303,6 +303,22 @@ trait SymbolOps extends TypeOps { self =>
 
   def isAlwaysPure(expr: Expr) = isPure(expr)(using PurityOptions.unchecked)
 
+  /** Whether `expr` is pure as in partial correctness: its evaluation never gets stuck, though it
+    * may diverge. Neither `expr` nor a function that it reaches has an assumption, an error, a
+    * partial operation or an uninterpreted call (whose interpretation in a model may fail) that
+    * may fail. Unlike [[isPure]], recursive calls are then fine, as an evaluation that gets stuck
+    * is finite. The purity of each function
+    * is computed assuming that of the functions on its cycles, so all those that `expr` reaches
+    * must be pure. */
+  def isPartiallyPure(expr: Expr): Boolean = {
+    given PurityOptions = PurityOptions(assumeChecked = false, partial = true)
+    def noUninterpreted(e: Expr) = !exprOps.exists { case _: UninterpretedCall => true case _ => false }(e)
+    val called = exprOps.functionCallsOf(expr).map(_.id)
+    noUninterpreted(expr) && isPure(expr) && (called ++ transitiveCallees(called)).forall { id =>
+      simplifier.isPureFunction(id) && noUninterpreted(getFunction(id).fullBody)
+    }
+  }
+
   /** Returns 'true' iff the evaluation of expression `expr` cannot lead to a crash under the provided path. */
   def isPureIn(e: Expr, path: Path)(using PurityOptions): Boolean = {
     val s = simplifier

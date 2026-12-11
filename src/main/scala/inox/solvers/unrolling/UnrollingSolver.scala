@@ -725,17 +725,29 @@ abstract class AbstractUnrollingSolver private
     val typingCond = andJoin(model.vars.toSeq.map { case (v, value) => typing(value, v.tpe) } ++ callTypings)
 
     // we have to check case class constructors in model for ADT invariants
-    val newExpr = model.vars.toSeq.foldRight(and(typingCond, expr)) {
+    def bound(e: Expr): Expr = model.vars.toSeq.foldRight(e) {
       case ((v, value), e) => Let(v, value, e)
     }
 
-    val evaluator = semantics.getEvaluator(using context.copy(interruptManager = evaluatorInterrupts).withOpts(Seq(
+    // The quantifiers of the typing conditions hold where no instance is false, as an application
+    // that fails has any type, while those of the formulas hold where every instance is true (see
+    // [[evaluators.optStrictQuantifiers]])
+    def evaluator(strict: Boolean) = semantics.getEvaluator(using context.copy(interruptManager = evaluatorInterrupts).withOpts(Seq(
       optSilentErrors(silenceErrors),
-      optCheckModels(checkModels || feelingLucky)
+      optCheckModels(checkModels || feelingLucky),
+      evaluators.optStrictQuantifiers(strict)
     ) ++ limits*))
 
     val evalModel = inox.Model(program)(OrderedMap.empty, partialModel.interpretations ++ model.interpretations, model.types)
-    evaluator.eval(newExpr, evalModel) match {
+    val typed = typingCond match {
+      case BooleanLiteral(true) => EvaluationResults.Successful(typingCond)
+      case _ => evaluator(strict = false).eval(bound(typingCond), evalModel)
+    }
+    val result = typed match {
+      case EvaluationResults.Successful(BooleanLiteral(true)) => evaluator(strict = true).eval(bound(expr), evalModel)
+      case _ => typed
+    }
+    result match {
       case EvaluationResults.Successful(BooleanLiteral(true)) =>
         reporter.debug("- Model validated.")
         true

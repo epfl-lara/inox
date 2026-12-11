@@ -272,7 +272,11 @@ trait FunctionTemplates { self: Templates =>
       val (p, clauses) = mkExprClauses(start, interpreted, substMap)
       val tmplClauses = clauses + (start -> Equals(Application(callee.function, args), p), ClauseTag("function", "body"))
 
-      val (contents, str) = Template.contents(pathVar, arguments, tmplClauses, optCall = Some(callee), partial = true,
+      // The application that the body defines is the call itself, rather than an application on
+      // its paths whose failure would be the body's (see [[PartialFunctions.appFailure]])
+      val selfApp = uninterpretedSubst(callee.function) -> callee.function.getType.asInstanceOf[FunctionType]
+      val (contents, str) = Template.contents(pathVar, arguments, tmplClauses, optCall = Some(callee),
+        optApp = Some(selfApp), partial = true,
         source = Some((Some(Application(callee.function, args)), interpreted)))
       val res = new FunctionTemplate(contents, () => "Template for the interpretation of " + callee.signature + " is :\n" + str())
       functionCaches.interpreted(callee) = res

@@ -10,7 +10,13 @@ package object solvers {
 
   object optAssumeChecked extends FlagOptionDef("assume-checked", false)
 
-  case class PurityOptions(assumeChecked: Boolean)
+  /** @param assumeChecked whether the front-end has checked that nothing fails or diverges
+    * @param partial whether purity is as in partial correctness: an expression whose evaluation
+    *                may diverge but never gets stuck counts as pure, which recursive calls then
+    *                are where their bodies don't get stuck otherwise (see
+    *                [[ast.SymbolOps.isPartiallyPure]], which also checks the functions that the
+    *                purity of each assumes) */
+  case class PurityOptions(assumeChecked: Boolean, partial: Boolean = false)
 
   object PurityOptions {
     def apply(ctx: Context) =

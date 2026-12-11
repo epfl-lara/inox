@@ -124,7 +124,10 @@ apart needs a literal for "`f(a)` fails", which the encoding builds as follows:
   applications to equal arguments fail alike (`Templates.callFailure` and `appFailure`). When a call
   or an application is unfolded, the template of the body it reaches defines its failure: the body
   fails iff one of its failure literals holds, or a call or an application on one of its paths fails
-  (`Instantiation.itemClauses`).
+  (`Instantiation.itemClauses`). Calls of functions whose evaluation never gets stuck, though it
+  may diverge, never fail, and are left out (`PartialFunctions.neverFails`,
+  `SymbolOps.isPartiallyPure`): showing it by unrolling would need induction for recursive
+  functions.
 - Free functions are partial as well: whether one of their applications fails is only constrained
   where a formula reaches it, and the model of a free function fails on the inputs on which its
   applications fail in the model.
@@ -164,6 +167,18 @@ one introduces a fresh witness for each of them. Under total functions (`--assum
 other function equality), assumptions can't fail and their quantifiers are only encoded positively.
 With many quantified assumptions, such as in TIP's `Tutorial`, the witnesses can keep feeding new
 instantiations, so such queries are best run under `--assume-checked`.
+
+**Quantifiers with failing instances have no value.** A quantifier holds when every instance
+evaluates to `true`, so one whose instance fails, while none is false, neither holds nor fails, and
+a query that assumes it is unsatisfiable. The solver only refutes such a quantifier at the instances
+that it instantiates. The evaluator that checks models, which finds the false instances of a
+quantifier with a solver, also compares the lambda of its body with the constant `true` one under
+extensional function equality, unless the body never gets stuck, and rejects the model when they
+may differ. `∀z. assume(x > z, true)` is then `Unknown` rather than SAT. The quantifiers of the
+typing conditions that validation adds for the values of the model are read as before, holding
+where no instance is false, since an application that fails lies in any type
+(`optStrictQuantifiers`). The applications of an uninterpreted function that the model interprets
+fail where its interpretation does.
 
 **Equal lambdas aren't applied.** Two lambdas that a model makes equal are only compared on their
 distinguishing input once they are distinct, so a model can equate lambdas that differ on some input
