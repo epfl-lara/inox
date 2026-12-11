@@ -139,6 +139,78 @@ def domainTypingOf : Sexp → Option String
     if a.startsWith "typing!" && domainMode mode then some x else none
   | _ => none
 
+/-- The atoms of `e`. -/
+partial def atomsS : Sexp → List String
+  | .atom a => [a]
+  | .expr es => es.flatMap atomsS
+
+/-- The type `T` with the variables of its refinements named by their depth, `_r0`, `_r1`, …:
+two types that are the same up to these names are then the same. -/
+partial def alphaType (n : Nat) : Sexp → Sexp
+  | .expr [.atom "!", B, .atom ":var", .atom y, .atom ":restrict", p] =>
+    let v := s!"_r{n}"
+    .expr [.atom "!", alphaType (n + 1) B, .atom ":var", .atom v, .atom ":restrict",
+      substAtom y (.atom v) p]
+  | .expr [.atom "!", B, .atom ":var", .atom y] =>
+    .expr [.atom "!", alphaType (n + 1) B, .atom ":var", .atom s!"_r{n}"]
+  | .expr es => .expr (es.map (alphaType n))
+  | a => a
+
+/-- A type of datatype, `(S T1 … Tn)`, whose type arguments are refined somewhere, such as
+`(List (! Int :var y :restrict (> y 0)))`: the typing of its values isn't a predicate of
+arithmetic, but a recursive one (`typingFnName`). -/
+def refinedData : Sexp → Bool
+  | .expr (.atom s :: targs@(_ :: _)) =>
+    !["!", "Tuple", "->", "Set", "Bag", "Array", "Map", "_", "as"].contains s &&
+      (atomsS (.expr targs)).contains ":restrict"
+  | _ => false
+
+/-- The hexadecimal digits of the characters of `s`, two per character of code below 256. -/
+def hexOf (s : String) : String :=
+  let digit (n : Nat) : Char := if n < 10 then Char.ofNat (48 + n) else Char.ofNat (87 + n)
+  String.ofList (s.toList.flatMap fun c => [digit (c.toNat / 16 % 16), digit (c.toNat % 16)])
+
+/-- The text whose hexadecimal digits are `h` (`hexOf`). -/
+def unhexOf (h : String) : Option String :=
+  let val (c : Char) : Option Nat :=
+    if c.isDigit then some (c.toNat - 48) else if 'a' ≤ c && c ≤ 'f' then some (c.toNat - 87) else none
+  let rec go : List Char → Option (List Char)
+    | a :: b :: rest => do
+      let x ← val a
+      let y ← val b
+      pure (Char.ofNat (16 * x + y) :: (← go rest))
+    | [] => some []
+    | _ => none
+  (go h.toList).map String.ofList
+
+/-- The name of the function of the query that the typing of the values of a datatype type `T`
+whose type arguments are refined is read as (`refinedData`): `typing.` followed by the
+hexadecimal digits of `T`, up to the names of the variables of its refinements (`alphaType`). -/
+def typingFnName (T : Sexp) : String := "typing." ++ hexOf (text (alphaType 0 T))
+
+/-- `e` with the call `(typing.… x)` of `typingFnName` in place of each typing of an element of a
+domain of a datatype type whose type arguments are refined, `((as typing!k T) mode x …)`, whose
+typing function is one of `fns`. -/
+partial def typingCalls (fns : Std.HashSet String) : Sexp → Sexp
+  | .expr (.expr [.atom "as", .atom a, T] :: mode :: x :: rest) =>
+    if a.startsWith "typing!" && domainMode mode && refinedData T && fns.contains (typingFnName T) then
+      app (typingFnName T) [typingCalls fns x]
+    else .expr (.expr [.atom "as", .atom a, T] :: (mode :: x :: rest).map (typingCalls fns))
+  | .expr es => .expr (es.map (typingCalls fns))
+  | a => a
+
+/-- The datatype types with refined type arguments that `e` mentions (`refinedData`). -/
+partial def refinedDataTypes : Sexp → List Sexp
+  | e@(.expr es) => (if refinedData e then [e] else []) ++ es.flatMap refinedDataTypes
+  | _ => []
+
+/-- The typing of an element of a domain of a datatype type whose type arguments are refined,
+`((as typing!k T) mode x …)`, with `T` and `x`. -/
+def refinedDataTyping : Sexp → Option (Sexp × Sexp)
+  | .expr (.expr [.atom "as", .atom a, T] :: mode :: x :: _) =>
+    if a.startsWith "typing!" && domainMode mode && refinedData T then some (T, x) else none
+  | _ => none
+
 /-- The variables of a quantifier whose body `(=> p b)` is guarded by their typings as elements
 of a domain, as Inox writes some: `p` is such a typing, or a conjunction of such typings. -/
 def guardedVars : Sexp → List String

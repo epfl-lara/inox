@@ -163,6 +163,9 @@ structure Tables where
   predicates : Std.HashSet String
   /-- the equality functions of the datatypes of the sources: `(datatype-equality S f)` -/
   equalities : Std.HashSet String := {}
+  /-- the typing functions of the datatype types with refined type arguments whose datatype has
+  several such instances (`typingFnName`), whose typings are read as calls of them -/
+  typingFns : Std.HashSet String := {}
 
 def atomOf (what : String) : Sexp → Lower String
   | .atom a => pure a
@@ -353,6 +356,17 @@ def binderGuard (defs : Std.HashMap String Definition) (bs : List (String × Sex
   | [g] => some g
   | gs => some (app "and" gs)
 
+/-- The calls of the typing functions of the variables `bs` of a quantifier whose sorts are
+datatype types with refined type arguments (`refinedData`, `typingFnName`): the quantifier is
+over the values of these types only, as Inox means it. -/
+def dataGuard (bs : List (String × Sexp)) : Option Sexp :=
+  match bs.filterMap fun (x, s) =>
+      if refinedData s && t.typingFns.contains (typingFnName s) then some (app (typingFnName s) [.atom x])
+      else none with
+  | [] => none
+  | [g] => some g
+  | gs => some (app "and" gs)
+
 /-- The session's symbol of the symbol `head` of the sources: the one of the same Inox
 definition, and of the sort `key` when the source gives one. -/
 def symbol (head : Sexp) (key : Option Sexp) : Lower Sexp :=
@@ -461,10 +475,17 @@ where
       let lowered ← bs.mapM fun (x, s) => do pure (Sexp.expr [.atom x, ← t.lowerSort s])
       -- the variables whose typings already guard the body are guarded by them, which are
       -- read as their predicates (`Terms.typingsTrue`)
-      let body := match binderGuard t.definitions (bs.filter fun (x, _) => !(guardedVars body).contains x) with
+      let unguarded := bs.filter fun (x, _) => !(guardedVars body).contains x
+      let body := match binderGuard t.definitions unguarded with
         | some g => mkImplies g body
         | none => body
-      pure (.expr [.atom "forall", .expr lowered, ← lower (bound.insertMany (bs.map (·.1))) body])
+      -- the variables of datatype types whose type arguments are refined are guarded by the
+      -- calls of their typing functions (`typingFnName`)
+      let body ← lower (bound.insertMany (bs.map (·.1))) body
+      let body := match t.dataGuard unguarded with
+        | some g => mkImplies g body
+        | none => body
+      pure (.expr [.atom "forall", .expr lowered, body])
     | .expr [.atom "exists", .expr bs, body] => do
       let bs ← bindings bs
       let lowered ← bs.mapM fun (x, s) => do pure (Sexp.expr [.atom x, ← t.lowerSort s])
@@ -474,7 +495,11 @@ where
       let negated := match binderGuard t.definitions bs with
         | some g => mkImplies g negated
         | none => negated
-      pure (mkNot (.expr [.atom "forall", .expr lowered, ← lower (bound.insertMany (bs.map (·.1))) negated]))
+      let negated ← lower (bound.insertMany (bs.map (·.1))) negated
+      let negated := match t.dataGuard bs with
+        | some g => mkImplies g negated
+        | none => negated
+      pure (mkNot (.expr [.atom "forall", .expr lowered, negated]))
     | .expr (.atom "insert" :: (empty@(.expr [.atom "as", .atom "emptyset", _])) :: first :: rest) => do
       if t.ground bound first then
         let singleton := app "set.singleton" [← lower bound first]
@@ -604,7 +629,10 @@ partial def domainTypings (e : Sexp) : Sexp :=
       | none => false
     match (if typing && domainMode mode then refinedPred (domainTypings x) T else none) with
     | some p => p
-    | none => .expr (.expr [.atom "as", .atom a, T] :: (mode :: x :: rest).map domainTypings)
+    | none =>
+      if typing && domainMode mode && refinedData T && t.typingFns.contains (typingFnName T) then
+        app (typingFnName T) [domainTypings x]
+      else .expr (.expr [.atom "as", .atom a, T] :: (mode :: x :: rest).map domainTypings)
   | .expr items => .expr (items.map domainTypings)
   | other => other
 
