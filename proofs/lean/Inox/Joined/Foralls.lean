@@ -235,19 +235,6 @@ def pickOk (M : List (Id × List Ty × Id)) (W : Id → Option (Id × Id)) (ω :
     | some (y, _) => tyOk M W (tps.lookup y) (pparam p).2
     | none => (witKind (pparam p).2).isSome
 
-/-- The kind of the values of a predicate of `PureExpr` on the integer `y`: `some true` where they
-are Booleans, `some false` where they are integers, and `none` where they may be neither. -/
-def pureKind (y : Id) : Expr → Option Bool
-  | .Variable z => if z == y then some false else none
-  | .IntegerLiteral _ => some false
-  | .BooleanLiteral _ => some true
-  | .Plus a b | .Minus a b =>
-    if pureKind y a == some false && pureKind y b == some false then some false else none
-  | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b =>
-    if pureKind y a == some false && pureKind y b == some false then some true else none
-  | .Not a => if pureKind y a == some true then some true else none
-  | _ => none
-
 /-- The refinements of a chain of refinements of the integers, innermost first. -/
 def refChain : Ty → Option (List (Id × Expr))
   | .IntegerType => some []
@@ -271,66 +258,6 @@ def chainAnds : Expr → List Expr
 quantifier: `g` itself for one refinement, and the conjuncts of `g` otherwise. -/
 def chainGuards {α : Type} (rs : List α) (g : Expr) : List Expr :=
   if rs.length = 1 then [g] else chainAnds g
-
-/-- A predicate of `pureKind` on an integer has a value of its kind. -/
-theorem pureKind_eval {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env} {y : Id}
-    {i : Int} (hy : lookup_var (env_vars env) y = .Ok (.IntV i)) :
-    ∀ (e : Expr) (κ : Bool), pureKind y e = some κ → ∃ w, feval G O P fuel env e = .Ok w ∧
-      (κ = true → ∃ c, w = .BoolV c) ∧ (κ = false → ∃ j, w = .IntV j)
-  | e, κ, h => by
-    cases e with
-    | Variable z =>
-      simp only [pureKind] at h
-      split at h
-      · next hz =>
-        cases h
-        simp only [beq_iff_eq] at hz
-        subst hz
-        exact ⟨_, by simp only [fevalA, hy], by simp, fun _ => ⟨i, rfl⟩⟩
-      · cases h
-    | IntegerLiteral n =>
-      simp only [pureKind, Option.some.injEq] at h
-      subst h
-      exact ⟨_, by simp only [fevalA], by simp, fun _ => ⟨n, rfl⟩⟩
-    | BooleanLiteral b =>
-      simp only [pureKind, Option.some.injEq] at h
-      subst h
-      exact ⟨_, by simp only [fevalA], fun _ => ⟨b, rfl⟩, by simp⟩
-    | Plus a b | Minus a b =>
-      simp only [pureKind] at h
-      split at h
-      · next hc =>
-        cases h
-        simp only [Bool.and_eq_true, beq_iff_eq] at hc
-        obtain ⟨wa, ha, -, ha'⟩ := pureKind_eval (G := G) (O := O) (P := P) (fuel := fuel) hy a false hc.1
-        obtain ⟨wb, hb, -, hb'⟩ := pureKind_eval (G := G) (O := O) (P := P) (fuel := fuel) hy b false hc.2
-        obtain ⟨j1, rfl⟩ := ha' rfl
-        obtain ⟨j2, rfl⟩ := hb' rfl
-        exact ⟨_, by simp only [fevalA, ha, hb]; rfl, by simp, fun _ => ⟨_, rfl⟩⟩
-      · cases h
-    | LessThan a b | GreaterThan a b | LessEquals a b | GreaterEquals a b =>
-      simp only [pureKind] at h
-      split at h
-      · next hc =>
-        cases h
-        simp only [Bool.and_eq_true, beq_iff_eq] at hc
-        obtain ⟨wa, ha, -, ha'⟩ := pureKind_eval (G := G) (O := O) (P := P) (fuel := fuel) hy a false hc.1
-        obtain ⟨wb, hb, -, hb'⟩ := pureKind_eval (G := G) (O := O) (P := P) (fuel := fuel) hy b false hc.2
-        obtain ⟨j1, rfl⟩ := ha' rfl
-        obtain ⟨j2, rfl⟩ := hb' rfl
-        exact ⟨_, by simp only [fevalA, ha, hb]; rfl, fun _ => ⟨_, rfl⟩, by simp⟩
-      · cases h
-    | Not a =>
-      simp only [pureKind] at h
-      split at h
-      · next hc =>
-        cases h
-        simp only [beq_iff_eq] at hc
-        obtain ⟨wa, ha, ha', -⟩ := pureKind_eval (G := G) (O := O) (P := P) (fuel := fuel) hy a true hc
-        obtain ⟨c, rfl⟩ := ha' rfl
-        exact ⟨.BoolV (!c), by simp [fevalA, feval_boolA, ha], fun _ => ⟨_, rfl⟩, by simp⟩
-      · cases h
-    | _ => simp [pureKind] at h
 
 /-- A chain of refinements of the integers or the Booleans: its base and its refinements,
 innermost first. -/
@@ -407,12 +334,34 @@ def pureKindL (kd : Id → Option Bool) : Expr → Option Bool
   | .Variable z => kd z
   | .IntegerLiteral _ => some false
   | .BooleanLiteral _ => some true
-  | .Plus a b | .Minus a b =>
+  | .Plus a b | .Minus a b | .Times a b =>
     if pureKindL kd a == some false && pureKindL kd b == some false then some false else none
   | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b =>
     if pureKindL kd a == some false && pureKindL kd b == some false then some true else none
+  | .Equals a b => match pureKindL kd a, pureKindL kd b with
+    | some κ, some κ' => if κ == κ' then some true else none
+    | _, _ => none
   | .Not a => if pureKindL kd a == some true then some true else none
+  | .Implies a b =>
+    if pureKindL kd a == some true && pureKindL kd b == some true then some true else none
+  | .IfExpr c a b => if pureKindL kd c == some true then
+      match pureKindL kd a, pureKindL kd b with
+      | some κ, some κ' => if κ == κ' then some κ else none
+      | _, _ => none
+    else none
+  | .And es | .Or es => if es.all (fun e => pureKindL kd e == some true) then some true else none
   | _ => none
+
+/-- Whether the predicate `p` of a refinement, whose variables are of the kinds `kd`, is lowered
+to the guard `g`, of the same value: a predicate of arithmetic and logic (`pureKindL`) is lowered
+to what it is lowered to (`lowersCheck`), and an assumption `assume c b`, which is `b` where `c`
+holds, to `(ite c' b' false)`, as the typings of the script define it. -/
+def gcheck (S : LSig) (kd : Id → Option Bool) (Γ : Id → Option (Expr × LK)) (p g : Expr) : Bool :=
+  (pureKindL kd p == some true && lowersCheck S 1000 Γ p g .prim) ||
+  match p, g with
+  | .Assume c b, .IfExpr c' b' (.BooleanLiteral false) =>
+    gcheck S kd Γ c c' && gcheck S kd Γ b b'
+  | _, _ => false
 
 /-- Whether `e`, where it holds, is lowered to `b'`, which then holds, where the variables `tps`
 of the query, which its quantifiers bind, are the parameters of the quantifiers of `e` that `ω`
@@ -446,9 +395,9 @@ def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
       match ω.lookup x, refChain T with
       | some k, some rs => pickOk M S.wraps ω tps (.Param x .IntegerType) && !rs.isEmpty &&
           (chainGuards rs g).length == rs.length &&
-          (rs.zip (chainGuards rs g)).all (fun a => pureKind a.1.1 a.1.2 == some true &&
-            lowersCheck S 1000 (uwctx Γ S.wraps ((a.1.1, k) :: ω) [.Param a.1.1 .IntegerType])
-              a.1.2 a.2 .prim) &&
+          (rs.zip (chainGuards rs g)).all (fun a =>
+            gcheck S (fun z => if z = a.1.1 then some false else none)
+              (uwctx Γ S.wraps ((a.1.1, k) :: ω) [.Param a.1.1 .IntegerType]) a.1.2 a.2) &&
           trueCheck S M ω tps n (uwctx Γ S.wraps ω [.Param x .IntegerType]) body b''
       | _, _ => false
     | _, _ => false) ||
@@ -472,8 +421,7 @@ def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
         pickOk M S.wraps ω tps (.Param x (.TupleType bs)) && !parts.isEmpty &&
           (chainGuards parts g).length == parts.length &&
           (parts.zip (chainGuards parts g)).all (fun a => bindsOk bs a.1.1 &&
-            pureKindL (fun z => (bindOf z a.1.1).map (·.2)) a.1.2 == some true &&
-            lowersCheck S 1000 (selCtx Γ k a.1.1) a.1.2 a.2 .prim) &&
+            gcheck S (fun z => (bindOf z a.1.1).map (·.2)) (selCtx Γ k a.1.1) a.1.2 a.2) &&
           trueCheck S M ω tps n (uwctx Γ S.wraps ω [.Param x (.TupleType bs)]) body b''
       | _, _ => false
     | _, _ => false) ||
@@ -1028,9 +976,26 @@ theorem envOk_shadow {G : Graph} {O : Oracle} {P : Program} {K : Id → Option I
     exact this
   · cases hz
 
+/-- A conjunction or a disjunction of Booleans is a Boolean. -/
+theorem andA_bool {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
+    ∀ es : List Expr, (∀ e ∈ es, ∃ c, fevalA A G O P fuel env e = .Ok (.BoolV c)) →
+      (∃ c, feval_andA A G O P fuel env es = .Ok (.BoolV c)) ∧
+      (∃ c, feval_orA A G O P fuel env es = .Ok (.BoolV c))
+  | [], _ => ⟨⟨true, by simp [feval_andA]⟩, ⟨false, by simp [feval_orA]⟩⟩
+  | e :: es, h => by
+    obtain ⟨c, hc⟩ := h e (.head _)
+    obtain ⟨ih1, ih2⟩ := andA_bool es fun e' he => h e' (.tail _ he)
+    refine ⟨?_, ?_⟩
+    · cases c
+      · exact ⟨false, by simp [feval_andA, feval_boolA, hc]⟩
+      · obtain ⟨c', h'⟩ := ih1; exact ⟨c', by simp [feval_andA, feval_boolA, hc, h']⟩
+    · cases c
+      · obtain ⟨c', h'⟩ := ih2; exact ⟨c', by simp [feval_orA, feval_boolA, hc, h']⟩
+      · exact ⟨true, by simp [feval_orA, feval_boolA, hc]⟩
+
 /-- A predicate of `pureKindL` has a value of its kind, where its variables are of theirs. -/
 theorem pureKindL_eval {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
-    {kd : Id → Option Bool}
+    {kd : Id → Option Bool} (hO : O.Sound)
     (hy : ∀ z κ, kd z = some κ → ∃ w, lookup_var (env_vars env) z = .Ok w ∧
       (κ = true → ∃ c, w = .BoolV c) ∧ (κ = false → ∃ j, w = .IntV j)) :
     ∀ (e : Expr) (κ : Bool), pureKindL kd e = some κ → ∃ w, feval G O P fuel env e = .Ok w ∧
@@ -1049,14 +1014,14 @@ theorem pureKindL_eval {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env 
       simp only [pureKindL, Option.some.injEq] at h
       subst h
       exact ⟨_, by simp only [fevalA], fun _ => ⟨b, rfl⟩, by simp⟩
-    | Plus a b | Minus a b =>
+    | Plus a b | Minus a b | Times a b =>
       simp only [pureKindL] at h
       split at h
       · next hc =>
         cases h
         simp only [Bool.and_eq_true, beq_iff_eq] at hc
-        obtain ⟨wa, ha, -, ha'⟩ := pureKindL_eval (G := G) (O := O) (P := P) (fuel := fuel) hy a false hc.1
-        obtain ⟨wb, hb, -, hb'⟩ := pureKindL_eval (G := G) (O := O) (P := P) (fuel := fuel) hy b false hc.2
+        obtain ⟨wa, ha, -, ha'⟩ := pureKindL_eval (G := G) (O := O) (P := P) (fuel := fuel) hO hy a false hc.1
+        obtain ⟨wb, hb, -, hb'⟩ := pureKindL_eval (G := G) (O := O) (P := P) (fuel := fuel) hO hy b false hc.2
         obtain ⟨j1, rfl⟩ := ha' rfl
         obtain ⟨j2, rfl⟩ := hb' rfl
         exact ⟨_, by simp only [fevalA, ha, hb]; rfl, by simp, fun _ => ⟨_, rfl⟩⟩
@@ -1067,11 +1032,33 @@ theorem pureKindL_eval {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env 
       · next hc =>
         cases h
         simp only [Bool.and_eq_true, beq_iff_eq] at hc
-        obtain ⟨wa, ha, -, ha'⟩ := pureKindL_eval (G := G) (O := O) (P := P) (fuel := fuel) hy a false hc.1
-        obtain ⟨wb, hb, -, hb'⟩ := pureKindL_eval (G := G) (O := O) (P := P) (fuel := fuel) hy b false hc.2
+        obtain ⟨wa, ha, -, ha'⟩ := pureKindL_eval (G := G) (O := O) (P := P) (fuel := fuel) hO hy a false hc.1
+        obtain ⟨wb, hb, -, hb'⟩ := pureKindL_eval (G := G) (O := O) (P := P) (fuel := fuel) hO hy b false hc.2
         obtain ⟨j1, rfl⟩ := ha' rfl
         obtain ⟨j2, rfl⟩ := hb' rfl
         exact ⟨_, by simp only [fevalA, ha, hb]; rfl, fun _ => ⟨_, rfl⟩, by simp⟩
+      · cases h
+    | Equals a b =>
+      simp only [pureKindL] at h
+      split at h
+      · next κa κb hka hkb =>
+        split at h
+        · next hκ =>
+          cases h
+          simp only [beq_iff_eq] at hκ
+          subst hκ
+          obtain ⟨wa, ha, ha1, ha2⟩ := pureKindL_eval (G := G) (O := O) (P := P) (fuel := fuel) hO hy a κa hka
+          obtain ⟨wb, hb, hb1, hb2⟩ := pureKindL_eval (G := G) (O := O) (P := P) (fuel := fuel) hO hy b κa hkb
+          cases κa
+          · obtain ⟨j1, rfl⟩ := ha2 rfl
+            obtain ⟨j2, rfl⟩ := hb2 rfl
+            exact ⟨_,
+              by simp only [fevalA, ha, hb, hO.value_eq]; rfl, fun _ => ⟨_, rfl⟩, by simp⟩
+          · obtain ⟨j1, rfl⟩ := ha1 rfl
+            obtain ⟨j2, rfl⟩ := hb1 rfl
+            exact ⟨_,
+              by simp only [fevalA, ha, hb, hO.value_eq]; rfl, fun _ => ⟨_, rfl⟩, by simp⟩
+        · cases h
       · cases h
     | Not a =>
       simp only [pureKindL] at h
@@ -1079,11 +1066,142 @@ theorem pureKindL_eval {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env 
       · next hc =>
         cases h
         simp only [beq_iff_eq] at hc
-        obtain ⟨wa, ha, ha', -⟩ := pureKindL_eval (G := G) (O := O) (P := P) (fuel := fuel) hy a true hc
+        obtain ⟨wa, ha, ha', -⟩ := pureKindL_eval (G := G) (O := O) (P := P) (fuel := fuel) hO hy a true hc
         obtain ⟨c, rfl⟩ := ha' rfl
         exact ⟨.BoolV (!c), by simp [fevalA, feval_boolA, ha], fun _ => ⟨_, rfl⟩, by simp⟩
       · cases h
+    | Implies a b =>
+      simp only [pureKindL] at h
+      split at h
+      · next hc =>
+        cases h
+        simp only [Bool.and_eq_true, beq_iff_eq] at hc
+        obtain ⟨wa, ha, ha', -⟩ := pureKindL_eval (G := G) (O := O) (P := P) (fuel := fuel) hO hy a true hc.1
+        obtain ⟨wb, hb, hb', -⟩ := pureKindL_eval (G := G) (O := O) (P := P) (fuel := fuel) hO hy b true hc.2
+        obtain ⟨c1, rfl⟩ := ha' rfl
+        obtain ⟨c2, rfl⟩ := hb' rfl
+        cases c1
+        · exact ⟨.BoolV true, by simp [fevalA, feval_boolA, ha], fun _ => ⟨_, rfl⟩, by simp⟩
+        · exact ⟨.BoolV c2, by simp [fevalA, feval_boolA, ha, hb], fun _ => ⟨_, rfl⟩, by simp⟩
+      · cases h
+    | IfExpr c a b =>
+      simp only [pureKindL] at h
+      split at h
+      · next hc =>
+        simp only [beq_iff_eq] at hc
+        obtain ⟨wc, hcv, hc', -⟩ := pureKindL_eval (G := G) (O := O) (P := P) (fuel := fuel) hO hy c true hc
+        obtain ⟨cc, rfl⟩ := hc' rfl
+        cases hka : pureKindL kd a <;> cases hkb : pureKindL kd b <;> simp only [hka, hkb, reduceCtorEq] at h
+        rename_i κa κb
+        split at h
+        · next hκ =>
+          cases h
+          simp only [beq_iff_eq] at hκ
+          subst hκ
+          obtain ⟨wa, ha, ha1, ha2⟩ := pureKindL_eval (G := G) (O := O) (P := P) (fuel := fuel) hO hy a _ hka
+          obtain ⟨wb, hb, hb1, hb2⟩ := pureKindL_eval (G := G) (O := O) (P := P) (fuel := fuel) hO hy b _ hkb
+          cases cc
+          · exact ⟨wb, by simp [fevalA, feval_boolA, hcv, hb], hb1, hb2⟩
+          · exact ⟨wa, by simp [fevalA, feval_boolA, hcv, ha], ha1, ha2⟩
+        · cases h
+      · cases h
+    | And es =>
+      simp only [pureKindL] at h
+      split at h
+      · next hc =>
+        cases h
+        simp only [List.all_eq_true, beq_iff_eq] at hc
+        have hs : ∀ e ∈ es, ∃ c, feval G O P fuel env e = .Ok (.BoolV c) := fun e he => by
+          obtain ⟨w, hw, hw', -⟩ := pureKindL_eval (G := G) (O := O) (P := P) (fuel := fuel) hO hy e true (hc e he)
+          obtain ⟨c, rfl⟩ := hw' rfl
+          exact ⟨c, hw⟩
+        obtain ⟨⟨c1, h1⟩, ⟨c2, h2⟩⟩ := andA_bool es hs
+        exact ⟨.BoolV c1, by simp only [fevalA, h1], fun _ => ⟨_, rfl⟩, by simp⟩
+      · cases h
+    | Or es =>
+      simp only [pureKindL] at h
+      split at h
+      · next hc =>
+        cases h
+        simp only [List.all_eq_true, beq_iff_eq] at hc
+        have hs : ∀ e ∈ es, ∃ c, feval G O P fuel env e = .Ok (.BoolV c) := fun e he => by
+          obtain ⟨w, hw, hw', -⟩ := pureKindL_eval (G := G) (O := O) (P := P) (fuel := fuel) hO hy e true (hc e he)
+          obtain ⟨c, rfl⟩ := hw' rfl
+          exact ⟨c, hw⟩
+        obtain ⟨⟨c1, h1⟩, ⟨c2, h2⟩⟩ := andA_bool es hs
+        exact ⟨.BoolV c2, by simp only [fevalA, h2], fun _ => ⟨_, rfl⟩, by simp⟩
+      · cases h
     | _ => simp [pureKindL] at h
+
+/-- A guard that `gcheck` relates to a predicate has a value, and where it is true, so is the
+predicate. -/
+theorem gcheck_eval {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
+    (hF : Funs Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
+    (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
+      ∀ j B, C j = some B → B w →
+      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
+        ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
+          ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
+    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
+      unintEvalAt O Ps fuel f θ vs = .Ok r →
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
+      env_types env = [] → (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
+        lookup_var (env_vars env) p.1 = .Ok w) →
+      Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
+        B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (mkClo h ps' j))
+    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps)
+    (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
+      S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
+      Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+      unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
+        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
+    (hMerge : MapsOk G O P S)
+    (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps)
+    (hS0 : S.tenv = []) (hNR : S.urefs = [])
+    {B : Int} {Γ : Id → Option (Expr × LK)} {env env' : Env} {kd : Id → Option Bool}
+    (hy : ∀ z κ, kd z = some κ → ∃ w, lookup_var (env_vars env) z = .Ok w ∧
+      (κ = true → ∃ c, w = .BoolV c) ∧ (κ = false → ∃ j, w = .IntV j))
+    (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env') (hty : env_types env = []) :
+    ∀ p g, gcheck S kd Γ p g = true → ∃ c N, (∀ f, N ≤ f → feval G O P f env' g = .Ok (.BoolV c)) ∧
+      (c = true → ∃ fuel, feval noGraph O Ps fuel env p = .Ok (.BoolV true))
+  | p, g, h => by
+    unfold gcheck at h
+    simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
+    rcases h with ⟨hκ, hlow⟩ | h
+    · obtain ⟨w, hev, hwb, -⟩ := pureKindL_eval (G := noGraph) (O := O) (P := Ps)
+        (fuel := 0) hO hy p true hκ
+      obtain ⟨c, rfl⟩ := hwb rfl
+      obtain ⟨-, v', rv, hm⟩ :=
+        lowers_eval0U hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hNR
+          (0 : Int).toNat ((lowers_sound _ 1000).1 _ _ _ _ hlow) B _ env' hE (.inl hty) 0
+          (Int.self_le_toNat 0) _ hev
+      rw [vr_bool rv] at hm
+      exact ⟨c, _, hm, fun hc => ⟨0, hc ▸ hev⟩⟩
+    · split at h
+      · next c b c' b' =>
+        simp only [Bool.and_eq_true] at h
+        obtain ⟨cc, N1, h1, hq1⟩ := gcheck_eval hO hTW hF hC hG hApp hUn hUnT hLam hInl hRef
+          hMerge hBase hNT hS0 hNR hy hE hty c c' h.1
+        obtain ⟨cb, N2, h2, hq2⟩ := gcheck_eval hO hTW hF hC hG hApp hUn hUnT hLam hInl hRef
+          hMerge hBase hNT hS0 hNR hy hE hty b b' h.2
+        refine ⟨cc && cb, max N1 N2, fun f hf => ?_, fun hc => ?_⟩
+        · cases cc
+          · simp [fevalA, feval_boolA, h1 f (by omega)]
+          · simp [fevalA, feval_boolA, h1 f (by omega), h2 f (by omega)]
+        · simp only [Bool.and_eq_true] at hc
+          obtain ⟨f1, e1⟩ := hq1 hc.1
+          obtain ⟨f2, e2⟩ := hq2 hc.2
+          have e1' := (Inox.FMono.feval_mono_all hO (le_max_left f1 f2) _ _).ok e1
+          have e2' := (Inox.FMono.feval_mono_all hO (le_max_right f1 f2) _ _).ok e2
+          exact ⟨max f1 f2, by simp [fevalA, feval_boolA, e1', e2']⟩
+      · simp at h
 
 /-- A value of the base of a chain of refinements that satisfies each of their predicates is of
 the chain. -/
@@ -1682,8 +1800,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               (c = true → O.Det (.holds Ps (env_bind (Env.Env tys vars0) a.1.1 (.IntV i)) a.1.2)
                 true) := by
             rintro ⟨⟨y, p⟩, gy⟩ ha
-            obtain ⟨hκ, hlow⟩ := hcomp _ ha
-            simp only [beq_iff_eq] at hκ hlow
+            have hgc := hcomp _ ha
             have huy : uwitVar S.wraps ((y, k) :: ω) y .IntegerType = some (k, .int) := by
               simp [uwitVar, pwitKind, uwitKind, witKind]
             have hall2 : [Param.Param y .IntegerType].all (pickOk M S.wraps ((y, k) :: ω) tps) =
@@ -1703,18 +1820,18 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
             simp only [append_env] at hEy
             have htyy : env_types (Env.Env tys (Binding.Binding y (.IntV i) :: vars0)) = [] := by
               simpa [env_types] using hty
-            obtain ⟨w, hev, hwb, -⟩ := pureKind_eval (G := noGraph) (O := O) (P := Ps)
-              (fuel := fuel) (env := Env.Env tys (Binding.Binding y (.IntV i) :: vars0)) (y := y)
-              (i := i) (by simp [env_vars, lookup_var]) p true hκ
-            obtain ⟨c, rfl⟩ := hwb rfl
-            obtain ⟨-, v', rv, hm⟩ :=
-              lowers_eval0U hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hNR
-                fuel.toNat ((lowers_sound _ 1000).1 _ _ _ _ hlow) B _ env' hEy (.inl htyy) fuel
-                (Int.self_le_toNat fuel) _ hev
-            rw [vr_bool rv] at hm
-            refine ⟨c, max (max fuel 0 + 2) B, fun f hf => by simp [feval_boolA, hm f hf],
-              fun hc => ?_⟩
-            subst hc
+            obtain ⟨c, N, hm, hq⟩ := gcheck_eval hO hTW hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hNR
+              (env := Env.Env tys (Binding.Binding y (.IntV i) :: vars0))
+              (kd := fun z => if z = y then some false else none)
+              (fun z κ h => by
+                split at h
+                · next hz =>
+                  cases h
+                  subst hz
+                  exact ⟨.IntV i, by simp [env_vars, lookup_var], by simp, fun _ => ⟨i, rfl⟩⟩
+                · cases h) hEy htyy p gy hgc
+            refine ⟨c, N, fun f hf => by simp [feval_boolA, hm f hf], fun hc => ?_⟩
+            obtain ⟨fu, hev⟩ := hq hc
             obtain ⟨hhw, hhv⟩ := Inox.Truth.ftruth_holds hO (Inox.FMono.ftruth_of_bool hev)
             exact hO.det_true hhw hhv
           obtain ⟨c, N1, hg1, hq⟩ := chainGuard_eval (Q := fun a : Id × Expr =>
@@ -1806,23 +1923,15 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               (c = true → O.Det (.holds Ps (bindsEnv (Env.Env tys vars0) vs a.1.1) a.1.2)
                 true) := by
             rintro ⟨⟨bnd, p⟩, gy⟩ ha
-            obtain ⟨⟨hbok, hκ⟩, hlow⟩ := hcomp _ ha
-            simp only [beq_iff_eq] at hκ hlow
+            obtain ⟨hbok, hgc⟩ := hcomp _ ha
             have hEy := envOk_selCtx (G := G) (O := O) (P := P) (K := S.ctors) (C := C)
               (T := S.kinds) (Cd := Cd) (B := B) hwv' hl bnd Γ (Env.Env tys vars0) hbok hE
             have htyy : env_types (bindsEnv (Env.Env tys vars0) vs bnd) = [] := by
               rw [bindsEnv_types]; exact hty
-            obtain ⟨w, hev, hwb, -⟩ := pureKindL_eval (G := noGraph) (O := O) (P := Ps)
-              (fuel := fuel) (bindsEnv_kinds hwv' hbok (Env.Env tys vars0)) p true hκ
-            obtain ⟨c, rfl⟩ := hwb rfl
-            obtain ⟨-, v', rv, hm⟩ :=
-              lowers_eval0U hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hNR
-                fuel.toNat ((lowers_sound _ 1000).1 _ _ _ _ hlow) B _ env' hEy (.inl htyy) fuel
-                (Int.self_le_toNat fuel) _ hev
-            rw [vr_bool rv] at hm
-            refine ⟨c, max (max fuel 0 + 2) B, fun f hf => by simp [feval_boolA, hm f hf],
-              fun hc => ?_⟩
-            subst hc
+            obtain ⟨c, N, hm, hq⟩ := gcheck_eval hO hTW hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hNR
+              (bindsEnv_kinds hwv' hbok (Env.Env tys vars0)) hEy htyy p gy hgc
+            refine ⟨c, N, fun f hf => by simp [feval_boolA, hm f hf], fun hc => ?_⟩
+            obtain ⟨fu, hev⟩ := hq hc
             obtain ⟨hhw, hhv⟩ := Inox.Truth.ftruth_holds hO (Inox.FMono.ftruth_of_bool hev)
             exact hO.det_true hhw hhv
           obtain ⟨c, N1, hg1, hq⟩ := chainGuard_eval (Q := fun a : Binds × Expr =>
