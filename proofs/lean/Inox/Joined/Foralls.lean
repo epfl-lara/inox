@@ -235,12 +235,6 @@ def pickOk (M : List (Id × List Ty × Id)) (W : Id → Option (Id × Id)) (ω :
     | some (y, _) => tyOk M W (tps.lookup y) (pparam p).2
     | none => (witKind (pparam p).2).isSome
 
-/-- The refinements of a chain of refinements of the integers, innermost first. -/
-def refChain : Ty → Option (List (Id × Expr))
-  | .IntegerType => some []
-  | .RefinementType y t p => (refChain t).map (· ++ [(y, p)])
-  | _ => none
-
 /-- Whether `e` is the literal `true`. -/
 def isTrueLit : Expr → Bool
   | .BooleanLiteral true => true
@@ -248,16 +242,6 @@ def isTrueLit : Expr → Bool
 
 theorem isTrueLit_eq {e : Expr} (h : isTrueLit e = true) : e = .BooleanLiteral true := by
   unfold isTrueLit at h; split at h <;> first | rfl | cases h
-
-/-- The conjuncts of a conjunction. -/
-def chainAnds : Expr → List Expr
-  | .And gs => gs
-  | _ => []
-
-/-- What the predicates of the refinements `rs` are lowered to, given the guard `g` of the
-quantifier: `g` itself for one refinement, and the conjuncts of `g` otherwise. -/
-def chainGuards {α : Type} (rs : List α) (g : Expr) : List Expr :=
-  if rs.length = 1 then [g] else chainAnds g
 
 /-- A chain of refinements of the integers or the Booleans: its base and its refinements,
 innermost first. -/
@@ -435,19 +419,6 @@ def gcheck (S : LSig) (kd : Id → Option Bool) (Γ : Id → Option (Expr × LK)
   match p with
   | .Assume c b => as.any (exprEq 1000 c) && gcheck S kd Γ as b g
   | _ => false
-
-/-- The conjunction of the guards `gs`: the guard itself where there is one. -/
-def andOfE : List Expr → Expr
-  | [g] => g
-  | gs => .And gs
-
-/-- The guard `g` of a refinement after the guards `pg` of those before it in a chain: Inox
-checks a predicate that may fail only where the predicates before it hold, `(ite c g' false)`,
-where `c` is their conjunction, which is `g'` where they hold. -/
-def unwrapGuard (pg : List Expr) (g : Expr) : Expr :=
-  match g with
-  | .IfExpr c g' (.BooleanLiteral false) => if exprEq 1000 c (andOfE pg) then g' else g
-  | _ => g
 
 /-- The predicate `p` of a refinement, of the variable `z`, as one of the variable `y`. -/
 def renTo (y : Id) (zp : Id × Expr) : Option Expr :=
@@ -1547,44 +1518,6 @@ theorem gcheck_eval {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
         have e2' := (Inox.FMono.feval_mono_all hO (le_max_right fa f2) _ _).ok e2
         exact ⟨max fa f2, by simp [fevalA, feval_boolA, e1', e2']⟩
       · simp at h
-
-/-- A conjunction of guards that eventually hold eventually holds. -/
-theorem andA_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {env : Env} :
-    ∀ gs : List Expr, (∀ g ∈ gs, ∃ N, ∀ f, N ≤ f → feval_boolA A G O P f env g = .Ok true) →
-      ∃ N, ∀ f, N ≤ f → feval_andA A G O P f env gs = .Ok (.BoolV true)
-  | [], _ => ⟨0, fun f _ => by simp [feval_andA]⟩
-  | g :: gs, h => by
-    obtain ⟨N1, h1⟩ := h g (by simp)
-    obtain ⟨N2, h2⟩ := andA_true gs fun g' hg => h g' (by simp [hg])
-    exact ⟨max N1 N2, fun f hf => by
-      rw [feval_andA]; simp [h1 f (by omega), h2 f (by omega)]⟩
-
-/-- Where the guards `pg` eventually hold, `g` eventually has the value of `unwrapGuard pg g`. -/
-theorem unwrap_eval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {env : Env} {pg : List Expr}
-    (hpg : ∀ g ∈ pg, ∃ N, ∀ f, N ≤ f → feval_boolA A G O P f env g = .Ok true) (g : Expr) :
-    ∃ N, ∀ f, N ≤ f → feval_boolA A G O P f env g = feval_boolA A G O P f env (unwrapGuard pg g) := by
-  unfold unwrapGuard
-  split
-  · next c g' =>
-    split
-    · next hc =>
-      obtain rfl := exprEq_eq _ _ _ hc
-      have ht : ∃ N, ∀ f, N ≤ f → feval_boolA A G O P f env (andOfE pg) = .Ok true := by
-        match pg, hpg with
-        | [g1], hpg => exact hpg g1 (by simp)
-        | [], hpg =>
-          obtain ⟨N, hN⟩ := andA_true (A := A) (G := G) (O := O) (P := P) (env := env) [] hpg
-          exact ⟨N, fun f hf => by simp [andOfE, feval_boolA, fevalA, hN f hf]⟩
-        | g1 :: g2 :: gs, hpg =>
-          obtain ⟨N, hN⟩ := andA_true (A := A) (G := G) (O := O) (P := P) (env := env) _ hpg
-          exact ⟨N, fun f hf => by simp [andOfE, feval_boolA, fevalA, hN f hf]⟩
-      obtain ⟨N, hN⟩ := ht
-      exact ⟨N, fun f hf => by
-        conv => lhs; rw [feval_boolA, fevalA]
-        simp only [hN f hf, ↓reduceDIte]
-        rw [feval_boolA]⟩
-    · exact ⟨0, fun _ _ => rfl⟩
-  · exact ⟨0, fun _ _ => rfl⟩
 
 /-- The guards of a chain of refinements of the integers that `chainCheck` relates to their
 predicates eventually have a conjunction, which is true only where each of the predicates holds,
