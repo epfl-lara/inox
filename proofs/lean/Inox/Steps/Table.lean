@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Steps.Beta
 import Inox.Steps.Drop
+import Inox.Steps.DropPart
 import Inox.Steps.Fold
 import Inox.Steps.Lift
 import Inox.Steps.Matchers
@@ -73,8 +74,12 @@ structure TruthCheck where
 
 /-- The checks of the steps at the positions of propositions, by the name of their rule. -/
 def truthTable : List (String × List TruthCheck) :=
-  [("drop-variables", [⟨Drop.dropCheck, fun hO h => Drop.dropCheck_sound hO h⟩]),
-   ("unused", [⟨Drop.dropCheck, fun hO h => Drop.dropCheck_sound hO h⟩]),
+  [("drop-variables", [⟨Drop.dropCheck, fun hO h => Drop.dropCheck_sound hO h⟩,
+     ⟨DropPart.dropSome, fun hO h => DropPart.dropSome_sound hO h⟩,
+     ⟨DropPart.trueBody, fun hO h => DropPart.trueBody_sound hO h⟩]),
+   ("unused", [⟨Drop.dropCheck, fun hO h => Drop.dropCheck_sound hO h⟩,
+     ⟨DropPart.dropSome, fun hO h => DropPart.dropSome_sound hO h⟩,
+     ⟨DropPart.trueBody, fun hO h => DropPart.trueBody_sound hO h⟩]),
    ("lift-assumptions", [⟨LiftAsm.liftAsm, fun hO h => LiftAsm.liftAsm_sound hO h⟩]),
    ("merge", [⟨Merge.mergeCheck, fun hO h => Merge.mergeCheck_sound hO h⟩]),
    ("prenex", [⟨Prenex.prenexCheck, fun hO h => Prenex.prenexCheck_sound hO h⟩])]
