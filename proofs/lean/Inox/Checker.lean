@@ -712,7 +712,8 @@ def check (certificate : Sexp) : Check Checked := do
         trusted := trusted.push formula
         assumes := assumes.push (.expr [.atom "assume", name, formula])
       | some (_, _ :: _, _), _ => fail s!"the trusted step {text step} has premises"
-      | none, .expr (.atom "step" :: _) => steps := steps.push step
+      | none, .expr (.atom "step" :: _) | none, .expr (.atom "assume-push" :: _)
+      | none, .expr (.atom "step-pop" :: _) => steps := steps.push step
       | none, .expr (.atom "assume" :: _) => assumes := assumes.push step
       -- a declaration or a definition, which only refers to those before it
       | none, _ => heads := heads.push step
