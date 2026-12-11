@@ -295,6 +295,41 @@ def tupPairs : Nat → Ty → Ty → List (Ty × Id)
   | n + 1, .TupleType Ts, .TupleType Ts' => (Ts.zip Ts').flatMap fun (T, T') => tupPairs n T T'
   | _, _, _ => []
 
+/-- The parameters of the quantifiers of `e`, with their types, `n` deep. -/
+def qParams : Nat → Expr → List (Id × Ty)
+  | 0, _ => []
+  | n + 1, e => match e with
+    | .Forall ps b => (ps.map fun | .Param x T => (x, T)) ++ qParams n b
+    | .PropAssume p b | .Assume p b | .PropImplies p b | .Let _ p b => qParams n p ++ qParams n b
+    | .PropNot a => qParams n a
+    | .PropAnd es | .PropOr es => es.flatMap (qParams n)
+    | e => match kids e with
+      | some (_, es) => es.flatMap (qParams n)
+      | none => []
+
+/-- A type argument of a quantifier's datatype that a datatype of Logos may stand for: the
+integers, the Booleans, or a refinement of either. -/
+def qArgTy : Ty → Bool
+  | .IntegerType | .BooleanType => true
+  | .RefinementType _ T _ => (T matches .IntegerType) || (T matches .BooleanType)
+  | _ => false
+
+/-- The type `T` is of the sort `s`. -/
+def sortIs (s : Id) : Ty → Bool
+  | .ADTType s0 _ => s0 == s
+  | _ => false
+
+/-- The type of datatype `T` of the parameter `x` of a quantifier of the input, of type arguments
+of `qArgTy`, with the datatype of Logos of the parameter `x` of a quantifier of the query among
+`qs`, unless `seen` has an instance of its sort. -/
+def qSortPair (seen : Id → Bool) (qs : List (Id × Ty)) (x : Id) : Ty → Option (Ty × Id)
+  | .ADTType s tps@(_ :: _) =>
+    if !tps.all qArgTy || seen s then none
+    else match qs.lookup x with
+      | some (.ADTType s' []) => some (.ADTType s tps, s')
+      | _ => none
+  | _ => none
+
 /-- The constructors of the constructions of `e`, with their type arguments, `n` deep. -/
 def ctorInsts : Nat → Expr → List (Id × List Ty)
   | 0, _ => []
@@ -364,6 +399,13 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
       (cs.findSome? fun | .Constructor c0 s' _ => if c0 == c' then some s' else none).map
         fun s' => (.ADTType s tps, s')
     | _, _ => none
+  -- and the types of datatypes of the parameters of the quantifiers of the constraints, of type
+  -- arguments of `argTys`, such as refinements of the integers, with the datatypes of the
+  -- parameters of the same names of the quantifiers of the query, of the sorts that nothing
+  -- above gives an instance of
+  let qs := (queryOf r.tuples (appIds r) r.query).flatMap (qParams 1000)
+  let μ0 := μ0 ++ ((R.final.flatMap (qParams 1000)).filterMap fun (x, T) =>
+    qSortPair (fun s => μ0.any fun p => sortIs s p.1) qs x T)
   let μ1 := tyClosure R.ctors R.sorts (fun c => κ1.lookup c) D (R.ctors.length + 1) μ0
   -- the constructors of the sorts of the types of `μ1`, and of their fields
   let κ := ctorClosure R.ctors D (R.ctors.length + 1) (κ1 ++ μ1.flatMap fun
