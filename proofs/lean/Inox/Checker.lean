@@ -387,7 +387,7 @@ def isTypingMarker (tables : Lowering.Tables) (m : Sexp) : Bool :=
 def checkRule (clauses : Array Sexp) (templates : Array Template)
     (templateTags : Array (List ClauseTag)) (sources : Array (Option Sexp))
     (givens : Array (List (String × Sexp) × Option Sexp)) (fresh : Array (Option (Sexp × Bool × Bool)))
-    (state : Rules) (line : Sexp) :
+    (typingFns : Std.HashSet String) (state : Rules) (line : Sexp) :
     Check Rules := do
   match line with
   | .expr (.atom kind :: .expr (.atom "args" :: args) :: rest) =>
@@ -471,7 +471,7 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
         m == .atom "true" && !locals.contains v && !(params.map text).contains v &&
           !ms.any (·.1 == v))
       let defs := (ms ++ globals).map fun (v, m) =>
-        (testers (substitute values terms (.atom v)), testers (substitute values terms m))
+        (testers (substitute values terms (.atom v)), testers (typingCalls typingFns (substitute values terms m)))
       -- the source expression of the instance, which the query asserts
       let expressions := match sources[ti]?.join with
         | some t => if kind == "Instance" && arguments.has "expression" then
@@ -593,6 +593,25 @@ def check (certificate : Sexp) : Check Checked := do
     let templateClauses := assertsOf templateScript
 
     let tables ← Lowering.Tables.make (script ++ templateScript) solverSymbols sourceDefinitions sourceSymbols
+    -- the datatype types with refined type arguments of a datatype that has several of them, whose
+    -- typings are read as the calls of their typing functions (`typingFnName`): the fields of
+    -- the datatype of the session can't have the refinements of all of them
+    let tables := Id.run do
+      let mut bySort : Std.HashMap String (List String) := {}
+      -- those of the templates that mention none of its parameters, which an instance gives
+      let closedTypes := templateLines.flatMap fun line => match line with
+        | .expr (_ :: .expr (.atom "params" :: params) :: rest) =>
+          let ps := params.filterMap fun p => match p with | .atom a => some a | _ => none
+          (rest.flatMap refinedDataTypes).filter fun T => !(atomsS T).any ps.contains
+        | _ => []
+      for T in closedTypes do
+        if let .ok S := tables.lowerSort T then
+          let k := text S
+          let name := typingFnName T
+          let names := bySort.getD k []
+          if !names.contains name then bySort := bySort.insert k (name :: names)
+      let fns := bySort.fold (fun acc _ names => if names.length ≥ 2 then acc.insertMany names else acc) {}
+      pure { tables with typingFns := fns }
     let mut templates : Array Template := #[]
     let mut templateTags : Array (List ClauseTag) := #[]
     let mut lowered : Array Lowering.Source := #[]
@@ -601,6 +620,7 @@ def check (certificate : Sexp) : Check Checked := do
     let mut expressions : Array (Option Sexp) := #[]
     let mut given : Array (List (String × Sexp) × Option Sexp) := #[]
     let mut fresh : Array (Option (Sexp × Bool × Bool)) := #[]
+    let mut typingNames : Std.HashSet String := {}
     for line in templateLines do
       match line with
       | .expr (.atom i :: .expr (.atom "params" :: params) :: rest) =>
@@ -644,9 +664,27 @@ def check (certificate : Sexp) : Check Checked := do
               -- doesn't define: its meaning is for the link of the input
               -- (`Inox.Joined.readWitnesses`)
               if r matches .expr (.atom "forall" :: _) then none
+              -- the typing of an element of a domain of a datatype type with refined type
+              -- arguments is the call of its typing function, once the instance substitutes
+              -- the parameters that its type mentions (`typingCalls`)
+              else if (refinedDataTyping m).any (fun (T, _) => tables.typingFns.contains (typingFnName T)) then
+                some (v, m)
               else if isTypingMarker tables m then some (v, .atom "true")
               else if tables.hasMarker m then none else some (v, m)
             | _ => none
+          -- the typing equations of the datatype types with refined type arguments that
+          -- mention no parameter of the template but the value, `((as typing!k T) mode x)`
+          -- defined as its unfolding, define their typing functions (`typingFnName`)
+          for (l, r) in source.meanings do
+            match refinedDataTyping l with
+            | some (T, .atom x) =>
+              let r := typingCalls tables.typingFns (Meanings.collapse r)
+              let name := typingFnName T
+              if tables.typingFns.contains name && params.contains (.atom x) && !(atomsS T).any (fun a => params.contains (.atom a)) &&
+                  !tables.hasMarker r && !typingNames.contains name then
+                typingNames := typingNames.insert name
+                sources := sources.push (.expr [.atom "=", app name [.atom x], testers r])
+            | _ => pure ()
           given := given.push (symbols, match source with
             | .function call _ _ => some call
             | _ => none)
@@ -682,7 +720,7 @@ def check (certificate : Sexp) : Check Checked := do
 
     let mut state : Rules := { named := Array.replicate clauses.size false }
     for line in ruleLines do
-      state ← checkRule clauses templates templateTags expressions given fresh state line
+      state ← checkRule clauses templates templateTags expressions given fresh tables.typingFns state line
 
     let queryIndices ← query.mapM (index · clauses.size "the script")
     let completeIndices ← complete.mapM (index · clauses.size "the script")
@@ -755,11 +793,23 @@ def check (certificate : Sexp) : Check Checked := do
           kept := kept.push (v, m)
       defined := defined.push kept.toList
 
+    -- the declarations of the typing functions that the clauses call (`typingFnName`), of the
+    -- sort of the values of their types to the Booleans
+    let called : List String := ((sources.toList ++ state.expressions.toList ++
+      defined.toList.flatMap (·.flatMap fun (v, m) => [v, m])).flatMap atomsS).filter
+        (·.startsWith "typing.") |>.eraseDups
+    let mut typingDecls : Array Sexp := #[]
+    for name in called do
+      let some txt := unhexOf (name.drop 7).toString | fail s!"{name} is not the name of a typing function"
+      let .ok T := Sexp.Parser.sexp.run txt | fail s!"{name} is not the name of a typing function"
+      match tables.lowerSort T with
+      | .ok S => typingDecls := typingDecls.push (app "declare-fun" [.atom name, .expr [S], .atom "Bool"])
+      | .error why => fail s!"the sort of the typing function {name} can't be lowered: {why}"
     pure (Checked.abstracted {
       asserts := clauses.size, rules := ruleLines.length, instances := state.instances,
       assumptions := queryIndices.length + completeIndices.length, templates := templates.size,
       lowered, cpc := proof.toList, trusted := trusted.toList,
-      script := script, applied := state.applied.toList,
+      script := script ++ typingDecls.toList, applied := state.applied.toList,
       query := queryIndices.map fun i => testers clauses[i]!,
       complete := completeIndices.map fun i => testers clauses[i]!,
       templateScript := templateScript, sources := sources.toList,
