@@ -91,14 +91,23 @@ theorem lookup_of_mem {α β : Type} [BEq α] [LawfulBEq α] :
       · next he => exact absurd (beq_iff_eq.mp he) hp
       · exact hb
 
+/-- A rational number is a reduced fraction of a positive denominator, as the semantics types
+the real numbers. -/
+theorem rat_canon (q : ℚ) :
+    0 < (q.den : Int) ∧ Inox.Semantics.gcd (Inox.Semantics.abs q.num) (q.den : Int) = 1 := by
+  have ha : Inox.Semantics.abs q.num = (q.num.natAbs : Int) := by
+    unfold Inox.Semantics.abs; split <;> omega
+  refine ⟨by exact_mod_cast q.den_pos, ?_⟩
+  rw [ha, Inox.Bridge.gcd_nat]
+  exact_mod_cast q.reduced
+
 theorem has_of_hasV {D : List Data} {K : Id → Option (Id × List Ty × List LK)} {T : Ty}
     (hT : isPrimTy T = true) {v : Value} (h : HasV D v T) : Has K Cd (kindOfTy T) v := by
-  cases T <;> simp [isPrimTy] at hT <;> cases v <;> simp [HasV] at h
-  · exact .int _
-  · exact .prim rfl
-  · exact .prim rfl
-  · exact .prim rfl
-  · exact .prim rfl
+  cases T <;> simp [isPrimTy] at hT <;> cases v <;> simp only [HasV] at h <;>
+    first
+    | exact .int _
+    | (obtain ⟨q, rfl, rfl⟩ := h; exact .rat (rat_canon q))
+    | exact .prim rfl
 
 theorem prim_of_kind {K : Id → Option (Id × List Ty × List LK)} {T : Ty} (hT : isPrimTy T = true)
     {v : Value} (h : Has K Cd (kindOfTy T) v) : IsPrim v = true := by
@@ -111,7 +120,7 @@ theorem has_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : List C
       Has K Cd (kindOfTy T) v
   | _, _, .int _, _ => .int _
   | _, _, .bool _, _ => .prim rfl
-  | _, _, .real _, _ => .prim rfl
+  | _, _, .real h, _ => by obtain ⟨q, rfl, rfl⟩ := h; exact .rat (rat_canon q)
   | _, _, .adt _ _ _ _, _ => .any _
   | _, _, .bv _, _ => .prim rfl
   | _, _, .char _, _ => .prim rfl
@@ -125,16 +134,6 @@ theorem has_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : List C
   | _, _, .map _ _ _, _ => .any _
   | _, _, .tuple _, _ => .any _
   | _, _, .refine h, hf => by rw [kindOfTy]; exact has_of_typed h (by simpa [isFnTy] using hf)
-
-/-- A rational number is a reduced fraction of a positive denominator, as the semantics types
-the real numbers. -/
-theorem rat_canon (q : ℚ) :
-    0 < (q.den : Int) ∧ Inox.Semantics.gcd (Inox.Semantics.abs q.num) (q.den : Int) = 1 := by
-  have ha : Inox.Semantics.abs q.num = (q.num.natAbs : Int) := by
-    unfold Inox.Semantics.abs; split <;> omega
-  refine ⟨by exact_mod_cast q.den_pos, ?_⟩
-  rw [ha, Inox.Bridge.gcd_nat]
-  exact_mod_cast q.reduced
 
 /-- A value of a type has the kind of the variables of the type. -/
 theorem has_var_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : List Constructor}

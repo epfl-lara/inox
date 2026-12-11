@@ -136,6 +136,7 @@ def wrapOk (D : List Data) (c s : Id) : Bool :=
 /-- The kind of the values of a type. -/
 def kindOfTy : Ty → LK
   | .IntegerType => .int
+  | .RealType => .rat
   | .ADTType _ _ | .SetType _ | .MapType _ _ | .TupleType _ => .any
   | .RefinementType _ T _ => kindOfTy T
   | _ => .prim
@@ -402,7 +403,8 @@ def ctorClosure (cs : List Constructor) (D : List Data) :
 datatype, or any value. -/
 def fieldKindOfTy : Ty → LK
   | .IntegerType => .int
-  | .BooleanType | .RealType => .prim
+  | .BooleanType => .prim
+  | .RealType => .rat
   | .ADTType s _ => .data s
   | .RefinementType _ T _ => fieldKindOfTy T
   | _ => .any
