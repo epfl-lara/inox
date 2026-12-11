@@ -498,13 +498,20 @@ def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
       | _, _ => false
     | _, _ => false) ||
     -- one whose predicates are `true`, lowered to one over the tuples without a guard
-    match e with
+    (match e with
     | .Forall [.Param x T] body =>
       match ω.lookup x, tupDom T with
       | some _, some (bs, parts) =>
         pickOk M S.wraps ω tps (.Param x (.TupleType bs)) && parts.all (fun a => isTrueLit a.2) &&
           trueCheck S M ω tps n (uwctx Γ S.wraps ω [.Param x (.TupleType bs)]) body b'
       | _, _ => false
+    | _ => false) ||
+    -- a quantifier a parameter of which `ω` doesn't match, as one where it matches a variable
+    -- of `tps`, at which it holds (one reached through the inlined body of a call)
+    match e with
+    | .Forall ps _ => match (param_ids ps).find? (fun x => (ω.lookup x).isNone) with
+      | some x => tps.any fun (k, _) => trueCheck S M ((x, k) :: ω) tps n Γ e b'
+      | none => false
     | _ => false
 
 /-- An integer is of a chain of refinements of the integers where it satisfies each of their
@@ -2001,7 +2008,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
   | n + 1, Γ, env, e, b', fuel, hty, hE, h, he => by
     unfold trueCheck at h
     simp only [Bool.or_eq_true] at h
-    rcases h with (((((h | h) | h) | h) | h) | h) | h
+    rcases h with ((((((h | h) | h) | h) | h) | h) | h) | h
     · obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt he
       obtain ⟨hh, v', rv, hm⟩ :=
         lowers_eval0U hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hNR fuel.toNat ((lowers_sound
@@ -2327,7 +2334,6 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
             hBase hNT hS0 hNR hU htps n _ _ body b' m (by simpa [env_types] using hty) hE' hb hb2
         · cases h
       · cases h
-
     · split at h
       · next x T body g b'' =>
         split at h
@@ -2412,6 +2418,15 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
             hBase hNT hS0 hNR hU htps n _ _ body b' m (by simpa [env_types] using hty) hE' hb hb2
         · cases h
       · cases h
+    · split at h
+      · split at h
+        · next x _ =>
+          obtain ⟨⟨k, T1⟩, -, hk⟩ := List.any_eq_true.mp h
+          exact true_sound hO hTW hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hNR hU
+            (ω := (x, k) :: ω) htps n Γ env _ b' fuel hty hE hk he
+        · cases h
+      · cases h
+
 /-- Whether the values of `e` are Booleans: a call of a function without type arguments that is
 inlined, whose body is one. -/
 def boolShaped (S : LSig) : Nat → Expr → Bool

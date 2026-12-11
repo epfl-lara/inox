@@ -422,6 +422,35 @@ theorem real_rat {T : Id → Option (Id × List Ty × List LK)} {n d : Int} {v :
     · rw [sem_abs_nat, hs _ _ hs1, hn, hd', sem_gcd_nat, hc]
       rfl
 
+/-- A reduced fraction of a positive denominator is its own normal form. -/
+theorem real_self {n d : Int} (hd : 0 < d) (hg : Inox.Semantics.gcd (Inox.Semantics.abs n) d = 1) :
+    real n d = .Ok (.RealV n d) := by
+  have had : Inox.Semantics.abs d = d := by rw [sem_abs_nat]; omega
+  simp only [real, dif_neg (show ¬ d = 0 by omega), had, hg, dif_neg (show ¬ d < 0 by omega),
+    Int.ediv_one, Int.one_mul]
+
+theorem real_self_div {d : Int} (hd : d ≠ 0) : real d d = .Ok (.RealV 1 1) := by
+  have hg : Inox.Semantics.gcd (Inox.Semantics.abs d) (Inox.Semantics.abs d) =
+      (d.natAbs : Int) := by
+    rw [sem_abs_nat, sem_gcd_nat, Nat.gcd_self]
+  simp only [real, dif_neg hd, hg]
+  by_cases hn : d < 0
+  · have : (d.natAbs : Int) = -d := by omega
+    rw [dif_pos hn, this, Int.ediv_neg, Int.ediv_self hd]; rfl
+  · have : (d.natAbs : Int) = d := by omega
+    rw [dif_neg hn, this, Int.ediv_self hd]; rfl
+
+theorem real_zero_div {d : Int} (hd : d ≠ 0) : real 0 d = .Ok (.RealV 0 1) := by
+  have hg : Inox.Semantics.gcd (Inox.Semantics.abs 0) (Inox.Semantics.abs d) =
+      (d.natAbs : Int) := by
+    rw [sem_abs_nat, sem_abs_nat, sem_gcd_nat]; simp
+  simp only [real, dif_neg hd, hg, Int.zero_ediv, Int.mul_zero]
+  by_cases hn : d < 0
+  · have : (d.natAbs : Int) = -d := by omega
+    rw [dif_pos hn, this, Int.ediv_neg, Int.ediv_self hd]; rfl
+  · have : (d.natAbs : Int) = d := by omega
+    rw [dif_neg hn, this, Int.ediv_self hd]; rfl
+
 /-- A sum, difference, product or quotient of the input evaluates to a reduced fraction of a
 positive denominator where its operands evaluate to some. -/
 theorem fevalA_ratBin {T : Id → Option (Id × List Ty × List LK)} {A : Asm} {G : Graph}
@@ -1092,6 +1121,31 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
+  | plusZeroReal hd _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · next va ha =>
+      split at hv
+      · next vb hb =>
+        obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        obtain ⟨hkb, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
+        cases hka
+        cases hkb with
+        | real hB =>
+        rw [vr_prim ra rfl] at e1; rw [vr_prim rb rfl] at e2
+        simp only [arith_plus] at hv
+        refine ⟨real_rat hv, _, .prim (real_prim hv), (max Bf (max Ne1 Ne2)),
+            fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
+        simp only [fevalA, e1 f (by omega), e2 f (by omega), real_zero_div hd, arith_plus, Int.mul_one, Int.zero_mul, Int.add_zero,
+          real_self hB.1 hB.2, hv]
+      · cases hv
+      · cases hv
+    · cases hv
+    · cases hv
   | plusZero _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
@@ -1436,6 +1490,31 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       exact ⟨hr (iha.1 Bf env env' hΓ hTy fuel hfn va ha).1
         (ihb.1 Bf env env' hΓ hTy fuel hfn vb hb).1, v', rv, rest⟩
     · rw [ratBinOf_prop ho] at hp; cases hp
+  | timesOneReal hd _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · next va ha =>
+      split at hv
+      · next vb hb =>
+        obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+        obtain ⟨hkb, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
+        cases hka
+        cases hkb with
+        | real hB =>
+        rw [vr_prim ra rfl] at e1; rw [vr_prim rb rfl] at e2
+        simp only [arith_times] at hv
+        refine ⟨real_rat hv, _, .prim (real_prim hv), (max Bf (max Ne1 Ne2)),
+            fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
+        simp only [fevalA, e1 f (by omega), e2 f (by omega), real_self_div hd, arith_times, Int.mul_one,
+          real_self hB.1 hB.2, hv]
+      · cases hv
+      · cases hv
+    · cases hv
+    · cases hv
   | timesOne _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1

@@ -575,6 +575,10 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       Sub .prim k && lowersCheck S n Γ a a' .prim && lowersCheck S n Γ b b' .int &&
         lowersCheck S n Γ c c' .int
     | .Plus a b, .Plus a' b' =>
+      (Sub .real k && lowersCheck S n Γ a a' .real &&
+        match b' with
+        | .Plus b'' (.FractionLiteral z d) => z == 0 && d != 0 && lowersCheck S n Γ b b'' .real
+        | _ => false) ||
       (Sub .int k && lowersCheck S n Γ a a' .int &&
         match b' with
         | .Plus b'' (.IntegerLiteral z) => z == 0 && lowersCheck S n Γ b b'' .int
@@ -589,6 +593,10 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       (Sub .real k && lowersCheck S n Γ a a' .real && lowersCheck S n Γ b b' .real) ||
       bvWArm (lowersCheck S n) Γ (.Minus a b) (.Minus a' b') k
     | .Times a b, .Times a' b' =>
+      (Sub .real k && lowersCheck S n Γ a a' .real &&
+        match b' with
+        | .Times b'' (.FractionLiteral z d) => z == d && d != 0 && lowersCheck S n Γ b b'' .real
+        | _ => false) ||
       (Sub .int k && lowersCheck S n Γ a a' .int &&
         match b' with
         | .Times b'' (.IntegerLiteral z) => z == 1 && lowersCheck S n Γ b b'' .int
@@ -1095,6 +1103,15 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- The negation of a reduced fraction of a positive denominator, which is one. -/
   | ratNeg {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' .real) :
       Lowers S Γ (.UMinus a) (.UMinus a') .real
+  /-- A sum of two real numbers, as Logos reads it: of a list that ends with the fraction zero. -/
+  | plusZeroReal {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {d : Int} (hd : d ≠ 0)
+      (ha : Lowers S Γ a a' .real) (hb : Lowers S Γ b b' .real) :
+      Lowers S Γ (.Plus a b) (.Plus a' (.Plus b' (.FractionLiteral 0 d))) .real
+  /-- A product of two real numbers, as Logos reads it: of a list that ends with the fraction
+  one. -/
+  | timesOneReal {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {d : Int} (hd : d ≠ 0)
+      (ha : Lowers S Γ a a' .real) (hb : Lowers S Γ b b' .real) :
+      Lowers S Γ (.Times a b) (.Times a' (.Times b' (.FractionLiteral d d))) .real
   /-- A product of two integers, as Logos reads it. -/
   | timesOne {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .int)
       (hb : Lowers S Γ b b' .int) :
