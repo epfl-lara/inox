@@ -272,9 +272,12 @@ same results:
 Rules of their own, such as the conditional on a literal of the encoder of bags,
 the assumption on the caller of an application, which becomes one on the
 application (`lift`), or an equality of literals of a primitive type, which is
-its value (`fold`), an assumption of `true`, which is its body (`logic`), or
-the application of a lambda of one parameter, which is the let of the parameter
-(`beta`), or a set of elements, which is their insertions in the empty set
+its value, and the identities of the arithmetic of bit-vectors and reals, such
+as a sum with `0`, of an operand whose value is normalized (`fold`), an
+assumption of `true`, which is its body (`logic`), or the application of a
+lambda of one parameter, which is the let of the parameter (`beta`), or a set
+of elements, which is their insertions in the empty set, and a step that reads
+as the term it rewrites, as the certificate prints sets and maps of elements
 (`matchers`), are in the modules of [`Steps/`](../Inox/Steps/Table.lean), one per family of
 rules, each a check with the proof that it refines (`StepCheck`); the table of
 `Steps/Table.lean` gives them by the name of their rule, and `Closures.lean`
@@ -292,17 +295,24 @@ proposition holds or fails, `Closures.lean` also takes the checks of the second
 table of `Steps/Table.lean` (`truthTable`, `TruthRefines`): a quantifier over
 parameters whose types have values, floating-point numbers included, of a body
 of literals, arithmetic, comparisons, connectives of Booleans, operations of
-sets and applications that doesn't read them, is its body (`drop-variables`, and `unused` where the body isn't
-ground); and the assumption of `p` on such a quantifier of the assumption of
-`q` on `b`, where `q` is of that fragment and doesn't read the parameters, is
-the assumption of `p` and `q` on the quantifier of `b` (`lift-assumptions`);
-and a quantifier over one parameter `x` of a quantifier over parameters of
-primitive types, not `x`, of a body of that fragment, is the quantifier over
-all of them (`merge`); and a quantifier over one parameter `x` of the
-disjunction of `a` and of a quantifier over one parameter `z`, of a primitive
-type, of `b`, is the quantifier over `x` and `z'` of the disjunction of `a` and
-`b` where `z` is `z'`, where `a` and `b` are of Boolean shape and of that
-fragment and `a` doesn't read `z'` (`prenex`).
+sets, strings, bit-vectors, tuples and constructors, lets, calls and
+applications that doesn't read them, is its body (`drop-variables`, and
+`unused` where the body isn't ground), and a quantifier over parameters of
+primitive or tuple types that drops those its body doesn't read is the
+quantifier over the others (`Steps/DropPart.lean`); the assumption of `p` on
+such a quantifier of a chain of assumptions `q1`, ..., `qn` on `b`, where the
+`qi` are of that fragment and don't read the parameters, is the assumption of
+`p` and of `q1`, `q1 => q2`, ... on the quantifier of `b`
+(`lift-assumptions`); a quantifier over `x` and parameters `xr` of a quantifier
+over parameters `qs`, where `xr` and `qs` are of primitive or tuple types, `xr`
+have values and the names are apart, of a body of that fragment, is the
+quantifier over all of them (`merge`); and, under a quantifier, the universal
+quantifiers of an operand of a conjunction, of the last operand of a
+disjunction and of the right-hand side of an implication are lifted into it one
+after the other, renamed apart, where the other operands are of that fragment
+(`prenex`). The last two rest on one lemma, `qext` of `Steps/Quant.lean`: a
+quantifier over more parameters holds or fails as the first one does, where
+the new ones have no say in its body.
 
 It proves that
 
