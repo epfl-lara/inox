@@ -336,6 +336,9 @@ partial def plowBlame (S : Inox.Lowered.LSig) (Γ : Id → Option (Expr × Inox.
       (match ka with
        | some k => s!" lowA={Inox.Lowered.lowersCheck S 1000 Γ a a' k} lowB={Inox.Lowered.lowersCheck S 1000 Γ b b' k}"
        | none => "")
+  | .PropNot (.PropImplies l r), .And [l', r'] =>
+    let x := plowBlame S Γ H Fk neg l l'
+    if x == "" then plowBlame S Γ H Fk neg (.PropNot r) r' else x
   | .PropNot a, .Not a' => plowBlame S Γ H Fk (!neg) a a'
   | .PropAnd ps, .And ps' =>
     if ps.length != ps'.length then s!"PropAnd of {ps.length} ~> And of {ps'.length}" else
