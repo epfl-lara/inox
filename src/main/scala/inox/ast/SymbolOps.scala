@@ -303,6 +303,22 @@ trait SymbolOps extends TypeOps { self =>
 
   def isAlwaysPure(expr: Expr) = isPure(expr)(using PurityOptions.unchecked)
 
+  /** Whether `expr` is pure as in partial correctness: its evaluation never gets stuck, though it
+    * may diverge. Neither `expr` nor a function that it reaches has an assumption, an error, a
+    * partial operation or an uninterpreted call (whose interpretation in a model may fail) that
+    * may fail. Unlike [[isPure]], recursive calls are then fine, as an evaluation that gets stuck
+    * is finite. The purity of each function
+    * is computed assuming that of the functions on its cycles, so all those that `expr` reaches
+    * must be pure. */
+  def isPartiallyPure(expr: Expr): Boolean = {
+    given PurityOptions = PurityOptions(assumeChecked = false, partial = true)
+    def noUninterpreted(e: Expr) = !exprOps.exists { case _: UninterpretedCall => true case _ => false }(e)
+    val called = exprOps.functionCallsOf(expr).map(_.id)
+    noUninterpreted(expr) && isPure(expr) && (called ++ transitiveCallees(called)).forall { id =>
+      simplifier.isPureFunction(id) && noUninterpreted(getFunction(id).fullBody)
+    }
+  }
+
   /** Returns 'true' iff the evaluation of expression `expr` cannot lead to a crash under the provided path. */
   def isPureIn(e: Expr, path: Path)(using PurityOptions): Boolean = {
     val s = simplifier
@@ -1165,12 +1181,13 @@ trait SymbolOps extends TypeOps { self =>
     * the conditions of their paths.
     *
     * An assumption is only lifted from where `expr` evaluates it whenever its path holds: not out
-    * of the body of a lambda, which `expr` may not apply, nor out of a quantifier over a type
-    * that may have no values, which holds whatever its body is. Under `optAssumeChecked`, the
-    * front-end has checked that the assumptions hold where they are evaluated, and they are
-    * lifted out of lambdas too, unless the type of a parameter may have no values (such as a
-    * refinement that nothing satisfies): the lambda is then never applied, and nothing was
-    * checked of its body. */
+    * of the body of a lambda, which `expr` may not apply, nor out of a quantifier, whose instances
+    * may fail without it failing, as those of a pi type (see `partial-execution.md`). Under
+    * `optAssumeChecked`, the front-end has checked that the assumptions hold where they are
+    * evaluated, and they are lifted out of lambdas and quantifiers too, unless the type of a
+    * parameter may have no values (such as a refinement that nothing satisfies): the lambda is then
+    * never applied, and nothing was checked of its body, and the quantifier holds whatever its
+    * body is. */
   private[inox] def liftAssumptions(expr: Expr)(using opts: PurityOptions): (Seq[Expr], Expr) = {
     val vars = variablesOf(expr)
     var assumptions: Seq[Expr] = Seq.empty
@@ -1178,7 +1195,7 @@ trait SymbolOps extends TypeOps { self =>
     // Note that we avoid transforming types to make sure var/vals types match
     val newExpr = transformWithPC(expr, false)((e, env, op) => e match {
       case Lambda(params, _) if !opts.assumeChecked || !params.forall(vd => certifiablyInhabited(vd.tpe)) => e
-      case Forall(params, _) if !params.forall(vd => certifiablyInhabited(vd.tpe)) => e
+      case Forall(params, _) if !opts.assumeChecked || !params.forall(vd => certifiablyInhabited(vd.tpe)) => e
       case Assume(pred, body) if (
         ((env `unboundOf` pred) subsetOf vars) &&
         (env.conditions ++ env.bindings.map(_._2)).forall(isSimple)
@@ -1425,15 +1442,21 @@ trait SymbolOps extends TypeOps { self =>
   }
 
   /** $encodingof simplified `forall(args, body)` (universal quantification).
+   *
+   * The variables that the body doesn't mention are dropped when their types have values. Unless
+   * the front-end has checked that nothing fails, a quantifier holds whatever the instances that
+   * fail are, as a pi type does, so it keeps its variables when its body mentions none of them:
+   * `forall x. e` holds where `e` fails. (The solver drops them where the body can't fail.)
    * @see [[Expressions.Forall Forall]]
    */
-  def forall(args: Seq[ValDef], body: Expr): Expr = {
+  def forall(args: Seq[ValDef], body: Expr)(using opts: PurityOptions): Expr = {
     if (body == BooleanLiteral(true)) BooleanLiteral(true)
     else if (args.isEmpty) body
     else {
       val vars = exprOps.variablesOf(body)
       val newArgs = args.filter(vd => vars(vd.toVariable) || hasInstance(vd.tpe) != Some(true))
       if (newArgs.size == args.size) Forall(args, body)
+      else if (newArgs.isEmpty && !opts.assumeChecked) Forall(args, body)
       else forall(newArgs, body)
     }
   }
@@ -1441,7 +1464,7 @@ trait SymbolOps extends TypeOps { self =>
   /** [[forall]], which records the step from the quantifier over `args` when the simplification
     * is recorded: the variables that the body doesn't mention are dropped, which is the rule
     * `unused` of certificates for the types that are known to have values. */
-  private def recordedForall(args: Seq[ValDef], body: Expr, r: Recorder): Expr = {
+  private def recordedForall(args: Seq[ValDef], body: Expr, r: Recorder)(using PurityOptions): Expr = {
     val res = forall(args, body)
     if (r.active && r.node != res) {
       val vars = exprOps.variablesOf(body)
@@ -1478,21 +1501,23 @@ trait SymbolOps extends TypeOps { self =>
   private[inox] def applied(l: Lambda, args: Seq[Expr]): Expr =
     (l.params zip args).foldRight(l.body) { case ((vd, e), body) => Let(vd, e, body) }
 
-  def simpForall(args: Seq[ValDef], body: Expr): Expr = simpForall(args, body, noRecorder)
+  def simpForall(args: Seq[ValDef], body: Expr)(using PurityOptions): Expr = simpForall(args, body, noRecorder)
 
   /** [[simpForall]], which records its steps in `r` when it is active: the quantifier is then
     * the subterm that the recorded simplification is at. */
-  private[inox] def simpForall(args: Seq[ValDef], body: Expr, r: Recorder): Expr =
+  private[inox] def simpForall(args: Seq[ValDef], body: Expr, r: Recorder)(using PurityOptions): Expr =
     if (!r.active) simpForallSteps(args, body, r) else r.at(Forall(args, body), "quantifiers")(simpForallSteps(args, body, r))
 
-  private def simpForallSteps(args: Seq[ValDef], body: Expr, r: Recorder): Expr = {
+  private def simpForallSteps(args: Seq[ValDef], body: Expr, r: Recorder)(using opts: PurityOptions): Expr = {
     // The quantifiers of the operands `es` of the body that `lifted` holds of become the outer
     // one's. This would not preserve the body for all quantifiers:
     //  - a quantifier in the premise of an implication is an existential one of the implication:
     //    `forall x. (forall y. p) ==> q` is `forall x. exists y. p ==> q`;
     //  - a quantifier over a type without values holds, whereas the conjunction that it is an
     //    operand of may not: `forall x. (forall y. p) && q` is `forall x. q` then, and
-    //    `forall x, y. p && q` holds. Type parameters may be instantiated with such types;
+    //    `forall x, y. p && q` holds. Type parameters may be instantiated with such types. Unless
+    //    the front-end has checked that nothing fails, the same goes for a quantifier whose body
+    //    fails on every value, which holds as a pi type does, so none comes out of a conjunction;
     //  - a quantifier that is not the last operand of a disjunction may be false where the
     //    disjunction holds, while the operands after it are evaluated with its body for each
     //    value, which may have no value for some and be false for others: `forall x. (forall
@@ -1531,7 +1556,7 @@ trait SymbolOps extends TypeOps { self =>
       case Forall(args2, body) =>
         if (r.active) r.rewrite("merge", Forall(args ++ args2, body))
         simpForall(args ++ args2, body, r)
-      case And(es) => liftForalls(es, andJoin, (f, _) => f.params.forall(vd => certifiablyInhabited(vd.tpe)))
+      case And(es) => liftForalls(es, andJoin, (f, _) => opts.assumeChecked && f.params.forall(vd => certifiablyInhabited(vd.tpe)))
       case Or(es) => liftForalls(es, orJoin, (_, i) => i == es.size - 1)
       case Implies(l, r) => liftForalls(Seq(l, r), es => implies(es(0), es(1)), (_, i) => i == 1)
       case _ => recordedForall(args, body, r)

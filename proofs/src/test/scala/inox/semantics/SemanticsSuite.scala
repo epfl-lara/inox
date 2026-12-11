@@ -320,8 +320,10 @@ class SemanticsSuite extends AnyFunSuite {
     val v = b.toVariable
     assert(holds(Forall(Seq(b), Or(v, Not(v)))))
     assert(!holds(Forall(Seq(b), v)))
-    // evaluation doesn't look inside: a body that gets stuck for some value doesn't hold there
-    assert(!holds(Forall(Seq(b), IfExpr(v, Error(BooleanType(), "e"), BooleanLiteral(true)))))
+    // as a function in a pi type, a body that gets stuck for some value doesn't count there
+    assert(holds(Forall(Seq(b), IfExpr(v, Error(BooleanType(), "e"), BooleanLiteral(true)))))
+    assert(!holds(Forall(Seq(b), IfExpr(v, Error(BooleanType(), "e"), BooleanLiteral(false)))))
+    assert(holds(Forall(Seq(b), Error(BooleanType(), "e"))))
     assert(holds(Forall(Seq(x), LessEquals(x.toVariable, BVLiteral(true, 3, 3)))))
     assert(!holds(Forall(Seq(x), LessThan(x.toVariable, BVLiteral(true, 3, 3)))))
     // connectives of propositions are propositions, read logically

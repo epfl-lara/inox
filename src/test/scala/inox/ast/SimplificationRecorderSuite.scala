@@ -263,7 +263,12 @@ class SimplificationRecorderSuite extends AnyFunSuite with DatastructureUtils {
   }
 
   test("Quantifiers are lifted by steps of prenex") {
-    assert(rules(Forall(Seq(i.toVal), And(Forall(Seq(j.toVal), LessThan(i, j)), p))) == Seq("prenex"))
+    // not from a conjunction, as a quantifier holds where its body has no value for every value,
+    // unless the front-end has checked that nothing fails
+    val conjunction = Forall(Seq(i.toVal), And(Forall(Seq(j.toVal), LessThan(i, j)), p))
+    assert(rules(conjunction) == Seq())
+    val checked = ctx.withOpts(solvers.optAssumeChecked(true))
+    assert(simplifyFormulaRecorded(conjunction)(using checked, sem)._2.map(_._1) == Seq("prenex"))
     assert(rules(Forall(Seq(i.toVal), Implies(p, Forall(Seq(j.toVal), LessThan(i, j))))) == Seq("logic", "prenex"))
     // not from the premise of an implication
     assert(rules(Forall(Seq(i.toVal), Implies(Forall(Seq(j.toVal), LessThan(i, j)), p))) == Seq("logic"))
@@ -278,9 +283,14 @@ class SimplificationRecorderSuite extends AnyFunSuite with DatastructureUtils {
     assert(rules(Forall(Seq(i.toVal), And(distinct, GreaterThan(i, y)))) == Seq())
   }
 
-  test("Assumptions are lifted by steps of logic, except out of quantifiers") {
+  test("Assumptions are lifted by steps of logic, and not out of quantifiers") {
     assert(rules(Assume(p, IfExpr(q, Assume(r, x), y))) == Seq("logic", "logic"))
-    assert(rules(Assume(p, Forall(Seq(i.toVal), Assume(q, GreaterThan(i, int(0)))))) == Seq("lift-assumptions"))
+    // a quantifier whose instances fail holds, as a pi type does, so its assumptions stay in it,
+    // unless the front-end has checked them
+    val quantified = Assume(p, Forall(Seq(i.toVal), Assume(q, GreaterThan(i, int(0)))))
+    assert(rules(quantified) == Seq())
+    val checked = ctx.withOpts(solvers.optAssumeChecked(true))
+    assert(simplifyFormulaRecorded(quantified)(using checked, sem)._2.map(_._1) == Seq("lift-assumptions"))
   }
 
   test("Assumptions under assumptions are merged, in their predicates and in their bodies") {

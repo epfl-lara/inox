@@ -1137,7 +1137,7 @@ trait Templates
 
       each { case c: Call => c } { (bp, fi) =>
         val call = fi.substitute(substituter, msubst)
-        mayFail(bp, callFailure(call))
+        if (!neverFails(call.callee)) mayFail(bp, callFailure(call))
         allClauses ++= instantiateCall(bp, call)
       }
 
@@ -1240,10 +1240,10 @@ trait Templates
     val differ = Variable.fresh("differ", BooleanType(), true)
     val differT = encodeSymbol(differ)
     val wsT = ws.map(bindings)
-    // Only extensional equality observes where functions fail (see [[UnfoldingModes.partialFunctions]]). Without
-    // function equality, distinguishing inputs only tell apart the functions of models, whose tests
-    // can't observe failures (applying a function where it fails fails the test).
-    val partial = modes.partialFunctions
+    // Only extensional equality observes where functions fail (see [[UnfoldingModes.extensionalFailures]]).
+    // Without function equality, distinguishing inputs only tell apart the functions of models, whose
+    // tests can't observe failures (applying a function where it fails fails the test).
+    val partial = modes.extensionalFailures
     def isWitnessApp(app: App): Boolean = partial &&
       (app.caller == f1 || app.caller == f2) && app.tpe == tpe && app.args.map(_.encoded) == wsT
 
@@ -1299,7 +1299,7 @@ trait Templates
     val literal = encodeSymbol(Variable.fresh("b_cmp", BooleanType(), true))
     val ws = tpe.from.map(tp => Variable.fresh("w", tp, true))
     val wsT = ws.map(encodeSymbol)
-    val partial = modes.partialFunctions
+    val partial = modes.extensionalFailures
 
     def body(t: LambdaTemplate): (Encoded, Option[Encoded], Clauses) = {
       val copy = encodeSymbol(Variable.fresh("body", tpe, true))
@@ -1349,7 +1349,7 @@ trait Templates
     declared += v2 -> f2
     for ((v, e) <- terms) declared += v -> e
 
-    val partial = modes.partialFunctions
+    val partial = modes.extensionalFailures
     def isProbeApp(app: App): Boolean = partial && (app.caller == f1 || app.caller == f2) && app.tpe == tpe
 
     val expr = Equals(agree, Equals(Application(v1, args), Application(v2, args)))

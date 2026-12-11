@@ -36,19 +36,37 @@ trait PartialFunctions { self: Templates =>
   private[unrolling] def callFailure(callee: Callee, args: Seq[Encoded]): Encoded =
     callFailures.cached(callee -> args)(encodeSymbol(Variable.fresh("fails", BooleanType(), true)))
 
+  private val neverFailing = MutableOrderedMap.empty[Identifier, Boolean]
+
+  /** Whether calls of `callee` never fail: those of functions whose evaluation never gets stuck,
+    * though it may diverge (see [[SymbolOps.isPartiallyPure]]). Their failures then aren't among
+    * those of the templates that reach them (see [[Instantiation.itemClauses]]), which spares
+    * unrolling them to show that they don't fail, as that would need induction for recursive
+    * functions. */
+  private[unrolling] def neverFails(callee: Callee): Boolean = callee match {
+    case Defined(tfd) => neverFailing.getOrElseUpdate(tfd.id, isPartiallyPure(tfd.fd.fullBody))
+    case _ => false
+  }
+
   /** Whether the application of `caller` of type `tpe` to `args` fails.
     *
     * Unlike the bodies of functions, free functions aren't determined by their applications, so the
     * failures of applications are a first-order uninterpreted predicate of their caller and
     * arguments, whose congruence makes applications to equal arguments fail alike. */
   private[unrolling] def appFailure(caller: Encoded, tpe: FunctionType, args: Seq[Encoded]): Encoded =
-    appFailures.cached((caller, tpe, args)) {
+    // the applications of the free function of an interpreted uninterpreted function are its
+    // calls, which fail where the interpretation does (see [[FunctionTemplates.InterpretedTemplate]])
+    interpretedCallee(caller).map(callFailure(_, args)).getOrElse(appFailures.cached((caller, tpe, args)) {
       val fails = appFailurePredicates.getOrElseUpdate(tpe, mkFunction("fails", tpe +: tpe.from, BooleanType()))
       // the predicate is mirrored by a literal, whose value models give on every backend
       val literal = encodeSymbol(Variable.fresh("fails", BooleanType(), true))
       failureDefinitions ++= Rule.Define(None, literal, mkFunApp(fails, caller +: args)).clauses
       literal
-    }
+    })
+
+  /** The interpreted uninterpreted function whose free function is `caller`, if there is one. */
+  private def interpretedCallee(caller: Encoded): Option[Interpreted] =
+    interpretedFunctions.collectFirst { case (f, callee) if uninterpretedSubst.get(f).contains(caller) => callee }
   private val appFailurePredicates = MutableOrderedMap.empty[FunctionType, Function]
   private val failureDefinitions = scala.collection.mutable.ListBuffer.empty[Encoded]
 

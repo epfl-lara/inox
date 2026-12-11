@@ -476,8 +476,9 @@ object Checker {
             case ("Unfold" | "Instance", Some((template, values, made))) =>
               if (kind == "Unfold") arguments.only("blocker", "failure")
               else {
-                arguments.only("expression", "axiom", "counterexample")
+                arguments.only("expression", "axiom", "counterexample", "failure")
                 if (Seq("expression", "axiom", "counterexample").count(arguments.has) != 1) fail("an Instance rule is of one kind")
+                if (arguments.has("failure") && arguments.has("expression")) fail("the instance of an expression doesn't fail")
               }
               val (params, body) = templates(index(template, templates.size, "the templates"))
               val pairs = values.map {

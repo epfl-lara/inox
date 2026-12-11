@@ -2663,12 +2663,18 @@ A proposition has three truth values, as a Boolean expression has: it holds,
 it fails, or it does neither, as an expression evaluates to `true`, to
 `false`, or to no value. An operand fails when it evaluates to `false`, or to
 a proposition that fails, and it does neither when it has no value, whatever
-the fuel. A quantifier fails when its body fails for some values of its
-parameters' types, and does neither when its body holds or has no value for
-each of them, with no value for some. The negation of a proposition holds
-when the proposition fails, not when it merely doesn't hold: the negation of
-a quantifier whose body gets stuck, or doesn't terminate, on the only values
-that it doesn't hold for, doesn't hold either. The connectives read their
+the fuel. A quantifier is read as a function is in a pi type (see
+`pi-has-type` and `pi-terminates`): it holds when each value that its body
+has, for values of its parameters' types, holds, and fails when its body fails
+for some values of its parameters' types. Under `PartialFunctions`, the
+instances that get stuck or don't terminate don't count, so that a quantifier
+whose body gets stuck on every value holds, as `x => error` is in every
+function type. Under `TotalFunctions`, each instance must have a value, as each
+function value must, and a quantifier with an instance that has none does
+neither. The negation of a
+proposition holds when the proposition fails, not when it merely doesn't
+hold: the negation of a conjunction whose operand gets stuck doesn't hold
+either. The connectives read their
 operands in order, as those of Booleans evaluate them: a conjunction fails
 when an operand fails and those before it hold, and does neither when one
 does neither and those before it hold.
@@ -2706,13 +2712,22 @@ proposition that quantifies over this refinement.
 
 (define (prop-holds (P Program) (env Env) (t Expr)) Bool
   (match t
+    ;; as a function is in a pi type: each value of the body for values of the
+    ;; parameters' types holds, and under `TotalFunctions` each instance has one
     ((Forall params body)
-      (forall ((vs (List Value)))
+      (forall ((vs (List Value)) (fuel Int) (r Value))
         (or (not (params-have-types P env vs params))
           (match env
             ((Env tys vars)
               (match (bind-all (param-ids params) vs)
-                ((Ok bs) (holds P (Env tys (append-env bs vars)) body))
+                ((Ok bs)
+                  (and
+                    (or (not (= (eval P fuel (Env tys (append-env bs vars)) body) (Ok r)))
+                      (value-holds P r))
+                    (match P
+                      ((Program _ _ _ _ _ (PartialFunctions)) true)
+                      ((Program _ _ _ _ _ (TotalFunctions))
+                        (holds P (Env tys (append-env bs vars)) body)))))
                 (_ false)))))))
     ((PropAnd es) (all-hold P env es))
     ((PropOr es) (some-holds P env es))

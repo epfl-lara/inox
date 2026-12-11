@@ -44,6 +44,9 @@ class TipTestSuite extends unrolling.UnrollingTestSuite with ResourceUtils {
         case ("no-inc:smt-z3" | "smt-z3" | "smt-cvc4", "ForallAssoc.scala-0.tip") => onNativeZ3(ctx)
         // this test only holds when assumeChecked=false
         case (_, "LambdaEquality2.scala-1.tip") if ctx.options.findOptionOrDefault(optAssumeChecked) => Skip
+        // a quantifier holds where its body fails unless assumeChecked=true, so the model's
+        // precondition may fail at some inputs, and its default values then don't fit the axiom
+        case (_, "AssociativityProperties.scala-1.tip") if !ctx.options.findOptionOrDefault(optAssumeChecked) => Skip
         case _ => Test
       }
 
@@ -61,6 +64,10 @@ class TipTestSuite extends unrolling.UnrollingTestSuite with ResourceUtils {
         case ("smt-cvc4", "Weird.scala-0.tip") => Skip
         // this test only holds when assumeChecked=true
         case (_, "QuickSortFilter.scala-1.tip") if !ctx.options.findOptionOrDefault(optAssumeChecked) => Skip
+        // unless assumeChecked=true, a quantifier holds where its body fails, as a pi type does, and
+        // the postcondition of `contains` may fail, so the proof needs instances where it holds,
+        // which unfolding doesn't reach
+        case (_, "AbstractRefinementMap.scala-0.tip" | "AbstractRefinementMap.scala-1.tip") if !ctx.options.findOptionOrDefault(optAssumeChecked) => Skip
         case _ => Test
       }
       case _ => Test

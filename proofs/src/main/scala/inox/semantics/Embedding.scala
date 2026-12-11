@@ -328,7 +328,12 @@ object Embedding {
         inputs.forall { vs =>
           env match {
             case S.Env(tys, vars) => bind_all(param_ids(params), list(vs)) match {
-              case S.Ok(bs) => holds(P, S.Env(tys, append_env(bs, vars)), body)
+              // as a function is in a pi type, an instance without a value holds
+              case S.Ok(bs) => eval(P, fuel, S.Env(tys, append_env(bs, vars)), body) match {
+                case S.Ok(r) => value_holds(P, r)
+                case S.Stuck() => true
+                case _ => throw Unsupported()
+              }
               case _ => false
             }
           }

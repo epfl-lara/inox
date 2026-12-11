@@ -26,6 +26,15 @@ applying them may give ⊥. Function types are read partially accordingly:
 > `f` lies in `Pi(x: A). B` when, for every `a` in `A`, if `f(a)` evaluates to a value `b`,
 > then `b` lies in `B[a]`.
 
+Quantifiers are read the same way, as a pi type that is instantiated everywhere:
+
+> `∀x: A. p` holds when, for every `a` in `A`, if `p[a]` evaluates to a value, then that value is
+> `true`, and fails when `p[a]` evaluates to `false` for some `a` in `A`.
+
+An instance that fails or diverges doesn't count: `∀z. assume(x > z, true)` holds whatever `x` is,
+as `z => assume(x > z, true)` lies in `BigInt => {b: Boolean | b}`. Under `--assume-checked`, the
+front-end has checked that nothing fails, and every instance must have a value.
+
 Under this reading every function type is inhabited, as `x => error[B]` lies in `A => B` even when
 `B` is empty. The total reading, where `f(a)` must also return, can't be checked by evaluation,
 since it would need the evaluator to prove that `f` terminates. `SymbolOps.hasInstance` holds every
@@ -112,10 +121,12 @@ though the evaluator never evaluates them, so a call in such a refinement is als
 
 ## 4. Where functions fail
 
-Under extensional equality, functions are partial: two functions differ on an input on which one of
-them fails and the other doesn't, and agree on an input on which both fail. `x => error[Unit]` and
-`x => ()` are distinct, while `() => 1 / y` and `() => 2 / y` are equal when `y == 0`. Telling these
-apart needs a literal for "`f(a)` fails", which the encoding builds as follows:
+Unless the front-end has checked that nothing fails (`--assume-checked`), functions are partial
+(`UnfoldingModes.partialFunctions`): the instances of quantifiers hold unless they fail, and under
+extensional equality, two functions differ on an input on which one of them fails and the other
+doesn't, and agree on an input on which both fail. `x => error[Unit]` and `x => ()` are distinct,
+while `() => 1 / y` and `() => 2 / y` are equal when `y == 0`. Telling these apart needs a literal
+for "`f(a)` fails", which the encoding builds as follows:
 
 - Each point where evaluation may fail (an `Error`, an `Assume`, a partial operation) gets a literal
   that holds exactly when its path is taken and its condition doesn't hold (`Builder.storeFailure`).
@@ -124,13 +135,21 @@ apart needs a literal for "`f(a)` fails", which the encoding builds as follows:
   applications to equal arguments fail alike (`Templates.callFailure` and `appFailure`). When a call
   or an application is unfolded, the template of the body it reaches defines its failure: the body
   fails iff one of its failure literals holds, or a call or an application on one of its paths fails
-  (`Instantiation.itemClauses`).
+  (`Instantiation.itemClauses`). Calls of functions whose evaluation never gets stuck, though it
+  may diverge, never fail, and are left out (`PartialFunctions.neverFails`,
+  `SymbolOps.isPartiallyPure`): showing it by unrolling would need induction for recursive
+  functions.
 - Free functions are partial as well: whether one of their applications fails is only constrained
   where a formula reaches it, and the model of a free function fails on the inputs on which its
   applications fail in the model.
-- The templates of formulas (the query, typing constraints, quantifier bodies, equalities) assert
-  that their failure literals are false, and that the calls and applications on their paths don't
-  fail. The paths that fail are then infeasible, as they were before failures had literals.
+- The templates of formulas (the query, typing constraints, equalities) assert that their failure
+  literals are false, and that the calls and applications on their paths don't fail. The paths that
+  fail are then infeasible, as they were before failures had literals.
+- An instance of a quantifier is `body || fails`, where `fails` is defined as for the body of a
+  function, and a counterexample is an instance whose value is `false`, which doesn't fail
+  (`QuantificationTemplate`). A body whose evaluation never gets stuck has no such literal. The
+  conjuncts of a quantifier's body are split into quantifiers of their own, each under the conjuncts
+  before it that may fail, and the assumptions of the body stay in it.
 - The distinguishing input `w` of two functions `f` and `g` (see `function-witnesses.md`) is the one
   place where an application may fail: if `f != g`, either exactly one of `f(w)` and `g(w)` fails, or
   neither fails and `f(w) != g(w)`.
@@ -159,11 +178,19 @@ whether a function that diverges on an input equals another one is therefore und
 queries get `Unknown`.
 
 **Quantified assumptions cost more.** The failure literal of an `Assume` is equal to the negation
-of its condition, so quantifiers in the condition are encoded with both polarities, and the negative
-one introduces a fresh witness for each of them. Under total functions (`--assume-checked`, or any
-other function equality), assumptions can't fail and their quantifiers are only encoded positively.
-With many quantified assumptions, such as in TIP's `Tutorial`, the witnesses can keep feeding new
-instantiations, so such queries are best run under `--assume-checked`.
+of its condition. When the encoding of the condition depends on its polarity (a quantifier, an
+equality of a sort with an equality function, a call whose result type refines `Boolean`), the
+condition is encoded twice: positively, with all the instances of its quantifiers, on the path where
+the assumption doesn't fail, and negatively, with a fresh witness for each quantifier, on the path
+where it does. Formulas assert that their assumptions don't fail, so only the positive encoding is
+reached from them. Under `--assume-checked`, assumptions can't fail and their conditions are only
+encoded positively. With many quantified assumptions, such as in TIP's `Tutorial`, the witnesses can
+keep feeding new instantiations, so such queries are best run under `--assume-checked`.
+
+**Instances must be found where they don't fail.** A quantifier whose instances fail on the terms
+that the solver instantiates it with only holds there vacuously: `∀z. assume(x > z, false)` is
+refuted by an instance below `x`, which no term of the query gives, so the query is `Unknown` rather
+than UNSAT. Under `--assume-checked`, the instance at `x` refutes it.
 
 **Equal lambdas aren't applied.** Two lambdas that a model makes equal are only compared on their
 distinguishing input once they are distinct, so a model can equate lambdas that differ on some input

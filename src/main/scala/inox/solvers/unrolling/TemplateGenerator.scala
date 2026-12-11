@@ -227,8 +227,21 @@ trait TemplateGenerator { self: Templates =>
     })
   }
 
+  /** Whether the encoding of `expr` depends on its polarity: it has a quantifier, an equality of a
+    * sort with an equality function, or a call whose result type refines `Boolean` (see
+    * [[typingByTruth]]). */
+  private def polarized(expr: Expr): Boolean = exprOps.exists {
+    case _: Forall => true
+    case Equals(e1, _) => unrollEquality(e1.getType) && (e1.getType match {
+      case adt: ADTType => adt.getSort.hasEquality
+      case _ => false
+    })
+    case fi: FunctionInvocation => typingByTruth(fi.tfd, fi.args).isDefined
+    case _ => false
+  } (expr)
+
   private def guard(expr: Expr): Option[Expr] =
-    if (modes.guardPartialOperations) definedness(expr) else None
+    if (modes.partialFunctions) definedness(expr) else None
 
   /** The facts that hold when `cond` holds. */
   private def conjuncts(cond: Expr): Set[Expr] = cond match {
@@ -269,7 +282,7 @@ trait TemplateGenerator { self: Templates =>
       es.exists(rec(_, facts))
     }
 
-    modes.guardPartialOperations && rec(expr, facts)
+    modes.partialFunctions && rec(expr, facts)
   }
 
   private def isSimple(expr: Expr, facts: Set[Expr] = OrderedSet.empty): Boolean = {
@@ -752,11 +765,34 @@ trait TemplateGenerator { self: Templates =>
     }
 
     def rec(pathVar: Variable, expr: Expr, pol: Option[Boolean]): Expr = inCase(caseName(expr)) { expr match {
-      case a @ Assume(cond, body) =>
+      case a @ Assume(cond, body) if !modes.partialFunctions || !polarized(cond) =>
         // The condition only holds positively unless the assumption may fail (see [[storeFailure]]),
-        // where its failure literal is equal to its negation, so quantifiers need both polarities
+        // where its failure literal is equal to its negation
         val e = rec(pathVar, cond, if (modes.partialFunctions) None else Some(true))
         storeFailure(pathVar, e)
+        rec(pathVar, body, pol)
+
+      case a @ Assume(cond, body) =>
+        // The failure literal of an assumption whose condition is encoded by polarity is equal to
+        // the negation of the condition where it must not hold, such as a quantifier at its
+        // counterexample, and the condition holds where it must, such as a quantifier with all its
+        // instances, on the path where the assumption doesn't fail. Without a polarity, quantifiers
+        // would only assume their instances a generation later (see the `Forall` case), and
+        // equalities and calls wouldn't imply the refinements of their results.
+        val fail = Variable.fresh("fail", BooleanType(), true)
+        storeExpr(fail)
+        failureSymbols += fail
+        equations :+= Implies(fail, pathVar)
+        tag(Implies(fail, pathVar), "failure-path")
+        val (holds, fails) = (Variable.fresh("b", BooleanType(), true), Variable.fresh("b", BooleanType(), true))
+        storeCond(pathVar, holds)
+        storeCond(pathVar, fails)
+        define(pathVar, holds, Not(fail), "assumption-holds")
+        define(pathVar, fails, fail, "assumption-fails")
+        storeGuarded(holds, rec(holds, cond, Some(true)), "assumption")
+        val e = rec(fails, cond, Some(false))
+        storeGuarded(fails, Not(e), "failure")
+        storeMeaning(fail, and(pathVar, Not(e)))
         rec(pathVar, body, pol)
 
       case uc @ UninterpretedCall(id, tps, args, tpe) =>
@@ -943,9 +979,21 @@ trait TemplateGenerator { self: Templates =>
 
         val TopLevelAnds(conjuncts) = without.body: @unchecked
 
-        val conjunctQs: Seq[(Expr, Expr)] = conjuncts.map { conj =>
+        // Under partial functions, an instance that fails doesn't count, as in a pi type: a
+        // conjunct holds where the conjuncts before it that may fail do, and a conjunct that may
+        // fail keeps the quantifier even where it doesn't mention its variables.
+        def mayFail(e: Expr): Boolean = modes.partialFunctions && !isPure(e)(using PurityOptions(context))
+        val guarded = conjuncts.zipWithIndex.map { (conj, i) =>
+          conjuncts.take(i).filter(mayFail) match {
+            case Seq() => conj
+            case before => Implies(andJoin(before), conj)
+          }
+        }
+
+        val conjunctQs: Seq[(Expr, Expr)] = guarded.map { conj =>
           val vars = exprOps.variablesOf(conj)
-          val conjArgs = without.params.filter(vd => vars(vd.toVariable) || hasInstance(vd.tpe, modes.assumeChecked) != Some(true))
+          val conjArgs = if (mayFail(conj) && !without.params.exists(vd => vars(vd.toVariable))) without.params else
+            without.params.filter(vd => vars(vd.toVariable) || hasInstance(vd.tpe, modes.assumeChecked) != Some(true))
 
           if (conjArgs.isEmpty) {
             (rec(pathVar, conj, pol), conj)

@@ -39,7 +39,11 @@ trait SimplifierWithPath extends SimplifierWithPC {
 
     override def withBound(vd: ValDef): Env = this // We don't need to track such bounds.
 
-    override def withCond(cond: Expr): Env = copy(conditions = conditions + cond)
+    // the path implies each conjunct of a condition, such as the constructor test of a selector
+    override def withCond(cond: Expr): Env = cond match {
+      case And(es) => copy(conditions = conditions + cond ++ es.flatMap { case TopLevelAnds(cs) => cs })
+      case _ => copy(conditions = conditions + cond)
+    }
 
     override def negate: Env = copy(conditions = OrderedSet(not(and(conditions.toSeq*))))
 

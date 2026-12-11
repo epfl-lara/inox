@@ -207,7 +207,12 @@ object Sources {
         if (yes == no) yes
         else if (negated.toString < cond.toString) normal(app("ite", negated, no, yes))
         else normal(app("ite", cond, yes, no))
-      case SList(items) => normal(SList(items.map(simplify(_, path))))
+      // and what the path decides of what its operands simplify to
+      case SList(items) => normal(SList(items.map(simplify(_, path)))) match {
+        case n if holds(path, n) => True
+        case n if holds(path, app("not", n)) => False
+        case n => n
+      }
       case a => a
     }
 
@@ -380,10 +385,27 @@ object Sources {
       }
     }
     val aliases = scala.collection.mutable.ListBuffer[(Atom, Atom)]()
+    // the failure literals of the template: `(=> b (= v t))` and `(=> v b)`, where `v` holds where
+    // evaluation fails on the path of `b`, with `t` the negation of what it needs there
+    // or `(=> v b)` alone, where the source gives `v` the meaning `(and b t)`, as for an assumption
+    // whose condition is encoded by polarity, on paths of their own where it holds and where it fails
+    val failureLiterals: Map[Atom, (Atom, SExpr)] = clauses.collect {
+      case SList(List(Atom("=>"), b: Atom, SList(List(Atom("="), v: Atom, t))))
+          if v != b && !fixed(v) && clauses.contains(SList(List(Atom("=>"), v, b))) => v -> (b, t)
+    }.toMap ++ symbolMeanings.collect {
+      case (v, SList(List(Atom("and"), b: Atom, t))) if v != b && !fixed(v) && clauses.contains(SList(List(Atom("=>"), v, b))) => v -> (b, t)
+    }
     clauses.foreach {
       // a symbol that holds when a call fails, such as `fail`, only holds where the call is
       // reached: the clause holds where the template is, and elsewhere when the symbol doesn't
       case SList(List(Atom("=>"), v: Atom, `start`)) if v != start && !fixed(v) =>
+      // a failure literal only holds on its path
+      case SList(List(Atom("=>"), v: Atom, b: Atom)) if failureLiterals.get(v).exists(_._1 == b) =>
+      // a template that doesn't fail states that a failure literal doesn't hold: what evaluation
+      // needs on its path holds there, as an assumption does
+      case SList(List(Atom("not"), v: Atom)) if failureLiterals.contains(v) =>
+        val (b, t) = failureLiterals(v)
+        guarded += b -> app("not", t)
       case SList(List(Atom("="), SList(List(Atom("and"), p: Atom, c)), b: Atom)) if !fixed(b) => block(b, p, c)
       case SList(List(Atom("="), b: Atom, SList(Atom("and") :: (p: Atom) :: (cs @ (_ :: _))))) if !fixed(b) =>
         block(b, p, cs match { case List(c) => c; case _ => SList(Atom("and") :: cs) })
@@ -484,6 +506,23 @@ object Sources {
 
     def reduced(e: SExpr, path: Set[SExpr]): SExpr = simplify(reduce(e, path, meaning), path)
 
+    // a path with what its disjunctions state where its other conditions contradict some of their
+    // operands, such as where an assumption fails and some of its conjuncts hold; none where they
+    // contradict all of them
+    def resolved(path: Set[SExpr]): Option[Set[SExpr]] = {
+      val next = path ++ path.flatMap {
+        case d @ SList(Atom("or") :: es) =>
+          es.filterNot(e => path(normal(app("not", e)))) match {
+            case `es` => Set.empty
+            case Nil => Set(False)
+            case List(e) => conjuncts(e)
+            case rest => Set(normal(SList(Atom("or") :: rest)))
+          }
+        case _ => Set.empty
+      }
+      if (next(False)) None else if (next == path) Some(path) else resolved(next)
+    }
+
     // the conditions of each path of each blocker, of which a merge has those of its blockers
     val paths = scala.collection.mutable.Map[Atom, List[Set[SExpr]]](start -> List(Set.empty))
     val above = scala.collection.mutable.Set[Atom]()
@@ -493,7 +532,7 @@ object Sources {
         // without the paths where the condition can't hold
         case (Some((p, c)), _) => pathsOf(p).flatMap { above =>
           val cond = reduced(c, above)
-          if (cond == False || holds(above, normal(app("not", cond)))) None else Some(above ++ conjuncts(cond))
+          if (cond == False || holds(above, normal(app("not", cond)))) None else resolved(above ++ conjuncts(cond))
         }
         case (_, Some(bs)) => bs.flatMap(pathsOf).distinct
         case _ => untraced(s"$b is not a blocker of the template")
