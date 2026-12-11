@@ -157,6 +157,8 @@ partial def sortOf (st : St) (loc : List (String × Sexp)) : Sexp → Option Sex
   | .expr [.atom "as", _, S] => some S
   | .expr (.expr [.atom "as", _, S] :: _) => some S
   | .expr [.atom "!", e] => sortOf st loc e
+  -- cvc5's purification of a term, a symbol of its sort
+  | .expr [.atom "@purify", e] => sortOf st loc e
   | .expr (.atom "!" :: e :: _) => sortOf st loc e
   | .expr [.atom "ite", _, a, b] => (sortOf st loc a).orElse fun _ => sortOf st loc b
   | .expr [.atom "let", .expr binds, body] =>
@@ -450,7 +452,10 @@ def definesOpaque (cpc : List Sexp) : Std.HashMap String Bool :=
 
 /-- Whether the certificate has a term that Logos doesn't read, which the abstraction is for. -/
 partial def needed : Sexp → Bool
-  | .atom a => a == "RoundingMode" || a.startsWith "Float" || a == "const"
+  | .atom a => a == "RoundingMode" || a.startsWith "Float" || a == "const" ||
+    -- an operation on floating-point numbers or a rounding mode, which a proof mentions without
+    -- the sorts or the literals of floating-point numbers where it converts a real number
+    a.startsWith "fp." || a == "to_fp" || a == "to_fp_unsigned" || (roundingMode a).isSome
   | .expr es => es.any fun
     | .atom "fp" | .atom "FloatingPoint" | .atom "const" => true
     | e => needed e
