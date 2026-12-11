@@ -54,15 +54,41 @@ def erasedSort : Sexp → Sexp
   | .expr (.atom "Tuple" :: cs) => .expr (.atom "Tuple" :: cs.attach.map fun ⟨c, _⟩ => erasedSort c)
   | T => T
 
+/-- `e` without its assumptions: `(assume c b)` is `b`. -/
+partial def dropAssumesS : Sexp → Sexp
+  | .expr [.atom "assume", _, b] => dropAssumesS b
+  | .expr es => .expr (es.map dropAssumesS)
+  | e => e
+
+/-- The conjunction of `ps`, flat, without `true` and duplicates, as Inox builds it. -/
+def andS (ps : List Sexp) : Sexp :=
+  match ((ps.flatMap fun | .expr (.atom "and" :: qs) => qs | q => [q]).filter
+      (· != .atom "true")).eraseDups with
+  | [] => .atom "true"
+  | [q] => q
+  | qs => .expr (.atom "and" :: qs)
+
+/-- The predicates `ps` of a chain of refinements followed by the predicate `p` of the next one.
+Where `fals` is given, the predicates are those of the typings of the script: `p` without its
+assumptions, which Inox asserts on their own, and where `fals` says that `p` may fail (it
+assumes, or calls a function that may) and the chain has predicates, Inox checks it only where
+they hold: `(ite c p' false)`, where `c` is their conjunction. -/
+def refinedStep (fals : Option (Sexp → Bool)) (ps : List Sexp) (p : Sexp) : List Sexp :=
+  match fals with
+  | some f => if f p && andS ps != .atom "true" then
+      ps ++ [.expr [.atom "ite", andS ps, dropAssumesS p, .atom "false"]]
+    else ps ++ [dropAssumesS p]
+  | none => ps ++ [p]
+
 /-- The predicates of the type `T` at the term `x`, of the refinements of `T` and of its
 components, in order: those of a refinement `(! B :var y :restrict p)` are those of `B` then `p`
 with `x` in place of `y`; those of a tuple, those of its components at their selections from `x`,
 where the names of the components before a component are their selections; there are none for the
 integers and the Booleans. -/
-def refinedParts (x : Sexp) : Sexp → Option (List Sexp)
+def refinedParts (x : Sexp) (fals : Option (Sexp → Bool)) : Sexp → Option (List Sexp)
   | .atom "Int" | .atom "Bool" => some []
   | .expr [.atom "!", B, .atom ":var", .atom y, .atom ":restrict", p] =>
-    (refinedParts x B).map (· ++ [substAtom y x p])
+    (refinedParts x fals B).map (refinedStep fals · (substAtom y x p))
   | .expr (.atom "Tuple" :: cs) =>
     let E := erasedSort (.expr (.atom "Tuple" :: cs))
     let sel (i : Nat) : Sexp :=
@@ -76,7 +102,7 @@ def refinedParts (x : Sexp) : Sexp → Option (List Sexp)
         | .expr [.atom "!", B, .atom ":var", .atom y] => do
           pure (some y, ← refinedPartsBase (sel i) B)
         | .expr [.atom "!", B, .atom ":var", .atom y, .atom ":restrict", p] => do
-          pure (some y, (← refinedPartsBase (sel i) B) ++ [substAtom y (sel i) p])
+          pure (some y, refinedStep fals (← refinedPartsBase (sel i) B) (substAtom y (sel i) p))
         | c => do pure (none, ← refinedPartsBase (sel i) c)
       -- the names before the component are their selections
       let qs := qs.map fun q => σ.foldl (fun q (n, e) => substAtom n e q) q
@@ -88,14 +114,14 @@ where
   refinedPartsBase (x : Sexp) : Sexp → Option (List Sexp)
     | .atom "Int" | .atom "Bool" => some []
     | .expr [.atom "!", B, .atom ":var", .atom y, .atom ":restrict", p] =>
-      (refinedPartsBase x B).map (· ++ [substAtom y x p])
+      (refinedPartsBase x B).map (refinedStep fals · (substAtom y x p))
     | _ => none
 
 /-- The predicate of the type `T` at the term `x`, where `T` is a refinement of the integers or
 the Booleans, maybe of a refinement of them, or a tuple of these, maybe dependent: the conjunction
 of `refinedParts`, flat, or `true` where there are none. -/
 def refinedPred (x : Sexp) (T : Sexp) : Option Sexp :=
-  (refinedParts x T).map fun
+  (refinedParts x none T).map fun
     | [] => .atom "true"
     | [p] => p
     | ps => .expr (.atom "and" :: ps)
