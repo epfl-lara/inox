@@ -2225,7 +2225,8 @@ its result whatever the refinements say. The same goes for the refinements
 inside the types, those of the fields of constructors and the invariants of
 sorts: on an input of the shapes of the parameter types, their values
 without any refinements or invariants (`has-shape`), the value is of the
-shape of the result type. A
+shape of the result type. Erasing the types first changes no shape, and makes
+the condition the same for types that differ only in their refinements. A
 function of `Box => Int`, where the field of `Box` is positive, may return any
 integer on a `Box` of `0`, but not a Boolean, as Inox's encoding of the
 function as a total function on all values of the sort assumes. The types of the parameters matter
@@ -2423,7 +2424,7 @@ its negation.
   (forall ((vs (List Value)) (fuel Int) (r Value))
     (or (not (= (apply P fuel f vs) (Ok r)))
       (and
-        (or (not (have-shapes P env vs from)) (has-shape P env r to))
+        (or (not (have-shapes P env vs (erase-all from))) (has-shape P env r (erase to)))
         (and (or (not (have-types P env vs (erase-all from))) (has-type P env r (erase to)))
           (or (not (have-types P env vs from)) (has-type P env r to)))))))
 
@@ -2431,7 +2432,7 @@ its negation.
   (forall ((vs (List Value)) (fuel Int) (r Value) (bs (List Binding)))
     (or (not (and (= (bind-all (param-ids ps) vs) (Ok bs)) (= (apply P fuel f vs) (Ok r))))
       (and
-        (or (not (have-shapes P env vs (param-types ps))) (has-shape P env r to))
+        (or (not (have-shapes P env vs (erase-params ps))) (has-shape P env r (erase to)))
         (and
           (or (not (have-types P env vs (erase-params ps))) (has-type P env r (erase to)))
           (or (not (params-have-types P env vs ps))
