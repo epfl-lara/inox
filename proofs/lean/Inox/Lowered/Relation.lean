@@ -895,7 +895,10 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           | _ => false
       | none => false
     | e, e' => Sub .prim k && bvArm (lowersCheck S n) Γ e e' || bvWArm (lowersCheck S n) Γ e e' k ||
-      fpArm S (lowersCheck S n) Γ e e' k
+      fpArm S (lowersCheck S n) Γ e e' k ||
+      (match e with
+        | .Plus a (.IntegerLiteral 0) => Sub .int k && lowersCheck S n Γ a e' .any
+        | _ => false)
 
 /-- Whether each of `es` is lowered to the expression of `es'` at its position, with any
 values. -/
@@ -1052,6 +1055,10 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       Lowers S Γ (.Plus a b) (.Plus a' (.Plus b' (.IntegerLiteral 0))) .int
   | plus {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .any)
       (hb : Lowers S Γ b b' .any) : Lowers S Γ (.Plus a b) (.Plus a' b') .prim
+  /-- The sum of a value and zero, as the value, which Inox simplifies it to (the sum is only
+  defined where the value is an integer). -/
+  | plusZeroId {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' .any) :
+      Lowers S Γ (.Plus a (.IntegerLiteral 0)) a' .int
   | minusInt {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .int)
       (hb : Lowers S Γ b b' .int) : Lowers S Γ (.Minus a b) (.Minus a' b') .int
   | minus {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .any)

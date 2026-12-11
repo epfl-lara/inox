@@ -1168,6 +1168,22 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
+  | plusZeroId _ iha =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · next va ha =>
+      obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+      cases va <;> simp only [arith_plus, reduceCtorEq] at hv
+      cases hv
+      rw [vr_prim ra rfl] at e1
+      refine ⟨.int _, _, .prim rfl, max Bf Ne1, fun hu => by have := Ue1 hu; omega,
+        fun f hf => ?_⟩
+      simp only [e1 f (by omega), Int.add_zero]
+    · cases hv
+    · cases hv
   | plus _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
