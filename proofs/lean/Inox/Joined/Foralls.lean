@@ -2544,6 +2544,7 @@ def topEx : Nat → Expr → List Expr
   | n + 1, .Not (.Implies a b) => topEx n a ++ topEx n (.Not b)
   | n + 1, .IfExpr _ a b => topEx n a ++ topEx n b
   | n + 1, .Or qs => qs.flatMap (topEx n)
+  | n + 1, .PropAnd qs => qs.flatMap (topEx n)
   | _ + 1, .PropNot (.Forall ps b) => [.Forall ps b]
   | _ + 1, .Not (.FunctionInvocation f tps es) => [.FunctionInvocation f tps es]
   | _ + 1, _ => []
@@ -2555,11 +2556,36 @@ def Link.exs (R : InputRead) : List Expr := R.final.flatMap (topEx 1000)
 def Link.wkeys (L : Link) (R : InputRead) : List (Id × Ty) :=
   (Link.exs R).flatMap (witKeysC R.funs L.ω)
 
+/-- The quantifiers whose negations are conjuncts of `q`, `n` deep: those that are false where
+`q` holds. -/
+def conjNegs : Nat → Expr → List Expr
+  | 0, _ => []
+  | n + 1, q => match q with
+    | .PropAnd qs => qs.flatMap (conjNegs n)
+    | .PropNot (.Forall ps b) => [.Forall ps b]
+    | _ => []
+
+theorem conjNegs_topEx : ∀ {n : Nat} {q e : Expr}, e ∈ conjNegs n q → e ∈ topEx n q
+  | 0, _, _, h => by simp [conjNegs] at h
+  | n + 1, q, e, h => by
+    simp only [conjNegs] at h
+    split at h
+    · next qs =>
+      obtain ⟨a, ha, he⟩ := List.mem_flatMap.mp h
+      simp only [topEx]
+      exact List.mem_flatMap.mpr ⟨a, ha, conjNegs_topEx he⟩
+    · next ps b =>
+      simp only [List.mem_singleton] at h
+      subst h
+      simp [topEx]
+    · simp at h
+
 /-- Whether the variable `y` of the query, which witnesses a parameter of a sort, witnesses one
-of a negated quantifier that is a constraint of the input, which then has a witness. -/
+of a negated quantifier that is a conjunct of a constraint of the input, which then has a
+witness. -/
 def adtWitOk (R : InputRead) (L : Link) (y : Id) : Bool :=
-  R.final.any fun
-    | .PropNot (.Forall ps _) => (keysOf L.ω ps).any (·.1 == y)
+  R.final.any fun q => (conjNegs 1000 q).any fun
+    | .Forall ps _ => (keysOf L.ω ps).any (·.1 == y)
     | _ => false
 
 /-- Whether the variable `y` of the query is negated in `Qt`. -/

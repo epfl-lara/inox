@@ -187,20 +187,20 @@ theorem plain_noFn {cs : List Constructor} {ss : List ADTSort} {S : List Id} {A 
 /-- A type of a field of a sort of `S` whose type arguments, without their refinements, are
 `A s`: the integers, such a sort, or a refinement of one of those. -/
 def PlainFieldE (S : List Id) (A : Id → List Ty) : Ty → Prop
-  | .IntegerType => True
+  | .IntegerType | .BooleanType => True
   | .ADTType s Us => s ∈ S ∧ erase_all Us = A s
   | .RefinementType _ T _ => PlainFieldE S A T
   | _ => False
 
 theorem plainFieldE_of {S : List Id} {A : Id → List Ty} (hA : ∀ s ∈ S, erase_all (A s) = A s) :
     ∀ {T : Ty}, plainField S A T = true → PlainFieldE S A T
-  | .IntegerType, _ => trivial
+  | .IntegerType, _ | .BooleanType, _ => trivial
   | .ADTType s Us, h => by
     simp only [plainField, List.contains_iff_mem, Bool.and_eq_true] at h
     cases tysEqB_eq h.2
     exact ⟨h.1, hA s h.1⟩
   | .RefinementType _ T _, h => plainFieldE_of hA (T := T) (by simpa [plainField] using h)
-  | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h | .StringType, h
+  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h
   | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TupleType _, h | .SetType _, h
   | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .PropType, h | .PiType _ _, h
   | .SigmaType _ _, h | .TypeParameter _, h => by simp [plainField] at h
@@ -297,7 +297,7 @@ theorem has_data_of_ofTy {K : Id → Option (Id × List Ty × List LK)} {cs : Li
     ∀ {T : Ty} {v : Value}, OfTy cs ss T v → PlainFieldE S A T →
       Has K Cd (fieldKindOfTy T) v
   | _, _, .int _, _ => .int _
-  | _, _, .bool _, h => h.elim
+  | _, _, .bool _, _ => .bool _
   | _, _, .real _, h => h.elim
   | _, _, .bv _, h => h.elim
   | _, _, .char _, h => h.elim
