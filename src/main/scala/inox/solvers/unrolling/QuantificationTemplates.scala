@@ -832,6 +832,15 @@ trait QuantificationTemplates { self: Templates =>
 
       if (hasComplexMatchers(modelEq)) return Some("Can't guarantee model for complex matchers.")
 
+      // The fresh ground of each quantifier stands for the values that no matcher instantiates it
+      // with, which a function or a map takes at all the arguments the model doesn't list. Sets
+      // and bags are finite, so they contain none of these values: the instance at the fresh ground
+      // says nothing of them (e.g. `∀y. y ∈ {1}` holds at its ground `1`, but not at `2`).
+      constraints.collectFirst { case (_, TypeKey(tpe @ (_: SetType | _: BagType)), _) => tpe } match {
+        case Some(tpe) => return Some("Can't guarantee model for quantified reads of " + tpe.asString)
+        case None =>
+      }
+
       val matchers = exprOps.collect[(Expr, Seq[Expr])] {
         case QuantificationMatcher(e, args) => OrderedSet(e -> args)
         case _ => OrderedSet.empty

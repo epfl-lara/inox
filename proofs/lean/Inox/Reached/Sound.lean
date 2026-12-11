@@ -61,11 +61,12 @@ theorem tyOfD_trT {D : List Data} {T : Ty} (hs : simpleTy T = true) (hT : FragTy
 sort gives back a bit vector. -/
 theorem tyOfD_binder {D : List Data} {S : List Sig} {x : Id} {T A : Ty} (hB : QBinder D S x T)
     (hA : tyOfD D (trT D T) = some A) : A = T := by
-  rcases hB.data with rfl | rfl | ⟨sg, wd, rfl⟩ | hsd
+  rcases hB.data with (rfl | rfl | ⟨sg, wd, rfl⟩ | hsd) | ⟨A', rfl, -⟩
   · simp [trT, tyOfD] at hA; exact hA.symm
   · simp [trT, tyOfD] at hA; exact hA.symm
   · simp [trT, tyOfD] at hA
   · rw [tyOfD_trT hsd.1 hB.ty] at hA; exact (Option.some.inj hA).symm
+  · simp [trT, tyOfD] at hA
 
 theorem peval_sound {O : Oracle} {P : Program} {fuel : Int} {env : Env} {y : Id} {w : Value}
     (hy : lookup_var (env_vars env) y = .Ok w) (e : Expr) {v : Value}
@@ -1301,11 +1302,13 @@ theorem bodyForall_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
     (hB : QBinder D S x T) (hq : HasTy D S ((x, T) :: s.params) q .BooleanType)
     (hF : asmC G O P (Env.Env (bind_types [] [] []) bs) [.Param x T] q = some true)
     {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) {w : SmtValue}
-    (hwT : __smtx_typeof_value w = trT D T) :
+    (hwT : __smtx_typeof_value w = trT D T) {uc : SmtUSortDom}
+    (hwc : __smtx_value_canonical uc w = true) :
     __smtx_model_eval (setConsts M (bindValues ((nm x, trT D T) :: ptys D s.params)
       (w :: vs.map (trV D)))) (tr D S ((x, T) :: s.params) q) = SmtValue.Boolean true := by
-  obtain ⟨u, rfl, huT, hu⟩ :=
-    value_of_typeof hO hS.data hP.data hpl (Env.Env (bind_types [] [] []) bs) hB hwT
+  obtain ⟨u, rfl, huT, hun⟩ := value_of_typeof hS.data hB hwT hwc
+  have hu := (has_type_iff hO hS.data hP.data hpl hB (Env.Env (bind_types [] [] []) bs) u).mpr
+    ⟨huT, hun⟩
   have hE : EnvTy D s.params (Env.Env (bind_types [] [] []) bs) := by
     intro y U hy v hv
     obtain ⟨u', hu', hu'T⟩ := bind_lookup s.params vs bs hbs hvs y U hy
@@ -1393,7 +1396,7 @@ theorem bodyInstB_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         simp only [bindingValues, bindValues] at this
         rw [this]
       rw [hbv]
-      exact bodyForall_at hO hty hS hP hpl hs hvs hbs hB hq hF hw hcalls hb.1.1
+      exact bodyForall_at hO hty hS hP hpl hs hvs hbs hB hq hF hw hcalls hb.1.1 hb.1.2
     · rw [hφ] at hφ'
       match ps, hl with
       | _ :: _ :: _, _ => simp [tr, exs, ptys, paramPairs, paramPairs_map, substSmt] at hφ'

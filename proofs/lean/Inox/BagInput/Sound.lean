@@ -125,9 +125,9 @@ theorem good_of_typed (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : E
     cases v <;> try simp at ht
     rename_i t xs
     refine ⟨t, xs, rfl, ?_⟩
-    obtain ⟨f, hf⟩ := ht.2
-    exact canon_of_typed hO (keyEq_int hO P) (fun w hw => (has_type_int hO P env w).1 hw) (hTW (.bag_has_type _ _ _ _) ht.1)
-      ht.1 hf
+    obtain ⟨f, hf⟩ := ht.2.2
+    exact canon_of_typed hO (keyEq_int hO P) (fun w hw => (has_type_int hO P env w).1 hw) (hTW (.bag_has_type _ _ _ _) ht.2.1)
+      ht.2.1 hf
   · trivial
 
 /-- A value of a variable of the input with bags relates to its encoding. -/

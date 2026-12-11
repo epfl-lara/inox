@@ -2284,7 +2284,11 @@ has a value on each input of the types of `params`, and a value of `(SigmaType p
 tuple whose first elements have the parameters' types, each with the previous
 ones bound, and whose last element has type `to` with all of them bound. A
 type that a type parameter is bound to is checked in the environment of its
-binding, without variables.
+binding, without variables. A set, a bag or a map has its type only when the
+types that it was built with are those of the type, as a closure's parameters
+are, without refinements: its elements alone don't tell, an empty set has none,
+and the values that a quantifier over its type ranges over are then those that
+evaluation builds.
 
 The quantifiers over values and fuel are in their own functions, so that
 `has-type` itself is computable from them.
@@ -2368,19 +2372,24 @@ its negation.
 
 (case has-type (SetType u)
   (match v
-    ((SetV _ xs) (and (all-have-type P env xs u) (exists ((fuel Int)) (= (distinct-values P fuel xs) (Ok true)))))
+    ((SetV base xs)
+      (and (= (erase base) (erase (resolve (env-types env) u)))
+        (and (all-have-type P env xs u) (exists ((fuel Int)) (= (distinct-values P fuel xs) (Ok true))))))
     (_ false)))
 
 (case has-type (BagType u)
   (match v
-    ((BagV _ xs) (and (bag-has-type P env xs u) (exists ((fuel Int)) (= (distinct-values P fuel (bag-elems xs)) (Ok true)))))
+    ((BagV base xs)
+      (and (= (erase base) (erase (resolve (env-types env) u)))
+        (and (bag-has-type P env xs u) (exists ((fuel Int)) (= (distinct-values P fuel (bag-elems xs)) (Ok true))))))
     (_ false)))
 
 (case has-type (MapType u w)
   (match v
-    ((MapV _ _ xs d)
-      (and (has-type P env d w)
-        (and (map-has-type P env xs u w) (exists ((fuel Int)) (= (distinct-values P fuel (map-keys xs)) (Ok true))))))
+    ((MapV kt vt xs d)
+      (and (and (= (erase kt) (erase (resolve (env-types env) u))) (= (erase vt) (erase (resolve (env-types env) w))))
+       (and (has-type P env d w)
+        (and (map-has-type P env xs u w) (exists ((fuel Int)) (= (distinct-values P fuel (map-keys xs)) (Ok true)))))))
     (_ false)))
 
 (case has-type (FunctionType from to)

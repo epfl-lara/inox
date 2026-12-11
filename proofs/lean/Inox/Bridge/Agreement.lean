@@ -89,10 +89,11 @@ private theorem ev_equals (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
       rfl
     swap
     · -- two sets of function values: each is a subset of the other, as their elements compare
-      obtain ⟨xs, rfl, _, hxs⟩ := hasV_set hxT
-      obtain ⟨ys, rfl, _, hys⟩ := hasV_set hyT
+      obtain ⟨Bx, xs, rfl, hBx, hA', hxs⟩ := hasV_set hxT
+      obtain ⟨By, ys, rfl, hBy, _, hys⟩ := hasV_set hyT
       have hC := cmpV_of hO hS hPD hct (.inr hA)
-      have hiff := trV_set_eq hS.data hxs hys
+      rw [trV_retag xs hBx hA', trV_retag ys hBy hA']
+      have hiff := trV_set_eq hS.data hA' hxs hys
       rw [hO.value_eq] at hsame
       dsimp only at hsame
       ok_split hsame
@@ -957,16 +958,16 @@ private theorem ev_setAdd (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   cases he
   obtain ⟨hsT, hsM⟩ := ihs env _ hE (eval_set_ok hs')
   obtain ⟨hxT, hxM⟩ := iha env _ hE hx
-  obtain ⟨xs, rfl, hA, hxs⟩ := hasV_set hsT
+  obtain ⟨B, xs, rfl, hB, hA, hxs⟩ := hasV_set hsT
   have hEA : SetEl D A := (hasV_fragTy hsT).2
   simp only [set_elems] at hzs
   obtain ⟨hzT, hzm⟩ := set_insert_hasV hO P (cmpV_of hO hS hPD hct hCA) hxs hxT hzs
   have hx1 : ∀ y ∈ [x], HasV D y A := fun y hy => by
     rw [List.mem_singleton.mp hy]; exact hxT
-  refine ⟨hasV_set_of hA hEA hzT, fun M hw hc hV => ?_⟩
+  refine ⟨hasV_set_of' hB hA hEA hzT, fun M hw hc hV => ?_⟩
   simp only [tr, __smtx_model_eval, hsM M hw hc hV, hxM M hw hc hV, set_with]
-  rw [trV_singleton hS.data hxT]
-  exact trV_union hS.data hx1 hxs hzT fun w => by rw [hzm]; simp
+  rw [trV_singleton hS.data hxT, trV_retag xs hB hA, trV_retag zs hB hA]
+  exact trV_union hS.data hA hx1 hxs hzT fun w => by rw [hzm]; simp
 
 /-- The agreement for the membership of an element in a set. -/
 private theorem ev_elementOf (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
@@ -984,13 +985,13 @@ private theorem ev_elementOf (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P
   cases he
   obtain ⟨hxT, hxM⟩ := iha env _ hE hx
   obtain ⟨hsT, hsM⟩ := ihs env _ hE (eval_set_ok hs')
-  obtain ⟨xs, rfl, hA, hxs⟩ := hasV_set hsT
+  obtain ⟨B, xs, rfl, hB, hA, hxs⟩ := hasV_set hsT
   simp only [set_elems] at hb
   have hb' := set_contains_cmp hO P (cmpV_of hO hS hPD hct hCA) hxs hxT hb
   subst hb'
   refine ⟨trivial, fun M hw hc hV => ?_⟩
   simp only [tr, __smtx_model_eval, hsM M hw hc hV, hxM M hw hc hV]
-  rw [trV_member hS.data x hxs]
+  rw [trV_retag xs hB hA, trV_member hS.data hA x hxs]
   simp only [trV]
 
 /-- The agreement for the inclusion of sets. -/
@@ -1009,14 +1010,14 @@ private theorem ev_subsetOf (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   cases he
   obtain ⟨hsT, hsM⟩ := ihs env _ hE (eval_set_ok hs')
   obtain ⟨huT, huM⟩ := ihu env _ hE (eval_set_ok hu')
-  obtain ⟨xs, rfl, hA, hxs⟩ := hasV_set hsT
-  obtain ⟨ys, rfl, _, hys⟩ := hasV_set huT
+  obtain ⟨B, xs, rfl, hB, hA, hxs⟩ := hasV_set hsT
+  obtain ⟨B', ys, rfl, hB', _, hys⟩ := hasV_set huT
   simp only [set_elems] at hb
   have hb' := subset_cmp hO P (cmpV_of hO hS hPD hct hCA) hxs hys hb
   subst hb'
   refine ⟨trivial, fun M hw hc hV => ?_⟩
   simp only [tr, __smtx_model_eval, hsM M hw hc hV, huM M hw hc hV]
-  rw [trV_subset hS.data hxs hys]
+  rw [trV_retag xs hB hA, trV_retag ys hB' hA, trV_subset hS.data hA hxs hys]
   simp only [trV]
 
 /-- The agreement for the union of sets. -/
@@ -1035,14 +1036,15 @@ private theorem ev_setUnion (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   cases he
   obtain ⟨hsT, hsM⟩ := ihs env _ hE (eval_set_ok hs')
   obtain ⟨huT, huM⟩ := ihu env _ hE (eval_set_ok hu')
-  obtain ⟨xs, rfl, hA, hxs⟩ := hasV_set hsT
+  obtain ⟨B, xs, rfl, hB, hA, hxs⟩ := hasV_set hsT
   have hEA : SetEl D A := (hasV_fragTy hsT).2
-  obtain ⟨ys, rfl, _, hys⟩ := hasV_set huT
+  obtain ⟨B', ys, rfl, hB', _, hys⟩ := hasV_set huT
   simp only [set_elems] at hzs
   obtain ⟨hzT, hzm⟩ := set_insert_all_hasV hO P (cmpV_of hO hS hPD hct hCA) ys xs zs hxs hys hzs
-  refine ⟨hasV_set_of hA hEA hzT, fun M hw hc hV => ?_⟩
+  refine ⟨hasV_set_of' hB hA hEA hzT, fun M hw hc hV => ?_⟩
   simp only [tr, __smtx_model_eval, hsM M hw hc hV, huM M hw hc hV, set_with]
-  exact trV_union hS.data hxs hys hzT hzm
+  rw [trV_retag xs hB hA, trV_retag ys hB' hA, trV_retag zs hB hA]
+  exact trV_union hS.data hA hxs hys hzT hzm
 
 /-- The agreement for the intersection of sets. -/
 private theorem ev_setInter (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
@@ -1060,15 +1062,16 @@ private theorem ev_setInter (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   cases he
   obtain ⟨hsT, hsM⟩ := ihs env _ hE (eval_set_ok hs')
   obtain ⟨huT, huM⟩ := ihu env _ hE (eval_set_ok hu')
-  obtain ⟨xs, rfl, hA, hxs⟩ := hasV_set hsT
+  obtain ⟨B, xs, rfl, hB, hA, hxs⟩ := hasV_set hsT
   have hEA : SetEl D A := (hasV_fragTy hsT).2
-  obtain ⟨ys, rfl, _, hys⟩ := hasV_set huT
+  obtain ⟨B', ys, rfl, hB', _, hys⟩ := hasV_set huT
   simp only [set_elems] at hzs
   have hz := set_filter_hasV hO P (cmpV_of hO hS hPD hct hCA) ys true hys xs zs hxs hzs
   subst hz
-  refine ⟨hasV_set_of hA hEA fun z hz => hxs z (List.mem_filter.mp hz).1, fun M hw hc hV => ?_⟩
+  refine ⟨hasV_set_of' hB hA hEA fun z hz => hxs z (List.mem_filter.mp hz).1, fun M hw hc hV => ?_⟩
   simp only [tr, __smtx_model_eval, hsM M hw hc hV, huM M hw hc hV, set_with]
-  exact trV_inter hS.data hxs hys
+  rw [trV_retag xs hB hA, trV_retag ys hB' hA, trV_retag _ hB hA]
+  exact trV_inter hS.data hA hxs hys
 
 /-- The agreement for the difference of sets. -/
 private theorem ev_setDiff (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
@@ -1086,15 +1089,16 @@ private theorem ev_setDiff (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   cases he
   obtain ⟨hsT, hsM⟩ := ihs env _ hE (eval_set_ok hs')
   obtain ⟨huT, huM⟩ := ihu env _ hE (eval_set_ok hu')
-  obtain ⟨xs, rfl, hA, hxs⟩ := hasV_set hsT
+  obtain ⟨B, xs, rfl, hB, hA, hxs⟩ := hasV_set hsT
   have hEA : SetEl D A := (hasV_fragTy hsT).2
-  obtain ⟨ys, rfl, _, hys⟩ := hasV_set huT
+  obtain ⟨B', ys, rfl, hB', _, hys⟩ := hasV_set huT
   simp only [set_elems] at hzs
   have hz := set_filter_hasV hO P (cmpV_of hO hS hPD hct hCA) ys false hys xs zs hxs hzs
   subst hz
-  refine ⟨hasV_set_of hA hEA fun z hz => hxs z (List.mem_filter.mp hz).1, fun M hw hc hV => ?_⟩
+  refine ⟨hasV_set_of' hB hA hEA fun z hz => hxs z (List.mem_filter.mp hz).1, fun M hw hc hV => ?_⟩
   simp only [tr, __smtx_model_eval, hsM M hw hc hV, huM M hw hc hV, set_with]
-  exact trV_minus hS.data hxs hys
+  rw [trV_retag xs hB hA, trV_retag ys hB' hA, trV_retag _ hB hA]
+  exact trV_minus hS.data hA hxs hys
 
 /-- The agreement for the application of a map. -/
 private theorem ev_mapApply (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {m k : Expr}
@@ -1407,7 +1411,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     cases he
     rw [resolve_frag hO _ A hA.1]
     exact ⟨hasV_set_of hA.1 hA.2 (fun _ h => nomatch h), fun M _ _ _ => by
-      simp only [tr, trs, __smtx_model_eval, trV, trVl, setOf]⟩
+      simp only [tr, trs, __smtx_model_eval, trV, trVl, setOf, erase_frag hA.1]⟩
   | @setOne Γ a A _ hEA ih =>
     exact ev_setOne hO hS hEA ih
   | @setAdd Γ s a A _ _ hCA ihs iha =>

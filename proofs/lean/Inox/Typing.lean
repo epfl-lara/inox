@@ -683,7 +683,13 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Ps P : Prog
             ihs (sizeOf w) (hys k w (by simp)) w (Nat.le_refl _) n vars vars' ht hC,
             ihy (fun k w hw => hys k w (by simp [hw]))]
       (rw [hO.has_type, hO.has_type (P := P)] <;> try pwf)
+      have e1 : O.resolve (env_types (.Env tenv vars)) .IntegerType =
+          O.resolve (env_types (.Env tenv' vars')) .IntegerType :=
+        resolve_same hO n (PureTy.int B) hC
+      have e2 : O.resolve (env_types (.Env tenv vars)) t =
+          O.resolve (env_types (.Env tenv' vars')) t := resolve_same hO n ht hC
       simp only [hd, hm xs hsz.2]
+      rw [e1, e2]
       cases hmt : O.map_has_type P (.Env tenv' vars') xs .IntegerType t
       · simp
       · have hk := map_keys_int hO (by pwf) hmt

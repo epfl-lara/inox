@@ -667,10 +667,11 @@ theorem setSplit_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     __smtx_model_eval M φ = SmtValue.Boolean true := by
   unfold setSplit at hv
   split at hv
-  · next _ s c T s' c' =>
+  · next s c T r =>
     simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hv
-    obtain ⟨⟨⟨⟨hs', hc'⟩, hc⟩, hs⟩, hk⟩ := hv
-    subst s' c'
+    obtain ⟨⟨⟨hcc, hrr⟩, hs⟩, hk⟩ := hv
+    have hcE := congB_sound hty hwf hK _ _ hcc
+    have hrE := congB_sound hty hwf hK _ _ hrr
     have hne := hK _ (known_mem hk)
     obtain ⟨hvt, hvc⟩ := hty.1 M s hwf (by rw [hs]; simp)
     rw [hs] at hvt
@@ -681,16 +682,25 @@ theorem setSplit_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
       rw [__smtx_model_eval.eq_def]
     have hne' : m ≠ SmtMap.default T (SmtValue.Boolean false) := by
       intro h
-      simp [__smtx_model_eval, hm, hE, h, __smtx_model_eval_eq, native_veq] at hne
+      simp [__smtx_model_eval, hm, h, __smtx_model_eval_eq, native_veq] at hne
     have hmem := Bridge.choose_mem hwf.2.2.2 hvt hvc hne'
-    have hcv : __smtx_model_eval M c =
+    have hcv : __smtx_model_eval M (SmtTerm.map_diff s (SmtTerm.set_empty T)) =
         native_eval_map_diff M m (SmtMap.default T (SmtValue.Boolean false)) := by
-      rw [hc, __smtx_model_eval.eq_def]
+      rw [__smtx_model_eval.eq_def]
       simp only [hm, hE, __smtx_map_diff]
       rfl
-    obtain ⟨d, hd, hmem⟩ : ∃ d, __smtx_model_eval M c = d ∧
+    obtain ⟨d, hd, hmem⟩ : ∃ d, __smtx_model_eval M (SmtTerm.map_diff s (SmtTerm.set_empty T)) = d ∧
         __smtx_map_lookup m d = SmtValue.Boolean true := ⟨_, hcv, hmem⟩
-    simp only [__smtx_model_eval, hm, hE, hd]
+    have hrv : __smtx_model_eval M r =
+        __smtx_model_eval_set_minus (SmtValue.Set m) (__smtx_model_eval_set_singleton d) := by
+      rw [hrE, __smtx_model_eval.eq_def]
+      simp only
+      rw [hm]
+      conv => lhs; arg 2; rw [__smtx_model_eval.eq_def]
+      simp only
+      rw [hd]
+    rw [hd] at hcE
+    simp only [__smtx_model_eval, hm, hcE, hrv]
     rw [Bridge.split_eq M.usortDom hvt hvc hmem]
     exact eval_eq_self _
   · simp at hv

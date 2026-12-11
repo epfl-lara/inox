@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Reach
+import Inox.Bridge.SetBinders
 
 /-!
 # Quantifiers in the query
@@ -134,7 +135,8 @@ theorem ev_forall (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   · rw [tr_forall, eval_not_def, eval_exists_false]
     · rfl
     intro w hwT hwc hwv
-    obtain ⟨u, rfl, huT, hu⟩ := value_of_typeof hO hS.data hPD hpl (.Env tys vars) hB hwT
+    obtain ⟨u, rfl, huT, hun⟩ := value_of_typeof hS.data hB hwT hwc
+    have hu := (has_type_iff hO hS.data hPD hpl hB (.Env tys vars) u).mpr ⟨huT, hun⟩
     have hpu := (pht_one hO P (.Env tys vars) x T [u] (qbinder_wf hS.data hPD hpl hB)).2 ⟨u, rfl, hu⟩
     obtain ⟨m, hi⟩ := h3 [u] hpu
     replace hi := Inox.FMono.ftinstance_bool hi
@@ -144,17 +146,6 @@ theorem ev_forall (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     rw [eval_not_def, eval_bound hB M _ hb, hM _ (wf_bound hw x T hwT hwc) (callsOk_bound hB (hc m) _)
       (varsOk_bound hV x T u)] at hwv
     simp [trV, __smtx_model_eval_not, native_not] at hwv
-
-/-- The value of Inox of a type of `simpleTy` that the program gives it, in datatypes whose fields
-are of such types and may be refined, is a value of the type for the bridge. -/
-theorem hasV_of_has_type_w (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
-    {env : Env} {x : Id} {T : Ty} (hB : QBinder D S x T) {u : Value}
-    (hw : O.WF (.has_type P env u T)) (h : O.has_type P env u T = true) : HasV D u T := by
-  rcases hB.data with rfl | rfl | ⟨sg, wd, rfl⟩ | hsd
-  · rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
-  · rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
-  · exact hasV_bv_of_has_type hO hB.ty h
-  · exact hasV_of_has_type_k hO hD hsd.2 hPD _ u T env (Nat.lt_succ_self _) hsd.1 hB.ty hw h
 
 /-- Where a universal quantifier is true, its body is true at each value of its type, in the
 program, in the models where the calls and the variables agree: whether or not the fields of the
@@ -583,16 +574,6 @@ theorem callsOk_bounds {S : List Sig} {ps : List (Id × Ty)} (hB : ∀ p ∈ ps,
       exact (hB p hp).fresh s' hs' (nm_inj he)), lookup_pushAll]
 
 
-theorem has_type_of_hasV (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
-    (hpl : ProgPlain D P)
-    {x : Id} {T : Ty} (hB : QBinder D S x T) {u : Value} (h : HasV D u T) (env : Env) :
-    O.has_type P env u T = true := by
-  rcases hB.data with rfl | rfl | ⟨sg, wd, rfl⟩ | hsd
-  · rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u <;> simp_all [HasV]
-  · rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u <;> simp_all [HasV]
-  · exact has_type_bv_of_hasV hO h
-  · exact (has_type_iff_k hO hD hsd.2 hPD hpl _ u T env (Nat.lt_succ_self _) hsd.1 hB.ty).mpr h
-
 theorem params_map_ids : ∀ ps : List (Id × Ty),
     param_ids (ps.map fun p => Param.Param p.1 p.2) = ps.map Prod.fst
   | [] => rfl
@@ -620,7 +601,7 @@ theorem pht_bounds (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData 
     (hpl : ProgPlain D P) :
     ∀ {ps : List (Id × Ty)}, (∀ p ∈ ps, QBinder D S p.1 p.2) → ∀ (vs : List Value) (env : Env),
       O.params_have_types P env vs (ps.map fun p => Param.Param p.1 p.2) = true ↔
-        List.Forall₂ (fun u p => HasV D u p.2) vs ps
+        List.Forall₂ (fun u p => HasV D u p.2 ∧ NodupV D u) vs ps
   | [], _, vs, env => by cases vs <;> simp (disch := wf_leaf) [hO.params_have_types]
   | (x, T) :: ps, hB, vs, env => by
     cases vs with
@@ -630,9 +611,7 @@ theorem pht_bounds (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData 
       simp only [List.map_cons, Bool.and_eq_true, List.forall₂_cons]
       have hB0 := hB (x, T) List.mem_cons_self
       rw [pht_bounds hO hD hPD hpl (fun p hp => hB p (List.mem_cons_of_mem _ hp))]
-      exact and_congr
-        ⟨hasV_of_has_type hO hD hPD hpl hB0, fun h => has_type_of_hasV hO hD hPD hpl hB0 h _⟩
-        Iff.rfl
+      exact and_congr (has_type_iff hO hD hPD hpl hB0 _ v) Iff.rfl
 
 theorem bind_all_ok : ∀ {ids : List Id} {vs : List Value}, ids.length = vs.length →
     ∃ bs, bind_all ids vs = .Ok bs
@@ -652,11 +631,10 @@ theorem values_of_typedAll (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : P
     (hpl : ProgPlain D P)
     (M : SmtModel) : ∀ {ps : List (Id × Ty)} {ws : List SmtValue},
     (∀ p ∈ ps, QBinder D S p.1 p.2) → TypedAll M (ptys D ps) ws →
-    ∃ us, us.map (trV D) = ws ∧ List.Forall₂ (fun u p => HasV D u p.2) us ps
+    ∃ us, us.map (trV D) = ws ∧ List.Forall₂ (fun u p => HasV D u p.2 ∧ NodupV D u) us ps
   | [], [], _, _ => ⟨[], rfl, .nil⟩
   | (x, T) :: ps, w :: ws, hB, h => by
-    obtain ⟨u, hu, huT, _⟩ := value_of_typeof hO hD hPD hpl (.Env [] []) (hB _ List.mem_cons_self)
-      h.1.1
+    obtain ⟨u, hu, huT⟩ := value_of_typeof hD (hB _ List.mem_cons_self) h.1.1 h.1.2
     obtain ⟨us, hus, hR⟩ := values_of_typedAll hO hD hPD hpl M
       (fun p hp => hB p (List.mem_cons_of_mem _ hp)) h.2
     exact ⟨u :: us, by simp [hu, hus], .cons huT hR⟩
@@ -684,7 +662,7 @@ theorem ev_foralls (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     simp [tr, paramPairs_map]
   obtain ⟨_, he⟩ := Inox.FMono.asmC_inv hO he
   rcases he with ⟨rfl, vs, hp, m, hi⟩ | ⟨rfl, h3⟩
-  · have hus := (pht_bounds hO hS.data hPD hpl hB vs _).1 hp
+  · have hus := ((pht_bounds hO hS.data hPD hpl hB vs _).1 hp).imp fun _ _ h => h.1
     obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := vs)
       (by simp [forall₂_length hus])
     replace hi := Inox.FMono.ftinstance_bool hi
@@ -705,8 +683,9 @@ theorem ev_foralls (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     · rfl
     intro ws hws hwv
     rw [← hks] at hws hwv
-    obtain ⟨us, rfl, hus⟩ := values_of_typedAll hO hS.data hPD hpl M hB hws
-    have hpu := (pht_bounds hO hS.data hPD hpl hB us (.Env tys vars)).2 hus
+    obtain ⟨us, rfl, hus'⟩ := values_of_typedAll hO hS.data hPD hpl M hB hws
+    have hpu := (pht_bounds hO hS.data hPD hpl hB us (.Env tys vars)).2 hus'
+    have hus := hus'.imp fun _ _ h => h.1
     obtain ⟨m, hi⟩ := h3 us hpu
     obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := us)
       (by simp [forall₂_length hus])

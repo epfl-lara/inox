@@ -117,9 +117,12 @@ Both templates are in `QuantificationTemplates.scala`. A quantifier that is
 assumed true only gives a counterexample when the model satisfies it
 everywhere. `quantifiers.finiteRangeClauses` (the `FiniteRangeCheck` state) and
 `checkForall` together decide that, for the essentially uninterpreted fragment
-of the thesis (`model_i`). A model outside that fragment is reported as
-`Unknown`, unless evaluating the query in the model shows that it holds, which
-is only attempted for quantifiers that match neither calls nor lambdas.
+of the thesis (`model_i`). Reads of sets and bags at the quantified variables
+are outside it: the fresh ground of a quantifier stands for the values that no
+matcher instantiates it with, which a finite set or bag doesn't contain. A
+model outside that fragment is reported as `Unknown`, unless evaluating the
+query in the model shows that it holds, which is only attempted for
+quantifiers that match neither calls nor lambdas.
 
 ## Guarantees
 
