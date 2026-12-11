@@ -1180,6 +1180,20 @@ def elemKind : Kind → Bool
   | .adt _ => true
   | k => setKind k
 
+/-- The type of a floating-point sort, `(_ FloatingPoint e s)` or one of its abbreviations, or of
+`RoundingMode`. -/
+def fpSortTy : Sexp → Option Ty
+  | .expr [.atom "_", .atom "FloatingPoint", .atom e, .atom s] =>
+    if !e.isEmpty && e.all Char.isDigit && !s.isEmpty && s.all Char.isDigit then
+      some (.FPType e.toNat! s.toNat!)
+    else none
+  | .atom "Float16" => some (.FPType 5 11)
+  | .atom "Float32" => some (.FPType 8 24)
+  | .atom "Float64" => some (.FPType 11 53)
+  | .atom "Float128" => some (.FPType 15 113)
+  | .atom "RoundingMode" => some .RoundingModeType
+  | _ => none
+
 /-- The kind of a sort of the input. -/
 def kindOfSort (c : Ctx) : Nat → Sexp → Except String Kind
   | 0, _ => .error "a sort too deep"
@@ -1189,6 +1203,9 @@ def kindOfSort (c : Ctx) : Nat → Sexp → Except String Kind
     | .atom "Bool" => .ok .bool
     | .atom "Real" | .atom "String" => .ok .prim
     | .expr [.atom "_", .atom "BitVec", _] => .ok .prim
+    | .expr [.atom "_", .atom "FloatingPoint", _, _] => .ok .prim
+    | .atom "RoundingMode" | .atom "Float16" | .atom "Float32" | .atom "Float64"
+    | .atom "Float128" => .ok .prim
     | .atom a =>
       if let some i := c.params.idxOf? a then .ok (.param i)
       else if a == c.elem then .ok (if c.ints then .int else .elem)
@@ -1429,27 +1446,27 @@ def bvLitOf (sg : Bool) (w : Nat) (v : Int) : Sexp → Bool
   | .expr [.atom "!", .atom a, .atom ":unsigned"] => !sg && a == binOf w v
   | _ => false
 
-/-- The width, the signedness and the rounding mode of a conversion of a floating-point number
-to a bit-vector, of which `b` is the body of the `let` of `x` to the number, as Inox prints it:
+/-- The width, the signedness and the rounding mode of a conversion of the floating-point number
+`x` to a bit-vector, of which `b` is the term, as Inox prints it:
 SMT-LIB leaves the conversion of NaN, of infinities and of the numbers out of range unspecified,
 so Inox prints them as its semantics has them, NaN as `0` and the others saturated, around the
 conversion of SMT-LIB. -/
-def fpToBVOf (x : String) : Sexp → Option (Int × Bool × Sexp)
-  | .expr [.atom "ite", .expr [.atom "fp.isNaN", .atom x1], z,
+def fpToBVOf (x : Sexp) : Sexp → Option (Int × Bool × Sexp)
+  | .expr [.atom "ite", .expr [.atom "fp.isNaN", x1], z,
       .expr [.atom "ite", .expr [.atom "fp.geq", r1,
           .expr [.expr [.atom "_", .atom "to_fp", .atom ne1, .atom ns1], .atom "roundTowardPositive",
             hiB]], hiV,
         .expr [.atom "ite", .expr [.atom "fp.lt", r2,
             .expr [.expr [.atom "_", .atom "to_fp", .atom ne2, .atom ns2],
               .atom "roundTowardNegative", loB]], loV,
-          .expr [.expr [.atom "_", .atom op, .atom ws], m, .atom x2]]]] =>
+          .expr [.expr [.atom "_", .atom op, .atom ws], m, x2]]]] =>
     match numeral ws with
     | some w =>
       let sg := op == "fp.to_sbv"
       let wn := w.toNat
       let lo : Int := if sg then -(2 ^ (wn - 1) : Int) else 0
       let hi : Int := if sg then (2 ^ (wn - 1) : Int) else 2 ^ wn
-      let r := Sexp.expr [.atom "fp.roundToIntegral", m, .atom x]
+      let r := Sexp.expr [.atom "fp.roundToIntegral", m, x]
       if (op == "fp.to_sbv" || op == "fp.to_ubv") && 0 < w && x1 == x && x2 == x && r1 == r &&
           r2 == r && ne1 == ne2 && ns1 == ns2 && bvLitOf sg wn 0 z && bvLitOf sg wn (hi - 1) hiV &&
           bvLitOf sg wn lo loV && bvLitOf true (wn + 2) hi hiB && bvLitOf true (wn + 2) lo loB then
@@ -1543,10 +1560,17 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
     | .expr (.atom "and" :: as) => do pure (mkAnd (← as.mapM (readExpr c n)))
     | .expr (.atom "or" :: as) => do pure (mkOr (← as.mapM (readExpr c n)))
     | .expr [.atom "=>", a, b] => do pure (mkImplies (← readExpr c n a) (← readExpr c n b))
-    | .expr [.atom "ite", i, a, b] => do
-      pure (mkIte (← readExpr c n i) (← readExpr c n a) (← readExpr c n b))
+    | e@(.expr [.atom "ite", i, a, b]) =>
+      -- the conversion of a floating-point number to a bit-vector repeats the number
+      match i with
+      | .expr [.atom "fp.isNaN", x] =>
+        match fpToBVOf x e with
+        | some (w, sg, m) => do pure (.FPToBV w sg (← readExpr c n m) (← readExpr c n x))
+        | none => do pure (mkIte (← readExpr c n i) (← readExpr c n a) (← readExpr c n b))
+      | _ => do pure (mkIte (← readExpr c n i) (← readExpr c n a) (← readExpr c n b))
     | .expr [.atom "let", .expr [.expr [.atom x, a]], b] =>
-      match fpToBVOf x b with
+      -- as Inox printed the conversion before it repeated the number
+      match fpToBVOf (.atom x) b with
       | some (w, sg, m) => do pure (.FPToBV w sg (← readExpr c n m) (← readExpr c n a))
       | none => do pure (.Let x (← readExpr c n a) (← readExpr c n b))
     | .expr [.atom "assume", p, b] => do pure (mkAssume (← readExpr c n p) (← readExpr c n b))

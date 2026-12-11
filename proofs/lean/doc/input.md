@@ -852,6 +852,16 @@ injective. Their values are those that Inox types (`OfTy.char`, `OfTy.unit`).
 The functions of characters and of the unit type have parameters and results
 of these kinds, and the uninterpreted ones stay out of reach.
 
+### Floating-point numbers and rounding modes
+
+A variable of a floating-point type `FPType e s` is lowered to a variable of the
+unsigned bit-vectors of its `e + s` bits, and one of rounding modes to a
+variable of bit-vectors of 3 bits, the code of its mode (`LK.fp`, `LK.rm`,
+`rmCode`, `convEq`, `lowerV`), as the abstraction of what Logos doesn't read
+makes their sorts (`Inox/Opaque.lean`). Their values are those that Inox types
+(`OfTy.fp`, `OfTy.rm`). The operations on them are not lowered yet: a
+constraint with one is linked with its lowering trusted.
+
 ### Strings
 
 A variable of strings is a primitive variable, of the strings that Inox types

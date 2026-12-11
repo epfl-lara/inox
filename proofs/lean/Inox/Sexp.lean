@@ -79,7 +79,8 @@ def hexBits (a : String) : Option String :=
 
 /-- `e` with its testers `((_ is C) e)` and `(is-C e)` as cvc5 prints them in its proofs,
 `(is C e)`, likewise its extractions and extensions of bit-vectors `((_ extract i j) e)` as
-`(extract i j e)`, the conversions between bit-vectors and integers by their names of SMT-LIB 2.7,
+`(extract i j e)` and its conversions of floating-point numbers `((_ to_fp e s) rm x)` as
+`(to_fp e s rm x)`, the conversions between bit-vectors and integers by their names of SMT-LIB 2.7,
 hexadecimal literals in binary, the insertion of several elements into a set
 `(set.insert a b s)` as the insertions of each `(set.insert a (set.insert b s))`, and otherwise
 as it is. -/
@@ -99,6 +100,10 @@ partial def testers : Sexp → Sexp
     .expr (.atom "zero_extend" :: indices ++ [testers x])
   | .expr [.expr (.atom "_" :: .atom "sign_extend" :: indices), x] =>
     .expr (.atom "sign_extend" :: indices ++ [testers x])
+  | .expr (.expr (.atom "_" :: .atom op :: indices) :: args) =>
+    if ["to_fp", "to_fp_unsigned", "fp.to_sbv", "fp.to_ubv"].contains op then
+      .expr (.atom op :: indices ++ args.map testers)
+    else .expr (.expr (.atom "_" :: .atom op :: indices) :: args.map testers)
   | .expr (.atom op :: args) =>
     if op.startsWith "is-" then .expr (.atom "is" :: .atom (op.drop 3).toString :: args.map testers)
     else .expr (.atom op :: args.map testers)

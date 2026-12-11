@@ -26,7 +26,7 @@ checker's `(error S')`: the terms of a source are read by Logos. An error of ano
 refused.
 
 It refuses a symbol of which the session has no symbol or several, and lambdas,
-bags, string operations and floating points, which it doesn't lower.
+bags and string operations, which it doesn't lower.
 -/
 
 namespace Inox.Lowering
@@ -279,7 +279,11 @@ def same : List String := ["not", "and", "or", "=>", "xor", "=", "distinct", "<"
   "store", "/", "bv2nat", "ite", "select", "str.len", "str.++",
   "fp.lt", "fp.leq", "fp.gt", "fp.geq", "fp.eq", "fp.isNaN", "fp.isZero", "fp.isInfinite", "fp.isNormal",
   "fp.isSubnormal", "fp.isNegative", "fp.isPositive", "fp.neg", "fp.abs", "fp.add", "fp.sub", "fp.mul", "fp.div",
-  "fp.sqrt", "fp.rem", "fp.fma", "fp.roundToIntegral", "fp.min", "fp.max"]
+  "fp.sqrt", "fp.rem", "fp.fma", "fp.roundToIntegral", "fp.min", "fp.max", "fp.to_real"]
+/-- The special floating-point values of SMT-LIB, `(_ +zero e s)` and the like. -/
+def fpSpecials : List String := ["+zero", "-zero", "+oo", "-oo", "NaN"]
+/-- The indexed conversions of floating-point numbers of SMT-LIB. -/
+def fpConversions : List String := ["to_fp", "to_fp_unsigned", "fp.to_sbv", "fp.to_ubv"]
 def setOperations : List (String × String) := [("member", "set.member"), ("subset", "set.subset"),
   ("union", "set.union"), ("intersection", "set.inter"), ("setminus", "set.minus")]
 
@@ -387,7 +391,18 @@ where
     match e with
     | .expr [head@(.expr (.atom "_" :: .atom k :: _)), x] =>
       if ["int2bv", "zero_extend", "sign_extend", "extract"].contains k then pure (.expr [head, ← lower bound x])
+      else if fpConversions.contains k then pure (.expr [head, ← lower bound x])
       else pure (.expr [← t.symbol head none, ← lower bound x])
+    -- floating-point literals and special values, and the conversions of floating-point numbers,
+    -- which are SMT-LIB's own
+    | .expr (.atom "fp" :: args) =>
+      if args.all (fun a => match a with | .atom l => isLiteral l | _ => false) then pure e
+      else pure (applied (← t.symbol (.atom "fp") none) (← args.mapM (lower bound)))
+    | .expr [.atom "_", .atom k, .atom _, .atom _] =>
+      if fpSpecials.contains k then pure e else cannot e
+    | .expr (head@(.expr (.atom "_" :: .atom k :: _)) :: args) =>
+      if fpConversions.contains k then pure (.expr (head :: (← args.mapM (lower bound))))
+      else pure (applied (← t.symbol head none) (← args.mapM (lower bound)))
     | .expr [.atom "let", .expr bs, body] => do
       let bs ← bindings bs
       let values ← bs.mapM fun (x, v) => do pure (Sexp.expr [.atom x, ← lower bound v])

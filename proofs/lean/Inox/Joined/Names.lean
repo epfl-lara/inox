@@ -228,6 +228,11 @@ structure Link where
   of these function values: arguments of these types are lowered to the closures that apply their
   codes through these functions (`Inox.Lowered.mkClo`) -/
   gt : List (Id × Ty) := []
+  /-- the free functions that the operations on floating-point numbers of the input are lowered
+  to calls of, which Logos reads where it doesn't read floating-point numbers, with the operation
+  that they stand for on the bits of their arguments, whose graph is that operation
+  (`Inox.Lowered.FpFn.graph`) -/
+  fps : List (Id × Inox.Lowered.FpFn) := []
 
 /-- The types without refinements of the function values that the graphs of `gt` apply, with
 these graphs. -/
@@ -409,7 +414,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   ⟨ρ, N.funs.eraseDups, κ, σ, μ, N.apps.eraseDups,
     N.vars.eraseDups, ((τv ++ τf).eraseDups).map (fun (a, c, _) => (a, c)),
     ((τv ++ τf).eraseDups).map (fun (a, _, s) => (a, s)), N.unints.eraseDups, θu ++ θf, [], [],
-    N.rapps.eraseDups, [], [], [], [], []⟩
+    N.rapps.eraseDups, [], [], [], [], [], []⟩
 
 /-- The link of the input with the query that `pairs` finds. -/
 def Link.of (R : InputRead) (r : TermSteps) : Link := Link.ofNames R r (Link.found R r)
@@ -856,6 +861,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   finst f := L.θs.lookup f
   merges g := L.mg.any (·.1 == g)
   consts g := L.cs.any (·.1 == g)
+  fps g := (L.fps.find? (·.1 == g)).map (·.2)
   ctors c := L.κ.lookup c
   fields f := L.σ.lookup f
   kinds c := match L.κ.lookup c, lookup_ctor R.ctors c with
@@ -933,11 +939,14 @@ def varKindOfTy : Ty → LK
   | .BVType s w => .bv s w
   | .CharType => .char
   | .UnitType => .unit
+  | .FPType e s => .fp e s
+  | .RoundingModeType => .rm
+  | .RealType => .real
   | T => kindOfTy T
 
 /-- The types of the characters and of the unit type, whose values are lowered to others. -/
 def isConvTy : Ty → Bool
-  | .CharType | .UnitType => true
+  | .CharType | .UnitType | .FPType _ _ | .RoundingModeType => true
   | _ => false
 
 theorem varKindOfTy_plain {T : Ty} (h : isConvTy T = false) : (varKindOfTy T).plain = true := by
@@ -948,6 +957,8 @@ variable of Logos of the type `T'`: bit-vectors of 16 bits for the characters, a
 tuple for the unit type. -/
 def convEq (D : List Data) (M : List (Ty × Id)) : Ty → Ty → Bool
   | .CharType, .BVType s w => !s && w == 16
+  | .FPType e s, .BVType b w => !b && w == e + s && decide (0 < w)
+  | .RoundingModeType, .BVType b w => !b && w == 3
   | .UnitType, T => tupTyOk D M (.TupleType []) T
   | _, _ => false
 
