@@ -2910,11 +2910,11 @@ the second, and fails when one isn't.
 ## Captured environments
 
 A lambda or a proposition evaluates to a value that holds its term and the
-part of the environment that the term uses: the values of its free variables,
-and the types. Values of the same term in different scopes are then told
-apart only by the variables the term can see, and the bindings keep their
-order, so that looking up a variable of the term finds what it found in the
-whole environment. `occurs-free x e` holds when the variable `x` occurs in `e`
+part of the environment that the term uses: the bindings of its free
+variables, without those that other bindings hide, and the types. Values of
+the same term are then equal where its free variables have the same values,
+whatever else is in scope, and the bindings keep their order, so that looking
+up a variable of the term finds what it found in the whole environment. `occurs-free x e` holds when the variable `x` occurs in `e`
 outside the binders of `x`: `Let`, the parameters of `Lambda`, `Forall`,
 `PiType` and `SigmaType`, each of which also scopes over the types of the
 parameters after it, and the variable of a `RefinementType`.
@@ -2927,13 +2927,16 @@ parameters after it, and the variable of a `RefinementType`.
 
 (define (capture (env Env) (e Expr)) Env
   (match env
-    ((Env tys vars) (Env tys (trim-vars e vars)))))
+    ((Env tys vars) (Env tys (trim-vars e (Nil) vars)))))
 
-(define (trim-vars (e Expr) (vars (List Binding))) (List Binding)
+;; the bindings of the free variables of `e`, but those that the bindings before hide
+(define (trim-vars (e Expr) (seen (List Id)) (vars (List Binding))) (List Binding)
   (match vars
     ((Nil) (Nil))
     ((Cons (Binding y v) rest)
-      (if (occurs-free y e) (Cons (Binding y v) (trim-vars e rest)) (trim-vars e rest)))))
+      (if (and (occurs-free y e) (not (mem-id y seen)))
+        (Cons (Binding y v) (trim-vars e (Cons y seen) rest))
+        (trim-vars e (Cons y seen) rest)))))
 
 (define (occurs-free (x Id) (e Expr)) Bool
   :cases e)

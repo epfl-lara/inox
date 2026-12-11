@@ -3537,16 +3537,16 @@ object Semantics {
 
     def capture(env: Env, e: Expr): Env =
       ((env) match {
-        case Env(tys, vars) => Env(tys, trim_vars(e, vars))
+        case Env(tys, vars) => Env(tys, trim_vars(e, Nil(), vars))
       })
 
-    def trim_vars(e: Expr, vars: List[Binding]): List[Binding] =
+    def trim_vars(e: Expr, seen: List[Id], vars: List[Binding]): List[Binding] =
       ((vars) match {
         case Nil() => Nil()
-        case Cons(Binding(y, v), rest) => (if (occurs_free(y, e)) {
-            Cons(Binding(y, v), trim_vars(e, rest))
+        case Cons(Binding(y, v), rest) => (if ((occurs_free(y, e) && !(mem_id(y, seen)))) {
+            Cons(Binding(y, v), trim_vars(e, Cons(y, seen), rest))
           } else {
-            trim_vars(e, rest)
+            trim_vars(e, Cons(y, seen), rest)
           })
       })
 

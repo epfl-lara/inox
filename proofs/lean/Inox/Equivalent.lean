@@ -621,18 +621,22 @@ theorem fr_expr {e f : Expr} {ps : List IdPair} (h : pair_expr [] e f = some ps)
 
 /-- The environment of a closure gives its free variables the values that the whole one does. -/
 theorem lookup_trim {x : Id} {e : Expr} (h : occurs_free x e = true) :
-    ∀ vars : List Binding, lookup_var (trim_vars e vars) x = lookup_var vars x
-  | [] => by simp [trim_vars, lookup_var]
-  | .Binding y v :: vars => by
+    ∀ (seen : List Id), mem_id x seen = false → ∀ vars : List Binding,
+      lookup_var (trim_vars e seen vars) x = lookup_var vars x
+  | _, _, [] => by simp [trim_vars, lookup_var]
+  | seen, hs, .Binding y v :: vars => by
+    have ih : x ≠ y → lookup_var (trim_vars e (y :: seen) vars) x = lookup_var vars x :=
+      fun hxy => lookup_trim h (y :: seen) (by simp [mem_id, hxy, hs]) vars
     simp only [trim_vars]
     split
-    · simp only [lookup_var]; split <;> simp [lookup_trim h vars]
-    · rename_i hy
+    · simp only [lookup_var]; split
+      · rfl
+      · next hxy => exact ih hxy
+    · next hy =>
       simp only [lookup_var]
       split
-      · rename_i hxy; subst hxy; exact absurd h hy
-      · exact lookup_trim h vars
-
+      · next hxy => subst hxy; exact absurd ⟨h, by simp [hs]⟩ hy
+      · next hxy => exact ih hxy
 
 /-! ## The values of paired variables -/
 
@@ -1631,11 +1635,11 @@ theorem G.cons {rho : List IdPair} {v1 v2 : List Binding} {a : Option (List IdPa
 captures of the match. -/
 theorem captures_trim {e f : Expr} {xs : List IdPair} {v1 v2 : List Binding}
     (h : pair_expr [] e f = some xs) (hc : equiv_captures xs v1 v2 = true) :
-    equiv_captures xs (trim_vars e v1) (trim_vars f v2) = true := by
+    equiv_captures xs (trim_vars e [] v1) (trim_vars f [] v2) = true := by
   rw [captures_iff] at hc ⊢
   intro x y hm
   obtain ⟨h1, h2⟩ := fr_expr h hm
-  rw [lookup_eq, lookup_trim h1, lookup_trim h2, ← lookup_eq]
+  rw [lookup_eq, lookup_trim h1 [] rfl, lookup_trim h2 [] rfl, ← lookup_eq]
   exact hc x y hm
 
 /-- Two lambdas that match under `rho` have equivalent closures. -/

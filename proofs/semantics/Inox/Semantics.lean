@@ -776,20 +776,20 @@ def occurs_free_params (x : Id) (ps : List Param) : Bool :=
     ((occurs_free_type x t) || ((!(decide (x = y))) && (occurs_free_params x rest))))
 end
 
-def trim_vars (e : Expr) (vars : List Binding) : List Binding :=
+def trim_vars (e : Expr) (seen : List Id) (vars : List Binding) : List Binding :=
   (match vars with
   | List.nil =>
     List.nil
   | (List.cons (Binding.Binding y v) rest) =>
-    (if _h : (occurs_free y e) = true then
-      (List.cons (Binding.Binding y v) (trim_vars e rest))
+    (if _h : ((occurs_free y e) = true) ∧ (¬ ((mem_id y seen) = true)) then
+      (List.cons (Binding.Binding y v) (trim_vars e (List.cons y seen) rest))
     else
-      (trim_vars e rest)))
+      (trim_vars e (List.cons y seen) rest)))
 
 def capture (env : Env) (e : Expr) : Env :=
   (match env with
   | (Env.Env tys vars) =>
-    (Env.Env tys (trim_vars e vars)))
+    (Env.Env tys (trim_vars e List.nil vars)))
 
 def lookup_interpretation (is : List Interpretation) (f : Id) (tps : List Ty) : Result Interpretation :=
   (match is with
