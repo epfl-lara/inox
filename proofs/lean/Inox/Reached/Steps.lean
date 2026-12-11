@@ -2130,7 +2130,7 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
     (hpq : ∀ q ∈ propQuery r, PTy D S true Γ q ∧ ∃ n, ftruth G O P n env q = .Ok true)
     {t : Term}
     (hRr : RrOk G O P D S Rr) {typed : Bool}
-    (hTy : typed = true → ∀ x A, simpleTy A = true → Γ.lookup x = some A → ∃ w,
+    (hTy : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
       lookup_var (env_vars env) x = .Ok w ∧ O.Det (.has_type P env w A) true)
     (hRa : RaOk G O P D S env Ra)
     (hL : ∀ e ∈ Ls, LamBody G O P D S Γ env e)
@@ -2514,7 +2514,7 @@ theorem fieldClauses_sound {O : Oracle} (hO : O.Sound) (hty : LogosTyping) {r : 
     {M : SmtModel} (hwf : model_wf M)
     (hE : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env)
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
-    (hTy : typed = true → ∀ x A, simpleTy A = true →
+    (hTy : typed = true → ∀ x A, flatTy A = true →
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some A → ∃ w,
         lookup_var (env_vars env) x = .Ok w ∧ O.Det (.has_type P env w A) true)
     {c : SmtTerm} (hc : c ∈ fieldClauses r R typed) : __smtx_model_eval M c = .Boolean true := by
@@ -2546,7 +2546,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hpq : ∀ q ∈ propQuery r, PTy D S true Γ q ∧ ∃ n, ftruth G O P n env q = .Ok true)
     {t : Term}
     (hRr : RrOk G O P D S Rr) {typed : Bool}
-    (hTy : typed = true → ∀ x A, simpleTy A = true → Γ.lookup x = some A → ∃ w,
+    (hTy : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
       lookup_var (env_vars env) x = .Ok w ∧ O.Det (.has_type P env w A) true)
     (hRa : RaOk G O P D S env Ra)
     (hL : ∀ e ∈ Ls, LamBody G O P D S Γ env e)

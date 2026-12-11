@@ -801,7 +801,10 @@ none is, and the input is first checked without assuming any (`linkCheck`).
   value that the value of the query is lowered from (`upV`), which Inox gives
   the type of the parameter where Logos gives the value its type, as the fields
   of the datatype of Logos are of the types of those of the input, refinements
-  included (`up_typed`).
+  included (`up_typed`). Where no variable or construction of the input gives
+  an instance of the parameter's sort, such as `List[{y > 0}]`, its datatype
+  is matched with that of the parameter of the same name of the quantifier of
+  the query (`qSortPair`).
 - **Type parameters.** The datatype of the input may have type parameters, of
   type arguments of integers, Booleans, their refinements and such datatypes
   (`argTys`): the fields are then checked in an environment of the type
@@ -1317,7 +1320,8 @@ A typing of an element of a domain under a binder, such as the guard
 `((as typing!k T) "contract-domain" w)` of a quantifier, is part of the
 formula: where `T` is a refinement of the integers or the Booleans, the source
 expressions read it as its predicate at the element (`refinedPred`), and as
-`true` otherwise.
+`true` otherwise. The lowering then doesn't guard the body by the predicate of
+the parameter's refinement a second time (`guardedVars`).
 
 ## Inputs with bags ([`BagInput/`](../Inox/BagInput/Sound.lean))
 

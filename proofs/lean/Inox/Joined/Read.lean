@@ -455,7 +455,7 @@ def funKinds (τ : List (Id × Id)) (fg cg : List (Ty × Id)) : Ty → Option (L
 /-- A type of a field of a sort of `S`: the integers, a sort `s` of `S` at the type arguments
 `A s`, or a refinement of one of those. -/
 def plainField (S : List Id) (A : Id → List Ty) : Ty → Bool
-  | .IntegerType => true
+  | .IntegerType | .BooleanType => true
   | .ADTType s Us => S.contains s && tysEqB Us (A s)
   | .RefinementType _ T _ => plainField S A T
   | _ => false
@@ -565,7 +565,7 @@ def paramName : Param → Id
 
 /-- Two kinds that are the same, other than of tuples. -/
 def kindEq : LK → LK → Bool
-  | .int, .int | .prim, .prim | .any, .any => true
+  | .int, .int | .prim, .prim | .any, .any | .bool, .bool => true
   | .data s, .data s' => s == s'
   | .code g, .code g' => g == g'
   | _, _ => false
