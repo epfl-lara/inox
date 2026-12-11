@@ -232,6 +232,16 @@ def funNote (S : LSig) (Γ : Id → Option (Expr × LK)) (a' : Expr) : Expr → 
           s!"{((es.zip es').zip ks).map fun ((x, x'), k) => lowersCheck S 1000 Γ x x' k}"
       | _, _ => "none"
     s!" (funs {h} ↦ {g}, inl {(S.inl h).isSome})"
+  | .Equals (.ADTSelector a f) _ =>
+    let fk := match S.fieldKinds f with
+      | some (s, k) => s!"{s} {lkStr k}"
+      | none => "none"
+    let ak := match a with
+      | .Variable x => match Γ x with
+        | some (_, k) => lkStr k
+        | none => "unbound"
+      | _ => "?"
+    s!" [fieldKinds {f} = {fk}, fields {S.fields f}, var kind {ak}]"
   | _ => ""
 
 /-- The check of `linkCheckAt` that the variable `y` of the query, of type `T`, is typed as the

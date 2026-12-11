@@ -429,7 +429,7 @@ theorem no_input_solution_bags {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
     {R0 Re : InputRead} {L0 : Link}
     (hreached : reachedCheckU r (L0.refinements Re) (resultRefsOf Re r L0) L0.fnT.isEmpty
       (appRefsOf Re r L0) [] [] (witFlag Re r L0) = true) (hplain : plainCheck r = true)
-    {sk ms : Bool} (_hR0 : readInput certificate sk ms = .ok R0)
+    {sk ms gd : Bool} (_hR0 : readInput certificate sk ms gd = .ok R0)
     (_hRe : readInput (encodedInput certificate) sk ms true = .ok Re)
     (hlink : linkCheck Re r L0 = true) (htyped : typedCheck Re r L0 = true)
     (hft : Re.funTysOk = true) (hfnT : fnTCheck Re r L0 = true)
@@ -469,7 +469,7 @@ theorem no_input_solution_bagsTr {O : Oracle} (sound : LogosSound) (hO : O.Sound
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
     (hplain : plainCheck r = true)
     (htrustF : InputTrusted O Re r L0)
-    {sk ms : Bool} (_hR0 : readInput certificate sk ms = .ok R0)
+    {sk ms gd : Bool} (_hR0 : readInput certificate sk ms gd = .ok R0)
     (_hRe : readInput (encodedInput certificate) sk ms true = .ok Re)
     (hlink : linkCheck Re r L0 = true) (htyped : typedCheck Re r L0 = true)
     (hft : Re.funTysOk = true) (hfnT : fnTCheck Re r L0 = true)

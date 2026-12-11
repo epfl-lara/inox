@@ -3385,7 +3385,8 @@ def encodedInput (certificate : Sexp) : Sexp :=
 over the sorts that are read, that of a datatype or that of the invariant of a datatype, which
 is the function `s$inv` of the datatype `s`, and every constraint is read. With `setKinds`, the
 parameters and the results of the functions of sets and maps have the kinds of sets and maps,
-of sets related member by member with `msets`. -/
+of sets related member by member with `msets`. With `genData`, the parameters and the results of
+the instances of datatypes with type parameters have the kinds of their datatypes. -/
 def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := false)
     (genData : Bool := false) :
     Except String InputRead := do

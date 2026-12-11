@@ -622,7 +622,7 @@ theorem no_input_solution_cx {O : Oracle} (sound : LogosSound) (hO : O.Sound) (h
     (hall : r.facts.all (justCovered r (reachedCoveredT r (L.refinements R)
       (Joined.resultRefsOf R r L) L.fnT.isEmpty (Joined.appRefsOf R r L) [] [] (Joined.witFlag R r L))) = true)
     (hcx : cxCheck R r L = true)
-    {sk ms : Bool} (hR : Joined.readInput certificate sk ms = .ok R)
+    {sk ms gd : Bool} (hR : Joined.readInput certificate sk ms gd = .ok R)
     (hlink : Joined.linkCheck R r L = true) (htyped : Joined.typedCheck R r L = true)
     (hft : R.funTysOk = true) (hfnT : Joined.fnTCheck R r L = true)
     (hTQ : O.TypingWF (Joined.linkProgram R r L)) :

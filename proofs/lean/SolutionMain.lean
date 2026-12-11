@@ -152,6 +152,7 @@ structure Read where
   functions, which `no_input_solution` is also tried with -/
   inputSets : Thunk (Except String Inox.Joined.InputRead)
   inputMsets : Thunk (Except String Inox.Joined.InputRead)
+  inputGen : Thunk (Except String Inox.Joined.InputRead)
 
 /-- The sorts of the script that the certificate's table of the solver's symbols gives a type of
 tuples: the names that the terms are read back with as tuples (`termSteps`), a hint that nothing
@@ -335,7 +336,8 @@ def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
     | .error _ => []
   { logos, accepted, steps, cover, flags, input := Inox.Joined.readInput certificate,
     inputSets := Thunk.mk fun _ => Inox.Joined.readInput certificate true,
-    inputMsets := Thunk.mk fun _ => Inox.Joined.readInput certificate true true }
+    inputMsets := Thunk.mk fun _ => Inox.Joined.readInput certificate true true,
+    inputGen := Thunk.mk fun _ => Inox.Joined.readInput certificate true false true }
 
 /-- The readings of a certificate: without tuples, and, where its table names datatypes of
 tuples, with these read back as tuples. -/
@@ -525,25 +527,35 @@ def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.J
 /-- `joinedAt` of the input as it is read, or, where that trusts something, of the input read
 with the kinds of sets and maps for the parameters and the results of its functions, where it
 has such kinds and that trusts less, or, where that still trusts something, of the input read
-with the kinds of sets related member by member, where it has sets and that trusts less. -/
+with the kinds of sets related member by member, where it has sets and that trusts less, or,
+where that still trusts something, of the input read with the kinds of datatypes for the instances
+of datatypes with type parameters, where that changes kinds and trusts less. -/
 def joinedRead (certificate : Logos.Sexp) (d : Read)
     (heuristic : Bool := false) : Bool × Nat × String :=
+  let better (c best : Bool × Nat × String) := if c.1 && (!best.1 || c.2.1 < best.2.1) then c else best
+  let done (best : Bool × Nat × String) := best.1 && best.2.1 == 0
   let a := joinedAt certificate d d.input heuristic
   let differs := match d.inputSets.get with
     | .ok R => R.sigs.any fun (_, ks, k) =>
       (k :: ks).any fun | .set _ | .map _ _ => true | _ => false
     | .error _ => false
-  if (a.1 && a.2.1 == 0) || !differs then a
-  else
-    let b := joinedAt certificate d d.inputSets.get heuristic
-    let best := if b.1 && (!a.1 || b.2.1 < a.2.1) then b else a
-    let msets := match d.inputMsets.get with
-      | .ok R => R.sigs.any fun (_, ks, k) => (k :: ks).any fun | .mset _ => true | _ => false
-      | .error _ => false
-    if (best.1 && best.2.1 == 0) || !msets then best
-    else
-      let c := joinedAt certificate d d.inputMsets.get heuristic
-      if c.1 && (!best.1 || c.2.1 < best.2.1) then c else best
+  let best := if done a || !differs then a
+    else better (joinedAt certificate d d.inputSets.get heuristic) a
+  let msets := differs && match d.inputMsets.get with
+    | .ok R => R.sigs.any fun (_, ks, k) => (k :: ks).any fun | .mset _ => true | _ => false
+    | .error _ => false
+  let best := if done best || !msets then best
+    else better (joinedAt certificate d d.inputMsets.get heuristic) best
+  -- the parameters and the results of the instances of datatypes with type parameters, of the
+  -- kinds of their datatypes
+  let gen := match d.inputSets.get, d.inputGen.get with
+    | .ok R, .ok R' =>
+      let datas (R : Inox.Joined.InputRead) := R.sigs.foldl (fun n (_, ks, k) =>
+        n + ((k :: ks).filter fun | .data _ => true | _ => false).length) 0
+      datas R != datas R'
+    | _, _ => false
+  if done best || !gen then best
+  else better (joinedAt certificate d d.inputGen.get heuristic) best
 
 /-- `joinedRead`, or, where that trusts something, `joinedAt` of the encoded input, where a solution
 of the input with bags gives one of it (`Inox.BagInput.check`) and the theorem on it is
