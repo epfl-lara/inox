@@ -309,6 +309,14 @@ partial def absTerm (loc : List (String × Sexp)) (t : Sexp) : M Sexp := do
         | "ninf" => fpBits "1" (ones e) (zeros (s - 1))
         | _ => fpBits "0" (ones e) ("1" ++ zeros (s - 2)))
     | _, _, _ => return t
+  -- the bits of a rounding mode in cvc5's reduction of floating-point numbers to bit-vectors,
+  -- `(@fp.RMBITBLAST r)`, one for each of the five rounding modes: the application of a function
+  -- of its own, `inox.fprmbits`, of the rounding modes, to the bit-vectors of 5 bits
+  | .expr [.atom "@fp.RMBITBLAST", r] =>
+    let r' ← absTerm loc r
+    declareFun "inox.fprmbits" [← absSort (.atom "RoundingMode")]
+      (.expr [.atom "_", .atom "BitVec", .atom "5"])
+    return .expr [.atom "inox.fprmbits", r']
   -- a skolem of cvc5's reduction of floating-point numbers to bit-vectors, `(@fp.SIGN S)`, which
   -- cvc5 prints with its sort but without the term it is of, so that two of them can't be told
   -- apart: each occurrence is a constant of its own, which steps make values at which what cvc5
