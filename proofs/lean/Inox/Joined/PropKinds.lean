@@ -123,4 +123,10 @@ def fkA (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γt : List (I
   fkL R L D S Γt a a' k && Inox.Lowered.lowersCheck (L.sig R) 1000 (L.ctx R) a a' k ||
     fkLam R L D S Γt a a' k
 
+/-- `fkA` where the input has extensional equalities of function values: where it hasn't, there
+are none to lower. -/
+def fkX (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γt : List (Id × Ty))
+    (a a' : Expr) (k : LK) : Bool :=
+  R.extEq && fkA R L D S Γt a a' k
+
 end Inox.Joined
