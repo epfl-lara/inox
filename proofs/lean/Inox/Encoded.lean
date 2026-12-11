@@ -1943,13 +1943,13 @@ open Classical in
 theorem inhab_det (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : Inhab Te t)
     (Q : Program) (tys : List TypeBinding) (vars : List Binding) (hT : O.resolve tys Te = T0) :
     ∃ v, O.Det (.has_type Q (.Env tys vars) v t) true := by
-  have hel : O.Det (.has_type Q (.Env tys vars) (valOf T0) Te) true :=
+  have hel : ∀ Q, O.Det (.has_type Q (.Env tys vars) (valOf T0) Te) true := fun Q =>
     hO.det_true (has_type_simple_wf hO Q hs _ tys vars _ hT)
       (by rw [Oracle.answer, has_type_simple hO Q hs _ tys vars _ hT]; exact valOf_typed hO Q hs)
   cases h with
   | int => exact ⟨.IntV 0, Oracle.Det.leaf fun _ _ => rfl⟩
   | bool => exact ⟨.BoolV true, Oracle.Det.leaf fun _ _ => rfl⟩
-  | @elem a h => subst h; exact ⟨valOf T0, hel⟩
+  | @elem a h => subst h; exact ⟨valOf T0, hel Q⟩
   | @fn ts t ht =>
     have hpl : erase t = t := by
       rcases ht with rfl | rfl | rfl
@@ -1958,10 +1958,10 @@ theorem inhab_det (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : I
       · exact erase_of_simple hO hs tys _ hT
     have pick : ∃ T1, (∀ (Q : Program) (fuel : Int) (env : Env),
         eval O Q fuel env (litOf T1) = .Ok (valOf T1)) ∧
-          O.Det (.has_type Q (.Env tys vars) (valOf T1) t) true := by
+          ∀ Q, O.Det (.has_type Q (.Env tys vars) (valOf T1) t) true := by
       rcases ht with rfl | rfl | rfl
-      · exact ⟨.IntegerType, fun _ _ _ => litOf_eval _ _ _ _, Oracle.Det.leaf fun _ _ => rfl⟩
-      · exact ⟨.BooleanType, fun _ _ _ => litOf_eval _ _ _ _, Oracle.Det.leaf fun _ _ => rfl⟩
+      · exact ⟨.IntegerType, fun _ _ _ => litOf_eval _ _ _ _, fun _ => Oracle.Det.leaf fun _ _ => rfl⟩
+      · exact ⟨.BooleanType, fun _ _ _ => litOf_eval _ _ _ _, fun _ => Oracle.Det.leaf fun _ _ => rfl⟩
       · exact ⟨T0, fun _ _ _ => litOf_eval _ _ _ _, hel⟩
     obtain ⟨T1, he, hty⟩ := pick
     refine ⟨.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env tys []), ?_⟩
@@ -1972,7 +1972,8 @@ theorem inhab_det (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : I
     have hfh : O.Det (.function_has_type Q (.Env tys vars)
         (.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env tys [])) ts t) true := by
       apply Oracle.Det.step; intro qa hqa
-      have hq := hqa _ _ hty
+      have hq := hqa _ _ (hty Q)
+      have hq' := hqa _ _ (hty (shape_program Q))
       simp only [Oracle.rhsWith]
       refine decide_eq_true (fun vs fuel r => ?_)
       simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
@@ -1986,7 +1987,7 @@ theorem inhab_det (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : I
           · split at ha <;> first | cases ha | (rw [he] at ha; exact (Result.Ok.inj ha).symm)
         subst hr
         rw [hpl]
-        exact ⟨.inr hq, .inr hq⟩
+        exact ⟨.inr hq', .inr hq, .inr hq⟩
       · left; exact ha
     apply Oracle.Det.step; intro qa hqa
     simp only [Oracle.rhsWith, param_types_map, env_types, decide_true, Bool.true_and,

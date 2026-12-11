@@ -2178,6 +2178,29 @@ model rather than by the program.
     ((Nil) us)
     ((Cons t rest) (Cons t (append-types rest us)))))
 
+;; the program whose constructors have their field types without their
+;; refinements, and whose sorts have no invariants: the values of a type in it
+;; are those of the type's shape
+(define (shape-program (P Program)) Program
+  (match P
+    ((Program fs cs ss is eq ft) (Program fs (shape-ctors cs) (shape-sorts ss) is eq ft))))
+
+(define (shape-ctors (cs (List Constructor))) (List Constructor)
+  (match cs
+    ((Nil) (Nil))
+    ((Cons (Constructor c s fields) rest)
+      (Cons (Constructor c s (shape-params fields)) (shape-ctors rest)))))
+
+(define (shape-params (ps (List Param))) (List Param)
+  (match ps
+    ((Nil) (Nil))
+    ((Cons (Param x t) rest) (Cons (Param x (erase t)) (shape-params rest)))))
+
+(define (shape-sorts (ss (List Sort))) (List Sort)
+  (match ss
+    ((Nil) (Nil))
+    ((Cons (Sort s tparams _ eq) rest) (Cons (Sort s tparams (None) eq) (shape-sorts rest)))))
+
 (define (lookup-interpretation (is (List Interpretation)) (f Id) (tps (List Type))) (Result Interpretation)
   (match is
     ((Nil) (Stuck))
@@ -2221,7 +2244,14 @@ these types, its value on an input of the parameter types without their
 refinements (`erase`), where it has one, is of the result type without its
 refinements: a lambda of `{x: Int | x > 0} => {y: Int | y > 0}` applied to `0`
 may return `0`, but not a Boolean, as the body of a lambda is of the type of
-its result whatever the refinements say. The types of the parameters matter
+its result whatever the refinements say. The same goes for the refinements
+inside the types, those of the fields of constructors and the invariants of
+sorts: on an input of the shapes of the parameter types, their values
+without any refinements or invariants (`shape-program`), the value is of the
+shape of the result type. A
+function of `Box => Int`, where the field of `Box` is positive, may return any
+integer on a `Box` of `0`, but not a Boolean, as Inox's encoding of the
+function as a total function on all values of the sort assumes. The types of the parameters matter
 because the extensional equality of closures compares them on the inputs of
 the types of the first one's parameters, without their refinements: a closure
 of other parameter types would equal a lambda while disagreeing with it on
@@ -2406,16 +2436,22 @@ its negation.
 (define (function-has-type (P Program) (env Env) (f Value) (from (List Type)) (to Type)) Bool
   (forall ((vs (List Value)) (fuel Int) (r Value))
     (or (not (= (apply P fuel f vs) (Ok r)))
-      (and (or (not (have-types P env vs (erase-all from))) (has-type P env r (erase to)))
-        (or (not (have-types P env vs from)) (has-type P env r to))))))
+      (and
+        (or (not (have-types (shape-program P) env vs (erase-all from)))
+          (has-type (shape-program P) env r (erase to)))
+        (and (or (not (have-types P env vs (erase-all from))) (has-type P env r (erase to)))
+          (or (not (have-types P env vs from)) (has-type P env r to)))))))
 
 (define (pi-has-type (P Program) (env Env) (f Value) (ps (List Param)) (to Type)) Bool
   (forall ((vs (List Value)) (fuel Int) (r Value) (bs (List Binding)))
     (or (not (and (= (bind-all (param-ids ps) vs) (Ok bs)) (= (apply P fuel f vs) (Ok r))))
       (and
-        (or (not (have-types P env vs (erase-params ps))) (has-type P env r (erase to)))
-        (or (not (params-have-types P env vs ps))
-          (has-type P (Env (env-types env) (append-env bs (env-vars env))) r to))))))
+        (or (not (have-types (shape-program P) env vs (erase-params ps)))
+          (has-type (shape-program P) env r (erase to)))
+        (and
+          (or (not (have-types P env vs (erase-params ps))) (has-type P env r (erase to)))
+          (or (not (params-have-types P env vs ps))
+            (has-type P (Env (env-types env) (append-env bs (env-vars env))) r to)))))))
 
 ;; under `TotalFunctions`, `f` has a value on every input of the types `from`
 (define (function-terminates (P Program) (env Env) (f Value) (from (List Type))) Bool
