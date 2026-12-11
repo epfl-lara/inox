@@ -50,6 +50,8 @@ structure St where
   env : Std.HashMap String Sexp := {}
   /-- the sort of the result of each function, constructor and selector of the certificate -/
   rets : Std.HashMap String Sexp := {}
+  /-- how many skolems of floating-point numbers it has made constants (`absTerm`) -/
+  skolems : Nat := 0
 
 abbrev M := StateM St
 
@@ -298,6 +300,18 @@ partial def absTerm (loc : List (String × Sexp)) (t : Sexp) : M Sexp := do
         | "ninf" => fpBits "1" (ones e) (zeros (s - 1))
         | _ => fpBits "0" (ones e) ("1" ++ zeros (s - 2)))
     | _, _, _ => return t
+  -- a skolem of cvc5's reduction of floating-point numbers to bit-vectors, `(@fp.SIGN S)`, which
+  -- cvc5 prints with its sort but without the term it is of, so that two of them can't be told
+  -- apart: each occurrence is a constant of its own, which steps make values at which what cvc5
+  -- concludes of them holds, where some values make it hold (`witnessSteps`)
+  | .expr [.atom k, S] =>
+    if k.startsWith "@fp." then
+      let i := (← get).skolems
+      modify fun st => { st with skolems := i + 1 }
+      let name := s!"inox.fpsk!{i}"
+      declareFun name [] (← absSort S)
+      return .atom name
+    else absApp loc t
   | .expr (.atom "!" :: e :: attrs) => return .expr (.atom "!" :: (← absTerm loc e) :: attrs)
   | .expr [.atom "as", x, S] => return .expr [.atom "as", ← absTerm loc x, ← absSort S]
   | .expr [.atom "let", .expr binds, body] =>

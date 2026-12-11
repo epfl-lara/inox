@@ -1545,6 +1545,25 @@ def abstractConst (k ψ : Term) : Term :=
       (replaceAll [(k, x)] ψ)
   | _ => ψ
 
+/-- Steps that make the constants `ks` values at which the facts `φs` hold, where some values do:
+for each constant `k`, from the first, the counterexample (`Step.skolem`) of the quantifier over
+`k` of the negation of the conjunction of the facts with the constants after `k` bound, by a
+variable of their own. The clause of the step of `k` states that the conjunction, with the
+constants after `k` bound, holds at `k` where it holds at some value of `k`: together, the
+clauses state that the facts hold where some values of the constants make them hold. -/
+def witnessSteps (ks φs : List Term) : List Step :=
+  match φs with
+  | [] => []
+  | φ :: rest =>
+    (ks.zipIdx.foldr (fun (k, i) (acc, g) => match k with
+      | .UConst _ T =>
+        let x := Term.Var (.String (SmtEval.native_string_lit s!"witness!x{i}")) T
+        let ψ := Term.Apply (.UOp .not) g
+        let q := Term.Apply (.Apply (.UOp .forall) (.Apply (.Apply .__eo_List_cons x)
+          .__eo_List_nil)) (replaceAll [(k, x)] ψ)
+        (Step.skolem k q ψ :: acc, Term.Apply (.UOp .not) q)
+      | _ => (acc, g)) ([], rest.foldl Extend.mkAnd φ)).1
+
 /-- The counterexample `k` of the instance `(=> true ψ)` of a quantifier of one variable, with the
 quantifier, where the certificate states that `k` is the constant numbered `n`: if `ψ` mentions
 it, every other constant of `ψ` is one that a clause of `names` mentions or a step of `fresh`
@@ -1815,15 +1834,16 @@ def condTerms : Term → List Term
 
 /-- The names that Logos reads the symbols that the checker declares for what it doesn't read
 (`Inox/Opaque.lean`), whose names start with `inox.`, with: Logos names the `i`-th constant or
-function that the declarations declare `@u.i`. -/
-def opaqueNames (checked : Checked) : Std.HashSet SmtEval.native_String := Id.run do
+function that the declarations declare `@u.i`; those whose names start with `pre`. -/
+def opaqueNames (checked : Checked) (pre : String := "inox.") :
+    Std.HashSet SmtEval.native_String := Id.run do
   let mut i := 0
   let mut out : Std.HashSet SmtEval.native_String := {}
   for c in declarations checked do
     match c with
     | .expr (.atom "declare-const" :: .atom n :: _) | .expr (.atom "declare-fun" :: .atom n :: _) =>
       i := i + 1
-      if n.startsWith "inox." then out := out.insert (s!"@u.{i}".toList.map Char.toNat)
+      if n.startsWith pre then out := out.insert (s!"@u.{i}".toList.map Char.toNat)
     | _ => pure ()
   return out
 
@@ -1901,7 +1921,16 @@ def termSteps (checked : Checked) (tups : List SmtEval.native_String := [])
       let names := opaqueNames checked
       let (opq, trusted) := (trustedTerms checked).zip checked.trusted |>.partition
         fun (t, _) => !names.isEmpty && mentionsAny names t
+      -- the skolems of floating-point numbers that cvc5 prints without their terms are
+      -- constants of their own (`Inox/Opaque.lean`), of which what it concludes holds at their
+      -- values: values at which it holds, where some are (`witnessSteps`)
+      let sks := opaqueNames checked "inox.fpsk!"
+      let skFacts := if sks.isEmpty then [] else (opq.map (·.1)).filter (mentionsAny sks)
+      let ks := (skFacts.foldl constTerms []).filter fun k => match asConst (__eo_to_smt k) with
+        | some (s, _) => sks.contains s
+        | none => false
       { r with assums, query, base := r.base ++ conds, trusted := trusted.map (·.1), fns,
+               fresh := r.fresh ++ witnessSteps ks skFacts,
                facts := r.facts ++ opq.map (·.1),
                kinds := r.kinds ++ opq.map fun (_, c) => ("Trusted", c),
                tags := r.tags ++ opq.map fun _ => none }
