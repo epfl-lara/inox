@@ -46,7 +46,9 @@ hypothesis literals (`root_sat`, `hypothesis_sat`) and of `Enables`
 reads from a proof and to `Satisfies`: a model of a list of assumptions extends
 to a model of the list with the clauses of a fresh-symbol rule appended
 (`define_extends`, `define_guarded_extends`, `root_extends`,
-`hypothesis_extends`, `enables_extends`), and so to one of the list with the
+`hypothesis_extends`, `enables_extends`, and `outside_extends`, whose integer,
+real or string is in none of a list of sets, which exists as the sets of Logos
+are finite maps and these sorts are infinite), and so to one of the list with the
 clauses of a sequence of such steps (`extend_sat`, `no_model_of_extend`). What
 a step requires is static and decidable: its constant is not mentioned by the
 assumptions before it nor by the other terms of its clauses, and its clauses

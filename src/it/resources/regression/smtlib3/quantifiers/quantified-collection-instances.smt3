@@ -1,0 +1,47 @@
+; A quantifier that reads a set or a map at its quantified variables is instantiated at the keys
+; of the sets and maps it reads, and at an element outside of its sets of integers, reals or strings,
+; which are infinite, while the sets are finite.
+(set-info :status unsat)
+; a singleton set does not contain every integer
+(push 1)
+(assert (forall ((y Int)) (member y (insert (as emptyset Int) 1))))
+(check-sat)
+(pop 1)
+; it contains the integer `1`
+(push 1)
+(assert (forall ((y Int)) (not (member y (insert (as emptyset Int) 1)))))
+(check-sat)
+(pop 1)
+; no set contains every integer
+(declare-const s (Set Int))
+(push 1)
+(assert (forall ((y Int)) (member y s)))
+(check-sat)
+(pop 1)
+; the updated key of a map is read
+(declare-const m (Array Int Int))
+(push 1)
+(assert (forall ((y Int)) (= (select (store m 1 5) y) 0)))
+(check-sat)
+(pop 1)
+(push 1)
+(assert (forall ((y Int)) (= (select (store ((as const (Array Int Int)) 0) 1 5) y) 0)))
+(check-sat)
+(pop 1)
+; the reals and the strings are infinite too
+(push 1)
+(assert (forall ((y Real)) (member y (insert (as emptyset Real) 1.0))))
+(check-sat)
+(pop 1)
+(declare-const u (Set String))
+(push 1)
+(assert (forall ((y String)) (member y u)))
+(check-sat)
+(pop 1)
+; a finite map is read at its keys, as is the map that equals it
+(declare-const mm (Array Int Int))
+(push 1)
+(assert (= mm (store ((as const (Array Int Int)) 0) 1 5)))
+(assert (forall ((y Int)) (= (select mm y) 0)))
+(check-sat)
+(pop 1)

@@ -667,6 +667,10 @@ open Smtm
 def mkEq (a b : Term) : Term := Term.Apply (Term.Apply (Term.UOp UserOp.eq) a) b
 /-- `(=> a b)` -/
 def mkImp (a b : Term) : Term := Term.Apply (Term.Apply (Term.UOp UserOp.imp) a) b
+/-- `(not (set.member c S))` -/
+def mkNotMember (c S : Term) : Term :=
+  Term.Apply (Term.UOp UserOp.not) (Term.Apply (Term.Apply (Term.UOp UserOp.set_member) c) S)
+
 /-- `(and a b)` -/
 def mkAnd (a b : Term) : Term := Term.Apply (Term.Apply (Term.UOp UserOp.and) a) b
 
@@ -692,6 +696,9 @@ inductive Step where
   /-- `(=> ψ q)`, for a counterexample `c` of the quantifier `q` of one variable, of which `ψ` is
   the instance at `c` (`skolemB`) -/
   | skolem (c q ψ : Term)
+  /-- `(=> g (not (set.member c S)))` for each set `S` of `sets`, for a constant `c` of an infinite
+  sort that is none of their members (`outsideB`) -/
+  | outside (c g : Term) (sets : List Term)
 
 namespace Step
 
@@ -703,7 +710,7 @@ def isFact : Step → Bool
 /-- The fresh constant (the fact itself, for a fact). -/
 def const : Step → Term
   | define c _ | defineGuarded c _ _ | defineGuardedR c _ _ | root c | hypothesis c _ _
-  | enables c _ | fact c | skolem c _ _ => c
+  | enables c _ | fact c | skolem c _ _ | outside c _ _ => c
 
 /-- The terms besides the fresh constant that the clauses are built from. -/
 def parts : Step → List Term
@@ -715,6 +722,7 @@ def parts : Step → List Term
   | enables _ bs => bs
   | fact _ => []
   | skolem _ q _ => [q]
+  | outside _ g sets => g :: sets
 
 /-- The clauses of the step. -/
 def clauses : Step → List Term
@@ -726,8 +734,16 @@ def clauses : Step → List Term
   | enables c bs => bs.map fun b => mkImp b c
   | fact t => [t]
   | skolem _ q ψ => [mkImp ψ q]
+  | outside c g sets => sets.map fun S => mkImp g (mkNotMember c S)
 
 end Step
+
+/-- `c` is a constant of the integers, the reals or the strings, which are infinitely many, so that
+it can be none of the members of finitely many sets. -/
+def outsideB (c : Term) : Bool :=
+  match __eo_to_smt c with
+  | .UConst _ T => decide (T = SmtType.Int ∨ T = SmtType.Real ∨ T = SmtType.Seq SmtType.Char)
+  | _ => false
 
 /-- `q` is a quantifier `(forall ((x T)) F)` of one variable, and `ψ` its instance at the constant
 `c` of sort `T`. -/
@@ -748,6 +764,7 @@ namespace Step
 counterexample, `skolemB`. -/
 def wf : Step → Bool
   | skolem c q ψ => skolemB c q ψ
+  | outside c _ _ => outsideB c
   | _ => true
 
 end Step
@@ -1240,6 +1257,21 @@ def ruleSteps (applied : List (String × Nat)) (terms : List Term)
             else fresh := fresh.push st
           | none => facts := facts.push t
         | .error _ => facts := facts.push t
+    | "Outside" =>
+      -- the element outside the sets is a fresh constant that the rule introduces, when its
+      -- clauses are those of a step; otherwise they are facts
+      let parsed := ts.map fun t => match t with
+        | .Apply (.Apply (.UOp .imp) g)
+            (.Apply (.UOp .not) (.Apply (.Apply (.UOp .set_member) c) S)) => some (c, g, S)
+        | _ => none
+      match parsed with
+      | some (c, g, _) :: _ =>
+        if parsed.all (fun p => match p with
+            | some (c', g', _) => c' == c && g' == g
+            | none => false) && !fresh.any (·.const == c) then
+          fresh := fresh.push (.outside c g (parsed.filterMap (·.map (·.2.2))))
+        else facts := facts ++ ts.toArray
+      | _ => facts := facts ++ ts.toArray
     | "SameLambda" =>
       -- the representative of a lambda is a fresh constant that the lambda defines, unless an
       -- earlier step has it
@@ -1346,6 +1378,9 @@ def factEntries (checked : Checked) (counts : List (String × Nat)) (terms : Lis
   (entries.zip terms).filterMap fun ((k, k', c, tag), t) =>
     if ["Define", "Hypothesis", "Root", "Enables"].contains k then none
     else if k' == "Counterexample" && steps.any (fun st => st.clauses == [t]) then none
+    else if k == "Outside" && steps.any (fun st => match st with
+      | .outside .. => st.clauses.contains t
+      | _ => false) then none
     else if k == "SameLambda" && steps.any (fun st => match st, t with
       | .defineGuardedR c g l,
         .Apply (.Apply (.UOp .imp) g') (.Apply (.Apply (.UOp .eq) l') c') =>

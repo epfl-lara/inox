@@ -18,6 +18,7 @@ src/it/resources/regression/smtlib3/partial-operations/real-division-by-zero-is-
 src/it/resources/regression/smtlib3/partial-operations/error-is-infeasible.smt3
 src/it/resources/regression/smtlib3/quantifiers/unification.smt3
 src/it/resources/regression/smtlib3/quantifiers/propositional-bound-quantifier.smt3
+src/it/resources/regression/smtlib3/quantifiers/quantified-collection-instances.smt3
 src/it/resources/regression/smtlib3/refined-calls/dependent-not-lucky.smt3
 src/it/resources/regression/smtlib3/refined-calls/in-recursive-function-3.smt3
 src/it/resources/regression/smtlib3/sets-bags-maps/sets-with-empty-base-type-are-empty.smt3

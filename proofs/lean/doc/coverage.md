@@ -130,7 +130,7 @@ The constructors of `Expr` in `proofs/semantics/Inox/Semantics.lean`. 112 in all
 
 ## Kinds of rules
 
-The cases of `Rule` in `src/main/scala/inox/solvers/unrolling/RuleKernel.scala`. 19 in all: 19 checked.
+The cases of `Rule` in `src/main/scala/inox/solvers/unrolling/RuleKernel.scala`. 20 in all: 20 checked.
 
 | Name | State | Witness | Note |
 | --- | --- | --- | --- |
@@ -144,6 +144,7 @@ The cases of `Rule` in `src/main/scala/inox/solvers/unrolling/RuleKernel.scala`.
 | `Holds` | checked | none | A fact: the check of each certificate covers it, or it is trusted. No theorem for the kind. No certificate of the regression suite has a rule of this name: its clauses come among those of the instances of templates. |
 | `Unreachable` | checked | `smtlib3/simplifications/lambdas-with-partial-bodies-extensional.smt3` | A fact: the check of each certificate covers it, or it is trusted. No theorem for the kind. |
 | `Decreases` | checked | none | A fact that holds in every model once the symbols that the unrolling leaves open are fresh ([what is proved](proved.md#the-rules-that-hold-in-every-model)). No certificate of the regression suite has a rule of this name: its clauses come among those of the instances of templates. |
+| `Outside` | checked | `smtlib3/quantifiers/quantified-collection-instances.smt3` | Introduces its element, an integer, real or string that none of the sets contains, as these sorts are infinite and the sets of Logos are finite (`outside_extends`, `no_good_model_of_accept`). |
 | `Congruence` | checked | `tip/UNSAT/STLCTerms.scala-3.tip` | A fact that holds in every model ([what is proved](proved.md#the-rules-that-hold-in-every-model)). |
 | `Witness` | checked | `smtlib3/function-semantics/none-nullary-lambda-that-calls-a-captured-function.smt3` | A fact about function values: covered under the conditions of [function values](input.md#function-values), or trusted. No theorem for the kind. |
 | `Reflexivity` | checked | `smtlib3/bags/split-preserves-content.smt3` | A fact that holds in the models where the declared equalities are reflexive ([what is proved](proved.md#the-rules-that-hold-in-every-model)). |

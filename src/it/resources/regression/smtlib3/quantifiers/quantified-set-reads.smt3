@@ -1,24 +1,12 @@
-; A quantifier that reads a set or a bag at its quantified variables can't be decided from its
-; instances: its fresh ground stands for the elements that no matcher instantiates it with, but
-; sets and bags are finite, so they contain none of these. The model must then be evaluated, and
-; these false quantifiers must not be found satisfiable.
+; A quantifier that reads a bag at its quantified variables can't be decided from its instances:
+; its fresh ground stands for the elements that no matcher instantiates it with, but bags are
+; finite, so they contain none of these. The model must then be evaluated, and these false
+; quantifiers must not be found satisfiable. The sets of integers get an instance outside of them
+; (see quantified-collection-instances.smt3), but their models are evaluated too.
 (set-info :status unsat)
 (set-info :inox-may-be-unknown true)
-; a singleton set does not contain every integer, although it contains the fresh ground `1`
-(push 1)
-(assert (forall ((y Int)) (member y (insert (as emptyset Int) 1))))
-(check-sat)
-(pop 1)
-(push 1)
-(assert (forall ((y Int)) (not (member y (insert (as emptyset Int) 1)))))
-(check-sat)
-(pop 1)
 (declare-const s (Set Int))
 (declare-const t (Set Int))
-(push 1)
-(assert (forall ((y Int)) (member y s)))
-(check-sat)
-(pop 1)
 (declare-const b (Bag Int))
 (push 1)
 (assert (forall ((y Int)) (= (bag.multiplicity y b) 1)))
