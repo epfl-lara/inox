@@ -92,6 +92,7 @@ theorem ofTy_of_has {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {S :
   | sbv _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | fp _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | rm _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
+  | rat _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | tupleNil =>
     refine ⟨fun _ h => (by cases h), fun fs h _ => ?_, fun h => (by cases h)⟩
     cases fs with
@@ -2304,8 +2305,10 @@ theorem bv_args_eq {D : List Data} {vs vs' : List Value} {Ts : List Ty}
         · cases v <;> (try simp [HasV] at hv) <;> cases v' <;> (try simp [HasV] at hv')
           obtain ⟨q, rfl, rfl⟩ := hv
           obtain ⟨q', rfl, rfl⟩ := hv'
-          simp only [trV, ratOf_num_den, SmtValue.Real.injEq] at h
-          have : q = q' := by simpa [native_rat_to_real] using h.1
+          have h1 := h.1
+          simp only [trV, ratOf_num_den] at h1
+          injection h1 with h1
+          have : q = q' := by simpa [SmtEval.native_rat_to_real] using h1
           subst this; rfl
       rw [hvv, ih (fun T' hT' => hT T' (by simp [hT'])) r2 h.2]
 
