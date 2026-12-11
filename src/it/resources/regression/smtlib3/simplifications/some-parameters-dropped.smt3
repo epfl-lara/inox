@@ -1,0 +1,15 @@
+; Quantifiers that keep some of their parameters (`drop-variables`, `unused`): the body doesn't
+; mention the others
+(set-option :assume-checked false)
+(declare-const x Int)
+(set-info :status unsat)
+(push 1)
+(assert (forall ((z (_ FloatingPoint 8 24)) (u Int)) (> (+ x u) u)))
+(assert (< x 0))
+(check-sat)
+(pop 1)
+(push 1)
+(assert (forall ((u Int) (v Int)) (> (+ x u) u)))
+(assert (< x 0))
+(check-sat)
+(pop 1)
