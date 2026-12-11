@@ -3,6 +3,7 @@ import Inox.Steps.Beta
 import Inox.Steps.Drop
 import Inox.Steps.DropPart
 import Inox.Steps.Fold
+import Inox.Steps.FoldId
 import Inox.Steps.Lift
 import Inox.Steps.Matchers
 import Inox.Steps.LiftAssumptions
@@ -40,7 +41,8 @@ def table : List (String × List StepCheck) :=
      ⟨Logic.letSubst, fun _ h => Logic.letSubst_refines h⟩]),
    ("beta", [⟨Beta.betaLet, fun hO h => Beta.betaLet_refines hO h⟩]),
    ("lift", [⟨Lift.lift, fun _ h => Lift.lift_refines h⟩]),
-   ("fold", [⟨Fold.foldEq, fun hO h => Fold.foldEq_refines hO h⟩]),
+   ("fold", [⟨Fold.foldEq, fun hO h => Fold.foldEq_refines hO h⟩,
+     ⟨FoldId.foldId, fun _ h => FoldId.foldId_refines h⟩]),
    ("matchers", [⟨Matchers.matchSet, fun _ h => Matchers.matchSet_refines h⟩])]
 
 /-- Whether a check of the rule `rule` accepts the step that rewrites `t` into `t'` under the
