@@ -1172,6 +1172,18 @@ trait TemplateGenerator { self: Templates =>
       (w, choice)
     }
 
+    // The check `body` of an element of a set or bag, which `member` says is one of it, under a
+    // blocker `w` that holds where `member` does on the path `pathVar`. The element is free, so the
+    // solver can pick it as a counterexample, as with `membershipGuard`, but no clause needs to
+    // assume that it is a member: the blocker is false where it isn't, as it is of an empty set.
+    def elementGuard(pathVar: Variable, member: Expr)(body: Variable => Check): Check = {
+      val w = Variable.fresh("w", BooleanType(), true)
+      storeCond(pathVar, w)
+      defineBlocker(and(pathVar, member), w)
+      val check = body(w)
+      Check(implies(w, check.result), implies(member, check.source))
+    }
+
     def rec(pathVar: Variable, tpe: Type, expr: Expr, state: RecursionState): Check = inCase("type-" + caseName(tpe)) { tpe match {
       case tpe if !(generator `unroll` tpe) => Check.trivial // nothing to do here!
 
@@ -1231,16 +1243,14 @@ trait TemplateGenerator { self: Templates =>
         rec(w, to, MapApply(expr, key), state).under(w, choice)
 
       case SetType(base) if generator == MembershipGenerator || (inDomain && generator == ContractGenerator) =>
-        val (w, choice) = membershipGuard(pathVar)
         val elem = Variable.fresh("elem", base.getType, true)
         storeExpr(elem)
-        assuming(w, ElementOfSet(elem, expr))(rec(w, base, elem, state)).under(w, choice)
+        elementGuard(pathVar, ElementOfSet(elem, expr))(w => rec(w, base, elem, state))
 
       case BagType(base) if generator == MembershipGenerator || (inDomain && generator == ContractGenerator) =>
-        val (w, choice) = membershipGuard(pathVar)
         val elem = Variable.fresh("elem", base.getType, true)
         storeExpr(elem)
-        assuming(w, GreaterThan(MultiplicityInBag(elem, expr), IntegerLiteral(0)))(rec(w, base, elem, state)).under(w, choice)
+        elementGuard(pathVar, GreaterThan(MultiplicityInBag(elem, expr), IntegerLiteral(0)))(w => rec(w, base, elem, state))
 
       case (_: FunctionType | _: PiType) => storeType(pathVar, tpe, expr, inDomain, ground)
 
