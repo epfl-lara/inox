@@ -76,6 +76,7 @@ theorem matchSet_refines {Fs : List Fact} {t t' : Expr} (h : matchSet Fs t t' = 
     cases hl : feval_listA (asmC noGraph O P) noGraph O P fuel env es with
     | Ok vs =>
       rw [hl] at hv
+      simp only at hv
       cases hi : set_insert_all O P fuel [] vs with
       | Ok xs =>
         rw [hi] at hv
