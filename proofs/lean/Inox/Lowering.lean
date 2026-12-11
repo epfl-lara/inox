@@ -304,6 +304,28 @@ def keyed : Sexp → Option (Sexp × Sexp × List Sexp)
   | .expr (.expr [.atom "as", x, k] :: args) => some (x, k, args)
   | _ => none
 
+/-- Whether `e` is a predicate of arithmetic and logic on variables, literals and selections of
+components of tuples, without calls or assumptions. -/
+partial def pureSexp : Sexp → Bool
+  | .atom _ => true
+  | .expr [.expr [.atom "as", .expr [.atom "_", .atom "tuple.select", _], _], x] => pureSexp x
+  | .expr (.atom op :: args) =>
+    ["and", "or", "not", "=>", "=", "<", ">", "<=", ">=", "+", "-", "*", "ite"].contains op &&
+      args.all pureSexp
+  | _ => false
+
+/-- The predicate of the variables `bs` of a quantifier whose sorts are refined, `(! B :var y
+:restrict p)` or tuples of such components (`refinedParts`), which their values satisfy, where
+the predicates are of arithmetic and logic (`pureSexp`): the quantifier is over these values only,
+as Inox means it, and its body is guarded by it. -/
+def binderGuard (bs : List (String × Sexp)) : Option Sexp :=
+  match bs.filterMap fun (x, s) => match refinedParts (.atom x) s with
+    | some ps@(_ :: _) => if ps.all pureSexp then refinedPred (.atom x) s else none
+    | _ => none with
+  | [] => none
+  | [g] => some g
+  | gs => some (app "and" gs)
+
 /-- The session's symbol of the symbol `head` of the sources: the one of the same Inox
 definition, and of the sort `key` when the source gives one. -/
 def symbol (head : Sexp) (key : Option Sexp) : Lower Sexp :=
@@ -410,6 +432,9 @@ where
     | .expr [.atom "forall", .expr bs, body] => do
       let bs ← bindings bs
       let lowered ← bs.mapM fun (x, s) => do pure (Sexp.expr [.atom x, ← t.lowerSort s])
+      let body := match binderGuard bs with
+        | some g => mkImplies g body
+        | none => body
       pure (.expr [.atom "forall", .expr lowered, ← lower (bound.insertMany (bs.map (·.1))) body])
     | .expr [.atom "exists", .expr bs, body] => do
       let bs ← bindings bs
@@ -417,6 +442,9 @@ where
       let negated := match body with
         | .expr [.atom "not", b] => b
         | b => mkNot b
+      let negated := match binderGuard bs with
+        | some g => mkImplies g negated
+        | none => negated
       pure (mkNot (.expr [.atom "forall", .expr lowered, ← lower (bound.insertMany (bs.map (·.1))) negated]))
     | .expr (.atom "insert" :: (empty@(.expr [.atom "as", .atom "emptyset", _])) :: first :: rest) => do
       if t.ground bound first then
@@ -537,7 +565,7 @@ partial def unmark (meanings : List (Sexp × Sexp)) (seen : List Sexp) (e : Sexp
 
 /-- `e` with the predicate of `T` at `x` (`refinedPred`) in place of each typing of an element of
 a domain, `((as typing!k T) mode x …)` (`domainMode`), of a refinement `T` of the integers or the
-Booleans: its meaning, which is part of the formula, such as the guard of a quantifier over the
+Booleans, or of a tuple of these: its meaning, which is part of the formula, such as the guard of a quantifier over the
 values of `T`, which then has no marker. -/
 partial def domainTypings (e : Sexp) : Sexp :=
   match e with

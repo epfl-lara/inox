@@ -846,7 +846,8 @@ def markAssumes : Sexp → Sexp
 inhabitedness of a type, `(as inhabited!k T)`, which Logos can't read: the assumptions of the
 source expressions that are typings are then `true`, and the query that the theorems are about
 assumes no more than Inox's. A typing of an element of a domain (`domainMode`) of a refinement of
-the integers or the Booleans is its predicate instead (`refinedPred`), as Inox means it: a
+the integers or the Booleans, or of a tuple of these, is its predicate instead (`refinedPred`),
+as Inox means it: a
 quantifier guarded by it, `(forall ((w B)) (=> ((as typing!k T) "contract-domain" w) b))`, is over
 the values of `T` only. Of another type, it is `true`, which makes the quantifier range over more
 values, and the query stronger than Inox's. -/

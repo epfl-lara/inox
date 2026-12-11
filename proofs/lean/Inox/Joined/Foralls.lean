@@ -74,6 +74,70 @@ theorem witTupOk_spec {D : List Data} {T' T : Ty} (h : witTupOk D T' T = true) :
   · cases h
 
 
+/-- The kinds of the components of a tuple of integers or Booleans. -/
+def tupKinds : List Ty → Option (List LK)
+  | [] => some []
+  | T :: Ts => match witKind T, tupKinds Ts with
+    | some k, some ks => some (k :: ks)
+    | _, _ => none
+
+/-- Whether a variable of the query of the type `T'` of tuples of integers or Booleans is of the
+type `T`. -/
+def witTupEq : Ty → Ty → Bool
+  | .TupleType Ts', .TupleType Ts => Ts'.length == Ts.length &&
+      (Ts'.zip Ts).all (fun p => witTyEq p.1 p.2)
+  | _, _ => false
+
+theorem zip_self_mem {α : Type} : ∀ {l : List α} {a : α}, a ∈ l → (a, a) ∈ l.zip l
+  | x :: l, a, h => by
+    rcases List.mem_cons.mp h with rfl | h
+    · simp
+    · exact List.mem_cons_of_mem _ (zip_self_mem h)
+
+theorem witTupEq_spec {T' T : Ty} (h : witTupEq T' T = true) :
+    T' = T ∧ ∃ Ts, T = .TupleType Ts ∧ ∀ U ∈ Ts, U = .IntegerType ∨ U = .BooleanType := by
+  unfold witTupEq at h
+  split at h
+  · next Ts' Ts =>
+    simp only [Bool.and_eq_true, List.all_eq_true, beq_iff_eq] at h
+    obtain ⟨hl, h1⟩ := h
+    have h2 := h1
+    have h1 : Ts' = Ts := Inox.Lowered.list_eq_of_all (fun _ _ h => (witTyEq_eq h).1) hl h1
+    subst h1
+    exact ⟨rfl, Ts', rfl, fun U hU => (witTyEq_eq (h2 (U, U) (zip_self_mem hU))).2⟩
+  · cases h
+
+theorem tupKinds_of {Ts : List Ty} (hT : ∀ U ∈ Ts, U = .IntegerType ∨ U = .BooleanType) :
+    (tupKinds Ts).isSome = true := by
+  induction Ts with
+  | nil => rfl
+  | cons U Us ih =>
+    have ih := ih fun V hV => hT V (List.mem_cons_of_mem _ hV)
+    obtain ⟨ks, hks⟩ := Option.isSome_iff_exists.mp ih
+    rcases hT U (by simp) with rfl | rfl <;> simp [tupKinds, witKind, hks]
+
+theorem tupKinds_spec {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → Option Id} {C : Codes} :
+    ∀ {Ts : List Ty} {ks : List LK} {vs : List Value}, tupKinds Ts = some ks →
+      List.Forall₂ WitV.WitV0 vs Ts → Has T Cd (.tuple ks) (.TupleV vs) ∧ VKs K C ks vs vs
+  | [], ks, [], hk, _ => by
+    simp only [tupKinds, Option.some.injEq] at hk
+    subst hk
+    exact ⟨.tupleNil, by simp [VKs]⟩
+  | U :: Us, ks, v :: vs, hk, .cons h1 h2 => by
+    simp only [tupKinds] at hk
+    split at hk
+    · next k ks' hk1 hk2 =>
+      simp only [Option.some.injEq] at hk
+      subst hk
+      obtain ⟨b2, b3⟩ := tupKinds_spec (T := T) (Cd := Cd) (K := K) (C := C) hk2 h2
+      have : Has T Cd k v ∧ VK K C k v v := by
+        cases U <;> simp [witKind] at hk1 <;> subst hk1 <;> cases v <;> simp [WitV.WitV0] at h1
+        · exact ⟨.int _, vk_of_vr rfl (.prim rfl)⟩
+        · exact ⟨.prim rfl, vk_of_vr rfl (.prim rfl)⟩
+      exact ⟨.tupleCons this.1 b2, by simp only [VKs]; exact ⟨this.2, b3⟩⟩
+    · cases hk
+
 /-- `Γ` where the variables `ys` of the query, which a quantifier of the query binds, are
 shadowed. -/
 def shadow (Γ : Id → Option (Expr × LK)) (ys : List Id) : Id → Option (Expr × LK) := fun z =>
@@ -90,6 +154,7 @@ def pparam : Param → Id × Ty
 may stand for: the integers, the Booleans, or a sort without type arguments. -/
 def uwitKind : Ty → Option LK
   | .ADTType s [] => some (.data s)
+  | .TupleType Ts => (tupKinds Ts).map .tuple
   | T => witKind T
 
 /-- The kind of the values of a parameter of the type `T` of a universal quantifier of the input
@@ -141,7 +206,7 @@ parameter of the type `T`: the same integers or Booleans, or a sort that `M` mat
 def tyOk (M : List (Id × List Ty × Id)) (W : Id → Option (Id × Id)) (o : Option Ty) (T : Ty) :
     Bool :=
   match o with
-  | some T' => witTyEq T' T || dataTyOk M T' T || wrapTyOk W T' T
+  | some T' => witTyEq T' T || dataTyOk M T' T || wrapTyOk W T' T || witTupEq T' T
   | none => false
 
 /-- A value of the type `T`, of the integers or the Booleans. -/
@@ -267,6 +332,88 @@ theorem pureKind_eval {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env :
       · cases h
     | _ => simp [pureKind] at h
 
+/-- A chain of refinements of the integers or the Booleans: its base and its refinements,
+innermost first. -/
+def refChainB : Ty → Option (Ty × List (Id × Expr))
+  | .IntegerType => some (.IntegerType, [])
+  | .BooleanType => some (.BooleanType, [])
+  | .RefinementType y t p => (refChainB t).map fun r => (r.1, r.2 ++ [(y, p)])
+  | _ => none
+
+/-- The variables that a predicate of a domain of tuples sees, in order: its name, the index of
+its component, from one, and whether it is a Boolean. -/
+abbrev Binds := List (Id × Nat × Bool)
+
+/-- Whether a base is the Booleans. -/
+def isBoolTy : Ty → Bool
+  | .BooleanType => true
+  | _ => false
+
+/-- The bases of the components `cs` of a domain of tuples, from the index `i`, and the predicates
+of their refinements, with the variables that they see: the names `names` of the components
+before them, then their own variable. -/
+def domParts (names : Binds) (i : Nat) : List (Option Id × Ty) →
+    Option (List Ty × List (Binds × Expr))
+  | [] => some ([], [])
+  | (n, T) :: cs => match refChainB T with
+    | some (b, rs) =>
+      match domParts (match n with
+          | some y => names ++ [(y, i, isBoolTy b)]
+          | none => names) (i + 1) cs with
+      | some (bs, parts) =>
+        some (b :: bs, rs.map (fun r => (names ++ [(r.1, i, isBoolTy b)], r.2)) ++ parts)
+      | none => none
+    | none => none
+
+/-- The bases of the components of a type of tuples, maybe dependent, whose components are
+refinements of the integers or the Booleans, and the predicates of their refinements
+(`domParts`). -/
+def tupDom : Ty → Option (List Ty × List (Binds × Expr))
+  | .TupleType Ts => domParts [] 1 (Ts.map fun T => (none, T))
+  | .SigmaType ps U => domParts [] 1 (ps.map (fun | .Param y T => (some y, T)) ++ [(none, U)])
+  | _ => none
+
+/-- The index and the kind of the variable `z` among `bs`, the last one of that name. -/
+def bindOf (z : Id) : Binds → Option (Nat × Bool)
+  | [] => none
+  | (y, i, b) :: bs => match bindOf z bs with
+    | some r => some r
+    | none => if y == z then some (i, b) else none
+
+/-- `Γ` where the variables `bs` are the selections of their components from the variable `k`
+of the query. -/
+def selCtx (Γ : Id → Option (Expr × LK)) (k : Id) : Binds → Id → Option (Expr × LK)
+  | [] => Γ
+  | (y, i, b) :: bs =>
+    selCtx (bindCtx Γ y (some (.TupleSelect (.Variable k) (i : Int), if b then .prim else .int)))
+      k bs
+
+/-- `env` where the variables `bs` are their components of `vs`. -/
+def bindsEnv (env : Env) (vs : List Value) : Binds → Env
+  | [] => env
+  | (y, i, _) :: bs => bindsEnv (env_bind env y ((vs[i - 1]?).getD (.IntV 0))) vs bs
+
+/-- Whether the variables `bs` are of components of the bases `Ts`, of their kinds. -/
+def bindsOk (Ts : List Ty) (bs : Binds) : Bool :=
+  bs.all fun (_, i, b) => 1 ≤ i && match Ts[i - 1]? with
+    | some .IntegerType => !b
+    | some .BooleanType => b
+    | _ => false
+
+/-- The kind of the values of a predicate on the variables of the kinds `kd` (`some true` for
+the Booleans, `some false` for the integers): `some true` where they are Booleans, `some false`
+where they are integers, and `none` where they may be neither. -/
+def pureKindL (kd : Id → Option Bool) : Expr → Option Bool
+  | .Variable z => kd z
+  | .IntegerLiteral _ => some false
+  | .BooleanLiteral _ => some true
+  | .Plus a b | .Minus a b =>
+    if pureKindL kd a == some false && pureKindL kd b == some false then some false else none
+  | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b =>
+    if pureKindL kd a == some false && pureKindL kd b == some false then some true else none
+  | .Not a => if pureKindL kd a == some true then some true else none
+  | _ => none
+
 /-- Whether `e`, where it holds, is lowered to `b'`, which then holds, where the variables `tps`
 of the query, which its quantifiers bind, are the parameters of the quantifiers of `e` that `ω`
 matches with them. A quantifier of one parameter may also be lowered to `(=> true b')`, where
@@ -307,12 +454,36 @@ def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
     | _, _ => false) ||
     -- a quantifier over refinements of the integers by `true`, lowered to one over the integers
     -- without a guard
-    match e with
+    (match e with
     | .Forall [.Param x T] body =>
       match ω.lookup x, refChain T with
       | some _, some rs => pickOk M S.wraps ω tps (.Param x .IntegerType) &&
           rs.all (fun a => isTrueLit a.2) &&
           trueCheck S M ω tps n (uwctx Γ S.wraps ω [.Param x .IntegerType]) body b'
+      | _, _ => false
+    | _ => false) ||
+    -- a quantifier over a type of tuples, maybe dependent, of refinements of the integers or the
+    -- Booleans, lowered to one over the tuples whose body is guarded by what the predicates of
+    -- the refinements are lowered to, at the selections of the components
+    (match e, b' with
+    | .Forall [.Param x T] body, .Implies g b'' =>
+      match ω.lookup x, tupDom T with
+      | some k, some (bs, parts) =>
+        pickOk M S.wraps ω tps (.Param x (.TupleType bs)) && !parts.isEmpty &&
+          (chainGuards parts g).length == parts.length &&
+          (parts.zip (chainGuards parts g)).all (fun a => bindsOk bs a.1.1 &&
+            pureKindL (fun z => (bindOf z a.1.1).map (·.2)) a.1.2 == some true &&
+            lowersCheck S 1000 (selCtx Γ k a.1.1) a.1.2 a.2 .prim) &&
+          trueCheck S M ω tps n (uwctx Γ S.wraps ω [.Param x (.TupleType bs)]) body b''
+      | _, _ => false
+    | _, _ => false) ||
+    -- one whose predicates are `true`, lowered to one over the tuples without a guard
+    match e with
+    | .Forall [.Param x T] body =>
+      match ω.lookup x, tupDom T with
+      | some _, some (bs, parts) =>
+        pickOk M S.wraps ω tps (.Param x (.TupleType bs)) && parts.all (fun a => isTrueLit a.2) &&
+          trueCheck S M ω tps n (uwctx Γ S.wraps ω [.Param x (.TupleType bs)]) body b'
       | _, _ => false
     | _ => false
 
@@ -449,24 +620,56 @@ def qdTy (qd : Id → Bool) : Ty → Bool
   | .ADTType s [] => qd s
   | _ => false
 
+/-- Whether `T` is a type of tuples of integers or Booleans. -/
+def tupTy : Ty → Bool
+  | .TupleType Ts => (tupKinds Ts).isSome
+  | _ => false
+
+theorem wf_tupTys {O : Oracle} {P : Program} :
+    ∀ (Ts : List Ty) (env : Env) (vs : List Value), (tupKinds Ts).isSome = true →
+      O.WF (.have_types P env vs Ts)
+  | [], _, [], _ | [], _, _ :: _, _ | _ :: _, _, [], _ => by wf_leaf
+  | T :: Ts, env, v :: vs, h => by
+    simp only [tupKinds] at h
+    split at h
+    · next k ks hk1 hk2 =>
+      have h1 : O.Det (.has_type P env v T) (prim_has_type v T) := by
+        cases T <;> simp [witKind] at hk1 <;> exact Oracle.Det.leaf fun _ _ => rfl
+      exact wf_have_types_cons h1 fun _ => wf_tupTys Ts env vs (by simp [hk2])
+    · simp at h
+
+theorem wf_tupTy {O : Oracle} {P : Program} {env : Env} {v : Value} {T : Ty}
+    (hT : tupTy T = true) : O.WF (.has_type P env v T) := by
+  cases T <;> simp only [tupTy, Bool.false_eq_true] at hT
+  rename_i Ts
+  cases v
+  case TupleV vs =>
+    have h := wf_tupTys (O := O) (P := P) Ts env vs hT
+    exact Oracle.WF.intro fun qa hqa => by
+      simp only [Oracle.rhsWith]
+      rw [h.agree hqa Oracle.consistent_detAnswer]
+  all_goals wf_leaf
+
 /-- The typing of values of parameters of integers, Booleans or sorts whose typing is
 well-founded is well-founded. -/
 theorem wf_params_qd {O : Oracle} (hO : O.Sound) {P : Program} {qd : Id → Bool}
     (hQW : ∀ s, qd s = true → ∀ env v, O.WF (.has_type P env v (.ADTType s []))) :
     ∀ (ps : List Param) (env : Env) (vs : List Value),
-      ps.all (fun p => (witKind (pparam p).2).isSome || qdTy qd (pparam p).2) = true →
+      ps.all (fun p => (witKind (pparam p).2).isSome || qdTy qd (pparam p).2 ||
+        tupTy (pparam p).2) = true →
       O.WF (.params_have_types P env vs ps)
   | [], _, [], _ | [], _, _ :: _, _ | _ :: _, _, [], _ => by wf_leaf
   | .Param x T :: ps, env, v :: vs, h => by
     simp only [List.all_cons, Bool.and_eq_true, Bool.or_eq_true, pparam] at h
     have hw : O.WF (.has_type P env v T) := by
-      rcases h.1 with hk | hq
+      rcases h.1 with (hk | hq) | ht
       · cases T <;> simp [witKind] at hk <;> wf_leaf
       · cases T <;> simp only [qdTy, Bool.false_eq_true] at hq
         rename_i s args
         cases args with
         | nil => exact hQW s hq env v
         | cons _ _ => simp [qdTy] at hq
+      · exact wf_tupTy ht
     exact wf_params_cons (hO.det_answer hw) fun _ => wf_params_qd hO hQW ps _ vs h.2
 
 theorem feval_implies_bool {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
@@ -538,6 +741,8 @@ structure UpOk (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
   integer -/
   wrap : ∀ v' a c s' E', S.wraps a = some (c, s') → O.has_type P E' v' (.ADTType s' []) = true →
     ∃ i, v' = .ADTV c [] [.IntV i]
+  /-- tuples are themselves -/
+  tuple : ∀ vs, up (.TupleV vs) = .TupleV vs
 
 /-- The values `vs` of the parameters `ps` are of the kinds of the variables of the query that
 stand for them, in `vars`, and lowered to their values. -/
@@ -584,7 +789,7 @@ theorem pick_spec {O : Oracle} {Ps Q : Program} {S : LSig} {C : Codes}
           | none => simp [tyOk, heq] at hw
           | some T' =>
           simp only [tyOk, heq, Bool.or_eq_true] at hw
-          rcases hw with (hw | hw) | hw
+          rcases hw with ((hw | hw) | hw) | hw
           · obtain ⟨rfl, hT⟩ := witTyEq_eq hw
             obtain ⟨v, hl, hwv⟩ := htps y1 T' heq (by rcases hT with rfl | rfl <;> rfl)
             have hwv' : WitV v T' := by
@@ -652,6 +857,23 @@ theorem pick_spec {O : Oracle} {Ps Q : Program} {S : LSig} {C : Codes}
                   obtain ⟨rfl, rfl⟩ := h
                   exact ⟨.wrap i, _, ⟨i, [], rfl, rfl⟩, hl⟩
             · cases hw
+          · obtain ⟨rfl, Ts, rfl, hT⟩ := witTupEq_spec hw
+            simp only [pwitKind, uwitKind, Option.map_eq_some_iff] at hk1
+            obtain ⟨ks, hks, rfl⟩ := hk1
+            obtain ⟨v, hl, hwv⟩ := htps y1 (.TupleType Ts) heq (by simp [uwitKind, hks])
+            have hwv' : WitV v (.TupleType Ts) := by
+              rcases hwv with hwv | ⟨s', he, _⟩
+              · exact hwv
+              · cases he
+            have hhas := witV_has (Q := Ps) (E := E) hO hTW hwv'
+            cases v <;> simp only [WitV] at hwv'
+            rename_i vs
+            obtain ⟨hH, hV⟩ := tupKinds_spec (T := S.kinds) (Cd := Cd) (K := S.ctors) (C := C)
+              hks hwv'
+            refine ⟨.TupleV vs, by simp [pick, hv, hl, hU.tuple], hhas, fun y' k' h => ?_⟩
+            simp only [Option.some.injEq, Prod.mk.injEq] at h
+            obtain ⟨rfl, rfl⟩ := h
+            exact ⟨hH, _, by simpa only [VK] using hV, hl⟩
         · cases hvx
     obtain ⟨v, hpick, hv, hl⟩ := hhead
     obtain ⟨ih1, ih2⟩ := pick_spec (E := env_bind E x v) hO hTW hU htps
@@ -706,13 +928,43 @@ theorem pht_len {O : Oracle} {Q : Program} (hO : O.Sound) :
       (param_ids ps).length = ws.length := fun h => by
   rw [Inox.Encoded.param_ids_length, Inox.Typing.params_have_types_length hO _ _ h]
 
-theorem has_uwitV {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) {v : Value} {T : Ty}
+/-- The components of a tuple of integers or Booleans that the oracle types are values of their
+types. -/
+theorem tupWit_of {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.TypingWF Q) :
+    ∀ {Ts : List Ty} {vs : List Value}, (tupKinds Ts).isSome = true →
+      O.have_types Q E vs Ts = true → List.Forall₂ WitV.WitV0 vs Ts
+  | [], [], _, _ => .nil
+  | [], _ :: _, _, h => by
+    rw [hO.have_types _ _ _ _ (hTW _ (by simpa [Oracle.answer] using h))] at h; simp at h
+  | _ :: _, [], _, h => by
+    rw [hO.have_types _ _ _ _ (hTW _ (by simpa [Oracle.answer] using h))] at h; simp at h
+  | T :: Ts, v :: vs, hk, h => by
+    rw [hO.have_types _ _ _ _ (hTW _ (by simpa [Oracle.answer] using h))] at h
+    simp only [Bool.and_eq_true] at h
+    simp only [tupKinds] at hk
+    split at hk
+    · next k ks hk1 hk2 =>
+      refine .cons ?_ (tupWit_of hO hTW (by simp [hk2]) h.2)
+      have := has_witV hO h.1 (by simp [hk1])
+      cases T <;> simp [witKind] at hk1 <;> cases v <;> simp_all [WitV, WitV.WitV0]
+    · simp at hk
+
+theorem has_uwitV {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.TypingWF Q)
+    {v : Value} {T : Ty}
     (h : O.has_type Q E v T = true) (hk : (uwitKind T).isSome = true) : UWitV O Q v T := by
   cases T with
   | ADTType s args =>
     cases args with
     | nil => exact .inr ⟨s, rfl, E, h⟩
     | cons _ _ => simp [uwitKind, witKind] at hk
+  | TupleType Ts =>
+    simp only [uwitKind, Option.isSome_map] at hk
+    refine .inl ?_
+    have h' := h
+    rw [hO.has_type _ _ _ _ (hTW _ (by simpa [Oracle.answer] using h))] at h'
+    cases v <;> simp at h'
+    simp only [WitV]
+    exact tupWit_of hO hTW hk h'
   | _ => exact .inl (has_witV hO h (by simpa [uwitKind] using hk))
 
 theorem tps_spec {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) (vars : List Binding) :
@@ -735,7 +987,7 @@ theorem tps_spec {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) 
         simp only [List.map_cons, pparam, List.lookup, beq_self_eq_true,
           Option.some.injEq] at hl
         subst hl
-        exact ⟨w, by simp [append_env, lookup_var], has_uwitV hO h.1 hk⟩
+        exact ⟨w, by simp [append_env, lookup_var], has_uwitV hO hTW h.1 hk⟩
       · have hl' : (ps.map pparam).lookup y = some T := by
           have hne : (y == x) = false := by simp [hyx]
           simp only [List.map_cons, pparam, List.lookup, hne] at hl
@@ -775,6 +1027,431 @@ theorem envOk_shadow {G : Graph} {O : Oracle} {P : Program} {K : Id → Option I
     simp only [fevalA] at this ⊢
     exact this
   · cases hz
+
+/-- A predicate of `pureKindL` has a value of its kind, where its variables are of theirs. -/
+theorem pureKindL_eval {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {kd : Id → Option Bool}
+    (hy : ∀ z κ, kd z = some κ → ∃ w, lookup_var (env_vars env) z = .Ok w ∧
+      (κ = true → ∃ c, w = .BoolV c) ∧ (κ = false → ∃ j, w = .IntV j)) :
+    ∀ (e : Expr) (κ : Bool), pureKindL kd e = some κ → ∃ w, feval G O P fuel env e = .Ok w ∧
+      (κ = true → ∃ c, w = .BoolV c) ∧ (κ = false → ∃ j, w = .IntV j)
+  | e, κ, h => by
+    cases e with
+    | Variable z =>
+      simp only [pureKindL] at h
+      obtain ⟨w, hw, h1, h2⟩ := hy z κ h
+      exact ⟨w, by simp only [fevalA, hw], h1, h2⟩
+    | IntegerLiteral n =>
+      simp only [pureKindL, Option.some.injEq] at h
+      subst h
+      exact ⟨_, by simp only [fevalA], by simp, fun _ => ⟨n, rfl⟩⟩
+    | BooleanLiteral b =>
+      simp only [pureKindL, Option.some.injEq] at h
+      subst h
+      exact ⟨_, by simp only [fevalA], fun _ => ⟨b, rfl⟩, by simp⟩
+    | Plus a b | Minus a b =>
+      simp only [pureKindL] at h
+      split at h
+      · next hc =>
+        cases h
+        simp only [Bool.and_eq_true, beq_iff_eq] at hc
+        obtain ⟨wa, ha, -, ha'⟩ := pureKindL_eval (G := G) (O := O) (P := P) (fuel := fuel) hy a false hc.1
+        obtain ⟨wb, hb, -, hb'⟩ := pureKindL_eval (G := G) (O := O) (P := P) (fuel := fuel) hy b false hc.2
+        obtain ⟨j1, rfl⟩ := ha' rfl
+        obtain ⟨j2, rfl⟩ := hb' rfl
+        exact ⟨_, by simp only [fevalA, ha, hb]; rfl, by simp, fun _ => ⟨_, rfl⟩⟩
+      · cases h
+    | LessThan a b | GreaterThan a b | LessEquals a b | GreaterEquals a b =>
+      simp only [pureKindL] at h
+      split at h
+      · next hc =>
+        cases h
+        simp only [Bool.and_eq_true, beq_iff_eq] at hc
+        obtain ⟨wa, ha, -, ha'⟩ := pureKindL_eval (G := G) (O := O) (P := P) (fuel := fuel) hy a false hc.1
+        obtain ⟨wb, hb, -, hb'⟩ := pureKindL_eval (G := G) (O := O) (P := P) (fuel := fuel) hy b false hc.2
+        obtain ⟨j1, rfl⟩ := ha' rfl
+        obtain ⟨j2, rfl⟩ := hb' rfl
+        exact ⟨_, by simp only [fevalA, ha, hb]; rfl, fun _ => ⟨_, rfl⟩, by simp⟩
+      · cases h
+    | Not a =>
+      simp only [pureKindL] at h
+      split at h
+      · next hc =>
+        cases h
+        simp only [beq_iff_eq] at hc
+        obtain ⟨wa, ha, ha', -⟩ := pureKindL_eval (G := G) (O := O) (P := P) (fuel := fuel) hy a true hc
+        obtain ⟨c, rfl⟩ := ha' rfl
+        exact ⟨.BoolV (!c), by simp [fevalA, feval_boolA, ha], fun _ => ⟨_, rfl⟩, by simp⟩
+      · cases h
+    | _ => simp [pureKindL] at h
+
+/-- A value of the base of a chain of refinements that satisfies each of their predicates is of
+the chain. -/
+theorem refChainB_has_type {O : Oracle} {Ps : Program} {env : Env} {v : Value} :
+    ∀ (T b : Ty) (rs : List (Id × Expr)), refChainB T = some (b, rs) → WitV.WitV0 v b →
+      (∀ a ∈ rs, O.Det (.holds Ps (env_bind env a.1 v) a.2) true) →
+      O.Det (.has_type Ps env v T) true
+  | T, b, rs, h, hv, hall => by
+    cases T with
+    | IntegerType =>
+      simp only [refChainB, Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, -⟩ := h
+      exact witV0_det hv
+    | BooleanType =>
+      simp only [refChainB, Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, -⟩ := h
+      exact witV0_det hv
+    | RefinementType y t p =>
+      simp only [refChainB] at h
+      cases ht : refChainB t with
+      | none => simp [ht] at h
+      | some r =>
+        obtain ⟨b', rs'⟩ := r
+        simp only [ht, Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl⟩ := h
+        have ih := refChainB_has_type t b' rs' ht hv fun a ha => hall a (List.mem_append_left _ ha)
+        have hd := hall (y, p) (by simp)
+        exact Oracle.Det.step fun qa hqa => by
+          simp only [Oracle.rhsWith, hqa _ _ ih, hqa _ _ hd, Bool.and_self]
+    | _ => simp [refChainB] at h
+
+theorem bindsEnv_append {vs : List Value} :
+    ∀ (a b : Binds) (env : Env), bindsEnv env vs (a ++ b) = bindsEnv (bindsEnv env vs a) vs b
+  | [], _, _ => rfl
+  | (y, i, c) :: a, b, env => by
+    simp only [List.cons_append, bindsEnv]
+    exact bindsEnv_append a b _
+
+theorem bindsEnv_types {vs : List Value} :
+    ∀ (bs : Binds) (env : Env), env_types (bindsEnv env vs bs) = env_types env
+  | [], _ => rfl
+  | (y, i, c) :: bs, env => by
+    simp only [bindsEnv]
+    rw [bindsEnv_types bs]
+    cases env; rfl
+
+theorem drop_cons_spec {full us : List Value} {v : Value} {i : Nat} (hi : 1 ≤ i)
+    (hd : full.drop (i - 1) = v :: us) : full[i - 1]? = some v ∧ full.drop (i + 1 - 1) = us := by
+  constructor
+  · have := congrArg List.head? hd
+    simpa [List.head?_drop] using this
+  · have := congrArg List.tail hd
+    simp only [List.tail_drop, List.tail_cons] at this
+    rw [show i + 1 - 1 = i - 1 + 1 by omega]
+    exact this
+
+/-- The components of a tuple of the bases of a domain of tuples that satisfy the predicates of
+their refinements are of their types. -/
+theorem domParts_tuple {O : Oracle} {Ps : Program} {env : Env} {full : List Value} :
+    ∀ (Ts : List Ty) (i : Nat) (us : List Value) (bs : List Ty) (parts : List (Binds × Expr)),
+      domParts [] i (Ts.map fun T => (none, T)) = some (bs, parts) → 1 ≤ i →
+      full.drop (i - 1) = us → List.Forall₂ WitV.WitV0 us bs →
+      (∀ a ∈ parts, O.Det (.holds Ps (bindsEnv env full a.1) a.2) true) →
+      O.Det (.have_types Ps env us Ts) true
+  | [], i, us, bs, parts, h, _, _, hw, _ => by
+    simp only [List.map_nil, domParts, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    cases hw
+    exact Oracle.Det.have_types_nil
+  | T :: Ts, i, us, bs, parts, h, hi, hd, hw, hall => by
+    simp only [List.map_cons, domParts] at h
+    split at h
+    · next b rs hT =>
+      split at h
+      · next bs' parts' hrest =>
+        simp only [Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl⟩ := h
+        cases hw with
+        | @cons v b0 us' bs0 hv hw' =>
+          obtain ⟨hfull, hd'⟩ := drop_cons_spec hi hd
+          have h1 := refChainB_has_type (Ps := Ps) (env := env) T b rs hT hv fun a ha => by
+            have := hall ([] ++ [(a.1, i, isBoolTy b)], a.2)
+              (List.mem_append_left _ (List.mem_map.mpr ⟨a, ha, rfl⟩))
+            simpa [bindsEnv, hfull] using this
+          exact Oracle.Det.have_types_cons h1 (domParts_tuple Ts (i + 1) us' bs' parts' hrest
+            (by omega) hd' hw' fun a ha => hall a (List.mem_append_right _ ha))
+      · cases h
+    · cases h
+
+/-- The components of a dependent tuple of the bases of a domain of tuples that satisfy the
+predicates of their refinements are of their types. -/
+theorem domParts_sigma {O : Oracle} {Ps : Program} {env : Env} {full : List Value} (U : Ty) :
+    ∀ (ps : List Param) (names : Binds) (i : Nat) (us : List Value) (bs : List Ty)
+      (parts : List (Binds × Expr)),
+      domParts names i (ps.map (fun | .Param y T => (some y, T)) ++ [(none, U)]) =
+        some (bs, parts) → 1 ≤ i → full.drop (i - 1) = us → List.Forall₂ WitV.WitV0 us bs →
+      (∀ a ∈ parts, O.Det (.holds Ps (bindsEnv env full a.1) a.2) true) →
+      O.Det (.sigma_has_type Ps (bindsEnv env full names) us ps U) true
+  | [], names, i, us, bs, parts, h, hi, hd, hw, hall => by
+    simp only [List.map_nil, List.nil_append, domParts] at h
+    split at h
+    · next b rs hT =>
+      simp only [Option.some.injEq, Prod.mk.injEq, List.append_nil] at h
+      obtain ⟨rfl, rfl⟩ := h
+      cases hw with
+      | @cons v b0 us' bs0 hv hw' =>
+        cases hw'
+        obtain ⟨hfull, -⟩ := drop_cons_spec hi hd
+        have h1 := refChainB_has_type (Ps := Ps) (env := bindsEnv env full names) U b rs hT hv
+          fun a ha => by
+            have := hall (names ++ [(a.1, i, isBoolTy b)], a.2) (List.mem_map.mpr ⟨a, ha, rfl⟩)
+            simpa [bindsEnv_append, bindsEnv, hfull] using this
+        exact Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ h1]
+    · cases h
+  | .Param y T :: ps, names, i, us, bs, parts, h, hi, hd, hw, hall => by
+    simp only [List.map_cons, List.cons_append, domParts] at h
+    split at h
+    · next b rs hT =>
+      split at h
+      · next bs' parts' hrest =>
+        simp only [Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl⟩ := h
+        cases hw with
+        | @cons v b0 us' bs0 hv hw' =>
+          obtain ⟨hfull, hd'⟩ := drop_cons_spec hi hd
+          have h1 := refChainB_has_type (Ps := Ps) (env := bindsEnv env full names) T b rs hT hv
+            fun a ha => by
+              have := hall (names ++ [(a.1, i, isBoolTy b)], a.2)
+                (List.mem_append_left _ (List.mem_map.mpr ⟨a, ha, rfl⟩))
+              simpa [bindsEnv_append, bindsEnv, hfull] using this
+          have h2 := domParts_sigma U ps (names ++ [(y, i, isBoolTy b)]) (i + 1) us' bs' parts'
+            hrest (by omega) hd' hw' fun a ha => hall a (List.mem_append_right _ ha)
+          simp only [bindsEnv_append, bindsEnv, hfull, Option.getD_some] at h2
+          exact Oracle.Det.step fun qa hqa => by
+            simp only [Oracle.rhsWith, hqa _ _ h1, hqa _ _ h2, Bool.and_self]
+      · cases h
+    · cases h
+
+/-- A tuple of the bases of a domain of tuples that satisfies the predicates of their refinements
+is of the domain. -/
+theorem tupDom_has_type {O : Oracle} {Ps : Program} {env : Env} {T : Ty} {bs : List Ty}
+    {parts : List (Binds × Expr)} {vs : List Value} (h : tupDom T = some (bs, parts))
+    (hw : List.Forall₂ WitV.WitV0 vs bs)
+    (hall : ∀ a ∈ parts, O.Det (.holds Ps (bindsEnv env vs a.1) a.2) true) :
+    O.Det (.has_type Ps env (.TupleV vs) T) true := by
+  cases T
+  case TupleType Ts =>
+    simp only [tupDom] at h
+    have := domParts_tuple (O := O) (Ps := Ps) (env := env) (full := vs) Ts 1 vs bs parts h
+      le_rfl (by simp) hw hall
+    exact Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ this]
+  case SigmaType ps U =>
+    simp only [tupDom] at h
+    have := domParts_sigma (O := O) (Ps := Ps) (env := env) (full := vs) U ps [] 1 vs bs parts h
+      le_rfl (by simp) hw hall
+    simp only [bindsEnv] at this
+    exact Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ this]
+  all_goals simp [tupDom] at h
+
+theorem forall₂_getElem? {α β : Type} {R : α → β → Prop} :
+    ∀ {l1 : List α} {l2 : List β}, List.Forall₂ R l1 l2 → ∀ (n : Nat) (b : β), l2[n]? = some b →
+      ∃ a, l1[n]? = some a ∧ R a b
+  | [], [], _, n, b, h => by simp at h
+  | a :: l1, b' :: l2, .cons h1 h2, n, b, h => by
+    cases n with
+    | zero => simp only [List.getElem?_cons_zero, Option.some.injEq] at h; subst h; exact ⟨a, rfl, h1⟩
+    | succ m => simpa using forall₂_getElem? h2 m b (by simpa using h)
+
+theorem nth_of_getElem? : ∀ (vs : List Value) (i : Nat) (v : Value), 1 ≤ i → vs[i - 1]? = some v →
+    nth vs (i : Int) = .Ok v
+  | [], _, _, _, h => by simp at h
+  | w :: vs, i, v, hi, h => by
+    unfold nth
+    by_cases h1 : i = 1
+    · subst h1; simp at h; simp [h]
+    · have hne : ((i : Int) = 1) = False := by simp; omega
+      simp only [hne, dite_false]
+      have := nth_of_getElem? vs (i - 1) v (by omega) (by
+        rw [show i - 1 = (i - 1 - 1) + 1 by omega] at h; simpa using h)
+      rw [show ((i : Int) - 1) = ((i - 1 : Nat) : Int) by omega]
+      exact this
+
+theorem bindOf_mem {z : Id} : ∀ {bs : Binds} {i : Nat} {b : Bool}, bindOf z bs = some (i, b) →
+    (z, i, b) ∈ bs
+  | [], _, _, h => by simp [bindOf] at h
+  | (y, j, c) :: bs, i, b, h => by
+    simp only [bindOf] at h
+    cases hb : bindOf z bs with
+    | some r =>
+      rw [hb] at h
+      cases h
+      exact List.mem_cons_of_mem _ (bindOf_mem hb)
+    | none =>
+      rw [hb] at h
+      simp only at h
+      split at h
+      · next hyz =>
+        simp only [beq_iff_eq] at hyz
+        simp only [Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl⟩ := h
+        subst hyz
+        exact List.mem_cons_self
+      · cases h
+
+theorem lookup_bindsEnv_none {vs : List Value} {z : Id} :
+    ∀ (bs : Binds) (env : Env), bindOf z bs = none →
+      lookup_var (env_vars (bindsEnv env vs bs)) z = lookup_var (env_vars env) z
+  | [], _, _ => rfl
+  | (y, j, c) :: bs, env, h => by
+    simp only [bindOf] at h
+    cases hb : bindOf z bs with
+    | some r => rw [hb] at h; cases h
+    | none =>
+      rw [hb] at h
+      simp only at h
+      split at h
+      · cases h
+      · next hyz =>
+        simp only [beq_iff_eq] at hyz
+        simp only [bindsEnv]
+        rw [lookup_bindsEnv_none bs _ hb]
+        cases env
+        simp [env_bind, env_vars, lookup_var, Ne.symm hyz]
+
+theorem lookup_bindsEnv {vs : List Value} {z : Id} :
+    ∀ (bs : Binds) (env : Env) (i : Nat) (b : Bool), bindOf z bs = some (i, b) →
+      lookup_var (env_vars (bindsEnv env vs bs)) z = .Ok ((vs[i - 1]?).getD (.IntV 0))
+  | [], _, _, _, h => by simp [bindOf] at h
+  | (y, j, c) :: bs, env, i, b, h => by
+    simp only [bindOf] at h
+    cases hb : bindOf z bs with
+    | some r =>
+      rw [hb] at h
+      cases h
+      exact lookup_bindsEnv bs _ i b hb
+    | none =>
+      rw [hb] at h
+      simp only at h
+      split at h
+      · next hyz =>
+        simp only [beq_iff_eq] at hyz
+        simp only [Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl⟩ := h
+        subst hyz
+        simp only [bindsEnv]
+        rw [lookup_bindsEnv_none bs _ hb]
+        cases env
+        simp [env_bind, env_vars, lookup_var]
+      · cases h
+
+/-- The variables of a part of a domain of tuples are of their kinds. -/
+theorem bindsEnv_kinds {vs : List Value} {Ts : List Ty} (hw : List.Forall₂ WitV.WitV0 vs Ts)
+    {bs : Binds} (hok : bindsOk Ts bs = true) (env : Env) :
+    ∀ z κ, (bindOf z bs).map (·.2) = some κ → ∃ w,
+      lookup_var (env_vars (bindsEnv env vs bs)) z = .Ok w ∧
+      (κ = true → ∃ c, w = .BoolV c) ∧ (κ = false → ∃ j, w = .IntV j) := by
+  intro z κ h
+  obtain ⟨⟨i, b⟩, hb, rfl⟩ := Option.map_eq_some_iff.mp h
+  have hm := bindOf_mem hb
+  simp only [bindsOk, List.all_eq_true] at hok
+  have hk := hok _ hm
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hk
+  obtain ⟨hi, hT⟩ := hk
+  cases hTi : Ts[i - 1]? with
+  | none => simp [hTi] at hT
+  | some U =>
+    obtain ⟨v, hv, hwv⟩ := forall₂_getElem? hw (i - 1) U hTi
+    refine ⟨v, by rw [lookup_bindsEnv bs env i b hb, hv]; rfl, ?_⟩
+    rw [hTi] at hT
+    cases U <;> simp at hT <;> subst hT <;> cases v <;> simp [WitV.WitV0] at hwv <;> simp
+
+/-- The lowering context of a part of a domain of tuples relates its variables to the selections
+of their components from the variable of the query. -/
+theorem envOk_selCtx {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id} {C : Codes}
+    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {B : Int} {env' : Env}
+    {k : Id} {vs : List Value} {Ts : List Ty} (hw : List.Forall₂ WitV.WitV0 vs Ts)
+    (hk : lookup_var (env_vars env') k = .Ok (.TupleV vs)) :
+    ∀ (bs : Binds) (Γ : Id → Option (Expr × LK)) (env : Env), bindsOk Ts bs = true →
+      EnvOk G O P K C T Cd B Γ env env' →
+      EnvOk G O P K C T Cd B (selCtx Γ k bs) (bindsEnv env vs bs) env'
+  | [], Γ, env, _, h => h
+  | (y, i, b) :: bs, Γ, env, hok, h => by
+    simp only [bindsOk, List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at hok
+    obtain ⟨⟨hi, hT⟩, hrest⟩ := hok
+    simp only [selCtx, bindsEnv]
+    refine envOk_selCtx hw hk bs _ _ (by simpa [bindsOk] using hrest) ?_
+    cases hTi : Ts[i - 1]? with
+    | none => simp [hTi] at hT
+    | some U =>
+      obtain ⟨v, hv, hwv⟩ := forall₂_getElem? hw (i - 1) U hTi
+      rw [hTi] at hT
+      have he : ∀ fuel : Int, B ≤ fuel →
+          feval G O P fuel env' (.TupleSelect (.Variable k) (i : Int)) = .Ok v := by
+        intro fuel _
+        simp only [fevalA, hk]
+        exact nth_of_getElem? vs i v hi hv
+      rw [hv]
+      cases U <;> simp at hT <;> subst hT <;> cases v <;> simp [WitV.WitV0] at hwv
+      · exact envOk_letIn h (.int _) (vk_of_vr rfl (.prim rfl)) he
+      · exact envOk_letIn h (.prim rfl) (vk_of_vr rfl (.prim rfl)) he
+
+/-- The components of a tuple of integers or Booleans are lowered only to themselves. -/
+theorem vks_prims {K : Id → Option Id} {C : Codes} :
+    ∀ {Ts : List Ty} {ks : List LK} {vs vs' : List Value}, tupKinds Ts = some ks →
+      List.Forall₂ WitV.WitV0 vs Ts → VKs K C ks vs vs' → vs' = vs
+  | [], ks, [], vs', hk, _, h => by
+    simp only [tupKinds, Option.some.injEq] at hk
+    subst hk
+    cases vs' with
+    | nil => rfl
+    | cons _ _ => simp [VKs] at h
+  | U :: Us, ks, v :: vs, vs', hk, .cons h1 h2, h => by
+    simp only [tupKinds] at hk
+    split at hk
+    · next k ks' hk1 hk2 =>
+      simp only [Option.some.injEq] at hk
+      subst hk
+      cases vs' with
+      | nil => simp [VKs] at h
+      | cons v' vs' =>
+        simp only [VKs] at h
+        have hp : k.plain = true := by
+          cases U <;> simp [witKind] at hk1 <;> subst hk1 <;> rfl
+        rw [vr_prim (vr_of_vk hp h.1) (witV0_prim h1), vks_prims hk2 h2 h.2]
+    · cases hk
+
+/-- The value that `pick` gives a parameter of a type of tuples of integers or Booleans, which a
+variable of the query of that type stands for, is the value of that variable. -/
+theorem tup_pick {O : Oracle} {Ps Q : Program} {S : LSig} {C : Codes}
+    {Cd : Id → Value → Prop} {up : Value → Value} {M : List (Id × List Ty × Id)} (hO : O.Sound)
+    (hTW : O.TypingWF Ps) (hU : UpOk O Ps Q S C Cd up M) {ω : List (Id × Id)}
+    {tps : List (Id × Ty)} {vars : List Binding}
+    (htps : ∀ y T, tps.lookup y = some T → (uwitKind T).isSome = true →
+      ∃ v, lookup_var vars y = .Ok v ∧ UWitV O Q v T)
+    {E : Env} (hty : env_types E = []) {x k : Id} {bs : List Ty} (hk : ω.lookup x = some k)
+    (hpk : pickOk M S.wraps ω tps (.Param x (.TupleType bs)) = true) :
+    ∃ vs ks, tupKinds bs = some ks ∧ List.Forall₂ WitV.WitV0 vs bs ∧
+      uwitVar S.wraps ω x (.TupleType bs) = some (k, .tuple ks) ∧
+      O.params_have_types Ps E [.TupleV vs] [.Param x (.TupleType bs)] = true ∧
+      UOk S.ctors C S.kinds Cd S.wraps ω vars [.Param x (.TupleType bs)] [.TupleV vs] ∧
+      lookup_var vars k = .Ok (.TupleV vs) := by
+  have hall1 : [Param.Param x (.TupleType bs)].all (pickOk M S.wraps ω tps) = true := by
+    simp [hpk]
+  obtain ⟨hp1, hn1⟩ := pick_spec (E := E) hO hTW hU htps hty hall1
+  obtain ⟨v, hv⟩ : ∃ v, pick up S.wraps ω vars [Param.Param x (.TupleType bs)] = [v] :=
+    ⟨_, rfl⟩
+  rw [hv] at hp1 hn1
+  have hpw := hpk
+  simp only [pickOk, pparam, Bool.and_eq_true] at hpw
+  have hks : (tupKinds bs).isSome = true := by
+    simpa [pwitKind, uwitKind] using hpw.1
+  obtain ⟨ks, hks⟩ := Option.isSome_iff_exists.mp hks
+  have hux : uwitVar S.wraps ω x (.TupleType bs) = some (k, .tuple ks) := by
+    simp [uwitVar, hk, pwitKind, uwitKind, hks]
+  have hp1' := hp1
+  rw [hO.params_have_types _ _ _ _ (hTW _ (by simpa [Oracle.answer] using hp1)),
+    Bool.and_eq_true] at hp1'
+  have hwv := has_uwitV hO hTW hp1'.1 (by simp [uwitKind, hks])
+  have hwv' : WitV v (.TupleType bs) := by
+    rcases hwv with hwv | ⟨s', he, _⟩
+    · exact hwv
+    · cases he
+  cases v <;> simp only [WitV] at hwv'
+  rename_i vs
+  obtain ⟨-, v', hvk, hl⟩ := hn1.1 k (.tuple ks) hux
+  obtain ⟨vs', rfl, hvks⟩ := vk_tuple_inv hvk
+  rw [vks_prims hks hwv' hvks] at hl
+  exact ⟨vs, ks, hks, hwv', hux, hp1, hn1, hl⟩
 
 /-- Where `e` holds, what `trueCheck` lowers it to holds, where the variables of the query that
 its quantifiers bind are of values of their types. -/
@@ -821,7 +1498,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
   | n + 1, Γ, env, e, b', fuel, hty, hE, h, he => by
     unfold trueCheck at h
     simp only [Bool.or_eq_true] at h
-    rcases h with (((h | h) | h) | h) | h
+    rcases h with (((((h | h) | h) | h) | h) | h) | h
     · obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt he
       obtain ⟨hh, v', rv, hm⟩ :=
         lowers_eval0U hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hNR fuel.toNat ((lowers_sound
@@ -1113,6 +1790,98 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
         · cases h
       · cases h
 
+    · split at h
+      · next x T body g b'' =>
+        split at h
+        · next k bs parts hk hdom =>
+          simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', List.isEmpty_eq_false_iff,
+            List.all_eq_true] at h
+          obtain ⟨⟨⟨⟨hpk, hne⟩, hlen⟩, hcomp⟩, hb⟩ := h
+          obtain ⟨vs, ks, hks, hwv', hux, hp1, hn1, hl⟩ :=
+            tup_pick hO hTW hU htps hty hk hpk
+          obtain ⟨tys, vars0⟩ := env
+          -- each predicate is lowered to a guard of the same value
+          have hgs : ∀ a ∈ parts.zip (chainGuards parts g), ∃ c N,
+              (∀ f, N ≤ f → feval_boolA (asmC G O P) G O P f env' a.2 = .Ok c) ∧
+              (c = true → O.Det (.holds Ps (bindsEnv (Env.Env tys vars0) vs a.1.1) a.1.2)
+                true) := by
+            rintro ⟨⟨bnd, p⟩, gy⟩ ha
+            obtain ⟨⟨hbok, hκ⟩, hlow⟩ := hcomp _ ha
+            simp only [beq_iff_eq] at hκ hlow
+            have hEy := envOk_selCtx (G := G) (O := O) (P := P) (K := S.ctors) (C := C)
+              (T := S.kinds) (Cd := Cd) (B := B) hwv' hl bnd Γ (Env.Env tys vars0) hbok hE
+            have htyy : env_types (bindsEnv (Env.Env tys vars0) vs bnd) = [] := by
+              rw [bindsEnv_types]; exact hty
+            obtain ⟨w, hev, hwb, -⟩ := pureKindL_eval (G := noGraph) (O := O) (P := Ps)
+              (fuel := fuel) (bindsEnv_kinds hwv' hbok (Env.Env tys vars0)) p true hκ
+            obtain ⟨c, rfl⟩ := hwb rfl
+            obtain ⟨-, v', rv, hm⟩ :=
+              lowers_eval0U hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hNR
+                fuel.toNat ((lowers_sound _ 1000).1 _ _ _ _ hlow) B _ env' hEy (.inl htyy) fuel
+                (Int.self_le_toNat fuel) _ hev
+            rw [vr_bool rv] at hm
+            refine ⟨c, max (max fuel 0 + 2) B, fun f hf => by simp [feval_boolA, hm f hf],
+              fun hc => ?_⟩
+            subst hc
+            obtain ⟨hhw, hhv⟩ := Inox.Truth.ftruth_holds hO (Inox.FMono.ftruth_of_bool hev)
+            exact hO.det_true hhw hhv
+          obtain ⟨c, N1, hg1, hq⟩ := chainGuard_eval (Q := fun a : Binds × Expr =>
+              O.Det (.holds Ps (bindsEnv (Env.Env tys vars0) vs a.1) a.2) true)
+            hne hlen hgs
+          cases c with
+          | false =>
+            exact ⟨N1, fun f hf => by simp [fevalA, hg1 f hf]⟩
+          | true =>
+            -- the tuple is of the domain, so the instance of the quantifier holds
+            have hrt := tupDom_has_type (O := O) (Ps := Ps) (env := Env.Env tys vars0) hdom hwv'
+              (hq rfl)
+            have hpr : O.params_have_types Ps (Env.Env tys vars0) [.TupleV vs]
+                [.Param x T] = true :=
+              hO.det (Oracle.Det.params_cons hrt Oracle.Det.params_nil)
+            obtain ⟨m, hm2⟩ := forall_true hO he _ hpr
+            obtain ⟨hb2, tys', vars', bs', heq, hbs, hx⟩ := finst_ok hm2
+            cases heq
+            have hE' := envOk_uwctx (ω := ω) (ps := [Param.Param x (.TupleType bs)]) hE
+              (by simpa [param_ids] using hbs) hn1
+            rw [hx] at hb2
+            obtain ⟨N2, e2⟩ := true_sound hO hTW hF hC hG hApp hUn hUnT hLam hInl hRef hMerge
+              hBase hNT hS0 hNR hU htps n _ _ body b'' m (by simpa [env_types] using hty) hE' hb hb2
+            exact ⟨max N1 N2, fun f hf => by
+              simp [fevalA, hg1 f (by omega), feval_boolA, e2 f (by omega)]⟩
+        · cases h
+      · cases h
+    · split at h
+      · next x T body =>
+        split at h
+        · next k bs parts hk hdom =>
+          simp only [Bool.and_eq_true, List.all_eq_true] at h
+          obtain ⟨⟨hpk, htriv⟩, hb⟩ := h
+          obtain ⟨vs, ks, hks, hwv', hux, hp1, hn1, hl⟩ :=
+            tup_pick hO hTW hU htps hty hk hpk
+          obtain ⟨tys, vars0⟩ := env
+          -- the predicates are `true`, so the tuple is of the domain
+          have hrt := tupDom_has_type (O := O) (Ps := Ps) (env := Env.Env tys vars0) hdom hwv'
+            fun a ha => by
+              obtain ⟨bnd, p⟩ := a
+              have hp : p = .BooleanLiteral true := isTrueLit_eq (htriv _ ha)
+              subst hp
+              have hev : feval noGraph O Ps fuel (bindsEnv (Env.Env tys vars0) vs bnd)
+                  (.BooleanLiteral true) = .Ok (.BoolV true) := by simp [fevalA]
+              obtain ⟨hhw, hhv⟩ := Inox.Truth.ftruth_holds hO (Inox.FMono.ftruth_of_bool hev)
+              exact hO.det_true hhw hhv
+          have hpr : O.params_have_types Ps (Env.Env tys vars0) [.TupleV vs]
+              [.Param x T] = true :=
+            hO.det (Oracle.Det.params_cons hrt Oracle.Det.params_nil)
+          obtain ⟨m, hm2⟩ := forall_true hO he _ hpr
+          obtain ⟨hb2, tys', vars', bs', heq, hbs, hx⟩ := finst_ok hm2
+          cases heq
+          have hE' := envOk_uwctx (ω := ω) (ps := [Param.Param x (.TupleType bs)]) hE
+            (by simpa [param_ids] using hbs) hn1
+          rw [hx] at hb2
+          exact true_sound hO hTW hF hC hG hApp hUn hUnT hLam hInl hRef hMerge
+            hBase hNT hS0 hNR hU htps n _ _ body b' m (by simpa [env_types] using hty) hE' hb hb2
+        · cases h
+      · cases h
 /-- Whether the values of `e` are Booleans: a call of a function without type arguments that is
 inlined, whose body is one. -/
 def boolShaped (S : LSig) : Nat → Expr → Bool
@@ -1219,7 +1988,8 @@ def holdsCheck (S : LSig) (Pi : Program) (qd : Id → Bool) (M : List (Id × Lis
       lowersCheck S 1000 Γ c c' .any && holdsCheck S Pi qd M Γ T ω X n a a' &&
         holdsCheck S Pi qd M Γ T ω X n b b'
     | q, .PropAssume (.Forall ps' b') (.BooleanLiteral true) =>
-      S.urefs.isEmpty && ps'.all (fun p => (witKind (pparam p).2).isSome || qdTy qd (pparam p).2) &&
+      S.urefs.isEmpty && ps'.all (fun p => (witKind (pparam p).2).isSome || qdTy qd (pparam p).2 ||
+        tupTy (pparam p).2) &&
         trueCheck S M (fwits q ps' ++ ω) (ps'.map pparam) 1000 (shadow Γ (param_ids ps')) q b'
     | .PropNot (.Forall ps body), .Not b' =>
       X.any (Inox.Lowered.exprEq 1000 (.Forall ps body)) &&

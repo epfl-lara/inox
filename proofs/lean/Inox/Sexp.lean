@@ -48,15 +48,57 @@ def substAtom (y : String) (x : Sexp) : Sexp → Sexp
     else .expr [.atom b, substAtom y x (.expr vs), substAtom y x body]
   | .expr es => .expr (es.attach.map fun ⟨e, _⟩ => substAtom y x e)
 
-/-- The predicate of the type `T` at the term `x`, where `T` is a refinement of the integers or
-the Booleans, maybe of a refinement of them, `(! B :var y :restrict p)`: `p` with `x` in place of
-`y`, after the predicate of `B`; or `true` for the integers and the Booleans themselves. -/
-def refinedPred (x : Sexp) : Sexp → Option Sexp
-  | .atom "Int" | .atom "Bool" => some (.atom "true")
+/-- The sort `T` without its refinements and the names of its components: `(! B …)` is `B`. -/
+def erasedSort : Sexp → Sexp
+  | .expr (.atom "!" :: B :: _) => erasedSort B
+  | .expr (.atom "Tuple" :: cs) => .expr (.atom "Tuple" :: cs.attach.map fun ⟨c, _⟩ => erasedSort c)
+  | T => T
+
+/-- The predicates of the type `T` at the term `x`, of the refinements of `T` and of its
+components, in order: those of a refinement `(! B :var y :restrict p)` are those of `B` then `p`
+with `x` in place of `y`; those of a tuple, those of its components at their selections from `x`,
+where the names of the components before a component are their selections; there are none for the
+integers and the Booleans. -/
+def refinedParts (x : Sexp) : Sexp → Option (List Sexp)
+  | .atom "Int" | .atom "Bool" => some []
   | .expr [.atom "!", B, .atom ":var", .atom y, .atom ":restrict", p] =>
-    (refinedPred x B).map fun q =>
-      if q == .atom "true" then substAtom y x p else .expr [.atom "and", q, substAtom y x p]
+    (refinedParts x B).map (· ++ [substAtom y x p])
+  | .expr (.atom "Tuple" :: cs) =>
+    let E := erasedSort (.expr (.atom "Tuple" :: cs))
+    let sel (i : Nat) : Sexp :=
+      .expr [.expr [.atom "as", .expr [.atom "_", .atom "tuple.select", .atom (toString i)], E], x]
+    -- the predicates of the components, with the names of the components before them, and the
+    -- names of all of them
+    let step (acc : Option (List Sexp × List (String × Sexp) × Nat)) (c : Sexp) :
+        Option (List Sexp × List (String × Sexp) × Nat) := do
+      let (ps, σ, i) ← acc
+      let (name, qs) ← match c with
+        | .expr [.atom "!", B, .atom ":var", .atom y] => do
+          pure (some y, ← refinedPartsBase (sel i) B)
+        | .expr [.atom "!", B, .atom ":var", .atom y, .atom ":restrict", p] => do
+          pure (some y, (← refinedPartsBase (sel i) B) ++ [substAtom y (sel i) p])
+        | c => do pure (none, ← refinedPartsBase (sel i) c)
+      -- the names before the component are their selections
+      let qs := qs.map fun q => σ.foldl (fun q (n, e) => substAtom n e q) q
+      pure (ps ++ qs, (match name with | some y => (y, sel i) :: σ | none => σ), i + 1)
+    (cs.foldl step (some ([], [], 0))).map (·.1)
   | _ => none
+where
+  /-- `refinedParts` of a component, of the integers or the Booleans or a refinement of them. -/
+  refinedPartsBase (x : Sexp) : Sexp → Option (List Sexp)
+    | .atom "Int" | .atom "Bool" => some []
+    | .expr [.atom "!", B, .atom ":var", .atom y, .atom ":restrict", p] =>
+      (refinedPartsBase x B).map (· ++ [substAtom y x p])
+    | _ => none
+
+/-- The predicate of the type `T` at the term `x`, where `T` is a refinement of the integers or
+the Booleans, maybe of a refinement of them, or a tuple of these, maybe dependent: the conjunction
+of `refinedParts`, flat, or `true` where there are none. -/
+def refinedPred (x : Sexp) (T : Sexp) : Option Sexp :=
+  (refinedParts x T).map fun
+    | [] => .atom "true"
+    | [p] => p
+    | ps => .expr (.atom "and" :: ps)
 
 /-- A typing of a value whose meaning is part of the formula: that of an element of a domain,
 under a binder (`contract-domain`, `free-domain`, `membership-domain`), unlike that of a free
