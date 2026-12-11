@@ -669,6 +669,10 @@ def msubst (σ : List (Id × Expr)) : Nat → Expr → Option Expr
     | .IntegerLiteral i => some (.IntegerLiteral i)
     | .BooleanLiteral b => some (.BooleanLiteral b)
     | .FractionLiteral a b => some (.FractionLiteral a b)
+    | .BVLiteral s k v => some (.BVLiteral s k v)
+    | .CharLiteral c => some (.CharLiteral c)
+    | .StringLiteral t => some (.StringLiteral t)
+    | .UnitLiteral => some .UnitLiteral
     | .Error => some .Error
     | .Not a => (msubst σ n a).map .Not
     | .UMinus a => (msubst σ n a).map .UMinus
@@ -732,6 +736,33 @@ def msubst (σ : List (Id × Expr)) : Nat → Expr → Option Expr
       | _, _, _ => none
     | .And es => (es.mapM (msubst σ n)).map .And
     | .Or es => (es.mapM (msubst σ n)).map .Or
+    | .BVNot a => (msubst σ n a).map .BVNot
+    | .BVNarrowingCast a w => (msubst σ n a).map (.BVNarrowingCast · w)
+    | .BVWideningCast a w => (msubst σ n a).map (.BVWideningCast · w)
+    | .BVAnd a b =>
+      match msubst σ n a, msubst σ n b with
+      | some a', some b' => some (.BVAnd a' b')
+      | _, _ => none
+    | .BVOr a b =>
+      match msubst σ n a, msubst σ n b with
+      | some a', some b' => some (.BVOr a' b')
+      | _, _ => none
+    | .BVXor a b =>
+      match msubst σ n a, msubst σ n b with
+      | some a', some b' => some (.BVXor a' b')
+      | _, _ => none
+    | .BVShiftLeft a b =>
+      match msubst σ n a, msubst σ n b with
+      | some a', some b' => some (.BVShiftLeft a' b')
+      | _, _ => none
+    | .BVAShiftRight a b =>
+      match msubst σ n a, msubst σ n b with
+      | some a', some b' => some (.BVAShiftRight a' b')
+      | _, _ => none
+    | .BVLShiftRight a b =>
+      match msubst σ n a, msubst σ n b with
+      | some a', some b' => some (.BVLShiftRight a' b')
+      | _, _ => none
     | _ => none
 
 section
@@ -834,6 +865,30 @@ theorem msubst_eval {σ : List (Id × Expr)} {fuel : Int} {env env' : Env}
     · obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
       simp only [fevalA]
       exact (msubst_list ih _ _ hes).2.2
+    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+      simp only [fevalA, ih _ _ ha]
+    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+      simp only [fevalA, ih _ _ ha]
+    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+      simp only [fevalA, ih _ _ ha]
+    · split at h
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
+      · cases h
+    · split at h
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
+      · cases h
+    · split at h
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
+      · cases h
+    · split at h
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
+      · cases h
+    · split at h
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
+      · cases h
+    · split at h
+      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
+      · cases h
     · cases h
 
 end
