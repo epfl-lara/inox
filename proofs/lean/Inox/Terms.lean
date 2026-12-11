@@ -1785,10 +1785,19 @@ def termStepsOf (checked : Checked) (terms : List Term)
         [Extend.mkEq e ch,
           Extend.mkEq r (.Apply (.Apply (.UOp .set_minus) s) (.Apply (.UOp .set_singleton) ch))]
       | _ => []
-    -- unless the definitions already define them: a symbol defined twice is no step
+    -- unless the definitions already define them, or the marked readings of the source
+    -- expressions (`termSteps`) mention them: a symbol defined twice is no step, and neither is
+    -- a variable of the query
+    let markedNames : Std.HashSet SmtEval.native_String :=
+      if checked.expressions.any hasAssume then
+        match parseProof (clauseText checked (markAssumes ∘ typingsTrue)) with
+        | .ok (ms, _) => addClauseNames {} (expressionTerms checked ms)
+        | .error _ => {}
+      else {}
     let splitDefs := splitDefs.filter fun d => match d with
       | .Apply (.Apply (.UOp .eq) v) _ =>
-        !((asConst (__eo_to_smt v)).map (defined.contains ·.1) |>.getD false)
+        !((asConst (__eo_to_smt v)).map (fun (n, _) => defined.contains n || markedNames.contains n)
+          |>.getD false)
       | _ => true
     -- a typing whose result a fact defines, such as that of the rest of a set, is that
     -- definition rather than true, which Logos reads its source expression as, unless the
