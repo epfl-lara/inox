@@ -150,7 +150,8 @@ object LeanBackend {
     "value-eq", "same-entries", "map-get", "sub-bag", "bag-get", "subset", "set-contains", "values-eq",
     "resolve", "resolve-params", "resolve-all",
     "has-type", "params-have-types", "sigma-has-type", "map-has-type", "bag-has-type", "all-have-type", "have-types",
-    "typed-at", "params-typed-at", "sigma-typed-at", "map-typed-at", "bag-typed-at", "all-typed-at", "have-types-at")
+    "typed-at", "params-typed-at", "sigma-typed-at", "map-typed-at", "bag-typed-at", "all-typed-at", "have-types-at",
+    "has-shape", "have-shapes", "function-has-shape", "all-have-shape", "bag-has-shape", "map-has-shape")
 
   /** The functions of the oracle that answer questions of types and truth. Their definitions are
     * equations that may have no solution, or several: a closure that applies its argument to

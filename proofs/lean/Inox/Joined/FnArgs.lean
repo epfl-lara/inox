@@ -111,14 +111,13 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
   have hUe : intOrBool (erase U) = true := by rw [erase_of_intOrBool U hU]; exact hU
   have hq2 : ∀ qa : Question → Bool, (∀ q β, O.Det q β → qa q = β) → ∀ vs fuel r,
       apply O R.program fuel (.ClosureV ps b e) vs = .Ok r →
-      (!have_shapes_with O qa R.program (.Env [] E) vs (erase_all Ts) ||
+      (!qa (.have_shapes R.program (.Env [] E) vs (erase_all Ts)) ||
         qa (.has_shape R.program (.Env [] E) r (erase U))) = true := by
     intro qa hqa vs fuel r ha
     obtain ⟨β, hβ, hβ'⟩ := have_shapes_ib_two (O := O) (P := R.program)
       (Q := R.program) (env := .Env [] E) (env' := .Env [] E) vs hib
-    rw [hβ qa hqa]
     cases β
-    · rfl
+    · simp [hqa _ _ hβ]
     · obtain ⟨γ, hγ, hγ'⟩ := det_has_shape_ib_two (O := O) (P := R.program)
         (Q := R.program) (env := .Env [] E) (env' := .Env [] E) hUe r
       have := hty vs fuel r ha (hO.det hβ')
