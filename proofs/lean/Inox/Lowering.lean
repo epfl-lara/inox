@@ -330,7 +330,7 @@ depth `n`. -/
 def mayFailSexp (defs : Std.HashMap String Definition) : Nat → Sexp → Bool
   | _, .atom _ => false
   | 0, _ => true
-  | n + 1, .expr (.atom "assume" :: _) => true
+  | _ + 1, .expr (.atom "assume" :: _) => true
   | n + 1, .expr (.atom op :: args) =>
     args.attach.any (fun ⟨a, _⟩ => mayFailSexp defs n a) ||
       (!pureOps.contains op && !(op == "as") && match defs.get? op with
