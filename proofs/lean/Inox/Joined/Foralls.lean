@@ -189,6 +189,14 @@ def refChain : Ty → Option (List (Id × Expr))
   | .RefinementType y t p => (refChain t).map (· ++ [(y, p)])
   | _ => none
 
+/-- Whether `e` is the literal `true`. -/
+def isTrueLit : Expr → Bool
+  | .BooleanLiteral true => true
+  | _ => false
+
+theorem isTrueLit_eq {e : Expr} (h : isTrueLit e = true) : e = .BooleanLiteral true := by
+  unfold isTrueLit at h; split at h <;> first | rfl | cases h
+
 /-- The conjuncts of a conjunction. -/
 def chainAnds : Expr → List Expr
   | .And gs => gs
@@ -286,7 +294,7 @@ def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
     | _, _ => false) ||
     -- a quantifier over a refinement of the integers, lowered to one over the integers whose
     -- body is guarded by what the predicate of the refinement is lowered to
-    match e, b' with
+    (match e, b' with
     | .Forall [.Param x T] body, .Implies g b'' =>
       match ω.lookup x, refChain T with
       | some k, some rs => pickOk M S.wraps ω tps (.Param x .IntegerType) && !rs.isEmpty &&
@@ -296,7 +304,17 @@ def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
               a.1.2 a.2 .prim) &&
           trueCheck S M ω tps n (uwctx Γ S.wraps ω [.Param x .IntegerType]) body b''
       | _, _ => false
-    | _, _ => false
+    | _, _ => false) ||
+    -- a quantifier over refinements of the integers by `true`, lowered to one over the integers
+    -- without a guard
+    match e with
+    | .Forall [.Param x T] body =>
+      match ω.lookup x, refChain T with
+      | some _, some rs => pickOk M S.wraps ω tps (.Param x .IntegerType) &&
+          rs.all (fun a => isTrueLit a.2) &&
+          trueCheck S M ω tps n (uwctx Γ S.wraps ω [.Param x .IntegerType]) body b'
+      | _, _ => false
+    | _ => false
 
 /-- An integer is of a chain of refinements of the integers where it satisfies each of their
 predicates. -/
@@ -803,7 +821,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
   | n + 1, Γ, env, e, b', fuel, hty, hE, h, he => by
     unfold trueCheck at h
     simp only [Bool.or_eq_true] at h
-    rcases h with ((h | h) | h) | h
+    rcases h with (((h | h) | h) | h) | h
     · obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt he
       obtain ⟨hh, v', rv, hm⟩ :=
         lowers_eval0U hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hNR fuel.toNat ((lowers_sound
@@ -1045,6 +1063,53 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               hBase hNT hS0 hNR hU htps n _ _ body b'' m (by simpa [env_types] using hty) hE' hb hb2
             exact ⟨max N1 N2, fun f hf => by
               simp [fevalA, hg1 f (by omega), feval_boolA, e2 f (by omega)]⟩
+        · cases h
+      · cases h
+    · split at h
+      · next x T body =>
+        split at h
+        · next k rs hk hrs =>
+          simp only [Bool.and_eq_true, List.all_eq_true] at h
+          obtain ⟨⟨hpk, htriv⟩, hb⟩ := h
+          have hux : uwitVar S.wraps ω x .IntegerType = some (k, .int) := by
+            simp [uwitVar, hk, pwitKind, uwitKind, witKind]
+          have hall1 : [Param.Param x .IntegerType].all (pickOk M S.wraps ω tps) = true := by
+            simp [hpk]
+          obtain ⟨hp1, hn1⟩ := pick_spec (E := env) hO hTW hU htps hty hall1
+          obtain ⟨v, hv⟩ : ∃ v, pick up S.wraps ω (env_vars env') [Param.Param x .IntegerType] =
+              [v] := ⟨_, rfl⟩
+          rw [hv] at hp1 hn1
+          have hvi : ∃ i, v = .IntV i := by
+            have hw : O.WF (.params_have_types Ps env [v] [.Param x .IntegerType]) :=
+              Oracle.WF.params_cons (by wf_leaf) (by wf_leaf)
+            rw [hO.params_have_types _ _ _ _ hw, Bool.and_eq_true] at hp1
+            have h1 := hp1.1
+            rw [hO.has_type _ _ _ _ (by wf_leaf)] at h1
+            cases v <;> simp [prim_has_type] at h1 ⊢
+          obtain ⟨i, rfl⟩ := hvi
+          obtain ⟨tys, vars0⟩ := env
+          -- the predicates are `true`, so the parameter is of the refinements
+          have hrt := refChain_has_type (env := Env.Env tys vars0) (i := i) T rs hrs
+            fun a ha => by
+              obtain ⟨y, p⟩ := a
+              have hp : p = .BooleanLiteral true := isTrueLit_eq (htriv _ ha)
+              subst hp
+              have hev : feval noGraph O Ps fuel
+                  (Env.Env tys (Binding.Binding y (.IntV i) :: vars0)) (.BooleanLiteral true) =
+                  .Ok (.BoolV true) := by simp [fevalA]
+              obtain ⟨hhw, hhv⟩ := Inox.Truth.ftruth_holds hO (Inox.FMono.ftruth_of_bool hev)
+              exact hO.det_true hhw hhv
+          have hpr : O.params_have_types Ps (Env.Env tys vars0) [.IntV i]
+              [.Param x T] = true :=
+            hO.det (Oracle.Det.params_cons hrt Oracle.Det.params_nil)
+          obtain ⟨m, hm2⟩ := forall_true hO he _ hpr
+          obtain ⟨hb2, tys', vars', bs, heq, hbs, hx⟩ := finst_ok hm2
+          cases heq
+          have hE' := envOk_uwctx (ω := ω) (ps := [Param.Param x .IntegerType]) hE
+            (by simpa [param_ids] using hbs) hn1
+          rw [hx] at hb2
+          exact true_sound hO hTW hF hC hG hApp hUn hUnT hLam hInl hRef hMerge
+            hBase hNT hS0 hNR hU htps n _ _ body b' m (by simpa [env_types] using hty) hE' hb hb2
         · cases h
       · cases h
 
