@@ -109,10 +109,12 @@ def lift1 (ps : List Param) (body : Expr) (names : List Id) : Option (List Param
 
 /-- The variables that the facts say have primitive values. -/
 def primVars (Fs : List Fact) : List Id :=
-  Fs.filterMap fun | .prim x => some x | _ => none
+  Fs.filterMap fun
+    | .prim x | .typed x .BooleanType | .typed x .IntegerType => some x
+    | _ => none
 
 /-- An operand whose values are Booleans where it holds or fails: of Boolean shape, or a variable
-of `V`, whose value is primitive. -/
+of `V`, whose value is primitive (the facts say so, or that it is a Boolean or an integer). -/
 def bsh (V : List Id) (e : Expr) : Bool :=
   boolShaped 1000 e || match e with
     | .Variable x => V.contains x
@@ -586,6 +588,13 @@ theorem prenexCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List F
         simp only [Option.some.injEq] at hfx
         subst hfx
         obtain ⟨w, hl, hp⟩ := hFs _ hf
+        exact ⟨w, by simp only [env_vars] at hl ⊢; rw [lookup_append_out bs vars _ hxn]; exact hl, hp⟩
+      | typed y T =>
+        obtain ⟨w, hl, ht⟩ := hFs _ hf
+        have hp : primValue w = true := by
+          cases T <;> simp at hfx <;> cases ht <;> rfl
+        have hyx : y = x := by cases T <;> simp at hfx <;> exact hfx
+        subst hyx
         exact ⟨w, by simp only [env_vars] at hl ⊢; rw [lookup_append_out bs vars _ hxn]; exact hl, hp⟩
       | _ => simp at hfx
   · cases h
