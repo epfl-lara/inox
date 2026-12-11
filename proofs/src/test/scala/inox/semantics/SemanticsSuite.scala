@@ -63,6 +63,13 @@ class SemanticsSuite extends AnyFunSuite {
         // collections are compared by their contents
         value(v).foreach(v => assert(Sem.value_eq(sp, fuel, v, w) == S.Ok(true), s"$label: ${e.asString} gives ${v} and ${w} in the semantics"))
         Outcome.Value
+      // a quantifier with an instance that fails and none that is false is neither true nor false,
+      // which Inox's evaluator reports as an error, and doesn't hold in the semantics
+      case (evaluators.EvaluationResults.RuntimeError(msg), S.Ok(p: S.PropV))
+          if msg.startsWith("Forall has an instance that may fail") =>
+        val ours = try Sem.value_holds(sp, p) catch { case _: Unsupported => return Outcome.Skipped }
+        assert(!ours, s"$label: ${e.asString} has an instance that may fail, and a proposition that holds in the semantics")
+        Outcome.Value
       case (evaluators.EvaluationResults.RuntimeError(_), S.Stuck()) => Outcome.Stuck
       // the semantics doesn't evaluate an assumed proposition: its value is that of an evaluation
       // whose assumed propositions hold, and says nothing where one of them doesn't

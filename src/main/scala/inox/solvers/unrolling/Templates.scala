@@ -1137,7 +1137,7 @@ trait Templates
 
       each { case c: Call => c } { (bp, fi) =>
         val call = fi.substitute(substituter, msubst)
-        mayFail(bp, callFailure(call))
+        if (!neverFails(call.callee)) mayFail(bp, callFailure(call))
         allClauses ++= instantiateCall(bp, call)
       }
 

@@ -6,6 +6,13 @@ package evaluators
 object optIgnoreContracts extends FlagOptionDef("ignore-contracts", false)
 object optEvalQuantifiers extends FlagOptionDef("eval-quantifiers", true)
 
+/** Whether a quantifier holds only when all of its instances evaluate to `true`, as in the
+  * semantics, so that one with an instance that fails and none that is false has no value. Off, it
+  * holds when none of its instances is false. Model validation reads the quantifiers of typing
+  * conditions with it off, as an application that fails has any type (see
+  * `solvers/unrolling/partial-execution.md`). */
+private[inox] object optStrictQuantifiers extends FlagOptionDef("strict-quantifiers", true)
+
 
 trait Evaluator {
   val program: Program

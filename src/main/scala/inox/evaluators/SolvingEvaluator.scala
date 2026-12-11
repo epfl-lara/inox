@@ -29,6 +29,7 @@ trait SolvingEvaluator extends Evaluator { self =>
 
   lazy val evalQuantifiers = options.findOptionOrDefault(optEvalQuantifiers)
   lazy val checkModels = options.findOptionOrDefault(optCheckModels)
+  lazy val strictQuantifiers = options.findOptionOrDefault(optStrictQuantifiers)
 
   // shared by the threads that use this evaluator, and by the solvers that it creates
   // @nv: this has to be visible otherwise the compiler just sets it to `null`
@@ -95,9 +96,18 @@ trait SolvingEvaluator extends Evaluator { self =>
           case e: ast.TypeOps#TypeErrorException => throw new RuntimeException(e.getMessage)
         }
         res match {
-          case Unsat =>
+          case Unsat if !strictQuantifiers =>
+            // the cache holds the strict reading, which agrees with this one where no instance fails
+            if (interpretations.isEmpty && isPure(forall.body)(using PurityOptions(context))) forallCache(forall) = true
+            true
+
+          case Unsat if !instanceMayFail(forall, interpretations) =>
             if (interpretations.isEmpty) forallCache(forall) = true
             true
+
+          case Unsat =>
+            // No instance is false, but one that fails leaves the quantifier without a value
+            throw new RuntimeException("Forall has an instance that may fail: " + forall.asString)
 
           case SatWithModel(model) =>
             if (interpretations.isEmpty) forallCache(forall) = false
@@ -111,6 +121,48 @@ trait SolvingEvaluator extends Evaluator { self =>
         }
       }
     }))
+  }
+
+  /** The unrollings of the comparison of [[instanceMayFail]]: the bound of the context, if it has
+    * a smaller one. */
+  private lazy val failureUnrollBound: Int = {
+    val bound = options.findOptionOrDefault(unrolling.optUnrollBound)
+    if (bound >= 0) bound min 8 else 8
+  }
+
+  /** Whether an instance of `forall`, whose instances aren't false, may fail. The quantifier holds
+    * when every instance evaluates to `true`, and has no value when one fails without another
+    * being false, so `!body` being unsatisfiable, where failing paths are infeasible, doesn't
+    * show it to hold. Under extensional function equality, a function that fails on an input
+    * differs from one that doesn't, so its instances all evaluate to `true` iff the lambda of its
+    * body equals the constant `true` one. Bodies that can't fail, though they may diverge (and
+    * quantifiers under `--assume-checked`, which states that nothing fails), need no check.
+    *
+    * Showing that a recursive function that may get stuck never does needs induction, which unrolling
+    * doesn't do, so the comparison is bounded (see [[failureUnrollBound]]), and an instance may
+    * fail where it is inconclusive. */
+  private def instanceMayFail(forall: Forall, interpretations: Map[(Identifier, Seq[Type]), Expr]): Boolean = {
+    !context.options.findOptionOrDefault(optAssumeChecked) && !isPartiallyPure(forall.body) && {
+      import SolverResponses._
+      val sf = context.timers.evaluators.forall.run {
+        getSolver(interpretations)(using context.withOpts(
+          optSilentErrors(true),
+          optCheckModels(false),
+          unrolling.optFeelingLucky(false),
+          unrolling.optFunctionEquality(unrolling.FunctionEquality.Extensional),
+          unrolling.optUnrollBound(failureUnrollBound),
+          optForallCache(forallCache)
+        ))
+      }
+      val total = Equals(Lambda(forall.params, forall.body), Lambda(forall.params, BooleanLiteral(true)))
+      // the model of an instance that fails isn't checked, and the comparison may be inconclusive
+      // or rejected, so the answer is unknown at worst
+      try {
+        context.timers.evaluators.forall.run(SimpleSolverAPI(sf).solveSAT(Not(total))) != Unsat
+      } catch {
+        case scala.util.control.NonFatal(_) => true
+      }
+    }
   }
 
   // shared by the threads that check verification conditions with this evaluator

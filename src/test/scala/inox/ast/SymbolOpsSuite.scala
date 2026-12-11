@@ -42,6 +42,27 @@ class SymbolOpsSuite extends AnyFunSuite with DatastructureUtils {
     assert(transitiveInterpretations(call(f, x), loop).keySet == Set(f -> Seq()))
   }
 
+  test("Expressions that never get stuck, though they may diverge") {
+    val n = ValDef.fresh("n", IntegerType())
+    def fun(id: Identifier, body: Expr) = new FunDef(id, Seq(), Seq(n), IntegerType(), body, Seq())
+    def call(id: Identifier, arg: Expr) = FunctionInvocation(id, Seq(), Seq(arg))
+    val (loopId, evenId, oddId) = (FreshIdentifier("loop"), FreshIdentifier("even"), FreshIdentifier("odd"))
+    val dec = Minus(n.toVariable, IntegerLiteral(1))
+    val local = baseSymbols.withFunctions(Seq(
+      inc, bad,
+      fun(loopId, call(loopId, n.toVariable)),
+      // even only gets stuck in odd, whose purity is computed assuming that of even
+      fun(evenId, IfExpr(LessEquals(n.toVariable, IntegerLiteral(0)), IntegerLiteral(0), call(oddId, dec))),
+      fun(oddId, Assume(GreaterEquals(n.toVariable, IntegerLiteral(0)), call(evenId, dec)))))
+    assert(local.isPartiallyPure(call(fid, x)))
+    assert(local.isPartiallyPure(call(loopId, x)))
+    assert(!local.isPartiallyPure(call(badId, x)))
+    assert(!local.isPure(call(loopId, x))(using solvers.PurityOptions.unchecked))
+    // odd first, so that even is checked while odd is assumed pure
+    assert(!local.isPartiallyPure(call(oddId, x)))
+    assert(!local.isPartiallyPure(call(evenId, x)))
+  }
+
   test("Transformations and searches with path conditions") {
     val e = IfExpr(b, Plus(x, IntegerLiteral(1)), x)
     val swapped = transformWithOps(e)(

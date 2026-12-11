@@ -71,13 +71,13 @@ trait SimplifierWithPC extends Transformer { self =>
 
   private val pureCache: MutableMap[Identifier, PurityCheck] = MutableOrderedMap.empty
 
-  protected final def isPureFunction(id: Identifier): Boolean = synchronized(pureCache.get(id) match {
+  final def isPureFunction(id: Identifier): Boolean = synchronized(pureCache.get(id) match {
     case Some(Pure) => true
     case Some(Impure) => false
     case Some(Checking) =>
       // Function is recursive and cycles were not pruned by the simplifier.
       // No need to update pureCache here as the update will take place in the next branch.
-      opts.assumeChecked
+      opts.assumeChecked || opts.partial
     case None =>
       pureCache += id -> Checking
       val fndef = getFunction(id)

@@ -1,0 +1,52 @@
+; A quantifier holds when all of its instances evaluate to true, and has no value when one of
+; them fails and none is false, so a query that asserts it can't hold. Such a model, where no
+; instance is false, used to be accepted.
+(set-option :assume-checked false)
+(declare-const x Int)
+
+; the instance at x fails
+(push 1)
+(set-info :status unsat)
+(set-info :inox-may-be-unknown true)
+(assert (forall ((z Int)) (assume (> x z) (>= z z))))
+(check-sat)
+(pop 1)
+
+; the instances at positive z fail
+(push 1)
+(set-info :status unsat)
+(set-info :inox-may-be-unknown true)
+(assert (forall ((z Int)) (or (<= z 0) (assume (> x 0) (> (+ z x) z)))))
+(assert (< x 0))
+(check-sat)
+(pop 1)
+
+(push 1)
+(set-info :status unsat)
+(set-info :inox-may-be-unknown true)
+(assert (forall ((z Int)) (or (<= z 0) (= (div z x) (div z x)))))
+(assert (= x 0))
+(check-sat)
+(pop 1)
+
+; no instance fails
+(push 1)
+(set-info :status sat)
+(assert (forall ((z Int)) (or (<= z 0) (assume (> x 0) (> (+ z x) z)))))
+(assert (> x 0))
+(check-sat)
+(pop 1)
+
+(push 1)
+(set-info :status sat)
+(assert (forall ((z Int)) (assume (or (> z x) (<= z x)) (>= z z))))
+(check-sat)
+(pop 1)
+
+; the model of `f` is checked on every instance, where its application doesn't fail
+(push 1)
+(set-info :status sat)
+(declare-fun f (Int) Int)
+(assert (forall ((z Int)) (assume (> (f z) x) true)))
+(check-sat)
+(pop 1)
