@@ -433,7 +433,7 @@ object Semantics {
       case Lambda(params, body) =>
         Ok(ClosureV(params, body, capture(env, e)))
       case Forall(params, body) =>
-        Ok(PropV(e, capture(env, e)))
+        Ok(PropV(e, env))
       case UninterpretedCall(f, tps, args) =>
         eval_list(v_P, fuel, env, args) match {
           case Ok(vs) => (if ((fuel <= BigInt(0))) {
@@ -1412,25 +1412,25 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case PropAnd(exprs) =>
-        Ok(PropV(e, capture(env, e)))
+        Ok(PropV(e, env))
       case PropOr(exprs) =>
-        Ok(PropV(e, capture(env, e)))
+        Ok(PropV(e, env))
       case PropImplies(lhs, rhs) =>
-        Ok(PropV(e, capture(env, e)))
+        Ok(PropV(e, env))
       case PropNot(expr) =>
-        Ok(PropV(e, capture(env, e)))
+        Ok(PropV(e, env))
       case PropEquals(lhs, rhs) =>
-        Ok(PropV(e, capture(env, e)))
+        Ok(PropV(e, env))
       case PropIf(cond, thenn, elze) =>
-        Ok(PropV(e, capture(env, e)))
+        Ok(PropV(e, env))
       case PropAssume(pred, body) =>
         eval(v_P, fuel, env, body)
       case ExtEquals(lhs, rhs) =>
-        Ok(PropV(e, capture(env, e)))
+        Ok(PropV(e, env))
       case ExtElementOfSet(elem, set) =>
-        Ok(PropV(e, capture(env, e)))
+        Ok(PropV(e, env))
       case ExtSubsetOf(lhs, rhs) =>
-        Ok(PropV(e, capture(env, e)))
+        Ok(PropV(e, env))
     }
 
     def eval_list(v_P: Program, fuel: BigInt, env: Env, es: List[Expr]): Result[List[Value]] =

@@ -83,9 +83,9 @@ A bit-vector of `width` bits holds them as the integer `bits`, with
 A closure is a function value: the parameters and body of a `Lambda`, and the
 part of the environment in which it was evaluated that the lambda uses: its
 free variables, and the types (see Captured environments below). A
-proposition is, in the same way, a propositional term and that part of its
-environment: evaluation doesn't decide whether it holds (see Propositions
-below).
+proposition is a propositional term and the environment in which it was
+evaluated, types included: evaluation doesn't decide whether it holds (see
+Propositions below).
 
 A set is the list of its elements, without repetitions, in any order. A bag
 is a list of elements, without repetitions, each with its multiplicity, which
@@ -2709,13 +2709,13 @@ types: a refinement holds when its predicate does, and the predicate may be a
 proposition that quantifies over this refinement.
 
 ```inox-sem
-(case eval (Forall params body) (Ok (PropV e (capture env e))))
-(case eval (PropAnd exprs) (Ok (PropV e (capture env e))))
-(case eval (PropOr exprs) (Ok (PropV e (capture env e))))
-(case eval (PropImplies lhs rhs) (Ok (PropV e (capture env e))))
-(case eval (PropNot expr) (Ok (PropV e (capture env e))))
-(case eval (PropEquals lhs rhs) (Ok (PropV e (capture env e))))
-(case eval (PropIf cond thenn elze) (Ok (PropV e (capture env e))))
+(case eval (Forall params body) (Ok (PropV e env)))
+(case eval (PropAnd exprs) (Ok (PropV e env)))
+(case eval (PropOr exprs) (Ok (PropV e env)))
+(case eval (PropImplies lhs rhs) (Ok (PropV e env)))
+(case eval (PropNot expr) (Ok (PropV e env)))
+(case eval (PropEquals lhs rhs) (Ok (PropV e env)))
+(case eval (PropIf cond thenn elze) (Ok (PropV e env)))
 
 (case eval (PropAssume pred body)
   (eval P fuel env body))
@@ -2846,7 +2846,7 @@ values of sorts without an equality of their own, are equal when their parts
 are, and other values when `value-eq` says so.
 
 ```inox-sem
-(case eval (ExtEquals lhs rhs) (Ok (PropV e (capture env e))))
+(case eval (ExtEquals lhs rhs) (Ok (PropV e env)))
 
 (define (ext-equal (P Program) (a Value) (b Value)) Bool
   (match a
@@ -2892,14 +2892,14 @@ closure is in a set. So is whether a set of such values is a subset of another
 the second, and fails when one isn't.
 
 ```inox-sem
-(case eval (ExtElementOfSet elem set) (Ok (PropV e (capture env e))))
+(case eval (ExtElementOfSet elem set) (Ok (PropV e env)))
 
 (define (ext-member (P Program) (xs (List Value)) (v Value)) Bool
   (match xs
     ((Nil) false)
     ((Cons x rest) (or (ext-equal P v x) (ext-member P rest v)))))
 
-(case eval (ExtSubsetOf lhs rhs) (Ok (PropV e (capture env e))))
+(case eval (ExtSubsetOf lhs rhs) (Ok (PropV e env)))
 
 (define (ext-subset (P Program) (xs (List Value)) (ys (List Value))) Bool
   (match xs
@@ -2909,12 +2909,12 @@ the second, and fails when one isn't.
 
 ## Captured environments
 
-A lambda or a proposition evaluates to a value that holds its term and the
-part of the environment that the term uses: the bindings of its free
-variables, without those that other bindings hide, and the types. Values of
-the same term are then equal where its free variables have the same values,
-whatever else is in scope, and the bindings keep their order, so that looking
-up a variable of the term finds what it found in the whole environment. `occurs-free x e` holds when the variable `x` occurs in `e`
+A lambda evaluates to a closure that holds the part of the environment that
+the lambda uses: the bindings of its free variables, without those that other
+bindings hide, and the types. Closures of the same lambda are then equal where
+its free variables have the same values, whatever else is in scope, and the
+bindings keep their order, so that looking up a variable of the lambda finds
+what it found in the whole environment. `occurs-free x e` holds when the variable `x` occurs in `e`
 outside the binders of `x`: `Let`, the parameters of `Lambda`, `Forall`,
 `PiType` and `SigmaType`, each of which also scopes over the types of the
 parameters after it, and the variable of a `RefinementType`.
@@ -3375,7 +3375,8 @@ parameters after it, and the variable of a `RefinementType`.
 Evaluation gives a lambda the closure of its parameters, its body and the
 values of its free variables: `x => x` and `y => y` evaluate to two closures,
 and so does `x => y` where `y` has two different values that are equivalent.
-Nothing in the semantics tells such closures apart, as it never compares closures as texts: evaluation
+Nothing in the semantics tells such closures apart, as it never compares
+closures as texts: evaluation
 doesn't compare them, and their propositional equality compares them on their
 inputs.
 

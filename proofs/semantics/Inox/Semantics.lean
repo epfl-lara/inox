@@ -2115,7 +2115,7 @@ def eval (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result
   | (Expr.Lambda params body) =>
     (Result.Ok (Value.ClosureV params body (capture env e)))
   | (Expr.Forall params body) =>
-    (Result.Ok (Value.PropV e (capture env e)))
+    (Result.Ok (Value.PropV e env))
   | (Expr.UninterpretedCall f tps args) =>
     (match (eval_list O P fuel env args) with
     | Result.Ok vs =>
@@ -3104,25 +3104,25 @@ def eval (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.PropAnd exprs) =>
-    (Result.Ok (Value.PropV e (capture env e)))
+    (Result.Ok (Value.PropV e env))
   | (Expr.PropOr exprs) =>
-    (Result.Ok (Value.PropV e (capture env e)))
+    (Result.Ok (Value.PropV e env))
   | (Expr.PropImplies lhs rhs) =>
-    (Result.Ok (Value.PropV e (capture env e)))
+    (Result.Ok (Value.PropV e env))
   | (Expr.PropNot expr) =>
-    (Result.Ok (Value.PropV e (capture env e)))
+    (Result.Ok (Value.PropV e env))
   | (Expr.PropEquals lhs rhs) =>
-    (Result.Ok (Value.PropV e (capture env e)))
+    (Result.Ok (Value.PropV e env))
   | (Expr.PropIf cond thenn elze) =>
-    (Result.Ok (Value.PropV e (capture env e)))
+    (Result.Ok (Value.PropV e env))
   | (Expr.PropAssume pred body) =>
     (eval O P fuel env body)
   | (Expr.ExtEquals lhs rhs) =>
-    (Result.Ok (Value.PropV e (capture env e)))
+    (Result.Ok (Value.PropV e env))
   | (Expr.ExtElementOfSet elem set) =>
-    (Result.Ok (Value.PropV e (capture env e)))
+    (Result.Ok (Value.PropV e env))
   | (Expr.ExtSubsetOf lhs rhs) =>
-    (Result.Ok (Value.PropV e (capture env e)))
+    (Result.Ok (Value.PropV e env))
 termination_by (fuel.toNat, sizeOf e, 0)
 
 def eval_list (O : Oracle) (P : Program) (fuel : Int) (env : Env) (es : List Expr) : Result (List Value) :=

@@ -1664,13 +1664,12 @@ theorem closure_ev {rho : List IdPair} {v1 v2 : List Binding} {ps qs : List Para
 /-- The propositions of two terms that match under `rho`. -/
 theorem prop_ev {rho : List IdPair} {v1 v2 : List Binding} {t u : Expr} (tys : List TypeBinding)
     (h : G rho v1 v2 (pair_expr rho t u)) :
-    EV (.PropV t (capture (.Env tys v1) t)) (.PropV u (capture (.Env tys v2) u)) := by
+    EV (.PropV t (.Env tys v1)) (.PropV u (.Env tys v2)) := by
   obtain ⟨xs, hx, hrel⟩ := h
   have hr : Restr rho (pair_expr ([] ++ rho) t u) (pair_expr [] t u) := restr_expr rho [] t u
   simp only [List.nil_append] at hr
   obtain ⟨xs0, h0, hcov⟩ := hr xs hx
-  simp only [capture]
-  exact ev_prop h0 (captures_trim h0 (hrel.captures hcov))
+  exact ev_prop h0 (hrel.captures hcov)
 
 /-! ## Evaluation -/
 

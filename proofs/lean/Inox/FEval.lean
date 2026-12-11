@@ -132,16 +132,16 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
   | (Expr.Lambda params body) =>
     (Result.Ok (Value.ClosureV params body (capture env e)))
   | (Expr.Forall params body) =>
-    (Result.Ok (Value.PropV e (capture env e)))
-  | (Expr.PropAnd _) => (Result.Ok (Value.PropV e (capture env e)))
-  | (Expr.PropOr _) => (Result.Ok (Value.PropV e (capture env e)))
-  | (Expr.PropImplies _ _) => (Result.Ok (Value.PropV e (capture env e)))
-  | (Expr.PropNot _) => (Result.Ok (Value.PropV e (capture env e)))
-  | (Expr.PropEquals _ _) => (Result.Ok (Value.PropV e (capture env e)))
-  | (Expr.PropIf _ _ _) => (Result.Ok (Value.PropV e (capture env e)))
-  | (Expr.ExtEquals _ _) => (Result.Ok (Value.PropV e (capture env e)))
-  | (Expr.ExtElementOfSet _ _) => (Result.Ok (Value.PropV e (capture env e)))
-  | (Expr.ExtSubsetOf _ _) => (Result.Ok (Value.PropV e (capture env e)))
+    (Result.Ok (Value.PropV e env))
+  | (Expr.PropAnd _) => (Result.Ok (Value.PropV e env))
+  | (Expr.PropOr _) => (Result.Ok (Value.PropV e env))
+  | (Expr.PropImplies _ _) => (Result.Ok (Value.PropV e env))
+  | (Expr.PropNot _) => (Result.Ok (Value.PropV e env))
+  | (Expr.PropEquals _ _) => (Result.Ok (Value.PropV e env))
+  | (Expr.PropIf _ _ _) => (Result.Ok (Value.PropV e env))
+  | (Expr.ExtEquals _ _) => (Result.Ok (Value.PropV e env))
+  | (Expr.ExtElementOfSet _ _) => (Result.Ok (Value.PropV e env))
+  | (Expr.ExtSubsetOf _ _) => (Result.Ok (Value.PropV e env))
   | (Expr.PropAssume pred body) =>
     (match (ftruthA A G O P fuel env pred) with
     | Result.Ok b =>
