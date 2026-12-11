@@ -95,11 +95,7 @@ theorem assume_of (hO : O.Sound) {n k : Int} {env : Env} {q b : Expr} {c : Bool}
       (show k ≤ max (max n (k + 1)) 1 - 1 by omega) b env).ok hb
     split
     · omega
-    · first
-        | exact hb'
-        | (split
-           · exact hb'
-           · next hn => exact absurd hpb hn)
+    · exact hb'
 
 end
 
