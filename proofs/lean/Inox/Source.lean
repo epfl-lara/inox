@@ -658,13 +658,27 @@ theorem kind_data {D : List Data} (hD : DataOk D) {d : Data} (hd : d ∈ D) :
     kind D (.ADTType d.name []) = some (.data d.name) := by
   simp [kind, findData_of_mem hD.nodup hd]
 
-/-- Whether `T` is the type of a parameter of a quantifier: an integer, a Boolean, a bit vector,
-or a datatype of `D` when the fields of the datatypes of `D` are integers, Booleans or
-datatypes. -/
-def bindsTy (D : List Data) (T : Ty) : Bool :=
-  (kind D T).isSome && match T with
+/-- Whether `T` is an integer, a Boolean, a bit vector, or a datatype of `D` when the fields of
+the datatypes of `D` are integers, Booleans or datatypes. -/
+def baseB (D : List Data) (T : Ty) : Bool :=
+  match T with
     | .IntegerType | .BooleanType | .BVType _ _ => true
     | _ => simpleTy T && simpleData D
+
+theorem baseB_spec {D : List Data} {T : Ty} (h : baseB D T = true) : QBaseTy D T := by
+  unfold baseB at h
+  split at h
+  · exact .inl rfl
+  · exact .inr (.inl rfl)
+  · exact .inr (.inr (.inl ⟨_, _, rfl⟩))
+  · exact .inr (.inr (.inr (by simpa only [Bool.and_eq_true] using h)))
+
+/-- Whether `T` is the type of a parameter of a quantifier: a type of `baseB`, or a set of
+elements of such a type. -/
+def bindsTy (D : List Data) (T : Ty) : Bool :=
+  (kind D T).isSome && match T with
+    | .SetType A => baseB D A
+    | _ => baseB D T
 
 theorem bindsTy_spec {D : List Data} (hF : FoData D) {S : List Sig} {x : Id} {T : Ty}
     (h : bindsTy D T = true)
@@ -673,10 +687,8 @@ theorem bindsTy_spec {D : List Data} (hF : FoData D) {S : List Sig} {x : Id} {T 
   obtain ⟨hk, hd⟩ := h
   refine ⟨fragTy_of_kind hF hk, ?_, hx, hu⟩
   split at hd
-  · exact .inl rfl
-  · exact .inr (.inl rfl)
-  · exact .inr (.inr (.inl ⟨_, _, rfl⟩))
-  · exact .inr (.inr (.inr (by simpa only [Bool.and_eq_true] using hd)))
+  · exact .inr ⟨_, rfl, baseB_spec hd⟩
+  · exact .inl (baseB_spec hd)
 
 /-- Whether the dispatchers of the script hold one for the functions of kind `k`: the
 equality of two such functions is then read against that dispatcher's condition. -/

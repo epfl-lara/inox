@@ -187,13 +187,18 @@ theorem simpleTy_field {D : List Data} (h : simpleData D = true) {d : Data} (hd 
   simp only [simpleData, List.all_eq_true] at h
   exact h d hd c hc f hf
 
-/-- What a quantifier asks of its parameter: an integer, a Boolean, a bit vector or a datatype
-whose fields, as those of the datatypes they mention, are integers, Booleans or datatypes
-(`simpleTy`), not named after a function, with a name that Logos doesn't reserve. -/
+/-- The types of the parameters of quantifiers and of the elements of their sets: an integer, a
+Boolean, a bit vector or a datatype whose fields, as those of the datatypes they mention, are
+integers, Booleans or datatypes (`simpleTy`). -/
+def QBaseTy (D : List Data) (T : Ty) : Prop :=
+  T = .IntegerType ∨ T = .BooleanType ∨ (∃ sg w, T = .BVType sg w) ∨
+    (simpleTy T = true ∧ simpleData D = true)
+
+/-- What a quantifier asks of its parameter: of a type of `QBaseTy` or a set of such, not named
+after a function, with a name that Logos doesn't reserve. -/
 structure QBinder (D : List Data) (S : List Sig) (x : Id) (T : Ty) : Prop where
   ty : FragTy D T
-  data : T = .IntegerType ∨ T = .BooleanType ∨ (∃ sg w, T = .BVType sg w) ∨
-    (simpleTy T = true ∧ simpleData D = true)
+  data : QBaseTy D T ∨ ∃ A, T = .SetType A ∧ QBaseTy D A
   fresh : ∀ s ∈ S, x ≠ s.name
   unreserved : Unreserved (nm x)
 

@@ -789,8 +789,8 @@ theorem mergeG_ty (hD : DataOk D) (hw : WrapData D k) {G : Graph} {s : Sig} {B :
   -- the arguments of the types of the parameters
   have hargs : ∀ vs, List.Forall₂ (HasV D) vs [.IntegerType, .SetType (.ADTType k []),
       .MapType (.ADTType k []) B, .MapType (.ADTType k []) B] →
-      ∃ n ks xs d1 ys d2, vs = [.IntV n, .SetV (.ADTType k []) ks,
-        .MapV (.ADTType k []) B xs d1, .MapV (.ADTType k []) B ys d2] ∧
+      ∃ n b ks xs d1 ys d2, vs = [.IntV n, .SetV b ks,
+        .MapV (.ADTType k []) B xs d1, .MapV (.ADTType k []) B ys d2] ∧ erase b = .ADTType k [] ∧
         (∀ x ∈ ks, HasV D x (.ADTType k [])) ∧ FragTy D (.ADTType k []) ∧
         (KeyInf D (.ADTType k []) ∧ EqTy D (.ADTType k []) ∧ EqTy D B) ∧ FragTy D B ∧ HasV D d1 B ∧ HasV D d2 B ∧
         (∀ e ∈ xs, HasV D (entKey e) (.ADTType k []) ∧ HasV D (entVal e) B) ∧
@@ -802,18 +802,18 @@ theorem mergeG_ty (hD : DataOk D) (hw : WrapData D k) {G : Graph} {s : Sig} {B :
       cases v1 <;> simp only [HasV] at h1
       cases v2 <;> simp only [HasV] at h2
       cases v3 <;> simp only [HasV] at h3
-      obtain ⟨rfl, hfA, hks⟩ := h1
+      obtain ⟨hb1, hfA, hks⟩ := h1
       obtain ⟨rfl, rfl, -, hfB, hkA, hd1, hxs⟩ := h2
       obtain ⟨rfl, rfl, -, -, -, hd2, hys⟩ := h3
-      exact ⟨_, _, _, _, _, _, rfl, hasVall_iff.mp hks, hfA.1, hkA, hfB, hd1, hd2,
+      exact ⟨_, _, _, _, _, _, _, rfl, hb1, hasVall_iff.mp hks, hfA.1, hkA, hfB, hd1, hd2,
         hasEs_iff.mp hxs, hasEs_iff.mp hys⟩
   intro vs v hvs hv
-  obtain ⟨n, ks, xs, d1, ys, d2, rfl, hks, hfA, hkA, hfB, hd1, hd2, hxs, hys⟩ := hargs vs hvs
+  obtain ⟨n, b, ks, xs, d1, ys, d2, rfl, hb, hks, hfA, hkA, hfB, hd1, hd2, hxs, hys⟩ := hargs vs hvs
   simp only [mergeG, Result.Ok.injEq] at hv
   subst hv
   have hm := hasV_merge hks hd1 hxs hys
   refine ⟨⟨rfl, rfl, hfA, hfB, hkA, hd2, hasEs_iff.mpr hm⟩, fun vs' v' hvs' heq hv' => ?_⟩
-  obtain ⟨n', ks', xs', d1', ys', d2', rfl, hks', -, -, -, hd1', hd2', hxs', hys'⟩ :=
+  obtain ⟨n', b', ks', xs', d1', ys', d2', rfl, hb', hks', -, -, -, hd1', hd2', hxs', hys'⟩ :=
     hargs vs' hvs'
   simp only [mergeG, Result.Ok.injEq] at hv'
   subst hv'
@@ -833,7 +833,8 @@ theorem mergeG_ty (hD : DataOk D) (hw : WrapData D k) {G : Graph} {s : Sig} {B :
       ← getE_lookK hD hw hu (fun e he => (hys e he).1),
       ← getE_lookK hD hw hu (fun e he => (hxs' e he).1),
       ← getE_lookK hD hw hu (fun e he => (hys' e he).1)]
-    have hmem := set_mem_of_trV hD hw hks hks' hu hks_eq
+    have hmem := set_mem_of_trV hD hw hks hks' hu
+      (by rwa [trV_retag ks hb hfA, trV_retag ks' hb' hfA] at hks_eq)
     by_cases hin : ∃ x ∈ ks, κ x = κ u
     · rw [ite_cond_eq_true _ _ (eq_true hin), ite_cond_eq_true _ _ (eq_true (hmem.mp hin))]
       exact map_get_of_trV hD hkA.1 hd1 hd1' hxs hxs' hx_eq

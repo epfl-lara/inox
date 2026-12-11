@@ -210,6 +210,25 @@ theorem fragTys_iff {D : List Data} : ∀ {Ts : List Ty}, FragTys D Ts ↔ ∀ T
   | [] => by simp [FragTys]
   | T :: Ts => by simp [FragTys, fragTys_iff (Ts := Ts)]
 
+mutual
+/-- A type of the bridge has no refinement to erase. -/
+theorem erase_frag {D : List Data} : ∀ {T : Ty}, FragTy D T → erase T = T
+  | .IntegerType, _ | .BooleanType, _ | .RealType, _ | .BVType _ _, _ | .StringType, _ => rfl
+  | .SetType A, h => by show Ty.SetType (erase A) = _; rw [erase_frag h.1]
+  | .MapType A B, h => by show Ty.MapType (erase A) (erase B) = _; rw [erase_frag h.1, erase_frag h.2.1]
+  | .ADTType _ [], _ => rfl
+  | .FunctionType As B, h => by
+    show Ty.FunctionType (erase_all As) (erase B) = _; rw [erase_frags h.1, erase_frag h.2]
+  | .TupleType Ts, h => by show Ty.TupleType (erase_all Ts) = _; rw [erase_frags h.1]
+  | .ADTType _ (_ :: _), h | .UnitType, h | .CharType, h | .FPType _ _, h | .RoundingModeType, h
+  | .TypeParameter _, h | .BagType _, h | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h
+  | .SigmaType _ _, h => h.elim
+/-- Types of the bridge have no refinement to erase. -/
+theorem erase_frags {D : List Data} : ∀ {Ts : List Ty}, FragTys D Ts → erase_all Ts = Ts
+  | [], _ => rfl
+  | T :: Ts, h => by show erase T :: erase_all Ts = _; rw [erase_frag h.1, erase_frags h.2]
+end
+
 /-- The components of a type of tuples that the semantics compares are compared. -/
 theorem eqTy_tuple {D : List Data} {Ts : List Ty} (h : EqTy D (.TupleType Ts)) :
     ∀ T ∈ Ts, EqTy D T := by
@@ -566,7 +585,7 @@ noncomputable def trV (D : List Data) : Value → SmtValue
   | .RealV n d => .Real (native_rat_to_real (ratOf n d))
   | .BVV _ w x => .Binary w x
   | .StringV cs => .Seq (native_pack_string (cs.map Int.toNat))
-  | .SetV A xs => .Set (setOf (trT D A) (trVl D xs))
+  | .SetV A xs => .Set (setOf (trT D (erase A)) (trVl D xs))
   | .MapV A _ es d => .Map (mapOf (trT D A) (trV D d) (trEs D es))
   | .ADTV c _ vs =>
     match findCtor D c with
@@ -635,7 +654,7 @@ def HasV (D : List Data) : Value → Ty → Prop
   | .ADTV c tps vs, .ADTType s [] =>
     tps = [] ∧
       ∃ d i fs, findCtor D c = some (d, i, fs) ∧ d.name = s ∧ HasVs D vs (fs.map Prod.snd)
-  | .SetV B xs, .SetType A => B = A ∧ (FragTy D A ∧ SetEl D A) ∧ HasVall D xs A
+  | .SetV B xs, .SetType A => erase B = A ∧ (FragTy D A ∧ SetEl D A) ∧ HasVall D xs A
   | .MapV A' B' es d, .MapType A B =>
     A' = A ∧ B' = B ∧ FragTy D A ∧ FragTy D B ∧ (KeyInf D A ∧ EqTy D A ∧ EqTy D B) ∧
       HasV D d B ∧ HasEs D es A B
@@ -764,17 +783,29 @@ theorem hasV_tuple_of {D : List Data} {vs : List Value} {Ts : List Ty}
 
 /-- A value of a type of sets is a set of that type, of elements of the type of its elements. -/
 theorem hasV_set {D : List Data} {v : Value} {A : Ty} (h : HasV D v (.SetType A)) :
-    ∃ xs, v = .SetV A xs ∧ FragTy D A ∧ ∀ x ∈ xs, HasV D x A := by
+    ∃ B xs, v = .SetV B xs ∧ erase B = A ∧ FragTy D A ∧ ∀ x ∈ xs, HasV D x A := by
   cases v <;> try no_hasV h
   case SetV B xs =>
     simp only [HasV] at h
-    obtain ⟨rfl, hA, hxs⟩ := h
-    exact ⟨xs, rfl, hA.1, hasVall_iff.mp hxs⟩
+    obtain ⟨hB, hA, hxs⟩ := h
+    exact ⟨B, xs, rfl, hB, hA.1, hasVall_iff.mp hxs⟩
+
+/-- A set whose type erases to that of the elements of a type of sets is a value of that type,
+when its elements are values of that type of elements. -/
+theorem hasV_set_of' {D : List Data} {A B : Ty} {xs : List Value} (hB : erase B = A)
+    (hA : FragTy D A) (hE : SetEl D A) (h : ∀ x ∈ xs, HasV D x A) :
+    HasV D (.SetV B xs) (.SetType A) := by
+  simp only [HasV]
+  exact ⟨hB, ⟨hA, hE⟩, hasVall_iff.mpr h⟩
 
 theorem hasV_set_of {D : List Data} {A : Ty} {xs : List Value} (hA : FragTy D A)
-    (hE : SetEl D A) (h : ∀ x ∈ xs, HasV D x A) : HasV D (.SetV A xs) (.SetType A) := by
-  simp only [HasV]
-  exact ⟨by trivial, ⟨hA, hE⟩, hasVall_iff.mpr h⟩
+    (hE : SetEl D A) (h : ∀ x ∈ xs, HasV D x A) : HasV D (.SetV A xs) (.SetType A) :=
+  hasV_set_of' (erase_frag hA) hA hE h
+
+/-- The SMT value of a set does not depend on the refinements of the type of its elements. -/
+theorem trV_retag {D : List Data} {A B : Ty} (xs : List Value) (hB : erase B = A)
+    (hA : FragTy D A) : trV D (.SetV B xs) = trV D (.SetV A xs) := by
+  simp only [trV, hB, erase_frag hA]
 
 /-- A value of a type of maps is a map of that type, with a default and entries of the types of
 its keys and of its values. -/
@@ -1220,7 +1251,7 @@ theorem agrees_k {D : List Data} (hD : DataOk D) (uc : SmtUSortDom) :
         have := List.sizeOf_lt_of_mem ha
         simp only [Value.ADTV.sizeOf_spec] at hk
         omega) hab)
-    · obtain ⟨xs, rfl, _, hxs⟩ := hasV_set h
+    · obtain ⟨B, xs, rfl, hB, hA, hxs⟩ := hasV_set h
       have hall : ∀ w ∈ xs.map (trV D), __smtx_typeof_value w = trT D A ∧
           __smtx_value_canonical uc w = true := by
         intro w hw
@@ -1229,7 +1260,7 @@ theorem agrees_k {D : List Data} (hD : DataOk D) (uc : SmtUSortDom) :
           have := List.sizeOf_lt_of_mem hx
           simp only [Value.SetV.sizeOf_spec] at hk
           omega) (hxs x hx)
-      simp only [ValueOk, trV, trT, trVl_eq]
+      simp only [ValueOk, trV, trT, trVl_eq, hB, erase_frag hA]
       refine ⟨?_, setOf_value_canonical uc _ _ fun w hw => (hall w hw).2⟩
       simp only [__smtx_typeof_value, setOf_typeof _ _ fun w hw => (hall w hw).1,
         __smtx_map_to_set_type]
@@ -1328,7 +1359,7 @@ theorem trV_tuple_eq {D : List Data} (hD : DataOk D) {xs ys : List Value} {Ts : 
     fun h => by rw [h]⟩
 
 /-- Two sets of a type are the same SMT value when their elements are the same SMT values. -/
-theorem trV_set_eq {D : List Data} (hD : DataOk D) {A : Ty} {xs ys : List Value}
+theorem trV_set_eq {D : List Data} (hD : DataOk D) {A : Ty} (hA : FragTy D A) {xs ys : List Value}
     (hxs : ∀ x ∈ xs, HasV D x A) (hys : ∀ y ∈ ys, HasV D y A) :
     trV D (.SetV A xs) = trV D (.SetV A ys) ↔
       ∀ w, w ∈ xs.map (trV D) ↔ w ∈ ys.map (trV D) := by
@@ -1340,7 +1371,7 @@ theorem trV_set_eq {D : List Data} (hD : DataOk D) {A : Ty} {xs ys : List Value}
     intro w hw
     obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hw
     exact (agrees_trV hD default y A (hys y hy)).2
-  simp only [trV, trVl_eq, SmtValue.Set.injEq]
+  simp only [trV, trVl_eq, erase_frag hA, SmtValue.Set.injEq]
   exact ⟨fun h => setOf_inj default _ hcx hcy h, fun h => setOf_ext default _ hcx hcy h⟩
 
 /-! ## The values of the sorts are values of the types -/
@@ -1650,7 +1681,7 @@ theorem typed_inv_k {D : List Data} (hD : DataOk D) (hR : RealFree D)
           hne h1 h2
       obtain ⟨xs, hxs, hkeys⟩ := exists_all hex
       refine ⟨.SetV A xs, hasV_set_of hA hT.2 hxs, ?_⟩
-      simp only [trV, trVl_eq]
+      simp only [trV, trVl_eq, erase_frag hA]
       rw [← hkeys]
       exact congrArg SmtValue.Set hm
     · simp only [trT] at hw
@@ -1694,15 +1725,15 @@ theorem elems_ok {D : List Data} (hD : DataOk D) (uc : SmtUSortDom) {xs : List V
 theorem trV_singleton {D : List Data} (hD : DataOk D) {A : Ty} {x : Value} (hx : HasV D x A) :
     __smtx_model_eval_set_singleton (trV D x) = trV D (.SetV A [x]) := by
   rw [singleton_eq, (agrees_trV hD default x A hx).1]
-  simp only [trV, trVl]
+  simp only [trV, trVl, erase_frag (hasV_fragTy hx)]
 
-theorem trV_union {D : List Data} (hD : DataOk D) {A : Ty} {xs ys zs : List Value}
+theorem trV_union {D : List Data} (hD : DataOk D) {A : Ty} (hA : FragTy D A) {xs ys zs : List Value}
     (hxs : ∀ x ∈ xs, HasV D x A) (hys : ∀ y ∈ ys, HasV D y A)
     (hzs : ∀ z ∈ zs, HasV D z A)
     (hm : ∀ w, w ∈ zs.map (trV D) ↔ w ∈ xs.map (trV D) ∨ w ∈ ys.map (trV D)) :
     __smtx_model_eval_set_union (trV D (.SetV A xs)) (trV D (.SetV A ys)) =
       trV D (.SetV A zs) := by
-  simp only [trV, trVl_eq]
+  simp only [trV, trVl_eq, erase_frag hA]
   rw [union_eq default _ (elems_ok hD default hxs) (elems_ok hD default hys)]
   congr 1
   exact setOf_ext default _
@@ -1711,40 +1742,40 @@ theorem trV_union {D : List Data} (hD : DataOk D) {A : Ty} {xs ys zs : List Valu
     (fun w hw => (elems_ok hD default hzs w hw).1)
     fun w => by rw [List.mem_append]; exact (hm w).symm
 
-theorem trV_inter {D : List Data} (hD : DataOk D) {A : Ty} {xs ys : List Value}
+theorem trV_inter {D : List Data} (hD : DataOk D) {A : Ty} (hA : FragTy D A) {xs ys : List Value}
     (hxs : ∀ x ∈ xs, HasV D x A) (hys : ∀ y ∈ ys, HasV D y A) :
     __smtx_model_eval_set_inter (trV D (.SetV A xs)) (trV D (.SetV A ys)) =
       trV D (.SetV A (xs.filter fun x => decide (trV D x ∈ ys.map (trV D)) == true)) := by
   have hf : (xs.filter fun x => decide (trV D x ∈ ys.map (trV D)) == true) =
       xs.filter ((fun w => decide (w ∈ ys.map (trV D))) ∘ trV D) :=
     List.filter_congr fun x _ => by simp
-  simp only [trV, trVl_eq]
+  simp only [trV, trVl_eq, erase_frag hA]
   rw [inter_eq default _ (elems_ok hD default hxs) (elems_ok hD default hys), hf,
     List.filter_map]
 
-theorem trV_minus {D : List Data} (hD : DataOk D) {A : Ty} {xs ys : List Value}
+theorem trV_minus {D : List Data} (hD : DataOk D) {A : Ty} (hA : FragTy D A) {xs ys : List Value}
     (hxs : ∀ x ∈ xs, HasV D x A) (hys : ∀ y ∈ ys, HasV D y A) :
     __smtx_model_eval_set_minus (trV D (.SetV A xs)) (trV D (.SetV A ys)) =
       trV D (.SetV A (xs.filter fun x => decide (trV D x ∈ ys.map (trV D)) == false)) := by
   have hf : (xs.filter fun x => decide (trV D x ∈ ys.map (trV D)) == false) =
       xs.filter ((fun w => !decide (w ∈ ys.map (trV D))) ∘ trV D) :=
     List.filter_congr fun x _ => by simp
-  simp only [trV, trVl_eq]
+  simp only [trV, trVl_eq, erase_frag hA]
   rw [minus_eq default _ (elems_ok hD default hxs) (elems_ok hD default hys), hf,
     List.filter_map]
 
-theorem trV_member {D : List Data} (hD : DataOk D) {A : Ty} {xs : List Value} (v : Value)
+theorem trV_member {D : List Data} (hD : DataOk D) {A : Ty} (hA : FragTy D A) {xs : List Value} (v : Value)
     (hxs : ∀ x ∈ xs, HasV D x A) :
     __smtx_model_eval_set_member (trV D v) (trV D (.SetV A xs)) =
       .Boolean (decide (trV D v ∈ xs.map (trV D))) := by
-  simp only [trV, trVl_eq]
+  simp only [trV, trVl_eq, erase_frag hA]
   exact member_eq default _ _ _ fun w hw => (elems_ok hD default hxs w hw).1
 
-theorem trV_subset {D : List Data} (hD : DataOk D) {A : Ty} {xs ys : List Value}
+theorem trV_subset {D : List Data} (hD : DataOk D) {A : Ty} (hA : FragTy D A) {xs ys : List Value}
     (hxs : ∀ x ∈ xs, HasV D x A) (hys : ∀ y ∈ ys, HasV D y A) :
     __smtx_model_eval_set_subset (trV D (.SetV A xs)) (trV D (.SetV A ys)) =
       .Boolean (decide (∀ w ∈ xs.map (trV D), w ∈ ys.map (trV D))) := by
-  simp only [trV, trVl_eq]
+  simp only [trV, trVl_eq, erase_frag hA]
   exact subset_eq default _ (elems_ok hD default hxs) (elems_ok hD default hys)
 
 /-! ## Equality -/
@@ -2179,8 +2210,9 @@ theorem value_eq_k {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
         apply decide_eq_false
         rw [hiff]
         exact fun h => hcc h.1
-    · obtain ⟨xs, rfl, _, hxs⟩ := hasV_set ha
-      obtain ⟨ys, rfl, _, hys⟩ := hasV_set hb
+    · obtain ⟨Ba, xs, rfl, hBa, hA, hxs⟩ := hasV_set ha
+      obtain ⟨Bb, ys, rfl, hBb, _, hys⟩ := hasV_set hb
+      rw [trV_retag xs hBa hA, trV_retag ys hBb hA]
       have hsz : ∀ x ∈ xs, ∀ y ∈ ys, sizeOf x < k ∧ sizeOf y < k := fun x hx y hy => by
         have h1 := List.sizeOf_lt_of_mem hx
         have h2 := List.sizeOf_lt_of_mem hy
@@ -2191,7 +2223,7 @@ theorem value_eq_k {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
       rw [subset_of hO P ys xs fun x hx y hy => value_eq_k hD hO P hPD k y x A
         (hsz x hx y hy).2 (hsz x hx y hy).1 hE (hys y hy) (hxs x hx)]
       dsimp only
-      have hiff := trV_set_eq hD hxs hys
+      have hiff := trV_set_eq hD hA hxs hys
       by_cases h1 : ∀ w ∈ xs.map (trV D), w ∈ ys.map (trV D)
       · rw [dite_eq_left_of_eq_true (by simp only [decide_eq_true h1]),
           subset_of hO P xs ys fun y hy x hx => value_eq_k hD hO P hPD k x y A (hsz x hx y hy).1

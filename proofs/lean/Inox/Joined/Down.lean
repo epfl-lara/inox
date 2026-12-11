@@ -1679,7 +1679,8 @@ theorem sm_hasV {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {ds :
         unfold lowerQ; simp [smKind, he]
       rw [hq]
       simp only [smTy, HasV]
-      refine ⟨trivial, ⟨ek_frag hel, .inl (ek_eqTy hF hel)⟩, hasVall_iff.mpr fun x hx => ?_⟩
+      refine ⟨erase_frag (ek_frag hel), ⟨ek_frag hel, .inl (ek_eqTy hF hel)⟩,
+        hasVall_iff.mpr fun x hx => ?_⟩
       obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
       exact ek_hasV hD hel he (h y hy)
   | MapType A B =>

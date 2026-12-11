@@ -881,45 +881,60 @@ theorem has_type_bv_of_hasV (hO : O.Sound) {P : Program} {env : Env} {sg : Bool}
     obtain ⟨rfl, rfl, hw, h0, hx⟩ := h
     simp [Oracle.rhsWith, prim_has_type, h0, pow2_eq (Int.le_of_lt hw), hx]
 
-theorem hasV_of_has_type (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
-    (hpl : ProgPlain D P)
-    {env : Env} {x : Id} {T : Ty} (hB : QBinder D S x T) {u : Value}
+/-- The values that the program gives a type of `QBaseTy` are values of the type for the
+bridge. -/
+theorem hasV_of_has_type_base (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
+    (hpl : ProgPlain D P) {env : Env} {T : Ty} (hT : FragTy D T) (hb : QBaseTy D T) {u : Value}
     (h : O.has_type P env u T = true) : HasV D u T := by
-  rcases hB.data with rfl | rfl | ⟨sg, wd, rfl⟩ | hsd
+  rcases hb with rfl | rfl | ⟨sg, wd, rfl⟩ | hsd
   · rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
   · rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
-  · exact hasV_bv_of_has_type hO hB.ty h
-  · exact (has_type_iff_k hO hD hsd.2 hPD hpl _ u T env (Nat.lt_succ_self _) hsd.1 hB.ty).mp h
+  · exact hasV_bv_of_has_type hO hT h
+  · exact (has_type_iff_k hO hD hsd.2 hPD hpl _ u T env (Nat.lt_succ_self _) hsd.1 hT).mp h
 
-/-- The typing of values of the type of the parameter of a quantifier is well-founded. -/
-theorem qbinder_wf (hD : DataOk D) {P : Program} (hPD : ProgData D P) (hpl : ProgPlain D P)
-    {env : Env} {x : Id} {T : Ty} (hB : QBinder D S x T) (u : Value) :
+/-- The values of a type of `QBaseTy` for the bridge have the type in the program. -/
+theorem has_type_of_hasV_base (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
+    (hpl : ProgPlain D P) {T : Ty} (hT : FragTy D T) (hb : QBaseTy D T) {u : Value}
+    (h : HasV D u T) (env : Env) : O.has_type P env u T = true := by
+  rcases hb with rfl | rfl | ⟨sg, wd, rfl⟩ | hsd
+  · rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u <;> simp_all [HasV]
+  · rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u <;> simp_all [HasV]
+  · exact has_type_bv_of_hasV hO h
+  · exact (has_type_iff_k hO hD hsd.2 hPD hpl _ u T env (Nat.lt_succ_self _) hsd.1 hT).mpr h
+
+/-- The typing of values of a type of `QBaseTy` is well-founded. -/
+theorem has_type_wf_base (hD : DataOk D) {P : Program} (hPD : ProgData D P) (hpl : ProgPlain D P)
+    {env : Env} {T : Ty} (hT : FragTy D T) (hb : QBaseTy D T) (u : Value) :
     O.WF (.has_type P env u T) := by
-  rcases hB.data with rfl | rfl | ⟨sg, wd, rfl⟩ | hsd
+  rcases hb with rfl | rfl | ⟨sg, wd, rfl⟩ | hsd
   · wf_leaf
   · wf_leaf
   · wf_leaf
-  · exact has_type_wf_k hD hsd.2 hPD hpl _ u T env (Nat.lt_succ_self _) hsd.1 hB.ty
+  · exact has_type_wf_k hD hsd.2 hPD hpl _ u T env (Nat.lt_succ_self _) hsd.1 hT
 
-/-- A value of Logos of the sort of the type of the parameter of a quantifier is that of a value
-of Inox of its type. -/
-theorem value_of_typeof (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
-    (hpl : ProgPlain D P)
-    (env : Env) {x : Id} {T : Ty} (hB : QBinder D S x T) {w : SmtValue}
-    (h : __smtx_typeof_value w = trT D T) :
-    ∃ u, trV D u = w ∧ HasV D u T ∧ O.has_type P env u T = true := by
-  rcases hB.data with rfl | rfl | ⟨sg, wd, rfl⟩ | hsd
+/-- The value of Inox of a type of `QBaseTy` that the program gives it, in datatypes whose fields
+are of such types and may be refined, is a value of the type for the bridge. -/
+theorem hasV_of_has_type_w_base (hO : O.Sound) (hD : DataOk D) {P : Program}
+    (hPD : ProgData D P) {env : Env} {T : Ty} (hT : FragTy D T) (hb : QBaseTy D T) {u : Value}
+    (hw : O.WF (.has_type P env u T)) (h : O.has_type P env u T = true) : HasV D u T := by
+  rcases hb with rfl | rfl | ⟨sg, wd, rfl⟩ | hsd
+  · rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
+  · rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
+  · exact hasV_bv_of_has_type hO hT h
+  · exact hasV_of_has_type_k hO hD hsd.2 hPD _ u T env (Nat.lt_succ_self _) hsd.1 hT hw h
+
+/-- A value of Logos of the sort of a type of `QBaseTy` is that of a value of Inox of the type. -/
+theorem value_of_typeof_base (hD : DataOk D) {T : Ty} (hT : FragTy D T) (hb : QBaseTy D T)
+    {w : SmtValue} (h : __smtx_typeof_value w = trT D T) : ∃ u, trV D u = w ∧ HasV D u T := by
+  rcases hb with rfl | rfl | ⟨sg, wd, rfl⟩ | hsd
   · obtain ⟨i, rfl⟩ := int_of_typeof h
-    exact ⟨.IntV i, rfl, trivial, by rw [hO.has_type _ _ _ _ (by wf_leaf)]; rfl⟩
+    exact ⟨.IntV i, rfl, trivial⟩
   · obtain ⟨b, rfl⟩ := bool_of_typeof h
-    exact ⟨.BoolV b, rfl, trivial, by rw [hO.has_type _ _ _ _ (by wf_leaf)]; rfl⟩
-  · have hw : 0 < wd := hB.ty
+    exact ⟨.BoolV b, rfl, trivial⟩
+  · have hw : 0 < wd := hT
     obtain ⟨x, rfl, h0, hx⟩ := bv_of_typeof hw h
-    exact ⟨.BVV sg wd x, rfl, hasV_bv_of hw h0 hx,
-      has_type_bv_of_hasV (D := D) hO (hasV_bv_of hw h0 hx)⟩
-  · obtain ⟨u, hu, hv⟩ := value_of_sort_k hD hsd.2 _ w T (Nat.lt_succ_self _) hsd.1 hB.ty h
-    exact ⟨u, hu, hv,
-      (has_type_iff_k hO hD hsd.2 hPD hpl _ u T env (Nat.lt_succ_self _) hsd.1 hB.ty).mpr hv⟩
+    exact ⟨.BVV sg wd x, rfl, hasV_bv_of hw h0 hx⟩
+  · exact value_of_sort_k hD hsd.2 _ w T (Nat.lt_succ_self _) hsd.1 hT h
 
 end Agree
 
