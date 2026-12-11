@@ -1775,7 +1775,34 @@ def termStepsOf (checked : Checked) (terms : List Term)
       | some ("typing", "result"),
         .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) (.UConst _ _)) _) => some t
       | _, _ => none
-    let defs := defs ++ tagDefs
+    -- the element and the rest that the typing of a set splits a set that is not empty into,
+    -- `(=> b (= s (set.union (set.insert e empty) r)))`, are the element that Logos chooses of it
+    -- and the others, where they can be steps
+    let splitDefs := facts.flatMap fun t => match t with
+      | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) s)
+          (.Apply (.Apply (.UOp .set_union) (.Apply (.Apply (.UOp .set_insert) e) _)) r)) =>
+        let ch := Term.Apply (.UOp .set_choose) s
+        [Extend.mkEq e ch,
+          Extend.mkEq r (.Apply (.Apply (.UOp .set_minus) s) (.Apply (.UOp .set_singleton) ch))]
+      | _ => []
+    -- unless the definitions already define them: a symbol defined twice is no step
+    let splitDefs := splitDefs.filter fun d => match d with
+      | .Apply (.Apply (.UOp .eq) v) _ =>
+        !((asConst (__eo_to_smt v)).map (defined.contains ·.1) |>.getD false)
+      | _ => true
+    -- a typing whose result a fact defines, such as that of the rest of a set, is that
+    -- definition rather than true, which Logos reads its source expression as, unless the
+    -- clauses of an instance mention it: they hold with the definitions of their symbols
+    let tagged := tagDefs.filterMap fun t => match t with
+      | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) c) _) => some c
+      | _ => none
+    let instNames := addClauseNames {} ((instances.1.flatMap (·.2)).filter (!tagDefs.contains ·))
+    let defs := defs.filter fun d => match d with
+      | .Apply (.Apply (.UOp .eq) c) (.Boolean true) =>
+        !tagged.contains c ||
+          ((asConst (__eo_to_smt c)).map (instNames.contains ·.1) |>.getD false)
+      | _ => true
+    let defs := defs ++ tagDefs ++ splitDefs
     -- a constant that a fact `(=> b (= c e))` unfolds and that has a definition other than the
     -- unrolling of a typing, `(ite (is C x) (and tp …) true)`, is that definition, where it can
     -- be a step, and may be true otherwise
@@ -2399,11 +2426,12 @@ def verifyUnder (k : List (SmtTerm × Bool) → Bool) (K : List (SmtTerm × Bool
 
 /-- `φ` states that the set `s`, which `K` makes known not to be empty, is the element that Logos
 chooses of it (`set.choose`) with the others: what the typing of a set states of it, with that
-element and those others for the element and the rest that it names. -/
+element and those others for the element and the rest that it names, or with terms that have
+their values (`congB`), as the constants that name them. -/
 def setSplit (K : List (SmtTerm × Bool)) : SmtTerm → Bool
-  | .eq s (.set_union (.set_union (.set_singleton c) (.set_empty T))
-      (.set_minus s' (.set_singleton c'))) =>
-    decide (s' = s) && decide (c' = c) && decide (c = .map_diff s (.set_empty T)) &&
+  | .eq s (.set_union (.set_union (.set_singleton c) (.set_empty T)) r) =>
+    congB K c (.map_diff s (.set_empty T)) &&
+      congB K r (.set_minus s (.set_singleton (.map_diff s (.set_empty T)))) &&
       decide (__smtx_typeof s = .Set T) && known K (.eq s (.set_empty T)) == some false
   | _ => false
 
