@@ -355,6 +355,21 @@ partial def absApp (loc : List (String × Sexp)) (t : Sexp) : M Sexp := do
   | a => return a
 end
 
+/-- The term `t` with the conversions of floating-point numbers that cvc5's proofs write with
+their indices as their first arguments, `(to_fp 8 24 rm x)` and `(fp.to_sbv 8 rm x)`, written as
+SMT-LIB writes them, `((_ to_fp 8 24) rm x)` and `((_ fp.to_sbv 8) rm x)`. -/
+partial def smtIndexed : Sexp → Sexp
+  | .expr (.atom op :: rest) =>
+    let rest := rest.map smtIndexed
+    let nums := rest.takeWhile (fun a => match a with | .atom a => isNumeral a | _ => false)
+    if (op == "to_fp" || op == "to_fp_unsigned") && nums.length == 2 && rest.length > 2 then
+      .expr (.expr (.atom "_" :: .atom op :: nums) :: rest.drop 2)
+    else if (op == "fp.to_sbv" || op == "fp.to_ubv") && nums.length ≥ 1 && rest.length > 1 then
+      .expr (.expr [.atom "_", .atom op, rest.head!] :: rest.drop 1)
+    else .expr (.atom op :: rest)
+  | .expr items => .expr (items.map smtIndexed)
+  | a => a
+
 /-- Records the sorts that the declaration or definition `c` gives its symbols. -/
 def record (c : Sexp) : M Unit := do
   match c with
@@ -387,6 +402,7 @@ def record (c : Sexp) : M Unit := do
 doesn't read them, and the step of the rule `arrays-select-const`, which Logos doesn't know, as a
 trusted step that concludes its argument. -/
 def absCommand (c : Sexp) : M Sexp := do
+  let c := smtIndexed c
   let c' ← match c with
     | .expr [.atom "declare-const", n, T] => pure (.expr [.atom "declare-const", n, ← absSort T])
     | .expr [.atom "declare-fun", n, .expr ps, T] =>
