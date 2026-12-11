@@ -106,7 +106,7 @@ theorem has_of_hasV {D : List Data} {K : Id → Option (Id × List Ty × List LK
   cases T <;> simp [isPrimTy] at hT <;> cases v <;> simp only [HasV] at h <;>
     first
     | exact .int _
-    | (obtain ⟨q, rfl, rfl⟩ := h; exact .rat (rat_canon q))
+    | (obtain ⟨q, rfl, rfl⟩ := h; exact .real (rat_canon q))
     | exact .prim rfl
 
 theorem prim_of_kind {K : Id → Option (Id × List Ty × List LK)} {T : Ty} (hT : isPrimTy T = true)
@@ -120,7 +120,7 @@ theorem has_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : List C
       Has K Cd (kindOfTy T) v
   | _, _, .int _, _ => .int _
   | _, _, .bool _, _ => .prim rfl
-  | _, _, .real h, _ => by obtain ⟨q, rfl, rfl⟩ := h; exact .rat (rat_canon q)
+  | _, _, .real h, _ => by obtain ⟨q, rfl, rfl⟩ := h; exact .real (rat_canon q)
   | _, _, .adt _ _ _ _, _ => .any _
   | _, _, .bv _, _ => .prim rfl
   | _, _, .char _, _ => .prim rfl
@@ -145,7 +145,7 @@ theorem has_var_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : Li
   | UnitType => cases hv; exact .unit
   | FPType e s => cases hv with | fp h => exact .fp h
   | RoundingModeType => cases hv with | rm m => exact .rm m
-  | RealType => cases hv with | real h => obtain ⟨q, rfl, rfl⟩ := h; exact .rat (rat_canon q)
+  | RealType => cases hv with | real h => obtain ⟨q, rfl, rfl⟩ := h; exact .real (rat_canon q)
   | _ => exact has_of_typed hv hf
 
 theorem instFields_eq (L : Link) (R : InputRead) (s : Id) (fs : List Param) :

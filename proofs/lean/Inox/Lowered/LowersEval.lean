@@ -385,7 +385,7 @@ theorem natAbs_div_dvd {n : Int} {g : Nat} (hg : (g : Int) ∣ n) :
 
 /-- The real numbers that the semantics makes are reduced fractions of positive denominators. -/
 theorem real_rat {T : Id → Option (Id × List Ty × List LK)} {n d : Int} {v : Value}
-    (h : real n d = .Ok v) : Has T Cd .rat v := by
+    (h : real n d = .Ok v) : Has T Cd .real v := by
   unfold real at h
   split at h
   · cases h
@@ -417,7 +417,7 @@ theorem real_rat {T : Id → Option (Id × List Ty × List LK)} {n d : Int} {v :
       · have : 0 ≤ d / ((Nat.gcd n.natAbs d.natAbs : Nat) : Int) :=
           Int.ediv_nonneg (by omega) (by omega)
         omega
-    refine .rat ⟨?_, ?_⟩
+    refine .real ⟨?_, ?_⟩
     · rw [hd']; omega
     · rw [sem_abs_nat, hs _ _ hs1, hn, hd', sem_gcd_nat, hc]
       rfl
@@ -428,10 +428,10 @@ theorem fevalA_ratBin {T : Id → Option (Id × List Ty × List LK)} {A : Asm} {
     {O : Oracle} {P : Program} {fuel : Int} {env : Env} {e a b : Expr}
     (ho : ratBinOf e = some (a, b)) {v : Value} (hv : fevalA A G O P fuel env e = .Ok v) :
     ∃ va vb, fevalA A G O P fuel env a = .Ok va ∧ fevalA A G O P fuel env b = .Ok vb ∧
-      (Has T Cd .rat va → Has T Cd .rat vb → Has T Cd .rat v) := by
+      (Has T Cd .real va → Has T Cd .real vb → Has T Cd .real v) := by
   have hr : ∀ {va vb : Value}, (arith_plus va vb = .Ok v ∨ arith_minus va vb = .Ok v ∨
       arith_times va vb = .Ok v ∨ arith_div va vb = .Ok v) →
-      Has T Cd .rat va → Has T Cd .rat vb → Has T Cd .rat v := by
+      Has T Cd .real va → Has T Cd .real vb → Has T Cd .real v := by
     intro va vb h ha hb
     cases ha
     cases hb
@@ -456,18 +456,18 @@ theorem ratBinOf_prop {e a b : Expr} (ho : ratBinOf e = some (a, b)) :
 
 /-- The negation of a reduced fraction of a positive denominator is one. -/
 theorem neg_rat {T : Id → Option (Id × List Ty × List LK)} {va v : Value}
-    (hf : arith_neg va = .Ok v) (ha : Has T Cd .rat va) : Has T Cd .rat v := by
+    (hf : arith_neg va = .Ok v) (ha : Has T Cd .real va) : Has T Cd .real v := by
   cases ha with
-  | rat h =>
+  | real h =>
     simp only [arith_neg] at hf
     cases hf
-    refine .rat ⟨h.1, ?_⟩
+    refine .real ⟨h.1, ?_⟩
     rw [sem_abs_nat, show ((0 : Int) - _) = -_ from Int.zero_sub _, Int.natAbs_neg,
       ← sem_abs_nat]
     exact h.2
 
 theorem fpToReal_rat {T : Id → Option (Id × List Ty × List LK)} {e s x : Int} {v : Value}
-    (h : fpToReal e s x = .Ok v) : Has T Cd .rat v := by
+    (h : fpToReal e s x = .Ok v) : Has T Cd .real v := by
   unfold fpToReal at h
   split at h
   · cases h
@@ -2744,7 +2744,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     obtain ⟨m', hm', rfl⟩ := rr
     cases hm'
     obtain ⟨n, d, rfl, hq⟩ : ∃ n d, va = .RealV n d ∧ 0 < d := by
-      cases hka with | rat h => exact ⟨_, _, rfl, h.1⟩
+      cases hka with | real h => exact ⟨_, _, rfl, h.1⟩
     have hva := vr_prim ra rfl
     subst hva
     have hr := fp_res hes (FpRange.fp_cast_range hes.1 hes.2

@@ -137,7 +137,7 @@ def wrapOk (D : List Data) (c s : Id) : Bool :=
 /-- The kind of the values of a type. -/
 def kindOfTy : Ty → LK
   | .IntegerType => .int
-  | .RealType => .rat
+  | .RealType => .real
   | .ADTType _ _ | .SetType _ | .MapType _ _ | .TupleType _ => .any
   | .RefinementType _ T _ => kindOfTy T
   | _ => .prim
@@ -406,7 +406,7 @@ the sort. -/
 def fieldKindOfTy : Ty → LK
   | .IntegerType => .int
   | .BooleanType => .bool
-  | .RealType => .rat
+  | .RealType => .real
   | .ADTType s _ => .data s
   | .RefinementType _ T _ => fieldKindOfTy T
   | _ => .any

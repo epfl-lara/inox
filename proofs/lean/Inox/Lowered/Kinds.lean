@@ -591,9 +591,6 @@ inductive LK where
   | fp (e s : Int)
   /-- rounding modes, lowered to the unsigned bit-vectors of 3 bits of their codes (`rmCode`) -/
   | rm
-  /-- real numbers that are reduced fractions of a positive denominator, as the semantics types
-  them -/
-  | rat
 
 mutual
 /-- The equality of kinds. -/
@@ -608,7 +605,7 @@ def LK.eqB : LK → LK → Bool
   | .sbv w, .sbv w' => w == w'
   | .fn h n, .fn h' n' => h == h' && n == n'
   | .fp e s, .fp e' s' => e == e' && s == s'
-  | .rm, .rm | .rat, .rat => true
+  | .rm, .rm => true
   | _, _ => false
 /-- The equality of lists of kinds. -/
 def LK.eqBs : List LK → List LK → Bool
@@ -622,7 +619,7 @@ theorem LK.eqB_eq : ∀ (a b : LK), LK.eqB a b = true → a = b
   | .int, b, h | .prim, b, h | .any, b, h | .bool, b, h | .data _, b, h | .code _, b, h
   | .wrap _, b, h | .set _, b, h | .map _ _, b, h | .mset _, b, h | .bv _ _, b, h
   | .char, b, h | .unit, b, h | .sbv _, b, h | .fn _ _, b, h | .real, b, h | .fp _ _, b, h
-  | .rm, b, h | .rat, b, h => by
+  | .rm, b, h => by
     cases b <;> simp_all [LK.eqB]
   | .tuple ks, b, h => by
     cases b with
@@ -677,13 +674,13 @@ inductive Has (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value 
       Has T Cd (.bv s w) (.BVV s w x)
   | char {c : Int} (h : 0 ≤ c ∧ c < 65536) : Has T Cd .char (.CharV c)
   | unit : Has T Cd .unit .UnitV
-  | real (n d : Int) : Has T Cd .real (.RealV n d)
+  /-- the reals, which the semantics reduces: fractions of a positive denominator, reduced -/
+  | real {n d : Int} (h : 0 < d ∧ Inox.Semantics.gcd (Inox.Semantics.abs n) d = 1) :
+      Has T Cd .real (.RealV n d)
   | sbv {w x : Int} (h : 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat) : Has T Cd (.sbv w) (.BVV true w x)
   | fn {h : Id} {n : Nat} {v : Value} (hc : Cd h v) : Has T Cd (.fn h n) v
   | fp {e s x : Int} (h : 0 ≤ x ∧ x < 2 ^ (e + s).toNat) : Has T Cd (.fp e s) (.FPV e s x)
   | rm (m : RoundingMode) : Has T Cd .rm (.RoundingModeV m)
-  | rat {n d : Int} (h : 0 < d ∧ Inox.Semantics.gcd (Inox.Semantics.abs n) d = 1) :
-      Has T Cd .rat (.RealV n d)
 
 /-- The kinds that `VK` takes as `VR`: other than tuples and uninterpreted sorts. -/
 def LK.plain : LK → Bool
@@ -713,7 +710,6 @@ def Sub : LK → LK → Bool
   | .fn h n, .fn h' n' => h == h' && n == n'
   | .fp e s, .fp e' s' => e == e' && s == s'
   | .rm, .rm => true
-  | .rat, .rat | .rat, .real | .rat, .prim | .rat, .any => true
   | .tuple ks, .any => ks.all LK.plain
   | .tuple ks, .tuple ks' => LK.eqBs ks ks'
   | _, _ => false
@@ -725,7 +721,6 @@ theorem has_sub {T : Id → Option (Id × List Ty × List LK)} {k k' : LK} (hs :
     | exact h
     | exact .any v
     | (cases h; exact .prim rfl)
-    | (cases h; exact .real _ _)
     | (subst hs; exact h)
     | (obtain ⟨rfl, rfl⟩ := hs; exact h)
     | (subst hs; cases h with | set h => exact .mset h)
@@ -994,8 +989,8 @@ theorem vr_has {K : Id → Option Id} {T : Id → Option (Id × List Ty × List 
   | _, .code _, hk => by simp at hk
   | _, .wrap _, hk => by simp at hk
   | _, .bool _, hk | _, .set _, hk | _, .map _ _ _, hk | _, .mset _, hk | _, .bv _, hk
-  | _, .char _, hk | _, .unit, hk | _, .sbv _, hk | _, .real _ _, hk | _, .fp _, hk | _, .rm _, hk
-  | _, .rat _, hk => by simp at hk
+  | _, .char _, hk | _, .unit, hk | _, .sbv _, hk | _, .real _, hk | _, .fp _, hk | _, .rm _, hk =>
+    by simp at hk
 
 mutual
 /-- The value `v` of the input is the value `v'` of the lowered program, of the kind `k`: as `VR`
@@ -1026,7 +1021,6 @@ def VK (K : Id → Option Id) (C : Codes) : LK → Value → Value → Prop
     (param_ids ps).length = n
   | .fp e s, v, v' => ∃ x, v = .FPV e s x ∧ v' = .BVV false (e + s) x
   | .rm, v, v' => ∃ m, v = .RoundingModeV m ∧ v' = .BVV false 3 (rmCode m)
-  | .rat, v, v' => VR K C v v'
 /-- `VK` of each value, of the kind at its position. -/
 def VKs (K : Id → Option Id) (C : Codes) : List LK → List Value → List Value → Prop
   | [], [], [] => True
