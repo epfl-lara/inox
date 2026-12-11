@@ -439,7 +439,7 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
           cases E' with
           | Env t' vs' =>
           simp only [env_bind] at hf ⊢
-          rw [Inox.Typing.eval_pure (Q' := Q) (Inox.Input.pureExprCheck_sound hpure) fuel t t' vs vs']
+          rw [Inox.Typing.eval_pure hO (Q' := Q) (Inox.Input.pureExprCheck_sound hpure) fuel t t' vs vs']
           simpa using hf
         have hholds : O.Det (.holds R.program (env_bind E y v) p) true :=
           Oracle.Det.leaf fun qa _ => by

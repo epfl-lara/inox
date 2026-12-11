@@ -310,7 +310,7 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin)
         cases E' with
         | Env t' vs0' =>
         simp only [env_bind] at hfu ⊢
-        rw [Inox.Typing.eval_pure (Q' := Pin) (Inox.Input.pureExprCheck_sound hpure) fuel t' t vs0'
+        rw [Inox.Typing.eval_pure hO (Q' := Pin) (Inox.Input.pureExprCheck_sound hpure) fuel t' t vs0'
           vs0]
         exact hfu
       · cases href
