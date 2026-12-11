@@ -5125,6 +5125,12 @@ theorem has_type_wf_r {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk D
     cases T <;> simp only [simpleTy, List.isEmpty_iff] at hs <;> try cases hs
     · wf_leaf
     · wf_leaf
+    · rename_i Ts
+      cases u
+      case TupleV vs =>
+        exact wf_tuple_of (ht_wf (has_type_wf_r hO hD hsd hPD hpu k) vs Ts env (tup_sizes hk)
+          (tup_fields hs hT))
+      all_goals wf_leaf
     · rename_i s
       cases u
       case ADTV c tps vs =>
@@ -5467,7 +5473,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
       (upV L (L.targs R))
       (if dataLinkCheck R L (linkProgram R r L0) L.sortPairs then L.sortPairs else []) := by
     refine ⟨fun v hv => upV_prim hv, fun v' s Ts s' E E' hm hE h => ?_,
-      fun v' a c s' E' hw h => ?_⟩
+      fun v' a c s' E' hw h => ?_, fun vs => by simp [upV]⟩
     · have hc := List.all_eq_true.mp hdl _ hm
       simp only [Bool.and_eq_true] at hc
       exact up_typed (C := (codes cd)) (Cd := CodeTy O R L) hO hTW hTQ hdl

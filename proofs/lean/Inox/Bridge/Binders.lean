@@ -570,6 +570,67 @@ theorem values_of_forall₂ {D : List Data} : ∀ {as : List SmtValue} {Ts : Lis
     obtain ⟨us, rfl, hus⟩ := values_of_forall₂ hs
     exact ⟨u :: us, by simp [hu], .cons hT hus⟩
 
+/-- The typing of values of a type of tuples is that of its components. -/
+theorem wf_tuple_of {O : Oracle} {P : Program} {env : Env} {vs : List Value} {Ts : List Ty}
+    (h : O.WF (.have_types P env vs Ts)) : O.WF (.has_type P env (.TupleV vs) (.TupleType Ts)) :=
+  Oracle.WF.intro fun qa hqa => by
+    simp only [Oracle.rhsWith]
+    rw [h.agree hqa Oracle.consistent_detAnswer]
+
+theorem ht_wf {O : Oracle} {P : Program} {D : List Data} {k : Nat}
+    (ih : ∀ u T env, sizeOf u < k → simpleTy T = true → FragTy D T → O.WF (.has_type P env u T)) :
+    ∀ (vs : List Value) (Ts : List Ty) (env : Env), (∀ v ∈ vs, sizeOf v < k) →
+      (∀ T ∈ Ts, simpleTy T = true ∧ FragTy D T) → O.WF (.have_types P env vs Ts)
+  | [], [], _, _, _ => by wf_leaf
+  | [], _ :: _, _, _, _ => by wf_leaf
+  | _ :: _, [], _, _, _ => by wf_leaf
+  | v :: vs, T :: Ts, env, hv, hT => by
+    obtain ⟨β, h1⟩ := ih v T env (hv v (.head _)) (hT T (.head _)).1 (hT T (.head _)).2
+    exact wf_have_types_cons h1 fun _ =>
+      ht_wf ih vs Ts env (fun w hw => hv w (.tail _ hw)) (fun U hU => hT U (.tail _ hU))
+
+theorem ht_iff {O : Oracle} (hO : O.Sound) {P : Program} {D : List Data} {k : Nat}
+    (ihw : ∀ u T env, sizeOf u < k → simpleTy T = true → FragTy D T → O.WF (.has_type P env u T))
+    (ih : ∀ u T env, sizeOf u < k → simpleTy T = true → FragTy D T →
+      (O.has_type P env u T = true ↔ HasV D u T)) :
+    ∀ (vs : List Value) (Ts : List Ty) (env : Env), (∀ v ∈ vs, sizeOf v < k) →
+      (∀ T ∈ Ts, simpleTy T = true ∧ FragTy D T) →
+      (O.have_types P env vs Ts = true ↔ HasVs D vs Ts)
+  | [], [], _, _, _ => by simp (disch := wf_leaf) [hO.have_types, HasVs]
+  | [], _ :: _, _, _, _ => by simp (disch := wf_leaf) [hO.have_types, HasVs]
+  | _ :: _, [], _, _, _ => by simp (disch := wf_leaf) [hO.have_types, HasVs]
+  | v :: vs, T :: Ts, env, hv, hT => by
+    rw [hO.have_types _ _ _ _ (ht_wf ihw (v :: vs) (T :: Ts) env hv hT)]
+    simp only [HasVs, Bool.and_eq_true]
+    rw [ih v T env (hv v (.head _)) (hT T (.head _)).1 (hT T (.head _)).2,
+      ht_iff hO ihw ih vs Ts env (fun w hw => hv w (.tail _ hw)) (fun U hU => hT U (.tail _ hU))]
+
+theorem ht_hasV {O : Oracle} (hO : O.Sound) {P : Program} {D : List Data} {k : Nat}
+    (ih : ∀ u T env, sizeOf u < k → simpleTy T = true → FragTy D T →
+      O.WF (.has_type P env u T) → O.has_type P env u T = true → HasV D u T) :
+    ∀ (vs : List Value) (Ts : List Ty) (env : Env), (∀ v ∈ vs, sizeOf v < k) →
+      (∀ T ∈ Ts, simpleTy T = true ∧ FragTy D T) →
+      O.WF (.have_types P env vs Ts) → O.have_types P env vs Ts = true → HasVs D vs Ts
+  | [], [], _, _, _, _, _ => trivial
+  | [], _ :: _, _, _, _, hw, h => by rw [hO.have_types _ _ _ _ hw] at h; simp at h
+  | _ :: _, [], _, _, _, hw, h => by rw [hO.have_types _ _ _ _ hw] at h; simp at h
+  | v :: vs, T :: Ts, env, hv, hT, hw, h => by
+    have h1 := hO.wf_have_types_head hw h
+    have h2 := hO.wf_have_types_tail hw h
+    rw [hO.have_types _ _ _ _ hw, Bool.and_eq_true] at h
+    exact ⟨ih v T env (hv v (.head _)) (hT T (.head _)).1 (hT T (.head _)).2 h1 h.1,
+      ht_hasV hO ih vs Ts env (fun w hw => hv w (.tail _ hw)) (fun U hU => hT U (.tail _ hU)) h2 h.2⟩
+
+theorem tup_sizes {vs : List Value} {k : Nat} (hk : sizeOf (Value.TupleV vs) < k + 1) :
+    ∀ v ∈ vs, sizeOf v < k := fun v hv => by
+  have := List.sizeOf_lt_of_mem hv
+  simp only [Value.TupleV.sizeOf_spec] at hk
+  omega
+
+theorem tup_fields {D : List Data} {Ts : List Ty} (hs : simpleTyL Ts = true)
+    (hT : FragTy D (.TupleType Ts)) : ∀ T ∈ Ts, simpleTy T = true ∧ FragTy D T :=
+  fun T hT' => ⟨simpleTyL_mem hs T hT', (fragTy_tuple hT).1 T hT'⟩
+
 /-- A value of Logos of the sort of a type of `simpleTy`, in datatypes whose fields are of such
 types, is that of a value of Inox of the type. -/
 theorem value_of_sort_k {D : List Data} (hD : DataOk D) (hsd : simpleData D = true) :
@@ -582,6 +643,46 @@ theorem value_of_sort_k {D : List Data} (hD : DataOk D) (hsd : simpleData D = tr
       exact ⟨.IntV i, rfl, trivial⟩
     · obtain ⟨b, rfl⟩ := bool_of_typeof h
       exact ⟨.BoolV b, rfl, trivial⟩
+    · rename_i Ts
+      obtain ⟨hTs, d, hfd, hd, hts, htT⟩ := fragTy_tuple hT
+      have hfs := tup_fields hs hT
+      obtain ⟨htup, hcf0⟩ := tupSorts_spec hts
+      rw [htT] at h
+      obtain ⟨s', dd, i, as, Vs, rfl, hc, has⟩ :=
+        spine_of_typeof (s0 := nm d.name) (dd0 := d.decl) w [] h
+      simp only [List.append_nil, __smtx_typeof_value, cons_value_rec] at hc
+      cases hcf : ctorFields (__smtx_dt_resolve (__smtx_dd_lookup s' dd) dd) i with
+      | none =>
+        rw [hcf] at hc
+        exact absurd hc.symm (chainT_ne (by simp) Vs)
+      | some Fs =>
+        rw [hcf] at hc
+        obtain ⟨rfl, rfl, rfl⟩ := chainT_inj hc
+        -- the datatype of tuples has one constructor
+        have hi : i = 0 := by
+          have hl := hD.tuples d hd htup
+          rw [ctorFields_data hD hd] at hcf
+          cases i with
+          | zero => rfl
+          | succ j =>
+            rw [List.getElem?_eq_none (by omega)] at hcf
+            cases hcf
+        subst hi
+        rw [hcf0] at hcf
+        cases hcf
+        rw [trTs_eq] at has
+        have hall : List.Forall₂ (fun a T => ∃ u, trV D u = a ∧ HasV D u T) as Ts := by
+          rw [List.forall₂_map_right_iff] at has
+          refine forall₂_imp_mem2 has fun a ha T hT' hR => ?_
+          have := sizeOf_lt_applyVs as (.DtCons (nm d.name) d.decl 0) ha
+          exact value_of_sort_k hD hsd k a T (by omega) (hfs T hT').1 (hfs T hT').2 hR
+        obtain ⟨us, rfl, hus⟩ := values_of_forall₂ hall
+        have hty : List.Forall₂ (fun v T => __smtx_typeof_value (trV D v) = trT D T) us Ts := by
+          rw [List.forall₂_map_right_iff, List.forall₂_map_left_iff] at has
+          exact has
+        refine ⟨.TupleV us, trV_tuple_of hfd hty, ?_⟩
+        simp only [HasV]
+        exact ⟨hT, hasVs_iff.mpr hus⟩
     · rename_i s
       simp only [FragTy, Option.isSome_iff_exists] at hT
       obtain ⟨d, hfd⟩ := hT
@@ -642,6 +743,12 @@ theorem has_type_wf_k {O : Oracle} {D : List Data} (hD : DataOk D)
     cases T <;> simp only [simpleTy, List.isEmpty_iff] at hs <;> try cases hs
     · wf_leaf
     · wf_leaf
+    · rename_i Ts
+      cases u
+      case TupleV vs =>
+        exact wf_tuple_of (ht_wf (has_type_wf_k hD hsd hPD hpl k) vs Ts env (tup_sizes hk)
+          (tup_fields hs hT))
+      all_goals wf_leaf
     · rename_i s
       cases u
       case ADTV c tps vs =>
@@ -699,6 +806,15 @@ theorem has_type_iff_k {O : Oracle} (hO : O.Sound) {D : List Data} (hD : DataOk 
     cases T <;> simp only [simpleTy, List.isEmpty_iff] at hs <;> try cases hs
     · rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u <;> simp [HasV]
     · rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u <;> simp [HasV]
+    · rename_i Ts
+      cases u
+      case TupleV vs =>
+        rw [hO.has_type _ _ _ _ (wf_tuple_of (ht_wf (has_type_wf_k hD hsd hPD hpl k) vs Ts env
+          (tup_sizes hk) (tup_fields hs hT)))]
+        simp only [Oracle.rhsWith, HasV, hT, true_and]
+        exact ht_iff hO (has_type_wf_k hD hsd hPD hpl k) (has_type_iff_k hO hD hsd hPD hpl k) vs Ts
+          env (tup_sizes hk) (tup_fields hs hT)
+      all_goals rw [hO.has_type _ _ _ _ (by wf_leaf)]; simp [HasV]
     · rename_i s
       cases u
       case ADTV c tps vs =>
@@ -797,6 +913,22 @@ theorem hasV_of_has_type_k {O : Oracle} (hO : O.Sound) {D : List Data} (hD : Dat
     cases T <;> simp only [simpleTy, List.isEmpty_iff] at hs <;> try cases hs
     · intro _ h; rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
     · intro _ h; rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
+    · rename_i Ts
+      intro hw h
+      cases u
+      case TupleV vs =>
+        have hw' : O.WF (.have_types P env vs Ts) :=
+          hO.wf_sub' hw _ (by
+            have h' := h
+            rw [hO.has_type _ _ _ _ hw] at h'
+            simp only [Oracle.rhsWith] at h'
+            simp [Oracle.rhsWith, Oracle.answer, flipAt, h', h])
+        rw [hO.has_type _ _ _ _ hw] at h
+        simp only [Oracle.rhsWith] at h
+        simp only [HasV]
+        exact ⟨hT, hasVs_iff.mpr (hasVs_iff.mp (ht_hasV hO (hasV_of_has_type_k hO hD hsd hPD k) vs Ts
+          env (tup_sizes hk) (tup_fields hs hT) hw' h))⟩
+      all_goals rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; simp at h
     · rename_i s
       intro hw h
       cases u
