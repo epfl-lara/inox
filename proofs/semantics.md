@@ -2178,29 +2178,6 @@ model rather than by the program.
     ((Nil) us)
     ((Cons t rest) (Cons t (append-types rest us)))))
 
-;; the program whose constructors have their field types without their
-;; refinements, and whose sorts have no invariants: the values of a type in it
-;; are those of the type's shape
-(define (shape-program (P Program)) Program
-  (match P
-    ((Program fs cs ss is eq ft) (Program fs (shape-ctors cs) (shape-sorts ss) is eq ft))))
-
-(define (shape-ctors (cs (List Constructor))) (List Constructor)
-  (match cs
-    ((Nil) (Nil))
-    ((Cons (Constructor c s fields) rest)
-      (Cons (Constructor c s (shape-params fields)) (shape-ctors rest)))))
-
-(define (shape-params (ps (List Param))) (List Param)
-  (match ps
-    ((Nil) (Nil))
-    ((Cons (Param x t) rest) (Cons (Param x (erase t)) (shape-params rest)))))
-
-(define (shape-sorts (ss (List Sort))) (List Sort)
-  (match ss
-    ((Nil) (Nil))
-    ((Cons (Sort s tparams _ eq) rest) (Cons (Sort s tparams (None) eq) (shape-sorts rest)))))
-
 (define (lookup-interpretation (is (List Interpretation)) (f Id) (tps (List Type))) (Result Interpretation)
   (match is
     ((Nil) (Stuck))
@@ -2247,7 +2224,7 @@ may return `0`, but not a Boolean, as the body of a lambda is of the type of
 its result whatever the refinements say. The same goes for the refinements
 inside the types, those of the fields of constructors and the invariants of
 sorts: on an input of the shapes of the parameter types, their values
-without any refinements or invariants (`shape-program`), the value is of the
+without any refinements or invariants (`has-shape`), the value is of the
 shape of the result type. A
 function of `Box => Int`, where the field of `Box` is positive, may return any
 integer on a `Box` of `0`, but not a Boolean, as Inox's encoding of the
@@ -2446,8 +2423,7 @@ its negation.
   (forall ((vs (List Value)) (fuel Int) (r Value))
     (or (not (= (apply P fuel f vs) (Ok r)))
       (and
-        (or (not (have-types (shape-program P) env vs (erase-all from)))
-          (has-type (shape-program P) env r (erase to)))
+        (or (not (have-shapes P env vs from)) (has-shape P env r to))
         (and (or (not (have-types P env vs (erase-all from))) (has-type P env r (erase to)))
           (or (not (have-types P env vs from)) (has-type P env r to)))))))
 
@@ -2455,8 +2431,7 @@ its negation.
   (forall ((vs (List Value)) (fuel Int) (r Value) (bs (List Binding)))
     (or (not (and (= (bind-all (param-ids ps) vs) (Ok bs)) (= (apply P fuel f vs) (Ok r))))
       (and
-        (or (not (have-types (shape-program P) env vs (erase-params ps)))
-          (has-type (shape-program P) env r (erase to)))
+        (or (not (have-shapes P env vs (param-types ps))) (has-shape P env r to))
         (and
           (or (not (have-types P env vs (erase-params ps))) (has-type P env r (erase to)))
           (or (not (params-have-types P env vs ps))
@@ -2547,6 +2522,126 @@ its negation.
   (match xs
     ((Nil) (Nil))
     ((Cons (MapEntry k _) rest) (Cons k (map-keys rest)))))
+```
+
+A value has the shape of a type when it has the type with none of its
+refinements: neither those of the type itself nor those of the fields of
+constructors, and without the invariants of sorts. A value of the shape of a
+function type is a closure of the parameter types, as for the type, whose
+value on an input of the shapes of the parameter types, where it has one, is
+of the shape of the result type, where the closure is applied in the program
+itself, so that constructing a value of a sort still checks its invariant.
+Termination is not part of a shape: a lambda of `{y: Int | y != 0} => Int`
+may get stuck on `0`.
+Like typing, shapes are questions to the oracle: a sort with a field of a
+function type that takes the sort itself has a shape that is defined in terms
+of itself, negatively.
+
+```inox-sem
+(define (has-shape (P Program) (env Env) (v Value) (t Type)) Bool
+  :cases t)
+
+(case has-shape (IntegerType) (prim-has-type v t))
+(case has-shape (BooleanType) (prim-has-type v t))
+(case has-shape (PropType)
+  (match v ((BoolV _) true) ((PropV _ _) true) (_ false)))
+(case has-shape (UnitType) (prim-has-type v t))
+(case has-shape (CharType) (prim-has-type v t))
+(case has-shape (RealType) (prim-has-type v t))
+(case has-shape (StringType) (prim-has-type v t))
+(case has-shape (BVType s w) (prim-has-type v t))
+(case has-shape (FPType e s) (prim-has-type v t))
+(case has-shape (RoundingModeType) (prim-has-type v t))
+
+(case has-shape (TypeParameter x)
+  (match (lookup-type (env-types env) x)
+    ((Some (TypeBinding _ u uenv)) (has-shape P (Env uenv (Nil)) v u))
+    ((None) (match v ((IntV _) true) (_ false)))))
+
+(case has-shape (TupleType ts)
+  (match v ((TupleV vs) (have-shapes P env vs ts)) (_ false)))
+
+(case has-shape (SetType u)
+  (match v
+    ((SetV _ xs) (and (all-have-shape P env xs u) (exists ((fuel Int)) (= (distinct-values P fuel xs) (Ok true)))))
+    (_ false)))
+
+(case has-shape (BagType u)
+  (match v
+    ((BagV _ xs) (and (bag-has-shape P env xs u) (exists ((fuel Int)) (= (distinct-values P fuel (bag-elems xs)) (Ok true)))))
+    (_ false)))
+
+(case has-shape (MapType u w)
+  (match v
+    ((MapV _ _ xs d)
+      (and (has-shape P env d w)
+        (and (map-has-shape P env xs u w) (exists ((fuel Int)) (= (distinct-values P fuel (map-keys xs)) (Ok true))))))
+    (_ false)))
+
+(case has-shape (FunctionType from to)
+  (match v
+    ((ClosureV params _ cenv)
+      (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-all (resolve-all (env-types env) from)))
+        (function-has-shape P env v from to)))
+    (_ false)))
+
+(case has-shape (PiType ps to)
+  (match v
+    ((ClosureV params _ cenv)
+      (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-params (resolve-params (env-types env) ps)))
+        (function-has-shape P env v (param-types ps) to)))
+    (_ false)))
+
+(case has-shape (SigmaType ps to)
+  (match v
+    ((TupleV vs) (have-shapes P env vs (append-types (param-types ps) (Cons to (Nil)))))
+    (_ false)))
+
+(case has-shape (ADTType s args)
+  (match v
+    ((ADTV c tps vs)
+      (match P
+        ((Program _ cs ss _ _ _)
+          (match (lookup-ctor cs c)
+            ((Ok (Constructor _ s2 fields))
+              (match (lookup-sort ss s)
+                ((Ok (Sort _ tparams _ _))
+                  (and (and (= s s2) (= tps (erase-all (resolve-all (env-types env) args))))
+                    (have-shapes P (Env (bind-types tparams args (env-types env)) (Nil)) vs (param-types fields))))
+                (_ false)))
+            (_ false)))))
+    (_ false)))
+
+(case has-shape (RefinementType x u prop) (has-shape P env v u))
+
+(define (function-has-shape (P Program) (env Env) (f Value) (from (List Type)) (to Type)) Bool
+  (forall ((vs (List Value)) (fuel Int) (r Value))
+    (or (not (= (apply P fuel f vs) (Ok r)))
+      (or (not (have-shapes P env vs from)) (has-shape P env r to)))))
+
+(define (have-shapes (P Program) (env Env) (vs (List Value)) (ts (List Type))) Bool
+  (match vs
+    ((Nil) (match ts ((Nil) true) (_ false)))
+    ((Cons v rest)
+      (match ts
+        ((Nil) false)
+        ((Cons t more) (and (has-shape P env v t) (have-shapes P env rest more)))))))
+
+(define (all-have-shape (P Program) (env Env) (vs (List Value)) (t Type)) Bool
+  (match vs
+    ((Nil) true)
+    ((Cons v rest) (and (has-shape P env v t) (all-have-shape P env rest t)))))
+
+(define (bag-has-shape (P Program) (env Env) (xs (List BagEntry)) (t Type)) Bool
+  (match xs
+    ((Nil) true)
+    ((Cons (BagEntry x n) rest) (and (and (< 0 n) (has-shape P env x t)) (bag-has-shape P env rest t)))))
+
+(define (map-has-shape (P Program) (env Env) (xs (List MapEntry)) (t Type) (u Type)) Bool
+  (match xs
+    ((Nil) true)
+    ((Cons (MapEntry k v) rest)
+      (and (and (has-shape P env k t) (has-shape P env v u)) (map-has-shape P env rest t u)))))
 ```
 
 ### Propositions
@@ -3396,7 +3491,7 @@ path relative to it, and may then use two more forms:
 - `(extend-datatype Name (Ctor (field Type) ...) ...)` adds constructors to a
   datatype of an imported file; a function defined by `:cases` on it then
   needs a case for each of them too. `eval` on expressions, `value-eq` on values
-  and `has-type`, `erase` and `pair-type` on types are defined by `:cases`, so
+  and `has-type`, `has-shape`, `erase` and `pair-type` on types are defined by `:cases`, so
   that an extension can add expressions, values and types.
 - Extending `Result` adds outcomes of evaluation, which `let!` propagates as it
   does `Stuck` and `OutOfFuel`. They can't hold a value of the result's type.

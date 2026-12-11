@@ -161,7 +161,8 @@ object LeanBackend {
   val questions: Set[String] = Set(
     "has-type", "params-have-types", "sigma-has-type", "map-has-type", "bag-has-type", "all-have-type", "have-types",
     "holds", "invariant-holds", "function-has-type", "pi-has-type", "function-terminates", "pi-terminates",
-    "prop-holds", "prop-fails", "fails", "ext-equal")
+    "prop-holds", "prop-fails", "fails", "ext-equal",
+    "has-shape", "have-shapes", "function-has-shape", "all-have-shape", "bag-has-shape", "map-has-shape")
 
   private class Writer(spec: Spec, measures: Map[String, String], assumed: Set[String], questionNames: Set[String]) {
     /** The functions that quantify and are defined in terms of themselves: an oracle gives them. */
