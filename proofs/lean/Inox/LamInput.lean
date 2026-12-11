@@ -71,6 +71,7 @@ def evalPV (i : Int) : PV → Int
   | .lin L => at_ L i
   | .ite c a b => if evalLP i c then evalPV i a else evalPV i b
 
+mutual
 /-- The comparison of linear functions that the predicate `e` is. -/
 def linP (env : List (Id × (Int × Int))) : Expr → Option LP
   | .BooleanLiteral b => some (.lit b)
@@ -90,7 +91,25 @@ def linP (env : List (Id × (Int × Int))) : Expr → Option LP
     | some L, some L' => some (.le L' L)
     | _, _ => none
   | .Not a => (linP env a).map .not
+  | .And es => linPAnd env es
+  | .Or es => linPOr env es
   | _ => none
+
+/-- The conjunction of the comparisons that the predicates `es` are: each holds where the
+previous ones do. -/
+def linPAnd (env : List (Id × (Int × Int))) : List Expr → Option LP
+  | [] => some (.lit true)
+  | e :: es => match linP env e, linPAnd env es with
+    | some p, some q => some (.ite p q (.lit false))
+    | _, _ => none
+
+/-- The disjunction of the comparisons that the predicates `es` are. -/
+def linPOr (env : List (Id × (Int × Int))) : List Expr → Option LP
+  | [] => some (.lit false)
+  | e :: es => match linP env e, linPOr env es with
+    | some p, some q => some (.ite p (.lit true) q)
+    | _, _ => none
+end
 
 /-- A function of one integer parameter whose body is an assumption of a body: the parameter,
 the assumption and the body. -/
@@ -198,6 +217,7 @@ theorem feval_linE {G : Graph} {P : Program} {fuel : Int} {ev : Env}
     simp only [arith_neg, at_, Result.Ok.injEq, Value.IntV.injEq]
     ring
 
+mutual
 theorem eval_linP (hO : O.Sound) {P : Program} {fuel : Int} {ev : Env}
     {env : List (Id × (Int × Int))}
     (hρ : ∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) :
@@ -209,6 +229,8 @@ theorem eval_linP (hO : O.Sound) {P : Program} {fuel : Int} {ev : Env}
   case Not a =>
     obtain ⟨p', ha, rfl⟩ := Option.map_eq_some_iff.mp h
     simp [eval, eval_bool, eval_linP hO hρ a p' ha, evalLP]
+  case And es => rw [eval]; exact eval_linPAnd hO hρ es p h
+  case Or es => rw [eval]; exact eval_linPOr hO hρ es p h
   case Equals a b =>
     split at h
     · next L L' ha hb =>
@@ -227,6 +249,49 @@ theorem eval_linP (hO : O.Sound) {P : Program} {fuel : Int} {ev : Env}
       try (simp only [← decide_not, Int.not_le])
     · cases h
 
+theorem eval_linPAnd (hO : O.Sound) {P : Program} {fuel : Int} {ev : Env}
+    {env : List (Id × (Int × Int))}
+    (hρ : ∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) :
+    ∀ (es : List Expr) (p : LP), linPAnd env es = some p →
+      eval_and O P fuel ev es = .Ok (.BoolV (evalLP i p)) := by
+  intro es p h
+  cases es with
+  | nil => simp only [linPAnd, Option.some.injEq] at h; subst h; simp [eval_and, evalLP]
+  | cons e es =>
+    simp only [linPAnd] at h
+    split at h
+    · next p1 q h1 h2 =>
+      cases h
+      have he := eval_linP hO (P := P) (fuel := fuel) hρ e p1 h1
+      have hr := eval_linPAnd hO (P := P) (fuel := fuel) hρ es q h2
+      rw [eval_and]
+      simp only [eval_bool, he]
+      cases hb : evalLP i p1 <;> simp [hr, evalLP, hb]
+    · cases h
+
+theorem eval_linPOr (hO : O.Sound) {P : Program} {fuel : Int} {ev : Env}
+    {env : List (Id × (Int × Int))}
+    (hρ : ∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) :
+    ∀ (es : List Expr) (p : LP), linPOr env es = some p →
+      eval_or O P fuel ev es = .Ok (.BoolV (evalLP i p)) := by
+  intro es p h
+  cases es with
+  | nil => simp only [linPOr, Option.some.injEq] at h; subst h; simp [eval_or, evalLP]
+  | cons e es =>
+    simp only [linPOr] at h
+    split at h
+    · next p1 q h1 h2 =>
+      cases h
+      have he := eval_linP hO (P := P) (fuel := fuel) hρ e p1 h1
+      have hr := eval_linPOr hO (P := P) (fuel := fuel) hρ es q h2
+      rw [eval_or]
+      simp only [eval_bool, he]
+      cases hb : evalLP i p1 <;> simp [hr, evalLP, hb]
+    · cases h
+end
+
+
+mutual
 theorem feval_linP (hO : O.Sound) {G : Graph} {P : Program} {fuel : Int} {ev : Env}
     {env : List (Id × (Int × Int))}
     (hρ : ∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) :
@@ -238,6 +303,8 @@ theorem feval_linP (hO : O.Sound) {G : Graph} {P : Program} {fuel : Int} {ev : E
   case Not a =>
     obtain ⟨p', ha, rfl⟩ := Option.map_eq_some_iff.mp h
     simp [fevalA, feval_boolA, feval_linP hO hρ a p' ha, evalLP]
+  case And es => rw [fevalA]; exact feval_linPAnd hO hρ es p h
+  case Or es => rw [fevalA]; exact feval_linPOr hO hρ es p h
   case Equals a b =>
     split at h
     · next L L' ha hb =>
@@ -255,6 +322,47 @@ theorem feval_linP (hO : O.Sound) {G : Graph} {P : Program} {fuel : Int} {ev : E
       simp [arith_lt, arith_le, evalLP]
       try (simp only [← decide_not, Int.not_le])
     · cases h
+
+theorem feval_linPAnd (hO : O.Sound) {G : Graph} {P : Program} {fuel : Int} {ev : Env}
+    {env : List (Id × (Int × Int))}
+    (hρ : ∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) :
+    ∀ (es : List Expr) (p : LP), linPAnd env es = some p →
+      feval_andA (asmC G O P) G O P fuel ev es = .Ok (.BoolV (evalLP i p)) := by
+  intro es p h
+  cases es with
+  | nil => simp only [linPAnd, Option.some.injEq] at h; subst h; simp [feval_andA, evalLP]
+  | cons e es =>
+    simp only [linPAnd] at h
+    split at h
+    · next p1 q h1 h2 =>
+      cases h
+      have he := feval_linP hO (G := G) (P := P) (fuel := fuel) hρ e p1 h1
+      have hr := feval_linPAnd hO (G := G) (P := P) (fuel := fuel) hρ es q h2
+      rw [feval_andA]
+      simp only [feval_boolA, he]
+      cases hb : evalLP i p1 <;> simp [hr, evalLP, hb]
+    · cases h
+
+theorem feval_linPOr (hO : O.Sound) {G : Graph} {P : Program} {fuel : Int} {ev : Env}
+    {env : List (Id × (Int × Int))}
+    (hρ : ∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) :
+    ∀ (es : List Expr) (p : LP), linPOr env es = some p →
+      feval_orA (asmC G O P) G O P fuel ev es = .Ok (.BoolV (evalLP i p)) := by
+  intro es p h
+  cases es with
+  | nil => simp only [linPOr, Option.some.injEq] at h; subst h; simp [feval_orA, evalLP]
+  | cons e es =>
+    simp only [linPOr] at h
+    split at h
+    · next p1 q h1 h2 =>
+      cases h
+      have he := feval_linP hO (G := G) (P := P) (fuel := fuel) hρ e p1 h1
+      have hr := feval_linPOr hO (G := G) (P := P) (fuel := fuel) hρ es q h2
+      rw [feval_orA]
+      simp only [feval_boolA, he]
+      cases hb : evalLP i p1 <;> simp [hr, evalLP, hb]
+    · cases h
+end
 
 
 theorem inFun_spec {fs : List FunDef} {f q : Id} {c a : Expr}

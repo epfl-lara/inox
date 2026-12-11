@@ -47,19 +47,244 @@ def differAt (D1 D2 : Out) (i : Int) : Bool :=
   evalLP i D1.1 != evalLP i D2.1 ||
     (evalLP i D1.1 && evalLP i D2.1 && evalPV i D1.2 != evalPV i D2.2)
 
+/-! ## Outcomes that agree at every integer
+
+The comparisons of an outcome are of linear functions of the parameter: past a bound, each
+holds or fails at every integer, as given by the coefficients (`infLP`), and a piecewise linear
+function is one of its linear functions (`infPV`). Two outcomes that agree at the integers up to
+that bound, and whose comparisons and linear functions are the same at both ends past it,
+agree at every integer (`agree_spec`). -/
+
+/-- A bound past which the comparison `p` is the same at every integer. -/
+def bndLP : LP → Int
+  | .lit _ => 0
+  | .eq L L' | .lt L L' | .le L L' => |L.2 - L'.2|
+  | .not p => bndLP p
+  | .ite c a b => max (bndLP c) (max (bndLP a) (bndLP b))
+
+/-- A bound past which the piecewise linear function `V` is one of its linear functions. -/
+def bndPV : PV → Int
+  | .lin _ => 0
+  | .ite c a b => max (bndLP c) (max (bndPV a) (bndPV b))
+
+/-- The value of the comparison `p` past its bound. -/
+def infLP : LP → Bool
+  | .lit b => b
+  | .eq L L' => decide (L = L')
+  | .lt L L' => decide (L.1 < L'.1 ∨ (L.1 = L'.1 ∧ L.2 < L'.2))
+  | .le L L' => decide (L.1 < L'.1 ∨ (L.1 = L'.1 ∧ L.2 ≤ L'.2))
+  | .not p => !infLP p
+  | .ite c a b => if infLP c then infLP a else infLP b
+
+/-- The linear function that `V` is past its bound. -/
+def infPV : PV → Int × Int
+  | .lin L => L
+  | .ite c a b => if infLP c then infPV a else infPV b
+
+theorem one_le_mul {d i : Int} (hd : 1 ≤ d) (hi : 0 ≤ i) : i ≤ d * i := by
+  have := Int.mul_le_mul_of_nonneg_right hd hi
+  simpa using this
+
+theorem evalLP_inf : ∀ (p : LP) {i : Int}, bndLP p < i → evalLP i p = infLP p
+  | .lit _, _, _ => rfl
+  | .eq (a, b) (a', b'), i, h => by
+    simp only [bndLP] at h
+    simp only [evalLP, infLP, at_, Prod.mk.injEq]
+    refine decide_eq_decide.mpr ?_
+    have h0 : 0 ≤ |b - b'| := abs_nonneg _
+    have hb := le_abs_self (b - b')
+    have hb' := neg_abs_le (b - b')
+    rcases lt_trichotomy a a' with ha | rfl | ha
+    · have := one_le_mul (d := a' - a) (i := i) (by omega) (by omega)
+      constructor
+      · intro he; exfalso; nlinarith
+      · intro ⟨he, _⟩; omega
+    · constructor
+      · intro he; exact ⟨rfl, by omega⟩
+      · intro ⟨_, he⟩; omega
+    · have := one_le_mul (d := a - a') (i := i) (by omega) (by omega)
+      constructor
+      · intro he; exfalso; nlinarith
+      · intro ⟨he, _⟩; omega
+  | .lt (a, b) (a', b'), i, h => by
+    simp only [bndLP] at h
+    simp only [evalLP, infLP, at_]
+    refine decide_eq_decide.mpr ?_
+    have h0 : 0 ≤ |b - b'| := abs_nonneg _
+    have hb := le_abs_self (b - b')
+    have hb' := neg_abs_le (b - b')
+    rcases lt_trichotomy a a' with ha | rfl | ha
+    · have := one_le_mul (d := a' - a) (i := i) (by omega) (by omega)
+      constructor
+      · intro _; exact .inl ha
+      · intro _; nlinarith
+    · constructor
+      · intro he; exact .inr ⟨rfl, by omega⟩
+      · rintro (he | ⟨_, he⟩) <;> omega
+    · have := one_le_mul (d := a - a') (i := i) (by omega) (by omega)
+      constructor
+      · intro he; exfalso; nlinarith
+      · rintro (he | ⟨he, _⟩) <;> omega
+  | .le (a, b) (a', b'), i, h => by
+    simp only [bndLP] at h
+    simp only [evalLP, infLP, at_]
+    refine decide_eq_decide.mpr ?_
+    have h0 : 0 ≤ |b - b'| := abs_nonneg _
+    have hb := le_abs_self (b - b')
+    have hb' := neg_abs_le (b - b')
+    rcases lt_trichotomy a a' with ha | rfl | ha
+    · have := one_le_mul (d := a' - a) (i := i) (by omega) (by omega)
+      constructor
+      · intro _; exact .inl ha
+      · intro _; nlinarith
+    · constructor
+      · intro he; exact .inr ⟨rfl, by omega⟩
+      · rintro (he | ⟨_, he⟩) <;> omega
+    · have := one_le_mul (d := a - a') (i := i) (by omega) (by omega)
+      constructor
+      · intro he; exfalso; nlinarith
+      · rintro (he | ⟨he, _⟩) <;> omega
+  | .not p, i, h => by
+    simp only [bndLP] at h
+    simp only [evalLP, infLP, evalLP_inf p h]
+  | .ite c a b, i, h => by
+    simp only [bndLP, max_lt_iff] at h
+    simp only [evalLP, infLP, evalLP_inf c h.1, evalLP_inf a h.2.1, evalLP_inf b h.2.2]
+
+theorem evalPV_inf : ∀ (V : PV) {i : Int}, bndPV V < i → evalPV i V = at_ (infPV V) i
+  | .lin _, _, _ => rfl
+  | .ite c a b, i, h => by
+    simp only [bndPV, max_lt_iff] at h
+    simp only [evalPV, infPV, evalLP_inf c h.1]
+    split
+    · exact evalPV_inf a h.2.1
+    · exact evalPV_inf b h.2.2
+
+/-- The comparison `p` with the parameter negated. -/
+def negLP : LP → LP
+  | .lit b => .lit b
+  | .eq L L' => .eq (-L.1, L.2) (-L'.1, L'.2)
+  | .lt L L' => .lt (-L.1, L.2) (-L'.1, L'.2)
+  | .le L L' => .le (-L.1, L.2) (-L'.1, L'.2)
+  | .not p => .not (negLP p)
+  | .ite c a b => .ite (negLP c) (negLP a) (negLP b)
+
+/-- The piecewise linear function `V` with the parameter negated. -/
+def negPV : PV → PV
+  | .lin L => .lin (-L.1, L.2)
+  | .ite c a b => .ite (negLP c) (negPV a) (negPV b)
+
+theorem at_neg (L : Int × Int) (i : Int) : at_ L (-i) = at_ (-L.1, L.2) i := by
+  simp only [at_]; ring
+
+theorem evalLP_neg : ∀ (p : LP) (i : Int), evalLP (-i) p = evalLP i (negLP p)
+  | .lit _, _ => rfl
+  | .eq _ _, i => by simp only [evalLP, negLP, at_neg]
+  | .lt _ _, i => by simp only [evalLP, negLP, at_neg]
+  | .le _ _, i => by simp only [evalLP, negLP, at_neg]
+  | .not p, i => by simp only [evalLP, negLP, evalLP_neg p i]
+  | .ite c a b, i => by simp only [evalLP, negLP, evalLP_neg c i, evalLP_neg a i, evalLP_neg b i]
+
+theorem evalPV_neg : ∀ (V : PV) (i : Int), evalPV (-i) V = evalPV i (negPV V)
+  | .lin _, i => by simp only [evalPV, negPV, at_neg]
+  | .ite c a b, i => by
+    simp only [evalPV, negPV, evalLP_neg c i, evalPV_neg a i, evalPV_neg b i]
+
+theorem bndLP_neg : ∀ (p : LP), bndLP (negLP p) = bndLP p
+  | .lit _ => rfl
+  | .eq _ _ | .lt _ _ | .le _ _ => rfl
+  | .not p => by simp only [negLP, bndLP, bndLP_neg p]
+  | .ite c a b => by simp only [negLP, bndLP, bndLP_neg c, bndLP_neg a, bndLP_neg b]
+
+theorem bndPV_neg : ∀ (V : PV), bndPV (negPV V) = bndPV V
+  | .lin _ => rfl
+  | .ite c a b => by simp only [negPV, bndPV, bndLP_neg c, bndPV_neg a, bndPV_neg b]
+
+/-- The outcomes `D1` and `D2` agree at `i`: both fail, or both give the same value. -/
+def agreeAt (D1 D2 : Out) (i : Int) : Bool :=
+  evalLP i D1.1 == evalLP i D2.1 && (!evalLP i D1.1 || evalPV i D1.2 == evalPV i D2.2)
+
+/-- The outcomes `D1` and `D2` agree past their bounds. -/
+def agreeInf (D1 D2 : Out) : Bool :=
+  infLP D1.1 == infLP D2.1 && (!infLP D1.1 || infPV D1.2 == infPV D2.2)
+
+/-- The outcome `D` with the parameter negated. -/
+def negOut (D : Out) : Out := (negLP D.1, negPV D.2)
+
+/-- A bound past which the outcomes `D1` and `D2` are the same at every integer. -/
+def bndOut (D1 D2 : Out) : Int :=
+  max (max (bndLP D1.1) (bndPV D1.2)) (max (bndLP D2.1) (bndPV D2.2))
+
+/-- The outcomes `D1` and `D2` agree at every integer: at those up to their bound, which is small
+enough for them to be tried, and past it at both ends. -/
+def agree (D1 D2 : Out) : Bool :=
+  decide (bndOut D1 D2 ≤ 1000) &&
+    ((List.range (2 * (bndOut D1 D2).toNat + 1)).all fun k => agreeAt D1 D2 ((k : Int) - bndOut D1 D2)) &&
+    agreeInf D1 D2 && agreeInf (negOut D1) (negOut D2)
+
+theorem agreeAt_inf {D1 D2 : Out} (h : agreeInf D1 D2 = true) {i : Int} (hi : bndOut D1 D2 < i) :
+    agreeAt D1 D2 i = true := by
+  simp only [bndOut, max_lt_iff] at hi
+  simp only [agreeAt, agreeInf, evalLP_inf _ hi.1.1, evalLP_inf _ hi.2.1, evalPV_inf _ hi.1.2,
+    evalPV_inf _ hi.2.2] at h ⊢
+  simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', beq_iff_eq] at h ⊢
+  refine ⟨h.1, ?_⟩
+  rcases h.2 with h2 | h2
+  · exact .inl h2
+  · exact .inr (by rw [h2])
+
+theorem agreeAt_neg (D1 D2 : Out) (i : Int) :
+    agreeAt D1 D2 (-i) = agreeAt (negOut D1) (negOut D2) i := by
+  simp only [agreeAt, negOut, evalLP_neg, evalPV_neg]
+
+theorem bndOut_neg (D1 D2 : Out) : bndOut (negOut D1) (negOut D2) = bndOut D1 D2 := by
+  simp only [bndOut, negOut, bndLP_neg, bndPV_neg]
+
+theorem bndLP_nonneg : ∀ (p : LP), 0 ≤ bndLP p
+  | .lit _ => le_rfl
+  | .eq _ _ | .lt _ _ | .le _ _ => abs_nonneg _
+  | .not p => bndLP_nonneg p
+  | .ite c _ _ => le_max_of_le_left (bndLP_nonneg c)
+
+theorem agree_spec {D1 D2 : Out} (h : agree D1 D2 = true) (i : Int) : agreeAt D1 D2 i = true := by
+  simp only [agree, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.mem_range] at h
+  obtain ⟨⟨⟨hN, hr⟩, hp⟩, hn⟩ := h
+  have hN0 : 0 ≤ bndOut D1 D2 := le_max_of_le_left (le_max_of_le_left (bndLP_nonneg _))
+  by_cases h1 : bndOut D1 D2 < i
+  · exact agreeAt_inf hp h1
+  by_cases h2 : i < -bndOut D1 D2
+  · have := agreeAt_inf hn (i := -i) (by rw [bndOut_neg]; omega)
+    rw [← agreeAt_neg, neg_neg] at this
+    exact this
+  · have := hr (i + bndOut D1 D2).toNat (by omega)
+    rwa [Int.toNat_of_nonneg (by omega), add_sub_cancel_right] at this
+
 /-- The integers at which the check looks for a difference of two outcomes. -/
 def points : List Int := (List.range 41).map fun k => (k : Int) - 20
 
+/-- The piecewise linear function `1` where `p` holds and `0` elsewhere, which stands for the
+truth of `p` in an outcome. -/
+def boolPV (p : LP) : PV := .ite p (.lin (0, 1)) (.lin (0, 0))
+
+/-- The outcome of the body `b` of a lambda of the integer parameter `x`, and whether it is a
+truth: of an integer body, where `outOf` reads one, or the comparison of a body that is one,
+which gives a value at every integer. -/
+def bodyOut (funs : Id → Option Fn) (x : Id) (b : Expr) : Option (Bool × Out) :=
+  match outOf funs [(x, (1, 0))] b with
+  | some D => some (false, D)
+  | none => (linP [(x, (1, 0))] b).map fun p => (true, (.lit true, boolPV p))
+
 /-- The check of an input whose only constraint is that two lambdas are equal or differ, where
-functions are compared by their values: the bodies have outcomes, which are the same where the
-constraint is that the lambdas differ, and differ at one of `points` where it is that they are
-equal. -/
+functions are compared by their values: the bodies have outcomes of the same kind, which agree
+at every integer where the constraint is that the lambdas differ, and differ at one of `points`
+where it is that they are equal. -/
 def lamExtCheck (R : InputRead) : Bool :=
   R.extEq && match R.query with
   | [q] => match extLams q with
     | some (neg, x1, b1, x2, b2) =>
-      match outOf (inFun R.funs) [(x1, (1, 0))] b1, outOf (inFun R.funs) [(x2, (1, 0))] b2 with
-      | some D1, some D2 => if neg then decide (D1 = D2) else points.any (differAt D1 D2)
+      match bodyOut (inFun R.funs) x1 b1, bodyOut (inFun R.funs) x2 b2 with
+      | some (k1, D1), some (k2, D2) =>
+        k1 == k2 && if neg then decide (D1 = D2) || agree D1 D2 else points.any (differAt D1 D2)
       | _, _ => false
     | none => false
   | _ => false
@@ -108,10 +333,64 @@ theorem have_types_det_int {P : Program} {env : Env} (x : Id) (vs : List Value) 
     ∃ β, O.Det (.have_types P env vs (erase_all (param_types [.Param x .IntegerType]))) β :=
   det_have_types_ib_any vs (by simp [param_types, erase_all, erase, intOrBool])
 
-/-- The closures of two lambdas whose bodies have the same outcome are extensionally equal. -/
+/-- The applications of the closure of the lambda of the parameter `x` and the body `b` at an
+integer `i` give `mk a` where `g i` is `some a` and enough fuel is given, and nothing elsewhere. -/
+def AppOut (O : Oracle) (P : Program) (x : Id) (b : Expr) (bs : List Binding) {α : Type}
+    (mk : α → Value) (g : Int → Option α) : Prop :=
+  ∀ i, (∀ a, g i = some a → ∀ fuel, ¬ fuel ≤ 1 →
+      apply O P fuel (.ClosureV [.Param x .IntegerType] b (.Env [] bs)) [.IntV i] = .Ok (mk a)) ∧
+    (∀ fuel v, apply O P fuel (.ClosureV [.Param x .IntegerType] b (.Env [] bs)) [.IntV i] =
+      .Ok v → ∃ a, g i = some a ∧ v = mk a)
+
+/-- The value of the outcome `D` at `i`, where it gives one. -/
+def gOut (D : Out) (i : Int) : Option Int := if evalLP i D.1 then some (evalPV i D.2) else none
+
+theorem appOut_int (hO : O.Sound) {R : InputRead} {x : Id} {b : Expr} {D : Out}
+    (h : outOf (inFun R.funs) [(x, (1, 0))] b = some D) (bs : List Binding) :
+    AppOut O R.program x b bs .IntV (gOut D) := by
+  intro i
+  have a := apply_out hO h bs i
+  refine ⟨fun v hv fuel hf => ?_, fun fuel v hv => ?_⟩
+  · unfold gOut at hv
+    split at hv
+    · cases hv; exact a.1 (by assumption) fuel hf
+    · cases hv
+  · obtain ⟨hd, rfl⟩ := a.2 fuel v hv
+    exact ⟨_, by simp [gOut, hd], rfl⟩
+
+theorem appOut_bool (hO : O.Sound) {R : InputRead} {x : Id} {b : Expr} {p : LP}
+    (h : linP [(x, (1, 0))] b = some p) (bs : List Binding) :
+    AppOut O R.program x b bs .BoolV (fun i => some (evalLP i p)) := by
+  intro i
+  have hρ := lookups_param (T := []) (vars := .Binding x (.IntV i) :: bs) (x := x) (i := i)
+    (by simp [lookup_var])
+  have he := fun fuel => eval_linP hO (P := R.program) (fuel := fuel) hρ b p h
+  refine ⟨fun v hv fuel hf => ?_, fun fuel v hv => ?_⟩
+  · cases hv
+    rw [apply_lam, if_neg (by omega)]
+    exact he _
+  · rw [apply_lam] at hv
+    split at hv
+    · cases hv
+    · rw [he] at hv; cases hv; exact ⟨_, rfl, rfl⟩
+
+/-- Booleans are extensionally equal exactly where they are equal. -/
+theorem det_ext_bool (hO : O.Sound) {P : Program} (v w : Bool) :
+    O.Det (.ext_equal P (.BoolV v) (.BoolV w)) (decide (v = w)) :=
+  Oracle.Det.leaf fun _ _ => by
+    simp only [Oracle.rhsWith]
+    by_cases h : v = w
+    · subst h; simp only [decide_true, decide_eq_true_eq]; exact ⟨1, by rw [hO.value_eq]; simp⟩
+    · simp only [h, decide_false, decide_eq_false_iff_not, not_exists]
+      intro x; rw [hO.value_eq]; cases v <;> cases w <;> simp_all
+
+/-- The closures of two lambdas whose applications give the same values at every integer are
+extensionally equal. -/
 theorem det_ext_same (hO : O.Sound) {R : InputRead} (hext : R.extEq = true) {x1 x2 : Id}
-    {b1 b2 : Expr} {D : Out} (h1 : outOf (inFun R.funs) [(x1, (1, 0))] b1 = some D)
-    (h2 : outOf (inFun R.funs) [(x2, (1, 0))] b2 = some D) (bs : List Binding) :
+    {b1 b2 : Expr} {α : Type} [DecidableEq α] (mk : α → Value)
+    (hmk : ∀ a b : α, O.Det (.ext_equal R.program (mk a) (mk b)) (decide (a = b)))
+    {g1 g2 : Int → Option α} (bs : List Binding) (h1 : AppOut O R.program x1 b1 bs mk g1)
+    (h2 : AppOut O R.program x2 b2 bs mk g2) (hg : ∀ i, g1 i = g2 i) :
     O.Det (.ext_equal R.program (.ClosureV [.Param x1 .IntegerType] b1 (.Env [] bs))
       (.ClosureV [.Param x2 .IntegerType] b2 (.Env [] bs))) true := by
   refine Oracle.Det.step fun qa hqa => ?_
@@ -128,25 +407,30 @@ theorem det_ext_same (hO : O.Sound) {R : InputRead} (hext : R.extEq = true) {x1 
   cases β
   · simp [hqa _ _ hβ]
   obtain ⟨i, rfl⟩ := ints_of_have_types hO hβ
-  have a1 := apply_out hO h1 bs i
-  have a2 := apply_out hO h2 bs i
-  by_cases hd : evalLP i D.1 = true
-  · have e1 := a1.1 hd 2 (by omega)
-    have e2 := a2.1 hd 2 (by omega)
-    have hq := hqa _ _ (det_ext_int (P := R.program) hO (evalPV i D.2) (evalPV i D.2))
+  cases hd : g1 i with
+  | some a =>
+    have e1 := (h1 i).1 a hd 2 (by omega)
+    have e2 := (h2 i).1 a (by rw [← hg]; exact hd) 2 (by omega)
+    have hq := hqa _ _ (hmk a a)
     simp only [decide_true] at hq
     simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq, Bool.and_eq_true]
     refine .inr (.inr ⟨2, _, _, ⟨e1, e2⟩, hq⟩)
-  · simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq, Bool.and_eq_true,
+  | none =>
+    simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq, Bool.and_eq_true,
       decide_eq_false_iff_not]
-    refine .inr (.inl fun fuel x => ⟨fun h => hd (a1.2 _ _ h).1, fun h => hd (a2.2 _ _ h).1⟩)
+    refine .inr (.inl fun fuel x => ⟨fun h => ?_, fun h => ?_⟩)
+    · obtain ⟨a, ha, -⟩ := (h1 i).2 _ _ h
+      rw [hd] at ha; cases ha
+    · obtain ⟨a, ha, -⟩ := (h2 i).2 _ _ h
+      rw [← hg, hd] at ha; cases ha
 
-/-- The closures of two lambdas whose bodies have outcomes that differ at an integer are not
-extensionally equal. -/
+/-- The closures of two lambdas whose applications differ at an integer are not extensionally
+equal. -/
 theorem det_ext_differ (hO : O.Sound) {R : InputRead} {x1 x2 : Id}
-    {b1 b2 : Expr} {D1 D2 : Out} (h1 : outOf (inFun R.funs) [(x1, (1, 0))] b1 = some D1)
-    (h2 : outOf (inFun R.funs) [(x2, (1, 0))] b2 = some D2) (bs : List Binding) {i : Int}
-    (hi : differAt D1 D2 i = true) :
+    {b1 b2 : Expr} {α : Type} [DecidableEq α] (mk : α → Value)
+    (hmk : ∀ a b : α, O.Det (.ext_equal R.program (mk a) (mk b)) (decide (a = b)))
+    {g1 g2 : Int → Option α} (bs : List Binding) (h1 : AppOut O R.program x1 b1 bs mk g1)
+    (h2 : AppOut O R.program x2 b2 bs mk g2) {i : Int} (hi : g1 i ≠ g2 i) :
     O.Det (.ext_equal R.program (.ClosureV [.Param x1 .IntegerType] b1 (.Env [] bs))
       (.ClosureV [.Param x2 .IntegerType] b2 (.Env [] bs))) false := by
   refine Oracle.Det.step fun qa hqa => ?_
@@ -156,8 +440,6 @@ theorem det_ext_differ (hO : O.Sound) {R : InputRead} {x1 x2 : Id}
   have hht : O.Det (.have_types R.program (.Env [] []) [.IntV i]
       (erase_all (param_types [.Param x1 .IntegerType]))) true :=
     Oracle.Det.have_types_cons Oracle.Det.int Oracle.Det.have_types_nil
-  have a1 := apply_out hO h1 bs i
-  have a2 := apply_out hO h2 bs i
   unfold InputRead.program
   cases hE : R.extEq
   · rfl
@@ -171,30 +453,69 @@ theorem det_ext_differ (hO : O.Sound) {R : InputRead} {x1 x2 : Id}
   simp only [hq, Bool.not_true, Bool.false_or, Bool.or_eq_true, decide_eq_true_eq, not_or,
     not_forall, not_exists, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not,
     not_and, Classical.not_not]
-  simp only [differAt, Bool.or_eq_true, bne_iff_ne, ne_eq, Bool.and_eq_true] at hi
   have hP : (.Program R.funs R.ctors R.sorts R.interps .ExtensionalEquality .PartialFunctions :
       Program) = R.program := by simp [InputRead.program, hE]
   simp only [↓reduceIte]
   rw [hP]
   constructor
   · -- one of them gives a value
-    by_cases hd1 : evalLP i D1.1 = true
-    · exact ⟨2, _, fun h => absurd (a1.1 hd1 2 (by omega)) h⟩
-    · have hd2 : evalLP i D2.1 = true := by
-        rcases hi with hi | ⟨⟨h, -⟩, -⟩
-        · revert hi hd1; cases evalLP i D1.1 <;> cases evalLP i D2.1 <;> simp
-        · exact absurd h hd1
-      exact ⟨2, _, fun _ => a2.1 hd2 2 (by omega)⟩
+    cases hd1 : g1 i with
+    | some a => exact ⟨2, _, fun h => absurd ((h1 i).1 a hd1 2 (by omega)) h⟩
+    | none =>
+      cases hd2 : g2 i with
+      | none => rw [hd1, hd2] at hi; exact absurd rfl hi
+      | some b => exact ⟨2, _, fun _ => (h2 i).1 b hd2 2 (by omega)⟩
   · intro fuel x y ⟨hx, hy⟩
-    obtain ⟨hx1, rfl⟩ := a1.2 _ _ hx
-    obtain ⟨hy1, rfl⟩ := a2.2 _ _ hy
-    have hne : evalPV i D1.2 ≠ evalPV i D2.2 := by
-      rcases hi with hi | ⟨-, hi⟩
-      · rw [hx1, hy1] at hi; exact absurd rfl hi
-      · exact hi
-    have := hqa _ _ (det_ext_int (P := R.program) hO (evalPV i D1.2) (evalPV i D2.2))
+    obtain ⟨a, ha, rfl⟩ := (h1 i).2 _ _ hx
+    obtain ⟨b, hb, rfl⟩ := (h2 i).2 _ _ hy
+    have hne : a ≠ b := fun e => hi (by rw [ha, hb, e])
+    have := hqa _ _ (hmk a b)
     simp [hne] at this
     simp [this]
+
+theorem bodyOut_spec {funs : Id → Option Fn} {x : Id} {b : Expr} {k : Bool} {D : Out}
+    (h : bodyOut funs x b = some (k, D)) :
+    (k = false ∧ outOf funs [(x, (1, 0))] b = some D) ∨
+    (k = true ∧ ∃ p, linP [(x, (1, 0))] b = some p ∧ D = (.lit true, boolPV p)) := by
+  unfold bodyOut at h
+  split at h
+  · cases h; exact .inl ⟨rfl, by assumption⟩
+  · obtain ⟨p, hp, he⟩ := Option.map_eq_some_iff.mp h
+    cases he
+    exact .inr ⟨rfl, p, hp, rfl⟩
+
+theorem gOut_agree {D1 D2 : Out} {i : Int} (h : agreeAt D1 D2 i = true) : gOut D1 i = gOut D2 i := by
+  simp only [agreeAt, Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, Bool.not_eq_true'] at h
+  obtain ⟨h1, h2⟩ := h
+  unfold gOut
+  rw [← h1]
+  cases hd : evalLP i D1.1
+  · rfl
+  · rcases h2 with h2 | h2
+    · rw [hd] at h2; cases h2
+    · simp [h2]
+
+theorem gOut_differ {D1 D2 : Out} {i : Int} (h : differAt D1 D2 i = true) :
+    gOut D1 i ≠ gOut D2 i := by
+  simp only [differAt, Bool.or_eq_true, bne_iff_ne, ne_eq, Bool.and_eq_true] at h
+  unfold gOut
+  rcases h with h | ⟨⟨h1, h2⟩, h3⟩
+  · cases hd1 : evalLP i D1.1 <;> cases hd2 : evalLP i D2.1 <;> simp_all
+  · simp [h1, h2, h3]
+
+theorem bool_of_agree {p1 p2 : LP} {i : Int}
+    (h : agreeAt (.lit true, boolPV p1) (.lit true, boolPV p2) i = true) :
+    evalLP i p1 = evalLP i p2 := by
+  have := gOut_agree h
+  simp only [gOut, evalLP, ite_true, boolPV, evalPV, at_, Option.some.injEq] at this
+  cases h1 : evalLP i p1 <;> cases h2 : evalLP i p2 <;> simp_all
+
+theorem bool_of_differ {p1 p2 : LP} {i : Int}
+    (h : differAt (.lit true, boolPV p1) (.lit true, boolPV p2) i = true) :
+    evalLP i p1 ≠ evalLP i p2 := by
+  have := gOut_differ h
+  simp only [gOut, evalLP, ite_true, boolPV, evalPV, at_, ne_eq, Option.some.injEq] at this
+  intro he; rw [he] at this; exact this rfl
 
 /-- The input has no solution: where `lamExtCheck` holds, the oracle's answer to the extensional
 equality of the two lambdas is determined and makes the constraint false. -/
@@ -212,7 +533,9 @@ theorem no_input_solution_lamExt (hO : O.Sound) {R : InputRead}
   rename_i neg x1 b1 x2 b2 he
   split at h
   case h_2 => cases h
-  rename_i D1 D2 hD1 hD2
+  rename_i k1 D1 k2 D2 hD1 hD2
+  simp only [Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨rfl, h⟩ := h
   obtain ⟨_, _, bs, _, hs⟩ := hsol
   obtain ⟨n, hn⟩ := hs q (by rw [hq]; exact List.mem_singleton_self _)
   -- the truth of the extensional equality of the lambdas is the oracle's determined answer
@@ -229,10 +552,44 @@ theorem no_input_solution_lamExt (hO : O.Sound) {R : InputRead}
     · cases hm
       exact hO.det hβ
     · cases hm
+  -- the extensional equality of the lambdas is determined, as `true` where they agree and as
+  -- `false` where they differ
+  have hdet : (neg = true → O.Det (.ext_equal R.program
+      (.ClosureV [.Param x1 .IntegerType] b1 (.Env [] bs))
+      (.ClosureV [.Param x2 .IntegerType] b2 (.Env [] bs))) true) ∧
+      (neg = false → O.Det (.ext_equal R.program
+      (.ClosureV [.Param x1 .IntegerType] b1 (.Env [] bs))
+      (.ClosureV [.Param x2 .IntegerType] b2 (.Env [] bs))) false) := by
+    have hag : neg = true → ∀ i, agreeAt D1 D2 i = true := by
+      rintro rfl i
+      simp only [ite_true, Bool.or_eq_true, decide_eq_true_eq] at h
+      rcases h with rfl | h
+      · simp [agreeAt]
+      · exact agree_spec h i
+    have hdf : neg = false → ∃ i, differAt D1 D2 i = true := by
+      rintro rfl
+      simp only [Bool.false_eq_true, ite_false, List.any_eq_true] at h
+      obtain ⟨i, -, hi⟩ := h
+      exact ⟨i, hi⟩
+    rcases bodyOut_spec hD1 with ⟨rfl, h1⟩ | ⟨rfl, p1, h1, rfl⟩ <;>
+      rcases bodyOut_spec hD2 with ⟨hk, h2⟩ | ⟨hk, p2, h2, rfl⟩ <;> try cases hk
+    · have a1 := appOut_int (O := O) hO h1 bs
+      have a2 := appOut_int (O := O) hO h2 bs
+      have hmk := fun a b => det_ext_int (P := R.program) hO a b
+      refine ⟨fun hn => det_ext_same hO hext .IntV hmk bs a1 a2 fun i => gOut_agree (hag hn i),
+        fun hn => ?_⟩
+      obtain ⟨i, hi⟩ := hdf hn
+      exact det_ext_differ hO .IntV hmk bs a1 a2 (gOut_differ hi)
+    · have a1 := appOut_bool (O := O) (R := R) hO h1 bs
+      have a2 := appOut_bool (O := O) (R := R) hO h2 bs
+      have hmk := fun a b => det_ext_bool (P := R.program) hO a b
+      refine ⟨fun hn => det_ext_same hO hext .BoolV hmk bs a1 a2
+        fun i => by rw [bool_of_agree (hag hn i)], fun hn => ?_⟩
+      obtain ⟨i, hi⟩ := hdf hn
+      exact det_ext_differ hO .BoolV hmk bs a1 a2 (i := i)
+        fun e => bool_of_differ hi (Option.some.inj e)
   rcases extLams_spec he with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-  · simp only [ite_true, decide_eq_true_eq] at h
-    subst h
-    have hd := det_ext_same hO hext hD1 hD2 bs
+  · have hd := hdet.1 rfl
     rw [ftruthA] at hn
     split at hn
     · rename_i b hb
@@ -241,10 +598,7 @@ theorem no_input_solution_lamExt (hO : O.Sound) {R : InputRead}
       cases hn
     · cases hn
     · cases hn
-  · simp only [Bool.false_eq_true, ite_false, List.any_eq_true] at h
-    obtain ⟨i, -, hi⟩ := h
-    have hd := det_ext_differ hO hD1 hD2 bs hi
-    cases hext' false hd n true hn
+  · cases hext' false (hdet.2 rfl) n true hn
 
 end
 
