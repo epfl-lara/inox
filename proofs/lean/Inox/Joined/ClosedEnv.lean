@@ -188,6 +188,12 @@ def mvQ (E : List Binding) : Question → Question
   | .all_have_type P env vs T => .all_have_type P (mvEnv E env) vs T
   | .bag_has_type P env xs T => .bag_has_type P (mvEnv E env) xs T
   | .map_has_type P env xs T U => .map_has_type P (mvEnv E env) xs T U
+  | .has_shape P env v T => .has_shape P (mvEnv E env) v T
+  | .function_has_shape P env f Ts U => .function_has_shape P (mvEnv E env) f Ts U
+  | .have_shapes P env vs Ts => .have_shapes P (mvEnv E env) vs Ts
+  | .all_have_shape P env vs T => .all_have_shape P (mvEnv E env) vs T
+  | .bag_has_shape P env xs T => .bag_has_shape P (mvEnv E env) xs T
+  | .map_has_shape P env xs T U => .map_has_shape P (mvEnv E env) xs T U
   | q => q
 
 /-- The environment is that of the variables `pre ++ E`, without types, where `pre` binds `xs`. -/
@@ -207,6 +213,12 @@ def CQ (E : List Binding) : Question → Prop
   | .all_have_type _ env _ T => ∃ xs, Here E env xs ∧ Cl xs T
   | .bag_has_type _ env _ T => ∃ xs, Here E env xs ∧ Cl xs T
   | .map_has_type _ env _ T U => ∃ xs, Here E env xs ∧ Cl xs T ∧ Cl xs U
+  | .has_shape _ env _ _ => Here E env []
+  | .function_has_shape _ env _ _ _ => Here E env []
+  | .have_shapes _ env _ _ => Here E env []
+  | .all_have_shape _ env _ _ => Here E env []
+  | .bag_has_shape _ env _ _ => Here E env []
+  | .map_has_shape _ env _ _ _ => Here E env []
   | _ => False
 
 /-- Moves the questions of `CQ` to the environments without the bindings of `E`. -/
@@ -393,6 +405,56 @@ theorem fE_holds {p : Expr} (hp : pureIn xs p = true) :
 
 end
 
+theorem here_nil {E pre : List Binding} : Here E (.Env [] (pre ++ E)) [] :=
+  ⟨pre, rfl, fun _ h => by cases h⟩
+
+theorem fE_hs {E pre : List Binding} {P : Program} (v : Value) (T : Ty) :
+    fE E (.has_shape P (.Env [] (pre ++ E)) v T) = .has_shape P (.Env [] pre) v T := by
+  rw [fE_of (show CQ E (.has_shape P (.Env [] (pre ++ E)) v T) from here_nil)]
+  simp [mvQ, mvEnv, dropE_append]
+
+theorem fE_fhs {E pre : List Binding} {P : Program} (f : Value) (Ts : List Ty) (U : Ty) :
+    fE E (.function_has_shape P (.Env [] (pre ++ E)) f Ts U) =
+      .function_has_shape P (.Env [] pre) f Ts U := by
+  rw [fE_of (show CQ E (.function_has_shape P (.Env [] (pre ++ E)) f Ts U) from here_nil)]
+  simp [mvQ, mvEnv, dropE_append]
+
+theorem fE_hs_nil {E : List Binding} (hE : E ≠ []) {P : Program} {t : List TypeBinding}
+    (v : Value) (T : Ty) : fE E (.has_shape P (.Env t []) v T) = .has_shape P (.Env t []) v T := by
+  refine fE_not ?_
+  rintro ⟨pre, he, _⟩
+  simp only [Env.Env.injEq] at he
+  exact hE (List.append_eq_nil_iff.mp he.2.symm).2
+
+theorem fE_hss {E pre : List Binding} {P : Program} (vs : List Value) (Ts : List Ty) :
+    fE E (.have_shapes P (.Env [] (pre ++ E)) vs Ts) = .have_shapes P (.Env [] pre) vs Ts := by
+  rw [fE_of (show CQ E (.have_shapes P (.Env [] (pre ++ E)) vs Ts) from here_nil)]
+  simp [mvQ, mvEnv, dropE_append]
+
+theorem fE_hss_nil {E : List Binding} (hE : E ≠ []) {P : Program} {t : List TypeBinding}
+    (vs : List Value) (Ts : List Ty) :
+    fE E (.have_shapes P (.Env t []) vs Ts) = .have_shapes P (.Env t []) vs Ts := by
+  refine fE_not ?_
+  rintro ⟨pre, he, _⟩
+  simp only [Env.Env.injEq] at he
+  exact hE (List.append_eq_nil_iff.mp he.2.symm).2
+
+theorem fE_ahs {E pre : List Binding} {P : Program} (vs : List Value) (T : Ty) :
+    fE E (.all_have_shape P (.Env [] (pre ++ E)) vs T) = .all_have_shape P (.Env [] pre) vs T := by
+  rw [fE_of (show CQ E (.all_have_shape P (.Env [] (pre ++ E)) vs T) from here_nil)]
+  simp [mvQ, mvEnv, dropE_append]
+
+theorem fE_bhs {E pre : List Binding} {P : Program} (xs : List BagEntry) (T : Ty) :
+    fE E (.bag_has_shape P (.Env [] (pre ++ E)) xs T) = .bag_has_shape P (.Env [] pre) xs T := by
+  rw [fE_of (show CQ E (.bag_has_shape P (.Env [] (pre ++ E)) xs T) from here_nil)]
+  simp [mvQ, mvEnv, dropE_append]
+
+theorem fE_mhs {E pre : List Binding} {P : Program} (xs : List MapEntry) (T U : Ty) :
+    fE E (.map_has_shape P (.Env [] (pre ++ E)) xs T U) = .map_has_shape P (.Env [] pre) xs T U := by
+  rw [fE_of (show CQ E (.map_has_shape P (.Env [] (pre ++ E)) xs T U) from here_nil)]
+  simp [mvQ, mvEnv, dropE_append]
+
+
 theorem fE_nil {E : List Binding} (hE : E ≠ []) {P : Program} {t : List TypeBinding}
     {vs : List Value} {ps : List Param} :
     fE E (.params_have_types P (.Env t []) vs ps) = .params_have_types P (.Env t []) vs ps := by
@@ -505,8 +567,7 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     simp only [Oracle.rhsWith, Function.comp]
     refine decide_eq_decide.mpr ?_
     simp only [fE_have_types hx hTe, fE_has_type hx (cl_erase hU xs),
-      fE_have_types hx hTs, fE_has_type hx hU, fE_have_types (P := shape_program P) hx hTe,
-      fE_has_type (P := shape_program P) hx (cl_erase hU xs)]
+      fE_have_types hx hTs, fE_has_type hx hU, fE_hss, fE_hs]
   | function_terminates P env f Ts =>
     obtain ⟨xs, ⟨pre, rfl, hx⟩, hT⟩ := hq
     simp only [mvQ, mvEnv, dropE_append, Oracle.rhsWith, Function.comp]
@@ -524,8 +585,7 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     | fn hTs hU =>
     simp only [Oracle.rhsWith, Function.comp]
     refine decide_eq_decide.mpr ?_
-    simp only [fE_have_types hx hTs, fE_has_type hx hU,
-      fE_have_types (P := shape_program P) hx hTs, fE_has_type (P := shape_program P) hx hU,
+    simp only [fE_have_types hx hTs, fE_has_type hx hU, fE_hss, fE_hs,
       fE_params hx hT, env_types, env_vars, append_env_eq]
     refine forall_congr' fun vs => forall_congr' fun fuel => forall_congr' fun r =>
       forall_congr' fun bs => ?_
@@ -571,6 +631,55 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
       obtain ⟨k, w⟩ := b
       simp only [Oracle.rhsWith, Function.comp, fE_has_type hx hT, fE_has_type hx hU,
         fE_map hx hT hU]
+  | has_shape P env v T =>
+    obtain ⟨pre, rfl, _⟩ := hq
+    simp only [mvQ, mvEnv, dropE_append]
+    cases T with
+    | TypeParameter a => simp [Oracle.rhsWith, env_types, lookup_type]
+    | TupleType Ts => cases v <;> simp only [Oracle.rhsWith, Function.comp, fE_hss]
+    | SetType A => cases v <;> simp only [Oracle.rhsWith, Function.comp, fE_ahs]
+    | BagType A => cases v <;> simp only [Oracle.rhsWith, Function.comp, fE_bhs]
+    | MapType K V => cases v <;> simp only [Oracle.rhsWith, Function.comp, fE_hs, fE_mhs]
+    | FunctionType Ts U => cases v <;> simp only [Oracle.rhsWith, Function.comp, fE_fhs] <;> rfl
+    | PiType ps U => cases v <;> simp only [Oracle.rhsWith, Function.comp, fE_fhs] <;> rfl
+    | SigmaType ps U => cases v <;> simp only [Oracle.rhsWith, Function.comp, fE_hss]
+    | RefinementType y B p => simp only [Oracle.rhsWith, Function.comp, fE_hs]
+    | ADTType s args =>
+      cases v <;> simp only [Oracle.rhsWith, Function.comp, env_types, fE_hss_nil hE] <;> rfl
+    | _ => simp only [Oracle.rhsWith]
+  | function_has_shape P env f Ts U =>
+    obtain ⟨pre, rfl, _⟩ := hq
+    simp only [mvQ, mvEnv, dropE_append, Oracle.rhsWith]
+    refine decide_eq_decide.mpr ?_
+    simp only [Function.comp, fE_hss, fE_hs]
+  | have_shapes P env vs Ts =>
+    obtain ⟨pre, rfl, _⟩ := hq
+    simp only [mvQ, mvEnv, dropE_append]
+    cases vs with
+    | nil => cases Ts <;> rfl
+    | cons v vs => cases Ts <;> simp only [Oracle.rhsWith, Function.comp, fE_hs, fE_hss]
+  | all_have_shape P env vs T =>
+    obtain ⟨pre, rfl, _⟩ := hq
+    simp only [mvQ, mvEnv, dropE_append]
+    cases vs with
+    | nil => rfl
+    | cons v vs => simp only [Oracle.rhsWith, Function.comp, fE_hs, fE_ahs]
+  | bag_has_shape P env xs T =>
+    obtain ⟨pre, rfl, _⟩ := hq
+    simp only [mvQ, mvEnv, dropE_append]
+    cases xs with
+    | nil => rfl
+    | cons b xs =>
+      obtain ⟨x, n⟩ := b
+      simp only [Oracle.rhsWith, Function.comp, fE_hs, fE_bhs]
+  | map_has_shape P env xs T U =>
+    obtain ⟨pre, rfl, _⟩ := hq
+    simp only [mvQ, mvEnv, dropE_append]
+    cases xs with
+    | nil => rfl
+    | cons b xs =>
+      obtain ⟨k, w⟩ := b
+      simp only [Oracle.rhsWith, Function.comp, fE_hs, fE_mhs]
   | _ => simp [CQ] at hq
 
 /-- A question of `CQ` is determined as it is without the bindings of `E`. -/

@@ -206,6 +206,12 @@ theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
     | exact hO.prop_fails _ _ _ hq
     | exact hO.fails _ _ _ hq
     | exact hO.ext_equal _ _ _ hq
+    | exact hO.has_shape _ _ _ _ hq
+    | exact hO.function_has_shape _ _ _ _ _ hq
+    | exact hO.have_shapes _ _ _ _ hq
+    | exact hO.all_have_shape _ _ _ _ hq
+    | exact hO.bag_has_shape _ _ _ _ hq
+    | exact hO.map_has_shape _ _ _ _ _ hq
 
 /-- An oracle that is sound on the functions that aren't questions, and answers each
 well-founded question as its definition does, is sound. -/
@@ -228,7 +234,13 @@ theorem Oracle.Sound.of_answer (hO : O.SoundRest)
     prop_holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     prop_fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
-    ext_equal := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e }
+    ext_equal := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    has_shape := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    function_has_shape := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
+    have_shapes := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    all_have_shape := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    bag_has_shape := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    map_has_shape := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e }
 
 /-- A sound oracle gives each well-founded question the answer that determination gives it. -/
 theorem Oracle.Sound.det (hO : O.Sound) {q : Question} {β : Bool} (h : O.Det q β) :
@@ -525,6 +537,51 @@ theorem Oracle.Det.adt {fs : List FunDef} {cs : List Constructor} {ss : List ADT
     cases inv with
     | none => rfl
     | some f => simp only [hqa _ _ (hi f rfl)]
+
+/-! ## Determined true shapes, built from those of their parts -/
+
+theorem Oracle.Det.hs_int {P : Program} {env : Env} {n : Int} :
+    O.Det (.has_shape P env (.IntV n) .IntegerType) true := Oracle.Det.leaf fun _ _ => rfl
+
+theorem Oracle.Det.hs_bool {P : Program} {env : Env} {b : Bool} :
+    O.Det (.has_shape P env (.BoolV b) .BooleanType) true := Oracle.Det.leaf fun _ _ => rfl
+
+theorem Oracle.Det.shapes_nil {P : Program} {env : Env} :
+    O.Det (.have_shapes P env [] []) true := Oracle.Det.leaf fun _ _ => rfl
+
+theorem Oracle.Det.shapes_cons {P : Program} {env : Env} {v : Value} {rest : List Value}
+    {t : Ty} {ts : List Ty} (h1 : O.Det (.has_shape P env v t) true)
+    (h2 : O.Det (.have_shapes P env rest ts) true) :
+    O.Det (.have_shapes P env (v :: rest) (t :: ts)) true :=
+  Oracle.Det.step fun qa hqa => by
+    simp only [Oracle.rhsWith, hqa _ _ h1, hqa _ _ h2, Bool.and_self]
+
+theorem Oracle.Det.hs_ref {P : Program} {env : Env} {v : Value} {x : Id} {u : Ty} {p : Expr}
+    (h : O.Det (.has_shape P env v u) true) :
+    O.Det (.has_shape P env v (.RefinementType x u p)) true :=
+  Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ h]
+
+theorem Oracle.Det.hs_tparam {P : Program} {env : Env} {v : Value} {x y : Id} {u : Ty}
+    {uenv : List TypeBinding} {β : Bool}
+    (hl : lookup_type (env_types env) x = some (.TypeBinding y u uenv))
+    (h : O.Det (.has_shape P (.Env uenv []) v u) β) :
+    O.Det (.has_shape P env v (.TypeParameter x)) β :=
+  Oracle.Det.step fun qa hqa => by
+    simp only [Oracle.rhsWith, hl, hqa _ _ h]
+
+theorem Oracle.Det.hs_adt {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is : List Interpretation} {eq : FunctionEquality} {ft : FunctionTypes} {env : Env} {c : Id}
+    {tps : List Ty} {vs : List Value} {s : Id} {args : List Ty} {c1 s3 : Id}
+    {fields : List Param} {tparams : List Id} {inv eqf : Option Id}
+    (hc : lookup_ctor cs c = .Ok (.Constructor c1 s fields))
+    (hs : lookup_sort ss s = .Ok (.Sort s3 tparams inv eqf))
+    (ht : erase_all (O.resolve_all (env_types env) args) = tps)
+    (hp : O.Det (.have_shapes (.Program fs cs ss is eq ft)
+      (.Env (bind_types tparams args (env_types env)) []) vs (param_types fields)) true) :
+    O.Det (.has_shape (.Program fs cs ss is eq ft) env (.ADTV c tps vs) (.ADTType s args)) true :=
+  Oracle.Det.step fun qa hqa => by
+    subst ht
+    simp only [Oracle.rhsWith, hc, hs, decide_true, Bool.true_and, hqa _ _ hp]
 
 /-- Discharges the well-foundedness of the typing of values at types without questions, and of
 lists of these. -/

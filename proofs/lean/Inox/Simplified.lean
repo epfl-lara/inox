@@ -4199,12 +4199,15 @@ theorem baseWitness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : baseWitness T 
 
 theorem baseWitness_typed' (hO : O.Sound) {T : Ty} {w : Expr} (h : baseWitness T = some w)
     (fuel : Int) (env : Env) :
-    ∃ v, eval O P fuel env w = .Ok v ∧ ∀ Q env', O.Det (.has_type Q env' v T) true := by
+    ∃ v, eval O P fuel env w = .Ok v ∧ (∀ Q env', O.Det (.has_type Q env' v T) true) ∧
+      ∀ Q env', O.Det (.has_shape Q env' v T) true := by
   have _ := hO
   unfold baseWitness at h
   split at h
-  · cases h; exact ⟨.IntV 0, by simp only [eval], fun _ env' => Oracle.Det.leaf fun _ _ => rfl⟩
-  · cases h; exact ⟨.BoolV true, by simp only [eval], fun _ env' => Oracle.Det.leaf fun _ _ => rfl⟩
+  · cases h; exact ⟨.IntV 0, by simp only [eval], fun _ env' => Oracle.Det.leaf fun _ _ => rfl,
+      fun _ env' => Oracle.Det.leaf fun _ _ => rfl⟩
+  · cases h; exact ⟨.BoolV true, by simp only [eval], fun _ env' => Oracle.Det.leaf fun _ _ => rfl,
+      fun _ env' => Oracle.Det.leaf fun _ _ => rfl⟩
   · cases h
 
 open Classical in
@@ -4239,13 +4242,13 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
         · cases ha
         · split at ha
           · next bs hbs =>
-            obtain ⟨r', hr, hrt⟩ :=
+            obtain ⟨r', hr, hrt, hrs⟩ :=
               baseWitness_typed' (P := P) hO hu (fuel' - 1) (Env.Env tys (append_env bs vars))
             rw [hr] at ha
             cases ha
             rw [hpl]
             have hq := hqa _ _ (hrt P env')
-            have hq' := hqa _ _ (hrt (shape_program P) env')
+            have hq' := hqa _ _ (hrs P env')
             exact ⟨.inr hq', .inr hq, .inr hq⟩
           · cases ha
           · cases ha
