@@ -963,10 +963,21 @@ object Simplifications {
                 case SList(List(Atom("forall"), `vars`, b)) => body == SList(List(Atom("not"), b))
                 case _ => false
               }) => mustHold(source, a)
-          // a quantifier over a conjunction that must hold, as the quantifiers of its conjuncts
-          case (SList(Atom("and") :: qs), SList(List(Atom("forall"), vars, SList(Atom("and") :: body))))
+          // a quantifier over a conjunction that must hold, as the quantifiers of its conjuncts,
+          // each over the parameters that its conjunct reads, in their order (the sorts of SMT-LIB
+          // have values, so a quantifier over parameters that its body doesn't read holds or fails
+          // as the one without them)
+          case (SList(Atom("and") :: qs), SList(List(Atom("forall"), vars @ SList(decls), SList(Atom("and") :: body))))
               if qs.size == body.size && (qs zip body).forall {
-                case (SList(List(Atom("assume"), q, Atom("true"))), b) => named(q) == SList(List(Atom("forall"), vars, b))
+                case (SList(List(Atom("assume"), q, Atom("true"))), b) => named(q) match {
+                  case SList(List(Atom("forall"), `vars`, `b`)) => true
+                  case SList(List(Atom("forall"), SList(sub), `b`)) =>
+                    val names = decls.collect { case SList(Atom(x) :: _) => x }
+                    val dropped = decls.filterNot(sub.contains).collect { case SList(Atom(x) :: _) => x }.toSet
+                    sub.nonEmpty && names.size == decls.size && names.distinct == names &&
+                      decls.filter(sub.contains) == sub && (free(b) intersect dropped).isEmpty
+                  case _ => false
+                }
                 case _ => false
               } => mustHold(source, n)
           // the equality of a sort is an application of the symbol that the solver made for the

@@ -21,8 +21,9 @@ The states are read from the text of the sources:
   does (`Inox/Joined/PropLink.lean`), and `none` otherwise;
 - a kind of rule is `checked` when `Inox/Checker.lean` matches its name, and `none` otherwise;
 - a rule of a step is `values` when `Inox/Simplified.lean` matches its name (its steps are proved
-  to keep the values), `closures` when only `Inox/Closures.lean` does (up to closures, or as
-  propositions that hold or fail alike), and `none` otherwise.
+  to keep the values), `closures` when only `Inox/Closures.lean` or the table of
+  `Inox/Steps/Table.lean` does (up to closures, or as propositions that hold or fail alike, and the
+  steps of the table where `Closures.lean` takes them), and `none` otherwise.
 
 A state says that the checker has a case for the entry, not that every use of it is covered: the
 notes of `coverage.tsv` and `doc/` say what the cases leave out.
@@ -110,7 +111,9 @@ def state(kind, name):
     quoted = r'"%s"' % re.escape(name)
     if mentions(inox / "Simplified.lean", quoted):
         return "values"
-    return "closures" if mentions(inox / "Closures.lean", quoted) else "none"
+    closures = mentions(inox / "Closures.lean", quoted) or \
+        mentions(inox / "Steps" / "Table.lean", r'\(%s,' % quoted)
+    return "closures" if closures else "none"
 
 
 def table():

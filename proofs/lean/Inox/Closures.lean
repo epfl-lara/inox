@@ -3367,8 +3367,9 @@ def stepX (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : 
     (Fs : List Fact) (e : Expr) (s0 : Step) : Option Expr :=
   let s := renameStep e s0
   (stepV cs ss fns fe s Fs s.pos e).or
-    (rewriteT (fun _ t => if (s.rule == "unused" && unusedCheck t s.result) ||
-        (s.rule == "logic" && propLogicCheck t s.result) then some s.result
+    (rewriteT (fun Fs t => if (s.rule == "unused" && unusedCheck t s.result) ||
+        (s.rule == "logic" && propLogicCheck t s.result) ||
+        Inox.Steps.truthCheck s.rule Fs t s.result then some s.result
       else none) (stepV cs ss fns fe s) Fs s.pos e)
 
 /-- `e` after the steps `ss`, if each of them holds (`stepX`). -/
@@ -3459,9 +3460,10 @@ theorem stepX_refines {O : Oracle} {P : Program} {fns : List FunDef}
     · next hc =>
       cases ht
       simp only [Bool.or_eq_true, Bool.and_eq_true] at hc
-      rcases hc with hc | hc
+      rcases hc with (hc | hc) | hc
       · exact unusedCheck_refinesT hO hc.2
       · exact propLogicCheck_refinesT hO hc.2
+      · exact Inox.Steps.truthCheck_refines hO hc
     · cases ht
 
 /-- The steps that hold refine the expression that they start from as a proposition. -/

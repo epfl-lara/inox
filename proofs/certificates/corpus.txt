@@ -54,3 +54,7 @@ src/it/resources/regression/smtlib3/simplifications/lifted-assumptions-dropped-v
 src/it/resources/regression/smtlib3/quantifiers/refined-boolean-results.smt3
 src/it/resources/regression/smtlib3/expressions/unit-literal.smt3
 src/it/resources/regression/smtlib3/expressions/propositional-connectives.smt3
+src/it/resources/regression/smtlib3/simplifications/quantifiers-out-of-connectives.smt3
+src/it/resources/regression/smtlib3/simplifications/nested-assumptions-out-of-quantifiers.smt3
+src/it/resources/regression/smtlib3/simplifications/some-parameters-dropped.smt3
+src/it/resources/regression/smtlib3/simplifications/folded-identities-of-bit-vectors-and-reals.smt3

@@ -207,9 +207,9 @@ class Printer(prog: InoxProgram, ctx: inox.Context, writer: Writer) extends tip.
       val constructor = constructors.toB(ADTCons(tcons.id, tcons.sort.definition.typeArgs))
       FunctionApplication(QualifiedIdentifier(SMTIdentifier(constructor), Some(sort)), es.map(toSMT))
 
-    case FiniteBag(elems, base) =>
-      elems.map { case (k, v) => Bags.Singleton(toSMT(k), toSMT(v)) }.reduceLeftOption(Bags.Union(_, _))
-        .getOrElse(Bags.EmptyBag(sortOf(base)))
+    case FiniteBag(Seq(), base) => Bags.EmptyBag(sortOf(base))
+    case FiniteBag(Seq((k, v)), _) => Bags.Singleton(toSMT(k), toSMT(v))
+    case fb: FiniteBag => toSMT(bagUnions(fb))
 
     case Tuple(es) =>
       FunctionApplication(QualifiedIdentifier(sym("tuple")), es.map(toSMT))

@@ -1177,6 +1177,10 @@ def subst (x : Id) (w : Expr) : Nat → Expr → Option Expr
     | .Or es => (es.mapM (subst x w n)).map .Or
     | .FunctionInvocation f tps es => (es.mapM (subst x w n)).map (.FunctionInvocation f tps)
     | .ADT c tps es => (es.mapM (subst x w n)).map (.ADT c tps)
+    | .Application f es =>
+      match subst x w n f, es.mapM (subst x w n) with
+      | some f', some es' => some (.Application f' es')
+      | _, _ => none
     | _ => none
 
 theorem env_types_bind (env : Env) (x : Id) (v : Value) :
@@ -1298,6 +1302,10 @@ theorem subst_eval_gen {x : Id} {w : Expr} {fuel : Int} {env env' : Env}
       simp only [fevalA, (subst_list ih _ _ hes).1, htys]
     · obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
       simp only [fevalA, (subst_list ih _ _ hes).1, construct_types fuel htys]
+    · split at h
+      · next f' es' hf hes =>
+        cases h; simp only [fevalA, ih _ _ hf, (subst_list ih _ _ hes).1]
+      · cases h
     · cases h
 
 
