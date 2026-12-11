@@ -1313,6 +1313,11 @@ def readPure (c : Ctx) : Nat → Sexp → Option Expr
       pure (.TupleSelect (← readPure c n e) (i.toNat! + 1))
     | _ => none
 
+/-- Whether the atom `a` occurs in `s`. -/
+partial def sexpMentions (a : String) : Sexp → Bool
+  | .atom b => b == a
+  | .expr xs => xs.any (sexpMentions a)
+
 /-- The type that a sort reads as, of integers, booleans, the type parameters `B`, the elements,
 sorts and refinements, where it is one of these. -/
 def readSortTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
@@ -1352,9 +1357,14 @@ def readSortTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
           pure (.SigmaType ps U)
       | [] => pure (.TupleType [])
     | .expr (.atom "->" :: xs) =>
-      -- a function sort with a parameter that is only named is dependent: its parameters are
-      -- all named, and the sorts after one may depend on it
-      if xs.dropLast.any (fun | .expr [.atom "!", _, .atom ":var", .atom _] => true | _ => false)
+      -- a function sort with a parameter that is only named, or whose name a later sort mentions,
+      -- is dependent: its parameters are all named, and the sorts after one may depend on it
+      let named := fun (i : Nat) (p : Sexp) => match p with
+        | .expr [.atom "!", _, .atom ":var", .atom _] => true
+        | .expr [.atom "!", _, .atom ":var", .atom y, .atom ":restrict", _] =>
+          (xs.drop (i + 1)).any (sexpMentions y)
+        | _ => false
+      if xs.dropLast.zipIdx.any (fun (p, i) => named i p)
       then do
         let ps ← xs.dropLast.mapM fun
           | .expr [.atom "!", base, .atom ":var", .atom y] => do
