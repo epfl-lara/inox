@@ -43,7 +43,8 @@ def table : List (String × List StepCheck) :=
    ("lift", [⟨Lift.lift, fun _ h => Lift.lift_refines h⟩]),
    ("fold", [⟨Fold.foldEq, fun hO h => Fold.foldEq_refines hO h⟩,
      ⟨FoldId.foldId, fun _ h => FoldId.foldId_refines h⟩]),
-   ("matchers", [⟨Matchers.matchSet, fun _ h => Matchers.matchSet_refines h⟩])]
+   ("matchers", [⟨Matchers.matchSet, fun _ h => Matchers.matchSet_refines h⟩,
+     ⟨Matchers.matchSame, fun _ h => Matchers.matchSame_refines h⟩])]
 
 /-- Whether a check of the rule `rule` accepts the step that rewrites `t` into `t'` under the
 facts `Fs`. -/

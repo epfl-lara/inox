@@ -7,8 +7,10 @@ import Inox.Simplified
 A set of elements is its elements inserted one after the other in the empty set: Inox's
 simplifier makes `(set.add (… (set.add {} e₁) …) eₙ)` of `{e₁, …, eₙ}` (`matchSet`), for the
 instantiation of quantifiers. Both evaluate the elements in order, and insert their values in
-order into the empty set of the same type (`setAdds_eval`). The steps of `matchers` on bags and
-maps are not checked.
+order into the empty set of the same type (`setAdds_eval`). A certificate prints a set of
+elements as these insertions, and a map of pairs as its updates of the map that is its default
+everywhere, which is how the simplifier writes it: such a step reads as the term it rewrites
+(`matchSame`). The steps of `matchers` on bags are not checked.
 -/
 
 namespace Inox.Steps.Matchers
@@ -26,8 +28,17 @@ def matchSet (_ : List Fact) (t t' : Expr) : Bool :=
   | .FiniteSet es base => exprEq 1000 (setAdds (.FiniteSet [] base) es) t'
   | _ => false
 
+/-- `matchers` as a certificate prints it, where the term reads as what it is rewritten into. -/
+def matchSame (_ : List Fact) (t t' : Expr) : Bool := exprEq 1000 t t'
+
 section
 variable {O : Oracle} {P : Program}
+
+theorem matchSame_refines {Fs : List Fact} {t t' : Expr} (h : matchSame Fs t t' = true) :
+    Refines O P Fs t t' := by
+  unfold matchSame at h
+  rw [← exprEq_eq _ _ _ h]
+  exact refines_refl
 
 /-- Inserting the elements one after the other inserts their values in order. -/
 theorem setAdds_eval {fuel : Int} {env : Env} {T : Ty} : ∀ (es : List Expr) (s : Expr)
