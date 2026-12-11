@@ -215,6 +215,13 @@ class PrinterSuite extends AnyFunSuite {
         FiniteSet(Seq(IntegerLiteral(2)), IntegerType()))),
       MultiplicityInBag(IntegerLiteral(1), BagAdd(FiniteBag(Seq(IntegerLiteral(1) -> IntegerLiteral(2)), IntegerType()),
         IntegerLiteral(1))),
+      // a later pair of a key overrides an earlier one, whether the keys are literals or not
+      MultiplicityInBag(IntegerLiteral(1), FiniteBag(Seq(IntegerLiteral(1) -> IntegerLiteral(2),
+        IntegerLiteral(2) -> IntegerLiteral(1), IntegerLiteral(1) -> IntegerLiteral(5)), IntegerType())),
+      MultiplicityInBag(IntegerLiteral(1), FiniteBag(Seq(Plus(IntegerLiteral(0), IntegerLiteral(1)) -> IntegerLiteral(2),
+        IntegerLiteral(1) -> IntegerLiteral(3)), IntegerType())),
+      MultiplicityInBag(IntegerLiteral(2), FiniteBag(Seq(IntegerLiteral(2) -> IntegerLiteral(4),
+        IntegerLiteral(3) -> IntegerLiteral(1), IntegerLiteral(2) -> IntegerLiteral(0)), IntegerType())),
       // functions and binders
       locally {
         val x = ValDef.fresh("x", BVType(false, 8))

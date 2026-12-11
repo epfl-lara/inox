@@ -8,9 +8,10 @@ A set of elements is its elements inserted one after the other in the empty set:
 simplifier makes `(set.add (… (set.add {} e₁) …) eₙ)` of `{e₁, …, eₙ}` (`matchSet`), for the
 instantiation of quantifiers. Both evaluate the elements in order, and insert their values in
 order into the empty set of the same type (`setAdds_eval`). A certificate prints a set of
-elements as these insertions, and a map of pairs as its updates of the map that is its default
-everywhere, which is how the simplifier writes it: such a step reads as the term it rewrites
-(`matchSame`). The steps of `matchers` on bags are not checked.
+elements as these insertions, a map of pairs as its updates of the map that is its default
+everywhere, and a bag of pairs as the unions of the empty bag with their singletons where no later
+key is equal (`bagUnions` of Inox), which is how the simplifier writes them: such a step reads as
+the term it rewrites (`matchSame`).
 -/
 
 namespace Inox.Steps.Matchers

@@ -277,7 +277,7 @@ as a sum with `0`, of an operand whose value is normalized (`fold`), an
 assumption of `true`, which is its body (`logic`), or the application of a
 lambda of one parameter, which is the let of the parameter (`beta`), or a set
 of elements, which is their insertions in the empty set, and a step that reads
-as the term it rewrites, as the certificate prints sets and maps of elements
+as the term it rewrites, as the certificate prints sets, bags and maps of elements
 (`matchers`), are in the modules of [`Steps/`](../Inox/Steps/Table.lean), one per family of
 rules, each a check with the proof that it refines (`StepCheck`); the table of
 `Steps/Table.lean` gives them by the name of their rule, and `Closures.lean`
