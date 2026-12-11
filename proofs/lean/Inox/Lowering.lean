@@ -304,30 +304,50 @@ def keyed : Sexp → Option (Sexp × Sexp × List Sexp)
   | .expr (.expr [.atom "as", x, k] :: args) => some (x, k, args)
   | _ => none
 
-/-- Whether `e` is a predicate of arithmetic and logic on variables, literals and selections of
-components of tuples, maybe with assumptions, without calls. -/
-partial def pureSexp : Sexp → Bool
-  | .atom _ => true
-  | .expr [.expr [.atom "as", .expr [.atom "_", .atom "tuple.select", _], _], x] => pureSexp x
-  | .expr (.atom op :: args) =>
-    ["and", "or", "not", "=>", "=", "<", ">", "<=", ">=", "+", "-", "*", "ite", "assume"].contains op &&
-      args.all pureSexp
-  | _ => false
+/-- The operators of the predicates of arithmetic and logic. -/
+def pureOps : List String :=
+  ["and", "or", "not", "=>", "=", "<", ">", "<=", ">=", "+", "-", "*", "ite", "assume"]
 
-/-- `e` with its assumptions `(assume c b)` read as `(ite c b false)`, as the typings of the
-script define them. -/
-partial def assumeIte : Sexp → Sexp
-  | .expr [.atom "assume", c, b] => .expr [.atom "ite", assumeIte c, assumeIte b, .atom "false"]
-  | .expr es => .expr (es.map assumeIte)
-  | e => e
+/-- Whether `e` is a predicate of arithmetic and logic on variables, literals and selections of
+components of tuples, maybe with assumptions, and calls, on variables and literals, of functions
+of `defs` whose bodies are such predicates, up to the depth `n`. -/
+def pureSexp (defs : Std.HashMap String Definition) : Nat → Sexp → Bool
+  | _, .atom _ => true
+  | n, .expr [.expr [.atom "as", .expr [.atom "_", .atom "tuple.select", _], _], x] =>
+    match n with
+    | 0 => false
+    | n + 1 => pureSexp defs n x
+  | 0, _ => false
+  | n + 1, .expr (.atom op :: args) =>
+    if pureOps.contains op then args.attach.all fun ⟨a, _⟩ => pureSexp defs n a
+    else match defs.get? op with
+      | some d => args.all (fun | .atom _ => true | _ => false) && pureSexp defs n d.body
+      | none => false
+  | _, _ => false
+
+/-- Whether `e` may fail, as Inox means it: it assumes, or calls a function that may, up to the
+depth `n`. -/
+def mayFailSexp (defs : Std.HashMap String Definition) : Nat → Sexp → Bool
+  | _, .atom _ => false
+  | 0, _ => true
+  | n + 1, .expr (.atom "assume" :: _) => true
+  | n + 1, .expr (.atom op :: args) =>
+    args.attach.any (fun ⟨a, _⟩ => mayFailSexp defs n a) ||
+      (!pureOps.contains op && !(op == "as") && match defs.get? op with
+        | some d => mayFailSexp defs n d.body
+        | none => false)
+  | n + 1, .expr es => es.attach.any fun ⟨e, _⟩ => mayFailSexp defs n e
 
 /-- The predicate of the variables `bs` of a quantifier whose sorts are refined, `(! B :var y
-:restrict p)` or tuples of such components (`refinedParts`), which their values satisfy, where
-the predicates are of arithmetic and logic (`pureSexp`): the quantifier is over these values only,
-as Inox means it, and its body is guarded by it. -/
-def binderGuard (bs : List (String × Sexp)) : Option Sexp :=
-  match bs.filterMap fun (x, s) => match refinedParts (.atom x) s with
-    | some ps@(_ :: _) => if ps.all pureSexp then (refinedPred (.atom x) s).map assumeIte else none
+:restrict p)` or tuples of such components (`refinedParts`), which their values satisfy, as Inox
+encodes it (a predicate that may fail is checked where those before it hold), where the
+predicates are of arithmetic and logic, maybe with calls (`pureSexp`): the quantifier is over
+these values only, as Inox means it, and its body is guarded by it. -/
+def binderGuard (defs : Std.HashMap String Definition) (bs : List (String × Sexp)) :
+    Option Sexp :=
+  let fals := some (mayFailSexp defs 8)
+  match bs.filterMap fun (x, s) => match refinedParts (.atom x) fals s with
+    | some ps@(_ :: _) => if ps.all (pureSexp defs 8) then some (andS ps) else none
     | _ => none with
   | [] => none
   | [g] => some g
@@ -439,7 +459,7 @@ where
     | .expr [.atom "forall", .expr bs, body] => do
       let bs ← bindings bs
       let lowered ← bs.mapM fun (x, s) => do pure (Sexp.expr [.atom x, ← t.lowerSort s])
-      let body := match binderGuard bs with
+      let body := match binderGuard t.definitions bs with
         | some g => mkImplies g body
         | none => body
       pure (.expr [.atom "forall", .expr lowered, ← lower (bound.insertMany (bs.map (·.1))) body])
@@ -449,7 +469,7 @@ where
       let negated := match body with
         | .expr [.atom "not", b] => b
         | b => mkNot b
-      let negated := match binderGuard bs with
+      let negated := match binderGuard t.definitions bs with
         | some g => mkImplies g negated
         | none => negated
       pure (mkNot (.expr [.atom "forall", .expr lowered, ← lower (bound.insertMany (bs.map (·.1))) negated]))
