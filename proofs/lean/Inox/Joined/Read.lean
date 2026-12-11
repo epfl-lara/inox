@@ -565,7 +565,7 @@ def paramName : Param → Id
 
 /-- Two kinds that are the same, other than of tuples. -/
 def kindEq : LK → LK → Bool
-  | .int, .int | .prim, .prim | .any, .any => true
+  | .int, .int | .prim, .prim | .any, .any | .bool, .bool => true
   | .data s, .data s' => s == s'
   | .code g, .code g' => g == g'
   | _, _ => false
