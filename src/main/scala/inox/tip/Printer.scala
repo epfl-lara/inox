@@ -368,7 +368,7 @@ class Printer private(override val program: InoxProgram,
 
     case Error(tpe, message) => SMTError(declareSort(tpe), message)
 
-    case fb @ FiniteBag(elems, base) if elems.size <= 1 =>
+    case FiniteBag(elems, base) if elems.size <= 1 =>
       elems.foldLeft(Bags.EmptyBag(declareSort(base))) { case (b, (k, v)) =>
         Bags.Union(b, Bags.Singleton(toSMT(k), toSMT(v)))
       }
