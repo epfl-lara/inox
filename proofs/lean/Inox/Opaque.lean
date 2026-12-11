@@ -377,6 +377,11 @@ def record (c : Sexp) : M Unit := do
   match c with
   | .expr [.atom "declare-const", .atom n, T] | .expr [.atom "declare-fun", .atom n, .expr [], T] =>
     modify fun st => { st with env := st.env.insert n T }
+    -- a function that cvc5's proofs declare as a constant of a function sort, `(-> T₁ … R)`
+    match T with
+    | .expr (.atom "->" :: Ts@(_ :: _)) =>
+      modify fun st => { st with rets := st.rets.insert n (Ts.getLast?.getD T) }
+    | _ => pure ()
   | .expr [.atom "declare-fun", .atom n, .expr _, T] =>
     modify fun st => { st with rets := st.rets.insert n T }
   | .expr [.atom "define", .atom n, .expr [], body] =>
