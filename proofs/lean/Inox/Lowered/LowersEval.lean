@@ -354,6 +354,126 @@ theorem fpToReal_prim {e s x : Int} {v : Value} (h : fpToReal e s x = .Ok v) : I
   · split at h
     exact real_prim h
 
+/-! ### Reduced fractions -/
+
+theorem sem_gcd_nat (m k : Nat) :
+    Inox.Semantics.gcd (m : Int) (k : Int) = (Nat.gcd m k : Int) := by
+  induction k using Nat.strongRecOn generalizing m with
+  | _ k ih =>
+    rw [Inox.Semantics.gcd]
+    split
+    · next h =>
+      have : k = 0 := by omega
+      subst this; simp
+    · next h =>
+      have hk : 0 < k := by omega
+      rw [← Int.natCast_emod, ih (m % k) (Nat.mod_lt _ hk) k]
+      congr 1
+      rw [Nat.gcd_comm m k, Nat.gcd_rec k m]
+      exact Nat.gcd_comm _ _
+
+theorem sem_abs_nat (x : Int) : Inox.Semantics.abs x = (x.natAbs : Int) := by
+  unfold Inox.Semantics.abs; split <;> omega
+
+theorem natAbs_div_dvd {n : Int} {g : Nat} (hg : (g : Int) ∣ n) :
+    (n / (g : Int)).natAbs = n.natAbs / g := by
+  obtain ⟨c, rfl⟩ := hg
+  rcases Nat.eq_zero_or_pos g with h0 | h0
+  · subst h0; simp
+  · rw [Int.mul_ediv_cancel_left _ (by omega), Int.natAbs_mul, Int.natAbs_natCast,
+      Nat.mul_div_cancel_left _ h0]
+
+/-- The real numbers that the semantics makes are reduced fractions of positive denominators. -/
+theorem real_rat {T : Id → Option (Id × List Ty × List LK)} {n d : Int} {v : Value}
+    (h : real n d = .Ok v) : Has T Cd .rat v := by
+  unfold real at h
+  split at h
+  · cases h
+  · next hd =>
+    simp only [sem_abs_nat, sem_gcd_nat] at h
+    cases h
+    have hG : 0 < Nat.gcd n.natAbs d.natAbs := Nat.gcd_pos_of_pos_right _ (by omega)
+    have hdn : ((Nat.gcd n.natAbs d.natAbs : Nat) : Int) ∣ n :=
+      Int.ofNat_dvd_left.mpr (Nat.gcd_dvd_left _ _)
+    have hdd : ((Nat.gcd n.natAbs d.natAbs : Nat) : Int) ∣ d :=
+      Int.ofNat_dvd_left.mpr (Nat.gcd_dvd_right _ _)
+    have hn := natAbs_div_dvd hdn
+    have hdv := natAbs_div_dvd hdd
+    have hc := Nat.coprime_div_gcd_div_gcd (m := n.natAbs) (n := d.natAbs) hG
+    have hpos : 0 < d.natAbs / Nat.gcd n.natAbs d.natAbs :=
+      Nat.div_pos (Nat.gcd_le_right _ (by omega)) hG
+    have hs : ∀ (s x : Int), (s = 1 ∨ s = -1) → (s * x).natAbs = x.natAbs := by
+      intro s x hs; rcases hs with rfl | rfl <;> simp
+    have hs1 : ((if _h : d < 0 then (0 : Int) - 1 else 1) = 1 ∨
+        (if _h : d < 0 then (0 : Int) - 1 else 1) = -1) := by split <;> simp
+    have hd' : ((if _h : d < 0 then (0 : Int) - 1 else 1) *
+        (d / ((Nat.gcd n.natAbs d.natAbs : Nat) : Int))) =
+        ((d.natAbs / Nat.gcd n.natAbs d.natAbs : Nat) : Int) := by
+      rw [← hdv]
+      split <;> rename_i hlt
+      · have : d / ((Nat.gcd n.natAbs d.natAbs : Nat) : Int) < 0 :=
+          Int.ediv_neg_of_neg_of_pos hlt (by omega)
+        omega
+      · have : 0 ≤ d / ((Nat.gcd n.natAbs d.natAbs : Nat) : Int) :=
+          Int.ediv_nonneg (by omega) (by omega)
+        omega
+    refine .rat ⟨?_, ?_⟩
+    · rw [hd']; omega
+    · rw [sem_abs_nat, hs _ _ hs1, hn, hd', sem_gcd_nat, hc]
+      rfl
+
+/-- A sum, difference, product or quotient of the input evaluates to a reduced fraction of a
+positive denominator where its operands evaluate to some. -/
+theorem fevalA_ratBin {T : Id → Option (Id × List Ty × List LK)} {A : Asm} {G : Graph}
+    {O : Oracle} {P : Program} {fuel : Int} {env : Env} {e a b : Expr}
+    (ho : ratBinOf e = some (a, b)) {v : Value} (hv : fevalA A G O P fuel env e = .Ok v) :
+    ∃ va vb, fevalA A G O P fuel env a = .Ok va ∧ fevalA A G O P fuel env b = .Ok vb ∧
+      (Has T Cd .rat va → Has T Cd .rat vb → Has T Cd .rat v) := by
+  have hr : ∀ {va vb : Value}, (arith_plus va vb = .Ok v ∨ arith_minus va vb = .Ok v ∨
+      arith_times va vb = .Ok v ∨ arith_div va vb = .Ok v) →
+      Has T Cd .rat va → Has T Cd .rat vb → Has T Cd .rat v := by
+    intro va vb h ha hb
+    cases ha
+    cases hb
+    simp only [arith_plus, arith_minus, arith_times, arith_div] at h
+    rcases h with h | h | h | h
+    · exact real_rat h
+    · exact real_rat h
+    · exact real_rat h
+    · split at h
+      · cases h
+      · exact real_rat h
+  cases e <;> simp only [ratBinOf, reduceCtorEq, Option.some.injEq, Prod.mk.injEq] at ho <;>
+    obtain ⟨rfl, rfl⟩ := ho <;> simp only [fevalA] at hv <;>
+    split at hv <;> (try split at hv) <;>
+    first
+      | exact ⟨_, _, ‹_›, ‹_›, hr (by simp only [hv, true_or, or_true])⟩
+      | cases hv
+
+theorem ratBinOf_prop {e a b : Expr} (ho : ratBinOf e = some (a, b)) :
+    Inox.FMono.propForm e = false := by
+  cases e <;> first | rfl | (simp [ratBinOf] at ho)
+
+/-- The negation of a reduced fraction of a positive denominator is one. -/
+theorem neg_rat {T : Id → Option (Id × List Ty × List LK)} {va v : Value}
+    (hf : arith_neg va = .Ok v) (ha : Has T Cd .rat va) : Has T Cd .rat v := by
+  cases ha with
+  | rat h =>
+    simp only [arith_neg] at hf
+    cases hf
+    refine .rat ⟨h.1, ?_⟩
+    rw [sem_abs_nat, show ((0 : Int) - _) = -_ from Int.zero_sub _, Int.natAbs_neg,
+      ← sem_abs_nat]
+    exact h.2
+
+theorem fpToReal_rat {T : Id → Option (Id × List Ty × List LK)} {e s x : Int} {v : Value}
+    (h : fpToReal e s x = .Ok v) : Has T Cd .rat v := by
+  unfold fpToReal at h
+  split at h
+  · cases h
+  · split at h
+    exact real_rat h
+
 theorem fp_has {T : Id → Option (Id × List Ty × List LK)} {e s x : Int}
     (h : Has T Cd (.fp e s) (.FPV e s x)) : 0 ≤ x ∧ x < 2 ^ (e + s).toNat := by
   cases h; assumption
@@ -518,7 +638,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [fevalA] at hv
-    exact ⟨.prim (real_prim hv), v, .prim (real_prim hv),
+    exact ⟨real_rat hv, v, .prim (real_prim hv),
       Bf, fun hu => by omega, fun _ _ => by simp only [fevalA]; exact hv⟩
   | error e' k =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
@@ -1294,6 +1414,28 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         fun f hf => by simp only [fevalA, e1 f (by omega)]; exact hv⟩
     · cases hv
     · cases hv
+  | ratNeg _ iha =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · next va ha =>
+      obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+      rw [vr_prim ra (neg_args hv)] at e1
+      exact ⟨neg_rat hv hka, v, .prim (neg_prim hv),
+        (max Bf Ne1), fun hu => by have := Ue1 hu; omega,
+        fun f hf => by simp only [fevalA, e1 f (by omega)]; exact hv⟩
+    · cases hv
+    · cases hv
+  | ratBin _ ho _ _ ih iha ihb =>
+    refine ⟨?_, fun hp => ?_⟩
+    · intro Bf env env' hΓ hTy fuel hfn v hv
+      obtain ⟨-, v', rv, rest⟩ := ih.1 Bf env env' hΓ hTy fuel hfn v hv
+      obtain ⟨va, vb, ha, hb, hr⟩ := fevalA_ratBin (T := (S.at Θ).kinds) (Cd := Cd) ho hv
+      exact ⟨hr (iha.1 Bf env env' hΓ hTy fuel hfn va ha).1
+        (ihb.1 Bf env env' hΓ hTy fuel hfn vb hb).1, v', rv, rest⟩
+    · rw [ratBinOf_prop ho] at hp; cases hp
   | timesOne _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
@@ -2638,7 +2780,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     obtain ⟨x', hx', rfl⟩ := ra
     cases hx'
     have hp := fpToReal_prim hfx
-    refine ⟨.prim hp, v, .prim hp, max Bf (max Ne1 2),
+    refine ⟨fpToReal_rat hfx, v, .prim hp, max Bf (max Ne1 2),
       fun hu => by have := Ue1 hu; omega, fun f hf => ?_⟩
     simp only [fevalA, feval_listA, e1 f (by omega)]
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]

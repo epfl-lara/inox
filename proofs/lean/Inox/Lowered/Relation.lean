@@ -488,7 +488,7 @@ def fpArm (S : LSig) (rec : (Id → Option (Expr × LK)) → Expr → Expr → L
   (match e, e' with
     | .FPToReal a, .FunctionInvocation g _ [a'] =>
       match S.fps g with
-      | some (.toReal es ss) => rec Γ a a' (.fp es ss) && Sub .prim k
+      | some (.toReal es ss) => rec Γ a a' (.fp es ss) && Sub .rat k
       | _ => false
     | _, _ => false) ||
   (match e, e' with
@@ -518,6 +518,12 @@ def fpArm (S : LSig) (rec : (Id → Option (Expr × LK)) → Expr → Expr → L
 truth reads, and a primitive value for another expression, whose value is its truth. -/
 def propK (e : Expr) : LK := if Inox.FMono.propForm e = true then .any else .prim
 
+/-- The operands of an operation of the input whose value, on real numbers, is the reduced
+fraction that the semantics makes of their sum, difference, product or quotient (`real`). -/
+def ratBinOf : Expr → Option (Expr × Expr)
+  | .Plus a b | .Minus a b | .Times a b | .Division a b => some (a, b)
+  | _ => none
+
 mutual
 /-- Whether `e` is lowered to `e'` with values of the kind `k`, in at most `n` steps of the
 check. -/
@@ -534,13 +540,14 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       match findVar x 1000 b e' with
       | some a' =>
         (lowersCheck S n Γ a a' .int && lowersCheck S n (bindCtx Γ x (some (a', .int))) b e' k) ||
+        (lowersCheck S n Γ a a' .rat && lowersCheck S n (bindCtx Γ x (some (a', .rat))) b e' k) ||
         (lowersCheck S n Γ a a' .prim &&
           lowersCheck S n (bindCtx Γ x (some (a', .prim))) b e' k) ||
         (lowersCheck S n Γ a a' .any && lowersCheck S n (bindCtx Γ x (some (a', .any))) b e' k)
       | none => lowersCheck S n (bindCtx Γ x none) b e' k
     | .IntegerLiteral a, .IntegerLiteral b => a == b && Sub .int k
     | .BooleanLiteral a, .BooleanLiteral b => a == b && Sub .bool k
-    | .FractionLiteral a b, .FractionLiteral c d => a == c && b == d && Sub .prim k
+    | .FractionLiteral a b, .FractionLiteral c d => a == c && b == d && Sub .rat k
     | .CharLiteral c, .BVLiteral s w x =>
       !s && w == 16 && x == c && decide (0 ≤ c) && decide (c < 65536) && Sub .char k
     | .UnitLiteral, .Tuple [] => Sub .unit k
@@ -574,10 +581,12 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         | _ => false) ||
       (Sub .int k && lowersCheck S n Γ a a' .int && lowersCheck S n Γ b b' .int) ||
       (Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any) ||
+      (Sub .rat k && lowersCheck S n Γ a a' .rat && lowersCheck S n Γ b b' .rat) ||
       bvWArm (lowersCheck S n) Γ (.Plus a b) (.Plus a' b') k
     | .Minus a b, .Minus a' b' =>
       (Sub .int k && lowersCheck S n Γ a a' .int && lowersCheck S n Γ b b' .int) ||
       (Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any) ||
+      (Sub .rat k && lowersCheck S n Γ a a' .rat && lowersCheck S n Γ b b' .rat) ||
       bvWArm (lowersCheck S n) Γ (.Minus a b) (.Minus a' b') k
     | .Times a b, .Times a' b' =>
       (Sub .int k && lowersCheck S n Γ a a' .int &&
@@ -586,13 +595,16 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         | _ => false) ||
       (Sub .int k && lowersCheck S n Γ a a' .int && lowersCheck S n Γ b b' .int) ||
       (Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any) ||
+      (Sub .rat k && lowersCheck S n Γ a a' .rat && lowersCheck S n Γ b b' .rat) ||
       bvWArm (lowersCheck S n) Γ (.Times a b) (.Times a' b') k
     | .UMinus a, .UMinus a' =>
       (Sub .int k && lowersCheck S n Γ a a' .int) || (Sub .prim k && lowersCheck S n Γ a a' .any) ||
+      (Sub .rat k && lowersCheck S n Γ a a' .rat) ||
       bvWArm (lowersCheck S n) Γ (.UMinus a) (.UMinus a') k
     | .Division a b, .Division a' b' =>
       (Sub .int k && lowersCheck S n Γ a a' .int && lowersCheck S n Γ b b' .int) ||
-      (Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any)
+      (Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any) ||
+      (Sub .rat k && lowersCheck S n Γ a a' .rat && lowersCheck S n Γ b b' .rat)
     | .Remainder a b, .Remainder a' b' =>
       (Sub .int k && lowersCheck S n Γ a a' .int && lowersCheck S n Γ b b' .int) ||
       (Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ b b' .any)
@@ -918,8 +930,9 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       Lowers S Γ (.IntegerLiteral n) (.IntegerLiteral n) .int
   | bool {Γ : Id → Option (Expr × LK)} (b : Bool) :
       Lowers S Γ (.BooleanLiteral b) (.BooleanLiteral b) .bool
+  /-- A fraction, which the semantics reduces (`real`). -/
   | frac {Γ : Id → Option (Expr × LK)} (n d : Int) :
-      Lowers S Γ (.FractionLiteral n d) (.FractionLiteral n d) .prim
+      Lowers S Γ (.FractionLiteral n d) (.FractionLiteral n d) .rat
   | bvLit {Γ : Id → Option (Expr × LK)} (s : Bool) (w x : Int) :
       Lowers S Γ (.BVLiteral s w x) (.BVLiteral s w x) .prim
   /-- A signed bit-vector, as Logos reads it: the signed view of an unsigned one. -/
@@ -1073,6 +1086,15 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       Lowers S Γ (.SubString a b c) (.SubString a' b' c') .prim
   | uminus {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' .any) :
       Lowers S Γ (.UMinus a) (.UMinus a') .prim
+  /-- A sum, difference, product or quotient of real numbers, which the semantics reduces
+  (`real`): the operation, lowered as a primitive value, of operands that are reduced fractions
+  of positive denominators. -/
+  | ratBin {Γ : Id → Option (Expr × LK)} {e e' a a' b b' : Expr} (h : Lowers S Γ e e' .prim)
+      (ho : ratBinOf e = some (a, b)) (ha : Lowers S Γ a a' .rat) (hb : Lowers S Γ b b' .rat) :
+      Lowers S Γ e e' .rat
+  /-- The negation of a reduced fraction of a positive denominator, which is one. -/
+  | ratNeg {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' .rat) :
+      Lowers S Γ (.UMinus a) (.UMinus a') .rat
   /-- A product of two integers, as Logos reads it. -/
   | timesOne {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .int)
       (hb : Lowers S Γ b b' .int) :
@@ -1499,7 +1521,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   to it on its bits (`FpOk`). -/
   | fpToReal {Γ : Id → Option (Expr × LK)} {e s : Int} {g : Id} {tps : List Ty} {a a' : Expr}
       (hg : S.fps g = some (.toReal e s)) (ha : Lowers S Γ a a' (.fp e s)) :
-      Lowers S Γ (.FPToReal a) (.FunctionInvocation g tps [a']) .prim
+      Lowers S Γ (.FPToReal a) (.FunctionInvocation g tps [a']) .rat
   /-- A conversion of a floating-point number to an unsigned bit-vector, lowered to a call of a
   function that evaluates to it on the code of the rounding mode and the bits of its argument
   (`FpOk`). -/

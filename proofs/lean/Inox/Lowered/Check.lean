@@ -469,7 +469,8 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         · cases h
       · split at h
         · simp only [Bool.or_eq_true, Bool.and_eq_true] at h
-          rcases h with (⟨ha, hb⟩ | ⟨ha, hb⟩) | ⟨ha, hb⟩
+          rcases h with ((⟨ha, hb⟩ | ⟨ha, hb⟩) | ⟨ha, hb⟩) | ⟨ha, hb⟩
+          · exact .letIn (ih _ _ _ _ ha) (ih _ _ _ _ hb)
           · exact .letIn (ih _ _ _ _ ha) (ih _ _ _ _ hb)
           · exact .letIn (ih _ _ _ _ ha) (ih _ _ _ _ hb)
           · exact .letIn (ih _ _ _ _ ha) (ih _ _ _ _ hb)
@@ -536,7 +537,7 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         obtain ⟨⟨⟨hs, ha⟩, hb⟩, hc⟩ := h
         exact .weaken (.substr (ih _ _ _ _ ha) (ih _ _ _ _ hb) (ih _ _ _ _ hc)) hs
       · simp only [Bool.or_eq_true] at h
-        rcases h with ((h | h) | h) | h
+        rcases h with (((h | h) | h) | h) | h
         · simp only [Bool.and_eq_true] at h
           obtain ⟨⟨hs, ha⟩, hm⟩ := h
           split at hm
@@ -550,18 +551,28 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         · simp only [Bool.and_eq_true] at h
           obtain ⟨⟨hs, ha⟩, hb⟩ := h
           exact .weaken (.plus (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
+        · simp only [Bool.and_eq_true] at h
+          obtain ⟨⟨hs, ha⟩, hb⟩ := h
+          have ha := ih _ _ _ _ ha
+          have hb := ih _ _ _ _ hb
+          exact .weaken (.ratBin (.plus (.weaken ha rfl) (.weaken hb rfl)) rfl ha hb) hs
         · exact bvWArm_sound (fun Γ e e' k hx => ih Γ e e' k hx) h
       · simp only [Bool.or_eq_true] at h
-        rcases h with (h | h) | h
+        rcases h with ((h | h) | h) | h
         · simp only [Bool.and_eq_true] at h
           obtain ⟨⟨hs, ha⟩, hb⟩ := h
           exact .weaken (.minusInt (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
         · simp only [Bool.and_eq_true] at h
           obtain ⟨⟨hs, ha⟩, hb⟩ := h
           exact .weaken (.minus (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
+        · simp only [Bool.and_eq_true] at h
+          obtain ⟨⟨hs, ha⟩, hb⟩ := h
+          have ha := ih _ _ _ _ ha
+          have hb := ih _ _ _ _ hb
+          exact .weaken (.ratBin (.minus (.weaken ha rfl) (.weaken hb rfl)) rfl ha hb) hs
         · exact bvWArm_sound (fun Γ e e' k hx => ih Γ e e' k hx) h
       · simp only [Bool.or_eq_true] at h
-        rcases h with ((h | h) | h) | h
+        rcases h with (((h | h) | h) | h) | h
         · simp only [Bool.and_eq_true] at h
           obtain ⟨⟨hs, ha⟩, hm⟩ := h
           split at hm
@@ -575,18 +586,28 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         · simp only [Bool.and_eq_true] at h
           obtain ⟨⟨hs, ha⟩, hb⟩ := h
           exact .weaken (.times (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
+        · simp only [Bool.and_eq_true] at h
+          obtain ⟨⟨hs, ha⟩, hb⟩ := h
+          have ha := ih _ _ _ _ ha
+          have hb := ih _ _ _ _ hb
+          exact .weaken (.ratBin (.times (.weaken ha rfl) (.weaken hb rfl)) rfl ha hb) hs
         · exact bvWArm_sound (fun Γ e e' k hx => ih Γ e e' k hx) h
       · simp only [Bool.or_eq_true] at h
-        rcases h with (h | h) | h
+        rcases h with ((h | h) | h) | h
         · simp only [Bool.and_eq_true] at h
           exact .weaken (.uminusInt (ih _ _ _ _ h.2)) h.1
         · simp only [Bool.and_eq_true] at h
           exact .weaken (.uminus (ih _ _ _ _ h.2)) h.1
+        · simp only [Bool.and_eq_true] at h
+          exact .weaken (.ratNeg (ih _ _ _ _ h.2)) h.1
         · exact bvWArm_sound (fun Γ e e' k hx => ih Γ e e' k hx) h
       · simp only [Bool.and_eq_true, Bool.or_eq_true] at h
-        rcases h with ⟨⟨hs, ha⟩, hb⟩ | ⟨⟨hs, ha⟩, hb⟩
+        rcases h with (⟨⟨hs, ha⟩, hb⟩ | ⟨⟨hs, ha⟩, hb⟩) | ⟨⟨hs, ha⟩, hb⟩
         · exact .weaken (.divInt (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
         · exact .weaken (.div (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
+        · have ha := ih _ _ _ _ ha
+          have hb := ih _ _ _ _ hb
+          exact .weaken (.ratBin (.div (.weaken ha rfl) (.weaken hb rfl)) rfl ha hb) hs
       · simp only [Bool.and_eq_true, Bool.or_eq_true] at h
         rcases h with ⟨⟨hs, ha⟩, hb⟩ | ⟨⟨hs, ha⟩, hb⟩
         · exact .weaken (.remInt (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
