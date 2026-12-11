@@ -83,6 +83,12 @@ def guarded (guard : Option Sexp) (e : Sexp) : Sexp :=
   | some g => mkImplies g e
   | none => e
 
+/-- `e` is `x` or has it among its subterms. -/
+partial def mentionsSexp (x : Sexp) (e : Sexp) : Bool :=
+  e == x || match e with
+    | .expr es => es.any (mentionsSexp x)
+    | _ => false
+
 /-- The clauses of the rule of kind `kind` on `args`, for the rules that don't instantiate a
 template (see `unrolling.RuleKernel` in Inox). -/
 def ruleClauses (kind : String) (args : Arguments) : Check (List Sexp) := do
@@ -128,6 +134,13 @@ def ruleClauses (kind : String) (args : Arguments) : Check (List Sexp) := do
         | _ => fail "a Witness rule has two failures"
       else pure differ
     pure [mkImplies (← args.one "start") distinguished]
+  | "Outside" =>
+    args.only ["start", "element", "sets"]
+    let element ← args.one "element"
+    let sets ← args.several "sets" none
+    if sets.any (mentionsSexp element) then fail "a set of an Outside rule mentions its element"
+    let start ← args.one "start"
+    pure (sets.map fun set => mkImplies start (mkNot (app "set.member" [element, set])))
   | "Reflexivity" =>
     args.only ["guard", "eq", "terms", "eq12"]
     match ← args.several "terms" (some 2) with
@@ -482,6 +495,7 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
       match kind with
       | "Define" | "Hypothesis" => state.introduce (← arguments.one "literal") kind
       | "Root" => state.introduce (← arguments.one "start") kind
+      | "Outside" => state.introduce (← arguments.one "element") kind
       | _ => pure state
   | other => fail s!"{text other} is not a rule"
 

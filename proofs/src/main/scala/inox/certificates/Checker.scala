@@ -13,8 +13,8 @@ import java.nio.file.{Files, Paths}
   *    asserts that it names. For a rule that instantiates a template, they are clauses of the
   *    template under the values of its symbols;
   *  - every assert of the script is a clause that a rule names, or an assumption;
-  *  - each fresh symbol is introduced once: those that a `Define`, `Hypothesis` or `Root` rule
-  *    introduces, the lambda whose body a template is, which only that template defines, and the
+  *  - each fresh symbol is introduced once: those that a `Define`, `Hypothesis`, `Root` or
+  *    `Outside` rule introduces, the lambda whose body a template is, which only that template defines, and the
   *    symbol that the instance of an expression `(= p e)` defines, where `p` is a parameter;
   *  - an assumption that an open conjunction or disjunction is complete is a literal;
   *  - the assumptions of the CPC proof are asserts of the script.
@@ -262,6 +262,18 @@ object Checker {
           or(not(equal(err1, err2)), and(not(err1), not(err2), one("differ")))
         }
         List(implies(one("start"), distinguished))
+      case "Outside" =>
+        only("start", "element", "sets", "bags")
+        def mentions(e: SExpr): Boolean = e == one("element") || (e match {
+          case SList(items) => items.exists(mentions)
+          case _ => false
+        })
+        val sets = if (has("sets")) several("sets") else Nil
+        val bags = if (has("bags")) several("bags") else Nil
+        if (sets.isEmpty && bags.isEmpty) fail("an Outside rule has no set nor bag")
+        if ((sets ++ bags).exists(mentions)) fail("a set or a bag of an Outside rule mentions its element")
+        sets.map(set => implies(one("start"), not(app("set.member", one("element"), set)))) ++
+          bags.map(bag => implies(one("start"), equal(app("bag.multiplicity", one("element"), bag), Atom("0"))))
       case "Reflexivity" =>
         only("guard", "eq", "terms", "eq12")
         val List(e1, e2) = several("terms", 2): @unchecked
@@ -507,6 +519,7 @@ object Checker {
               kind match {
                 case "Define" | "Hypothesis" => introduce(arguments.one("literal"), s"a $kind rule")
                 case "Root" => introduce(arguments.one("start"), "a Root rule")
+                case "Outside" => introduce(arguments.one("element"), "an Outside rule")
                 case _ =>
               }
           }

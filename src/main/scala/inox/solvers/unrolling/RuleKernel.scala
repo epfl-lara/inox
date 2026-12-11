@@ -160,6 +160,16 @@ trait RuleKernel { self: Templates =>
       *    equality: otherwise, `() => f()` is equal to the function `f` it captures. */
     case Decreases(blocker: Encoded, decrease: Encoded, unless: Option[Encoded])
 
+    /** `start ==> !(element in set)` for each set of `sets`, and `start ==> multiplicity(element,
+      * bag) == 0` for each bag of `bags`, where `element` is a fresh symbol of type `elemType`, the
+      * integers, the reals or the strings, of which there are infinitely many, and the sets and
+      * bags, of elements of type `elemType`, don't depend on it.
+      *
+      * Sets and bags are finite, so finitely many of them don't contain all the values of
+      * `elemType`: interpreting `element` as one that none of them contains satisfies the clauses
+      * (see [[QuantificationTemplates.CollectionReads]]). */
+    case Outside(start: Encoded, element: Encoded, elemType: Type, sets: Seq[Encoded], bags: Seq[Encoded])
+
     // Functions and equality
 
     /** `premise1 && ... && premiseN ==> resultEq`, where the premises are the blockers of two calls,
@@ -257,6 +267,10 @@ trait RuleKernel { self: Templates =>
         case Unreachable(literal, under) => one("literal", literal) ++ opt("under", under)
         case Decreases(blocker, decrease, unless) => one("blocker", blocker) ++ one("decrease", decrease) ++ opt("unless", unless)
         case Congruence(premises, resultEq) => Seq("premises" -> premises) ++ one("result", resultEq)
+        case Outside(start, element, _, sets, bags) =>
+          one("start", start) ++ one("element", element) ++
+            (if (sets.nonEmpty) Seq("sets" -> sets) else Seq.empty) ++
+            (if (bags.nonEmpty) Seq("bags" -> bags) else Seq.empty)
         case Witness(start, differ, failures) =>
           one("start", start) ++ one("differ", differ) ++ failures.toSeq.map { case (err1, err2) => "failures" -> Seq(err1, err2) }
         case Reflexivity(tpe, e1, e2, guard) =>
@@ -320,6 +334,14 @@ trait RuleKernel { self: Templates =>
 
       case Congruence(premises, resultEq) =>
         Seq(mkImplies(mkAnd(premises*), resultEq))
+
+      case Outside(start, element, elemType, sets, bags) =>
+        val e = Variable.fresh("e", elemType, true)
+        val c = Variable.fresh("c", SetType(elemType), true)
+        val b = Variable.fresh("b", BagType(elemType), true)
+        sets.map(set => mkImplies(start, mkEncoder(inox.collections.OrderedMap(e -> element, c -> set))(Not(ElementOfSet(e, c))))) ++
+          bags.map(bag => mkImplies(start, mkEncoder(inox.collections.OrderedMap(e -> element, b -> bag))(
+            Equals(MultiplicityInBag(e, b), IntegerLiteral(0)))))
 
       case Witness(start, differ, failures) =>
         val distinguished = failures match {

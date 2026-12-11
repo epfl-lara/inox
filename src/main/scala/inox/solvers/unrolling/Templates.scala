@@ -796,7 +796,16 @@ trait Templates
         App(encoder(c), tpe, args.map(encodeArg), encoder(app))
       }.filter(i => Some(i) != optApp)
 
-      val matchers = exprOps.collectPreorder[Matcher](e => exprToMatcher.get(e).toSeq)(expr)
+      // The finite collections are read at their keys, which no other matcher reads: `SetAdd`,
+      // `MapUpdated` and `BagAdd` are matchers of the collections they update at their keys.
+      def finiteMatchers(c: Expr, keys: Seq[Expr], read: Expr => Expr): Seq[Matcher] =
+        keys.map(k => Matcher(Left(encoder(c) -> c.getType), Seq(encodeArg(k)), encoder(read(k))))
+      val matchers = exprOps.collectPreorder[Matcher] {
+        case m @ FiniteMap(pairs, _, _, _) => finiteMatchers(m, pairs.map(_._1), MapApply(m, _))
+        case s @ FiniteSet(elems, _) => finiteMatchers(s, elems, ElementOfSet(_, s))
+        case b @ FiniteBag(pairs, _) if pairs.size > 1 => finiteMatchers(b, pairs.map(_._1), MultiplicityInBag(_, b))
+        case e => exprToMatcher.get(e).toSeq
+      } (expr)
         .filter(i => Some(i.encoded) != optApp.map(_.encoded))
         .filter {
           case Matcher(Right(tfd), args, _) => !optCall.exists(p => p._1 == Defined(tfd) && p._2 == args)
