@@ -24,19 +24,22 @@ open Inox.Semantics Inox.Simplified Inox.Lowered
 
 mutual
 /-- The expression reads no variable of `X`, and is made of literals, arithmetic, comparisons,
-equalities, connectives of Booleans, conditionals, assumptions, operations of sets and
-applications. -/
+equalities, connectives of Booleans, conditionals, assumptions, bindings, operations of sets,
+strings, bit vectors, tuples and constructors, applications and calls. -/
 def avoids (X : List Id) : Expr → Bool
   | .Variable x => !X.contains x
   | .IntegerLiteral _ | .BooleanLiteral _ | .FractionLiteral _ _ | .BVLiteral _ _ _
-  | .CharLiteral _ | .StringLiteral _ => true
-  | .Not a | .UMinus a => avoids X a
+  | .CharLiteral _ | .StringLiteral _ | .UnitLiteral => true
+  | .Not a | .UMinus a | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _
+  | .StringLength a | .BVNot a | .BVToInt a => avoids X a
   | .Plus a b | .Minus a b | .Times a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
   | .GreaterEquals a b | .Equals a b | .Implies a b | .Assume a b | .Division a b | .Remainder a b
   | .Modulo a b | .ElementOfSet a b | .SubsetOf a b | .SetUnion a b | .SetIntersection a b
-  | .SetDifference a b | .SetAdd a b => avoids X a && avoids X b
+  | .SetDifference a b | .SetAdd a b | .StringConcat a b | .BVAnd a b | .BVOr a b | .BVXor a b
+  | .BVShiftLeft a b | .BVAShiftRight a b | .BVLShiftRight a b | .Let _ a b =>
+    avoids X a && avoids X b
   | .IfExpr c a b => avoids X c && avoids X a && avoids X b
-  | .And es | .Or es => avoidsL X es
+  | .And es | .Or es | .Tuple es | .FunctionInvocation _ _ es | .ADT _ _ es => avoidsL X es
   | .Application f args => avoids X f && avoidsL X args
   | _ => false
 /-- `avoids` of each expression. -/
@@ -104,57 +107,99 @@ theorem listA_agree {env1 env2 : Env} : ∀ es : List Expr,
 
 /-- An expression of `avoids X` has the same result in environments whose variables outside `X`
 have the same values. -/
-theorem feval_avoids {X : List Id} {tys : List TypeBinding} {vs vs' : List Binding}
-    (h : ∀ x, x ∉ X → lookup_var vs x = lookup_var vs' x) :
-    ∀ e, avoids X e = true → fevalA A G O P n (.Env tys vs) e = fevalA A G O P n (.Env tys vs') e := by
+theorem feval_avoids_gen {X : List Id} {tys : List TypeBinding} :
+    ∀ e (vs vs' : List Binding), (∀ x, x ∉ X → lookup_var vs x = lookup_var vs' x) →
+      avoids X e = true →
+        fevalA A G O P n (.Env tys vs) e = fevalA A G O P n (.Env tys vs') e := by
   intro e
   induction hn : sizeOf e using Nat.strongRecOn generalizing e with
   | _ m ih =>
+  intro vs vs' h
   cases e with
   | IntegerLiteral _ | BooleanLiteral _ | FractionLiteral _ _ | BVLiteral _ _ _ | CharLiteral _
-  | StringLiteral _ => intro _; simp only [fevalA]
+  | StringLiteral _ | UnitLiteral => intro _; simp only [fevalA]
   | Variable z =>
     intro hp
     have hz : z ∉ X := by simpa [avoids] using hp
     simp only [fevalA, env_vars, h z hz]
-  | Not a | UMinus a =>
+  | Not a | UMinus a | IsConstructor a _ | ADTSelector a _ | TupleSelect a _ | StringLength a
+  | BVNot a | BVToInt a =>
     intro hp
     simp only [avoids] at hp
-    simp only [fevalA, feval_boolA, ih _ (by subst hn; simp) a rfl hp]
+    simp only [fevalA, feval_boolA, feval_stringA,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl vs vs' h hp]
   | Plus a b | Minus a b | Times a b | LessThan a b | GreaterThan a b | LessEquals a b
   | GreaterEquals a b | Equals a b | Implies a b | Assume a b | Division a b | Remainder a b
   | Modulo a b | ElementOfSet a b | SubsetOf a b | SetUnion a b | SetIntersection a b
-  | SetDifference a b | SetAdd a b =>
+  | SetDifference a b | SetAdd a b | StringConcat a b | BVAnd a b | BVOr a b | BVXor a b
+  | BVShiftLeft a b | BVAShiftRight a b | BVLShiftRight a b =>
     intro hp
     simp only [avoids, Bool.and_eq_true] at hp
-    simp only [fevalA, feval_boolA, feval_setA, ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl hp.1,
-      ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl hp.2]
+    simp only [fevalA, feval_boolA, feval_setA, feval_stringA,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl vs vs' h hp.1,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl vs vs' h hp.2]
+  | Let x a b =>
+    intro hp
+    simp only [avoids, Bool.and_eq_true] at hp
+    simp only [fevalA, ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl vs vs' h hp.1]
+    split
+    · next w _ =>
+      simp only [env_bind]
+      exact ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl _ _ (fun y hy => by
+        simp only [lookup_var]
+        split
+        · rfl
+        · exact h y hy) hp.2
+    · rfl
+    · rfl
   | IfExpr c a b =>
     intro hp
     simp only [avoids, Bool.and_eq_true] at hp
     simp only [fevalA, feval_boolA,
-      ih _ (by subst hn; first | (simp; done) | (simp; omega)) c rfl hp.1.1,
-      ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl hp.1.2,
-      ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl hp.2]
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) c rfl vs vs' h hp.1.1,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl vs vs' h hp.1.2,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl vs vs' h hp.2]
   | And es =>
     intro hp
     simp only [avoids] at hp
     simp only [fevalA]
     exact andA_agree es fun a ha => ih _ (by subst hn; have := List.sizeOf_lt_of_mem ha; simp; omega)
-      a rfl (avoidsL_mem hp ha)
+      a rfl vs vs' h (avoidsL_mem hp ha)
   | Or es =>
     intro hp
     simp only [avoids] at hp
     simp only [fevalA]
     exact orA_agree es fun a ha => ih _ (by subst hn; have := List.sizeOf_lt_of_mem ha; simp; omega)
-      a rfl (avoidsL_mem hp ha)
+      a rfl vs vs' h (avoidsL_mem hp ha)
+  | Tuple es | FunctionInvocation _ _ es =>
+    intro hp
+    simp only [avoids] at hp
+    simp only [fevalA, env_types,
+      listA_agree es fun a ha => ih _ (by subst hn; have := List.sizeOf_lt_of_mem ha; simp; omega)
+        a rfl vs vs' h (avoidsL_mem hp ha)]
+  | ADT c tps es =>
+    intro hp
+    simp only [avoids] at hp
+    have hc : ∀ vals, fconstructA A G O P n (.Env tys vs) c tps vals =
+        fconstructA A G O P n (.Env tys vs') c tps vals := by
+      intro vals
+      unfold fconstructA
+      simp only [env_types]
+    simp only [fevalA, hc,
+      listA_agree es fun a ha => ih _ (by subst hn; have := List.sizeOf_lt_of_mem ha; simp; omega)
+        a rfl vs vs' h (avoidsL_mem hp ha)]
   | Application f args =>
     intro hp
     simp only [avoids, Bool.and_eq_true] at hp
-    simp only [fevalA, ih _ (by subst hn; first | (simp; done) | (simp; omega)) f rfl hp.1,
+    simp only [fevalA, ih _ (by subst hn; first | (simp; done) | (simp; omega)) f rfl vs vs' h hp.1,
       listA_agree args fun a ha => ih _ (by subst hn; have := List.sizeOf_lt_of_mem ha; simp; omega)
-        a rfl (avoidsL_mem hp.2 ha)]
+        a rfl vs vs' h (avoidsL_mem hp.2 ha)]
   | _ => intro hp; simp [avoids] at hp
+
+theorem feval_avoids {X : List Id} {tys : List TypeBinding} {vs vs' : List Binding}
+    (h : ∀ x, x ∉ X → lookup_var vs x = lookup_var vs' x) :
+    ∀ e, avoids X e = true → fevalA A G O P n (.Env tys vs) e = fevalA A G O P n (.Env tys vs') e :=
+  fun e hp => feval_avoids_gen e vs vs' h hp
 
 /-- An expression of `avoids X` holds or fails alike in environments whose variables outside `X`
 have the same values. -/
