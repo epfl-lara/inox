@@ -305,14 +305,21 @@ def keyed : Sexp → Option (Sexp × Sexp × List Sexp)
   | _ => none
 
 /-- Whether `e` is a predicate of arithmetic and logic on variables, literals and selections of
-components of tuples, without calls or assumptions. -/
+components of tuples, maybe with assumptions, without calls. -/
 partial def pureSexp : Sexp → Bool
   | .atom _ => true
   | .expr [.expr [.atom "as", .expr [.atom "_", .atom "tuple.select", _], _], x] => pureSexp x
   | .expr (.atom op :: args) =>
-    ["and", "or", "not", "=>", "=", "<", ">", "<=", ">=", "+", "-", "*", "ite"].contains op &&
+    ["and", "or", "not", "=>", "=", "<", ">", "<=", ">=", "+", "-", "*", "ite", "assume"].contains op &&
       args.all pureSexp
   | _ => false
+
+/-- `e` with its assumptions `(assume c b)` read as `(ite c b false)`, as the typings of the
+script define them. -/
+partial def assumeIte : Sexp → Sexp
+  | .expr [.atom "assume", c, b] => .expr [.atom "ite", assumeIte c, assumeIte b, .atom "false"]
+  | .expr es => .expr (es.map assumeIte)
+  | e => e
 
 /-- The predicate of the variables `bs` of a quantifier whose sorts are refined, `(! B :var y
 :restrict p)` or tuples of such components (`refinedParts`), which their values satisfy, where
@@ -320,7 +327,7 @@ the predicates are of arithmetic and logic (`pureSexp`): the quantifier is over 
 as Inox means it, and its body is guarded by it. -/
 def binderGuard (bs : List (String × Sexp)) : Option Sexp :=
   match bs.filterMap fun (x, s) => match refinedParts (.atom x) s with
-    | some ps@(_ :: _) => if ps.all pureSexp then refinedPred (.atom x) s else none
+    | some ps@(_ :: _) => if ps.all pureSexp then (refinedPred (.atom x) s).map assumeIte else none
     | _ => none with
   | [] => none
   | [g] => some g
