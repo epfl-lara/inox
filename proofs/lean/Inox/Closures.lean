@@ -3555,7 +3555,8 @@ theorem stepsPartialX_refines {O : Oracle} {P : Program} {fns : List FunDef}
 /-- Whether `e` never evaluates to `true` (`never` is `true`) or never to `false`, `n` deep: a
 literal, a negation of one that never has the other value, an assumption of one that doesn't, a
 conjunction of one that is never `true`, a disjunction of one that is never `false`, or an
-implication to one that is never `false`. -/
+implication to one that is never `false`, or a membership of a lambda in a set that has
+elements, which compares function values and is stuck (`mem_lam_stuck`). -/
 def never : Nat → Bool → Expr → Bool
   | 0, _, _ => false
   | n + 1, b, e =>
@@ -3566,6 +3567,7 @@ def never : Nat → Bool → Expr → Bool
     | true, .And es => es.any (never n true)
     | false, .Or es => es.any (never n false)
     | false, .Implies _ a => never n false a
+    | _, .ElementOfSet (.Lambda _ _) (.SetAdd _ _) => true
     | _, _ => false
 
 theorem eval_and_true {fuel : Int} {env : Env} :
@@ -3609,8 +3611,92 @@ theorem eval_or_false {fuel : Int} {env : Env} :
         · exact eval_or_false h x hx
     | _ => rw [hb] at h; cases h
 
+/-- The sets that `SetAdd` builds have elements. -/
+theorem set_insert_ne (hO : O.Sound) {fuel : Int} {xs : List Value} {v : Value} {ys : List Value}
+    (h : set_insert O P fuel xs v = .Ok ys) : ys ≠ [] := by
+  unfold set_insert at h
+  split at h
+  · split at h
+    · next b hb hbt =>
+      cases h
+      intro hxs
+      subst hxs
+      rw [hO.set_contains] at hb
+      cases hb
+      exact absurd hbt (by simp)
+    · cases h; simp
+  · cases h
+  · cases h
+
+theorem feval_setAdd_ne (hO : O.Sound) {fuel : Int} {env : Env} {s e : Expr} {w : Value}
+    (h : feval_setA (asmC noGraph O P) noGraph O P fuel env (.SetAdd s e) = .Ok w) :
+    set_elems w ≠ [] := by
+  unfold feval_setA at h
+  split at h
+  · next v hv =>
+    split at h
+    · cases h
+      simp only [fevalA] at hv
+      split at hv
+      · next s0 hs0 =>
+        have hS : ∃ b xs, s0 = .SetV b xs := by
+          unfold feval_setA at hs0
+          split at hs0
+          · split at hs0
+            · cases hs0; exact ⟨_, _, rfl⟩
+            · cases hs0
+          · cases hs0
+          · cases hs0
+        obtain ⟨b, xs, rfl⟩ := hS
+        split at hv
+        · split at hv
+          · next ys hys =>
+            cases hv
+            simp only [set_with, set_elems]
+            exact set_insert_ne hO hys
+          · cases hv
+          · cases hv
+        · cases hv
+        · cases hv
+      · cases hv
+      · cases hv
+    · cases h
+  · cases h
+  · cases h
+
+/-- No value is equal to a function value: the comparison is stuck. -/
+theorem set_contains_closure {O : Oracle} {P : Program} (hO : O.Sound) {fuel : Int} {x : Value} {xs : List Value}
+    {ps : List Param} {body : Expr} {env : Env} :
+    O.set_contains P fuel (x :: xs) (.ClosureV ps body env) = .Stuck := by
+  rw [hO.set_contains]
+  simp only
+  rw [hO.value_eq]
+  cases x <;> simp
+
+/-- A membership of a lambda in a set that has elements has no value: it compares function
+values. -/
+theorem mem_lam_stuck (hO : O.Sound) {fuel : Int} {env : Env} {ps : List Param} {body s e : Expr}
+    {r : Value} :
+    feval noGraph O P fuel env (.ElementOfSet (.Lambda ps body) (.SetAdd s e)) ≠ .Ok r := by
+  intro hv
+  simp only [fevalA] at hv
+  split at hv
+  · next w hw =>
+    have hne := feval_setAdd_ne hO hw
+    split at hv
+    · next b hb =>
+      cases hxs : set_elems w with
+      | nil => exact hne hxs
+      | cons x xs =>
+        rw [hxs, set_contains_closure hO] at hb
+        cases hb
+    · cases hv
+    · cases hv
+  · cases hv
+  · cases hv
+
 /-- What `never` finds holds. -/
-theorem never_sound {fuel : Int} {env : Env} :
+theorem never_sound (hO : O.Sound) {fuel : Int} {env : Env} :
     ∀ (n : Nat) (b : Bool) (e : Expr), never n b e = true →
       feval noGraph O P fuel env e ≠ .Ok (.BoolV b)
   | 0, _, _, h => by simp [never] at h
@@ -3628,7 +3714,7 @@ theorem never_sound {fuel : Int} {env : Env} :
         rw [hb] at hv
         simp only [Result.Ok.injEq, Value.BoolV.injEq] at hv
         subst hv
-        exact never_sound n _ a (by simpa using h) (eval_bool_ok.mp hb)
+        exact never_sound hO n _ a (by simpa using h) (eval_bool_ok.mp hb)
       | _ => rw [hb] at hv; cases hv
     · next a =>
       intro hv
@@ -3638,19 +3724,19 @@ theorem never_sound {fuel : Int} {env : Env} :
         rw [hb] at hv
         simp only at hv
         split at hv
-        · exact never_sound n b a h hv
+        · exact never_sound hO n b a h hv
         · cases hv
       | _ => rw [hb] at hv; cases hv
     · next es =>
       intro hv
       simp only [fevalA] at hv
       obtain ⟨x, hx, hn⟩ := List.any_eq_true.mp h
-      exact never_sound n true x hn (eval_and_true hv x hx)
+      exact never_sound hO n true x hn (eval_and_true hv x hx)
     · next es =>
       intro hv
       simp only [fevalA] at hv
       obtain ⟨x, hx, hn⟩ := List.any_eq_true.mp h
-      exact never_sound n false x hn (eval_or_false hv x hx)
+      exact never_sound hO n false x hn (eval_or_false hv x hx)
     · next q a =>
       intro hv
       simp only [fevalA] at hv
@@ -3664,10 +3750,11 @@ theorem never_sound {fuel : Int} {env : Env} :
             rw [hb] at hv
             simp only [Result.Ok.injEq, Value.BoolV.injEq] at hv
             subst hv
-            exact never_sound n false a h (eval_bool_ok.mp hb)
+            exact never_sound hO n false a h (eval_bool_ok.mp hb)
           | _ => rw [hb] at hv; cases hv
         · cases hv
       | _ => rw [hq] at hv; cases hv
+    · exact mem_lam_stuck hO
     · cases h
 
 end Inox.Closures

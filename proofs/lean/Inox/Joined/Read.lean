@@ -2856,13 +2856,15 @@ theorem never_bool {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
     · simp only [fevalA] at hv; exact Inox.Lowered.feval_or_bool _ hv
     · simp only [fevalA] at hv
       repeat' (first | split at hv | (cases hv; exact ⟨_, rfl⟩) | (cases hv; done))
+    · simp only [fevalA] at hv
+      repeat' (first | split at hv | (cases hv; exact ⟨_, rfl⟩) | (cases hv; done))
     · cases h
 
 /-- An expression of `never` doesn't hold, or doesn't fail. -/
-theorem never_truth {O : Oracle} {P : Program} {fuel : Int} {env : Env} {n : Nat} {b : Bool}
-    {e : Expr} (h : Inox.Closures.never n b e = true) :
+theorem never_truth {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int} {env : Env} {n : Nat}
+    {b : Bool} {e : Expr} (h : Inox.Closures.never n b e = true) :
     ftruth noGraph O P fuel env e ≠ .Ok b := fun ht =>
-  Inox.Closures.never_sound n b e h (Inox.FMono.ftruth_bool ht (never_bool n b e h))
+  Inox.Closures.never_sound hO n b e h (Inox.FMono.ftruth_bool ht (never_bool n b e h))
 
 theorem neverTop_sound {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
     (hPf : Inox.Typing.PartialFns P) :
@@ -2874,7 +2876,7 @@ theorem neverTop_sound {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
     simp only [Bool.or_eq_true] at h
     intro fuel
     rcases h with h | h
-    · exact never_truth h
+    · exact never_truth hO h
     · intro hv
       split at h
       · next es =>
@@ -2901,7 +2903,7 @@ theorem neverTop_sound {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
         obtain ⟨m, hm⟩ := ht _ (pht_inhabitants hO hTW hPf ps vars h.1)
         simp only [ftinstanceA] at hm
         split at hm
-        · exact never_truth h.2 hm
+        · exact never_truth hO h.2 hm
         · cases hm
         · cases hm
       · cases h
