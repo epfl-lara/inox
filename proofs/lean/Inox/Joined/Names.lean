@@ -916,7 +916,8 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   fieldKinds f := R.ctors.findSome? fun
     | .Constructor _ s fs =>
       ((L.instFields R s fs).find? (paramName · == f)).map fun p => (s, L.fieldKind R p)
-  dsorts s := L.dataKind R s && (L.instTargs R s).isEmpty && L.instCtorsOk R
+  dsorts s := L.dataKind R s && L.instCtorsOk R
+  dtargs s := L.instTargs R s
   invs c := match lookup_ctor R.ctors c with
     | .Ok (.Constructor _ s fs) => match lookup_sort R.sorts s with
       | .Ok (.Sort _ _ (some inv) _) => match lookup_fun R.funs inv with

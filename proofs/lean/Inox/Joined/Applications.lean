@@ -4029,12 +4029,13 @@ end HasData
 
 /-- A witness of a sort of `dsorts` is of the datatype of the sort, from its typing. -/
 theorem dsorts_has {O : Oracle} (hO : O.Sound) {L : Link} {R : InputRead} (hTW : O.TypingWF R.program)
-    {Cd : Id → Value → Prop} {s : Id} {E : Env} {v : Value} (hd : (L.sig R).dsorts s = true)
-    (ht : O.has_type R.program E v (.ADTType s []) = true) :
+    {Cd : Id → Value → Prop} {s : Id} {tps : List Ty} {E : Env} {v : Value}
+    (hd : (L.sig R).dsorts s = true) (hta : erase_all tps = (L.sig R).dtargs s)
+    (hcl : closedTys tps = true) (ht : O.has_type R.program E v (.ADTType s tps) = true) :
     Has (L.sig R).kinds Cd (.data s) v := by
-  simp only [Link.sig, Link.instCtorsOk, Bool.and_eq_true, List.isEmpty_iff,
-    List.all_eq_true] at hd
-  obtain ⟨⟨hdk, hA⟩, hI⟩ := hd
+  simp only [Link.sig, Link.instCtorsOk, Bool.and_eq_true, List.all_eq_true] at hd
+  simp only [Link.sig] at hta
+  obtain ⟨hdk, hI⟩ := hd
   simp only [Link.dataKind, Bool.and_eq_true, List.all_eq_true] at hdk
   obtain ⟨⟨hsS, hS⟩, hκc⟩ := hdk
   have hK : ∀ c s fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) →
@@ -4055,13 +4056,12 @@ theorem dsorts_has {O : Oracle} (hO : O.Sound) {L : Link} {R : InputRead} (hTW :
     exact this _ hm
   simp only [InputRead.program] at ht
   have h := has_data_of_has_type (Cd := Cd) hO hTW (List.all_eq_true.mpr hS) hK hI'
-    (sizeOf v + 1) v (by omega) (sizeOf (env_types E) + sizeOf (Ty.ADTType s []) + 1)
-    (.ADTType s []) E (by omega) ht (by
-      rw [hO.resolve]
-      simp only [hO.resolve_all, PlainFieldE]
-      exact ⟨by simpa using hsS, by rw [hA]; rfl⟩)
-  rw [hO.resolve] at h
-  simpa [hO.resolve_all, fieldKindOfTy] using h
+    (sizeOf v + 1) v (by omega) (sizeOf (env_types E) + sizeOf (Ty.ADTType s tps) + 1)
+    (.ADTType s tps) E (by omega) ht (by
+      rw [resolve_closed hO _ (t := .ADTType s tps) (by simpa [closedTy] using hcl)]
+      exact ⟨by simpa using hsS, hta⟩)
+  rw [resolve_closed hO _ (t := .ADTType s tps) (by simpa [closedTy] using hcl)] at h
+  simpa [fieldKindOfTy] using h
 
 mutual
 /-- A component of a tuple of a type of `compKind` is of its kind, and relates to the value it
@@ -6247,7 +6247,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
         intro e e' hH he
         exact hLS e' (holds_sound hO hTW hTQ hF hC hGf hApp hUn hUnT hLam hInl
           hRef hMerge hBase hNT rfl (Pc := R.sorted) ⟨rfl, rfl⟩
-          (fun _ _ _ hd ht => dsorts_has hO hTW hd ht) hBI hIH hRH hUp rfl hEnv hW
+          (fun _ _ _ _ hd hta hcl ht => dsorts_has hO hTW hd hta hcl ht) hBI hIH hRH hUp rfl hEnv hW
           (qdOf_wf hO (dataOk_of_check (by
             simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs)
           1000 e (lamSub L e') (max f0 0) (le_max_right _ _) hNt hH he)
@@ -6373,7 +6373,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
     rcases hqq with hqq | ⟨hNR, hqq⟩
     · obtain ⟨B', hB'⟩ := holds_sound hO hTW hTQ hF hC hGf hApp hUn hUnT hLam hInl
         hRef hMerge hBase hNT rfl (Pc := R.sorted) ⟨rfl, rfl⟩
-        (fun _ _ _ hd ht => dsorts_has hO hTW hd ht) hBI hIH hRH hUp rfl hEnv hW
+        (fun _ _ _ _ hd hta hcl ht => dsorts_has hO hTW hd hta hcl ht) hBI hIH hRH hUp rfl hEnv hW
           (qdOf_wf hO (dataOk_of_check (by
             simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs)
             1000 q (lamSub L q')

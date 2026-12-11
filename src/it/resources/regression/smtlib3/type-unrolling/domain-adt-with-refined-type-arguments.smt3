@@ -54,3 +54,12 @@
 (set-info :status unsat)
 (check-sat)
 (pop 1)
+
+; existential over a datatype next to a universal quantifier
+(push 1)
+(declare-const g (-> (List Int) Int))
+(assert (forall ((w (List Int))) (= (g w) 0)))
+(assert (exists ((w (List Int))) (= (g w) 1)))
+(set-info :status unsat)
+(check-sat)
+(pop 1)

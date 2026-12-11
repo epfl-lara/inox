@@ -361,6 +361,11 @@ def dataCtx (Γ : Id → Option (Expr × LK)) (ω : List (Id × Id)) (x s : Id) 
     Id → Option (Expr × LK) :=
   bindCtx Γ x ((ω.lookup x).map fun y => (.Variable y, .data s))
 
+/-- A witness of a parameter of the type `.ADTType s tps` is related to the variable of the query
+that witnesses it as a value of the datatype of `s`: `s` is of `dsorts`, at these type arguments. -/
+def dataWit (S : LSig) (s : Id) (tps : List Ty) : Bool :=
+  S.dsorts s && tysEqB (erase_all tps) (S.dtargs s) && closedTys tps
+
 /-- The refinements of a chain of refinements of the integers, innermost first. -/
 def refChain : Ty → Option (List (Id × Expr))
   | .IntegerType => some []
@@ -439,9 +444,10 @@ def falseCheck (S : LSig) (Pi : Program) (ω : List (Id × Id)) :
       (match typIn S.ctors S.fields (Inox.Simplified.ctorsOf Pi) (Inox.Simplified.sortsOf Pi) x s
           tps 100 τ with
         | some τi => lowersCheck S 1000 (wctx Γ ω [.Param x (.ADTType s tps)]) τi τ .prim ||
-          (tps.isEmpty && S.dsorts s && lowersCheck S 1000 (dataCtx Γ ω x s) τi τ .prim)
+          (dataWit S s tps && lowersCheck S 1000 (dataCtx Γ ω x s) τi τ .prim)
         | none => false) &&
-      falseCheck S Pi ω n (wctx Γ ω [.Param x (.ADTType s tps)]) body b''
+      (falseCheck S Pi ω n (wctx Γ ω [.Param x (.ADTType s tps)]) body b'' ||
+        dataWit S s tps && falseCheck S Pi ω n (dataCtx Γ ω x s) body b'')
     | _, _ => false) ||
     -- a quantifier over a chain of refinements of the integers, whose guard is the conjunction
     -- of what their predicates, without the assumptions at their top, are lowered to, each maybe
@@ -1674,7 +1680,8 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps)
     (hS0 : S.tenv = []) (hPc : Inox.Simplified.ctorsOf Pc = Inox.Simplified.ctorsOf Ps ∧
       Inox.Simplified.sortsOf Pc = Inox.Simplified.sortsOf Ps)
-    (hDK : ∀ s E v, S.dsorts s = true → O.has_type Ps E v (.ADTType s []) = true →
+    (hDK : ∀ s tps E v, S.dsorts s = true → erase_all tps = S.dtargs s → closedTys tps = true →
+      O.has_type Ps E v (.ADTType s tps) = true →
       Has S.kinds Cd (.data s) v)
     (hBI : InvsBool O Ps) (hIH : InvsHeld O Ps) (hRH : RefsHeld O Ps S.held)
     {ω : List (Id × Id)} {B : Int} {env' : Env} :
@@ -1947,16 +1954,28 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
                 (Int.self_le_toNat _) _ (hτi _ (le_max_right _ _))
             rw [vr_bool rv] at hm
             exact ⟨max (max fuel N) B', fun f hf => hm f hf⟩
+          have hdE : dataWit S s tps = true →
+              EnvOk G O P S.ctors C S.kinds Cd B (dataCtx Γ ω x s)
+                (.Env tys (append_env [.Binding x v] vars)) env' := by
+            intro hdw
+            simp only [dataWit, Bool.and_eq_true] at hdw
+            obtain ⟨⟨hds, hta⟩, hcl⟩ := hdw
+            refine envOk_dctx hE (hDK s tps _ v hds (tysEqB_eq hta) hcl hvt) fun y hy => ?_
+            exact hw (y, v) (.inl (by
+              rw [hvs]; simp [named, witVar, hy, witKindT, ewitKind, baseTy, hcl]))
           obtain ⟨B', hm⟩ : ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' τ = .Ok (.BoolV true) := by
-            simp only [Bool.or_eq_true, Bool.and_eq_true, List.isEmpty_iff] at hτ
-            rcases hτ with hτ | ⟨⟨rfl, hds⟩, hτ⟩
+            simp only [Bool.or_eq_true, Bool.and_eq_true] at hτ
+            rcases hτ with hτ | ⟨hdw, hτ⟩
             · exact hlow _ hE' hτ
-            · refine hlow _ (envOk_dctx hE (hDK s _ v hds hvt) fun y hy => ?_) hτ
-              exact hw (y, v) (.inl (by
-                rw [hvs]; simp [named, witVar, hy, witKindT, ewitKind, witKind, baseTy, closedTys]))
+            · exact hlow _ (hdE hdw) hτ
           rw [hx] at hb hw
-          obtain ⟨B1, h1⟩ := false_sound hO hTW hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hPc hDK hBI hIH hRH n _ _
-            body b'' Nw hNw (by ety) hE' hb'' hb (fun p hp' => hw p (.inr (.inr hp')))
+          simp only [Bool.or_eq_true, Bool.and_eq_true] at hb''
+          obtain ⟨B1, h1⟩ : ∃ B1 : Int, ∀ f, B1 ≤ f → feval G O P f env' b'' = .Ok (.BoolV false) := by
+            rcases hb'' with hb'' | ⟨hdw, hb''⟩
+            · exact false_sound hO hTW hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hPc hDK hBI hIH hRH n _ _
+                body b'' Nw hNw (by ety) hE' hb'' hb (fun p hp' => hw p (.inr (.inr hp')))
+            · exact false_sound hO hTW hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hPc hDK hBI hIH hRH n _ _
+                body b'' Nw hNw (by ety) (hdE hdw) hb'' hb (fun p hp' => hw p (.inr (.inr hp')))
           exact ⟨max (max fuel B') B1, fun f hf =>
             implies_false_of (hm f (by omega)) (h1 f (by omega))⟩
         · cases hτ
