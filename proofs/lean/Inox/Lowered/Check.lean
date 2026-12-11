@@ -288,6 +288,10 @@ theorem fpArm_sound {S : LSig} {rec : (Id → Option (Expr × LK)) → Expr → 
         simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
         obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, hes⟩, hr⟩, ha⟩, hk⟩ := h
         exact .weaken (.fpOfBv hg hes (ih _ _ _ _ hr) (ih _ _ _ _ ha)) hk
+      · next es' ss' hg =>
+        simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+        obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, hes⟩, hr⟩, ha⟩, hk⟩ := h
+        exact .weaken (.fpOfReal hg hes (ih _ _ _ _ hr) (ih _ _ _ _ ha)) hk
       · cases h
     · cases h
   · split at h

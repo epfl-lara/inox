@@ -1311,6 +1311,9 @@ def fpFnOf (n : String) (arity : Nat) : Option Inox.Lowered.FpFn :=
     | _ => none
   else if n.startsWith "inox.to_fp!" then
     match ((n.drop 11).toString.splitOn "!") with
+    | [e, s, "Real"] => match e.toInt?, s.toInt? with
+      | some e, some s => if arity == 2 then some (.ofReal e s) else none
+      | _, _ => none
     | [e, s, w] => match e.toInt?, s.toInt?, ((w.drop 2).toString).toInt? with
       | some e, some s, some w' =>
         if !w.startsWith "bv" then none

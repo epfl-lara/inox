@@ -941,6 +941,7 @@ def varKindOfTy : Ty → LK
   | .UnitType => .unit
   | .FPType e s => .fp e s
   | .RoundingModeType => .rm
+  | .RealType => .rat
   | T => kindOfTy T
 
 /-- The types of the characters and of the unit type, whose values are lowered to others. -/

@@ -2224,14 +2224,16 @@ theorem fp_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {g : Id}
 
 /-- The parameters of the function of Logos that stands for an operation on floating-point
 numbers are bit-vectors. -/
-theorem fpFn_params_bv (o : Inox.Lowered.FpFn) : ∀ T ∈ o.params, ∃ w, T = .BVType false w := by
+theorem fpFn_params_bv (o : Inox.Lowered.FpFn) :
+    ∀ T ∈ o.params, (∃ w, T = .BVType false w) ∨ T = .RealType := by
   intro T hT
-  cases o <;> simp only [Inox.Lowered.FpFn.params, List.mem_cons] at hT <;>
+  cases o <;> simp only [Inox.Lowered.FpFn.params, List.mem_cons, List.mem_singleton,
+    List.not_mem_nil, or_false] at hT <;>
     first
-      | exact ⟨_, List.eq_of_mem_replicate hT⟩
+      | exact .inl ⟨_, List.eq_of_mem_replicate hT⟩
       | (rcases hT with rfl | hT
-         · exact ⟨_, rfl⟩
-         · exact ⟨_, List.eq_of_mem_replicate hT⟩)
+         · exact .inl ⟨_, rfl⟩
+         · first | exact .inl ⟨_, List.eq_of_mem_replicate hT⟩ | exact .inr hT)
 
 /-- The results of an operation on floating-point numbers are of the type of the result of the
 function of Logos that stands for it. -/
@@ -2287,7 +2289,7 @@ theorem fpFn_ret_ty {D : List Data} {o : Inox.Lowered.FpFn} {vs : List Value} {v
 
 /-- Values of bit-vector types with the same SMT values are the same. -/
 theorem bv_args_eq {D : List Data} {vs vs' : List Value} {Ts : List Ty}
-    (hT : ∀ T ∈ Ts, ∃ w, T = .BVType false w) (h1 : List.Forall₂ (HasV D) vs Ts)
+    (hT : ∀ T ∈ Ts, (∃ w, T = .BVType false w) ∨ T = .RealType) (h1 : List.Forall₂ (HasV D) vs Ts)
     (h2 : List.Forall₂ (HasV D) vs' Ts) (h : vs.map (trV D) = vs'.map (trV D)) : vs = vs' := by
   induction h1 generalizing vs' with
   | nil => cases h2; rfl
@@ -2295,10 +2297,16 @@ theorem bv_args_eq {D : List Data} {vs vs' : List Value} {Ts : List Ty}
     cases h2 with
     | @cons v' _ vs' _ hv' r2 =>
       simp only [List.map_cons, List.cons.injEq] at h
-      obtain ⟨w, rfl⟩ := hT T (by simp)
       have hvv : v = v' := by
-        cases v <;> (try simp [HasV] at hv) <;> cases v' <;> (try simp [HasV] at hv') <;>
-          simp_all [trV]
+        rcases hT T (by simp) with ⟨w, rfl⟩ | rfl
+        · cases v <;> (try simp [HasV] at hv) <;> cases v' <;> (try simp [HasV] at hv') <;>
+            simp_all [trV]
+        · cases v <;> (try simp [HasV] at hv) <;> cases v' <;> (try simp [HasV] at hv')
+          obtain ⟨q, rfl, rfl⟩ := hv
+          obtain ⟨q', rfl, rfl⟩ := hv'
+          simp only [trV, ratOf_num_den, SmtValue.Real.injEq] at h
+          have : q = q' := by simpa [native_rat_to_real] using h.1
+          subst this; rfl
       rw [hvv, ih (fun T' hT' => hT T' (by simp [hT'])) r2 h.2]
 
 theorem instFields_interps (L : Link) (R : InputRead) (is : List Interpretation) :

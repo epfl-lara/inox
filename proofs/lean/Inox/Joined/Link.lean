@@ -126,6 +126,16 @@ theorem has_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : List C
   | _, _, .tuple _, _ => .any _
   | _, _, .refine h, hf => by rw [kindOfTy]; exact has_of_typed h (by simpa [isFnTy] using hf)
 
+/-- A rational number is a reduced fraction of a positive denominator, as the semantics types
+the real numbers. -/
+theorem rat_canon (q : ℚ) :
+    0 < (q.den : Int) ∧ Inox.Semantics.gcd (Inox.Semantics.abs q.num) (q.den : Int) = 1 := by
+  have ha : Inox.Semantics.abs q.num = (q.num.natAbs : Int) := by
+    unfold Inox.Semantics.abs; split <;> omega
+  refine ⟨by exact_mod_cast q.den_pos, ?_⟩
+  rw [ha, Inox.Bridge.gcd_nat]
+  exact_mod_cast q.reduced
+
 /-- A value of a type has the kind of the variables of the type. -/
 theorem has_var_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : List Constructor}
     {ss : List ADTSort} {T : Ty} {v : Value} (hv : OfTy cs ss T v) (hf : isFnTy T = false) :
@@ -136,6 +146,7 @@ theorem has_var_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : Li
   | UnitType => cases hv; exact .unit
   | FPType e s => cases hv with | fp h => exact .fp h
   | RoundingModeType => cases hv with | rm m => exact .rm m
+  | RealType => cases hv with | real h => obtain ⟨q, rfl, rfl⟩ := h; exact .rat (rat_canon q)
   | _ => exact has_of_typed hv hf
 
 theorem instFields_eq (L : Link) (R : InputRead) (s : Id) (fs : List Param) :

@@ -403,6 +403,8 @@ inductive FpFn where
   | cast (e s e2 s2 : Int)
   /-- the conversion of the bit-vectors of the signedness `sg` and of the width `w` -/
   | ofBv (sg : Bool) (w e s : Int)
+  /-- the conversion of the real numbers to the format -/
+  | ofReal (e s : Int)
   /-- the floating-point number of bits of the format -/
   | fromBits (e s : Int)
   /-- the real number of a floating-point number of the format -/
@@ -422,6 +424,7 @@ def FpFn.params : FpFn → List Ty
   | .fma e s => .BVType false 3 :: List.replicate 3 (.BVType false (e + s))
   | .cast _ _ e2 s2 => .BVType false 3 :: List.replicate 1 (.BVType false (e2 + s2))
   | .ofBv _ w _ _ => .BVType false 3 :: List.replicate 1 (.BVType false w)
+  | .ofReal _ _ => [.BVType false 3, .RealType]
   | .fromBits e s | .toReal e s => List.replicate 1 (.BVType false (e + s))
   | .toBv _ _ e s => .BVType false 3 :: List.replicate 1 (.BVType false (e + s))
 
@@ -430,7 +433,7 @@ floating-point numbers. -/
 def FpFn.ret : FpFn → Ty
   | .cmp _ _ _ | .cls _ _ _ => .BooleanType
   | .un _ e s | .bin _ e s | .run _ e s | .rbin _ e s | .fma e s | .cast e s _ _ | .ofBv _ _ e s
-  | .fromBits e s => .BVType false (e + s)
+  | .ofReal e s | .fromBits e s => .BVType false (e + s)
   | .toReal _ _ => .RealType
   | .toBv _ w _ _ => .BVType false w
 
@@ -507,6 +510,9 @@ def FpFn.graph : FpFn → List Value → Result Value
   | .ofBv sg w e s, [.BVV _ _ c, .BVV _ _ x] => match rmOfCode c with
     | some m => fpCastBits m e s (.BVV sg w x)
     | none => .Stuck
+  | .ofReal e s, [.BVV _ _ c, .RealV n d] => match rmOfCode c with
+    | some m => fpCastBits m e s (.RealV n d)
+    | none => .Stuck
   | .fromBits e s, [.BVV _ _ x] => fpBits e s (fp_canonical e s x)
   | .toReal e s, [.BVV _ _ x] => fpToReal e s x
   | .toBv sg w e s, [.BVV _ _ c, .BVV _ _ x] => match rmOfCode c with
@@ -555,6 +561,9 @@ inductive LK where
   | fp (e s : Int)
   /-- rounding modes, lowered to the unsigned bit-vectors of 3 bits of their codes (`rmCode`) -/
   | rm
+  /-- real numbers that are reduced fractions of a positive denominator, as the semantics types
+  them -/
+  | rat
 
 mutual
 /-- The equality of kinds. -/
@@ -568,7 +577,7 @@ def LK.eqB : LK → LK → Bool
   | .sbv w, .sbv w' => w == w'
   | .fn h n, .fn h' n' => h == h' && n == n'
   | .fp e s, .fp e' s' => e == e' && s == s'
-  | .rm, .rm => true
+  | .rm, .rm | .rat, .rat => true
   | _, _ => false
 /-- The equality of lists of kinds. -/
 def LK.eqBs : List LK → List LK → Bool
@@ -581,7 +590,8 @@ mutual
 theorem LK.eqB_eq : ∀ (a b : LK), LK.eqB a b = true → a = b
   | .int, b, h | .prim, b, h | .any, b, h | .bool, b, h | .data _, b, h | .code _, b, h
   | .wrap _, b, h | .set _, b, h | .map _ _, b, h | .mset _, b, h | .bv _ _, b, h
-  | .char, b, h | .unit, b, h | .sbv _, b, h | .fn _ _, b, h | .fp _ _, b, h | .rm, b, h => by
+  | .char, b, h | .unit, b, h | .sbv _, b, h | .fn _ _, b, h | .fp _ _, b, h | .rm, b, h
+  | .rat, b, h => by
     cases b <;> simp_all [LK.eqB]
   | .tuple ks, b, h => by
     cases b with
@@ -637,6 +647,8 @@ inductive Has (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value 
   | fn {h : Id} {n : Nat} {v : Value} (hc : Cd h v) : Has T Cd (.fn h n) v
   | fp {e s x : Int} (h : 0 ≤ x ∧ x < 2 ^ (e + s).toNat) : Has T Cd (.fp e s) (.FPV e s x)
   | rm (m : RoundingMode) : Has T Cd .rm (.RoundingModeV m)
+  | rat {n d : Int} (h : 0 < d ∧ Inox.Semantics.gcd (Inox.Semantics.abs n) d = 1) :
+      Has T Cd .rat (.RealV n d)
 
 /-- The kinds that `VK` takes as `VR`: other than tuples and uninterpreted sorts. -/
 def LK.plain : LK → Bool
@@ -665,6 +677,7 @@ def Sub : LK → LK → Bool
   | .fn h n, .fn h' n' => h == h' && n == n'
   | .fp e s, .fp e' s' => e == e' && s == s'
   | .rm, .rm => true
+  | .rat, .rat | .rat, .prim | .rat, .any => true
   | .tuple ks, .any => ks.all LK.plain
   | .tuple ks, .tuple ks' => LK.eqBs ks ks'
   | _, _ => false
@@ -944,7 +957,8 @@ theorem vr_has {K : Id → Option Id} {T : Id → Option (Id × List Ty × List 
   | _, .code _, hk => by simp at hk
   | _, .wrap _, hk => by simp at hk
   | _, .bool _, hk | _, .set _, hk | _, .map _ _ _, hk | _, .mset _, hk | _, .bv _, hk
-  | _, .char _, hk | _, .unit, hk | _, .sbv _, hk | _, .fp _, hk | _, .rm _, hk => by simp at hk
+  | _, .char _, hk | _, .unit, hk | _, .sbv _, hk | _, .fp _, hk | _, .rm _, hk | _, .rat _, hk => by
+    simp at hk
 
 mutual
 /-- The value `v` of the input is the value `v'` of the lowered program, of the kind `k`: as `VR`
@@ -974,6 +988,7 @@ def VK (K : Id → Option Id) (C : Codes) : LK → Value → Value → Prop
     (param_ids ps).length = n
   | .fp e s, v, v' => ∃ x, v = .FPV e s x ∧ v' = .BVV false (e + s) x
   | .rm, v, v' => ∃ m, v = .RoundingModeV m ∧ v' = .BVV false 3 (rmCode m)
+  | .rat, v, v' => VR K C v v'
 /-- `VK` of each value, of the kind at its position. -/
 def VKs (K : Id → Option Id) (C : Codes) : List LK → List Value → List Value → Prop
   | [], [], [] => True

@@ -471,6 +471,9 @@ def fpArm (S : LSig) (rec : (Id → Option (Expr × LK)) → Expr → Expr → L
       | some (.ofBv sg w es' ss') =>
         es == es' && ss == ss' && decide (1 ≤ es ∧ 2 ≤ ss) && rec Γ r r' .rm &&
           rec Γ a a' (.bv sg w) && Sub (.fp es ss) k
+      | some (.ofReal es' ss') =>
+        es == es' && ss == ss' && decide (1 ≤ es ∧ 2 ≤ ss) && rec Γ r r' .rm &&
+          rec Γ a a' .rat && Sub (.fp es ss) k
       | _ => false
     | _, _ => false) ||
   (match e, e' with
@@ -1479,6 +1482,12 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | fpOfBv {Γ : Id → Option (Expr × LK)} {sg : Bool} {w e s : Int} {g : Id} {tps : List Ty}
       {r r' a a' : Expr} (hg : S.fps g = some (.ofBv sg w e s)) (hes : 1 ≤ e ∧ 2 ≤ s)
       (hr : Lowers S Γ r r' .rm) (ha : Lowers S Γ a a' (.bv sg w)) :
+      Lowers S Γ (.FPCast e s r a) (.FunctionInvocation g tps [r', a']) (.fp e s)
+  /-- A conversion of a real number to a floating-point number, lowered to a call of a function
+  that evaluates to it on the code of the rounding mode and the real number (`FpOk`). -/
+  | fpOfReal {Γ : Id → Option (Expr × LK)} {e s : Int} {g : Id} {tps : List Ty}
+      {r r' a a' : Expr} (hg : S.fps g = some (.ofReal e s)) (hes : 1 ≤ e ∧ 2 ≤ s)
+      (hr : Lowers S Γ r r' .rm) (ha : Lowers S Γ a a' .rat) :
       Lowers S Γ (.FPCast e s r a) (.FunctionInvocation g tps [r', a']) (.fp e s)
   /-- The floating-point number of bits, lowered to a call of a function that evaluates to it on
   the bits (`FpOk`). -/

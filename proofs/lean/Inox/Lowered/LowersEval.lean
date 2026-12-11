@@ -2591,6 +2591,28 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
     simp only [FpFn.graph, rmOfCode_rmCode, fpCastBits, hc]
     exact fpBits_ok hes hr
+  | @fpOfReal _ es ss g tps r r' a a' hg hes _ _ ihr iha =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihr := ihr.1
+    replace iha := iha.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨m, va, x, hrm, ha, hc, rfl⟩ := fevalA_cast_ok hv
+    obtain ⟨-, vr', rr, Ne0, Ue0, e0'⟩ := ihr Bf env env' hΓ hTy fuel hfn _ hrm
+    obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ ha
+    obtain ⟨m', hm', rfl⟩ := rr
+    cases hm'
+    obtain ⟨n, d, rfl, hq⟩ : ∃ n d, va = .RealV n d ∧ 0 < d := by
+      cases hka with | rat h => exact ⟨_, _, rfl, h.1⟩
+    have hva := vr_prim ra rfl
+    subst hva
+    have hr := fp_res hes (FpRange.fp_cast_range hes.1 hes.2
+      (fun _ _ h => by cases h; omega) hc)
+    refine ⟨.fp hr, _, ⟨_, rfl, rfl⟩, max Bf (max (max Ne0 Ne1) 2),
+      fun hu => by have := Ue0 hu; have := Ue1 hu; omega, fun f hf => ?_⟩
+    simp only [fevalA, feval_listA, e0' f (by omega), e1 f (by omega)]
+    rw [hMerge.2.2 g _ hg _ _ _ _ (by omega)]
+    simp only [FpFn.graph, rmOfCode_rmCode, fpCastBits, hc]
+    exact fpBits_ok hes hr
   | @fpFromBits _ sg es ss g tps a a' hg hes _ iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
