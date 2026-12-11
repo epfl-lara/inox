@@ -59,11 +59,33 @@ these trusted steps conclude doesn't hold in every model, only in those where
 the symbols mean what SMT-LIB says: the checker makes them facts of the kind
 `Trusted` (`termSteps`), which the theorems take as hypotheses as they take the
 other facts (`hfacts`), and doesn't refuse them without `--trusted`
-(`Checked.trustedSteps`). A term whose sorts the abstraction doesn't find, and
-the skolems that cvc5 introduces when it reduces floating-point numbers to
-bit-vectors (`(@fp.SIGN (_ BitVec 1))`, printed without the term they are the
-sign of, so that two of them can't be told apart), stay as they are, and Logos
-refuses to read them.
+(`Checked.trustedSteps`).
+
+Three kinds of symbols of cvc5 about floating-point numbers are made symbols of
+their own in the same way. The skolems that cvc5 introduces when it reduces
+floating-point numbers to bit-vectors (`(@fp.SIGN (_ BitVec 1))`, printed
+without the term they are the sign of, so that two of them can't be told apart)
+are each a constant of its own, `inox.fpsk!i`; the checker adds steps that make
+them values at which the facts about them hold, where some values do
+(`witnessSteps`), so that they are no more than that. The bits of a rounding mode
+in that reduction, `(@fp.RMBITBLAST r)`, are the application of a function of its
+own, `inox.fprmbits`, from the rounding modes to the bit-vectors of 5 bits. The
+functions of cvc5 that give the values SMT-LIB leaves unspecified, of `fp.to_real`
+of the infinities and NaN, and of `fp.to_ubv` and `fp.to_sbv` out of range, which
+cvc5 writes as `(_ (@const i (-> … R)) x …)`, for instance `(fp.to_real x)` as
+`(fp.to_real_total x (_ (@const i (-> (_ FloatingPoint e s) Real)) x))`, are each
+a function of its own, `inox.fpfn!i` followed by its sorts (`inox.fpfn!i!e!s!Real`),
+and the total forms that take them (`fp.to_real_total`, `fp.to_sbv_total`,
+`fp.to_ubv_total`) operations as the others are.
+
+What the checker trusts without `--trusted` is thus exactly what cvc5's trusted
+steps conclude of these symbols: of the operations on floating-point numbers, of
+their skolems, of the bits of the rounding modes and of the values that SMT-LIB
+leaves unspecified, and of the constant arrays (`arrays-select-const`). Each
+such step is a fact of the kind `Trusted`, which `inox-check` counts (the
+trusted steps of what it prints) and the theorems take as a hypothesis; every
+other trusted step still needs `--trusted`. A term whose sorts the abstraction
+doesn't find stays as it is, and Logos refuses to read it.
 
 A constant map of the input, `(FiniteMap [] d K V)` of primitive keys and
 values, is lowered to the call of the function that Logos reads `inox.const`
