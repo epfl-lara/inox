@@ -169,7 +169,8 @@ theorem and_lift (hO : O.Sound) {pre post : List Expr} {zs : List Param} {ys : L
     have hq := allA_true_mem h (.Forall zs b) (by simp)
     have hq' := hq
     rw [Inox.FMono.ftruth_forall] at hq'
-    obtain ⟨m1, hm1⟩ := ((Inox.FMono.asmC_true_iff hO).1 hq').2 ws hws0
+    obtain ⟨m1, hm1⟩ := ((Inox.FLocal.asmC_true_iff hO).1 hq').2 ws
+      ((Inox.Merged.params_have_types_ext hO zs hzs _ _ ws).trans hws0)
     have hb' := inst_rename hn hl hm1
     rw [hE] at hb'
     refine ⟨max m m1, ?_⟩
@@ -194,11 +195,11 @@ theorem and_lift (hO : O.Sound) {pre post : List Expr} {zs : List Param} {ys : L
         cases d with
         | true =>
           obtain ⟨ws, hws⟩ := inhab_vals hO zs hin E
-          obtain ⟨m1, hm1⟩ := ((Inox.FMono.asmC_true_iff hO).1 hq').2 ws hws
+          obtain ⟨m1, hm1⟩ := ((Inox.FLocal.asmC_true_iff hO).1 hq').2 ws ((Inox.Merged.params_have_types_ext hO zs hzs _ _ ws).trans hws)
           exact ⟨ws, hws, m1, fun c hc => by cases hc; exact hm1⟩
         | false =>
-          obtain ⟨_, ws, hws, m1, hm1⟩ := (Inox.FMono.asmC_false_iff hO).1 hq'
-          exact ⟨ws, hws, m1, fun c hc => by cases hc; exact hm1⟩
+          obtain ⟨_, ws, hws, m1, hm1⟩ := (Inox.FLocal.asmC_false_iff hO).1 hq'
+          exact ⟨ws, (Inox.Merged.params_have_types_ext hO zs hzs _ _ ws).trans hws, m1, fun c hc => by cases hc; exact hm1⟩
       | Stuck =>
         obtain ⟨ws, hws⟩ := inhab_vals hO zs hin E
         exact ⟨ws, hws, 0, fun c hc => by cases hc⟩
@@ -238,7 +239,8 @@ theorem or_lift (hO : O.Sound) {pre : List Expr} {zs : List Param} {ys : List Id
     by_cases hq : ftruth noGraph O P m E (.Forall zs b) = .Ok true
     · have hq' := hq
       rw [Inox.FMono.ftruth_forall] at hq'
-      obtain ⟨m1, hm1⟩ := ((Inox.FMono.asmC_true_iff hO).1 hq').2 ws hws0
+      obtain ⟨m1, hm1⟩ := ((Inox.FLocal.asmC_true_iff hO).1 hq').2 ws
+        ((Inox.Merged.params_have_types_ext hO zs hzs _ _ ws).trans hws0)
       have hb' := inst_rename hn hl hm1
       rw [hE] at hb'
       refine ⟨max m m1, ?_⟩
@@ -258,7 +260,8 @@ theorem or_lift (hO : O.Sound) {pre : List Expr} {zs : List Param} {ys : List Id
     have hq := anyA_false_mem h (.Forall zs b) (by simp)
     have hq' := hq
     rw [Inox.FMono.ftruth_forall] at hq'
-    obtain ⟨_, ws, hws0, m1, hm1⟩ := (Inox.FMono.asmC_false_iff hO).1 hq'
+    obtain ⟨_, ws, hws0, m1, hm1⟩ := (Inox.FLocal.asmC_false_iff hO).1 hq'
+    have hws0 : O.params_have_types P E ws zs = true := (Inox.Merged.params_have_types_ext hO zs hzs _ _ ws).trans hws0
     have hl := params_length hO hws0
     obtain ⟨E'', hE, htr⟩ := inst_env (P := P) hO hly E hl
     have hb' := inst_rename hn hl hm1
@@ -295,7 +298,8 @@ theorem imp_lift (hO : O.Sound) {a : Expr} {zs : List Param} {ys : List Id} {b b
       | true =>
         simp only [hv, ↓reduceDIte] at h
         rw [Inox.FMono.ftruth_forall] at h
-        obtain ⟨m1, hm1⟩ := ((Inox.FMono.asmC_true_iff hO).1 h).2 ws hws0
+        obtain ⟨m1, hm1⟩ := ((Inox.FLocal.asmC_true_iff hO).1 h).2 ws
+          ((Inox.Merged.params_have_types_ext hO zs hzs _ _ ws).trans hws0)
         have hb' := inst_rename hn hl hm1
         rw [hE] at hb'
         refine ⟨max m m1, ?_⟩
@@ -316,7 +320,8 @@ theorem imp_lift (hO : O.Sound) {a : Expr} {zs : List Param} {ys : List Id} {b b
       | true =>
         simp only [hv, ↓reduceDIte] at h
         rw [Inox.FMono.ftruth_forall] at h
-        obtain ⟨_, ws, hws0, m1, hm1⟩ := (Inox.FMono.asmC_false_iff hO).1 h
+        obtain ⟨_, ws, hws0, m1, hm1⟩ := (Inox.FLocal.asmC_false_iff hO).1 h
+        have hws0 : O.params_have_types P E ws zs = true := (Inox.Merged.params_have_types_ext hO zs hzs _ _ ws).trans hws0
         have hl := params_length hO hws0
         obtain ⟨E'', hE, htr⟩ := inst_env (P := P) hO hly E hl
         have hd := htr a m true ha hv
@@ -554,10 +559,10 @@ theorem forall_body (hO : O.Sound) {ps : List Param} {B B' : Expr} {tys : List T
       exact h bs m c (Inox.Scoped.bind_all_keys hb) hm
     | Stuck => simp [ftinstanceA, hb] at hm
     | OutOfFuel => simp [ftinstanceA, hb] at hm
-  obtain ⟨hw, hcase⟩ := Inox.FMono.asmC_inv hO ht
+  obtain ⟨hw, hcase⟩ := Inox.FLocal.asmC_inv hO ht
   rcases hcase with ⟨rfl, vs, hvs, m, hm⟩ | ⟨rfl, hall⟩
-  · exact (Inox.FMono.asmC_false_iff hO).2 ⟨hw, vs, hvs, m, hi vs m _ hm⟩
-  · refine (Inox.FMono.asmC_true_iff hO).2 ⟨hw, fun vs hvs => ?_⟩
+  · exact (Inox.FLocal.asmC_false_iff hO).2 ⟨hw, vs, hvs, m, hi vs m _ hm⟩
+  · refine (Inox.FLocal.asmC_true_iff hO).2 ⟨hw, fun vs hvs => ?_⟩
     obtain ⟨m, hm⟩ := hall vs hvs
     exact ⟨m, hi vs m _ hm⟩
 

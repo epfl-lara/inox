@@ -134,6 +134,34 @@ theorem zip_pair : ∀ {ids ids' : List Id} {ws : List Value}, ids.length = ws.l
 
 /-! ## Typing of parameters of simple types -/
 
+mutual
+/-- A simple type reads no variable. -/
+theorem occurs_simpleTy (z : Id) : ∀ (t : Ty), simpleTy t = true → occurs_free_type z t = false
+  | t, h => by
+    cases t with
+    | TupleType ts =>
+      simp only [simpleTy] at h
+      simp only [occurs_free_type]
+      exact occurs_simpleTys z ts h
+    | _ => simp_all [simpleTy, occurs_free_type]
+
+/-- Simple types read no variable. -/
+theorem occurs_simpleTys (z : Id) : ∀ (ts : List Ty), simpleTys ts = true →
+    occurs_free_types z ts = false
+  | [], _ => by simp [occurs_free_types]
+  | t :: ts, h => by
+    simp only [simpleTys, Bool.and_eq_true] at h
+    simp only [occurs_free_types, occurs_simpleTy z t h.1, occurs_simpleTys z ts h.2, Bool.or_self]
+end
+
+/-- Parameters of simple types read no variable. -/
+theorem occurs_simplePs (z : Id) : ∀ (ps : List Param), simplePs ps = true →
+    occurs_free_params z ps = false
+  | [], _ => by simp [occurs_free_params]
+  | .Param _ t :: ps, h => by
+    simp only [simplePs, Bool.and_eq_true] at h
+    simp [occurs_free_params, occurs_simpleTy z t h.1, occurs_simplePs z ps h.2]
+
 theorem simplePs_append : ∀ (ps qs : List Param), simplePs ps = true → simplePs qs = true →
     simplePs (ps ++ qs) = true
   | [], _, _, h => h
@@ -394,12 +422,15 @@ theorem tav_transfer (hO : O.Sound) {X : List Id} {tys : List TypeBinding} {vs v
       simp only [Bool.and_eq_true] at hf
       obtain ⟨hps, hb⟩ := hf
       rw [Inox.FMono.ftruth_forall] at ht ⊢
-      have hw : ∀ us, O.WF (.params_have_types P (.Env tys vs') us ps) :=
+      have hw : ∀ us, O.WF (.params_have_types P
+          (capture (.Env tys vs') (.Forall ps (.BooleanLiteral true))) us ps) :=
         fun us => simplePs_wf (O := O) (Q := P) ps hps _ us
-      have hty : ∀ us, O.params_have_types P (.Env tys vs') us ps =
-          O.params_have_types P (.Env tys vs) us ps :=
+      have hty : ∀ us, O.params_have_types P
+          (capture (.Env tys vs') (.Forall ps (.BooleanLiteral true))) us ps =
+          O.params_have_types P (capture (.Env tys vs) (.Forall ps (.BooleanLiteral true))) us ps :=
         fun us => params_have_types_ext hO ps hps _ _ us
-      have hinst : ∀ us n d, O.params_have_types P (.Env tys vs) us ps = true →
+      have hinst : ∀ us n d, O.params_have_types P
+          (capture (.Env tys vs) (.Forall ps (.BooleanLiteral true))) us ps = true →
           ftinstance noGraph O P n (.Env tys vs) ps us b = .Ok d →
           ftinstance noGraph O P n (.Env tys vs') ps us b = .Ok d := by
         intro us n d hus hi
@@ -408,10 +439,13 @@ theorem tav_transfer (hO : O.Sound) {X : List Id} {tys : List TypeBinding} {vs v
         simp only [ftinstanceA, hcs] at hi ⊢
         rw [← ftruth_avoids (lookup_append_congr h cs) hb]
         exact hi
-      obtain ⟨_, hcase⟩ := Inox.FMono.asmC_inv hO ht
-      rcases hcase with ⟨rfl, us, hus, n, hn⟩ | ⟨rfl, hall⟩
-      · exact (Inox.FMono.asmC_false_iff hO).2 ⟨hw, us, by rw [hty]; exact hus, n, hinst us n _ hus hn⟩
-      · refine (Inox.FMono.asmC_true_iff hO).2 ⟨hw, fun us hus => ?_⟩
+      cases c with
+      | false =>
+        obtain ⟨_, us, hus, n, hn⟩ := (Inox.FLocal.asmC_false_iff hO).1 ht
+        exact (Inox.FLocal.asmC_false_iff hO).2 ⟨hw, us, by rw [hty]; exact hus, n, hinst us n _ hus hn⟩
+      | true =>
+        obtain ⟨_, hall⟩ := (Inox.FLocal.asmC_true_iff hO).1 ht
+        refine (Inox.FLocal.asmC_true_iff hO).2 ⟨hw, fun us hus => ?_⟩
         rw [hty] at hus
         obtain ⟨n, hn⟩ := hall us hus
         exact ⟨n, hinst us n _ hus hn⟩
@@ -482,9 +516,20 @@ theorem qext (hO : O.Sound) {x : Id} {T : Ty} {xr zs : List Param} {S R : Expr}
   rw [Inox.FMono.ftruth_forall] at ht ⊢
   cases env with
   | Env tys vars =>
-  obtain ⟨hwo, hcase⟩ := Inox.FMono.asmC_inv hO ht
+  obtain ⟨hwo, hcase⟩ := Inox.FLocal.asmC_inv hO ht
   have hxzs := simplePs_append xr zs hxr hzs
-  have hwm : ∀ us, O.WF (.params_have_types P (.Env tys vars) us (.Param x T :: (xr ++ zs))) := by
+  -- The types of the parameters read the variables that the type of `x` reads.
+  obtain ⟨E, hE⟩ : ∃ E, capture (.Env tys vars) (.Forall (.Param x T :: xr) (.BooleanLiteral true))
+      = E := ⟨_, rfl⟩
+  rw [hE] at hwo hcase
+  have heq : capture (.Env tys vars) (.Forall (.Param x T :: (xr ++ zs)) (.BooleanLiteral true))
+      = E := by
+    rw [← hE]
+    simp only [capture, Inox.Local.trim_eq]
+    congr 2
+    funext z
+    simp [occurs_free, occurs_free_params, occurs_simplePs z _ hxr, occurs_simplePs z _ hxzs]
+  have hwm : ∀ us, O.WF (.params_have_types P E us (.Param x T :: (xr ++ zs))) := by
     intro us
     cases us with
     | nil => wf_leaf
@@ -492,8 +537,8 @@ theorem qext (hO : O.Sound) {x : Id} {T : Ty} {xr zs : List Param} {S R : Expr}
       exact Oracle.WF.params_cons (head_wf_inhab hO hin hwo)
         (simplePs_wf (O := O) (Q := P) _ hxzs _ _)
   have hty : ∀ u vs ws, vs.length = xr.length → ∀ E2,
-      O.params_have_types P (.Env tys vars) (u :: (vs ++ ws)) (.Param x T :: (xr ++ zs)) =
-        (O.params_have_types P (.Env tys vars) (u :: vs) (.Param x T :: xr) &&
+      O.params_have_types P E (u :: (vs ++ ws)) (.Param x T :: (xr ++ zs)) =
+        (O.params_have_types P E (u :: vs) (.Param x T :: xr) &&
           O.params_have_types P E2 ws zs) := by
     intro u vs ws hl E2
     rw [pht_cons hO (hwm _), pht_cons hO (hwo _), pht_append hO xr zs hxr hzs _ E2 vs ws hl,
@@ -527,10 +572,11 @@ theorem qext (hO : O.Sound) {x : Id} {T : Ty} {xr zs : List Param} {S R : Expr}
       simp only [ftinstanceA, hB] at hm
       obtain ⟨ws, hws, m', hm'⟩ := hF m _ hm
       have hlw := params_length hO hws
-      refine (Inox.FMono.asmC_false_iff hO).2 ⟨hwm, u :: (vs ++ ws), ?_, m',
+      refine (Inox.FLocal.asmC_false_iff hO).2 ⟨by rw [heq]; exact hwm, u :: (vs ++ ws), ?_, m',
         hinst u vs ws B m' false hB hlw hm'⟩
-      rw [hty u vs ws hl' (.Env tys (append_env B vars)), hus, hws, Bool.and_self]
-  · refine (Inox.FMono.asmC_true_iff hO).2 ⟨hwm, fun us hus => ?_⟩
+      rw [heq, hty u vs ws hl' (.Env tys (append_env B vars)), hus, hws, Bool.and_self]
+  · refine (Inox.FLocal.asmC_true_iff hO).2 ⟨by rw [heq]; exact hwm, fun us hus => ?_⟩
+    rw [heq] at hus
     have hl := params_length hO hus
     cases us with
     | nil => simp at hl

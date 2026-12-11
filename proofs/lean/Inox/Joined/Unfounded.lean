@@ -99,6 +99,10 @@ theorem fails_A {P : Program} {tys : List TypeBinding} {vs : List Binding}
 theorem lookup_e0 : lookup_var (env_vars e0) y = .Ok R := by
   simp [e0, env_vars, lookup_var]
 
+/-- `¬ y(y)` captures all of `e0`. -/
+theorem capture_e0 : capture e0 L = e0 := by
+  simp [e0, L, A, capture, trim_vars, occurs_free, occurs_free_exprs, mem_id]
+
 /-- The four questions of the cycle. -/
 def Cyc (P : Program) (q : Question) : Prop :=
   q = .prop_holds P e0 L ∨ q = .fails P e0 A ∨ q = .prop_fails P e0 L ∨ q = .holds P e0 A
@@ -107,10 +111,10 @@ theorem cyc_step (P : Program) :
     ∀ q, Cyc P q → ∃ r, Cyc P r ∧ ∀ qa, O.rhsWith qa q = qa r := by
   intro q hq
   rcases hq with rfl | rfl | rfl | rfl
-  · exact ⟨_, .inr (.inl rfl), fun qa => by simp [Oracle.rhsWith, L]⟩
+  · exact ⟨_, .inr (.inl rfl), fun qa => by simp only [Oracle.rhsWith, capture_e0]; simp [L]⟩
   · exact ⟨_, .inr (.inr (.inl rfl)), fun qa => by
       rw [e0]; exact fails_A (by simpa [e0, env_vars] using lookup_e0) qa⟩
-  · exact ⟨_, .inr (.inr (.inr rfl)), fun qa => by simp [Oracle.rhsWith, L]⟩
+  · exact ⟨_, .inr (.inr (.inr rfl)), fun qa => by simp only [Oracle.rhsWith, capture_e0]; simp [L]⟩
   · exact ⟨_, .inl rfl, fun qa => by
       rw [e0]; exact holds_A (by simpa [e0, env_vars] using lookup_e0) qa⟩
 

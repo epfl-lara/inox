@@ -187,8 +187,6 @@ object Semantics {
   final case class PropIf(cond: Expr, thenn: Expr, elze: Expr) extends Expr
   final case class PropAssume(pred: Expr, body: Expr) extends Expr
   final case class ExtEquals(lhs: Expr, rhs: Expr) extends Expr
-  final case class ExtElementOfSet(elem: Expr, set: Expr) extends Expr
-  final case class ExtSubsetOf(lhs: Expr, rhs: Expr) extends Expr
 
   final case class ExprPair(fst: Expr, snd: Expr)
 
@@ -433,7 +431,7 @@ object Semantics {
       case Lambda(params, body) =>
         Ok(ClosureV(params, body, capture(env, e)))
       case Forall(params, body) =>
-        Ok(PropV(e, env))
+        Ok(PropV(e, capture(env, e)))
       case UninterpretedCall(f, tps, args) =>
         eval_list(v_P, fuel, env, args) match {
           case Ok(vs) => (if ((fuel <= BigInt(0))) {
@@ -1412,25 +1410,21 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case PropAnd(exprs) =>
-        Ok(PropV(e, env))
+        Ok(PropV(e, capture(env, e)))
       case PropOr(exprs) =>
-        Ok(PropV(e, env))
+        Ok(PropV(e, capture(env, e)))
       case PropImplies(lhs, rhs) =>
-        Ok(PropV(e, env))
+        Ok(PropV(e, capture(env, e)))
       case PropNot(expr) =>
-        Ok(PropV(e, env))
+        Ok(PropV(e, capture(env, e)))
       case PropEquals(lhs, rhs) =>
-        Ok(PropV(e, env))
+        Ok(PropV(e, capture(env, e)))
       case PropIf(cond, thenn, elze) =>
-        Ok(PropV(e, env))
+        Ok(PropV(e, capture(env, e)))
       case PropAssume(pred, body) =>
         eval(v_P, fuel, env, body)
       case ExtEquals(lhs, rhs) =>
-        Ok(PropV(e, env))
-      case ExtElementOfSet(elem, set) =>
-        Ok(PropV(e, env))
-      case ExtSubsetOf(lhs, rhs) =>
-        Ok(PropV(e, env))
+        Ok(PropV(e, capture(env, e)))
     }
 
     def eval_list(v_P: Program, fuel: BigInt, env: Env, es: List[Expr]): Result[List[Value]] =
@@ -2791,34 +2785,16 @@ object Semantics {
           }
       })
 
-    def has_closure(v: Value): Boolean =
-      ((v) match {
-        case ClosureV(_, _, _) => true
-        case TupleV(xs) => any_has_closure(xs)
-        case ADTV(_, _, xs) => any_has_closure(xs)
-        case _ => false
-      })
-
-    def any_has_closure(xs: List[Value]): Boolean =
-      ((xs) match {
-        case Nil() => false
-        case Cons(x, rest) => (has_closure(x) || any_has_closure(rest))
-      })
-
     def set_insert(v_P: Program, fuel: BigInt, xs: List[Value], v: Value): Result[List[Value]] =
-      (if (has_closure(v)) {
-        Ok(Cons(v, xs))
-      } else {
-        set_contains(v_P, fuel, xs, v) match {
-          case Ok(in) => (if (in) {
-            Ok(xs)
-          } else {
-            Ok(Cons(v, xs))
-          })
-          case Stuck() => Stuck()
-          case OutOfFuel() => OutOfFuel()
-        }
-      })
+      set_contains(v_P, fuel, xs, v) match {
+        case Ok(in) => (if (in) {
+          Ok(xs)
+        } else {
+          Ok(Cons(v, xs))
+        })
+        case Stuck() => Stuck()
+        case OutOfFuel() => OutOfFuel()
+      }
 
     def set_insert_all(v_P: Program, fuel: BigInt, xs: List[Value], vs: List[Value]): Result[List[Value]] =
       ((vs) match {
@@ -3515,18 +3491,6 @@ object Semantics {
             case Nil() => false
             case Cons(y, more) => (ext_equal(v_P, x, y) && all_ext_equal(v_P, rest, more))
           })
-      })
-
-    def ext_member(v_P: Program, xs: List[Value], v: Value): Boolean =
-      ((xs) match {
-        case Nil() => false
-        case Cons(x, rest) => (ext_equal(v_P, v, x) || ext_member(v_P, rest, v))
-      })
-
-    def ext_subset(v_P: Program, xs: List[Value], ys: List[Value]): Boolean =
-      ((xs) match {
-        case Nil() => true
-        case Cons(x, rest) => (ext_member(v_P, ys, x) && ext_subset(v_P, rest, ys))
       })
 
     def mem_id(x: Id, xs: List[Id]): Boolean =
@@ -4457,16 +4421,6 @@ object Semantics {
       case ExtEquals(lhs1, rhs1) =>
         ((f) match {
           case ExtEquals(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
-          case _ => None()
-        })
-      case ExtElementOfSet(elem1, set1) =>
-        ((f) match {
-          case ExtElementOfSet(elem2, set2) => join_pairs(pair_expr(rho, elem1, elem2), pair_expr(rho, set1, set2))
-          case _ => None()
-        })
-      case ExtSubsetOf(lhs1, rhs1) =>
-        ((f) match {
-          case ExtSubsetOf(lhs2, rhs2) => join_pairs(pair_expr(rho, lhs1, lhs2), pair_expr(rho, rhs1, rhs2))
           case _ => None()
         })
     }

@@ -1323,8 +1323,10 @@ theorem vf_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {fns : Lis
                 obtain ⟨u', hu', hl⟩ := hσ z w hz
                 rw [geval_eval hO 100 w hu']
                 simp [fevalA, env_vars, lookup_var, hzx, hl]
-      refine ⟨_, rfl, .clo (fun _ vs => ?_) (fun fuel vs h => by rw [← hap]; exact h)
-        (fun _ fuel vs h => by rw [hap]; exact h) (fun _ vs => by simp only [hap])
+      refine ⟨_, rfl, .clo (fun _ vs => ?_)
+        (fun fuel vs h => by simp only [Inox.FLocal.fapply_capture Inox.FLocal.asmC_local] at h ⊢; rw [← hap]; exact h)
+        (fun _ fuel vs h => by simp only [Inox.FLocal.fapply_capture Inox.FLocal.asmC_local] at h ⊢; rw [hap]; exact h)
+        (fun _ vs => by simp only [Inox.FLocal.fapply_capture Inox.FLocal.asmC_local, hap])
         (fun fuel vs a a' h1 h2 => ?_)⟩
       · cases T <;> simp [primParam] at hT <;>
           (cases vs with
@@ -1332,7 +1334,8 @@ theorem vf_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {fns : Lis
             | cons u vs =>
               cases vs <;> simp (disch := wf_tys) [param_types, erase_all, erase, hO.have_types,
                 hO.has_type])
-      · rw [hap, h2] at h1
+      · simp only [Inox.FLocal.fapply_capture Inox.FLocal.asmC_local] at h1 h2
+        rw [hap, h2] at h1
         cases h1
         exact .refl _
     · next m s e s' e' heq =>
@@ -1480,7 +1483,7 @@ theorem betaCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
       cases env with
       | Env tys vars =>
       simp only [fevalA, feval_listA, geval_eval hO 100 a hva] at hv
-      simp only [fapplyA, param_ids] at hv
+      simp only [Inox.FLocal.fapply_capture Inox.FLocal.asmC_local, fapplyA, param_ids] at hv
       split at hv
       · cases hv
       · simp only [bind_all, append_env] at hv
@@ -1509,7 +1512,7 @@ theorem betaVarCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
       cases hz : lookup_var (env_vars (.Env tys vars)) z with
       | Ok vz =>
         rw [hz] at hv
-        simp only [fapplyA, param_ids] at hv
+        simp only [Inox.FLocal.fapply_capture Inox.FLocal.asmC_local, fapplyA, param_ids] at hv
         split at hv
         · cases hv
         · simp only [bind_all, append_env] at hv
@@ -1842,9 +1845,11 @@ theorem fl_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) (hNo : fun
       refine ⟨_, rfl, .clo (fun hf => by simp [hNo] at hf) (fun fuel vs ⟨a, ha⟩ => ?_)
         (fun hf => by simp [hNo] at hf) (fun hf => by simp [hNo] at hf)
         (fun fuel vs a a' ha ha' => ?_)⟩
-      · obtain ⟨a', ha', _⟩ := key fuel vs a ha
+      · simp only [Inox.FLocal.fapply_capture Inox.FLocal.asmC_local] at ha ⊢
+        obtain ⟨a', ha', _⟩ := key fuel vs a ha
         exact ⟨a', ha'⟩
-      · obtain ⟨a'', ha'', hx⟩ := key fuel vs a ha
+      · simp only [Inox.FLocal.fapply_capture Inox.FLocal.asmC_local] at ha ha'
+        obtain ⟨a'', ha'', hx⟩ := key fuel vs a ha
         rw [apply_det ha' ha'']
         exact hx
     · cases h
@@ -1904,8 +1909,10 @@ theorem closedLam_ext (hO : O.Sound) {e : Expr} (h : closedLam e = true) {fuel1 
           cases vs with
           | cons _ _ => simp [bind_all]
           | nil => simp only [bind_all, append_env]; exact closed_body hb0
-    refine .clo (fun _ vs => ?_) (fun fuel vs h => by rw [← hap]; exact h)
-      (fun _ fuel vs h => by rw [hap]; exact h) (fun _ vs => by simp only [hap])
+    refine .clo (fun _ vs => ?_)
+      (fun fuel vs h => by simp only [Inox.FLocal.fapply_capture Inox.FLocal.asmC_local] at h ⊢; rw [← hap]; exact h)
+      (fun _ fuel vs h => by simp only [Inox.FLocal.fapply_capture Inox.FLocal.asmC_local] at h ⊢; rw [hap]; exact h)
+      (fun _ vs => by simp only [Inox.FLocal.fapply_capture Inox.FLocal.asmC_local, hap])
       (fun fuel vs a a' h1 h2 => ?_)
     · cases T <;> simp [primParam] at hT <;>
         (cases vs with
@@ -1913,7 +1920,8 @@ theorem closedLam_ext (hO : O.Sound) {e : Expr} (h : closedLam e = true) {fuel1 
           | cons u vs =>
             cases vs <;> simp (disch := wf_tys) [param_types, erase_all, erase, hO.have_types,
               hO.has_type])
-    · rw [hap, h2] at h1
+    · simp only [Inox.FLocal.fapply_capture Inox.FLocal.asmC_local] at h1 h2
+      rw [hap, h2] at h1
       cases h1
       exact .refl _
   · cases h
@@ -2106,9 +2114,11 @@ theorem refinesG_Lam (hO : O.Sound) (hNo : funEq P = false) {Fs : List Fact}
   refine ⟨_, rfl, .clo (fun hf => by simp [hNo] at hf) (fun fuel vs ⟨a, ha⟩ => ?_)
     (fun hf => by simp [hNo] at hf) (fun hf => by simp [hNo] at hf)
         (fun fuel vs a a' ha ha' => ?_)⟩
-  · obtain ⟨a', ha', _⟩ := key fuel vs a ha
+  · simp only [Inox.FLocal.fapply_capture Inox.FLocal.asmC_local] at ha ⊢
+    obtain ⟨a', ha', _⟩ := key fuel vs a ha
     exact ⟨a', ha'⟩
-  · obtain ⟨a'', ha'', hx⟩ := key fuel vs a ha
+  · simp only [Inox.FLocal.fapply_capture Inox.FLocal.asmC_local] at ha ha'
+    obtain ⟨a'', ha'', hx⟩ := key fuel vs a ha
     rw [apply_det ha' ha'']
     exact hx
 
@@ -2341,7 +2351,7 @@ theorem ftruth_vt {n : Int} {env : Env} {a : Expr} {r : Bool}
     | Stuck => rw [hv] at h; cases h
     | OutOfFuel => rw [hv] at h; cases h
   · have hp : Inox.FMono.propForm a = true := by simpa using hf
-    exact ⟨_, Inox.FMono.feval_propForm hp, .inr ⟨a, env, n, rfl, hp, h⟩⟩
+    exact ⟨_, Inox.FMono.feval_propForm hp, .inr ⟨a, _, n, rfl, hp, by rw [Inox.FLocal.ftruth_capture Inox.FLocal.asmC_local]; exact h⟩⟩
 
 theorem vt_ftruth (hO : O.Sound) {n : Int} {env : Env} {a : Expr} {v : Value} {r : Bool}
     (hv : feval noGraph O P n env a = .Ok v) (ht : VT (O := O) (P := P) v r) :
@@ -2359,7 +2369,7 @@ theorem vt_ftruth (hO : O.Sound) {n : Int} {env : Env} {a : Expr} {v : Value} {r
     · have hp : Inox.FMono.propForm a = true := by simpa using hf
       rw [Inox.FMono.feval_propForm hp] at hv
       cases hv
-      exact ⟨k, hk⟩
+      exact ⟨k, by rw [← Inox.FLocal.ftruth_capture Inox.FLocal.asmC_local]; exact hk⟩
 
 theorem ext_vt {v v' : Value} {r : Bool} (h : Ext O P v v') (ht : VT (O := O) (P := P) v r) :
     VT (O := O) (P := P) v' r := by
@@ -2416,6 +2426,7 @@ theorem refinesG_PropNot (hO : O.Sound) {Fs : List Fact} {G : List (Id × Expr)}
   rw [Inox.FMono.feval_propForm rfl] at hw ⊢
   cases hw
   refine ⟨_, rfl, .prop (fun r ⟨k, hk⟩ => ?_) fun _ => rfl⟩
+  simp only [Inox.FLocal.ftruth_capture Inox.FLocal.asmC_local] at hk ⊢
   rw [ftruthA] at hk
   split at hk
   · next x hx =>
@@ -2444,6 +2455,7 @@ theorem refinesG_Forall (hO : O.Sound) {Fs : List Fact} {G : List (Id × Expr)}
   rw [Inox.FMono.feval_propForm rfl] at hw ⊢
   cases hw
   refine ⟨_, rfl, .prop (fun r ⟨k, hk⟩ => ?_) fun _ => rfl⟩
+  simp only [Inox.FLocal.ftruth_capture Inox.FLocal.asmC_local] at hk ⊢
   rw [Inox.FMono.ftruth_forall] at hk
   suffices hs : asmC noGraph O P env ps b' = some r from
     ⟨1, (Inox.FMono.ftruth_forall _ _ _ 1 _ _ _ _).2 hs⟩
@@ -2476,12 +2488,12 @@ theorem refinesG_Forall (hO : O.Sound) {Fs : List Fact} {G : List (Id × Expr)}
     | _ => rw [hb] at ha; cases ha
   cases r with
   | false =>
-    obtain ⟨hw, vs, hvs, m, hm⟩ := (Inox.FMono.asmC_false_iff hO).1 hk
+    obtain ⟨hw, vs, hvs, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 hk
     obtain ⟨m', hm'⟩ := key vs m false hm
-    exact (Inox.FMono.asmC_false_iff hO).2 ⟨hw, vs, hvs, m', hm'⟩
+    exact (Inox.FLocal.asmC_false_iff hO).2 ⟨hw, vs, hvs, m', hm'⟩
   | true =>
-    obtain ⟨hw, ht⟩ := (Inox.FMono.asmC_true_iff hO).1 hk
-    exact (Inox.FMono.asmC_true_iff hO).2
+    obtain ⟨hw, ht⟩ := (Inox.FLocal.asmC_true_iff hO).1 hk
+    exact (Inox.FLocal.asmC_true_iff hO).2
       ⟨hw, fun vs hvs => let ⟨m, hm⟩ := ht vs hvs; key vs m true hm⟩
 
 end
@@ -2771,12 +2783,12 @@ theorem refinesT_Forall (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' 
     | _ => rw [hb] at ha; cases ha
   cases r with
   | false =>
-    obtain ⟨hw, vs, hvs, m, hm⟩ := (Inox.FMono.asmC_false_iff hO).1 hk
+    obtain ⟨hw, vs, hvs, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 hk
     obtain ⟨m', hm'⟩ := key vs m false hm
-    exact (Inox.FMono.asmC_false_iff hO).2 ⟨hw, vs, hvs, m', hm'⟩
+    exact (Inox.FLocal.asmC_false_iff hO).2 ⟨hw, vs, hvs, m', hm'⟩
   | true =>
-    obtain ⟨hw, ht⟩ := (Inox.FMono.asmC_true_iff hO).1 hk
-    exact (Inox.FMono.asmC_true_iff hO).2
+    obtain ⟨hw, ht⟩ := (Inox.FLocal.asmC_true_iff hO).1 hk
+    exact (Inox.FLocal.asmC_true_iff hO).2
       ⟨hw, fun vs hvs => let ⟨m, hm⟩ := ht vs hvs; key vs m true hm⟩
 
 theorem all_up (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {es : List Expr} {r : Bool}
@@ -2931,14 +2943,14 @@ theorem forall_ground (hO : O.Sound) {n : Nat} {ps : List Param} {c : Expr} {x y
     · cases hz
   cases y with
   | false =>
-    obtain ⟨_, vs, _, m, hm⟩ := (Inox.FMono.asmC_false_iff hO).1 ht
+    obtain ⟨_, vs, _, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 ht
     exact .inl (hinst vs m false hm)
   | true =>
     cases hi : inhabited ps with
     | false => exact .inr ⟨rfl, rfl⟩
     | true =>
-      obtain ⟨_, hall⟩ := (Inox.FMono.asmC_true_iff hO).1 ht
-      obtain ⟨vs, hvs⟩ := inhabited_vals hO ps hi env
+      obtain ⟨_, hall⟩ := (Inox.FLocal.asmC_true_iff hO).1 ht
+      obtain ⟨vs, hvs⟩ := inhabited_vals hO ps hi (capture env (.Forall ps (.BooleanLiteral true)))
       obtain ⟨m, hm⟩ := hall vs hvs
       exact .inl (hinst vs m true hm)
 

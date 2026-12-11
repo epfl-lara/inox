@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.FLocal
 import Inox.Reach
 import Inox.Bridge.SetBinders
 
@@ -118,7 +119,7 @@ theorem ev_forall (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   intro env r hE he M hw hc hV
   cases env with
   | Env tys vars =>
-  obtain ⟨_, he⟩ := Inox.FMono.asmC_inv hO he
+  obtain ⟨_, he⟩ := Inox.FLocal.asmC_inv hO he
   rcases he with ⟨rfl, vs, hp, m, hi⟩ | ⟨rfl, h3⟩
   · obtain ⟨u, rfl, hu⟩ := (pht_one hO P _ x T vs (qbinder_wf hS.data hPD hpl hB)).1 hp
     have huT : HasV D u T := hasV_of_has_type hO hS.data hPD hpl hB hu
@@ -162,7 +163,7 @@ theorem forall_at (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
         SmtValue.Boolean true := by
   cases env with
   | Env tys vars =>
-  obtain ⟨hwf, h⟩ := Inox.FMono.asmC_inv hO h
+  obtain ⟨hwf, h⟩ := Inox.FLocal.asmC_inv hO h
   rcases h with ⟨e, -⟩ | ⟨-, h3⟩
   · cases e
   have hwp := hwf [u]
@@ -660,7 +661,7 @@ theorem ev_foralls (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   have htr : tr D S Γ (.Forall (ps.map fun p => .Param p.1 p.2) b) =
       .not (exs (ptys D ps) (.not (substSmt (boundSubst (ptys D ps)) (tr D S (ps ++ Γ) b)))) := by
     simp [tr, paramPairs_map]
-  obtain ⟨_, he⟩ := Inox.FMono.asmC_inv hO he
+  obtain ⟨_, he⟩ := Inox.FLocal.asmC_inv hO he
   rcases he with ⟨rfl, vs, hp, m, hi⟩ | ⟨rfl, h3⟩
   · have hus := ((pht_bounds hO hS.data hPD hpl hB vs _).1 hp).imp fun _ _ h => h.1
     obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := vs)

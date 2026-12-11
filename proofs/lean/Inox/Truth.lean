@@ -179,6 +179,26 @@ theorem ext_subset_with_consistent {qa : Question → Bool} (hqa : O.Consistent 
     rw [ext_member_with_consistent hqa ys x (hd x (.head _)),
       ext_subset_with_consistent hqa xs ys (fun y hy => hd y (.tail _ hy))]
 
+/-- A proposition is determined in an environment as it is in what it captures of it, which its
+definition reads. -/
+theorem pd_capture {env : Env} {t : Expr} {r : Bool} (h : PD O P env t r) :
+    PD O P (capture env t) t r :=
+  ⟨h.1.of_rhs fun qa => by cases t <;> simp only [Oracle.rhsWith, capture_idem, capture_params],
+    h.2.of_rhs fun qa => by cases t <;> simp only [Oracle.rhsWith, capture_idem, capture_params]⟩
+
+theorem pd_of_capture {env : Env} {t : Expr} {r : Bool} (h : PD O P (capture env t) t r) :
+    PD O P env t r :=
+  ⟨h.1.of_rhs fun qa => by cases t <;> simp only [Oracle.rhsWith, capture_idem, capture_params],
+    h.2.of_rhs fun qa => by cases t <;> simp only [Oracle.rhsWith, capture_idem, capture_params]⟩
+
+/-- An expression whose free variables are free in `e` is determined in what `e` captures of an
+environment as it is in the environment. -/
+theorem td_capture {env : Env} {e a : Expr} {r : Bool}
+    (hs : ∀ z, occurs_free z a = true → occurs_free z e = true) (h : TD O P env a r) :
+    TD O P (capture env e) a r :=
+  ⟨h.1.of_rhs fun qa => by simp only [Oracle.rhsWith, Inox.Local.eval_capture hs],
+    h.2.of_rhs fun qa => by simp only [Oracle.rhsWith, Inox.Local.eval_capture hs]⟩
+
 /-- An expression whose value holds as `r` is determined to hold as `r`. -/
 theorem td_of_feval (hO : O.Sound) {A : Asm} {n : Int} {env : Env} {e : Expr} {v : Value}
     {r : Bool} (hv : fevalA A noGraph O P n env e = .Ok v) (hd : VD O P v r) : TD O P env e r := by
@@ -194,14 +214,14 @@ theorem td_of_feval (hO : O.Sound) {A : Asm} {n : Int} {env : Env} {e : Expr} {v
 /-- A proposition is determined to hold as its term is. -/
 theorem td_of_pd (hO : O.Sound) {env : Env} {e : Expr} {r : Bool} (hp : propForm e = true)
     (h : PD O P env e r) : TD O P env e r :=
-  td_of_feval hO (A := fun _ _ _ => none) (n := 0) (feval_propForm hp) (vd_prop h)
+  td_of_feval hO (A := fun _ _ _ => none) (n := 0) (feval_propForm hp) (vd_prop (pd_capture h))
 
 /-- A conjunction holds and fails as the truth of its operands says. -/
-theorem all_det {A : Asm} {n : Int} {env : Env} :
+theorem all_det {A : Asm} {n : Int} {env env' : Env} :
     ∀ {es : List Expr} {r : Bool},
-      (∀ e ∈ es, ∀ r, ftruthA A noGraph O P n env e = .Ok r → TD O P env e r) →
+      (∀ e ∈ es, ∀ r, ftruthA A noGraph O P n env e = .Ok r → TD O P env' e r) →
       ftruth_allA A noGraph O P n env es = .Ok r → ∀ qa, O.Consistent qa →
-        all_hold_with O qa P env es = r ∧ some_fails_with O qa P env es = !r
+        all_hold_with O qa P env' es = r ∧ some_fails_with O qa P env' es = !r
   | [], r, _, h, qa, _ => by rw [ftruth_allA] at h; cases h; exact ⟨rfl, rfl⟩
   | e :: es, r, ih, h, qa, hqa => by
     rw [ftruth_allA] at h
@@ -220,11 +240,11 @@ theorem all_det {A : Asm} {n : Int} {env : Env} :
     · cases h
 
 /-- A disjunction holds and fails as the truth of its operands says. -/
-theorem any_det {A : Asm} {n : Int} {env : Env} :
+theorem any_det {A : Asm} {n : Int} {env env' : Env} :
     ∀ {es : List Expr} {r : Bool},
-      (∀ e ∈ es, ∀ r, ftruthA A noGraph O P n env e = .Ok r → TD O P env e r) →
+      (∀ e ∈ es, ∀ r, ftruthA A noGraph O P n env e = .Ok r → TD O P env' e r) →
       ftruth_anyA A noGraph O P n env es = .Ok r → ∀ qa, O.Consistent qa →
-        some_holds_with O qa P env es = r ∧ all_fail_with O qa P env es = !r
+        some_holds_with O qa P env' es = r ∧ all_fail_with O qa P env' es = !r
   | [], r, _, h, qa, _ => by rw [ftruth_anyA] at h; cases h; exact ⟨rfl, rfl⟩
   | e :: es, r, ih, h, qa, hqa => by
     rw [ftruth_anyA] at h
@@ -287,8 +307,9 @@ theorem truth_step (hO : O.Sound) {A : Asm}
       | OutOfFuel => rw [hv] at h; cases h
     · have hp : propForm e = true := by simpa using hf
       suffices hpd : PD O P env e r from ⟨td_of_pd hO hp hpd, fun _ => hpd⟩
-      have ihT : ∀ a, sizeOf a < s → ∀ r, ftruthA A noGraph O P n env a = .Ok r → TD O P env a r :=
-        fun a ha r h => (ih a ha env r h).1
+      have ihT : ∀ a, sizeOf a < s → (∀ z, occurs_free z a = true → occurs_free z e = true) →
+          ∀ r, ftruthA A noGraph O P n env a = .Ok r → TD O P (capture env e) a r :=
+        fun a ha hs r h => td_capture hs (ih a ha env r h).1
       cases e <;> simp [propForm] at hp <;> simp at hs
       case Forall ps b =>
         rw [ftruthA] at h
@@ -297,16 +318,20 @@ theorem truth_step (hO : O.Sound) {A : Asm}
         · cases h
       case PropAnd es =>
         rw [ftruthA] at h
-        have hl : ∀ a ∈ es, ∀ r, ftruthA A noGraph O P n env a = .Ok r → TD O P env a r :=
+        have hl : ∀ a ∈ es, ∀ r, ftruthA A noGraph O P n env a = .Ok r →
+            TD O P (capture env (.PropAnd es)) a r :=
           fun a ha => ihT a (by have := List.sizeOf_lt_of_mem ha; omega)
+            fun z hz => by simp only [occurs_free]; exact Inox.Local.occurs_exprs_mem ha hz
         exact ⟨Oracle.Det.step fun qa hqa => by
             simp only [Oracle.rhsWith]; exact (all_det hl h qa hqa).1,
           Oracle.Det.step fun qa hqa => by
             simp only [Oracle.rhsWith]; exact (all_det hl h qa hqa).2⟩
       case PropOr es =>
         rw [ftruthA] at h
-        have hl : ∀ a ∈ es, ∀ r, ftruthA A noGraph O P n env a = .Ok r → TD O P env a r :=
+        have hl : ∀ a ∈ es, ∀ r, ftruthA A noGraph O P n env a = .Ok r →
+            TD O P (capture env (.PropOr es)) a r :=
           fun a ha => ihT a (by have := List.sizeOf_lt_of_mem ha; omega)
+            fun z hz => by simp only [occurs_free]; exact Inox.Local.occurs_exprs_mem ha hz
         exact ⟨Oracle.Det.step fun qa hqa => by
             simp only [Oracle.rhsWith]; exact (any_det hl h qa hqa).1,
           Oracle.Det.step fun qa hqa => by
@@ -316,7 +341,7 @@ theorem truth_step (hO : O.Sound) {A : Asm}
         split at h
         · next b hb =>
           cases h
-          have hd := ihT a (by omega) b hb
+          have hd := ihT a (by omega) (fun z hz => by simp [occurs_free, hz]) b hb
           exact ⟨Oracle.Det.step fun qa hqa => by
               simp only [Oracle.rhsWith]; exact hqa _ _ hd.2,
             Oracle.Det.step fun qa hqa => by
@@ -327,7 +352,7 @@ theorem truth_step (hO : O.Sound) {A : Asm}
         rw [ftruthA] at h
         split at h
         · next b hb =>
-          have hd := ihT l (by omega) b hb
+          have hd := ihT l (by omega) (fun z hz => by simp [occurs_free, hz]) b hb
           cases b
           · simp only [Bool.false_eq_true, dite_false] at h
             cases h
@@ -336,7 +361,7 @@ theorem truth_step (hO : O.Sound) {A : Asm}
               Oracle.Det.step fun qa hqa => by
                 simp only [Oracle.rhsWith, hqa _ _ hd.1]; simp⟩
           · simp only [dite_true] at h
-            have hd' := ihT q (by omega) r h
+            have hd' := ihT q (by omega) (fun z hz => by simp [occurs_free, hz]) r h
             exact ⟨Oracle.Det.step fun qa hqa => by
                 simp only [Oracle.rhsWith, hqa _ _ hd.1, hqa _ _ hd.2, hqa _ _ hd'.1]; simp,
               Oracle.Det.step fun qa hqa => by
@@ -350,8 +375,8 @@ theorem truth_step (hO : O.Sound) {A : Asm}
           split at h
           · next c hc =>
             cases h
-            have hd := ihT l (by omega) b hb
-            have hd' := ihT q (by omega) c hc
+            have hd := ihT l (by omega) (fun z hz => by simp [occurs_free, hz]) b hb
+            have hd' := ihT q (by omega) (fun z hz => by simp [occurs_free, hz]) c hc
             exact ⟨Oracle.Det.step fun qa hqa => by
                 simp only [Oracle.rhsWith, hqa _ _ hd.1, hqa _ _ hd.2, hqa _ _ hd'.1,
                   hqa _ _ hd'.2]
@@ -368,16 +393,16 @@ theorem truth_step (hO : O.Sound) {A : Asm}
         rw [ftruthA] at h
         split at h
         · next x hx =>
-          have hd := ihT c (by omega) x hx
+          have hd := ihT c (by omega) (fun z hz => by simp [occurs_free, hz]) x hx
           cases x
           · simp only [Bool.false_eq_true, dite_false] at h
-            have hd' := ihT b (by omega) r h
+            have hd' := ihT b (by omega) (fun z hz => by simp [occurs_free, hz]) r h
             exact ⟨Oracle.Det.step fun qa hqa => by
                 simp only [Oracle.rhsWith, hqa _ _ hd.1, hqa _ _ hd.2, hqa _ _ hd'.1]; simp,
               Oracle.Det.step fun qa hqa => by
                 simp only [Oracle.rhsWith, hqa _ _ hd.1, hqa _ _ hd.2, hqa _ _ hd'.2]; simp⟩
           · simp only [dite_true] at h
-            have hd' := ihT a (by omega) r h
+            have hd' := ihT a (by omega) (fun z hz => by simp [occurs_free, hz]) r h
             exact ⟨Oracle.Det.step fun qa hqa => by
                 simp only [Oracle.rhsWith, hqa _ _ hd.1, hqa _ _ hd.2, hqa _ _ hd'.1]; simp,
               Oracle.Det.step fun qa hqa => by
@@ -395,6 +420,8 @@ theorem truth_step (hO : O.Sound) {A : Asm}
               cases h
               have hl := feval_sound ha
               have hr := feval_sound hb
+              rw [← Inox.Local.eval_capture (e := .ExtEquals l q)
+                (fun z hz => by simp [occurs_free, hz])] at hl hr
               exact ⟨Oracle.Det.step fun qa hqa => by
                   simp only [Oracle.rhsWith]
                   rw [ex_eval2_eq hO hl hr]
@@ -468,10 +495,15 @@ theorem asmD_pd (hO : O.Sound) :
     ∀ (d : Depth) (env : Env) (ps : List Param) (b : Expr) (r : Bool),
       asmD noGraph O P d env ps b = some r → PD O P env (.Forall ps b) r
   | .zero, env, ps, b, r, h => by simp [asmD] at h
-  | .node g, env, ps, b, r, h => by
+  | .node g, env0, ps, b, r, h => by
     obtain ⟨hw, hc⟩ := asmD_node_inv h
+    obtain ⟨penv, hpe⟩ : ∃ penv, capture env0 (.Forall ps (.BooleanLiteral true)) = penv :=
+      ⟨_, rfl⟩
+    obtain ⟨env, he⟩ : ∃ env, capture env0 (.Forall ps b) = env := ⟨_, rfl⟩
+    rw [hpe] at hw hc
+    rw [he] at hc
     have hpht : ∀ vs qa, O.Consistent qa →
-        qa (.params_have_types P env vs ps) = O.params_have_types P env vs ps :=
+        qa (.params_have_types P penv vs ps) = O.params_have_types P penv vs ps :=
       fun vs qa hqa => hqa _ _ (hO.det_answer (hw vs))
     -- What an instance says is determined, by the induction hypothesis.
     have hinst : ∀ vs m x, ftinstanceA (asmD noGraph O P (g env ps b vs)) noGraph O P m env ps
@@ -491,7 +523,7 @@ theorem asmD_pd (hO : O.Sound) :
     rcases hc with ⟨rfl, vs, hvs, m, hm⟩ | ⟨rfl, ht⟩
     · obtain ⟨tys, vars, bs, rfl, hbs, hd⟩ := hinst vs m false hm
       refine ⟨Oracle.Det.step fun qa hqa => ?_, Oracle.Det.step fun qa hqa => ?_⟩
-      · simp only [Oracle.rhsWith]
+      · simp only [Oracle.rhsWith, hpe, he]
         refine decide_eq_false fun hall => ?_
         -- The instance fails: it has a value that fails, which doesn't hold.
         have h1 := hd.1.rhs hqa
@@ -505,14 +537,14 @@ theorem asmD_pd (hO : O.Sound) :
           · exact absurd ⟨fuel, v, by simp [hv.1, hx]⟩ (of_decide_eq_false h1)
         have := hall vs fuel v
         simp [hpht vs qa hqa, hvs, hbs, hv.1, hh] at this
-      · simp only [Oracle.rhsWith]
+      · simp only [Oracle.rhsWith, hpe, he]
         refine decide_eq_true ⟨vs, ?_⟩
         simp [hpht vs qa hqa, hvs, hbs, hqa _ _ hd.2]
     · refine ⟨Oracle.Det.step fun qa hqa => ?_, Oracle.Det.step fun qa hqa => ?_⟩
-      · simp only [Oracle.rhsWith]
+      · simp only [Oracle.rhsWith, hpe, he]
         refine decide_eq_true fun vs fuel r => ?_
         rw [hpht vs qa hqa]
-        cases hvs : O.params_have_types P env vs ps
+        cases hvs : O.params_have_types P penv vs ps
         · rfl
         · obtain ⟨m, hm⟩ := ht vs hvs
           obtain ⟨tys, vars, bs, rfl, hbs, hd⟩ := hinst vs m true hm
@@ -536,10 +568,10 @@ theorem asmD_pd (hO : O.Sound) :
           · split
             · rfl
             · exact hqa _ _ hd.1
-      · simp only [Oracle.rhsWith, Bool.not_true]
+      · simp only [Oracle.rhsWith, Bool.not_true, hpe, he]
         refine decide_eq_false fun ⟨vs, hex⟩ => ?_
         rw [hpht vs qa hqa] at hex
-        cases hvs : O.params_have_types P env vs ps
+        cases hvs : O.params_have_types P penv vs ps
         · rw [hvs] at hex; cases hex
         · obtain ⟨m, hm⟩ := ht vs hvs
           obtain ⟨tys, vars, bs, rfl, hbs, hd⟩ := hinst vs m true hm

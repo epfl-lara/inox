@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Simplified
+import Inox.FLocal
 
 /-!
 # Steps of the rule `beta`
@@ -35,10 +36,17 @@ theorem betaLet_refines {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fac
     | Env tys vars =>
     cases ha : fevalA (asmC noGraph O P) noGraph O P fuel (Env.Env tys vars) a with
     | Ok va =>
-      simp only [fevalA, feval_listA, ha, fapplyA] at hv
+      simp only [fevalA, feval_listA, ha, capture, fapplyA] at hv
       by_cases hf : fuel ≤ 0
       · simp [hf] at hv
       · simp only [hf, dite_false, param_ids, bind_all, append_env] at hv
+        -- The lambda captures the variables free in it, which the body reads but the parameter.
+        have hcap : Inox.Local.Agree (.Lambda [.Param x T] b)
+            (trim_vars (.Lambda [.Param x T] b) [] vars) vars := by
+          unfold Inox.Local.Agree
+          simp only [Inox.Local.trim_eq, Inox.Local.tr_tr (fun _ h => h)]
+        rw [Inox.FLocal.feval_local (hcap.bind x va fun z hz hne => by
+          simp [occurs_free, occurs_free_params, param_ids, mem_id, hz, hne])] at hv
         have hm := (Inox.FMono.feval_mono_all (A := asmC noGraph O P) (G := noGraph) hO
           (show fuel - 1 ≤ fuel by omega) b
           (Env.Env tys (append_env [Binding.Binding x va] vars))).ok (by simpa [append_env] using hv)

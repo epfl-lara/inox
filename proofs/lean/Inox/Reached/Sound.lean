@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.FLocal
 import Inox.Reached.Fields
 import Inox.QuantSubst
 
@@ -1479,7 +1480,7 @@ theorem bodyForall_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
     intro y U hy v hv
     obtain ⟨u', hu', hu'T⟩ := bind_lookup s.params vs bs hbs hvs y U hy
     rw [lookup_var_det hv hu']; exact hu'T
-  obtain ⟨_, hF⟩ := Inox.FMono.asmC_inv hO hF
+  obtain ⟨_, hF⟩ := Inox.FLocal.asmC_inv hO hF
   rcases hF with ⟨hF, _⟩ | ⟨_, h3⟩
   · cases hF
   · obtain ⟨k, hi⟩ := h3 [u]

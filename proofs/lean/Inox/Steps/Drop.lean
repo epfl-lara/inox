@@ -272,8 +272,8 @@ theorem dropCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fac
     obtain ⟨⟨hb, hav⟩, hin⟩ := h
     rw [← exprEq_eq _ _ _ hb]
     rw [Inox.FMono.ftruth_forall] at ht
-    have key : ∀ vs m, O.params_have_types P env vs ps = true →
-        ftinstance noGraph O P m env ps vs b = ftruth noGraph O P m env b := by
+    have key : ∀ vs m, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps
+        = true → ftinstance noGraph O P m env ps vs b = ftruth noGraph O P m env b := by
       intro vs m hvs
       obtain ⟨bs, hbs⟩ := bind_of_length (param_ids ps) vs
         (by rw [param_ids_length]; exact params_length hO hvs)
@@ -284,11 +284,11 @@ theorem dropCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fac
         (by rw [Inox.Scoped.bind_all_keys hbs]; exact hx)) hav
     cases r with
     | false =>
-      obtain ⟨_, vs, hvs, m, hm⟩ := (Inox.FMono.asmC_false_iff hO).1 ht
+      obtain ⟨_, vs, hvs, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 ht
       exact ⟨m, (key vs m hvs) ▸ hm⟩
     | true =>
-      obtain ⟨_, hall⟩ := (Inox.FMono.asmC_true_iff hO).1 ht
-      obtain ⟨vs, hvs⟩ := inhab_vals hO ps hin env
+      obtain ⟨_, hall⟩ := (Inox.FLocal.asmC_true_iff hO).1 ht
+      obtain ⟨vs, hvs⟩ := inhab_vals hO ps hin (capture env (.Forall ps (.BooleanLiteral true)))
       obtain ⟨m, hm⟩ := hall vs hvs
       exact ⟨m, (key vs m hvs) ▸ hm⟩
   · cases h

@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.FLocal
 import Inox.Reached
 import Inox.Input
 import Inox.Lowered
@@ -2908,7 +2909,7 @@ theorem neverTop_sound {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
       · next ps body =>
         simp only [Bool.and_eq_true] at h
         rw [Inox.FMono.ftruth_forall] at hv
-        obtain ⟨_, ht⟩ := (Inox.FMono.asmC_true_iff hO).1 hv
+        obtain ⟨_, ht⟩ := (Inox.FLocal.asmC_true_iff hO).1 hv
         obtain ⟨m, hm⟩ := ht _ (pht_inhabitants hO hTW hPf ps vars h.1)
         simp only [ftinstanceA] at hm
         split at hm

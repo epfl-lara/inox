@@ -2,6 +2,7 @@
 import Inox.Lowered.Eval
 import Inox.Lowered.FpRange
 import Inox.Lowered.FpToInt
+import Inox.FLocal
 
 namespace Inox.Lowered
 
@@ -4392,13 +4393,13 @@ theorem lowers_asm (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     cases env' with
     | Env tys' vars' =>
     have inst : ∀ w, primOf T w = true → ∀ (c : Bool) (m : Int),
-        ftinstanceA (asmD noGraph O Ps (g (.Env tys vars) [.Param x T] b [w])) noGraph O Ps m
+        ftinstanceA (asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall [.Param x T] b)) [.Param x T] b [w])) noGraph O Ps m
           (.Env tys vars) [.Param x T] [w] b = .Ok c →
         ∃ m', ftinstance G O P m' (.Env tys' vars') [.Param x' T] [w] b' = .Ok c := by
       intro w hw c m hm
       rw [ftinstance_one] at hm
       obtain ⟨hk, hp⟩ := has_primOf (K := S.kinds) (Cd := Cd) hT hw
-      have both := lowers_both (A := asmD noGraph O Ps (g (.Env tys vars) [.Param x T] b [w]))
+      have both := lowers_both (A := asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall [.Param x T] b)) [.Param x T] b [w]))
         hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT (Inox.FMono.asmD_le_asmC hO _)
         (fun hT' hnr' hb' B' e1 e2 hΓ' hTy' r' hr' => ih _ _ _ [w] hT' hnr' hb' B' e1 e2 hΓ' hTy' r' hr')
         m.toNat hb
@@ -4409,12 +4410,14 @@ theorem lowers_asm (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       exact ⟨max m B', by rw [ftinstance_one]; exact em _ (Int.le_refl _)⟩
     rcases hc with ⟨rfl, vs, hvs, m, hm⟩ | ⟨rfl, hall⟩
     · obtain ⟨w, rfl, hw⟩ := (pht_one hO hT vs).mp hvs
+      rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
       obtain ⟨m', hm'⟩ := inst w hw _ _ hm
-      exact (Inox.FMono.asmC_false_iff hO).2
+      exact (Inox.FLocal.asmC_false_iff hO).2
         ⟨pht_one_wf hO hT, [w], (pht_one hO hT _).mpr ⟨w, rfl, hw⟩, m', hm'⟩
-    · refine (Inox.FMono.asmC_true_iff hO).2 ⟨pht_one_wf hO hT, fun vs hvs => ?_⟩
+    · refine (Inox.FLocal.asmC_true_iff hO).2 ⟨pht_one_wf hO hT, fun vs hvs => ?_⟩
       obtain ⟨w, rfl, hw⟩ := (pht_one hO hT vs).mp hvs
       obtain ⟨m, hm⟩ := hall [w] ((pht_one hO hT _).mpr ⟨w, rfl, hw⟩)
+      rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
       exact inst w hw _ _ hm
 
 /-- Where an expression of the input evaluates to a value with some fuel, the expression that it

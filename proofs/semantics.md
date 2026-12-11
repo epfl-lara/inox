@@ -83,9 +83,9 @@ A bit-vector of `width` bits holds them as the integer `bits`, with
 A closure is a function value: the parameters and body of a `Lambda`, and the
 part of the environment in which it was evaluated that the lambda uses: its
 free variables, and the types (see Captured environments below). A
-proposition is a propositional term and the environment in which it was
-evaluated, types included: evaluation doesn't decide whether it holds (see
-Propositions below).
+proposition is, in the same way, a propositional term and that part of its
+environment: evaluation doesn't decide whether it holds (see Propositions
+below).
 
 A set is the list of its elements, without repetitions, in any order. A bag
 is a list of elements, without repetitions, each with its multiplicity, which
@@ -2695,7 +2695,9 @@ instances that get stuck or don't terminate don't count, so that a quantifier
 whose body gets stuck on every value holds, as `x => error` is in every
 function type. Under `TotalFunctions`, each instance must have a value, as each
 function value must, and a quantifier with an instance that has none does
-neither. The negation of a
+neither. A proposition reads only the bindings of its free variables, which it
+takes from its environment as a lambda captures them, so its truth is the same
+in all the environments that agree on them. The negation of a
 proposition holds when the proposition fails, not when it merely doesn't
 hold: the negation of a conjunction whose operand gets stuck doesn't hold
 either. The connectives read their
@@ -2709,13 +2711,13 @@ types: a refinement holds when its predicate does, and the predicate may be a
 proposition that quantifies over this refinement.
 
 ```inox-sem
-(case eval (Forall params body) (Ok (PropV e env)))
-(case eval (PropAnd exprs) (Ok (PropV e env)))
-(case eval (PropOr exprs) (Ok (PropV e env)))
-(case eval (PropImplies lhs rhs) (Ok (PropV e env)))
-(case eval (PropNot expr) (Ok (PropV e env)))
-(case eval (PropEquals lhs rhs) (Ok (PropV e env)))
-(case eval (PropIf cond thenn elze) (Ok (PropV e env)))
+(case eval (Forall params body) (Ok (PropV e (capture env e))))
+(case eval (PropAnd exprs) (Ok (PropV e (capture env e))))
+(case eval (PropOr exprs) (Ok (PropV e (capture env e))))
+(case eval (PropImplies lhs rhs) (Ok (PropV e (capture env e))))
+(case eval (PropNot expr) (Ok (PropV e (capture env e))))
+(case eval (PropEquals lhs rhs) (Ok (PropV e (capture env e))))
+(case eval (PropIf cond thenn elze) (Ok (PropV e (capture env e))))
 
 (case eval (PropAssume pred body)
   (eval P fuel env body))
@@ -2735,76 +2737,80 @@ proposition that quantifies over this refinement.
     (_ false)))
 
 (define (prop-holds (P Program) (env Env) (t Expr)) Bool
-  (match t
-    ;; as a function is in a pi type: each value of the body for values of the
-    ;; parameters' types holds, and under `TotalFunctions` each instance has one
-    ((Forall params body)
-      (forall ((vs (List Value)) (fuel Int) (r Value))
-        (or (not (params-have-types P env vs params))
-          (match env
-            ((Env tys vars)
-              (match (bind-all (param-ids params) vs)
-                ((Ok bs)
-                  (and
-                    (or (not (= (eval P fuel (Env tys (append-env bs vars)) body) (Ok r)))
-                      (value-holds P r))
-                    (match P
-                      ((Program _ _ _ _ _ (PartialFunctions)) true)
-                      ((Program _ _ _ _ _ (TotalFunctions))
-                        (holds P (Env tys (append-env bs vars)) body)))))
-                (_ false)))))))
-    ((PropAnd es) (all-hold P env es))
-    ((PropOr es) (some-holds P env es))
-    ((PropImplies l r) (or (fails P env l) (and (holds P env l) (holds P env r))))
-    ((PropNot a) (fails P env a))
-    ((PropEquals l r)
-      (or (and (holds P env l) (holds P env r)) (and (fails P env l) (fails P env r))))
-    ((PropIf c a b)
-      (or (and (holds P env c) (holds P env a)) (and (fails P env c) (holds P env b))))
-    ((ExtEquals l r)
-      (exists ((fuel Int) (a Value) (b Value))
-        (and (and (= (eval P fuel env l) (Ok a)) (= (eval P fuel env r) (Ok b))) (ext-equal P a b))))
-    ((ExtElementOfSet l r)
-      (exists ((fuel Int) (a Value) (base Type) (xs (List Value)))
-        (and (and (= (eval P fuel env l) (Ok a)) (= (eval P fuel env r) (Ok (SetV base xs))))
-          (ext-member P xs a))))
-    ((ExtSubsetOf l r)
-      (exists ((fuel Int) (b1 Type) (xs (List Value)) (b2 Type) (ys (List Value)))
-        (and (and (= (eval P fuel env l) (Ok (SetV b1 xs))) (= (eval P fuel env r) (Ok (SetV b2 ys))))
-          (ext-subset P xs ys))))
-    (_ false)))
+  ;; a proposition reads only what it captures of its environment
+  (let ((cenv (capture env t)))
+    (match t
+      ;; as a function is in a pi type: each value of the body for values of the
+      ;; parameters' types holds, and under `TotalFunctions` each instance has one
+      ((Forall params body)
+        (forall ((vs (List Value)) (fuel Int) (r Value))
+          (or (not (params-have-types P (capture env (Forall params (BooleanLiteral true))) vs params))
+            (match cenv
+              ((Env tys vars)
+                (match (bind-all (param-ids params) vs)
+                  ((Ok bs)
+                    (and
+                      (or (not (= (eval P fuel (Env tys (append-env bs vars)) body) (Ok r)))
+                        (value-holds P r))
+                      (match P
+                        ((Program _ _ _ _ _ (PartialFunctions)) true)
+                        ((Program _ _ _ _ _ (TotalFunctions))
+                          (holds P (Env tys (append-env bs vars)) body)))))
+                  (_ false)))))))
+      ((PropAnd es) (all-hold P cenv es))
+      ((PropOr es) (some-holds P cenv es))
+      ((PropImplies l r) (or (fails P cenv l) (and (holds P cenv l) (holds P cenv r))))
+      ((PropNot a) (fails P cenv a))
+      ((PropEquals l r)
+        (or (and (holds P cenv l) (holds P cenv r)) (and (fails P cenv l) (fails P cenv r))))
+      ((PropIf c a b)
+        (or (and (holds P cenv c) (holds P cenv a)) (and (fails P cenv c) (holds P cenv b))))
+      ((ExtEquals l r)
+        (exists ((fuel Int) (a Value) (b Value))
+          (and (and (= (eval P fuel cenv l) (Ok a)) (= (eval P fuel cenv r) (Ok b))) (ext-equal P a b))))
+      ((ExtElementOfSet l r)
+        (exists ((fuel Int) (a Value) (base Type) (xs (List Value)))
+          (and (and (= (eval P fuel cenv l) (Ok a)) (= (eval P fuel cenv r) (Ok (SetV base xs))))
+            (ext-member P xs a))))
+      ((ExtSubsetOf l r)
+        (exists ((fuel Int) (b1 Type) (xs (List Value)) (b2 Type) (ys (List Value)))
+          (and (and (= (eval P fuel cenv l) (Ok (SetV b1 xs))) (= (eval P fuel cenv r) (Ok (SetV b2 ys))))
+            (ext-subset P xs ys))))
+      (_ false))))
 
 (define (prop-fails (P Program) (env Env) (t Expr)) Bool
-  (match t
-    ((Forall params body)
-      (exists ((vs (List Value)))
-        (and (params-have-types P env vs params)
-          (match env
-            ((Env tys vars)
-              (match (bind-all (param-ids params) vs)
-                ((Ok bs) (fails P (Env tys (append-env bs vars)) body))
-                (_ false)))))))
-    ((PropAnd es) (some-fails P env es))
-    ((PropOr es) (all-fail P env es))
-    ((PropImplies l r) (and (holds P env l) (fails P env r)))
-    ((PropNot a) (holds P env a))
-    ((PropEquals l r)
-      (or (and (holds P env l) (fails P env r)) (and (fails P env l) (holds P env r))))
-    ((PropIf c a b)
-      (or (and (holds P env c) (fails P env a)) (and (fails P env c) (fails P env b))))
-    ((ExtEquals l r)
-      (exists ((fuel Int) (a Value) (b Value))
-        (and (and (= (eval P fuel env l) (Ok a)) (= (eval P fuel env r) (Ok b)))
-          (not (ext-equal P a b)))))
-    ((ExtElementOfSet l r)
-      (exists ((fuel Int) (a Value) (base Type) (xs (List Value)))
-        (and (and (= (eval P fuel env l) (Ok a)) (= (eval P fuel env r) (Ok (SetV base xs))))
-          (not (ext-member P xs a)))))
-    ((ExtSubsetOf l r)
-      (exists ((fuel Int) (b1 Type) (xs (List Value)) (b2 Type) (ys (List Value)))
-        (and (and (= (eval P fuel env l) (Ok (SetV b1 xs))) (= (eval P fuel env r) (Ok (SetV b2 ys))))
-          (not (ext-subset P xs ys)))))
-    (_ false)))
+  ;; a proposition reads only what it captures of its environment
+  (let ((cenv (capture env t)))
+    (match t
+      ((Forall params body)
+        (exists ((vs (List Value)))
+          (and (params-have-types P (capture env (Forall params (BooleanLiteral true))) vs params)
+            (match cenv
+              ((Env tys vars)
+                (match (bind-all (param-ids params) vs)
+                  ((Ok bs) (fails P (Env tys (append-env bs vars)) body))
+                  (_ false)))))))
+      ((PropAnd es) (some-fails P cenv es))
+      ((PropOr es) (all-fail P cenv es))
+      ((PropImplies l r) (and (holds P cenv l) (fails P cenv r)))
+      ((PropNot a) (holds P cenv a))
+      ((PropEquals l r)
+        (or (and (holds P cenv l) (fails P cenv r)) (and (fails P cenv l) (holds P cenv r))))
+      ((PropIf c a b)
+        (or (and (holds P cenv c) (fails P cenv a)) (and (fails P cenv c) (fails P cenv b))))
+      ((ExtEquals l r)
+        (exists ((fuel Int) (a Value) (b Value))
+          (and (and (= (eval P fuel cenv l) (Ok a)) (= (eval P fuel cenv r) (Ok b)))
+            (not (ext-equal P a b)))))
+      ((ExtElementOfSet l r)
+        (exists ((fuel Int) (a Value) (base Type) (xs (List Value)))
+          (and (and (= (eval P fuel cenv l) (Ok a)) (= (eval P fuel cenv r) (Ok (SetV base xs))))
+            (not (ext-member P xs a)))))
+      ((ExtSubsetOf l r)
+        (exists ((fuel Int) (b1 Type) (xs (List Value)) (b2 Type) (ys (List Value)))
+          (and (and (= (eval P fuel cenv l) (Ok (SetV b1 xs))) (= (eval P fuel cenv r) (Ok (SetV b2 ys))))
+            (not (ext-subset P xs ys)))))
+      (_ false))))
 
 ;; an expression fails when it has a value that does
 (define (fails (P Program) (env Env) (prop Expr)) Bool
@@ -2846,7 +2852,7 @@ values of sorts without an equality of their own, are equal when their parts
 are, and other values when `value-eq` says so.
 
 ```inox-sem
-(case eval (ExtEquals lhs rhs) (Ok (PropV e env)))
+(case eval (ExtEquals lhs rhs) (Ok (PropV e (capture env e))))
 
 (define (ext-equal (P Program) (a Value) (b Value)) Bool
   (match a
@@ -2892,14 +2898,14 @@ closure is in a set. So is whether a set of such values is a subset of another
 the second, and fails when one isn't.
 
 ```inox-sem
-(case eval (ExtElementOfSet elem set) (Ok (PropV e env)))
+(case eval (ExtElementOfSet elem set) (Ok (PropV e (capture env e))))
 
 (define (ext-member (P Program) (xs (List Value)) (v Value)) Bool
   (match xs
     ((Nil) false)
     ((Cons x rest) (or (ext-equal P v x) (ext-member P rest v)))))
 
-(case eval (ExtSubsetOf lhs rhs) (Ok (PropV e env)))
+(case eval (ExtSubsetOf lhs rhs) (Ok (PropV e (capture env e))))
 
 (define (ext-subset (P Program) (xs (List Value)) (ys (List Value))) Bool
   (match xs
@@ -2909,12 +2915,12 @@ the second, and fails when one isn't.
 
 ## Captured environments
 
-A lambda evaluates to a closure that holds the part of the environment that
-the lambda uses: the bindings of its free variables, without those that other
-bindings hide, and the types. Closures of the same lambda are then equal where
-its free variables have the same values, whatever else is in scope, and the
-bindings keep their order, so that looking up a variable of the lambda finds
-what it found in the whole environment. `occurs-free x e` holds when the variable `x` occurs in `e`
+A lambda or a proposition evaluates to a value that holds its term and the
+part of the environment that the term uses: the bindings of its free
+variables, without those that other bindings hide, and the types. Values of
+the same term are then equal where its free variables have the same values,
+whatever else is in scope, and the bindings keep their order, so that looking
+up a variable of the term finds what it found in the whole environment. `occurs-free x e` holds when the variable `x` occurs in `e`
 outside the binders of `x`: `Let`, the parameters of `Lambda`, `Forall`,
 `PiType` and `SigmaType`, each of which also scopes over the types of the
 parameters after it, and the variable of a `RefinementType`.
@@ -3375,8 +3381,7 @@ parameters after it, and the variable of a `RefinementType`.
 Evaluation gives a lambda the closure of its parameters, its body and the
 values of its free variables: `x => x` and `y => y` evaluate to two closures,
 and so does `x => y` where `y` has two different values that are equivalent.
-Nothing in the semantics tells such closures apart, as it never compares
-closures as texts: evaluation
+Nothing in the semantics tells such closures apart, as it never compares closures as texts: evaluation
 doesn't compare them, and their propositional equality compares them on their
 inputs.
 

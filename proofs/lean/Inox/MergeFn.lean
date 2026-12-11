@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.FLocal
 import Inox.Lowered
 import Inox.Bridge
 import Inox.ClassCodes
@@ -586,7 +587,7 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
     | nil => wf_leaf
     | cons v rest =>
       exact wf_params_cons (hO.det_answer (hTW _ v)) fun _ => by cases rest <;> wf_leaf
-  have hfa := Inox.FMono.asmC_true hO hw (fun vs hvs => ⟨fuel - 1, hq vs hvs⟩)
+  have hfa := Inox.FLocal.asmC_true hO hw (fun vs hvs => ⟨fuel - 1, hq vs hvs⟩)
   rw [mergeBody, fevalA, (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).2 hfa]
   simp only [if_true]
   exact hcall _ []

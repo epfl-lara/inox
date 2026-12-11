@@ -2,6 +2,7 @@
 import Inox.Bags
 import Inox.Typing
 import Inox.FSound
+import Inox.FLocal
 
 /-!
 # What the encoder of bags makes of a program
@@ -3869,11 +3870,13 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
     | Env tys' vars' =>
     cases henc with
     | @forall_ _ _ _ _ _ ks kb hk hkb hb =>
-      have g' := params_same hB hSo hk tys tys' vars vars' hT.1 hT.2
-      have hwP := params_ok_wf hO hB.sortsP hSo.1 hB.simple hk tys' vars' hT.2
+      have g' := params_same hB hSo hk tys tys' (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars)
+        (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars') hT.1 hT.2
+      have hwP := params_ok_wf hO hB.sortsP hSo.1 hB.simple hk tys'
+        (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars') hT.2
       have inst : ∀ vs, Rel O P N K E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs) →
           ∀ (c : Bool) (m : Int),
-            ftinstanceA (asmD noGraph O Ps (g (.Env tys vars) ps body vs)) noGraph O Ps m
+            ftinstanceA (asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps body)) ps body vs)) noGraph O Ps m
               (.Env tys vars) ps vs body = .Ok c →
             ∃ m', ftinstance noGraph O P m' (.Env tys' vars') ps vs body' = .Ok c := by
         intro vs hg c m hm
@@ -3881,7 +3884,7 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
         split at hm
         · next bs hbs =>
           obtain ⟨bs', hbs', hl, hn⟩ := rel_bind_app vars vars' hg hbs
-          have both := encodes_both (A := asmD noGraph O Ps (g (.Env tys vars) ps body vs))
+          have both := encodes_both (A := asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps body)) ps body vs))
             hB hSo hF (ih _ _ _ vs) m.toNat hb
           have hΓ' : ∀ x k, (((param_ids ps).zip ks).lookup x).or (Γ x) = some k →
               ∃ v v', lookup_var (env_vars (.Env tys (append_env bs vars))) x = .Ok v ∧
@@ -3904,13 +3907,22 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
         · cases hm
         · cases hm
       rcases hc with ⟨rfl, vs, hvs, m, hm⟩ | ⟨rfl, hall⟩
-      · obtain ⟨m', hm'⟩ := inst vs ((g' vs).2 hvs) _ _ hm
-        exact (Inox.FMono.asmC_false_iff hO).2
-          ⟨hwP, vs, by rw [← (g' vs).1]; exact hvs, m', hm'⟩
-      · refine (Inox.FMono.asmC_true_iff hO).2 ⟨hwP, fun vs hvs => ?_⟩
-        have hvs' : O.params_have_types Ps (.Env tys vars) vs ps = true := by
+      · rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
+        simp only [capture] at hvs
+        obtain ⟨m', hm'⟩ := inst vs ((g' vs).2 hvs) _ _ hm
+        refine (Inox.FMono.asmC_false_iff hO).2 ?_
+        simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local]
+        simp only [capture]
+        exact ⟨hwP, vs, by rw [← (g' vs).1]; exact hvs, m', hm'⟩
+      · refine (Inox.FMono.asmC_true_iff hO).2 ?_
+        simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local]
+        simp only [capture]
+        refine ⟨hwP, fun vs hvs => ?_⟩
+        have hvs' : O.params_have_types Ps (.Env tys (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars)) vs ps
+            = true := by
           rw [(g' vs).1]; exact hvs
-        obtain ⟨m, hm⟩ := hall vs hvs'
+        obtain ⟨m, hm⟩ := hall vs (by simpa only [capture] using hvs')
+        rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
         exact inst vs ((g' vs).2 hvs') _ _ hm
     | @forallUnused _ _ _ _ _ kb hps hnf hkb hb =>
       have r1 : O.resolve tys Te = T0 := by
@@ -3921,12 +3933,16 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
         have := hT.2
         simp only [hO.resolve_all, env_types, List.cons.injEq] at this
         exact this.1
-      obtain ⟨vsS, hvsS⟩ := params_inhab hO hB.simple Ps tys r1 ps hps vars
-      obtain ⟨vsP, hvsP⟩ := params_inhab hO hB.simple P tys' r2 ps hps vars'
-      have hwP := fun vs => params_inhab_wf hO P hB.simple tys' r2 ps hps hnf vars' vs
-      have inst : ∀ vs vs', O.params_have_types P (.Env tys' vars') vs' ps = true →
+      obtain ⟨vsS, hvsS⟩ := params_inhab hO hB.simple Ps tys r1 ps hps
+        (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars)
+      obtain ⟨vsP, hvsP⟩ := params_inhab hO hB.simple P tys' r2 ps hps
+        (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars')
+      have hwP := fun vs => params_inhab_wf hO P hB.simple tys' r2 ps hps hnf
+        (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars') vs
+      have inst : ∀ vs vs', O.params_have_types P (.Env tys' (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars'))
+          vs' ps = true →
           ∀ (c : Bool) (m : Int),
-            ftinstanceA (asmD noGraph O Ps (g (.Env tys vars) ps body vs)) noGraph O Ps m
+            ftinstanceA (asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps body)) ps body vs)) noGraph O Ps m
               (.Env tys vars) ps vs body = .Ok c →
             ∃ m', ftinstance noGraph O P m' (.Env tys' vars') ps vs' body' = .Ok c := by
         intro vs vs' hg c m hm
@@ -3935,7 +3951,7 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
         simp only [ftinstanceA] at hm ⊢
         split at hm
         · next bs hbs =>
-          have both := encodes_both (A := asmD noGraph O Ps (g (.Env tys vars) ps body vs))
+          have both := encodes_both (A := asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps body)) ps body vs))
             hB hSo hF (ih _ _ _ vs) m.toNat hb
           have hΓ' : ∀ x k, (if x ∈ param_ids ps then none else Γ x) = some k →
               ∃ v v', lookup_var (env_vars (.Env tys (append_env bs vars))) x = .Ok v ∧
@@ -3959,10 +3975,18 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
         · cases hm
         · cases hm
       rcases hc with ⟨rfl, vs, hvs, m, hm⟩ | ⟨rfl, hall⟩
-      · obtain ⟨m', hm'⟩ := inst vs vsP hvsP _ _ hm
-        exact (Inox.FMono.asmC_false_iff hO).2 ⟨hwP, vsP, hvsP, m', hm'⟩
-      · refine (Inox.FMono.asmC_true_iff hO).2 ⟨hwP, fun vs hvs => ?_⟩
-        obtain ⟨m, hm⟩ := hall vsS hvsS
+      · rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
+        obtain ⟨m', hm'⟩ := inst vs vsP hvsP _ _ hm
+        refine (Inox.FMono.asmC_false_iff hO).2 ?_
+        simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local]
+        simp only [capture]
+        exact ⟨hwP, vsP, hvsP, m', hm'⟩
+      · refine (Inox.FMono.asmC_true_iff hO).2 ?_
+        simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local]
+        simp only [capture]
+        refine ⟨hwP, fun vs hvs => ?_⟩
+        obtain ⟨m, hm⟩ := hall vsS (by simpa only [capture] using hvsS)
+        rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
         exact inst vsS vs hvs _ _ hm
 
 /-- An encoded expression evaluates, with enough fuel, to a value that relates to the value of
