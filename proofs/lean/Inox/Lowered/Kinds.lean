@@ -1177,9 +1177,9 @@ def inlineCtx (Γ : Id → Option (Expr × LK)) (ps : List Id) (es : List Expr) 
 /-- The variables of the body of a lambda that is applied to the arguments `es`: each of its
 parameters `ps` is as in `inlineCtx`, and the other variables, which it captures, are those of
 `Γ`. -/
-def betaCtx (Γ : Id → Option (Expr × LK)) (ps : List Id) (es : List Expr) :
+def betaCtx (Γ : Id → Option (Expr × LK)) (ps : List Id) (es : List Expr) (l : Expr) :
     Id → Option (Expr × LK) :=
-  fun z => if z ∈ ps then inlineCtx Γ ps es z else Γ z
+  fun z => if z ∈ ps then inlineCtx Γ ps es z else if occurs_free z l = true then Γ z else none
 
 theorem lookup_append_of {z : Id} {w : Value} :
     ∀ {bs : List Binding} (vars : List Binding), lookup_var bs z = .Ok w →

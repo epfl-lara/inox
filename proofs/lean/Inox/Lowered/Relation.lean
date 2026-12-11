@@ -676,7 +676,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         | none => false
       | _ => false
     | .Application (.Lambda ps b) es, e' =>
-      lowersCheck S n (betaCtx Γ (param_ids ps) es) b e' k
+      lowersCheck S n (betaCtx Γ (param_ids ps) es (.Lambda ps b)) b e' k
     | .Application (.FunctionInvocation f _ []) es, e' =>
       match S.inl f with
       | some ([], .Lambda ps b) =>
@@ -889,7 +889,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       match S.lams c with
       | some (ps0, b0, h, m, caps) =>
         exprEq 10000 (.Lambda ps0 b0) (.Lambda ps b) && Sub (.fn h m) k && caps.all fun p =>
-          match Γ p.1 with
+          occurs_free p.1 (.Lambda ps b) && match Γ p.1 with
           | some (.FunctionInvocation y [] [], .int) | some (.FunctionInvocation y [] [], .prim)
           | some (.FunctionInvocation y [] [], .bool) => y == p.2
           | _ => false
@@ -1268,7 +1268,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- The application of a lambda: its body, where its parameters are its arguments, variables
   or integers, and the variables that it captures are those of `Γ`. -/
   | beta {Γ : Id → Option (Expr × LK)} {ps : List Param} {b : Expr} {es : List Expr} {e' : Expr}
-      {k : LK} (hb : Lowers S (betaCtx Γ (param_ids ps) es) b e' k) :
+      {k : LK} (hb : Lowers S (betaCtx Γ (param_ids ps) es (.Lambda ps b)) b e' k) :
       Lowers S Γ (.Application (.Lambda ps b) es) e' k
   /-- The application of a call of a function of the input without parameters whose body is a
   lambda: the body of the lambda, where its parameters are the arguments, variables or
@@ -1575,7 +1575,8 @@ value doesn't depend on the environment. -/
   | lam {Γ : Id → Option (Expr × LK)} {ps : List Param} {b : Expr} {c h : Id} {n : Nat}
       {caps : List (Id × Id)} {tps : List Ty} (hl : S.lams c = some (ps, b, h, n, caps))
       (hcap : ∀ p ∈ caps, ∃ k, Γ p.1 = some (.FunctionInvocation p.2 [] [], k) ∧
-        (k = .int ∨ k = .prim ∨ k = .bool)) :
+        (k = .int ∨ k = .prim ∨ k = .bool))
+      (hfree : ∀ p ∈ caps, occurs_free p.1 (.Lambda ps b) = true) :
       Lowers S Γ (.Lambda ps b) (.FunctionInvocation c tps []) (.fn h n)
 
 /-- The variables of the body of a function: its parameters `params`, which are the parameters

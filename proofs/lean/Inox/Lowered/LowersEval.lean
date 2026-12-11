@@ -2936,7 +2936,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       have := (iha.1 Bf env env' hΓ hTy fuel hfn _ hx).1
       cases this; exact ⟨rfl, rfl⟩
     exact ih.1 Bf env env' hΓ hTy fuel hfn v (fevalA_toBvEnc hes hfmt hv)
-  | @lam _ ps b c h n caps tps hl hcap =>
+  | @lam _ ps b c h n caps tps hl hcap hfree =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [fevalA] at hv
@@ -2958,8 +2958,17 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       rw [fcall_nil_tenv] at this
       exact this
     obtain ⟨hHas, j, B, ps', hC, hB, hnd, hlen, gc, hgc, hgcv⟩ :=
-      hLam c ps b h n caps hl env (hTy.2.resolve_right fun hn => by simp [LSig.at, hn c] at hl)
-        hcaps
+      hLam c ps b h n caps hl (capture env (.Lambda ps b))
+        (by
+          cases env
+          simpa [capture, env_types] using
+            (hTy.2.resolve_right fun hn => by simp [LSig.at, hn c] at hl))
+        (fun p hp => by
+          obtain ⟨w, f, h1, h2⟩ := hcaps p hp
+          refine ⟨w, f, h1, ?_⟩
+          cases env
+          simp only [capture, env_vars] at h2 ⊢
+          rw [Inox.Encoded.lookup_trim_vars (hfree p hp) [] rfl]; exact h2)
     refine ⟨hHas, mkClo h ps' j, ⟨j, ps', .code hC hB, rfl, hnd, hlen⟩, max Bf 1,
       fun _ => by omega, fun f' hf' => ?_⟩
     simp only [fevalA, feval_listA]
@@ -3907,14 +3916,14 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     simp only [fevalA] at hv
     split at hv
     · next vs hvs =>
-      simp only [fapplyA] at hv
+      simp only [capture, fapplyA] at hv
       split at hv
       · cases hv
       · next hpos =>
         split at hv
         · next bs hbs =>
-          have hE : EnvOk G O P S.ctors C S.kinds Cd Bf (betaCtx Γ (param_ids ps) es)
-              (Env.Env tys (append_env bs vars)) env' := by
+          have hE : EnvOk G O P S.ctors C S.kinds Cd Bf (betaCtx Γ (param_ids ps) es (.Lambda ps b))
+              (Env.Env tys (append_env bs (trim_vars (.Lambda ps b) [] vars))) env' := by
             intro p y k' hp
             unfold betaCtx at hp
             split at hp
@@ -3926,22 +3935,25 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                 obtain ⟨u, h1, h2, u', h3, h4⟩ := hΓ x y k' hp
                 simp only [fevalA, h1, Result.Ok.injEq] at hw2
                 subst hw2
-                exact ⟨_, by simpa [env_vars] using lookup_append_of vars hw1, h2, u', h3, h4⟩
+                exact ⟨_, by simpa [env_vars] using lookup_append_of _ hw1, h2, u', h3, h4⟩
               · next i hx =>
                 simp only [Option.some.injEq, Prod.mk.injEq] at hp
                 obtain ⟨rfl, rfl⟩ := hp
                 obtain ⟨w, hw1, hw2⟩ := zip_lookup_eval _ es hvs hbs p _ hx
                 simp only [fevalA, Result.Ok.injEq] at hw2
                 subst hw2
-                exact ⟨_, by simpa [env_vars] using lookup_append_of vars hw1, .int i, _,
+                exact ⟨_, by simpa [env_vars] using lookup_append_of _ hw1, .int i, _,
                   .prim rfl, fun _ _ => by simp only [fevalA]⟩
               · cases hp
             · next hmem =>
-              obtain ⟨u, h1, h2, u', h3, h4⟩ := hΓ p y k' hp
-              refine ⟨u, ?_, h2, u', h3, h4⟩
-              simp only [env_vars] at h1 ⊢
-              rw [lookup_append_not vars hbs hmem]
-              exact h1
+              split at hp
+              · next hfr =>
+                obtain ⟨u, h1, h2, u', h3, h4⟩ := hΓ p y k' hp
+                refine ⟨u, ?_, h2, u', h3, h4⟩
+                simp only [env_vars] at h1 ⊢
+                rw [lookup_append_not _ hbs hmem, Inox.Encoded.lookup_trim_vars hfr [] rfl]
+                exact h1
+              · cases hp
           obtain ⟨hk, v', rv, Ne2, Ue2, e2⟩ := ihb Bf _ env' hE hTy (fuel - 1) (by omega) v hv
           exact ⟨hk, v', rv, (max Bf Ne2), fun hu => by have := Ue2 hu; omega, fun f' hf' => e2 f'
               (by omega)⟩
@@ -3970,7 +3982,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
           subst hbs0
           simp only [fevalA, Result.Ok.injEq] at hbody
           subst hbody
-          simp only [fapplyA] at hv
+          simp only [capture, fapplyA] at hv
           split at hv
           · cases hv
           · next hpos =>

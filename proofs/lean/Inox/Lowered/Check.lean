@@ -947,8 +947,8 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           simp only [Bool.and_eq_true, List.all_eq_true] at h
           obtain ⟨⟨he, hs⟩, hc⟩ := h
           cases exprEq_eq _ _ _ he
-          refine .weaken (.lam hl fun p hp => ?_) hs
-          have h1 := hc p hp
+          refine .weaken (.lam hl (fun p hp => ?_) fun p hp => (hc p hp).1) hs
+          have h1 := (hc p hp).2
           split at h1
           · next y hy => simp only [beq_iff_eq] at h1; subst h1; exact ⟨_, hy, .inl rfl⟩
           · next y hy => simp only [beq_iff_eq] at h1; subst h1; exact ⟨_, hy, .inr (.inl rfl)⟩
