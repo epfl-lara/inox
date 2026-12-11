@@ -1,0 +1,56 @@
+(define-type PosInt () (! Int :var y :restrict (> y 0)))
+(define-type NegInt () (! Int :var y :restrict (< y 0)))
+(define-type TrueB () (! Bool :var b :restrict b))
+(declare-datatypes ((List 1)) ((par (A) ((Nil) (Cons (head A) (tail (List A)))))))
+(declare-datatypes ((Opt 1)) ((par (A) ((None) (Some (get A))))))
+(declare-datatypes ((Pair 2)) ((par (A B) ((P (fst A) (snd B))))))
+
+; non-inductive datatype
+(push 1)
+(declare-const g (-> (Opt Int) Int))
+(assert (not (=> (forall ((w (Opt PosInt))) (= (g w) 1)) (= (g (Some 3)) 1))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; one of two type arguments refined, the other Boolean
+(push 1)
+(declare-const g (-> (Pair Int Bool) Int))
+(assert (not (=> (forall ((w (Pair PosInt Bool))) (= (g w) 1)) (= (g (P 3 false)) 1))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; refinement of the Booleans
+(push 1)
+(declare-const g (-> (List Bool) Int))
+(assert (not (=> (forall ((w (List TrueB))) (= (g w) 1)) (= (g (Cons true (as Nil (List Bool)))) 1))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; two parameters
+(push 1)
+(declare-const g (-> (List Int) (Opt Int) Int))
+(assert (not (=> (forall ((w (List PosInt)) (o (Opt NegInt))) (= (g w o) 1)) (= (g (Cons 2 (as Nil (List Int))) (Some (- 1))) 1))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; quantifier in a conjunction
+(push 1)
+(declare-const g (-> (List Int) Int))
+(assert (and (forall ((w (List PosInt))) (= (g w) 1)) (not (= (g (as Nil (List Int))) 1))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; refined datatype variable and a quantifier at another refinement
+(push 1)
+(declare-const l (List PosInt))
+(declare-const g (-> (List Int) Int))
+(assert (forall ((w (List NegInt))) (= (g w) 1)))
+(assert (not (= (g (as Nil (List Int))) 1)))
+(set-info :status unsat)
+(check-sat)
+(pop 1)

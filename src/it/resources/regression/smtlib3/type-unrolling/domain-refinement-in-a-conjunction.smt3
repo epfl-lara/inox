@@ -1,0 +1,18 @@
+(define-type PosInt () (! Int :var y :restrict (> y 0)))
+
+; universal quantifier in a conjunction
+(push 1)
+(declare-const g (-> Int Int))
+(assert (and (forall ((w PosInt)) (= (g w) 1)) (not (= (g 3) 1))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; existential quantifier next to a universal one
+(push 1)
+(declare-const g (-> Int Int))
+(assert (forall ((w Int)) (= (g w) 0)))
+(assert (exists ((w PosInt)) (= (g w) 1)))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
