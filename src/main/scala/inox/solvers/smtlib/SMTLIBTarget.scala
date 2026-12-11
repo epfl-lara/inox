@@ -795,7 +795,9 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
       // SMT-LIB leaves the conversion of NaN, infinities and out-of-range values unspecified, so
       // they are encoded as in the evaluator: NaN converts to 0, and out-of-range values saturate
       val FPType(ne, ns) = e.getType: @unchecked
-      val x = id2sym(FreshIdentifier("x"))
+      // the operand is repeated rather than bound by a `let`: a binder would be fresh at each
+      // printing, which the certificate checker compares as text
+      val x = toSMT(e)
       val (lo, hi) = if (signed) (-BigInt(2).pow(s - 1), BigInt(2).pow(s - 1)) else (BigInt(0), BigInt(2).pow(s))
       // the bounds are exact, or infinities when the format can't represent them
       val loFP = toSMT(FPCast(ne, ns, RoundTowardNegative, BVLiteral(true, lo, s + 2)))
@@ -804,10 +806,9 @@ trait SMTLIBTarget extends SMTLIBParser with Interruptible with ADTManagers {
       val converted =
         if (signed) FloatingPoint.ToSignedBitVector(s, toSMT(rm), x)
         else FloatingPoint.ToUnsignedBitVector(s, toSMT(rm), x)
-      SMTLet(VarBinding(x, toSMT(e)), Seq(),
-        Core.ITE(FloatingPoint.IsNaN(x), toSMT(BVLiteral(signed, 0, s)),
-          Core.ITE(FloatingPoint.GreaterEquals(rounded, hiFP), toSMT(BVLiteral(signed, hi - 1, s)),
-            Core.ITE(FloatingPoint.LessThan(rounded, loFP), toSMT(BVLiteral(signed, lo, s)), converted))))
+      Core.ITE(FloatingPoint.IsNaN(x), toSMT(BVLiteral(signed, 0, s)),
+        Core.ITE(FloatingPoint.GreaterEquals(rounded, hiFP), toSMT(BVLiteral(signed, hi - 1, s)),
+          Core.ITE(FloatingPoint.LessThan(rounded, loFP), toSMT(BVLiteral(signed, lo, s)), converted)))
     case FPToReal(e) => FloatingPoint.ToReal(toSMT(e))
     case FPLessThan(a, b) => FloatingPoint.LessThan(toSMT(a), toSMT(b))
     case FPLessEquals(a, b) => FloatingPoint.LessEquals(toSMT(a), toSMT(b))
