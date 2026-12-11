@@ -495,7 +495,9 @@ def Checked.abstracted (c : Checked) : Checked :=
     let cpc ← c.cpc.mapM Opaque.absCommand
     let script ← c.script.mapM Opaque.absCommand
     let templateScript ← c.templateScript.mapM Opaque.absCommand
-    let t := Opaque.absTerm []
+    -- the clauses of the rules are in the form of cvc5's proofs (`testers`), whose conversions of
+    -- floating-point numbers the abstraction reads as SMT-LIB writes them
+    let t := fun e => Opaque.absTerm [] (Opaque.smtIndexed e)
     let applied ← c.applied.mapM fun (k, cs) => do pure (k, ← cs.mapM t)
     let query ← c.query.mapM t
     let complete ← c.complete.mapM t
@@ -710,7 +712,8 @@ def check (certificate : Sexp) : Check Checked := do
         trusted := trusted.push formula
         assumes := assumes.push (.expr [.atom "assume", name, formula])
       | some (_, _ :: _, _), _ => fail s!"the trusted step {text step} has premises"
-      | none, .expr (.atom "step" :: _) => steps := steps.push step
+      | none, .expr (.atom "step" :: _) | none, .expr (.atom "assume-push" :: _)
+      | none, .expr (.atom "step-pop" :: _) => steps := steps.push step
       | none, .expr (.atom "assume" :: _) => assumes := assumes.push step
       -- a declaration or a definition, which only refers to those before it
       | none, _ => heads := heads.push step

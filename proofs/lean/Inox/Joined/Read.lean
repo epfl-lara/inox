@@ -137,6 +137,7 @@ def wrapOk (D : List Data) (c s : Id) : Bool :=
 /-- The kind of the values of a type. -/
 def kindOfTy : Ty → LK
   | .IntegerType => .int
+  | .RealType => .rat
   | .ADTType _ _ | .SetType _ | .MapType _ _ | .TupleType _ => .any
   | .RefinementType _ T _ => kindOfTy T
   | _ => .prim
@@ -191,6 +192,8 @@ noncomputable def lowerV (cd : Value → Int) (K : Id → Option Id) : Value →
   | .BVV _ w x => .BVV false w x
   | .CharV c => .BVV false 16 c
   | .UnitV => .TupleV []
+  | .FPV e s x => .BVV false (e + s) x
+  | .RoundingModeV m => .BVV false 3 (rmCode m)
   | .ADTV c _ vs => .ADTV ((K c).getD c) [] (lowerVs cd K vs)
   | .ClosureV ps b e => .IntV (cd (.ClosureV ps b e))
   | .TupleV vs => .TupleV (lowerVs cd K vs)
@@ -403,7 +406,7 @@ the sort. -/
 def fieldKindOfTy : Ty → LK
   | .IntegerType => .int
   | .BooleanType => .bool
-  | .RealType => .real
+  | .RealType => .rat
   | .ADTType s _ => .data s
   | .RefinementType _ T _ => fieldKindOfTy T
   | _ => .any
@@ -3434,7 +3437,12 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
       if !B.contains a && t.kind a == "sort" then some (.data (t.id a)) else none
     | none, _ => none
   -- the kind of a sort: that of its type, or of the values of a datatype
-  let kindOf (B : List Id) (s : Sexp) : Option LK := match primTy s, s with
+  let kindOf (B : List Id) (s : Sexp) : Option LK :=
+    -- floating-point numbers and rounding modes, of the kinds of their bits and of their codes
+    match Inox.Input.fpSortTy s with
+    | some (.FPType e w) => some (.fp e w)
+    | some _ => some .rm
+    | none => match primTy s, s with
     -- a signed bit-vector is a parameter or a result of the kind of its unsigned bits
     | some (.BVType true w), _ => some (.sbv w)
     | some T, _ => some (kindOfTy T)
@@ -3577,6 +3585,13 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
       -- the empty tuple
       | none, .atom "Char" => pure (x, .CharType)
       | none, .atom "UnitTuple" => pure (x, .UnitType)
+      -- floating-point numbers and rounding modes, lowered to the bit-vectors of their bits and
+      -- of their codes
+      | none, s@(.atom "RoundingMode") | none, s@(.expr [.atom "_", .atom "FloatingPoint", _, _])
+      | none, s@(.atom "Float16") | none, s@(.atom "Float32") | none, s@(.atom "Float64")
+      | none, s@(.atom "Float128") => match Inox.Input.fpSortTy s with
+        | some T => pure (x, T)
+        | none => throw s!"the variable {x} is of a sort that isn't read"
       | none, .atom "String" => pure (x, .StringType)
       | none, _ => match refinedVars.lookup x with
       | some (T, _) => pure (x, T)

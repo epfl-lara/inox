@@ -299,6 +299,255 @@ def PwE (Rk Rw : Value → Value → Prop) : List MapEntry → List MapEntry →
   | .MapEntry a b :: xs, .MapEntry a' b' :: xs' => Rk a a' ∧ Rw b b' ∧ PwE Rk Rw xs xs'
   | _, _ => False
 
+/-- The code of a rounding mode, in the order of SMT-LIB and of the semantics: the bit-vector of 3
+bits that the abstraction of what Logos doesn't read makes it (`Inox/Opaque.lean`). -/
+def rmCode : RoundingMode → Int
+  | .RNE => 0
+  | .RNA => 1
+  | .RTP => 2
+  | .RTN => 3
+  | .RTZ => 4
+
+/-- The expression of the input of a rounding mode. -/
+def rmExpr : RoundingMode → Expr
+  | .RNE => .RoundNearestTiesToEven
+  | .RNA => .RoundNearestTiesToAway
+  | .RTP => .RoundTowardPositive
+  | .RTN => .RoundTowardNegative
+  | .RTZ => .RoundTowardZero
+
+/-- The comparisons of floating-point numbers of the input. -/
+inductive FpCmp where
+  | eq | lt | gt | le | ge
+  deriving DecidableEq, Repr
+
+/-- The expression of the input of a comparison. -/
+def FpCmp.expr : FpCmp → Expr → Expr → Expr
+  | .eq => .FPEquals
+  | .lt => .FPLessThan
+  | .gt => .FPGreaterThan
+  | .le => .FPLessEquals
+  | .ge => .FPGreaterEquals
+
+/-- What a comparison evaluates to, of the values of its operands, in the semantics. -/
+def FpCmp.sem : FpCmp → Value → Value → Result Value
+  | .eq, a, b => fp_rel .FPEqRel a b
+  | .lt, a, b => fp_rel .FPLtRel a b
+  | .gt, a, b => fp_rel .FPLtRel b a
+  | .le, a, b => fp_rel .FPLeRel a b
+  | .ge, a, b => fp_rel .FPLeRel b a
+
+/-- The expression of the input of a test of the class of a floating-point number. -/
+def fpClassExpr : FPClass → Expr → Expr
+  | .ZeroClass => .FPIsZero
+  | .InfiniteClass => .FPIsInfinite
+  | .NaNClass => .FPIsNaN
+  | .NegativeClass => .FPIsNegative
+  | .PositiveClass => .FPIsPositive
+  | .NormalClass => .FPIsNormal
+  | .SubnormalClass => .FPIsSubnormal
+
+/-- The rounding mode of a code (`rmCode`). -/
+def rmOfCode : Int → Option RoundingMode
+  | 0 => some .RNE
+  | 1 => some .RNA
+  | 2 => some .RTP
+  | 3 => some .RTN
+  | 4 => some .RTZ
+  | _ => none
+
+theorem rmOfCode_rmCode (m : RoundingMode) : rmOfCode (rmCode m) = some m := by
+  cases m <;> rfl
+
+/-- The operations of the input on a floating-point number without a rounding mode. -/
+inductive FpU where
+  | neg | abs
+  deriving DecidableEq, Repr
+
+def FpU.expr : FpU → Expr → Expr
+  | .neg => .FPUMinus
+  | .abs => .FPAbs
+
+def FpU.op : FpU → Int → Int → Int → Int
+  | .neg => fp_neg
+  | .abs => fp_abs
+
+/-- The operations of the input on two floating-point numbers without a rounding mode. -/
+inductive FpB where
+  | min | max
+  deriving DecidableEq, Repr
+
+def FpB.expr : FpB → Expr → Expr → Expr
+  | .min => .FPMin
+  | .max => .FPMax
+
+def FpB.op : FpB → FPOp
+  | .min => .FPMinOp
+  | .max => .FPMaxOp
+
+/-- The operations of the input on a floating-point number with a rounding mode. -/
+inductive FpRU where
+  | sqrt | rti
+  deriving DecidableEq, Repr
+
+def FpRU.expr : FpRU → Expr → Expr → Expr
+  | .sqrt => .Sqrt
+  | .rti => .FPRound
+
+def FpRU.op : FpRU → RoundingMode → Int → Int → Int → Int
+  | .sqrt => fp_sqrt
+  | .rti => fp_round_integral
+
+/-- The operations of the input on two floating-point numbers with a rounding mode. -/
+inductive FpRB where
+  | add | sub | mul | div
+  deriving DecidableEq, Repr
+
+def FpRB.expr : FpRB → Expr → Expr → Expr → Expr
+  | .add => .FPAdd
+  | .sub => .FPSub
+  | .mul => .FPMul
+  | .div => .FPDiv
+
+def FpRB.op : FpRB → FPOp
+  | .add => .FPAddOp
+  | .sub => .FPSubOp
+  | .mul => .FPMulOp
+  | .div => .FPDivOp
+
+/-- An operation on floating-point numbers of the format `e`, `s`, which the input's are lowered
+to calls of a function of Logos that stands for it on the bits of its operands, and on the code of
+its rounding mode (`Inox/Opaque.lean`): a comparison, a test of a class, and the operations whose
+results are floating-point numbers of the format. -/
+inductive FpFn where
+  | cmp (c : FpCmp) (e s : Int)
+  | cls (c : FPClass) (e s : Int)
+  | un (u : FpU) (e s : Int)
+  | bin (b : FpB) (e s : Int)
+  | run (u : FpRU) (e s : Int)
+  | rbin (b : FpRB) (e s : Int)
+  | fma (e s : Int)
+  /-- the conversion of the floating-point numbers of the format `e2`, `s2` to the format -/
+  | cast (e s e2 s2 : Int)
+  /-- the conversion of the bit-vectors of the signedness `sg` and of the width `w` -/
+  | ofBv (sg : Bool) (w e s : Int)
+  /-- the conversion of the real numbers to the format -/
+  | ofReal (e s : Int)
+  /-- the floating-point number of bits of the format -/
+  | fromBits (e s : Int)
+  /-- the real number of a floating-point number of the format -/
+  | toReal (e s : Int)
+  /-- the conversion of a floating-point number of the format to the bit-vectors of the signedness
+  `sg` and of the width `w`, which saturates, as Inox's semantics has it -/
+  | toBv (sg : Bool) (w e s : Int)
+
+/-- The types of the parameters of the function of Logos that stands for an operation on
+floating-point numbers: the bit-vectors of the code of its rounding mode and of the bits of its
+operands. -/
+def FpFn.params : FpFn → List Ty
+  | .cmp _ e s | .bin _ e s => List.replicate 2 (.BVType false (e + s))
+  | .cls _ e s | .un _ e s => List.replicate 1 (.BVType false (e + s))
+  | .run _ e s => .BVType false 3 :: List.replicate 1 (.BVType false (e + s))
+  | .rbin _ e s => .BVType false 3 :: List.replicate 2 (.BVType false (e + s))
+  | .fma e s => .BVType false 3 :: List.replicate 3 (.BVType false (e + s))
+  | .cast _ _ e2 s2 => .BVType false 3 :: List.replicate 1 (.BVType false (e2 + s2))
+  | .ofBv _ w _ _ => .BVType false 3 :: List.replicate 1 (.BVType false w)
+  | .ofReal _ _ => [.BVType false 3, .RealType]
+  | .fromBits e s | .toReal e s => List.replicate 1 (.BVType false (e + s))
+  | .toBv _ _ e s => .BVType false 3 :: List.replicate 1 (.BVType false (e + s))
+
+/-- The type of the result of the function of Logos that stands for an operation on
+floating-point numbers. -/
+def FpFn.ret : FpFn → Ty
+  | .cmp _ _ _ | .cls _ _ _ => .BooleanType
+  | .un _ e s | .bin _ e s | .run _ e s | .rbin _ e s | .fma e s | .cast e s _ _ | .ofBv _ _ e s
+  | .ofReal e s | .fromBits e s => .BVType false (e + s)
+  | .toReal _ _ => .RealType
+  | .toBv _ w _ _ => .BVType false w
+
+/-- The bit-vector of the bits `x` of a floating-point number of the format `e`, `s`, where they
+are bits of the format. -/
+def fpBits (e s x : Int) : Result Value :=
+  if 0 < e + s ∧ 0 ≤ x ∧ x < 2 ^ (e + s).toNat then .Ok (.BVV false (e + s) x) else .Stuck
+
+/-- The bit-vector of the bits of the conversion of `v` to the format `e`, `s`. -/
+def fpCastBits (m : RoundingMode) (e s : Int) (v : Value) : Result Value :=
+  match fp_cast m e s v with
+  | .Ok r => fpBits e s r
+  | .Stuck => .Stuck
+  | .OutOfFuel => .OutOfFuel
+
+/-- The bounds of the saturation of the conversion of a floating-point number to the bit-vectors
+of the signedness `sg` and of the width `w`, as Inox prints it: the lower bound, and the upper bound
+plus one. -/
+def fpToBvLo (sg : Bool) (w : Int) : Int := if sg then 0 - pow2 (w - 1) else 0
+def fpToBvHi (sg : Bool) (w : Int) : Int := if sg then pow2 (w - 1) else pow2 w
+
+/-- The integer that Inox's semantics converts the floating-point number of the bits `x` of the
+format `e`, `s` to, as a bit-vector of the signedness `sg` and of the width `w`: saturated to the
+bounds of the bit-vectors, and `0` for NaN. -/
+def fpToInt (m : RoundingMode) (sg : Bool) (w e s x : Int) : Int :=
+  fp_to_int m e s x (fpToBvLo sg w) (fpToBvHi sg w - 1)
+
+/-- The conversion of `a`, a floating-point number of the format `e`, `s`, to the bit-vectors of
+the signedness `sg` and of the width `w`, as Inox prints it: SMT-LIB leaves the conversion of NaN,
+of infinities and of the numbers out of range unspecified, so the conversion of SMT-LIB is guarded
+by the saturation of Inox's semantics, with the bounds as bit-vectors of `w + 2` bits converted to
+the format. -/
+def fpToBvEnc (w : Int) (sg : Bool) (e s : Int) (r a : Expr) : Expr :=
+  .IfExpr (.FPIsNaN a) (.BVLiteral sg w 0)
+    (.IfExpr (.FPGreaterEquals (.FPRound r a)
+        (.FPCast e s (rmExpr .RTP) (.BVLiteral true (w + 2) (fpToBvHi sg w % pow2 (w + 2)))))
+      (.BVLiteral sg w ((fpToBvHi sg w - 1) % pow2 w))
+      (.IfExpr (.FPLessThan (.FPRound r a)
+          (.FPCast e s (rmExpr .RTN) (.BVLiteral true (w + 2) (fpToBvLo sg w % pow2 (w + 2)))))
+        (.BVLiteral sg w (fpToBvLo sg w % pow2 w))
+        (.FPToBV w sg r a)))
+
+/-- The unsigned bit-vector of the bits `x` of the width `w`, where they are bits of the width. -/
+def bvBits (w x : Int) : Result Value :=
+  if 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat then .Ok (.BVV false w x) else .Stuck
+
+/-- The real number of the floating-point number of the bits `x` of the format `e`, `s`, as the
+semantics converts it. -/
+def fpToReal (e s x : Int) : Result Value :=
+  if (fp_nan e s x) = true ∨ (fp_inf e s x) = true then .Stuck else
+    match fp_rat e s x with
+    | .Rat n d => real n d
+
+/-- What the function of Logos that stands for an operation on floating-point numbers evaluates
+to: the operation on the floating-point numbers of the bits of its arguments, with the rounding
+mode of the code of its first one where it has one. -/
+def FpFn.graph : FpFn → List Value → Result Value
+  | .cmp c e s, [.BVV _ _ x, .BVV _ _ y] => c.sem (.FPV e s x) (.FPV e s y)
+  | .cls c e s, [.BVV _ _ x] => fp_class c (.FPV e s x)
+  | .un u e s, [.BVV _ _ x] => fpBits e s (u.op e s x)
+  | .bin b e s, [.BVV _ _ x, .BVV _ _ y] => fpBits e s (fp_op b.op .RNE e s x y)
+  | .run u e s, [.BVV _ _ c, .BVV _ _ x] => match rmOfCode c with
+    | some m => fpBits e s (u.op m e s x)
+    | none => .Stuck
+  | .rbin b e s, [.BVV _ _ c, .BVV _ _ x, .BVV _ _ y] => match rmOfCode c with
+    | some m => fpBits e s (fp_op b.op m e s x y)
+    | none => .Stuck
+  | .fma e s, [.BVV _ _ c, .BVV _ _ x, .BVV _ _ y, .BVV _ _ z] => match rmOfCode c with
+    | some m => fpBits e s (fp_fma m e s x y z)
+    | none => .Stuck
+  | .cast e s e2 s2, [.BVV _ _ c, .BVV _ _ x] => match rmOfCode c with
+    | some m => fpCastBits m e s (.FPV e2 s2 x)
+    | none => .Stuck
+  | .ofBv sg w e s, [.BVV _ _ c, .BVV _ _ x] => match rmOfCode c with
+    | some m => fpCastBits m e s (.BVV sg w x)
+    | none => .Stuck
+  | .ofReal e s, [.BVV _ _ c, .RealV n d] => match rmOfCode c with
+    | some m => fpCastBits m e s (.RealV n d)
+    | none => .Stuck
+  | .fromBits e s, [.BVV _ _ x] => fpBits e s (fp_canonical e s x)
+  | .toReal e s, [.BVV _ _ x] => fpToReal e s x
+  | .toBv sg w e s, [.BVV _ _ c, .BVV _ _ x] => match rmOfCode c with
+    | some m => bvBits w (fpToInt m sg w e s x % pow2 w)
+    | none => .Stuck
+  | _, _ => .Stuck
+
 /-- The kinds of values that the relation follows: integers, which a trailing `+ 0` keeps,
 primitive values, whose equality is that of the values whatever the program, any value,
 tuples, of the arguments of calls, values of the datatype `s`, whose fields are of their
@@ -337,6 +586,14 @@ inductive LK where
   /-- function values of the code kind of `h`, lowered to closures of `n` parameters that apply
   them through `h` (`mkClo`) -/
   | fn (h : Id) (n : Nat)
+  /-- floating-point numbers of `e` exponent bits and `s` significand bits, lowered to the
+  unsigned bit-vectors of their `e + s` bits -/
+  | fp (e s : Int)
+  /-- rounding modes, lowered to the unsigned bit-vectors of 3 bits of their codes (`rmCode`) -/
+  | rm
+  /-- real numbers that are reduced fractions of a positive denominator, as the semantics types
+  them -/
+  | rat
 
 mutual
 /-- The equality of kinds. -/
@@ -350,6 +607,8 @@ def LK.eqB : LK → LK → Bool
   | .bv s w, .bv s' w' => s == s' && w == w'
   | .sbv w, .sbv w' => w == w'
   | .fn h n, .fn h' n' => h == h' && n == n'
+  | .fp e s, .fp e' s' => e == e' && s == s'
+  | .rm, .rm | .rat, .rat => true
   | _, _ => false
 /-- The equality of lists of kinds. -/
 def LK.eqBs : List LK → List LK → Bool
@@ -362,7 +621,8 @@ mutual
 theorem LK.eqB_eq : ∀ (a b : LK), LK.eqB a b = true → a = b
   | .int, b, h | .prim, b, h | .any, b, h | .bool, b, h | .data _, b, h | .code _, b, h
   | .wrap _, b, h | .set _, b, h | .map _ _, b, h | .mset _, b, h | .bv _ _, b, h
-  | .char, b, h | .unit, b, h | .sbv _, b, h | .fn _ _, b, h | .real, b, h => by
+  | .char, b, h | .unit, b, h | .sbv _, b, h | .fn _ _, b, h | .real, b, h | .fp _ _, b, h
+  | .rm, b, h | .rat, b, h => by
     cases b <;> simp_all [LK.eqB]
   | .tuple ks, b, h => by
     cases b with
@@ -420,10 +680,15 @@ inductive Has (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value 
   | real (n d : Int) : Has T Cd .real (.RealV n d)
   | sbv {w x : Int} (h : 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat) : Has T Cd (.sbv w) (.BVV true w x)
   | fn {h : Id} {n : Nat} {v : Value} (hc : Cd h v) : Has T Cd (.fn h n) v
+  | fp {e s x : Int} (h : 0 ≤ x ∧ x < 2 ^ (e + s).toNat) : Has T Cd (.fp e s) (.FPV e s x)
+  | rm (m : RoundingMode) : Has T Cd .rm (.RoundingModeV m)
+  | rat {n d : Int} (h : 0 < d ∧ Inox.Semantics.gcd (Inox.Semantics.abs n) d = 1) :
+      Has T Cd .rat (.RealV n d)
 
 /-- The kinds that `VK` takes as `VR`: other than tuples and uninterpreted sorts. -/
 def LK.plain : LK → Bool
-  | .tuple _ | .wrap _ | .set _ | .map _ _ | .mset _ | .char | .unit | .sbv _ | .fn _ _ => false
+  | .tuple _ | .wrap _ | .set _ | .map _ _ | .mset _ | .char | .unit | .sbv _ | .fn _ _
+  | .fp _ _ | .rm => false
   | _ => true
 
 /-- The kind `k` is in the kind `k'`: a tuple of components of kinds that `VK` takes as `VR` is
@@ -446,6 +711,9 @@ def Sub : LK → LK → Bool
   | .char, .char | .unit, .unit => true
   | .sbv w, .sbv w' => w == w'
   | .fn h n, .fn h' n' => h == h' && n == n'
+  | .fp e s, .fp e' s' => e == e' && s == s'
+  | .rm, .rm => true
+  | .rat, .rat | .rat, .real | .rat, .prim | .rat, .any => true
   | .tuple ks, .any => ks.all LK.plain
   | .tuple ks, .tuple ks' => LK.eqBs ks ks'
   | _, _ => false
@@ -457,6 +725,7 @@ theorem has_sub {T : Id → Option (Id × List Ty × List LK)} {k k' : LK} (hs :
     | exact h
     | exact .any v
     | (cases h; exact .prim rfl)
+    | (cases h; exact .real _ _)
     | (subst hs; exact h)
     | (obtain ⟨rfl, rfl⟩ := hs; exact h)
     | (subst hs; cases h with | set h => exact .mset h)
@@ -515,6 +784,10 @@ structure LSig where
   /-- the functions of the lowered program that constant maps are lowered to calls of, which
   evaluate to the constant map of their argument (`ConstOk`) -/
   consts : Id → Bool := fun _ => false
+  /-- the functions of the lowered program that operations on floating-point numbers are lowered
+  to calls of, which evaluate to the operation on the floating-point numbers of the bits of
+  their arguments (`FpOk`) -/
+  fps : Id → Option FpFn := fun _ => none
   /-- the datatypes of the input whose values the lowering keeps the equality of: those without
   an equality of their own, of fields of the kinds of `eqKind` -/
   eqSorts : Id → Bool := fun _ => false
@@ -549,7 +822,8 @@ def LSig.scope (S : LSig) (f : Id) (tparams : List Id) : LSig :=
 no refinements of results of calls assumed, and no type parameters in scope. -/
 def LSig.base (S : LSig) : LSig :=
   { S with
-    funs := S.rfuns, urefs := [], tenv := [], merges := fun _ => false, consts := fun _ => false }
+    funs := S.rfuns, urefs := [], tenv := [], merges := fun _ => false, consts := fun _ => false,
+    fps := fun _ => none }
 
 /-- The types that are the same in all type environments: the integers and the Booleans. -/
 def atomTy : Ty → Bool
@@ -720,7 +994,8 @@ theorem vr_has {K : Id → Option Id} {T : Id → Option (Id × List Ty × List 
   | _, .code _, hk => by simp at hk
   | _, .wrap _, hk => by simp at hk
   | _, .bool _, hk | _, .set _, hk | _, .map _ _ _, hk | _, .mset _, hk | _, .bv _, hk
-  | _, .char _, hk | _, .unit, hk | _, .sbv _, hk | _, .real _ _, hk => by simp at hk
+  | _, .char _, hk | _, .unit, hk | _, .sbv _, hk | _, .real _ _, hk | _, .fp _, hk | _, .rm _, hk
+  | _, .rat _, hk => by simp at hk
 
 mutual
 /-- The value `v` of the input is the value `v'` of the lowered program, of the kind `k`: as `VR`
@@ -749,6 +1024,9 @@ def VK (K : Id → Option Id) (C : Codes) : LK → Value → Value → Prop
   | .sbv w, v, v' => ∃ x, v = .BVV true w x ∧ v' = .BVV false w x
   | .fn h n, v, v' => ∃ j ps, VR K C v (.IntV j) ∧ v' = mkClo h ps j ∧ (param_ids ps).Nodup ∧
     (param_ids ps).length = n
+  | .fp e s, v, v' => ∃ x, v = .FPV e s x ∧ v' = .BVV false (e + s) x
+  | .rm, v, v' => ∃ m, v = .RoundingModeV m ∧ v' = .BVV false 3 (rmCode m)
+  | .rat, v, v' => VR K C v v'
 /-- `VK` of each value, of the kind at its position. -/
 def VKs (K : Id → Option Id) (C : Codes) : List LK → List Value → List Value → Prop
   | [], [], [] => True

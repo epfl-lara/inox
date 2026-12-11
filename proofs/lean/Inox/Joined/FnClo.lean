@@ -66,6 +66,8 @@ theorem vk_mkClo {K : Id → Option Id} {C : Codes} {k : Inox.Lowered.LK} {x : V
   | char => simp [VK, mkClo] at hk
   | unit => simp [VK, mkClo] at hk
   | sbv w => simp [VK, mkClo] at hk
+  | fp e s => simp [VK, mkClo] at hk
+  | rm => simp [VK, mkClo] at hk
   | _ => exact absurd hk not_vr_closure
 
 theorem vk_sameArg {K : Id → Option Id} {C : Codes} {k : Inox.Lowered.LK} {x v v' : Value}
