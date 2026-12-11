@@ -274,7 +274,8 @@ the assumption on the caller of an application, which becomes one on the
 application (`lift`), or an equality of literals of a primitive type, which is
 its value, and the identities of the arithmetic of bit-vectors and reals, such
 as a sum with `0`, of an operand whose value is normalized (`fold`), an
-assumption of `true`, which is its body (`logic`), or the application of a
+assumption of `true`, which is its body (`logic`), an equality of a variable
+whose value is primitive with itself, which is `true` (`arith`), or the application of a
 lambda of one parameter, which is the let of the parameter (`beta`), or a set
 of elements, which is their insertions in the empty set, and a step that reads
 as the term it rewrites, as the certificate prints sets, bags and maps of elements

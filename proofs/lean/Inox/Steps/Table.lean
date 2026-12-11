@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Steps.Arith
 import Inox.Steps.Beta
 import Inox.Steps.Drop
 import Inox.Steps.DropPart
@@ -39,6 +40,7 @@ def table : List (String × List StepCheck) :=
   [("logic", [⟨Logic.litIte, fun _ h => Logic.litIte_refines h⟩,
      ⟨Logic.trueAssume, fun _ h => Logic.trueAssume_refines h⟩,
      ⟨Logic.letSubst, fun _ h => Logic.letSubst_refines h⟩]),
+   ("arith", [⟨Arith.primRefl, fun hO h => Arith.primRefl_refines hO h⟩]),
    ("beta", [⟨Beta.betaLet, fun hO h => Beta.betaLet_refines hO h⟩]),
    ("lift", [⟨Lift.lift, fun _ h => Lift.lift_refines h⟩]),
    ("fold", [⟨Fold.foldEq, fun hO h => Fold.foldEq_refines hO h⟩,
