@@ -528,6 +528,8 @@ where
       | some op' => do pure (app op' (← args.mapM (lower bound)))
       | none =>
         if (op == "assume" && args.length == 2) || same.contains op then do pure (app op (← args.mapM (lower bound)))
+        -- the call of a typing function (`typingFnName`), which the checker declares
+        else if op.startsWith "typing." then do pure (app op (← args.mapM (lower bound)))
         else pure (applied (← t.symbol (.atom op) none) (← args.mapM (lower bound)))
     | .expr (head :: args) => pure (applied (← t.symbol head none) (← args.mapM (lower bound)))
     | other => cannot other
