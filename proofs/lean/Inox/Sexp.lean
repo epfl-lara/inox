@@ -204,6 +204,72 @@ partial def refinedDataTypes : Sexp → List Sexp
   | e@(.expr es) => (if refinedData e then [e] else []) ++ es.flatMap refinedDataTypes
   | _ => []
 
+/-- The datatypes that the declarations `defs` declare: each with its type parameters and its
+constructors, each with its fields and their sorts. -/
+def datatypeDecls (defs : List Sexp) : List (String × List String × List (String × List (String × Sexp))) :=
+  defs.flatMap fun d => match d with
+    | .expr [.atom "declare-datatypes", .expr sorts, .expr bodies] =>
+      (sorts.zip bodies).filterMap fun (srt, body) => do
+        let name ← match srt with
+          | .expr [.atom n, _] => some n
+          | _ => none
+        let (tps, cs) ← match body with
+          | .expr [.atom "par", .expr ps, .expr cs] =>
+            some (ps.filterMap (fun p => match p with | .atom a => some a | _ => none), cs)
+          | .expr cs => some ([], cs)
+          | _ => none
+        let ctors ← cs.mapM fun (c : Sexp) => match c with
+          | .expr (.atom cn :: fs) => (fs.mapM fun (f : Sexp) => match f with
+              | .expr [.atom fn, fT] => some (fn, fT)
+              | _ => none).map (cn, ·)
+          | .atom cn => some (cn, [])
+          | _ => none
+        pure (name, tps, ctors)
+    | _ => []
+
+/-- The sort `T` without its refinements, in its type arguments too. -/
+partial def erasedDeep : Sexp → Sexp
+  | .expr (.atom "!" :: B :: _) => erasedDeep B
+  | .expr es => .expr (es.map erasedDeep)
+  | a => a
+
+/-- `e` with each atom of `σ` replaced. -/
+partial def substAtoms (σ : List (String × Sexp)) : Sexp → Sexp
+  | .atom a => (σ.lookup a).getD (.atom a)
+  | .expr es => .expr (es.map (substAtoms σ))
+
+/-- The body of the typing function of the datatype type `T` with refined type arguments at the
+variable `x`, in the syntax of the sources, as Inox unfolds its typing: for each constructor of
+its datatype of fields to check, in order, whether `x` is of it, and then the predicates of its
+fields at their selections from `x`, those of their refinements (`refinedParts`) and the calls of
+the typing functions of the fields of datatype types with refined type arguments; `true` for the
+other constructors. The datatype types of these fields follow. -/
+def typingBody (decls : List (String × List String × List (String × List (String × Sexp))))
+    (T x : Sexp) : Option (Sexp × List Sexp) := do
+  let (S, args) ← match T with
+    | .expr (.atom S :: args) => some (S, args)
+    | _ => none
+  let (_, tps, ctors) ← decls.find? (·.1 == S)
+  if tps.length != args.length then none
+  let erased := erasedDeep T
+  let σ := tps.zip args
+  let branches ← ctors.mapM fun (c, fs) => do
+    let guards ← fs.mapM fun (f, fT) => do
+      let U := substAtoms σ fT
+      let sel := Sexp.expr [.expr [.atom "as", .atom f, erased], x]
+      match refinedParts sel none U with
+      | some ps => pure (ps, [])
+      | none => if refinedData U then pure ([app (typingFnName U) [sel]], [U]) else pure ([], [])
+    let ps := guards.flatMap (·.1)
+    let nested := guards.flatMap (·.2)
+    let tester := Sexp.expr [.expr [.atom "as", .expr [.atom "_", .atom "is", .atom c], erased], x]
+    pure (tester, ps, nested)
+  let body := branches.foldr (fun (tester, ps, _) rest => match ps with
+    | [] => rest
+    | [p] => app "ite" [tester, p, rest]
+    | ps => app "ite" [tester, app "and" ps, rest]) (.atom "true")
+  pure (body, branches.flatMap (·.2.2))
+
 /-- The typing of an element of a domain of a datatype type whose type arguments are refined,
 `((as typing!k T) mode x …)`, with `T` and `x`. -/
 def refinedDataTyping : Sexp → Option (Sexp × Sexp)

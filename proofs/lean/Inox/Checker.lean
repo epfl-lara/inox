@@ -610,17 +610,48 @@ def check (certificate : Sexp) : Check Checked := do
           let name := typingFnName T
           let names := bySort.getD k []
           if !names.contains name then bySort := bySort.insert k (name :: names)
-      let fns := bySort.fold (fun acc _ names => if names.length ≥ 2 then acc.insertMany names else acc) {}
-      pure { tables with typingFns := fns }
+      let fns : Std.HashSet String :=
+        bySort.fold (fun acc _ names => if names.length ≥ 2 then acc.insertMany names else acc) {}
+      -- and those of the fields of their constructors, which their typings check
+      let decls := datatypeDecls sourceDefinitions
+      let mut todo := closedTypes.filter fun T => fns.contains (typingFnName T)
+      let mut fns := fns
+      let mut types : List Sexp := []
+      for _ in [0:100] do
+        match todo with
+        | [] => break
+        | T :: rest =>
+          todo := rest
+          if !(types.any (typingFnName · == typingFnName T)) then
+            types := T :: types
+            if let some (_, nested) := typingBody decls T (.atom "x") then
+              for U in nested do
+                fns := fns.insert (typingFnName U)
+                todo := todo ++ [U]
+      pure ({ tables with typingFns := fns }, types.reverse)
+    let (tables, typingTypes) := tables
+    -- the defining equations of the typing functions (`typingBody`), and the declarations of
+    -- their parameters
+    let mut typingParams : Array Sexp := #[]
+    let mut sources : Array Sexp := #[]
+    for T in typingTypes do
+      let name := typingFnName T
+      let x := "typingarg." ++ (name.drop 7).toString
+      match typingBody (datatypeDecls sourceDefinitions) T (.atom x), tables.lowerSort T with
+      | some (body, _), .ok S =>
+        match tables.lower (Std.HashSet.ofList [x]) body with
+        | .ok body =>
+          typingParams := typingParams.push (app "declare-fun" [.atom x, .expr [], S])
+          sources := sources.push (testers (.expr [.atom "=", app name [.atom x], body]))
+        | .error why => fail s!"the typing of {text T} can't be lowered: {why}"
+      | _, _ => fail s!"the typing of {text T} has no body"
     let mut templates : Array Template := #[]
     let mut templateTags : Array (List ClauseTag) := #[]
     let mut lowered : Array Lowering.Source := #[]
-    let mut sources : Array Sexp := #[]
     let mut lambdaSources : Array Sexp := #[]
     let mut expressions : Array (Option Sexp) := #[]
     let mut given : Array (List (String × Sexp) × Option Sexp) := #[]
     let mut fresh : Array (Option (Sexp × Bool × Bool)) := #[]
-    let mut typingNames : Std.HashSet String := {}
     for line in templateLines do
       match line with
       | .expr (.atom i :: .expr (.atom "params" :: params) :: rest) =>
@@ -672,19 +703,6 @@ def check (certificate : Sexp) : Check Checked := do
               else if isTypingMarker tables m then some (v, .atom "true")
               else if tables.hasMarker m then none else some (v, m)
             | _ => none
-          -- the typing equations of the datatype types with refined type arguments that
-          -- mention no parameter of the template but the value, `((as typing!k T) mode x)`
-          -- defined as its unfolding, define their typing functions (`typingFnName`)
-          for (l, r) in source.meanings do
-            match refinedDataTyping l with
-            | some (T, .atom x) =>
-              let r := typingCalls tables.typingFns (Meanings.collapse r)
-              let name := typingFnName T
-              if tables.typingFns.contains name && params.contains (.atom x) && !(atomsS T).any (fun a => params.contains (.atom a)) &&
-                  !tables.hasMarker r && !typingNames.contains name then
-                typingNames := typingNames.insert name
-                sources := sources.push (.expr [.atom "=", app name [.atom x], testers r])
-            | _ => pure ()
           given := given.push (symbols, match source with
             | .function call _ _ => some call
             | _ => none)
@@ -809,7 +827,7 @@ def check (certificate : Sexp) : Check Checked := do
       asserts := clauses.size, rules := ruleLines.length, instances := state.instances,
       assumptions := queryIndices.length + completeIndices.length, templates := templates.size,
       lowered, cpc := proof.toList, trusted := trusted.toList,
-      script := script ++ typingDecls.toList, applied := state.applied.toList,
+      script := script ++ typingParams.toList ++ typingDecls.toList, applied := state.applied.toList,
       query := queryIndices.map fun i => testers clauses[i]!,
       complete := completeIndices.map fun i => testers clauses[i]!,
       templateScript := templateScript, sources := sources.toList,
