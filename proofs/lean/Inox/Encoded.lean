@@ -400,6 +400,8 @@ inductive Encodes (N : Names) (S : Sig) (Te : Ty) :
         false
   | lambda {Γ : Id → Option Kind} {u : Bool} (Γ0 : List (Id × Kind)) {ps ps' : List Param}
       {body body' : Expr} {ks : List Kind} {k : Kind} (hΓ : ∀ p ∈ Γ0, Γ p.1 = some p.2)
+      (hfree : ∀ p ∈ Γ0, occurs_free p.1 (.Lambda ps body) = true)
+      (hfree' : ∀ p ∈ Γ0, occurs_free p.1 (.Lambda ps' body') = true)
       (hp : param_ids ps = param_ids ps')
       (hb : Encodes N S Te (fun x => ((param_ids ps).zip ks ++ Γ0).lookup x) body body' k true) :
       Encodes N S Te Γ (.Lambda ps body) (.Lambda ps' body') (.fn ks k) u
@@ -1353,6 +1355,25 @@ theorem rel_lookups {vars vars' : List Binding} :
       · have hb : (x == y) = false := by simpa using hxy
         simp only [List.lookup, hb] at hx
         exact rel_lookups hr hv.2 hv'.2 x k hx
+
+/-- The environment of a closure gives its free variables the values that the whole one does. -/
+theorem lookup_trim_vars {x : Id} {e : Expr} (h : occurs_free x e = true) :
+    ∀ (seen : List Id), mem_id x seen = false → ∀ vars : List Binding,
+      lookup_var (trim_vars e seen vars) x = lookup_var vars x
+  | _, _, [] => by simp [trim_vars, lookup_var]
+  | seen, hs, .Binding y v :: vars => by
+    have ih : x ≠ y → lookup_var (trim_vars e (y :: seen) vars) x = lookup_var vars x :=
+      fun hxy => lookup_trim_vars h (y :: seen) (by simp [mem_id, hxy, hs]) vars
+    simp only [trim_vars]
+    split
+    · simp only [lookup_var]; split
+      · rfl
+      · next hxy => exact ih hxy
+    · next hy =>
+      simp only [lookup_var]
+      split
+      · next hxy => subst hxy; exact absurd ⟨h, by simp [hs]⟩ hy
+      · next hxy => exact ih hxy
 
 theorem rel_capture {vars vars' : List Binding} : ∀ (Γ0 : List (Id × Kind)),
     (∀ p ∈ Γ0, ∃ v v', lookup_var vars p.1 = .Ok v ∧ lookup_var vars' p.1 = .Ok v' ∧
@@ -3042,7 +3063,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       · cases hsv
     · cases hv'
     · cases hv'
-  | lambda Γ0 hΓ0 hp _ _ =>
+  | @lambda Γ u Γ0 ps ps' body body' ks k hΓ0 hfree hfree' hp _ _ =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v hv
     cases env with
@@ -3051,11 +3072,16 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     | Env tys' vars' =>
     simp only [fevalA] at hv
     cases hv
-    obtain ⟨vs, vs', hr, h1, h2⟩ := rel_capture (vars := vars) (vars' := vars') Γ0
-      (fun p hp => hΓ p.1 p.2 (hΓ0 p hp))
+    obtain ⟨vs, vs', hr, h1, h2⟩ := rel_capture
+      (vars := trim_vars (.Lambda ps body) [] vars) (vars' := trim_vars (.Lambda ps' body') [] vars')
+      Γ0 (fun p hp => by
+        obtain ⟨v, v', e1, e2, hR⟩ := hΓ p.1 p.2 (hΓ0 p hp)
+        refine ⟨v, v', ?_, ?_, hR⟩
+        · rw [lookup_trim_vars (hfree p hp) [] rfl]; exact e1
+        · rw [lookup_trim_vars (hfree' p hp) [] rfl]; exact e2)
     exact ⟨_, 0, fun hu => by bnd hu,
         .closure Γ0 hp (by simpa [env_types] using hT) (by assumption) hr h1 h2,
-      fun _ _ => by rw [fevalA]⟩
+      fun _ _ => by rw [fevalA]; rfl⟩
   | app _ _ ihf iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihf := ihf.1
