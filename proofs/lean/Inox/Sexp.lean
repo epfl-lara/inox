@@ -151,7 +151,7 @@ partial def alphaType (n : Nat) : Sexp → Sexp
     let v := s!"_r{n}"
     .expr [.atom "!", alphaType (n + 1) B, .atom ":var", .atom v, .atom ":restrict",
       substAtom y (.atom v) p]
-  | .expr [.atom "!", B, .atom ":var", .atom y] =>
+  | .expr [.atom "!", B, .atom ":var", .atom _] =>
     .expr [.atom "!", alphaType (n + 1) B, .atom ":var", .atom s!"_r{n}"]
   | .expr es => .expr (es.map (alphaType n))
   | a => a
