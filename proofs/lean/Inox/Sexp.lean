@@ -133,6 +133,19 @@ def domainMode : Sexp → Bool
   | .atom m => m.startsWith "\"" && m.endsWith "-domain\""
   | _ => false
 
+/-- The variable whose typing as an element of a domain `m` is, `((as typing!k T) mode x …)`. -/
+def domainTypingOf : Sexp → Option String
+  | .expr (.expr [.atom "as", .atom a, _] :: mode :: .atom x :: _) =>
+    if a.startsWith "typing!" && domainMode mode then some x else none
+  | _ => none
+
+/-- The variables of a quantifier whose body `(=> p b)` is guarded by their typings as elements
+of a domain, as Inox writes some: `p` is such a typing, or a conjunction of such typings. -/
+def guardedVars : Sexp → List String
+  | .expr [.atom "=>", .expr (.atom "and" :: ps), _] => ps.filterMap domainTypingOf
+  | .expr [.atom "=>", p, _] => (domainTypingOf p).toList
+  | _ => []
+
 /-- The bits of the hexadecimal literal `a`, `#x...`. -/
 def hexBits (a : String) : Option String :=
   if a.startsWith "#x" && a.length > 2 then

@@ -81,7 +81,8 @@ def plowP (S : LSig) (Γ : Id → Option (Expr × LK)) (H : Expr → Expr → Bo
     (FkP FkN : Expr → Expr → LK → Bool) : Nat → Expr → Expr → Bool
   | 0, _, _ => false
   | n + 1, .ExtEquals a b, .Equals a' b' => extLow S Γ FkP a b a' b'
-  | n + 1, .PropNot p, .Not p' => plowN S Γ H FkP FkN n p p'
+  -- a negation, such as that of a quantifier, which may also be lowered where it holds (`H`)
+  | n + 1, .PropNot p, .Not p' => plowN S Γ H FkP FkN n p p' || H (.PropNot p) (.Not p')
   | n + 1, .PropAnd ps, .And ps' => plowPs S Γ H FkP FkN n ps ps'
   | n + 1, .PropImplies l r, .Implies l' r' => plowN S Γ H FkP FkN n l l' && plowP S Γ H FkP FkN n r r'
   -- the negation of an implication, as the conjunction of its premise and of the negation of its

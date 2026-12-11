@@ -459,7 +459,9 @@ where
     | .expr [.atom "forall", .expr bs, body] => do
       let bs ← bindings bs
       let lowered ← bs.mapM fun (x, s) => do pure (Sexp.expr [.atom x, ← t.lowerSort s])
-      let body := match binderGuard t.definitions bs with
+      -- the variables whose typings already guard the body are guarded by them, which are
+      -- read as their predicates (`Terms.typingsTrue`)
+      let body := match binderGuard t.definitions (bs.filter fun (x, _) => !(guardedVars body).contains x) with
         | some g => mkImplies g body
         | none => body
       pure (.expr [.atom "forall", .expr lowered, ← lower (bound.insertMany (bs.map (·.1))) body])

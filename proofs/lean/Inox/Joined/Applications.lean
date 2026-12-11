@@ -54,18 +54,21 @@ noncomputable def queryVal (cd : Value → Int) (R : InputRead) (r : TermSteps) 
 
 theorem ofTy_field {R : InputRead} {S : List Id} {A : Id → List Ty} {k : LK} {v : Value}
     (h1 : ∀ s, k = .data s → s ∈ S → OfTy R.ctors R.sorts (.ADTType s (A s)) v)
-    (h3 : k = .int → ∃ n, v = .IntV n) :
+    (h3 : k = .int → ∃ n, v = .IntV n) (h4 : k = .bool → ∃ b, v = .BoolV b) :
     ∀ T, plainField S A T = true → k = fieldKindOfTy T → OfTy R.ctors R.sorts T v := by
   intro T hp hk
   cases T with
   | IntegerType =>
     obtain ⟨n, rfl⟩ := h3 hk
     exact .int n
+  | BooleanType =>
+    obtain ⟨b, rfl⟩ := h4 hk
+    exact .bool b
   | ADTType s args =>
     simp only [plainField, List.contains_iff_mem, Bool.and_eq_true] at hp
     cases tysEqB_eq hp.2
     exact h1 s hk hp.1
-  | RefinementType x T p => exact .refine (ofTy_field h1 h3 T hp hk)
+  | RefinementType x T p => exact .refine (ofTy_field h1 h3 h4 T hp hk)
   | _ => simp [plainField] at hp
 
 /-- A value of the kind of a sort of `S` is of the type of the sort, the values of the kinds of
@@ -99,7 +102,7 @@ theorem ofTy_of_has {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {S :
     cases fs with
     | nil => exact ⟨[], rfl, .nil⟩
     | cons _ _ => simp at h
-  | @tupleCons k ks v vs _ _ ih1 ihr =>
+  | @tupleCons k ks v vs hv _ ih1 ihr =>
     refine ⟨fun _ h => (by cases h), fun fs h hp => ?_, fun h => (by cases h)⟩
     cases fs with
     | nil => simp at h
@@ -111,7 +114,7 @@ theorem ofTy_of_has {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {S :
       obtain ⟨f, T⟩ := p
       have hpT := hp f T (by simp)
       refine ⟨v :: _, rfl, .cons ?_ hofs⟩
-      exact ofTy_field ih1.1 ih1.2.2 T hpT hk
+      exact ofTy_field ih1.1 ih1.2.2 (fun hb => by subst hb; cases hv; exact ⟨_, rfl⟩) T hpT hk
   | @data s c tps ks vs hc _ ih =>
     refine ⟨fun s0 hs0 hm => ?_, fun _ h => (by cases h), fun h => (by cases h)⟩
     cases hs0
@@ -241,9 +244,9 @@ theorem cloFree_plain {cs : List Constructor} {ss : List ADTSort} {S : List Id}
     simp only [bne_self_eq_false, Bool.false_or] at hc'
     rw [← htps'] at hc'
     exact .adt (cloFrees_plain hS hvs hc')
-  | _, _, .bool _, hp | _, _, .real _, hp | _, _, .bv _, hp | _, _, .tparam _ _, hp
+  | _, _, .real _, hp | _, _, .bv _, hp | _, _, .tparam _ _, hp
   | _, _, .fn, hp | _, _, .set _, hp | _, _, .map _ _ _, hp => by simp [plainField] at hp
-  | _, _, .char _, _ | _, _, .unit, _ => .prim rfl
+  | _, _, .bool _, _ | _, _, .char _, _ | _, _, .unit, _ => .prim rfl
 /-- `cloFree_plain` of the fields. -/
 theorem cloFrees_plain {cs : List Constructor} {ss : List ADTSort} {S : List Id}
     {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = true) :
@@ -3960,6 +3963,10 @@ theorem has_data_of_has_type (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs s
       (rw [hO.has_type] at h <;> try twf)
       cases v <;> simp at h
       exact .int _
+    | BooleanType =>
+      (rw [hO.has_type] at h <;> try twf)
+      cases v <;> simp at h
+      exact .bool _
     | TypeParameter a =>
       simp only at hP ⊢
       split at hP
@@ -4191,6 +4198,23 @@ theorem ftruth_propNot_true {G : Graph} {O : Oracle} {P : Program} {n : Int} {en
   | Ok b => rw [hb] at h; cases b <;> simp_all
   | Stuck => rw [hb] at h; cases h
   | OutOfFuel => rw [hb] at h; cases h
+
+theorem conjNegs_false {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env} :
+    ∀ {n : Nat} {q e : Expr}, ftruth G O P m env q = .Ok true → e ∈ conjNegs n q →
+      ∃ ps b, e = .Forall ps b ∧ ftruth G O P m env (.Forall ps b) = .Ok false
+  | 0, _, _, _, h => by simp [conjNegs] at h
+  | n + 1, q, e, hq, h => by
+    simp only [conjNegs] at h
+    split at h
+    · next qs =>
+      obtain ⟨a, ha, he⟩ := List.mem_flatMap.mp h
+      rw [ftruthA] at hq
+      exact conjNegs_false (ftruth_all_mem hq a ha) he
+    · next ps b =>
+      simp only [List.mem_singleton] at h
+      subst h
+      exact ⟨ps, b, rfl, ftruth_propNot_true hq⟩
+    · simp at h
 
 open Classical in
 /-- Where the members of the set `x` are constrained, `(forall ((y Int)) (=> (member y x) e))`,
@@ -5751,19 +5775,17 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
     have hAWadt : ∀ y, adtWitOk R L y = true → ∃ v, (y, v) ∈ AW := by
       intro y hy
       simp only [adtWitOk, List.any_eq_true] at hy
-      obtain ⟨q, hq, hqy⟩ := hy
-      split at hqy
-      · next ps body =>
-        obtain ⟨N, hN⟩ := hFin _ hq
-        obtain ⟨hp, -⟩ := witness_spec hO (forall_false hO (ftruth_propNot_true hN))
-        simp only [List.any_eq_true, beq_iff_eq] at hqy
-        obtain ⟨⟨y', T⟩, hm, rfl⟩ := hqy
-        obtain ⟨v, hv⟩ := named_of_keys hO hTW L.ω hp (List.mem_map.mpr ⟨_, hm, rfl⟩)
-        refine ⟨v, List.mem_flatMap.mpr ⟨.Forall ps body, ?_, ?_⟩⟩
-        · exact List.mem_flatMap.mpr ⟨_, hq, by simp [topEx]⟩
-        · simp only [witsC, wits, List.mem_append]
-          exact .inl hv
-      · simp at hqy
+      obtain ⟨q, hq, e, he, hqy⟩ := hy
+      obtain ⟨N, hN⟩ := hFin _ hq
+      obtain ⟨ps, body, rfl, hF⟩ := conjNegs_false hN he
+      obtain ⟨hp, -⟩ := witness_spec hO (forall_false hO hF)
+      simp only [List.any_eq_true, beq_iff_eq] at hqy
+      obtain ⟨⟨y', T⟩, hm, rfl⟩ := hqy
+      obtain ⟨v, hv⟩ := named_of_keys hO hTW L.ω hp (List.mem_map.mpr ⟨_, hm, rfl⟩)
+      refine ⟨v, List.mem_flatMap.mpr ⟨.Forall ps body, ?_, ?_⟩⟩
+      · exact List.mem_flatMap.mpr ⟨_, hq, conjNegs_topEx he⟩
+      · simp only [witsC, wits, List.mem_append]
+        exact .inl hv
     have hAWsub : List.Sublist (AW.map Prod.fst) ((L.wkeys R).map Prod.fst) :=
       flatMap_sub fun e _ => witsC_sub O L.ω _ e
     have hnd' := of_decide_eq_true hnd
