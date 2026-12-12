@@ -1,3 +1,7 @@
+; Functions are total here: where they are partial, a quantifier holds where its body fails, as
+; a pi type does, and a function that fails on some inputs is commutative and rotates without
+; being associative (see `partial-execution.md`)
+(set-option :assume-checked true)
 (set-info :status unsat)
 (declare-type-var A)
 (define-fun isAssociative ((f (-> A A A))) Bool
