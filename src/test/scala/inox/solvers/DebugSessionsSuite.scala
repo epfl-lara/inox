@@ -17,11 +17,12 @@ class DebugSessionsSuite extends AnyFunSuite {
     override def doEmit(msg: Message): Unit = if (msg.severity == WARNING) warnings += 1
   }
 
-  private def withSessions(name: String, sections: Set[DebugSection])(body: (Context, QuietReporter) => Unit): Seq[String] = {
+  private def withSessions(name: String, sections: Set[DebugSection], solver: String = "smt-z3")
+                          (body: (Context, QuietReporter) => Unit): Seq[String] = {
     val source = s"DebugSessionsSuite-$name-${System.nanoTime}.scala"
     val reporter = new QuietReporter(sections)
     val ctx = Context(reporter, new utils.InterruptManager(reporter),
-      Options(Seq(optSelectedSolvers(Set("smt-z3")), Main.optFiles(Seq(new File(source))))))
+      Options(Seq(optSelectedSolvers(Set(solver)), Main.optFiles(Seq(new File(source))))))
     def outputs = Seq(new File("smt-sessions"), new File("tip-sessions"))
       .flatMap(dir => Option(dir.listFiles()).toSeq.flatten)
       .filter(_.getName.contains(source))
@@ -68,5 +69,25 @@ class DebugSessionsSuite extends AnyFunSuite {
     assert(sessions.size == 1)
     assert(sessions.head.contains("(assert (> y"))
     assert(!sessions.head.contains("pos"))
+  }
+
+  test("SMT-LIB sessions record the commands sent to Princess") {
+    val sessions = withSessions("princess", Set(smtlib.DebugSectionSMT), "smt-princess") { (ctx, _) =>
+      val s = program.getSolver(ctx).getNewSolver()
+      try {
+        val p = Variable.fresh("p", BooleanType())
+        s.assertCnstr(Implies(p, Equals(FunctionInvocation(fid, Seq(), Seq(y)), IntegerLiteral(3))))
+        s.checkAssumptions(Model)(Set(p)) match {
+          case SatWithModel(m) => assert(m.vars.get(y.toVal).contains(IntegerLiteral(2)))
+          case res => fail(s"Expected a model but got $res")
+        }
+        assert(s.getSmtLibFileId.nonEmpty)
+      } finally s.free()
+    }
+    assert(sessions.size == 1)
+    val session = sessions.head
+    assert(session.contains("(set-option :produce-models true)"))
+    assert(session.contains("(push 1)") && session.contains("(check-sat)") && session.contains("(pop 1)"))
+    assert(session.contains("(get-model)"))
   }
 }

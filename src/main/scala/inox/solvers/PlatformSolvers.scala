@@ -40,6 +40,7 @@ private[solvers] object PlatformSolvers {
     "nativez3-opt"  -> "Native Z3 optimizer with z3-templates for unrolling",
     "unrollz3"      -> "Native Z3 with inox-templates for unrolling",
     "princess"      -> "Princess with inox unrolling",
+    "smt-princess"  -> "Princess through SMT-LIB in a separate JVM",
     "inv-eld"       -> "Horn solver using Eldarica"
   )
 
@@ -48,7 +49,8 @@ private[solvers] object PlatformSolvers {
     "nativez3-opt" -> (() => hasNativeZ3, Seq("smt-z3-opt"),                                   "Z3 native interface"),
     "unrollz3"     -> (() => hasNativeZ3, Seq("smt-z3", "smt-cvc4", "smt-cvc5", "princess"),   "Z3 native interface"),
     "inv-eld"      -> (() => NativeImageFlags.WITH_ELDARICA, Seq("inv-z3"),                      "Eldarica solver"),
-    "princess"     -> (() => NativeImageFlags.WITH_PRINCESS, Seq("nativez3", "smt-z3"),          "Princess solver")
+    "princess"     -> (() => NativeImageFlags.WITH_PRINCESS, Seq("nativez3", "smt-z3"),          "Princess solver"),
+    "smt-princess" -> (() => NativeImageFlags.WITH_PRINCESS, Seq("nativez3", "smt-z3"),          "Princess solver")
   )
 
   def getFromName(finalName: String, nonIncremental: Boolean)
@@ -151,7 +153,32 @@ private[solvers] object PlatformSolvers {
         () => new PrincessImpl(p)
       }))
 
-      case "princess" | "inv-eld" =>
+      case "smt-princess" if NativeImageFlags.WITH_PRINCESS => Some(create(p)(finalName, {
+        val ev = sem.getEvaluator(using ctx)
+        class SMTPrincessImpl(override val program: p.type)
+                             (override val enc: ProgramTransformer {
+                               val sourceProgram: program.type
+                               val targetProgram: Program { val trees: inox.trees.type }
+                             })
+          extends AbstractUnrollingSolver(program, ctx, enc)(fullEncoder => theories.Princess(fullEncoder)(ev))
+            with UnrollingSolver
+            with TimeoutSolver
+            with tip.TipDebugger {
+
+          class Underlying(override val program: targetProgram.type)
+            extends smtlib.SMTLIBSolver(program, ctx) with princess.SMTPrincessSolver
+
+          protected val underlying = new Underlying(targetProgram)
+
+          override protected val encoder = enc
+          override protected def partialModel = model
+          override def getSmtLibFileId: Option[Int] = underlying.getSmtLibFileId
+        }
+
+        () => new SMTPrincessImpl(p)(enc)
+      }))
+
+      case "princess" | "smt-princess" | "inv-eld" =>
         throw FatalError(s"Solver $finalName is not included in this build of Inox")
 
       case _ => None

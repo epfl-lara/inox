@@ -259,7 +259,7 @@ class CustomEqualitySuite extends SolverTestSuite {
   override protected def solverInfos = super.solverInfos.map { info =>
     // Princess unrolls the quantified bag equality slowly: even "Bag equality" takes ~20s,
     // and nested equalities take minutes, so only its real (and set) equalities are tested here.
-    if (info.name == "princess") info.copy(
+    if (info.name == "princess" || info.name == "smt-princess") info.copy(
       unsupported = info.unsupported + Bags,
       knownIssues = info.knownIssues +
         ("Real equality under quantifiers" -> "a single satisfiability check doesn't terminate"))
