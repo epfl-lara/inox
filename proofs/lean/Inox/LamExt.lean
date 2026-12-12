@@ -389,8 +389,9 @@ extensionally equal. -/
 theorem det_ext_same (hO : O.Sound) {R : InputRead} (hext : R.extEq = true) {x1 x2 : Id}
     {b1 b2 : Expr} {α : Type} [DecidableEq α] (mk : α → Value)
     (hmk : ∀ a b : α, O.Det (.ext_equal R.program (mk a) (mk b)) (decide (a = b)))
-    {g1 g2 : Int → Option α} (bs1 bs2 : List Binding) (h1 : AppOut O R.program x1 b1 bs1 mk g1)
-    (h2 : AppOut O R.program x2 b2 bs2 mk g2) (hg : ∀ i, g1 i = g2 i) :
+    {g1 g2 : Int → Option α} (bs1 bs2 : List Binding)
+    (h1 : AppOut O R.program x1 b1 bs1 mk g1) (h2 : AppOut O R.program x2 b2 bs2 mk g2)
+    (hg : ∀ i, g1 i = g2 i) :
     O.Det (.ext_equal R.program (.ClosureV [.Param x1 .IntegerType] b1 (.Env [] bs1))
       (.ClosureV [.Param x2 .IntegerType] b2 (.Env [] bs2))) true := by
   refine Oracle.Det.step fun qa hqa => ?_
@@ -540,8 +541,8 @@ theorem no_input_solution_lamExt (hO : O.Sound) {R : InputRead}
   obtain ⟨n, hn⟩ := hs q (by rw [hq]; exact List.mem_singleton_self _)
   -- the truth of the extensional equality of the lambdas is the oracle's determined answer
   have hext' : ∀ β, O.Det (.ext_equal R.program
-      (.ClosureV [.Param x1 .IntegerType] b1 (.Env [] bs))
-      (.ClosureV [.Param x2 .IntegerType] b2 (.Env [] bs))) β →
+      (.ClosureV [.Param x1 .IntegerType] b1 (capture (.Env [] bs) (.Lambda [.Param x1 .IntegerType] b1)))
+      (.ClosureV [.Param x2 .IntegerType] b2 (capture (.Env [] bs) (.Lambda [.Param x2 .IntegerType] b2)))) β →
       ∀ m b, ftruth noGraph O R.program m (.Env [] bs)
         (.ExtEquals (.Lambda [.Param x1 .IntegerType] b1) (.Lambda [.Param x2 .IntegerType] b2)) =
           .Ok b → b = β := by
@@ -552,14 +553,16 @@ theorem no_input_solution_lamExt (hO : O.Sound) {R : InputRead}
     · cases hm
       exact hO.det hβ
     · cases hm
-  -- the extensional equality of the lambdas is determined, as `true` where they agree and as
-  -- `false` where they differ
+  -- the extensional equality of the lambdas, in what each captures, is determined, as `true`
+  -- where they agree and as `false` where they differ
+  obtain ⟨bs1, hb1⟩ : ∃ bs1, trim_vars (.Lambda [.Param x1 .IntegerType] b1) [] bs = bs1 := ⟨_, rfl⟩
+  obtain ⟨bs2, hb2⟩ : ∃ bs2, trim_vars (.Lambda [.Param x2 .IntegerType] b2) [] bs = bs2 := ⟨_, rfl⟩
   have hdet : (neg = true → O.Det (.ext_equal R.program
-      (.ClosureV [.Param x1 .IntegerType] b1 (.Env [] bs))
-      (.ClosureV [.Param x2 .IntegerType] b2 (.Env [] bs))) true) ∧
+      (.ClosureV [.Param x1 .IntegerType] b1 (.Env [] bs1))
+      (.ClosureV [.Param x2 .IntegerType] b2 (.Env [] bs2))) true) ∧
       (neg = false → O.Det (.ext_equal R.program
-      (.ClosureV [.Param x1 .IntegerType] b1 (.Env [] bs))
-      (.ClosureV [.Param x2 .IntegerType] b2 (.Env [] bs))) false) := by
+      (.ClosureV [.Param x1 .IntegerType] b1 (.Env [] bs1))
+      (.ClosureV [.Param x2 .IntegerType] b2 (.Env [] bs2))) false) := by
     have hag : neg = true → ∀ i, agreeAt D1 D2 i = true := by
       rintro rfl i
       simp only [ite_true, Bool.or_eq_true, decide_eq_true_eq] at h
@@ -572,22 +575,23 @@ theorem no_input_solution_lamExt (hO : O.Sound) {R : InputRead}
       obtain ⟨i, -, hi⟩ := h
       exact ⟨i, hi⟩
     rcases bodyOut_spec hD1 with ⟨rfl, h1⟩ | ⟨rfl, p1, h1, rfl⟩ <;>
-      rcases bodyOut_spec hD2 with ⟨hk, h2⟩ | ⟨hk, p2, h2, rfl⟩ <;> cases hk
-    · have a1 := appOut_int (O := O) hO h1 bs
-      have a2 := appOut_int (O := O) hO h2 bs
+      rcases bodyOut_spec hD2 with ⟨hk, h2⟩ | ⟨hk, p2, h2, rfl⟩ <;> try cases hk
+    · have a1 := appOut_int (O := O) hO h1 bs1
+      have a2 := appOut_int (O := O) hO h2 bs2
       have hmk := fun a b => det_ext_int (P := R.program) hO a b
-      refine ⟨fun hn => det_ext_same hO hext .IntV hmk bs bs a1 a2 fun i => gOut_agree (hag hn i),
+      refine ⟨fun hn => det_ext_same hO hext .IntV hmk bs1 bs2 a1 a2 fun i => gOut_agree (hag hn i),
         fun hn => ?_⟩
       obtain ⟨i, hi⟩ := hdf hn
-      exact det_ext_differ hO .IntV hmk bs bs a1 a2 (gOut_differ hi)
-    · have a1 := appOut_bool (O := O) (R := R) hO h1 bs
-      have a2 := appOut_bool (O := O) (R := R) hO h2 bs
+      exact det_ext_differ hO .IntV hmk bs1 bs2 a1 a2 (gOut_differ hi)
+    · have a1 := appOut_bool (O := O) (R := R) hO h1 bs1
+      have a2 := appOut_bool (O := O) (R := R) hO h2 bs2
       have hmk := fun a b => det_ext_bool (P := R.program) hO a b
-      refine ⟨fun hn => det_ext_same hO hext .BoolV hmk bs bs a1 a2
+      refine ⟨fun hn => det_ext_same hO hext .BoolV hmk bs1 bs2 a1 a2
         fun i => by rw [bool_of_agree (hag hn i)], fun hn => ?_⟩
       obtain ⟨i, hi⟩ := hdf hn
-      exact det_ext_differ hO .BoolV hmk bs bs a1 a2 (i := i)
+      exact det_ext_differ hO .BoolV hmk bs1 bs2 a1 a2 (i := i)
         fun e => bool_of_differ hi (Option.some.inj e)
+  subst hb1 hb2
   rcases extLams_spec he with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
   · have hd := hdet.1 rfl
     rw [ftruthA] at hn
