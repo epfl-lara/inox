@@ -1,5 +1,8 @@
-; Under extensional equality, functions that agree on every input are equal
+; Under extensional equality, functions that agree on every input are equal. Functions are total
+; here: where they are partial, a quantifier holds where its body fails, as a pi type does, so
+; one that fails everywhere agrees with every other function (see `partial-execution.md`)
 (set-option :function-equality extensional)
+(set-option :assume-checked true)
 (set-info :status unsat)
 (declare-const f (-> Int Int))
 (declare-const g (-> Int Int))
