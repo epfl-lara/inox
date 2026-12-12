@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Simplified
 import Inox.Scoped
+import Inox.FLocal
 
 /-!
 # Steps of the rule `drop-variables`
@@ -14,8 +15,11 @@ the types are among those that `Simplified.inhabited` knows to have values, and 
 
 The body is of a fragment that reads its variables only (`avoids`): literals, arithmetic,
 comparisons, equalities, the connectives of Booleans, conditionals, assumptions, operations of
-sets and applications. A step that
-drops some of the parameters only is not checked.
+sets and applications; or of any form, lambdas and propositions included, where no parameter is
+free in it (`offX`). Closures and propositions keep only the bindings of their free variables, so
+such a body has the same result with the parameters bound in front of the environment as without
+them (`ftruth_off`). `Steps/DropPart.lean` checks the steps that drop some of the parameters
+only.
 -/
 
 namespace Inox.Steps.Drop
@@ -253,11 +257,76 @@ theorem inhab_vals (hO : O.Sound) (ps : List Param) (h : inhab ps = true) (env :
 
 end
 
+/-! ## Bodies of any form that read none of the variables
+
+Closures and propositions keep only the bindings of their free variables, so an expression of any
+form in which no variable of `X` is free has the same result in an environment with bindings of
+`X` in front (`ftruth_off`): the two environments keep the same bindings for it. -/
+
+/-- No variable of `X` is free in the expression. -/
+def offX (X : List Id) (e : Expr) : Bool := X.all fun x => !occurs_free x e
+
+theorem tr_skip {p : Id → Bool} : ∀ (bs : List Binding) (s : List Id) (l : List Binding),
+    (∀ x ∈ Inox.Scoped.bkeys bs, p x = false) → Inox.Local.tr p s (bs ++ l) = Inox.Local.tr p s l
+  | [], _, _, _ => rfl
+  | .Binding y v :: bs, s, l, h => by
+    have hy : p y = false := h y (by simp [Inox.Scoped.bkeys])
+    simp only [List.cons_append, Inox.Local.tr, hy, Bool.false_eq_true, false_and, if_false]
+    rw [tr_skip bs (y :: s) l (fun x hx => h x (by simp [Inox.Scoped.bkeys, hx]))]
+    refine Inox.Local.tr_seen l fun z hz => ?_
+    have hne : z ≠ y := by intro e; subst e; rw [hy] at hz; cases hz
+    rw [Inox.Local.mem_id_cons]; simp [hne]
+
+/-- Bindings of variables of `X` in front of an environment keep the same bindings for an
+expression in which none of them is free. -/
+theorem agree_off {X : List Id} {e : Expr} (h : offX X e = true) (bs vars : List Binding)
+    (hk : ∀ x ∈ Inox.Scoped.bkeys bs, x ∈ X) : Inox.Local.Agree e (append_env bs vars) vars := by
+  unfold Inox.Local.Agree
+  rw [Inox.Local.trim_eq, Inox.Local.trim_eq, Inox.FLocal.append_env_eq]
+  refine tr_skip bs [] vars fun x hx => ?_
+  have := List.all_eq_true.mp h x (hk x hx)
+  simpa using this
+
+/-- A binding of a variable that `p` doesn't take, after other bindings, keeps the same bindings
+for `p`. -/
+theorem tr_mid {p : Id → Bool} {z : Id} {w : Value} (hz : p z = false) :
+    ∀ (B1 : List Binding) (s : List Id) (l : List Binding),
+      Inox.Local.tr p s (B1 ++ .Binding z w :: l) = Inox.Local.tr p s (B1 ++ l)
+  | [], s, l => tr_skip [.Binding z w] s l (by simp [Inox.Scoped.bkeys, hz])
+  | .Binding y v :: B1, s, l => by simp only [List.cons_append, Inox.Local.tr, tr_mid hz B1 (y :: s) l]
+
+/-- An expression in which `z` is not free holds or fails alike with a binding of `z` among the
+bindings of the environment. -/
+theorem ftruth_off_mid {z : Id} {e : Expr} (h : occurs_free z e = false) {tys : List TypeBinding}
+    (B1 l : List Binding) (w : Value) (n : Int) :
+    ftruth G O P n (.Env tys (append_env B1 (.Binding z w :: l))) e =
+      ftruth G O P n (.Env tys (append_env B1 l)) e := by
+  refine (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 e (Nat.lt_succ_self _) n tys _ _ ?_
+  unfold Inox.Local.Agree
+  rw [Inox.Local.trim_eq, Inox.Local.trim_eq, Inox.FLocal.append_env_eq, Inox.FLocal.append_env_eq]
+  exact tr_mid h B1 [] l
+
+/-- An expression in which no variable of `X` is free holds or fails alike with bindings of `X`
+in front of the environment. -/
+theorem ftruth_off {X : List Id} {e : Expr} (h : offX X e = true) {tys : List TypeBinding}
+    (bs vars : List Binding) (hk : ∀ x ∈ Inox.Scoped.bkeys bs, x ∈ X) (n : Int) :
+    ftruth G O P n (.Env tys (append_env bs vars)) e = ftruth G O P n (.Env tys vars) e :=
+  (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 e (Nat.lt_succ_self _) n tys _ _
+    (agree_off h bs vars hk)
+
+/-- An expression in which no variable of `X` is free has the same result with bindings of `X`
+in front of the environment. -/
+theorem feval_off {X : List Id} {e : Expr} (h : offX X e = true) {tys : List TypeBinding}
+    (bs vars : List Binding) (hk : ∀ x ∈ Inox.Scoped.bkeys bs, x ∈ X) (n : Int) :
+    feval G O P n (.Env tys (append_env bs vars)) e = feval G O P n (.Env tys vars) e :=
+  Inox.FLocal.feval_local (agree_off h bs vars hk) n
+
 /-- `drop-variables`: a quantifier over parameters whose types have values, of a body that doesn't
 read them, is its body. -/
 def dropCheck (_ : List Fact) (t t' : Expr) : Bool :=
   match t with
-  | .Forall ps b => exprEq 1000 b t' && avoids (param_ids ps) b && inhab ps
+  | .Forall ps b => exprEq 1000 b t' && (avoids (param_ids ps) b || offX (param_ids ps) b) &&
+    inhab ps
   | _ => false
 
 theorem dropCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact}
@@ -280,8 +349,10 @@ theorem dropCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fac
       cases env with
       | Env tys vars =>
       simp only [ftinstanceA, hbs]
-      exact ftruth_avoids (fun x hx => lookup_append_out bs vars x
-        (by rw [Inox.Scoped.bind_all_keys hbs]; exact hx)) hav
+      rcases Bool.or_eq_true_iff.mp hav with hav | hav
+      · exact ftruth_avoids (fun x hx => lookup_append_out bs vars x
+          (by rw [Inox.Scoped.bind_all_keys hbs]; exact hx)) hav
+      · exact ftruth_off hav bs vars (fun x hx => by rwa [Inox.Scoped.bind_all_keys hbs] at hx) m
     cases r with
     | false =>
       obtain ⟨_, vs, hvs, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 ht

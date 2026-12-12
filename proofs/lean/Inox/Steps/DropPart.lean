@@ -9,7 +9,9 @@ have values, as the rule `drop-variables` or `unused`: `Drop.dropCheck` takes th
 them all, and `dropSome` those that keep some, one parameter at a time (`drop1_sound`). The
 parameters are of simple types (`Merged.simplePs`), whose typing doesn't depend on the
 environment, so an instance of the result is one of the source where the dropped parameter has
-any value of its type, and the body has the same value there, as it doesn't read it.
+any value of its type, and the body has the same value there, as it doesn't read it: it is of the
+fragment of `Drop.avoids`, or of any form where the parameter is not free in it
+(`Drop.ftruth_off_mid`).
 
 A quantifier of the body `true` is `true` (`trueBody`), whatever its parameters.
 -/
@@ -65,7 +67,7 @@ def dropNames (b : Expr) : List Id → List Param → Option (List Param)
   | z :: zs, ps =>
     match split1 ps z with
     | some (pre, U, post) =>
-      if simplePs ps && inhab [.Param z U] && avoids [z] b then dropNames b zs (pre ++ post)
+      if simplePs ps && inhab [.Param z U] && (avoids [z] b || offX [z] b) then dropNames b zs (pre ++ post)
       else none
     | none => none
 
@@ -90,7 +92,7 @@ variable {O : Oracle} {P : Program}
 /-- The quantifier without a parameter that its body doesn't read, of a type with values. -/
 theorem drop1_sound (hO : O.Sound) {pre post : List Param} {z : Id} {U : Ty} {b : Expr}
     (hs : simplePs (pre ++ .Param z U :: post) = true) (hin : inhab [.Param z U] = true)
-    (hav : avoids [z] b = true) {fuel : Int} {env : Env} {r : Bool}
+    (hav : (avoids [z] b || offX [z] b) = true) {fuel : Int} {env : Env} {r : Bool}
     (ht : ftruth noGraph O P fuel env (.Forall (pre ++ .Param z U :: post) b) = .Ok r) :
     ∃ m, ftruth noGraph O P m env (.Forall (pre ++ post) b) = .Ok r := by
   refine ⟨0, ?_⟩
@@ -141,8 +143,13 @@ theorem drop1_sound (hO : O.Sound) {pre post : List Param} {z : Id} {U : Ty} {b 
       intro y hy
       have hyz : y ≠ z := by simpa using hy
       exact lookup_append_skip y z w _ hyz B1
-    rw [ftruth_avoids hag hav] at hi
-    exact hi
+    rcases Bool.or_eq_true_iff.mp hav with hav | hav
+    · rw [ftruth_avoids hag hav] at hi
+      exact hi
+    · have hz : occurs_free z b = false := by simpa [offX] using hav
+      simp only [append_env] at hi
+      rw [ftruth_off_mid hz] at hi
+      exact hi
   have hw1 : ∃ w, O.has_type P (.Env tys vars) w U = true := by
     obtain ⟨ws, hws⟩ := inhab_vals hO [.Param z U] hin (.Env tys vars)
     have hl := params_length hO hws

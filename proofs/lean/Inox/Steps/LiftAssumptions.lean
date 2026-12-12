@@ -12,8 +12,9 @@ types of the parameters have values, gives that `q` is `true`, as `q` has the va
 instance that it has outside (`Drop.feval_avoids`). Then each instance of `assume q b` holds or
 fails as that of `b` does (`assume_inv`, `assume_of`), and so do the quantifiers.
 
-The condition `q` is of the fragment of `Drop.avoids`, and the types of the parameters are those
-of `Drop.inhab`.
+The condition `q` is of the fragment of `Drop.avoids`, or of any form where no parameter is free in
+it (`Drop.offX`, through the locality of evaluation), and the types of the parameters are those of
+`Drop.inhab`.
 -/
 
 namespace Inox.Steps.LiftAsm
@@ -150,7 +151,8 @@ def liftAsm (_ : List Fact) (t t' : Expr) : Bool :=
     match peel cs.length B with
     | some (qs, b) =>
       exprEq 1000 p p' && exprEq 1000 (.And (lifts [] qs)) (.And cs) &&
-        exprEq 1000 (.Forall ps b) f' && qs.all (avoids (param_ids ps)) && inhab ps
+        exprEq 1000 (.Forall ps b) f' &&
+        qs.all (fun q => avoids (param_ids ps) q || offX (param_ids ps) q) && inhab ps
     | none => false
   | _, _ => false
 
@@ -247,7 +249,8 @@ theorem liftAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact}
       simp only [Expr.And.injEq] at hcs'
       rw [← exprEq_eq _ _ _ hp, ← hcs', ← exprEq_eq _ _ _ hf]
       rw [peel_eq hpeel] at ht
-      have havq : ∀ q ∈ qs, avoids (param_ids ps) q = true := fun q hq => List.all_eq_true.mp hav q hq
+      have havq : ∀ q ∈ qs, (avoids (param_ids ps) q || offX (param_ids ps) q) = true :=
+        fun q hq => List.all_eq_true.mp hav q hq
       obtain ⟨hpt, n1, hF⟩ := assume_inv Inox.FLocal.asmC_local ht
       rw [Inox.FMono.ftruth_forall] at hF
       cases env with
@@ -264,8 +267,11 @@ theorem liftAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact}
           (by rw [param_ids_length]; exact params_length hO hvs)
         refine ⟨bs, fun m e => by simp only [ftinstanceA, hbs], fun q hq m => ?_⟩
         unfold feval_boolA
-        rw [feval_avoids (fun x hx => lookup_append_out bs vars x
-          (by rw [Inox.Scoped.bind_all_keys hbs]; exact hx)) q (havq q hq)]
+        rcases Bool.or_eq_true_iff.mp (havq q hq) with hq' | hq'
+        · rw [feval_avoids (fun x hx => lookup_append_out bs vars x
+            (by rw [Inox.Scoped.bind_all_keys hbs]; exact hx)) q hq']
+        · rw [(Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).1 q (Nat.lt_succ_self _) m tys _ _
+            (agree_off hq' bs vars (fun x hx => by rwa [Inox.Scoped.bind_all_keys hbs] at hx))]
       -- The conditions are `true`: an instance of the quantifier holds or fails.
       obtain ⟨K, hK⟩ : ∃ K, ∀ q ∈ qs, feval_bool noGraph O P K (.Env tys vars) q = .Ok true := by
         obtain ⟨vs, hvs, m, hm⟩ : ∃ vs, O.params_have_types P (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps
