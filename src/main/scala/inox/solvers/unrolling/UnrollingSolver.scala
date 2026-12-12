@@ -641,6 +641,9 @@ abstract class AbstractUnrollingSolver private
         // The models of functions are conditionals over their arguments, and their default values
         // are chosen in their codomains (see `defaultValue`)
         case (Let(vd, value, body), tpe) => Let(vd, value, rec(body, tpe)).copiedFrom(body)
+        // Where functions are partial, the models of functions fail where they aren't pinned (see
+        // `defaultValue`), and a failure lies in every type, as the instances of a pi type that fail
+        case (Error(_, _), _) if templates.modes.partialFunctions => BooleanLiteral(true)
         case (IfExpr(cond, thenn, elze), tpe) => IfExpr(cond, rec(thenn, tpe), rec(elze, tpe)).copiedFrom(e)
         // The default values of the models of functions are solved for in their refined codomains
         // (see `defaultValue`)
