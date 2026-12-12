@@ -41,6 +41,7 @@ private[solvers] object PlatformSolvers {
     "unrollz3"      -> "Native Z3 with inox-templates for unrolling",
     "princess"      -> "Princess with inox unrolling",
     "smt-princess"  -> "Princess through SMT-LIB in a separate JVM",
+    "smt-vik"       -> "Vik through SMT-LIB in a separate JVM",
     "inv-eld"       -> "Horn solver using Eldarica"
   )
 
@@ -50,7 +51,8 @@ private[solvers] object PlatformSolvers {
     "unrollz3"     -> (() => hasNativeZ3, Seq("smt-z3", "smt-cvc4", "smt-cvc5", "princess"),   "Z3 native interface"),
     "inv-eld"      -> (() => NativeImageFlags.WITH_ELDARICA, Seq("inv-z3"),                      "Eldarica solver"),
     "princess"     -> (() => NativeImageFlags.WITH_PRINCESS, Seq("nativez3", "smt-z3"),          "Princess solver"),
-    "smt-princess" -> (() => NativeImageFlags.WITH_PRINCESS, Seq("nativez3", "smt-z3"),          "Princess solver")
+    "smt-princess" -> (() => NativeImageFlags.WITH_PRINCESS, Seq("nativez3", "smt-z3"),          "Princess solver"),
+    "smt-vik"      -> (() => NativeImageFlags.WITH_VIK, Seq("smt-princess", "smt-z3"),            "Vik solver")
   )
 
   def getFromName(finalName: String, nonIncremental: Boolean)
@@ -178,7 +180,32 @@ private[solvers] object PlatformSolvers {
         () => new SMTPrincessImpl(p)(enc)
       }))
 
-      case "princess" | "smt-princess" | "inv-eld" =>
+      case "smt-vik" if NativeImageFlags.WITH_VIK => Some(create(p)(finalName, {
+        val ev = sem.getEvaluator(using ctx)
+        class SMTVikImpl(override val program: p.type)
+                        (override val enc: ProgramTransformer {
+                          val sourceProgram: program.type
+                          val targetProgram: Program { val trees: inox.trees.type }
+                        })
+          extends AbstractUnrollingSolver(program, ctx, enc)(fullEncoder => theories.Vik(fullEncoder)(ev))
+            with UnrollingSolver
+            with TimeoutSolver
+            with tip.TipDebugger {
+
+          class Underlying(override val program: targetProgram.type)
+            extends smtlib.SMTLIBSolver(program, ctx) with vik.SMTVikSolver
+
+          protected val underlying = new Underlying(targetProgram)
+
+          override protected val encoder = enc
+          override protected def partialModel = model
+          override def getSmtLibFileId: Option[Int] = underlying.getSmtLibFileId
+        }
+
+        () => new SMTVikImpl(p)(enc)
+      }))
+
+      case "princess" | "smt-princess" | "smt-vik" | "inv-eld" =>
         throw FatalError(s"Solver $finalName is not included in this build of Inox")
 
       case _ => None

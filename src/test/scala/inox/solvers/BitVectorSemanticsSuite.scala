@@ -391,15 +391,18 @@ class BitVectorSemanticsSuite extends SolverTestSuite {
   }
 
   for ((tpe, sign) <- Seq(Int32Type() -> "Signed", UInt32Type() -> "Unsigned")) {
+    val x = Variable.fresh("x", tpe)
+    val y = Variable.fresh("y", tpe)
+    val z = Variable.fresh("z", tpe)
+
     test(s"$sign bit-vector algebraic laws") { ctx =>
       val s = solver(ctx)
-      val x = Variable.fresh("x", tpe)
-      val y = Variable.fresh("y", tpe)
-      val z = Variable.fresh("z", tpe)
-
       assert(s.solveSAT(x + (y + z) !== (x + y) + z).isUNSAT, "associativity")
       assert(s.solveSAT(x + y !== y + x).isUNSAT, "commutativity")
-      assert(s.solveSAT(x * (y + z) !== x * y + x * z).isUNSAT, "distributivity")
+    }
+
+    test(s"$sign bit-vector multiplication distributes over addition") { ctx =>
+      assert(solver(ctx).solveSAT(x * (y + z) !== x * y + x * z).isUNSAT)
     }
   }
 

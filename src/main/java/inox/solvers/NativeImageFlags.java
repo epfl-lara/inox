@@ -14,6 +14,9 @@ public final class NativeImageFlags {
   /** Whether the Princess back end is available (-Dinox.withoutPrincess=true turns it off). */
   public static final boolean WITH_PRINCESS = !Boolean.getBoolean("inox.withoutPrincess");
 
+  /** Whether the Vik back end is available (-Dinox.withoutVik=true turns it off). */
+  public static final boolean WITH_VIK = !Boolean.getBoolean("inox.withoutVik");
+
   /** Whether the Eldarica back end is available (-Dinox.withoutEldarica=true turns it off). */
   public static final boolean WITH_ELDARICA = !Boolean.getBoolean("inox.withoutEldarica");
 }

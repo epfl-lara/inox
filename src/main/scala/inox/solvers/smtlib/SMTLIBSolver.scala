@@ -140,6 +140,19 @@ abstract class SMTLIBSolver private(override val program: Program,
     initialize()
   }
 
+  protected def unsatAssumptions(assumptions: Set[Expr]): Set[Expr] =
+    emit(GetUnsatAssumptions()) match {
+      case GetUnsatAssumptionsResponseSuccess(syms) =>
+        syms.flatMap { lit =>
+          variables.getA(lit.symbol).flatMap { v =>
+            if (assumptions(v)) Some(v)
+            else if (assumptions(Not(v))) Some(Not(v))
+            else None
+          }
+        }.toOrderedSet
+      case _ => OrderedSet.empty
+    }
+
   protected def extractResponse(
     config: Configuration,
     res: SExpr,
@@ -188,18 +201,7 @@ abstract class SMTLIBSolver private(override val program: Program,
       }
     case CheckSatStatus(UnsatStatus) =>
       if (config.withUnsatAssumptions) {
-        emit(GetUnsatAssumptions()) match {
-          case GetUnsatAssumptionsResponseSuccess(syms) =>
-            UnsatWithAssumptions(syms.flatMap { lit =>
-              variables.getA(lit.symbol).flatMap { v =>
-                if (assumptions(v)) Some(v)
-                else if (assumptions(Not(v))) Some(Not(v))
-                else None
-              }
-            }.toOrderedSet)
-          case _ =>
-            UnsatWithAssumptions(OrderedSet.empty)
-        }
+        UnsatWithAssumptions(unsatAssumptions(assumptions))
       } else {
         Unsat
       }

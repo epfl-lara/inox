@@ -140,9 +140,9 @@ class ReasonsToUnknownSuite extends AnyFunSuite {
     }
   }
 
-  for (name <- Seq("princess", "smt-princess")) {
+  for (name <- Seq("princess", "smt-princess", "smt-vik")) {
     test(s"$name reaches the unroll bound") {
-      requireSolver(name, NativeImageFlags.WITH_PRINCESS)
+      requireSolver(name, if (name == "smt-vik") NativeImageFlags.WITH_VIK else NativeImageFlags.WITH_PRINCESS)
       val (res, resourceOut, boundHit) = check(name, Seq(unrolling.optUnrollBound(2)), needsInduction)
       assert(res == Unknown)
       assert(boundHit)

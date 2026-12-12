@@ -88,6 +88,28 @@ object SolverTestSuite {
       "Function call over bit-vectors" -> "hangs on function calls over bit-vectors",
     ) ++ bitVectorFunctionModels.map(_ -> "returns models of functions over bit-vectors that falsify the constraint"))
 
+  private val vik = SolverInfo("smt-vik", () => NativeImageFlags.WITH_VIK,
+    Set(FloatingPoint, Sets, BagAlgebra, Maps, NestedArrays),
+    knownIssues = Map(
+      "Symbolic BigInt Remainder" -> "requires a symbolic divisor",
+      "Symbolic BigInt Division" -> "requires a symbolic divisor",
+      "Real Equality and Division" -> "requires division by a symbolic real",
+      "BigInt Division by Zero" -> "requires division by a symbolic integer or zero",
+      "BigInt Remainder by Zero" -> "requires a symbolic divisor",
+      "BigInt Modulo by Zero" -> "requires a symbolic divisor",
+      "Real Division by Zero" -> "requires division by a symbolic real",
+      "Partial Operations under Lambdas" -> "requires integer division by a symbolic divisor",
+      "Real equality in generic functions" -> "requires nonlinear real multiplication",
+      "Models of lambdas over bags" -> "returns Unknown for a model with a lambda capturing a bag",
+      "Signed bit-vector multiplication distributes over addition" -> "times out on symbolic multiplication",
+      "Unsigned bit-vector multiplication distributes over addition" -> "times out on symbolic multiplication",
+    ),
+    groundOnly = Map(
+      "BigInt Arithmetic" -> "requires symbolic multiplication when literals are lifted",
+      "BigInt Division, Remainder and Modulo" -> "requires a symbolic divisor when literals are lifted",
+      "Real Arithmetic" -> "requires symbolic multiplication when literals are lifted",
+    ))
+
   /** Every solver whose encoding and model extraction are tested.
     *
     * The unrolling engine on top of these solvers is shared, so the unrolling suites (in
@@ -114,6 +136,7 @@ object SolverTestSuite {
     princess,
     princess.copy(name = "smt-princess", available = () => NativeImageFlags.WITH_PRINCESS,
       unsupported = princess.unsupported - Reset),
+    vik,
   )
 
   /** Solvers whose absence fails the tests instead of ignoring them, set with
