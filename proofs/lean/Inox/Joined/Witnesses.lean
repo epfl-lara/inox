@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.FLocal
 import Inox.Joined.PiTypings
+import Inox.LocalTyping
 import Inox.Joined.Up
 
 namespace Inox.Joined
@@ -1828,6 +1829,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           simp only [wits, List.mem_append] at hw
           have hE' := envOk_wctx (ω := ω) hO hTW hCg hty hE hp hbs (fun p hp' => hw p (.inl hp'))
           obtain ⟨v, hvs, hvt⟩ := one_param hO hTW hp
+          have hvt := Inox.Local.has_type_uncapture hO hTW hvt
           have hvt0 := hvt
           have hkv : WitL S.ctors C env' (k, v) :=
             hw (k, v) (.inl (by rw [hvs]; simp [named, hk]))
@@ -1874,6 +1876,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           simp only [wits, List.mem_append] at hw
           have hE' := envOk_wctx (ω := ω) hO hTW hCg hty hE hp hbs (fun p hp' => hw p (.inl hp'))
           obtain ⟨v, hvs, hvt⟩ := one_param hO hTW hp
+          have hvt := Inox.Local.has_type_uncapture hO hTW hvt
           have hkT : witKindT (.SigmaType [.Param a A] U) = some (.tuple [ka, kb]) := by
             unfold witVar at hk
             split at hk
@@ -1946,6 +1949,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           obtain ⟨hb, tys, vars, bs0, rfl, hbs, hx⟩ := finst_ok hi
           simp only [wits, List.mem_append] at hw
           obtain ⟨v, hvs, hvt⟩ := one_param hO hTW hp
+          have hvt := Inox.Local.has_type_uncapture hO hTW hvt
           rw [hx] at hb
           rw [hvs] at hbs hw
           simp only [param_ids, bind_all, Result.Ok.injEq] at hbs
@@ -2029,6 +2033,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           simp only [wits, List.mem_append] at hw
           have hE' := envOk_wctx (ω := ω) hO hTW hCg hty hE hp hbs (fun p hp' => hw p (.inl hp'))
           obtain ⟨v, hvs, hvt⟩ := one_param hO hTW hp
+          have hvt := Inox.Local.has_type_uncapture hO hTW hvt
           rw [hvs] at hbs
           simp only [param_ids, bind_all, Result.Ok.injEq] at hbs
           subst hbs

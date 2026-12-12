@@ -1373,7 +1373,8 @@ theorem no_input_solution_lamApp {O : Oracle} (hO : O.Sound) {R : InputRead} (hT
     (fun _ hv => by first | exact feval_not_bool hv | exact feval_and_bool' hv))
   simp only [eval, eval_and, eval_bool, env_vars, lookup_var, eval_list, dite_true] at hn
   generalize hlam : Value.ClosureV [Param.Param x .IntegerType] b
-    (Env.Env [] [Binding.Binding f' (Value.ClosureV ps bf ef)]) = lam at hn
+    (capture (Env.Env [] [Binding.Binding f' (Value.ClosureV ps bf ef)])
+      (.Lambda [Param.Param x .IntegerType] b)) = lam at hn
   cases hA : O.value_eq R.program n (.ClosureV ps bf ef) lam with
   | Stuck => simp [hA] at hn
   | OutOfFuel => simp [hA] at hn

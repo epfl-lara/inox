@@ -5168,7 +5168,9 @@ theorem setForall_members {O : Oracle} (hO : O.Sound) {P : Program} {n : Int}
       (.Implies (.ElementOfSet (.Variable y) (.Variable x)) e)) = .Ok true) :
     ∀ i, .IntV i ∈ xs → pevalE [(y, .IntV i)] e = some (.BoolV true) := by
   intro i hw
-  have hty : O.params_have_types P (.Env [] bs) [.IntV i] [.Param y .IntegerType] = true := by
+  have hty : O.params_have_types P
+      (capture (.Env [] bs) (.Forall [.Param y .IntegerType] (.BooleanLiteral true))) [.IntV i]
+      [.Param y .IntegerType] = true := by
     rw [(Inox.Bridge.pht_one hO P _ y .IntegerType [.IntV i] (fun _ => by wf_leaf))]
     refine ⟨.IntV i, rfl, ?_⟩
     (rw [hO.has_type] <;> try (first | twf | rfl))
@@ -7283,7 +7285,8 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
                 List.all_eq_true] at hexc'
               obtain ⟨hTsI, hUI⟩ := hexc'
               have hkT : kindTys R L (.fn h ps.length) = Ts := by simp [kindTys, hT]
-              have hfp : FunPlain O R (.FunctionType Ts U) (.ClosureV ps b (.Env [] bs)) :=
+              have hfp : FunPlain O R (.FunctionType Ts U)
+                  (.ClosureV ps b (capture (.Env [] bs) (.Lambda ps b))) :=
                 funPlain_lam hO (by
                 rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe) (Γ := []) (by simpa using hT0)
                   (fun x T hx => by simp [ibVarTy] at hx)
@@ -7295,7 +7298,8 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
               refine ⟨g c, ⟨?_, hkT ▸ abase_of_funPlain hO hTW hTsI hUI hfp⟩, 0, fun m _ => ?_⟩
               · rw [hgc]
                 simp only [kindVal]
-                exact congrArg _ (lamClosed_code hO hTW hpi hcaps hsc (Inox.Lowered.tysEqB_eq hpe) hT0 hexc bs)
+                exact congrArg _ (lamClosed_code hO hTW hpi hcaps hsc (Inox.Lowered.tysEqB_eq hpe) hT0 hexc
+                  (trim_vars (.Lambda ps b) [] bs))
               · simp only [fevalA, env_vars]
                 exact hl' c hcm
             · cases hib'

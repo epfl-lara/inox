@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.FLocal
+import Inox.LocalTyping
 import Inox.Joined.Witnesses
 import Inox.Joined.Typings
 import Inox.Subst
@@ -2094,7 +2095,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
         simp only [Bool.and_eq_true] at h
         obtain ⟨hall, hr⟩ := h
         obtain ⟨hp, hn⟩ := pick_spec (E := env) hO hTW hU htps hty hall
-        obtain ⟨m, hm⟩ := forall_true hO he _ hp
+        obtain ⟨m, hm⟩ := forall_true hO he _ ((Inox.Local.pht_capture_iff hO hTW).2 hp)
         obtain ⟨hb, tys, vars, bs, rfl, hbs, hx⟩ := finst_ok hm
         have hE' := envOk_uwctx (ω := ω) hE hbs hn
         rw [hx] at hb
@@ -2300,7 +2301,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
             have hpr : O.params_have_types Ps (Env.Env tys vars0) [.IntV i]
                 [.Param x T] = true :=
               hO.det (Oracle.Det.params_cons hrt Oracle.Det.params_nil)
-            obtain ⟨m, hm2⟩ := forall_true hO he _ hpr
+            obtain ⟨m, hm2⟩ := forall_true hO he _ ((Inox.Local.pht_capture_iff hO hTW).2 hpr)
             obtain ⟨hb2, tys', vars', bs, heq, hbs, hx⟩ := finst_ok hm2
             cases heq
             have hE' := envOk_uwctx (ω := ω) (ps := [Param.Param x .IntegerType]) hE
@@ -2404,7 +2405,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
           have hpr : O.params_have_types Ps (Env.Env tys vars0) [.IntV i]
               [.Param x T] = true :=
             hO.det (Oracle.Det.params_cons hrt Oracle.Det.params_nil)
-          obtain ⟨m, hm2⟩ := forall_true hO he _ hpr
+          obtain ⟨m, hm2⟩ := forall_true hO he _ ((Inox.Local.pht_capture_iff hO hTW).2 hpr)
           obtain ⟨hb2, tys', vars', bs, heq, hbs, hx⟩ := finst_ok hm2
           cases heq
           have hE' := envOk_uwctx (ω := ω) (ps := [Param.Param x .IntegerType]) hE
