@@ -270,7 +270,8 @@ refinement type `{x: base | prop}` holds the values of `base` for which
   (PropEquals (lhs Expr) (rhs Expr))
   (PropIf (cond Expr) (thenn Expr) (elze Expr))
   (PropAssume (pred Expr) (body Expr))
-  (ExtEquals (lhs Expr) (rhs Expr)))
+  (ExtEquals (lhs Expr) (rhs Expr))
+  (ExtElementOfSet (elem Expr) (set Expr)))
 
 (datatype ExprPair
   (ExprPair (fst Expr) (snd Expr)))
@@ -1771,8 +1772,13 @@ empty string when `start` is out of bounds or `end` isn't after it.
 
 ### Sets, bags and maps
 
-Elements and keys are compared with `value-eq`, so a set of closures gets
-stuck as soon as two of them are compared. The arguments of an operation are
+Elements and keys are compared with `value-eq`, so a bag or a map of closures
+gets stuck as soon as two of them are compared. A set doesn't compare an
+element that contains a closure with the others when it is built: it keeps
+it, even if an equal one is already in, and checking whether such an element
+is in a set is the proposition `ExtElementOfSet` (see below). The other set
+operations still compare such elements with `value-eq`, and get stuck on
+them. The arguments of an operation are
 evaluated from left to right, so `ElementOfSet` and `MultiplicityInBag`
 evaluate the element before the collection. A collection carries the types
 that its literal gives, with the type parameters in scope replaced by what
@@ -1787,9 +1793,23 @@ operand. Equality doesn't look at them.
       (let! ((same (value-eq P fuel x v)))
         (if same (Ok true) (set-contains P fuel rest v))))))
 
+(define (has-closure (v Value)) Bool
+  (match v
+    ((ClosureV _ _ _) true)
+    ((TupleV xs) (any-has-closure xs))
+    ((ADTV _ _ xs) (any-has-closure xs))
+    (_ false)))
+
+(define (any-has-closure (xs (List Value))) Bool
+  (match xs
+    ((Nil) false)
+    ((Cons x rest) (or (has-closure x) (any-has-closure rest)))))
+
 (define (set-insert (P Program) (fuel Int) (xs (List Value)) (v Value)) (Result (List Value))
-  (let! ((in (set-contains P fuel xs v)))
-    (if in (Ok xs) (Ok (Cons v xs)))))
+  (if (has-closure v)
+    (Ok (Cons v xs))
+    (let! ((in (set-contains P fuel xs v)))
+      (if in (Ok xs) (Ok (Cons v xs))))))
 
 (define (set-insert-all (P Program) (fuel Int) (xs (List Value)) (vs (List Value))) (Result (List Value))
   (match vs
@@ -2740,6 +2760,10 @@ proposition that quantifies over this refinement.
     ((ExtEquals l r)
       (exists ((fuel Int) (a Value) (b Value))
         (and (and (= (eval P fuel env l) (Ok a)) (= (eval P fuel env r) (Ok b))) (ext-equal P a b))))
+    ((ExtElementOfSet l r)
+      (exists ((fuel Int) (a Value) (base Type) (xs (List Value)))
+        (and (and (= (eval P fuel env l) (Ok a)) (= (eval P fuel env r) (Ok (SetV base xs))))
+          (ext-member P xs a))))
     (_ false)))
 
 (define (prop-fails (P Program) (env Env) (t Expr)) Bool
@@ -2764,6 +2788,10 @@ proposition that quantifies over this refinement.
       (exists ((fuel Int) (a Value) (b Value))
         (and (and (= (eval P fuel env l) (Ok a)) (= (eval P fuel env r) (Ok b)))
           (not (ext-equal P a b)))))
+    ((ExtElementOfSet l r)
+      (exists ((fuel Int) (a Value) (base Type) (xs (List Value)))
+        (and (and (= (eval P fuel env l) (Ok a)) (= (eval P fuel env r) (Ok (SetV base xs))))
+          (not (ext-member P xs a)))))
     (_ false)))
 
 ;; an expression fails when it has a value that does
@@ -2842,6 +2870,20 @@ are, and other values when `value-eq` says so.
       (match ys
         ((Nil) false)
         ((Cons y more) (and (ext-equal P x y) (all-ext-equal P rest more)))))))
+```
+
+Whether a value that contains functions is in a set is a proposition too
+(`ExtElementOfSet`): it holds when some element of the set is equal to it as
+`ext-equal` says, and fails when none is. Under `NoFunctionEquality`, no
+closure is in a set.
+
+```inox-sem
+(case eval (ExtElementOfSet elem set) (Ok (PropV e env)))
+
+(define (ext-member (P Program) (xs (List Value)) (v Value)) Bool
+  (match xs
+    ((Nil) false)
+    ((Cons x rest) (or (ext-equal P v x) (ext-member P rest v)))))
 ```
 
 ## Equivalent values
@@ -2967,6 +3009,9 @@ quantifiers and types, are matched up to names.
 
 (case pair-expr (ExtEquals lhs1 rhs1)
   (match f ((ExtEquals lhs2 rhs2) (join-pairs (pair-expr rho lhs1 lhs2) (pair-expr rho rhs1 rhs2))) (_ (None))))
+
+(case pair-expr (ExtElementOfSet elem1 set1)
+  (match f ((ExtElementOfSet elem2 set2) (join-pairs (pair-expr rho elem1 elem2) (pair-expr rho set1 set2))) (_ (None))))
 
 
 (case pair-expr (UninterpretedCall id1 tps1 args1)

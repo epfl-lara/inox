@@ -300,10 +300,31 @@ theorem setv_ext {B : Ty} {xs : List Value} {S' : Value} (h : Ext O P (.SetV B x
   | refl => exact ⟨B, xs, rfl, exts_refl xs⟩
   | set h => exact ⟨_, _, rfl, h⟩
 
+mutual
+/-- Related values both have closures or both have none. -/
+theorem ext_has_closure : ∀ {v v' : Value}, Ext O P v v' → has_closure v = has_closure v'
+  | _, _, .refl _ => rfl
+  | _, _, .adt h => by simp only [has_closure]; exact exts_has_closure h
+  | _, _, .set _ => by simp [has_closure]
+  | _, _, .clo _ _ _ _ _ => by simp [has_closure]
+  | _, _, .prop _ _ => by simp [has_closure]
+theorem exts_has_closure : ∀ {vs vs' : List Value}, Exts O P vs vs' →
+    any_has_closure vs = any_has_closure vs'
+  | _, _, .nil => rfl
+  | _, _, .cons h hs => by
+    simp only [any_has_closure, ext_has_closure h, exts_has_closure hs]
+end
+
 theorem insert_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {xs xs' ys : List Value}
     {v v' : Value} (hs : Exts O P xs xs') (he : Ext O P v v') (h : set_insert O P fuel xs v = .Ok ys) :
     ∃ ys', set_insert O P fuel xs' v' = .Ok ys' ∧ Exts O P ys ys' := by
   unfold set_insert at h ⊢
+  rw [← ext_has_closure he]
+  by_cases hcl : has_closure v = true
+  · rw [dif_pos hcl] at h ⊢
+    cases h
+    exact ⟨_, rfl, .cons he hs⟩
+  rw [dif_neg hcl] at h ⊢
   rw [contains_list hO (exts_sames hO hEq hs) v, contains_elem hO (ext_same hO hEq he) xs'] at h
   cases hc : O.set_contains P fuel xs' v' with
   | Ok b =>
@@ -1000,6 +1021,13 @@ variable {O : Oracle} {P : Program}
 theorem insert_mem {xs ys : List Value} {v y : Value} (h : set_insert O P fuel xs v = .Ok ys)
     (hy : y ∈ ys) : y ∈ xs ∨ y = v := by
   unfold set_insert at h
+  by_cases hcl : has_closure v = true
+  · rw [dif_pos hcl] at h
+    cases h
+    rcases List.mem_cons.mp hy with h | h
+    · exact .inr h
+    · exact .inl h
+  rw [dif_neg hcl] at h
   cases hc : O.set_contains P fuel xs v with
   | Ok b =>
     rw [hc] at h

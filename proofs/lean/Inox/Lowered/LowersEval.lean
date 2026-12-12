@@ -613,6 +613,8 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
               ∀ fuel' : Int, max fuel B' ≤ fuel' → ftruth G O P fuel' env' e' = .Ok r) := by
   have hQ : ∀ {e : EK}, e.ok S.eqSorts = true → EqOn O Ps P (VH S.kinds Cd S.ctors C e) :=
     fun h => vh_eq hO hC.ctorInj hC.eqKinds hC.eqSrc hC.noEq h
+  have hNC : ∀ {e : EK}, e.ok S.eqSorts = true → NoClo (VH S.kinds Cd S.ctors C e) :=
+    fun h => vh_no_closure hC.eqKinds h
   intro n
   induction n using Nat.strongRecOn with
   | _ n ihn =>
@@ -1876,7 +1878,8 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
               next A' xs' =>
               simp only [set_elems] at hys
               obtain ⟨ys', hys', hy⟩ :=
-                set_insert_pw (Ps := Ps) (P := P) hO (hQ hok) (lk_vh hka ra) (set_vh hsw rs) hys
+                set_insert_pw (Ps := Ps) (P := P) hO (hQ hok) (hNC hok) (lk_vh hka ra)
+                  (set_vh hsw rs) hys
               simp only [set_with]
               refine ⟨.set (vh_has hy), .SetV A' ys', by simp only [VK]; exact vh_ves hy,
                 (max Bf (max Ne1 Ne2)),
@@ -1920,7 +1923,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                   next B' ys' =>
                   simp only [set_elems] at hzs
                   obtain ⟨zs', hzs', hz⟩ :=
-                    set_insert_all_pw (Ps := Ps) (P := P) hO (hQ hok) (set_vh hsb' rb)
+                    set_insert_all_pw (Ps := Ps) (P := P) hO (hQ hok) (hNC hok) (set_vh hsb' rb)
                       (set_vh hsa' ra) hzs
                   simp only [set_with]
                   refine ⟨.set (vh_has hz), .SetV A' zs', by simp only [VK]; exact vh_ves hz,
@@ -2043,7 +2046,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
           ih Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
         obtain ⟨vs', rfl, hvks⟩ := vk_tuple_inv rt
         obtain ⟨xs', hxs', hx⟩ := set_insert_all_pw (Ps := Ps) (P := P) (xs := []) (xs' := [])
-          hO (hQ hok) (ves_of_vks hks hvks) trivial hxs
+          hO (hQ hok) (hNC hok) (ves_of_vks hks hvks) trivial hxs
         refine ⟨.set (vh_has hx), .SetV (O.resolve (env_types env') T') xs',
           by simp only [VK]; exact vh_ves hx, Ne1, Ue1,
           fun f hf => ?_⟩
@@ -2265,7 +2268,8 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
               | mset hxs =>
               simp only [set_elems] at hys
               obtain ⟨ys', hys', hy⟩ :=
-                set_insert_pm (Ps := Ps) (P := P) hO (hQ hok) (lk_vh hka ra) (pm_vh hxs rs) hys
+                set_insert_pm (Ps := Ps) (P := P) hO (hQ hok) (hNC hok) (lk_vh hka ra)
+                  (pm_vh hxs rs) hys
               simp only [set_with]
               refine ⟨.mset (pm_has hy), .SetV A' ys', by
                   simp only [VK, MS]; exact pm_mono (fun _ _ h => h.2) hy,
@@ -2456,7 +2460,8 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
           cases hsv
           simp only [set_elems] at hys
           obtain ⟨ys', hys', hy⟩ :=
-            set_insert_pw (Ps := Ps) (P := P) (xs := []) (xs' := []) hO (hQ hok) (lk_vh hka ra)
+            set_insert_pw (Ps := Ps) (P := P) (xs := []) (xs' := []) hO (hQ hok) (hNC hok)
+              (lk_vh hka ra)
               trivial hys
           simp only [set_with]
           refine ⟨.set (vh_has hy), .SetV (O.resolve (env_types env') T') ys',

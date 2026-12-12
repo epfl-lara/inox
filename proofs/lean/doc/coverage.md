@@ -11,7 +11,7 @@ prints.
 
 ## Expressions of the semantics
 
-The constructors of `Expr` in `proofs/semantics/Inox/Semantics.lean`. 112 in all: 106 lowered, 6 none.
+The constructors of `Expr` in `proofs/semantics/Inox/Semantics.lean`. 113 in all: 106 lowered, 7 none.
 
 | Name | State | Witness | Note |
 | --- | --- | --- | --- |
@@ -127,6 +127,7 @@ The constructors of `Expr` in `proofs/semantics/Inox/Semantics.lean`. 112 in all
 | `PropIf` | lowered | `smtlib3/expressions/propositional-connectives.smt3` | The reader of the checker makes it of a conditional on a proposition, which the certificate writes as that of a Boolean. |
 | `PropAssume` | lowered | `smtlib3/expressions/propositional-connectives.smt3` | The reader of the checker makes it of an assumption of a proposition, which the certificate writes as that of a Boolean. |
 | `ExtEquals` | lowered | `smtlib3/function-semantics/extensional-lambdas-in-sets.smt3` | The reader of the checker makes it of an equality of values of a type that contains functions, where the solver compares functions by their values. Lowered between variables of function values and lambdas, under the propositional connectives ([`PropLink.lean`](../Inox/Joined/PropLink.lean)); the inputs that compare two lambdas over an integer have a theorem of their own ([`LamExt.lean`](../Inox/LamExt.lean)). |
+| `ExtElementOfSet` | none | `smtlib3/function-semantics/extensional-lambdas-in-sets.smt3` | The reader of the checker makes it of a membership in a set of a value of a type that contains functions, where the solver compares functions by their values: it holds where the value is extensionally equal to an element (`ext_member`). Not lowered; the inputs whose only constraint is that a lambda over an integer is, or isn't, a member of a set of such lambdas have a theorem of their own ([`LamSetMem.lean`](../Inox/LamSetMem.lean)). |
 
 ## Kinds of rules
 

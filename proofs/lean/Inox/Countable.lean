@@ -232,6 +232,7 @@ def toExpr : Expr → MExpr
   | .PropIf x0 x1 x2 => .node_eee 8 (toExpr x0) (toExpr x1) (toExpr x2)
   | .PropAssume x0 x1 => .node_ee 43 (toExpr x0) (toExpr x1)
   | .ExtEquals x0 x1 => .node_ee 44 (toExpr x0) (toExpr x1)
+  | .ExtElementOfSet x0 x1 => .node_ee 45 (toExpr x0) (toExpr x1)
 def toExprPair : ExprPair → MExprPair
   | .ExprPair x0 x1 => .ExprPair (toExpr x0) (toExpr x1)
 def toLTy : List Ty → MLTy
@@ -385,7 +386,8 @@ def ofExpr : MExpr → Expr
   | .node_eee 8 x0 x1 x2 => .PropIf (ofExpr x0) (ofExpr x1) (ofExpr x2)
   | .node_ee 43 x0 x1 => .PropAssume (ofExpr x0) (ofExpr x1)
   | .node_ee 44 x0 x1 => .ExtEquals (ofExpr x0) (ofExpr x1)
-  | .node_ee (_ + 45) _ _ => .Error
+  | .node_ee 45 x0 x1 => .ExtElementOfSet (ofExpr x0) (ofExpr x1)
+  | .node_ee (_ + 46) _ _ => .Error
   | .node_d (_ + 1) _ => .Error
   | .node_dee (_ + 1) _ _ _ => .Error
   | .node_ex (_ + 1) _ _ => .Error
@@ -564,6 +566,7 @@ theorem back_toExpr : ∀ x : Expr, ofExpr (toExpr x) = x
   | .PropIf x0 x1 x2 => by simp only [toExpr, ofExpr, back_toExpr x0, back_toExpr x1, back_toExpr x2]
   | .PropAssume x0 x1 => by simp only [toExpr, ofExpr, back_toExpr x0, back_toExpr x1]
   | .ExtEquals x0 x1 => by simp only [toExpr, ofExpr, back_toExpr x0, back_toExpr x1]
+  | .ExtElementOfSet x0 x1 => by simp only [toExpr, ofExpr, back_toExpr x0, back_toExpr x1]
 theorem back_toExprPair : ∀ x : ExprPair, ofExprPair (toExprPair x) = x
   | .ExprPair x0 x1 => by simp only [toExprPair, ofExprPair, back_toExpr x0, back_toExpr x1]
 theorem back_toLTy : ∀ x : List Ty, ofLTy (toLTy x) = x

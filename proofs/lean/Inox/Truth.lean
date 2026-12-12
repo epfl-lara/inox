@@ -100,6 +100,45 @@ theorem ex_eval2_eq (hO : O.Sound) {n : Int} {env : Env} {l r : Expr} {a b : Val
   · exact decide_eq_false fun h => by rw [key.1 h] at hf; cases hf
   · exact decide_eq_true (key.2 hf)
 
+/-- Whether the value of an expression is in the set of another, for evaluations that have
+values: whether that value is in that set. -/
+theorem ex_eval_set_eq (hO : O.Sound) {n : Int} {env : Env} {l r : Expr} {a : Value} {base : Ty}
+    {xs : List Value} (hl : eval O P n env l = .Ok a) (hr : eval O P n env r = .Ok (.SetV base xs))
+    (f : List Value → Value → Bool) :
+    decide (∃ (fuel : Int) (x : Value) (b : Ty) (ys : List Value),
+      ((decide (eval O P fuel env l = .Ok x) && decide (eval O P fuel env r = .Ok (.SetV b ys))) &&
+        f ys x) = true) = f xs a := by
+  have key : (∃ (fuel : Int) (x : Value) (b : Ty) (ys : List Value),
+      ((decide (eval O P fuel env l = .Ok x) && decide (eval O P fuel env r = .Ok (.SetV b ys))) &&
+        f ys x) = true) ↔ f xs a = true := by
+    constructor
+    · rintro ⟨fuel, x, b, ys, h⟩
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      obtain ⟨⟨h1, h2⟩, h3⟩ := h
+      have e1 := Inox.Bridge.eval_det hO (by rw [h1]; simp) (by rw [hl]; simp)
+      have e2 := Inox.Bridge.eval_det hO (by rw [h2]; simp) (by rw [hr]; simp)
+      rw [h1, hl] at e1
+      rw [h2, hr] at e2
+      cases e1
+      cases e2
+      exact h3
+    · intro h
+      exact ⟨n, a, base, xs, by simp [hl, hr, h]⟩
+  cases hf : f xs a
+  · exact decide_eq_false fun h => by rw [key.1 h] at hf; cases hf
+  · exact decide_eq_true (key.2 hf)
+
+/-- Membership in a set by extensional equality, read with answers that agree with
+determination, is membership by the oracle's answers, where those are determined. -/
+theorem ext_member_with_consistent {qa : Question → Bool} (hqa : O.Consistent qa) :
+    ∀ (xs : List Value) (a : Value), ExtMemDet O P xs a →
+      ext_member_with O qa P xs a = ext_member O P xs a
+  | [], _, _ => rfl
+  | x :: xs, a, hd => by
+    simp only [ext_member_with, ext_member]
+    rw [hqa _ _ (hd x (.head _)),
+      ext_member_with_consistent hqa xs a (fun y hy => hd y (.tail _ hy))]
+
 /-- An expression whose value holds as `r` is determined to hold as `r`. -/
 theorem td_of_feval (hO : O.Sound) {A : Asm} {n : Int} {env : Env} {e : Expr} {v : Value}
     {r : Bool} (hv : fevalA A noGraph O P n env e = .Ok v) (hd : VD O P v r) : TD O P env e r := by
@@ -328,6 +367,27 @@ theorem truth_step (hO : O.Sound) {A : Asm}
           · cases h
         · cases h
         · cases h
+      case ExtElementOfSet l q =>
+        rw [ftruthA] at h
+        split at h
+        · next a ha =>
+          split at h
+          · next base xs hb =>
+            split at h
+            · next hd =>
+              cases h
+              have hl := feval_sound ha
+              have hr := feval_sound hb
+              exact ⟨Oracle.Det.step fun qa hqa => by
+                  simp only [Oracle.rhsWith]
+                  rw [ex_eval_set_eq hO hl hr]
+                  exact ext_member_with_consistent hqa xs a hd,
+                Oracle.Det.step fun qa hqa => by
+                  simp only [Oracle.rhsWith]
+                  rw [ex_eval_set_eq hO hl hr, ext_member_with_consistent hqa xs a hd]⟩
+            · cases h
+          all_goals cases h
+        all_goals cases h
 
 theorem truth_det_k (hO : O.Sound) {A : Asm}
     (hA : ∀ env ps b r, A env ps b = some r → PD O P env (.Forall ps b) r) :

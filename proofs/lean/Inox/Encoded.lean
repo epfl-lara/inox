@@ -714,6 +714,12 @@ theorem set_insert_rel {Q : Program} {k : Kind} {v : Value} (hv : Rel O P N K E 
     (hi : set_insert O Q fuel xs v = .Ok ys) : ∀ y ∈ ys, Rel O P N K E T0 Ko S k y y := by
   simp only [set_insert] at hi
   split at hi
+  · cases hi
+    intro y hy
+    cases List.mem_cons.1 hy with
+    | inl e => subst e; exact hv
+    | inr e => exact h y e
+  split at hi
   · split at hi
     · cases hi; exact h
     · cases hi

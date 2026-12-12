@@ -90,6 +90,7 @@ object Embedding {
     case Not(a) => isProposition(a, seen, vars)
     case Equals(l, r) => isProposition(l, seen, vars) || isProposition(r, seen, vars) || hasFunctions(l.getType) ||
       propEquality(l.getType, seen).isDefined
+    case ElementOfSet(a, _) => hasFunctions(a.getType)
     case IfExpr(_, t, f) => isProposition(t, seen, vars) || isProposition(f, seen, vars)
     case Assume(_, b) => isProposition(b, seen, vars)
     case Let(vd, v, b) => isProposition(b, seen, if (isProposition(v, seen, vars)) vars + vd.id else vars)
@@ -180,6 +181,8 @@ object Embedding {
       case IntToBV(size, signed, a) => expr(a).map(S.IntToBV(BigInt(size), signed, _))
       case FiniteSet(es, b) => for (xs <- all(es); t <- tpe(b)) yield S.FiniteSet(xs, t)
       case SetAdd(a, b) => two(a, b)(S.SetAdd(_, _))
+      // membership of a value with functions compares them extensionally: it's a proposition
+      case ElementOfSet(a, b) if hasFunctions(a.getType) => two(a, b)(S.ExtElementOfSet(_, _))
       case ElementOfSet(a, b) => two(a, b)(S.ElementOfSet(_, _))
       case SubsetOf(a, b) => two(a, b)(S.SubsetOf(_, _))
       case SetIntersection(a, b) => two(a, b)(S.SetIntersection(_, _))
@@ -348,6 +351,10 @@ object Embedding {
         case (S.Ok(a), S.Ok(b)) => ext_equal(P, a, b)
         case _ => false
       }
+      case S.ExtElementOfSet(l, r) => (eval(P, fuel, env, l), eval(P, fuel, env, r)) match {
+        case (S.Ok(a), S.Ok(S.SetV(_, xs))) => ext_member(P, xs, a)
+        case _ => false
+      }
       case S.PropIf(c, a, b) =>
         (holds(P, env, c) && holds(P, env, a)) || (fails(P, env, c) && holds(P, env, b))
       case _ => false
@@ -373,6 +380,10 @@ object Embedding {
         (holds(P, env, l) && fails(P, env, r)) || (fails(P, env, l) && holds(P, env, r))
       case S.ExtEquals(l, r) => (eval(P, fuel, env, l), eval(P, fuel, env, r)) match {
         case (S.Ok(a), S.Ok(b)) => !ext_equal(P, a, b)
+        case _ => false
+      }
+      case S.ExtElementOfSet(l, r) => (eval(P, fuel, env, l), eval(P, fuel, env, r)) match {
+        case (S.Ok(a), S.Ok(S.SetV(_, xs))) => !ext_member(P, xs, a)
         case _ => false
       }
       case S.PropIf(c, a, b) =>

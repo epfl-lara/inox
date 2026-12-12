@@ -1170,6 +1170,72 @@ theorem vh_eq {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → Option Id
     exact vr_eq (fuel := fuel) hO hK hE (hs s hok) hne (sizeOf a + 1) (Nat.lt_succ_self _) (k := .data s) hok
       ha.1 hb.1 ha.2 hb.2
 
+/-- `R` relates values without closures, which sets keep without comparing them. -/
+def NoClo (R : Value → Value → Prop) : Prop :=
+  ∀ {a a' : Value}, R a a' → has_closure a = false ∧ has_closure a' = false
+
+/-- The kinds whose equality the lowering keeps, and the tuples of these. -/
+def eqK (E : Id → Bool) : LK → Bool
+  | .tuple ks => ks.all (eqKind E)
+  | k => eqKind E k
+
+/-- A value of a kind whose equality the lowering keeps has no closure. -/
+theorem has_no_closure {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    {E : Id → Bool}
+    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+    {k : LK} {v : Value} (h : Has T Cd k v) : eqK E k = true → has_closure v = false := by
+  induction h with
+  | @prim v hp =>
+    intro _
+    cases v <;> simp_all [IsPrim, has_closure]
+  | tupleNil => intro _; simp [has_closure, any_has_closure]
+  | @tupleCons k ks _ _ _ _ ih ihr =>
+    intro hk
+    simp only [eqK, List.all_cons, Bool.and_eq_true] at hk
+    have h1 : eqK E k = true := by cases k <;> simp_all [eqK, eqKind]
+    have h2 := ihr (by simpa [eqK] using hk.2)
+    simp_all [has_closure, any_has_closure]
+  | data hc _ ih =>
+    intro hk
+    have h1 := hE _ _ _ _ hc (by simpa [eqK, eqKind] using hk)
+    have h2 := ih (by simpa [eqK] using h1)
+    simp_all [has_closure]
+  | _ => intro hk; simp_all [eqK, eqKind, has_closure]
+
+mutual
+/-- The values that the lowering lowers values to have no closure. -/
+theorem vr_no_closure {K : Id → Option Id} {C : Codes} :
+    ∀ {v v' : Value}, VR K C v v' → has_closure v' = false
+  | _, _, .prim h => by rename_i v; cases v <;> simp_all [IsPrim, has_closure]
+  | _, _, .adt _ hs => by simp only [has_closure]; exact vrs_no_closure hs
+  | _, _, .tuple hs => by simp only [has_closure]; exact vrs_no_closure hs
+  | _, _, .code _ _ => by simp [has_closure]
+  | _, _, .prop _ _ _ _ => by simp [has_closure]
+theorem vrs_no_closure {K : Id → Option Id} {C : Codes} :
+    ∀ {vs vs' : List Value}, VRs K C vs vs' → any_has_closure vs' = false
+  | _, _, .nil => by simp [any_has_closure]
+  | _, _, .cons h hs => by simp [any_has_closure, vr_no_closure h, vrs_no_closure hs]
+end
+
+/-- Values of a kind of elements whose equality is kept, and what they are lowered to, have no
+closures. -/
+theorem vh_no_closure {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → Option Id} {C : Codes} {E : Id → Bool}
+    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+    {e : EK} (hok : e.ok E = true) : NoClo (VH T Cd K C e) := by
+  intro a a' ⟨hk, hv⟩
+  cases e with
+  | prim p =>
+    obtain ⟨-, rfl⟩ := hv
+    have h := has_no_closure hE hk (by cases p <;> simp [EK.lk, eqK, eqKind])
+    exact ⟨h, h⟩
+  | wrap c =>
+    obtain ⟨i, tps, rfl, rfl⟩ := hv
+    simp [has_closure, any_has_closure]
+  | data s =>
+    exact ⟨has_no_closure hE hk (by simpa [EK.lk, eqK, eqKind, EK.ok] using hok),
+      vr_no_closure hv⟩
+
 /-- A value that is lowered as an element of its kind is lowered as a value of that kind. -/
 theorem ve_vk {K : Id → Option Id} {C : Codes} {e : EK} {v v' : Value} (h : VE K C e v v') :
     VK K C e.lk v v' := by
@@ -1288,10 +1354,12 @@ theorem set_contains_pw {O : Oracle} (hO : O.Sound) {Ps P : Program}
 
 /-- Adding an element to the elements of a set, and what it is lowered to to theirs. -/
 theorem set_insert_pw {O : Oracle} (hO : O.Sound) {Ps P : Program}
-    {R : Value → Value → Prop} (hq : EqOn O Ps P R) {v v' : Value} (hv : R v v')
+    {R : Value → Value → Prop} (hq : EqOn O Ps P R) (hn : NoClo R) {v v' : Value} (hv : R v v')
     {xs xs' ys : List Value} (hx : Pw R xs xs') (h : set_insert O Ps fuel xs v = .Ok ys) :
     ∃ ys', set_insert O P fuel xs' v' = .Ok ys' ∧ Pw R ys ys' := by
   unfold set_insert at h ⊢
+  rw [dif_neg (by simp [(hn hv).1])] at h
+  rw [dif_neg (by simp [(hn hv).2])]
   rw [← set_contains_pw (Ps := Ps) hO hq hv hx]
   split at h
   · next b hb =>
@@ -1306,7 +1374,7 @@ theorem set_insert_pw {O : Oracle} (hO : O.Sound) {Ps P : Program}
 
 /-- Adding elements to the elements of a set, and what they are lowered to to theirs. -/
 theorem set_insert_all_pw {O : Oracle} (hO : O.Sound) {Ps P : Program}
-    {R : Value → Value → Prop} (hq : EqOn O Ps P R) :
+    {R : Value → Value → Prop} (hq : EqOn O Ps P R) (hn : NoClo R) :
     ∀ {vs vs' xs xs' zs : List Value}, Pw R vs vs' → Pw R xs xs' →
       set_insert_all O Ps fuel xs vs = .Ok zs →
       ∃ zs', set_insert_all O P fuel xs' vs' = .Ok zs' ∧ Pw R zs zs'
@@ -1318,9 +1386,9 @@ theorem set_insert_all_pw {O : Oracle} (hO : O.Sound) {Ps P : Program}
     simp only [set_insert_all] at h ⊢
     split at h
     · next ys hys =>
-      obtain ⟨ys', hys', hy⟩ := set_insert_pw (Ps := Ps) (P := P) hO hq hv hx hys
+      obtain ⟨ys', hys', hy⟩ := set_insert_pw (Ps := Ps) (P := P) hO hq hn hv hx hys
       simp only [hys']
-      exact set_insert_all_pw hO hq hr hy h
+      exact set_insert_all_pw hO hq hn hr hy h
     all_goals cases h
   | [], _ :: _, _, _, _, h, _, _ | _ :: _, [], _, _, _, h, _, _ => by simp [Pw] at h
 
@@ -1742,10 +1810,12 @@ theorem set_contains_pm {O : Oracle} (hO : O.Sound) {Ps P : Program}
 /-- Adding an element to the elements of a set, and what it is lowered to to theirs, member by
 member. -/
 theorem set_insert_pm {O : Oracle} (hO : O.Sound) {Ps P : Program}
-    {R : Value → Value → Prop} (hq : EqOn O Ps P R) {v v' : Value} (hv : R v v')
+    {R : Value → Value → Prop} (hq : EqOn O Ps P R) (hn : NoClo R) {v v' : Value} (hv : R v v')
     {xs xs' ys : List Value} (hx : Pm R xs xs') (h : set_insert O Ps fuel xs v = .Ok ys) :
     ∃ ys', set_insert O P fuel xs' v' = .Ok ys' ∧ Pm R ys ys' := by
   unfold set_insert at h ⊢
+  rw [dif_neg (by simp [(hn hv).1])] at h
+  rw [dif_neg (by simp [(hn hv).2])]
   rw [← set_contains_pm (Ps := Ps) hO hq hv hx]
   split at h
   · next b hb =>
@@ -1779,6 +1849,9 @@ theorem insert_all_setOf {O : Oracle} (hO : O.Sound) {P : Program} :
       have hy : (∀ x ∈ xs, x ∈ ys) ∧ (∀ y ∈ ys, y = v ∨ y ∈ xs) ∧
           (v ∈ ys ∨ ∃ y ∈ ys, O.value_eq P fuel y v = .Ok true) := by
         unfold set_insert at hys
+        split at hys
+        · cases hys
+          exact ⟨fun _ h => .tail _ h, fun _ h => List.mem_cons.mp h, .inl (.head _)⟩
         split at hys
         · next b hb =>
           by_cases hbt : b = true
@@ -1818,7 +1891,13 @@ theorem insert_all_ok {O : Oracle} (hO : O.Sound) {P : Program} {L : List Value}
       (fun x hm => hL x (hx x hm) v (hv v (.head _)))
     have hy : ∃ ys, set_insert O P fuel xs v = .Ok ys ∧ ∀ y ∈ ys, y ∈ L := by
       unfold set_insert
-      rw [hc]
+      by_cases hcl : has_closure v = true
+      · rw [dif_pos hcl]
+        refine ⟨v :: xs, rfl, fun y hy => ?_⟩
+        rcases List.mem_cons.mp hy with rfl | hy
+        · exact hv _ (.head _)
+        · exact hx y hy
+      rw [dif_neg hcl, hc]
       by_cases hin : ∃ x ∈ xs, O.value_eq P fuel x v = .Ok true
       · simp only [hin, decide_true, dite_true]
         exact ⟨xs, rfl, hx⟩

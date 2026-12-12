@@ -24,7 +24,7 @@ proposition, of a propositional connective, a quantifier or an extensional equal
 bindings, assumptions and conditionals. -/
 def isPropE : Expr → Bool
   | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _ | .PropIf _ _ _
-  | .Forall _ _ | .ExtEquals _ _ => true
+  | .Forall _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ => true
   | .Let _ _ b | .Assume _ b | .PropAssume _ b => isPropE b
   | .IfExpr _ a b => isPropE a || isPropE b
   | _ => false
@@ -89,7 +89,8 @@ def tyOfE (cs : List Constructor) (fns : List (Id × Ty)) : Nat → List (Id × 
       | _ => none
     | _ => none
 
-/-- `e` with its equalities of values of types that contain functions read as `ExtEquals`, and the
+/-- `e` with its equalities of values of types that contain functions read as `ExtEquals`, its
+memberships of such values in sets as `ExtElementOfSet`, and the
 connectives, conditionals and assumptions over the propositions that it then has read as
 propositional ones (`Inox.Input.isProp`). -/
 def propify (cs : List Constructor) (fns : List (Id × Ty)) : Nat → List (Id × Ty) → Expr → Expr
@@ -107,6 +108,7 @@ def propify (cs : List Constructor) (fns : List (Id × Ty)) : Nat → List (Id �
       if Inox.Input.isProp a' || Inox.Input.isProp b' then .PropEquals a' b'
       else if fnTy a || fnTy b then .ExtEquals a' b'
       else .Equals a' b'
+    | .ElementOfSet a s => if fnTy a then .ExtElementOfSet (go a) (go s) else .ElementOfSet (go a) (go s)
     | .Not a => Inox.Input.mkNot (go a)
     | .And es => Inox.Input.mkAnd (es.attach.map fun ⟨x, _⟩ => go x)
     | .Or es => Inox.Input.mkOr (es.attach.map fun ⟨x, _⟩ => go x)

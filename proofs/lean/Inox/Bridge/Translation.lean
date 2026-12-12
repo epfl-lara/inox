@@ -2062,6 +2062,12 @@ theorem set_insert_hasV {D : List Data} (hO : O.Sound) (P : Program)
     (∀ y ∈ ys, HasV D y A) ∧
       ∀ w, w ∈ ys.map (trV D) ↔ w = trV D v ∨ w ∈ xs.map (trV D) := by
   rw [set_insert] at h
+  split at h
+  · cases h
+    refine ⟨fun y hy => ?_, fun w => by simp⟩
+    rcases List.mem_cons.mp hy with rfl | hy'
+    · exact hv
+    · exact hxs y hy'
   ok_split h
   rename_i b hb
   have hb' := set_contains_cmp hO P hC hxs hv hb
@@ -2129,8 +2135,12 @@ theorem set_filter_hasV {D : List Data} (hO : O.Sound) (P : Program)
 /-- The set of one value is made without a comparison. -/
 theorem set_insert_all_one (hO : O.Sound) (P : Program) (x : Value) :
     set_insert_all O P fuel [] [x] = .Ok [x] := by
-  rw [set_insert_all, set_insert, hO.set_contains]
-  rfl
+  rw [set_insert_all, set_insert]
+  by_cases hc : has_closure x = true
+  · rw [dif_pos hc]
+    rfl
+  · rw [dif_neg hc, hO.set_contains]
+    rfl
 
 end Sets
 
