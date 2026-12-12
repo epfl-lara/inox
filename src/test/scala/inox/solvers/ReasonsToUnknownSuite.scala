@@ -140,11 +140,14 @@ class ReasonsToUnknownSuite extends AnyFunSuite {
     }
   }
 
-  test("princess: reaching the unroll bound is reported") {
-    val (res, resourceOut, boundHit) = check("princess", Seq(unrolling.optUnrollBound(2)), needsInduction)
-    assert(res == Unknown)
-    assert(boundHit)
-    assert(!resourceOut)
+  for (name <- Seq("princess", "smt-princess")) {
+    test(s"$name reaches the unroll bound") {
+      requireSolver(name, NativeImageFlags.WITH_PRINCESS)
+      val (res, resourceOut, boundHit) = check(name, Seq(unrolling.optUnrollBound(2)), needsInduction)
+      assert(res == Unknown)
+      assert(boundHit)
+      assert(!resourceOut)
+    }
   }
 
   test("no flag is set when the unroll bound isn't reached") {

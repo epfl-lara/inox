@@ -109,6 +109,10 @@ can specify which solver to use by, for example, giving the option
 `--solvers=smt-cvc5` to use cvc5. Check the `--solvers` line in Inox's help for
 more details.
 
+On the JVM, `--solvers=smt-princess` sends generated SMT-LIB commands to the
+bundled Princess solver in a separate Java process. Use `--debug=smt` to save
+the commands as replayable `.smt2` files under `smt-sessions/`.
+
 ## Building Inox
 
 Inox is easiest to build on Linux-like platforms, but see below for other platforms.
@@ -162,11 +166,10 @@ $ sbt IntegrationTest/test
 ```
 
 - `sbt test` runs the unit tests. Among them, the solver suites (`src/test/scala/inox/solvers`)
-  run every test against every solver (native Z3, Z3, CVC4, cvc5, Bitwuzla and Princess) to
-  check that they agree on how each theory is encoded and how models are extracted. A test
-  declares the theories it needs and only runs on the solvers that support them. Solvers that
-  aren't installed show up as ignored tests; `-Dinox.require-solvers=all` (or a comma-separated
-  list of solver names) makes them fail instead.
+  check theory encodings and model extraction across the solvers, including both
+  Princess interfaces. Each test declares the features it needs and runs on the solvers that
+  support them. Solvers that aren't installed show up as ignored tests.
+  Use `-Dinox.require-solvers=all` or a comma-separated list of solver names to require them.
 - `sbt IntegrationTest/test` runs the integration tests. The unrolling suites
   (`src/it/scala/inox/solvers/unrolling` and the TIP benchmarks) test the unrolling engine shared
   by all solvers, so they run against a single solver, `smt-z3` by default
