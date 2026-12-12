@@ -389,14 +389,14 @@ extensionally equal. -/
 theorem det_ext_same (hO : O.Sound) {R : InputRead} (hext : R.extEq = true) {x1 x2 : Id}
     {b1 b2 : Expr} {α : Type} [DecidableEq α] (mk : α → Value)
     (hmk : ∀ a b : α, O.Det (.ext_equal R.program (mk a) (mk b)) (decide (a = b)))
-    {g1 g2 : Int → Option α} (bs : List Binding) (h1 : AppOut O R.program x1 b1 bs mk g1)
-    (h2 : AppOut O R.program x2 b2 bs mk g2) (hg : ∀ i, g1 i = g2 i) :
-    O.Det (.ext_equal R.program (.ClosureV [.Param x1 .IntegerType] b1 (.Env [] bs))
-      (.ClosureV [.Param x2 .IntegerType] b2 (.Env [] bs))) true := by
+    {g1 g2 : Int → Option α} (bs1 bs2 : List Binding) (h1 : AppOut O R.program x1 b1 bs1 mk g1)
+    (h2 : AppOut O R.program x2 b2 bs2 mk g2) (hg : ∀ i, g1 i = g2 i) :
+    O.Det (.ext_equal R.program (.ClosureV [.Param x1 .IntegerType] b1 (.Env [] bs1))
+      (.ClosureV [.Param x2 .IntegerType] b2 (.Env [] bs2))) true := by
   refine Oracle.Det.step fun qa hqa => ?_
   have hP : R.program = .Program R.funs R.ctors R.sorts R.interps .ExtensionalEquality
       .PartialFunctions := by simp [InputRead.program, hext]
-  have hres : erase_all (O.resolve_all (env_types (.Env [] bs))
+  have hres : erase_all (O.resolve_all (env_types (.Env [] bs1))
       (param_types [.Param x1 .IntegerType])) = erase_all (param_types [.Param x1 .IntegerType]) := by
     simp only [env_types]; rw [Inox.Bridge.resolve_all_empty hO]
   rw [hP]
@@ -429,12 +429,12 @@ equal. -/
 theorem det_ext_differ (hO : O.Sound) {R : InputRead} {x1 x2 : Id}
     {b1 b2 : Expr} {α : Type} [DecidableEq α] (mk : α → Value)
     (hmk : ∀ a b : α, O.Det (.ext_equal R.program (mk a) (mk b)) (decide (a = b)))
-    {g1 g2 : Int → Option α} (bs : List Binding) (h1 : AppOut O R.program x1 b1 bs mk g1)
-    (h2 : AppOut O R.program x2 b2 bs mk g2) {i : Int} (hi : g1 i ≠ g2 i) :
-    O.Det (.ext_equal R.program (.ClosureV [.Param x1 .IntegerType] b1 (.Env [] bs))
-      (.ClosureV [.Param x2 .IntegerType] b2 (.Env [] bs))) false := by
+    {g1 g2 : Int → Option α} (bs1 bs2 : List Binding) (h1 : AppOut O R.program x1 b1 bs1 mk g1)
+    (h2 : AppOut O R.program x2 b2 bs2 mk g2) {i : Int} (hi : g1 i ≠ g2 i) :
+    O.Det (.ext_equal R.program (.ClosureV [.Param x1 .IntegerType] b1 (.Env [] bs1))
+      (.ClosureV [.Param x2 .IntegerType] b2 (.Env [] bs2))) false := by
   refine Oracle.Det.step fun qa hqa => ?_
-  have hres : erase_all (O.resolve_all (env_types (.Env [] bs))
+  have hres : erase_all (O.resolve_all (env_types (.Env [] bs1))
       (param_types [.Param x1 .IntegerType])) = erase_all (param_types [.Param x1 .IntegerType]) := by
     simp only [env_types]; rw [Inox.Bridge.resolve_all_empty hO]
   have hht : O.Det (.have_types R.program (.Env [] []) [.IntV i]
@@ -572,21 +572,21 @@ theorem no_input_solution_lamExt (hO : O.Sound) {R : InputRead}
       obtain ⟨i, -, hi⟩ := h
       exact ⟨i, hi⟩
     rcases bodyOut_spec hD1 with ⟨rfl, h1⟩ | ⟨rfl, p1, h1, rfl⟩ <;>
-      rcases bodyOut_spec hD2 with ⟨hk, h2⟩ | ⟨hk, p2, h2, rfl⟩ <;> try cases hk
+      rcases bodyOut_spec hD2 with ⟨hk, h2⟩ | ⟨hk, p2, h2, rfl⟩ <;> cases hk
     · have a1 := appOut_int (O := O) hO h1 bs
       have a2 := appOut_int (O := O) hO h2 bs
       have hmk := fun a b => det_ext_int (P := R.program) hO a b
-      refine ⟨fun hn => det_ext_same hO hext .IntV hmk bs a1 a2 fun i => gOut_agree (hag hn i),
+      refine ⟨fun hn => det_ext_same hO hext .IntV hmk bs bs a1 a2 fun i => gOut_agree (hag hn i),
         fun hn => ?_⟩
       obtain ⟨i, hi⟩ := hdf hn
-      exact det_ext_differ hO .IntV hmk bs a1 a2 (gOut_differ hi)
+      exact det_ext_differ hO .IntV hmk bs bs a1 a2 (gOut_differ hi)
     · have a1 := appOut_bool (O := O) (R := R) hO h1 bs
       have a2 := appOut_bool (O := O) (R := R) hO h2 bs
       have hmk := fun a b => det_ext_bool (P := R.program) hO a b
-      refine ⟨fun hn => det_ext_same hO hext .BoolV hmk bs a1 a2
+      refine ⟨fun hn => det_ext_same hO hext .BoolV hmk bs bs a1 a2
         fun i => by rw [bool_of_agree (hag hn i)], fun hn => ?_⟩
       obtain ⟨i, hi⟩ := hdf hn
-      exact det_ext_differ hO .BoolV hmk bs a1 a2 (i := i)
+      exact det_ext_differ hO .BoolV hmk bs bs a1 a2 (i := i)
         fun e => bool_of_differ hi (Option.some.inj e)
   rcases extLams_spec he with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
   · have hd := hdet.1 rfl

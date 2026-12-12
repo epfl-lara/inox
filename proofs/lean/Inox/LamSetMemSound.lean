@@ -112,12 +112,14 @@ theorem no_input_solution_lamSetMem (hO : O.Sound) {R : InputRead}
     · rename_i hD
       cases hp
       subst hD
-      exact hO.det (det_ext_same hO hext h1 h2 bs)
+      exact hO.det (det_ext_same hO hext .IntV (fun a b => det_ext_int hO a b) bs bs
+        (appOut_int hO h1 bs) (appOut_int hO h2 bs) fun _ => rfl)
     · split at hp
       · cases hp
         rename_i hi
         obtain ⟨i, -, hi⟩ := List.any_eq_true.mp hi
-        exact hO.det (det_ext_differ hO h1 h2 bs hi)
+        exact hO.det (det_ext_differ hO .IntV (fun a b => det_ext_int hO a b) bs bs
+          (appOut_int hO h1 bs) (appOut_int hO h2 bs) (gOut_differ hi))
       · cases hp
   unfold memLams at he
   split at he

@@ -92,7 +92,7 @@ done < "$OUT/files" | sort > "$OUT/verdicts.tsv"
       i = $4
       if (i ~ /^the input has no solution($|, where | \(|, through the encoding of its bags$)/) add(s, "proved", 1)
       else if (i ~ /^the input has no solution: a constraint simplifies to false/) add(s, "isFalse", 1)
-      else if (i ~ /^the input has no solution: its (two lambdas|lambda)/) add(s, "special", 1)
+      else if (i ~ /^the input has no solution: (its (two lambdas|lambda)|the bodies of its lambdas|the outcomes of its functions)/) add(s, "special", 1)
       else if (i ~ /^the input has no solution, trusting its lowering/) add(s, "lowering", 1)
       else if (i ~ /^the input has no solution, trusting/) add(s, "facts", 1)
       else add(s, "none", 1)
