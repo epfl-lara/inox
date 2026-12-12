@@ -37,7 +37,8 @@ the constraints of its input, a kind of rule among its rules, a rule of a step a
 its simplifications. The propositional connectives are told as the reader of the checker makes
 them (`Inox.Input.mkAnd` and the others): of a connective of which an operand is a proposition, a
 quantifier or a connective of one. An extensional equality is told where an operand of an equality
-is a lambda and the certificate doesn't say that the solver compares no functions. An entry without
+is a lambda and the certificate doesn't say that the solver compares no functions, and an
+extensional membership where the element of a membership in a set is a lambda. An entry without
 a witness has a note that says why no certificate has it.
 """
 import re
@@ -356,6 +357,10 @@ def propositions_of(term, found, extensional):
             found.add("ExtEquals")
             return True
         return False
+    if head == "member" and len(args) == 2 and extensional and \
+            isinstance(args[0], list) and args[0][:1] == ["lambda"]:
+        found.add("ExtElementOfSet")
+        return True
     if head == "ite" and len(args) == 3:
         if props[0]:
             found.add("PropIf")
