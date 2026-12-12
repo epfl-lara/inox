@@ -607,7 +607,7 @@ hold. -/
 theorem forall_true {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
     {env : Env} {ps : List Param} {body : Expr}
     (h : ftruth G O P fuel env (.Forall ps body) = .Ok true) :
-    ∀ vs, O.params_have_types P env vs ps = true →
+    ∀ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true →
       ∃ m, ftinstance G O P m env ps vs body = .Ok true := by
   rw [Inox.FMono.ftruth_forall] at h
   exact ((Inox.FLocal.asmC_true_iff hO).1 h).2
@@ -616,8 +616,8 @@ theorem forall_true {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {fuel 
 parameters, where the typing of its parameters is determined. -/
 theorem forall_of_all {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
     {env : Env} {ps : List Param} {body : Expr}
-    (hw : ∀ vs, O.WF (.params_have_types P env vs ps))
-    (h : ∀ vs, O.params_have_types P env vs ps = true →
+    (hw : ∀ vs, O.WF (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps))
+    (h : ∀ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true →
       ∃ m, ftinstance G O P m env ps vs body = .Ok true) (fuel : Int) :
     ftruth G O P fuel env (.Forall ps body) = .Ok true :=
   (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).2
@@ -628,11 +628,11 @@ values of the types of its parameters, holds or fails, the quantifier holds or f
 typing of its parameters is determined. -/
 theorem forall_two_valued {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
     {env : Env} {ps : List Param} {body : Expr}
-    (hw : ∀ vs, O.WF (.params_have_types P env vs ps))
-    (h : ∀ vs, O.params_have_types P env vs ps = true →
+    (hw : ∀ vs, O.WF (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps))
+    (h : ∀ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true →
       ∃ m r, ftinstance G O P m env ps vs body = .Ok r) (fuel : Int) :
     ∃ r, ftruth G O P fuel env (.Forall ps body) = .Ok r := by
-  by_cases hall : ∀ vs, O.params_have_types P env vs ps = true →
+  by_cases hall : ∀ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true →
       ∃ m, ftinstance G O P m env ps vs body = .Ok true
   · exact ⟨true, forall_of_all hO hw hall fuel⟩
   · simp only [not_forall] at hall

@@ -142,7 +142,7 @@ open Classical in
 /-- Values of the parameters `ps` that make `body` false, with the least fuel where some do. -/
 noncomputable def witness (O : Oracle) (P : Program) (env : Env) (ps : List Param)
     (body : Expr) : List Value :=
-  if h : ∃ n : Nat, ∃ vs, O.params_have_types P env vs ps = true ∧
+  if h : ∃ n : Nat, ∃ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
       ftinstance noGraph O P n env ps vs body = .Ok false then
     Classical.choose (Nat.find_spec h)
   else []
@@ -518,12 +518,12 @@ open Classical in
 /-- The witness of a quantifier that fails is of the types of its parameters, and its instance
 at it fails, with enough fuel. -/
 theorem witness_spec {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {ps : List Param} {body : Expr}
-    (h : ∃ vs, O.params_have_types P env vs ps = true ∧
+    (h : ∃ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
       ∃ m, ftinstance noGraph O P m env ps vs body = .Ok false) :
-    O.params_have_types P env (witness O P env ps body) ps = true ∧
+    O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) (witness O P env ps body) ps = true ∧
       ∃ N : Int, 0 ≤ N ∧
         ftinstance noGraph O P N env ps (witness O P env ps body) body = .Ok false := by
-  have h' : ∃ n : Nat, ∃ vs, O.params_have_types P env vs ps = true ∧
+  have h' : ∃ n : Nat, ∃ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
       ftinstance noGraph O P n env ps vs body = .Ok false := by
     obtain ⟨vs, hvs, m, hm⟩ := h
     exact ⟨m.toNat, vs, hvs, (Inox.FMono.ftinstance_mono hO (Asm.Le.refl _)
@@ -538,7 +538,7 @@ fails. -/
 theorem forall_false {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
     {env : Env} {ps : List Param} {body : Expr}
     (h : ftruth G O P fuel env (.Forall ps body) = .Ok false) :
-    ∃ vs, O.params_have_types P env vs ps = true ∧
+    ∃ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
       ∃ m, ftinstance G O P m env ps vs body = .Ok false := by
   rw [Inox.FMono.ftruth_forall] at h
   exact ((Inox.FLocal.asmC_false_iff hO).1 h).2

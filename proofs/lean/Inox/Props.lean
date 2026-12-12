@@ -359,6 +359,7 @@ theorem ptruth_body (hO : O.Sound) {s : Sig} {body : Expr} (hb : HasBody G P s b
     · have hp : propForm body = true := by simpa using hf
       rw [feval_propForm hp] at h
       simp only [leafT, hp, if_true] at h
+      rw [Inox.FLocal.ftruth_capture Inox.FLocal.asmC_local] at h
       exact (ftruth_mono_allA hO (Asm.Le.refl _) (by omega : n - 1 ≤ n) body _).ok h
 
 /-- A call of a predicate that holds or fails makes the term of its body true or false in the

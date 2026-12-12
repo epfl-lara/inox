@@ -516,15 +516,14 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
       (by omega) hGh hGc hcv (l0 vars) (l1 vars) (l2 vars)]
     rfl
   -- each instance of the quantifier is true
-  have hinst : ∀ u, O.has_type P (.Env (bind_types [] tps tenv) [.Binding p1 (.SetV A kl),
-      .Binding p2 (.MapV A1 B1 xs d1), .Binding p3 (.MapV kt vt ys d2)]) u T = true →
+  have hinst : ∀ u (E : Env), O.has_type P E u T = true →
       finstance G O P (fuel - 1) (.Env (bind_types [] tps tenv) [.Binding p1 (.SetV A kl),
         .Binding p2 (.MapV A1 B1 xs d1), .Binding p3 (.MapV kt vt ys d2)]) [.Param x T] [u]
         (.Equals (.MapApply (mergeCall h c p1 p2 p3) (.Variable x))
           (.IfExpr (.ElementOfSet (.Variable x) (.Variable p1))
             (.MapApply (.Variable p2) (.Variable x)) (.MapApply (.Variable p3) (.Variable x)))) =
         .Ok (.BoolV true) := by
-    intro u hu
+    intro u _ hu
     have hku : KeyV kk u := by
       cases kk <;> simp only [EK.isWrap, Bool.false_eq_true] at hkk
       exact hT _ u hu
@@ -568,26 +567,22 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
         key_eq hO hne hv2 hv2]
       simp
   -- the quantifier is true, and the body is the result of the call
-  have hq : ∀ vs, O.params_have_types P (.Env (bind_types [] tps tenv)
-      [.Binding p1 (.SetV A kl), .Binding p2 (.MapV A1 B1 xs d1),
-        .Binding p3 (.MapV kt vt ys d2)]) vs [.Param x T] = true →
+  have hq : ∀ E vs, O.params_have_types P E vs [.Param x T] = true →
       finstance G O P (fuel - 1) (.Env (bind_types [] tps tenv) [.Binding p1 (.SetV A kl),
         .Binding p2 (.MapV A1 B1 xs d1), .Binding p3 (.MapV kt vt ys d2)]) [.Param x T] vs
         (.Equals (.MapApply (mergeCall h c p1 p2 p3) (.Variable x))
           (.IfExpr (.ElementOfSet (.Variable x) (.Variable p1))
             (.MapApply (.Variable p2) (.Variable x)) (.MapApply (.Variable p3) (.Variable x)))) =
         .Ok (.BoolV true) := by
-    intro vs hvs
+    intro E vs hvs
     obtain ⟨u, rfl, hu⟩ := (pht_single hO (fun w => hTW _ w) vs).mp hvs
-    exact hinst u hu
-  have hw : ∀ vs, O.WF (.params_have_types P (.Env (bind_types [] tps tenv)
-      [.Binding p1 (.SetV A kl), .Binding p2 (.MapV A1 B1 xs d1),
-        .Binding p3 (.MapV kt vt ys d2)]) vs [.Param x T]) := fun vs => by
+    exact hinst u E hu
+  have hw : ∀ E vs, O.WF (.params_have_types P E vs [.Param x T]) := fun _ vs => by
     cases vs with
     | nil => wf_leaf
     | cons v rest =>
       exact wf_params_cons (hO.det_answer (hTW _ v)) fun _ => by cases rest <;> wf_leaf
-  have hfa := Inox.FLocal.asmC_true hO hw (fun vs hvs => ⟨fuel - 1, hq vs hvs⟩)
+  have hfa := Inox.FLocal.asmC_true hO (hw _) (fun vs hvs => ⟨fuel - 1, hq _ vs hvs⟩)
   rw [mergeBody, fevalA, (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).2 hfa]
   simp only [if_true]
   exact hcall _ []

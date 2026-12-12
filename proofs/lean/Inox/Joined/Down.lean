@@ -983,7 +983,7 @@ theorem wits_sub (O : Oracle) (P : Program) (cg : List (Ty × Id)) (ω : List (I
 
 open Classical in
 theorem witness_cases (O : Oracle) (P : Program) (env : Env) (ps : List Param) (body : Expr) :
-    O.params_have_types P env (witness O P env ps body) ps = true ∨
+    O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) (witness O P env ps body) ps = true ∨
       witness O P env ps body = [] := by
   unfold witness
   split

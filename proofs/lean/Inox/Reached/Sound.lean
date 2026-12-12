@@ -1474,7 +1474,8 @@ theorem bodyForall_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
     __smtx_model_eval (setConsts M (bindValues ((nm x, trT D T) :: ptys D s.params)
       (w :: vs.map (trV D)))) (tr D S ((x, T) :: s.params) q) = SmtValue.Boolean true := by
   obtain ⟨u, rfl, huT, hun⟩ := value_of_typeof hS.data hB hwT hwc
-  have hu := (has_type_iff hO hS.data hP.data hpl hB (Env.Env (bind_types [] [] []) bs) u).mpr
+  have hu := (has_type_iff hO hS.data hP.data hpl hB
+    (capture (Env.Env (bind_types [] [] []) bs) (.Forall [.Param x T] (.BooleanLiteral true))) u).mpr
     ⟨huT, hun⟩
   have hE : EnvTy D s.params (Env.Env (bind_types [] [] []) bs) := by
     intro y U hy v hv
@@ -2365,7 +2366,8 @@ theorem groundInst_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) {R : L
   rw [hu] at hu'
   cases hu'
   obtain ⟨hvM, _⟩ := groundV_spec hS.data M 64 _ _ _ hv
-  have hht := groundV_has_type (R := R) (fe := fe) hO hS.data eqs extra 64 _ _ _ env hv
+  have hht := groundV_has_type (R := R) (fe := fe) hO hS.data eqs extra 64 _ _ _
+    (capture env (.Forall [.Param x T] (.BooleanLiteral true))) hv
   rw [← hpw] at hht
   have hat := forall_at hO hS hPD hB hb (fun m => ev hO hty hS hPD (hct m) hb) hE hp hht hw hc hV
   apply himp
@@ -2463,7 +2465,13 @@ theorem varInst_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) {R : List
   cases hu'
   have hvM : __smtx_model_eval M (__eo_to_smt u) = trV D w := by
     rw [huy]; exact hV y T hy w hwv
-  have hat := forall_at hO hS hPD hB hb (fun m => ev hO hty hS hPD (hct m) hb) hE hp (hO.det hwt) hw hc hV
+  have hat := forall_at hO hS hPD hB hb (fun m => ev hO hty hS hPD (hct m) hb) hE hp
+    (by
+      cases env with
+      | Env tys vars =>
+        simp only [capture]
+        exact hO.det (has_type_vars_det _ vars w (tyOfD_simple hA) hwt))
+    hw hc hV
   apply himp
   rw [← hT, hvM, ← hF]
   exact hat
