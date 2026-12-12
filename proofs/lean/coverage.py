@@ -38,7 +38,8 @@ its simplifications. The propositional connectives are told as the reader of the
 them (`Inox.Input.mkAnd` and the others): of a connective of which an operand is a proposition, a
 quantifier or a connective of one. An extensional equality is told where an operand of an equality
 is a lambda and the certificate doesn't say that the solver compares no functions, and an
-extensional membership where the element of a membership in a set is a lambda. An entry without
+extensional membership where the element of a membership in a set is a lambda, and an extensional
+inclusion where a set of an inclusion inserts a lambda. An entry without
 a witness has a note that says why no certificate has it.
 """
 import re
@@ -320,6 +321,18 @@ def expressions_of(term, names, found, bound=frozenset()):
 PROPOSITIONAL = {"and": "PropAnd", "or": "PropOr", "=>": "PropImplies", "=": "PropEquals"}
 
 
+def inserts_lambda(term):
+    """Whether the set term inserts a lambda."""
+    if not isinstance(term, list) or not term:
+        return False
+    if term[0] == "insert":
+        return any(isinstance(e, list) and e[:1] == ["lambda"] for e in term[2:]) or \
+            inserts_lambda(term[1])
+    if term[0] in ("union", "intersection", "setminus"):
+        return any(inserts_lambda(e) for e in term[1:])
+    return False
+
+
 def propositions_of(term, found, extensional):
     """Adds to `found` the propositional constructors that the reader of the checker makes of
     `term`, and says whether `term` is a proposition for it (`Inox.Input.isProp`)."""
@@ -360,6 +373,10 @@ def propositions_of(term, found, extensional):
     if head == "member" and len(args) == 2 and extensional and \
             isinstance(args[0], list) and args[0][:1] == ["lambda"]:
         found.add("ExtElementOfSet")
+        return True
+    if head == "subset" and len(args) == 2 and extensional and \
+            any(inserts_lambda(a) for a in args):
+        found.add("ExtSubsetOf")
         return True
     if head == "ite" and len(args) == 3:
         if props[0]:

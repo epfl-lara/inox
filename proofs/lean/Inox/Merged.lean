@@ -48,7 +48,7 @@ def fo : Expr → Bool
   | .Lambda _ _ => false
   | .Forall _ _ => false
   | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _ | .PropIf _ _ _
-  | .ExtEquals _ _ | .ExtElementOfSet _ _ => false
+  | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => false
   | .PropAssume x0 x1 => fo x0 && fo x1
   | .UninterpretedCall _ _ x2 => foL x2
   | .Error => true

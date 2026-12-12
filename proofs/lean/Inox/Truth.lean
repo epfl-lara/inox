@@ -128,6 +128,35 @@ theorem ex_eval_set_eq (hO : O.Sound) {n : Int} {env : Env} {l r : Expr} {a : Va
   · exact decide_eq_false fun h => by rw [key.1 h] at hf; cases hf
   · exact decide_eq_true (key.2 hf)
 
+/-- Whether the value of an expression, a set, is a subset of the set of another, for evaluations
+that have these values: whether that set is a subset of that one. -/
+theorem ex_eval_sets_eq (hO : O.Sound) {n : Int} {env : Env} {l r : Expr} {b1 b2 : Ty}
+    {xs ys : List Value} (hl : eval O P n env l = .Ok (.SetV b1 xs))
+    (hr : eval O P n env r = .Ok (.SetV b2 ys)) (f : List Value → List Value → Bool) :
+    decide (∃ (fuel : Int) (c1 : Ty) (xs' : List Value) (c2 : Ty) (ys' : List Value),
+      ((decide (eval O P fuel env l = .Ok (.SetV c1 xs')) &&
+        decide (eval O P fuel env r = .Ok (.SetV c2 ys'))) && f xs' ys') = true) = f xs ys := by
+  have key : (∃ (fuel : Int) (c1 : Ty) (xs' : List Value) (c2 : Ty) (ys' : List Value),
+      ((decide (eval O P fuel env l = .Ok (.SetV c1 xs')) &&
+        decide (eval O P fuel env r = .Ok (.SetV c2 ys'))) && f xs' ys') = true) ↔
+      f xs ys = true := by
+    constructor
+    · rintro ⟨fuel, c1, xs', c2, ys', h⟩
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      obtain ⟨⟨h1, h2⟩, h3⟩ := h
+      have e1 := Inox.Bridge.eval_det hO (by rw [h1]; simp) (by rw [hl]; simp)
+      have e2 := Inox.Bridge.eval_det hO (by rw [h2]; simp) (by rw [hr]; simp)
+      rw [h1, hl] at e1
+      rw [h2, hr] at e2
+      cases e1
+      cases e2
+      exact h3
+    · intro h
+      exact ⟨n, b1, xs, b2, ys, by simp [hl, hr, h]⟩
+  cases hf : f xs ys
+  · exact decide_eq_false fun h => by rw [key.1 h] at hf; cases hf
+  · exact decide_eq_true (key.2 hf)
+
 /-- Membership in a set by extensional equality, read with answers that agree with
 determination, is membership by the oracle's answers, where those are determined. -/
 theorem ext_member_with_consistent {qa : Question → Bool} (hqa : O.Consistent qa) :
@@ -138,6 +167,17 @@ theorem ext_member_with_consistent {qa : Question → Bool} (hqa : O.Consistent 
     simp only [ext_member_with, ext_member]
     rw [hqa _ _ (hd x (.head _)),
       ext_member_with_consistent hqa xs a (fun y hy => hd y (.tail _ hy))]
+
+/-- Inclusion of sets by extensional equality, read with answers that agree with determination,
+is inclusion by the oracle's answers, where those are determined. -/
+theorem ext_subset_with_consistent {qa : Question → Bool} (hqa : O.Consistent qa) :
+    ∀ (xs ys : List Value), ExtSubDet O P xs ys →
+      ext_subset_with O qa P xs ys = ext_subset O P xs ys
+  | [], _, _ => rfl
+  | x :: xs, ys, hd => by
+    simp only [ext_subset_with, ext_subset]
+    rw [ext_member_with_consistent hqa ys x (hd x (.head _)),
+      ext_subset_with_consistent hqa xs ys (fun y hy => hd y (.tail _ hy))]
 
 /-- An expression whose value holds as `r` is determined to hold as `r`. -/
 theorem td_of_feval (hO : O.Sound) {A : Asm} {n : Int} {env : Env} {e : Expr} {v : Value}
@@ -385,6 +425,27 @@ theorem truth_step (hO : O.Sound) {A : Asm}
                 Oracle.Det.step fun qa hqa => by
                   simp only [Oracle.rhsWith]
                   rw [ex_eval_set_eq hO hl hr, ext_member_with_consistent hqa xs a hd]⟩
+            · cases h
+          all_goals cases h
+        all_goals cases h
+      case ExtSubsetOf l q =>
+        rw [ftruthA] at h
+        split at h
+        · next b1 xs ha =>
+          split at h
+          · next b2 ys hb =>
+            split at h
+            · next hd =>
+              cases h
+              have hl := feval_sound ha
+              have hr := feval_sound hb
+              exact ⟨Oracle.Det.step fun qa hqa => by
+                  simp only [Oracle.rhsWith]
+                  rw [ex_eval_sets_eq hO hl hr]
+                  exact ext_subset_with_consistent hqa xs ys hd,
+                Oracle.Det.step fun qa hqa => by
+                  simp only [Oracle.rhsWith]
+                  rw [ex_eval_sets_eq hO hl hr, ext_subset_with_consistent hqa xs ys hd]⟩
             · cases h
           all_goals cases h
         all_goals cases h

@@ -91,6 +91,7 @@ object Embedding {
     case Equals(l, r) => isProposition(l, seen, vars) || isProposition(r, seen, vars) || hasFunctions(l.getType) ||
       propEquality(l.getType, seen).isDefined
     case ElementOfSet(a, _) => hasFunctions(a.getType)
+    case SubsetOf(a, _) => hasFunctions(a.getType)
     case IfExpr(_, t, f) => isProposition(t, seen, vars) || isProposition(f, seen, vars)
     case Assume(_, b) => isProposition(b, seen, vars)
     case Let(vd, v, b) => isProposition(b, seen, if (isProposition(v, seen, vars)) vars + vd.id else vars)
@@ -184,6 +185,8 @@ object Embedding {
       // membership of a value with functions compares them extensionally: it's a proposition
       case ElementOfSet(a, b) if hasFunctions(a.getType) => two(a, b)(S.ExtElementOfSet(_, _))
       case ElementOfSet(a, b) => two(a, b)(S.ElementOfSet(_, _))
+      // so is the inclusion of sets of such values
+      case SubsetOf(a, b) if hasFunctions(a.getType) => two(a, b)(S.ExtSubsetOf(_, _))
       case SubsetOf(a, b) => two(a, b)(S.SubsetOf(_, _))
       case SetIntersection(a, b) => two(a, b)(S.SetIntersection(_, _))
       case SetUnion(a, b) => two(a, b)(S.SetUnion(_, _))
@@ -355,6 +358,10 @@ object Embedding {
         case (S.Ok(a), S.Ok(S.SetV(_, xs))) => ext_member(P, xs, a)
         case _ => false
       }
+      case S.ExtSubsetOf(l, r) => (eval(P, fuel, env, l), eval(P, fuel, env, r)) match {
+        case (S.Ok(S.SetV(_, xs)), S.Ok(S.SetV(_, ys))) => ext_subset(P, xs, ys)
+        case _ => false
+      }
       case S.PropIf(c, a, b) =>
         (holds(P, env, c) && holds(P, env, a)) || (fails(P, env, c) && holds(P, env, b))
       case _ => false
@@ -384,6 +391,10 @@ object Embedding {
       }
       case S.ExtElementOfSet(l, r) => (eval(P, fuel, env, l), eval(P, fuel, env, r)) match {
         case (S.Ok(a), S.Ok(S.SetV(_, xs))) => !ext_member(P, xs, a)
+        case _ => false
+      }
+      case S.ExtSubsetOf(l, r) => (eval(P, fuel, env, l), eval(P, fuel, env, r)) match {
+        case (S.Ok(S.SetV(_, xs)), S.Ok(S.SetV(_, ys))) => !ext_subset(P, xs, ys)
         case _ => false
       }
       case S.PropIf(c, a, b) =>

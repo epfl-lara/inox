@@ -24,7 +24,7 @@ proposition, of a propositional connective, a quantifier or an extensional equal
 bindings, assumptions and conditionals. -/
 def isPropE : Expr → Bool
   | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _ | .PropIf _ _ _
-  | .Forall _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ => true
+  | .Forall _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
   | .Let _ _ b | .Assume _ b | .PropAssume _ b => isPropE b
   | .IfExpr _ a b => isPropE a || isPropE b
   | _ => false
@@ -87,10 +87,15 @@ def tyOfE (cs : List Constructor) (fns : List (Id × Ty)) : Nat → List (Id × 
     | .MapApply m _ => match tyOfE cs fns n Γ m with
       | some (.MapType _ V) => some V
       | _ => none
+    | .FiniteSet _ T => some (.SetType T)
+    | .SetAdd s x => tyOfE cs fns n Γ s <|> (tyOfE cs fns n Γ x).map .SetType
+    | .SetUnion a b | .SetIntersection a b | .SetDifference a b =>
+      tyOfE cs fns n Γ a <|> tyOfE cs fns n Γ b
     | _ => none
 
 /-- `e` with its equalities of values of types that contain functions read as `ExtEquals`, its
-memberships of such values in sets as `ExtElementOfSet`, and the
+memberships of such values in sets as `ExtElementOfSet`, its inclusions of sets of such values as
+`ExtSubsetOf`, and the
 connectives, conditionals and assumptions over the propositions that it then has read as
 propositional ones (`Inox.Input.isProp`). -/
 def propify (cs : List Constructor) (fns : List (Id × Ty)) : Nat → List (Id × Ty) → Expr → Expr
@@ -109,6 +114,7 @@ def propify (cs : List Constructor) (fns : List (Id × Ty)) : Nat → List (Id �
       else if fnTy a || fnTy b then .ExtEquals a' b'
       else .Equals a' b'
     | .ElementOfSet a s => if fnTy a then .ExtElementOfSet (go a) (go s) else .ElementOfSet (go a) (go s)
+    | .SubsetOf a b => if fnTy a || fnTy b then .ExtSubsetOf (go a) (go b) else .SubsetOf (go a) (go b)
     | .Not a => Inox.Input.mkNot (go a)
     | .And es => Inox.Input.mkAnd (es.attach.map fun ⟨x, _⟩ => go x)
     | .Or es => Inox.Input.mkOr (es.attach.map fun ⟨x, _⟩ => go x)

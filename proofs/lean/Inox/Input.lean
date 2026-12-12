@@ -1122,7 +1122,7 @@ reader makes them as the embedding of Inox in the semantics does (`Embedding.isP
 /-- Whether an expression that is read is a proposition. -/
 def isProp : Expr → Bool
   | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _
-  | .ExtEquals _ _ | .ExtElementOfSet _ _ => true
+  | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
   | .IfExpr _ t f | .PropIf _ t f => isProp t || isProp f
   | .Assume _ b | .PropAssume _ b | .Let _ _ b => isProp b
   | _ => false

@@ -28,7 +28,7 @@ def heldE (B : List Id) : Expr → Bool
   | .Lambda _ _ => true
   | .Forall _ _ => true
   | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _ | .PropIf _ _ _
-  | .ExtEquals _ _ | .ExtElementOfSet _ _ => true
+  | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
   | .PropAssume _ _ => false
   | .UninterpretedCall _ _ _ => false
   | .Error => true
