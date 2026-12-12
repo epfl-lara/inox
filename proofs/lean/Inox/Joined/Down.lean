@@ -979,6 +979,7 @@ theorem wits_sub (O : Oracle) (P : Program) (cg : List (Ty × Id)) (ω : List (I
     simp only [witKeys, List.map_append]
     exact (named_sub cg ω ps _).append ((more_sub ω ps _).append ih)
   next env e ih => simpa only [witKeys] using ih
+  next env _ r ih => simpa only [witKeys] using ih
   next => simp
 
 open Classical in
@@ -1014,6 +1015,7 @@ theorem wits_ty {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P) (
     · obtain ⟨T, hT, hw⟩ := ih (by rwa [extEnv_types]) p hp
       exact ⟨T, .inr (.inr hT), hw⟩
   next env e ih => simpa only [witKeys] using ih
+  next env _ r ih => simpa only [witKeys] using ih
   next => simp
 
 theorem witsC_sub (O : Oracle) {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}

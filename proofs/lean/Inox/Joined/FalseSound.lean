@@ -125,6 +125,38 @@ theorem nf_of_false {O : Oracle} {G : Graph} {Pq : Program} {D : List Data} {Sq 
     (h : feval G O Pq m env' e = .Ok (.BoolV false)) : NF O G Pq D Sq Γq env' m e :=
   ⟨.bool h, fun _ _ => h⟩
 
+theorem ftruth_propNot_false {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int}
+    {env : Env} {a : Expr} (h : ftruthA A G O P n env (.PropNot a) = .Ok false) :
+    ftruthA A G O P n env a = .Ok true := by
+  rw [ftruthA] at h
+  cases hb : ftruthA A G O P n env a with
+  | Ok b => rw [hb] at h; cases b <;> simp_all
+  | Stuck => rw [hb] at h; cases h
+  | OutOfFuel => rw [hb] at h; cases h
+
+/-- A negated Boolean expression that fails is the negation of the expression, which fails. -/
+theorem ftruth_not_of_propNot {O : Oracle} {P : Program} {n : Int} {env : Env} {a : Expr}
+    (hb : Inox.Simplified.boolShaped 1000 a = true)
+    (h : ftruth noGraph O P n env (.PropNot a) = .Ok false) :
+    ftruth noGraph O P n env (.Not a) = .Ok false := by
+  have ha := Inox.FMono.ftruth_bool (ftruth_propNot_false h)
+    fun _ hv => Inox.Simplified.boolShaped_bool n env 1000 a hb hv
+  exact Inox.FMono.ftruth_of_bool (by simp only [fevalA, feval_boolA, ha]; rfl)
+
+/-- The propositions of `wpath e` have witnesses among those of `e`. -/
+theorem wits_wpath {O : Oracle} {P : Program} {ω : List (Id × Id)} {env : Env} (e e' : Expr)
+    (h : e' ∈ wpath e) : ∀ p ∈ wits O P ω env e', p ∈ wits O P ω env e := by
+  revert h
+  fun_induction wpath e
+  next l r ih =>
+    intro h p hp
+    simp only [List.mem_cons] at h
+    rw [wits]
+    rcases h with rfl | h
+    · exact hp
+    · exact ih h p hp
+  next => intro h; simp at h
+
 section Sound
 
 variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {L : Link}
@@ -165,13 +197,30 @@ theorem falseQ_sound :
       ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m b'
   | 0, _, _, _, _, _, _, _, _, _, h, _, _ => by simp [falseQ] at h
   | n + 1, Γ, X, vars, e, b', fuel, h0, hEo, hX, h, he, hw => by
+    -- what the base check lowers
+    have hFB : ∀ a a', falseB S L Γ a a' = true →
+        ftruthA (asmC noGraph O Ps) noGraph O Ps fuel (.Env [] vars) a = .Ok false →
+        ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m a' := by
+      intro a a' ha hh
+      simp only [falseB, Bool.or_eq_true] at ha
+      have hlow : ∃ a0, lowersCheck S 1000 Γ a0 (lamSub L a') .prim = true ∧
+          ftruth noGraph O Ps fuel (.Env [] vars) a0 = .Ok false := by
+        rcases ha with ha | ha
+        · exact ⟨a, ha, hh⟩
+        · split at ha
+          · next p =>
+            simp only [Bool.and_eq_true] at ha
+            exact ⟨.Not p, ha.2, ftruth_not_of_propNot ha.1 hh⟩
+          · cases ha
+      obtain ⟨a0, ha0, hh0⟩ := hlow
+      obtain ⟨B', hB'⟩ := hLow Γ _ a0 (lamSub L a') fuel false h0 rfl hEo ha0 hh0
+      exact ⟨max B' 1, fun m hm =>
+        nf_of_false (hσ _ _ _ (by omega) (hB' m (le_trans (le_max_left _ _) hm)))⟩
     unfold falseQ at h
     simp only [Bool.or_eq_true] at h
     rcases h with ((h | h) | h) | h
     · -- a Boolean expression
-      obtain ⟨B', hB'⟩ := hLow Γ _ e (lamSub L b') fuel false h0 rfl hEo h he
-      exact ⟨max B' 1, fun m hm =>
-        nf_of_false (hσ _ _ _ (by omega) (hB' m (le_trans (le_max_left _ _) hm)))⟩
+      exact hFB e b' h he
     · -- a quantifier, at the witnesses of its parameters
       split at h
       · next ps body =>
@@ -228,13 +277,17 @@ theorem falseQ_sound :
         intro a a' ha hh
         obtain ⟨B', hB'⟩ := hLow Γ _ a (lamSub L a') fuel true h0 rfl hEo ha hh
         exact ⟨max B' 1, fun m hm => hσ _ _ _ (by omega) (hB' m (le_trans (le_max_left _ _) hm))⟩
-      have hHF : ∀ a a', falseB S L Γ a a' = true →
+      have hHF : ∀ a a', (falseB S L Γ a a' ||
+            (wpath e).any (exprEq 1000 a) && falseQ S R L D Sq Γq ω n Γ X a a') = true →
           ftruthA (asmC noGraph O Ps) noGraph O Ps fuel (.Env [] vars) a = .Ok false →
           ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m a' := by
         intro a a' ha hh
-        obtain ⟨B', hB'⟩ := hLow Γ _ a (lamSub L a') fuel false h0 rfl hEo ha hh
-        exact ⟨max B' 1, fun m hm =>
-          nf_of_false (hσ _ _ _ (by omega) (hB' m (le_trans (le_max_left _ _) hm)))⟩
+        simp only [Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true] at ha
+        rcases ha with ha | ⟨⟨a0, ha0, hae⟩, ha⟩
+        · exact hFB a a' ha hh
+        · obtain rfl := exprEq_eq _ _ _ hae
+          exact falseQ_sound n Γ X vars _ a' fuel h0 hEo hX ha hh
+            fun p hp => hw p (wits_wpath _ _ ha0 p hp)
       exact (plow_sound (Rel := RelK O Ps (kindTys R L)) (D := D) (Sq := Sq) (Γq := Γq) hL hB
         (fun k v w v' w' a b a' b' m hf _ hv hw h ha hb =>
           extP_kind (L := L) hO hE (fkQ_kind hf) hv hw h ha hb)

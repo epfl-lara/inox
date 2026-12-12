@@ -150,13 +150,14 @@ noncomputable def witness (O : Oracle) (P : Program) (env : Env) (ps : List Para
 
 /-- The variables of the query that witness the parameters of the quantifiers of `e`, with
 their values: those of `e`, a quantifier, and those of its body, where it is false, under
-double negations. -/
+double negations and in the conclusions of implications. -/
 noncomputable def wits (O : Oracle) (P : Program) (cg : List (Ty × Id)) (ω : List (Id × Id)) :
     Env → Expr → List (Id × Value)
   | env, .Forall ps body =>
     named cg ω ps (witness O P env ps body) ++ (more ω ps (witness O P env ps body) ++
       wits O P cg ω (extEnv env ps (witness O P env ps body)) body)
   | env, .Not (.Not e) => wits O P cg ω env e
+  | env, .PropImplies _ r => wits O P cg ω env r
   | _, _ => []
 
 /-- The variables of the query that witness the parameters of the quantifiers of `e`, with
@@ -164,6 +165,7 @@ their types. -/
 def witKeys (cg : List (Ty × Id)) (ω : List (Id × Id)) : Expr → List (Id × Ty)
   | .Forall ps body => keysOf cg ω ps ++ (moreKeys ω ps ++ witKeys cg ω body)
   | .Not (.Not e) => witKeys cg ω e
+  | .PropImplies _ r => witKeys cg ω r
   | _ => []
 
 open Classical in
