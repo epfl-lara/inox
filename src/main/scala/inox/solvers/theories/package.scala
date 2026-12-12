@@ -54,6 +54,16 @@ package object theories {
     e3 `andThen` realEncoder
   }
 
+  def Vik(enc: ProgramTransformer)
+         (ev: DeterministicEvaluator { val program: enc.sourceProgram.type }): ProgramTransformer {
+    val sourceProgram: enc.targetProgram.type
+    val targetProgram: Program { val trees: enc.targetProgram.trees.type }
+  } = {
+    val strings = StringEncoder(enc.targetProgram, maxStringChar(ev.context.options))
+    val encAndStrings = enc `andThen` strings
+    strings `andThen` CVC(encAndStrings)(ev)
+  }
+
   object ReverseEvaluator {
     def apply(enc: ProgramTransformer)
              (ev: DeterministicEvaluator { val program: enc.sourceProgram.type }):

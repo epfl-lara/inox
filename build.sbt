@@ -125,6 +125,8 @@ script := {
     val cps = (Compile / dependencyClasspath).value
     val out = (Compile / classDirectory).value
     val res = (Compile / resourceDirectory).value
+    val managed = (Compile / resourceManaged).value
+    val _ = (Compile / managedResources).value
 
     if (file.exists) {
       s.log.info("Regenerating '" + file.getName + "' script")
@@ -133,7 +135,7 @@ script := {
       s.log.info("Generating '" + file.getName + "' script")
     }
 
-    val paths = res.getAbsolutePath +: out.getAbsolutePath +: cps.map(_.data.absolutePath)
+    val paths = Seq(res, managed, out).map(_.getAbsolutePath) ++ cps.map(_.data.absolutePath)
     val cp = paths.mkString(System.getProperty("path.separator"))
     IO.write(file, s"""|#!/usr/bin/env bash
                        |set -o posix
@@ -148,6 +150,26 @@ script := {
       s.log.error("There was an error while generating the script file: " + e.getLocalizedMessage)
   }
 }
+
+// Vik is built with a newer Scala library. Bundle its JVM classpath as resources so
+// that the subprocess can use it independently of the Scala version of Inox and its clients.
+lazy val vikRunner = project.in(file("vik-runner")).settings(
+  scalaVersion := "3.10.1",
+  libraryDependencies += "ch.epfl.lara" %% "vik" % "0.1.0",
+  coverageEnabled := false,
+  publish / skip := true,
+)
+
+Compile / resourceGenerators += Def.task {
+  val dir = (Compile / resourceManaged).value / "inox" / "solvers" / "vik"
+  val jars = (vikRunner / Compile / packageBin).value +:
+    (vikRunner / Runtime / externalDependencyClasspath).value.map(_.data)
+  val copies = jars.map(jar => dir / jar.getName)
+  IO.copy(jars.zip(copies))
+  val manifest = dir / "classpath"
+  IO.writeLines(manifest, copies.map(_.getName))
+  manifest +: copies
+}.taskValue
 
 Compile / sourceGenerators += Def.task {
   val file = (Compile / sourceManaged).value / "inox" / "Build.scala"
@@ -218,6 +240,7 @@ lazy val ItTest = Configuration.of("IntegrationTest", "it") extend (Test)
 ItTest / testOptions := Seq(Tests.Argument("-oDF"))
 
 lazy val root = (project in file("."))
+  .aggregate(vikRunner)
   .settings(
     // The serialization macro only runs at compile time, so tests can never cover it.
     coverageExcludedFiles := ".*SerializationMacro.*",

@@ -32,7 +32,7 @@ smtlibSources := {
 
 // files replaced by an overlay in native/src/main/scala, or depending on JVM-only libraries
 val excluded = Set(
-  "solvers/princess", "solvers/z3", "solvers/smtlib/EldaricaSolver.scala",
+  "solvers/princess", "solvers/vik", "solvers/z3", "solvers/smtlib/EldaricaSolver.scala",
   "solvers/smtlib/EldaricaInterpreter.scala", "solvers/PlatformSolvers.scala",
   "utils/Serialization.scala", "utils/SerializationMacro.scala",
 )

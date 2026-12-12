@@ -71,8 +71,8 @@ class DebugSessionsSuite extends AnyFunSuite {
     assert(!sessions.head.contains("pos"))
   }
 
-  test("SMT-LIB sessions record the commands sent to Princess") {
-    val sessions = withSessions("princess", Set(smtlib.DebugSectionSMT), "smt-princess") { (ctx, _) =>
+  private def assumptionSession(solver: String): String = {
+    val sessions = withSessions(solver, Set(smtlib.DebugSectionSMT), solver) { (ctx, _) =>
       val s = program.getSolver(ctx).getNewSolver()
       try {
         val p = Variable.fresh("p", BooleanType())
@@ -85,9 +85,21 @@ class DebugSessionsSuite extends AnyFunSuite {
       } finally s.free()
     }
     assert(sessions.size == 1)
-    val session = sessions.head
+    sessions.head
+  }
+
+  test("SMT-LIB sessions record the commands sent to Princess") {
+    val session = assumptionSession("smt-princess")
     assert(session.contains("(set-option :produce-models true)"))
     assert(session.contains("(push 1)") && session.contains("(check-sat)") && session.contains("(pop 1)"))
+    assert(session.contains("(get-model)"))
+  }
+
+  test("smt-vik records a replayable SMT-LIB session") {
+    assume(NativeImageFlags.WITH_VIK)
+    val session = assumptionSession("smt-vik")
+    assert(session.contains("(set-option :produce-models true)"))
+    assert(session.contains("(check-sat-assuming"))
     assert(session.contains("(get-model)"))
   }
 }

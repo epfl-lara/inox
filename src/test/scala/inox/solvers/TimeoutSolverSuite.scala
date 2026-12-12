@@ -59,11 +59,11 @@ class TimeoutSolverSuite extends AnyFunSuite {
     assert(SimpleSolverAPI(sfactory).solveVALID(x + E(BigInt(1)) === x) === None)
   }
 
-  for (name <- Seq("princess", "smt-princess")) {
+  for (name <- Seq("princess", "smt-princess", "smt-vik")) {
     test(s"$name remembers an interrupt that precedes the check") {
-      assume(NativeImageFlags.WITH_PRINCESS)
-      val princessCtx = TestContext(Options(Seq(optSelectedSolvers(Set(name)))))
-      val solver = p.getSolver(princessCtx).getNewSolver()
+      assume(if (name == "smt-vik") NativeImageFlags.WITH_VIK else NativeImageFlags.WITH_PRINCESS)
+      val solverCtx = TestContext(Options(Seq(optSelectedSolvers(Set(name)))))
+      val solver = p.getSolver(solverCtx).getNewSolver()
 
       try {
         // This query only returns if the interrupt that preceded it is remembered.

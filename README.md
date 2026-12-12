@@ -113,6 +113,9 @@ On the JVM, `--solvers=smt-princess` sends generated SMT-LIB commands to the
 bundled Princess solver in a separate Java process. Use `--debug=smt` to save
 the commands as replayable `.smt2` files under `smt-sessions/`.
 
+`--solvers=smt-vik` runs Vik in a separate JVM and feeds it generated SMT-LIB
+files. `--debug=smt` saves the complete session for replay with Vik's CLI.
+
 ## Building Inox
 
 Inox is easiest to build on Linux-like platforms, but see below for other platforms.
@@ -167,7 +170,7 @@ $ sbt IntegrationTest/test
 
 - `sbt test` runs the unit tests. Among them, the solver suites (`src/test/scala/inox/solvers`)
   check theory encodings and model extraction across the solvers, including both
-  Princess interfaces. Each test declares the features it needs and runs on the solvers that
+  Princess interfaces and Vik. Each test declares the features it needs and runs on the solvers that
   support them. Solvers that aren't installed show up as ignored tests.
   Use `-Dinox.require-solvers=all` or a comma-separated list of solver names to require them.
 - `sbt IntegrationTest/test` runs the integration tests. The unrolling suites
