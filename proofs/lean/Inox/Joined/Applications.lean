@@ -7299,7 +7299,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
               · rw [hgc]
                 simp only [kindVal]
                 exact congrArg _ (lamClosed_code hO hTW hpi hcaps hsc (Inox.Lowered.tysEqB_eq hpe) hT0 hexc
-                  (trim_vars (.Lambda ps b) [] bs))
+                  (sort_bindings (trim_vars (.Lambda ps b) [] bs)))
               · simp only [fevalA, env_vars]
                 exact hl' c hcm
             · cases hib'

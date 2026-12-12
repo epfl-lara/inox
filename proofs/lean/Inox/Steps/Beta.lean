@@ -42,9 +42,8 @@ theorem betaLet_refines {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fac
       · simp only [hf, dite_false, param_ids, bind_all, append_env] at hv
         -- The lambda captures the variables free in it, which the body reads but the parameter.
         have hcap : Inox.Local.Agree (.Lambda [.Param x T] b)
-            (trim_vars (.Lambda [.Param x T] b) [] vars) vars := by
-          unfold Inox.Local.Agree
-          simp only [Inox.Local.trim_eq, Inox.Local.tr_tr (fun _ h => h)]
+            (sort_bindings (trim_vars (.Lambda [.Param x T] b) [] vars)) vars :=
+          Inox.Local.agree_capture _ tys vars
         rw [Inox.FLocal.feval_local (hcap.bind x va fun z hz hne => by
           simp [occurs_free, occurs_free_params, param_ids, mem_id, hz, hne])] at hv
         have hm := (Inox.FMono.feval_mono_all (A := asmC noGraph O P) (G := noGraph) hO

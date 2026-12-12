@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Semantics
+import Inox.Canon
 import Mathlib.Tactic.CasesM
 
 /-!
@@ -1635,11 +1635,12 @@ theorem G.cons {rho : List IdPair} {v1 v2 : List Binding} {a : Option (List IdPa
 captures of the match. -/
 theorem captures_trim {e f : Expr} {xs : List IdPair} {v1 v2 : List Binding}
     (h : pair_expr [] e f = some xs) (hc : equiv_captures xs v1 v2 = true) :
-    equiv_captures xs (trim_vars e [] v1) (trim_vars f [] v2) = true := by
+    equiv_captures xs (sort_bindings (trim_vars e [] v1)) (sort_bindings (trim_vars f [] v2)) =
+      true := by
   rw [captures_iff] at hc ⊢
   intro x y hm
   obtain ⟨h1, h2⟩ := fr_expr h hm
-  rw [lookup_eq, lookup_trim h1 [] rfl, lookup_trim h2 [] rfl, ← lookup_eq]
+  rw [lookup_eq, Inox.Canon.lookup_sort_trim h1, Inox.Canon.lookup_sort_trim h2, ← lookup_eq]
   exact hc x y hm
 
 /-- Two lambdas that match under `rho` have equivalent closures. -/

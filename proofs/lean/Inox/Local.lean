@@ -1,13 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Semantics
+import Inox.Canon
 
 /-!
 # Evaluation reads only the free variables of an expression
 
 The environments of closures and propositions keep only the bindings of their free variables that
-no other binding hides (`trim_vars`). Two environments that keep the same such bindings for an
-expression give it the same evaluation, value for value (`eval_local`): values hold the bindings
-that their terms keep, which the two environments share.
+no other binding hides, in the order of their names (`capture`). So what a term captures depends
+only on the values that the environment gives its free variables (`Agree.capture_eq`), and two
+environments that give the free variables of an expression the same values give it the same
+evaluation, value for value (`eval_local`), whatever order they bind them in.
 -/
 
 namespace Inox.Local
@@ -227,21 +228,79 @@ theorem occurs_entries_mem {z : Id} {a b : Expr} {es : List ExprPair}
     · cases h; exact ⟨fun h => by simp [h], fun h => by simp [h]⟩
     · exact ⟨fun h => by simp [(ih ha).1 h], fun h => by simp [(ih ha).2 h]⟩
 
-/-- Environments agree on `e` when they keep the same bindings for it. -/
-def Agree (e : Expr) (v1 v2 : List Binding) : Prop := trim_vars e [] v1 = trim_vars e [] v2
+/-- Environments agree on `e` when they give its free variables the same values. -/
+def Agree (e : Expr) (v1 v2 : List Binding) : Prop :=
+  ∀ z, occurs_free z e = true → lookup_var v1 z = lookup_var v2 z
+
+/-- Environments that keep the same bindings for `e` agree on it. -/
+theorem Agree.of_trim {e : Expr} {v1 v2 : List Binding} (h : trim_vars e [] v1 = trim_vars e [] v2) :
+    Agree e v1 v2 := fun z hz => by
+  rw [← lookup_tr (p := fun z => occurs_free z e) hz [] rfl v1,
+    ← lookup_tr (p := fun z => occurs_free z e) hz [] rfl v2, ← trim_eq, ← trim_eq, h]
+
+theorem Agree.refl (e : Expr) (v : List Binding) : Agree e v v := fun _ _ => rfl
+
+theorem Agree.symm {e : Expr} {v1 v2 : List Binding} (h : Agree e v1 v2) : Agree e v2 v1 :=
+  fun z hz => (h z hz).symm
+
+theorem Agree.trans {e : Expr} {v1 v2 v3 : List Binding} (h1 : Agree e v1 v2)
+    (h2 : Agree e v2 v3) : Agree e v1 v3 := fun z hz => (h1 z hz).trans (h2 z hz)
 
 theorem Agree.sub {e a : Expr} {v1 v2 : List Binding} (h : Agree e v1 v2)
-    (hs : ∀ z, occurs_free z a = true → occurs_free z e = true) : Agree a v1 v2 := by
-  unfold Agree at *
-  simp only [trim_eq] at *
-  exact tr_mono hs h
+    (hs : ∀ z, occurs_free z a = true → occurs_free z e = true) : Agree a v1 v2 :=
+  fun z hz => h z (hs z hz)
 
 theorem Agree.bind {e a : Expr} {v1 v2 : List Binding} (h : Agree e v1 v2) (x : Id) (v : Value)
     (hs : ∀ z, occurs_free z a = true → z ≠ x → occurs_free z e = true) :
-    Agree a (.Binding x v :: v1) (.Binding x v :: v2) := by
-  unfold Agree at *
-  simp only [trim_eq] at *
-  exact tr_append h [.Binding x v] _ fun z hz hb => hs z hz (by simpa using hb)
+    Agree a (.Binding x v :: v1) (.Binding x v :: v2) := fun z hz => by
+  show lookup_var (.Binding x v :: v1) z = lookup_var (.Binding x v :: v2) z
+  rw [lookup_var, lookup_var]
+  split
+  · rfl
+  · next hzx => exact h z (hs z hz hzx)
+
+/-- What a term captures depends only on the values of its free variables. -/
+theorem Agree.capture_eq {e : Expr} {v1 v2 : List Binding} (h : Agree e v1 v2)
+    (tys : List TypeBinding) : capture (.Env tys v1) e = capture (.Env tys v2) e := by
+  simp only [capture, Inox.Canon.sort_trim_eq h]
+
+/-- What a term captures gives its free variables the values that the environment does. -/
+theorem agree_capture (e : Expr) (tys : List TypeBinding) (v : List Binding) :
+    Agree e (env_vars (capture (.Env tys v) e)) v := fun _ hz => by
+  simp only [capture, env_vars]; exact Inox.Canon.lookup_sort_trim hz v
+
+theorem lookup_append_of : ∀ (bs : List Binding) {l1 l2 : List Binding} {z : Id},
+    ((∀ b ∈ bs, Inox.Canon.key b ≠ z) → lookup_var l1 z = lookup_var l2 z) →
+      lookup_var (bs ++ l1) z = lookup_var (bs ++ l2) z
+  | [], _, _, _, h => h (by simp)
+  | .Binding x v :: bs, l1, l2, z, h => by
+    show lookup_var (.Binding x v :: (bs ++ l1)) z = lookup_var (.Binding x v :: (bs ++ l2)) z
+    rw [lookup_var, lookup_var]
+    split
+    · rfl
+    · next hzx =>
+      refine lookup_append_of bs fun hb => h fun b hb' => ?_
+      rcases List.mem_cons.1 hb' with rfl | hb'
+      · exact fun e => hzx e.symm
+      · exact hb b hb'
+
+/-- Environments that agree on `e` agree, after the same bindings `bs`, on an expression whose
+free variables out of `bs` are free in `e`. -/
+theorem Agree.append {e a : Expr} {v1 v2 : List Binding} (h : Agree e v1 v2) (bs : List Binding)
+    (hs : ∀ z, occurs_free z a = true → (∀ b ∈ bs, Inox.Canon.key b ≠ z) → occurs_free z e = true) :
+    Agree a (bs ++ v1) (bs ++ v2) := fun z hz =>
+  lookup_append_of bs fun hb => h z (hs z hz hb)
+
+/-- Capturing the environment of an expression, then of one whose free variables are free in it,
+captures the environment of the latter. -/
+theorem capture_capture {e a : Expr} (hs : ∀ z, occurs_free z a = true → occurs_free z e = true)
+    (env : Env) : capture (capture env e) a = capture env a := by
+  cases env with
+  | Env tys v =>
+    have h : capture (.Env tys v) e = .Env tys (env_vars (capture (.Env tys v) e)) := by
+      simp [capture, env_vars]
+    rw [h]
+    exact ((agree_capture e tys v).sub hs).capture_eq tys
 
 set_option hygiene false in
 /-- A side condition of `eval_local`: a size, or that the free variables of a part are free in
@@ -326,18 +385,14 @@ theorem eval_local_all : ∀ s : Nat, ∀ e : Expr, sizeOf e < s → ∀ (n : In
             fun z h => hz z ((occurs_entries_mem hab).2 h)⟩
     have hcons : ∀ c tps vs, construct O P n (.Env tys v1) c tps vs =
         construct O P n (.Env tys v2) c tps vs := fun c tps vs => construct_congr c tps vs
-    have hcap : capture (.Env tys v1) e = capture (.Env tys v2) e := by
-      simp only [capture]; rw [hag]
+    have hcap : capture (.Env tys v1) e = capture (.Env tys v2) e := hag.capture_eq tys
     clear ih
     cases e <;> (try simp at hs) <;> rw [eval, eval] <;>
       (try simp (disch := loc_disch) only [hsub, hlet, hint, hbool, hrm, hstr, hset, hbag, hlist,
         hand, hor, hbe, hme, hcap, hcons, env_types])
     case Variable x =>
       simp only [env_vars]
-      unfold Agree at hag
-      rw [← lookup_tr (p := fun z => occurs_free z (.Variable x)) (by simp [occurs_free]) [] rfl v1,
-        ← lookup_tr (p := fun z => occurs_free z (.Variable x)) (by simp [occurs_free]) [] rfl v2,
-        ← trim_eq, ← trim_eq, hag]
+      rw [hag x (by simp [occurs_free])]
 
 /-- Two environments that keep the same bindings for an expression give it the same evaluation. -/
 theorem eval_local {e : Expr} {tys : List TypeBinding} {v1 v2 : List Binding} (h : Agree e v1 v2)
@@ -350,10 +405,8 @@ theorem eval_capture {e a : Expr} (hs : ∀ z, occurs_free z a = true → occurs
     (env : Env) (n : Int) : eval O P n (capture env e) a = eval O P n env a := by
   cases env with
   | Env tys vars =>
-    simp only [capture]
     refine eval_local (Agree.sub ?_ hs) n
-    unfold Agree
-    simp only [trim_eq, tr_tr (fun _ h => h)]
+    exact agree_capture e tys vars
 
 end
 

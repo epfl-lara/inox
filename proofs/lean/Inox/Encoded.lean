@@ -3074,12 +3074,13 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     simp only [fevalA] at hv
     cases hv
     obtain ⟨vs, vs', hr, h1, h2⟩ := rel_capture
-      (vars := trim_vars (.Lambda ps body) [] vars) (vars' := trim_vars (.Lambda ps' body') [] vars')
+      (vars := sort_bindings (trim_vars (.Lambda ps body) [] vars))
+      (vars' := sort_bindings (trim_vars (.Lambda ps' body') [] vars'))
       Γ0 (fun p hp => by
         obtain ⟨v, v', e1, e2, hR⟩ := hΓ p.1 p.2 (hΓ0 p hp)
         refine ⟨v, v', ?_, ?_, hR⟩
-        · rw [lookup_trim_vars (hfree p hp) [] rfl]; exact e1
-        · rw [lookup_trim_vars (hfree' p hp) [] rfl]; exact e2)
+        · rw [Inox.Canon.lookup_sort_trim (hfree p hp)]; exact e1
+        · rw [Inox.Canon.lookup_sort_trim (hfree' p hp)]; exact e2)
     exact ⟨_, 0, fun hu => by bnd hu,
         .closure Γ0 hp (by simpa [env_types] using hT) (by assumption) hr h1 h2,
       fun _ _ => by rw [fevalA]; rfl⟩
@@ -3870,10 +3871,10 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
     | Env tys' vars' =>
     cases henc with
     | @forall_ _ _ _ _ _ ks kb hk hkb hb =>
-      have g' := params_same hB hSo hk tys tys' (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars)
-        (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars') hT.1 hT.2
+      have g' := params_same hB hSo hk tys tys' (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars))
+        (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars')) hT.1 hT.2
       have hwP := params_ok_wf hO hB.sortsP hSo.1 hB.simple hk tys'
-        (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars') hT.2
+        (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars')) hT.2
       have inst : ∀ vs, Rel O P N K E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs) →
           ∀ (c : Bool) (m : Int),
             ftinstanceA (asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps body)) ps body vs)) noGraph O Ps m
@@ -3918,7 +3919,7 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
         simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local]
         simp only [capture]
         refine ⟨hwP, fun vs hvs => ?_⟩
-        have hvs' : O.params_have_types Ps (.Env tys (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars)) vs ps
+        have hvs' : O.params_have_types Ps (.Env tys (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars))) vs ps
             = true := by
           rw [(g' vs).1]; exact hvs
         obtain ⟨m, hm⟩ := hall vs (by simpa only [capture] using hvs')
@@ -3934,12 +3935,12 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
         simp only [hO.resolve_all, env_types, List.cons.injEq] at this
         exact this.1
       obtain ⟨vsS, hvsS⟩ := params_inhab hO hB.simple Ps tys r1 ps hps
-        (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars)
+        (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars))
       obtain ⟨vsP, hvsP⟩ := params_inhab hO hB.simple P tys' r2 ps hps
-        (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars')
+        (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars'))
       have hwP := fun vs => params_inhab_wf hO P hB.simple tys' r2 ps hps hnf
-        (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars') vs
-      have inst : ∀ vs vs', O.params_have_types P (.Env tys' (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars'))
+        (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars')) vs
+      have inst : ∀ vs vs', O.params_have_types P (.Env tys' (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars')))
           vs' ps = true →
           ∀ (c : Bool) (m : Int),
             ftinstanceA (asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps body)) ps body vs)) noGraph O Ps m

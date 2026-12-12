@@ -555,8 +555,10 @@ theorem no_input_solution_lamExt (hO : O.Sound) {R : InputRead}
     · cases hm
   -- the extensional equality of the lambdas, in what each captures, is determined, as `true`
   -- where they agree and as `false` where they differ
-  obtain ⟨bs1, hb1⟩ : ∃ bs1, trim_vars (.Lambda [.Param x1 .IntegerType] b1) [] bs = bs1 := ⟨_, rfl⟩
-  obtain ⟨bs2, hb2⟩ : ∃ bs2, trim_vars (.Lambda [.Param x2 .IntegerType] b2) [] bs = bs2 := ⟨_, rfl⟩
+  obtain ⟨bs1, hb1⟩ : ∃ bs1,
+      sort_bindings (trim_vars (.Lambda [.Param x1 .IntegerType] b1) [] bs) = bs1 := ⟨_, rfl⟩
+  obtain ⟨bs2, hb2⟩ : ∃ bs2,
+      sort_bindings (trim_vars (.Lambda [.Param x2 .IntegerType] b2) [] bs) = bs2 := ⟨_, rfl⟩
   have hdet : (neg = true → O.Det (.ext_equal R.program
       (.ClosureV [.Param x1 .IntegerType] b1 (.Env [] bs1))
       (.ClosureV [.Param x2 .IntegerType] b2 (.Env [] bs2))) true) ∧

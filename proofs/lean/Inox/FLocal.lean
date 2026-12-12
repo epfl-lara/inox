@@ -190,18 +190,14 @@ theorem flocal_all (hA : ALocal A) : ∀ s : Nat,
               fun z h => hz z ((occurs_entries_mem hab).2 h)⟩
       have hcons : ∀ c tps vs, fconstructA A G O P n (.Env tys v1) c tps vs =
           fconstructA A G O P n (.Env tys v2) c tps vs := fun c tps vs => fconstruct_congr c tps vs
-      have hcap : capture (.Env tys v1) e = capture (.Env tys v2) e := by
-        simp only [capture]; rw [hag]
+      have hcap : capture (.Env tys v1) e = capture (.Env tys v2) e := hag.capture_eq tys
       clear ih
       cases e <;> (try simp at hs) <;> rw [fevalA, fevalA] <;>
         (try simp (disch := loc_disch) only [hsub, hlet, htr, hint, hbool, hrm, hstr, hset, hbag, hlist,
           hand, hor, hbe, hme, hcap, hcons, env_types])
       case Variable x =>
         simp only [env_vars]
-        unfold Agree at hag
-        rw [← lookup_tr (p := fun z => occurs_free z (.Variable x)) (by simp [occurs_free]) [] rfl v1,
-          ← lookup_tr (p := fun z => occurs_free z (.Variable x)) (by simp [occurs_free]) [] rfl v2,
-          ← trim_eq, ← trim_eq, hag]
+        rw [hag x (by simp [occurs_free])]
     refine ⟨hF, ?_⟩
     intro e hs n tys v1 v2 hag
     by_cases hp : propForm e = false
@@ -232,9 +228,7 @@ theorem flocal_all (hA : ALocal A) : ∀ s : Nat,
 /-- The truth of quantifiers at each depth reads only what they capture. -/
 theorem asmD_local (d : Depth) : ALocal (asmD G O P d) := by
   intro tys v1 v2 ps b hag
-  unfold Agree at hag
-  rw [← asmD_capture, ← asmD_capture (env := .Env tys v2)]
-  simp only [capture, hag]
+  rw [← asmD_capture, ← asmD_capture (env := .Env tys v2), hag.capture_eq tys]
 
 /-- The truth of quantifiers reads only what they capture. -/
 theorem asmC_local : ALocal (asmC G O P) := asmD_local _
@@ -267,36 +261,38 @@ theorem bind_all_covers : ∀ {ids : List Id} {vs : List Value} {bs : List Bindi
 only what the binder captures. -/
 theorem agree_binder {ps : List Param} {e b : Expr} {vs : List Value} {bs : List Binding}
     (he : ∀ z, occurs_free z b = true → mem_id z (param_ids ps) = false → occurs_free z e = true)
-    (hbs : bind_all (param_ids ps) vs = .Ok bs) (vars : List Binding) :
-    Agree b (append_env bs (trim_vars e [] vars)) (append_env bs vars) := by
-  unfold Agree
-  simp only [trim_eq, append_env_eq]
-  refine tr_append (p := fun z => occurs_free z e) (tr_tr (fun _ h => h) [] vars) bs _
-    fun z hz hn => he z hz ?_
+    (hbs : bind_all (param_ids ps) vs = .Ok bs) (vars : List Binding)
+    (tys : List TypeBinding) :
+    Agree b (append_env bs (env_vars (capture (.Env tys vars) e))) (append_env bs vars) := by
+  simp only [append_env_eq]
+  refine (agree_capture e tys vars).append bs fun z hz hn => he z hz ?_
   cases hm : mem_id z (param_ids ps)
   · rfl
   · obtain ⟨b', hb', hz'⟩ := bind_all_covers hbs z hm
     cases b'
-    exact absurd hz' (hn _ hb')
+    exact absurd hz'.symm (hn _ hb')
 
 /-- An instance of a quantifier reads, of the environment, only what the quantifier captures. -/
 theorem agree_instance {ps : List Param} {b : Expr} {vs : List Value} {bs : List Binding}
-    (hbs : bind_all (param_ids ps) vs = .Ok bs) (vars : List Binding) :
-    Agree b (append_env bs (trim_vars (.Forall ps b) [] vars)) (append_env bs vars) :=
-  agree_binder (fun z hz hm => by simp [occurs_free, hz, hm]) hbs vars
+    (hbs : bind_all (param_ids ps) vs = .Ok bs) (vars : List Binding) (tys : List TypeBinding) :
+    Agree b (append_env bs (env_vars (capture (.Env tys vars) (.Forall ps b)))) (append_env bs vars) :=
+  agree_binder (fun z hz hm => by simp [occurs_free, hz, hm]) hbs vars tys
 
 /-- A lambda applied in what it captures of an environment is applied in the environment. -/
 theorem fapply_capture (hA : ALocal A) (n : Int) (tys : List TypeBinding) (vars : List Binding)
     (ps : List Param) (b : Expr) (vs : List Value) :
     fapplyA A G O P n (.ClosureV ps b (capture (.Env tys vars) (.Lambda ps b))) vs =
       fapplyA A G O P n (.ClosureV ps b (.Env tys vars)) vs := by
-  simp only [capture, fapplyA]
+  have hc : capture (.Env tys vars) (.Lambda ps b) =
+      .Env tys (env_vars (capture (.Env tys vars) (.Lambda ps b))) := by simp [capture, env_vars]
+  rw [hc]
+  simp only [fapplyA]
   split
   · rfl
   · cases hbs : bind_all (param_ids ps) vs with
     | Ok bs =>
       exact (flocal_all hA _).1 b (Nat.lt_succ_self _) _ tys _ _
-        (agree_binder (fun z hz hm => by simp [occurs_free, hz, hm]) hbs vars)
+        (agree_binder (fun z hz hm => by simp [occurs_free, hz, hm]) hbs vars tys)
     | Stuck => rfl
     | OutOfFuel => rfl
 
@@ -307,9 +303,13 @@ theorem ftinstance_capture (hA : ALocal A) (n : Int) (env : Env) (ps : List Para
     ftinstanceA A G O P n (capture env (.Forall ps b)) ps vs b = ftinstanceA A G O P n env ps vs b := by
   cases env with
   | Env tys vars =>
-    simp only [capture, ftinstanceA]
+    have hc : capture (.Env tys vars) (.Forall ps b) =
+        .Env tys (env_vars (capture (.Env tys vars) (.Forall ps b))) := by simp [capture, env_vars]
+    rw [hc]
+    simp only [ftinstanceA]
     cases hbs : bind_all (param_ids ps) vs with
-    | Ok bs => exact (flocal_all hA _).2 b (Nat.lt_succ_self _) n tys _ _ (agree_instance hbs vars)
+    | Ok bs =>
+      exact (flocal_all hA _).2 b (Nat.lt_succ_self _) n tys _ _ (agree_instance hbs vars tys)
     | Stuck => rfl
     | OutOfFuel => rfl
 
@@ -319,10 +319,10 @@ theorem ftruth_capture (hA : ALocal A) (n : Int) (env : Env) (e : Expr) :
     ftruthA A G O P n (capture env e) e = ftruthA A G O P n env e := by
   cases env with
   | Env tys vars =>
-    simp only [capture]
-    refine (flocal_all hA _).2 e (Nat.lt_succ_self _) n tys _ _ ?_
-    unfold Agree
-    simp only [trim_eq, tr_tr (fun _ h => h)]
+    have hc : capture (.Env tys vars) e = .Env tys (env_vars (capture (.Env tys vars) e)) := by
+      simp [capture, env_vars]
+    rw [hc]
+    exact (flocal_all hA _).2 e (Nat.lt_succ_self _) n tys _ _ (agree_capture e tys vars)
 
 /-- A quantifier holds where the questions of the types of its parameters are well-founded and
 its instances at the values of these types hold, each with some fuel. -/

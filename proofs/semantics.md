@@ -2917,10 +2917,12 @@ the second, and fails when one isn't.
 
 A lambda or a proposition evaluates to a value that holds its term and the
 part of the environment that the term uses: the bindings of its free
-variables, without those that other bindings hide, and the types. Values of
+variables, without those that other bindings hide, and the types. The kept
+bindings, one for each variable, are in the order of their names. Values of
 the same term are then equal where its free variables have the same values,
-whatever else is in scope, and the bindings keep their order, so that looking
-up a variable of the term finds what it found in the whole environment. `occurs-free x e` holds when the variable `x` occurs in `e`
+whatever else is in scope and in whichever order the environment binds them,
+and looking up a variable of the term finds what it found in the whole
+environment. `occurs-free x e` holds when the variable `x` occurs in `e`
 outside the binders of `x`: `Let`, the parameters of `Lambda`, `Forall`,
 `PiType` and `SigmaType`, each of which also scopes over the types of the
 parameters after it, and the variable of a `RefinementType`.
@@ -2933,7 +2935,24 @@ parameters after it, and the variable of a `RefinementType`.
 
 (define (capture (env Env) (e Expr)) Env
   (match env
-    ((Env tys vars) (Env tys (trim-vars e (Nil) vars)))))
+    ((Env tys vars) (Env tys (sort-bindings (trim-vars e (Nil) vars))))))
+
+;; the bindings in the order of their names, so that what a term captures depends only on the
+;; values of its free variables, not on the order in which the environment binds them
+(define (sort-bindings (bs (List Binding))) (List Binding)
+  (match bs
+    ((Nil) (Nil))
+    ((Cons b rest) (insert-binding b (sort-bindings rest)))))
+
+(define (insert-binding (b Binding) (bs (List Binding))) (List Binding)
+  (match bs
+    ((Nil) (Cons b (Nil)))
+    ((Cons c rest)
+      (match b
+        ((Binding x _)
+          (match c
+            ((Binding y _)
+              (if (< x y) (Cons b bs) (Cons c (insert-binding b rest))))))))))
 
 ;; the bindings of the free variables of `e`, but those that the bindings before hide
 (define (trim-vars (e Expr) (seen (List Id)) (vars (List Binding))) (List Binding)

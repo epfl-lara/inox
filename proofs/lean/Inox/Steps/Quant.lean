@@ -526,7 +526,7 @@ theorem qext (hO : O.Sound) {x : Id} {T : Ty} {xr zs : List Param} {S R : Expr}
       = E := by
     rw [← hE]
     simp only [capture, Inox.Local.trim_eq]
-    congr 2
+    congr 3
     funext z
     simp [occurs_free, occurs_free_params, occurs_simplePs z _ hxr, occurs_simplePs z _ hxzs]
   have hwm : ∀ us, O.WF (.params_have_types P E us (.Param x T :: (xr ++ zs))) := by

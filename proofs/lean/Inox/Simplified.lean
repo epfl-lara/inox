@@ -4287,7 +4287,7 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
           · next bs hbs =>
             obtain ⟨r', hr, hrt, hrs⟩ :=
               baseWitness_typed' (P := P) hO hu (fuel' - 1)
-                (Env.Env tys (append_env bs (trim_vars (.Lambda (witParams Ts) wu) [] vars)))
+                (Env.Env tys (append_env bs (sort_bindings (trim_vars (.Lambda (witParams Ts) wu) [] vars))))
             rw [hr] at ha
             cases ha
             rw [hpl]

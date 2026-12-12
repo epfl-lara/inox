@@ -101,7 +101,7 @@ theorem lookup_e0 : lookup_var (env_vars e0) y = .Ok R := by
 
 /-- `¬ y(y)` captures all of `e0`. -/
 theorem capture_e0 : capture e0 L = e0 := by
-  simp [e0, L, A, capture, trim_vars, occurs_free, occurs_free_exprs, mem_id]
+  simp [e0, L, A, capture, trim_vars, sort_bindings, insert_binding, occurs_free, occurs_free_exprs, mem_id]
 
 /-- The four questions of the cycle. -/
 def Cyc (P : Program) (q : Question) : Prop :=

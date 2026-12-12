@@ -281,7 +281,7 @@ theorem tr_skip {p : Id → Bool} : ∀ (bs : List Binding) (s : List Id) (l : L
 expression in which none of them is free. -/
 theorem agree_off {X : List Id} {e : Expr} (h : offX X e = true) (bs vars : List Binding)
     (hk : ∀ x ∈ Inox.Scoped.bkeys bs, x ∈ X) : Inox.Local.Agree e (append_env bs vars) vars := by
-  unfold Inox.Local.Agree
+  refine Inox.Local.Agree.of_trim ?_
   rw [Inox.Local.trim_eq, Inox.Local.trim_eq, Inox.FLocal.append_env_eq]
   refine tr_skip bs [] vars fun x hx => ?_
   have := List.all_eq_true.mp h x (hk x hx)
@@ -302,7 +302,7 @@ theorem ftruth_off_mid {z : Id} {e : Expr} (h : occurs_free z e = false) {tys : 
     ftruth G O P n (.Env tys (append_env B1 (.Binding z w :: l))) e =
       ftruth G O P n (.Env tys (append_env B1 l)) e := by
   refine (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 e (Nat.lt_succ_self _) n tys _ _ ?_
-  unfold Inox.Local.Agree
+  refine Inox.Local.Agree.of_trim ?_
   rw [Inox.Local.trim_eq, Inox.Local.trim_eq, Inox.FLocal.append_env_eq, Inox.FLocal.append_env_eq]
   exact tr_mid h B1 [] l
 

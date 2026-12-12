@@ -2969,7 +2969,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
           refine ⟨w, f, h1, ?_⟩
           cases env
           simp only [capture, env_vars] at h2 ⊢
-          rw [Inox.Encoded.lookup_trim_vars (hfree p hp) [] rfl]; exact h2)
+          rw [Inox.Canon.lookup_sort_trim (hfree p hp)]; exact h2)
     refine ⟨hHas, mkClo h ps' j, ⟨j, ps', .code hC hB, rfl, hnd, hlen⟩, max Bf 1,
       fun _ => by omega, fun f' hf' => ?_⟩
     simp only [fevalA, feval_listA]
@@ -3924,7 +3924,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         split at hv
         · next bs hbs =>
           have hE : EnvOk G O P S.ctors C S.kinds Cd Bf (betaCtx Γ (param_ids ps) es (.Lambda ps b))
-              (Env.Env tys (append_env bs (trim_vars (.Lambda ps b) [] vars))) env' := by
+              (Env.Env tys (append_env bs (sort_bindings (trim_vars (.Lambda ps b) [] vars)))) env' := by
             intro p y k' hp
             unfold betaCtx at hp
             split at hp
@@ -3952,7 +3952,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                 obtain ⟨u, h1, h2, u', h3, h4⟩ := hΓ p y k' hp
                 refine ⟨u, ?_, h2, u', h3, h4⟩
                 simp only [env_vars] at h1 ⊢
-                rw [lookup_append_not _ hbs hmem, Inox.Encoded.lookup_trim_vars hfr [] rfl]
+                rw [lookup_append_not _ hbs hmem, Inox.Canon.lookup_sort_trim hfr]
                 exact h1
               · cases hp
           obtain ⟨hk, v', rv, Ne2, Ue2, e2⟩ := ihb Bf _ env' hE hTy (fuel - 1) (by omega) v hv

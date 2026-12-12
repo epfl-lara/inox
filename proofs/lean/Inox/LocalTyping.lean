@@ -134,7 +134,8 @@ variable (v1 v2 : List Binding)
 /-- The question is in an environment that ends in `v1`, which keeps the bindings of the
 variables it reads that it would keep with `v2` in place of `v1`. -/
 def Good (q : Question) : Prop :=
-  ∃ t l, envQ q = some (.Env t (l ++ v1)) ∧ tr (fvQ q) [] (l ++ v1) = tr (fvQ q) [] (l ++ v2)
+  ∃ t l, envQ q = some (.Env t (l ++ v1)) ∧
+    ∀ z, fvQ q z = true → lookup_var (l ++ v1) z = lookup_var (l ++ v2) z
 
 /-- The question with `v2` in place of `v1`. -/
 noncomputable def swQ (q : Question) : Question :=
@@ -163,12 +164,16 @@ theorem setEnv_of {q : Question} {e : Env} (h : envQ q = some e) : setEnv q e = 
 /-- A question that the definition of a question of `Good` consults, in its environment with
 bindings `bs` in front, that reads the variables it reads out of `bs`, is of `Good` too. -/
 theorem gsw_sub {v1 v2 : List Binding} {p : Id → Bool} {t : List TypeBinding} {l : List Binding}
-    (hq : tr p [] (l ++ v1) = tr p [] (l ++ v2)) (bs : List Binding) {r : Question}
+    (hq : ∀ z, p z = true → lookup_var (l ++ v1) z = lookup_var (l ++ v2) z) (bs : List Binding)
+    {r : Question}
     (he : envQ r = some (.Env t (bs ++ (l ++ v1))))
     (hs : ∀ z, fvQ r z = true → (∀ b ∈ bs, match b with | .Binding x _ => z ≠ x) → p z = true) :
     gsw v1 v2 r = setEnv r (.Env t (bs ++ (l ++ v2))) := by
-  have hg : Good v1 v2 r := ⟨t, bs ++ l, by simpa using he, by
-    simpa using tr_append hq bs (fvQ r) hs⟩
+  have hg : Good v1 v2 r := ⟨t, bs ++ l, by simpa using he, fun z hz => by
+    simp only [List.append_assoc]
+    refine lookup_append_of bs fun hb => hq z (hs z hz fun b hb' => ?_)
+    cases b with
+    | Binding x _ => exact fun e => hb _ hb' e.symm⟩
   simp only [gsw, if_pos hg, swQ, he]
   rw [← List.append_assoc, sw_app, List.append_assoc]
 
@@ -222,10 +227,10 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
   -- The evaluation and the captures of the expression of a question of truth.
   have hev : ∀ (e : Expr), (∀ z, occurs_free z e = true → fvQ q z = true) → ∀ P n,
       eval O P n (.Env t (l ++ v2)) e = eval O P n (.Env t (l ++ v1)) e := fun e hs P n =>
-    (eval_local (by unfold Agree; simp only [trim_eq]; exact tr_mono hs h) n).symm
+    (eval_local (fun z hz => h z (hs z hz)) n).symm
   have hcap : ∀ (e : Expr), (∀ z, occurs_free z e = true → fvQ q z = true) →
-      capture (.Env t (l ++ v2)) e = capture (.Env t (l ++ v1)) e := fun e hs => by
-    simp only [capture, trim_eq]; rw [tr_mono hs h]
+      capture (.Env t (l ++ v2)) e = capture (.Env t (l ++ v1)) e := fun e hs =>
+    (Agree.capture_eq (fun z hz => h z (hs z hz)) t).symm
   cases q with
   | has_type P env v T =>
     simp only [envQ, Option.some.injEq] at he; subst he
@@ -515,7 +520,7 @@ theorem det_swap {O : Oracle} {v1 v2 : List Binding} {q : Question} {β : Bool}
 of the type. -/
 theorem det_has_type_agree {O : Oracle} {P : Program} {tys : List TypeBinding}
     {v1 v2 : List Binding} {v : Value} {T : Ty} {β : Bool}
-    (ha : tr (fun z => occurs_free_type z T) [] v1 = tr (fun z => occurs_free_type z T) [] v2)
+    (ha : ∀ z, occurs_free_type z T = true → lookup_var v1 z = lookup_var v2 z)
     (h : O.Det (.has_type P (.Env tys v1) v T) β) : O.Det (.has_type P (.Env tys v2) v T) β := by
   have := det_swap (v1 := v1) (v2 := v2) ⟨tys, [], rfl, by simpa [fvQ] using ha⟩ h
   simpa [swQ, envQ, setEnv, sw] using this
@@ -526,7 +531,7 @@ theorem det_holds_agree {O : Oracle} {P : Program} {tys : List TypeBinding}
     {v1 v2 : List Binding} {p : Expr} {β : Bool}
     (ha : Agree p v1 v2) (h : O.Det (.holds P (.Env tys v1) p) β) :
     O.Det (.holds P (.Env tys v2) p) β := by
-  have := det_swap (v1 := v1) (v2 := v2) ⟨tys, [], rfl, by unfold Agree at ha; simpa [fvQ, trim_eq] using ha⟩ h
+  have := det_swap (v1 := v1) (v2 := v2) ⟨tys, [], rfl, by simp only [fvQ, List.nil_append]; exact ha⟩ h
   simpa [swQ, envQ, setEnv, sw] using this
 
 /-- A value of the type of a parameter in what a quantifier over it captures of an environment
@@ -536,15 +541,18 @@ theorem has_type_uncapture {O : Oracle} {P' : Program} (hO : O.Sound) (hT : O.Ty
     (h : O.has_type Q (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) v T = true) :
     O.has_type Q (.Env tys vars) v T = true := by
   have hd := hT.det_has_type hO h
-  simp only [capture] at hd
-  refine hO.det (det_has_type_agree ?_ hd)
-  rw [trim_eq, tr_tr (fun z hz => by simp [occurs_free, occurs_free_params, hz])]
+  have hc : capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true)) =
+      .Env tys (env_vars (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true)))) := by
+    simp [capture, env_vars]
+  rw [hc] at hd
+  exact hO.det (det_has_type_agree (fun z hz => agree_capture _ tys vars z
+    (by simp [occurs_free, occurs_free_params, hz])) hd)
 
 /-- Parameter typing is determined alike in environments that keep the same bindings of the free
 variables of the parameters. -/
 theorem det_pht_agree {O : Oracle} {P : Program} {tys : List TypeBinding}
     {v1 v2 : List Binding} {vs : List Value} {ps : List Param} {β : Bool}
-    (ha : tr (fun z => occurs_free_params z ps) [] v1 = tr (fun z => occurs_free_params z ps) [] v2)
+    (ha : ∀ z, occurs_free_params z ps = true → lookup_var v1 z = lookup_var v2 z)
     (h : O.Det (.params_have_types P (.Env tys v1) vs ps) β) :
     O.Det (.params_have_types P (.Env tys v2) vs ps) β := by
   have := det_swap (v1 := v1) (v2 := v2) ⟨tys, [], rfl, by simpa [fvQ] using ha⟩ h
@@ -557,17 +565,21 @@ theorem pht_capture_iff {O : Oracle} {P' : Program} (hO : O.Sound) (hT : O.Typin
     O.params_have_types Q (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ↔
       O.params_have_types Q env vs ps = true := by
   obtain ⟨tys, vars⟩ := env
-  have heq : tr (fun z => occurs_free_params z ps) [] (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars) =
-      tr (fun z => occurs_free_params z ps) [] vars := by
-    rw [trim_eq, tr_tr (fun z hz => by simp [occurs_free, hz])]
+  have heq : ∀ z, occurs_free_params z ps = true →
+      lookup_var (env_vars (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true)))) z =
+        lookup_var vars z := fun z hz =>
+    agree_capture _ tys vars z (by simp [occurs_free, hz])
+  have hc : capture (.Env tys vars) (.Forall ps (.BooleanLiteral true)) =
+      .Env tys (env_vars (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true)))) := by
+    simp [capture, env_vars]
   constructor
   · intro h
     have hd := hT.det hO (q := .params_have_types Q _ vs ps) h
-    simp only [capture] at hd
+    rw [hc] at hd
     exact hO.det (det_pht_agree heq hd)
   · intro h
     have hd := hT.det hO (q := .params_have_types Q _ vs ps) h
-    simp only [capture]
-    exact hO.det (det_pht_agree heq.symm hd)
+    rw [hc]
+    exact hO.det (det_pht_agree (fun z hz => (heq z hz).symm) hd)
 
 end Inox.Local

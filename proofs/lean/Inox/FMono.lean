@@ -606,17 +606,15 @@ theorem asmD_node_congr (hO : O.Sound) {g g' : Env → List Param → Expr → L
       exact ⟨m, by rw [← h]; exact hm⟩
 
 /-- Capturing the environment of an expression twice captures it once. -/
-theorem capture_idem (env : Env) (e : Expr) : capture (capture env e) e = capture env e := by
-  cases env
-  simp only [capture, Inox.Local.trim_eq, Inox.Local.tr_tr (fun _ h => h)]
+theorem capture_idem (env : Env) (e : Expr) : capture (capture env e) e = capture env e :=
+  Inox.Local.capture_capture (fun _ h => h) env
 
 /-- Capturing the environment of an expression, then of one whose free variables are free in it,
 captures the environment of the latter. -/
 theorem capture_sub {env : Env} {e a : Expr}
     (hs : ∀ z, occurs_free z a = true → occurs_free z e = true) :
-    capture (capture env e) a = capture env a := by
-  cases env
-  simp only [capture, Inox.Local.trim_eq, Inox.Local.tr_tr hs]
+    capture (capture env e) a = capture env a :=
+  Inox.Local.capture_capture hs env
 
 /-- What a quantifier captures holds what the types of its parameters read. -/
 theorem capture_params (env : Env) (ps : List Param) (b : Expr) :

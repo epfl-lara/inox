@@ -3501,7 +3501,27 @@ object Semantics {
 
     def capture(env: Env, e: Expr): Env =
       ((env) match {
-        case Env(tys, vars) => Env(tys, trim_vars(e, Nil(), vars))
+        case Env(tys, vars) => Env(tys, sort_bindings(trim_vars(e, Nil(), vars)))
+      })
+
+    def sort_bindings(bs: List[Binding]): List[Binding] =
+      ((bs) match {
+        case Nil() => Nil()
+        case Cons(b, rest) => insert_binding(b, sort_bindings(rest))
+      })
+
+    def insert_binding(b: Binding, bs: List[Binding]): List[Binding] =
+      ((bs) match {
+        case Nil() => Cons(b, Nil())
+        case Cons(c, rest) => ((b) match {
+            case Binding(x, _) => ((c) match {
+                case Binding(y, _) => (if ((x < y)) {
+                    Cons(b, bs)
+                  } else {
+                    Cons(c, insert_binding(b, rest))
+                  })
+              })
+          })
       })
 
     def trim_vars(e: Expr, seen: List[Id], vars: List[Binding]): List[Binding] =

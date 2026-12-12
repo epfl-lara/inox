@@ -467,6 +467,27 @@ def append_env (bs : List Binding) (env : List Binding) : List Binding :=
   | (List.cons b rest) =>
     (List.cons b (append_env rest env)))
 
+def insert_binding (b : Binding) (bs : List Binding) : List Binding :=
+  (match bs with
+  | List.nil =>
+    (List.cons b List.nil)
+  | (List.cons c rest) =>
+    (match b with
+    | (Binding.Binding x _) =>
+      (match c with
+      | (Binding.Binding y _) =>
+        (if _h : x < y then
+          (List.cons b bs)
+        else
+          (List.cons c (insert_binding b rest))))))
+
+def sort_bindings (bs : List Binding) : List Binding :=
+  (match bs with
+  | List.nil =>
+    List.nil
+  | (List.cons b rest) =>
+    (insert_binding b (sort_bindings rest)))
+
 def mem_id (x : Id) (xs : List Id) : Bool :=
   (match xs with
   | List.nil =>
@@ -787,7 +808,7 @@ def trim_vars (e : Expr) (seen : List Id) (vars : List Binding) : List Binding :
 def capture (env : Env) (e : Expr) : Env :=
   (match env with
   | (Env.Env tys vars) =>
-    (Env.Env tys (trim_vars e List.nil vars)))
+    (Env.Env tys (sort_bindings (trim_vars e List.nil vars))))
 
 def lookup_interpretation (is : List Interpretation) (f : Id) (tps : List Ty) : Result Interpretation :=
   (match is with
