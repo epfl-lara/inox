@@ -37,7 +37,7 @@ def fnKind : LK → Bool
 the closures of the lambda `a` that the query names by the constant `a'`. -/
 def fnKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Expr → Option LK
   | .Variable x, _ => (Γ x).map Prod.snd
-  | .Lambda _ _, .FunctionInvocation c _ [] => (S.lams c).map fun (_, _, h, m, _) => .fn h m
+  | .Lambda _ _, .FunctionInvocation c _ _ => (S.lams c).map fun (_, _, h, m, _) => .fn h m
   | .Lambda _ _, .Variable c => (S.lams c).map fun (_, _, h, m, _) => .fn h m
   | _, _ => none
 

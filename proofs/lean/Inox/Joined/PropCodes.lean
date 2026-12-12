@@ -345,7 +345,7 @@ theorem fkA_kind {k : LK} {a a' : Expr} (hf : fkA R L D Sq Γq a a' k = true) :
   rcases hf with ⟨hf, -⟩ | hf
   · obtain ⟨_, _, _, _, -, -, -, -, -, -, -, hk⟩ := fkL_spec hf
     exact hk
-  · obtain ⟨_, _, _, h, -, -, rfl, -, -, -, harr⟩ := fkLam_spec hf
+  · obtain ⟨_, _, _, h, -, -, rfl, -, -, -, harr, -⟩ := fkLam_spec hf
     exact .inl ⟨_, _, rfl, harr⟩
 
 /-- `hEqP` of `plow_sound` for the kinds of `fkA`. -/

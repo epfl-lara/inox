@@ -2007,11 +2007,13 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
-      env_types env = [] → (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
+      env_types env = [] → capture env (.Lambda ps b) = env →
+        (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
         lookup_var (env_vars env) p.1 = .Ok w) →
+      ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i) (S.lamArgs c) vs →
       Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
         B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
-        ∃ gc, G c = some gc ∧ gc [] = .Ok (mkClo h ps' j))
+        ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
@@ -3294,7 +3296,12 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
   let wa := (readApps certificate checked).filter fun (g, _) =>
     L.ψ.all (·.2 != g) && L.ψr.all (·.2 != g) && gt.all (·.1 != g) &&
     (freeSigs r).all (fun s => s.name != g || !s.app && !s.fail)
-  let L := { L with mg := mergesOf r, cs, μ := L.μ ++ μw, ω, fnT, lm := L.lm ++ lm, gt, fps, wa }
+  -- the lambdas that capture parameters of false quantifiers, which the call of their variable
+  -- takes the witnesses of
+  let la := (L.lm ++ lm).filterMap fun (y, ps, b, _) =>
+    let xs := ω.filter fun (x, _) => occurs_free x (.Lambda ps b)
+    if xs.isEmpty then none else some (y, xs)
+  let L := { L with mg := mergesOf r, cs, μ := L.μ ++ μw, ω, fnT, lm := L.lm ++ lm, la, gt, fps, wa }
   -- the datatypes of Logos of instances guarded by typing functions are matched with their
   -- instances without refinements, as their fields have none
   let ns := typingFunNames checked
@@ -3350,7 +3357,7 @@ calls, where `e` binds none of them, makes no closure and quantifies over nothin
 The graph answers these calls with the values that the query's variables have
 (`Inox.Subst.feval_substC`). -/
 def lamSub (L : Link) (e : Expr) : Expr :=
-  if Inox.Subst.subOk (L.lm.map Prod.fst) e then Inox.Subst.substC (L.lm.map Prod.fst) e else e
+  if Inox.Subst.subOk (L.lmArgs) e then Inox.Subst.substC (L.lmArgs) e else e
 
 /-- The variable `c` of the query that names the closures of a lambda is no function that the
 graph or the query already has. -/
@@ -3360,7 +3367,13 @@ def lamFree (R : InputRead) (r : TermSteps) (L : Link) (c : Id) : Bool :=
     | _ => false) &&
   (L.pre c).isNone && ((L.wkeys R).lookup c).isNone && (L.appTy R c).isNone && L.υ.all (·.2 != c) && L.mg.all (fun m => m.2.1 != c && m.2.2 != c) &&
     L.cs.all (·.1 != c) && L.φ.all (·.2 != c) && r.equations.all (fun e => (sigOf e).name != c) &&
-    (freeSigs r).all (·.name != c)
+    (freeSigs r).all (·.name != c) &&
+    -- the variables that the call takes the values of are integer witnesses of the query, of
+    -- distinct variables of the input
+    ((L.la.lookup c).getD []).all (fun p => (L.pre p.2).isNone &&
+      ((L.wkeys R).lookup p.2 matches some .IntegerType) &&
+      ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2).isSome) &&
+    decide (((L.la.lookup c).getD []).map Prod.fst).Nodup
 
 theorem lamFree_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id}
     (h : lamFree R r L c = true) :
@@ -3368,14 +3381,24 @@ theorem lamFree_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id}
       some (.FunctionType As B)) ∧ L.pre c = none ∧ (L.wkeys R).lookup c = none ∧
     L.appTy R c = none ∧ (∀ p ∈ L.υ, p.2 ≠ c) ∧
     (∀ m ∈ L.mg, m.2.1 ≠ c ∧ m.2.2 ≠ c) ∧ (∀ p ∈ L.cs, p.1 ≠ c) ∧ (∀ p ∈ L.φ, p.2 ≠ c) ∧
-    (∀ e ∈ r.equations, (sigOf e).name ≠ c) ∧ (∀ s ∈ freeSigs r, s.name ≠ c) := by
+    (∀ e ∈ r.equations, (sigOf e).name ≠ c) ∧ (∀ s ∈ freeSigs r, s.name ≠ c) ∧
+    (∀ p ∈ (L.la.lookup c).getD [], L.pre p.2 = none ∧
+      (L.wkeys R).lookup p.2 = some .IntegerType ∧
+      ∃ T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2 = some T) ∧
+    (((L.la.lookup c).getD []).map Prod.fst).Nodup := by
   simp only [lamFree, Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq,
-    Option.isNone_iff_eq_none] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hv, h0⟩, h00⟩, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩ := h
-  refine ⟨?_, h0, h00, h1, h2, h3, h4, h5, h6, h7⟩
-  split at hv
-  · next As B hl => exact ⟨As, B, hl⟩
-  · cases hv
+    Option.isNone_iff_eq_none, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hv, h0⟩, h00⟩, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h
+  refine ⟨?_, h0, h00, h1, h2, h3, h4, h5, h6, h7, fun p hp => ?_, h9⟩
+  · split at hv
+    · next As B hl => exact ⟨As, B, hl⟩
+    · cases hv
+  · obtain ⟨⟨ha, hb⟩, hc⟩ := h8 p hp
+    refine ⟨ha, ?_, Option.isSome_iff_exists.mp hc⟩
+    revert hb
+    cases (L.wkeys R).lookup p.2 with
+    | none => simp
+    | some T => cases T <;> simp
 
 /-- The variable of the query of the type `T` witnesses a parameter of the function values of
 the type `T'`: it is an integer, the code of the closure, which the function of `cg` of the type

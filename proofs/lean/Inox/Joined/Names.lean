@@ -137,7 +137,11 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
     | .Not (.LessEquals a b), .GreaterThan a' b' => all [a, b] [a', b']
     | .ExtEquals a b, .Equals a' b' => all [a, b] [a', b']
     | .PropNot a, .Not a' => pairsI I n a a'
+    | .PropNot a, e' => pairsI I n (.Not a) e'
     | .PropAnd es, .And es' => all es es'
+    | .PropImplies a b, .Implies (.BooleanLiteral true) (.Or [na, b']) =>
+      all [.PropNot a, b] [na, b']
+    | .PropImplies a b, .Or [na, b'] => all [.PropNot a, b] [na, b']
     | .PropImplies a b, .Implies a' b' => all [a, b] [a', b']
     | e, .Implies (.BooleanLiteral true) e' => pairsI I n e e'
     | e, e' =>
@@ -223,6 +227,11 @@ structure Link where
   closures call: the graph answers the call of the variable with the closure that applies the
   code of the lambda through that function (`Inox.Lowered.mkClo`) -/
   lm : List (Id × List Param × Expr × Id) := []
+  /-- the variables of the input that the lambdas of `lm` capture, each with the variable of the
+  query of integers that witnesses it, in the order of the arguments that the call of the variable
+  of the lambda takes: the graph answers the call with the closure in the environment of these
+  values -/
+  la : List (Id × List (Id × Id)) := []
   /-- the functions of `fnT` that apply the function values of parameters of function values
   and the closures of the lambdas of `lm`, one for each type without refinements, with the types
   of these function values: arguments of these types are lowered to the closures that apply their
@@ -1072,6 +1081,12 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   held := heldSet R.funs
   typFns := L.typFns
   lams c := (L.lm.lookup c).map fun (ps, b, h) => (ps, b, h, ps.length, [])
+  lamArgs c := (L.la.lookup c).getD []
+
+/-- The variables of the query that name the closures of the lambdas of `lm`, each with the
+variables of the query whose values the closures capture (`Link.la`). -/
+def Link.lmArgs (L : Link) : List (Id × List Id) :=
+  L.lm.map fun q => (q.1, ((L.la.lookup q.1).getD []).map Prod.snd)
 
 /-- The uninterpreted functions of the input without type parameters whose results are refined,
 of parameters of integers and Booleans, that have codes: their parameters, the result and the

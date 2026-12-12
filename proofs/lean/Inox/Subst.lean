@@ -1,26 +1,32 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Batteries.Data.List.Basic
 import Inox.Scoped
 
 /-!
 # Constants of the query read as calls
 
-The query reads the constants that name the closures of lambdas as variables. Where an expression
-binds none of these names, makes no closure and quantifies over nothing (`subOk cs`), and the graph
-answers the call of each name of `cs` without arguments with the value of the variable
-(`ConstsOk`), the expression and the one where these variables are calls (`substC cs`) have the
-same values at positive fuel (`feval_substC`).
+The query reads the constants that name the closures of lambdas as variables. Each name of `cs`
+comes with the variables whose values the closures capture. Where an expression binds none of these
+names, makes no closure and quantifies over nothing (`subOk cs`), and the graph answers the call of
+each name of `cs` at the values of its variables with the value of the variable of that name
+(`ConstsOk`), the expression and the one where these variables are calls on their variables
+(`substC cs`) have the same values at positive fuel (`feval_substC`).
 -/
 
 namespace Inox.Subst
 
 open Inox.Semantics Inox.Merged Inox.Scoped
 
+/-- `y` is a name of `cs` or one of their variables. -/
+def bound (cs : List (Id × List Id)) (y : Id) : Bool := cs.any fun p => p.1 == y || p.2.contains y
+
 mutual
-/-- The expression binds no name of `cs`, makes no closure and quantifies over nothing. -/
-def subOk (cs : List Id) : Expr → Bool
+/-- The expression binds no name of `cs` nor any of their variables, makes no closure and
+quantifies over nothing. -/
+def subOk (cs : List (Id × List Id)) : Expr → Bool
   | .Assume x0 x1 => subOk cs x0 && subOk cs x1
   | .Variable x => true
-  | .Let y x1 x2 => !cs.contains y && subOk cs x1 && subOk cs x2
+  | .Let y x1 x2 => !bound cs y && subOk cs x1 && subOk cs x2
   | .Application x0 x1 => subOk cs x0 && subOkL cs x1
   | .Lambda _ _ => false
   | .Forall _ _ => false
@@ -124,16 +130,18 @@ def subOk (cs : List Id) : Expr → Bool
   | .MapMerge _ _ _ => false
   | _ => false
 /-- `subOk` of each expression. -/
-def subOkL (cs : List Id) : List Expr → Bool
+def subOkL (cs : List (Id × List Id)) : List Expr → Bool
   | [] => true
   | e :: es => subOk cs e && subOkL cs es
 end
 
 mutual
-/-- The expression where the variables of `cs` are calls without arguments. -/
-def substC (cs : List Id) : Expr → Expr
+/-- The expression where the variables of `cs` are calls on their variables. -/
+def substC (cs : List (Id × List Id)) : Expr → Expr
   | .Assume x0 x1 => .Assume (substC cs x0) (substC cs x1)
-  | .Variable x => if cs.contains x then .FunctionInvocation x [] [] else .Variable x
+  | .Variable x => match cs.lookup x with
+    | some as => .FunctionInvocation x [] (as.map .Variable)
+    | none => .Variable x
   | .Let y x1 x2 => .Let y (substC cs x1) (substC cs x2)
   | .Application x0 x1 => .Application (substC cs x0) (substCL cs x1)
   | .UninterpretedCall y0 x1 x2 => .UninterpretedCall y0 x1 (substCL cs x2)
@@ -205,12 +213,12 @@ def substC (cs : List Id) : Expr → Expr
   | .TupleSelect x0 y0 => .TupleSelect (substC cs x0) y0
   | e => e
 /-- `substC` of each expression. -/
-def substCL (cs : List Id) : List Expr → List Expr
+def substCL (cs : List (Id × List Id)) : List Expr → List Expr
   | [] => []
   | e :: es => substC cs e :: substCL cs es
 end
 
-theorem subOkL_mem {cs : List Id} : ∀ {es : List Expr} {a : Expr}, subOkL cs es = true →
+theorem subOkL_mem {cs : List (Id × List Id)} : ∀ {es : List Expr} {a : Expr}, subOkL cs es = true →
     a ∈ es → subOk cs a = true
   | e :: es, a, h, hm => by
     simp only [subOkL, Bool.and_eq_true] at h
@@ -221,23 +229,39 @@ theorem subOkL_mem {cs : List Id} : ∀ {es : List Expr} {a : Expr}, subOkL cs e
 section
 variable {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program} {n : Int}
 
-/-- The graph answers the call of each name of `cs` without arguments with the value of the
-variable of that name in `vs`. -/
-def ConstsOk (G : Id → Option (List Value → Result Value)) (cs : List Id) (vs : List Binding) :
-    Prop :=
-  ∀ c ∈ cs, ∃ gc w, G c = some gc ∧ gc [] = .Ok w ∧ lookup_var vs c = .Ok w
+/-- The graph answers the call of each name of `cs` at the values in `vs` of its variables with
+the value of the variable of that name in `vs`. -/
+def ConstsOk (G : Id → Option (List Value → Result Value)) (cs : List (Id × List Id))
+    (vs : List Binding) : Prop :=
+  ∀ p ∈ cs, ∃ gc w ws, G p.1 = some gc ∧
+    List.Forall₂ (fun a u => lookup_var vs a = .Ok u) p.2 ws ∧ gc ws = .Ok w ∧
+    lookup_var vs p.1 = .Ok w
 
-theorem constsOk_cons {cs : List Id} {vs : List Binding} (h : ConstsOk G cs vs) {y : Id}
-    (hy : cs.contains y = false) (v : Value) : ConstsOk G cs (.Binding y v :: vs) := by
-  intro c hc
-  obtain ⟨gc, w, h1, h2, h3⟩ := h c hc
-  refine ⟨gc, w, h1, h2, ?_⟩
-  simp only [lookup_var]
-  split
-  · next he => subst he; simp [hc] at hy
-  · exact h3
+theorem constsOk_cons {cs : List (Id × List Id)} {vs : List Binding} (h : ConstsOk G cs vs)
+    {y : Id} (hy : bound cs y = false) (v : Value) : ConstsOk G cs (.Binding y v :: vs) := by
+  intro p hp
+  obtain ⟨gc, w, ws, h1, h2, h3, h4⟩ := h p hp
+  have hy' : p.1 ≠ y ∧ y ∉ p.2 := by
+    simp only [bound, List.any_eq_false, Bool.or_eq_true, beq_iff_eq, List.contains_iff_mem,
+      not_or] at hy
+    exact hy p hp
+  have hl : ∀ {as : List Id} {ws : List Value}, (∀ a ∈ as, a ≠ y) →
+      List.Forall₂ (fun a u => lookup_var vs a = .Ok u) as ws →
+      List.Forall₂ (fun a u => lookup_var (.Binding y v :: vs) a = .Ok u) as ws := by
+    intro as ws hn h
+    induction h with
+    | nil => exact .nil
+    | cons hh _ ih =>
+      refine .cons ?_ (ih fun a ha => hn a (.tail _ ha))
+      simp only [lookup_var]
+      rw [dif_neg fun he => hn _ (.head _) he]
+      exact hh
+  refine ⟨gc, w, ws, h1, hl (fun a ha he => hy'.2 (he ▸ ha)) h2, h3, ?_⟩
+  · simp only [lookup_var]
+    rw [dif_neg hy'.1]
+    exact h4
 
-theorem substCL_map {cs : List Id} : ∀ es : List Expr, substCL cs es = es.map (substC cs)
+theorem substCL_map {cs : List (Id × List Id)} : ∀ es : List Expr, substCL cs es = es.map (substC cs)
   | [] => rfl
   | e :: es => by simp only [substCL, List.map_cons, substCL_map es]
 
@@ -261,7 +285,7 @@ theorem fsim_string2 {env env' : Env} {e e' : Expr}
     Sim (feval_string G O P n env e) (feval_string G O P n env' e') := by
   rw [feval_stringA, feval_stringA]; sim_step h; exact Sim.refl _
 
-theorem fsim_list_map {env env' : Env} {cs : List Id} :
+theorem fsim_list_map {env env' : Env} {cs : List (Id × List Id)} :
     ∀ {es : List Expr}, (∀ a ∈ es, Sim (feval G O P n env a) (feval G O P n env' (substC cs a))) →
       Sim (feval_list G O P n env es) (feval_list G O P n env' (substCL cs es))
   | [], _ => by rw [substCL, feval_listA, feval_listA]; exact Sim.refl _
@@ -271,7 +295,7 @@ theorem fsim_list_map {env env' : Env} {cs : List Id} :
     sim_step (fsim_list_map fun a ha => h a (List.mem_cons_of_mem _ ha))
     exact Sim.refl _
 
-theorem fsim_list_map' {env env' : Env} {cs : List Id} :
+theorem fsim_list_map' {env env' : Env} {cs : List (Id × List Id)} :
     ∀ {es : List Expr}, (∀ a ∈ es, Sim (feval G O P n env (substC cs a)) (feval G O P n env' a)) →
       Sim (feval_list G O P n env (substCL cs es)) (feval_list G O P n env' es)
   | [], _ => by rw [substCL, feval_listA, feval_listA]; exact Sim.refl _
@@ -281,7 +305,7 @@ theorem fsim_list_map' {env env' : Env} {cs : List Id} :
     sim_step (fsim_list_map' fun a ha => h a (List.mem_cons_of_mem _ ha))
     exact Sim.refl _
 
-theorem fsim_and_map {env env' : Env} {cs : List Id} :
+theorem fsim_and_map {env env' : Env} {cs : List (Id × List Id)} :
     ∀ {es : List Expr}, (∀ a ∈ es, Sim (feval G O P n env a) (feval G O P n env' (substC cs a))) →
       Sim (feval_and G O P n env es) (feval_and G O P n env' (substCL cs es))
   | [], _ => by rw [substCL, feval_andA, feval_andA]; exact Sim.refl _
@@ -292,7 +316,7 @@ theorem fsim_and_map {env env' : Env} {cs : List Id} :
     · exact fsim_and_map fun a ha => h a (List.mem_cons_of_mem _ ha)
     · exact Sim.refl _
 
-theorem fsim_and_map' {env env' : Env} {cs : List Id} :
+theorem fsim_and_map' {env env' : Env} {cs : List (Id × List Id)} :
     ∀ {es : List Expr}, (∀ a ∈ es, Sim (feval G O P n env (substC cs a)) (feval G O P n env' a)) →
       Sim (feval_and G O P n env (substCL cs es)) (feval_and G O P n env' es)
   | [], _ => by rw [substCL, feval_andA, feval_andA]; exact Sim.refl _
@@ -303,7 +327,7 @@ theorem fsim_and_map' {env env' : Env} {cs : List Id} :
     · exact fsim_and_map' fun a ha => h a (List.mem_cons_of_mem _ ha)
     · exact Sim.refl _
 
-theorem fsim_or_map {env env' : Env} {cs : List Id} :
+theorem fsim_or_map {env env' : Env} {cs : List (Id × List Id)} :
     ∀ {es : List Expr}, (∀ a ∈ es, Sim (feval G O P n env a) (feval G O P n env' (substC cs a))) →
       Sim (feval_or G O P n env es) (feval_or G O P n env' (substCL cs es))
   | [], _ => by rw [substCL, feval_orA, feval_orA]; exact Sim.refl _
@@ -314,7 +338,7 @@ theorem fsim_or_map {env env' : Env} {cs : List Id} :
     · exact Sim.refl _
     · exact fsim_or_map fun a ha => h a (List.mem_cons_of_mem _ ha)
 
-theorem fsim_or_map' {env env' : Env} {cs : List Id} :
+theorem fsim_or_map' {env env' : Env} {cs : List (Id × List Id)} :
     ∀ {es : List Expr}, (∀ a ∈ es, Sim (feval G O P n env (substC cs a)) (feval G O P n env' a)) →
       Sim (feval_or G O P n env (substCL cs es)) (feval_or G O P n env' es)
   | [], _ => by rw [substCL, feval_orA, feval_orA]; exact Sim.refl _
@@ -325,15 +349,22 @@ theorem fsim_or_map' {env env' : Env} {cs : List Id} :
     · exact Sim.refl _
     · exact fsim_or_map' fun a ha => h a (List.mem_cons_of_mem _ ha)
 
-theorem fcall_const {cs : List Id} {vs : List Binding} (h : ConstsOk G cs vs) {c : Id}
-    (hc : c ∈ cs) (hn : 0 < n) (tys : List TypeBinding) :
-    feval G O P n (.Env tys vs) (.FunctionInvocation c [] []) =
+theorem feval_vars {tys : List TypeBinding} {vs : List Binding} :
+    ∀ {as : List Id} {ws : List Value}, List.Forall₂ (fun a u => lookup_var vs a = .Ok u) as ws →
+      feval_list G O P n (.Env tys vs) (as.map .Variable) = .Ok ws
+  | [], [], .nil => by simp [feval_listA]
+  | _ :: _, _ :: _, .cons h1 h2 => by
+    simp only [List.map_cons, feval_listA, fevalA, env_vars, h1, feval_vars h2]
+
+theorem fcall_const {cs : List (Id × List Id)} {vs : List Binding} (h : ConstsOk G cs vs)
+    {c : Id} {as : List Id} (hc : (c, as) ∈ cs) (hn : 0 < n) (tys : List TypeBinding) :
+    feval G O P n (.Env tys vs) (.FunctionInvocation c [] (as.map .Variable)) =
       feval G O P n (.Env tys vs) (.Variable c) := by
-  obtain ⟨gc, w, h1, h2, h3⟩ := h c hc
-  rw [fevalA, fevalA, feval_listA]
-  simp only [env_vars, h3]
+  obtain ⟨gc, w, ws, h1, h2, h3, h4⟩ := h _ hc
+  rw [fevalA, fevalA, feval_vars h2]
+  simp only [env_vars, h4]
   rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), h1]
-  exact h2
+  exact h3
 
 set_option hygiene false in
 /-- One step of the proofs of `feval_substC_s`. -/
@@ -369,7 +400,7 @@ macro "subst_auto" : tactic => `(tactic| repeat' (first
   | (exfalso; omega)))
 
 set_option maxHeartbeats 4000000 in
-theorem feval_substC_s {cs : List Id} (hn : 0 < n) : ∀ s, ∀ e : Expr, sizeOf e < s →
+theorem feval_substC_s {cs : List (Id × List Id)} (hn : 0 < n) : ∀ s, ∀ e : Expr, sizeOf e < s →
     subOk cs e = true → ∀ tys vs, ConstsOk G cs vs →
       Sim (feval G O P n (.Env tys vs) e) (feval G O P n (.Env tys vs) (substC cs e)) ∧
       Sim (feval G O P n (.Env tys vs) (substC cs e)) (feval G O P n (.Env tys vs) e) := by
@@ -384,8 +415,10 @@ theorem feval_substC_s {cs : List Id} (hn : 0 < n) : ∀ s, ∀ e : Expr, sizeOf
     case Variable x =>
       simp only [substC]
       split
-      · next hx =>
-        rw [fcall_const hv (by simpa using hx) hn]
+      · next as hx =>
+        rw [fcall_const hv (by
+          obtain ⟨l1, l2, he, -⟩ := List.lookup_eq_some_iff.mp hx
+          rw [he]; simp) hn]
         exact ⟨Sim.refl _, Sim.refl _⟩
       · exact ⟨Sim.refl _, Sim.refl _⟩
     case Assume a b =>
@@ -428,7 +461,7 @@ theorem feval_substC_s {cs : List Id} (hn : 0 < n) : ∀ s, ∀ e : Expr, sizeOf
 
 /-- An expression of `subOk cs` has the values of its substitute `substC cs`, at positive fuel,
 where the graph answers the calls of the names of `cs` with the values of their variables. -/
-theorem feval_substC {cs : List Id} (hn : 0 < n) {e : Expr} (hsc : subOk cs e = true)
+theorem feval_substC {cs : List (Id × List Id)} (hn : 0 < n) {e : Expr} (hsc : subOk cs e = true)
     {tys : List TypeBinding} {vs : List Binding} (hv : ConstsOk G cs vs) (v : Value) :
     feval G O P n (.Env tys vs) e = .Ok v ↔ feval G O P n (.Env tys vs) (substC cs e) = .Ok v :=
   let h := feval_substC_s (O := O) (P := P) hn _ e (Nat.lt_succ_self _) hsc tys vs hv

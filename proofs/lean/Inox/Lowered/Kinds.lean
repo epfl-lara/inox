@@ -801,6 +801,10 @@ the parameters and the body of the lambda, the function that applies their code,
 its parameters, and the variables of the input of primitive values that the lambda captures,
 each with the constant of the lowered program whose call without arguments gives its value -/
   lams : Id → Option (List Param × Expr × Id × Nat × List (Id × Id)) := fun _ => none
+  /-- the variables of primitive values that the lambda of each constant of `lams` captures and
+whose values its call takes as arguments: each with the variable of the query that gives its value
+(a witness of a quantifier), in the order of the arguments of the call -/
+  lamArgs : Id → List (Id × Id) := fun _ => []
 
 /-- The kinds of values whose equality the lowering keeps: integers, primitive values, Booleans
 and the values of the datatypes of `E`. -/
