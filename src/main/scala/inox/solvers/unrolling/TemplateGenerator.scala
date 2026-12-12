@@ -240,6 +240,8 @@ trait TemplateGenerator { self: Templates =>
     case _ => false
   } (expr)
 
+  private def quantified(expr: Expr): Boolean = exprOps.exists { case _: Forall => true; case _ => false } (expr)
+
   private def guard(expr: Expr): Option[Expr] =
     if (modes.partialFunctions) definedness(expr) else None
 
@@ -765,10 +767,14 @@ trait TemplateGenerator { self: Templates =>
     }
 
     def rec(pathVar: Variable, expr: Expr, pol: Option[Boolean]): Expr = inCase(caseName(expr)) { expr match {
-      case a @ Assume(cond, body) if !modes.partialFunctions || !polarized(cond) =>
+      case a @ Assume(cond, body) if !modes.partialFunctions || !polarized(cond) || quantified(cond) =>
         // The condition only holds positively unless the assumption may fail (see [[storeFailure]]),
-        // where its failure literal is equal to its negation
-        val e = rec(pathVar, cond, if (modes.partialFunctions) None else Some(true))
+        // where its failure literal is equal to its negation. That of a quantified condition only
+        // implies its negation: the instances of the quantifier hold where the assumption doesn't
+        // fail, and its counterexamples, which would be instances of all the other quantifiers,
+        // are left out. The assumption may then fail where it holds, which only weakens the
+        // instances of the quantifiers that reach it, and their models are checked.
+        val e = rec(pathVar, cond, if (modes.partialFunctions && !quantified(cond)) None else Some(true))
         storeFailure(pathVar, e)
         rec(pathVar, body, pol)
 
