@@ -991,7 +991,10 @@ abstract class AbstractUnrollingSolver private
      * the parameters, whose result is in `{r: to | domain ==> r in to}`.
      * Function-typed parameters can't be checked by an expression, so they're assumed in the domain. */
     def defaultValue(params: Seq[ValDef], paramTypes: Seq[Type], to: Type): Option[Expr] =
-      Option.when(to != to.getType) {
+      // Where functions are partial, a function fails where its codomain is refined and the model
+      // doesn't pin it, so that the quantifiers whose domains apply it don't range there
+      if (to != to.getType && templates.modes.partialFunctions) Some(Error(to, "Application of a partial function"))
+      else Option.when(to != to.getType) {
         val domain = andJoin((params zip paramTypes).collect {
           case (vd, tpe) if isFirstOrder(tpe) => refinementsOf(vd.toVariable, tpe)
         })
