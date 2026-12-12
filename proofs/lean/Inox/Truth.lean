@@ -372,20 +372,49 @@ theorem asmD_pd (hO : O.Sound) :
       refine ⟨Oracle.Det.step fun qa hqa => ?_, Oracle.Det.step fun qa hqa => ?_⟩
       · simp only [Oracle.rhsWith]
         refine decide_eq_false fun hall => ?_
-        have := hall vs
-        simp [hpht vs qa hqa, hvs, hbs, hqa _ _ hd.1] at this
+        -- The instance fails: it has a value that fails, which doesn't hold.
+        have h1 := hd.1.rhs hqa
+        have h2 := hd.2.rhs hqa
+        simp only [Oracle.rhsWith] at h1 h2
+        obtain ⟨fuel, v, hv⟩ := of_decide_eq_true h2
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hv
+        have hh : value_holds_with O qa P v = false := by
+          cases hx : value_holds_with O qa P v
+          · rfl
+          · exact absurd ⟨fuel, v, by simp [hv.1, hx]⟩ (of_decide_eq_false h1)
+        have := hall vs fuel v
+        simp [hpht vs qa hqa, hvs, hbs, hv.1, hh] at this
       · simp only [Oracle.rhsWith]
         refine decide_eq_true ⟨vs, ?_⟩
         simp [hpht vs qa hqa, hvs, hbs, hqa _ _ hd.2]
     · refine ⟨Oracle.Det.step fun qa hqa => ?_, Oracle.Det.step fun qa hqa => ?_⟩
       · simp only [Oracle.rhsWith]
-        refine decide_eq_true fun vs => ?_
+        refine decide_eq_true fun vs fuel r => ?_
         rw [hpht vs qa hqa]
         cases hvs : O.params_have_types P env vs ps
         · rfl
         · obtain ⟨m, hm⟩ := ht vs hvs
           obtain ⟨tys, vars, bs, rfl, hbs, hd⟩ := hinst vs m true hm
-          simp [hbs, hqa _ _ hd.1]
+          -- The instance holds: it has a value that holds, which is its value at any fuel.
+          have h1 := hd.1.rhs hqa
+          simp only [Oracle.rhsWith] at h1
+          obtain ⟨fuel0, v0, hv0⟩ := of_decide_eq_true h1
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at hv0
+          have hr : eval O P fuel (.Env tys (append_env bs vars)) b = .Ok r →
+              value_holds_with O qa P r = true := by
+            intro he
+            have := Inox.Bridge.eval_det hO (by rw [he]; simp) (by rw [hv0.1]; simp)
+            rw [he, hv0.1] at this
+            cases this
+            exact hv0.2
+          simp only [Bool.not_true, Bool.false_or, hbs]
+          refine Bool.and_eq_true_iff.2 ⟨?_, ?_⟩
+          · by_cases he : eval O P fuel (.Env tys (append_env bs vars)) b = .Ok r
+            · simp [he, hr he]
+            · simp [he]
+          · split
+            · rfl
+            · exact hqa _ _ hd.1
       · simp only [Oracle.rhsWith, Bool.not_true]
         refine decide_eq_false fun ⟨vs, hex⟩ => ?_
         rw [hpht vs qa hqa] at hex
