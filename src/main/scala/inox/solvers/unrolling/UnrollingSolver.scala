@@ -992,10 +992,12 @@ abstract class AbstractUnrollingSolver private
      * doesn't apply it to. It must lie in the codomain `to` (in terms of `params`) for all arguments
      * in the domain, so a refined codomain is given by a call to a fresh uninterpreted function of
      * the parameters, whose result is in `{r: to | domain ==> r in to}`.
-     * Function-typed parameters can't be checked by an expression, so they're assumed in the domain. */
+     * Function-typed parameters can't be checked by an expression, so they're assumed in the domain.
+     * Where functions are partial, a refined codomain is instead given by an error: the function
+     * fails where the model doesn't pin it, as a function in a pi type may, so that the
+     * quantifiers whose domains apply it don't range there (model validation accepts the error in
+     * every type, see `typing`). */
     def defaultValue(params: Seq[ValDef], paramTypes: Seq[Type], to: Type): Option[Expr] =
-      // Where functions are partial, a function fails where its codomain is refined and the model
-      // doesn't pin it, so that the quantifiers whose domains apply it don't range there
       if (to != to.getType && templates.modes.partialFunctions) Some(Error(to, "Application of a partial function"))
       else Option.when(to != to.getType) {
         val domain = andJoin((params zip paramTypes).collect {
