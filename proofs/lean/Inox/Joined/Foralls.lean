@@ -3671,7 +3671,7 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
         !Inox.Bridge.hasFnEq D (sigsR r) Γt q' && evalShape true q') &&
       (R.query.any fun q => Inox.PropRead.isPropE q &&
         plowP S Γ (fun e e' =>
-            holdsCheck S R.sorted (qdOf R r L) M Γ (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 e (lamSub L e'))
+            holdsCheck S R.sorted (qdOf R r L) M Γ (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 e (lamSub L e')) (fun _ _ => false)
           (boolExpr R.funs) (fkX R L D (sigsR r) Γt) (fkX R L D (sigsR r) Γt) 1000 q q') ||
       R.extEq && witDefOk R L W Γt Qt q') &&
     L.φ.all (fun (f, _) => match S.funs f with

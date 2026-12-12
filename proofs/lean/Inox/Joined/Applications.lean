@@ -7517,7 +7517,8 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
         (fun k k' v w v' w' a b a' b' m hf hf' hc hv hw h ha hb => by
           simp only [fkX, Bool.and_eq_true] at hf hf'
           exact extN_fkA hO (by simp [IsExt, InputRead.program, hf.1]) hf.2 hf'.2 hc hv hw h ha hb)
-        (fun e he v hv => boolExpr_eval hO he (Inox.FMono.feval_sound hv)) 1000).1 q q' hlow hf
+        (fun e he v hv => boolExpr_eval hO he (Inox.FMono.feval_sound hv))
+        (fun _ _ h => by cases h) 1000).1 q q' hlow hf
       have hPH := hN (max N 0) (le_max_left _ _)
       cases hfe : Inox.Bridge.hasFnEq (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q'
