@@ -1363,6 +1363,7 @@ def exprEq : Nat → Expr → Expr → Bool
     | .PropOr es, .PropOr es' => all es es'
     | .PropNot a, .PropNot a' => exprEq n a a'
     | .PropImplies a b, .PropImplies a' b' => exprEq n a a' && exprEq n b b'
+    | .ExtEquals a b, .ExtEquals a' b' => exprEq n a a' && exprEq n b b'
     | .PropAssume a b, .PropAssume a' b' => exprEq n a a' && exprEq n b b'
     | .Tuple es, .Tuple es' => all es es'
     | .FunctionInvocation f tps es, .FunctionInvocation g tps' es' =>

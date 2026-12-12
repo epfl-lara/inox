@@ -5,6 +5,7 @@ import Inox.Joined.Witnesses
 import Inox.Joined.Typings
 import Inox.Subst
 import Inox.Joined.PropKinds
+import Inox.Joined.FalseProps
 import Inox.Joined.WitDefs
 import Inox.Truth
 
@@ -3286,9 +3287,16 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
     if acc.any (fun U => tyEq 100 (erase U) (erase T)) then acc else acc ++ [T]) []
   let gt := gTys.zipIdx.map fun (T, i) => ("fnT$" ++ toString i, T)
   let fg := gt.map fun (h, T) => (erase T, h)
+  -- the closures of a lambda are applied through the graph of a typed function variable of its
+  -- type, where there is one, so that their function values are equal where they are
+  -- extensionally
+  let fnVarGraph (y : Id) : Option Id := (Γt.lookup y).bind fun T =>
+    (L.ψ.find? fun (x, g) => (fnT.lookup g).isSome &&
+      (L.xTy R x).any fun U => tyEq 100 (erase U) (erase T)).map (·.2)
   let lm := F.lams.foldl (fun acc (y, ps, b) =>
     if L.lm.any (·.1 == y) || acc.any (·.1 == y) then acc
-    else acc ++ [(y, ps, b, ((Γt.lookup y).bind (fnTyGraph fg)).getD (fnGraph y))]) []
+    else acc ++ [(y, ps, b, (fnVarGraph y).getD
+      (((Γt.lookup y).bind (fnTyGraph fg)).getD (fnGraph y)))]) []
   let fnT := fnT ++ gt.filterMap fun (h, T) => match T with
     | .FunctionType Ts _ => some (h, Ts.length)
     | _ => none
@@ -3351,13 +3359,6 @@ def failSigOk (r : TermSteps) (L : Link) (s : Sig) : Bool :=
   | .FunctionType As _ :: As' => tysEqB As As' &&
     As.all (fun A => plainQField SD A || A matches .FunctionType _ _)
   | _ => false
-
-/-- The conjunct `e` of the query with the constants that name the closures of lambdas read as
-calls, where `e` binds none of them, makes no closure and quantifies over nothing; otherwise `e`.
-The graph answers these calls with the values that the query's variables have
-(`Inox.Subst.feval_substC`). -/
-def lamSub (L : Link) (e : Expr) : Expr :=
-  if Inox.Subst.subOk (L.lmArgs) e then Inox.Subst.substC (L.lmArgs) e else e
 
 /-- The variable `c` of the query that names the closures of a lambda is no function that the
 graph or the query already has. -/
@@ -3671,7 +3672,9 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
         !Inox.Bridge.hasFnEq D (sigsR r) Γt q' && evalShape true q') &&
       (R.query.any fun q => Inox.PropRead.isPropE q &&
         plowP S Γ (fun e e' =>
-            holdsCheck S R.sorted (qdOf R r L) M Γ (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 e (lamSub L e')) (fun _ _ => false)
+            holdsCheck S R.sorted (qdOf R r L) M Γ (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 e (lamSub L e'))
+          (fun e e' => (Link.exs R).any (exprEq 1000 e) &&
+            falseQ S R L D (sigsR r) Γt L.ω 1000 Γ [] e e')
           (boolExpr R.funs) (fkX R L D (sigsR r) Γt) (fkX R L D (sigsR r) Γt) 1000 q q') ||
       R.extEq && witDefOk R L W Γt Qt q') &&
     L.φ.all (fun (f, _) => match S.funs f with
