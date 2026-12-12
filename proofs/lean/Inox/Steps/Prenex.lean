@@ -79,8 +79,7 @@ def lift1 (ps : List Param) (body : Expr) (names : List Id) : Option (List Param
         match substs ((param_ids zs).zip (names.take zs.length)) b with
         | some b' =>
           if liftOK x T xr zs (names.take zs.length) b b' && inhab zs &&
-              (pre ++ post).all (tav (names.take zs.length)) &&
-              tavR [] (.PropAnd (pre ++ b' :: post)) then
+              (pre ++ post).all (tav (names.take zs.length)) then
             some (.Param x T :: (xr ++ rn zs (names.take zs.length)), .PropAnd (pre ++ b' :: post))
           else none
         | none => none
@@ -91,8 +90,7 @@ def lift1 (ps : List Param) (body : Expr) (names : List Id) : Option (List Param
         match substs ((param_ids zs).zip (names.take zs.length)) b with
         | some b' =>
           if liftOK x T xr zs (names.take zs.length) b b' &&
-              rpre.all (tav (names.take zs.length)) &&
-              tavR [] (.PropOr (rpre.reverse ++ [b'])) then
+              rpre.all (tav (names.take zs.length)) then
             some (.Param x T :: (xr ++ rn zs (names.take zs.length)), .PropOr (rpre.reverse ++ [b']))
           else none
         | none => none
@@ -100,8 +98,7 @@ def lift1 (ps : List Param) (body : Expr) (names : List Id) : Option (List Param
     | .PropImplies a (.Forall zs b) =>
       match substs ((param_ids zs).zip (names.take zs.length)) b with
       | some b' =>
-        if liftOK x T xr zs (names.take zs.length) b b' && tav (names.take zs.length) a &&
-            tavR [] (.PropImplies a b') then
+        if liftOK x T xr zs (names.take zs.length) b b' && tav (names.take zs.length) a then
           some (.Param x T :: (xr ++ rn zs (names.take zs.length)), .PropImplies a b')
         else none
       | none => none
@@ -355,13 +352,13 @@ theorem lift1_sound (hO : O.Sound) {ps : List Param} {body : Expr} {names : List
             simp only [Option.some.injEq, Prod.mk.injEq] at h
             obtain ⟨rfl, rfl⟩ := h
             simp only [Bool.and_eq_true] at hc
-            obtain ⟨⟨⟨hok, hin⟩, hpp⟩, hR⟩ := hc
+            obtain ⟨⟨hok, hin⟩, hpp⟩ := hc
             obtain ⟨hxr, hinx, hzs, hd, hn⟩ := liftOK_spec hok
             have hly := renames_len hn
             rw [splitForall_eq hsp] at ht
             obtain ⟨hT, hF⟩ := and_lift hO hn hzs hin (fun a ha => List.all_eq_true.mp hpp a ha)
             exact qext hO hxr hinx (rn_simple zs _ hzs) (by rw [rn_ids zs _ hly]; exact hd)
-              (envInv_of_tavR hO hR) hT hF ht
+              (envInv _) hT hF ht
           · cases h
         · cases h
       · cases h
@@ -375,7 +372,7 @@ theorem lift1_sound (hO : O.Sound) {ps : List Param} {body : Expr} {names : List
             simp only [Option.some.injEq, Prod.mk.injEq] at h
             obtain ⟨rfl, rfl⟩ := h
             simp only [Bool.and_eq_true] at hc
-            obtain ⟨⟨hok, hpp⟩, hR⟩ := hc
+            obtain ⟨hok, hpp⟩ := hc
             obtain ⟨hxr, hinx, hzs, hd, hn⟩ := liftOK_spec hok
             have hly := renames_len hn
             have hes : es = rpre.reverse ++ [.Forall zs b] := by
@@ -384,7 +381,7 @@ theorem lift1_sound (hO : O.Sound) {ps : List Param} {body : Expr} {names : List
             obtain ⟨hT, hF⟩ := or_lift hO hn hzs
               (fun a ha => List.all_eq_true.mp hpp a (List.mem_reverse.mp ha))
             exact qext hO hxr hinx (rn_simple zs _ hzs) (by rw [rn_ids zs _ hly]; exact hd)
-              (envInv_of_tavR hO hR) hT hF ht
+              (envInv _) hT hF ht
           · cases h
         · cases h
       · cases h
@@ -396,12 +393,12 @@ theorem lift1_sound (hO : O.Sound) {ps : List Param} {body : Expr} {names : List
           simp only [Option.some.injEq, Prod.mk.injEq] at h
           obtain ⟨rfl, rfl⟩ := h
           simp only [Bool.and_eq_true] at hc
-          obtain ⟨⟨hok, ha⟩, hR⟩ := hc
+          obtain ⟨hok, ha⟩ := hc
           obtain ⟨hxr, hinx, hzs, hd, hn⟩ := liftOK_spec hok
           have hly := renames_len hn
           obtain ⟨hT, hF⟩ := imp_lift hO hn hzs ha
           exact qext hO hxr hinx (rn_simple zs _ hzs) (by rw [rn_ids zs _ hly]; exact hd)
-            (envInv_of_tavR hO hR) hT hF ht
+            (envInv _) hT hF ht
         · cases h
       · cases h
     · cases h

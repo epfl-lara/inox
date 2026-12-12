@@ -12,14 +12,15 @@ doesn't depend on the environment and is well-founded, and `xr` have values (`Dr
 that the typing of `x` is well-founded where that of the outer quantifier is (`head_wf_inhab`).
 The names of `zs` aren't those of `x :: xr`, so the bindings of an instance of the result are
 those of the instances of the outer quantifier and of `zs`, in another order (`lookup_append_comm`),
-and `R` holds or fails alike in both (`EnvInv`).
+and `R` holds or fails alike in both (`envInv`): truth reads only the values of the free variables,
+since what closures and propositions capture is in the order of the names (`Local.Agree`).
 
 A quantifier over `zs` of `b` is one over other names `zs'` of `b'`, `b` where `zs` are renamed
 (`substs`), when neither reads the other's names (`inst_rename`).
 
 `tav X e` says that `e` holds or fails alike where the variables outside `X` have the same values
-(`tav_transfer`): `e` is of the fragment of `Drop.avoids` or a quantifier over parameters of simple
-types of a body of that fragment. `tavR` adds the connectives of propositions over them.
+(`tav_transfer`): no variable of `X` is free in `e` (`Drop.offX`), or `e` is of the fragment of
+`Drop.avoids` or a quantifier over parameters of simple types of a body of that fragment.
 -/
 
 namespace Inox.Steps.Quant
@@ -406,7 +407,7 @@ theorem f2_mid {α : Type} {R : α → α → Prop} {q q' : α} : ∀ {pre post 
 
 /-- `e` holds or fails alike where the variables outside `X` have the same values. -/
 def tav (X : List Id) (e : Expr) : Bool :=
-  avoids X e || match e with
+  offX X e || avoids X e || match e with
     | .Forall ps b => simplePs ps && avoids X b
     | _ => false
 
@@ -416,6 +417,12 @@ theorem tav_transfer (hO : O.Sound) {X : List Id} {tys : List TypeBinding} {vs v
     ftruth noGraph O P m (.Env tys vs') e = .Ok c := by
   unfold tav at he
   rcases Bool.or_eq_true_iff.mp he with ha | hf
+  rcases Bool.or_eq_true_iff.mp ha with ho | ha
+  · rw [← (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 e (Nat.lt_succ_self _) m tys _ _
+      fun z hz => h z fun hzX => by
+        have := List.all_eq_true.mp ho z hzX
+        rw [hz] at this; cases this]
+    exact ht
   · rw [← ftruth_avoids h ha]; exact ht
   · split at hf
     · next ps b =>
@@ -451,43 +458,6 @@ theorem tav_transfer (hO : O.Sound) {X : List Id} {tys : List TypeBinding} {vs v
         exact ⟨n, hinst us n _ hus hn⟩
     · simp at hf
 
-/-- `tav X` of the expression, or of the operands of a connective of propositions. -/
-def tavR (X : List Id) (e : Expr) : Bool :=
-  tav X e || match e with
-    | .PropAnd es | .PropOr es => es.all (tav X)
-    | .PropImplies a b => tav X a && tav X b
-    | _ => false
-
-theorem tavR_transfer (hO : O.Sound) {X : List Id} {tys : List TypeBinding}
-    {vs vs' : List Binding} (h : ∀ y, y ∉ X → lookup_var vs y = lookup_var vs' y) {e : Expr}
-    (he : tavR X e = true) {m : Int} {c : Bool}
-    (ht : ftruth noGraph O P m (.Env tys vs) e = .Ok c) :
-    ftruth noGraph O P m (.Env tys vs') e = .Ok c := by
-  unfold tavR at he
-  rcases Bool.or_eq_true_iff.mp he with ha | hf
-  · exact tav_transfer hO h ha ht
-  · split at hf
-    · next es =>
-      rw [ftruthA] at ht ⊢
-      exact allA_rel (forall2_self fun a ha c' hc' =>
-        tav_transfer hO h (List.all_eq_true.mp hf a ha) hc') ht
-    · next es =>
-      rw [ftruthA] at ht ⊢
-      exact anyA_rel (forall2_self fun a ha c' hc' =>
-        tav_transfer hO h (List.all_eq_true.mp hf a ha) hc') ht
-    · next a b =>
-      simp only [Bool.and_eq_true] at hf
-      rw [ftruthA] at ht ⊢
-      cases hv : ftruthA (asmC noGraph O P) noGraph O P m (.Env tys vs) a with
-      | Ok d =>
-        have hd := tav_transfer hO h hf.1 hv
-        cases d with
-        | true => simp [hv] at ht; simp [hd]; exact tav_transfer hO h hf.2 ht
-        | false => simp [hv] at ht; simp [hd]; exact ht
-      | Stuck => simp [hv] at ht
-      | OutOfFuel => simp [hv] at ht
-    · simp at hf
-
 /-! ## The quantifier over more parameters -/
 
 /-- `R` holds or fails alike in environments whose variables have the same values. -/
@@ -496,8 +466,12 @@ def EnvInv (O : Oracle) (P : Program) (R : Expr) : Prop :=
     (∀ y, lookup_var vs y = lookup_var vs' y) →
     ftruth noGraph O P m (.Env tys vs) R = .Ok c → ftruth noGraph O P m (.Env tys vs') R = .Ok c
 
-theorem envInv_of_tavR (hO : O.Sound) {R : Expr} (h : tavR [] R = true) : EnvInv O P R :=
-  fun _ _ _ _ _ hl ht => tavR_transfer hO (X := []) (fun y _ => hl y) h ht
+/-- Truth reads only the values of the free variables, in whatever order the environment binds
+them. -/
+theorem envInv (R : Expr) : EnvInv O P R := fun m tys _ _ _ hl ht => by
+  rw [← (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 R (Nat.lt_succ_self _) m tys _ _
+    fun z _ => hl z]
+  exact ht
 
 /-- The quantifier over `x :: xr` of `S` is the quantifier over `x :: xr ++ zs` of `R`, where `S`
 holds where `R` holds for all values of `zs`, and fails where `R` fails for some. -/
