@@ -540,6 +540,12 @@ class FunctionWitnessSuite extends UnrollingTestSuite {
   private def resultWith(semantics: FunctionEquality)(clause: Expr)(using Context) =
     SimpleSolverAPI(program.getSolver(withEquality(semantics))).solveSAT(clause)
 
+  /** Under `optAssumeChecked`, where functions are total: where they are partial, a quantifier
+    * holds where its body fails, as a pi type does, so that functions that fail where they differ
+    * agree on every input (see `partial-execution.md`). */
+  private def totalResultWith(semantics: FunctionEquality)(clause: Expr)(using ctx: Context) =
+    SimpleSolverAPI(program.getSolver(withEquality(semantics)(using ctx.withOpts(optAssumeChecked(true))))).solveSAT(clause)
+
   test("function comparisons are rejected without function equality") { ctx ?=>
     val f = ("f" :: (IntegerType() =>: IntegerType())).toVariable
     val g = ("g" :: (IntegerType() =>: IntegerType())).toVariable
@@ -708,11 +714,17 @@ class FunctionWitnessSuite extends UnrollingTestSuite {
     val id = \("x" :: IntegerType())(x => x)
     val alsoId = \("x" :: IntegerType())(x => if_ (x === E(BigInt(0))) { E(BigInt(0)) } else_ { x })
     val agree = forall("x" :: IntegerType())(x => f(x) === g(x))
-    for (clause <- Seq((f !== g) && agree, g !== etaG, id !== alsoId)) {
+    for (clause <- Seq(g !== etaG, id !== alsoId)) {
       val res = resultWith(FunctionEquality.Extensional)(clause)
       assert(res.isUNSAT, s"${clause.asString(using PrinterOptions())}: $res")
       assert(!resultWith(FunctionEquality.Intensional)(clause).isUNSAT)
     }
+    // functions that agree on every input are equal where they are total
+    val res = totalResultWith(FunctionEquality.Extensional)((f !== g) && agree)
+    assert(res.isUNSAT, s"$res")
+    assert(!totalResultWith(FunctionEquality.Intensional)((f !== g) && agree).isUNSAT)
+    // and where they are partial, they may differ where one of them fails
+    assert(!resultWith(FunctionEquality.Extensional)((f !== g) && agree).isUNSAT)
   }
 
   test("extensionally distinct lambdas are distinct") { ctx ?=>
@@ -797,7 +809,7 @@ class FunctionWitnessSuite extends UnrollingTestSuite {
     val f = ("f" :: (IntegerType() =>: IntegerType())).toVariable
     val g = ("g" :: (IntegerType() =>: IntegerType())).toVariable
     val clause = (f !== g) && forall("x" :: IntegerType())(x => f(x) === g(x))
-    assert(resultWith(FunctionEquality.Extensional)(clause).isUNSAT)
-    assert(!resultWith(FunctionEquality.Intensional)(clause).isUNSAT)
+    assert(totalResultWith(FunctionEquality.Extensional)(clause).isUNSAT)
+    assert(!totalResultWith(FunctionEquality.Intensional)(clause).isUNSAT)
   }
 }
