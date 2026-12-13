@@ -8,7 +8,9 @@ encoding of today (`.code` and `.fn` kinds); replacing `mkClo` with codes is the
 stage. The conjunct of a constraint, under the typings and the other constraints as assumptions,
 is `lowerC` (`Lowered/Conjuncts.lean`), and it is true where the typings and the constraints of the
 input are (`lowerC_true`, `Lowered/ConjunctsSound.lean`, from `lowers_eval` through `LowSound`).
-Quantified constraints, the check and `lower_solution` are next.
+The link check accepts a query expression that is that conjunct (`lowerOk` in `linkCheckAt`),
+and `no_input_solution` covers it through `lowerC_eval`, so the lowering is already sound end to
+end where it applies. Quantified constraints, the check of its own and `lower_solution` are next.
 
 ## What has to be proved
 
@@ -241,7 +243,18 @@ conjunct, and `lowerC_true` says that it holds, with enough fuel, where the typi
 constraints are Booleans that are true; what it takes of the lowering is `LowSound`, that an
 expression lowered at the kind `any` evaluates to the Boolean of the input, which `lowers_eval`
 gives (`lowSound_of_eval`). Constraints whose value is a proposition (quantified ones) are the
-quantifier stage. Then `lowerCheck` checks
+quantifier stage.
+
+Quantifiers, as the certificates show them: a call of a function whose body is a quantifier,
+which holds, is lowered to `(passume (forall ps' b') true)`, whose value is `true` where the
+quantifier holds; a quantifier that fails is lowered to its body at skolems. The names of the
+bound variables of the query are fresh for each copy of the body (`x!6` for `x!9` of the
+function), and the certificate gives them in its `names` records, so `lower` takes them as data
+from the certificate, as it takes the codes of lambdas (`lc`): any choice is sound, since
+`Lowers` relates a binder to any name (`forallCtx`). Only the direction that a solution needs is
+proved: the quantifier of the query holds where the one of the input does.
+
+Then `lowerCheck` checks
 `r.query = R.final.flatMap lowerC` in the order of the templates. The function bodies are checked
 the same way: each equation of the query is the lowering of the function of the input that the
 witness names, at its instance.

@@ -88,13 +88,13 @@ theorem lowerAsms_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : E
     · exact asmOf_true (h1 f (Int.max_le.mp hf).1) a ha
     · exact h2 f (Int.max_le.mp hf).2 a ha
 
-/-- The conjunct that the constraints `cs` are lowered to, under the typings `guards`, is true,
-with enough fuel, where the typings and the constraints of the input are. -/
-theorem lowerC_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : Env}
+/-- The conjunct that the constraints `cs` are lowered to, under the typings `guards`, evaluates
+to `true`, with enough fuel, where the typings and the constraints of the input do. -/
+theorem lowerC_eval {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : Env}
     (hL : LowSound S Γ O Ps env G P env') {guards cs : List Expr} {c' : Expr}
     (h : lowerC S lc n Γ guards cs = some c')
     (hcs : ∀ p ∈ guards ++ cs, ∃ fuel, feval noGraph O Ps fuel env p = .Ok (.BoolV true)) :
-    ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' c' = .Ok true := by
+    ∃ m : Int, ∀ f : Int, m ≤ f → feval G O P f env' c' = .Ok (.BoolV true) := by
   match cs, h, hcs with
   | [], h, _ => simp [lowerC] at h
   | c :: cs, h, hcs =>
@@ -108,8 +108,16 @@ theorem lowerC_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : Env}
       rcases List.mem_append.mp hq with hq | hq
       · exact List.mem_append_left _ hq
       · exact List.mem_append_right _ (List.mem_cons_of_mem _ hq)))
-    refine ⟨max m1 m2, fun f hf => Inox.FMono.ftruth_of_bool ?_⟩
-    exact foldr_assume (h2 f (Int.max_le.mp hf).2) (h1 f (Int.max_le.mp hf).1)
+    exact ⟨max m1 m2, fun f hf => foldr_assume (h2 f (Int.max_le.mp hf).2) (h1 f (Int.max_le.mp hf).1)⟩
+
+/-- The conjunct that the constraints `cs` are lowered to, under the typings `guards`, is true,
+with enough fuel, where the typings and the constraints of the input are. -/
+theorem lowerC_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : Env}
+    (hL : LowSound S Γ O Ps env G P env') {guards cs : List Expr} {c' : Expr}
+    (h : lowerC S lc n Γ guards cs = some c')
+    (hcs : ∀ p ∈ guards ++ cs, ∃ fuel, feval noGraph O Ps fuel env p = .Ok (.BoolV true)) :
+    ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' c' = .Ok true :=
+  (lowerC_eval hL h hcs).imp fun _ h f hf => Inox.FMono.ftruth_of_bool (h f hf)
 
 /-- `lowers_eval` gives `LowSound`: a Boolean is a primitive value, which the lowering keeps. -/
 theorem lowSound_of_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)

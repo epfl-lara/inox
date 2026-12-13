@@ -8,6 +8,7 @@ import Inox.Joined.PropKinds
 import Inox.Joined.FalseProps
 import Inox.Joined.WitDefs
 import Inox.Truth
+import Inox.Lowered.Conjuncts
 
 namespace Inox.Joined
 
@@ -3691,11 +3692,25 @@ def typFnsCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   typFnOk R L (linkProgram R r L) M L.typFns &&
     L.typFns.all fun (_, g, _) => r.equations.any fun e => (sigOf e).name == g
 
+/-- The code of the lambda `ps ↦ b` that the link names. -/
+def Link.lc (L : Link) (ps : List Param) (b : Expr) : Option Id :=
+  (L.lm.find? fun m =>
+    Inox.Lowered.paramsEq 1000 m.2.1 ps && Inox.Lowered.exprEq 1000 m.2.2.1 b).map (·.1)
+
+/-- The expression `q'` of the query is the conjunct that the constraints of the input are
+lowered to, under the typings of its variables (`lowerC`), where the constraints are Booleans. -/
+def lowerOk (R : InputRead) (L : Link) (q' : Expr) : Bool :=
+  R.final.all (boolExpr R.funs) &&
+    match Inox.Lowered.lowerC (L.sig R) L.lc 1000 (L.ctx R) (typings R) R.final with
+    | some c' => Inox.Lowered.exprEq 1000 c' q'
+    | none => false
+
 /-- The input is lowered to the program and the query that Logos reads from the certificate:
-the equations define every function that the query calls, each expression of the query is what a
-constraint is lowered to or one that the solver assumed of its own (`litOk`), the functions that
-they call are lowered to those of the program, and each variable of the query is a variable of
-the input of its type, matched with no other, or a Boolean. -/
+the equations define every function that the query calls, each expression of the query is the
+conjunct that the constraints are lowered to (`lowerOk`), what a constraint is lowered to or one
+that the solver assumed of its own (`litOk`), the functions that they call are lowered to those of
+the program, and each variable of the query is a variable of the input of its type, matched with
+no other, or a Boolean. -/
 def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   let S := L.sig R
   let Γ := L.ctx R
@@ -3713,7 +3728,7 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
       (kind D s.ret).isSome && infer D (sigsR r) s.params b == kind D s.ret) &&
     R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunTy p.2 ||
       (smKind L.τ (L.elemData R) p.2).isSome || isTupTy p.2 || isConvTy p.2) &&
-    Qt.all (fun q' => litOk L W Γt Qt q' ||
+    Qt.all (fun q' => lowerOk R L q' || litOk L W Γt Qt q' ||
       (R.final.any fun q =>
         holdsCheck S R.sorted (qdOf R r L) M Γ (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 q (lamSub L q') ||
         S.urefs.isEmpty && letsCheck S M L.ω (skolemVars L Γt) 1000 Γ [] [] q (lamSub L q')) ||

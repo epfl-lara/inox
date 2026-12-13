@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Down
+import Inox.Lowered.ConjunctsSound
 import Inox.Joined.InvLow
 import Inox.Joined.Held
 import Inox.Joined.Mk
@@ -7891,7 +7892,29 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
         (hB' m (le_trans (le_max_left _ _) hm))⟩
     have hq1 := hq q' hq'
     simp only [Bool.or_eq_true, List.any_eq_true] at hq1
-    rcases hq1 with ((hlit | ⟨q, hqf, hqq⟩) | hplow) | hwit
+    rcases hq1 with (((hlowC | hlit) | ⟨q, hqf, hqq⟩) | hplow) | hwit
+    · -- the conjunct that the constraints of the input are lowered to, under the typings
+      simp only [lowerOk, Bool.and_eq_true, List.all_eq_true] at hlowC
+      obtain ⟨hbool, hlowC⟩ := hlowC
+      split at hlowC
+      · next c' hc' =>
+        rw [← Inox.Lowered.exprEq_eq _ _ _ hlowC]
+        have hLow : Inox.Lowered.LowSound (L.sig R) (L.ctx R) O R.program (Env.Env [] bs)
+            (appGraph cd O R L (codes cd)) (linkProgram R r L0) (Env.Env [] bs') := by
+          intro e e' h fuel b hv
+          obtain ⟨-, v', hvk, B', -, hev⟩ := lowers_eval0 hO hF hC hGf hApp hUn hUnT hLam hInl
+            hRef hMerge hBase hNT rfl fuel.toNat h _ _ _ hEnv (.inl rfl) fuel
+            (Int.self_le_toNat fuel) _ hv
+          rw [show v' = .BoolV b from vr_bool hvk] at hev
+          exact ⟨max fuel B', hev⟩
+        obtain ⟨m, hm⟩ := Inox.Lowered.lowerC_eval hLow hc' fun p hp => by
+          rcases List.mem_append.mp hp with hp | hp
+          · exact ⟨Nt0, hNt0 p hp Nt0 (Int.le_refl _)⟩
+          · obtain ⟨f0, hf0⟩ := hFin p hp
+            exact ⟨f0, Inox.FMono.ftruth_bool hf0 fun v hv =>
+              boolExpr_eval hO (hbool p hp) (Inox.FMono.feval_sound hv)⟩
+        exact ⟨m, .inl (hm m (le_refl _))⟩
+      · cases hlowC
     pick_goal 3
     · -- an expression of the query that a proposition of the input is lowered to
       simp only [Bool.and_eq_true, List.any_eq_true] at hplow
