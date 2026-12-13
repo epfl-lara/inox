@@ -1,0 +1,217 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Lowered.LowersEval
+
+namespace Inox.Lowered
+
+open Inox.Semantics
+
+/-!
+# The intended model of the dispatchers
+
+A function value of the input is lowered to its code, and an application of it to the call of
+the dispatcher of its type on the code and the lowered arguments (`LSig.apps`). The intended model
+interprets each dispatcher `g` by the semantics' application: at the code `j` and the arguments
+`vs'`, its value is the lowering of the value of the application of a function value of the class
+of `j` to arguments lowered to `vs'` (`dispG`). Where the codes are a congruence for application
+(`AppCongr`) and the results of applications have lowerings of the kind of the dispatcher's result
+(`AppTyped`), the hypothesis `hApp` of `lowers_eval` holds of that graph (`intended_hApp`): it is
+proved once for every dispatcher, instead of for each field of a link.
+-/
+
+section Dispatchers
+
+variable {O : Oracle} {Ps : Program} {S : LSig} {C : Codes} {Cd : Id → Value → Prop}
+
+/-- The applications through the dispatchers of `S` of function values of the code kinds of `Cd`,
+to arguments of their kinds, give results of the kind of the dispatcher's result, which have
+lowerings. -/
+def AppTyped (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) :
+    Prop :=
+  ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w → ∀ vs, Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+    ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧ ∃ r', VK S.ctors C k r r'
+
+/-- The codes are a congruence for the applications through the dispatchers of `S`: two function
+values of one code, applied to arguments of one lowering, give results of the same lowerings. -/
+def AppCongr (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) :
+    Prop :=
+  ∀ g ks k, S.apps g = some (ks, k) → ∀ j B, C j = some B →
+    ∀ w1 w2 vs1 vs2 vs' fuel1 fuel2 r1 r2, Cd g w1 → Cd g w2 → B w1 → B w2 →
+      Has S.kinds Cd (.tuple ks) (.TupleV vs1) → Has S.kinds Cd (.tuple ks) (.TupleV vs2) →
+      VKs S.ctors C ks vs1 vs' → VKs S.ctors C ks vs2 vs' →
+      fapply noGraph O Ps fuel1 w1 vs1 = .Ok r1 → fapply noGraph O Ps fuel2 w2 vs2 = .Ok r2 →
+      ∀ r', VK S.ctors C k r1 r' → VK S.ctors C k r2 r'
+
+/-- The lowered value `r'` is the lowering of the value of an application of a function value of
+the code `j` of the dispatcher `g` to arguments lowered to `vs'`. -/
+def DispRes (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Id → Value → Prop)
+    (g : Id) (ks : List LK) (k : LK) (j : Int) (vs' : List Value) (r' : Value) : Prop :=
+  ∃ B w vs fuel r, C j = some B ∧ B w ∧ Cd g w ∧ Has S.kinds Cd (.tuple ks) (.TupleV vs) ∧
+    VKs S.ctors C ks vs vs' ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧ VK S.ctors C k r r'
+
+open Classical in
+/-- The graph of the dispatcher `g` of arguments of the kinds `ks` and of results of the kind
+`k`, in the intended model: at a code and arguments, a lowering of the value of the application of
+a function value of the code to arguments lowered to them, where there is one. -/
+noncomputable def dispG (O : Oracle) (Ps : Program) (S : LSig) (C : Codes)
+    (Cd : Id → Value → Prop) (g : Id) (ks : List LK) (k : LK) : List Value → Result Value
+  | .IntV j :: vs' =>
+    if h : ∃ r', DispRes O Ps S C Cd g ks k j vs' r' then .Ok h.choose else .Stuck
+  | _ => .Stuck
+
+/-- The graph of a dispatcher at a code gives the lowering of the value of any application of a
+function value of that code to arguments lowered to the arguments. -/
+theorem dispG_app (hT : AppTyped O Ps S C Cd) (hQ : AppCongr O Ps S C Cd) {g : Id} {ks : List LK}
+    {k : LK} (hg : S.apps g = some (ks, k)) {w : Value} (hw : Cd g w) {j : Int}
+    {B : Value → Prop} (hj : C j = some B) (hB : B w) {vs vs' : List Value}
+    (hvs : Has S.kinds Cd (.tuple ks) (.TupleV vs)) (hvk : VKs S.ctors C ks vs vs') {fuel : Int}
+    {r : Value} (hr : fapply noGraph O Ps fuel w vs = .Ok r) :
+    Has S.kinds Cd k r ∧ ∃ r', VK S.ctors C k r r' ∧
+      dispG O Ps S C Cd g ks k (.IntV j :: vs') = .Ok r' := by
+  obtain ⟨hk, r0, hr0⟩ := hT g ks k hg w hw vs hvs fuel r hr
+  have hex : ∃ r', DispRes O Ps S C Cd g ks k j vs' r' :=
+    ⟨r0, B, w, vs, fuel, r, hj, hB, hw, hvs, hvk, hr, hr0⟩
+  refine ⟨hk, hex.choose, ?_, by simp [dispG, hex]⟩
+  obtain ⟨B1, w1, vs1, fuel1, r1, hj1, hB1, hw1, hvs1, hvk1, hr1, hrr1⟩ := hex.choose_spec
+  rw [hj] at hj1
+  cases hj1
+  exact hQ g ks k hg j B hj w1 w vs1 vs vs' fuel1 fuel r1 r hw1 hw hB1 hB hvs1 hvs hvk1 hvk hr1 hr
+    _ hrr1
+
+/-- A graph that interprets the dispatchers of `S` by `dispG`. -/
+def DispGraph (G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes)
+    (Cd : Id → Value → Prop) : Prop :=
+  ∀ g ks k, S.apps g = some (ks, k) → G g = some (dispG O Ps S C Cd g ks k)
+
+/-- The hypothesis `hApp` of `lowers_eval` holds of a graph that interprets the dispatchers by
+`dispG`. -/
+theorem intended_hApp {G : Graph} (hG : DispGraph G O Ps S C Cd) (hT : AppTyped O Ps S C Cd)
+    (hQ : AppCongr O Ps S C Cd) :
+    ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
+      ∀ j B, C j = some B → B w →
+      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
+        ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
+          ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r' := by
+  intro g ks k hg w hw j B hj hB vs vs' hvs hvk fuel r hr
+  obtain ⟨hk, r', hr', hd⟩ := dispG_app hT hQ hg hw hj hB hvs hvk hr
+  exact ⟨hk, r', hr', _, hG g ks k hg, hd⟩
+
+/-! ## The applications of the closures of lambdas
+
+The rules of the script that speak of lambdas (`LambdaEquality`, `SameLambda`, `Dispatched`) say
+that the dispatcher agrees with the body of the lambda at the code of its closures: it is
+`dispG_app` at a closure, whose application is the evaluation of the body where the parameters
+are the arguments (`intended_lam_apply`). -/
+
+/-- The graph of a dispatcher at the code of a closure gives the lowering of the value of its
+body, where its parameters are the arguments. -/
+theorem intended_lam_apply (hT : AppTyped O Ps S C Cd) (hQ : AppCongr O Ps S C Cd) {g : Id}
+    {ks : List LK} {k : LK} (hg : S.apps g = some (ks, k)) {ps : List Param} {b : Expr}
+    {tys : List TypeBinding} {vars : List Binding} (hw : Cd g (.ClosureV ps b (.Env tys vars)))
+    {j : Int} {B : Value → Prop} (hj : C j = some B) (hB : B (.ClosureV ps b (.Env tys vars)))
+    {vs vs' : List Value} (hvs : Has S.kinds Cd (.tuple ks) (.TupleV vs))
+    (hvk : VKs S.ctors C ks vs vs') {bs : List Binding} (hbs : bind_all (param_ids ps) vs = .Ok bs)
+    {fuel : Int} (hpos : 0 < fuel) {r : Value}
+    (hr : feval noGraph O Ps (fuel - 1) (.Env tys (append_env bs vars)) b = .Ok r) :
+    Has S.kinds Cd k r ∧ ∃ r', VK S.ctors C k r r' ∧
+      dispG O Ps S C Cd g ks k (.IntV j :: vs') = .Ok r' := by
+  refine dispG_app hT hQ hg hw hj hB hvs hvk (fuel := fuel) ?_
+  rw [fapplyA]
+  simp only [dite_eq_ite, show ¬ fuel ≤ 0 by omega, ite_false, hbs]
+  exact hr
+
+/-! ## The codes of the closures of lambdas
+
+A constant of the lowered program that names the closures of a lambda gives, at the values of the
+variables that they capture, the code of the class of the closure: `lamG`, where `E vs w` says
+that `w` is a closure of the lambda at the arguments `vs`. -/
+
+open Classical in
+/-- The graph of a constant that names the closures `E` of a lambda: at the arguments `vs`, the
+code of the class of a closure of the lambda at `vs`. -/
+noncomputable def lamG (C : Codes) (E : List Value → Value → Prop) : List Value → Result Value :=
+  fun vs => if h : ∃ j B w, E vs w ∧ C j = some B ∧ B w then .Ok (.IntV h.choose) else .Stuck
+
+/-- The closures of a lambda at the same arguments are of one class. -/
+def LamCongr (C : Codes) (E : List Value → Value → Prop) : Prop :=
+  ∀ vs w w' j B, E vs w → E vs w' → C j = some B → B w' → B w
+
+/-- Each closure of a lambda is of a class. -/
+def LamClass (C : Codes) (E : List Value → Value → Prop) : Prop :=
+  ∀ vs w, E vs w → ∃ j B, C j = some B ∧ B w
+
+/-- At the arguments of a closure of the lambda, the constant gives the code of the class of the
+closure: the conclusion of `hLam` of `lowers_eval` where lambdas are lowered to their codes. -/
+theorem lamG_code {C : Codes} {E : List Value → Value → Prop} (hQ : LamCongr C E)
+    (hK : LamClass C E) {vs : List Value} {w : Value} (hw : E vs w) :
+    ∃ j B, C j = some B ∧ B w ∧ lamG C E vs = .Ok (.IntV j) := by
+  obtain ⟨j0, B0, hj0, hB0⟩ := hK vs w hw
+  have hex : ∃ j B w, E vs w ∧ C j = some B ∧ B w := ⟨j0, B0, w, hw, hj0, hB0⟩
+  obtain ⟨B, w', hw', hj, hB'⟩ := hex.choose_spec
+  exact ⟨hex.choose, B, hj, hQ vs w w' _ B hw hw' hj hB', by simp [lamG, hex]⟩
+
+/-! ## The codes of the interpretations of uninterpreted functions -/
+
+/-- The integer `j` is the code of a function value of the code kind of `g` whose applications
+agree with the calls of the uninterpreted function `f`. -/
+def UnCode (O : Oracle) (Ps : Program) (C : Codes) (Cd : Id → Value → Prop) (f g : Id)
+    (j : Int) : Prop :=
+  ∃ w B, Cd g w ∧ C j = some B ∧ B w ∧
+    ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r → fapply noGraph O Ps fuel w vs = .Ok r
+
+/-- `UnCode` where the calls have the type arguments `θ`. -/
+def UnCodeAt (O : Oracle) (Ps : Program) (C : Codes) (Cd : Id → Value → Prop) (f : Id)
+    (θ : List Ty) (g : Id) (j : Int) : Prop :=
+  ∃ w B, Cd g w ∧ C j = some B ∧ B w ∧
+    ∀ fuel vs r, unintEvalAt O Ps fuel f θ vs = .Ok r → fapply noGraph O Ps fuel w vs = .Ok r
+
+open Classical in
+/-- The graph of the constant that gives the code of the interpretation of `f`. -/
+noncomputable def unG (O : Oracle) (Ps : Program) (C : Codes) (Cd : Id → Value → Prop)
+    (f g : Id) : List Value → Result Value :=
+  fun _ => if h : ∃ j, UnCode O Ps C Cd f g j then .Ok (.IntV h.choose) else .Stuck
+
+open Classical in
+/-- `unG` where the calls have the type arguments `θ`. -/
+noncomputable def unGAt (O : Oracle) (Ps : Program) (C : Codes) (Cd : Id → Value → Prop)
+    (f : Id) (θ : List Ty) (g : Id) : List Value → Result Value :=
+  fun _ => if h : ∃ j, UnCodeAt O Ps C Cd f θ g j then .Ok (.IntV h.choose) else .Stuck
+
+/-- The interpretation of each uninterpreted function of `S` is of a code kind of its
+dispatcher, has a code, and is applied as it is called. -/
+def UnCodes (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) : Prop :=
+  (∀ f c g, S.unints f = some (c, g) → ∃ j, UnCode O Ps C Cd f g j) ∧
+    ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∃ j, UnCodeAt O Ps C Cd f θ g j
+
+/-- A graph that interprets the constants of the codes of the uninterpreted functions of `S` by
+`unG` and `unGAt`. -/
+def UnGraph (G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes)
+    (Cd : Id → Value → Prop) : Prop :=
+  (∀ f c g, S.unints f = some (c, g) → G c = some (unG O Ps C Cd f g)) ∧
+    ∀ f θ c g, S.unintsT f = some (θ, c, g) → G c = some (unGAt O Ps C Cd f θ g)
+
+/-- The hypothesis `hUn` of `lowers_eval` holds of a graph that interprets the constants of the
+codes of uninterpreted functions by `unG`. -/
+theorem intended_hUn {G : Graph} (hG : UnGraph G O Ps S C Cd) (hU : UnCodes O Ps S C Cd) :
+    ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) := by
+  intro f c g hf fuel vs r hr
+  have hex := hU.1 f c g hf
+  obtain ⟨w, B, hw, hj, hB, hap⟩ := hex.choose_spec
+  exact ⟨w, hex.choose, B, hw, hj, hB, hap fuel vs r hr, _, hG.1 f c g hf, by simp [unG, hex]⟩
+
+/-- The hypothesis `hUnT` of `lowers_eval` holds of a graph that interprets the constants of the
+codes of uninterpreted functions by `unGAt`. -/
+theorem intended_hUnT {G : Graph} (hG : UnGraph G O Ps S C Cd) (hU : UnCodes O Ps S C Cd) :
+    ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
+      unintEvalAt O Ps fuel f θ vs = .Ok r →
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) := by
+  intro f θ c g hf fuel vs r hr
+  have hex := hU.2 f θ c g hf
+  obtain ⟨w, B, hw, hj, hB, hap⟩ := hex.choose_spec
+  exact ⟨w, hex.choose, B, hw, hj, hB, hap fuel vs r hr, _, hG.2 f θ c g hf, by simp [unGAt, hex]⟩
+
+end Dispatchers
+
+end Inox.Lowered
