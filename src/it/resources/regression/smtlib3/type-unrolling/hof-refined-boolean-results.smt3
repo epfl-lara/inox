@@ -1,0 +1,29 @@
+; Function values whose results are refined Booleans
+(define-type TrueB () (! Bool :var r :restrict r))
+
+(declare-const f (-> Int TrueB))
+; g: (a: {a | a > 0}) => {r: Boolean | !r}
+(declare-const g (-> (! Int :var a :restrict (> a 0)) (! Bool :var r :restrict (not r))))
+; c: BigInt => BigInt => {r: Boolean | r}
+(declare-const c (-> Int (-> Int TrueB)))
+
+; result
+(push 1)
+(assert (not (f 3)))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; result, refined parameter
+(push 1)
+(assert (g 3))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; curried result
+(push 1)
+(assert (not (@ (c 1) 2)))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
