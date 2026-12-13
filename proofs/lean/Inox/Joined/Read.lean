@@ -3488,18 +3488,21 @@ def encodedInput (certificate : Sexp) : Sexp :=
       | s => s)
   | s => s
 
+/-- The kinds of the parameters and the results of the functions of an input (`InputRead.sigs`),
+as `readInputKinds` gives them: with `setKinds`, those of the functions of sets and maps are the
+kinds of sets and maps, of sets related member by member with `msets`, and with `genData`, those
+of the instances of datatypes with type parameters are the kinds of their datatypes. -/
+abbrev SigsAt := Bool → Bool → Bool → Except String (List (Id × List LK × LK))
+
 /-- The input of the certificate, or why it isn't read: every definition is that of a function
 over the sorts that are read, that of a datatype or that of the invariant of a datatype, which
-is the function `s$inv` of the datatype `s`, and every constraint is read. With `setKinds`, the
-parameters and the results of the functions of sets and maps have the kinds of sets and maps,
-of sets related member by member with `msets`. With `genData`, the parameters and the results of
-the instances of datatypes with type parameters have the kinds of their datatypes. With
-`propSteps`, the steps of the simplifications are read with extensional equalities as the
-constraints are, so that they rewrite the constraints that compare functions; without, they are
-read as they are written, and rewrite only the others. -/
-def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := false)
-    (genData : Bool := false) (propSteps : Bool := true) :
-    Except String InputRead := do
+is the function `s$inv` of the datatype `s`, and every constraint is read. The input has the
+kinds of its default reading, and comes with the kinds of the other readings (`SigsAt`), which
+change nothing else of it, and with the steps of its simplifications as they are written. The
+input reads the steps with extensional equalities as the constraints are, so that they rewrite
+the constraints that compare functions; as they are written, they rewrite only the others. -/
+def readInputKinds (certificate : Sexp) :
+    Except String (InputRead × SigsAt × List (Expr × List Step)) := do
   let input := sectionOf certificate "input"
   let symbols := input.flatMap fun | .expr (.atom "symbols" :: rows) => rows | _ => []
   let definitions := input.flatMap fun | .expr (.atom "definitions" :: ds) => ds | _ => []
@@ -3574,7 +3577,7 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
       if !B.contains a && t.kind a == "sort" then some (.data (t.id a)) else none
     | none, _ => none
   -- the kind of a sort: that of its type, or of the values of a datatype
-  let kindOf (B : List Id) (s : Sexp) : Option LK :=
+  let kindOf (setKinds msets genData : Bool) (B : List Id) (s : Sexp) : Option LK :=
     -- floating-point numbers and rounding modes, of the kinds of their bits and of their codes
     match Inox.Input.fpSortTy s with
     | some (.FPType e w) => some (.fp e w)
@@ -3612,15 +3615,20 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
     -- elements
     let body ← (readExpr { f.ctx with ints := f.tparams.isEmpty } 1000 f.body).mapError
       (s!"the body of {f.name} has `{·}`")
-    -- a refined parameter or result has the kind of its base: the program of the semantics
-    -- doesn't type its functions, so that the refinement is a fact about the calls that the
-    -- encoders state (the typing of a call), which the link doesn't derive from the program
-    let ks ← f.sorts.mapM fun s =>
-      orThrow (kindOf f.tparams (peelRefs 100 s).1)
-        s!"a parameter of {f.name} is of a sort that isn't read"
-    let k ← orThrow (kindOf f.tparams (peelRefs 100 f.ret).1)
-      s!"{f.name} is of a sort that isn't read"
-    pure (FunDef.FunDef f.name f.tparams f.params body, (f.name, ks, k))
+    pure (FunDef.FunDef f.name f.tparams f.params body)
+  -- a refined parameter or result has the kind of its base: the program of the semantics
+  -- doesn't type its functions, so that the refinement is a fact about the calls that the
+  -- encoders state (the typing of a call), which the link doesn't derive from the program
+  let sigsAt : SigsAt := fun setKinds msets genData => do
+    let sigs ← fs.mapM fun f => do
+      let ks ← f.sorts.mapM fun s =>
+        orThrow (kindOf setKinds msets genData f.tparams (peelRefs 100 s).1)
+          s!"a parameter of {f.name} is of a sort that isn't read"
+      let k ← orThrow (kindOf setKinds msets genData f.tparams (peelRefs 100 f.ret).1)
+        s!"{f.name} is of a sort that isn't read"
+      pure (f.name, ks, k)
+    pure (sigs ++ invs.map fun (s, _, _, _) => (s ++ "$inv", [.data s], kindOfTy .BooleanType))
+  let sigs ← sigsAt false false false
   -- the invariant of the datatype `s` is the function `s$inv`, of no other name
   let invFuns ← invs.mapM fun (s, tps, p, body) => do
     if fs.any (·.name == s ++ "$inv") || (invs.filter (·.1 == s)).length != 1 then
@@ -3785,17 +3793,17 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
   let prop (Γ : List (Id × Ty)) (e : Expr) : Expr :=
     if extEq then Inox.PropRead.propify ctors fnRets 1000 Γ e else e
   let Γq := vars ++ funTys.map fun (f, T) => (f, plainTy T)
-  let read := (read.zip fs).map fun ((d, sig), f) => match d with
+  let read := (read.zip fs).map fun (d, f) => match d with
     | .FunDef g tps ps b =>
-      (FunDef.FunDef g tps ps (prop (ps.zip f.sorts |>.filterMap fun (x, s) =>
-        (Inox.Input.readSortTy f.ctx f.tparams 100 s).map (x, ·)) b), sig)
+      FunDef.FunDef g tps ps (prop (ps.zip f.sorts |>.filterMap fun (x, s) =>
+        (Inox.Input.readSortTy f.ctx f.tparams 100 s).map (x, ·)) b)
   -- the steps of a simplification are read as the constraint is, the variables that their
   -- quantifiers and lambdas bind of the types of their parameters
   let propSimp : Expr × List Step → Expr × List Step := fun (e, ss) =>
     let Γs := Γq ++ (e :: ss.map (·.result)).flatMap (binders 1000)
     (prop Γq e, ss.map fun s => { s with result := prop Γs s.result })
-  pure
-    { funs := read.map (·.1) ++ invFuns,
+  pure ({
+      funs := read ++ invFuns,
       query := (query ++ refinedVars.map (·.2.2)).map (prop Γq), unintTys
       ptps := fs.map fun f =>
         let tp : Sexp → Option Id := fun
@@ -3803,16 +3811,46 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
           | _ => none
         (f.name, f.sorts.map tp, tp f.ret)
       vars := vars ++ funTys.map fun (f, T) => (f, plainTy T)
-      sigs := read.map (·.2) ++ invs.map fun (s, _, _, _) =>
-        (s ++ "$inv", [.data s], kindOfTy .BooleanType)
+      sigs
       ctors := sorts.flatMap fun (s, _, cs) => cs.map fun (c, ps) => .Constructor c s ps
       sorts := sorts.map fun (s, tps, _) =>
         .Sort s tps (match invRefs.lookup s with
           | some f => some f
           | none => if invs.any (·.1 == s) then some (s ++ "$inv") else none) (eqs.lookup s)
       extEq
-      simps := if propSteps then (readSimps certificate us c encs).map propSimp
-        else readSimps certificate us c encs
-      funTys := (funTys ++ varFunTys).filter fun (_, T) => !tyEq 100 (plainTy T) T }
+      simps := (readSimps certificate us c encs).map propSimp
+      funTys := (funTys ++ varFunTys).filter fun (_, T) => !tyEq 100 (plainTy T) T },
+    sigsAt, readSimps certificate us c encs)
+
+/-- The input of the certificate (`readInputKinds`), with the kinds of the reading `setKinds`,
+`msets`, `genData` (`SigsAt`), and, without `propSteps`, the steps of its simplifications as they
+are written. -/
+def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := false)
+    (genData : Bool := false) (propSteps : Bool := true) : Except String InputRead := do
+  let (R, sigsAt, plain) ← readInputKinds certificate
+  let R := if propSteps then R else { R with simps := plain }
+  if setKinds || msets || genData then
+    let sigs ← sigsAt setKinds msets genData
+    pure { R with sigs }
+  else pure R
+
+/-- The readings of an input differ in their kinds and the steps of its simplifications only. -/
+theorem readInput_sigs {certificate : Sexp} {sk ms gd ps : Bool} {R : InputRead}
+    (h : readInput certificate sk ms gd ps = .ok R) :
+    ∃ R0, readInput certificate = .ok R0 ∧
+      R = { R0 with sigs := R.sigs, simps := R.simps } := by
+  unfold readInput at h ⊢
+  cases hk : readInputKinds certificate with
+  | error e => rw [hk] at h; cases h
+  | ok p =>
+    obtain ⟨R0, sigsAt, plain⟩ := p
+    rw [hk] at h
+    refine ⟨R0, rfl, ?_⟩
+    simp only [bind, Except.bind, pure, Except.pure, ite_true] at h
+    split at h
+    · cases hs : sigsAt sk ms gd with
+      | error e => rw [hs] at h; cases h
+      | ok sigs => rw [hs] at h; cases h; cases ps <;> rfl
+    · cases h; cases ps <;> rfl
 
 end Inox.Joined
