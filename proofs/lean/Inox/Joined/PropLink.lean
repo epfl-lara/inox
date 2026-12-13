@@ -74,6 +74,8 @@ are positive, and the other expressions. -/
 def evalShape : Bool → Expr → Bool
   | pos, .Not a => evalShape (!pos) a
   | pos, .And es => pos && es.attach.all fun ⟨e, _⟩ => evalShape pos e
+  | false, .Or es => es.attach.all fun ⟨e, _⟩ => evalShape false e
+  | pos, .Implies (.BooleanLiteral true) b => evalShape pos b
   | _, .Implies _ _ => false
   | _, _ => true
 
@@ -189,6 +191,11 @@ theorem hasFnEq_and {D : List Data} {Sq : List Sig} {Γq : List (Id × Ty)} {es 
   simp only [hasFnEq, List.any_eq_false] at h
   exact Bool.eq_false_iff.mpr (h ⟨e, he⟩ (List.mem_attach _ _))
 
+theorem evalShape_implies {pos : Bool} {l r : Expr} (h : evalShape pos (.Implies l r) = true) :
+    l = .BooleanLiteral true ∧ evalShape pos r = true := by
+  cases l <;> try simp [evalShape] at h
+  case BooleanLiteral b => cases b <;> simp_all [evalShape]
+
 theorem evalShape_and {es : List Expr} (h : evalShape true (.And es) = true) :
     ∀ e ∈ es, evalShape true e = true := by
   intro e he
@@ -239,6 +246,15 @@ theorem feval_or2_false {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env
   rw [feval_orA]
   simp only [feval_boolA, hb, Bool.false_eq_true, dite_false]
   rw [feval_orA]
+
+/-- An implication from `true` evaluates as its conclusion. -/
+theorem feval_implies_true {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {b : Expr} {c : Bool} (h : feval G O P fuel env b = .Ok (.BoolV c)) :
+    feval G O P fuel env (.Implies (.BooleanLiteral true) b) = .Ok (.BoolV c) := by
+  rw [fevalA]
+  simp only [feval_boolA, h]
+  rw [fevalA]
+  simp
 
 /-- An implication that doesn't hold has a premise that holds and a conclusion that doesn't. -/
 theorem ftruth_implies_false {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int}
@@ -445,10 +461,17 @@ theorem plow_sound : ∀ n,
         · next b hb =>
           cases b
           · obtain ⟨N, hN⟩ := ihN l l' hl hb
-            exact ⟨N, fun m hm => ⟨.impL (hN m hm).1, fun _ h2 => by simp [evalShape] at h2⟩⟩
+            refine ⟨N, fun m hm => ⟨.impL (hN m hm).1, fun _ h2 => ?_⟩⟩
+            obtain ⟨rfl, -⟩ := evalShape_implies h2
+            have h3 := (hN m hm).2 (by simp [hasFnEq]) (by simp [evalShape])
+            rw [fevalA] at h3
+            cases h3
           · simp only [dite_true] at hh
             obtain ⟨N, hN⟩ := ihP r r' hr hh
-            exact ⟨N, fun m hm => ⟨.impR (hN m hm).1, fun _ h2 => by simp [evalShape] at h2⟩⟩
+            refine ⟨N, fun m hm => ⟨.impR (hN m hm).1, fun h1 h2 => ?_⟩⟩
+            obtain ⟨rfl, h3⟩ := evalShape_implies h2
+            simp only [hasFnEq, Bool.false_or] at h1
+            exact feval_implies_true ((hN m hm).2 h1 h3)
         · cases hh
         · cases hh
       · -- the negation of an implication: its premise holds and its conclusion doesn't
@@ -514,11 +537,17 @@ theorem plow_sound : ∀ n,
         obtain ⟨N1, h1⟩ := ihN _ l' hl hl0
         obtain ⟨N2, h2⟩ := ihN r r' hr hr0
         refine ⟨max N1 N2, fun m hm => ⟨.imp (.bool (by rw [fevalA])) (.or fun e he => ?_),
-          fun _ h2 => by simp [evalShape] at h2⟩⟩
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-        rcases he with rfl | rfl
-        · exact (h1 m (le_trans (le_max_left _ _) hm)).1
-        · exact (h2 m (le_trans (le_max_right _ _) hm)).1
+          fun hf hs => ?_⟩⟩
+        · simp only [List.mem_cons, List.not_mem_nil, or_false] at he
+          rcases he with rfl | rfl
+          · exact (h1 m (le_trans (le_max_left _ _) hm)).1
+          · exact (h2 m (le_trans (le_max_right _ _) hm)).1
+        · obtain ⟨-, hs⟩ := evalShape_implies hs
+          simp only [evalShape, List.all_eq_true] at hs
+          have hf' := hasFnEq_and (es := [l', r']) (by simpa [hasFnEq] using hf)
+          exact feval_implies_true (feval_or2_false
+            ((h1 m (le_trans (le_max_left _ _) hm)).2 (hf' l' (by simp)) (hs ⟨l', by simp⟩ (by simp)))
+            ((h2 m (le_trans (le_max_right _ _) hm)).2 (hf' r' (by simp)) (hs ⟨r', by simp⟩ (by simp))))
       · -- an implication that doesn't hold, lowered to a disjunction
         obtain ⟨hl0, hr0⟩ := ftruth_implies_false hh
         obtain ⟨N1, h1⟩ := ihN _ l' hl hl0

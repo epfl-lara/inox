@@ -344,6 +344,9 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
    ("the functions of Booleans are invariant", invsBool R.funs R.sorts),
    ("the variables of lambdas are fresh", L.lm.all (fun p => lamFree R r L p.1)),
    ("the graphs of the types of function values are checked", L.gt.all (gtCheck R r L)),
+   ("the lambdas named by function values are checked", L.lm.all (lamCheck R L)),
+   ("the lambdas named by codes are checked", L.lc.all (lcCheck R r L)),
+   ("the typed function variables are checked", fnTCheck R r L),
    ("the held refinements", heldOk R.funs R.sorts),
    ("all of linkCheck", linkCheck R r L)]
 

@@ -257,7 +257,8 @@ theorem falseQ_sound :
         obtain ⟨N, hN⟩ := falseQ_sound n Γ X vars e b'' fuel h0 hEo hX h
           he hw
         exact ⟨N, fun m hm => ⟨.imp (.bool (by rw [fevalA])) (hN m hm).1,
-          fun _ hs => by simp [evalShape] at hs⟩⟩
+          fun hf hs => feval_implies_true ((hN m hm).2 (by simpa [hasFnEq] using hf)
+            (evalShape_implies hs).2)⟩⟩
       · cases h
     · -- a proposition
       have hL : ∀ a a' k, (fkQ R L D Sq Γq Γ X a a' k = true ∨ fkQ R L D Sq Γq Γ X a a' k = true) →

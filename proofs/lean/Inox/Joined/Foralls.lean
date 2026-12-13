@@ -3211,6 +3211,11 @@ def chooseTypFns (R : InputRead) (r : TermSteps) (ns : List String) (L : Link) :
   let A0 := (typingSigs r ns).flatMap fun (g, s') => (typCands R).map fun T => (T, g, s')
   (List.range 8).foldl (fun A _ => A0.filter fun e => typFnEntryOk R L Q M (e :: A) e) []
 
+/-- The types of the parameters of function values of a type. -/
+def fnParamTys : Ty → List Ty
+  | .FunctionType Ts _ => Ts
+  | _ => []
+
 /-- The link that the checks are of: that of the certificate's lowering witness where it has
 one, and the one that `pairs` finds otherwise, with the witnesses of the parameters of quantifiers
 that the certificate gives (`readWitnesses`) in place of those that `pairs` finds. Any link will do for the theorem
@@ -3265,6 +3270,17 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
   -- applies its witness: that function applies the code of the witness (`wa`)
   let ψ := ψ.filter fun (x, _) => R.vars.any (·.1 == x) || !ω.any (·.1 == x)
   let L := { L with ψ }
+  -- the lambdas that the query names by integers (the codes of their closures), and the
+  -- function variables that the query has as integers and doesn't apply, which are compared
+  -- with them through the graphs of their variables of the query
+  let lamsC := F.lams.filter fun (y, _, _) => Γt.lookup y matches some .IntegerType
+  let lamsF := F.lams.filter fun (y, _, _) => !(Γt.lookup y matches some .IntegerType)
+  let ψc := if lamsC.isEmpty then [] else R.vars.filterMap fun (x, T) =>
+    if isFunTy T && (L.ψ.lookup x).isNone then
+      (L.ρ.lookup x).bind fun y =>
+        if Γt.lookup y matches some .IntegerType then some (x, fnGraph y) else none
+    else none
+  let L := { L with ψ := L.ψ ++ ψc }
   -- the graphs of the applications of typed function variables, which are no functions of Logos,
   -- of variables that the query has as function values (a variable that the query has as a code
   -- is applied through its dispatcher, even where the query doesn't apply it)
@@ -3282,7 +3298,7 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
   let gTys : List Ty := (L.ψ.flatMap fun (x, g) =>
       if (fnT.lookup g).isNone then [] else match L.xTy R x with
       | some (.FunctionType Ts _) => (Ts.filter (· matches .FunctionType _ _)).map plainTy
-      | _ => []) ++ F.lams.filterMap fun (y, _, _) => Γt.lookup y
+      | _ => []) ++ lamsF.filterMap fun (y, _, _) => Γt.lookup y
   let gTys := gTys.foldl (fun acc T =>
     if acc.any (fun U => tyEq 100 (erase U) (erase T)) then acc else acc ++ [T]) []
   let gt := gTys.zipIdx.map fun (T, i) => ("fnT$" ++ toString i, T)
@@ -3293,7 +3309,7 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
   let fnVarGraph (y : Id) : Option Id := (Γt.lookup y).bind fun T =>
     (L.ψ.find? fun (x, g) => (fnT.lookup g).isSome &&
       (L.xTy R x).any fun U => tyEq 100 (erase U) (erase T)).map (·.2)
-  let lm := F.lams.foldl (fun acc (y, ps, b) =>
+  let lm := lamsF.foldl (fun acc (y, ps, b) =>
     if L.lm.any (·.1 == y) || acc.any (·.1 == y) then acc
     else acc ++ [(y, ps, b, (fnVarGraph y).getD
       (((Γt.lookup y).bind (fnTyGraph fg)).getD (fnGraph y)))]) []
@@ -3306,10 +3322,18 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
     (freeSigs r).all (fun s => s.name != g || !s.app && !s.fail)
   -- the lambdas that capture parameters of false quantifiers, which the call of their variable
   -- takes the witnesses of
-  let la := (L.lm ++ lm).filterMap fun (y, ps, b, _) =>
+  -- the lambdas named by integers are compared through the graph of a function variable of
+  -- their parameters' types that the query has as integers
+  let lc := lamsC.foldl (fun acc (y, ps, b) =>
+    if L.lc.any (·.1 == y) || acc.any (·.1 == y) then acc
+    else match L.ψ.find? (fun (x, g) => (fnT.lookup g).isNone &&
+        (L.xTy R x).any fun U => tysEqB (erase_all (param_types ps)) (erase_all (fnParamTys U))) with
+      | some (_, g) => acc ++ [(y, ps, b, g)]
+      | none => acc) []
+  let la := (L.lm ++ lm ++ L.lc ++ lc).filterMap fun (y, ps, b, _) =>
     let xs := ω.filter fun (x, _) => occurs_free x (.Lambda ps b)
     if xs.isEmpty then none else some (y, xs)
-  let L := { L with mg := mergesOf r, cs, μ := L.μ ++ μw, ω, fnT, lm := L.lm ++ lm, la, gt, fps, wa }
+  let L := { L with mg := mergesOf r, cs, μ := L.μ ++ μw, ω, fnT, lm := L.lm ++ lm, lc := L.lc ++ lc, la, gt, fps, wa }
   -- the datatypes of Logos of instances guarded by typing functions are matched with their
   -- instances without refinements, as their fields have none
   let ns := typingFunNames checked
