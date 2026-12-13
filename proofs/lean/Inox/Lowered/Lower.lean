@@ -4,7 +4,7 @@ import Inox.Lowered.Kinds
 /-!
 # The lowering of the input, as a function
 
-`lower S n Γ e` is what the query has in place of the expression `e` of the input: what Inox's
+`lower S lc n Γ e` is what the query has in place of the expression `e` of the input: what Inox's
 template generator makes of it, as Logos reads it back, with the names of `S` and the variables
 of `Γ`, and the kind of its values. It is a function, so that the link checks that the query is
 the lowering of the input by equality, rather than looking for a relation between them
@@ -142,61 +142,110 @@ def lowerIte (rec : Expr → Option (Expr × LK)) (c' : Expr) : Expr → Expr �
     let k ← joinK ka kb
     pure (.IfExpr c' a' b', k)
 
+/-- The captures `caps` of a lambda are variables of `Γ` of primitive values, each lowered to the
+call of its constant. -/
+def capsOk (Γ : Id → Option (Expr × LK)) (caps : List (Id × Id)) : Bool :=
+  caps.all fun p => match Γ p.1 with
+    | some (.FunctionInvocation c [] [], k) => c == p.2 && (k matches .int | .prim | .bool)
+    | _ => false
+
+/-- An application of a function value lowered to `f'` of the kind `k`, to arguments that `rec`
+lowers: under a code, the call of the function that applies the function values of that code
+(the dispatcher), with the code first; under a closure of `mkClo`, the application of the
+closure. -/
+def lowerApp (S : LSig) (rec : Expr → Option (Expr × LK)) (f' : Expr) (k : LK) (es : List Expr) :
+    Option (Expr × LK) :=
+  match k with
+  | .code g => match S.apps g with
+    | some (ks, k0) => (argsAt rec es ks).map fun es' => (.FunctionInvocation g [] (f' :: es'), k0)
+    | none => none
+  | .fn h m => match S.apps h with
+    | some (ks, k0) =>
+      if ks.length = m then (argsAt rec es ks).map fun es' => (.Application f' es', k0)
+      else none
+    | none => none
+  | _ => none
+
+/-- A call of the uninterpreted function `f` without type arguments: the call of the dispatcher of
+the code of its interpretation, which a constant gives, on that code and the arguments. -/
+def lowerUnint (S : LSig) (rec : Expr → Option (Expr × LK)) (f : Id) :
+    List Ty → List Expr → Option (Expr × LK)
+  | [], es => match S.unints f with
+    | some (c, g) => match S.apps g with
+      | some (ks, k) => (argsAt rec es ks).map fun es' =>
+        (.FunctionInvocation g [] (.FunctionInvocation c [] [] :: es'), k)
+      | none => none
+    | none => none
+  | _ :: _, _ => none
+
 /-- The lowering of the expression `e` of the input, with `n` fuel, where the variables are
-lowered as `Γ` says: what the query has in its place, and the kind of its values. -/
-def lower (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → Option (Expr × LK)
+lowered as `Γ` says: what the query has in its place, and the kind of its values. A lambda is
+lowered to the constant that `lc` names for it, which the lambdas of `S` check. -/
+def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → Option (Expr × LK)) → Expr → Option (Expr × LK)
   | 0, _, _ => none
   | n + 1, Γ, e => match e with
     | .Variable x => Γ x
     | .Let x a b => do
-      let (a', ka) ← lower S n Γ a
-      lower S n (bindCtx Γ x (some (a', ka))) b
+      let (a', ka) ← lower S lc n Γ a
+      lower S lc n (bindCtx Γ x (some (a', ka))) b
     | .IntegerLiteral i => some (.IntegerLiteral i, .int)
     | .BooleanLiteral b => some (.BooleanLiteral b, .bool)
-    | .Plus a b => bin2 (lower S n Γ a) (lower S n Γ b) .int .int (plusE b) .int
-    | .Times a b => bin2 (lower S n Γ a) (lower S n Γ b) .int .int (timesE b) .int
-    | .Minus a b => bin2 (lower S n Γ a) (lower S n Γ b) .int .int .Minus .int
-    | .Division a b => bin2 (lower S n Γ a) (lower S n Γ b) .int .int .Division .int
-    | .Modulo a b => bin2 (lower S n Γ a) (lower S n Γ b) .int .int .Modulo .int
-    | .Remainder a b => bin2 (lower S n Γ a) (lower S n Γ b) .int .int .Remainder .int
-    | .UMinus a => un1 (lower S n Γ a) .int .UMinus .int
-    | .LessThan a b => bin2 (lower S n Γ a) (lower S n Γ b) .any .any .LessThan .prim
-    | .GreaterThan a b => bin2 (lower S n Γ a) (lower S n Γ b) .any .any .GreaterThan .prim
-    | .LessEquals a b => bin2 (lower S n Γ a) (lower S n Γ b) .any .any .LessEquals .prim
-    | .GreaterEquals a b => bin2 (lower S n Γ a) (lower S n Γ b) .any .any .GreaterEquals .prim
-    | .Equals a b => bin2 (lower S n Γ a) (lower S n Γ b) .prim .prim .Equals .prim
-    | .Not a => lowerNot (lower S n Γ) a
+    | .Plus a b => bin2 (lower S lc n Γ a) (lower S lc n Γ b) .int .int (plusE b) .int
+    | .Times a b => bin2 (lower S lc n Γ a) (lower S lc n Γ b) .int .int (timesE b) .int
+    | .Minus a b => bin2 (lower S lc n Γ a) (lower S lc n Γ b) .int .int .Minus .int
+    | .Division a b => bin2 (lower S lc n Γ a) (lower S lc n Γ b) .int .int .Division .int
+    | .Modulo a b => bin2 (lower S lc n Γ a) (lower S lc n Γ b) .int .int .Modulo .int
+    | .Remainder a b => bin2 (lower S lc n Γ a) (lower S lc n Γ b) .int .int .Remainder .int
+    | .UMinus a => un1 (lower S lc n Γ a) .int .UMinus .int
+    | .LessThan a b => bin2 (lower S lc n Γ a) (lower S lc n Γ b) .any .any .LessThan .prim
+    | .GreaterThan a b => bin2 (lower S lc n Γ a) (lower S lc n Γ b) .any .any .GreaterThan .prim
+    | .LessEquals a b => bin2 (lower S lc n Γ a) (lower S lc n Γ b) .any .any .LessEquals .prim
+    | .GreaterEquals a b => bin2 (lower S lc n Γ a) (lower S lc n Γ b) .any .any .GreaterEquals .prim
+    | .Equals a b => bin2 (lower S lc n Γ a) (lower S lc n Γ b) .prim .prim .Equals .prim
+    | .Not a => lowerNot (lower S lc n Γ) a
     | .And es => do
-      let es' ← anyAll (lower S n Γ) es
+      let es' ← anyAll (lower S lc n Γ) es
       pure (.And es', .prim)
     | .Or es => do
-      let es' ← anyAll (lower S n Γ) es
+      let es' ← anyAll (lower S lc n Γ) es
       pure (.Or es', .prim)
-    | .Implies a b => bin2 (lower S n Γ a) (lower S n Γ b) .any .any .Implies .prim
+    | .Implies a b => bin2 (lower S lc n Γ a) (lower S lc n Γ b) .any .any .Implies .prim
     | .IfExpr c a b => do
-      let c' ← atK (lower S n Γ c) .any
-      lowerIte (lower S n Γ) c' a b
+      let c' ← atK (lower S lc n Γ c) .any
+      lowerIte (lower S lc n Γ) c' a b
     | .Assume p a => do
-      let p' ← atK (lower S n Γ p) .any
-      let (a', k) ← lower S n Γ a
+      let p' ← atK (lower S lc n Γ p) .any
+      let (a', k) ← lower S lc n Γ a
       pure (.Assume p' a', k)
     | .FunctionInvocation f tps es => match S.funs f with
       | some (g, ks, k) =>
         if finstOk S f tps then do
-          let es' ← argsAt (lower S n Γ) es ks
+          let es' ← argsAt (lower S lc n Γ) es ks
           pure (.FunctionInvocation g [] es', k)
         else none
       | none => none
     | .ADT c _ es => match S.ctors c with
       | some c' => do
-        let es' ← argsAt (lower S n Γ) es (es.map fun _ => .any)
+        let es' ← argsAt (lower S lc n Γ) es (es.map fun _ => .any)
         pure (.ADT c' [] es', .any)
       | none => none
     | .IsConstructor a c => match S.ctors c with
-      | some c' => un1 (lower S n Γ a) .any (fun a' => .IsConstructor a' c') .prim
+      | some c' => un1 (lower S lc n Γ a) .any (fun a' => .IsConstructor a' c') .prim
       | none => none
     | .ADTSelector a f => match S.fields f with
-      | some f' => un1 (lower S n Γ a) .any (fun a' => .ADTSelector a' f') .any
+      | some f' => un1 (lower S lc n Γ a) .any (fun a' => .ADTSelector a' f') .any
+      | none => none
+    | .Application f es => do
+      let (f', k) ← lower S lc n Γ f
+      lowerApp S (lower S lc n Γ) f' k es
+    | .UninterpretedCall f tps es => lowerUnint S (lower S lc n Γ) f tps es
+    | .Lambda ps b => match lc ps b with
+      | some c => match S.lams c with
+        | some (ps', b', h, m, caps) =>
+          if paramsEq 1000 ps ps' && exprEq 1000 b b' && capsOk Γ caps then
+            some (.FunctionInvocation c [] [], .fn h m)
+          else none
+        | none => none
       | none => none
     | _ => none
 

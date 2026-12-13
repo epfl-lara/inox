@@ -14,7 +14,7 @@ namespace Inox.Lowered
 
 open Inox.Semantics
 
-variable {S : LSig}
+variable {S : LSig} {lc : List Param → Expr → Option Id}
 
 theorem atK_lowers {Γ : Id → Option (Expr × LK)} {rec : Option (Expr × LK)} {e e' : Expr} {k : LK}
     (hrec : ∀ e'' k', rec = some (e'', k') → Lowers S Γ e e'' k') (h : atK rec k = some e') :
@@ -116,16 +116,71 @@ theorem lowerIte_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Option
     obtain ⟨h1, h2⟩ := joinK_spec hk'
     exact .ite hc (.weaken (hrec _ _ _ ha) h1) (.weaken (hrec _ _ _ hb) h2)
 
+theorem capsOk_spec {Γ : Id → Option (Expr × LK)} {caps : List (Id × Id)} (h : capsOk Γ caps = true) :
+    ∀ p ∈ caps, ∃ k, Γ p.1 = some (.FunctionInvocation p.2 [] [], k) ∧
+      (k = .int ∨ k = .prim ∨ k = .bool) := by
+  intro p hp
+  have h1 := List.all_eq_true.mp h p hp
+  split at h1
+  · rename_i c k hΓ
+    simp only [Bool.and_eq_true, beq_iff_eq] at h1
+    obtain ⟨rfl, hk⟩ := h1
+    refine ⟨k, hΓ, ?_⟩
+    cases k <;> simp_all
+  · cases h1
+
+theorem lowerApp_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Option (Expr × LK)}
+    (hrec : ∀ e e' k, rec e = some (e', k) → Lowers S Γ e e' k) {f f' e' : Expr} {k k' : LK}
+    {es : List Expr} (hf : Lowers S Γ f f' k) (h : lowerApp S rec f' k es = some (e', k')) :
+    Lowers S Γ (.Application f es) e' k' := by
+  unfold lowerApp at h
+  split at h
+  · split at h
+    · rename_i g ks k0 hg
+      simp only [Option.map_eq_some_iff, Prod.mk.injEq] at h
+      obtain ⟨_, hes, rfl, rfl⟩ := h
+      exact .app hf hg (argsAt_lowers hrec hes)
+    · cases h
+  · split at h
+    · rename_i hh m ks k0 hg
+      split at h
+      · rename_i hn
+        simp only [Option.map_eq_some_iff, Prod.mk.injEq] at h
+        obtain ⟨_, hes, rfl, rfl⟩ := h
+        exact .appFn hf hg hn (argsAt_lowers hrec hes)
+      · cases h
+    · cases h
+  · cases h
+
+theorem lowerUnint_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Option (Expr × LK)}
+    (hrec : ∀ e e' k, rec e = some (e', k) → Lowers S Γ e e' k) {f : Id} {tps : List Ty}
+    {es : List Expr} {e' : Expr} {k : LK} (h : lowerUnint S rec f tps es = some (e', k)) :
+    Lowers S Γ (.UninterpretedCall f tps es) e' k := by
+  cases tps with
+  | nil =>
+    simp only [lowerUnint] at h
+    rcases hu : S.unints f with _ | ⟨c, g⟩ <;> rw [hu] at h
+    · cases h
+    · simp only at h
+      rcases hg : S.apps g with _ | ⟨ks, k0⟩ <;> rw [hg] at h
+      · cases h
+      · simp only at h
+        obtain ⟨_, hes, he⟩ := Option.map_eq_some_iff.mp h
+        simp only [Prod.mk.injEq] at he
+        obtain ⟨rfl, rfl⟩ := he
+        exact .unint hu hg (argsAt_lowers hrec hes)
+  | cons _ _ => simp [lowerUnint] at h
+
 /-- What `lower` gives an expression is what it is lowered to, at the kind it gives. -/
 theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
-    lower S n Γ e = some (e', k) → Lowers S Γ e e' k
+    lower S lc n Γ e = some (e', k) → Lowers S Γ e e' k
   | 0, _, _, _, _, h => by simp [lower] at h
   | n + 1, Γ, e, e', k, h => by
     have ih : ∀ {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
-        lower S n Γ e = some (e', k) → Lowers S Γ e e' k := lower_lowers n
-    have ihr : ∀ (e e' : Expr) (k : LK), lower S n Γ e = some (e', k) → Lowers S Γ e e' k :=
+        lower S lc n Γ e = some (e', k) → Lowers S Γ e e' k := lower_lowers n
+    have ihr : ∀ (e e' : Expr) (k : LK), lower S lc n Γ e = some (e', k) → Lowers S Γ e e' k :=
       fun _ _ _ h => ih h
-    have ihk : ∀ {e e' : Expr} {k : LK}, atK (lower S n Γ e) k = some e' → Lowers S Γ e e' k :=
+    have ihk : ∀ {e e' : Expr} {k : LK}, atK (lower S lc n Γ e) k = some e' → Lowers S Γ e e' k :=
       fun h => atK_lowers (fun _ _ hr => ih hr) h
     cases e <;> simp only [lower, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq, Prod.mk.injEq, Prod.exists, reduceCtorEq] at h
@@ -183,6 +238,24 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
     case IsConstructor =>
       split at h
       · obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .isCtor (by assumption) (ihk ha)
+      · cases h
+    case Application f es =>
+      obtain ⟨f', kf, hf, h⟩ := h
+      exact lowerApp_lowers ihr (ih hf) h
+    case UninterpretedCall f tps es => exact lowerUnint_lowers ihr h
+    case Lambda ps b =>
+      split at h
+      · split at h
+        · rename_i c _ ps' b' hh m caps hl
+          split at h
+          · rename_i hc
+            simp only [Bool.and_eq_true] at hc
+            obtain ⟨⟨hp, hb⟩, hcap⟩ := hc
+            cases h
+            cases paramsEq_eq hp; cases exprEq_eq _ _ _ hb
+            exact .lam hl (capsOk_spec hcap)
+          · cases h
+        · cases h
       · cases h
     case ADTSelector =>
       split at h

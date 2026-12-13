@@ -1,8 +1,11 @@
 # The lowering of the input to the query, as one theorem (design)
 
 Status: design agreed on 13 December 2026 (function checked by equality, proved through `Lowers`).
-Implemented so far: `lower` on the first-order core (`Lowered/Lower.lean`) and `lower_lowers`
-(`Lowered/LowerSound.lean`). The check and `lower_solution` are next.
+Implemented so far: `lower` on the first-order core and on function values (applications
+through dispatchers or `mkClo` closures, lambdas, uninterpreted calls), in `Lowered/Lower.lean`,
+and `lower_lowers` (`Lowered/LowerSound.lean`). Function values still follow the `Lowers`
+encoding of today (`.code` and `.fn` kinds); replacing `mkClo` with codes is the intended-model
+stage. The check and `lower_solution` are next.
 
 ## What has to be proved
 
