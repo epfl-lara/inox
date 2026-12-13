@@ -689,7 +689,7 @@ def main (args : List String) : IO UInt32 := do
     IO.println s!"covers_encoded covers {encoded} of {constraints} constraints of their inputs"
     IO.println (s!"no_input_solution applies to {inputs} of {total} certificates, " ++
       s!"of which {trusting} trust facts or the lowering")
-    IO.println s!"certify holds of {certifiedInputs} of {total} certificates (Inox.Certify.certify_sound)"
+    IO.println s!"certify holds of {certifiedInputs} of {total} certificates (Inox.Certify.certify_sound, certify_sound_intended)"
     if compare then
       IO.println s!"with the links found by matching, it applies to {foundInputs} of {total}"
   return if proved == total && total > 0 then 0 else 1

@@ -4,6 +4,7 @@ import Inox.LamExt
 import Inox.LamSetMemSound
 import Inox.LamCloSound
 import Inox.BagInput.Sound
+import Inox.Intended
 
 /-!
 # The verdict is sound
@@ -17,7 +18,8 @@ hints), and the readings of the input other than the default one differ from it 
 only, which a solution doesn't read (`inputSolution_sigs`, `interpsTyped_sigs`).
 
 The theorems below take the typing of the oracle (`Oracle.TypingWF`), which doesn't depend on the
-program, once, for all programs.
+program, once, for all programs. `certify_sound_intended` discharges the three hypotheses on the
+oracle with the oracle of the semantics, `Oracle.intended`, so that only Logos is assumed.
 -/
 
 namespace Inox.Certify
@@ -338,5 +340,14 @@ theorem certify_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.Logos
       · exact lamNeWhy_sound sound hty hO hAccept h hR is
       · exact inputWhy_sound hO hTW h hR is
   · exact inputWhy_sound hO hTW h hR is
+
+/-- `certify_sound` for the oracle of the semantics: its only hypotheses are on Logos. -/
+theorem certify_sound_intended (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
+    {certificate : Logos.Sexp} (h : certify certificate = true) {R : InputRead}
+    (hR : readInput certificate = .ok R) :
+    ∀ (is : List Interpretation), InputRead.InterpsTyped Oracle.intended { R with interps := is } →
+      ∀ vs, ¬ InputSolution Oracle.intended { R with interps := is } vs :=
+  certify_sound sound hty Oracle.intended_sound Oracle.intended_respects
+    Oracle.intended_typingWF h hR
 
 end Inox.Certify
