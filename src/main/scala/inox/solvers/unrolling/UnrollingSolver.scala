@@ -71,6 +71,9 @@ object LuckyWork {
 }
 
 
+/** Whether the calls that the evaluation of a model reaches are unfolded (see [[AbstractUnrollingSolver]]). */
+object optUnfoldEvaluation  extends FlagOptionDef("unfold-evaluation", true)
+
 object optModelFinding      extends IntOptionDef("model-finding", 0, "<PosInt> | 0 (off)") {
   override val parser: OptionParsers.OptionParser[Int] = (s => s match {
     case "" => Some(1)
@@ -278,6 +281,7 @@ abstract class AbstractUnrollingSolver private
   lazy val unrollBound = options.findOptionOrDefault(optUnrollBound)
   lazy val unrollFactor = options.findOptionOrDefault(optUnrollFactor)
   lazy val feelingLucky = options.findOptionOrDefault(optFeelingLucky)
+  lazy val evalUnfolding = options.findOptionOrDefault(optUnfoldEvaluation)
   lazy val luckyTimeout = options.findOptionOrDefault(optLuckyTimeout)
   /** The limits of the validation of lucky models, if the solvers have a resource limit. */
   lazy val luckyLimits: Option[Seq[OptionValue[?]]] =
@@ -450,6 +454,25 @@ abstract class AbstractUnrollingSolver private
   })
 
   protected def wrapModel(model: underlying.Model): ModelWrapper
+
+  /** The values of the solver's symbols in a model, which evaluation extends to the symbols that
+    * new clauses define (see [[Check.unfoldEvaluated]]). */
+  protected trait Valuation {
+    def holds(b: Encoded): Boolean
+    def extend(clauses: Seq[Encoded]): Unit
+  }
+
+  /** The values of `model`, which only the solvers whose terms are Inox trees extend. */
+  protected def modelValuation(model: underlying.Model): Valuation = new Valuation {
+    private val wrapped = wrapModel(model)
+    def holds(b: Encoded): Boolean = wrapped.eval(b, BooleanType()) == Some(BooleanLiteral(true))
+    def extend(clauses: Seq[Encoded]): Unit = ()
+  }
+
+  /** The most clauses that unfolding the evaluation of a model adds, and the most checks of the
+    * unfolding with the values of the model fixed (see [[Check.unfoldEvaluated]]). */
+  protected val evalUnfoldingClauses: Int = 20000
+  protected val evalUnfoldingChecks: Int = 20
 
   trait ModelWrapper {
     def modelEval(elem: Encoded, tpe: t.Type): Option[t.Expr]
@@ -625,7 +648,9 @@ abstract class AbstractUnrollingSolver private
   // Model values are compared as the solver sees them: functions are equal iff they are the same
   // function value, which the encoding makes structural (see [[optFunctionEquality]]).
   protected lazy val modelEvalContext: Context = context.copy(interruptManager = evaluatorInterrupts).withOpts(
-    optIgnoreContracts(true), optFunctionEquality(FunctionEquality.Intensional))
+    optIgnoreContracts(true), optFunctionEquality(FunctionEquality.Intensional),
+    // the nested solvers of the evaluation don't unfold their own evaluations again
+    optUnfoldEvaluation(false))
 
   protected lazy val modelEvaluator: DeterministicEvaluator { val program: self.targetProgram.type } =
     targetSemantics.getEvaluator(using modelEvalContext)
@@ -2073,7 +2098,7 @@ abstract class AbstractUnrollingSolver private
       // The model of a proof check only serves to test whether we got lucky, to prioritize blockers
       // during unrolling and to find the congruences of calls that it breaks, so we don't request it
       // when none of these applies.
-      if (ignoreModels || !(feelingLucky || modelFinding || templates.quantifiers.hasInstantiationsWithBlockers ||
+      if (ignoreModels || !(feelingLucky || modelFinding || evalUnfolding || templates.quantifiers.hasInstantiationsWithBlockers ||
           templates.congruences.hasWaiting)) {
         proofCheckWithoutModel()
       } else {
@@ -2170,11 +2195,122 @@ abstract class AbstractUnrollingSolver private
                 b <- bs
               } templates.unfolding.promoteBlocker(b, force = true)
 
-              Unroll
+              if (evalUnfolding) unfoldEvaluated(model) match {
+                case Some(Some(m)) => Validate(m)
+                case Some(None) => ModelCheck
+                case None => Unroll
+              } else Unroll
             }
           }
         case otherwise => sys.error(s"Unexpected case: $otherwise")
       }
+    }
+
+    /** Where the model `umodel` of a proof check is a model of the query, as evaluating the query
+      * in it shows, unfolds the calls that this evaluation reaches, so that the search finds the
+      * model without the rounds of unrolling that it would otherwise take, one generation at a
+      * time (see [[optUnfoldEvaluation]]):
+      *  - the blockers that hold in `umodel` are unrolled, and the values of the symbols that their
+      *    clauses define are evaluated from those of `umodel` (see [[modelValuation]]), so that the
+      *    blockers that then hold are unrolled next, until none does;
+      *  - with the free variables fixed at their values in `umodel`, the unfolding is checked with
+      *    the blockers off. Where it has no model yet, the blockers that hold in a model of the
+      *    refutation check are unrolled, and it is checked again.
+      * The values only restrict the models of these checks, and are dropped after them.
+      * Returns `None` if it unrolled nothing, and else the model with the blockers off that it
+      * found, if any. */
+    private def unfoldEvaluated(umodel: underlying.Model): Option[Option[underlying.Model]] = {
+      // the evaluation doesn't solve for the foralls of the query, which takes nested solvers: a
+      // model whose evaluation needs them is left to the search
+      val model = try { Some(withEmptyTypes(extractSimpleModel(umodel), umodel)) } catch { case _: NoSimpleValue => None }
+      val noForalls = Seq(evaluators.optEvalQuantifiers(false))
+      val valid = model.exists(m => luckyLimits match {
+        case Some(limits) => validateModel(m, assumptionsSeq, silenceErrors = true, limits ++ noForalls)
+        case None => withinLuckyTimeout(validateModel(m, assumptionsSeq, silenceErrors = true, noForalls))
+      })
+      if (!valid) return None
+      reporter.debug(" - The model of the proof check is a model of the query: unfolding its evaluation")
+
+      val clauses = scala.collection.mutable.ListBuffer[Encoded]()
+      // each focused unrolling counts as an unrolling, towards the unroll bound as well
+      def unrollOn(path: Set[Encoded]): Boolean = {
+        val cls = templates.unfolding.unrollFocused(path)
+        unrollCount += 1
+        clauses ++= cls
+        // the blockers that hold may only be those that unrolling doesn't discharge
+        cls.nonEmpty
+      }
+      def withinBudget: Boolean = !abort && canUnroll && clauses.size < evalUnfoldingClauses
+
+      val valuation = modelValuation(umodel)
+      var evalRounds = 0
+      var evaluating = true
+      context.timers.solvers.unrolling.evaluation.run {
+        while (evaluating && withinBudget) {
+          val path = templates.unfolding.pendingBlockers.filter(valuation.holds).toSet
+          val before = clauses.size
+          evaluating = path.nonEmpty && unrollOn(path)
+          if (evaluating) {
+            evalRounds += 1
+            val cls = clauses.drop(before).toSeq
+            for (cl <- cls) assertClause(cl)
+            valuation.extend(cls)
+          }
+        }
+      }
+      val evaluated = clauses.size
+
+      // the values of the free variables, except those that hold functions, which the solvers
+      // can't compare
+      val wrapped = wrapModel(umodel)
+      def firstOrder(value: t.Expr): Boolean = !t.exprOps.exists { case _: t.Lambda => true case _ => false } (value)
+      val values = freeVars.toSeq.flatMap { case (v, enc) =>
+        wrapped.modelEval(enc, encode(v.getType)).filter(firstOrder)
+          .map(tv => templates.mkEquals(enc, templates.mkEncoder(OrderedMap.empty)(tv)))
+      }
+
+      var checks = 0
+      var found: Option[underlying.Model] = None
+      pushUnderlying()
+      try {
+        for (v <- values) assertUnderlying(v)
+        var done = false
+        while (!done && withinBudget && checks < evalUnfoldingChecks) {
+          checks += 1
+          val sat = context.timers.solvers.unrolling.check.run {
+            underlying.checkAssumptions(Configuration(model = true))(
+              ListSet.from(encodedAssumptions) ++ templates.unfolding.satisfactionAssumptions)
+          }
+          sat match {
+            case SatWithModel(m) => done = true; found = Some(m)
+            case _: Unsatisfiable =>
+              val ref = context.timers.solvers.unrolling.check.run {
+                underlying.checkAssumptions(Configuration(model = true))(
+                  ListSet.from(encodedAssumptions) ++ templates.unfolding.refutationAssumptions)
+              }
+              ref match {
+                case SatWithModel(m) =>
+                  val w = wrapModel(m)
+                  val before = clauses.size
+                  val path = templates.unfolding.pendingBlockers.filter(b => w.eval(b, BooleanType()) == Some(BooleanLiteral(true))).toSet
+                  done = path.isEmpty || !unrollOn(path)
+                  for (cl <- clauses.drop(before)) assertUnderlying(cl)
+                case _ => done = true
+              }
+            case _ => done = true
+          }
+        }
+      } catch {
+        // a value that the solver doesn't support only leaves the search to find the model
+        case _: SolverUnsupportedError => found = None
+      } finally {
+        popUnderlying()
+      }
+      // the clauses of the unrolling stay, without the values
+      for (cl <- clauses.drop(evaluated)) assertClause(cl)
+      reporter.debug(s" - Unfolded the evaluation in $evalRounds rounds and $checks checks (${clauses.size} clauses)")
+
+      if (clauses.isEmpty && found.isEmpty) None else Some(found)
     }
 
     private def unroll(): CheckState = {
@@ -2304,6 +2440,44 @@ trait UnrollingSolver extends AbstractUnrollingSolver { self =>
 
   protected def declareVariable(v: t.Variable): t.Variable = v
   protected def wrapModel(model: targetProgram.Model): ModelWrapper = ModelWrapperImpl(model)
+
+  // The symbols that a clause defines, `v == e` or `b ==> (v == e)` where `b` holds, take the value
+  // of `e`, until no clause defines another
+  override protected def modelValuation(model: targetProgram.Model): Valuation = new Valuation {
+    private var vars = model.vars
+    private var wrapped = ModelWrapperImpl(model)
+    private def value(e: t.Expr): Option[t.Expr] = wrapped.modelEval(e, e.getType(using targetProgram.symbols))
+    def holds(b: t.Expr): Boolean = value(b) == Some(t.BooleanLiteral(true))
+    def extend(clauses: Seq[t.Expr]): Unit = {
+      var pending = clauses
+      var changed = true
+      while (changed) {
+        changed = false
+        pending = pending.filter {
+          case t.Equals(v: t.Variable, e) if !vars.contains(v.toVal) => value(e) match {
+            case Some(ve) => vars += v.toVal -> ve; changed = true; false
+            case None => true
+          }
+          case t.Implies(b, t.Equals(v: t.Variable, e)) if !vars.contains(v.toVal) => value(b) match {
+            case Some(t.BooleanLiteral(false)) => false
+            case Some(t.BooleanLiteral(true)) => value(e) match {
+              case Some(ve) => vars += v.toVal -> ve; changed = true; false
+              case None => true
+            }
+            case _ => true
+          }
+          // a blocker holds where a blocker that enables it does
+          case t.Implies(b, v: t.Variable) if !vars.contains(v.toVal) => value(b) match {
+            case Some(t.BooleanLiteral(true)) => vars += v.toVal -> t.BooleanLiteral(true); changed = true; false
+            case Some(t.BooleanLiteral(false)) => false
+            case _ => true
+          }
+          case _ => false
+        }
+        if (changed) wrapped = ModelWrapperImpl(inox.Model(targetProgram)(vars, model.interpretations))
+      }
+    }
+  }
 
   private case class ModelWrapperImpl(model: targetProgram.Model) extends ModelWrapper {
     // The functions of the program call the uninterpreted functions that free functions stand for,

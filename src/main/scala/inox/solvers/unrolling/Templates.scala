@@ -126,7 +126,11 @@ trait Templates
 
     /** The keys that are due at the current generation, with their items, and the keys left. */
     def dequeue: (Seq[(K, Int, Set[I])], Pending[K, I]) = {
-      val (due, rest) = entries.partition(_._2._1 <= currentGeneration)
+      val (due, rest) = focus match {
+        // the keys are blockers, or pairs of a blocker and an application (see [[LambdaTemplates]])
+        case Some(bs) => entries.partition { case (k, _) => bs(k) || (k match { case (b, _) => bs(b) case _ => false }) }
+        case None => entries.partition(_._2._1 <= currentGeneration)
+      }
       (due.toSeq.map { case (k, (gen, items)) => (k, gen, items) }, Pending(rest))
     }
   }
@@ -150,6 +154,21 @@ trait Templates
     reporter.debug("Unrolling generation [" + currentGen + "]")
     managers.flatMap(_.unroll)
   }
+
+  // The blockers that a focused unrolling unfolds, whatever their generation (see [[unrollFocused]])
+  private var focus: Option[Set[Any]] = None
+
+  /** Unrolls the items of the blockers `bs` only, at the current generation. */
+  protected def unrollFocused(bs: Set[Encoded]): Clauses = {
+    focus = Some(bs.toSet[Any])
+    try {
+      reporter.debug("Unrolling the " + bs.size + " blockers that the evaluation reaches")
+      managers.flatMap(_.unroll)
+    } finally focus = None
+  }
+
+  /** The pending blockers. */
+  protected def pendingBlockers: Seq[Encoded] = managers.flatMap(_.satisfactionAssumptions).flatMap(b => extractNot(b))
 
   protected def satisfactionAssumptions: Seq[Encoded] = managers.flatMap(_.satisfactionAssumptions)
   protected def refutationAssumptions: Seq[Encoded] = managers.flatMap(_.refutationAssumptions)

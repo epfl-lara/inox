@@ -20,6 +20,12 @@ trait SolverFacades { self: Templates =>
     /** Unrolls the items of the next generation, and returns their clauses. */
     def unroll: Clauses = self.unroll
 
+    /** @see [[Templates.unrollFocused]] */
+    def unrollFocused(bs: Set[Encoded]): Clauses = self.unrollFocused(bs)
+
+    /** @see [[Templates.pendingBlockers]] */
+    def pendingBlockers: Seq[Encoded] = self.pendingBlockers
+
     /** The negations of the blockers of the items left to unroll, which a model must satisfy. */
     def satisfactionAssumptions: Seq[Encoded] = self.satisfactionAssumptions
 
