@@ -33,6 +33,11 @@ mutual
 inductive KT (Tg : Id → Option Ty) : LK → Ty → Prop where
   | int : KT Tg .int .IntegerType
   | bool : KT Tg .bool .BooleanType
+  | unit : KT Tg .unit .UnitType
+  | char : KT Tg .char .CharType
+  | real : KT Tg .real .RealType
+  | bv {s : Bool} {w : Int} (hw : 0 < w) : KT Tg (.bv s w) (.BVType s w)
+  | rm : KT Tg .rm .RoundingModeType
   | code {g : Id} {T : Ty} (h : Tg g = some T) : KT Tg (.code g) T
   | tuple {ks : List LK} {Ts : List Ty} (h : KTs Tg ks Ts) : KT Tg (.tuple ks) (.TupleType Ts)
   | ref {k : LK} {U : Ty} {x : Id} {p : Expr} (h : KT Tg k U) :
@@ -49,6 +54,11 @@ mutual
 inductive KTA (Tg : Id → Option Ty) : LK → Ty → Prop where
   | int : KTA Tg .int .IntegerType
   | bool : KTA Tg .bool .BooleanType
+  | unit : KTA Tg .unit .UnitType
+  | char : KTA Tg .char .CharType
+  | real : KTA Tg .real .RealType
+  | bv {s : Bool} {w : Int} : KTA Tg (.bv s w) (.BVType s w)
+  | rm : KTA Tg .rm .RoundingModeType
   | code {g : Id} {T : Ty} (h : Tg g = some T) : KTA Tg (.code g) T
   | tuple {ks : List LK} {Ts : List Ty} (h : KTAs Tg ks Ts) : KTA Tg (.tuple ks) (.TupleType Ts)
 /-- `KTA` of each kind. -/
@@ -95,6 +105,28 @@ theorem typed_kind {env : Env} {Tg : Id → Option Ty} (hF : FunTys Tg) (hA : Co
     rw [hO.has_type _ _ _ _ hw] at ht
     cases r <;> simp [prim_has_type] at ht
     exact ⟨.bool _, _, .prim rfl⟩
+  | _, _, .unit, r, ⟨hw, ht⟩ => by
+    rw [hO.has_type _ _ _ _ hw] at ht
+    cases r <;> simp [prim_has_type] at ht
+    exact ⟨.unit, _, rfl, rfl⟩
+  | _, _, .char, r, ⟨hw, ht⟩ => by
+    rw [hO.has_type _ _ _ _ hw] at ht
+    cases r <;> simp [prim_has_type] at ht
+    exact ⟨.char ht, _, _, rfl, rfl⟩
+  | _, _, .real, r, ⟨hw, ht⟩ => by
+    rw [hO.has_type _ _ _ _ hw] at ht
+    cases r <;> simp [prim_has_type] at ht
+    exact ⟨.real ht, _, .prim rfl⟩
+  | _, _, .bv hw0, r, ⟨hw, ht⟩ => by
+    rw [hO.has_type _ _ _ _ hw] at ht
+    cases r <;> simp [prim_has_type] at ht
+    obtain ⟨⟨rfl, rfl⟩, h0, h1⟩ := ht
+    rw [FpRange.pow2_eq_pow _ _ rfl (Int.le_of_lt hw0)] at h1
+    exact ⟨.bv ⟨hw0, h0, h1⟩, _, .prim rfl⟩
+  | _, _, .rm, r, ⟨hw, ht⟩ => by
+    rw [hO.has_type _ _ _ _ hw] at ht
+    cases r <;> simp [prim_has_type] at ht
+    exact ⟨.rm _, _, _, rfl, rfl⟩
   | _, _, .code hg, r, h => by
     obtain ⟨As, B, rfl⟩ := hF _ _ hg
     obtain ⟨ps, b, e, rfl⟩ := typed_fn_closure hO h
@@ -147,6 +179,14 @@ theorem has_typed {env : Env} {Tg : Id → Option Ty} :
       O.Det (.has_type Ps env v T) true
   | _, _, .int, _, .int _ => Oracle.Det.int
   | _, _, .bool, _, .bool _ => Oracle.Det.bool
+  | _, _, .unit, _, .unit => Oracle.Det.leaf fun _ _ => rfl
+  | _, _, .char, _, .char h => Oracle.Det.leaf fun _ _ => by
+    simp [Oracle.rhsWith, prim_has_type, h.1, h.2]
+  | _, _, .real, _, .real h => Oracle.Det.leaf fun _ _ => by
+    simp [Oracle.rhsWith, prim_has_type, h.1, h.2]
+  | _, _, .bv, _, .bv h => Oracle.Det.leaf fun _ _ => by
+    simp [Oracle.rhsWith, prim_has_type, h.2.1, FpRange.pow2_eq_pow _ _ rfl (Int.le_of_lt h.1), h.2.2]
+  | _, _, .rm, _, .rm _ => Oracle.Det.leaf fun _ _ => rfl
   | _, _, .code hg, _, .code ⟨T, hT, hw, ht⟩ => by
     rw [hg] at hT
     cases hT
