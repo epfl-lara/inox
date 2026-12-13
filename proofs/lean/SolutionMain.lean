@@ -11,6 +11,7 @@ import Inox.Justified
 import Inox.Reached.CxFalse
 import Inox.SetRefs
 import Inox.Census
+import Inox.AdtTypings
 import Inox.TypedSolutions.Sound
 import Inox.BagInput
 
@@ -772,6 +773,12 @@ def main (args : List String) : IO UInt32 := do
       if input then
         if let (.ok certificate, some d) := (parsed, read?) then
           let c := Inox.Input.covers certificate
+          -- the refinements of the fields of Logos that the typings of the query read
+          -- (`Inox.AdtTypings.AdtOk`)
+          if links then
+            if let some (checked, r) := terms d then
+              let Rf := Inox.AdtTypings.srcAdtRefs certificate checked r
+              IO.println s!"  field refinements: {Rf.map fun (c, f, y, _) => (c, f, y)}"
           constraints := constraints + c.constraints
           encoded := encoded + c.covered.length
           let first := match c.first with
