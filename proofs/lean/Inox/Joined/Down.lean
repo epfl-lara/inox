@@ -980,6 +980,14 @@ theorem wits_sub (O : Oracle) (P : Program) (cg : List (Ty × Id)) (ω : List (I
     exact (named_sub cg ω ps _).append ((more_sub ω ps _).append ih)
   next env e ih => simpa only [witKeys] using ih
   next env _ r ih => simpa only [witKeys] using ih
+  next env ps ih =>
+    simp only [witKeys]
+    simp only [List.flatMap_subtype, List.unattach_attach]
+    induction ps with
+    | nil => simp
+    | cons q ps ihl =>
+      simp only [List.flatMap_cons, List.map_append]
+      exact (ih q List.mem_cons_self).append (ihl fun q' h => ih q' (List.mem_cons_of_mem _ h))
   next => simp
 
 open Classical in
@@ -1016,6 +1024,14 @@ theorem wits_ty {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P) (
       exact ⟨T, .inr (.inr hT), hw⟩
   next env e ih => simpa only [witKeys] using ih
   next env _ r ih => simpa only [witKeys] using ih
+  next env ps ih =>
+    intro p hp
+    simp only [List.mem_flatMap, List.mem_attach, true_and, Subtype.exists] at hp
+    obtain ⟨q, hq, hp⟩ := hp
+    obtain ⟨T, hT, hw⟩ := ih q hq p hp
+    refine ⟨T, ?_, hw⟩
+    simp only [witKeys, List.mem_flatMap, List.mem_attach, true_and, Subtype.exists]
+    exact ⟨q, hq, hT⟩
   next => simp
 
 theorem witsC_sub (O : Oracle) {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
@@ -1060,6 +1076,126 @@ theorem witsC_ty {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : 
         | _ => simp
     | _ => simp
   all_goals exact wits_ty hO hTW cg ω env _ (.inr hE)
+
+theorem lookup_app_cases {ω ωg : List (Id × Id)} {x y : Id} :
+    (ω ++ ωg).lookup x = some y → ω.lookup x = some y ∨ (ω.lookup x = none ∧ ωg.lookup x = some y) := by
+  induction ω with
+  | nil => simp
+  | cons q ω ih =>
+    obtain ⟨a, b⟩ := q
+    simp only [List.cons_append, List.lookup]
+    split
+    · exact fun h => .inl h
+    · exact ih
+
+theorem lookAll_app (x : Id) : ∀ ω ωg : List (Id × Id), lookAll x (ω ++ ωg) = lookAll x ω ++ lookAll x ωg
+  | [], _ => rfl
+  | (a, b) :: ω, ωg => by
+    simp only [List.cons_append, lookAll]
+    split <;> simp [lookAll_app x ω ωg]
+
+theorem witVar_app {ω ωg : List (Id × Id)} {x : Id} {T : Ty} {y : Id} {k : LK}
+    (h : witVar (ω ++ ωg) x T = some (y, k)) : witVar ω x T = some (y, k) ∨ witVar ωg x T = some (y, k) := by
+  unfold witVar at h ⊢
+  split at h
+  · next y' k' hl hk =>
+    cases h
+    rcases lookup_app_cases hl with hl | ⟨-, hl⟩
+    · exact .inl (by rw [hl, hk])
+    · exact .inr (by rw [hl, hk])
+  · cases h
+
+theorem named_app {ω ωg : List (Id × Id)} {p : Id × Value} : ∀ (ps : List Param) (vs : List Value),
+    p ∈ named (ω ++ ωg) ps vs → p ∈ named ω ps vs ∨ p ∈ named ωg ps vs
+  | .Param x T :: ps, v :: vs, h => by
+    simp only [named, List.mem_append] at h ⊢
+    rcases h with h | h
+    · cases hw : witVar (ω ++ ωg) x T with
+      | none => rw [hw] at h; simp at h
+      | some q =>
+        obtain ⟨y, k⟩ := q
+        rw [hw] at h
+        simp only [Option.map_some, Option.toList_some, List.mem_singleton] at h
+        subst h
+        rcases witVar_app hw with hw' | hw'
+        · exact .inl (.inl (by rw [hw']; simp))
+        · exact .inr (.inl (by rw [hw']; simp))
+    · rcases named_app ps vs h with h | h
+      · exact .inl (.inr h)
+      · exact .inr (.inr h)
+  | [], _, h => by simp [named] at h
+  | _ :: _, [], h => by simp [named] at h
+
+theorem more_app {ω ωg : List (Id × Id)} {p : Id × Value} (ps : List Param) (vs : List Value)
+    (h : p ∈ more (ω ++ ωg) ps vs) :
+    p ∈ more ω ps vs ∨ p ∈ named ωg ps vs ∨ p ∈ more ωg ps vs := by
+  unfold more at h
+  split at h
+  · next x T v =>
+    cases hk : witKind (baseTy T) with
+    | none => rw [hk] at h; simp at h
+    | some k =>
+      rw [hk] at h
+      simp only [lookAll_app, List.mem_map] at h
+      obtain ⟨y, hy, rfl⟩ := h
+      have hkT := witKindT_of hk
+      cases hA : lookAll x ω with
+      | nil =>
+        rw [hA, List.nil_append] at hy
+        exact .inr (.inr (by simp only [more, hk, List.mem_map]; exact ⟨y, hy, rfl⟩))
+      | cons a A =>
+        rw [hA, List.cons_append, List.tail_cons, List.mem_append] at hy
+        rcases hy with hy | hy
+        · exact .inl (by simp only [more, hk, hA, List.tail_cons, List.mem_map]; exact ⟨y, hy, rfl⟩)
+        · cases hB : lookAll x ωg with
+          | nil => rw [hB] at hy; cases hy
+          | cons b B =>
+            rw [hB] at hy
+            rcases List.mem_cons.mp hy with rfl | hy
+            · refine .inr (.inl ?_)
+              have hl : ωg.lookup x = some y := by rw [← lookAll_head x ωg, hB]; rfl
+              simp [named, witVar, hl, hkT]
+            · exact .inr (.inr (by
+                simp only [more, hk, hB, List.tail_cons, List.mem_map]; exact ⟨y, hy, rfl⟩))
+  · simp at h
+
+theorem wits_app (O : Oracle) (P : Program) (ω ωg : List (Id × Id)) (env : Env) (e : Expr) :
+    ∀ p ∈ wits O P (ω ++ ωg) env e, p ∈ wits O P ω env e ∨ p ∈ wits O P ωg env e := by
+  fun_induction wits O P (ω ++ ωg) env e
+  next env ps body ih =>
+    intro p hp
+    simp only [wits, List.mem_append] at hp ⊢
+    rcases hp with hp | hp | hp
+    · rcases named_app ps _ hp with h | h
+      · exact .inl (.inl h)
+      · exact .inr (.inl h)
+    · rcases more_app ps _ hp with h | h | h
+      · exact .inl (.inr (.inl h))
+      · exact .inr (.inl h)
+      · exact .inr (.inr (.inl h))
+    · rcases ih p hp with h | h
+      · exact .inl (.inr (.inr h))
+      · exact .inr (.inr (.inr h))
+  next env e ih => intro p hp; simpa only [wits] using ih p hp
+  next env _ r ih => intro p hp; simpa only [wits] using ih p hp
+  next env ps ih =>
+    intro p hp
+    simp only [List.mem_flatMap, List.mem_attach, true_and, Subtype.exists] at hp
+    obtain ⟨q, hq, hp⟩ := hp
+    simp only [wits, List.mem_flatMap, List.mem_attach, true_and, Subtype.exists]
+    rcases ih q hq p hp with h | h
+    · exact .inl ⟨q, hq, h⟩
+    · exact .inr ⟨q, hq, h⟩
+  next => intro p hp; simp at hp
+
+theorem witsC_app (O : Oracle) (P : Program) (ω ωg : List (Id × Id)) (env : Env) (e : Expr) :
+    ∀ p ∈ witsC O P (ω ++ ωg) env e, p ∈ witsC O P ω env e ∨ p ∈ witsC O P ωg env e := by
+  cases e
+  case FunctionInvocation f tps es =>
+    simp only [witsC]
+    repeat' split
+    all_goals first | exact wits_app O P ω ωg _ _ | simp
+  all_goals exact wits_app O P ω ωg env _
 
 open Classical in
 theorem argVals_eq {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {es : List Expr} {fuel : Int}

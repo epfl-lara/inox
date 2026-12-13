@@ -159,7 +159,154 @@ theorem wits_wpath {O : Oracle} {P : Program} {ω : List (Id × Id)} {env : Env}
     rcases h with rfl | h
     · exact hp
     · exact ih h p hp
+  next ps ih =>
+    intro h p hp
+    simp only [List.mem_flatMap, List.mem_attach, true_and, Subtype.exists, List.mem_cons] at h
+    obtain ⟨q, hq, h⟩ := h
+    simp only [wits, List.mem_flatMap, List.mem_attach, true_and, Subtype.exists]
+    rcases h with rfl | h
+    · exact ⟨_, hq, hp⟩
+    · exact ⟨q, hq, ih q hq h p hp⟩
   next => intro h; simp at h
+
+section Local
+open Inox.Bridge (QH QF)
+variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig} {Γ : List (Id × Ty)}
+  {n : Int} {tys : List TypeBinding} {v1 v2 : List Binding}
+
+mutual
+/-- The reading `QH` of an expression depends only on the values of its free variables. -/
+theorem qh_local : ∀ {e : Expr}, QH G O P D S n Γ (.Env tys v1) e → Inox.Local.Agree e v1 v2 →
+    QH G O P D S n Γ (.Env tys v2) e
+  | _, .fnEq hT ha hb h, hag => .fnEq hT
+      (by rw [← Inox.FLocal.feval_local (hag.sub fun z hz => by simp [occurs_free, hz])]; exact ha)
+      (by rw [← Inox.FLocal.feval_local (hag.sub fun z hz => by simp [occurs_free, hz])]; exact hb) h
+  | _, .not h, hag => .not (qf_local h (hag.sub fun z hz => by simp [occurs_free, hz]))
+  | _, .and h, hag => .and fun e he => qh_local (h e he) (hag.sub fun z hz => by
+      rw [occurs_free]; exact Inox.Local.occurs_exprs_mem he hz)
+  | _, .or he h, hag => .or he (qh_local h (hag.sub fun z hz => by
+      rw [occurs_free]; exact Inox.Local.occurs_exprs_mem he hz))
+  | _, .impL h, hag => .impL (qf_local h (hag.sub fun z hz => by simp [occurs_free, hz]))
+  | _, .impR h, hag => .impR (qh_local h (hag.sub fun z hz => by simp [occurs_free, hz]))
+  | _, .assume hp h, hag => .assume
+      (by rw [← Inox.FLocal.feval_local (hag.sub fun z hz => by simp [occurs_free, hz])]; exact hp)
+      (qh_local h (hag.sub fun z hz => by simp [occurs_free, hz]))
+  | _, .bool h, hag => .bool (by rw [← Inox.FLocal.feval_local hag]; exact h)
+/-- The reading `QF` of an expression depends only on the values of its free variables. -/
+theorem qf_local : ∀ {e : Expr}, QF G O P D S n Γ (.Env tys v1) e → Inox.Local.Agree e v1 v2 →
+    QF G O P D S n Γ (.Env tys v2) e
+  | _, .fnEq hT ha hb h, hag => .fnEq hT
+      (by rw [← Inox.FLocal.feval_local (hag.sub fun z hz => by simp [occurs_free, hz])]; exact ha)
+      (by rw [← Inox.FLocal.feval_local (hag.sub fun z hz => by simp [occurs_free, hz])]; exact hb) h
+  | _, .not h, hag => .not (qh_local h (hag.sub fun z hz => by simp [occurs_free, hz]))
+  | _, .and he h, hag => .and he (qf_local h (hag.sub fun z hz => by
+      rw [occurs_free]; exact Inox.Local.occurs_exprs_mem he hz))
+  | _, .or h, hag => .or fun e he => qf_local (h e he) (hag.sub fun z hz => by
+      rw [occurs_free]; exact Inox.Local.occurs_exprs_mem he hz)
+  | _, .imp ha hb, hag => .imp (qh_local ha (hag.sub fun z hz => by simp [occurs_free, hz]))
+      (qf_local hb (hag.sub fun z hz => by simp [occurs_free, hz]))
+  | _, .assume hp h, hag => .assume
+      (by rw [← Inox.FLocal.feval_local (hag.sub fun z hz => by simp [occurs_free, hz])]; exact hp)
+      (qf_local h (hag.sub fun z hz => by simp [occurs_free, hz]))
+  | _, .bool h, hag => .bool (by rw [← Inox.FLocal.feval_local hag]; exact h)
+end
+
+/-- `NF` depends only on the values of the free variables of the expression. -/
+theorem nf_local {Pq : Program} {Sq : List Sig} {Γq : List (Id × Ty)} {m : Int} {e : Expr}
+    (h : NF O G Pq D Sq Γq (.Env tys v1) m e) (hag : Inox.Local.Agree e v1 v2) :
+    NF O G Pq D Sq Γq (.Env tys v2) m e :=
+  ⟨qf_local h.1 hag, fun h1 h2 => by rw [← Inox.FLocal.feval_local hag]; exact h.2 h1 h2⟩
+
+end Local
+
+theorem lookup_app_ok {bs l : List Binding} {z : Id} {v : Value} (h : lookup_var bs z = .Ok v) :
+    lookup_var (bs ++ l) z = .Ok v := by
+  induction bs with
+  | nil => simp [lookup_var] at h
+  | cons b bs ih =>
+    obtain ⟨y, w⟩ := b
+    rw [List.cons_append, lookup_var]
+    rw [lookup_var] at h
+    split
+    · next hz => rw [dif_pos hz] at h; exact h
+    · next hz => rw [dif_neg hz] at h; exact ih h
+
+theorem lookup_app_stuck {bs l : List Binding} {z : Id} (h : lookup_var bs z = .Stuck) :
+    lookup_var (bs ++ l) z = lookup_var l z := by
+  induction bs with
+  | nil => rfl
+  | cons b bs ih =>
+    obtain ⟨y, w⟩ := b
+    rw [List.cons_append, lookup_var]
+    rw [lookup_var] at h
+    split
+    · next hz => rw [dif_pos hz] at h; cases h
+    · next hz => rw [dif_neg hz] at h; exact ih h
+
+theorem lookup_stuck_of_bind {xs : List Id} {as : List Value} {bs : List Binding} {z : Id}
+    (h : bind_all xs as = .Ok bs) (hz : z ∉ xs) : lookup_var bs z = .Stuck := by
+  cases hl : lookup_var bs z with
+  | Ok w => exact absurd (bind_all_lookup h hl).2.1 hz
+  | Stuck => rfl
+  | OutOfFuel => exact absurd hl (Inox.Equivalent.lookup_not_oof _ _)
+
+/-- The free variable of what a variable of the input is lowered to. -/
+theorem ctxVar_free {e : Expr} {y z : Id} (h : ctxVar e = some y) (hz : occurs_free z e = true) :
+    z = y := by
+  unfold ctxVar at h
+  split at h
+  · cases h; simpa [occurs_free] using hz
+  · cases h; simpa [occurs_free] using hz
+  · cases h
+
+/-- What a variable of the input is lowered to evaluates where its variable has a value. -/
+theorem ctxVar_bound {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {tys : List TypeBinding}
+    {vs : List Binding} {e : Expr} {y : Id} {v : Value} (h : ctxVar e = some y)
+    (he : fevalA A G O P n (.Env tys vs) e = .Ok v) : ∃ w, lookup_var vs y = .Ok w := by
+  unfold ctxVar at h
+  split at h
+  · cases h; exact ⟨v, by simpa [fevalA, env_vars] using he⟩
+  · cases h
+    rw [fevalA] at he
+    split at he
+    · next a ha => exact ⟨a, by simpa [fevalA, env_vars] using ha⟩
+    · cases he
+    · cases he
+  · cases h
+
+/-- What `ctx` lowers a variable of the input to has a variable of the query. -/
+theorem ctx_target {L : Link} {R : InputRead} {x : Id} {e : Expr} {k : LK}
+    (h : L.ctx R x = some (e, k)) : ∃ y, ctxVar e = some y := by
+  unfold Link.ctx at h
+  split at h
+  · next y T _ _ =>
+    split at h
+    · obtain ⟨g, -, hg⟩ := Option.map_eq_some_iff.mp h
+      cases hg
+      exact ⟨y, rfl⟩
+    · split at h
+      · cases h; exact ⟨y, rfl⟩
+      · split at h
+        · cases h; exact ⟨y, rfl⟩
+        · have h' : L.ctxD R y T = (e, k) := Option.some.inj h
+          refine ⟨y, ?_⟩
+          have := ctxVar_ctxD L R y T
+          rw [h'] at this
+          exact this
+  · cases h
+
+/-- The operands of `fkA` are lowered to variables. -/
+theorem fkA_target {R : InputRead} {L : Link} {D : List Data} {S : List Sig} {Γt : List (Id × Ty)}
+    {a a' : Expr} {k : LK} (h : fkA R L D S Γt a a' k = true) : ∃ y, a' = .Variable y := by
+  simp only [fkA, Bool.or_eq_true, Bool.and_eq_true] at h
+  rcases h with (⟨h, -⟩ | h) | h
+  · obtain ⟨-, y, -, -, -, rfl, -⟩ := fkL_spec h
+    exact ⟨y, rfl⟩
+  · obtain ⟨-, -, c, -, -, rfl, -⟩ := fkLam_spec h
+    exact ⟨c, rfl⟩
+  · obtain ⟨-, -, c, -, -, rfl, -⟩ := fkLamC_spec h
+    exact ⟨c, rfl⟩
+
 
 section Sound
 

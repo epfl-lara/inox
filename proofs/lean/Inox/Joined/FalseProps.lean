@@ -129,6 +129,7 @@ def falseB (S : LSig) (L : Link) (Γ : Id → Option (Expr × LK)) (e b' : Expr)
 quantifiers `wits` gives witnesses of. -/
 def wpath : Expr → List Expr
   | .PropImplies _ r => r :: wpath r
+  | .PropOr ps => ps.attach.flatMap fun ⟨p, _⟩ => p :: wpath p
   | _ => []
 
 /-- Whether `e`, where it is false, is lowered to `b'`, which then doesn't hold in the reading

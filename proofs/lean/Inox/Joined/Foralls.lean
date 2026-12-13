@@ -2669,6 +2669,10 @@ theorem conjNegs_topEx : ∀ {n : Nat} {q e : Expr}, e ∈ conjNegs n q → e �
       simp [topEx]
     · simp at h
 
+/-- The names of the witnesses that the query leaves out (`ωg`), with their types. -/
+def Link.gkeys (L : Link) (R : InputRead) : List (Id × Ty) :=
+  (Link.exs R).flatMap (witKeysC R.funs L.ωg)
+
 /-- Whether the variable `y` of the query, which witnesses a parameter of a sort, witnesses one
 of a negated quantifier that is a conjunct of a constraint of the input, which then has a
 witness. -/
@@ -3249,6 +3253,8 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
   -- out the negated quantifier, are left out
   let gone := (L.wkeys R).filter fun (y, _) => !Γt.any (·.1 == y)
   let ω := L.ω.filter fun (_, y) => !gone.any (·.1 == y)
+  -- the integer witnesses that the query leaves out, which lambdas may capture
+  let ωg := L.ω.filter fun (_, y) => gone.any fun (y', T) => y' == y && T matches .IntegerType
   -- the function variables whose applications call a function of Logos that applies typed
   -- function values (the reading with the hints) call the graph of their variable of the query
   let ψ := L.ψ.map fun (x, g) =>
@@ -3331,9 +3337,9 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
       | some (_, g) => acc ++ [(y, ps, b, g)]
       | none => acc) []
   let la := (L.lm ++ lm ++ L.lc ++ lc).filterMap fun (y, ps, b, _) =>
-    let xs := ω.filter fun (x, _) => occurs_free x (.Lambda ps b)
+    let xs := (ω ++ ωg).filter fun (x, _) => occurs_free x (.Lambda ps b)
     if xs.isEmpty then none else some (y, xs)
-  let L := { L with mg := mergesOf r, cs, μ := L.μ ++ μw, ω, fnT, lm := L.lm ++ lm, lc := L.lc ++ lc, la, gt, fps, wa }
+  let L := { L with mg := mergesOf r, cs, μ := L.μ ++ μw, ω, fnT, lm := L.lm ++ lm, lc := L.lc ++ lc, la, gt, fps, wa, ωg }
   -- the datatypes of Logos of instances guarded by typing functions are matched with their
   -- instances without refinements, as their fields have none
   let ns := typingFunNames checked
@@ -3397,8 +3403,30 @@ def lamFree (R : InputRead) (r : TermSteps) (L : Link) (c : Id) : Bool :=
     -- distinct variables of the input
     ((L.la.lookup c).getD []).all (fun p => (L.pre p.2).isNone &&
       ((L.wkeys R).lookup p.2 matches some .IntegerType) &&
-      ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2).isSome) &&
+      ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2).isSome ||
+      L.ωg.any (·.2 == p.2) && ((L.gkeys R).lookup p.2 matches some .IntegerType)) &&
     decide (((L.la.lookup c).getD []).map Prod.fst).Nodup
+
+theorem laOk_spec {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Id}
+    (h : ((L.pre p.2).isNone && ((L.wkeys R).lookup p.2 matches some .IntegerType) &&
+      ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2).isSome ||
+      L.ωg.any (·.2 == p.2) && ((L.gkeys R).lookup p.2 matches some .IntegerType)) = true) :
+    (L.pre p.2 = none ∧ (L.wkeys R).lookup p.2 = some .IntegerType ∧
+      ∃ T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2 = some T) ∨
+      (∃ q ∈ L.ωg, q.2 = p.2) ∧ (L.gkeys R).lookup p.2 = some .IntegerType := by
+  simp only [Bool.or_eq_true, Bool.and_eq_true, Option.isNone_iff_eq_none, List.any_eq_true,
+    beq_iff_eq] at h
+  rcases h with ⟨⟨ha, hb⟩, hc⟩ | ⟨hq, hb⟩
+  · refine .inl ⟨ha, ?_, Option.isSome_iff_exists.mp hc⟩
+    revert hb
+    cases (L.wkeys R).lookup p.2 with
+    | none => simp
+    | some T => cases T <;> simp
+  · refine .inr ⟨hq, ?_⟩
+    revert hb
+    cases (L.gkeys R).lookup p.2 with
+    | none => simp
+    | some T => cases T <;> simp
 
 theorem lamFree_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id}
     (h : lamFree R r L c = true) :
@@ -3407,23 +3435,18 @@ theorem lamFree_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id}
     L.appTy R c = none ∧ (∀ p ∈ L.υ, p.2 ≠ c) ∧
     (∀ m ∈ L.mg, m.2.1 ≠ c ∧ m.2.2 ≠ c) ∧ (∀ p ∈ L.cs, p.1 ≠ c) ∧ (∀ p ∈ L.φ, p.2 ≠ c) ∧
     (∀ e ∈ r.equations, (sigOf e).name ≠ c) ∧ (∀ s ∈ freeSigs r, s.name ≠ c) ∧
-    (∀ p ∈ (L.la.lookup c).getD [], L.pre p.2 = none ∧
+    (∀ p ∈ (L.la.lookup c).getD [], (L.pre p.2 = none ∧
       (L.wkeys R).lookup p.2 = some .IntegerType ∧
-      ∃ T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2 = some T) ∧
+      ∃ T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2 = some T) ∨
+      (∃ q ∈ L.ωg, q.2 = p.2) ∧ (L.gkeys R).lookup p.2 = some .IntegerType) ∧
     (((L.la.lookup c).getD []).map Prod.fst).Nodup := by
   simp only [lamFree, Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq,
     Option.isNone_iff_eq_none, decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hv, h0⟩, h00⟩, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h
-  refine ⟨?_, h0, h00, h1, h2, h3, h4, h5, h6, h7, fun p hp => ?_, h9⟩
-  · split at hv
-    · next As B hl => exact ⟨As, B, hl⟩
-    · cases hv
-  · obtain ⟨⟨ha, hb⟩, hc⟩ := h8 p hp
-    refine ⟨ha, ?_, Option.isSome_iff_exists.mp hc⟩
-    revert hb
-    cases (L.wkeys R).lookup p.2 with
-    | none => simp
-    | some T => cases T <;> simp
+  refine ⟨?_, h0, h00, h1, h2, h3, h4, h5, h6, h7, fun p hp => laOk_spec (h8 p hp), h9⟩
+  split at hv
+  · next As B hl => exact ⟨As, B, hl⟩
+  · cases hv
 
 /-- The variable of the query of the type `T` witnesses a parameter of the function values of
 the type `T'`: it is an integer, the code of the closure, which the function of `cg` of the type
@@ -3698,7 +3721,8 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
         plowP S Γ (fun e e' =>
             holdsCheck S R.sorted (qdOf R r L) M Γ (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 e (lamSub L e'))
           (fun e e' => (Link.exs R).any (exprEq 1000 e) &&
-            falseQ S R L D (sigsR r) Γt L.ω 1000 Γ [] e e')
+            falseQ S R L D (sigsR r) Γt (L.ω ++ L.ωg) 1000 Γ [] e e' &&
+            (L.gkeys R).all fun (y, _) => !occurs_free y e')
           (boolExpr R.funs) (fkX R L D (sigsR r) Γt) (fkX R L D (sigsR r) Γt) 1000 q q') ||
       R.extEq && witDefOk R L W Γt Qt q') &&
     L.φ.all (fun (f, _) => match S.funs f with
@@ -3758,7 +3782,9 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
     L.lm.all (fun p => lamFree R r L p.1) &&
     L.gt.all (gtCheck R r L) &&
     L.wa.all (waCheck R r L) &&
-    (heldOk R.funs R.sorts && typFnsCheck R r L)
+    (heldOk R.funs R.sorts && typFnsCheck R r L) &&
+    (decide ((L.wkeys R ++ L.gkeys R).map Prod.fst).Nodup &&
+      (L.gkeys R).all fun (y, T) => (T matches .IntegerType) && !Γt.any (·.1 == y))
 
 /-- The functions of `φ` whose bodies are lowered without assuming refinements of results of
 calls, where those of `rf` are: those that remain where the others are left out, `n` times. -/
