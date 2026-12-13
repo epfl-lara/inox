@@ -332,6 +332,9 @@ theorem certify_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.Logos
   intro is hit
   unfold certify certifyWhy at h
   split at h
+  case isFalse => cases h
+  unfold inputSolutionWhy at h
+  split at h
   · next checked hAccept =>
     rcases isSome_orElse h with h | h
     · obtain ⟨⟨tups, fns⟩, _, h⟩ := isSome_findSome? h

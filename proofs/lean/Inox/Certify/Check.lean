@@ -8,6 +8,7 @@ import Inox.LamClo
 import Inox.Justified
 import Inox.SetRefs
 import Inox.BagInput.Check
+import Inox.Certify.NoAssume
 
 /-!
 # The verdict on a certificate
@@ -184,14 +185,27 @@ def inputWhy (certificate : Logos.Sexp) : Option String :=
       "the input has no solution: the outcomes of its functions decide their comparison against it"
   | .error _ => none
 
-/-- Why the input of the certificate has no solution, where a theorem that trusts nothing says
-so: the first arm that applies, over the readings of the script and of the input. -/
-def certifyWhy (certificate : Logos.Sexp) : Option String :=
+/-- Why the input of the certificate has no solution of the proofs (`InputSolution`), where a
+theorem that trusts nothing says so: the first arm that applies, over the readings of the script
+and of the input. -/
+def inputSolutionWhy (certificate : Logos.Sexp) : Option String :=
   match accept certificate with
   | .ok checked =>
     (hintsOf certificate checked).findSome? (fun (tups, h) => hintedWhy certificate checked tups h) <|>
       lamNeWhy certificate checked <|> inputWhy certificate
   | .error _ => inputWhy certificate
+
+/-- The input of the certificate reads, and assumes no proposition (`InputRead.assumesNoProp`). -/
+def assumesNoPropOf (certificate : Logos.Sexp) : Bool :=
+  match readInput certificate with
+  | .ok R => R.assumesNoProp
+  | .error _ => false
+
+/-- Why the input of the certificate has no solution, where a theorem that trusts nothing says
+so (`inputSolutionWhy`), on the inputs that assume no proposition, where the solutions of the
+proofs are those of the semantics. -/
+def certifyWhy (certificate : Logos.Sexp) : Option String :=
+  if assumesNoPropOf certificate then inputSolutionWhy certificate else none
 
 /-- Whether a theorem that trusts nothing says that the input of the certificate has no solution
 (`certify_sound`). -/
