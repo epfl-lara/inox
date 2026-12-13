@@ -284,6 +284,50 @@ macro "escoped_auto" : tactic => `(tactic| repeat' (first
   | contradiction
   | (exfalso; omega)))
 
+/-- The free variables of an expression of `inScope X` are among `X`. -/
+theorem free_of_inScope_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ X z, inScope X e = true →
+    z ∉ X → occurs_free z e = false := by
+  intro s
+  induction s with
+  | zero => intro e hs; omega
+  | succ s ih =>
+    intro e hs X z hsc hz
+    have ihL : ∀ es : List Expr, (∀ a ∈ es, sizeOf a < s) → inScopeL X es = true →
+        occurs_free_exprs z es = false := by
+      intro es hes hl
+      induction es with
+      | nil => rfl
+      | cons a es ihe =>
+        simp only [inScopeL, Bool.and_eq_true] at hl
+        simp only [occurs_free_exprs, Bool.or_eq_false_iff]
+        exact ⟨ih a (hes a (.head _)) X z hl.1 hz,
+          ihe (fun b hb => hes b (.tail _ hb)) hl.2⟩
+    cases e <;> (try simp at hs) <;>
+      (try simp only [inScope, Bool.and_eq_true, Bool.false_eq_true, List.isEmpty_iff] at hsc) <;>
+      (try (casesm* _ ∧ _)) <;> (try subst_vars) <;>
+      simp only [occurs_free, Bool.or_eq_false_iff, occurs_free_types] <;>
+      (try and_intros) <;>
+      (try first
+        | rfl
+        | trivial
+        | exact ih _ (by omega) X z (by assumption) hz
+        | exact ihL _ (fun a ha => by have := List.sizeOf_lt_of_mem ha; omega) (by assumption))
+    · rename_i x
+      simp only [decide_eq_false_iff_not]
+      rintro rfl
+      exact hz (by simpa using hsc)
+    · rename_i y a b _ hb
+      by_cases hzy : z = y
+      · simp [hzy]
+      · simp only [hzy, decide_false, Bool.not_false, Bool.true_and]
+        exact ih b (by omega) (y :: X) z hb (by simp [hzy, hz])
+
+theorem free_of_inScope {X : List Id} {e : Expr} {z : Id} (h : inScope X e = true)
+    (hz : occurs_free z e = true) : z ∈ X :=
+  Classical.byContradiction fun hn => by
+    rw [free_of_inScope_s _ e (Nat.lt_succ_self _) X z h hn] at hz
+    cases hz
+
 /-- An expression of `inScope X` has the result in `vs'` that it has in `vs`, where the variables
 of `X` have the same values. -/
 theorem eval_scoped_s (hO : O.Sound) : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ X, inScope X e = true →

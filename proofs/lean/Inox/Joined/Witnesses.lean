@@ -1,5 +1,8 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.FLocal
 import Inox.Joined.PiTypings
+import Inox.LocalTyping
+import Inox.Joined.Up
 
 namespace Inox.Joined
 
@@ -140,20 +143,23 @@ open Classical in
 /-- Values of the parameters `ps` that make `body` false, with the least fuel where some do. -/
 noncomputable def witness (O : Oracle) (P : Program) (env : Env) (ps : List Param)
     (body : Expr) : List Value :=
-  if h : ∃ n : Nat, ∃ vs, O.params_have_types P env vs ps = true ∧
+  if h : ∃ n : Nat, ∃ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
       ftinstance noGraph O P n env ps vs body = .Ok false then
     Classical.choose (Nat.find_spec h)
   else []
 
 /-- The variables of the query that witness the parameters of the quantifiers of `e`, with
 their values: those of `e`, a quantifier, and those of its body, where it is false, under
-double negations. -/
+double negations, in the conclusions of implications and in the operands of disjunctions. -/
 noncomputable def wits (O : Oracle) (P : Program) (cg : List (Ty × Id)) (ω : List (Id × Id)) :
     Env → Expr → List (Id × Value)
   | env, .Forall ps body =>
     named cg ω ps (witness O P env ps body) ++ (more ω ps (witness O P env ps body) ++
       wits O P cg ω (extEnv env ps (witness O P env ps body)) body)
   | env, .Not (.Not e) => wits O P cg ω env e
+  | env, .PropImplies _ r => wits O P cg ω env r
+  | env, .PropOr ps => ps.attach.flatMap fun ⟨p, _⟩ => wits O P cg ω env p
+  | env, .PropAnd ps => ps.attach.flatMap fun ⟨p, _⟩ => wits O P cg ω env p
   | _, _ => []
 
 /-- The variables of the query that witness the parameters of the quantifiers of `e`, with
@@ -161,6 +167,9 @@ their types. -/
 def witKeys (cg : List (Ty × Id)) (ω : List (Id × Id)) : Expr → List (Id × Ty)
   | .Forall ps body => keysOf cg ω ps ++ (moreKeys ω ps ++ witKeys cg ω body)
   | .Not (.Not e) => witKeys cg ω e
+  | .PropImplies _ r => witKeys cg ω r
+  | .PropOr ps => ps.attach.flatMap fun ⟨p, _⟩ => witKeys cg ω p
+  | .PropAnd ps => ps.attach.flatMap fun ⟨p, _⟩ => witKeys cg ω p
   | _ => []
 
 open Classical in
@@ -516,12 +525,12 @@ open Classical in
 /-- The witness of a quantifier that fails is of the types of its parameters, and its instance
 at it fails, with enough fuel. -/
 theorem witness_spec {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {ps : List Param} {body : Expr}
-    (h : ∃ vs, O.params_have_types P env vs ps = true ∧
+    (h : ∃ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
       ∃ m, ftinstance noGraph O P m env ps vs body = .Ok false) :
-    O.params_have_types P env (witness O P env ps body) ps = true ∧
+    O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) (witness O P env ps body) ps = true ∧
       ∃ N : Int, 0 ≤ N ∧
         ftinstance noGraph O P N env ps (witness O P env ps body) body = .Ok false := by
-  have h' : ∃ n : Nat, ∃ vs, O.params_have_types P env vs ps = true ∧
+  have h' : ∃ n : Nat, ∃ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
       ftinstance noGraph O P n env ps vs body = .Ok false := by
     obtain ⟨vs, hvs, m, hm⟩ := h
     exact ⟨m.toNat, vs, hvs, (Inox.FMono.ftinstance_mono hO (Asm.Le.refl _)
@@ -536,10 +545,10 @@ fails. -/
 theorem forall_false {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
     {env : Env} {ps : List Param} {body : Expr}
     (h : ftruth G O P fuel env (.Forall ps body) = .Ok false) :
-    ∃ vs, O.params_have_types P env vs ps = true ∧
+    ∃ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
       ∃ m, ftinstance G O P m env ps vs body = .Ok false := by
   rw [Inox.FMono.ftruth_forall] at h
-  exact ((Inox.FMono.asmC_false_iff hO).1 h).2
+  exact ((Inox.FLocal.asmC_false_iff hO).1 h).2
 
 theorem named_sub (cg : List (Ty × Id)) (ω : List (Id × Id)) : ∀ (ps : List Param) (vs : List Value),
     List.Sublist ((named cg ω ps vs).map Prod.fst) ((keysOf cg ω ps).map Prod.fst)
@@ -1757,11 +1766,13 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
-      env_types env = [] → (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
+      env_types env = [] → capture env (.Lambda ps b) = env →
+        (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
         lookup_var (env_vars env) p.1 = .Ok w) →
+      ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i) (S.lamArgs c) vs →
       Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
         B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
-        ∃ gc, G c = some gc ∧ gc [] = .Ok (mkClo h ps' j))
+        ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
@@ -1804,7 +1815,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
         obtain ⟨hp, Nw, hNw, hi⟩ := witness_spec hO (forall_false hO he)
         obtain ⟨hb, tys, vars, bs, rfl, hbs, hx⟩ := finst_ok hi
         simp only [wits, List.mem_append] at hw
-        have hE' := envOk_wctx (ω := ω) hO hTW hCg hty hE hp hbs (fun p hp' => hw p (.inl hp'))
+        have hE' := envOk_wctx (ω := ω) hO hTW hCg (by simpa [capture, env_types] using hty) hE hp hbs (fun p hp' => hw p (.inl hp'))
         rw [hx] at hb hw
         exact false_sound hO hTW hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hPc hDK hBI hIH hRH hCg n _ _ body b' Nw hNw (by ety) hE'
             h hb
@@ -1824,8 +1835,9 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           obtain ⟨hp, Nw, hNw, hi⟩ := witness_spec hO (forall_false hO he)
           obtain ⟨hb, tys, vars, bs, rfl, hbs, hx⟩ := finst_ok hi
           simp only [wits, List.mem_append] at hw
-          have hE' := envOk_wctx (ω := ω) hO hTW hCg hty hE hp hbs (fun p hp' => hw p (.inl hp'))
+          have hE' := envOk_wctx (ω := ω) hO hTW hCg (by simpa [capture, env_types] using hty) hE hp hbs (fun p hp' => hw p (.inl hp'))
           obtain ⟨v, hvs, hvt⟩ := one_param hO hTW hp
+          have hvt := Inox.Local.has_type_uncapture hO hTW hvt
           have hvt0 := hvt
           have hkv : WitL S.ctors C env' (k, v) :=
             hw (k, v) (.inl (by rw [hvs]; simp [named, hk]))
@@ -1870,8 +1882,9 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           obtain ⟨hp, Nw, hNw, hi⟩ := witness_spec hO (forall_false hO he)
           obtain ⟨hb, tys, vars, bs, rfl, hbs, hx⟩ := finst_ok hi
           simp only [wits, List.mem_append] at hw
-          have hE' := envOk_wctx (ω := ω) hO hTW hCg hty hE hp hbs (fun p hp' => hw p (.inl hp'))
+          have hE' := envOk_wctx (ω := ω) hO hTW hCg (by simpa [capture, env_types] using hty) hE hp hbs (fun p hp' => hw p (.inl hp'))
           obtain ⟨v, hvs, hvt⟩ := one_param hO hTW hp
+          have hvt := Inox.Local.has_type_uncapture hO hTW hvt
           have hkT : witKindT (.SigmaType [.Param a A] U) = some (.tuple [ka, kb]) := by
             unfold witVar at hk
             split at hk
@@ -1944,6 +1957,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           obtain ⟨hb, tys, vars, bs0, rfl, hbs, hx⟩ := finst_ok hi
           simp only [wits, List.mem_append] at hw
           obtain ⟨v, hvs, hvt⟩ := one_param hO hTW hp
+          have hvt := Inox.Local.has_type_uncapture hO hTW hvt
           rw [hx] at hb
           rw [hvs] at hbs hw
           simp only [param_ids, bind_all, Result.Ok.injEq] at hbs
@@ -2025,8 +2039,9 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           obtain ⟨hp, Nw, hNw, hi⟩ := witness_spec hO (forall_false hO he)
           obtain ⟨hb, tys, vars, bs, rfl, hbs, hx⟩ := finst_ok hi
           simp only [wits, List.mem_append] at hw
-          have hE' := envOk_wctx (ω := ω) hO hTW hCg hty hE hp hbs (fun p hp' => hw p (.inl hp'))
+          have hE' := envOk_wctx (ω := ω) hO hTW hCg (by simpa [capture, env_types] using hty) hE hp hbs (fun p hp' => hw p (.inl hp'))
           obtain ⟨v, hvs, hvt⟩ := one_param hO hTW hp
+          have hvt := Inox.Local.has_type_uncapture hO hTW hvt
           rw [hvs] at hbs
           simp only [param_ids, bind_all, Result.Ok.injEq] at hbs
           subst hbs
@@ -2083,8 +2098,9 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           obtain ⟨hp, Nw, hNw, hi⟩ := witness_spec hO (forall_false hO he)
           obtain ⟨hb, tys, vars, bs, rfl, hbs, hx⟩ := finst_ok hi
           simp only [wits, List.mem_append] at hw
-          have hE' := envOk_wctx (ω := ω) hO hTW hCg hty hE hp hbs (fun p hp' => hw p (.inl hp'))
+          have hE' := envOk_wctx (ω := ω) hO hTW hCg (by simpa [capture, env_types] using hty) hE hp hbs (fun p hp' => hw p (.inl hp'))
           obtain ⟨v, hvs, hvt⟩ := one_param hO hTW hp
+          have hvt := Inox.Local.has_type_uncapture hO hTW hvt
           have hkv : WitL S.ctors C env' (k, v) :=
             hw (k, v) (.inl (by rw [hvs]; simp [named, hk]))
           obtain ⟨hvI, hparts⟩ := refChain_types hO hTW T rs hrs hvt
@@ -2156,8 +2172,9 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
         obtain ⟨hp, Nw, hNw, hi⟩ := witness_spec hO (forall_false hO he)
         obtain ⟨hb, tys, vars, bs, rfl, hbs, hx⟩ := finst_ok hi
         simp only [wits, List.mem_append] at hw
-        have hE' := envOk_wctx (ω := ω) hO hTW hCg hty hE hp hbs (fun p hp' => hw p (.inl hp'))
+        have hE' := envOk_wctx (ω := ω) hO hTW hCg (by simpa [capture, env_types] using hty) hE hp hbs (fun p hp' => hw p (.inl hp'))
         obtain ⟨v, hvs, hvt⟩ := one_param hO hTW hp
+        have hvt := Inox.Local.has_type_uncapture hO hTW hvt
         rw [hvs] at hbs
         simp only [param_ids, bind_all, Result.Ok.injEq] at hbs
         subst hbs

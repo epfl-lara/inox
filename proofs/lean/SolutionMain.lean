@@ -45,7 +45,8 @@ input itself applies (`Inox.Joined.no_input_solution`: the input has no solution
 `Inox.Joined.no_input_solution_of_false`, where a constraint simplifies to one that is never `true`,
 or `Inox.LamInput.no_input_solution_lamNe`, where its only constraint is that two lambdas differ, or
 `Inox.LamInput.no_input_solution_lamApp`, where it is that its variable is a lambda whose
-application has a value that the lambda doesn't give, or `Inox.LamInput.no_input_solution_lamExt`,
+application has a value that the lambda doesn't give, or `Inox.LamInput.no_input_solution_lamAppX`,
+the same where functions are compared by their values, or `Inox.LamInput.no_input_solution_lamExt`,
 where it is that two lambdas over an integer are, or aren't, extensionally equal while their bodies
 say otherwise, or `Inox.LamInput.no_input_solution_lamSetMem`, where it is that a lambda over an
 integer is, or isn't, a member of a set of such lambdas while their bodies say otherwise, or
@@ -158,6 +159,9 @@ structure Read where
   inputSets : Thunk (Except String Inox.Joined.InputRead)
   inputMsets : Thunk (Except String Inox.Joined.InputRead)
   inputGen : Thunk (Except String Inox.Joined.InputRead)
+  /-- the input read with the steps of its simplifications as they are written, which rewrite
+  only the constraints that don't compare functions, so that those are linked as they are -/
+  inputPlain : Thunk (Except String Inox.Joined.InputRead)
   /-- where `steps` closes the typings of the counterexamples through their unrolling, the terms
   as they are without, which `no_input_solution` is also tried with -/
   plainSteps : Option (Thunk (Except String TermSteps)) := none
@@ -374,7 +378,8 @@ def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
     { logos, accepted, steps, cover, flags, input := Inox.Joined.readInput certificate,
       inputSets := Thunk.mk fun _ => Inox.Joined.readInput certificate true,
       inputMsets := Thunk.mk fun _ => Inox.Joined.readInput certificate true true,
-        inputGen := Thunk.mk fun _ => Inox.Joined.readInput certificate true false true }
+      inputGen := Thunk.mk fun _ => Inox.Joined.readInput certificate true false true,
+      inputPlain := Thunk.mk fun _ => Inox.Joined.readInput certificate false false false false }
   { d.withSteps steps with plainSteps }
 
 /-- The readings of a certificate: without tuples, and, where its table names datatypes of
@@ -539,6 +544,8 @@ def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.J
       (true, 0, "the input has no solution: its two lambdas don't differ")
     else if Inox.LamInput.lamAppCheck R then
       (true, 0, "the input has no solution: its lambda doesn't give the value of its application")
+    else if Inox.LamInput.lamAppXCheck R then
+      (true, 0, "the input has no solution: the lambda its variable equals doesn't give the value of its application")
     else if Inox.LamInput.lamExtCheck R then
       (true, 0, "the input has no solution: the bodies of its lambdas decide their extensional equality against it")
     else if Inox.LamInput.lamSetMemCheck R then
@@ -567,7 +574,9 @@ def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.J
   | .error why, some _ => (false, 0, s!"the input isn't read: {why}")
 
 /-- `joinedAt` of the input as it is read, or, where that trusts something, of the input read
-with the kinds of sets and maps for the parameters and the results of its functions, where it
+with the steps of its simplifications as they are written, where that trusts less or doesn't
+trust the lowering, or of the
+input read with the kinds of sets and maps for the parameters and the results of its functions, where it
 has such kinds and that trusts less, or, where that still trusts something, of the input read
 with the kinds of sets related member by member, where it has sets and that trusts less, or,
 where that still trusts something, of the input read with the kinds of datatypes for the instances
@@ -576,7 +585,12 @@ def joinedRead (certificate : Logos.Sexp) (d : Read)
     (heuristic : Bool := false) : Bool × Nat × String :=
   let better (c best : Bool × Nat × String) := if c.1 && (!best.1 || c.2.1 < best.2.1) then c else best
   let done (best : Bool × Nat × String) := best.1 && best.2.1 == 0
-  let a := joinedAt certificate d d.input heuristic
+  let a0 := joinedAt certificate d d.input heuristic
+  let a := if a0.1 && a0.2.1 == 0 then a0 else
+    let p := joinedAt certificate d d.inputPlain.get heuristic
+    -- trusting the lowering is worse than trusting facts of a query that the input is linked to
+    let lowers (x : Bool × Nat × String) := x.2.2.startsWith "the input has no solution, trusting its lowering"
+    if p.1 && (!a0.1 || p.2.1 < a0.2.1 || (lowers a0 && !lowers p)) then p else a0
   let differs := match d.inputSets.get with
     | .ok R => R.sigs.any fun (_, ks, k) =>
       (k :: ks).any fun | .set _ | .map _ _ => true | _ => false
@@ -797,6 +811,7 @@ def main (args : List String) : IO UInt32 := do
                 let M := Inox.Joined.Link.choose certificate checked R r
                 IO.println s!"  found: {L.φ} {L.κ} {L.σ} {L.ρ} {L.ψ} {L.υ} {L.ω}"
                 IO.println s!"  witness: {M.φ} {M.κ} {M.σ} {M.ρ} {M.ψ} {M.υ} {M.ω}"
+                IO.println s!"  lambdas: {M.lm.map (·.1)} {M.lc.map fun (c, _, _, h) => (c, h)} {M.la}"
           if compare then
             let (found, _, _) := joined certificate d (heuristic := true)
             if found then foundInputs := foundInputs + 1

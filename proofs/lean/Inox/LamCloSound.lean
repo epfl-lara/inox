@@ -50,6 +50,38 @@ theorem clo_env_ok (c : Clo) (bs : List Binding) (i : Int) : ∀ y L, c.env.look
       simp only [lookup_var, hy, dite_false]
       exact lookup_capt i cs y L h
 
+/-- A lambda applied in what it captures of an environment is applied in the environment. -/
+theorem apply_capture {O : Oracle} {P : Program} (n : Int) (tys : List TypeBinding)
+    (vars : List Binding) (ps : List Param) (b : Expr) (vs : List Value) :
+    apply O P n (.ClosureV ps b (capture (.Env tys vars) (.Lambda ps b))) vs =
+      apply O P n (.ClosureV ps b (.Env tys vars)) vs := by
+  have hc : capture (.Env tys vars) (.Lambda ps b) =
+      .Env tys (env_vars (capture (.Env tys vars) (.Lambda ps b))) := by simp [capture, env_vars]
+  rw [hc, apply, apply]
+  split
+  · rfl
+  · cases hbs : bind_all (param_ids ps) vs with
+    | Ok bs =>
+      exact Inox.Local.eval_local
+        (Inox.FLocal.agree_binder (fun z hz hm => by simp [occurs_free, hz, hm]) hbs vars tys) _
+    | Stuck => rfl
+    | OutOfFuel => rfl
+
+/-- The applications of a lambda of an integer in what it captures of bindings are those in the
+bindings. -/
+theorem appOut_capture {O : Oracle} {P : Program} {x : Id} {b : Expr} {bs : List Binding}
+    {α : Type} {mk : α → Value} {g : Int → Option α} (h : AppOut O P x b bs mk g) :
+    AppOut O P x b (env_vars (capture (.Env [] bs) (.Lambda [.Param x .IntegerType] b))) mk g := by
+  have hc : Env.Env [] (env_vars (capture (.Env [] bs) (.Lambda [.Param x .IntegerType] b))) =
+      capture (.Env [] bs) (.Lambda [.Param x .IntegerType] b) := by simp [capture, env_vars]
+  unfold AppOut at h ⊢
+  simp only [hc, apply_capture]
+  exact h
+
+theorem Clo.val_eq (c : Clo) (bs : List Binding) : c.val bs = .ClosureV [.Param c.x .IntegerType]
+    c.b (.Env [] (env_vars (capture (.Env [] (c.vars bs)) (.Lambda [.Param c.x .IntegerType] c.b)))) := by
+  simp [Clo.val, capture, env_vars]
+
 section
 variable {O : Oracle}
 
@@ -109,6 +141,7 @@ extensional equality. -/
 theorem cloCmp_det (hO : O.Sound) {R : InputRead} (hext : R.extEq = true) {c1 c2 : Clo}
     {β : Bool} (bs : List Binding) (h : cloCmp R c1 c2 = some β) :
     O.Det (.ext_equal R.program (c1.val bs) (c2.val bs)) β := by
+  rw [Clo.val_eq, Clo.val_eq]
   unfold cloCmp at h
   split at h
   case h_2 => cases h
@@ -123,13 +156,13 @@ theorem cloCmp_det (hO : O.Sound) {R : InputRead} (hext : R.extEq = true) {c1 c2
       O.Det (.ext_equal R.program (c1.val bs) (c2.val bs)) false) := by
     rcases bodyOutE_spec hD1 with ⟨rfl, h1⟩ | ⟨rfl, p1, h1, rfl⟩ <;>
       rcases bodyOutE_spec hD2 with ⟨hk, h2⟩ | ⟨hk, p2, h2, rfl⟩ <;> cases hk
-    · have a1 := appOut_intE (O := O) (R := R) hO (clo_env_ok c1 bs) h1
-      have a2 := appOut_intE (O := O) (R := R) hO (clo_env_ok c2 bs) h2
+    · have a1 := appOut_capture (appOut_intE (O := O) (R := R) hO (clo_env_ok c1 bs) h1)
+      have a2 := appOut_capture (appOut_intE (O := O) (R := R) hO (clo_env_ok c2 bs) h2)
       have hmk := fun a b => det_ext_int (P := R.program) hO a b
       exact ⟨fun ha => det_ext_same hO hext .IntV hmk _ _ a1 a2 fun i => gOut_agree (ha i),
         fun i hi => det_ext_differ hO .IntV hmk _ _ a1 a2 (gOut_differ hi)⟩
-    · have a1 := appOut_boolE (O := O) (R := R) hO (clo_env_ok c1 bs) h1
-      have a2 := appOut_boolE (O := O) (R := R) hO (clo_env_ok c2 bs) h2
+    · have a1 := appOut_capture (appOut_boolE (O := O) (R := R) hO (clo_env_ok c1 bs) h1)
+      have a2 := appOut_capture (appOut_boolE (O := O) (R := R) hO (clo_env_ok c2 bs) h2)
       have hmk := fun a b => det_ext_bool (P := R.program) hO a b
       exact ⟨fun ha => det_ext_same hO hext .BoolV hmk _ _ a1 a2
           fun i => by rw [bool_of_agree (ha i)],

@@ -116,6 +116,7 @@ class LoweringSuite extends AnyFunSuite {
 
   test("Existential quantifiers are negated universal ones, and sets are those of the session") {
     assert(lowered("(exists ((y Int)) (not (= y x!0)))") == "(not (forall ((y Int)) (= y x!0)))")
+    assert(lowered("(lambda ((y Int)) (+ y x!0))") == "(lambda ((y Int)) (+ y x!0))")
     assert(lowered("(member x!0 (insert (as emptyset Int) 1 x!0))") ==
       "(set.member x!0 (set.insert x!0 (set.singleton 1)))")
     assert(lowered("(insert (as emptyset Int) x!0 1)") == "(set.insert x!0 1 (as set.empty (Set Int)))")
@@ -124,7 +125,6 @@ class LoweringSuite extends AnyFunSuite {
   test("A symbol that the session lacks, or of which it has several, is refused") {
     assert(refused("(as Nil!9 (List!9 Real))").contains("the session has no constructor \"Nil$0\" at (List!9 Real)"))
     assert(refused("Nil!9").contains("the session has several"))
-    assert(refused("(lambda ((y Int)) y)").contains("lambda is no symbol of the sources"))
   }
 
   test("An assumption of whose symbols the session has none is left out") {

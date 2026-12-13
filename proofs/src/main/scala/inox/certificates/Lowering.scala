@@ -62,8 +62,11 @@ package certificates
   *
   * It refuses a symbol of which the session has no symbol, outside of an assumption, which it
   * leaves out then, or one for which it has several, and
-  * the constructs that the corpus doesn't use and that it doesn't lower: lambdas,
-  * bags and strings operations. */
+  * the constructs that the corpus doesn't use and that it doesn't lower: bags and strings
+  * operations. A lambda, which a source has under a quantifier whose instances name it by a
+  * symbol of theirs, lowers to the lambda of its parameters, of the lowered sorts, and of its
+  * lowered body: only the meaning of the literal of the quantifier mentions it, which the checker
+  * doesn't read. */
 object Lowering {
   import Checker._
 
@@ -348,6 +351,10 @@ object Lowering {
         case SList(List(Atom("let"), SList(bs), body)) =>
           val bindings = this.bindings(bs)
           SList(List(Atom("let"), SList(bindings.map { case (x, v) => SList(List(x, rec(v))) }), lower(body, bound ++ bindings.map(_._1))))
+        case SList(List(Atom("lambda"), SList(bs), body)) =>
+          val bindings = this.bindings(bs)
+          val lowered = SList(bindings.map { case (x, s) => SList(List(x, lowerSort(s))) })
+          SList(List(Atom("lambda"), lowered, lower(body, bound ++ bindings.map(_._1))))
         case SList(List(Atom(q @ ("forall" | "exists")), SList(bs), body)) =>
           val bindings = this.bindings(bs)
           val lowered = SList(bindings.map { case (x, s) => SList(List(x, lowerSort(s))) })
@@ -435,7 +442,7 @@ object Lowering {
               val bindings = this.bindings(bs)
               bindings.foreach((_, v) => visit(v, bound))
               visit(b, bound ++ bindings.map(_._1))
-            case SList(List(Atom("forall" | "exists"), SList(bs), b)) => visit(b, bound ++ this.bindings(bs).map(_._1))
+            case SList(List(Atom("forall" | "exists" | "lambda"), SList(bs), b)) => visit(b, bound ++ this.bindings(bs).map(_._1))
             case SList(items) => items.foreach(visit(_, bound))
             case _ =>
           }

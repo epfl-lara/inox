@@ -40,9 +40,11 @@ def Clo.vars (c : Clo) (bs : List Binding) : List Binding :=
   | none => bs
   | some cs => cs.map fun (a, k) => .Binding a (.IntV k)
 
-/-- The value of the closure `c`, where `bs` are the bindings of the input. -/
+/-- The value of the closure `c`, where `bs` are the bindings of the input: what its lambda
+captures of the bindings of the closure. -/
 def Clo.val (c : Clo) (bs : List Binding) : Value :=
-  .ClosureV [.Param c.x .IntegerType] c.b (.Env [] (c.vars bs))
+  .ClosureV [.Param c.x .IntegerType] c.b
+    (capture (.Env [] (c.vars bs)) (.Lambda [.Param c.x .IntegerType] c.b))
 
 /-- The integer that the expression `e` is, if it is an integer literal. -/
 def intLit : Expr → Option Int

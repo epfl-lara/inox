@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.FLocal
 import Inox.Reached.Fields
 import Inox.QuantSubst
 
@@ -629,14 +630,17 @@ theorem called_of_reachesAll (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   obtain ⟨hσ, hty1⟩ := params_of_paramsB hty hw hp
   obtain ⟨⟨hTy, hcan⟩, -⟩ := List.forall₂_cons.mp hty1
   obtain ⟨u', hu', huT, -⟩ := value_of_typeof hS.data hB hTy hcan
-  obtain ⟨hwf, h⟩ := Inox.FMono.asmC_inv hO ha
+  obtain ⟨hwf, h⟩ := Inox.FLocal.asmC_inv hO ha
   rcases h with ⟨e, -⟩ | ⟨-, h3⟩
   · cases e
   have hwp := hwf [u']
-  have hhas : O.has_type P (.Env tys vars) u' T = true := by
+  have hhas : O.has_type P (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true)))
+      u' T = true := by
     rcases hT with rfl | rfl <;>
       (rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u' <;> simp_all [HasV])
-  have hpu : O.params_have_types P (.Env tys vars) [u'] [.Param x T] = true := by
+  have hpu : O.params_have_types P
+      (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) [u'] [.Param x T]
+      = true := by
     rw [hO.params_have_types _ _ _ _ hwp]
     simp only [hhas, Bool.true_and]
     rw [hO.params_have_types _ _ _ _ (by wf_leaf)]
@@ -1473,13 +1477,14 @@ theorem bodyForall_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
     __smtx_model_eval (setConsts M (bindValues ((nm x, trT D T) :: ptys D s.params)
       (w :: vs.map (trV D)))) (tr D S ((x, T) :: s.params) q) = SmtValue.Boolean true := by
   obtain ⟨u, rfl, huT, hun⟩ := value_of_typeof hS.data hB hwT hwc
-  have hu := (has_type_iff hO hS.data hP.data hpl hB (Env.Env (bind_types [] [] []) bs) u).mpr
+  have hu := (has_type_iff hO hS.data hP.data hpl hB
+    (capture (Env.Env (bind_types [] [] []) bs) (.Forall [.Param x T] (.BooleanLiteral true))) u).mpr
     ⟨huT, hun⟩
   have hE : EnvTy D s.params (Env.Env (bind_types [] [] []) bs) := by
     intro y U hy v hv
     obtain ⟨u', hu', hu'T⟩ := bind_lookup s.params vs bs hbs hvs y U hy
     rw [lookup_var_det hv hu']; exact hu'T
-  obtain ⟨_, hF⟩ := Inox.FMono.asmC_inv hO hF
+  obtain ⟨_, hF⟩ := Inox.FLocal.asmC_inv hO hF
   rcases hF with ⟨hF, _⟩ | ⟨_, h3⟩
   · cases hF
   · obtain ⟨k, hi⟩ := h3 [u]
@@ -2364,7 +2369,8 @@ theorem groundInst_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) {R : L
   rw [hu] at hu'
   cases hu'
   obtain ⟨hvM, _⟩ := groundV_spec hS.data M 64 _ _ _ hv
-  have hht := groundV_has_type (R := R) (fe := fe) hO hS.data eqs extra 64 _ _ _ env hv
+  have hht := groundV_has_type (R := R) (fe := fe) hO hS.data eqs extra 64 _ _ _
+    (capture env (.Forall [.Param x T] (.BooleanLiteral true))) hv
   rw [← hpw] at hht
   have hat := forall_at hO hS hPD hB hb (fun m => ev hO hty hS hPD (hct m) hb) hE hp hht hw hc hV
   apply himp
@@ -2462,7 +2468,13 @@ theorem varInst_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) {R : List
   cases hu'
   have hvM : __smtx_model_eval M (__eo_to_smt u) = trV D w := by
     rw [huy]; exact hV y T hy w hwv
-  have hat := forall_at hO hS hPD hB hb (fun m => ev hO hty hS hPD (hct m) hb) hE hp (hO.det hwt) hw hc hV
+  have hat := forall_at hO hS hPD hB hb (fun m => ev hO hty hS hPD (hct m) hb) hE hp
+    (by
+      cases env with
+      | Env tys vars =>
+        simp only [capture]
+        exact hO.det (has_type_vars_det _ vars w (tyOfD_simple hA) hwt))
+    hw hc hV
   apply himp
   rw [← hT, hvM, ← hF]
   exact hat

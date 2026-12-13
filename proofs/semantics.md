@@ -81,9 +81,10 @@ bag, a map, a constructor applied to values, or a proposition.
 A bit-vector of `width` bits holds them as the integer `bits`, with
 `0 <= bits < 2^width`; whether it is `signed` decides how operations read it.
 A closure is a function value: the parameters and body of a `Lambda`, and the
-environment in which it was evaluated, types included. A proposition is, in
-the same way, a propositional term and the environment in which it was
-evaluated: evaluation doesn't decide whether it holds (see Propositions
+part of the environment in which it was evaluated that the lambda uses: its
+free variables, and the types (see Captured environments below). A
+proposition is, in the same way, a propositional term and that part of its
+environment: evaluation doesn't decide whether it holds (see Propositions
 below).
 
 A set is the list of its elements, without repetitions, in any order. A bag
@@ -747,13 +748,14 @@ Literals evaluate to themselves. A fraction literal is put in lowest terms.
 
 ### First-class functions
 
-A `Lambda` evaluates to a closure, which captures the environment. Applying a
+A `Lambda` evaluates to a closure, which captures the part of the environment
+that it uses (see Captured environments below). Applying a
 closure evaluates the callee, then the arguments, then the closure's body in
 its environment extended with its parameters, with one less fuel.
 
 ```inox-sem
 (case eval (Lambda params body)
-  (Ok (ClosureV params body env)))
+  (Ok (ClosureV params body (capture env e))))
 
 (define (apply (P Program) (fuel Int) (f Value) (vs (List Value))) (Result Value)
   (match f
@@ -2693,7 +2695,9 @@ instances that get stuck or don't terminate don't count, so that a quantifier
 whose body gets stuck on every value holds, as `x => error` is in every
 function type. Under `TotalFunctions`, each instance must have a value, as each
 function value must, and a quantifier with an instance that has none does
-neither. The negation of a
+neither. A proposition reads only the bindings of its free variables, which it
+takes from its environment as a lambda captures them, so its truth is the same
+in all the environments that agree on them. The negation of a
 proposition holds when the proposition fails, not when it merely doesn't
 hold: the negation of a conjunction whose operand gets stuck doesn't hold
 either. The connectives read their
@@ -2707,13 +2711,13 @@ types: a refinement holds when its predicate does, and the predicate may be a
 proposition that quantifies over this refinement.
 
 ```inox-sem
-(case eval (Forall params body) (Ok (PropV e env)))
-(case eval (PropAnd exprs) (Ok (PropV e env)))
-(case eval (PropOr exprs) (Ok (PropV e env)))
-(case eval (PropImplies lhs rhs) (Ok (PropV e env)))
-(case eval (PropNot expr) (Ok (PropV e env)))
-(case eval (PropEquals lhs rhs) (Ok (PropV e env)))
-(case eval (PropIf cond thenn elze) (Ok (PropV e env)))
+(case eval (Forall params body) (Ok (PropV e (capture env e))))
+(case eval (PropAnd exprs) (Ok (PropV e (capture env e))))
+(case eval (PropOr exprs) (Ok (PropV e (capture env e))))
+(case eval (PropImplies lhs rhs) (Ok (PropV e (capture env e))))
+(case eval (PropNot expr) (Ok (PropV e (capture env e))))
+(case eval (PropEquals lhs rhs) (Ok (PropV e (capture env e))))
+(case eval (PropIf cond thenn elze) (Ok (PropV e (capture env e))))
 
 (case eval (PropAssume pred body)
   (eval P fuel env body))
@@ -2733,76 +2737,80 @@ proposition that quantifies over this refinement.
     (_ false)))
 
 (define (prop-holds (P Program) (env Env) (t Expr)) Bool
-  (match t
-    ;; as a function is in a pi type: each value of the body for values of the
-    ;; parameters' types holds, and under `TotalFunctions` each instance has one
-    ((Forall params body)
-      (forall ((vs (List Value)) (fuel Int) (r Value))
-        (or (not (params-have-types P env vs params))
-          (match env
-            ((Env tys vars)
-              (match (bind-all (param-ids params) vs)
-                ((Ok bs)
-                  (and
-                    (or (not (= (eval P fuel (Env tys (append-env bs vars)) body) (Ok r)))
-                      (value-holds P r))
-                    (match P
-                      ((Program _ _ _ _ _ (PartialFunctions)) true)
-                      ((Program _ _ _ _ _ (TotalFunctions))
-                        (holds P (Env tys (append-env bs vars)) body)))))
-                (_ false)))))))
-    ((PropAnd es) (all-hold P env es))
-    ((PropOr es) (some-holds P env es))
-    ((PropImplies l r) (or (fails P env l) (and (holds P env l) (holds P env r))))
-    ((PropNot a) (fails P env a))
-    ((PropEquals l r)
-      (or (and (holds P env l) (holds P env r)) (and (fails P env l) (fails P env r))))
-    ((PropIf c a b)
-      (or (and (holds P env c) (holds P env a)) (and (fails P env c) (holds P env b))))
-    ((ExtEquals l r)
-      (exists ((fuel Int) (a Value) (b Value))
-        (and (and (= (eval P fuel env l) (Ok a)) (= (eval P fuel env r) (Ok b))) (ext-equal P a b))))
-    ((ExtElementOfSet l r)
-      (exists ((fuel Int) (a Value) (base Type) (xs (List Value)))
-        (and (and (= (eval P fuel env l) (Ok a)) (= (eval P fuel env r) (Ok (SetV base xs))))
-          (ext-member P xs a))))
-    ((ExtSubsetOf l r)
-      (exists ((fuel Int) (b1 Type) (xs (List Value)) (b2 Type) (ys (List Value)))
-        (and (and (= (eval P fuel env l) (Ok (SetV b1 xs))) (= (eval P fuel env r) (Ok (SetV b2 ys))))
-          (ext-subset P xs ys))))
-    (_ false)))
+  ;; a proposition reads only what it captures of its environment
+  (let ((cenv (capture env t)))
+    (match t
+      ;; as a function is in a pi type: each value of the body for values of the
+      ;; parameters' types holds, and under `TotalFunctions` each instance has one
+      ((Forall params body)
+        (forall ((vs (List Value)) (fuel Int) (r Value))
+          (or (not (params-have-types P (capture env (Forall params (BooleanLiteral true))) vs params))
+            (match cenv
+              ((Env tys vars)
+                (match (bind-all (param-ids params) vs)
+                  ((Ok bs)
+                    (and
+                      (or (not (= (eval P fuel (Env tys (append-env bs vars)) body) (Ok r)))
+                        (value-holds P r))
+                      (match P
+                        ((Program _ _ _ _ _ (PartialFunctions)) true)
+                        ((Program _ _ _ _ _ (TotalFunctions))
+                          (holds P (Env tys (append-env bs vars)) body)))))
+                  (_ false)))))))
+      ((PropAnd es) (all-hold P cenv es))
+      ((PropOr es) (some-holds P cenv es))
+      ((PropImplies l r) (or (fails P cenv l) (and (holds P cenv l) (holds P cenv r))))
+      ((PropNot a) (fails P cenv a))
+      ((PropEquals l r)
+        (or (and (holds P cenv l) (holds P cenv r)) (and (fails P cenv l) (fails P cenv r))))
+      ((PropIf c a b)
+        (or (and (holds P cenv c) (holds P cenv a)) (and (fails P cenv c) (holds P cenv b))))
+      ((ExtEquals l r)
+        (exists ((fuel Int) (a Value) (b Value))
+          (and (and (= (eval P fuel cenv l) (Ok a)) (= (eval P fuel cenv r) (Ok b))) (ext-equal P a b))))
+      ((ExtElementOfSet l r)
+        (exists ((fuel Int) (a Value) (base Type) (xs (List Value)))
+          (and (and (= (eval P fuel cenv l) (Ok a)) (= (eval P fuel cenv r) (Ok (SetV base xs))))
+            (ext-member P xs a))))
+      ((ExtSubsetOf l r)
+        (exists ((fuel Int) (b1 Type) (xs (List Value)) (b2 Type) (ys (List Value)))
+          (and (and (= (eval P fuel cenv l) (Ok (SetV b1 xs))) (= (eval P fuel cenv r) (Ok (SetV b2 ys))))
+            (ext-subset P xs ys))))
+      (_ false))))
 
 (define (prop-fails (P Program) (env Env) (t Expr)) Bool
-  (match t
-    ((Forall params body)
-      (exists ((vs (List Value)))
-        (and (params-have-types P env vs params)
-          (match env
-            ((Env tys vars)
-              (match (bind-all (param-ids params) vs)
-                ((Ok bs) (fails P (Env tys (append-env bs vars)) body))
-                (_ false)))))))
-    ((PropAnd es) (some-fails P env es))
-    ((PropOr es) (all-fail P env es))
-    ((PropImplies l r) (and (holds P env l) (fails P env r)))
-    ((PropNot a) (holds P env a))
-    ((PropEquals l r)
-      (or (and (holds P env l) (fails P env r)) (and (fails P env l) (holds P env r))))
-    ((PropIf c a b)
-      (or (and (holds P env c) (fails P env a)) (and (fails P env c) (fails P env b))))
-    ((ExtEquals l r)
-      (exists ((fuel Int) (a Value) (b Value))
-        (and (and (= (eval P fuel env l) (Ok a)) (= (eval P fuel env r) (Ok b)))
-          (not (ext-equal P a b)))))
-    ((ExtElementOfSet l r)
-      (exists ((fuel Int) (a Value) (base Type) (xs (List Value)))
-        (and (and (= (eval P fuel env l) (Ok a)) (= (eval P fuel env r) (Ok (SetV base xs))))
-          (not (ext-member P xs a)))))
-    ((ExtSubsetOf l r)
-      (exists ((fuel Int) (b1 Type) (xs (List Value)) (b2 Type) (ys (List Value)))
-        (and (and (= (eval P fuel env l) (Ok (SetV b1 xs))) (= (eval P fuel env r) (Ok (SetV b2 ys))))
-          (not (ext-subset P xs ys)))))
-    (_ false)))
+  ;; a proposition reads only what it captures of its environment
+  (let ((cenv (capture env t)))
+    (match t
+      ((Forall params body)
+        (exists ((vs (List Value)))
+          (and (params-have-types P (capture env (Forall params (BooleanLiteral true))) vs params)
+            (match cenv
+              ((Env tys vars)
+                (match (bind-all (param-ids params) vs)
+                  ((Ok bs) (fails P (Env tys (append-env bs vars)) body))
+                  (_ false)))))))
+      ((PropAnd es) (some-fails P cenv es))
+      ((PropOr es) (all-fail P cenv es))
+      ((PropImplies l r) (and (holds P cenv l) (fails P cenv r)))
+      ((PropNot a) (holds P cenv a))
+      ((PropEquals l r)
+        (or (and (holds P cenv l) (fails P cenv r)) (and (fails P cenv l) (holds P cenv r))))
+      ((PropIf c a b)
+        (or (and (holds P cenv c) (fails P cenv a)) (and (fails P cenv c) (fails P cenv b))))
+      ((ExtEquals l r)
+        (exists ((fuel Int) (a Value) (b Value))
+          (and (and (= (eval P fuel cenv l) (Ok a)) (= (eval P fuel cenv r) (Ok b)))
+            (not (ext-equal P a b)))))
+      ((ExtElementOfSet l r)
+        (exists ((fuel Int) (a Value) (base Type) (xs (List Value)))
+          (and (and (= (eval P fuel cenv l) (Ok a)) (= (eval P fuel cenv r) (Ok (SetV base xs))))
+            (not (ext-member P xs a)))))
+      ((ExtSubsetOf l r)
+        (exists ((fuel Int) (b1 Type) (xs (List Value)) (b2 Type) (ys (List Value)))
+          (and (and (= (eval P fuel cenv l) (Ok (SetV b1 xs))) (= (eval P fuel cenv r) (Ok (SetV b2 ys))))
+            (not (ext-subset P xs ys)))))
+      (_ false))))
 
 ;; an expression fails when it has a value that does
 (define (fails (P Program) (env Env) (prop Expr)) Bool
@@ -2844,7 +2852,7 @@ values of sorts without an equality of their own, are equal when their parts
 are, and other values when `value-eq` says so.
 
 ```inox-sem
-(case eval (ExtEquals lhs rhs) (Ok (PropV e env)))
+(case eval (ExtEquals lhs rhs) (Ok (PropV e (capture env e))))
 
 (define (ext-equal (P Program) (a Value) (b Value)) Bool
   (match a
@@ -2890,14 +2898,14 @@ closure is in a set. So is whether a set of such values is a subset of another
 the second, and fails when one isn't.
 
 ```inox-sem
-(case eval (ExtElementOfSet elem set) (Ok (PropV e env)))
+(case eval (ExtElementOfSet elem set) (Ok (PropV e (capture env e))))
 
 (define (ext-member (P Program) (xs (List Value)) (v Value)) Bool
   (match xs
     ((Nil) false)
     ((Cons x rest) (or (ext-equal P v x) (ext-member P rest v)))))
 
-(case eval (ExtSubsetOf lhs rhs) (Ok (PropV e env)))
+(case eval (ExtSubsetOf lhs rhs) (Ok (PropV e (capture env e))))
 
 (define (ext-subset (P Program) (xs (List Value)) (ys (List Value))) Bool
   (match xs
@@ -2905,12 +2913,494 @@ the second, and fails when one isn't.
     ((Cons x rest) (and (ext-member P ys x) (ext-subset P rest ys)))))
 ```
 
+## Captured environments
+
+A lambda or a proposition evaluates to a value that holds its term and the
+part of the environment that the term uses: the bindings of its free
+variables, without those that other bindings hide, and the types. The kept
+bindings, one for each variable, are in the order of their names. Values of
+the same term are then equal where its free variables have the same values,
+whatever else is in scope and in whichever order the environment binds them,
+and looking up a variable of the term finds what it found in the whole
+environment. `occurs-free x e` holds when the variable `x` occurs in `e`
+outside the binders of `x`: `Let`, the parameters of `Lambda`, `Forall`,
+`PiType` and `SigmaType`, each of which also scopes over the types of the
+parameters after it, and the variable of a `RefinementType`.
+
+```inox-sem
+(define (mem-id (x Id) (xs (List Id))) Bool
+  (match xs
+    ((Nil) false)
+    ((Cons y rest) (or (= x y) (mem-id x rest)))))
+
+(define (capture (env Env) (e Expr)) Env
+  (match env
+    ((Env tys vars) (Env tys (sort-bindings (trim-vars e (Nil) vars))))))
+
+;; the bindings in the order of their names, so that what a term captures depends only on the
+;; values of its free variables, not on the order in which the environment binds them
+(define (sort-bindings (bs (List Binding))) (List Binding)
+  (match bs
+    ((Nil) (Nil))
+    ((Cons b rest) (insert-binding b (sort-bindings rest)))))
+
+(define (insert-binding (b Binding) (bs (List Binding))) (List Binding)
+  (match bs
+    ((Nil) (Cons b (Nil)))
+    ((Cons c rest)
+      (match b
+        ((Binding x _)
+          (match c
+            ((Binding y _)
+              (if (< x y) (Cons b bs) (Cons c (insert-binding b rest))))))))))
+
+;; the bindings of the free variables of `e`, but those that the bindings before hide
+(define (trim-vars (e Expr) (seen (List Id)) (vars (List Binding))) (List Binding)
+  (match vars
+    ((Nil) (Nil))
+    ((Cons (Binding y v) rest)
+      (if (and (occurs-free y e) (not (mem-id y seen)))
+        (Cons (Binding y v) (trim-vars e (Cons y seen) rest))
+        (trim-vars e (Cons y seen) rest)))))
+
+(define (occurs-free (x Id) (e Expr)) Bool
+  :cases e)
+
+(define (occurs-free-exprs (x Id) (es (List Expr))) Bool
+  (match es
+    ((Nil) false)
+    ((Cons e rest) (or (occurs-free x e) (occurs-free-exprs x rest)))))
+
+(define (occurs-free-entries (x Id) (es (List ExprPair))) Bool
+  (match es
+    ((Nil) false)
+    ((Cons (ExprPair a b) rest) (or (or (occurs-free x a) (occurs-free x b)) (occurs-free-entries x rest)))))
+
+(define (occurs-free-type (x Id) (t Type)) Bool
+  :cases t)
+
+(define (occurs-free-types (x Id) (ts (List Type))) Bool
+  (match ts
+    ((Nil) false)
+    ((Cons t rest) (or (occurs-free-type x t) (occurs-free-types x rest)))))
+
+(define (occurs-free-params (x Id) (ps (List Param))) Bool
+  (match ps
+    ((Nil) false)
+    ((Cons (Param y t) rest) (or (occurs-free-type x t) (and (not (= x y)) (occurs-free-params x rest))))))
+```
+
+```inox-sem
+(case occurs-free (Assume pred1 body1)
+  (or (occurs-free x pred1) (occurs-free x body1)))
+
+(case occurs-free (Variable id1)
+  (= x id1))
+
+(case occurs-free (Let id1 value1 body1)
+  (or (occurs-free x value1) (and (not (= x id1)) (occurs-free x body1))))
+
+(case occurs-free (Application callee1 args1)
+  (or (occurs-free x callee1) (occurs-free-exprs x args1)))
+
+(case occurs-free (Lambda params1 body1)
+  (or (occurs-free-params x params1) (and (not (mem-id x (param-ids params1))) (occurs-free x body1))))
+
+(case occurs-free (Forall params1 body1)
+  (or (occurs-free-params x params1) (and (not (mem-id x (param-ids params1))) (occurs-free x body1))))
+
+(case occurs-free (UninterpretedCall id1 tps1 args1)
+  (or (occurs-free-types x tps1) (occurs-free-exprs x args1)))
+
+(case occurs-free (Error)
+  false)
+
+(case occurs-free (FunctionInvocation id1 tps1 args1)
+  (or (occurs-free-types x tps1) (occurs-free-exprs x args1)))
+
+(case occurs-free (IfExpr cond1 thenn1 elze1)
+  (or (occurs-free x cond1) (or (occurs-free x thenn1) (occurs-free x elze1))))
+
+(case occurs-free (CharLiteral code1)
+  false)
+
+(case occurs-free (BVLiteral signed1 width1 bits1)
+  false)
+
+(case occurs-free (IntegerLiteral value1)
+  false)
+
+(case occurs-free (FractionLiteral num1 den1)
+  false)
+
+(case occurs-free (FPLiteral exponent1 significand1 bits1)
+  false)
+
+(case occurs-free (BooleanLiteral value1)
+  false)
+
+(case occurs-free (StringLiteral chars1)
+  false)
+
+(case occurs-free (UnitLiteral)
+  false)
+
+(case occurs-free (RoundNearestTiesToEven)
+  false)
+
+(case occurs-free (RoundNearestTiesToAway)
+  false)
+
+(case occurs-free (RoundTowardPositive)
+  false)
+
+(case occurs-free (RoundTowardNegative)
+  false)
+
+(case occurs-free (RoundTowardZero)
+  false)
+
+(case occurs-free (ADT id1 tps1 args1)
+  (or (occurs-free-types x tps1) (occurs-free-exprs x args1)))
+
+(case occurs-free (IsConstructor expr1 id1)
+  (occurs-free x expr1))
+
+(case occurs-free (ADTSelector adt1 selector1)
+  (occurs-free x adt1))
+
+(case occurs-free (Equals lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (And exprs1)
+  (occurs-free-exprs x exprs1))
+
+(case occurs-free (Or exprs1)
+  (occurs-free-exprs x exprs1))
+
+(case occurs-free (Implies lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (Not expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (StringConcat lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (SubString expr1 start1 end1)
+  (or (occurs-free x expr1) (or (occurs-free x start1) (occurs-free x end1))))
+
+(case occurs-free (StringLength expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (Plus lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (Minus lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (UMinus expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (Times lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (Division lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (Remainder lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (Modulo lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (LessThan lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (GreaterThan lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (LessEquals lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (GreaterEquals lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (BVNot expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (BVAnd lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (BVOr lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (BVXor lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (BVShiftLeft lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (BVAShiftRight lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (BVLShiftRight lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (BVNarrowingCast expr1 width1)
+  (occurs-free x expr1))
+
+(case occurs-free (BVWideningCast expr1 width1)
+  (occurs-free x expr1))
+
+(case occurs-free (BVUnsignedToSigned expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (BVSignedToUnsigned expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (BVToInt expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (IntToBV width1 signed1 expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (FPEquals lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (FPAdd rm1 lhs1 rhs1)
+  (or (occurs-free x rm1) (or (occurs-free x lhs1) (occurs-free x rhs1))))
+
+(case occurs-free (FPSub rm1 lhs1 rhs1)
+  (or (occurs-free x rm1) (or (occurs-free x lhs1) (occurs-free x rhs1))))
+
+(case occurs-free (FPUMinus expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (FPFMA rm1 e11 e21 e31)
+  (or (occurs-free x rm1) (or (occurs-free x e11) (or (occurs-free x e21) (occurs-free x e31)))))
+
+(case occurs-free (FPMul rm1 lhs1 rhs1)
+  (or (occurs-free x rm1) (or (occurs-free x lhs1) (occurs-free x rhs1))))
+
+(case occurs-free (FPDiv rm1 lhs1 rhs1)
+  (or (occurs-free x rm1) (or (occurs-free x lhs1) (occurs-free x rhs1))))
+
+(case occurs-free (FPAbs expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (FPMax lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (FPMin lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (FPRound rm1 expr1)
+  (or (occurs-free x rm1) (occurs-free x expr1)))
+
+(case occurs-free (Sqrt rm1 expr1)
+  (or (occurs-free x rm1) (occurs-free x expr1)))
+
+(case occurs-free (FPCast exponent1 significand1 rm1 expr1)
+  (or (occurs-free x rm1) (occurs-free x expr1)))
+
+(case occurs-free (FPFromBinary exponent1 significand1 expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (FPToBV width1 signed1 rm1 expr1)
+  (or (occurs-free x rm1) (occurs-free x expr1)))
+
+(case occurs-free (FPToReal expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (FPLessThan lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (FPGreaterThan lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (FPLessEquals lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (FPGreaterEquals lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (FPIsZero expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (FPIsInfinite expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (FPIsNaN expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (FPIsNegative expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (FPIsPositive expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (FPIsNormal expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (FPIsSubnormal expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (Tuple exprs1)
+  (occurs-free-exprs x exprs1))
+
+(case occurs-free (TupleSelect tuple1 index1)
+  (occurs-free x tuple1))
+
+(case occurs-free (FiniteSet elems1 base1)
+  (or (occurs-free-exprs x elems1) (occurs-free-type x base1)))
+
+(case occurs-free (SetAdd set1 elem1)
+  (or (occurs-free x set1) (occurs-free x elem1)))
+
+(case occurs-free (ElementOfSet elem1 set1)
+  (or (occurs-free x elem1) (occurs-free x set1)))
+
+(case occurs-free (SubsetOf lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (SetIntersection lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (SetUnion lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (SetDifference lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (FiniteBag elems1 base1)
+  (or (occurs-free-entries x elems1) (occurs-free-type x base1)))
+
+(case occurs-free (BagAdd bag1 elem1)
+  (or (occurs-free x bag1) (occurs-free x elem1)))
+
+(case occurs-free (MultiplicityInBag elem1 bag1)
+  (or (occurs-free x elem1) (occurs-free x bag1)))
+
+(case occurs-free (BagIntersection lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (BagUnion lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (BagDifference lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (FiniteMap pairs1 default1 keys1 values1)
+  (or (occurs-free-entries x pairs1) (or (occurs-free x default1) (or (occurs-free-type x keys1) (occurs-free-type x values1)))))
+
+(case occurs-free (MapApply map1 key1)
+  (or (occurs-free x map1) (occurs-free x key1)))
+
+(case occurs-free (MapUpdated map1 key1 value1)
+  (or (occurs-free x map1) (or (occurs-free x key1) (occurs-free x value1))))
+
+(case occurs-free (MapMerge mask1 map11 map21)
+  (or (occurs-free x mask1) (or (occurs-free x map11) (occurs-free x map21))))
+
+(case occurs-free (PropAnd exprs1)
+  (occurs-free-exprs x exprs1))
+
+(case occurs-free (PropOr exprs1)
+  (occurs-free-exprs x exprs1))
+
+(case occurs-free (PropImplies lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (PropNot expr1)
+  (occurs-free x expr1))
+
+(case occurs-free (PropEquals lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (PropIf cond1 thenn1 elze1)
+  (or (occurs-free x cond1) (or (occurs-free x thenn1) (occurs-free x elze1))))
+
+(case occurs-free (PropAssume pred1 body1)
+  (or (occurs-free x pred1) (occurs-free x body1)))
+
+(case occurs-free (ExtEquals lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (ExtElementOfSet elem1 set1)
+  (or (occurs-free x elem1) (occurs-free x set1)))
+
+(case occurs-free (ExtSubsetOf lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free-type (IntegerType)
+  false)
+
+(case occurs-free-type (BooleanType)
+  false)
+
+(case occurs-free-type (UnitType)
+  false)
+
+(case occurs-free-type (CharType)
+  false)
+
+(case occurs-free-type (RealType)
+  false)
+
+(case occurs-free-type (StringType)
+  false)
+
+(case occurs-free-type (BVType signed1 width1)
+  false)
+
+(case occurs-free-type (FPType exponent1 significand1)
+  false)
+
+(case occurs-free-type (RoundingModeType)
+  false)
+
+(case occurs-free-type (TypeParameter id1)
+  false)
+
+(case occurs-free-type (TupleType elems1)
+  (occurs-free-types x elems1))
+
+(case occurs-free-type (SetType elem1)
+  (occurs-free-type x elem1))
+
+(case occurs-free-type (BagType elem1)
+  (occurs-free-type x elem1))
+
+(case occurs-free-type (MapType from1 to1)
+  (or (occurs-free-type x from1) (occurs-free-type x to1)))
+
+(case occurs-free-type (FunctionType from1 to1)
+  (or (occurs-free-types x from1) (occurs-free-type x to1)))
+
+(case occurs-free-type (ADTType sort1 args1)
+  (occurs-free-types x args1))
+
+(case occurs-free-type (RefinementType id1 base1 prop1)
+  (or (occurs-free-type x base1) (and (not (= x id1)) (occurs-free x prop1))))
+
+(case occurs-free-type (PropType)
+  false)
+
+(case occurs-free-type (PiType params1 to1)
+  (or (occurs-free-params x params1) (and (not (mem-id x (param-ids params1))) (occurs-free-type x to1))))
+
+(case occurs-free-type (SigmaType params1 to1)
+  (or (occurs-free-params x params1) (and (not (mem-id x (param-ids params1))) (occurs-free-type x to1))))
+
+```
+
 ## Equivalent values
 
 Evaluation gives a lambda the closure of its parameters, its body and the
-whole environment: `x => x` and `y => y` evaluate to two closures, and so does
-`x => x` where different variables are in scope. Nothing in the semantics
-tells such closures apart, as it never compares closures as texts: evaluation
+values of its free variables: `x => x` and `y => y` evaluate to two closures,
+and so does `x => y` where `y` has two different values that are equivalent.
+Nothing in the semantics tells such closures apart, as it never compares closures as texts: evaluation
 doesn't compare them, and their propositional equality compares them on their
 inputs.
 

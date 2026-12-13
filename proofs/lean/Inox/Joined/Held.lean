@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.BoolInv
+import Inox.FLocal
 
 /-!
 # Evaluations that assume no proposition
@@ -317,10 +318,10 @@ theorem not_refsHeldAll {O : Oracle} (hO : O.Sound) (P : Program) :
   have hf := h E x .IntegerType p (.IntV 0) ht 1 _ hev
   have hq : asmC noGraph O P (env_bind E x (.IntV 0)) [.Param x .IntegerType]
       (.BooleanLiteral false) = some false :=
-    Inox.FMono.asmC_false hO (hpw _) ⟨[.IntV 0], by
+    Inox.FLocal.asmC_false hO (hpw _) ⟨[.IntV 0], by
       rw [hO.params_have_types _ _ _ _ (hpw _ _)]
       simp (disch := wf_leaf) [hO.has_type, hO.params_have_types],
-      1, by simp [E, env_bind, finstanceA, fevalA, bind_all, param_ids]⟩
+      1, by simp [E, env_bind, finstanceA, fevalA, bind_all, param_ids, capture]⟩
   rw [Inox.FMono.feval_assume_forall, hq] at hf
   cases hf
 

@@ -137,7 +137,12 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
     | .Not (.LessEquals a b), .GreaterThan a' b' => all [a, b] [a', b']
     | .ExtEquals a b, .Equals a' b' => all [a, b] [a', b']
     | .PropNot a, .Not a' => pairsI I n a a'
+    | .PropNot a, e' => pairsI I n (.Not a) e'
     | .PropAnd es, .And es' => all es es'
+    | .PropOr es, .Or es' => all es es'
+    | .PropImplies a b, .Implies (.BooleanLiteral true) (.Or [na, b']) =>
+      all [.PropNot a, b] [na, b']
+    | .PropImplies a b, .Or [na, b'] => all [.PropNot a, b] [na, b']
     | .PropImplies a b, .Implies a' b' => all [a, b] [a', b']
     | e, .Implies (.BooleanLiteral true) e' => pairsI I n e e'
     | e, e' =>
@@ -223,6 +228,11 @@ structure Link where
   closures call: the graph answers the call of the variable with the closure that applies the
   code of the lambda through that function (`Inox.Lowered.mkClo`) -/
   lm : List (Id × List Param × Expr × Id) := []
+  /-- the variables of the input that the lambdas of `lm` capture, each with the variable of the
+  query of integers that witnesses it, in the order of the arguments that the call of the variable
+  of the lambda takes: the graph answers the call with the closure in the environment of these
+  values -/
+  la : List (Id × List (Id × Id)) := []
   /-- the functions of `fnT` that apply the function values of parameters of function values
   and the closures of the lambdas of `lm`, one for each type without refinements, with the types
   of these function values: arguments of these types are lowered to the closures that apply their
@@ -245,6 +255,16 @@ structure Link where
   /-- the sorts of the input whose invariants refine the fields of their sort in the program of
   Logos, by the functions that `invLowFn` checks the invariants are lowered to -/
   iv : List Id := []
+  /-- the variables of the query of integers that name the codes of the closures of lambdas, with
+the parameters and the body of the lambda and the dispatcher of codes that the lowering compares
+them with, a function of `ψ` that is no function of `fnT`: the graph answers the call of the
+variable with the code of the closure in the environment of the values of the variables of `la`
+-/
+  lc : List (Id × List Param × Expr × Id) := []
+  /-- The parameters of negated quantifiers whose witnesses are no variables of the query, with
+  names for these witnesses: lambdas may capture them, and their closures then capture the
+  witnesses. -/
+  ωg : List (Id × Id) := []
 
 /-- The types without refinements of the function values that the graphs of `gt` apply, with
 these graphs. -/
@@ -473,7 +493,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   ⟨ρ, N.funs.eraseDups, κ, σ, μ, N.apps.eraseDups,
     N.vars.eraseDups, ((τv ++ τf).eraseDups).map (fun (a, c, _) => (a, c)),
     ((τv ++ τf).eraseDups).map (fun (a, _, s) => (a, s)), N.unints.eraseDups, θu ++ θf, [], [],
-    N.rapps.eraseDups, [], [], [], [], [], [], [], [], []⟩
+    N.rapps.eraseDups, [], [], [], [], [], [], [], [], [], [], [], []⟩
 
 /-- The link of the input with the query that `pairs` finds. -/
 def Link.of (R : InputRead) (r : TermSteps) : Link := Link.ofNames R r (Link.found R r)
@@ -1072,6 +1092,15 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   held := heldSet R.funs
   typFns := L.typFns
   lams c := (L.lm.lookup c).map fun (ps, b, h) => (ps, b, h, ps.length, [])
+  lamArgs c := (L.la.lookup c).getD []
+  lcode c := (L.lc.lookup c).map fun (_, _, h) => h
+
+/-- The variables of the query that name the closures of the lambdas of `lm` and the codes of
+those of `lc`, each with the variables of the query whose values the closures capture
+(`Link.la`). -/
+def Link.lmArgs (L : Link) : List (Id × List Id) :=
+  ((L.lm ++ L.lc).filter fun q => ((L.la.lookup q.1).getD []).all fun p => !L.ωg.any (·.2 == p.2)).map
+    fun q => (q.1, ((L.la.lookup q.1).getD []).map Prod.snd)
 
 /-- The uninterpreted functions of the input without type parameters whose results are refined,
 of parameters of integers and Booleans, that have codes: their parameters, the result and the

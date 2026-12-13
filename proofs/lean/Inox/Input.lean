@@ -604,6 +604,44 @@ theorem keep_sound {Γ : List (Id × Kind)} : ∀ p ∈ keep Γ, Γ.lookup p.1 =
   · next k hl => rw [hl, kindEq_eq h]
   · cases h
 
+/-- The variables of a context that satisfy `P` have the kinds that the whole context gives
+them. -/
+theorem lookup_filter_key {P : Id → Bool} {x : Id} (hx : P x = true) :
+    ∀ Γ : List (Id × Kind), (Γ.filter fun q => P q.1).lookup x = Γ.lookup x
+  | [] => rfl
+  | (y, k) :: Γ => by
+    by_cases hy : P y = true
+    · simp only [List.filter_cons, hy, if_true, List.lookup_cons]
+      split <;> simp [lookup_filter_key hx Γ]
+    · have hxy : x ≠ y := fun h => by subst h; exact hy hx
+      simp only [List.filter_cons, hy, Bool.false_eq_true, if_false, List.lookup_cons,
+        lookup_filter_key hx Γ]
+      split
+      · next h => exact absurd (by simpa using h) hxy
+      · rfl
+
+/-- The variables kept from those of a context that satisfy `P` satisfy it. -/
+theorem keep_free {P : Id → Bool} {Γ : List (Id × Kind)} :
+    ∀ p ∈ keep (Γ.filter fun q => P q.1), P p.1 = true :=
+  fun p hp => (List.mem_filter.1 (List.mem_filter.1 hp).1).2
+
+/-- The variables that a lambda keeps: those that it and its encoding have free. -/
+def lamKeep (Γ : List (Id × Kind)) (l l' : Expr) : List (Id × Kind) :=
+  keep (Γ.filter fun p => occurs_free p.1 l && occurs_free p.1 l')
+
+theorem lamKeep_sound {Γ : List (Id × Kind)} {l l' : Expr} {p : Id × Kind}
+    (hp : p ∈ lamKeep Γ l l') : Γ.lookup p.1 = some p.2 := by
+  unfold lamKeep at hp
+  have hk : (fun x => occurs_free x l && occurs_free x l') p.1 = true :=
+    keep_free (P := fun x => occurs_free x l && occurs_free x l') p hp
+  have e := lookup_filter_key (P := fun x => occurs_free x l && occurs_free x l') hk Γ
+  exact e ▸ keep_sound p hp
+
+theorem lamKeep_free {Γ : List (Id × Kind)} {l l' : Expr} {p : Id × Kind}
+    (hp : p ∈ lamKeep Γ l l') : occurs_free p.1 l = true ∧ occurs_free p.1 l' = true := by
+  unfold lamKeep at hp
+  simpa using keep_free (P := fun x => occurs_free x l && occurs_free x l') p hp
+
 set_option maxHeartbeats 1000000 in
 /-- Whether `e'` is what the encoder of bags makes of `e`, an expression of the kind `k`.
 `g` gives the kinds of subexpressions where the check needs one: the check holds for any `g`,
@@ -717,7 +755,9 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
       | none => false))
   | Γ, .Lambda ps body, .Lambda ps' body', .fn ks k, u =>
     decide (param_ids ps = param_ids ps') &&
-      encodesCheck N S Te g ((param_ids ps).zip ks ++ keep Γ) body body' k true
+      encodesCheck N S Te g
+        ((param_ids ps).zip ks ++ lamKeep Γ (.Lambda ps body) (.Lambda ps' body')) body body' k
+        true
   | Γ, .Application callee es, .Application callee' es', k, u =>
     (match g Γ callee with
       | .fn ks k2 =>
@@ -997,7 +1037,8 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
     · cases h
   · next ih =>
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-    exact .lambda _ (fun p hp => keep_sound p hp) h.1 (ih h.2)
+    exact .lambda _ (fun p hp => lamKeep_sound hp) (fun p hp => (lamKeep_free hp).1)
+      (fun p hp => (lamKeep_free hp).2) h.1 (ih h.2)
   · next ihf iha =>
     simp only [Bool.and_eq_true] at h
     cases kindEq_eq h.1.1

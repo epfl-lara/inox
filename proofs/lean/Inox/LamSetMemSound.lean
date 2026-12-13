@@ -14,9 +14,10 @@ determined, and the outcomes of the bodies determine these answers (`det_ext_sam
 namespace Inox.LamInput
 open Inox.Semantics Inox.Bridge Inox.Joined Logos
 
-/-- The closure, in the environment of the bindings `bs`, of a lambda of one integer parameter. -/
+/-- The closure, in what it captures of the environment of the bindings `bs`, of a lambda of one
+integer parameter. -/
 def intClo (bs : List Binding) (p : Id × Expr) : Value :=
-  .ClosureV [.Param p.1 .IntegerType] p.2 (.Env [] bs)
+  .ClosureV [.Param p.1 .IntegerType] p.2 (capture (.Env [] bs) (.Lambda [.Param p.1 .IntegerType] p.2))
 
 theorem lamSet_spec_some {A G O P n bs} {ls : List (Id × Expr)} :
     ∀ {s : Expr}, lamSet s = some ls → ∃ base, fevalA A G O P n (.Env [] bs) s =
@@ -112,14 +113,16 @@ theorem no_input_solution_lamSetMem (hO : O.Sound) {R : InputRead}
     · rename_i hD
       cases hp
       subst hD
-      exact hO.det (det_ext_same hO hext .IntV (fun a b => det_ext_int hO a b) bs bs
-        (appOut_int hO h1 bs) (appOut_int hO h2 bs) fun _ => rfl)
+      simp only [intClo, capture]
+      exact hO.det (det_ext_same hO hext .IntV (fun a b => det_ext_int hO a b) _ _
+        (appOut_int hO h1 _) (appOut_int hO h2 _) fun _ => rfl)
     · split at hp
       · cases hp
         rename_i hi
         obtain ⟨i, -, hi⟩ := List.any_eq_true.mp hi
-        exact hO.det (det_ext_differ hO .IntV (fun a b => det_ext_int hO a b) bs bs
-          (appOut_int hO h1 bs) (appOut_int hO h2 bs) (gOut_differ hi))
+        simp only [intClo, capture]
+        exact hO.det (det_ext_differ hO .IntV (fun a b => det_ext_int hO a b) _ _
+          (appOut_int hO h1 _) (appOut_int hO h2 _) (gOut_differ hi))
       · cases hp
   unfold memLams at he
   split at he

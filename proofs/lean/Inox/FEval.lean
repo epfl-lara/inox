@@ -130,18 +130,18 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Lambda params body) =>
-    (Result.Ok (Value.ClosureV params body env))
+    (Result.Ok (Value.ClosureV params body (capture env e)))
   | (Expr.Forall params body) =>
-    (Result.Ok (Value.PropV e env))
-  | (Expr.PropAnd _) => (Result.Ok (Value.PropV e env))
-  | (Expr.PropOr _) => (Result.Ok (Value.PropV e env))
-  | (Expr.PropImplies _ _) => (Result.Ok (Value.PropV e env))
-  | (Expr.PropNot _) => (Result.Ok (Value.PropV e env))
-  | (Expr.PropEquals _ _) => (Result.Ok (Value.PropV e env))
-  | (Expr.PropIf _ _ _) => (Result.Ok (Value.PropV e env))
-  | (Expr.ExtEquals _ _) => (Result.Ok (Value.PropV e env))
-  | (Expr.ExtElementOfSet _ _) => (Result.Ok (Value.PropV e env))
-  | (Expr.ExtSubsetOf _ _) => (Result.Ok (Value.PropV e env))
+    (Result.Ok (Value.PropV e (capture env e)))
+  | (Expr.PropAnd _) => (Result.Ok (Value.PropV e (capture env e)))
+  | (Expr.PropOr _) => (Result.Ok (Value.PropV e (capture env e)))
+  | (Expr.PropImplies _ _) => (Result.Ok (Value.PropV e (capture env e)))
+  | (Expr.PropNot _) => (Result.Ok (Value.PropV e (capture env e)))
+  | (Expr.PropEquals _ _) => (Result.Ok (Value.PropV e (capture env e)))
+  | (Expr.PropIf _ _ _) => (Result.Ok (Value.PropV e (capture env e)))
+  | (Expr.ExtEquals _ _) => (Result.Ok (Value.PropV e (capture env e)))
+  | (Expr.ExtElementOfSet _ _) => (Result.Ok (Value.PropV e (capture env e)))
+  | (Expr.ExtSubsetOf _ _) => (Result.Ok (Value.PropV e (capture env e)))
   | (Expr.PropAssume pred body) =>
     (match (ftruthA A G O P fuel env pred) with
     | Result.Ok b =>
@@ -1514,15 +1514,18 @@ inductive Depth : Type where
 /-- The truth of quantifiers at a depth: none at `zero`, and at `node g`, a quantifier whose
 questions of types are well-founded is false when an instance at values of the types of its
 parameters evaluates to `false` with some fuel, and true when they all evaluate to `true`, each
-with some fuel. -/
+with some fuel. As in the semantics, the instances are evaluated in the environment that the
+quantifier captures, and the types of its parameters in the one that they capture. -/
 def asmD (G : Graph) (O : Oracle) (P : Program) : Depth → Asm
   | .zero => fun _ _ _ => none
-  | .node g => fun env ps b =>
-    if ∀ vs, O.WF (.params_have_types P env vs ps) then
-      if ∃ vs, O.params_have_types P env vs ps = true ∧
+  | .node g => fun env0 ps b =>
+    let env := capture env0 (.Forall ps b)
+    let penv := capture env0 (.Forall ps (.BooleanLiteral true))
+    if ∀ vs, O.WF (.params_have_types P penv vs ps) then
+      if ∃ vs, O.params_have_types P penv vs ps = true ∧
           ∃ m, ftinstanceA (asmD G O P (g env ps b vs)) G O P m env ps vs b = .Ok false then
         some false
-      else if ∀ vs, O.params_have_types P env vs ps = true →
+      else if ∀ vs, O.params_have_types P penv vs ps = true →
           ∃ m, ftinstanceA (asmD G O P (g env ps b vs)) G O P m env ps vs b = .Ok true then
         some true
       else none

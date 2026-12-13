@@ -290,6 +290,16 @@ assumptions, conjunctions, disjunctions, the bodies of quantifiers and the
 fields of constructions of sorts without invariants. Where functions aren't
 compared, they are also taken in the values of lets and the bodies of lambdas,
 where a variable bound to a lambda of a ground body is that lambda.
+Where they are compared by their values, `select` and `logic` are also taken
+in the bodies of the lambdas of extensional equalities, under the connectives of
+propositions, where the step keeps the results both ways (`revCheck`) and both
+bodies are without calls, applications, quantifiers or closures: on those,
+the fuelled evaluator is the semantics' (`feval_eval`), so the closures of the
+two bodies have the same results at the same arguments and the equality holds
+or fails alike. `evaluate` of an extensional equality of two lambdas that are
+the same up to the names of their parameters, of integers or Booleans, whose
+bodies have integers or Booleans as values, is `true`, which the oracle
+determines (`lamEq_det`) ([`LamBodies.lean`](../Inox/LamBodies.lean)).
 
 At the positions of propositions, where a step only needs to keep whether the
 proposition holds or fails, `Closures.lean` also takes the checks of the second
@@ -402,7 +412,10 @@ with components, fields or elements that do) as the extensional equality of
 the semantics, the proposition `ExtEquals`, and the connectives, conditionals
 and assumptions over such a proposition as propositional ones, as it does
 those over quantifiers ([`PropRead.lean`](../Inox/PropRead.lean)). A
-constraint then holds where its truth (`ftruth`) is true, as any other.
+constraint then holds where its truth (`ftruth`) is true, as any other. The
+steps of its simplification are read the same way, the variables that their
+quantifiers and lambdas bind of the types of their parameters, so that they
+rewrite the constraint as it is read.
 
 The theorems of the check are of the program of the certificate with either
 equality of functions (`programWithR … fe`). The program that doesn't compare
@@ -1423,6 +1436,12 @@ translations of the input.
   solution where the outcome of the body at that integer is a failure or
   another value (`lamAppCheck`): the variable equals the lambda on the
   integers, as its parameters are integers.
+  Where functions are compared by their values, the constraint is read as
+  the proposition that the variable is extensionally the lambda, and
+  `no_input_solution_lamAppX` says the same (`lamAppXCheck`): the variable
+  has the value at the integer, so the oracle's extensional equality, which
+  holds, gives the lambda an equal value there
+  ([`LamExt.lean`](../Inox/LamExt.lean)).
 
 ## Where these theorems hold on the corpus
 

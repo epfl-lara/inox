@@ -337,16 +337,18 @@ theorem extN_fkL (hO : O.Sound) (hE : IsExt P) {k k' : LK} {v w v' w' : Value}
     simp only [hne] at this
     exact ⟨.bool this, fun _ _ => this⟩
 
-/-- The operands of `fkA`: variables of `fkL`, or lambdas of `fkLam`, at a kind `.fn` of a type
-of function values of the query, or at a kind `.code`. -/
+/-- The operands of `fkA`: variables of `fkL`, or lambdas of `fkLam` and `fkLamC`, at a kind
+`.fn` of a type of function values of the query, or at a kind `.code`. -/
 theorem fkA_kind {k : LK} {a a' : Expr} (hf : fkA R L D Sq Γq a a' k = true) :
     (∃ h n, k = .fn h n ∧ arrowTyB (tyE D Sq Γq a') = true) ∨ ∃ g, k = .code g := by
   simp only [fkA, Bool.or_eq_true, Bool.and_eq_true] at hf
-  rcases hf with ⟨hf, -⟩ | hf
+  rcases hf with (⟨hf, -⟩ | hf) | hf
   · obtain ⟨_, _, _, _, -, -, -, -, -, -, -, hk⟩ := fkL_spec hf
     exact hk
-  · obtain ⟨_, _, _, h, -, -, rfl, -, -, -, harr⟩ := fkLam_spec hf
+  · obtain ⟨_, _, _, h, -, -, rfl, -, -, -, harr, -⟩ := fkLam_spec hf
     exact .inl ⟨_, _, rfl, harr⟩
+  · obtain ⟨_, _, _, h, -, -, rfl, -⟩ := fkLamC_spec hf
+    exact .inr ⟨_, rfl⟩
 
 /-- `hEqP` of `plow_sound` for the kinds of `fkA`. -/
 theorem extP_fkA (hO : O.Sound) (hE : IsExt P) {k : LK} {v w v' w' : Value} {a b a' b' : Expr}

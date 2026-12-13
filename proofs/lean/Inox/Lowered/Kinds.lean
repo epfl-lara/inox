@@ -801,6 +801,14 @@ the parameters and the body of the lambda, the function that applies their code,
 its parameters, and the variables of the input of primitive values that the lambda captures,
 each with the constant of the lowered program whose call without arguments gives its value -/
   lams : Id → Option (List Param × Expr × Id × Nat × List (Id × Id)) := fun _ => none
+  /-- the variables of primitive values that the lambda of each constant of `lams` captures and
+whose values its call takes as arguments: each with the variable of the query that gives its value
+(a witness of a quantifier), in the order of the arguments of the call -/
+  lamArgs : Id → List (Id × Id) := fun _ => []
+  /-- the dispatchers of codes whose codes the constants of the query of integers that name
+closures of lambdas are: the lowering compares these lambdas with the function values of the
+kind `.code` of the dispatcher -/
+  lcode : Id → Option Id := fun _ => none
 
 /-- The kinds of values whose equality the lowering keeps: integers, primitive values, Booleans
 and the values of the datatypes of `E`. -/
@@ -1177,9 +1185,9 @@ def inlineCtx (Γ : Id → Option (Expr × LK)) (ps : List Id) (es : List Expr) 
 /-- The variables of the body of a lambda that is applied to the arguments `es`: each of its
 parameters `ps` is as in `inlineCtx`, and the other variables, which it captures, are those of
 `Γ`. -/
-def betaCtx (Γ : Id → Option (Expr × LK)) (ps : List Id) (es : List Expr) :
+def betaCtx (Γ : Id → Option (Expr × LK)) (ps : List Id) (es : List Expr) (l : Expr) :
     Id → Option (Expr × LK) :=
-  fun z => if z ∈ ps then inlineCtx Γ ps es z else Γ z
+  fun z => if z ∈ ps then inlineCtx Γ ps es z else if occurs_free z l = true then Γ z else none
 
 theorem lookup_append_of {z : Id} {w : Value} :
     ∀ {bs : List Binding} (vars : List Binding), lookup_var bs z = .Ok w →
@@ -1359,6 +1367,7 @@ def exprEq : Nat → Expr → Expr → Bool
     | .PropOr es, .PropOr es' => all es es'
     | .PropNot a, .PropNot a' => exprEq n a a'
     | .PropImplies a b, .PropImplies a' b' => exprEq n a a' && exprEq n b b'
+    | .ExtEquals a b, .ExtEquals a' b' => exprEq n a a' && exprEq n b b'
     | .PropAssume a b, .PropAssume a' b' => exprEq n a a' && exprEq n b b'
     | .Tuple es, .Tuple es' => all es es'
     | .FunctionInvocation f tps es, .FunctionInvocation g tps' es' =>

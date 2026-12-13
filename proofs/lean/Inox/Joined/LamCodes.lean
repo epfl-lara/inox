@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Codes
+import Inox.Joined.LamRen
 import Inox.Scoped
 import Inox.FMono
 
@@ -34,30 +35,6 @@ theorem codesBeh_comp {O : Oracle} {P : Program} {cd : Value → Int} (hD : Code
   · refine .inr (.inl ⟨As, hA, (hp u) ▸ hu, (hp w) ▸ hw, fun xs hxs r => ?_⟩)
     exact (ha u xs r).trans ((hb xs hxs r).trans (ha w xs r).symm)
   · exact .inr (.inr fun xs r => (ha u xs r).trans ((hb xs r).trans (ha w xs r).symm))
-
-mutual
-/-- The free variables of an expression of `inScope`, possibly with repetitions. -/
-def fvsE : Expr → List Id
-  | .Variable x => [x]
-  | .Let y a b => fvsE a ++ (fvsE b).filter (· != y)
-  | .Assume a b | .Equals a b | .Implies a b | .Plus a b | .Minus a b | .Times a b
-  | .Division a b | .Remainder a b | .Modulo a b | .LessThan a b | .GreaterThan a b
-  | .LessEquals a b | .GreaterEquals a b => fvsE a ++ fvsE b
-  | .IfExpr a b c => fvsE a ++ fvsE b ++ fvsE c
-  | .Not a | .UMinus a | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => fvsE a
-  | .Application f es => fvsE f ++ fvsL es
-  | .FunctionInvocation _ _ es | .ADT _ _ es | .Tuple es | .And es | .Or es
-  | .UninterpretedCall _ _ es => fvsL es
-  | _ => []
-/-- `fvsE` of each expression. -/
-def fvsL : List Expr → List Id
-  | [] => []
-  | e :: es => fvsE e ++ fvsL es
-end
-
-/-- The variables that the lambda of the parameters `ps` and the body `b` captures. -/
-def capsOf (ps : List Param) (b : Expr) : List Id :=
-  ((fvsE b).filter fun x => !(param_ids ps).contains x).eraseDups
 
 /-- The bindings of the variables `X` that have values in `vs`, with these values. -/
 def canon : List Id → List Binding → List Binding

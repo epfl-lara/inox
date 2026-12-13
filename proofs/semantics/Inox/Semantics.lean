@@ -469,6 +469,353 @@ def append_env (bs : List Binding) (env : List Binding) : List Binding :=
   | (List.cons b rest) =>
     (List.cons b (append_env rest env)))
 
+def insert_binding (b : Binding) (bs : List Binding) : List Binding :=
+  (match bs with
+  | List.nil =>
+    (List.cons b List.nil)
+  | (List.cons c rest) =>
+    (match b with
+    | (Binding.Binding x _) =>
+      (match c with
+      | (Binding.Binding y _) =>
+        (if _h : x < y then
+          (List.cons b bs)
+        else
+          (List.cons c (insert_binding b rest))))))
+
+def sort_bindings (bs : List Binding) : List Binding :=
+  (match bs with
+  | List.nil =>
+    List.nil
+  | (List.cons b rest) =>
+    (insert_binding b (sort_bindings rest)))
+
+def mem_id (x : Id) (xs : List Id) : Bool :=
+  (match xs with
+  | List.nil =>
+    false
+  | (List.cons y rest) =>
+    ((decide (x = y)) || (mem_id x rest)))
+
+mutual
+def occurs_free (x : Id) (e : Expr) : Bool :=
+  match e with
+  | (Expr.Assume pred1 body1) =>
+    ((occurs_free x pred1) || (occurs_free x body1))
+  | (Expr.Variable id1) =>
+    (decide (x = id1))
+  | (Expr.Let id1 value1 body1) =>
+    ((occurs_free x value1) || ((!(decide (x = id1))) && (occurs_free x body1)))
+  | (Expr.Application callee1 args1) =>
+    ((occurs_free x callee1) || (occurs_free_exprs x args1))
+  | (Expr.Lambda params1 body1) =>
+    ((occurs_free_params x params1) || ((!(mem_id x (param_ids params1))) && (occurs_free x body1)))
+  | (Expr.Forall params1 body1) =>
+    ((occurs_free_params x params1) || ((!(mem_id x (param_ids params1))) && (occurs_free x body1)))
+  | (Expr.UninterpretedCall id1 tps1 args1) =>
+    ((occurs_free_types x tps1) || (occurs_free_exprs x args1))
+  | Expr.Error =>
+    false
+  | (Expr.FunctionInvocation id1 tps1 args1) =>
+    ((occurs_free_types x tps1) || (occurs_free_exprs x args1))
+  | (Expr.IfExpr cond1 thenn1 elze1) =>
+    ((occurs_free x cond1) || ((occurs_free x thenn1) || (occurs_free x elze1)))
+  | (Expr.CharLiteral code1) =>
+    false
+  | (Expr.BVLiteral signed1 width1 bits1) =>
+    false
+  | (Expr.IntegerLiteral value1) =>
+    false
+  | (Expr.FractionLiteral num1 den1) =>
+    false
+  | (Expr.FPLiteral exponent1 significand1 bits1) =>
+    false
+  | (Expr.BooleanLiteral value1) =>
+    false
+  | (Expr.StringLiteral chars1) =>
+    false
+  | Expr.UnitLiteral =>
+    false
+  | Expr.RoundNearestTiesToEven =>
+    false
+  | Expr.RoundNearestTiesToAway =>
+    false
+  | Expr.RoundTowardPositive =>
+    false
+  | Expr.RoundTowardNegative =>
+    false
+  | Expr.RoundTowardZero =>
+    false
+  | (Expr.ADT id1 tps1 args1) =>
+    ((occurs_free_types x tps1) || (occurs_free_exprs x args1))
+  | (Expr.IsConstructor expr1 id1) =>
+    (occurs_free x expr1)
+  | (Expr.ADTSelector adt1 selector1) =>
+    (occurs_free x adt1)
+  | (Expr.Equals lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.And exprs1) =>
+    (occurs_free_exprs x exprs1)
+  | (Expr.Or exprs1) =>
+    (occurs_free_exprs x exprs1)
+  | (Expr.Implies lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.Not expr1) =>
+    (occurs_free x expr1)
+  | (Expr.StringConcat lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.SubString expr1 start1 end1) =>
+    ((occurs_free x expr1) || ((occurs_free x start1) || (occurs_free x end1)))
+  | (Expr.StringLength expr1) =>
+    (occurs_free x expr1)
+  | (Expr.Plus lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.Minus lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.UMinus expr1) =>
+    (occurs_free x expr1)
+  | (Expr.Times lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.Division lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.Remainder lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.Modulo lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.LessThan lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.GreaterThan lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.LessEquals lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.GreaterEquals lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.BVNot expr1) =>
+    (occurs_free x expr1)
+  | (Expr.BVAnd lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.BVOr lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.BVXor lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.BVShiftLeft lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.BVAShiftRight lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.BVLShiftRight lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.BVNarrowingCast expr1 width1) =>
+    (occurs_free x expr1)
+  | (Expr.BVWideningCast expr1 width1) =>
+    (occurs_free x expr1)
+  | (Expr.BVUnsignedToSigned expr1) =>
+    (occurs_free x expr1)
+  | (Expr.BVSignedToUnsigned expr1) =>
+    (occurs_free x expr1)
+  | (Expr.BVToInt expr1) =>
+    (occurs_free x expr1)
+  | (Expr.IntToBV width1 signed1 expr1) =>
+    (occurs_free x expr1)
+  | (Expr.FPEquals lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.FPAdd rm1 lhs1 rhs1) =>
+    ((occurs_free x rm1) || ((occurs_free x lhs1) || (occurs_free x rhs1)))
+  | (Expr.FPSub rm1 lhs1 rhs1) =>
+    ((occurs_free x rm1) || ((occurs_free x lhs1) || (occurs_free x rhs1)))
+  | (Expr.FPUMinus expr1) =>
+    (occurs_free x expr1)
+  | (Expr.FPFMA rm1 e11 e21 e31) =>
+    ((occurs_free x rm1) || ((occurs_free x e11) || ((occurs_free x e21) || (occurs_free x e31))))
+  | (Expr.FPMul rm1 lhs1 rhs1) =>
+    ((occurs_free x rm1) || ((occurs_free x lhs1) || (occurs_free x rhs1)))
+  | (Expr.FPDiv rm1 lhs1 rhs1) =>
+    ((occurs_free x rm1) || ((occurs_free x lhs1) || (occurs_free x rhs1)))
+  | (Expr.FPAbs expr1) =>
+    (occurs_free x expr1)
+  | (Expr.FPMax lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.FPMin lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.FPRound rm1 expr1) =>
+    ((occurs_free x rm1) || (occurs_free x expr1))
+  | (Expr.Sqrt rm1 expr1) =>
+    ((occurs_free x rm1) || (occurs_free x expr1))
+  | (Expr.FPCast exponent1 significand1 rm1 expr1) =>
+    ((occurs_free x rm1) || (occurs_free x expr1))
+  | (Expr.FPFromBinary exponent1 significand1 expr1) =>
+    (occurs_free x expr1)
+  | (Expr.FPToBV width1 signed1 rm1 expr1) =>
+    ((occurs_free x rm1) || (occurs_free x expr1))
+  | (Expr.FPToReal expr1) =>
+    (occurs_free x expr1)
+  | (Expr.FPLessThan lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.FPGreaterThan lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.FPLessEquals lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.FPGreaterEquals lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.FPIsZero expr1) =>
+    (occurs_free x expr1)
+  | (Expr.FPIsInfinite expr1) =>
+    (occurs_free x expr1)
+  | (Expr.FPIsNaN expr1) =>
+    (occurs_free x expr1)
+  | (Expr.FPIsNegative expr1) =>
+    (occurs_free x expr1)
+  | (Expr.FPIsPositive expr1) =>
+    (occurs_free x expr1)
+  | (Expr.FPIsNormal expr1) =>
+    (occurs_free x expr1)
+  | (Expr.FPIsSubnormal expr1) =>
+    (occurs_free x expr1)
+  | (Expr.Tuple exprs1) =>
+    (occurs_free_exprs x exprs1)
+  | (Expr.TupleSelect tuple1 index1) =>
+    (occurs_free x tuple1)
+  | (Expr.FiniteSet elems1 base1) =>
+    ((occurs_free_exprs x elems1) || (occurs_free_type x base1))
+  | (Expr.SetAdd set1 elem1) =>
+    ((occurs_free x set1) || (occurs_free x elem1))
+  | (Expr.ElementOfSet elem1 set1) =>
+    ((occurs_free x elem1) || (occurs_free x set1))
+  | (Expr.SubsetOf lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.SetIntersection lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.SetUnion lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.SetDifference lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.FiniteBag elems1 base1) =>
+    ((occurs_free_entries x elems1) || (occurs_free_type x base1))
+  | (Expr.BagAdd bag1 elem1) =>
+    ((occurs_free x bag1) || (occurs_free x elem1))
+  | (Expr.MultiplicityInBag elem1 bag1) =>
+    ((occurs_free x elem1) || (occurs_free x bag1))
+  | (Expr.BagIntersection lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.BagUnion lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.BagDifference lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.FiniteMap pairs1 default1 keys1 values1) =>
+    ((occurs_free_entries x pairs1) || ((occurs_free x default1) || ((occurs_free_type x keys1) || (occurs_free_type x values1))))
+  | (Expr.MapApply map1 key1) =>
+    ((occurs_free x map1) || (occurs_free x key1))
+  | (Expr.MapUpdated map1 key1 value1) =>
+    ((occurs_free x map1) || ((occurs_free x key1) || (occurs_free x value1)))
+  | (Expr.MapMerge mask1 map11 map21) =>
+    ((occurs_free x mask1) || ((occurs_free x map11) || (occurs_free x map21)))
+  | (Expr.PropAnd exprs1) =>
+    (occurs_free_exprs x exprs1)
+  | (Expr.PropOr exprs1) =>
+    (occurs_free_exprs x exprs1)
+  | (Expr.PropImplies lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.PropNot expr1) =>
+    (occurs_free x expr1)
+  | (Expr.PropEquals lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.PropIf cond1 thenn1 elze1) =>
+    ((occurs_free x cond1) || ((occurs_free x thenn1) || (occurs_free x elze1)))
+  | (Expr.PropAssume pred1 body1) =>
+    ((occurs_free x pred1) || (occurs_free x body1))
+  | (Expr.ExtEquals lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.ExtElementOfSet elem1 set1) =>
+    ((occurs_free x elem1) || (occurs_free x set1))
+  | (Expr.ExtSubsetOf lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+
+def occurs_free_exprs (x : Id) (es : List Expr) : Bool :=
+  (match es with
+  | List.nil =>
+    false
+  | (List.cons e rest) =>
+    ((occurs_free x e) || (occurs_free_exprs x rest)))
+
+def occurs_free_entries (x : Id) (es : List ExprPair) : Bool :=
+  (match es with
+  | List.nil =>
+    false
+  | (List.cons (ExprPair.ExprPair a b) rest) =>
+    (((occurs_free x a) || (occurs_free x b)) || (occurs_free_entries x rest)))
+
+def occurs_free_type (x : Id) (t : Ty) : Bool :=
+  match t with
+  | Ty.IntegerType =>
+    false
+  | Ty.BooleanType =>
+    false
+  | Ty.UnitType =>
+    false
+  | Ty.CharType =>
+    false
+  | Ty.RealType =>
+    false
+  | Ty.StringType =>
+    false
+  | (Ty.BVType signed1 width1) =>
+    false
+  | (Ty.FPType exponent1 significand1) =>
+    false
+  | Ty.RoundingModeType =>
+    false
+  | (Ty.TypeParameter id1) =>
+    false
+  | (Ty.TupleType elems1) =>
+    (occurs_free_types x elems1)
+  | (Ty.SetType elem1) =>
+    (occurs_free_type x elem1)
+  | (Ty.BagType elem1) =>
+    (occurs_free_type x elem1)
+  | (Ty.MapType from1 to1) =>
+    ((occurs_free_type x from1) || (occurs_free_type x to1))
+  | (Ty.FunctionType from1 to1) =>
+    ((occurs_free_types x from1) || (occurs_free_type x to1))
+  | (Ty.ADTType sort1 args1) =>
+    (occurs_free_types x args1)
+  | (Ty.RefinementType id1 base1 prop1) =>
+    ((occurs_free_type x base1) || ((!(decide (x = id1))) && (occurs_free x prop1)))
+  | Ty.PropType =>
+    false
+  | (Ty.PiType params1 to1) =>
+    ((occurs_free_params x params1) || ((!(mem_id x (param_ids params1))) && (occurs_free_type x to1)))
+  | (Ty.SigmaType params1 to1) =>
+    ((occurs_free_params x params1) || ((!(mem_id x (param_ids params1))) && (occurs_free_type x to1)))
+
+def occurs_free_types (x : Id) (ts : List Ty) : Bool :=
+  (match ts with
+  | List.nil =>
+    false
+  | (List.cons t rest) =>
+    ((occurs_free_type x t) || (occurs_free_types x rest)))
+
+def occurs_free_params (x : Id) (ps : List Param) : Bool :=
+  (match ps with
+  | List.nil =>
+    false
+  | (List.cons (Param.Param y t) rest) =>
+    ((occurs_free_type x t) || ((!(decide (x = y))) && (occurs_free_params x rest))))
+end
+
+def trim_vars (e : Expr) (seen : List Id) (vars : List Binding) : List Binding :=
+  (match vars with
+  | List.nil =>
+    List.nil
+  | (List.cons (Binding.Binding y v) rest) =>
+    (if _h : ((occurs_free y e) = true) ∧ (¬ ((mem_id y seen) = true)) then
+      (List.cons (Binding.Binding y v) (trim_vars e (List.cons y seen) rest))
+    else
+      (trim_vars e (List.cons y seen) rest)))
+
+def capture (env : Env) (e : Expr) : Env :=
+  (match env with
+  | (Env.Env tys vars) =>
+    (Env.Env tys (sort_bindings (trim_vars e List.nil vars))))
+
 def lookup_interpretation (is : List Interpretation) (f : Id) (tps : List Ty) : Result Interpretation :=
   (match is with
   | List.nil =>
@@ -1791,9 +2138,9 @@ def eval (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Lambda params body) =>
-    (Result.Ok (Value.ClosureV params body env))
+    (Result.Ok (Value.ClosureV params body (capture env e)))
   | (Expr.Forall params body) =>
-    (Result.Ok (Value.PropV e env))
+    (Result.Ok (Value.PropV e (capture env e)))
   | (Expr.UninterpretedCall f tps args) =>
     (match (eval_list O P fuel env args) with
     | Result.Ok vs =>
@@ -2782,25 +3129,25 @@ def eval (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.PropAnd exprs) =>
-    (Result.Ok (Value.PropV e env))
+    (Result.Ok (Value.PropV e (capture env e)))
   | (Expr.PropOr exprs) =>
-    (Result.Ok (Value.PropV e env))
+    (Result.Ok (Value.PropV e (capture env e)))
   | (Expr.PropImplies lhs rhs) =>
-    (Result.Ok (Value.PropV e env))
+    (Result.Ok (Value.PropV e (capture env e)))
   | (Expr.PropNot expr) =>
-    (Result.Ok (Value.PropV e env))
+    (Result.Ok (Value.PropV e (capture env e)))
   | (Expr.PropEquals lhs rhs) =>
-    (Result.Ok (Value.PropV e env))
+    (Result.Ok (Value.PropV e (capture env e)))
   | (Expr.PropIf cond thenn elze) =>
-    (Result.Ok (Value.PropV e env))
+    (Result.Ok (Value.PropV e (capture env e)))
   | (Expr.PropAssume pred body) =>
     (eval O P fuel env body)
   | (Expr.ExtEquals lhs rhs) =>
-    (Result.Ok (Value.PropV e env))
+    (Result.Ok (Value.PropV e (capture env e)))
   | (Expr.ExtElementOfSet elem set) =>
-    (Result.Ok (Value.PropV e env))
+    (Result.Ok (Value.PropV e (capture env e)))
   | (Expr.ExtSubsetOf lhs rhs) =>
-    (Result.Ok (Value.PropV e env))
+    (Result.Ok (Value.PropV e (capture env e)))
 termination_by (fuel.toNat, sizeOf e, 0)
 
 def eval_list (O : Oracle) (P : Program) (fuel : Int) (env : Env) (es : List Expr) : Result (List Value) :=
@@ -4746,9 +5093,10 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (List.cons (MapEntry.MapEntry k v) rest) =>
       (((qa (Question.has_shape P env k t)) && (qa (Question.has_shape P env v u))) && (qa (Question.map_has_shape P env rest t u))))
   | Question.prop_holds P env t =>
+    (let cenv := (capture env t)
     (match t with
     | (Expr.Forall params body) =>
-      (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(qa (Question.params_have_types P env vs params))) || (match env with
+      (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(qa (Question.params_have_types P (capture env (Expr.Forall params (Expr.BooleanLiteral true))) vs params))) || (match cenv with
         | (Env.Env tys vars) =>
           (match (bind_all (param_ids params) vs) with
           | (Result.Ok bs) =>
@@ -4760,29 +5108,30 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
           | _ =>
             false))) = true))
     | (Expr.PropAnd es) =>
-      (all_hold_with O qa P env es)
+      (all_hold_with O qa P cenv es)
     | (Expr.PropOr es) =>
-      (some_holds_with O qa P env es)
+      (some_holds_with O qa P cenv es)
     | (Expr.PropImplies l r) =>
-      ((qa (Question.fails P env l)) || ((qa (Question.holds P env l)) && (qa (Question.holds P env r))))
+      ((qa (Question.fails P cenv l)) || ((qa (Question.holds P cenv l)) && (qa (Question.holds P cenv r))))
     | (Expr.PropNot a) =>
-      (qa (Question.fails P env a))
+      (qa (Question.fails P cenv a))
     | (Expr.PropEquals l r) =>
-      (((qa (Question.holds P env l)) && (qa (Question.holds P env r))) || ((qa (Question.fails P env l)) && (qa (Question.fails P env r))))
+      (((qa (Question.holds P cenv l)) && (qa (Question.holds P cenv r))) || ((qa (Question.fails P cenv l)) && (qa (Question.fails P cenv r))))
     | (Expr.PropIf c a b) =>
-      (((qa (Question.holds P env c)) && (qa (Question.holds P env a))) || ((qa (Question.fails P env c)) && (qa (Question.holds P env b))))
+      (((qa (Question.holds P cenv c)) && (qa (Question.holds P cenv a))) || ((qa (Question.fails P cenv c)) && (qa (Question.holds P cenv b))))
     | (Expr.ExtEquals l r) =>
-      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval O P fuel env l) = (Result.Ok a))) && (decide ((eval O P fuel env r) = (Result.Ok b)))) && (qa (Question.ext_equal P a b))) = true))
+      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval O P fuel cenv l) = (Result.Ok a))) && (decide ((eval O P fuel cenv r) = (Result.Ok b)))) && (qa (Question.ext_equal P a b))) = true))
     | (Expr.ExtElementOfSet l r) =>
-      (decide (∃ (fuel : Int) (a : Value) (base : Ty) (xs : List Value), (((decide ((eval O P fuel env l) = (Result.Ok a))) && (decide ((eval O P fuel env r) = (Result.Ok (Value.SetV base xs))))) && (ext_member_with O qa P xs a)) = true))
+      (decide (∃ (fuel : Int) (a : Value) (base : Ty) (xs : List Value), (((decide ((eval O P fuel cenv l) = (Result.Ok a))) && (decide ((eval O P fuel cenv r) = (Result.Ok (Value.SetV base xs))))) && (ext_member_with O qa P xs a)) = true))
     | (Expr.ExtSubsetOf l r) =>
-      (decide (∃ (fuel : Int) (b1 : Ty) (xs : List Value) (b2 : Ty) (ys : List Value), (((decide ((eval O P fuel env l) = (Result.Ok (Value.SetV b1 xs)))) && (decide ((eval O P fuel env r) = (Result.Ok (Value.SetV b2 ys))))) && (ext_subset_with O qa P xs ys)) = true))
+      (decide (∃ (fuel : Int) (b1 : Ty) (xs : List Value) (b2 : Ty) (ys : List Value), (((decide ((eval O P fuel cenv l) = (Result.Ok (Value.SetV b1 xs)))) && (decide ((eval O P fuel cenv r) = (Result.Ok (Value.SetV b2 ys))))) && (ext_subset_with O qa P xs ys)) = true))
     | _ =>
-      false)
+      false))
   | Question.prop_fails P env t =>
+    (let cenv := (capture env t)
     (match t with
     | (Expr.Forall params body) =>
-      (decide (∃ (vs : List Value), ((qa (Question.params_have_types P env vs params)) && (match env with
+      (decide (∃ (vs : List Value), ((qa (Question.params_have_types P (capture env (Expr.Forall params (Expr.BooleanLiteral true))) vs params)) && (match cenv with
         | (Env.Env tys vars) =>
           (match (bind_all (param_ids params) vs) with
           | (Result.Ok bs) =>
@@ -4790,25 +5139,25 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
           | _ =>
             false))) = true))
     | (Expr.PropAnd es) =>
-      (some_fails_with O qa P env es)
+      (some_fails_with O qa P cenv es)
     | (Expr.PropOr es) =>
-      (all_fail_with O qa P env es)
+      (all_fail_with O qa P cenv es)
     | (Expr.PropImplies l r) =>
-      ((qa (Question.holds P env l)) && (qa (Question.fails P env r)))
+      ((qa (Question.holds P cenv l)) && (qa (Question.fails P cenv r)))
     | (Expr.PropNot a) =>
-      (qa (Question.holds P env a))
+      (qa (Question.holds P cenv a))
     | (Expr.PropEquals l r) =>
-      (((qa (Question.holds P env l)) && (qa (Question.fails P env r))) || ((qa (Question.fails P env l)) && (qa (Question.holds P env r))))
+      (((qa (Question.holds P cenv l)) && (qa (Question.fails P cenv r))) || ((qa (Question.fails P cenv l)) && (qa (Question.holds P cenv r))))
     | (Expr.PropIf c a b) =>
-      (((qa (Question.holds P env c)) && (qa (Question.fails P env a))) || ((qa (Question.fails P env c)) && (qa (Question.fails P env b))))
+      (((qa (Question.holds P cenv c)) && (qa (Question.fails P cenv a))) || ((qa (Question.fails P cenv c)) && (qa (Question.fails P cenv b))))
     | (Expr.ExtEquals l r) =>
-      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval O P fuel env l) = (Result.Ok a))) && (decide ((eval O P fuel env r) = (Result.Ok b)))) && (!(qa (Question.ext_equal P a b)))) = true))
+      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval O P fuel cenv l) = (Result.Ok a))) && (decide ((eval O P fuel cenv r) = (Result.Ok b)))) && (!(qa (Question.ext_equal P a b)))) = true))
     | (Expr.ExtElementOfSet l r) =>
-      (decide (∃ (fuel : Int) (a : Value) (base : Ty) (xs : List Value), (((decide ((eval O P fuel env l) = (Result.Ok a))) && (decide ((eval O P fuel env r) = (Result.Ok (Value.SetV base xs))))) && (!(ext_member_with O qa P xs a))) = true))
+      (decide (∃ (fuel : Int) (a : Value) (base : Ty) (xs : List Value), (((decide ((eval O P fuel cenv l) = (Result.Ok a))) && (decide ((eval O P fuel cenv r) = (Result.Ok (Value.SetV base xs))))) && (!(ext_member_with O qa P xs a))) = true))
     | (Expr.ExtSubsetOf l r) =>
-      (decide (∃ (fuel : Int) (b1 : Ty) (xs : List Value) (b2 : Ty) (ys : List Value), (((decide ((eval O P fuel env l) = (Result.Ok (Value.SetV b1 xs)))) && (decide ((eval O P fuel env r) = (Result.Ok (Value.SetV b2 ys))))) && (!(ext_subset_with O qa P xs ys))) = true))
+      (decide (∃ (fuel : Int) (b1 : Ty) (xs : List Value) (b2 : Ty) (ys : List Value), (((decide ((eval O P fuel cenv l) = (Result.Ok (Value.SetV b1 xs)))) && (decide ((eval O P fuel cenv r) = (Result.Ok (Value.SetV b2 ys))))) && (!(ext_subset_with O qa P xs ys))) = true))
     | _ =>
-      false)
+      false))
   | Question.fails P env prop =>
     (decide (∃ (fuel : Int) (v : Value), ((decide ((eval O P fuel env prop) = (Result.Ok v))) && (value_fails_with O qa P v)) = true))
   | Question.ext_equal P a b =>
@@ -5537,9 +5886,10 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
       (((O.has_shape P env k t) && (O.has_shape P env v u)) && (O.map_has_shape P env rest t u)))
     )
   prop_holds : ∀ (P : Program) (env : Env) (t : Expr), O.WF (Question.prop_holds P env t) → O.prop_holds P env t = (
+    (let cenv := (capture env t)
     (match t with
     | (Expr.Forall params body) =>
-      (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(O.params_have_types P env vs params)) || (match env with
+      (decide (∀ (vs : List Value) (fuel : Int) (r : Value), ((!(O.params_have_types P (capture env (Expr.Forall params (Expr.BooleanLiteral true))) vs params)) || (match cenv with
         | (Env.Env tys vars) =>
           (match (bind_all (param_ids params) vs) with
           | (Result.Ok bs) =>
@@ -5551,30 +5901,31 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
           | _ =>
             false))) = true))
     | (Expr.PropAnd es) =>
-      (all_hold O P env es)
+      (all_hold O P cenv es)
     | (Expr.PropOr es) =>
-      (some_holds O P env es)
+      (some_holds O P cenv es)
     | (Expr.PropImplies l r) =>
-      ((O.fails P env l) || ((O.holds P env l) && (O.holds P env r)))
+      ((O.fails P cenv l) || ((O.holds P cenv l) && (O.holds P cenv r)))
     | (Expr.PropNot a) =>
-      (O.fails P env a)
+      (O.fails P cenv a)
     | (Expr.PropEquals l r) =>
-      (((O.holds P env l) && (O.holds P env r)) || ((O.fails P env l) && (O.fails P env r)))
+      (((O.holds P cenv l) && (O.holds P cenv r)) || ((O.fails P cenv l) && (O.fails P cenv r)))
     | (Expr.PropIf c a b) =>
-      (((O.holds P env c) && (O.holds P env a)) || ((O.fails P env c) && (O.holds P env b)))
+      (((O.holds P cenv c) && (O.holds P cenv a)) || ((O.fails P cenv c) && (O.holds P cenv b)))
     | (Expr.ExtEquals l r) =>
-      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval O P fuel env l) = (Result.Ok a))) && (decide ((eval O P fuel env r) = (Result.Ok b)))) && (O.ext_equal P a b)) = true))
+      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval O P fuel cenv l) = (Result.Ok a))) && (decide ((eval O P fuel cenv r) = (Result.Ok b)))) && (O.ext_equal P a b)) = true))
     | (Expr.ExtElementOfSet l r) =>
-      (decide (∃ (fuel : Int) (a : Value) (base : Ty) (xs : List Value), (((decide ((eval O P fuel env l) = (Result.Ok a))) && (decide ((eval O P fuel env r) = (Result.Ok (Value.SetV base xs))))) && (ext_member O P xs a)) = true))
+      (decide (∃ (fuel : Int) (a : Value) (base : Ty) (xs : List Value), (((decide ((eval O P fuel cenv l) = (Result.Ok a))) && (decide ((eval O P fuel cenv r) = (Result.Ok (Value.SetV base xs))))) && (ext_member O P xs a)) = true))
     | (Expr.ExtSubsetOf l r) =>
-      (decide (∃ (fuel : Int) (b1 : Ty) (xs : List Value) (b2 : Ty) (ys : List Value), (((decide ((eval O P fuel env l) = (Result.Ok (Value.SetV b1 xs)))) && (decide ((eval O P fuel env r) = (Result.Ok (Value.SetV b2 ys))))) && (ext_subset O P xs ys)) = true))
+      (decide (∃ (fuel : Int) (b1 : Ty) (xs : List Value) (b2 : Ty) (ys : List Value), (((decide ((eval O P fuel cenv l) = (Result.Ok (Value.SetV b1 xs)))) && (decide ((eval O P fuel cenv r) = (Result.Ok (Value.SetV b2 ys))))) && (ext_subset O P xs ys)) = true))
     | _ =>
-      false)
+      false))
     )
   prop_fails : ∀ (P : Program) (env : Env) (t : Expr), O.WF (Question.prop_fails P env t) → O.prop_fails P env t = (
+    (let cenv := (capture env t)
     (match t with
     | (Expr.Forall params body) =>
-      (decide (∃ (vs : List Value), ((O.params_have_types P env vs params) && (match env with
+      (decide (∃ (vs : List Value), ((O.params_have_types P (capture env (Expr.Forall params (Expr.BooleanLiteral true))) vs params) && (match cenv with
         | (Env.Env tys vars) =>
           (match (bind_all (param_ids params) vs) with
           | (Result.Ok bs) =>
@@ -5582,25 +5933,25 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
           | _ =>
             false))) = true))
     | (Expr.PropAnd es) =>
-      (some_fails O P env es)
+      (some_fails O P cenv es)
     | (Expr.PropOr es) =>
-      (all_fail O P env es)
+      (all_fail O P cenv es)
     | (Expr.PropImplies l r) =>
-      ((O.holds P env l) && (O.fails P env r))
+      ((O.holds P cenv l) && (O.fails P cenv r))
     | (Expr.PropNot a) =>
-      (O.holds P env a)
+      (O.holds P cenv a)
     | (Expr.PropEquals l r) =>
-      (((O.holds P env l) && (O.fails P env r)) || ((O.fails P env l) && (O.holds P env r)))
+      (((O.holds P cenv l) && (O.fails P cenv r)) || ((O.fails P cenv l) && (O.holds P cenv r)))
     | (Expr.PropIf c a b) =>
-      (((O.holds P env c) && (O.fails P env a)) || ((O.fails P env c) && (O.fails P env b)))
+      (((O.holds P cenv c) && (O.fails P cenv a)) || ((O.fails P cenv c) && (O.fails P cenv b)))
     | (Expr.ExtEquals l r) =>
-      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval O P fuel env l) = (Result.Ok a))) && (decide ((eval O P fuel env r) = (Result.Ok b)))) && (!(O.ext_equal P a b))) = true))
+      (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval O P fuel cenv l) = (Result.Ok a))) && (decide ((eval O P fuel cenv r) = (Result.Ok b)))) && (!(O.ext_equal P a b))) = true))
     | (Expr.ExtElementOfSet l r) =>
-      (decide (∃ (fuel : Int) (a : Value) (base : Ty) (xs : List Value), (((decide ((eval O P fuel env l) = (Result.Ok a))) && (decide ((eval O P fuel env r) = (Result.Ok (Value.SetV base xs))))) && (!(ext_member O P xs a))) = true))
+      (decide (∃ (fuel : Int) (a : Value) (base : Ty) (xs : List Value), (((decide ((eval O P fuel cenv l) = (Result.Ok a))) && (decide ((eval O P fuel cenv r) = (Result.Ok (Value.SetV base xs))))) && (!(ext_member O P xs a))) = true))
     | (Expr.ExtSubsetOf l r) =>
-      (decide (∃ (fuel : Int) (b1 : Ty) (xs : List Value) (b2 : Ty) (ys : List Value), (((decide ((eval O P fuel env l) = (Result.Ok (Value.SetV b1 xs)))) && (decide ((eval O P fuel env r) = (Result.Ok (Value.SetV b2 ys))))) && (!(ext_subset O P xs ys))) = true))
+      (decide (∃ (fuel : Int) (b1 : Ty) (xs : List Value) (b2 : Ty) (ys : List Value), (((decide ((eval O P fuel cenv l) = (Result.Ok (Value.SetV b1 xs)))) && (decide ((eval O P fuel cenv r) = (Result.Ok (Value.SetV b2 ys))))) && (!(ext_subset O P xs ys))) = true))
     | _ =>
-      false)
+      false))
     )
   fails : ∀ (P : Program) (env : Env) (prop : Expr), O.WF (Question.fails P env prop) → O.fails P env prop = (
     (decide (∃ (fuel : Int) (v : Value), ((decide ((eval O P fuel env prop) = (Result.Ok v))) && (value_fails O P v)) = true))

@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.FLocal
 import Inox.Reached
 import Inox.Input
 import Inox.Lowered
@@ -6,6 +7,7 @@ import Inox.MergeFn
 import Inox.Joined.BoolInv
 import Inox.Simplified
 import Inox.Closures
+import Inox.LamBodies
 import Inox.Countable
 import Inox.ClassCodes
 import Inox.Joined.ClosedEnv
@@ -2641,7 +2643,7 @@ theorem typed_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
 /-- What the constraint `q` is after the steps of its simplification, if they hold. -/
 def InputRead.finalOf (R : InputRead) (q : Expr) : Expr :=
   match R.simps.find? (fun p => exprEq 1000 p.1 q) with
-  | some (_, ss) => (Inox.Closures.stepsApplyX R.ctors R.sorts R.funs R.extEq R.facts ss q).getD q
+  | some (_, ss) => (Inox.LamBodies.stepsApplyXL R.ctors R.sorts R.funs R.extEq R.facts ss q).getD q
   | none => q
 
 /-- The constraints after their simplifications. -/
@@ -2652,11 +2654,12 @@ theorem finalOf_refines {O : Oracle} (hO : O.Sound) (R : InputRead) (q : Expr) :
   unfold InputRead.finalOf
   split
   · next ss _ =>
-    cases h : Inox.Closures.stepsApplyX R.ctors R.sorts R.funs R.extEq R.facts ss q with
+    cases h : Inox.LamBodies.stepsApplyXL R.ctors R.sorts R.funs R.extEq R.facts ss q with
     | none => exact Inox.Closures.refinesT_refl
     | some e =>
       simp only [Option.getD_some]
-      exact Inox.Closures.stepsApplyX_refines (P := R.program) hO rfl
+      exact Inox.LamBodies.stepsApplyXL_refines (P := R.program) hO rfl
+        (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h]) R.facts ss q e h
   · exact Inox.Closures.refinesT_refl
 
@@ -2664,7 +2667,7 @@ theorem finalOf_refines {O : Oracle} (hO : O.Sound) (R : InputRead) (q : Expr) :
 before it that hold have been taken, without the facts of the variables. -/
 def InputRead.partialOf (R : InputRead) (q : Expr) : Expr :=
   match R.simps.find? (fun p => exprEq 1000 p.1 q) with
-  | some (_, ss) => Inox.Closures.stepsPartialX R.ctors R.sorts R.funs R.extEq [] ss q
+  | some (_, ss) => Inox.LamBodies.stepsPartialXL R.ctors R.sorts R.funs R.extEq [] ss q
   | none => q
 
 /-- The types of integers, booleans, and the type parameters, which no type argument binds at the
@@ -2908,8 +2911,10 @@ theorem neverTop_sound {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
       · next ps body =>
         simp only [Bool.and_eq_true] at h
         rw [Inox.FMono.ftruth_forall] at hv
-        obtain ⟨_, ht⟩ := (Inox.FMono.asmC_true_iff hO).1 hv
-        obtain ⟨m, hm⟩ := ht _ (pht_inhabitants hO hTW hPf ps vars h.1)
+        obtain ⟨_, ht⟩ := (Inox.FLocal.asmC_true_iff hO).1 hv
+        obtain ⟨m, hm⟩ := ht _ (by
+          simpa only [capture] using pht_inhabitants hO hTW hPf ps
+            (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars)) h.1)
         simp only [ftinstanceA] at hm
         split at hm
         · exact never_truth h.2 hm
@@ -3053,7 +3058,8 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead} (
   have hr : Inox.Closures.RefinesT O R.program [] q (R.partialOf q) := by
     unfold InputRead.partialOf
     split
-    · exact Inox.Closures.stepsPartialX_refines (P := R.program) hO rfl
+    · exact Inox.LamBodies.stepsPartialXL_refines (P := R.program) hO rfl
+        (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h]) [] _ q
     · exact Inox.Closures.refinesT_refl
   obtain ⟨m, hm⟩ := hr _ _ _ (fun _ h => by simp at h) hv
@@ -3156,6 +3162,24 @@ def sexpReplace (ps : List (Sexp × Sexp)) : Nat → Sexp → Sexp
     | none => match s with
       | .expr items => .expr (items.map (sexpReplace ps n))
       | s => s
+
+/-- The variables that the quantifiers, lambdas and lets of `e` bind, with the types of the
+parameters, `n` deep. -/
+def binders : Nat → Expr → List (Id × Ty)
+  | 0, _ => []
+  | n + 1, e =>
+    let go := binders n
+    let goL (es : List Expr) := es.attach.flatMap fun ⟨x, _⟩ => go x
+    match e with
+    | .Forall ps b | .Lambda ps b => ps.map (fun | .Param x T => (x, T)) ++ go b
+    | .Let _ a b | .Equals a b | .ExtEquals a b | .Implies a b | .PropImplies a b
+    | .Assume a b | .PropAssume a b | .PropEquals a b => go a ++ go b
+    | .Not a | .PropNot a => go a
+    | .IfExpr c a b | .PropIf c a b => go c ++ go a ++ go b
+    | .And es | .Or es | .PropAnd es | .PropOr es | .Tuple es | .ADT _ _ es
+    | .FunctionInvocation _ _ es => goL es
+    | .Application f es => go f ++ goL es
+    | _ => []
 
 /-- The source expressions of the simplifications, with their steps, whose symbols are those of
 the sources. The names that the solver gives their subterms don't matter, since the steps are
@@ -3436,9 +3460,12 @@ over the sorts that are read, that of a datatype or that of the invariant of a d
 is the function `s$inv` of the datatype `s`, and every constraint is read. With `setKinds`, the
 parameters and the results of the functions of sets and maps have the kinds of sets and maps,
 of sets related member by member with `msets`. With `genData`, the parameters and the results of
-the instances of datatypes with type parameters have the kinds of their datatypes. -/
+the instances of datatypes with type parameters have the kinds of their datatypes. With
+`propSteps`, the steps of the simplifications are read with extensional equalities as the
+constraints are, so that they rewrite the constraints that compare functions; without, they are
+read as they are written, and rewrite only the others. -/
 def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := false)
-    (genData : Bool := false) :
+    (genData : Bool := false) (propSteps : Bool := true) :
     Except String InputRead := do
   let input := sectionOf certificate "input"
   let symbols := input.flatMap fun | .expr (.atom "symbols" :: rows) => rows | _ => []
@@ -3729,6 +3756,11 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
     | .FunDef g tps ps b =>
       (FunDef.FunDef g tps ps (prop (ps.zip f.sorts |>.filterMap fun (x, s) =>
         (Inox.Input.readSortTy f.ctx f.tparams 100 s).map (x, ·)) b), sig)
+  -- the steps of a simplification are read as the constraint is, the variables that their
+  -- quantifiers and lambdas bind of the types of their parameters
+  let propSimp : Expr × List Step → Expr × List Step := fun (e, ss) =>
+    let Γs := Γq ++ (e :: ss.map (·.result)).flatMap (binders 1000)
+    (prop Γq e, ss.map fun s => { s with result := prop Γs s.result })
   pure
     { funs := read.map (·.1) ++ invFuns,
       query := (query ++ refinedVars.map (·.2.2)).map (prop Γq), unintTys
@@ -3746,7 +3778,8 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
           | some f => some f
           | none => if invs.any (·.1 == s) then some (s ++ "$inv") else none) (eqs.lookup s)
       extEq
-      simps := readSimps certificate us c encs
+      simps := if propSteps then (readSimps certificate us c encs).map propSimp
+        else readSimps certificate us c encs
       funTys := (funTys ++ varFunTys).filter fun (_, T) => !tyEq 100 (plainTy T) T }
 
 end Inox.Joined

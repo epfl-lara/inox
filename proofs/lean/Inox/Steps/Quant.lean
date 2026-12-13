@@ -12,14 +12,15 @@ doesn't depend on the environment and is well-founded, and `xr` have values (`Dr
 that the typing of `x` is well-founded where that of the outer quantifier is (`head_wf_inhab`).
 The names of `zs` aren't those of `x :: xr`, so the bindings of an instance of the result are
 those of the instances of the outer quantifier and of `zs`, in another order (`lookup_append_comm`),
-and `R` holds or fails alike in both (`EnvInv`).
+and `R` holds or fails alike in both (`envInv`): truth reads only the values of the free variables,
+since what closures and propositions capture is in the order of the names (`Local.Agree`).
 
 A quantifier over `zs` of `b` is one over other names `zs'` of `b'`, `b` where `zs` are renamed
 (`substs`), when neither reads the other's names (`inst_rename`).
 
 `tav X e` says that `e` holds or fails alike where the variables outside `X` have the same values
-(`tav_transfer`): `e` is of the fragment of `Drop.avoids` or a quantifier over parameters of simple
-types of a body of that fragment. `tavR` adds the connectives of propositions over them.
+(`tav_transfer`): no variable of `X` is free in `e` (`Drop.offX`), or `e` is of the fragment of
+`Drop.avoids` or a quantifier over parameters of simple types of a body of that fragment.
 -/
 
 namespace Inox.Steps.Quant
@@ -133,6 +134,34 @@ theorem zip_pair : ∀ {ids ids' : List Id} {ws : List Value}, ids.length = ws.l
       exact ⟨u, by simp [h1], by simp [h2]⟩
 
 /-! ## Typing of parameters of simple types -/
+
+mutual
+/-- A simple type reads no variable. -/
+theorem occurs_simpleTy (z : Id) : ∀ (t : Ty), simpleTy t = true → occurs_free_type z t = false
+  | t, h => by
+    cases t with
+    | TupleType ts =>
+      simp only [simpleTy] at h
+      simp only [occurs_free_type]
+      exact occurs_simpleTys z ts h
+    | _ => simp_all [simpleTy, occurs_free_type]
+
+/-- Simple types read no variable. -/
+theorem occurs_simpleTys (z : Id) : ∀ (ts : List Ty), simpleTys ts = true →
+    occurs_free_types z ts = false
+  | [], _ => by simp [occurs_free_types]
+  | t :: ts, h => by
+    simp only [simpleTys, Bool.and_eq_true] at h
+    simp only [occurs_free_types, occurs_simpleTy z t h.1, occurs_simpleTys z ts h.2, Bool.or_self]
+end
+
+/-- Parameters of simple types read no variable. -/
+theorem occurs_simplePs (z : Id) : ∀ (ps : List Param), simplePs ps = true →
+    occurs_free_params z ps = false
+  | [], _ => by simp [occurs_free_params]
+  | .Param _ t :: ps, h => by
+    simp only [simplePs, Bool.and_eq_true] at h
+    simp [occurs_free_params, occurs_simpleTy z t h.1, occurs_simplePs z ps h.2]
 
 theorem simplePs_append : ∀ (ps qs : List Param), simplePs ps = true → simplePs qs = true →
     simplePs (ps ++ qs) = true
@@ -378,7 +407,7 @@ theorem f2_mid {α : Type} {R : α → α → Prop} {q q' : α} : ∀ {pre post 
 
 /-- `e` holds or fails alike where the variables outside `X` have the same values. -/
 def tav (X : List Id) (e : Expr) : Bool :=
-  avoids X e || match e with
+  offX X e || avoids X e || match e with
     | .Forall ps b => simplePs ps && avoids X b
     | _ => false
 
@@ -388,18 +417,27 @@ theorem tav_transfer (hO : O.Sound) {X : List Id} {tys : List TypeBinding} {vs v
     ftruth noGraph O P m (.Env tys vs') e = .Ok c := by
   unfold tav at he
   rcases Bool.or_eq_true_iff.mp he with ha | hf
+  rcases Bool.or_eq_true_iff.mp ha with ho | ha
+  · rw [← (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 e (Nat.lt_succ_self _) m tys _ _
+      fun z hz => h z fun hzX => by
+        have := List.all_eq_true.mp ho z hzX
+        rw [hz] at this; cases this]
+    exact ht
   · rw [← ftruth_avoids h ha]; exact ht
   · split at hf
     · next ps b =>
       simp only [Bool.and_eq_true] at hf
       obtain ⟨hps, hb⟩ := hf
       rw [Inox.FMono.ftruth_forall] at ht ⊢
-      have hw : ∀ us, O.WF (.params_have_types P (.Env tys vs') us ps) :=
+      have hw : ∀ us, O.WF (.params_have_types P
+          (capture (.Env tys vs') (.Forall ps (.BooleanLiteral true))) us ps) :=
         fun us => simplePs_wf (O := O) (Q := P) ps hps _ us
-      have hty : ∀ us, O.params_have_types P (.Env tys vs') us ps =
-          O.params_have_types P (.Env tys vs) us ps :=
+      have hty : ∀ us, O.params_have_types P
+          (capture (.Env tys vs') (.Forall ps (.BooleanLiteral true))) us ps =
+          O.params_have_types P (capture (.Env tys vs) (.Forall ps (.BooleanLiteral true))) us ps :=
         fun us => params_have_types_ext hO ps hps _ _ us
-      have hinst : ∀ us n d, O.params_have_types P (.Env tys vs) us ps = true →
+      have hinst : ∀ us n d, O.params_have_types P
+          (capture (.Env tys vs) (.Forall ps (.BooleanLiteral true))) us ps = true →
           ftinstance noGraph O P n (.Env tys vs) ps us b = .Ok d →
           ftinstance noGraph O P n (.Env tys vs') ps us b = .Ok d := by
         intro us n d hus hi
@@ -408,50 +446,16 @@ theorem tav_transfer (hO : O.Sound) {X : List Id} {tys : List TypeBinding} {vs v
         simp only [ftinstanceA, hcs] at hi ⊢
         rw [← ftruth_avoids (lookup_append_congr h cs) hb]
         exact hi
-      obtain ⟨_, hcase⟩ := Inox.FMono.asmC_inv hO ht
-      rcases hcase with ⟨rfl, us, hus, n, hn⟩ | ⟨rfl, hall⟩
-      · exact (Inox.FMono.asmC_false_iff hO).2 ⟨hw, us, by rw [hty]; exact hus, n, hinst us n _ hus hn⟩
-      · refine (Inox.FMono.asmC_true_iff hO).2 ⟨hw, fun us hus => ?_⟩
+      cases c with
+      | false =>
+        obtain ⟨_, us, hus, n, hn⟩ := (Inox.FLocal.asmC_false_iff hO).1 ht
+        exact (Inox.FLocal.asmC_false_iff hO).2 ⟨hw, us, by rw [hty]; exact hus, n, hinst us n _ hus hn⟩
+      | true =>
+        obtain ⟨_, hall⟩ := (Inox.FLocal.asmC_true_iff hO).1 ht
+        refine (Inox.FLocal.asmC_true_iff hO).2 ⟨hw, fun us hus => ?_⟩
         rw [hty] at hus
         obtain ⟨n, hn⟩ := hall us hus
         exact ⟨n, hinst us n _ hus hn⟩
-    · simp at hf
-
-/-- `tav X` of the expression, or of the operands of a connective of propositions. -/
-def tavR (X : List Id) (e : Expr) : Bool :=
-  tav X e || match e with
-    | .PropAnd es | .PropOr es => es.all (tav X)
-    | .PropImplies a b => tav X a && tav X b
-    | _ => false
-
-theorem tavR_transfer (hO : O.Sound) {X : List Id} {tys : List TypeBinding}
-    {vs vs' : List Binding} (h : ∀ y, y ∉ X → lookup_var vs y = lookup_var vs' y) {e : Expr}
-    (he : tavR X e = true) {m : Int} {c : Bool}
-    (ht : ftruth noGraph O P m (.Env tys vs) e = .Ok c) :
-    ftruth noGraph O P m (.Env tys vs') e = .Ok c := by
-  unfold tavR at he
-  rcases Bool.or_eq_true_iff.mp he with ha | hf
-  · exact tav_transfer hO h ha ht
-  · split at hf
-    · next es =>
-      rw [ftruthA] at ht ⊢
-      exact allA_rel (forall2_self fun a ha c' hc' =>
-        tav_transfer hO h (List.all_eq_true.mp hf a ha) hc') ht
-    · next es =>
-      rw [ftruthA] at ht ⊢
-      exact anyA_rel (forall2_self fun a ha c' hc' =>
-        tav_transfer hO h (List.all_eq_true.mp hf a ha) hc') ht
-    · next a b =>
-      simp only [Bool.and_eq_true] at hf
-      rw [ftruthA] at ht ⊢
-      cases hv : ftruthA (asmC noGraph O P) noGraph O P m (.Env tys vs) a with
-      | Ok d =>
-        have hd := tav_transfer hO h hf.1 hv
-        cases d with
-        | true => simp [hv] at ht; simp [hd]; exact tav_transfer hO h hf.2 ht
-        | false => simp [hv] at ht; simp [hd]; exact ht
-      | Stuck => simp [hv] at ht
-      | OutOfFuel => simp [hv] at ht
     · simp at hf
 
 /-! ## The quantifier over more parameters -/
@@ -462,8 +466,12 @@ def EnvInv (O : Oracle) (P : Program) (R : Expr) : Prop :=
     (∀ y, lookup_var vs y = lookup_var vs' y) →
     ftruth noGraph O P m (.Env tys vs) R = .Ok c → ftruth noGraph O P m (.Env tys vs') R = .Ok c
 
-theorem envInv_of_tavR (hO : O.Sound) {R : Expr} (h : tavR [] R = true) : EnvInv O P R :=
-  fun _ _ _ _ _ hl ht => tavR_transfer hO (X := []) (fun y _ => hl y) h ht
+/-- Truth reads only the values of the free variables, in whatever order the environment binds
+them. -/
+theorem envInv (R : Expr) : EnvInv O P R := fun m tys _ _ _ hl ht => by
+  rw [← (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 R (Nat.lt_succ_self _) m tys _ _
+    fun z _ => hl z]
+  exact ht
 
 /-- The quantifier over `x :: xr` of `S` is the quantifier over `x :: xr ++ zs` of `R`, where `S`
 holds where `R` holds for all values of `zs`, and fails where `R` fails for some. -/
@@ -482,9 +490,20 @@ theorem qext (hO : O.Sound) {x : Id} {T : Ty} {xr zs : List Param} {S R : Expr}
   rw [Inox.FMono.ftruth_forall] at ht ⊢
   cases env with
   | Env tys vars =>
-  obtain ⟨hwo, hcase⟩ := Inox.FMono.asmC_inv hO ht
+  obtain ⟨hwo, hcase⟩ := Inox.FLocal.asmC_inv hO ht
   have hxzs := simplePs_append xr zs hxr hzs
-  have hwm : ∀ us, O.WF (.params_have_types P (.Env tys vars) us (.Param x T :: (xr ++ zs))) := by
+  -- The types of the parameters read the variables that the type of `x` reads.
+  obtain ⟨E, hE⟩ : ∃ E, capture (.Env tys vars) (.Forall (.Param x T :: xr) (.BooleanLiteral true))
+      = E := ⟨_, rfl⟩
+  rw [hE] at hwo hcase
+  have heq : capture (.Env tys vars) (.Forall (.Param x T :: (xr ++ zs)) (.BooleanLiteral true))
+      = E := by
+    rw [← hE]
+    simp only [capture, Inox.Local.trim_eq]
+    congr 3
+    funext z
+    simp [occurs_free, occurs_free_params, occurs_simplePs z _ hxr, occurs_simplePs z _ hxzs]
+  have hwm : ∀ us, O.WF (.params_have_types P E us (.Param x T :: (xr ++ zs))) := by
     intro us
     cases us with
     | nil => wf_leaf
@@ -492,8 +511,8 @@ theorem qext (hO : O.Sound) {x : Id} {T : Ty} {xr zs : List Param} {S R : Expr}
       exact Oracle.WF.params_cons (head_wf_inhab hO hin hwo)
         (simplePs_wf (O := O) (Q := P) _ hxzs _ _)
   have hty : ∀ u vs ws, vs.length = xr.length → ∀ E2,
-      O.params_have_types P (.Env tys vars) (u :: (vs ++ ws)) (.Param x T :: (xr ++ zs)) =
-        (O.params_have_types P (.Env tys vars) (u :: vs) (.Param x T :: xr) &&
+      O.params_have_types P E (u :: (vs ++ ws)) (.Param x T :: (xr ++ zs)) =
+        (O.params_have_types P E (u :: vs) (.Param x T :: xr) &&
           O.params_have_types P E2 ws zs) := by
     intro u vs ws hl E2
     rw [pht_cons hO (hwm _), pht_cons hO (hwo _), pht_append hO xr zs hxr hzs _ E2 vs ws hl,
@@ -527,10 +546,11 @@ theorem qext (hO : O.Sound) {x : Id} {T : Ty} {xr zs : List Param} {S R : Expr}
       simp only [ftinstanceA, hB] at hm
       obtain ⟨ws, hws, m', hm'⟩ := hF m _ hm
       have hlw := params_length hO hws
-      refine (Inox.FMono.asmC_false_iff hO).2 ⟨hwm, u :: (vs ++ ws), ?_, m',
+      refine (Inox.FLocal.asmC_false_iff hO).2 ⟨by rw [heq]; exact hwm, u :: (vs ++ ws), ?_, m',
         hinst u vs ws B m' false hB hlw hm'⟩
-      rw [hty u vs ws hl' (.Env tys (append_env B vars)), hus, hws, Bool.and_self]
-  · refine (Inox.FMono.asmC_true_iff hO).2 ⟨hwm, fun us hus => ?_⟩
+      rw [heq, hty u vs ws hl' (.Env tys (append_env B vars)), hus, hws, Bool.and_self]
+  · refine (Inox.FLocal.asmC_true_iff hO).2 ⟨by rw [heq]; exact hwm, fun us hus => ?_⟩
+    rw [heq] at hus
     have hl := params_length hO hus
     cases us with
     | nil => simp at hl

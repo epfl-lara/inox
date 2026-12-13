@@ -96,32 +96,63 @@ def fkLam (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γt : List 
       | some (ps', b', h') => Inox.Lowered.exprEq 1000 (.Lambda ps b) (.Lambda ps' b') && h == h'
       | none => false) &&
     n == ps.length && tysEqB (param_types ps) (kindTys R L (.fn h n)) &&
-    (param_types ps).all intOrBool && arrowTyB (tyE D S Γt (.Variable c))
+    (param_types ps).all intOrBool && arrowTyB (tyE D S Γt (.Variable c)) &&
+    (L.la.lookup c).isNone
   | _, _, _ => false
 
 theorem fkLam_spec {R : InputRead} {L : Link} {D : List Data} {S : List Sig} {Γt : List (Id × Ty)}
     {a a' : Expr} {k : LK} (h : fkLam R L D S Γt a a' k = true) :
     ∃ ps b c h, a = .Lambda ps b ∧ a' = .Variable c ∧ k = .fn h ps.length ∧
       L.lm.lookup c = some (ps, b, h) ∧ param_types ps = kindTys R L k ∧
-      (∀ T ∈ param_types ps, intOrBool T = true) ∧ arrowTyB (tyE D S Γt a') = true := by
+      (∀ T ∈ param_types ps, intOrBool T = true) ∧ arrowTyB (tyE D S Γt a') = true ∧
+      L.la.lookup c = none := by
   match a, a', k, h with
   | .Lambda ps b, .Variable c, .fn g n, h =>
-    simp only [fkLam, Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
-    obtain ⟨⟨⟨⟨hm, rfl⟩, hTs⟩, hib⟩, harr⟩ := h
+    simp only [fkLam, Bool.and_eq_true, beq_iff_eq, List.all_eq_true,
+      Option.isNone_iff_eq_none] at h
+    obtain ⟨⟨⟨⟨⟨hm, rfl⟩, hTs⟩, hib⟩, harr⟩, hla⟩ := h
     split at hm
     · next ps' b' h' hl =>
       simp only [Bool.and_eq_true, beq_iff_eq] at hm
       obtain ⟨he, rfl⟩ := hm
       cases Inox.Lowered.exprEq_eq _ _ _ he
-      exact ⟨ps, b, c, g, rfl, rfl, rfl, hl, tysEqB_eq hTs, hib, harr⟩
+      exact ⟨ps, b, c, g, rfl, rfl, rfl, hl, tysEqB_eq hTs, hib, harr, hla⟩
+    · cases hm
+
+/-- Whether the operand `a` of an extensional equality, lowered to `a'` at the kind `k`, is a
+lambda whose closures' codes the link names by the variable `a'` of the query (`Link.lc`), at the
+kind of the codes of its dispatcher, whose parameters are those of the lambda. -/
+def fkLamC (R : InputRead) (L : Link) : Expr → Expr → LK → Bool
+  | .Lambda ps b, .Variable c, .code h =>
+    (match L.lc.lookup c with
+      | some (ps', b', h') => Inox.Lowered.exprEq 1000 (.Lambda ps b) (.Lambda ps' b') && h == h'
+      | none => false) &&
+    tysEqB (param_types ps) (kindTys R L (.code h)) && (L.la.lookup c).isNone
+  | _, _, _ => false
+
+theorem fkLamC_spec {R : InputRead} {L : Link} {a a' : Expr} {k : LK}
+    (h : fkLamC R L a a' k = true) :
+    ∃ ps b c h, a = .Lambda ps b ∧ a' = .Variable c ∧ k = .code h ∧
+      L.lc.lookup c = some (ps, b, h) ∧ param_types ps = kindTys R L k ∧
+      L.la.lookup c = none := by
+  match a, a', k, h with
+  | .Lambda ps b, .Variable c, .code g, h =>
+    simp only [fkLamC, Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at h
+    obtain ⟨⟨hm, hTs⟩, hla⟩ := h
+    split at hm
+    · next ps' b' h' hl =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hm
+      obtain ⟨he, rfl⟩ := hm
+      cases Inox.Lowered.exprEq_eq _ _ _ he
+      exact ⟨ps, b, c, g, rfl, rfl, rfl, hl, tysEqB_eq hTs, hla⟩
     · cases hm
 
 /-- The operands of extensional equalities that the link lowers: the variables of `fkL` that
-`lowersCheck` lowers, and the lambdas of `fkLam`. -/
+`lowersCheck` lowers, the lambdas of `fkLam`, and those of `fkLamC`. -/
 def fkA (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γt : List (Id × Ty))
     (a a' : Expr) (k : LK) : Bool :=
   fkL R L D S Γt a a' k && Inox.Lowered.lowersCheck (L.sig R) 1000 (L.ctx R) a a' k ||
-    fkLam R L D S Γt a a' k
+    fkLam R L D S Γt a a' k || fkLamC R L a a' k
 
 /-- `fkA` where the input has extensional equalities of function values: where it hasn't, there
 are none to lower. -/

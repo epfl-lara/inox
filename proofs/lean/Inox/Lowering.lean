@@ -25,8 +25,12 @@ where `v` is a value of its sort that Logos reads, `0` or `false`, in place of t
 checker's `(error S')`: the terms of a source are read by Logos. An error of another sort is
 refused.
 
-It refuses a symbol of which the session has no symbol or several, and lambdas,
-bags and string operations, which it doesn't lower.
+A lambda, which a source has under a quantifier whose instances name it by a symbol of theirs,
+is lowered to the lambda of its parameters, of the lowered sorts, and of its lowered body. Only the
+meaning of the literal of the quantifier mentions it, which the checker doesn't read.
+
+It refuses a symbol of which the session has no symbol or several, and bags and string
+operations, which it doesn't lower.
 -/
 
 namespace Inox.Lowering
@@ -486,6 +490,10 @@ where
         | some g => mkImplies g body
         | none => body
       pure (.expr [.atom "forall", .expr lowered, body])
+    | .expr [.atom "lambda", .expr bs, body] => do
+      let bs ← bindings bs
+      let lowered ← bs.mapM fun (x, s) => do pure (Sexp.expr [.atom x, ← t.lowerSort s])
+      pure (.expr [.atom "lambda", .expr lowered, ← lower (bound.insertMany (bs.map (·.1))) body])
     | .expr [.atom "exists", .expr bs, body] => do
       let bs ← bindings bs
       let lowered ← bs.mapM fun (x, s) => do pure (Sexp.expr [.atom x, ← t.lowerSort s])
