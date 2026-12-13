@@ -41,6 +41,7 @@ private object VikIntegrationTests {
       "division-by-zero-is-infeasible",
       "division-by-zero-under-assume-checked",
       "failing-lambdas-fail-when-applied",
+      "quantifiers-with-failing-instances", // Vik returns Unknown for a satisfiable query.
       "real-division-by-zero-is-infeasible",
     ),
     "QuantifiersSuite" -> OrderedSet(
