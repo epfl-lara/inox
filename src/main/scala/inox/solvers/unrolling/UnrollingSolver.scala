@@ -474,6 +474,10 @@ abstract class AbstractUnrollingSolver private
     * unfolding with the values of the model fixed (see [[Check.unfoldEvaluated]]). */
   protected val evalUnfoldingClauses: Int = 20000
   protected val evalUnfoldingChecks: Int = 20
+  /** The most rounds of the unfolding of an evaluation: the values of the symbols that the model
+    * gives, but that the evaluation doesn't compute (as the results of calls in branches that it
+    * doesn't take), can lead the rounds past the calls that it makes (see [[Check.unfoldEvaluated]]). */
+  protected val evalUnfoldingRounds: Int = 32
 
   trait ModelWrapper {
     def modelEval(elem: Encoded, tpe: t.Type): Option[t.Expr]
@@ -2271,7 +2275,7 @@ abstract class AbstractUnrollingSolver private
       var evalRounds = 0
       var evaluating = true
       context.timers.solvers.unrolling.evaluation.run {
-        while (evaluating && withinBudget) {
+        while (evaluating && withinBudget && evalRounds < evalUnfoldingRounds) {
           val path = templates.unfolding.pendingBlockers.filter(valuation.holds).toOrderedSet
           val before = clauses.size
           evaluating = path.nonEmpty && unrollOn(path)
