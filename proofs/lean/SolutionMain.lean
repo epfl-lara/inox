@@ -158,6 +158,9 @@ structure Read where
   inputSets : Thunk (Except String Inox.Joined.InputRead)
   inputMsets : Thunk (Except String Inox.Joined.InputRead)
   inputGen : Thunk (Except String Inox.Joined.InputRead)
+  /-- the input read with the steps of its simplifications as they are written, which rewrite
+  only the constraints that don't compare functions, so that those are linked as they are -/
+  inputPlain : Thunk (Except String Inox.Joined.InputRead)
   /-- where `steps` closes the typings of the counterexamples through their unrolling, the terms
   as they are without, which `no_input_solution` is also tried with -/
   plainSteps : Option (Thunk (Except String TermSteps)) := none
@@ -374,7 +377,8 @@ def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
     { logos, accepted, steps, cover, flags, input := Inox.Joined.readInput certificate,
       inputSets := Thunk.mk fun _ => Inox.Joined.readInput certificate true,
       inputMsets := Thunk.mk fun _ => Inox.Joined.readInput certificate true true,
-        inputGen := Thunk.mk fun _ => Inox.Joined.readInput certificate true false true }
+      inputGen := Thunk.mk fun _ => Inox.Joined.readInput certificate true false true,
+      inputPlain := Thunk.mk fun _ => Inox.Joined.readInput certificate false false false false }
   { d.withSteps steps with plainSteps }
 
 /-- The readings of a certificate: without tuples, and, where its table names datatypes of
@@ -567,7 +571,9 @@ def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.J
   | .error why, some _ => (false, 0, s!"the input isn't read: {why}")
 
 /-- `joinedAt` of the input as it is read, or, where that trusts something, of the input read
-with the kinds of sets and maps for the parameters and the results of its functions, where it
+with the steps of its simplifications as they are written, where that trusts less or doesn't
+trust the lowering, or of the
+input read with the kinds of sets and maps for the parameters and the results of its functions, where it
 has such kinds and that trusts less, or, where that still trusts something, of the input read
 with the kinds of sets related member by member, where it has sets and that trusts less, or,
 where that still trusts something, of the input read with the kinds of datatypes for the instances
@@ -576,7 +582,12 @@ def joinedRead (certificate : Logos.Sexp) (d : Read)
     (heuristic : Bool := false) : Bool × Nat × String :=
   let better (c best : Bool × Nat × String) := if c.1 && (!best.1 || c.2.1 < best.2.1) then c else best
   let done (best : Bool × Nat × String) := best.1 && best.2.1 == 0
-  let a := joinedAt certificate d d.input heuristic
+  let a0 := joinedAt certificate d d.input heuristic
+  let a := if a0.1 && a0.2.1 == 0 then a0 else
+    let p := joinedAt certificate d d.inputPlain.get heuristic
+    -- trusting the lowering is worse than trusting facts of a query that the input is linked to
+    let lowers (x : Bool × Nat × String) := x.2.2.startsWith "the input has no solution, trusting its lowering"
+    if p.1 && (!a0.1 || p.2.1 < a0.2.1 || (lowers a0 && !lowers p)) then p else a0
   let differs := match d.inputSets.get with
     | .ok R => R.sigs.any fun (_, ks, k) =>
       (k :: ks).any fun | .set _ | .map _ _ => true | _ => false

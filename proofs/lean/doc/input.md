@@ -402,7 +402,10 @@ with components, fields or elements that do) as the extensional equality of
 the semantics, the proposition `ExtEquals`, and the connectives, conditionals
 and assumptions over such a proposition as propositional ones, as it does
 those over quantifiers ([`PropRead.lean`](../Inox/PropRead.lean)). A
-constraint then holds where its truth (`ftruth`) is true, as any other.
+constraint then holds where its truth (`ftruth`) is true, as any other. The
+steps of its simplification are read the same way, the variables that their
+quantifiers and lambdas bind of the types of their parameters, so that they
+rewrite the constraint as it is read.
 
 The theorems of the check are of the program of the certificate with either
 equality of functions (`programWithR … fe`). The program that doesn't compare

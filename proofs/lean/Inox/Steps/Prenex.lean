@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Steps.Quant
+import Inox.Steps.RenameLam
 
 /-!
 # Steps of the rule `prenex`
@@ -15,15 +16,18 @@ propositions the one of Booleans of the same operands (`toBool`).
 A lift is `Quant.qext`, where the connective holds as it does for all values of the lifted
 parameters, and fails as it does for some (`and_lift`, `or_lift`, `imp_lift`): its other operands
 don't read the new names, and the body of the lifted quantifier holds or fails as it does where
-its parameters are renamed (`Quant.inst_rename`). The conjunction is evaluated in order, so where
-an operand before the quantifier fails, so does the conjunction for some values of the lifted
-parameters, since their types have values; where the quantifier holds, the conjunction is that
-of the operands after it.
+its parameters are renamed (`Quant.inst_rename`, or, for a proposition with lambdas that capture
+them, `RenameLam.inst_renamesP`). The conjunction is evaluated in order, so where an operand before
+the quantifier fails, so does the conjunction for some values of the lifted parameters, since
+their types have values; where the quantifier holds, the conjunction is that of the operands
+after it. The parameters of the lambdas of such a body get new names (`RenameLam.rsubsts`), so the
+lifted body is the one of the step up to the names of those parameters (`RenameLam.renP`).
 -/
 
 namespace Inox.Steps.Prenex
 
 open Inox.Semantics Inox.Simplified Inox.Lowered Inox.Steps.Drop Inox.Merged Inox.Steps.Quant
+open Inox.Steps.RenameLam
 
 /-- The first quantifier among `es`, with the operands before and after it. -/
 def splitForall : List Expr → Option (List Expr × List Param × Expr × List Expr)
@@ -55,12 +59,12 @@ theorem splitForall_eq : ∀ {es pre : List Expr} {zs : List Param} {b : Expr} {
 `b` into the quantifier over `x :: xr`, where `zs` are named `ys` and `b` is `b'`. -/
 def liftOK (x : Id) (T : Ty) (xr zs : List Param) (ys : List Id) (b b' : Expr) : Bool :=
   simplePs xr && inhab xr && simplePs zs &&
-    (param_ids (.Param x T :: xr)).all (fun y => !ys.contains y) && renames zs ys b b'
+    (param_ids (.Param x T :: xr)).all (fun y => !ys.contains y) && renOK zs ys b b'
 
 theorem liftOK_spec {x : Id} {T : Ty} {xr zs : List Param} {ys : List Id} {b b' : Expr}
     (h : liftOK x T xr zs ys b b' = true) :
     simplePs xr = true ∧ inhab xr = true ∧ simplePs zs = true ∧
-      (∀ y ∈ param_ids (.Param x T :: xr), y ∉ ys) ∧ renames zs ys b b' = true := by
+      (∀ y ∈ param_ids (.Param x T :: xr), y ∉ ys) ∧ renOK zs ys b b' = true := by
   unfold liftOK at h
   simp only [Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h
@@ -76,7 +80,8 @@ def lift1 (ps : List Param) (body : Expr) (names : List Id) : Option (List Param
     | .PropAnd es =>
       match splitForall es with
       | some (pre, zs, b, post) =>
-        match substs ((param_ids zs).zip (names.take zs.length)) b with
+        match substs ((param_ids zs).zip (names.take zs.length)) b <|>
+            rsubsts ((param_ids zs).zip (names.take zs.length)) 1000 b with
         | some b' =>
           if liftOK x T xr zs (names.take zs.length) b b' && inhab zs &&
               (pre ++ post).all (tav (names.take zs.length)) then
@@ -87,7 +92,8 @@ def lift1 (ps : List Param) (body : Expr) (names : List Id) : Option (List Param
     | .PropOr es =>
       match es.reverse with
       | .Forall zs b :: rpre =>
-        match substs ((param_ids zs).zip (names.take zs.length)) b with
+        match substs ((param_ids zs).zip (names.take zs.length)) b <|>
+            rsubsts ((param_ids zs).zip (names.take zs.length)) 1000 b with
         | some b' =>
           if liftOK x T xr zs (names.take zs.length) b b' &&
               rpre.all (tav (names.take zs.length)) then
@@ -96,7 +102,8 @@ def lift1 (ps : List Param) (body : Expr) (names : List Id) : Option (List Param
         | none => none
       | _ => none
     | .PropImplies a (.Forall zs b) =>
-      match substs ((param_ids zs).zip (names.take zs.length)) b with
+      match substs ((param_ids zs).zip (names.take zs.length)) b <|>
+            rsubsts ((param_ids zs).zip (names.take zs.length)) 1000 b with
       | some b' =>
         if liftOK x T xr zs (names.take zs.length) b b' && tav (names.take zs.length) a then
           some (.Param x T :: (xr ++ rn zs (names.take zs.length)), .PropImplies a b')
@@ -136,18 +143,19 @@ def prenexGo : Nat → List Param → Expr → List Id → List Param × Expr
 the names of the parameters of `t'`, and the connective may become the one of Booleans. -/
 def prenexCheck (Fs : List Fact) (t t' : Expr) : Bool :=
   match t, t' with
-  | .Forall ps body, .Forall ps' _ =>
+  | .Forall ps body, .Forall ps' B' =>
     let r := prenexGo 64 ps body ((param_ids ps').drop ps.length)
     exprEq 1000 (.Forall r.1 r.2) t' ||
       (toBool ((primVars Fs).filter fun x => !(param_ids r.1).contains x) r.2).any
-        (fun b => exprEq 1000 (.Forall r.1 b) t')
+        (fun b => exprEq 1000 (.Forall r.1 b) t') ||
+      (paramsEq 1000 r.1 ps' && renP [] 1000 r.2 B')
   | _, _ => false
 
 section
 variable {O : Oracle} {P : Program}
 
 theorem and_lift (hO : O.Sound) {pre post : List Expr} {zs : List Param} {ys : List Id}
-    {b b' : Expr} (hn : renames zs ys b b' = true) (hzs : simplePs zs = true)
+    {b b' : Expr} (hn : renOK zs ys b b' = true) (hzs : simplePs zs = true)
     (hin : inhab zs = true) (hpp : ∀ a ∈ pre ++ post, tav ys a = true) :
     (∀ m E, ftruth noGraph O P m E (.PropAnd (pre ++ .Forall zs b :: post)) = .Ok true → ∀ ws,
       O.params_have_types P E ws (rn zs ys) = true →
@@ -155,7 +163,7 @@ theorem and_lift (hO : O.Sound) {pre post : List Expr} {zs : List Param} {ys : L
     (∀ m E, ftruth noGraph O P m E (.PropAnd (pre ++ .Forall zs b :: post)) = .Ok false → ∃ ws,
       O.params_have_types P E ws (rn zs ys) = true ∧
         ∃ m', ftinstance noGraph O P m' E (rn zs ys) ws (.PropAnd (pre ++ b' :: post)) = .Ok false) := by
-  have hly := renames_len hn
+  have hly := renOK_len hn
   constructor
   · intro m E h ws hws
     have hws0 : O.params_have_types P E ws zs = true := by
@@ -168,7 +176,7 @@ theorem and_lift (hO : O.Sound) {pre post : List Expr} {zs : List Param} {ys : L
     rw [Inox.FMono.ftruth_forall] at hq'
     obtain ⟨m1, hm1⟩ := ((Inox.FLocal.asmC_true_iff hO).1 hq').2 ws
       ((Inox.Merged.params_have_types_ext hO zs hzs _ _ ws).trans hws0)
-    have hb' := inst_rename hn hl hm1
+    have hb' := inst_renOK hO hn hl hm1
     rw [hE] at hb'
     refine ⟨max m m1, ?_⟩
     rw [hE, ftruthA]
@@ -211,12 +219,12 @@ theorem and_lift (hO : O.Sound) {pre post : List Expr} {zs : List Param} {ys : L
     exact allA_rel (f2_mid (fun a ha c hc => tmono hO (show m ≤ max m m1 by omega)
         (htr a m c (hpp a ha) hc))
       (fun c hc => by
-        have hb' := inst_rename hn hl (hrel c hc)
+        have hb' := inst_renOK hO hn hl (hrel c hc)
         rw [hE] at hb'
         exact tmono hO (show m1 ≤ max m m1 by omega) hb')) h
 
 theorem or_lift (hO : O.Sound) {pre : List Expr} {zs : List Param} {ys : List Id}
-    {b b' : Expr} (hn : renames zs ys b b' = true) (hzs : simplePs zs = true)
+    {b b' : Expr} (hn : renOK zs ys b b' = true) (hzs : simplePs zs = true)
     (hpp : ∀ a ∈ pre, tav ys a = true) :
     (∀ m E, ftruth noGraph O P m E (.PropOr (pre ++ [.Forall zs b])) = .Ok true → ∀ ws,
       O.params_have_types P E ws (rn zs ys) = true →
@@ -224,7 +232,7 @@ theorem or_lift (hO : O.Sound) {pre : List Expr} {zs : List Param} {ys : List Id
     (∀ m E, ftruth noGraph O P m E (.PropOr (pre ++ [.Forall zs b])) = .Ok false → ∃ ws,
       O.params_have_types P E ws (rn zs ys) = true ∧
         ∃ m', ftinstance noGraph O P m' E (rn zs ys) ws (.PropOr (pre ++ [b'])) = .Ok false) := by
-  have hly := renames_len hn
+  have hly := renOK_len hn
   have hpp' : ∀ a ∈ pre ++ [], tav ys a = true := fun a ha => hpp a (by simpa using ha)
   constructor
   · intro m E h ws hws
@@ -238,7 +246,7 @@ theorem or_lift (hO : O.Sound) {pre : List Expr} {zs : List Param} {ys : List Id
       rw [Inox.FMono.ftruth_forall] at hq'
       obtain ⟨m1, hm1⟩ := ((Inox.FLocal.asmC_true_iff hO).1 hq').2 ws
         ((Inox.Merged.params_have_types_ext hO zs hzs _ _ ws).trans hws0)
-      have hb' := inst_rename hn hl hm1
+      have hb' := inst_renOK hO hn hl hm1
       rw [hE] at hb'
       refine ⟨max m m1, ?_⟩
       rw [hE, ftruthA]
@@ -261,7 +269,7 @@ theorem or_lift (hO : O.Sound) {pre : List Expr} {zs : List Param} {ys : List Id
     have hws0 : O.params_have_types P E ws zs = true := (Inox.Merged.params_have_types_ext hO zs hzs _ _ ws).trans hws0
     have hl := params_length hO hws0
     obtain ⟨E'', hE, htr⟩ := inst_env (P := P) hO hly E hl
-    have hb' := inst_rename hn hl hm1
+    have hb' := inst_renOK hO hn hl hm1
     rw [hE] at hb'
     refine ⟨ws, by rw [pht_rn hO zs ys hzs hly]; exact hws0, max m m1, ?_⟩
     rw [hE, ftruthA]
@@ -273,14 +281,14 @@ theorem or_lift (hO : O.Sound) {pre : List Expr} {zs : List Param} {ys : List Id
         exact tmono hO (show m1 ≤ max m m1 by omega) hb')) h
 
 theorem imp_lift (hO : O.Sound) {a : Expr} {zs : List Param} {ys : List Id} {b b' : Expr}
-    (hn : renames zs ys b b' = true) (hzs : simplePs zs = true) (ha : tav ys a = true) :
+    (hn : renOK zs ys b b' = true) (hzs : simplePs zs = true) (ha : tav ys a = true) :
     (∀ m E, ftruth noGraph O P m E (.PropImplies a (.Forall zs b)) = .Ok true → ∀ ws,
       O.params_have_types P E ws (rn zs ys) = true →
         ∃ m', ftinstance noGraph O P m' E (rn zs ys) ws (.PropImplies a b') = .Ok true) ∧
     (∀ m E, ftruth noGraph O P m E (.PropImplies a (.Forall zs b)) = .Ok false → ∃ ws,
       O.params_have_types P E ws (rn zs ys) = true ∧
         ∃ m', ftinstance noGraph O P m' E (rn zs ys) ws (.PropImplies a b') = .Ok false) := by
-  have hly := renames_len hn
+  have hly := renOK_len hn
   constructor
   · intro m E h ws hws
     have hws0 : O.params_have_types P E ws zs = true := by
@@ -297,7 +305,7 @@ theorem imp_lift (hO : O.Sound) {a : Expr} {zs : List Param} {ys : List Id} {b b
         rw [Inox.FMono.ftruth_forall] at h
         obtain ⟨m1, hm1⟩ := ((Inox.FLocal.asmC_true_iff hO).1 h).2 ws
           ((Inox.Merged.params_have_types_ext hO zs hzs _ _ ws).trans hws0)
-        have hb' := inst_rename hn hl hm1
+        have hb' := inst_renOK hO hn hl hm1
         rw [hE] at hb'
         refine ⟨max m m1, ?_⟩
         rw [hE, ftruthA, tmono hO (show m ≤ max m m1 by omega) hd]
@@ -322,7 +330,7 @@ theorem imp_lift (hO : O.Sound) {a : Expr} {zs : List Param} {ys : List Id} {b b
         have hl := params_length hO hws0
         obtain ⟨E'', hE, htr⟩ := inst_env (P := P) hO hly E hl
         have hd := htr a m true ha hv
-        have hb' := inst_rename hn hl hm1
+        have hb' := inst_renOK hO hn hl hm1
         rw [hE] at hb'
         refine ⟨ws, by rw [pht_rn hO zs ys hzs hly]; exact hws0, max m m1, ?_⟩
         rw [hE, ftruthA, tmono hO (show m ≤ max m m1 by omega) hd]
@@ -354,7 +362,7 @@ theorem lift1_sound (hO : O.Sound) {ps : List Param} {body : Expr} {names : List
             simp only [Bool.and_eq_true] at hc
             obtain ⟨⟨hok, hin⟩, hpp⟩ := hc
             obtain ⟨hxr, hinx, hzs, hd, hn⟩ := liftOK_spec hok
-            have hly := renames_len hn
+            have hly := renOK_len hn
             rw [splitForall_eq hsp] at ht
             obtain ⟨hT, hF⟩ := and_lift hO hn hzs hin (fun a ha => List.all_eq_true.mp hpp a ha)
             exact qext hO hxr hinx (rn_simple zs _ hzs) (by rw [rn_ids zs _ hly]; exact hd)
@@ -374,7 +382,7 @@ theorem lift1_sound (hO : O.Sound) {ps : List Param} {body : Expr} {names : List
             simp only [Bool.and_eq_true] at hc
             obtain ⟨hok, hpp⟩ := hc
             obtain ⟨hxr, hinx, hzs, hd, hn⟩ := liftOK_spec hok
-            have hly := renames_len hn
+            have hly := renOK_len hn
             have hes : es = rpre.reverse ++ [.Forall zs b] := by
               rw [← List.reverse_reverse es, hrev, List.reverse_cons]
             rw [hes] at ht
@@ -395,7 +403,7 @@ theorem lift1_sound (hO : O.Sound) {ps : List Param} {body : Expr} {names : List
           simp only [Bool.and_eq_true] at hc
           obtain ⟨hok, ha⟩ := hc
           obtain ⟨hxr, hinx, hzs, hd, hn⟩ := liftOK_spec hok
-          have hly := renames_len hn
+          have hly := renOK_len hn
           obtain ⟨hT, hF⟩ := imp_lift hO hn hzs ha
           exact qext hO hxr hinx (rn_simple zs _ hzs) (by rw [rn_ids zs _ hly]; exact hd)
             (envInv _) hT hF ht
@@ -572,33 +580,41 @@ theorem prenexCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List F
   intro fuel env r hFs ht
   unfold prenexCheck at h
   split at h
-  · next ps body ps' _ =>
+  · next ps body ps' B' =>
     obtain ⟨m, hm⟩ := prenexGo_sound hO 64 ps body ((param_ids ps').drop ps.length) fuel env r ht
-    rcases Bool.or_eq_true_iff.mp h with he | he
-    · exact ⟨m, by rw [← exprEq_eq _ _ _ he]; exact hm⟩
-    · obtain ⟨b, hb, he⟩ := any_some he
-      refine ⟨m, ?_⟩
-      rw [← exprEq_eq _ _ _ he]
+    rcases Bool.or_eq_true_iff.mp h with h | he
+    · rcases Bool.or_eq_true_iff.mp h with he | he
+      · exact ⟨m, by rw [← exprEq_eq _ _ _ he]; exact hm⟩
+      · obtain ⟨b, hb, he⟩ := any_some he
+        refine ⟨m, ?_⟩
+        rw [← exprEq_eq _ _ _ he]
+        cases env with
+        | Env tys vars =>
+        refine forall_body hO (fun bs m' c hk hB => toBool_truth hb (fun x hx => ?_) hB) hm
+        obtain ⟨hx, hxn⟩ := List.mem_filter.mp hx
+        have hxn : x ∉ Inox.Scoped.bkeys bs := by rw [hk]; simpa using hxn
+        obtain ⟨f, hf, hfx⟩ := List.mem_filterMap.mp hx
+        cases f with
+        | prim y =>
+          simp only [Option.some.injEq] at hfx
+          subst hfx
+          obtain ⟨w, hl, hp⟩ := hFs _ hf
+          exact ⟨w, by simp only [env_vars] at hl ⊢; rw [lookup_append_out bs vars _ hxn]; exact hl, hp⟩
+        | typed y T =>
+          obtain ⟨w, hl, ht⟩ := hFs _ hf
+          have hp : primValue w = true := by
+            cases T <;> simp at hfx <;> cases ht <;> rfl
+          have hyx : y = x := by cases T <;> simp at hfx <;> exact hfx
+          subst hyx
+          exact ⟨w, by simp only [env_vars] at hl ⊢; rw [lookup_append_out bs vars _ hxn]; exact hl, hp⟩
+        | _ => simp at hfx
+    · -- the lifted body is the body of `t'` up to the names of the parameters of its lambdas
+      simp only [Bool.and_eq_true] at he
+      rw [← paramsEq_eq he.1]
       cases env with
       | Env tys vars =>
-      refine forall_body hO (fun bs m' c hk hB => toBool_truth hb (fun x hx => ?_) hB) hm
-      obtain ⟨hx, hxn⟩ := List.mem_filter.mp hx
-      have hxn : x ∉ Inox.Scoped.bkeys bs := by rw [hk]; simpa using hxn
-      obtain ⟨f, hf, hfx⟩ := List.mem_filterMap.mp hx
-      cases f with
-      | prim y =>
-        simp only [Option.some.injEq] at hfx
-        subst hfx
-        obtain ⟨w, hl, hp⟩ := hFs _ hf
-        exact ⟨w, by simp only [env_vars] at hl ⊢; rw [lookup_append_out bs vars _ hxn]; exact hl, hp⟩
-      | typed y T =>
-        obtain ⟨w, hl, ht⟩ := hFs _ hf
-        have hp : primValue w = true := by
-          cases T <;> simp at hfx <;> cases ht <;> rfl
-        have hyx : y = x := by cases T <;> simp at hfx <;> exact hfx
-        subst hyx
-        exact ⟨w, by simp only [env_vars] at hl ⊢; rw [lookup_append_out bs vars _ hxn]; exact hl, hp⟩
-      | _ => simp at hfx
+      exact ⟨m, forall_body hO (fun bs m' c _ hB => by
+        rw [← renP_truth hO (fun _ h => by simp at h) 1000 _ _ he.2 m']; exact hB) hm⟩
   · cases h
 
 end Inox.Steps.Prenex

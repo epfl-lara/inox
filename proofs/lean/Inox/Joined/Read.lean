@@ -3160,6 +3160,24 @@ def sexpReplace (ps : List (Sexp × Sexp)) : Nat → Sexp → Sexp
       | .expr items => .expr (items.map (sexpReplace ps n))
       | s => s
 
+/-- The variables that the quantifiers, lambdas and lets of `e` bind, with the types of the
+parameters, `n` deep. -/
+def binders : Nat → Expr → List (Id × Ty)
+  | 0, _ => []
+  | n + 1, e =>
+    let go := binders n
+    let goL (es : List Expr) := es.attach.flatMap fun ⟨x, _⟩ => go x
+    match e with
+    | .Forall ps b | .Lambda ps b => ps.map (fun | .Param x T => (x, T)) ++ go b
+    | .Let _ a b | .Equals a b | .ExtEquals a b | .Implies a b | .PropImplies a b
+    | .Assume a b | .PropAssume a b | .PropEquals a b => go a ++ go b
+    | .Not a | .PropNot a => go a
+    | .IfExpr c a b | .PropIf c a b => go c ++ go a ++ go b
+    | .And es | .Or es | .PropAnd es | .PropOr es | .Tuple es | .ADT _ _ es
+    | .FunctionInvocation _ _ es => goL es
+    | .Application f es => go f ++ goL es
+    | _ => []
+
 /-- The source expressions of the simplifications, with their steps, whose symbols are those of
 the sources. The names that the solver gives their subterms don't matter, since the steps are
 checked on the expressions as they are read.
@@ -3439,9 +3457,12 @@ over the sorts that are read, that of a datatype or that of the invariant of a d
 is the function `s$inv` of the datatype `s`, and every constraint is read. With `setKinds`, the
 parameters and the results of the functions of sets and maps have the kinds of sets and maps,
 of sets related member by member with `msets`. With `genData`, the parameters and the results of
-the instances of datatypes with type parameters have the kinds of their datatypes. -/
+the instances of datatypes with type parameters have the kinds of their datatypes. With
+`propSteps`, the steps of the simplifications are read with extensional equalities as the
+constraints are, so that they rewrite the constraints that compare functions; without, they are
+read as they are written, and rewrite only the others. -/
 def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := false)
-    (genData : Bool := false) :
+    (genData : Bool := false) (propSteps : Bool := true) :
     Except String InputRead := do
   let input := sectionOf certificate "input"
   let symbols := input.flatMap fun | .expr (.atom "symbols" :: rows) => rows | _ => []
@@ -3732,6 +3753,11 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
     | .FunDef g tps ps b =>
       (FunDef.FunDef g tps ps (prop (ps.zip f.sorts |>.filterMap fun (x, s) =>
         (Inox.Input.readSortTy f.ctx f.tparams 100 s).map (x, ·)) b), sig)
+  -- the steps of a simplification are read as the constraint is, the variables that their
+  -- quantifiers and lambdas bind of the types of their parameters
+  let propSimp : Expr × List Step → Expr × List Step := fun (e, ss) =>
+    let Γs := Γq ++ (e :: ss.map (·.result)).flatMap (binders 1000)
+    (prop Γq e, ss.map fun s => { s with result := prop Γs s.result })
   pure
     { funs := read.map (·.1) ++ invFuns,
       query := (query ++ refinedVars.map (·.2.2)).map (prop Γq), unintTys
@@ -3749,7 +3775,8 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
           | some f => some f
           | none => if invs.any (·.1 == s) then some (s ++ "$inv") else none) (eqs.lookup s)
       extEq
-      simps := readSimps certificate us c encs
+      simps := if propSteps then (readSimps certificate us c encs).map propSimp
+        else readSimps certificate us c encs
       funTys := (funTys ++ varFunTys).filter fun (_, T) => !tyEq 100 (plainTy T) T }
 
 end Inox.Joined
