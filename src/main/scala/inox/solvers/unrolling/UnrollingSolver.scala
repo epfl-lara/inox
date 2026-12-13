@@ -478,6 +478,10 @@ abstract class AbstractUnrollingSolver private
     * gives, but that the evaluation doesn't compute (as the results of calls in branches that it
     * doesn't take), can lead the rounds past the calls that it makes (see [[Check.unfoldEvaluated]]). */
   protected val evalUnfoldingRounds: Int = 32
+  /** The most calls of the evaluation of a model to unfold: an evaluation that needs more (as of a
+    * model with large values) costs more than the rounds of unrolling that it would save, and the
+    * next proof checks of the query are run without models (see [[Check.unfoldEvaluated]]). */
+  protected val evalUnfoldingCalls: Int = 1000
 
   trait ModelWrapper {
     def modelEval(elem: Encoded, tpe: t.Type): Option[t.Expr]
@@ -2251,10 +2255,10 @@ abstract class AbstractUnrollingSolver private
       // bounded by the clauses that they add
       if (!canUnroll) return None
       // the evaluation doesn't solve for the foralls of the query, which takes nested solvers, and
-      // makes no more calls than the unfolding may add clauses, as each call it reaches adds some:
-      // a model whose evaluation needs more, or doesn't terminate, is left to the search
+      // makes at most [[evalUnfoldingCalls]] calls: a model whose evaluation needs more, or doesn't
+      // terminate, is left to the search
       val model = try { Some(withEmptyTypes(extractSimpleModel(umodel), umodel)) } catch { case _: NoSimpleValue => None }
-      val limits = Seq(evaluators.optEvalQuantifiers(false), evaluators.optMaxCalls(evalUnfoldingClauses))
+      val limits = Seq(evaluators.optEvalQuantifiers(false), evaluators.optMaxCalls(evalUnfoldingCalls))
       val evaluation = model.map(m => evaluateModel(m, assumptionsSeq, silenceErrors = true, limits))
       // an evaluation that fails, as on a forall, fails as well in the models of the next proof
       // checks, which are then not asked for
