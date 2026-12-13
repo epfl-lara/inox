@@ -1367,12 +1367,12 @@ def pVars : Expr → List Id
   | .Not a => pVars a
   | _ => []
 
-/-- Where the variables of a predicate of `pShape` are integers in the environment that `ρ`
-gives, it has the value that `pevalE` gives it. -/
-theorem eval_pevalV {O : Oracle} {P : Program} {fuel : Int} {env : Env} {ρ : List (Id × Value)} :
+/-- Where the variables of a predicate of `pShape` are integers or Booleans in the environment
+that `ρ` gives, it has the value that `pevalE` gives it. -/
+theorem eval_pevalVB {O : Oracle} {P : Program} {fuel : Int} {env : Env} {ρ : List (Id × Value)} :
     ∀ p, pShape p = true →
       (∀ x ∈ pVars p, ∀ w, lookup_var (env_vars env) x = .Ok w →
-        ρ.lookup x = some w ∧ ∃ i, w = .IntV i) →
+        ρ.lookup x = some w ∧ ((∃ i, w = .IntV i) ∨ ∃ b, w = .BoolV b)) →
       ∀ v, eval O P fuel env p = .Ok v →
       pevalE ρ p = some v ∧ ∀ w, v = w → (∃ i, w = .IntV i) ∨ ∃ b, w = .BoolV b := by
   intro p
@@ -1390,8 +1390,9 @@ theorem eval_pevalV {O : Oracle} {P : Program} {fuel : Int} {env : Env} {ρ : Li
   | Variable x =>
     intro _ hρ v hv
     simp only [eval] at hv
-    obtain ⟨h1, i, rfl⟩ := hρ x (by simp [pVars]) v hv
-    exact ⟨h1, fun w hw => .inl ⟨i, hw.symm⟩⟩
+    obtain ⟨h1, ⟨i, rfl⟩ | ⟨b, rfl⟩⟩ := hρ x (by simp [pVars]) v hv
+    · exact ⟨h1, fun w hw => .inl ⟨i, hw.symm⟩⟩
+    · exact ⟨h1, fun w hw => .inr ⟨b, hw.symm⟩⟩
   | LessThan a b | GreaterThan a b | LessEquals a b | GreaterEquals a b =>
     intro hs hρ v hv
     have iha := ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl
@@ -1434,6 +1435,15 @@ theorem eval_pevalV {O : Oracle} {P : Program} {fuel : Int} {env : Env} {ρ : Li
     · cases hv
   | _ => intro hs; simp [pShape] at hs
 
+/-- Where the variables of a predicate of `pShape` are integers in the environment that `ρ`
+gives, it has the value that `pevalE` gives it. -/
+theorem eval_pevalV {O : Oracle} {P : Program} {fuel : Int} {env : Env} {ρ : List (Id × Value)}
+    (p : Expr) (hp : pShape p = true)
+    (hρ : ∀ x ∈ pVars p, ∀ w, lookup_var (env_vars env) x = .Ok w →
+      ρ.lookup x = some w ∧ ∃ i, w = .IntV i) (v : Value) (hv : eval O P fuel env p = .Ok v) :
+    pevalE ρ p = some v ∧ ∀ w, v = w → (∃ i, w = .IntV i) ∨ ∃ b, w = .BoolV b :=
+  eval_pevalVB p hp (fun x hx w hw => let h := hρ x hx w hw; ⟨h.1, .inl h.2⟩) v hv
+
 /-- Where the variables of the environment are integers that `ρ` gives, a predicate of `pShape`
 has the value that `pevalE` gives it. -/
 theorem eval_pevalE {O : Oracle} {P : Program} {fuel : Int} {env : Env} {ρ : List (Id × Value)}
@@ -1441,6 +1451,19 @@ theorem eval_pevalE {O : Oracle} {P : Program} {fuel : Int} {env : Env} {ρ : Li
     ∀ p, pShape p = true → ∀ v, eval O P fuel env p = .Ok v →
       pevalE ρ p = some v ∧ ∀ w, v = w → (∃ i, w = .IntV i) ∨ ∃ b, w = .BoolV b :=
   fun p hp => eval_pevalV p hp fun x _ => hρ x
+
+/-- A predicate of `pShape` that holds partially evaluates to `true`, where its variables are
+integers or Booleans. -/
+theorem eval_pevalVB_holds {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {ρ : List (Id × Value)} (p : Expr) (hp : pShape p = true)
+    (hρ : ∀ x ∈ pVars p, ∀ w, lookup_var (env_vars env) x = .Ok w →
+      ρ.lookup x = some w ∧ ((∃ i, w = .IntV i) ∨ ∃ b, w = .BoolV b))
+    {w : Value} (hev : eval O P fuel env p = .Ok w)
+    (hw : value_holds O P w = true) : pevalE ρ p = some (.BoolV true) := by
+  have h := eval_pevalVB p hp hρ _ hev
+  obtain rfl : w = .BoolV true := holds_true (fun a b hab => by
+    rcases h.2 _ hab with ⟨_, h'⟩ | ⟨_, h'⟩ <;> cases h') hw
+  exact h.1
 
 /-- A predicate of `pShape` that holds partially evaluates to `true`. -/
 theorem eval_pevalV_holds {O : Oracle} {P : Program} {fuel : Int} {env : Env}
@@ -1463,6 +1486,16 @@ theorem eval_pevalE_holds {O : Oracle} {P : Program} {fuel : Int} {env : Env}
   obtain rfl : w = .BoolV true := holds_true (fun a b hab => by
     rcases h.2 _ hab with ⟨_, h'⟩ | ⟨_, h'⟩ <;> cases h') hw
   exact h.1
+
+/-- A predicate of `pShape` that holds partially evaluates to `true`, where the variables of the
+environment are integers or Booleans that `ρ` gives. -/
+theorem eval_pevalEB_holds {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {ρ : List (Id × Value)}
+    (hρ : ∀ x w, lookup_var (env_vars env) x = .Ok w →
+      ρ.lookup x = some w ∧ ((∃ i, w = .IntV i) ∨ ∃ b, w = .BoolV b))
+    (p : Expr) (hp : pShape p = true) {w : Value} (hev : eval O P fuel env p = .Ok w)
+    (hw : value_holds O P w = true) : pevalE ρ p = some (.BoolV true) :=
+  eval_pevalVB_holds p hp (fun x _ => hρ x) hev hw
 
 /-- The types of the parameters of a type of function values. -/
 def paramTys : Ty → List Ty

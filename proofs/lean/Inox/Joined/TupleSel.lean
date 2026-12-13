@@ -780,7 +780,7 @@ mutual
 `pShapeA` holds, `pevalE` makes it true. -/
 theorem eval_pevalA_holds : ∀ (p : Expr), pShapeA p = true →
     (∀ x ∈ pVarsA p, ∀ w, lookup_var (env_vars env) x = .Ok w →
-      ρ.lookup x = some w ∧ ∃ i, w = .IntV i) →
+      ρ.lookup x = some w ∧ ((∃ i, w = .IntV i) ∨ ∃ b, w = .BoolV b)) →
     ∀ {w : Value}, eval O P fuel env p = .Ok w → value_holds O P w = true →
       pevalE ρ p = some (.BoolV true)
   | p, hp, hρ, w, hev, hw => by
@@ -796,21 +796,21 @@ theorem eval_pevalA_holds : ∀ (p : Expr), pShapeA p = true →
       have hρ' := hρ
       simp only [pShapeA] at hp'
       simp only [pVarsA] at hρ'
-      exact eval_pevalV_holds _ hp' hρ' hev hw
+      exact eval_pevalVB_holds _ hp' hρ' hev hw
 
 theorem evals_pevalA_holds : ∀ (es : List Expr), pShapeAs es = true →
     (∀ x ∈ pVarsAs es, ∀ w, lookup_var (env_vars env) x = .Ok w →
-      ρ.lookup x = some w ∧ ∃ i, w = .IntV i) →
+      ρ.lookup x = some w ∧ ((∃ i, w = .IntV i) ∨ ∃ b, w = .BoolV b)) →
     ∀ {w : Value}, eval_and O P fuel env es = .Ok w → value_holds O P w = true →
       pevalAnd ρ es = some (.BoolV true)
   | [], _, _, _, _, _ => by simp [pevalAnd]
   | e :: es, hp, hρ, w, hev, hw => by
     simp only [pShapeAs, Bool.and_eq_true] at hp
     have hρ1 : ∀ x ∈ pVarsA e, ∀ w, lookup_var (env_vars env) x = .Ok w →
-        ρ.lookup x = some w ∧ ∃ i, w = .IntV i := fun x hx =>
+        ρ.lookup x = some w ∧ ((∃ i, w = .IntV i) ∨ ∃ b, w = .BoolV b) := fun x hx =>
       hρ x (by simp only [pVarsAs, List.mem_append]; exact .inl hx)
     have hρ2 : ∀ x ∈ pVarsAs es, ∀ w, lookup_var (env_vars env) x = .Ok w →
-        ρ.lookup x = some w ∧ ∃ i, w = .IntV i := fun x hx =>
+        ρ.lookup x = some w ∧ ((∃ i, w = .IntV i) ∨ ∃ b, w = .BoolV b) := fun x hx =>
       hρ x (by simp only [pVarsAs, List.mem_append]; exact .inr hx)
     rw [eval_and] at hev
     cases he : eval_bool O P fuel env e with
