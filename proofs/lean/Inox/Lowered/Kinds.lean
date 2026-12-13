@@ -792,6 +792,10 @@ structure LSig where
   of the refinements that the checks read are held with them, so that they have the same values
   in the semantics and in the evaluator of the proofs (`Inox.Joined.RefsHeld`) -/
   held : List Id := []
+  /-- the typing functions of the instances of datatypes of the input with refined type
+  arguments that the lowering guards the quantifiers over them with: each type of the input, with
+  its typing function and the datatype of Logos of its values (`Inox.Joined.typFnOk`) -/
+  typFns : List (Ty × Id × Id) := []
   /-- the constants of the lowered program that name the closures of lambdas of the input, with
 the parameters and the body of the lambda, the function that applies their code, the number of
 its parameters, and the variables of the input of primitive values that the lambda captures,
@@ -1243,6 +1247,7 @@ def predEq : Nat → Expr → Expr → Bool
       predEq n a a' && predEq n b b'
     | .Not a, .Not a' | .UMinus a, .UMinus a' => predEq n a a'
     | .And es, .And es' | .Or es, .Or es' => all es es'
+    | .FunctionInvocation f [] es, .FunctionInvocation g [] es' => f == g && all es es'
     | _, _ => false
 
 theorem predEq_eq : ∀ n e e', predEq n e e' = true → e = e'
@@ -1258,7 +1263,26 @@ theorem predEq_eq : ∀ n e e', predEq n e e' = true → e = e'
       | (obtain ⟨h1, h2⟩ := h; rw [ih _ _ h1, ih _ _ h2])
       | (rw [ih _ _ h])
       | (obtain ⟨h1, h2⟩ := h; rw [list_eq_of_all ih (by simpa using h1) h2])
+      | (obtain ⟨⟨h0, h1⟩, h2⟩ := h; subst h0; rw [list_eq_of_all ih (by simpa using h1) h2])
+      | (obtain ⟨h0, h1, h2⟩ := h; subst h0; rw [list_eq_of_all ih (by simpa using h1) h2])
       | cases h
+
+/-- Whether two parameters are the same, where `eq` says whether their types are. -/
+def paramEq1 (eq : Ty → Ty → Bool) : Param → Param → Bool
+  | .Param x T, .Param y U => x == y && eq T U
+
+theorem params_eq_of_all {eq : Ty → Ty → Bool} (ih : ∀ T T', eq T T' = true → T = T') :
+    ∀ (ps ps' : List Param), ps.length = ps'.length →
+      (∀ p ∈ ps.zip ps', paramEq1 eq p.1 p.2 = true) → ps = ps'
+  | [], [], _, _ => rfl
+  | .Param x A :: ps, .Param y A' :: ps', hl, h => by
+    have h0 := h _ List.mem_cons_self
+    simp only [paramEq1, Bool.and_eq_true, beq_iff_eq] at h0
+    obtain ⟨rfl, h1⟩ := h0
+    rw [ih _ _ h1, params_eq_of_all ih ps ps' (by simpa using hl)
+      (fun p hp => h p (List.mem_cons_of_mem _ hp))]
+  | [], _ :: _, hl, _ => by simp at hl
+  | _ :: _, [], hl, _ => by simp at hl
 
 /-- Whether two types are the same, `n` deep, where they are of the fragment. -/
 def tyEq : Nat → Ty → Ty → Bool
@@ -1280,8 +1304,9 @@ def tyEq : Nat → Ty → Ty → Bool
     | .TupleType Ts, .TupleType Ts' => all Ts Ts'
     | .SigmaType [.Param x A] U, .SigmaType [.Param y A'] U' =>
       x == y && tyEq n A A' && tyEq n U U'
-    | .PiType [.Param x A] U, .PiType [.Param y A'] U' =>
-      x == y && tyEq n A A' && tyEq n U U'
+    | .PiType ps U, .PiType ps' U' =>
+      ps.length == ps'.length && (ps.zip ps').all (fun p => paramEq1 (tyEq n) p.1 p.2) &&
+        tyEq n U U'
     | _, _ => false
 
 /-- Whether two parameters are the same, with types of the fragment. -/
@@ -1414,6 +1439,7 @@ theorem tyEq_eq : ∀ n T T', tyEq n T T' = true → T = T'
       | (obtain ⟨h1, h2⟩ := h; rw [ih _ _ h1, ih _ _ h2])
       | (obtain ⟨h1, h2⟩ := h; rw [list_eq_of_all ih (by simpa using h1) h2])
       | (obtain ⟨⟨rfl, h1⟩, h2⟩ := h; rw [ih _ _ h1, ih _ _ h2])
+      | (obtain ⟨⟨h1, h2⟩, h3⟩ := h; rw [params_eq_of_all ih _ _ (by simpa using h1) h2, ih _ _ h3])
       | cases h
 
 /-- `TysAt`, as a check. -/

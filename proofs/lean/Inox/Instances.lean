@@ -142,6 +142,116 @@ theorem eval_ctorHead (M : SmtModel) (x : SmtTerm) {s : SmtEval.native_String}
   all_goals simp [ctorHead] at h
 termination_by structural x
 
+theorem head_foldl_apply (g : SmtTerm → SmtValue) :
+    ∀ (as : List SmtTerm) (w : SmtValue),
+      __smtx_apply_head_value (as.foldl (fun f a => SmtValue.Apply f (g a)) w) =
+        __smtx_apply_head_value w
+  | [], _ => rfl
+  | a :: as, w => by
+    rw [List.foldl_cons, head_foldl_apply g as]
+    rfl
+
+/-- An application of a constructor to arguments of sorts has the value of the constructor
+applied to their values. -/
+theorem eval_ctorSpine (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) (x : SmtTerm) :
+    ∀ {s : SmtEval.native_String} {d : SmtDatatypeDecl} {i : SmtEval.native_Nat}
+      {args : List SmtTerm}, ctorSpine x = some ((s, d, i), args) →
+      (∀ a ∈ args, __smtx_typeof a ≠ .None) →
+      __smtx_model_eval M x =
+        args.foldl (fun f a => SmtValue.Apply f (__smtx_model_eval M a)) (SmtValue.DtCons s d i) := by
+  intro s d i args h hT
+  cases x
+  case DtCons s' d' j =>
+    simp only [ctorSpine, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨⟨rfl, rfl, rfl⟩, rfl⟩ := h
+    simp [__smtx_model_eval]
+  case Apply f a =>
+    simp only [ctorSpine] at h
+    split at h
+    · next h0 as hf =>
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      have hpf : plainHead f = true := by
+        cases f <;> simp_all [ctorSpine, plainHead]
+      rw [eval_apply_plain M hpf, eval_ctorSpine hty hwf f hf (fun b hb => hT b (List.mem_append_left _ hb)),
+        List.foldl_append]
+      simp only [List.foldl_cons, List.foldl_nil]
+      have ha : __smtx_model_eval M a ≠ .NotValue := by
+        intro h1
+        have := (hty.1 M a hwf (hT a (by simp))).1
+        rw [h1] at this
+        exact hT a (by simp) (by simpa [__smtx_typeof_value] using this.symm)
+      have hh := head_foldl_apply (__smtx_model_eval M) as (SmtValue.DtCons s d i)
+      generalize as.foldl _ _ = w at hh ⊢
+      generalize __smtx_model_eval M a = va at ha ⊢
+      cases va <;> cases w <;> simp_all [__smtx_model_eval_apply, __smtx_apply_head_value]
+    · cases h
+  all_goals simp [ctorSpine] at h
+termination_by structural x
+
+theorem argNth_foldl (w : SmtValue) :
+    ∀ (vs : List SmtValue) (m : Nat) (hm : m < vs.length),
+      __smtx_apply_arg_nth_value (vs.foldl SmtValue.Apply w) m vs.length = vs[m] := by
+  intro vs
+  induction vs using List.reverseRecOn with
+  | nil => intro m hm; simp at hm
+  | append_singleton vs a ih =>
+    intro m hm
+    rw [List.foldl_append]
+    simp only [List.foldl_cons, List.foldl_nil, List.length_append, List.length_singleton]
+    simp only [__smtx_apply_arg_nth_value, native_ite, native_nateq]
+    by_cases hmv : m = vs.length
+    · subst hmv; simp
+    · have hm' : m < vs.length := by simp at hm; omega
+      simp only [hmv, decide_false, Bool.false_eq_true, ↓reduceIte]
+      rw [ih m hm', List.getElem_append_left hm']
+
+/-- A field of an application of a constructor (`selArg`) has the value of the field. -/
+theorem eval_selArg (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    {s : SmtEval.native_String} {d : SmtDatatypeDecl} {i j : SmtEval.native_Nat} {x t : SmtTerm}
+    (h : selArg s d i j x = some t) :
+    __smtx_model_eval M (.Apply (.DtSel s d i j) x) = __smtx_model_eval M t := by
+  unfold selArg at h
+  split at h
+  · next s' d' i' args hx =>
+    split at h
+    · next hc =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, SmtTerm.DtCons.injEq] at hc
+      obtain ⟨⟨⟨rfl, rfl, rfl⟩, hlen⟩, hT⟩ := hc
+      obtain ⟨hj, rfl⟩ := List.getElem?_eq_some_iff.mp h
+      have hv := eval_ctorSpine hty hwf x hx hT
+      have hfm : args.foldl (fun f a => SmtValue.Apply f (__smtx_model_eval M a))
+          (SmtValue.DtCons s' d' i') =
+          (args.map (__smtx_model_eval M)).foldl SmtValue.Apply (SmtValue.DtCons s' d' i') := by
+        rw [List.foldl_map]
+      have hh := head_foldl_apply (__smtx_model_eval M) args (SmtValue.DtCons s' d' i')
+      simp only [__smtx_model_eval, __smtx_model_eval_dt_sel, hv, hh, __smtx_apply_head_value,
+        native_veq, native_ite, decide_true, ↓reduceIte]
+      rw [hfm, ← hlen]
+      have := argNth_foldl (SmtValue.DtCons s' d' i') (args.map (__smtx_model_eval M)) j
+        (by simpa using hj)
+      simp only [List.length_map] at this
+      rw [this, List.getElem_map]
+    · cases h
+  · cases h
+
+/-- Putting the fields in place of their selectors keeps the value of a term. -/
+theorem eval_selR (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) (t : SmtTerm) :
+    __smtx_model_eval M (selR t) = __smtx_model_eval M t := by
+  cases t
+  case Apply f y =>
+    cases f
+    case DtSel s d i j =>
+      simp only [selR]
+      split
+      · next u hu =>
+        rw [← eval_selArg hty hwf hu]
+        simp only [__smtx_model_eval, eval_selR hty hwf y]
+      · rfl
+    all_goals rfl
+  all_goals rfl
+termination_by structural t
+
 theorem eval_testerR (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     (s : SmtEval.native_String) (d : SmtDatatypeDecl) (i : SmtEval.native_Nat) (x : SmtTerm) :
     __smtx_model_eval M (testerR s d i x) = __smtx_model_eval M (.Apply (.DtTester s d i) x) := by
@@ -150,9 +260,13 @@ theorem eval_testerR (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
   · next s' d' j hx =>
     split
     · next hT =>
-      have hv := (hty.1 M x hwf hT).1
+      have hv := (hty.1 M _ hwf hT).1
+      have hsx : __smtx_model_eval M (.Apply (.DtTester s d i) x) =
+          __smtx_model_eval M (.Apply (.DtTester s d i) (selR x)) := by
+        simp only [__smtx_model_eval, eval_selR hty hwf x]
+      rw [hsx]
       simp only [__smtx_model_eval, __smtx_model_eval_dt_tester, native_veq]
-      rcases eval_ctorHead M x hx with h | h
+      rcases eval_ctorHead M _ hx with h | h
       · rw [h] at hv; simp [__smtx_typeof_value] at hv; exact absurd hv.symm hT
       · rw [h]
         congr 1
@@ -189,8 +303,8 @@ theorem eval_otherTester {M : SmtModel} {K : List (SmtTerm × Bool)} (hK : KSoun
   · cases hb
 
 /-- A term that `numR` gives an integer for has that value. -/
-theorem eval_numR {M : SmtModel} (t : SmtTerm) (i : Int) (h : numR t = some i) :
-    __smtx_model_eval M t = SmtValue.Numeral i := by
+theorem eval_numR (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) (t : SmtTerm) (i : Int)
+    (h : numR t = some i) : __smtx_model_eval M t = SmtValue.Numeral i := by
   cases t
   case Numeral j =>
     simp only [numR, Option.some.injEq] at h
@@ -202,8 +316,8 @@ theorem eval_numR {M : SmtModel} (t : SmtTerm) (i : Int) (h : numR t = some i) :
     · next a b ha hb =>
       simp only [Option.some.injEq] at h
       subst h
-      simp only [__smtx_model_eval, eval_numR x a ha, eval_numR y b hb, __smtx_model_eval_plus,
-        native_zplus]
+      simp only [__smtx_model_eval, eval_numR hty hwf x a ha, eval_numR hty hwf y b hb,
+        __smtx_model_eval_plus, native_zplus]
     · cases h
   case neg x y =>
     simp only [numR] at h
@@ -211,14 +325,25 @@ theorem eval_numR {M : SmtModel} (t : SmtTerm) (i : Int) (h : numR t = some i) :
     · next a b ha hb =>
       simp only [Option.some.injEq] at h
       subst h
-      simp only [__smtx_model_eval, eval_numR x a ha, eval_numR y b hb, __smtx_model_eval__,
-        native_zplus, native_zneg]
+      simp only [__smtx_model_eval, eval_numR hty hwf x a ha, eval_numR hty hwf y b hb,
+        __smtx_model_eval__, native_zplus, native_zneg]
     · cases h
+  case Apply f x =>
+    cases f
+    case DtSel s d i' j =>
+      simp only [numR] at h
+      split at h
+      · next k hk =>
+        simp only [Option.some.injEq] at h
+        subst h
+        rw [← eval_selR hty hwf, hk]
+        rfl
+      · cases h
+    all_goals simp [numR] at h
   all_goals simp [numR] at h
-termination_by structural t
 
 /-- Deciding a comparison of two integers keeps the value of a term. -/
-theorem eval_cmpR {M : SmtModel} (t : SmtTerm) :
+theorem eval_cmpR (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) (t : SmtTerm) :
     __smtx_model_eval M (cmpR t) = __smtx_model_eval M t := by
   unfold cmpR
   split
@@ -226,7 +351,7 @@ theorem eval_cmpR {M : SmtModel} (t : SmtTerm) :
     | rfl
     | (split
        · next i j hi hj =>
-         simp only [__smtx_model_eval, eval_numR _ _ hi, eval_numR _ _ hj, __smtx_model_eval_lt,
+         simp only [__smtx_model_eval, eval_numR hty hwf _ _ hi, eval_numR hty hwf _ _ hj, __smtx_model_eval_lt,
            __smtx_model_eval_leq, __smtx_model_eval_gt, __smtx_model_eval_geq, native_zlt,
            native_zleq]
        · rfl)
@@ -317,7 +442,7 @@ theorem eval_red (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {K : List
       simp only [__smtx_model_eval, eval_red hty hwf hK x]
   all_goals
     simp only [red]
-    exact eval_lookupOr hK (eval_cmpR _)
+    exact eval_lookupOr hK (eval_cmpR hty hwf _)
 termination_by structural t
 
 theorem or_eq_true {x y : SmtValue} (h : __smtx_model_eval_or x y = SmtValue.Boolean true) :

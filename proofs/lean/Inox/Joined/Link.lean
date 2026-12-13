@@ -420,11 +420,13 @@ theorem lower_tys (hM : dataMapOk cs ss K D M = true)
       exact ⟨.cons h1 h3, by simp only [lowerVs, List.map_cons, HasVs]; exact ⟨h2, h4⟩⟩
     · obtain ⟨h1a, h1b⟩ := h1
       cases T <;> simp [isArrow] at h1a
-      cases T' <;> simp at h1b
-      cases hv
-      refine ⟨.cons (.code (hC _).choose_spec.1 (hC _).choose_spec.2) h3, ?_⟩
-      simp only [lowerVs, lowerV, List.map_cons, HasVs]
-      exact ⟨trivial, h4⟩
+      all_goals
+        cases T' <;> simp at h1b
+        cases hv
+        all_goals
+          refine ⟨.cons (.code (hC _).choose_spec.1 (hC _).choose_spec.2) h3, ?_⟩
+          simp only [lowerVs, lowerV, List.map_cons, HasVs]
+          exact ⟨trivial, h4⟩
 end
 
 theorem hasVs_fragTys : ∀ {vs : List Value} {Ts : List Ty}, HasVs D vs Ts → FragTys D Ts

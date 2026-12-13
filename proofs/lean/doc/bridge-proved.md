@@ -614,7 +614,14 @@ the comparisons of `peval` (`pIntKind`), the clause
 constructors along the path to `t`: the value of `t` is then of its type
 (`pathOf_sound`), so is the field that the selector reads (`sel_sound`), and
 the refinement holds of it, which `peval` evaluates as Logos does `p`
-(`fieldRefClause_sound`). The disjunctions of the testers of these clauses
+(`fieldRefClause_sound`). A field of a datatype refined by the call `g(y)` of
+a total function of a parameter of the field's datatype and of a Boolean result
+(`totalFns`), such as the function that the invariant of the field's sort is
+lowered to, gives the clause `(=> (and gs (is_i t)) (g (sel_j t)))`: the
+refinement holds of the field in the semantics, the call gives the same value
+without the functions of the graph as with them, since the calls of total
+functions go through none (`total_call`), and the model agrees with the calls
+(`invRef_key`). The disjunctions of the testers of these clauses
 (`exhaustClauses`) come with them. `no_solution_of_reachedA` also assumes refinements
 `Ra` of the results of the calls of a function where an argument is the result
 of a call of another one whose first argument is a variable of the query

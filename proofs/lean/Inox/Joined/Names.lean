@@ -238,6 +238,13 @@ structure Link where
   their function values: the codes of the function values of witnesses of parameters of these
   types are passed to them (`.code`) -/
   wa : List (Id × Ty) := []
+  /-- the instances of datatypes of the input with refined type arguments whose quantifiers the
+  query guards by calls of typing functions, with these functions and their datatypes of Logos
+  (`Inox.Joined.typFnOk`) -/
+  typFns : List (Ty × Id × Id) := []
+  /-- the sorts of the input whose invariants refine the fields of their sort in the program of
+  Logos, by the functions that `invLowFn` checks the invariants are lowered to -/
+  iv : List Id := []
 
 /-- The types without refinements of the function values that the graphs of `gt` apply, with
 these graphs. -/
@@ -313,10 +320,10 @@ def qParams : Nat → Expr → List (Id × Ty)
       | none => []
 
 /-- A type argument of a quantifier's datatype that a datatype of Logos may stand for: the
-integers, the Booleans, or a refinement of either. -/
+integers, the Booleans, or a refinement of one of these, maybe of a refinement in turn. -/
 def qArgTy : Ty → Bool
   | .IntegerType | .BooleanType => true
-  | .RefinementType _ T _ => (T matches .IntegerType) || (T matches .BooleanType)
+  | .RefinementType _ T _ => qArgTy T
   | _ => false
 
 /-- The type `T` is of the sort `s`. -/
@@ -399,8 +406,9 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
       | _, _ => none
   -- and the types of datatypes of the parameters of the quantifiers of the constraints, of type
   -- arguments of `argTys`, such as refinements of the integers, with the datatypes of the
-  -- parameters of the same names of the quantifiers of the query, of the sorts that no variable
-  -- gives an instance of
+  -- parameters of the same names of the quantifiers of the query, of the sorts that nothing
+  -- above gives an instance of (their refinements, which the
+  -- constructions erase, decide where the quantifiers are lowered)
   let qs := (queryOf r.tuples (appIds r) r.query).flatMap (qParams 1000)
   let μ0 := μ0 ++ ((R.final.flatMap (qParams 1000)).filterMap fun (x, T) =>
     qSortPair (fun s => μ0.any fun p => sortIs s p.1) qs x T)
@@ -465,7 +473,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   ⟨ρ, N.funs.eraseDups, κ, σ, μ, N.apps.eraseDups,
     N.vars.eraseDups, ((τv ++ τf).eraseDups).map (fun (a, c, _) => (a, c)),
     ((τv ++ τf).eraseDups).map (fun (a, _, s) => (a, s)), N.unints.eraseDups, θu ++ θf, [], [],
-    N.rapps.eraseDups, [], [], [], [], [], [], []⟩
+    N.rapps.eraseDups, [], [], [], [], [], [], [], [], []⟩
 
 /-- The link of the input with the query that `pairs` finds. -/
 def Link.of (R : InputRead) (r : TermSteps) : Link := Link.ofNames R r (Link.found R r)
@@ -648,13 +656,20 @@ theorem fvTy_unint {R : InputRead} {f f' : Id} {T : Ty} (hv : R.vars.lookup f = 
     (h : R.unintTys.find? (·.1 == f) = some (f', [], T)) : R.fvTy f = some (plainTy T) := by
   simp [InputRead.fvTy, hv, h]
 
+/-- The integers, the Booleans, and refinements of types of `refBase`. -/
+def refBase : Ty → Bool
+  | .IntegerType | .BooleanType => true
+  | .RefinementType _ T _ => refBase T
+  | _ => false
+
 mutual
 /-- A type argument of a sort of the input that is matched with a sort of Logos: the integers,
-the Booleans, refinements of them, and sorts of such type arguments. -/
+the Booleans, refinements of them (also of refinements of them), and sorts of such type
+arguments. -/
 def argTy : Ty → Bool
   | .IntegerType | .BooleanType => true
   | .ADTType _ Ts => argTys Ts
-  | .RefinementType _ T _ => intOrBool T
+  | .RefinementType _ T _ => refBase T
   | _ => false
 /-- `argTy` of each type. -/
 def argTys : List Ty → Bool
@@ -704,7 +719,7 @@ def Link.fieldFnTy (L : Link) (R : InputRead) (f : Id) : Option Ty :=
   if (R.fvTy f).isSome then none else
   R.ctors.findSome? fun
     | .Constructor _ s fs => ((L.instFields R s fs).find? (paramName · == f)).bind fun
-      | .Param _ T => if isArrow T then some (L.instArrow R s T) else none
+      | .Param _ T => if isArrow T then some (fnFieldTy (L.instArrow R s T)) else none
 
 /-- The type of the uninterpreted function `f` with type parameters at its instance, without
 the refinements and the dependency of its result. -/
@@ -712,6 +727,29 @@ def Link.unintAtTy (L : Link) (R : InputRead) (f : Id) : Option Ty :=
   match L.θs.lookup f, R.unintTys.find? (·.1 == f) with
   | some θ, some (_, tps, T) => some (plainTy (tyAt (tps.zip θ) T))
   | _, _ => none
+
+/-- The quantifiers of the constraint `q`, and the calls of functions, whose negations
+`holdsCheck` may find where `q` holds. -/
+def topEx : Nat → Expr → List Expr
+  | 0, _ => []
+  | n + 1, .And qs => qs.flatMap (topEx n)
+  | n + 1, .Not (.Implies a b) => topEx n a ++ topEx n (.Not b)
+  | n + 1, .IfExpr _ a b => topEx n a ++ topEx n b
+  | n + 1, .Or qs => qs.flatMap (topEx n)
+  | n + 1, .PropAnd qs => qs.flatMap (topEx n)
+  | _ + 1, .PropNot (.Forall ps b) => [.Forall ps b]
+  | _ + 1, .Not (.FunctionInvocation f tps es) => [.FunctionInvocation f tps es]
+  | _ + 1, _ => []
+
+/-- The quantifiers of the constraints of the input whose negations may hold. -/
+def Link.exs (R : InputRead) : List Expr := R.final.flatMap (topEx 1000)
+
+/-- The type, without its refinements, of the parameter `x` of a function type of a quantifier of
+one parameter whose negation may hold: its witness is a function value that the input applies. -/
+def InputRead.witFnTy (R : InputRead) (x : Id) : Option Ty :=
+  (Link.exs R).findSome? fun e => match e with
+    | .Forall [.Param x' T] _ => if x' == x && isFunTy (plainTy T) then some (plainTy T) else none
+    | _ => none
 
 /-- The type of the function values `x` that the input applies: of the variable or the
 uninterpreted function `x` (`InputRead.fvTy`), of the field `x` (`Link.fieldFnTy`), or of the
@@ -721,7 +759,9 @@ def Link.xTy (L : Link) (R : InputRead) (x : Id) : Option Ty :=
   | some T => some T
   | none => match L.fieldFnTy R x with
     | some T => some T
-    | none => L.unintAtTy R x
+    | none => match L.unintAtTy R x with
+      | some T => some T
+      | none => R.witFnTy x
 
 theorem xTy_fv {L : Link} {R : InputRead} {x : Id} {T : Ty} (h : R.fvTy x = some T) :
     L.xTy R x = some T := by simp [Link.xTy, h]
@@ -1030,6 +1070,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | true, some g, some (ks, k) => some (g, L.instKinds R f ks k)
     | _, _, _ => none
   held := heldSet R.funs
+  typFns := L.typFns
   lams c := (L.lm.lookup c).map fun (ps, b, h) => (ps, b, h, ps.length, [])
 
 /-- The uninterpreted functions of the input without type parameters whose results are refined,
@@ -1131,7 +1172,7 @@ def Link.fnSort (L : Link) (R : InputRead) (s : Id) : Bool :=
         | .Param f T => plainField S (L.instTargs R) T ||
           isArrow T && (L.fieldKind R (.Param f T) matches .code _) &&
             match L.fieldFnTy R f with
-            | some U => tyEq 100 U (L.instArrow R s T)
+            | some U => tyEq 100 U (fnFieldTy (L.instArrow R s T))
             | none => false
 
 /-- The sorts of `dataKind`, at the type arguments of the instance that is matched. -/

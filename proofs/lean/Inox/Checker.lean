@@ -473,7 +473,7 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
         m == .atom "true" && !locals.contains v && !(params.map text).contains v &&
           !ms.any (·.1 == v))
       let defs := (ms ++ globals).map fun (v, m) =>
-        (testers (substitute values terms (.atom v)), testers (typingCalls typingFns (substitute values terms m)))
+        (testers (substitute values terms (.atom v)), testers (typingCallsOrTrue typingFns (substitute values terms m)))
       -- the source expression of the instance, which the query asserts
       let expressions := match sources[ti]?.join with
         | some t => if kind == "Instance" && arguments.has "expression" then
@@ -699,8 +699,11 @@ def check (certificate : Sexp) : Check Checked := do
               if r matches .expr (.atom "forall" :: _) then none
               -- the typing of an element of a domain of a datatype type with refined type
               -- arguments is the call of its typing function, once the instance substitutes
-              -- the parameters that its type mentions (`typingCalls`)
-              else if (refinedDataTyping m).any (fun (T, _) => tables.typingFns.contains (typingFnName T)) then
+              -- the parameters that its type mentions (`typingCalls`), such as that of the
+              -- tail of a list in the unrolling of a typing whose refinement mentions a parameter
+              -- of the template; the instances read those that have none as `true`
+              else if (refinedDataTyping m).any (fun (T, _) => tables.typingFns.contains (typingFnName T) ||
+                  (atomsS T).any fun a => params.any (· == .atom a)) then
                 some (v, m)
               else if isTypingMarker tables m then some (v, .atom "true")
               else if tables.hasMarker m then none else some (v, m)

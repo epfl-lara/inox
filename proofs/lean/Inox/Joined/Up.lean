@@ -14,6 +14,223 @@ open Inox.Encoded (FunIn IsPrim)
 
 variable {fe : FunctionEquality} {cd : Value → Int}
 
+/-- `p` with `s` in place of the variable `y`. -/
+def substVar (y : Id) (s : Expr) : Expr → Expr
+  | .Variable z => if z = y then s else .Variable z
+  | .Plus a b => .Plus (substVar y s a) (substVar y s b)
+  | .Minus a b => .Minus (substVar y s a) (substVar y s b)
+  | .LessThan a b => .LessThan (substVar y s a) (substVar y s b)
+  | .GreaterThan a b => .GreaterThan (substVar y s a) (substVar y s b)
+  | .LessEquals a b => .LessEquals (substVar y s a) (substVar y s b)
+  | .GreaterEquals a b => .GreaterEquals (substVar y s a) (substVar y s b)
+  | .Not a => .Not (substVar y s a)
+  | .Times a b => .Times (substVar y s a) (substVar y s b)
+  | .Implies a b => .Implies (substVar y s a) (substVar y s b)
+  | .Assume a b => .Assume (substVar y s a) (substVar y s b)
+  | .Equals a b => .Equals (substVar y s a) (substVar y s b)
+  | e => e
+
+/-- The variable `y0` of the predicate `c` on `y0` renamed `y`: it evaluates, where `y` is `v`, as
+`c` does where `y0` is. -/
+theorem eval_substVar_var {O : Oracle} {Q : Program} {fuel : Int} {y0 y : Id} {v : Value}
+    {c : Expr} (h : Inox.Typing.PureExpr y0 c) (t t' : List TypeBinding) (vs vs' : List Binding) :
+    eval O Q fuel (.Env t (.Binding y v :: vs)) (substVar y0 (.Variable y) c) =
+      eval O Q fuel (.Env t' (.Binding y0 v :: vs')) c := by
+  induction h with
+  | var => simp [substVar, eval, env_vars, lookup_var]
+  | int n => simp [substVar, eval]
+  | bool b => simp [substVar, eval]
+  | plus _ _ iha ihb => simp only [substVar, eval, iha, ihb]
+  | minus _ _ iha ihb => simp only [substVar, eval, iha, ihb]
+  | lt _ _ iha ihb => simp only [substVar, eval, iha, ihb]
+  | gt _ _ iha ihb => simp only [substVar, eval, iha, ihb]
+  | le _ _ iha ihb => simp only [substVar, eval, iha, ihb]
+  | ge _ _ iha ihb => simp only [substVar, eval, iha, ihb]
+  | not _ iha => simp only [substVar, eval, eval_bool, iha]
+  | times _ _ iha ihb => simp only [substVar, eval, iha, ihb]
+  | implies _ _ iha ihb => simp only [substVar, eval, eval_bool, iha, ihb]
+  | assume _ _ iha ihb => simp only [substVar, eval, eval_bool, iha, ihb]
+  | eq _ _ _ iha ihb => simp only [substVar, eval, iha, ihb]
+
+theorem scalarOut_substVar_var {y0 y : Id} : ∀ (a : Expr),
+    Inox.Typing.scalarOut (substVar y0 (.Variable y) a) = Inox.Typing.scalarOut a := by
+  intro a
+  cases a <;> simp only [substVar] <;> (try split) <;> rfl
+
+/-- A predicate on `y0` renamed `y` is a predicate on `y`. -/
+theorem pure_substVar_var {y0 y : Id} {c : Expr} (h : Inox.Typing.PureExpr y0 c) :
+    Inox.Typing.PureExpr y (substVar y0 (.Variable y) c) := by
+  induction h with
+  | var => simp only [substVar]; exact .var
+  | int n => exact .int n
+  | bool b => exact .bool b
+  | plus _ _ iha ihb => exact .plus iha ihb
+  | minus _ _ iha ihb => exact .minus iha ihb
+  | lt _ _ iha ihb => exact .lt iha ihb
+  | gt _ _ iha ihb => exact .gt iha ihb
+  | le _ _ iha ihb => exact .le iha ihb
+  | ge _ _ iha ihb => exact .ge iha ihb
+  | not _ iha => exact .not iha
+  | times _ _ iha ihb => exact .times iha ihb
+  | implies _ _ iha ihb => exact .implies iha ihb
+  | assume _ _ iha ihb => exact .assume iha ihb
+  | eq _ _ hs iha ihb =>
+    exact .eq iha ihb (by simpa only [scalarOut_substVar_var] using hs)
+
+/-- The predicate `e` on `y`, of which a call of a function of `fs` of one parameter at `y` is
+inlined: the body of the function at `y`, inlined in turn, `n` deep. It is `e` itself where `e` is
+a predicate on `y` alone (`pureExprCheck`), and none where neither. -/
+def inlCall (fs : List FunDef) : Nat → Id → Expr → Option Expr
+  | n + 1, y, .FunctionInvocation f [] [.Variable z] =>
+    if z = y then
+      match lookup_fun fs f with
+      | .Ok (.FunDef _ [] [a] body) => (inlCall fs n a body).map (substVar a (.Variable y))
+      | _ => none
+    else none
+  | _, y, e => if Inox.Input.pureExprCheck y e then some e else none
+
+theorem inlCall_pure {fs : List FunDef} {n : Nat} {y : Id} {e e' : Expr}
+    (h : inlCall fs n y e = some e') : Inox.Typing.PureExpr y e' := by
+  fun_induction inlCall fs n y e generalizing e' with
+  | case1 n f y fid a body hl ih =>
+    simp only [Option.map_eq_some_iff] at h
+    obtain ⟨b', hb, rfl⟩ := h
+    exact pure_substVar_var (ih hb)
+  | _ =>
+    first
+    | (simp at h; done)
+    | (simp only [Option.some.injEq] at h; subst h; exact Inox.Input.pureExprCheck_sound ‹_›)
+
+/-- A predicate that evaluates in the program of the functions `fns` evaluates alike once its
+calls are inlined (`inlCall`), in any program, wherever the other variables. -/
+theorem eval_inlCall_of {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
+    {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
+    {n : Nat} {y : Id} {e e' : Expr} (h : inlCall fns n y e = some e') :
+    ∀ {fuel : Int} {t : List TypeBinding} {vs : List Binding} {v w : Value},
+      eval O (.Program fns cs ss is eqm ft) fuel (.Env t (.Binding y v :: vs)) e = .Ok w →
+      ∀ (Q : Program) t' vs', eval O Q fuel (.Env t' (.Binding y v :: vs')) e' = .Ok w := by
+  fun_induction inlCall fns n y e generalizing e' with
+  | case1 n f y fid a body hl ih =>
+    simp only [Option.map_eq_some_iff] at h
+    obtain ⟨b', hb, rfl⟩ := h
+    intro fuel t vs v w he Q t' vs'
+    simp only [eval, eval_list, env_vars, lookup_var, dite_true] at he
+    rw [call] at he
+    split at he
+    · cases he
+    · simp only [hl, bind_all] at he
+      rw [eval_substVar_var (inlCall_pure hb) t' t' vs' vs']
+      exact (eval_mono_all hO (by omega) _ _).ok (ih hb he Q t' vs')
+  | _ =>
+    first
+    | (simp at h; done)
+    | (simp only [Option.some.injEq] at h; subst h
+       intro fuel t vs v w he Q t' vs'
+       rw [Inox.Typing.eval_pure hO (Q' := .Program fns cs ss is eqm ft)
+         (Inox.Input.pureExprCheck_sound ‹_›) fuel t' t vs' vs]
+       exact he)
+
+/-- A predicate whose calls are inlined (`inlCall`) evaluates alike in the program of the functions
+`fns`, with enough fuel, wherever the other variables. -/
+theorem eval_of_inlCall {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
+    {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
+    {n : Nat} {y : Id} {e e' : Expr} (h : inlCall fns n y e = some e') :
+    ∀ {Q : Program} {fuel : Int} {t' : List TypeBinding} {vs' : List Binding} {v w : Value},
+      eval O Q fuel (.Env t' (.Binding y v :: vs')) e' = .Ok w →
+      ∀ t vs, ∃ fuel', eval O (.Program fns cs ss is eqm ft) fuel' (.Env t (.Binding y v :: vs)) e =
+        .Ok w := by
+  fun_induction inlCall fns n y e generalizing e' with
+  | case1 n f y fid a body hl ih =>
+    simp only [Option.map_eq_some_iff] at h
+    obtain ⟨b', hb, rfl⟩ := h
+    intro Q fuel t' vs' v w he t vs
+    rw [eval_substVar_var (inlCall_pure hb) t' t' vs' vs'] at he
+    obtain ⟨f1, hf1⟩ := ih hb he [] []
+    refine ⟨max f1 0 + 1, ?_⟩
+    simp only [eval, eval_list, env_vars, lookup_var, dite_true]
+    rw [call]
+    split
+    · omega
+    · simp only [hl, bind_all, bind_types]
+      exact (eval_mono_all hO (by omega) _ _).ok hf1
+  | _ =>
+    first
+    | (simp at h; done)
+    | (simp only [Option.some.injEq] at h; subst h
+       intro Q fuel t' vs' v w he t vs
+       refine ⟨fuel, ?_⟩
+       rw [Inox.Typing.eval_pure hO (Q' := Q) (Inox.Input.pureExprCheck_sound ‹_›) fuel t t' vs vs']
+       exact he)
+
+/-- The predicate `p` on `y` with the calls of the functions of `fs` of one parameter at `y`
+inlined (`inlCall`), where they are, or `p` itself. -/
+def inlPred (fs : List FunDef) (y : Id) (p : Expr) : Expr := (inlCall fs 8 y p).getD p
+
+/-- The predicate on `y` of the refinement `{y | p}` of `T`, after those of the refinements that
+`T` is a chain of, renamed `y`: their conjunction, as `¬(a → ¬b)`, with the calls of the functions
+of `fs` inlined (`inlPred`). A value of the integers or the Booleans is of the chain where it
+holds. -/
+def chainPred (fs : List FunDef) (y : Id) : Ty → Expr → Expr
+  | .RefinementType y0 T p0, p =>
+    .Not (.Implies (substVar y0 (.Variable y) (chainPred fs y0 T p0)) (.Not (inlPred fs y p)))
+  | _, p => inlPred fs y p
+
+/-- `{y | p}` of `T` is a chain of refinements of the integers or the Booleans by predicates on
+the value alone, once the calls of the functions of `fs` are inlined (`inlCall`). -/
+def chainPure (fs : List FunDef) (y : Id) : Ty → Expr → Bool
+  | .RefinementType y0 T p0, p => (inlCall fs 8 y p).isSome && chainPure fs y0 T p0
+  | .IntegerType, p | .BooleanType, p => (inlCall fs 8 y p).isSome
+  | _, _ => false
+
+theorem chainPred_other {fs : List FunDef} {y : Id} {T : Ty} {p : Expr}
+    (h : ∀ y0 T0 p0, T ≠ .RefinementType y0 T0 p0) : chainPred fs y T p = inlPred fs y p := by
+  unfold chainPred
+  split
+  · next y0 T0 p0 => exact absurd rfl (h y0 T0 p0)
+  · rfl
+
+theorem inlPred_some {fs : List FunDef} {y : Id} {p : Expr} (h : (inlCall fs 8 y p).isSome = true) :
+    inlCall fs 8 y p = some (inlPred fs y p) := by
+  unfold inlPred
+  cases hc : inlCall fs 8 y p with
+  | none => simp [hc] at h
+  | some e => rfl
+
+theorem inlPred_pure {fs : List FunDef} {y : Id} {p : Expr}
+    (h : (inlCall fs 8 y p).isSome = true) : Inox.Typing.PureExpr y (inlPred fs y p) :=
+  inlCall_pure (inlPred_some h)
+
+theorem chainPred_pure {fs : List FunDef} : ∀ {T : Ty} {y : Id} {p : Expr},
+    chainPure fs y T p = true → Inox.Typing.PureExpr y (chainPred fs y T p)
+  | .RefinementType y0 T p0, y, p, h => by
+    simp only [chainPure, Bool.and_eq_true] at h
+    simp only [chainPred]
+    exact .not (.implies (pure_substVar_var (chainPred_pure h.2)) (.not (inlPred_pure h.1)))
+  | .IntegerType, _, _, h | .BooleanType, _, _, h => by
+    simp only [chainPure] at h; simp only [chainPred]; exact inlPred_pure h
+  | .UnitType, _, _, h | .CharType, _, _, h | .RealType, _, _, h | .StringType, _, _, h
+  | .ADTType _ _, _, _, h | .BVType _ _, _, _, h | .FPType _ _, _, _, h
+  | .RoundingModeType, _, _, h | .TupleType _, _, _, h | .SetType _, _, _, h
+  | .BagType _, _, _, h | .MapType _ _, _, _, h | .FunctionType _ _, _, _, h | .PropType, _, _, h
+  | .PiType _ _, _, _, h | .SigmaType _ _, _, _, h | .TypeParameter _, _, _, h => by
+    simp [chainPure] at h
+
+/-- `¬(a → ¬b)` evaluates to `true` where both `a` and `b` do. -/
+theorem eval_conj_true {O : Oracle} {Q : Program} {fuel : Int} {env : Env} {a b : Expr} :
+    eval O Q fuel env (.Not (.Implies a (.Not b))) = .Ok (.BoolV true) ↔
+      eval O Q fuel env a = .Ok (.BoolV true) ∧ eval O Q fuel env b = .Ok (.BoolV true) := by
+  simp only [eval, eval_bool]
+  cases eval O Q fuel env a with
+  | Ok wa =>
+    cases wa <;> simp
+    rename_i ba
+    cases ba <;> simp
+    cases eval O Q fuel env b with
+    | Ok wb => cases wb <;> simp
+    | _ => simp
+  | _ => simp
+
+
 /-! ## Values of datatypes of the query, and the values of the input they lower -/
 
 /-- The constructor of the input that `κ` matches with the constructor `c'` of Logos. -/
@@ -32,17 +249,62 @@ def upVs (L : Link) (A : Id → List Ty) : List Value → List Value
 end
 
 
+/-- The predicate `e`, where it is a conjunction or an assumption, with its assumptions as
+conjunctions, `¬(a → ¬b)`: it holds where `e` does (`eval_normTop`), and Logos takes conjunctions
+of its fields' refinements (`pIntKind`), not assumptions. -/
+def normTop : Expr → Expr
+  | .Assume a b => .Not (.Implies a (.Not (normTop b)))
+  | .Not (.Implies a (.Not b)) => .Not (.Implies (normTop a) (.Not (normTop b)))
+  | e => e
+
+theorem normTop_other {e : Expr} (h1 : ∀ a b, e ≠ .Assume a b)
+    (h2 : ∀ a b, e ≠ .Not (.Implies a (.Not b))) : normTop e = e := by
+  unfold normTop
+  split
+  · next a b => exact absurd rfl (h1 a b)
+  · next a b => exact absurd rfl (h2 a b)
+  · rfl
+
+theorem eval_normTop {O : Oracle} {Q : Program} {fuel : Int} {env : Env} (e : Expr) :
+    eval O Q fuel env (normTop e) = .Ok (.BoolV true) ↔ eval O Q fuel env e = .Ok (.BoolV true) := by
+  by_cases h1 : ∃ a b, e = .Assume a b
+  · obtain ⟨a, b, rfl⟩ := h1
+    simp only [normTop]
+    rw [eval_conj_true, eval_normTop b]
+    simp only [eval, eval_bool]
+    cases eval O Q fuel env a with
+    | Ok wa =>
+      cases wa <;> simp
+      rename_i ba
+      cases ba <;> simp
+    | _ => simp
+  by_cases h2 : ∃ a b, e = .Not (.Implies a (.Not b))
+  · obtain ⟨a, b, rfl⟩ := h2
+    simp only [normTop]
+    rw [eval_conj_true, eval_conj_true, eval_normTop a, eval_normTop b]
+  rw [normTop_other (fun a b h => h1 ⟨a, b, h⟩) (fun a b h => h2 ⟨a, b, h⟩)]
+termination_by sizeOf e
+
 /-- The type `T` of a field of the input, of which the type parameters are the type arguments, and
 the type `T'` of the field of Logos it is matched with: both the integers or the Booleans, a sort
 of type arguments and a sort that `M` matches, or refinements of the integers or the Booleans by
 the same predicate on the value alone. -/
-def fieldPair (M : List (Id × List Ty × Id)) : Ty → Ty → Bool
+def fieldPair (F : List FunDef) (M : List (Id × List Ty × Id)) : Ty → Ty → Bool
   | .IntegerType, .IntegerType | .BooleanType, .BooleanType => true
   | .ADTType s Ts, .ADTType s' [] =>
     M.any fun (a, Us, b) => a == s && tyEq 100 (.ADTType s Ts) (.ADTType a Us) && b == s'
   | .RefinementType y T p, .RefinementType y' T' p' =>
     y == y' && Inox.Lowered.exprEq 100 p p' && Inox.Input.pureExprCheck y p &&
-      (T matches .IntegerType || T matches .BooleanType) && fieldPair M T T'
+      (T matches .IntegerType || T matches .BooleanType) && fieldPair F M T T' ||
+    -- a refinement, maybe of a chain of refinements, matched with a refinement of its base by the
+    -- conjunction of their predicates, with their assumptions as conjunctions
+    -- (and the calls of the functions of `F` in the predicates inlined)
+    y == y' && (inlCall F 8 y p).isSome && Inox.Input.pureExprCheck y p' &&
+      (T' matches .IntegerType || T' matches .BooleanType) &&
+      Inox.Lowered.exprEq 100 (normTop (chainPred F y T p)) p' && match T with
+      | .RefinementType y0 T0 p0 => chainPure F y0 T0 p0 &&
+        fieldPair F M T (.RefinementType y0 T' (chainPred F y0 T0 p0))
+      | _ => fieldPair F M T T'
   | _, _ => false
 
 /-- The type arguments of the value of the input that is lowered to a value of the constructor
@@ -92,17 +354,27 @@ def dataLinkCheck (R : InputRead) (L : Link) (P : Program) (M : List (Id × List
             | .Ok (.Constructor c0 s0 fs) => c0 == c && s0 == s && fs.length == fs'.length &&
               (fs.zip fs').all fun
                 | (.Param _ T, .Param _ T') =>
-                  instTy T && fieldPair M (Inox.Simplified.substTy (tps.zip Ts) T) T'
+                  instTy T && fieldPair R.funs M (Inox.Simplified.substTy (tps.zip Ts) T) T'
             | _ => false
           | none => false
     | _ => false
+
+theorem refBase_erase_nfn : ∀ {V : Ty}, refBase V = true → isArrow (erase V) = false
+  | .IntegerType, _ | .BooleanType, _ => rfl
+  | .RefinementType _ T _, h => by
+    rw [erase_refinement]
+    exact refBase_erase_nfn (by simpa [refBase] using h)
+  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .ADTType _ _, h
+  | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TupleType _, h | .SetType _, h
+  | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .PropType, h | .PiType _ _, h
+  | .SigmaType _ _, h | .TypeParameter _, h => by simp [refBase] at h
 
 theorem argTy_erase_nfn : ∀ {V : Ty}, argTy V = true → isArrow (erase V) = false
   | .IntegerType, _ | .BooleanType, _ => rfl
   | .ADTType _ _, _ => by simp [erase_adt, isArrow]
   | .RefinementType _ T _, h => by
     rw [erase_refinement]
-    cases T <;> simp_all [argTy, intOrBool, erase, isArrow]
+    exact refBase_erase_nfn (by simpa [argTy] using h)
   | .UnitType, h | .CharType, h | .RealType, h | .StringType, h
   | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TupleType _, h | .SetType _, h
   | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .PropType, h | .PiType _ _, h
@@ -194,8 +466,8 @@ variable {O : Oracle} {R : InputRead} {L : Link} {M : List (Id × List Ty × Id)
 theorem upV_prim {A : Id → List Ty} {v : Value} (h : IsPrim v = true) : upV L A v = v := by
   cases v <;> simp_all [IsPrim, upV]
 
-theorem fieldPair_adt {s : Id} {Ts : List Ty} {T' : Ty}
-    (h : fieldPair M (.ADTType s Ts) T' = true) : ∃ s', T' = .ADTType s' [] ∧ (s, Ts, s') ∈ M := by
+theorem fieldPair_adt {F : List FunDef} {s : Id} {Ts : List Ty} {T' : Ty}
+    (h : fieldPair F M (.ADTType s Ts) T' = true) : ∃ s', T' = .ADTType s' [] ∧ (s, Ts, s') ∈ M := by
   cases T' with
   | ADTType s' args =>
     cases args with
@@ -209,6 +481,18 @@ theorem fieldPair_adt {s : Id} {Ts : List Ty} {T' : Ty}
     | cons _ _ => simp [fieldPair] at h
   | _ => simp [fieldPair] at h
 
+theorem resolve_refBase (hO : O.Sound) (tenv : List TypeBinding) :
+    ∀ {T : Ty}, refBase T = true → O.resolve tenv T = T
+  | .IntegerType, _ | .BooleanType, _ => by rw [hO.resolve]
+  | .RefinementType x T p, h => by
+    rw [hO.resolve]
+    simp only [refBase] at h
+    simp only [resolve_refBase hO tenv h]
+  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h
+  | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .TupleType _, h
+  | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .PropType, h
+  | .PiType _ _, h | .SigmaType _ _, h | .ADTType _ _, h => by simp [refBase] at h
+
 mutual
 theorem resolve_argTy (hO : O.Sound) (tenv : List TypeBinding) :
     ∀ {T : Ty}, argTy T = true → O.resolve tenv T = T
@@ -220,7 +504,7 @@ theorem resolve_argTy (hO : O.Sound) (tenv : List TypeBinding) :
   | .RefinementType x T p, h => by
     rw [hO.resolve]
     simp only [argTy] at h
-    cases T <;> simp [intOrBool] at h <;> simp [hO.resolve]
+    simp only [resolve_refBase hO tenv h]
   | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h
   | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .TupleType _, h
   | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .PropType, h
@@ -363,7 +647,7 @@ def UpIH (O : Oracle) (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)
 
 theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ : O.TypingWF Q) {n : Nat} (ih : UpIH O R L M C Cd Q n) :
     ∀ (m : Nat) (T T' : Ty) (v : Value) (E E' : Env), sizeOf (env_types E) + sizeOf T < m →
-      sizeOf v < n → fieldPair M (O.resolve (env_types E) T) T' = true →
+      sizeOf v < n → fieldPair R.funs M (O.resolve (env_types E) T) T' = true →
       O.has_type Q E' v T' = true →
         O.has_type R.program E (upV L (L.targs R) v) T = true ∧
           VR (fun c => L.κ.lookup c) C (upV L (L.targs R) v) v ∧
@@ -404,7 +688,87 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
       simp only at hp
       cases T' with
       | RefinementType y' T'' p' =>
-        simp only [fieldPair, Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true] at hp
+        simp only [fieldPair, Bool.or_eq_true] at hp
+        rcases hp with hp | hp
+        swap
+        · -- a refinement, maybe of a chain of refinements, of the conjunction of their
+          -- predicates in Logos
+          simp only [Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true] at hp
+          obtain ⟨⟨⟨⟨⟨rfl, hpure⟩, hpure'⟩, hT''⟩, he⟩, hc⟩ := hp
+          have := Inox.Lowered.exprEq_eq _ _ _ he
+          subst this
+          (rw [hO.has_type] at h <;> try twf)
+          simp only [Bool.and_eq_true] at h
+          obtain ⟨h1, h2⟩ := h
+          have hprim : IsPrim v = true := by
+            have h1' := h1
+            rcases hT'' with hb | hb <;> (cases T'' <;> simp at hb) <;>
+              (rw [hO.has_type] at h1' <;> try twf) <;> cases v <;> simp_all [IsPrim]
+          have hnp : ∀ a b, v ≠ .PropV a b := by
+            intro a b hv; subst hv; simp [IsPrim] at hprim
+          rw [hO.holds _ _ _ (hTQ _ h2)] at h2
+          simp only [decide_eq_true_eq, Bool.and_eq_true] at h2
+          obtain ⟨fuel, w, hf, hw⟩ := h2
+          cases E' with
+          | Env t' vs' =>
+          simp only [env_bind] at hf
+          have hw' := holds_true
+            (eval_pure_noprop (Inox.Input.pureExprCheck_sound hpure') hnp hf) hw
+          subst hw'
+          rw [eval_normTop] at hf
+          -- the value is of the type that is refined, and the predicate of the refinement holds
+          have key : O.has_type R.program E (upV L (L.targs R) v) U = true ∧
+              VR (fun c => L.κ.lookup c) C (upV L (L.targs R) v) v ∧
+              Has (L.sig R).kinds Cd (fieldKindOfTy (O.resolve (env_types E) U))
+                (upV L (L.targs R) v) ∧
+              eval O Q fuel (.Env t' (.Binding y v :: vs')) (inlPred R.funs y p) =
+                .Ok (.BoolV true) := by
+            split at hc
+            · next y0 T0 p0 hU =>
+              simp only [Bool.and_eq_true] at hc
+              obtain ⟨hc0, hp0⟩ := hc
+              rw [hU] at hf
+              simp only [chainPred] at hf
+              obtain ⟨ha, hb⟩ := eval_conj_true.mp hf
+              rw [eval_substVar_var (chainPred_pure hc0) t' t' vs' vs'] at ha
+              -- the value is of the refinement of the base by the predicates of the inner chain
+              have hQ0 : O.has_type Q (.Env t' vs') v
+                  (.RefinementType y0 T'' (chainPred R.funs y0 T0 p0)) = true := by
+                have hholds : O.Det (.holds Q (env_bind (.Env t' vs') y0 v)
+                    (chainPred R.funs y0 T0 p0)) true :=
+                  Oracle.Det.leaf fun qa _ => by
+                    simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true]
+                    exact ⟨fuel, .BoolV true, by simp [env_bind, ha], by simp [value_holds_with]⟩
+                exact hO.has_type_of_det (Oracle.Det.step fun qa hqa => by
+                  simp only [Oracle.rhsWith, hqa _ _ (hTQ.det_has_type hO h1), hqa _ _ hholds,
+                    Bool.and_self])
+              obtain ⟨a, c, d⟩ := up_field hO hTW hTQ ih m U _ v E (.Env t' vs')
+                (by simp only [Ty.RefinementType.sizeOf_spec] at hm; omega) hsz hp0 hQ0
+              exact ⟨a, c, d, hb⟩
+            · next hU =>
+              rw [chainPred_other hU] at hf
+              obtain ⟨a, c, d⟩ := up_field hO hTW hTQ ih m U T'' v E (.Env t' vs')
+                (by simp only [Ty.RefinementType.sizeOf_spec] at hm; omega) hsz hc h1
+              exact ⟨a, c, d, hf⟩
+          obtain ⟨a, c, d, hb⟩ := key
+          rw [upV_prim hprim] at a c d ⊢
+          refine ⟨?_, c, by rw [hO.resolve, fieldKindOfTy]; exact d⟩
+          -- the predicate, with its calls inlined, holds in Logos, and so it does in the input
+          have hf' : ∃ fuel', eval O R.program fuel' (env_bind E y v) p = .Ok (.BoolV true) := by
+            cases E with
+            | Env t vs =>
+            simp only [env_bind]
+            exact eval_of_inlCall (fns := R.funs) (cs := R.ctors) (ss := R.sorts) (is := R.interps)
+              hO (inlPred_some hpure) hb t vs
+          obtain ⟨fuel', hf'⟩ := hf'
+          have hholds : O.Det (.holds R.program (env_bind E y v) p) true :=
+            Oracle.Det.leaf fun qa _ => by
+              simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true]
+              exact ⟨fuel', .BoolV true, by simp [hf'], by simp [value_holds_with]⟩
+          exact hO.has_type_of_det (Oracle.Det.step fun qa hqa => by
+            simp only [Oracle.rhsWith, hqa _ _ (hTW.det_has_type hO a), hqa _ _ hholds,
+              Bool.and_self])
+        simp only [Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true] at hp
         obtain ⟨⟨⟨⟨rfl, he⟩, hpure⟩, hU⟩, hp⟩ := hp
         have := Inox.Lowered.exprEq_eq _ _ _ he
         subst this
@@ -416,7 +780,7 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
         have hprim : IsPrim v = true := by
           have key : ∀ U0 T0,
               ((U0 matches .IntegerType) = true ∨ (U0 matches .BooleanType) = true) →
-              fieldPair M U0 T0 = true → T0 = .IntegerType ∨ T0 = .BooleanType := by
+              fieldPair R.funs M U0 T0 = true → T0 = .IntegerType ∨ T0 = .BooleanType := by
             intro U0 T0 hU hp
             cases U0 <;> cases T0 <;> simp_all [fieldPair]
           (rw [hO.has_type] at h1 <;> try twf)
@@ -458,7 +822,7 @@ theorem up_fields (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ
     ∀ (fs fs' : List Param) (vs : List Value) (E E' : Env), (∀ v ∈ vs, sizeOf v < n) →
       fs.length = fs'.length →
       ((fs.zip fs').all fun
-        | (.Param _ T, .Param _ T') => fieldPair M (O.resolve (env_types E) T) T') = true →
+        | (.Param _ T, .Param _ T') => fieldPair R.funs M (O.resolve (env_types E) T) T') = true →
       O.params_have_types Q E' vs fs' = true →
         O.params_have_types R.program E (upVs L (L.targs R) vs) fs = true ∧
         VRs (fun c => L.κ.lookup c) C (upVs L (L.targs R) vs) vs ∧
@@ -579,14 +943,14 @@ theorem up_typed (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
                   omega
                 have hfs' : ((fs.zip fields').all fun
                     | (.Param _ T, .Param _ T') =>
-                      fieldPair M (O.resolve (env_types
+                      fieldPair R.funs M (O.resolve (env_types
                         (.Env (bind_types tps4 args (env_types E)) [])) T) T') = true := by
                   rw [List.all_eq_true]
                   intro p hp
                   have := List.all_eq_true.mp hfs p hp
                   obtain ⟨⟨_, T⟩, ⟨_, T'⟩⟩ := p
                   simp only [Bool.and_eq_true] at this ⊢
-                  show fieldPair M (O.resolve (bind_types tps4 args (env_types E)) T) T' = true
+                  show fieldPair R.funs M (O.resolve (bind_types tps4 args (env_types E)) T) T' = true
                   rw [resolve_inst hO tps4 args (env_types E) this.1, hres]
                   exact this.2
                 obtain ⟨a, c, d⟩ := up_fields hO hTW hTQ (Q := .Program fns cs ss is eqs ft)

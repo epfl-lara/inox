@@ -341,7 +341,7 @@ def fnHints : Logos.Sexp → FnHints
 /-- The reading of the terms of a certificate that the checker accepts, with the datatypes of
 the names `tups` read back as tuples and the function values of `fns`. -/
 def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
-    (tups : List String) (fns : FnHints := {}) : Read :=
+    (tups : List String) (fns : FnHints := {}) (negs : Bool := true) : Read :=
   let steps : Except String TermSteps × Option (Thunk (Except String TermSteps)) := match accepted with
     | .error why => (.error why, none)
     | .ok checked =>
@@ -353,7 +353,7 @@ def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
           (y.toList.map Char.toNat, p.2)
       let steps (fold : Bool) := termSteps checked (tups.map fun s => s.toList.map Char.toNat)
         { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails,
-          ords := named fns.ords, fold }
+          ords := named fns.ords, fold, negs }
       -- the typings of the counterexamples closed through their unrolling where that changes a
       -- source expression and the terms are then checked and in the fragment, and as they are
       -- otherwise
@@ -379,7 +379,7 @@ def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
 
 /-- The readings of a certificate: without tuples, and, where its table names datatypes of
 tuples, with these read back as tuples. -/
-def read (certificate : Logos.Sexp) (trusted : Bool) : Read × Option Read :=
+def read (certificate : Logos.Sexp) (trusted : Bool) (negs : Bool := true) : Read × Option Read :=
   let logos := accept certificate
   let accepted := match logos with
     | .ok checked =>
@@ -389,9 +389,9 @@ def read (certificate : Logos.Sexp) (trusted : Bool) : Read × Option Read :=
     | .error why => .error why
   let names := tupleNames certificate
   let fns := fnHints certificate
-  (readWith certificate logos accepted [],
+  (readWith certificate logos accepted [] {} negs,
     if names.isEmpty && fns.vars.isEmpty && fns.apps.isEmpty && fns.ords.isEmpty then none
-    else some (readWith certificate logos accepted names fns))
+    else some (readWith certificate logos accepted names fns negs))
 
 /-- What to say where the check takes the equations of lambdas (`lamsOf`): the theorem is then
 `no_solution_of_reachedL`, of the solutions where the variables of these lambdas are the closures
@@ -678,6 +678,25 @@ def pickRead (certificate : Logos.Sexp) (remaining input : Bool) :
       else if a' && !a && !better j j' then (t0, some j') else (d0, some j)
     else if a' && !a then (t0, none) else (d0, none)
 
+/-- `pickRead`, or, where its reading has conclusions of negated instances as source expressions
+(`FnHints.negs`) and `joined` trusts less without them, or as much but not the lowering, the
+reading without them. -/
+def pickNegs (certificate : Logos.Sexp) (trusted remaining input : Bool)
+    (p : Read × Option (Bool × Nat × String)) : Read × Option (Bool × Nat × String) :=
+  let d := p.1
+  match d.steps with
+  | .ok r =>
+    if !input || r.negs == 0 then p else
+    -- the conclusions of negated instances that are source expressions may be ones that the
+    -- census doesn't link with the input: the reading without them, where that trusts less
+    let p' := pickRead certificate remaining input (read certificate trusted false)
+    let (h, k, w) := p.2.getD (joined certificate d)
+    let (h', k', w') := p'.2.getD (joined certificate p'.1)
+    let low (w : String) := (w.splitOn "trusting its lowering").length > 1
+    if h' && (!h || k' < k || k' == k && low w && !low w') then (p'.1, some (h', k', w')) else
+      (d, some (h, k, w))
+  | .error _ => p
+
 /-- The reading of a certificate that the reports on its terms are of: the one with the hints
 where `no_solution_of_reached` applies with it and not without, or where neither applies and
 `no_solution_of_reachedTr` trusts fewer facts with it, and the one without otherwise. -/
@@ -723,10 +742,10 @@ def main (args : List String) : IO UInt32 := do
       let reads? := match parsed with
         | .error _ => none
         | .ok certificate => some (certificate, read certificate trusted)
-      -- with the verdict of `joined` on it, where the choice computed it
       let picked? := reads?.map fun (certificate, p) => match p with
-        | (_, some t) => if tuples then (t, none) else pickRead certificate remaining input p
-        | p => pickRead certificate remaining input p
+        | (_, some t) => if tuples then (t, none)
+          else pickNegs certificate trusted remaining input (pickRead certificate remaining input p)
+        | p => pickNegs certificate trusted remaining input (pickRead certificate remaining input p)
       let read? := picked?.map (·.1)
       -- the reports on the terms are of the reading that shows the most of them
       let terms? := reads?.map fun (_, p) => match p with

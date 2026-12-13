@@ -143,8 +143,13 @@ def kindOfTy : Ty → LK
   | _ => .prim
 
 /-- A type of function values, not dependent and not refined. -/
-def isArrow : Ty → Bool
+def isFunArrow : Ty → Bool
   | .FunctionType _ _ => true
+  | _ => false
+
+/-- A type of function values, not refined. -/
+def isArrow : Ty → Bool
+  | .FunctionType _ _ | .PiType _ _ => true
   | _ => false
 
 /-- A type of function values, possibly refined. -/
@@ -1021,7 +1026,7 @@ def FunTypedE (O : Oracle) (R : InputRead) (E : List Binding) (T : Ty) (v : Valu
   | .PiType ps U => (∃ qs b e, v = .ClosureV qs b e ∧
       erase_all (O.resolve_all (env_types e) (param_types qs)) =
         erase_params (O.resolve_params (env_types (Env.Env [] E)) ps)) ∧
-    ∀ xs, List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs (param_types ps) → ∀ n r,
+    ∀ xs, List.Forall₂ (ArgOf O R) xs (param_types ps) → ∀ n r,
       apply O R.program n v xs = .Ok r →
         OfTy R.ctors R.sorts (baseTy U) r ∧
           (O.params_have_types R.program (Env.Env [] E) xs ps = true →
@@ -1056,7 +1061,7 @@ def FunPlain (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
       apply O R.program n v xs = .Ok r → OfTy R.ctors R.sorts (baseTy U) r ∧
         ((∀ T ∈ Ts, intOrBool T = true) → FunInner O R U r)
   | .PiType ps U => (∃ ps b e, v = .ClosureV ps b e) ∧
-    ∀ xs, List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs (param_types ps) → ∀ n r,
+    ∀ xs, List.Forall₂ (ArgOf O R) xs (param_types ps) → ∀ n r,
       apply O R.program n v xs = .Ok r → OfTy R.ctors R.sorts (baseTy U) r
   | _ => False
 
@@ -1535,9 +1540,9 @@ of its result on its parameters, and, where its result is not a function value, 
 refinements of its parameters. -/
 def plainTy : Ty → Ty
   | .FunctionType Ts U =>
-    .FunctionType (if isArrow (baseTy U) then Ts else Ts.map baseTy) (plainRes U)
+    .FunctionType (if isFunArrow (baseTy U) then Ts else Ts.map baseTy) (plainRes U)
   | .PiType ps U =>
-    .FunctionType (if isArrow (baseTy U) then param_types ps else (param_types ps).map baseTy)
+    .FunctionType (if isFunArrow (baseTy U) then param_types ps else (param_types ps).map baseTy)
       (baseTy U)
   | T => T
 
@@ -1594,7 +1599,7 @@ theorem funTyped_plain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
       split
       · exact he
       · rw [erase_all_map_baseTy]; exact he
-    by_cases hA : isArrow (baseTy U) = true
+    by_cases hA : isFunArrow (baseTy U) = true
     · simp only [hA, if_true] at hxs ⊢
       have h1 := plainRes_of (O := O) (h.2 xs hxs n r ha).1
       exact ⟨h1.1, fun hTs => h1.2 (funInner_of hO hTW
@@ -1604,7 +1609,7 @@ theorem funTyped_plain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
       refine ⟨h1.1, fun _ => ?_⟩
       unfold plainRes
       revert hA
-      cases baseTy U <;> simp [isArrow, FunInner]
+      cases baseTy U <;> simp [isFunArrow, FunInner]
   all_goals first | (simp [FunTyped, FunTypedE] at h; done) | skip
   next ps U =>
     refine ⟨?_, fun xs hxs n r ha => ?_⟩
@@ -1616,15 +1621,15 @@ theorem funTyped_plain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
       split
       · rfl
       · rw [erase_all_map_baseTy]
-    by_cases hA : isArrow (baseTy U) = true
+    by_cases hA : isFunArrow (baseTy U) = true
     · simp only [hA, if_true] at hxs ⊢
-      refine ⟨by rw [baseTy_baseTy]; exact (h.2 xs (args_ofTy hxs) n r ha).1, fun hTs => ?_⟩
-      obtain ⟨bs, -, ht⟩ := (h.2 xs (args_ofTy hxs) n r ha).2 (params_have_types_intOrBool hO hTW (args_ofTy hxs) hTs)
+      refine ⟨by rw [baseTy_baseTy]; exact (h.2 xs hxs n r ha).1, fun hTs => ?_⟩
+      obtain ⟨bs, -, ht⟩ := (h.2 xs hxs n r ha).2 (params_have_types_intOrBool hO hTW (args_ofTy hxs) hTs)
       exact funInner_of hO hTW (has_type_base hO hTW U ht)
     · simp only [hA] at hxs ⊢
-      refine ⟨by rw [baseTy_baseTy]; exact (h.2 xs (ofTys_of_base (args_ofTy hxs)) n r ha).1, fun _ => ?_⟩
+      refine ⟨by rw [baseTy_baseTy]; exact (h.2 xs (argOfs_of_base hxs) n r ha).1, fun _ => ?_⟩
       revert hA
-      cases baseTy U <;> simp [isArrow, FunInner]
+      cases baseTy U <;> simp [isFunArrow, FunInner]
 
 theorem param_types_len : ∀ ps : List Param, (param_types ps).length = ps.length
   | [] => rfl
@@ -2350,7 +2355,7 @@ dependent, of function values, and of a result of `resTyOk`. -/
 def fnTyOk (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .FunctionType Ts U => Ts.all (argFnOk cs ss) && resTyOk U ||
     ctorsShape cs ss && Ts.all (fieldShape ss) && intOrBool (baseTy U)
-  | .PiType ps U => (param_types ps).all (argTyOkR cs ss) && resTyOk U
+  | .PiType ps U => (param_types ps).all (argFnOk cs ss) && resTyOk U
   | _ => false
 
 theorem ofTy_res {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {vars : List Binding} {r : Value}
@@ -2441,7 +2446,7 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
       obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids qs) xs (by
         rw [Inox.Simplified.param_ids_length, ← param_types_len, hxs.length_eq])
       have he := pht_erased hO hTW hf hbs (by
-        rw [erase_params_types]; exact have_types_argE hO hTW hxs hTs) ha
+        rw [erase_params_types]; exact have_types_argOf hO hTW hxs hTs) ha
       exact ⟨ofTy_resE hO hTW hU he, fun hpt => ⟨bs, hbs, by
         have := pht_typed hO hTW hf hbs hpt ha
         simpa only [env_types, env_vars] using this⟩⟩
@@ -2451,6 +2456,12 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
 def arrowAt (σ : List (Id × Ty)) : Ty → Ty
   | .FunctionType Ts U =>
     .FunctionType (Inox.Simplified.substTys σ Ts) (Inox.Simplified.substTy σ U)
+  | T => T
+
+/-- The type of the function values of a field of the type `T` of function values: `T`, or,
+for a dependent type, the type without its refinements and dependency (`plainTy`). -/
+def fnFieldTy : Ty → Ty
+  | T@(.PiType _ _) => plainTy T
   | T => T
 
 /-- The function values of the fields of the value `v` of a datatype of the type `T` are of the
@@ -2463,7 +2474,7 @@ def FieldFns (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
       lookup_sort R.sorts s = .Ok (.Sort s tparams inv eq) →
       List.Forall₂ (fun p w => match p with
         | .Param _ T0 => isArrow T0 = true →
-          FunPlain O R (arrowAt (tparams.zip (erase_all Us)) T0) w) fs vs
+          FunPlain O R (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) w) fs vs
   | _, _ => True
 
 /-- The variables in which a value of the type `T` of function values is typed: none where its
@@ -3261,12 +3272,35 @@ def closedRefs : Nat → Ty → Bool
     | .PiType _ _ | .SigmaType _ _ => false
     | _ => true
 
+/-- The types of parameters of the dependent types that `readPiSort` reads: those that are not
+tuples of function values. -/
+def piParamTy (T : Ty) : Option Ty :=
+  match T with
+  | .TupleType Ts => if Ts.any isFnTy then none else some T
+  | _ => some T
+
+/-- `pureIn`, with selections of the components of variables and conjunctions. -/
+def pureInT (xs : List Id) : Expr → Bool
+  | .IntegerLiteral _ | .BooleanLiteral _ => true
+  | .Variable z => xs.contains z
+  | .TupleSelect (.Variable z) _ => xs.contains z
+  | .Not a => pureInT xs a
+  | .Plus a b | .Minus a b | .Times a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
+  | .GreaterEquals a b | .Equals a b | .Implies a b => pureInT xs a && pureInT xs b
+  | .And es => pureInTs xs es
+  | .FunctionInvocation _ _ args => pureInTs xs args
+  | _ => false
+where pureInTs (xs : List Id) : List Expr → Bool
+  | [] => true
+  | e :: es => pureInT xs e && pureInTs xs es
+
 /-- The dependent type of function values that a sort `(-> P ... U)` reads as, where the
 refinement of its result mentions the variables of its parameters: a parameter
 `(! Int :var x :restrict q)` is the parameter `x`, an integer refined by `q`, which mentions `x`,
 the parameters before it and the integer variables `outs` of the input only, `(! Int :var x)`
-the parameter `x`, an integer, and a parameter `Int` is one of a name that no predicate mentions.
-The names are distinct, and none is one of `outs`; the refinement of the result mentions them,
+the parameter `x`, an integer, and a parameter `Int` is one of a name that no predicate mentions;
+parameters of other sorts are read alike, where their predicates may select components of
+variables (`pureInT`). The names are distinct, and none is one of `outs`; the refinement of the result mentions them,
 its own variable and `outs` only. -/
 def readPiSort (c : Ctx) (outs : List Id) : Sexp → Option Ty
   | .expr (.atom "->" :: xs) => do
@@ -3283,14 +3317,30 @@ def readPiSort (c : Ctx) (outs : List Id) : Sexp → Option Ty
         let before := (ps.take i).filterMap fun
           | .expr (.atom "!" :: _ :: .atom ":var" :: .atom z :: _) => some z
           | _ => none
-        if pureIn (x :: before ++ outs) q' then
+        if pureInT (x :: before ++ outs) q' then
           some (Param.Param x (.RefinementType x .IntegerType q'))
         else none
-      | _ => none
+      -- parameters of other sorts, such as tuples of integers, whose refinements may select
+      -- their components
+      | (.expr [.atom "!", s, .atom ":var", .atom x, .atom ":restrict", q], i) => do
+        let T ← piParamTy (← Inox.Input.readSortTy c [] 100 s)
+        let q' ← Inox.Input.readPure c 100 q
+        let before := (ps.take i).filterMap fun
+          | .expr (.atom "!" :: _ :: .atom ":var" :: .atom z :: _) => some z
+          | _ => none
+        if pureInT (x :: before ++ outs) q' then
+          some (Param.Param x (.RefinementType x T q'))
+        else none
+      | (.expr [.atom "!", s, .atom ":var", .atom x], _) => do
+        let T ← piParamTy (← Inox.Input.readSortTy c [] 100 s)
+        if outs.contains x then none else some (Param.Param x T)
+      | (s, i) => do
+        let T ← piParamTy (← Inox.Input.readSortTy c [] 100 s)
+        some (Param.Param s!"$arg{i}" T)
     let U ← Inox.Input.readSortTy c [] 100 u
     match U with
     | .RefinementType y .IntegerType p =>
-      if pureIn (y :: param_ids params ++ outs) p && (y :: param_ids params).Nodup &&
+      if pureInT (y :: param_ids params ++ outs) p && (y :: param_ids params).Nodup &&
           outs.all (fun o => !(y :: param_ids params).contains o) then
         some (.PiType params U)
       else none
