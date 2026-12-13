@@ -42,11 +42,11 @@ trait PartialFunctions { self: Templates =>
     * though it may diverge (see [[SymbolOps.isPartiallyPure]]). Their failures then aren't among
     * those of the templates that reach them (see [[Instantiation.itemClauses]]), which spares
     * unrolling them to show that they don't fail, as that would need induction for recursive
-    * functions. */
-  private[unrolling] def neverFails(callee: Callee): Boolean = callee match {
+    * functions. Without partial functions, no call fails, which needs no purity analysis. */
+  private[unrolling] def neverFails(callee: Callee): Boolean = !modes.partialFunctions || (callee match {
     case Defined(tfd) => neverFailing.getOrElseUpdate(tfd.id, isPartiallyPure(tfd.fd.fullBody))
     case _ => false
-  }
+  })
 
   /** Whether the application of `caller` of type `tpe` to `args` fails.
     *
