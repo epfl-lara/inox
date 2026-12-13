@@ -14,6 +14,10 @@ trait TestSuite extends AnyFunSuite with Matchers with TimeLimits {
 
   protected def createContext(options: Options): Context = inox.TestContext(options)
 
+  protected def includeTest(name: String, ctx: Context): Boolean = true
+
+  protected def runWithContext(ctx: Context)(body: => Unit): Unit = body
+
   private val counter = new UniqueCounter[Unit]
   counter.nextGlobal // Start at 1
 
@@ -41,8 +45,11 @@ trait TestSuite extends AnyFunSuite with Matchers with TimeLimits {
     def superTest(self: AnyFunSuite, testName: String)(body: => Unit): Unit =
       self.test(testName)(body)
 
-    for (config <- configurations) {
-      val ctx = createContext(Options(config))
+    for {
+      config <- configurations
+      ctx = createContext(Options(config))
+      if includeTest(name, ctx)
+    } {
       import ctx.reporter
 
       filter(ctx) match {
@@ -62,7 +69,11 @@ trait TestSuite extends AnyFunSuite with Matchers with TimeLimits {
           } else {
             try {
               val testName = f"$index%3d: $name ${optionsString(newCtx.options)}"
-              superTest(this, testName)(TestSuite.countingCache(getClass.getName, testName, newCtx)(body(using newCtx)))
+              superTest(this, testName) {
+                TestSuite.countingCache(getClass.getName, testName, newCtx) {
+                  runWithContext(newCtx)(body(using newCtx))
+                }
+              }
             } catch {
               case err: FatalError =>
                 reporter.error(err.msg)

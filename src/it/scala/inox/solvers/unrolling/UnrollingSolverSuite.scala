@@ -10,17 +10,15 @@ package unrolling
   * the equality of functions without arguments, closures under conditions, declarations,
   * pushes and pops, and the debug output.
   */
-class UnrollingSolverSuite extends TestSuite with DatastructureUtils {
+class UnrollingSolverSuite extends UnrollingTestSuite with DatastructureUtils {
   import inox.trees._
   import inox.trees.dsl._
   import SolverResponses._
 
   // Several tests compare functions, which needs a function equality other than the default
-  override def configurations = Seq(Seq(
-    optSelectedSolvers(Set(UnrollingTestSuite.solverName)),
-    optTimeout(300),
-    optFunctionEquality(FunctionEquality.Intensional),
-  ))
+  override def configurations = configuredSolvers.map { solver =>
+    Seq(optSelectedSolvers(Set(solver)), optTimeout(300), optFunctionEquality(FunctionEquality.Intensional))
+  }
 
   override protected def optionsString(options: Options): String =
     "solvr=" + options.findOptionOrDefault(optSelectedSolvers).head

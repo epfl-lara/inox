@@ -200,6 +200,7 @@ private[solvers] object PlatformSolvers {
           override protected val encoder = enc
           override protected def partialModel = model
           override def getSmtLibFileId: Option[Int] = underlying.getSmtLibFileId
+          override def resourceLimitReached: Boolean = underlying.resourceLimitReached
         }
 
         () => new SMTVikImpl(p)(enc)

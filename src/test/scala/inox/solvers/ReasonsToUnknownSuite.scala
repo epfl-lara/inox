@@ -150,6 +150,28 @@ class ReasonsToUnknownSuite extends AnyFunSuite {
     }
   }
 
+  test("smt-vik: resource exhaustion is reported and a reset clears it") {
+    requireSolver("smt-vik", NativeImageFlags.WITH_VIK)
+    val ctx = TestContext(Options(Seq(optSelectedSolvers(Set("smt-vik")), smtlib.optVikRlimit(limit))))
+    val factory = program.getSolver(ctx).withTimeout(60.seconds)
+    val solver = factory.getNewSolver()
+    try {
+      solver.assertCnstr(hard)
+      assert(solver.check(Simple) == Unknown)
+      assert(solver.resourceLimitReached)
+
+      solver.reset()
+      solver.assertCnstr(x > E(BigInt(0)))
+      assert(solver.check(Simple) == Sat)
+      assert(!solver.resourceLimitReached)
+
+      solver.reset()
+      solver.assertCnstr(hard)
+      assert(solver.check(Simple) == Unknown)
+      assert(solver.resourceLimitReached)
+    } finally factory.reclaim(solver)
+  }
+
   test("no flag is set when the unroll bound isn't reached") {
     requireSolver("smt-z3", SolverFactory.hasZ3)
     // f(0) == 0 needs a single unfolding

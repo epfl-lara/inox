@@ -174,10 +174,10 @@ $ sbt IntegrationTest/test
   support them. Solvers that aren't installed show up as ignored tests.
   Use `-Dinox.require-solvers=all` or a comma-separated list of solver names to require them.
 - `sbt IntegrationTest/test` runs the integration tests. The unrolling suites
-  (`src/it/scala/inox/solvers/unrolling` and the TIP benchmarks) test the unrolling engine shared
-  by all solvers, so they run against a single solver, `smt-z3` by default
-  (`-Dinox.unrolling.solver=<name>` selects another one), but under every combination of the
-  options that affect unrolling.
+  (`src/it/scala/inox/solvers/unrolling` and the TIP benchmarks) test the shared unrolling engine
+  across combinations of unrolling options, using `smt-z3` by default. Cases that Vik can decide
+  within its integration work limits also run on `smt-vik`. Use `-Dinox.unrolling.solver=<name>`
+  to run the unrolling suites with a single solver.
 
 `-Dtest-parallelism=N` runs the test suites in parallel.
 

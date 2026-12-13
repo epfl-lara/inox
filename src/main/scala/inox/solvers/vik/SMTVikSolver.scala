@@ -23,8 +23,19 @@ private[solvers] trait SMTVikSolver extends SMTLIBSolver with CALTarget {
   private val processKey = Seq(targetName)
   override protected val interpreter: ProcessInterpreter = ProcessPool.take(processKey).getOrElse(VikInterpreter.start())
 
-  override protected def initialize(): Unit = emit(SetOption(ProduceModels(true)))
+  override protected def initialize(): Unit = {
+    emit(SetOption(ProduceModels(true)))
+    smtlib.optVikRlimit.resourceUnits(context.options).filter(_ > 0).foreach { limit =>
+      emit(SetOption(AttributeOption(Attribute(SKeyword("rlimit"), Some(SNumeral(BigInt(limit)))))), rawOut = false)
+    }
+  }
   initialize()
+
+  // Vik wraps the reason in a singleton list.
+  override protected def parseReasonUnknown(response: SExpr): Option[String] = response match {
+    case SList(List(reason: SList)) => super.parseReasonUnknown(reason)
+    case other => super.parseReasonUnknown(other)
+  }
 
   override protected def recycle(): Boolean = {
     if (interpreter.eval(Reset()) == Success) {

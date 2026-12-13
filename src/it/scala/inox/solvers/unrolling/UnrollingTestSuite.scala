@@ -8,9 +8,10 @@ package unrolling
   *
   * The unrolling engine (function, lambda, quantifier and type templates, interpretations, model
   * finding) is shared by every solver, and the solver suites in `src/test` check that the
-  * solvers agree on the encoding and model extraction underneath it. The unrolling suites
-  * therefore run against a single solver, `smt-z3` by default (`-Dinox.unrolling.solver=<name>`
-  * selects another one), but on every combination of the options that affect unrolling.
+  * solvers agree on the encoding and model extraction underneath it. The unrolling suites run
+  * every combination of the options that affect unrolling on `smt-z3` by default. They also
+  * run the cases supported by Vik within its work limits. Use `-Dinox.unrolling.solver=<name>`
+  * to run the suites with a single solver.
   */
 trait UnrollingTestSuite extends TestSuite {
   import UnrollingTestSuite._
@@ -18,14 +19,45 @@ trait UnrollingTestSuite extends TestSuite {
   /** The combinations of unrolling options each test runs with. */
   protected def optionMatrix: Seq[Seq[OptionValue[?]]] = fullMatrix
 
-  override def configurations = optionMatrix.map { opts =>
+  protected final def configuredSolvers: Seq[String] = selectedSolver match {
+    case Some(solver) => Seq(solver)
+    case None if NativeImageFlags.WITH_VIK => Seq("smt-z3", "smt-vik")
+    case None => Seq("smt-z3")
+  }
+
+  override def configurations = for {
+    solver <- configuredSolvers
+    opts <- optionMatrix
+  } yield {
     Seq(
-      optSelectedSolvers(Set(solverName)),
+      optSelectedSolvers(Set(solver)),
       optIgnoreModels(false),
       optTimeout(300),
       ast.optPrintUniqueIds(true)
     ) ++ opts
   }
+
+  protected final def isVikRegression(options: Options): Boolean =
+    selectedSolver.isEmpty && options.findOptionOrDefault(optSelectedSolvers) == Set("smt-vik")
+
+  override protected def createContext(options: Options): Context =
+    if (isVikRegression(options)) {
+      super.createContext(options ++ Seq(smtlib.optVikRlimit(32), optUnrollBound(32)))
+    } else {
+      super.createContext(options)
+    }
+
+  override protected def includeTest(name: String, ctx: Context): Boolean =
+    super.includeTest(name, ctx) &&
+      (!isVikRegression(ctx.options) || VikIntegrationTests.includes(getClass.getSimpleName, name, ctx.options))
+
+  override protected def runWithContext(ctx: Context)(body: => Unit): Unit =
+    if (isVikRegression(ctx.options)) {
+      new utils.TimeoutFor(ctx.interruptManager).interruptAfter(60000L)(super.runWithContext(ctx)(body))
+      assert(!ctx.interruptManager.isInterrupted, "Vik integration test reached its 60-second timeout")
+    } else {
+      super.runWithContext(ctx)(body)
+    }
 
   override protected def optionsString(options: Options): String = {
     super.optionsString(options) +
@@ -35,8 +67,7 @@ trait UnrollingTestSuite extends TestSuite {
 }
 
 object UnrollingTestSuite {
-  /** The solver the unrolling suites run against. */
-  lazy val solverName: String = Option(System.getProperty("inox.unrolling.solver")).getOrElse("smt-z3")
+  private lazy val selectedSolver = Option(System.getProperty("inox.unrolling.solver"))
 
   /** All combinations of one value from each dimension. */
   def combinations(dimensions: Seq[OptionValue[?]]*): Seq[Seq[OptionValue[?]]] =
