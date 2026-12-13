@@ -2,9 +2,10 @@ name: Fetch sbt dependencies
 description: >
   Fetches the dependencies of the sbt build, from a cache when it has them.
   Maven Central and the other repositories sometimes fail a download (a 503 on
-  a single jar fails the whole job), so the downloads are retried, and the
-  coursier, Ivy and sbt caches and the scala-smtlib checkout are cached under
-  the build files, so that most runs download nothing.
+  a single jar fails the whole job, and Central rate-limits runners with 429s),
+  so a mirror of Central is added as a fallback, the downloads are retried, and
+  the coursier, Ivy and sbt caches and the scala-smtlib checkout are cached
+  under the build files, so that most runs download nothing.
 inputs:
   key:
     description: >
@@ -62,7 +63,23 @@ runs:
         restore-keys: |
           sbt-bridge-${{ inputs.key }}-${{ runner.os }}-${{ runner.arch }}-
           sbt-boot-${{ inputs.key }}-${{ runner.os }}-${{ runner.arch }}-
+    - name: Add a Maven Central mirror
+      # Coursier tries every resolver before failing a download, so an artifact that Central refuses
+      # (a 429 when it rate-limits the runner, a 503) comes from Google's mirror of Central instead.
+      # The global base's top-level .sbt files are settings of every project of the build, those
+      # in its plugins directory settings of the meta-build. They're written after the cache key is
+      # computed, so that the key stays that of the build files.
+      if: inputs.only-if-missing != 'true' || steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        GLOBAL_BASE: ${{ github.workspace }}/${{ inputs.sbt-global-base }}
+      run: |
+        mirror='resolvers += "Maven Central mirror" at "https://maven-central.storage-download.googleapis.com/maven2/"'
+        mkdir -p "$GLOBAL_BASE/plugins"
+        echo "$mirror" > "$GLOBAL_BASE/maven-central-mirror.sbt"
+        echo "$mirror" > "$GLOBAL_BASE/plugins/maven-central-mirror.sbt"
     - name: Fetch sbt dependencies
+      id: fetch
       if: inputs.only-if-missing != 'true' || steps.cache.outputs.cache-hit != 'true'
       shell: bash
       working-directory: ${{ inputs.working-directory }}
@@ -70,22 +87,55 @@ runs:
         SBT_ARGS: ${{ inputs.sbt-args }}
       run: |
         # Resolution only downloads, so a failure is most likely a network
-        # error: retry it, waiting a bit longer each time. update doesn't
-        # fetch the Scala 3 compiler bridge (sbt resolves it on its own when
-        # it first compiles), so it is fetched here too: otherwise it isn't
-        # cached, and a failed download of it fails the build with
-        # "Missing org.scala-lang:scala3-sbt-bridge".
-        for attempt in 1 2 3 4; do
+        # error: retry it, waiting a bit longer each time (a rate limit takes
+        # minutes to lift). update doesn't fetch the Scala 3 compiler bridge
+        # (sbt resolves it on its own when it first compiles), so it is
+        # fetched here too: otherwise it isn't cached, and a failed download
+        # of it fails the build with "Missing org.scala-lang:scala3-sbt-bridge".
+        # After two attempts, the next step looks for the cache again.
+        for attempt in 1 2; do
+          if sbt -batch $SBT_ARGS scalaCompilerBridgeBinaryJar; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::warning::Fetching the sbt dependencies failed (attempt $attempt), retrying."
+          sleep $((attempt * 60))
+        done
+        echo "ok=false" >> "$GITHUB_OUTPUT"
+    - name: Restore sbt dependencies saved meanwhile
+      # The workflows that share the cache start together after a push, so when the build files
+      # change, none of them finds the cache under them. One that has fetched the dependencies may
+      # have saved it while this one was retrying.
+      id: cache-again
+      if: steps.fetch.outputs.ok == 'false'
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          ~/.cache/coursier
+          ~/Library/Caches/Coursier
+          ~/.ivy2/cache
+          ~/.sbt/boot
+          ${{ inputs.sbt-global-base }}/boot
+          ${{ inputs.sbt-global-base }}/staging
+        key: ${{ steps.cache.outputs.cache-primary-key }}
+    - name: Fetch sbt dependencies again
+      if: steps.fetch.outputs.ok == 'false'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        SBT_ARGS: ${{ inputs.sbt-args }}
+      run: |
+        for attempt in 3 4; do
           if sbt -batch $SBT_ARGS scalaCompilerBridgeBinaryJar; then exit 0; fi
           if [ "$attempt" -lt 4 ]; then
             echo "::warning::Fetching the sbt dependencies failed (attempt $attempt), retrying."
-            sleep $((attempt * 30))
+            sleep 240
           fi
         done
         exit 1
     - name: Save sbt dependencies
       # Saved right after resolution, so that a failing test run still saves them.
-      if: steps.cache.outputs.cache-hit != 'true'
+      if: steps.cache.outputs.cache-hit != 'true' && steps.cache-again.outputs.cache-hit != 'true'
       uses: actions/cache/save@v6
       with:
         path: |
