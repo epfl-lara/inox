@@ -252,6 +252,55 @@ theorem intended_hUnT {G : Graph} (hG : UnGraph G O Ps S C Cd) (hU : UnCodes O P
   obtain ⟨w, B, hw, hj, hB, hap⟩ := hex.choose_spec
   exact ⟨w, hex.choose, B, hw, hj, hB, hap fuel vs r hr, _, hG.2 f θ c g hf, by simp [unGAt, hex]⟩
 
+/-- The interpretation of the uninterpreted function `f` at the type arguments `θ` in `Ps` has the
+parameters `params` and the body `body`. -/
+def InterpOf (Ps : Program) (f : Id) (θ : List Ty) (params : List Id) (body : Expr) : Prop :=
+  match Ps with
+  | .Program _ _ _ is _ _ => ∃ n tps,
+    lookup_interpretation is f θ = .Ok (.Interpretation n tps params body)
+
+theorem append_env_nil' : ∀ bs : List Binding, append_env bs [] = bs
+  | [] => by simp [append_env]
+  | _ :: bs => by simp [append_env, append_env_nil' bs]
+
+/-- A closure of the parameters and the body of the interpretation of `f` is applied as `f` is
+called. -/
+theorem unintEvalAt_closure {f : Id} {θ : List Ty} {qs : List Param} {body : Expr}
+    (hi : InterpOf Ps f θ (param_ids qs) body) :
+    ∀ fuel vs r, unintEvalAt O Ps fuel f θ vs = .Ok r →
+      fapply noGraph O Ps fuel (.ClosureV qs body (.Env [] [])) vs = .Ok r := by
+  intro fuel vs r hr
+  obtain ⟨_, _, _, is, _, _⟩ := Ps
+  obtain ⟨n, tps, hl⟩ := hi
+  unfold unintEvalAt at hr
+  rw [fapplyA]
+  by_cases hf : fuel ≤ 0
+  · simp [hf] at hr
+  simp only [hf, if_false, dite_false] at hr ⊢
+  rw [hl] at hr
+  simp only at hr
+  cases hb : bind_all (param_ids qs) vs with
+  | Ok bs => rw [hb] at hr; simpa [append_env_nil'] using hr
+  | Stuck => rw [hb] at hr; cases hr
+  | OutOfFuel => rw [hb] at hr; cases hr
+
+/-- Where the closures of the interpretations of the uninterpreted functions of `S` are of the
+code kinds of their dispatchers and every closure has a code, their codes are those of `UnCodes`. -/
+theorem unCodes_interp (hA : ∀ ps b e, ∃ j B, C j = some B ∧ B (.ClosureV ps b e))
+    (hU : ∀ f c g, S.unints f = some (c, g) → ∃ qs body,
+      InterpOf Ps f [] (param_ids qs) body ∧ Cd g (.ClosureV qs body (.Env [] [])))
+    (hUT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∃ qs body,
+      InterpOf Ps f θ (param_ids qs) body ∧ Cd g (.ClosureV qs body (.Env [] []))) :
+    UnCodes O Ps S C Cd := by
+  refine ⟨fun f c g hf => ?_, fun f θ c g hf => ?_⟩
+  · obtain ⟨qs, body, hi, hw⟩ := hU f c g hf
+    obtain ⟨j, B, hj, hB⟩ := hA qs body (.Env [] [])
+    exact ⟨j, _, B, hw, hj, hB, fun fuel vs r hr =>
+      unintEvalAt_closure hi fuel vs r (by rw [unintEval_at]; exact hr)⟩
+  · obtain ⟨qs, body, hi, hw⟩ := hUT f θ c g hf
+    obtain ⟨j, B, hj, hB⟩ := hA qs body (.Env [] [])
+    exact ⟨j, _, B, hw, hj, hB, unintEvalAt_closure hi⟩
+
 end Dispatchers
 
 end Inox.Lowered
