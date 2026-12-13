@@ -55,7 +55,7 @@ trait SolvingEvaluator extends Evaluator { self =>
           optSilentErrors(true),
           optCheckModels(false), // model is checked manually!! (see below)
           unrolling.optFeelingLucky(false),
-          unrolling.optUnfoldEvaluation(false),
+          unrolling.optUnrollEvaluation(false),
           optForallCache(forallCache) // this makes sure we have an `optForallCache` set!
         ))
       }

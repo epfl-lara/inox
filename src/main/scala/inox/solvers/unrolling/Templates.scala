@@ -155,10 +155,12 @@ trait Templates
     managers.flatMap(_.unroll)
   }
 
-  // The blockers that a focused unrolling unfolds, whatever their generation (see [[unrollFocused]])
+  // The blockers that a focused unrolling unrolls, whatever their generation (see [[unrollFocused]])
   private var focus: Option[Set[Any]] = None
 
-  /** Unrolls the items of the blockers `bs` only, at the current generation. */
+  /** Unrolls the items of the blockers `bs` only, whatever their generation, without starting a new
+    * generation. The instantiations of quantifiers that are due at the current generation are
+    * unrolled as well, as they are by [[unroll]]. */
   protected def unrollFocused(bs: Set[Encoded]): Clauses = {
     focus = Some(bs.toOrderedSet[Any])
     try {
