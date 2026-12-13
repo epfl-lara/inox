@@ -445,6 +445,8 @@ theorem truth_step (hO : O.Sound) {A : Asm}
               cases h
               have hl := feval_sound ha
               have hr := feval_sound hb
+              rw [← Inox.Local.eval_capture (e := .ExtElementOfSet l q)
+                (fun z hz => by simp [occurs_free, hz])] at hl hr
               exact ⟨Oracle.Det.step fun qa hqa => by
                   simp only [Oracle.rhsWith]
                   rw [ex_eval_set_eq hO hl hr]
@@ -466,6 +468,8 @@ theorem truth_step (hO : O.Sound) {A : Asm}
               cases h
               have hl := feval_sound ha
               have hr := feval_sound hb
+              rw [← Inox.Local.eval_capture (e := .ExtSubsetOf l q)
+                (fun z hz => by simp [occurs_free, hz])] at hl hr
               exact ⟨Oracle.Det.step fun qa hqa => by
                   simp only [Oracle.rhsWith]
                   rw [ex_eval_sets_eq hO hl hr]

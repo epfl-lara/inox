@@ -162,6 +162,8 @@ inductive Expr : Type where
   | PropIf (cond : Expr) (thenn : Expr) (elze : Expr) : Expr
   | PropAssume (pred : Expr) (body : Expr) : Expr
   | ExtEquals (lhs : Expr) (rhs : Expr) : Expr
+  | ExtElementOfSet (elem : Expr) (set : Expr) : Expr
+  | ExtSubsetOf (lhs : Expr) (rhs : Expr) : Expr
 
 inductive ExprPair : Type where
   | ExprPair (fst : Expr) (snd : Expr) : ExprPair
@@ -721,6 +723,10 @@ def occurs_free (x : Id) (e : Expr) : Bool :=
   | (Expr.PropAssume pred1 body1) =>
     ((occurs_free x pred1) || (occurs_free x body1))
   | (Expr.ExtEquals lhs1 rhs1) =>
+    ((occurs_free x lhs1) || (occurs_free x rhs1))
+  | (Expr.ExtElementOfSet elem1 set1) =>
+    ((occurs_free x elem1) || (occurs_free x set1))
+  | (Expr.ExtSubsetOf lhs1 rhs1) =>
     ((occurs_free x lhs1) || (occurs_free x rhs1))
 
 def occurs_free_exprs (x : Id) (es : List Expr) : Bool :=
@@ -1861,15 +1867,38 @@ def nth (vs : List Value) (i : Int) : Result Value :=
     else
       (nth rest (i - (1 : Int)))))
 
+mutual
+def has_closure (v : Value) : Bool :=
+  (match v with
+  | (Value.ClosureV _ _ _) =>
+    true
+  | (Value.TupleV xs) =>
+    (any_has_closure xs)
+  | (Value.ADTV _ _ xs) =>
+    (any_has_closure xs)
+  | _ =>
+    false)
+
+def any_has_closure (xs : List Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    false
+  | (List.cons x rest) =>
+    ((has_closure x) || (any_has_closure rest)))
+end
+
 def set_insert (O : Oracle) (P : Program) (fuel : Int) (xs : List Value) (v : Value) : Result (List Value) :=
-  (match (O.set_contains P fuel xs v) with
-  | Result.Ok in_ =>
-    (if _h : in_ = true then
-      (Result.Ok xs)
-    else
-      (Result.Ok (List.cons v xs)))
-  | Result.Stuck => Result.Stuck
-  | Result.OutOfFuel => Result.OutOfFuel)
+  (if _h : (has_closure v) = true then
+    (Result.Ok (List.cons v xs))
+  else
+    (match (O.set_contains P fuel xs v) with
+    | Result.Ok in_ =>
+      (if _h : in_ = true then
+        (Result.Ok xs)
+      else
+        (Result.Ok (List.cons v xs)))
+    | Result.Stuck => Result.Stuck
+    | Result.OutOfFuel => Result.OutOfFuel))
 
 def set_insert_all (O : Oracle) (P : Program) (fuel : Int) (xs : List Value) (vs : List Value) : Result (List Value) :=
   (match vs with
@@ -3115,6 +3144,10 @@ def eval (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result
     (eval O P fuel env body)
   | (Expr.ExtEquals lhs rhs) =>
     (Result.Ok (Value.PropV e (capture env e)))
+  | (Expr.ExtElementOfSet elem set) =>
+    (Result.Ok (Value.PropV e (capture env e)))
+  | (Expr.ExtSubsetOf lhs rhs) =>
+    (Result.Ok (Value.PropV e (capture env e)))
 termination_by (fuel.toNat, sizeOf e, 0)
 
 def eval_list (O : Oracle) (P : Program) (fuel : Int) (env : Env) (es : List Expr) : Result (List Value) :=
@@ -3495,6 +3528,20 @@ def all_ext_equal (O : Oracle) (P : Program) (xs : List Value) (ys : List Value)
       false
     | (List.cons y more) =>
       ((O.ext_equal P x y) && (all_ext_equal O P rest more))))
+
+def ext_member (O : Oracle) (P : Program) (xs : List Value) (v : Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    false
+  | (List.cons x rest) =>
+    ((O.ext_equal P v x) || (ext_member O P rest v)))
+
+def ext_subset (O : Oracle) (P : Program) (xs : List Value) (ys : List Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    true
+  | (List.cons x rest) =>
+    ((ext_member O P ys x) && (ext_subset O P rest ys)))
 
 def append_pairs (xs : List IdPair) (ys : List IdPair) : List IdPair :=
   (match xs with
@@ -4230,6 +4277,18 @@ def pair_expr (rho : List IdPair) (e : Expr) (f : Expr) : Option (List IdPair) :
       (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
     | _ =>
       Option.none)
+  | (Expr.ExtElementOfSet elem1 set1) =>
+    (match f with
+    | (Expr.ExtElementOfSet elem2 set2) =>
+      (join_pairs (pair_expr rho elem1 elem2) (pair_expr rho set1 set2))
+    | _ =>
+      Option.none)
+  | (Expr.ExtSubsetOf lhs1 rhs1) =>
+    (match f with
+    | (Expr.ExtSubsetOf lhs2 rhs2) =>
+      (join_pairs (pair_expr rho lhs1 lhs2) (pair_expr rho rhs1 rhs2))
+    | _ =>
+      Option.none)
 
 def pair_type (rho : List IdPair) (t : Ty) (u : Ty) : Option (List IdPair) :=
   match t with
@@ -4675,6 +4734,20 @@ def all_ext_equal_with (O : Oracle) (qa : Question → Bool) (P : Program) (xs :
     | (List.cons y more) =>
       ((qa (Question.ext_equal P x y)) && (all_ext_equal_with O qa P rest more))))
 
+def ext_member_with (O : Oracle) (qa : Question → Bool) (P : Program) (xs : List Value) (v : Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    false
+  | (List.cons x rest) =>
+    ((qa (Question.ext_equal P v x)) || (ext_member_with O qa P rest v)))
+
+def ext_subset_with (O : Oracle) (qa : Question → Bool) (P : Program) (xs : List Value) (ys : List Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    true
+  | (List.cons x rest) =>
+    ((ext_member_with O qa P ys x) && (ext_subset_with O qa P rest ys)))
+
 /-- The oracle's answer to a question. -/
 def Oracle.answer (O : Oracle) : Question → Bool
   | Question.has_type P env v t => O.has_type P env v t
@@ -5048,6 +5121,10 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
       (((qa (Question.holds P cenv c)) && (qa (Question.holds P cenv a))) || ((qa (Question.fails P cenv c)) && (qa (Question.holds P cenv b))))
     | (Expr.ExtEquals l r) =>
       (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval O P fuel cenv l) = (Result.Ok a))) && (decide ((eval O P fuel cenv r) = (Result.Ok b)))) && (qa (Question.ext_equal P a b))) = true))
+    | (Expr.ExtElementOfSet l r) =>
+      (decide (∃ (fuel : Int) (a : Value) (base : Ty) (xs : List Value), (((decide ((eval O P fuel cenv l) = (Result.Ok a))) && (decide ((eval O P fuel cenv r) = (Result.Ok (Value.SetV base xs))))) && (ext_member_with O qa P xs a)) = true))
+    | (Expr.ExtSubsetOf l r) =>
+      (decide (∃ (fuel : Int) (b1 : Ty) (xs : List Value) (b2 : Ty) (ys : List Value), (((decide ((eval O P fuel cenv l) = (Result.Ok (Value.SetV b1 xs)))) && (decide ((eval O P fuel cenv r) = (Result.Ok (Value.SetV b2 ys))))) && (ext_subset_with O qa P xs ys)) = true))
     | _ =>
       false))
   | Question.prop_fails P env t =>
@@ -5075,6 +5152,10 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
       (((qa (Question.holds P cenv c)) && (qa (Question.fails P cenv a))) || ((qa (Question.fails P cenv c)) && (qa (Question.fails P cenv b))))
     | (Expr.ExtEquals l r) =>
       (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval O P fuel cenv l) = (Result.Ok a))) && (decide ((eval O P fuel cenv r) = (Result.Ok b)))) && (!(qa (Question.ext_equal P a b)))) = true))
+    | (Expr.ExtElementOfSet l r) =>
+      (decide (∃ (fuel : Int) (a : Value) (base : Ty) (xs : List Value), (((decide ((eval O P fuel cenv l) = (Result.Ok a))) && (decide ((eval O P fuel cenv r) = (Result.Ok (Value.SetV base xs))))) && (!(ext_member_with O qa P xs a))) = true))
+    | (Expr.ExtSubsetOf l r) =>
+      (decide (∃ (fuel : Int) (b1 : Ty) (xs : List Value) (b2 : Ty) (ys : List Value), (((decide ((eval O P fuel cenv l) = (Result.Ok (Value.SetV b1 xs)))) && (decide ((eval O P fuel cenv r) = (Result.Ok (Value.SetV b2 ys))))) && (!(ext_subset_with O qa P xs ys))) = true))
     | _ =>
       false))
   | Question.fails P env prop =>
@@ -5833,6 +5914,10 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
       (((O.holds P cenv c) && (O.holds P cenv a)) || ((O.fails P cenv c) && (O.holds P cenv b)))
     | (Expr.ExtEquals l r) =>
       (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval O P fuel cenv l) = (Result.Ok a))) && (decide ((eval O P fuel cenv r) = (Result.Ok b)))) && (O.ext_equal P a b)) = true))
+    | (Expr.ExtElementOfSet l r) =>
+      (decide (∃ (fuel : Int) (a : Value) (base : Ty) (xs : List Value), (((decide ((eval O P fuel cenv l) = (Result.Ok a))) && (decide ((eval O P fuel cenv r) = (Result.Ok (Value.SetV base xs))))) && (ext_member O P xs a)) = true))
+    | (Expr.ExtSubsetOf l r) =>
+      (decide (∃ (fuel : Int) (b1 : Ty) (xs : List Value) (b2 : Ty) (ys : List Value), (((decide ((eval O P fuel cenv l) = (Result.Ok (Value.SetV b1 xs)))) && (decide ((eval O P fuel cenv r) = (Result.Ok (Value.SetV b2 ys))))) && (ext_subset O P xs ys)) = true))
     | _ =>
       false))
     )
@@ -5861,6 +5946,10 @@ structure Oracle.Sound (O : Oracle) : Prop extends Oracle.SoundRest O where
       (((O.holds P cenv c) && (O.fails P cenv a)) || ((O.fails P cenv c) && (O.fails P cenv b)))
     | (Expr.ExtEquals l r) =>
       (decide (∃ (fuel : Int) (a : Value) (b : Value), (((decide ((eval O P fuel cenv l) = (Result.Ok a))) && (decide ((eval O P fuel cenv r) = (Result.Ok b)))) && (!(O.ext_equal P a b))) = true))
+    | (Expr.ExtElementOfSet l r) =>
+      (decide (∃ (fuel : Int) (a : Value) (base : Ty) (xs : List Value), (((decide ((eval O P fuel cenv l) = (Result.Ok a))) && (decide ((eval O P fuel cenv r) = (Result.Ok (Value.SetV base xs))))) && (!(ext_member O P xs a))) = true))
+    | (Expr.ExtSubsetOf l r) =>
+      (decide (∃ (fuel : Int) (b1 : Ty) (xs : List Value) (b2 : Ty) (ys : List Value), (((decide ((eval O P fuel cenv l) = (Result.Ok (Value.SetV b1 xs)))) && (decide ((eval O P fuel cenv r) = (Result.Ok (Value.SetV b2 ys))))) && (!(ext_subset O P xs ys))) = true))
     | _ =>
       false))
     )

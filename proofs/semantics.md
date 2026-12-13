@@ -3264,12 +3264,6 @@ parameters after it, and the variable of a `RefinementType`.
 (case occurs-free (SubsetOf lhs1 rhs1)
   (or (occurs-free x lhs1) (occurs-free x rhs1)))
 
-(case occurs-free (ExtElementOfSet elem1 set1)
-  (or (occurs-free x elem1) (occurs-free x set1)))
-
-(case occurs-free (ExtSubsetOf lhs1 rhs1)
-  (or (occurs-free x lhs1) (occurs-free x rhs1)))
-
 (case occurs-free (SetIntersection lhs1 rhs1)
   (or (occurs-free x lhs1) (occurs-free x rhs1)))
 
@@ -3331,6 +3325,12 @@ parameters after it, and the variable of a `RefinementType`.
   (or (occurs-free x pred1) (occurs-free x body1)))
 
 (case occurs-free (ExtEquals lhs1 rhs1)
+  (or (occurs-free x lhs1) (occurs-free x rhs1)))
+
+(case occurs-free (ExtElementOfSet elem1 set1)
+  (or (occurs-free x elem1) (occurs-free x set1)))
+
+(case occurs-free (ExtSubsetOf lhs1 rhs1)
   (or (occurs-free x lhs1) (occurs-free x rhs1)))
 
 (case occurs-free-type (IntegerType)

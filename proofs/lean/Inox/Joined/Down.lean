@@ -1381,8 +1381,8 @@ theorem forall_and_holds {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {
     (h : ftruth G O P f env (.Forall ps (.And bs)) = .Ok true) :
     ftruth G O P f env (.Forall ps b) = .Ok true := by
   rw [Inox.FMono.ftruth_forall] at h ⊢
-  obtain ⟨hw, ht⟩ := (Inox.FMono.asmC_true_iff hO).1 h
-  refine (Inox.FMono.asmC_true_iff hO).2 ⟨hw, fun vs hvs => ?_⟩
+  obtain ⟨hw, ht⟩ := (Inox.FLocal.asmC_true_iff hO).1 h
+  refine (Inox.FLocal.asmC_true_iff hO).2 ⟨hw, fun vs hvs => ?_⟩
   obtain ⟨m, hm⟩ := ht vs hvs
   refine ⟨m, ?_⟩
   cases env with
