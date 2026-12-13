@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Intended
+import Inox.Lowered.IntendedTyped
 import Inox.Classes
 import Inox.ClassCodes
 
@@ -203,6 +203,14 @@ theorem classCoded_classCodes : ClassCoded classCodes := by
     · intro hw; exact Inox.Classes.classCode_eq_iff.1 (hu.trans hw.symm)
     · intro hs; exact (Inox.Classes.classCode_eq_iff.2 hs).symm.trans hu
   · cases hj
+
+/-- Every closure has the code of its class. -/
+theorem codesAll_classCodes : CodesAll classCodes := by
+  intro ps b e
+  refine ⟨Inox.Classes.classCode (.ClosureV ps b e),
+    fun u => Inox.Classes.classCode u = Inox.Classes.classCode (.ClosureV ps b e), ?_, rfl⟩
+  simp only [classCodes]
+  rw [if_pos ⟨_, rfl⟩]
 
 section Lowerings
 
@@ -516,17 +524,18 @@ end Lowerings
 section Congruence
 
 variable {O : Oracle} {Ps : Program} {S : LSig} {C : Codes} {Cd : Id → Value → Prop}
+  {Dm : Id → List Value → Prop}
 
 /-- Where the codes are classes, the values of the code kinds are applied as the semantics
 applies them, and the dispatchers are of arguments and results of the kinds of `FK`, the codes
 are a congruence for the applications through the dispatchers. -/
 theorem appCongr_classes (hO : O.Sound) (hR : O.Respects) (hF : Faithful S.kinds Cd S.ctors C)
-    (hT : AppTyped O Ps S C Cd)
+    (hT : AppTyped O Ps S C Cd Dm)
     (hPure : ∀ g w, Cd g w → ∀ n vs, fapply noGraph O Ps n w vs = apply O Ps n w vs)
     (hK : ∀ g ks k, S.apps g = some (ks, k) → FKs ks = true ∧ FK k = true) :
-    AppCongr O Ps S C Cd := by
-  intro g ks k hg j B hj w1 w2 vs1 vs2 vs' fuel1 fuel2 r1 r2 hw1 hw2 hB1 hB2 hvs1 hvs2 hvk1 hvk2
-    hr1 hr2 r' hrr
+    AppCongr O Ps S C Cd Dm := by
+  intro g ks k hg j B hj w1 w2 vs1 vs2 vs' fuel1 fuel2 r1 r2 hw1 hw2 hB1 hB2 hvs1 hvs2 hd1 hd2
+    hvk1 hvk2 hr1 hr2 r' hrr
   obtain ⟨hks, hkk⟩ := hK g ks k hg
   have hw : Same w1 w2 := (hF.classes _ _ hj _ _ hB1).1 hB2
   have hv : Sames vs1 vs2 := vks_inj hF hvs1 hks hvs2 hvk1 hvk2
@@ -539,8 +548,8 @@ theorem appCongr_classes (hO : O.Sound) (hR : O.Respects) (hF : Faithful S.kinds
   have hs := (Inox.Classes.apply_same (P := Ps) hR (max fuel1 fuel2) hw hv).rr
   rw [m1, m2] at hs
   have hs' : Same r1 r2 := hs
-  exact vk_same hF (hT g ks k hg w1 hw1 vs1 hvs1 fuel1 r1 hr1).1 hkk
-    (hT g ks k hg w2 hw2 vs2 hvs2 fuel2 r2 hr2).1 hs' hrr
+  exact vk_same hF (hT g ks k hg w1 hw1 vs1 hvs1 hd1 fuel1 r1 hr1).1 hkk
+    (hT g ks k hg w2 hw2 vs2 hvs2 hd2 fuel2 r2 hr2).1 hs' hrr
 
 end Congruence
 

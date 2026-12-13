@@ -21,79 +21,119 @@ proved once for every dispatcher, instead of for each field of a link.
 section Dispatchers
 
 variable {O : Oracle} {Ps : Program} {S : LSig} {C : Codes} {Cd : Id → Value → Prop}
+  {Dm : Id → List Value → Prop}
 
 /-- The applications through the dispatchers of `S` of function values of the code kinds of `Cd`,
-to arguments of their kinds, give results of the kind of the dispatcher's result, which have
-lowerings. -/
-def AppTyped (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) :
-    Prop :=
+to arguments of their kinds in the domain `Dm` of the dispatcher, give results of the kind of the
+dispatcher's result, which have lowerings. -/
+def AppTyped (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Id → Value → Prop)
+    (Dm : Id → List Value → Prop) : Prop :=
   ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w → ∀ vs, Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-    ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧ ∃ r', VK S.ctors C k r r'
+    Dm g vs → ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧ ∃ r', VK S.ctors C k r r'
 
 /-- The codes are a congruence for the applications through the dispatchers of `S`: two function
-values of one code, applied to arguments of one lowering, give results of the same lowerings. -/
-def AppCongr (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) :
-    Prop :=
+values of one code, applied to arguments of one lowering in the domain `Dm`, give results of the
+same lowerings. -/
+def AppCongr (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Id → Value → Prop)
+    (Dm : Id → List Value → Prop) : Prop :=
   ∀ g ks k, S.apps g = some (ks, k) → ∀ j B, C j = some B →
     ∀ w1 w2 vs1 vs2 vs' fuel1 fuel2 r1 r2, Cd g w1 → Cd g w2 → B w1 → B w2 →
       Has S.kinds Cd (.tuple ks) (.TupleV vs1) → Has S.kinds Cd (.tuple ks) (.TupleV vs2) →
-      VKs S.ctors C ks vs1 vs' → VKs S.ctors C ks vs2 vs' →
+      Dm g vs1 → Dm g vs2 → VKs S.ctors C ks vs1 vs' → VKs S.ctors C ks vs2 vs' →
       fapply noGraph O Ps fuel1 w1 vs1 = .Ok r1 → fapply noGraph O Ps fuel2 w2 vs2 = .Ok r2 →
       ∀ r', VK S.ctors C k r1 r' → VK S.ctors C k r2 r'
 
 /-- The lowered value `r'` is the lowering of the value of an application of a function value of
-the code `j` of the dispatcher `g` to arguments lowered to `vs'`. -/
+the code `j` of the dispatcher `g` to arguments lowered to `vs'` in its domain `Dm`. -/
 def DispRes (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Id → Value → Prop)
-    (g : Id) (ks : List LK) (k : LK) (j : Int) (vs' : List Value) (r' : Value) : Prop :=
+    (Dm : Id → List Value → Prop) (g : Id) (ks : List LK) (k : LK) (j : Int) (vs' : List Value) (r' : Value) : Prop :=
   ∃ B w vs fuel r, C j = some B ∧ B w ∧ Cd g w ∧ Has S.kinds Cd (.tuple ks) (.TupleV vs) ∧
-    VKs S.ctors C ks vs vs' ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧ VK S.ctors C k r r'
+    Dm g vs ∧ VKs S.ctors C ks vs vs' ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧ VK S.ctors C k r r'
 
 open Classical in
 /-- The graph of the dispatcher `g` of arguments of the kinds `ks` and of results of the kind
 `k`, in the intended model: at a code and arguments, a lowering of the value of the application of
 a function value of the code to arguments lowered to them, where there is one. -/
 noncomputable def dispG (O : Oracle) (Ps : Program) (S : LSig) (C : Codes)
-    (Cd : Id → Value → Prop) (g : Id) (ks : List LK) (k : LK) : List Value → Result Value
+    (Cd : Id → Value → Prop) (Dm : Id → List Value → Prop) (g : Id) (ks : List LK) (k : LK) :
+    List Value → Result Value
   | .IntV j :: vs' =>
-    if h : ∃ r', DispRes O Ps S C Cd g ks k j vs' r' then .Ok h.choose else .Stuck
+    if h : ∃ r', DispRes O Ps S C Cd Dm g ks k j vs' r' then .Ok h.choose else .Stuck
   | _ => .Stuck
 
 /-- The graph of a dispatcher at a code gives the lowering of the value of any application of a
 function value of that code to arguments lowered to the arguments. -/
-theorem dispG_app (hT : AppTyped O Ps S C Cd) (hQ : AppCongr O Ps S C Cd) {g : Id} {ks : List LK}
+theorem dispG_app (hT : AppTyped O Ps S C Cd Dm) (hQ : AppCongr O Ps S C Cd Dm) {g : Id} {ks : List LK}
     {k : LK} (hg : S.apps g = some (ks, k)) {w : Value} (hw : Cd g w) {j : Int}
     {B : Value → Prop} (hj : C j = some B) (hB : B w) {vs vs' : List Value}
-    (hvs : Has S.kinds Cd (.tuple ks) (.TupleV vs)) (hvk : VKs S.ctors C ks vs vs') {fuel : Int}
-    {r : Value} (hr : fapply noGraph O Ps fuel w vs = .Ok r) :
+    (hvs : Has S.kinds Cd (.tuple ks) (.TupleV vs)) (hd : Dm g vs) (hvk : VKs S.ctors C ks vs vs')
+    {fuel : Int} {r : Value} (hr : fapply noGraph O Ps fuel w vs = .Ok r) :
     Has S.kinds Cd k r ∧ ∃ r', VK S.ctors C k r r' ∧
-      dispG O Ps S C Cd g ks k (.IntV j :: vs') = .Ok r' := by
-  obtain ⟨hk, r0, hr0⟩ := hT g ks k hg w hw vs hvs fuel r hr
-  have hex : ∃ r', DispRes O Ps S C Cd g ks k j vs' r' :=
-    ⟨r0, B, w, vs, fuel, r, hj, hB, hw, hvs, hvk, hr, hr0⟩
+      dispG O Ps S C Cd Dm g ks k (.IntV j :: vs') = .Ok r' := by
+  obtain ⟨hk, r0, hr0⟩ := hT g ks k hg w hw vs hvs hd fuel r hr
+  have hex : ∃ r', DispRes O Ps S C Cd Dm g ks k j vs' r' :=
+    ⟨r0, B, w, vs, fuel, r, hj, hB, hw, hvs, hd, hvk, hr, hr0⟩
   refine ⟨hk, hex.choose, ?_, by simp [dispG, hex]⟩
-  obtain ⟨B1, w1, vs1, fuel1, r1, hj1, hB1, hw1, hvs1, hvk1, hr1, hrr1⟩ := hex.choose_spec
+  obtain ⟨B1, w1, vs1, fuel1, r1, hj1, hB1, hw1, hvs1, hd1, hvk1, hr1, hrr1⟩ := hex.choose_spec
   rw [hj] at hj1
   cases hj1
-  exact hQ g ks k hg j B hj w1 w vs1 vs vs' fuel1 fuel r1 r hw1 hw hB1 hB hvs1 hvs hvk1 hvk hr1 hr
-    _ hrr1
+  exact hQ g ks k hg j B hj w1 w vs1 vs vs' fuel1 fuel r1 r hw1 hw hB1 hB hvs1 hvs hd1 hd hvk1 hvk
+    hr1 hr _ hrr1
 
 /-- A graph that interprets the dispatchers of `S` by `dispG`. -/
 def DispGraph (G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes)
-    (Cd : Id → Value → Prop) : Prop :=
-  ∀ g ks k, S.apps g = some (ks, k) → G g = some (dispG O Ps S C Cd g ks k)
+    (Cd : Id → Value → Prop) (Dm : Id → List Value → Prop) : Prop :=
+  ∀ g ks k, S.apps g = some (ks, k) → G g = some (dispG O Ps S C Cd Dm g ks k)
+
+/-- The hypothesis `hApp` of `lowers_eval`, for the arguments in the domains `Dm`, holds of a
+graph that interprets the dispatchers by `dispG`. -/
+theorem intended_hAppD {G : Graph} (hG : DispGraph G O Ps S C Cd Dm)
+    (hT : AppTyped O Ps S C Cd Dm) (hQ : AppCongr O Ps S C Cd Dm) :
+    ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
+      ∀ j B, C j = some B → B w →
+      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → Dm g vs → VKs S.ctors C ks vs vs' →
+        ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
+          ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r' := by
+  intro g ks k hg w hw j B hj hB vs vs' hvs hdm hvk fuel r hr
+  obtain ⟨hk, r', hr', hd⟩ := dispG_app hT hQ hg hw hj hB hvs hdm hvk hr
+  exact ⟨hk, r', hr', _, hG g ks k hg, hd⟩
+
+/-- The domains of all arguments. -/
+def anyDom : Id → List Value → Prop := fun _ _ => True
 
 /-- The hypothesis `hApp` of `lowers_eval` holds of a graph that interprets the dispatchers by
-`dispG`. -/
-theorem intended_hApp {G : Graph} (hG : DispGraph G O Ps S C Cd) (hT : AppTyped O Ps S C Cd)
-    (hQ : AppCongr O Ps S C Cd) :
+`dispG`, where the applications are typed on all arguments of their kinds. -/
+theorem intended_hApp {G : Graph} (hG : DispGraph G O Ps S C Cd anyDom)
+    (hT : AppTyped O Ps S C Cd anyDom) (hQ : AppCongr O Ps S C Cd anyDom) :
     ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
         ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
-          ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r' := by
-  intro g ks k hg w hw j B hj hB vs vs' hvs hvk fuel r hr
-  obtain ⟨hk, r', hr', hd⟩ := dispG_app hT hQ hg hw hj hB hvs hvk hr
-  exact ⟨hk, r', hr', _, hG g ks k hg, hd⟩
+          ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r' :=
+  fun g ks k hg w hw j B hj hB vs vs' hvs hvk =>
+    intended_hAppD hG hT hQ g ks k hg w hw j B hj hB vs vs' hvs trivial hvk
+
+/-- The domain of the dispatcher `g`, of the function type `Tg g`: the arguments of the types of
+its parameters. -/
+def typedDom (O : Oracle) (Ps : Program) (env : Env) (Tg : Id → Option Ty) :
+    Id → List Value → Prop :=
+  fun g vs => ∃ As B, Tg g = some (.FunctionType As B) ∧ O.have_types Ps env vs As = true
+
+/-- The hypothesis `hApp` of `lowers_eval` for the arguments of the types of the parameters of
+the dispatchers, whose domains may be refined: the domain typing comes from the guards of the
+query, not from the kinds. -/
+theorem intended_hApp_dom {G : Graph} {env : Env} {Tg : Id → Option Ty}
+    (hG : DispGraph G O Ps S C Cd (typedDom O Ps env Tg))
+    (hT : AppTyped O Ps S C Cd (typedDom O Ps env Tg))
+    (hQ : AppCongr O Ps S C Cd (typedDom O Ps env Tg)) :
+    ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
+      ∀ j B, C j = some B → B w →
+      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+        (∃ As U, Tg g = some (.FunctionType As U) ∧ O.have_types Ps env vs As = true) →
+        VKs S.ctors C ks vs vs' →
+        ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
+          ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r' :=
+  intended_hAppD hG hT hQ
 
 /-! ## The applications of the closures of lambdas
 
@@ -104,17 +144,17 @@ are the arguments (`intended_lam_apply`). -/
 
 /-- The graph of a dispatcher at the code of a closure gives the lowering of the value of its
 body, where its parameters are the arguments. -/
-theorem intended_lam_apply (hT : AppTyped O Ps S C Cd) (hQ : AppCongr O Ps S C Cd) {g : Id}
+theorem intended_lam_apply (hT : AppTyped O Ps S C Cd Dm) (hQ : AppCongr O Ps S C Cd Dm) {g : Id}
     {ks : List LK} {k : LK} (hg : S.apps g = some (ks, k)) {ps : List Param} {b : Expr}
     {tys : List TypeBinding} {vars : List Binding} (hw : Cd g (.ClosureV ps b (.Env tys vars)))
     {j : Int} {B : Value → Prop} (hj : C j = some B) (hB : B (.ClosureV ps b (.Env tys vars)))
-    {vs vs' : List Value} (hvs : Has S.kinds Cd (.tuple ks) (.TupleV vs))
+    {vs vs' : List Value} (hvs : Has S.kinds Cd (.tuple ks) (.TupleV vs)) (hd : Dm g vs)
     (hvk : VKs S.ctors C ks vs vs') {bs : List Binding} (hbs : bind_all (param_ids ps) vs = .Ok bs)
     {fuel : Int} (hpos : 0 < fuel) {r : Value}
     (hr : feval noGraph O Ps (fuel - 1) (.Env tys (append_env bs vars)) b = .Ok r) :
     Has S.kinds Cd k r ∧ ∃ r', VK S.ctors C k r r' ∧
-      dispG O Ps S C Cd g ks k (.IntV j :: vs') = .Ok r' := by
-  refine dispG_app hT hQ hg hw hj hB hvs hvk (fuel := fuel) ?_
+      dispG O Ps S C Cd Dm g ks k (.IntV j :: vs') = .Ok r' := by
+  refine dispG_app hT hQ hg hw hj hB hvs hd hvk (fuel := fuel) ?_
   rw [fapplyA]
   simp only [dite_eq_ite, show ¬ fuel ≤ 0 by omega, ite_false, hbs]
   exact hr
