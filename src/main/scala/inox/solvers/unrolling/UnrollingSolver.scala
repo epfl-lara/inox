@@ -2220,14 +2220,12 @@ abstract class AbstractUnrollingSolver private
       * Returns `None` if it unrolled nothing, and else the model with the blockers off that it
       * found, if any. */
     private def unfoldEvaluated(umodel: underlying.Model): Option[Option[underlying.Model]] = {
-      // the evaluation doesn't solve for the foralls of the query, which takes nested solvers: a
-      // model whose evaluation needs them is left to the search
+      // the evaluation doesn't solve for the foralls of the query, which takes nested solvers, and
+      // makes no more calls than the unfolding may add clauses, as each call it reaches adds some:
+      // a model whose evaluation needs more, or doesn't terminate, is left to the search
       val model = try { Some(withEmptyTypes(extractSimpleModel(umodel), umodel)) } catch { case _: NoSimpleValue => None }
-      val noForalls = Seq(evaluators.optEvalQuantifiers(false))
-      val valid = model.exists(m => luckyLimits match {
-        case Some(limits) => validateModel(m, assumptionsSeq, silenceErrors = true, limits ++ noForalls)
-        case None => withinLuckyTimeout(validateModel(m, assumptionsSeq, silenceErrors = true, noForalls))
-      })
+      val limits = Seq(evaluators.optEvalQuantifiers(false), evaluators.optMaxCalls(evalUnfoldingClauses))
+      val valid = model.exists(m => validateModel(m, assumptionsSeq, silenceErrors = true, limits))
       if (!valid) return None
       reporter.debug(" - The model of the proof check is a model of the query: unfolding its evaluation")
 
