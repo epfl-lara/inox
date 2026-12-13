@@ -34,11 +34,13 @@ def fnKind : LK → Bool
   | _ => false
 
 /-- The kind of function values that `a` is lowered to as `a'`: that of the variable `a`, or of
-the closures of the lambda `a` that the query names by the constant `a'`. -/
+the closures of the lambda `a` that the query names by the constant `a'`, or of the codes of
+its closures. -/
 def fnKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Expr → Option LK
   | .Variable x, _ => (Γ x).map Prod.snd
-  | .Lambda _ _, .FunctionInvocation c _ _ => (S.lams c).map fun (_, _, h, m, _) => .fn h m
-  | .Lambda _ _, .Variable c => (S.lams c).map fun (_, _, h, m, _) => .fn h m
+  | .Lambda _ _, .FunctionInvocation c _ _ | .Lambda _ _, .Variable c => match S.lams c with
+    | some (_, _, h, m, _) => some (.fn h m)
+    | none => (S.lcode c).map .code
   | _, _ => none
 
 /-- Whether the extensional equality of `a` and `b` is lowered to the equality of `a'` and `b'`:

@@ -25,10 +25,12 @@ theorem fkQ_kind {R : InputRead} {L : Link} {D : List Data} {S : List Sig}
     (h : fkQ R L D S Γt Γ X a a' k = true) :
     (∃ h n, k = .fn h n ∧ arrowTyB (tyE D S Γt a') = true) ∨ ∃ g, k = .code g := by
   simp only [fkQ, Bool.or_eq_true, Bool.and_eq_true] at h
-  rcases h with ⟨-, h⟩ | h
+  rcases h with (⟨-, h⟩ | h) | h
   · exact fkA_kind h
   · obtain ⟨_, _, _, _, _, -, -, rfl, -, -, -, -, -, harr⟩ := fkCap_spec h
     exact .inl ⟨_, _, rfl, harr⟩
+  · obtain ⟨_, _, _, _, _, -, -, rfl, -⟩ := fkCapC_spec h
+    exact .inr ⟨_, rfl⟩
 
 section Kinds
 
@@ -109,10 +111,12 @@ theorem fkA_shape {R : InputRead} {L : Link} {D : List Data} {S : List Sig} {Γt
     {a a' : Expr} {k : LK} (h : fkA R L D S Γt a a' k = true) :
     (∃ y, a = .Variable y) ∨ ∃ ps b, a = .Lambda ps b := by
   simp only [fkA, Bool.or_eq_true, Bool.and_eq_true] at h
-  rcases h with ⟨h, -⟩ | h
+  rcases h with (⟨h, -⟩ | h) | h
   · obtain ⟨x, -, -, -, rfl, -⟩ := fkL_spec h
     exact .inl ⟨x, rfl⟩
   · obtain ⟨ps, b, -, -, rfl, -⟩ := fkLam_spec h
+    exact .inr ⟨ps, b, rfl⟩
+  · obtain ⟨ps, b, -, -, rfl, -⟩ := fkLamC_spec h
     exact .inr ⟨ps, b, rfl⟩
 
 theorem forall₂_of_map {α β : Type} {P : α → β → Prop} (f : α → β) :
@@ -184,7 +188,16 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
     ∃ v', RelK O Ps (kindTys R L) (.fn h ps.length)
         (.ClosureV ps b (capture (.Env [] vars) (.Lambda ps b))) v' ∧
       ∃ N, ∀ m, N ≤ m → feval G O Pq m env' (.Variable c) = .Ok v')
-include hO hTW hE hLow hσ hL0 hLc
+  -- and those whose closures' codes are named
+  (hLcC : ∀ c ps b h as, L.lc.lookup c = some (ps, b, h) → L.la.lookup c = some as →
+    param_types ps = kindTys R L (.code h) → ∀ vars,
+    (∀ p ∈ as, occurs_free p.1 (.Lambda ps b) = true) →
+    (∀ p ∈ as, ∃ i, lookup_var vars p.1 = .Ok (.IntV i) ∧
+      lookup_var (env_vars env') p.2 = .Ok (.IntV i)) →
+    ∃ v', RelK O Ps (kindTys R L) (.code h)
+        (.ClosureV ps b (capture (.Env [] vars) (.Lambda ps b))) v' ∧
+      ∃ N, ∀ m, N ≤ m → feval G O Pq m env' (.Variable c) = .Ok v')
+include hO hTW hE hLow hσ hL0 hLc hLcC
 
 /-- The lowering of negated quantifiers over propositions is sound. -/
 theorem falseQ_sound :
@@ -255,7 +268,7 @@ theorem falseQ_sound :
         have hk := hk.elim id id
         simp only [fkQ, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true,
           Bool.not_eq_eq_eq_not, Bool.not_true] at hk
-        rcases hk with ⟨hXf, hk⟩ | hk
+        rcases hk with (⟨hXf, hk⟩ | hk) | hk
         · rw [fevalA_outside (A' := asmC noGraph O Ps) (G' := noGraph) (O' := O) (P' := Ps)
             (f' := 0) hX hXf (fkA_shape hk)] at hv
           exact hL0 a a' k hk v hv
@@ -263,6 +276,18 @@ theorem falseQ_sound :
           simp only [fevalA] at hv
           cases hv
           refine hLc c ps b h as hlm hla hTs vars hfree fun p hp => ?_
+          obtain ⟨u, hu1, hu2, u', hu3, hu4⟩ := hEo _ _ _ (hcap p hp)
+          cases hu2 with
+          | int i =>
+            have hu3 : u' = .IntV i := vr_prim hu3 rfl
+            subst hu3
+            have := hu4 (max B 0) (le_max_left _ _)
+            simp only [fevalA] at this
+            exact ⟨i, hu1, this⟩
+        · obtain ⟨ps, b, c, h, as, rfl, rfl, rfl, hlm, hla, hcap, hfree, hTs⟩ := fkCapC_spec hk
+          simp only [fevalA] at hv
+          cases hv
+          refine hLcC c ps b h as hlm hla hTs vars hfree fun p hp => ?_
           obtain ⟨u, hu1, hu2, u', hu3, hu4⟩ := hEo _ _ _ (hcap p hp)
           cases hu2 with
           | int i =>

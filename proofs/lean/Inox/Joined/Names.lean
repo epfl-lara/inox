@@ -254,6 +254,12 @@ structure Link where
   /-- the sorts of the input whose invariants refine the fields of their sort in the program of
   Logos, by the functions that `invLowFn` checks the invariants are lowered to -/
   iv : List Id := []
+  /-- the variables of the query of integers that name the codes of the closures of lambdas, with
+the parameters and the body of the lambda and the dispatcher of codes that the lowering compares
+them with, a function of `ψ` that is no function of `fnT`: the graph answers the call of the
+variable with the code of the closure in the environment of the values of the variables of `la`
+-/
+  lc : List (Id × List Param × Expr × Id) := []
 
 /-- The types without refinements of the function values that the graphs of `gt` apply, with
 these graphs. -/
@@ -482,7 +488,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   ⟨ρ, N.funs.eraseDups, κ, σ, μ, N.apps.eraseDups,
     N.vars.eraseDups, ((τv ++ τf).eraseDups).map (fun (a, c, _) => (a, c)),
     ((τv ++ τf).eraseDups).map (fun (a, _, s) => (a, s)), N.unints.eraseDups, θu ++ θf, [], [],
-    N.rapps.eraseDups, [], [], [], [], [], [], [], [], []⟩
+    N.rapps.eraseDups, [], [], [], [], [], [], [], [], [], []⟩
 
 /-- The link of the input with the query that `pairs` finds. -/
 def Link.of (R : InputRead) (r : TermSteps) : Link := Link.ofNames R r (Link.found R r)
@@ -1082,11 +1088,13 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   typFns := L.typFns
   lams c := (L.lm.lookup c).map fun (ps, b, h) => (ps, b, h, ps.length, [])
   lamArgs c := (L.la.lookup c).getD []
+  lcode c := (L.lc.lookup c).map fun (_, _, h) => h
 
-/-- The variables of the query that name the closures of the lambdas of `lm`, each with the
-variables of the query whose values the closures capture (`Link.la`). -/
+/-- The variables of the query that name the closures of the lambdas of `lm` and the codes of
+those of `lc`, each with the variables of the query whose values the closures capture
+(`Link.la`). -/
 def Link.lmArgs (L : Link) : List (Id × List Id) :=
-  L.lm.map fun q => (q.1, ((L.la.lookup q.1).getD []).map Prod.snd)
+  (L.lm ++ L.lc).map fun q => (q.1, ((L.la.lookup q.1).getD []).map Prod.snd)
 
 /-- The uninterpreted functions of the input without type parameters whose results are refined,
 of parameters of integers and Booleans, that have codes: their parameters, the result and the

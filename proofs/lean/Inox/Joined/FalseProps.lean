@@ -77,11 +77,44 @@ theorem fkCap_spec {R : InputRead} {L : Link} {D : List Data} {S : List Sig}
         fun p hp => (has p hp).2, tysEqB_eq hTs, harr⟩
     · cases hm
 
+/-- `fkCap` for the lambdas whose closures' codes the link names (`Link.lc`), at the kind of the
+codes of their dispatcher. -/
+def fkCapC (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) : Expr → Expr → LK → Bool
+  | .Lambda ps b, .Variable c, .code h =>
+    (match L.lc.lookup c, L.la.lookup c with
+      | some (ps', b', h'), some as =>
+        exprEq 1000 (.Lambda ps b) (.Lambda ps' b') && h == h' &&
+          as.all (fun p => capOk Γ p && occurs_free p.1 (.Lambda ps b))
+      | _, _ => false) &&
+    tysEqB (param_types ps) (kindTys R L (.code h))
+  | _, _, _ => false
+
+theorem fkCapC_spec {R : InputRead} {L : Link} {Γ : Id → Option (Expr × LK)} {a a' : Expr}
+    {k : LK} (h : fkCapC R L Γ a a' k = true) :
+    ∃ ps b c h as, a = .Lambda ps b ∧ a' = .Variable c ∧ k = .code h ∧
+      L.lc.lookup c = some (ps, b, h) ∧ L.la.lookup c = some as ∧
+      (∀ p ∈ as, Γ p.1 = some (.Variable p.2, .int)) ∧
+      (∀ p ∈ as, occurs_free p.1 (.Lambda ps b) = true) ∧
+      param_types ps = kindTys R L k := by
+  match a, a', k, h with
+  | .Lambda ps b, .Variable c, .code g, h =>
+    simp only [fkCapC, Bool.and_eq_true] at h
+    obtain ⟨hm, hTs⟩ := h
+    split at hm
+    · next ps' b' h' as hl hla =>
+      simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at hm
+      obtain ⟨⟨he, rfl⟩, has⟩ := hm
+      cases exprEq_eq _ _ _ he
+      exact ⟨ps, b, c, g, as, rfl, rfl, rfl, hl, hla, fun p hp => capOk_spec (has p hp).1,
+        fun p hp => (has p hp).2, tysEqB_eq hTs⟩
+    · cases hm
+
 /-- The operands of extensional equalities inside quantifiers whose parameters are `X`: those of
-`fkA`, where they don't refer to `X`, and the lambdas of `fkCap`. -/
+`fkA`, where they don't refer to `X`, and the lambdas of `fkCap` and `fkCapC`. -/
 def fkQ (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γt : List (Id × Ty))
     (Γ : Id → Option (Expr × LK)) (X : List Id) (a a' : Expr) (k : LK) : Bool :=
-  (X.all fun x => !occurs_free x a) && fkA R L D S Γt a a' k || fkCap R L D S Γt Γ a a' k
+  (X.all fun x => !occurs_free x a) && fkA R L D S Γt a a' k || fkCap R L D S Γt Γ a a' k ||
+    fkCapC R L Γ a a' k
 
 /-- What the base check of `falseQ` lowers: a Boolean expression, or the negation of one, to
 the expression of the query with the constants of lambdas read as calls. -/

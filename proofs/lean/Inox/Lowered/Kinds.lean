@@ -805,6 +805,10 @@ each with the constant of the lowered program whose call without arguments gives
 whose values its call takes as arguments: each with the variable of the query that gives its value
 (a witness of a quantifier), in the order of the arguments of the call -/
   lamArgs : Id → List (Id × Id) := fun _ => []
+  /-- the dispatchers of codes whose codes the constants of the query of integers that name
+closures of lambdas are: the lowering compares these lambdas with the function values of the
+kind `.code` of the dispatcher -/
+  lcode : Id → Option Id := fun _ => none
 
 /-- The kinds of values whose equality the lowering keeps: integers, primitive values, Booleans
 and the values of the datatypes of `E`. -/
