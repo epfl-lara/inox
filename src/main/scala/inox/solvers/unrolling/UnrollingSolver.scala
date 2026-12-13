@@ -15,6 +15,7 @@ import evaluators._
 import combinators._
 
 import scala.collection.immutable.{ListMap, ListSet}
+import scala.util.control.NonFatal
 import scala.collection.mutable.{Map => MutableMap, Set => MutableSet, ListBuffer}
 
 object optUnrollBound       extends IntOptionDef("unroll-bound", default = -1, "<Int> | -1 (unbounded)")
@@ -659,7 +660,13 @@ abstract class AbstractUnrollingSolver private
     if (silenceErrors) reporter.debug(msg) else reporter.warning(msg)
 
   private def validateModel(model: program.Model, assumptions: Seq[Expr], silenceErrors: Boolean,
-                            limits: Seq[OptionValue[?]] = Seq.empty): Boolean = {
+                            limits: Seq[OptionValue[?]] = Seq.empty): Boolean =
+    evaluateModel(model, assumptions, silenceErrors, limits).contains(true)
+
+  /** Evaluates the query in `model`: whether `model` is a model of it, or `None` if the evaluation
+    * fails, as on the foralls that `limits` may keep it from evaluating (see [[validateModel]]). */
+  private def evaluateModel(model: program.Model, assumptions: Seq[Expr], silenceErrors: Boolean,
+                            limits: Seq[OptionValue[?]]): Option[Boolean] = {
     // the values of the model have the types that it gives to the type parameters
     val formulas = (assumptions ++ constraints).map(typeOps.instantiateType(_, model.types))
     val expr = andJoin(formulas)
@@ -771,19 +778,19 @@ abstract class AbstractUnrollingSolver private
     evaluator.eval(newExpr, evalModel) match {
       case EvaluationResults.Successful(BooleanLiteral(true)) =>
         reporter.debug("- Model validated.")
-        true
+        Some(true)
 
       case EvaluationResults.Successful(_) =>
         reporter.debug("- Invalid model.")
-        false
+        Some(false)
 
       case EvaluationResults.RuntimeError(msg) =>
         emit(silenceErrors)("- Model leads to runtime error: " + msg)
-        false
+        None
 
       case EvaluationResults.EvaluatorError(msg) =>
         emit(silenceErrors)("- Model leads to evaluation error: " + msg)
-        false
+        None
     }
   }
 
@@ -1480,6 +1487,10 @@ abstract class AbstractUnrollingSolver private
     // then one more level with each unrolling (see [[LambdaTemplates.witnessEqualities]])
     private var witnessLevel: Int = 0
 
+    // Whether the models of the proof checks may still be unfolded (see [[unfoldEvaluated]]): not
+    // once the evaluation of one fails, or the solver fails to give one
+    private var evalUnfoldable: Boolean = evalUnfolding
+
     def run(): config.Response[Model, Assumptions] =
       try runStates() finally unrollCounts :+= unrollCount
 
@@ -2098,11 +2109,12 @@ abstract class AbstractUnrollingSolver private
       // The model of a proof check only serves to test whether we got lucky, to prioritize blockers
       // during unrolling and to find the congruences of calls that it breaks, so we don't request it
       // when none of these applies.
-      if (ignoreModels || !(feelingLucky || modelFinding || evalUnfolding || templates.quantifiers.hasInstantiationsWithBlockers ||
-          templates.congruences.hasWaiting)) {
+      val guided = feelingLucky || modelFinding || templates.quantifiers.hasInstantiationsWithBlockers ||
+        templates.congruences.hasWaiting
+      if (ignoreModels || !(guided || evalUnfoldable)) {
         proofCheckWithoutModel()
       } else {
-        proofCheckWithModel()
+        proofCheckWithModel(fallible = !guided)
       }
     }
 
@@ -2137,7 +2149,7 @@ abstract class AbstractUnrollingSolver private
 
     /** The model of the proof check may be a model of the query (if we are feeling lucky), and it
       * gives priority to the blockers that keep the instantiations it falsifies from being considered. */
-    private def proofCheckWithModel(): CheckState = {
+    private def proofCheckWithModel(fallible: Boolean): CheckState = {
       if (feelingLucky) {
         reporter.debug(" - Running search without blocked literals (w/ lucky test)")
       } else {
@@ -2146,12 +2158,22 @@ abstract class AbstractUnrollingSolver private
 
       // we always ask for a model here in order to give priority to blockers that
       // are keeping quantified clause instantiations from being considered
-      val res: Response =
+      def check(): Response =
         context.timers.solvers.unrolling.check.run {
           checkUnderlying(config `max` Configuration(model = true), refutes = true)(
             checking(ListSet.from(encodedAssumptions) ++ templates.unfolding.refutationAssumptions)
           )
         }
+      // where the model is only asked for to unfold its evaluation, which the search can do
+      // without, a solver that fails to give it is checked again without it
+      val res: Response = if (!fallible) check() else {
+        try check() catch {
+          case NonFatal(e) if !abort =>
+            reporter.debug(s" - The solver failed to give the model of the proof check ($e): checking without it")
+            evalUnfoldable = false
+            return proofCheckWithoutModel()
+        }
+      }
 
       reporter.debug(" - Finished search without blocked literals")
 
@@ -2195,7 +2217,7 @@ abstract class AbstractUnrollingSolver private
                 b <- bs
               } templates.unfolding.promoteBlocker(b, force = true)
 
-              if (evalUnfolding) unfoldEvaluated(model) match {
+              if (evalUnfoldable) unfoldEvaluated(model) match {
                 case Some(Some(m)) => Validate(m)
                 case Some(None) => ModelCheck
                 case None => Unroll
@@ -2229,8 +2251,11 @@ abstract class AbstractUnrollingSolver private
       // a model whose evaluation needs more, or doesn't terminate, is left to the search
       val model = try { Some(withEmptyTypes(extractSimpleModel(umodel), umodel)) } catch { case _: NoSimpleValue => None }
       val limits = Seq(evaluators.optEvalQuantifiers(false), evaluators.optMaxCalls(evalUnfoldingClauses))
-      val valid = model.exists(m => validateModel(m, assumptionsSeq, silenceErrors = true, limits))
-      if (!valid) return None
+      val evaluation = model.map(m => evaluateModel(m, assumptionsSeq, silenceErrors = true, limits))
+      // an evaluation that fails, as on a forall, fails as well in the models of the next proof
+      // checks, which are then not asked for
+      if (evaluation.exists(_.isEmpty)) evalUnfoldable = false
+      if (!evaluation.exists(_.contains(true))) return None
       reporter.debug(" - The model of the proof check is a model of the query: unfolding its evaluation")
 
       val clauses = scala.collection.mutable.ListBuffer[Encoded]()
