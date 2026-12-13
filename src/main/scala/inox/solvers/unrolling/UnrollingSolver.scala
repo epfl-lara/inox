@@ -473,7 +473,7 @@ abstract class AbstractUnrollingSolver private
   /** The most clauses that unfolding the evaluation of a model adds, and the most checks of the
     * unfolding with the values of the model fixed (see [[Check.unfoldEvaluated]]). */
   protected val evalUnfoldingClauses: Int = 20000
-  protected val evalUnfoldingChecks: Int = 20
+  protected val evalUnfoldingChecks: Int = 2
   /** The most rounds of the unfolding of an evaluation: the values of the symbols that the model
     * gives, but that the evaluation doesn't compute (as the results of calls in branches that it
     * doesn't take), can lead the rounds past the calls that it makes (see [[Check.unfoldEvaluated]]). */
