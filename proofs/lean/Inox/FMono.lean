@@ -318,6 +318,18 @@ theorem feval_step (hO : O.Sound) (hA : A.Le A') (hnm : n ≤ m)
         le_step (ih l (by omega) env)
         le_step (ih r (by omega) env)
         exact Le.refl _
+      case ExtElementOfSet l r =>
+        le_step (ih l (by omega) env)
+        rcases ih r (by omega) env with h | h
+        · rw [h]; exact Or.inl rfl
+        · rw [h]; exact Le.refl _
+      case ExtSubsetOf l r =>
+        rcases ih l (by omega) env with h | h
+        · rw [h]; exact Or.inl rfl
+        · rw [h]
+          rcases ih r (by omega) env with h' | h'
+          · split <;> (try rw [h']) <;> first | exact Or.inl rfl | exact Le.refl _
+          · rw [h']; exact Le.refl _
       all_goals truth_auto
 
 theorem feval_mono_all_k (hO : O.Sound) (hA : A.Le A') :

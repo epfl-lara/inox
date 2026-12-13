@@ -41,7 +41,7 @@ open Inox.Semantics
 evaluate to a value that holds them, which the oracle's `prop-holds` and `prop-fails` answer. -/
 def propForm : Expr → Bool
   | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _
-  | .PropIf _ _ _ | .ExtEquals _ _ => true
+  | .PropIf _ _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
   | _ => false
 
 end Inox.FMono
@@ -69,6 +69,15 @@ theorem Asm.Le.trans {A B C : Asm} (h : A.Le B) (h' : B.Le C) : A.Le C :=
   fun _ _ _ _ e => h' _ _ _ _ (h _ _ _ _ e)
 
 mutual
+/-- The oracle's answers to `ext_equal` of `a` and each element of `xs` are determined. -/
+def ExtMemDet (O : Oracle) (P : Program) (xs : List Value) (a : Value) : Prop :=
+  ∀ x ∈ xs, O.Det (.ext_equal P a x) (O.ext_equal P a x)
+
+/-- The oracle's answers to `ext_equal` of each element of `xs` and each element of `ys` are
+determined. -/
+def ExtSubDet (O : Oracle) (P : Program) (xs ys : List Value) : Prop :=
+  ∀ x ∈ xs, ExtMemDet O P ys x
+
 def fcallA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (f : Id) (tps : List Ty) (tenv : List TypeBinding) (vs : List Value) : Result Value :=
   (if _h : fuel ≤ (0 : Int) then
     Result.OutOfFuel
@@ -131,6 +140,8 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
   | (Expr.PropEquals _ _) => (Result.Ok (Value.PropV e env))
   | (Expr.PropIf _ _ _) => (Result.Ok (Value.PropV e env))
   | (Expr.ExtEquals _ _) => (Result.Ok (Value.PropV e env))
+  | (Expr.ExtElementOfSet _ _) => (Result.Ok (Value.PropV e env))
+  | (Expr.ExtSubsetOf _ _) => (Result.Ok (Value.PropV e env))
   | (Expr.PropAssume pred body) =>
     (match (ftruthA A G O P fuel env pred) with
     | Result.Ok b =>
@@ -1338,7 +1349,12 @@ proposition is evaluated, to a Boolean or to a proposition, which is then read w
 fuel less. A proposition value whose term isn't a proposition neither holds nor fails, as in the
 semantics, where `prop-holds` and `prop-fails` are false of it. An equality of functions
 (`ExtEquals`) evaluates its operands and holds as the oracle's answer to `ext_equal` of their
-values, where that answer is determined (`Oracle.Det`); elsewhere it is undecided. -/
+values, where that answer is determined (`Oracle.Det`); elsewhere it is undecided. The membership
+of a function in a set (`ExtElementOfSet`) evaluates its operands and holds as `ext_member` of
+them, where the oracle's answers to `ext_equal` of the value and each element are determined
+(`ExtMemDet`). The inclusion of a set of functions in another (`ExtSubsetOf`) evaluates its
+operands and holds as `ext_subset` of them, where the oracle's answers to `ext_equal` of their
+elements are determined (`ExtSubDet`). -/
 def ftruthA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result Bool :=
   match e with
   | (Expr.Forall params body) =>
@@ -1390,6 +1406,35 @@ def ftruthA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env :
           Result.OutOfFuel)
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel)
+    | Result.Stuck => Result.Stuck
+    | Result.OutOfFuel => Result.OutOfFuel)
+  | (Expr.ExtElementOfSet elem set) =>
+    (match (fevalA A G O P fuel env elem) with
+    | Result.Ok a =>
+      (match (fevalA A G O P fuel env set) with
+      | Result.Ok (Value.SetV _ xs) =>
+        (if _h : ExtMemDet O P xs a then
+          Result.Ok (ext_member O P xs a)
+        else
+          Result.OutOfFuel)
+      | Result.Ok _ => Result.Stuck
+      | Result.Stuck => Result.Stuck
+      | Result.OutOfFuel => Result.OutOfFuel)
+    | Result.Stuck => Result.Stuck
+    | Result.OutOfFuel => Result.OutOfFuel)
+  | (Expr.ExtSubsetOf lhs rhs) =>
+    (match (fevalA A G O P fuel env lhs) with
+    | Result.Ok (Value.SetV _ xs) =>
+      (match (fevalA A G O P fuel env rhs) with
+      | Result.Ok (Value.SetV _ ys) =>
+        (if _h : ExtSubDet O P xs ys then
+          Result.Ok (ext_subset O P xs ys)
+        else
+          Result.OutOfFuel)
+      | Result.Ok _ => Result.Stuck
+      | Result.Stuck => Result.Stuck
+      | Result.OutOfFuel => Result.OutOfFuel)
+    | Result.Ok _ => Result.Stuck
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | leaf =>

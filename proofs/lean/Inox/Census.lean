@@ -42,6 +42,8 @@ def headName : Inox.Semantics.Expr → String
   | .PropIf .. => "PropIf"
   | .PropAssume .. => "PropAssume"
   | .ExtEquals .. => "ExtEquals"
+  | .ExtElementOfSet .. => "ExtElementOfSet"
+  | .ExtSubsetOf .. => "ExtSubsetOf"
   | .UninterpretedCall .. => "UninterpretedCall"
   | .Error .. => "Error"
   | .FunctionInvocation .. => "FunctionInvocation"
