@@ -2220,6 +2220,10 @@ abstract class AbstractUnrollingSolver private
       * Returns `None` if it unrolled nothing, and else the model with the blockers off that it
       * found, if any. */
     private def unfoldEvaluated(umodel: underlying.Model): Option[Option[underlying.Model]] = {
+      // the unfolding takes the place of the unrolling that the proof check would otherwise call
+      // for, and counts as one, towards the unroll bound as well: its focused unrollings are only
+      // bounded by the clauses that they add
+      if (!canUnroll) return None
       // the evaluation doesn't solve for the foralls of the query, which takes nested solvers, and
       // makes no more calls than the unfolding may add clauses, as each call it reaches adds some:
       // a model whose evaluation needs more, or doesn't terminate, is left to the search
@@ -2230,15 +2234,13 @@ abstract class AbstractUnrollingSolver private
       reporter.debug(" - The model of the proof check is a model of the query: unfolding its evaluation")
 
       val clauses = scala.collection.mutable.ListBuffer[Encoded]()
-      // each focused unrolling counts as an unrolling, towards the unroll bound as well
       def unrollOn(path: Set[Encoded]): Boolean = {
         val cls = templates.unfolding.unrollFocused(path)
-        unrollCount += 1
         clauses ++= cls
         // the blockers that hold may only be those that unrolling doesn't discharge
         cls.nonEmpty
       }
-      def withinBudget: Boolean = !abort && canUnroll && clauses.size < evalUnfoldingClauses
+      def withinBudget: Boolean = !abort && clauses.size < evalUnfoldingClauses
 
       val valuation = modelValuation(umodel)
       var evalRounds = 0
@@ -2308,7 +2310,10 @@ abstract class AbstractUnrollingSolver private
       for (cl <- clauses.drop(evaluated)) assertClause(cl)
       reporter.debug(s" - Unfolded the evaluation in $evalRounds rounds and $checks checks (${clauses.size} clauses)")
 
-      if (clauses.isEmpty && found.isEmpty) None else Some(found)
+      if (clauses.isEmpty && found.isEmpty) None else {
+        unrollCount += 1
+        Some(found)
+      }
     }
 
     private def unroll(): CheckState = {
