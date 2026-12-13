@@ -48,15 +48,83 @@ def substAtom (y : String) (x : Sexp) : Sexp → Sexp
     else .expr [.atom b, substAtom y x (.expr vs), substAtom y x body]
   | .expr es => .expr (es.attach.map fun ⟨e, _⟩ => substAtom y x e)
 
-/-- The predicate of the type `T` at the term `x`, where `T` is a refinement of the integers or
-the Booleans, maybe of a refinement of them, `(! B :var y :restrict p)`: `p` with `x` in place of
-`y`, after the predicate of `B`; or `true` for the integers and the Booleans themselves. -/
-def refinedPred (x : Sexp) : Sexp → Option Sexp
-  | .atom "Int" | .atom "Bool" => some (.atom "true")
+/-- The sort `T` without its refinements and the names of its components: `(! B …)` is `B`. -/
+def erasedSort : Sexp → Sexp
+  | .expr (.atom "!" :: B :: _) => erasedSort B
+  | .expr (.atom "Tuple" :: cs) => .expr (.atom "Tuple" :: cs.attach.map fun ⟨c, _⟩ => erasedSort c)
+  | T => T
+
+/-- `e` without its assumptions: `(assume c b)` is `b`. -/
+partial def dropAssumesS : Sexp → Sexp
+  | .expr [.atom "assume", _, b] => dropAssumesS b
+  | .expr es => .expr (es.map dropAssumesS)
+  | e => e
+
+/-- The conjunction of `ps`, flat, without `true` and duplicates, as Inox builds it. -/
+def andS (ps : List Sexp) : Sexp :=
+  match ((ps.flatMap fun | .expr (.atom "and" :: qs) => qs | q => [q]).filter
+      (· != .atom "true")).eraseDups with
+  | [] => .atom "true"
+  | [q] => q
+  | qs => .expr (.atom "and" :: qs)
+
+/-- The predicates `ps` of a chain of refinements followed by the predicate `p` of the next one.
+Where `fals` is given, the predicates are those of the typings of the script: `p` without its
+assumptions, which Inox asserts on their own, and where `fals` says that `p` may fail (it
+assumes, or calls a function that may) and the chain has predicates, Inox checks it only where
+they hold: `(ite c p' false)`, where `c` is their conjunction. -/
+def refinedStep (fals : Option (Sexp → Bool)) (ps : List Sexp) (p : Sexp) : List Sexp :=
+  match fals with
+  | some f => if f p && andS ps != .atom "true" then
+      ps ++ [.expr [.atom "ite", andS ps, dropAssumesS p, .atom "false"]]
+    else ps ++ [dropAssumesS p]
+  | none => ps ++ [p]
+
+/-- The predicates of the type `T` at the term `x`, of the refinements of `T` and of its
+components, in order: those of a refinement `(! B :var y :restrict p)` are those of `B` then `p`
+with `x` in place of `y`; those of a tuple, those of its components at their selections from `x`,
+where the names of the components before a component are their selections; there are none for the
+integers and the Booleans. -/
+def refinedParts (x : Sexp) (fals : Option (Sexp → Bool)) : Sexp → Option (List Sexp)
+  | .atom "Int" | .atom "Bool" => some []
   | .expr [.atom "!", B, .atom ":var", .atom y, .atom ":restrict", p] =>
-    (refinedPred x B).map fun q =>
-      if q == .atom "true" then substAtom y x p else .expr [.atom "and", q, substAtom y x p]
+    (refinedParts x fals B).map (refinedStep fals · (substAtom y x p))
+  | .expr (.atom "Tuple" :: cs) =>
+    let E := erasedSort (.expr (.atom "Tuple" :: cs))
+    let sel (i : Nat) : Sexp :=
+      .expr [.expr [.atom "as", .expr [.atom "_", .atom "tuple.select", .atom (toString i)], E], x]
+    -- the predicates of the components, with the names of the components before them, and the
+    -- names of all of them
+    let step (acc : Option (List Sexp × List (String × Sexp) × Nat)) (c : Sexp) :
+        Option (List Sexp × List (String × Sexp) × Nat) := do
+      let (ps, σ, i) ← acc
+      let (name, qs) ← match c with
+        | .expr [.atom "!", B, .atom ":var", .atom y] => do
+          pure (some y, ← refinedPartsBase (sel i) B)
+        | .expr [.atom "!", B, .atom ":var", .atom y, .atom ":restrict", p] => do
+          pure (some y, refinedStep fals (← refinedPartsBase (sel i) B) (substAtom y (sel i) p))
+        | c => do pure (none, ← refinedPartsBase (sel i) c)
+      -- the names before the component are their selections
+      let qs := qs.map fun q => σ.foldl (fun q (n, e) => substAtom n e q) q
+      pure (ps ++ qs, (match name with | some y => (y, sel i) :: σ | none => σ), i + 1)
+    (cs.foldl step (some ([], [], 0))).map (·.1)
   | _ => none
+where
+  /-- `refinedParts` of a component, of the integers or the Booleans or a refinement of them. -/
+  refinedPartsBase (x : Sexp) : Sexp → Option (List Sexp)
+    | .atom "Int" | .atom "Bool" => some []
+    | .expr [.atom "!", B, .atom ":var", .atom y, .atom ":restrict", p] =>
+      (refinedPartsBase x B).map (refinedStep fals · (substAtom y x p))
+    | _ => none
+
+/-- The predicate of the type `T` at the term `x`, where `T` is a refinement of the integers or
+the Booleans, maybe of a refinement of them, or a tuple of these, maybe dependent: the conjunction
+of `refinedParts`, flat, or `true` where there are none. -/
+def refinedPred (x : Sexp) (T : Sexp) : Option Sexp :=
+  (refinedParts x none T).map fun
+    | [] => .atom "true"
+    | [p] => p
+    | ps => .expr (.atom "and" :: ps)
 
 /-- A typing of a value whose meaning is part of the formula: that of an element of a domain,
 under a binder (`contract-domain`, `free-domain`, `membership-domain`), unlike that of a free
@@ -64,6 +132,157 @@ variable (`free`), which the solutions are typed by (`Inox.TypedSolutions`). -/
 def domainMode : Sexp → Bool
   | .atom m => m.startsWith "\"" && m.endsWith "-domain\""
   | _ => false
+
+/-- The variable whose typing as an element of a domain `m` is, `((as typing!k T) mode x …)`. -/
+def domainTypingOf : Sexp → Option String
+  | .expr (.expr [.atom "as", .atom a, _] :: mode :: .atom x :: _) =>
+    if a.startsWith "typing!" && domainMode mode then some x else none
+  | _ => none
+
+/-- The atoms of `e`. -/
+partial def atomsS : Sexp → List String
+  | .atom a => [a]
+  | .expr es => es.flatMap atomsS
+
+/-- The type `T` with the variables of its refinements named by their depth, `_r0`, `_r1`, …:
+two types that are the same up to these names are then the same. -/
+partial def alphaType (n : Nat) : Sexp → Sexp
+  | .expr [.atom "!", B, .atom ":var", .atom y, .atom ":restrict", p] =>
+    let v := s!"_r{n}"
+    .expr [.atom "!", alphaType (n + 1) B, .atom ":var", .atom v, .atom ":restrict",
+      substAtom y (.atom v) p]
+  | .expr [.atom "!", B, .atom ":var", .atom _] =>
+    .expr [.atom "!", alphaType (n + 1) B, .atom ":var", .atom s!"_r{n}"]
+  | .expr es => .expr (es.map (alphaType n))
+  | a => a
+
+/-- A type of datatype, `(S T1 … Tn)`, whose type arguments are refined somewhere, such as
+`(List (! Int :var y :restrict (> y 0)))`: the typing of its values isn't a predicate of
+arithmetic, but a recursive one (`typingFnName`). -/
+def refinedData : Sexp → Bool
+  | .expr (.atom s :: targs@(_ :: _)) =>
+    !["!", "Tuple", "->", "Set", "Bag", "Array", "Map", "_", "as"].contains s &&
+      (atomsS (.expr targs)).contains ":restrict"
+  | _ => false
+
+/-- The hexadecimal digits of the characters of `s`, two per character of code below 256. -/
+def hexOf (s : String) : String :=
+  let digit (n : Nat) : Char := if n < 10 then Char.ofNat (48 + n) else Char.ofNat (87 + n)
+  String.ofList (s.toList.flatMap fun c => [digit (c.toNat / 16 % 16), digit (c.toNat % 16)])
+
+/-- The text whose hexadecimal digits are `h` (`hexOf`). -/
+def unhexOf (h : String) : Option String :=
+  let val (c : Char) : Option Nat :=
+    if c.isDigit then some (c.toNat - 48) else if 'a' ≤ c && c ≤ 'f' then some (c.toNat - 87) else none
+  let rec go : List Char → Option (List Char)
+    | a :: b :: rest => do
+      let x ← val a
+      let y ← val b
+      pure (Char.ofNat (16 * x + y) :: (← go rest))
+    | [] => some []
+    | _ => none
+  (go h.toList).map String.ofList
+
+/-- The name of the function of the query that the typing of the values of a datatype type `T`
+whose type arguments are refined is read as (`refinedData`): `typing.` followed by the
+hexadecimal digits of `T`, up to the names of the variables of its refinements (`alphaType`). -/
+def typingFnName (T : Sexp) : String := "typing." ++ hexOf (text (alphaType 0 T))
+
+/-- `e` with the call `(typing.… x)` of `typingFnName` in place of each typing of an element of a
+domain of a datatype type whose type arguments are refined, `((as typing!k T) mode x …)`, whose
+typing function is one of `fns`. -/
+partial def typingCalls (fns : Std.HashSet String) : Sexp → Sexp
+  | .expr (.expr [.atom "as", .atom a, T] :: mode :: x :: rest) =>
+    if a.startsWith "typing!" && domainMode mode && refinedData T && fns.contains (typingFnName T) then
+      app (typingFnName T) [typingCalls fns x]
+    else .expr (.expr [.atom "as", .atom a, T] :: (mode :: x :: rest).map (typingCalls fns))
+  | .expr es => .expr (es.map (typingCalls fns))
+  | a => a
+
+/-- The datatype types with refined type arguments that `e` mentions (`refinedData`). -/
+partial def refinedDataTypes : Sexp → List Sexp
+  | e@(.expr es) => (if refinedData e then [e] else []) ++ es.flatMap refinedDataTypes
+  | _ => []
+
+/-- The datatypes that the declarations `defs` declare: each with its type parameters and its
+constructors, each with its fields and their sorts. -/
+def datatypeDecls (defs : List Sexp) : List (String × List String × List (String × List (String × Sexp))) :=
+  defs.flatMap fun d => match d with
+    | .expr [.atom "declare-datatypes", .expr sorts, .expr bodies] =>
+      (sorts.zip bodies).filterMap fun (srt, body) => do
+        let name ← match srt with
+          | .expr [.atom n, _] => some n
+          | _ => none
+        let (tps, cs) ← match body with
+          | .expr [.atom "par", .expr ps, .expr cs] =>
+            some (ps.filterMap (fun p => match p with | .atom a => some a | _ => none), cs)
+          | .expr cs => some ([], cs)
+          | _ => none
+        let ctors ← cs.mapM fun (c : Sexp) => match c with
+          | .expr (.atom cn :: fs) => (fs.mapM fun (f : Sexp) => match f with
+              | .expr [.atom fn, fT] => some (fn, fT)
+              | _ => none).map (cn, ·)
+          | .atom cn => some (cn, [])
+          | _ => none
+        pure (name, tps, ctors)
+    | _ => []
+
+/-- The sort `T` without its refinements, in its type arguments too. -/
+partial def erasedDeep : Sexp → Sexp
+  | .expr (.atom "!" :: B :: _) => erasedDeep B
+  | .expr es => .expr (es.map erasedDeep)
+  | a => a
+
+/-- `e` with each atom of `σ` replaced. -/
+partial def substAtoms (σ : List (String × Sexp)) : Sexp → Sexp
+  | .atom a => (σ.lookup a).getD (.atom a)
+  | .expr es => .expr (es.map (substAtoms σ))
+
+/-- The body of the typing function of the datatype type `T` with refined type arguments at the
+variable `x`, in the syntax of the sources, as Inox unfolds its typing: for each constructor of
+its datatype of fields to check, in order, whether `x` is of it, and then the predicates of its
+fields at their selections from `x`, those of their refinements (`refinedParts`) and the calls of
+the typing functions of the fields of datatype types with refined type arguments; `true` for the
+other constructors. The datatype types of these fields follow. -/
+def typingBody (decls : List (String × List String × List (String × List (String × Sexp))))
+    (T x : Sexp) : Option (Sexp × List Sexp) := do
+  let (S, args) ← match T with
+    | .expr (.atom S :: args) => some (S, args)
+    | _ => none
+  let (_, tps, ctors) ← decls.find? (·.1 == S)
+  if tps.length != args.length then none
+  let erased := erasedDeep T
+  let σ := tps.zip args
+  let branches ← ctors.mapM fun (c, fs) => do
+    let guards ← fs.mapM fun (f, fT) => do
+      let U := substAtoms σ fT
+      let sel := Sexp.expr [.expr [.atom "as", .atom f, erased], x]
+      match refinedParts sel none U with
+      | some ps => pure (ps, [])
+      | none => if refinedData U then pure ([app (typingFnName U) [sel]], [U]) else pure ([], [])
+    let ps := guards.flatMap (·.1)
+    let nested := guards.flatMap (·.2)
+    let tester := Sexp.expr [.expr [.atom "as", .expr [.atom "_", .atom "is", .atom c], erased], x]
+    pure (tester, ps, nested)
+  let body := branches.foldr (fun (tester, ps, _) rest => match ps with
+    | [] => rest
+    | [p] => app "ite" [tester, p, rest]
+    | ps => app "ite" [tester, app "and" ps, rest]) (.atom "true")
+  pure (body, branches.flatMap (·.2.2))
+
+/-- The typing of an element of a domain of a datatype type whose type arguments are refined,
+`((as typing!k T) mode x …)`, with `T` and `x`. -/
+def refinedDataTyping : Sexp → Option (Sexp × Sexp)
+  | .expr (.expr [.atom "as", .atom a, T] :: mode :: x :: _) =>
+    if a.startsWith "typing!" && domainMode mode && refinedData T then some (T, x) else none
+  | _ => none
+
+/-- The variables of a quantifier whose body `(=> p b)` is guarded by their typings as elements
+of a domain, as Inox writes some: `p` is such a typing, or a conjunction of such typings. -/
+def guardedVars : Sexp → List String
+  | .expr [.atom "=>", .expr (.atom "and" :: ps), _] => ps.filterMap domainTypingOf
+  | .expr [.atom "=>", p, _] => (domainTypingOf p).toList
+  | _ => []
 
 /-- The bits of the hexadecimal literal `a`, `#x...`. -/
 def hexBits (a : String) : Option String :=

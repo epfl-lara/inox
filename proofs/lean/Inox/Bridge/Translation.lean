@@ -170,12 +170,28 @@ theorem findSig_spec {S : List Sig} {f : Id} {s : Sig} (h : findSig S f = some s
 
 /-! ## The fragment and its typing -/
 
+mutual
 /-- The types that a quantifier may range over, and the fields of the datatypes that it may range
-over: integers, Booleans and datatypes. -/
+over: integers, Booleans, datatypes and tuples of these. -/
 def simpleTy : Ty → Bool
   | .IntegerType | .BooleanType => true
   | .ADTType _ args => args.isEmpty
+  | .TupleType Ts => simpleTyL Ts
   | _ => false
+
+/-- The types `Ts` are of `simpleTy`. -/
+def simpleTyL : List Ty → Bool
+  | [] => true
+  | T :: Ts => simpleTy T && simpleTyL Ts
+end
+
+theorem simpleTyL_mem : ∀ {Ts : List Ty}, simpleTyL Ts = true → ∀ T ∈ Ts, simpleTy T = true
+  | [], _, _, h => by cases h
+  | U :: Us, h, T, hT => by
+    simp only [simpleTyL, Bool.and_eq_true] at h
+    rcases List.mem_cons.mp hT with rfl | hT
+    · exact h.1
+    · exact simpleTyL_mem h.2 T hT
 
 /-- The fields of the datatypes `D` are of the types of `simpleTy`. -/
 def simpleData (D : List Data) : Bool :=

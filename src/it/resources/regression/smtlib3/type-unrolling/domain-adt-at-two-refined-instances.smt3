@@ -1,0 +1,13 @@
+(define-type PosInt () (! Int :var y :restrict (> y 0)))
+(define-type NegInt () (! Int :var y :restrict (< y 0)))
+(declare-datatypes ((List 1)) ((par (A) ((Nil) (Cons (head A) (tail (List A)))))))
+
+; universal quantifiers over two instances of one datatype, whose values are those of a third
+(push 1)
+(declare-const g (-> (List Int) Int))
+(assert (forall ((w (List PosInt))) (= (g w) 1)))
+(assert (forall ((w (List NegInt))) (= (g w) 2)))
+(assert (= (g (Cons 1 (as Nil (List Int)))) (g (Cons (- 1) (as Nil (List Int))))))
+(set-info :status unsat)
+(check-sat)
+(pop 1)

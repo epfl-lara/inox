@@ -792,36 +792,48 @@ def peval (y : Id) (w : Value) : Expr → Option Value
 def tyOfD (D : List Data) : SmtType → Option Ty
   | .Int => some .IntegerType
   | .Bool => some .BooleanType
-  | .Datatype s _ => (D.find? fun d => decide (nm d.name = s)).map fun d => .ADTType d.name []
+  | .Datatype s _ => (D.find? fun d => decide (nm d.name = s)).bind fun d =>
+      if d.tuple then none else some (.ADTType d.name [])
   | _ => none
 
+/-- The types whose values the oracle types without the environment: integers, Booleans and
+datatypes. -/
+def flatTy : Ty → Bool
+  | .IntegerType => true
+  | .BooleanType => true
+  | .ADTType _ targs => targs.isEmpty
+  | _ => false
+
 theorem tyOfD_simple {D : List Data} {T : SmtType} {A : Ty} (h : tyOfD D T = some A) :
-    simpleTy A = true := by
+    flatTy A = true := by
   unfold tyOfD at h
   split at h
   · cases h; rfl
   · cases h; rfl
-  · obtain ⟨d, _, rfl⟩ := Option.map_eq_some_iff.mp h; rfl
+  · obtain ⟨d, _, h⟩ := Option.bind_eq_some_iff.mp h
+    split at h
+    · cases h
+    · cases h; rfl
   · cases h
 
 /-- The values of a type of a quantifier are those of the type whatever the values of the
 variables. -/
 theorem has_type_vars {O : Oracle} (hO : O.Sound) {P : Program} {tys : List TypeBinding}
-    (vs vs' : List Binding) (v : Value) {A : Ty} (hA : simpleTy A = true)
+    (vs vs' : List Binding) (v : Value) {A : Ty} (hA : flatTy A = true)
     (hw : ∀ vs, O.WF (.has_type P (Env.Env tys vs) v A)) :
     O.has_type P (Env.Env tys vs) v A = O.has_type P (Env.Env tys vs') v A := by
   rw [hO.has_type _ _ _ _ (hw vs), hO.has_type _ _ _ _ (hw vs')]
-  cases A <;> simp only [simpleTy] at hA <;> try cases hA
+  cases A <;> simp only [flatTy] at hA <;> try cases hA
   all_goals try rfl
 
 /-- The values of a type of a quantifier are determined to be of the type whatever the values of
 the variables. -/
 theorem has_type_vars_det {O : Oracle} {P : Program} {tys : List TypeBinding}
-    (vs vs' : List Binding) (v : Value) {A : Ty} (hA : simpleTy A = true) {β : Bool}
+    (vs vs' : List Binding) (v : Value) {A : Ty} (hA : flatTy A = true) {β : Bool}
     (h : O.Det (.has_type P (Env.Env tys vs') v A) β) :
     O.Det (.has_type P (Env.Env tys vs) v A) β :=
   h.of_rhs fun qa => by
-    cases A <;> simp only [simpleTy] at hA <;> (try cases hA) <;> rfl
+    cases A <;> simp only [flatTy] at hA <;> (try cases hA) <;> rfl
 
 /-- The value `v` of the field `f` of the constructor `c` satisfies its refinement of `R`, if it
 has one, as `peval` decides. -/

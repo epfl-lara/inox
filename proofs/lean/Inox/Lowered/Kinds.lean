@@ -744,6 +744,8 @@ structure LSig where
   /-- the sorts without type parameters whose values the link relates to values of their
   datatypes as such, where they witness parameters of quantifiers -/
   dsorts : Id → Bool := fun _ => false
+  /-- the type arguments, without their refinements, of the instance of each sort of `dsorts` -/
+  dtargs : Id → List Ty := fun _ => []
   /-- the kinds of the arguments and of the result of each function that applications of
   function values are lowered to, whose first argument is the code of the function value -/
   apps : Id → Option (List LK × LK) := fun _ => none
