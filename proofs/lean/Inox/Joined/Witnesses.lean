@@ -159,6 +159,7 @@ noncomputable def wits (O : Oracle) (P : Program) (cg : List (Ty × Id)) (ω : L
   | env, .Not (.Not e) => wits O P cg ω env e
   | env, .PropImplies _ r => wits O P cg ω env r
   | env, .PropOr ps => ps.attach.flatMap fun ⟨p, _⟩ => wits O P cg ω env p
+  | env, .PropAnd ps => ps.attach.flatMap fun ⟨p, _⟩ => wits O P cg ω env p
   | _, _ => []
 
 /-- The variables of the query that witness the parameters of the quantifiers of `e`, with
@@ -168,6 +169,7 @@ def witKeys (cg : List (Ty × Id)) (ω : List (Id × Id)) : Expr → List (Id ×
   | .Not (.Not e) => witKeys cg ω e
   | .PropImplies _ r => witKeys cg ω r
   | .PropOr ps => ps.attach.flatMap fun ⟨p, _⟩ => witKeys cg ω p
+  | .PropAnd ps => ps.attach.flatMap fun ⟨p, _⟩ => witKeys cg ω p
   | _ => []
 
 open Classical in

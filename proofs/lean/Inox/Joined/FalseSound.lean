@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.FalseProps
 import Inox.Joined.PropCodes
+import Inox.Joined.LamAlpha
 import Inox.SameUpTo
 
 /-!
@@ -29,7 +30,7 @@ theorem fkQ_kind {R : InputRead} {L : Link} {D : List Data} {S : List Sig}
   · exact fkA_kind h
   · obtain ⟨_, _, _, _, _, -, -, rfl, -, -, -, -, -, harr⟩ := fkCap_spec h
     exact .inl ⟨_, _, rfl, harr⟩
-  · obtain ⟨_, _, _, _, _, -, -, rfl, -⟩ := fkCapC_spec h
+  · obtain ⟨_, _, _, _, _, _, _, -, -, rfl, -⟩ := fkCapC_spec h
     exact .inr ⟨_, rfl⟩
 
 section Kinds
@@ -159,6 +160,14 @@ theorem wits_wpath {O : Oracle} {P : Program} {ω : List (Id × Id)} {env : Env}
     rcases h with rfl | h
     · exact hp
     · exact ih h p hp
+  next ps ih =>
+    intro h p hp
+    simp only [List.mem_flatMap, List.mem_attach, true_and, Subtype.exists, List.mem_cons] at h
+    obtain ⟨q, hq, h⟩ := h
+    simp only [wits, List.mem_flatMap, List.mem_attach, true_and, Subtype.exists]
+    rcases h with rfl | h
+    · exact ⟨_, hq, hp⟩
+    · exact ⟨q, hq, ih q hq h p hp⟩
   next ps ih =>
     intro h p hp
     simp only [List.mem_flatMap, List.mem_attach, true_and, Subtype.exists, List.mem_cons] at h
@@ -432,10 +441,23 @@ theorem falseQ_sound :
             have := hu4 (max B 0) (le_max_left _ _)
             simp only [fevalA] at this
             exact ⟨i, hu1, this⟩
-        · obtain ⟨ps, b, c, h, as, rfl, rfl, rfl, hlm, hla, hcap, hfree, hTs⟩ := fkCapC_spec hk
+        · obtain ⟨ps, b, c, h, as, ps', b', rfl, rfl, rfl, hlm, hren, hla, hcap, hfree, hTs⟩ :=
+            fkCapC_spec hk
           simp only [fevalA] at hv
           cases hv
-          refine hLcC c ps b h as hlm hla hTs vars hfree fun p hp => ?_
+          -- the lambda of the link is this one, or this one with its parameters renamed
+          have hTs' : param_types ps' = kindTys R L (.code h) := by
+            rcases hren with ⟨rfl, rfl⟩ | hren
+            · exact hTs
+            · exact (lamRen_spec hren).1.trans hTs
+          suffices hs : ∃ v', RelK O Ps (kindTys R L) (.code h)
+              (.ClosureV ps' b' (capture (.Env [] vars) (.Lambda ps' b'))) v' ∧
+              ∃ N, ∀ m, N ≤ m → feval G O Pq m env' (.Variable c) = .Ok v' by
+            rcases hren with ⟨rfl, rfl⟩ | hren
+            · exact hs
+            · obtain ⟨v', hr, hN⟩ := hs
+              exact ⟨v', relK_lamRen hO hE hren hr, hN⟩
+          refine hLcC c ps' b' h as hlm hla hTs' vars hfree fun p hp => ?_
           obtain ⟨u, hu1, hu2, u', hu3, hu4⟩ := hEo _ _ _ (hcap p hp)
           cases hu2 with
           | int i =>

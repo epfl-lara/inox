@@ -2,6 +2,7 @@
 import Inox.Joined.Witnesses
 import Inox.Joined.PropKinds
 import Inox.Subst
+import Inox.Joined.LamRen
 
 /-!
 # Negated quantifiers over propositions
@@ -83,18 +84,19 @@ def fkCapC (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) : Expr �
   | .Lambda ps b, .Variable c, .code h =>
     (match L.lc.lookup c, L.la.lookup c with
       | some (ps', b', h'), some as =>
-        exprEq 1000 (.Lambda ps b) (.Lambda ps' b') && h == h' &&
-          as.all (fun p => capOk Γ p && occurs_free p.1 (.Lambda ps b))
+        (exprEq 1000 (.Lambda ps b) (.Lambda ps' b') || lamRen ps b ps' b') && h == h' &&
+          as.all (fun p => capOk Γ p && occurs_free p.1 (.Lambda ps' b'))
       | _, _ => false) &&
     tysEqB (param_types ps) (kindTys R L (.code h))
   | _, _, _ => false
 
 theorem fkCapC_spec {R : InputRead} {L : Link} {Γ : Id → Option (Expr × LK)} {a a' : Expr}
     {k : LK} (h : fkCapC R L Γ a a' k = true) :
-    ∃ ps b c h as, a = .Lambda ps b ∧ a' = .Variable c ∧ k = .code h ∧
-      L.lc.lookup c = some (ps, b, h) ∧ L.la.lookup c = some as ∧
+    ∃ ps b c h as ps' b', a = .Lambda ps b ∧ a' = .Variable c ∧ k = .code h ∧
+      L.lc.lookup c = some (ps', b', h) ∧ (ps' = ps ∧ b' = b ∨ lamRen ps b ps' b' = true) ∧
+      L.la.lookup c = some as ∧
       (∀ p ∈ as, Γ p.1 = some (.Variable p.2, .int)) ∧
-      (∀ p ∈ as, occurs_free p.1 (.Lambda ps b) = true) ∧
+      (∀ p ∈ as, occurs_free p.1 (.Lambda ps' b') = true) ∧
       param_types ps = kindTys R L k := by
   match a, a', k, h with
   | .Lambda ps b, .Variable c, .code g, h =>
@@ -102,11 +104,14 @@ theorem fkCapC_spec {R : InputRead} {L : Link} {Γ : Id → Option (Expr × LK)}
     obtain ⟨hm, hTs⟩ := h
     split at hm
     · next ps' b' h' as hl hla =>
-      simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at hm
+      simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.all_eq_true] at hm
       obtain ⟨⟨he, rfl⟩, has⟩ := hm
-      cases exprEq_eq _ _ _ he
-      exact ⟨ps, b, c, g, as, rfl, rfl, rfl, hl, hla, fun p hp => capOk_spec (has p hp).1,
-        fun p hp => (has p hp).2, tysEqB_eq hTs⟩
+      refine ⟨ps, b, c, g, as, ps', b', rfl, rfl, rfl, hl, ?_, hla,
+        fun p hp => capOk_spec (has p hp).1, fun p hp => (has p hp).2, tysEqB_eq hTs⟩
+      rcases he with he | he
+      · cases exprEq_eq _ _ _ he
+        exact .inl ⟨rfl, rfl⟩
+      · exact .inr he
     · cases hm
 
 /-- The operands of extensional equalities inside quantifiers whose parameters are `X`: those of
@@ -130,6 +135,7 @@ quantifiers `wits` gives witnesses of. -/
 def wpath : Expr → List Expr
   | .PropImplies _ r => r :: wpath r
   | .PropOr ps => ps.attach.flatMap fun ⟨p, _⟩ => p :: wpath p
+  | .PropAnd ps => ps.attach.flatMap fun ⟨p, _⟩ => p :: wpath p
   | _ => []
 
 /-- Whether `e`, where it is false, is lowered to `b'`, which then doesn't hold in the reading

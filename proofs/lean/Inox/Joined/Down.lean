@@ -988,6 +988,14 @@ theorem wits_sub (O : Oracle) (P : Program) (cg : List (Ty × Id)) (ω : List (I
     | cons q ps ihl =>
       simp only [List.flatMap_cons, List.map_append]
       exact (ih q List.mem_cons_self).append (ihl fun q' h => ih q' (List.mem_cons_of_mem _ h))
+  next env ps ih =>
+    simp only [witKeys]
+    simp only [List.flatMap_subtype, List.unattach_attach]
+    induction ps with
+    | nil => simp
+    | cons q ps ihl =>
+      simp only [List.flatMap_cons, List.map_append]
+      exact (ih q List.mem_cons_self).append (ihl fun q' h => ih q' (List.mem_cons_of_mem _ h))
   next => simp
 
 open Classical in
@@ -1024,6 +1032,14 @@ theorem wits_ty {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P) (
       exact ⟨T, .inr (.inr hT), hw⟩
   next env e ih => simpa only [witKeys] using ih
   next env _ r ih => simpa only [witKeys] using ih
+  next env ps ih =>
+    intro p hp
+    simp only [List.mem_flatMap, List.mem_attach, true_and, Subtype.exists] at hp
+    obtain ⟨q, hq, hp⟩ := hp
+    obtain ⟨T, hT, hw⟩ := ih q hq p hp
+    refine ⟨T, ?_, hw⟩
+    simp only [witKeys, List.mem_flatMap, List.mem_attach, true_and, Subtype.exists]
+    exact ⟨q, hq, hT⟩
   next env ps ih =>
     intro p hp
     simp only [List.mem_flatMap, List.mem_attach, true_and, Subtype.exists] at hp
@@ -1178,6 +1194,14 @@ theorem wits_app (O : Oracle) (P : Program) (ω ωg : List (Id × Id)) (env : En
       · exact .inr (.inr (.inr h))
   next env e ih => intro p hp; simpa only [wits] using ih p hp
   next env _ r ih => intro p hp; simpa only [wits] using ih p hp
+  next env ps ih =>
+    intro p hp
+    simp only [List.mem_flatMap, List.mem_attach, true_and, Subtype.exists] at hp
+    obtain ⟨q, hq, hp⟩ := hp
+    simp only [wits, List.mem_flatMap, List.mem_attach, true_and, Subtype.exists]
+    rcases ih q hq p hp with h | h
+    · exact .inl ⟨q, hq, h⟩
+    · exact .inr ⟨q, hq, h⟩
   next env ps ih =>
     intro p hp
     simp only [List.mem_flatMap, List.mem_attach, true_and, Subtype.exists] at hp
