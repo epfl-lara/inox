@@ -160,7 +160,7 @@ trait Templates
 
   /** Unrolls the items of the blockers `bs` only, at the current generation. */
   protected def unrollFocused(bs: Set[Encoded]): Clauses = {
-    focus = Some(bs.toSet[Any])
+    focus = Some(bs.toOrderedSet[Any])
     try {
       reporter.debug("Unrolling the " + bs.size + " blockers that the evaluation reaches")
       managers.flatMap(_.unroll)

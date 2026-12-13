@@ -2247,7 +2247,7 @@ abstract class AbstractUnrollingSolver private
       var evaluating = true
       context.timers.solvers.unrolling.evaluation.run {
         while (evaluating && withinBudget) {
-          val path = templates.unfolding.pendingBlockers.filter(valuation.holds).toSet
+          val path = templates.unfolding.pendingBlockers.filter(valuation.holds).toOrderedSet
           val before = clauses.size
           evaluating = path.nonEmpty && unrollOn(path)
           if (evaluating) {
@@ -2292,7 +2292,7 @@ abstract class AbstractUnrollingSolver private
                 case SatWithModel(m) =>
                   val w = wrapModel(m)
                   val before = clauses.size
-                  val path = templates.unfolding.pendingBlockers.filter(b => w.eval(b, BooleanType()) == Some(BooleanLiteral(true))).toSet
+                  val path = templates.unfolding.pendingBlockers.filter(b => w.eval(b, BooleanType()) == Some(BooleanLiteral(true))).toOrderedSet
                   done = path.isEmpty || !unrollOn(path)
                   for (cl <- clauses.drop(before)) assertUnderlying(cl)
                 case _ => done = true
