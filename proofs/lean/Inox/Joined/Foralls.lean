@@ -3255,6 +3255,10 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
     match R.vars.lookup x, Γt.lookup y with
     | some T, some .IntegerType => if isFunTy T then some (x, "app$" ++ x) else none
     | _, _ => none
+  -- a parameter of a quantifier that a variable of the query witnesses is no function variable of
+  -- the input, even where the matching pairs its applications with those of the function that
+  -- applies its witness: that function applies the code of the witness (`wa`)
+  let ψ := ψ.filter fun (x, _) => R.vars.any (·.1 == x) || !ω.any (·.1 == x)
   let L := { L with ψ }
   -- the graphs of the applications of typed function variables, which are no functions of Logos,
   -- of variables that the query has as function values (a variable that the query has as a code

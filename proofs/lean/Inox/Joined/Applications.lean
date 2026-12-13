@@ -1371,7 +1371,7 @@ def Link.fnRefM (L : Link) (R : InputRead) (r : TermSteps) (x g1 : Id) (T' : Ty)
           decide ((selsOf (tupsOf (fnPsAux 0 Ts))).map (·.1)).Nodup &&
           ((selsOf (tupsOf (fnPsAux 0 Ts))).map (·.1)).all (fun n => decide (n ≠ "$code") &&
             decide (n ∉ param_ids (fnPsAux 0 Ts))) &&
-          L.sameApp R g1 x && L.ψ.lookup x == some g1 &&
+          L.sameApp R g1 x && (L.ψ.lookup x == some g1 || L.wa.any (·.1 == g1)) &&
           (sigsR r).all (fun s => s.name != g1 || codeFirst s) then
         some ⟨g1, "$code" :: param_ids (fnPsAux 0 Ts), y, "$code", [], z, p,
           andD ((d.filterMap fun (_, q, ys) => rwT (zsIn (tupsOf (fnPsAux 0 Ts)) (ys.take 1))
@@ -1386,7 +1386,8 @@ first-order parameters to refined integers (`Link.fnRefM`). -/
 def Link.appRefs1 (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
   L.ψ.filterMap fun (x, g1) =>
     match R.funTys.lookup x, R.vars.lookup x, L.ρ.lookup x with
-    | some T', some T, some z => if tyEq 100 T (plainTy T') then L.fnRefM R r x g1 T' z else none
+    | some T', some T, some z =>
+      if tyEq 100 T (plainTy T') && L.ψ.lookup x == some g1 then L.fnRefM R r x g1 T' z else none
     | _, _, _ => none
 
 /-- The integer variables of the input that the predicates of the type `T` of function values
@@ -1450,7 +1451,7 @@ def Link.piRefM (L : Link) (R : InputRead) (r : TermSteps) (x g1 : Id) (T' : Ty)
           ((selsOf (tupsOf ps)).map (·.1)).all (fun n => decide (n ≠ "$code") &&
             decide (n ∉ param_ids ps) &&
             decide (n ∉ (L.outerInts R T' ("$code" :: param_ids ps)).map (·.1))) &&
-          L.sameApp R g1 x && L.ψ.lookup x == some g1 &&
+          L.sameApp R g1 x && (L.ψ.lookup x == some g1 || L.wa.any (·.1 == g1)) &&
           (sigsR r).all (fun s => s.name != g1 || codeFirst s) then
         some ⟨g1, "$code" :: param_ids ps, y, "$code", [], z, p',
           andD ((d.filterMap fun (_, q, ys) => rwT (zsIn (tupsOf ps) ys)
@@ -1467,7 +1468,7 @@ def Link.appRefsPi (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
   L.ψ.filterMap fun (x, g1) =>
     match R.funTys.lookup x, R.vars.lookup x, L.ρ.lookup x with
     | some T', some T, some z =>
-      if tyEq 100 T (plainTy T') then L.piRefM R r x g1 T' z else none
+      if tyEq 100 T (plainTy T') && L.ψ.lookup x == some g1 then L.piRefM R r x g1 T' z else none
     | _, _, _ => none
 
 /-- The refinements of the results of the applications of the witnesses of quantifiers over
@@ -1477,7 +1478,11 @@ negated quantifiers that are conjuncts of the constraints, which have witnesses 
 constraints hold (`adtWitOk`), whose types mention no variable of the input, and whose variables
 of the query `ω` gives, which are variables of the query of no variable of the input. -/
 def Link.appRefsW (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
-  L.ψ.filterMap fun (x, g1) =>
+  -- the function that applies the function values of a witness: that of `ψ`, or the one of `wa`
+  -- of their type (`wg`)
+  let ws := L.ω.filterMap fun (x, z) => if L.ψ.any (·.1 == x) then none else
+    (((L.wkeys R).lookup z).bind (fnTyGraph (L.wg R))).map (x, ·)
+  (L.ψ ++ ws).filterMap fun (x, g1) =>
     match L.ω.lookup x with
     | some z => match (L.wkeys R).lookup z, L.xTy R x with
       | some T', some T =>
@@ -3855,6 +3860,8 @@ theorem raOk_link1 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O
   swap
   · cases he'
   next hTT =>
+  simp only [Bool.and_eq_true, beq_iff_eq] at hTT
+  obtain ⟨hTT, hg1⟩ := hTT
   have hTT' := Inox.Lowered.tyEq_eq _ _ _ hTT
   subst hTT'
   have hpr := he'
@@ -3872,7 +3879,6 @@ theorem raOk_link1 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh O
   · cases hpr
   next hc =>
   simp only [Bool.and_eq_true, beq_iff_eq] at hc
-  have hg1 : L.ψ.lookup x = some g1 := hc.1.2
   have hbase := piNamesT_base (fun T h => argOkF_base h) hns
   rw [fnPsAux_types] at hbase
   have hfun : isFunTy (plainTy (.FunctionType Ts' (.RefinementType y .IntegerType p))) = true := by
@@ -3913,6 +3919,8 @@ theorem raOk_linkPi {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh 
   swap
   · cases he'
   next hTT =>
+  simp only [Bool.and_eq_true, beq_iff_eq] at hTT
+  obtain ⟨hTT, hg1⟩ := hTT
   have hTT' := Inox.Lowered.tyEq_eq _ _ _ hTT
   subst hTT'
   have hpr := he'
@@ -3930,7 +3938,6 @@ theorem raOk_linkPi {O : Oracle} (hO : O.Sound) {R : InputRead} (hCB : CodesBeh 
   · cases hpr
   next hc =>
   simp only [Bool.and_eq_true, beq_iff_eq] at hc
-  have hg1 : L.ψ.lookup x = some g1 := hc.1.2
   have hbase := piNamesT_base (fun T h => argOkF_base h) hns
   have hfun : isFunTy (plainTy (.PiType ps0 (.RefinementType y .IntegerType p))) = true := by
     rw [plainTy_piInt]
