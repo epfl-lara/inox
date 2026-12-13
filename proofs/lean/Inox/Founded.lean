@@ -404,6 +404,13 @@ theorem Oracle.Sound.det_true (hO : O.Sound) {q : Question} (hw : O.WF q)
 theorem Oracle.Det.agree {r : Question} {β : Bool} (h : O.Det r β) {qa : Question → Bool}
     (hqa : O.Consistent qa) : qa r = β := hqa _ _ h
 
+/-- Answers that agree with determination give the definition of a determined question its
+answer. -/
+theorem Oracle.Det.rhs {q : Question} {β : Bool} (h : O.Det q β) {qa : Question → Bool}
+    (hqa : O.Consistent qa) : O.rhsWith qa q = β := by
+  obtain ⟨E, hE, _, hs⟩ := h.unfold
+  exact hs qa fun r γ e => hqa r γ (hE r γ e)
+
 theorem wf_params_cons {P : Program} {env : Env} {v : Value} {rest : List Value} {x : Id}
     {t : Ty} {ps : List Param} {β : Bool} (h1 : O.Det (.has_type P env v t) β)
     (h2 : β = true → O.WF (.params_have_types P (env_bind env x v) rest ps)) :

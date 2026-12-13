@@ -71,17 +71,23 @@ trait SimplifierWithPC extends Transformer { self =>
 
   private val pureCache: MutableMap[Identifier, PurityCheck] = MutableOrderedMap.empty
 
-  protected final def isPureFunction(id: Identifier): Boolean = synchronized(pureCache.get(id) match {
+  final def isPureFunction(id: Identifier): Boolean = synchronized(pureCache.get(id) match {
     case Some(Pure) => true
     case Some(Impure) => false
     case Some(Checking) =>
       // Function is recursive and cycles were not pruned by the simplifier.
       // No need to update pureCache here as the update will take place in the next branch.
-      opts.assumeChecked
+      opts.assumeChecked || opts.partial
     case None =>
       pureCache += id -> Checking
       val fndef = getFunction(id)
-      val p = fndef.params.forall(vd => hasInstance(vd.tpe, opts.assumeChecked) == Some(true)) &&
+      // Under partial purity, a call never gets stuck on its arguments, which needn't lie in the
+      // parameter types (see `call` in the semantics), as long as the body doesn't rely on them
+      def unrefined(tpe: Type) = !typeOps.exists {
+        case _: RefinementType | _: PiType | _: SigmaType => true
+        case _ => false
+      } (tpe)
+      val p = fndef.params.forall(vd => if (opts.partial) unrefined(vd.tpe) else hasInstance(vd.tpe, opts.assumeChecked) == Some(true)) &&
         isPure(fndef.fullBody, initEnv.withBounds(fndef.params))
       pureCache += id -> (if (p) Pure else Impure)
       p
@@ -229,7 +235,8 @@ trait SimplifierWithPC extends Transformer { self =>
           (step("logic", BooleanLiteral(true).copiedFrom(o), path), true)
         case (BooleanLiteral(false), true) => simplify(step("logic", rest, path), path)
         case (re, pe) =>
-          val (res, pes) = simplify(rest, path `withCond` Not(re).copiedFrom(re))
+          // the negation of a negation is its operand, as a condition that the path implies
+          val (res, pes) = simplify(rest, path `withCond` not(re).copiedFrom(re))
           if (res == BooleanLiteral(true) && pe) {
             (step("logic", BooleanLiteral(true).copiedFrom(o), path), true)
           } else {
@@ -328,7 +335,25 @@ trait SimplifierWithPC extends Transformer { self =>
       // Note that if `isConstructor(e, id, path)` holds for each ADTSelector argument
       // in rargs, then these selectors will be marked as pure by the simplifier so we
       // don't need to do any special recomputation of pargs
-      (newAdt, pargs.foldLeft(opts.assumeChecked || !isImpureExpr(newAdt))(_ && _))
+      // A construction whose invariant holds whatever the fields that aren't values are never
+      // fails, such as one of a constructor that the invariant doesn't constrain
+      val pure = newAdt match {
+        case newAdt @ ADT(_, _, args) if newAdt.getConstructor.sort.hasInvariant =>
+          val fields = (newAdt.getConstructor.fields zip args).map { (vd, arg) =>
+            if (isValue(arg)) arg else Variable.fresh(vd.id.name, vd.getType, true)
+          }
+          // with the comparisons of integer literals, such as that of a count with zero, decided
+          def decided(c: Expr): Boolean = simplifyByConstructors(exprOps.postMap {
+            case GreaterEquals(IntegerLiteral(a), IntegerLiteral(b)) => Some(BooleanLiteral(a >= b))
+            case GreaterThan(IntegerLiteral(a), IntegerLiteral(b)) => Some(BooleanLiteral(a > b))
+            case LessEquals(IntegerLiteral(a), IntegerLiteral(b)) => Some(BooleanLiteral(a <= b))
+            case LessThan(IntegerLiteral(a), IntegerLiteral(b)) => Some(BooleanLiteral(a < b))
+            case _ => None
+          } (c)) == BooleanLiteral(true)
+          constructionInvariant(ADT(id, tps, fields)).forall(decided)
+        case _ => !isImpureExpr(newAdt)
+      }
+      (newAdt, pargs.foldLeft(opts.assumeChecked || pure)(_ && _))
 
     case ts @ TupleSelect(e, i) =>
       val expanded = recordedExpand(e, path)

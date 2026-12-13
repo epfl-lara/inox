@@ -1,0 +1,82 @@
+; A quantifier is read as a pi type: it holds when each of its instances that evaluates to a value
+; evaluates to true, so the instances that fail don't count, and it fails when an instance
+; evaluates to false (see `partial-execution.md`)
+(set-option :assume-checked false)
+(declare-const x Int)
+(declare-const y Int)
+(declare-fun f (Int) Int)
+
+; the instance at x fails, and the others hold
+(push 1)
+(set-info :status sat)
+(assert (forall ((z Int)) (assume (> x z) (>= z z))))
+(check-sat)
+(pop 1)
+
+; the instances at positive z fail
+(push 1)
+(set-info :status sat)
+(assert (forall ((z Int)) (or (<= z 0) (assume (> x 0) (> (+ z x) z)))))
+(assert (< x 0))
+(check-sat)
+(pop 1)
+
+(push 1)
+(set-info :status sat)
+(assert (forall ((z Int)) (or (<= z 0) (= (div z x) (div z x)))))
+(assert (= x 0))
+(check-sat)
+(pop 1)
+
+; every instance fails, and the quantifier holds where its value is used
+(push 1)
+(set-info :status sat)
+(declare-const b Bool)
+(assert (= b (forall ((z Int)) (assume (> z z) true))))
+(assert b)
+(check-sat)
+(pop 1)
+
+; an instance that doesn't fail is false
+(push 1)
+(set-info :status unsat)
+(assert (forall ((z Int)) (assume (> (f z) 0) (> (f z) 1))))
+(assert (= (f y) 1))
+(check-sat)
+(pop 1)
+
+(push 1)
+(set-info :status sat)
+(assert (not (forall ((z Int)) (assume (> z 0) (> z 1)))))
+(check-sat)
+(pop 1)
+
+(push 1)
+(set-info :status unsat)
+(assert (not (forall ((z Int)) (assume (> z 0) (> z 0)))))
+(check-sat)
+(pop 1)
+
+; a conjunct holds where the conjuncts before it don't fail
+(push 1)
+(set-info :status sat)
+(assert (forall ((z Int)) (and (assume (< z z) true) (< z 0))))
+(check-sat)
+(pop 1)
+
+; a function whose assumption quantifies fails where it doesn't hold
+(push 1)
+(set-info :status sat)
+(set-info :inox-may-be-unknown true)
+(define-fun-rec g ((n Int)) Int (assume (forall ((z Int)) (> (+ z n) z)) n))
+(assert (forall ((z Int)) (> (g z) 0)))
+(check-sat)
+(pop 1)
+
+(push 1)
+(set-info :status unsat)
+(define-fun-rec h ((n Int)) Int (assume (forall ((z Int)) (>= (+ z n) z)) n))
+(assert (forall ((z Int)) (> (h (f z)) 0)))
+(assert (= (f y) 0))
+(check-sat)
+(pop 1)

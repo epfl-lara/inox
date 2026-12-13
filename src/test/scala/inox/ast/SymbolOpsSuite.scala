@@ -42,6 +42,52 @@ class SymbolOpsSuite extends AnyFunSuite with DatastructureUtils {
     assert(transitiveInterpretations(call(f, x), loop).keySet == Set(f -> Seq()))
   }
 
+  test("Expressions that never get stuck, though they may diverge") {
+    val n = ValDef.fresh("n", IntegerType())
+    def fun(id: Identifier, body: Expr) = new FunDef(id, Seq(), Seq(n), IntegerType(), body, Seq())
+    def call(id: Identifier, arg: Expr) = FunctionInvocation(id, Seq(), Seq(arg))
+    val (loopId, evenId, oddId) = (FreshIdentifier("loop"), FreshIdentifier("even"), FreshIdentifier("odd"))
+    val dec = Minus(n.toVariable, IntegerLiteral(1))
+    val local = baseSymbols.withFunctions(Seq(
+      inc, bad,
+      fun(loopId, call(loopId, n.toVariable)),
+      // even only gets stuck in odd, whose purity is computed assuming that of even
+      fun(evenId, IfExpr(LessEquals(n.toVariable, IntegerLiteral(0)), IntegerLiteral(0), call(oddId, dec))),
+      fun(oddId, Assume(GreaterEquals(n.toVariable, IntegerLiteral(0)), call(evenId, dec)))))
+    assert(local.isPartiallyPure(call(fid, x)))
+    assert(local.isPartiallyPure(call(loopId, x)))
+    assert(!local.isPartiallyPure(call(badId, x)))
+    assert(!local.isPure(call(loopId, x))(using solvers.PurityOptions.unchecked))
+    // odd first, so that even is checked while odd is assumed pure
+    assert(!local.isPartiallyPure(call(oddId, x)))
+    assert(!local.isPartiallyPure(call(evenId, x)))
+  }
+
+
+
+
+
+  test("Selectors and constructions that their paths and invariants make safe never get stuck") {
+    val unchecked = solvers.PurityOptions.unchecked
+    val l = Variable.fresh("l", T(listID)(IntegerType()))
+    val headOf = ADTSelector(l, head)
+    // the path of a selector implies the constructor test of a conjunction, or of a double negation
+    assert(isPure(IfExpr(And(IsConstructor(l, consID), b), headOf, IntegerLiteral(0)))(using unchecked))
+    assert(isPure(Or(Not(IsConstructor(l, consID)), GreaterThan(headOf, IntegerLiteral(0))))(using unchecked))
+    assert(!isPure(Or(IsConstructor(l, consID), GreaterThan(headOf, IntegerLiteral(0))))(using unchecked))
+    // a construction whose invariant holds whatever its fields that aren't values are
+    val (boxID, nonnegID) = (FreshIdentifier("Box"), FreshIdentifier("nonneg"))
+    val (keyID, countID) = (FreshIdentifier("key"), FreshIdentifier("count"))
+    val box = mkSort(boxID, HasADTInvariant(nonnegID))() { _ =>
+      Seq((boxID, Seq(ValDef(keyID, IntegerType()), ValDef(countID, IntegerType())))) }
+    val nonneg = mkFunDef(nonnegID)() { _ => (Seq("b" :: T(boxID)()), BooleanType(), {
+      case Seq(bx) => bx.getField(countID) >= E(BigInt(0)) }) }
+    val local = baseSymbols.withSorts(Seq(box)).withFunctions(Seq(nonneg))
+    assert(local.isPure(ADT(boxID, Seq(), Seq(x, IntegerLiteral(1))))(using unchecked))
+    assert(!local.isPure(ADT(boxID, Seq(), Seq(x, IntegerLiteral(-1))))(using unchecked))
+    assert(!local.isPure(ADT(boxID, Seq(), Seq(IntegerLiteral(1), x)))(using unchecked))
+  }
+
   test("Transformations and searches with path conditions") {
     val e = IfExpr(b, Plus(x, IntegerLiteral(1)), x)
     val swapped = transformWithOps(e)(
@@ -121,6 +167,7 @@ class SymbolOpsSuite extends AnyFunSuite with DatastructureUtils {
   }
 
   test("A quantifier isn't lifted out of the premise of an implication") {
+    given solvers.PurityOptions = solvers.PurityOptions.unchecked
     val (vx, vy) = (ValDef.fresh("x", IntegerType()), ValDef.fresh("y", IntegerType()))
     // `forall x. (forall y. y == x) ==> false` holds, and `forall x, y. y != x` doesn't
     val premise = Forall(Seq(vy), Equals(vy.toVariable, vx.toVariable))
@@ -135,6 +182,8 @@ class SymbolOpsSuite extends AnyFunSuite with DatastructureUtils {
   }
 
   test("A quantifier over a type that may be empty isn't lifted out of a conjunction") {
+    // unless the front-end has checked that nothing fails, none is (see below)
+    given solvers.PurityOptions = solvers.PurityOptions.assumeChecked
     val vx = ValDef.fresh("x", IntegerType())
     val positive = GreaterThan(vx.toVariable, IntegerLiteral(0))
     // when T is empty, `forall x. (forall z: T. false) && x > 0` doesn't hold, and `forall z: T. false` does
@@ -160,15 +209,41 @@ class SymbolOpsSuite extends AnyFunSuite with DatastructureUtils {
     val vr = ValDef.fresh("r", RefinementType(vx, BooleanLiteral(false)))
     val refined = Lambda(Seq(vr), Assume(b, vr.toVariable))
     assert(liftAssumptions(refined)(using PurityOptions.assumeChecked) == (Seq(), refined))
-    // a quantifier evaluates its body, unless its type is empty
+    // a quantifier holds where its instances fail, as a pi type does, unless the front-end has
+    // checked that nothing fails, and then it evaluates its body, unless its type is empty
     val positive = GreaterThan(vx.toVariable, IntegerLiteral(0))
-    assert(liftAssumptions(Forall(Seq(vx), Assume(b, positive)))(using PurityOptions.unchecked) == (Seq(b), Forall(Seq(vx), positive)))
+    val assumed = Forall(Seq(vx), Assume(b, positive))
+    assert(liftAssumptions(assumed)(using PurityOptions.unchecked) == (Seq(), assumed))
+    assert(liftAssumptions(assumed)(using PurityOptions.assumeChecked) == (Seq(b), Forall(Seq(vx), positive)))
     val vz = ValDef.fresh("z", TypeParameter.fresh("T"))
     val vacuous = Forall(Seq(vz), Assume(b, BooleanLiteral(true)))
-    assert(liftAssumptions(vacuous)(using PurityOptions.unchecked) == (Seq(), vacuous))
+    assert(liftAssumptions(vacuous)(using PurityOptions.assumeChecked) == (Seq(), vacuous))
     // a conditional evaluates the assumption of a branch when its condition holds
     val c = Variable.fresh("c", BooleanType())
     val (lifted, rest) = liftAssumptions(IfExpr(c, Assume(b, x), x))(using PurityOptions.unchecked)
     assert(lifted == Seq(Implies(c, b)) && rest == IfExpr(c, x, x))
+  }
+
+  test("A quantifier whose body may fail holds where it fails, as a pi type does") {
+    import solvers.PurityOptions
+    val (vx, vy) = (ValDef.fresh("x", IntegerType()), ValDef.fresh("y", IntegerType()))
+    // `forall x. assume(b, true)` holds when `b` doesn't, and `assume(b, true)` fails
+    val unused = Assume(b, BooleanLiteral(true))
+    assert(simpForall(Seq(vx), unused)(using PurityOptions.unchecked) == Forall(Seq(vx), unused))
+    assert(simpForall(Seq(vx), unused)(using PurityOptions.assumeChecked) == unused)
+    // the simplifier keeps the quantifier whatever its body is, and the solver drops it
+    assert(simpForall(Seq(vx), b)(using PurityOptions.unchecked) == Forall(Seq(vx), b))
+    // the variables that the body doesn't mention are still dropped when one is left
+    val used = Assume(b, GreaterThan(vy.toVariable, IntegerLiteral(0)))
+    assert(simpForall(Seq(vx, vy), used)(using PurityOptions.unchecked) == Forall(Seq(vy), used))
+    // `forall x. (forall y. assume(y < y, true)) && x > 0` doesn't hold, and
+    // `forall x, y. assume(y < y, true) && x > 0` does: no quantifier comes out of a conjunction
+    val stuck = Forall(Seq(vy), Assume(LessThan(vy.toVariable, vy.toVariable), BooleanLiteral(true)))
+    val positive = GreaterThan(vx.toVariable, IntegerLiteral(0))
+    assert(simpForall(Seq(vx), And(stuck, positive))(using PurityOptions.unchecked) == Forall(Seq(vx), And(stuck, positive)))
+    simpForall(Seq(vx), And(stuck, positive))(using PurityOptions.assumeChecked) match {
+      case Forall(params, _: And) => assert(params.size == 2)
+      case other => fail(s"unexpected $other")
+    }
   }
 }

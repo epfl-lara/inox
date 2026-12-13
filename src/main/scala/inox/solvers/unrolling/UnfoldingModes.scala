@@ -14,16 +14,20 @@ class UnfoldingModes(options: Options) {
     * don't unfold their domains, and measures only need to decrease. */
   val assumeChecked: Boolean = options.findOptionOrDefault(optAssumeChecked)
 
-  /** Unless the front-end has checked them, the partial operations that may fail make their path
-    * infeasible when they do, like errors, so that the solver agrees with the evaluator (see
-    * [[ast.SymbolOps.definedness]]). */
-  val guardPartialOperations: Boolean = !assumeChecked
+  /** Whether functions are partial (the semantics' `PartialFunctions`), unless the front-end has
+    * checked that nothing fails (`optAssumeChecked`, the semantics' `TotalFunctions`). Evaluation
+    * may then get stuck: the solver tracks where functions, lambdas and the instances of
+    * quantifiers fail, which tells apart functions that fail from those that don't, and lets an
+    * instance of a quantifier assumed true fail rather than hold, as a function in a pi type may
+    * (see `partial-execution.md`). The partial operations that may fail make their path infeasible
+    * where a formula reaches them, like errors (see [[ast.SymbolOps.definedness]]). Under
+    * `optAssumeChecked`, functions are total and failures make their paths infeasible. */
+  val partialFunctions: Boolean = !assumeChecked
 
-  /** Whether functions are partial, i.e. whether the solver tells apart functions that fail from
-    * functions that don't. Only extensional equality observes where functions fail, and under
-    * `optAssumeChecked`, the front-end has checked that nothing fails, so functions are total and
-    * failures make their paths infeasible instead. */
-  val partialFunctions: Boolean = functionEquality == FunctionEquality.Extensional && !assumeChecked
+  /** Whether function equality observes where functions fail: under extensional equality, a
+    * function that fails on an input differs from one that doesn't, so their distinguishing inputs
+    * and comparisons tell failures apart (see `function-witnesses.md`). */
+  val extensionalFailures: Boolean = partialFunctions && functionEquality == FunctionEquality.Extensional
 
   /** Whether distinct functions have a distinguishing input, that is whether function equality is
     * extensional or unobservable (see [[optFunctionEquality]]).

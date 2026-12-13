@@ -451,6 +451,7 @@ class SimplificationsSuite extends AnyFunSuite {
     assert(symbols.adtSelector(ADT(consID, Seq(IntegerType()), Seq(x, l)), headID) == x)
     assert(symbols.adtSelector(l, headID) == ADTSelector(l, headID))
     assert(symbols.isCons(l, nilID) == IsConstructor(l, nilID))
+    given solvers.PurityOptions = solvers.PurityOptions.unchecked
     assert(symbols.forall(Seq(x.toVal), BooleanLiteral(true)) == BooleanLiteral(true))
     assert(symbols.forall(Seq(x.toVal, y.toVal), x > z) == Forall(Seq(x.toVal), x > z))
   }

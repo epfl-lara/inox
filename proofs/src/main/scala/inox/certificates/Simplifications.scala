@@ -234,7 +234,7 @@ object Simplifications {
   /** The functions that `commands` define, by symbol, the constructors of their datatypes, by
     * symbol, with the constructors of the datatype, and their selectors, with their constructor
     * and index. */
-  private final class Program(commands: List[SExpr]) {
+  private final class Program(commands: List[SExpr], val partial: Boolean = true) {
     /** The evaluation of closed terms with the functions of the program, as [[functions]] has
       * their bodies when it is first used. */
     lazy val evaluation = {
@@ -844,8 +844,10 @@ object Simplifications {
   /** Whether the values of function types are `partial` or `total` (the `function-types` of the
     * program in `proofs/semantics.md`), which the entry `(function-types <partial or total>)` of
     * `simplifications`, the section of a certificate, says after how the program compares
-    * functions. A certificate without it is of partial functions. The steps don't depend on it:
-    * where they preserve the values of partial functions, they preserve those of total ones. */
+    * functions. A certificate without it is of partial functions. Where functions are partial, a
+    * quantifier holds where its body has no value, as a pi type does, so that fewer steps preserve
+    * the values of terms: one doesn't drop all of a quantifier's variables, nor lift a quantifier
+    * out of a conjunction. */
   def functionTypes(simplifications: List[SExpr]): String = simplifications match {
     case _ :: SList(List(Atom("function-types"), Atom(t @ ("partial" | "total")))) :: _ => t
     case _ :: SList(Atom("function-types") :: rest) :: _ =>
@@ -873,7 +875,9 @@ object Simplifications {
       })
       case _ => fail("the simplifications don't say how the program compares functions")
     }
-    functionTypes(simplifications0)
+    // under partial function types, a quantifier holds where its body has no value, as a pi type
+    // does (see `prop-holds` in the semantics)
+    val partial = functionTypes(simplifications0) == "partial"
     val (refining, extensional) = (mode == "none", mode == "extensional")
     val unexplained = List.newBuilder[String]
     // Replays the steps of the simplification of `what`, and reports those that are not checked:
@@ -892,7 +896,7 @@ object Simplifications {
         if (unknown.nonEmpty)
           unexplained += s"the simplification of $what has steps of rules that the checker doesn't know: ${unknown.mkString(", ")}"
     }
-    val program = new Program(definitions)
+    val program = new Program(definitions, partial)
     val simplified = program.functions.toMap
     // the program before simplifications: the original bodies, which are the definitions' bodies
     // for the functions that the section doesn't give
@@ -901,7 +905,7 @@ object Simplifications {
     }.toMap
     for ((f, fs) <- simplifications.collect { case SList(Atom("function") :: Atom(f) :: _) => f }.groupBy(identity) if fs.size > 1)
       fail(s"the simplifications give the function $f twice")
-    val original = new Program(definitions)
+    val original = new Program(definitions, partial)
     for ((f, body) <- originals) original.functions.get(f) match {
       case Some(fn) => original.functions(f) = fn.copy(body = body)
       case None => fail(s"the simplifications give the function $f, which the source definitions don't define")
@@ -1329,6 +1333,9 @@ object Simplifications {
           case Some(dropped) =>
             for (case (_, SList(List(_, sort))) <- dropped if !program.inhabited(sort))
               fail(s"the checker can't tell that the sort $sort of $lhs has values")
+            // a quantifier holds where its body has no value, which the body alone doesn't
+            if (program.partial && dropped.size == names.size)
+              fail(s"$lhs holds where its body has no value, as a pi type does, and $rhs doesn't")
             if (dropped.exists { case (_, SList(List(_, _))) => false; case _ => true }) fail(s"$lhs binds what is not a variable")
           case None => fail(s"$rhs is not $lhs without variables that its body doesn't mention")
         }
@@ -1346,7 +1353,10 @@ object Simplifications {
         // so may any: the step is one for some of those that may come out.
         val candidates = operands.zipWithIndex.collect {
           // where the values must be the same, only the last operand, over sorts that have values
-          case (Binder("forall", _, ds, _), i) if !((exact || op == "=>" || op == "or") && i < operands.size - 1) && ((op != "and" && !exact) || ds.forall {
+          // under partial function types, a quantifier in a conjunction holds where its body has
+          // no value for every value, where the conjunction that it comes out into may not
+          case (Binder("forall", _, ds, _), i) if !((exact || op == "=>" || op == "or") && i < operands.size - 1) &&
+            !(op == "and" && program.partial) && ((op != "and" && !exact) || ds.forall {
             case SList(List(_, sort)) => program.inhabited(sort)
             case _ => false
           }) => i

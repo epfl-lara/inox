@@ -44,10 +44,12 @@ trait RuleKernel { self: Templates =>
   /** What an [[Rule.Instance]] instantiates. */
   enum InstanceOf {
     case Expression(exempt: App => Boolean)
-    case OfAxiom
+    /** The instance of an axiom, which fails iff `failure` holds when it may fail (see
+      * [[QuantificationTemplates.Positive]]). */
+    case OfAxiom(failure: Option[Encoded])
     /** The counterexample of a quantification, at the fresh symbols `skolems` that stand for its
       * variables, in their order. */
-    case Counterexample(skolems: Seq[Encoded])
+    case Counterexample(skolems: Seq[Encoded], failure: Option[Encoded])
   }
 
   enum Rule {
@@ -112,11 +114,13 @@ trait RuleKernel { self: Templates =>
       *    applications that `exempt` picks may fail.
       *  - an [[InstanceOf.OfAxiom]]: the body of a quantification that holds where its path does
       *    (see [[Holds]]), on terms that its matchers matched, under an enabler that implies that
-      *    path. A quantification that holds has all its instances. The manager instantiates the
-      *    matchers of the instance itself.
+      *    path. A quantification that holds has all its instances, unless functions are partial,
+      *    where an instance either fails, as `failure` then says, or holds, as the instances of a
+      *    pi type do. The manager instantiates the matchers of the instance itself.
       *  - an [[InstanceOf.Counterexample]]: the body of a quantification that doesn't hold where its
       *    path does, on fresh symbols, its `skolems`. They stand for a counterexample when the
-      *    quantification doesn't hold, and for any value otherwise. */
+      *    quantification doesn't hold, and for any value otherwise. When functions are partial,
+      *    `failure` says whether the instance fails, which a counterexample doesn't. */
     case Instance(instantiation: Instantiation, of: InstanceOf)
 
     /** `start`, where `start` is the root blocker of the query, or of the typing of a free variable.
@@ -258,8 +262,8 @@ trait RuleKernel { self: Templates =>
         case Unfold(_, blocker, _, failure) => one("blocker", blocker) ++ opt("failure", failure)
         case Instance(_, of) => of match {
           case InstanceOf.Expression(_) => flag("expression", true)
-          case InstanceOf.OfAxiom => flag("axiom", true)
-          case InstanceOf.Counterexample(skolems) => Seq("counterexample" -> skolems)
+          case InstanceOf.OfAxiom(failure) => flag("axiom", true) ++ opt("failure", failure)
+          case InstanceOf.Counterexample(skolems, failure) => Seq("counterexample" -> skolems) ++ opt("failure", failure)
         }
         case Root(start) => one("start", start)
         case Typed(blocker, typing) => one("blocker", blocker) ++ one("typing", typing)
@@ -313,8 +317,9 @@ trait RuleKernel { self: Templates =>
 
       case Instance(instantiation, of) => of match {
         case InstanceOf.Expression(exempt) => instantiation.clauses(exempt = exempt)
-        case InstanceOf.OfAxiom => instantiation.substClauses ++ instantiation.itemClauses(onMatcher = (_, _) => Seq.empty)
-        case InstanceOf.Counterexample(_) => instantiation.clauses()
+        case InstanceOf.OfAxiom(failure) =>
+          instantiation.substClauses ++ instantiation.itemClauses(failure = failure, onMatcher = (_, _) => Seq.empty)
+        case InstanceOf.Counterexample(_, failure) => instantiation.clauses(failure = failure)
       }
 
       case Root(start) =>

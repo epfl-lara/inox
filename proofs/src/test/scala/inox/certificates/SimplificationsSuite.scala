@@ -28,15 +28,16 @@ class SimplificationsSuite extends AnyFunSuite {
       |(declare-datatypes ((Counted 0)) (((counted (fn (-> Int Bool)) (count Int)))))
       |(datatype-invariant k Counted (> (count k) 0))""".stripMargin)
 
-  /** Checks that `steps` rewrite `original` into the expression `simplified`. */
-  def check(original: String, simplified: String, steps: String, equality: String = "none"): Either[String, List[String]] =
+  /** Checks that `steps` rewrite `original` into the expression `simplified`, where the values of
+    * function types are `functionTypes`. */
+  def check(original: String, simplified: String, steps: String, equality: String = "none", functionTypes: String = "partial"): Either[String, List[String]] =
     try Right(Simplifications.check(
-      List(term(s"(function-equality $equality)"), term(s"(expression 0 $original (names) $steps)")),
+      List(term(s"(function-equality $equality)"), term(s"(function-types $functionTypes)"), term(s"(expression 0 $original (names) $steps)")),
       definitions, i => if (i == 0) Some(term(simplified)) else None))
     catch { case e: Failure => Left(e.getMessage) }
 
-  def holds(original: String, simplified: String, steps: String, equality: String = "none"): Unit =
-    assert(check(original, simplified, steps, equality) == Right(Nil))
+  def holds(original: String, simplified: String, steps: String, equality: String = "none", functionTypes: String = "partial"): Unit =
+    assert(check(original, simplified, steps, equality, functionTypes) == Right(Nil))
 
   /** The steps are accepted, with one report of what isn't checked. */
   def reported(original: String, simplified: String, steps: String, equality: String = "none"): Unit =
@@ -45,8 +46,8 @@ class SimplificationsSuite extends AnyFunSuite {
       case other => fail(s"the steps were not reported: $other")
     }
 
-  def refused(original: String, simplified: String, steps: String, equality: String = "none"): Unit =
-    check(original, simplified, steps, equality) match {
+  def refused(original: String, simplified: String, steps: String, equality: String = "none", functionTypes: String = "partial"): Unit =
+    check(original, simplified, steps, equality, functionTypes) match {
       case Left(why) => info(why)
       case other => fail(s"the steps were accepted: $other")
     }
@@ -100,8 +101,8 @@ class SimplificationsSuite extends AnyFunSuite {
   test("Rules that drop what may have no value only refine") {
     def exact(original: String, simplified: String, step: String) =
       refused(s"(lambda ((z Int)) $original)", s"(lambda ((z Int)) $simplified)", s"(steps ($step (2) $simplified))", equality = "extensional")
-    def same(original: String, simplified: String, step: String) =
-      holds(s"(lambda ((z Int)) $original)", s"(lambda ((z Int)) $simplified)", s"(steps ($step (2) $simplified))", equality = "extensional")
+    def same(original: String, simplified: String, step: String, functionTypes: String = "partial") =
+      holds(s"(lambda ((z Int)) $original)", s"(lambda ((z Int)) $simplified)", s"(steps ($step (2) $simplified))", equality = "extensional", functionTypes = functionTypes)
     exact("(head (Cons z (tail l)))", "z", "select")
     same("(head (Cons z l))", "z", "select")
     exact("(- (+ z (len l)) (len l))", "z", "arith")
@@ -109,7 +110,10 @@ class SimplificationsSuite extends AnyFunSuite {
     // a quantifier over a sort that may have no values, and out of an operand before the last
     exact("(forall ((x Int)) (or (> x z) (forall ((y T)) p)))", "(forall ((x Int) (y T)) (or (> x z) p))", "prenex")
     exact("(forall ((x Int)) (and (forall ((y Int)) (> y z)) p))", "(forall ((x Int) (y Int)) (and (> y z) p))", "prenex")
-    same("(forall ((x Int)) (and p (forall ((y Int)) (> y z))))", "(forall ((x Int) (y Int)) (and p (> y z)))", "prenex")
+    // out of a conjunction, only where functions are total: where they are partial, a quantifier
+    // holds where its body has no value, and `p` may have none
+    exact("(forall ((x Int)) (and p (forall ((y Int)) (> y z))))", "(forall ((x Int) (y Int)) (and p (> y z)))", "prenex")
+    same("(forall ((x Int)) (and p (forall ((y Int)) (> y z))))", "(forall ((x Int) (y Int)) (and p (> y z)))", "prenex", "total")
   }
 
   test("A variable expands to the value of its let") {
@@ -151,10 +155,10 @@ class SimplificationsSuite extends AnyFunSuite {
     holds("(forall ((x Int)) (=> (forall ((y Int)) (> y x)) (forall ((z Int)) (> z x))))",
       "(forall ((x Int) (z Int)) (=> (forall ((y Int)) (> y x)) (> z x)))",
       "(steps (prenex () (forall ((x Int) (z Int)) (=> (forall ((y Int)) (> y x)) (> z x)))))")
-    // a quantifier over a sort that may be empty stays
+    // a quantifier over a sort that may be empty stays, where functions are total
     holds("(forall ((x Int)) (and (forall ((y T)) p) (forall ((z Int)) (> z x))))",
       "(forall ((x Int) (z Int)) (and (forall ((y T)) p) (> z x)))",
-      "(steps (prenex () (forall ((x Int) (z Int)) (and (forall ((y T)) p) (> z x)))))")
+      "(steps (prenex () (forall ((x Int) (z Int)) (and (forall ((y T)) p) (> z x)))))", functionTypes = "total")
     refused("(forall ((x Int)) (and (forall ((y T)) p) (> x 0)))", "(forall ((x Int) (y T)) (and p (> x 0)))",
       "(steps (prenex () (forall ((x Int) (y T)) (and p (> x 0)))))")
   }

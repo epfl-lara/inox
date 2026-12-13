@@ -18,11 +18,12 @@
 (pop 1)
 (set-info :inox-may-be-unknown false)
 
-; the same, where the body applies the function
+; where the body applies the function, it fails, so the quantifier holds as a pi type does, and
+; under `assume-checked` the type has no values
 (set-info :inox-may-be-unknown true)
 (push 1)
 (assert (forall ((w (-> Int Foo))) (and (= (@ w 0) (@ w 1)) false)))
-(set-info :status unsat)
+(set-info :status sat)
 (check-sat)
 (pop 1)
 (set-info :inox-may-be-unknown false)

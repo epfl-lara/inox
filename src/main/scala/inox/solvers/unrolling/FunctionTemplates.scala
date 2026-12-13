@@ -125,12 +125,15 @@ trait FunctionTemplates { self: Templates =>
       // Where bodies may fail, the equation of the result only holds where the body neither fails nor
       // diverges: such a call has no value, and the body with its assumptions left out needn't have
       // one either, as when it calls the function on the same arguments
+      // A function that never fails needs no failure literal (see [[PartialFunctions.neverFails]])
+      val failing = modes.partialFunctions && !neverFails(Defined(tfd))
       val self: Option[(Variable, Encoded)] =
-        if (modes.partialFunctions) Some { val v = Variable.fresh("fails", BooleanType(), true); v -> encodeSymbol(v) }
+        if (failing) Some { val v = Variable.fresh("fails", BooleanType(), true); v -> encodeSymbol(v) }
         else None
 
       val tmplClauses: TemplateClauses = {
-        val result = self.fold(Equals(call, p): Expr)((v, _) => Implies(Not(orJoin(v +: diverging)), Equals(call, p)))
+        val unless = self.map(_._1).toSeq ++ diverging
+        val result = if (unless.isEmpty) Equals(call, p) else Implies(Not(orJoin(unless)), Equals(call, p))
         val clauses0 = bodyClauses + (start -> result, ClauseTag("function", "body"))
         val clauses = self.fold(clauses0)(s => clauses0.copy(exprVars = clauses0.exprVars + s))
 
@@ -171,7 +174,7 @@ trait FunctionTemplates { self: Templates =>
       }
 
       val (contents0, str) = Template.contents(
-        pathVar, arguments, tmplClauses, optCall = Some(Defined(tfd)), partial = true, source = Some((Some(call), body)),
+        pathVar, arguments, tmplClauses, optCall = Some(Defined(tfd)), partial = failing, source = Some((Some(call), body)),
         definition = true, self = self.map(_._2))
       val ranked = rankClauses(tfd, contents0, bodySites)
       val contents = contents0.copy(clauses = contents0.clauses ++ ranked,
@@ -272,7 +275,11 @@ trait FunctionTemplates { self: Templates =>
       val (p, clauses) = mkExprClauses(start, interpreted, substMap)
       val tmplClauses = clauses + (start -> Equals(Application(callee.function, args), p), ClauseTag("function", "body"))
 
-      val (contents, str) = Template.contents(pathVar, arguments, tmplClauses, optCall = Some(callee), partial = true,
+      // The application that the body defines is the call itself, rather than an application on
+      // its paths whose failure would be the body's (see [[PartialFunctions.appFailure]])
+      val selfApp = uninterpretedSubst(callee.function) -> callee.function.getType.asInstanceOf[FunctionType]
+      val (contents, str) = Template.contents(pathVar, arguments, tmplClauses, optCall = Some(callee),
+        optApp = Some(selfApp), partial = true,
         source = Some((Some(Application(callee.function, args)), interpreted)))
       val res = new FunctionTemplate(contents, () => "Template for the interpretation of " + callee.signature + " is :\n" + str())
       functionCaches.interpreted(callee) = res
@@ -382,7 +389,7 @@ trait FunctionTemplates { self: Templates =>
       tfd.params.map(_.toVariable) zip args.map(_.encoded),
       tmplClauses,
       optCall = Some(Defined(tfd)),
-      partial = true,
+      partial = !neverFails(Defined(tfd)),
       source = Some((Some(tfd.applied), value))
     )
 
@@ -499,12 +506,13 @@ trait FunctionTemplates { self: Templates =>
                   (inlining, stuck)
                 }
 
+                val failure = if (neverFails(callee)) None else Some(callFailure(call))
                 val rule =
                   if (skip) Rule.Unreachable(defBlocker)
                   else inlining.flatMap(_.result) match {
                     case Some(value) =>
-                      Rule.Unfold(valueTemplate(tfd, value, defBlocker, args), defBlocker, Seq.empty, Some(callFailure(call)))
-                    case None => Rule.Unfold(FunctionTemplate(tfd), defBlocker, args ++ tpSubst, Some(callFailure(call)))
+                      Rule.Unfold(valueTemplate(tfd, value, defBlocker, args), defBlocker, Seq.empty, failure)
+                    case None => Rule.Unfold(FunctionTemplate(tfd), defBlocker, args ++ tpSubst, failure)
                   }
                 newCls ++= rule.clauses
             }

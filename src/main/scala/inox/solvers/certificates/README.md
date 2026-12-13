@@ -161,7 +161,11 @@ the values of function types are partial or total, `(function-types <partial or
 total>)`: they are total under `--assume-checked`, where the front-end has
 checked that functions terminate on their domains, which is then part of their
 types (the `function-types` of the program in
-[`proofs/semantics.md`](../../../../../../proofs/semantics.md)).
+[`proofs/semantics.md`](../../../../../../proofs/semantics.md)). Where they are
+partial, a quantifier holds where its body has no value, as a pi type does, so
+the checker refuses the steps that only preserve the values of terms of total
+functions: dropping all the variables of a quantifier, and lifting a quantifier
+out of a conjunction.
 
 A source names what its body doesn't have with markers (`unrolling.TemplateGenerator.markers`), whose
 meanings a `(where (<marker> <meaning>) ...)` after the body gives. A marker

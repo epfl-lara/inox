@@ -512,7 +512,7 @@ trait LambdaTemplates { self: Templates =>
   }
 
   /** Function applications are congruent with respect to custom equalities: applying a
-    * function to equal arguments must give equal results. SMT solvers only ensure this for
+    * function to equal arguments must give equal results, and fail alike. SMT solvers only ensure this for
     * structurally equal arguments, so we relate `app` to the previous applications of the
     * same type whose arguments require equality unrolling.
     *
@@ -533,6 +533,10 @@ trait LambdaTemplates { self: Templates =>
         val resEq = registeredEquality(bc, to, encoded, that.encoded)
         clauses ++= Rule.Define(None, bc, mkAnd(blocker, b, mkEquals(caller, that.caller))).clauses
         clauses ++= Rule.Congruence(bc +: argEqs, resEq).clauses
+        // and applying it to equal arguments fails alike, which an instance of a quantifier that
+        // holds unless it fails may need (see [[QuantificationTemplate]])
+        if (modes.partialFunctions)
+          clauses ++= Rule.Congruence(bc +: argEqs, mkEquals(appFailure(app), appFailure(that))).clauses
       }
       clauses.toSeq
     }

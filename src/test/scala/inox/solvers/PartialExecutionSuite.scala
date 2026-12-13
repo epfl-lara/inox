@@ -108,8 +108,13 @@ class PartialExecutionSuite extends SolverTestSuite {
     sat(Or(k === E(BigInt(5)), E(loopID)(k) === E(BigInt(0))))
     unknown(Or(E(loopID)(k) === E(BigInt(0)), k === E(BigInt(5))))
   }
-  test("a call whose unfolding is contradictory never returns", Integers) { ctx =>
-    unsat(E(loopPlusOneID)(k) === E(BigInt(0)))(using ctx)
+  // The equation of a call only holds where it neither fails nor reaches itself, as an instance of
+  // a quantifier that reaches the call doesn't count where it diverges, and where the call reaches
+  // itself, its unfolding is contradictory
+  test("a call whose unfolding is contradictory isn't shown to diverge", Integers) { ctx =>
+    unknown(E(loopPlusOneID)(k) === E(BigInt(0)))(using ctx)
+    // where the front-end has checked that functions are total, the call returns
+    unsat(E(loopPlusOneID)(k) === E(BigInt(0)))(using ctx.withOpts(optAssumeChecked(true)))
   }
 
   // h: (BigInt => {v: BigInt | v > 0}) => {b: Boolean | b}, so !h(g) is UNSAT iff g lies in h's domain

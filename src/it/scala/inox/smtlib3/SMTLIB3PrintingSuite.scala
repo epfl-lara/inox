@@ -66,6 +66,9 @@ class SMTLIB3PrintingSuite extends AnyFunSuite with ResourceUtils {
   // These compare functions, which needs the intensional semantics of function equality (as in TipTestSuite)
   private val comparing = Set("Injective.scala-0.tip", "LambdaEquality2.scala-1.tip", "Streams.scala-0.tip", "inline-lambdas.scala-0.tip")
 
+  // These only hold where quantifiers are read strictly, which needs assume-checked (as in TipTestSuite)
+  private val strict = Set("AbstractRefinementMap.scala-0.tip", "AbstractRefinementMap.scala-1.tip", "AssociativityProperties.scala-1.tip")
+
   for ((cat, file) <- filesWithCat if (cat == "SAT" || cat == "UNSAT") && !skipped(file.getName)) {
     test(s"Solving file $cat/${file.getName} printed in SMT-LIB 3") {
       val solver =
@@ -75,7 +78,8 @@ class SMTLIB3PrintingSuite extends AnyFunSuite with ResourceUtils {
       val solverCtx = TestContext(Options(Seq(
         optSelectedSolvers(Set(solver)),
         solvers.optCheckModels(true),
-      ) ++ (if (comparing(file.getName)) Seq(solvers.unrolling.optFunctionEquality(solvers.unrolling.FunctionEquality.Intensional)) else Seq())))
+      ) ++ (if (comparing(file.getName)) Seq(solvers.unrolling.optFunctionEquality(solvers.unrolling.FunctionEquality.Intensional)) else Seq())
+        ++ (if (strict(file.getName)) Seq(solvers.optAssumeChecked(true)) else Seq())))
       for ((program, expr) <- tip.Parser(file).parseScript) {
         val (newProgram, newExpr, script) = reparse(program, expr)
         val res = solvers.SimpleSolverAPI(newProgram.getSolver(solverCtx)).solveSAT(newExpr)

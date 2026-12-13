@@ -408,9 +408,11 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
       if !isInstance then fail s!"a {kind} rule has an instance"
       if kind == "Unfold" then arguments.only ["blocker", "failure"]
       else
-        arguments.only ["expression", "axiom", "counterexample"]
+        arguments.only ["expression", "axiom", "counterexample", "failure"]
         if (["expression", "axiom", "counterexample"].filter arguments.has).length != 1 then
           fail "an Instance rule is of one kind"
+        if arguments.has "failure" && arguments.has "expression" then
+          fail "the instance of an expression doesn't fail"
       let ti ← index template templates.size "the templates"
       let (params, body) := templates[ti]!
       let pairs ← values.mapM fun value => match value with
