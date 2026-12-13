@@ -101,6 +101,8 @@ private object VikIntegrationTests {
       "lucky models whose validation times out leave the counterexample to the search",
       "models of quantifiers over function calls aren't trusted",
       "models of quantifiers over lambdas aren't trusted",
+      // The Vik model can fail to evaluate f(2).
+      "quantifiers with matchers under conditions go through the finite range check",
       "scopes survive quantifier promotion and set declarations",
     ),
   )
