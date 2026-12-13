@@ -78,6 +78,11 @@ object optModelFinding      extends IntOptionDef("model-finding", 0, "<PosInt> |
   })
 }
 
+// Scala 3.10.0 and 3.10.1 cannot read the TASTy file of a top-level class that ends with the `abstract`
+// modifier when the file holds between 1920 and 2047 names, which is the case of this class
+// (scala/scala3#27256, fixed in Scala 3.10.2). An annotation comes after the modifiers in the file: this
+// one silences no warning. To remove when Inox and its clients compile with Scala 3.10.2 or later.
+@scala.annotation.nowarn("msg=scala/scala3#27256")
 abstract class AbstractUnrollingSolver private
   (override val program: Program,
    override val context: Context)
