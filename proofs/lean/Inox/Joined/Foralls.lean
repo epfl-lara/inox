@@ -498,13 +498,20 @@ def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
       | _, _ => false
     | _, _ => false) ||
     -- one whose predicates are `true`, lowered to one over the tuples without a guard
-    match e with
+    (match e with
     | .Forall [.Param x T] body =>
       match ω.lookup x, tupDom T with
       | some _, some (bs, parts) =>
         pickOk M S.wraps ω tps (.Param x (.TupleType bs)) && parts.all (fun a => isTrueLit a.2) &&
           trueCheck S M ω tps n (uwctx Γ S.wraps ω [.Param x (.TupleType bs)]) body b'
       | _, _ => false
+    | _ => false) ||
+    -- a quantifier a parameter of which `ω` doesn't match, as one where it matches a variable
+    -- of `tps`, at which it holds (one reached through the inlined body of a call)
+    match e with
+    | .Forall ps _ => match (param_ids ps).find? (fun x => (ω.lookup x).isNone) with
+      | some x => tps.any fun (k, _) => trueCheck S M ((x, k) :: ω) tps n Γ e b'
+      | none => false
     | _ => false
 
 /-- An integer is of a chain of refinements of the integers where it satisfies each of their
@@ -2001,7 +2008,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
   | n + 1, Γ, env, e, b', fuel, hty, hE, h, he => by
     unfold trueCheck at h
     simp only [Bool.or_eq_true] at h
-    rcases h with (((((h | h) | h) | h) | h) | h) | h
+    rcases h with ((((((h | h) | h) | h) | h) | h) | h) | h
     · obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt he
       obtain ⟨hh, v', rv, hm⟩ :=
         lowers_eval0U hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hNR fuel.toNat ((lowers_sound
@@ -2327,7 +2334,6 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
             hBase hNT hS0 hNR hU htps n _ _ body b' m (by simpa [env_types] using hty) hE' hb hb2
         · cases h
       · cases h
-
     · split at h
       · next x T body g b'' =>
         split at h
@@ -2412,6 +2418,15 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
             hBase hNT hS0 hNR hU htps n _ _ body b' m (by simpa [env_types] using hty) hE' hb hb2
         · cases h
       · cases h
+    · split at h
+      · split at h
+        · next x _ =>
+          obtain ⟨⟨k, T1⟩, -, hk⟩ := List.any_eq_true.mp h
+          exact true_sound hO hTW hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hNR hU
+            (ω := (x, k) :: ω) htps n Γ env _ b' fuel hty hE hk he
+        · cases h
+      · cases h
+
 /-- Whether the values of `e` are Booleans: a call of a function without type arguments that is
 inlined, whose body is one. -/
 def boolShaped (S : LSig) : Nat → Expr → Bool
@@ -2651,9 +2666,41 @@ def renameE (κ σ φ : List (Id × Id)) : Nat → Expr → Expr
     | .GreaterEquals a b => .GreaterEquals (r a) (r b)
     | e => e
 
+/-- `e` with the calls of functions of the input without type parameters that `φ` doesn't match
+with functions of the query, at variables that aren't their parameters, in place of their bodies
+at the variables, as the lowering inlines them. -/
+def inlineE (funs : List FunDef) (φ : List (Id × Id)) : Nat → Expr → Expr
+  | 0, e => e
+  | n + 1, e =>
+    let r := inlineE funs φ n
+    match e with
+    | .FunctionInvocation f tps es =>
+      let es' := es.map r
+      if (φ.lookup f).isSome || !tps.isEmpty then .FunctionInvocation f tps es' else
+      match lookup_fun funs f with
+      | .Ok (.FunDef _ [] ps b) =>
+        let xs := ps
+        let vs := es'.filterMap fun | .Variable y => some y | _ => none
+        if xs.length == es'.length && vs.length == es'.length && vs.all (!xs.contains ·) then
+          match (xs.zip vs).foldlM (m := Option)
+            (fun e (x, y) => Inox.Simplified.subst x (.Variable y) 1000 e) b with
+          | some b' => r b'
+          | none => .FunctionInvocation f tps es'
+        else .FunctionInvocation f tps es'
+      | _ => .FunctionInvocation f tps es'
+    | .IfExpr c a b => .IfExpr (r c) (r a) (r b)
+    | .Not a => .Not (r a)
+    | .And es => .And (es.map r)
+    | .Or es => .Or (es.map r)
+    | .Implies a b => .Implies (r a) (r b)
+    | .Equals a b => .Equals (r a) (r b)
+    | .Assume a b => .Assume (r a) (r b)
+    | e => e
+
 /-- The body of the function of the program of Logos that the function `s` of the query, which
 no equation defines, is: that of the function of the input that is matched with it, with the
-parameters named after those of `s` and the names that `L` matches (`renameE`). -/
+parameters named after those of `s`, the calls of the functions that the query hasn't inlined
+(`inlineE`), and the names that `L` matches (`renameE`). -/
 def freeBody (R : InputRead) (L : Link) (s : Sig) : Option Expr :=
   match L.φ.find? (·.2 == s.name) with
   | some (f, _) => match lookup_fun R.funs f with
@@ -2661,7 +2708,7 @@ def freeBody (R : InputRead) (L : Link) (s : Sig) : Option Expr :=
       if ps.length == s.params.length then
         ((ps.zip s.params).foldlM (m := Option)
           (fun e (x, y, _) => Inox.Simplified.subst x (.Variable y) 1000 e)
-          b).map (renameE L.κ L.σ L.φ 1000)
+          b).map fun b => renameE L.κ L.σ L.φ 1000 (inlineE R.funs L.φ 20 b)
       else none
     | _ => none
   | none => none
@@ -3251,11 +3298,12 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
       (R.final.any fun q =>
         holdsCheck S R.sorted (qdOf R r L) M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000 q (lamSub L q') ||
         S.urefs.isEmpty && letsCheck S M L.ω (skolemVars L Γt) 1000 Γ [] [] q (lamSub L q')) ||
-      (Inox.Bridge.hasFnEq D (sigsR r) Γt q' || evalShape true q') && R.extEq &&
+      ((Inox.Bridge.hasFnEq D (sigsR r) Γt q' || evalShape true q') && R.extEq ||
+        !Inox.Bridge.hasFnEq D (sigsR r) Γt q' && evalShape true q') &&
       (R.query.any fun q => Inox.PropRead.isPropE q &&
         plowP S Γ (fun e e' =>
             holdsCheck S R.sorted (qdOf R r L) M Γ (typings R ++ R.final) L.ω (Link.exs R) 1000 e (lamSub L e'))
-          (fkA R L D (sigsR r) Γt) (fkA R L D (sigsR r) Γt) 1000 q q') ||
+          (boolExpr R.funs) (fkX R L D (sigsR r) Γt) (fkX R L D (sigsR r) Γt) 1000 q q') ||
       R.extEq && witDefOk R L W Γt Qt q') &&
     L.φ.all (fun (f, _) => match S.funs f with
       | some (g, ks, k) => funCheck S R.funs

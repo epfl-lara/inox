@@ -211,6 +211,8 @@ def pureExprCheck (x : Id) : Expr → Bool
   | .Plus a b | .Minus a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
   | .GreaterEquals a b => pureExprCheck x a && pureExprCheck x b
   | .Not a => pureExprCheck x a
+  | .Equals a (.IntegerLiteral _) => pureExprCheck x a
+  | .Assume a b => pureExprCheck x a && pureExprCheck x b
   | _ => false
 
 theorem pureExprCheck_sound {x : Id} : ∀ {e : Expr}, pureExprCheck x e = true → PureExpr x e
@@ -238,6 +240,12 @@ theorem pureExprCheck_sound {x : Id} : ∀ {e : Expr}, pureExprCheck x e = true 
   | .Not a, h => by
     simp only [pureExprCheck] at h
     exact .not (pureExprCheck_sound h)
+  | .Equals a (.IntegerLiteral n), h => by
+    simp only [pureExprCheck] at h
+    exact .eqInt n (pureExprCheck_sound h)
+  | .Assume a b, h => by
+    simp only [pureExprCheck, Bool.and_eq_true] at h
+    exact .assume (pureExprCheck_sound h.1) (pureExprCheck_sound h.2)
 
 /-- Whether a type is of `FlatTy`. -/
 def flatCheck : Ty → Bool

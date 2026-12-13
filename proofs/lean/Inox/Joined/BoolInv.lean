@@ -233,20 +233,8 @@ theorem eval_pure_noprop {O : Oracle} {Q : Program} {x : Id} {v : Value} {p : Ex
     (h : Inox.Typing.PureExpr x p) (hv : ∀ t e, v ≠ .PropV t e) {fuel : Int}
     {tys : List TypeBinding} {vs : List Binding} :
     ∀ {w : Value}, eval O Q fuel (.Env tys (.Binding x v :: vs)) p = .Ok w →
-      ∀ t e, w ≠ .PropV t e := by
-  induction h with
-  | var => intro w he; simp [eval, env_vars, lookup_var] at he; subst he; exact hv
-  | not _ _ =>
-    intro w he t e hw; subst hw; simp only [eval] at he
-    revert he; cases eval_bool O Q fuel _ _ <;> simp
-  | _ =>
-    intro w he t e hw; subst hw; simp only [eval] at he
-    repeat' (first | split at he | (simp at he; done))
-    all_goals
-      rename_i a _ _ b _
-      revert he
-      cases a <;> cases b <;> simp [arith_plus, arith_minus, arith_lt, arith_le, real, bv] <;>
-        (repeat' split) <;> (try simp)
+      ∀ t e, w ≠ .PropV t e :=
+  fun he => Inox.Typing.eval_pure_np h hv he
 
 /-- An expression of `boolExpr` evaluates to a Boolean. -/
 theorem boolExpr_eval (hO : O.Sound) {fs : List FunDef} {cs ss is eqs ft} {e : Expr}

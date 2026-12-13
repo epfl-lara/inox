@@ -537,7 +537,14 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         obtain ⟨⟨⟨hs, ha⟩, hb⟩, hc⟩ := h
         exact .weaken (.substr (ih _ _ _ _ ha) (ih _ _ _ _ hb) (ih _ _ _ _ hc)) hs
       · simp only [Bool.or_eq_true] at h
-        rcases h with (((h | h) | h) | h) | h
+        rcases h with ((((h | h) | h) | h) | h) | h
+        · simp only [Bool.and_eq_true] at h
+          obtain ⟨⟨hs, ha⟩, hm⟩ := h
+          split at hm
+          · simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq] at hm
+            obtain ⟨⟨rfl, hd⟩, hb⟩ := hm
+            exact .weaken (.plusZeroReal hd (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
+          · cases hm
         · simp only [Bool.and_eq_true] at h
           obtain ⟨⟨hs, ha⟩, hm⟩ := h
           split at hm
@@ -572,7 +579,14 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           exact .weaken (.ratBin (.minus (.weaken ha rfl) (.weaken hb rfl)) rfl ha hb) hs
         · exact bvWArm_sound (fun Γ e e' k hx => ih Γ e e' k hx) h
       · simp only [Bool.or_eq_true] at h
-        rcases h with (((h | h) | h) | h) | h
+        rcases h with ((((h | h) | h) | h) | h) | h
+        · simp only [Bool.and_eq_true] at h
+          obtain ⟨⟨hs, ha⟩, hm⟩ := h
+          split at hm
+          · simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq] at hm
+            obtain ⟨⟨rfl, hd⟩, hb⟩ := hm
+            exact .weaken (.timesOneReal hd (ih _ _ _ _ ha) (ih _ _ _ _ hb)) hs
+          · cases hm
         · simp only [Bool.and_eq_true] at h
           obtain ⟨⟨hs, ha⟩, hm⟩ := h
           split at hm
@@ -942,11 +956,15 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           · cases h1
         · cases h
       · simp only [Bool.or_eq_true] at h
-        rcases h with (h | h) | h
+        rcases h with ((h | h) | h) | h
         · simp only [Bool.and_eq_true] at h
           exact .weaken (bvArm_sound ih h.2) h.1
         · exact bvWArm_sound (fun Γ e e' k hx => ih Γ e e' k hx) h
         · exact fpArm_sound (fun Γ e e' k hx => ih Γ e e' k hx) h
+        · split at h
+          · simp only [Bool.and_eq_true] at h
+            exact .weaken (.plusZeroId (ih _ _ _ _ h.2)) h.1
+          · cases h
     · cases es with
       | nil =>
         cases es' with

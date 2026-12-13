@@ -1112,6 +1112,10 @@ def subst (x : Id) (w : Expr) : Nat → Expr → Option Expr
     | .IntegerLiteral i => some (.IntegerLiteral i)
     | .BooleanLiteral b => some (.BooleanLiteral b)
     | .FractionLiteral a b => some (.FractionLiteral a b)
+    | .BVLiteral s k v => some (.BVLiteral s k v)
+    | .CharLiteral c => some (.CharLiteral c)
+    | .StringLiteral t => some (.StringLiteral t)
+    | .UnitLiteral => some .UnitLiteral
     | .Error => some .Error
     | .Not a => (subst x w n a).map .Not
     | .UMinus a => (subst x w n a).map .UMinus
@@ -3617,6 +3621,8 @@ semantics compares by their equality, and the second of the same kind. -/
 def eqLit : Value → Value → Option Value
   | .IntV a, .IntV b => some (.BoolV (a == b))
   | .BoolV a, .BoolV b => some (.BoolV (a == b))
+  | .StringV a, .StringV b => some (.BoolV (decide (a = b)))
+  | .BVV s w x, .BVV s' w' x' => some (.BoolV (decide (s = s') && (decide (w = w') && decide (x = x'))))
   | _, _ => none
 
 /-- The value of a ground term of literals, arithmetic, comparisons, conditionals and
@@ -3743,6 +3749,17 @@ def geval : Nat → Expr → Option Value
           some (bv sg w (fp_to_int m e s x lo hi))
         | _ => none
       | _ => none
+    | .BVNot a => (geval n a).bind fun
+      | .BVV s w x => some (.BVV s w ((pow2 w - 1) - x))
+      | _ => none
+    | .BVAnd a b => (geval n a).bind fun x => (geval n b).bind fun y => okOf (bv_binary .AndOp x y)
+    | .BVOr a b => (geval n a).bind fun x => (geval n b).bind fun y => okOf (bv_binary .OrOp x y)
+    | .BVXor a b => (geval n a).bind fun x => (geval n b).bind fun y => okOf (bv_binary .XorOp x y)
+    | .BVShiftLeft a b => (geval n a).bind fun x => (geval n b).bind fun y => okOf (bv_binary .ShiftLeftOp x y)
+    | .BVAShiftRight a b => (geval n a).bind fun x => (geval n b).bind fun y => okOf (bv_binary .AShiftRightOp x y)
+    | .BVLShiftRight a b => (geval n a).bind fun x => (geval n b).bind fun y => okOf (bv_binary .LShiftRightOp x y)
+    | .BVNarrowingCast a w => (geval n a).bind fun x => okOf (bv_cast x w)
+    | .BVWideningCast a w => (geval n a).bind fun x => okOf (bv_cast x w)
     | _ => none
 
 /-- Two values of literals that are the same. -/
@@ -3972,6 +3989,32 @@ theorem geval_eval (hO : O.Sound) {fuel : Int} {env : Env} :
         · cases h; rw [fevalA]; simp only [feval_rmA, ih _ hr, ih _ hx]
         · cases h
       · cases h
+    · obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.mp h
+      split at h
+      · cases h; rw [fevalA]; simp only [ih _ hx]
+      · cases h
+    · obtain ⟨x, hx, y, hy, h⟩ : ∃ x, geval n _ = some x ∧ ∃ y, geval n _ = some y ∧ _ := by
+        simpa only [Option.bind_eq_some_iff] using h
+      rw [fevalA, ih _ hx, ih _ hy]; exact okOf_eq h
+    · obtain ⟨x, hx, y, hy, h⟩ : ∃ x, geval n _ = some x ∧ ∃ y, geval n _ = some y ∧ _ := by
+        simpa only [Option.bind_eq_some_iff] using h
+      rw [fevalA, ih _ hx, ih _ hy]; exact okOf_eq h
+    · obtain ⟨x, hx, y, hy, h⟩ : ∃ x, geval n _ = some x ∧ ∃ y, geval n _ = some y ∧ _ := by
+        simpa only [Option.bind_eq_some_iff] using h
+      rw [fevalA, ih _ hx, ih _ hy]; exact okOf_eq h
+    · obtain ⟨x, hx, y, hy, h⟩ : ∃ x, geval n _ = some x ∧ ∃ y, geval n _ = some y ∧ _ := by
+        simpa only [Option.bind_eq_some_iff] using h
+      rw [fevalA, ih _ hx, ih _ hy]; exact okOf_eq h
+    · obtain ⟨x, hx, y, hy, h⟩ : ∃ x, geval n _ = some x ∧ ∃ y, geval n _ = some y ∧ _ := by
+        simpa only [Option.bind_eq_some_iff] using h
+      rw [fevalA, ih _ hx, ih _ hy]; exact okOf_eq h
+    · obtain ⟨x, hx, y, hy, h⟩ : ∃ x, geval n _ = some x ∧ ∃ y, geval n _ = some y ∧ _ := by
+        simpa only [Option.bind_eq_some_iff] using h
+      rw [fevalA, ih _ hx, ih _ hy]; exact okOf_eq h
+    · obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.mp h
+      rw [fevalA, ih _ hx]; exact okOf_eq h
+    · obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.mp h
+      rw [fevalA, ih _ hx]; exact okOf_eq h
     · cases h
 
 theorem evaluateCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}

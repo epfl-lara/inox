@@ -548,7 +548,7 @@ def closHoldClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (I
       ts.flatMap fun t => Lc.filterMap
         (closHoldClause D S
           (failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1)) Γ
-          (reachedBy (pathsOf r).eqs (pathsOf r).base (guardedCalls r) K) K g · t)
+          (reachedBy (pathsOf r).eqs (pathsOf r).base (pathsOf r).alls (guardedCalls r) K) K g · t)
     let U := under (.Boolean true)
     U ++ (factGuards r).flatMap fun g => (under g).filter fun c => match c with
       | .imp _ q => !U.contains (.imp (.Boolean true) q)
@@ -569,7 +569,7 @@ def closHoldClausesOnce (r : TermSteps) (D : List Data) (S : List Sig) (Γ : Lis
         decide (smtHead t = .UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)).eraseDups
     let under (g : SmtTerm) : List SmtTerm :=
       let K := p.under g
-      let reached := reachedBy p.eqs p.base J K
+      let reached := reachedBy p.eqs p.base p.alls J K
       ts.flatMap fun t => Lc.filterMap (closHoldClause D S fk Γ reached K g · t)
     let U := under (.Boolean true)
     U ++ (factGuards r).flatMap fun g => (under g).filter fun c => match c with

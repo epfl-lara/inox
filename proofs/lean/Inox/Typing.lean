@@ -92,11 +92,15 @@ inductive PureExpr (x : Id) : Expr → Prop where
   | le {a b : Expr} : PureExpr x a → PureExpr x b → PureExpr x (.LessEquals a b)
   | ge {a b : Expr} : PureExpr x a → PureExpr x b → PureExpr x (.GreaterEquals a b)
   | not {a : Expr} : PureExpr x a → PureExpr x (.Not a)
+  -- the comparison with an integer, which doesn't depend on the program as that of other values
+  -- may
+  | eqInt {a : Expr} (n : Int) : PureExpr x a → PureExpr x (.Equals a (.IntegerLiteral n))
+  | assume {a b : Expr} : PureExpr x a → PureExpr x b → PureExpr x (.Assume a b)
 
 variable {O : Oracle}
 
 /-- A predicate on `x` evaluates alike in any program, whatever the other variables. -/
-theorem eval_pure {Q Q' : Program} {x : Id} {v : Value} {p : Expr} (h : PureExpr x p)
+theorem eval_pure (hO : O.Sound) {Q Q' : Program} {x : Id} {v : Value} {p : Expr} (h : PureExpr x p)
     (fuel : Int) (t t' : List TypeBinding) (vs vs' : List Binding) :
     eval O Q fuel (.Env t (.Binding x v :: vs)) p =
       eval O Q' fuel (.Env t' (.Binding x v :: vs')) p := by
@@ -111,6 +115,11 @@ theorem eval_pure {Q Q' : Program} {x : Id} {v : Value} {p : Expr} (h : PureExpr
   | le _ _ iha ihb => simp only [eval, iha, ihb]
   | ge _ _ iha ihb => simp only [eval, iha, ihb]
   | not _ iha => simp only [eval, eval_bool, iha]
+  | eqInt n _ iha =>
+    simp only [eval, iha]
+    split <;> try rfl
+    rw [hO.value_eq, hO.value_eq]
+  | assume _ _ iha ihb => simp only [eval, eval_bool, iha, ihb]
 
 /-- A predicate on `x` that is not a suspended proposition evaluates to no suspended
 proposition. -/
@@ -124,6 +133,11 @@ theorem eval_pure_np {Q : Program} {x : Id} {v : Value} {p : Expr} (h : PureExpr
     simp only [eval, eval_bool] at hw
     repeat' split at hw
     all_goals (try cases hw); all_goals (intro _ _ h; cases h)
+  | assume _ _ _ ihb =>
+    simp only [eval, eval_bool] at hw
+    repeat' split at hw
+    all_goals (try cases hw)
+    exact ihb hw
   | _ =>
     simp only [eval, arith_plus, arith_minus] at hw
     repeat' split at hw
@@ -703,7 +717,7 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Ps P : Prog
     all_goals (rw [hO.has_type, hO.has_type] <;> try pwf)
   | @refine x t p ht hp ih =>
     intro hC
-    have e := fun fuel => eval_pure (O := O) (Q := Ps) (Q' := P) (v := v) hp fuel tenv tenv'
+    have e := fun fuel => eval_pure hO (O := O) (Q := Ps) (Q' := P) (v := v) hp fuel tenv tenv'
       vars vars'
     (rw [hO.has_type, hO.has_type] <;> try pwf)
     simp only [ih vars vars' hC, env_bind]

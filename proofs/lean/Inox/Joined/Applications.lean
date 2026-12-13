@@ -6149,15 +6149,14 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
     pick_goal 3
     · -- an expression of the query that a proposition of the input is lowered to
       simp only [Bool.and_eq_true, List.any_eq_true] at hplow
-      obtain ⟨⟨hshape, hext⟩, q, hqR, hpq, hlow⟩ := hplow
-      have hE : IsExt R.program := by simp [IsExt, InputRead.program, hext]
+      obtain ⟨hshape, q, hqR, hpq, hlow⟩ := hplow
       obtain ⟨f0, hf0⟩ := hsol q hqR
       have hf := (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left f0 0) q _).ok hf0
       -- the variables of function values whose equalities are lowered have the values of their
       -- codes in the query
-      have hL : ∀ e e' k, (fkA R L (dataOf r) (sigsR r)
+      have hL : ∀ e e' k, (fkX R L (dataOf r) (sigsR r)
             (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) e e' k = true ∨
-          fkA R L (dataOf r) (sigsR r)
+          fkX R L (dataOf r) (sigsR r)
             (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) e e' k = true) → ∀ v,
           fevalA (asmC noGraph O R.program) noGraph O R.program (max f0 0) (Env.Env [] bs) e =
             .Ok v →
@@ -6166,6 +6165,9 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
               .Ok v' := by
         intro e e' k hk v hv
         have hk' := hk.elim id id
+        simp only [fkX, Bool.and_eq_true] at hk'
+        obtain ⟨hext, hk'⟩ := hk'
+        have hE : IsExt R.program := by simp [IsExt, InputRead.program, hext]
         simp only [fkA, Bool.or_eq_true, Bool.and_eq_true] at hk'
         rcases hk' with ⟨hk', hlc⟩ | hlam
         swap
@@ -6252,14 +6254,19 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
             simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs)
           1000 e (lamSub L e') (max f0 0) (le_max_right _ _) hNt hH he)
       obtain ⟨N, hN⟩ := (plow_sound (Rel := RelK O R.program (kindTys R L)) hL hB
-        (fun k v w v' w' a b a' b' m hf hf' hv hw h ha hb => extP_fkA (b := b) hO hE hf hv hw h ha hb)
-        (fun k k' v w v' w' a b a' b' m hf hf' hc hv hw h ha hb =>
-          extN_fkA hO hE hf hf' hc hv hw h ha hb) 1000).1 q q' hlow hf
+        (fun k v w v' w' a b a' b' m hf hf' hv hw h ha hb => by
+          simp only [fkX, Bool.and_eq_true] at hf
+          exact extP_fkA (b := b) hO (by simp [IsExt, InputRead.program, hf.1]) hf.2 hv hw h ha hb)
+        (fun k k' v w v' w' a b a' b' m hf hf' hc hv hw h ha hb => by
+          simp only [fkX, Bool.and_eq_true] at hf hf'
+          exact extN_fkA hO (by simp [IsExt, InputRead.program, hf.1]) hf.2 hf'.2 hc hv hw h ha hb)
+        (fun e he v hv => boolExpr_eval hO he (Inox.FMono.feval_sound hv)) 1000).1 q q' hlow hf
       have hPH := hN (max N 0) (le_max_left _ _)
       cases hfe : Inox.Bridge.hasFnEq (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q'
-      · simp only [hfe, Bool.false_or] at hshape
-        exact ⟨_, .inl (hPH.2 hfe hshape)⟩
+      · simp only [hfe, Bool.false_or, Bool.not_false, Bool.true_and, Bool.or_eq_true,
+          Bool.and_eq_true] at hshape
+        exact ⟨_, .inl (hPH.2 hfe (hshape.elim (·.1) id))⟩
       · exact ⟨_, .inr ⟨rfl, hPH.1⟩⟩
     all_goals refine Exists.imp (fun _ h => Or.inl h) ?_
     pick_goal 3
@@ -6696,7 +6703,7 @@ theorem no_input_solution {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hRsp
     {R : InputRead} (L : Link)
     (hreached : reachedCheckU r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty
       (appRefsOf R r L) [] [] (witFlag R r L) = true) (hplain : plainCheck r = true)
-    {sk ms : Bool} (_hR : readInput certificate sk ms = .ok R)
+    {sk ms gd : Bool} (_hR : readInput certificate sk ms gd = .ok R)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
     (hTQ : O.TypingWF (linkProgram R r L)) :
@@ -6732,7 +6739,7 @@ theorem no_input_solution_tr {O : Oracle} (sound : LogosSound) (hO : O.Sound) (h
     {R : InputRead} (L : Link)
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
     (hplain : plainCheck r = true)
-    {sk ms : Bool} (_hR : readInput certificate sk ms = .ok R)
+    {sk ms gd : Bool} (_hR : readInput certificate sk ms gd = .ok R)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
     (hTQ : O.TypingWF (linkProgram R r L)) :

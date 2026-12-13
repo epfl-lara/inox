@@ -118,11 +118,53 @@ def reachesBody (eqs : List Equation) (K : List (SmtTerm × Bool)) (c c' : SmtTe
         reachesW (substSmt (bindParams e.params (smtArgs c'))) K c true rhs
     | _ => false
 
-/-- Evaluation goes through the call `c`, under the literals `K`: a base clause reaches it, or a
-call of `J` whose guard `K` makes true does. -/
-def reachedBy (eqs : List Equation) (base : List Term) (J : List (SmtTerm × SmtTerm))
+/-- The universal quantifiers that the evaluation of an expression of the query assumes on its
+way: those of its assumptions, and those of the first operands of its conjunctions, disjunctions
+and negations, which it evaluates first. -/
+def assumedAlls : Expr → List Expr
+  | .PropAssume p b => (match p with
+      | .Forall _ _ => [p]
+      | _ => []) ++ assumedAlls b
+  | .Assume _ b => assumedAlls b
+  | .And (e :: _) => assumedAlls e
+  | .Or (e :: _) => assumedAlls e
+  | .Not a => assumedAlls a
+  | _ => []
+
+/-- The type is that of the integers or of the Booleans. -/
+def paramIntOrBool : Ty → Bool
+  | .IntegerType | .BooleanType => true
+  | _ => false
+
+theorem paramIntOrBool_spec {T : Ty} (h : paramIntOrBool T = true) :
+    T = .IntegerType ∨ T = .BooleanType := by
+  cases T <;> simp_all [paramIntOrBool]
+
+/-- The bodies of the universal quantifiers of one integer or Boolean parameter that the
+expressions `qs` of the query assume, with the constant of the parameter. -/
+def allBodies (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (qs : List Expr) :
+    List (native_String × SmtType × SmtTerm) :=
+  qs.flatMap fun q => (assumedAlls q).filterMap fun f => match f with
+    | .Forall [.Param x T] b =>
+      if paramIntOrBool T then some (nm x, trT D T, tr D S ((x, T) :: Γ) b)
+      else none
+    | _ => none
+
+/-- Evaluation goes through the call `c` at the argument `u` of a universal quantifier that the
+query assumes, with body `a.2.2` and parameter `(a.1, a.2.1)`: the body, with `u` for the
+parameter, reaches `c`. -/
+def reachesAll (K : List (SmtTerm × Bool)) (c : SmtTerm) (a : native_String × SmtType × SmtTerm)
+    (u : SmtTerm) : Bool :=
+  paramsB [(a.1, a.2.1)] [u] && reachesW (substSmt (bindParams [(a.1, a.2.1)] [u])) K c true a.2.2
+
+/-- Evaluation goes through the call `c`, under the literals `K`: a base clause reaches it, a
+universal quantifier that the query assumes does at an argument of `c`, or a call of `J` whose
+guard `K` makes true does. -/
+def reachedBy (eqs : List Equation) (base : List Term)
+    (alls : List (native_String × SmtType × SmtTerm)) (J : List (SmtTerm × SmtTerm))
     (K : List (SmtTerm × Bool)) (c : SmtTerm) : Bool :=
   base.any (fun t => reaches K c true (__eo_to_smt t)) ||
+    alls.any (fun a => (smtArgs c).any fun u => reachesAll K c a u) ||
     J.any fun p => decide (known K p.1 = some true) && reachesBody eqs K c p.2
 
 /-- What the check reads from the steps: the base clauses, the definitions of constants, the
@@ -133,6 +175,8 @@ structure Paths where
   defs : List (SmtTerm × SmtTerm)
   enab : List (SmtTerm × List SmtTerm)
   K0 : List (SmtTerm × Bool)
+  /-- the bodies of the universal quantifiers that the query assumes (`allBodies`) -/
+  alls : List (native_String × SmtType × SmtTerm) := []
 
 /-- The activation literals that have one blocker, with it: they hold only where it does. -/
 def Paths.ones (p : Paths) : List (SmtTerm × SmtTerm) :=
@@ -152,7 +196,7 @@ def Paths.under (p : Paths) (g : SmtTerm) : List (SmtTerm × Bool) :=
 literals that its definition makes known, evaluation goes through `c`. -/
 def Paths.guards (p : Paths) (J : List (SmtTerm × SmtTerm)) (d c : SmtTerm) : Bool :=
   p.enab.any fun q => decide (q.1 = d) && !q.2.isEmpty && q.2.all fun b =>
-    reachedBy p.eqs p.base J (p.under b) c
+    reachedBy p.eqs p.base p.alls J (p.under b) c
 
 /-- The pairs of `cands` of an activation literal and a call that it guards, each given those
 before it. -/
@@ -210,7 +254,7 @@ that `g` makes known. -/
 def Paths.lamEq0 (p : Paths) (D : List Data) (Γ : List (Id × Ty)) (J : List (SmtTerm × SmtTerm))
     (Ls : List Equation) : SmtTerm → Bool
   | .imp g (.eq lhs rhs) =>
-    decide (__smtx_typeof g = .Bool) && reachedBy p.eqs p.base J (p.under g) lhs &&
+    decide (__smtx_typeof g = .Bool) && reachedBy p.eqs p.base p.alls J (p.under g) lhs &&
       Ls.any fun e => eqInstB e (.eq lhs rhs) (smtArgs lhs) &&
         decide (smtHead (lhsOf e) = smtHead lhs) && lamVarB D Γ e &&
         totalB (bodyOf e) && intBool (sigOf e).ret &&
@@ -233,7 +277,7 @@ equation, which evaluation goes through under the literals that `g` makes known.
 def Paths.lamClos0 (p : Paths) (J : List (SmtTerm × SmtTerm)) (Lc : List Equation) :
     SmtTerm → Bool
   | .imp g (.eq lhs rhs) =>
-    decide (__smtx_typeof g = .Bool) && reachedBy p.eqs p.base J (p.under g) lhs &&
+    decide (__smtx_typeof g = .Bool) && reachedBy p.eqs p.base p.alls J (p.under g) lhs &&
       Lc.any fun e => eqInstB e (.eq lhs rhs) (smtArgs lhs) &&
         decide (smtHead (lhsOf e) = smtHead lhs) &&
         match e.params, smtArgs lhs with
@@ -257,7 +301,7 @@ def Paths.failsAt (p : Paths) (D : List Data) (S : List Sig) (J : List (SmtTerm 
   p.defs.any fun d => decide (d.1 = c) && decide (spine (smtHead d.2) (smtArgs d.2) = d.2) &&
     S.any fun sF => sF.fail && decide (smtHead d.2 = .UConst (nm sF.name) (sF.toDef D).ty) &&
       S.any fun s => s.app && tysBeq (sF.params.map Prod.snd) (s.params.map Prod.snd) &&
-        reachedBy p.eqs p.base J K (spine (.UConst (nm s.name) (s.toDef D).ty) (smtArgs d.2))
+        reachedBy p.eqs p.base p.alls J K (spine (.UConst (nm s.name) (s.toDef D).ty) (smtArgs d.2))
 
 /-- `φ` is `(=> g (not c))` or `(not c)`, where `c` is whether an application of a function value
 that evaluation goes through, under the literals that `g` makes known, fails (`Paths.failsAt`):
@@ -329,6 +373,8 @@ def pathsOf (r : TermSteps) : Paths where
     | .enables c bs => some (__eo_to_smt c, bs.map __eo_to_smt)
     | _ => none
   K0 := r.baseLits
+  alls := allBodies (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+    (queryEv r)
 
 /-- `pathsOf`, reading the shared definitions once and not at each definition. -/
 def pathsOfOnce (r : TermSteps) : Paths :=
@@ -343,7 +389,9 @@ def pathsOfOnce (r : TermSteps) : Paths :=
     enab := r.fresh.filterMap fun st => match st with
       | .enables c bs => some (__eo_to_smt c, bs.map __eo_to_smt)
       | _ => none
-    K0 := r.baseLits }
+    K0 := r.baseLits
+    alls := allBodies (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryEv r) }
 
 omit [FunTyping] [FunCodes] in
 @[csimp] theorem pathsOf_eq_once : @pathsOf = @pathsOfOnce := rfl
@@ -385,9 +433,9 @@ def reachesLam (D : List Data) (K : List (SmtTerm × Bool)) (c : SmtTerm) (e : E
 def Paths.guardsL (p : Paths) (D : List Data) (Lc : List Equation) (ts : List SmtTerm)
     (J : List (SmtTerm × SmtTerm)) (d c : SmtTerm) : Bool :=
   p.enab.any fun q => decide (q.1 = d) && !q.2.isEmpty && q.2.all fun b =>
-    reachedBy p.eqs p.base J (p.under b) c ||
+    reachedBy p.eqs p.base p.alls J (p.under b) c ||
       Lc.any fun e => ts.any fun t =>
-        reachesLam D (p.under b) c e t && reachedBy p.eqs p.base J (p.under b) t
+        reachesLam D (p.under b) c e t && reachedBy p.eqs p.base p.alls J (p.under b) t
 
 /-- The pairs of `J0` and those of `cands` of an activation literal and a call that it guards
 (`Paths.guardsL`), each given those before it. -/
@@ -558,7 +606,7 @@ def Paths.refined (p : Paths) (D : List Data) (S : List Sig) (J : List (SmtTerm 
         (decide (ψ = trP (e.xs.zip us ++ [(e.y, d.2)]) e.p) ||
           decide (__smtx_typeof d.1 ≠ .None ∧ __smtx_typeof d.1 ≠ .RegLan ∧
             ψ = trP (e.xs.zip us ++ [(e.y, d.1)]) e.p)) &&
-        reachedBy p.eqs p.base J (p.under g) d.2
+        reachedBy p.eqs p.base p.alls J (p.under g) d.2
   | _ => false
 
 /-- A refinement of the results of the function `g` at an applied code: of its calls to values of
@@ -685,13 +733,13 @@ def Paths.refinedA (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × 
           | _ => false) &&
         decide (us.length = e.xs.length) &&
         (match (e.xs.zip us).lookup e.x with
-          | some u => chainB (reachedBy p.eqs p.base J (p.under g)) (p.under g) D Γ e.z e.hs u
+          | some u => chainB (reachedBy p.eqs p.base p.alls J (p.under g)) (p.under g) D Γ e.z e.hs u
           | none => false) &&
         e.os.all (fun o => (Γ.lookup o.2).isSome) &&
         domForm (p.under g) d.1 (trP (e.xs.zip us ++ (e.y, d.2) :: outerTerms D Γ e.os) e.p)
           (trP (e.xs.zip us ++ (e.y, d.1) :: outerTerms D Γ e.os) e.p)
           (e.d.map (trP (e.xs.zip us ++ outerTerms D Γ e.os))) ψ &&
-        reachedBy p.eqs p.base J (p.under g) d.2
+        reachedBy p.eqs p.base p.alls J (p.under g) d.2
   | _ => false
 
 /-- `φ` is `(=> g ψ)`, where `ψ` is an assumption that the evaluation of an expression of the

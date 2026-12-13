@@ -77,38 +77,41 @@ def evalShape : Bool → Expr → Bool
 
 mutual
 /-- Whether the proposition `p` is lowered to `p'`, which holds where `p` holds. -/
-def plowP (S : LSig) (Γ : Id → Option (Expr × LK)) (H : Expr → Expr → Bool)
+def plowP (S : LSig) (Γ : Id → Option (Expr × LK)) (H : Expr → Expr → Bool) (Bl : Expr → Bool)
     (FkP FkN : Expr → Expr → LK → Bool) : Nat → Expr → Expr → Bool
   | 0, _, _ => false
   | n + 1, .ExtEquals a b, .Equals a' b' => extLow S Γ FkP a b a' b'
-  -- a negation, such as that of a quantifier, which may also be lowered where it holds (`H`)
-  | n + 1, .PropNot p, .Not p' => plowN S Γ H FkP FkN n p p' || H (.PropNot p) (.Not p')
-  | n + 1, .PropAnd ps, .And ps' => plowPs S Γ H FkP FkN n ps ps'
-  | n + 1, .PropImplies l r, .Implies l' r' => plowN S Γ H FkP FkN n l l' && plowP S Γ H FkP FkN n r r'
+  -- a negation, or what `H` says of it where it isn't lowered as a proposition (the negation of a
+  -- quantifier that a variable of the query witnesses)
+  | n + 1, .PropNot p, .Not p' => plowN S Γ H Bl FkP FkN n p p' || H (.PropNot p) (.Not p') ||
+    -- the negation of an expression whose values are Booleans (`Bl`), as its Boolean negation
+    Bl p && H (.Not p) (.Not p')
+  | n + 1, .PropAnd ps, .And ps' => plowPs S Γ H Bl FkP FkN n ps ps'
+  | n + 1, .PropImplies l r, .Implies l' r' => plowN S Γ H Bl FkP FkN n l l' && plowP S Γ H Bl FkP FkN n r r'
   -- the negation of an implication, as the conjunction of its premise and of the negation of its
   -- conclusion, a proposition or an equality
   | n + 1, .PropNot (.PropImplies l r), .And [l', r'] =>
-    plowP S Γ H FkP FkN n l l' &&
-      (plowP S Γ H FkP FkN n (.PropNot r) r' || (r matches .Equals _ _) && H (.Not r) r')
+    plowP S Γ H Bl FkP FkN n l l' &&
+      (plowP S Γ H Bl FkP FkN n (.PropNot r) r' || (r matches .Equals _ _) && H (.Not r) r')
   | _ + 1, e, e' => H e e'
 /-- `plowP` of each proposition. -/
-def plowPs (S : LSig) (Γ : Id → Option (Expr × LK)) (H : Expr → Expr → Bool)
+def plowPs (S : LSig) (Γ : Id → Option (Expr × LK)) (H : Expr → Expr → Bool) (Bl : Expr → Bool)
     (FkP FkN : Expr → Expr → LK → Bool) : Nat → List Expr → List Expr → Bool
-  | n, p :: ps, p' :: ps' => plowP S Γ H FkP FkN n p p' && plowPs S Γ H FkP FkN n ps ps'
+  | n, p :: ps, p' :: ps' => plowP S Γ H Bl FkP FkN n p p' && plowPs S Γ H Bl FkP FkN n ps ps'
   | _, [], [] => true
   | _, _, _ => false
 /-- Whether the proposition `p` is lowered to `p'`, which doesn't hold where `p` doesn't. -/
-def plowN (S : LSig) (Γ : Id → Option (Expr × LK)) (H : Expr → Expr → Bool)
+def plowN (S : LSig) (Γ : Id → Option (Expr × LK)) (H : Expr → Expr → Bool) (Bl : Expr → Bool)
     (FkP FkN : Expr → Expr → LK → Bool) : Nat → Expr → Expr → Bool
   | 0, _, _ => false
   | n + 1, .ExtEquals a b, .Equals a' b' => extLowN S Γ FkN a b a' b'
-  | n + 1, .PropNot p, .Not p' => plowP S Γ H FkP FkN n p p'
-  | n + 1, .PropAnd ps, .And ps' => plowNs S Γ H FkP FkN n ps ps'
+  | n + 1, .PropNot p, .Not p' => plowP S Γ H Bl FkP FkN n p p'
+  | n + 1, .PropAnd ps, .And ps' => plowNs S Γ H Bl FkP FkN n ps ps'
   | _, _, _ => false
 /-- `plowN` of each proposition. -/
-def plowNs (S : LSig) (Γ : Id → Option (Expr × LK)) (H : Expr → Expr → Bool)
+def plowNs (S : LSig) (Γ : Id → Option (Expr × LK)) (H : Expr → Expr → Bool) (Bl : Expr → Bool)
     (FkP FkN : Expr → Expr → LK → Bool) : Nat → List Expr → List Expr → Bool
-  | n, p :: ps, p' :: ps' => plowN S Γ H FkP FkN n p p' && plowNs S Γ H FkP FkN n ps ps'
+  | n, p :: ps, p' :: ps' => plowN S Γ H Bl FkP FkN n p p' && plowNs S Γ H Bl FkP FkN n ps ps'
   | _, [], [] => true
   | _, _, _ => false
 end
@@ -116,33 +119,48 @@ end
 
 
 /-- The cases of `plowP` at positive fuel. -/
-theorem plowP_succ {S : LSig} {Γ : Id → Option (Expr × LK)} {H : Expr → Expr → Bool} {FkP FkN : Expr → Expr → LK → Bool} {n : Nat}
-    {p p' : Expr} (h : plowP S Γ H FkP FkN (n + 1) p p' = true) :
+theorem plowP_succ {S : LSig} {Γ : Id → Option (Expr × LK)} {H : Expr → Expr → Bool} {Bl : Expr → Bool} {FkP FkN : Expr → Expr → LK → Bool} {n : Nat}
+    {p p' : Expr} (h : plowP S Γ H Bl FkP FkN (n + 1) p p' = true) :
     (∃ a b a' b', p = .ExtEquals a b ∧ p' = .Equals a' b' ∧ extLow S Γ FkP a b a' b' = true) ∨
-    (∃ a a', p = .PropNot a ∧ p' = .Not a' ∧ plowN S Γ H FkP FkN n a a' = true) ∨
-    (∃ ps ps', p = .PropAnd ps ∧ p' = .And ps' ∧ plowPs S Γ H FkP FkN n ps ps' = true) ∨
-    (∃ l r l' r', p = .PropImplies l r ∧ p' = .Implies l' r' ∧ plowN S Γ H FkP FkN n l l' = true ∧
-      plowP S Γ H FkP FkN n r r' = true) ∨
+    (∃ a a', p = .PropNot a ∧ p' = .Not a' ∧ plowN S Γ H Bl FkP FkN n a a' = true) ∨
+    (∃ ps ps', p = .PropAnd ps ∧ p' = .And ps' ∧ plowPs S Γ H Bl FkP FkN n ps ps' = true) ∨
+    (∃ l r l' r', p = .PropImplies l r ∧ p' = .Implies l' r' ∧ plowN S Γ H Bl FkP FkN n l l' = true ∧
+      plowP S Γ H Bl FkP FkN n r r' = true) ∨
     (∃ l r l' r', p = .PropNot (.PropImplies l r) ∧ p' = .And [l', r'] ∧
-      plowP S Γ H FkP FkN n l l' = true ∧
-      (plowP S Γ H FkP FkN n (.PropNot r) r' = true ∨
+      plowP S Γ H Bl FkP FkN n l l' = true ∧
+      (plowP S Γ H Bl FkP FkN n (.PropNot r) r' = true ∨
         (∃ a b, r = .Equals a b) ∧ H (.Not r) r' = true)) ∨
+    (∃ a a', p = .PropNot a ∧ p' = .Not a' ∧ Bl a = true ∧ H (.Not a) (.Not a') = true) ∨
     H p p' = true := by
   unfold plowP at h
-  split at h <;> simp_all
-  obtain ⟨-, hr⟩ := h
-  refine .inl ?_
-  rcases hr with hr | ⟨hm, hr⟩
-  · exact .inl hr
-  · refine .inr ⟨?_, hr⟩
-    split at hm <;> simp_all
+  split at h
+  all_goals (try (obtain rfl : _ = _ := Nat.succ.inj ‹n + 1 = Nat.succ _›))
+  · cases h
+  · exact .inl ⟨_, _, _, _, rfl, rfl, h⟩
+  · next a a' =>
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with (h | h) | ⟨hb, h⟩
+    · exact .inr (.inl ⟨_, _, rfl, rfl, h⟩)
+    · exact .inr (.inr (.inr (.inr (.inr (.inr h)))))
+    · exact .inr (.inr (.inr (.inr (.inr (.inl ⟨_, _, rfl, rfl, hb, h⟩)))))
+  · exact .inr (.inr (.inl ⟨_, _, rfl, rfl, h⟩))
+  · simp only [Bool.and_eq_true] at h
+    exact .inr (.inr (.inr (.inl ⟨_, _, _, _, rfl, rfl, h.1, h.2⟩)))
+  · simp only [Bool.and_eq_true, Bool.or_eq_true] at h
+    obtain ⟨hl, hr⟩ := h
+    refine .inr (.inr (.inr (.inr (.inl ⟨_, _, _, _, rfl, rfl, hl, ?_⟩))))
+    rcases hr with hr | ⟨hm, hr⟩
+    · exact .inl hr
+    · refine .inr ⟨?_, hr⟩
+      split at hm <;> simp_all
+  · exact .inr (.inr (.inr (.inr (.inr (.inr h)))))
 
 /-- The cases of `plowN` at positive fuel. -/
-theorem plowN_succ {S : LSig} {Γ : Id → Option (Expr × LK)} {H : Expr → Expr → Bool} {FkP FkN : Expr → Expr → LK → Bool} {n : Nat}
-    {p p' : Expr} (h : plowN S Γ H FkP FkN (n + 1) p p' = true) :
+theorem plowN_succ {S : LSig} {Γ : Id → Option (Expr × LK)} {H : Expr → Expr → Bool} {Bl : Expr → Bool} {FkP FkN : Expr → Expr → LK → Bool} {n : Nat}
+    {p p' : Expr} (h : plowN S Γ H Bl FkP FkN (n + 1) p p' = true) :
     (∃ a b a' b', p = .ExtEquals a b ∧ p' = .Equals a' b' ∧ extLowN S Γ FkN a b a' b' = true) ∨
-    (∃ a a', p = .PropNot a ∧ p' = .Not a' ∧ plowP S Γ H FkP FkN n a a' = true) ∨
-    (∃ ps ps', p = .PropAnd ps ∧ p' = .And ps' ∧ plowNs S Γ H FkP FkN n ps ps' = true) := by
+    (∃ a a', p = .PropNot a ∧ p' = .Not a' ∧ plowP S Γ H Bl FkP FkN n a a' = true) ∨
+    (∃ ps ps', p = .PropAnd ps ∧ p' = .And ps' ∧ plowNs S Γ H Bl FkP FkN n ps ps' = true) := by
   unfold plowN at h
   split at h <;> simp_all
 
@@ -199,7 +217,7 @@ theorem feval_and_all {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env :
 
 variable {O : Oracle} {P : Program} {env : Env} {G : Graph} {Pq : Program} {D : List Data}
   {Sq : List Sig} {Γq : List (Id × Ty)} {env' : Env}
-  {S : LSig} {Γ : Id → Option (Expr × LK)} {H : Expr → Expr → Bool} {FkP FkN : Expr → Expr → LK → Bool}
+  {S : LSig} {Γ : Id → Option (Expr × LK)} {H : Expr → Expr → Bool} {Bl : Expr → Bool} {FkP FkN : Expr → Expr → LK → Bool}
   {Rel : LK → Value → Value → Prop}
 
 variable (G O Pq D Sq Γq env') in
@@ -254,19 +272,21 @@ variable {A : Asm} {f : Int}
     extCompat k k' = true →
     Rel k v v' → Rel k' w w' → O.ext_equal P v w = false → feval G O Pq m env' a' = .Ok v' →
     feval G O Pq m env' b' = .Ok w' → NF O G Pq D Sq Γq env' m (.Equals a' b'))
-include hL hB hEqP hEqN
+  -- the expressions of `Bl` evaluate to Booleans
+  (hBl : ∀ e, Bl e = true → ∀ v, fevalA A noGraph O P f env e = .Ok v → ∃ c, v = .BoolV c)
+include hL hB hEqP hEqN hBl
 
 /-- The lowering of propositions is sound: where `ftruth` says that a proposition holds, the
 expression of the query that `plowP` lowers it to holds in the reading `QH`, and where it says
 that it doesn't, the one that `plowN` lowers it to doesn't. -/
 theorem plow_sound : ∀ n,
-    (∀ p p', plowP S Γ H FkP FkN n p p' = true → ftruthA A noGraph O P f env p = .Ok true →
+    (∀ p p', plowP S Γ H Bl FkP FkN n p p' = true → ftruthA A noGraph O P f env p = .Ok true →
       ∃ N, ∀ m, N ≤ m → PH O G Pq D Sq Γq env' m p') ∧
-    (∀ p p', plowN S Γ H FkP FkN n p p' = true → ftruthA A noGraph O P f env p = .Ok false →
+    (∀ p p', plowN S Γ H Bl FkP FkN n p p' = true → ftruthA A noGraph O P f env p = .Ok false →
       ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m p') ∧
-    (∀ ps ps', plowPs S Γ H FkP FkN n ps ps' = true → ftruth_allA A noGraph O P f env ps = .Ok true →
+    (∀ ps ps', plowPs S Γ H Bl FkP FkN n ps ps' = true → ftruth_allA A noGraph O P f env ps = .Ok true →
       ∃ N, ∀ m, N ≤ m → ∀ e ∈ ps', PH O G Pq D Sq Γq env' m e) ∧
-    (∀ ps ps', plowNs S Γ H FkP FkN n ps ps' = true → ftruth_allA A noGraph O P f env ps = .Ok false →
+    (∀ ps ps', plowNs S Γ H Bl FkP FkN n ps ps' = true → ftruth_allA A noGraph O P f env ps = .Ok false →
       ∃ N, ∀ m, N ≤ m → ∃ e ∈ ps', NF O G Pq D Sq Γq env' m e) := by
   intro n
   induction n with
@@ -281,10 +301,10 @@ theorem plow_sound : ∀ n,
       | cons p ps _ => cases ps' <;> simp [plowNs, plowN] at h
   | succ n ih =>
     obtain ⟨ihP, ihN, ihPs, ihNs⟩ := ih
-    have hPs : (∀ p p', plowP S Γ H FkP FkN (n + 1) p p' = true →
+    have hPs : (∀ p p', plowP S Γ H Bl FkP FkN (n + 1) p p' = true →
         ftruthA A noGraph O P f env p = .Ok true →
         ∃ N, ∀ m, N ≤ m → PH O G Pq D Sq Γq env' m p') →
-        ∀ ps ps', plowPs S Γ H FkP FkN (n + 1) ps ps' = true →
+        ∀ ps ps', plowPs S Γ H Bl FkP FkN (n + 1) ps ps' = true →
           ftruth_allA A noGraph O P f env ps = .Ok true →
           ∃ N, ∀ m, N ≤ m → ∀ e ∈ ps', PH O G Pq D Sq Γq env' m e := by
       intro hp ps
@@ -310,10 +330,10 @@ theorem plow_sound : ∀ n,
               · exact h2 m (le_trans (le_max_right _ _) hm) e he
           · cases hh
           · cases hh
-    have hNs : (∀ p p', plowN S Γ H FkP FkN (n + 1) p p' = true →
+    have hNs : (∀ p p', plowN S Γ H Bl FkP FkN (n + 1) p p' = true →
         ftruthA A noGraph O P f env p = .Ok false →
         ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m p') →
-        ∀ ps ps', plowNs S Γ H FkP FkN (n + 1) ps ps' = true →
+        ∀ ps ps', plowNs S Γ H Bl FkP FkN (n + 1) ps ps' = true →
           ftruth_allA A noGraph O P f env ps = .Ok false →
           ∃ N, ∀ m, N ≤ m → ∃ e ∈ ps', NF O G Pq D Sq Γq env' m e := by
       intro hp ps
@@ -338,13 +358,13 @@ theorem plow_sound : ∀ n,
                 exact ⟨e, List.mem_cons_of_mem _ he, h3⟩⟩
           · cases hh
           · cases hh
-    have hP : ∀ p p', plowP S Γ H FkP FkN (n + 1) p p' = true →
+    have hP : ∀ p p', plowP S Γ H Bl FkP FkN (n + 1) p p' = true →
         ftruthA A noGraph O P f env p = .Ok true →
         ∃ N, ∀ m, N ≤ m → PH O G Pq D Sq Γq env' m p' := by
       intro p p' h hh
       rcases plowP_succ h with ⟨a, b, a', b', rfl, rfl, hq⟩ | ⟨a, a', rfl, rfl, hq⟩ |
         ⟨ps, ps', rfl, rfl, hq⟩ | ⟨l, r, l', r', rfl, rfl, hl, hr⟩ |
-        ⟨l, r, l', r', rfl, rfl, hl, hr⟩ | hq
+        ⟨l, r, l', r', rfl, rfl, hl, hr⟩ | ⟨a, a', rfl, rfl, hbl, hq⟩ | hq
       · -- an extensional equality that holds
         unfold extLow at hq
         split at hq
@@ -423,10 +443,23 @@ theorem plow_sound : ∀ n,
           · cases hh
         · cases hh
         · cases hh
+      · -- the negation of an expression whose values are Booleans
+        rw [ftruthA] at hh
+        split at hh
+        · next b hb =>
+          cases b
+          · have ha := Inox.FMono.ftruth_bool hb (hBl a hbl)
+            have hna : fevalA A noGraph O P f env (.Not a) = .Ok (.BoolV true) := by
+              rw [fevalA]; simp only [feval_boolA, ha]; rfl
+            obtain ⟨N, hN⟩ := hB _ _ hq (Inox.FMono.ftruth_of_bool hna)
+            exact ⟨N, fun m hm => ⟨.bool (hN m hm), fun _ _ => hN m hm⟩⟩
+          · cases hh
+        · cases hh
+        · cases hh
       · -- a Boolean expression
         obtain ⟨N, hN⟩ := hB _ _ hq hh
         exact ⟨N, fun m hm => ⟨.bool (hN m hm), fun _ _ => hN m hm⟩⟩
-    have hN : ∀ p p', plowN S Γ H FkP FkN (n + 1) p p' = true →
+    have hN : ∀ p p', plowN S Γ H Bl FkP FkN (n + 1) p p' = true →
         ftruthA A noGraph O P f env p = .Ok false →
         ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m p' := by
       intro p p' h hh
