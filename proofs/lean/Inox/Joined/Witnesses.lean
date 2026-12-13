@@ -346,6 +346,7 @@ def typIn (K Fd : Id → Option Id) (cs : List Constructor) (ss : List ADTSort) 
     | .Ok (.Sort _ [] (some f) _), [] => (typIn K Fd cs ss x s tps n r).map fun r' =>
         .And [.FunctionInvocation f [] [.Variable x], r']
     | _, _ => none
+  -- the invariant alone, where no constructor of `s` has refined fields
   | _, .FunctionInvocation _ _ [_] =>
     match lookup_sort ss s, tps with
     | .Ok (.Sort _ [] (some f) _), [] => some (.FunctionInvocation f [] [.Variable x])
@@ -1180,12 +1181,12 @@ theorem ref_field_true {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
   obtain ⟨f0, w0, hf0, hw0⟩ := hh
   have hyE : lookup_var (env_vars (env_bind E y (.IntV i))) y = .Ok (.IntV i) := by
     cases E; simp [env_bind, env_vars, lookup_var]
-  have h1 := peval_sound (O := O) (P := P) (fuel := f0) hyE q hw
+  have h1 := peval_sound (O := O) hO (P := P) (fuel := f0) hyE q hw
   rw [h1] at hf0
   cases hf0
   simp only [value_holds] at hw0
   subst hw0
-  exact Inox.Bridge.fpeval_sound hy q hw
+  exact Inox.Bridge.fpeval_sound hO hy q hw
 
 theorem lookup_type_bind (tenv : List TypeBinding) : ∀ (tps : List Id) (args : List Ty) {a : Id}
     {T : Ty}, (tps.zip args).lookup a = some T →
@@ -1448,7 +1449,12 @@ theorem typIn_true {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft} (hTW : O.Ty
     · exfalso; omega
     · exact hone _ τi h
     · exfalso; omega
-    · exact hinvc τi h
+    · split at h
+      · next s0 f eq0 hs =>
+        cases h
+        exact inv_true hO hTW hBI hIH (env := env) (e := .Variable x)
+          (fun fuel => by simp [fevalA, hx]) hv0 hs
+      · cases h
     · cases h
   | succ n ih =>
     intro τ τi h
@@ -1499,7 +1505,12 @@ theorem typIn_true {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft} (hTW : O.Ty
         · exact h1 fuel (by omega)
         · exact h2 fuel (by omega)
       · cases h
-    · exact hinvc τi h
+    · split at h
+      · next s0 f eq0 hs =>
+        cases h
+        exact inv_true hO hTW hBI hIH (env := env) (e := .Variable x)
+          (fun fuel => by simp [fevalA, hx]) hv0 hs
+      · cases h
     · cases h
 
 theorem tsel_eval {G : Graph} {O : Oracle} {P : Program} {env' : Env} {k : Id} {va vb : Value}

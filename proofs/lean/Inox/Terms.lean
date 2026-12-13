@@ -999,6 +999,9 @@ structure FnHints where
   /-- whether the typings of the counterexamples are closed through their unrolling
   (`TypingFold.closeTyping`) -/
   fold : Bool := false
+  /-- whether the conclusions of the negated instances at counterexamples whose guards stay local
+  symbols are source expressions too (`termStepsOf`): the census may not link them -/
+  negs : Bool := true
 
 /-- The defining equation `(= (f x1 … xn) body)` of a function, as Logos reads it: the term,
 the parameters `x1 … xn` as Logos reads them, and their constants, which the equation holds for
@@ -1150,6 +1153,9 @@ structure TermSteps where
   lambdas : List Equation := []
   /-- the instances of templates: the definitions of their local symbols, and their clauses -/
   instances : List (List Term × List Term) := []
+  /-- the definitions of local symbols of the instances as calls of typing functions, which the
+  unfoldings of these calls in other instances mention -/
+  typingCalls : List Term := []
   /-- the definitions of the symbols that the clauses of every instance may mention -/
   shared : List Term := []
   /-- the base clauses with the assumptions of the source expressions marked (`markAssumes`) -/
@@ -1185,6 +1191,8 @@ structure TermSteps where
   symbol `c` of each, the constant `k` of the instance `ψ` of the quantifier `q` at it, where there
   is one (`statedCounterexample`), as `(c, k, q, ψ)` -/
   skolems : List (Term × Term × Term × Term) := []
+  /-- how many of the source expressions are conclusions of negated instances (`FnHints.negs`) -/
+  negs : Nat := 0
 
 /-- The steps of the clauses `terms` of the rules `applied`, the terms of the completeness
 assumptions following them, and the `Enables` clauses that follow from a definition: those whose
@@ -1722,6 +1730,37 @@ def unreachedDefs (fresh : List Step) (defs syms : List Term) : List Term :=
   syms.filterMap fun c =>
     if taken c then none else some (.Apply (.Apply (.UOp .eq) c) (.Boolean false))
 
+/-- The names of the typing functions, as Logos reads them (`typingFunNames`). -/
+structure TypingCalls where
+  names : Std.HashSet SmtEval.native_String
+
+/-- The typing functions named `ns`. -/
+def TypingCalls.ofNames (ns : List String) : TypingCalls :=
+  ⟨Std.HashSet.ofList (ns.map fun n => n.toList.map Char.toNat)⟩
+
+/-- `t` is a call of a typing function. -/
+def TypingCalls.is (c : TypingCalls) (t : Term) : Bool :=
+  match __eo_to_smt t with
+  | .Apply (.UConst n _) _ => c.names.contains n
+  | _ => false
+
+/-- `t` mentions a typing function. -/
+def TypingCalls.mentions (c : TypingCalls) (t : Term) : Bool :=
+  (addClauseNames {} [t]).toList.any c.names.contains
+
+/-- The names that Logos reads the typing functions of the checker (`Inox.typingFnName`) with,
+as `constFunNames`. -/
+def typingFunNames (checked : Checked) : List String := Id.run do
+  let mut i := 0
+  let mut out : List String := []
+  for c in declarations checked do
+    match c with
+    | .expr (.atom "declare-const" :: .atom n :: _) | .expr (.atom "declare-fun" :: .atom n :: _) =>
+      i := i + 1
+      if n.startsWith "typing." then out := s!"@u.{i}" :: out
+    | _ => pure ()
+  return out
+
 /-- The steps of the clauses `terms` of the second parse: the base clauses are the query's
 assumptions, the source expressions of the instances of `expression` kind and the completeness
 assumptions, those of the latter two that mention none of the constants of the steps of the
@@ -1732,6 +1771,7 @@ that can be steps (`addDefinitions`). -/
 def termStepsOf (checked : Checked) (terms : List Term)
     (tups : List SmtEval.native_String := []) (fns : FnHints := {}) :
     Except String TermSteps :=
+  let typingCall := TypingCalls.ofNames (typingFunNames checked)
   let nq := checked.query.length
   let counts := checked.applied.zipIdx.map fun ((k, cs), i) =>
     (if checked.counterexamples.contains i then "Counterexample" else k, cs.length)
@@ -1788,7 +1828,16 @@ def termStepsOf (checked : Checked) (terms : List Term)
       let e2 := replaceAll cxD e
       if mentionsNone fresh e2 then e2 else
       if fns.fold then replaceAll cxT e else e2
-    let exprs := exprTerms.filter (mentionsNone fresh)
+    -- a source expression that is the negation of an instance at a counterexample whose guard
+    -- stays a local symbol, such as the typing of the function value that the counterexample
+    -- codes, has its conclusion false where it holds: a source expression too
+    let negConcl (e : Term) : Option Term := match e with
+      | .Apply (.UOp .not) (.Apply (.Apply (.UOp .imp) _) b) =>
+        if mentionsNone fresh b then some (.Apply (.UOp .not) b) else none
+      | _ => none
+    let negs := if fns.negs then (exprTerms.filter (!mentionsNone fresh ·)).filterMap negConcl
+      else []
+    let exprs := exprTerms.filter (mentionsNone fresh) ++ negs
     let (completeBase, completeFacts) :=
       (completeTerms.zip checked.complete).partition fun (t, _) => mentionsNone fresh t
     let base := terms.take nq ++ exprs ++ completeBase.map (·.1)
@@ -1823,11 +1872,17 @@ def termStepsOf (checked : Checked) (terms : List Term)
     -- `(=> b (= result e))`, which is whether the value is of the type and may be false, as that
     -- of an argument outside of the domain of a function: they are definitions where they can be
     -- steps
+    -- a typing that an instance defines as the call of a typing function (`typingCallsOrTrue`)
+    -- is that call, of which the fact is an unfolding
+    let called (c : Term) : Bool := defs.any fun d => match d with
+      | .Apply (.Apply (.UOp .eq) v) rhs => v == c && typingCall.is rhs
+      | _ => false
     let tagDefs := (facts.zip (factTags checked counts ruleTerms fresh)).filterMap fun (t, tag) =>
       match tag, t with
       | some ("forall", "negated-instance"), .Apply (.Apply (.UOp .eq) _) _ => some t
       | some ("typing", "result"),
-        .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) (.UConst _ _)) _) => some t
+        .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) c@(.UConst _ _)) _) =>
+        if called c then none else some t
       | _, _ => none
     -- the element and the rest that the typing of a set splits a set that is not empty into,
     -- `(=> b (= s (set.union (set.insert e empty) r)))`, are the element that Logos chooses of it
@@ -1870,8 +1925,8 @@ def termStepsOf (checked : Checked) (terms : List Term)
     -- unrolling of a typing, `(ite (is C x) (and tp …) true)`, is that definition, where it can
     -- be a step, and may be true otherwise
     let defd (c : Term) : Bool := defs.any fun d => match d with
-      | .Apply (.Apply (.UOp .eq) _) (.Apply (.Apply (.Apply (.UOp .ite) _) _) (.Boolean true)) =>
-        false
+      | .Apply (.Apply (.UOp .eq) _) rhs@(.Apply (.Apply (.Apply (.UOp .ite) _) _) (.Boolean true)) =>
+        typingCall.mentions rhs
       | .Apply (.Apply (.UOp .eq) v) _ => v == c
       | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) v) _) => v == c
       | _ => false
@@ -1894,7 +1949,10 @@ def termStepsOf (checked : Checked) (terms : List Term)
           facts, derived, equations := eqs, tuples := tups,
           lambdas := lams,
           instances := instances.1, shared := trues, axioms := axioms.length,
-          expressions := exprs.length,
+          typingCalls := defs.filter fun d => match d with
+            | .Apply (.Apply (.UOp .eq) _) rhs => typingCall.is rhs
+            | _ => false,
+          expressions := exprs.length, negs := negs.length,
           foldable := exprTerms.any fun e => !mentionsNone fresh e,
           completeBase := completeBase.length,
           kinds := factKinds checked counts ruleTerms (fresh ++ fresh0) ++
@@ -2020,7 +2078,16 @@ def termSteps (checked : Checked) (tups : List SmtEval.native_String := [])
       let ks := (skFacts.foldl constTerms []).filter fun k => match asConst (__eo_to_smt k) with
         | some (s, _) => sks.contains s
         | none => false
-      { r with assums, query, base := r.base ++ conds, trusted := trusted.map (·.1), fns,
+      -- the counterexamples of quantifiers that the base clauses don't mention, such as the code
+      -- of a function value that only the facts apply, are variables of the query, which the
+      -- link with the input chooses, as their reflexive equalities
+      let baseNames := addClauseNames {} r.base
+      let cxEqs := ((r.skolems.map fun (_, k, _, _) => k).eraseDups.filter fun k =>
+        match asConst (__eo_to_smt k) with
+        | some (s, .Int) => !baseNames.contains s && mentionsNone r.fresh k
+        | _ => false).map fun k => Term.Apply (.Apply (.UOp .eq) k) k
+      { r with assums, query := query ++ cxEqs, base := r.base ++ conds ++ cxEqs,
+               trusted := trusted.map (·.1), fns,
                fresh := r.fresh ++ witnessSteps ks skFacts,
                facts := r.facts ++ opq.map (·.1),
                kinds := r.kinds ++ opq.map fun (_, c) => ("Trusted", c),
@@ -2176,13 +2243,43 @@ def otherTester (K : List (SmtTerm × Bool)) (s : SmtEval.native_String) (d : Sm
     | .Apply (.DtTester s' d' j) x' => decide (s' = s ∧ d' = d ∧ j ≠ i ∧ x' = x)
     | _ => false
 
+/-- The constructor that `x` applies and its arguments, if `x` is an application of a
+constructor. -/
+def ctorSpine : SmtTerm →
+    Option ((SmtEval.native_String × SmtDatatypeDecl × SmtEval.native_Nat) × List SmtTerm)
+  | .DtCons s d j => some ((s, d, j), [])
+  | .Apply f a => match ctorSpine f with
+    | some (h, as) => some (h, as ++ [a])
+    | none => none
+  | _ => none
+
+/-- The field `j` of `x`, an application of the constructor `i` of `s` to all of its fields, each
+of a sort. -/
+def selArg (s : SmtEval.native_String) (d : SmtDatatypeDecl) (i j : SmtEval.native_Nat)
+    (x : SmtTerm) : Option SmtTerm :=
+  match ctorSpine x with
+  | some ((s', d', i'), args) =>
+    if decide (SmtTerm.DtCons s' d' i' = .DtCons s d i) &&
+        decide (args.length = __smtx_dt_num_sels (__smtx_dd_lookup s d) i) &&
+        args.all (fun a => decide (__smtx_typeof a ≠ .None)) then args[j]?
+    else none
+  | none => none
+
+/-- `x` with its selectors of fields of applications of constructors (`selArg`) in place as the
+fields, from the inside out. -/
+def selR : SmtTerm → SmtTerm
+  | .Apply (.DtSel s d i j) y => match selArg s d i j (selR y) with
+    | some t => t
+    | none => .Apply (.DtSel s d i j) y
+  | t => t
+
 /-- The tester `(is C x)` of the constructor `i` of `s`, decided when `x` is a term of a sort that
-applies a constructor. -/
+applies a constructor, or a field of one (`selR`). -/
 def testerR (s : SmtEval.native_String) (d : SmtDatatypeDecl) (i : SmtEval.native_Nat)
     (x : SmtTerm) : SmtTerm :=
-  match ctorHead x with
+  match ctorHead (selR x) with
   | some (s', d', j) =>
-    if __smtx_typeof x ≠ .None then .Boolean (decide (SmtTerm.DtCons s' d' j = .DtCons s d i))
+    if __smtx_typeof (selR x) ≠ .None then .Boolean (decide (SmtTerm.DtCons s' d' j = .DtCons s d i))
     else .Apply (.DtTester s d i) x
   | none => .Apply (.DtTester s d i) x
 
@@ -2193,9 +2290,13 @@ def eqR (x y : SmtTerm) : SmtTerm :=
     | .Numeral _, .Numeral _ => .Boolean false
     | _, _ => .eq x y
 
-/-- The integer that a term of integers, sums and differences is. -/
+/-- The integer that a term of integers, sums and differences is, or a field of an application of
+a constructor that is an integer (`selArg`). -/
 def numR : SmtTerm → Option Int
   | .Numeral i => some i
+  | .Apply (.DtSel s d i j) x => match selR (.Apply (.DtSel s d i j) x) with
+    | .Numeral k => some k
+    | _ => none
   | .plus x y => match numR x, numR y with
     | some i, some j => some (i + j)
     | _, _ => none
@@ -2558,8 +2659,10 @@ local symbols that are clauses of the fresh-symbol steps. -/
 def TermSteps.instanceFacts (r : TermSteps) : List Term :=
   let ctx := Std.HashSet.ofList (extend r.base r.fresh)
   let K := r.baseLits
+  -- the definitions of the typings as calls of typing functions, which the unfoldings of these
+  -- calls in other instances mention
   r.instances.flatMap fun (defs, cs) =>
-    let σ := (defs.filter ctx.contains).filterMap defBinding
+    let σ := ((defs ++ r.typingCalls).filter ctx.contains).filterMap defBinding
     cs.filter (instClauseB r.equations K σ)
 
 /-- The fact `t` holds given the base clauses, as it is. -/

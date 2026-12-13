@@ -89,6 +89,12 @@ def pIntKind (y : Id) : Expr → Option Bool
   | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b =>
     if pIntKind y a = some true ∧ pIntKind y b = some true then some false else none
   | .Not a => if pIntKind y a = some false then some false else none
+  | .Plus a b | .Minus a b | .Times a b =>
+    if pIntKind y a = some true ∧ pIntKind y b = some true then some true else none
+  | .Equals a b =>
+    if pIntKind y a = some true ∧ pIntKind y b = some true then some false else none
+  | .Implies a b =>
+    if pIntKind y a = some false ∧ pIntKind y b = some false then some false else none
   | _ => none
 
 /-- The conjunction of `gs`. -/
@@ -98,8 +104,8 @@ def andAll : List SmtTerm → SmtTerm
 
 /-- The refinement of the field `j` of the constructor `i` of `t` as a clause: under the testers of
 the path to `t` and of the constructor, the predicate of the refinement holds of the selector. -/
-def fieldRefClause (D : List Data) (Γ : List (Id × Ty)) (R : List Refinement) :
-    SmtTerm → Option SmtTerm
+def fieldRefClause (D : List Data) (S : List Sig) (T : List Id) (Γ : List (Id × Ty))
+    (R : List Refinement) : SmtTerm → Option SmtTerm
   | .Apply (.DtSel s dd i j) t => match pathOf D Γ 32 t, dataOfSort D s dd with
     | some gs, some d => match d.ctors[i]? with
       | some (c, fs) => match fs[j]? with
@@ -109,22 +115,33 @@ def fieldRefClause (D : List Data) (Γ : List (Id × Ty)) (R : List Refinement) 
               (trP [(y, .Apply (.DtSel s dd i j) t)] p)
             if pIntKind y p = some false ∧ __smtx_typeof φ = .Bool then some φ else none
           | none => none
+        | some (f, .ADTType a []) => match R.find? (fun r => r.1 == c && r.2.1 == f) with
+          | some (_, _, y, .FunctionInvocation g [] [.Variable y']) =>
+            match S.find? (fun sg => sg.name == g) with
+            | some sg => match sg.params.map Prod.snd, sg.ret with
+              | [.ADTType a' []], .BooleanType =>
+                let φ := SmtTerm.imp (andAll (gs ++ [.Apply (.DtTester s dd i) t]))
+                  (.Apply (.UConst (nm sg.name) (sg.toDef D).ty) (.Apply (.DtSel s dd i j) t))
+                if y' = y ∧ g ∈ T ∧ a' = a ∧ __smtx_typeof φ = .Bool then some φ else none
+              | _, _ => none
+            | none => none
+          | _ => none
         | _ => none
       | none => none
     | _, _ => none
   | _ => none
 
 /-- The refinements of the fields that the selectors of `ts` select, of the terms of `pathOf`. -/
-def fieldRefClauses (D : List Data) (Γ : List (Id × Ty)) (R : List Refinement)
-    (ts : List SmtTerm) : List SmtTerm :=
-  (ts.flatMap selTerms).eraseDups.filterMap (fieldRefClause D Γ R)
+def fieldRefClauses (D : List Data) (S : List Sig) (T : List Id) (Γ : List (Id × Ty))
+    (R : List Refinement) (ts : List SmtTerm) : List SmtTerm :=
+  (ts.flatMap selTerms).eraseDups.filterMap (fieldRefClause D S T Γ R)
 
 /-- The refinements of the fields of the terms of the base clauses and the facts that are
 selectors of the variables of the query (`fieldRefClauses`), where they are of their types, with
 the constructors of the testers that they add (`exhaustClauses`). -/
 def fieldClauses (r : TermSteps) (R : List Refinement) (typed : Bool) : List SmtTerm :=
   if typed && !R.isEmpty then
-    let F := fieldRefClauses (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+    let F := fieldRefClauses (dataOf r) (sigsR r) (totalFns (dataOf r) (funEqs r)) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       R ((r.base ++ r.facts).map __eo_to_smt)
     F ++ exhaustClauses (dataOf r) F
   else []
@@ -152,10 +169,11 @@ def refClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × 
         | .UConst f _ => decide (f = nm e.g)
         | _ => false) then
       gs.map fun g =>
-        let φ := trP (e.xs.zip (smtArgs d.2) ++ (e.y, d.2) :: outerTerms D Γ e.os) e.p
+        let ss := selTermsA e.sels (e.xs.zip (smtArgs d.2))
+        let φ := trP ((ss ++ e.xs.zip (smtArgs d.2)) ++ (e.y, d.2) :: outerTerms D Γ e.os) e.p
         SmtTerm.imp g (match e.d with
           | some q =>
-            SmtTerm.or (.not (trP (e.xs.zip (smtArgs d.2) ++ outerTerms D Γ e.os) q)) φ
+            SmtTerm.or (.not (trP ((ss ++ e.xs.zip (smtArgs d.2)) ++ outerTerms D Γ e.os) q)) φ
           | none => φ)
     else []).filter (p.refinedA D S Γ J Ra)
 
@@ -392,7 +410,7 @@ def cover0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     ok
     inst := Std.HashSet.ofList (sub.map Prod.fst)
     instQ := p.instQuery D S Γ qs Qs R typed
-    instE := Std.HashSet.ofList (((substitutedE r).filter fun q =>
+    instE := Std.HashSet.ofList (((substitutedE r ++ foldedE r).filter fun q =>
       decide (__eo_to_smt q.2.2 = q.2.1) && p.instQuery D S Γ qs Qs R typed q.2.2).map (·.1)) }
 
 theorem reachedCovered0T_eq_cover (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)

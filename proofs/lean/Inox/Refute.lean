@@ -115,7 +115,7 @@ theorem decided_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {t :
   · split at h
     · next b' hb =>
       cases h
-      rw [← eval_cmpR (M := M), hb]; rfl
+      rw [← eval_cmpR hty hwf, hb]; rfl
     · cases h
 
 /-- The node `nd` at the position `n` is what it says, given the terms `tm` and the marks `bl` of

@@ -324,7 +324,7 @@ the fresh-symbol steps in place of the symbols, paired with the clauses. -/
 def substituted (r : TermSteps) : List (Term × SmtTerm) :=
   let ctx := Std.HashSet.ofList (extend r.base r.fresh)
   r.instances.flatMap fun (defs, cs) =>
-    let σ := (defs.filter ctx.contains).filterMap defBinding
+    let σ := ((defs ++ r.typingCalls).filter ctx.contains).filterMap defBinding
     (cs.filter fun c => substB σ (__eo_to_smt c)).map fun c => (c, subst2 σ (__eo_to_smt c))
 
 /-- `t` with the right sides of the definitions `ρ` in place of their constants. -/
@@ -338,7 +338,7 @@ the substituted clause where its translation is. -/
 def substitutedE (r : TermSteps) : List (Term × SmtTerm × Term) :=
   let ctx := Std.HashSet.ofList (extend r.base r.fresh)
   r.instances.flatMap fun (defs, cs) =>
-    let ds := defs.filter ctx.contains
+    let ds := (defs ++ r.typingCalls).filter ctx.contains
     let σ := ds.filterMap defBinding
     let ρ := ds.filterMap fun d => match d with
       | .Apply (.Apply (.UOp .eq) v) rhs => some (v, rhs)
@@ -396,12 +396,345 @@ def pathsOfOnce (r : TermSteps) : Paths :=
 omit [FunTyping] [FunCodes] in
 @[csimp] theorem pathsOf_eq_once : @pathsOf = @pathsOfOnce := rfl
 
+/-! ## The functions whose calls give values
+
+A typing function of a datatype with refined type arguments (`Inox.typingFnName`) is a chain of
+tests of the constructors of its parameter, whose branches compare the fields with constants and
+call typing functions on the fields: its calls give values at every value of the datatype. -/
+
+/-- The selector `x` is that of a field of the constructor `k`. -/
+def selOfCtor (D : List Data) (k x : Id) : Bool :=
+  match findCtor D k, findSel D x with
+  | some (d, i, _), some (d', i', _, _) => d.name == d'.name && i == i'
+  | _, _ => false
+
+/-- `e` is the variable `x`. -/
+def isVarOf (x : Id) : Expr → Bool
+  | .Variable y => y == x
+  | _ => false
+
+/-- `e` is an integer literal. -/
+def isIntLit : Expr → Bool
+  | .IntegerLiteral _ => true
+  | _ => false
+
+/-- `e` is the selection of a field of `x` of the constructor that `c` says `x` is. -/
+def selOfVar (D : List Data) (x : Id) (c : Option Id) : Expr → Bool
+  | .ADTSelector a s => isVarOf x a && match c with
+    | some k => selOfCtor D k s
+    | none => false
+  | _ => false
+
+/-- `e` is a test of the constructor `k` of `a`. -/
+def ctorTest : Expr → Option (Expr × Id)
+  | .IsConstructor a k => some (a, k)
+  | _ => none
+
+/-- The only element of `es`. -/
+def oneArg : List Expr → Option Expr
+  | [a] => some a
+  | _ => none
+
+/-- The constructor that the first conjunct of `es` tests the variable `x` of, if it is a test. -/
+def andCtx (x : Id) : List Expr → Option Id
+  | .IsConstructor (.Variable y) k :: _ => if y == x then some k else none
+  | _ => none
+
+/-- The constructor that the first disjunct of `es` tests the variable `x` not to be of. -/
+def orCtx (x : Id) : List Expr → Option Id
+  | .Not (.IsConstructor (.Variable y) k) :: _ => if y == x then some k else none
+  | _ => none
+
+/-- The body `e` of a function of the one parameter `x` gives a value wherever `x` has one, of
+the constructor `c` if `c` names one, given that the calls of the functions `fs` at the fields of
+`x` give values: it is made of literals, `x`, tests of the constructor of `x`, comparisons with
+integer literals, Boolean operators and conditions, selections of fields of `x` and calls of `fs`
+at them, both where a condition says that `x` is of the constructor of the field. -/
+def totR (D : List Data) (fs : List Id) (x : Id) (c : Option Id) : Expr → Bool
+  | .BooleanLiteral _ | .IntegerLiteral _ => true
+  | .Variable y => y == x
+  | .IsConstructor a _ => isVarOf x a
+  | .ADTSelector a s => selOfVar D x c (.ADTSelector a s)
+  | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b =>
+    isIntLit b && totR D fs x c a
+  | .Not a => totR D fs x c a
+  | .And es => es.attach.all (fun ⟨e, _⟩ => totR D fs x c e) || match andCtx x es with
+    | some k => es.attach.all fun ⟨e, _⟩ => totR D fs x (some k) e
+    | none => false
+  | .Or es => es.attach.all (fun ⟨e, _⟩ => totR D fs x c e) || match orCtx x es with
+    | some k => es.attach.all fun ⟨e, _⟩ => totR D fs x (some k) e
+    | none => false
+  | .IfExpr g t f => match ctorTest g with
+    | some (a, k) => isVarOf x a && totR D fs x (some k) t && totR D fs x c f
+    | none => totR D fs x c g && totR D fs x c t && totR D fs x c f
+  | .FunctionInvocation f tps args => tps.isEmpty && fs.contains f && match oneArg args with
+    | some a => selOfVar D x c a
+    | none => false
+  | _ => false
+
+/-- The equation `e` defines a function of one parameter whose body `totR` accepts, given the
+functions `fs`. -/
+def totEq (D : List Data) (fs : List Id) (e : Equation) : Bool :=
+  match (sigOf e).params with
+  | [(x, _)] => !(sigOf e).prop && totR D fs x none (bodyOf e)
+  | _ => false
+
+/-- The functions of the equations `eqs` whose calls give values (`totR`): those of a fixpoint
+that their bodies accept, which the check confirms. -/
+def totalFns (D : List Data) (eqs : List Equation) : List Id :=
+  let fs := (List.range 8).foldl (fun fs _ => ((eqs.filter (totEq D fs)).map fun e => (sigOf e).name))
+    (eqs.map fun e => (sigOf e).name)
+  if fs.all fun f => eqs.any fun e => (sigOf e).name == f && totEq D fs e then fs else []
+
+/-- The type is one of the integers, the Booleans, the bit vectors or a datatype: no real is
+among its values. -/
+def noRealB : Ty → Bool
+  | .IntegerType | .BooleanType | .ADTType _ _ | .BVType _ _ => true
+  | _ => false
+
+/-- No real nor function value is among the fields of the datatypes `D`. -/
+def realFreeB (D : List Data) : Bool :=
+  D.all fun d => d.ctors.all fun c => c.2.all fun f => noRealB f.2
+
+/-- `(g, c)` is a call `c` of a function of `fs`, at an argument of the type of its parameter. -/
+def totalCall (D : List Data) (S : List Sig) (fs : List Id) (q : SmtTerm × SmtTerm) : Bool :=
+  decide (__smtx_typeof q.1 = .Bool) && match q.2 with
+  | .Apply h u => S.any fun s => fs.contains s.name &&
+      decide (h = .UConst (nm s.name) (s.toDef D).ty) && match s.params with
+      | [(_, A)] => noRealB A && decide (__smtx_typeof u = trT D A) &&
+          decide (__smtx_typeof u ≠ .None)
+      | _ => false
+  | _ => false
+
+/-- The calls of `cands` of functions whose calls give values (`totalFns`), under any guard. -/
+def totalCalls (r : TermSteps) (cands : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  if realFreeB (dataOf r) then
+    cands.filter (totalCall (dataOf r) (sigsR r) (totalFns (dataOf r) (funEqs r)))
+  else []
+
+/-- The type is that of the sets of integers. -/
+def isIntSet : Option Ty → Bool
+  | some (.SetType .IntegerType) => true
+  | _ => false
+
+/-- The type is that of the integers. -/
+def isIntTy : Option Ty → Bool
+  | some .IntegerType => true
+  | _ => false
+
+/-- The expression is an integer: integer literals and variables, and their sums, differences
+and products. -/
+def intE (Γ : List (Id × Ty)) : Expr → Bool
+  | .IntegerLiteral _ => true
+  | .Variable y => isIntTy (Γ.lookup y)
+  | .Plus a b | .Minus a b | .Times a b => intE Γ a && intE Γ b
+  | _ => false
+
+/-- The body `e` gives a value wherever the variables of `Γ` have values of their types: it is
+made of literals, variables, integer arithmetic and comparisons, Boolean operators and conditions,
+and tests that an integer is in a variable of a type of sets of integers. -/
+def flatB (Γ : List (Id × Ty)) : Expr → Bool
+  | .BooleanLiteral _ | .IntegerLiteral _ => true
+  | .Variable y => (Γ.lookup y).isSome
+  | .Plus a b | .Minus a b | .Times a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
+  | .GreaterEquals a b => intE Γ a && intE Γ b && flatB Γ a && flatB Γ b
+  | .Not a => flatB Γ a
+  | .And es => es.attach.all fun ⟨e, _⟩ => flatB Γ e
+  | .Or es => es.attach.all fun ⟨e, _⟩ => flatB Γ e
+  | .IfExpr g t f => flatB Γ g && flatB Γ t && flatB Γ f
+  | .ElementOfSet a (.Variable y) => flatB Γ a && isIntSet (Γ.lookup y)
+  | _ => false
+
+/-- The type of a parameter of a function of `flatFns`: one of `noRealB`, or the sets of
+integers. -/
+def flatParam : Ty → Bool
+  | .SetType .IntegerType => true
+  | T => noRealB T
+
+/-- The functions of the equations `eqs` whose bodies `flatB` accepts, of parameters of the
+types of `flatParam`: their calls give values wherever their arguments have values. -/
+def flatFns (eqs : List Equation) : List Id :=
+  (eqs.filter fun e => (sigOf e).params.all (flatParam ·.2) &&
+    flatB (sigOf e).params (bodyOf e)).map fun e => (sigOf e).name
+
+/-- `(g, c)` is a call `c` of a function of `fs` of `flatFns`, at arguments of the types of its
+parameters. -/
+def flatCall (D : List Data) (S : List Sig) (fs : List Id) (q : SmtTerm × SmtTerm) : Bool :=
+  S.any fun s => fs.contains s.name &&
+    decide (q.2 = spine (.UConst (nm s.name) (s.toDef D).ty) (smtArgs q.2)) &&
+    (smtArgs q.2).length == s.params.length &&
+    ((smtArgs q.2).zip s.params).all fun (u, (_, A)) => flatParam A &&
+      decide (__smtx_typeof u = trT D A) && decide (__smtx_typeof u ≠ .None)
+
+/-- The calls of `cands` of functions of `flatFns`, under any guard. -/
+def flatCalls (r : TermSteps) (cands : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  if realFreeB (dataOf r) then
+    cands.filter (flatCall (dataOf r) (sigsR r) (flatFns (funEqs r)))
+  else []
+
+/-- The condition `q` of an assumption gets a Boolean value wherever its variables have values:
+a Boolean literal, or a comparison of an integer of `totalB` with an integer literal, maybe
+negated. -/
+def condB : Expr → Bool
+  | .BooleanLiteral _ => true
+  | .Not a => condB a
+  | .Equals a (.IntegerLiteral _) | .LessThan a (.IntegerLiteral _)
+  | .GreaterThan a (.IntegerLiteral _) | .LessEquals a (.IntegerLiteral _)
+  | .GreaterEquals a (.IntegerLiteral _) => totalB a
+  | _ => false
+
+/-- The body of the equation `e`, of one parameter, is an assumption of a condition of `condB`
+on a body of `totalB` of the integers or the Booleans; the condition and the body. -/
+def condBody (e : Equation) : Option (Id × Ty × Expr) :=
+  match (sigOf e).params, bodyOf e with
+  | [(x, A)], .Assume q b =>
+    if condB q && totalB b && intBool (sigOf e).ret && noRealB A then some (x, A, q) else none
+  | _, _ => none
+
+/-- The literals that the activation literal `d` makes known make the condition of the equation
+`e` (`condBody`) true at the argument `u`, a term of the type of its parameter. -/
+def Paths.condAt (p : Paths) (D : List Data) (S : List Sig) (d u : SmtTerm) (e : Equation) :
+    Bool :=
+  match condBody e with
+  | some (_, A, c) =>
+    decide (__smtx_typeof u = trT D A) && decide (__smtx_typeof u ≠ .None) &&
+      paramsB e.params [u] &&
+      decide (red (p.under d) (substSmt (bindParams e.params [u])
+        (tr D S (sigOf e).params c)) = .Boolean true)
+  | none => false
+
+/-- The body of the equation `e`, of one parameter, is the call of the function of `e'`, of a
+parameter of the same type, the integers or the Booleans, at it. -/
+def callsThrough (e e' : Equation) : Bool :=
+  match (sigOf e).params, (sigOf e').params, bodyOf e with
+  | [(x, A)], [(_, A')], .FunctionInvocation g [] [.Variable y] =>
+    y == x && g == (sigOf e').name && match A, A' with
+      | .IntegerType, .IntegerType | .BooleanType, .BooleanType => true
+      | _, _ => false
+  | _, _, _ => false
+
+/-- The activation literal `d` makes the call `c` give a value: `c` is a call of a function of
+`eqs` whose body is an assumption that gives a value where its condition holds (`condBody`), or
+the call at its parameter of such a function, and the literals that `d` makes known make the
+condition true at the argument (`Paths.condAt`). -/
+def Paths.condGuards (p : Paths) (D : List Data) (S : List Sig) (eqs : List Equation)
+    (q : SmtTerm × SmtTerm) : Bool :=
+  decide (__smtx_typeof q.1 = .Bool) && match q.2 with
+  | .Apply h u => eqs.any fun e =>
+    decide (h = .UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty) &&
+      (p.condAt D S q.1 u e || eqs.any fun e' => callsThrough e e' && p.condAt D S q.1 u e')
+  | _ => false
+
+/-- The calls of `cands` that their guards make give values (`Paths.condGuards`). -/
+def condCalls (r : TermSteps) (cands : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  if realFreeB (dataOf r) then
+    cands.filter ((pathsOf r).condGuards (dataOf r) (sigsR r) (funEqs r))
+  else []
+
+/-- The subterms of `t`. -/
+def eoSubterms : Term → List Term
+  | t@(.Apply f a) => t :: (eoSubterms f ++ eoSubterms a)
+  | t => [t]
+
+/-- The head of the left side of the equation `e`, as a term of Eo. -/
+def eqHeadE (e : Equation) : Option Term :=
+  match e.term with
+  | .Apply (.Apply (.UOp .eq) (.Apply h _)) _ => some h
+  | _ => none
+
+/-- The definition `d`, `(= v rhs)`, gives `v` the unfolding `rhs` of a call of a function of
+`fs`, whose calls give values (`totalCall`): the binding of `v` to the call, and `v` with the call
+as terms of Eo. -/
+def foldOf (eqs : List Equation) (D : List Data) (S : List Sig) (fs : List Id) (d : Term) :
+    Option ((native_String × SmtType × SmtTerm) × (Term × Term)) :=
+  match d with
+  | .Apply (.Apply (.UOp .eq) v) rhsE =>
+    match defBinding d with
+    | some (s, T, rhsS) =>
+      (eoSubterms rhsE).findSome? fun a => eqs.findSome? fun e =>
+        match eqHeadE e with
+        | some hE =>
+          let lhs := SmtTerm.Apply (smtHead (lhsOf e)) (__eo_to_smt a)
+          if decide (__eo_to_smt (.Apply hE a) = lhs) && decide (__smtx_typeof lhs ≠ .None) &&
+              decide (__smtx_typeof lhs ≠ .RegLan) && totalCall D S fs (.Boolean true, lhs) &&
+              guardedEq0 eqs [(.Boolean true, lhs)] (.Boolean true) lhs rhsS then
+            some ((s, T, lhs), (v, .Apply hE a))
+          else none
+        | none => none
+    | none => none
+  | _ => none
+
+/-- `substitutedE`, with the symbols that the definitions of an instance give the unfolding of a
+call of a function whose calls give values (`foldOf`) in place as the call. -/
+def foldedE (r : TermSteps) : List (Term × SmtTerm × Term) :=
+  let D := dataOf r
+  let fs := totalFns D (funEqs r)
+  if !realFreeB D || fs.isEmpty then [] else
+  let ctx := Std.HashSet.ofList (extend r.base r.fresh)
+  r.instances.flatMap fun (defs, cs) =>
+    let ds := (defs ++ r.typingCalls).filter ctx.contains
+    let fo := ds.filterMap (foldOf (pathsOf r).eqs D (sigsR r) fs)
+    if fo.isEmpty then [] else
+    let σ := fo.map (·.1) ++ ds.filterMap defBinding
+    let ρ := fo.map (·.2) ++ ds.filterMap fun d => match d with
+      | .Apply (.Apply (.UOp .eq) v) rhs => some (v, rhs)
+      | _ => none
+    (cs.filter fun c => substB σ (__eo_to_smt c)).map fun c =>
+      (c, subst2 σ (__eo_to_smt c), replaceConsts ρ c)
+
+/-- The candidates of `guardedCalls`: the guarded calls of the facts and of the clauses of the
+instances. -/
+def callCands (r : TermSteps) : List (SmtTerm × SmtTerm) :=
+  r.facts.filterMap (fun t => candOf (__eo_to_smt t)) ++
+    (substituted r).filterMap fun q => candOf q.2
+
+/-- The function that the body of the equation `e`, of one parameter, calls at it, where the
+body is that call. -/
+def fwdOf (e : Equation) : Option Id :=
+  match (sigOf e).params, bodyOf e with
+  | [(x, _)], .FunctionInvocation g [] [.Variable y] => if y == x then some g else none
+  | _, _ => none
+
+/-- The call `c` gives a value where the guard `d` holds: it is one of a function of `eqs` whose
+body calls a function `g` at its parameter (`fwdOf`), and the call `c'` of `g` at the same
+argument gives a value there: `J` has it under a guard that `d` makes known, evaluation goes
+through it under the literals that `d` makes known (`reachedBy`), or it is such a call itself, up
+to `n` times over. -/
+def Paths.fwdCalled (p : Paths) (D : List Data) (S : List Sig) (eqs : List Equation)
+    (J : List (SmtTerm × SmtTerm)) (d : SmtTerm) : Nat → SmtTerm → Bool
+  | 0, _ => false
+  | n + 1, .Apply h u => eqs.any fun e =>
+    decide (h = .UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty) && match fwdOf e with
+      | some g => match findSig S g with
+        | some s => !s.app &&
+          ((J.any fun q' => decide (q'.2 = .Apply (.UConst (nm s.name) (s.toDef D).ty) u) &&
+              (decide (q'.1 = d) || decide ((q'.1, true) ∈ p.under d))) ||
+            reachedBy p.eqs p.base p.alls J (p.under d) (.Apply (.UConst (nm s.name) (s.toDef D).ty) u) ||
+            p.fwdCalled D S eqs J d n (.Apply (.UConst (nm s.name) (s.toDef D).ty) u))
+        | none => false
+      | none => false
+  | _ + 1, _ => false
+
+/-- The call `q.2` gives a value where its guard `q.1` holds (`Paths.fwdCalled`). -/
+def Paths.fwdGuards (p : Paths) (D : List Data) (S : List Sig) (eqs : List Equation)
+    (J : List (SmtTerm × SmtTerm)) (q : SmtTerm × SmtTerm) : Bool :=
+  p.fwdCalled D S eqs J q.1 4 q.2
+
+/-- The calls of `cands` that give values as calls of `J` do (`Paths.fwdGuards`), `n` times
+over, after `J`. -/
+def fwdIter (r : TermSteps) (cands : List (SmtTerm × SmtTerm)) :
+    Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
+  | 0, J => J
+  | n + 1, J => fwdIter r cands n (J ++ cands.filter ((pathsOf r).fwdGuards (dataOf r) (sigsR r) (funEqs r) J))
+
 /-- The calls that the activation literals of `r` guard, among those of its facts and of the
-clauses of its instances. -/
+clauses of its instances, those of functions whose calls give values, those whose
+assumptions hold under their guards, and those of functions that call these at their
+parameters. -/
 def guardedCalls (r : TermSteps) : List (SmtTerm × SmtTerm) :=
-  (pathsOf r).calls
-    (r.facts.filterMap (fun t => candOf (__eo_to_smt t)) ++
-      (substituted r).filterMap fun q => candOf q.2)
+  fwdIter r (callCands r) 3
+    ((pathsOf r).calls (callCands r) ++ totalCalls r (callCands r) ++ condCalls r (callCands r) ++
+      flatCalls r (callCands r))
 
 /-- The applications in the term `t`. -/
 def appTerms : SmtTerm → List SmtTerm
@@ -532,8 +865,9 @@ structure ResultRef where
   guard : Option (Id × Id)
   p : Expr
 
+mutual
 /-- The value of the predicate `e` where the variables have the values `ρ`: of comparisons of
-integers, negations and literals, as `peval`. -/
+integers, negations, conjunctions and literals, as `peval`. -/
 def pevalE (ρ : List (Id × Value)) : Expr → Option Value
   | .IntegerLiteral i => some (.IntV i)
   | .BooleanLiteral b => some (.BoolV b)
@@ -553,8 +887,35 @@ def pevalE (ρ : List (Id × Value)) : Expr → Option Value
   | .Not a => match pevalE ρ a with
     | some (.BoolV b) => some (.BoolV !b)
     | _ => none
+  | .Plus a b => match pevalE ρ a, pevalE ρ b with
+    | some (.IntV m), some (.IntV k) => some (.IntV (m + k))
+    | _, _ => none
+  | .Minus a b => match pevalE ρ a, pevalE ρ b with
+    | some (.IntV m), some (.IntV k) => some (.IntV (m - k))
+    | _, _ => none
+  | .Times a b => match pevalE ρ a, pevalE ρ b with
+    | some (.IntV m), some (.IntV k) => some (.IntV (m * k))
+    | _, _ => none
+  | .Equals a b => match pevalE ρ a, pevalE ρ b with
+    | some (.IntV m), some (.IntV k) => some (.BoolV (decide (m = k)))
+    | _, _ => none
+  | .Implies a b => match pevalE ρ a, pevalE ρ b with
+    | some (.BoolV c), some (.BoolV d) => some (.BoolV (!c || d))
+    | _, _ => none
+  | .And es => pevalAnd ρ es
   | _ => none
 
+/-- The value of the conjunction of `es` where the variables have the values `ρ`: where each
+conjunct has a Boolean value. -/
+def pevalAnd (ρ : List (Id × Value)) : List Expr → Option Value
+  | [] => some (.BoolV true)
+  | e :: es => match pevalE ρ e, pevalAnd ρ es with
+    | some (.BoolV c), some (.BoolV d) => some (.BoolV (c && d))
+    | _, _ => none
+end
+
+
+mutual
 /-- The term of the predicate `e` where the variables are the terms `σ`. -/
 def trP (σ : List (Id × SmtTerm)) : Expr → SmtTerm
   | .IntegerLiteral i => .Numeral i
@@ -565,7 +926,19 @@ def trP (σ : List (Id × SmtTerm)) : Expr → SmtTerm
   | .LessEquals a b => .leq (trP σ a) (trP σ b)
   | .GreaterEquals a b => .geq (trP σ a) (trP σ b)
   | .Not a => .not (trP σ a)
+  | .Plus a b => .plus (trP σ a) (trP σ b)
+  | .Minus a b => .neg (trP σ a) (trP σ b)
+  | .Times a b => .mult (trP σ a) (trP σ b)
+  | .Equals a b => .eq (trP σ a) (trP σ b)
+  | .Implies a b => .imp (trP σ a) (trP σ b)
+  | .And es => trPAnd σ es
   | _ => .Boolean false
+
+/-- The term of the conjunction of `es`, as `andT`. -/
+def trPAnd (σ : List (Id × SmtTerm)) : List Expr → SmtTerm
+  | [] => .Boolean true
+  | e :: es => .and (trP σ e) (trPAnd σ es)
+end
 
 /-- The refinements `Rr` hold of the calls of the functions of `S` to values of the types of
 their parameters that give values: those of their functions of no parameters that their guards
@@ -628,6 +1001,40 @@ structure AppRef where
   /-- The variables of the query whose values the predicates mention too, under the names they
   have there. -/
   os : List (Id × Id) := []
+  /-- The components of the arguments that are tuples that the predicates mention, as
+  variables: `(n, x, j)` names `n` the component `j` of the argument of `x`. -/
+  sels : List (Id × Id × Nat) := []
+
+/-- The value of a component of a parameter (`AppRef.sels`). -/
+def selV1 (ρx : List (Id × Value)) : Id × Id × Nat → Option (Id × Value)
+  | (n, x, j) => match ρx.lookup x with
+    | some (.TupleV ws) => ws[j]?.map (n, ·)
+    | _ => none
+
+/-- The term of a component of an argument (`AppRef.sels`). -/
+def selT1 (σx : List (Id × SmtTerm)) : Id × Id × Nat → Option (Id × SmtTerm)
+  | (n, x, j) => (σx.lookup x).bind fun u => match __smtx_typeof u with
+    | .Datatype s dd => some (n, .Apply (.DtSel s dd 0 j) u)
+    | _ => none
+
+/-- The values of the components `sels` of the values `ρx` of the parameters (`AppRef.sels`). -/
+def selValsA (sels : List (Id × Id × Nat)) (ρx : List (Id × Value)) : List (Id × Value) :=
+  sels.filterMap (selV1 ρx)
+
+@[simp] theorem selValsA_nil (ρx : List (Id × Value)) : selValsA [] ρx = [] := rfl
+
+/-- The terms of the components `sels` of the terms `σx` of the arguments: their selectors, of
+the datatypes of the tuples of the arguments. -/
+def selTermsA (sels : List (Id × Id × Nat)) (σx : List (Id × SmtTerm)) : List (Id × SmtTerm) :=
+  sels.filterMap (selT1 σx)
+
+/-- The names of the components `sels` are fresh, and the arguments of their parameters are
+terms of some sort. -/
+def selsOk (sels : List (Id × Id × Nat)) (σx : List (Id × SmtTerm)) (avoid : List Id) : Bool :=
+  decide (sels.map (·.1)).Nodup && sels.all fun (n, x, _) => decide (n ∉ avoid) &&
+    match σx.lookup x with
+    | some u => decide (__smtx_typeof u ≠ .None)
+    | none => false
 
 /-- The values `ρo` are those of the variables of the query that `os` names. -/
 def OuterV (env : Env) (os : List (Id × Id)) (ρo : List (Id × Value)) : Prop :=
@@ -668,9 +1075,12 @@ def RaOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (
     List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
     SRes G O P n s vs v → vs.length = e.xs.length →
     ∀ w', (e.xs.zip vs).lookup e.x = some w' → ChainV G O P D S env e.z e.hs w' →
-      (∀ q, e.d = some q → ∃ b, pevalE (e.xs.zip vs ++ ρo) q = some (.BoolV b)) ∧
-      ((∀ q, e.d = some q → pevalE (e.xs.zip vs ++ ρo) q = some (.BoolV true)) →
-        pevalE (e.xs.zip vs ++ (e.y, v) :: ρo) e.p = some (.BoolV true))
+      (∀ q, e.d = some q → ∃ b,
+        pevalE ((selValsA e.sels (e.xs.zip vs) ++ e.xs.zip vs) ++ ρo) q = some (.BoolV b)) ∧
+      ((∀ q, e.d = some q →
+          pevalE ((selValsA e.sels (e.xs.zip vs) ++ e.xs.zip vs) ++ ρo) q = some (.BoolV true)) →
+        pevalE ((selValsA e.sels (e.xs.zip vs) ++ e.xs.zip vs) ++ (e.y, v) :: ρo) e.p =
+          some (.BoolV true))
 
 theorem raOk_nil (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
     (env : Env) : RaOk G O P D S env [] := fun _ he => by cases he
@@ -736,9 +1146,11 @@ def Paths.refinedA (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × 
           | some u => chainB (reachedBy p.eqs p.base p.alls J (p.under g)) (p.under g) D Γ e.z e.hs u
           | none => false) &&
         e.os.all (fun o => (Γ.lookup o.2).isSome) &&
-        domForm (p.under g) d.1 (trP (e.xs.zip us ++ (e.y, d.2) :: outerTerms D Γ e.os) e.p)
-          (trP (e.xs.zip us ++ (e.y, d.1) :: outerTerms D Γ e.os) e.p)
-          (e.d.map (trP (e.xs.zip us ++ outerTerms D Γ e.os))) ψ &&
+        selsOk e.sels (e.xs.zip us) (e.y :: e.xs ++ e.os.map (·.1)) &&
+        domForm (p.under g) d.1
+          (trP ((selTermsA e.sels (e.xs.zip us) ++ e.xs.zip us) ++ (e.y, d.2) :: outerTerms D Γ e.os) e.p)
+          (trP ((selTermsA e.sels (e.xs.zip us) ++ e.xs.zip us) ++ (e.y, d.1) :: outerTerms D Γ e.os) e.p)
+          (e.d.map (trP ((selTermsA e.sels (e.xs.zip us) ++ e.xs.zip us) ++ outerTerms D Γ e.os))) ψ &&
         reachedBy p.eqs p.base p.alls J (p.under g) d.2
   | _ => false
 
@@ -811,6 +1223,7 @@ theorem instanceOfW_sound (hty : LogosTyping) {M : SmtModel} (hM : model_wf M) {
 
 /-! ## Refinements of literals -/
 
+mutual
 /-- The value of the predicate `e` of a refinement where its variable `y` has the value `w`: of
 comparisons of integers, negations and literals. -/
 def peval (y : Id) (w : Value) : Expr → Option Value
@@ -832,7 +1245,31 @@ def peval (y : Id) (w : Value) : Expr → Option Value
   | .Not a => match peval y w a with
     | some (.BoolV b) => some (.BoolV !b)
     | _ => none
+  | .Plus a b => match peval y w a, peval y w b with
+    | some (.IntV m), some (.IntV k) => some (.IntV (m + k))
+    | _, _ => none
+  | .Minus a b => match peval y w a, peval y w b with
+    | some (.IntV m), some (.IntV k) => some (.IntV (m - k))
+    | _, _ => none
+  | .Times a b => match peval y w a, peval y w b with
+    | some (.IntV m), some (.IntV k) => some (.IntV (m * k))
+    | _, _ => none
+  | .Equals a b => match peval y w a, peval y w b with
+    | some (.IntV m), some (.IntV k) => some (.BoolV (decide (m = k)))
+    | _, _ => none
+  | .Implies a b => match peval y w a, peval y w b with
+    | some (.BoolV c), some (.BoolV d) => some (.BoolV (!c || d))
+    | _, _ => none
+  | .And es => pevalAndV y w es
   | _ => none
+
+/-- `peval` of a conjunction. -/
+def pevalAndV (y : Id) (w : Value) : List Expr → Option Value
+  | [] => some (.BoolV true)
+  | e :: es => match peval y w e, pevalAndV y w es with
+    | some (.BoolV c), some (.BoolV d) => some (.BoolV (c && d))
+    | _, _ => none
+end
 
 /-! ## Instances at ground terms -/
 

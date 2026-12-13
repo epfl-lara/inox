@@ -804,7 +804,10 @@ none is, and the input is first checked without assuming any (`linkCheck`).
   included (`up_typed`). Where no variable or construction of the input gives
   an instance of the parameter's sort, such as `List[{y > 0}]`, its datatype
   is matched with that of the parameter of the same name of the quantifier of
-  the query (`qSortPair`).
+  the query (`qSortPair`), even where constructions of the constraints give an
+  instance of integers too, as `g(Cons(2, Nil()))` beside a quantifier over
+  `List[{x: {y: Int | y != 0} | x != 0}]`: the constructions don't depend on
+  the refinements of the type arguments.
 - **Type parameters.** The datatype of the input may have type parameters, of
   type arguments of integers, Booleans, their refinements and such datatypes
   (`argTys`): the fields are then checked in an environment of the type
@@ -817,7 +820,40 @@ none is, and the input is first checked without assuming any (`linkCheck`).
   `no_solution_of_reachedT`, for values of the variables of the query of their
   types in that program, which the values that the input's are lowered to are
   (`lower_typed`, where a refinement of a field may come from the type
-  arguments, `refPos`, `typedCheck`).
+  arguments, `refPos`, `typedCheck`). A refinement of a field is one of the
+  integers or the Booleans, or of a refinement of them, such as
+  `{x: {y: Int | y != 0} | p(x)}` (`refBase`), by a predicate on the value
+  alone (`PureExpr`): arithmetic, comparisons, negations, implications,
+  assumptions, and equalities of which a side evaluates to no structured value
+  (`scalarOut`), so that every program compares them alike (`value_eq_scalar`).
+  The field of Logos is refined by the conjunction of the predicates of the
+  chain, renamed to the outer variable (`chainPred`, `chainPure`), with the
+  assumptions of the predicate as conjunctions (`normTop`, as an assumption
+  holds where both its condition and its body do): a value of the chain
+  satisfies it (`has_type_chain`, `refPos`), and a value of Logos that
+  satisfies it is of the chain (`up_field`, `fieldPair`), so the values of
+  Logos stand for those of the input in both ways.
+  A predicate of the chain may also be the call of a function of the input of
+  one parameter at the value, such as `{x: Int | pre(x)}`: its body is inlined
+  at the value, calls of such functions in it in turn, a few deep (`inlCall`,
+  `inlPred`), down to a predicate on the value alone. A call evaluates to what
+  the inlined body does, in the program of the input's functions, at one more
+  unit of fuel (`eval_of_inlCall`), and the inlined body evaluates alike in any
+  program (`eval_inlCall_of`), so the checks take the inlined predicates.
+  The clauses of the reached facts that refined integer fields give
+  (`fieldRefClause`) take their predicates of comparisons, negations, sums,
+  differences, products, equalities and implications (`pIntKind`, `trP`).
+- **Invariants of fields.** A field of a sort without type parameters whose
+  invariant is lowered to a function of Logos that is total in the equations
+  of the certificate (`totalFns`), of a parameter of a kind that the values of
+  the sort are of (`invKind`: that of the sort's datatype, or any kind) and a
+  result of a primitive kind, is refined by the call of that function (`invLowFn`,
+  `Link.iv`, `Link.refinements`). The lowering of a value of the input is of
+  that refinement (`lower_fields`, `InvLow`): the invariant holds of the field
+  in the semantics, the call of the function it is lowered to gives the same
+  Boolean in the evaluator of the proofs (`lowers_eval0`), and the call of a
+  total function gives the same value with or without the functions of the
+  graph (`total_call`), so the semantics gives it too (`invLow_sound`).
 - **Type arguments of values.** A value of such a datatype holds its type
   arguments without their refinements, as Inox's evaluator builds it, so the
   values of `List[{y > 0}]` and of `List[Int]` are of the same type arguments
@@ -954,7 +990,10 @@ encoders leave them as they are (`Encodes.strLit` and the like).
   `fieldsMatch`), and the applications of its selections to calls of the
   function of Logos of its type (`Link.fieldKind`). A variable of such a
   datatype is one whose function values in fields are of the types of their
-  fields (`InputSolution`, `FieldFns`, `Link.fnSort`).
+  fields (`InputSolution`, `FieldFns`, `Link.fnSort`). A field of a dependent
+  type of function values is lowered alike (`isArrow`), its values being of
+  the type without its refinements and dependency (`fnFieldTy`, `plainTy`),
+  as the variables of such types are.
 - **Where applications have no value.** The function of Logos of the
   applications of function values has no value where the application has none
   (`appFun`), as a function value is typed only where it has a value, so that

@@ -22,8 +22,11 @@ def pureIn (xs : List Id) : Expr → Bool
   | .IntegerLiteral _ | .BooleanLiteral _ => true
   | .Variable z => xs.contains z
   | .Not a => pureIn xs a
-  | .Plus a b | .Minus a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
-  | .GreaterEquals a b => pureIn xs a && pureIn xs b
+  | .Plus a b | .Minus a b | .Times a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
+  | .GreaterEquals a b | .Equals a b | .Implies a b | .Assume a b => pureIn xs a && pureIn xs b
+  | .IfExpr a b c => pureIn xs a && pureIn xs b && pureIn xs c
+  -- a call evaluates by its arguments and the types of the environment
+  | .FunctionInvocation _ _ [a] => pureIn xs a
   | _ => false
 
 /-- The refinements of the type mention their own variables, those of the parameters of the
@@ -43,9 +46,10 @@ def closedIn : Nat → List Id → Ty → Bool
     | _ => true
 
 /-- A predicate of `pureIn` has the same value in environments that have the same values of its
-variables. -/
+variables, and the same types. -/
 theorem eval_agree {O : Oracle} {P : Program} {fuel : Int} {xs : List Id} {env1 env2 : Env}
-    (h : ∀ x ∈ xs, lookup_var (env_vars env1) x = lookup_var (env_vars env2) x) :
+    (h : ∀ x ∈ xs, lookup_var (env_vars env1) x = lookup_var (env_vars env2) x)
+    (ht : env_types env1 = env_types env2) :
     ∀ e, pureIn xs e = true → eval O P fuel env1 e = eval O P fuel env2 e := by
   intro e
   induction hn : sizeOf e using Nat.strongRecOn generalizing e with
@@ -61,11 +65,25 @@ theorem eval_agree {O : Oracle} {P : Program} {fuel : Int} {xs : List Id} {env1 
     intro hp
     simp only [pureIn] at hp
     simp only [eval, eval_bool, ih _ (by subst hn; simp) a rfl hp]
-  | Plus a b | Minus a b | LessThan a b | GreaterThan a b | LessEquals a b | GreaterEquals a b =>
+  | Plus a b | Minus a b | Times a b | LessThan a b | GreaterThan a b | LessEquals a b
+  | GreaterEquals a b | Equals a b | Implies a b | Assume a b =>
     intro hp
     simp only [pureIn, Bool.and_eq_true] at hp
-    simp only [eval, ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl hp.1,
+    simp only [eval, eval_bool, ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl hp.1,
       ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl hp.2]
+  | IfExpr a b c =>
+    intro hp
+    simp only [pureIn, Bool.and_eq_true] at hp
+    simp only [eval, eval_bool, ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl hp.1.1,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl hp.1.2,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) c rfl hp.2]
+  | FunctionInvocation f tps args =>
+    intro hp
+    match args, hp with
+    | [a], hp =>
+      simp only [pureIn] at hp
+      simp only [eval, eval_list, ih _ (by subst hn; simp; omega) a rfl hp, ht]
+    | [], hp | _ :: _ :: _, hp => simp [pureIn] at hp
   | _ => intro hp; simp [pureIn] at hp
 
 
@@ -152,11 +170,25 @@ theorem pureIn_mono {xs ys : List Id} (h : ∀ x ∈ xs, x ∈ ys) :
     intro hp
     simp only [pureIn] at hp ⊢
     exact ih _ (by subst hn; simp) a rfl hp
-  | Plus a b | Minus a b | LessThan a b | GreaterThan a b | LessEquals a b | GreaterEquals a b =>
+  | Plus a b | Minus a b | Times a b | LessThan a b | GreaterThan a b | LessEquals a b
+  | GreaterEquals a b | Equals a b | Implies a b | Assume a b =>
     intro hp
     simp only [pureIn, Bool.and_eq_true] at hp ⊢
     exact ⟨ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl hp.1,
       ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl hp.2⟩
+  | IfExpr a b c =>
+    intro hp
+    simp only [pureIn, Bool.and_eq_true] at hp ⊢
+    exact ⟨⟨ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl hp.1.1,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl hp.1.2⟩,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) c rfl hp.2⟩
+  | FunctionInvocation f tps args =>
+    intro hp
+    match args, hp with
+    | [a], hp =>
+      simp only [pureIn] at hp ⊢
+      exact ih _ (by subst hn; simp; omega) a rfl hp
+    | [], hp | _ :: _ :: _, hp => simp [pureIn] at hp
   | _ => intro hp; simp [pureIn] at hp
 
 /-- The identifiers of bindings. -/
@@ -525,7 +557,8 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     obtain ⟨xs, ⟨pre, rfl, hx⟩, hp⟩ := hq
     simp only [mvQ, mvEnv, dropE_append, Oracle.rhsWith]
     have he : ∀ fuel, eval O P fuel (.Env [] (pre ++ E)) p = eval O P fuel (.Env [] pre) p :=
-      fun fuel => eval_agree (fun x hx' => by simp only [env_vars]; exact lookup_pre (hx x hx')) p hp
+      fun fuel => eval_agree (env1 := .Env [] (pre ++ E)) (env2 := .Env [] pre)
+        (fun x hx' => by simpa only [env_vars] using lookup_pre (hx x hx')) rfl p hp
     refine decide_eq_decide.mpr (exists_congr fun fuel => exists_congr fun w => ?_)
     rw [he fuel, value_holds_fE]
   | have_types P env vs Ts =>

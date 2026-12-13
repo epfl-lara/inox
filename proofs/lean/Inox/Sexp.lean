@@ -188,6 +188,18 @@ whose type arguments are refined is read as (`refinedData`): `typing.` followed 
 hexadecimal digits of `T`, up to the names of the variables of its refinements (`alphaType`). -/
 def typingFnName (T : Sexp) : String := "typing." ++ hexOf (text (alphaType 0 T))
 
+/-- `typingCalls`, with `true` in place of each other typing of an element of a domain of a
+datatype type whose type arguments are refined: one whose type mentions a parameter of a template,
+which the instance closes to a type that has no typing function. -/
+partial def typingCallsOrTrue (fns : Std.HashSet String) : Sexp → Sexp
+  | .expr (.expr [.atom "as", .atom a, T] :: mode :: x :: rest) =>
+    if a.startsWith "typing!" && domainMode mode && refinedData T then
+      if fns.contains (typingFnName T) then app (typingFnName T) [typingCallsOrTrue fns x]
+      else .atom "true"
+    else .expr (.expr [.atom "as", .atom a, T] :: (mode :: x :: rest).map (typingCallsOrTrue fns))
+  | .expr es => .expr (es.map (typingCallsOrTrue fns))
+  | a => a
+
 /-- `e` with the call `(typing.… x)` of `typingFnName` in place of each typing of an element of a
 domain of a datatype type whose type arguments are refined, `((as typing!k T) mode x …)`, whose
 typing function is one of `fns`. -/

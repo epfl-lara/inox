@@ -80,6 +80,26 @@ namespace Inox.Typing
 
 open Inox.Semantics
 
+/-- The expressions that evaluate to no tuple, datatype, set, bag, map, closure or proposition:
+literals, arithmetic, comparisons and connectives. -/
+def scalarOut : Expr → Bool
+  | .IntegerLiteral _ | .BooleanLiteral _ | .Plus _ _ | .Minus _ _ | .Times _ _ | .LessThan _ _
+  | .GreaterThan _ _ | .LessEquals _ _ | .GreaterEquals _ _ | .Not _ | .Implies _ _
+  | .Equals _ _ => true
+  | _ => false
+
+/-- A value that is no tuple, datatype, set, bag, map, closure or proposition. -/
+def ScalarV : Value → Prop
+  | .TupleV _ | .ADTV _ _ _ | .SetV _ _ | .BagV _ _ | .MapV _ _ _ _ | .ClosureV _ _ _
+  | .PropV _ _ => False
+  | _ => True
+
+/-- The equality of values, one of which is of `ScalarV`, is that of any program. -/
+theorem value_eq_scalar {O : Oracle} (hO : O.Sound) {P P' : Program} {fuel : Int} {a b : Value}
+    (h : ScalarV a ∨ ScalarV b) : O.value_eq P fuel a b = O.value_eq P' fuel a b := by
+  rw [hO.value_eq, hO.value_eq]
+  cases a <;> cases b <;> simp_all [ScalarV]
+
 /-- The predicates on the variable `x` alone, of integers and booleans. -/
 inductive PureExpr (x : Id) : Expr → Prop where
   | var : PureExpr x (.Variable x)
@@ -92,16 +112,34 @@ inductive PureExpr (x : Id) : Expr → Prop where
   | le {a b : Expr} : PureExpr x a → PureExpr x b → PureExpr x (.LessEquals a b)
   | ge {a b : Expr} : PureExpr x a → PureExpr x b → PureExpr x (.GreaterEquals a b)
   | not {a : Expr} : PureExpr x a → PureExpr x (.Not a)
-  -- the comparison with an integer, which doesn't depend on the program as that of other values
-  -- may
-  | eqInt {a : Expr} (n : Int) : PureExpr x a → PureExpr x (.Equals a (.IntegerLiteral n))
+  | times {a b : Expr} : PureExpr x a → PureExpr x b → PureExpr x (.Times a b)
+  | implies {a b : Expr} : PureExpr x a → PureExpr x b → PureExpr x (.Implies a b)
+  /-- an equality of which a side is of `scalarOut`, so that it compares no values of datatypes,
+  which the equalities of programs may define -/
+  | eq {a b : Expr} : PureExpr x a → PureExpr x b → scalarOut a = true ∨ scalarOut b = true →
+      PureExpr x (.Equals a b)
   | assume {a b : Expr} : PureExpr x a → PureExpr x b → PureExpr x (.Assume a b)
 
 variable {O : Oracle}
 
+/-- An expression of `scalarOut` evaluates to a value of `ScalarV`. -/
+theorem eval_scalarOut {Q : Program} {env : Env} {fuel : Int} {e : Expr} (h : scalarOut e = true)
+    {w : Value} (hw : eval O Q fuel env e = .Ok w) : ScalarV w := by
+  cases e <;> (try simp [scalarOut] at h)
+  all_goals
+    simp only [eval, eval_bool] at hw
+    revert hw
+    repeat' split
+    all_goals (try simp only [arith_plus, arith_minus, arith_times, real, bv])
+    all_goals (repeat' split)
+    all_goals first
+      | (intro hw; injection hw with hw; subst hw; trivial)
+      | (intro hw; cases hw)
+      | (simp)
+
 /-- A predicate on `x` evaluates alike in any program, whatever the other variables. -/
-theorem eval_pure (hO : O.Sound) {Q Q' : Program} {x : Id} {v : Value} {p : Expr} (h : PureExpr x p)
-    (fuel : Int) (t t' : List TypeBinding) (vs vs' : List Binding) :
+theorem eval_pure (hO : O.Sound) {Q Q' : Program} {x : Id} {v : Value} {p : Expr}
+    (h : PureExpr x p) (fuel : Int) (t t' : List TypeBinding) (vs vs' : List Binding) :
     eval O Q fuel (.Env t (.Binding x v :: vs)) p =
       eval O Q' fuel (.Env t' (.Binding x v :: vs')) p := by
   induction h with
@@ -110,16 +148,27 @@ theorem eval_pure (hO : O.Sound) {Q Q' : Program} {x : Id} {v : Value} {p : Expr
   | bool b => simp [eval]
   | plus _ _ iha ihb => simp only [eval, iha, ihb]
   | minus _ _ iha ihb => simp only [eval, iha, ihb]
+  | times _ _ iha ihb => simp only [eval, iha, ihb]
   | lt _ _ iha ihb => simp only [eval, iha, ihb]
   | gt _ _ iha ihb => simp only [eval, iha, ihb]
   | le _ _ iha ihb => simp only [eval, iha, ihb]
   | ge _ _ iha ihb => simp only [eval, iha, ihb]
   | not _ iha => simp only [eval, eval_bool, iha]
-  | eqInt n _ iha =>
-    simp only [eval, iha]
-    split <;> try rfl
-    rw [hO.value_eq, hO.value_eq]
+  | implies _ _ iha ihb => simp only [eval, eval_bool, iha, ihb]
   | assume _ _ iha ihb => simp only [eval, eval_bool, iha, ihb]
+  | @eq a b _ _ hs iha ihb =>
+    simp only [eval, ← iha, ← ihb]
+    cases ha : eval O Q fuel (.Env t (.Binding x v :: vs)) a with
+    | Ok wa =>
+      cases hb : eval O Q fuel (.Env t (.Binding x v :: vs)) b with
+      | Ok wb =>
+        simp only
+        rw [value_eq_scalar hO (P' := Q') (by
+          rcases hs with hs | hs
+          · exact .inl (eval_scalarOut hs ha)
+          · exact .inr (eval_scalarOut hs hb))]
+      | _ => rfl
+    | _ => rfl
 
 /-- A predicate on `x` that is not a suspended proposition evaluates to no suspended
 proposition. -/
@@ -129,7 +178,7 @@ theorem eval_pure_np {Q : Program} {x : Id} {v : Value} {p : Expr} (h : PureExpr
     ∀ t e, w ≠ .PropV t e := by
   induction h generalizing w with
   | var => simp [eval, env_vars, lookup_var] at hw; subst hw; exact hv
-  | not _ =>
+  | not _ | implies _ _ | eq _ _ _ =>
     simp only [eval, eval_bool] at hw
     repeat' split at hw
     all_goals (try cases hw); all_goals (intro _ _ h; cases h)
@@ -139,7 +188,7 @@ theorem eval_pure_np {Q : Program} {x : Id} {v : Value} {p : Expr} (h : PureExpr
     all_goals (try cases hw)
     exact ihb hw
   | _ =>
-    simp only [eval, arith_plus, arith_minus] at hw
+    simp only [eval, arith_plus, arith_minus, arith_times] at hw
     repeat' split at hw
     all_goals (try cases hw)
     all_goals (try (simp only [real] at hw; repeat' split at hw) <;> try cases hw)
@@ -717,7 +766,7 @@ theorem has_type_same (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Ps P : Prog
     all_goals (rw [hO.has_type, hO.has_type] <;> try pwf)
   | @refine x t p ht hp ih =>
     intro hC
-    have e := fun fuel => eval_pure hO (O := O) (Q := Ps) (Q' := P) (v := v) hp fuel tenv tenv'
+    have e := fun fuel => eval_pure (O := O) (Q := Ps) (Q' := P) (v := v) hO hp fuel tenv tenv'
       vars vars'
     (rw [hO.has_type, hO.has_type] <;> try pwf)
     simp only [ih vars vars' hC, env_bind]
