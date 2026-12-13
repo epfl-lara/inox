@@ -2100,6 +2100,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           simp only [wits, List.mem_append] at hw
           have hE' := envOk_wctx (ω := ω) hO hTW hCg hty hE hp hbs (fun p hp' => hw p (.inl hp'))
           obtain ⟨v, hvs, hvt⟩ := one_param hO hTW hp
+          have hvt := Inox.Local.has_type_uncapture hO hTW hvt
           have hkv : WitL S.ctors C env' (k, v) :=
             hw (k, v) (.inl (by rw [hvs]; simp [named, hk]))
           obtain ⟨hvI, hparts⟩ := refChain_types hO hTW T rs hrs hvt

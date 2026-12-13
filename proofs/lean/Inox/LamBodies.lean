@@ -27,7 +27,7 @@ namespace Inox.LamBodies
 set_option linter.unusedSectionVars false
 open Inox.Semantics Inox.Simplified Inox.Closures Inox.Steps.RenameLam Inox.Steps.Quant
 open Inox.Steps.Drop Inox.Scoped Inox.Bridge
-open Inox.Joined (capsOf not_mem_capsOf bind_all_len)
+open Inox.Joined (capsOf not_mem_capsOf bind_all_length)
 
 /-! ## Expressions that `feval` evaluates as `eval` -/
 

@@ -26,7 +26,7 @@ namespace Inox.Steps.RenameLam
 
 set_option linter.unusedSectionVars false
 open Inox.Semantics Inox.Simplified Inox.Steps.Quant Inox.Steps.Drop Inox.Scoped Inox.Merged
-open Inox.Joined (capsOf esubsts_eval bind_all_len not_mem_capsOf)
+open Inox.Joined (capsOf esubsts_eval bind_all_length not_mem_capsOf)
 open Inox.Lowered (exprEq exprEq_eq)
 
 /-- The parameters `ps'` are those of `ps` renamed, of the same types, and the body `b'` is `b`
@@ -135,7 +135,7 @@ theorem apply_lamRenS (hO : O.Sound) {prs : List (Id × Id)} {ps ps' : List Para
     rw [h1, h2, h3]
   · have hn : ∀ {ids : List Id}, ws.length ≠ ids.length → ∀ {X : Result (List Binding)},
         bind_all ids ws = X → ∀ bs, X ≠ .Ok bs := fun hne _ hX bs hb =>
-      hne (bind_all_len (hX.trans hb))
+      hne (bind_all_length (hX.trans hb))
     split
     · next bs hb => exact absurd hb (hn hl rfl bs)
     · split

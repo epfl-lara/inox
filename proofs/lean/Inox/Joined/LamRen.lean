@@ -144,7 +144,7 @@ def lamRen (ps : List Param) (b : Expr) (ps' : List Param) (b' : Expr) : Bool :=
     inScope (xs ++ C) b && inScope (ys ++ C) b' &&
     C.all (fun x => occurs_free x (.Lambda ps b) && occurs_free x (.Lambda ps' b'))
 
-theorem bind_all_len : ∀ {ids : List Id} {ws : List Value} {bs : List Binding},
+theorem bind_all_length : ∀ {ids : List Id} {ws : List Value} {bs : List Binding},
     bind_all ids ws = .Ok bs → ws.length = ids.length
   | [], [], _, _ => rfl
   | [], _ :: _, _, h => by simp [bind_all] at h
@@ -152,7 +152,7 @@ theorem bind_all_len : ∀ {ids : List Id} {ws : List Value} {bs : List Binding}
   | _ :: ids, _ :: ws, bs, h => by
     simp only [bind_all] at h
     split at h
-    · next bs' hb => simp [bind_all_len hb]
+    · next bs' hb => simp [bind_all_length hb]
     · cases h
     · cases h
 
@@ -219,7 +219,7 @@ theorem apply_lamRen (hO : O.Sound) {ps ps' : List Param} {b b' : Expr}
     rw [h1, h2, h3]
   · have hn : ∀ {ids : List Id}, ws.length ≠ ids.length → ∀ {X : Result (List Binding)},
         bind_all ids ws = X → ∀ bs, X ≠ .Ok bs := fun hne _ hX bs hb =>
-      hne (bind_all_len (hX.trans hb))
+      hne (bind_all_length (hX.trans hb))
     split
     · next bs hb => exact absurd hb (hn hl rfl bs)
     · split
