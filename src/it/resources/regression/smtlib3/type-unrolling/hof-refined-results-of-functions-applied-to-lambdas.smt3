@@ -1,0 +1,30 @@
+; Refined results of applications of function variables whose parameters are functions, applied
+; to function variables and to lambdas. Where a lambda is passed, the certificate reads the
+; function variables as typed function values applied by a dispatcher.
+(set-option :assume-checked false)
+
+(declare-const f (-> Int Int))
+(declare-const F (-> (-> Int Int) (! Int :var r :restrict (< 0 r))))
+(declare-const G (-> (-> Int Int) (! Int :var n :restrict (< 0 n)) (! Int :var r :restrict (< n r))))
+(declare-const H (-> (-> Int Bool) Bool (! Int :var r :restrict (< 0 r))))
+
+; applied to a function variable
+(push 1)
+(assert (= (F f) 0))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; applied to a function variable, of a dependent type
+(push 1)
+(assert (= (G f 2) 1))
+(set-info :status unsat)
+(check-sat)
+(pop 1)
+
+; applied to a lambda
+(push 1)
+(assert (= (H (lambda ((x Int)) (< 0 x)) true) 0))
+(set-info :status unsat)
+(check-sat)
+(pop 1)

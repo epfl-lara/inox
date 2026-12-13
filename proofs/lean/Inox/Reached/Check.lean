@@ -1085,6 +1085,11 @@ def RaOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (
 theorem raOk_nil (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
     (env : Env) : RaOk G O P D S env [] := fun _ he => by cases he
 
+theorem raOk_append {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+    {env : Env} {Ra Ra' : List AppRef} (h : RaOk G O P D S env Ra) (h' : RaOk G O P D S env Ra') :
+    RaOk G O P D S env (Ra ++ Ra') := fun e he =>
+  (List.mem_append.mp he).elim (h e) (h' e)
+
 theorem raOk_filter {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     {env : Env} {Ra : List AppRef} {f : AppRef → Bool} (h : RaOk G O P D S env Ra) :
     RaOk G O P D S env (Ra.filter f) := fun e he => h e (List.mem_filter.mp he).1
