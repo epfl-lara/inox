@@ -526,12 +526,10 @@ section Congruence
 variable {O : Oracle} {Ps : Program} {S : LSig} {C : Codes} {Cd : Id → Value → Prop}
   {Dm : Id → List Value → Prop}
 
-/-- Where the codes are classes, the values of the code kinds are applied as the semantics
-applies them, and the dispatchers are of arguments and results of the kinds of `FK`, the codes
+/-- Where the codes are classes and the dispatchers are of arguments and results of the kinds of `FK`, the codes
 are a congruence for the applications through the dispatchers. -/
 theorem appCongr_classes (hO : O.Sound) (hR : O.Respects) (hF : Faithful S.kinds Cd S.ctors C)
     (hT : AppTyped O Ps S C Cd Dm)
-    (hPure : ∀ g w, Cd g w → ∀ n vs, fapply noGraph O Ps n w vs = apply O Ps n w vs)
     (hK : ∀ g ks k, S.apps g = some (ks, k) → FKs ks = true ∧ FK k = true) :
     AppCongr O Ps S C Cd Dm := by
   intro g ks k hg j B hj w1 w2 vs1 vs2 vs' fuel1 fuel2 r1 r2 hw1 hw2 hB1 hB2 hvs1 hvs2 hd1 hd2
@@ -543,8 +541,8 @@ theorem appCongr_classes (hO : O.Sound) (hR : O.Respects) (hF : Faithful S.kinds
     (Inox.FMono.fapply_mono_all hO (Int.le_max_left _ _) w1 vs1).ok hr1
   have m2 : fapply noGraph O Ps (max fuel1 fuel2) w2 vs2 = .Ok r2 :=
     (Inox.FMono.fapply_mono_all hO (Int.le_max_right _ _) w2 vs2).ok hr2
-  rw [hPure g w1 hw1] at m1
-  rw [hPure g w2 hw2] at m2
+  replace m1 := Inox.FMono.fapply_sound m1
+  replace m2 := Inox.FMono.fapply_sound m2
   have hs := (Inox.Classes.apply_same (P := Ps) hR (max fuel1 fuel2) hw hv).rr
   rw [m1, m2] at hs
   have hs' : Same r1 r2 := hs

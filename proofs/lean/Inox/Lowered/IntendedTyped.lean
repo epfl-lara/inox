@@ -13,7 +13,9 @@ The function values of the code kind of a dispatcher `g` are the closures of the
 `Tg g` of the input that `g` applies (`TypedCd`). Applied to arguments of the types of the
 parameters of `Tg g`, they give results of its result type (`typed_apply`), which are of the
 kind of the dispatcher's result where that kind is the one of the type (`KT`), and have lowerings
-where every closure has a code (`appTyped_dom`). The domain typing comes from the guards of the
+where every closure has a code (`appTyped_dom`). A value of an application of the evaluator of the
+proofs is one of the semantics (`Inox.FMono.fapply_sound`), so no purity of the closures is
+needed. The domain typing comes from the guards of the
 query, so the theorem is about the arguments of the domain `typedDom`. Where the parameters are
 of types without refinements whose values are those of their kinds (`KTA`), the kinds give the
 domain typing, and the applications are typed on all arguments of their kinds
@@ -75,8 +77,6 @@ theorem typed_kind {env : Env} {Tg : Id → Option Ty} (hF : FunTys Tg) (hA : Co
 types of the parameters, give results of the kinds of the dispatchers' results, which have
 lowerings. -/
 theorem appTyped_dom {env : Env} {Tg : Id → Option Ty} (hF : FunTys Tg) (hA : CodesAll C)
-    (hPure : ∀ g w, TypedCd O Ps env Tg g w → ∀ n vs,
-      fapply noGraph O Ps n w vs = apply O Ps n w vs)
     (hK : ∀ g ks k, S.apps g = some (ks, k) → ∀ As B, Tg g = some (.FunctionType As B) →
       KT Tg k B) :
     AppTyped O Ps S C (TypedCd O Ps env Tg) (typedDom O Ps env Tg) := by
@@ -85,8 +85,8 @@ theorem appTyped_dom {env : Env} {Tg : Id → Option Ty} (hF : FunTys Tg) (hA : 
   obtain ⟨T, hT', hwT⟩ := hw
   rw [hT] at hT'
   cases hT'
-  rw [hPure g w ⟨_, hT, hwT⟩] at hr
-  exact typed_kind hO hF hA (hK g ks k hg As B hT) (typed_apply hO hwT hvs hr)
+  exact typed_kind hO hF hA (hK g ks k hg As B hT)
+    (typed_apply hO hwT hvs (Inox.FMono.fapply_sound hr))
 
 /-- Values of kinds of `KTA` are of the types of the kinds. -/
 theorem has_typed {env : Env} {Tg : Id → Option Ty} :
@@ -112,14 +112,12 @@ theorem have_typed {env : Env} {Tg : Id → Option Ty} :
 refinements, the applications through the dispatchers of the closures of their types are typed
 on all arguments of their kinds. -/
 theorem appTyped_plain {env : Env} {Tg : Id → Option Ty} (hF : FunTys Tg) (hA : CodesAll C)
-    (hPure : ∀ g w, TypedCd O Ps env Tg g w → ∀ n vs,
-      fapply noGraph O Ps n w vs = apply O Ps n w vs)
     (hK : ∀ g ks k, S.apps g = some (ks, k) → ∃ As B, Tg g = some (.FunctionType As B) ∧
       List.Forall₂ (KTA Tg) ks As ∧ KT Tg k B) :
     AppTyped O Ps S C (TypedCd O Ps env Tg) anyDom := by
   intro g ks k hg w hw vs hvs _ fuel r hr
   obtain ⟨As, B, hT, hks, hk⟩ := hK g ks k hg
-  refine appTyped_dom hO hF hA hPure (fun g' ks' k' hg' As' B' hT' => ?_) g ks k hg w hw vs hvs
+  refine appTyped_dom hO hF hA (fun g' ks' k' hg' As' B' hT' => ?_) g ks k hg w hw vs hvs
     ⟨As, B, hT, hO.det (have_typed hO hks hvs)⟩ fuel r hr
   obtain ⟨As2, B2, hT2, -, hk2⟩ := hK g' ks' k' hg'
   rw [hT'] at hT2
