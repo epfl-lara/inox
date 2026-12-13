@@ -5,7 +5,10 @@ Implemented so far: `lower` on the first-order core and on function values (appl
 through dispatchers or `mkClo` closures, lambdas, uninterpreted calls), in `Lowered/Lower.lean`,
 and `lower_lowers` (`Lowered/LowerSound.lean`). Function values still follow the `Lowers`
 encoding of today (`.code` and `.fn` kinds); replacing `mkClo` with codes is the intended-model
-stage. The check and `lower_solution` are next.
+stage. The conjunct of a constraint, under the typings and the other constraints as assumptions,
+is `lowerC` (`Lowered/Conjuncts.lean`), and it is true where the typings and the constraints of the
+input are (`lowerC_true`, `Lowered/ConjunctsSound.lean`, from `lowers_eval` through `LowSound`).
+Quantified constraints, the check and `lower_solution` are next.
 
 ## What has to be proved
 
@@ -231,9 +234,14 @@ reader, `Link.choose` and `queryOf`) show what the function has to produce, beyo
 
 ## Conjuncts
 
-An input constraint becomes the conjuncts of its expression template. `lowerC` lowers a constraint
-to the list of query conjuncts that Inox makes of it (top-level `And` split, the assumptions of the
-source lifted as `markAssumes` marks them), and `lowerCheck` checks
+The certificates show one conjunct for the constraints of an input: the first constraint, under
+the assumption of the typings of the variables and of the other constraints, `assume g1 (… (assume
+cn c1'))`, where an assumption `And [a]` is printed `a` and `true` is left out. `lowerC` gives that
+conjunct, and `lowerC_true` says that it holds, with enough fuel, where the typings and the
+constraints are Booleans that are true; what it takes of the lowering is `LowSound`, that an
+expression lowered at the kind `any` evaluates to the Boolean of the input, which `lowers_eval`
+gives (`lowSound_of_eval`). Constraints whose value is a proposition (quantified ones) are the
+quantifier stage. Then `lowerCheck` checks
 `r.query = R.final.flatMap lowerC` in the order of the templates. The function bodies are checked
 the same way: each equation of the query is the lowering of the function of the input that the
 witness names, at its instance.
