@@ -155,6 +155,6 @@ def falseQ (S : LSig) (R : InputRead) (L : Link) (D : List Data) (Sq : List Sig)
     plowN S Γ (fun e e' => lowersCheck S 1000 Γ e (lamSub L e') .prim)
       (fun e' b'' => falseB S L Γ e' b'' ||
         (wpath e).any (exprEq 1000 e') && falseQ S R L D Sq Γt ω n Γ X e' b'')
-      (fkQ R L D Sq Γt Γ X) (fkQ R L D Sq Γt Γ X) 1000 e b'
+      (fun _ => false) (fkQ R L D Sq Γt Γ X) (fkQ R L D Sq Γt Γ X) 1000 e b'
 
 end Inox.Joined

@@ -630,14 +630,17 @@ theorem called_of_reachesAll (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   obtain ⟨hσ, hty1⟩ := params_of_paramsB hty hw hp
   obtain ⟨⟨hTy, hcan⟩, -⟩ := List.forall₂_cons.mp hty1
   obtain ⟨u', hu', huT, -⟩ := value_of_typeof hS.data hB hTy hcan
-  obtain ⟨hwf, h⟩ := Inox.FMono.asmC_inv hO ha
+  obtain ⟨hwf, h⟩ := Inox.FLocal.asmC_inv hO ha
   rcases h with ⟨e, -⟩ | ⟨-, h3⟩
   · cases e
   have hwp := hwf [u']
-  have hhas : O.has_type P (.Env tys vars) u' T = true := by
+  have hhas : O.has_type P (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true)))
+      u' T = true := by
     rcases hT with rfl | rfl <;>
       (rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u' <;> simp_all [HasV])
-  have hpu : O.params_have_types P (.Env tys vars) [u'] [.Param x T] = true := by
+  have hpu : O.params_have_types P
+      (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) [u'] [.Param x T]
+      = true := by
     rw [hO.params_have_types _ _ _ _ hwp]
     simp only [hhas, Bool.true_and]
     rw [hO.params_have_types _ _ _ _ (by wf_leaf)]

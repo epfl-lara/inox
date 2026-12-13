@@ -585,7 +585,8 @@ theorem plow_sound : ∀ n,
       intro p p' h hh
       rcases plowP_succ h with ⟨a, b, a', b', rfl, rfl, hq⟩ | ⟨a, a', rfl, rfl, hq⟩ |
         ⟨ps, ps', rfl, rfl, hq⟩ | ⟨l, r, l', r', rfl, rfl, hl, hr⟩ |
-        ⟨l, r, l', r', rfl, rfl, hl, hr⟩ | ⟨ps, ps', rfl, hp', hP0, hN0, hsh⟩ | hq
+        ⟨l, r, l', r', rfl, rfl, hl, hr⟩ | ⟨a, a', rfl, rfl, hbl, hq⟩ |
+        ⟨ps, ps', rfl, hp', hP0, hN0, hsh⟩ | hq
       · -- an extensional equality that holds
         unfold extLow at hq
         split at hq
@@ -668,6 +669,19 @@ theorem plow_sound : ∀ n,
                   (hall m hm e he).2 (hasFnEq_and h1 e he) (evalShape_and h2 e he)
             · cases hb
             · cases hb
+          · cases hh
+        · cases hh
+        · cases hh
+      · -- the negation of an expression whose values are Booleans
+        rw [ftruthA] at hh
+        split at hh
+        · next b hb =>
+          cases b
+          · have ha := Inox.FMono.ftruth_bool hb (hBl a hbl)
+            have hna : fevalA A noGraph O P f env (.Not a) = .Ok (.BoolV true) := by
+              rw [fevalA]; simp only [feval_boolA, ha]; rfl
+            obtain ⟨N, hN⟩ := hB _ _ hq (Inox.FMono.ftruth_of_bool hna)
+            exact ⟨N, fun m hm => ⟨.bool (hN m hm), fun _ _ => hN m hm⟩⟩
           · cases hh
         · cases hh
         · cases hh

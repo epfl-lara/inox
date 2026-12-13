@@ -487,7 +487,8 @@ theorem falseQ_sound :
         (fun k v w v' w' a b a' b' m hf _ hv hw h ha hb =>
           extP_kind (L := L) hO hE (fkQ_kind hf) hv hw h ha hb)
         (fun k k' v w v' w' a b a' b' m hf hf' hc hv hw h ha hb =>
-          extN_kind hO hE (fkQ_kind hf) (fkQ_kind hf') hc hv hw h ha hb) hHF 1000).2.1 e b' h he
+          extN_kind hO hE (fkQ_kind hf) (fkQ_kind hf') hc hv hw h ha hb)
+        (fun _ h => by cases h) hHF 1000).2.1 e b' h he
 
 end Sound
 
