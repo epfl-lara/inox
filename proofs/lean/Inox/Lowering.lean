@@ -601,19 +601,23 @@ def inlinedEquality : String := "inlined-equality!"
 /-- The lowering of the source `s` and of its `where`: a symbol of the template that the left of a
 pair names is kept. The application of the equality symbol of a sort means the call of the
 equality function of the sort, which the session doesn't have: its body, at the sorts and the
-arguments of the call, marked as such (`inlinedEquality`). -/
+arguments of the call, marked as such (`inlinedEquality`), where the session can lower it. -/
 def lowerSource (s : Source) : Lower Source := do
   let equalityCall (r : Sexp) : Bool := match keyed r, r with
     | some (.atom f, _, _), _ => t.equalities.contains f
     | _, .expr (.atom f :: _) => t.equalities.contains f
     | _, _ => false
-  let pairs ← s.meanings.mapM fun (l, r) => do
+  let pairs ← s.meanings.filterMapM fun (l, r) => do
     match l with
-    | .atom _ => pure (l, ← t.lower {} r)
+    | .atom _ => pure (some (l, ← t.lower {} r))
     | _ =>
       if equalityCall r then
-        pure (← t.lower {} l, .expr [.atom inlinedEquality, ← t.lower {} (← t.defined r [])])
-      else pure (← t.lower {} l, ← t.lower {} r)
+        -- a body that the session can't lower, such as one that calls functions that the
+        -- solver never unfolded, isn't needed: no clause then states it
+        match t.defined r [] >>= t.lower {} with
+        | .ok body => pure (some (← t.lower {} l, .expr [.atom inlinedEquality, body]))
+        | .error _ => pure none
+      else pure (some (← t.lower {} l, ← t.lower {} r))
   match s with
   | .function call body _ => pure (.function (← t.lower {} call) (← t.lower {} body) pairs)
   | .definition call names _ => pure (.function (← t.lower {} call) (← t.lower {} (← t.defined call names)) pairs)

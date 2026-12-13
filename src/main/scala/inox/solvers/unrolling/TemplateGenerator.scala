@@ -72,13 +72,9 @@ trait TemplateGenerator { self: Templates =>
     * where it doesn't, and never unfolds the body, which only computes the same result (as the
     * equalities of bags and sets do, recursively, so that they evaluate): unfolding it would add
     * the clauses of a second definition to every check, and a model would only be accepted once
-    * it is unrolled through them. The evaluator still runs the body.
-    *
-    * Certificates still unfold these calls: their sessions only have instances of the functions
-    * that the solver unfolds, and the checkers mean the equality symbol of a sort by the body of
-    * its equality function. */
+    * it is unrolled through them. The evaluator still runs the body. */
   private val exactlyTypedCache: MutableMap[Identifier, Boolean] = MutableOrderedMap.empty
-  protected def exactlyTyped(tfd: TypedFunDef): Boolean = !modes.partialFunctions && !loggingRules &&
+  protected def exactlyTyped(tfd: TypedFunDef): Boolean = !modes.partialFunctions &&
     exactlyTypedCache.getOrElseUpdate(tfd.id, getFunction(tfd.id).returnType match {
       case RefinementType(r, pred) if r.getType == BooleanType() =>
         val fd = getFunction(tfd.id)
