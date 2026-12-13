@@ -142,19 +142,19 @@ def wpath : Expr → List Expr
 `QF`, where the parameters of its quantifiers are the variables of the query that witness them
 (`ω`), and `X` are the parameters of the quantifiers around `e`. -/
 def falseQ (S : LSig) (R : InputRead) (L : Link) (D : List Data) (Sq : List Sig)
-    (Γt : List (Id × Ty)) (ω : List (Id × Id)) :
+    (Γt : List (Id × Ty)) (cg : List (Ty × Id)) (ω : List (Id × Id)) :
     Nat → (Id → Option (Expr × LK)) → List Id → Expr → Expr → Bool
   | 0, _, _, _, _ => false
   | n + 1, Γ, X, e, b' => falseB S L Γ e b' ||
     (match e with
-    | .Forall ps body => falseQ S R L D Sq Γt ω n (wctx Γ ω ps) (param_ids ps ++ X) body b'
+    | .Forall ps body => falseQ S R L D Sq Γt cg ω n (wctx Γ cg ω ps) (param_ids ps ++ X) body b'
     | _ => false) ||
     (match b' with
-    | .Implies (.BooleanLiteral true) b'' => falseQ S R L D Sq Γt ω n Γ X e b''
+    | .Implies (.BooleanLiteral true) b'' => falseQ S R L D Sq Γt cg ω n Γ X e b''
     | _ => false) ||
     plowN S Γ (fun e e' => lowersCheck S 1000 Γ e (lamSub L e') .prim)
       (fun e' b'' => falseB S L Γ e' b'' ||
-        (wpath e).any (exprEq 1000 e') && falseQ S R L D Sq Γt ω n Γ X e' b'')
+        (wpath e).any (exprEq 1000 e') && falseQ S R L D Sq Γt cg ω n Γ X e' b'')
       (fun _ => false) (fkQ R L D Sq Γt Γ X) (fkQ R L D Sq Γt Γ X) 1000 e b'
 
 end Inox.Joined

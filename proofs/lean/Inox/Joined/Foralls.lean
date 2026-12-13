@@ -2673,7 +2673,7 @@ theorem conjNegs_topEx : ∀ {n : Nat} {q e : Expr}, e ∈ conjNegs n q → e �
 
 /-- The names of the witnesses that the query leaves out (`ωg`), with their types. -/
 def Link.gkeys (L : Link) (R : InputRead) : List (Id × Ty) :=
-  (Link.exs R).flatMap (witKeysC R.funs L.ωg)
+  (Link.exs R).flatMap (witKeysC R.funs (L.wg R) L.ωg)
 
 /-- Whether the variable `y` of the query, which witnesses a parameter of a sort, witnesses one
 of a negated quantifier that is a conjunct of a constraint of the input, which then has a
@@ -3723,7 +3723,7 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
         plowP S Γ (fun e e' =>
             holdsCheck S R.sorted (qdOf R r L) M Γ (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 e (lamSub L e'))
           (fun e e' => R.extEq && (Link.exs R).any (exprEq 1000 e) &&
-            falseQ S R L D (sigsR r) Γt (L.ω ++ L.ωg) 1000 Γ [] e e' &&
+            falseQ S R L D (sigsR r) Γt (L.wg R) (L.ω ++ L.ωg) 1000 Γ [] e e' &&
             (L.gkeys R).all fun (y, _) => !occurs_free y e')
           (boolExpr R.funs) (fkX R L D (sigsR r) Γt) (fkX R L D (sigsR r) Γt) 1000 q q') ||
       R.extEq && witDefOk R L W Γt Qt q') &&

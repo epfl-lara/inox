@@ -7099,12 +7099,12 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
     have hgnd' := of_decide_eq_true hgnd
     rw [List.map_append] at hgnd'
     have hAWgsub : List.Sublist (AWg.map Prod.fst) ((L.gkeys R).map Prod.fst) :=
-      flatMap_sub fun e _ => witsC_sub O L.ωg _ e
+      flatMap_sub fun e _ => witsC_sub O (L.wg R) L.ωg _ e
     have hAWgnd : (AWg.map Prod.fst).Nodup := hAWgsub.nodup (List.nodup_append.mp hgnd').2.1
     have hAWgty : ∀ p ∈ AWg, ∃ T, (p.1, T) ∈ L.gkeys R ∧ AWitV O R.program p.2 T := by
       intro p hp
       obtain ⟨e, he, hp⟩ := List.mem_flatMap.mp hp
-      obtain ⟨T, hT, hw⟩ := witsC_ty hO hTW L.ωg _ e p hp
+      obtain ⟨T, hT, hw⟩ := witsC_ty hO hTW (L.wg R) L.ωg _ e rfl p hp
       exact ⟨T, List.mem_flatMap.mpr ⟨e, he, hT⟩, hw⟩
     have hAWgnone : ∀ y, (L.gkeys R).lookup y = none → AWg.lookup y = none := by
       intro y hy
@@ -7764,7 +7764,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
         exact ⟨max fuel B', fun f hf => hm f hf⟩
       -- the negated quantifiers are lowered to expressions that don't hold
       have hHF : ∀ e e', (R.extEq && (Link.exs R).any (Inox.Lowered.exprEq 1000 e) &&
-            falseQ (L.sig R) R L (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (L.ω ++ L.ωg) 1000 (L.ctx R) [] e e' &&
+            falseQ (L.sig R) R L (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (L.wg R) (L.ω ++ L.ωg) 1000 (L.ctx R) [] e e' &&
             (L.gkeys R).all fun (y, _) => !occurs_free y e') = true →
           ftruthA (asmC noGraph O R.program) noGraph O R.program (max f0 0) (Env.Env [] bs) e =
             .Ok false →
@@ -7824,10 +7824,10 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
           · rw [ctxVar_free hz hz']
             exact ctxVar_bound hz (h4 f hf)
         have hσG := hσX (bs' ++ gb) fun y hy => lookup_app_ok (hl' y hy)
-        have hWG : ∀ e ∈ Link.exs R, ∀ p ∈ witsC O R.program (L.ω ++ L.ωg) (Env.Env [] bs) e,
+        have hWG : ∀ e ∈ Link.exs R, ∀ p ∈ witsC O R.program (L.wg R) (L.ω ++ L.ωg) (Env.Env [] bs) e,
             WitL (L.sig R).ctors (codes cd) (Env.Env [] (bs' ++ gb)) p := by
           intro e he p hp
-          rcases witsC_app O R.program L.ω L.ωg _ e p hp with hp | hp
+          rcases witsC_app O R.program (L.wg R) L.ω L.ωg _ e p hp with hp | hp
           · obtain ⟨v', h1, h2⟩ := hW e he p hp
             exact ⟨v', lookup_app_ok h1, h2⟩
           · have hpA : p ∈ AWg := List.mem_flatMap.mpr ⟨e, he, hp⟩
@@ -7846,20 +7846,22 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
               | none => rfl
               | some U => exact absurd (hwg _ _ hw) hgn
             have hv : awVal cd R L (AW ++ AWg) p.1 = p.2 := by
-              rcases hwv with hwv | ⟨s, tps, E, hs, -⟩
+              rcases hwv with hwv | ⟨s, tps, E, hs, -⟩ | hwv
               · obtain ⟨y, w⟩ := p
                 cases w <;> simp only [WitV] at hwv
                 simp only [awVal, List.lookup_append, hAWnone _ hwn, Option.none_or,
                   lookup_nodup hAWgnd hpA]
                 rfl
               · cases hs
+              · obtain ⟨⟨_, _, hfs⟩ | ⟨_, _, hfs⟩, -⟩ := hwv <;> cases hfs
             refine witL_of_eq ?_ ?_
             · simp only [env_vars]; rw [hlgo _ hk, hv]
-            · rcases hwv with hwv | ⟨s, tps, E, hs, -⟩
+            · rcases hwv with hwv | ⟨s, tps, E, hs, -⟩ | hwv
               · obtain ⟨y, w⟩ := p
                 cases w <;> simp only [WitV] at hwv
                 rfl
               · cases hs
+              · obtain ⟨⟨_, _, hfs⟩ | ⟨_, _, hfs⟩, -⟩ := hwv <;> cases hfs
         have hL0G : ∀ e e' k, fkA R L (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) e e' k = true → ∀ v,
             fevalA (asmC noGraph O R.program) noGraph O R.program 0 (Env.Env [] bs) e = .Ok v →
             ∃ v', RelK O R.program (kindTys R L) k v v' ∧ ∃ N : Int, ∀ m, N ≤ m →
@@ -8040,7 +8042,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
           · simp only [fevalA, env_vars]
             exact lookup_app_ok (hl' c hcm)
         obtain rfl := Inox.Lowered.exprEq_eq _ _ _ hee
-        obtain ⟨N, hN⟩ := falseQ_sound hO hTW hE hLowG hσG hL0G hLc hLcC 1000 _ [] bs _ e' (max f0 0)
+        obtain ⟨N, hN⟩ := falseQ_sound hO hTW hE hCgW hLowG hσG hL0G hLc hLcC 1000 _ [] bs _ e' (max f0 0)
           (le_max_right _ _) hEnvG (fun _ _ => rfl) hq hh fun p hp => hWG _ he0 p (by
             cases e <;> first | simpa [witsC] using hp | simp [wits] at hp)
         refine ⟨N, fun m hm => nf_local (hN m hm) (hag e' fun z hz hzg => ?_)⟩
@@ -8453,8 +8455,8 @@ theorem final_interps : InputRead.final { R with interps := is } = R.final := rf
 theorem typings_interps : typings { R with interps := is } = typings R := rfl
 theorem exs_interps : Link.exs { R with interps := is } = Link.exs R := rfl
 theorem falseQ_interps (S : LSig) (L : Link) (D : List Data) (Sq : List Sig)
-    (Γt : List (Id × Ty)) (ω : List (Id × Id)) :
-    falseQ S { R with interps := is } L D Sq Γt ω = falseQ S R L D Sq Γt ω := by
+    (Γt : List (Id × Ty)) (cg : List (Ty × Id)) (ω : List (Id × Id)) :
+    falseQ S { R with interps := is } L D Sq Γt cg ω = falseQ S R L D Sq Γt cg ω := by
   funext n
   induction n with
   | zero => rfl

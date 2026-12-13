@@ -149,8 +149,8 @@ theorem ftruth_not_of_propNot {O : Oracle} {P : Program} {n : Int} {env : Env} {
   exact Inox.FMono.ftruth_of_bool (by simp only [fevalA, feval_boolA, ha]; rfl)
 
 /-- The propositions of `wpath e` have witnesses among those of `e`. -/
-theorem wits_wpath {O : Oracle} {P : Program} {ω : List (Id × Id)} {env : Env} (e e' : Expr)
-    (h : e' ∈ wpath e) : ∀ p ∈ wits O P ω env e', p ∈ wits O P ω env e := by
+theorem wits_wpath {O : Oracle} {P : Program} {cg : List (Ty × Id)} {ω : List (Id × Id)} {env : Env} (e e' : Expr)
+    (h : e' ∈ wpath e) : ∀ p ∈ wits O P cg ω env e', p ∈ wits O P cg ω env e := by
   revert h
   fun_induction wpath e
   next l r ih =>
@@ -320,9 +320,12 @@ theorem fkA_target {R : InputRead} {L : Link} {D : List Data} {S : List Sig} {Γ
 section Sound
 
 variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {L : Link}
-  {D : List Data} {Sq : List Sig} {Γq : List (Id × Ty)} {ω : List (Id × Id)} {C : Codes}
+  {D : List Data} {Sq : List Sig} {Γq : List (Id × Ty)} {cg : List (Ty × Id)} {ω : List (Id × Id)} {C : Codes}
   {Cd : Id → Value → Prop} {B : Int} {vars0 : List Binding} {env' : Env}
   (hO : O.Sound) (hTW : O.TypingWF Ps) (hE : IsExt Ps)
+  -- the codes of the function values that witness parameters are those of `cg`
+  (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
+    O.has_type Ps (.Env [] vars) v U = true → Cd g v)
   -- the lowering of Boolean expressions is sound
   (hLow : ∀ Γ env e e' fuel r, 0 ≤ fuel → env_types env = [] →
     EnvOk G O Pq S.ctors C S.kinds Cd B Γ env env' →
@@ -353,16 +356,16 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
     ∃ v', RelK O Ps (kindTys R L) (.code h)
         (.ClosureV ps b (capture (.Env [] vars) (.Lambda ps b))) v' ∧
       ∃ N, ∀ m, N ≤ m → feval G O Pq m env' (.Variable c) = .Ok v')
-include hO hTW hE hLow hσ hL0 hLc hLcC
+include hO hTW hE hCg hLow hσ hL0 hLc hLcC
 
 /-- The lowering of negated quantifiers over propositions is sound. -/
 theorem falseQ_sound :
     ∀ (n : Nat) (Γ : Id → Option (Expr × LK)) (X : List Id) (vars : List Binding) (e b' : Expr)
       (fuel : Int), 0 ≤ fuel → EnvOk G O Pq S.ctors C S.kinds Cd B Γ (.Env [] vars) env' →
       (∀ x, x ∉ X → lookup_var vars x = lookup_var vars0 x) →
-      falseQ S R L D Sq Γq ω n Γ X e b' = true →
+      falseQ S R L D Sq Γq cg ω n Γ X e b' = true →
       ftruth noGraph O Ps fuel (.Env [] vars) e = .Ok false →
-      (∀ p ∈ wits O Ps ω (.Env [] vars) e, WitL S.ctors C env' p) →
+      (∀ p ∈ wits O Ps cg ω (.Env [] vars) e, WitL S.ctors C env' p) →
       ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m b'
   | 0, _, _, _, _, _, _, _, _, _, h, _, _ => by simp [falseQ] at h
   | n + 1, Γ, X, vars, e, b', fuel, h0, hEo, hX, h, he, hw => by
@@ -398,7 +401,7 @@ theorem falseQ_sound :
         simp only [Env.Env.injEq] at htv
         obtain ⟨rfl, rfl⟩ := htv
         simp only [wits, List.mem_append] at hw
-        have hE' := envOk_wctx (ω := ω) hO hTW hEo hp hbs (fun p hp' => hw p (.inl hp'))
+        have hE' := envOk_wctx (ω := ω) hO hTW hCg (by simp [capture, env_types]) hEo hp hbs (fun p hp' => hw p (.inl hp'))
         rw [hx] at hb hw
         refine falseQ_sound n _ _ _ body b' Nw hNw hE' ?_ h hb
           (fun p hp' => hw p (.inr (.inr hp')))
@@ -473,7 +476,7 @@ theorem falseQ_sound :
         obtain ⟨B', hB'⟩ := hLow Γ _ a (lamSub L a') fuel true h0 rfl hEo ha hh
         exact ⟨max B' 1, fun m hm => hσ _ _ _ (by omega) (hB' m (le_trans (le_max_left _ _) hm))⟩
       have hHF : ∀ a a', (falseB S L Γ a a' ||
-            (wpath e).any (exprEq 1000 a) && falseQ S R L D Sq Γq ω n Γ X a a') = true →
+            (wpath e).any (exprEq 1000 a) && falseQ S R L D Sq Γq cg ω n Γ X a a') = true →
           ftruthA (asmC noGraph O Ps) noGraph O Ps fuel (.Env [] vars) a = .Ok false →
           ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m a' := by
         intro a a' ha hh
