@@ -363,6 +363,28 @@ The integers of the function values are a parameter of the bridge (`FunCodes`):
 any coding that gives the equivalent values one integer. By default the code of
 a function value (`funCode`) is the integer of its class.
 
+### The oracle of the semantics ([`Intended.lean`](../Inox/Intended.lean))
+
+The theorems hold of any oracle with `Oracle.Sound`, `Oracle.Respects` and
+`Oracle.TypingWF`. `Intended.lean` builds the one that the semantics means,
+`Oracle.intended`, and proves the three:
+
+- its equality of values, and the lookups in sets, bags and maps that it makes,
+  are defined by recursion on the values, with the custom equalities of sorts
+  called through oracles of smaller fuels; evaluation at a fuel reads the
+  oracle only up to that fuel (`eval_agree`), which makes these the functions
+  that the semantics defines (`Oracle.base_soundRest`);
+- its answers to the questions are those that their definitions determine, so
+  it is sound and answers `true` only to well-founded questions
+  (`Oracle.intended_sound`, `Oracle.intended_typingWF`);
+- it answers alike on equivalent values, by induction on the fuel with
+  `call_respects` (`Oracle.intended_respects`).
+
+It is the only one: an oracle sound on the functions that aren't questions is
+`Oracle.base` with some answers (`Oracle.SoundRest.eq_base`), and a sound oracle
+gives each well-founded question the answer of `Oracle.intended`
+(`Oracle.Sound.answer_intended`).
+
 ### Dispatchers and equality ([`Applied.lean`](../Inox/Applied.lean))
 
 **Applications.** In the bridge, an application of a function value is a call

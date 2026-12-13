@@ -49,17 +49,20 @@ does.
   is not read. So does a certificate outside the fragment of `sourceCheck`
   (functions of `Unit`, the constant arrays that Logos reads as declared
   symbols).
-- **The hypotheses on Logos and on the oracle.** The theorems take the
+- **The hypotheses on Logos.** The theorems take the
   soundness of Logos (`LogosSound`) and that its evaluation preserves types
   (`LogosTyping`), which [`Inox/Closed.lean`](../Inox/Closed.lean) discharges
-  with the proofs of Logos; and of the oracle of the semantics, which answers
-  for the quantifiers over values and for typing, that it answers as the
-  semantics defines (`O.Sound`), that its answers respect the equivalence of
-  function values (`O.Respects`), and that it answers `true` only to
-  well-founded questions of typing (`O.TypingWF`). The oracle of determined
-  answers has the first, where the rest of the oracle is sound, and the last
-  (`Oracle.sound_detAnswer`, `Oracle.typingWF_detAnswer`); no theorem yet
-  gives an oracle with the three.
+  with the proofs of Logos. They also take an oracle of the semantics, which
+  answers for the quantifiers over values and for typing, that answers as the
+  semantics defines (`O.Sound`), alike on equivalent function values
+  (`O.Respects`), and `true` only to well-founded questions of typing
+  (`O.TypingWF`). These are not hypotheses on the certificate:
+  [`Inox/Intended.lean`](../Inox/Intended.lean) builds the oracle that the
+  semantics means (`Oracle.intended`) and proves the three, and that every
+  sound oracle agrees with it on the well-founded questions
+  (`Oracle.Sound.answer_intended`); `no_input_solution_intended`
+  ([`Inox/Joined/Oracle.lean`](../Inox/Joined/Oracle.lean)) is
+  `no_input_solution` of that oracle, with no hypothesis on it.
 - **Longer cycles of `Enables` rules.** A cycle where a target reaches a
   definition that enables it only through other definitions or targets
   (`bs := (and d s)`, `(=> m s)`, `(=> bs2 m)`, `bs2 := (and d2 x)`,
