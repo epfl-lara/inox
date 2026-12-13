@@ -66,6 +66,32 @@ trait TemplateGenerator { self: Templates =>
     case _ => None
   }
 
+  /** Whether the type of the result of the Boolean function `tfd` says what its result is, of every
+    * call: `{ r | r == p }`, where `p` doesn't call `tfd` back and the typing holds of all arguments
+    * (see [[typingByTruth]]). The solver then reasons with `p` and `!p` where the call holds and
+    * where it doesn't, and never unfolds the body, which only computes the same result (as the
+    * equalities of bags and sets do, recursively, so that they evaluate): unfolding it would add
+    * the clauses of a second definition to every check, and a model would only be accepted once
+    * it is unrolled through them. The evaluator still runs the body.
+    *
+    * Certificates still unfold these calls: their sessions only have instances of the functions
+    * that the solver unfolds, and the checkers mean the equality symbol of a sort by the body of
+    * its equality function. */
+  private val exactlyTypedCache: MutableMap[Identifier, Boolean] = MutableOrderedMap.empty
+  protected def exactlyTyped(tfd: TypedFunDef): Boolean = !modes.partialFunctions && !loggingRules &&
+    exactlyTypedCache.getOrElseUpdate(tfd.id, getFunction(tfd.id).returnType match {
+      case RefinementType(r, pred) if r.getType == BooleanType() =>
+        val fd = getFunction(tfd.id)
+        val res = r.toVariable
+        def callsBack(p: Expr): Boolean = exprOps.functionCallsOf(p).exists(fi => fi.id == fd.id || transitivelyCalls(fi.id, fd.id))
+        typingByTruth(fd.typed, fd.params.map(_.toVariable)).isDefined && (pred match {
+          case Equals(`res`, p) => !exprOps.variablesOf(p).contains(res) && !callsBack(p)
+          case Equals(p, `res`) => !exprOps.variablesOf(p).contains(res) && !callsBack(p)
+          case _ => false
+        })
+      case _ => false
+    })
+
   /** Whether the equalities of a sort with the equality function `id` are also encoded by the
     * body of the function where their polarity is known: the simplifier inlines the calls of the
     * function, for the polarity of its quantifiers, and keeps the equalities of the sort (see
@@ -1049,9 +1075,11 @@ trait TemplateGenerator { self: Templates =>
           // equality function refines it, the equality is unfolded into the call as anywhere else
           // (see [[EqualityTemplate]]), and it also implies the refinement at `true` where it must
           // hold, and its negation the refinement at `false` where it must not (see [[typingByTruth]])
+          // An equality function that is exactly typed isn't unfolded (see [[exactlyTyped]]), and
+          // the typing at the polarity is then all that the equality says
           case (adt: ADTType, Some(p)) if adt.getSort.hasEquality &&
               typingByTruth(adt.getSort.equality.get, Seq(re1, re2)).isDefined =>
-            storeEquality(pathVar, re1, re2)
+            storeEquality(pathVar, re1, re2, defined = exactlyTyped(adt.getSort.equality.get))
             storeTypingByTruth(pathVar, app, typingByTruth(adt.getSort.equality.get, Seq(re1, re2)).get, p)
             // the application of the equality symbol means the call of the equality function, whose
             // result the clause types
@@ -1075,12 +1103,22 @@ trait TemplateGenerator { self: Templates =>
 
       // A call of a Boolean function whose result type refines `Boolean`, where its polarity is
       // known, also implies the refinement at `true` where it must hold, and its negation the
-      // refinement at `false` where it must not (see [[typingByTruth]])
-      case fi: FunctionInvocation if pol.isDefined && typingByTruth(fi.tfd, fi.args).isDefined =>
+      // refinement at `false` where it must not (see [[typingByTruth]]). A call of a function that
+      // is exactly typed isn't unfolded, and has both where its polarity isn't known (see [[exactlyTyped]])
+      case fi: FunctionInvocation if (pol.isDefined || exactlyTyped(fi.tfd)) && typingByTruth(fi.tfd, fi.args).isDefined =>
         val Operator(as, r) = fi: @unchecked
         val call = r(as.map(a => rec(pathVar, a, None))).asInstanceOf[FunctionInvocation]
         if (guard(fi).isDefined && !guard(fi).exists(factsOf(pathVar))) definedness(call).foreach(storeFailure(pathVar, _))
-        storeTypingByTruth(pathVar, call, typingByTruth(call.tfd, call.args).get, pol.get)
+        val byTruth = typingByTruth(call.tfd, call.args).get
+        pol match {
+          case Some(p) => storeTypingByTruth(pathVar, call, byTruth, p)
+          // without a polarity, the refinement is encoded once, at none, and holds where the call
+          // does and fails where it doesn't
+          case None =>
+            val typing = rec(pathVar, byTruth._1, None)
+            storeGuarded(pathVar, Implies(call, typing), "typing-by-truth")
+            storeGuarded(pathVar, Implies(Not(call), Not(typing)), "typing-by-truth")
+        }
         call
 
       case adt: ADT if guard(adt).isDefined =>

@@ -785,9 +785,10 @@ trait Templates
         case None => Left(encoder(arg))
       }
 
-      // The items are collected in their order of occurrence rather than in hash order (see [[Items]])
+      // The items are collected in their order of occurrence rather than in hash order (see [[Items]]).
+      // The calls of the functions that are exactly typed aren't unfolded (see [[exactlyTyped]])
       val calls = exprOps.collectPreorder[Call] {
-        case FunctionInvocation(id, tps, args) =>
+        case FunctionInvocation(id, tps, args) if !exactlyTyped(getFunction(id, tps)) =>
           val tpVars = tps.flatMap(variableSeq).distinct
           Seq(Call(Defined(getFunction(id, tps)), args.map(encodeArg), tpVars.map(encodeArg)))
         // The applications of the free functions of interpreted uninterpreted functions unfold their
