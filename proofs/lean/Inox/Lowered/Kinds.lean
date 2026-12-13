@@ -1280,6 +1280,8 @@ def tyEq : Nat → Ty → Ty → Bool
     | .TupleType Ts, .TupleType Ts' => all Ts Ts'
     | .SigmaType [.Param x A] U, .SigmaType [.Param y A'] U' =>
       x == y && tyEq n A A' && tyEq n U U'
+    | .PiType [.Param x A] U, .PiType [.Param y A'] U' =>
+      x == y && tyEq n A A' && tyEq n U U'
     | _, _ => false
 
 /-- Whether two parameters are the same, with types of the fragment. -/

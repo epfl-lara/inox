@@ -153,6 +153,26 @@ structure Read where
   inputSets : Thunk (Except String Inox.Joined.InputRead)
   inputMsets : Thunk (Except String Inox.Joined.InputRead)
   inputGen : Thunk (Except String Inox.Joined.InputRead)
+  /-- where `steps` closes the typings of the counterexamples through their unrolling, the terms
+  as they are without, which `no_input_solution` is also tried with -/
+  plainSteps : Option (Thunk (Except String TermSteps)) := none
+
+/-- The reading `d` with the terms `steps`, and what is checked of them. -/
+def Read.withSteps (d : Read) (steps : Except String TermSteps) : Read :=
+  let cover := match steps with
+    | .ok r => if r.check && sourceCheck r then some (coverT r [] [] false [] [] (lamsOf r) true) else none
+    | .error _ => none
+  let flags := Thunk.mk fun _ => match steps with
+    | .ok r => r.facts.map (cover.getD (coverT r [] [] false [] [] (lamsOf r) true)).covers
+    | .error _ => []
+  { d with steps, cover, flags, plainSteps := none }
+
+/-- The reading `d` with the terms as they are without the typings of the counterexamples closed
+through their unrolling, where it has them. -/
+def Read.plain (d : Read) : Read :=
+  match d.plainSteps with
+  | some s => d.withSteps s.get
+  | none => d
 
 /-- The sorts of the script that the certificate's table of the solver's symbols gives a type of
 tuples: the names that the terms are read back with as tuples (`termSteps`), a hint that nothing
@@ -317,8 +337,8 @@ def fnHints : Logos.Sexp → FnHints
 the names `tups` read back as tuples and the function values of `fns`. -/
 def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
     (tups : List String) (fns : FnHints := {}) : Read :=
-  let steps := match accepted with
-    | .error why => .error why
+  let steps : Except String TermSteps × Option (Thunk (Except String TermSteps)) := match accepted with
+    | .error why => (.error why, none)
     | .ok checked =>
       -- the names that Logos reads the symbols of the hints with
       let names := Inox.Joined.logosNames checked
@@ -326,18 +346,31 @@ def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
       let named (l : List (SmtEval.native_String × FnTy)) := l.filterMap fun p =>
         (names.lookup (String.ofList (p.1.map Char.ofNat))).map fun y =>
           (y.toList.map Char.toNat, p.2)
-      termSteps checked (tups.map fun s => s.toList.map Char.toNat)
-        { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails, ords := named fns.ords }
-  let cover := match steps with
-    | .ok r => if r.check && sourceCheck r then some (coverT r [] [] false [] [] (lamsOf r) true) else none
-    | .error _ => none
-  let flags := Thunk.mk fun _ => match steps with
-    | .ok r => r.facts.map (cover.getD (coverT r [] [] false [] [] (lamsOf r) true)).covers
-    | .error _ => []
-  { logos, accepted, steps, cover, flags, input := Inox.Joined.readInput certificate,
-    inputSets := Thunk.mk fun _ => Inox.Joined.readInput certificate true,
-    inputMsets := Thunk.mk fun _ => Inox.Joined.readInput certificate true true,
-    inputGen := Thunk.mk fun _ => Inox.Joined.readInput certificate true false true }
+      let steps (fold : Bool) := termSteps checked (tups.map fun s => s.toList.map Char.toNat)
+        { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails,
+          ords := named fns.ords, fold }
+      -- the typings of the counterexamples closed through their unrolling where that changes a
+      -- source expression and the terms are then checked and in the fragment, and as they are
+      -- otherwise
+      let plain := steps false
+      match plain with
+      | .ok r0 =>
+        if !r0.foldable then (plain, none) else
+        match steps true with
+        | .ok r =>
+          if r.base != r0.base && r.check && sourceCheck r then (.ok r, some (Thunk.mk fun _ => plain))
+          else (plain, none)
+        | .error _ => (plain, none)
+      | .error _ => (plain, none)
+  let (steps, plainSteps) := steps
+  let cover : Option CoverT := none
+  let flags : Thunk (List Bool) := Thunk.mk fun _ => []
+  let d : Read :=
+    { logos, accepted, steps, cover, flags, input := Inox.Joined.readInput certificate,
+      inputSets := Thunk.mk fun _ => Inox.Joined.readInput certificate true,
+      inputMsets := Thunk.mk fun _ => Inox.Joined.readInput certificate true true,
+        inputGen := Thunk.mk fun _ => Inox.Joined.readInput certificate true false true }
+  { d.withSteps steps with plainSteps }
 
 /-- The readings of a certificate: without tuples, and, where its table names datatypes of
 tuples, with these read back as tuples. -/
@@ -561,7 +594,7 @@ def joinedRead (certificate : Logos.Sexp) (d : Read)
 of the input with bags gives one of it (`Inox.BagInput.check`) and the theorem on it is
 `no_input_solution_at` or `no_input_solution_atTr` (`Inox.BagInput.no_input_solution_bags`,
 `Inox.BagInput.no_input_solution_bagsTr`), if that trusts less. -/
-def joined (certificate : Logos.Sexp) (d : Read)
+def joinedEnc (certificate : Logos.Sexp) (d : Read)
     (heuristic : Bool := false) : Bool × Nat × String :=
   let a := joinedRead certificate d heuristic
   if a.1 && a.2.1 == 0 then a else
@@ -579,6 +612,21 @@ def joined (certificate : Logos.Sexp) (d : Read)
     else a
   | _, _ => a
 
+/-- `joinedEnc` of the reading, or, where that trusts something and the terms close the typings
+of the counterexamples through their unrolling, of the terms as they are without, if that trusts
+no more, or doesn't trust the lowering where the other does. -/
+def joined (certificate : Logos.Sexp) (d : Read)
+    (heuristic : Bool := false) : Bool × Nat × String :=
+  let a := joinedEnc certificate d heuristic
+  if a.1 && a.2.1 == 0 then a else
+  match d.plainSteps with
+  | some s =>
+    let b := joinedEnc certificate (d.withSteps s.get) heuristic
+    -- a reading that trusts the lowering isn't taken over one that doesn't
+    let lowers (e : Bool × Nat × String) := (e.2.2.splitOn "trusting its lowering").length > 1
+    if b.1 && (!a.1 || b.2.1 ≤ a.2.1 || (lowers a && !lowers b)) then b else a
+  | none => a
+
 
 /-- How many facts `no_solution_of_reachedTr` trusts with the reading `d`, where it applies: what
 `appliesTr` counts, without what it says. -/
@@ -594,21 +642,32 @@ def trusts (d : Read) : Option Nat :=
 more than the one without and nothing less, and the one without otherwise. `no_solution_of_reached`
 applies with it where it does without, `no_solution_of_reachedTr` trusts no more facts, and, with
 `input`, `no_input_solution` applies where it didn't, or trusts less. -/
-def pickRead (certificate : Logos.Sexp) (remaining input : Bool) : Read × Option Read → Read
-  | (d, none) => d
-  | (d, some t) =>
+def pickRead (certificate : Logos.Sexp) (remaining input : Bool) :
+    Read × Option Read → Read × Option (Bool × Nat × String)
+  | (d, none) => (d, none)
+  | (d0, some t0) =>
+    -- the choice of `no_solution_of_reached` is of the terms as they are without the typings of the
+    -- counterexamples closed through their unrolling; that of the input is of the readings as
+    -- `joined` checks them
+    let d := d0.plain
+    let t := t0.plain
     let a := (applies d remaining).1.isSome
     let a' := (applies t remaining).1.isSome
     let noWorse := (a' || !a) && match trusts d, trusts t with
       | none, _ => true
       | some m, some m' => m' ≤ m
       | some _, none => a'
-    if !noWorse then d
+    if !noWorse then (d0, none)
     else if input then
-      let (h, k, _) := joined certificate d
-      let (h', k', _) := joined certificate t
-      if h' && (!h || k' < k) then t else if a' && !a && (h' || !h) && (!h || k' ≤ k) then t else d
-    else if a' && !a then t else d
+      let j := joined certificate d0
+      let j' := joined certificate t0
+      -- a verdict that trusts the lowering is worse than one that doesn't, whatever facts they trust
+      let lowers (e : Bool × Nat × String) := (e.2.2.splitOn "trusting its lowering").length > 1
+      let better (x y : Bool × Nat × String) : Bool :=
+        x.1 && (!y.1 || (lowers y && !lowers x) || (lowers x == lowers y && x.2.1 < y.2.1))
+      if better j' j then (t0, some j')
+      else if a' && !a && !better j j' then (t0, some j') else (d0, some j)
+    else if a' && !a then (t0, none) else (d0, none)
 
 /-- The reading of a certificate that the reports on its terms are of: the one with the hints
 where `no_solution_of_reached` applies with it and not without, or where neither applies and
@@ -655,9 +714,11 @@ def main (args : List String) : IO UInt32 := do
       let reads? := match parsed with
         | .error _ => none
         | .ok certificate => some (certificate, read certificate trusted)
-      let read? := reads?.map fun (certificate, p) => match p with
-        | (_, some t) => if tuples then t else pickRead certificate remaining input p
+      -- with the verdict of `joined` on it, where the choice computed it
+      let picked? := reads?.map fun (certificate, p) => match p with
+        | (_, some t) => if tuples then (t, none) else pickRead certificate remaining input p
         | p => pickRead certificate remaining input p
+      let read? := picked?.map (·.1)
       -- the reports on the terms are of the reading that shows the most of them
       let terms? := reads?.map fun (_, p) => match p with
         | (_, some t) => if tuples then t else pickTerms remaining p
@@ -689,7 +750,9 @@ def main (args : List String) : IO UInt32 := do
             | some why => s!"; of the first other, {why}"
             | none => ""
           IO.println s!"  input: {c.covered.length} of {c.constraints} constraints{first}"
-          let (holds, k, why) := joined certificate d
+          let (holds, k, why) := match picked?.bind (·.2) with
+            | some j => j
+            | none => joined certificate d
           if holds then inputs := inputs + 1
           if holds && k > 0 then trusting := trusting + 1
           let hasWitness := match d.logos with
