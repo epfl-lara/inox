@@ -1436,6 +1436,12 @@ translations of the input.
   solution where the outcome of the body at that integer is a failure or
   another value (`lamAppCheck`): the variable equals the lambda on the
   integers, as its parameters are integers.
+  Where functions are compared by their values, the constraint is read as
+  the proposition that the variable is extensionally the lambda, and
+  `no_input_solution_lamAppX` says the same (`lamAppXCheck`): the variable
+  has the value at the integer, so the oracle's extensional equality, which
+  holds, gives the lambda an equal value there
+  ([`LamExt.lean`](../Inox/LamExt.lean)).
 
 ## Where these theorems hold on the corpus
 

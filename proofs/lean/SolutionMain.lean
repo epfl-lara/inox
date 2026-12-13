@@ -45,7 +45,8 @@ input itself applies (`Inox.Joined.no_input_solution`: the input has no solution
 `Inox.Joined.no_input_solution_of_false`, where a constraint simplifies to one that is never `true`,
 or `Inox.LamInput.no_input_solution_lamNe`, where its only constraint is that two lambdas differ, or
 `Inox.LamInput.no_input_solution_lamApp`, where it is that its variable is a lambda whose
-application has a value that the lambda doesn't give, or `Inox.LamInput.no_input_solution_lamExt`,
+application has a value that the lambda doesn't give, or `Inox.LamInput.no_input_solution_lamAppX`,
+the same where functions are compared by their values, or `Inox.LamInput.no_input_solution_lamExt`,
 where it is that two lambdas over an integer are, or aren't, extensionally equal while their bodies
 say otherwise, or `Inox.LamInput.no_input_solution_lamSetMem`, where it is that a lambda over an
 integer is, or isn't, a member of a set of such lambdas while their bodies say otherwise, or
@@ -543,6 +544,8 @@ def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.J
       (true, 0, "the input has no solution: its two lambdas don't differ")
     else if Inox.LamInput.lamAppCheck R then
       (true, 0, "the input has no solution: its lambda doesn't give the value of its application")
+    else if Inox.LamInput.lamAppXCheck R then
+      (true, 0, "the input has no solution: the lambda its variable equals doesn't give the value of its application")
     else if Inox.LamInput.lamExtCheck R then
       (true, 0, "the input has no solution: the bodies of its lambdas decide their extensional equality against it")
     else if Inox.LamInput.lamSetMemCheck R then

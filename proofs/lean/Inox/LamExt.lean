@@ -606,6 +606,148 @@ theorem no_input_solution_lamExt (hO : O.Sound) {R : InputRead}
     · cases hn
   · cases hext' false (hdet.2 rfl) n true hn
 
+/-! ## Inputs that apply a lambda, compared by its values -/
+
+/-- `appInput` where functions are compared by their values: the constraint is the proposition
+that `f` is extensionally the lambda, and the equality of the application. -/
+def appInputX : List Expr → Option (Id × Id × Expr × Int × Int)
+  | [.PropAnd [.ExtEquals (.Variable f) (.Lambda [.Param x .IntegerType] b),
+      .Equals (.Application (.Variable f') [.IntegerLiteral k]) (.IntegerLiteral c)]] =>
+    if f' = f then some (f, x, b, k, c) else none
+  | _ => none
+
+theorem appInputX_spec {qs : List Expr} {f x : Id} {b : Expr} {k c : Int}
+    (h : appInputX qs = some (f, x, b, k, c)) :
+    qs = [.PropAnd [.ExtEquals (.Variable f) (.Lambda [.Param x .IntegerType] b),
+      .Equals (.Application (.Variable f) [.IntegerLiteral k]) (.IntegerLiteral c)]] := by
+  unfold appInputX at h
+  split at h
+  · split at h
+    · rename_i hf
+      subst hf
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := h
+      rfl
+    · cases h
+  · cases h
+
+/-- `lamAppCheck` where functions are compared by their values. -/
+def lamAppXCheck (R : InputRead) : Bool :=
+  R.extEq && match appInputX R.query, R.vars with
+  | some (f, x, b, k, c), [(f', T)] =>
+    decide (f' = f) && isIntFn (R.tyOf f' T) &&
+      match outOf (inFun R.funs) [(x, (1, 0))] b with
+      | some D => decide (outV D k ≠ c)
+      | none => false
+  | _, _ => false
+
+theorem ftruth_all_pair {A : Asm} {G : Graph} {P : Program} {m : Int} {env : Env} {a b : Expr}
+    (h : ftruth_allA A G O P m env [a, b] = .Ok true) :
+    ftruthA A G O P m env a = .Ok true ∧ ftruthA A G O P m env b = .Ok true := by
+  rw [ftruth_allA] at h
+  split at h
+  · next β hβ =>
+    split at h
+    · next hb =>
+      subst hb
+      rw [ftruth_allA] at h
+      split at h
+      · next γ hγ =>
+        split at h
+        · next hc => subst hc; exact ⟨hβ, hγ⟩
+        · cases h
+      · cases h
+      · cases h
+    · cases h
+  · cases h
+  · cases h
+
+/-- The input has no solution: where `lamAppXCheck` holds, the variable has the value `c` at `k`,
+so the lambda, which it is extensionally equal to, has it too, while its outcome at `k` fails or
+isn't `c`. -/
+theorem no_input_solution_lamAppX (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (h : lamAppXCheck R = true) : ∀ vs, ¬ InputSolution O R vs := by
+  intro vs hsol
+  unfold lamAppXCheck at h
+  simp only [Bool.and_eq_true] at h
+  obtain ⟨hext, h⟩ := h
+  split at h
+  case h_2 => cases h
+  rename_i f x b k c f' T hin hvars
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨rfl, hT⟩, h⟩ := h
+  split at h
+  case h_2 => cases h
+  rename_i D hD
+  simp only [decide_eq_true_eq] at h
+  have hq := appInputX_spec hin
+  have hT := isIntFn_spec hT
+  have hP : R.program = .Program R.funs R.ctors R.sorts R.interps .ExtensionalEquality
+      .PartialFunctions := by simp [InputRead.program, hext]
+  have hE : Inox.Bridge.IsExt R.program := by rw [hP]; rfl
+  obtain ⟨hty, _, bs, hbs, hs⟩ := hsol
+  rw [hvars] at hty hbs
+  obtain ⟨vf, rfl, hvf⟩ : ∃ vf, vs = [vf] ∧
+      FunTyped O R (.FunctionType [.IntegerType] .IntegerType) vf := by
+    match vs, hty with
+    | [vf], .cons h1 .nil =>
+      simp only [hT] at h1
+      rcases h1 with ⟨_, _, h⟩ | ⟨h, _⟩
+      · simp [isFnTy] at h
+      · replace h := has_type_closed hO hTW (by rfl) h
+        exact ⟨vf, rfl, funTyped_of_has_type hO hTW rfl h⟩
+  obtain ⟨⟨ps, bf, ef, rfl, hps⟩, -⟩ := hvf
+  simp only [List.map, bind_all] at hbs
+  cases hbs
+  obtain ⟨n, hn⟩ := hs _ (by rw [hq]; exact List.mem_singleton_self _)
+  rw [ftruthA] at hn
+  obtain ⟨h1, h2⟩ := ftruth_all_pair hn
+  -- the application has the value `c`
+  replace h2 := Inox.FMono.feval_sound (Inox.FMono.ftruth_bool h2
+    (fun _ hv => by
+      rw [fevalA] at hv
+      repeat' (first | (cases hv; exact ⟨_, rfl⟩) | (cases hv; done) | split at hv)))
+  simp only [eval, eval_list, env_vars, lookup_var, dite_true] at h2
+  have hc : Inox.Bridge.Has O R.program (.ClosureV ps bf ef) [.IntV k] (.IntV c) := by
+    split at h2
+    · next r ha =>
+      split at h2
+      · next same hv =>
+        simp only [Result.Ok.injEq, Value.BoolV.injEq] at h2
+        subst h2
+        have hrc : r = .IntV c := by rw [hO.value_eq] at hv; cases r <;> simp_all
+        exact ⟨n, by rw [ha, hrc]⟩
+      · cases h2
+      · cases h2
+    · cases h2
+    · cases h2
+  -- the oracle's extensional equality of the variable and the lambda is `true`
+  rw [ftruthA] at h1
+  simp only [fevalA, env_vars, lookup_var, dite_true] at h1
+  split at h1
+  case isFalse => cases h1
+  rename_i hd
+  simp only [Result.Ok.injEq] at h1
+  have hw := hd.wf
+  have hht : O.have_types R.program noEnv [.IntV k]
+      (erase_all (O.resolve_all (env_types ef) (param_types ps))) = true := by
+    rw [hps]
+    simp only [env_types]
+    rw [Inox.Bridge.resolve_all_empty hO]
+    exact hO.det (Oracle.Det.have_types_cons Oracle.Det.int Oracle.Det.have_types_nil)
+  rcases (Inox.Bridge.ext_equal_closure hO hE hw).1 h1 [.IntV k] hht with ⟨hno, -⟩ |
+    ⟨a, c', ha, hc', he⟩
+  · exact hno _ hc
+  have hac := Inox.Bridge.Has.unique hO ha hc
+  subst hac
+  have hcc : Value.IntV c = c' := (Inox.Bridge.value_eq_base' hO (a := .IntV c) trivial c').1
+    ((Inox.Bridge.ext_equal_base hO (a := .IntV c) trivial c').1 he)
+  subst hcc
+  obtain ⟨m, hm⟩ := hc'
+  obtain ⟨hl, hv⟩ := (apply_out hO hD _ k).2 m _ hm
+  simp only [Value.IntV.injEq] at hv
+  exact h (by simp [outV, hl, hv])
+
 end
 
 end Inox.LamInput
