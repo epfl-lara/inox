@@ -373,6 +373,10 @@ partial def plowBlame (S : Inox.Lowered.LSig) (Γ : Id → Option (Expr × Inox.
     if ps.length != ps'.length then s!"PropAnd of {ps.length} ~> And of {ps'.length}" else
     ((ps.zip ps').map fun (a, a') => plowBlame S Γ H HF Bl Fk neg a a').foldl
       (fun acc x => if acc == "" then x else acc) ""
+  | .PropOr ps, .Or ps' | .PropOr ps, .Implies (.BooleanLiteral true) (.Or ps') =>
+    if ps.length != ps'.length then s!"PropOr of {ps.length} ~> Or of {ps'.length}" else
+    ((ps.zip ps').map fun (a, a') => plowBlame S Γ H HF Fk true a a').foldl
+      (fun acc x => if acc == "" then x else acc) ""
   | .PropImplies a b, .Implies (.BooleanLiteral true) (.Or [a', b']) =>
     let x := plowBlame S Γ H HF Bl Fk true (.PropNot a) a'
     if x == "" then plowBlame S Γ H HF Bl Fk true b b' else x

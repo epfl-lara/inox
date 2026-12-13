@@ -139,6 +139,7 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
     | .PropNot a, .Not a' => pairsI I n a a'
     | .PropNot a, e' => pairsI I n (.Not a) e'
     | .PropAnd es, .And es' => all es es'
+    | .PropOr es, .Or es' => all es es'
     | .PropImplies a b, .Implies (.BooleanLiteral true) (.Or [na, b']) =>
       all [.PropNot a, b] [na, b']
     | .PropImplies a b, .Or [na, b'] => all [.PropNot a, b] [na, b']

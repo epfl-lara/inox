@@ -797,6 +797,7 @@ def main (args : List String) : IO UInt32 := do
                 let M := Inox.Joined.Link.choose certificate checked R r
                 IO.println s!"  found: {L.φ} {L.κ} {L.σ} {L.ρ} {L.ψ} {L.υ} {L.ω}"
                 IO.println s!"  witness: {M.φ} {M.κ} {M.σ} {M.ρ} {M.ψ} {M.υ} {M.ω}"
+                IO.println s!"  lambdas: {M.lm.map (·.1)} {M.lc.map fun (c, _, _, h) => (c, h)} {M.la}"
           if compare then
             let (found, _, _) := joined certificate d (heuristic := true)
             if found then foundInputs := foundInputs + 1

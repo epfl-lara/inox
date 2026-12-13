@@ -118,6 +118,9 @@ def plowN (S : LSig) (Γ : Id → Option (Expr × LK)) (H HF : Expr → Expr →
   | n + 1, .PropImplies l r, .Or [l', r'] =>
     evalShape false l' && evalShape false r' &&
       plowN S Γ H HF Bl FkP FkN n (.PropNot l) l' && plowN S Γ H HF Bl FkP FkN n r r'
+  -- a disjunction that doesn't hold, none of whose operands holds
+  | n + 1, .PropOr ps, .Or ps' => plowNs S Γ H HF Bl FkP FkN n ps ps'
+  | n + 1, .PropOr ps, .Implies (.BooleanLiteral true) (.Or ps') => plowNs S Γ H HF Bl FkP FkN n ps ps'
   | _ + 1, e, e' => HF e e'
 /-- `plowN` of each proposition. -/
 def plowNs (S : LSig) (Γ : Id → Option (Expr × LK)) (H HF : Expr → Expr → Bool) (Bl : Expr → Bool)
@@ -177,6 +180,8 @@ theorem plowN_succ {S : LSig} {Γ : Id → Option (Expr × LK)} {H HF : Expr →
     (∃ l r l' r', p = .PropImplies l r ∧ p' = .Or [l', r'] ∧ evalShape false l' = true ∧
       evalShape false r' = true ∧
       plowN S Γ H HF Bl FkP FkN n (.PropNot l) l' = true ∧ plowN S Γ H HF Bl FkP FkN n r r' = true) ∨
+    (∃ ps ps', p = .PropOr ps ∧ (p' = .Or ps' ∨ p' = .Implies (.BooleanLiteral true) (.Or ps')) ∧
+      plowNs S Γ H HF Bl FkP FkN n ps ps' = true) ∨
     HF p p' = true := by
   unfold plowN at h
   split at h <;> simp_all
@@ -185,11 +190,23 @@ section Plow
 open Inox.Bridge (QH QF arrowTyB hasFnEq)
 variable [FunTyping] [FunCodes]
 
+theorem hasFnEq_or {D : List Data} {Sq : List Sig} {Γq : List (Id × Ty)} {es : List Expr}
+    (h : hasFnEq D Sq Γq (.Or es) = false) : ∀ e ∈ es, hasFnEq D Sq Γq e = false := by
+  intro e he
+  simp only [hasFnEq, List.any_eq_false] at h
+  exact Bool.eq_false_iff.mpr (h ⟨e, he⟩ (List.mem_attach _ _))
+
 theorem hasFnEq_and {D : List Data} {Sq : List Sig} {Γq : List (Id × Ty)} {es : List Expr}
     (h : hasFnEq D Sq Γq (.And es) = false) : ∀ e ∈ es, hasFnEq D Sq Γq e = false := by
   intro e he
   simp only [hasFnEq, List.any_eq_false] at h
   exact Bool.eq_false_iff.mpr (h ⟨e, he⟩ (List.mem_attach _ _))
+
+theorem evalShape_or {es : List Expr} (h : evalShape false (.Or es) = true) :
+    ∀ e ∈ es, evalShape false e = true := by
+  intro e he
+  simp only [evalShape, List.all_eq_true] at h
+  exact h ⟨e, he⟩ (List.mem_attach _ _)
 
 theorem evalShape_implies {pos : Bool} {l r : Expr} (h : evalShape pos (.Implies l r) = true) :
     l = .BooleanLiteral true ∧ evalShape pos r = true := by
@@ -246,6 +263,35 @@ theorem feval_or2_false {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env
   rw [feval_orA]
   simp only [feval_boolA, hb, Bool.false_eq_true, dite_false]
   rw [feval_orA]
+
+/-- A disjunction none of whose operands holds doesn't hold. -/
+theorem feval_or_false {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
+    ∀ {es : List Expr}, (∀ e ∈ es, feval G O P fuel env e = .Ok (.BoolV false)) →
+      feval_or G O P fuel env es = .Ok (.BoolV false)
+  | [], _ => by rw [feval_orA]
+  | e :: es, h => by
+    rw [feval_orA]
+    simp only [feval_boolA, h e List.mem_cons_self, Bool.false_eq_true, dite_false]
+    exact feval_or_false fun e' he' => h e' (List.mem_cons_of_mem _ he')
+
+/-- A disjunction of propositions that doesn't hold has no operand that holds. -/
+theorem ftruth_or_false {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} :
+    ∀ {ps : List Expr}, ftruth_anyA A G O P f env ps = .Ok false →
+      ∀ p ∈ ps, ftruthA A G O P f env p = .Ok false
+  | [], _ => by simp
+  | p :: ps, h => by
+    rw [ftruth_anyA] at h
+    split at h
+    · next b hb =>
+      cases b
+      · simp only [Bool.false_eq_true, dite_false] at h
+        intro q hq
+        rcases List.mem_cons.mp hq with rfl | hq
+        · exact hb
+        · exact ftruth_or_false h q hq
+      · simp at h
+    · cases h
+    · cases h
 
 /-- An implication from `true` evaluates as its conclusion. -/
 theorem feval_implies_true {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
@@ -530,7 +576,7 @@ theorem plow_sound : ∀ n,
       intro p p' h hh
       rcases plowN_succ h with ⟨a, b, a', b', rfl, rfl, hq⟩ | ⟨a, a', rfl, rfl, hq⟩ |
         ⟨ps, ps', rfl, rfl, hq⟩ | ⟨l, r, l', r', rfl, rfl, hl, hr⟩ |
-        ⟨l, r, l', r', rfl, rfl, hsl, hsr, hl, hr⟩ | hq
+        ⟨l, r, l', r', rfl, rfl, hsl, hsr, hl, hr⟩ | ⟨ps, ps', rfl, hp', hq⟩ | hq
       rotate_left 3
       · -- an implication that doesn't hold, lowered from `true` to a disjunction
         obtain ⟨hl0, hr0⟩ := ftruth_implies_false hh
@@ -560,6 +606,37 @@ theorem plow_sound : ∀ n,
         · have hf' := hasFnEq_and (es := [l', r']) (by simpa [hasFnEq] using hf)
           exact feval_or2_false ((h1 m (le_trans (le_max_left _ _) hm)).2 (hf' l' (by simp)) hsl)
             ((h2 m (le_trans (le_max_right _ _) hm)).2 (hf' r' (by simp)) hsr)
+      · -- a disjunction that doesn't hold: none of its operands holds
+        rw [ftruthA] at hh
+        have hall : ∀ ps ps', plowNs S Γ H HF Bl FkP FkN n ps ps' = true →
+            (∀ p ∈ ps, ftruthA A noGraph O P f env p = .Ok false) →
+            ∃ N, ∀ m, N ≤ m → ∀ e ∈ ps', NF O G Pq D Sq Γq env' m e := by
+          intro ps
+          induction ps with
+          | nil => intro ps' h _; cases ps' <;> simp [plowNs] at h ⊢
+          | cons p ps ihl =>
+            intro ps' h hf
+            cases ps' with
+            | nil => simp [plowNs] at h
+            | cons p' ps' =>
+              simp only [plowNs, Bool.and_eq_true] at h
+              obtain ⟨N1, h1⟩ := ihN p p' h.1 (hf p List.mem_cons_self)
+              obtain ⟨N2, h2⟩ := ihl ps' h.2 fun q hq => hf q (List.mem_cons_of_mem _ hq)
+              refine ⟨max N1 N2, fun m hm e he => ?_⟩
+              rcases List.mem_cons.mp he with rfl | he
+              · exact h1 m (le_trans (le_max_left _ _) hm)
+              · exact h2 m (le_trans (le_max_right _ _) hm) e he
+        obtain ⟨N, hN⟩ := hall ps ps' hq (ftruth_or_false hh)
+        have hor : ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m (.Or ps') := fun m hm =>
+          ⟨.or fun e he => (hN m hm e he).1, fun hf hs => by
+            rw [fevalA]
+            exact feval_or_false fun e he =>
+              (hN m hm e he).2 (hasFnEq_or hf e he) (evalShape_or hs e he)⟩
+        rcases hp' with rfl | rfl
+        · exact ⟨N, hor⟩
+        · refine ⟨N, fun m hm => ⟨.imp (.bool (by rw [fevalA])) (hor m hm).1, fun hf hs => ?_⟩⟩
+          exact feval_implies_true ((hor m hm).2 (by simpa [hasFnEq] using hf)
+            (evalShape_implies hs).2)
       · -- what the base check lowers
         exact hHF _ _ hq hh
       · -- an extensional equality that doesn't hold
