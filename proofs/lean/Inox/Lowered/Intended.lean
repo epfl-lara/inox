@@ -276,7 +276,7 @@ theorem unintEvalAt_closure {f : Id} {θ : List Ty} {qs : List Param} {body : Ex
   rw [fapplyA]
   by_cases hf : fuel ≤ 0
   · simp [hf] at hr
-  simp only [hf, if_false, dite_false] at hr ⊢
+  simp only [hf, ite_false, dite_false] at hr ⊢
   rw [hl] at hr
   simp only at hr
   cases hb : bind_all (param_ids qs) vs with

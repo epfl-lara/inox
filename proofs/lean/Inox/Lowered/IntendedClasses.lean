@@ -209,8 +209,7 @@ theorem codesAll_classCodes : CodesAll classCodes := by
   intro ps b e
   refine ⟨Inox.Classes.classCode (.ClosureV ps b e),
     fun u => Inox.Classes.classCode u = Inox.Classes.classCode (.ClosureV ps b e), ?_, rfl⟩
-  simp only [classCodes]
-  rw [if_pos ⟨_, rfl⟩]
+  simp [classCodes]
 
 section Lowerings
 
