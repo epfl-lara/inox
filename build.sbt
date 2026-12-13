@@ -39,7 +39,7 @@ ThisBuild / git.gitDescribedVersion := {
 
 organization := "ch.epfl.lara"
 
-val inoxScalaVersion = "3.9.0"
+val inoxScalaVersion = "3.10.1"
 val laraOrganization = "ch.epfl.lara"
 
 scalaVersion := inoxScalaVersion

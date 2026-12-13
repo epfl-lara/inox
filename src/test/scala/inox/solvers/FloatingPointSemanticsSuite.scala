@@ -236,14 +236,14 @@ class FloatingPointSemanticsSuite extends SolverTestSuite {
     for (i <- floatValues.filter(_ != 0)) {
       check(s, FPIsNegative(Float32Literal(i)), BooleanLiteral(i < 0))
     }
-    check(s, FPIsNegative(Float32Literal(-0)), BooleanLiteral(true))
+    check(s, FPIsNegative(Float32Literal(-0.0f)), BooleanLiteral(true))
     check(s, FPIsNegative(Float32Literal(0)), BooleanLiteral(false))
 
     for (i <- floatValues.filter(_ != 0)) {
       check(s, FPIsPositive(Float32Literal(i)), BooleanLiteral(i > 0))
     }
     check(s, FPIsPositive(Float32Literal(0)), BooleanLiteral(true))
-    check(s, FPIsPositive(Float32Literal(-0)), BooleanLiteral(false))
+    check(s, FPIsPositive(Float32Literal(-0.0f)), BooleanLiteral(false))
 
     for (i <- floatValues) {
       check(s, FPIsInfinite(Float32Literal(i)), BooleanLiteral(i == Float.PositiveInfinity || i == Float.NegativeInfinity))

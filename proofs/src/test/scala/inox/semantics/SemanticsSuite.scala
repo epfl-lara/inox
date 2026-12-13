@@ -5,6 +5,8 @@ package semantics
 
 import java.nio.file.{Files, Paths}
 
+import scala.util.control.NonFatal
+
 import org.scalatest.funsuite.AnyFunSuite
 
 import generated.{Semantics => S}
@@ -680,7 +682,7 @@ class SemanticsSuite extends AnyFunSuite {
       val parsed = try {
         if (file.toString.endsWith(".tip")) tip.Parser(file.toFile).parseScript
         else smtlib3.Parser(file.toFile).parseScript
-      } catch { case _: Throwable => Seq() }
+      } catch { case NonFatal(_) => Seq() }
       for ((p, _) <- parsed.take(1)) {
         given symbols: Symbols = p.symbols.asInstanceOf[Symbols]
         val covered = coveredFunctions
