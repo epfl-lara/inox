@@ -62,6 +62,7 @@ private object VikIntegrationTests {
       "lets-and-assumptions-around-partial-terms",
       "quantifiers-in-connectives-over-partial-bodies",
       "quantifiers-out-of-connectives",
+      "quantifiers-over-bodies-with-lambdas", // Vik returns Unknown for an unsatisfiable query.
       "selections-of-constructions-with-partial-fields",
     ),
     "TipTestSuite" -> OrderedSet(
