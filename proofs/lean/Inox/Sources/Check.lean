@@ -33,32 +33,20 @@ open Inox.Extend
 open Inox.Bridge
 open Inox.Rules
 
-/-- The body of the defining equation `e` reaches the call `c`, under the literals `K`, at the
-arguments of the call `c0` of `e`'s function: `c0` is `e`'s left side with its arguments for the
-parameters, and `c` is a call that evaluation of the right side goes through, with these
-arguments for the parameters. -/
-def bodyReaches (e : Equation) (K : List (SmtTerm × Bool)) (c0 c : SmtTerm) : Bool :=
-  match __eo_to_smt e.term with
-  | .eq lhs rhs =>
-    let w := substSmt (bindParams e.params (smtArgs c0))
-    paramsB e.params (smtArgs c0) && noBinder lhs && noBinder rhs && decide (w lhs = c0) &&
-      reachesW w K c true rhs
-  | _ => false
-
 /-- The call `c` gives a value where the literals `K` have their values, in a model where the
 calls of the starts `starts` that are true give values: `K` makes a start true, and `c` is its
-call or a call that the body of its function reaches. -/
+call or a call that the body of its function reaches, at its arguments (`reachesBody`). -/
 def startedCall (eqs : List Equation) (starts : List (SmtTerm × SmtTerm))
     (K : List (SmtTerm × Bool)) (c : SmtTerm) : Bool :=
-  starts.any fun q => known K q.1 == some true &&
-    (decide (c = q.2) || eqs.any fun e => bodyReaches e K q.2 c)
+  starts.any fun q => known K q.1 == some true && (decide (c = q.2) || reachesBody eqs K c q.2)
 
-/-- `φ` is an instance of one of the defining equations `eqs` whose call gives a value where the
-literals `K` have their values (`startedCall`). -/
+/-- `φ` is an instance of one of the defining equations `eqs`, of the function of its left side,
+whose call gives a value where the literals `K` have their values (`startedCall`). -/
 def eqInstS (eqs : List Equation) (starts : List (SmtTerm × SmtTerm))
     (K : List (SmtTerm × Bool)) (φ : SmtTerm) : Bool :=
   match φ with
-  | .eq lhs _ => startedCall eqs starts K lhs && eqInst eqs φ
+  | .eq lhs rhs => startedCall eqs starts K lhs &&
+    eqs.any fun e => eqInstB e (.eq lhs rhs) (smtArgs lhs) && decide (smtHead (lhsOf e) = smtHead lhs)
   | _ => false
 
 /-- `verify`, where an instance of a defining equation is used only where its call gives a value
@@ -79,10 +67,12 @@ def srcClauseB (eqs : List Equation) (starts : List (SmtTerm × SmtTerm))
     verifyS eqs (starts.map fun q => (subst2 σ q.1, subst2 σ q.2)) K (subst2 σ (__eo_to_smt c))
 
 /-- The starts whose meaning the intended model gives: those of targets of `Enables` steps, with
-no binder in them or in what the definitions put in their place. -/
+no binder in them or in what the definitions put in their place, and whose call keeps its function
+once they are in place. -/
 def semStarts (r : TermSteps) (σ : List (SmtEval.native_String × SmtType × SmtTerm)) :
     List (SmtTerm × SmtTerm) :=
-  (startCands r).filter fun q => (allTargets r).contains q.1 && substB σ q.1 && substB σ q.2
+  (startCands r).filter fun q => (allTargets r).contains q.1 && substB σ q.1 && substB σ q.2 &&
+    decide (subst2 σ (smtHead q.2) = smtHead q.2)
 
 /-- The clauses of the instances that hold in the intended models, given the base clauses and the
 definitions of their local symbols that are clauses of the fresh-symbol steps: `instanceFacts`,
