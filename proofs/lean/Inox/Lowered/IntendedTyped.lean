@@ -38,8 +38,8 @@ ground types under the bindings of the field (`er_bind`, `resolve_er`), and thei
 of these types (`kp_transfer`). Function values of fields typed at function types that mention
 type parameters, such as `A => Int` in a field of `Box[A]`, are typed at the closed types that
 these stand for (`Inox.Local.det_has_type_bound`), so `KP` gives them the code kinds of those
-types. The argument kinds `KPA` keep closed function types, and their type arguments have no
-function types with type parameters (`fnOK`).
+types; back the other way, values of these closed types are of the function types of the fields
+(`Inox.Local.det_has_type_unbound`), so the argument kinds `KPA` give them the same code kinds.
 -/
 
 variable {O : Oracle} {Ps : Program} {S : LSig} {C : Codes}
@@ -96,20 +96,6 @@ end
 def bindS : List Id → List Ty → Id → Option Ty
   | x :: xs, u :: us, y => if y = x then some u else bindS xs us y
   | _, _, _ => none
-
-mutual
-/-- The function types in the type, through tuples and type arguments, have no type
-parameters. -/
-def fnOK : Ty → Bool
-  | .FunctionType ts u => tpFrees ts && tpFree u
-  | .TupleType ts => fnOKs ts
-  | .ADTType _ ts => fnOKs ts
-  | _ => true
-/-- `fnOK` of each type. -/
-def fnOKs : List Ty → Bool
-  | [] => true
-  | t :: ts => fnOK t && fnOKs ts
-end
 
 mutual
 /-- The kind `k` is that of the values of the type `T`, where the type parameters that `σ` binds
@@ -170,8 +156,8 @@ def DataKinds (Ps : Program) (S : LSig) (Tg : Id → Option Ty) (D : Id → Prop
 mutual
 /-- The kind `k` of arguments is that of the values of the type `T`, without refinements, where
 the type parameters that `σ` binds stand for its types, which hold function values only of code
-kinds of types without free variables: values of the datatypes `D` at their type arguments `Ta`
-(`DataArgs`). -/
+kinds of types that stand for types without free variables: values of the datatypes `D` at their
+type arguments `Ta` (`DataArgs`). -/
 inductive KPA (Tg : Id → Option Ty) (D : Id → Prop) (Ta : Id → List Ty) :
     (Id → Option Ty) → LK → Ty → Prop where
   | int {σ} : KPA Tg D Ta σ .int .IntegerType
@@ -183,12 +169,11 @@ inductive KPA (Tg : Id → Option Ty) (D : Id → Prop) (Ta : Id → List Ty) :
   | rm {σ} : KPA Tg D Ta σ .rm .RoundingModeType
   /-- values of the datatype `s`, at type arguments that stand for its own -/
   | data {σ} {s : Id} {args : List Ty} (h : D s) (ha : tsubsts σ args = Ta s)
-      (hg : Inox.Local.tysGround (Ta s) = true) (hf : fnOKs args = true) :
-      KPA Tg D Ta σ (.data s) (.ADTType s args)
-  /-- function values of the code kind of `g`, of a closed type -/
-  | code {σ} {g : Id} {As : List Ty} {B : Ty} (h : Tg g = some (.FunctionType As B))
-      (hc : Inox.Local.tyClosed (.FunctionType As B) = true) :
-      KPA Tg D Ta σ (.code g) (.FunctionType As B)
+      (hg : Inox.Local.tysGround (Ta s) = true) : KPA Tg D Ta σ (.data s) (.ADTType s args)
+  /-- function values of the code kind of `g`, of a type that stands for a closed type -/
+  | code {σ} {g : Id} {As : List Ty} {B : Ty} {T : Ty} (h : Tg g = some (.FunctionType As B))
+      (hs : tsubst σ T = .FunctionType As B)
+      (hc : Inox.Local.tyClosed (.FunctionType As B) = true) : KPA Tg D Ta σ (.code g) T
   /-- values of the type that a type parameter stands for -/
   | tparam {σ} {x : Id} {u : Ty} {k : LK} (h : σ x = some u) (hk : KPA Tg D Ta noS k u) :
       KPA Tg D Ta σ k (.TypeParameter x)
@@ -242,30 +227,6 @@ inductive ERb (O : Oracle) (R : (Id → Option Ty) → LK → Ty → Prop) :
 end
 
 /-! ## Substitutions -/
-
-section Subst
-
-mutual
-theorem fnOK_free : ∀ {t : Ty}, tpFree t = true → fnOK t = true
-  | .TupleType ts, h => by simp only [tpFree] at h; simp [fnOK, fnOKs_free h]
-  | .ADTType s ts, h => by simp only [tpFree] at h; simp [fnOK, fnOKs_free h]
-  | .FunctionType ts u, h => by simpa [fnOK, tpFree] using h
-  | .TypeParameter _, h => by simp [tpFree] at h
-  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
-  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
-  | .RefinementType _ _ _, _ | .PropType, _ | .PiType _ _, _ | .SigmaType _ _, _
-  | .SetType _, _ | .BagType _, _ | .MapType _ _, _ => by simp [fnOK]
-theorem fnOKs_free : ∀ {ts : List Ty}, tpFrees ts = true → fnOKs ts = true
-  | [], _ => rfl
-  | t :: ts, h => by
-    simp only [tpFrees, Bool.and_eq_true] at h
-    simp [fnOKs, fnOK_free h.1, fnOKs_free h.2]
-end
-
-theorem fnOKs_ground {ts : List Ty} (h : Inox.Local.tysGround ts = true) : fnOKs ts = true :=
-  fnOKs_free (tpFrees_ground h)
-
-end Subst
 
 section ER
 variable {O : Oracle} {R : (Id → Option Ty) → LK → Ty → Prop}
@@ -466,11 +427,14 @@ theorem kpa_weaken {σ : Id → Option Ty} : ∀ {k : LK} {T : Ty}, KPA Tg D Ta 
   | _, _, .real => .real
   | _, _, .bv => .bv
   | _, _, .rm => .rm
-  | _, _, .data h ha hg hf => by
+  | _, _, .data h ha hg => by
     rw [tsubsts_noS] at ha
     subst ha
-    exact .data h (tsubsts_free σ (tpFrees_ground hg)) hg hf
-  | _, _, .code h hc => .code h hc
+    exact .data h (tsubsts_free σ (tpFrees_ground hg)) hg
+  | _, _, .code h hs hc => by
+    rw [tsubst_noS] at hs
+    subst hs
+    exact .code h (tsubst_closed σ hc) hc
   | _, _, .tparam h _ => by simp [noS] at h
   | _, _, .tuple hs => .tuple (kpas_weaken hs)
 /-- `kpa_weaken` of each kind. -/
@@ -482,44 +446,52 @@ end
 
 mutual
 /-- `kp_transfer` for the kinds of arguments. -/
-theorem kpa_transfer {σ : Id → Option Ty} : ∀ {a : Ty} {k : LK}, fnOK a = true →
+theorem kpa_transfer {σ : Id → Option Ty} : ∀ {a : Ty} {k : LK},
     KPA Tg D Ta noS k (tsubst σ a) → KPA Tg D Ta σ k a
-  | .TypeParameter x, k, _, hk => by
-    simp only [tsubst] at hk
-    split at hk
-    · next u hx => exact .tparam hx hk
-    · cases hk with
+  | .TypeParameter x, k, hk => by
+    cases hx : σ x with
+    | some u => simp only [tsubst, hx] at hk; exact .tparam hx hk
+    | none =>
+      simp only [tsubst, hx] at hk
+      cases hk with
       | tparam h _ => simp [noS] at h
-  | .TupleType ts, _, hf, hk => by
-    simp only [tsubst] at hk
-    simp only [fnOK] at hf
-    cases hk with
-    | tuple hs => exact .tuple (kpas_transfer hf hs)
-  | .ADTType s ts, _, hf, hk => by
-    simp only [tsubst] at hk
-    simp only [fnOK] at hf
-    cases hk with
-    | data h ha hg _ => rw [tsubsts_noS] at ha; exact .data h ha hg hf
-  | .FunctionType ts u, _, hf, hk => by
-    rw [tsubst_free σ (by simpa [fnOK, tpFree] using hf)] at hk
-    exact kpa_weaken hk
-  | .IntegerType, _, _, hk | .BooleanType, _, _, hk | .UnitType, _, _, hk
-  | .CharType, _, _, hk | .RealType, _, _, hk | .StringType, _, _, hk
-  | .BVType _ _, _, _, hk | .FPType _ _, _, _, hk | .RoundingModeType, _, _, hk
-  | .RefinementType _ _ _, _, _, hk | .PropType, _, _, hk | .PiType _ _, _, _, hk
-  | .SigmaType _ _, _, _, hk => by
+      | code _ hs _ => simp [tsubst_noS] at hs
+  | .TupleType ts, _, hk => by
+    have hk' := hk
+    simp only [tsubst] at hk'
+    cases hk' with
+    | tuple hs => exact .tuple (kpas_transfer hs)
+    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simpa [tsubst] using hs) hc
+  | .ADTType s ts, _, hk => by
+    have hk' := hk
+    simp only [tsubst] at hk'
+    cases hk' with
+    | data h ha hg => rw [tsubsts_noS] at ha; exact .data h ha hg
+    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simpa [tsubst] using hs) hc
+  | .FunctionType ts u, _, hk => by
+    have hk' := hk
+    simp only [tsubst] at hk'
+    cases hk' with
+    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simpa [tsubst] using hs) hc
+  | .SetType _, _, hk | .BagType _, _, hk | .MapType _ _, _, hk => by
+    have hk' := hk
+    simp only [tsubst] at hk'
+    cases hk' with
+    | code h hs hc => exact .code h (by rw [tsubst_noS] at hs; simpa [tsubst] using hs) hc
+  | .IntegerType, _, hk | .BooleanType, _, hk | .UnitType, _, hk
+  | .CharType, _, hk | .RealType, _, hk | .StringType, _, hk
+  | .BVType _ _, _, hk | .FPType _ _, _, hk | .RoundingModeType, _, hk
+  | .RefinementType _ _ _, _, hk | .PropType, _, hk | .PiType _ _, _, hk
+  | .SigmaType _ _, _, hk => by
     simp only [tsubst] at hk; exact kpa_weaken hk
-  | .SetType _, _, _, hk | .BagType _, _, _, hk | .MapType _ _, _, _, hk => by
-    simp only [tsubst] at hk; cases hk
 /-- `kpa_transfer` of each kind. -/
 theorem kpas_transfer {σ : Id → Option Ty} : ∀ {ts : List Ty} {ks : List LK},
-    fnOKs ts = true → KPAs Tg D Ta noS ks (tsubsts σ ts) → KPAs Tg D Ta σ ks ts
-  | [], _, _, hk => by simp only [tsubsts] at hk; cases hk; exact .nil
-  | t :: ts, _, hf, hk => by
+    KPAs Tg D Ta noS ks (tsubsts σ ts) → KPAs Tg D Ta σ ks ts
+  | [], _, hk => by simp only [tsubsts] at hk; cases hk; exact .nil
+  | t :: ts, _, hk => by
     simp only [tsubsts] at hk
-    simp only [fnOKs, Bool.and_eq_true] at hf
     cases hk with
-    | cons h hs => exact .cons (kpa_transfer hf.1 h) (kpas_transfer hf.2 hs)
+    | cons h hs => exact .cons (kpa_transfer h) (kpas_transfer hs)
 end
 
 /-- `kp_transfer` of the type arguments of a datatype. -/
@@ -528,16 +500,9 @@ theorem kp_transfers {σ : Id → Option Ty} (args : List Ty) :
   fun _ _ _ hk => kp_transfer hk
 
 /-- `kpa_transfer` of the type arguments of a datatype. -/
-theorem kpa_transfers {σ : Id → Option Ty} {args : List Ty} (hf : fnOKs args = true) :
-    ∀ a ∈ args, ∀ k, KPA Tg D Ta noS k (tsubst σ a) → KPA Tg D Ta σ k a := by
-  induction args with
-  | nil => intro a ha; cases ha
-  | cons a' args ih =>
-    simp only [fnOKs, Bool.and_eq_true] at hf
-    intro a ha k hk
-    cases ha with
-    | head => exact kpa_transfer hf.1 hk
-    | tail _ ha => exact ih hf.2 a ha k hk
+theorem kpa_transfers {σ : Id → Option Ty} (args : List Ty) :
+    ∀ a ∈ args, ∀ k, KPA Tg D Ta noS k (tsubst σ a) → KPA Tg D Ta σ k a :=
+  fun _ _ _ hk => kpa_transfer hk
 
 end Transfer
 
@@ -900,24 +865,27 @@ theorem has_plain {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty
       have e := FpRange.pow2_eq_pow _ _ rfl (Int.le_of_lt h.1)
       exact Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith, prim_has_type, h.2.1, e, h.2.2]
   | rm => cases h; exact Oracle.Det.leaf fun _ _ => rfl
-  | @data _ s args hs ha hg hf =>
+  | @data _ s args hs ha hg =>
     match hv : v, h with
     | .ADTV c tps vs, .data hc hh =>
       exact det_adt hO hD hs hc (by rw [resolve_all_er hO hE (by rw [ha]; exact hg), ha])
         fun fields tparams hk => has_fields hD (env := .Env (bind_types tparams args (env_types env)) [])
-          (er_bind hO hE (ids := tparams) ha hg (kpa_transfers hf)) hk hh
+          (er_bind hO hE (ids := tparams) ha hg (kpa_transfers args)) hk hh
   | tuple hs =>
     match hv : v, h with
     | .TupleV vs, h =>
       have hd := has_plains hD (env := env) hE hs h
       exact Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ hd]
-  | code hg hc =>
+  | code hg hs hc =>
     cases h with
     | code hw =>
       obtain ⟨T', hT', hwT, htT⟩ := hw
       rw [hg] at hT'
       cases hT'
-      exact Inox.Local.det_has_type_closed hO hc (hO.det_true hwT htT)
+      obtain ⟨tenv, w⟩ := env
+      obtain ⟨t0, w0⟩ := env0
+      exact Inox.Local.det_has_type_unbound hO (er_ers hE) (by rw [hs]; exact hc)
+        (by rw [hs]; exact hO.det_true hwT htT)
   | @tparam _ x u k hx hk0 =>
     obtain ⟨hE0⟩ := hE
     match hE0 x u hx with
@@ -996,7 +964,7 @@ theorem has_typed {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id
     cases hT
     exact hO.det_true hw ht
   | _, _, .data hs hg, _, h =>
-    has_plain hO hD (er_noS _) (.data hs (tsubsts_noS _) hg (fnOKs_ground hg)) h
+    has_plain hO hD (er_noS _) (.data hs (tsubsts_noS _) hg) h
   | _, _, .tuple hs, _, h => by
     cases h with
     | tupleNil =>
