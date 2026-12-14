@@ -299,8 +299,9 @@ theorem no_agreeing_model_of_rulesK (sound : LogosSound) (hO : O.Sound) (hty : L
         · exact hX M hM hKM ⟨hsat.1, hext⟩ c hc)
     [] r.facts (by simp) (by simpa using hfacts)
   exact no_agreeing_model_of_intendedK sound hO hty hS hP hEnv hAccept hr hcheck htrust hapart hin
-    hbase hE halls hK (factsHold_of_except_sub (ctx := extend r.base r.fresh)
-      (fun _ ht => by cases ht) (fun _ h => h) (by simpa using this))
+    hbase hE halls hK (factsHold_of_except_sub (covered := fun _ => false)
+      (ctx := extend r.base r.fresh) (fun _ ht => by cases ht) (fun _ h => h)
+      (by simpa using this))
 
 /-- The rules theorem in the intended model (`no_agreeing_model_of_rulesK` where every intended
 model counts). -/
