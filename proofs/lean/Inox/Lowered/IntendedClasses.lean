@@ -552,23 +552,27 @@ end Congruence
 
 section Faithfulness
 
-variable {O : Oracle} {Ps : Program} {S : LSig} {D : Id → Prop}
+variable {O : Oracle} {Ps : Program} {S : LSig} {D : Id → Prop} {Ta : Id → List Ty}
+  {Tg : Id → Option Ty}
 
 mutual
 /-- The kinds of values without function values are kept apart by their lowering. -/
-theorem fk_of_kp : ∀ {k : LK} {T : Ty}, KP D k T → FK k = true
-  | _, _, .int | _, _, .bool | _, _, .unit | _, _, .char | _, _, .real | _, _, .bv _ | _, _, .rm
-  | _, _, .data _ => by simp [FK]
-  | _, _, .tuple hs => by simpa [FK] using fks_of_kps hs
-  | _, _, .ref hk => fk_of_kp hk
+theorem fk_of_kp : ∀ {σ : Id → Option Ty} {k : LK} {T : Ty}, KP Tg D Ta σ k T → FK k = true
+  | _, _, _, .int | _, _, _, .bool | _, _, _, .unit | _, _, _, .char | _, _, _, .real
+  | _, _, _, .bv _ | _, _, _, .rm | _, _, _, .data _ _ _ | _, _, _, .code _ _ _ => by simp [FK]
+  | _, _, _, .tuple hs => by simpa [FK] using fks_of_kps hs
+  | _, _, _, .ref hk => fk_of_kp hk
+  | _, _, _, .tparam _ hk => fk_of_kp hk
 /-- `fk_of_kp` of each kind. -/
-theorem fks_of_kps : ∀ {ks : List LK} {Ts : List Ty}, KPs D ks Ts → FKs ks = true
-  | _, _, .nil => rfl
-  | _, _, .cons hk hs => by simp [FKs, fk_of_kp hk, fks_of_kps hs]
+theorem fks_of_kps : ∀ {σ : Id → Option Ty} {ks : List LK} {Ts : List Ty}, KPs Tg D Ta σ ks Ts →
+    FKs ks = true
+  | _, _, _, .nil => rfl
+  | _, _, _, .cons hk hs => by simp [FKs, fk_of_kp hk, fks_of_kps hs]
 end
 
 /-- `fk_of_kp` of the kind of each field. -/
-theorem fks_of_kpf : ∀ {ks : List LK} {fs : List Param}, KPf D ks fs → FKs ks = true
+theorem fks_of_kpf {σ : Id → Option Ty} : ∀ {ks : List LK} {fs : List Param}, KPf Tg D Ta σ ks fs →
+    FKs ks = true
   | [], [], _ => rfl
   | _ :: _, .Param _ _ :: _, ⟨hk, hs⟩ => by simp [FKs, fk_of_kp hk, fks_of_kpf hs]
 
@@ -580,13 +584,14 @@ def KindsIn (Ps : Program) (S : LSig) (D : Id → Prop) : Prop :=
 
 /-- The fields of the constructors of `S.kinds` are of the kinds of `FK`, where these are
 constructors of datatypes of `D`, whose fields hold no function values. -/
-theorem kinds_fk (hD : DataKinds Ps S D) (hK : KindsIn Ps S D) :
+theorem kinds_fk (hD : DataKinds Ps S Tg D Ta) (hK : KindsIn Ps S D) :
     ∀ c s tps ks, S.kinds c = some (s, tps, ks) → FKs ks = true := by
   intro c s tps ks hc
   cases Ps with
   | Program fs cs ss is eq ft =>
   obtain ⟨c1, s0, fields, hl, hs0⟩ := hK c s tps ks hc
-  obtain ⟨ks', c', hc', -, hf⟩ := hD s0 hs0 c c1 fields hl
+  obtain ⟨_, _, _, _, _, hD'⟩ := hD s0 hs0
+  obtain ⟨ks', c', hc', -, hf⟩ := hD' c c1 fields hl
   rw [hc] at hc'
   cases hc'
   exact fks_of_kpf hf
@@ -594,9 +599,9 @@ theorem kinds_fk (hD : DataKinds Ps S D) (hK : KindsIn Ps S D) :
 /-- The coding by classes, with the function values of the code kinds of the dispatchers the
 closures of their types, is faithful, where the constructors are lowered to distinct
 constructors (as `Ctors` asks) and are those of datatypes of `D`. -/
-theorem faithful_typed (hO : O.Sound) {env : Env} {Tg : Id → Option Ty} (hF : FunTys Tg)
+theorem faithful_typed (hO : O.Sound) {env : Env} (hF : FunTys Tg)
     (hI : ∀ c d c', S.ctors c = some c' → S.ctors d = some c' → c = d)
-    (hD : DataKinds Ps S D) (hK : KindsIn Ps S D) :
+    (hD : DataKinds Ps S Tg D Ta) (hK : KindsIn Ps S D) :
     Faithful S.kinds (TypedCd O Ps env Tg) S.ctors classCodes where
   classes := classCoded_classCodes
   closures := by
@@ -609,27 +614,27 @@ theorem faithful_typed (hO : O.Sound) {env : Env} {Tg : Id → Option Ty} (hF : 
 /-- The coding by classes is a congruence for the applications through the dispatchers of the
 closures of their types, on the arguments of the types of their parameters: `AppCongr` with no
 hypothesis on the codes left but the input's. -/
-theorem appCongr_typed (hO : O.Sound) (hR : O.Respects) {env : Env} {Tg : Id → Option Ty}
+theorem appCongr_typed (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF Ps) {env : Env}
     (hF : FunTys Tg) (hA : CodesAll classCodes)
     (hI : ∀ c d c', S.ctors c = some c' → S.ctors d = some c' → c = d)
-    (hD : DataKinds Ps S D) (hK : KindsIn Ps S D)
+    (hD : DataKinds Ps S Tg D Ta) (hK : KindsIn Ps S D)
     (hKT : ∀ g ks k, S.apps g = some (ks, k) → ∀ As B, Tg g = some (.FunctionType As B) →
-      KT Tg D k B)
+      KT Tg D Ta k B)
     (hFK : ∀ g ks k, S.apps g = some (ks, k) → FKs ks = true ∧ FK k = true) :
     AppCongr O Ps S classCodes (TypedCd O Ps env Tg) (typedDom O Ps env Tg) :=
-  appCongr_classes hO hR (faithful_typed hO hF hI hD hK) (appTyped_dom hO hF hA hD hKT) hFK
+  appCongr_classes hO hR (faithful_typed hO hF hI hD hK) (appTyped_dom hO hF hA hTW hD hKT) hFK
 
 /-- `lowers_eval`'s `hApp`, for the coding by classes and the closures of the dispatchers' types,
 on the arguments of the types of their parameters, with no hypothesis on the graph but that it
 is the intended one. -/
-theorem hApp_classes {G : Graph} (hO : O.Sound) (hR : O.Respects) {env : Env}
-    {Tg : Id → Option Ty} (hG : DispGraph G O Ps S classCodes (TypedCd O Ps env Tg)
+theorem hApp_classes {G : Graph} (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF Ps)
+    {env : Env} (hG : DispGraph G O Ps S classCodes (TypedCd O Ps env Tg)
       (typedDom O Ps env Tg))
     (hF : FunTys Tg) (hA : CodesAll classCodes)
     (hI : ∀ c d c', S.ctors c = some c' → S.ctors d = some c' → c = d)
-    (hD : DataKinds Ps S D) (hK : KindsIn Ps S D)
+    (hD : DataKinds Ps S Tg D Ta) (hK : KindsIn Ps S D)
     (hKT : ∀ g ks k, S.apps g = some (ks, k) → ∀ As B, Tg g = some (.FunctionType As B) →
-      KT Tg D k B)
+      KT Tg D Ta k B)
     (hFK : ∀ g ks k, S.apps g = some (ks, k) → FKs ks = true ∧ FK k = true) :
     ∀ g ks k, S.apps g = some (ks, k) → ∀ w, TypedCd O Ps env Tg g w →
       ∀ j B, classCodes j = some B → B w →
@@ -639,8 +644,8 @@ theorem hApp_classes {G : Graph} (hO : O.Sound) (hR : O.Respects) {env : Env}
         ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r →
           Has S.kinds (TypedCd O Ps env Tg) k r ∧ ∃ r', VK S.ctors classCodes k r r' ∧
             ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r' :=
-  intended_hApp_dom hG (appTyped_dom hO hF hA hD hKT)
-    (appCongr_typed hO hR hF hA hI hD hK hKT hFK)
+  intended_hApp_dom hG (appTyped_dom hO hF hA hTW hD hKT)
+    (appCongr_typed hO hR hTW hF hA hI hD hK hKT hFK)
 
 end Faithfulness
 
