@@ -234,10 +234,18 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
           pure (.FunctionInvocation g [] es', k)
         else none
       | none => none
-    | .ADT c _ es => match S.ctors c with
-      | some c' => do
-        let es' ← argsAt (lower S lc n Γ) es (es.map fun _ => .any)
-        pure (.ADT c' [] es', .any)
+    | .ADT c tps es => match S.ctors c with
+      | some c' =>
+        let asAny := (argsAt (lower S lc n Γ) es (es.map fun _ => .any)).map
+          fun es' => (Expr.ADT c' [] es', LK.any)
+        match S.kinds c with
+        | some (s, tps0, ks) =>
+          if closedTys tps && tysEqB (erase_all tps) tps0 && ks.all LK.plain then
+            match argsAt (lower S lc n Γ) es ks with
+            | some es' => some (.ADT c' [] es', .data s)
+            | none => asAny
+          else asAny
+        | none => asAny
       | none => none
     | .IsConstructor a c => match S.ctors c with
       | some c' => un1 (lower S lc n Γ a) .any (fun a' => .IsConstructor a' c') .prim

@@ -240,10 +240,28 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
     case ADT c tps es =>
       split at h
       · rename_i c' hc
-        simp only [Option.bind_eq_some_iff,
-          Option.some.injEq, Prod.mk.injEq] at h
-        obtain ⟨_, hes, rfl, rfl⟩ := h
-        exact .adt hc (argsAt_lowers ihr hes) (by simp [LK.plain])
+        have hany : (argsAt (lower S lc n Γ) es (es.map fun _ => .any)).map
+            (fun es' => (Expr.ADT c' [] es', LK.any)) = some (e', k) →
+            Lowers S Γ (.ADT c tps es) e' k := by
+          intro h
+          obtain ⟨_, hes, he⟩ := Option.map_eq_some_iff.mp h
+          simp only [Prod.mk.injEq] at he
+          obtain ⟨rfl, rfl⟩ := he
+          exact .adt hc (argsAt_lowers ihr hes) (by simp [LK.plain])
+        split at h
+        · next s tps0 ks hk =>
+          split at h
+          · next hc0 =>
+            simp only [Bool.and_eq_true] at hc0
+            obtain ⟨⟨hcl, htp⟩, hp⟩ := hc0
+            split at h
+            · next es' hes =>
+              simp only [Option.some.injEq, Prod.mk.injEq] at h
+              obtain ⟨rfl, rfl⟩ := h
+              exact .adtData hc hk ⟨hcl, tysEqB_eq htp⟩ (argsAt_lowers ihr hes) hp
+            · exact hany h
+          · exact hany h
+        · exact hany h
       · cases h
     case IsConstructor =>
       split at h
