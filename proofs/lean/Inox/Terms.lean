@@ -886,6 +886,27 @@ def clauseText (checked : Checked) (f : Sexp → Sexp := dropAssumes) : String :
     Sexp.expr [.atom "assume", .atom s!"inox.clause.{i}", c]
   "\n".intercalate ((declarations checked ++ assumes).map text) ++ "\n"
 
+/-- The starts of the `Unfold` instances of templates whose source is a call, with these calls
+(`Checked.starts`), as Logos reads them: `(=> start (= call call))` each, after the declarations,
+which number the constants as `clauseText` does. A start that Logos can't read is left out. -/
+def startTerms (checked : Checked) : List (Term × Term) :=
+  let decls := (declarations checked).map text
+  let assume (i : Nat) (st c : Sexp) :=
+    text (Sexp.expr [.atom "assume", .atom s!"inox.start.{i}", app "=>" [st, app "=" [c, c]]])
+  let pick (terms : List Term) := terms.filterMap fun t => match t with
+    | .Apply (.Apply (.UOp .imp) st) (.Apply (.Apply (.UOp .eq) c) _) => some (st, c)
+    | _ => none
+  let parse (cmds : List String) := parseProof ("\n".intercalate (decls ++ cmds) ++ "\n")
+  let all := checked.starts.zipIdx.map fun ((st, c), i) => assume i st c
+  match parse all with
+  | .ok (terms, _) => pick terms
+  -- A start whose call doesn't parse (such as a lambda application left unlowered) drops only
+  -- itself: the others are parsed one by one.
+  | .error _ => checked.starts.zipIdx.flatMap fun ((st, c), i) =>
+    match parse [assume i st c] with
+    | .ok (terms, _) => pick terms
+    | .error _ => []
+
 /-! ## Steps -/
 
 /-- The fresh-symbol step of a clause of a rule of kind `kind`. -/
@@ -1213,6 +1234,9 @@ structure TermSteps where
   skolems : List (Term × Term × Term × Term) := []
   /-- how many of the source expressions are conclusions of negated instances (`FnHints.negs`) -/
   negs : Nat := 0
+  /-- the start of each `Unfold` instance of a template whose source is a call, with that call at
+  the instance's values (`Checked.starts`, `Inox/Rules/Model.lean`) -/
+  starts : List (Term × Term) := []
 
 /-- The steps of the clauses `terms` of the rules `applied`, the terms of the completeness
 assumptions following them, and the `Enables` clauses that follow from a definition: those whose
@@ -2111,7 +2135,8 @@ def termSteps (checked : Checked) (tups : List SmtEval.native_String := [])
                fresh := r.fresh ++ witnessSteps ks skFacts,
                facts := r.facts ++ opq.map (·.1),
                kinds := r.kinds ++ opq.map fun (_, c) => ("Trusted", c),
-               tags := r.tags ++ opq.map fun _ => none }
+               tags := r.tags ++ opq.map fun _ => none,
+               starts := startTerms checked }
 
 /-- A hash of a term, for the set of the clauses: equal terms have equal hashes, which is all
 `Std.HashSet` needs of it. -/

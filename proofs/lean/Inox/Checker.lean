@@ -244,6 +244,9 @@ structure Checked where
   /-- for each rule, in the order of `applied`, the values that its instance makes, which are fresh
   where it is (`(made …)`), and none for a rule that is no instance -/
   made : List (List Sexp) := []
+  /-- the start of each `Unfold` instance of a template whose source is a call, its blocker, with
+  that call at the instance's values (`Inox/Rules/Model.lean`) -/
+  starts : List (Sexp × Sexp) := []
 
 /-- The name, the premises and the conclusion of a trusted step of a CPC proof
 `(step @p :rule trust :premises (...) :args (F))`, which concludes `F`. -/
@@ -322,6 +325,9 @@ structure Rules where
   /-- the tag of each clause of each rule, as `applied`: those of its template's clauses for an
   instance, and none for the other rules -/
   tags : Array (List ClauseTag) := #[]
+  /-- the blocker of each `Unfold` instance of a template whose source is a call, with that call
+  at the instance's values -/
+  starts : Array (Sexp × Sexp) := #[]
 
 def Rules.introduce (state : Rules) (symbol : Sexp) (kind : String) : Check Rules :=
   match symbol with
@@ -479,7 +485,11 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
         | some t => if kind == "Instance" && arguments.has "expression" then
             state.expressions.push (testers (substitute values terms t)) else state.expressions
         | none => state.expressions
-      pure { state with instances := state.instances + 1, applied := applied, expressions,
+      -- the start of the instance, its blocker, and the call that its source is, instantiated
+      let starts := match kind, (givens[ti]?.getD ([], none)).2, arguments.byName.lookup "blocker" with
+        | "Unfold", some call, some [b] => state.starts.push (testers b, testers (substitute values terms call))
+        | _, _, _ => state.starts
+      pure { state with instances := state.instances + 1, applied := applied, expressions, starts,
                         counterexamples, skolems := skolemsAll,
                         tags := state.tags.push (templateTags[ti]?.getD []),
                         defined := state.defined.push defs, made := state.made.push made,
@@ -839,7 +849,7 @@ def check (certificate : Sexp) : Check Checked := do
       lambdaSources := lambdaSources.toList, defined := defined.toList,
       expressions := state.expressions.toList, counterexamples := state.counterexamples.toList,
       skolems := state.skolems.toList,
-      tags := state.tags.toList, unconstrained, made })
+      tags := state.tags.toList, unconstrained, made, starts := state.starts.toList })
   | .expr (.atom "inox-certificate" :: .atom v :: _) =>
     if v != version then fail s!"the certificate has version {v}, and the checker checks version {version}"
     else fail "this is not a certificate"

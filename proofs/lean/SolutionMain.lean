@@ -14,6 +14,11 @@ import Inox.Census
 import Inox.TypedSolutions.Sound
 import Inox.BagInput
 import Inox.Rules.EnablesCheck
+import Inox.Rules.ModelCheck
+import Inox.Sources.Check
+import Inox.Sources.Axiom
+import Inox.Rules.Kinds
+import Inox.Rules.Theorem
 
 /-!
 `inox-solution <file>...` says, for each certificate of each file, whether
@@ -869,6 +874,30 @@ def main (args : List String) : IO UInt32 := do
           let (check, shown) := d.cyclic.get
           IO.println (s!"  enables: check {check}, cyclic facts " ++
             s!"{cyclic.length}, shown {shown.count true}")
+          -- the intended model of `Inox/Rules/Model.lean`, where every target means the calls of
+          -- the instances that it starts
+          let (late, unreached) := Inox.Rules.intendedFails r
+          IO.println (s!"  intended: check {Inox.Rules.intendedCheck r}, " ++
+            s!"{(Inox.Rules.targetsOf r.fresh).length} targets, {Inox.Rules.startedTargets r} " ++
+            s!"with starts ({r.starts.length} starts), {late} with later constants, " ++
+            s!"{unreached} not reached")
+          -- the clauses of the instances that hold in the intended model, by their sources
+          let (src, gained, lost) := Inox.Sources.sourceStats r
+          IO.println (s!"  sources: {src} facts, {gained} not without the equations, " ++
+            s!"{lost} only with the equations at any arguments")
+          -- the instances of the axioms whose enablers imply their counterexamples' instances
+          let (ax, axNew) := Inox.Sources.axiomStats r
+          IO.println s!"  axioms: {ax} facts, {axNew} not by cxCovers"
+          -- the clauses that the lemmas of the paths decide in the intended model
+          -- (`reachedIStats`, `coveredI`, with the sources, the axioms and the paths read once)
+          let src := Std.HashSet.ofList (Inox.Sources.sourceFacts r)
+          let riL := r.facts.filter (Inox.Rules.reachedI r)
+          IO.println s!"  reachedI: {riL.length} facts, {(riL.filter fun t => !src.contains t).length} not by sources"
+          -- the facts that the rules theorem in the intended model leaves to trust
+          let ax := Std.HashSet.ofList (Inox.Sources.axiomFacts r)
+          let ri := Std.HashSet.ofList riL
+          let left := r.facts.filter fun t => !(src.contains t || ax.contains t || ri.contains t)
+          IO.println s!"  rulesI: {r.facts.length - left.length} of {r.facts.length} facts covered"
       if !ok then
         if let some d := terms? then
           if let some (_, why) := appliesTr d then
