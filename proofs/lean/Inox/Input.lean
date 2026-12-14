@@ -1167,21 +1167,30 @@ The semantics has terms of their own for the propositions, which evaluation does
 quantifiers, and the connectives, conditions, equalities and assumptions of propositions. The
 reader makes them as the embedding of Inox in the semantics does (`Embedding.isProposition`). -/
 
-/-- Whether an expression that is read is a proposition. -/
-def isProp : Expr → Bool
+/-- Whether an expression that is read is a proposition, where the functions of `props` are
+those whose bodies are propositions, so that their calls are too. -/
+def isProp (e : Expr) (props : List Id := []) : Bool := match e with
   | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _
   | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
-  | .IfExpr _ t f | .PropIf _ t f => isProp t || isProp f
-  | .Assume _ b | .PropAssume _ b | .Let _ _ b => isProp b
+  | .FunctionInvocation f _ _ => props.contains f
+  | .IfExpr _ t f | .PropIf _ t f => isProp t props || isProp f props
+  | .Assume _ b | .PropAssume _ b | .Let _ _ b => isProp b props
   | _ => false
 
-def mkNot (a : Expr) : Expr := if isProp a then .PropNot a else .Not a
-def mkAnd (es : List Expr) : Expr := if es.any isProp then .PropAnd es else .And es
-def mkOr (es : List Expr) : Expr := if es.any isProp then .PropOr es else .Or es
-def mkImplies (a b : Expr) : Expr := if isProp a || isProp b then .PropImplies a b else .Implies a b
-def mkEquals (a b : Expr) : Expr := if isProp a || isProp b then .PropEquals a b else .Equals a b
-def mkIte (c a b : Expr) : Expr := if isProp c then .PropIf c a b else .IfExpr c a b
-def mkAssume (p b : Expr) : Expr := if isProp p then .PropAssume p b else .Assume p b
+def mkNot (a : Expr) (props : List Id := []) : Expr :=
+  if isProp a props then .PropNot a else .Not a
+def mkAnd (es : List Expr) (props : List Id := []) : Expr :=
+  if es.any (isProp · props) then .PropAnd es else .And es
+def mkOr (es : List Expr) (props : List Id := []) : Expr :=
+  if es.any (isProp · props) then .PropOr es else .Or es
+def mkImplies (a b : Expr) (props : List Id := []) : Expr :=
+  if isProp a props || isProp b props then .PropImplies a b else .Implies a b
+def mkEquals (a b : Expr) (props : List Id := []) : Expr :=
+  if isProp a props || isProp b props then .PropEquals a b else .Equals a b
+def mkIte (c a b : Expr) (props : List Id := []) : Expr :=
+  if isProp c props then .PropIf c a b else .IfExpr c a b
+def mkAssume (p b : Expr) (props : List Id := []) : Expr :=
+  if isProp p props then .PropAssume p b else .Assume p b
 
 /-! ## Reading the input -/
 
