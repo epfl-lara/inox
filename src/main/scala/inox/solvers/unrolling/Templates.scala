@@ -85,6 +85,9 @@ trait Templates
   private var currentGen: Int = 0
   protected def currentGeneration: Int = currentGen
   protected def nextGeneration(gen: Int): Int = gen + 3 + modes.deferFactor
+  /** The generation of the calls whose unfolding is deferred, which are only unfolded once the
+    * unrolling went on for a few generations without a refutation (see [[exactlyTyped]]). */
+  protected def deferredGeneration(gen: Int): Int = gen + 4 * (3 + modes.deferFactor)
 
   trait Manager extends IncrementalStateWrapper {
     def unrollGeneration: Option[Int]
@@ -786,9 +789,8 @@ trait Templates
       }
 
       // The items are collected in their order of occurrence rather than in hash order (see [[Items]]).
-      // The calls of the functions that are exactly typed aren't unfolded (see [[exactlyTyped]])
       val calls = exprOps.collectPreorder[Call] {
-        case FunctionInvocation(id, tps, args) if !exactlyTyped(getFunction(id, tps)) =>
+        case FunctionInvocation(id, tps, args) =>
           val tpVars = tps.flatMap(variableSeq).distinct
           Seq(Call(Defined(getFunction(id, tps)), args.map(encodeArg), tpVars.map(encodeArg)))
         // The applications of the free functions of interpreted uninterpreted functions unfold their

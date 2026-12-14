@@ -2061,6 +2061,13 @@ abstract class AbstractUnrollingSolver private
         sat
       } else if (abort) {
         unknown
+      } else if (checkModels && !valid && templates.unfolding.hasDeferred) {
+        // The model may not satisfy the bodies of exactly typed functions, whose calls it only
+        // satisfies by their types, as where the instances of a quantified type don't reach far
+        // enough (see [[TemplateGenerator.exactlyTyped]]): the unrolling goes on until it unfolds
+        // them
+        reporter.debug(" - Unrolling towards the deferred calls that the model doesn't satisfy")
+        Unroll
       } else if (checkModels && !valid) {
         if (!silentErrors) {
           reporter.error("Something went wrong. The model should have been valid, yet we got this:")
@@ -2085,6 +2092,10 @@ abstract class AbstractUnrollingSolver private
           case Some(_) if !axioms.exists(_.hasComplexMatchers(modelEq)) &&
               validateModel(model, assumptionsSeq, silenceErrors = true) =>
             sat
+          // the deferred calls may still refute the model (see above)
+          case Some(_) if templates.unfolding.hasDeferred =>
+            reporter.debug(" - Unrolling towards the deferred calls, as the model's quantifiers can't be trusted")
+            Unroll
           case Some((expr, err)) =>
             if (!silentErrors) {
               reporter.error("Quantification " + expr.asString(using templates.program.printerOpts) +

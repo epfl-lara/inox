@@ -69,10 +69,14 @@ trait TemplateGenerator { self: Templates =>
   /** Whether the type of the result of the Boolean function `tfd` says what its result is, of every
     * call: `{ r | r == p }`, where `p` doesn't call `tfd` back and the typing holds of all arguments
     * (see [[typingByTruth]]). The solver then reasons with `p` and `!p` where the call holds and
-    * where it doesn't, and never unfolds the body, which only computes the same result (as the
-    * equalities of bags and sets do, recursively, so that they evaluate): unfolding it would add
-    * the clauses of a second definition to every check, and a model would only be accepted once
-    * it is unrolled through them. The evaluator still runs the body. */
+    * where it doesn't, and defers the unfolding of the body, which only computes the same result
+    * (as the equalities of bags and sets do, recursively, so that they evaluate): unfolding it
+    * would add the clauses of a second definition to every check. The calls are unfolded once the
+    * unrolling went on for a few generations without a refutation (see [[deferredGeneration]]),
+    * or once a model fails its check while they are pending, where the body may still help, as
+    * with the instances of a quantified type that the quantifier's matchers don't reach. A model
+    * never has to be unrolled through them otherwise, since the type says what their results
+    * are. The evaluator still runs the body. */
   private val exactlyTypedCache: MutableMap[Identifier, Boolean] = MutableOrderedMap.empty
   protected def exactlyTyped(tfd: TypedFunDef): Boolean = !modes.partialFunctions &&
     exactlyTypedCache.getOrElseUpdate(tfd.id, getFunction(tfd.id).returnType match {
@@ -1071,11 +1075,11 @@ trait TemplateGenerator { self: Templates =>
           // equality function refines it, the equality is unfolded into the call as anywhere else
           // (see [[EqualityTemplate]]), and it also implies the refinement at `true` where it must
           // hold, and its negation the refinement at `false` where it must not (see [[typingByTruth]])
-          // An equality function that is exactly typed isn't unfolded (see [[exactlyTyped]]), and
-          // the typing at the polarity is then all that the equality says
+          // The call of an equality function that is exactly typed is unfolded later (see
+          // [[exactlyTyped]])
           case (adt: ADTType, Some(p)) if adt.getSort.hasEquality &&
               typingByTruth(adt.getSort.equality.get, Seq(re1, re2)).isDefined =>
-            storeEquality(pathVar, re1, re2, defined = exactlyTyped(adt.getSort.equality.get))
+            storeEquality(pathVar, re1, re2)
             storeTypingByTruth(pathVar, app, typingByTruth(adt.getSort.equality.get, Seq(re1, re2)).get, p)
             // the application of the equality symbol means the call of the equality function, whose
             // result the clause types

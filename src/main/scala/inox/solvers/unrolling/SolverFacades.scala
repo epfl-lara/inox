@@ -17,6 +17,10 @@ trait SolverFacades { self: Templates =>
     /** Whether a manager has items left to unroll. */
     def canUnroll: Boolean = self.canUnroll
 
+    /** Whether the unfolding of calls of exactly typed functions is still deferred, so that a
+      * model may not satisfy their bodies yet (see [[TemplateGenerator.exactlyTyped]]). */
+    def hasDeferred: Boolean = self.functionsManager.hasDeferred
+
     /** Unrolls the items of the next generation, or where `focus` isn't empty, the items of these
       * blockers only, and returns their clauses (see [[Templates.unroll]]). */
     def unroll(focus: Set[Encoded] = inox.collections.OrderedSet.empty): Clauses = self.unroll(focus)
