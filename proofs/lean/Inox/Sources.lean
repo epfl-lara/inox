@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Sources.Check
 import Inox.Sources.Sound
+import Inox.Sources.Axiom
 
 /-!
 # The clauses of the instances, against their sources

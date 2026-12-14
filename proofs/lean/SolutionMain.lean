@@ -16,6 +16,7 @@ import Inox.BagInput
 import Inox.Rules.EnablesCheck
 import Inox.Rules.ModelCheck
 import Inox.Sources.Check
+import Inox.Sources.Axiom
 
 /-!
 `inox-solution <file>...` says, for each certificate of each file, whether
@@ -882,6 +883,9 @@ def main (args : List String) : IO UInt32 := do
           let (src, gained, lost) := Inox.Sources.sourceStats r
           IO.println (s!"  sources: {src} facts, {gained} not without the equations, " ++
             s!"{lost} only with the equations at any arguments")
+          -- the instances of the axioms whose enablers imply their counterexamples' instances
+          let (ax, axNew) := Inox.Sources.axiomStats r
+          IO.println s!"  axioms: {ax} facts, {axNew} not by cxCovers"
       if !ok then
         if let some d := terms? then
           if let some (_, why) := appliesTr d then
