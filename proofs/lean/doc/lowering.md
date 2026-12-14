@@ -254,6 +254,12 @@ from the certificate, as it takes the codes of lambdas (`lc`): any choice is sou
 `Lowers` relates a binder to any name (`forallCtx`). Only the direction that a solution needs is
 proved: the quantifier of the query holds where the one of the input does.
 
+A gap in the input semantics comes first: where the input is not extensional, the reader leaves
+`(and (isCommutative f) …)` a Boolean `And`, whose operand, a call of a function whose body is a
+quantifier, evaluates to a proposition value, so that `feval_bool` is stuck and the input never
+holds (`commutative-rotate-associative-int`). `propify`, which makes it a `PropAnd`, is applied
+only to extensional inputs. Until every input is read so, the theorem says nothing of these.
+
 Then `lowerCheck` checks
 `r.query = R.final.flatMap lowerC` in the order of the templates. The function bodies are checked
 the same way: each equation of the query is the lowering of the function of the input that the
