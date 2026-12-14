@@ -24,7 +24,8 @@ domain typing, and the applications are typed on all arguments of their kinds
 function values other than those of code kinds of types without free variables (`KP`, `KPA`):
 the lowered constructors of the datatypes `D` are those of the input, with fields of these kinds
 (`DataKinds`, `DataArgs`). Fields are typed in environments of no types, whatever their values
-of variables, so these theorems are about environments of no types.
+of variables, so where `Cf` allows function-valued fields, these theorems are about environments
+of no types.
 -/
 
 variable {O : Oracle} {Ps : Program} {S : LSig} {C : Codes}
@@ -79,79 +80,82 @@ mutual
 /-- The kind `k` is that of the values of the type `T`, which hold function values only of code
 kinds of types without free variables, whose typing reads no variable: values of the datatypes
 `D`, which are of the kinds of their constructors (`DataKinds`). -/
-inductive KP (Tg : Id → Option Ty) (D : Id → Prop) : LK → Ty → Prop where
-  | int : KP Tg D .int .IntegerType
-  | bool : KP Tg D .bool .BooleanType
-  | unit : KP Tg D .unit .UnitType
-  | char : KP Tg D .char .CharType
-  | real : KP Tg D .real .RealType
-  | bv {s : Bool} {w : Int} (hw : 0 < w) : KP Tg D (.bv s w) (.BVType s w)
-  | rm : KP Tg D .rm .RoundingModeType
-  | data {s : Id} (h : D s) : KP Tg D (.data s) (.ADTType s [])
-  /-- function values of the code kind of `g`, of a type without free variables -/
-  | code {g : Id} {T : Ty} (h : Tg g = some T) (hc : ∀ z, occurs_free_type z T = false) :
-      KP Tg D (.code g) T
-  | tuple {ks : List LK} {Ts : List Ty} (h : KPs Tg D ks Ts) : KP Tg D (.tuple ks) (.TupleType Ts)
-  | ref {k : LK} {U : Ty} {x : Id} {p : Expr} (h : KP Tg D k U) : KP Tg D k (.RefinementType x U p)
+inductive KP (Tg : Id → Option Ty) (D : Id → Prop) (Cf : Prop) : LK → Ty → Prop where
+  | int : KP Tg D Cf .int .IntegerType
+  | bool : KP Tg D Cf .bool .BooleanType
+  | unit : KP Tg D Cf .unit .UnitType
+  | char : KP Tg D Cf .char .CharType
+  | real : KP Tg D Cf .real .RealType
+  | bv {s : Bool} {w : Int} (hw : 0 < w) : KP Tg D Cf (.bv s w) (.BVType s w)
+  | rm : KP Tg D Cf .rm .RoundingModeType
+  | data {s : Id} (h : D s) : KP Tg D Cf (.data s) (.ADTType s [])
+  /-- function values of the code kind of `g`, of a type without free variables, where `Cf`
+  allows them -/
+  | code {g : Id} {T : Ty} (hcf : Cf) (h : Tg g = some T) (hc : ∀ z, occurs_free_type z T = false) :
+      KP Tg D Cf (.code g) T
+  | tuple {ks : List LK} {Ts : List Ty} (h : KPs Tg D Cf ks Ts) : KP Tg D Cf (.tuple ks) (.TupleType Ts)
+  | ref {k : LK} {U : Ty} {x : Id} {p : Expr} (h : KP Tg D Cf k U) : KP Tg D Cf k (.RefinementType x U p)
 /-- `KP` of each kind. -/
-inductive KPs (Tg : Id → Option Ty) (D : Id → Prop) : List LK → List Ty → Prop where
-  | nil : KPs Tg D [] []
-  | cons {k : LK} {T : Ty} {ks : List LK} {Ts : List Ty} (h : KP Tg D k T) (hs : KPs Tg D ks Ts) :
-      KPs Tg D (k :: ks) (T :: Ts)
+inductive KPs (Tg : Id → Option Ty) (D : Id → Prop) (Cf : Prop) : List LK → List Ty → Prop where
+  | nil : KPs Tg D Cf [] []
+  | cons {k : LK} {T : Ty} {ks : List LK} {Ts : List Ty} (h : KP Tg D Cf k T) (hs : KPs Tg D Cf ks Ts) :
+      KPs Tg D Cf (k :: ks) (T :: Ts)
 end
 
 /-- `KP` of the kind of each field, at the type of its parameter. -/
-def KPf (Tg : Id → Option Ty) (D : Id → Prop) : List LK → List Param → Prop
+def KPf (Tg : Id → Option Ty) (D : Id → Prop) (Cf : Prop) : List LK → List Param → Prop
   | [], [] => True
-  | k :: ks, .Param _ t :: ps => KP Tg D k t ∧ KPf Tg D ks ps
+  | k :: ks, .Param _ t :: ps => KP Tg D Cf k t ∧ KPf Tg D Cf ks ps
   | _, _ => False
 
 /-- The constructors of the datatypes `D` are lowered, with no type arguments, and with fields of
 kinds of `KP` at their types. -/
-def DataKinds (Ps : Program) (S : LSig) (Tg : Id → Option Ty) (D : Id → Prop) : Prop :=
+def DataKinds (Ps : Program) (S : LSig) (Tg : Id → Option Ty) (D : Id → Prop) (Cf : Prop) :
+    Prop :=
   match Ps with
   | .Program _ cs _ _ _ _ => ∀ s, D s → ∀ c c1 fields,
       lookup_ctor cs c = .Ok (.Constructor c1 s fields) →
-      ∃ ks c', S.kinds c = some (s, [], ks) ∧ S.ctors c = some c' ∧ KPf Tg D ks fields
+      ∃ ks c', S.kinds c = some (s, [], ks) ∧ S.ctors c = some c' ∧ KPf Tg D Cf ks fields
 
 mutual
 /-- The kind `k` of arguments is that of the values of the type `T`, without refinements, which
 hold function values only of code kinds of types without free variables: values of the datatypes
 `D` (`DataArgs`). -/
-inductive KPA (Tg : Id → Option Ty) (D : Id → Prop) : LK → Ty → Prop where
-  | int : KPA Tg D .int .IntegerType
-  | bool : KPA Tg D .bool .BooleanType
-  | unit : KPA Tg D .unit .UnitType
-  | char : KPA Tg D .char .CharType
-  | real : KPA Tg D .real .RealType
-  | bv {s : Bool} {w : Int} : KPA Tg D (.bv s w) (.BVType s w)
-  | rm : KPA Tg D .rm .RoundingModeType
-  | data {s : Id} (h : D s) : KPA Tg D (.data s) (.ADTType s [])
-  /-- function values of the code kind of `g`, of a type without free variables -/
-  | code {g : Id} {T : Ty} (h : Tg g = some T) (hc : ∀ z, occurs_free_type z T = false) :
-      KPA Tg D (.code g) T
-  | tuple {ks : List LK} {Ts : List Ty} (h : KPAs Tg D ks Ts) : KPA Tg D (.tuple ks) (.TupleType Ts)
+inductive KPA (Tg : Id → Option Ty) (D : Id → Prop) (Cf : Prop) : LK → Ty → Prop where
+  | int : KPA Tg D Cf .int .IntegerType
+  | bool : KPA Tg D Cf .bool .BooleanType
+  | unit : KPA Tg D Cf .unit .UnitType
+  | char : KPA Tg D Cf .char .CharType
+  | real : KPA Tg D Cf .real .RealType
+  | bv {s : Bool} {w : Int} : KPA Tg D Cf (.bv s w) (.BVType s w)
+  | rm : KPA Tg D Cf .rm .RoundingModeType
+  | data {s : Id} (h : D s) : KPA Tg D Cf (.data s) (.ADTType s [])
+  /-- function values of the code kind of `g`, of a type without free variables, where `Cf`
+  allows them -/
+  | code {g : Id} {T : Ty} (hcf : Cf) (h : Tg g = some T) (hc : ∀ z, occurs_free_type z T = false) :
+      KPA Tg D Cf (.code g) T
+  | tuple {ks : List LK} {Ts : List Ty} (h : KPAs Tg D Cf ks Ts) : KPA Tg D Cf (.tuple ks) (.TupleType Ts)
 /-- `KPA` of each kind. -/
-inductive KPAs (Tg : Id → Option Ty) (D : Id → Prop) : List LK → List Ty → Prop where
-  | nil : KPAs Tg D [] []
-  | cons {k : LK} {T : Ty} {ks : List LK} {Ts : List Ty} (h : KPA Tg D k T) (hs : KPAs Tg D ks Ts) :
-      KPAs Tg D (k :: ks) (T :: Ts)
+inductive KPAs (Tg : Id → Option Ty) (D : Id → Prop) (Cf : Prop) : List LK → List Ty → Prop where
+  | nil : KPAs Tg D Cf [] []
+  | cons {k : LK} {T : Ty} {ks : List LK} {Ts : List Ty} (h : KPA Tg D Cf k T) (hs : KPAs Tg D Cf ks Ts) :
+      KPAs Tg D Cf (k :: ks) (T :: Ts)
 end
 
 /-- `KPA` of the kind of each field, at the type of its parameter. -/
-def KPAf (Tg : Id → Option Ty) (D : Id → Prop) : List LK → List Param → Prop
+def KPAf (Tg : Id → Option Ty) (D : Id → Prop) (Cf : Prop) : List LK → List Param → Prop
   | [], [] => True
-  | k :: ks, .Param _ t :: ps => KPA Tg D k t ∧ KPAf Tg D ks ps
+  | k :: ks, .Param _ t :: ps => KPA Tg D Cf k t ∧ KPAf Tg D Cf ks ps
   | _, _ => False
 
 /-- The lowered constructors of the datatypes `D` are of no type arguments, constructors of their
 datatypes in the input, which have no invariants, with fields of kinds of `KPA` at their types. -/
-def DataArgs (Ps : Program) (S : LSig) (Tg : Id → Option Ty) (D : Id → Prop) :
+def DataArgs (Ps : Program) (S : LSig) (Tg : Id → Option Ty) (D : Id → Prop) (Cf : Prop) :
     Prop :=
   match Ps with
   | .Program _ cs ss _ _ _ => ∀ s, D s → ∀ c tps ks, S.kinds c = some (s, tps, ks) →
       tps = [] ∧ ∃ c1 fields s3 tparams eqf, lookup_ctor cs c = .Ok (.Constructor c1 s fields) ∧
-        lookup_sort ss s = .Ok (.Sort s3 tparams none eqf) ∧ KPAf Tg D ks fields
+        lookup_sort ss s = .Ok (.Sort s3 tparams none eqf) ∧ KPAf Tg D Cf ks fields
 
 /-- Every closure has a code. -/
 def CodesAll (C : Codes) : Prop :=
@@ -180,10 +184,10 @@ theorem typed_tuple {env : Env} {r : Value} {Ts : List Ty}
 /-- A typed value of a datatype `s` of `D`, without type arguments, is a construction of a
 lowered constructor of `s`, with no type arguments, of fields typed at the parameters of the
 constructor. -/
-theorem typed_adt {Tg : Id → Option Ty} {D : Id → Prop} (hD : DataKinds Ps S Tg D) {env : Env} {r : Value} {s : Id}
+theorem typed_adt {Tg : Id → Option Ty} {D : Id → Prop} {Cf : Prop} (hD : DataKinds Ps S Tg D Cf) {env : Env} {r : Value} {s : Id}
     (hs : D s) (h : Typed O Ps env r (.ADTType s [])) :
     ∃ c vs ks c' fields env', r = .ADTV c [] vs ∧ S.kinds c = some (s, [], ks) ∧
-      S.ctors c = some c' ∧ KPf Tg D ks fields ∧ env_types env' = [] ∧
+      S.ctors c = some c' ∧ KPf Tg D Cf ks fields ∧ env_types env' = [] ∧
       O.WF (.params_have_types Ps env' vs fields) ∧
       O.params_have_types Ps env' vs fields = true := by
   obtain ⟨hw, ht⟩ := h
@@ -217,9 +221,9 @@ theorem typed_adt {Tg : Id → Option Ty} {D : Id → Prop} (hD : DataKinds Ps S
 mutual
 /-- A typed value of a type of the kind `k` of `KP` is of that kind and has a lowering, whatever
 the function values of the codes are. -/
-theorem typed_plain {Tg : Id → Option Ty} {D : Id → Prop} (hF : FunTys Tg) (hA : CodesAll C)
-    (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D) {env0 : Env} (h0 : env_types env0 = [])
-    {k : LK} {T : Ty} {env : Env} {r : Value} (he : env_types env = []) (hk : KP Tg D k T)
+theorem typed_plain {Tg : Id → Option Ty} {D : Id → Prop} {Cf : Prop} (hF : FunTys Tg) (hA : CodesAll C)
+    (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D Cf) {env0 : Env} (h0 : Cf → env_types env0 = [])
+    {k : LK} {T : Ty} {env : Env} {r : Value} (he : Cf → env_types env = []) (hk : KP Tg D Cf k T)
     (h : Typed O Ps env r T) : Has S.kinds (TypedCd O Ps env0 Tg) k r ∧ ∃ r', VR S.ctors C r r' := by
   obtain ⟨hw, ht⟩ := h
   cases hk with
@@ -256,7 +260,7 @@ theorem typed_plain {Tg : Id → Option Ty} {D : Id → Prop} (hF : FunTys Tg) (
   | data hs =>
     obtain ⟨c, vs, ks, c', fields, env', hr, hk, hc', hf, he', hpw, hp⟩ :=
       typed_adt hO hD hs ⟨hw, ht⟩
-    obtain ⟨hh, vs', hv⟩ := typed_fields hF hA hTW hD h0 he' hf hpw hp
+    obtain ⟨hh, vs', hv⟩ := typed_fields hF hA hTW hD h0 (fun _ => he') hf hpw hp
     rw [hr]
     exact ⟨.data hk hh, .ADTV c' [] vs', .adt hc' hv⟩
   | tuple hs =>
@@ -265,7 +269,9 @@ theorem typed_plain {Tg : Id → Option Ty} {D : Id → Prop} (hF : FunTys Tg) (
     rw [hr]
     exact ⟨hh, _, .tuple hv⟩
   | ref hk => exact typed_plain hF hA hTW hD h0 he hk (typed_refinement hO ⟨hw, ht⟩).1
-  | code hg hc =>
+  | code hcf hg hc =>
+    have he := he hcf
+    have h0 := h0 hcf
     obtain ⟨As, B, rfl⟩ := hF _ _ hg
     obtain ⟨ps, b, e, hr⟩ := typed_fn_closure hO ⟨hw, ht⟩
     have hd := hTW.det_has_type hO ht
@@ -284,10 +290,10 @@ decreasing_by
     | (apply Prod.Lex.right; simp <;> omega)
 
 /-- Typed values of types of the kinds `ks` of `KP` are of these kinds and have lowerings. -/
-theorem typed_plains {Tg : Id → Option Ty} {D : Id → Prop} (hF : FunTys Tg) (hA : CodesAll C)
-    (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D) {env0 : Env} (h0 : env_types env0 = [])
-    {ks : List LK} {Ts : List Ty} {env : Env} {vs : List Value} (he : env_types env = [])
-    (hk : KPs Tg D ks Ts) (hw : O.WF (.have_types Ps env vs Ts))
+theorem typed_plains {Tg : Id → Option Ty} {D : Id → Prop} {Cf : Prop} (hF : FunTys Tg) (hA : CodesAll C)
+    (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D Cf) {env0 : Env} (h0 : Cf → env_types env0 = [])
+    {ks : List LK} {Ts : List Ty} {env : Env} {vs : List Value} (he : Cf → env_types env = [])
+    (hk : KPs Tg D Cf ks Ts) (hw : O.WF (.have_types Ps env vs Ts))
     (ht : O.have_types Ps env vs Ts = true) :
     Has S.kinds (TypedCd O Ps env0 Tg) (.tuple ks) (.TupleV vs) ∧ ∃ vs', VRs S.ctors C vs vs' := by
   cases hk with
@@ -314,10 +320,10 @@ decreasing_by
 
 /-- Typed fields of parameters of types of the kinds `ks` of `KP` are of these kinds and have
 lowerings. -/
-theorem typed_fields {Tg : Id → Option Ty} {D : Id → Prop} (hF : FunTys Tg) (hA : CodesAll C)
-    (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D) {env0 : Env} (h0 : env_types env0 = [])
-    {ks : List LK} {fields : List Param} {env : Env} {vs : List Value} (he : env_types env = [])
-    (hk : KPf Tg D ks fields) (hw : O.WF (.params_have_types Ps env vs fields))
+theorem typed_fields {Tg : Id → Option Ty} {D : Id → Prop} {Cf : Prop} (hF : FunTys Tg) (hA : CodesAll C)
+    (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D Cf) {env0 : Env} (h0 : Cf → env_types env0 = [])
+    {ks : List LK} {fields : List Param} {env : Env} {vs : List Value} (he : Cf → env_types env = [])
+    (hk : KPf Tg D Cf ks fields) (hw : O.WF (.params_have_types Ps env vs fields))
     (ht : O.params_have_types Ps env vs fields = true) :
     Has S.kinds (TypedCd O Ps env0 Tg) (.tuple ks) (.TupleV vs) ∧ ∃ vs', VRs S.ctors C vs vs' := by
   match ks, fields, hk with
@@ -333,7 +339,8 @@ theorem typed_fields {Tg : Id → Option Ty} {D : Id → Prop} (hF : FunTys Tg) 
       have htl := hO.wf_params_tail hw ht
       have ht' := ht
       rw [hO.params_have_types _ _ _ _ hw, Bool.and_eq_true] at ht'
-      have he' : env_types (env_bind env x v) = [] := by cases env; simpa [env_bind, env_types] using he
+      have he' : Cf → env_types (env_bind env x v) = [] := fun hcf => by
+        cases env; simpa [env_bind, env_types] using he hcf
       obtain ⟨h1, v', r1⟩ := typed_plain hF hA hTW hD h0 he hk ⟨hh, ht'.1⟩
       obtain ⟨h2, vs', r2⟩ := typed_fields hF hA hTW hD h0 he' hs htl ht'.2
       exact ⟨.tupleCons h1 h2, v' :: vs', .cons r1 r2⟩
@@ -346,8 +353,9 @@ end
 
 mutual
 /-- A typed value of a type of the kind `k` is of that kind and has a lowering. -/
-theorem typed_kind {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} (hF : FunTys Tg)
-    (hA : CodesAll C) (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D) (he : env_types env = []) :
+theorem typed_kind {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Cf : Prop} (hF : FunTys Tg)
+    (hA : CodesAll C) (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D Cf)
+    (he : Cf → env_types env = []) :
     ∀ {k : LK} {T : Ty}, KT Tg D k T → ∀ {r : Value}, Typed O Ps env r T →
       Has S.kinds (TypedCd O Ps env Tg) k r ∧ ∃ r', VK S.ctors C k r r'
   | _, _, .int, r, ⟨hw, ht⟩ => by
@@ -395,8 +403,9 @@ theorem typed_kind {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} (hF : F
   | _, _, .ref hk, r, h => typed_kind hF hA hTW hD he hk (typed_refinement hO h).1
 
 /-- Typed values of types of the kinds `ks` are of these kinds and have lowerings. -/
-theorem typed_kinds {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} (hF : FunTys Tg)
-    (hA : CodesAll C) (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D) (he : env_types env = []) :
+theorem typed_kinds {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Cf : Prop} (hF : FunTys Tg)
+    (hA : CodesAll C) (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D Cf)
+    (he : Cf → env_types env = []) :
     ∀ {ks : List LK} {Ts : List Ty}, KTs Tg D ks Ts → ∀ {vs : List Value},
       O.WF (.have_types Ps env vs Ts) → O.have_types Ps env vs Ts = true →
       Has S.kinds (TypedCd O Ps env Tg) (.tuple ks) (.TupleV vs) ∧
@@ -417,8 +426,9 @@ end
 /-- The applications through the dispatchers of the closures of their types, to arguments of the
 types of the parameters, give results of the kinds of the dispatchers' results, which have
 lowerings. -/
-theorem appTyped_dom {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} (hF : FunTys Tg)
-    (hA : CodesAll C) (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D) (he : env_types env = [])
+theorem appTyped_dom {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Cf : Prop} (hF : FunTys Tg)
+    (hA : CodesAll C) (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D Cf)
+    (he : Cf → env_types env = [])
     (hK : ∀ g ks k, S.apps g = some (ks, k) → ∀ As B, Tg g = some (.FunctionType As B) →
       KT Tg D k B) :
     AppTyped O Ps S C (TypedCd O Ps env Tg) (typedDom O Ps env Tg) := by
@@ -432,9 +442,9 @@ theorem appTyped_dom {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} (hF :
 
 /-- A construction of a lowered constructor of a datatype of `D`, of fields of the types of the
 parameters of its constructor, is of the datatype. -/
-theorem det_adt {Tg : Id → Option Ty} {D : Id → Prop} (hD : DataArgs Ps S Tg D) {env : Env} {s c : Id} {tps : List Ty}
+theorem det_adt {Tg : Id → Option Ty} {D : Id → Prop} {Cf : Prop} (hD : DataArgs Ps S Tg D Cf) {env : Env} {s c : Id} {tps : List Ty}
     {ks : List LK} {vs : List Value} (hs : D s) (hc : S.kinds c = some (s, tps, ks))
-    (hf : ∀ fields env', env_types env' = [] → KPAf Tg D ks fields →
+    (hf : ∀ fields env', env_types env' = [] → KPAf Tg D Cf ks fields →
       O.Det (.params_have_types Ps env' vs fields) true) :
     O.Det (.has_type Ps env (.ADTV c tps vs) (.ADTType s [])) true := by
   cases Ps with
@@ -445,9 +455,9 @@ theorem det_adt {Tg : Id → Option Ty} {D : Id → Prop} (hD : DataArgs Ps S Tg
 
 mutual
 /-- Values of kinds of `KPA` are of the types of the kinds, in any environment. -/
-theorem has_plain {Tg : Id → Option Ty} {D : Id → Prop} (hD : DataArgs Ps S Tg D) {env0 : Env}
-    (h0 : env_types env0 = [])
-    {k : LK} {T : Ty} {env : Env} {v : Value} (he : env_types env = []) (hk : KPA Tg D k T)
+theorem has_plain {Tg : Id → Option Ty} {D : Id → Prop} {Cf : Prop} (hD : DataArgs Ps S Tg D Cf) {env0 : Env}
+    (h0 : Cf → env_types env0 = [])
+    {k : LK} {T : Ty} {env : Env} {v : Value} (he : Cf → env_types env = []) (hk : KPA Tg D Cf k T)
     (h : Has S.kinds (TypedCd O Ps env0 Tg) k v) : O.Det (.has_type Ps env v T) true := by
   cases hk with
   | int => cases h; exact Oracle.Det.int
@@ -468,13 +478,15 @@ theorem has_plain {Tg : Id → Option Ty} {D : Id → Prop} (hD : DataArgs Ps S 
   | data hs =>
     match hv : v, h with
     | .ADTV c tps vs, .data hc hh =>
-      exact det_adt hO hD hs hc fun fields env' he' hf => has_fields hD h0 he' hf hh
+      exact det_adt hO hD hs hc fun fields env' he' hf => has_fields hD h0 (fun _ => he') hf hh
   | tuple hs =>
     match hv : v, h with
     | .TupleV vs, h =>
       have hd := has_plains hD h0 he hs h
       exact Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ hd]
-  | code hg hc =>
+  | code hcf hg hc =>
+    have he := he hcf
+    have h0 := h0 hcf
     cases h with
     | code hw =>
       obtain ⟨T', hT', hwT, htT⟩ := hw
@@ -493,10 +505,10 @@ decreasing_by
     | (apply Prod.Lex.right; simp <;> omega)
 
 /-- Values of kinds of `KPAs` are of the types of the kinds. -/
-theorem has_plains {Tg : Id → Option Ty} {D : Id → Prop} (hD : DataArgs Ps S Tg D) {env0 : Env}
-    (h0 : env_types env0 = [])
-    {ks : List LK} {Ts : List Ty} {env : Env} {vs : List Value} (he : env_types env = [])
-    (hk : KPAs Tg D ks Ts) (h : Has S.kinds (TypedCd O Ps env0 Tg) (.tuple ks) (.TupleV vs)) :
+theorem has_plains {Tg : Id → Option Ty} {D : Id → Prop} {Cf : Prop} (hD : DataArgs Ps S Tg D Cf) {env0 : Env}
+    (h0 : Cf → env_types env0 = [])
+    {ks : List LK} {Ts : List Ty} {env : Env} {vs : List Value} (he : Cf → env_types env = [])
+    (hk : KPAs Tg D Cf ks Ts) (h : Has S.kinds (TypedCd O Ps env0 Tg) (.tuple ks) (.TupleV vs)) :
     O.Det (.have_types Ps env vs Ts) true := by
   match ks, Ts, hk, vs, h with
   | [], [], .nil, [], .tupleNil => exact Oracle.Det.have_types_nil
@@ -509,15 +521,16 @@ decreasing_by
     | (apply Prod.Lex.right; simp <;> omega)
 
 /-- Fields of kinds of `KPAf` are of the types of the parameters. -/
-theorem has_fields {Tg : Id → Option Ty} {D : Id → Prop} (hD : DataArgs Ps S Tg D) {env0 : Env}
-    (h0 : env_types env0 = [])
-    {ks : List LK} {fields : List Param} {env : Env} {vs : List Value} (he : env_types env = [])
-    (hk : KPAf Tg D ks fields) (h : Has S.kinds (TypedCd O Ps env0 Tg) (.tuple ks) (.TupleV vs)) :
+theorem has_fields {Tg : Id → Option Ty} {D : Id → Prop} {Cf : Prop} (hD : DataArgs Ps S Tg D Cf) {env0 : Env}
+    (h0 : Cf → env_types env0 = [])
+    {ks : List LK} {fields : List Param} {env : Env} {vs : List Value} (he : Cf → env_types env = [])
+    (hk : KPAf Tg D Cf ks fields) (h : Has S.kinds (TypedCd O Ps env0 Tg) (.tuple ks) (.TupleV vs)) :
     O.Det (.params_have_types Ps env vs fields) true := by
   match ks, fields, hk, vs, h with
   | [], [], _, [], .tupleNil => exact Oracle.Det.params_nil
   | _ :: _, .Param x t :: _, ⟨hk, hks⟩, v :: vs, .tupleCons h hr =>
-    have he' : env_types (env_bind env x v) = [] := by cases env; simpa [env_bind, env_types] using he
+    have he' : Cf → env_types (env_bind env x v) = [] := fun hcf => by
+      cases env; simpa [env_bind, env_types] using he hcf
     exact Oracle.Det.params_cons (has_plain hD h0 he hk h) (has_fields hD h0 he' hks hr)
 termination_by (sizeOf vs, sizeOf fields)
 decreasing_by
@@ -528,8 +541,8 @@ end
 
 mutual
 /-- Values of kinds of `KTA` are of the types of the kinds. -/
-theorem has_typed {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} (hD : DataArgs Ps S Tg D)
-    (he : env_types env = []) :
+theorem has_typed {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Cf : Prop} (hD : DataArgs Ps S Tg D Cf)
+    (he : Cf → env_types env = []) :
     ∀ {k : LK} {T : Ty}, KTA Tg D k T → ∀ {v : Value}, Has S.kinds (TypedCd O Ps env Tg) k v →
       O.Det (.has_type Ps env v T) true
   | _, _, .int, _, .int _ => Oracle.Det.int
@@ -557,8 +570,8 @@ theorem has_typed {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} (hD : Da
       exact Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ hd]
 
 /-- Arguments of kinds of `KTA` are of the types of the kinds. -/
-theorem have_typed {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} (hD : DataArgs Ps S Tg D)
-    (he : env_types env = []) :
+theorem have_typed {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Cf : Prop} (hD : DataArgs Ps S Tg D Cf)
+    (he : Cf → env_types env = []) :
     ∀ {ks : List LK} {As : List Ty}, KTAs Tg D ks As → ∀ {vs : List Value},
       Has S.kinds (TypedCd O Ps env Tg) (.tuple ks) (.TupleV vs) →
       O.Det (.have_types Ps env vs As) true
@@ -570,9 +583,9 @@ end
 /-- Where the parameters of the types of the dispatchers are of types of their kinds without
 refinements, the applications through the dispatchers of the closures of their types are typed
 on all arguments of their kinds. -/
-theorem appTyped_plain {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} (hF : FunTys Tg)
-    (hA : CodesAll C) (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D) (hDA : DataArgs Ps S Tg D)
-    (he : env_types env = [])
+theorem appTyped_plain {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Cf : Prop} (hF : FunTys Tg)
+    (hA : CodesAll C) (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D Cf) (hDA : DataArgs Ps S Tg D Cf)
+    (he : Cf → env_types env = [])
     (hK : ∀ g ks k, S.apps g = some (ks, k) → ∃ As B, Tg g = some (.FunctionType As B) ∧
       KTAs Tg D ks As ∧ KT Tg D k B) :
     AppTyped O Ps S C (TypedCd O Ps env Tg) anyDom := by
