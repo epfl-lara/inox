@@ -349,7 +349,7 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
       ∃ N, ∀ m, N ≤ m → feval G O Pq m env' (.Variable c) = .Ok v')
   -- and those whose closures' codes are named
   (hLcC : ∀ c ps b h as, L.lc.lookup c = some (ps, b, h) → L.la.lookup c = some as →
-    param_types ps = kindTys R L (.code h) → ∀ vars,
+    (∀ p ∈ as, L.ψ.lookup p.1 = none) → param_types ps = kindTys R L (.code h) → ∀ vars,
     (∀ p ∈ as, occurs_free p.1 (.Lambda ps b) = true) →
     (∀ p ∈ as, ∃ i, lookup_var vars p.1 = .Ok (.IntV i) ∧
       lookup_var (env_vars env') p.2 = .Ok (.IntV i)) →
@@ -444,7 +444,7 @@ theorem falseQ_sound :
             have := hu4 (max B 0) (le_max_left _ _)
             simp only [fevalA] at this
             exact ⟨i, hu1, this⟩
-        · obtain ⟨ps, b, c, h, as, ps', b', rfl, rfl, rfl, hlm, hren, hla, hcap, hfree, hTs⟩ :=
+        · obtain ⟨ps, b, c, h, as, ps', b', rfl, rfl, rfl, hlm, hren, hla, hcap, hfree, hTs, hψa⟩ :=
             fkCapC_spec hk
           simp only [fevalA] at hv
           cases hv
@@ -460,7 +460,7 @@ theorem falseQ_sound :
             · exact hs
             · obtain ⟨v', hr, hN⟩ := hs
               exact ⟨v', relK_lamRen hO hE hren hr, hN⟩
-          refine hLcC c ps' b' h as hlm hla hTs' vars hfree fun p hp => ?_
+          refine hLcC c ps' b' h as hlm hla hψa hTs' vars hfree fun p hp => ?_
           obtain ⟨u, hu1, hu2, u', hu3, hu4⟩ := hEo _ _ _ (hcap p hp)
           cases hu2 with
           | int i =>
