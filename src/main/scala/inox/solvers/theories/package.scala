@@ -59,9 +59,8 @@ package object theories {
     val sourceProgram: enc.targetProgram.type
     val targetProgram: Program { val trees: enc.targetProgram.trees.type }
   } = {
-    val strings = StringEncoder(enc.targetProgram, maxStringChar(ev.context.options))
-    val encAndStrings = enc `andThen` strings
-    strings `andThen` CVC(encAndStrings)(ev)
+    // Sets, bags and map merges are arrays (see `SMTVikSolver`), and Vik has no strings.
+    StringEncoder(enc.targetProgram, maxStringChar(ev.context.options))
   }
 
   object ReverseEvaluator {

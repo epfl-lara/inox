@@ -89,7 +89,8 @@ object SolverTestSuite {
     ) ++ bitVectorFunctionModels.map(_ -> "returns models of functions over bit-vectors that falsify the constraint"))
 
   private val vik = SolverInfo("smt-vik", () => NativeImageFlags.WITH_VIK,
-    Set(FloatingPoint, Sets, BagAlgebra, Maps, NestedArrays),
+    // Times out on the equalities of intersections of bags, and takes minutes on arrays of arrays
+    Set(FloatingPoint, BagAlgebra, NestedArrays),
     knownIssues = Map(
       "Symbolic BigInt Remainder" -> "requires a symbolic divisor",
       "Symbolic BigInt Division" -> "requires a symbolic divisor",
@@ -103,6 +104,9 @@ object SolverTestSuite {
       "Models of lambdas over bags" -> "returns Unknown for a model with a lambda capturing a bag",
       "Signed bit-vector multiplication distributes over addition" -> "times out on symbolic multiplication",
       "Unsigned bit-vector multiplication distributes over addition" -> "times out on symbolic multiplication",
+      "Bags within recursive ADTs" -> "times out in its arithmetic on bags within datatypes",
+      "Bags within recursive ADTs in function calls" -> "times out in its arithmetic on bags within datatypes",
+      "An inductive step over bag equalities, which are assumed and refuted" -> "times out in its arithmetic on bags within datatypes",
     ),
     groundOnly = Map(
       "BigInt Arithmetic" -> "requires symbolic multiplication when literals are lifted",
