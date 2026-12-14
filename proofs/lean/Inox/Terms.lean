@@ -888,15 +888,24 @@ def clauseText (checked : Checked) (f : Sexp → Sexp := dropAssumes) : String :
 
 /-- The starts of the `Unfold` instances of templates whose source is a call, with these calls
 (`Checked.starts`), as Logos reads them: `(=> start (= call call))` each, after the declarations,
-which number the constants as `clauseText` does. None where Logos can't read them. -/
+which number the constants as `clauseText` does. A start that Logos can't read is left out. -/
 def startTerms (checked : Checked) : List (Term × Term) :=
-  let assumes := checked.starts.zipIdx.map fun ((st, c), i) =>
-    Sexp.expr [.atom "assume", .atom s!"inox.start.{i}", app "=>" [st, app "=" [c, c]]]
-  match parseProof ("\n".intercalate ((declarations checked ++ assumes).map text) ++ "\n") with
-  | .ok (terms, _) => terms.filterMap fun t => match t with
+  let decls := (declarations checked).map text
+  let assume (i : Nat) (st c : Sexp) :=
+    text (Sexp.expr [.atom "assume", .atom s!"inox.start.{i}", app "=>" [st, app "=" [c, c]]])
+  let pick (terms : List Term) := terms.filterMap fun t => match t with
     | .Apply (.Apply (.UOp .imp) st) (.Apply (.Apply (.UOp .eq) c) _) => some (st, c)
     | _ => none
-  | .error _ => []
+  let parse (cmds : List String) := parseProof ("\n".intercalate (decls ++ cmds) ++ "\n")
+  let all := checked.starts.zipIdx.map fun ((st, c), i) => assume i st c
+  match parse all with
+  | .ok (terms, _) => pick terms
+  -- A start whose call doesn't parse (such as a lambda application left unlowered) drops only
+  -- itself: the others are parsed one by one.
+  | .error _ => checked.starts.zipIdx.flatMap fun ((st, c), i) =>
+    match parse [assume i st c] with
+    | .ok (terms, _) => pick terms
+    | .error _ => []
 
 /-! ## Steps -/
 
