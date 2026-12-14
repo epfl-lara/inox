@@ -17,6 +17,7 @@ import Inox.Rules.EnablesCheck
 import Inox.Rules.ModelCheck
 import Inox.Sources.Check
 import Inox.Sources.Axiom
+import Inox.Rules.Kinds
 
 /-!
 `inox-solution <file>...` says, for each certificate of each file, whether
@@ -886,6 +887,9 @@ def main (args : List String) : IO UInt32 := do
           -- the instances of the axioms whose enablers imply their counterexamples' instances
           let (ax, axNew) := Inox.Sources.axiomStats r
           IO.println s!"  axioms: {ax} facts, {axNew} not by cxCovers"
+          -- the clauses that the lemmas of the paths decide in the intended model
+          let (ri, riNew) := Inox.Rules.reachedIStats r
+          IO.println s!"  reachedI: {ri} facts, {riNew} not by sources"
       if !ok then
         if let some d := terms? then
           if let some (_, why) := appliesTr d then
