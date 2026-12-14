@@ -816,6 +816,10 @@ kind `.code` of the dispatcher -/
 with the parameters and the body of the lambda and the dispatcher of the codes: the arguments
 of their calls are the variables of `lamArgs` -/
   lamsC : Id → Option (List Param × Expr × Id) := fun _ => none
+  /-- the variables of `lamArgs` of each constant of `lamsC` that are function values passed as
+their codes, with the dispatcher of their codes, which the function of the constant decodes; the
+others are integers -/
+  lamFn : Id → Id → Option Id := fun _ _ => none
 
 /-- The kinds of values whose equality the lowering keeps: integers, primitive values, Booleans
 and the values of the datatypes of `E`. -/

@@ -159,6 +159,15 @@ def argsOk (Γ : Id → Option (Expr × LK)) (args : List (Id × Id)) : Bool :=
     | some (.Variable y, .int) => y == p.2
     | _ => false
 
+/-- The variables of `args` captured by the lambda of the constant `c` of `lamsC` are integer
+variables of the query, or, where `lamFn` says so, variables of codes of function values, under
+the names that `args` gives. -/
+def argsOkC (S : LSig) (c : Id) (Γ : Id → Option (Expr × LK)) (args : List (Id × Id)) : Bool :=
+  args.all fun p => match Γ p.1, S.lamFn c p.1 with
+    | some (.Variable y, .int), none => y == p.2
+    | some (.Variable y, .code g), some g' => y == p.2 && g == g'
+    | _, _ => false
+
 /-- An application of a function value lowered to `f'` of the kind `k`, to arguments that `rec`
 lowers: under a code, the call of the function that applies the function values of that code
 (the dispatcher), with the code first; under a closure of `mkClo`, the application of the
@@ -267,7 +276,7 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
         | none => match S.lamsC c with
           | some (ps', b', h) =>
             if paramsEq 1000 ps ps' && exprEq 1000 b b' && freeOk (.Lambda ps b) (S.lamArgs c) &&
-                argsOk Γ (S.lamArgs c) then
+                argsOkC S c Γ (S.lamArgs c) then
               some (.FunctionInvocation c [] ((S.lamArgs c).map fun p => .Variable p.2), .code h)
             else none
           | none => none

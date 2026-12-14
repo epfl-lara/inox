@@ -139,6 +139,21 @@ theorem argsOk_spec {Γ : Id → Option (Expr × LK)} {args : List (Id × Id)} (
     subst h1; exact hΓ
   · cases h1
 
+theorem argsOkC_spec {S : LSig} {c : Id} {Γ : Id → Option (Expr × LK)} {args : List (Id × Id)}
+    (h : argsOkC S c Γ args = true) :
+    ∀ p ∈ args, S.lamFn c p.1 = none ∧ Γ p.1 = some (.Variable p.2, .int) ∨
+      ∃ g, S.lamFn c p.1 = some g ∧ Γ p.1 = some (.Variable p.2, .code g) := by
+  intro p hp
+  have h1 := List.all_eq_true.mp h p hp
+  split at h1
+  · rename_i y hΓ hf
+    simp only [beq_iff_eq] at h1
+    subst h1; exact .inl ⟨hf, hΓ⟩
+  · rename_i y g g' hΓ hf
+    simp only [Bool.and_eq_true, beq_iff_eq] at h1
+    obtain ⟨rfl, rfl⟩ := h1; exact .inr ⟨g, hf, hΓ⟩
+  · cases h1
+
 theorem lowerApp_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Option (Expr × LK)}
     (hrec : ∀ e e' k, rec e = some (e', k) → Lowers S Γ e e' k) {f f' e' : Expr} {k k' : LK}
     {es : List Expr} (hf : Lowers S Γ f f' k) (h : lowerApp S rec f' k es = some (e', k')) :
@@ -293,7 +308,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
               obtain ⟨⟨⟨hp, hb⟩, hfr⟩, hargs⟩ := hc
               cases h
               cases paramsEq_eq hp; cases exprEq_eq _ _ _ hb
-              exact .lamC hl (argsOk_spec hargs) (List.all_eq_true.mp hfr)
+              exact .lamC hl (argsOkC_spec hargs) (List.all_eq_true.mp hfr)
             · cases h
           · cases h
       · cases h

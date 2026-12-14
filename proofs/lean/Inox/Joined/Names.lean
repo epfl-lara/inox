@@ -1099,6 +1099,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   lamArgs c := (L.la.lookup c).getD []
   lcode c := (L.lc.lookup c).map fun (_, _, h) => h
   lamsC c := L.lc.lookup c
+  lamFn _ x := L.ψ.lookup x
 
 /-- The variables of the query that name the closures of the lambdas of `lm` and the codes of
 those of `lc`, each with the variables of the query whose values the closures capture

@@ -1617,7 +1617,8 @@ variables of the query of the integers that the lambda captures (`S.lamArgs c`) 
 closure, which the dispatcher `h` applies. -/
   | lamC {Γ : Id → Option (Expr × LK)} {ps : List Param} {b : Expr} {c h : Id}
       (hl : S.lamsC c = some (ps, b, h))
-      (hvar : ∀ p ∈ S.lamArgs c, Γ p.1 = some (.Variable p.2, .int))
+      (hvar : ∀ p ∈ S.lamArgs c, S.lamFn c p.1 = none ∧ Γ p.1 = some (.Variable p.2, .int) ∨
+        ∃ g, S.lamFn c p.1 = some g ∧ Γ p.1 = some (.Variable p.2, .code g))
       (hfreeA : ∀ p ∈ S.lamArgs c, occurs_free p.1 (.Lambda ps b) = true) :
       Lowers S Γ (.Lambda ps b) (.FunctionInvocation c [] ((S.lamArgs c).map fun p => .Variable p.2))
         (.code h)
