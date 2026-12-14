@@ -53,7 +53,8 @@ object SolverTestSuite {
   /** A solver checked by the solver suites, with the features it doesn't support, the tests it
     * fails because of known bugs (test name -> reason), and the tests whose checks it only passes
     * on ground expressions (see [[SolverTestSuite.check]]), how many checks it solves in one
-    * query, and whether it runs in a JVM of its own (see [[jvmProcessTests]]).
+    * query, whether it runs in a JVM of its own (see [[jvmProcessTests]]), and the tests it skips
+    * to save time, although it passes them (test name -> reason).
     */
   case class SolverInfo(
     name: String,
@@ -62,7 +63,8 @@ object SolverTestSuite {
     knownIssues: Map[String, String] = Map.empty,
     groundOnly: Map[String, String] = Map.empty,
     batchSize: Int = 8,
-    startsJvm: Boolean = false
+    startsJvm: Boolean = false,
+    skipped: Map[String, String] = Map.empty
   ) {
     def supports(features: Seq[Feature]): Boolean = features.forall(f => !unsupported(f))
   }
@@ -88,6 +90,17 @@ object SolverTestSuite {
       "Function returning bags" -> "crashes (None.get) extracting a function whose results are bags",
       "Function call over bit-vectors" -> "hangs on function calls over bit-vectors",
     ) ++ bitVectorFunctionModels.map(_ -> "returns models of functions over bit-vectors that falsify the constraint"))
+
+  /** The slowest string tests, which smt-princess skips: it encodes strings as lists of characters
+    * (see [[theories.StringEncoder]]), on which they take minutes. smt-vik, which encodes them as
+    * well but runs them quickly, tests the encoding fully, and smt-princess only on its minimum,
+    * the string operations on one plain string and the cheap model tests. */
+  private val smtPrincessStringsSkipped: Map[String, String] =
+    (StringSemanticsSuite.specialStrings.filter(_ != "abc").map(StringSemanticsSuite.operationsTest) ++ Seq(
+      "String Models with non-ASCII characters",
+      "Substrings out of bounds",
+      "Surrogates are characters of their own",
+    )).map(_ -> "the encoding of strings is tested on smt-vik").toMap
 
   private val vik = SolverInfo("smt-vik", () => NativeImageFlags.WITH_VIK,
     // Times out on the equalities of intersections of bags, and takes minutes on arrays of arrays
@@ -140,7 +153,8 @@ object SolverTestSuite {
       Set(Integers, Reals, BitVectorIntConversions, Strings, Sets, Bags, BagAlgebra, ADTs, TypeParameters, Reset)),
     princess,
     princess.copy(name = "smt-princess", available = () => NativeImageFlags.WITH_PRINCESS,
-      unsupported = princess.unsupported - Reset, startsJvm = true),
+      unsupported = princess.unsupported - Reset, startsJvm = true,
+      skipped = smtPrincessStringsSkipped),
     vik,
   )
 
@@ -324,6 +338,8 @@ trait SolverTestSuite extends AnyFunSuite with org.scalatest.ParallelTestExecuti
       val testName = s"$name solver=${info.name}"
       if (info.knownIssues.contains(name)) {
         superIgnore(this, s"$testName (known issue: ${info.knownIssues(name)})")(())
+      } else if (info.skipped.contains(name)) {
+        superIgnore(this, s"$testName (skipped: ${info.skipped(name)})")(())
       } else if (info.available() && info.groundOnly.contains(name)) {
         superTest(this, s"$testName (ground checks only: ${info.groundOnly(name)})") {
           limitingJvmProcesses(info) {
