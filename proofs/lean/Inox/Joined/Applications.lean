@@ -2,6 +2,7 @@
 import Inox.Joined.Down
 import Inox.Joined.Fails
 import Inox.Joined.ForallData
+import Inox.Joined.ForallRef
 import Inox.Lowered.ConjunctsSound
 import Inox.Joined.InvLow
 import Inox.Joined.Held
@@ -7971,7 +7972,9 @@ theorem input_link_model {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
             simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs s'
             (by unfold lowM at hm; simpa using (List.mem_filter.mp hm).2))
           rfl hEnv
-        obtain ⟨m, hm⟩ := Inox.Lowered.lowerC_eval hLow hCS hDS hbl hFS hX hc'
+        obtain ⟨m, hm⟩ := Inox.Lowered.lowerC_eval hLow hCS hDS
+          (refTruthSound_of hO hTW hF hC hGf hApp hUn hUnT hLam hInl hRef hMerge hBase hNT rfl hEnv)
+          hbl hFS hX hc'
           (fun p hp => hFin p (List.mem_of_mem_head? hp)) fun p hp => by
           rcases List.mem_append.mp hp with hp | hp
           · exact ⟨Nt0, hNt0 p hp Nt0 (Int.le_refl _)⟩
@@ -8819,10 +8822,14 @@ theorem lowerCheck_linkCheck {R : InputRead} {r : TermSteps} {L : Link} :
     lowerCheck R r L = true → linkCheck R r L = true := by
   unfold lowerCheck linkCheck linkCheckAt
   simp only [Bool.or_eq_true, Bool.and_eq_true]
-  have hq : ∀ L' : Link, ∀ q, lowerOk R L' (lowM R r L') q = true → qArms R r L' q = true := by
+  have hq : ∀ L' : Link, ∀ q, lowerLit R r L' q = true → qArms R r L' q = true := by
     intro L' q h
+    unfold lowerLit at h
     unfold qArms
-    simp [h]
+    simp only [Bool.or_eq_true] at h ⊢
+    rcases h with h | h
+    · exact .inl (.inl (.inl (.inl h)))
+    · exact .inl (.inl (.inl (.inr h)))
   rintro (h | ⟨hn, h⟩)
   · exact .inl (linkCheckWith_mono (hq _) h)
   · exact .inr ⟨hn, linkCheckWith_mono (hq _) h⟩

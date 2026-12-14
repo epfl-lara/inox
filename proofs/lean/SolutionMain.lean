@@ -682,10 +682,10 @@ def loweredRead (certificate : Logos.Sexp) (d : Read) : Bool × String :=
     let checked' := [d.input, d.inputPlain.get, d.inputSets.get].any fun
       | .ok R => Inox.Joined.lowerCheck R r (Inox.Joined.Link.choose certificate checked R r)
       | .error _ => false
-    match counts.find? (fun (a, _, _) => a == Qt.length) with
-    | some _ => if checked' then (!Qt.isEmpty, "the query is the lowering of the input (lowerCheck)")
-        else (false, "every expression of the query is a lowered constraint, but the rest of " ++
-          "lowerCheck fails")
+    if checked' && !Qt.isEmpty then (true, "the query is the lowering of the input (lowerCheck)") else
+    match counts.find? (fun (a, b, _) => a + b == Qt.length) with
+    | some _ => (false, "every expression of the query is a lowered constraint or a literal of " ++
+        "the solver, but the rest of lowerCheck fails")
     | none => match counts.head? with
       | some (a, b, c) => (false, s!"{a} of {Qt.length} expressions of the query are lowered " ++
           s!"constraints, {b} are literals of the solver, {c} are other")

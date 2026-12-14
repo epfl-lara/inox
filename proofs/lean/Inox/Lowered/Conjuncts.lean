@@ -105,12 +105,13 @@ Booleans at the instance of its type arguments, its body at the witnesses of its
 (`lowerFails`); for a Boolean (`bl`), its
 lowering. -/
 def lowerHolds (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
+    (rf : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
     (bn : Expr → Option (List Id)) (bl : Expr → Bool) (wx : List Param → (Id → Option (Expr × LK)) → Id → Option (Expr × LK))
     (n : Nat) (Γ : Id → Option (Expr × LK)) (e : Expr) : Option Expr :=
   match e with
   | .Forall qs b => do
     let xs ← bn e
-    let q ← (lowerForall S lc n Γ qs b xs).or (lowerForallD S lc M n Γ qs b xs)
+    let q ← ((lowerForall S lc n Γ qs b xs).or (lowerForallD S lc M n Γ qs b xs)).or (rf Γ qs b xs)
     pure (.PropAssume q (.BooleanLiteral true))
   | .FunctionInvocation f tps es => match S.inl f, S.inlT f with
     | some (ps, .Forall qs b), some tparams =>
@@ -134,21 +135,23 @@ def lowerHolds (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id
 /-- What the query has for a constraint of the input, which holds there: a conjunction of
 propositions is the conjunction of what it has for each (`lowerHolds`). -/
 def lowerProp (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
+    (rf : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
     (bn : Expr → Option (List Id)) (bl : Expr → Bool) (wx : List Param → (Id → Option (Expr × LK)) → Id → Option (Expr × LK))
     (n : Nat) (Γ : Id → Option (Expr × LK)) : Expr → Option Expr
-  | .PropAnd es => (es.mapM (lowerHolds S lc M bn bl wx n Γ)).map .And
-  | e => lowerHolds S lc M bn bl wx n Γ e
+  | .PropAnd es => (es.mapM (lowerHolds S lc M rf bn bl wx n Γ)).map .And
+  | e => lowerHolds S lc M rf bn bl wx n Γ e
 
 /-- The conjunct of the query that the constraints `cs` of the input are lowered to, under the
 typings `guards`: the first constraint (`lowerProp`) under the assumptions of the typings and of
 the other constraints. -/
 def lowerC (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
+    (rf : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
     (bn : Expr → Option (List Id))
     (bl : Expr → Bool) (wx : List Param → (Id → Option (Expr × LK)) → Id → Option (Expr × LK))
     (n : Nat) (Γ : Id → Option (Expr × LK)) (guards : List Expr) : List Expr → Option Expr
   | [] => none
   | c :: cs => do
-    let c' ← lowerProp S lc M bn bl wx n Γ c
+    let c' ← lowerProp S lc M rf bn bl wx n Γ c
     let as ← lowerAsms S lc n Γ (guards ++ cs)
     pure (as.foldr .Assume c')
 

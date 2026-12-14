@@ -3749,6 +3749,44 @@ def Link.binders (c q' : Expr) (e : Expr) : Option (List Id) :=
     | c, q => [(c, q)]
   (pairs.find? fun p => Inox.Lowered.exprEq 1000 p.1 e).bind fun p => quantNames p.2
 
+/-- The predicate `p` of a refinement, whose variables are of the kinds `kd`, where the predicates
+`as` hold, lowered to a guard: where it has a value (`evalsB`), its lowering, and an assumption
+`assume c b` as `(ite c' b' false)`. -/
+def lowerPred (S : LSig) (lc : List Param → Expr → Option Id) (n : Nat) (kd : Id → Option Bool)
+    (Γ : Id → Option (Expr × LK)) : List Expr → Expr → Option Expr
+  | as, .Assume c b => do
+    let c' ← lowerPred S lc n kd Γ as c
+    let b' ← lowerPred S lc n kd Γ (c :: as) b
+    pure (.IfExpr c' b' (.BooleanLiteral false))
+  | as, p => if evalsB S 8 kd as p == some true then atK (lower S lc n Γ p) .prim else none
+
+/-- The predicates `rs` of a chain of refinements of the integers, lowered to guards at the
+variable `x'` of the query (`lowerPred`), each where the predicates `pre` before it hold. -/
+def chainPreds (S : LSig) (lc : List Param → Expr → Option Id) (n : Nat)
+    (Γ : Id → Option (Expr × LK)) (x' : Id) : List (Id × Expr) → List (Id × Expr) → Option (List Expr)
+  | _, [] => some []
+  | pre, (y, p) :: rest => do
+    let g ← lowerPred S lc n (fun z => if z = y then some false else none)
+      (forallCtx Γ y x' .int) (pre.filterMap (renTo y)) p
+    let gs ← chainPreds S lc n Γ x' (pre ++ [(y, p)]) rest
+    pure (g :: gs)
+
+/-- A quantifier of the input over a chain of refinements of the integers, lowered to the
+quantifier of the query over the integers, with the name `x'`, whose Boolean body is guarded by
+the predicates of the chain (`chainPreds`). -/
+def lowerForallR (S : LSig) (lc : List Param → Expr → Option Id) (n : Nat)
+    (Γ : Id → Option (Expr × LK)) : List Param → Expr → List Id → Option Expr
+  | [.Param x T], b, [x'] =>
+    if S.urefs.isEmpty && S.tenv.isEmpty then
+      match refChain T with
+      | some rs => if rs.isEmpty then none else do
+        let gs ← chainPreds S lc n Γ x' [] rs
+        let b' ← atK (lower S lc n (forallCtx Γ x x' .int) b) .prim
+        pure (.Forall [.Param x' .IntegerType] (.Implies (andOfE gs) b'))
+      | none => none
+    else none
+  | _, _, _ => none
+
 /-- The pairs of datatypes of the input and sorts of Logos that the lowering of a quantifier
 may take for one another (`lowerForallD`): those of the link, where their data agree, whose sorts
 have a well-founded typing in the program of Logos (`qdOf`). -/
@@ -3762,7 +3800,7 @@ are Booleans, and the operands of the first are Booleans or calls of functions w
 quantifiers. -/
 def lowerOk (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Expr) : Bool :=
   R.final.tail.all (boolExpr R.funs) &&
-    match Inox.Lowered.lowerC (L.sig R) L.lamCode M
+    match Inox.Lowered.lowerC (L.sig R) L.lamCode M (lowerForallR (L.sig R) L.lamCode 1000)
       (Link.binders (R.final.headD (.BooleanLiteral true)) q') (boolExpr R.funs)
       (fun qs Γ => wctx Γ (L.wg R) L.ω qs) 1000 (L.ctx R) (typings R) R.final with
     | some c' => Inox.Lowered.exprEq 1000 c' q'
@@ -3943,12 +3981,19 @@ of calls (`Link.withRefs`), which universal quantifiers can't be lowered with. -
 def linkCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   linkCheckAt R r { L with ur := [] } || (!(L.refsOf R).isEmpty && linkCheckAt R r (L.withRefs R r))
 
+/-- An expression of the query that `lowerCheck` accepts: the conjunct that the constraints of
+the input are lowered to (`lowerOk`), or a literal of the solver that values of the variables of
+the query make true whatever those of the input (`litOk`). -/
+def lowerLit (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
+  lowerOk R L (lowM R r L) q' ||
+    litOk L (L.wkeys R) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      (queryOf r.tuples (appIds r) r.query) q'
+
 /-- The query is the lowering of the input: each of its expressions is the conjunct that the
-constraints of the input are lowered to (`lowerOk`), and nothing else of `qArms`; the rest of
-`linkCheckWith` names the functions and the variables of the query. -/
+constraints of the input are lowered to, or a literal of the solver (`lowerLit`), and nothing
+else of `qArms`; the rest of `linkCheckWith` names the functions and the variables of the query. -/
 def lowerCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
-  linkCheckWith (lowerOk R { L with ur := [] } (lowM R r { L with ur := [] })) R r { L with ur := [] } ||
-    (!(L.refsOf R).isEmpty &&
-      linkCheckWith (lowerOk R (L.withRefs R r) (lowM R r (L.withRefs R r))) R r (L.withRefs R r))
+  linkCheckWith (lowerLit R r { L with ur := [] }) R r { L with ur := [] } ||
+    (!(L.refsOf R).isEmpty && linkCheckWith (lowerLit R r (L.withRefs R r)) R r (L.withRefs R r))
 
 end Inox.Joined
