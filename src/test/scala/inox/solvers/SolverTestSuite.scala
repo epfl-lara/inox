@@ -52,8 +52,8 @@ object SolverTestSuite {
 
   /** A solver checked by the solver suites, with the features it doesn't support, the tests it
     * fails because of known bugs (test name -> reason), and the tests whose checks it only passes
-    * on ground expressions (see [[SolverTestSuite.check]]), and how many checks it solves in one
-    * query.
+    * on ground expressions (see [[SolverTestSuite.check]]), how many checks it solves in one
+    * query, and whether it runs in a JVM of its own (see [[jvmProcessTests]]).
     */
   case class SolverInfo(
     name: String,
@@ -61,7 +61,8 @@ object SolverTestSuite {
     unsupported: Set[Feature],
     knownIssues: Map[String, String] = Map.empty,
     groundOnly: Map[String, String] = Map.empty,
-    batchSize: Int = 8
+    batchSize: Int = 8,
+    startsJvm: Boolean = false
   ) {
     def supports(features: Seq[Feature]): Boolean = features.forall(f => !unsupported(f))
   }
@@ -91,6 +92,7 @@ object SolverTestSuite {
   private val vik = SolverInfo("smt-vik", () => NativeImageFlags.WITH_VIK,
     // Times out on the equalities of intersections of bags, and takes minutes on arrays of arrays
     Set(FloatingPoint, BagAlgebra, NestedArrays),
+    startsJvm = true,
     knownIssues = Map(
       "Symbolic BigInt Remainder" -> "requires a symbolic divisor",
       "Symbolic BigInt Division" -> "requires a symbolic divisor",
@@ -138,9 +140,29 @@ object SolverTestSuite {
       Set(Integers, Reals, BitVectorIntConversions, Strings, Sets, Bags, BagAlgebra, ADTs, TypeParameters, Reset)),
     princess,
     princess.copy(name = "smt-princess", available = () => NativeImageFlags.WITH_PRINCESS,
-      unsupported = princess.unsupported - Reset),
+      unsupported = princess.unsupported - Reset, startsJvm = true),
     vik,
   )
+
+  /** Limits how many tests of the solvers that run in a JVM of their own (see
+    * [[SolverInfo.startsJvm]]) run at once, over all suites, to one per processor.
+    *
+    * The suites run in parallel, as do the tests of each suite, and each test of these solvers
+    * takes a process of its own: without a limit, dozens of solver JVMs run at once, each of which
+    * compiles the solver anew, and they compete for the processors with each other and with the
+    * tests of the other solvers. With one test per processor, the processes that the solvers leave
+    * for others (see [[smtlib.ProcessPool]]) are enough for the next tests, which then reuse warmed
+    * up JVMs.
+    */
+  private[solvers] val jvmProcessTests = new java.util.concurrent.Semaphore(
+    Runtime.getRuntime.availableProcessors.max(1), true)
+
+  private[solvers] def limitingJvmProcesses[A](info: SolverInfo)(body: => A): A =
+    if (!info.startsJvm) body
+    else {
+      jvmProcessTests.acquire()
+      try body finally jvmProcessTests.release()
+    }
 
   /** Solvers whose absence fails the tests instead of ignoring them, set with
     * `-Dinox.require-solvers=smt-z3,smt-cvc5` (or `all`).
@@ -304,10 +326,12 @@ trait SolverTestSuite extends AnyFunSuite with org.scalatest.ParallelTestExecuti
         superIgnore(this, s"$testName (known issue: ${info.knownIssues(name)})")(())
       } else if (info.available() && info.groundOnly.contains(name)) {
         superTest(this, s"$testName (ground checks only: ${info.groundOnly(name)})") {
-          groundOnly.withValue(true)(withBatchedChecks(info.batchSize)(body(contextFor(info.name))))
+          limitingJvmProcesses(info) {
+            groundOnly.withValue(true)(withBatchedChecks(info.batchSize)(body(contextFor(info.name))))
+          }
         }
       } else if (info.available()) {
-        superTest(this, testName)(withBatchedChecks(info.batchSize)(body(contextFor(info.name))))
+        superTest(this, testName)(limitingJvmProcesses(info)(withBatchedChecks(info.batchSize)(body(contextFor(info.name)))))
       } else if (requiredSolvers(info.name)) {
         superTest(this, testName)(fail(s"Solver ${info.name} is required but isn't available"))
       } else {
