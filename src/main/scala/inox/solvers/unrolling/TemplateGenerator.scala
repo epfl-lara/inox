@@ -1075,11 +1075,12 @@ trait TemplateGenerator { self: Templates =>
           // equality function refines it, the equality is unfolded into the call as anywhere else
           // (see [[EqualityTemplate]]), and it also implies the refinement at `true` where it must
           // hold, and its negation the refinement at `false` where it must not (see [[typingByTruth]])
-          // The call of an equality function that is exactly typed is unfolded later (see
-          // [[exactlyTyped]])
+          // An equality whose function is exactly typed isn't unfolded (see [[exactlyTyped]]):
+          // the typing at the polarity is all that it says. Unfolding it, even into a deferred
+          // call, made the queries that compare such values much slower
           case (adt: ADTType, Some(p)) if adt.getSort.hasEquality &&
               typingByTruth(adt.getSort.equality.get, Seq(re1, re2)).isDefined =>
-            storeEquality(pathVar, re1, re2)
+            storeEquality(pathVar, re1, re2, defined = exactlyTyped(adt.getSort.equality.get))
             storeTypingByTruth(pathVar, app, typingByTruth(adt.getSort.equality.get, Seq(re1, re2)).get, p)
             // the application of the equality symbol means the call of the equality function, whose
             // result the clause types
