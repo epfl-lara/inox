@@ -18,6 +18,7 @@ import Inox.Rules.ModelCheck
 import Inox.Sources.Check
 import Inox.Sources.Axiom
 import Inox.Rules.Kinds
+import Inox.Rules.Theorem
 
 /-!
 `inox-solution <file>...` says, for each certificate of each file, whether
@@ -890,6 +891,9 @@ def main (args : List String) : IO UInt32 := do
           -- the clauses that the lemmas of the paths decide in the intended model
           let (ri, riNew) := Inox.Rules.reachedIStats r
           IO.println s!"  reachedI: {ri} facts, {riNew} not by sources"
+          -- the facts that the rules theorem in the intended model leaves to trust
+          let left := r.facts.filter fun t => !Inox.Rules.coveredI r t
+          IO.println s!"  rulesI: {r.facts.length - left.length} of {r.facts.length} facts covered"
       if !ok then
         if let some d := terms? then
           if let some (_, why) := appliesTr d then
