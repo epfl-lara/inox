@@ -1335,6 +1335,15 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (h0 : S.tenv = []) (hl : ps.length = es.length)
       (hb : Lowers S (inlineCtx Γ ps es) body e' k) :
       Lowers S Γ (.FunctionInvocation f tps es) e' k
+  /-- A call of a function of the input that is inlined at an instance: its body, where its
+  parameters are its arguments and its type parameters `tparams` the types `θ` of the type
+  arguments, lowered as the check `lowersCheck` lowers it at that instance. -/
+  | inlineAt {Γ : Id → Option (Expr × LK)} {f : Id} {tps θ : List Ty} {es : List Expr}
+      {e' : Expr} {k : LK} {ps tparams : List Id} {body : Expr} (n : Nat)
+      (hf : S.inl f = some (ps, body)) (ht : S.inlT f = some tparams)
+      (hθ : TysAt S.tenv tps θ) (hl : ps.length = es.length)
+      (hb : lowersCheck (S.at (tparams.zip θ)) n (inlineCtx Γ ps es) body e' k = true) :
+      Lowers S Γ (.FunctionInvocation f tps es) e' k
   /-- The selection of a component of a tuple that is constructed: the component. -/
   | tupleSel {Γ : Id → Option (Expr × LK)} {es : List Expr} {i : Int} {e e' : Expr} {k : LK}
       (hi : nthE es i = some e) (h : Lowers S Γ e e' k) :

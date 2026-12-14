@@ -7016,7 +7016,7 @@ theorem input_link_model {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
           (sizeOf v' + 1) v' (by omega) s Ts g s' E E' Ts hm
           (by rw [hE]; exact resolve_argTys hO [] hc.1.1.1.1) h hf
       | _ => simp at hc
-  have hInl : ∀ f ps b, (L.sig R).inl f = some (ps, b) →
+  have hInl0 : ∀ f ps b, (L.sig R).inl f = some (ps, b) →
       ∃ tparams, FunIn f tparams ps b R.program := by
     intro f ps b h
     simp only [Link.sig] at h
@@ -7030,6 +7030,10 @@ theorem input_link_model {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
         exact ⟨tps, hl⟩
       · cases h
     · cases h
+  have hInl : ∀ f ps b, (L.sig R).inl f = some (ps, b) →
+      ∃ tparams, FunIn f tparams ps b R.program ∧
+        ∀ ts, (L.sig R).inlT f = some ts → ts = tparams := fun f ps b h =>
+    (hInl0 f ps b h).imp fun _ hf => ⟨hf, fun _ h => by simp [Link.sig] at h⟩
   -- the values of the variables of the query: those of the variables of the input, as Logos
   -- reads them, and the codes of the function values
   -- and the values of the witnesses of the quantifiers that are false

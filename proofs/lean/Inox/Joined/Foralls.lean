@@ -1356,7 +1356,8 @@ theorem paramOf_spec {ps : List Id} {es : List Expr} {x p : Id} (h : paramOf ps 
 /-- An expression of `evalsB` has a value of its kind, at each fuel from some on, where its
 variables are of their kinds and the predicates `as` hold. -/
 theorem evalsB_eval {O : Oracle} {Ps : Program} {S : LSig} (hO : O.Sound)
-    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps) :
+    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
+      ∀ ts, S.inlT f = some ts → ts = tparams) :
     ∀ (n : Nat) (kd : Id → Option Bool) (as : List Expr) (env : Env) (e : Expr) (κ : Bool),
       evalsB S n kd as e = some κ →
       (∀ z κ, kd z = some κ → ∃ w, lookup_var (env_vars env) z = .Ok w ∧
@@ -1399,7 +1400,7 @@ theorem evalsB_eval {O : Oracle} {Ps : Program} {S : LSig} (hO : O.Sound)
           split at h
           · next hc =>
             simp only [Bool.and_eq_true, beq_iff_eq] at hc
-            obtain ⟨tparams, hFS⟩ := hInl f ps body hinl
+            obtain ⟨tparams, hFS, -⟩ := hInl f ps body hinl
             obtain ⟨vs, hl, hvs⟩ := argValsK (O := O) (Ps := Ps) hy es hc.2
             obtain ⟨bs, hbs⟩ := bind_all_len ps vs (by omega)
             let envC := Env.Env (bind_types tparams [] (env_types env)) bs
@@ -1485,7 +1486,8 @@ theorem gcheck_eval {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
       Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
         B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
         ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
-    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps)
+    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
+      ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
       Has S.kinds Cd (.tuple ks) (.TupleV vs) →
@@ -2018,7 +2020,8 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
       Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
         B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
         ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
-    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps)
+    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
+      ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
       Has S.kinds Cd (.tuple ks) (.TupleV vs) →
@@ -2061,7 +2064,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
         · next ps body hinl =>
           simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h
           obtain ⟨⟨h0, hl⟩, hb⟩ := h
-          obtain ⟨tparams, hFS⟩ := hInl f ps body hinl
+          obtain ⟨tparams, hFS, -⟩ := hInl f ps body hinl
           obtain ⟨v, he, hvt⟩ := Inox.Closures.ftruth_vt he
           simp only [fevalA] at he
           split at he
@@ -2525,7 +2528,8 @@ def boolShaped (S : LSig) : Nat → Expr → Bool
   | _ + 1, _ => false
 
 theorem boolShaped_bool {O : Oracle} {Ps : Program} {S : LSig}
-    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps) :
+    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
+      ∀ ts, S.inlT f = some ts → ts = tparams) :
     ∀ (n : Nat) (env : Env) (e : Expr) (fuel : Int) (v : Value), boolShaped S n e = true →
       feval noGraph O Ps fuel env e = .Ok v → ∃ b, v = .BoolV b
   | 0, _, _, _, _, h, _ => by simp [boolShaped] at h
@@ -2541,7 +2545,7 @@ theorem boolShaped_bool {O : Oracle} {Ps : Program} {S : LSig}
       | some pb =>
         obtain ⟨ps, body⟩ := pb
         simp only [hinl, Bool.and_eq_true] at h
-        obtain ⟨tparams, hFS⟩ := hInl f ps body hinl
+        obtain ⟨tparams, hFS, -⟩ := hInl f ps body hinl
         simp only [fevalA] at he
         split at he
         · next vs hvs =>

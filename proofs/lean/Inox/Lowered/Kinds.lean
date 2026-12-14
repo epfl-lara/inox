@@ -755,6 +755,9 @@ structure LSig where
   unints : Id → Option (Id × Id) := fun _ => none
   /-- the parameters and the body of each function of the input that the lowering inlines -/
   inl : Id → Option (List Id × Expr) := fun _ => none
+  /-- the type parameters of each function of the input that the lowering inlines at an
+  instance -/
+  inlT : Id → Option (List Id) := fun _ => none
   /-- the constructor and the datatype that wrap the integers of each type parameter -/
   wraps : Id → Option (Id × Id) := fun _ => none
   /-- the types of the type parameters in scope: those of the instance of the function whose
