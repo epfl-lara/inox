@@ -1180,33 +1180,69 @@ def forallsCtx (Γ : Id → Option (Expr × LK)) : List Id → List Id → List 
   | x :: xs, x' :: xs', k :: ks => forallCtx (forallsCtx Γ xs xs' ks) x x' k
   | _, _, _ => Γ
 
-/-- The parameters `ps` of a quantifier of the input, over the integers and the Booleans, and
-those, `ps'`, of the quantifier of the query, of the same types, of the kinds `ks`. -/
-def PrimPs : List Param → List Param → List LK → Prop
+/-- The parameters `ps` of a quantifier of the input and those, `ps'`, of the quantifier of the
+query, of the kinds `ks`: each of `ps'` is of the integers or the Booleans, and the one of `ps`
+of the same type, or of a type parameter that is that type at the instance `Θ`. -/
+def PrimPs (Θ : List (Id × Ty)) : List Param → List Param → List LK → Prop
   | [], [], [] => True
-  | .Param _ T :: ps, .Param _ T' :: ps', k :: ks => T' = T ∧
-    ((T = .IntegerType ∧ k = .int) ∨ (T = .BooleanType ∧ k = .prim)) ∧ PrimPs ps ps' ks
+  | .Param _ T :: ps, .Param _ T' :: ps', k :: ks =>
+    (T' = T ∨ ∃ a, T = .TypeParameter a ∧ Θ.lookup a = some T') ∧
+    ((T' = .IntegerType ∧ k = .int) ∨ (T' = .BooleanType ∧ k = .prim)) ∧ PrimPs Θ ps ps' ks
   | _, _, _ => False
 
-/-- The kinds of the parameters `ps` of a quantifier over the integers and the Booleans, where
-those of `ps'` are of the same types. -/
-def primKs : List Param → List Param → Option (List LK)
+/-- Whether the type `T` of a parameter of the input is `T'`, of the integers or the Booleans,
+itself or as a type parameter at the instance `Θ`. -/
+def isTyIn (Θ : List (Id × Ty)) : Ty → Ty → Bool
+  | .IntegerType, .IntegerType => true
+  | .BooleanType, .BooleanType => true
+  | .TypeParameter a, T' => match Θ.lookup a, T' with
+    | some .IntegerType, .IntegerType => true
+    | some .BooleanType, .BooleanType => true
+    | _, _ => false
+  | _, _ => false
+
+theorem isTyIn_spec {Θ : List (Id × Ty)} {T T' : Ty} (h : isTyIn Θ T T' = true) :
+    T' = T ∨ ∃ a, T = .TypeParameter a ∧ Θ.lookup a = some T' := by
+  unfold isTyIn at h
+  split at h
+  · exact .inl rfl
+  · exact .inl rfl
+  · next T0 a =>
+    split at h
+    · next hl => exact .inr ⟨a, rfl, hl⟩
+    · next hl => exact .inr ⟨a, rfl, hl⟩
+    · cases h
+  · cases h
+
+/-- The kinds of the parameters `ps'` of a quantifier of the query over the integers and the
+Booleans, where those of `ps` are of the same types at the instance `Θ`. -/
+def primKs (Θ : List (Id × Ty)) : List Param → List Param → Option (List LK)
   | [], [] => some []
-  | .Param _ .IntegerType :: ps, .Param _ .IntegerType :: ps' => (primKs ps ps').map (.int :: ·)
-  | .Param _ .BooleanType :: ps, .Param _ .BooleanType :: ps' => (primKs ps ps').map (.prim :: ·)
+  | .Param _ T :: ps, .Param _ .IntegerType :: ps' =>
+    if isTyIn Θ T .IntegerType then (primKs Θ ps ps').map (.int :: ·) else none
+  | .Param _ T :: ps, .Param _ .BooleanType :: ps' =>
+    if isTyIn Θ T .BooleanType then (primKs Θ ps ps').map (.prim :: ·) else none
   | _, _ => none
 
-theorem primKs_spec : ∀ {ps ps' : List Param} {ks : List LK}, primKs ps ps' = some ks →
-    PrimPs ps ps' ks
+theorem primKs_spec {Θ : List (Id × Ty)} : ∀ {ps ps' : List Param} {ks : List LK},
+    primKs Θ ps ps' = some ks → PrimPs Θ ps ps' ks
   | [], [], ks, h => by simp only [primKs, Option.some.injEq] at h; subst h; trivial
   | [], _ :: _, _, h | _ :: _, [], _, h => by simp [primKs] at h
   | .Param _ T :: ps, .Param _ T' :: ps', ks, h => by
-    have ih := @primKs_spec ps ps'
-    cases T <;> cases T' <;> simp only [primKs, Option.map_eq_some_iff, reduceCtorEq] at h
-    · obtain ⟨ks0, h0, rfl⟩ := h
-      exact ⟨rfl, .inl ⟨rfl, rfl⟩, ih h0⟩
-    · obtain ⟨ks0, h0, rfl⟩ := h
-      exact ⟨rfl, .inr ⟨rfl, rfl⟩, ih h0⟩
+    have ih := @primKs_spec Θ ps ps'
+    cases T' <;> simp only [primKs, reduceCtorEq] at h
+    · split at h
+      · next hT =>
+        simp only [Option.map_eq_some_iff] at h
+        obtain ⟨ks0, h0, rfl⟩ := h
+        exact ⟨isTyIn_spec hT, .inl ⟨rfl, rfl⟩, ih h0⟩
+      · cases h
+    · split at h
+      · next hT =>
+        simp only [Option.map_eq_some_iff] at h
+        obtain ⟨ks0, h0, rfl⟩ := h
+        exact ⟨isTyIn_spec hT, .inr ⟨rfl, rfl⟩, ih h0⟩
+      · cases h
 
 /-- The variables of the body of a function that is inlined at a call of the arguments `es`:
 each of its parameters `ps` whose argument is a variable is what that variable is. -/

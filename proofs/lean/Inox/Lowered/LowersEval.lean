@@ -595,7 +595,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps)
     (hAle : A.Le (asmC noGraph O Ps))
     (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
-      {ks : List LK} {b b' : Expr}, PrimPs ps ps' ks →
+      {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks →
       S.urefs = [] → Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
         (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
@@ -4404,7 +4404,7 @@ theorem lowers_asm (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps) :
     ∀ (d : Depth) {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
-      {ks : List LK} {b b' : Expr}, PrimPs ps ps' ks →
+      {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks →
       S.urefs = [] → Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
         (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
@@ -4423,13 +4423,13 @@ theorem lowers_asm (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     | Env tys vars =>
     cases env' with
     | Env tys' vars' =>
-    have inst : ∀ vs, PrimVs ps vs → ∀ (c : Bool) (m : Int),
+    have inst : ∀ vs, PrimVs ps' vs → ∀ (c : Bool) (m : Int),
         ftinstanceA (asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps b)) ps b vs)) noGraph O Ps m
           (.Env tys vars) ps vs b = .Ok c →
         ∃ m', ftinstance G O P m' (.Env tys' vars') ps' vs b' = .Ok c := by
       intro vs hv c m hm
-      obtain ⟨bs, hbs⟩ := bind_all_prims hv
-      obtain ⟨bs', hbs'⟩ := bind_all_prims (primVs_right hT hv)
+      obtain ⟨bs, hbs⟩ := bind_all_prims hT hv
+      obtain ⟨bs', hbs'⟩ := bind_all_prims (hT.right (Θ' := [])) hv
       simp only [ftinstanceA, hbs] at hm
       have both := lowers_both (A := asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps b)) ps b vs))
         hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT (Inox.FMono.asmD_le_asmC hO _)
@@ -4439,17 +4439,20 @@ theorem lowers_asm (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       obtain ⟨B', _, em⟩ := operand_truth (both.1 B _ _ hΓ' hTy)
         (fun hp => both.2 hp B _ _ hΓ' hTy) m (Int.self_le_toNat m) c hm
       exact ⟨max m B', by simp only [ftinstanceA, hbs']; exact em _ (Int.le_refl _)⟩
-    have hw' := pht_prims_wf (Q := P) hO hT.right (capture (.Env tys' vars') (.Forall ps' (.BooleanLiteral true)))
+    have hcT : TyOk O Θ (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) := by
+      simpa [capture, TyOk, env_types] using hTy.1
+    have hq := pht_prims (Q := P) hO (hT.right (Θ' := []))
+      (capture (.Env tys' vars') (.Forall ps' (.BooleanLiteral true))) (tyOk_nil _ _)
+    have hi := pht_prims (Q := Ps) hO hT _ hcT
     rcases hc with ⟨rfl, vs, hvs, m, hm⟩ | ⟨rfl, hall⟩
-    · have hv := (pht_prims hO hT _ vs).mp hvs
+    · have hv := ((hi vs).2).mp hvs
       rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
       obtain ⟨m', hm'⟩ := inst vs hv _ _ hm
       exact (Inox.FLocal.asmC_false_iff hO).2
-        ⟨hw', vs, (pht_prims hO hT.right _ vs).mpr (primVs_right hT hv), m', hm'⟩
-    · refine (Inox.FLocal.asmC_true_iff hO).2 ⟨hw', fun vs hvs => ?_⟩
-      have hv' := (pht_prims hO hT.right _ vs).mp hvs
-      have hv : PrimVs ps vs := primVs_left hT hv'
-      obtain ⟨m, hm⟩ := hall vs ((pht_prims hO hT _ vs).mpr hv)
+        ⟨fun vs => (hq vs).1, vs, ((hq vs).2).mpr hv, m', hm'⟩
+    · refine (Inox.FLocal.asmC_true_iff hO).2 ⟨fun vs => (hq vs).1, fun vs hvs => ?_⟩
+      have hv := ((hq vs).2).mp hvs
+      obtain ⟨m, hm⟩ := hall vs (((hi vs).2).mpr hv)
       rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
       exact inst vs hv _ _ hm
 

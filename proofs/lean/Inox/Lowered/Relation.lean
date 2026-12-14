@@ -764,7 +764,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | none => false
     | .Forall ps b, .Forall ps' b' =>
       Sub .any k && S.urefs.isEmpty &&
-        match primKs ps ps' with
+        match primKs S.tenv ps ps' with
         | some ks =>
           lowersCheck S n (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b' (propK b)
         | none => false
@@ -1230,7 +1230,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- A universal quantifier over the integers and the Booleans: a proposition, whose body is
   one or has a primitive value. -/
   | forallQ {Γ : Id → Option (Expr × LK)} {ps ps' : List Param} {ks : List LK} {b b' : Expr}
-      (hT : PrimPs ps ps' ks)
+      (hT : PrimPs S.tenv ps ps' ks)
       (hnr : S.urefs = [])
       (hb : Lowers S (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b' (propK b)) :
       Lowers S Γ (.Forall ps b) (.Forall ps' b') .any
