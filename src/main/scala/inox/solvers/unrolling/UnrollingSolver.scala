@@ -470,10 +470,8 @@ abstract class AbstractUnrollingSolver private
     def extend(clauses: Seq[Encoded]): Unit = ()
   }
 
-  /** The most clauses that unrolling the evaluation of a model adds, and the most checks of the
-    * unrolling with the values of the model fixed (see [[Check.unrollEvaluated]]). */
+  /** The most clauses that unrolling the evaluation of a model adds (see [[Check.unrollEvaluated]]). */
   protected val evalUnrollingClauses: Int = 20000
-  protected val evalUnrollingChecks: Int = 2
   /** The most rounds of the unrolling of an evaluation: the values of the symbols that the model
     * gives, but that the evaluation doesn't compute (as the results of calls in branches that it
     * doesn't take), can lead the rounds past the calls that it makes (see [[Check.unrollEvaluated]]). */
@@ -2225,11 +2223,7 @@ abstract class AbstractUnrollingSolver private
                 b <- bs
               } templates.unfolding.promoteBlocker(b, force = true)
 
-              if (evalUnrollable) unrollEvaluated(model) match {
-                case Some(Some(m)) => Validate(m)
-                case Some(None) => ModelCheck
-                case None => Unroll
-              } else Unroll
+              if (evalUnrollable && unrollEvaluated(model)) ModelCheck else Unroll
             }
           }
         case otherwise => sys.error(s"Unexpected case: $otherwise")
@@ -2240,20 +2234,15 @@ abstract class AbstractUnrollingSolver private
       * in it shows, unrolls the calls that this evaluation reaches, so that the search finds the
       * model without the rounds of unrolling that it would otherwise take, one generation at a
       * time (see [[optUnrollEvaluation]]):
-      *  - the blockers that hold in `umodel` are unrolled, and the values of the symbols that their
-      *    clauses define are evaluated from those of `umodel` (see [[modelValuation]]), so that the
-      *    blockers that then hold are unrolled next, until none does;
-      *  - with the free variables fixed at their values in `umodel`, the unrolling is checked with
-      *    the blockers off. Where it has no model yet, the blockers that hold in a model of the
-      *    refutation check are unrolled, and it is checked again.
-      * The values only restrict the models of these checks, and are dropped after them.
-      * Returns `None` if it unrolled nothing, and else the model with the blockers off that it
-      * found, if any. */
-    private def unrollEvaluated(umodel: underlying.Model): Option[Option[underlying.Model]] = {
+      * the blockers that hold in `umodel` are unrolled, and the values of the symbols that their
+      * clauses define are evaluated from those of `umodel` (see [[modelValuation]]), so that the
+      * blockers that then hold are unrolled next, until none does. The satisfaction check that
+      * follows then finds the model. Returns whether it unrolled anything. */
+    private def unrollEvaluated(umodel: underlying.Model): Boolean = {
       // the unrolling of the evaluation takes the place of the unrolling that the proof check would otherwise call
       // for, and counts as one, towards the unroll bound as well: its focused unrollings are only
       // bounded by the clauses that they add
-      if (!canUnroll) return None
+      if (!canUnroll) return false
       // the evaluation doesn't solve for the foralls of the query, which takes nested solvers, and
       // makes at most [[evalUnrollingCalls]] calls: a model whose evaluation needs more, or doesn't
       // terminate, is left to the search
@@ -2263,91 +2252,31 @@ abstract class AbstractUnrollingSolver private
       // an evaluation that fails, as on a forall, fails as well in the models of the next proof
       // checks, which are then not asked for
       if (evaluation.exists(_.isEmpty)) evalUnrollable = false
-      if (!evaluation.exists(_.contains(true))) return None
+      if (!evaluation.exists(_.contains(true))) return false
       reporter.debug(" - The model of the proof check is a model of the query: unrolling its evaluation")
 
-      val clauses = scala.collection.mutable.ListBuffer[Encoded]()
-      // `path` isn't empty: an empty focus would unroll the next generation
-      def unrollOn(path: Set[Encoded]): Boolean = {
-        val cls = templates.unfolding.unroll(path)
-        clauses ++= cls
-        // the blockers that hold may only be those that unrolling doesn't discharge
-        cls.nonEmpty
-      }
-      def withinBudget: Boolean = !abort && clauses.size < evalUnrollingClauses
-
-      val valuation = modelValuation(umodel)
-      var evalRounds = 0
+      var clauses = 0
+      var rounds = 0
       var evaluating = true
+      val valuation = modelValuation(umodel)
       context.timers.solvers.unrolling.evaluation.run {
-        while (evaluating && withinBudget && evalRounds < evalUnrollingRounds) {
+        while (evaluating && !abort && clauses < evalUnrollingClauses && rounds < evalUnrollingRounds) {
           val path = templates.unfolding.pendingBlockers.filter(valuation.holds).toOrderedSet
-          val before = clauses.size
-          evaluating = path.nonEmpty && unrollOn(path)
+          // an empty focus would unroll the next generation
+          val cls = if (path.isEmpty) Seq.empty else templates.unfolding.unroll(path)
+          evaluating = cls.nonEmpty
           if (evaluating) {
-            evalRounds += 1
-            val cls = clauses.drop(before).toSeq
+            rounds += 1
+            clauses += cls.size
             for (cl <- cls) assertClause(cl)
             valuation.extend(cls)
           }
         }
       }
-      val evaluated = clauses.size
+      reporter.debug(s" - Unrolled the evaluation in $rounds rounds ($clauses clauses)")
 
-      // the values of the free variables, except those that hold functions, which the solvers
-      // can't compare
-      val wrapped = wrapModel(umodel)
-      def firstOrder(value: t.Expr): Boolean = !t.exprOps.exists { case _: t.Lambda => true case _ => false } (value)
-      val values = freeVars.toSeq.flatMap { case (v, enc) =>
-        wrapped.modelEval(enc, encode(v.getType)).filter(firstOrder)
-          .map(tv => templates.mkEquals(enc, templates.mkEncoder(OrderedMap.empty)(tv)))
-      }
-
-      var checks = 0
-      var found: Option[underlying.Model] = None
-      pushUnderlying()
-      try {
-        for (v <- values) assertUnderlying(v)
-        var done = false
-        while (!done && withinBudget && checks < evalUnrollingChecks) {
-          checks += 1
-          val sat = context.timers.solvers.unrolling.check.run {
-            underlying.checkAssumptions(Configuration(model = true))(
-              ListSet.from(encodedAssumptions) ++ templates.unfolding.satisfactionAssumptions)
-          }
-          sat match {
-            case SatWithModel(m) => done = true; found = Some(m)
-            case _: Unsatisfiable =>
-              val ref = context.timers.solvers.unrolling.check.run {
-                underlying.checkAssumptions(Configuration(model = true))(
-                  ListSet.from(encodedAssumptions) ++ templates.unfolding.refutationAssumptions)
-              }
-              ref match {
-                case SatWithModel(m) =>
-                  val w = wrapModel(m)
-                  val before = clauses.size
-                  val path = templates.unfolding.pendingBlockers.filter(b => w.eval(b, BooleanType()) == Some(BooleanLiteral(true))).toOrderedSet
-                  done = path.isEmpty || !unrollOn(path)
-                  for (cl <- clauses.drop(before)) assertUnderlying(cl)
-                case _ => done = true
-              }
-            case _ => done = true
-          }
-        }
-      } catch {
-        // a value that the solver doesn't support only leaves the search to find the model
-        case _: SolverUnsupportedError => found = None
-      } finally {
-        popUnderlying()
-      }
-      // the clauses of the unrolling stay, without the values
-      for (cl <- clauses.drop(evaluated)) assertClause(cl)
-      reporter.debug(s" - Unrolled the evaluation in $evalRounds rounds and $checks checks (${clauses.size} clauses)")
-
-      if (clauses.isEmpty && found.isEmpty) None else {
-        unrollCount += 1
-        Some(found)
-      }
+      if (rounds > 0) unrollCount += 1
+      rounds > 0
     }
 
     private def unroll(): CheckState = {
@@ -2478,8 +2407,8 @@ trait UnrollingSolver extends AbstractUnrollingSolver { self =>
   protected def declareVariable(v: t.Variable): t.Variable = v
   protected def wrapModel(model: targetProgram.Model): ModelWrapper = ModelWrapperImpl(model)
 
-  // The symbols that a clause defines, `v == e` or `b ==> (v == e)` where `b` holds, take the value
-  // of `e`, until no clause defines another
+  // The symbols that a clause defines, `v == e`, `e == v`, or either under `b ==>` where `b` holds,
+  // take the value of `e`, until no clause defines another
   override protected def modelValuation(model: targetProgram.Model): Valuation = new Valuation {
     private var vars = model.vars
     private var wrapped = ModelWrapperImpl(model)
@@ -2491,6 +2420,18 @@ trait UnrollingSolver extends AbstractUnrollingSolver { self =>
       while (changed) {
         changed = false
         pending = pending.filter {
+          case t.Equals(e, v: t.Variable) if !e.isInstanceOf[t.Variable] && !vars.contains(v.toVal) => value(e) match {
+            case Some(ve) => vars += v.toVal -> ve; changed = true; false
+            case None => true
+          }
+          case t.Implies(b, t.Equals(e, v: t.Variable)) if !e.isInstanceOf[t.Variable] && !vars.contains(v.toVal) => value(b) match {
+            case Some(t.BooleanLiteral(false)) => false
+            case Some(t.BooleanLiteral(true)) => value(e) match {
+              case Some(ve) => vars += v.toVal -> ve; changed = true; false
+              case None => true
+            }
+            case _ => true
+          }
           case t.Equals(v: t.Variable, e) if !vars.contains(v.toVal) => value(e) match {
             case Some(ve) => vars += v.toVal -> ve; changed = true; false
             case None => true
@@ -2587,3 +2528,4 @@ trait UnrollingSolver extends AbstractUnrollingSolver { self =>
     underlying.free()
   }
 }
+
