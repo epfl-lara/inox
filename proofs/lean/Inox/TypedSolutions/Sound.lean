@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.TypedSolutions.Check
+import Inox.SetTypings.Sound
 
 /-!
 # Solutions of the query whose values have the types of the input
@@ -38,6 +39,15 @@ def Typed (G : Graph) (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link)
       RaOk G O (progT R r L extra fe) (dataOf r) (sigsR r) (Env.Env [] bs) (appRefsOf R r L) ∧
       SetBsOk bs (setQs R (varsR r) L)
 
+/-- At the link `L`, the values of the query that have the types of the input (`Typed`) have sets
+of refined integers whose members satisfy their predicates (`Inox.SetTypings.SetOk`), in the
+environment of `RaOk`. -/
+theorem setOk_of_typed {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
+    {extra : List FunDef} {fe : FunctionEquality} {vs : List Value} {bs : List Binding}
+    (hT : Typed G O R r L extra fe vs) (hbs : bind_all ((varsR r).map Prod.fst) vs = .Ok bs) :
+    Inox.SetTypings.SetOk (Env.Env [] bs) (setQs R (varsR r) L) :=
+  (hT.2 bs hbs).2
+
 /-- The query of an accepted certificate in the fragment, read without the hints for function
 values, has no solution whose values have the types that the certificate's input `R` gives them
 through a link `L` (`Typed`), in the program with the refinements of the fields of the input,
@@ -71,7 +81,8 @@ theorem no_typed_solution_tr {G : Graph} {O : Oracle} (sound : LogosSound) (hO :
         WitsV G O (progT R r L extra fe) (dataOf r) (sigsR r) (varsR r) (Env.Env [] bs) r) →
       ¬ Solution G O (progT R r L extra fe) (dataOf r) (varsR r)
         (queryOf r.tuples (appIds r) r.query) vs :=
-  fun vs hT hLv hWv => no_solution_of_reachedTrAtL sound hO hty hAccept hr hcheck htrust hsrc hapart hRf
+  fun vs hT hLv hWv => Inox.SetTypings.no_solution_of_reachedTrAtLS sound hO hty hAccept hr hcheck
+    htrust hsrc hapart hRf (qs := setQs R (varsR r) L) (fun _ _ _ h => by obtain ⟨_, -, -, h⟩ := setQs_spec h; exact h)
     hG hU (Ls := []) hRr (fun _ => sigsR_app (by rw [Inox.termSteps_fns hr])) hX
     (by
       have hsrc' := hsrc
@@ -88,8 +99,7 @@ theorem no_typed_solution_tr {G : Graph} {O : Oracle} (sound : LogosSound) (hO :
         (List.all_eq_true.mp hLc.1 _ (ctx_mem_of_env hq)) (hLv bs hbs q hq)
         (lamEnvs_vals hbs (codesFresh_of_check (foData_of_check hsrc'.1.1.1.1) hLc.2).nodup q hq),
         lamCap_of (hLv bs hbs q hq)⟩)
-    hWv fun bs hbs => Inox.SetRefs.factsHold_of_setJustified hty
-      (fun _ hA _ => Inox.SetRefs.setPredsHold_of hA.2.1 (hT.2 bs hbs).2) (htrustF bs)
+    hWv (fun _ hbs => setOk_of_typed hT hbs) fun bs _ => htrustF bs
 
 /-- `no_typed_solution_tr` where the check covers every fact. -/
 theorem no_typed_solution {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)

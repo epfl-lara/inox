@@ -20,6 +20,7 @@ import Inox.Sources.Check
 import Inox.Sources.Axiom
 import Inox.Rules.Kinds
 import Inox.Rules.Theorem
+import Inox.SetTypings.Nested
 
 /-!
 `inox-solution <file>...` says, for each certificate of each file, whether
@@ -148,6 +149,21 @@ def justFlags (r : TermSteps) (flags : List Bool) : List Bool :=
 `flags` says of which facts `covered` holds: `setJustCovered` reads `covered` at that fact only. -/
 def setFlags (r : TermSteps) (zs : List (Smtm.SmtTerm × Inox.Semantics.Id × Inox.Semantics.Expr)) (flags : List Bool) : List Bool :=
   (r.facts.zip flags).map fun (t, b) => Inox.SetRefs.setJustCovered r zs (fun _ => b) t
+
+/-- The sets of refined integers, and the sets of sets of them at any depth, of the query of `r`
+that the source types (`srcNestQs`), and, for each fact, whether the check or the predicates of
+their members cover it (`Inox.SetTypings.no_solution_of_reachedNTr`), where `flags` says which facts the check covers. -/
+def srcSetFlags (checked : Checked) (r : TermSteps) (flags : List Bool) :
+    Nat × List Bool :=
+  let qs := Inox.SetTypings.srcNestQs checked (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+  (qs.length, if qs.isEmpty then flags else
+    (r.facts.zip flags).map fun (t, b) =>
+      Inox.SetTypings.setJustCoveredN r (Inox.SetTypings.nestZsOf qs) (fun _ => b) t)
+
+/-- What to say of the sets of `srcSetFlags`. -/
+def setNote (n : Nat) : String :=
+  s!"where the members of {n} {if n == 1 then "set satisfy" else "sets satisfy"} the typings of " ++
+    "their elements"
 
 /-- Why `reachedCheck r` fails: a fresh symbol that is not apart, or the facts that are not
 covered, by the kinds of their rules, with their clauses if `remaining`. -/
@@ -526,6 +542,17 @@ def applies (d : Read) (remaining : Bool) : Option TermSteps × String :=
           (some r, s!"{r.equations.length} functions, {r.query.length} expressions of the " ++
             s!"query, {r.facts.length} facts; {(d.flags.get.filter (!·)).length} follow from the " ++
             s!"counterexamples of the quantifiers of the query{lamNote r}")
+        else if ap && !d.flags.get.all id && (match d.accepted with
+            | .ok checked => let (n, fl) := srcSetFlags checked r d.flags.get; n > 0 && fl.all id
+            | .error _ => false) then
+          -- `Inox.SetTypings.no_solution_of_reachedN`: the other facts follow where the members of
+          -- the sets of refined integers satisfy the typings of their elements
+          let n := match d.accepted with
+            | .ok checked => (srcSetFlags checked r d.flags.get).1
+            | .error _ => 0
+          (some r, s!"{r.equations.length} functions, {r.query.length} expressions of the " ++
+            s!"query, {r.facts.length} facts; {(d.flags.get.filter (!·)).length} follow " ++
+            s!"{setNote n}{lamNote r}")
         else if !(ap && d.flags.get.all id) then
           (none, whyReached r remaining d.flags.get)
         else (some r, s!"{r.equations.length} functions, {r.query.length} expressions of the " ++
@@ -563,7 +590,7 @@ doesn't cover (`TrustedFacts`), which it says, with how many. -/
 def appliesTr (d : Read) : Option (Nat × String) :=
   match terms d with
   | none => none
-  | some (_, r) =>
+  | some (checked, r) =>
     let S := sigsR r
     if !apart (dataOf r) S (varsOf r.tuples (fnVars r.tuples r.fns) S r.query) r then none
     else
@@ -573,7 +600,12 @@ def appliesTr (d : Read) : Option (Nat × String) :=
       let (m', kinds') := uncoveredTagged r (justFlags r flags)
       let cx := if m' < m then s!"; {m - m'} follow where the counterexamples are ones, " ++
         s!"leaving {m'} [{kinds'}]" else ""
-      some (m, s!"trusting {m} of {r.facts.length} facts [{kinds}]{cx}{lamNote r}")
+      -- those that follow where the members of the sets satisfy the typings of their elements
+      -- (`Inox.SetTypings.no_solution_of_reachedNTr`)
+      let (n, sflags) := srcSetFlags checked r flags
+      let (ms, kindsS) := uncoveredTagged r sflags
+      let st := if ms < m then s!"; {m - ms} follow {setNote n}, leaving {ms} [{kindsS}]" else ""
+      some (m, s!"trusting {m} of {r.facts.length} facts [{kinds}]{cx}{st}{lamNote r}")
 
 /-- Whether `Inox.TypedSolutions.no_typed_solution_tr` applies to `certificate`, read without
 the hints for function values (`d`): the query has no solution whose values have the types of the
