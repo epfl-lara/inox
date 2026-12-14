@@ -1,0 +1,12 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Rules.Means
+import Inox.Rules.Enables
+import Inox.Rules.Equality
+
+/-!
+# The rules of the unrolling, kind by kind
+
+The soundness of the rules of `unrolling.RuleKernel`, proved kind by kind in the intended model
+of a solution rather than fact by fact (see `doc/rules.md`). `Inox/Rules/Means.lean` gives
+the targets of the `Enables` rules their meanings.
+-/

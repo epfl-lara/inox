@@ -915,8 +915,16 @@ def constNumber : Term → Option Nat
   | .UConst i _ => some i
   | _ => none
 
+/-- Whether the step is an `Enables` step. -/
+def isEnablesStep : Step → Bool
+  | .enables _ _ => true
+  | _ => false
+
 /-- The steps in an order where each step whose constant another step's clauses mention comes
-before it, where there is one; the others keep their order. -/
+before it, where there is one; the others keep their order. An `Enables` step is placed only when
+no other step can be: so the definitions that don't depend on the target of any `Enables` step,
+such as those of the values that the instances name, come before every target, whose meaning is
+about these values (`Inox/Rules/Means.lean`). -/
 def orderStepsPlaced (sts : List Step) : List Step × Nat := Id.run do
   let arr := sts.toArray
   let mut byConst : Std.HashMap Nat Nat := {}
@@ -933,22 +941,31 @@ def orderStepsPlaced (sts : List Step) : List Step × Nat := Id.run do
         if let some k := byConst.get? i then
           indeg := indeg.set! j (indeg[j]! + 1)
           dependents := dependents.set! k (j :: dependents[k]!)
+  -- the steps that can be placed, the `Enables` steps apart
   let mut ready : Array Nat := #[]
+  let mut readyE : Array Nat := #[]
   for j in [0:arr.size] do
-    if indeg[j]! == 0 then ready := ready.push j
+    if indeg[j]! == 0 then
+      if isEnablesStep arr[j]! then readyE := readyE.push j else ready := ready.push j
   let mut placed : Array Bool := Array.replicate arr.size false
   let mut order : Array Step := #[]
   let mut next := 0
-  -- `ready` grows as the steps are placed; each step is placed once, so this terminates
+  let mut nextE := 0
+  -- `ready` and `readyE` grow as the steps are placed; each step is placed once, so this
+  -- terminates
   for _ in [0:arr.size] do
-    if h : next < ready.size then
-      let j := ready[next]
-      next := next + 1
+    let pick : Option Nat :=
+      if h : next < ready.size then some ready[next]
+      else if h : nextE < readyE.size then some readyE[nextE]
+      else none
+    if let some j := pick then
+      if next < ready.size then next := next + 1 else nextE := nextE + 1
       placed := placed.set! j true
       order := order.push arr[j]!
       for k in (dependents[j]!).reverse do
         indeg := indeg.set! k (indeg[k]! - 1)
-        if indeg[k]! == 0 then ready := ready.push k
+        if indeg[k]! == 0 then
+          if isEnablesStep arr[k]! then readyE := readyE.push k else ready := ready.push k
   -- the steps of a cycle, as they are: the check refuses them
   let n := order.size
   for j in [0:arr.size] do
@@ -996,6 +1013,9 @@ structure FnHints where
   /-- the functions of the script that order the function values of a type, which lambdas capture,
   with the type -/
   ords : List (SmtEval.native_String × FnTy) := []
+  /-- the fields of the datatypes of the script that are function values, by the name of the
+  datatype and the indices of the constructor and of the field, with their types -/
+  fields : List ((SmtEval.native_String × Nat × Nat) × FnTy) := []
   /-- whether the typings of the counterexamples are closed through their unrolling
   (`TypingFold.closeTyping`) -/
   fold : Bool := false

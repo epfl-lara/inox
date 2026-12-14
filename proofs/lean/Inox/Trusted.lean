@@ -28,7 +28,7 @@ def LowerTrusted (O : Oracle) (R : InputRead) (r : TermSteps) (fe : FunctionEqua
     (∀ e ∈ r.equations, G (sigOf e).name = none) ∧
     FreeOk G O (progOf r fe) (dataOf r) (sigsR r) (freeSigs r) ∧
     TrustedFacts G O (progOf r fe) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
-      (reachedCoveredT r [] [] false []) ∧
+      (Inox.Rules.coveredMix r (reachedCoveredT r [] [] false [])) ∧
     Solution G O (progOf r fe) (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs'
 
 /-- The input has no solution where its lowering to the query of an accepted certificate in the

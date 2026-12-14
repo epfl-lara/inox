@@ -283,9 +283,9 @@ the one of `D` that `M` matches it with. -/
 def ekTyOk (D : List Data) (τ τs : List (Id × Id)) (M : List (Ty × Id)) : Ty → Bool
   | .IntegerType | .BooleanType => true
   | .TypeParameter a => match τ.lookup a, τs.lookup a with
-    | some c, some s => wrapOk D c s && (findData D s).isSome
+    | some c, some s => wrapOk D c s && (findData D s).isSome && (foNames D).contains s
     | _, _ => false
-  | .ADTType s [] => (findData D (lowData M s)).isSome
+  | .ADTType s [] => (findData D (lowData M s)).isSome && (foNames D).contains (lowData M s)
   | _ => false
 
 /-- A variable of the input of a type of sets or maps is lowered to a variable of the query of

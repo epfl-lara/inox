@@ -2007,11 +2007,13 @@ theorem ek_frag {D : List Data} {τ τs : List (Id × Id)} {M : List (Ty × Id)}
     · next c s hc hs =>
       simp only [Bool.and_eq_true] at hok
       simp only [lowTy, hs, FragTy]
-      exact hok.2
+      exact hok.1.2
     · cases hok
   | ADTType s Us =>
     cases Us with
-    | nil => simp only [ekTyOk] at hok; simp only [lowTy, FragTy]; exact hok
+    | nil =>
+      simp only [ekTyOk, Bool.and_eq_true] at hok
+      simp only [lowTy, FragTy]; exact hok.1
     | cons _ _ => simp [ekTyOk] at hok
   | _ => simp [ekTyOk] at hok
 
@@ -2034,7 +2036,7 @@ theorem ek_hasV {D : List Data} {τ τs : List (Id × Id)} {ds : Id → Bool} {M
       cases hx with
       | tparam _ i =>
         simp only [lowE, wrapE, lowTy, hs]
-        exact wrapOk_hasV hok.1 i
+        exact wrapOk_hasV hok.1.1 i
     · cases hok
   | ADTType s Us =>
     cases Us with
@@ -2050,18 +2052,23 @@ theorem ek_hasV {D : List Data} {τ τs : List (Id × Id)} {ds : Id → Bool} {M
 
 theorem ek_eqTy {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {M : List (Ty × Id)}
     {A : Ty} (hok : ekTyOk D τ τs M A = true) : EqTy D (lowTy τs M A) := by
-  refine ⟨?_, .inr hF⟩
   cases A with
-  | IntegerType => trivial
-  | BooleanType => trivial
+  | IntegerType => exact ⟨trivial, .inl trivial⟩
+  | BooleanType => exact ⟨trivial, .inl trivial⟩
   | TypeParameter a =>
     simp only [ekTyOk] at hok
     split at hok
-    · next c s hc hs => simp only [lowTy, hs]; trivial
+    · next c s hc hs =>
+      simp only [Bool.and_eq_true, List.contains_iff_mem] at hok
+      simp only [lowTy, hs]
+      exact ⟨trivial, .inr ⟨hF, hok.2⟩⟩
     · cases hok
   | ADTType s Us =>
     cases Us with
-    | nil => simp only [lowTy]; trivial
+    | nil =>
+      simp only [ekTyOk, Bool.and_eq_true, List.contains_iff_mem] at hok
+      simp only [lowTy]
+      exact ⟨trivial, .inr ⟨hF, hok.2⟩⟩
     | cons _ _ => simp [ekTyOk] at hok
   | _ => simp [ekTyOk] at hok
 

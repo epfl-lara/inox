@@ -19,6 +19,65 @@ variable {fe : FunctionEquality}
 
 /-! ## Failures of the applications of lambdas -/
 
+/-- The code of the lambda of the equation `e`, with its type, where it is not a variable of
+`Γ`. -/
+def codeOf (Γ : List (Id × Ty)) (e : Equation) : Option (Id × Ty) :=
+  match (sigOf e).params with
+  | (c, C) :: _ => if (Γ.lookup c).isNone then some (c, C) else none
+  | [] => none
+
+/-- `lamCtxs` from the codes `Λ` of the lambdas before. -/
+def lamCtxsFrom (Γ : List (Id × Ty)) : List (Id × Ty) → List Equation →
+    List (Equation × List (Id × Ty))
+  | _, [] => []
+  | Λ, e :: es => (e, Γ ++ Λ) :: lamCtxsFrom Γ (Λ ++ (codeOf Γ e).toList) es
+
+/-- Each lambda of `Lc` with the context in which its body is read: the variables of the query `Γ`
+and the codes of the lambdas before it that are not variables of `Γ` (`codeOf`), which the intended
+model gives the closures of their bodies, in that order. -/
+def lamCtxs (Γ : List (Id × Ty)) (Lc : List Equation) : List (Equation × List (Id × Ty)) :=
+  lamCtxsFrom Γ [] Lc
+
+/-- Whether the parameters `xs` of a lambda are neither variables of the query `Γ` nor codes of
+`K`, those of the lambdas that are not variables of the query. -/
+def apartB (Γ K : List (Id × Ty)) (xs : List (Id × Ty)) : Bool :=
+  xs.all fun p => (Γ.lookup p.1).isNone && (K.lookup p.1).isNone
+
+/-- The failure terms (`failT`) of the applications of the codes of the lambdas of `Lq`, each with
+the context of its body, at the arguments `ts`: those of the bodies of the lambdas at the arguments,
+whose own applications of codes are those of the lambdas after them in `Lq`: of lambdas whose codes
+are of the types of the functions of their parameters and whose parameters are apart from the query
+`Γ` and the codes `K` (`apartB`). -/
+def lamApp (D : List Data) (S : List Sig) (call : Id → List SmtTerm → Option SmtTerm)
+    (Γ K : List (Id × Ty)) : List (Equation × List (Id × Ty)) → Id → List SmtTerm → Option SmtTerm
+  | [], _, _ => none
+  | q :: Lq, c, ts =>
+    match (sigOf q.1).params with
+    | (c', C') :: xs =>
+      if decide (c' = c) = true then
+        if (tyEqB D C' (.FunctionType (xs.map Prod.snd) (sigOf q.1).ret) && apartB Γ K xs) = true
+        then
+          (failT D S call
+              (fun c ts => if c ∈ xs.map Prod.fst then none else lamApp D S call Γ K Lq c ts)
+              (xs ++ q.2) (bodyOf q.1)).bind fun ft =>
+            if (noBinder ft && paramsB q.1.params (.UConst (nm c') (trT D C') :: ts)) = true then
+              some (substSmt (bindParams q.1.params (.UConst (nm c') (trT D C') :: ts)) ft)
+            else none
+        else none
+      else lamApp D S call Γ K Lq c ts
+    | [] => lamApp D S call Γ K Lq c ts
+
+/-- The failure terms of the applications of the codes of the lambdas of `Lc` in a body of a lambda
+of the parameters `xs` (`lamApp`), the last lambdas first, where the parameters are apart from the
+query and the codes. -/
+def lamAppOf (D : List Data) (S : List Sig) (call : Id → List SmtTerm → Option SmtTerm)
+    (Γ : List (Id × Ty)) (Lc : List Equation) (xs : List (Id × Ty)) :
+    Id → List SmtTerm → Option SmtTerm :=
+  if apartB Γ (Lc.filterMap (codeOf Γ)) xs then
+    fun c ts => if c ∈ xs.map Prod.fst then none
+      else lamApp D S call Γ (Lc.filterMap (codeOf Γ)) (lamCtxs Γ Lc).reverse c ts
+  else fun _ _ => none
+
 /-- The types `As` are those `Bs`, as `simpleEq` decides. -/
 def simpleEqs : List Ty → List Ty → Bool
   | [], [] => true
@@ -232,10 +291,16 @@ def argOk (T : Ty) (u : SmtTerm) : Bool :=
   | .BooleanType => decide (__smtx_typeof u = .Bool)
   | _ => false
 
-/-- `argOk`, or `u` is the constant of a variable of the query `Γ` of the type `T`: a function
-value that the query names is an argument too. -/
+/-- `u` is a literal of the bit vectors of the type `T`. -/
+def argBv (T : Ty) (u : SmtTerm) : Bool :=
+  match T, u with
+  | .BVType _ w, .Binary w' x => decide (w' = w ∧ 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat)
+  | _, _ => false
+
+/-- `argOk`, a literal of bit vectors (`argBv`), or `u` is the constant of a variable of the query
+`Γ` of the type `T`: a function value that the query names is an argument too. -/
 def argOkV (D : List Data) (Γ : List (Id × Ty)) (T : Ty) (u : SmtTerm) : Bool :=
-  argOk T u || Γ.any fun q => decide (u = .UConst (nm q.1) (trT D T)) &&
+  argOk T u || argBv T u || Γ.any fun q => decide (u = .UConst (nm q.1) (trT D T)) &&
     match Γ.lookup q.1 with
     | some T' => tyEqB D T' T
     | none => false
@@ -322,7 +387,7 @@ def failFnsOf (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × T
 a function value, of the sorts of integers and Booleans: it is the failure term (`failT`) of the
 body of the lambda at the arguments, which is true exactly where the body has no value. -/
 def closFailClause (D : List Data) (S : List Sig) (call : Id → List SmtTerm → Option SmtTerm)
-    (Γ : List (Id × Ty)) (e : Equation) (t : SmtTerm) : Option SmtTerm :=
+    (app : List (Id × Ty) → Id → List SmtTerm → Option SmtTerm) (Γ Γe : List (Id × Ty)) (e : Equation) (t : SmtTerm) : Option SmtTerm :=
   match (sigOf e).params with
   | (c, C) :: xs =>
     if (S.any (fun sF => sF.fail && decide (smtHead t = .UConst (nm sF.name) (sF.toDef D).ty) &&
@@ -330,7 +395,7 @@ def closFailClause (D : List Data) (S : List Sig) (call : Id → List SmtTerm �
         paramsB e.params (.UConst (nm c) (trT D C) :: (smtArgs t).tail) &&
         decide (xs.length = (smtArgs t).tail.length) &&
         (xs.zip (smtArgs t).tail).all (fun q => argOkV D Γ q.1.2 q.2)) = true then
-      match failT D S call (xs ++ Γ) (bodyOf e) with
+      match failT D S call (app xs) (xs ++ Γe) (bodyOf e) with
       | some ft =>
         if noBinder ft = true then
           some (.eq (spine (smtHead t) (.UConst (nm c) (trT D C) :: (smtArgs t).tail))
@@ -369,9 +434,10 @@ def closFailClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (I
   else (((pathsOf r).defs.map Prod.snd ++ (r.facts.map __eo_to_smt).flatMap appTerms).filter
       fun t => S.any fun sF =>
         sF.fail && decide (smtHead t = .UConst (nm sF.name) (sF.toDef D).ty)).eraseDups.flatMap
-    fun t => (Lc.filterMap (closFailClause D S
-      (failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1)) Γ · t)).flatMap
-        (guardedAt t)
+    fun t => ((lamCtxs Γ Lc).filterMap fun q => closFailClause D S
+      (failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1))
+      (lamAppOf D S (failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1)) Γ Lc) Γ q.2 q.1
+        t).flatMap (guardedAt t)
 
 /-- The failure term `t` is false as it is written: a disjunction of `false`. -/
 def trivF : SmtTerm → Bool
@@ -383,19 +449,19 @@ def trivF : SmtTerm → Bool
 equation `e`: the application is the body of the lambda at the arguments, or the body fails
 there, which is left out where its failure term is false as it is written. -/
 def closValClause (D : List Data) (S : List Sig) (call : Id → List SmtTerm → Option SmtTerm)
-    (Γ : List (Id × Ty)) (e : Equation) (t : SmtTerm) : Option SmtTerm :=
+    (app : List (Id × Ty) → Id → List SmtTerm → Option SmtTerm) (Γ Γe : List (Id × Ty)) (e : Equation) (t : SmtTerm) : Option SmtTerm :=
   match (sigOf e).params with
   | (c, C) :: xs =>
     if (decide (smtHead t = .UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty) &&
         paramsB e.params (.UConst (nm c) (trT D C) :: (smtArgs t).tail) &&
         decide (xs.length = (smtArgs t).tail.length) &&
         (xs.zip (smtArgs t).tail).all (fun q => argOkV D Γ q.1.2 q.2)) = true then
-      match failT D S call (xs ++ Γ) (bodyOf e) with
+      match failT D S call (app xs) (xs ++ Γe) (bodyOf e) with
       | some ft =>
-        if (noBinder ft && noBinder (tr D S (xs ++ Γ) (bodyOf e))) = true then
+        if (noBinder ft && noBinder (tr D S (xs ++ Γe) (bodyOf e))) = true then
           let σ := bindParams e.params (.UConst (nm c) (trT D C) :: (smtArgs t).tail)
           let eq := SmtTerm.eq (spine (smtHead t) (.UConst (nm c) (trT D C) :: (smtArgs t).tail))
-            (substSmt σ (tr D S (xs ++ Γ) (bodyOf e)))
+            (substSmt σ (tr D S (xs ++ Γe) (bodyOf e)))
           some (if trivF ft then eq else .or (substSmt σ ft) eq)
         else none
       | none => none
@@ -411,9 +477,10 @@ def closValClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id
   else (((pathsOf r).defs.map Prod.snd ++ (r.facts.map __eo_to_smt).flatMap appTerms).filter
       fun t => Lc.any fun e =>
         decide (smtHead t = .UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)).eraseDups.flatMap
-    fun t => (Lc.filterMap (closValClause D S
-      (failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1)) Γ · t)).flatMap
-        (guardedAt t)
+    fun t => ((lamCtxs Γ Lc).filterMap fun q => closValClause D S
+      (failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1))
+      (lamAppOf D S (failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1)) Γ Lc) Γ q.2 q.1
+        t).flatMap (guardedAt t)
 
 /-- The term and the type of an atom of the body of a lambda with the parameters `ps`: a literal of
 the integers or the Booleans, or a variable of the query `Γ` of one of these types that is no
@@ -503,7 +570,7 @@ the application has a value, and so has the body of the lambda there, whose fail
 false. The clause has the failure term reduced, so that it makes its literals known, and nothing
 is said where the failure term is false as it is written. -/
 def closHoldClause (D : List Data) (S : List Sig) (call : Id → List SmtTerm → Option SmtTerm)
-    (Γ : List (Id × Ty)) (reached : SmtTerm → Bool) (K : List (SmtTerm × Bool)) (g : SmtTerm)
+    (app : List (Id × Ty) → Id → List SmtTerm → Option SmtTerm) (Γe : List (Id × Ty)) (reached : SmtTerm → Bool) (K : List (SmtTerm × Bool)) (g : SmtTerm)
     (e : Equation) (t : SmtTerm) : Option SmtTerm :=
   match (sigOf e).params, smtArgs t with
   | (c, C) :: xs, u :: us =>
@@ -513,7 +580,7 @@ def closHoldClause (D : List Data) (S : List Sig) (call : Id → List SmtTerm �
         (decide (u = .UConst (nm c) (trT D C)) ||
           decide (known K (.eq (.UConst (nm c) (trT D C)) u) = some true) ||
           decide (known K (.eq u (.UConst (nm c) (trT D C))) = some true))) = true then
-      match failT D S call (xs ++ Γ) (bodyOf e) with
+      match failT D S call (app xs) (xs ++ Γe) (bodyOf e) with
       | some ft =>
         if (noBinder ft && !trivF ft &&
             decide (__smtx_typeof
@@ -545,10 +612,11 @@ def closHoldClauses (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (I
         decide (smtHead t = .UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)).eraseDups
     let under (g : SmtTerm) : List SmtTerm :=
       let K := (pathsOf r).under g
-      ts.flatMap fun t => Lc.filterMap
-        (closHoldClause D S
-          (failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1)) Γ
-          (reachedBy (pathsOf r).eqs (pathsOf r).base (pathsOf r).alls (guardedCalls r) K) K g · t)
+      ts.flatMap fun t => (lamCtxs Γ Lc).filterMap fun q =>
+        closHoldClause D S
+          (failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1))
+          (lamAppOf D S (failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1)) Γ Lc) q.2
+          (reachedBy (pathsOf r).eqs (pathsOf r).base (pathsOf r).alls (guardedCalls r) K) K g q.1 t
     let U := under (.Boolean true)
     U ++ (factGuards r).flatMap fun g => (under g).filter fun c => match c with
       | .imp _ q => !U.contains (.imp (.Boolean true) q)
@@ -570,7 +638,8 @@ def closHoldClausesOnce (r : TermSteps) (D : List Data) (S : List Sig) (Γ : Lis
     let under (g : SmtTerm) : List SmtTerm :=
       let K := p.under g
       let reached := reachedBy p.eqs p.base p.alls J K
-      ts.flatMap fun t => Lc.filterMap (closHoldClause D S fk Γ reached K g · t)
+      ts.flatMap fun t => (lamCtxs Γ Lc).filterMap fun q =>
+        closHoldClause D S fk (lamAppOf D S fk Γ Lc) q.2 reached K g q.1 t
     let U := under (.Boolean true)
     U ++ (factGuards r).flatMap fun g => (under g).filter fun c => match c with
       | .imp _ q => !U.contains (.imp (.Boolean true) q)
@@ -742,6 +811,7 @@ blockers that it is introduced with does. -/
 def guardedTrue (r : TermSteps) : List SmtTerm :=
   r.fresh.filterMap fun st => match st with
     | .enables c bs =>
+      if (cycTargets r).contains (__eo_to_smt c) then none else
       if bs ≠ [] ∧ __smtx_typeof (__eo_to_smt c) = .Bool ∧
           ∀ b ∈ bs, __smtx_typeof (__eo_to_smt b) = .Bool then
         some (.imp (__eo_to_smt c) (orAll (bs.map __eo_to_smt)))

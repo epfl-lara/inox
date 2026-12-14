@@ -159,13 +159,87 @@ def Flats : List Ty → Prop
   | T :: Ts => Flat T ∧ Flats Ts
 end
 
-/-- No datatype has a field of a type with functions. -/
-def FoData (D : List Data) : Prop := ∀ d ∈ D, ∀ c ∈ d.ctors, ∀ f ∈ c.2, Fo f.2
+mutual
+/-- The datatypes of `T` are of `fo`. -/
+def FoIn (fo : List Id) : Ty → Prop
+  | .ADTType s _ => s ∈ fo
+  | .SetType A => FoIn fo A
+  | .MapType A B => FoIn fo A ∧ FoIn fo B
+  | .TupleType Ts => FoIns fo Ts
+  | _ => True
+/-- The datatypes of the types `Ts` are of `fo`. -/
+def FoIns (fo : List Id) : List Ty → Prop
+  | [] => True
+  | T :: Ts => FoIn fo T ∧ FoIns fo Ts
+end
+
+theorem foIns_iff {fo : List Id} : ∀ {Ts : List Ty}, FoIns fo Ts ↔ ∀ T ∈ Ts, FoIn fo T
+  | [] => by simp [FoIns]
+  | T :: Ts => by simp [FoIns, foIns_iff (Ts := Ts)]
+
+mutual
+/-- Whether `T` has no type of functions, and its datatypes are of `fo`. -/
+def foInB (fo : List Id) : Ty → Bool
+  | .FunctionType _ _ => false
+  | .ADTType s _ => fo.contains s
+  | .SetType A => foInB fo A
+  | .MapType A B => foInB fo A && foInB fo B
+  | .TupleType Ts => foInsB fo Ts
+  | _ => true
+/-- `foInB` of each of the types `Ts`. -/
+def foInsB (fo : List Id) : List Ty → Bool
+  | [] => true
+  | T :: Ts => foInB fo T && foInsB fo Ts
+end
+
+mutual
+theorem foInB_spec {fo : List Id} : ∀ {T : Ty}, foInB fo T = true → Fo T ∧ FoIn fo T
+  | .FunctionType _ _, h => by simp [foInB] at h
+  | .ADTType s _, h => by simpa [foInB, Fo, FoIn] using h
+  | .SetType A, h => by simpa [foInB, Fo, FoIn] using foInB_spec (T := A) (by simpa [foInB] using h)
+  | .MapType A B, h => by
+    simp only [foInB, Bool.and_eq_true] at h
+    have ha := foInB_spec h.1
+    have hb := foInB_spec h.2
+    exact ⟨⟨ha.1, hb.1⟩, ⟨ha.2, hb.2⟩⟩
+  | .TupleType Ts, h => by
+    have := foInsB_spec (Ts := Ts) (by simpa [foInB] using h)
+    exact ⟨this.1, this.2⟩
+  | .IntegerType, _ | .BooleanType, _ | .RealType, _ | .BVType _ _, _ | .StringType, _
+  | .UnitType, _ | .CharType, _ | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _
+  | .BagType _, _ | .RefinementType _ _ _, _ | .PropType, _ | .PiType _ _, _
+  | .SigmaType _ _, _ => ⟨trivial, trivial⟩
+theorem foInsB_spec {fo : List Id} : ∀ {Ts : List Ty}, foInsB fo Ts = true → Fos Ts ∧ FoIns fo Ts
+  | [], _ => ⟨trivial, trivial⟩
+  | T :: Ts, h => by
+    simp only [foInsB, Bool.and_eq_true] at h
+    have h1 := foInB_spec h.1
+    have h2 := foInsB_spec h.2
+    exact ⟨⟨h1.1, h2.1⟩, ⟨h1.2, h2.2⟩⟩
+end
+
+/-- The datatypes of `fo` whose fields are of `foInB fo`. -/
+def foStep (D : List Data) (fo : List Id) : List Id :=
+  fo.filter fun n => match findData D n with
+    | some d => d.ctors.all fun c => c.2.all fun f => foInB fo f.2
+    | none => false
+
+/-- The datatypes that the semantics compares structurally: the greatest set of datatypes of `D`
+whose fields have no type of functions and are of datatypes of the set, as `D.length + 1` steps
+of `foStep` reach it from all the datatypes. The check asks that the set it computes is closed
+(`FoData`), rather than relying on the number of steps. -/
+def foNames (D : List Data) : List Id :=
+  (foStep D)^[D.length + 1] (D.map (·.name))
+
+/-- The datatypes of `foNames D` have fields of types without functions whose datatypes are of
+`foNames D`. Datatypes with fields of functions, and those that reach them, are not compared. -/
+def FoData (D : List Data) : Prop :=
+  ∀ d ∈ D, d.name ∈ foNames D → ∀ c ∈ d.ctors, ∀ f ∈ c.2, Fo f.2 ∧ FoIn (foNames D) f.2
 
 /-- The types whose values the semantics compares: those without a type of functions, in the
-fields of their datatypes too. A closure is not compared unless the program compares functions
-by their values. -/
-def EqTy (D : List Data) (T : Ty) : Prop := Fo T ∧ (Flat T ∨ FoData D)
+fields of their datatypes too (`FoData`, `foNames`). A closure is not compared unless the program
+compares functions by their values. -/
+def EqTy (D : List Data) (T : Ty) : Prop := Fo T ∧ (Flat T ∨ (FoData D ∧ FoIn (foNames D) T))
 
 /-- A type of functions. -/
 def IsFn : Ty → Prop
@@ -234,9 +308,11 @@ theorem eqTy_tuple {D : List Data} {Ts : List Ty} (h : EqTy D (.TupleType Ts)) :
     ∀ T ∈ Ts, EqTy D T := by
   intro T hT
   have h1 : Fos Ts := by simpa only [Fo] using h.1
-  refine ⟨fos_iff.mp h1 T hT, h.2.imp (fun hf => ?_) id⟩
-  have h2 : Flats Ts := by simpa only [Flat] using hf
-  exact flats_iff.mp h2 T hT
+  refine ⟨fos_iff.mp h1 T hT, h.2.imp (fun hf => ?_) (fun hd => ⟨hd.1, ?_⟩)⟩
+  · have h2 : Flats Ts := by simpa only [Flat] using hf
+    exact flats_iff.mp h2 T hT
+  · have h3 : FoIns (foNames D) Ts := by simpa only [FoIn] using hd.2
+    exact foIns_iff.mp h3 T hT
 
 theorem tupSorts_spec {d : Data} {Us : List SmtType} (h : tupSorts d = some Us) :
     d.tuple = true ∧
@@ -2195,11 +2271,16 @@ theorem value_eq_k {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
             have h2 := List.sizeOf_lt_of_mem hy
             simp only [Value.ADTV.sizeOf_spec] at hkb
             omega) (by
-            have hFD : FoData D := hE.2.resolve_left id
+            have hFD := hE.2.resolve_left id
             obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hU
             have hdm := (findCtor_spec hc).1
             have hcm := (findCtor_spec hc).2
-            exact ⟨hFD _ hdm (c, fs) (List.mem_of_getElem? hcm) f hf, .inr hFD⟩) hxU hyU]
+            have hn : d1.name ∈ foNames D := by
+              have := hFD.2
+              simp only [FoIn] at this
+              rw [hs]; exact this
+            have hfo := hFD.1 _ hdm hn (c, fs) (List.mem_of_getElem? hcm) f hf
+            exact ⟨hfo.1, .inr ⟨hFD.1, hfo.2⟩⟩) hxU hyU]
         congr 1
         apply decide_eq_decide.mpr
         rw [hiff]
