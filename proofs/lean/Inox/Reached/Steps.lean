@@ -252,23 +252,7 @@ theorem ctx_of {Γ : List (Id × Ty)} {env : Env} (hty : LogosTyping) {r : TermS
     intro d hd
     simp only [pathsOf, List.mem_filterMap] at hd
     obtain ⟨st, hst, hd⟩ := hd
-    cases st <;> (try simp only [Option.some.injEq, reduceCtorEq] at hd)
-    case defineGuarded c g rhs =>
-      split at hd
-      · next hg =>
-        cases hd
-        have h := hsat.2 _ (hsub (clause_mem_extend hst (by simp [Step.clauses])))
-        have hK : KSound M r.baseLits :=
-          kSound_baseLits hty hsat.1 fun t ht => hsat.2 t (hsub ht)
-        have hge : __smtx_model_eval M (__eo_to_smt g) = SmtValue.Boolean true := by
-          rw [← eval_red hty hsat.1 hK, hg]; rfl
-        rw [Extend.eo_to_smt_mkImp, Extend.eo_to_smt_mkEq] at h
-        change __smtx_model_eval_imp (__smtx_model_eval M (__eo_to_smt g)) _ = _ at h
-        rw [hge] at h
-        rcases imp_true h with h0 | h0
-        · cases h0
-        · exact h0
-      · cases hd
+    cases st <;> simp only [Option.some.injEq, reduceCtorEq] at hd
     case define c rhs =>
       subst hd
       have h := hsat.2 (Extend.mkEq c rhs) (hsub (clause_mem_extend hst (by simp [Step.clauses])))
