@@ -5725,7 +5725,7 @@ private theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L :
     EnvOk (appGraph cd O R L (codes cd)) O (linkProgram R r L0)
       (L.sig R).ctors (codes cd) (L.sig R).kinds (CodeTy O R L) 0
       (L.ctx R) (Env.Env [] bs) (Env.Env [] bs') := by
-  unfold linkCheckAt at hlink
+  unfold linkCheckAt linkCheckWith qArms at hlink
   rw [← hLp0, ← hFb0] at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, hvars⟩, hρ⟩, -⟩, -⟩, -⟩, -⟩, hdm⟩, hψ⟩, -⟩, -⟩,
@@ -5914,7 +5914,7 @@ private theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L 
       (((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst).map
         (queryVal cd R r L bs AW AWg WD sk))
       ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd) := by
-  unfold linkCheckAt at hlink
+  unfold linkCheckAt linkCheckWith qArms at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, hvars⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hdm⟩, -⟩, -⟩, -⟩,
     -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hlmc⟩, -⟩, -⟩, -⟩, -⟩ := hlink
@@ -6082,7 +6082,7 @@ private theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L
       (((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst).map
         (queryVal cd R r L bs AW AWg WD sk))
       ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd) := by
-  unfold linkCheckAt at hlink
+  unfold linkCheckAt linkCheckWith qArms at hlink
   rw [← hLp0, ← hFb0] at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, hvars⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hdm⟩, -⟩, -⟩, -⟩,
@@ -6293,7 +6293,7 @@ private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 
         (appGraph cd O R L (codes cd) p.1.name = none ∧
           HasTy (dataOf r) (sigsR r) p.1.params p.2 p.1.ret) ∨
         GraphTy (appGraph cd O R L (codes cd)) (dataOf r) p.1 := by
-  unfold linkCheckAt at hlink
+  unfold linkCheckAt linkCheckWith qArms at hlink
   rw [← hLp0, ← hFb0] at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hfree⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hdm⟩, hψ⟩, hψr⟩,
@@ -6690,7 +6690,7 @@ theorem input_link_model {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
         (withRefs_ctors _).symm, rfl, rfl, (withRefs_resultRefs _).symm, .inr (withRefs_ur _),
         (withRefs_appRefs _).symm, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, .inr rfl⟩
   have hlinkL := hlink
-  unfold linkCheckAt at hlink
+  unfold linkCheckAt linkCheckWith qArms at hlink
   rw [← hLp0, ← hFb0] at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hdl, hfree⟩, hprim⟩, hq⟩, hfuns⟩, hvars⟩, hρ⟩, hctors⟩, hκ⟩, hσ⟩,
@@ -8803,6 +8803,37 @@ theorem input_link_model {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
       rw [hg1]
       exact hA.2.1 x T hx _ (by simpa only [env_vars] using hl0 x hxm)
 
+/-- Where the query is the lowering of the input (`lowerCheck`), the link check holds: the
+conjunct that `lowerOk` accepts is one of the ways of `qArms`. -/
+theorem lowerCheck_linkCheck {R : InputRead} {r : TermSteps} {L : Link} :
+    lowerCheck R r L = true → linkCheck R r L = true := by
+  unfold lowerCheck linkCheck linkCheckAt
+  simp only [Bool.or_eq_true, Bool.and_eq_true]
+  have hq : ∀ L' : Link, ∀ q, lowerOk R L' q = true → qArms R r L' q = true := by
+    intro L' q h
+    unfold qArms
+    simp [h]
+  rintro (h | ⟨hn, h⟩)
+  · exact .inl (linkCheckWith_mono (hq _) h)
+  · exact .inr ⟨hn, linkCheckWith_mono (hq _) h⟩
+
+/-- The input half, where the query is the lowering of the input: a solution of the input gives
+a model of the query (`LinkModel`). The query is the conjunct `lowerC` of the constraints, under
+the typings, with nothing searched (`lowerCheck`); the rest of the check names the functions and
+the variables of the query. -/
+theorem lower_solution {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
+    (hty : Inox.Extend.LogosTyping) {r : TermSteps} (hsrc : sourceCheck r = true)
+    {R : InputRead} {L0 : Link}
+    (hplain : plainCheck r = true)
+    (htrustF : InputTrusted O R r L0)
+    (hlow : lowerCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
+    (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
+    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hTQ : O.TypingWF (linkProgram R r L0)) :
+    ∀ vs, InputSolution O R vs → ∃ G vs', LinkModel O R r L0 G vs' :=
+  input_link_model hO hRsp hty hsrc hplain htrustF (lowerCheck_linkCheck hlow) htyped hft hfnT
+    hinst hit hTW hTQ
+
 /-- `no_input_solution_at`, where the facts that the check doesn't cover are trusted
 (`InputTrusted`): the input half (`input_link_model`) composed with the script half
 (`no_solutionQ_of_reachedTrAt`). -/
@@ -8884,7 +8915,7 @@ theorem ctx_interps (R : InputRead) (is : List Interpretation) (L : Link) :
 
 theorem linkCheckAt_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
     (L : Link) : linkCheckAt { R with interps := is } r L = linkCheckAt R r L := by
-  unfold linkCheckAt
+  unfold linkCheckAt linkCheckWith qArms
   simp only [sig_interps, ctx_interps, wkeys_interps, dlc_interps, lp_interps,
     fb_interps, final_interps, typings_interps, exs_interps, falseQ_interps, refs_interps, app_interps,
     instFields_interps, unints_interps, fieldKind_interps]

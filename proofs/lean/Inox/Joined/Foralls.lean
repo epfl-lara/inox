@@ -3761,13 +3761,39 @@ def lowerOk (R : InputRead) (L : Link) (q' : Expr) : Bool :=
     | some c' => Inox.Lowered.exprEq 1000 c' q'
     | none => false
 
+/-- The ways an expression `q'` of the query may come from the input that `linkCheckAt` accepts:
+the conjunct that the constraints are lowered to (`lowerOk`), a literal of the solver (`litOk`),
+a conjunct that a constraint entails (`holdsCheck`, `letsCheck`), a proposition (`plowP`) or the
+definition of a witness (`witDefOk`). -/
+def qArms (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
+  let S := L.sig R
+  let Γ := L.ctx R
+  let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+  let Qt := queryOf r.tuples (appIds r) r.query
+  let D := dataOf r
+  let W := L.wkeys R
+  let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
+  lowerOk R L q' || litOk L W Γt Qt q' ||
+    (R.final.any fun q =>
+      holdsCheck S R.sorted (qdOf R r L) M Γ (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 q (lamSub L q') ||
+      S.urefs.isEmpty && letsCheck S M L.ω (skolemVars L Γt) 1000 Γ [] [] q (lamSub L q')) ||
+    ((Inox.Bridge.hasFnEq D (sigsR r) Γt q' || evalShape true q') && R.extEq ||
+      !Inox.Bridge.hasFnEq D (sigsR r) Γt q' && evalShape true q') &&
+    (R.query.any fun q => Inox.PropRead.isPropE q &&
+      plowP S Γ (fun e e' =>
+          holdsCheck S R.sorted (qdOf R r L) M Γ (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 e (lamSub L e'))
+        (fun e e' => R.extEq && (Link.exs R).any (exprEq 1000 e) &&
+          falseQ S R L D (sigsR r) Γt (L.wg R) (L.ω ++ L.ωg) 1000 Γ [] e e' &&
+          (L.gkeys R).all fun (y, _) => !occurs_free y e')
+        (boolExpr R.funs) (fkX R L D (sigsR r) Γt) (fkX R L D (sigsR r) Γt) 1000 q q') ||
+    R.extEq && witDefOk R L W Γt Qt q'
+
 /-- The input is lowered to the program and the query that Logos reads from the certificate:
-the equations define every function that the query calls, each expression of the query is the
-conjunct that the constraints are lowered to (`lowerOk`), what a constraint is lowered to or one
-that the solver assumed of its own (`litOk`), the functions that they call are lowered to those of
-the program, and each variable of the query is a variable of the input of its type, matched with
-no other, or a Boolean. -/
-def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+the equations define every function that the query calls, each expression of the query is
+accepted by `qOk`, the functions that they call are lowered to those of the program, and each
+variable of the query is a variable of the input of its type, matched with no other, or a
+Boolean. -/
+def linkCheckWith (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   let S := L.sig R
   let Γ := L.ctx R
   let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
@@ -3784,20 +3810,7 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
       (kind D s.ret).isSome && infer D (sigsR r) s.params b == kind D s.ret) &&
     R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunTy p.2 ||
       (smKind L.τ (L.elemData R) p.2).isSome || isTupTy p.2 || isConvTy p.2) &&
-    Qt.all (fun q' => lowerOk R L q' || litOk L W Γt Qt q' ||
-      (R.final.any fun q =>
-        holdsCheck S R.sorted (qdOf R r L) M Γ (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 q (lamSub L q') ||
-        S.urefs.isEmpty && letsCheck S M L.ω (skolemVars L Γt) 1000 Γ [] [] q (lamSub L q')) ||
-      ((Inox.Bridge.hasFnEq D (sigsR r) Γt q' || evalShape true q') && R.extEq ||
-        !Inox.Bridge.hasFnEq D (sigsR r) Γt q' && evalShape true q') &&
-      (R.query.any fun q => Inox.PropRead.isPropE q &&
-        plowP S Γ (fun e e' =>
-            holdsCheck S R.sorted (qdOf R r L) M Γ (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 e (lamSub L e'))
-          (fun e e' => R.extEq && (Link.exs R).any (exprEq 1000 e) &&
-            falseQ S R L D (sigsR r) Γt (L.wg R) (L.ω ++ L.ωg) 1000 Γ [] e e' &&
-            (L.gkeys R).all fun (y, _) => !occurs_free y e')
-          (boolExpr R.funs) (fkX R L D (sigsR r) Γt) (fkX R L D (sigsR r) Γt) 1000 q q') ||
-      R.extEq && witDefOk R L W Γt Qt q') &&
+    Qt.all qOk &&
     L.φ.all (fun (f, _) => match S.funs f with
       | some (g, ks, k) => funCheck S R.funs
           (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) f g ks k
@@ -3859,6 +3872,23 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
     (decide ((L.wkeys R ++ L.gkeys R).map Prod.fst).Nodup &&
       (L.gkeys R).all fun (y, T) => (T matches .IntegerType) && !Γt.any (·.1 == y))
 
+/-- `linkCheckWith` where each expression of the query comes from the input in one of the ways
+of `qArms`. -/
+def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+  linkCheckWith (qArms R r L) R r L
+
+/-- `linkCheckWith` is monotone in the ways it accepts expressions of the query. -/
+theorem linkCheckWith_mono {A B : Expr → Bool} (hAB : ∀ q, A q = true → B q = true)
+    {R : InputRead} {r : TermSteps} {L : Link} :
+    linkCheckWith A R r L = true → linkCheckWith B R r L = true := by
+  unfold linkCheckWith
+  simp only [Bool.and_eq_true, List.all_eq_true]
+  intro h
+  repeat (first
+    | (refine ⟨?_, h.2⟩; replace h := h.1)
+    | (refine ⟨?_, fun q hq => hAB q (h.2 q hq)⟩; replace h := h.1))
+  exact h
+
 /-- The functions of `φ` whose bodies are lowered without assuming refinements of results of
 calls, where those of `rf` are: those that remain where the others are left out, `n` times. -/
 def Link.rfreeOf (R : InputRead) (r : TermSteps) : Nat → Link → List Id
@@ -3905,5 +3935,12 @@ theorem withRefs_ur {R : InputRead} {r : TermSteps} (L : Link) :
 of calls (`Link.withRefs`), which universal quantifiers can't be lowered with. -/
 def linkCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   linkCheckAt R r { L with ur := [] } || (!(L.refsOf R).isEmpty && linkCheckAt R r (L.withRefs R r))
+
+/-- The query is the lowering of the input: each of its expressions is the conjunct that the
+constraints of the input are lowered to (`lowerOk`), and nothing else of `qArms`; the rest of
+`linkCheckWith` names the functions and the variables of the query. -/
+def lowerCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+  linkCheckWith (lowerOk R { L with ur := [] }) R r { L with ur := [] } ||
+    (!(L.refsOf R).isEmpty && linkCheckWith (lowerOk R (L.withRefs R r)) R r (L.withRefs R r))
 
 end Inox.Joined
