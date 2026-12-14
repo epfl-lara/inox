@@ -889,10 +889,14 @@ def main (args : List String) : IO UInt32 := do
           let (ax, axNew) := Inox.Sources.axiomStats r
           IO.println s!"  axioms: {ax} facts, {axNew} not by cxCovers"
           -- the clauses that the lemmas of the paths decide in the intended model
-          let (ri, riNew) := Inox.Rules.reachedIStats r
-          IO.println s!"  reachedI: {ri} facts, {riNew} not by sources"
+          -- (`reachedIStats`, `coveredI`, with the sources, the axioms and the paths read once)
+          let src := Std.HashSet.ofList (Inox.Sources.sourceFacts r)
+          let riL := r.facts.filter (Inox.Rules.reachedI r)
+          IO.println s!"  reachedI: {riL.length} facts, {(riL.filter fun t => !src.contains t).length} not by sources"
           -- the facts that the rules theorem in the intended model leaves to trust
-          let left := r.facts.filter fun t => !Inox.Rules.coveredI r t
+          let ax := Std.HashSet.ofList (Inox.Sources.axiomFacts r)
+          let ri := Std.HashSet.ofList riL
+          let left := r.facts.filter fun t => !(src.contains t || ax.contains t || ri.contains t)
           IO.println s!"  rulesI: {r.facts.length - left.length} of {r.facts.length} facts covered"
       if !ok then
         if let some d := terms? then
