@@ -759,6 +759,7 @@ def topEx : Nat → Expr → List Expr
   | n + 1, .PropAnd qs => qs.flatMap (topEx n)
   | _ + 1, .PropNot (.Forall ps b) => [.Forall ps b]
   | _ + 1, .Not (.FunctionInvocation f tps es) => [.FunctionInvocation f tps es]
+  | _ + 1, .PropNot (.FunctionInvocation f tps es) => [.FunctionInvocation f tps es]
   | _ + 1, _ => []
 
 /-- The quantifiers of the constraints of the input whose negations may hold. -/

@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Down
+import Inox.Joined.Fails
 import Inox.Lowered.ConjunctsSound
 import Inox.Joined.InvLow
 import Inox.Joined.Held
@@ -7947,7 +7948,20 @@ theorem input_link_model {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
             feval noGraph O R.program fuel (Env.Env [] bs) e = .Ok (.BoolV true) :=
           fun e he _ hf0 => Inox.FMono.ftruth_bool hf0 fun v hv =>
             boolExpr_eval hO he (Inox.FMono.feval_sound hv)
-        obtain ⟨m, hm⟩ := Inox.Lowered.lowerC_eval hLow hCS hbl hc'
+        have hFS := falseSound_of hO hTW hF hC hGf hApp hUn hUnT hLam hInl hRef hMerge hBase hNT
+          rfl hCgW (X := Link.exs R) rfl hEnv hW
+        have hX : ∀ c ∈ R.final.head?, ∀ e, (e = c ∨ ∃ es, c = .PropAnd es ∧ e ∈ es) →
+            Inox.Lowered.NegIn (Link.exs R) e := by
+          intro c hc e he
+          have hcR := List.mem_of_mem_head? hc
+          refine ⟨fun qs b h => ?_, fun f tps es h => ?_⟩ <;>
+          · subst h
+            refine List.mem_flatMap.mpr ⟨c, hcR, ?_⟩
+            rcases he with rfl | ⟨es, rfl, he⟩
+            · simp [topEx]
+            · simp only [topEx, List.mem_flatMap]
+              exact ⟨_, he, by simp [topEx]⟩
+        obtain ⟨m, hm⟩ := Inox.Lowered.lowerC_eval hLow hCS hbl hFS hX hc'
           (fun p hp => hFin p (List.mem_of_mem_head? hp)) fun p hp => by
           rcases List.mem_append.mp hp with hp | hp
           · exact ⟨Nt0, hNt0 p hp Nt0 (Int.le_refl _)⟩

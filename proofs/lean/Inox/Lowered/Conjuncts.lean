@@ -61,13 +61,24 @@ def lowerBool (S : LSig) (lc : List Param → Expr → Option Id) (bl : Expr →
     (Γ : Id → Option (Expr × LK)) (e : Expr) : Option Expr :=
   if bl e then atK (lower S lc n Γ e) .any else none
 
+/-- The body `b` of a quantifier `∀ ps. b` that fails, lowered where its parameters are the
+variables of the query that witness them (`wx ps Γ`), under the negation of an implication from
+`true`, as the query states it. -/
+def lowerFails (S : LSig) (lc : List Param → Expr → Option Id)
+    (wx : List Param → (Id → Option (Expr × LK)) → Id → Option (Expr × LK)) (n : Nat)
+    (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) : Option Expr :=
+  (atK (lower S lc n (wx ps Γ) b) .prim).map fun b' => .Not (.Implies (.BooleanLiteral true) b')
+
 /-- What the query has for an operand `e` of a constraint of the input, which holds there: for a
 quantifier, or a call of a function whose body is a quantifier, the assumption of the quantifier,
 lowered (for a call at its arguments and at the instance of its type arguments) with the names
-`bn e` for its parameters, which is `true` where it holds (`passume (forall …) true`); for a
-Boolean (`bl`), its lowering. -/
+`bn e` for its parameters, which is `true` where it holds (`passume (forall …) true`); for the
+negation of a quantifier, or of a call of a function without type parameters whose body is a
+quantifier, its body at the witnesses of its parameters (`lowerFails`); for a Boolean (`bl`), its
+lowering. -/
 def lowerHolds (S : LSig) (lc : List Param → Expr → Option Id) (bn : Expr → Option (List Id))
-    (bl : Expr → Bool) (n : Nat) (Γ : Id → Option (Expr × LK)) (e : Expr) : Option Expr :=
+    (bl : Expr → Bool) (wx : List Param → (Id → Option (Expr × LK)) → Id → Option (Expr × LK))
+    (n : Nat) (Γ : Id → Option (Expr × LK)) (e : Expr) : Option Expr :=
   match e with
   | .Forall qs b => do
     let xs ← bn e
@@ -81,24 +92,32 @@ def lowerHolds (S : LSig) (lc : List Param → Expr → Option Id) (bn : Expr �
         pure (.PropAssume q (.BooleanLiteral true))
       else none
     | _, _ => lowerBool S lc bl n Γ e
+  | .PropNot (.Forall qs b) => lowerFails S lc wx n Γ qs b
+  | .PropNot (.FunctionInvocation f tps es) => match S.inl f, S.inlT f with
+    | some (ps, .Forall qs b), some [] =>
+      if tps.isEmpty && ps.length == es.length then
+        lowerFails S lc wx n (inlineCtx Γ ps es) qs b
+      else none
+    | _, _ => lowerBool S lc bl n Γ e
   | _ => lowerBool S lc bl n Γ e
 
 /-- What the query has for a constraint of the input, which holds there: a conjunction of
 propositions is the conjunction of what it has for each (`lowerHolds`). -/
 def lowerProp (S : LSig) (lc : List Param → Expr → Option Id) (bn : Expr → Option (List Id))
-    (bl : Expr → Bool) (n : Nat) (Γ : Id → Option (Expr × LK)) : Expr → Option Expr
-  | .PropAnd es => (es.mapM (lowerHolds S lc bn bl n Γ)).map .And
-  | e => lowerHolds S lc bn bl n Γ e
+    (bl : Expr → Bool) (wx : List Param → (Id → Option (Expr × LK)) → Id → Option (Expr × LK))
+    (n : Nat) (Γ : Id → Option (Expr × LK)) : Expr → Option Expr
+  | .PropAnd es => (es.mapM (lowerHolds S lc bn bl wx n Γ)).map .And
+  | e => lowerHolds S lc bn bl wx n Γ e
 
 /-- The conjunct of the query that the constraints `cs` of the input are lowered to, under the
 typings `guards`: the first constraint (`lowerProp`) under the assumptions of the typings and of
 the other constraints. -/
 def lowerC (S : LSig) (lc : List Param → Expr → Option Id) (bn : Expr → Option (List Id))
-    (bl : Expr → Bool) (n : Nat) (Γ : Id → Option (Expr × LK)) (guards : List Expr) :
-    List Expr → Option Expr
+    (bl : Expr → Bool) (wx : List Param → (Id → Option (Expr × LK)) → Id → Option (Expr × LK))
+    (n : Nat) (Γ : Id → Option (Expr × LK)) (guards : List Expr) : List Expr → Option Expr
   | [] => none
   | c :: cs => do
-    let c' ← lowerProp S lc bn bl n Γ c
+    let c' ← lowerProp S lc bn bl wx n Γ c
     let as ← lowerAsms S lc n Γ (guards ++ cs)
     pure (as.foldr .Assume c')
 

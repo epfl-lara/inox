@@ -3728,8 +3728,8 @@ quantifiers. -/
 def lowerOk (R : InputRead) (L : Link) (q' : Expr) : Bool :=
   R.final.tail.all (boolExpr R.funs) &&
     match Inox.Lowered.lowerC (L.sig R) L.lamCode
-      (Link.binders (R.final.headD (.BooleanLiteral true)) q') (boolExpr R.funs) 1000 (L.ctx R)
-      (typings R) R.final with
+      (Link.binders (R.final.headD (.BooleanLiteral true)) q') (boolExpr R.funs)
+      (fun qs Γ => wctx Γ (L.wg R) L.ω qs) 1000 (L.ctx R) (typings R) R.final with
     | some c' => Inox.Lowered.exprEq 1000 c' q'
     | none => false
 
