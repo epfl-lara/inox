@@ -164,6 +164,12 @@ trait Templates
     managers.flatMap(_.unroll(focus))
   }
 
+  /** Whether unfoldings are deferred until a model needs them (see [[TemplateGenerator.exactlyTyped]]). */
+  protected def hasDeferred: Boolean = functionsManager.hasDeferred || equalityManager.hasDeferred
+
+  /** Unfolds the deferred calls and equalities (see [[TemplateGenerator.exactlyTyped]]). */
+  protected def unrollDeferred(): Clauses = functionsManager.unrollDeferred() ++ equalityManager.unrollDeferred()
+
   /** The pending blockers. */
   protected def pendingBlockers: Seq[Encoded] = managers.flatMap(_.satisfactionAssumptions).flatMap(b => extractNot(b))
 
@@ -333,7 +339,7 @@ trait Templates
   /** Represents an equality relation between two instances of a given type. The clauses of the
     * template that has a `defined` equality say what it is of its terms, and it is not unfolded
     * (see the case of [[Equals]] in [[mkExprClauses]]). */
-  case class Equality(tpe: Type, e1: Encoded, e2: Encoded, defined: Boolean = false) extends Item {
+  case class Equality(tpe: Type, e1: Encoded, e2: Encoded, defined: Boolean = false, deferred: Boolean = false) extends Item {
     override def toString: String =
       s"${asString(e1)} == ${asString(e2)} (of type ${tpe.asString})"
 
@@ -785,7 +791,7 @@ trait Templates
         case None => Left(encoder(arg))
       }
 
-      // The items are collected in their order of occurrence rather than in hash order (see [[Items]])
+      // The items are collected in their order of occurrence rather than in hash order (see [[Items]]).
       val calls = exprOps.collectPreorder[Call] {
         case FunctionInvocation(id, tps, args) =>
           val tpVars = tps.flatMap(variableSeq).distinct

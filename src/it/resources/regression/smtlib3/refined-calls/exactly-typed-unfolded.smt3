@@ -1,0 +1,23 @@
+; The type of `allPos` says what its result is, so that the unfolding of its calls is deferred.
+; Here, the quantifier of the type has no instance, as nothing calls `contains`, and the models
+; that the type allows are only refuted once the calls are unfolded.
+(set-option :assume-checked true)
+(declare-datatypes ((List 0)) (((Nil) (Cons (head Int) (tail List)))))
+(define-fun-rec contains ((l List) (x Int)) Bool
+  (and ((_ is Cons) l) (or (= (head l) x) (contains (tail l) x))))
+(define-fun-rec allPos ((l List)) (! Bool :var r :restrict (= r (forall ((x Int)) (=> (contains l x) (> x 0)))))
+  (or ((_ is Nil) l) (and (> (head l) 0) (allPos (tail l)))))
+(declare-const l List)
+(assert ((_ is Cons) l))
+(assert (allPos l))
+(assert (<= (head l) 0))
+
+; the model fails its check
+(set-option :check-models true)
+(set-info :status unsat)
+(check-sat)
+
+; the model's quantifier can't be trusted
+(set-option :check-models false)
+(set-info :status unsat)
+(check-sat)

@@ -296,7 +296,13 @@ trait FunctionTemplates { self: Templates =>
   }
 
   def instantiateCall(blocker: Encoded, fi: Call): Clauses = {
-    state.update(s => s.copy(calls = s.calls.register(blocker, nextGeneration(currentGeneration), OrderedSet(fi))))
+    fi.callee match {
+      // the unfolding of a call of an exactly typed function is deferred (see [[exactlyTyped]])
+      case Defined(tfd) if exactlyTyped(tfd) =>
+        state.update(s => s.copy(deferred = s.deferred.register(blocker, currentGeneration, OrderedSet(fi))))
+      case _ =>
+        state.update(s => s.copy(calls = s.calls.register(blocker, nextGeneration(currentGeneration), OrderedSet(fi))))
+    }
     Seq.empty
   }
 
@@ -411,6 +417,9 @@ trait FunctionTemplates { self: Templates =>
   /** The state of [[functionsManager]], which push saves and pop restores as a whole.
     *
     * @param calls the calls that each blocker guards, which are unfolded with it
+    * @param deferred the calls of exactly typed functions that each blocker guards, which are
+    *                 only unfolded once a model needs them, and which a model doesn't have to be
+    *                 unrolled through otherwise (see [[exactlyTyped]])
     * @param defBlockers the definition blocker of each unfolded call, under which its body is
     *                    instantiated, in the order in which the calls were unfolded
     * @param constrained the types whose equality symbol is constrained (see [[constrainEquality]])
@@ -418,18 +427,22 @@ trait FunctionTemplates { self: Templates =>
     *                  call that was unfolded first coming first */
   private[unrolling] case class FunctionsState(
     calls: Pending[Encoded, Call],
+    deferred: Pending[Encoded, Call],
     defBlockers: OrderedMap[Call, Encoded],
     constrained: Set[Type],
     congruent: Set[(Call, Call)])
 
   private[unrolling] object functionsManager extends Manager {
-    private[FunctionTemplates] val state = new Snapshots(FunctionsState(Pending.empty, OrderedMap.empty, OrderedSet.empty, OrderedSet.empty))
+    private[FunctionTemplates] val state = new Snapshots(FunctionsState(Pending.empty, Pending.empty, OrderedMap.empty, OrderedSet.empty, OrderedSet.empty))
 
     private lazy val evaluator = semantics.getEvaluator(using context.withOpts(evaluators.optEvalQuantifiers(false)))
 
     val incrementals: Seq[IncrementalState] = Seq(state)
 
     def unrollGeneration: Option[Int] = state.get.calls.generation
+
+    /** Whether calls of exactly typed functions are left to unfold (see [[exactlyTyped]]). */
+    def hasDeferred: Boolean = !state.get.deferred.isEmpty
 
     def satisfactionAssumptions: Seq[Encoded] =
       state.get.calls.keys.toSeq.map(b => functionCaches.negations.getOrElseUpdate(b, mkNot(b))) ++
@@ -445,10 +458,22 @@ trait FunctionTemplates { self: Templates =>
     }
 
     def unroll(focus: Set[Encoded]): Clauses = if (state.get.calls.isEmpty) Seq.empty else {
-      val newClauses = new scala.collection.mutable.ListBuffer[Encoded]
-
-      val (thisCallInfos, rest) = state.get.calls.dequeue(focus, identity)
+      val (dueCalls, rest) = state.get.calls.dequeue(focus, identity)
       state.update(_.copy(calls = rest))
+      unfold(dueCalls, Seq.empty)
+    }
+
+    /** Unfolds all the deferred calls (see [[exactlyTyped]]). */
+    def unrollDeferred(): Clauses = if (state.get.deferred.isEmpty) Seq.empty else {
+      val due = state.get.deferred.entries.toSeq.map { case (b, (gen, calls)) => (b, gen, calls) }
+      state.update(_.copy(deferred = Pending.empty))
+      reporter.debug("Unrolling the deferred calls")
+      unfold(Seq.empty, due)
+    }
+
+    private def unfold(dueCalls: Seq[(Encoded, Int, Set[Call])], dueDeferred: Seq[(Encoded, Int, Set[Call])]): Clauses = {
+      val newClauses = new scala.collection.mutable.ListBuffer[Encoded]
+      val thisCallInfos = dueCalls ++ dueDeferred
       val remainingBlockers = LinkedHashSet.empty ++ thisCallInfos.map(_._1)
 
       // an interruption stops the unrolling between blockers, never within the calls of one
@@ -535,8 +560,11 @@ trait FunctionTemplates { self: Templates =>
       }
 
       // the blockers that an interruption left out are unfolded later
-      for ((b, gen, calls) <- thisCallInfos if remainingBlockers(b)) {
+      for ((b, gen, calls) <- dueCalls if remainingBlockers(b)) {
         state.update(s => s.copy(calls = s.calls.register(b, gen, calls)))
+      }
+      for ((b, gen, calls) <- dueDeferred if remainingBlockers(b)) {
+        state.update(s => s.copy(deferred = s.deferred.register(b, gen, calls)))
       }
 
       reporter.debug(s"   - ${newClauses.size} new clauses")

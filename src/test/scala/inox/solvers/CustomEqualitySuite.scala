@@ -251,9 +251,28 @@ class CustomEqualitySuite extends SolverTestSuite {
     Seq((refinedCons, Seq(ValDef(FreshIdentifier("k"), RefinementType(ValDef.fresh("k", T(keyID)()), BooleanLiteral(true))))))
   }
 
+  // Point(v): the type of its equality function says what it is with a quantifier, which has no
+  // instance in the queries below, as no term is of the form `k == v`
+  val pointID = FreshIdentifier("Point")
+  val pointCons = FreshIdentifier("Point")
+  val pointVID = FreshIdentifier("v")
+  val pointEqID = FreshIdentifier("pointEq")
+  val pointSort = mkSort(pointID, HasADTEquality(pointEqID))() { _ =>
+    Seq((pointCons, Seq(ValDef(pointVID, IntegerType()))))
+  }
+  val pointEqFd = {
+    val Seq(x, y) = Seq("x", "y").map(n => ValDef.fresh(n, T(pointID)()))
+    val r = ValDef.fresh("r", BooleanType())
+    val k = ValDef.fresh("k", IntegerType())
+    new FunDef(pointEqID, Seq(), Seq(x, y),
+      RefinementType(r, Equals(r.toVariable, Forall(Seq(k),
+        Equals(Equals(k.toVariable, x.toVariable.getField(pointVID)), Equals(k.toVariable, y.toVariable.getField(pointVID)))))),
+      Equals(x.toVariable.getField(pointVID), y.toVariable.getField(pointVID)), Seq())
+  }
+
   override protected def symbols: Symbols =
-    NoSymbols.withSorts(Seq(boxSort, listSort, keySort, taggedSort, wrapSort, treeSort, t1Sort, t2Sort, callbackSort, depSort, refinedSort)).withFunctions(
-      Seq(countFd, pickFd, containsFd, totalFd, deepFd, keepFd, leftFd, rightFd, sameFd, laterFd, keyEqFd, taggedEqFd, deepTaggedFd, sameTaggedFd, contentFd, splitFd))
+    NoSymbols.withSorts(Seq(boxSort, listSort, keySort, taggedSort, wrapSort, treeSort, t1Sort, t2Sort, callbackSort, depSort, refinedSort, pointSort)).withFunctions(
+      Seq(countFd, pickFd, containsFd, totalFd, deepFd, keepFd, leftFd, rightFd, sameFd, laterFd, keyEqFd, taggedEqFd, deepTaggedFd, sameTaggedFd, contentFd, splitFd, pointEqFd))
   given Symbols = symbols
 
   override protected def solverInfos = super.solverInfos.map { info =>
@@ -340,6 +359,18 @@ class CustomEqualitySuite extends SolverTestSuite {
   def const(e: Expr): Expr = {
     val v = Variable.fresh("v", e.getType)
     Let(v.toVal, e, \("x" :: IntegerType())(_ => v))
+  }
+
+  // The equality is stated by the type of its function where it holds, and its unfolding is
+  // deferred: the models that the type allows are refuted once the equality and the call are
+  // unfolded, when the model fails its check, or its quantifier can't be trusted
+  test("Exactly typed equalities are unfolded once a model needs them", ADTs) { ctx =>
+    val p = Variable.fresh("p", IntegerType())
+    val q = Variable.fresh("q", IntegerType())
+    val eq = Equals(ADT(pointCons, Seq(), Seq(p)), ADT(pointCons, Seq(), Seq(q)))
+    for (checkModels <- Seq(true, false)) {
+      valid(ctx.withOpts(optAssumeChecked(true), optCheckModels(checkModels)), Implies(eq, Equals(p, q)))
+    }
   }
 
   test("Bag equality", Bags) { ctx =>

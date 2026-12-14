@@ -133,7 +133,7 @@ trait EqualityTemplates { self: Templates =>
   }
 
   def instantiateEquality(blocker: Encoded, equality: Equality): Clauses = {
-    val Equality(tpe, e1, e2, defined) = equality
+    val Equality(tpe, e1, e2, defined, deferred) = equality
     val clauses = new scala.collection.mutable.ListBuffer[Encoded]
 
     def instantiated: Set[(Encoded, Encoded, Encoded)] = state.get.instantiated.getOrElse(tpe, OrderedSet.empty)
@@ -155,6 +155,8 @@ trait EqualityTemplates { self: Templates =>
 
           // an equality that its template defines only needs the rules of its symbol
           if (!defined) clauses ++= Rule.Unfold(EqualityTemplate(tpe), eqBlocker, Seq(Left(e1), Left(e2)), None).clauses
+          // a deferred one is unfolded once a model needs it (see [[TemplateGenerator.exactlyTyped]])
+          else if (deferred) state.update(s => s.copy(deferred = s.deferred :+ (eqBlocker -> equality)))
 
           // the equalities instantiated so far that chain with this one
           for ((tb, te1, te2) <- instantiated; cond = mkAnd(eqBlocker, tb)) {
@@ -210,14 +212,17 @@ trait EqualityTemplates { self: Templates =>
     * @param eqBlockers the blocker of each unfolded equality, under which its template is
     *                   instantiated, in the order in which the equalities were unfolded
     * @param instantiated the pairs of terms of each type whose equality holds under a condition,
-    *                     with that condition, which [[Rule.Transitivity]] chains */
+    *                     with that condition, which [[Rule.Transitivity]] chains
+    * @param deferred the equalities whose unfolding is deferred until a model needs them, with
+    *                 their blockers (see [[TemplateGenerator.exactlyTyped]]) */
   private[unrolling] case class EqualityState(
     equalities: Pending[Encoded, Equality],
     eqBlockers: OrderedMap[Equality, Encoded],
-    instantiated: Map[Type, Set[(Encoded, Encoded, Encoded)]])
+    instantiated: Map[Type, Set[(Encoded, Encoded, Encoded)]],
+    deferred: Seq[(Encoded, Equality)])
 
   private[unrolling] object equalityManager extends Manager {
-    private[EqualityTemplates] val state = new Snapshots(EqualityState(Pending.empty, OrderedMap.empty, OrderedMap.empty))
+    private[EqualityTemplates] val state = new Snapshots(EqualityState(Pending.empty, OrderedMap.empty, OrderedMap.empty, Seq.empty))
 
     val incrementals: Seq[IncrementalState] = Seq(state)
 
@@ -233,6 +238,18 @@ trait EqualityTemplates { self: Templates =>
         true
       case None =>
         false
+    }
+
+    def hasDeferred: Boolean = state.get.deferred.nonEmpty
+
+    def unrollDeferred(): Clauses = {
+      val due = state.get.deferred
+      state.update(_.copy(deferred = Seq.empty))
+      val clauses = due.flatMap { case (eqBlocker, Equality(tpe, e1, e2, _, _)) =>
+        Rule.Unfold(EqualityTemplate(tpe), eqBlocker, Seq(Left(e1), Left(e2)), None).clauses
+      }
+      reporter.debug("Unrolling the deferred equalities (" + clauses.size + ")")
+      clauses
     }
 
     def unroll(focus: Set[Encoded]): Clauses = if (state.get.equalities.isEmpty) Seq.empty else {

@@ -418,7 +418,10 @@ object Lowering {
       }
       def equality(l: SExpr, r: SExpr): List[(SExpr, SExpr)] = {
         val lowered = lower(l)
-        (lowered -> app(Sources.InlinedEquality, lower(defined(r, Nil)))) :: byTruthAt(r, Set.empty).map(lowered -> _).toList
+        // a body that the session can't lower, such as one that calls functions that the solver
+        // never unfolded, isn't needed: the clauses then only state what the type of the call says
+        val inlined = try Some(lowered -> app(Sources.InlinedEquality, lower(defined(r, Nil)))) catch { case _: Refused => None }
+        inlined.toList ++ byTruthAt(r, Set.empty).map(lowered -> _).toList
       }
       def pairs = s.where.flatMap {
         // the application of the equality symbol of a sort means the call of the equality
