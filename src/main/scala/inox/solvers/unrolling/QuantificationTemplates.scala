@@ -475,7 +475,7 @@ trait QuantificationTemplates { self: Templates =>
 
     /** Instantiates the deferred matchers, substitutions and grounds that are due, in that order,
       * and stops between them when the solver is interrupted. They have no blockers to focus on. */
-    def unroll(focus: Option[Set[Encoded]]): Clauses = {
+    def unroll(focus: Set[Encoded]): Clauses = {
       val matcherClauses = debugged("matchers", unrollMatchers())
       if (interrupted) return matcherClauses
 

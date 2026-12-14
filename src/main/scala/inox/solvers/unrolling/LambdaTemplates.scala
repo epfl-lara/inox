@@ -735,10 +735,10 @@ trait LambdaTemplates { self: Templates =>
       }
     }
 
-    def unroll(focus: Option[Set[Encoded]]): Clauses = if (state.get.appInfos.isEmpty) Seq.empty else {
+    def unroll(focus: Set[Encoded]): Clauses = if (state.get.appInfos.isEmpty) Seq.empty else {
       val newClauses = new scala.collection.mutable.ListBuffer[Encoded]
 
-      val (due, rest) = state.get.appInfos.dequeue(focus.map(bs => (key: (Encoded, App)) => bs(key._1)))
+      val (due, rest) = state.get.appInfos.dequeue(focus, _._1)
       state.update(_.copy(appInfos = rest))
       val thisAppInfos = due.map { case (app, gen, infos) => app -> (gen, infos) }
       val apps = thisAppInfos.map(_._1)

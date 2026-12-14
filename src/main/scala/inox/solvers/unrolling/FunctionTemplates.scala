@@ -444,10 +444,10 @@ trait FunctionTemplates { self: Templates =>
         false
     }
 
-    def unroll(focus: Option[Set[Encoded]]): Clauses = if (state.get.calls.isEmpty) Seq.empty else {
+    def unroll(focus: Set[Encoded]): Clauses = if (state.get.calls.isEmpty) Seq.empty else {
       val newClauses = new scala.collection.mutable.ListBuffer[Encoded]
 
-      val (thisCallInfos, rest) = state.get.calls.dequeue(focus)
+      val (thisCallInfos, rest) = state.get.calls.dequeue(focus, identity)
       state.update(_.copy(calls = rest))
       val remainingBlockers = LinkedHashSet.empty ++ thisCallInfos.map(_._1)
 

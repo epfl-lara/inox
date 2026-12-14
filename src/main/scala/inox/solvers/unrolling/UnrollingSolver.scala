@@ -2267,8 +2267,9 @@ abstract class AbstractUnrollingSolver private
       reporter.debug(" - The model of the proof check is a model of the query: unrolling its evaluation")
 
       val clauses = scala.collection.mutable.ListBuffer[Encoded]()
+      // `path` isn't empty: an empty focus would unroll the next generation
       def unrollOn(path: Set[Encoded]): Boolean = {
-        val cls = templates.unfolding.unroll(Some(path))
+        val cls = templates.unfolding.unroll(path)
         clauses ++= cls
         // the blockers that hold may only be those that unrolling doesn't discharge
         cls.nonEmpty
