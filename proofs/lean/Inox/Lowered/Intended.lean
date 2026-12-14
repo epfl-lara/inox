@@ -189,6 +189,52 @@ theorem lamG_code {C : Codes} {E : List Value → Value → Prop} (hQ : LamCongr
   obtain ⟨B, w', hw', hj, hB'⟩ := hex.choose_spec
   exact ⟨hex.choose, B, hj, hQ vs w w' _ B hw hw' hj hB', by simp [lamG, hex]⟩
 
+/-- The closures of the lambda `ps`, `b` at the arguments `vs`: those of an environment of no
+types that is its own capture for the lambda, as the evaluation of a lambda makes them, and that
+gives the free variables of the lambda the values `σ vs` (as `hLam` reads the captured variables
+of the lambda at its arguments). -/
+def lamE (ps : List Param) (b : Expr) (σ : List Value → Id → Result Value) :
+    List Value → Value → Prop :=
+  fun vs w => ∃ env, w = .ClosureV ps b env ∧ env_types env = [] ∧
+    capture env (.Lambda ps b) = env ∧
+    ∀ z, occurs_free z (.Lambda ps b) = true → lookup_var (env_vars env) z = σ vs z
+
+/-- A lambda has one closure at each of its arguments: what it captures is determined by the
+values of its free variables (`Inox.Local.Agree.capture_eq`). -/
+theorem lamE_unique {ps : List Param} {b : Expr} {σ : List Value → Id → Result Value}
+    {vs : List Value} {w w' : Value} (hw : lamE ps b σ vs w) (hw' : lamE ps b σ vs w') :
+    w = w' := by
+  obtain ⟨⟨tys, vars⟩, rfl, ht, hc, hv⟩ := hw
+  obtain ⟨⟨tys', vars'⟩, rfl, ht', hc', hv'⟩ := hw'
+  simp only [env_types] at ht ht'
+  subst ht ht'
+  have hA : Inox.Local.Agree (.Lambda ps b) vars vars' := fun z hz => by
+    simpa [env_vars] using (hv z hz).trans (hv' z hz).symm
+  rw [← hc, ← hc', hA.capture_eq]
+
+/-- The closures of a lambda at the same arguments are of one class, whatever the codes. -/
+theorem lamCongr_lamE {C : Codes} {ps : List Param} {b : Expr}
+    {σ : List Value → Id → Result Value} : LamCongr C (lamE ps b σ) := by
+  intro vs w w' j B hw hw' _ hB
+  rw [lamE_unique hw hw']
+  exact hB
+
+/-- Where every closure has a code, so has each closure of a lambda. -/
+theorem lamClass_of_codes {C : Codes} (hA : ∀ ps b e, ∃ j B, C j = some B ∧ B (.ClosureV ps b e))
+    {ps : List Param} {b : Expr} {σ : List Value → Id → Result Value} :
+    LamClass C (lamE ps b σ) := by
+  intro vs w ⟨env, hw, _⟩
+  subst hw
+  exact hA ps b env
+
+/-- The constant of a lambda gives the code of the class of its closure at its arguments, with no
+hypothesis on the codes but that every closure has one. -/
+theorem lamG_lamE {C : Codes} (hA : ∀ ps b e, ∃ j B, C j = some B ∧ B (.ClosureV ps b e))
+    {ps : List Param} {b : Expr} {σ : List Value → Id → Result Value} {vs : List Value}
+    {w : Value} (hw : lamE ps b σ vs w) :
+    ∃ j B, C j = some B ∧ B w ∧ lamG C (lamE ps b σ) vs = .Ok (.IntV j) :=
+  lamG_code lamCongr_lamE (lamClass_of_codes hA) hw
+
 /-! ## The codes of the interpretations of uninterpreted functions -/
 
 /-- The integer `j` is the code of a function value of the code kind of `g` whose applications
