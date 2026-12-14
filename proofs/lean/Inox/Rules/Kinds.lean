@@ -47,6 +47,16 @@ def reachedI (r : TermSteps) (t : Term) : Bool :=
   let φ := __eo_to_smt t
   p.unreach (dataOf r) (sigsR r) J φ || guardedEq p.eqs J φ || p.assumed (dataOf r) (sigsR r) J φ
 
+/-- The clauses that the lemmas of the query decide in the intended model: instances of the
+quantifiers that the query assumes (`instQuery`) and the assumptions of the query under paths
+that reach them (`assumedQuery`), in the program without refinements. -/
+def queryI (r : TermSteps) (t : Term) : Bool :=
+  let p := pathsI r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+  p.instQuery (dataOf r) (sigsR r) Γ (queryEv r) (r.query.flatMap Inox.Instantiate.foralls) []
+      false t ||
+    p.assumedQuery (dataOf r) (sigsR r) Γ (queryEv r) true (__eo_to_smt t)
+
 /-- Of the facts: how many `reachedI` accepts, and how many of those `sourceFacts` doesn't. -/
 def reachedIStats (r : TermSteps) : Nat × Nat :=
   let src := Std.HashSet.ofList (Sources.sourceFacts r)
@@ -101,6 +111,33 @@ theorem holds_reachedI (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   · exact unreach_sound hO hty hS hP hEnv hC hJ h
   · exact guardedEq_sound hO hty hS hP hC hJ h
   · exact assumed_sound hO hty hS hP hC hEB hJ h
+
+/-- A fact that `queryI` accepts holds in the intended models of the clauses before it, where the
+program has no refinements and the query has values. -/
+theorem holds_queryI (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
+    (hpw : P = programWithR D [] eqs extra fe) {Γ : List (Id × Ty)} {env : Env}
+    (hEnv : EnvTy D Γ env)
+    {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
+    (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+    (hnd : (targetsOf r.fresh).Nodup)
+    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
+      ∃ n v, feval G O P n env q = .Ok v)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
+      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
+    {t : Term} (h : queryI r t = true) {assums : List Term}
+    (hsub : extend r.base r.fresh ⊆ assums) :
+    Holds (Intended G O P D S Γ env r) assums t := by
+  intro M hM hsat
+  have hC := ctx_intended hM hnd hsub hsat hbase hE halls
+  simp only [queryI, Bool.or_eq_true] at h
+  subst hDr hSr hΓr
+  rcases h with h | h
+  · exact instQuery_sound hO hty hS hP hpw hEnv hC hqs (typed := false) (fun h => by cases h) h
+  · exact assumedQuery_sound hO hty hS hP hpw hEnv hC hqs h
 
 end Sound
 

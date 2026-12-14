@@ -48,7 +48,7 @@ def enablesI (r : TermSteps) (t : Term) : Bool :=
 /-- The facts that the lemmas of the sources, the paths and `Enables` cover in the intended model,
 whatever the facts before them. -/
 def baseCovI (r : TermSteps) (t : Term) : Bool :=
-  (Sources.sourceFacts r).contains t || (reachedI r t || enablesI r t)
+  (Sources.sourceFacts r).contains t || (reachedI r t || enablesI r t || queryI r t)
 
 /-- The guarded definitions `(=> g (= c rhs))` of Booleans as the clauses that their steps make
 true beyond their clauses (`Step.Only`): `c` is true where `g` is false, and so `c` itself where
@@ -86,7 +86,7 @@ def clausesI (r : TermSteps) (X : List SmtTerm) (t : Term) : Bool :=
 hold in the models that the theorem is about. -/
 def coveredIX (r : TermSteps) (X : List SmtTerm) (t : Term) : Bool :=
   ((Sources.sourceFacts r).contains t || Sources.axiomB r (Sources.axiomSubst r t) t) ||
-    (reachedI r t || (enablesI r t || clausesI r X t))
+    (reachedI r t || (enablesI r t || (queryI r t || clausesI r X t)))
 
 /-- The facts that the lemmas of the kinds cover in the intended model. -/
 def coveredI (r : TermSteps) (t : Term) : Bool := coveredIX r [] t
@@ -213,6 +213,9 @@ theorem no_agreeing_model_of_rulesK (sound : LogosSound) (hO : O.Sound) (hty : L
     (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : WitsV G O P D S Γ env r)
+    {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
+    (hpw : P = programWithR D [] eqs extra fe)
+    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     {K : SmtModel → Prop} (hK : ∀ st ∈ r.fresh, KeepsConst K st.const) {X : List SmtTerm}
     (hX : ∀ M, Intended G O P D S Γ env r M → K M → Satisfies M (extend r.base r.fresh) →
       ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true)
@@ -229,7 +232,7 @@ theorem no_agreeing_model_of_rulesK (sound : LogosSound) (hO : O.Sound) (hty : L
       have hsub' : extend r.base r.fresh ⊆ assums :=
         fun a ha => hsub a (List.mem_append_left _ ha)
       simp only [coveredIX, Bool.or_eq_true] at ht
-      rcases ht with (ht | ht) | ht | ht | ht
+      rcases ht with (ht | ht) | ht | ht | ht | ht
       · intro M hMK hsat
         exact Sources.holds_sourceFact hO hty hS hP hE hMK.1
           ⟨hsat.1, fun u hu => hsat.2 u (hsub' hu)⟩ (List.contains_iff_mem.mp ht)
@@ -239,6 +242,9 @@ theorem no_agreeing_model_of_rulesK (sound : LogosSound) (hO : O.Sound) (hty : L
           hsat
       · intro M hMK hsat
         exact holds_enablesI hO hty hS hP hEnv hnd hbase hE halls ht hsub' M hMK.1 hsat
+      · intro M hMK hsat
+        exact holds_queryI hO hty hS hP hpw hEnv hDr hSr hΓr hnd hbase hE halls hqs ht hsub' M
+          hMK.1 hsat
       · refine holds_clausesI hty ht hsub' fun M hMK hsat c hc => ?_
         have hM := hMK.1
         have hKM := hMK.2
@@ -249,12 +255,14 @@ theorem no_agreeing_model_of_rulesK (sound : LogosSound) (hO : O.Sound) (hty : L
             __smtx_model_eval M (__eo_to_smt u) = SmtValue.Boolean true := by
           intro u hu
           simp only [baseCovI, Bool.or_eq_true] at hu
-          rcases hu with hu | hu | hu
+          rcases hu with hu | (hu | hu) | hu
           · exact Sources.holds_sourceFact hO hty hS hP hE hM ⟨hsat.1, hext⟩
               (List.contains_iff_mem.mp hu)
           · exact holds_reachedI hO hty hS hP hEnv hDr hSr hnd hbase hE hEB halls hu hsub' M
               hM hsat
           · exact holds_enablesI hO hty hS hP hEnv hnd hbase hE halls hu hsub' M hM hsat
+          · exact holds_queryI hO hty hS hP hpw hEnv hDr hSr hΓr hnd hbase hE halls hqs hu hsub' M
+              hM hsat
         simp only [clausesOfI, List.mem_append] at hc
         rcases hc with (((((hc | hc) | hc) | hc) | hc) | hc) | hc
         · obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hc
@@ -322,11 +330,14 @@ theorem no_agreeing_model_of_rulesI (sound : LogosSound) (hO : O.Sound) (hty : L
     (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : WitsV G O P D S Γ env r)
+    {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
+    (hpw : P = programWithR D [] eqs extra fe)
+    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     (hfacts : FactsHoldExcept (Intended G O P D S Γ env r) (coveredI r)
       (extend r.base r.fresh) r.facts) :
     ∀ M, Agrees G O P D S Γ env M → ¬ Satisfies M r.base := fun M hA =>
   no_agreeing_model_of_rulesK sound hO hty hS hP hEnv hAccept hr hcheck htrust hapart hin hDr hSr
-    hbase hE hEB halls hcx hΓr hWv (K := fun _ => True) (fun _ _ _ _ _ _ _ _ => trivial)
+    hbase hE hEB halls hcx hΓr hWv hpw hqs (K := fun _ => True) (fun _ _ _ _ _ _ _ _ => trivial)
     (X := []) (fun _ _ _ _ c hc => by simp at hc)
     (factsHoldExcept_mono (fun M hM => hM.1) (fun _ h => h) hfacts) M hA trivial
 
@@ -350,6 +361,9 @@ theorem no_agreeing_model_of_rulesL (sound : LogosSound) (hO : O.Sound) (hty : L
     (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Justified.CxOk r M)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hWv : WitsV G O P D S Γ env r)
+    {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
+    (hpw : P = programWithR D [] eqs extra fe)
+    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     (hcodes : CodesFresh D S Γ r (lamsOf r))
     (hLc : ∀ q ∈ lamEnvs Γ env (lamsOf r), LamEnvOk D S Γ env (lamsOf r) q.2.1 q.2.2 q.1)
     (hfacts : FactsHoldExcept
@@ -357,7 +371,7 @@ theorem no_agreeing_model_of_rulesL (sound : LogosSound) (hO : O.Sound) (hty : L
       (extend r.base r.fresh) r.facts) :
     ∀ M, Agrees G O P D S Γ env M → LamCodes D Γ env (lamsOf r) M → ¬ Satisfies M r.base :=
   no_agreeing_model_of_rulesK sound hO hty hS hP hEnv hAccept hr hcheck htrust hapart hin hDr hSr
-    hbase hE hEB halls hcx hΓr hWv (keeps_codes hcodes) (X := lamClausesI r)
+    hbase hE hEB halls hcx hΓr hWv hpw hqs (keeps_codes hcodes) (X := lamClausesI r)
     (fun M hM hk hsat c hc => by
       have hL : ∀ q ∈ lamEnvs Γ env (lamsOf r), LamClos D S Γ env M q.2.1 q.2.2 q.1 :=
         fun q hq => lamClos_of hq (hLc q hq) hM.1.2.1 hk
