@@ -559,7 +559,7 @@ mutual
 /-- The kinds of values without function values are kept apart by their lowering. -/
 theorem fk_of_kp : ∀ {σ : Id → Option Ty} {k : LK} {T : Ty}, KP Tg D Ta σ k T → FK k = true
   | _, _, _, .int | _, _, _, .bool | _, _, _, .unit | _, _, _, .char | _, _, _, .real
-  | _, _, _, .bv _ | _, _, _, .rm | _, _, _, .data _ _ _ _ | _, _, _, .code _ _ => by simp [FK]
+  | _, _, _, .bv _ | _, _, _, .rm | _, _, _, .data _ _ _ | _, _, _, .code _ _ _ => by simp [FK]
   | _, _, _, .tuple hs => by simpa [FK] using fks_of_kps hs
   | _, _, _, .ref hk => fk_of_kp hk
   | _, _, _, .tparam _ hk => fk_of_kp hk
