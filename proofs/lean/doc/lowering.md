@@ -263,6 +263,15 @@ from the certificate, as it takes the codes of lambdas (`lc`): any choice is sou
 `Lowers` relates a binder to any name (`forallCtx`). Only the direction that a solution needs is
 proved: the quantifier of the query holds where the one of the input does.
 
+A quantifier that fails, `PropNot (Forall qs b)` or `PropNot` of a call of a function whose body
+is one, is lowered to `(not (=> true b'))` with `b'` the body lowered at the witnesses of its
+parameters (`lowerFails`, with `wctx` naming the query's variables). What it takes is
+`FalseSound`: where the quantifier fails, `b'` evaluates to `false`, which `witness_spec` gives
+at the certificate's counterexample (`fails_lowered`, `fails_call_lowered` in Joined/Fails). The
+parameters of a generic function's body are instantiated first (`instParams`, `instQ`), and
+those whose names the certificate doesn't give are matched to its skolems by base name, in
+order (`negWits`), since the simplifier renames them (`x!11` of the function for `x!8`).
+
 The reader makes a call of a function whose body is a quantifier a proposition wherever it
 occurs (`propify` for every input, with `isProp` knowing the functions that are propositions), so
 `(and (isCommutative f) …)` is a `PropAnd` and the input's quantified constraints have a truth.
