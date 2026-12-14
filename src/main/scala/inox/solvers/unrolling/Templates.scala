@@ -91,7 +91,7 @@ trait Templates
 
     /** Unrolls the items that are due at the current generation, or where `focus` isn't empty,
       * the items of these blockers only, whatever their generation (see [[Templates.unroll]]). */
-    def unroll(focus: Set[Encoded] = Set.empty): Clauses
+    def unroll(focus: Set[Encoded] = OrderedSet.empty): Clauses
     def satisfactionAssumptions: Seq[Encoded]
     def refutationAssumptions: Seq[Encoded]
     def promoteBlocker(b: Encoded): Boolean
@@ -153,7 +153,7 @@ trait Templates
   /** Unrolls the items of the next generation, or where `focus` isn't empty, the items of these
     * blockers only, whatever their generation, without starting a new generation. The
     * instantiations of quantifiers that are due at the current generation are unrolled either way. */
-  protected def unroll(focus: Set[Encoded] = Set.empty): Clauses = {
+  protected def unroll(focus: Set[Encoded] = OrderedSet.empty): Clauses = {
     if (focus.isEmpty) {
       assert(canUnroll, "Impossible to unroll further")
       currentGen = managers.flatMap(_.unrollGeneration).min + 1

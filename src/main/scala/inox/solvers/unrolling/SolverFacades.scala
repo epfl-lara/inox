@@ -19,7 +19,7 @@ trait SolverFacades { self: Templates =>
 
     /** Unrolls the items of the next generation, or where `focus` isn't empty, the items of these
       * blockers only, and returns their clauses (see [[Templates.unroll]]). */
-    def unroll(focus: Set[Encoded] = Set.empty): Clauses = self.unroll(focus)
+    def unroll(focus: Set[Encoded] = inox.collections.OrderedSet.empty): Clauses = self.unroll(focus)
 
     /** @see [[Templates.pendingBlockers]] */
     def pendingBlockers: Seq[Encoded] = self.pendingBlockers
