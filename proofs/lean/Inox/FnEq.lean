@@ -11,7 +11,10 @@ where the reading `QH` of `Inox/Bridge/Props.lean` takes it (under negations, co
 conditionals and assumptions): such an expression doesn't evaluate, and holds in that reading
 instead. The facts of the reached calls are about the expressions of the query that evaluate, so
 they leave out these expressions (`queryEv`) and the base clauses that are their terms
-(`baseEv`).
+(`baseEv`). They keep, though, the terms of the conjuncts of these expressions that are neither
+connectives nor equalities of function values (`atomsQ`, `conjEv`): where the expression holds in
+the reading `QH`, such a conjunct evaluates to `true` (`atomsQ_qh` of `Inox/PropQuery.lean`), so
+the calls that it reaches give values.
 -/
 
 namespace Inox.Bridge
@@ -44,23 +47,78 @@ def fnEqOf (r : TermSteps) (q : Expr) : Bool :=
 def queryEv (r : TermSteps) : List Expr :=
   (plainQuery r).filter fun q => !fnEqOf r q
 
+/-- The conjuncts of `e`, through its conjunctions and the bodies of its assumptions, that are
+neither connectives nor equalities of function values: where `e` holds in the reading `QH`, each
+of them evaluates to `true`. -/
+def atomsQ (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → List Expr
+  | .And es => es.attach.flatMap fun ⟨e, _⟩ => atomsQ D S Γ e
+  | .Assume _ b => atomsQ D S Γ b
+  | .Not _ | .Or _ | .Implies _ _ => []
+  | .Equals a b => if arrowTyB (tyE D S Γ a) then [] else [.Equals a b]
+  | e => [e]
+
+/-- The terms of which `t` is made, `t` included. -/
+def subTerms : Term → List Term
+  | t@(.Apply f a) => t :: (subTerms f ++ subTerms a)
+  | t => [t]
+
+/-- `infer` gives `e` the type of the Booleans. -/
+def boolTyB (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (e : Expr) : Bool :=
+  match infer D S Γ e with
+  | some k => decide (k.ty = .BooleanType)
+  | none => false
+
+/-- The terms of the base clauses of `r` that are the translations of conjuncts (`atomsQ`), of
+Boolean type, of expressions of the query with equalities of function values: these conjuncts
+evaluate where the query holds, though their expressions don't. -/
+def conjEv (r : TermSteps) : List Term :=
+  let D := dataOf r
+  let S := sigsR r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+  let atoms := ((plainQuery r).filter (fnEqOf r)).flatMap (atomsQ D S Γ)
+  if atoms.isEmpty then [] else
+  ((plainBase r).flatMap subTerms).filter fun t => atoms.any fun e =>
+    boolTyB D S Γ e && decide (__eo_to_smt t = tr D S Γ e)
+
 /-- The base clauses of `r` that are the terms of no expression of the query with an equality of
-function values. -/
+function values, and the terms of the conjuncts of these expressions that evaluate (`conjEv`). -/
 def baseEv (r : TermSteps) : List Term :=
-  (plainBase r).filter fun t => !((queryOf r.tuples (appIds r) r.query).any fun q =>
+  (plainBase r).filter (fun t => !((queryOf r.tuples (appIds r) r.query).any fun q =>
     fnEqOf r q && decide (__eo_to_smt t =
-      tr (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q))
+      tr (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q))) ++
+    conjEv r
 
 theorem mem_queryEv {r : TermSteps} {q : Expr} :
     q ∈ queryEv r ↔ q ∈ plainQuery r ∧ fnEqOf r q = false := by
   simp [queryEv]
 
-theorem mem_baseEv {r : TermSteps} {t : Term} (h : t ∈ baseEv r) : t ∈ plainBase r ∧
+theorem mem_conjEv {r : TermSteps} {t : Term} (h : t ∈ conjEv r) :
+    ∃ q ∈ plainQuery r, ∃ e ∈ atomsQ (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q,
+      boolTyB (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) e
+        = true ∧
+      __eo_to_smt t = tr (dataOf r) (sigsR r)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) e := by
+  simp only [conjEv] at h
+  split at h
+  · cases h
+  · obtain ⟨-, h⟩ := List.mem_filter.mp h
+    obtain ⟨e, he, h⟩ := List.any_eq_true.mp h
+    obtain ⟨q, hq, he⟩ := List.mem_flatMap.mp he
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    exact ⟨q, (List.mem_filter.mp hq).1, e, he, h.1, h.2⟩
+
+/-- A term of `baseEv r` is a base clause that is the term of no expression of the query with an
+equality of function values, or a term of a conjunct of one (`conjEv`). -/
+theorem mem_baseEv {r : TermSteps} {t : Term} (h : t ∈ baseEv r) : (t ∈ plainBase r ∧
     ∀ q ∈ queryOf r.tuples (appIds r) r.query, fnEqOf r q = true →
       __eo_to_smt t ≠
-        tr (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q := by
-  simp only [baseEv, List.mem_filter, Bool.not_eq_true', List.any_eq_false, Bool.and_eq_true,
-    decide_eq_true_eq, not_and] at h
-  exact ⟨h.1, fun q hq hf => h.2 q hq hf⟩
+        tr (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q) ∨
+    t ∈ conjEv r := by
+  rcases List.mem_append.mp h with h | h
+  · simp only [List.mem_filter, Bool.not_eq_true', List.any_eq_false, Bool.and_eq_true,
+      decide_eq_true_eq, not_and] at h
+    exact .inl ⟨h.1, fun q hq hf => h.2 q hq hf⟩
+  · exact .inr h
 
 end Inox.Bridge

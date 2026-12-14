@@ -195,7 +195,19 @@ theorem no_solutionQ_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSoun
       ∃ n, feval G O (programWithR (dataOf r) Rf r.equations extra fe) n
         (Env.Env [] bs) q = .Ok (.BoolV true) := by
     intro t ht
-    obtain ⟨ht, hne⟩ := mem_baseEv ht
+    rcases mem_baseEv ht with ⟨ht, hne⟩ | hc
+    swap
+    · -- a conjunct of an expression with equalities of function values, which holds in `QH`
+      obtain ⟨q, hq, e, he, hb, htr⟩ := mem_conjEv hc
+      obtain ⟨n, hn⟩ := hqhP q hq
+      refine ⟨e, ?_, htr, n, atomsQ_qh hn e he⟩
+      simp only [boolTyB] at hb
+      split at hb
+      · next k hk =>
+        have hk' := infer_sound hD hF _ _ e k hk
+        rw [of_decide_eq_true hb] at hk'
+        exact hk'
+      · cases hb
     obtain ⟨-, ht'⟩ := List.mem_filter.mp ht
     obtain ⟨q, hq, hqi, h⟩ := baseFor_of_check hD hF ht'
     have hqP : q ∈ plainQuery r := List.mem_filter.mpr ⟨hq, hqi⟩
