@@ -243,6 +243,29 @@ theorem holds_sourceFact (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   exact srcClause_sound hty hsat.1 hσ
     (eqInstOk_of_inv hO hty hS hP hE hsat.1 hM.1.1 (inv_semStarts hM hσ)) hK hc
 
+/-- `no_agreeing_model_of_intended`, with the clauses of the instances that the source check
+accepts (`sourceFacts`) covered: they hold in the intended models (`holds_sourceFact`), so only
+the other facts are left to hold there. -/
+theorem no_agreeing_model_of_sources (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
+    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
+    (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
+    (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
+    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
+      ∃ n v, feval G O P n env q = .Ok v)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
+      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (hfacts : FactsHoldExcept (Intended G O P D S Γ env r) (fun t => (sourceFacts r).contains t)
+      (extend r.base r.fresh) r.facts) :
+    ∀ M, Agrees G O P D S Γ env M → ¬ Satisfies M r.base :=
+  no_agreeing_model_of_intended sound hO hty hS hP hEnv hAccept hr hcheck htrust hapart hin hbase
+    hE halls (factsHold_of_except_sub (fun t ht assums hsub M hM hsat =>
+      holds_sourceFact hO hty hS hP hE hM ⟨hsat.1, fun u hu => hsat.2 u (hsub hu)⟩
+        (List.contains_iff_mem.mp ht)) (fun _ h => h) hfacts)
+
 end Started
 
 end Inox.Sources
