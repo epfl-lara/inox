@@ -1,0 +1,1122 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.EquivSymm
+import Inox.FMono
+import Inox.Classes
+
+/-!
+# The proof evaluator gives equivalent values to matching expressions
+
+The proof of `Inox/Equivalent.lean`, for the proof evaluator `fevalA` of `Inox/FEval.lean`: two
+expressions that match, in environments that give equivalent values to the variables that the
+match pairs, have equivalent results, and hold or fail alike (`feval_respects_k`). So do two
+equivalent closures on equivalent arguments (`fapply_respects`).
+
+The evaluator differs from that of the semantics in three places, which the theorem takes as
+hypotheses:
+
+* a call of a function that the graph answers has the graph's result, so the graph answers
+  equivalent arguments with equivalent results (`GraphRespects`);
+* the assumption of a proposition goes through where the proposition holds, which `ftruthA`
+  decides: an extensional equality of functions as the oracle answers it where its answer is
+  determined, so the oracle answers equivalent values alike (`ExtRespects`);
+* a quantifier holds or fails as the assignment `A` says, so the two assignments say the same of
+  matching quantifiers (`AsmRespects`).
+
+The results are related one way only (`RL`): where the first one is out of fuel, the second may
+be anything. That is what the truth of quantifiers at a depth needs: it says less than the truth
+of quantifiers `asmC`, and where it says something, `asmC` says the same of matching quantifiers
+(`asmD_respects`, by induction on the depth), given that the oracle decides the types of the
+parameters of matching quantifiers alike (`TypesRespect`). So `asmC` respects the matching of
+quantifiers (`asmC_respects`), and closures of one class (`Classes.Same`) applied with `fapply`
+give results of one class at the same fuel (`fapply_same`).
+-/
+
+set_option linter.unusedVariables false
+set_option linter.unusedSectionVars false
+
+namespace Inox.FEquivalent
+
+open Inox.Semantics
+open Inox.Equivalent
+open Inox.FMono (propForm leafT ftruthA_leaf asmD_node_inv asmC_true_iff asmC_false_iff)
+
+/-! ## Results related one way -/
+
+/-- Results of which the first is out of fuel, or that are related. -/
+def RL {α β : Type} (R : α → β → Prop) (r : Result α) (s : Result β) : Prop :=
+  r = .OutOfFuel ∨ RR R r s
+
+theorem RL.ok {α β : Type} {R : α → β → Prop} {r : Result α} {s : Result β} {a : α}
+    (h : RL R r s) (e : r = .Ok a) : ∃ b, s = .Ok b ∧ R a b := by
+  rcases h with h | h
+  · rw [e] at h; cases h
+  · exact h.ok e
+
+theorem RL.stuck {α β : Type} {R : α → β → Prop} {r : Result α} {s : Result β}
+    (h : RL R r s) (e : r = .Stuck) : s = .Stuck := by
+  rcases h with h | h
+  · rw [e] at h; cases h
+  · exact h.stuck e
+
+theorem RL.refl {α : Type} {R : α → α → Prop} (hR : ∀ a, R a a) (r : Result α) : RL R r r :=
+  Or.inr (RR.refl hR r)
+
+theorem RL.refl_ev (r : Result Value) : RL EV r r := RL.refl eqv_refl r
+
+/-- A step of a proof that two evaluations have results related one way: the results `r` and `s`
+that they match on first are related by `h`. -/
+macro "rl_step " h:term " with " b:ident hb:ident : tactic => `(tactic| (
+  split <;> rename_i heq
+  rotate_left
+  · rw [RL.stuck $h heq]; exact Or.inr trivial
+  · exact Or.inl rfl
+  have hh := RL.ok $h heq
+  obtain ⟨$b:ident, heq2, $hb:ident⟩ := hh
+  rw [heq2]
+  try dsimp only))
+
+/-- `rl_step`, naming the value of the first result too. -/
+macro "rl_step' " h:term " with " a:ident b:ident hb:ident : tactic => `(tactic| (
+  split <;> rename_i heq
+  rotate_left
+  · rw [RL.stuck $h heq]; exact Or.inr trivial
+  · exact Or.inl rfl
+  rename_i $a:ident heq1
+  have hh := RL.ok $h heq1
+  obtain ⟨$b:ident, heq2, $hb:ident⟩ := hh
+  rw [heq2]
+  try dsimp only))
+
+/-- Two equivalent values are the same, or the goal is about a function that is stuck on values
+that hold other values. -/
+macro "rl_scalar " hw:ident v:ident w:ident : tactic => `(tactic| (
+  rcases eqv_scalar_or $hw with hvw | ⟨h1, h2⟩
+  rotate_left
+  · cases $v:ident <;> simp [scalar] at h1 <;> cases $w:ident <;> simp [scalar] at h2 <;>
+      repeat' (first | exact Or.inr trivial | split)
+  subst hvw))
+
+/-- A scalar on which both sides are stuck. -/
+macro "rl_scalar_stuck" : tactic =>
+  `(tactic| (intro v hs; cases v <;> simp [scalar] at hs <;> exact Or.inr trivial))
+
+/-! ## The hypotheses -/
+
+/-- The graph answers the calls of a function to equivalent arguments with equivalent results. -/
+def GraphRespects (Gr : Graph) : Prop :=
+  ∀ f g, Gr f = some g → ∀ vs ws, EVs vs ws → RL EV (g vs) (g ws)
+
+/-- What the assignment `A1` says of a quantifier, `A2` says of a quantifier that matches it, in
+an environment that gives equivalent values to the variables that the match pairs. -/
+def AsmRespects (A1 A2 : Asm) : Prop :=
+  ∀ (rho : List IdPair) (v1 v2 : List Binding) (tys : List TypeBinding) (ps qs : List Param)
+    (b c : Expr) (r : Bool), G rho v1 v2 (pair_expr rho (.Forall ps b) (.Forall qs c)) →
+    A1 (.Env tys v1) ps b = some r → A2 (.Env tys v2) qs c = some r
+
+/-- The oracle determines the extensional equality of equivalent values alike. -/
+structure ExtRespects (O : Oracle) (P : Program) : Prop where
+  ext_equal : ∀ a a' b b', EV a a' → EV b b' → O.Det (.ext_equal P a b) (O.ext_equal P a b) →
+    O.Det (.ext_equal P a' b') (O.ext_equal P a' b') ∧ O.ext_equal P a' b' = O.ext_equal P a b
+
+/-- The oracle decides the types of the parameters of matching quantifiers alike, in
+environments that give equivalent values to the variables that the match pairs. -/
+def TypesRespect (O : Oracle) (P : Program) : Prop :=
+  ∀ (penv1 penv2 : Env) (ps qs : List Param) (vs : List Value),
+    EV (.PropV (.Forall ps (.BooleanLiteral true)) penv1)
+      (.PropV (.Forall qs (.BooleanLiteral true)) penv2) →
+    (O.WF (.params_have_types P penv1 vs ps) → O.WF (.params_have_types P penv2 vs qs)) ∧
+      O.params_have_types P penv1 vs ps = O.params_have_types P penv2 vs qs
+
+theorem ext_mem_rl {O : Oracle} {P : Program} (hX : ExtRespects O P) {a a' : Value}
+    (ha : EV a a') : ∀ xs ys, EVs xs ys → ExtMemDet O P xs a →
+      ExtMemDet O P ys a' ∧ ext_member O P ys a' = ext_member O P xs a
+  | [], [], _, _ => ⟨by unfold ExtMemDet; intro x hx; cases hx, rfl⟩
+  | [], _ :: _, h, _ => by simp at h
+  | _ :: _, [], h, _ => by simp at h
+  | x :: xs, y :: ys, h, hd => by
+    simp only [values_cons, Bool.and_eq_true] at h
+    unfold ExtMemDet at hd
+    have h1 := hX.ext_equal a a' x y ha h.1 (hd x List.mem_cons_self)
+    have h2 := ext_mem_rl hX ha xs ys h.2 (by
+      unfold ExtMemDet; exact fun z hz => hd z (List.mem_cons_of_mem _ hz))
+    refine ⟨?_, ?_⟩
+    · unfold ExtMemDet
+      intro z hz
+      rcases List.mem_cons.1 hz with rfl | hz
+      · exact h1.1
+      · have := h2.1; unfold ExtMemDet at this; exact this z hz
+    · simp only [ext_member, h1.2, h2.2]
+
+theorem ext_sub_rl {O : Oracle} {P : Program} (hX : ExtRespects O P) {ys ys' : List Value}
+    (hy : EVs ys ys') : ∀ xs xs', EVs xs xs' → ExtSubDet O P xs ys →
+      ExtSubDet O P xs' ys' ∧ ext_subset O P xs' ys' = ext_subset O P xs ys
+  | [], [], _, _ => ⟨by unfold ExtSubDet; intro x hx; cases hx, rfl⟩
+  | [], _ :: _, h, _ => by simp at h
+  | _ :: _, [], h, _ => by simp at h
+  | x :: xs, x' :: xs', h, hd => by
+    simp only [values_cons, Bool.and_eq_true] at h
+    unfold ExtSubDet at hd
+    have h1 := ext_mem_rl hX h.1 ys ys' hy (hd x List.mem_cons_self)
+    have h2 := ext_sub_rl hX hy xs xs' h.2 (by
+      unfold ExtSubDet; exact fun z hz => hd z (List.mem_cons_of_mem _ hz))
+    refine ⟨?_, ?_⟩
+    · unfold ExtSubDet
+      intro z hz
+      rcases List.mem_cons.1 hz with rfl | hz
+      · exact h1.1
+      · have := h2.1; unfold ExtSubDet at this; exact this z hz
+    · simp only [ext_subset, h1.2, h2.2]
+
+/-- What the equivalence of two propositions says of their terms and environments. -/
+theorem prop_inv {t u : Expr} {tys tys' : List TypeBinding} {vars vars2 : List Binding}
+    (h : EV (.PropV t (.Env tys vars)) (.PropV u (.Env tys' vars2))) :
+    ∃ pairs, pair_expr [] t u = some pairs ∧ equiv_captures pairs vars vars2 = true := by
+  have h := (eqv_iff _ _).1 h
+  simp only [Inv] at h
+  obtain ⟨u', vars2', pairs, he, hj, hc⟩ := h
+  simp only [Value.PropV.injEq, Env.Env.injEq] at he
+  obtain ⟨rfl, -, rfl⟩ := he
+  exact ⟨pairs, hj, hc⟩
+
+/-- Matching expressions are both read as propositions, or neither is. -/
+theorem propForm_pair {rho xs : List IdPair} {e f : Expr} (h : pair_expr rho e f = some xs) :
+    propForm e = propForm f := by
+  cases e <;> unfold pair_expr at h <;> split at h <;> first | rfl | exact Option.noConfusion h
+
+/-! ## Evaluation -/
+
+section
+variable {A1 A2 : Asm} {Gr : Graph} {O : Oracle} {P : Program} {n : Int}
+
+theorem rl_bool {E E' : Env} {a a' : Expr}
+    (h : RL EV (fevalA A1 Gr O P n E a) (fevalA A2 Gr O P n E' a')) :
+    RL Eq (feval_boolA A1 Gr O P n E a) (feval_boolA A2 Gr O P n E' a') := by
+  rw [feval_boolA, feval_boolA]
+  rl_step' h with v w hw
+  rl_scalar hw v w
+  exact RL.refl (fun _ => rfl) _
+
+theorem rl_int {E E' : Env} {a a' : Expr}
+    (h : RL EV (fevalA A1 Gr O P n E a) (fevalA A2 Gr O P n E' a')) :
+    RL Eq (feval_intA A1 Gr O P n E a) (feval_intA A2 Gr O P n E' a') := by
+  rw [feval_intA, feval_intA]
+  rl_step' h with v w hw
+  rl_scalar hw v w
+  exact RL.refl (fun _ => rfl) _
+
+theorem rl_rm {E E' : Env} {a a' : Expr}
+    (h : RL EV (fevalA A1 Gr O P n E a) (fevalA A2 Gr O P n E' a')) :
+    RL Eq (feval_rmA A1 Gr O P n E a) (feval_rmA A2 Gr O P n E' a') := by
+  rw [feval_rmA, feval_rmA]
+  rl_step' h with v w hw
+  rl_scalar hw v w
+  exact RL.refl (fun _ => rfl) _
+
+theorem rl_string {E E' : Env} {a a' : Expr}
+    (h : RL EV (fevalA A1 Gr O P n E a) (fevalA A2 Gr O P n E' a')) :
+    RL Eq (feval_stringA A1 Gr O P n E a) (feval_stringA A2 Gr O P n E' a') := by
+  rw [feval_stringA, feval_stringA]
+  rl_step' h with v w hw
+  rl_scalar hw v w
+  exact RL.refl (fun _ => rfl) _
+
+theorem rl_set {E E' : Env} {a a' : Expr}
+    (h : RL EV (fevalA A1 Gr O P n E a) (fevalA A2 Gr O P n E' a')) :
+    RL EV (feval_setA A1 Gr O P n E a) (feval_setA A2 Gr O P n E' a') := by
+  rw [feval_setA, feval_setA]
+  rl_step h with w hw
+  apply eqv_elim _ _ hw <;> intros <;> first
+    | exact RL.refl_ev _
+    | exact Or.inr (ev_set ‹_›)
+
+theorem rl_bag {E E' : Env} {a a' : Expr}
+    (h : RL EV (fevalA A1 Gr O P n E a) (fevalA A2 Gr O P n E' a')) :
+    RL EV (feval_bagA A1 Gr O P n E a) (feval_bagA A2 Gr O P n E' a') := by
+  rw [feval_bagA, feval_bagA]
+  rl_step h with w hw
+  apply eqv_elim _ _ hw <;> intros <;> first
+    | exact RL.refl_ev _
+    | exact Or.inr (ev_bag ‹_›)
+
+variable {rho : List IdPair} {v1 v2 : List Binding} {tys : List TypeBinding}
+
+theorem rl_list : ∀ (es fs : List Expr),
+    (∀ e ∈ es, ∀ f, G rho v1 v2 (pair_expr rho e f) →
+      RL EV (fevalA A1 Gr O P n (.Env tys v1) e) (fevalA A2 Gr O P n (.Env tys v2) f)) →
+    G rho v1 v2 (pair_exprs rho es fs) →
+    RL EVs (feval_listA A1 Gr O P n (.Env tys v1) es) (feval_listA A2 Gr O P n (.Env tys v2) fs)
+  | [], [], _, _ => by rw [feval_listA, feval_listA]; simp [RL, RR, EVs]
+  | [], _ :: _, _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
+  | _ :: _, [], _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
+  | e :: es, f :: fs, ih, h => by
+    simp only [pair_exprs, G.join_iff] at h
+    rw [feval_listA, feval_listA]
+    rl_step (ih e List.mem_cons_self f h.1) with w hw
+    rl_step (rl_list es fs (fun a ha => ih a (List.mem_cons_of_mem _ ha)) h.2) with ws hws
+    simp [RL, RR, EVs, show equiv_value _ w = true from hw, show equiv_values _ ws = true from hws]
+
+theorem rl_and : ∀ (es fs : List Expr),
+    (∀ e ∈ es, ∀ f, G rho v1 v2 (pair_expr rho e f) →
+      RL EV (fevalA A1 Gr O P n (.Env tys v1) e) (fevalA A2 Gr O P n (.Env tys v2) f)) →
+    G rho v1 v2 (pair_exprs rho es fs) →
+    RL EV (feval_andA A1 Gr O P n (.Env tys v1) es) (feval_andA A2 Gr O P n (.Env tys v2) fs)
+  | [], [], _, _ => by rw [feval_andA, feval_andA]; exact RL.refl_ev _
+  | [], _ :: _, _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
+  | _ :: _, [], _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
+  | e :: es, f :: fs, ih, h => by
+    simp only [pair_exprs, G.join_iff] at h
+    rw [feval_andA, feval_andA]
+    rl_step (rl_bool (ih e List.mem_cons_self f h.1)) with b' hb
+    subst hb
+    split
+    · exact rl_and es fs (fun a ha => ih a (List.mem_cons_of_mem _ ha)) h.2
+    · exact RL.refl_ev _
+
+theorem rl_or : ∀ (es fs : List Expr),
+    (∀ e ∈ es, ∀ f, G rho v1 v2 (pair_expr rho e f) →
+      RL EV (fevalA A1 Gr O P n (.Env tys v1) e) (fevalA A2 Gr O P n (.Env tys v2) f)) →
+    G rho v1 v2 (pair_exprs rho es fs) →
+    RL EV (feval_orA A1 Gr O P n (.Env tys v1) es) (feval_orA A2 Gr O P n (.Env tys v2) fs)
+  | [], [], _, _ => by rw [feval_orA, feval_orA]; exact RL.refl_ev _
+  | [], _ :: _, _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
+  | _ :: _, [], _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
+  | e :: es, f :: fs, ih, h => by
+    simp only [pair_exprs, G.join_iff] at h
+    rw [feval_orA, feval_orA]
+    rl_step (rl_bool (ih e List.mem_cons_self f h.1)) with b' hb
+    subst hb
+    split
+    · exact RL.refl_ev _
+    · exact rl_or es fs (fun a ha => ih a (List.mem_cons_of_mem _ ha)) h.2
+
+theorem rl_tall : ∀ (es fs : List Expr),
+    (∀ e ∈ es, ∀ f, G rho v1 v2 (pair_expr rho e f) →
+      RL Eq (ftruthA A1 Gr O P n (.Env tys v1) e) (ftruthA A2 Gr O P n (.Env tys v2) f)) →
+    G rho v1 v2 (pair_exprs rho es fs) →
+    RL Eq (ftruth_allA A1 Gr O P n (.Env tys v1) es) (ftruth_allA A2 Gr O P n (.Env tys v2) fs)
+  | [], [], _, _ => by rw [ftruth_allA, ftruth_allA]; exact RL.refl (fun _ => rfl) _
+  | [], _ :: _, _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
+  | _ :: _, [], _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
+  | e :: es, f :: fs, ih, h => by
+    simp only [pair_exprs, G.join_iff] at h
+    rw [ftruth_allA, ftruth_allA]
+    rl_step (ih e List.mem_cons_self f h.1) with b' hb
+    subst hb
+    split
+    · exact rl_tall es fs (fun a ha => ih a (List.mem_cons_of_mem _ ha)) h.2
+    · exact RL.refl (fun _ => rfl) _
+
+theorem rl_tany : ∀ (es fs : List Expr),
+    (∀ e ∈ es, ∀ f, G rho v1 v2 (pair_expr rho e f) →
+      RL Eq (ftruthA A1 Gr O P n (.Env tys v1) e) (ftruthA A2 Gr O P n (.Env tys v2) f)) →
+    G rho v1 v2 (pair_exprs rho es fs) →
+    RL Eq (ftruth_anyA A1 Gr O P n (.Env tys v1) es) (ftruth_anyA A2 Gr O P n (.Env tys v2) fs)
+  | [], [], _, _ => by rw [ftruth_anyA, ftruth_anyA]; exact RL.refl (fun _ => rfl) _
+  | [], _ :: _, _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
+  | _ :: _, [], _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
+  | e :: es, f :: fs, ih, h => by
+    simp only [pair_exprs, G.join_iff] at h
+    rw [ftruth_anyA, ftruth_anyA]
+    rl_step (ih e List.mem_cons_self f h.1) with b' hb
+    subst hb
+    split
+    · exact RL.refl (fun _ => rfl) _
+    · exact rl_tany es fs (fun a ha => ih a (List.mem_cons_of_mem _ ha)) h.2
+
+theorem rl_bag_entries (hR : O.Respects) : ∀ (es fs : List ExprPair) (acc acc' : List BagEntry),
+    (∀ a b, ExprPair.ExprPair a b ∈ es →
+      (∀ f, G rho v1 v2 (pair_expr rho a f) →
+        RL EV (fevalA A1 Gr O P n (.Env tys v1) a) (fevalA A2 Gr O P n (.Env tys v2) f)) ∧
+      (∀ f, G rho v1 v2 (pair_expr rho b f) →
+        RL EV (fevalA A1 Gr O P n (.Env tys v1) b) (fevalA A2 Gr O P n (.Env tys v2) f))) →
+    G rho v1 v2 (pair_entries rho es fs) → EB acc acc' →
+    RL EB (feval_bag_entriesA A1 Gr O P n (.Env tys v1) acc es)
+      (feval_bag_entriesA A2 Gr O P n (.Env tys v2) acc' fs)
+  | [], [], _, _, _, _, ha => by
+    rw [feval_bag_entriesA, feval_bag_entriesA]; exact Or.inr ha
+  | [], _ :: _, _, _, _, h, _ => by simp only [pair_entries] at h; exact (G.not_none h).elim
+  | .ExprPair _ _ :: _, [], _, _, _, h, _ => by
+    simp only [pair_entries] at h; exact (G.not_none h).elim
+  | .ExprPair k c :: es, .ExprPair k' c' :: fs, acc, acc', ih, h, ha => by
+    simp only [pair_entries, G.join_iff] at h
+    rw [feval_bag_entriesA, feval_bag_entriesA]
+    have h1 := ih k c List.mem_cons_self
+    rl_step (h1.1 k' h.1.1) with w hw
+    rl_step (rl_int (h1.2 c' h.1.2)) with m hm
+    subst hm
+    rl_step (Or.inr (bag_set_rr hR _ ha hw)) with acc2 h2
+    exact rl_bag_entries hR es fs _ _ (fun a b hm => ih a b (List.mem_cons_of_mem _ hm)) h.2 h2
+
+theorem rl_map_entries (hR : O.Respects) : ∀ (es fs : List ExprPair) (acc acc' : List MapEntry),
+    (∀ a b, ExprPair.ExprPair a b ∈ es →
+      (∀ f, G rho v1 v2 (pair_expr rho a f) →
+        RL EV (fevalA A1 Gr O P n (.Env tys v1) a) (fevalA A2 Gr O P n (.Env tys v2) f)) ∧
+      (∀ f, G rho v1 v2 (pair_expr rho b f) →
+        RL EV (fevalA A1 Gr O P n (.Env tys v1) b) (fevalA A2 Gr O P n (.Env tys v2) f))) →
+    G rho v1 v2 (pair_entries rho es fs) → EM acc acc' →
+    RL EM (feval_map_entriesA A1 Gr O P n (.Env tys v1) acc es)
+      (feval_map_entriesA A2 Gr O P n (.Env tys v2) acc' fs)
+  | [], [], _, _, _, _, ha => by
+    rw [feval_map_entriesA, feval_map_entriesA]; exact Or.inr ha
+  | [], _ :: _, _, _, _, h, _ => by simp only [pair_entries] at h; exact (G.not_none h).elim
+  | .ExprPair _ _ :: _, [], _, _, _, h, _ => by
+    simp only [pair_entries] at h; exact (G.not_none h).elim
+  | .ExprPair k c :: es, .ExprPair k' c' :: fs, acc, acc', ih, h, ha => by
+    simp only [pair_entries, G.join_iff] at h
+    rw [feval_map_entriesA, feval_map_entriesA]
+    have h1 := ih k c List.mem_cons_self
+    rl_step (h1.1 k' h.1.1) with w hw
+    rl_step (h1.2 c' h.1.2) with w' hw'
+    rl_step (Or.inr (map_put_rr hR ha hw hw')) with acc2 h2
+    exact rl_map_entries hR es fs _ _ (fun a b hm => ih a b (List.mem_cons_of_mem _ hm)) h.2 h2
+
+/-- Whether an expression that isn't read as a proposition holds or fails, given equivalent
+values of it and that matching propositions hold or fail alike. -/
+theorem rl_leafT {r r' : Result Value} {k k' : Expr → Env → Result Bool} (h : RL EV r r')
+    (hk : ∀ t tys vars u vars2 pairs, pair_expr [] t u = some pairs →
+      equiv_captures pairs vars vars2 = true → RL Eq (k t (.Env tys vars)) (k' u (.Env tys vars2))) :
+    RL Eq (leafT r k) (leafT r' k') := by
+  rcases h with rfl | h
+  · exact Or.inl rfl
+  · cases r <;> cases r' <;> simp only [RR] at h
+    · rename_i v w
+      apply eqv_elim _ _ h
+      case scalar =>
+        intro v hs
+        cases v <;> simp [scalar] at hs <;> first | exact Or.inr trivial | exact Or.inr rfl
+      case prop =>
+        intro t tys vars u vars2 pairs hp hc
+        exact hk t tys vars u vars2 pairs hp hc
+      all_goals (intros; exact Or.inr trivial)
+    · exact Or.inr trivial
+    · exact Or.inl rfl
+
+end
+
+/-! ### Calls and applications, given evaluation with less fuel -/
+
+section
+variable {A1 A2 : Asm} {Gr : Graph} {O : Oracle} {P : Program} {n : Int}
+  (hpred : 0 < n → ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
+    (tys : List TypeBinding), G rho v1 v2 (pair_expr rho e f) →
+    RL EV (fevalA A1 Gr O P (n - 1) (.Env tys v1) e) (fevalA A2 Gr O P (n - 1) (.Env tys v2) f))
+include hpred
+
+theorem fapply_rl {f g : Value} {vs ws : List Value} (hf : EV f g) (hv : EVs vs ws) :
+    RL EV (fapplyA A1 Gr O P n f vs) (fapplyA A2 Gr O P n g ws) := by
+  apply eqv_elim _ _ hf
+  case scalar =>
+    intro v hs; cases v <;> simp [scalar] at hs <;> (unfold fapplyA; exact Or.inr trivial)
+  case closure =>
+    intro ps b tys vars qs c vars2 pairs hj hc
+    unfold fapplyA
+    split
+    · exact Or.inl rfl
+    · rename_i hn
+      obtain ⟨xs, ys, hxs, hys, rfl⟩ := join_some hj
+      have hlen := params_length hxs
+      have hvl := values_length hv
+      rcases bind_cases (param_ids ps) vs with ⟨bs, hb, hl⟩ | ⟨hb, hl⟩ <;>
+        rcases bind_cases (param_ids qs) ws with ⟨bs', hb', hl'⟩ | ⟨hb', hl'⟩
+      · rw [hb, hb']
+        exact hpred (by omega) b c _ _ _ tys
+          ⟨ys, hys, ((Rel.of_captures hc).binds ps qs vs ws bs bs' hb hb' hv).right⟩
+      · omega
+      · omega
+      · rw [hb, hb']; exact Or.inr trivial
+  all_goals (intros; unfold fapplyA; exact Or.inr trivial)
+
+theorem fcall_rl (hG : GraphRespects Gr) (f : Id) (tps : List Ty) (tenv : List TypeBinding)
+    {vs ws : List Value} (hv : EVs vs ws) :
+    RL EV (fcallA A1 Gr O P n f tps tenv vs) (fcallA A2 Gr O P n f tps tenv ws) := by
+  unfold fcallA
+  split
+  · exact Or.inl rfl
+  · rename_i hn
+    split
+    · rename_i g hg
+      exact hG f g hg vs ws hv
+    · cases P with
+      | Program fs cs ss is eq _ =>
+        dsimp only
+        split
+        · rename_i fd _
+          cases fd with
+          | FunDef nm tparams params body =>
+            dsimp only
+            have hvl := values_length hv
+            rcases bind_cases params vs with ⟨bs, hb, hl⟩ | ⟨hb, hl⟩ <;>
+              rcases bind_cases params ws with ⟨bs', hb', hl'⟩ | ⟨hb', hl'⟩
+            · rw [hb, hb']
+              obtain ⟨ps, hps, hd⟩ := refl_expr Diag.nil body
+              exact hpred (by omega) body body [] _ _ _
+                ⟨ps, hps, Rel.same hd (same_binds params vs ws bs bs' hb hb' hv)⟩
+            · omega
+            · omega
+            · rw [hb, hb']; exact Or.inr trivial
+        · exact Or.inr trivial
+        · exact Or.inr trivial
+
+theorem fconstruct_rl (hG : GraphRespects Gr) (c : Id) (tps : List Ty) (tys : List TypeBinding)
+    (v1 v2 : List Binding) {vs ws : List Value} (hv : EVs vs ws) :
+    RL EV (fconstructA A1 Gr O P n (.Env tys v1) c tps vs)
+      (fconstructA A2 Gr O P n (.Env tys v2) c tps ws) := by
+  unfold fconstructA
+  cases P with
+  | Program fs cs ss is eq _ =>
+    simp only [env_types]
+    split
+    · rename_i k _
+      cases k with
+      | Constructor a s b =>
+        dsimp only
+        split
+        · split
+          · exact Or.inr (ev_adt hv)
+          · rl_step (fcall_rl hpred hG _ _ _ (show EVs [_] [_] by
+              simpa [EVs] using ev_adt hv)) with holds hh
+            apply eqv_elim _ _ hh
+            case scalar =>
+              intro v _; split <;> first | exact Or.inr (ev_adt hv) | exact Or.inr trivial
+            case prop => intros; exact Or.inr (ev_adt hv)
+            all_goals (intros; exact Or.inr trivial)
+        · exact Or.inr trivial
+        · exact Or.inr trivial
+    · exact Or.inr trivial
+    · exact Or.inr trivial
+
+end
+
+/-! ### The cases of evaluation and of truth -/
+
+section
+variable {A1 A2 : Asm} {Gr : Graph} {O : Oracle} {P : Program} {n : Int} (hR : O.Respects)
+  (hG : GraphRespects Gr) (hA : AsmRespects A1 A2) (hX : ExtRespects O P)
+  (hpred : 0 < n → ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
+    (tys : List TypeBinding), G rho v1 v2 (pair_expr rho e f) →
+    RL EV (fevalA A1 Gr O P (n - 1) (.Env tys v1) e) (fevalA A2 Gr O P (n - 1) (.Env tys v2) f) ∧
+    RL Eq (ftruthA A1 Gr O P (n - 1) (.Env tys v1) e)
+      (ftruthA A2 Gr O P (n - 1) (.Env tys v2) f))
+include hR hG hA hX hpred
+
+set_option hygiene false in
+/-- The induction hypothesis of `feval_step` for a subexpression, whose match is an assumption. -/
+macro "fih_sub" : term => `(ih _ (by omega) _ _ _ _ _ (by assumption))
+
+set_option hygiene false in
+/-- The induction hypothesis of `feval_step` on truth for a subexpression. -/
+macro "fihT_sub" : term => `(ihT _ (by omega) _ _ _ _ _ (by assumption))
+
+set_option hygiene false in
+/-- The induction hypothesis of `feval_step` for the expressions of a list. -/
+macro "fih_list" : term => `(fun a ha f hG =>
+  ih a (by have := List.sizeOf_lt_of_mem ha; omega) f _ _ _ _ hG)
+
+set_option hygiene false in
+/-- The induction hypothesis of `feval_step` on truth for the expressions of a list. -/
+macro "fihT_list" : term => `(fun a ha f hG =>
+  ihT a (by have := List.sizeOf_lt_of_mem ha; omega) f _ _ _ _ hG)
+
+set_option hygiene false in
+/-- The induction hypothesis of `feval_step` for the expressions of a list of pairs. -/
+macro "fih_pairs" : term => `(fun a b hm =>
+  And.intro (fun f hG => ih a (by have := pair_size_left hm; omega) f _ _ _ _ hG)
+    (fun f hG => ih b (by have := pair_size_left hm; omega) f _ _ _ _ hG))
+
+set_option hygiene false in
+/-- One step of `feval_step`: the subexpressions are smaller than `s`. -/
+macro "feqv_auto" : tactic => `(tactic| repeat' (first
+  | exact RL.refl_ev _
+  | exact Or.inr trivial
+  | exact Or.inl rfl
+  | exact fih_sub
+  | rl_step fih_sub with w hw
+  | (rl_step (rl_bool fih_sub) with b' hb; subst hb)
+  | (rl_step (rl_int fih_sub) with b' hb; subst hb)
+  | (rl_step (rl_rm fih_sub) with b' hb; subst hb)
+  | (rl_step (rl_string fih_sub) with b' hb; subst hb)
+  | (rl_step fihT_sub with b' hb; subst hb)
+  | rl_step (rl_set fih_sub) with w hw
+  | rl_step (rl_bag fih_sub) with w hw
+  | rl_step (rl_list _ _ fih_list (by assumption)) with ws hws
+  | exact rl_and _ _ fih_list (by assumption)
+  | exact rl_or _ _ fih_list (by assumption)
+  | exact Or.inr (plus_rr (by assumption) (by assumption))
+  | exact Or.inr (minus_rr (by assumption) (by assumption))
+  | exact Or.inr (times_rr (by assumption) (by assumption))
+  | exact Or.inr (div_rr (by assumption) (by assumption))
+  | exact Or.inr (rem_rr (by assumption) (by assumption))
+  | exact Or.inr (mod_rr (by assumption) (by assumption))
+  | exact Or.inr (neg_rr (by assumption))
+  | (rl_step (Or.inr (lt_rr (by assumption) (by assumption))) with b' hb; subst hb)
+  | (rl_step (Or.inr (le_rr (by assumption) (by assumption))) with b' hb; subst hb)
+  | exact Or.inr (bv_binary_rr _ (by assumption) (by assumption))
+  | exact Or.inr (bv_cast_rr _ (by assumption))
+  | exact Or.inr (fp_rel_rr _ (by assumption) (by assumption))
+  | exact Or.inr (fp_binary_rr _ _ (by assumption) (by assumption))
+  | exact Or.inr (fp_class_rr _ (by assumption))
+  | (rl_step (Or.inr (fp_cast_rr _ _ _ (by assumption))) with b' hb; subst hb)
+  | (apply eqv_elim _ _ hw <;> clear hw
+     case tuple => intros; repeat' (first | exact Or.inr trivial | split)
+     case closure => intros; repeat' (first | exact Or.inr trivial | split)
+     case set => intros; repeat' (first | exact Or.inr trivial | split)
+     case bag => intros; repeat' (first | exact Or.inr trivial | split)
+     case map => intros; repeat' (first | exact Or.inr trivial | split)
+     case adt => intros; repeat' (first | exact Or.inr trivial | split)
+     case prop => intros; repeat' (first | exact Or.inr trivial | split)
+     intro _ _)
+  | split))
+
+set_option hygiene false in
+/-- One step of the truth part of `feval_step`. -/
+macro "ftruth_auto" : tactic => `(tactic| repeat' (first
+  | exact RL.refl (fun _ => rfl) _
+  | exact Or.inl rfl
+  | exact Or.inr trivial
+  | exact fihT_sub
+  | (rl_step fihT_sub with b' hb; subst hb)
+  | exact rl_tall _ _ fihT_list (by assumption)
+  | exact rl_tany _ _ fihT_list (by assumption)
+  | split))
+
+set_option hygiene false in
+/-- The start of a case of `feval_step`: the other expression has the same constructor, and its
+parts match. -/
+macro "feqv_pre" : tactic => `(tactic| (
+  split at h
+  rotate_left
+  · exact (G.not_none h).elim
+  try simp only [G.join_iff, G.pairs_if, decide_eq_true_eq] at h
+  try casesm* _ ∧ _
+  try subst_vars
+  rw [fevalA, fevalA]
+  try simp only [env_bind, env_vars, env_types]))
+
+set_option hygiene false in
+/-- The start of a case of the truth part of `feval_step`. -/
+macro "ftruth_pre" : tactic => `(tactic| (
+  unfold pair_expr at h
+  split at h
+  rotate_left
+  · exact (G.not_none h).elim
+  try simp only [G.join_iff] at h
+  rw [ftruthA, ftruthA]))
+
+set_option hygiene false in
+/-- A proposition evaluates to itself, with its environment. -/
+macro "fprop_case" : tactic => `(tactic| (
+  split at h
+  rotate_left
+  · exact (G.not_none h).elim
+  rw [fevalA, fevalA]
+  exact Or.inr (prop_ev _ (by unfold pair_expr; exact h))))
+
+set_option maxHeartbeats 8000000 in
+/-- Evaluation with the fuel `n` gives related results to matching expressions, and they hold or
+fail alike, given that they do with the fuel `n - 1`. -/
+theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
+    (tys : List TypeBinding), G rho v1 v2 (pair_expr rho e f) →
+    RL EV (fevalA A1 Gr O P n (.Env tys v1) e) (fevalA A2 Gr O P n (.Env tys v2) f) ∧
+    RL Eq (ftruthA A1 Gr O P n (.Env tys v1) e) (ftruthA A2 Gr O P n (.Env tys v2) f) := by
+  have hpredE := fun h e f rho v1 v2 tys hm => (hpred h e f rho v1 v2 tys hm).1
+  have hpredT := fun h e f rho v1 v2 tys hm => (hpred h e f rho v1 v2 tys hm).2
+  suffices h : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ (f : Expr) (rho : List IdPair)
+      (v1 v2 : List Binding) (tys : List TypeBinding), G rho v1 v2 (pair_expr rho e f) →
+      RL EV (fevalA A1 Gr O P n (.Env tys v1) e) (fevalA A2 Gr O P n (.Env tys v2) f) ∧
+      RL Eq (ftruthA A1 Gr O P n (.Env tys v1) e) (ftruthA A2 Gr O P n (.Env tys v2) f) from
+    fun e => h _ e (Nat.lt_succ_self _)
+  intro s
+  induction s with
+  | zero => intro e hs; omega
+  | succ s ih =>
+    intro e hs f rho v1 v2 tys h
+    have ihT := fun e hs f rho v1 v2 tys hm => (ih e hs f rho v1 v2 tys hm).2
+    replace ih := fun e hs f rho v1 v2 tys hm => (ih e hs f rho v1 v2 tys hm).1
+    have hE : RL EV (fevalA A1 Gr O P n (.Env tys v1) e)
+        (fevalA A2 Gr O P n (.Env tys v2) f) := by
+      cases e <;> (try simp at hs) <;> unfold pair_expr at h
+      case Variable x =>
+        feqv_pre
+        obtain ⟨ps, hq, hrel⟩ := h
+        exact Or.inr ((eqr_iff _ _).1 (hrel.lookup hq))
+      case Let x value body =>
+        feqv_pre
+        rl_step fih_sub with w hw
+        exact ih _ (by omega) _ _ _ _ _ (G.cons (by assumption) _ _ hw)
+      case Application callee args =>
+        feqv_pre
+        rl_step fih_sub with g hg
+        rl_step (rl_list _ _ fih_list (by assumption)) with ws hws
+        exact fapply_rl hpredE hg hws
+      case Lambda ps b =>
+        split at h
+        rotate_left
+        · exact (G.not_none h).elim
+        rw [fevalA, fevalA]
+        exact Or.inr (closure_ev _ h)
+      case Forall ps b => fprop_case
+      case PropAnd es => fprop_case
+      case PropOr es => fprop_case
+      case PropImplies a b => fprop_case
+      case PropNot a => fprop_case
+      case PropEquals a b => fprop_case
+      case PropIf a b c => fprop_case
+      case ExtEquals a b => fprop_case
+      case ExtElementOfSet a b => fprop_case
+      case ExtSubsetOf a b => fprop_case
+      case UninterpretedCall g tps args =>
+        feqv_pre
+        rl_step' (rl_list _ _ fih_list (by assumption)) with vs ws hws
+        split
+        · exact Or.inl rfl
+        · cases P with
+          | Program fs cs ss is eq _ =>
+            dsimp only
+            split
+            · rename_i i _
+              cases i with
+              | Interpretation nm us params body =>
+                dsimp only
+                have hvl := values_length hws
+                rcases bind_cases params vs with ⟨bs, hb, hl⟩ | ⟨hb, hl⟩ <;>
+                  rcases bind_cases params ws with ⟨bs', hb', hl'⟩ | ⟨hb', hl'⟩
+                · rw [hb, hb']
+                  obtain ⟨ps, hps, hd⟩ := refl_expr Diag.nil body
+                  exact hpredE (by omega) body body [] _ _ _
+                    ⟨ps, hps, Rel.same hd (same_binds params vs ws bs bs' hb hb' hws)⟩
+                · omega
+                · omega
+                · rw [hb, hb']; exact Or.inr trivial
+            · exact Or.inr trivial
+            · exact Or.inr trivial
+      case FunctionInvocation g tps args =>
+        feqv_pre
+        rl_step (rl_list _ _ fih_list (by assumption)) with ws hws
+        exact fcall_rl hpredE hG _ _ _ hws
+      case ADT c tps args =>
+        feqv_pre
+        rl_step (rl_list _ _ fih_list (by assumption)) with ws hws
+        exact fconstruct_rl hpredE hG _ _ _ _ _ hws
+      case IsConstructor a c =>
+        feqv_pre
+        rl_step fih_sub with w hw
+        apply eqv_elim _ _ hw <;> intros <;> exact RL.refl_ev _
+      case ADTSelector a sel =>
+        feqv_pre
+        rl_step fih_sub with w hw
+        apply eqv_elim _ _ hw
+        case adt =>
+          intro c tps vs ws hvs
+          cases P with
+          | Program fs cs ss is eq _ =>
+            dsimp only
+            split
+            · rename_i k _
+              cases k
+              exact Or.inr (select_field_rr _ _ _ _ hvs)
+            · exact Or.inr trivial
+            · exact Or.inr trivial
+        all_goals (intros; exact RL.refl_ev _)
+      case Equals a b =>
+        feqv_pre
+        rl_step fih_sub with a' ha
+        rl_step fih_sub with b' hb
+        rw [value_eq_eq hR ha hb]
+        exact RL.refl_ev _
+      case Tuple es =>
+        feqv_pre
+        rl_step (rl_list _ _ fih_list (by assumption)) with ws hws
+        exact Or.inr (ev_tuple hws)
+      case TupleSelect t i =>
+        feqv_pre
+        rl_step fih_sub with w hw
+        apply eqv_elim _ _ hw
+        case tuple => intro vs ws hvs; exact Or.inr (nth_rr _ _ _ hvs)
+        all_goals (intros; exact RL.refl_ev _)
+      case FiniteSet es base =>
+        feqv_pre
+        rl_step (rl_list _ _ fih_list (by assumption)) with ws hws
+        rl_step (Or.inr (set_insert_all_rr hR _ _ _ _ (show EVs [] [] from values_nil) hws))
+          with zs hz
+        exact Or.inr (ev_set hz)
+      case SetAdd a b =>
+        feqv_pre
+        rl_step (rl_set fih_sub) with s' hs'
+        rl_step fih_sub with w hw
+        rl_step (Or.inr (set_insert_rr hR (set_elems_ev hs') hw)) with zs hz
+        exact Or.inr (set_with_ev hs' hz)
+      case ElementOfSet a b =>
+        feqv_pre
+        rl_step fih_sub with w hw
+        rl_step (rl_set fih_sub) with s' hs'
+        rw [set_contains_eq hR (set_elems_ev hs') hw]
+        exact RL.refl_ev _
+      case SubsetOf a b =>
+        feqv_pre
+        rl_step (rl_set fih_sub) with s1 h1
+        rl_step (rl_set fih_sub) with s2 h2
+        rw [subset_eq hR (set_elems_ev h1) (set_elems_ev h2)]
+        exact RL.refl_ev _
+      case SetIntersection a b =>
+        feqv_pre
+        rl_step (rl_set fih_sub) with s1 h1
+        rl_step (rl_set fih_sub) with s2 h2
+        rl_step (Or.inr (set_filter_rr hR _ (set_elems_ev h2) _ _ (set_elems_ev h1))) with zs hz
+        exact Or.inr (set_with_ev h1 hz)
+      case SetDifference a b =>
+        feqv_pre
+        rl_step (rl_set fih_sub) with s1 h1
+        rl_step (rl_set fih_sub) with s2 h2
+        rl_step (Or.inr (set_filter_rr hR _ (set_elems_ev h2) _ _ (set_elems_ev h1))) with zs hz
+        exact Or.inr (set_with_ev h1 hz)
+      case SetUnion a b =>
+        feqv_pre
+        rl_step (rl_set fih_sub) with s1 h1
+        rl_step (rl_set fih_sub) with s2 h2
+        rl_step (Or.inr (set_insert_all_rr hR _ _ _ _ (set_elems_ev h1) (set_elems_ev h2)))
+          with zs hz
+        exact Or.inr (set_with_ev h1 hz)
+      case FiniteBag es base =>
+        feqv_pre
+        rl_step (rl_bag_entries hR _ _ _ _ fih_pairs (by assumption)
+          (show EB [] [] from bag_nil)) with zs hz
+        exact Or.inr (ev_bag hz)
+      case BagAdd a b =>
+        feqv_pre
+        rl_step (rl_bag fih_sub) with s' hs'
+        rl_step fih_sub with w hw
+        rw [bag_get_eq hR (bag_entries_eb hs') hw]
+        split
+        rotate_left
+        · exact Or.inr trivial
+        · exact Or.inr trivial
+        rl_step (Or.inr (bag_set_rr hR _ (bag_entries_eb hs') hw)) with zs hz
+        exact Or.inr (bag_with_ev hs' hz)
+      case MultiplicityInBag a b =>
+        feqv_pre
+        rl_step fih_sub with w hw
+        rl_step (rl_bag fih_sub) with s' hs'
+        rw [bag_get_eq hR (bag_entries_eb hs') hw]
+        exact RL.refl_ev _
+      case BagIntersection a b =>
+        feqv_pre
+        rl_step (rl_bag fih_sub) with s1 h1
+        rl_step (rl_bag fih_sub) with s2 h2
+        rl_step (Or.inr (bag_merge_rr hR _ (bag_entries_eb h2) _ _ _ _
+          (show EB [] [] from bag_nil) (bag_entries_eb h1))) with zs hz
+        exact Or.inr (bag_with_ev h1 hz)
+      case BagDifference a b =>
+        feqv_pre
+        rl_step (rl_bag fih_sub) with s1 h1
+        rl_step (rl_bag fih_sub) with s2 h2
+        rl_step (Or.inr (bag_merge_rr hR _ (bag_entries_eb h2) _ _ _ _
+          (show EB [] [] from bag_nil) (bag_entries_eb h1))) with zs hz
+        exact Or.inr (bag_with_ev h1 hz)
+      case BagUnion a b =>
+        feqv_pre
+        rl_step (rl_bag fih_sub) with s1 h1
+        rl_step (rl_bag fih_sub) with s2 h2
+        rl_step (Or.inr (bag_add_all_rr hR _ _ _ _ (bag_entries_eb h1) (bag_entries_eb h2)))
+          with zs hz
+        exact Or.inr (bag_with_ev h1 hz)
+      case FiniteMap es d kt vt =>
+        feqv_pre
+        rl_step (rl_map_entries hR _ _ _ _ fih_pairs (by assumption)
+          (show EM [] [] from map_nil)) with zs hz
+        rl_step fih_sub with d' hd
+        exact Or.inr (ev_map hz hd)
+      case MapApply m k =>
+        feqv_pre
+        rl_step fih_sub with m' hm
+        rl_step fih_sub with k' hk
+        apply eqv_elim _ _ hm
+        case scalar => rl_scalar_stuck
+        case map => intro kt vt xs ys d e hxs hde; exact Or.inr (map_get_rr hR hxs hk hde)
+        all_goals (intros; exact Or.inr trivial)
+      case MapUpdated m k v =>
+        feqv_pre
+        rl_step fih_sub with m' hm
+        rl_step fih_sub with k' hk
+        rl_step fih_sub with v' hv
+        apply eqv_elim _ _ hm
+        case scalar => rl_scalar_stuck
+        case map =>
+          intro kt vt xs ys d e hxs hde
+          dsimp only
+          rl_step (Or.inr (map_put_rr hR hxs hk hv)) with zs hz
+          exact Or.inr (ev_map hz hde)
+        all_goals (intros; exact Or.inr trivial)
+      case MapMerge mask m1 m2 =>
+        feqv_pre
+        rl_step (rl_set fih_sub) with ks' hks
+        rl_step fih_sub with m1' hm1
+        rl_step fih_sub with m2' hm2
+        apply eqv_elim _ _ hm1
+        case scalar => rl_scalar_stuck
+        case map =>
+          intro kt vt xs ys d e hxs hde
+          apply eqv_elim _ _ hm2
+          case scalar => rl_scalar_stuck
+          case map =>
+            intro kt2 vt2 xs2 ys2 d2 e2 hxs2 hde2
+            dsimp only
+            rl_step (Or.inr (map_without_rr hR (set_elems_ev hks) _ _ hxs2)) with rest hrest
+            rl_step (Or.inr (map_take_rr hR hxs hde _ _ _ _ hrest (set_elems_ev hks))) with zs hz
+            exact Or.inr (ev_map hz hde2)
+          all_goals (intros; exact Or.inr trivial)
+        all_goals (intros; exact Or.inr trivial)
+      case FPFMA rm e1 e2 e3 =>
+        feqv_pre
+        rl_step (rl_rm fih_sub) with m' hm
+        subst hm
+        rl_step' fih_sub with a a' ha
+        rl_step' fih_sub with b b' hb
+        rl_step' fih_sub with c c' hc
+        rl_scalar ha a a'
+        rl_scalar hb b b'
+        rl_scalar hc c c'
+        exact RL.refl_ev _
+      all_goals (feqv_pre; feqv_auto)
+    refine ⟨hE, ?_⟩
+    by_cases hf : propForm e = false
+    · have hf' : propForm f = false := by
+        obtain ⟨xs, hx, -⟩ := h
+        rw [← propForm_pair hx]; exact hf
+      rw [ftruthA_leaf _ _ _ _ _ _ hf, ftruthA_leaf _ _ _ _ _ _ hf']
+      refine rl_leafT hE fun t tys' vars u vars2 pairs hp hc => ?_
+      by_cases h0 : n ≤ 0
+      · rw [if_pos h0]; exact Or.inl rfl
+      · rw [if_neg h0, if_neg h0]
+        have hpu := propForm_pair hp
+        by_cases hpt : propForm t = true
+        · rw [if_pos hpt, if_pos (by rwa [← hpu])]
+          exact hpredT (by omega) t u [] vars vars2 tys' ⟨pairs, hp, Rel.of_captures hc⟩
+        · rw [if_neg hpt, if_neg (by rwa [← hpu])]
+          exact Or.inr trivial
+    · cases e <;> (try simp [propForm] at hf) <;> (try simp at hs)
+      case Forall ps b =>
+        have h0 := h
+        ftruth_pre
+        rename_i qs c
+        cases hA1 : A1 (.Env tys v1) ps b with
+        | none => exact Or.inl rfl
+        | some r =>
+          rw [hA rho v1 v2 tys ps qs b c r h0 hA1]
+          exact Or.inr rfl
+      case ExtEquals l r =>
+        ftruth_pre
+        rl_step' (ih l (by omega) _ _ _ _ _ h.1) with a a' ha
+        rl_step' (ih r (by omega) _ _ _ _ _ h.2) with b b' hb
+        by_cases hd : O.Det (.ext_equal P a b) (O.ext_equal P a b)
+        · obtain ⟨hd', he⟩ := hX.ext_equal a a' b b' ha hb hd
+          rw [dif_pos hd, dif_pos hd', he]
+          exact Or.inr rfl
+        · rw [dif_neg hd]
+          exact Or.inl rfl
+      case ExtElementOfSet l r =>
+        ftruth_pre
+        rename_i l' r'
+        rl_step' (ih l (by omega) l' _ _ _ _ h.1) with a a' ha
+        rcases ih r (by omega) r' _ _ _ _ h.2 with h0 | hS
+        · rw [h0]; exact Or.inl rfl
+        cases hr : fevalA A1 Gr O P n (.Env tys v1) r <;>
+          cases hr' : fevalA A2 Gr O P n (.Env tys v2) r' <;>
+          rw [hr, hr'] at hS <;> simp only [RR] at hS
+        · rename_i v w
+          apply eqv_elim _ _ hS
+          case scalar => rl_scalar_stuck
+          case set =>
+            intro t xs ys hxy
+            dsimp only
+            by_cases hd : ExtMemDet O P xs a
+            · obtain ⟨hd', he⟩ := ext_mem_rl hX ha xs ys hxy hd
+              rw [dif_pos hd, dif_pos hd', he]
+              exact Or.inr rfl
+            · rw [dif_neg hd]
+              exact Or.inl rfl
+          all_goals (intros; exact Or.inr trivial)
+        · exact Or.inr trivial
+        · exact Or.inl rfl
+      case ExtSubsetOf l r =>
+        ftruth_pre
+        rename_i l' r'
+        rcases ih l (by omega) l' _ _ _ _ h.1 with h0 | hL
+        · rw [h0]; exact Or.inl rfl
+        cases hl : fevalA A1 Gr O P n (.Env tys v1) l <;>
+          cases hl' : fevalA A2 Gr O P n (.Env tys v2) l' <;>
+          rw [hl, hl'] at hL <;> simp only [RR] at hL
+        · rename_i v w
+          apply eqv_elim _ _ hL
+          case scalar => rl_scalar_stuck
+          case set =>
+            intro t xs xs' hxx
+            dsimp only
+            rcases ih r (by omega) r' _ _ _ _ h.2 with h0 | hS
+            · rw [h0]; exact Or.inl rfl
+            cases hr : fevalA A1 Gr O P n (.Env tys v1) r <;>
+              cases hr' : fevalA A2 Gr O P n (.Env tys v2) r' <;>
+              rw [hr, hr'] at hS <;> simp only [RR] at hS
+            · rename_i v2 w2
+              apply eqv_elim _ _ hS
+              case scalar => rl_scalar_stuck
+              case set =>
+                intro t2 ys ys' hyy
+                dsimp only
+                by_cases hd : ExtSubDet O P xs ys
+                · obtain ⟨hd', he⟩ := ext_sub_rl hX hyy xs xs' hxx hd
+                  rw [dif_pos hd, dif_pos hd', he]
+                  exact Or.inr rfl
+                · rw [dif_neg hd]
+                  exact Or.inl rfl
+              all_goals (intros; exact Or.inr trivial)
+            · exact Or.inr trivial
+            · exact Or.inl rfl
+          all_goals (intros; exact Or.inr trivial)
+        · exact Or.inr trivial
+        · exact Or.inl rfl
+      all_goals (ftruth_pre; (try casesm* _ ∧ _); ftruth_auto)
+
+end
+
+theorem feval_respects_k {A1 A2 : Asm} {Gr : Graph} {O : Oracle} {P : Program}
+    (hR : O.Respects) (hG : GraphRespects Gr) (hA : AsmRespects A1 A2) (hX : ExtRespects O P) :
+    ∀ (k : Nat) (n : Int), n.toNat ≤ k → ∀ (e f : Expr) (rho : List IdPair)
+      (v1 v2 : List Binding) (tys : List TypeBinding), G rho v1 v2 (pair_expr rho e f) →
+      RL EV (fevalA A1 Gr O P n (.Env tys v1) e) (fevalA A2 Gr O P n (.Env tys v2) f) ∧
+      RL Eq (ftruthA A1 Gr O P n (.Env tys v1) e) (ftruthA A2 Gr O P n (.Env tys v2) f)
+  | 0, _, _ => feval_step hR hG hA hX fun h => absurd h (by omega)
+  | k + 1, n, _ => feval_step hR hG hA hX fun _ => feval_respects_k hR hG hA hX k (n - 1) (by omega)
+
+/-- Equivalent closures have equivalent results on equivalent arguments, or the first is out of
+fuel. -/
+theorem fapply_respects {A1 A2 : Asm} {Gr : Graph} {O : Oracle} {P : Program}
+    (hR : O.Respects) (hG : GraphRespects Gr) (hA : AsmRespects A1 A2) (hX : ExtRespects O P)
+    (n : Int) {f g : Value} {vs ws : List Value} (hf : EV f g) (hv : EVs vs ws) :
+    RL EV (fapplyA A1 Gr O P n f vs) (fapplyA A2 Gr O P n g ws) :=
+  fapply_rl (fun _ e f rho v1 v2 tys hm =>
+    (feval_respects_k hR hG hA hX _ (n - 1) (Nat.le_refl _) e f rho v1 v2 tys hm).1) hf hv
+
+/-! ## The truth of quantifiers -/
+
+section
+variable {Gr : Graph} {O : Oracle} {P : Program}
+
+/-- The types of the parameters of two matching quantifiers, read in the environments that they
+capture. -/
+theorem params_ev {rho : List IdPair} {v1 v2 : List Binding} (tys : List TypeBinding)
+    {ps qs : List Param} {b c : Expr} (hm : G rho v1 v2 (pair_expr rho (.Forall ps b) (.Forall qs c))) :
+    EV (.PropV (.Forall ps (.BooleanLiteral true))
+        (capture (.Env tys v1) (.Forall ps (.BooleanLiteral true))))
+      (.PropV (.Forall qs (.BooleanLiteral true))
+        (capture (.Env tys v2) (.Forall qs (.BooleanLiteral true)))) := by
+  have hm' : G rho v1 v2 (join_pairs (pair_params rho ps qs)
+      (pair_expr (bind_pairs ps qs rho) b c)) := hm
+  obtain ⟨⟨xs, hxs, hrel⟩, -⟩ := G.join_iff.1 hm'
+  refine prop_ev tys ?_
+  show G rho v1 v2 (join_pairs (pair_params rho ps qs)
+    (pair_expr (bind_pairs ps qs rho) (.BooleanLiteral true) (.BooleanLiteral true)))
+  refine G.join_iff.2 ⟨⟨xs, hxs, hrel⟩, ⟨[], ?_, hrel.mono fun q hq => by cases hq⟩⟩
+  unfold pair_expr
+  simp
+
+/-- Where the truth of quantifiers at a depth says something of a quantifier, `asmC` says the
+same of a quantifier that matches it. -/
+theorem asmD_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
+    (hX : ExtRespects O P) (hT : TypesRespect O P) :
+    ∀ d : Depth, AsmRespects (asmD Gr O P d) (asmC Gr O P) := by
+  intro d
+  induction d with
+  | zero => intro rho v1 v2 tys ps qs b c r _ hr; simp [asmD] at hr
+  | node g ih =>
+    intro rho v1 v2 tys ps qs b c r hm hr
+    obtain ⟨hw, hcase⟩ := asmD_node_inv hr
+    have hPv := params_ev tys hm
+    have hw' : ∀ vs, O.WF (.params_have_types P
+        (capture (.Env tys v2) (.Forall qs (.BooleanLiteral true))) vs qs) :=
+      fun vs => (hT _ _ ps qs vs hPv).1 (hw vs)
+    -- the instances of the quantifiers at the same values
+    have hinst : ∀ vs m r', ftinstanceA (asmD Gr O P (g (capture (.Env tys v1) (.Forall ps b)) ps b vs))
+        Gr O P m (capture (.Env tys v1) (.Forall ps b)) ps vs b = .Ok r' →
+        ftinstance Gr O P m (capture (.Env tys v2) (.Forall qs c)) qs vs c = .Ok r' := by
+      intro vs m r' hi
+      have hEv := prop_ev tys hm
+      simp only [capture] at hEv hi ⊢
+      obtain ⟨pairs, hj, hc⟩ := prop_inv hEv
+      simp only [pair_expr] at hj
+      obtain ⟨xs, ys, hxs, hys, rfl⟩ := join_some hj
+      have hlen := params_length hxs
+      unfold ftinstanceA at hi ⊢
+      rcases bind_cases (param_ids ps) vs with ⟨bs, hb, hl⟩ | ⟨hb, hl⟩
+      · rcases bind_cases (param_ids qs) vs with ⟨bs', hb', hl'⟩ | ⟨hb', hl'⟩
+        · rw [hb] at hi
+          rw [hb']
+          dsimp only at hi ⊢
+          have hrel := ((Rel.of_captures hc).binds ps qs vs vs bs bs' hb hb'
+            (values_refl' vs)).right
+          have := (feval_respects_k hR hG (ih _ _ _ _) hX _ m (Nat.le_refl _) b c _ _ _ tys
+            ⟨ys, hys, hrel⟩).2
+          obtain ⟨r'', hs, rfl⟩ := this.ok hi
+          exact hs
+        · omega
+      · rw [hb] at hi; cases hi
+    rcases hcase with ⟨rfl, vs, hpt, m, hi⟩ | ⟨rfl, ht⟩
+    · refine (asmC_false_iff hO).2 ⟨hw', vs, ?_, m, hinst vs m false hi⟩
+      rw [← (hT _ _ ps qs vs hPv).2]; exact hpt
+    · refine (asmC_true_iff hO).2 ⟨hw', fun vs hpt2 => ?_⟩
+      obtain ⟨m, hm'⟩ := ht vs (by rw [(hT _ _ ps qs vs hPv).2]; exact hpt2)
+      exact ⟨m, hinst vs m true hm'⟩
+
+/-- The truth of quantifiers says the same of matching quantifiers. -/
+theorem asmC_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
+    (hX : ExtRespects O P) (hT : TypesRespect O P) : AsmRespects (asmC Gr O P) (asmC Gr O P) :=
+  asmD_respects hO hR hG hX hT (dstar Gr O P)
+
+end
+
+/-! ## Closures of one class -/
+
+/-- What `fapply G O P` needs to give results of one class to closures of one class. -/
+structure FRespects (Gr : Graph) (O : Oracle) (P : Program) : Prop where
+  sound : O.Sound
+  oracle : O.Respects
+  graph : GraphRespects Gr
+  ext : ExtRespects O P
+  types : TypesRespect O P
+
+section
+variable {Gr : Graph} {O : Oracle} {P : Program}
+
+/-- Equivalent closures applied with `fapply` to equivalent arguments have equivalent results, or
+the first is out of fuel. -/
+theorem fapply_ev (h : FRespects Gr O P) (n : Int) {f g : Value} {vs ws : List Value}
+    (hf : EV f g) (hv : EVs vs ws) : RL EV (fapply Gr O P n f vs) (fapply Gr O P n g ws) :=
+  fapply_respects h.oracle h.graph (asmC_respects h.sound h.oracle h.graph h.ext h.types) h.ext n
+    hf hv
+
+/-- Closures of one class applied with `fapply` to values give results of one class, at the same
+fuel. -/
+theorem fapply_same (h : FRespects Gr O P) {f g : Value} (hfg : Inox.Classes.Same f g) :
+    (∀ n vs a, fapply Gr O P n f vs = .Ok a →
+      ∃ a', fapply Gr O P n g vs = .Ok a' ∧ Inox.Classes.Same a a') ∧
+    (∀ n vs a, fapply Gr O P n g vs = .Ok a →
+      ∃ a', fapply Gr O P n f vs = .Ok a' ∧ Inox.Classes.Same a a') := by
+  induction hfg with
+  | step hab =>
+    refine ⟨fun n vs r hr => ?_, fun n vs r hr => ?_⟩
+    · obtain ⟨r', h1, h2⟩ := (fapply_ev h n hab (values_refl' vs)).ok hr
+      exact ⟨r', h1, .step h2⟩
+    · obtain ⟨r', h1, h2⟩ := (fapply_ev h n (eqv_symm hab) (values_refl' vs)).ok hr
+      exact ⟨r', h1, .step h2⟩
+  | symm _ ih => exact ⟨ih.2, ih.1⟩
+  | trans _ _ ih1 ih2 =>
+    refine ⟨fun n vs r hr => ?_, fun n vs r hr => ?_⟩
+    · obtain ⟨r1, h1, s1⟩ := ih1.1 n vs r hr
+      obtain ⟨r2, h2, s2⟩ := ih2.1 n vs r1 h1
+      exact ⟨r2, h2, .trans s1 s2⟩
+    · obtain ⟨r1, h1, s1⟩ := ih2.2 n vs r hr
+      obtain ⟨r2, h2, s2⟩ := ih1.2 n vs r1 h1
+      exact ⟨r2, h2, .trans s1 s2⟩
+
+end
+
+end Inox.FEquivalent
