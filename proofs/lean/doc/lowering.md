@@ -276,7 +276,11 @@ The reader makes a call of a function whose body is a quantifier a proposition w
 occurs (`propify` for every input, with `isProp` knowing the functions that are propositions), so
 `(and (isCommutative f) …)` is a `PropAnd` and the input's quantified constraints have a truth.
 
-Then `lowerCheck` checks
+`lowerCheck` is the link check (`linkCheckWith`) where every expression of the query is the
+conjunct `lowerC` gives (`lowerOk`) and nothing else of `qArms`, and `lower_solution` is the input
+half under it (`linkCheckWith_mono`, `input_link_model`). What remains of `linkCheckWith` names
+the functions and the variables of the query, and goes away with the types and the intended
+model of function values. Eventually `lowerCheck` checks
 `r.query = R.final.flatMap lowerC` in the order of the templates. The function bodies are checked
 the same way: each equation of the query is the lowering of the function of the input that the
 witness names, at its instance.
