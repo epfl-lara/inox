@@ -896,8 +896,42 @@ def main (args : List String) : IO UInt32 := do
           -- the facts that the rules theorem in the intended model leaves to trust
           let ax := Std.HashSet.ofList (Inox.Sources.axiomFacts r)
           let ri := Std.HashSet.ofList riL
-          let left := r.facts.filter fun t => !(src.contains t || ax.contains t || ri.contains t)
-          IO.println s!"  rulesI: {r.facts.length - left.length} of {r.facts.length} facts covered"
+          -- `enablesI`, reading the paths and the calls of all the steps once
+          let p := Inox.Rules.pathsSemP (pathsOf r) (Inox.Rules.allTargets r) r.fresh
+          let J := Inox.Rules.candsOf (Inox.Rules.startCands r) (Inox.Rules.allTargets r) r.fresh
+          let enI := fun t => Inox.Rules.cyclicFactQ r p J (Inox.Rules.startCands r)
+            (Inox.Rules.allTargets r) t
+          -- `clausesI`, with the table of the clauses of the steps built once
+          let qiL := r.facts.filter (Inox.Rules.queryI r)
+          let qi := Std.HashSet.ofList qiL
+          let cov := fun t => src.contains t || ri.contains t || enI t || qi.contains t
+          let C := (Inox.Extend.extend r.base r.fresh ++ r.facts.filter cov).map __eo_to_smt ++
+            Inox.Rules.guardedTrueD r ++
+            exhaustClauses (dataOf r) ((r.base ++ r.facts).map __eo_to_smt) ++ valueClauses r ++
+            substClauses r cov ++
+            witClausesV r (dataOf r) (sigsR r)
+              (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) true
+          let ce := Inox.entailCache [] C r.baseLits
+          let left := (r.facts.zip r.kinds).filter fun (t, _) =>
+            !(src.contains t || ax.contains t || ri.contains t || enI t || qi.contains t ||
+              ce.entailedBy (__eo_to_smt t) || guardedSubst r.fresh C r.baseLits t ||
+              plainSubst r.fresh C r.baseLits t)
+          let kinds := (left.map (·.2.1)).eraseDups
+          let counts := kinds.map fun k => s!"{k} {left.countP (·.2.1 == k)}"
+          IO.println (s!"  rulesI: {r.facts.length - left.length} of {r.facts.length} facts covered, " ++
+            s!"leaving [{", ".intercalate counts}]")
+          -- with the clauses of the closures of the lambdas of the query (`coveredIL`)
+          let LX := Inox.Rules.lamClausesI r
+          if !LX.isEmpty then
+            let CL := C ++ LX
+            let ceL := Inox.entailCache [] CL r.baseLits
+            let leftL := left.filter fun (t, _) =>
+              !(ceL.entailedBy (__eo_to_smt t) || guardedSubst r.fresh CL r.baseLits t ||
+                plainSubst r.fresh CL r.baseLits t)
+            let kindsL := (leftL.map (·.2.1)).eraseDups
+            let countsL := kindsL.map fun k => s!"{k} {leftL.countP (·.2.1 == k)}"
+            IO.println (s!"  rulesL: {r.facts.length - leftL.length} of {r.facts.length} facts covered, " ++
+              s!"leaving [{", ".intercalate countsL}]")
       if !ok then
         if let some d := terms? then
           if let some (_, why) := appliesTr d then
