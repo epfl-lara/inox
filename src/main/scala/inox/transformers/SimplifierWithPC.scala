@@ -339,8 +339,9 @@ trait SimplifierWithPC extends Transformer { self =>
       // fails, such as one of a constructor that the invariant doesn't constrain
       val pure = newAdt match {
         case newAdt @ ADT(_, _, args) if newAdt.getConstructor.sort.hasInvariant =>
-          val fields = (newAdt.getConstructor.fields zip args).map { (vd, arg) =>
-            if (isValue(arg)) arg else Variable.fresh(vd.id.name, vd.getType, true)
+          // the fields are pure, so that the invariant doesn't check the purity of nested values again
+          val fields = (newAdt.getConstructor.fields zip args zip pargs).map { case ((vd, arg), parg) =>
+            if (parg && isValue(arg)) arg else Variable.fresh(vd.id.name, vd.getType, true)
           }
           // with the comparisons of integer literals, such as that of a count with zero, decided
           def decided(c: Expr): Boolean = simplifyByConstructors(exprOps.postMap {
@@ -350,7 +351,7 @@ trait SimplifierWithPC extends Transformer { self =>
             case LessThan(IntegerLiteral(a), IntegerLiteral(b)) => Some(BooleanLiteral(a < b))
             case _ => None
           } (c)) == BooleanLiteral(true)
-          constructionInvariant(ADT(id, tps, fields)).forall(decided)
+          constructionInvariant(ADT(id, tps, fields), pureFields = true).forall(decided)
         case _ => !isImpureExpr(newAdt)
       }
       (newAdt, pargs.foldLeft(opts.assumeChecked || pure)(_ && _))

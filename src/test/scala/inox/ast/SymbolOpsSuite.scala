@@ -88,6 +88,27 @@ class SymbolOpsSuite extends AnyFunSuite with DatastructureUtils {
     assert(!local.isPure(ADT(boxID, Seq(), Seq(IntegerLiteral(1), x)))(using unchecked))
   }
 
+  test("The purity of nested constructions with an invariant takes linear time") {
+    val unchecked = solvers.PurityOptions.unchecked
+    // lists of non-negative integers, as the strings of the string encoder
+    val (natsID, nilID, natConsID, natsInvID) =
+      (FreshIdentifier("Nats"), FreshIdentifier("NatNil"), FreshIdentifier("NatCons"), FreshIdentifier("nats_inv"))
+    val (natHead, natTail) = (FreshIdentifier("head"), FreshIdentifier("tail"))
+    val nats = mkSort(natsID, HasADTInvariant(natsInvID))() { _ => Seq(
+      (nilID, Seq()),
+      (natConsID, Seq(ValDef(natHead, IntegerType()), ValDef(natTail, T(natsID)())))) }
+    val natsInv = mkFunDef(natsInvID)() { _ => (Seq("l" :: T(natsID)()), BooleanType(), {
+      case Seq(l) => l.is(natConsID) ==> (l.getField(natHead) >= E(BigInt(0))) }) }
+    val local = baseSymbols.withSorts(Seq(nats)).withFunctions(Seq(natsInv))
+    def list(n: Int, last: Expr): Expr =
+      (1 to n).foldRight(last)((i, tl) => ADT(natConsID, Seq(), Seq(IntegerLiteral(i), tl)))
+    // each construction once checked its tail again, which took 2^n steps (20 s here)
+    val start = System.nanoTime
+    assert(local.isPure(list(20, ADT(nilID, Seq(), Seq())))(using unchecked))
+    assert(!local.isPure(list(20, ADT(natConsID, Seq(), Seq(IntegerLiteral(-1), ADT(nilID, Seq(), Seq())))))(using unchecked))
+    assert(System.nanoTime - start < 5e9, "took more than 5 s")
+  }
+
   test("Transformations and searches with path conditions") {
     val e = IfExpr(b, Plus(x, IntegerLiteral(1)), x)
     val swapped = transformWithOps(e)(
