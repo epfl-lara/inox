@@ -902,12 +902,18 @@ def main (args : List String) : IO UInt32 := do
           let enI := fun t => Inox.Rules.cyclicFactQ r p J (Inox.Rules.startCands r)
             (Inox.Rules.allTargets r) t
           -- `clausesI`, with the table of the clauses of the steps built once
-          let ce := Inox.entailCache [] ((Inox.Extend.extend r.base r.fresh ++
-              r.facts.filter fun t => src.contains t || ri.contains t || enI t).map __eo_to_smt)
-            r.baseLits
+          let cov := fun t => src.contains t || ri.contains t || enI t
+          let C := (Inox.Extend.extend r.base r.fresh ++ r.facts.filter cov).map __eo_to_smt ++
+            Inox.Rules.guardedTrueD r ++
+            exhaustClauses (dataOf r) ((r.base ++ r.facts).map __eo_to_smt) ++ valueClauses r ++
+            substClauses r cov ++
+            witClausesV r (dataOf r) (sigsR r)
+              (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) true
+          let ce := Inox.entailCache [] C r.baseLits
           let left := (r.facts.zip r.kinds).filter fun (t, _) =>
             !(src.contains t || ax.contains t || ri.contains t || enI t ||
-              ce.entailedBy (__eo_to_smt t))
+              ce.entailedBy (__eo_to_smt t) || guardedSubst r.fresh C r.baseLits t ||
+              plainSubst r.fresh C r.baseLits t)
           let kinds := (left.map (·.2.1)).eraseDups
           let counts := kinds.map fun k => s!"{k} {left.countP (·.2.1 == k)}"
           IO.println (s!"  rulesI: {r.facts.length - left.length} of {r.facts.length} facts covered, " ++
