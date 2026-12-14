@@ -896,8 +896,17 @@ def main (args : List String) : IO UInt32 := do
           -- the facts that the rules theorem in the intended model leaves to trust
           let ax := Std.HashSet.ofList (Inox.Sources.axiomFacts r)
           let ri := Std.HashSet.ofList riL
-          let left := r.facts.filter fun t => !(src.contains t || ax.contains t || ri.contains t)
-          IO.println s!"  rulesI: {r.facts.length - left.length} of {r.facts.length} facts covered"
+          -- `enablesI`, reading the paths and the calls of all the steps once
+          let p := Inox.Rules.pathsSemP (pathsOf r) (Inox.Rules.allTargets r) r.fresh
+          let J := Inox.Rules.candsOf (Inox.Rules.startCands r) (Inox.Rules.allTargets r) r.fresh
+          let enI := fun t => Inox.Rules.cyclicFactQ r p J (Inox.Rules.startCands r)
+            (Inox.Rules.allTargets r) t
+          let left := (r.facts.zip r.kinds).filter fun (t, _) =>
+            !(src.contains t || ax.contains t || ri.contains t || enI t)
+          let kinds := (left.map (·.2.1)).eraseDups
+          let counts := kinds.map fun k => s!"{k} {left.countP (·.2.1 == k)}"
+          IO.println (s!"  rulesI: {r.facts.length - left.length} of {r.facts.length} facts covered, " ++
+            s!"leaving [{", ".intercalate counts}]")
       if !ok then
         if let some d := terms? then
           if let some (_, why) := appliesTr d then
