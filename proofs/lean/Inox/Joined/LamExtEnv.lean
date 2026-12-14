@@ -5,9 +5,11 @@ import Inox.Joined.LamExtCodes
 
 A closure that captures integers and function values of integers and Booleans, and the closure
 of the same lambda in the environment where each function value is replaced by a value of its
-code, capture environments of `IBRel` either way, in a program that compares functions by their
-values (`ext_env_rel`): the replaced function values have the values of the captured ones
-(`ext_decode_ib`).
+code: in a program that compares functions by their values, the second environment gives its
+integer variables integers and its function variables values whose results at integers and
+Booleans are of their types, as the first does (`ext_env_rel`), since the replaced function values
+have the results of the captured ones (`ext_decode_ib`). `Joined/LamFCongr.lean` relates the two
+environments (`ext_env_frel`).
 -/
 
 namespace Inox.Joined
@@ -46,19 +48,15 @@ def ExtCap (O : Oracle) (P : Program) (τ : Id → Ty) (u d : Value) (x : Id) : 
     (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P n u xs = .Ok r → IBV U r) ∧
     lamCode O P d = lamCode O P u
 
-/-- The environments that a term captures from bindings of `ExtCap` of the variables `as` are of
-`IBRel` either way, the second of `IBEnv` where the first is, and of `IBFEnv`. -/
+/-- The environment that a term captures from the second bindings of `ExtCap` of the variables
+`as` is of `IBEnv` where the first is, and of `IBFEnv`. -/
 theorem ext_env_rel (hO : O.Sound) (hX : IsExt P) {τ : Id → Ty} {as : List (Id × Id)} {e : Expr}
     {l1 l2 : List Binding}
     (hl : ∀ p ∈ as, ∃ u d, lookup_var l1 p.1 = .Ok u ∧ lookup_var l2 p.1 = .Ok d ∧
       ExtCap O P τ u d p.1)
     (hE1 : IBEnv (as.map fun p => (p.1, τ p.1)) (sort_bindings (trim_vars e [] l1))) :
     IBEnv (as.map fun p => (p.1, τ p.1)) (sort_bindings (trim_vars e [] l2)) ∧
-    IBFEnv O P (as.map fun p => (p.1, τ p.1)) (sort_bindings (trim_vars e [] l2)) ∧
-    IBRel O P (as.map fun p => (p.1, τ p.1)) (sort_bindings (trim_vars e [] l1))
-      (sort_bindings (trim_vars e [] l2)) ∧
-    IBRel O P (as.map fun p => (p.1, τ p.1)) (sort_bindings (trim_vars e [] l2))
-      (sort_bindings (trim_vars e [] l1)) := by
+    IBFEnv O P (as.map fun p => (p.1, τ p.1)) (sort_bindings (trim_vars e [] l2)) := by
   have var : ∀ {x T}, ibVarTy (as.map fun p => (p.1, τ p.1)) x = some T →
       τ x = T ∧ ∃ u d, lookup_var l1 x = .Ok u ∧ lookup_var l2 x = .Ok d ∧ ExtCap O P τ u d x := by
     intro x T hx
@@ -72,9 +70,7 @@ theorem ext_env_rel (hO : O.Sound) (hX : IsExt P) {τ : Id → Ty} {as : List (I
     rcases hc with ⟨hi, -⟩ | ⟨Ts', U', hT', -, hA, hF, hc⟩
     · rw [hT] at hi; cases hi
     · rw [hT] at hT'; cases hT'; exact ⟨hA, hF, hc⟩
-  refine ⟨fun x T hx hib w hw => ?_, fun x Ts U hx hU w hw n xs r hxs hr => ?_,
-    ⟨fun x T hx hib w hw => ?_, fun x Ts U hx hU w hw => ?_⟩,
-    ⟨fun x T hx hib w hw => ?_, fun x Ts U hx hU w hw => ?_⟩⟩
+  refine ⟨fun x T hx hib w hw => ?_, fun x Ts U hx hU w hw n xs r hxs hr => ?_⟩
   · obtain ⟨hfr, hw⟩ := lookup_trim_ok hw
     obtain ⟨hT, u, d, h1, h2, hc⟩ := var hx
     rw [h2] at hw; cases hw
@@ -86,31 +82,5 @@ theorem ext_env_rel (hO : O.Sound) (hX : IsExt P) {τ : Id → Ty} {as : List (I
     rw [h2] at hw; cases hw
     obtain ⟨hA, hF, hc⟩ := fnOf hT hc
     exact (ext_decode_ib hO hX hA hF hc).1 n xs r hxs hr
-  · obtain ⟨hfr, hw⟩ := lookup_trim_ok hw
-    obtain ⟨hT, u, d, h1, h2, hc⟩ := var hx
-    rw [h1] at hw; cases hw
-    rw [Inox.Canon.lookup_sort_trim hfr l2, h2]
-    rcases hc with ⟨-, rfl⟩ | ⟨Ts, U, hTf, -⟩
-    · rfl
-    · rw [hTf] at hT; subst hT; simp [isIB] at hib
-  · obtain ⟨hfr, hw⟩ := lookup_trim_ok hw
-    obtain ⟨hT, u, d, h1, h2, hc⟩ := var hx
-    rw [h1] at hw; cases hw
-    obtain ⟨hA, hF, hc⟩ := fnOf hT hc
-    exact ⟨d, by rw [Inox.Canon.lookup_sort_trim hfr l2, h2],
-      fun n xs r hxs hr => (ext_decode_ib hO hX hA hF hc).2.1 n xs r hxs hr⟩
-  · obtain ⟨hfr, hw⟩ := lookup_trim_ok hw
-    obtain ⟨hT, u, d, h1, h2, hc⟩ := var hx
-    rw [h2] at hw; cases hw
-    rw [Inox.Canon.lookup_sort_trim hfr l1, h1]
-    rcases hc with ⟨-, rfl⟩ | ⟨Ts, U, hTf, -⟩
-    · rfl
-    · rw [hTf] at hT; subst hT; simp [isIB] at hib
-  · obtain ⟨hfr, hw⟩ := lookup_trim_ok hw
-    obtain ⟨hT, u, d, h1, h2, hc⟩ := var hx
-    rw [h2] at hw; cases hw
-    obtain ⟨hA, hF, hc⟩ := fnOf hT hc
-    exact ⟨u, by rw [Inox.Canon.lookup_sort_trim hfr l1, h1],
-      fun n xs r hxs hr => (ext_decode_ib hO hX hA hF hc).2.2 n xs r hxs hr⟩
 
 end Inox.Joined

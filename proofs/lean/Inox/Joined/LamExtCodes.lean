@@ -1,4 +1,4 @@
-import Inox.Joined.LamCongr
+import Inox.Joined.LamSafe
 import Inox.Joined.PropCodes
 
 /-!
@@ -6,9 +6,9 @@ import Inox.Joined.PropCodes
 
 In a program that compares functions by their values, `lamCode` codes closures of integer and
 Boolean parameters with integer or Boolean values by their values (`arep`). A value of the code of
-such a closure has its values (`ext_decode_agrees`), and the closures of a lambda of `ibTyS` that
-capture function values of the same values have the same values (`apply_ib_congr`), so they have
-the same code (`lamCode_ib_congr`).
+such a closure has its values (`ext_decode_agrees`), and eventually its results at integers and
+Booleans (`ext_decode_ib`). The closures of a lambda whose body is of `ibTy` give integers or
+Booleans there (`lam_ib_result`).
 -/
 
 namespace Inox.Joined
@@ -16,31 +16,6 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Classes
 
 variable {O : Oracle} {P : Program}
-
-/-- The closures of a lambda of `ibTyS` that capture environments of `IBRel` eventually have the
-values of the first at integers and Booleans of the types of its parameters. -/
-theorem apply_ib_congr (hO : O.Sound) {Γ : List (Id × Ty)} {Ts : List Ty} {U : Ty}
-    {ps : List Param} {b : Expr} {vs1 vs2 : List Binding}
-    (hU : ibTyS (ibCtx (param_ids ps) Ts ++ Γ) b = some (baseTy U))
-    (hE : IBEnv Γ vs1) (hF : IBFEnv O P Γ vs1) (hR : IBRel O P Γ vs1 vs2)
-    (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T)) {xs : List Value}
-    (hxs : List.Forall₂ (fun x T => IBV (baseTy T) x) xs Ts) {n : Int} {r : Value}
-    (h : apply O P n (.ClosureV ps b (.Env [] vs1)) xs = .Ok r) :
-    ∃ N, ∀ m, N ≤ m → apply O P m (.ClosureV ps b (.Env [] vs2)) xs = .Ok r := by
-  have hl : xs.length = Ts.length := List.Forall₂.length_eq hxs
-  rw [apply] at h
-  split at h
-  · cases h
-  · rename_i hn
-    split at h
-    · rename_i bs hbs
-      obtain ⟨N, hN⟩ := ib_congr_s hO _ b (Nat.lt_succ_self _) _ _ hU [] _ _
-        (ibEnv_bindV hE hxs hbs) (ibfEnv_bind hF hTs hl hbs) (ibRel_bind hR hTs hl hbs) _ r h
-      refine ⟨max (N + 1) 1, fun m hm => ?_⟩
-      rw [apply, dif_neg (by omega), hbs]
-      exact hN (m - 1) (by omega)
-    · cases h
-    · cases h
 
 /-- The values of a closure of a lambda of `ibTy` at integers and Booleans of the types of its
 parameters are of the type of its body. -/
@@ -147,54 +122,5 @@ theorem ext_decode_ib (hO : O.Sound) (hE : IsExt P) {Ts : List Ty} {U : Ty} {w d
     exact hF m xs r hxs hm
   · exact ev ((hag xs (have_types_of_ibv hO noEnv hxs) r).2 ⟨n, hr⟩)
   · exact ev ((hag xs (have_types_of_ibv hO noEnv hxs) r).1 ⟨n, hr⟩)
-
-/-- In a program that compares functions by their values, the closures of a lambda of `ibTyS`
-of integer and Boolean parameters that capture environments of `IBRel` either way have the same
-code. -/
-theorem lamCode_ib_congr (hO : O.Sound) (hX : IsExt P) {Γ : List (Id × Ty)} {Ts : List Ty}
-    {U : Ty} {ps : List Param} {b : Expr} {vs1 vs2 : List Binding}
-    (hpi : ∀ T ∈ param_types ps, intOrBool T = true)
-    (hpe : erase_all (param_types ps) = erase_all Ts)
-    (hU : ibTyS (ibCtx (param_ids ps) Ts ++ Γ) b = some (baseTy U))
-    (hE1 : IBEnv Γ vs1) (hF1 : IBFEnv O P Γ vs1) (hE2 : IBEnv Γ vs2) (hF2 : IBFEnv O P Γ vs2)
-    (hR12 : IBRel O P Γ vs1 vs2) (hR21 : IBRel O P Γ vs2 vs1)
-    (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T)) :
-    lamCode O P (.ClosureV ps b (.Env [] vs1)) = lamCode O P (.ClosureV ps b (.Env [] vs2)) := by
-  have hA := ib_erase_all _ hpi
-  have hU' := ibTyS_ibTy hU
-  have hab : ∀ vs, IBEnv Γ vs → IBFEnv O P Γ vs →
-      ABase O P (erase_all (param_types ps)) (.ClosureV ps b (.Env [] vs)) := by
-    intro vs hE hF
-    refine ⟨hA, by simp [ptypes, env_types, resolve_all_empty hO], fun xs hxs a ⟨n, ha⟩ => ?_⟩
-    have := lam_ib_result hO hpi hpe hU' hE hF hTs hxs ha
-    generalize baseTy U = B at this
-    cases B <;> cases a <;> simp_all [IBV, BaseV]
-  have has : ∀ vs vs', IBEnv Γ vs → IBFEnv O P Γ vs → IBRel O P Γ vs vs' → ∀ xs,
-      O.have_types P noEnv xs (erase_all (param_types ps)) = true → ∀ a,
-      Inox.Bridge.Has O P (.ClosureV ps b (.Env [] vs)) xs a →
-      Inox.Bridge.Has O P (.ClosureV ps b (.Env [] vs')) xs a := by
-    intro vs vs' hE hF hR xs hxs a ⟨n, ha⟩
-    obtain ⟨N, hN⟩ := apply_ib_congr hO hU hE hF hR hTs (args_ib hO hpi hpe hxs) ha
-    exact ⟨N, hN N le_rfl⟩
-  have alike : ∀ vs vs', IBEnv Γ vs → IBFEnv O P Γ vs → IBEnv Γ vs' → IBFEnv O P Γ vs' →
-      IBRel O P Γ vs vs' → IBRel O P Γ vs' vs →
-      Alike O P noEnv (erase_all (param_types ps)) (.ClosureV ps b (.Env [] vs))
-        (.ClosureV ps b (.Env [] vs')) := by
-    intro vs vs' hE hF hE' hF' hR hR' xs hxs
-    by_cases hx : ∃ a, Inox.Bridge.Has O P (.ClosureV ps b (.Env [] vs)) xs a
-    · obtain ⟨a, ha⟩ := hx
-      exact .inr ⟨a, a, ha, has vs vs' hE hF hR xs hxs a ha,
-        (value_eq_base' hO ((hab vs hE hF).2.2 xs hxs a ha) a).2 rfl⟩
-    · exact .inl ⟨fun a ha => hx ⟨a, ha⟩,
-        fun a ha => hx ⟨a, has vs' vs hE' hF' hR' xs hxs a ha⟩⟩
-  have h1 := hab vs1 hE1 hF1
-  have h2 := hab vs2 hE2 hF2
-  have hs : ASame O P (lamNorm P (.ClosureV ps b (.Env [] vs1)))
-      (lamNorm P (.ClosureV ps b (.Env [] vs2))) :=
-    .step ⟨_, lamNorm_abase hO h1, lamNorm_abase hO h2,
-      alike_lamNorm hO (alike vs1 vs2 hE1 hF1 hE2 hF2 hR12 hR21),
-      alike_lamNorm hO (alike vs2 vs1 hE2 hF2 hE1 hF1 hR21 hR12)⟩
-  unfold lamCode linkCode
-  rw [if_pos ⟨hX, _, lamNorm_abase hO h1⟩, if_pos ⟨hX, _, lamNorm_abase hO h2⟩, arep_eq hs]
 
 end Inox.Joined

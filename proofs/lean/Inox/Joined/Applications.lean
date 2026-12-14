@@ -12,6 +12,7 @@ import Inox.Joined.LamTy
 import Inox.Joined.LamSame
 import Inox.Joined.LamSafe
 import Inox.Joined.LamExtEnv
+import Inox.Joined.LamFCongr
 import Inox.Joined.FnArgs
 import Inox.Joined.FnClo
 import Inox.Joined.PropCodes
@@ -1743,7 +1744,8 @@ theorem laVals_none {cd : Value → Int} {R : InputRead} {L : Link} {bs : List B
 /-- A lambda whose closures' codes the link names by a constant (`Link.lc`): the constant is an
 integer of the query that names nothing else, the variables that it captures are those of
 `lamFree`, and the lambda is of `lamCheck`, compared through a dispatcher `h` of codes, of `ψ`
-and not of `fnT`. -/
+and not of `fnT`. In a program that compares functions by their values, the captured function
+variables are only called, on integers and Booleans, outside lambdas and propositions (`fcOk`). -/
 def lcCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × List Param × Expr × Id → Bool
   | (c, ps, b, h) =>
     let as := (L.la.lookup c).getD []
@@ -1764,7 +1766,7 @@ def lcCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × List Param × Exp
       Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all Ts) &&
       (!R.extEq || Ts.all intOrBool && intOrBool U) &&
       (!R.extEq || as.all (fun p => (L.ψ.lookup p.1).isNone) ||
-        (ibTyS (ibCtx (param_ids ps) Ts ++ L.laCtx R as) b).isSome) &&
+        fcOk (ibCtx (param_ids ps) Ts ++ L.laCtx R as) b) &&
       match ibTy (ibCtx (param_ids ps) Ts ++ L.laCtx R as) b with
       | some T => tyEq 100 T (baseTy U)
       | none => false
@@ -1788,8 +1790,7 @@ theorem lcCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
       ibTy (ibCtx (param_ids ps) Ts ++ L.laCtx R ((L.la.lookup c).getD []))
         b = some (baseTy U) ∧
       (R.extEq = true → (∀ p ∈ (L.la.lookup c).getD [], L.ψ.lookup p.1 = none) ∨
-        ibTyS (ibCtx (param_ids ps) Ts ++ L.laCtx R ((L.la.lookup c).getD [])) b =
-          some (baseTy U)) := by
+        fcOk (ibCtx (param_ids ps) Ts ++ L.laCtx R ((L.la.lookup c).getD [])) b = true) := by
   simp only [lcCheck, Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq,
     Option.isNone_iff_eq_none, decide_eq_true_eq] at hc
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hv, h0⟩, h00⟩, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, hlm⟩, hfp⟩, h8⟩, h9⟩,
@@ -1810,11 +1811,8 @@ theorem lcCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
         cases tyEq_eq _ _ _ hib
         refine ⟨Ts, U, hT, hpe, hexc, hT0, fun hx => ?_⟩
         simp only [hx, Bool.not_true, Bool.false_or, Bool.or_eq_true, List.all_eq_true,
-          Option.isNone_iff_eq_none, Option.isSome_iff_exists] at hS
-        rcases hS with hS | ⟨T1, hT1⟩
-        · exact .inl hS
-        · refine .inr ?_
-          rw [hT1, ← Option.some.inj ((ibTyS_ibTy hT1).symm.trans hT0)]
+          Option.isNone_iff_eq_none] at hS
+        exact hS
       · cases hib
     · cases hty
 
@@ -7656,7 +7654,7 @@ theorem input_link_model {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
           · -- the program compares functions: the closure where the captured function values are
             -- decoded from their codes has the values of the closure (`ext_env_rel`)
             have hext : R.extEq = true := by simpa [IsExt, InputRead.program] using hE
-            have hS : ibTyS (ibCtx (param_ids ps0) Ts ++ L.laCtx R as) b0 = some (baseTy U) :=
+            have hok : fcOk (ibCtx (param_ids ps0) Ts ++ L.laCtx R as) b0 = true :=
               (hSx hext).resolve_left hall
             have hdec := lamArgs_dec (S := L.sig R) (cd := cd) (Cd := CodeTy O R L)
               (fun _ _ h => codeTy_clo h) hws
@@ -7684,10 +7682,14 @@ theorem input_link_model {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
                   exact .inr ⟨Ts', U', by simp [hlt], hUI, abase_of_funPlain hO hTW hTsI hUI hfp,
                     ibf_of_funPlain hTsI hUI hfp, hc⟩
             rw [hv1] at hIB hIBF
-            obtain ⟨hE2, hF2, hR12, hR21⟩ := ext_env_rel (τ := fun x => (L.laTy R x).getD .IntegerType)
+            obtain ⟨hE2, hF2⟩ := ext_env_rel (τ := fun x => (L.laTy R x).getD .IntegerType)
               (e := .Lambda ps0 b0) hO hE hl hIB
-            have key := lamCode_ib_congr (Γ := L.laCtx R as) hO hE hpi0 (Inox.Lowered.tysEqB_eq hpe)
-              hS hIB hIBF hE2 hF2 hR12 hR21 hTs
+            obtain ⟨hR12, hR21⟩ := ext_env_frel (τ := fun x => (L.laTy R x).getD .IntegerType)
+              (e := .Lambda ps0 b0) hO hE hl fun z hz => by
+                obtain ⟨p, hp, rfl⟩ := List.mem_map.mp (free_lam_scoped hpi hsc hz)
+                exact ⟨p, hp, rfl⟩
+            have key := lamCode_fc_congr (Γ := L.laCtx R as) hO hE hpi0 (Inox.Lowered.tysEqB_eq hpe)
+              hT0 hok hIB hIBF hE2 hF2 hR12 hR21 hTs
             rw [← hv1] at key
             exact key
           have hS := safeClass_lam hO hRsp hpi0 (Inox.Lowered.tysEqB_eq hpe) hT0 hIB hIBF hTs
