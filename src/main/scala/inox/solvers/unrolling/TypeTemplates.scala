@@ -691,10 +691,10 @@ trait TypeTemplates { self: Templates =>
         false
     }
 
-    def unroll: Clauses = if (state.get.typings.isEmpty) Seq.empty else {
+    def unroll(focus: Option[Set[Encoded]]): Clauses = if (state.get.typings.isEmpty) Seq.empty else {
       val newClauses = new scala.collection.mutable.ListBuffer[Encoded]
 
-      val (due, rest) = state.get.typings.dequeue
+      val (due, rest) = state.get.typings.dequeue(focus)
       state.update(_.copy(typings = rest))
       for ((blocker, _, tps) <- due; tp <- tps) {
         newClauses ++= withWitnessDepth(state.get.typeDepths.getOrElse(blocker, 0))(instantiateTyping(blocker, tp))

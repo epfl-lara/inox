@@ -2268,7 +2268,7 @@ abstract class AbstractUnrollingSolver private
 
       val clauses = scala.collection.mutable.ListBuffer[Encoded]()
       def unrollOn(path: Set[Encoded]): Boolean = {
-        val cls = templates.unfolding.unrollFocused(path)
+        val cls = templates.unfolding.unroll(Some(path))
         clauses ++= cls
         // the blockers that hold may only be those that unrolling doesn't discharge
         cls.nonEmpty
@@ -2363,7 +2363,7 @@ abstract class AbstractUnrollingSolver private
 
         // Unrolling `unrollFactor` times
         for (i <- 1 to unrollFactor.toInt if templates.unfolding.canUnroll && !abort) {
-          val newClauses = templates.unfolding.unroll
+          val newClauses = templates.unfolding.unroll()
           for (ncl <- newClauses) {
             assertClause(ncl)
           }

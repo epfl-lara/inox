@@ -89,7 +89,9 @@ trait Templates
   trait Manager extends IncrementalStateWrapper {
     def unrollGeneration: Option[Int]
 
-    def unroll: Clauses
+    /** Unrolls the items that are due at the current generation, or with `focus`, the items of
+      * these blockers only, whatever their generation (see [[Templates.unroll]]). */
+    def unroll(focus: Option[Set[Encoded]] = None): Clauses
     def satisfactionAssumptions: Seq[Encoded]
     def refutationAssumptions: Seq[Encoded]
     def promoteBlocker(b: Encoded): Boolean
@@ -124,11 +126,11 @@ trait Templates
     def promote(key: K): Option[Pending[K, I]] =
       entries.get(key).map { case (_, items) => Pending(entries.updated(key, (currentGeneration, items))) }
 
-    /** The keys that are due at the current generation, with their items, and the keys left. */
-    def dequeue: (Seq[(K, Int, Set[I])], Pending[K, I]) = {
+    /** The keys that are due at the current generation, or with `focus`, the keys that it holds
+      * of, whatever their generation, with their items, and the keys left. */
+    def dequeue(focus: Option[K => Boolean] = None): (Seq[(K, Int, Set[I])], Pending[K, I]) = {
       val (due, rest) = focus match {
-        // the keys are blockers, or pairs of a blocker and an application (see [[LambdaTemplates]])
-        case Some(bs) => entries.partition { case (k, _) => bs(k) || (k match { case (b, _) => bs(b) case _ => false }) }
+        case Some(focused) => entries.partition { case (k, _) => focused(k) }
         case None => entries.partition(_._2._1 <= currentGeneration)
       }
       (due.toSeq.map { case (k, (gen, items)) => (k, gen, items) }, Pending(rest))
@@ -148,25 +150,19 @@ trait Templates
   )
 
   protected def canUnroll: Boolean = managers.exists(_.unrollGeneration.isDefined)
-  protected def unroll: Clauses = {
-    assert(canUnroll, "Impossible to unroll further")
-    currentGen = managers.flatMap(_.unrollGeneration).min + 1
-    reporter.debug("Unrolling generation [" + currentGen + "]")
-    managers.flatMap(_.unroll)
-  }
-
-  // The blockers that a focused unrolling unrolls, whatever their generation (see [[unrollFocused]])
-  private var focus: Option[Set[Any]] = None
-
-  /** Unrolls the items of the blockers `bs` only, whatever their generation, without starting a new
-    * generation. The instantiations of quantifiers that are due at the current generation are
-    * unrolled as well, as they are by [[unroll]]. */
-  protected def unrollFocused(bs: Set[Encoded]): Clauses = {
-    focus = Some(bs.toOrderedSet[Any])
-    try {
-      reporter.debug("Unrolling the " + bs.size + " blockers that the evaluation reaches")
-      managers.flatMap(_.unroll)
-    } finally focus = None
+  /** Unrolls the items of the next generation, or with `focus`, the items of these blockers only,
+    * whatever their generation, without starting a new generation. The instantiations of
+    * quantifiers that are due at the current generation are unrolled either way. */
+  protected def unroll(focus: Option[Set[Encoded]] = None): Clauses = {
+    focus match {
+      case None =>
+        assert(canUnroll, "Impossible to unroll further")
+        currentGen = managers.flatMap(_.unrollGeneration).min + 1
+        reporter.debug("Unrolling generation [" + currentGen + "]")
+      case Some(bs) =>
+        reporter.debug("Unrolling the " + bs.size + " focused blockers")
+    }
+    managers.flatMap(_.unroll(focus))
   }
 
   /** The pending blockers. */

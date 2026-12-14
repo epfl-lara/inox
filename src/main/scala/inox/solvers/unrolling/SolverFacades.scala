@@ -17,11 +17,9 @@ trait SolverFacades { self: Templates =>
     /** Whether a manager has items left to unroll. */
     def canUnroll: Boolean = self.canUnroll
 
-    /** Unrolls the items of the next generation, and returns their clauses. */
-    def unroll: Clauses = self.unroll
-
-    /** @see [[Templates.unrollFocused]] */
-    def unrollFocused(bs: Set[Encoded]): Clauses = self.unrollFocused(bs)
+    /** Unrolls the items of the next generation, or with `focus`, the items of these blockers
+      * only, and returns their clauses (see [[Templates.unroll]]). */
+    def unroll(focus: Option[Set[Encoded]] = None): Clauses = self.unroll(focus)
 
     /** @see [[Templates.pendingBlockers]] */
     def pendingBlockers: Seq[Encoded] = self.pendingBlockers
