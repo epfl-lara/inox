@@ -3701,11 +3701,35 @@ def Link.lamCode (L : Link) (ps : List Param) (b : Expr) : Option Id :=
   (L.lm.find? fun m =>
     Inox.Lowered.paramsEq 1000 m.2.1 ps && Inox.Lowered.exprEq 1000 m.2.2.1 b).map (·.1)
 
+/-- An expression under the assumptions that it is printed with. -/
+def assumedBody : Expr → Expr
+  | .Assume _ a => assumedBody a
+  | e => e
+
+/-- The names of the parameters of a quantifier that an expression of the query assumes
+(`passume (forall …) true`). -/
+def quantNames : Expr → Option (List Id)
+  | .PropAssume (.Forall ps _) _ => some (param_ids ps)
+  | _ => none
+
+/-- The names that the expression `q'` of the query gives to the parameters of the quantifiers
+of the operands of the constraint `c` of the input, at the same positions: the certificate's
+names, which the lowering takes as data, since any names do. -/
+def Link.binders (c q' : Expr) (e : Expr) : Option (List Id) :=
+  let pairs := match c, assumedBody q' with
+    | .PropAnd es, .And qs => es.zip qs
+    | c, q => [(c, q)]
+  (pairs.find? fun p => Inox.Lowered.exprEq 1000 p.1 e).bind fun p => quantNames p.2
+
 /-- The expression `q'` of the query is the conjunct that the constraints of the input are
-lowered to, under the typings of its variables (`lowerC`), where the constraints are Booleans. -/
+lowered to, under the typings of its variables (`lowerC`), where the constraints but the first
+are Booleans, and the operands of the first are Booleans or calls of functions whose bodies are
+quantifiers. -/
 def lowerOk (R : InputRead) (L : Link) (q' : Expr) : Bool :=
-  R.final.all (boolExpr R.funs) &&
-    match Inox.Lowered.lowerC (L.sig R) L.lamCode 1000 (L.ctx R) (typings R) R.final with
+  R.final.tail.all (boolExpr R.funs) &&
+    match Inox.Lowered.lowerC (L.sig R) L.lamCode
+      (Link.binders (R.final.headD (.BooleanLiteral true)) q') (boolExpr R.funs) 1000 (L.ctx R)
+      (typings R) R.final with
     | some c' => Inox.Lowered.exprEq 1000 c' q'
     | none => false
 

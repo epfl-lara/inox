@@ -7032,8 +7032,13 @@ theorem input_link_model {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
     · cases h
   have hInl : ∀ f ps b, (L.sig R).inl f = some (ps, b) →
       ∃ tparams, FunIn f tparams ps b R.program ∧
-        ∀ ts, (L.sig R).inlT f = some ts → ts = tparams := fun f ps b h =>
-    (hInl0 f ps b h).imp fun _ hf => ⟨hf, fun _ h => by simp [Link.sig] at h⟩
+        ∀ ts, (L.sig R).inlT f = some ts → ts = tparams := by
+    intro f ps b h
+    obtain ⟨tparams, hf⟩ := hInl0 f ps b h
+    refine ⟨tparams, hf, fun ts ht => ?_⟩
+    have hf' : lookup_fun R.funs f = .Ok (.FunDef f tparams ps b) := hf
+    simp only [Link.sig, hf'] at ht
+    simpa using ht.symm
   -- the values of the variables of the query: those of the variables of the input, as Logos
   -- reads them, and the codes of the function values
   -- and the values of the witnesses of the quantifiers that are false
@@ -7935,12 +7940,20 @@ theorem input_link_model {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
             (Int.self_le_toNat fuel) _ hv
           rw [show v' = .BoolV b from vr_bool hvk] at hev
           exact ⟨max fuel B', hev⟩
-        obtain ⟨m, hm⟩ := Inox.Lowered.lowerC_eval hLow hc' fun p hp => by
+        have hCS := Inox.Lowered.truthSound_of_truth hO hF hC hGf hApp hUn hUnT hLam hInl hRef
+          hMerge hBase hNT hEnv ⟨tyOk_nil _ _, .inl rfl⟩
+        have hbl : ∀ e, boolExpr R.funs e = true → ∀ fuel,
+            ftruth noGraph O R.program fuel (Env.Env [] bs) e = .Ok true →
+            feval noGraph O R.program fuel (Env.Env [] bs) e = .Ok (.BoolV true) :=
+          fun e he _ hf0 => Inox.FMono.ftruth_bool hf0 fun v hv =>
+            boolExpr_eval hO he (Inox.FMono.feval_sound hv)
+        obtain ⟨m, hm⟩ := Inox.Lowered.lowerC_eval hLow hCS hbl hc'
+          (fun p hp => hFin p (List.mem_of_mem_head? hp)) fun p hp => by
           rcases List.mem_append.mp hp with hp | hp
           · exact ⟨Nt0, hNt0 p hp Nt0 (Int.le_refl _)⟩
-          · obtain ⟨f0, hf0⟩ := hFin p hp
-            exact ⟨f0, Inox.FMono.ftruth_bool hf0 fun v hv =>
-              boolExpr_eval hO (hbool p hp) (Inox.FMono.feval_sound hv)⟩
+          · have hpR := List.mem_of_mem_tail hp
+            obtain ⟨f0, hf0⟩ := hFin p hpR
+            exact ⟨f0, hbl p (hbool p hp) f0 hf0⟩
         exact ⟨m, .inl (hm m (le_refl _))⟩
       · cases hlowC
     pick_goal 3

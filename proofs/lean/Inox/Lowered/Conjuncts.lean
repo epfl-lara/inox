@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered.Lower
+import Inox.Lowered.Relation
 
 /-!
 # The conjuncts of the query
@@ -32,13 +33,72 @@ def lowerAsms (S : LSig) (lc : List Param → Expr → Option Id) (n : Nat)
     let ps' ← lowerAsms S lc n Γ ps
     pure ((asmOf p').toList ++ ps')
 
+/-- A type at the instance `Θ` of the type parameters. -/
+def tyAt (Θ : List (Id × Ty)) : Ty → Ty
+  | .TypeParameter a => (Θ.lookup a).getD (.TypeParameter a)
+  | T => T
+
+/-- The parameters `ps` of a quantifier of the input, under the names `xs`, at the instance `Θ`
+of the type parameters. -/
+def renameParams (Θ : List (Id × Ty)) : List Param → List Id → List Param
+  | .Param _ T :: ps, x :: xs => .Param x (tyAt Θ T) :: renameParams Θ ps xs
+  | _, _ => []
+
+/-- The quantifier `∀ ps. b` of the input, lowered with the names `xs` for its parameters: any
+names do, since the lowering relates a parameter to any name (`forallsCtx`). -/
+def lowerForall (S : LSig) (lc : List Param → Expr → Option Id) (n : Nat)
+    (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) (xs : List Id) : Option Expr :=
+  if S.urefs.isEmpty then
+    match primKs S.tenv ps (renameParams S.tenv ps xs) with
+    | some ks =>
+      (atK (lower S lc n (forallsCtx Γ (param_ids ps) (param_ids (renameParams S.tenv ps xs)) ks) b)
+        (propK b)).map (.Forall (renameParams S.tenv ps xs) ·)
+    | none => none
+  else none
+
+/-- A Boolean of the input (`bl`), lowered. -/
+def lowerBool (S : LSig) (lc : List Param → Expr → Option Id) (bl : Expr → Bool) (n : Nat)
+    (Γ : Id → Option (Expr × LK)) (e : Expr) : Option Expr :=
+  if bl e then atK (lower S lc n Γ e) .any else none
+
+/-- What the query has for an operand `e` of a constraint of the input, which holds there: for a
+quantifier, or a call of a function whose body is a quantifier, the assumption of the quantifier,
+lowered (for a call at its arguments and at the instance of its type arguments) with the names
+`bn e` for its parameters, which is `true` where it holds (`passume (forall …) true`); for a
+Boolean (`bl`), its lowering. -/
+def lowerHolds (S : LSig) (lc : List Param → Expr → Option Id) (bn : Expr → Option (List Id))
+    (bl : Expr → Bool) (n : Nat) (Γ : Id → Option (Expr × LK)) (e : Expr) : Option Expr :=
+  match e with
+  | .Forall qs b => do
+    let xs ← bn e
+    let q ← lowerForall S lc n Γ qs b xs
+    pure (.PropAssume q (.BooleanLiteral true))
+  | .FunctionInvocation f tps es => match S.inl f, S.inlT f with
+    | some (ps, .Forall qs b), some tparams =>
+      if tysAtB S.tenv tps tps && ps.length == es.length then do
+        let xs ← bn e
+        let q ← lowerForall (S.at (tparams.zip tps)) lc n (inlineCtx Γ ps es) qs b xs
+        pure (.PropAssume q (.BooleanLiteral true))
+      else none
+    | _, _ => lowerBool S lc bl n Γ e
+  | _ => lowerBool S lc bl n Γ e
+
+/-- What the query has for a constraint of the input, which holds there: a conjunction of
+propositions is the conjunction of what it has for each (`lowerHolds`). -/
+def lowerProp (S : LSig) (lc : List Param → Expr → Option Id) (bn : Expr → Option (List Id))
+    (bl : Expr → Bool) (n : Nat) (Γ : Id → Option (Expr × LK)) : Expr → Option Expr
+  | .PropAnd es => (es.mapM (lowerHolds S lc bn bl n Γ)).map .And
+  | e => lowerHolds S lc bn bl n Γ e
+
 /-- The conjunct of the query that the constraints `cs` of the input are lowered to, under the
-typings `guards`. -/
-def lowerC (S : LSig) (lc : List Param → Expr → Option Id) (n : Nat)
-    (Γ : Id → Option (Expr × LK)) (guards : List Expr) : List Expr → Option Expr
+typings `guards`: the first constraint (`lowerProp`) under the assumptions of the typings and of
+the other constraints. -/
+def lowerC (S : LSig) (lc : List Param → Expr → Option Id) (bn : Expr → Option (List Id))
+    (bl : Expr → Bool) (n : Nat) (Γ : Id → Option (Expr × LK)) (guards : List Expr) :
+    List Expr → Option Expr
   | [] => none
   | c :: cs => do
-    let c' ← atK (lower S lc n Γ c) .any
+    let c' ← lowerProp S lc bn bl n Γ c
     let as ← lowerAsms S lc n Γ (guards ++ cs)
     pure (as.foldr .Assume c')
 

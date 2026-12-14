@@ -1085,6 +1085,9 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   inl f := match lookup_fun R.funs f with
     | .Ok (.FunDef f0 _ ps b) => if f0 = f then some (ps, b) else none
     | _ => none
+  inlT f := match lookup_fun R.funs f with
+    | .Ok (.FunDef f0 tps _ _) => if f0 = f then some tps else none
+    | _ => none
   urefs := L.ur
   rfuns f := match L.rf.contains f, L.φ.lookup f, R.sigs.lookup f with
     | true, some g, some (ks, k) => some (g, L.instKinds R f ks k)

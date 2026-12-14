@@ -251,7 +251,12 @@ quantifier stage.
 
 Quantifiers, as the certificates show them: a call of a function whose body is a quantifier,
 which holds, is lowered to `(passume (forall ps' b') true)`, whose value is `true` where the
-quantifier holds; a quantifier that fails is lowered to its body at skolems. The names of the
+quantifier holds; a quantifier that fails is lowered to its body at skolems. `lowerProp` does the
+first, for the operands of the constraint (`lowerHolds`): a quantifier, or a call of a function
+whose body is one, inlined at its arguments and at the instance of its type arguments (`inlT`).
+What it takes of the lowering is `TruthSound`: `lowers_truth` for the quantifier, and
+`inline_truth` for the call, whose value is its body as a proposition, which holds as the body
+does in the environment of the arguments. The names of the
 bound variables of the query are fresh for each copy of the body (`x!6` for `x!9` of the
 function), and the certificate gives them in its `names` records, so `lower` takes them as data
 from the certificate, as it takes the codes of lambdas (`lc`): any choice is sound, since
