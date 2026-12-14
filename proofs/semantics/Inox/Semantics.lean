@@ -4523,19 +4523,19 @@ def equiv_value (v : Value) (w : Value) : Bool :=
   | (Value.SetV t xs) =>
     (match w with
     | (Value.SetV u ys) =>
-      ((decide (t = u)) && (equiv_values xs ys))
+      ((decide ((erase t) = (erase u))) && (equiv_values xs ys))
     | _ =>
       false)
   | (Value.BagV t xs) =>
     (match w with
     | (Value.BagV u ys) =>
-      ((decide (t = u)) && (equiv_bag xs ys))
+      ((decide ((erase t) = (erase u))) && (equiv_bag xs ys))
     | _ =>
       false)
   | (Value.MapV k t xs d) =>
     (match w with
     | (Value.MapV k2 t2 ys e) =>
-      (((decide (k = k2)) && (decide (t = t2))) && ((equiv_map xs ys) && (equiv_value d e)))
+      (((decide ((erase k) = (erase k2))) && (decide ((erase t) = (erase t2)))) && ((equiv_map xs ys) && (equiv_value d e)))
     | _ =>
       false)
   | (Value.ADTV c tps vs) =>

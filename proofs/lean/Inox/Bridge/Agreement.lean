@@ -1112,7 +1112,7 @@ private theorem ev_mapApply (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   rename_i x hx
   obtain ⟨hmT, hmM⟩ := ihm env _ hE hm
   obtain ⟨hxT, hxM⟩ := ihk env _ hE hx
-  obtain ⟨xs, d, rfl, _, _, hkA, hd, hxs⟩ := hasV_map hmT
+  obtain ⟨xs, d, rfl, hA, _, hkA, hd, hxs⟩ := hasV_map hmT
   have hEM := (hasV_fragTy hmT).2.2.2
   dsimp only at he
   obtain ⟨hget, hvT⟩ := map_get_hasV hS.data hO P hPD hEM.1 hxs hd hxT
@@ -1120,7 +1120,7 @@ private theorem ev_mapApply (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   cases he
   refine ⟨hvT, fun M hw hc hV => ?_⟩
   simp only [tr, __smtx_model_eval, hmM M hw hc hV, hxM M hw hc hV]
-  exact trV_select hS.data hkA hd hxs x
+  exact trV_select hS.data hA hkA hd hxs x
 
 /-- The agreement for the update of a map. -/
 private theorem ev_mapUpdated (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {m k w : Expr}
@@ -1146,7 +1146,7 @@ private theorem ev_mapUpdated (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D 
   obtain ⟨hysT, hl⟩ := map_put_hasV hS.data hO P hPD hEM.1 hxs hxT hyT hys
   refine ⟨hasV_map_of hA hB hkA hEM.1 hEM.2 hd hysT, fun M hw hc hV => ?_⟩
   simp only [tr, __smtx_model_eval, hmM M hw hc hV, hxM M hw hc hV, hyM M hw hc hV]
-  exact trV_store hS.data hkA hd hxs hysT hxT hyT hl
+  exact trV_store hS.data hA hkA hd hxs hysT hxT hyT hl
 
 end EvCases
 

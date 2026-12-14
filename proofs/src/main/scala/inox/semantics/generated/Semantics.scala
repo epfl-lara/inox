@@ -4682,17 +4682,17 @@ object Semantics {
         })
       case SetV(t, xs) =>
         ((w) match {
-          case SetV(u, ys) => ((t == u) && equiv_values(xs, ys))
+          case SetV(u, ys) => ((erase(t) == erase(u)) && equiv_values(xs, ys))
           case _ => false
         })
       case BagV(t, xs) =>
         ((w) match {
-          case BagV(u, ys) => ((t == u) && equiv_bag(xs, ys))
+          case BagV(u, ys) => ((erase(t) == erase(u)) && equiv_bag(xs, ys))
           case _ => false
         })
       case MapV(k, t, xs, d) =>
         ((w) match {
-          case MapV(k2, t2, ys, e) => (((k == k2) && (t == t2)) && (equiv_map(xs, ys) && equiv_value(d, e)))
+          case MapV(k2, t2, ys, e) => (((erase(k) == erase(k2)) && (erase(t) == erase(t2))) && (equiv_map(xs, ys) && equiv_value(d, e)))
           case _ => false
         })
       case ADTV(c, tps, vs) =>

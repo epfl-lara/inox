@@ -765,12 +765,12 @@ theorem set_mem_of_trV (hD : DataOk D) (hw : WrapData D k) {ks ks' : List Value}
 
 /-- The value of a key in a map of the bridge depends only on the SMT value of the map. -/
 theorem map_get_of_trV (hD : DataOk D) {xs xs' : List MapEntry} {d d' u : Value} {A B : Ty}
-    (hkA : KeyInf D A) (hd : HasV D d B) (hd' : HasV D d' B)
+    (hA : FragTy D A) (hkA : KeyInf D A) (hd : HasV D d B) (hd' : HasV D d' B)
     (hxs : ∀ e ∈ xs, HasV D (entKey e) A ∧ HasV D (entVal e) B)
     (hxs' : ∀ e ∈ xs', HasV D (entKey e) A ∧ HasV D (entVal e) B)
     (h : trV D (.MapV A B xs d) = trV D (.MapV A B xs' d')) :
     trV D (getE D d u xs) = trV D (getE D d' u xs') := by
-  rw [← trV_select hD hkA hd hxs u, ← trV_select hD hkA hd' hxs' u, h]
+  rw [← trV_select hD hA hkA hd hxs u, ← trV_select hD hA hkA hd' hxs' u, h]
 
 /-- The graph that answers the calls of a function of a code, a set and two maps of keys of the
 datatype `k` with the merge answers them with values of its type, the same SMT value for
@@ -816,8 +816,8 @@ theorem mergeG_ty (hD : DataOk D) (hw : WrapData D k) {G : Graph} {s : Sig} {B :
   simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at heq
   obtain ⟨-, hks_eq, hx_eq, hy_eq⟩ := heq
   have hm' := hasV_merge hks' hd1' hxs' hys'
-  have hy2 := (trV_map_eq hD hkA.1 hd2 hd2' hys hys').mp hy_eq
-  refine (trV_map_eq hD hkA.1 hd2 hd2' hm hm').mpr ⟨hy2.1, fun e _ => ?_⟩
+  have hy2 := (trV_map_eq hD hfA hkA.1 hd2 hd2' hys hys').mp hy_eq
+  refine (trV_map_eq hD hfA hkA.1 hd2 hd2' hm hm').mpr ⟨hy2.1, fun e _ => ?_⟩
   -- the value of a key of the type of the keys in the merges
   have hval : ∀ u, HasV D u (.ADTType k []) →
       trV D (getE D d2 u (takeK xs d1 ks (withoutK ks ys))) =
@@ -833,10 +833,10 @@ theorem mergeG_ty (hD : DataOk D) (hw : WrapData D k) {G : Graph} {s : Sig} {B :
       (by rwa [trV_retag ks hb hfA, trV_retag ks' hb' hfA] at hks_eq)
     by_cases hin : ∃ x ∈ ks, κ x = κ u
     · rw [ite_cond_eq_true _ _ (eq_true hin), ite_cond_eq_true _ _ (eq_true (hmem.mp hin))]
-      exact map_get_of_trV hD hkA.1 hd1 hd1' hxs hxs' hx_eq
+      exact map_get_of_trV hD hfA hkA.1 hd1 hd1' hxs hxs' hx_eq
     · rw [ite_cond_eq_false _ _ (eq_false hin),
         ite_cond_eq_false _ _ (eq_false (fun h => hin (hmem.mpr h)))]
-      exact map_get_of_trV hD hkA.1 hd2 hd2' hys hys' hy_eq
+      exact map_get_of_trV hD hfA hkA.1 hd2 hd2' hys hys' hy_eq
   rcases List.mem_append.mp ‹e ∈ _› with he | he
   · exact hval _ (hm e he).1
   · exact hval _ (hm' e he).1

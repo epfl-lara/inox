@@ -398,9 +398,9 @@ theorem em_mem_r : ∀ {xs ys : List MapEntry}, EM xs ys → ∀ {l w},
 def InvR : Value → Value → Prop
   | v, .TupleV ws => ∃ xs, v = .TupleV xs ∧ EVs xs ws
   | v, .ADTV c tps ws => ∃ xs, v = .ADTV c tps xs ∧ EVs xs ws
-  | v, .SetV t ws => ∃ xs, v = .SetV t xs ∧ EVs xs ws
-  | v, .BagV t ws => ∃ xs, v = .BagV t xs ∧ EB xs ws
-  | v, .MapV k t ws e => ∃ xs d, v = .MapV k t xs d ∧ EM xs ws ∧ EV d e
+  | v, .SetV _ ws => ∃ t xs, v = .SetV t xs ∧ EVs xs ws
+  | v, .BagV _ ws => ∃ t xs, v = .BagV t xs ∧ EB xs ws
+  | v, .MapV _ _ ws e => ∃ k t xs d, v = .MapV k t xs d ∧ EM xs ws ∧ EV d e
   | _, _ => True
 
 theorem ev_invR {v w : Value} (h : EV v w) : InvR v w := by
@@ -409,7 +409,9 @@ theorem ev_invR {v w : Value} (h : EV v w) : InvR v w := by
   all_goals (intros; simp only [InvR] <;> first
     | trivial
     | exact ⟨_, rfl, by assumption⟩
-    | exact ⟨_, _, rfl, by assumption, by assumption⟩)
+    | exact ⟨_, _, rfl, by assumption⟩
+    | exact ⟨_, _, rfl, by assumption, by assumption⟩
+    | exact ⟨_, _, _, _, rfl, by assumption, by assumption⟩)
 
 theorem within_fwd {k w : Value} (h : Within k w) : ∀ {w'}, EV w w' →
     ∃ k', Within k' w' ∧ EV k k' := by
@@ -429,31 +431,31 @@ theorem within_fwd {k w : Value} (h : Within k w) : ∀ {w'}, EV w w' →
     exact ⟨k', .adt hx' hk, hev⟩
   | set hx _ ih =>
     intro w' he
-    obtain ⟨ws, rfl, hs⟩ := (eqv_iff _ _).1 he
+    obtain ⟨_, ws, rfl, _, hs⟩ := (eqv_iff _ _).1 he
     obtain ⟨x', hx', hex⟩ := evs_mem_l hs hx
     obtain ⟨k', hk, hev⟩ := ih hex
     exact ⟨k', .set hx' hk, hev⟩
   | bag hx _ ih =>
     intro w' he
-    obtain ⟨ws, rfl, hs⟩ := (eqv_iff _ _).1 he
+    obtain ⟨_, ws, rfl, _, hs⟩ := (eqv_iff _ _).1 he
     obtain ⟨x', hx', hex⟩ := eb_mem_l hs hx
     obtain ⟨k', hk, hev⟩ := ih hex
     exact ⟨k', .bag hx' hk, hev⟩
   | mapKey hx _ ih =>
     intro w' he
-    obtain ⟨ws, e, rfl, hs, _⟩ := (eqv_iff _ _).1 he
+    obtain ⟨_, _, ws, e, rfl, _, _, hs, _⟩ := (eqv_iff _ _).1 he
     obtain ⟨l, x', hx', hel, _⟩ := em_mem_l hs hx
     obtain ⟨k', hk, hev⟩ := ih hel
     exact ⟨k', .mapKey hx' hk, hev⟩
   | mapValue hx _ ih =>
     intro w' he
-    obtain ⟨ws, e, rfl, hs, _⟩ := (eqv_iff _ _).1 he
+    obtain ⟨_, _, ws, e, rfl, _, _, hs, _⟩ := (eqv_iff _ _).1 he
     obtain ⟨l, x', hx', _, hex⟩ := em_mem_l hs hx
     obtain ⟨k', hk, hev⟩ := ih hex
     exact ⟨k', .mapValue hx' hk, hev⟩
   | mapDefault _ ih =>
     intro w' he
-    obtain ⟨ws, e, rfl, _, hd⟩ := (eqv_iff _ _).1 he
+    obtain ⟨_, _, ws, e, rfl, _, _, _, hd⟩ := (eqv_iff _ _).1 he
     obtain ⟨k', hk, hev⟩ := ih hd
     exact ⟨k', .mapDefault hk, hev⟩
 
@@ -475,31 +477,31 @@ theorem within_bwd {k' w' : Value} (h : Within k' w') : ∀ {w}, EV w w' →
     exact ⟨k, .adt hx' hk, hev⟩
   | set hx _ ih =>
     intro w he
-    obtain ⟨ws, rfl, hs⟩ := ev_invR he
+    obtain ⟨_, ws, rfl, hs⟩ := ev_invR he
     obtain ⟨x', hx', hex⟩ := evs_mem_r hs hx
     obtain ⟨k, hk, hev⟩ := ih hex
     exact ⟨k, .set hx' hk, hev⟩
   | bag hx _ ih =>
     intro w he
-    obtain ⟨ws, rfl, hs⟩ := ev_invR he
+    obtain ⟨_, ws, rfl, hs⟩ := ev_invR he
     obtain ⟨x', hx', hex⟩ := eb_mem_r hs hx
     obtain ⟨k, hk, hev⟩ := ih hex
     exact ⟨k, .bag hx' hk, hev⟩
   | mapKey hx _ ih =>
     intro w he
-    obtain ⟨ws, d, rfl, hs, _⟩ := ev_invR he
+    obtain ⟨_, _, ws, d, rfl, hs, _⟩ := ev_invR he
     obtain ⟨l, x', hx', hel, _⟩ := em_mem_r hs hx
     obtain ⟨k, hk, hev⟩ := ih hel
     exact ⟨k, .mapKey hx' hk, hev⟩
   | mapValue hx _ ih =>
     intro w he
-    obtain ⟨ws, d, rfl, hs, _⟩ := ev_invR he
+    obtain ⟨_, _, ws, d, rfl, hs, _⟩ := ev_invR he
     obtain ⟨l, x', hx', _, hex⟩ := em_mem_r hs hx
     obtain ⟨k, hk, hev⟩ := ih hex
     exact ⟨k, .mapValue hx' hk, hev⟩
   | mapDefault _ ih =>
     intro w he
-    obtain ⟨ws, d, rfl, _, hd⟩ := ev_invR he
+    obtain ⟨_, _, ws, d, rfl, _, hd⟩ := ev_invR he
     obtain ⟨k, hk, hev⟩ := ih hd
     exact ⟨k, .mapDefault hk, hev⟩
 
