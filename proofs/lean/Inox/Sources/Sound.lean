@@ -183,6 +183,7 @@ theorem called_subst2 {M : SmtModel} {σ : List (native_String × SmtType × Smt
   · simp only [subst2, substSmt_spine, List.map_map, Function.comp_def]
     simp only [subst2] at hh
     rw [hh]
+    rfl
   · rw [← hus, List.map_map]
     apply List.map_congr_left
     intro u hu
