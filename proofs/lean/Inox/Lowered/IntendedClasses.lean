@@ -22,8 +22,12 @@ a congruence for the applications through the dispatchers (`appCongr_classes`), 
 
 The kinds of `FK` leave out the kinds whose lowering forgets part of the value: `any`, which
 relates any two propositions, sets compared by their members (`mset`), whose order the lowering
-forgets, and the closures of `fn`, which the lowering to codes replaces. Sets and maps compared
-position by position are left for later.
+forgets, and the closures of `fn`, which the lowering to codes replaces.
+
+The lowering of sets and maps compared position by position forgets the types of their elements,
+keys and values, which the equivalence compares up to their refinements. So arguments of these
+kinds are kept apart where their bases have one erasure (`BA`), as they have where they are of one
+type of the parameters of the dispatchers (`kbs_ba`).
 -/
 
 /-! ## Classes of values of a shape -/
@@ -164,6 +168,167 @@ theorem shapeSame {v w : Value} (h : Same v w) : ShapeSame v w := by
       obtain ⟨vs, e2, hs2⟩ := a4 c tps us e1
       exact ⟨vs, e2, tr hs2 hs1⟩
 
+/-- Sets of elements of one class, position by position, with bases of one erasure are of one
+class. -/
+theorem same_set_of {A B : Ty} {xs ys : List Value} (hb : erase A = erase B)
+    (h : List.Forall₂ Same xs ys) : Same (.SetV A xs) (.SetV B ys) :=
+  .trans (Gen.map (R := EVs) (S := EV) (fun a => Value.SetV A a)
+      (fun _ _ hab => Inox.Equivalent.ev_set' rfl hab) (sames_of_forall₂ h))
+    (.step (Inox.Equivalent.ev_set' hb (Inox.Equivalent.values_refl' ys)))
+
+/-- What `Same v w` says of sets, both ways. -/
+abbrev SetShape (v w : Value) : Prop :=
+  (∀ A xs, v = .SetV A xs → ∃ B ys, w = .SetV B ys ∧ List.Forall₂ Same xs ys) ∧
+  (∀ B ys, w = .SetV B ys → ∃ A xs, v = .SetV A xs ∧ List.Forall₂ Same xs ys)
+
+theorem setShape_ev {v w : Value} (h : EV v w) : SetShape v w := by
+  apply eqv_elim (motive := SetShape) v w h <;> unfold SetShape
+  · intro v _
+    exact ⟨fun A xs e => ⟨A, xs, e, forall₂_refl _⟩, fun B ys e => ⟨B, ys, e, forall₂_refl _⟩⟩
+  · intros; exact ⟨fun _ _ e => (by cases e), fun _ _ e => (by cases e)⟩
+  · intros; exact ⟨fun _ _ e => (by cases e), fun _ _ e => (by cases e)⟩
+  · intro t u xs ys _ h
+    exact ⟨fun _ _ e => by cases e; exact ⟨u, ys, rfl, evs_forall₂ h⟩,
+      fun _ _ e => by cases e; exact ⟨t, xs, rfl, evs_forall₂ h⟩⟩
+  all_goals (intros; exact ⟨fun _ _ e => (by cases e), fun _ _ e => (by cases e)⟩)
+
+theorem setShape {v w : Value} (h : Same v w) : SetShape v w := by
+  induction h with
+  | step h => exact setShape_ev h
+  | symm _ ih =>
+    obtain ⟨h1, h2⟩ := ih
+    refine ⟨fun A xs e => ?_, fun B ys e => ?_⟩
+    · obtain ⟨B, ys, e', hs⟩ := h2 A xs e
+      exact ⟨B, ys, e', forall₂_symm (fun _ _ h => .symm h) hs⟩
+    · obtain ⟨A, xs, e', hs⟩ := h1 B ys e
+      exact ⟨A, xs, e', forall₂_symm (fun _ _ h => .symm h) hs⟩
+  | trans _ _ ih1 ih2 =>
+    obtain ⟨a1, a2⟩ := ih1
+    obtain ⟨b1, b2⟩ := ih2
+    have tr : ∀ {xs ys zs : List Value}, List.Forall₂ Same xs ys → List.Forall₂ Same ys zs →
+        List.Forall₂ Same xs zs := forall₂_trans (fun _ _ _ h h' => .trans h h')
+    refine ⟨fun A xs e => ?_, fun B ys e => ?_⟩
+    · obtain ⟨_, us, e1, hs1⟩ := a1 A xs e
+      obtain ⟨C, ws, e2, hs2⟩ := b1 _ us e1
+      exact ⟨C, ws, e2, tr hs1 hs2⟩
+    · obtain ⟨_, us, e1, hs1⟩ := b2 B ys e
+      obtain ⟨C, vs, e2, hs2⟩ := a2 _ us e1
+      exact ⟨C, vs, e2, tr hs2 hs1⟩
+
+/-- The keys and the values of the entries of a map, in order. -/
+def flatE : List MapEntry → List Value
+  | [] => []
+  | .MapEntry a b :: xs => a :: b :: flatE xs
+
+/-- The entries of keys and values in order. -/
+def entE : List Value → List MapEntry
+  | a :: b :: vs => .MapEntry a b :: entE vs
+  | _ => []
+
+theorem entE_flatE : ∀ xs : List MapEntry, entE (flatE xs) = xs
+  | [] => rfl
+  | .MapEntry a b :: xs => by simp [flatE, entE, entE_flatE xs]
+
+theorem em_entE : ∀ {vs ws : List Value}, EVs vs ws → Inox.Equivalent.EM (entE vs) (entE ws)
+  | [], [], _ => by simp [entE, Inox.Equivalent.EM]
+  | [_], [_], _ => by simp [entE, Inox.Equivalent.EM]
+  | a :: b :: vs, c :: d :: ws, h => by
+    simp only [EVs, values_cons, Bool.and_eq_true] at h
+    simp only [entE, Inox.Equivalent.EM, Inox.Equivalent.map_cons, h.1, h.2.1, Bool.and_self,
+      Bool.true_and]
+    exact em_entE h.2.2
+  | [], _ :: _, h | _ :: _, [], h => by simp [EVs] at h
+  | [_], _ :: _ :: _, h | _ :: _ :: _, [_], h => by simp [EVs, values_cons] at h
+
+theorem em_forall₂ : ∀ {xs ys : List MapEntry}, Inox.Equivalent.EM xs ys →
+    List.Forall₂ Same (flatE xs) (flatE ys)
+  | [], [], _ => .nil
+  | .MapEntry a b :: xs, .MapEntry c d :: ys, h => by
+    simp only [Inox.Equivalent.EM, Inox.Equivalent.map_cons, Bool.and_eq_true] at h
+    exact .cons (.step h.1.1) (.cons (.step h.1.2) (em_forall₂ h.2))
+  | [], _ :: _, h | _ :: _, [], h => by simp [Inox.Equivalent.EM] at h
+
+/-- Maps of keys and values of one class, position by position, defaults of one class and bases
+of one erasure are of one class. -/
+theorem same_map_of {A B A' B' : Ty} {xs ys : List MapEntry} {d e : Value}
+    (hA : erase A = erase A') (hB : erase B = erase B')
+    (h : List.Forall₂ Same (flatE xs) (flatE ys)) (hd : Same d e) :
+    Same (.MapV A B xs d) (.MapV A' B' ys e) := by
+  have h1 : Same (.MapV A B xs d) (.MapV A B ys d) := by
+    have := Gen.map (R := EVs) (S := EV) (fun vs => Value.MapV A B (entE vs) d)
+      (fun _ _ hab => Inox.Equivalent.ev_map (em_entE hab) (Inox.Equivalent.eqv_refl d))
+      (sames_of_forall₂ h)
+    simpa [entE_flatE] using this
+  have h2 : Same (.MapV A B ys d) (.MapV A B ys e) :=
+    Gen.map (R := EV) (S := EV) (fun x => Value.MapV A B ys x)
+      (fun _ _ hab => Inox.Equivalent.ev_map (Inox.Equivalent.map_refl' ys) hab) hd
+  exact .trans h1 (.trans h2 (.step (Inox.Equivalent.ev_map' hA hB
+    (Inox.Equivalent.map_refl' ys) (Inox.Equivalent.eqv_refl e))))
+
+/-- What `Same v w` says of maps, both ways. -/
+abbrev MapShape (v w : Value) : Prop :=
+  (∀ A B xs d, v = .MapV A B xs d → ∃ A' B' ys e, w = .MapV A' B' ys e ∧
+    List.Forall₂ Same (flatE xs) (flatE ys) ∧ Same d e) ∧
+  (∀ A' B' ys e, w = .MapV A' B' ys e → ∃ A B xs d, v = .MapV A B xs d ∧
+    List.Forall₂ Same (flatE xs) (flatE ys) ∧ Same d e)
+
+theorem mapShape_ev {v w : Value} (h : EV v w) : MapShape v w := by
+  apply eqv_elim (motive := MapShape) v w h <;> unfold MapShape
+  · intro v _
+    exact ⟨fun A B xs d e => ⟨A, B, xs, d, e, forall₂_refl _, .refl _⟩,
+      fun A B ys d e => ⟨A, B, ys, d, e, forall₂_refl _, .refl _⟩⟩
+  · intros; exact ⟨fun _ _ _ _ e => (by cases e), fun _ _ _ _ e => (by cases e)⟩
+  · intros; exact ⟨fun _ _ _ _ e => (by cases e), fun _ _ _ _ e => (by cases e)⟩
+  · intros; exact ⟨fun _ _ _ _ e => (by cases e), fun _ _ _ _ e => (by cases e)⟩
+  · intros; exact ⟨fun _ _ _ _ e => (by cases e), fun _ _ _ _ e => (by cases e)⟩
+  · intro k t k2 t2 xs ys d1 d2 _ _ h hd
+    exact ⟨fun _ _ _ _ e => by cases e; exact ⟨k2, t2, ys, d2, rfl, em_forall₂ h, .step hd⟩,
+      fun _ _ _ _ e => by cases e; exact ⟨k, t, xs, d1, rfl, em_forall₂ h, .step hd⟩⟩
+  all_goals (intros; exact ⟨fun _ _ _ _ e => (by cases e), fun _ _ _ _ e => (by cases e)⟩)
+
+theorem mapShape {v w : Value} (h : Same v w) : MapShape v w := by
+  induction h with
+  | step h => exact mapShape_ev h
+  | symm _ ih =>
+    obtain ⟨h1, h2⟩ := ih
+    refine ⟨fun A B xs d e => ?_, fun A B ys d e => ?_⟩
+    · obtain ⟨A', B', ys, d', e', hs, hd⟩ := h2 A B xs d e
+      exact ⟨A', B', ys, d', e', forall₂_symm (fun _ _ h => .symm h) hs, .symm hd⟩
+    · obtain ⟨A', B', xs, d', e', hs, hd⟩ := h1 A B ys d e
+      exact ⟨A', B', xs, d', e', forall₂_symm (fun _ _ h => .symm h) hs, .symm hd⟩
+  | trans _ _ ih1 ih2 =>
+    obtain ⟨a1, a2⟩ := ih1
+    obtain ⟨b1, b2⟩ := ih2
+    have tr : ∀ {xs ys zs : List Value}, List.Forall₂ Same xs ys → List.Forall₂ Same ys zs →
+        List.Forall₂ Same xs zs := forall₂_trans (fun _ _ _ h h' => .trans h h')
+    refine ⟨fun A B xs d e => ?_, fun A B ys d e => ?_⟩
+    · obtain ⟨_, _, us, u, e1, hs1, hd1⟩ := a1 A B xs d e
+      obtain ⟨A', B', ws, w, e2, hs2, hd2⟩ := b1 _ _ us u e1
+      exact ⟨A', B', ws, w, e2, tr hs1 hs2, .trans hd1 hd2⟩
+    · obtain ⟨_, _, us, u, e1, hs1, hd1⟩ := b2 A B ys d e
+      obtain ⟨A', B', vs, w, e2, hs2, hd2⟩ := a2 _ _ us u e1
+      exact ⟨A', B', vs, w, e2, tr hs2 hs1, .trans hd2 hd1⟩
+
+mutual
+/-- The bases of the sets of the kinds of `k` in `v` and `w` have one erasure: what the
+lowering of the kinds forgets of a set. -/
+def BA : LK → Value → Value → Prop
+  | .set _, v, w => match v, w with
+    | .SetV A _, .SetV B _ => erase A = erase B
+    | _, _ => True
+  | .map _ _, v, w => match v, w with
+    | .MapV A B _ _, .MapV A' B' _ _ => erase A = erase A' ∧ erase B = erase B'
+    | _, _ => True
+  | .tuple ks, v, w => match v, w with
+    | .TupleV vs, .TupleV ws => BAs ks vs ws
+    | _, _ => True
+  | _, _, _ => True
+/-- `BA` of each component. -/
+def BAs : List LK → List Value → List Value → Prop
+  | k :: ks, v :: vs, w :: ws => BA k v w ∧ BAs ks vs ws
+  | _, _, _ => True
+end
+
 end Shapes
 
 /-! ## The kinds whose lowering keeps values of different classes apart -/
@@ -173,7 +338,7 @@ mutual
 kept by values of one class. -/
 def FK : LK → Bool
   | .int | .prim | .bool | .bv _ _ | .real | .char | .unit | .sbv _ | .fp _ _ | .rm | .wrap _
-  | .code _ | .data _ => true
+  | .code _ | .data _ | .set _ | .map _ _ => true
   | .tuple ks => FKs ks
   | _ => false
 /-- `FK` of each kind. -/
@@ -318,7 +483,8 @@ theorem vr_inj (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k v
     rw [hj] at hj2
     cases hj2
     exact (hF.classes _ _ hj _ _ hB).1 hB2
-  | wrap i | bool _ | set _ | map _ _ _ | mset _ | bv _ | char _ | unit | real _ | sbv _ | fp _
+  | set _ | map _ _ _ => intro _ v2 v' _ r1; cases r1; simp [IsPrim] at *
+  | wrap i | bool _ | mset _ | bv _ | char _ | unit | real _ | sbv _ | fp _
   | rm _ | fn _ =>
     first
       | (intro hk; simp [FK] at hk; done)
@@ -382,7 +548,8 @@ theorem vr_same (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k 
     obtain ⟨ps2, b2, env2, rfl⟩ := hF.closures _ _ hcd2
     obtain ⟨j, B, rfl, hj, hB⟩ := vr_closure r1 rfl
     exact .code hj ((hF.classes _ _ hj _ _ hB).2 hs)
-  | wrap i | bool _ | set _ | map _ _ _ | mset _ | bv _ | char _ | unit | real _ | sbv _ | fp _
+  | set _ | map _ _ _ => intro _ v2 v' _ _ r1; cases r1; simp [IsPrim] at *
+  | wrap i | bool _ | mset _ | bv _ | char _ | unit | real _ | sbv _ | fp _
   | rm _ | fn _ =>
     first
       | (intro hk; simp [FK] at hk; done)
@@ -392,41 +559,171 @@ theorem vr_same (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k 
 theorem rmCode_inj {m m' : RoundingMode} (h : rmCode m = rmCode m') : m = m' := by
   cases m <;> cases m' <;> simp_all [rmCode]
 
+/-- Elements of a kind that are lowered to the same value are of one class. -/
+theorem ve_inj (hF : Faithful T Cd K C) {e : EK} {x y x' : Value} (hx : Has T Cd e.lk x)
+    (hy : Has T Cd e.lk y) (r1 : VE K C e x x') (r2 : VE K C e y x') : Same x y := by
+  cases e with
+  | prim p =>
+    obtain ⟨-, rfl⟩ := r1
+    obtain ⟨-, rfl⟩ := r2
+    exact .refl _
+  | wrap c =>
+    obtain ⟨i, tps, rfl, rfl⟩ := r1
+    obtain ⟨j, tps2, rfl, e⟩ := r2
+    cases e
+    exact .refl _
+  | data s => exact vr_inj hF hx (by simp [EK.lk, FK]) hy r1 r2
+
+/-- Elements of a kind of one class have the same lowerings. -/
+theorem ve_same (hF : Faithful T Cd K C) {e : EK} {x y x' : Value} (hx : Has T Cd e.lk x)
+    (hy : Has T Cd e.lk y) (hs : Same x y) (r1 : VE K C e x x') : VE K C e y x' := by
+  cases e with
+  | prim p =>
+    obtain ⟨hp, e⟩ := r1
+    have hsc : scalar x = true := by
+      cases p <;> simp only [PK.ofV] at hp <;>
+        first | (obtain ⟨_, rfl⟩ := hp; rfl) | (obtain ⟨_, _, rfl⟩ := hp; rfl)
+    have ey := hs.scalar hsc
+    subst ey
+    exact ⟨hp, e⟩
+  | wrap c =>
+    obtain ⟨i, tps, rfl, rfl⟩ := r1
+    obtain rfl := hs.scalar rfl
+    exact ⟨i, tps, rfl, rfl⟩
+  | data s => exact vr_same hF hx (by simp [EK.lk, FK]) hy hs r1
+
+/-- `ve_inj` of each element. -/
+theorem ves_inj (hF : Faithful T Cd K C) {e : EK} :
+    ∀ {xs ys zs : List Value}, (∀ x ∈ xs, Has T Cd e.lk x) → (∀ y ∈ ys, Has T Cd e.lk y) →
+      Pw (VE K C e) xs zs → Pw (VE K C e) ys zs → List.Forall₂ Same xs ys
+  | [], [], [], _, _, _, _ => .nil
+  | x :: xs, y :: ys, z :: zs, hx, hy, r1, r2 =>
+    .cons (ve_inj hF (hx x (.head _)) (hy y (.head _)) r1.1 r2.1)
+      (ves_inj hF (fun a h => hx a (.tail _ h)) (fun a h => hy a (.tail _ h)) r1.2 r2.2)
+  | [], _, _ :: _, _, _, r1, _ | _ :: _, _, [], _, _, r1, _ => by simp [Pw] at r1
+  | _, [], _ :: _, _, _, _, r2 | _, _ :: _, [], _, _, _, r2 => by simp [Pw] at r2
+
+/-- `ve_same` of each element. -/
+theorem ves_same (hF : Faithful T Cd K C) {e : EK} :
+    ∀ {xs ys zs : List Value}, List.Forall₂ Same xs ys → (∀ x ∈ xs, Has T Cd e.lk x) →
+      (∀ y ∈ ys, Has T Cd e.lk y) → Pw (VE K C e) xs zs → Pw (VE K C e) ys zs
+  | [], [], zs, .nil, _, _, r1 => r1
+  | x :: xs, y :: ys, z :: zs, .cons h hs, hx, hy, r1 =>
+    ⟨ve_same hF (hx x (.head _)) (hy y (.head _)) h r1.1,
+      ves_same hF hs (fun a h => hx a (.tail _ h)) (fun a h => hy a (.tail _ h)) r1.2⟩
+  | _ :: _, _ :: _, [], _, _, _, r1 => by simp [Pw] at r1
+
+/-- `ve_inj` of the keys and the values of each entry. -/
+theorem ents_inj (hF : Faithful T Cd K C) {a b : EK} :
+    ∀ {xs ys zs : List MapEntry},
+      (∀ x y, MapEntry.MapEntry x y ∈ xs → Has T Cd a.lk x) →
+      (∀ x y, MapEntry.MapEntry x y ∈ xs → Has T Cd b.lk y) →
+      (∀ x y, MapEntry.MapEntry x y ∈ ys → Has T Cd a.lk x) →
+      (∀ x y, MapEntry.MapEntry x y ∈ ys → Has T Cd b.lk y) →
+      PwE (VE K C a) (VE K C b) xs zs → PwE (VE K C a) (VE K C b) ys zs →
+      List.Forall₂ Same (flatE xs) (flatE ys) := by
+  intro xs
+  induction xs with
+  | nil =>
+    intro ys zs _ _ _ _ r1 r2
+    cases zs with
+    | nil =>
+      cases ys with
+      | nil => exact .nil
+      | cons => simp [PwE] at r2
+    | cons => simp [PwE] at r1
+  | cons x xs ih =>
+    intro ys zs hk1 hw1 hk2 hw2 r1 r2
+    obtain ⟨x1, x2⟩ := x
+    cases zs with
+    | nil => simp [PwE] at r1
+    | cons z zs =>
+      obtain ⟨z1, z2⟩ := z
+      cases ys with
+      | nil => simp [PwE] at r2
+      | cons y ys =>
+        obtain ⟨y1, y2⟩ := y
+        simp only [PwE] at r1 r2
+        show List.Forall₂ Same (x1 :: x2 :: flatE xs) (y1 :: y2 :: flatE ys)
+        exact .cons (ve_inj hF (hk1 _ _ (.head _)) (hk2 _ _ (.head _)) r1.1 r2.1)
+          (.cons (ve_inj hF (hw1 _ _ (.head _)) (hw2 _ _ (.head _)) r1.2.1 r2.2.1)
+            (ih (fun _ _ h => hk1 _ _ (.tail _ h)) (fun _ _ h => hw1 _ _ (.tail _ h))
+              (fun _ _ h => hk2 _ _ (.tail _ h)) (fun _ _ h => hw2 _ _ (.tail _ h)) r1.2.2 r2.2.2))
+
+/-- `ve_same` of the keys and the values of each entry. -/
+theorem ents_same (hF : Faithful T Cd K C) {a b : EK} :
+    ∀ {xs ys zs : List MapEntry}, List.Forall₂ Same (flatE xs) (flatE ys) →
+      (∀ x y, MapEntry.MapEntry x y ∈ xs → Has T Cd a.lk x) →
+      (∀ x y, MapEntry.MapEntry x y ∈ xs → Has T Cd b.lk y) →
+      (∀ x y, MapEntry.MapEntry x y ∈ ys → Has T Cd a.lk x) →
+      (∀ x y, MapEntry.MapEntry x y ∈ ys → Has T Cd b.lk y) →
+      PwE (VE K C a) (VE K C b) xs zs → PwE (VE K C a) (VE K C b) ys zs := by
+  intro xs
+  induction xs with
+  | nil =>
+    intro ys zs hs _ _ _ _ r1
+    cases ys with
+    | nil => exact r1
+    | cons y ys => obtain ⟨y1, y2⟩ := y; cases hs
+  | cons x xs ih =>
+    intro ys zs hs hk1 hw1 hk2 hw2 r1
+    obtain ⟨x1, x2⟩ := x
+    cases ys with
+    | nil => cases hs
+    | cons y ys =>
+      obtain ⟨y1, y2⟩ := y
+      cases zs with
+      | nil => simp [PwE] at r1
+      | cons z zs =>
+        obtain ⟨z1, z2⟩ := z
+        simp only [PwE] at r1 ⊢
+        have hs' : List.Forall₂ Same (x1 :: x2 :: flatE xs) (y1 :: y2 :: flatE ys) := hs
+        cases hs' with
+        | cons h1 hs' =>
+        cases hs' with
+        | cons h2 hs' =>
+        exact ⟨ve_same hF (hk1 _ _ (.head _)) (hk2 _ _ (.head _)) h1 r1.1,
+          ve_same hF (hw1 _ _ (.head _)) (hw2 _ _ (.head _)) h2 r1.2.1,
+          ih hs' (fun _ _ h => hk1 _ _ (.tail _ h)) (fun _ _ h => hw1 _ _ (.tail _ h))
+            (fun _ _ h => hk2 _ _ (.tail _ h)) (fun _ _ h => hw2 _ _ (.tail _ h)) r1.2.2⟩
+
 /-- Values of a kind of `FK` that are lowered to the same value are of one class. -/
 theorem vk_inj (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k v1) :
-    FK k = true → ∀ {v2 v' : Value}, Has T Cd k v2 → VK K C k v1 v' → VK K C k v2 v' →
+    FK k = true → ∀ {v2 v' : Value}, Has T Cd k v2 → BA k v1 v2 → VK K C k v1 v' →
+      VK K C k v2 v' →
       Same v1 v2 := by
   induction h1 with
-  | int n => intro hk v2 v' h2 r1 r2; exact vr_inj hF (.int n) hk h2 r1 r2
-  | prim hp => intro hk v2 v' h2 r1 r2; exact vr_inj hF (.prim hp) hk h2 r1 r2
+  | int n => intro hk v2 v' h2 _ r1 r2; exact vr_inj hF (.int n) hk h2 r1 r2
+  | prim hp => intro hk v2 v' h2 _ r1 r2; exact vr_inj hF (.prim hp) hk h2 r1 r2
   | any _ => intro hk; simp [FK] at hk
-  | bool b => intro hk v2 v' h2 r1 r2; exact vr_inj hF (.bool b) hk h2 r1 r2
-  | bv h => intro hk v2 v' h2 r1 r2; exact vr_inj hF (.bv h) hk h2 r1 r2
-  | real h => intro hk v2 v' h2 r1 r2; exact vr_inj hF (.real h) hk h2 r1 r2
-  | data hc h => intro hk v2 v' h2 r1 r2; exact vr_inj hF (.data hc h) hk h2 r1 r2
-  | code hcd => intro hk v2 v' h2 r1 r2; exact vr_inj hF (.code hcd) hk h2 r1 r2
-  | tupleNil => intro _ v2 v' h2 _ _; cases h2; exact .refl _
+  | bool b => intro hk v2 v' h2 _ r1 r2; exact vr_inj hF (.bool b) hk h2 r1 r2
+  | bv h => intro hk v2 v' h2 _ r1 r2; exact vr_inj hF (.bv h) hk h2 r1 r2
+  | real h => intro hk v2 v' h2 _ r1 r2; exact vr_inj hF (.real h) hk h2 r1 r2
+  | data hc h => intro hk v2 v' h2 _ r1 r2; exact vr_inj hF (.data hc h) hk h2 r1 r2
+  | code hcd => intro hk v2 v' h2 _ r1 r2; exact vr_inj hF (.code hcd) hk h2 r1 r2
+  | tupleNil => intro _ v2 v' h2 _ _ _; cases h2; exact .refl _
   | @tupleCons k ks v vs h hr ih ihr =>
-    intro hk v2 v' h2 r1 r2
+    intro hk v2 v' h2 hb r1 r2
     simp only [FK, FKs, Bool.and_eq_true] at hk
     cases h2 with
     | tupleCons h2a h2r =>
     rename_i w ws
+    simp only [BA, BAs] at hb
     cases v' with
     | TupleV us =>
       cases us with
       | nil => simp [VK, VKs] at r1
       | cons u us =>
         simp only [VK, VKs] at r1 r2
-        have e1 := ih hk.1 h2a r1.1 r2.1
-        have e2 := ihr (by simpa [FK] using hk.2) h2r (v' := .TupleV us) (by simpa [VK] using r1.2)
-          (by simpa [VK] using r2.2)
+        have e1 := ih hk.1 h2a hb.1 r1.1 r2.1
+        have e2 := ihr (by simpa [FK] using hk.2) h2r (v' := .TupleV us) (by simpa [BA] using hb.2)
+          (by simpa [VK] using r1.2) (by simpa [VK] using r2.2)
         obtain ⟨us', eu, hus⟩ := (shapeSame e2).1 vs rfl
         cases eu
         exact same_tuple_of (.cons e1 hus)
     | _ => simp [VK] at r1
   | wrap i =>
-    intro _ v2 v' h2 r1 r2
+    intro _ v2 v' h2 _ r1 r2
     cases h2
     obtain ⟨i1, t1, e1, rfl⟩ := r1
     obtain ⟨i2, t2, e2, e3⟩ := r2
@@ -434,16 +731,16 @@ theorem vk_inj (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k v
     simp only [Value.ADTV.injEq, List.cons.injEq, Value.IntV.injEq, and_true] at e3
     rw [e3.2.2]; exact .refl _
   | char _ =>
-    intro _ v2 v' h2 r1 r2
+    intro _ v2 v' h2 _ r1 r2
     cases h2
     obtain ⟨c1, e1, rfl⟩ := r1
     obtain ⟨c2, e2, e3⟩ := r2
     cases e1; cases e2
     simp only [Value.BVV.injEq, true_and] at e3
     rw [e3]; exact .refl _
-  | unit => intro _ v2 v' h2 _ _; cases h2; exact .refl _
+  | unit => intro _ v2 v' h2 _ _ _; cases h2; exact .refl _
   | sbv _ =>
-    intro _ v2 v' h2 r1 r2
+    intro _ v2 v' h2 _ r1 r2
     cases h2
     obtain ⟨x1, e1, rfl⟩ := r1
     obtain ⟨x2, e2, e3⟩ := r2
@@ -451,7 +748,7 @@ theorem vk_inj (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k v
     simp only [Value.BVV.injEq, true_and] at e3
     rw [e3]; exact .refl _
   | fp _ =>
-    intro _ v2 v' h2 r1 r2
+    intro _ v2 v' h2 _ r1 r2
     cases h2
     obtain ⟨x1, e1, rfl⟩ := r1
     obtain ⟨x2, e2, e3⟩ := r2
@@ -459,14 +756,35 @@ theorem vk_inj (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k v
     simp only [Value.BVV.injEq, true_and] at e3
     rw [e3]; exact .refl _
   | rm m =>
-    intro _ v2 v' h2 r1 r2
+    intro _ v2 v' h2 _ r1 r2
     cases h2
     obtain ⟨m1, e1, rfl⟩ := r1
     obtain ⟨m2, e2, e3⟩ := r2
     cases e1; cases e2
     simp only [Value.BVV.injEq, true_and] at e3
     rw [rmCode_inj e3]; exact .refl _
-  | set _ | map _ _ _ | mset _ | fn _ => intro hk; simp [FK] at hk
+  | @set e A xs h =>
+    intro _ v2 v' h2 hb r1 r2
+    cases h2 with
+    | set h2 =>
+    simp only [BA] at hb
+    cases v' with
+    | SetV _ zs =>
+      simp only [VK] at r1 r2
+      exact same_set_of hb (ves_inj hF h h2 r1 r2)
+    | _ => simp [VK] at r1
+  | @map a b A B xs d hk hw hd =>
+    intro _ v2 v' h2 hb r1 r2
+    cases h2 with
+    | map hk2 hw2 hd2 =>
+    simp only [BA] at hb
+    cases v' with
+    | MapV _ _ zs d' =>
+      simp only [VK] at r1 r2
+      exact same_map_of hb.1 hb.2 (ents_inj hF hk hw hk2 hw2 r1.1 r2.1)
+        (ve_inj hF hd hd2 r1.2 r2.2)
+    | _ => simp [VK] at r1
+  | mset _ | fn _ => intro hk; simp [FK] at hk
 
 /-- Values of one class of a kind of `FK` have the same lowerings. -/
 theorem vk_same (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k v1) :
@@ -503,14 +821,35 @@ theorem vk_same (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k 
   | wrap _ | char _ | unit | sbv _ | fp _ | rm _ =>
     intro _ v2 v' _ hs r1
     rw [hs.scalar (by simp [scalar])]; exact r1
-  | set _ | map _ _ _ | mset _ | fn _ => intro hk; simp [FK] at hk
+  | @set e A xs h =>
+    intro _ v2 v' h2 hs r1
+    obtain ⟨B, ys, rfl, hys⟩ := (setShape hs).1 A xs rfl
+    cases h2 with
+    | set h2 =>
+    cases v' with
+    | SetV _ zs =>
+      simp only [VK] at r1 ⊢
+      exact ves_same hF hys h h2 r1
+    | _ => simp [VK] at r1
+  | @map a b A B xs d hk hw hd =>
+    intro _ v2 v' h2 hs r1
+    obtain ⟨A', B', ys, d2, rfl, hys, hd'⟩ := (mapShape hs).1 A B xs d rfl
+    cases h2 with
+    | map hk2 hw2 hd2 =>
+    cases v' with
+    | MapV _ _ zs d' =>
+      simp only [VK] at r1 ⊢
+      exact ⟨ents_same hF hys hk hw hk2 hw2 r1.1, ve_same hF hd hd2 hd' r1.2⟩
+    | _ => simp [VK] at r1
+  | mset _ | fn _ => intro hk; simp [FK] at hk
 
 /-- `vk_inj` of each argument. -/
 theorem vks_inj (hF : Faithful T Cd K C) {ks : List LK} {vs1 : List Value}
     (h1 : Has T Cd (.tuple ks) (.TupleV vs1)) (hk : FKs ks = true) {vs2 vs' : List Value}
-    (h2 : Has T Cd (.tuple ks) (.TupleV vs2)) (r1 : VKs K C ks vs1 vs')
+    (h2 : Has T Cd (.tuple ks) (.TupleV vs2)) (hb : BAs ks vs1 vs2) (r1 : VKs K C ks vs1 vs')
     (r2 : VKs K C ks vs2 vs') : Sames vs1 vs2 := by
-  have e := vk_inj hF h1 (by simpa [FK] using hk) h2 (v' := .TupleV vs') (by simpa [VK] using r1)
+  have e := vk_inj hF h1 (by simpa [FK] using hk) h2 (by simpa [BA] using hb) (v' := .TupleV vs')
+    (by simpa [VK] using r1)
     (by simpa [VK] using r2)
   obtain ⟨us, eu, hus⟩ := (shapeSame e).1 vs1 rfl
   cases eu
@@ -529,13 +868,14 @@ variable {O : Oracle} {Ps : Program} {S : LSig} {C : Codes} {Cd : Id → Value �
 are a congruence for the applications through the dispatchers. -/
 theorem appCongr_classes (hO : O.Sound) (hR : O.Respects) (hF : Faithful S.kinds Cd S.ctors C)
     (hT : AppTyped O Ps S C Cd Dm)
-    (hK : ∀ g ks k, S.apps g = some (ks, k) → FKs ks = true ∧ FK k = true) :
+    (hK : ∀ g ks k, S.apps g = some (ks, k) → FKs ks = true ∧ FK k = true)
+    (hB : ∀ g ks k, S.apps g = some (ks, k) → ∀ vs1 vs2, Dm g vs1 → Dm g vs2 → BAs ks vs1 vs2) :
     AppCongr O Ps S C Cd Dm := by
   intro g ks k hg j B hj w1 w2 vs1 vs2 vs' fuel1 fuel2 r1 r2 hw1 hw2 hB1 hB2 hvs1 hvs2 hd1 hd2
     hvk1 hvk2 hr1 hr2 r' hrr
   obtain ⟨hks, hkk⟩ := hK g ks k hg
   have hw : Same w1 w2 := (hF.classes _ _ hj _ _ hB1).1 hB2
-  have hv : Sames vs1 vs2 := vks_inj hF hvs1 hks hvs2 hvk1 hvk2
+  have hv : Sames vs1 vs2 := vks_inj hF hvs1 hks hvs2 (hB g ks k hg vs1 vs2 hd1 hd2) hvk1 hvk2
   have m1 : fapply noGraph O Ps (max fuel1 fuel2) w1 vs1 = .Ok r1 :=
     (Inox.FMono.fapply_mono_all hO (Int.le_max_left _ _) w1 vs1).ok hr1
   have m2 : fapply noGraph O Ps (max fuel1 fuel2) w2 vs2 = .Ok r2 :=
@@ -611,6 +951,106 @@ theorem faithful_typed (hO : O.Sound) {env : Env} (hF : FunTys Tg)
   ctorInj := hI
   fields := kinds_fk hD hK
 
+/-! ## The bases of the sets of the arguments -/
+
+mutual
+/-- The kinds of `k` with no sets nor maps. -/
+def BaseFree : LK → Bool
+  | .set _ | .map _ _ => false
+  | .tuple ks => BaseFrees ks
+  | _ => true
+/-- `BaseFree` of each kind. -/
+def BaseFrees : List LK → Bool
+  | [] => true
+  | k :: ks => BaseFree k && BaseFrees ks
+end
+
+mutual
+/-- The sets and maps of the kind `k` are at set and map types of `T`, whose bases fix the erasure
+of the bases of the sets and maps of the type. -/
+inductive KB : LK → Ty → Prop where
+  | free {k : LK} {T : Ty} (h : BaseFree k = true) : KB k T
+  | set {e : EK} {U : Ty} : KB (.set e) (.SetType U)
+  | map {a b : EK} {U W : Ty} : KB (.map a b) (.MapType U W)
+  | tuple {ks : List LK} {Ts : List Ty} (h : KBs ks Ts) : KB (.tuple ks) (.TupleType Ts)
+  | ref {k : LK} {U : Ty} {x : Id} {p : Expr} (h : KB k U) : KB k (.RefinementType x U p)
+/-- `KB` of each kind. -/
+inductive KBs : List LK → List Ty → Prop where
+  | nil : KBs [] []
+  | cons {k : LK} {T : Ty} {ks : List LK} {Ts : List Ty} (h : KB k T) (hs : KBs ks Ts) :
+      KBs (k :: ks) (T :: Ts)
+end
+
+mutual
+theorem ba_free : ∀ {k : LK}, BaseFree k = true → ∀ v w, BA k v w
+  | .tuple ks, h, v, w => by
+    simp only [BA]
+    split
+    · exact bas_free (by simpa [BaseFree] using h) _ _
+    · trivial
+  | .set _, h, _, _ | .map _ _, h, _, _ => by simp [BaseFree] at h
+  | .int, _, _, _ | .prim, _, _, _ | .any, _, _, _ | .data _, _, _, _ | .code _, _, _, _
+  | .wrap _, _, _, _ | .bool, _, _, _ | .mset _, _, _, _
+  | .bv _ _, _, _, _ | .char, _, _, _ | .real, _, _, _ | .unit, _, _, _ | .sbv _, _, _, _
+  | .fn _ _, _, _, _ | .fp _ _, _, _, _ | .rm, _, _, _ => by simp [BA]
+theorem bas_free : ∀ {k : List LK}, BaseFrees k = true → ∀ vs ws, BAs k vs ws
+  | [], _, _, _ => by simp [BAs]
+  | k :: ks, h, v :: vs, w :: ws => by
+    simp only [BaseFrees, Bool.and_eq_true] at h
+    exact ⟨ba_free h.1 v w, bas_free h.2 vs ws⟩
+  | _ :: _, _, [], _ | _ :: _, _, _ :: _, [] => by simp [BAs]
+end
+
+section
+variable (hO : O.Sound)
+include hO
+
+mutual
+/-- Values of one type, in one environment, have sets of bases of one erasure where the kind `k`
+has sets. -/
+theorem kb_ba {env : Env} : ∀ {k : LK} {T : Ty}, KB k T → ∀ {v w : Value},
+    Typed O Ps env v T → Typed O Ps env w T → BA k v w
+  | _, _, .free h, v, w, _, _ => ba_free h v w
+  | _, _, .set, v, w, ⟨hw1, ht1⟩, ⟨hw2, ht2⟩ => by
+    rw [hO.has_type _ _ _ _ hw1] at ht1
+    rw [hO.has_type _ _ _ _ hw2] at ht2
+    cases v <;> simp at ht1
+    cases w <;> simp at ht2
+    simp only [BA]
+    exact ht1.1.trans ht2.1.symm
+  | _, _, .map, v, w, ⟨hw1, ht1⟩, ⟨hw2, ht2⟩ => by
+    rw [hO.has_type _ _ _ _ hw1] at ht1
+    rw [hO.has_type _ _ _ _ hw2] at ht2
+    cases v <;> simp at ht1
+    cases w <;> simp at ht2
+    simp only [BA]
+    exact ⟨ht1.1.1.trans ht2.1.1.symm, ht1.1.2.trans ht2.1.2.symm⟩
+  | _, _, .tuple hs, v, w, h1, h2 => by
+    obtain ⟨vs, rfl, hw1, ht1⟩ := typed_tuple hO h1
+    obtain ⟨ws, rfl, hw2, ht2⟩ := typed_tuple hO h2
+    simpa [BA] using kbs_ba hs hw1 ht1 hw2 ht2
+  | _, _, .ref hk, v, w, h1, h2 =>
+    kb_ba hk (typed_refinement hO h1).1 (typed_refinement hO h2).1
+/-- `kb_ba` of each component. -/
+theorem kbs_ba {env : Env} : ∀ {ks : List LK} {Ts : List Ty}, KBs ks Ts → ∀ {vs ws : List Value},
+    O.WF (.have_types Ps env vs Ts) → O.have_types Ps env vs Ts = true →
+    O.WF (.have_types Ps env ws Ts) → O.have_types Ps env ws Ts = true → BAs ks vs ws
+  | _, _, .nil, _, _, _, _, _, _ => by simp [BAs]
+  | _, _, .cons hk hs, v :: vs, w :: ws, hw1, ht1, hw2, ht2 => by
+    have hh1 := hO.wf_have_types_head hw1 ht1
+    have hl1 := hO.wf_have_types_tail hw1 ht1
+    have hh2 := hO.wf_have_types_head hw2 ht2
+    have hl2 := hO.wf_have_types_tail hw2 ht2
+    have e1 := ht1
+    have e2 := ht2
+    rw [hO.have_types _ _ _ _ hw1, Bool.and_eq_true] at e1
+    rw [hO.have_types _ _ _ _ hw2, Bool.and_eq_true] at e2
+    exact ⟨kb_ba hk ⟨hh1, e1.1⟩ ⟨hh2, e2.1⟩, kbs_ba hs hl1 e1.2 hl2 e2.2⟩
+  | _, _, .cons _ _, [], _, _, _, _, _ | _, _, .cons _ _, _ :: _, [], _, _, _, _ => by simp [BAs]
+end
+
+end
+
 /-- The coding by classes is a congruence for the applications through the dispatchers of the
 closures of their types, on the arguments of the types of their parameters: `AppCongr` with no
 hypothesis on the codes left but the input's. -/
@@ -620,9 +1060,17 @@ theorem appCongr_typed (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF Ps) {e
     (hD : DataKinds Ps S Tg D Ta) (hK : KindsIn Ps S D)
     (hKT : ∀ g ks k, S.apps g = some (ks, k) → ∀ As B, Tg g = some (.FunctionType As B) →
       KT Tg D Ta k B)
-    (hFK : ∀ g ks k, S.apps g = some (ks, k) → FKs ks = true ∧ FK k = true) :
-    AppCongr O Ps S classCodes (TypedCd O Ps env Tg) (typedDom O Ps env Tg) :=
-  appCongr_classes hO hR (faithful_typed hO hF hI hD hK) (appTyped_dom hO hF hA hTW hD hKT) hFK
+    (hFK : ∀ g ks k, S.apps g = some (ks, k) → FKs ks = true ∧ FK k = true)
+    (hKB : ∀ g ks k, S.apps g = some (ks, k) → ∀ As B, Tg g = some (.FunctionType As B) →
+      KBs ks As) :
+    AppCongr O Ps S classCodes (TypedCd O Ps env Tg) (typedDom O Ps env Tg) := by
+  refine appCongr_classes hO hR (faithful_typed hO hF hI hD hK) (appTyped_dom hO hF hA hTW hD hKT)
+    hFK ?_
+  intro g ks k hg vs1 vs2 ⟨As, B, hT, h1⟩ ⟨As2, B2, hT2, h2⟩
+  rw [hT] at hT2
+  cases hT2
+  exact kbs_ba hO (hKB g ks k hg As B hT) (hTW.wf (q := .have_types Ps env vs1 As) h1) h1
+    (hTW.wf (q := .have_types Ps env vs2 As) h2) h2
 
 /-- `lowers_eval`'s `hApp`, for the coding by classes and the closures of the dispatchers' types,
 on the arguments of the types of their parameters, with no hypothesis on the graph but that it
@@ -635,7 +1083,9 @@ theorem hApp_classes {G : Graph} (hO : O.Sound) (hR : O.Respects) (hTW : O.Typin
     (hD : DataKinds Ps S Tg D Ta) (hK : KindsIn Ps S D)
     (hKT : ∀ g ks k, S.apps g = some (ks, k) → ∀ As B, Tg g = some (.FunctionType As B) →
       KT Tg D Ta k B)
-    (hFK : ∀ g ks k, S.apps g = some (ks, k) → FKs ks = true ∧ FK k = true) :
+    (hFK : ∀ g ks k, S.apps g = some (ks, k) → FKs ks = true ∧ FK k = true)
+    (hKB : ∀ g ks k, S.apps g = some (ks, k) → ∀ As B, Tg g = some (.FunctionType As B) →
+      KBs ks As) :
     ∀ g ks k, S.apps g = some (ks, k) → ∀ w, TypedCd O Ps env Tg g w →
       ∀ j B, classCodes j = some B → B w →
       ∀ vs vs', Has S.kinds (TypedCd O Ps env Tg) (.tuple ks) (.TupleV vs) →
@@ -645,7 +1095,7 @@ theorem hApp_classes {G : Graph} (hO : O.Sound) (hR : O.Respects) (hTW : O.Typin
           Has S.kinds (TypedCd O Ps env Tg) k r ∧ ∃ r', VK S.ctors classCodes k r r' ∧
             ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r' :=
   intended_hApp_dom hG (appTyped_dom hO hF hA hTW hD hKT)
-    (appCongr_typed hO hR hTW hF hA hI hD hK hKT hFK)
+    (appCongr_typed hO hR hTW hF hA hI hD hK hKT hFK hKB)
 
 end Faithfulness
 
