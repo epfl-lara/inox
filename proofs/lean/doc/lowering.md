@@ -10,7 +10,11 @@ is `lowerC` (`Lowered/Conjuncts.lean`), and it is true where the typings and the
 input are (`lowerC_true`, `Lowered/ConjunctsSound.lean`, from `lowers_eval` through `LowSound`).
 The link check accepts a query expression that is that conjunct (`lowerOk` in `linkCheckAt`),
 and `no_input_solution` covers it through `lowerC_eval`, so the lowering is already sound end to
-end where it applies. Quantified constraints, the check of its own and `lower_solution` are next.
+end where it applies. The input half of `no_input_solution` is its own theorem, `input_link_model`: a solution of
+the input gives a model of the query (`LinkModel`: a graph and values that make the query true,
+with what the script half asks of them), and `no_input_solution_atTr` composes it with
+`no_solutionQ_of_reachedTrAt`. `lower_solution` is that theorem with `lowerCheck` for
+`linkCheck`. Quantified constraints, the check of its own and `lower_solution` are next.
 
 ## What has to be proved
 

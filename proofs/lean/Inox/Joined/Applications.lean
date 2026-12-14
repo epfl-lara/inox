@@ -6620,23 +6620,47 @@ theorem qdOf_wf {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L L
   exact has_type_wf_r hO hD hsd hPD hpu (sizeOf v + 1) v _ env (Nat.lt_succ_self _) rfl
     (by simp only [FragTy]; exact hf)
 
+/-- A model of the query that a solution of the input gives, through the link `L0`: the
+graph `G` of the functions that no equation defines and the values `vs` of the variables of the
+query, which make it true (`SolutionQ`), with what the script half asks of them
+(`no_solutionQ_of_reachedTrAt`): the functions are of their types and refinements, the
+applications and witnesses that the query names are of their values, and the facts that the check
+doesn't cover hold. -/
+def LinkModel (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) (G : Graph)
+    (vs : List Value) : Prop :=
+  (∀ e ∈ r.equations, G (sigOf e).name = none) ∧
+  FreeOk G O (linkProgram R r L0) (dataOf r) (sigsR r) (freeSigs r) ∧
+  RrOk G O (linkProgram R r L0) (dataOf r) (sigsR r) (resultRefsOf R r L0) ∧
+  ((resultRefsOf R r L0 ≠ [] ∨ ([] : List Equation) ≠ []) → NoApp (sigsR r)) ∧
+  (L0.fnT.isEmpty = true → List.Forall₂ (fun v T => O.Det (.has_type
+      (linkProgram R r L0) (Env.Env [] []) v T) true) vs
+      ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd)) ∧
+  (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+    RaOk G O (linkProgram R r L0) (dataOf r) (sigsR r) (Env.Env [] bs) (appRefsOf R r L0)) ∧
+  (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs → witFlag R r L0 = true →
+    WitsV G O (linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r) ∧
+  (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+    FactsHoldExcept (fun M => Agrees G O (linkProgram R r L0)
+      (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M ∧
+      ∀ st ∈ r.fresh, st.Only M) (reachedCoveredT r (L0.refinements R) (resultRefsOf R r L0)
+        L0.fnT.isEmpty (appRefsOf R r L0) [] [] (witFlag R r L0))
+      (Inox.Extend.extend r.base r.fresh) r.facts) ∧
+  SolutionQ G O (linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+    (queryOf r.tuples (appIds r) r.query) vs
+
 set_option maxHeartbeats 800000 in
-/-- `no_input_solution_at`, where the facts that the check doesn't cover are trusted
-(`InputTrusted`). -/
-theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hRsp : O.Respects)
-    (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r)
-    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
+/-- The input half: a solution of the input gives a model of the query (`LinkModel`), where the
+link check holds, and the facts that the check doesn't cover are trusted (`InputTrusted`). -/
+theorem input_link_model {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
+    (hty : Inox.Extend.LogosTyping) {r : TermSteps} (hsrc : sourceCheck r = true)
     {R : InputRead} {L0 : Link}
-    (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
     (hplain : plainCheck r = true)
     (htrustF : InputTrusted O R r L0)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
     (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0)) :
-    ∀ vs, ¬ InputSolution O R vs := by
+    ∀ vs, InputSolution O R vs → ∃ G vs', LinkModel O R r L0 G vs' := by
   intro vs ⟨hvsT, hff, bs, hbs, hsol⟩
   let cd := lamCode O R.program
   have hCB : CodesBeh O R.program cd := codesBeh_lamCode hO R.program
@@ -8569,15 +8593,13 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
           obtain ⟨n, hn⟩ := hsol _ hqm
           exact ⟨⟨a, rfl⟩, setForall_members hO hxy hsh hpv hv1 hints hn a hw⟩
     · exact (hfp : False).elim
-  refine no_solutionQ_of_reachedTrAt (Rf := L0.refinements R) (Rr := resultRefsOf R r L0)
-    (typed := L0.fnT.isEmpty) (Ra := appRefsOf R r L0) (Ls := []) (wit := witFlag R r L0) sound hO
-    hty hAccept hr hcheck
-    htrust hsrc hapart (by simp [propsOk, hplain]) hGe hFree hRr (fun hne => ?_) _ (fun ht => List.Forall₂.imp (fun _ _ k => hO.det_true (hTQ _ (k (.inl (List.isEmpty_iff.mp ht)))) (k (.inl (List.isEmpty_iff.mp ht)))) hvsT0) (fun bs hb => by rw [hbs0] at hb; cases hb; exact hRa0)
-    (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
-    (fun bs hb hwf => ?_) (fun bs hb => ?_) ⟨hvs0, bs0, hbs0, fun q hq => (hsol0 q hq).imp fun _ h =>
+  refine ⟨_, _, hGe, hFree, hRr, fun hne => ?_, fun ht => List.Forall₂.imp (fun _ _ k =>
+      hO.det_true (hTQ _ (k (.inl (List.isEmpty_iff.mp ht)))) (k (.inl (List.isEmpty_iff.mp ht))))
+      hvsT0, fun bs hb => by rw [hbs0] at hb; cases hb; exact hRa0,
+    fun bs hb hwf => ?_, fun bs hb => ?_, ⟨hvs0, bs0, hbs0, fun q hq => (hsol0 q hq).imp fun _ h =>
       h.imp Inox.FMono.ftruth_of_bool fun h => ⟨h.1, by
         simp only [plainCheck, Bool.and_eq_true, List.all_eq_true] at hplain
-        exact hplain.1.2 q hq, h.2⟩⟩
+        exact hplain.1.2 q hq, h.2⟩⟩⟩
   · -- the refinements of results ask that no function applies function values
     have h := hfnT
     simp only [fnTCheck, Bool.and_eq_true, Bool.or_eq_true, List.isEmpty_iff] at h
@@ -8749,6 +8771,32 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
         simp only [gS, queryVal, sk1, Function.update_of_ne hxy]
       rw [hg1]
       exact hA.2.1 x T hx _ (by simpa only [env_vars] using hl0 x hxm)
+
+/-- `no_input_solution_at`, where the facts that the check doesn't cover are trusted
+(`InputTrusted`): the input half (`input_link_model`) composed with the script half
+(`no_solutionQ_of_reachedTrAt`). -/
+theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hRsp : O.Respects)
+    (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
+    {R : InputRead} {L0 : Link}
+    (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
+    (hplain : plainCheck r = true)
+    (htrustF : InputTrusted O R r L0)
+    (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
+    (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
+    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hTQ : O.TypingWF (linkProgram R r L0)) :
+    ∀ vs, ¬ InputSolution O R vs := by
+  intro vs hsol
+  obtain ⟨G, vs', hG, hU, hRr, hNA, hT, hRa, hWv, hF, hS⟩ :=
+    input_link_model hO hRsp hty hsrc hplain htrustF hlink
+      htyped hft hfnT hinst hit hTW hTQ vs hsol
+  exact no_solutionQ_of_reachedTrAt (Rf := L0.refinements R) (Rr := resultRefsOf R r L0)
+    (typed := L0.fnT.isEmpty) (Ra := appRefsOf R r L0) (Ls := []) (wit := witFlag R r L0) sound hO
+    hty hAccept hr hcheck htrust hsrc hapart (by simp [propsOk, hplain]) hG hU hRr hNA vs' hT hRa
+    (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h) hWv hF hS
 
 section Interps
 variable (R : InputRead) (is : List Interpretation)
