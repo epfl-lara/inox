@@ -210,6 +210,7 @@ theorem atomsQ_qh_lt {n : Int} {Γ : List (Id × Ty)} {env : Env} :
         | assume _ _ => simp [leafQ] at hl
         | bool hb =>
           rw [fevalA, Semantics.feval_boolA, hb]
+          rfl
       · simp at ha
     | or _ _ => simp [atomsQ] at ha
     | impL _ => simp [atomsQ] at ha
