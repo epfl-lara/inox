@@ -3907,7 +3907,9 @@ propositions in them, and two closures are, when their lambdas match and the
 variables that their bodies pair have equivalent values in their
 environments, or are bound in neither and are the same. Two propositions are
 equivalent in the same way, when their terms match. The variables that a body doesn't use don't matter.
-The type parameters in scope are the same for both.
+The type parameters in scope are the same for both. The types of the elements of sets, bags and
+maps are compared without their refinements, which neither equality nor the types of values
+read.
 
 ```inox-sem
 (define (equiv-value (v Value) (w Value)) Bool
@@ -3947,13 +3949,13 @@ The type parameters in scope are the same for both.
               ((None) false))))
         (_ false)))))
 
-(case equiv-value (SetV t xs) (match w ((SetV u ys) (and (= t u) (equiv-values xs ys))) (_ false)))
+(case equiv-value (SetV t xs) (match w ((SetV u ys) (and (= (erase t) (erase u)) (equiv-values xs ys))) (_ false)))
 
-(case equiv-value (BagV t xs) (match w ((BagV u ys) (and (= t u) (equiv-bag xs ys))) (_ false)))
+(case equiv-value (BagV t xs) (match w ((BagV u ys) (and (= (erase t) (erase u)) (equiv-bag xs ys))) (_ false)))
 
 (case equiv-value (MapV k t xs d)
   (match w
-    ((MapV k2 t2 ys e) (and (and (= k k2) (= t t2)) (and (equiv-map xs ys) (equiv-value d e))))
+    ((MapV k2 t2 ys e) (and (and (= (erase k) (erase k2)) (= (erase t) (erase t2))) (and (equiv-map xs ys) (equiv-value d e))))
     (_ false)))
 
 (case equiv-value (ADTV c tps vs)

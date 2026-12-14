@@ -1054,10 +1054,10 @@ theorem step_resp (P : Program) (ce : Id → List Ty → List Value → Result V
   case closure => intros; simp only [step]
   case prop => intros; simp only [step]
   case set =>
-    intro t xs xs2 hxs
+    intro t t' xs xs2 _ hxs
     apply eqv_elim _ _ eb
     case set =>
-      intro u ys ys2 hys ha hb
+      intro u u' ys ys2 _ hys ha hb
       simp only [Value.SetV.sizeOf_spec] at ha hb
       simp only [step]
       rw [subsetOf_resp H hys (by omega) _ _ hxs (by omega),
@@ -1065,10 +1065,10 @@ theorem step_resp (P : Program) (ce : Id → List Ty → List Value → Result V
     case scalar => intro w hw _ _; cases w <;> simp [scalar] at hw <;> simp only [step]
     all_goals (intros; simp only [step])
   case bag =>
-    intro t xs xs2 hxs
+    intro t t' xs xs2 _ hxs
     apply eqv_elim _ _ eb
     case bag =>
-      intro u ys ys2 hys ha hb
+      intro u u' ys ys2 _ hys ha hb
       simp only [Value.BagV.sizeOf_spec] at ha hb
       simp only [step]
       rw [subBag_resp H hys (by omega) _ _ hxs (by omega),
@@ -1076,10 +1076,10 @@ theorem step_resp (P : Program) (ce : Id → List Ty → List Value → Result V
     case scalar => intro w hw _ _; cases w <;> simp [scalar] at hw <;> simp only [step]
     all_goals (intros; simp only [step])
   case map =>
-    intro k t xs xs2 d d2 hxs hd
+    intro k t k2 t2 xs xs2 d d2 _ _ hxs hd
     apply eqv_elim _ _ eb
     case map =>
-      intro k' t' ys ys2 e e2 hys he ha hb
+      intro k' t' k2' t2' ys ys2 e e2 _ _ hys he ha hb
       simp only [Value.MapV.sizeOf_spec] at ha hb
       simp only [step]
       rw [H d e d2 e2 (by omega) (by omega) hd he,

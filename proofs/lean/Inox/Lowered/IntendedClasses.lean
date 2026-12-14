@@ -110,13 +110,13 @@ theorem shapeSame_ev {v w : Value} (h : EV v w) : ShapeSame v w := by
     refine ⟨fun _ e => (by cases e), fun _ e => (by cases e), fun _ _ _ e => (by cases e),
       fun _ _ _ e => (by cases e), ?_⟩
     exact ⟨fun _ => ⟨_, _, _, rfl⟩, fun _ => ⟨_, _, _, rfl⟩⟩
-  · intro t xs ys _
+  · intro t u xs ys _ _
     exact ⟨fun _ e => (by cases e), fun _ e => (by cases e), fun _ _ _ e => (by cases e),
       fun _ _ _ e => (by cases e), by simp⟩
-  · intro t xs ys _
+  · intro t u xs ys _ _
     exact ⟨fun _ e => (by cases e), fun _ e => (by cases e), fun _ _ _ e => (by cases e),
       fun _ _ _ e => (by cases e), by simp⟩
-  · intro k t xs ys d e _ _
+  · intro k t k2 t2 xs ys d e _ _ _ _
     exact ⟨fun _ e => (by cases e), fun _ e => (by cases e), fun _ _ _ e => (by cases e),
       fun _ _ _ e => (by cases e), by simp⟩
   · intro c tps vs ws h
