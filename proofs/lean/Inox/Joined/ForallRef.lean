@@ -75,6 +75,12 @@ theorem lowerPred_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
         B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
         ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
+    (hLamC : ∀ c ps b h, S.lamsC c = some (ps, b, h) → ∀ env,
+      env_types env = [] → capture env (.Lambda ps b) = env →
+      ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i)
+        (S.lamArgs c) vs →
+      Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, C j = some B ∧
+        B (.ClosureV ps b env) ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok (.IntV j))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -98,9 +104,9 @@ theorem lowerPred_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     simp only [lowerPred, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq] at h
     obtain ⟨c', hc', b', hb', rfl⟩ := h
-    exact assume_guard hO (lowerPred_eval hO hF hC hG hApp hUn hUnT hLam hInl hRef
+    exact assume_guard hO (lowerPred_eval hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef
       hMerge hBase hNT hS0 hNR env as c c' hy hE hty has hc')
-      (fun has' => lowerPred_eval hO hF hC hG hApp hUn hUnT hLam hInl hRef
+      (fun has' => lowerPred_eval hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef
         hMerge hBase hNT hS0 hNR env (c :: as) b b' hy hE hty has' hb') has
   | env, as, p, g, hy, hE, hty, has, h => by
     have hgen : (evalsB S 8 kd as p == some true) = true → atK (lower S lc n Γ p) .prim = some g →
@@ -112,7 +118,7 @@ theorem lowerPred_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       obtain ⟨c, rfl⟩ := hwb rfl
       have hev := hw (max fu 0) (le_max_left _ _)
       obtain ⟨-, v', rv, hm⟩ :=
-        lowers_eval0U hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hNR
+        lowers_eval0U hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hS0 hNR
           (max fu 0).toNat (atK_lowers (fun _ _ h => lower_lowers n h) hlow) B _ env' hE (.inl hty)
           (max fu 0) (Int.self_le_toNat _) _ hev
       rw [vr_bool rv] at hm
@@ -122,9 +128,9 @@ theorem lowerPred_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       simp only [lowerPred, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
         Option.some.injEq] at h
       obtain ⟨c', hc', b', hb', rfl⟩ := h
-      exact assume_guard hO (lowerPred_eval hO hF hC hG hApp hUn hUnT hLam hInl hRef
+      exact assume_guard hO (lowerPred_eval hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef
         hMerge hBase hNT hS0 hNR env as c c' hy hE hty has hc')
-        (fun has' => lowerPred_eval hO hF hC hG hApp hUn hUnT hLam hInl hRef
+        (fun has' => lowerPred_eval hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef
           hMerge hBase hNT hS0 hNR env (c :: as) b b' hy hE hty has' hb') has
     all_goals
       simp only [lowerPred] at h
@@ -156,6 +162,12 @@ theorem chainPreds_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
         B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
         ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
+    (hLamC : ∀ c ps b h, S.lamsC c = some (ps, b, h) → ∀ env,
+      env_types env = [] → capture env (.Lambda ps b) = env →
+      ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i)
+        (S.lamArgs c) vs →
+      Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, C j = some B ∧
+        B (.ClosureV ps b env) ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok (.IntV j))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -202,7 +214,7 @@ theorem chainPreds_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     have hEy : EnvOk G O P S.ctors C S.kinds Cd B (forallCtx Γ y x' .int)
         (.Env [] (.Binding y (.IntV i) :: vars0)) (.Env tys' (.Binding x' (.IntV i) :: vars')) :=
       envOk_forall hE (.int i) rfl rfl
-    obtain ⟨c1, N1, e1, hq1⟩ := lowerPred_eval hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge
+    obtain ⟨c1, N1, e1, hq1⟩ := lowerPred_eval hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge
       hBase hNT hS0 hNR _ _ p g (fun z κ hz => by
         split at hz
         · next hzy =>
@@ -217,7 +229,7 @@ theorem chainPreds_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
         simp [feval_boolA, e1 f hf], by simp⟩
     | true =>
       obtain ⟨fu, hfu⟩ := hq1 rfl
-      obtain ⟨c2, N2, e2, hq2⟩ := chainPreds_eval hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge
+      obtain ⟨c2, N2, e2, hq2⟩ := chainPreds_eval hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge
         hBase hNT hS0 hNR hE (pre ++ [(y, p)]) rest gs' hgs (fun a ha => by
           rcases List.mem_append.mp ha with ha | ha
           · exact hpre a ha
@@ -279,6 +291,12 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S)
       Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
         B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
         ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
+    (hLamC : ∀ c ps b h, S.lamsC c = some (ps, b, h) → ∀ env,
+      env_types env = [] → capture env (.Lambda ps b) = env →
+      ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i)
+        (S.lamArgs c) vs →
+      Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, C j = some B ∧
+        B (.ClosureV ps b env) ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok (.IntV j))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -329,7 +347,7 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S)
           | [], h => exact h.elim
           | _ :: _ :: _, h => exact h.2.elim
         obtain ⟨i, rfl⟩ : ∃ i, w = .IntV i := by cases w <;> simp [primOf] at hw; exact ⟨_, rfl⟩
-        obtain ⟨c, N1, hand, hq0⟩ := chainPreds_eval hO hF hC hG hApp hUn hUnT hLam hInl hRef
+        obtain ⟨c, N1, hand, hq0⟩ := chainPreds_eval hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef
           hMerge hBase hNT hS0 hNR (x' := x') (i := i) hΓ [] rs gs hgs (by simp)
         have hgne : gs ≠ [] := by
           intro h0
@@ -366,7 +384,7 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S)
               (.Env [] (.Binding x (.IntV i) :: vars0)) (.Env tys' (.Binding x' (.IntV i) :: vars')) :=
             envOk_forall hΓ (.int i) rfl rfl
           obtain ⟨hh, v', rv, hm⟩ :=
-            lowers_eval0U hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hNR m.toNat
+            lowers_eval0U hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hS0 hNR m.toNat
               (atK_lowers (fun _ _ h => lower_lowers n h) hb') B _ _ hEx (.inl rfl) m
               (Int.self_le_toNat m) _ hev
           obtain rfl := vt_prim_bool hh hvt

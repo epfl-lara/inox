@@ -212,6 +212,12 @@ theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
       Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
         B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
         ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
+    (hLamC : ∀ c ps b h, S.lamsC c = some (ps, b, h) → ∀ env,
+      env_types env = [] → capture env (.Lambda ps b) = env →
+      ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i)
+        (S.lamArgs c) vs →
+      Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, C j = some B ∧
+        B (.ClosureV ps b env) ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok (.IntV j))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -252,7 +258,7 @@ theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
     have hΓ' := envOk_forallsV hΓ hD hDV hbs hbs'
     have hS : S.at S.tenv = S := by cases S; rfl
     rw [← hS] at hb
-    obtain ⟨m', hm'⟩ := lowers_truth hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT
+    obtain ⟨m', hm'⟩ := lowers_truth hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT
       (Θ := S.tenv) hb hΓ' ⟨by rw [hS0]; exact tyOk_nil _ _, .inl rfl⟩ hm
     exact ⟨m', by simp only [ftinstanceA, hbs']; exact hm' m' (Int.le_refl _)⟩
   · cases hm

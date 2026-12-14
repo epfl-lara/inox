@@ -285,7 +285,17 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
             exact .lam hl (capsOk_spec hcap) (fun p hp => hfr p (List.mem_append_left _ hp))
               (argsOk_spec hargs) (fun p hp => hfr p (List.mem_append_right _ hp))
           · cases h
-        · cases h
+        · split at h
+          · rename_i ps' b' hh hl
+            split at h
+            · rename_i hc
+              simp only [Bool.and_eq_true] at hc
+              obtain ⟨⟨⟨hp, hb⟩, hfr⟩, hargs⟩ := hc
+              cases h
+              cases paramsEq_eq hp; cases exprEq_eq _ _ _ hb
+              exact .lamC hl (argsOk_spec hargs) (List.all_eq_true.mp hfr)
+            · cases h
+          · cases h
       · cases h
     case ADTSelector =>
       split at h

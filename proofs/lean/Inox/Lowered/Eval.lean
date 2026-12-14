@@ -2427,7 +2427,8 @@ theorem list_sub {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {env : Env} {
         exact ⟨u, .tail _ hu, he⟩
 
 /-- Where the signature lowers lambdas, the environment binds no type parameters. -/
-def LamTy (S : LSig) (env : Env) : Prop := env_types env = [] ∨ ∀ c, S.lams c = none
+def LamTy (S : LSig) (env : Env) : Prop :=
+  env_types env = [] ∨ ∀ c, S.lams c = none ∧ S.lamsC c = none
 
 theorem lamTy_types {S : LSig} {env env' : Env} (h : LamTy S env)
     (he : env_types env' = env_types env) : LamTy S env' := by

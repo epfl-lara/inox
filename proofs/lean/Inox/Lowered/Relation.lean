@@ -1612,6 +1612,15 @@ variable of the query, which the call takes as its argument. -/
       (hfreeA : ∀ p ∈ S.lamArgs c, occurs_free p.1 (.Lambda ps b) = true) :
       Lowers S Γ (.Lambda ps b) (.FunctionInvocation c tps ((S.lamArgs c).map fun p => .Variable p.2))
         (.fn h n)
+  /-- A lambda whose closures' codes the query names by the constant `c`: the call of `c` on the
+variables of the query of the integers that the lambda captures (`S.lamArgs c`) is the code of the
+closure, which the dispatcher `h` applies. -/
+  | lamC {Γ : Id → Option (Expr × LK)} {ps : List Param} {b : Expr} {c h : Id}
+      (hl : S.lamsC c = some (ps, b, h))
+      (hvar : ∀ p ∈ S.lamArgs c, Γ p.1 = some (.Variable p.2, .int))
+      (hfreeA : ∀ p ∈ S.lamArgs c, occurs_free p.1 (.Lambda ps b) = true) :
+      Lowers S Γ (.Lambda ps b) (.FunctionInvocation c [] ((S.lamArgs c).map fun p => .Variable p.2))
+        (.code h)
 
 /-- The variables of the body of a function: its parameters `params`, which are the parameters
 `params'` of the function that it is lowered to, of the kinds `ks`. -/

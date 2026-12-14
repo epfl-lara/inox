@@ -264,7 +264,13 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
               freeOk (.Lambda ps b) (caps ++ S.lamArgs c) && argsOk Γ (S.lamArgs c) then
             some (.FunctionInvocation c [] ((S.lamArgs c).map fun p => .Variable p.2), .fn h m)
           else none
-        | none => none
+        | none => match S.lamsC c with
+          | some (ps', b', h) =>
+            if paramsEq 1000 ps ps' && exprEq 1000 b b' && freeOk (.Lambda ps b) (S.lamArgs c) &&
+                argsOk Γ (S.lamArgs c) then
+              some (.FunctionInvocation c [] ((S.lamArgs c).map fun p => .Variable p.2), .code h)
+            else none
+          | none => none
       | none => none
     | _ => none
 

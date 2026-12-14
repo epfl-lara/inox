@@ -812,6 +812,10 @@ whose values its call takes as arguments: each with the variable of the query th
 closures of lambdas are: the lowering compares these lambdas with the function values of the
 kind `.code` of the dispatcher -/
   lcode : Id → Option Id := fun _ => none
+  /-- the constants of the query that name the codes of the closures of lambdas of the input,
+with the parameters and the body of the lambda and the dispatcher of the codes: the arguments
+of their calls are the variables of `lamArgs` -/
+  lamsC : Id → Option (List Param × Expr × Id) := fun _ => none
 
 /-- The kinds of values whose equality the lowering keeps: integers, primitive values, Booleans
 and the values of the datatypes of `E`. -/
