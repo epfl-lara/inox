@@ -21,7 +21,7 @@ class PrincessSolver(override val program: Program)
                     (using semantics: prog.Semantics,
                      semanticsProvider: SemanticsProvider {val trees: enc.targetProgram.trees.type})
   extends AbstractUnrollingSolver(program, context, enc)
-    (fullEncoder => solvers.theories.Princess(fullEncoder)(semantics.getEvaluator(using context))) { self =>
+    (fullEncoder => solvers.theories.Princess(fullEncoder, nativeStrings = true)(semantics.getEvaluator(using context))) { self =>
 
   import context.{given, _}
   import program._

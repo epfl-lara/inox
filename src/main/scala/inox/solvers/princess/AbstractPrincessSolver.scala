@@ -21,6 +21,7 @@ import ap.parser.{Context => _, _}
 import ap.basetypes._
 import ap.theories.{ADT => PADT, _}
 import ap.theories.{ModuloArithmetic => Mod}
+import ap.theories.strings.{SeqStringTheory, StringTheory}
 import ap.types.UninterpretedSortTheory
 
 import utils._
@@ -67,6 +68,20 @@ abstract class AbstractPrincessSolver(override val program: Program,
     }
   )
 
+  /** The strings of Princess, whose characters are at most `maxChar`, as in SMT-LIB. The theory is
+    * added to the prover with the first string, and again after the pop of the scope that added it,
+    * as the symbols are (see `declared`). */
+  private lazy val maxChar = solvers.maxStringChar(options)
+  private lazy val strings: SeqStringTheory = SeqStringTheory(maxChar + 1)
+  private var stringsAdded = false
+  private def stringTheory: SeqStringTheory = {
+    if (!stringsAdded) {
+      p.addTheory(declared(strings)(p.addTheory(_)))
+      stringsAdded = true
+    }
+    strings
+  }
+
   // Internal maps storing created Constant, Variables, ADT and Function symbols
   private[princess] val variables = new IncrementalBijection[Variable, IExpression]
   private[princess] val functions = new IncrementalBijection[TypedFunDef, IFunction]
@@ -91,6 +106,7 @@ abstract class AbstractPrincessSolver(override val program: Program,
     case IntegerType() => sorts.cached(tpe)(Sort.Integer)
     case ft: FunctionType => sorts.cached(ft)(Sort.createInfUninterpretedSort(ft.toString))
     case CharType() => sorts.cached(tpe)(Mod.UnsignedBVSort(16))
+    case StringType() => sorts.cached(tpe)(stringTheory.StringSort)
     case BVType(true, size) => sorts.cached(tpe)(Mod.SignedBVSort(size))
     case BVType(false, size) => sorts.cached(tpe)(Mod.UnsignedBVSort(size))
     case _ => unsupported(tpe)
@@ -293,6 +309,26 @@ abstract class AbstractPrincessSolver(override val program: Program,
 
         case CharLiteral(c) =>
           Mod.cast2UnsignedBV(16, c.toInt)
+
+        // STRINGS
+        case lit: StringLiteral =>
+          val cps = lit.value
+          if (cps.exists(_ > maxChar)) unsupported(expr, "string with characters outside of the alphabet (see --strings-bmp)")
+          val st = stringTheory
+          cps.foldRight(IFunApp(st.str_empty, Seq()): ITerm)((c, s) => IFunApp(st.str_cons, Seq(st.int2Char(IIntLit(IdealInt(c))), s)))
+
+        case StringConcat(lhs, rhs) =>
+          IFunApp(stringTheory.str_++, Seq(parseTerm(lhs), parseTerm(rhs)))
+
+        case StringLength(s) =>
+          IFunApp(stringTheory.str_len, Seq(parseTerm(s)))
+
+        // As in SMT-LIB, whose substrings are given by their length
+        case SubString(s, start, Plus(start2, length)) if start == start2 =>
+          IFunApp(stringTheory.str_substr, Seq(parseTerm(s), parseTerm(start), parseTerm(length)))
+
+        case SubString(s, start, end) =>
+          IFunApp(stringTheory.str_substr, Seq(parseTerm(s), parseTerm(start), parseTerm(Minus(end, start))))
 
         // INTEGER ARITHMETIC
         case Plus(lhs, rhs) => lhs.getType match {
@@ -512,6 +548,12 @@ abstract class AbstractPrincessSolver(override val program: Program,
         case BVType(signed, size) => evalToTerm(iexpr)(ctx.model).collect {
           case IFunApp(Mod.mod_cast, Seq(_, _, IIntLit(i))) => BVLiteral(signed, i.bigIntValue, size)
           case IIntLit(i) => BVLiteral(signed, i.bigIntValue, size)
+        }
+
+        case StringType() => evalToTerm(iexpr)(ctx.model).flatMap { t =>
+          scala.util.Try(StringTheory.term2List(t.asInstanceOf[ITerm])).toOption
+            .filter(_.forall(_ <= maxChar))
+            .map(cps => StringLiteral(cps.map(_.toInt)))
         }
 
         case CharType() => evalToTerm(iexpr)(ctx.model).collect {
@@ -771,6 +813,7 @@ abstract class AbstractPrincessSolver(override val program: Program,
 
     scopes = Nil
     p.reset
+    stringsAdded = false
     interruptCheckSat.set(false)
   }
 

@@ -31,12 +31,19 @@ package object theories {
     bagEncoder `andThen` mapMergeEncoder
   }
 
-  def Princess(enc: ProgramTransformer)
+  /** The encoders of Princess. Strings are lists of characters (see [[StringEncoder]]), unless
+    * `nativeStrings`, where they are the strings of Princess (see `AbstractPrincessSolver`). */
+  def Princess(enc: ProgramTransformer, nativeStrings: Boolean = false)
               (ev: DeterministicEvaluator { val program: enc.sourceProgram.type }): ProgramTransformer {
     val sourceProgram: enc.targetProgram.type
     val targetProgram: Program { val trees: enc.targetProgram.trees.type }
   } = {
-    val stringEncoder = StringEncoder(enc.targetProgram, maxStringChar(ev.context.options))
+    val stringEncoder: ProgramTransformer {
+      val sourceProgram: enc.targetProgram.type
+      val targetProgram: Program { val trees: enc.targetProgram.trees.type }
+    } =
+      if (nativeStrings) transformers.ProgramEncoder.empty(enc.targetProgram)
+      else StringEncoder(enc.targetProgram, maxStringChar(ev.context.options))
 
     val encAndString = enc `andThen` stringEncoder
     val bagEncoder = BagEncoder(encAndString)(ev)
