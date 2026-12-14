@@ -71,12 +71,13 @@ trait TemplateGenerator { self: Templates =>
     * (see [[typingByTruth]]). The solver then reasons with `p` and `!p` where the call holds and
     * where it doesn't, and defers the unfolding of the body, which only computes the same result
     * (as the equalities of bags and sets do, recursively, so that they evaluate): unfolding it
-    * would add the clauses of a second definition to every check. The calls are unfolded once the
-    * unrolling went on for a few generations without a refutation (see [[deferredGeneration]]),
-    * or once a model fails its check while they are pending, where the body may still help, as
-    * with the instances of a quantified type that the quantifier's matchers don't reach. A model
-    * never has to be unrolled through them otherwise, since the type says what their results
-    * are. The evaluator still runs the body. */
+    * would add the clauses of a second definition to every check. The calls, and the equalities
+    * of the sorts whose equality function is exactly typed where their polarity is known, are
+    * only unfolded once a model fails its check, or its quantifiers can't be trusted, while
+    * they are pending: the body may still help then, as with the instances of a quantified type
+    * that the quantifier's matchers don't reach. A model that the types allow is otherwise a
+    * model of the bodies too, since the types say what their results are. The evaluator still
+    * runs the body. */
   private val exactlyTypedCache: MutableMap[Identifier, Boolean] = MutableOrderedMap.empty
   protected def exactlyTyped(tfd: TypedFunDef): Boolean = !modes.partialFunctions &&
     exactlyTypedCache.getOrElseUpdate(tfd.id, getFunction(tfd.id).returnType match {
@@ -694,10 +695,10 @@ trait TemplateGenerator { self: Templates =>
       quantifications :+= quantification
 
     var equalities: Map[Encoded, Set[Equality]] = OrderedMap.empty
-    @inline def storeEquality(guardVar: Variable, e1: Expr, e2: Expr, defined: Boolean = false): Unit = {
+    @inline def storeEquality(guardVar: Variable, e1: Expr, e2: Expr, defined: Boolean = false, deferred: Boolean = false): Unit = {
       val b = encodedCond(guardVar)
       val encoder: Expr => Encoded = mkEncoder(localSubst)
-      equalities = equalities `merge` (b -> Equality(e1.getType, encoder(e1), encoder(e2), defined))
+      equalities = equalities `merge` (b -> Equality(e1.getType, encoder(e1), encoder(e2), defined, deferred))
     }
 
     @inline def localSubst: Map[Variable, Encoded] =
@@ -1075,12 +1076,13 @@ trait TemplateGenerator { self: Templates =>
           // equality function refines it, the equality is unfolded into the call as anywhere else
           // (see [[EqualityTemplate]]), and it also implies the refinement at `true` where it must
           // hold, and its negation the refinement at `false` where it must not (see [[typingByTruth]])
-          // An equality whose function is exactly typed isn't unfolded (see [[exactlyTyped]]):
-          // the typing at the polarity is all that it says. Unfolding it, even into a deferred
-          // call, made the queries that compare such values much slower
+          // An equality whose function is exactly typed is only unfolded once a model needs it,
+          // like the calls of the function (see [[exactlyTyped]]): the typing at the polarity
+          // says what it is until then
           case (adt: ADTType, Some(p)) if adt.getSort.hasEquality &&
               typingByTruth(adt.getSort.equality.get, Seq(re1, re2)).isDefined =>
-            storeEquality(pathVar, re1, re2, defined = exactlyTyped(adt.getSort.equality.get))
+            val exact = exactlyTyped(adt.getSort.equality.get)
+            storeEquality(pathVar, re1, re2, defined = exact, deferred = exact)
             storeTypingByTruth(pathVar, app, typingByTruth(adt.getSort.equality.get, Seq(re1, re2)).get, p)
             // the application of the equality symbol means the call of the equality function, whose
             // result the clause types

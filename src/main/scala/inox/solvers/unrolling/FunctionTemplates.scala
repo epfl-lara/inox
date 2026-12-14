@@ -299,7 +299,7 @@ trait FunctionTemplates { self: Templates =>
     fi.callee match {
       // the unfolding of a call of an exactly typed function is deferred (see [[exactlyTyped]])
       case Defined(tfd) if exactlyTyped(tfd) =>
-        state.update(s => s.copy(deferred = s.deferred.register(blocker, deferredGeneration(currentGeneration), OrderedSet(fi))))
+        state.update(s => s.copy(deferred = s.deferred.register(blocker, currentGeneration, OrderedSet(fi))))
       case _ =>
         state.update(s => s.copy(calls = s.calls.register(blocker, nextGeneration(currentGeneration), OrderedSet(fi))))
     }
@@ -418,8 +418,8 @@ trait FunctionTemplates { self: Templates =>
     *
     * @param calls the calls that each blocker guards, which are unfolded with it
     * @param deferred the calls of exactly typed functions that each blocker guards, which are
-    *                 unfolded with it at a later generation, and which a model doesn't have to
-    *                 be unrolled through (see [[exactlyTyped]])
+    *                 only unfolded once a model needs them, and which a model doesn't have to be
+    *                 unrolled through otherwise (see [[exactlyTyped]])
     * @param defBlockers the definition blocker of each unfolded call, under which its body is
     *                    instantiated, in the order in which the calls were unfolded
     * @param constrained the types whose equality symbol is constrained (see [[constrainEquality]])
@@ -439,7 +439,7 @@ trait FunctionTemplates { self: Templates =>
 
     val incrementals: Seq[IncrementalState] = Seq(state)
 
-    def unrollGeneration: Option[Int] = (state.get.calls.generation ++ state.get.deferred.generation).minOption
+    def unrollGeneration: Option[Int] = state.get.calls.generation
 
     /** Whether calls of exactly typed functions are left to unfold (see [[exactlyTyped]]). */
     def hasDeferred: Boolean = !state.get.deferred.isEmpty
@@ -457,15 +457,22 @@ trait FunctionTemplates { self: Templates =>
         false
     }
 
-    def unroll(focus: Set[Encoded]): Clauses = if (state.get.calls.isEmpty && state.get.deferred.isEmpty) Seq.empty else {
-      val newClauses = new scala.collection.mutable.ListBuffer[Encoded]
-
+    def unroll(focus: Set[Encoded]): Clauses = if (state.get.calls.isEmpty) Seq.empty else {
       val (dueCalls, rest) = state.get.calls.dequeue(focus, identity)
-      // a focused unrolling, which follows a model, doesn't unfold the deferred calls, which the
-      // model doesn't go through
-      val (dueDeferred, restDeferred) =
-        if (focus.nonEmpty) (Seq.empty, state.get.deferred) else state.get.deferred.dequeue(focus, identity)
-      state.update(_.copy(calls = rest, deferred = restDeferred))
+      state.update(_.copy(calls = rest))
+      unfold(dueCalls, Seq.empty)
+    }
+
+    /** Unfolds all the deferred calls (see [[exactlyTyped]]). */
+    def unrollDeferred(): Clauses = if (state.get.deferred.isEmpty) Seq.empty else {
+      val due = state.get.deferred.entries.toSeq.map { case (b, (gen, calls)) => (b, gen, calls) }
+      state.update(_.copy(deferred = Pending.empty))
+      reporter.debug("Unrolling the deferred calls")
+      unfold(Seq.empty, due)
+    }
+
+    private def unfold(dueCalls: Seq[(Encoded, Int, Set[Call])], dueDeferred: Seq[(Encoded, Int, Set[Call])]): Clauses = {
+      val newClauses = new scala.collection.mutable.ListBuffer[Encoded]
       val thisCallInfos = dueCalls ++ dueDeferred
       val remainingBlockers = LinkedHashSet.empty ++ thisCallInfos.map(_._1)
 

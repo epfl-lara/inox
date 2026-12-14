@@ -19,7 +19,10 @@ trait SolverFacades { self: Templates =>
 
     /** Whether the unfolding of calls of exactly typed functions is still deferred, so that a
       * model may not satisfy their bodies yet (see [[TemplateGenerator.exactlyTyped]]). */
-    def hasDeferred: Boolean = self.functionsManager.hasDeferred
+    def hasDeferred: Boolean = self.hasDeferred
+
+    /** Unfolds the deferred calls and equalities, and returns their clauses. */
+    def unrollDeferred(): Clauses = self.unrollDeferred()
 
     /** Unrolls the items of the next generation, or where `focus` isn't empty, the items of these
       * blockers only, and returns their clauses (see [[Templates.unroll]]). */
