@@ -47,13 +47,21 @@ def fnEqOf (r : TermSteps) (q : Expr) : Bool :=
 def queryEv (r : TermSteps) : List Expr :=
   (plainQuery r).filter fun q => !fnEqOf r q
 
+/-- `e` is neither a connective, an assumption nor an equality of function values: it holds or
+doesn't in the reading `QH` only as it evaluates. -/
+def leafQ (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
+  | .And _ | .Or _ | .Not _ | .Implies _ _ | .Assume _ _ => false
+  | .Equals a _ => !arrowTyB (tyE D S Γ a)
+  | _ => true
+
 /-- The conjuncts of `e`, through its conjunctions and the bodies of its assumptions, that are
-neither connectives nor equalities of function values: where `e` holds in the reading `QH`, each
-of them evaluates to `true`. -/
+neither connectives nor equalities of function values, or negations of such: where `e` holds in
+the reading `QH`, each of them evaluates to `true`. -/
 def atomsQ (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → List Expr
   | .And es => es.attach.flatMap fun ⟨e, _⟩ => atomsQ D S Γ e
   | .Assume _ b => atomsQ D S Γ b
-  | .Not _ | .Or _ | .Implies _ _ => []
+  | .Not a => if leafQ D S Γ a then [.Not a] else []
+  | .Or _ | .Implies _ _ => []
   | .Equals a b => if arrowTyB (tyE D S Γ a) then [] else [.Equals a b]
   | e => [e]
 
@@ -65,7 +73,7 @@ def subTerms : Term → List Term
 /-- `infer` gives `e` the type of the Booleans. -/
 def boolTyB (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (e : Expr) : Bool :=
   match infer D S Γ e with
-  | some k => decide (k.ty = .BooleanType)
+  | some k => decide (k = .bool)
   | none => false
 
 /-- The terms of the base clauses of `r` that are the translations of conjuncts (`atomsQ`), of

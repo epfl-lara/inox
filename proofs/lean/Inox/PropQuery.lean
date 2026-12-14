@@ -168,6 +168,12 @@ theorem atomsQ_eval_lt {n : Int} {Γ : List (Id × Ty)} {env : Env} :
       split at h
       · exact atomsQ_eval_lt k b (by omega) h a ha
       · cases h
+    case Not y =>
+      simp only [atomsQ] at ha
+      split at ha
+      · rw [List.mem_singleton.mp ha]
+        exact h
+      · simp at ha
     case Equals x y =>
       simp only [atomsQ] at ha
       split at ha
@@ -190,7 +196,21 @@ theorem atomsQ_qh_lt {n : Int} {Γ : List (Id × Ty)} {env : Env} :
   | k + 1, e, hk, h, a, ha => by
     cases h with
     | fnEq hT _ _ _ => simp [atomsQ, hT] at ha
-    | not _ => simp [atomsQ] at ha
+    | @not y hf =>
+      simp only [atomsQ] at ha
+      split at ha
+      · next hl =>
+        rw [List.mem_singleton.mp ha]
+        cases hf with
+        | fnEq hT _ _ _ => simp [leafQ, hT] at hl
+        | not _ => simp [leafQ] at hl
+        | and _ _ => simp [leafQ] at hl
+        | or _ => simp [leafQ] at hl
+        | imp _ _ => simp [leafQ] at hl
+        | assume _ _ => simp [leafQ] at hl
+        | bool hb =>
+          rw [fevalA, Semantics.feval_boolA, hb]
+      · simp at ha
     | or _ _ => simp [atomsQ] at ha
     | impL _ => simp [atomsQ] at ha
     | impR _ => simp [atomsQ] at ha
@@ -201,8 +221,7 @@ theorem atomsQ_qh_lt {n : Int} {Γ : List (Id × Ty)} {env : Env} :
       obtain ⟨⟨e, he⟩, _, hae⟩ := ha
       have := List.sizeOf_lt_of_mem he
       exact atomsQ_qh_lt k e (by omega) (h e he) a hae
-    | assume _ h =>
-      rename_i p b
+    | @assume p b _ h =>
       simp only [atomsQ] at ha
       simp only [Expr.Assume.sizeOf_spec] at hk
       exact atomsQ_qh_lt k b (by omega) h a ha
