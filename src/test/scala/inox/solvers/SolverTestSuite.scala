@@ -116,9 +116,8 @@ object SolverTestSuite {
 
   /** Every solver whose encoding and model extraction are tested.
     *
-    * The unrolling engine on top of these solvers is shared, so the unrolling suites (in
-    * `src/it`) only run against a single solver. These solvers must therefore agree on
-    * every feature they support.
+    * These solvers must agree on every feature they support. The unrolling suites (in `src/it`)
+    * exercise the shared engine on Z3, and selected suites also run on Vik.
     */
   val solvers: Seq[SolverInfo] = Seq(
     SolverInfo("nativez3", () => SolverFactory.hasNativeZ3,

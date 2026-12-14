@@ -68,16 +68,14 @@ abstract class SMTLIBSolver private(override val program: Program,
     * (timeout, memout, incomplete) and fails on solver-specific ones.
     */
   protected def updateResourceOut(): Unit = {
-    resourceOut = emit(SList(SSymbol("get-info"), SKeyword("reason-unknown"))) match {
-      case SList(List(SKeyword("reason-unknown"), reason)) =>
-        val str = reason match {
-          case SString(s) => s
-          case SSymbol(s) => s
-          case _ => ""
-        }
-        isResourceOutReason(str)
-      case _ => false
-    }
+    val response = emit(SList(SSymbol("get-info"), SKeyword("reason-unknown")))
+    resourceOut = parseReasonUnknown(response).exists(isResourceOutReason)
+  }
+
+  protected def parseReasonUnknown(response: SExpr): Option[String] = response match {
+    case SList(List(SKeyword("reason-unknown"), SString(reason))) => Some(reason)
+    case SList(List(SKeyword("reason-unknown"), SSymbol(reason))) => Some(reason)
+    case _ => None
   }
 
   // What each check spent, see `resourceUsage`

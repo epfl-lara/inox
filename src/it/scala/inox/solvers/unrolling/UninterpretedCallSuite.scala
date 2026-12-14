@@ -284,8 +284,10 @@ class UninterpretedCallSuite extends UnrollingTestSuite {
 
     // The solvers that operate under the model unfold the interpretation as a function
     val y = Variable.fresh("y", IntegerType())
-    val solver = SolverFactory.getFromName("smt-z3", force = true)(program, ctx, Some(recursive))(
-      transformers.ProgramEncoder.empty(program))(using program.getSemantics).getNewSolver()
+    val solverName = ctx.options.findOptionOrDefault(optSelectedSolvers).head
+    val factory = SolverFactory.getFromName(if (solverName == "smt-vik") solverName else "smt-z3", force = true)(
+      program, ctx, Some(recursive))(transformers.ProgramEncoder.empty(program))(using program.getSemantics)
+    val solver = factory.getNewSolver()
     try {
       solver.assertCnstr(E(BigInt(0)) <= y && y <= E(BigInt(5)) && Not(any(y) === y))
       assert(solver.check(Simple).isUNSAT)

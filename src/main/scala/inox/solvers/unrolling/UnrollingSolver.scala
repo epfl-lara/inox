@@ -27,7 +27,7 @@ object optUnrollAssumptions extends FlagOptionDef("unroll-assumptions", false)
 object optLuckyTimeout      extends IntOptionDef("lucky-timeout", default = 5000, "<PosInt> (milliseconds)")
 
 /** How much work the validation of a lucky model may do when each solver has a resource limit
-  * (`--z3-rlimit`, `--cvc4-rlimit`, `--cvc5-rlimit`, see [[solvers.resourceLimited]]), as a factor of the function calls of
+  * (see [[solvers.resourceLimited]]), as a factor of the function calls of
   * the evaluation and of the resource units and unrollings of each query of its nested solvers (see
   * [[LuckyWork]]). These limits replace [[optLuckyTimeout]], so that whether a lucky model is
   * validated doesn't depend on the load of the machine. */
@@ -41,6 +41,7 @@ object LuckyWork {
   val baseZ3Rlimit: Double = 5
   val baseCVC4Rlimit: Double = 1
   val baseCVC5Rlimit: Double = 1
+  val baseVikRlimit: Double = 8
   val baseUnrollBound: Int = 8
 
   private def scaled(base: Int, work: Double): Int = (base * work).round.toInt max 1
@@ -58,7 +59,7 @@ object LuckyWork {
   /** The options that bound the validation of a lucky model by `work`, which replace the limits of
     * the solver that found it. */
   def limits(options: Options, work: Double): Seq[OptionValue[?]] = {
-    import smtlib.{optZ3Rlimit, optCVC4Rlimit, optCVC5Rlimit}
+    import smtlib.{optZ3Rlimit, optCVC4Rlimit, optCVC5Rlimit, optVikRlimit}
     def replace(opt: smtlib.RlimitOptionDef, rlimit: Double) =
       opt(if (options.findOptionOrDefault(opt) > 0) rlimit else 0)
     Seq(
@@ -67,7 +68,9 @@ object LuckyWork {
       replace(optZ3Rlimit, z3Rlimit(work)),
       replace(optCVC4Rlimit, cvc4Rlimit(work)),
       replace(optCVC5Rlimit, cvc5Rlimit(work))
-    )
+    ) ++ options.findOption(optVikRlimit).filter(_ > 0).map { limit =>
+      optVikRlimit(scaledRlimit(baseVikRlimit, work).min(limit))
+    }
   }
 }
 

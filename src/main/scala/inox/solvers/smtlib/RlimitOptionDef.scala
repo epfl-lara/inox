@@ -4,6 +4,8 @@ package inox
 package solvers
 package smtlib
 
+object optVikRlimit extends RlimitOptionDef("vik-rlimit")
+
 /** The resource limit of each check of a solver, in millions of its resource units: 0 is no limit,
   * and a negative value leaves the limit unset. A fraction gives less than a million units, which
   * matters for cvc4 and cvc5, whose units take much longer than z3's.
