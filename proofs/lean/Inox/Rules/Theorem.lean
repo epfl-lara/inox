@@ -112,7 +112,6 @@ theorem no_agreeing_model_of_rulesI (sound : LogosSound) (hO : O.Sound) (hty : L
       rcases ht with ht | ht
       · exact .inl (by simpa only [Bool.or_eq_true] using ht)
       · exact .inr fun assums hsub => by
-          simp only [Bool.or_eq_true] at ht
           rcases ht with ht | ht
           · exact holds_reachedI hO hty hS hP hEnv hDr hSr hnd hbase hE hEB halls ht
               (fun a ha => hsub a (List.mem_append_left _ ha))
