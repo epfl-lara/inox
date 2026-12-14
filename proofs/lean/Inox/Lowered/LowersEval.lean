@@ -3,6 +3,7 @@ import Inox.Lowered.Eval
 import Inox.Lowered.FpRange
 import Inox.Lowered.FpToInt
 import Inox.FLocal
+import Inox.Lowered.CheckSound
 
 namespace Inox.Lowered
 
@@ -547,7 +548,7 @@ theorem tyL_types {S : LSig} {O : Oracle} {Θ : List (Id × Ty)} {env env' : Env
 
 /-- Where the signature lowers lambdas, the functions have no type parameters. -/
 def NoTP (S : LSig) (Ps : Program) : Prop :=
-  (∀ c, S.lams c = none) ∨ ∀ f tparams ps b, FunIn f tparams ps b Ps → tparams = []
+  (∀ c, S.lams c = none ∧ S.lamsC c = none) ∨ ∀ f tparams ps b, FunIn f tparams ps b Ps → tparams = []
 
 theorem lamTy_bind {S : LSig} {Ps : Program} (hNT : NoTP S Ps) {f : Id} {tparams ps : List Id}
     {b : Expr} (hf : FunIn f tparams ps b Ps) (tps : List Ty) (tys : List TypeBinding)
@@ -555,6 +556,33 @@ theorem lamTy_bind {S : LSig} {Ps : Program} (hNT : NoTP S Ps) {f : Id} {tparams
   rcases hNT with h | h
   · exact .inr h
   · rw [h f tparams ps b hf]; exact .inl (by simp [env_types, bind_types])
+
+/-- The environment of the body of a function that is inlined: its parameters are bound to the
+values of its arguments, which the variables or integer literals among them have in the query. -/
+theorem envOk_inline {A : Asm} {C : Codes} {Cd : Id → Value → Prop} {Bf : Int}
+    {Γ : Id → Option (Expr × LK)} {ps : List Id} {es : List Expr} {env env' : Env} {fuel : Int}
+    {vs : List Value} {bs : List Binding} {tys : List TypeBinding}
+    (hΓ : EnvOk G O P S.ctors C S.kinds Cd Bf Γ env env')
+    (hvs : feval_listA A noGraph O Ps fuel env es = .Ok vs) (hbs : bind_all ps vs = .Ok bs) :
+    EnvOk G O P S.ctors C S.kinds Cd Bf (inlineCtx Γ ps es) (Env.Env tys bs) env' := by
+  intro p y k' hp
+  unfold inlineCtx at hp
+  split at hp
+  · next x hx =>
+    obtain ⟨w, hw1, hw2⟩ := zip_lookup_eval ps es hvs hbs p _ hx
+    obtain ⟨u, h1, h2, u', h3, h4⟩ := hΓ x y k' hp
+    simp only [fevalA, h1, Result.Ok.injEq] at hw2
+    subst hw2
+    exact ⟨_, by simpa [env_vars] using hw1, h2, u', h3, h4⟩
+  · next i hx =>
+    simp only [Option.some.injEq, Prod.mk.injEq] at hp
+    obtain ⟨rfl, rfl⟩ := hp
+    obtain ⟨w, hw1, hw2⟩ := zip_lookup_eval ps es hvs hbs p _ hx
+    simp only [fevalA, Result.Ok.injEq] at hw2
+    subst hw2
+    exact ⟨_, by simpa [env_vars] using hw1, .int i, _, .prim rfl,
+      fun _ _ => by simp only [fevalA]⟩
+  · cases hp
 
 set_option maxHeartbeats 1600000 in
 /-- Where an expression of the input evaluates to a value with some fuel, the expression that it
@@ -585,7 +613,14 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
         B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
         ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
-    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps)
+    (hLamC : ∀ c ps b h, S.lamsC c = some (ps, b, h) → ∀ env,
+      env_types env = [] → capture env (.Lambda ps b) = env →
+      ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
+          LamArgV S C Cd c p.1 w v) (S.lamArgs c) vs →
+      Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, C j = some B ∧
+        B (.ClosureV ps b env) ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok (.IntV j))
+    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
+      ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
       Has S.kinds Cd (.tuple ks) (.TupleV vs) →
@@ -594,12 +629,13 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps)
     (hAle : A.Le (asmC noGraph O Ps))
-    (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {x x' : Id} {T : Ty} {k : LK}
-      {b b' : Expr}, ((T = .IntegerType ∧ k = .int) ∨ (T = .BooleanType ∧ k = .prim)) →
-      S.urefs = [] → Lowers (S.at Θ) (forallCtx Γ x x' k) b b' (propK b) →
+    (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
+      {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks →
+      S.urefs = [] → Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
+        (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
-        TyOk O Θ env ∧ LamTy S env → ∀ r, A env [.Param x T] b = some r →
-          asmC G O P env' [.Param x' T] b' = some r) :
+        TyOk O Θ env ∧ LamTy S env → ∀ r, A env ps b = some r →
+          asmC G O P env' ps' b' = some r) :
     ∀ (n : Nat) {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
       Lowers (S.at Θ) Γ e e' k →
       (∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
@@ -2989,7 +3025,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         (by
           cases env
           simpa [capture, env_types] using
-            (hTy.2.resolve_right fun hn => by simp [LSig.at, hn c] at hl))
+            (hTy.2.resolve_right fun hn => by simp [LSig.at, (hn c).1] at hl))
         (Inox.Local.capture_capture (fun _ h => h) env)
         (fun p hp => by
           obtain ⟨w, f, h1, h2⟩ := hcaps p hp
@@ -3000,6 +3036,58 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         vs hvs
     refine ⟨hHas, mkClo h ps' j, ⟨j, ps', .code hC hB, rfl, hnd, hlen⟩, max Bf 1,
       fun _ => by omega, fun f' hf' => ?_⟩
+    simp only [fevalA, hvsE]
+    rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgc]
+    exact hgcv
+  | @lamC Γ ps b c h hl hvar hfreeA =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [fevalA] at hv
+    cases hv
+    have hargs : ∀ l : List (Id × Id), (∀ p ∈ l, (S.lamFn c p.1 = none ∧
+        Γ p.1 = some (.Variable p.2, .int) ∨
+        ∃ g, S.lamFn c p.1 = some g ∧ Γ p.1 = some (.Variable p.2, .code g)) ∧
+        occurs_free p.1 (.Lambda ps b) = true) →
+        ∃ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars (capture env (.Lambda ps b))) p.1 =
+          .Ok w ∧ LamArgV S C Cd c p.1 w v) l vs ∧ ∀ f : Int, feval_list G O P f env'
+            (l.map fun p => .Variable p.2) = .Ok vs := by
+      intro l hl
+      induction l with
+      | nil => exact ⟨[], .nil, fun f => by simp [feval_listA]⟩
+      | cons p l ih =>
+        obtain ⟨vs, h1, h2⟩ := ih fun q hq => hl q (.tail _ hq)
+        obtain ⟨hk, hf⟩ := hl p (.head _)
+        have hlk : ∀ {k : LK}, Γ p.1 = some (.Variable p.2, k) → ∃ w, lookup_var (env_vars
+            (capture env (.Lambda ps b))) p.1 = .Ok w ∧ Has S.kinds Cd k w ∧ ∃ w', VK S.ctors C k w w' ∧
+            lookup_var (env_vars env') p.2 = .Ok w' := by
+          intro k hk
+          obtain ⟨w, hw, hH, w', hr, he⟩ := hΓ _ _ _ hk
+          refine ⟨w, ?_, hH, w', hr, ?_⟩
+          · cases env
+            simp only [capture, env_vars] at hw ⊢
+            rw [Inox.Canon.lookup_sort_trim hf]; exact hw
+          · have := he (max Bf 1) (by omega)
+            simpa [fevalA] using this
+        rcases hk with ⟨hfn0, hk⟩ | ⟨g, hfn1, hk⟩
+        · obtain ⟨w, hw, hH, w', hr, he'⟩ := hlk hk
+          have hi : ∃ i, w = .IntV i := by cases hH; exact ⟨_, rfl⟩
+          have hw' : w' = w := by cases hH; exact vr_prim hr rfl
+          refine ⟨w' :: vs, .cons ⟨w, hw, .inl ⟨hfn0, hi, hw'⟩⟩ h1, fun f => ?_⟩
+          simp only [List.map_cons, feval_listA, fevalA, he', h2]
+        · obtain ⟨w, hw, hH, w', hr, he'⟩ := hlk hk
+          have hCd : Cd g w := by cases hH with | code h => exact h
+          refine ⟨w' :: vs, .cons ⟨w, hw, .inr ⟨g, hfn1, hCd, hr⟩⟩ h1, fun f => ?_⟩
+          simp only [List.map_cons, feval_listA, fevalA, he', h2]
+    obtain ⟨vs, hvs, hvsE⟩ := hargs ((S.at Θ).lamArgs c) fun p hp => ⟨hvar p hp, hfreeA p hp⟩
+    obtain ⟨hHas, j, B, hC, hB, gc, hgc, hgcv⟩ :=
+      hLamC c ps b h hl (capture env (.Lambda ps b))
+        (by
+          cases env
+          simpa [capture, env_types] using
+            (hTy.2.resolve_right fun hn => by simp [LSig.at, (hn c).2] at hl))
+        (Inox.Local.capture_capture (fun _ h => h) env)
+        vs hvs
+    refine ⟨hHas, .IntV j, .code hC hB, max Bf 1, fun _ => by omega, fun f' hf' => ?_⟩
     simp only [fevalA, hvsE]
     rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgc]
     exact hgcv
@@ -3459,7 +3547,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         simp at hv
     · cases hv
     · cases hv
-  | @forallQ Γ x x' T k b b' hT hnr hb ihb =>
+  | @forallQ Γ ps ps' ks b b' hT hnr hb ihb =>
     refine ⟨?_, fun _ => ?_⟩
     · intro Bf env env' hΓ hTy fuel hfn v hv
       simp only [fevalA] at hv
@@ -3467,7 +3555,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       exact ⟨.any _, _, .prop _ _ _ _, Bf, fun _ => by omega, fun f _ => by rw [fevalA]⟩
     · intro Bf env env' hΓ hTy fuel hfn r hr
       rw [ftruthA] at hr
-      cases hq : A env [.Param x T] b with
+      cases hq : A env ps b with
       | none => rw [hq] at hr; cases hr
       | some c =>
         rw [hq] at hr
@@ -3903,35 +3991,42 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihb := ihb.1
     intro Bf env env' hΓ hTy fuel hfn v hv
-    obtain ⟨tparams, hFS⟩ := hInl f ps body hf
+    obtain ⟨tparams, hFS, -⟩ := hInl f ps body hf
     simp only [fevalA] at hv
     split at hv
     · next vs hvs =>
       obtain ⟨hpos, bs, hbs, hbody⟩ := fcall_inv rfl hFS hv
       have hE : EnvOk G O P S.ctors C S.kinds Cd Bf (inlineCtx Γ ps es)
-          (Env.Env (bind_types tparams tps (env_types env)) bs) env' := by
-        intro p y k' hp
-        unfold inlineCtx at hp
-        split at hp
-        · next x hx =>
-          obtain ⟨w, hw1, hw2⟩ := zip_lookup_eval ps es hvs hbs p _ hx
-          obtain ⟨u, h1, h2, u', h3, h4⟩ := hΓ x y k' hp
-          simp only [fevalA, h1, Result.Ok.injEq] at hw2
-          subst hw2
-          exact ⟨_, by simpa [env_vars] using hw1, h2, u', h3, h4⟩
-        · next i hx =>
-          simp only [Option.some.injEq, Prod.mk.injEq] at hp
-          obtain ⟨rfl, rfl⟩ := hp
-          obtain ⟨w, hw1, hw2⟩ := zip_lookup_eval ps es hvs hbs p _ hx
-          simp only [fevalA, Result.Ok.injEq] at hw2
-          subst hw2
-          exact ⟨_, by simpa [env_vars] using hw1, .int i, _, .prim rfl,
-            fun _ _ => by simp only [fevalA]⟩
-        · cases hp
+          (Env.Env (bind_types tparams tps (env_types env)) bs) env' := envOk_inline hΓ hvs hbs
       have hTy0 : TyOk O Θ (Env.Env (bind_types tparams tps (env_types env)) bs) := by
         have h0' : Θ = [] := h0
         subst h0'; exact tyOk_nil _ _
       obtain ⟨hk, v', rv, Ne2, Ue2, e2⟩ := ihb Bf _ env' hE ⟨hTy0, lamTy_bind hNT hFS _ _ _⟩ (fuel - 1) (by omega) v hbody
+      exact ⟨hk, v', rv, (max Bf Ne2), fun hu => by have := Ue2 hu; omega, fun f' hf' => e2 f'
+          (by omega)⟩
+    · cases hv
+    · cases hv
+  | @inlineAt Γ f tps θ es e' k ps tparams body m hf ht hθ hl hb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨tparams', hFS, htp⟩ := hInl f ps body hf
+    have htp' : tparams = tparams' := htp tparams ht
+    subst htp'
+    simp only [fevalA] at hv
+    split at hv
+    · next vs hvs =>
+      obtain ⟨hpos, bs, hbs, hbody⟩ := fcall_inv rfl hFS hv
+      have hE : EnvOk G O P S.ctors C S.kinds Cd Bf (inlineCtx Γ ps es)
+          (Env.Env (bind_types tparams tps (env_types env)) bs) env' := envOk_inline hΓ hvs hbs
+      have hTy0 : TyOk O (tparams.zip θ) (Env.Env (bind_types tparams tps (env_types env)) bs) :=
+        tyOk_bind hO (tysAt_resolve hO hTy.1 hθ)
+      have hlow : Lowers (S.at (tparams.zip θ)) (inlineCtx Γ ps es) body e' k :=
+        (lowers_sound _ m).1 _ _ _ _ hb
+      cases n with
+      | zero => omega
+      | succ n0 =>
+      obtain ⟨hk, v', rv, Ne2, Ue2, e2⟩ := (ihn n0 (Nat.lt_succ_self n0) hlow).1 Bf _ env' hE
+        ⟨hTy0, lamTy_bind hNT hFS _ _ _⟩ (fuel - 1) (by omega) v hbody
       exact ⟨hk, v', rv, (max Bf Ne2), fun hu => by have := Ue2 hu; omega, fun f' hf' => e2 f'
           (by omega)⟩
     · cases hv
@@ -3994,7 +4089,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihb := ihb.1
     intro Bf env env' hΓ hTy fuel hfn v hv
-    obtain ⟨tparams, hFS⟩ := hInl f [] (.Lambda ps b) hf
+    obtain ⟨tparams, hFS, -⟩ := hInl f [] (.Lambda ps b) hf
     simp only [fevalA] at hv
     split at hv
     · next cl hcl =>
@@ -4394,7 +4489,14 @@ theorem lowers_asm (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
         B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
         ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
-    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps)
+    (hLamC : ∀ c ps b h, S.lamsC c = some (ps, b, h) → ∀ env,
+      env_types env = [] → capture env (.Lambda ps b) = env →
+      ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
+          LamArgV S C Cd c p.1 w v) (S.lamArgs c) vs →
+      Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, C j = some B ∧
+        B (.ClosureV ps b env) ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok (.IntV j))
+    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
+      ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
       Has S.kinds Cd (.tuple ks) (.TupleV vs) →
@@ -4402,53 +4504,58 @@ theorem lowers_asm (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
         feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps) :
-    ∀ (d : Depth) {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {x x' : Id} {T : Ty}
-      {k : LK} {b b' : Expr},
-      ((T = .IntegerType ∧ k = .int) ∨ (T = .BooleanType ∧ k = .prim)) →
-      S.urefs = [] → Lowers (S.at Θ) (forallCtx Γ x x' k) b b' (propK b) →
+    ∀ (d : Depth) {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
+      {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks →
+      S.urefs = [] → Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
+        (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' →
-        TyOk O Θ env ∧ LamTy S env → ∀ r, asmD noGraph O Ps d env [.Param x T] b = some r →
-          asmC G O P env' [.Param x' T] b' = some r := by
+        TyOk O Θ env ∧ LamTy S env → ∀ r, asmD noGraph O Ps d env ps b = some r →
+          asmC G O P env' ps' b' = some r := by
   intro d
   induction d with
   | zero =>
-    intro Θ Γ x x' T k b b' _ _ _ B env env' _ _ r hr
+    intro Θ Γ ps ps' ks b b' _ _ _ B env env' _ _ r hr
     rw [asmD] at hr
     cases hr
   | node g ih =>
-    intro Θ Γ x x' T k b b' hT hnr hb B env env' hΓ hTy r hr
+    intro Θ Γ ps ps' ks b b' hT hnr hb B env env' hΓ hTy r hr
     obtain ⟨_, hc⟩ := Inox.FMono.asmD_node_inv hr
     cases env with
     | Env tys vars =>
     cases env' with
     | Env tys' vars' =>
-    have inst : ∀ w, primOf T w = true → ∀ (c : Bool) (m : Int),
-        ftinstanceA (asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall [.Param x T] b)) [.Param x T] b [w])) noGraph O Ps m
-          (.Env tys vars) [.Param x T] [w] b = .Ok c →
-        ∃ m', ftinstance G O P m' (.Env tys' vars') [.Param x' T] [w] b' = .Ok c := by
-      intro w hw c m hm
-      rw [ftinstance_one] at hm
-      obtain ⟨hk, hp⟩ := has_primOf (K := S.kinds) (Cd := Cd) hT hw
-      have both := lowers_both (A := asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall [.Param x T] b)) [.Param x T] b [w]))
-        hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT (Inox.FMono.asmD_le_asmC hO _)
-        (fun hT' hnr' hb' B' e1 e2 hΓ' hTy' r' hr' => ih _ _ _ [w] hT' hnr' hb' B' e1 e2 hΓ' hTy' r' hr')
+    have inst : ∀ vs, PrimVs ps' vs → ∀ (c : Bool) (m : Int),
+        ftinstanceA (asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps b)) ps b vs)) noGraph O Ps m
+          (.Env tys vars) ps vs b = .Ok c →
+        ∃ m', ftinstance G O P m' (.Env tys' vars') ps' vs b' = .Ok c := by
+      intro vs hv c m hm
+      obtain ⟨bs, hbs⟩ := bind_all_prims hT hv
+      obtain ⟨bs', hbs'⟩ := bind_all_prims (hT.right (Θ' := [])) hv
+      simp only [ftinstanceA, hbs] at hm
+      have both := lowers_both (A := asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps b)) ps b vs))
+        hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT (Inox.FMono.asmD_le_asmC hO _)
+        (fun hT' hnr' hb' B' e1 e2 hΓ' hTy' r' hr' => ih _ _ _ vs hT' hnr' hb' B' e1 e2 hΓ' hTy' r' hr')
         m.toNat hb
-      have hΓ' := envOk_forall (x := x) (x' := x') hΓ hk hp
-        (by rcases hT with ⟨-, rfl⟩ | ⟨-, rfl⟩ <;> rfl)
+      have hΓ' := envOk_foralls hΓ hT hv hbs hbs'
       obtain ⟨B', _, em⟩ := operand_truth (both.1 B _ _ hΓ' hTy)
         (fun hp => both.2 hp B _ _ hΓ' hTy) m (Int.self_le_toNat m) c hm
-      exact ⟨max m B', by rw [ftinstance_one]; exact em _ (Int.le_refl _)⟩
+      exact ⟨max m B', by simp only [ftinstanceA, hbs']; exact em _ (Int.le_refl _)⟩
+    have hcT : TyOk O Θ (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) := by
+      simpa [capture, TyOk, env_types] using hTy.1
+    have hq := pht_prims (Q := P) hO (hT.right (Θ' := []))
+      (capture (.Env tys' vars') (.Forall ps' (.BooleanLiteral true))) (tyOk_nil _ _)
+    have hi := pht_prims (Q := Ps) hO hT _ hcT
     rcases hc with ⟨rfl, vs, hvs, m, hm⟩ | ⟨rfl, hall⟩
-    · obtain ⟨w, rfl, hw⟩ := (pht_one hO hT vs).mp hvs
+    · have hv := ((hi vs).2).mp hvs
       rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
-      obtain ⟨m', hm'⟩ := inst w hw _ _ hm
+      obtain ⟨m', hm'⟩ := inst vs hv _ _ hm
       exact (Inox.FLocal.asmC_false_iff hO).2
-        ⟨pht_one_wf hO hT, [w], (pht_one hO hT _).mpr ⟨w, rfl, hw⟩, m', hm'⟩
-    · refine (Inox.FLocal.asmC_true_iff hO).2 ⟨pht_one_wf hO hT, fun vs hvs => ?_⟩
-      obtain ⟨w, rfl, hw⟩ := (pht_one hO hT vs).mp hvs
-      obtain ⟨m, hm⟩ := hall [w] ((pht_one hO hT _).mpr ⟨w, rfl, hw⟩)
+        ⟨fun vs => (hq vs).1, vs, ((hq vs).2).mpr hv, m', hm'⟩
+    · refine (Inox.FLocal.asmC_true_iff hO).2 ⟨fun vs => (hq vs).1, fun vs hvs => ?_⟩
+      have hv := ((hq vs).2).mp hvs
+      obtain ⟨m, hm⟩ := hall vs (((hi vs).2).mpr hv)
       rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
-      exact inst w hw _ _ hm
+      exact inst vs hv _ _ hm
 
 /-- Where an expression of the input evaluates to a value with some fuel, the expression that it
 is lowered to evaluates to a value that relates to it with that fuel or more, when the variables
@@ -4476,7 +4583,14 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
         B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
         ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
-    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps)
+    (hLamC : ∀ c ps b h, S.lamsC c = some (ps, b, h) → ∀ env,
+      env_types env = [] → capture env (.Lambda ps b) = env →
+      ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
+          LamArgV S C Cd c p.1 w v) (S.lamArgs c) vs →
+      Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, C j = some B ∧
+        B (.ClosureV ps b env) ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok (.IntV j))
+    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
+      ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
       Has S.kinds Cd (.tuple ks) (.TupleV vs) →
@@ -4492,8 +4606,8 @@ theorem lowers_eval (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
           Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.ctors C k v v' ∧
             ∃ B' : Int, (S.urefs = [] → B' ≤ max (max fuel 0 + 2) B) ∧
               ∀ fuel' : Int, max fuel B' ≤ fuel' → feval G O P fuel' env' e' = .Ok v' :=
-  fun n _ _ _ _ _ h => (lowers_both hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT (Asm.Le.refl _)
-    (lowers_asm hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT (dstar noGraph O Ps)) n h).1
+  fun n _ _ _ _ _ h => (lowers_both hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT (Asm.Le.refl _)
+    (lowers_asm hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT (dstar noGraph O Ps)) n h).1
 
 /-- A lowered proposition, or expression of a primitive value, holds where the one of the input
 does, and fails where it does. -/
@@ -4519,7 +4633,14 @@ theorem lowers_truth (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
       Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
         B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
         ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
-    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps)
+    (hLamC : ∀ c ps b h, S.lamsC c = some (ps, b, h) → ∀ env,
+      env_types env = [] → capture env (.Lambda ps b) = env →
+      ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
+          LamArgV S C Cd c p.1 w v) (S.lamArgs c) vs →
+      Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, C j = some B ∧
+        B (.ClosureV ps b env) ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok (.IntV j))
+    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
+      ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
       S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
       Has S.kinds Cd (.tuple ks) (.TupleV vs) →
@@ -4532,11 +4653,84 @@ theorem lowers_truth (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env') (hTy : TyOk O Θ env ∧ LamTy S env)
     {fuel : Int} {r : Bool} (hr : ftruth noGraph O Ps fuel env e = .Ok r) :
     ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' e' = .Ok r := by
-  have both := lowers_both hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT (Asm.Le.refl _)
-    (lowers_asm hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT (dstar noGraph O Ps)) fuel.toNat h
+  have both := lowers_both hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT (Asm.Le.refl _)
+    (lowers_asm hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT (dstar noGraph O Ps)) fuel.toNat h
   obtain ⟨B', _, em⟩ := operand_truth (both.1 B env env' hΓ hTy)
     (fun hp => both.2 hp B env env' hΓ hTy) fuel (Int.self_le_toNat fuel) r hr
   exact ⟨max fuel B', em⟩
+
+
+/-- A call of a function of the input whose body is a proposition holds where its body, lowered
+in the environment of its arguments, holds in the query: the call evaluates to the body as a
+proposition, whose truth is that of the body in the environment of the call. -/
+theorem inline_truth (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
+    (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
+      ∀ j B, C j = some B → B w →
+      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
+        ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
+          ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
+    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
+      unintEvalAt O Ps fuel f θ vs = .Ok r →
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
+      env_types env = [] → capture env (.Lambda ps b) = env →
+        (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
+        lookup_var (env_vars env) p.1 = .Ok w) →
+      ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i) (S.lamArgs c) vs →
+      Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
+        B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
+        ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
+    (hLamC : ∀ c ps b h, S.lamsC c = some (ps, b, h) → ∀ env,
+      env_types env = [] → capture env (.Lambda ps b) = env →
+      ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
+          LamArgV S C Cd c p.1 w v) (S.lamArgs c) vs →
+      Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, C j = some B ∧
+        B (.ClosureV ps b env) ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok (.IntV j))
+    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
+      ∀ ts, S.inlT f = some ts → ts = tparams)
+    (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
+      S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
+      Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+      unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
+        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
+    (hMerge : MapsOk G O P S)
+    (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps)
+{Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {f : Id} {tps θ : List Ty} {es : List Expr}
+    {ps tparams : List Id} {body p' : Expr} (hf : S.inl f = some (ps, body))
+    (ht : S.inlT f = some tparams) (hθ : TysAt Θ tps θ) (hp : Inox.FMono.propForm body = true)
+    (h : Lowers (S.at (tparams.zip θ)) (inlineCtx Γ ps es) body p' .any)
+    {B : Int} {env env' : Env} (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env')
+    (hTy : TyOk O Θ env ∧ LamTy S env) {fuel : Int} {r : Bool}
+    (hr : ftruth noGraph O Ps fuel env (.FunctionInvocation f tps es) = .Ok r) :
+    ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' p' = .Ok r := by
+  obtain ⟨tparams', hFS, htp⟩ := hInl f ps body hf
+  have htp' : tparams = tparams' := htp tparams ht
+  subst htp'
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (by simp [Inox.FMono.propForm])] at hr
+  simp only [fevalA] at hr
+  split at hr
+  · next vs hvs =>
+    cases hc : fcallA (asmC noGraph O Ps) noGraph O Ps fuel f tps (env_types env) vs with
+    | Ok v =>
+      rw [hc] at hr
+      obtain ⟨hpos, bs, hbs, hbody⟩ := fcall_inv rfl hFS hc
+      rw [Inox.FMono.feval_propForm hp] at hbody
+      cases hbody
+      simp only [Inox.FMono.leafT, show ¬ fuel ≤ 0 by omega, ite_false, hp, ite_true] at hr
+      rw [Inox.FLocal.ftruth_capture Inox.FLocal.asmC_local] at hr
+      have hE := envOk_inline (tys := bind_types tparams tps (env_types env)) hΓ hvs hbs
+      exact lowers_truth hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT
+        (Θ := tparams.zip θ) (by simpa [propK, hp] using h) hE
+        ⟨tyOk_bind hO (tysAt_resolve hO hTy.1 hθ), lamTy_bind hNT hFS _ _ _⟩ hr
+    | Stuck => rw [hc] at hr; simp [Inox.FMono.leafT] at hr
+    | OutOfFuel => rw [hc] at hr; simp [Inox.FMono.leafT] at hr
+  · simp [Inox.FMono.leafT] at hr
+  · simp [Inox.FMono.leafT] at hr
 
 end Evaluation
 

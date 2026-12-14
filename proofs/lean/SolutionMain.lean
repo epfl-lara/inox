@@ -663,6 +663,35 @@ def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.J
   | .error _, none => (false, 0, "the theorem on the terms doesn't apply")
   | .error why, some _ => (false, 0, s!"the input isn't read: {why}")
 
+/-- Whether every expression of the query is the conjunct that the constraints of the input
+are lowered to (`Inox.Joined.lowerOk`), with the link of the certificate, on one of the readings
+of the input: the query is then the lowering of the input, with nothing searched. -/
+def loweredRead (certificate : Logos.Sexp) (d : Read) : Bool × String :=
+  match terms d with
+  | some (checked, r) =>
+    let Qt := queryOf r.tuples (appIds r) r.query
+    let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+    let atR (R : Inox.Joined.InputRead) : Nat × Nat × Nat :=
+      let L := { Inox.Joined.Link.choose certificate checked R r with ur := [] }
+      Qt.foldl (fun (a, b, c) q' => if Inox.Joined.lowerOk R L (Inox.Joined.lowM R r L) q' then (a + 1, b, c)
+        else if Inox.Joined.litOk L (L.wkeys R) Γt Qt q' then (a, b + 1, c) else (a, b, c + 1))
+        (0, 0, 0)
+    let counts := [d.input, d.inputPlain.get, d.inputSets.get].filterMap fun
+      | .ok R => some (atR R)
+      | .error _ => none
+    let checked' := [d.input, d.inputPlain.get, d.inputSets.get].any fun
+      | .ok R => Inox.Joined.lowerCheck R r (Inox.Joined.Link.choose certificate checked R r)
+      | .error _ => false
+    if checked' && !Qt.isEmpty then (true, "the query is the lowering of the input (lowerCheck)") else
+    match counts.find? (fun (a, b, _) => a + b == Qt.length) with
+    | some _ => (false, "every expression of the query is a lowered constraint or a literal of " ++
+        "the solver, but the rest of lowerCheck fails")
+    | none => match counts.head? with
+      | some (a, b, c) => (false, s!"{a} of {Qt.length} expressions of the query are lowered " ++
+          s!"constraints, {b} are literals of the solver, {c} are other")
+      | none => (false, "the input isn't read")
+  | none => (false, "the terms aren't read")
+
 /-- `joinedAt` of the input as it is read, or, where that trusts something, of the input read
 with the steps of its simplifications as they are written, where that trusts less or doesn't
 trust the lowering, or of the
@@ -838,6 +867,7 @@ def main (args : List String) : IO UInt32 := do
   let mut inputs := 0
   let mut trusting := 0
   let mut foundInputs := 0
+  let mut lowered := 0
   for file in files do
     let mut n := 0
     for parsed in certificates (← IO.FS.readFile file) do
@@ -963,6 +993,9 @@ def main (args : List String) : IO UInt32 := do
           let witness := if hasWitness then "" else
             " (no lowering witness: the link is found by matching)"
           IO.println s!"  no_input_solution: {why}{witness}"
+          let (low, lwhy) := loweredRead certificate d
+          if low then lowered := lowered + 1
+          IO.println s!"  lowered: {lwhy}"
           if !holds || (links && k > 0) then
             if let (.ok R, some (checked, r)) := (d.inputSets.get, terms d) then
               for line in census certificate checked R r do IO.println s!"  census: {line}"
@@ -985,6 +1018,7 @@ def main (args : List String) : IO UInt32 := do
     IO.println s!"covers_encoded covers {encoded} of {constraints} constraints of their inputs"
     IO.println (s!"no_input_solution applies to {inputs} of {total} certificates, " ++
       s!"of which {trusting} trust facts or the lowering")
+    IO.println s!"the query is the lowering of the input for {lowered} of {total} certificates"
     if compare then
       IO.println s!"with the links found by matching, it applies to {foundInputs} of {total}"
   return if proved == total && total > 0 then 0 else 1

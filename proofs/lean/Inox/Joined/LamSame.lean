@@ -218,7 +218,14 @@ class. -/
 theorem same_of_lamCode {O : Oracle} {P : Program} (hE : ¬IsExt P) {u w : Value}
     (h : lamCode O P u = lamCode O P w) : Inox.Classes.Same u w := by
   simp only [lamCode, linkCode, hE, false_and, if_false] at h
-  have hn := vcode_inj h
-  exact .trans (same_lamNorm P u) (hn ▸ .symm (same_lamNorm P w))
+  have hn : Inox.Classes.Same (lamNorm P u) (lamNorm P w) := by
+    by_cases hu : SafeClass O P (lamNorm P u) <;> by_cases hw : SafeClass O P (lamNorm P w)
+    · rw [if_pos hu, if_pos hw] at h; exact Inox.Classes.classCode_eq_iff.1 (by omega)
+    · rw [if_pos hu, if_neg hw] at h; simp only [vcode] at h; omega
+    · rw [if_neg hu, if_pos hw] at h; simp only [vcode] at h; omega
+    · rw [if_neg hu, if_neg hw] at h
+      have := vcode_inj (show vcode (lamNorm P u) = vcode (lamNorm P w) by omega)
+      rw [this]; exact Inox.Classes.Same.refl _
+  exact .trans (same_lamNorm P u) (.trans hn (.symm (same_lamNorm P w)))
 
 end Inox.Joined

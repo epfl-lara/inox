@@ -324,6 +324,13 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
     · obtain ⟨a', h1, rfl⟩ := Option.map_eq_some_iff.mp h
       simp only [fevalA, ih _ _ h1]
 
+/-- The value `w` of the variable `x` that the lambda of the constant `c` of `lamsC` captures, and
+the argument `v` of the call of `c` that stands for it: an integer, passed as itself, or, where
+`lamFn` says so, a function value of a code, passed as its code. -/
+def LamArgV (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (c x : Id) (w v : Value) : Prop :=
+  S.lamFn c x = none ∧ (∃ i, w = .IntV i) ∧ v = w ∨
+    ∃ g, S.lamFn c x = some g ∧ Cd g w ∧ VR S.ctors C w v
+
 /-- The variables of `Γ` have values in `env` and `env'` that relate, of their kinds. -/
 def EnvOk (G : Graph) (O : Oracle) (P : Program) (K : Id → Option Id)
     (C : Codes) (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop)
@@ -947,6 +954,157 @@ theorem pht_one (hO : O.Sound) {Q : Program} {env : Env} {x : Id} {T : Ty} {k : 
         and_true, exists_eq_left']
       rw [hO.has_type _ _ _ _ (hw w)]
       rcases hT with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> cases w <;> simp [primOf]
+
+/-- The values `vs` of the parameters `ps`, of the integers and the Booleans. -/
+def PrimVs : List Param → List Value → Prop
+  | [], [] => True
+  | .Param _ T :: ps, w :: vs => primOf T w = true ∧ PrimVs ps vs
+  | _, _ => False
+
+theorem PrimPs.right {Θ Θ' : List (Id × Ty)} : ∀ {ps ps' : List Param} {ks : List LK},
+    PrimPs Θ ps ps' ks → PrimPs Θ' ps' ps' ks
+  | [], [], [], _ => trivial
+  | .Param _ _ :: _, .Param _ _ :: _, _ :: _, ⟨_, hT, h⟩ => ⟨.inl rfl, hT, PrimPs.right h⟩
+
+theorem lookup_type_size : ∀ {tenv : List TypeBinding} {a y : Id} {u : Ty}
+    {uenv : List TypeBinding}, lookup_type tenv a = some (.TypeBinding y u uenv) →
+    sizeOf uenv < sizeOf tenv
+  | [], _, _, _, _, h => by simp [lookup_type] at h
+  | .TypeBinding y0 u0 e0 :: rest, a, y, u, uenv, h => by
+    simp only [lookup_type] at h
+    split at h
+    · simp only [Option.some.injEq, TypeBinding.TypeBinding.injEq] at h
+      obtain ⟨rfl, rfl, rfl⟩ := h
+      simp only [List.cons.sizeOf_spec, TypeBinding.TypeBinding.sizeOf_spec]
+      omega
+    · have := lookup_type_size h
+      simp only [List.cons.sizeOf_spec]
+      omega
+
+/-- A value is of a type that is the integers or the Booleans where the type environment
+`tenv` resolves it, as it is of that type. -/
+theorem has_type_resolve (hO : O.Sound) {Q : Program} {T' : Ty}
+    (hT' : T' = .IntegerType ∨ T' = .BooleanType) (tenv : List TypeBinding) (u : Ty)
+    (vars : List Binding) (w : Value) (h : O.resolve tenv u = T') :
+    O.WF (.has_type Q (.Env tenv vars) w u) ∧
+      O.has_type Q (.Env tenv vars) w u = primOf T' w := by
+  rw [hO.resolve] at h
+  cases u with
+  | IntegerType =>
+    subst h
+    exact ⟨by wf_leaf, by rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases w <;> rfl⟩
+  | BooleanType =>
+    subst h
+    exact ⟨by wf_leaf, by rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases w <;> rfl⟩
+  | TypeParameter a =>
+    simp only at h
+    split at h
+    · next y u' uenv hl =>
+      have hsz := lookup_type_size hl
+      have ih := has_type_resolve (Q := Q) hO hT' uenv u' [] w h
+      have hw : O.WF (.has_type Q (.Env tenv vars) w (.TypeParameter a)) :=
+        Oracle.WF.intro fun qa hqa => by
+          simp only [Oracle.rhsWith, env_types, hl]
+          rw [ih.1.agree hqa Oracle.consistent_detAnswer]
+      refine ⟨hw, ?_⟩
+      rw [hO.has_type _ _ _ _ hw]
+      simp only [env_types, hl]
+      exact ih.2
+    · rcases hT' with rfl | rfl <;> cases h
+  | _ => rcases hT' with rfl | rfl <;> cases h
+termination_by sizeOf tenv
+decreasing_by all_goals (simp_wf; first | assumption | omega)
+
+/-- A value is of the type of a parameter of a quantifier of the input as it is of the type of
+the parameter of the quantifier of the query. -/
+theorem has_type_param (hO : O.Sound) {Q : Program} {Θ : List (Id × Ty)} {env : Env}
+    (hty : TyOk O Θ env) {T T' : Ty}
+    (hT : T' = T ∨ ∃ a, T = .TypeParameter a ∧ Θ.lookup a = some T')
+    (hT' : T' = .IntegerType ∨ T' = .BooleanType) (w : Value) :
+    O.WF (.has_type Q env w T) ∧ O.has_type Q env w T = primOf T' w := by
+  cases env with
+  | Env tenv vars =>
+  rcases hT with rfl | ⟨a, rfl, ha⟩
+  · exact has_type_resolve hO hT' tenv T' vars w (by
+      rw [hO.resolve]; rcases hT' with rfl | rfl <;> rfl)
+  · exact has_type_resolve hO hT' tenv _ vars w (hty a T' ha)
+
+/-- The typing of the values of the parameters of a quantifier over the integers and the
+Booleans has an answer, and they are of the types of the parameters of the quantifier of the
+query. -/
+theorem pht_prims (hO : O.Sound) {Q : Program} {Θ : List (Id × Ty)} :
+    ∀ {ps ps' : List Param} {ks : List LK}, PrimPs Θ ps ps' ks → ∀ (env : Env),
+      TyOk O Θ env → ∀ (vs : List Value),
+      O.WF (.params_have_types Q env vs ps) ∧
+        (O.params_have_types Q env vs ps = true ↔ PrimVs ps' vs)
+  | [], [], [], _, env, _, vs => by
+    have hw : O.WF (.params_have_types Q env vs []) := by cases vs <;> wf_leaf
+    refine ⟨hw, ?_⟩
+    rw [hO.params_have_types _ _ _ _ hw]
+    cases vs <;> simp [PrimVs]
+  | .Param x T :: ps, .Param x' T' :: ps', k :: ks, ⟨hT, hk, h⟩, env, hty, vs => by
+    have hT' : T' = .IntegerType ∨ T' = .BooleanType := by
+      rcases hk with ⟨rfl, -⟩ | ⟨rfl, -⟩
+      · exact .inl rfl
+      · exact .inr rfl
+    match vs with
+    | [] =>
+      have hw : O.WF (.params_have_types Q env [] (.Param x T :: ps)) := by wf_leaf
+      refine ⟨hw, ?_⟩
+      rw [hO.params_have_types _ _ _ _ hw]
+      simp [PrimVs]
+    | w :: rest =>
+      obtain ⟨hwt, het⟩ := has_type_param hO (Q := Q) hty hT hT' w
+      have ih := pht_prims (Q := Q) hO h (env_bind env x w)
+        (tyOk_types hty (by cases env; rfl)) rest
+      have hw : O.WF (.params_have_types Q env (w :: rest) (.Param x T :: ps)) :=
+        wf_params_cons (hO.det_answer hwt) fun _ => ih.1
+      refine ⟨hw, ?_⟩
+      rw [hO.params_have_types _ _ _ _ hw]
+      simp only [PrimVs]
+      rw [Bool.and_eq_true, ih.2]
+      rw [het]
+
+theorem bind_all_prims {Θ : List (Id × Ty)} : ∀ {ps ps' : List Param} {ks : List LK},
+    PrimPs Θ ps ps' ks → ∀ {vs : List Value}, PrimVs ps' vs →
+    ∃ bs, bind_all (param_ids ps) vs = .Ok bs
+  | [], [], [], _, [], _ => ⟨[], rfl⟩
+  | .Param x _ :: ps, .Param _ _ :: _, _ :: _, ⟨_, _, hp⟩, w :: vs, ⟨_, h⟩ => by
+    obtain ⟨bs, hbs⟩ := bind_all_prims hp h
+    refine ⟨.Binding x w :: bs, ?_⟩
+    simp only [param_ids, bind_all, hbs]
+
+/-- The variables of `Γ` in the body of a quantifier over the integers and the Booleans, where
+its parameters are the values `vs`. -/
+theorem envOk_foralls {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {B : Int}
+    {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding} {vars vars' : List Binding}
+    (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars')) :
+    ∀ {Θ : List (Id × Ty)} {ps ps' : List Param} {ks : List LK}, PrimPs Θ ps ps' ks →
+      ∀ {vs : List Value} {bs bs' : List Binding}, PrimVs ps' vs →
+      bind_all (param_ids ps) vs = .Ok bs →
+      bind_all (param_ids ps') vs = .Ok bs' →
+      EnvOk G O P K C T Cd B (forallsCtx Γ (param_ids ps) (param_ids ps') ks)
+        (.Env tys (append_env bs vars)) (.Env tys' (append_env bs' vars'))
+  | _, [], [], [], _, [], bs, bs', _, h1, h2 => by
+    simp only [param_ids, bind_all, Result.Ok.injEq] at h1 h2
+    subst h1 h2
+    exact h
+  | _, .Param x Tx :: ps, .Param x' _ :: ps', k :: ks, ⟨_, hT, hp⟩, w :: vs, bs, bs', ⟨hw, hv⟩,
+      h1, h2 => by
+    simp only [param_ids, bind_all] at h1 h2
+    split at h1
+    · next bs0 hb0 =>
+      split at h2
+      · next bs0' hb0' =>
+        simp only [Result.Ok.injEq] at h1 h2
+        subst h1 h2
+        obtain ⟨hk, hpr⟩ := has_primOf (K := T) (Cd := Cd) hT hw
+        exact envOk_forall (envOk_foralls h hp hv hb0 hb0') hk hpr
+          (by rcases hT with ⟨-, rfl⟩ | ⟨-, rfl⟩ <;> rfl)
+      · cases h2
+      · cases h2
+    · cases h1
+    · cases h1
 
 theorem feval_list_cons_ok {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {a : Expr}
     {es : List Expr} {v : Value} {vs : List Value}
@@ -2276,7 +2434,8 @@ theorem list_sub {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {env : Env} {
         exact ⟨u, .tail _ hu, he⟩
 
 /-- Where the signature lowers lambdas, the environment binds no type parameters. -/
-def LamTy (S : LSig) (env : Env) : Prop := env_types env = [] ∨ ∀ c, S.lams c = none
+def LamTy (S : LSig) (env : Env) : Prop :=
+  env_types env = [] ∨ ∀ c, S.lams c = none ∧ S.lamsC c = none
 
 theorem lamTy_types {S : LSig} {env env' : Env} (h : LamTy S env)
     (he : env_types env' = env_types env) : LamTy S env' := by
