@@ -28,6 +28,10 @@ namespace Inox.Sources
 open Eo
 open SmtEval
 open Smtm
+open Inox.Fresh
+open Inox.Extend
+open Inox.Bridge
+open Inox.Rules
 
 /-- The body of the defining equation `e` reaches the call `c`, under the literals `K`, at the
 arguments of the call `c0` of `e`'s function: `c0` is `e`'s left side with its arguments for the
