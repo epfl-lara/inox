@@ -1683,6 +1683,7 @@ theorem lamClosed_code {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
     obtain ⟨hTs, hU⟩ := hexc
     have hf : ∀ vs, FunPlain O R (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) := fun vs =>
       funPlain_lam hO (by rw [Inox.Bridge.resolve_all_empty hO]; exact hpe) (Γ := []) (by simpa using hT0) (fun x T hx => by simp [ibVarTy] at hx)
+                (ibfEnv_of _ fun x T hx => by simp [ibVarTy] at hx) (noFn_of_params (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe))
     exact lamCode_closed hO hpi hcaps hsc (abase_of_funPlain hO hTW hTs hU (hf []))
       (abase_of_funPlain hO hTW hTs hU (hf vs))
   · exact lamCode_clo hE hpi (by rw [hcaps, List.append_nil]; exact hsc)
@@ -7256,7 +7257,8 @@ theorem input_link_model {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
             cases tyEq_eq _ _ _ hib
             refine ⟨.fn ⟨_, hT, funPlain_lam hO (by
                   rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe) (Γ := [])
-                (by simpa using hT0) (fun x T hx => by simp [ibVarTy] at hx)⟩,
+                (by simpa using hT0) (fun x T hx => by simp [ibVarTy] at hx)
+                (ibfEnv_of _ fun x T hx => by simp [ibVarTy] at hx) (noFn_of_params (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe))⟩,
               cd (.ClosureV ps0 b0 (.Env [] [])), _, Inox.Lowered.fnParams ps0.length,
               codes_eq _ _, ?_, Inox.Lowered.fnParams_nodup _, Inox.Lowered.fnParams_length _,
               _, hgr, by simp [hla, capEnv_nil]⟩
@@ -7299,7 +7301,8 @@ theorem input_link_model {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
               rw [hw1, hw2]
             refine ⟨.fn ⟨_, hT, funPlain_lam hO (by
                   rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe)
-                (Γ := as.map fun p => (p.1, .IntegerType)) hT0 hIB⟩,
+                (Γ := as.map fun p => (p.1, .IntegerType)) hT0 hIB
+                (ibfEnv_ints _ _) (noFn_of_params (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe))⟩,
               cd (.ClosureV ps0 b0 (.Env [] (capEnv ps0 b0 (as.map Prod.fst) ws))), _,
               Inox.Lowered.fnParams ps0.length,
               codes_eq _ _, by rw [hvs], Inox.Lowered.fnParams_nodup _,
@@ -7334,7 +7337,8 @@ theorem input_link_model {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
         simp only [hla, Option.getD_none, List.map_nil, List.append_nil] at hsc hT0
         refine ⟨.code ⟨_, hT, funPlain_lam hO (by
               rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe) (Γ := [])
-            (by simpa using hT0) (fun x T hx => by simp [ibVarTy] at hx)⟩,
+            (by simpa using hT0) (fun x T hx => by simp [ibVarTy] at hx)
+                (ibfEnv_of _ fun x T hx => by simp [ibVarTy] at hx) (noFn_of_params (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe))⟩,
           cd (.ClosureV ps0 b0 (.Env [] [])), _, codes_eq _ _, ?_, _, hgr,
           by simp [hla, capEnv_nil]⟩
         first
@@ -7365,7 +7369,8 @@ theorem input_link_model {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
           rw [hw1, hw2]
         refine ⟨.code ⟨_, hT, funPlain_lam hO (by
               rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe)
-            (Γ := as.map fun p => (p.1, .IntegerType)) hT0 hIB⟩,
+            (Γ := as.map fun p => (p.1, .IntegerType)) hT0 hIB
+                (ibfEnv_ints _ _) (noFn_of_params (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe))⟩,
           cd (.ClosureV ps0 b0 (.Env [] (capEnv ps0 b0 (as.map Prod.fst) ws))), _,
           codes_eq _ _, by rw [hvs], _, hgr, rfl⟩
     have hfacts' : ∀ n : Int, ∀ f ∈ R.facts, f.Holds O R.program n (Env.Env [] bs) := by
@@ -8111,6 +8116,7 @@ theorem input_link_model {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
                 funPlain_lam hO (by
                 rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe) (Γ := []) (by simpa using hT0)
                   (fun x T hx => by simp [ibVarTy] at hx)
+                (ibfEnv_of _ fun x T hx => by simp [ibVarTy] at hx) (noFn_of_params (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe))
               have hcm : c ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map
                   Prod.fst := List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hcT, rfl⟩
               have hgc : g c = mkClo h (Inox.Lowered.fnParams ps.length)
@@ -8146,6 +8152,7 @@ theorem input_link_model {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
             funPlain_lam hO (by
             rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe) (Γ := []) (by simpa using hT0)
               (fun x T hx => by simp [ibVarTy] at hx)
+                (ibfEnv_of _ fun x T hx => by simp [ibVarTy] at hx) (noFn_of_params (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe))
           have hcm : c ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map
               Prod.fst := List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hcT, rfl⟩
           have hgc : g c = .IntV (cd (.ClosureV ps b (.Env [] []))) := by
@@ -8419,6 +8426,7 @@ theorem input_link_model {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
                 funPlain_lam hO (by
                   rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe)
                   (Γ := as.map fun p => (p.1, .IntegerType)) hT0 hIB
+                (ibfEnv_ints _ _) (noFn_of_params (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe))
               have hcm : c ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst :=
                 List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hcT, rfl⟩
               rw [hcap]
@@ -8486,6 +8494,7 @@ theorem input_link_model {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
             funPlain_lam hO (by
               rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe)
               (Γ := as.map fun p => (p.1, .IntegerType)) hT0 hIB
+                (ibfEnv_ints _ _) (noFn_of_params (by first | exact List.all_eq_true.mp hpi | exact hpi0 | exact hpi) (by first | exact Inox.Lowered.tysEqB_eq hpe | exact hpe))
           have hcm : c ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst :=
             List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hcT, rfl⟩
           rw [hcap]
