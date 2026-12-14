@@ -235,10 +235,10 @@ trait EqualityTemplates { self: Templates =>
         false
     }
 
-    def unroll: Clauses = if (state.get.equalities.isEmpty) Seq.empty else {
+    def unroll(focus: Set[Encoded]): Clauses = if (state.get.equalities.isEmpty) Seq.empty else {
       val newClauses = new scala.collection.mutable.ListBuffer[Encoded]
 
-      val (due, rest) = state.get.equalities.dequeue
+      val (due, rest) = state.get.equalities.dequeue(focus, identity)
       state.update(_.copy(equalities = rest))
       for ((blocker, _, eqs) <- due; e <- eqs) {
         newClauses ++= instantiateEquality(blocker, e)
