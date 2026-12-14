@@ -10,9 +10,10 @@ import _root_.smtlib.trees.Commands._
 import _root_.smtlib.trees.CommandsResponses.Success
 import _root_.smtlib.trees.Terms.{Identifier as SMTIdentifier, _}
 import inox.collections.OrderedSet
-import smtlib.{ProcessPool, SMTLIBSolver}
+import smtlib.{CALTarget, ProcessPool, SMTLIBSolver}
 
-private[solvers] trait SMTVikSolver extends SMTLIBSolver {
+/** Vik, which takes sets, bags and map merges as arrays (see [[CALTarget]]). */
+private[solvers] trait SMTVikSolver extends SMTLIBSolver with CALTarget {
   import program.trees._
   import program.symbols.given
 
@@ -54,6 +55,16 @@ private[solvers] trait SMTVikSolver extends SMTLIBSolver {
         }
       case _ => super.fromSMT(term, tpe)
     }
+
+  // Vik has no `abs` or `div`: the difference is kept where it is positive, with `ite`.
+  override protected def bagDifference(b1: Term, b2: Term, bagSort: Sort): Term = {
+    val int = declareSort(IntegerType())
+    val bool = declareSort(BooleanType())
+    val greater = SortedSymbol(">", List(int, int), bool)
+    val minus = SortedSymbol("-", List(int, int), int)
+    val ite = SortedSymbol("ite", List(bool, int, int), int)
+    ArrayMap(ite, ArrayMap(greater, b1, b2), ArrayMap(minus, b1, b2), ArrayConst(bagSort, Ints.NumeralLit(0)))
+  }
 
   // Vik requires the standard indexed datatype tester.
   override protected def toSMTCore(e: Expr)(using bindings: Map[Identifier, Term]): Term = e match {
