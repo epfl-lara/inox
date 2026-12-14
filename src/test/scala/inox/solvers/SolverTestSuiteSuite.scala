@@ -27,16 +27,16 @@ class SolverTestSuiteSuite extends AnyFunSuite {
     assert(suites.exists(_.isInstanceOf[PartialOperationSemanticsSuite]))
   }
 
-  test("Known issues and ground-only tests name existing tests") {
+  test("Known issues, skipped and ground-only tests name existing tests") {
     // `<name> solver=<solver>`, followed by the reason it is ignored or only checks ground expressions
     val TestName = """(.*) solver=([^ ]+).*""".r
     val registered: Set[(String, String)] = suites.flatMap(_.testNames).collect {
       case TestName(name, solver) => (name, solver)
     }.toSet
 
-    for (info <- SolverTestSuite.solvers; name <- info.knownIssues.keySet ++ info.groundOnly.keySet) {
+    for (info <- SolverTestSuite.solvers; name <- info.knownIssues.keySet ++ info.skipped.keySet ++ info.groundOnly.keySet) {
       assert(registered((name, info.name)),
-        s"${info.name} lists a known issue or ground-only test '$name', but no solver suite runs a test of that name on it")
+        s"${info.name} lists a known issue, skipped or ground-only test '$name', but no solver suite runs a test of that name on it")
     }
   }
 

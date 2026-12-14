@@ -16,15 +16,11 @@ class StringSemanticsSuite extends SolverTestSuite {
   /** The literal of the code points of `s`, where each surrogate pair is a single character. */
   def codePoints(s: String): StringLiteral = StringLiteral(s.codePoints.toArray.toSeq)
 
-  // Strings containing special characters: control characters, multi-byte UTF-8 characters,
-  // characters outside of the BMP, surrogates and character sequences that look like escape sequences.
-  // As in SMT-LIB, each code point is a character: `codePoints("😀")` is a single one.
-  val specialStrings = Seq("abc", "\n", "\u0000x", "é", "€", "😀", "\ud83d", "ÿĀ", "\uffff", "\ud800", "\\u{41}", "\\x41", "\\", "a\"b")
+  import StringSemanticsSuite._
 
   // One test per string, so that they run in parallel
   for (str <- specialStrings) {
-    val shown = str.flatMap(c => if (c >= ' ' && c < '\u007f') c.toString else f"\\u${c.toInt}%04x")
-    test(s"String Operations on \"$shown\"", Strings) { ctx =>
+    test(operationsTest(str), Strings) { ctx =>
       val s = solver(ctx)
       val lit = codePoints(str)
       val cps = lit.value
@@ -182,5 +178,18 @@ class StringSemanticsSuite extends SolverTestSuite {
 
     check(s, StringLiteral("abéà"), StringLiteral("abéà"))
     check(s, StringLength(StringLiteral("abéà")), IntegerLiteral(4))
+  }
+}
+
+object StringSemanticsSuite {
+  // Strings containing special characters: control characters, multi-byte UTF-8 characters,
+  // characters outside of the BMP, surrogates and character sequences that look like escape sequences.
+  // As in SMT-LIB, each code point is a character: `codePoints("😀")` is a single one.
+  val specialStrings = Seq("abc", "\n", "\u0000x", "é", "€", "😀", "\ud83d", "ÿĀ", "\uffff", "\ud800", "\\u{41}", "\\x41", "\\", "a\"b")
+
+  /** The name of the test of the string operations on `str`. */
+  def operationsTest(str: String): String = {
+    val shown = str.flatMap(c => if (c >= ' ' && c < '\u007f') c.toString else f"\\u${c.toInt}%04x")
+    s"String Operations on \"$shown\""
   }
 }
