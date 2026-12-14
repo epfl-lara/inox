@@ -691,6 +691,18 @@ equations of lambdas of that reading are those of closures (`lamsOf`), the
 reports are of `no_solution_of_reachedL` and say how many lambdas it takes as
 the closures of their bodies.
 
+With `--input`, the verdict on the input is `Inox.Certify.certify`
+([`Inox/Certify/Check.lean`](../Inox/Certify/Check.lean)), which makes every
+choice of the readings of the script and of the input, of the link and of the
+theorem that the reports above make, and holds only where a theorem that trusts
+nothing applies: `Inox.Certify.certify_sound`
+([`Inox/Certify/Sound.lean`](../Inox/Certify/Sound.lean)) says that the input
+that `readInput` reads then has no solution, given the soundness of Logos and an
+oracle of the semantics only, and `Inox.Certify.certify_sound_intended` says it
+for the oracle of the semantics, `Oracle.intended`, given the soundness of Logos
+only. What `inox-solution` says of the theorems that
+trust something is a diagnostic.
+
 ```sh
 cd proofs/lean/verification && lake build inox-solution
 .lake/build/bin/inox-solution answers.txt
