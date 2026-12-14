@@ -41,14 +41,14 @@ def defsOf (K : List (SmtTerm × Bool)) (A : List Term) :
     | a => defBinding a
 
 /-- `t` with the definitions `σ` put in place `n` times. -/
-def substN (σ : List (native_String × SmtType × SmtTerm)) : Nat → SmtTerm → SmtTerm
+def substIter (σ : List (native_String × SmtType × SmtTerm)) : Nat → SmtTerm → SmtTerm
   | 0, t => t
-  | n + 1, t => substN σ n (substSmt σ t)
+  | n + 1, t => substIter σ n (substSmt σ t)
 
 /-- `t` and what each of the `n` substitutions makes of it have no binder. -/
-def substNB (σ : List (native_String × SmtType × SmtTerm)) : Nat → SmtTerm → Bool
+def substIterB (σ : List (native_String × SmtType × SmtTerm)) : Nat → SmtTerm → Bool
   | 0, t => noBinder t
-  | n + 1, t => noBinder t && substNB σ n (substSmt σ t)
+  | n + 1, t => noBinder t && substIterB σ n (substSmt σ t)
 
 /-- The clause `t` of an instance of an axiom, `(=> e φ)`, is an instance `φ` of the quantifier
 `q` of a counterexample, and the enabler `e` implies the instance `ψ` of `q` at the counterexample,
@@ -59,8 +59,8 @@ def axiomB (r : TermSteps) (σ : List (native_String × SmtType × SmtTerm)) (t 
     decide (__smtx_typeof (__eo_to_smt t) = .Bool) &&
       (skolemsJ r).any fun (_, _, q, ψ) =>
         Instantiate.instanceOf q φ &&
-          substNB σ 3 (.imp (__eo_to_smt e) (__eo_to_smt ψ)) &&
-          verify [] r.baseLits (substN σ 3 (.imp (__eo_to_smt e) (__eo_to_smt ψ)))
+          substIterB σ 3 (.imp (__eo_to_smt e) (__eo_to_smt ψ)) &&
+          verify [] r.baseLits (substIter σ 3 (.imp (__eo_to_smt e) (__eo_to_smt ψ)))
   | _ => false
 
 /-- The definitions that the clauses of the steps and the facts before `t` state. -/
@@ -69,7 +69,12 @@ def axiomSubst (r : TermSteps) (t : Term) : List (native_String × SmtType × Sm
 
 /-- The facts that `axiomB` accepts, given the steps and the facts before them. -/
 def axiomFacts (r : TermSteps) : List Term :=
-  r.facts.filter fun t => axiomB r (axiomSubst r t) t
+  let sk := skolemsJ r
+  r.facts.filter fun t =>
+    -- the instances of the quantifiers of counterexamples, before the definitions are read
+    (match t with
+      | .Apply (.Apply (.UOp .imp) _) φ => sk.any fun (_, _, q, _) => Instantiate.instanceOf q φ
+      | _ => false) && axiomB r (axiomSubst r t) t
 
 /-- Of the facts: how many `axiomB` accepts, and how many of those `cxCovers` doesn't. -/
 def axiomStats (r : TermSteps) : Nat × Nat :=
@@ -103,20 +108,20 @@ theorem defsOf_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     · cases hb
   · exact defBinding_sound hty hwf hb hae
 
-theorem eval_substN {M : SmtModel} {σ : List (native_String × SmtType × SmtTerm)}
+theorem eval_substIter {M : SmtModel} {σ : List (native_String × SmtType × SmtTerm)}
     (hσ : ∀ e ∈ σ, (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
       M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2) :
-    ∀ (n : Nat) (t : SmtTerm), substNB σ n t = true →
-      __smtx_model_eval M (substN σ n t) = __smtx_model_eval M t
+    ∀ (n : Nat) (t : SmtTerm), substIterB σ n t = true →
+      __smtx_model_eval M (substIter σ n t) = __smtx_model_eval M t
   | 0, _, _ => rfl
   | n + 1, t, h => by
-    simp only [substNB, Bool.and_eq_true] at h
+    simp only [substIterB, Bool.and_eq_true] at h
     have hself : setConsts M (bindingValues M σ) = M := by
       apply setConsts_self
       intro e he
       obtain ⟨e', he', rfl⟩ := List.mem_map.mp he
       exact (hσ e' he').2
-    rw [substN, eval_substN hσ n _ h.2, eval_subst (fun e he => (hσ e he).1) M _ h.1, hself]
+    rw [substIter, eval_substIter hσ n _ h.2, eval_subst (fun e he => (hσ e he).1) M _ h.1, hself]
 
 /-- A clause that `axiomB` accepts holds where the counterexamples are ones, the literals of the
 base clauses have their values and the definitions `σ` hold. -/
@@ -137,7 +142,7 @@ theorem axiomB_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hwf : m
     obtain ⟨⟨hi, hb⟩, hv⟩ := h
     have hgood : Good [] M := fun _ he => absurd he List.not_mem_nil
     have himp := verify_sound hty hgood hwf _ hK hv
-    rw [eval_substN hσ 3 _ hb] at himp
+    rw [eval_substIter hσ 3 _ hb] at himp
     obtain ⟨hgb, hφb⟩ := typeof_imp_bool (x := __eo_to_smt e) (y := __eo_to_smt φ) htb
     show __smtx_model_eval_imp _ _ = _
     obtain ⟨b, hbe⟩ := eval_bool hty hwf hgb
@@ -151,7 +156,7 @@ theorem axiomB_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hwf : m
         rcases imp_true himp' with h0 | h0
         · cases h0
         · exact h0
-      rw [hbe, Instantiate.instanceOf_sound hwf hi (hcx c k q ψ hmem hψ)]
+      rw [Instantiate.instanceOf_sound hwf hi (hcx c k q ψ hmem hψ)]
       exact imp_true_right (eval_bool hty hwf hgb)
   · simp at h
 

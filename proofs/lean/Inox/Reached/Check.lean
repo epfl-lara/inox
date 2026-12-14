@@ -399,6 +399,9 @@ def pathsOf (r : TermSteps) : Paths where
     | .define c rhs =>
       some (__eo_to_smt c, if noBinder (__eo_to_smt rhs) then
         substSmt (sharedBindings r) (__eo_to_smt rhs) else __eo_to_smt rhs)
+    | .defineGuarded c g rhs =>
+      if red r.baseLits (__eo_to_smt g) = .Boolean true then some (__eo_to_smt c, __eo_to_smt rhs)
+      else none
     | _ => none
   enab := r.fresh.filterMap fun st => match st with
     | .enables c bs =>
@@ -418,6 +421,10 @@ def pathsOfOnce (r : TermSteps) : Paths :=
       | .define c rhs =>
         some (__eo_to_smt c, if noBinder (__eo_to_smt rhs) then
           substSmt sb (__eo_to_smt rhs) else __eo_to_smt rhs)
+      | .defineGuarded c g rhs =>
+        if red r.baseLits (__eo_to_smt g) = .Boolean true then
+          some (__eo_to_smt c, __eo_to_smt rhs)
+        else none
       | _ => none
     enab := r.fresh.filterMap fun st => match st with
       | .enables c bs =>
