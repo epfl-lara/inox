@@ -3,6 +3,7 @@ import Inox.Rules.Means
 import Inox.Rules.Enables
 import Inox.Rules.Equality
 import Inox.Rules.Model
+import Inox.Sources.Check
 
 /-!
 # The rules of the unrolling, kind by kind

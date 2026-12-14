@@ -15,6 +15,7 @@ import Inox.TypedSolutions.Sound
 import Inox.BagInput
 import Inox.Rules.EnablesCheck
 import Inox.Rules.ModelCheck
+import Inox.Sources.Check
 
 /-!
 `inox-solution <file>...` says, for each certificate of each file, whether
@@ -877,6 +878,10 @@ def main (args : List String) : IO UInt32 := do
             s!"{(Inox.Rules.targetsOf r.fresh).length} targets, {Inox.Rules.startedTargets r} " ++
             s!"with starts ({r.starts.length} starts), {late} with later constants, " ++
             s!"{unreached} not reached")
+          -- the clauses of the instances that hold in the intended model, by their sources
+          let (src, gained, lost) := Inox.Sources.sourceStats r
+          IO.println (s!"  sources: {src} facts, {gained} not without the equations, " ++
+            s!"{lost} only with the equations at any arguments")
       if !ok then
         if let some d := terms? then
           if let some (_, why) := appliesTr d then
