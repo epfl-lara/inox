@@ -918,6 +918,18 @@ def main (args : List String) : IO UInt32 := do
           let counts := kinds.map fun k => s!"{k} {left.countP (·.2.1 == k)}"
           IO.println (s!"  rulesI: {r.facts.length - left.length} of {r.facts.length} facts covered, " ++
             s!"leaving [{", ".intercalate counts}]")
+          -- with the clauses of the closures of the lambdas of the query (`coveredIL`)
+          let LX := Inox.Rules.lamClausesI r
+          if !LX.isEmpty then
+            let CL := C ++ LX
+            let ceL := Inox.entailCache [] CL r.baseLits
+            let leftL := left.filter fun (t, _) =>
+              !(ceL.entailedBy (__eo_to_smt t) || guardedSubst r.fresh CL r.baseLits t ||
+                plainSubst r.fresh CL r.baseLits t)
+            let kindsL := (leftL.map (·.2.1)).eraseDups
+            let countsL := kindsL.map fun k => s!"{k} {leftL.countP (·.2.1 == k)}"
+            IO.println (s!"  rulesL: {r.facts.length - leftL.length} of {r.facts.length} facts covered, " ++
+              s!"leaving [{", ".intercalate countsL}]")
       if !ok then
         if let some d := terms? then
           if let some (_, why) := appliesTr d then

@@ -2,7 +2,7 @@
 import Inox.Rules.Kinds
 import Inox.Sources.Axiom
 import Inox.Entailed
-import Inox.Reached.Steps
+import Inox.Reached.Theorem
 
 /-!
 # The rules theorem, in the intended model
@@ -67,24 +67,44 @@ facts that `baseCovI` covers, the guarded definitions as `guardedTrueD` reads th
 datatypes are of their constructors (`exhaustClauses`), the clauses with the definitions of values
 and of the local symbols of instances in place (`valueClauses`, `substClauses`), and the clauses
 of the witnesses of the query (`witClausesV`). -/
-def clausesOfI (r : TermSteps) : List SmtTerm :=
+def clausesOfI (r : TermSteps) (X : List SmtTerm := []) : List SmtTerm :=
   (extend r.base r.fresh ++ r.facts.filter (baseCovI r)).map __eo_to_smt ++ guardedTrueD r ++
     exhaustClauses (dataOf r) ((r.base ++ r.facts).map __eo_to_smt) ++ valueClauses r ++
     substClauses r (baseCovI r) ++
-    witClausesV r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) true
+    witClausesV r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) true ++
+    X
 
 /-- The facts that follow from `clausesOfI`, with the literals that the base clauses and the roots
 make known (`entailedBy`), also once the definitions of guards or of values are in place
 (`guardedSubst`, `plainSubst`). -/
-def clausesI (r : TermSteps) (t : Term) : Bool :=
-  Inox.entailedBy [] (clausesOfI r) r.baseLits (__eo_to_smt t) ||
-    (guardedSubst r.fresh (clausesOfI r) r.baseLits t ||
-      plainSubst r.fresh (clausesOfI r) r.baseLits t)
+def clausesI (r : TermSteps) (X : List SmtTerm) (t : Term) : Bool :=
+  Inox.entailedBy [] (clausesOfI r X) r.baseLits (__eo_to_smt t) ||
+    (guardedSubst r.fresh (clausesOfI r X) r.baseLits t ||
+      plainSubst r.fresh (clausesOfI r X) r.baseLits t)
+
+/-- The facts that the lemmas of the kinds cover in the intended model, with the clauses `X` that
+hold in the models that the theorem is about. -/
+def coveredIX (r : TermSteps) (X : List SmtTerm) (t : Term) : Bool :=
+  ((Sources.sourceFacts r).contains t || Sources.axiomB r (Sources.axiomSubst r t) t) ||
+    (reachedI r t || (enablesI r t || clausesI r X t))
 
 /-- The facts that the lemmas of the kinds cover in the intended model. -/
-def coveredI (r : TermSteps) (t : Term) : Bool :=
-  ((Sources.sourceFacts r).contains t || Sources.axiomB r (Sources.axiomSubst r t) t) ||
-    (reachedI r t || (enablesI r t || clausesI r t))
+def coveredI (r : TermSteps) (t : Term) : Bool := coveredIX r [] t
+
+/-- The clauses of the closures of the lambdas of the query (`lamsOf`) that hold where their codes
+are the closures of their bodies (`LamCodes`): the values and the failures of the applications
+of their dispatchers to them, and the orders of their codes. -/
+def lamClausesI (r : TermSteps) : List SmtTerm :=
+  closValClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      (lamsOf r) ++
+    closFailClauses r (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (lamsOf r) ++
+    ordClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      (lamsOf r)
+
+/-- The facts that the lemmas of the kinds cover in the intended models where the codes of the
+lambdas of the query are the closures of their bodies. -/
+def coveredIL (r : TermSteps) (t : Term) : Bool := coveredIX r (lamClausesI r) t
 
 section Theorem
 variable [FunTyping] [FunCodes]
@@ -92,9 +112,10 @@ variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
 /-- A fact that `clausesI` accepts holds in the models of the base clauses and the clauses of the
 steps where the clauses of `clausesOfI` hold. -/
-theorem holds_clausesI (hty : LogosTyping) {Good : SmtModel → Prop} {r : TermSteps} {t : Term}
-    (ht : clausesI r t = true) {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums)
-    (hC : ∀ M, Good M → Satisfies M assums → ∀ c ∈ clausesOfI r,
+theorem holds_clausesI (hty : LogosTyping) {Good : SmtModel → Prop} {r : TermSteps}
+    {X : List SmtTerm} {t : Term}
+    (ht : clausesI r X t = true) {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums)
+    (hC : ∀ M, Good M → Satisfies M assums → ∀ c ∈ clausesOfI r X,
       __smtx_model_eval M c = SmtValue.Boolean true) :
     Holds Good assums t := by
   intro M hM hsat
@@ -175,6 +196,114 @@ theorem holds_enablesI (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 exists (`intendedCheck`) and the counterexamples of the query are ones in it, no model where the
 calls and the variables agree with a solution satisfies the query, given that the facts that the
 lemmas of the kinds don't cover (`coveredI`) hold in the intended models. -/
+theorem no_agreeing_model_of_rulesK (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
+    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
+    (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
+    (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
+    (hDr : D = dataOf r) (hSr : S = sigsR r)
+    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
+      ∃ n v, feval G O P n env q = .Ok v)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
+    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
+      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Justified.CxOk r M)
+    (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+    (hWv : WitsV G O P D S Γ env r)
+    {K : SmtModel → Prop} (hK : ∀ st ∈ r.fresh, KeepsConst K st.const) {X : List SmtTerm}
+    (hX : ∀ M, Intended G O P D S Γ env r M → K M → Satisfies M (extend r.base r.fresh) →
+      ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true)
+    (hfacts : FactsHoldExcept (fun M => Intended G O P D S Γ env r M ∧ K M) (coveredIX r X)
+      (extend r.base r.fresh) r.facts) :
+    ∀ M, Agrees G O P D S Γ env M → K M → ¬ Satisfies M r.base := by
+  have hnd : (targetsOf r.fresh).Nodup := by
+    simp only [intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at hin
+    exact hin.1
+  have := Justified.factsHoldExcept_weaken (cov1 := fun _ => false) (cov2 := coveredIX r X)
+    (base := extend r.base r.fresh) (L := r.facts)
+    (Good := fun M => Intended G O P D S Γ env r M ∧ K M)
+    (fun t ht => .inr fun assums hsub => by
+      have hsub' : extend r.base r.fresh ⊆ assums :=
+        fun a ha => hsub a (List.mem_append_left _ ha)
+      simp only [coveredIX, Bool.or_eq_true] at ht
+      rcases ht with (ht | ht) | ht | ht | ht
+      · intro M hMK hsat
+        exact Sources.holds_sourceFact hO hty hS hP hE hMK.1
+          ⟨hsat.1, fun u hu => hsat.2 u (hsub' hu)⟩ (List.contains_iff_mem.mp ht)
+      · exact Sources.holds_axiom hty (fun M h hw => hcx M h.1 hw) ht hsub
+      · intro M hMK hsat
+        exact holds_reachedI hO hty hS hP hEnv hDr hSr hnd hbase hE hEB halls ht hsub' M hMK.1
+          hsat
+      · intro M hMK hsat
+        exact holds_enablesI hO hty hS hP hEnv hnd hbase hE halls ht hsub' M hMK.1 hsat
+      · refine holds_clausesI hty ht hsub' fun M hMK hsat c hc => ?_
+        have hM := hMK.1
+        have hKM := hMK.2
+        have hext : ∀ u ∈ extend r.base r.fresh,
+            __smtx_model_eval M (__eo_to_smt u) = SmtValue.Boolean true :=
+          fun u hu => hsat.2 u (hsub' hu)
+        have hbc : ∀ u, baseCovI r u = true →
+            __smtx_model_eval M (__eo_to_smt u) = SmtValue.Boolean true := by
+          intro u hu
+          simp only [baseCovI, Bool.or_eq_true] at hu
+          rcases hu with hu | hu | hu
+          · exact Sources.holds_sourceFact hO hty hS hP hE hM ⟨hsat.1, hext⟩
+              (List.contains_iff_mem.mp hu)
+          · exact holds_reachedI hO hty hS hP hEnv hDr hSr hnd hbase hE hEB halls hu hsub' M
+              hM hsat
+          · exact holds_enablesI hO hty hS hP hEnv hnd hbase hE halls hu hsub' M hM hsat
+        simp only [clausesOfI, List.mem_append] at hc
+        rcases hc with (((((hc | hc) | hc) | hc) | hc) | hc) | hc
+        · obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hc
+          rcases List.mem_append.mp hu with hu | hu
+          · exact hext u hu
+          · exact hbc u (List.mem_filter.mp hu).2
+        · exact guardedTrueD_sound hty hsub' hsat
+            (fun st hst _ => by
+              have h := hM.2 st hst
+              cases st <;> first | exact h | simp_all [isEnablesStep]) c hc
+        · exact eval_exhaustClauses hty hsat.1 (hDr ▸ hS.data) _ c hc
+        · simp only [valueClauses] at hc
+          split at hc
+          · cases hc
+          · obtain ⟨u, hu, hc⟩ := List.mem_filterMap.mp hc
+            split at hc
+            swap
+            · cases hc
+            next hnb =>
+            cases hc
+            simp only [Bool.and_eq_true] at hnb
+            have hσ : ∀ e ∈ valueBindings r.fresh, (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
+                M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2 := by
+              intro e he'
+              obtain ⟨st, hst, hb⟩ := List.mem_filterMap.mp (List.mem_filter.mp he').1
+              cases st <;> simp only [reduceCtorEq] at hb
+              rename_i c' u'
+              exact defBinding_sound hty hsat.1 hb
+                (hext _ (clause_mem_extend (t := Extend.mkEq c' u') hst
+                  (List.mem_singleton.mpr rfl)))
+            rw [eval_substN hσ _ _ hnb.2]
+            exact hext u hu
+        · simp only [substClauses, List.mem_map, List.mem_filter, Bool.or_eq_true,
+            Std.HashSet.contains_ofList, List.contains_iff_mem] at hc
+          obtain ⟨q, ⟨hq, hq'⟩, rfl⟩ := hc
+          rw [← eval_of_substituted hty hsub' hsat hq]
+          rcases hq' with hq' | hq'
+          · exact hext _ hq'
+          · exact hbc _ hq'
+        · subst hDr hSr hΓr
+          exact witClausesV_sound hS hP hty hEnv hM.1 hsat.1 (fun _ => hWv) c hc
+        · exact hX M hM hKM ⟨hsat.1, hext⟩ c hc)
+    [] r.facts (by simp) (by simpa using hfacts)
+  exact no_agreeing_model_of_intendedK sound hO hty hS hP hEnv hAccept hr hcheck htrust hapart hin
+    hbase hE halls hK (factsHold_of_except_sub (ctx := extend r.base r.fresh)
+      (fun t ht => by simp at ht) (fun _ h => h) (by simpa using this))
+
+/-- The rules theorem in the intended model (`no_agreeing_model_of_rulesK` where every intended
+model counts). -/
 theorem no_agreeing_model_of_rulesI (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
@@ -194,86 +323,50 @@ theorem no_agreeing_model_of_rulesI (sound : LogosSound) (hO : O.Sound) (hty : L
     (hWv : WitsV G O P D S Γ env r)
     (hfacts : FactsHoldExcept (Intended G O P D S Γ env r) (coveredI r)
       (extend r.base r.fresh) r.facts) :
-    ∀ M, Agrees G O P D S Γ env M → ¬ Satisfies M r.base := by
-  have hnd : (targetsOf r.fresh).Nodup := by
-    simp only [intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at hin
-    exact hin.1
-  have := Justified.factsHoldExcept_weaken
-    (cov1 := fun t => (Sources.sourceFacts r).contains t ||
-      Sources.axiomB r (Sources.axiomSubst r t) t)
-    (cov2 := coveredI r) (base := extend r.base r.fresh) (L := r.facts)
-    (Good := Intended G O P D S Γ env r)
-    (fun t ht => by
-      simp only [coveredI, Bool.or_eq_true] at ht
-      rcases ht with ht | ht
-      · exact .inl (by simpa only [Bool.or_eq_true] using ht)
-      · exact .inr fun assums hsub => by
-          rcases ht with ht | ht
-          · exact holds_reachedI hO hty hS hP hEnv hDr hSr hnd hbase hE hEB halls ht
-              (fun a ha => hsub a (List.mem_append_left _ ha))
-          · rcases ht with ht | ht
-            · exact holds_enablesI hO hty hS hP hEnv hnd hbase hE halls ht
-                (fun a ha => hsub a (List.mem_append_left _ ha))
-            · have hsub' : extend r.base r.fresh ⊆ assums :=
-                fun a ha => hsub a (List.mem_append_left _ ha)
-              refine holds_clausesI hty ht hsub' fun M hM hsat c hc => ?_
-              have hext : ∀ u ∈ extend r.base r.fresh,
-                  __smtx_model_eval M (__eo_to_smt u) = SmtValue.Boolean true :=
-                fun u hu => hsat.2 u (hsub' hu)
-              have hbc : ∀ u, baseCovI r u = true →
-                  __smtx_model_eval M (__eo_to_smt u) = SmtValue.Boolean true := by
-                intro u hu
-                simp only [baseCovI, Bool.or_eq_true] at hu
-                rcases hu with hu | hu | hu
-                · exact Sources.holds_sourceFact hO hty hS hP hE hM ⟨hsat.1, hext⟩
-                    (List.contains_iff_mem.mp hu)
-                · exact holds_reachedI hO hty hS hP hEnv hDr hSr hnd hbase hE hEB halls hu hsub' M
-                    hM hsat
-                · exact holds_enablesI hO hty hS hP hEnv hnd hbase hE halls hu hsub' M hM hsat
-              simp only [clausesOfI, List.mem_append] at hc
-              rcases hc with ((((hc | hc) | hc) | hc) | hc) | hc
-              · obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hc
-                rcases List.mem_append.mp hu with hu | hu
-                · exact hext u hu
-                · exact hbc u (List.mem_filter.mp hu).2
-              · exact guardedTrueD_sound hty hsub' hsat
-                  (fun st hst _ => by
-                    have h := hM.2 st hst
-                    cases st <;> first | exact h | simp_all [isEnablesStep]) c hc
-              · exact eval_exhaustClauses hty hsat.1 (hDr ▸ hS.data) _ c hc
-              · simp only [valueClauses] at hc
-                split at hc
-                · cases hc
-                · obtain ⟨u, hu, hc⟩ := List.mem_filterMap.mp hc
-                  split at hc
-                  swap
-                  · cases hc
-                  next hnb =>
-                  cases hc
-                  simp only [Bool.and_eq_true] at hnb
-                  have hσ : ∀ e ∈ valueBindings r.fresh, (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
-                      M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2 := by
-                    intro e he'
-                    obtain ⟨st, hst, hb⟩ := List.mem_filterMap.mp (List.mem_filter.mp he').1
-                    cases st <;> simp only [reduceCtorEq] at hb
-                    rename_i c' u'
-                    exact defBinding_sound hty hsat.1 hb
-                      (hext _ (clause_mem_extend (t := Extend.mkEq c' u') hst
-                        (List.mem_singleton.mpr rfl)))
-                  rw [eval_substN hσ _ _ hnb.2]
-                  exact hext u hu
-              · simp only [substClauses, List.mem_map, List.mem_filter, Bool.or_eq_true,
-                  Std.HashSet.contains_ofList, List.contains_iff_mem] at hc
-                obtain ⟨q, ⟨hq, hq'⟩, rfl⟩ := hc
-                rw [← eval_of_substituted hty hsub' hsat hq]
-                rcases hq' with hq' | hq'
-                · exact hext _ hq'
-                · exact hbc _ hq'
-              · subst hDr hSr hΓr
-                exact witClausesV_sound hS hP hty hEnv hM.1 hsat.1 (fun _ => hWv) c hc)
-    [] r.facts (by simp) (by simpa using hfacts)
-  exact Sources.no_agreeing_model_of_axioms sound hO hty hS hP hEnv hAccept hr hcheck htrust
-    hapart hin hbase hE halls hcx (by simpa using this)
+    ∀ M, Agrees G O P D S Γ env M → ¬ Satisfies M r.base := fun M hA =>
+  no_agreeing_model_of_rulesK sound hO hty hS hP hEnv hAccept hr hcheck htrust hapart hin hDr hSr
+    hbase hE hEB halls hcx hΓr hWv (K := fun _ => True) (fun _ _ _ _ _ _ _ _ => trivial)
+    (X := []) (fun _ _ _ _ c hc => by simp at hc)
+    (factsHoldExcept_mono (fun M hM => hM.1) (fun _ h => h) hfacts) M hA trivial
+
+/-- **The rules theorem, with the lambdas of the query.** `no_agreeing_model_of_rulesK` in the
+intended models where the codes of the lambdas of the query (`lamsOf`) are the closures of their
+bodies (`LamCodes`), which also cover the clauses of their closures (`lamClausesI`). -/
+theorem no_agreeing_model_of_rulesL (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
+    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
+    (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
+    (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
+    (hDr : D = dataOf r) (hSr : S = sigsR r)
+    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
+      ∃ n v, feval G O P n env q = .Ok v)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
+    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
+      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Justified.CxOk r M)
+    (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+    (hWv : WitsV G O P D S Γ env r)
+    (hcodes : CodesFresh D S Γ r (lamsOf r))
+    (hLc : ∀ q ∈ lamEnvs Γ env (lamsOf r), LamEnvOk D S Γ env (lamsOf r) q.2.1 q.2.2 q.1)
+    (hfacts : FactsHoldExcept
+      (fun M => Intended G O P D S Γ env r M ∧ LamCodes D Γ env (lamsOf r) M) (coveredIL r)
+      (extend r.base r.fresh) r.facts) :
+    ∀ M, Agrees G O P D S Γ env M → LamCodes D Γ env (lamsOf r) M → ¬ Satisfies M r.base :=
+  no_agreeing_model_of_rulesK sound hO hty hS hP hEnv hAccept hr hcheck htrust hapart hin hDr hSr
+    hbase hE hEB halls hcx hΓr hWv (keeps_codes hcodes) (X := lamClausesI r)
+    (fun M hM hk hsat c hc => by
+      have hL : ∀ q ∈ lamEnvs Γ env (lamsOf r), LamClos D S Γ env M q.2.1 q.2.2 q.1 :=
+        fun q hq => lamClos_of hq (hLc q hq) hM.1.2.1 hk
+      simp only [lamClausesI, List.mem_append] at hc
+      subst hDr hSr hΓr
+      rcases hc with (hc | hc) | hc
+      · exact closValClauses_sound hO hty hS hP hEnv hM.1 hsat.1 hEB hL hLc hk c hc
+      · exact closFailClauses_sound hO hty hS hP hEnv hM.1 hsat.1 hEB hL hLc hk c hc
+      · exact ordClauses_sound hP hEnv hM.1 hL c hc)
+    hfacts
 
 end Theorem
 
