@@ -3782,13 +3782,20 @@ def readInput (certificate : Sexp) (setKinds : Bool := false) (msets : Bool := f
   let ctors : List Constructor := sorts.flatMap fun (s, _, cs) => cs.map fun (c, ps) => .Constructor c s ps
   let fnRets : List (Id × Ty) := fs.filterMap fun f =>
     (Inox.Input.readSortTy f.ctx f.tparams 100 f.ret).map (f.name, ·)
+  -- the parameters of the functions, of their types
+  let paramTys (ps : List Id) (f : Inox.Input.Fun) : List (Id × Ty) :=
+    ps.zip f.sorts |>.filterMap fun (x, s) => (Inox.Input.readSortTy f.ctx f.tparams 100 s).map (x, ·)
+  -- the functions whose bodies are propositions, whose calls are then propositions too
+  let props := Inox.PropRead.propFuns extEq ctors fnRets
+    ((read.zip fs).map fun ((d, _), f) => match d with
+      | .FunDef g _ ps b => (g, paramTys ps f, b)) (fs.length + 1) []
+  -- every expression is read with the connectives over propositions as propositional ones, and
+  -- with extensional equalities where `extEq`
   let prop (Γ : List (Id × Ty)) (e : Expr) : Expr :=
-    if extEq then Inox.PropRead.propify ctors fnRets 1000 Γ e else e
+    Inox.PropRead.propify extEq ctors fnRets props 1000 Γ e
   let Γq := vars ++ funTys.map fun (f, T) => (f, plainTy T)
   let read := (read.zip fs).map fun ((d, sig), f) => match d with
-    | .FunDef g tps ps b =>
-      (FunDef.FunDef g tps ps (prop (ps.zip f.sorts |>.filterMap fun (x, s) =>
-        (Inox.Input.readSortTy f.ctx f.tparams 100 s).map (x, ·)) b), sig)
+    | .FunDef g tps ps b => (FunDef.FunDef g tps ps (prop (paramTys ps f) b), sig)
   -- the steps of a simplification are read as the constraint is, the variables that their
   -- quantifiers and lambdas bind of the types of their parameters
   let propSimp : Expr × List Step → Expr × List Step := fun (e, ss) =>
