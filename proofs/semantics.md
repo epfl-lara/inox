@@ -2705,11 +2705,12 @@ the fuel. A quantifier is read as a function is in a pi type (see
 `pi-has-type` and `pi-terminates`): it holds when each value that its body
 has, for values of its parameters' types, holds, and fails when its body fails
 for some values of its parameters' types. Under `PartialFunctions`, the
-instances that get stuck or don't terminate don't count, so that a quantifier
-whose body gets stuck on every value holds, as `x => error` is in every
-function type. Under `TotalFunctions`, each instance must have a value, as each
-function value must, and a quantifier with an instance that has none does
-neither. A proposition reads only the bindings of its free variables, which it
+instances that get stuck don't count, so that a quantifier whose body gets
+stuck on every value holds, as `x => error` is in every function type, but an
+instance that doesn't terminate makes the quantifier do neither, as Inox reads
+the calls of quantifiers' bodies as terminating. Under `TotalFunctions`, each
+instance must have a value, as each function value must, and a quantifier with
+an instance that has none does neither. A proposition reads only the bindings of its free variables, which it
 takes from its environment as a lambda captures them, so its truth is the same
 in all the environments that agree on them. The negation of a
 proposition holds when the proposition fails, not when it merely doesn't
@@ -2781,7 +2782,8 @@ proposition that quantifies over this refinement.
   (let ((cenv (capture env t)))
     (match t
       ;; as a function is in a pi type: each value of the body for values of the
-      ;; parameters' types holds, and under `TotalFunctions` each instance has one
+      ;; parameters' types holds, under `PartialFunctions` each instance gets stuck
+      ;; or has one, and under `TotalFunctions` each instance has one
       ((Forall params body)
         (forall ((vs (List Value)) (fuel Int) (r Value))
           (or (not (params-have-types P (capture env (Forall params (BooleanLiteral true))) vs params))
@@ -2793,7 +2795,9 @@ proposition that quantifies over this refinement.
                       (or (not (= (eval P true fuel (Env tys (append-env bs vars)) body) (Ok r)))
                         (value-holds P r))
                       (match P
-                        ((Program _ _ _ _ _ (PartialFunctions)) true)
+                        ((Program _ _ _ _ _ (PartialFunctions))
+                          (exists ((n Int))
+                            (not (= (eval P true n (Env tys (append-env bs vars)) body) (OutOfFuel)))))
                         ((Program _ _ _ _ _ (TotalFunctions))
                           (holds P (Env tys (append-env bs vars)) body)))))
                   (_ false)))))))

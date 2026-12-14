@@ -560,6 +560,19 @@ theorem forall_or_ok_and_iff {r s : Int → Result Value} (h : ∀ n, RR EV (r n
     rw [e, e]
     exact and_congr (ok_forall_iff h hp) Iff.rfl
 
+theorem forall_or_ok_and_iff' {r s : Int → Result Value} (h : ∀ n, RR EV (r n) (s n)) {A M M' : Prop}
+    (hM : M ↔ M') {p p' : Value → Prop} (hp : ∀ v w, EV v w → (p v ↔ p' w)) :
+    (∀ n v, A ∨ (¬r n = .Ok v ∨ p v) ∧ M) ↔ (∀ n w, A ∨ (¬s n = .Ok w ∨ p' w) ∧ M') := by
+  rw [← hM]; exact forall_or_ok_and_iff h hp
+
+/-- Evaluations related at each fuel run out of fuel at the same fuels. -/
+theorem rr_fuel_iff {r s : Int → Result Value} (h : ∀ n, RR EV (r n) (s n)) :
+    (∃ n, ¬r n = .OutOfFuel) ↔ (∃ n, ¬s n = .OutOfFuel) := by
+  have e : ∀ n, r n = .OutOfFuel ↔ s n = .OutOfFuel := fun n => by
+    have := h n
+    cases hr : r n <;> cases hs : s n <;> rw [hr, hs] at this <;> simp_all [RR]
+  simp only [e]
+
 theorem none_iff {r s : Result Value} (h : RR EV r s) :
     (∀ x, ¬r = .Ok x) ↔ (∀ y, ¬s = .Ok y) := by
   constructor
@@ -1457,7 +1470,8 @@ theorem rhs_prop_holds {P : Program} {e1 e2 : Env} {t u : Expr}
       ⟨tys, _, _, _, rfl, rfl, xs, hx, hrel'⟩
     cases ft <;> simp only [Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true,
       decide_eq_false_iff_not, Bool.and_true]
-    · exact forall_or_ok_iff hE fun v w hvw => by rw [value_holds_ev hqa hvw]
+    · simp only [decide_eq_true_eq, Bool.not_eq_true', decide_eq_false_iff_not]
+      exact forall_or_ok_and_iff' hE (rr_fuel_iff hE) fun v w hvw => by rw [value_holds_ev hqa hvw]
     · rw [qe_eq hqa (.holds ⟨tys, _, _, _, rfl, rfl, xs, hx, hrel'⟩)]
       exact forall_or_ok_and_iff hE fun v w hvw => by rw [value_holds_ev hqa hvw]
   · omega

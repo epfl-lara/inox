@@ -6409,7 +6409,7 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
           | (Result.Ok bs) =>
             (((!(decide ((eval_with O qa P true fuel (Env.Env tys (append_env bs vars)) body) = (Result.Ok r)))) || (value_holds_with O qa P r)) && (match P with
             | (Program.Program _ _ _ _ _ FunctionTypes.PartialFunctions) =>
-              true
+              (decide (∃ (n : Int), (!(decide ((eval_with O qa P true n (Env.Env tys (append_env bs vars)) body) = Result.OutOfFuel))) = true))
             | (Program.Program _ _ _ _ _ FunctionTypes.TotalFunctions) =>
               (qa (Question.holds P (Env.Env tys (append_env bs vars)) body))))
           | _ =>
@@ -7210,7 +7210,7 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
           | (Result.Ok bs) =>
             (((!(decide ((eval O P true fuel (Env.Env tys (append_env bs vars)) body) = (Result.Ok r)))) || (value_holds O P r)) && (match P with
             | (Program.Program _ _ _ _ _ FunctionTypes.PartialFunctions) =>
-              true
+              (decide (∃ (n : Int), (!(decide ((eval O P true n (Env.Env tys (append_env bs vars)) body) = Result.OutOfFuel))) = true))
             | (Program.Program _ _ _ _ _ FunctionTypes.TotalFunctions) =>
               (O.holds P (Env.Env tys (append_env bs vars)) body)))
           | _ =>

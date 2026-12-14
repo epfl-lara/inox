@@ -616,7 +616,7 @@ theorem asmD_pd (hO : O.Sound) (hT : O.TypingWF P') :
             · simp [he, hr he]
             · simp [he]
           · split
-            · rfl
+            · exact decide_eq_true ⟨fuel0, by simp [hv0.1]⟩
             · exact hqa.2 _ _ hd.1
       · simp only [Oracle.rhsWith, Bool.not_true, hpe, he]
         refine decide_eq_false fun ⟨vs, hex⟩ => ?_
