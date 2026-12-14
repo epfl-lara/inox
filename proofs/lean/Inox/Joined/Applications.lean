@@ -7934,7 +7934,10 @@ theorem input_link_model {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
       obtain ⟨hbool, hlowC⟩ := hlowC
       split at hlowC
       · next c' hc' =>
-        rw [← Inox.Lowered.exprEq_eq _ _ _ hlowC]
+        cases Inox.Lowered.exprEq_eq _ _ _ hlowC
+        refine (fun ⟨N, hN⟩ => ⟨N, .inl (hN N (le_refl _))⟩ : (∃ N : Int, ∀ m, N ≤ m →
+          feval (appGraph cd O R L (codes cd)) O (linkProgram R r L0) m (Env.Env [] bs') q' =
+            .Ok (.BoolV true)) → _) (hLS q' ?_)
         have hLow : Inox.Lowered.LowSound (L.sig R) (L.ctx R) O R.program (Env.Env [] bs)
             (appGraph cd O R L (codes cd)) (linkProgram R r L0) (Env.Env [] bs') := by
           intro e e' h fuel b hv
@@ -7981,7 +7984,7 @@ theorem input_link_model {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
           · have hpR := List.mem_of_mem_tail hp
             obtain ⟨f0, hf0⟩ := hFin p hpR
             exact ⟨f0, hbl p (hbool p hp) f0 hf0⟩
-        exact ⟨m, .inl (hm m (le_refl _))⟩
+        exact ⟨m, hm⟩
       · cases hlowC
     pick_goal 3
     · -- an expression of the query that a proposition of the input is lowered to

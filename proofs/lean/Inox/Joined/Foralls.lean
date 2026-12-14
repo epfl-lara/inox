@@ -3803,7 +3803,7 @@ def lowerOk (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Ex
     match Inox.Lowered.lowerC (L.sig R) L.lamCode M (lowerForallR (L.sig R) L.lamCode 1000)
       (Link.binders (R.final.headD (.BooleanLiteral true)) q') (boolExpr R.funs)
       (fun qs Γ => wctx Γ (L.wg R) L.ω qs) 1000 (L.ctx R) (typings R) R.final with
-    | some c' => Inox.Lowered.exprEq 1000 c' q'
+    | some c' => Inox.Lowered.exprEq 1000 c' (lamSub L q')
     | none => false
 
 /-- The ways an expression `q'` of the query may come from the input that `linkCheckAt` accepts:
