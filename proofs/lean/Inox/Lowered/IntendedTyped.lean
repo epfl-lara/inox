@@ -48,6 +48,17 @@ variable {O : Oracle} {Ps : Program} {S : LSig} {C : Codes}
 def TypedCd (O : Oracle) (Ps : Program) (env : Env) (Tg : Id → Option Ty) : Id → Value → Prop :=
   fun g w => ∃ T, Tg g = some T ∧ Typed O Ps env w T
 
+/-- The kind `e` of elements, keys or values is the kind of the values of the type `U`. -/
+inductive KE (D : Id → Prop) (Ta : Id → List Ty) : EK → Ty → Prop where
+  | int : KE D Ta (.prim .int) .IntegerType
+  | bool : KE D Ta (.prim .bool) .BooleanType
+  | real : KE D Ta (.prim .real) .RealType
+  | bv {s : Bool} {w : Int} (hw : 0 < w) : KE D Ta (.prim (.bv s w)) (.BVType s w)
+  | data {s : Id} (h : D s) (hg : Inox.Local.tysGround (Ta s) = true) :
+      KE D Ta (.data s) (.ADTType s (Ta s))
+  | ref {e : EK} {U : Ty} {x : Id} {p : Expr} (h : KE D Ta e U) :
+      KE D Ta e (.RefinementType x U p)
+
 mutual
 /-- The kind `k` of results is the kind of the values of the type `T`. -/
 inductive KT (Tg : Id → Option Ty) (D : Id → Prop) (Ta : Id → List Ty) : LK → Ty → Prop where
@@ -64,6 +75,9 @@ inductive KT (Tg : Id → Option Ty) (D : Id → Prop) (Ta : Id → List Ty) : L
   | tuple {ks : List LK} {Ts : List Ty} (h : KTs Tg D Ta ks Ts) : KT Tg D Ta (.tuple ks) (.TupleType Ts)
   | ref {k : LK} {U : Ty} {x : Id} {p : Expr} (h : KT Tg D Ta k U) :
       KT Tg D Ta k (.RefinementType x U p)
+  | set {e : EK} {U : Ty} (h : KE D Ta e U) : KT Tg D Ta (.set e) (.SetType U)
+  | map {a b : EK} {U W : Ty} (ha : KE D Ta a U) (hb : KE D Ta b W) :
+      KT Tg D Ta (.map a b) (.MapType U W)
 /-- `KT` of each kind. -/
 inductive KTs (Tg : Id → Option Ty) (D : Id → Prop) (Ta : Id → List Ty) : List LK → List Ty → Prop where
   | nil : KTs Tg D Ta [] []
@@ -741,6 +755,116 @@ decreasing_by
 end
 
 
+
+/-- The elements of a typed set are typed. -/
+theorem typed_all {env : Env} {U : Ty} : ∀ {xs : List Value},
+    O.WF (.all_have_type Ps env xs U) → O.all_have_type Ps env xs U = true →
+    ∀ x ∈ xs, Typed O Ps env x U
+  | [], _, _, _, hx => nomatch hx
+  | v :: xs, hw, h, x, hx => by
+    have h' := h
+    rw [hO.all_have_type _ _ _ _ hw, Bool.and_eq_true] at h'
+    have hw1 : O.WF (.has_type Ps env v U) :=
+      hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1, h'.2, h])
+    have hw2 : O.WF (.all_have_type Ps env xs U) :=
+      hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1, h'.2, h])
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact ⟨hw1, h'.1⟩
+    · exact typed_all hw2 h'.2 x hx
+
+/-- The keys and the values of a typed map are typed. -/
+theorem typed_entries {env : Env} {U W : Ty} : ∀ {xs : List MapEntry},
+    O.WF (.map_has_type Ps env xs U W) → O.map_has_type Ps env xs U W = true →
+    ∀ a b, MapEntry.MapEntry a b ∈ xs → Typed O Ps env a U ∧ Typed O Ps env b W
+  | [], _, _, _, _, hx => nomatch hx
+  | .MapEntry k w :: xs, hw, h, a, b, hx => by
+    obtain ⟨hw1, hw2⟩ := hO.wf_map_head hw h
+    have hw3 := hO.wf_map_tail hw h
+    have h' := h
+    rw [hO.map_has_type _ _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
+    rcases List.mem_cons.mp hx with e | hx
+    · cases e; exact ⟨⟨hw1, h'.1.1⟩, ⟨hw2, h'.1.2⟩⟩
+    · exact typed_entries hw3 h'.2 a b hx
+
+/-- A typed set is a set of typed elements. -/
+theorem typed_set {env : Env} {r : Value} {U : Ty} (h : Typed O Ps env r (.SetType U)) :
+    ∃ A xs, r = .SetV A xs ∧ ∀ x ∈ xs, Typed O Ps env x U := by
+  obtain ⟨hw, ht⟩ := h
+  have ht' := ht
+  rw [hO.has_type _ _ _ _ hw] at ht'
+  cases r <;> simp only [Bool.and_eq_true, decide_eq_true_eq, reduceCtorEq, Bool.false_eq_true]
+    at ht'
+  rename_i A xs
+  have hwa : O.WF (.all_have_type Ps env xs U) :=
+    hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, ht'.1, ht'.2.1, ht'.2.2, ht])
+  exact ⟨A, xs, rfl, typed_all hO hwa ht'.2.1⟩
+
+/-- A typed map is a map of typed keys, values and default. -/
+theorem typed_map {env : Env} {r : Value} {U W : Ty} (h : Typed O Ps env r (.MapType U W)) :
+    ∃ A B xs d, r = .MapV A B xs d ∧ Typed O Ps env d W ∧
+      ∀ a b, MapEntry.MapEntry a b ∈ xs → Typed O Ps env a U ∧ Typed O Ps env b W := by
+  obtain ⟨hw, ht⟩ := h
+  have ht' := ht
+  rw [hO.has_type _ _ _ _ hw] at ht'
+  cases r <;> simp only [Bool.and_eq_true, decide_eq_true_eq, reduceCtorEq, Bool.false_eq_true]
+    at ht'
+  rename_i A B xs d
+  have hwd : O.WF (.has_type Ps env d W) :=
+    hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, ht'.1.1, ht'.1.2, ht'.2.1,
+      ht'.2.2.1, ht'.2.2.2, ht])
+  have hwm : O.WF (.map_has_type Ps env xs U W) :=
+    hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, ht'.1.1, ht'.1.2, ht'.2.1,
+      ht'.2.2.1, ht'.2.2.2, ht])
+  exact ⟨A, B, xs, d, rfl, ⟨hwd, ht'.2.1⟩, typed_entries hO hwm ht'.2.2.1⟩
+
+/-- A typed element of a type of the kind `e` is of that kind and has a lowering. -/
+theorem typed_elem {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty}
+    (hF : FunTys Tg) (hA : CodesAll C) (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D Ta) :
+    ∀ {e : EK} {U : Ty}, KE D Ta e U → ∀ {r : Value}, Typed O Ps env r U →
+      Has S.kinds (TypedCd O Ps env Tg) e.lk r ∧ ∃ r', VE S.ctors C e r r'
+  | _, _, .int, r, ⟨hw, ht⟩ => by
+    rw [hO.has_type _ _ _ _ hw] at ht
+    cases r <;> simp [prim_has_type] at ht
+    exact ⟨.int _, _, ⟨_, rfl⟩, rfl⟩
+  | _, _, .bool, r, ⟨hw, ht⟩ => by
+    rw [hO.has_type _ _ _ _ hw] at ht
+    cases r <;> simp [prim_has_type] at ht
+    exact ⟨.bool _, _, ⟨_, rfl⟩, rfl⟩
+  | _, _, .real, r, ⟨hw, ht⟩ => by
+    rw [hO.has_type _ _ _ _ hw] at ht
+    cases r <;> simp [prim_has_type] at ht
+    exact ⟨.real ht, _, ⟨_, _, rfl⟩, rfl⟩
+  | _, _, .bv hw0, r, ⟨hw, ht⟩ => by
+    rw [hO.has_type _ _ _ _ hw] at ht
+    cases r <;> simp [prim_has_type] at ht
+    obtain ⟨⟨rfl, rfl⟩, h0, h1⟩ := ht
+    rw [FpRange.pow2_eq_pow _ _ rfl (Int.le_of_lt hw0)] at h1
+    exact ⟨.bv ⟨hw0, h0, h1⟩, _, ⟨_, rfl⟩, rfl⟩
+  | _, _, .data hs hg, r, h => by
+    obtain ⟨hh, r', hr⟩ := typed_plain hO hF hA hTW hD (er_noS _)
+      (.data hs (tsubsts_noS _) hg) h
+    exact ⟨hh, r', hr⟩
+  | _, _, .ref he, r, h => typed_elem hF hA hTW hD he (typed_refinement hO h).1
+
+omit hO in
+theorem pw_exists {R : Value → Value → Prop} : ∀ {xs : List Value},
+    (∀ x ∈ xs, ∃ x', R x x') → ∃ zs, Pw R xs zs
+  | [], _ => ⟨[], trivial⟩
+  | x :: xs, h => by
+    obtain ⟨x', hx⟩ := h x (.head _)
+    obtain ⟨zs, hz⟩ := pw_exists (fun y hy => h y (.tail _ hy))
+    exact ⟨x' :: zs, hx, hz⟩
+
+omit hO in
+theorem pwE_exists {Rk Rw : Value → Value → Prop} : ∀ {xs : List MapEntry},
+    (∀ a b, MapEntry.MapEntry a b ∈ xs → (∃ a', Rk a a') ∧ ∃ b', Rw b b') →
+      ∃ zs, PwE Rk Rw xs zs
+  | [], _ => ⟨[], trivial⟩
+  | .MapEntry a b :: xs, h => by
+    obtain ⟨⟨a', ha⟩, ⟨b', hb⟩⟩ := h a b (.head _)
+    obtain ⟨zs, hz⟩ := pwE_exists (fun c d hc => h c d (.tail _ hc))
+    exact ⟨.MapEntry a' b' :: zs, ha, hb, hz⟩
+
 mutual
 /-- A typed value of a type of the kind `k` is of that kind and has a lowering. -/
 theorem typed_kind {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty} (hF : FunTys Tg)
@@ -791,6 +915,19 @@ theorem typed_kind {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : I
     obtain ⟨hh, vs', hvk⟩ := typed_kinds hF hA hTW hD hs hw ht
     exact ⟨hh, .TupleV vs', by simpa [VK] using hvk⟩
   | _, _, .ref hk, r, h => typed_kind hF hA hTW hD hk (typed_refinement hO h).1
+  | _, _, .set he, r, h => by
+    obtain ⟨A, xs, rfl, hxs⟩ := typed_set hO h
+    have hx := fun x hx => typed_elem hO hF hA hTW hD he (hxs x hx)
+    obtain ⟨zs, hz⟩ := pw_exists (fun x hx' => (hx x hx').2)
+    exact ⟨.set fun x hx' => (hx x hx').1, .SetV A zs, hz⟩
+  | _, _, .map ha hb, r, h => by
+    obtain ⟨A, B, xs, d, rfl, hd, hxs⟩ := typed_map hO h
+    have hk := fun a b hm => typed_elem hO hF hA hTW hD ha (hxs a b hm).1
+    have hw := fun a b hm => typed_elem hO hF hA hTW hD hb (hxs a b hm).2
+    obtain ⟨hhd, d', hd'⟩ := typed_elem hO hF hA hTW hD hb hd
+    obtain ⟨zs, hz⟩ := pwE_exists (fun a b hm => ⟨(hk a b hm).2, (hw a b hm).2⟩)
+    exact ⟨.map (fun a b hm => (hk a b hm).1) (fun a b hm => (hw a b hm).1) hhd,
+      .MapV A B zs d', hz, hd'⟩
 
 /-- Typed values of types of the kinds `ks` are of these kinds and have lowerings. -/
 theorem typed_kinds {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty} (hF : FunTys Tg)
