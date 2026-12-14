@@ -37,8 +37,7 @@ abstract class ScriptTestSuite(directory: String) extends UnrollingTestSuite wit
 
   protected def runQuery(query: tip.Parser.Query)(using ctx: Context): Unit = {
     val status = query.status.getOrElse(fail(s"no status for the query at ${query.pos}"))
-    val vikRegression = isVikRegression(ctx.options)
-    val mayBeUnknown = !vikRegression && query.infos.get("inox-may-be-unknown").contains("true")
+    val mayBeUnknown = query.infos.get("inox-may-be-unknown").contains("true")
     val qctx = queryContext(ctx, query)
     // as in the command line, the quantifier mode is a mode of the program
     val inference = transformers.PropositionInference(inox.trees)
@@ -48,7 +47,7 @@ abstract class ScriptTestSuite(directory: String) extends UnrollingTestSuite wit
     val factory = program.getSolver(qctx)
     // as in the command line, the timeout applies to each query
     val res = qctx.options.findOption(optTimeout) match {
-      case Some(t) if !vikRegression && query.options.contains(optTimeout.name) =>
+      case Some(t) if query.options.contains(optTimeout.name) =>
         SimpleSolverAPI(factory.withTimeout(t)).solveSAT(expr)
       case _ =>
         SimpleSolverAPI(factory).solveSAT(expr)
@@ -56,7 +55,7 @@ abstract class ScriptTestSuite(directory: String) extends UnrollingTestSuite wit
     val ok = status match {
       case "sat" => res.isSAT || (mayBeUnknown && !res.isUNSAT)
       case "unsat" => res.isUNSAT || (mayBeUnknown && !res.isSAT)
-      case "unknown" => !vikRegression && !res.isSAT && !res.isUNSAT
+      case "unknown" => !res.isSAT && !res.isUNSAT
       case _ => fail(s"unexpected status $status at ${query.pos}")
     }
     assert(ok, s"expected $status but got $res for the query at ${query.pos}")

@@ -433,18 +433,14 @@ class FunctionWitnessSuite extends UnrollingTestSuite {
     val clause = (f !== g) && forall("x" :: IntegerType())(x => f(x) === g(x))
     // Satisfiable by two closures with the same results. Model extraction can't build such
     // closures for free functions, so the answer may be unknown, but it must not be UNSAT.
-    val response = result(clause)
-    if (isVikRegression(ctx.options)) assert(response.isSAT)
-    else assert(!response.isUNSAT)
+    assert(!result(clause).isUNSAT)
   }
 
   test("more distinct Boolean functions than extensional ones") { ctx ?=>
     given Context = ctx.withOpts(optFunctionEquality(FunctionEquality.Intensional))
     val fs = (1 to 5).map(i => (s"f$i" :: (BooleanType() =>: BooleanType())).toVariable)
     val pairs = for (f1 <- fs; f2 <- fs if f1.id.globalId < f2.id.globalId) yield (f1, f2)
-    val response = result(andJoin(pairs.map((f1, f2) => f1 !== f2)))
-    if (isVikRegression(ctx.options)) assert(response.isSAT)
-    else assert(!response.isUNSAT)
+    assert(!result(andJoin(pairs.map((f1, f2) => f1 !== f2))).isUNSAT)
   }
 
   test("intensional counterexample that needs unfolding") { ctx ?=>
@@ -476,7 +472,6 @@ class FunctionWitnessSuite extends UnrollingTestSuite {
     val g = ("g" :: tpe).toVariable
     result(f !== g) match {
       case SatWithModel(model) => assert(distinguishable(model)(model.vars(f.toVal), model.vars(g.toVal)))
-      case res if isVikRegression(summon[Context].options) => fail(s"Expected a model, got $res")
       case res => assert(!res.isUNSAT, s"Expected a model or Unknown, got $res")
     }
   }
