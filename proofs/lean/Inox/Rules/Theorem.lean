@@ -17,9 +17,9 @@ The kinds whose lemmas hold in the intended model of `Inox/Rules/Model.lean`, to
   through each call of the instances that the target starts (`enablesI`, `holds_enablesI`): every
   target means its starts, so these hold by the lemma of the kind `Enables`
   (`enables_fact_sem`);
-- the facts that follow from the clauses of the steps themselves (`clausesI`, `holds_clausesI`),
-  which hold in every model of these clauses, the intended ones too: a `Dispatched` fact
-  `(=> (not rest) (not b))` whose `rest` the definitions of the steps and their roots make true.
+- the facts that follow from the clauses of the steps and the facts that the lemmas above cover
+  (`clausesI`, `holds_clausesI`), such as a `Dispatched` fact `(=> (not rest) (not b))` whose
+  `rest` the definitions of the steps and their roots make true.
 
 `no_agreeing_model_of_rulesI` concludes that an accepted certificate has no model where the calls
 and the variables agree with a solution, given that the other facts hold in the intended models.
@@ -44,10 +44,20 @@ every target means its starts). -/
 def enablesI (r : TermSteps) (t : Term) : Bool :=
   cyclicFactP r (pathsOf r) (startCands r) (allTargets r) t
 
-/-- The facts that follow from the base clauses and the clauses of the steps, with the literals
-that the base clauses and the roots make known (`entailedBy`). -/
+/-- The facts that the lemmas of the sources, the paths and `Enables` cover in the intended model,
+whatever the facts before them. -/
+def baseCovI (r : TermSteps) (t : Term) : Bool :=
+  (Sources.sourceFacts r).contains t || (reachedI r t || enablesI r t)
+
+/-- The clauses that hold in the intended models of the clauses of the steps: these clauses, and
+the facts that `baseCovI` covers. -/
+def clausesOfI (r : TermSteps) : List SmtTerm :=
+  (extend r.base r.fresh ++ r.facts.filter (baseCovI r)).map __eo_to_smt
+
+/-- The facts that follow from `clausesOfI`, with the literals that the base clauses and the roots
+make known (`entailedBy`). -/
 def clausesI (r : TermSteps) (t : Term) : Bool :=
-  Inox.entailedBy [] ((extend r.base r.fresh).map __eo_to_smt) r.baseLits (__eo_to_smt t)
+  Inox.entailedBy [] (clausesOfI r) r.baseLits (__eo_to_smt t)
 
 /-- The facts that the lemmas of the kinds cover in the intended model. -/
 def coveredI (r : TermSteps) (t : Term) : Bool :=
@@ -58,12 +68,14 @@ section Theorem
 variable [FunTyping] [FunCodes]
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
-/-- A fact that `clausesI` accepts holds in every model of the base clauses and the clauses of
-the steps, whatever else the models are. -/
+/-- A fact that `clausesI` accepts holds in the models of the base clauses and the clauses of the
+steps where the facts that `baseCovI` covers hold. -/
 theorem holds_clausesI (hty : LogosTyping) {Good : SmtModel → Prop} {r : TermSteps} {t : Term}
-    (ht : clausesI r t = true) {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums) :
+    (ht : clausesI r t = true) {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums)
+    (hcov : ∀ M, Good M → Satisfies M assums → ∀ u ∈ r.facts, baseCovI r u = true →
+      __smtx_model_eval M (__eo_to_smt u) = SmtValue.Boolean true) :
     Holds Good assums t := by
-  intro M _ hsat
+  intro M hM hsat
   have hext : ∀ u ∈ extend r.base r.fresh,
       __smtx_model_eval M (__eo_to_smt u) = SmtValue.Boolean true :=
     fun u hu => hsat.2 u (hsub hu)
@@ -71,7 +83,10 @@ theorem holds_clausesI (hty : LogosTyping) {Good : SmtModel → Prop} {r : TermS
     (kSound_baseLits hty hsat.1 hext) ht
   intro c hc
   obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hc
-  exact hext u hu
+  rcases List.mem_append.mp hu with hu | hu
+  · exact hext u hu
+  · obtain ⟨hu, hb⟩ := List.mem_filter.mp hu
+    exact hcov M hM hsat u hu hb
 
 /-- **Enables, of a target after its step, in the intended model.** A fact `(=> b c)` that
 `enablesI` accepts holds in the intended models of the clauses of the steps. -/
@@ -142,7 +157,16 @@ theorem no_agreeing_model_of_rulesI (sound : LogosSound) (hO : O.Sound) (hty : L
           · rcases ht with ht | ht
             · exact holds_enablesI hO hty hS hP hEnv hnd hbase hE halls ht
                 (fun a ha => hsub a (List.mem_append_left _ ha))
-            · exact holds_clausesI hty ht (fun a ha => hsub a (List.mem_append_left _ ha)))
+            · have hsub' : extend r.base r.fresh ⊆ assums :=
+                fun a ha => hsub a (List.mem_append_left _ ha)
+              refine holds_clausesI hty ht hsub' fun M hM hsat u _ hu => ?_
+              simp only [baseCovI, Bool.or_eq_true] at hu
+              rcases hu with hu | hu | hu
+              · exact Sources.holds_sourceFact hO hty hS hP hE hM
+                  ⟨hsat.1, fun a ha => hsat.2 a (hsub' ha)⟩ (List.contains_iff_mem.mp hu)
+              · exact holds_reachedI hO hty hS hP hEnv hDr hSr hnd hbase hE hEB halls hu hsub' M
+                  hM hsat
+              · exact holds_enablesI hO hty hS hP hEnv hnd hbase hE halls hu hsub' M hM hsat)
     [] r.facts (by simp) (by simpa using hfacts)
   exact Sources.no_agreeing_model_of_axioms sound hO hty hS hP hEnv hAccept hr hcheck htrust
     hapart hin hbase hE halls hcx (by simpa using this)

@@ -902,7 +902,8 @@ def main (args : List String) : IO UInt32 := do
           let enI := fun t => Inox.Rules.cyclicFactQ r p J (Inox.Rules.startCands r)
             (Inox.Rules.allTargets r) t
           -- `clausesI`, with the table of the clauses of the steps built once
-          let ce := Inox.entailCache [] ((Inox.Extend.extend r.base r.fresh).map __eo_to_smt)
+          let ce := Inox.entailCache [] ((Inox.Extend.extend r.base r.fresh ++
+              r.facts.filter fun t => src.contains t || ri.contains t || enI t).map __eo_to_smt)
             r.baseLits
           let left := (r.facts.zip r.kinds).filter fun (t, _) =>
             !(src.contains t || ax.contains t || ri.contains t || enI t ||
