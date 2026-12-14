@@ -76,10 +76,115 @@ theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
   rw [vr_bool rv] at hm
   exact ⟨max Nw B', fun f hf => hm f hf⟩
 
-/-- The body of the function of a call without type arguments whose body is a quantifier, which
-fails, lowered at the arguments of the call and at the witnesses of the parameters of the
-quantifier, is false where the variables of the query that witness them have the values of the
-witnesses. -/
+/-- The variable of the query that witnesses a parameter of the integers or the Booleans doesn't
+depend on the functions of function types. -/
+theorem witVar_prim {T : Ty} (hT : T = .IntegerType ∨ T = .BooleanType) (cg cg' : List (Ty × Id))
+    (ω : List (Id × Id)) (x : Id) : witVar cg ω x T = witVar cg' ω x T := by
+  rcases hT with rfl | rfl <;> simp only [witVar, baseTy, witKindT, ewitKind, witKind] <;>
+    rcases List.lookup x ω with _ | y <;> rfl
+
+theorem wctx_prim {cg cg' : List (Ty × Id)} {ω : List (Id × Id)} {Γ : Id → Option (Expr × LK)} :
+    ∀ {ps : List Param} {ks : List LK}, PrimPs [] ps ps ks → wctx Γ cg ω ps = wctx Γ cg' ω ps
+  | [], [], _ => rfl
+  | .Param x T :: ps, _ :: _, ⟨_, hT, h⟩ => by
+    simp only [wctx]
+    rw [wctx_prim h, witVar_prim (by rcases hT with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> simp) cg cg']
+
+theorem named_prim {cg cg' : List (Ty × Id)} {ω : List (Id × Id)} :
+    ∀ {ps : List Param} {ks : List LK}, PrimPs [] ps ps ks → ∀ vs,
+      named cg ω ps vs = named cg' ω ps vs
+  | [], [], _, vs => by cases vs <;> rfl
+  | .Param x T :: ps, _ :: _, ⟨_, hT, h⟩, vs => by
+    cases vs with
+    | nil => rfl
+    | cons v vs =>
+      simp only [named]
+      rw [named_prim h vs, witVar_prim (by rcases hT with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> simp) cg cg']
+
+theorem ftinstance_inst {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
+    (Θ : List (Id × Ty)) (ps : List Param) (vs : List Value) (b : Expr) :
+    ftinstanceA A G O P n env (instParams Θ ps) vs b = ftinstanceA A G O P n env ps vs b := by
+  unfold ftinstanceA; rw [param_ids_instParams]
+
+/-- A quantifier over parameters of the integers or the Booleans, at an instance of the type
+parameters, fails where the quantifier fails. -/
+theorem forall_inst_false {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {Θ : List (Id × Ty)}
+    {env : Env} (hTy : TyOk O Θ env) {qs : List Param} {ks : List LK}
+    (hT : PrimPs Θ qs (instParams Θ qs) ks) {b : Expr} {n : Int}
+    (h : ftruth G O P n env (.Forall qs b) = .Ok false) :
+    ftruth G O P n env (.Forall (instParams Θ qs) b) = .Ok false := by
+  rw [Inox.FMono.ftruth_forall] at h ⊢
+  obtain ⟨-, vs, hp, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 h
+  have hTc : ∀ e, TyOk O Θ (capture env e) := fun e =>
+    tyOk_types hTy (by cases env; simp [capture, env_types])
+  have hv := ((pht_prims (Q := P) hO hT _ (hTc _) vs).2).mp hp
+  refine (Inox.FLocal.asmC_false_iff hO).2 ⟨fun vs => (pht_prims (Q := P) hO (hT.right (Θ' := []))
+    _ (tyOk_nil _ _) vs).1, vs, ((pht_prims (Q := P) hO (hT.right (Θ' := [])) _ (tyOk_nil _ _)
+      vs).2).mpr hv, m, ?_⟩
+  rw [ftinstance_inst]; exact hm
+
+/-- `fails_lowered` at an instance `Θ` of the type parameters, for parameters of the integers or
+the Booleans. -/
+theorem fails_lowered_at {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
+    (hF : Funs Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
+    (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
+      ∀ j B, C j = some B → B w →
+      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
+        ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
+          ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
+    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
+      unintEvalAt O Ps fuel f θ vs = .Ok r →
+      ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
+      env_types env = [] → capture env (.Lambda ps b) = env →
+        (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
+        lookup_var (env_vars env) p.1 = .Ok w) →
+      ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i) (S.lamArgs c) vs →
+      Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', C j = some B ∧
+        B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
+        ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
+    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
+      ∀ ts, S.inlT f = some ts → ts = tparams)
+    (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
+      S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
+      Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+      unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
+        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
+    (hMerge : MapsOk G O P S)
+    (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hNT : NoTP S Ps)
+    (hS0 : S.tenv = []) {cg : List (Ty × Id)} {ω : List (Id × Id)} {B : Int} {env' : Env}
+    (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
+      O.has_type Ps (.Env [] vars) v U = true → Cd g v)
+    {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {env : Env} {qs : List Param}
+    {ks : List LK} {b b' : Expr} {fuel : Int} (hT : PrimPs [] qs qs ks)
+    (hTy : TyOk O Θ env ∧ LamTy S env) (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env')
+    (hlow : Lowers (S.at Θ) (wctx Γ cg ω qs) b b' .prim)
+    (he : ftruth noGraph O Ps fuel env (.Forall qs b) = .Ok false)
+    (hw : ∀ p ∈ named cg ω qs (witness O Ps env qs b), WitL S.ctors C env' p) :
+    ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' b' = .Ok (.BoolV false) := by
+  obtain ⟨hp, Nw, -, hi⟩ := witness_spec hO (forall_false hO he)
+  obtain ⟨hb, tys, vars, bs, rfl, hbs, hx⟩ := finst_ok hi
+  have hp0 : O.params_have_types Ps (.Env [] []) (witness O Ps (.Env tys vars) qs b) qs = true :=
+    ((pht_prims (Q := Ps) hO hT _ (tyOk_nil _ _) _).2).mpr
+      (((pht_prims (Q := Ps) hO hT _ (tyOk_nil _ _) _).2).mp hp)
+  have hE' := envOk_wctx (ω := ω) hO hTW hCg (E := .Env [] []) rfl hE hp0 hbs hw
+  rw [hx] at hb
+  obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hb
+  obtain ⟨hh, v', rv, B', -, hm⟩ := lowers_eval hO hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT Nw.toNat hlow
+    B _ env' hE' ⟨tyOk_types hTy.1 rfl, lamTy_types hTy.2 rfl⟩ Nw (Int.self_le_toNat Nw) _ hev
+  obtain rfl := vt_prim_bool hh hvt
+  rw [vr_bool rv] at hm
+  exact ⟨max Nw B', fun f hf => hm f hf⟩
+
+/-- The body of the function of a call whose body is a quantifier over parameters of the integers
+or the Booleans at the instance of the type arguments, which fails, lowered at the arguments of the
+call, at that instance, and at the witnesses of the parameters of the quantifier, is false where
+the variables of the query that witness them have the values of the witnesses. -/
 theorem fails_call_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
@@ -115,22 +220,24 @@ theorem fails_call_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} 
     (hS0 : S.tenv = []) {cg : List (Ty × Id)} {ω : List (Id × Id)} {B : Int} {env' : Env}
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
       O.has_type Ps (.Env [] vars) v U = true → Cd g v)
-    {Γ : Id → Option (Expr × LK)} {env : Env} {f : Id} {es : List Expr} {ps : List Id}
-    {qs : List Param} {b b' : Expr} {fuel : Int}
-    (hf : S.inl f = some (ps, .Forall qs b)) (ht : S.inlT f = some [])
+    {Γ : Id → Option (Expr × LK)} {env : Env} {f : Id} {tps : List Ty} {es : List Expr}
+    {ps tparams : List Id} {qs : List Param} {ks : List LK} {b b' : Expr} {fuel : Int}
+    (hf : S.inl f = some (ps, .Forall qs b)) (ht : S.inlT f = some tparams)
+    (hθ : TysAt [] tps tps) (hT : PrimPs (tparams.zip tps) qs (instParams (tparams.zip tps) qs) ks)
     (hty : env_types env = []) (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env')
-    (hlow : Lowers S (wctx (inlineCtx Γ ps es) cg ω qs) b b' .prim)
-    (he : ftruth noGraph O Ps fuel env (.FunctionInvocation f [] es) = .Ok false)
-    (hW : ∀ p ∈ witsC O Ps cg ω env (.FunctionInvocation f [] es), WitL S.ctors C env' p) :
+    (hlow : Lowers (S.at (tparams.zip tps))
+      (wctx (inlineCtx Γ ps es) cg ω (instParams (tparams.zip tps) qs)) b b' .prim)
+    (he : ftruth noGraph O Ps fuel env (.FunctionInvocation f tps es) = .Ok false)
+    (hW : ∀ p ∈ witsC O Ps cg ω env (.FunctionInvocation f tps es), WitL S.ctors C env' p) :
     ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' b' = .Ok (.BoolV false) := by
-  obtain ⟨tparams, hFS, htp⟩ := hInl f ps _ hf
-  have htp' : ([] : List Id) = tparams := htp [] ht
+  obtain ⟨tparams', hFS, htp⟩ := hInl f ps _ hf
+  have htp' : tparams = tparams' := htp tparams ht
   subst htp'
   rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (by simp [Inox.FMono.propForm])] at he
   simp only [fevalA] at he
   split at he
   · next vs hvs =>
-    cases hc : fcallA (asmC noGraph O Ps) noGraph O Ps fuel f [] (env_types env) vs with
+    cases hc : fcallA (asmC noGraph O Ps) noGraph O Ps fuel f tps (env_types env) vs with
     | Ok v =>
       rw [hc] at he
       obtain ⟨hpos, bs, hbs, hbody⟩ := fcall_inv rfl hFS hc
@@ -139,17 +246,26 @@ theorem fails_call_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} 
       simp only [Inox.FMono.leafT, show ¬ fuel ≤ 0 by omega, ite_false] at he
       simp only [Inox.FMono.propForm, ite_true] at he
       rw [Inox.FLocal.ftruth_capture Inox.FLocal.asmC_local] at he
-      have hE' := envOk_inline (tys := bind_types [] [] (env_types env)) hE hvs hbs
-      have hav : argVals O Ps env es = vs := argVals_eq hO (fuel := fuel) (by omega) (by simp only [fevalA, hvs])
-      refine fails_lowered hO hTW hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hCg
-        (by simp [env_types, bind_types]) hE' hlow he fun p hp => hW p ?_
+      have hTy : TyOk O (tparams.zip tps) (Env.Env (bind_types tparams tps (env_types env)) bs) :=
+        tyOk_bind hO (tysAt_resolve hO (env := env) (tyOk_nil _ _) hθ)
+      have he' := forall_inst_false hO hTy hT he
+      have hE' := envOk_inline (tys := bind_types tparams tps (env_types env)) hE hvs hbs
+      have hav : argVals O Ps env es = vs :=
+        argVals_eq hO (fuel := fuel) (by omega) (by simp only [fevalA, hvs])
+      have hT0 : PrimPs [] (instParams (tparams.zip tps) qs) (instParams (tparams.zip tps) qs) ks :=
+        hT.right
+      refine fails_lowered_at hO hTW hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hCg hT0
+        ⟨hTy, lamTy_bind hNT hFS _ _ _⟩ hE' hlow he' fun p hp => hW p ?_
       revert hFS hav
       cases Ps with
       | Program fns cs ss is eqs ft =>
         intro hFS hav
-        have hl' : lookup_fun fns f = .Ok (.FunDef f [] ps (.Forall qs b)) := hFS
-        simp only [witsC, hl', hav, hbs, if_true]
-        simpa [bind_types, hty] using hp
+        have hl' : lookup_fun fns f = .Ok (.FunDef f tparams ps (.Forall qs b)) := hFS
+        simp only [witsC, hl', hav, hbs, instQ, wits, List.mem_append]
+        refine .inl ?_
+        split
+        · exact hp
+        · rwa [named_prim (cg' := cg) hT0]
     | Stuck => rw [hc] at he; simp [Inox.FMono.leafT] at he
     | OutOfFuel => rw [hc] at he; simp [Inox.FMono.leafT] at he
   · simp [Inox.FMono.leafT] at he
@@ -198,7 +314,7 @@ theorem falseSound_of {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
     FalseSound S Γ (fun qs Γ => wctx Γ cg ω qs) O Ps env G P env' X :=
   ⟨fun _ _ _ hx hlow _ he => fails_lowered hO hTW hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hCg hty hE hlow he
       fun p hp => hW _ hx p (by simpa [witsC] using hp),
-    fun _ _ _ _ _ _ hx hf ht hlow _ he => fails_call_lowered hO hTW hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hCg hf ht hty hE
-      hlow he (hW _ hx)⟩
+    fun _ _ _ _ _ _ _ _ _ hx hf ht hθ hT hlow _ he => fails_call_lowered hO hTW hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hCg hf ht
+      (hS0 ▸ hθ) hT hty hE hlow he (hW _ hx)⟩
 
 end Inox.Joined

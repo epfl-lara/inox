@@ -80,9 +80,12 @@ def FalseSound (S : LSig) (Γ : Id → Option (Expr × LK))
   (∀ qs b b', .Forall qs b ∈ X → Lowers S (wx qs Γ) b b' .prim →
     ∀ fuel, ftruth noGraph O Ps fuel env (.Forall qs b) = .Ok false →
       ∃ m : Int, ∀ f : Int, m ≤ f → feval G O P f env' b' = .Ok (.BoolV false)) ∧
-  (∀ f es ps qs b b', .FunctionInvocation f [] es ∈ X → S.inl f = some (ps, .Forall qs b) →
-    S.inlT f = some [] → Lowers S (wx qs (inlineCtx Γ ps es)) b b' .prim →
-    ∀ fuel, ftruth noGraph O Ps fuel env (.FunctionInvocation f [] es) = .Ok false →
+  (∀ f tps es ps qs b b' tparams ks, .FunctionInvocation f tps es ∈ X →
+    S.inl f = some (ps, .Forall qs b) → S.inlT f = some tparams → TysAt S.tenv tps tps →
+    PrimPs (tparams.zip tps) qs (instParams (tparams.zip tps) qs) ks →
+    Lowers (S.at (tparams.zip tps)) (wx (instParams (tparams.zip tps) qs) (inlineCtx Γ ps es)) b b'
+      .prim →
+    ∀ fuel, ftruth noGraph O Ps fuel env (.FunctionInvocation f tps es) = .Ok false →
       ∃ m : Int, ∀ f : Int, m ≤ f → feval G O P f env' b' = .Ok (.BoolV false))
 
 /-- The quantifiers and calls that the expression `e` negates are in `X`. -/
@@ -179,14 +182,15 @@ theorem lowerHolds_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : 
     exact ⟨m, fun f hf => feval_not_implies (hm f hf)⟩
   · next f tps es =>
     split at h
-    · next ps qs b hf ht =>
+    · next ps qs b tparams hf ht =>
       split at h
       · next hc =>
-        simp only [Bool.and_eq_true, List.isEmpty_iff, beq_iff_eq] at hc
-        obtain ⟨rfl, -⟩ := hc
+        simp only [Bool.and_eq_true, beq_iff_eq, Option.isSome_iff_exists] at hc
+        obtain ⟨⟨hθ, -⟩, ks, hks⟩ := hc
         obtain ⟨b', hb', rfl⟩ := Option.map_eq_some_iff.mp h
-        obtain ⟨m, hm⟩ := hFS.2 f es ps qs b b' (hX.2 f [] es rfl) hf ht
-          (atK_lowers (fun _ _ h => lower_lowers n h) hb') fuel (ftruth_propNot_true he)
+        obtain ⟨m, hm⟩ := hFS.2 f tps es ps qs b b' tparams ks (hX.2 f tps es rfl) hf ht
+          (tysAt_of hθ) (primKs_spec hks) (atK_lowers (fun _ _ h => lower_lowers n h) hb') fuel
+          (ftruth_propNot_true he)
         exact ⟨m, fun f hf => feval_not_implies (hm f hf)⟩
       · cases h
     · exact hB h

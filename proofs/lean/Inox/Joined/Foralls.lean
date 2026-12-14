@@ -3227,6 +3227,32 @@ def fnParamTys : Ty → List Ty
   | .FunctionType Ts _ => Ts
   | _ => []
 
+/-- A name without its index: `x` for `x!11`. -/
+def idBase (x : Id) : String := (x.splitOn "!").headD x
+
+/-- The parameters `xs` with the variables of the query that witness the parameters of the first
+run of entries of `ω` with the same names, up to their indices, in the same order. -/
+def windowOf (xs : List Id) : List (Id × Id) → List (Id × Id)
+  | [] => []
+  | ω@(_ :: rest) =>
+    let w := ω.take xs.length
+    if w.length == xs.length && (xs.zip w).all (fun (x, y, _) => idBase x == idBase y) then
+      xs.zip (w.map (·.2))
+    else windowOf xs rest
+
+/-- The parameters of the quantifiers that are the bodies of the functions whose calls the
+constraints negate, with the variables of the query that witness them: where `ω` names none of
+them, those that witness the parameters of a quantifier of the certificate with the same names up
+to their indices, which the simplification renames. -/
+def negWits (R : InputRead) (ω : List (Id × Id)) : List (Id × Id) :=
+  (Link.exs R).flatMap fun
+    | .FunctionInvocation f _ _ => match lookup_fun R.funs f with
+      | .Ok (.FunDef _ _ _ (.Forall qs _)) =>
+        if (param_ids qs).all (fun x => (ω.lookup x).isNone) then windowOf (param_ids qs) ω
+        else []
+      | _ => []
+    | _ => []
+
 /-- The link that the checks are of: that of the certificate's lowering witness where it has
 one, and the one that `pairs` finds otherwise, with the witnesses of the parameters of quantifiers
 that the certificate gives (`readWitnesses`) in place of those that `pairs` finds. Any link will do for the theorem
@@ -3260,6 +3286,8 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
   -- out the negated quantifier, are left out
   let gone := (L.wkeys R).filter fun (y, _) => !Γt.any (·.1 == y)
   let ω := L.ω.filter fun (_, y) => !gone.any (·.1 == y)
+  -- and the parameters of the bodies of the functions whose calls are negated
+  let ω := ω ++ negWits R ω
   -- the integer witnesses that the query leaves out, which lambdas may capture
   let ωg := L.ω.filter fun (_, y) => gone.any fun (y', T) => y' == y && T matches .IntegerType
   -- the function variables whose applications call a function of Logos that applies typed

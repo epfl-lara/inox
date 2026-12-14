@@ -1065,7 +1065,7 @@ theorem witsC_sub (O : Oracle) {fns : List FunDef} {cs : List Constructor} {ss :
       | FunDef _ tparams ps body =>
         simp only []
         cases bind_all ps (argVals O (.Program fns cs ss is eqs ft) env es) with
-        | Ok bs => exact wits_sub O _ _ ω _ body
+        | Ok bs => exact wits_sub O _ _ ω _ _
         | _ => simp
     | _ => simp
   all_goals exact wits_sub O _ cg ω env _
@@ -1087,9 +1087,9 @@ theorem witsC_ty {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : 
         | Ok bs =>
           by_cases ht : tps = []
           · simp only [ht, if_true]
-            exact wits_ty hO hTW cg ω _ body (.inr (by simp [env_types, bind_types_nil]))
+            exact wits_ty hO hTW cg ω _ _ (.inr (by simp [env_types, bind_types_nil]))
           · simp only [ht, if_false]
-            exact wits_ty hO hTW [] ω _ body (.inl rfl)
+            exact wits_ty hO hTW [] ω _ _ (.inl rfl)
         | _ => simp
     | _ => simp
   all_goals exact wits_ty hO hTW cg ω env _ (.inr hE)
@@ -1832,7 +1832,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
               | Program fns cs ss is eqs ft =>
                 intro hFS hav
                 have hl' : lookup_fun fns f = .Ok (.FunDef f tparams ps body) := hFS
-                simp only [witsC, hl', hav, hbs, if_true]
+                simp only [witsC, hl', hav, hbs, if_true, List.zip_nil_right, instQ_nil]
                 exact hp
             obtain ⟨B1, h1⟩ :=
               false_sound hO hTW hF hC hG hApp hUn hUnT hLam hInl hRef hMerge hBase hNT hS0 hPc hDK hBI hIH hRH hCg 1000 _ _ body b'

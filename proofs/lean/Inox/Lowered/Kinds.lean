@@ -1193,6 +1193,37 @@ def PrimPs (Θ : List (Id × Ty)) : List Param → List Param → List LK → Pr
     ((T' = .IntegerType ∧ k = .int) ∨ (T' = .BooleanType ∧ k = .prim)) ∧ PrimPs Θ ps ps' ks
   | _, _, _ => False
 
+/-- A type at the instance `Θ` of the type parameters. -/
+def tyAt (Θ : List (Id × Ty)) : Ty → Ty
+  | .TypeParameter a => (Θ.lookup a).getD (.TypeParameter a)
+  | T => T
+
+@[simp] theorem tyAt_nil (T : Ty) : tyAt [] T = T := by
+  cases T <;> rfl
+
+/-- The parameters `ps` at the instance `Θ` of the type parameters. -/
+def instParams (Θ : List (Id × Ty)) (ps : List Param) : List Param :=
+  ps.map fun | .Param x T => .Param x (tyAt Θ T)
+
+@[simp] theorem instParams_nil (ps : List Param) : instParams [] ps = ps := by
+  induction ps with
+  | nil => rfl
+  | cons p ps ih => cases p; simp only [instParams, List.map_cons, tyAt_nil] at ih ⊢; rw [ih]
+
+theorem param_ids_instParams (Θ : List (Id × Ty)) (ps : List Param) :
+    param_ids (instParams Θ ps) = param_ids ps := by
+  induction ps with
+  | nil => rfl
+  | cons p ps ih => cases p; simp_all [instParams, param_ids]
+
+/-- A quantifier at the instance `Θ` of the type parameters of its parameters. -/
+def instQ (Θ : List (Id × Ty)) : Expr → Expr
+  | .Forall ps b => .Forall (instParams Θ ps) b
+  | e => e
+
+@[simp] theorem instQ_nil (e : Expr) : instQ [] e = e := by
+  cases e <;> simp [instQ]
+
 /-- Whether the type `T` of a parameter of the input is `T'`, of the integers or the Booleans,
 itself or as a type parameter at the instance `Θ`. -/
 def isTyIn (Θ : List (Id × Ty)) : Ty → Ty → Bool

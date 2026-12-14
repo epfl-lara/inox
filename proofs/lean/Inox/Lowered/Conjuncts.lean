@@ -33,11 +33,6 @@ def lowerAsms (S : LSig) (lc : List Param → Expr → Option Id) (n : Nat)
     let ps' ← lowerAsms S lc n Γ ps
     pure ((asmOf p').toList ++ ps')
 
-/-- A type at the instance `Θ` of the type parameters. -/
-def tyAt (Θ : List (Id × Ty)) : Ty → Ty
-  | .TypeParameter a => (Θ.lookup a).getD (.TypeParameter a)
-  | T => T
-
 /-- The parameters `ps` of a quantifier of the input, under the names `xs`, at the instance `Θ`
 of the type parameters. -/
 def renameParams (Θ : List (Id × Ty)) : List Param → List Id → List Param
@@ -73,8 +68,9 @@ def lowerFails (S : LSig) (lc : List Param → Expr → Option Id)
 quantifier, or a call of a function whose body is a quantifier, the assumption of the quantifier,
 lowered (for a call at its arguments and at the instance of its type arguments) with the names
 `bn e` for its parameters, which is `true` where it holds (`passume (forall …) true`); for the
-negation of a quantifier, or of a call of a function without type parameters whose body is a
-quantifier, its body at the witnesses of its parameters (`lowerFails`); for a Boolean (`bl`), its
+negation of a quantifier, or of a call of a function whose body is a quantifier over integers or
+Booleans at the instance of its type arguments, its body at the witnesses of its parameters
+(`lowerFails`); for a Boolean (`bl`), its
 lowering. -/
 def lowerHolds (S : LSig) (lc : List Param → Expr → Option Id) (bn : Expr → Option (List Id))
     (bl : Expr → Bool) (wx : List Param → (Id → Option (Expr × LK)) → Id → Option (Expr × LK))
@@ -94,9 +90,11 @@ def lowerHolds (S : LSig) (lc : List Param → Expr → Option Id) (bn : Expr �
     | _, _ => lowerBool S lc bl n Γ e
   | .PropNot (.Forall qs b) => lowerFails S lc wx n Γ qs b
   | .PropNot (.FunctionInvocation f tps es) => match S.inl f, S.inlT f with
-    | some (ps, .Forall qs b), some [] =>
-      if tps.isEmpty && ps.length == es.length then
-        lowerFails S lc wx n (inlineCtx Γ ps es) qs b
+    | some (ps, .Forall qs b), some tparams =>
+      if tysAtB S.tenv tps tps && ps.length == es.length &&
+          (primKs (tparams.zip tps) qs (instParams (tparams.zip tps) qs)).isSome then
+        lowerFails (S.at (tparams.zip tps)) lc wx n (inlineCtx Γ ps es)
+          (instParams (tparams.zip tps) qs) b
       else none
     | _, _ => lowerBool S lc bl n Γ e
   | _ => lowerBool S lc bl n Γ e
