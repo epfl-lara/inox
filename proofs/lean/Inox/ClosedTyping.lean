@@ -120,6 +120,60 @@ end
 
 end
 
+mutual
+/-- The type has no type parameters, refinements or dependent types: `tyClosed` but with
+datatypes of type arguments of their own. -/
+def tyGround : Ty → Bool
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType => true
+  | .TupleType ts => tysGround ts
+  | .SetType u | .BagType u => tyGround u
+  | .MapType u w => tyGround u && tyGround w
+  | .FunctionType ts u => tysGround ts && tyGround u
+  | .ADTType _ args => tysGround args
+  | _ => false
+/-- `tyGround` of each type. -/
+def tysGround : List Ty → Bool
+  | [] => true
+  | t :: ts => tyGround t && tysGround ts
+end
+
+section
+variable {O : Oracle} (hO : O.Sound)
+include hO
+
+mutual
+theorem resolve_ground (tys : List TypeBinding) : ∀ {t : Ty}, tyGround t = true →
+    O.resolve tys t = t
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => by
+    rw [hO.resolve]
+  | .TupleType ts, h => by
+    simp only [tyGround] at h; rw [hO.resolve]; simp [resolve_all_ground tys h]
+  | .SetType u, h => by
+    simp only [tyGround] at h; rw [hO.resolve]; simp [resolve_ground tys h]
+  | .BagType u, h => by
+    simp only [tyGround] at h; rw [hO.resolve]; simp [resolve_ground tys h]
+  | .MapType u w, h => by
+    simp only [tyGround, Bool.and_eq_true] at h
+    rw [hO.resolve]; simp [resolve_ground tys h.1, resolve_ground tys h.2]
+  | .FunctionType ts u, h => by
+    simp only [tyGround, Bool.and_eq_true] at h
+    rw [hO.resolve]; simp [resolve_all_ground tys h.1, resolve_ground tys h.2]
+  | .ADTType s args, h => by
+    simp only [tyGround] at h; rw [hO.resolve]; simp [resolve_all_ground tys h]
+  | .TypeParameter _, h | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h
+  | .SigmaType _ _, h => by simp [tyGround] at h
+theorem resolve_all_ground (tys : List TypeBinding) : ∀ {ts : List Ty}, tysGround ts = true →
+    O.resolve_all tys ts = ts
+  | [], _ => by rw [hO.resolve_all]
+  | t :: ts, h => by
+    simp only [tysGround, Bool.and_eq_true] at h
+    rw [hO.resolve_all]; simp [resolve_ground tys h.1, resolve_all_ground tys h.2]
+end
+
+end
+
 theorem bind_types_nil (ids : List Id) (tys : List TypeBinding) : bind_types ids [] tys = [] := by
   cases ids <;> rfl
 
