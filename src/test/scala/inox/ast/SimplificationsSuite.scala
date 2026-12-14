@@ -378,6 +378,8 @@ class SimplificationsSuite extends AnyFunSuite {
     checkConstructExpr(IntegerType(), 10)
     checkConstructExpr(Int8Type(), 10)
     checkConstructExpr(CharType(), 10)
+    checkConstructExpr(StringType(), 100)
+    checkConstructExpr(TupleType(Seq(StringType(), BooleanType())), 10)
     checkConstructExpr(RealType(), 10)
     checkConstructExpr(UnitType(), 1)
     checkConstructExpr(TypeParameter.fresh("T"), 10)

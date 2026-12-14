@@ -817,6 +817,10 @@ trait SymbolOps extends TypeOps { self =>
     case IntegerType() => IntegerLiteral(i)
     case BVType(signed, size) => BVLiteral(signed, i, size)
     case CharType() => CharLiteral(i.toChar)
+    case StringType() =>
+      // `i` is written in bijective base 26 over the letters, from the empty string up
+      def letters(n: Long): List[Int] = if (n == 0) Nil else letters((n - 1) / 26) :+ ('a' + ((n - 1) % 26).toInt)
+      StringLiteral(letters(Integer.toUnsignedLong(i)))
     case RealType() => FractionLiteral(i, 1)
     case UnitType() => UnitLiteral()
     case tp: TypeParameter => GenericValue(tp, i)

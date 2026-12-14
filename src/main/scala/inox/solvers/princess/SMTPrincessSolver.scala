@@ -39,6 +39,9 @@ private object PrincessProcess {
       (Seq("-Xss8m", "-cp", classpath, "ap.CmdlMain") ++ options).toArray) with PipelinedInterpreter
 }
 
+/** Princess through its SMT-LIB interpreter, in a process of its own. The strings of the
+  * interpreter have the 0x10000 characters of the BMP, which no option changes: they are those of
+  * Inox under `--strings-bmp`, and lists of characters otherwise (see `theories.Princess`). */
 private[solvers] trait SMTPrincessSolver extends SMTLIBSolver {
   import context.{given, _}
   import program.trees._
