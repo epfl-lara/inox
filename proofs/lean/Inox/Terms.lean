@@ -886,6 +886,18 @@ def clauseText (checked : Checked) (f : Sexp → Sexp := dropAssumes) : String :
     Sexp.expr [.atom "assume", .atom s!"inox.clause.{i}", c]
   "\n".intercalate ((declarations checked ++ assumes).map text) ++ "\n"
 
+/-- The starts of the `Unfold` instances of templates whose source is a call, with these calls
+(`Checked.starts`), as Logos reads them: `(=> start (= call call))` each, after the declarations,
+which number the constants as `clauseText` does. None where Logos can't read them. -/
+def startTerms (checked : Checked) : List (Term × Term) :=
+  let assumes := checked.starts.zipIdx.map fun ((st, c), i) =>
+    Sexp.expr [.atom "assume", .atom s!"inox.start.{i}", app "=>" [st, app "=" [c, c]]]
+  match parseProof ("\n".intercalate ((declarations checked ++ assumes).map text) ++ "\n") with
+  | .ok (terms, _) => terms.filterMap fun t => match t with
+    | .Apply (.Apply (.UOp .imp) st) (.Apply (.Apply (.UOp .eq) c) _) => some (st, c)
+    | _ => none
+  | .error _ => []
+
 /-! ## Steps -/
 
 /-- The fresh-symbol step of a clause of a rule of kind `kind`. -/
@@ -1213,6 +1225,9 @@ structure TermSteps where
   skolems : List (Term × Term × Term × Term) := []
   /-- how many of the source expressions are conclusions of negated instances (`FnHints.negs`) -/
   negs : Nat := 0
+  /-- the start of each `Unfold` instance of a template whose source is a call, with that call at
+  the instance's values (`Checked.starts`, `Inox/Rules/Model.lean`) -/
+  starts : List (Term × Term) := []
 
 /-- The steps of the clauses `terms` of the rules `applied`, the terms of the completeness
 assumptions following them, and the `Enables` clauses that follow from a definition: those whose
@@ -2111,7 +2126,8 @@ def termSteps (checked : Checked) (tups : List SmtEval.native_String := [])
                fresh := r.fresh ++ witnessSteps ks skFacts,
                facts := r.facts ++ opq.map (·.1),
                kinds := r.kinds ++ opq.map fun (_, c) => ("Trusted", c),
-               tags := r.tags ++ opq.map fun _ => none }
+               tags := r.tags ++ opq.map fun _ => none,
+               starts := startTerms checked }
 
 /-- A hash of a term, for the set of the clauses: equal terms have equal hashes, which is all
 `Std.HashSet` needs of it. -/

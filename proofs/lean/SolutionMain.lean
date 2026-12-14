@@ -14,6 +14,7 @@ import Inox.Census
 import Inox.TypedSolutions.Sound
 import Inox.BagInput
 import Inox.Rules.EnablesCheck
+import Inox.Rules.ModelCheck
 
 /-!
 `inox-solution <file>...` says, for each certificate of each file, whether
@@ -869,6 +870,13 @@ def main (args : List String) : IO UInt32 := do
           let (check, shown) := d.cyclic.get
           IO.println (s!"  enables: check {check}, cyclic facts " ++
             s!"{cyclic.length}, shown {shown.count true}")
+          -- the intended model of `Inox/Rules/Model.lean`, where every target means the calls of
+          -- the instances that it starts
+          let (late, unreached) := Inox.Rules.intendedFails r
+          IO.println (s!"  intended: check {Inox.Rules.intendedCheck r}, " ++
+            s!"{(Inox.Rules.targetsOf r.fresh).length} targets, {Inox.Rules.startedTargets r} " ++
+            s!"with starts ({r.starts.length} starts), {late} with later constants, " ++
+            s!"{unreached} not reached")
       if !ok then
         if let some d := terms? then
           if let some (_, why) := appliesTr d then
