@@ -3693,7 +3693,7 @@ def typFnsCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
     L.typFns.all fun (_, g, _) => r.equations.any fun e => (sigOf e).name == g
 
 /-- The code of the lambda `ps ↦ b` that the link names. -/
-def Link.lc (L : Link) (ps : List Param) (b : Expr) : Option Id :=
+def Link.lamCode (L : Link) (ps : List Param) (b : Expr) : Option Id :=
   (L.lm.find? fun m =>
     Inox.Lowered.paramsEq 1000 m.2.1 ps && Inox.Lowered.exprEq 1000 m.2.2.1 b).map (·.1)
 
@@ -3701,7 +3701,7 @@ def Link.lc (L : Link) (ps : List Param) (b : Expr) : Option Id :=
 lowered to, under the typings of its variables (`lowerC`), where the constraints are Booleans. -/
 def lowerOk (R : InputRead) (L : Link) (q' : Expr) : Bool :=
   R.final.all (boolExpr R.funs) &&
-    match Inox.Lowered.lowerC (L.sig R) L.lc 1000 (L.ctx R) (typings R) R.final with
+    match Inox.Lowered.lowerC (L.sig R) L.lamCode 1000 (L.ctx R) (typings R) R.final with
     | some c' => Inox.Lowered.exprEq 1000 c' q'
     | none => false
 

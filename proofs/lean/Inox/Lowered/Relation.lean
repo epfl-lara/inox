@@ -762,12 +762,12 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           | none => false) ||
           (Sub .any k && lowersCheck S n Γ a a' .any))
       | none => false
-    | .Forall [.Param x T] b, .Forall [.Param x' T'] b' =>
+    | .Forall ps b, .Forall ps' b' =>
       Sub .any k && S.urefs.isEmpty &&
-        match T, T' with
-        | .IntegerType, .IntegerType => lowersCheck S n (forallCtx Γ x x' .int) b b' (propK b)
-        | .BooleanType, .BooleanType => lowersCheck S n (forallCtx Γ x x' .prim) b b' (propK b)
-        | _, _ => false
+        match primKs ps ps' with
+        | some ks =>
+          lowersCheck S n (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b' (propK b)
+        | none => false
     | .PropAssume p a, .PropAssume p' a' =>
       lowersCheck S n Γ p p' (propK p) && lowersCheck S n Γ a a' k
     | .PropNot a, .PropNot a' => Sub .any k && lowersCheck S n Γ a a' (propK a)
@@ -1227,13 +1227,13 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | assume {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK}
       (hp : Lowers S Γ p p' .any) (ha : Lowers S Γ a a' k) :
       Lowers S Γ (.Assume p a) (.Assume p' a') k
-  /-- A universal quantifier over the integers or the Booleans: a proposition, whose body is
+  /-- A universal quantifier over the integers and the Booleans: a proposition, whose body is
   one or has a primitive value. -/
-  | forallQ {Γ : Id → Option (Expr × LK)} {x x' : Id} {T : Ty} {k : LK} {b b' : Expr}
-      (hT : (T = .IntegerType ∧ k = .int) ∨ (T = .BooleanType ∧ k = .prim))
+  | forallQ {Γ : Id → Option (Expr × LK)} {ps ps' : List Param} {ks : List LK} {b b' : Expr}
+      (hT : PrimPs ps ps' ks)
       (hnr : S.urefs = [])
-      (hb : Lowers S (forallCtx Γ x x' k) b b' (propK b)) :
-      Lowers S Γ (.Forall [.Param x T] b) (.Forall [.Param x' T] b') .any
+      (hb : Lowers S (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b' (propK b)) :
+      Lowers S Γ (.Forall ps b) (.Forall ps' b') .any
   /-- An assumption of a proposition. -/
   | propAssume {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK}
       (hp : Lowers S Γ p p' (propK p)) (ha : Lowers S Γ a a' k) :

@@ -129,6 +129,16 @@ theorem capsOk_spec {Γ : Id → Option (Expr × LK)} {caps : List (Id × Id)} (
     cases k <;> simp_all
   · cases h1
 
+theorem argsOk_spec {Γ : Id → Option (Expr × LK)} {args : List (Id × Id)} (h : argsOk Γ args = true) :
+    ∀ p ∈ args, Γ p.1 = some (.Variable p.2, .int) := by
+  intro p hp
+  have h1 := List.all_eq_true.mp h p hp
+  split at h1
+  · rename_i y hΓ
+    simp only [beq_iff_eq] at h1
+    subst h1; exact hΓ
+  · cases h1
+
 theorem lowerApp_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Option (Expr × LK)}
     (hrec : ∀ e e' k, rec e = some (e', k) → Lowers S Γ e e' k) {f f' e' : Expr} {k k' : LK}
     {es : List Expr} (hf : Lowers S Γ f f' k) (h : lowerApp S rec f' k es = some (e', k')) :
@@ -250,10 +260,12 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
           split at h
           · rename_i hc
             simp only [Bool.and_eq_true] at hc
-            obtain ⟨⟨hp, hb⟩, hcap⟩ := hc
+            obtain ⟨⟨⟨⟨hp, hb⟩, hcap⟩, hfr⟩, hargs⟩ := hc
             cases h
             cases paramsEq_eq hp; cases exprEq_eq _ _ _ hb
-            exact .lam hl (capsOk_spec hcap)
+            have hfr := List.all_eq_true.mp hfr
+            exact .lam hl (capsOk_spec hcap) (fun p hp => hfr p (List.mem_append_left _ hp))
+              (argsOk_spec hargs) (fun p hp => hfr p (List.mem_append_right _ hp))
           · cases h
         · cases h
       · cases h

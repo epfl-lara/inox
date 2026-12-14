@@ -948,6 +948,100 @@ theorem pht_one (hO : O.Sound) {Q : Program} {env : Env} {x : Id} {T : Ty} {k : 
       rw [hO.has_type _ _ _ _ (hw w)]
       rcases hT with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> cases w <;> simp [primOf]
 
+/-- The values `vs` of the parameters `ps`, of the integers and the Booleans. -/
+def PrimVs : List Param → List Value → Prop
+  | [], [] => True
+  | .Param _ T :: ps, w :: vs => primOf T w = true ∧ PrimVs ps vs
+  | _, _ => False
+
+theorem PrimPs.right : ∀ {ps ps' : List Param} {ks : List LK}, PrimPs ps ps' ks →
+    PrimPs ps' ps' ks
+  | [], [], [], _ => trivial
+  | .Param _ _ :: _, .Param _ _ :: _, _ :: _, ⟨rfl, hT, h⟩ => ⟨rfl, hT, PrimPs.right h⟩
+
+theorem primVs_right : ∀ {ps ps' : List Param} {ks : List LK}, PrimPs ps ps' ks →
+    ∀ {vs : List Value}, PrimVs ps vs → PrimVs ps' vs
+  | [], [], [], _, [], _ => trivial
+  | .Param _ _ :: _, .Param _ _ :: _, _ :: _, ⟨rfl, _, h⟩, _ :: _, ⟨hw, hv⟩ =>
+    ⟨hw, primVs_right h hv⟩
+
+theorem primVs_left : ∀ {ps ps' : List Param} {ks : List LK}, PrimPs ps ps' ks →
+    ∀ {vs : List Value}, PrimVs ps' vs → PrimVs ps vs
+  | [], [], [], _, [], _ => trivial
+  | .Param _ _ :: _, .Param _ _ :: _, _ :: _, ⟨rfl, _, h⟩, _ :: _, ⟨hw, hv⟩ =>
+    ⟨hw, primVs_left h hv⟩
+
+/-- The typing of the values of the parameters of a quantifier over the integers and the
+Booleans has an answer. -/
+theorem pht_prims_wf (hO : O.Sound) {Q : Program} : ∀ {ps ps' : List Param} {ks : List LK},
+    PrimPs ps ps' ks → ∀ (env : Env) (vs : List Value), O.WF (.params_have_types Q env vs ps)
+  | [], [], [], _, _, vs => by cases vs <;> wf_leaf
+  | .Param x T :: ps, .Param _ _ :: _, _ :: _, ⟨_, hT, h⟩, env, vs => by
+    match vs with
+    | [] => wf_leaf
+    | w :: rest =>
+      have hw : O.WF (.has_type Q env w T) := by rcases hT with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> wf_leaf
+      exact wf_params_cons (hO.det_answer hw) fun _ => pht_prims_wf hO h _ rest
+
+/-- The values of the parameters of a quantifier over the integers and the Booleans, which
+don't depend on the program or the environment. -/
+theorem pht_prims (hO : O.Sound) {Q : Program} : ∀ {ps ps' : List Param} {ks : List LK},
+    PrimPs ps ps' ks → ∀ (env : Env) (vs : List Value),
+      O.params_have_types Q env vs ps = true ↔ PrimVs ps vs
+  | [], [], [], _, env, vs => by
+    rw [hO.params_have_types _ _ _ _ (by cases vs <;> wf_leaf)]
+    cases vs <;> simp [PrimVs]
+  | .Param x T :: ps, .Param x' T' :: ps', k :: ks, hp, env, vs => by
+    have hp' := hp
+    obtain ⟨_, hT, h⟩ := hp'
+    rw [hO.params_have_types _ _ _ _ (pht_prims_wf hO hp env vs)]
+    match vs with
+    | [] => simp [PrimVs]
+    | w :: rest =>
+      have hw : O.WF (.has_type Q env w T) := by rcases hT with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> wf_leaf
+      simp only [PrimVs]
+      rw [Bool.and_eq_true, pht_prims hO h, hO.has_type _ _ _ _ hw]
+      rcases hT with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> cases w <;> simp [primOf]
+
+theorem bind_all_prims : ∀ {ps : List Param} {vs : List Value}, PrimVs ps vs →
+    ∃ bs, bind_all (param_ids ps) vs = .Ok bs
+  | [], [], _ => ⟨[], rfl⟩
+  | .Param x _ :: ps, w :: vs, ⟨_, h⟩ => by
+    obtain ⟨bs, hbs⟩ := bind_all_prims h
+    refine ⟨.Binding x w :: bs, ?_⟩
+    simp only [param_ids, bind_all, hbs]
+
+/-- The variables of `Γ` in the body of a quantifier over the integers and the Booleans, where
+its parameters are the values `vs`. -/
+theorem envOk_foralls {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {B : Int}
+    {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding} {vars vars' : List Binding}
+    (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars')) :
+    ∀ {ps ps' : List Param} {ks : List LK}, PrimPs ps ps' ks → ∀ {vs : List Value}
+      {bs bs' : List Binding}, PrimVs ps vs → bind_all (param_ids ps) vs = .Ok bs →
+      bind_all (param_ids ps') vs = .Ok bs' →
+      EnvOk G O P K C T Cd B (forallsCtx Γ (param_ids ps) (param_ids ps') ks)
+        (.Env tys (append_env bs vars)) (.Env tys' (append_env bs' vars'))
+  | [], [], [], _, [], bs, bs', _, h1, h2 => by
+    simp only [param_ids, bind_all, Result.Ok.injEq] at h1 h2
+    subst h1 h2
+    exact h
+  | .Param x Tx :: ps, .Param x' _ :: ps', k :: ks, ⟨_, hT, hp⟩, w :: vs, bs, bs', ⟨hw, hv⟩,
+      h1, h2 => by
+    simp only [param_ids, bind_all] at h1 h2
+    split at h1
+    · next bs0 hb0 =>
+      split at h2
+      · next bs0' hb0' =>
+        simp only [Result.Ok.injEq] at h1 h2
+        subst h1 h2
+        obtain ⟨hk, hpr⟩ := has_primOf (K := T) (Cd := Cd) hT hw
+        exact envOk_forall (envOk_foralls h hp hv hb0 hb0') hk hpr
+          (by rcases hT with ⟨-, rfl⟩ | ⟨-, rfl⟩ <;> rfl)
+      · cases h2
+      · cases h2
+    · cases h1
+    · cases h1
+
 theorem feval_list_cons_ok {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {a : Expr}
     {es : List Expr} {v : Value} {vs : List Value}
     (h : feval_listA Am G O Q fuel env (a :: es) = .Ok (v :: vs)) :

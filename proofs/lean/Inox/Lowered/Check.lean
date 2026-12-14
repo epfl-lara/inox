@@ -802,8 +802,7 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       · simp only [Bool.and_eq_true, List.isEmpty_iff] at h
         obtain ⟨⟨hs, hnr⟩, h⟩ := h
         split at h
-        · exact .weaken (.forallQ (.inl ⟨rfl, rfl⟩) hnr (ih _ _ _ _ h)) hs
-        · exact .weaken (.forallQ (.inr ⟨rfl, rfl⟩) hnr (ih _ _ _ _ h)) hs
+        · next ks hks => exact .weaken (.forallQ (primKs_spec hks) hnr (ih _ _ _ _ h)) hs
         · cases h
       · simp only [Bool.and_eq_true] at h
         exact .propAssume (ih _ _ _ _ h.1) (ih _ _ _ _ h.2)

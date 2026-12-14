@@ -149,6 +149,16 @@ def capsOk (Γ : Id → Option (Expr × LK)) (caps : List (Id × Id)) : Bool :=
     | some (.FunctionInvocation c [] [], k) => c == p.2 && (k matches .int | .prim | .bool)
     | _ => false
 
+/-- The variables of `ps` occur free in `e`. -/
+def freeOk (e : Expr) (ps : List (Id × Id)) : Bool := ps.all fun p => occurs_free p.1 e
+
+/-- The variables of `args` are integer variables of the query, under the names that `args`
+gives. -/
+def argsOk (Γ : Id → Option (Expr × LK)) (args : List (Id × Id)) : Bool :=
+  args.all fun p => match Γ p.1 with
+    | some (.Variable y, .int) => y == p.2
+    | _ => false
+
 /-- An application of a function value lowered to `f'` of the kind `k`, to arguments that `rec`
 lowers: under a code, the call of the function that applies the function values of that code
 (the dispatcher), with the code first; under a closure of `mkClo`, the application of the
@@ -242,8 +252,9 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
     | .Lambda ps b => match lc ps b with
       | some c => match S.lams c with
         | some (ps', b', h, m, caps) =>
-          if paramsEq 1000 ps ps' && exprEq 1000 b b' && capsOk Γ caps then
-            some (.FunctionInvocation c [] [], .fn h m)
+          if paramsEq 1000 ps ps' && exprEq 1000 b b' && capsOk Γ caps &&
+              freeOk (.Lambda ps b) (caps ++ S.lamArgs c) && argsOk Γ (S.lamArgs c) then
+            some (.FunctionInvocation c [] ((S.lamArgs c).map fun p => .Variable p.2), .fn h m)
           else none
         | none => none
       | none => none
