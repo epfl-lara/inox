@@ -105,30 +105,59 @@ theorem asame_agrees (hO : O.Sound) {As : List Ty} {f : Value} (hf : ABase O P A
       subst hT
       exact agrees_alike hO hf.2.2 ha.2.1 h2 hag) h
 
+/-- The closures of the class of `v` (`Same`) have parameters of the same types `As` of integers
+and Booleans and the same values at the arguments of these types: the semantics can't tell them
+apart by applying them. -/
+def SafeClass (O : Oracle) (P : Program) (v : Value) : Prop :=
+  ∃ As, (∀ T ∈ As, intOrBool T = true) ∧ ptypes O v = some As ∧ ∀ w, Same v w →
+    ptypes O w = some As ∧ ∀ xs, O.have_types P noEnv xs As = true →
+      ∀ r, (∃ n, apply O P n v xs = .Ok r) ↔ (∃ n, apply O P n w xs = .Ok r)
+
+/-- The values of the class of a value of `SafeClass` are of `SafeClass`. -/
+theorem SafeClass.same {v w : Value} (h : SafeClass O P v) (hs : Same v w) : SafeClass O P w := by
+  obtain ⟨As, hA, -, hc⟩ := h
+  refine ⟨As, hA, (hc w hs).1, fun u hu => ⟨(hc u (hs.trans hu)).1, fun xs hxs r => ?_⟩⟩
+  exact ((hc w hs).2 xs hxs r).symm.trans ((hc u (hs.trans hu)).2 xs hxs r)
+
 open Classical in
 /-- The codes of the function values of the link of a program: where the program compares
-functions by their values, the odd integer of the class of a closure of `ABase`, and otherwise
-the even integer of the value (`vcode`). -/
+functions by their values, the odd integer of the class of a closure of `ABase`; otherwise the
+integer of the class of the value (`classCode`), twice an odd one, where the values of the class
+apply alike (`SafeClass`), and four times the integer of the value (`vcode`) otherwise. -/
 noncomputable def linkCode (O : Oracle) (P : Program) (v : Value) : Int :=
   if IsExt P ∧ ∃ As, ABase O P As v then 2 * Inox.Countable.valueCode (arep O P v) + 1
-  else vcode v
+  else if SafeClass O P v then 2 * (2 * classCode v + 1)
+  else 2 * vcode v
 
 theorem codesBeh_linkCode (hO : O.Sound) : CodesBeh O P (linkCode O P) := by
   intro u w h
   unfold linkCode at h
-  split at h <;> split at h
-  · next hu hw =>
-    obtain ⟨-, As, hA⟩ := hu
-    obtain ⟨-, Bs, hB⟩ := hw
-    have hr : arep O P u = arep O P w := Inox.Countable.valueCode_inj (by omega)
-    have hs : ASame O P u w :=
-      .trans (arep_same hO hA) (.symm (hr ▸ arep_same hO hB))
-    refine .inr (.inl ⟨As, hA.1, hA.2.1, (asame_ptypes hs) ▸ hA.2.1, fun xs hxs r => ?_⟩)
-    have hag : AgreesAt O P As u u := ⟨hA.2.1, fun _ _ _ => Iff.rfl⟩
-    exact ((asame_agrees hO hA hs).1 hag).2 xs hxs r
-  · simp only [vcode] at h; omega
-  · simp only [vcode] at h; omega
-  · exact .inl (vcode_inj h)
+  by_cases hu1 : IsExt P ∧ ∃ As, ABase O P As u
+  · by_cases hw1 : IsExt P ∧ ∃ As, ABase O P As w
+    · rw [if_pos hu1, if_pos hw1] at h
+      obtain ⟨-, As, hA⟩ := hu1
+      obtain ⟨-, Bs, hB⟩ := hw1
+      have hr : arep O P u = arep O P w := Inox.Countable.valueCode_inj (by omega)
+      have hs : ASame O P u w :=
+        .trans (arep_same hO hA) (.symm (hr ▸ arep_same hO hB))
+      refine .inr (.inl ⟨As, hA.1, hA.2.1, (asame_ptypes hs) ▸ hA.2.1, fun xs hxs r => ?_⟩)
+      have hag : AgreesAt O P As u u := ⟨hA.2.1, fun _ _ _ => Iff.rfl⟩
+      exact ((asame_agrees hO hA hs).1 hag).2 xs hxs r
+    · rw [if_pos hu1, if_neg hw1] at h
+      split at h <;> ((try simp only [vcode] at h); omega)
+  · rw [if_neg hu1] at h
+    by_cases hw1 : IsExt P ∧ ∃ As, ABase O P As w
+    · rw [if_pos hw1] at h
+      split at h <;> ((try simp only [vcode] at h); omega)
+    · rw [if_neg hw1] at h
+      by_cases hu2 : SafeClass O P u <;> by_cases hw2 : SafeClass O P w
+      · rw [if_pos hu2, if_pos hw2] at h
+        have hs : Same u w := classCode_eq_iff.1 (by omega)
+        obtain ⟨As, hA, hpu, hc⟩ := hu2
+        exact .inr (.inl ⟨As, hA, hpu, (hc w hs).1, fun xs hxs r => (hc w hs).2 xs hxs r⟩)
+      · rw [if_pos hu2, if_neg hw2] at h; simp only [vcode] at h; omega
+      · rw [if_neg hu2, if_pos hw2] at h; simp only [vcode] at h; omega
+      · rw [if_neg hu2, if_neg hw2] at h; exact .inl (vcode_inj (by omega))
 
 /-- An application of a function value with the code of `v` has its result as an application of
 `v`, at arguments of the types of the parameters of `v`. -/
