@@ -673,7 +673,7 @@ def loweredRead (certificate : Logos.Sexp) (d : Read) : Bool × String :=
     let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
     let atR (R : Inox.Joined.InputRead) : Nat × Nat × Nat :=
       let L := { Inox.Joined.Link.choose certificate checked R r with ur := [] }
-      Qt.foldl (fun (a, b, c) q' => if Inox.Joined.lowerOk R L q' then (a + 1, b, c)
+      Qt.foldl (fun (a, b, c) q' => if Inox.Joined.lowerOk R L (Inox.Joined.lowM R r L) q' then (a + 1, b, c)
         else if Inox.Joined.litOk L (L.wkeys R) Γt Qt q' then (a, b + 1, c) else (a, b, c + 1))
         (0, 0, 0)
     let counts := [d.input, d.inputPlain.get, d.inputSets.get].filterMap fun

@@ -3749,13 +3749,20 @@ def Link.binders (c q' : Expr) (e : Expr) : Option (List Id) :=
     | c, q => [(c, q)]
   (pairs.find? fun p => Inox.Lowered.exprEq 1000 p.1 e).bind fun p => quantNames p.2
 
+/-- The pairs of datatypes of the input and sorts of Logos that the lowering of a quantifier
+may take for one another (`lowerForallD`): those of the link, where their data agree, whose sorts
+have a well-founded typing in the program of Logos (`qdOf`). -/
+def lowM (R : InputRead) (r : TermSteps) (L : Link) : List (Id × List Ty × Id) :=
+  (if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []).filter
+    fun (_, _, s') => qdOf R r L s'
+
 /-- The expression `q'` of the query is the conjunct that the constraints of the input are
 lowered to, under the typings of its variables (`lowerC`), where the constraints but the first
 are Booleans, and the operands of the first are Booleans or calls of functions whose bodies are
 quantifiers. -/
-def lowerOk (R : InputRead) (L : Link) (q' : Expr) : Bool :=
+def lowerOk (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Expr) : Bool :=
   R.final.tail.all (boolExpr R.funs) &&
-    match Inox.Lowered.lowerC (L.sig R) L.lamCode
+    match Inox.Lowered.lowerC (L.sig R) L.lamCode M
       (Link.binders (R.final.headD (.BooleanLiteral true)) q') (boolExpr R.funs)
       (fun qs Γ => wctx Γ (L.wg R) L.ω qs) 1000 (L.ctx R) (typings R) R.final with
     | some c' => Inox.Lowered.exprEq 1000 c' q'
@@ -3773,7 +3780,7 @@ def qArms (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   let D := dataOf r
   let W := L.wkeys R
   let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
-  lowerOk R L q' || litOk L W Γt Qt q' ||
+  lowerOk R L (lowM R r L) q' || litOk L W Γt Qt q' ||
     (R.final.any fun q =>
       holdsCheck S R.sorted (qdOf R r L) M Γ (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 q (lamSub L q') ||
       S.urefs.isEmpty && letsCheck S M L.ω (skolemVars L Γt) 1000 Γ [] [] q (lamSub L q')) ||
@@ -3940,7 +3947,8 @@ def linkCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
 constraints of the input are lowered to (`lowerOk`), and nothing else of `qArms`; the rest of
 `linkCheckWith` names the functions and the variables of the query. -/
 def lowerCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
-  linkCheckWith (lowerOk R { L with ur := [] }) R r { L with ur := [] } ||
-    (!(L.refsOf R).isEmpty && linkCheckWith (lowerOk R (L.withRefs R r)) R r (L.withRefs R r))
+  linkCheckWith (lowerOk R { L with ur := [] } (lowM R r { L with ur := [] })) R r { L with ur := [] } ||
+    (!(L.refsOf R).isEmpty &&
+      linkCheckWith (lowerOk R (L.withRefs R r) (lowM R r (L.withRefs R r))) R r (L.withRefs R r))
 
 end Inox.Joined

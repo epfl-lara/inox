@@ -51,6 +51,38 @@ def lowerForall (S : LSig) (lc : List Param → Expr → Option Id) (n : Nat)
     | none => none
   else none
 
+/-- The parameters `ps` of a quantifier of the input, under the names `xs`, as the query has them,
+with their kinds: the integers and the Booleans as themselves, and an instance of a datatype as
+the sort of Logos that `M` pairs with it. -/
+def dataParam (M : List (Id × List Ty × Id)) (x : Id) : Ty → Option (Param × LK)
+  | .IntegerType => some (.Param x .IntegerType, .int)
+  | .BooleanType => some (.Param x .BooleanType, .prim)
+  | .ADTType s Ts =>
+    (M.find? fun (a, ts, _) => tyEq 100 (.ADTType a ts) (.ADTType s Ts)).map
+      fun (_, _, s') => (.Param x (.ADTType s' []), .data s)
+  | _ => none
+
+/-- `dataParam` of each parameter. -/
+def dataParams (M : List (Id × List Ty × Id)) : List Param → List Id → Option (List Param × List LK)
+  | [], [] => some ([], [])
+  | .Param _ T :: ps, x :: xs => match dataParam M x T, dataParams M ps xs with
+    | some (p, k), some (ps', ks) => some (p :: ps', k :: ks)
+    | _, _ => none
+  | _, _ => none
+
+/-- A quantifier of the input over integers, Booleans and instances of datatypes of `M`,
+lowered with the names `xs` for its parameters, where the type parameters have no instance. -/
+def lowerForallD (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
+    (n : Nat) (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) (xs : List Id) :
+    Option Expr :=
+  if S.urefs.isEmpty && S.tenv.isEmpty then
+    match dataParams M ps xs with
+    | some (ps', ks) =>
+      (atK (lower S lc n (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b) (propK b)).map
+        (.Forall ps' ·)
+    | none => none
+  else none
+
 /-- A Boolean of the input (`bl`), lowered. -/
 def lowerBool (S : LSig) (lc : List Param → Expr → Option Id) (bl : Expr → Bool) (n : Nat)
     (Γ : Id → Option (Expr × LK)) (e : Expr) : Option Expr :=
@@ -72,13 +104,13 @@ negation of a quantifier, or of a call of a function whose body is a quantifier 
 Booleans at the instance of its type arguments, its body at the witnesses of its parameters
 (`lowerFails`); for a Boolean (`bl`), its
 lowering. -/
-def lowerHolds (S : LSig) (lc : List Param → Expr → Option Id) (bn : Expr → Option (List Id))
-    (bl : Expr → Bool) (wx : List Param → (Id → Option (Expr × LK)) → Id → Option (Expr × LK))
+def lowerHolds (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
+    (bn : Expr → Option (List Id)) (bl : Expr → Bool) (wx : List Param → (Id → Option (Expr × LK)) → Id → Option (Expr × LK))
     (n : Nat) (Γ : Id → Option (Expr × LK)) (e : Expr) : Option Expr :=
   match e with
   | .Forall qs b => do
     let xs ← bn e
-    let q ← lowerForall S lc n Γ qs b xs
+    let q ← (lowerForall S lc n Γ qs b xs).or (lowerForallD S lc M n Γ qs b xs)
     pure (.PropAssume q (.BooleanLiteral true))
   | .FunctionInvocation f tps es => match S.inl f, S.inlT f with
     | some (ps, .Forall qs b), some tparams =>
@@ -101,21 +133,22 @@ def lowerHolds (S : LSig) (lc : List Param → Expr → Option Id) (bn : Expr �
 
 /-- What the query has for a constraint of the input, which holds there: a conjunction of
 propositions is the conjunction of what it has for each (`lowerHolds`). -/
-def lowerProp (S : LSig) (lc : List Param → Expr → Option Id) (bn : Expr → Option (List Id))
-    (bl : Expr → Bool) (wx : List Param → (Id → Option (Expr × LK)) → Id → Option (Expr × LK))
+def lowerProp (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
+    (bn : Expr → Option (List Id)) (bl : Expr → Bool) (wx : List Param → (Id → Option (Expr × LK)) → Id → Option (Expr × LK))
     (n : Nat) (Γ : Id → Option (Expr × LK)) : Expr → Option Expr
-  | .PropAnd es => (es.mapM (lowerHolds S lc bn bl wx n Γ)).map .And
-  | e => lowerHolds S lc bn bl wx n Γ e
+  | .PropAnd es => (es.mapM (lowerHolds S lc M bn bl wx n Γ)).map .And
+  | e => lowerHolds S lc M bn bl wx n Γ e
 
 /-- The conjunct of the query that the constraints `cs` of the input are lowered to, under the
 typings `guards`: the first constraint (`lowerProp`) under the assumptions of the typings and of
 the other constraints. -/
-def lowerC (S : LSig) (lc : List Param → Expr → Option Id) (bn : Expr → Option (List Id))
+def lowerC (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
+    (bn : Expr → Option (List Id))
     (bl : Expr → Bool) (wx : List Param → (Id → Option (Expr × LK)) → Id → Option (Expr × LK))
     (n : Nat) (Γ : Id → Option (Expr × LK)) (guards : List Expr) : List Expr → Option Expr
   | [] => none
   | c :: cs => do
-    let c' ← lowerProp S lc bn bl wx n Γ c
+    let c' ← lowerProp S lc M bn bl wx n Γ c
     let as ← lowerAsms S lc n Γ (guards ++ cs)
     pure (as.foldr .Assume c')
 
