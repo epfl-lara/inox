@@ -866,7 +866,7 @@ variable {O : Oracle} {Ps : Program} {S : LSig} {C : Codes} {Cd : Id → Value �
 
 /-- Where the codes are classes and the dispatchers are of arguments and results of the kinds of `FK`, the codes
 are a congruence for the applications through the dispatchers. -/
-theorem appCongr_classes (hO : O.Sound) (hR : O.Respects) (hF : Faithful S.kinds Cd S.ctors C)
+theorem appCongr_classes (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hR : O.Respects) (hF : Faithful S.kinds Cd S.ctors C)
     (hT : AppTyped O Ps S C Cd Dm)
     (hK : ∀ g ks k, S.apps g = some (ks, k) → FKs ks = true ∧ FK k = true)
     (hB : ∀ g ks k, S.apps g = some (ks, k) → ∀ vs1 vs2, Dm g vs1 → Dm g vs2 → BAs ks vs1 vs2) :
@@ -880,8 +880,8 @@ theorem appCongr_classes (hO : O.Sound) (hR : O.Respects) (hF : Faithful S.kinds
     (Inox.FMono.fapply_mono_all hO (Int.le_max_left _ _) w1 vs1).ok hr1
   have m2 : fapply noGraph O Ps (max fuel1 fuel2) w2 vs2 = .Ok r2 :=
     (Inox.FMono.fapply_mono_all hO (Int.le_max_right _ _) w2 vs2).ok hr2
-  replace m1 := Inox.FMono.fapply_sound m1
-  replace m2 := Inox.FMono.fapply_sound m2
+  replace m1 := Inox.Truth.fapply_sound_guarded hO hTW m1
+  replace m2 := Inox.Truth.fapply_sound_guarded hO hTW m2
   have hs := (Inox.Classes.apply_same (P := Ps) hR (max fuel1 fuel2) hw hv).rr
   rw [m1, m2] at hs
   have hs' : Same r1 r2 := hs
@@ -1051,6 +1051,56 @@ end
 
 end
 
+section
+variable (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+include hO hTW
+
+mutual
+/-- `kb_ba`, for the true answers of an oracle of `Oracle.TypingWF`. -/
+theorem kb_baC {env : Env} : ∀ {k : LK} {T : Ty}, KB k T → ∀ {v w : Value},
+    O.has_type Ps env v T = true → O.has_type Ps env w T = true → BA k v w
+  | _, _, .free h, v, w, _, _ => ba_free h v w
+  | _, _, .set, v, w, ht1, ht2 => by
+    rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) ht1)] at ht1
+    rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) ht2)] at ht2
+    cases v <;> simp at ht1
+    cases w <;> simp at ht2
+    simp only [BA]
+    exact ht1.1.trans ht2.1.symm
+  | _, _, .map, v, w, ht1, ht2 => by
+    rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) ht1)] at ht1
+    rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) ht2)] at ht2
+    cases v <;> simp at ht1
+    cases w <;> simp at ht2
+    simp only [BA]
+    exact ⟨ht1.1.1.trans ht2.1.1.symm, ht1.1.2.trans ht2.1.2.symm⟩
+  | _, _, .tuple hs, v, w, ht1, ht2 => by
+    rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) ht1)] at ht1
+    rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) ht2)] at ht2
+    cases v <;> simp at ht1
+    cases w <;> simp at ht2
+    simpa [BA] using kbs_baC hs ht1 ht2
+  | _, _, .ref hk, v, w, ht1, ht2 => by
+    rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) ht1),
+      Bool.and_eq_true] at ht1
+    rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) ht2),
+      Bool.and_eq_true] at ht2
+    exact kb_baC hk ht1.1 ht2.1
+/-- `kb_baC` of each component. -/
+theorem kbs_baC {env : Env} : ∀ {ks : List LK} {Ts : List Ty}, KBs ks Ts → ∀ {vs ws : List Value},
+    O.have_types Ps env vs Ts = true → O.have_types Ps env ws Ts = true → BAs ks vs ws
+  | _, _, .nil, _, _, _, _ => by simp [BAs]
+  | _, _, .cons hk hs, v :: vs, w :: ws, ht1, ht2 => by
+    rw [(hTW.so hO).have_types _ _ _ _ (hTW.wf (q := .have_types _ _ _ _) ht1),
+      Bool.and_eq_true] at ht1
+    rw [(hTW.so hO).have_types _ _ _ _ (hTW.wf (q := .have_types _ _ _ _) ht2),
+      Bool.and_eq_true] at ht2
+    exact ⟨kb_baC hk ht1.1 ht2.1, kbs_baC hs ht1.2 ht2.2⟩
+  | _, _, .cons _ _, [], _, _, _ | _, _, .cons _ _, _ :: _, [], _, _ => by simp [BAs]
+end
+
+end
+
 /-- The coding by classes is a congruence for the applications through the dispatchers of the
 closures of their types, on the arguments of the types of their parameters: `AppCongr` with no
 hypothesis on the codes left but the input's. -/
@@ -1064,13 +1114,12 @@ theorem appCongr_typed (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF Ps) {e
     (hKB : ∀ g ks k, S.apps g = some (ks, k) → ∀ As B, Tg g = some (.FunctionType As B) →
       KBs ks As) :
     AppCongr O Ps S classCodes (TypedCd O Ps env Tg) (typedDom O Ps env Tg) := by
-  refine appCongr_classes hO hR (faithful_typed hO hF hI hD hK) (appTyped_dom hO hF hA hTW hD hKT)
+  refine appCongr_classes hO hTW hR (faithful_typed hO hF hI hD hK) (appTyped_dom hO hF hA hTW hD hKT)
     hFK ?_
   intro g ks k hg vs1 vs2 ⟨As, B, hT, h1⟩ ⟨As2, B2, hT2, h2⟩
   rw [hT] at hT2
   cases hT2
-  exact kbs_ba hO (hKB g ks k hg As B hT) (hTW.wf (q := .have_types Ps env vs1 As) h1) h1
-    (hTW.wf (q := .have_types Ps env vs2 As) h2) h2
+  exact kbs_baC hO hTW (hKB g ks k hg As B hT) h1 h2
 
 /-- `lowers_eval`'s `hApp`, for the coding by classes and the closures of the dispatchers' types,
 on the arguments of the types of their parameters, with no hypothesis on the graph but that it

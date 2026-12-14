@@ -4240,9 +4240,15 @@ theorem baseWitness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : baseWitness T 
   · cases h; exact ⟨.BoolV true, by simp only [fevalA], fun env' => Oracle.Det.leaf fun _ _ => rfl⟩
   · cases h
 
+theorem baseWitness_eval_with {T : Ty} {w : Expr} (h : baseWitness T = some w)
+    (qa : Question → Bool) (fuel : Int) (env : Env) :
+    eval_with O qa P true fuel env w = eval O P true fuel env w := by
+  unfold baseWitness at h
+  split at h <;> cases h <;> simp only [eval_with, eval]
+
 theorem baseWitness_typed' (hO : O.Sound) {T : Ty} {w : Expr} (h : baseWitness T = some w)
     (fuel : Int) (env : Env) :
-    ∃ v, eval O P fuel env w = .Ok v ∧ (∀ Q env', O.Det (.has_type Q env' v T) true) ∧
+    ∃ v, eval O P true fuel env w = .Ok v ∧ (∀ Q env', O.Det (.has_type Q env' v T) true) ∧
       ∀ Q env', O.Det (.has_shape Q env' v T) true := by
   have _ := hO
   unfold baseWitness at h
@@ -4266,9 +4272,9 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
     obtain ⟨wu, hu, rfl⟩ := Option.map_eq_some_iff.mp h
     refine ⟨.ClosureV (witParams Ts) wu (capture env (.Lambda (witParams Ts) wu)), by simp only [fevalA], fun env' henv => ?_⟩
     have hft : O.Det (.function_terminates P env' (.ClosureV (witParams Ts) wu (capture env (.Lambda (witParams Ts) wu))) Ts) true :=
-      Inox.Typing.function_terminates_of_body_det (witParams_length Ts) fun env'' =>
+      Inox.Typing.function_terminates_of_body_det (witParams_length Ts) fun qa env'' =>
         have h0 := baseWitness_typed' (P := P) hO hu 0 env''
-        ⟨0, Int.le_refl 0, h0.choose, h0.choose_spec.1⟩
+        ⟨0, Int.le_refl 0, h0.choose, (baseWitness_eval_with hu qa 0 env'').trans h0.choose_spec.1⟩
     have hpl : erase U = U := by
       cases U <;> simp [baseWitness] at hu <;> first | rfl | simp [erase]
     have hfh : O.Det (.function_has_type P env' (.ClosureV (witParams Ts) wu (capture env (.Lambda (witParams Ts) wu))) Ts U) true := by
@@ -4276,11 +4282,11 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
       simp only [Oracle.rhsWith]
       refine decide_eq_true (fun vs fuel' r => ?_)
       simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
-      by_cases ha : apply O P fuel' (.ClosureV (witParams Ts) wu (capture env (.Lambda (witParams Ts) wu))) vs = .Ok r
+      by_cases ha : apply_with O qa P true fuel' (.ClosureV (witParams Ts) wu (capture env (.Lambda (witParams Ts) wu))) vs = .Ok r
       · right
         cases env with
         | Env tys vars =>
-        simp only [capture, apply] at ha
+        simp only [capture, apply_with, baseWitness_eval_with hu] at ha
         split at ha
         · cases ha
         · split at ha

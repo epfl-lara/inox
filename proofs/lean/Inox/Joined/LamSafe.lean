@@ -105,7 +105,7 @@ theorem same_ptypes (hO : O.Sound) {As : List Ty} (hAs : ∀ T ∈ As, BaseTy T)
 types give scalars is of `SafeClass`. -/
 theorem safeClass_of_scalar (hO : O.Sound) (hR : O.Respects) {v : Value} {As : List Ty}
     (hA : ∀ T ∈ As, intOrBool T = true) (hp : ptypes O v = some As)
-    (hs : ∀ n xs r, O.have_types P noEnv xs As = true → apply O P n v xs = .Ok r →
+    (hs : ∀ n xs r, O.have_types P noEnv xs As = true → apply O P true n v xs = .Ok r →
       scalar r = true) : SafeClass O P v := by
   refine ⟨As, hA, hp, fun w hw => ⟨(same_ptypes hO (intOrBool_base hA) hw).1 hp,
     fun xs hxs r => ⟨fun ⟨n, h⟩ => ⟨n, ?_⟩, fun ⟨n, h⟩ => ⟨n, ?_⟩⟩⟩⟩
@@ -130,7 +130,7 @@ theorem safeClass_lam (hO : O.Sound) (hR : O.Respects) {Γ : List (Id × Ty)} {T
     (hpi : ∀ T ∈ param_types ps, intOrBool T = true)
     (hpe : erase_all (param_types ps) = erase_all Ts)
     (hU : ibTy (ibCtx (param_ids ps) Ts ++ Γ) b = some (baseTy U))
-    (hE : IBEnv Γ vs) (hF : IBFEnv O P Γ vs) (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T)) :
+    (hE : IBEnv Γ vs) (hF : IBFEnv O O.answer P Γ vs) (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T)) :
     SafeClass O P (.ClosureV ps b (.Env [] vs)) := by
   have hA : ∀ T ∈ erase_all (param_types ps), intOrBool T = true := ib_erase_all _ hpi
   refine safeClass_of_scalar hO hR hA (by simp [ptypes, env_types, resolve_all_empty hO]) ?_
@@ -144,7 +144,7 @@ theorem safeClass_lam (hO : O.Sound) (hR : O.Respects) {Γ : List (Id × Ty)} {T
   · rename_i bs hbs
     have hpv := eval_primTy hU (ibEnv_bindV hE (ibv_baseTy hA hib) hbs)
       (ibfEnv_bind hF hTs (by rw [(List.Forall₂.length_eq hib).symm, eraseAll_length])
-        hbs) hr
+        hbs) (by rw [eval_with_answer]; exact hr)
     generalize baseTy U = B at hpv
     cases B <;> cases r <;> simp_all [IBV, scalar]
   · cases hr

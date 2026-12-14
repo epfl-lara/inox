@@ -23,8 +23,8 @@ outside the semantics.
 
 ## Evaluation with fuel
 
-Evaluation is a function `eval P fuel env e` of a program `P`, an amount of
-fuel, an environment `env` that gives values to the free variables, and an
+Evaluation is a function `eval P guarded fuel env e` of a program `P`, whether
+it is guarded, an amount of fuel, an environment `env` that gives values to the free variables, and an
 expression `e`. Its result is one of:
 
 - `(Ok v)`: `e` evaluates to the value `v`;
@@ -434,7 +434,7 @@ parameters, to the type arguments as written in the caller's environment
 variables other than their parameters.
 
 ```inox-sem
-(define (call (P Program) (fuel Int) (f Id) (tps (List Type)) (tenv (List TypeBinding)) (vs (List Value))) (Result Value)
+(define (call (P Program) (guarded Bool) (fuel Int) (f Id) (tps (List Type)) (tenv (List TypeBinding)) (vs (List Value))) (Result Value)
   (if (<= fuel 0)
     (OutOfFuel)
     (match P
@@ -443,7 +443,7 @@ variables other than their parameters.
           (match fd
             ((FunDef _ tparams params body)
               (let! ((bs (bind-all params vs)))
-                (eval P (- fuel 1) (Env (bind-types tparams tps tenv) bs) body)))))))))
+                (eval P guarded (- fuel 1) (Env (bind-types tparams tps tenv) bs) body)))))))))
 ```
 
 ## Evaluation
@@ -453,25 +453,25 @@ of a call are evaluated from left to right, and `And`, `Or` and `Implies`
 evaluate their operands only as far as they need.
 
 ```inox-sem
-(define (eval (P Program) (fuel Int) (env Env) (e Expr)) (Result Value)
+(define (eval (P Program) (guarded Bool) (fuel Int) (env Env) (e Expr)) (Result Value)
   :cases e)
 
-(define (eval-list (P Program) (fuel Int) (env Env) (es (List Expr))) (Result (List Value))
+(define (eval-list (P Program) (guarded Bool) (fuel Int) (env Env) (es (List Expr))) (Result (List Value))
   (match es
     ((Nil) (Ok (Nil)))
     ((Cons e rest)
-      (let! ((v (eval P fuel env e))
-             (vs (eval-list P fuel env rest)))
+      (let! ((v (eval P guarded fuel env e))
+             (vs (eval-list P guarded fuel env rest)))
         (Ok (Cons v vs))))))
 
-(define (eval-int (P Program) (fuel Int) (env Env) (e Expr)) (Result Int)
-  (let! ((v (eval P fuel env e)))
+(define (eval-int (P Program) (guarded Bool) (fuel Int) (env Env) (e Expr)) (Result Int)
+  (let! ((v (eval P guarded fuel env e)))
     (match v
       ((IntV i) (Ok i))
       (_ (Stuck)))))
 
-(define (eval-bool (P Program) (fuel Int) (env Env) (e Expr)) (Result Bool)
-  (let! ((v (eval P fuel env e)))
+(define (eval-bool (P Program) (guarded Bool) (fuel Int) (env Env) (e Expr)) (Result Bool)
+  (let! ((v (eval P guarded fuel env e)))
     (match v
       ((BoolV b) (Ok b))
       (_ (Stuck)))))
@@ -493,16 +493,16 @@ Variables, literals, `let`, `if`, `assume` and `error`:
   (Ok (UnitV)))
 
 (case eval (Let x value body)
-  (let! ((v (eval P fuel env value)))
-    (eval P fuel (env-bind env x v) body)))
+  (let! ((v (eval P guarded fuel env value)))
+    (eval P guarded fuel (env-bind env x v) body)))
 
 (case eval (IfExpr cond thenn elze)
-  (let! ((b (eval-bool P fuel env cond)))
-    (if b (eval P fuel env thenn) (eval P fuel env elze))))
+  (let! ((b (eval-bool P guarded fuel env cond)))
+    (if b (eval P guarded fuel env thenn) (eval P guarded fuel env elze))))
 
 (case eval (Assume pred body)
-  (let! ((b (eval-bool P fuel env pred)))
-    (if b (eval P fuel env body) (Stuck))))
+  (let! ((b (eval-bool P guarded fuel env pred)))
+    (if b (eval P guarded fuel env body) (Stuck))))
 
 (case eval (Error)
   (Stuck))
@@ -512,8 +512,8 @@ A function call evaluates its arguments, then the call (see Calls above).
 
 ```inox-sem
 (case eval (FunctionInvocation f tps args)
-  (let! ((vs (eval-list P fuel env args)))
-    (call P fuel f tps (env-types env) vs)))
+  (let! ((vs (eval-list P guarded fuel env args)))
+    (call P guarded fuel f tps (env-types env) vs)))
 ```
 
 Building a value of a sort that has an invariant calls the invariant on it,
@@ -527,10 +527,10 @@ does.
 
 ```inox-sem
 (case eval (ADT c tps args)
-  (let! ((vs (eval-list P fuel env args)))
-    (construct P fuel env c tps vs)))
+  (let! ((vs (eval-list P guarded fuel env args)))
+    (construct P guarded fuel env c tps vs)))
 
-(define (construct (P Program) (fuel Int) (env Env) (c Id) (tps (List Type)) (vs (List Value))) (Result Value)
+(define (construct (P Program) (guarded Bool) (fuel Int) (env Env) (c Id) (tps (List Type)) (vs (List Value))) (Result Value)
   (match P
     ((Program _ cs ss _ _ _)
       (let! ((k (lookup-ctor cs c)))
@@ -540,7 +540,7 @@ does.
               (match srt
                 ((Sort _ _ (None) _) (Ok (ADTV c (erase-all (resolve-all (env-types env) tps)) vs)))
                 ((Sort _ _ (Some inv) _)
-                  (let! ((holds (call P fuel inv tps (env-types env)
+                  (let! ((holds (call P guarded fuel inv tps (env-types env)
                                   (Cons (ADTV c (erase-all (resolve-all (env-types env) tps)) vs) (Nil)))))
                     (match holds
                       ((BoolV true) (Ok (ADTV c (erase-all (resolve-all (env-types env) tps)) vs)))
@@ -549,13 +549,13 @@ does.
                       (_ (Stuck)))))))))))))
 
 (case eval (IsConstructor adt c)
-  (let! ((v (eval P fuel env adt)))
+  (let! ((v (eval P guarded fuel env adt)))
     (match v
       ((ADTV d _ _) (Ok (BoolV (= c d))))
       (_ (Stuck)))))
 
 (case eval (ADTSelector adt sel)
-  (let! ((v (eval P fuel env adt)))
+  (let! ((v (eval P guarded fuel env adt)))
     (match v
       ((ADTV c _ vs)
         (match P
@@ -632,7 +632,7 @@ environment of type parameters where it was built.
     ((ADTV d _ ys)
       (match (sort-equality P c)
         ((Some f)
-          (let! ((r (call P fuel f tps (Nil) (Cons a (Cons b (Nil))))))
+          (let! ((r (call P false fuel f tps (Nil) (Cons a (Cons b (Nil))))))
             (match r
               ((BoolV same) (Ok same))
               (_ (Stuck)))))
@@ -692,8 +692,8 @@ environment of type parameters where it was built.
             (if same (values-eq P fuel xr yr) (Ok false))))))))
 
 (case eval (Equals lhs rhs)
-  (let! ((a (eval P fuel env lhs))
-         (b (eval P fuel env rhs))
+  (let! ((a (eval P guarded fuel env lhs))
+         (b (eval P guarded fuel env rhs))
          (same (value-eq P fuel a b)))
     (Ok (BoolV same))))
 ```
@@ -701,32 +701,32 @@ environment of type parameters where it was built.
 The Boolean connectives:
 
 ```inox-sem
-(define (eval-and (P Program) (fuel Int) (env Env) (es (List Expr))) (Result Value)
+(define (eval-and (P Program) (guarded Bool) (fuel Int) (env Env) (es (List Expr))) (Result Value)
   (match es
     ((Nil) (Ok (BoolV true)))
     ((Cons e rest)
-      (let! ((b (eval-bool P fuel env e)))
-        (if b (eval-and P fuel env rest) (Ok (BoolV false)))))))
+      (let! ((b (eval-bool P guarded fuel env e)))
+        (if b (eval-and P guarded fuel env rest) (Ok (BoolV false)))))))
 
-(define (eval-or (P Program) (fuel Int) (env Env) (es (List Expr))) (Result Value)
+(define (eval-or (P Program) (guarded Bool) (fuel Int) (env Env) (es (List Expr))) (Result Value)
   (match es
     ((Nil) (Ok (BoolV false)))
     ((Cons e rest)
-      (let! ((b (eval-bool P fuel env e)))
-        (if b (Ok (BoolV true)) (eval-or P fuel env rest))))))
+      (let! ((b (eval-bool P guarded fuel env e)))
+        (if b (Ok (BoolV true)) (eval-or P guarded fuel env rest))))))
 
 (case eval (And es)
-  (eval-and P fuel env es))
+  (eval-and P guarded fuel env es))
 
 (case eval (Or es)
-  (eval-or P fuel env es))
+  (eval-or P guarded fuel env es))
 
 (case eval (Implies lhs rhs)
-  (let! ((a (eval-bool P fuel env lhs)))
-    (if a (let! ((b (eval-bool P fuel env rhs))) (Ok (BoolV b))) (Ok (BoolV true)))))
+  (let! ((a (eval-bool P guarded fuel env lhs)))
+    (if a (let! ((b (eval-bool P guarded fuel env rhs))) (Ok (BoolV b))) (Ok (BoolV true)))))
 
 (case eval (Not expr)
-  (let! ((a (eval-bool P fuel env expr)))
+  (let! ((a (eval-bool P guarded fuel env expr)))
     (Ok (BoolV (not a)))))
 ```
 
@@ -757,19 +757,19 @@ its environment extended with its parameters, with one less fuel.
 (case eval (Lambda params body)
   (Ok (ClosureV params body (capture env e))))
 
-(define (apply (P Program) (fuel Int) (f Value) (vs (List Value))) (Result Value)
+(define (apply (P Program) (guarded Bool) (fuel Int) (f Value) (vs (List Value))) (Result Value)
   (match f
     ((ClosureV params body (Env tys vars))
       (if (<= fuel 0)
         (OutOfFuel)
         (let! ((bs (bind-all (param-ids params) vs)))
-          (eval P (- fuel 1) (Env tys (append-env bs vars)) body))))
+          (eval P guarded (- fuel 1) (Env tys (append-env bs vars)) body))))
     (_ (Stuck))))
 
 (case eval (Application callee args)
-  (let! ((f (eval P fuel env callee))
-         (vs (eval-list P fuel env args)))
-    (apply P fuel f vs)))
+  (let! ((f (eval P guarded fuel env callee))
+         (vs (eval-list P guarded fuel env args)))
+    (apply P guarded fuel f vs)))
 
 (define (append-env (bs (List Binding)) (env (List Binding))) (List Binding)
   (match bs
@@ -783,11 +783,11 @@ its environment extended with its parameters, with one less fuel.
 
 ```inox-sem
 (case eval (Tuple es)
-  (let! ((vs (eval-list P fuel env es)))
+  (let! ((vs (eval-list P guarded fuel env es)))
     (Ok (TupleV vs))))
 
 (case eval (TupleSelect tuple i)
-  (let! ((t (eval P fuel env tuple)))
+  (let! ((t (eval P guarded fuel env tuple)))
     (match t
       ((TupleV vs) (nth vs i))
       (_ (Stuck)))))
@@ -1011,47 +1011,47 @@ remainders are the dividend.
     (Ok (not lt))))
 
 (case eval (Plus lhs rhs)
-  (let! ((a (eval P fuel env lhs)) (b (eval P fuel env rhs)))
+  (let! ((a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)))
     (arith-plus a b)))
 
 (case eval (Minus lhs rhs)
-  (let! ((a (eval P fuel env lhs)) (b (eval P fuel env rhs)))
+  (let! ((a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)))
     (arith-minus a b)))
 
 (case eval (UMinus expr)
-  (let! ((a (eval P fuel env expr)))
+  (let! ((a (eval P guarded fuel env expr)))
     (arith-neg a)))
 
 (case eval (Times lhs rhs)
-  (let! ((a (eval P fuel env lhs)) (b (eval P fuel env rhs)))
+  (let! ((a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)))
     (arith-times a b)))
 
 (case eval (Division lhs rhs)
-  (let! ((a (eval P fuel env lhs)) (b (eval P fuel env rhs)))
+  (let! ((a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)))
     (arith-div a b)))
 
 (case eval (Remainder lhs rhs)
-  (let! ((a (eval P fuel env lhs)) (b (eval P fuel env rhs)))
+  (let! ((a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)))
     (arith-rem a b)))
 
 (case eval (Modulo lhs rhs)
-  (let! ((a (eval P fuel env lhs)) (b (eval P fuel env rhs)))
+  (let! ((a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)))
     (arith-mod a b)))
 
 (case eval (LessThan lhs rhs)
-  (let! ((a (eval P fuel env lhs)) (b (eval P fuel env rhs)) (r (arith-lt a b)))
+  (let! ((a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)) (r (arith-lt a b)))
     (Ok (BoolV r))))
 
 (case eval (GreaterThan lhs rhs)
-  (let! ((a (eval P fuel env lhs)) (b (eval P fuel env rhs)) (r (arith-lt b a)))
+  (let! ((a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)) (r (arith-lt b a)))
     (Ok (BoolV r))))
 
 (case eval (LessEquals lhs rhs)
-  (let! ((a (eval P fuel env lhs)) (b (eval P fuel env rhs)) (r (arith-le a b)))
+  (let! ((a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)) (r (arith-le a b)))
     (Ok (BoolV r))))
 
 (case eval (GreaterEquals lhs rhs)
-  (let! ((a (eval P fuel env lhs)) (b (eval P fuel env rhs)) (r (arith-le b a)))
+  (let! ((a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)) (r (arith-le b a)))
     (Ok (BoolV r))))
 ```
 
@@ -1095,33 +1095,33 @@ and zero-extend an unsigned one.
     (_ (Stuck))))
 
 (case eval (BVNot expr)
-  (let! ((a (eval P fuel env expr)))
+  (let! ((a (eval P guarded fuel env expr)))
     (match a
       ((BVV s w x) (Ok (BVV s w (- (- (pow2 w) 1) x))))
       (_ (Stuck)))))
 
 (case eval (BVAnd lhs rhs)
-  (let! ((a (eval P fuel env lhs)) (b (eval P fuel env rhs)))
+  (let! ((a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)))
     (bv-binary (AndOp) a b)))
 
 (case eval (BVOr lhs rhs)
-  (let! ((a (eval P fuel env lhs)) (b (eval P fuel env rhs)))
+  (let! ((a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)))
     (bv-binary (OrOp) a b)))
 
 (case eval (BVXor lhs rhs)
-  (let! ((a (eval P fuel env lhs)) (b (eval P fuel env rhs)))
+  (let! ((a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)))
     (bv-binary (XorOp) a b)))
 
 (case eval (BVShiftLeft lhs rhs)
-  (let! ((a (eval P fuel env lhs)) (b (eval P fuel env rhs)))
+  (let! ((a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)))
     (bv-binary (ShiftLeftOp) a b)))
 
 (case eval (BVAShiftRight lhs rhs)
-  (let! ((a (eval P fuel env lhs)) (b (eval P fuel env rhs)))
+  (let! ((a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)))
     (bv-binary (AShiftRightOp) a b)))
 
 (case eval (BVLShiftRight lhs rhs)
-  (let! ((a (eval P fuel env lhs)) (b (eval P fuel env rhs)))
+  (let! ((a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)))
     (bv-binary (LShiftRightOp) a b)))
 
 (define (bv-cast (a Value) (v Int)) (Result Value)
@@ -1130,33 +1130,33 @@ and zero-extend an unsigned one.
     (_ (Stuck))))
 
 (case eval (BVNarrowingCast expr w)
-  (let! ((a (eval P fuel env expr)))
+  (let! ((a (eval P guarded fuel env expr)))
     (bv-cast a w)))
 
 (case eval (BVWideningCast expr w)
-  (let! ((a (eval P fuel env expr)))
+  (let! ((a (eval P guarded fuel env expr)))
     (bv-cast a w)))
 
 (case eval (BVUnsignedToSigned expr)
-  (let! ((a (eval P fuel env expr)))
+  (let! ((a (eval P guarded fuel env expr)))
     (match a
       ((BVV false w x) (Ok (BVV true w x)))
       (_ (Stuck)))))
 
 (case eval (BVSignedToUnsigned expr)
-  (let! ((a (eval P fuel env expr)))
+  (let! ((a (eval P guarded fuel env expr)))
     (match a
       ((BVV true w x) (Ok (BVV false w x)))
       (_ (Stuck)))))
 
 (case eval (BVToInt expr)
-  (let! ((a (eval P fuel env expr)))
+  (let! ((a (eval P guarded fuel env expr)))
     (match a
       ((BVV s w x) (Ok (IntV (bv-int s w x))))
       (_ (Stuck)))))
 
 (case eval (IntToBV w s expr)
-  (let! ((i (eval-int P fuel env expr)))
+  (let! ((i (eval-int P guarded fuel env expr)))
     (Ok (bv s w i))))
 ```
 
@@ -1486,8 +1486,8 @@ stuck.
 ```
 
 ```inox-sem
-(define (eval-rm (P Program) (fuel Int) (env Env) (e Expr)) (Result RoundingMode)
-  (let! ((v (eval P fuel env e)))
+(define (eval-rm (P Program) (guarded Bool) (fuel Int) (env Env) (e Expr)) (Result RoundingMode)
+  (let! ((v (eval P guarded fuel env e)))
     (match v
       ((RoundingModeV rm) (Ok rm))
       (_ (Stuck)))))
@@ -1582,50 +1582,50 @@ stuck.
   (Ok (RoundingModeV (RTZ))))
 
 (case eval (FPEquals lhs rhs)
-  (let! ((a (eval P fuel env lhs)) (b (eval P fuel env rhs)))
+  (let! ((a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)))
     (fp-rel (FPEqRel) a b)))
 
 (case eval (FPAdd rm lhs rhs)
-  (let! ((m (eval-rm P fuel env rm)) (a (eval P fuel env lhs)) (b (eval P fuel env rhs)))
+  (let! ((m (eval-rm P guarded fuel env rm)) (a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)))
     (fp-binary (FPAddOp) m a b)))
 
 (case eval (FPSub rm lhs rhs)
-  (let! ((m (eval-rm P fuel env rm)) (a (eval P fuel env lhs)) (b (eval P fuel env rhs)))
+  (let! ((m (eval-rm P guarded fuel env rm)) (a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)))
     (fp-binary (FPSubOp) m a b)))
 
 (case eval (FPMul rm lhs rhs)
-  (let! ((m (eval-rm P fuel env rm)) (a (eval P fuel env lhs)) (b (eval P fuel env rhs)))
+  (let! ((m (eval-rm P guarded fuel env rm)) (a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)))
     (fp-binary (FPMulOp) m a b)))
 
 (case eval (FPDiv rm lhs rhs)
-  (let! ((m (eval-rm P fuel env rm)) (a (eval P fuel env lhs)) (b (eval P fuel env rhs)))
+  (let! ((m (eval-rm P guarded fuel env rm)) (a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)))
     (fp-binary (FPDivOp) m a b)))
 
 (case eval (FPMin lhs rhs)
-  (let! ((a (eval P fuel env lhs)) (b (eval P fuel env rhs)))
+  (let! ((a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)))
     (fp-binary (FPMinOp) (RNE) a b)))
 
 (case eval (FPMax lhs rhs)
-  (let! ((a (eval P fuel env lhs)) (b (eval P fuel env rhs)))
+  (let! ((a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)))
     (fp-binary (FPMaxOp) (RNE) a b)))
 
 (case eval (FPUMinus expr)
-  (let! ((a (eval P fuel env expr)))
+  (let! ((a (eval P guarded fuel env expr)))
     (match a
       ((FPV e s x) (Ok (FPV e s (fp-neg e s x))))
       (_ (Stuck)))))
 
 (case eval (FPAbs expr)
-  (let! ((a (eval P fuel env expr)))
+  (let! ((a (eval P guarded fuel env expr)))
     (match a
       ((FPV e s x) (Ok (FPV e s (fp-abs e s x))))
       (_ (Stuck)))))
 
 (case eval (FPFMA rm e1 e2 e3)
-  (let! ((m (eval-rm P fuel env rm))
-         (a (eval P fuel env e1))
-         (b (eval P fuel env e2))
-         (c (eval P fuel env e3)))
+  (let! ((m (eval-rm P guarded fuel env rm))
+         (a (eval P guarded fuel env e1))
+         (b (eval P guarded fuel env e2))
+         (c (eval P guarded fuel env e3)))
     (match a
       ((FPV e s x)
         (match b
@@ -1640,31 +1640,31 @@ stuck.
       (_ (Stuck)))))
 
 (case eval (FPRound rm expr)
-  (let! ((m (eval-rm P fuel env rm)) (a (eval P fuel env expr)))
+  (let! ((m (eval-rm P guarded fuel env rm)) (a (eval P guarded fuel env expr)))
     (match a
       ((FPV e s x) (Ok (FPV e s (fp-round-integral m e s x))))
       (_ (Stuck)))))
 
 (case eval (Sqrt rm expr)
-  (let! ((m (eval-rm P fuel env rm)) (a (eval P fuel env expr)))
+  (let! ((m (eval-rm P guarded fuel env rm)) (a (eval P guarded fuel env expr)))
     (match a
       ((FPV e s x) (Ok (FPV e s (fp-sqrt m e s x))))
       (_ (Stuck)))))
 
 (case eval (FPCast e s rm expr)
-  (let! ((m (eval-rm P fuel env rm))
-         (a (eval P fuel env expr))
+  (let! ((m (eval-rm P guarded fuel env rm))
+         (a (eval P guarded fuel env expr))
          (x (fp-cast m e s a)))
     (Ok (FPV e s x))))
 
 (case eval (FPFromBinary e s expr)
-  (let! ((a (eval P fuel env expr)))
+  (let! ((a (eval P guarded fuel env expr)))
     (match a
       ((BVV _ w x) (if (= w (+ e s)) (Ok (FPV e s (fp-canonical e s x))) (Stuck)))
       (_ (Stuck)))))
 
 (case eval (FPToBV w sg rm expr)
-  (let! ((m (eval-rm P fuel env rm)) (a (eval P fuel env expr)))
+  (let! ((m (eval-rm P guarded fuel env rm)) (a (eval P guarded fuel env expr)))
     (match a
       ((FPV e s x)
         (let ((lo (if sg (- 0 (pow2 (- w 1))) 0))
@@ -1673,7 +1673,7 @@ stuck.
       (_ (Stuck)))))
 
 (case eval (FPToReal expr)
-  (let! ((a (eval P fuel env expr)))
+  (let! ((a (eval P guarded fuel env expr)))
     (match a
       ((FPV e s x)
         (if (or (fp-nan e s x) (fp-inf e s x))
@@ -1682,41 +1682,41 @@ stuck.
       (_ (Stuck)))))
 
 (case eval (FPLessThan lhs rhs)
-  (let! ((a (eval P fuel env lhs)) (b (eval P fuel env rhs)))
+  (let! ((a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)))
     (fp-rel (FPLtRel) a b)))
 
 (case eval (FPGreaterThan lhs rhs)
-  (let! ((a (eval P fuel env lhs)) (b (eval P fuel env rhs)))
+  (let! ((a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)))
     (fp-rel (FPLtRel) b a)))
 
 (case eval (FPLessEquals lhs rhs)
-  (let! ((a (eval P fuel env lhs)) (b (eval P fuel env rhs)))
+  (let! ((a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)))
     (fp-rel (FPLeRel) a b)))
 
 (case eval (FPGreaterEquals lhs rhs)
-  (let! ((a (eval P fuel env lhs)) (b (eval P fuel env rhs)))
+  (let! ((a (eval P guarded fuel env lhs)) (b (eval P guarded fuel env rhs)))
     (fp-rel (FPLeRel) b a)))
 
 (case eval (FPIsZero expr)
-  (let! ((a (eval P fuel env expr))) (fp-class (ZeroClass) a)))
+  (let! ((a (eval P guarded fuel env expr))) (fp-class (ZeroClass) a)))
 
 (case eval (FPIsInfinite expr)
-  (let! ((a (eval P fuel env expr))) (fp-class (InfiniteClass) a)))
+  (let! ((a (eval P guarded fuel env expr))) (fp-class (InfiniteClass) a)))
 
 (case eval (FPIsNaN expr)
-  (let! ((a (eval P fuel env expr))) (fp-class (NaNClass) a)))
+  (let! ((a (eval P guarded fuel env expr))) (fp-class (NaNClass) a)))
 
 (case eval (FPIsNegative expr)
-  (let! ((a (eval P fuel env expr))) (fp-class (NegativeClass) a)))
+  (let! ((a (eval P guarded fuel env expr))) (fp-class (NegativeClass) a)))
 
 (case eval (FPIsPositive expr)
-  (let! ((a (eval P fuel env expr))) (fp-class (PositiveClass) a)))
+  (let! ((a (eval P guarded fuel env expr))) (fp-class (PositiveClass) a)))
 
 (case eval (FPIsNormal expr)
-  (let! ((a (eval P fuel env expr))) (fp-class (NormalClass) a)))
+  (let! ((a (eval P guarded fuel env expr))) (fp-class (NormalClass) a)))
 
 (case eval (FPIsSubnormal expr)
-  (let! ((a (eval P fuel env expr))) (fp-class (SubnormalClass) a)))
+  (let! ((a (eval P guarded fuel env expr))) (fp-class (SubnormalClass) a)))
 ```
 
 ### Strings
@@ -1750,26 +1750,26 @@ empty string when `start` is out of bounds or `end` isn't after it.
       ((Nil) (Nil))
       ((Cons _ rest) (drop (- n 1) rest)))))
 
-(define (eval-string (P Program) (fuel Int) (env Env) (e Expr)) (Result (List Int))
-  (let! ((v (eval P fuel env e)))
+(define (eval-string (P Program) (guarded Bool) (fuel Int) (env Env) (e Expr)) (Result (List Int))
+  (let! ((v (eval P guarded fuel env e)))
     (match v
       ((StringV cs) (Ok cs))
       (_ (Stuck)))))
 
 (case eval (StringConcat lhs rhs)
-  (let! ((a (eval-string P fuel env lhs)) (b (eval-string P fuel env rhs)))
+  (let! ((a (eval-string P guarded fuel env lhs)) (b (eval-string P guarded fuel env rhs)))
     (Ok (StringV (append-chars a b)))))
 
 (case eval (SubString expr start end)
-  (let! ((cs (eval-string P fuel env expr))
-         (b (eval-int P fuel env start))
-         (c (eval-int P fuel env end)))
+  (let! ((cs (eval-string P guarded fuel env expr))
+         (b (eval-int P guarded fuel env start))
+         (c (eval-int P guarded fuel env end)))
     (if (or (< b 0) (<= c b))
       (Ok (StringV (Nil)))
       (Ok (StringV (take (- c b) (drop b cs)))))))
 
 (case eval (StringLength expr)
-  (let! ((cs (eval-string P fuel env expr)))
+  (let! ((cs (eval-string P guarded fuel env expr)))
     (Ok (IntV (length cs)))))
 ```
 
@@ -1837,8 +1837,8 @@ operand. Equality doesn't look at them.
              (zs (set-filter P fuel rest ys keep)))
         (if (= in keep) (Ok (Cons x zs)) (Ok zs))))))
 
-(define (eval-set (P Program) (fuel Int) (env Env) (e Expr)) (Result Value)
-  (let! ((v (eval P fuel env e)))
+(define (eval-set (P Program) (guarded Bool) (fuel Int) (env Env) (e Expr)) (Result Value)
+  (let! ((v (eval P guarded fuel env e)))
     (match v
       ((SetV _ _) (Ok v))
       (_ (Stuck)))))
@@ -1854,43 +1854,43 @@ operand. Equality doesn't look at them.
     (_ v)))
 
 (case eval (FiniteSet es base)
-  (let! ((vs (eval-list P fuel env es))
+  (let! ((vs (eval-list P guarded fuel env es))
          (xs (set-insert-all P fuel (Nil) vs)))
     (Ok (SetV (resolve (env-types env) base) xs))))
 
 (case eval (SetAdd set elem)
-  (let! ((s (eval-set P fuel env set))
-         (v (eval P fuel env elem))
+  (let! ((s (eval-set P guarded fuel env set))
+         (v (eval P guarded fuel env elem))
          (ys (set-insert P fuel (set-elems s) v)))
     (Ok (set-with s ys))))
 
 (case eval (ElementOfSet elem set)
-  (let! ((v (eval P fuel env elem))
-         (s (eval-set P fuel env set))
+  (let! ((v (eval P guarded fuel env elem))
+         (s (eval-set P guarded fuel env set))
          (in (set-contains P fuel (set-elems s) v)))
     (Ok (BoolV in))))
 
 (case eval (SubsetOf lhs rhs)
-  (let! ((s (eval-set P fuel env lhs))
-         (u (eval-set P fuel env rhs))
+  (let! ((s (eval-set P guarded fuel env lhs))
+         (u (eval-set P guarded fuel env rhs))
          (sub (subset P fuel (set-elems s) (set-elems u))))
     (Ok (BoolV sub))))
 
 (case eval (SetIntersection lhs rhs)
-  (let! ((s (eval-set P fuel env lhs))
-         (u (eval-set P fuel env rhs))
+  (let! ((s (eval-set P guarded fuel env lhs))
+         (u (eval-set P guarded fuel env rhs))
          (zs (set-filter P fuel (set-elems s) (set-elems u) true)))
     (Ok (set-with s zs))))
 
 (case eval (SetUnion lhs rhs)
-  (let! ((s (eval-set P fuel env lhs))
-         (u (eval-set P fuel env rhs))
+  (let! ((s (eval-set P guarded fuel env lhs))
+         (u (eval-set P guarded fuel env rhs))
          (zs (set-insert-all P fuel (set-elems s) (set-elems u))))
     (Ok (set-with s zs))))
 
 (case eval (SetDifference lhs rhs)
-  (let! ((s (eval-set P fuel env lhs))
-         (u (eval-set P fuel env rhs))
+  (let! ((s (eval-set P guarded fuel env lhs))
+         (u (eval-set P guarded fuel env rhs))
          (zs (set-filter P fuel (set-elems s) (set-elems u) false)))
     (Ok (set-with s zs))))
 ```
@@ -1959,8 +1959,8 @@ smaller one, and the difference subtracts them.
       (let! ((m (bag-get P fuel ys x)))
         (if (= n m) (sub-bag P fuel rest ys) (Ok false))))))
 
-(define (eval-bag (P Program) (fuel Int) (env Env) (e Expr)) (Result Value)
-  (let! ((v (eval P fuel env e)))
+(define (eval-bag (P Program) (guarded Bool) (fuel Int) (env Env) (e Expr)) (Result Value)
+  (let! ((v (eval P guarded fuel env e)))
     (match v
       ((BagV _ _) (Ok v))
       (_ (Stuck)))))
@@ -1975,47 +1975,47 @@ smaller one, and the difference subtracts them.
     ((BagV base _) (BagV base xs))
     (_ v)))
 
-(define (eval-bag-entries (P Program) (fuel Int) (env Env) (acc (List BagEntry)) (es (List ExprPair))) (Result (List BagEntry))
+(define (eval-bag-entries (P Program) (guarded Bool) (fuel Int) (env Env) (acc (List BagEntry)) (es (List ExprPair))) (Result (List BagEntry))
   (match es
     ((Nil) (Ok acc))
     ((Cons (ExprPair k c) rest)
-      (let! ((v (eval P fuel env k))
-             (n (eval-int P fuel env c))
+      (let! ((v (eval P guarded fuel env k))
+             (n (eval-int P guarded fuel env c))
              (acc2 (bag-set P fuel acc v n)))
-        (eval-bag-entries P fuel env acc2 rest)))))
+        (eval-bag-entries P guarded fuel env acc2 rest)))))
 
 (case eval (FiniteBag es base)
-  (let! ((xs (eval-bag-entries P fuel env (Nil) es)))
+  (let! ((xs (eval-bag-entries P guarded fuel env (Nil) es)))
     (Ok (BagV (resolve (env-types env) base) xs))))
 
 (case eval (BagAdd bag elem)
-  (let! ((b (eval-bag P fuel env bag))
-         (v (eval P fuel env elem))
+  (let! ((b (eval-bag P guarded fuel env bag))
+         (v (eval P guarded fuel env elem))
          (n (bag-get P fuel (bag-entries b) v))
          (ys (bag-set P fuel (bag-entries b) v (+ n 1))))
     (Ok (bag-with b ys))))
 
 (case eval (MultiplicityInBag elem bag)
-  (let! ((v (eval P fuel env elem))
-         (b (eval-bag P fuel env bag))
+  (let! ((v (eval P guarded fuel env elem))
+         (b (eval-bag P guarded fuel env bag))
          (n (bag-get P fuel (bag-entries b) v)))
     (Ok (IntV n))))
 
 (case eval (BagIntersection lhs rhs)
-  (let! ((b (eval-bag P fuel env lhs))
-         (c (eval-bag P fuel env rhs))
+  (let! ((b (eval-bag P guarded fuel env lhs))
+         (c (eval-bag P guarded fuel env rhs))
          (zs (bag-merge P fuel (IntersectionOp) (Nil) (bag-entries b) (bag-entries c))))
     (Ok (bag-with b zs))))
 
 (case eval (BagUnion lhs rhs)
-  (let! ((b (eval-bag P fuel env lhs))
-         (c (eval-bag P fuel env rhs))
+  (let! ((b (eval-bag P guarded fuel env lhs))
+         (c (eval-bag P guarded fuel env rhs))
          (zs (bag-add-all P fuel (bag-entries b) (bag-entries c))))
     (Ok (bag-with b zs))))
 
 (case eval (BagDifference lhs rhs)
-  (let! ((b (eval-bag P fuel env lhs))
-         (c (eval-bag P fuel env rhs))
+  (let! ((b (eval-bag P guarded fuel env lhs))
+         (c (eval-bag P guarded fuel env rhs))
          (zs (bag-merge P fuel (DifferenceOp) (Nil) (bag-entries b) (bag-entries c))))
     (Ok (bag-with b zs))))
 ```
@@ -2072,31 +2072,31 @@ others, and the default, from the second.
              (acc2 (map-put P fuel acc k v)))
         (map-take P fuel acc2 rest xs d)))))
 
-(define (eval-map-entries (P Program) (fuel Int) (env Env) (acc (List MapEntry)) (es (List ExprPair))) (Result (List MapEntry))
+(define (eval-map-entries (P Program) (guarded Bool) (fuel Int) (env Env) (acc (List MapEntry)) (es (List ExprPair))) (Result (List MapEntry))
   (match es
     ((Nil) (Ok acc))
     ((Cons (ExprPair k v) rest)
-      (let! ((kv (eval P fuel env k))
-             (vv (eval P fuel env v))
+      (let! ((kv (eval P guarded fuel env k))
+             (vv (eval P guarded fuel env v))
              (acc2 (map-put P fuel acc kv vv)))
-        (eval-map-entries P fuel env acc2 rest)))))
+        (eval-map-entries P guarded fuel env acc2 rest)))))
 
 (case eval (FiniteMap pairs default kt vt)
-  (let! ((xs (eval-map-entries P fuel env (Nil) pairs))
-         (d (eval P fuel env default)))
+  (let! ((xs (eval-map-entries P guarded fuel env (Nil) pairs))
+         (d (eval P guarded fuel env default)))
     (Ok (MapV (resolve (env-types env) kt) (resolve (env-types env) vt) xs d))))
 
 (case eval (MapApply map key)
-  (let! ((m (eval P fuel env map))
-         (k (eval P fuel env key)))
+  (let! ((m (eval P guarded fuel env map))
+         (k (eval P guarded fuel env key)))
     (match m
       ((MapV _ _ xs d) (map-get P fuel xs k d))
       (_ (Stuck)))))
 
 (case eval (MapUpdated map key value)
-  (let! ((m (eval P fuel env map))
-         (k (eval P fuel env key))
-         (v (eval P fuel env value)))
+  (let! ((m (eval P guarded fuel env map))
+         (k (eval P guarded fuel env key))
+         (v (eval P guarded fuel env value)))
     (match m
       ((MapV kt vt xs d)
         (let! ((ys (map-put P fuel xs k v)))
@@ -2104,9 +2104,9 @@ others, and the default, from the second.
       (_ (Stuck)))))
 
 (case eval (MapMerge mask map1 map2)
-  (let! ((ks (eval-set P fuel env mask))
-         (m1 (eval P fuel env map1))
-         (m2 (eval P fuel env map2)))
+  (let! ((ks (eval-set P guarded fuel env mask))
+         (m1 (eval P guarded fuel env map1))
+         (m2 (eval P guarded fuel env map2)))
     (match m1
       ((MapV _ _ xs d1)
         (match m2
@@ -2211,7 +2211,7 @@ model rather than by the program.
           (if (and (= f g) (= tps us)) (Ok i) (lookup-interpretation rest f tps)))))))
 
 (case eval (UninterpretedCall f tps args)
-  (let! ((vs (eval-list P fuel env args)))
+  (let! ((vs (eval-list P guarded fuel env args)))
     (if (<= fuel 0)
       (OutOfFuel)
       (match P
@@ -2220,7 +2220,7 @@ model rather than by the program.
             (match i
               ((Interpretation _ _ params body)
                 (let! ((bs (bind-all params vs)))
-                  (eval P (- fuel 1) (Env (Nil) bs) body))))))))))
+                  (eval P guarded (- fuel 1) (Env (Nil) bs) body))))))))))
 ```
 
 ### Types
@@ -2438,15 +2438,15 @@ its negation.
 
 (define (holds (P Program) (env Env) (prop Expr)) Bool
   (exists ((fuel Int) (v Value))
-    (and (= (eval P fuel env prop) (Ok v)) (value-holds P v))))
+    (and (= (eval P true fuel env prop) (Ok v)) (value-holds P v))))
 
 (define (invariant-holds (P Program) (f Id) (args (List Type)) (tenv (List TypeBinding)) (v Value)) Bool
   (exists ((fuel Int) (r Value))
-    (and (= (call P fuel f args tenv (Cons v (Nil))) (Ok r)) (value-holds P r))))
+    (and (= (call P true fuel f args tenv (Cons v (Nil))) (Ok r)) (value-holds P r))))
 
 (define (function-has-type (P Program) (env Env) (f Value) (from (List Type)) (to Type)) Bool
   (forall ((vs (List Value)) (fuel Int) (r Value))
-    (or (not (= (apply P fuel f vs) (Ok r)))
+    (or (not (= (apply P true fuel f vs) (Ok r)))
       (and
         (or (not (have-shapes P env vs (erase-all from))) (has-shape P env r (erase to)))
         (and (or (not (have-types P env vs (erase-all from))) (has-type P env r (erase to)))
@@ -2454,7 +2454,7 @@ its negation.
 
 (define (pi-has-type (P Program) (env Env) (f Value) (ps (List Param)) (to Type)) Bool
   (forall ((vs (List Value)) (fuel Int) (r Value) (bs (List Binding)))
-    (or (not (and (= (bind-all (param-ids ps) vs) (Ok bs)) (= (apply P fuel f vs) (Ok r))))
+    (or (not (and (= (bind-all (param-ids ps) vs) (Ok bs)) (= (apply P true fuel f vs) (Ok r))))
       (and
         (or (not (have-shapes P env vs (erase-params ps))) (has-shape P env r (erase to)))
         (and
@@ -2469,7 +2469,7 @@ its negation.
     ((Program _ _ _ _ _ (TotalFunctions))
       (forall ((vs (List Value)))
         (or (not (have-types P env vs from))
-          (exists ((fuel Int) (r Value)) (= (apply P fuel f vs) (Ok r))))))))
+          (exists ((fuel Int) (r Value)) (= (apply P true fuel f vs) (Ok r))))))))
 
 ;; under `TotalFunctions`, `f` has a value on every input of the types of the parameters `ps`
 (define (pi-terminates (P Program) (env Env) (f Value) (ps (List Param))) Bool
@@ -2478,7 +2478,7 @@ its negation.
     ((Program _ _ _ _ _ (TotalFunctions))
       (forall ((vs (List Value)))
         (or (not (params-have-types P env vs ps))
-          (exists ((fuel Int) (r Value)) (= (apply P fuel f vs) (Ok r))))))))
+          (exists ((fuel Int) (r Value)) (= (apply P true fuel f vs) (Ok r))))))))
 
 (define (sigma-has-type (P Program) (env Env) (vs (List Value)) (ps (List Param)) (to Type)) Bool
   (match ps
@@ -2642,7 +2642,7 @@ of itself, negatively.
 
 (define (function-has-shape (P Program) (env Env) (f Value) (from (List Type)) (to Type)) Bool
   (forall ((vs (List Value)) (fuel Int) (r Value))
-    (or (not (= (apply P fuel f vs) (Ok r)))
+    (or (not (= (apply P true fuel f vs) (Ok r)))
       (or (not (have-shapes P env vs from)) (has-shape P env r to)))))
 
 (define (have-shapes (P Program) (env Env) (vs (List Value)) (ts (List Type))) Bool
@@ -2680,8 +2680,22 @@ holds when its body holds for all the values of its parameters' types. The
 operands of the connectives, conditions and equalities on propositions are
 expressions that evaluate to Booleans or to propositions, for some fuel: an
 operand holds when it evaluates to `true`, or to a proposition that holds. An
-assumption of a proposition evaluates its body without deciding the
-proposition, which is a matter of types rather than of evaluation.
+assumption of a proposition evaluates its body where the proposition holds, is
+stuck where it fails, and has no value where it does neither, as Inox reads it,
+when evaluation is guarded; unguarded, it evaluates its body without deciding
+the proposition. It decides the proposition with questions of its own,
+`assumption-holds` and `assumption-fails`, which mean what `holds` and `fails`
+do, of the proposition or of one equivalent to it (see `equiv-value`): the
+questions that evaluation asks are then never those that a type or a
+proposition consults directly, which is what lets the proofs move the latter
+to other environments without touching evaluation. Equivalent propositions
+are then assumed alike, as evaluation can't tell them apart, even where the
+definitions determine whether one of them holds but not the other: two
+equivalent functions whose bodies assume an undetermined proposition are
+equal by their code, not by their behaviour. The questions of types and
+truth evaluate guarded. The
+functions of the oracle that aren't questions (`value-eq` and the others that
+compare values) evaluate unguarded, so that they ask no question.
 
 A proposition has three truth values, as a Boolean expression has: it holds,
 it fails, or it does neither, as an expression evaluates to `true`, to
@@ -2705,9 +2719,9 @@ operands in order, as those of Booleans evaluate them: a conjunction fails
 when an operand fails and those before it hold, and does neither when one
 does neither and those before it hold.
 
-As evaluation never asks whether a proposition holds, the oracle's answers to
-the questions of types are an equation rather than a recursion only through
-types: a refinement holds when its predicate does, and the predicate may be a
+As guarded evaluation asks whether a proposition holds, the oracle's answers to
+the questions of types and truth are an equation rather than a recursion only
+through types: a refinement holds when its predicate does, and the predicate may be a
 proposition that quantifies over this refinement.
 
 ```inox-sem
@@ -2720,7 +2734,33 @@ proposition that quantifies over this refinement.
 (case eval (PropIf cond thenn elze) (Ok (PropV e (capture env e))))
 
 (case eval (PropAssume pred body)
-  (eval P fuel env body))
+  (if guarded
+    (if (assumption-holds P (capture env pred) pred)
+      (eval P guarded fuel env body)
+      (if (assumption-fails P (capture env pred) pred) (Stuck) (OutOfFuel)))
+    (eval P guarded fuel env body)))
+
+;; the assumption of a proposition holds as the proposition does, or one
+;; equivalent to it: its own question, so that the questions that evaluation
+;; asks are apart from those that types and truth consult, and the same for
+;; all the propositions of a class, as evaluation can't tell them apart
+(define (assumption-holds (P Program) (env Env) (prop Expr)) Bool
+  (exists ((vs (List Value)) (env2 Env) (q Expr) (fuel Int) (v Value))
+    (and (equiv-chain (PropV prop env) vs (PropV q env2))
+      (and (= (eval P true fuel env2 q) (Ok v)) (value-holds P v)))))
+
+;; and fails as it does
+(define (assumption-fails (P Program) (env Env) (prop Expr)) Bool
+  (exists ((vs (List Value)) (env2 Env) (q Expr) (fuel Int) (v Value))
+    (and (equiv-chain (PropV prop env) vs (PropV q env2))
+      (and (= (eval P true fuel env2 q) (Ok v)) (value-fails P v)))))
+
+;; `v` and `w` are of a class: a chain of values through `vs`, each
+;; equivalent to the next or the next to it
+(define (equiv-chain (v Value) (vs (List Value)) (w Value)) Bool
+  (match vs
+    ((Nil) (or (equiv-value v w) (equiv-value w v)))
+    ((Cons u rest) (and (or (equiv-value v u) (equiv-value u v)) (equiv-chain u rest w)))))
 
 ;; a Boolean holds when it is `true`, and a proposition when its term does
 (define (value-holds (P Program) (v Value)) Bool
@@ -2750,7 +2790,7 @@ proposition that quantifies over this refinement.
                 (match (bind-all (param-ids params) vs)
                   ((Ok bs)
                     (and
-                      (or (not (= (eval P fuel (Env tys (append-env bs vars)) body) (Ok r)))
+                      (or (not (= (eval P true fuel (Env tys (append-env bs vars)) body) (Ok r)))
                         (value-holds P r))
                       (match P
                         ((Program _ _ _ _ _ (PartialFunctions)) true)
@@ -2767,14 +2807,14 @@ proposition that quantifies over this refinement.
         (or (and (holds P cenv c) (holds P cenv a)) (and (fails P cenv c) (holds P cenv b))))
       ((ExtEquals l r)
         (exists ((fuel Int) (a Value) (b Value))
-          (and (and (= (eval P fuel cenv l) (Ok a)) (= (eval P fuel cenv r) (Ok b))) (ext-equal P a b))))
+          (and (and (= (eval P true fuel cenv l) (Ok a)) (= (eval P true fuel cenv r) (Ok b))) (ext-equal P a b))))
       ((ExtElementOfSet l r)
         (exists ((fuel Int) (a Value) (base Type) (xs (List Value)))
-          (and (and (= (eval P fuel cenv l) (Ok a)) (= (eval P fuel cenv r) (Ok (SetV base xs))))
+          (and (and (= (eval P true fuel cenv l) (Ok a)) (= (eval P true fuel cenv r) (Ok (SetV base xs))))
             (ext-member P xs a))))
       ((ExtSubsetOf l r)
         (exists ((fuel Int) (b1 Type) (xs (List Value)) (b2 Type) (ys (List Value)))
-          (and (and (= (eval P fuel cenv l) (Ok (SetV b1 xs))) (= (eval P fuel cenv r) (Ok (SetV b2 ys))))
+          (and (and (= (eval P true fuel cenv l) (Ok (SetV b1 xs))) (= (eval P true fuel cenv r) (Ok (SetV b2 ys))))
             (ext-subset P xs ys))))
       (_ false))))
 
@@ -2800,22 +2840,22 @@ proposition that quantifies over this refinement.
         (or (and (holds P cenv c) (fails P cenv a)) (and (fails P cenv c) (fails P cenv b))))
       ((ExtEquals l r)
         (exists ((fuel Int) (a Value) (b Value))
-          (and (and (= (eval P fuel cenv l) (Ok a)) (= (eval P fuel cenv r) (Ok b)))
+          (and (and (= (eval P true fuel cenv l) (Ok a)) (= (eval P true fuel cenv r) (Ok b)))
             (not (ext-equal P a b)))))
       ((ExtElementOfSet l r)
         (exists ((fuel Int) (a Value) (base Type) (xs (List Value)))
-          (and (and (= (eval P fuel cenv l) (Ok a)) (= (eval P fuel cenv r) (Ok (SetV base xs))))
+          (and (and (= (eval P true fuel cenv l) (Ok a)) (= (eval P true fuel cenv r) (Ok (SetV base xs))))
             (not (ext-member P xs a)))))
       ((ExtSubsetOf l r)
         (exists ((fuel Int) (b1 Type) (xs (List Value)) (b2 Type) (ys (List Value)))
-          (and (and (= (eval P fuel cenv l) (Ok (SetV b1 xs))) (= (eval P fuel cenv r) (Ok (SetV b2 ys))))
+          (and (and (= (eval P true fuel cenv l) (Ok (SetV b1 xs))) (= (eval P true fuel cenv r) (Ok (SetV b2 ys))))
             (not (ext-subset P xs ys)))))
       (_ false))))
 
 ;; an expression fails when it has a value that does
 (define (fails (P Program) (env Env) (prop Expr)) Bool
   (exists ((fuel Int) (v Value))
-    (and (= (eval P fuel env prop) (Ok v)) (value-fails P v))))
+    (and (= (eval P true fuel env prop) (Ok v)) (value-fails P v))))
 
 (define (all-hold (P Program) (env Env) (es (List Expr))) Bool
   (match es
@@ -2869,9 +2909,9 @@ are, and other values when `value-eq` says so.
                                (erase-all (resolve-all (env-types cenv) (param-types params)))))
                       (or
                         (forall ((fuel Int) (x Value))
-                          (and (not (= (apply P fuel a vs) (Ok x))) (not (= (apply P fuel b vs) (Ok x)))))
+                          (and (not (= (apply P true fuel a vs) (Ok x))) (not (= (apply P true fuel b vs) (Ok x)))))
                         (exists ((fuel Int) (x Value) (y Value))
-                          (and (and (= (apply P fuel a vs) (Ok x)) (= (apply P fuel b vs) (Ok y)))
+                          (and (and (= (apply P true fuel a vs) (Ok x)) (= (apply P true fuel b vs) (Ok y)))
                             (ext-equal P x y)))))))))))
         (_ false)))
     ((TupleV xs) (match b ((TupleV ys) (all-ext-equal P xs ys)) (_ false)))
@@ -4011,8 +4051,9 @@ definitions: each condition below holds of all its arguments. They are about
 the functions that evaluation calls. An oracle that satisfies the definitions
 satisfies them where the definitions have one solution, as these never tell
 equivalent values apart; where they have several, as for a refinement that
-quantifies over itself, they keep those that don't either. Evaluation asks
-nothing of the types, so none of them is about types.
+quantifies over itself, they keep those that don't either. Guarded evaluation
+asks whether the assumptions of propositions hold, so one of them is about
+these questions; it asks nothing of the types, so none of them is about types.
 
 ```inox-sem
 (define (equiv-result (r (Result Value)) (s (Result Value))) Bool
@@ -4041,6 +4082,13 @@ nothing of the types, so none of them is about types.
     (ys (List MapEntry)) (l Value) (e Value)) Bool
   (or (not (and (equiv-map xs ys) (and (equiv-value k l) (equiv-value d e))))
     (equiv-result (map-get P fuel xs k d) (map-get P fuel ys l e))))
+
+;; guarded evaluation decides the assumption of a proposition as it decides
+;; the proposition that evaluating it gives
+(define (respects-assumption (P Program) (env Env) (p Expr) (env2 Env) (q Expr)) Bool
+  (or (not (equiv-value (PropV p env) (PropV q env2)))
+    (and (= (assumption-holds P env p) (assumption-holds P env2 q))
+      (= (assumption-fails P env p) (assumption-fails P env2 q)))))
 ```
 
 ## The language of the blocks

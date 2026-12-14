@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Reached.Sound
 import Inox.FSound
+import Inox.Truth
 
 /-!
 # The functions whose calls give values
@@ -973,12 +974,12 @@ set_option linter.internalConstructors false in
 the sort of the field, holds in the models where the calls agree: the call evaluates to `true` in
 the semantics, and the evaluator of the proofs gives it the same value with or without the graph,
 since the calls of total functions go through no function of the graph. -/
-theorem invRef_key (hO : O.Sound) (hD : DataOk D) (hS : SigOk D S)
+theorem invRef_key (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D) (hS : SigOk D S)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef} {Γ : List (Id × Ty)}
     {env : Env} {M : SmtModel} (hE : EnvTy D Γ env) (hV : VarsOk D Γ env M)
     (hTy : ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
       lookup_var (env_vars env) x = .Ok w ∧
-        O.Det (.has_type (programWithR D R eqs extra fe) env w A) true)
+        O.DetC QEquiv.SQ (.has_type (programWithR D R eqs extra fe) env w A) true)
     {Teqs : List Equation} (hEq : ∀ e ∈ Teqs, EqBody G (programWithR D R eqs extra fe) D S e)
     (hC : ∀ m, CallsOk G O (programWithR D R eqs extra fe) D S m M)
     {s : native_String} {dd : SmtDatatypeDecl} {d : Data} {i j : Nat} {t : SmtTerm}
@@ -995,19 +996,19 @@ theorem invRef_key (hO : O.Sound) (hD : DataOk D) (hS : SigOk D S)
         (.Apply (.DtSel s dd i j) t)) = SmtValue.Boolean true := by
   intro hA
   have hg := andAll_true hA
-  obtain ⟨v, a', E, hv, hvT, hvt⟩ := pathOf_sound hO hD hE hV hTy 32 t gs hp
+  obtain ⟨v, a', E, hv, hvT, hvt⟩ := pathOf_sound hO hTW hD hE hV hTy 32 t gs hp
     (fun g hg' => hg g (List.mem_append_left _ hg'))
-  obtain ⟨vj, E', h1, h2, h3⟩ := sel_sound hO hD hv hvT hvt hds hci hfj
+  obtain ⟨vj, E', h1, h2, h3⟩ := sel_sound hO hTW hD hv hvT hvt hds hci hfj
     (hg _ (List.mem_append_right _ (List.mem_singleton_self _)))
   unfold refineTy at h3
   rw [hR] at h3
   simp only at h3
-  have h3e : O.has_type _ _ _ _ = true := hO.det h3
-  have hwh := hO.wf_refinement_holds h3.wf h3e
-  rw [hO.has_type _ _ _ _ h3.wf] at h3e
+  have h3e : O.has_type _ _ _ _ = true := hTW.detC _ _ h3
+  have hwh := hTW.wf_refinement_holds hO h3e
+  rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) h3e)] at h3e
   simp only [Bool.and_eq_true] at h3e
   have h3h := h3e.2
-  rw [hO.holds _ _ _ hwh] at h3h
+  rw [(hTW.so hO).holds _ _ _ hwh] at h3h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h3h
   obtain ⟨fuel, w, hfuel, hwh⟩ := h3h
   -- the function of the refinement
@@ -1037,7 +1038,7 @@ theorem invRef_key (hO : O.Sound) (hD : DataOk D) (hS : SigOk D S)
     cases E'
     simp only [feval_listA, fevalA, env_bind, env_vars, lookup_var, ↓reduceIte, ← hsgn]
     exact hrN
-  have hev := Inox.FMono.feval_sound hfe
+  have hev := Inox.Truth.feval_sound_guarded hO hTW hfe
   have hrw : r = w := by
     have := eval_det hO (by rw [hev]; simp) (by rw [hfuel]; simp)
     rw [hev, hfuel] at this
@@ -1059,13 +1060,13 @@ set_option linter.internalConstructors false in
 their types in the program with the refinements, and the calls agree: if its testers hold, the
 selector reads the field of the value of its term, whose refinement holds, as `peval` evaluates
 it, or as the call of the total function of the refinement does. -/
-theorem fieldRefClause_sound (hO : O.Sound) (hty : LogosTyping) (hD : DataOk D) (hS : SigOk D S)
+theorem fieldRefClause_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hD : DataOk D) (hS : SigOk D S)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
     {Γ : List (Id × Ty)} {env : Env} {M : SmtModel} (hwf : model_wf M) (hE : EnvTy D Γ env)
     (hV : VarsOk D Γ env M)
     (hTy : ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
       lookup_var (env_vars env) x = .Ok w ∧
-        O.Det (.has_type (programWithR D R eqs extra fe) env w A) true)
+        O.DetC QEquiv.SQ (.has_type (programWithR D R eqs extra fe) env w A) true)
     {Teqs : List Equation} (hEq : ∀ e ∈ Teqs, EqBody G (programWithR D R eqs extra fe) D S e)
     (hC : ∀ m, CallsOk G O (programWithR D R eqs extra fe) D S m M)
     {u φ : SmtTerm} (h : fieldRefClause D S (totalFns D Teqs) Γ R u = some φ) :
@@ -1087,7 +1088,7 @@ theorem fieldRefClause_sound (hO : O.Sound) (hty : LogosTyping) (hD : DataOk D) 
               · next hk =>
                 cases h
                 obtain ⟨hk, hT⟩ := hk
-                have key := fieldRef_key hO hD hE hV hTy hp hds hci hfj hR hk
+                have key := fieldRef_key hO hTW hD hE hV hTy hp hds hci hfj hR hk
                 obtain ⟨b, hb⟩ := eval_bool hty hwf hT
                 rw [hb]
                 cases b
@@ -1117,7 +1118,7 @@ theorem fieldRefClause_sound (hO : O.Sound) (hty : LogosTyping) (hD : DataOk D) 
                   · next hk =>
                     cases h
                     obtain ⟨rfl, hT, rfl, hTy'⟩ := hk
-                    have key := invRef_key hO hD hS hE hV hTy hEq hC hp hds hci hfj hR hsg hT hps hret
+                    have key := invRef_key hO hTW hD hS hE hV hTy hEq hC hp hds hci hfj hR hsg hT hps hret
                     obtain ⟨b, hb⟩ := eval_bool hty hwf hTy'
                     rw [hb]
                     cases b

@@ -335,7 +335,7 @@ object Embedding {
           env match {
             case S.Env(tys, vars) => bind_all(param_ids(params), list(vs)) match {
               // as a function is in a pi type, an instance without a value holds
-              case S.Ok(bs) => eval(P, fuel, S.Env(tys, append_env(bs, vars)), body) match {
+              case S.Ok(bs) => eval(P, true, fuel, S.Env(tys, append_env(bs, vars)), body) match {
                 case S.Ok(r) => value_holds(P, r)
                 case S.Stuck() => true
                 case _ => throw Unsupported()
@@ -350,15 +350,15 @@ object Embedding {
       case S.PropNot(a) => fails(P, env, a)
       case S.PropEquals(l, r) =>
         (holds(P, env, l) && holds(P, env, r)) || (fails(P, env, l) && fails(P, env, r))
-      case S.ExtEquals(l, r) => (eval(P, fuel, env, l), eval(P, fuel, env, r)) match {
+      case S.ExtEquals(l, r) => (eval(P, true, fuel, env, l), eval(P, true, fuel, env, r)) match {
         case (S.Ok(a), S.Ok(b)) => ext_equal(P, a, b)
         case _ => false
       }
-      case S.ExtElementOfSet(l, r) => (eval(P, fuel, env, l), eval(P, fuel, env, r)) match {
+      case S.ExtElementOfSet(l, r) => (eval(P, true, fuel, env, l), eval(P, true, fuel, env, r)) match {
         case (S.Ok(a), S.Ok(S.SetV(_, xs))) => ext_member(P, xs, a)
         case _ => false
       }
-      case S.ExtSubsetOf(l, r) => (eval(P, fuel, env, l), eval(P, fuel, env, r)) match {
+      case S.ExtSubsetOf(l, r) => (eval(P, true, fuel, env, l), eval(P, true, fuel, env, r)) match {
         case (S.Ok(S.SetV(_, xs)), S.Ok(S.SetV(_, ys))) => ext_subset(P, xs, ys)
         case _ => false
       }
@@ -385,15 +385,15 @@ object Embedding {
       case S.PropNot(a) => holds(P, env, a)
       case S.PropEquals(l, r) =>
         (holds(P, env, l) && fails(P, env, r)) || (fails(P, env, l) && holds(P, env, r))
-      case S.ExtEquals(l, r) => (eval(P, fuel, env, l), eval(P, fuel, env, r)) match {
+      case S.ExtEquals(l, r) => (eval(P, true, fuel, env, l), eval(P, true, fuel, env, r)) match {
         case (S.Ok(a), S.Ok(b)) => !ext_equal(P, a, b)
         case _ => false
       }
-      case S.ExtElementOfSet(l, r) => (eval(P, fuel, env, l), eval(P, fuel, env, r)) match {
+      case S.ExtElementOfSet(l, r) => (eval(P, true, fuel, env, l), eval(P, true, fuel, env, r)) match {
         case (S.Ok(a), S.Ok(S.SetV(_, xs))) => !ext_member(P, xs, a)
         case _ => false
       }
-      case S.ExtSubsetOf(l, r) => (eval(P, fuel, env, l), eval(P, fuel, env, r)) match {
+      case S.ExtSubsetOf(l, r) => (eval(P, true, fuel, env, l), eval(P, true, fuel, env, r)) match {
         case (S.Ok(S.SetV(_, xs)), S.Ok(S.SetV(_, ys))) => !ext_subset(P, xs, ys)
         case _ => false
       }
@@ -402,17 +402,19 @@ object Embedding {
       case _ => false
     }
     // a predicate that doesn't evaluate with `fuel` doesn't fail either
-    def fails(P: S.Program, env: S.Env, prop: S.Expr): Boolean = eval(P, fuel, env, prop) match {
+    def fails(P: S.Program, env: S.Env, prop: S.Expr): Boolean = eval(P, true, fuel, env, prop) match {
       case S.Ok(v) => value_fails(P, v)
       case _ => false
     }
     // a predicate that doesn't evaluate with `fuel` doesn't hold
-    def holds(P: S.Program, env: S.Env, prop: S.Expr): Boolean = eval(P, fuel, env, prop) match {
+    def holds(P: S.Program, env: S.Env, prop: S.Expr): Boolean = eval(P, true, fuel, env, prop) match {
       case S.Ok(v) => value_holds(P, v)
       case _ => false
     }
+    def assumption_holds(P: S.Program, env: S.Env, prop: S.Expr): Boolean = holds(P, env, prop)
+    def assumption_fails(P: S.Program, env: S.Env, prop: S.Expr): Boolean = fails(P, env, prop)
     def invariant_holds(P: S.Program, f: Identifier, args: S.List[S.Type], tenv: S.List[S.TypeBinding], v: S.Value): Boolean =
-      call(P, fuel, f, args, tenv, S.Cons(v, S.Nil())) == S.Ok(S.BoolV(true))
+      call(P, true, fuel, f, args, tenv, S.Cons(v, S.Nil())) == S.Ok(S.BoolV(true))
     def function_has_type(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type], to: S.Type): Boolean = throw Unsupported()
     def pi_has_type(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param], to: S.Type): Boolean = throw Unsupported()
     def function_terminates(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type]): Boolean = throw Unsupported()

@@ -81,7 +81,7 @@ theorem no_typed_solution_tr {G : Graph} {O : Oracle} (sound : LogosSound) (hO :
         WitsV G O (progT R r L extra fe) (dataOf r) (sigsR r) (varsR r) (Env.Env [] bs) r) →
       ¬ Solution G O (progT R r L extra fe) (dataOf r) (varsR r)
         (queryOf r.tuples (appIds r) r.query) vs :=
-  fun vs hT hLv hWv => Inox.SetTypings.no_solution_of_reachedTrAtLS sound hO hty hAccept hr hcheck
+  fun vs hT hLv hWv => Inox.SetTypings.no_solution_of_reachedTrAtLS sound hO hTW hty hAccept hr hcheck
     htrust hsrc hapart hRf (qs := setQs R (varsR r) L) (fun _ _ _ h => by obtain ⟨_, -, -, h⟩ := setQs_spec h; exact h)
     hG hU (Ls := []) hRr (fun _ => sigsR_app (by rw [Inox.termSteps_fns hr])) hX
     (by
@@ -89,7 +89,7 @@ theorem no_typed_solution_tr {G : Graph} {O : Oracle} (sound : LogosSound) (hO :
       simp only [sourceCheck, Bool.and_eq_true] at hsrc'
       simp only [lamsCheck, Bool.and_eq_true] at hLc
       exact codesFresh_of_check (foData_of_check hsrc'.1.1.1.1) hLc.2)
-    vs (fun _ => hT.1.imp fun _ _ h => hO.det_true (hTW _ h) h) (fun bs hbs => (hT.2 bs hbs).1) (fun _ _ _ h => by cases h)
+    vs (fun _ => hT.1.imp fun _ _ h => hTW.det hO (q := .has_type _ _ _ _) h) (fun bs hbs => (hT.2 bs hbs).1) (fun _ _ _ h => by cases h)
     (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
     (fun bs hbs q hq => by
       have hsrc' := hsrc

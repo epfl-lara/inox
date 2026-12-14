@@ -2,6 +2,7 @@
 import Inox.EquivSymm
 import Inox.FMono
 import Inox.Classes
+import Inox.QEquiv
 
 /-!
 # The proof evaluator gives equivalent values to matching expressions
@@ -1039,11 +1040,17 @@ theorem asmD_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
   | zero => intro rho v1 v2 tys ps qs b c r _ hr; simp [asmD] at hr
   | node g ih =>
     intro rho v1 v2 tys ps qs b c r hm hr
-    obtain ⟨hw, hcase⟩ := asmD_node_inv hr
+    have hcase := asmD_node_inv hr
     have hPv := params_ev tys hm
-    have hw' : ∀ vs, O.WF (.params_have_types P
-        (capture (.Env tys v2) (.Forall qs (.BooleanLiteral true))) vs qs) :=
-      fun vs => (hT _ _ ps qs vs hPv).1 (hw vs)
+    have hEM : Inox.QEquiv.EnvM (fun rho => pair_params rho ps qs)
+        (capture (.Env tys v1) (.Forall ps (.BooleanLiteral true)))
+        (capture (.Env tys v2) (.Forall qs (.BooleanLiteral true))) := by
+      have h := Inox.QEquiv.forall_true_env hPv
+      rwa [Inox.FMono.capture_idem, Inox.FMono.capture_idem] at h
+    have hSQ : ∀ vs, Inox.QEquiv.SQ
+        (.params_have_types P (capture (.Env tys v1) (.Forall ps (.BooleanLiteral true))) vs ps)
+        (.params_have_types P (capture (.Env tys v2) (.Forall qs (.BooleanLiteral true))) vs qs) :=
+      fun vs => .inr (.step (.params_have_types (values_refl' vs) hEM))
     -- the instances of the quantifiers at the same values
     have hinst : ∀ vs m r', ftinstanceA (asmD Gr O P (g (capture (.Env tys v1) (.Forall ps b)) ps b vs))
         Gr O P m (capture (.Env tys v1) (.Forall ps b)) ps vs b = .Ok r' →
@@ -1070,11 +1077,23 @@ theorem asmD_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
           exact hs
         · omega
       · rw [hb] at hi; cases hi
-    rcases hcase with ⟨rfl, vs, hpt, m, hi⟩ | ⟨rfl, ht⟩
-    · refine (asmC_false_iff hO).2 ⟨hw', vs, ?_, m, hinst vs m false hi⟩
-      rw [← (hT _ _ ps qs vs hPv).2]; exact hpt
-    · refine (asmC_true_iff hO).2 ⟨hw', fun vs hpt2 => ?_⟩
-      obtain ⟨m, hm'⟩ := ht vs (by rw [(hT _ _ ps qs vs hPv).2]; exact hpt2)
+    rcases hcase with ⟨rfl, vs, hwf, hpt, m, hi⟩ | ⟨rfl, ht⟩
+    · refine (asmC_false_iff hO).2 ⟨vs, ?_, ?_, m, hinst vs m false hi⟩
+      · obtain ⟨β, hdet⟩ := hwf
+        exact ⟨β, hdet.inv (Inox.QEquiv.rhs_sq hO.toSoundRest hR) (hSQ vs)⟩
+      · rw [← (hT _ _ ps qs vs hPv).2]; exact hpt
+    · refine (asmC_true_iff hO).2 fun vs hpt2 => ?_
+      have hpt1 : O.WFC (.params_have_types P
+          (capture (.Env tys v1) (.Forall ps (.BooleanLiteral true))) vs ps) →
+          O.params_have_types P
+            (capture (.Env tys v1) (.Forall ps (.BooleanLiteral true))) vs ps = true := by
+        rintro ⟨β, hdet⟩
+        have hw2 : O.WFC (.params_have_types P
+            (capture (.Env tys v2) (.Forall qs (.BooleanLiteral true))) vs qs) :=
+          ⟨β, hdet.inv (Inox.QEquiv.rhs_sq hO.toSoundRest hR) (hSQ vs)⟩
+        rw [(hT _ _ ps qs vs hPv).2]
+        exact hpt2 hw2
+      obtain ⟨m, hm'⟩ := ht vs hpt1
       exact ⟨m, hinst vs m true hm'⟩
 
 /-- The truth of quantifiers says the same of matching quantifiers. -/

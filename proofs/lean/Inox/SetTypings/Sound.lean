@@ -56,6 +56,7 @@ theorem setPredsHold_of_qs {D : List Data} {Γ : List (Id × Ty)} {bs : List Bin
 their predicates (`SetOk`): the facts that follow from these predicates
 (`Inox.SetRefs.setJustCovered`) are then not trusted. -/
 theorem no_solution_of_reachedTrAtLS {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+    {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool} {Ra : List AppRef}
     {Ls Lc : List Equation} {wit : Bool}
@@ -77,7 +78,7 @@ theorem no_solution_of_reachedTrAtLS {G : Graph} {O : Oracle} (sound : LogosSoun
     (hX : lamEqClauses (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc
       wit (r.facts.map __eo_to_smt) ≠ [] → AppExts G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r))
     (hLk : CodesFresh (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r Lc) :
-    ∀ vs, (typed = true → List.Forall₂ (fun v T => O.Det (.has_type
+    ∀ vs, (typed = true → List.Forall₂ (fun v T => O.DetC QEquiv.SQ (.has_type
         (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] []) v T) true) vs
         ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd)) →
       (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
@@ -109,7 +110,7 @@ theorem no_solution_of_reachedTrAtLS {G : Graph} {O : Oracle} (sound : LogosSoun
       ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra fe)
         (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
   fun vs h1 h2 h3 h4 h5 h6 h7 hS h8 =>
-    no_solution_of_reachedTrAtL sound hO hty hAccept hr hcheck htrust hsrc hapart hRf hG hU hRr hNA hX hLk
+    no_solution_of_reachedTrAtL sound hO hTW hty hAccept hr hcheck htrust hsrc hapart hRf hG hU hRr hNA hX hLk
       vs h1 h2 h3 h4 h5 h6 h7 fun bs hbs => Inox.SetRefs.factsHold_of_setJustified hty
         (fun _ hA _ => setPredsHold_of_qs hA.2.1 hqs (hS bs hbs)) (h8 bs hbs)
 
@@ -118,6 +119,7 @@ types (`srcSetQs`) have members that satisfy their predicates, as Inox types the
 follow from these predicates (`Inox.SetRefs.setJustCovered`) are not trusted. The facts that
 neither the check nor these predicates cover are trusted (`TrustedFacts`). -/
 theorem no_solution_of_reachedSTr {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+    {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     {Rf : List Refinement} {Lc : List Equation} {wit : Bool}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
@@ -145,7 +147,7 @@ theorem no_solution_of_reachedSTr {G : Graph} {O : Oracle} (sound : LogosSound) 
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r) →
       ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra fe)
         (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
-  fun vs hS hLv hWv => no_solution_of_reachedTrAtLS sound hO hty hAccept hr hcheck htrust hsrc hapart hRf
+  fun vs hS hLv hWv => no_solution_of_reachedTrAtLS sound hO hTW hty hAccept hr hcheck htrust hsrc hapart hRf
     (fun _ _ _ h => srcSetQs_spec h) hG hU
     (Rr := []) (Ra := []) (Ls := []) (fun _ h _ => by cases h)
     (fun h => h.elim (fun h => absurd rfl h) (fun h => absurd rfl h)) hX
@@ -169,6 +171,7 @@ theorem no_solution_of_reachedSTr {G : Graph} {O : Oracle} (sound : LogosSound) 
 /-- `no_solution_of_reachedSTr` where the check and the predicates of the sets cover every
 fact. -/
 theorem no_solution_of_reachedS {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+    {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     {Rf : List Refinement} {Lc : List Equation} {wit : Bool}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
@@ -194,7 +197,7 @@ theorem no_solution_of_reachedS {G : Graph} {O : Oracle} (sound : LogosSound) (h
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r) →
       ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra fe)
         (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
-  no_solution_of_reachedSTr sound hO hty hAccept hr hcheck htrust hsrc hapart hRf hG hU hLc hX
+  no_solution_of_reachedSTr sound hO hTW hty hAccept hr hcheck htrust hsrc hapart hRf hG hU hLc hX
     (trustedFacts_of_all hall)
 
 end Inox.SetTypings

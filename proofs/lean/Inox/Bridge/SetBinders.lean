@@ -255,6 +255,36 @@ theorem hasV_of_has_type_w (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
         hasV_of_has_type_w_base hO hD hPD hB.ty.1 hb (hall x hx).1 (hall x hx).2
     all_goals (rw [hO.has_type _ _ _ _ hw] at h; simp at h)
 
+/-- The elements of a list that the program gives a type have it, for an oracle of
+`Oracle.TypingWF`. -/
+theorem all_have_type_memC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {t : Ty} :
+    ∀ {xs : List Value}, O.all_have_type P env xs t = true →
+      ∀ x ∈ xs, O.has_type P env x t = true
+  | [], _, _, hx => nomatch hx
+  | v :: xs, h, x, hx => by
+    rw [(hTW.so hO).all_have_type _ _ _ _ (hTW.wf (q := .all_have_type _ _ _ _) h),
+      Bool.and_eq_true] at h
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact h.1
+    · exact all_have_type_memC hO hTW h.2 x hx
+
+/-- `hasV_of_has_type_w`, for an oracle of `Oracle.TypingWF`. -/
+theorem hasV_of_has_typeC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
+    (hPD : ProgData D P) {env : Env} {x : Id} {T : Ty} (hB : QBinder D S x T) {u : Value}
+    (h : O.has_type P env u T = true) : HasV D u T := by
+  rcases hB.data with hb | ⟨A, rfl, hb⟩
+  · exact hasV_of_has_type_w_baseC hO hTW hD hPD hB.ty hb h
+  · cases u
+    case SetV B xs =>
+      have h' := h
+      rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) h)] at h'
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h'
+      rw [resolve_frag hO _ A hB.ty.1, erase_frag hB.ty.1] at h'
+      have hall := all_have_type_memC hO hTW h'.2.1
+      exact hasV_set_of' h'.1 hB.ty.1 hB.ty.2 fun x hx =>
+        hasV_of_has_type_w_baseC hO hTW hD hPD hB.ty.1 hb (hall x hx)
+    all_goals (rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; simp at h)
+
 /-- A canonical value of Logos of the sort of the type of the parameter of a quantifier is that of
 a value of Inox of its type, which the program gives the type. -/
 theorem value_of_typeof (hD : DataOk D) {x : Id} {T : Ty} (hB : QBinder D S x T)

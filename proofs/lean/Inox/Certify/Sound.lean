@@ -5,6 +5,7 @@ import Inox.LamSetMemSound
 import Inox.LamCloSound
 import Inox.BagInput.Sound
 import Inox.Intended
+import Inox.IntendedClass
 
 /-!
 # The verdict is sound
@@ -106,8 +107,8 @@ theorem interpsTyped_sigs {O : Oracle} {R : InputRead} {sigs : List (Id × List 
 
 section
 variable {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping) (hO : O.Sound)
-  (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
-include sound hty hO hRsp hTW
+  (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
+include sound hty hO hEC hRsp hTW
 
 /-- The arms of an input linked with the query. -/
 theorem linkedWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
@@ -139,7 +140,7 @@ theorem linkedWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : Term
     · -- every fact is covered
       have hall := arm_isSome h
       rw [all_zip_map] at hall
-      refine no_input_solution_tr sound hO hRsp hty hAccept hr hcheck htrust hsrc L hapart hplain hR
+      refine no_input_solution_tr sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L hapart hplain hR
         hlink htyped hft hfnT (by rfl) (hTW _) is hit (hTW _)
         (fun _ _ _ _ _ => factsHoldExcept_of_all ?_)
       rw [e1, witFlag_interps]
@@ -152,7 +153,7 @@ theorem linkedWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : Term
       have hall := arm_isSome h
       simp only [Bool.and_eq_true] at hall
       rw [all_zip_map] at hall
-      refine Inox.Justified.no_input_solution_cx sound hO hRsp hty hAccept hr hcheck htrust hsrc L
+      refine Inox.Justified.no_input_solution_cx sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L
         hapart hplain ?_ hall.1 hR hlink htyped hft hfnT (hTW _) is hit (hTW _)
       rw [hcov]
       exact hall.2
@@ -161,14 +162,14 @@ theorem linkedWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : Term
       have hall := arm_isSome h
       simp only [Bool.and_eq_true] at hall
       rw [all_zip_map] at hall
-      refine Inox.SetRefs.no_input_solution_sets sound hO hRsp hty hAccept hr hcheck htrust hsrc L
+      refine Inox.SetRefs.no_input_solution_sets sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L
         hapart hplain ?_ hall.1 hR hlink htyped hft hfnT (hTW _) is hit (hTW _)
       rw [hcov]
       exact hall.2
     · -- or from the clauses of the sets of the input, without them
       have hall := arm_isSome h
       rw [all_zip_map] at hall
-      refine Inox.SetRefs.no_input_solution_setsNoCx sound hO hRsp hty hAccept hr hcheck htrust hsrc L
+      refine Inox.SetRefs.no_input_solution_setsNoCx sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L
         hapart hplain ?_ hR hlink htyped hft hfnT (hTW _) is hit (hTW _)
       rw [hcov]
       exact hall
@@ -189,7 +190,7 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
     simp only [Bool.and_eq_true] at hc
     obtain ⟨⟨⟨⟨⟨⟨hbags, hreached⟩, hplain⟩, hlink⟩, htyped⟩, hft⟩, hfnT⟩ := hc
     let _ : Inox.Bridge.FunTyping := mkTyping (linkHs Re r (Link.choose (encodedInput certificate) checked Re r))
-    exact Inox.BagInput.no_input_solution_bags sound hO hRsp hty hAccept hr hcheck htrust hsrc
+    exact Inox.BagInput.no_input_solution_bags sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc
       hreached hplain hR0 hRe hlink htyped hft hfnT (by rfl) hbags (hTW _) (hTW _) is (hTW _)
   · simp at h
 
@@ -224,10 +225,10 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
             { { R1 with interps := is } with sigs := R.sigs, simps := R.simps } := by
           rw [hsigs]
         intro vs hs
-        refine linkedWhy_sound sound hty hO hRsp hTW hAccept hr hcheck htrust hsrc hread hR is ?_ vs ?_
+        refine linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr hcheck htrust hsrc hread hR is ?_ vs ?_
         · rw [e]; exact hit
         · rw [e]; exact hs
-      · exact bagsWhy_sound sound hty hO hRsp hTW hAccept hr hcheck htrust hsrc hR0 h is
+      · exact bagsWhy_sound sound hty hO hEC hRsp hTW hAccept hr hcheck htrust hsrc hR0 h is
     · simp at h
 
 /-- The arms of a reading of the script, closing the typings of the counterexamples or not. -/
@@ -241,11 +242,11 @@ theorem foldsWhy_sound {certificate : Logos.Sexp} {checked : Checked}
   split at h
   · next r hr =>
     rcases isSome_orElse h with h | h
-    · exact termsWhy_sound sound hty hO hRsp hTW hAccept hr h hR0
+    · exact termsWhy_sound sound hty hO hEC hRsp hTW hAccept hr h hR0
     · split at h
       · simp at h
       · split at h
-        · next r' hr' => exact termsWhy_sound sound hty hO hRsp hTW hAccept hr' h hR0
+        · next r' hr' => exact termsWhy_sound sound hty hO hEC hRsp hTW hAccept hr' h hR0
         · simp at h
   · simp at h
 
@@ -258,14 +259,14 @@ theorem hintedWhy_sound {certificate : Logos.Sexp} {checked : Checked}
       ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   unfold hintedWhy at h
   rcases isSome_orElse h with h | h
-  · exact foldsWhy_sound sound hty hO hRsp hTW hAccept h hR0
+  · exact foldsWhy_sound sound hty hO hEC hRsp hTW hAccept h hR0
   · split at h
     · split at h
       · simp at h
-      · exact foldsWhy_sound sound hty hO hRsp hTW hAccept h hR0
+      · exact foldsWhy_sound sound hty hO hEC hRsp hTW hAccept h hR0
     · simp at h
 
-omit hRsp hTW in
+omit hEC hRsp in
 /-- The arm of two lambdas that the query says don't differ. -/
 theorem lamNeWhy_sound {certificate : Logos.Sexp} {checked : Checked}
     (hAccept : accept certificate = .ok checked)
@@ -281,7 +282,7 @@ theorem lamNeWhy_sound {certificate : Logos.Sexp} {checked : Checked}
     simp only [Bool.and_eq_true, List.isEmpty_iff] at hc
     obtain ⟨⟨⟨hnil, hcheck⟩, hsrc⟩, hne⟩ := hc
     have htrust : r.TrustedHold := fun t ht => by rw [hnil] at ht; cases ht
-    exact Inox.LamInput.no_input_solution_lamNe sound hO hty hAccept hr hcheck htrust hsrc hR0 hne
+    exact Inox.LamInput.no_input_solution_lamNe sound hO (hTW R0.program) hty hAccept hr hcheck htrust hsrc hR0 hne
   · simp at h
 
 end
@@ -301,7 +302,7 @@ theorem lamCloCheck_interps (R : InputRead) (is : List Interpretation) :
   simp only [cloOf_interps, cloSet_interps]
 
 /-- The arms of the input alone. -/
-theorem inputWhy_sound {O : Oracle} (hO : O.Sound) (hTW : ∀ P, O.TypingWF P)
+theorem inputWhy_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hTW : ∀ P, O.TypingWF P)
     {certificate : Logos.Sexp} (h : (inputWhy certificate).isSome = true) {R0 : InputRead}
     (hR0 : readInput certificate = .ok R0) :
     ∀ (is : List Interpretation) vs, ¬ InputSolution O { R0 with interps := is } vs := by
@@ -314,10 +315,10 @@ theorem inputWhy_sound {O : Oracle} (hO : O.Sound) (hTW : ∀ P, O.TypingWF P)
   rcases isSome_orElse h with h | h
   · exact Inox.LamInput.no_input_solution_lamApp hO (hTW _) (R := { R0 with interps := is }) (arm_isSome h)
   rcases isSome_orElse h with h | h
-  · exact Inox.LamInput.no_input_solution_lamExt hO (R := { R0 with interps := is }) (arm_isSome h)
+  · exact Inox.LamInput.no_input_solution_lamExt hO hEC (R := { R0 with interps := is }) (arm_isSome h)
   rcases isSome_orElse h with h | h
-  · exact Inox.LamInput.no_input_solution_lamSetMem hO (R := { R0 with interps := is }) (arm_isSome h)
-  · exact Inox.LamInput.no_input_solution_lamClo hO (R := { R0 with interps := is }) (by rw [lamCloCheck_interps]; exact arm_isSome h)
+  · exact Inox.LamInput.no_input_solution_lamSetMem hO hEC (R := { R0 with interps := is }) (arm_isSome h)
+  · exact Inox.LamInput.no_input_solution_lamClo hO hEC (R := { R0 with interps := is }) (by rw [lamCloCheck_interps]; exact arm_isSome h)
 
 /-! ## The theorem -/
 
@@ -325,10 +326,10 @@ theorem inputWhy_sound {O : Oracle} (hO : O.Sound) (hTW : ∀ P, O.TypingWF P)
 its variables, of their types, make its constraints hold in its program, whatever the
 interpretations of its uninterpreted functions, of their types. Its hypotheses are the soundness
 of Logos and that its evaluation preserves types, and that the oracle gives the semantics: it is
-sound, it respects the equality of values, and it answers `true` only to the questions whose
-definitions determine their answers. -/
+sound, answers extensional equalities as their definitions do, it respects the equality of values,
+and it answers `true` only to the questions whose definitions determine their answers. -/
 theorem certify_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
-    (hO : O.Sound) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
+    (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
     {certificate : Logos.Sexp} (h : certify certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
@@ -342,19 +343,22 @@ theorem certify_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.Logos
   · next checked hAccept =>
     rcases isSome_orElse h with h | h
     · obtain ⟨⟨tups, fns⟩, _, h⟩ := isSome_findSome? h
-      exact hintedWhy_sound sound hty hO hRsp hTW hAccept h hR is hit
+      exact hintedWhy_sound sound hty hO hEC hRsp hTW hAccept h hR is hit
     · rcases isSome_orElse h with h | h
-      · exact lamNeWhy_sound sound hty hO hAccept h hR is
-      · exact inputWhy_sound hO hTW h hR is
-  · exact inputWhy_sound hO hTW h hR is
+      · exact lamNeWhy_sound sound hty hO hTW hAccept h hR is
+      · exact inputWhy_sound hO hEC hTW h hR is
+  · exact inputWhy_sound hO hEC hTW h hR is
 
 /-- `certify_sound` for the oracle of the semantics: its only hypotheses are on Logos. -/
 theorem certify_sound_intended (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
     {certificate : Logos.Sexp} (h : certify certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped Oracle.intended { R with interps := is } →
-      ∀ vs, ¬ InputSolution Oracle.intended { R with interps := is } vs :=
-  certify_sound sound hty Oracle.intended_sound Oracle.intended_respects
-    Oracle.intended_typingWF h hR
+    ∀ (is : List Interpretation), InputRead.InterpsTyped Oracle.intended.extVariant { R with interps := is } →
+      ∀ vs, ¬ InputSolution Oracle.intended.extVariant { R with interps := is } vs :=
+  certify_sound sound hty
+    (Oracle.extVariant_sound Oracle.intended_sound (Oracle.intended_typingWF R.program))
+    (Oracle.extVariant_extCoherent (Oracle.intended_typingWF R.program))
+    (Oracle.extVariant_respects Oracle.intended_respects)
+    (fun P => Oracle.extVariant_typingWF (Oracle.intended_typingWF P)) h hR
 
 end Inox.Certify

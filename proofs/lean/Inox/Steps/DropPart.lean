@@ -90,7 +90,7 @@ section
 variable {O : Oracle} {P : Program}
 
 /-- The quantifier without a parameter that its body doesn't read, of a type with values. -/
-theorem drop1_sound (hO : O.Sound) {pre post : List Param} {z : Id} {U : Ty} {b : Expr}
+theorem drop1_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre post : List Param} {z : Id} {U : Ty} {b : Expr}
     (hs : simplePs (pre ++ .Param z U :: post) = true) (hin : inhab [.Param z U] = true)
     (hav : (avoids [z] b || offX [z] b) = true) {fuel : Int} {env : Env} {r : Bool}
     (ht : ftruth noGraph O P fuel env (.Forall (pre ++ .Param z U :: post) b) = .Ok r) :
@@ -104,7 +104,7 @@ theorem drop1_sound (hO : O.Sound) {pre post : List Param} {z : Id} {U : Ty} {b 
   have hpost : simplePs post = true := by
     simp only [simplePs, Bool.and_eq_true] at hzp; exact hzp.2
   have hpp := simplePs_append pre post hpre hpost
-  obtain ⟨hwo, hcase⟩ := Inox.FLocal.asmC_inv hO ht
+  have hcase := Inox.FLocal.asmC_inv hO ht
   have hwm : ∀ E us, O.WF (.params_have_types P E us (pre ++ post)) :=
     fun _ us => simplePs_wf (O := O) (Q := P) _ hpp _ us
   -- the typing of the source and of the result, at values split after those of `pre`
@@ -158,7 +158,7 @@ theorem drop1_sound (hO : O.Sound) {pre post : List Param} {z : Id} {U : Ty} {b 
     rw [pht_cons hO (simplePs_wf (O := O) (Q := P) _ (by simp only [simplePs, Bool.and_eq_true] at hzp; simp [simplePs, hzp.1]) _ _),
       pht_nil hO] at hws
     simpa using hws
-  rcases hcase with ⟨rfl, us, hus, m, hm⟩ | ⟨rfl, hall⟩
+  rcases hcase with ⟨rfl, us, -, hus, m, hm⟩ | ⟨rfl, hall⟩
   · have hus := (params_have_types_ext (P := P) (P' := P) hO _ hs (.Env tys vars) _ us).trans hus
     have hl := params_length hO hus
     simp only [List.length_append, List.length_cons] at hl
@@ -177,12 +177,13 @@ theorem drop1_sound (hO : O.Sound) {pre post : List Param} {z : Id} {U : Ty} {b 
         simp at this; omega
       rw [htys _ _ _ hl1] at hus
       simp only [Bool.and_eq_true] at hus
-      refine (Inox.FLocal.asmC_false_iff hO).2 ⟨hwm _, us.take pre.length ++ us2, ?_, m,
+      refine (Inox.FLocal.asmC_false_iff hO).2 ⟨us.take pre.length ++ us2, hTW.wfc (hwm _ _), ?_, m,
         hinst _ _ _ m false hl1 hl2 hm⟩
       rw [params_have_types_ext hO _ hpp _ (.Env tys vars), htyr _ _ hl1, hus.1, hus.2.2,
         Bool.and_self]
-  · refine (Inox.FLocal.asmC_true_iff hO).2 ⟨hwm _, fun us hus => ?_⟩
-    have hus := (params_have_types_ext (P := P) (P' := P) hO _ hpp (.Env tys vars) _ us).trans hus
+  · refine (Inox.FLocal.asmC_true_iff hO).2 fun us hus => ?_
+    have hus := (params_have_types_ext (P := P) (P' := P) hO _ hpp (.Env tys vars) _ us).trans
+      (hus (hTW.wfc (hwm _ _)))
     have hl := params_length hO hus
     simp only [List.length_append] at hl
     rw [← List.take_append_drop pre.length us] at hus ⊢
@@ -191,10 +192,10 @@ theorem drop1_sound (hO : O.Sound) {pre post : List Param} {z : Id} {U : Ty} {b 
     rw [htyr _ _ hl1, Bool.and_eq_true] at hus
     obtain ⟨w, hw⟩ := hw1
     obtain ⟨m, hm⟩ := hall (us.take pre.length ++ w :: us.drop pre.length)
-      (by rw [params_have_types_ext hO _ hs _ (.Env tys vars), htys _ _ _ hl1, hus.1, hw, hus.2]; rfl)
+      (fun _ => by rw [params_have_types_ext hO _ hs _ (.Env tys vars), htys _ _ _ hl1, hus.1, hw, hus.2]; rfl)
     exact ⟨m, hinst _ _ _ m true hl1 hl2 hm⟩
 
-theorem dropNames_sound (hO : O.Sound) {b : Expr} : ∀ (zs : List Id) (ps qs : List Param),
+theorem dropNames_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {b : Expr} : ∀ (zs : List Id) (ps qs : List Param),
     dropNames b zs ps = some qs → ∀ (fuel : Int) (env : Env) (r : Bool),
       ftruth noGraph O P fuel env (.Forall ps b) = .Ok r →
         ∃ m, ftruth noGraph O P m env (.Forall qs b) = .Ok r
@@ -212,14 +213,14 @@ theorem dropNames_sound (hO : O.Sound) {b : Expr} : ∀ (zs : List Id) (ps qs : 
         obtain ⟨⟨hs, hin⟩, hav⟩ := hc
         have he := split1_eq hsp
         rw [he] at ht hs
-        obtain ⟨m, hm⟩ := drop1_sound hO hs hin hav ht
-        exact dropNames_sound hO zs _ qs h m env r hm
+        obtain ⟨m, hm⟩ := drop1_sound hO hTW hs hin hav ht
+        exact dropNames_sound hO hTW zs _ qs h m env r hm
       · cases h
     · cases h
 
 end
 
-theorem dropSome_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact}
+theorem dropSome_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {Fs : List Fact}
     {t t' : Expr} (h : dropSome Fs t t' = true) :
     ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
       ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r := by
@@ -230,7 +231,7 @@ theorem dropSome_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact
     simp only [Bool.and_eq_true] at h
     obtain ⟨_, hd⟩ := h
     obtain ⟨qs, hqs, he⟩ := any_some hd
-    obtain ⟨m, hm⟩ := dropNames_sound hO _ ps qs hqs fuel env r ht
+    obtain ⟨m, hm⟩ := dropNames_sound hO hTW _ ps qs hqs fuel env r ht
     exact ⟨m, by rw [← exprEq_eq _ _ _ he]; exact hm⟩
   · cases h
 
@@ -244,8 +245,7 @@ theorem trueBody_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact
   · next ps =>
     rw [← exprEq_eq _ _ _ h]
     rw [Inox.FMono.ftruth_forall] at ht
-    obtain ⟨_, hcase⟩ := Inox.FLocal.asmC_inv hO ht
-    rcases hcase with ⟨rfl, vs, _, m, hm⟩ | ⟨rfl, _⟩
+    rcases Inox.FLocal.asmC_inv hO ht with ⟨rfl, vs, _, _, m, hm⟩ | ⟨rfl, _⟩
     · cases env with
       | Env tys vars =>
       cases hb : bind_all (param_ids ps) vs with

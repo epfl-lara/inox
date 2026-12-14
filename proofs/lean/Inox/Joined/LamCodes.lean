@@ -27,7 +27,7 @@ query names by a constant, stands for the lambda wherever it is evaluated with t
 arguments keep `CodesBeh` through `nm`. -/
 theorem codesBeh_comp {O : Oracle} {P : Program} {cd : Value → Int} (hD : CodesBeh O P cd)
     (nm : Value → Value) (hp : ∀ u, ptypes O (nm u) = ptypes O u)
-    (ha : ∀ u xs r, (∃ n, apply O P n u xs = .Ok r) ↔ (∃ n, apply O P n (nm u) xs = .Ok r)) :
+    (ha : ∀ u xs r, (∃ n, apply O P true n u xs = .Ok r) ↔ (∃ n, apply O P true n (nm u) xs = .Ok r)) :
     CodesBeh O P (fun v => cd (nm v)) := by
   intro u w h
   rcases hD h with he | ⟨As, hA, hu, hw, hb⟩ | hb
@@ -119,7 +119,7 @@ theorem ptypes_lamNorm (P : Program) (u : Value) : ptypes O (lamNorm P u) = ptyp
 
 theorem apply_lamNorm {O : Oracle} (hO : O.Sound) (P : Program) (u : Value) (xs : List Value)
     (r : Value) :
-    (∃ n, apply O P n u xs = .Ok r) ↔ (∃ n, apply O P n (lamNorm P u) xs = .Ok r) := by
+    (∃ n, apply O P true n u xs = .Ok r) ↔ (∃ n, apply O P true n (lamNorm P u) xs = .Ok r) := by
   cases u <;> try exact Iff.rfl
   rename_i ps b env
   obtain ⟨tys, vs⟩ := env

@@ -56,7 +56,7 @@ theorem progA_eq {certificate : Sexp} {checked : Checked} {r : TermSteps} {R : I
 `P`: each value `w` of a variable `x` of type `T` has type `T`, as determined by the oracle. -/
 def AdtOk (O : Oracle) (P : Program) (Γ : List (Id × Ty)) (env : Env) : Prop :=
   ∀ x T w, Γ.lookup x = some T → lookup_var (env_vars env) x = .Ok w →
-    O.Det (.has_type P (Env.Env [] []) w T) true
+    O.DetC QEquiv.SQ (.has_type P (Env.Env [] []) w T) true
 
 theorem adtOk_nil (O : Oracle) (P : Program) (env : Env) : AdtOk O P [] env :=
   fun _ _ _ h => by cases h

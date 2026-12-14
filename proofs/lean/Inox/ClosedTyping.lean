@@ -242,10 +242,33 @@ set_option hygiene false in
 macro "gmove" : tactic => `(tactic|
   (intros; apply gt_of <;> simp_all [CQ, tysOf, env_types, tyClosed, tysClosed]))
 
-theorem call_tys {O : Oracle} {P : Program} {n : Int} (f : Id) (t t2 : List TypeBinding)
-    (vs : List Value) : call O P n f [] t vs = call O P n f [] t2 vs := by
+theorem call_tys {O : Oracle} {P : Program} {g : Bool} {n : Int} (f : Id) (t t2 : List TypeBinding)
+    (vs : List Value) : call O P g n f [] t vs = call O P g n f [] t2 vs := by
   rw [call, call]
   simp only [bind_types_nil]
+
+theorem call_with_tys {O : Oracle} {qa : Question → Bool} {P : Program} {g : Bool} {n : Int}
+    (f : Id) (t t2 : List TypeBinding) (vs : List Value) :
+    call_with O qa P g n f [] t vs = call_with O qa P g n f [] t2 vs := by
+  rw [call_with, call_with]
+  simp only [bind_types_nil]
+
+/-- Guarded application reads the answers through a map of questions as it reads them directly,
+where the map leaves the questions of guarded evaluation alone. -/
+theorem apply_with_comp {O : Oracle} {qa : Question → Bool} {P : Program} {g : Bool}
+    {H : Question → Question}
+    (h1 : ∀ P env p, H (.assumption_holds P env p) = .assumption_holds P env p)
+    (h2 : ∀ P env p, H (.assumption_fails P env p) = .assumption_fails P env p)
+    (n : Int) (f : Value) (vs : List Value) :
+    apply_with O (qa ∘ H) P g n f vs = apply_with O qa P g n f vs :=
+  apply_with_congr' (fun _ => ⟨fun P env p => by simp [Function.comp, h1],
+    fun P env p => by simp [Function.comp, h2]⟩) n f vs
+
+/-- Moving the types of questions at closed types leaves the questions of guarded evaluation
+alone. -/
+theorem agree_gt (t t2 : List TypeBinding) (qa : Question → Bool) :
+    AgreeGuard (qa ∘ gt t t2) qa :=
+  ⟨fun _ _ _ => by simp [Function.comp, gt, CQ], fun _ _ _ => by simp [Function.comp, gt, CQ]⟩
 
 set_option maxHeartbeats 4000000 in
 /-- The definitions of questions of `TRel` agree, with the questions they consult in `TRel`. -/
@@ -500,8 +523,10 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       fun vs => gt_of (by simp [CQ, hc.1]) rfl
     have eu : ∀ r, gt t t2 (.has_type P (.Env t w) r u) = .has_type P (.Env t2 w) r u :=
       fun r => gt_of (by simp [CQ, hc.2]) rfl
+    have ea := apply_with_congr' (O := O) (P := P) (g := true) (fun _ => agree_gt t t2 qa)
     simp only [Oracle.rhsWith, Function.comp, erase_all_closed hc.1, erase_closed hc.2, es, eh,
       et, eu]
+    simp only [ea]
   | function_has_shape P env f ts u =>
     obtain ⟨t, w⟩ := env
     refine ⟨gt t t2, gt_rel t t2, fun qa => ?_⟩
@@ -512,7 +537,9 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
       fun vs => gt_of (by simp [CQ, hc.1]) rfl
     have eh : ∀ r, gt t t2 (.has_shape P (.Env t w) r u) = .has_shape P (.Env t2 w) r u :=
       fun r => gt_of (by simp [CQ, hc.2]) rfl
+    have ea := apply_with_congr' (O := O) (P := P) (g := true) (fun _ => agree_gt t t2 qa)
     simp only [Oracle.rhsWith, Function.comp, es, eh]
+    simp only [ea]
   | function_terminates P env f ts =>
     obtain ⟨t, w⟩ := env
     refine ⟨gt t t2, gt_rel t t2, fun qa => ?_⟩
@@ -524,14 +551,17 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
     obtain ⟨a1, a2, a3, a4, a5, ft⟩ := P
     cases ft
     · rfl
-    · simp only [Oracle.rhsWith, Function.comp, et]
+    · have ea := apply_with_congr' (O := O)
+        (P := .Program a1 a2 a3 a4 a5 .TotalFunctions) (g := true) (fun _ => agree_gt t t2 qa)
+      simp only [Oracle.rhsWith, Function.comp, et]
+      simp only [ea]
   | invariant_holds P f args t v =>
     simp only [CQ, List.isEmpty_iff] at hc
     subst hc
     refine ⟨id, hid, fun qa => ?_⟩
-    simp only [retys, Oracle.rhsWith, Function.comp_id, call_tys f t2 t]
+    simp only [retys, Oracle.rhsWith, Function.comp_id, call_with_tys f t2 t]
   | holds | pi_has_type | pi_terminates | sigma_has_type | params_have_types | prop_holds
-  | prop_fails | fails | ext_equal => simp [CQ] at hc
+  | prop_fails | fails | ext_equal | assumption_holds | assumption_fails => simp [CQ] at hc
 
 /-- A question at closed types is determined alike with its types moved to other bindings. -/
 theorem det_retys {O : Oracle} (hO : O.Sound) {q : Question} {β : Bool} (hc : CQ q = true)

@@ -38,11 +38,11 @@ theorem ofTys_of_have_types {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.T
       O.have_types P env xs (erase_all Ts) = true →
       List.Forall₂ (fun x T => OfTy cs ss T x) xs Ts
   | [], [], _, _ => .nil
-  | [], _ :: _, _, h => by simp only [erase_all] at h; (rw [hO.have_types] at h <;> try (first | twf | rfl)); cases h
-  | _ :: _, [], _, h => by simp only [erase_all] at h; (rw [hO.have_types] at h <;> try (first | twf | rfl)); cases h
+  | [], _ :: _, _, h => by simp only [erase_all] at h; (rw [(hTW.so hO).have_types] at h <;> try (first | twf | rfl)); cases h
+  | _ :: _, [], _, h => by simp only [erase_all] at h; (rw [(hTW.so hO).have_types] at h <;> try (first | twf | rfl)); cases h
   | x :: xs, T :: Ts, hT, h => by
     simp only [erase_all] at h
-    (rw [hO.have_types] at h <;> try (first | twf | rfl))
+    (rw [(hTW.so hO).have_types] at h <;> try (first | twf | rfl))
     simp only [Bool.and_eq_true] at h
     have hb := hT T List.mem_cons_self
     have h1 : OfTy cs ss (baseTy (erase T)) x :=
@@ -61,8 +61,8 @@ theorem has_type_erase_of_ofTy {O : Oracle} (hO : O.Sound) {P : Program} (hTW : 
   revert h hU
   cases baseTy U <;> simp only [intOrBool, Bool.false_eq_true, imp_false, not_true_eq_false,
     IsEmpty.forall_iff, implies_true, forall_const]
-  · intro h; cases h; (rw [hO.has_type] <;> try (first | twf | rfl))
-  · intro h; cases h; (rw [hO.has_type] <;> try (first | twf | rfl))
+  · intro h; cases h; (rw [(hTW.so hO).has_type] <;> try (first | twf | rfl))
+  · intro h; cases h; (rw [(hTW.so hO).has_type] <;> try (first | twf | rfl))
 
 theorem mem_erase_all_inv : ∀ {Ts : List Ty} {E : Ty}, E ∈ erase_all Ts → ∃ T ∈ Ts, erase T = E
   | [], _, h => by simp [erase_all] at h
@@ -82,10 +82,11 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     O.has_type R.program (.Env [] E) x (erase (.FunctionType Ts U)) = true := by
   obtain ⟨⟨ps, b, e, rfl, hpe⟩, happ⟩ := h
   simp only [erase]
-  have hty : ∀ vs fuel r, apply O R.program fuel (.ClosureV ps b e) vs = .Ok r →
+  have hty : ∀ qa : Question → Bool, O.ConsistentC qa → ∀ vs fuel r,
+      apply_with O qa R.program true fuel (.ClosureV ps b e) vs = .Ok r →
       O.have_types R.program (.Env [] E) vs (erase_all Ts) = true →
       O.has_type R.program (.Env [] E) r (erase U) = true := by
-    intro vs fuel r ha hv'
+    intro qa hqa vs fuel r ha hv'
     have hxs := ofTys_of_have_types (cs := R.ctors) (ss := R.sorts) hO hTW hTs hv'
     have hargs : List.Forall₂ (ArgOf O R) vs Ts :=
       args_of_ofTy hxs fun T hT => by
@@ -93,43 +94,43 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
         rw [← isFnTy_baseTy]
         revert this
         cases baseTy T <;> simp [intOrBool, isFnTy]
-    exact has_type_erase_of_ofTy hO hTW hU (happ vs hargs fuel r ha).1
+    exact has_type_erase_of_ofTy hO hTW hU (happ vs hargs qa hqa fuel r ha).1
   have hib : ∀ T ∈ erase_all Ts, intOrBool T = true := by
     intro T hT
     obtain ⟨T0, hT0, rfl⟩ := mem_erase_all_inv hT
     rw [erase_of_intOrBool T0 (hTs T0 hT0)]
     exact hTs T0 hT0
-  have hq : ∀ qa : Question → Bool, (∀ q β, O.Det q β → qa q = β) → ∀ vs fuel r,
-      apply O R.program fuel (.ClosureV ps b e) vs = .Ok r →
+  have hq : ∀ qa : Question → Bool, O.ConsistentC qa → ∀ vs fuel r,
+      apply_with O qa R.program true fuel (.ClosureV ps b e) vs = .Ok r →
       (!qa (.have_types R.program (.Env [] E) vs (erase_all Ts)) ||
         qa (.has_type R.program (.Env [] E) r (erase U))) = true := by
     intro qa hqa vs fuel r ha
     obtain ⟨β, hβ⟩ := det_have_types_ib_any (O := O) (P := R.program) (env := .Env [] E) vs hib
     cases β
-    · simp [hqa _ _ hβ]
-    · simp [hqa _ _ (hTW.det_has_type hO (hty vs fuel r ha (hO.det hβ)))]
+    · simp [hqa.2 _ _ (hTW.detC_of_det hβ)]
+    · simp [hqa.2 _ _ (hTW.det_has_type hO (hty qa hqa vs fuel r ha (hO.det hβ)))]
   have hUe : intOrBool (erase U) = true := by rw [erase_of_intOrBool U hU]; exact hU
-  have hq2 : ∀ qa : Question → Bool, (∀ q β, O.Det q β → qa q = β) → ∀ vs fuel r,
-      apply O R.program fuel (.ClosureV ps b e) vs = .Ok r →
+  have hq2 : ∀ qa : Question → Bool, O.ConsistentC qa → ∀ vs fuel r,
+      apply_with O qa R.program true fuel (.ClosureV ps b e) vs = .Ok r →
       (!qa (.have_shapes R.program (.Env [] E) vs (erase_all Ts)) ||
         qa (.has_shape R.program (.Env [] E) r (erase U))) = true := by
     intro qa hqa vs fuel r ha
     obtain ⟨β, hβ, hβ'⟩ := have_shapes_ib_two (O := O) (P := R.program)
       (Q := R.program) (env := .Env [] E) (env' := .Env [] E) vs hib
     cases β
-    · simp [hqa _ _ hβ]
+    · simp [hqa.2 _ _ (hTW.detC_of_det hβ)]
     · obtain ⟨γ, hγ, hγ'⟩ := det_has_shape_ib_two (O := O) (P := R.program)
         (Q := R.program) (env := .Env [] E) (env' := .Env [] E) hUe r
-      have := hty vs fuel r ha (hO.det hβ')
+      have := hty qa hqa vs fuel r ha (hO.det hβ')
       have hγt : γ = true := (hO.det hγ').symm.trans this
       subst hγt
-      simp [hqa _ _ hγ]
-  have hf : O.Det (.function_has_type R.program (.Env [] E) (.ClosureV ps b e) (erase_all Ts)
-      (erase U)) true := by
-    refine Oracle.Det.step fun qa hqa => ?_
+      simp [hqa.2 _ _ (hTW.detC_of_det hγ)]
+  have hf : O.DetC QEquiv.SQ (.function_has_type R.program (.Env [] E) (.ClosureV ps b e)
+      (erase_all Ts) (erase U)) true := by
+    refine hTW.step fun qa hqa => ?_
     simp only [Oracle.rhsWith, decide_eq_true_eq]
     intro vs fuel r
-    by_cases ha : apply O R.program fuel (.ClosureV ps b e) vs = .Ok r
+    by_cases ha : apply_with O qa R.program true fuel (.ClosureV ps b e) vs = .Ok r
     · have h1 := hq qa hqa vs fuel r ha
       have h2 := hq2 qa hqa vs fuel r ha
       rw [erase_all_erase_all, erase_erase]
@@ -139,7 +140,7 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq]
     exact ⟨⟨by
       rw [hpe]; simp only [env_types]
-      rw [Inox.Bridge.resolve_all_empty hO, erase_all_erase_all], hqa _ (hO.det hf)⟩,
+      rw [Inox.Bridge.resolve_all_empty hO, erase_all_erase_all], hqa _ (hTW.detC _ _ hf)⟩,
       hqa _ (Inox.Typing.function_terminates_of_partial hO
         (by simp [InputRead.program, Inox.Typing.PartialFns]))⟩
 

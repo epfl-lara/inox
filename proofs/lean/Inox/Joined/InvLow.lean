@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Truth
 import Inox.Joined.Down
 import Inox.Lowered.Check
 import Inox.Reached.Total
@@ -41,7 +42,7 @@ theorem has_type_adt_resolved {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O
       split at hr
       · next b u uenv hl =>
         have hs := lookup_type_size2 hl
-        (rw [hO.has_type] at h <;> try twf)
+        (rw [(hTW.so hO).has_type] at h <;> try twf)
         simp only [hl] at h
         exact has_type_adt_resolved hO hTW m u (.Env uenv []) v
           (by
@@ -168,7 +169,7 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
               · exact fun fuel _ => by simp [fevalA, lookup_var, env_vars]
             · cases hz
           -- the call of the function the invariant is lowered to gives `true`
-          obtain ⟨-, v', rv, B', -, hm⟩ := lowers_eval0 hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef
+          obtain ⟨-, v', rv, B', -, hm⟩ := lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef
             hMerge hBase hNT hS0 N.toNat hlow 0 _ _ hEnv
             (.inl rfl) N (Int.self_le_toNat N) _ (hN N (le_refl _))
           rw [vr_bool rv] at hm
@@ -206,7 +207,7 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
             cases E1
             simp only [feval_listA, fevalA, env_bind, env_vars, lookup_var, ← hsgn]
             exact hrN
-          exact ⟨n, Inox.FMono.feval_sound hfe⟩
+          exact ⟨n, fun qa hqa => Inox.Truth.feval_sound_guarded_with hO hTW hqa hfe⟩
         · simp at hsig
       · cases hg
     · cases hg

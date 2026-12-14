@@ -1689,46 +1689,46 @@ theorem prop_ev {rho : List IdPair} {v1 v2 : List Binding} {t u : Expr} (tys : L
 /-! ## Evaluation -/
 
 section
-variable {O : Oracle} {P : Program} {n : Int}
+variable {O : Oracle} {P : Program} {gd : Bool} {n : Int}
 
-theorem eqv_bool {E E' : Env} {a a' : Expr} (h : RR EV (eval O P n E a) (eval O P n E' a')) :
-    RR Eq (eval_bool O P n E a) (eval_bool O P n E' a') := by
+theorem eqv_bool {E E' : Env} {a a' : Expr} (h : RR EV (eval O P gd n E a) (eval O P gd n E' a')) :
+    RR Eq (eval_bool O P gd n E a) (eval_bool O P gd n E' a') := by
   rw [eval_bool, eval_bool]
   rr_step' h with v w hw
   by_scalar hw v w
   exact RR.refl (fun _ => rfl) _
 
-theorem eqv_int {E E' : Env} {a a' : Expr} (h : RR EV (eval O P n E a) (eval O P n E' a')) :
-    RR Eq (eval_int O P n E a) (eval_int O P n E' a') := by
+theorem eqv_int {E E' : Env} {a a' : Expr} (h : RR EV (eval O P gd n E a) (eval O P gd n E' a')) :
+    RR Eq (eval_int O P gd n E a) (eval_int O P gd n E' a') := by
   rw [eval_int, eval_int]
   rr_step' h with v w hw
   by_scalar hw v w
   exact RR.refl (fun _ => rfl) _
 
-theorem eqv_rm {E E' : Env} {a a' : Expr} (h : RR EV (eval O P n E a) (eval O P n E' a')) :
-    RR Eq (eval_rm O P n E a) (eval_rm O P n E' a') := by
+theorem eqv_rm {E E' : Env} {a a' : Expr} (h : RR EV (eval O P gd n E a) (eval O P gd n E' a')) :
+    RR Eq (eval_rm O P gd n E a) (eval_rm O P gd n E' a') := by
   rw [eval_rm, eval_rm]
   rr_step' h with v w hw
   by_scalar hw v w
   exact RR.refl (fun _ => rfl) _
 
-theorem eqv_string {E E' : Env} {a a' : Expr} (h : RR EV (eval O P n E a) (eval O P n E' a')) :
-    RR Eq (eval_string O P n E a) (eval_string O P n E' a') := by
+theorem eqv_string {E E' : Env} {a a' : Expr} (h : RR EV (eval O P gd n E a) (eval O P gd n E' a')) :
+    RR Eq (eval_string O P gd n E a) (eval_string O P gd n E' a') := by
   rw [eval_string, eval_string]
   rr_step' h with v w hw
   by_scalar hw v w
   exact RR.refl (fun _ => rfl) _
 
-theorem eqv_set {E E' : Env} {a a' : Expr} (h : RR EV (eval O P n E a) (eval O P n E' a')) :
-    RR EV (eval_set O P n E a) (eval_set O P n E' a') := by
+theorem eqv_set {E E' : Env} {a a' : Expr} (h : RR EV (eval O P gd n E a) (eval O P gd n E' a')) :
+    RR EV (eval_set O P gd n E a) (eval_set O P gd n E' a') := by
   rw [eval_set, eval_set]
   rr_step h with w hw
   apply eqv_elim _ _ hw <;> intros <;> first
     | exact RR.refl_ev _
     | exact ev_set' ‹_› ‹_›
 
-theorem eqv_bag {E E' : Env} {a a' : Expr} (h : RR EV (eval O P n E a) (eval O P n E' a')) :
-    RR EV (eval_bag O P n E a) (eval_bag O P n E' a') := by
+theorem eqv_bag {E E' : Env} {a a' : Expr} (h : RR EV (eval O P gd n E a) (eval O P gd n E' a')) :
+    RR EV (eval_bag O P gd n E a) (eval_bag O P gd n E' a') := by
   rw [eval_bag, eval_bag]
   rr_step h with w hw
   apply eqv_elim _ _ hw <;> intros <;> first
@@ -1739,9 +1739,9 @@ variable {rho : List IdPair} {v1 v2 : List Binding} {tys : List TypeBinding}
 
 theorem eqv_list : ∀ (es fs : List Expr),
     (∀ e ∈ es, ∀ f, G rho v1 v2 (pair_expr rho e f) →
-      RR EV (eval O P n (.Env tys v1) e) (eval O P n (.Env tys v2) f)) →
+      RR EV (eval O P gd n (.Env tys v1) e) (eval O P gd n (.Env tys v2) f)) →
     G rho v1 v2 (pair_exprs rho es fs) →
-    RR EVs (eval_list O P n (.Env tys v1) es) (eval_list O P n (.Env tys v2) fs)
+    RR EVs (eval_list O P gd n (.Env tys v1) es) (eval_list O P gd n (.Env tys v2) fs)
   | [], [], _, _ => by rw [eval_list, eval_list]; simp [RR, EVs]
   | [], _ :: _, _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
   | _ :: _, [], _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
@@ -1754,9 +1754,9 @@ theorem eqv_list : ∀ (es fs : List Expr),
 
 theorem eqv_and : ∀ (es fs : List Expr),
     (∀ e ∈ es, ∀ f, G rho v1 v2 (pair_expr rho e f) →
-      RR EV (eval O P n (.Env tys v1) e) (eval O P n (.Env tys v2) f)) →
+      RR EV (eval O P gd n (.Env tys v1) e) (eval O P gd n (.Env tys v2) f)) →
     G rho v1 v2 (pair_exprs rho es fs) →
-    RR EV (eval_and O P n (.Env tys v1) es) (eval_and O P n (.Env tys v2) fs)
+    RR EV (eval_and O P gd n (.Env tys v1) es) (eval_and O P gd n (.Env tys v2) fs)
   | [], [], _, _ => by rw [eval_and, eval_and]; exact RR.refl_ev _
   | [], _ :: _, _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
   | _ :: _, [], _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
@@ -1771,9 +1771,9 @@ theorem eqv_and : ∀ (es fs : List Expr),
 
 theorem eqv_or : ∀ (es fs : List Expr),
     (∀ e ∈ es, ∀ f, G rho v1 v2 (pair_expr rho e f) →
-      RR EV (eval O P n (.Env tys v1) e) (eval O P n (.Env tys v2) f)) →
+      RR EV (eval O P gd n (.Env tys v1) e) (eval O P gd n (.Env tys v2) f)) →
     G rho v1 v2 (pair_exprs rho es fs) →
-    RR EV (eval_or O P n (.Env tys v1) es) (eval_or O P n (.Env tys v2) fs)
+    RR EV (eval_or O P gd n (.Env tys v1) es) (eval_or O P gd n (.Env tys v2) fs)
   | [], [], _, _ => by rw [eval_or, eval_or]; exact RR.refl_ev _
   | [], _ :: _, _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
   | _ :: _, [], _, h => by simp only [pair_exprs] at h; exact (G.not_none h).elim
@@ -1789,12 +1789,12 @@ theorem eqv_or : ∀ (es fs : List Expr),
 theorem eqv_bag_entries (hR : O.Respects) : ∀ (es fs : List ExprPair) (acc acc' : List BagEntry),
     (∀ a b, ExprPair.ExprPair a b ∈ es →
       (∀ f, G rho v1 v2 (pair_expr rho a f) →
-        RR EV (eval O P n (.Env tys v1) a) (eval O P n (.Env tys v2) f)) ∧
+        RR EV (eval O P gd n (.Env tys v1) a) (eval O P gd n (.Env tys v2) f)) ∧
       (∀ f, G rho v1 v2 (pair_expr rho b f) →
-        RR EV (eval O P n (.Env tys v1) b) (eval O P n (.Env tys v2) f))) →
+        RR EV (eval O P gd n (.Env tys v1) b) (eval O P gd n (.Env tys v2) f))) →
     G rho v1 v2 (pair_entries rho es fs) → EB acc acc' →
-    RR EB (eval_bag_entries O P n (.Env tys v1) acc es)
-      (eval_bag_entries O P n (.Env tys v2) acc' fs)
+    RR EB (eval_bag_entries O P gd n (.Env tys v1) acc es)
+      (eval_bag_entries O P gd n (.Env tys v2) acc' fs)
   | [], [], _, _, _, _, ha => by rw [eval_bag_entries, eval_bag_entries]; exact ha
   | [], _ :: _, _, _, _, h, _ => by simp only [pair_entries] at h; exact (G.not_none h).elim
   | .ExprPair _ _ :: _, [], _, _, _, h, _ => by
@@ -1812,12 +1812,12 @@ theorem eqv_bag_entries (hR : O.Respects) : ∀ (es fs : List ExprPair) (acc acc
 theorem eqv_map_entries (hR : O.Respects) : ∀ (es fs : List ExprPair) (acc acc' : List MapEntry),
     (∀ a b, ExprPair.ExprPair a b ∈ es →
       (∀ f, G rho v1 v2 (pair_expr rho a f) →
-        RR EV (eval O P n (.Env tys v1) a) (eval O P n (.Env tys v2) f)) ∧
+        RR EV (eval O P gd n (.Env tys v1) a) (eval O P gd n (.Env tys v2) f)) ∧
       (∀ f, G rho v1 v2 (pair_expr rho b f) →
-        RR EV (eval O P n (.Env tys v1) b) (eval O P n (.Env tys v2) f))) →
+        RR EV (eval O P gd n (.Env tys v1) b) (eval O P gd n (.Env tys v2) f))) →
     G rho v1 v2 (pair_entries rho es fs) → EM acc acc' →
-    RR EM (eval_map_entries O P n (.Env tys v1) acc es)
-      (eval_map_entries O P n (.Env tys v2) acc' fs)
+    RR EM (eval_map_entries O P gd n (.Env tys v1) acc es)
+      (eval_map_entries O P gd n (.Env tys v2) acc' fs)
   | [], [], _, _, _, _, ha => by rw [eval_map_entries, eval_map_entries]; exact ha
   | [], _ :: _, _, _, _, h, _ => by simp only [pair_entries] at h; exact (G.not_none h).elim
   | .ExprPair _ _ :: _, [], _, _, _, h, _ => by
@@ -1836,14 +1836,14 @@ end
 /-! ### Calls and applications, given evaluation with less fuel -/
 
 section
-variable {O : Oracle} {P : Program} {n : Int}
+variable {O : Oracle} {P : Program} {gd : Bool} {n : Int}
   (hpred : 0 < n → ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
     (tys : List TypeBinding), G rho v1 v2 (pair_expr rho e f) →
-    RR EV (eval O P (n - 1) (.Env tys v1) e) (eval O P (n - 1) (.Env tys v2) f))
+    RR EV (eval O P gd (n - 1) (.Env tys v1) e) (eval O P gd (n - 1) (.Env tys v2) f))
 include hpred
 
 theorem apply_rr {f g : Value} {vs ws : List Value} (hf : EV f g) (hv : EVs vs ws) :
-    RR EV (apply O P n f vs) (apply O P n g ws) := by
+    RR EV (apply O P gd n f vs) (apply O P gd n g ws) := by
   apply eqv_elim _ _ hf
   case scalar => intro v hs; cases v <;> simp [scalar] at hs <;> (unfold apply; exact trivial)
   case closure =>
@@ -1866,7 +1866,7 @@ theorem apply_rr {f g : Value} {vs ws : List Value} (hf : EV f g) (hv : EVs vs w
   all_goals (intros; unfold apply; exact trivial)
 
 theorem call_rr (f : Id) (tps : List Ty) (tenv : List TypeBinding) {vs ws : List Value}
-    (hv : EVs vs ws) : RR EV (call O P n f tps tenv vs) (call O P n f tps tenv ws) := by
+    (hv : EVs vs ws) : RR EV (call O P gd n f tps tenv vs) (call O P gd n f tps tenv ws) := by
   unfold call
   split
   · exact trivial
@@ -1894,7 +1894,7 @@ theorem call_rr (f : Id) (tps : List Ty) (tenv : List TypeBinding) {vs ws : List
 
 theorem construct_rr (c : Id) (tps : List Ty) (tys : List TypeBinding) (v1 v2 : List Binding)
     {vs ws : List Value} (hv : EVs vs ws) :
-    RR EV (construct O P n (.Env tys v1) c tps vs) (construct O P n (.Env tys v2) c tps ws) := by
+    RR EV (construct O P gd n (.Env tys v1) c tps vs) (construct O P gd n (.Env tys v2) c tps ws) := by
   unfold construct
   cases P with
   | Program fs cs ss is eq _ =>
@@ -1922,11 +1922,24 @@ end
 
 /-! ### The cases of evaluation -/
 
+/-- The oracle decides the assumptions of matching propositions in environments that give
+equivalent values to the variables that the match pairs alike, as it respects the equivalence. -/
+theorem _root_.Inox.Semantics.Oracle.Respects.guard {O : Oracle} (hR : O.Respects) (P : Program)
+    (rho : List IdPair) (v1 v2 : List Binding) (tys : List TypeBinding) (p q : Expr)
+    (h : G rho v1 v2 (pair_expr rho p q)) :
+    O.assumption_holds P (capture (.Env tys v1) p) p = O.assumption_holds P (capture (.Env tys v2) q) q ∧
+      O.assumption_fails P (capture (.Env tys v1) p) p = O.assumption_fails P (capture (.Env tys v2) q) q := by
+  have := hR.assumption P (capture (.Env tys v1) p) p (capture (.Env tys v2) q) q
+  have hev : EV _ _ := prop_ev tys h
+  simp only [respects_assumption, hev, Bool.not_true, Bool.false_or, Bool.and_eq_true,
+    beq_iff_eq, decide_eq_true_eq] at this
+  exact this
+
 section
-variable {O : Oracle} {P : Program} {n : Int} (hR : O.Respects)
+variable {O : Oracle} {P : Program} {gd : Bool} {n : Int} (hR : O.Respects)
   (hpred : 0 < n → ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
     (tys : List TypeBinding), G rho v1 v2 (pair_expr rho e f) →
-    RR EV (eval O P (n - 1) (.Env tys v1) e) (eval O P (n - 1) (.Env tys v2) f))
+    RR EV (eval O P gd (n - 1) (.Env tys v1) e) (eval O P gd (n - 1) (.Env tys v2) f))
 include hR hpred
 
 set_option hygiene false in
@@ -2017,10 +2030,10 @@ set_option maxHeartbeats 8000000 in
 with the fuel `n - 1`. -/
 theorem eval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
     (tys : List TypeBinding), G rho v1 v2 (pair_expr rho e f) →
-    RR EV (eval O P n (.Env tys v1) e) (eval O P n (.Env tys v2) f) := by
+    RR EV (eval O P gd n (.Env tys v1) e) (eval O P gd n (.Env tys v2) f) := by
   suffices h : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ (f : Expr) (rho : List IdPair)
       (v1 v2 : List Binding) (tys : List TypeBinding), G rho v1 v2 (pair_expr rho e f) →
-      RR EV (eval O P n (.Env tys v1) e) (eval O P n (.Env tys v2) f) from
+      RR EV (eval O P gd n (.Env tys v1) e) (eval O P gd n (.Env tys v2) f) from
     fun e => h _ e (Nat.lt_succ_self _)
   intro s
   induction s with
@@ -2266,37 +2279,48 @@ theorem eval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
       by_scalar hb b b'
       by_scalar hc c c'
       exact RR.refl_ev _
+    case PropAssume p b =>
+      eqv_pre
+      split
+      · next hg =>
+        rename_i hgp hgb
+        obtain ⟨e1, e2⟩ := hR.guard P rho v1 v2 tys _ _ hgp
+        simp only [e1, e2]
+        split
+        · exact ih_sub
+        · split <;> exact trivial
+      · exact ih_sub
     all_goals (eqv_pre; eqv_auto)
 
 end
 
-theorem eval_respects_k {O : Oracle} {P : Program} (hR : O.Respects) : ∀ (k : Nat) (n : Int),
+theorem eval_respects_k {O : Oracle} {P : Program} {gd : Bool} (hR : O.Respects) : ∀ (k : Nat) (n : Int),
     n.toNat ≤ k → ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
       (tys : List TypeBinding), G rho v1 v2 (pair_expr rho e f) →
-      RR EV (eval O P n (.Env tys v1) e) (eval O P n (.Env tys v2) f)
+      RR EV (eval O P gd n (.Env tys v1) e) (eval O P gd n (.Env tys v2) f)
   | 0, _, _ => eval_step hR fun h => absurd h (by omega)
   | k + 1, n, _ => eval_step hR fun _ => eval_respects_k hR k (n - 1) (by omega)
 
 /-- Evaluation gives equivalent results to two expressions that match, in environments that give
 equivalent values to the variables that the match pairs, where the oracle answers alike on
 equivalent values. -/
-theorem eval_respects {O : Oracle} {P : Program} (hR : O.Respects) (n : Int) {e f : Expr}
+theorem eval_respects {O : Oracle} {P : Program} {gd : Bool} (hR : O.Respects) (n : Int) {e f : Expr}
     {rho ps : List IdPair} {v1 v2 : List Binding} (tys : List TypeBinding)
     (hm : pair_expr rho e f = some ps) (hrel : Rel rho ps v1 v2) :
-    equiv_result (eval O P n (.Env tys v1) e) (eval O P n (.Env tys v2) f) = true :=
+    equiv_result (eval O P gd n (.Env tys v1) e) (eval O P gd n (.Env tys v2) f) = true :=
   (eqr_iff _ _).2 (eval_respects_k hR _ n (Nat.le_refl _) e f rho v1 v2 tys ⟨ps, hm, hrel⟩)
 
 /-- Equivalent closures have equivalent results on equivalent arguments. -/
-theorem apply_respects {O : Oracle} {P : Program} (hR : O.Respects) (n : Int) {f g : Value}
+theorem apply_respects {O : Oracle} {P : Program} {gd : Bool} (hR : O.Respects) (n : Int) {f g : Value}
     {vs ws : List Value} (hf : equiv_value f g = true) (hv : equiv_values vs ws = true) :
-    equiv_result (apply O P n f vs) (apply O P n g ws) = true :=
+    equiv_result (apply O P gd n f vs) (apply O P gd n g ws) = true :=
   (eqr_iff _ _).2 (apply_rr (fun _ => eval_respects_k hR _ (n - 1) (Nat.le_refl _)) hf hv)
 
 /-- A function has equivalent results on equivalent arguments. -/
-theorem call_respects {O : Oracle} {P : Program} (hR : O.Respects) (n : Int) (f : Id)
+theorem call_respects {O : Oracle} {P : Program} {gd : Bool} (hR : O.Respects) (n : Int) (f : Id)
     (tps : List Ty) (tenv : List TypeBinding) {vs ws : List Value}
     (hv : equiv_values vs ws = true) :
-    equiv_result (call O P n f tps tenv vs) (call O P n f tps tenv ws) = true :=
+    equiv_result (call O P gd n f tps tenv vs) (call O P gd n f tps tenv ws) = true :=
   (eqr_iff _ _).2 (call_rr (fun _ => eval_respects_k hR _ (n - 1) (Nat.le_refl _)) f tps tenv hv)
 
 end Inox.Equivalent

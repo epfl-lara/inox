@@ -1,4 +1,4 @@
-import Inox.Equivalent
+import Inox.QClass
 
 /-!
 # Classes of equivalent values
@@ -19,12 +19,6 @@ namespace Inox.Classes
 
 open Inox.Semantics
 open Inox.Equivalent
-
-/-- The least equivalence relation that holds where `R` does. -/
-inductive Gen {α : Type} (R : α → α → Prop) : α → α → Prop
-  | step {a b : α} : R a b → Gen R a b
-  | symm {a b : α} : Gen R a b → Gen R b a
-  | trans {a b c : α} : Gen R a b → Gen R b c → Gen R a c
 
 /-- A function that takes `R` to `S` takes the equivalence of `R` to that of `S`. -/
 theorem Gen.map {α β : Type} {R : α → α → Prop} {S : β → β → Prop} (f : α → β)
@@ -112,18 +106,18 @@ theorem SameR.scalar {r s : Result Value} (h : SameR r s) {v : Value} (hr : r = 
 /-- Applying values of one class to arguments of one class gives results of one class. -/
 theorem apply_same {O : Oracle} {P : Program} (hR : O.Respects) (n : Int) {f g : Value}
     {vs ws : List Value} (hf : Same f g) (hv : Sames vs ws) :
-    SameR (apply O P n f vs) (apply O P n g ws) :=
+    SameR (apply O P true n f vs) (apply O P true n g ws) :=
   .trans
-    (Gen.map (fun a => apply O P n a vs)
+    (Gen.map (fun a => apply O P true n a vs)
       (fun _ _ hab => apply_respects hR n hab (values_refl' vs)) hf)
-    (Gen.map (fun a => apply O P n g a)
+    (Gen.map (fun a => apply O P true n g a)
       (fun _ _ hab => apply_respects hR n (eqv_refl g) hab) hv)
 
 /-- Calling a function on arguments of one class gives results of one class. -/
 theorem call_same {O : Oracle} {P : Program} (hR : O.Respects) (n : Int) (f : Id)
     (tps : List Ty) (tenv : List TypeBinding) {vs ws : List Value} (hv : Sames vs ws) :
-    SameR (call O P n f tps tenv vs) (call O P n f tps tenv ws) :=
-  Gen.map (fun a => call O P n f tps tenv a)
+    SameR (call O P true n f tps tenv vs) (call O P true n f tps tenv ws) :=
+  Gen.map (fun a => call O P true n f tps tenv a)
     (fun _ _ hab => call_respects hR n f tps tenv hab) hv
 
 /-! ## One value and one integer per class -/

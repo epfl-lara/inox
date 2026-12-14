@@ -154,7 +154,7 @@ defines are dispatchers of function values from integers, Booleans and bit-vecto
 these, or the functions of the failures of their applications (`codedSig`): the values of the
 query are typed by the oracle, the function values are coded by their classes of equivalent
 values (`FunCodes.classes`), and nothing is assumed of the coding or of a graph. -/
-theorem no_solution_of_reached_classes {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+theorem no_solution_of_reached_classes {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hR : O.Respects) (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked}
     {r : TermSteps} (hAccept : accept certificate = .ok checked)
     {tups : List SmtEval.native_String} {fns : FnHints}
@@ -169,7 +169,7 @@ theorem no_solution_of_reached_classes {O : Oracle} (sound : LogosSound) (hO : O
   letI := oracleTyping O (programWithR (dataOf r) Rf r.equations [] .NoFunctionEquality)
   letI := FunCodes.classes
   refine no_solution_of_reachedR (G := noGraph) (fe := .NoFunctionEquality) (extra := [])
-    sound hO hty hAccept hr hcheck htrust hsrc hreached (fun _ _ => rfl)
+    sound hO hTW hty hAccept hr hcheck htrust hsrc hreached (fun _ _ => rfl)
     (freeOk_of_codedSigs (P := programWithR (dataOf r) Rf r.equations [] .NoFunctionEquality) hcoded
       (fun s hs => free_no_fun (sigsR_nodup hsrc) hs (dataOf r) Rf .NoFunctionEquality)
       fun s ha As B hps hret hAs hB hno => ?_)
@@ -182,7 +182,7 @@ equation defines are dispatchers of function values from integers, Booleans and 
 one of these, or the functions of the failures of their applications (`codedSig`): the values of
 the query are typed by the oracle, the function values are coded by their classes of closures
 with the same values (`extCodes`), and nothing is assumed of the coding or of a graph. -/
-theorem no_solution_of_reached_ext {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+theorem no_solution_of_reached_ext {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hR : O.Respects) (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked}
     {r : TermSteps} (hAccept : accept certificate = .ok checked)
     {tups : List SmtEval.native_String} {fns : FnHints}
@@ -197,7 +197,7 @@ theorem no_solution_of_reached_ext {O : Oracle} (sound : LogosSound) (hO : O.Sou
   letI := oracleTyping O (programWithR (dataOf r) Rf r.equations [] .ExtensionalEquality)
   letI := extCodes O (programWithR (dataOf r) Rf r.equations [] .ExtensionalEquality)
   refine no_solution_of_reachedR (G := noGraph) (fe := .ExtensionalEquality) (extra := [])
-    sound hO hty hAccept hr hcheck htrust hsrc hreached (fun _ _ => rfl)
+    sound hO hTW hty hAccept hr hcheck htrust hsrc hreached (fun _ _ => rfl)
     (freeOk_of_codedSigs (P := programWithR (dataOf r) Rf r.equations [] .ExtensionalEquality) hcoded
       (fun s hs => free_no_fun (sigsR_nodup hsrc) hs (dataOf r) Rf .ExtensionalEquality)
       fun s ha As B hps hret hAs hB hno => ?_)

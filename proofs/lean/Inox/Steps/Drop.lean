@@ -355,12 +355,12 @@ theorem dropCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fac
       · exact ftruth_off hav bs vars (fun x hx => by rwa [Inox.Scoped.bind_all_keys hbs] at hx) m
     cases r with
     | false =>
-      obtain ⟨_, vs, hvs, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 ht
+      obtain ⟨vs, -, hvs, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 ht
       exact ⟨m, (key vs m hvs) ▸ hm⟩
     | true =>
-      obtain ⟨_, hall⟩ := (Inox.FLocal.asmC_true_iff hO).1 ht
+      have hall := (Inox.FLocal.asmC_true_iff hO).1 ht
       obtain ⟨vs, hvs⟩ := inhab_vals hO ps hin (capture env (.Forall ps (.BooleanLiteral true)))
-      obtain ⟨m, hm⟩ := hall vs hvs
+      obtain ⟨m, hm⟩ := hall vs fun _ => hvs
       exact ⟨m, (key vs m hvs) ▸ hm⟩
   · cases h
 

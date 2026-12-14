@@ -108,8 +108,8 @@ theorem fpick_eval {Am : Asm} {fuel : Int} {env : Env} :
 
 theorem pick_eval {fuel : Int} {env : Env} :
     ∀ (fields : List Param) (args : List Expr) (vs : List Value) (sel : Id) {v : Value}
-      {a : Expr}, select_field fields vs sel = .Ok v → eval_list O P fuel env args = .Ok vs →
-      pick fields args sel = some a → eval O P fuel env a = .Ok v
+      {a : Expr}, select_field fields vs sel = .Ok v → eval_list O P true fuel env args = .Ok vs →
+      pick fields args sel = some a → eval O P true fuel env a = .Ok v
   | .Param f _ :: fs, b :: bs, vs, sel, v, a, hs, hl, hp => by
     rw [eval_list] at hl
     split at hl
@@ -135,7 +135,7 @@ theorem pick_eval {fuel : Int} {env : Env} :
 
 
 theorem construct_ok {fuel : Int} {env : Env} {c : Id} {tps : List Ty} {vs : List Value}
-    {w : Value} (h : construct O P fuel env c tps vs = .Ok w) : ∃ tps', w = .ADTV c tps' vs := by
+    {w : Value} (h : construct O P true fuel env c tps vs = .Ok w) : ∃ tps', w = .ADTV c tps' vs := by
   rw [construct] at h
   repeat' (split at h)
   all_goals first | (cases h; exact ⟨_, rfl⟩) | cases h
@@ -143,8 +143,8 @@ theorem construct_ok {fuel : Int} {env : Env} {c : Id} {tps : List Ty} {vs : Lis
 
 theorem pick_eq {fuel : Int} {env : Env} :
     ∀ (fields : List Param) (args : List Expr) (vs : List Value) (sel : Id) {a : Expr},
-      eval_list O P fuel env args = .Ok vs → pick fields args sel = some a →
-      eval O P fuel env a = select_field fields vs sel
+      eval_list O P true fuel env args = .Ok vs → pick fields args sel = some a →
+      eval O P true fuel env a = select_field fields vs sel
   | .Param f _ :: fs, b :: bs, vs, sel, a, hl, hp => by
     rw [eval_list] at hl
     split at hl

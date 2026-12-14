@@ -122,14 +122,14 @@ theorem piNamesD_spec {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingW
                 lookup_var (env_vars env') y = .Ok w) →
               (∀ o, o ∉ param_ids ps →
                 lookup_var (env_vars env') o = lookup_var (env_vars env) o) →
-              ∃ fuel, eval O P fuel env' q = .Ok (.BoolV true)) →
+              ∃ fuel, eval O P true fuel env' q = .Ok (.BoolV true)) →
             O.params_have_types P env as ps = true
   | _, [], d, as, h, _, hl, _, _ => by
     simp only [piNamesD, Option.some.injEq] at h
     subst h
     cases as with
     | nil =>
-      exact ⟨fun _ _ => (by (rw [hO.params_have_types] <;> try (first | twf | rfl))),
+      exact ⟨fun _ _ => (by (rw [(hTW.so hO).params_have_types] <;> try (first | twf | rfl))),
         fun _ _ h => (by cases h)⟩
     | cons _ _ => simp at hl
   | _, .Param z T :: ps, d, [], h, _, hl, _, _ => by simp at hl

@@ -138,19 +138,19 @@ theorem refOk_of_has_type : ∀ (T : Ty) {Δ : List Id} {env : Env} {ρ : List (
     {v : Value}, refScoped Δ T = true → Mirror env ρ Δ → O.has_type P env v T = true →
     RefOk ρ T v
   | .IntegerType, _, _, _, v, _, _, h => by
-    (rw [hO.has_type] at h <;> try twf)
+    (rw [(hTW.so hO).has_type] at h <;> try twf)
     cases v <;> first | exact .int _ _ | simp at h
   | .BooleanType, _, _, _, v, _, _, h => by
-    (rw [hO.has_type] at h <;> try twf)
+    (rw [(hTW.so hO).has_type] at h <;> try twf)
     cases v <;> first | exact .bool _ _ | simp at h
   | .RefinementType y B p, Δ, env, ρ, v, hs, hm, h => by
     simp only [refScoped, Bool.and_eq_true, List.all_eq_true] at hs
     obtain ⟨⟨hsB, hp⟩, hvars⟩ := hs
-    (rw [hO.has_type] at h <;> try twf)
+    (rw [(hTW.so hO).has_type] at h <;> try twf)
     simp only [Bool.and_eq_true] at h
     have hB := refOk_of_has_type B hsB hm h.1
     have hh := h.2
-    (rw [hO.holds] at hh <;> try twf)
+    (rw [(hTW.so hO).holds] at hh <;> try twf)
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hh
     obtain ⟨fuel, w, hev, hw⟩ := hh
     refine .refine hB (eval_pevalV_holds p hp (fun x hx w' hw' => ?_) hev hw)
@@ -158,7 +158,7 @@ theorem refOk_of_has_type : ∀ (T : Ty) {Δ : List Id} {env : Env} {ρ : List (
       (List.contains_iff_mem.mp (hvars x hx)) w' hw'
   | .SetType A, Δ, env, ρ, v, hs, hm, h => by
     simp only [refScoped] at hs
-    (rw [hO.has_type] at h <;> try twf)
+    (rw [(hTW.so hO).has_type] at h <;> try twf)
     cases v with
     | SetV base xs =>
       simp only [Bool.and_eq_true] at h
@@ -167,13 +167,13 @@ theorem refOk_of_has_type : ∀ (T : Ty) {Δ : List Id} {env : Env} {ρ : List (
     | _ => simp at h
   | .TupleType Ts, Δ, env, ρ, v, hs, hm, h => by
     simp only [refScoped] at hs
-    (rw [hO.has_type] at h <;> try twf)
+    (rw [(hTW.so hO).has_type] at h <;> try twf)
     cases v with
     | TupleV vs => exact .tuple (refOkL_of_have_types Ts hs hm h)
     | _ => simp at h
   | .SigmaType ps U, Δ, env, ρ, v, hs, hm, h => by
     simp only [refScoped] at hs
-    (rw [hO.has_type] at h <;> try twf)
+    (rw [(hTW.so hO).has_type] at h <;> try twf)
     cases v with
     | TupleV vs => exact .sigma (refOkP_of_sigma ps U hs hm h)
     | _ => simp at h
@@ -192,13 +192,13 @@ theorem refOkL_of_have_types : ∀ (Ts : List Ty) {Δ : List Id} {env : Env}
     {ρ : List (Id × Value)} {vs : List Value}, refScopedL Δ Ts = true → Mirror env ρ Δ →
     O.have_types P env vs Ts = true → RefOkL ρ Ts vs
   | [], _, _, _, vs, _, _, h => by
-    (rw [hO.have_types] at h <;> try twf)
+    (rw [(hTW.so hO).have_types] at h <;> try twf)
     cases vs with
     | nil => exact .nil _
     | cons _ _ => simp at h
   | T :: Ts, _, _, _, vs, hs, hm, h => by
     simp only [refScopedL, Bool.and_eq_true] at hs
-    (rw [hO.have_types] at h <;> try twf)
+    (rw [(hTW.so hO).have_types] at h <;> try twf)
     cases vs with
     | nil => simp at h
     | cons v vs =>
@@ -212,12 +212,12 @@ theorem refOkP_of_sigma : ∀ (ps : List Param) (U : Ty) {Δ : List Id} {env : E
     O.sigma_has_type P env vs ps U = true → RefOkP ρ ps U vs
   | [], U, _, _, _, vs, hs, hm, h => by
     simp only [refScopedP] at hs
-    (rw [hO.sigma_has_type] at h <;> try twf)
+    (rw [(hTW.so hO).sigma_has_type] at h <;> try twf)
     match vs, h with
     | [v], h => exact .last (refOk_of_has_type U hs hm h)
   | .Param y T :: ps, U, _, _, _, vs, hs, hm, h => by
     simp only [refScopedP, Bool.and_eq_true] at hs
-    (rw [hO.sigma_has_type] at h <;> try twf)
+    (rw [(hTW.so hO).sigma_has_type] at h <;> try twf)
     match vs, h with
     | v :: vs, h =>
       simp only [Bool.and_eq_true] at h

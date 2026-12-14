@@ -166,7 +166,7 @@ theorem guardedTrueD_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel} {a
 
 /-- **Enables, of a target after its step, in the intended model.** A fact `(=> b c)` that
 `enablesI` accepts holds in the intended models of the clauses of the steps. -/
-theorem holds_enablesI (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem holds_enablesI (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
@@ -187,7 +187,7 @@ theorem holds_enablesI (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     cases st <;> simp only [Bool.false_eq_true, decide_eq_true_eq] at hc
     case enables c' bs =>
       subst hc
-      exact enables_fact_sem hO hty hS hP hEnv hst hcy hchk hbool hbase hE halls hnd hM.1
+      exact enables_fact_sem hO hTW hty hS hP hEnv hst hcy hchk hbool hbase hE halls hnd hM.1
         (fun st hs t ht => hsub (clause_mem_extend hs ht)) hsat
         (fun st hs => (semOnly_mix_all hs).mpr (hM.2 st hs))
   · cases ht
@@ -196,7 +196,7 @@ theorem holds_enablesI (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 exists (`intendedCheck`) and the counterexamples of the query are ones in it, no model where the
 calls and the variables agree with a solution satisfies the query, given that the facts that the
 lemmas of the kinds don't cover (`coveredI`) hold in the intended models. -/
-theorem no_agreeing_model_of_rulesK (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
+theorem no_agreeing_model_of_rulesK (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
@@ -238,12 +238,12 @@ theorem no_agreeing_model_of_rulesK (sound : LogosSound) (hO : O.Sound) (hty : L
           ⟨hsat.1, fun u hu => hsat.2 u (hsub' hu)⟩ (List.contains_iff_mem.mp ht)
       · exact Sources.holds_axiom hty (fun M h hw => hcx M h.1 hw) ht hsub
       · intro M hMK hsat
-        exact holds_reachedI hO hty hS hP hEnv hDr hSr hnd hbase hE hEB halls ht hsub' M hMK.1
+        exact holds_reachedI hO hTW hty hS hP hEnv hDr hSr hnd hbase hE hEB halls ht hsub' M hMK.1
           hsat
       · intro M hMK hsat
-        exact holds_enablesI hO hty hS hP hEnv hnd hbase hE halls ht hsub' M hMK.1 hsat
+        exact holds_enablesI hO hTW hty hS hP hEnv hnd hbase hE halls ht hsub' M hMK.1 hsat
       · intro M hMK hsat
-        exact holds_queryI hO hty hS hP hpw hEnv hDr hSr hΓr hnd hbase hE halls hqs ht hsub' M
+        exact holds_queryI hO hTW hty hS hP hpw hEnv hDr hSr hΓr hnd hbase hE halls hqs ht hsub' M
           hMK.1 hsat
       · refine holds_clausesI hty ht hsub' fun M hMK hsat c hc => ?_
         have hM := hMK.1
@@ -258,10 +258,10 @@ theorem no_agreeing_model_of_rulesK (sound : LogosSound) (hO : O.Sound) (hty : L
           rcases hu with hu | (hu | hu) | hu
           · exact Sources.holds_sourceFact hO hty hS hP hE hM ⟨hsat.1, hext⟩
               (List.contains_iff_mem.mp hu)
-          · exact holds_reachedI hO hty hS hP hEnv hDr hSr hnd hbase hE hEB halls hu hsub' M
+          · exact holds_reachedI hO hTW hty hS hP hEnv hDr hSr hnd hbase hE hEB halls hu hsub' M
               hM hsat
-          · exact holds_enablesI hO hty hS hP hEnv hnd hbase hE halls hu hsub' M hM hsat
-          · exact holds_queryI hO hty hS hP hpw hEnv hDr hSr hΓr hnd hbase hE halls hqs hu hsub' M
+          · exact holds_enablesI hO hTW hty hS hP hEnv hnd hbase hE halls hu hsub' M hM hsat
+          · exact holds_queryI hO hTW hty hS hP hpw hEnv hDr hSr hΓr hnd hbase hE halls hqs hu hsub' M
               hM hsat
         simp only [clausesOfI, List.mem_append] at hc
         rcases hc with (((((hc | hc) | hc) | hc) | hc) | hc) | hc
@@ -306,14 +306,14 @@ theorem no_agreeing_model_of_rulesK (sound : LogosSound) (hO : O.Sound) (hty : L
           exact witClausesV_sound hS hP hty hEnv hM.1 hsat.1 (fun _ => hWv) c hc
         · exact hX M hM hKM ⟨hsat.1, hext⟩ c hc)
     [] r.facts (by simp) (by simpa using hfacts)
-  exact no_agreeing_model_of_intendedK sound hO hty hS hP hEnv hAccept hr hcheck htrust hapart hin
+  exact no_agreeing_model_of_intendedK sound hO hTW hty hS hP hEnv hAccept hr hcheck htrust hapart hin
     hbase hE halls hK (factsHold_of_except_sub (covered := fun _ => false)
       (ctx := extend r.base r.fresh) (fun _ ht => by cases ht) (fun _ h => h)
       (by simpa using this))
 
 /-- The rules theorem in the intended model (`no_agreeing_model_of_rulesK` where every intended
 model counts). -/
-theorem no_agreeing_model_of_rulesI (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
+theorem no_agreeing_model_of_rulesI (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
@@ -336,7 +336,7 @@ theorem no_agreeing_model_of_rulesI (sound : LogosSound) (hO : O.Sound) (hty : L
     (hfacts : FactsHoldExcept (Intended G O P D S Γ env r) (coveredI r)
       (extend r.base r.fresh) r.facts) :
     ∀ M, Agrees G O P D S Γ env M → ¬ Satisfies M r.base := fun M hA =>
-  no_agreeing_model_of_rulesK sound hO hty hS hP hEnv hAccept hr hcheck htrust hapart hin hDr hSr
+  no_agreeing_model_of_rulesK sound hO hTW hty hS hP hEnv hAccept hr hcheck htrust hapart hin hDr hSr
     hbase hE hEB halls hcx hΓr hWv hpw hqs (K := fun _ => True) (fun _ _ _ _ _ _ _ _ => trivial)
     (X := []) (fun _ _ _ _ c hc => by simp at hc)
     (factsHoldExcept_mono (fun M hM => hM.1) (fun _ h => h) hfacts) M hA trivial
@@ -344,7 +344,7 @@ theorem no_agreeing_model_of_rulesI (sound : LogosSound) (hO : O.Sound) (hty : L
 /-- **The rules theorem, with the lambdas of the query.** `no_agreeing_model_of_rulesK` in the
 intended models where the codes of the lambdas of the query (`lamsOf`) are the closures of their
 bodies (`LamCodes`), which also cover the clauses of their closures (`lamClausesI`). -/
-theorem no_agreeing_model_of_rulesL (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
+theorem no_agreeing_model_of_rulesL (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
@@ -370,7 +370,7 @@ theorem no_agreeing_model_of_rulesL (sound : LogosSound) (hO : O.Sound) (hty : L
       (fun M => Intended G O P D S Γ env r M ∧ LamCodes D Γ env (lamsOf r) M) (coveredIL r)
       (extend r.base r.fresh) r.facts) :
     ∀ M, Agrees G O P D S Γ env M → LamCodes D Γ env (lamsOf r) M → ¬ Satisfies M r.base :=
-  no_agreeing_model_of_rulesK sound hO hty hS hP hEnv hAccept hr hcheck htrust hapart hin hDr hSr
+  no_agreeing_model_of_rulesK sound hO hTW hty hS hP hEnv hAccept hr hcheck htrust hapart hin hDr hSr
     hbase hE hEB halls hcx hΓr hWv hpw hqs (keeps_codes hcodes) (X := lamClausesI r)
     (fun M hM hk hsat c hc => by
       have hL : ∀ q ∈ lamEnvs Γ env (lamsOf r), LamClos D S Γ env M q.2.1 q.2.2 q.1 :=
