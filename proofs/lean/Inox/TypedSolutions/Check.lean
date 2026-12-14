@@ -27,6 +27,7 @@ predicates of the members of the sets of refined integers (`Inox.SetRefs.setJust
 def typedCovered (R : InputRead) (r : TermSteps) (L : Link) (Lc : List Equation) (wit : Bool) :
     Eo.Term → Bool :=
   Inox.SetRefs.setJustCovered r (Inox.SetRefs.setZs R (varsR r) L)
-    (reachedCoveredT r (L.refinements R) (resultRefsOf R r L) true (appRefsOf R r L) [] Lc wit)
+    (Inox.Rules.coveredMix r
+      (reachedCoveredT r (L.refinements R) (resultRefsOf R r L) true (appRefsOf R r L) [] Lc wit))
 
 end Inox.TypedSolutions
