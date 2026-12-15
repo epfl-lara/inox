@@ -698,14 +698,16 @@ theorem that the reports above make, and holds only where a theorem that trusts
 nothing applies: `Inox.Certify.certify_sound`
 ([`Inox/Certify/Sound.lean`](../Inox/Certify/Sound.lean)) says that the input
 that `readInput` reads then has no solution, given the soundness of Logos and an
-oracle of the semantics only, and `Inox.Certify.certify_sound_intended` says it
-for the oracle of the semantics, `Oracle.intended`, given the soundness of Logos
-only. `certify` refuses the inputs that assume a proposition (`PropAssume`,
-`Inox.Certify.assumesNoPropOf`): the semantics goes through such an assumption
-without deciding the proposition, and the solutions of the proofs through it
-only where it holds, so that on the other inputs only can the verdict be stated
-of the solutions of the semantics. What `inox-solution` says of the theorems that
-trust something is a diagnostic.
+oracle of the semantics only, and `Inox.Certify.certify_sound_intended` says it for the oracle of the semantics,
+`Oracle.intended`, given the soundness and typing preservation of Logos only (and
+`Inox.Closed.certify_sound_closed` in [`Inox/Closed.lean`](../Inox/Closed.lean)
+discharges those Logos hypotheses against the trusted CPC kernel). The
+earlier `assumesNoPropOf` gate has been retired: `certify` now covers inputs
+that assume a proposition (`PropAssume`), since the proof-tree truth and
+joined-reading semantics guard `PropAssume` directly; `Inox.Certify.certify_sound_sem`,
+`Inox.Certify.certify_sound_intended_sem`, and `Inox.Closed.certify_sound_closed_sem`
+bridge directly to `DecidedSolution`. What `inox-solution` says of the theorems
+that trust something is a diagnostic.
 
 ```sh
 cd proofs/lean/verification && lake build inox-solution
