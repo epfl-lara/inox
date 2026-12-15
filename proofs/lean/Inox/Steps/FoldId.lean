@@ -48,6 +48,8 @@ def cbv (Fs : List Fact) : Expr → Bool
 /-- Expressions whose values that are reals are in lowest terms. -/
 def cr (Fs : List Fact) : Expr → Bool
   | .Variable x => realTyped Fs x
+  | .FractionLiteral _ _ | .Plus _ _ | .Minus _ _ | .Times _ _ | .Division _ _ => true
+  | .UMinus a => cr Fs a
   | _ => false
 
 def isBV (k : Int) : Expr → Bool
@@ -58,8 +60,31 @@ def isRealZero : Expr → Bool
   | .FractionLiteral 0 1 => true
   | _ => false
 
-/-- `fold` of an identity of bit vectors or reals. -/
-def foldId (Fs : List Fact) (t t' : Expr) : Bool :=
+def isRealOne : Expr → Bool
+  | .FractionLiteral 1 1 => true
+  | _ => false
+
+/-- Extra bit-vector and real `fold` identities (Real `* 1`, `* 0`, `- 0`, `0 -`, `/ 1`, `- 0`,
+and double negation `-(-x)` / BV `0 - x`). -/
+def foldIdExt (Fs : List Fact) (t t' : Expr) : Bool :=
+  match t with
+  | .Minus a b =>
+    (isRealZero b && cr Fs a && exprEq 1000 a t') ||
+    (isRealZero a && cr Fs b && exprEq 1000 (.UMinus b) t') ||
+    (isBV 0 a && exprEq 1000 (.UMinus b) t')
+  | .Times a b =>
+    (isRealOne b && cr Fs a && exprEq 1000 a t') ||
+    (isRealOne a && cr Fs b && exprEq 1000 b t') ||
+    (isRealZero b && exprEq 1000 b t') ||
+    (isRealZero a && exprEq 1000 a t')
+  | .Division a b =>
+    isRealOne b && cr Fs a && exprEq 1000 a t'
+  | .UMinus a =>
+    (isRealZero a && exprEq 1000 a t') ||
+    (match a with | .UMinus x => (cbv Fs x || cr Fs x) && exprEq 1000 x t' | _ => false)
+  | _ => false
+
+def foldIdCore (Fs : List Fact) (t t' : Expr) : Bool :=
   match t with
   | .Plus a b =>
     (isBV 0 b && cbv Fs a && exprEq 1000 a t') || (isBV 0 a && cbv Fs b && exprEq 1000 b t') ||
@@ -70,6 +95,10 @@ def foldId (Fs : List Fact) (t t' : Expr) : Bool :=
       (isBV 0 b && exprEq 1000 b t') || (isBV 0 a && exprEq 1000 a t')
   | .UMinus a => isBV 0 a && exprEq 1000 a t'
   | _ => false
+
+/-- `fold` of an identity of bit vectors or reals. -/
+def foldId (Fs : List Fact) (t t' : Expr) : Bool :=
+  foldIdCore Fs t t' || foldIdExt Fs t t'
 
 theorem pow2_toNat : ∀ (k : Nat) (w : Int), w.toNat = k → 0 ≤ w → pow2 w = 2 ^ k
   | 0, w, hk, hw => by
@@ -114,6 +143,87 @@ theorem real_zero : real 0 1 = .Ok (.RealV 0 1) := by
     rw [abs_nat, abs_nat]
     simpa using gcd_nat 0 1
   exact real_canon ⟨by omega, hg⟩
+
+theorem real_one : real 1 1 = .Ok (.RealV 1 1) := by
+  have hg : gcd (abs 1) (abs 1) = 1 := by
+    rw [abs_nat]
+    simpa using gcd_nat 1 1
+  exact real_canon ⟨by omega, hg⟩
+
+theorem real_zero_mul {d : Int} (hd : d ≠ 0) : real 0 d = .Ok (.RealV 0 1) := by
+  have hg : gcd (abs 0) (abs d) = (d.natAbs : Int) := by
+    rw [abs_nat, abs_nat, gcd_nat]; simp
+  unfold real
+  simp only [hd, ↓reduceDIte, hg]
+  have hd_pos : 0 < d.natAbs := Int.natAbs_pos.mpr hd
+  have hs : (if d < 0 then (-1 : Int) else 1) * (d / (d.natAbs : Int)) = 1 := by
+    by_cases hneg : d < 0
+    · simp only [hneg, ↓reduceIte]
+      have hdn : d = -(d.natAbs : Int) := by omega
+      rw [hdn]; simp only [Int.natAbs_neg, Int.natAbs_natCast]
+      rw [Int.neg_ediv_of_dvd (Int.dvd_refl _), Int.ediv_self (by omega)]
+      omega
+    · simp only [hneg, ↓reduceIte]
+      have hdn : d = (d.natAbs : Int) := by omega
+      rw [hdn]; simp only [Int.natAbs_natCast]
+      rw [Int.ediv_self (by omega), Int.one_mul]
+  have hz : (0 : Int) / (d.natAbs : Int) = 0 := Int.zero_ediv _
+  simp [hs, hz]
+
+theorem real_isCanon {n d : Int} {v : Value} (h : real n d = .Ok v) : CanonR v := by
+  unfold real at h
+  split at h
+  · cases h
+  · next hd =>
+    cases h
+    simp only [CanonR]
+    have hdpos : 0 < d.natAbs := Int.natAbs_pos.mpr hd
+    let gN := Nat.gcd n.natAbs d.natAbs
+    have hgpos : 0 < gN := Nat.gcd_pos_of_pos_right n.natAbs hdpos
+    have hg_eq : gcd (abs n) (abs d) = (gN : Int) := by
+      rw [abs_nat, abs_nat, gcd_nat]
+    have hpos_div : 0 < d.natAbs / gN :=
+      Nat.div_pos (Nat.gcd_le_right _ hdpos) hgpos
+    have hd_nat : (if _h : d < 0 then (0 : Int) - 1 else 1) * (d / (gN : Int)) =
+        ((d.natAbs / gN : Nat) : Int) := by
+      by_cases hneg : d < 0
+      · simp only [hneg, ↓reduceDIte]
+        have hdn : d = -(d.natAbs : Int) := by omega
+        rw [hdn]; simp only [Int.natAbs_neg, Int.natAbs_natCast]
+        rw [@Int.neg_ediv_of_dvd (d.natAbs : Int) (gN : Int)
+          (Int.ofNat_dvd.mpr (Nat.gcd_dvd_right _ _))]
+        have hneg1 : (0 : Int) - 1 = -1 := by omega
+        rw [hneg1, Int.neg_mul, Int.one_mul, Int.neg_neg]
+        rfl
+      · simp only [hneg, ↓reduceDIte]
+        have hdn : d = (d.natAbs : Int) := by omega
+        rw [hdn]; simp only [Int.natAbs_natCast]; rw [Int.one_mul]; rfl
+    have hn_nat : ((if _h : d < 0 then (0 : Int) - 1 else 1) * (n / (gN : Int))).natAbs =
+        n.natAbs / gN := by
+      have hn_abs : (n / (gN : Int)).natAbs = n.natAbs / gN := by
+        by_cases hn : 0 ≤ n
+        · have hnn : n = (n.natAbs : Int) := by omega
+          rw [hnn]; simp only [Int.natAbs_natCast]; rfl
+        · have hnn : n = -(n.natAbs : Int) := by omega
+          rw [hnn]; simp only [Int.natAbs_neg, Int.natAbs_natCast]
+          rw [@Int.neg_ediv_of_dvd (n.natAbs : Int) (gN : Int)
+            (Int.ofNat_dvd.mpr (Nat.gcd_dvd_left _ _)), Int.natAbs_neg]
+          rfl
+      by_cases hneg : d < 0
+      · simp only [hneg, ↓reduceDIte]
+        rw [show (0 - 1 : Int) * (n / (gN : Int)) = -(n / (gN : Int)) by omega,
+          Int.natAbs_neg, hn_abs]
+      · simp only [hneg, ↓reduceDIte, Int.one_mul, hn_abs]
+    rw [hg_eq, hd_nat]
+    refine ⟨by omega, ?_⟩
+    rw [abs_nat, abs_nat, gcd_nat, hn_nat, Int.natAbs_natCast]
+    exact_mod_cast Nat.gcd_div_gcd_div_gcd_of_pos_right hdpos
+
+theorem bv_neg_neg {s : Bool} {w x : Int} (hx : 0 ≤ x ∧ x < pow2 w) :
+    bv s w (0 - ((0 - x) % pow2 w)) = .BVV s w x := by
+  have hp := pow2_pos w
+  rw [bv, Int.sub_emod 0 ((0 - x) % pow2 w), Int.emod_emod, ← Int.sub_emod,
+    show (0 : Int) - (0 - x) = x by omega, Int.emod_eq_of_lt hx.1 hx.2]
 
 section
 variable {O : Oracle} {P : Program}
@@ -195,32 +305,268 @@ theorem cbv_canon {Fs : List Fact} {fuel : Int} {env : Env}
     · cases hv
   · cases ha
 
-theorem cr_canon {Fs : List Fact} {fuel : Int} {env : Env}
-    (hFs : ∀ f ∈ Fs, f.Holds O P fuel env) {a : Expr} (ha : cr Fs a = true) {v : Value}
-    (hv : feval noGraph O P fuel env a = .Ok v) : CanonR v := by
-  unfold cr at ha
-  split at ha
-  · next x =>
-    obtain ⟨f, hf, hfx⟩ := List.any_eq_true.mp ha
-    split at hfx
-    · next y =>
-      have hyx : y = x := by simpa using hfx
-      subst hyx
-      obtain ⟨w', hl, ho⟩ := hFs _ hf
+private theorem cr_canon_aux {Fs : List Fact} {fuel : Int} {env : Env}
+    (hFs : ∀ f ∈ Fs, f.Holds O P fuel env) : ∀ (n : Nat) {a : Expr} {v : Value},
+    sizeOf a ≤ n → cr Fs a = true → feval noGraph O P fuel env a = .Ok v → CanonR v
+  | 0, a, _, hn, _, _ => by cases a <;> simp at hn
+  | n + 1, a, v, hn, ha, hv => by
+    cases a with
+    | Variable x =>
+      simp only [cr] at ha
+      obtain ⟨f, hf, hfx⟩ := List.any_eq_true.mp ha
+      split at hfx
+      · next y =>
+        have hyx : y = x := by simpa using hfx
+        subst hyx
+        obtain ⟨w', hl, ho⟩ := hFs _ hf
+        simp only [fevalA] at hv
+        rw [hl] at hv
+        cases hv
+        cases ho with
+        | real h =>
+          obtain ⟨q, rfl, rfl⟩ := h
+          simp only [CanonR]
+          refine ⟨by exact_mod_cast q.den_pos, ?_⟩
+          rw [abs_nat, abs_nat, gcd_nat]
+          have := q.reduced
+          simp only [Int.natAbs_natCast]
+          exact_mod_cast this
+      · cases hfx
+    | FractionLiteral _ _ =>
+      simp only [fevalA] at hv; exact real_isCanon hv
+    | Plus a b =>
       simp only [fevalA] at hv
-      rw [hl] at hv
-      cases hv
-      cases ho with
-      | real h =>
-        obtain ⟨q, rfl, rfl⟩ := h
-        simp only [CanonR]
-        refine ⟨by exact_mod_cast q.den_pos, ?_⟩
-        rw [abs_nat, abs_nat, gcd_nat]
-        have := q.reduced
-        simp only [Int.natAbs_natCast]
-        exact_mod_cast this
-    · cases hfx
-  · cases ha
+      cases hva : feval noGraph O P fuel env a with
+      | Stuck => rw [hva] at hv; cases hv
+      | OutOfFuel => rw [hva] at hv; cases hv
+      | Ok va =>
+        rw [hva] at hv
+        cases hvb : feval noGraph O P fuel env b with
+        | Stuck => rw [hvb] at hv; cases hv
+        | OutOfFuel => rw [hvb] at hv; cases hv
+        | Ok vb =>
+          rw [hvb] at hv
+          dsimp only at hv
+          unfold arith_plus at hv
+          split at hv
+          · split at hv <;> cases hv <;> trivial
+          · split at hv
+            · exact real_isCanon hv
+            · cases hv
+          · split at hv
+            · split at hv <;> cases hv <;> trivial
+            · cases hv
+          · cases hv
+    | Minus a b =>
+      simp only [fevalA] at hv
+      cases hva : feval noGraph O P fuel env a with
+      | Stuck => rw [hva] at hv; cases hv
+      | OutOfFuel => rw [hva] at hv; cases hv
+      | Ok va =>
+        rw [hva] at hv
+        cases hvb : feval noGraph O P fuel env b with
+        | Stuck => rw [hvb] at hv; cases hv
+        | OutOfFuel => rw [hvb] at hv; cases hv
+        | Ok vb =>
+          rw [hvb] at hv
+          dsimp only at hv
+          unfold arith_minus at hv
+          split at hv
+          · split at hv <;> cases hv <;> trivial
+          · split at hv
+            · exact real_isCanon hv
+            · cases hv
+          · split at hv
+            · split at hv <;> cases hv <;> trivial
+            · cases hv
+          · cases hv
+    | Times a b =>
+      simp only [fevalA] at hv
+      cases hva : feval noGraph O P fuel env a with
+      | Stuck => rw [hva] at hv; cases hv
+      | OutOfFuel => rw [hva] at hv; cases hv
+      | Ok va =>
+        rw [hva] at hv
+        cases hvb : feval noGraph O P fuel env b with
+        | Stuck => rw [hvb] at hv; cases hv
+        | OutOfFuel => rw [hvb] at hv; cases hv
+        | Ok vb =>
+          rw [hvb] at hv
+          dsimp only at hv
+          unfold arith_times at hv
+          split at hv
+          · split at hv <;> cases hv <;> trivial
+          · split at hv
+            · exact real_isCanon hv
+            · cases hv
+          · split at hv
+            · split at hv <;> cases hv <;> trivial
+            · cases hv
+          · cases hv
+    | Division a b =>
+      simp only [fevalA] at hv
+      cases hva : feval noGraph O P fuel env a with
+      | Stuck => rw [hva] at hv; cases hv
+      | OutOfFuel => rw [hva] at hv; cases hv
+      | Ok va =>
+        rw [hva] at hv
+        cases hvb : feval noGraph O P fuel env b with
+        | Stuck => rw [hvb] at hv; cases hv
+        | OutOfFuel => rw [hvb] at hv; cases hv
+        | Ok vb =>
+          rw [hvb] at hv
+          dsimp only at hv
+          unfold arith_div at hv
+          split at hv
+          · split at hv
+            · split at hv <;> cases hv <;> trivial
+            · cases hv
+          · split at hv
+            · split at hv
+              · cases hv
+              · exact real_isCanon hv
+            · cases hv
+          · split at hv
+            · split at hv
+              · dsimp only at hv; split at hv <;> (try split at hv) <;> cases hv <;> trivial
+              · cases hv
+            · cases hv
+          · cases hv
+    | UMinus a =>
+      simp only [cr] at ha
+      simp only [fevalA] at hv
+      cases hva : feval noGraph O P fuel env a with
+      | Stuck => rw [hva] at hv; cases hv
+      | OutOfFuel => rw [hva] at hv; cases hv
+      | Ok va =>
+        rw [hva] at hv
+        dsimp only at hv
+        have hc := cr_canon_aux hFs n (by simp at hn; omega) ha hva
+        unfold arith_neg at hv
+        split at hv
+        · cases hv; trivial
+        · next n d =>
+          cases hv
+          simp only [CanonR] at hc ⊢
+          refine ⟨hc.1, ?_⟩
+          rw [abs_nat, abs_nat, show ((0 : Int) - n).natAbs = n.natAbs by omega]
+          rw [abs_nat, abs_nat] at hc
+          exact hc.2
+        · cases hv; trivial
+        · cases hv
+    | _ => simp [cr] at ha
+
+theorem cr_canon {Fs : List Fact} {fuel : Int} {env : Env}
+    (hFs : ∀ f ∈ Fs, f.Holds O P fuel env) : ∀ {a : Expr} {v : Value},
+    cr Fs a = true → feval noGraph O P fuel env a = .Ok v → CanonR v :=
+  fun ha hv => cr_canon_aux hFs (sizeOf _) (Nat.le_refl _) ha hv
+
+theorem cr_bv_canon {Fs : List Fact} {fuel : Int} {env : Env}
+    (hFs : ∀ f ∈ Fs, f.Holds O P fuel env) : ∀ {a : Expr} {v : Value},
+    cr Fs a = true → feval noGraph O P fuel env a = .Ok v → CanonBV v
+  | a, v, ha, hv => by
+    cases a with
+    | Variable x =>
+      simp only [cr] at ha
+      obtain ⟨f, hf, hfx⟩ := List.any_eq_true.mp ha
+      split at hfx
+      · next y =>
+        have hyx : y = x := by simpa using hfx
+        subst hyx
+        obtain ⟨w', hl, ho⟩ := hFs _ hf
+        simp only [fevalA] at hv
+        rw [hl] at hv
+        cases hv
+        cases ho with
+        | real h =>
+          obtain ⟨q, rfl, rfl⟩ := h
+          trivial
+      · cases hfx
+    | FractionLiteral _ _ =>
+      simp only [fevalA] at hv
+      unfold real at hv
+      split at hv <;> cases hv; trivial
+    | Plus a b =>
+      simp only [fevalA] at hv
+      cases hva : feval noGraph O P fuel env a with
+      | Stuck => rw [hva] at hv; cases hv
+      | OutOfFuel => rw [hva] at hv; cases hv
+      | Ok va =>
+        rw [hva] at hv
+        cases hvb : feval noGraph O P fuel env b with
+        | Stuck => rw [hvb] at hv; cases hv
+        | OutOfFuel => rw [hvb] at hv; cases hv
+        | Ok vb =>
+          rw [hvb] at hv; dsimp only at hv
+          unfold arith_plus at hv
+          split at hv <;> (try split at hv) <;> (try split at hv) <;> (try cases hv) <;> first
+            | trivial
+            | exact bv_isCanon _ _ _
+            | (unfold real at hv; split at hv <;> cases hv; trivial)
+    | Minus a b =>
+      simp only [fevalA] at hv
+      cases hva : feval noGraph O P fuel env a with
+      | Stuck => rw [hva] at hv; cases hv
+      | OutOfFuel => rw [hva] at hv; cases hv
+      | Ok va =>
+        rw [hva] at hv
+        cases hvb : feval noGraph O P fuel env b with
+        | Stuck => rw [hvb] at hv; cases hv
+        | OutOfFuel => rw [hvb] at hv; cases hv
+        | Ok vb =>
+          rw [hvb] at hv; dsimp only at hv
+          unfold arith_minus at hv
+          split at hv <;> (try split at hv) <;> (try split at hv) <;> (try cases hv) <;> first
+            | trivial
+            | exact bv_isCanon _ _ _
+            | (unfold real at hv; split at hv <;> cases hv; trivial)
+    | Times a b =>
+      simp only [fevalA] at hv
+      cases hva : feval noGraph O P fuel env a with
+      | Stuck => rw [hva] at hv; cases hv
+      | OutOfFuel => rw [hva] at hv; cases hv
+      | Ok va =>
+        rw [hva] at hv
+        cases hvb : feval noGraph O P fuel env b with
+        | Stuck => rw [hvb] at hv; cases hv
+        | OutOfFuel => rw [hvb] at hv; cases hv
+        | Ok vb =>
+          rw [hvb] at hv; dsimp only at hv
+          unfold arith_times at hv
+          split at hv <;> (try split at hv) <;> (try split at hv) <;> (try cases hv) <;> first
+            | trivial
+            | exact bv_isCanon _ _ _
+            | (unfold real at hv; split at hv <;> cases hv; trivial)
+    | Division a b =>
+      simp only [fevalA] at hv
+      cases hva : feval noGraph O P fuel env a with
+      | Stuck => rw [hva] at hv; cases hv
+      | OutOfFuel => rw [hva] at hv; cases hv
+      | Ok va =>
+        rw [hva] at hv
+        cases hvb : feval noGraph O P fuel env b with
+        | Stuck => rw [hvb] at hv; cases hv
+        | OutOfFuel => rw [hvb] at hv; cases hv
+        | Ok vb =>
+          rw [hvb] at hv; dsimp only at hv
+          unfold arith_div at hv
+          dsimp only at hv
+          split at hv <;> (try split at hv) <;> (try split at hv) <;> (try split at hv) <;>
+            (try split at hv) <;> (try cases hv) <;> first
+            | trivial
+            | exact bv_isCanon _ _ _
+            | (unfold real at hv; split at hv <;> cases hv; trivial)
+    | UMinus a =>
+      simp only [cr] at ha
+      simp only [fevalA] at hv
+      cases hva : feval noGraph O P fuel env a with
+      | Stuck => rw [hva] at hv; cases hv
+      | OutOfFuel => rw [hva] at hv; cases hv
+      | Ok va =>
+        rw [hva] at hv; dsimp only at hv
+        unfold arith_neg at hv
+        split at hv <;> cases hv <;> first | trivial | exact bv_isCanon _ _ _
+    | _ => simp [cr] at ha
 
 end
 
@@ -236,10 +582,16 @@ theorem isRealZero_eq {e : Expr} (h : isRealZero e = true) : e = .FractionLitera
   · rfl
   · cases h
 
-theorem foldId_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
-    (h : foldId Fs t t' = true) : Refines O P Fs t t' := by
+theorem isRealOne_eq {e : Expr} (h : isRealOne e = true) : e = .FractionLiteral 1 1 := by
+  unfold isRealOne at h
+  split at h
+  · rfl
+  · cases h
+
+private theorem foldIdCore_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
+    (h : foldIdCore Fs t t' = true) : Refines O P Fs t t' := by
   intro fuel env v hFs hv
-  unfold foldId at h
+  unfold foldIdCore at h
   split at h
   · next a b =>
     simp only [Bool.or_eq_true, Bool.and_eq_true] at h
@@ -434,5 +786,204 @@ theorem foldId_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
     cases hv
     simp [fevalA, bv]
   · cases h
+
+theorem foldIdExt_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
+    (h : foldIdExt Fs t t' = true) : Refines O P Fs t t' := by
+  intro fuel env v hFs hv
+  unfold foldIdExt at h
+  split at h
+  · next a b =>
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with (⟨⟨hb, ha⟩, he⟩ | ⟨⟨ha, hb⟩, he⟩) | ⟨ha, he⟩
+    · have hb' := isRealZero_eq hb; subst hb'
+      rw [← exprEq_eq _ _ _ he]
+      simp only [fevalA, real_zero] at hv
+      cases hva : feval noGraph O P fuel env a with
+      | Stuck => rw [hva] at hv; cases hv
+      | OutOfFuel => rw [hva] at hv; cases hv
+      | Ok va =>
+        rw [hva] at hv
+        have hc := cr_canon hFs ha hva
+        cases va with
+        | RealV n d =>
+          simp only [arith_minus, CanonR] at hv hc
+          simp only [Int.mul_one, Int.zero_mul, Int.sub_zero] at hv
+          rw [real_canon ⟨hc.1, hc.2⟩] at hv; cases hv; rfl
+        | _ => simp only [arith_minus] at hv; cases hv
+    · have ha' := isRealZero_eq ha; subst ha'
+      rw [← exprEq_eq _ _ _ he]
+      simp only [fevalA, real_zero] at hv ⊢
+      cases hbv : feval noGraph O P fuel env b with
+      | Stuck => rw [hbv] at hv; cases hv
+      | OutOfFuel => rw [hbv] at hv; cases hv
+      | Ok vb =>
+        rw [hbv] at hv
+        have hc := cr_canon hFs hb hbv
+        cases vb with
+        | RealV n d =>
+          simp only [arith_minus, arith_neg, CanonR] at hv hc ⊢
+          have hcn : CanonR (.RealV (0 - n) d) := by
+            refine ⟨hc.1, ?_⟩
+            rw [abs_nat, abs_nat, show ((0 : Int) - n).natAbs = n.natAbs by omega]
+            rw [abs_nat, abs_nat] at hc; exact hc.2
+          simp only [Int.zero_mul, Int.one_mul, Int.mul_one] at hv
+          rw [real_canon hcn] at hv; cases hv; rfl
+        | _ => simp only [arith_minus] at hv; cases hv
+    · obtain ⟨s, w, rfl⟩ := isBV_eq ha
+      rw [← exprEq_eq _ _ _ he]
+      simp only [fevalA] at hv ⊢
+      cases hbv : feval noGraph O P fuel env b with
+      | Stuck => rw [hbv] at hv; cases hv
+      | OutOfFuel => rw [hbv] at hv; cases hv
+      | Ok vb =>
+        rw [hbv] at hv
+        cases vb with
+        | BVV tb vb' y =>
+          simp only [arith_minus, arith_neg] at hv ⊢
+          split at hv <;> try cases hv
+          · next hs =>
+            simp only [same_bv, Bool.and_eq_true, decide_eq_true_eq] at hs
+            obtain ⟨rfl, rfl⟩ := hs
+            simpa using hv
+        | _ => simp only [arith_minus] at hv; cases hv
+  · next a b =>
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with ((⟨⟨hb, ha⟩, he⟩ | ⟨⟨ha, hb⟩, he⟩) | ⟨hb, he⟩) | ⟨ha, he⟩
+    · have hb' := isRealOne_eq hb; subst hb'
+      rw [← exprEq_eq _ _ _ he]
+      simp only [fevalA, real_one] at hv
+      cases hva : feval noGraph O P fuel env a with
+      | Stuck => rw [hva] at hv; cases hv
+      | OutOfFuel => rw [hva] at hv; cases hv
+      | Ok va =>
+        rw [hva] at hv
+        have hc := cr_canon hFs ha hva
+        cases va with
+        | RealV n d =>
+          simp only [arith_times, CanonR] at hv hc
+          simp only [Int.mul_one] at hv
+          rw [real_canon ⟨hc.1, hc.2⟩] at hv; cases hv; rfl
+        | _ => simp only [arith_times] at hv; cases hv
+    · have ha' := isRealOne_eq ha; subst ha'
+      rw [← exprEq_eq _ _ _ he]
+      simp only [fevalA, real_one] at hv
+      cases hbv : feval noGraph O P fuel env b with
+      | Stuck => rw [hbv] at hv; cases hv
+      | OutOfFuel => rw [hbv] at hv; cases hv
+      | Ok vb =>
+        rw [hbv] at hv
+        have hc := cr_canon hFs hb hbv
+        cases vb with
+        | RealV n d =>
+          simp only [arith_times, CanonR] at hv hc
+          simp only [Int.one_mul] at hv
+          rw [real_canon ⟨hc.1, hc.2⟩] at hv; cases hv; rfl
+        | _ => simp only [arith_times] at hv; cases hv
+    · have hb' := isRealZero_eq hb; subst hb'
+      rw [← exprEq_eq _ _ _ he]
+      simp only [fevalA, real_zero] at hv ⊢
+      cases hva : feval noGraph O P fuel env a with
+      | Stuck => rw [hva] at hv; cases hv
+      | OutOfFuel => rw [hva] at hv; cases hv
+      | Ok va =>
+        rw [hva] at hv
+        cases va with
+        | RealV n d =>
+          simp only [arith_times, Int.mul_zero, Int.mul_one] at hv
+          by_cases hd : d = 0
+          · simp only [real, hd, ↓reduceDIte] at hv; cases hv
+          · rw [real_zero_mul hd] at hv; cases hv; rfl
+        | _ => simp only [arith_times] at hv; cases hv
+    · have ha' := isRealZero_eq ha; subst ha'
+      rw [← exprEq_eq _ _ _ he]
+      simp only [fevalA, real_zero] at hv ⊢
+      cases hbv : feval noGraph O P fuel env b with
+      | Stuck => rw [hbv] at hv; cases hv
+      | OutOfFuel => rw [hbv] at hv; cases hv
+      | Ok vb =>
+        rw [hbv] at hv
+        cases vb with
+        | RealV n d =>
+          simp only [arith_times, Int.zero_mul, Int.one_mul] at hv
+          by_cases hd : d = 0
+          · simp only [real, hd, ↓reduceDIte] at hv; cases hv
+          · rw [real_zero_mul hd] at hv; cases hv; rfl
+        | _ => simp only [arith_times] at hv; cases hv
+  · next a b =>
+    simp only [Bool.and_eq_true] at h
+    rcases h with ⟨⟨hb, ha⟩, he⟩
+    have hb' := isRealOne_eq hb; subst hb'
+    rw [← exprEq_eq _ _ _ he]
+    simp only [fevalA, real_one] at hv
+    cases hva : feval noGraph O P fuel env a with
+    | Stuck => rw [hva] at hv; cases hv
+    | OutOfFuel => rw [hva] at hv; cases hv
+    | Ok va =>
+      rw [hva] at hv
+      have hc := cr_canon hFs ha hva
+      cases va with
+      | RealV n d =>
+        simp only [arith_div, CanonR] at hv hc
+        simp only [show (1 : Int) ≠ 0 by decide, ↓reduceDIte, Int.mul_one] at hv
+        rw [real_canon ⟨hc.1, hc.2⟩] at hv; cases hv; rfl
+      | _ => simp only [arith_div] at hv; cases hv
+  · next a =>
+    rcases Bool.or_eq_true_iff.mp h with h0 | hnn
+    · simp only [Bool.and_eq_true] at h0
+      have ha' := isRealZero_eq h0.1; subst ha'
+      rw [← exprEq_eq _ _ _ h0.2]
+      simp only [fevalA, real_zero, arith_neg, Int.sub_zero] at hv ⊢
+      exact hv
+    · split at hnn
+      · next x =>
+        simp only [Bool.and_eq_true, Bool.or_eq_true] at hnn
+        rw [← exprEq_eq _ _ _ hnn.2]
+        simp only [fevalA] at hv
+        cases hxv : feval noGraph O P fuel env x with
+        | Stuck => rw [hxv] at hv; cases hv
+        | OutOfFuel => rw [hxv] at hv; cases hv
+        | Ok vx =>
+          rw [hxv] at hv
+          rcases hnn.1 with hbv | hcr
+          · have hcx := cbv_canon hFs hbv hxv
+            cases vx with
+            | IntV i =>
+              simp only [arith_neg] at hv
+              cases hv; have h0 : (0 : Int) - (0 - i) = i := by omega
+              rw [h0]
+            | RealV n d =>
+              simp only [arith_neg] at hv
+              cases hv; have h0 : (0 : Int) - (0 - n) = n := by omega
+              rw [h0]
+            | BVV s w ix =>
+              simp only [CanonBV] at hcx
+              simp only [bv, arith_neg] at hv
+              cases hv
+              rw [← bv_neg_neg hcx, bv]
+            | _ => simp only [arith_neg] at hv; cases hv
+          · have hcx := cr_bv_canon hFs hcr hxv
+            cases vx with
+            | IntV i =>
+              simp only [arith_neg] at hv
+              cases hv; have h0 : (0 : Int) - (0 - i) = i := by omega
+              rw [h0]
+            | RealV n d =>
+              simp only [arith_neg] at hv
+              cases hv; have h0 : (0 : Int) - (0 - n) = n := by omega
+              rw [h0]
+            | BVV s w ix =>
+              simp only [CanonBV] at hcx
+              simp only [bv, arith_neg] at hv
+              cases hv
+              rw [← bv_neg_neg hcx, bv]
+            | _ => simp only [arith_neg] at hv; cases hv
+      · cases hnn
+  · cases h
+
+theorem foldId_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
+    (h : foldId Fs t t' = true) : Refines O P Fs t t' := by
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · exact foldIdCore_refines h
+  · exact foldIdExt_refines h
 
 end Inox.Steps.FoldId
