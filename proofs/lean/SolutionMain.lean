@@ -691,7 +691,6 @@ def main (args : List String) : IO UInt32 := do
   let mut foundInputs := 0
   let mut lowered := 0
   let mut certifiedInputs := 0
-  let mut refusedProp := 0
   for file in files do
     let mut n := 0
     for parsed in certificates (← IO.FS.readFile file) do
@@ -705,13 +704,6 @@ def main (args : List String) : IO UInt32 := do
       let certified := match parsed with
         | .ok certificate => if input then certifyWhy certificate else none
         | .error _ => none
-      -- the inputs that a theorem that trusts nothing shows to have no solution of the proofs,
-      -- but that `certify` refuses as they assume a proposition
-      let refused := match parsed with
-        | .ok certificate => input && !assumesNoPropOf certificate &&
-            (inputSolutionWhy certificate).isSome
-        | .error _ => false
-      if refused then refusedProp := refusedProp + 1
       let choose := input && certified.isNone
       let picked? := reads?.map fun (certificate, p) => match p with
         | (_, some t) => if tuples then (t, none)
@@ -833,9 +825,7 @@ def main (args : List String) : IO UInt32 := do
               let (h, k, w) := match picked?.bind (·.2) with
                 | some j => j
                 | none => joined certificate d
-              if refused then
-                (false, 0, s!"certify refuses an input that assumes a proposition, though it has no solution of the proofs")
-              else if h && k == 0 then
+              if h && k == 0 then
                 (false, 0, s!"no theorem that trusts nothing applies, though the diagnostics say: {w}")
               else (h, k, w)
           if certified.isSome then certifiedInputs := certifiedInputs + 1
@@ -873,8 +863,7 @@ def main (args : List String) : IO UInt32 := do
     IO.println (s!"no_input_solution applies to {inputs} of {total} certificates, " ++
       s!"of which {trusting} trust facts or the lowering")
     IO.println s!"the query is the lowering of the input for {lowered} of {total} certificates"
-    IO.println s!"certify holds of {certifiedInputs} of {total} certificates (Inox.Certify.certify_sound, certify_sound_intended)"
-    IO.println s!"certify refuses {refusedProp} inputs that assume a proposition and have no solution of the proofs"
+    IO.println s!"certify holds of {certifiedInputs} of {total} certificates (Inox.Certify.certify_sound, certify_sound_sem, certify_sound_intended, certify_sound_intended_sem)"
     if compare then
       IO.println s!"with the links found by matching, it applies to {foundInputs} of {total}"
   return if proved == total && total > 0 then 0 else 1

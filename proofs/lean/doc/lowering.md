@@ -315,6 +315,29 @@ counts.
 6. **Retire** the old link check, the `Link` fields and the rewrite constructors, with the
    end-to-end statement thread, which composes `lower_solution` with the typed script theorem.
 
+## Wave 2 additions
+
+- **Intended dispatchers & lambda codes bridge (`Lowered/IntendedBridge.lean`).** Adds computable
+  decidable checks (`dataKindsCheck`, `kindsInCheck`, `kbCheck`/`kbsCheck`, `funTysCheck`,
+  `ctorsInjCheck`, `appsCheck`, `dispCheck`, and domain-typing `dataArgsCheck`/`dispPlainCheck`,
+  plus `lamsCCheck`) with soundness proofs discharging `AppTyped`, `AppCongr`, and `hApp_classes`
+  (`dispCheck_hApp_classes`, `dispPlainCheck_hApp`) and lambda-class congruence (`lamCongr_lamCE`,
+  `lamClass_lamCE`, `lamG_lamCE`), combined into `intendedGraph` to prove `lower_eval_intended_dom`
+  and `lower_eval_intended`.
+- **Non-empty `FiniteMap` & `Lowers` audit (`Lowered/Relation.lean`, `CheckSound.lean`, `Lower.lean`, `LowersEval.lean`, `LowerSound.lean`).**
+  Adds `Lowers.finiteMapCons` (and its `lowersCheck`/`lowers_sound` case), left-to-right
+  `lowerMapPairs` wrapping `.MapUpdated` around the empty-map constant call (preserving later-pair
+  precedence in `eval_map_entries`), and evaluation soundness in `lowers_both` via
+  `feval_map_entriesA_append`. All other non-rewrite, non-proposition `Lowers` constructors were
+  audited and confirmed handled by `lower`/`lower_lowers`.
+- **Nested `PropAnd` & `Assume`/`PropAssume` in `Conjuncts.lean` / `ConjunctsSound.lean`.**
+  Extends `lowerHolds`/`lowerProp` to flatten nested `.PropAnd` into `.And` (`flatPropAnd`,
+  `lowerPropPos`/`lowerPropPosList`, `lowerPropHoldsList`) and lower `.Assume g p` / `.PropAssume g p`
+  into `.Assume g' p'` while keeping existing `lowerC`/`lowerC_eval` signatures compatible with
+  `Joined/Foralls.lean` and `Joined/Applications.lean`, and adds `PropIn`/`lowerHoldsEx`/`lowerPropEx`/`lowerCEx`
+  for negated quantifiers under nested `PropAnd`/`Assume`/`PropAssume`. `primKs`/`PrimPs` remain
+  restricted to `IntegerType`/`BooleanType` because `Joined/Fails.lean` depends on that restriction.
+
 ## Open questions
 
 1. Function checked by equality and proved through `Lowers` (proposed), or a function with its own

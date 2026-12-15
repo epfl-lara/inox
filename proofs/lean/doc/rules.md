@@ -205,6 +205,12 @@ statements, in `Inox/Rules/Complete/`.
   A `Reflexivity` rule has no blocker, and its terms can be values outside the translation, on
   which the models interpret the equality freely: its clause holds only in the models that
   `reflexivities` already selects with defining equations, so it stays there.
+- `Inox/Rules/Typed.lean`: generalizes `Inox/Rules/Kinds.lean` and `Inox/Rules/Theorem.lean` in
+  the intended model to arbitrary field refinements `Rf`, result refinements `Rr`, application
+  refinements `Ra`, typed queries (`typed`, `AdtOk`), `bodyInst`/`bodyInst2` (when `Rf = []`),
+  `substituted`/`substitutedE`/`foldedE` wrappers, `fieldClauses`, `refClausesI`, `typedFn`, and
+  nested sets of refined integers (`SetOkN`, `coveredITN`), proving `no_agreeing_model_of_rulesITK`,
+  `no_agreeing_model_of_rulesIT`, and `no_agreeing_model_of_rulesITN`.
 
 ### Next: Unfold of lambda applications
 

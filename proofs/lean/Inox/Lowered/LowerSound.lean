@@ -589,6 +589,26 @@ theorem lowerUnint_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Opti
     simp only [lowerUnint] at h
     exact hunT h
 
+theorem lowerMapPairs_lowers {Γ : Id → Option (Expr × LK)} {n : Nat}
+    {d : Expr} {K V : Ty} {kk w : EK}
+    (ihk : ∀ {e e' : Expr} {k : LK}, atK (lower S lc n Γ e) k = some e' → Lowers S Γ e e' k)
+    (hok : kk.ok S.eqSorts = true) :
+    ∀ {ps1 ps2 : List ExprPair} {acc m' : Expr},
+      Lowers S Γ (.FiniteMap ps1 d K V) acc (.map kk w) →
+      lowerMapPairs S (lower S lc n Γ) kk w acc ps2 = some m' →
+      Lowers S Γ (.FiniteMap (ps1 ++ ps2) d K V) m' (.map kk w)
+  | ps1, [], acc, m', hm, h => by
+    simp only [lowerMapPairs, pure, Option.some.injEq] at h
+    subst h
+    simpa using hm
+  | ps1, .ExprPair x y :: ps2, acc, m', hm, h => by
+    simp only [lowerMapPairs, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+    obtain ⟨x', hx, y', hy, hr⟩ := h
+    have hstep : Lowers S Γ (.FiniteMap (ps1 ++ [.ExprPair x y]) d K V)
+        (.MapUpdated acc x' y') (.map kk w) :=
+      .finiteMapCons hok hm (ihk hx) (ihk hy)
+    simpa [List.append_assoc] using lowerMapPairs_lowers ihk hok hstep hr
+
 /-- What `lower` gives an expression is what it is lowered to, at the kind it gives. -/
 theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
     lower S lc n Γ e = some (e', k) → Lowers S Γ e e' k
@@ -1088,20 +1108,27 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
       exact setBinOp_lowers (fun hok ha hb => .setDiff hok ha hb)
         (fun hok ha hb => .setDiffM hok ha hb) (fun _ _ => ih) (fun _ _ => ih) h
     case FiniteMap ps d K V =>
-      cases ps with
-      | nil =>
-        simp only at h
-        split at h
-        · next kk w g =>
-          split at h
-          · next hg =>
-            simp only [Option.bind_eq_some_iff,
+      split at h
+      · split at h
+        · next hg =>
+          cases ps with
+          | nil =>
+            simp only [Option.bind_eq_some_iff, Option.pure_def,
               Option.some.injEq, Prod.mk.injEq] at h
             obtain ⟨d', hd, rfl, rfl⟩ := h
             exact .constMap hg (ihk hd)
-          · cases h
+          | cons p ps' =>
+            simp only [Option.bind_eq_some_iff] at h
+            obtain ⟨d', hd, hrest⟩ := h
+            split at hrest
+            · next hok =>
+              simp only [Option.bind_eq_some_iff, Option.pure_def,
+                Option.some.injEq, Prod.mk.injEq] at hrest
+              obtain ⟨m', hm, rfl, rfl⟩ := hrest
+              exact lowerMapPairs_lowers ihk hok (.constMap hg (ihk hd)) hm
+            · cases hrest
         · cases h
-      | cons _ _ => cases h
+      · cases h
     case MapApply m x =>
       obtain ⟨m', km, hm, h⟩ := h
       split at h

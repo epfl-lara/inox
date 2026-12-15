@@ -212,13 +212,12 @@ def assumesNoPropOf (certificate : Logos.Sexp) : Bool :=
   | .error _ => false
 
 /-- Why the input of the certificate has no solution, where a theorem that trusts nothing says
-so (`inputSolutionWhy`), on the inputs that assume no proposition, where the solutions of the
-proofs are those of the semantics. -/
+so (`inputSolutionWhy`), including on inputs that assume a proposition (`PropAssume`). -/
 def certifyWhy (certificate : Logos.Sexp) : Option String :=
-  if assumesNoPropOf certificate then inputSolutionWhy certificate else none
+  inputSolutionWhy certificate
 
 /-- Whether a theorem that trusts nothing says that the input of the certificate has no solution
-(`certify_sound`). -/
+(`certify_sound`, `certify_sound_sem`). -/
 def certify (certificate : Logos.Sexp) : Bool := (certifyWhy certificate).isSome
 
 end Inox.Certify
