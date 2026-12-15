@@ -130,11 +130,11 @@ def TypesRespect (O : Oracle) (P : Program) : Prop :=
 theorem ext_mem_rl {O : Oracle} {P : Program} (hX : ExtRespects O P) {a a' : Value}
     (ha : EV a a') : ∀ xs ys, EVs xs ys → ExtMemDet O P xs a →
       ExtMemDet O P ys a' ∧ ext_member O P ys a' = ext_member O P xs a
-  | [], [], _, _ => ⟨by unfold ExtMemDet; intro x hx; cases hx, rfl⟩
-  | [], _ :: _, h, _ => by simp at h
-  | _ :: _, [], h, _ => by simp at h
+  | [], [], _, _ => ⟨(by unfold ExtMemDet; intro x hx; cases hx), rfl⟩
+  | [], _ :: _, h, _ => by simp [EVs] at h
+  | _ :: _, [], h, _ => by simp [EVs] at h
   | x :: xs, y :: ys, h, hd => by
-    simp only [values_cons, Bool.and_eq_true] at h
+    simp only [EVs, values_cons, Bool.and_eq_true] at h
     unfold ExtMemDet at hd
     have h1 := hX.ext_equal a a' x y ha h.1 (hd x List.mem_cons_self)
     have h2 := ext_mem_rl hX ha xs ys h.2 (by
@@ -150,11 +150,11 @@ theorem ext_mem_rl {O : Oracle} {P : Program} (hX : ExtRespects O P) {a a' : Val
 theorem ext_sub_rl {O : Oracle} {P : Program} (hX : ExtRespects O P) {ys ys' : List Value}
     (hy : EVs ys ys') : ∀ xs xs', EVs xs xs' → ExtSubDet O P xs ys →
       ExtSubDet O P xs' ys' ∧ ext_subset O P xs' ys' = ext_subset O P xs ys
-  | [], [], _, _ => ⟨by unfold ExtSubDet; intro x hx; cases hx, rfl⟩
-  | [], _ :: _, h, _ => by simp at h
-  | _ :: _, [], h, _ => by simp at h
+  | [], [], _, _ => ⟨(by unfold ExtSubDet; intro x hx; cases hx), rfl⟩
+  | [], _ :: _, h, _ => by simp [EVs] at h
+  | _ :: _, [], h, _ => by simp [EVs] at h
   | x :: xs, x' :: xs', h, hd => by
-    simp only [values_cons, Bool.and_eq_true] at h
+    simp only [EVs, values_cons, Bool.and_eq_true] at h
     unfold ExtSubDet at hd
     have h1 := ext_mem_rl hX h.1 ys ys' hy (hd x List.mem_cons_self)
     have h2 := ext_sub_rl hX hy xs xs' h.2 (by
@@ -172,16 +172,28 @@ theorem prop_inv {t u : Expr} {tys tys' : List TypeBinding} {vars vars2 : List B
     (h : EV (.PropV t (.Env tys vars)) (.PropV u (.Env tys' vars2))) :
     ∃ pairs, pair_expr [] t u = some pairs ∧ equiv_captures pairs vars vars2 = true := by
   have h := (eqv_iff _ _).1 h
-  simp only [Inv] at h
+  simp only [Equivalent.Inv] at h
   obtain ⟨u', vars2', pairs, he, hj, hc⟩ := h
   simp only [Value.PropV.injEq, Env.Env.injEq] at he
   obtain ⟨rfl, -, rfl⟩ := he
   exact ⟨pairs, hj, hc⟩
 
+private theorem propForm_true_of_pair {rho xs : List IdPair} {e f : Expr}
+    (hp : propForm e = true) (h : pair_expr rho e f = some xs) : propForm f = true := by
+  cases e <;> (try simp [propForm] at hp) <;> unfold pair_expr at h <;> split at h <;>
+    first | rfl | cases h
+
 /-- Matching expressions are both read as propositions, or neither is. -/
 theorem propForm_pair {rho xs : List IdPair} {e f : Expr} (h : pair_expr rho e f = some xs) :
     propForm e = propForm f := by
-  cases e <;> unfold pair_expr at h <;> split at h <;> first | rfl | exact Option.noConfusion h
+  cases he : propForm e with
+  | true => exact (propForm_true_of_pair he h).symm
+  | false =>
+    cases hf : propForm f with
+    | false => rfl
+    | true =>
+      obtain ⟨ys, hy, _⟩ := Inox.PairTrans.sw_expr rho e f xs h
+      exact absurd (propForm_true_of_pair hf hy) (by rw [he]; decide)
 
 /-! ## Evaluation -/
 
@@ -227,7 +239,7 @@ theorem rl_set {E E' : Env} {a a' : Expr}
   rl_step h with w hw
   apply eqv_elim _ _ hw <;> intros <;> first
     | exact RL.refl_ev _
-    | exact Or.inr (ev_set ‹_›)
+    | exact Or.inr (ev_set' ‹_› ‹_›)
 
 theorem rl_bag {E E' : Env} {a a' : Expr}
     (h : RL EV (fevalA A1 Gr O P n E a) (fevalA A2 Gr O P n E' a')) :
@@ -236,7 +248,7 @@ theorem rl_bag {E E' : Env} {a a' : Expr}
   rl_step h with w hw
   apply eqv_elim _ _ hw <;> intros <;> first
     | exact RL.refl_ev _
-    | exact Or.inr (ev_bag ‹_›)
+    | exact Or.inr (ev_bag' ‹_› ‹_›)
 
 variable {rho : List IdPair} {v1 v2 : List Binding} {tys : List TypeBinding}
 
@@ -831,7 +843,7 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
         rl_step fih_sub with k' hk
         apply eqv_elim _ _ hm
         case scalar => rl_scalar_stuck
-        case map => intro kt vt xs ys d e hxs hde; exact Or.inr (map_get_rr hR hxs hk hde)
+        case map => intro kt vt kt2 vt2 xs ys d e _ _ hxs hde; exact Or.inr (map_get_rr hR hxs hk hde)
         all_goals (intros; exact Or.inr trivial)
       case MapUpdated m k v =>
         feqv_pre
@@ -841,10 +853,10 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
         apply eqv_elim _ _ hm
         case scalar => rl_scalar_stuck
         case map =>
-          intro kt vt xs ys d e hxs hde
+          intro kt vt kt2 vt2 xs ys d e hkt hvt hxs hde
           dsimp only
           rl_step (Or.inr (map_put_rr hR hxs hk hv)) with zs hz
-          exact Or.inr (ev_map hz hde)
+          exact Or.inr (ev_map' hkt hvt hz hde)
         all_goals (intros; exact Or.inr trivial)
       case MapMerge mask m1 m2 =>
         feqv_pre
@@ -854,15 +866,15 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
         apply eqv_elim _ _ hm1
         case scalar => rl_scalar_stuck
         case map =>
-          intro kt vt xs ys d e hxs hde
+          intro kt vt kt' vt' xs ys d e _ _ hxs hde
           apply eqv_elim _ _ hm2
           case scalar => rl_scalar_stuck
           case map =>
-            intro kt2 vt2 xs2 ys2 d2 e2 hxs2 hde2
+            intro kt2 vt2 kt2' vt2' xs2 ys2 d2 e2 hkt2 hvt2 hxs2 hde2
             dsimp only
             rl_step (Or.inr (map_without_rr hR (set_elems_ev hks) _ _ hxs2)) with rest hrest
             rl_step (Or.inr (map_take_rr hR hxs hde _ _ _ _ hrest (set_elems_ev hks))) with zs hz
-            exact Or.inr (ev_map hz hde2)
+            exact Or.inr (ev_map' hkt2 hvt2 hz hde2)
           all_goals (intros; exact Or.inr trivial)
         all_goals (intros; exact Or.inr trivial)
       case FPFMA rm e1 e2 e3 =>
@@ -926,7 +938,7 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
           apply eqv_elim _ _ hS
           case scalar => rl_scalar_stuck
           case set =>
-            intro t xs ys hxy
+            intro t u xs ys _ hxy
             dsimp only
             by_cases hd : ExtMemDet O P xs a
             · obtain ⟨hd', he⟩ := ext_mem_rl hX ha xs ys hxy hd
@@ -949,7 +961,7 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
           apply eqv_elim _ _ hL
           case scalar => rl_scalar_stuck
           case set =>
-            intro t xs xs' hxx
+            intro t u xs xs' _ hxx
             dsimp only
             rcases ih r (by omega) r' _ _ _ _ h.2 with h0 | hS
             · rw [h0]; exact Or.inl rfl
@@ -960,7 +972,7 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
               apply eqv_elim _ _ hS
               case scalar => rl_scalar_stuck
               case set =>
-                intro t2 ys ys' hyy
+                intro t2 u2 ys ys' _ hyy
                 dsimp only
                 by_cases hd : ExtSubDet O P xs ys
                 · obtain ⟨hd', he⟩ := ext_sub_rl hX hyy xs xs' hxx hd
@@ -1009,12 +1021,10 @@ theorem params_ev {rho : List IdPair} {v1 v2 : List Binding} (tys : List TypeBin
         (capture (.Env tys v1) (.Forall ps (.BooleanLiteral true))))
       (.PropV (.Forall qs (.BooleanLiteral true))
         (capture (.Env tys v2) (.Forall qs (.BooleanLiteral true)))) := by
-  have hm' : G rho v1 v2 (join_pairs (pair_params rho ps qs)
-      (pair_expr (bind_pairs ps qs rho) b c)) := hm
-  obtain ⟨⟨xs, hxs, hrel⟩, -⟩ := G.join_iff.1 hm'
-  refine prop_ev tys ?_
-  show G rho v1 v2 (join_pairs (pair_params rho ps qs)
-    (pair_expr (bind_pairs ps qs rho) (.BooleanLiteral true) (.BooleanLiteral true)))
+  unfold pair_expr at hm
+  obtain ⟨⟨xs, hxs, hrel⟩, -⟩ := G.join_iff.1 hm
+  refine prop_ev (rho := rho) tys ?_
+  unfold pair_expr
   refine G.join_iff.2 ⟨⟨xs, hxs, hrel⟩, ⟨[], ?_, hrel.mono fun q hq => by cases hq⟩⟩
   unfold pair_expr
   simp
@@ -1053,8 +1063,9 @@ theorem asmD_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
           dsimp only at hi ⊢
           have hrel := ((Rel.of_captures hc).binds ps qs vs vs bs bs' hb hb'
             (values_refl' vs)).right
-          have := (feval_respects_k hR hG (ih _ _ _ _) hX _ m (Nat.le_refl _) b c _ _ _ tys
-            ⟨ys, hys, hrel⟩).2
+          have := (feval_respects_k hR hG
+            (ih (.Env tys (sort_bindings (trim_vars (.Forall ps b) [] v1))) ps b vs)
+            hX _ m (Nat.le_refl _) b c _ _ _ tys ⟨ys, hys, hrel⟩).2
           obtain ⟨r'', hs, rfl⟩ := this.ok hi
           exact hs
         · omega

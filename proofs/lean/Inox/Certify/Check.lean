@@ -48,14 +48,15 @@ def hintsOf (certificate : Logos.Sexp) (checked : Checked) :
     List (List SmtEval.native_String × FnHints) :=
   let tups := tupleNames certificate
   let fns := fnHints certificate
-  if tups.isEmpty && fns.vars.isEmpty && fns.apps.isEmpty && fns.ords.isEmpty then [([], {})] else
+  if tups.isEmpty && fns.vars.isEmpty && fns.apps.isEmpty && fns.ords.isEmpty &&
+      fns.fields.isEmpty then [([], {})] else
   let names := logosNames checked
     ((fns.vars ++ fns.apps ++ fns.fails ++ fns.ords).map fun p => String.ofList (p.1.map Char.ofNat))
   let named (l : List (SmtEval.native_String × FnTy)) := l.filterMap fun p =>
     (names.lookup (String.ofList (p.1.map Char.ofNat))).map fun y => (y.toList.map Char.toNat, p.2)
   [([], {}), (tups.map fun s => s.toList.map Char.toNat,
     { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails,
-      ords := named fns.ords })]
+      ords := named fns.ords, fields := fns.fields })]
 
 /-- The kinds of the readings of the input other than the default one (`readInput`): those of
 sets and maps for the parameters and the results of its functions, of sets related member by
@@ -98,7 +99,12 @@ def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R 
       R.funTysOk && fnTCheck R r L) then none else
   let cover := coverT r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty (appRefsOf R r L) [] []
     (witFlag R r L)
-  let flags := r.facts.zip (r.facts.map cover.covers)
+  let ec := Inox.Rules.enablesCheck r
+  let cands := callCands r
+  let cyc := cycTargets r
+  let p := Inox.Rules.pathsSemP (pathsOf r) cyc r.fresh
+  let J := Inox.Rules.candsOf cands cyc r.fresh
+  let flags := r.facts.zip (r.facts.map fun t => cover.covers t || (ec && Inox.Rules.cyclicFactQ r p J cands cyc t))
   let cx := Inox.Justified.cxCheck R r L
   let zs := Inox.SetRefs.setZs R Γ L
   arm (flags.all fun p => p.2) "the input has no solution" <|>

@@ -33,7 +33,7 @@ theorem appInj_classes {G : Graph} {O : Oracle} {P : Program} {D : List Data}
   case ClosureV ps b env =>
     cases T <;> try (simp [HasV] at hf; done)
     cases g <;> try (simp [HasV] at hg; done)
-    simp only [trV, SmtValue.Numeral.injEq] at htr
+    simp only [trV, Smtm.SmtValue.Numeral.injEq] at htr
     obtain ⟨a', ha', hs⟩ := (fapply_same h (funCode_eq_iff.1 htr)).1 n vs a hn
     exact ⟨n, a', ha', (trV_same D hs).symm⟩
   all_goals (simp [fapplyA] at hn)
