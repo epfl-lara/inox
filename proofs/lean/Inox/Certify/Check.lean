@@ -91,8 +91,10 @@ def setAt (r : TermSteps) (zs : List (SmtTerm × Inox.Semantics.Id × Inox.Seman
 covers every fact, `Inox.Justified.no_input_solution_cx` where the others follow where the
 counterexamples are ones, `Inox.SetRefs.no_input_solution_sets` and
 `Inox.SetRefs.no_input_solution_setsNoCx` where they also follow from the clauses of the sets of
-refined integers of the input, and `no_input_solution_rulesI` where the rules theorem holds in the
-intended model. -/
+refined integers of the input, `no_input_solution_rulesI` where the rules theorem holds in the
+intended model, and `no_input_solution_rulesIT` / `no_input_solution_rulesIT_sets` where the
+generalized rules theorem holds in the intended model with refinements, typed query variables,
+extra intended-model rules (`Inox.Rules.extraRulesB`), and refined integer sets. -/
 def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
     Option String :=
   let L := Link.choose certificate checked R r
@@ -117,7 +119,11 @@ def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R 
   arm (flags.all fun p => setAt r zs p.2 p.1)
     "the input has no solution, where the members of its sets satisfy their refinements" <|>
   arm (rulesICheck R r L)
-    "the input has no solution, where the rules hold in the intended model"
+    "the input has no solution, where the rules hold in the intended model" <|>
+  arm (rulesITCheck R r L)
+    "the input has no solution, where the typed rules hold in the intended model" <|>
+  arm (rulesITSetCheck R r L)
+    "the input has no solution, where the typed rules hold in the intended model and the members of its sets satisfy their refinements"
 
 /-- The arm of the input with bags: `Inox.BagInput.no_input_solution_bags`, where the encoded input
 `Re` is linked with the query of `r`, the check covers every fact, and a solution of the input

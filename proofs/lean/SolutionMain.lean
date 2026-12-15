@@ -791,6 +791,39 @@ def main (args : List String) : IO UInt32 := do
             let countsL := kindsL.map fun k => s!"{k} {leftL.countP (·.2.1 == k)}"
             IO.println (s!"  rulesL: {r.facts.length - leftL.length} of {r.facts.length} facts covered, " ++
               s!"leaving [{", ".intercalate countsL}]")
+          -- with typed query, body instances, and extra intended-model rules (`coveredITExt r [] [] true []`)
+          let pI := Inox.Rules.pathsI r
+          let J := Inox.Rules.callsI r
+          let D := dataOf r
+          let S := sigsR r
+          let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+          let qs := queryEv r
+          let Qs := r.query.flatMap Inox.Instantiate.foralls
+          let r0 := fun φ => pI.unreach D S J φ || guardedEq pI.eqs J φ || pI.assumed D S J φ ||
+            pI.bodyInst D S J φ || pI.bodyInst2 D S J φ
+          let subR := (substituted r).filter fun q => r0 q.2
+          let riIT := Std.HashSet.ofList (r.facts.filter fun t =>
+            r0 (__eo_to_smt t) || subR.any (fun q => decide (q.1 = t)))
+          let subQ := (substitutedE r ++ foldedE r).filter fun q =>
+            decide (__eo_to_smt q.2.2 = q.2.1) && pI.instQuery D S Γ qs Qs [] true q.2.2
+          let qiIT := Std.HashSet.ofList (r.facts.filter fun t =>
+            pI.instQuery D S Γ qs Qs [] true t || subQ.any (fun q => decide (q.1 = t)) ||
+              pI.assumedQuery D S Γ qs true (__eo_to_smt t))
+          let covIT := fun t => src.contains t || riIT.contains t || enI t || qiIT.contains t
+          let CIT := (Inox.Extend.extend r.base r.fresh ++ r.facts.filter covIT).map __eo_to_smt ++
+            Inox.Rules.guardedTrueD r ++
+            exhaustClauses D ((r.base ++ r.facts).map __eo_to_smt) ++ valueClauses r ++
+            substClauses r covIT ++ witClausesV r D S Γ true ++ fieldClauses r [] true
+          let ceIT := Inox.entailCache [] CIT r.baseLits
+          let leftIT := (r.facts.zip r.kinds).filter fun (t, _) =>
+            !(src.contains t || ax.contains t || riIT.contains t || enI t || qiIT.contains t ||
+              ceIT.entailedBy (__eo_to_smt t) || guardedSubst r.fresh CIT r.baseLits t ||
+              typedFn r.fresh pI.defs r.baseLits [] t || plainSubst r.fresh CIT r.baseLits t ||
+              Inox.Rules.extraRulesB r t)
+          let kindsIT := (leftIT.map (·.2.1)).eraseDups
+          let countsIT := kindsIT.map fun k => s!"{k} {leftIT.countP (·.2.1 == k)}"
+          IO.println (s!"  rulesIT: {r.facts.length - leftIT.length} of {r.facts.length} facts covered, " ++
+            s!"leaving [{", ".intercalate countsIT}]")
       if !ok then
         if let some d := terms? then
           if let some (_, why) := appliesTr d then

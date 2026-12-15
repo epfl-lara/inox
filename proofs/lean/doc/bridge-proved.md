@@ -709,6 +709,20 @@ joined-reading semantics guard `PropAssume` directly; `Inox.Certify.certify_soun
 bridge directly to `DecidedSolution`. What `inox-solution` says of the theorems
 that trust something is a diagnostic.
 
+In [`Inox/Certify/Rules.lean`](../Inox/Certify/Rules.lean), `linkedWhy` and
+`linkedWhy_sound` wire the intended-model rules theorems directly into `certify`:
+alongside `rulesICheck` (`no_input_solution_rulesI`, without refinements),
+`rulesITCheck` (`no_input_solution_rulesIT`, using `coveredITExt`, which
+combines `Inox.Rules.coveredIT` with `Inox.Rules.extraRulesB` for `Dispatched`,
+`SameLambda`, and `Witness`) lifts the `(L.refinements R).isEmpty` restriction
+and handles field, result, and application refinements as well as typed query
+variables (`AdtOk` via `adtOk_of_forall₂`), and `rulesITSetCheck`
+(`no_input_solution_rulesIT_sets`, using `coveredITExtSet` and
+`no_agreeing_model_of_rulesITN`) additionally uses the refined integer sets of
+the linked input (`setQs` / `SetBsOk`). `inox-solution` also prints a `rulesIT`
+diagnostic line alongside `rulesI` reporting coverage under `coveredITExt` with
+empty refinements and typed query variables.
+
 ```sh
 cd proofs/lean/verification && lake build inox-solution
 .lake/build/bin/inox-solution answers.txt
