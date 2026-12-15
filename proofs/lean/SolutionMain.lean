@@ -11,6 +11,7 @@ import Inox.Justified
 import Inox.Reached.CxFalse
 import Inox.SetRefs
 import Inox.Census
+import Inox.AdtTypings
 import Inox.TypedSolutions.Sound
 import Inox.BagInput
 import Inox.Rules.EnablesCheck
@@ -19,6 +20,8 @@ import Inox.Sources.Check
 import Inox.Sources.Axiom
 import Inox.Rules.Kinds
 import Inox.Rules.Theorem
+import Inox.SetTypings.Nested
+import Inox.Certify.Sound
 
 /-!
 `inox-solution <file>...` says, for each certificate of each file, whether
@@ -44,7 +47,13 @@ These theorems read the typings of the query's variables as `true`, so it also s
 `Inox.TypedSolutions.no_typed_solution_tr` applies, of the solutions whose values have the types of
 the certificate's input, and how many facts it trusts.
 
-With `--input` it also says, for each certificate, how many constraints of its input the theorem on
+With `--input` it also says, for each certificate, whether its input has no solution: where
+`Inox.Certify.certify` holds of it, which makes every choice of readings, link and theorem, the input
+that `Inox.Joined.readInput` reads has no solution, given the soundness of Logos and an oracle of the
+semantics only (`Inox.Certify.certify_sound`), and it says which theorem applies. Elsewhere what
+follows, of the theorems that trust something, is a diagnostic.
+
+It also says how many constraints of its input the theorem on
 the encoders covers (`Inox.Input.covers_encoded`: where they all evaluate to `true`, so do their
 encoded terms), and what the first of the others has that isn't read, and whether the theorem on the
 input itself applies (`Inox.Joined.no_input_solution`: the input has no solution, or
@@ -70,7 +79,7 @@ It is an executable of the verification package, since the last two checks are d
 semantics of Inox: `lake build inox-solution` in `proofs/lean/verification`.
 -/
 
-open Inox Inox.Bridge
+open Inox Inox.Bridge Inox.Certify
 
 /-- The shape of the type `T`: its constructors, without the names of datatypes. -/
 partial def tyShape : Inox.Semantics.Ty → String
@@ -148,6 +157,21 @@ def justFlags (r : TermSteps) (flags : List Bool) : List Bool :=
 def setFlags (r : TermSteps) (zs : List (Smtm.SmtTerm × Inox.Semantics.Id × Inox.Semantics.Expr)) (flags : List Bool) : List Bool :=
   (r.facts.zip flags).map fun (t, b) => Inox.SetRefs.setJustCovered r zs (fun _ => b) t
 
+/-- The sets of refined integers, and the sets of sets of them at any depth, of the query of `r`
+that the source types (`srcNestQs`), and, for each fact, whether the check or the predicates of
+their members cover it (`Inox.SetTypings.no_solution_of_reachedNTr`), where `flags` says which facts the check covers. -/
+def srcSetFlags (checked : Checked) (r : TermSteps) (flags : List Bool) :
+    Nat × List Bool :=
+  let qs := Inox.SetTypings.srcNestQs checked (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+  (qs.length, if qs.isEmpty then flags else
+    (r.facts.zip flags).map fun (t, b) =>
+      Inox.SetTypings.setJustCoveredN r (Inox.SetTypings.nestZsOf qs) (fun _ => b) t)
+
+/-- What to say of the sets of `srcSetFlags`. -/
+def setNote (n : Nat) : String :=
+  s!"where the members of {n} {if n == 1 then "set satisfy" else "sets satisfy"} the typings of " ++
+    "their elements"
+
 /-- Why `reachedCheck r` fails: a fresh symbol that is not apart, or the facts that are not
 covered, by the kinds of their rules, with their clauses if `remaining`. -/
 def whyReached (r : TermSteps) (remaining : Bool) (flags : List Bool) : String :=
@@ -212,224 +236,6 @@ def Read.plain (d : Read) : Read :=
   match d.plainSteps with
   | some s => d.withSteps s.get
   | none => d
-
-/-- The sorts of the script that the certificate's table of the solver's symbols gives a type of
-tuples: the names that the terms are read back with as tuples (`termSteps`), a hint that nothing
-relies on. -/
-def tupleNames : Logos.Sexp → List String
-  | .expr items => items.flatMap fun
-    | .expr (.atom "solver-symbols" :: symbols) => symbols.filterMap fun
-      | .expr [.atom name, .atom "sort", _, .expr (.atom "Tuple" :: _)] => some name
-      | .expr [.atom name, .atom "sort", _, .atom "UnitTuple"] => some name
-      | _ => none
-    | _ => []
-  | _ => []
-
-/-- The datatypes of the script that the table of the solver's symbols gives a type for, other
-than the tuples (`tupleNames`): each type as the table writes it, with the name of its
-datatype in the script. -/
-def dataSorts : Logos.Sexp → List (Logos.Sexp × String)
-  | .expr items => items.flatMap fun
-    | .expr (.atom "solver-symbols" :: symbols) => symbols.filterMap fun
-      | .expr [.atom name, .atom "sort", _, ty] => match ty with
-        | .atom "Int" | .atom "Bool" | .atom "Char" | .atom "UnitTuple"
-        | .expr (.atom "Tuple" :: _) | .expr (.atom "->" :: _)
-        | .expr (.atom "!" :: _) | .atom "Real" | .expr (.atom "_" :: _) => none
-        | _ => if name == "Int" || name == "Bool" then none else some (ty, name)
-      | _ => none
-    | _ => []
-  | _ => []
-
-/-- The functions that the sexp `t` compares the values of, `(< (O a) (O' b))`. -/
-partial def comparedFns : Logos.Sexp → List String
-  | .expr [.atom "<", .expr [.atom o, _], .expr [.atom o', _]] => [o, o']
-  | .expr items => items.flatMap comparedFns
-  | .atom _ => []
-
-/-- The functions that the meanings of capture markers compare the values of: the orders of the
-function values that lambdas capture, `(((as typing S) "capture" x f) (assume (< (O x) (O f)) true))`. -/
-partial def captureOrders : Logos.Sexp → List String
-  | .expr [.expr (_ :: .atom q :: _), rhs] =>
-    if q == "\"capture\"" || q == "capture" then comparedFns rhs else captureOrders rhs
-  | .expr items => items.flatMap captureOrders
-  | .atom _ => []
-
-/-- The type that the table of the solver's symbols writes as `t`, where it is of integers, of
-Booleans, a datatype of `sorts` or of functions over such types. -/
-partial def hintTy (sorts : List (Logos.Sexp × String)) : Logos.Sexp → Option FnTy
-  | .atom "Int" => some (.base .Int)
-  | .atom "Bool" => some (.base .Bool)
-  | .atom "Real" => some (.base .Real)
-  -- a sort of bit vectors is no datatype, whatever the sort of the input that it lowers
-  | .expr [.atom "_", .atom "BitVec", .atom n] => n.toNat?.map fun w => .base (.BitVec w)
-  | .expr (.atom "->" :: ts) =>
-    match ts.reverse with
-    | res :: args =>
-      match args.reverse.mapM (hintTy sorts), hintTy sorts res with
-      | some as, some b => some (.fn as b)
-      | _, _ => none
-    | [] => none
-  | .expr [.atom "Set", t] => (hintTy sorts t).map .set
-  -- a refinement of a type, read as the type
-  | .expr (.atom "!" :: t :: _) => hintTy sorts t
-  | t => (sorts.lookup t).map fun name => .base (.TypeRef (name.toList.map Char.toNat))
-
-/-- Whether a type of the hints has a type of functions in it. -/
-partial def hasFn : FnTy → Bool
-  | .base _ => false
-  | .fn _ _ => true
-  | .set a => hasFn a
-
-/-- The symbols that `t` applies a function of `apps` to, at the positions of function values,
-with the types of these positions. -/
-partial def appliedFns (apps : List (String × FnTy)) : Logos.Sexp →
-    List (String × FnTy)
-  | .atom _ => []
-  | .expr items =>
-    let here := match items with
-      | .atom d :: args => match apps.lookup d with
-        | some (.fn as b) =>
-          (args.zip (FnTy.fn as b :: as)).filterMap fun
-            | (.atom c, .fn as' b') => some (c, .fn as' b')
-            | _ => none
-        | _ => []
-      | _ => []
-    here ++ items.flatMap (appliedFns apps)
-
-/-- The sexp `t` with the parameters `ps` replaced by the arguments `as`. -/
-partial def substSexp (ps : List String) (as : List Logos.Sexp) : Logos.Sexp → Logos.Sexp
-  | .atom a => match (ps.zip as).lookup a with
-    | some b => b
-    | none => .atom a
-  | .expr items => .expr (items.map (substSexp ps as))
-
-/-- The datatypes of the definitions of the sources, by name: their parameters and, for each
-constructor, the types of its fields. -/
-def sourceDatatypes (items : List Logos.Sexp) : List (String × List String × List (List Logos.Sexp)) :=
-  (items.flatMap fun
-    | .expr (.atom "source-definitions" :: ds) => ds
-    | _ => []).flatMap fun
-      | .expr [.atom "declare-datatypes", .expr heads, .expr bodies] =>
-        (heads.zip bodies).filterMap fun
-          | (.expr (.atom name :: _), body) =>
-            let (ps, cs) : List Logos.Sexp × List Logos.Sexp := match body with
-              | .expr [.atom "par", .expr ps, .expr cs] => (ps, cs)
-              | .expr cs => ([], cs)
-              | _ => ([], [])
-            let ps : List String := ps.filterMap fun (p : Logos.Sexp) => match p with
-              | .atom p => some p
-              | _ => none
-            some (name, ps, cs.map fun (c : Logos.Sexp) => match c with
-              | .expr (_ :: fs) => fs.map fun (f : Logos.Sexp) => match f with
-                | .expr [_, ty] => ty
-                | f => f
-              | _ => [])
-          | _ => none
-      | _ => []
-
-/-- The fields of the datatypes of the script that hold function values: for each datatype of
-the script that the table of the solver's symbols gives as an instance of a datatype of the
-sources, the fields of that datatype whose types, with its parameters instantiated, are of
-functions. The script declares these fields as integers, the codes of the function values. -/
-def fieldHints (items : List Logos.Sexp) (sorts : List (Logos.Sexp × String))
-    (symbols : List Logos.Sexp) : List ((SmtEval.native_String × Nat × Nat) × FnTy) :=
-  let dts := sourceDatatypes items
-  let nat (s : String) := s.toList.map Char.toNat
-  symbols.flatMap fun
-    | .expr [.atom name, .atom "sort", _, ty] =>
-      let (src, args) := match ty with
-        | .atom src => (src, [])
-        | .expr (.atom src :: args) => (src, args)
-        | _ => ("", [])
-      match dts.lookup src with
-      | some (ps, cs) =>
-        if ps.length != args.length then [] else
-        (cs.zipIdx.flatMap fun (fs, i) => fs.zipIdx.filterMap fun (f, j) =>
-          match hintTy sorts (substSexp ps args f) with
-          | some (.fn as b) => some ((nat name, i, j), FnTy.fn as b)
-          | _ => none)
-      | none => []
-    | _ => []
-
-/-- The function values of the script, from the certificate's table of the solver's symbols: the
-variables whose type the table gives a sort of functions, and the functions that apply the
-function values of a type. A hint that nothing relies on (`termSteps`). -/
-def fnHints : Logos.Sexp → FnHints
-  | .expr items =>
-    let sorts := dataSorts (.expr items)
-    let symbols := items.flatMap fun
-      | .expr (.atom "solver-symbols" :: symbols) => symbols
-      | _ => []
-    let tys := symbols.filterMap fun
-      | .expr [_, .atom "sort", text, ty] => match hintTy sorts ty with
-        | some (.fn as b) => some (text, FnTy.fn as b)
-        | _ => none
-      | _ => none
-    let nat (s : String) := s.toList.map Char.toNat
-    let apps := symbols.filterMap fun
-      | .expr [.atom name, .atom "application", _, ty] => match hintTy sorts ty with
-        | some (.fn as b) => some (name, FnTy.fn as b)
-        | _ => none
-      | _ => none
-    -- the symbols that the script applies as function values, where the table has the type of
-    -- a variable as a text only
-    let applied := (((items.flatMap (appliedFns apps)).foldl
-        (fun acc p => if acc.any (·.1 == p.1) then acc else acc ++ [p]) []).filter fun p =>
-      symbols.any fun
-        | .expr (.atom name :: .atom "variable" :: _) => name == p.1
-        | _ => false).map fun p => (nat p.1, p.2)
-    let vars := applied ++ symbols.filterMap fun
-        | .expr [.atom name, .atom "variable", _, text] => (tys.lookup text).map (nat name, ·)
-        | .expr [.atom name, .atom "variable", _, _, ty] => match hintTy sorts ty with
-          | some (.fn as b) => some (nat name, .fn as b)
-          | some (.set a) => if hasFn (.set a) then some (nat name, .set a) else none
-          | _ => none
-        | _ => none
-    -- the variables of the source whose type is a set of function values: the table of the
-    -- solver's symbols has their types as texts only
-    let sourced := (items.flatMap fun
-      | .expr (.atom "source-symbols" :: symbols) => symbols
-      | _ => []).filterMap fun
-        | .expr [.atom name, .atom "variable", _, _, ty] => match hintTy sorts ty with
-          | some (.set a) => if hasFn (.set a) then some (nat name, FnTy.set a) else none
-          | _ => none
-        | _ => none
-    let vars := vars ++ sourced.filter fun p => vars.all (·.1 != p.1)
-    -- the functions of the failures of applications: the uninterpreted symbols that a rule
-    -- defines a literal as the application of to a function value, of the type of that value
-    let rules := items.flatMap fun
-      | .expr (.atom "rules" :: rules) => rules
-      | _ => []
-    let fails := (rules.filterMap fun
-      | .expr (.atom "Define" :: .expr (.atom "args" :: args) :: _) =>
-        args.findSome? fun
-          | .expr [.atom "value", .expr (.atom f :: .atom l :: _)] =>
-            if symbols.any (fun
-                | .expr (.atom name :: .atom "uninterpreted" :: _) => name == f
-                | _ => false) then (vars.lookup (nat l)).map (nat f, ·) else none
-          | _ => none
-      | _ => none).foldl (fun acc p => if acc.any (·.1 == p.1) then acc else acc ++ [p]) []
-    -- the functions that order the function values that lambdas capture, at the types of their
-    -- parameters in the definitions of the sources
-    let decls := (items.flatMap fun
-      | .expr (.atom "source-definitions" :: ds) => ds
-      | _ => []).filterMap fun
-        | .expr [.atom "declare-fun", .atom name, .expr [ty], .atom "Int"] => match hintTy sorts ty with
-          | some (.fn as b) => some (name, FnTy.fn as b)
-          | _ => none
-        | _ => none
-    let ords := ((captureOrders (.expr items)).filterMap fun o => (decls.lookup o).map (nat o, ·)).foldl
-      (fun acc p => if acc.any (·.1 == p.1) then acc else acc ++ [p]) []
-    { vars
-      fails
-      ords
-      fields := fieldHints items sorts symbols
-      apps := symbols.filterMap fun
-        | .expr [.atom name, .atom "application", _, ty] => match hintTy sorts ty with
-          | some (.fn as b) => some (nat name, .fn as b)
-          | _ => none
-        | _ => none }
-  | _ => {}
 
 /-- The reading of the terms of a certificate that the checker accepts, with the datatypes of
 the names `tups` read back as tuples and the function values of `fns`. -/
@@ -525,6 +331,17 @@ def applies (d : Read) (remaining : Bool) : Option TermSteps × String :=
           (some r, s!"{r.equations.length} functions, {r.query.length} expressions of the " ++
             s!"query, {r.facts.length} facts; {(d.flags.get.filter (!·)).length} follow from the " ++
             s!"counterexamples of the quantifiers of the query{lamNote r}")
+        else if ap && !d.flags.get.all id && (match d.accepted with
+            | .ok checked => let (n, fl) := srcSetFlags checked r d.flags.get; n > 0 && fl.all id
+            | .error _ => false) then
+          -- `Inox.SetTypings.no_solution_of_reachedN`: the other facts follow where the members of
+          -- the sets of refined integers satisfy the typings of their elements
+          let n := match d.accepted with
+            | .ok checked => (srcSetFlags checked r d.flags.get).1
+            | .error _ => 0
+          (some r, s!"{r.equations.length} functions, {r.query.length} expressions of the " ++
+            s!"query, {r.facts.length} facts; {(d.flags.get.filter (!·)).length} follow " ++
+            s!"{setNote n}{lamNote r}")
         else if !(ap && d.flags.get.all id) then
           (none, whyReached r remaining d.flags.get)
         else (some r, s!"{r.equations.length} functions, {r.query.length} expressions of the " ++
@@ -562,7 +379,7 @@ doesn't cover (`TrustedFacts`), which it says, with how many. -/
 def appliesTr (d : Read) : Option (Nat × String) :=
   match terms d with
   | none => none
-  | some (_, r) =>
+  | some (checked, r) =>
     let S := sigsR r
     if !apart (dataOf r) S (varsOf r.tuples (fnVars r.tuples r.fns) S r.query) r then none
     else
@@ -572,7 +389,12 @@ def appliesTr (d : Read) : Option (Nat × String) :=
       let (m', kinds') := uncoveredTagged r (justFlags r flags)
       let cx := if m' < m then s!"; {m - m'} follow where the counterexamples are ones, " ++
         s!"leaving {m'} [{kinds'}]" else ""
-      some (m, s!"trusting {m} of {r.facts.length} facts [{kinds}]{cx}{lamNote r}")
+      -- those that follow where the members of the sets satisfy the typings of their elements
+      -- (`Inox.SetTypings.no_solution_of_reachedNTr`)
+      let (n, sflags) := srcSetFlags checked r flags
+      let (ms, kindsS) := uncoveredTagged r sflags
+      let st := if ms < m then s!"; {m - ms} follow {setNote n}, leaving {ms} [{kindsS}]" else ""
+      some (m, s!"trusting {m} of {r.facts.length} facts [{kinds}]{cx}{st}{lamNote r}")
 
 /-- Whether `Inox.TypedSolutions.no_typed_solution_tr` applies to `certificate`, read without
 the hints for function values (`d`): the query has no solution whose values have the types of the
@@ -662,6 +484,35 @@ def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.J
     else (false, 0, "the theorem on the terms doesn't apply")
   | .error _, none => (false, 0, "the theorem on the terms doesn't apply")
   | .error why, some _ => (false, 0, s!"the input isn't read: {why}")
+
+/-- Whether every expression of the query is the conjunct that the constraints of the input
+are lowered to (`Inox.Joined.lowerOk`), with the link of the certificate, on one of the readings
+of the input: the query is then the lowering of the input, with nothing searched. -/
+def loweredRead (certificate : Logos.Sexp) (d : Read) : Bool × String :=
+  match terms d with
+  | some (checked, r) =>
+    let Qt := queryOf r.tuples (appIds r) r.query
+    let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+    let atR (R : Inox.Joined.InputRead) : Nat × Nat × Nat :=
+      let L := { Inox.Joined.Link.choose certificate checked R r with ur := [] }
+      Qt.foldl (fun (a, b, c) q' => if Inox.Joined.lowerOk R L (Inox.Joined.lowM R r L) q' then (a + 1, b, c)
+        else if Inox.Joined.litOk L (L.wkeys R) Γt Qt q' then (a, b + 1, c) else (a, b, c + 1))
+        (0, 0, 0)
+    let counts := [d.input, d.inputPlain.get, d.inputSets.get].filterMap fun
+      | .ok R => some (atR R)
+      | .error _ => none
+    let checked' := [d.input, d.inputPlain.get, d.inputSets.get].any fun
+      | .ok R => Inox.Joined.lowerCheck R r (Inox.Joined.Link.choose certificate checked R r)
+      | .error _ => false
+    if checked' && !Qt.isEmpty then (true, "the query is the lowering of the input (lowerCheck)") else
+    match counts.find? (fun (a, b, _) => a + b == Qt.length) with
+    | some _ => (false, "every expression of the query is a lowered constraint or a literal of " ++
+        "the solver, but the rest of lowerCheck fails")
+    | none => match counts.head? with
+      | some (a, b, c) => (false, s!"{a} of {Qt.length} expressions of the query are lowered " ++
+          s!"constraints, {b} are literals of the solver, {c} are other")
+      | none => (false, "the input isn't read")
+  | none => (false, "the terms aren't read")
 
 /-- `joinedAt` of the input as it is read, or, where that trusts something, of the input read
 with the steps of its simplifications as they are written, where that trusts less or doesn't
@@ -838,6 +689,9 @@ def main (args : List String) : IO UInt32 := do
   let mut inputs := 0
   let mut trusting := 0
   let mut foundInputs := 0
+  let mut lowered := 0
+  let mut certifiedInputs := 0
+  let mut refusedProp := 0
   for file in files do
     let mut n := 0
     for parsed in certificates (← IO.FS.readFile file) do
@@ -846,10 +700,23 @@ def main (args : List String) : IO UInt32 := do
       let reads? := match parsed with
         | .error _ => none
         | .ok certificate => some (certificate, read certificate trusted)
+      -- the verdict on the input is `certify`'s (`Inox.Certify.certify_sound`): the choices of the
+      -- readings by what the input theorems say are only made where it doesn't hold
+      let certified := match parsed with
+        | .ok certificate => if input then certifyWhy certificate else none
+        | .error _ => none
+      -- the inputs that a theorem that trusts nothing shows to have no solution of the proofs,
+      -- but that `certify` refuses as they assume a proposition
+      let refused := match parsed with
+        | .ok certificate => input && !assumesNoPropOf certificate &&
+            (inputSolutionWhy certificate).isSome
+        | .error _ => false
+      if refused then refusedProp := refusedProp + 1
+      let choose := input && certified.isNone
       let picked? := reads?.map fun (certificate, p) => match p with
         | (_, some t) => if tuples then (t, none)
-          else pickNegs certificate trusted remaining input (pickRead certificate remaining input p)
-        | p => pickNegs certificate trusted remaining input (pickRead certificate remaining input p)
+          else pickNegs certificate trusted remaining choose (pickRead certificate remaining choose p)
+        | p => pickNegs certificate trusted remaining choose (pickRead certificate remaining choose p)
       let read? := picked?.map (·.1)
       -- the reports on the terms are of the reading that shows the most of them
       let terms? := reads?.map fun (_, p) => match p with
@@ -896,8 +763,42 @@ def main (args : List String) : IO UInt32 := do
           -- the facts that the rules theorem in the intended model leaves to trust
           let ax := Std.HashSet.ofList (Inox.Sources.axiomFacts r)
           let ri := Std.HashSet.ofList riL
-          let left := r.facts.filter fun t => !(src.contains t || ax.contains t || ri.contains t)
-          IO.println s!"  rulesI: {r.facts.length - left.length} of {r.facts.length} facts covered"
+          -- `enablesI`, reading the paths and the calls of all the steps once
+          let p := Inox.Rules.pathsSemP (pathsOf r) (Inox.Rules.allTargets r) r.fresh
+          let J := Inox.Rules.candsOf (Inox.Rules.startCands r) (Inox.Rules.allTargets r) r.fresh
+          let enI := fun t => Inox.Rules.cyclicFactQ r p J (Inox.Rules.startCands r)
+            (Inox.Rules.allTargets r) t
+          -- `clausesI`, with the table of the clauses of the steps built once
+          let qiL := r.facts.filter (Inox.Rules.queryI r)
+          let qi := Std.HashSet.ofList qiL
+          let cov := fun t => src.contains t || ri.contains t || enI t || qi.contains t
+          let C := (Inox.Extend.extend r.base r.fresh ++ r.facts.filter cov).map __eo_to_smt ++
+            Inox.Rules.guardedTrueD r ++
+            exhaustClauses (dataOf r) ((r.base ++ r.facts).map __eo_to_smt) ++ valueClauses r ++
+            substClauses r cov ++
+            witClausesV r (dataOf r) (sigsR r)
+              (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) true
+          let ce := Inox.entailCache [] C r.baseLits
+          let left := (r.facts.zip r.kinds).filter fun (t, _) =>
+            !(src.contains t || ax.contains t || ri.contains t || enI t || qi.contains t ||
+              ce.entailedBy (__eo_to_smt t) || guardedSubst r.fresh C r.baseLits t ||
+              plainSubst r.fresh C r.baseLits t)
+          let kinds := (left.map (·.2.1)).eraseDups
+          let counts := kinds.map fun k => s!"{k} {left.countP (·.2.1 == k)}"
+          IO.println (s!"  rulesI: {r.facts.length - left.length} of {r.facts.length} facts covered, " ++
+            s!"leaving [{", ".intercalate counts}]")
+          -- with the clauses of the closures of the lambdas of the query (`coveredIL`)
+          let LX := Inox.Rules.lamClausesI r
+          if !LX.isEmpty then
+            let CL := C ++ LX
+            let ceL := Inox.entailCache [] CL r.baseLits
+            let leftL := left.filter fun (t, _) =>
+              !(ceL.entailedBy (__eo_to_smt t) || guardedSubst r.fresh CL r.baseLits t ||
+                plainSubst r.fresh CL r.baseLits t)
+            let kindsL := (leftL.map (·.2.1)).eraseDups
+            let countsL := kindsL.map fun k => s!"{k} {leftL.countP (·.2.1 == k)}"
+            IO.println (s!"  rulesL: {r.facts.length - leftL.length} of {r.facts.length} facts covered, " ++
+              s!"leaving [{", ".intercalate countsL}]")
       if !ok then
         if let some d := terms? then
           if let some (_, why) := appliesTr d then
@@ -912,15 +813,32 @@ def main (args : List String) : IO UInt32 := do
       if input then
         if let (.ok certificate, some d) := (parsed, read?) then
           let c := Inox.Input.covers certificate
+          -- the refinements of the fields of Logos that the typings of the query read
+          -- (`Inox.AdtTypings.AdtOk`)
+          if links then
+            if let some (checked, r) := terms d then
+              let Rf := Inox.AdtTypings.srcAdtRefs certificate checked r
+              IO.println s!"  field refinements: {Rf.map fun (c, f, y, _) => (c, f, y)}"
           constraints := constraints + c.constraints
           encoded := encoded + c.covered.length
           let first := match c.first with
             | some why => s!"; of the first other, {why}"
             | none => ""
           IO.println s!"  input: {c.covered.length} of {c.constraints} constraints{first}"
-          let (holds, k, why) := match picked?.bind (·.2) with
-            | some j => j
-            | none => joined certificate d
+          -- the verdict is `certify`'s (`Inox.Certify.certify_sound`); where it doesn't hold, what
+          -- the theorems that trust something say is a diagnostic
+          let (holds, k, why) := match certified with
+            | some why => (true, 0, why)
+            | none =>
+              let (h, k, w) := match picked?.bind (·.2) with
+                | some j => j
+                | none => joined certificate d
+              if refused then
+                (false, 0, s!"certify refuses an input that assumes a proposition, though it has no solution of the proofs")
+              else if h && k == 0 then
+                (false, 0, s!"no theorem that trusts nothing applies, though the diagnostics say: {w}")
+              else (h, k, w)
+          if certified.isSome then certifiedInputs := certifiedInputs + 1
           if holds then inputs := inputs + 1
           if holds && k > 0 then trusting := trusting + 1
           let hasWitness := match d.logos with
@@ -929,6 +847,9 @@ def main (args : List String) : IO UInt32 := do
           let witness := if hasWitness then "" else
             " (no lowering witness: the link is found by matching)"
           IO.println s!"  no_input_solution: {why}{witness}"
+          let (low, lwhy) := loweredRead certificate d
+          if low then lowered := lowered + 1
+          IO.println s!"  lowered: {lwhy}"
           if !holds || (links && k > 0) then
             if let (.ok R, some (checked, r)) := (d.inputSets.get, terms d) then
               for line in census certificate checked R r do IO.println s!"  census: {line}"
@@ -951,6 +872,9 @@ def main (args : List String) : IO UInt32 := do
     IO.println s!"covers_encoded covers {encoded} of {constraints} constraints of their inputs"
     IO.println (s!"no_input_solution applies to {inputs} of {total} certificates, " ++
       s!"of which {trusting} trust facts or the lowering")
+    IO.println s!"the query is the lowering of the input for {lowered} of {total} certificates"
+    IO.println s!"certify holds of {certifiedInputs} of {total} certificates (Inox.Certify.certify_sound, certify_sound_intended)"
+    IO.println s!"certify refuses {refusedProp} inputs that assume a proposition and have no solution of the proofs"
     if compare then
       IO.println s!"with the links found by matching, it applies to {foundInputs} of {total}"
   return if proved == total && total > 0 then 0 else 1

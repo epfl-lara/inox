@@ -110,6 +110,40 @@ theorem no_agreeing_model_of_intended (sound : LogosSound) (hO : O.Sound) (hty :
     (factsHold_mono (fun M hM => ⟨hM.1, fun st hst => (semOnly_mix_all hst).mp (hM.2 st hst)⟩)
       hfacts)
 
+/-- `no_agreeing_model_of_intended`, for the intended models that a predicate `K` also selects,
+which the fresh constants of the steps keep: such as the codes of the lambdas of the query, which
+are the closures of their bodies. -/
+theorem no_agreeing_model_of_intendedK (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
+    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
+    (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
+    (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
+    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
+      ∃ n v, feval G O P n env q = .Ok v)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
+      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    {K : SmtModel → Prop} (hK : ∀ st ∈ r.fresh, KeepsConst K st.const)
+    (hfacts : FactsHold (fun M => Intended G O P D S Γ env r M ∧ K M) (extend r.base r.fresh)
+      r.facts) :
+    ∀ M, Agrees G O P D S Γ env M → K M → ¬ Satisfies M r.base := by
+  simp only [intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at hin
+  obtain ⟨hnd, hen⟩ := hin
+  have hcheck' := hcheck
+  simp only [TermSteps.check, Bool.and_eq_true, List.all_eq_true, Std.HashSet.contains_ofList,
+    List.contains_iff_mem, derivedB, decide_eq_true_eq] at hcheck'
+  obtain ⟨⟨hfresh, -⟩, -⟩ := hcheck'
+  have hsem := stepsSemOk_of_enablesSemAll hO hty hS hP hEnv (all := r.fresh) hnd hbase hE halls
+    r.fresh r.base [] (stepsFresh_of_stepsFreshB (namesCover_base r.base) hfresh)
+    (keeps_of_apart hapart) (by simp) (by simp) (fun st h => h) hen
+  intro M hA hKM
+  exact no_good_model_of_accept_sem sound hty _ _ hAccept hr hcheck htrust
+    (StepsSemOk.and hsem hK)
+    (factsHold_mono (fun M hM => ⟨⟨hM.1.1, fun st hst => (semOnly_mix_all hst).mp (hM.2 st hst)⟩,
+      hM.1.2⟩) hfacts) M ⟨hA, hKM⟩
+
 end Model
 
 end Inox.Rules

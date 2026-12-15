@@ -85,7 +85,8 @@ def fkCapC (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) : Expr �
     (match L.lc.lookup c, L.la.lookup c with
       | some (ps', b', h'), some as =>
         (exprEq 1000 (.Lambda ps b) (.Lambda ps' b') || lamRen ps b ps' b') && h == h' &&
-          as.all (fun p => capOk Γ p && occurs_free p.1 (.Lambda ps' b'))
+          as.all (fun p => capOk Γ p && occurs_free p.1 (.Lambda ps' b') &&
+            (L.ψ.lookup p.1).isNone)
       | _, _ => false) &&
     tysEqB (param_types ps) (kindTys R L (.code h))
   | _, _, _ => false
@@ -97,7 +98,7 @@ theorem fkCapC_spec {R : InputRead} {L : Link} {Γ : Id → Option (Expr × LK)}
       L.la.lookup c = some as ∧
       (∀ p ∈ as, Γ p.1 = some (.Variable p.2, .int)) ∧
       (∀ p ∈ as, occurs_free p.1 (.Lambda ps' b') = true) ∧
-      param_types ps = kindTys R L k := by
+      param_types ps = kindTys R L k ∧ (∀ p ∈ as, L.ψ.lookup p.1 = none) := by
   match a, a', k, h with
   | .Lambda ps b, .Variable c, .code g, h =>
     simp only [fkCapC, Bool.and_eq_true] at h
@@ -107,7 +108,8 @@ theorem fkCapC_spec {R : InputRead} {L : Link} {Γ : Id → Option (Expr × LK)}
       simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.all_eq_true] at hm
       obtain ⟨⟨he, rfl⟩, has⟩ := hm
       refine ⟨ps, b, c, g, as, ps', b', rfl, rfl, rfl, hl, ?_, hla,
-        fun p hp => capOk_spec (has p hp).1, fun p hp => (has p hp).2, tysEqB_eq hTs⟩
+        fun p hp => capOk_spec (has p hp).1.1, fun p hp => (has p hp).1.2, tysEqB_eq hTs,
+        fun p hp => Option.isNone_iff_eq_none.mp (has p hp).2⟩
       rcases he with he | he
       · cases exprEq_eq _ _ _ he
         exact .inl ⟨rfl, rfl⟩
