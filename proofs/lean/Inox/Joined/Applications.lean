@@ -6898,19 +6898,43 @@ def LinkModel (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) (G : Grap
   SolutionQ G O (linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (queryOf r.tuples (appIds r) r.query) vs
 
+/-- The base of `LinkModel`, without trusting the facts that the check doesn't cover: the
+graph `G` is that of a link `L` that `linkCheckAt` accepts, and at the values `bs` of the
+variables of the query, the base clauses hold whatever the values of `cxVars` (`SkolemsFree`)
+and the sets of refined integers satisfy their predicates (`SetBsOk`). -/
+def LinkModelBase (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) (G : Graph)
+    (vs : List Value) : Prop :=
+  (∀ e ∈ r.equations, G (sigOf e).name = none) ∧
+  FreeOk G O (linkProgram R r L0) (dataOf r) (sigsR r) (freeSigs r) ∧
+  RrOk G O (linkProgram R r L0) (dataOf r) (sigsR r) (resultRefsOf R r L0) ∧
+  ((resultRefsOf R r L0 ≠ [] ∨ ([] : List Equation) ≠ []) → NoApp (sigsR r)) ∧
+  (L0.fnT.isEmpty = true → List.Forall₂ (fun v T => O.DetC QEquiv.SQ (.has_type
+      (linkProgram R r L0) (Env.Env [] []) v T) true) vs
+      ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd)) ∧
+  (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+    RaOk G O (linkProgram R r L0) (dataOf r) (sigsR r) (Env.Env [] bs) (appRefsOf R r L0)) ∧
+  (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs → witFlag R r L0 = true →
+    WitsV G O (linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r) ∧
+  (∃ L, linkCheckAt R r L = true ∧
+    G = appGraph (lamCode O R.program) O R L (codes (lamCode O R.program))) ∧
+  (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+    SkolemsFree G O (linkProgram R r L0) R r L0 bs ∧
+    SetBsOk bs (setQs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L0)) ∧
+  SolutionQ G O (linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+    (queryOf r.tuples (appIds r) r.query) vs
+
 set_option maxHeartbeats 800000 in
-/-- The input half: a solution of the input gives a model of the query (`LinkModel`), where the
-link check holds, and the facts that the check doesn't cover are trusted (`InputTrusted`). -/
-theorem input_link_model {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
+/-- The input half without trusting the facts: a solution of the input gives a base model of
+the query (`LinkModelBase`) where the link check holds. -/
+theorem input_link_model_base {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
     (hty : Inox.Extend.LogosTyping) {r : TermSteps} (hsrc : sourceCheck r = true)
     {R : InputRead} {L0 : Link}
     (hplain : plainCheck r = true)
-    (htrustF : InputTrusted O R r L0)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
     (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0)) :
-    ∀ vs, InputSolution O R vs → ∃ G vs', LinkModel O R r L0 G vs' := by
+    ∀ vs, InputSolution O R vs → ∃ G vs', LinkModelBase O R r L0 G vs' := by
   intro vs ⟨hvsT, hff, bs, hbs, hsol⟩
   let cd := lamCode O R.program
   have hCB : CodesBeh O R.program cd := codesBeh_lamCode hO R.program
@@ -9064,7 +9088,7 @@ theorem input_link_model {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp
   refine ⟨_, _, hGe, hFree, hRr, fun hne => ?_, fun ht => List.Forall₂.imp (fun _ _ k =>
       hTQ.det hO (q := .has_type _ _ _ _) (k (.inl (List.isEmpty_iff.mp ht))))
       hvsT0, fun bs hb => by rw [hbs0] at hb; cases hb; exact hRa0,
-    fun bs hb hwf => ?_, fun bs hb => ?_, ⟨hvs0, bs0, hbs0, fun q hq => (hsol0 q hq).imp fun _ h =>
+    fun bs hb hwf => ?_, ⟨L, hlinkL, rfl⟩, fun bs hb => ?_, ⟨hvs0, bs0, hbs0, fun q hq => (hsol0 q hq).imp fun _ h =>
       h.imp Inox.FMono.ftruth_of_bool fun h => ⟨h.1, by
         simp only [plainCheck, Bool.and_eq_true, List.all_eq_true] at hplain
         exact hplain.1.2 q hq, h.2⟩⟩⟩
@@ -9185,7 +9209,7 @@ theorem input_link_model {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp
       · cases hm
   rw [hbs0] at hb
   cases hb
-  refine htrustF L hlinkL bs0 (fun y hy M hwf hA i t ht => ?_) hSetOk
+  refine ⟨fun y hy M hwf hA i t ht => ?_, hSetOk⟩
   -- the base clauses hold at any value of a skolem, as the link holds at it
   have hAWnone : ∀ y, (L.wkeys R).lookup y = none → AW.lookup y = none := by
     intro y hy
@@ -9239,6 +9263,24 @@ theorem input_link_model {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp
         simp only [gS, queryVal, sk1, Function.update_of_ne hxy]
       rw [hg1]
       exact hA.2.1 x T hx _ (by simpa only [env_vars] using hl0 x hxm)
+
+/-- The input half: a solution of the input gives a model of the query (`LinkModel`), where the
+link check holds, and the facts that the check doesn't cover are trusted (`InputTrusted`). -/
+theorem input_link_model {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
+    (hty : Inox.Extend.LogosTyping) {r : TermSteps} (hsrc : sourceCheck r = true)
+    {R : InputRead} {L0 : Link}
+    (hplain : plainCheck r = true)
+    (htrustF : InputTrusted O R r L0)
+    (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
+    (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
+    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hTQ : O.TypingWF (linkProgram R r L0)) :
+    ∀ vs, InputSolution O R vs → ∃ G vs', LinkModel O R r L0 G vs' := by
+  intro vs hsol
+  obtain ⟨_, vs', hG, hU, hRr, hNA, hT, hRa, hWv, ⟨L, hlinkL, rfl⟩, hSS, hS⟩ :=
+    input_link_model_base hO hEC hRsp hty hsrc hplain hlink htyped hft hfnT hinst hit hTW hTQ vs hsol
+  exact ⟨_, vs', hG, hU, hRr, hNA, hT, hRa, hWv, fun bs hbs =>
+    htrustF L hlinkL bs (hSS bs hbs).1 (hSS bs hbs).2, hS⟩
 
 /-- Where the query is the lowering of the input (`lowerCheck`), the link check holds: the
 conjunct that `lowerOk` accepts is one of the ways of `qArms`. -/

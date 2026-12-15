@@ -166,6 +166,7 @@ theorem linkedWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : Term
         hapart hplain ?_ hall.1 hR hlink htyped hft hfnT (hTW _) is hit (hTW _)
       rw [hcov]
       exact hall.2
+    rcases isSome_orElse h with h | h
     · -- or from the clauses of the sets of the input, without them
       have hall := arm_isSome h
       rw [all_zip_map] at hall
@@ -173,6 +174,9 @@ theorem linkedWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : Term
         hapart hplain ?_ hR hlink htyped hft hfnT (hTW _) is hit (hTW _)
       rw [hcov]
       exact hall
+    · -- or from the rules theorem in the intended model
+      exact no_input_solution_rulesI sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L
+        hapart hplain (arm_isSome h) hR hlink htyped hft hfnT (hTW _) is hit (hTW _)
 
 /-- The arm of the input with bags. -/
 theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
