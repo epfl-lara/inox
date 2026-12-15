@@ -534,13 +534,13 @@ def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
 
 /-- An integer is of a chain of refinements of the integers where it satisfies each of their
 predicates. -/
-theorem refChain_has_type {O : Oracle} {Ps : Program} {env : Env} {i : Int} :
+theorem refChain_has_type {O : Oracle} {PW : Program} (hTW : O.TypingWF PW) {Ps : Program} {env : Env} {i : Int} :
     ∀ (T : Ty) (rs : List (Id × Expr)), refChain T = some rs →
-      (∀ a ∈ rs, O.Det (.holds Ps (env_bind env a.1 (.IntV i)) a.2) true) →
-      O.Det (.has_type Ps env (.IntV i) T) true
+      (∀ a ∈ rs, O.DetC QEquiv.SQ (.holds Ps (env_bind env a.1 (.IntV i)) a.2) true) →
+      O.DetC QEquiv.SQ (.has_type Ps env (.IntV i) T) true
   | T, rs, h, hall => by
     cases T with
-    | IntegerType => exact Oracle.Det.int
+    | IntegerType => exact hTW.detC_of_det Oracle.Det.int
     | RefinementType y t p =>
       simp only [refChain] at h
       cases ht : refChain t with
@@ -548,10 +548,10 @@ theorem refChain_has_type {O : Oracle} {Ps : Program} {env : Env} {i : Int} :
       | some rs' =>
         simp only [ht, Option.map_some, Option.some.injEq] at h
         subst h
-        have ih := refChain_has_type t rs' ht fun a ha => hall a (List.mem_append_left _ ha)
+        have ih := refChain_has_type hTW t rs' ht fun a ha => hall a (List.mem_append_left _ ha)
         have hd := hall (y, p) (by simp)
-        exact Oracle.Det.step fun qa hqa => by
-          simp only [Oracle.rhsWith, hqa _ _ ih, hqa _ _ hd, Bool.and_self]
+        exact hTW.step fun qa hqa => by
+          simp only [Oracle.rhsWith, hqa.2 _ _ ih, hqa.2 _ _ hd, Bool.and_self]
     | _ => simp [refChain] at h
 
 /-- A conjunction of Boolean expressions that each eventually have a value eventually has their
@@ -613,25 +613,25 @@ theorem forall_true {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {fuel 
     ∀ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true →
       ∃ m, ftinstance G O P m env ps vs body = .Ok true := by
   rw [Inox.FMono.ftruth_forall] at h
-  exact ((Inox.FLocal.asmC_true_iff hO).1 h).2
+  exact fun vs hvs => (Inox.FLocal.asmC_true_iff hO).1 h vs fun _ => hvs
 
 /-- A universal quantifier holds where its body does at the values of the types of its
 parameters, where the typing of its parameters is determined. -/
 theorem forall_of_all {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
     {env : Env} {ps : List Param} {body : Expr}
-    (hw : ∀ vs, O.WF (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps))
+    (hw : ∀ vs, O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps))
     (h : ∀ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true →
       ∃ m, ftinstance G O P m env ps vs body = .Ok true) (fuel : Int) :
     ftruth G O P fuel env (.Forall ps body) = .Ok true :=
   (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).2
-    ((Inox.FLocal.asmC_true_iff hO).2 ⟨hw, h⟩)
+    ((Inox.FLocal.asmC_true_iff hO).2 fun vs hvs => h vs (hvs (hw vs)))
 
 /-- A quantifier whose instances are total is two-valued: where each instance of its body, at
 values of the types of its parameters, holds or fails, the quantifier holds or fails, where the
 typing of its parameters is determined. -/
 theorem forall_two_valued {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
     {env : Env} {ps : List Param} {body : Expr}
-    (hw : ∀ vs, O.WF (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps))
+    (hw : ∀ vs, O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps))
     (h : ∀ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true →
       ∃ m r, ftinstance G O P m env ps vs body = .Ok r) (fuel : Int) :
     ∃ r, ftruth G O P fuel env (.Forall ps body) = .Ok r := by
@@ -645,7 +645,7 @@ theorem forall_two_valued {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
     | true => exact absurd ⟨m, hm⟩ hn
     | false =>
       exact ⟨false, (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).2
-        ((Inox.FLocal.asmC_false_iff hO).2 ⟨hw, vs, hvs, m, hm⟩)⟩
+        ((Inox.FLocal.asmC_false_iff hO).2 ⟨vs, hw vs, hvs, m, hm⟩)⟩
 
 /-- The typing of values at parameters of the integers or the Booleans is determined. -/
 theorem wf_params_wit {O : Oracle} {P : Program} :
@@ -935,7 +935,7 @@ theorem pick_spec {G : Graph} {O : Oracle} {Ps Q : Program} {S : LSig} {C : Code
       (by cases E; simpa [env_bind, env_types] using hty) hr
     rw [hpick]
     refine ⟨?_, hl, ih2⟩
-    exact hO.params_of_det (Oracle.Det.params_cons (hTW.det_has_type hO hv) (hTW.det_params hO ih1))
+    exact hTW.params_cons_up hO hv ih1
 
 theorem envOk_uwctx {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
     {T : Id → Option (Id × List Ty × List LK)} {B : Int} {Γ : Id → Option (Expr × LK)}
@@ -990,11 +990,11 @@ theorem tupWit_of {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.T
       O.have_types Q E vs Ts = true → List.Forall₂ WitV.WitV0 vs Ts
   | [], [], _, _ => .nil
   | [], _ :: _, _, h => by
-    rw [hO.have_types _ _ _ _ (hTW _ (by simpa [Oracle.answer] using h))] at h; simp at h
+    rw [(hTW.so hO).have_types _ _ _ _ (hTW.wf (by simpa [Oracle.answer] using h))] at h; simp at h
   | _ :: _, [], _, h => by
-    rw [hO.have_types _ _ _ _ (hTW _ (by simpa [Oracle.answer] using h))] at h; simp at h
+    rw [(hTW.so hO).have_types _ _ _ _ (hTW.wf (by simpa [Oracle.answer] using h))] at h; simp at h
   | T :: Ts, v :: vs, hk, h => by
-    rw [hO.have_types _ _ _ _ (hTW _ (by simpa [Oracle.answer] using h))] at h
+    rw [(hTW.so hO).have_types _ _ _ _ (hTW.wf (by simpa [Oracle.answer] using h))] at h
     simp only [Bool.and_eq_true] at h
     simp only [tupKinds] at hk
     split at hk
@@ -1016,7 +1016,7 @@ theorem has_uwitV {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.T
     simp only [uwitKind, Option.isSome_map] at hk
     refine .inl ?_
     have h' := h
-    rw [hO.has_type _ _ _ _ (hTW _ (by simpa [Oracle.answer] using h))] at h'
+    rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (by simpa [Oracle.answer] using h))] at h'
     cases v <;> simp at h'
     simp only [WitV]
     exact tupWit_of hO hTW hk h'
@@ -1028,9 +1028,9 @@ theorem tps_spec {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) 
       ∀ y T, (ps.map pparam).lookup y = some T → (uwitKind T).isSome = true →
         ∃ v, lookup_var (append_env bs vars) y = .Ok v ∧ UWitV O Q v T
   | [], _, _, _, _, _, y, T, h, _ => by simp at h
-  | .Param _ _ :: _, [], _, _, h, _, _, _, _, _ => by (rw [hO.params_have_types] at h <;> try twf); simp at h
+  | .Param _ _ :: _, [], _, _, h, _, _, _, _, _ => by (rw [(hTW.so hO).params_have_types] at h <;> try twf); simp at h
   | .Param x U :: ps, w :: ws, bs, E, h, hb, y, T, hl, hk => by
-    (rw [hO.params_have_types] at h <;> try twf)
+    (rw [(hTW.so hO).params_have_types] at h <;> try twf)
     simp only [Bool.and_eq_true] at h
     simp only [param_ids, bind_all] at hb
     split at hb
@@ -1519,7 +1519,7 @@ theorem gcheck_eval {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
       obtain ⟨c, rfl⟩ := hwb rfl
       have hev := hw (max fu 0) (le_max_left _ _)
       obtain ⟨-, v', rv, hm⟩ :=
-        lowers_eval0U hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hS0 hNR
+        lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hS0 hNR
           (max fu 0).toNat ((lowers_sound _ 1000).1 _ _ _ _ hlow) B _ env' hE (.inl hty) (max fu 0)
           (Int.self_le_toNat _) _ hev
       rw [vr_bool rv] at hm
@@ -1635,20 +1635,20 @@ theorem chainCheck_eval {S : LSig} {Γ : Id → Option (Expr × LK)} {W : Id →
 
 /-- A value of the base of a chain of refinements that satisfies each of their predicates is of
 the chain. -/
-theorem refChainB_has_type {O : Oracle} {Ps : Program} {env : Env} {v : Value} :
+theorem refChainB_has_type {O : Oracle} {PW : Program} (hTW : O.TypingWF PW) {Ps : Program} {env : Env} {v : Value} :
     ∀ (T b : Ty) (rs : List (Id × Expr)), refChainB T = some (b, rs) → WitV.WitV0 v b →
-      (∀ a ∈ rs, O.Det (.holds Ps (env_bind env a.1 v) a.2) true) →
-      O.Det (.has_type Ps env v T) true
+      (∀ a ∈ rs, O.DetC QEquiv.SQ (.holds Ps (env_bind env a.1 v) a.2) true) →
+      O.DetC QEquiv.SQ (.has_type Ps env v T) true
   | T, b, rs, h, hv, hall => by
     cases T with
     | IntegerType =>
       simp only [refChainB, Option.some.injEq, Prod.mk.injEq] at h
       obtain ⟨rfl, -⟩ := h
-      exact witV0_det hv
+      exact hTW.detC_of_det (witV0_det hv)
     | BooleanType =>
       simp only [refChainB, Option.some.injEq, Prod.mk.injEq] at h
       obtain ⟨rfl, -⟩ := h
-      exact witV0_det hv
+      exact hTW.detC_of_det (witV0_det hv)
     | RefinementType y t p =>
       simp only [refChainB] at h
       cases ht : refChainB t with
@@ -1657,10 +1657,10 @@ theorem refChainB_has_type {O : Oracle} {Ps : Program} {env : Env} {v : Value} :
         obtain ⟨b', rs'⟩ := r
         simp only [ht, Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
         obtain ⟨rfl, rfl⟩ := h
-        have ih := refChainB_has_type t b' rs' ht hv fun a ha => hall a (List.mem_append_left _ ha)
+        have ih := refChainB_has_type hTW t b' rs' ht hv fun a ha => hall a (List.mem_append_left _ ha)
         have hd := hall (y, p) (by simp)
-        exact Oracle.Det.step fun qa hqa => by
-          simp only [Oracle.rhsWith, hqa _ _ ih, hqa _ _ hd, Bool.and_self]
+        exact hTW.step fun qa hqa => by
+          simp only [Oracle.rhsWith, hqa.2 _ _ ih, hqa.2 _ _ hd, Bool.and_self]
     | _ => simp [refChainB] at h
 
 theorem bindsEnv_append {vs : List Value} :
@@ -1690,17 +1690,17 @@ theorem drop_cons_spec {full us : List Value} {v : Value} {i : Nat} (hi : 1 ≤ 
 
 /-- The components of a tuple of the bases of a domain of tuples that satisfy the predicates of
 their refinements are of their types. -/
-theorem domParts_tuple {O : Oracle} {Ps : Program} {env : Env} {full : List Value} :
+theorem domParts_tuple {O : Oracle} {PW : Program} (hTW : O.TypingWF PW) {Ps : Program} {env : Env} {full : List Value} :
     ∀ (Ts : List Ty) (i : Nat) (us : List Value) (bs : List Ty) (parts : List (Binds × Expr)),
       domParts [] i (Ts.map fun T => (none, T)) = some (bs, parts) → 1 ≤ i →
       full.drop (i - 1) = us → List.Forall₂ WitV.WitV0 us bs →
-      (∀ a ∈ parts, O.Det (.holds Ps (bindsEnv env full a.1) a.2) true) →
-      O.Det (.have_types Ps env us Ts) true
+      (∀ a ∈ parts, O.DetC QEquiv.SQ (.holds Ps (bindsEnv env full a.1) a.2) true) →
+      O.DetC QEquiv.SQ (.have_types Ps env us Ts) true
   | [], i, us, bs, parts, h, _, _, hw, _ => by
     simp only [List.map_nil, domParts, Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
     cases hw
-    exact Oracle.Det.have_types_nil
+    exact hTW.detC_of_det Oracle.Det.have_types_nil
   | T :: Ts, i, us, bs, parts, h, hi, hd, hw, hall => by
     simp only [List.map_cons, domParts] at h
     split at h
@@ -1712,24 +1712,26 @@ theorem domParts_tuple {O : Oracle} {Ps : Program} {env : Env} {full : List Valu
         cases hw with
         | @cons v b0 us' bs0 hv hw' =>
           obtain ⟨hfull, hd'⟩ := drop_cons_spec hi hd
-          have h1 := refChainB_has_type (Ps := Ps) (env := env) T b rs hT hv fun a ha => by
+          have h1 := refChainB_has_type (Ps := Ps) (env := env) hTW T b rs hT hv fun a ha => by
             have := hall ([] ++ [(a.1, i, isBoolTy b)], a.2)
               (List.mem_append_left _ (List.mem_map.mpr ⟨a, ha, rfl⟩))
             simpa [bindsEnv, hfull] using this
-          exact Oracle.Det.have_types_cons h1 (domParts_tuple Ts (i + 1) us' bs' parts' hrest
-            (by omega) hd' hw' fun a ha => hall a (List.mem_append_right _ ha))
+          have ih := domParts_tuple hTW Ts (i + 1) us' bs' parts' hrest
+            (by omega) hd' hw' fun a ha => hall a (List.mem_append_right _ ha)
+          exact hTW.step fun qa hqa => by
+            simp only [Oracle.rhsWith, hqa.2 _ _ h1, hqa.2 _ _ ih, Bool.and_self]
       · cases h
     · cases h
 
 /-- The components of a dependent tuple of the bases of a domain of tuples that satisfy the
 predicates of their refinements are of their types. -/
-theorem domParts_sigma {O : Oracle} {Ps : Program} {env : Env} {full : List Value} (U : Ty) :
+theorem domParts_sigma {O : Oracle} {PW : Program} (hTW : O.TypingWF PW) {Ps : Program} {env : Env} {full : List Value} (U : Ty) :
     ∀ (ps : List Param) (names : Binds) (i : Nat) (us : List Value) (bs : List Ty)
       (parts : List (Binds × Expr)),
       domParts names i (ps.map (fun | .Param y T => (some y, T)) ++ [(none, U)]) =
         some (bs, parts) → 1 ≤ i → full.drop (i - 1) = us → List.Forall₂ WitV.WitV0 us bs →
-      (∀ a ∈ parts, O.Det (.holds Ps (bindsEnv env full a.1) a.2) true) →
-      O.Det (.sigma_has_type Ps (bindsEnv env full names) us ps U) true
+      (∀ a ∈ parts, O.DetC QEquiv.SQ (.holds Ps (bindsEnv env full a.1) a.2) true) →
+      O.DetC QEquiv.SQ (.sigma_has_type Ps (bindsEnv env full names) us ps U) true
   | [], names, i, us, bs, parts, h, hi, hd, hw, hall => by
     simp only [List.map_nil, List.nil_append, domParts] at h
     split at h
@@ -1740,11 +1742,11 @@ theorem domParts_sigma {O : Oracle} {Ps : Program} {env : Env} {full : List Valu
       | @cons v b0 us' bs0 hv hw' =>
         cases hw'
         obtain ⟨hfull, -⟩ := drop_cons_spec hi hd
-        have h1 := refChainB_has_type (Ps := Ps) (env := bindsEnv env full names) U b rs hT hv
+        have h1 := refChainB_has_type (Ps := Ps) (env := bindsEnv env full names) hTW U b rs hT hv
           fun a ha => by
             have := hall (names ++ [(a.1, i, isBoolTy b)], a.2) (List.mem_map.mpr ⟨a, ha, rfl⟩)
             simpa [bindsEnv_append, bindsEnv, hfull] using this
-        exact Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ h1]
+        exact hTW.step fun qa hqa => by simp only [Oracle.rhsWith, hqa.2 _ _ h1]
     · cases h
   | .Param y T :: ps, names, i, us, bs, parts, h, hi, hd, hw, hall => by
     simp only [List.map_cons, List.cons_append, domParts] at h
@@ -1757,38 +1759,38 @@ theorem domParts_sigma {O : Oracle} {Ps : Program} {env : Env} {full : List Valu
         cases hw with
         | @cons v b0 us' bs0 hv hw' =>
           obtain ⟨hfull, hd'⟩ := drop_cons_spec hi hd
-          have h1 := refChainB_has_type (Ps := Ps) (env := bindsEnv env full names) T b rs hT hv
+          have h1 := refChainB_has_type (Ps := Ps) (env := bindsEnv env full names) hTW T b rs hT hv
             fun a ha => by
               have := hall (names ++ [(a.1, i, isBoolTy b)], a.2)
                 (List.mem_append_left _ (List.mem_map.mpr ⟨a, ha, rfl⟩))
               simpa [bindsEnv_append, bindsEnv, hfull] using this
-          have h2 := domParts_sigma U ps (names ++ [(y, i, isBoolTy b)]) (i + 1) us' bs' parts'
+          have h2 := domParts_sigma hTW U ps (names ++ [(y, i, isBoolTy b)]) (i + 1) us' bs' parts'
             hrest (by omega) hd' hw' fun a ha => hall a (List.mem_append_right _ ha)
           simp only [bindsEnv_append, bindsEnv, hfull, Option.getD_some] at h2
-          exact Oracle.Det.step fun qa hqa => by
-            simp only [Oracle.rhsWith, hqa _ _ h1, hqa _ _ h2, Bool.and_self]
+          exact hTW.step fun qa hqa => by
+            simp only [Oracle.rhsWith, hqa.2 _ _ h1, hqa.2 _ _ h2, Bool.and_self]
       · cases h
     · cases h
 
 /-- A tuple of the bases of a domain of tuples that satisfies the predicates of their refinements
 is of the domain. -/
-theorem tupDom_has_type {O : Oracle} {Ps : Program} {env : Env} {T : Ty} {bs : List Ty}
+theorem tupDom_has_type {O : Oracle} {PW : Program} (hTW : O.TypingWF PW) {Ps : Program} {env : Env} {T : Ty} {bs : List Ty}
     {parts : List (Binds × Expr)} {vs : List Value} (h : tupDom T = some (bs, parts))
     (hw : List.Forall₂ WitV.WitV0 vs bs)
-    (hall : ∀ a ∈ parts, O.Det (.holds Ps (bindsEnv env vs a.1) a.2) true) :
-    O.Det (.has_type Ps env (.TupleV vs) T) true := by
+    (hall : ∀ a ∈ parts, O.DetC QEquiv.SQ (.holds Ps (bindsEnv env vs a.1) a.2) true) :
+    O.DetC QEquiv.SQ (.has_type Ps env (.TupleV vs) T) true := by
   cases T
   case TupleType Ts =>
     simp only [tupDom] at h
-    have := domParts_tuple (O := O) (Ps := Ps) (env := env) (full := vs) Ts 1 vs bs parts h
+    have := domParts_tuple (O := O) (Ps := Ps) (env := env) (full := vs) hTW Ts 1 vs bs parts h
       le_rfl (by simp) hw hall
-    exact Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ this]
+    exact hTW.step fun qa hqa => by simp only [Oracle.rhsWith, hqa.2 _ _ this]
   case SigmaType ps U =>
     simp only [tupDom] at h
-    have := domParts_sigma (O := O) (Ps := Ps) (env := env) (full := vs) U ps [] 1 vs bs parts h
+    have := domParts_sigma (O := O) (Ps := Ps) (env := env) (full := vs) hTW U ps [] 1 vs bs parts h
       le_rfl (by simp) hw hall
     simp only [bindsEnv] at this
-    exact Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ this]
+    exact hTW.step fun qa hqa => by simp only [Oracle.rhsWith, hqa.2 _ _ this]
   all_goals simp [tupDom] at h
 
 theorem forall₂_getElem? {α β : Type} {R : α → β → Prop} :
@@ -1987,7 +1989,7 @@ theorem tup_pick {G : Graph} {O : Oracle} {Ps Q : Program} {S : LSig} {C : Codes
   have hux : uwitVar S.wraps ω x (.TupleType bs) = some (k, .tuple ks) := by
     simp [uwitVar, hk, pwitKind, uwitKind, hks]
   have hp1' := hp1
-  rw [hO.params_have_types _ _ _ _ (hTW _ (by simpa [Oracle.answer] using hp1)),
+  rw [(hTW.so hO).params_have_types _ _ _ _ (hTW.wf (by simpa [Oracle.answer] using hp1)),
     Bool.and_eq_true] at hp1'
   have hwv := has_uwitV hO hTW hp1'.1 (by simp [uwitKind, hks])
   have hwv' : WitV v (.TupleType bs) := by
@@ -2058,7 +2060,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
     rcases h with (((((((h | h) | h) | h) | h) | h) | h) | h) | h
     · obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt he
       obtain ⟨hh, v', rv, hm⟩ :=
-        lowers_eval0U hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hS0 hNR fuel.toNat ((lowers_sound
+        lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hS0 hNR fuel.toNat ((lowers_sound
             _ 1000).1 _ _ _
             _ h)
         B env env' hE (.inl hty) fuel (Int.self_le_toNat fuel) _ hev
@@ -2131,7 +2133,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
         split at he
         · next c hc =>
           obtain ⟨_, _, r1, e1⟩ :=
-            lowers_eval0U hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hS0 hNR fuel.toNat
+            lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hS0 hNR fuel.toNat
                 ((lowers_sound _ 1000).1 _
                 _ _ _ hna)
             B env env' hE (.inl hty) fuel (Int.self_le_toNat fuel) _ (not_of (Lowered.eval_bool_ok hc))
@@ -2172,7 +2174,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
         split at he
         · next c hc =>
           obtain ⟨_, _, r1, e1⟩ :=
-            lowers_eval0U hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hS0 hNR fuel.toNat
+            lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hS0 hNR fuel.toNat
                 ((lowers_sound _ 1000).1 _
                 _ _ _ ha)
             B env env' hE (.inl hty) fuel (Int.self_le_toNat fuel) _ (Lowered.eval_bool_ok hc)
@@ -2227,9 +2229,9 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
           have hvi : ∃ i, v = .IntV i := by
             have hw : O.WF (.params_have_types Ps env [v] [.Param x .IntegerType]) :=
               Oracle.WF.params_cons (by wf_leaf) (by wf_leaf)
-            rw [hO.params_have_types _ _ _ _ hw, Bool.and_eq_true] at hp1
+            rw [(hTW.so hO).params_have_types _ _ _ _ (hTW.wfc hw), Bool.and_eq_true] at hp1
             have h1 := hp1.1
-            rw [hO.has_type _ _ _ _ (by wf_leaf)] at h1
+            rw [(hTW.so hO).has_type _ _ _ _ (by wfc_leaf)] at h1
             cases v <;> simp [prim_has_type] at h1 ⊢
           obtain ⟨i, rfl⟩ := hvi
           obtain ⟨tys, vars0⟩ := env
@@ -2305,23 +2307,23 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               | And gs => simp only [chainAnds] at ha; simp [feval_boolA, fevalA, ha]
               | _ => simp [chainAnds] at hlen; exact absurd (List.length_eq_zero_iff.1 hlen.symm) hne
           have hq : c = true → ∀ a ∈ rs,
-              O.Det (.holds Ps (env_bind (Env.Env tys vars0) a.1 (.IntV i)) a.2) true := by
+              O.DetC QEquiv.SQ (.holds Ps (env_bind (Env.Env tys vars0) a.1 (.IntV i)) a.2) true := by
             intro hc a ha
             rw [← hfst] at ha
             obtain ⟨b, hb, rfl⟩ := List.mem_map.1 ha
             obtain ⟨fu, hev⟩ := hq0 hc b hb
-            obtain ⟨hhw, hhv⟩ := Inox.Truth.ftruth_holds hO (Inox.FMono.ftruth_of_bool hev)
-            exact hO.det_true hhw hhv
+            obtain ⟨hhw, hhv⟩ := Inox.Truth.ftruth_holds hO hTW (Inox.FMono.ftruth_of_bool hev)
+            exact hTW.det hO hhv
           cases c with
           | false =>
             exact ⟨N1, fun f hf => by simp [fevalA, hg1 f hf]⟩
           | true =>
             -- the parameter is of the chain of refinements, so the instance of the quantifier
             -- holds
-            have hrt := refChain_has_type (env := Env.Env tys vars0) T rs hrs (hq rfl)
+            have hrt := refChain_has_type (env := Env.Env tys vars0) hTW T rs hrs (hq rfl)
             have hpr : O.params_have_types Ps (Env.Env tys vars0) [.IntV i]
                 [.Param x T] = true :=
-              hO.det (Oracle.Det.params_cons hrt Oracle.Det.params_nil)
+              hTW.params_cons_up hO (hTW.detC _ _ hrt) (hO.params_of_det Oracle.Det.params_nil)
             obtain ⟨m, hm2⟩ := forall_true hO he _ ((Inox.Local.pht_capture_iff hO hTW).2 hpr)
             obtain ⟨hb2, tys', vars', bs, heq, hbs, hx⟩ := finst_ok hm2
             cases heq
@@ -2362,7 +2364,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
             obtain ⟨hty1, hvr, hhas⟩ :=
               hU.guarded v' T g s' env E' hmem hty ht ⟨f0, _, hb0 f0 (le_refl _)⟩
             have hpr : O.params_have_types Ps env [up v'] [.Param x T] = true :=
-              hO.det (Oracle.Det.params_cons (hTW.det_has_type hO hty1) Oracle.Det.params_nil)
+              hTW.params_cons_up hO hty1 (hO.params_of_det Oracle.Det.params_nil)
             obtain ⟨m, hm2⟩ := forall_true hO he _ ((Inox.Local.pht_capture_iff hO hTW).2 hpr)
             obtain ⟨hb2, tys', vars', bs, heq, hbs, hx⟩ := finst_ok hm2
             cases heq
@@ -2406,14 +2408,14 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
           have hvi : ∃ i, v = .IntV i := by
             have hw : O.WF (.params_have_types Ps env [v] [.Param x .IntegerType]) :=
               Oracle.WF.params_cons (by wf_leaf) (by wf_leaf)
-            rw [hO.params_have_types _ _ _ _ hw, Bool.and_eq_true] at hp1
+            rw [(hTW.so hO).params_have_types _ _ _ _ (hTW.wfc hw), Bool.and_eq_true] at hp1
             have h1 := hp1.1
-            rw [hO.has_type _ _ _ _ (by wf_leaf)] at h1
+            rw [(hTW.so hO).has_type _ _ _ _ (by wfc_leaf)] at h1
             cases v <;> simp [prim_has_type] at h1 ⊢
           obtain ⟨i, rfl⟩ := hvi
           obtain ⟨tys, vars0⟩ := env
           -- the predicates are `true`, so the parameter is of the refinements
-          have hrt := refChain_has_type (env := Env.Env tys vars0) (i := i) T rs hrs
+          have hrt := refChain_has_type (env := Env.Env tys vars0) (i := i) hTW T rs hrs
             fun a ha => by
               obtain ⟨y, p⟩ := a
               have hp : p = .BooleanLiteral true := isTrueLit_eq (htriv _ ha)
@@ -2421,11 +2423,11 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               have hev : feval noGraph O Ps fuel
                   (Env.Env tys (Binding.Binding y (.IntV i) :: vars0)) (.BooleanLiteral true) =
                   .Ok (.BoolV true) := by simp [fevalA]
-              obtain ⟨hhw, hhv⟩ := Inox.Truth.ftruth_holds hO (Inox.FMono.ftruth_of_bool hev)
-              exact hO.det_true hhw hhv
+              obtain ⟨hhw, hhv⟩ := Inox.Truth.ftruth_holds hO hTW (Inox.FMono.ftruth_of_bool hev)
+              exact hTW.det hO hhv
           have hpr : O.params_have_types Ps (Env.Env tys vars0) [.IntV i]
               [.Param x T] = true :=
-            hO.det (Oracle.Det.params_cons hrt Oracle.Det.params_nil)
+            hTW.params_cons_up hO (hTW.detC _ _ hrt) (hO.params_of_det Oracle.Det.params_nil)
           obtain ⟨m, hm2⟩ := forall_true hO he _ ((Inox.Local.pht_capture_iff hO hTW).2 hpr)
           obtain ⟨hb2, tys', vars', bs, heq, hbs, hx⟩ := finst_ok hm2
           cases heq
@@ -2449,7 +2451,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
           -- each predicate is lowered to a guard of the same value
           have hgs : ∀ a ∈ parts.zip (chainGuards parts g), ∃ c N,
               (∀ f, N ≤ f → feval_boolA (asmC G O P) G O P f env' a.2 = .Ok c) ∧
-              (c = true → O.Det (.holds Ps (bindsEnv (Env.Env tys vars0) vs a.1.1) a.1.2)
+              (c = true → O.DetC QEquiv.SQ (.holds Ps (bindsEnv (Env.Env tys vars0) vs a.1.1) a.1.2)
                 true) := by
             rintro ⟨⟨bnd, p⟩, gy⟩ ha
             obtain ⟨hbok, hgc⟩ := hcomp _ ha
@@ -2461,21 +2463,21 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               _ [] p gy (bindsEnv_kinds hwv' hbok (Env.Env tys vars0)) hEy htyy (by simp) hgc
             refine ⟨c, N, fun f hf => by simp [feval_boolA, hm f hf], fun hc => ?_⟩
             obtain ⟨fu, hev⟩ := hq hc
-            obtain ⟨hhw, hhv⟩ := Inox.Truth.ftruth_holds hO (Inox.FMono.ftruth_of_bool hev)
-            exact hO.det_true hhw hhv
+            obtain ⟨hhw, hhv⟩ := Inox.Truth.ftruth_holds hO hTW (Inox.FMono.ftruth_of_bool hev)
+            exact hTW.det hO hhv
           obtain ⟨c, N1, hg1, hq⟩ := chainGuard_eval (Q := fun a : Binds × Expr =>
-              O.Det (.holds Ps (bindsEnv (Env.Env tys vars0) vs a.1) a.2) true)
+              O.DetC QEquiv.SQ (.holds Ps (bindsEnv (Env.Env tys vars0) vs a.1) a.2) true)
             hne hlen hgs
           cases c with
           | false =>
             exact ⟨N1, fun f hf => by simp [fevalA, hg1 f hf]⟩
           | true =>
             -- the tuple is of the domain, so the instance of the quantifier holds
-            have hrt := tupDom_has_type (O := O) (Ps := Ps) (env := Env.Env tys vars0) hdom hwv'
+            have hrt := tupDom_has_type (O := O) (Ps := Ps) (env := Env.Env tys vars0) hTW hdom hwv'
               (hq rfl)
             have hpr : O.params_have_types Ps (Env.Env tys vars0) [.TupleV vs]
                 [.Param x T] = true :=
-              hO.det (Oracle.Det.params_cons hrt Oracle.Det.params_nil)
+              hTW.params_cons_up hO (hTW.detC _ _ hrt) (hO.params_of_det Oracle.Det.params_nil)
             obtain ⟨m, hm2⟩ := forall_true hO he _ ((Inox.Local.pht_capture_iff hO hTW).2 hpr)
             obtain ⟨hb2, tys', vars', bs', heq, hbs, hx⟩ := finst_ok hm2
             cases heq
@@ -2498,18 +2500,18 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
             tup_pick hO hTW hU htps hty hk hpk
           obtain ⟨tys, vars0⟩ := env
           -- the predicates are `true`, so the tuple is of the domain
-          have hrt := tupDom_has_type (O := O) (Ps := Ps) (env := Env.Env tys vars0) hdom hwv'
+          have hrt := tupDom_has_type (O := O) (Ps := Ps) (env := Env.Env tys vars0) hTW hdom hwv'
             fun a ha => by
               obtain ⟨bnd, p⟩ := a
               have hp : p = .BooleanLiteral true := isTrueLit_eq (htriv _ ha)
               subst hp
               have hev : feval noGraph O Ps fuel (bindsEnv (Env.Env tys vars0) vs bnd)
                   (.BooleanLiteral true) = .Ok (.BoolV true) := by simp [fevalA]
-              obtain ⟨hhw, hhv⟩ := Inox.Truth.ftruth_holds hO (Inox.FMono.ftruth_of_bool hev)
-              exact hO.det_true hhw hhv
+              obtain ⟨hhw, hhv⟩ := Inox.Truth.ftruth_holds hO hTW (Inox.FMono.ftruth_of_bool hev)
+              exact hTW.det hO hhv
           have hpr : O.params_have_types Ps (Env.Env tys vars0) [.TupleV vs]
               [.Param x T] = true :=
-            hO.det (Oracle.Det.params_cons hrt Oracle.Det.params_nil)
+            hTW.params_cons_up hO (hTW.detC _ _ hrt) (hO.params_of_det Oracle.Det.params_nil)
           obtain ⟨m, hm2⟩ := forall_true hO he _ ((Inox.Local.pht_capture_iff hO hTW).2 hpr)
           obtain ⟨hb2, tys', vars', bs', heq, hbs, hx⟩ := finst_ok hm2
           cases heq

@@ -4,7 +4,7 @@ import Inox.Semantics
 /-!
 # Fuel monotonicity of the generated evaluator, on a first-order fragment
 
-`eval O P fuel env e` and `call O P fuel f tps tenv vs` (`proofs/semantics/Inox/Semantics.lean`,
+`eval O P g fuel env e` and `call O P g fuel f tps tenv vs`, guarded or not, (`proofs/semantics/Inox/Semantics.lean`,
 generated from `semantics.md`) answer `OutOfFuel` when the fuel runs out. This module proves that
 more fuel never changes another result (`eval_mono`, `call_mono'`), for the expressions of `Frag`
 in a program whose function bodies are in `Frag` (`ProgFrag`). So a call has at most one value,
@@ -108,23 +108,23 @@ theorem lookup_fun_mem {fs : List FunDef} {f : Id} {fd : FunDef} (h : lookup_fun
     · exact List.mem_cons_of_mem _ (ih h)
 
 section
-variable {O : Oracle} {P : Program} {n m : Int}
+variable {O : Oracle} {P : Program} {n m : Int} {g : Bool}
 
-theorem le_bool {env : Env} {e : Expr} (h : Le (eval O P n env e) (eval O P m env e)) :
-    Le (eval_bool O P n env e) (eval_bool O P m env e) := by
+theorem le_bool {env : Env} {e : Expr} (h : Le (eval O P g n env e) (eval O P g m env e)) :
+    Le (eval_bool O P g n env e) (eval_bool O P g m env e) := by
   rw [eval_bool, eval_bool]
   le_step h
   exact Le.refl _
 
-theorem le_set {env : Env} {e : Expr} (h : Le (eval O P n env e) (eval O P m env e)) :
-    Le (eval_set O P n env e) (eval_set O P m env e) := by
+theorem le_set {env : Env} {e : Expr} (h : Le (eval O P g n env e) (eval O P g m env e)) :
+    Le (eval_set O P g n env e) (eval_set O P g m env e) := by
   rw [eval_set, eval_set]
   le_step h
   exact Le.refl _
 
 theorem le_list {env : Env} {es : List Expr}
-    (h : ∀ a ∈ es, Le (eval O P n env a) (eval O P m env a)) :
-    Le (eval_list O P n env es) (eval_list O P m env es) := by
+    (h : ∀ a ∈ es, Le (eval O P g n env a) (eval O P g m env a)) :
+    Le (eval_list O P g n env es) (eval_list O P g m env es) := by
   induction es with
   | nil => rw [eval_list, eval_list]; exact Le.refl _
   | cons e rest ih =>
@@ -134,8 +134,8 @@ theorem le_list {env : Env} {es : List Expr}
     exact Le.refl _
 
 theorem le_and {env : Env} {es : List Expr}
-    (h : ∀ a ∈ es, Le (eval O P n env a) (eval O P m env a)) :
-    Le (eval_and O P n env es) (eval_and O P m env es) := by
+    (h : ∀ a ∈ es, Le (eval O P g n env a) (eval O P g m env a)) :
+    Le (eval_and O P g n env es) (eval_and O P g m env es) := by
   induction es with
   | nil => rw [eval_and, eval_and]; exact Le.refl _
   | cons e rest ih =>
@@ -146,8 +146,8 @@ theorem le_and {env : Env} {es : List Expr}
     · exact Le.refl _
 
 theorem le_or {env : Env} {es : List Expr}
-    (h : ∀ a ∈ es, Le (eval O P n env a) (eval O P m env a)) :
-    Le (eval_or O P n env es) (eval_or O P m env es) := by
+    (h : ∀ a ∈ es, Le (eval O P g n env a) (eval O P g m env a)) :
+    Le (eval_or O P g n env es) (eval_or O P g m env es) := by
   induction es with
   | nil => rw [eval_or, eval_or]; exact Le.refl _
   | cons e rest ih =>
@@ -291,7 +291,7 @@ theorem sizeOf_mem_lt {α : Type} [SizeOf α] {x : α} {xs : List α} (h : x ∈
 /-- The equality of values is monotone in the fuel where calls are. -/
 theorem le_value_eq (hO : O.Sound)
     (hcall : ∀ c f, sort_equality P c = some f →
-      ∀ tps tenv vs, Le (call O P n f tps tenv vs) (call O P m f tps tenv vs)) :
+      ∀ tps tenv vs, Le (call O P false n f tps tenv vs) (call O P false m f tps tenv vs)) :
     ∀ N : Nat, ∀ a b : Value, sizeOf a < N → sizeOf b < N → VeLe O P n m a b
   | 0, _, _, h, _ => absurd h (Nat.not_lt_zero _)
   | N + 1, a, b, hs, hs' => by
@@ -392,7 +392,7 @@ theorem le_value_eq (hO : O.Sound)
 
 /-- `le_value_eq` of all values. -/
 theorem le_value_eq' (hO : O.Sound)
-    (hcall : ∀ f tps tenv vs, Le (call O P n f tps tenv vs) (call O P m f tps tenv vs))
+    (hcall : ∀ f tps tenv vs, Le (call O P false n f tps tenv vs) (call O P false m f tps tenv vs))
     (a b : Value) : VeLe O P n m a b :=
   le_value_eq hO (fun _ _ _ => hcall _) (sizeOf a + sizeOf b + 1) a b (by omega) (by omega)
 
@@ -595,9 +595,9 @@ end
 
 /-- Monotonicity of `eval` on the fragment, given that of `call` at the same fuels. -/
 theorem frag_mono (hO : O.Sound)
-    (hcall : ∀ f tps tenv vs, Le (call O P n f tps tenv vs) (call O P m f tps tenv vs))
-    {e : Expr} (he : Frag e) : ∀ env, Le (eval O P n env e) (eval O P m env e) := by
-  have hve := le_value_eq' hO hcall
+    (hcall : ∀ g f tps tenv vs, Le (call O P g n f tps tenv vs) (call O P g m f tps tenv vs))
+    {e : Expr} (he : Frag e) : ∀ env, Le (eval O P g n env e) (eval O P g m env e) := by
+  have hve := le_value_eq' hO (hcall false)
   induction he with
   | assume _ _ ihp ihb =>
     intro env; rw [eval, eval]; le_step (le_bool (ihp env)); split
@@ -606,7 +606,7 @@ theorem frag_mono (hO : O.Sound)
   | let_ _ _ ihv ihb =>
     intro env; rw [eval, eval]; le_step (ihv env); exact ihb _
   | invoke _ ih =>
-    intro env; rw [eval, eval]; le_step (le_list fun a ha => ih a ha env); exact hcall _ _ _ _
+    intro env; rw [eval, eval]; le_step (le_list fun a ha => ih a ha env); exact hcall _ _ _ _ _
   | ite _ _ _ ihc iht ihe =>
     intro env; rw [eval, eval]; le_step (le_bool (ihc env)); split
     · exact iht env
@@ -614,7 +614,7 @@ theorem frag_mono (hO : O.Sound)
   | adt _ ih =>
     intro env; rw [eval, eval]; le_step (le_list fun a ha => ih a ha env)
     rw [construct, construct]
-    repeat' (first | exact Le.refl _ | exact Or.inl rfl | le_step (hcall _ _ _ _) | split)
+    repeat' (first | exact Le.refl _ | exact Or.inl rfl | le_step (hcall _ _ _ _ _) | split)
   | isCons _ ih => intro env; rw [eval, eval]; le_step (ih env); exact Le.refl _
   | select _ ih => intro env; rw [eval, eval]; le_step (ih env); exact Le.refl _
   | equals _ _ iha ihb =>
@@ -660,17 +660,17 @@ theorem frag_mono (hO : O.Sound)
     repeat' (first | exact Le.refl _ | exact Or.inl rfl | le_step (le_map_put hO hve) | split)
   | _ => intro env; rw [eval, eval]; exact Le.refl _
 
-theorem call_zero (h : n ≤ 0) (f tps tenv vs) :
-    Le (call O P n f tps tenv vs) (call O P m f tps tenv vs) := by
+theorem call_zero (h : n ≤ 0) (g f tps tenv vs) :
+    Le (call O P g n f tps tenv vs) (call O P g m f tps tenv vs) := by
   rw [call, dite_eq_left_of_eq_true (eq_true h)]; exact Or.inl rfl
 
 theorem call_mono (hO : O.Sound) (hP : ProgFrag P) (k : Nat)
-    (ih : ∀ n m : Int, n.toNat ≤ k → n ≤ m → ∀ e, Frag e → ∀ env,
-      Le (eval O P n env e) (eval O P m env e))
-    (hn : n.toNat ≤ k + 1) (hnm : n ≤ m) (f tps tenv vs) :
-    Le (call O P n f tps tenv vs) (call O P m f tps tenv vs) := by
+    (ih : ∀ n m : Int, n.toNat ≤ k → n ≤ m → ∀ g e, Frag e → ∀ env,
+      Le (eval O P g n env e) (eval O P g m env e))
+    (hn : n.toNat ≤ k + 1) (hnm : n ≤ m) (g f tps tenv vs) :
+    Le (call O P g n f tps tenv vs) (call O P g m f tps tenv vs) := by
   by_cases h0 : n ≤ 0
-  · exact call_zero h0 _ _ _ _
+  · exact call_zero h0 _ _ _ _ _
   have h1 : ¬m ≤ 0 := by omega
   cases P with
   | Program fs cs ss is eq _ =>
@@ -682,7 +682,7 @@ theorem call_mono (hO : O.Sound) (hP : ProgFrag P) (k : Nat)
       obtain ⟨g, tparams, params, body⟩ := fd
       dsimp only
       split
-      · exact ih (n - 1) (m - 1) (by omega) (by omega) _ (hP _ _ _ _ (lookup_fun_mem hfd)) _
+      · exact ih (n - 1) (m - 1) (by omega) (by omega) _ _ (hP _ _ _ _ (lookup_fun_mem hfd)) _
       · exact Le.refl _
       · exact Le.refl _
     · exact Le.refl _
@@ -691,38 +691,38 @@ theorem call_mono (hO : O.Sound) (hP : ProgFrag P) (k : Nat)
 /-- Fuel monotonicity on the fragment: with more fuel, `eval` gives the same result unless it ran
 out of fuel. -/
 theorem eval_mono_k (hO : O.Sound) (hP : ProgFrag P) :
-    ∀ k : Nat, ∀ n m : Int, n.toNat ≤ k → n ≤ m → ∀ e, Frag e →
-    ∀ env, Le (eval O P n env e) (eval O P m env e)
-  | 0 => fun _ _ hn _ _ he => frag_mono hO (call_zero (by omega)) he
-  | k + 1 => fun _ _ hn hnm _ he =>
+    ∀ k : Nat, ∀ n m : Int, n.toNat ≤ k → n ≤ m → ∀ g e, Frag e →
+    ∀ env, Le (eval O P g n env e) (eval O P g m env e)
+  | 0 => fun _ _ hn _ _ _ he => frag_mono hO (call_zero (by omega)) he
+  | k + 1 => fun _ _ hn hnm _ _ he =>
     frag_mono hO (call_mono hO hP k (eval_mono_k hO hP k) hn hnm) he
 
 theorem eval_mono (hO : O.Sound) (hP : ProgFrag P) (hnm : n ≤ m) {e : Expr} (he : Frag e) (env : Env) :
-    Le (eval O P n env e) (eval O P m env e) :=
-  eval_mono_k hO hP _ n m (Nat.le_refl _) hnm e he env
+    Le (eval O P g n env e) (eval O P g m env e) :=
+  eval_mono_k hO hP _ n m (Nat.le_refl _) hnm g e he env
 
-theorem call_mono' (hO : O.Sound) (hP : ProgFrag P) (hnm : n ≤ m) (f tps tenv vs) :
-    Le (call O P n f tps tenv vs) (call O P m f tps tenv vs) :=
-  call_mono hO hP n.toNat (eval_mono_k hO hP n.toNat) (Nat.le_succ _) hnm f tps tenv vs
+theorem call_mono' (hO : O.Sound) (hP : ProgFrag P) (hnm : n ≤ m) (g f tps tenv vs) :
+    Le (call O P g n f tps tenv vs) (call O P g m f tps tenv vs) :=
+  call_mono hO hP n.toNat (eval_mono_k hO hP n.toNat) (Nat.le_succ _) hnm g f tps tenv vs
 
 theorem eval_ok_mono (hO : O.Sound) (hP : ProgFrag P) (hnm : n ≤ m) {e : Expr} (he : Frag e) {env : Env}
     {v : Value}
-    (h : eval O P n env e = .Ok v) : eval O P m env e = .Ok v :=
+    (h : eval O P g n env e = .Ok v) : eval O P g m env e = .Ok v :=
   (eval_mono hO hP hnm he env).ok h
 
 theorem call_ok_mono (hO : O.Sound) (hP : ProgFrag P) (hnm : n ≤ m) {f tps tenv vs} {v : Value}
-    (h : call O P n f tps tenv vs = .Ok v) : call O P m f tps tenv vs = .Ok v :=
-  (call_mono' hO hP hnm f tps tenv vs).ok h
+    (h : call O P g n f tps tenv vs = .Ok v) : call O P g m f tps tenv vs = .Ok v :=
+  (call_mono' hO hP hnm g f tps tenv vs).ok h
 
 /-- A call has at most one value, whatever the fuel. -/
 theorem call_ok_unique (hO : O.Sound) (hP : ProgFrag P) {f tps tenv vs} {v v' : Value}
-    (h : call O P n f tps tenv vs = .Ok v) (h' : call O P m f tps tenv vs = .Ok v') : v = v' := by
+    (h : call O P g n f tps tenv vs = .Ok v) (h' : call O P g m f tps tenv vs = .Ok v') : v = v' := by
   rcases Int.le_total n m with hnm | hnm
   · have := call_ok_mono hO hP hnm h; rw [h'] at this; cases this; rfl
   · have := call_ok_mono hO hP hnm h'; rw [h] at this; cases this; rfl
 
 theorem eval_ok_unique (hO : O.Sound) (hP : ProgFrag P) {e : Expr} (he : Frag e) {env : Env} {v v' : Value}
-    (h : eval O P n env e = .Ok v) (h' : eval O P m env e = .Ok v') : v = v' := by
+    (h : eval O P g n env e = .Ok v) (h' : eval O P g m env e = .Ok v') : v = v' := by
   rcases Int.le_total n m with hnm | hnm
   · have := eval_ok_mono hO hP hnm he h; rw [h'] at this; cases this; rfl
   · have := eval_ok_mono hO hP hnm he h'; rw [h] at this; cases this; rfl

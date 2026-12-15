@@ -2408,7 +2408,7 @@ theorem called_of_reachesLam (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 
 /-- An activation literal that guards a call, also through the bodies of the lambdas, implies
 that the call gives a value. -/
-theorem inv_guardsL (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem inv_guardsL (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) {Lc : List Equation} (hL : ∀ q ∈ lamEnvs Γ env Lc, LamClos D S Γ env M q.2.1 q.2.2 q.1)
     {ts : List SmtTerm} {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
@@ -2424,10 +2424,10 @@ theorem inv_guardsL (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pr
       (kSound_append (kSound_closeK hM.close (p.defs.length + p.ones.length)
         (lits_sound b true hbv)) hM.known)
     rcases hall b hb with h | ⟨e, he, t, _, hl, ht⟩
-    · exact called_of_reachedBy hO hty hS hP hE hM hJ hK h
+    · exact called_of_reachedBy hO hTW hty hS hP hE hM hJ hK h
     · obtain ⟨Γe, enve, hqe⟩ := mem_lamEnvs (env := env) (Γ := Γ) he
       exact called_of_reachesLam hO hty hS hP hE hM hK (hL _ hqe)
-        (called_of_reachedBy hO hty hS hP hE hM hJ hK ht) hl
+        (called_of_reachedBy hO hTW hty hS hP hE hM hJ hK ht) hl
   · exact hJ q hq hd
 
 /-- A condition of `condB` gets a Boolean value wherever its variables have values. -/
@@ -2723,7 +2723,7 @@ theorem called_fwd {r : TermSteps} (hO : O.Sound)
 set_option linter.internalConstructors false in
 /-- The calls that `Paths.fwdCalled` accepts give values where their guards hold, given that
 those of `J` do. -/
-theorem called_fwdCalled {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
+theorem called_fwdCalled {r : TermSteps} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hP : ProgTy G O (dataOf r) (sigsR r) P) (hS : SigOk (dataOf r) (sigsR r))
     (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
     {M : SmtModel} (hEnv : EnvTy (dataOf r) Γ env)
@@ -2766,14 +2766,14 @@ theorem called_fwdCalled {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
             · rw [h1]; exact hd
             · exact hK _ h1
           exact hJ _ hq' hd'
-        · exact called_of_reachedBy hO hty hS hP hEnv hM hJ hK hg3
-        · exact called_fwdCalled hO hty hP hS hE hEnv hM hJ hd n _ hg3
+        · exact called_of_reachedBy hO hTW hty hS hP hEnv hM hJ hK hg3
+        · exact called_fwdCalled hO hTW hty hP hS hE hEnv hM hJ hd n _ hg3
       exact called_fwd hO hP hS (hE e he) hfw hf0 hna hC
     | _ => simp [Paths.fwdCalled] at hg
 
 /-- The calls that `Paths.fwdGuards` accepts give values where their guards hold, given that
 those of `J` do. -/
-theorem inv_fwd {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
+theorem inv_fwd {r : TermSteps} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hP : ProgTy G O (dataOf r) (sigsR r) P) (hS : SigOk (dataOf r) (sigsR r))
     (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
     {M : SmtModel} (hEnv : EnvTy (dataOf r) Γ env)
@@ -2783,9 +2783,9 @@ theorem inv_fwd {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
     Inv G O P (dataOf r) (sigsR r) M
       (cands.filter ((pathsOf r).fwdGuards (dataOf r) (sigsR r) (funEqs r) J)) := by
   intro q hq hd
-  exact called_fwdCalled hO hty hP hS hE hEnv hM hJ hd 4 q.2 (List.mem_filter.mp hq).2
+  exact called_fwdCalled hO hTW hty hP hS hE hEnv hM hJ hd 4 q.2 (List.mem_filter.mp hq).2
 
-theorem inv_fwdIter {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
+theorem inv_fwdIter {r : TermSteps} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hP : ProgTy G O (dataOf r) (sigsR r) P) (hS : SigOk (dataOf r) (sigsR r))
     (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
     {M : SmtModel} (hEnv : EnvTy (dataOf r) Γ env)
@@ -2794,30 +2794,30 @@ theorem inv_fwdIter {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
     ∀ (n : Nat) {J : List (SmtTerm × SmtTerm)}, Inv G O P (dataOf r) (sigsR r) M J →
       Inv G O P (dataOf r) (sigsR r) M (fwdIter r cands n J)
   | 0, _, hJ => hJ
-  | n + 1, _, hJ => inv_fwdIter hO hty hP hS hE hEnv hM cands n
-      (inv_append hJ (inv_fwd hO hty hP hS hE hEnv hM hJ cands))
+  | n + 1, _, hJ => inv_fwdIter hO hTW hty hP hS hE hEnv hM cands n
+      (inv_append hJ (inv_fwd hO hTW hty hP hS hE hEnv hM hJ cands))
 
 /-- The guards of `guardedCalls` imply that their calls give values. -/
-theorem inv_guardedCalls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem inv_guardedCalls (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {r : TermSteps}
     (hDr : D = dataOf r) (hSr : S = sigsR r) (hEq : ∀ e ∈ funEqs r, EqBody G P D S e)
     {M : SmtModel} (hM : Ctx G O P D S Γ env (pathsOf r) M) : Inv G O P D S M (guardedCalls r) := by
   unfold guardedCalls
   subst hDr hSr
-  refine inv_fwdIter hO hty hP hS hEq hE hM _ 3
-    (inv_append (inv_append (inv_append (inv_calls hO hty hS hP hE hM _) ?_) ?_) ?_)
+  refine inv_fwdIter hO hTW hty hP hS hEq hE hM _ 3
+    (inv_append (inv_append (inv_append (inv_calls hO hTW hty hS hP hE hM _) ?_) ?_) ?_)
   · exact inv_totalCalls hO hty hP hS hEq hM.wf _
   · exact inv_condCalls hO hty hP hS hEq hM _
   · exact inv_flatCalls hO hty hS hEq hM.wf _
 
 /-- The guards of `guardedCallsL` imply that their calls give values. -/
-theorem inv_callsL (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem inv_callsL (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {r : TermSteps} {M : SmtModel}
     (hDr : D = dataOf r) (hSr : S = sigsR r) (hEq : ∀ e ∈ funEqs r, EqBody G P D S e)
     (hM : Ctx G O P D S Γ env (pathsOf r) M) {Lc : List Equation}
     (hL : ∀ q ∈ lamEnvs Γ env Lc, LamClos D S Γ env M q.2.1 q.2.2 q.1) :
     Inv G O P D S M (guardedCallsL r D Lc) := by
-  have h0 : Inv G O P D S M (guardedCalls r) := inv_guardedCalls hO hty hS hP hE hDr hSr hEq hM
+  have h0 : Inv G O P D S M (guardedCalls r) := inv_guardedCalls hO hTW hty hS hP hE hDr hSr hEq hM
   unfold guardedCallsL
   split
   · exact h0
@@ -2832,7 +2832,7 @@ theorem inv_callsL (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
       split
       · next hg =>
         simp only [Bool.and_eq_true] at hg
-        exact ih _ (inv_guardsL hO hty hS hP hE hM hL hJ hg.2)
+        exact ih _ (inv_guardsL hO hTW hty hS hP hE hM hL hJ hg.2)
       · exact ih _ hJ
   exact this _ _ _ h0
 
@@ -2840,7 +2840,7 @@ theorem inv_callsL (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
 goes through has a value, the function value is the same value of Logos as the closure of the
 lambda, so the closure has a result at the arguments (`AppSig`), the value of its body, whose
 failure term is false there. -/
-theorem closHoldClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem closHoldClause_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths}
     {M : SmtModel} (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O P D S M J)
@@ -2888,7 +2888,7 @@ theorem closHoldClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (kSound_append (kSound_closeK hM.close (p.defs.length + p.ones.length)
       (lits_sound g true hbg)) hM.known)
   obtain ⟨s', hs'S, us', vs, hl, hus, hvs, n, v, hcall'⟩ :=
-    called_of_reachedBy hO hty hS hP hE hM hJ hK hreach
+    called_of_reachedBy hO hTW hty hS hP hE hM hJ hK hreach
   have hhead := congrArg smtHead hl
   have hargs := congrArg smtArgs hl
   simp only [smtHead_spine, smtArgs_spine, smtHead, smtArgs, List.nil_append] at hhead hargs
@@ -2971,7 +2971,7 @@ theorem closHoldClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   rfl
 
 /-- The clauses of `closHoldClauses` hold. -/
-theorem closHoldClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem closHoldClauses_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {r : TermSteps}
     {M : SmtModel} (hM : Ctx G O P D S Γ env (pathsOf r) M)
     (hJ : Inv G O P D S M (guardedCalls r))
@@ -3006,7 +3006,7 @@ theorem closHoldClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
       (fun p hp => by
         obtain ⟨e', he', rfl⟩ := List.mem_map.mp hp
         exact ⟨(hEq e' he').1, (hEq e' he').2.1, (hEq e' he').2.2.1⟩) ((funEqs r).length + 1)
-    exact closHoldClause_sound hO hty hS hP hE hM hJ hcallK (hL _ hqe)
+    exact closHoldClause_sound hO hTW hty hS hP hE hM hJ hcallK (hL _ hqe)
       (lamApps_of hO hty hS hP hcallK hM.wf hM.calls hV hk hLc hqe) hφ
   rcases List.mem_append.mp hc with hc | hc
   · exact key _ c hc
@@ -3080,7 +3080,7 @@ theorem lamClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     · cases hφ
 
 /-- A fact that `reachedCovered0` accepts holds in the models that the check is about. -/
-theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem holds_reachedCovered0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) 
     {Rr : List ResultRef} {Ra : List AppRef} {Ls : List Equation} 
     (hNA : (Rr ≠ [] ∨ Ls ≠ []) → NoApp S) {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
@@ -3097,7 +3097,7 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
     {t : Term}
     (hRr : RrOk G O P D S Rr) {typed : Bool}
     (hTy : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
-      lookup_var (env_vars env) x = .Ok w ∧ O.Det (.has_type P env w A) true)
+      lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P env w A) true)
     (hRa : RaOk G O P D S env Ra)
     (hL : ∀ e ∈ Ls, LamBody G O P D S Γ env e)
     {Lc : List Equation}
@@ -3112,7 +3112,7 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
   have hM := ctx_of hty hA honly hsub hsat hbase
     (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
     (by subst hSr hΓr; exact allBodies_ok hqs)
-  have hJ := inv_callsL hO hty hS hP hEnv rfl hSr hE hM hLcM
+  have hJ := inv_callsL hO hTW hty hS hP hEnv rfl hSr hE hM hLcM
   have hok : ∀ φ, (guardedEq (funEqs r) (guardedCallsL r (dataOf r) Lc) φ ||
       (pathsOf r).assumed (dataOf r) (sigsR r) (guardedCallsL r (dataOf r) Lc) φ ||
       (pathsOf r).assumedQuery (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
@@ -3143,11 +3143,11 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
     rcases Bool.or_eq_true_iff.mp hφ with hφ | hφ
     swap
     · subst hSr
-      exact unreach_sound hO hty hS hP hEnv hM hJ hφ
+      exact unreach_sound hO hTW hty hS hP hEnv hM hJ hφ
     rcases Bool.or_eq_true_iff.mp hφ with hφ | hφ
     swap
     · subst hΓr hSr
-      exact lamClos_sound hO hty hS hP hEnv hM hJ hLcM hφ
+      exact lamClos_sound hO hTW hty hS hP hEnv hM hJ hLcM hφ
     rcases Bool.or_eq_true_iff.mp hφ with hφ | hφ
     swap
     · simp only [Bool.and_eq_true, List.isEmpty_iff] at hφ
@@ -3156,14 +3156,14 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
     rcases Bool.or_eq_true_iff.mp hφ with hφ | hφ
     swap
     · subst hΓr
-      exact lamEq_sound hO hty hS hP (fun h => hNA (.inr h)) hEnv hM hJ hL hφ
+      exact lamEq_sound hO hTW hty hS hP (fun h => hNA (.inr h)) hEnv hM hJ hL hφ
     rcases Bool.or_eq_true_iff.mp hφ with hφ | hφ
     swap
     · subst hΓr
-      exact refinedA_sound hO hty hS hP hEnv hM hJ hRa (hSr ▸ hφ)
+      exact refinedA_sound hO hTW hty hS hP hEnv hM hJ hRa (hSr ▸ hφ)
     rcases Bool.or_eq_true_iff.mp hφ with hφ | hφ
     swap
-    · exact refined_sound hO hty hS hP (fun h => hNA (.inl h)) hEnv hM hJ hRr (hSr ▸ hφ)
+    · exact refined_sound hO hTW hty hS hP (fun h => hNA (.inl h)) hEnv hM hJ hRr (hSr ▸ hφ)
     rcases Bool.or_eq_true_iff.mp hφ with hφ | hφ
     · rcases Bool.or_eq_true_iff.mp hφ with hφ | hφ
       · exact guardedEq_sound hO hty hS hP hM hJ hφ
@@ -3181,7 +3181,7 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
     rw [eval_of_substituted hty hsub hsat hmem]
     exact hok _ (by simpa using hg)
   · subst hSr hΓr
-    exact instQuery_sound hO hty hS hP hpw hEnv hM hqs hTy h
+    exact instQuery_sound hO hTW hty hS hP hpw hEnv hM hqs hTy h
   · simp only [List.mem_map, List.mem_filter, Bool.and_eq_true, decide_eq_true_eq] at h
     obtain ⟨q, ⟨hmem, he, hi⟩, rfl⟩ := h
     have hs : __smtx_model_eval M (__eo_to_smt q.1) = __smtx_model_eval M q.2.1 := by
@@ -3191,7 +3191,7 @@ theorem holds_reachedCovered0 (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
         exact eval_of_foldedE hO hty hS hP hE hM hsub hsat hmem
     rw [hs, ← he]
     subst hSr hΓr
-    exact instQuery_sound hO hty hS hP hpw hEnv hM hqs hTy hi
+    exact instQuery_sound hO hTW hty hS hP hpw hEnv hM hqs hTy hi
 
 /-- The disjunction of the testers of the constructors `is` of a term whose value is the
 constructor of index `i` is whether `i` is one of them. -/
@@ -3481,7 +3481,7 @@ theorem typedFn_sound (hty : LogosTyping) {fresh : List Step} {M : SmtModel}
 
 /-- The clauses of `fieldClauses` hold in the models where the variables of the query have their
 values, of their types in the program with the refinements. -/
-theorem fieldClauses_sound {O : Oracle} (hO : O.Sound) (hty : LogosTyping) {r : TermSteps}
+theorem fieldClauses_sound {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) {r : TermSteps}
     (hS : SigOk (dataOf r) (sigsR r)) {R : List Refinement} {eqs : List Equation}
     {extra : List FunDef}
     {P : Program} (hpw : P = programWithR (dataOf r) R eqs extra fe) {typed : Bool} {env : Env}
@@ -3490,7 +3490,7 @@ theorem fieldClauses_sound {O : Oracle} (hO : O.Sound) (hty : LogosTyping) {r : 
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     (hTy : typed = true → ∀ x A, flatTy A = true →
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some A → ∃ w,
-        lookup_var (env_vars env) x = .Ok w ∧ O.Det (.has_type P env w A) true)
+        lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P env w A) true)
     (hEq : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e)
     (hC : ∀ m, CallsOk G O P (dataOf r) (sigsR r) m M)
     {c : SmtTerm} (hc : c ∈ fieldClauses r R typed) : __smtx_model_eval M c = .Boolean true := by
@@ -3501,12 +3501,12 @@ theorem fieldClauses_sound {O : Oracle} (hO : O.Sound) (hty : LogosTyping) {r : 
     simp only [Bool.and_eq_true] at ht
     rcases List.mem_append.mp hc with hc | hc
     · obtain ⟨u, _, hu⟩ := List.mem_filterMap.mp hc
-      exact fieldRefClause_sound hO hty hS.data hS hwf hE hV (hTy ht.1) hEq hC hu
+      exact fieldRefClause_sound hO hTW hty hS.data hS hwf hE hV (hTy ht.1) hEq hC hu
     · exact eval_exhaustClauses hty hwf hS.data _ c hc
   · cases hc
 
 /-- A fact that `reachedCovered` accepts holds in the models that the check is about. -/
-theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) 
     {Rr : List ResultRef} {Ra : List AppRef} {Ls : List Equation} 
     (hNA : (Rr ≠ [] ∨ Ls ≠ []) → NoApp S) {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
@@ -3523,7 +3523,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     {t : Term}
     (hRr : RrOk G O P D S Rr) {typed : Bool}
     (hTy : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
-      lookup_var (env_vars env) x = .Ok w ∧ O.Det (.has_type P env w A) true)
+      lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P env w A) true)
     (hRa : RaOk G O P D S env Ra)
     (hL : ∀ e ∈ Ls, LamBody G O P D S Γ env e)
     (hF : Ls ≠ [] → FailOk G O P D S Γ env Ls (failFnsOf r D S Γ))
@@ -3540,7 +3540,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     fun q hq => lamClos_of hq (hLc q hq) hG.1.2.1 hG.2.2
   simp only [reachedCoveredT, Bool.or_eq_true] at h
   rcases h with h | h
-  · exact holds_reachedCovered0 hO hty hS hP hNA hpw hEnv hbase hDr hSr hE hΓr hqs hPB hEP hpq hRr hTy hRa hL hLc h
+  · exact holds_reachedCovered0 hO hTW hty hS hP hNA hpw hEnv hbase hDr hSr hE hΓr hqs hPB hEP hpq hRr hTy hRa hL hLc h
       hsub M hG hsat
   · have hC : ∀ c ∈ (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter
         (reachedCovered0T r R Rr typed Ra Ls Lc)).map __eo_to_smt ++ guardedTrue r ++
@@ -3569,13 +3569,13 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
           rw [← eval_of_substituted hty hsub hsat hq]
           rcases hq' with hq' | hq'
           · exact hsat.2 _ (hsub hq')
-          · exact holds_reachedCovered0 hO hty hS hP hNA hpw hEnv hbase hDr hSr hE hΓr hqs hPB hEP hpq hRr hTy
+          · exact holds_reachedCovered0 hO hTW hty hS hP hNA hpw hEnv hbase hDr hSr hE hΓr hqs hPB hEP hpq hRr hTy
               hRa hL hLc hq' hsub M hG hsat
         rcases List.mem_append.mp hc with hc | hc
         swap
         · subst hDr hΓr
           subst hSr
-          exact fieldClauses_sound hO hty hS hpw hsat.1 hEnv hG.1.2.1 hTy hE hG.1.1 hc
+          exact fieldClauses_sound hO hTW hty hS hpw hsat.1 hEnv hG.1.2.1 hTy hE hG.1.1 hc
         · unfold refClauses at hc
           split at hc
           · cases hc
@@ -3583,8 +3583,8 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
             have hM := ctx_of hty hG.1 hG.2.1 hsub hsat hbase
               (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
               (allBodies_ok hqs)
-            have hJ := inv_guardedCalls hO hty hS hP hEnv rfl rfl hE hM
-            exact refinedA_sound hO hty hS hP hEnv hM hJ hRa (List.mem_filter.mp hc).2
+            have hJ := inv_guardedCalls hO hTW hty hS hP hEnv rfl rfl hE hM
+            exact refinedA_sound hO hTW hty hS hP hEnv hM hJ hRa (List.mem_filter.mp hc).2
       rcases List.mem_append.mp hc with hc | hc
       swap
       · subst hDr hSr hΓr
@@ -3630,8 +3630,8 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         have hM := ctx_of hty hG.1 hG.2.1 hsub hsat hbase
           (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
           (allBodies_ok hqs)
-        have hJ := inv_guardedCalls hO hty hS hP hEnv rfl rfl hE hM
-        exact closHoldClauses_sound hO hty hS hP hEnv hM hJ hE hLcM hLc hG.1.2.1 hG.2.2 c hc
+        have hJ := inv_guardedCalls hO hTW hty hS hP hEnv rfl rfl hE hM
+        exact closHoldClauses_sound hO hTW hty hS hP hEnv hM hJ hE hLcM hLc hG.1.2.1 hG.2.2 c hc
       rcases List.mem_append.mp hc with hc | hc
       swap
       · subst hDr hSr hΓr
@@ -3655,7 +3655,7 @@ theorem holds_reachedCovered (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       · obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hc
         rcases List.mem_append.mp hu with hu | hu
         · exact hsat.2 u (hsub hu)
-        · exact holds_reachedCovered0 hO hty hS hP hNA hpw hEnv hbase hDr hSr hE hΓr hqs hPB hEP hpq hRr hTy
+        · exact holds_reachedCovered0 hO hTW hty hS hP hNA hpw hEnv hbase hDr hSr hE hΓr hqs hPB hEP hpq hRr hTy
             hRa hL hLc (List.of_mem_filter hu) hsub M hG hsat
       · obtain ⟨st, hst, hc⟩ := List.mem_filterMap.mp hc
         cases st <;> simp only [reduceCtorEq] at hc

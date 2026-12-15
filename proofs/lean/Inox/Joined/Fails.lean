@@ -76,7 +76,7 @@ theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
     (fun p hp' => hw p (.inl hp'))
   rw [hx] at hb
   obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hb
-  obtain ⟨hh, v', rv, B', -, hm⟩ := lowers_eval0 hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hS0 Nw.toNat hlow
+  obtain ⟨hh, v', rv, B', -, hm⟩ := lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT hS0 Nw.toNat hlow
     B _ env' hE' (.inl (by simpa [env_types] using hty)) Nw (Int.self_le_toNat Nw) _ hev
   obtain rfl := vt_prim_bool hh hvt
   rw [vr_bool rv] at hm
@@ -114,19 +114,19 @@ theorem ftinstance_inst {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : In
 
 /-- A quantifier over parameters of the integers or the Booleans, at an instance of the type
 parameters, fails where the quantifier fails. -/
-theorem forall_inst_false {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {Θ : List (Id × Ty)}
-    {env : Env} (hTy : TyOk O Θ env) {qs : List Param} {ks : List LK}
-    (hT : PrimPs Θ qs (instParams Θ qs) ks) {b : Expr} {n : Int}
+theorem forall_inst_false {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q)
+    {P : Program} {Θ : List (Id × Ty)} {env : Env} (hTy : TyOk O Θ env) {qs : List Param}
+    {ks : List LK} (hT : PrimPs Θ qs (instParams Θ qs) ks) {b : Expr} {n : Int}
     (h : ftruth G O P n env (.Forall qs b) = .Ok false) :
     ftruth G O P n env (.Forall (instParams Θ qs) b) = .Ok false := by
   rw [Inox.FMono.ftruth_forall] at h ⊢
-  obtain ⟨-, vs, hp, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 h
+  obtain ⟨vs, -, hp, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 h
   have hTc : ∀ e, TyOk O Θ (capture env e) := fun e =>
     tyOk_types hTy (by cases env; simp [capture, env_types])
   have hv := ((pht_prims (Q := P) hO hT _ (hTc _) vs).2).mp hp
-  refine (Inox.FLocal.asmC_false_iff hO).2 ⟨fun vs => (pht_prims (Q := P) hO (hT.right (Θ' := []))
-    _ (tyOk_nil _ _) vs).1, vs, ((pht_prims (Q := P) hO (hT.right (Θ' := [])) _ (tyOk_nil _ _)
-      vs).2).mpr hv, m, ?_⟩
+  have hp2 := pht_prims (Q := P) hO (hT.right (Θ' := []))
+    (capture env (.Forall (instParams Θ qs) (.BooleanLiteral true))) (tyOk_nil _ _) vs
+  refine (Inox.FLocal.asmC_false_iff hO).2 ⟨vs, hTW.wfc hp2.1, hp2.2.mpr hv, m, ?_⟩
   rw [ftinstance_inst]; exact hm
 
 /-- `fails_lowered` at an instance `Θ` of the type parameters, for parameters of the integers or
@@ -187,7 +187,7 @@ theorem fails_lowered_at {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (h
   have hE' := envOk_wctx (ω := ω) hO hTW hCg (E := .Env [] []) rfl hE hp0 hbs hw
   rw [hx] at hb
   obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hb
-  obtain ⟨hh, v', rv, B', -, hm⟩ := lowers_eval hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT Nw.toNat hlow
+  obtain ⟨hh, v', rv, B', -, hm⟩ := lowers_eval hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT Nw.toNat hlow
     B _ env' hE' ⟨tyOk_types hTy.1 rfl, lamTy_types hTy.2 rfl⟩ Nw (Int.self_le_toNat Nw) _ hev
   obtain rfl := vt_prim_bool hh hvt
   rw [vr_bool rv] at hm
@@ -266,7 +266,7 @@ theorem fails_call_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} 
       rw [Inox.FLocal.ftruth_capture Inox.FLocal.asmC_local] at he
       have hTy : TyOk O (tparams.zip tps) (Env.Env (bind_types tparams tps (env_types env)) bs) :=
         tyOk_bind hO (tysAt_resolve hO (env := env) (tyOk_nil _ _) hθ)
-      have he' := forall_inst_false hO hTy hT he
+      have he' := forall_inst_false hO hTW hTy hT he
       have hE' := envOk_inline (tys := bind_types tparams tps (env_types env)) hE hvs hbs
       have hav : argVals O Ps env es = vs :=
         argVals_eq hO (fuel := fuel) (by omega) (by simp only [fevalA, hvs])

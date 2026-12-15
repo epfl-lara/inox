@@ -233,9 +233,16 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
   have hid : ∀ r, Rel r (id r) := fun r => .inl rfl
   have hg : ∀ r, Rel r (gsw v1 v2 r) := gsw_rel
   -- The evaluation and the captures of the expression of a question of truth.
-  have hev : ∀ (e : Expr), (∀ z, occurs_free z e = true → fvQ q z = true) → ∀ P n,
-      eval O P n (.Env t (l ++ v2)) e = eval O P n (.Env t (l ++ v1)) e := fun e hs P n =>
-    (eval_local (fun z hz => h z (hs z hz)) n).symm
+  have hev : ∀ (e : Expr), (∀ z, occurs_free z e = true → fvQ q z = true) → ∀ (qa : Question → Bool) P n,
+      eval_with O qa P true n (.Env t (l ++ v2)) e = eval_with O qa P true n (.Env t (l ++ v1)) e :=
+    fun e hs _ P n => (eval_with_local (fun z hz => h z (hs z hz)) n).symm
+  -- Guarded evaluation asks questions that `gsw` doesn't move.
+  have hga : ∀ qa : Question → Bool, apply_with O (fun r => qa (gsw v1 v2 r)) = apply_with O qa :=
+    fun qa => by
+      funext P g n f vs
+      refine apply_with_congr' (fun _ => ⟨fun _ _ _ => ?_, fun _ _ _ => ?_⟩) n f vs <;>
+        simp [gsw, Good, swQ, envQ]
+  have hga' : ∀ qa : Question → Bool, apply_with O (qa ∘ gsw v1 v2) = apply_with O qa := hga
   have hcap : ∀ (e : Expr), (∀ z, occurs_free z e = true → fvQ q z = true) →
       capture (.Env t (l ++ v2)) e = capture (.Env t (l ++ v1)) e := fun e hs =>
     (Agree.capture_eq (fun z hz => h z (hs z hz)) t).symm
@@ -263,6 +270,7 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     | TupleType ts =>
       refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
       simp only [Oracle.rhsWith, Function.comp]
+      try rw [hga qa]
       have e1 : ∀ vs, gsw v1 v2 (.have_types P (.Env t (l ++ v1)) vs ts) =
           .have_types P (.Env t (l ++ v2)) vs ts := by gsub []
       simp only [e1] <;> rfl
@@ -305,6 +313,7 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     | SigmaType ps u =>
       refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
       simp only [Oracle.rhsWith, Function.comp]
+      try rw [hga qa]
       have e1 : ∀ vs, gsw v1 v2 (.sigma_has_type P (.Env t (l ++ v1)) vs ps u) =
           .sigma_has_type P (.Env t (l ++ v2)) vs ps u := by gsub []
       simp only [e1] <;> rfl
@@ -322,14 +331,14 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     simp only [swQ, envQ, setEnv, sw_app]
     refine ⟨id, hid, fun qa => ?_⟩
     simp only [Oracle.rhsWith, Function.comp_id]
-    have := hev p (fun _ h => h) P
+    have := hev p (fun _ h => h) qa P
     exact decide_eq_decide.mpr (exists_congr fun n => by rw [this n])
   | fails P env p =>
     simp only [envQ, Option.some.injEq] at he; subst he
     simp only [swQ, envQ, setEnv, sw_app]
     refine ⟨id, hid, fun qa => ?_⟩
     simp only [Oracle.rhsWith, Function.comp_id]
-    have := hev p (fun _ h => h) P
+    have := hev p (fun _ h => h) qa P
     exact decide_eq_decide.mpr (exists_congr fun n => by rw [this n])
   | prop_holds P env e =>
     simp only [envQ, Option.some.injEq] at he; subst he
@@ -362,12 +371,14 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     simp only [swQ, envQ, setEnv, sw_app]
     refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
     simp only [Oracle.rhsWith, Function.comp]
+    try rw [hga qa]
     have e1 : ∀ Q vs Us, (∀ z, occurs_free_types z Us = true → occurs_free_type z (.FunctionType ts u) = true) →
         gsw v1 v2 (.have_types Q (.Env t (l ++ v1)) vs Us) = .have_types Q (.Env t (l ++ v2)) vs Us :=
       fun Q vs Us hs => gsw_sub h [] rfl (fun z hz _ => hs z hz)
     have e2 : ∀ Q r U, (∀ z, occurs_free_type z U = true → occurs_free_type z (.FunctionType ts u) = true) →
         gsw v1 v2 (.has_type Q (.Env t (l ++ v1)) r U) = .has_type Q (.Env t (l ++ v2)) r U :=
       fun Q r U hs => gsw_sub h [] rfl (fun z hz _ => hs z hz)
+    try rw [hga' qa]
     refine decide_eq_decide.mpr ?_
     simp only [sh1, sh2, e1 _ _ (erase_all ts) (by simp [fv_erase_all]), e2 _ _ (erase u) (by simp [fv_erase]),
       e1 _ _ ts (by intro z hz; simp [occurs_free_type, hz]),
@@ -377,6 +388,7 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     simp only [swQ, envQ, setEnv, sw_app]
     refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
     simp only [Oracle.rhsWith, Function.comp, env_types, env_vars]
+    try rw [hga qa]
     have e1 : ∀ Q vs Us, (∀ z, occurs_free_types z Us = true → occurs_free_type z (.PiType ps u) = true) →
         gsw v1 v2 (.have_types Q (.Env t (l ++ v1)) vs Us) = .have_types Q (.Env t (l ++ v2)) vs Us :=
       fun Q vs Us hs => gsw_sub h [] rfl (fun z hz _ => hs z hz)
@@ -386,6 +398,7 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     have e3 : ∀ vs, gsw v1 v2 (.params_have_types P (.Env t (l ++ v1)) vs ps) =
         .params_have_types P (.Env t (l ++ v2)) vs ps :=
       fun vs => gsw_sub h [] rfl (fun z hz _ => by simp_all [fvQ, occurs_free_type])
+    try rw [hga' qa]
     refine decide_eq_decide.mpr ?_
     simp only [sh1, sh2, e1 _ _ (erase_params ps) (by simp [fv_erase_params]), e2 _ _ (erase u) (by simp [fv_erase]), e3]
     refine (forall_congr' fun vs => forall_congr' fun fuel =>
@@ -418,8 +431,10 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     cases ft
     · rfl
     · simp only [Oracle.rhsWith, Function.comp]
+      try rw [hga qa]
       have e1 : ∀ vs, gsw v1 v2 (.have_types (.Program a1 a2 a3 a4 a5 .TotalFunctions) (.Env t (l ++ v1)) vs ts) =
           .have_types (.Program a1 a2 a3 a4 a5 .TotalFunctions) (.Env t (l ++ v2)) vs ts := by gsub []
+      try rw [hga' qa]
       refine decide_eq_decide.mpr ?_
       simp only [e1]
   | pi_terminates P env f ps =>
@@ -430,8 +445,10 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     cases ft
     · rfl
     · simp only [Oracle.rhsWith, Function.comp]
+      try rw [hga qa]
       have e1 : ∀ vs, gsw v1 v2 (.params_have_types (.Program a1 a2 a3 a4 a5 .TotalFunctions) (.Env t (l ++ v1)) vs ps) =
           .params_have_types (.Program a1 a2 a3 a4 a5 .TotalFunctions) (.Env t (l ++ v2)) vs ps := by gsub []
+      try rw [hga' qa]
       refine decide_eq_decide.mpr ?_
       simp only [e1]
   | sigma_has_type P env vs ps u =>
@@ -542,6 +559,8 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     simp only [swQ, envQ, setEnv, sw_app]
     refine ⟨gsw v1 v2, hg, fun qa => ?_⟩
     simp only [Oracle.rhsWith, Function.comp]
+    try rw [hga qa]
+    try rw [hga' qa]
     refine decide_eq_decide.mpr ?_
     simp only [sh1, sh2]
   | have_shapes P env vs ts =>
@@ -570,6 +589,8 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
     | cons b xs => obtain ⟨k, w⟩ := b; simp only [Oracle.rhsWith, Function.comp, sh1, sh5]
   | invariant_holds => simp [envQ] at he
   | ext_equal => simp [envQ] at he
+  | assumption_holds => simp [envQ] at he
+  | assumption_fails => simp [envQ] at he
 
 /-- A question is determined as it is with `v2` in place of the variables `v1` that end its
 environment, where that keeps the bindings of the variables it reads. -/
@@ -595,19 +616,61 @@ theorem det_holds_agree {O : Oracle} {P : Program} {tys : List TypeBinding}
   have := det_swap (v1 := v1) (v2 := v2) ⟨tys, [], rfl, by simp only [fvQ, List.nil_append]; exact ha⟩ h
   simpa [swQ, envQ, setEnv, sw] using this
 
+/-- Environments that keep the same bindings of the variables of a match that pairs variables
+with themselves give them equivalent values. -/
+theorem rel_agree {ps : List IdPair} (hd : Equivalent.Diag ps) {pe : Id → Prop}
+    (hf : ∀ x y, IdPair.IdPair x y ∈ ps → pe x) {v1 v2 : List Binding}
+    (ha : ∀ z, pe z → lookup_var v1 z = lookup_var v2 z) : Equivalent.Rel [] ps v1 v2 := by
+  intro x y qs hq hm
+  simp only [pair_var, Option.some.injEq] at hq
+  subst hq
+  have hxy := hd x y (hm _ List.mem_cons_self)
+  subst hxy
+  rw [Equivalent.lookup_eq, ha x (hf x x (hm _ List.mem_cons_self)), ← Equivalent.lookup_eq]
+  exact Equivalent.lookup_refl v2 x fun v _ => Equivalent.eqv_refl v
+
+/-- Typings in environments that keep the same bindings of the free variables of the type are
+equivalent questions. -/
+theorem sq_has_type_agree {P : Program} {tys : List TypeBinding} {v1 v2 : List Binding}
+    {v : Value} {T : Ty}
+    (ha : ∀ z, occurs_free_type z T = true → lookup_var v1 z = lookup_var v2 z) :
+    QEquiv.SQ (.has_type P (.Env tys v1) v T) (.has_type P (.Env tys v2) v T) := by
+  obtain ⟨ps, h, hd⟩ := Equivalent.refl_type Equivalent.Diag.nil T
+  refine .inr (.step (.has_type (Equivalent.eqv_refl v) ⟨tys, v1, v2, [], rfl, rfl, ps, h, ?_⟩))
+  refine rel_agree hd (pe := fun z => occurs_free_type z T = true) (fun x y hm => ?_) ha
+  exact ((Equivalent.fr_all _).2 T (Nat.lt_succ_self _) [] T ps h x y hm).2.2.1
+
+/-- Typings of parameters in environments that keep the same bindings of the free variables of
+the parameters are equivalent questions. -/
+theorem sq_pht_agree {P : Program} {tys : List TypeBinding} {v1 v2 : List Binding}
+    {vs : List Value} {ps : List Param}
+    (ha : ∀ z, occurs_free_params z ps = true → lookup_var v1 z = lookup_var v2 z) :
+    QEquiv.SQ (.params_have_types P (.Env tys v1) vs ps)
+      (.params_have_types P (.Env tys v2) vs ps) := by
+  obtain ⟨xs, h, hd⟩ := Equivalent.refl_params ps [] Equivalent.Diag.nil
+    fun _ t _ rho hd => Equivalent.refl_type hd t
+  refine .inr (.step (.params_have_types (Equivalent.values_refl' vs)
+    ⟨tys, v1, v2, [], rfl, rfl, xs, h, ?_⟩))
+  refine rel_agree hd (pe := fun z => occurs_free_params z ps = true) (fun x y hm => ?_) ha
+  exact (Equivalent.fr_params ps ps [] (fun _ t _ pre u =>
+    (Equivalent.fr_all _).2 t (Nat.lt_succ_self _) pre u) xs h x y hm).2.2.1
+
 /-- A value of the type of a parameter in what a quantifier over it captures of an environment
-is of it in the environment, as the oracle determines its true answers. -/
-theorem has_type_uncapture {O : Oracle} {P' : Program} (hO : O.Sound) (hT : O.TypingWF P')
+is of it in the environment, as the oracle answers equivalent questions alike. -/
+theorem has_type_uncapture {O : Oracle} {P' : Program} (_hO : O.Sound) (hT : O.TypingWF P')
     {Q : Program} {tys : List TypeBinding} {vars : List Binding} {x : Id} {v : Value} {T : Ty}
     (h : O.has_type Q (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) v T = true) :
     O.has_type Q (.Env tys vars) v T = true := by
-  have hd := hT.det_has_type hO h
   have hc : capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true)) =
       .Env tys (env_vars (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true)))) := by
     simp [capture, env_vars]
-  rw [hc] at hd
-  exact hO.det (det_has_type_agree (fun z hz => agree_capture _ tys vars z
-    (by simp [occurs_free, occurs_free_params, hz])) hd)
+  rw [hc] at h
+  have := hT.respecting _ _ (sq_has_type_agree (P := Q) (v := v) (T := T) (tys := tys)
+    (v1 := env_vars (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))))
+    (v2 := vars) (fun z hz => agree_capture _ tys vars z
+      (by simp [occurs_free, occurs_free_params, hz])))
+  simp only [Oracle.answer] at this
+  rw [← this]; exact h
 
 /-- Parameter typing is determined alike in environments that keep the same bindings of the free
 variables of the parameters. -/
@@ -621,7 +684,7 @@ theorem det_pht_agree {O : Oracle} {P : Program} {tys : List TypeBinding}
 
 /-- Values are of parameters in what a quantifier over them captures of an environment where
 they are of them in the environment, as the oracle determines its true answers. -/
-theorem pht_capture_iff {O : Oracle} {P' : Program} (hO : O.Sound) (hT : O.TypingWF P')
+theorem pht_capture_iff {O : Oracle} {P' : Program} (_hO : O.Sound) (hT : O.TypingWF P')
     {Q : Program} {env : Env} {vs : List Value} {ps : List Param} :
     O.params_have_types Q (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ↔
       O.params_have_types Q env vs ps = true := by
@@ -633,14 +696,9 @@ theorem pht_capture_iff {O : Oracle} {P' : Program} (hO : O.Sound) (hT : O.Typin
   have hc : capture (.Env tys vars) (.Forall ps (.BooleanLiteral true)) =
       .Env tys (env_vars (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true)))) := by
     simp [capture, env_vars]
-  constructor
-  · intro h
-    have hd := hT.det hO (q := .params_have_types Q _ vs ps) h
-    rw [hc] at hd
-    exact hO.det (det_pht_agree heq hd)
-  · intro h
-    have hd := hT.det hO (q := .params_have_types Q _ vs ps) h
-    rw [hc]
-    exact hO.det (det_pht_agree (fun z hz => (heq z hz).symm) hd)
+  rw [hc]
+  have := hT.respecting _ _ (sq_pht_agree (P := Q) (vs := vs) (tys := tys) heq)
+  simp only [Oracle.answer] at this
+  rw [this]
 
 end Inox.Local

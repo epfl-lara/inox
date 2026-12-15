@@ -709,6 +709,7 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
         .has_type P (.Env t2 w2) r (tsubst σ u) := fun r =>
       gb_of (by simp [CQ, substQ, hc.2]) rfl
     simp only [Oracle.rhsWith, Function.comp, es, eh, et, eht, et', eu']
+    simp (disch := (intros; simp [gb, CQ, substQ, tysOf])) only [apply_with_comp]
   | function_has_shape P env f ts u =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
@@ -723,6 +724,7 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
         .has_shape P (.Env t2 w2) r (tsubst σ u) := fun r =>
       gb_of (by simp [CQ, substQ, hc.2]) rfl
     simp only [Oracle.rhsWith, Function.comp, es, eh]
+    simp (disch := (intros; simp [gb, CQ, substQ, tysOf])) only [apply_with_comp]
   | function_terminates P env f ts =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
@@ -737,14 +739,15 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
     cases ft
     · rfl
     · simp only [Oracle.rhsWith, Function.comp, et]
+      simp (disch := (intros; simp [gb, CQ, substQ, tysOf])) only [apply_with_comp]
   | invariant_holds P f args t v =>
     simp only [CQ, substQ, List.isEmpty_iff] at hc
     have : args = [] := List.eq_nil_of_length_eq_zero (by rw [← tsubsts_length σ args, hc]; rfl)
     subst this
     refine .inl ⟨id, hid, fun qa => ?_⟩
-    simp only [substQ, tsubsts, Oracle.rhsWith, Function.comp_id, call_tys f t2 t]
+    simp only [substQ, tsubsts, Oracle.rhsWith, Function.comp_id, call_with_tys f t2 t]
   | holds | pi_has_type | pi_terminates | sigma_has_type | params_have_types | prop_holds
-  | prop_fails | fails | ext_equal => simp [CQ, substQ] at hc
+  | prop_fails | fails | ext_equal | assumption_holds | assumption_fails => simp [CQ, substQ] at hc
 
 /-- A typing at a type whose type parameters stand for a closed type is the typing at that type,
 in any environment. -/
@@ -1332,6 +1335,7 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
         ((hinv_ne (by fne)).trans (hinv_of (by finj) id r)))
     simp only [Oracle.rhsWith, Function.comp, erase_bounds σ hc.1, erase_bound σ hc.2,
       erase_all_closed hc.1, erase_closed hc.2, es, eh, et, eu]
+    simp (disch := (intros; simp [hinv])) only [apply_with_comp]
   | function_has_shape P env f ts u =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
@@ -1356,6 +1360,7 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
         (.has_shape P (.Env t2 w2) r (tsubst σ u)) = .has_shape P (.Env tenv w) r u :=
       fun r => (hinv_ne (by fne)).trans (hinv_of (by finj) id r)
     simp only [Oracle.rhsWith, Function.comp, es, eh]
+    simp (disch := (intros; simp [hinv])) only [apply_with_comp]
   | function_terminates P env f ts =>
     obtain ⟨tenv, w⟩ := env
     simp only [tysOf, env_types, Option.some.injEq] at ht
@@ -1372,14 +1377,15 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
     cases ft
     · rfl
     · simp only [Oracle.rhsWith, Function.comp, et]
+      simp (disch := (intros; simp [hinv])) only [apply_with_comp]
   | invariant_holds P f args t v =>
     simp only [CQ, substQ, List.isEmpty_iff] at hc
     have : args = [] := List.eq_nil_of_length_eq_zero (by rw [← tsubsts_length σ args, hc]; rfl)
     subst this
     refine .inl fun qa => ⟨id, hid, ?_⟩
-    simp only [substQ, tsubsts, Oracle.rhsWith, Function.comp_id, call_tys f t2 t]
+    simp only [substQ, tsubsts, Oracle.rhsWith, Function.comp_id, call_with_tys f t2 t]
   | holds | pi_has_type | pi_terminates | sigma_has_type | params_have_types | prop_holds
-  | prop_fails | fails | ext_equal => simp [CQ, substQ] at hc
+  | prop_fails | fails | ext_equal | assumption_holds | assumption_fails => simp [CQ, substQ] at hc
 
 /-- A typing at the closed type that a type stands for, under bindings whose type parameters
 stand for their types, is the typing at that type. -/

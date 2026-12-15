@@ -172,11 +172,11 @@ theorem data_up (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value}
       have ih := data_up hO hTW hU hWF hD (env_bind E x (up w)) (env_bind E' x' w)
         (by cases E; simpa [env_bind, env_types] using hE)
       obtain ⟨hr', hvs⟩ := ih.2 rest hr
-      have hw' : O.WF (.params_have_types Ps E (up w :: rest.map up) (.Param x T :: qs)) :=
-        wf_params_cons (hO.det_answer (hTW.wf (q := .has_type Ps E (up w) T) hPs)) fun _ =>
-          hTW.wf (q := .params_have_types Ps (env_bind E x (up w)) (rest.map up) qs) hr'
+      have hw' : O.WFC (.params_have_types Ps E (up w :: rest.map up) (.Param x T :: qs)) :=
+        hTW.wfc_params_cons (hTW.wf (q := .has_type Ps E (up w) T) hPs)
+          (hTW.wf (q := .params_have_types Ps (env_bind E x (up w)) (rest.map up) qs) hr')
       refine ⟨?_, hk', hv, hvs⟩
-      rw [List.map_cons, hO.params_have_types _ _ _ _ hw']
+      rw [List.map_cons, (hTW.so hO).params_have_types _ _ _ _ hw']
       simp only [Bool.and_eq_true]
       exact ⟨hPs, hr'⟩
 
@@ -246,8 +246,8 @@ theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
     simp [capture, env_types]
   have hup := data_up hO hTW hU hWF hD (capture (.Env [] vars) (.Forall qs (.BooleanLiteral true)))
     (capture (.Env tys' vars') (.Forall qs' (.BooleanLiteral true))) hEc
-  refine (Inox.FLocal.asmC_true_iff hO).2 ⟨hup.1, fun vs' hvs' => ?_⟩
-  obtain ⟨hPs, hDV⟩ := hup.2 vs' hvs'
+  refine (Inox.FLocal.asmC_true_iff hO).2 fun vs' hvs' => ?_
+  obtain ⟨hPs, hDV⟩ := hup.2 vs' (hvs' (hTW.wfc (hup.1 vs')))
   obtain ⟨m, hm⟩ := forall_true hO ht _ hPs
   simp only [ftinstanceA] at hm
   split at hm
@@ -258,7 +258,7 @@ theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
     have hΓ' := envOk_forallsV hΓ hD hDV hbs hbs'
     have hS : S.at S.tenv = S := by cases S; rfl
     rw [← hS] at hb
-    obtain ⟨m', hm'⟩ := lowers_truth hO hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT
+    obtain ⟨m', hm'⟩ := lowers_truth hO hTW hF hC hG hApp hUn hUnT hLam hLamC hInl hRef hMerge hBase hNT
       (Θ := S.tenv) hb hΓ' ⟨by rw [hS0]; exact tyOk_nil _ _, .inl rfl⟩ hm
     exact ⟨m', by simp only [ftinstanceA, hbs']; exact hm' m' (Int.le_refl _)⟩
   · cases hm

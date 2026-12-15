@@ -31,10 +31,10 @@ theorem forall₂_lookup {α β : Type} {P : α → β → Prop} :
 /-- Values that have the types of the variables `Γ`, bound to them, have their types in the
 environment of these variables. -/
 theorem adtOk_of_forall₂ {O : Oracle} {P : Program} {Γ : List (Id × Ty)} {vs : List Value}
-    {bs : List Binding} (h : List.Forall₂ (fun v T => O.Det (.has_type P (Env.Env [] []) v T) true)
+    {bs : List Binding} (h : List.Forall₂ (fun v T => O.DetC QEquiv.SQ (.has_type P (Env.Env [] []) v T) true)
       vs (Γ.map Prod.snd))
     (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs) : AdtOk O P Γ (Env.Env [] bs) :=
-  fun _ _ _ hT hw => forall₂_lookup (P := fun v T => O.Det (.has_type P (Env.Env [] []) v T) true) h hT (bind_all_lookup hbs hw).1
+  fun _ _ _ hT hw => forall₂_lookup (P := fun v T => O.DetC QEquiv.SQ (.has_type P (Env.Env [] []) v T) true) h hT (bind_all_lookup hbs hw).1
 
 /-- The values of a typed solution have their types in the program with the refinements of the
 input through the link, in the environment of the query's variables. -/
@@ -43,7 +43,7 @@ theorem adtOk_of_typed {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead} {
     (hTW : O.TypingWF (progT R r L extra fe)) (hT : Inox.TypedSolutions.Typed G O R r L extra fe vs)
     (hbs : bind_all ((varsR r).map Prod.fst) vs = .Ok bs) :
     AdtOk O (progT R r L extra fe) (varsR r) (Env.Env [] bs) :=
-  adtOk_of_forall₂ (hT.1.imp fun _ _ h => hO.det_true (hTW _ h) h) hbs
+  adtOk_of_forall₂ (hT.1.imp fun _ _ h => hTW.det hO h) hbs
 
 /-- At the link that the certificate chooses, the values of a typed solution have their types in
 the program with the refinements that the certificate gives (`srcAdtRefs`). -/

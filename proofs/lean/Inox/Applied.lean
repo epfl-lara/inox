@@ -40,8 +40,8 @@ def ArgTys (Ts : List Ty) : Prop := ∀ T ∈ Ts, ArgTy T
 the truth of quantifiers: the evaluator of the proofs, which gives quantifiers a truth value,
 applies it as the semantics does, to results that are such values too. -/
 def PureAt (O : Oracle) (P : Program) : Ty → Value → Prop
-  | .FunctionType _ B, f => (∀ n vs, fapply noGraph O P n f vs = apply O P n f vs) ∧
-      ∀ n vs r, apply O P n f vs = .Ok r → PureAt O P B r
+  | .FunctionType _ B, f => (∀ n vs, fapply noGraph O P n f vs = apply O P true n f vs) ∧
+      ∀ n vs r, apply O P true n f vs = .Ok r → PureAt O P B r
   | _, _ => True
 
 /-- The typing of function values by the oracle `O` in the program `P`, of the function values
@@ -107,7 +107,7 @@ theorem apply_has_type (hO : O.Sound) {env : Env} {f : Value} {As : List Ty} {B 
     (hfw : O.WF (.has_type P env f (.FunctionType As B)))
     (hf : O.has_type P env f (.FunctionType As B) = true) {vs : List Value}
     (hvs : O.have_types P env vs As = true) {n : Int} {r : Value}
-    (ha : apply O P n f vs = .Ok r) : O.has_type P env r B = true := by
+    (ha : apply O P true n f vs = .Ok r) : O.has_type P env r B = true := by
   have hf0 := hf
   rw [hO.has_type _ _ _ _ hfw] at hf
   cases f <;> simp only [Bool.and_eq_true, reduceCtorEq] at hf
@@ -150,8 +150,8 @@ theorem sames_of_trV [FunTyping] : ∀ {vs ws : List Value} {Ts : List Ty}, ArgT
 /-- Function values of one class applied to arguments of one class have results that are the
 same value of Logos. -/
 theorem apply_trV (hR : O.Respects) (D : List Data) {n : Int} {f g : Value} {vs ws : List Value}
-    (hf : Same f g) (hv : Sames vs ws) {r s : Value} (hr : apply O P n f vs = .Ok r)
-    (hs : apply O P n g ws = .Ok s) : trV D r = trV D s := by
+    (hf : Same f g) (hv : Sames vs ws) {r s : Value} (hr : apply O P true n f vs = .Ok r)
+    (hs : apply O P true n g ws = .Ok s) : trV D r = trV D s := by
   obtain ⟨s', hs', hsame⟩ := (apply_same hR n hf hv).rr.ok hr
   rw [hs] at hs'
   cases hs'
@@ -182,7 +182,7 @@ theorem pure_of_hasV (O : Oracle) (P : Program) {D : List Data} {f : Value} {As 
 
 theorem fapply_none_of_hasV (O : Oracle) (P : Program) {D : List Data} {f : Value}
     {As : List Ty} {B : Ty} (h : letI := oracleTyping O P; HasV D f (.FunctionType As B))
-    (n : Int) (vs : List Value) : fapply noGraph O P n f vs = apply O P n f vs :=
+    (n : Int) (vs : List Value) : fapply noGraph O P n f vs = apply O P true n f vs :=
   (pure_of_hasV O P h).1 n vs
 
 theorem has_type_of_hasV_arg' (hO : O.Sound) {v : Value} {T : Ty} (hT : ArgTy T)

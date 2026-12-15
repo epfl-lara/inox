@@ -609,6 +609,7 @@ structure Base (O : Oracle) (Ps P : Program) (N : Names) (K : Value → Prop)
     (E : Value → Value → Bool) (T0 : Ty) (Ko : Value → Prop) (S : Sig) (inv bi eq b1 b2 : Id) :
     Prop where
   sound : O.Sound
+  typing : O.TypingWF P
   names : N.Distinct
   bags : HasBags N P
   sort : HasSort N inv bi eq P
@@ -1951,8 +1952,12 @@ theorem valOf_typed (hO : O.Sound) (Q : Program) {T0 : Ty} (hs : SimpleTy T0) :
   cases T0 <;> simp [SimpleTy] at hs <;> (rw [hO.has_type] <;> try ewf) <;> simp [valOf, env_types, lookup_type]
 
 theorem litOf_eval (Q : Program) (fuel : Int) (env : Env) (T : Ty) :
-    eval O Q fuel env (litOf T) = .Ok (valOf T) := by
+    eval O Q true fuel env (litOf T) = .Ok (valOf T) := by
   cases T <;> simp [litOf, valOf, eval]
+
+theorem litOf_eval_with (qa : Question → Bool) (Q : Program) (fuel : Int) (env : Env) (T : Ty) :
+    eval_with O qa Q true fuel env (litOf T) = .Ok (valOf T) := by
+  cases T <;> simp [litOf, valOf, eval_with]
 
 theorem param_types_map : ∀ (ts : List Ty), param_types (ts.map (Param.Param "_")) = ts
   | [] => by simp [param_types]
@@ -2008,7 +2013,7 @@ theorem inhab_det (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : I
       · first | rfl | simp [erase]
       · exact erase_of_simple hO hs tys _ hT
     have pick : ∃ T1, (∀ (Q : Program) (fuel : Int) (env : Env),
-        eval O Q fuel env (litOf T1) = .Ok (valOf T1)) ∧
+        eval O Q true fuel env (litOf T1) = .Ok (valOf T1)) ∧
           (∀ Q, O.Det (.has_type Q (.Env tys vars) (valOf T1) t) true) ∧
             ∀ Q, O.Det (.has_shape Q (.Env tys vars) (valOf T1) t) true := by
       rcases ht with rfl | rfl | rfl
@@ -2022,7 +2027,7 @@ theorem inhab_det (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : I
     have hft : O.Det (.function_terminates Q (.Env tys vars)
         (.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env tys [])) ts) true :=
       Inox.Typing.function_terminates_of_body_det (by simp)
-        (fun _ => ⟨0, Int.le_refl 0, _, he Q 0 _⟩)
+        (fun qa _ => ⟨0, Int.le_refl 0, _, litOf_eval_with qa Q 0 _ T1⟩)
     have hfh : O.Det (.function_has_type Q (.Env tys vars)
         (.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env tys [])) ts t) true := by
       apply Oracle.Det.step; intro qa hqa
@@ -2031,14 +2036,14 @@ theorem inhab_det (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {t : Ty} (h : I
       simp only [Oracle.rhsWith]
       refine decide_eq_true (fun vs fuel r => ?_)
       simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
-      by_cases ha : apply O Q fuel
+      by_cases ha : apply_with O qa Q true fuel
           (.ClosureV (ts.map (Param.Param "_")) (litOf T1) (.Env tys [])) vs = .Ok r
       · right
         have hr : r = valOf T1 := by
-          simp only [apply] at ha
+          simp only [apply_with] at ha
           split at ha
           · cases ha
-          · split at ha <;> first | cases ha | (rw [he] at ha; exact (Result.Ok.inj ha).symm)
+          · split at ha <;> first | cases ha | (rw [litOf_eval_with] at ha; exact (Result.Ok.inj ha).symm)
         subst hr
         rw [hpl]
         exact ⟨.inr hq', .inr hq, .inr hq⟩
@@ -3864,7 +3869,7 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
     cases hr
   | node g ih =>
     intro Te Γ ps body body' u henc env env' hT hΓ r hr
-    obtain ⟨_, hc⟩ := Inox.FMono.asmD_node_inv hr
+    have hc := Inox.FMono.asmD_node_inv hr
     cases env with
     | Env tys vars =>
     cases env' with
@@ -3907,22 +3912,22 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
           exact ⟨m', by rw [hbs] at hbs'; cases hbs'; exact em m' (Int.le_refl _)⟩
         · cases hm
         · cases hm
-      rcases hc with ⟨rfl, vs, hvs, m, hm⟩ | ⟨rfl, hall⟩
+      rcases hc with ⟨rfl, vs, -, hvs, m, hm⟩ | ⟨rfl, hall⟩
       · rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
         simp only [capture] at hvs
         obtain ⟨m', hm'⟩ := inst vs ((g' vs).2 hvs) _ _ hm
         refine (Inox.FMono.asmC_false_iff hO).2 ?_
         simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local]
         simp only [capture]
-        exact ⟨hwP, vs, by rw [← (g' vs).1]; exact hvs, m', hm'⟩
+        exact ⟨vs, hB.typing.wfc (hwP vs), by rw [← (g' vs).1]; exact hvs, m', hm'⟩
       · refine (Inox.FMono.asmC_true_iff hO).2 ?_
         simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local]
         simp only [capture]
-        refine ⟨hwP, fun vs hvs => ?_⟩
+        refine fun vs hvs => ?_
         have hvs' : O.params_have_types Ps (.Env tys (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars))) vs ps
             = true := by
-          rw [(g' vs).1]; exact hvs
-        obtain ⟨m, hm⟩ := hall vs (by simpa only [capture] using hvs')
+          rw [(g' vs).1]; exact hvs (hB.typing.wfc (hwP vs))
+        obtain ⟨m, hm⟩ := hall vs (fun _ => by simpa only [capture] using hvs')
         rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
         exact inst vs ((g' vs).2 hvs') _ _ hm
     | @forallUnused _ _ _ _ _ kb hps hnf hkb hb =>
@@ -3975,20 +3980,20 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
           exact ⟨m', by rw [hbs']; exact em m' (Int.le_refl _)⟩
         · cases hm
         · cases hm
-      rcases hc with ⟨rfl, vs, hvs, m, hm⟩ | ⟨rfl, hall⟩
+      rcases hc with ⟨rfl, vs, -, hvs, m, hm⟩ | ⟨rfl, hall⟩
       · rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
         obtain ⟨m', hm'⟩ := inst vs vsP hvsP _ _ hm
         refine (Inox.FMono.asmC_false_iff hO).2 ?_
         simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local]
         simp only [capture]
-        exact ⟨hwP, vsP, hvsP, m', hm'⟩
+        exact ⟨vsP, hB.typing.wfc (hwP vsP), hvsP, m', hm'⟩
       · refine (Inox.FMono.asmC_true_iff hO).2 ?_
         simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local]
         simp only [capture]
-        refine ⟨hwP, fun vs hvs => ?_⟩
-        obtain ⟨m, hm⟩ := hall vsS (by simpa only [capture] using hvsS)
+        refine fun vs hvs => ?_
+        obtain ⟨m, hm⟩ := hall vsS (fun _ => by simpa only [capture] using hvsS)
         rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
-        exact inst vsS vs hvs _ _ hm
+        exact inst vsS vs (hvs (hB.typing.wfc (hwP vs))) _ _ hm
 
 /-- An encoded expression evaluates, with enough fuel, to a value that relates to the value of
 the expression, and with no more fuel than it does when it has no operations of bags, where the

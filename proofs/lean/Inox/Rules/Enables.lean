@@ -312,7 +312,7 @@ theorem inv_sem {all done : List Step} {cands : List (SmtTerm × SmtTerm)} {cyc 
 /-- The obligation of an `Enables` step that `enablesSemB` accepts: where a blocker holds, in a
 model of the clauses before it where the calls and the variables agree and the targets before it
 hold where their meanings do, each call that the target guards gives a value. -/
-theorem enables_sem_obligation (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem enables_sem_obligation (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} {cands : List (SmtTerm × SmtTerm)} {cyc : List SmtTerm}
     {all done : List Step} {c : Term} {bs : List Term}
@@ -336,7 +336,7 @@ theorem enables_sem_obligation (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D 
     decide_eq_false_iff_not] at hchk
   rcases hchk q hq with h | h
   · exact absurd hqc h
-  · exact called_of_reachedBy hO hty hS hP hEnv hM hJ
+  · exact called_of_reachedBy hO hTW hty hS hP hEnv hM hJ
       (kSound_under hty hM.wf
         (kSound_append (kSound_closeK hM.close
           ((pathsSem r cyc done).defs.length + (pathsSem r cyc done).ones.length)
@@ -345,7 +345,7 @@ theorem enables_sem_obligation (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D 
 /-- A fact `(=> b c)` of a target of `cyc`, whose blocker `enablesSemB` accepts with all the steps,
 holds in the models of all the clauses of the steps where the calls and the variables agree and
 the targets hold where their meanings do. -/
-theorem enables_fact_sem (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem enables_fact_sem (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} {cands : List (SmtTerm × SmtTerm)} {cyc : List SmtTerm} {b c : Term}
     {bs : List Term} (hst : Step.enables c bs ∈ r.fresh) (hcy : isCyc cyc c = true)
@@ -368,7 +368,7 @@ theorem enables_fact_sem (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     simp only [SemOnly, mixMeans, hcy, ↓reduceIte] at h0
     exact h0
   exact enables_fact_of_means hty hsat.1 hbool h fun hbv =>
-    enables_sem_obligation hO hty hS hP hEnv hchk hbase hE halls hnd (fun st h => h) hA hsub hsat
+    enables_sem_obligation hO hTW hty hS hP hEnv hchk hbase hE halls hnd (fun st h => h) hA hsub hsat
       hsem b List.mem_cons_self hbv
 
 /-! ## All the steps -/
@@ -376,7 +376,7 @@ theorem enables_fact_sem (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 /-- The steps that `enablesSemAll` accepts, fresh, of constants that keep the models where the
 calls and the variables agree, can follow the clauses before them with the meanings of their
 targets (`StepsSemOk`). -/
-theorem stepsSemOk_of_enablesSemAll (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem stepsSemOk_of_enablesSemAll (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} {cands : List (SmtTerm × SmtTerm)} {cyc : List SmtTerm} {all : List Step}
     (hnd : (targetsOf all).Nodup)
@@ -408,7 +408,7 @@ theorem stepsSemOk_of_enablesSemAll (hO : O.Sound) (hty : LogosTyping) (hS : Sig
       · exact hdin st0 h0
       · rw [List.mem_singleton.mp h0]
         exact hin st List.mem_cons_self
-    refine ⟨?_, stepsSemOk_of_enablesSemAll hO hty hS hP hEnv hnd hbase hE halls sts _ _ hfs
+    refine ⟨?_, stepsSemOk_of_enablesSemAll hO hTW hty hS hP hEnv hnd hbase hE halls sts _ _ hfs
       (fun st' h => hk st' (List.mem_cons_of_mem _ h)) hsub' hdin'
       (fun st' h => hin st' (List.mem_cons_of_mem _ h)) hrest⟩
     have hk0 := hk st List.mem_cons_self
@@ -424,7 +424,7 @@ theorem stepsSemOk_of_enablesSemAll (hO : O.Sound) (hty : LogosTyping) (hS : Sig
         obtain ⟨hcb, hen⟩ := hrest'
         refine ⟨hf, hk0, hne, mix_keeps_cyc hcy hcb, fun M hA hsat hdone b hb hbv => ?_⟩
         simp only [mixMeans, hcy, ↓reduceIte]
-        exact enables_sem_obligation hO hty hS hP hEnv hen hbase hE halls hnd hdin hA hsub hsat
+        exact enables_sem_obligation hO hTW hty hS hP hEnv hen hbase hE halls hnd hdin hA hsub hsat
           hdone b hb hbv
       · simp only [hcy] at hrest'
         refine ⟨hf, hk0, hne, mix_keeps_blockers hnd hin0 hcy hrest', fun M _ _ _ b hb hbv => ?_⟩
@@ -435,7 +435,7 @@ theorem stepsSemOk_of_enablesSemAll (hO : O.Sound) (hty : LogosTyping) (hS : Sig
 /-- The steps of an accepted certificate whose `Enables` steps `enablesCheck` accepts can follow
 the base clauses with the meanings of their targets, in the models where the calls and the
 variables agree. -/
-theorem stepsSemOk_of_check (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem stepsSemOk_of_check (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hcheck : r.check = true)
     (hapart : apart D S Γ r = true) (hen : enablesCheck r = true)
@@ -452,7 +452,7 @@ theorem stepsSemOk_of_check (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   simp only [TermSteps.check, Bool.and_eq_true, List.all_eq_true, Std.HashSet.contains_ofList,
     List.contains_iff_mem, derivedB, decide_eq_true_eq] at hcheck
   obtain ⟨⟨hfresh, -⟩, -⟩ := hcheck
-  exact stepsSemOk_of_enablesSemAll hO hty hS hP hEnv hnd hbase hE halls r.fresh r.base []
+  exact stepsSemOk_of_enablesSemAll hO hTW hty hS hP hEnv hnd hbase hE halls r.fresh r.base []
     (stepsFresh_of_stepsFreshB (namesCover_base r.base) hfresh) (keeps_of_apart hapart)
     (by simp) (by simp) (fun st h => h) hen
 
@@ -491,7 +491,7 @@ calls and the variables agree, given that its facts hold in the models of the cl
 where, too, each target holds exactly where its meaning does (`mixMeans`): there, the steps whose
 targets are not of `cycTargets` have `Step.Only` (`onlyNC_of_mix`), and the facts `cyclicFactB`
 accepts hold (`enables_fact_sem`). -/
-theorem no_agreeing_model_of_accept_mix (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
+theorem no_agreeing_model_of_accept_mix (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
@@ -509,7 +509,7 @@ theorem no_agreeing_model_of_accept_mix (sound : LogosSound) (hO : O.Sound) (hty
       (extend r.base r.fresh) r.facts) :
     ∀ M, Agrees G O P D S Γ env M ∧ K M → ¬ Satisfies M r.base :=
   no_good_model_of_accept_sem sound hty _ _ hAccept hr hcheck htrust
-    (StepsSemOk.and (stepsSemOk_of_check hO hty hS hP hEnv hcheck hapart hen hbase hE halls) hK)
+    (StepsSemOk.and (stepsSemOk_of_check hO hTW hty hS hP hEnv hcheck hapart hen hbase hE halls) hK)
     hfacts
 
 /-! ## The facts -/
@@ -544,7 +544,7 @@ theorem all_coveredMix {r : TermSteps} {covered : Term → Bool} {ts : List Term
 facts that `covered` covers hold where, besides, the steps but those of cyclic targets have
 `Step.Only` (`OnlyNC`), and that the others but the cyclic facts that `enablesCheck` shows hold in
 the models that `RulesGood` says. -/
-theorem no_agreeing_model_of_accept_rules (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
+theorem no_agreeing_model_of_accept_rules (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
@@ -569,7 +569,7 @@ theorem no_agreeing_model_of_accept_rules (sound : LogosSound) (hO : O.Sound) (h
       have h := hen
       simp only [enablesCheck, Bool.and_eq_true, decide_eq_true_eq] at h
       exact h.1
-    refine no_agreeing_model_of_accept_mix sound hO hty hS hP hEnv hAccept hr hcheck htrust hapart
+    refine no_agreeing_model_of_accept_mix sound hO hTW hty hS hP hEnv hAccept hr hcheck htrust hapart
       hen hbase hE halls hK (factsHold_of_except_sub (ctx := extend r.base r.fresh) ?_
         (fun _ h => h)
         (factsHoldExcept_mono (fun M hM => ⟨hM.1.1, by simp only [hen, ↓reduceIte]; exact hM.2⟩)
@@ -586,7 +586,7 @@ theorem no_agreeing_model_of_accept_rules (sound : LogosSound) (hO : O.Sound) (h
         cases st <;> simp only [Bool.false_eq_true, decide_eq_true_eq] at hc
         case enables c' bs =>
           subst hc
-          exact enables_fact_sem hO hty hS hP hEnv hst hcy hchk hbool hbase hE halls hnd hM.1.1
+          exact enables_fact_sem hO hTW hty hS hP hEnv hst hcy hchk hbool hbase hE halls hnd hM.1.1
             (fun st hs t ht => hsub (clause_mem_extend hs ht)) hsat hM.2
       · cases ht
   · have hc : ∀ t, coveredMix r covered t = true → covered t = true := by

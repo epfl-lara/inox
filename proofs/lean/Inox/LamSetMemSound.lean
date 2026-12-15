@@ -87,7 +87,7 @@ variable {O : Oracle}
 /-- The input has no solution: where `lamSetMemCheck` holds, the oracle's answers to the
 extensional equalities of the lambda and the elements of the set are determined and make the
 constraint false. -/
-theorem no_input_solution_lamSetMem (hO : O.Sound) {R : InputRead}
+theorem no_input_solution_lamSetMem (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
     (h : lamSetMemCheck R = true) : ∀ vs, ¬ InputSolution O R vs := by
   intro vs hsol
   unfold lamSetMemCheck at h
@@ -114,14 +114,14 @@ theorem no_input_solution_lamSetMem (hO : O.Sound) {R : InputRead}
       cases hp
       subst hD
       simp only [intClo, capture]
-      exact hO.det (det_ext_same hO hext .IntV (fun a b => det_ext_int hO a b) _ _
+      exact (det_ext_same hO hEC hext .IntV (fun a b => det_ext_int hO a b) _ _
         (appOut_int hO h1 _) (appOut_int hO h2 _) fun _ => rfl)
     · split at hp
       · cases hp
         rename_i hi
         obtain ⟨i, -, hi⟩ := List.any_eq_true.mp hi
         simp only [intClo, capture]
-        exact hO.det (det_ext_differ hO .IntV (fun a b => det_ext_int hO a b) _ _
+        exact (det_ext_differ hO hEC .IntV (fun a b => det_ext_int hO a b) _ _
           (appOut_int hO h1 _) (appOut_int hO h2 _) (gOut_differ hi))
       · cases hp
   unfold memLams at he

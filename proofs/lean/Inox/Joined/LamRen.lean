@@ -44,14 +44,14 @@ def capsOf (ps : List Param) (b : Expr) : List Id :=
 
 
 section
-variable {O : Oracle} {P : Program} {n : Int}
+variable {O : Oracle} {qa : Question → Bool} {P : Program} {n : Int}
 
 theorem esubst_list {x : Id} {w : Expr} {m : Nat} {env : Env}
-    (ih : ∀ e e', subst x w m e = some e' → eval O P n env e = eval O P n env e') :
+    (ih : ∀ e e', subst x w m e = some e' → eval_with O qa P true n env e = eval_with O qa P true n env e') :
     ∀ (es es' : List Expr), es.mapM (subst x w m) = some es' →
-      eval_list O P n env es = eval_list O P n env es' ∧
-      eval_and O P n env es = eval_and O P n env es' ∧
-      eval_or O P n env es = eval_or O P n env es'
+      eval_list_with O qa P true n env es = eval_list_with O qa P true n env es' ∧
+      eval_and_with O qa P true n env es = eval_and_with O qa P true n env es' ∧
+      eval_or_with O qa P true n env es = eval_or_with O qa P true n env es'
   | [], es', h => by
     simp at h; subst h
     exact ⟨rfl, rfl, rfl⟩
@@ -62,15 +62,15 @@ theorem esubst_list {x : Id} {w : Expr} {m : Nat} {env : Env}
     obtain ⟨h1, h2, h3⟩ := esubst_list ih as as' has
     have hae := ih a a' ha
     refine ⟨?_, ?_, ?_⟩
-    · rw [eval_list, eval_list, hae, h1]
-    · rw [eval_and, eval_and, eval_bool, eval_bool, hae, h2]
-    · rw [eval_or, eval_or, eval_bool, eval_bool, hae, h3]
+    · rw [eval_list_with, eval_list_with, hae, h1]
+    · rw [eval_and_with, eval_and_with, eval_bool_with, eval_bool_with, hae, h2]
+    · rw [eval_or_with, eval_or_with, eval_bool_with, eval_bool_with, hae, h3]
 
 /-- Where the variable `x` has the value of `w` in `env`, an expression has the value of the
 expression where `x` is `w`. -/
 theorem esubst_eval {x : Id} {w : Expr} {env : Env}
-    (hvar : ∀ y, eval O P n env (.Variable y) = eval O P n env (if y = x then w else .Variable y)) :
-    ∀ m e e', subst x w m e = some e' → eval O P n env e = eval O P n env e'
+    (hvar : ∀ y, eval_with O qa P true n env (.Variable y) = eval_with O qa P true n env (if y = x then w else .Variable y)) :
+    ∀ m e e', subst x w m e = some e' → eval_with O qa P true n env e = eval_with O qa P true n env e'
   | 0, _, _, h => by simp [subst] at h
   | m + 1, e, e', h => by
     have ih := esubst_eval hvar m
@@ -83,28 +83,28 @@ theorem esubst_eval {x : Id} {w : Expr} {env : Env}
     all_goals first
       | (obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
          first
-           | (rw [eval, eval, eval_bool, eval_bool, ih _ _ ha]; done)
-           | (rw [eval, eval, ih _ _ ha]; done)
+           | (rw [eval_with, eval_with, eval_bool_with, eval_bool_with, ih _ _ ha]; done)
+           | (rw [eval_with, eval_with, ih _ _ ha]; done)
            | (obtain ⟨l1, l2, l3⟩ := esubst_list ih _ _ ha
               first
-                | (rw [eval, eval, l1]; done)
-                | (rw [eval, eval, l2]; done)
-                | (rw [eval, eval, l3]; done)))
+                | (rw [eval_with, eval_with, l1]; done)
+                | (rw [eval_with, eval_with, l2]; done)
+                | (rw [eval_with, eval_with, l3]; done)))
       | (split at h
          · next a' b' ha hb =>
            cases h
            first
-             | (rw [eval, eval, eval_bool, eval_bool, eval_bool, eval_bool, ih _ _ ha, ih _ _ hb];
+             | (rw [eval_with, eval_with, eval_bool_with, eval_bool_with, eval_bool_with, eval_bool_with, ih _ _ ha, ih _ _ hb];
                 done)
-             | (rw [eval, eval, eval_bool, eval_bool, ih _ _ ha, ih _ _ hb]; done)
-             | (rw [eval, eval, ih _ _ ha, ih _ _ hb]; done)
+             | (rw [eval_with, eval_with, eval_bool_with, eval_bool_with, ih _ _ ha, ih _ _ hb]; done)
+             | (rw [eval_with, eval_with, ih _ _ ha, ih _ _ hb]; done)
              | (obtain ⟨l1, -, -⟩ := esubst_list ih _ _ hb
-                rw [eval, eval, ih _ _ ha, l1])
+                rw [eval_with, eval_with, ih _ _ ha, l1])
          · cases h)
       | (split at h
          · next c' a' b' hc ha hb =>
            cases h
-           rw [eval, eval, eval_bool, eval_bool, ih _ _ hc, ih _ _ ha, ih _ _ hb]
+           rw [eval_with, eval_with, eval_bool_with, eval_bool_with, ih _ _ hc, ih _ _ ha, ih _ _ hb]
          · cases h)
       | cases h
 
@@ -112,7 +112,7 @@ theorem esubst_eval {x : Id} {w : Expr} {env : Env}
 of its renaming. -/
 theorem esubsts_eval {env : Env} : ∀ (prs : List (Id × Id)),
     (∀ p ∈ prs, lookup_var (env_vars env) p.1 = lookup_var (env_vars env) p.2) →
-    ∀ e e', substs prs e = some e' → eval O P n env e = eval O P n env e'
+    ∀ e e', substs prs e = some e' → eval_with O qa P true n env e = eval_with O qa P true n env e'
   | [], _, e, e', h => by simp [substs] at h; subst h; rfl
   | (a, a') :: prs, hp, e, e', h => by
     simp only [substs] at h
@@ -124,7 +124,7 @@ theorem esubsts_eval {env : Env} : ∀ (prs : List (Id × Id)),
           by_cases hy : y = a
           · subst hy
             simp only [ite_true]
-            rw [eval, eval]
+            rw [eval_with, eval_with]
             exact hp (y, a') List.mem_cons_self
           · simp [hy]) 1000 e e1 hs]
       exact esubsts_eval prs (fun p hpm => hp p (List.mem_cons_of_mem _ hpm)) e1 e' h
@@ -162,21 +162,21 @@ theorem not_mem_capsOf {ps : List Param} {b : Expr} {x : Id} (h : x ∈ capsOf p
   simpa using h.2
 
 section
-variable {O : Oracle} {P : Program} {n : Int}
+variable {O : Oracle} {qa : Question → Bool} {P : Program} {n : Int}
 
 /-- The closures of a lambda and of its renaming have the same results at the same arguments,
 where their environments agree on the variables that the lambda captures. -/
-theorem apply_lamRen (hO : O.Sound) {ps ps' : List Param} {b b' : Expr}
+theorem apply_with_lamRen (hO : O.Sound) {ps ps' : List Param} {b b' : Expr}
     (h : lamRen ps b ps' b' = true) {tys tys' : List TypeBinding} {vs vs' : List Binding}
     (hv : ∀ x ∈ capsOf ps b, lookup_var vs x = lookup_var vs' x) (ws : List Value) (r : Value) :
-    apply O P n (.ClosureV ps b (.Env tys vs)) ws = .Ok r ↔
-      apply O P n (.ClosureV ps' b' (.Env tys' vs')) ws = .Ok r := by
+    apply_with O qa P true n (.ClosureV ps b (.Env tys vs)) ws = .Ok r ↔
+      apply_with O qa P true n (.ClosureV ps' b' (.Env tys' vs')) ws = .Ok r := by
   unfold lamRen at h
   simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, List.all_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨hly, -⟩, hnd⟩, hnd'⟩, hdis⟩, hsb⟩, hsc⟩, hsc'⟩, -⟩ := h
   replace hdis : ∀ y ∈ param_ids ps', y ∉ param_ids ps ∧ y ∉ capsOf ps b := fun y hy => by
     simpa using hdis y hy
-  rw [apply, apply]
+  rw [apply_with, apply_with]
   split
   · exact Iff.rfl
   by_cases hl : ws.length = (param_ids ps).length
@@ -191,15 +191,15 @@ theorem apply_lamRen (hO : O.Sound) {ps ps' : List Param} {b b' : Expr}
     have he : exprEq 1000 e1 b' = true := by simpa [hs] using hsb
     rw [← exprEq_eq _ _ _ he] at hsc' ⊢
     -- the bindings of the new names don't change the value of `b`
-    have h1 := eval_scoped (O := O) (P := P) (n := n - 1) hO hsc (tys := tys) (tys' := tys)
+    have h1 := Inox.Scoped.eval_with_scoped (O := O) (qa := qa) (P := P) (n := n - 1) hO hsc (tys := tys) (tys' := tys)
       (vs := append_env cs vs) (vs' := append_env cs (append_env cs' vs)) (fun x hx => by
         rw [← hk] at hx
         exact lookup_append_eq (X := capsOf ps b) (fun y hy =>
           (Inox.Steps.Drop.lookup_append_out cs' vs y (by
             rw [hk']; exact fun hm => (hdis y hm).2 hy)).symm) cs x hx) r
     -- where the parameters and their new names have the same values, `b` has the value of `e1`
-    have h2 : eval O P (n - 1) (.Env tys (append_env cs (append_env cs' vs))) b =
-        eval O P (n - 1) (.Env tys (append_env cs (append_env cs' vs))) e1 := by
+    have h2 : eval_with O qa P true (n - 1) (.Env tys (append_env cs (append_env cs' vs))) b =
+        eval_with O qa P true (n - 1) (.Env tys (append_env cs (append_env cs' vs))) e1 := by
       refine esubsts_eval _ (fun p hp => ?_) b e1 hs
       obtain ⟨w, hw1, hw2⟩ := zip_pair (by rw [← hl]) (by rw [hly, ← hl]) hp
       have hp2 : p.2 ∉ param_ids ps := (hdis p.2 (List.of_mem_zip hp).2).1
@@ -207,7 +207,7 @@ theorem apply_lamRen (hO : O.Sound) {ps ps' : List Param} {b b' : Expr}
       rw [lookup_bind_mem _ hcs hnd hw1, Inox.Steps.Drop.lookup_append_out cs _ _
         (by rw [hk]; exact hp2), lookup_bind_mem _ hcs' hnd' hw2]
     -- the bindings of the parameters don't change the value of `e1`
-    have h3 := eval_scoped (O := O) (P := P) (n := n - 1) hO hsc' (tys := tys) (tys' := tys')
+    have h3 := Inox.Scoped.eval_with_scoped (O := O) (qa := qa) (P := P) (n := n - 1) hO hsc' (tys := tys) (tys' := tys')
       (vs := append_env cs (append_env cs' vs)) (vs' := append_env cs' vs') (fun x hx => by
         have hxs : x ∉ param_ids ps := by
           rcases List.mem_append.mp hx with hx | hx
@@ -230,6 +230,16 @@ theorem apply_lamRen (hO : O.Sound) {ps ps' : List Param} {b b' : Expr}
       · next bs hb => exact absurd hb (hn (by rw [hly]; exact hl) rfl bs)
       · simp
       · simp
+
+
+/-- `apply_with_lamRen`, with the oracle's answers. -/
+theorem apply_lamRen (hO : O.Sound) {ps ps' : List Param} {b b' : Expr}
+    (h : lamRen ps b ps' b' = true) {tys tys' : List TypeBinding} {vs vs' : List Binding}
+    (hv : ∀ x ∈ capsOf ps b, lookup_var vs x = lookup_var vs' x) (ws : List Value) (r : Value) :
+    apply O P true n (.ClosureV ps b (.Env tys vs)) ws = .Ok r ↔
+      apply O P true n (.ClosureV ps' b' (.Env tys' vs')) ws = .Ok r := by
+  have := apply_with_lamRen (qa := O.answer) (P := P) (n := n) hO h (tys := tys) (tys' := tys') hv ws r
+  simpa only [apply_with_answer'] using this
 
 end
 

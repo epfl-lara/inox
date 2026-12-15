@@ -83,7 +83,7 @@ theorem semOnly_mix_all {r : TermSteps} {M : SmtModel} {st : Step} (hst : st ∈
 /-- An accepted certificate whose `Enables` steps `intendedCheck` accepts has no model where the
 calls and the variables agree with a solution, given that its facts hold in its intended models,
 with the clauses before them. -/
-theorem no_agreeing_model_of_intended (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
+theorem no_agreeing_model_of_intended (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
@@ -103,7 +103,7 @@ theorem no_agreeing_model_of_intended (sound : LogosSound) (hO : O.Sound) (hty :
   simp only [TermSteps.check, Bool.and_eq_true, List.all_eq_true, Std.HashSet.contains_ofList,
     List.contains_iff_mem, derivedB, decide_eq_true_eq] at hcheck'
   obtain ⟨⟨hfresh, -⟩, -⟩ := hcheck'
-  have hsem := stepsSemOk_of_enablesSemAll hO hty hS hP hEnv (all := r.fresh) hnd hbase hE halls
+  have hsem := stepsSemOk_of_enablesSemAll hO hTW hty hS hP hEnv (all := r.fresh) hnd hbase hE halls
     r.fresh r.base [] (stepsFresh_of_stepsFreshB (namesCover_base r.base) hfresh)
     (keeps_of_apart hapart) (by simp) (by simp) (fun st h => h) hen
   exact no_good_model_of_accept_sem sound hty _ _ hAccept hr hcheck htrust hsem
@@ -113,7 +113,7 @@ theorem no_agreeing_model_of_intended (sound : LogosSound) (hO : O.Sound) (hty :
 /-- `no_agreeing_model_of_intended`, for the intended models that a predicate `K` also selects,
 which the fresh constants of the steps keep: such as the codes of the lambdas of the query, which
 are the closures of their bodies. -/
-theorem no_agreeing_model_of_intendedK (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
+theorem no_agreeing_model_of_intendedK (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
@@ -135,7 +135,7 @@ theorem no_agreeing_model_of_intendedK (sound : LogosSound) (hO : O.Sound) (hty 
   simp only [TermSteps.check, Bool.and_eq_true, List.all_eq_true, Std.HashSet.contains_ofList,
     List.contains_iff_mem, derivedB, decide_eq_true_eq] at hcheck'
   obtain ⟨⟨hfresh, -⟩, -⟩ := hcheck'
-  have hsem := stepsSemOk_of_enablesSemAll hO hty hS hP hEnv (all := r.fresh) hnd hbase hE halls
+  have hsem := stepsSemOk_of_enablesSemAll hO hTW hty hS hP hEnv (all := r.fresh) hnd hbase hE halls
     r.fresh r.base [] (stepsFresh_of_stepsFreshB (namesCover_base r.base) hfresh)
     (keeps_of_apart hapart) (by simp) (by simp) (fun st h => h) hen
   intro M hA hKM

@@ -185,7 +185,7 @@ variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
 /-- `no_agreeing_model_of_sources`, with the instances of the axioms that `axiomB` accepts covered
 too, where the counterexamples of the query are ones in the intended models. -/
-theorem no_agreeing_model_of_axioms (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
+theorem no_agreeing_model_of_axioms (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
@@ -212,7 +212,7 @@ theorem no_agreeing_model_of_axioms (sound : LogosSound) (hO : O.Sound) (hty : L
       · exact .inl ht
       · exact .inr fun assums hsub => holds_axiom hty hcx ht hsub)
     [] r.facts (by simp) (by simpa using hfacts)
-  exact no_agreeing_model_of_sources sound hO hty hS hP hEnv hAccept hr hcheck htrust hapart hin
+  exact no_agreeing_model_of_sources sound hO hTW hty hS hP hEnv hAccept hr hcheck htrust hapart hin
     hbase hE halls (by simpa using this)
 
 end Theorem

@@ -53,8 +53,8 @@ theorem clo_env_ok (c : Clo) (bs : List Binding) (i : Int) : ∀ y L, c.env.look
 /-- A lambda applied in what it captures of an environment is applied in the environment. -/
 theorem apply_capture {O : Oracle} {P : Program} (n : Int) (tys : List TypeBinding)
     (vars : List Binding) (ps : List Param) (b : Expr) (vs : List Value) :
-    apply O P n (.ClosureV ps b (capture (.Env tys vars) (.Lambda ps b))) vs =
-      apply O P n (.ClosureV ps b (.Env tys vars)) vs := by
+    apply O P true n (.ClosureV ps b (capture (.Env tys vars) (.Lambda ps b))) vs =
+      apply O P true n (.ClosureV ps b (.Env tys vars)) vs := by
   have hc : capture (.Env tys vars) (.Lambda ps b) =
       .Env tys (env_vars (capture (.Env tys vars) (.Lambda ps b))) := by simp [capture, env_vars]
   rw [hc, apply, apply]
@@ -138,9 +138,9 @@ theorem bodyOutE_spec {funs : Id → Option Fn} {E : List (Id × (Int × Int))} 
 
 /-- The comparison of two closures by `cloCmp` is the oracle's determined answer to their
 extensional equality. -/
-theorem cloCmp_det (hO : O.Sound) {R : InputRead} (hext : R.extEq = true) {c1 c2 : Clo}
-    {β : Bool} (bs : List Binding) (h : cloCmp R c1 c2 = some β) :
-    O.Det (.ext_equal R.program (c1.val bs) (c2.val bs)) β := by
+theorem cloCmp_det (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} (hext : R.extEq = true)
+    {c1 c2 : Clo} {β : Bool} (bs : List Binding) (h : cloCmp R c1 c2 = some β) :
+    O.ext_equal R.program (c1.val bs) (c2.val bs) = β := by
   rw [Clo.val_eq, Clo.val_eq]
   unfold cloCmp at h
   split at h
@@ -151,22 +151,22 @@ theorem cloCmp_det (hO : O.Sound) {R : InputRead} (hext : R.extEq = true) {c1 c2
   rename_i hk
   subst hk
   have key : ((∀ i, agreeAt D1 D2 i = true) →
-      O.Det (.ext_equal R.program (c1.val bs) (c2.val bs)) true) ∧
+      O.ext_equal R.program (c1.val bs) (c2.val bs) = true) ∧
       (∀ i, differAt D1 D2 i = true →
-      O.Det (.ext_equal R.program (c1.val bs) (c2.val bs)) false) := by
+      O.ext_equal R.program (c1.val bs) (c2.val bs) = false) := by
     rcases bodyOutE_spec hD1 with ⟨rfl, h1⟩ | ⟨rfl, p1, h1, rfl⟩ <;>
       rcases bodyOutE_spec hD2 with ⟨hk, h2⟩ | ⟨hk, p2, h2, rfl⟩ <;> cases hk
     · have a1 := appOut_capture (appOut_intE (O := O) (R := R) hO (clo_env_ok c1 bs) h1)
       have a2 := appOut_capture (appOut_intE (O := O) (R := R) hO (clo_env_ok c2 bs) h2)
       have hmk := fun a b => det_ext_int (P := R.program) hO a b
-      exact ⟨fun ha => det_ext_same hO hext .IntV hmk _ _ a1 a2 fun i => gOut_agree (ha i),
-        fun i hi => det_ext_differ hO .IntV hmk _ _ a1 a2 (gOut_differ hi)⟩
+      exact ⟨fun ha => det_ext_same hO hEC hext .IntV hmk _ _ a1 a2 fun i => gOut_agree (ha i),
+        fun i hi => det_ext_differ hO hEC .IntV hmk _ _ a1 a2 (gOut_differ hi)⟩
     · have a1 := appOut_capture (appOut_boolE (O := O) (R := R) hO (clo_env_ok c1 bs) h1)
       have a2 := appOut_capture (appOut_boolE (O := O) (R := R) hO (clo_env_ok c2 bs) h2)
       have hmk := fun a b => det_ext_bool (P := R.program) hO a b
-      exact ⟨fun ha => det_ext_same hO hext .BoolV hmk _ _ a1 a2
+      exact ⟨fun ha => det_ext_same hO hEC hext .BoolV hmk _ _ a1 a2
           fun i => by rw [bool_of_agree (ha i)],
-        fun i hi => det_ext_differ hO .BoolV hmk _ _ a1 a2 (i := i)
+        fun i hi => det_ext_differ hO hEC .BoolV hmk _ _ a1 a2 (i := i)
           fun e => bool_of_differ hi (Option.some.inj e)⟩
   split at h
   · cases h
@@ -438,7 +438,7 @@ variable {O : Oracle}
 
 /-- The input has no solution: where `lamCloCheck` holds, the oracle's answers to the extensional
 equalities of the closures that the constraint compares are determined and make it false. -/
-theorem no_input_solution_lamClo (hO : O.Sound) {R : InputRead}
+theorem no_input_solution_lamClo (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
     (h : lamCloCheck R = true) : ∀ vs, ¬ InputSolution O R vs := by
   intro vs hsol
   unfold lamCloCheck at h
@@ -454,7 +454,7 @@ theorem no_input_solution_lamClo (hO : O.Sound) {R : InputRead}
     case h_2 => cases h
     rename_i c1 c2 h1 h2
     have hd : O.ext_equal R.program (c1.val bs) (c2.val bs) = true :=
-      hO.det (cloCmp_det hO hext bs (beq_iff_eq.mp h))
+      cloCmp_det hO hEC hext bs (beq_iff_eq.mp h)
     obtain ⟨n, hn⟩ := hq1 _ hq
     rw [ftruthA] at hn
     split at hn
@@ -471,7 +471,7 @@ theorem no_input_solution_lamClo (hO : O.Sound) {R : InputRead}
     case h_2 => cases h
     rename_i c1 c2 h1 h2
     have hd : O.ext_equal R.program (c1.val bs) (c2.val bs) = false :=
-      hO.det (cloCmp_det hO hext bs (beq_iff_eq.mp h))
+      cloCmp_det hO hEC hext bs (beq_iff_eq.mp h)
     obtain ⟨n, hn⟩ := hq1 _ hq
     have := ftruth_extEq h1 h2 hn
     rw [hd] at this
@@ -483,7 +483,7 @@ theorem no_input_solution_lamClo (hO : O.Sound) {R : InputRead}
     rename_i c cs h1 h2
     obtain ⟨d, hd, hdc⟩ := List.any_eq_true.mp h
     have hm := ext_member_of_mem (List.mem_map_of_mem (f := (·.val bs)) hd)
-      (hO.det (cloCmp_det hO hext bs (beq_iff_eq.mp hdc)))
+      (cloCmp_det hO hEC hext bs (beq_iff_eq.mp hdc))
     obtain ⟨n, hn⟩ := hq1 _ hq
     rw [ftruthA] at hn
     split at hn
@@ -502,7 +502,7 @@ theorem no_input_solution_lamClo (hO : O.Sound) {R : InputRead}
     have hm := ext_member_of_all (O := O) (P := R.program) (xs := cs.map (·.val bs))
       (a := c.val bs) fun x hx => by
         obtain ⟨d, hd, rfl⟩ := List.mem_map.mp hx
-        exact hO.det (cloCmp_det hO hext bs (beq_iff_eq.mp (List.all_eq_true.mp h d hd)))
+        exact cloCmp_det hO hEC hext bs (beq_iff_eq.mp (List.all_eq_true.mp h d hd))
     obtain ⟨n, hn⟩ := hq1 _ hq
     have := ftruth_extMem h1 h2 hn
     rw [hm] at this

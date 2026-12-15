@@ -39,12 +39,12 @@ variable {O : Oracle} {P : Program} {G : Graph} {Pq : Program} {D : List Data} {
   {Γq : List (Id × Ty)} {env' : Env} {R : InputRead} {L : Link}
 
 /-- `hEqP` of `plow_sound` for operands at kinds of function values. -/
-theorem extP_kind (hO : O.Sound) (hE : IsExt P) {k : LK} {v w v' w' : Value} {a' b' : Expr}
+theorem extP_kind (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {k : LK} {v w v' w' : Value} {a' b' : Expr}
     {m : Int} (hk : (∃ h n, k = .fn h n ∧ arrowTyB (tyE D Sq Γq a') = true) ∨ ∃ g, k = .code g)
     (hv : RelK O P (kindTys R L) k v v') (hw : RelK O P (kindTys R L) k w w')
     (h : O.ext_equal P v w = true) (ha : feval G O Pq m env' a' = .Ok v')
     (hb : feval G O Pq m env' b' = .Ok w') : PH O G Pq D Sq Γq env' m (.Equals a' b') := by
-  have he := relK_eq hO hE hv hw h
+  have he := relK_eq hO hEC hE hv hw h
   subst he
   rcases hk with ⟨h, n, rfl, hT⟩ | ⟨g, rfl⟩
   · refine ⟨.fnEq hT ha hb rfl, fun h1 _ => ?_⟩
@@ -56,7 +56,7 @@ theorem extP_kind (hO : O.Sound) (hE : IsExt P) {k : LK} {v w v' w' : Value} {a'
     exact ⟨.bool this, fun _ _ => this⟩
 
 /-- `hEqN` of `plow_sound` for operands at kinds of function values. -/
-theorem extN_kind (hO : O.Sound) (hE : IsExt P) {k k' : LK} {v w v' w' : Value}
+theorem extN_kind (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {k k' : LK} {v w v' w' : Value}
     {a' b' : Expr} {m : Int}
     (hk : (∃ h n, k = .fn h n ∧ arrowTyB (tyE D Sq Γq a') = true) ∨ ∃ g, k = .code g)
     (hk' : (∃ h n, k' = .fn h n ∧ arrowTyB (tyE D Sq Γq b') = true) ∨ ∃ g, k' = .code g)
@@ -70,7 +70,7 @@ theorem extN_kind (hO : O.Sound) (hE : IsExt P) {k k' : LK} {v w v' w' : Value}
     rcases hk' with ⟨h2, n', rfl, hT'⟩ | ⟨g', rfl⟩
   · refine ⟨.fnEq hT ha hb (trV_mkClo_ne ?_), fun h1 _ => ?_⟩
     · rintro ⟨rfl, hj⟩
-      rw [ext_of_lamCode_eq hO hE hv (kindTys_fn (n := n') (n' := n) ▸ hw) hj] at h
+      rw [ext_of_lamCode_eq hO hEC hE hv (kindTys_fn (n := n') (n' := n) ▸ hw) hj] at h
       cases h
     · simp only [hasFnEq] at h1
       rw [hT] at h1; cases h1
@@ -82,7 +82,7 @@ theorem extN_kind (hO : O.Sound) (hE : IsExt P) {k k' : LK} {v w v' w' : Value}
     have hne : decide (lamCode O P v = lamCode O P w) = false := by
       rw [decide_eq_false_iff_not]
       intro hj
-      rw [ext_of_lamCode_eq hO hE hv hw hj] at h
+      rw [ext_of_lamCode_eq hO hEC hE hv hw hj] at h
       cases h
     simp only [hne] at this
     exact ⟨.bool this, fun _ _ => this⟩
@@ -322,7 +322,7 @@ section Sound
 variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {L : Link}
   {D : List Data} {Sq : List Sig} {Γq : List (Id × Ty)} {cg : List (Ty × Id)} {ω : List (Id × Id)} {C : Codes}
   {Cd : Id → Value → Prop} {B : Int} {vars0 : List Binding} {env' : Env}
-  (hO : O.Sound) (hTW : O.TypingWF Ps) (hE : IsExt Ps)
+  (hO : O.Sound) (hEC : O.ExtCoherent) (hTW : O.TypingWF Ps) (hE : IsExt Ps)
   -- the codes of the function values that witness parameters are those of `cg`
   (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
     O.has_type Ps (.Env [] vars) v U = true → Cd g v)
@@ -356,7 +356,7 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
     ∃ v', RelK O Ps (kindTys R L) (.code h)
         (.ClosureV ps b (capture (.Env [] vars) (.Lambda ps b))) v' ∧
       ∃ N, ∀ m, N ≤ m → feval G O Pq m env' (.Variable c) = .Ok v')
-include hO hTW hE hCg hLow hσ hL0 hLc hLcC
+include hO hEC hTW hE hCg hLow hσ hL0 hLc hLcC
 
 /-- The lowering of negated quantifiers over propositions is sound. -/
 theorem falseQ_sound :
@@ -459,7 +459,7 @@ theorem falseQ_sound :
             rcases hren with ⟨rfl, rfl⟩ | hren
             · exact hs
             · obtain ⟨v', hr, hN⟩ := hs
-              exact ⟨v', relK_lamRen hO hE hren hr, hN⟩
+              exact ⟨v', relK_lamRen hO hEC hE hren hr, hN⟩
           refine hLcC c ps' b' h as hlm hla hψa hTs' vars hfree fun p hp => ?_
           obtain ⟨u, hu1, hu2, u', hu3, hu4⟩ := hEo _ _ _ (hcap p hp)
           cases hu2 with
@@ -488,9 +488,9 @@ theorem falseQ_sound :
             fun p hp => hw p (wits_wpath _ _ ha0 p hp)
       exact (plow_sound (Rel := RelK O Ps (kindTys R L)) (D := D) (Sq := Sq) (Γq := Γq) hL hB
         (fun k v w v' w' a b a' b' m hf _ hv hw h ha hb =>
-          extP_kind (L := L) hO hE (fkQ_kind hf) hv hw h ha hb)
+          extP_kind (L := L) hO hEC hE (fkQ_kind hf) hv hw h ha hb)
         (fun k k' v w v' w' a b a' b' m hf hf' hc hv hw h ha hb =>
-          extN_kind hO hE (fkQ_kind hf) (fkQ_kind hf') hc hv hw h ha hb)
+          extN_kind hO hEC hE (fkQ_kind hf) (fkQ_kind hf') hc hv hw h ha hb)
         (fun _ h => by cases h) hHF 1000).2.1 e b' h he
 
 end Sound

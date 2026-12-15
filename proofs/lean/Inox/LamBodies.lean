@@ -52,13 +52,13 @@ auxiliary functions differ. -/
 macro "mclose" : tactic => `(tactic| (repeat' (first | rfl | (split <;> (try simp_all)))))
 
 section
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {qa : Question → Bool} {P : Program}
 
 theorem construct_eval_noinv (_hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {c : Id} (h : noInvCtor cs ss c = true) {tps : List Ty}
     (A : Asm) (fuel : Int) (env : Env) (vs : List Value) :
-    fconstructA A noGraph O P fuel env c tps vs = construct O P fuel env c tps vs := by
+    fconstructA A noGraph O P fuel env c tps vs = construct_with O qa P true fuel env c tps vs := by
   subst hP
   unfold noInvCtor at h
   cases hc : lookup_ctor cs c with
@@ -71,7 +71,7 @@ theorem construct_eval_noinv (_hO : O.Sound) {fns : List FunDef} {cs : List Cons
       rw [hs] at h
       obtain ⟨_, _, inv, _⟩ := srt
       cases inv
-      · simp [fconstructA, construct, hc, hs]
+      · simp [fconstructA, construct_with, hc, hs]
       · simp at h
     | _ => rw [hs] at h; cases h
   | _ => rw [hc] at h; cases h
@@ -80,43 +80,43 @@ theorem feval_eval (hO : O.Sound) {fns : List FunDef} {cs : List Constructor} {s
     {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) :
     ∀ (n : Nat) (e : Expr), ffrag cs ss n e = true → ∀ (A : Asm) (fuel : Int) (env : Env),
-      fevalA A noGraph O P fuel env e = eval O P fuel env e
+      fevalA A noGraph O P fuel env e = eval_with O qa P true fuel env e
   | 0, _, h, _, _, _ => by simp [ffrag] at h
   | n + 1, e, h, A, fuel, env => by
     have ih := feval_eval hO hP n
     have hb : ∀ a, ffrag cs ss n a = true → ∀ env,
-        feval_boolA A noGraph O P fuel env a = eval_bool O P fuel env a := fun a ha env => by
-      rw [feval_boolA, eval_bool, ih a ha]; mclose
+        feval_boolA A noGraph O P fuel env a = eval_bool_with O qa P true fuel env a := fun a ha env => by
+      rw [feval_boolA, eval_bool_with, ih a ha]; mclose
     have hl : ∀ (es : List Expr), (∀ a ∈ es, ffrag cs ss n a = true) → ∀ env,
-        feval_listA A noGraph O P fuel env es = eval_list O P fuel env es ∧
-        feval_andA A noGraph O P fuel env es = eval_and O P fuel env es ∧
-        feval_orA A noGraph O P fuel env es = eval_or O P fuel env es := by
+        feval_listA A noGraph O P fuel env es = eval_list_with O qa P true fuel env es ∧
+        feval_andA A noGraph O P fuel env es = eval_and_with O qa P true fuel env es ∧
+        feval_orA A noGraph O P fuel env es = eval_or_with O qa P true fuel env es := by
       intro es
       induction es with
-      | nil => intro _ env; rw [feval_listA, eval_list, feval_andA, eval_and, feval_orA, eval_or]
+      | nil => intro _ env; rw [feval_listA, eval_list_with, feval_andA, eval_and_with, feval_orA, eval_or_with]
                exact ⟨rfl, rfl, rfl⟩
       | cons a as iha =>
         intro hall env
         have ha := hall a List.mem_cons_self
         obtain ⟨h1, h2, h3⟩ := iha (fun x hx => hall x (List.mem_cons_of_mem _ hx)) env
         refine ⟨?_, ?_, ?_⟩
-        · rw [feval_listA, eval_list, ih a ha, h1]; mclose
-        · rw [feval_andA, eval_and, hb a ha, h2]; mclose
-        · rw [feval_orA, eval_or, hb a ha, h3]; mclose
+        · rw [feval_listA, eval_list_with, ih a ha, h1]; mclose
+        · rw [feval_andA, eval_and_with, hb a ha, h2]; mclose
+        · rw [feval_orA, eval_or_with, hb a ha, h3]; mclose
     unfold ffrag at h
     split at h
     all_goals simp only [Bool.and_eq_true, List.all_eq_true] at h
     all_goals first
-      | (rw [fevalA, eval]; done)
-      | (rw [fevalA, eval]; simp only [ih _ h.1, ih _ h.2]; mclose; done)
-      | (rw [fevalA, eval]; simp only [ih _ h]; mclose; done)
-      | (rw [fevalA, eval]; simp only [hb _ h.1, hb _ h.2]; mclose; done)
-      | (rw [fevalA, eval]; simp only [hb _ h]; mclose; done)
-      | (rw [fevalA, eval]; simp only [hb _ h.1.1, ih _ h.1.2, ih _ h.2]; mclose; done)
-      | (rw [fevalA, eval]; exact (hl _ h env).2.1)
-      | (rw [fevalA, eval]; exact (hl _ h env).2.2)
-      | (rw [fevalA, eval]; simp only [(hl _ h env).1]; mclose; done)
-      | (rw [fevalA, eval]; simp only [(hl _ h.2 env).1, construct_eval_noinv hO hP h.1]; mclose;
+      | (rw [fevalA, eval_with]; done)
+      | (rw [fevalA, eval_with]; simp only [ih _ h.1, ih _ h.2]; mclose; done)
+      | (rw [fevalA, eval_with]; simp only [ih _ h]; mclose; done)
+      | (rw [fevalA, eval_with]; simp only [hb _ h.1, hb _ h.2]; mclose; done)
+      | (rw [fevalA, eval_with]; simp only [hb _ h]; mclose; done)
+      | (rw [fevalA, eval_with]; simp only [hb _ h.1.1, ih _ h.1.2, ih _ h.2]; mclose; done)
+      | (rw [fevalA, eval_with]; exact (hl _ h env).2.1)
+      | (rw [fevalA, eval_with]; exact (hl _ h env).2.2)
+      | (rw [fevalA, eval_with]; simp only [(hl _ h env).1]; mclose; done)
+      | (rw [fevalA, eval_with]; simp only [(hl _ h.2 env).1, construct_eval_noinv (qa := qa) hO hP h.1]; mclose;
          done)
       | (simp at h; done)
 
@@ -126,7 +126,7 @@ theorem feval_eval (hO : O.Sound) {fns : List FunDef} {cs : List Constructor} {s
 `eval`, in the same environment, have the same results at the same arguments: each body is of
 `inScope` of the parameters and of the variables that it captures. -/
 theorem appSame_body (hO : O.Sound) {ps : List Param} {b b' : Expr}
-    (hb : ∀ n env, eval O P n env b = eval O P n env b')
+    (hb : ∀ qa n env, eval_with O qa P true n env b = eval_with O qa P true n env b')
     (hs : inScope (param_ids ps ++ capsOf ps b) b = true)
     (hs' : inScope (param_ids ps ++ capsOf ps b') b' = true)
     (hf : ∀ x ∈ capsOf ps b, occurs_free x (.Lambda ps b) = true)
@@ -134,7 +134,7 @@ theorem appSame_body (hO : O.Sound) {ps : List Param} {b b' : Expr}
     AppSame O P (.ClosureV ps b (capture env (.Lambda ps b)))
       (.ClosureV ps b' (capture env (.Lambda ps b'))) := by
   obtain ⟨tys, V⟩ := env
-  refine .inr ⟨ps, b, _, ps, b', _, rfl, rfl, rfl, rfl, fun n ws r => ?_⟩
+  refine .inr ⟨ps, b, _, ps, b', _, rfl, rfl, rfl, rfl, fun qa n ws r => ?_⟩
   have hv1 : ∀ x ∈ capsOf ps b,
       lookup_var (sort_bindings (trim_vars (.Lambda ps b) [] V)) x = lookup_var V x :=
     fun x hx => Inox.Canon.lookup_sort_trim (hf x hx) V
@@ -144,20 +144,20 @@ theorem appSame_body (hO : O.Sound) {ps : List Param} {b b' : Expr}
   simp only [capture]
   generalize sort_bindings (trim_vars (.Lambda ps b) [] V) = vs1 at hv1
   generalize sort_bindings (trim_vars (.Lambda ps b') [] V) = vs2 at hv2
-  rw [apply, apply]
+  rw [apply_with, apply_with]
   split
   · exact Iff.rfl
   cases hcs : bind_all (param_ids ps) ws with
   | Ok cs =>
     simp only []
     have hk : bkeys cs = param_ids ps := bind_all_keys hcs
-    have h1 := eval_scoped (O := O) (P := P) (n := n - 1) hO hs (tys := tys) (tys' := tys)
+    have h1 := Inox.Scoped.eval_with_scoped (O := O) (qa := qa) (P := P) (n := n - 1) hO hs (tys := tys) (tys' := tys)
       (vs := append_env cs vs1) (vs' := append_env cs V)
       (fun x hx => by rw [← hk] at hx; exact lookup_append_eq hv1 cs x hx) r
-    have h3 := eval_scoped (O := O) (P := P) (n := n - 1) hO hs' (tys := tys) (tys' := tys)
+    have h3 := Inox.Scoped.eval_with_scoped (O := O) (qa := qa) (P := P) (n := n - 1) hO hs' (tys := tys) (tys' := tys)
       (vs := append_env cs V) (vs' := append_env cs vs2)
       (fun x hx => by rw [← hk] at hx; exact (lookup_append_eq hv2 cs x hx).symm) r
-    rw [h1, hb, h3]
+    rw [h1, hb qa, h3]
   | Stuck => simp
   | OutOfFuel => simp
 
@@ -199,10 +199,10 @@ theorem lookup_bound (X : List Binding) : ∀ {ids : List Id} {ws : List Value} 
     · cases h
 
 theorem eval_and_base {env : Env} {n : Int} : ∀ {es : List Expr} {v : Value},
-    eval_and O P n env es = .Ok v → BaseV v
-  | [], v, h => by rw [eval_and] at h; cases h; trivial
+    eval_and_with O qa P true n env es = .Ok v → BaseV v
+  | [], v, h => by rw [eval_and_with] at h; cases h; trivial
   | e :: rest, v, h => by
-    rw [eval_and] at h
+    rw [eval_and_with] at h
     split at h
     · split at h
       · exact eval_and_base h
@@ -211,10 +211,10 @@ theorem eval_and_base {env : Env} {n : Int} : ∀ {es : List Expr} {v : Value},
     · cases h
 
 theorem eval_or_base {env : Env} {n : Int} : ∀ {es : List Expr} {v : Value},
-    eval_or O P n env es = .Ok v → BaseV v
-  | [], v, h => by rw [eval_or] at h; cases h; trivial
+    eval_or_with O qa P true n env es = .Ok v → BaseV v
+  | [], v, h => by rw [eval_or_with] at h; cases h; trivial
   | e :: rest, v, h => by
-    rw [eval_or] at h
+    rw [eval_or_with] at h
     split at h
     · split at h
       · cases h; trivial
@@ -225,17 +225,17 @@ theorem eval_or_base {env : Env} {n : Int} : ∀ {es : List Expr} {v : Value},
 theorem ibRes_eval {ps : List Param} {ws : List Value} {cs : List Binding}
     (hws : ∀ w ∈ ws, BaseV w) (hcs : bind_all (param_ids ps) ws = .Ok cs) {X : List Binding}
     {tys : List TypeBinding} {n : Int} {e : Expr} (he : ibRes ps e = true) {v : Value}
-    (hv : eval O P n (.Env tys (append_env cs X)) e = .Ok v) : BaseV v := by
+    (hv : eval_with O qa P true n (.Env tys (append_env cs X)) e = .Ok v) : BaseV v := by
   cases e <;> simp only [ibRes, reduceCtorEq] at he
   case Variable x =>
     obtain ⟨w, hw, hl⟩ := lookup_bound X hcs x (by simpa using he)
-    rw [eval] at hv
+    rw [eval_with] at hv
     simp only [env_vars, hl, Result.Ok.injEq] at hv
     subst hv; exact hws w hw
-  case And => rw [eval] at hv; exact eval_and_base hv
-  case Or => rw [eval] at hv; exact eval_or_base hv
+  case And => rw [eval_with] at hv; exact eval_and_base hv
+  case Or => rw [eval_with] at hv; exact eval_or_base hv
   all_goals
-    rw [eval] at hv
+    rw [eval_with] at hv
     repeat' (first | (cases hv; done) | (cases hv; trivial) | split at hv)
 
 theorem have_types_baseV (hO : O.Sound) (env : Env) : ∀ {vs : List Value} {Ts : List Ty},
@@ -273,18 +273,18 @@ theorem lamEq_det (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b b' : Ex
   simp only [Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨⟨hr, hT⟩, hb⟩ := h
   obtain ⟨tys, V⟩ := env
-  have hap := fun n ws r => apply_lamRenS (O := O) (P := P) (n := n) hO hr (tys := tys) (V := V)
-    (fun p hp => by simp at hp) ws r
+  have hap := fun qa n ws r => apply_lamRenS (O := O) (qa := qa) (P := P) (n := n) hO hr
+    (tys := tys) (V := V) (fun p hp => by simp at hp) ws r
   have hBT : ∀ T ∈ param_types ps, BaseTy T := fun T hT' => baseTy_of_ibT (hT T hT')
   have hTs : erase_all (O.resolve_all (env_types (capture (.Env tys V) (.Lambda ps b)))
       (param_types ps)) = param_types ps := by
     simp only [capture, env_types]; rw [resolve_all_base hO _ hBT, erase_all_base hBT]
-  have hres : ∀ ws, (∀ w ∈ ws, BaseV w) → ∀ n x,
-      apply O P n (.ClosureV ps b (capture (.Env tys V) (.Lambda ps b))) ws = .Ok x →
+  have hres : ∀ (qa : Question → Bool) ws, (∀ w ∈ ws, BaseV w) → ∀ n x,
+      apply_with O qa P true n (.ClosureV ps b (capture (.Env tys V) (.Lambda ps b))) ws = .Ok x →
         BaseV x := by
-    intro ws hws n x hx
+    intro qa ws hws n x hx
     simp only [capture] at hx
-    rw [apply] at hx
+    rw [apply_with] at hx
     split at hx
     · cases hx
     · split at hx
@@ -305,16 +305,17 @@ theorem lamEq_det (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b b' : Ex
       (param_types ps))
   · simp
   · have hws := have_types_baseV hO noEnv hBT hty
-    by_cases hex : ∃ n x, apply O (.Program fs cs ss is .ExtensionalEquality ft) n
+    by_cases hex : ∃ n x, apply_with O qa (.Program fs cs ss is .ExtensionalEquality ft) true n
         (.ClosureV ps b (capture (.Env tys V) (.Lambda ps b))) ws = .Ok x
     · obtain ⟨n, x, hx⟩ := hex
       have hq := hqa _ _ (det_ext_self (P := .Program fs cs ss is .ExtensionalEquality ft) hO
-        (hres ws hws n x hx))
+        (hres qa ws hws n x hx))
       simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq, Bool.and_eq_true]
-      exact .inr (.inr ⟨n, x, x, ⟨hx, (hap n ws x).1 hx⟩, hq⟩)
+      exact .inr (.inr ⟨n, x, x, ⟨hx, (hap qa n ws x).1 hx⟩, hq⟩)
     · simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq, Bool.and_eq_true,
         decide_eq_false_iff_not]
-      exact .inr (.inl fun n x => ⟨fun h => hex ⟨n, x, h⟩, fun h => hex ⟨n, x, (hap n ws x).2 h⟩⟩)
+      exact .inr (.inl fun n x => ⟨fun h => hex ⟨n, x, h⟩,
+        fun h => hex ⟨n, x, (hap qa n ws x).2 h⟩⟩)
 
 /-- An equality of such lambdas holds. -/
 theorem lamEq_truth (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b b' : Expr}
@@ -409,8 +410,9 @@ theorem bodyRw_spec (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
         · exact Inox.Steps.stepCheck_refines hO hc
       exact revCheck_equiv hP hr hq
     · cases ht) [] p b b' h1
-  refine appSame_body hO (fun n env => ?_) hs hs' ho ho' env
-  rw [← feval_eval hO hP 1000 b hf (asmC noGraph O P), ← feval_eval hO hP 1000 b' hf' (asmC noGraph O P)]
+  refine appSame_body hO (fun qa n env => ?_) hs hs' ho ho' env
+  rw [← feval_eval (qa := qa) hO hP 1000 b hf (asmC noGraph O P),
+    ← feval_eval (qa := qa) hO hP 1000 b' hf' (asmC noGraph O P)]
   exact heq n env (by simp)
 
 theorem ftruth_all_replace {A : Asm} {G : Graph} {m : Int} {env : Env} {t t' : Expr}
@@ -519,16 +521,16 @@ def stepsPartialXL (cs : List Constructor) (ss : List ADTSort) (fns : List FunDe
 section
 variable {O : Oracle} {P : Program}
 
-theorem stepXL_refines (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
+theorem stepXL_refines (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = false → funEq P = false)
     (hfe' : fe = true → funEq P = true) (Fs : List Fact) (s0 : Step) (e e1 : Expr)
     (h : stepXL cs ss fns fe Fs e s0 = some e1) : RefinesT O P Fs e e1 := by
   rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
-  · exact stepX_refines hO hP hfe Fs s0 e e1 h
+  · exact stepX_refines hO hTW hP hfe Fs s0 e e1 h
   · exact refinesT_of_truth (stepL_truth hO hP (fun h => isExt_of_funEq (hfe' h)) s0 _ e e1 h)
 
-theorem stepsApplyXL_refines (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
+theorem stepsApplyXL_refines (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = false → funEq P = false)
     (hfe' : fe = true → funEq P = true) (Fs : List Fact) :
@@ -539,10 +541,10 @@ theorem stepsApplyXL_refines (hO : O.Sound) {fns : List FunDef} {cs : List Const
   | s0 :: steps, e, e', h => by
     simp only [stepsApplyXL] at h
     obtain ⟨e1, h1, h2⟩ := Option.bind_eq_some_iff.mp h
-    exact refinesT_trans hO (stepXL_refines hO hP hfe hfe' Fs s0 e e1 h1)
-      (stepsApplyXL_refines hO hP hfe hfe' Fs steps e1 e' h2)
+    exact refinesT_trans hO (stepXL_refines hO hTW hP hfe hfe' Fs s0 e e1 h1)
+      (stepsApplyXL_refines hO hTW hP hfe hfe' Fs steps e1 e' h2)
 
-theorem stepsPartialXL_refines (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
+theorem stepsPartialXL_refines (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = false → funEq P = false)
     (hfe' : fe = true → funEq P = true) (Fs : List Fact) :
@@ -551,10 +553,10 @@ theorem stepsPartialXL_refines (hO : O.Sound) {fns : List FunDef} {cs : List Con
   | [], e => refinesT_refl
   | s0 :: steps, e => by
     simp only [stepsPartialXL]
-    refine refinesT_trans hO ?_ (stepsPartialXL_refines hO hP hfe hfe' Fs steps _)
+    refine refinesT_trans hO ?_ (stepsPartialXL_refines hO hTW hP hfe hfe' Fs steps _)
     cases h : stepXL cs ss fns fe Fs e s0 with
     | none => exact refinesT_refl
-    | some e1 => exact stepXL_refines hO hP hfe hfe' Fs s0 e e1 h
+    | some e1 => exact stepXL_refines hO hTW hP hfe hfe' Fs s0 e e1 h
 
 end
 

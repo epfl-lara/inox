@@ -1,12 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Applications
-import Inox.Intended
+import Inox.IntendedClass
 
 /-!
 # The theorem of the input with the oracle of the semantics
 
 `no_input_solution` holds of any oracle that answers as the semantics defines (`O.Sound`), alike
-on equivalent values (`O.Respects`) and `true` only to well-founded questions (`O.TypingWF`).
+on equivalent values (`O.Respects`) and `true` only to determined questions (`O.TypingWF`).
 The oracle of the semantics (`Oracle.intended`) has the three, so the theorem holds of it with no
 hypothesis on the oracle; and a sound oracle gives each well-founded question the answer that it
 gives (`Oracle.Sound.answer_intended`).
@@ -32,10 +32,14 @@ theorem no_input_solution_intended (sound : LogosSound) (hty : Inox.Extend.Logos
     {sk ms gd : Bool} (hR : readInput certificate sk ms gd = .ok R)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L)) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped Oracle.intended { R with interps := is } →
-      ∀ vs, ¬ InputSolution Oracle.intended { R with interps := is } vs := fun is hit =>
-  no_input_solution sound Oracle.intended_sound Oracle.intended_respects hty hAccept hr hcheck
-    htrust hsrc L hreached hplain hR hlink htyped hft hfnT hinst (Oracle.intended_typingWF _) is hit
-    (Oracle.intended_typingWF _)
+    ∀ (is : List Interpretation), InputRead.InterpsTyped Oracle.intended.extVariant { R with interps := is } →
+      ∀ vs, ¬ InputSolution Oracle.intended.extVariant { R with interps := is } vs := fun is hit =>
+  no_input_solution sound
+    (Oracle.extVariant_sound Oracle.intended_sound (Oracle.intended_typingWF R.program))
+    (Oracle.extVariant_extCoherent (Oracle.intended_typingWF R.program))
+    (Oracle.extVariant_respects Oracle.intended_respects) hty hAccept hr hcheck
+    htrust hsrc L hreached hplain hR hlink htyped hft hfnT hinst
+    (Oracle.extVariant_typingWF (Oracle.intended_typingWF _)) is hit
+    (Oracle.extVariant_typingWF (Oracle.intended_typingWF _))
 
 end Inox.Joined

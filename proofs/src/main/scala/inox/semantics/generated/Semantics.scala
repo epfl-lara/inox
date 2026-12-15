@@ -382,7 +382,7 @@ object Semantics {
           })
       })
 
-    def call(v_P: Program, fuel: BigInt, f: Id, tps: List[Type], tenv: List[TypeBinding], vs: List[Value]): Result[Value] =
+    def call(v_P: Program, guarded: Boolean, fuel: BigInt, f: Id, tps: List[Type], tenv: List[TypeBinding], vs: List[Value]): Result[Value] =
       (if ((fuel <= BigInt(0))) {
         OutOfFuel()
       } else {
@@ -390,7 +390,7 @@ object Semantics {
           case Program(fs, _, _, _, _, _) => lookup_fun(fs, f) match {
               case Ok(fd) => ((fd) match {
                 case FunDef(_, tparams, params, body) => bind_all(params, vs) match {
-                    case Ok(bs) => eval(v_P, (fuel - BigInt(1)), Env(bind_types(tparams, tps, tenv), bs), body)
+                    case Ok(bs) => eval(v_P, guarded, (fuel - BigInt(1)), Env(bind_types(tparams, tps, tenv), bs), body)
                     case Stuck() => Stuck()
                     case OutOfFuel() => OutOfFuel()
                   }
@@ -401,11 +401,11 @@ object Semantics {
         })
       })
 
-    def eval(v_P: Program, fuel: BigInt, env: Env, e: Expr): Result[Value] = e match {
+    def eval(v_P: Program, guarded: Boolean, fuel: BigInt, env: Env, e: Expr): Result[Value] = e match {
       case Assume(pred, body) =>
-        eval_bool(v_P, fuel, env, pred) match {
+        eval_bool(v_P, guarded, fuel, env, pred) match {
           case Ok(b) => (if (b) {
-            eval(v_P, fuel, env, body)
+            eval(v_P, guarded, fuel, env, body)
           } else {
             Stuck()
           })
@@ -415,15 +415,15 @@ object Semantics {
       case Variable(x) =>
         lookup_var(env_vars(env), x)
       case Let(x, value, body) =>
-        eval(v_P, fuel, env, value) match {
-          case Ok(v) => eval(v_P, fuel, env_bind(env, x, v), body)
+        eval(v_P, guarded, fuel, env, value) match {
+          case Ok(v) => eval(v_P, guarded, fuel, env_bind(env, x, v), body)
           case Stuck() => Stuck()
           case OutOfFuel() => OutOfFuel()
         }
       case Application(callee, args) =>
-        eval(v_P, fuel, env, callee) match {
-          case Ok(f) => eval_list(v_P, fuel, env, args) match {
-            case Ok(vs) => apply(v_P, fuel, f, vs)
+        eval(v_P, guarded, fuel, env, callee) match {
+          case Ok(f) => eval_list(v_P, guarded, fuel, env, args) match {
+            case Ok(vs) => apply(v_P, guarded, fuel, f, vs)
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
           }
@@ -435,7 +435,7 @@ object Semantics {
       case Forall(params, body) =>
         Ok(PropV(e, capture(env, e)))
       case UninterpretedCall(f, tps, args) =>
-        eval_list(v_P, fuel, env, args) match {
+        eval_list(v_P, guarded, fuel, env, args) match {
           case Ok(vs) => (if ((fuel <= BigInt(0))) {
             OutOfFuel()
           } else {
@@ -443,7 +443,7 @@ object Semantics {
               case Program(_, _, _, is, _, _) => lookup_interpretation(is, f, resolve_all(env_types(env), tps)) match {
                   case Ok(i) => ((i) match {
                     case Interpretation(_, _, params, body) => bind_all(params, vs) match {
-                        case Ok(bs) => eval(v_P, (fuel - BigInt(1)), Env(Nil(), bs), body)
+                        case Ok(bs) => eval(v_P, guarded, (fuel - BigInt(1)), Env(Nil(), bs), body)
                         case Stuck() => Stuck()
                         case OutOfFuel() => OutOfFuel()
                       }
@@ -459,17 +459,17 @@ object Semantics {
       case Error() =>
         Stuck()
       case FunctionInvocation(f, tps, args) =>
-        eval_list(v_P, fuel, env, args) match {
-          case Ok(vs) => call(v_P, fuel, f, tps, env_types(env), vs)
+        eval_list(v_P, guarded, fuel, env, args) match {
+          case Ok(vs) => call(v_P, guarded, fuel, f, tps, env_types(env), vs)
           case Stuck() => Stuck()
           case OutOfFuel() => OutOfFuel()
         }
       case IfExpr(cond, thenn, elze) =>
-        eval_bool(v_P, fuel, env, cond) match {
+        eval_bool(v_P, guarded, fuel, env, cond) match {
           case Ok(b) => (if (b) {
-            eval(v_P, fuel, env, thenn)
+            eval(v_P, guarded, fuel, env, thenn)
           } else {
-            eval(v_P, fuel, env, elze)
+            eval(v_P, guarded, fuel, env, elze)
           })
           case Stuck() => Stuck()
           case OutOfFuel() => OutOfFuel()
@@ -501,13 +501,13 @@ object Semantics {
       case RoundTowardZero() =>
         Ok(RoundingModeV(RTZ()))
       case ADT(c, tps, args) =>
-        eval_list(v_P, fuel, env, args) match {
-          case Ok(vs) => construct(v_P, fuel, env, c, tps, vs)
+        eval_list(v_P, guarded, fuel, env, args) match {
+          case Ok(vs) => construct(v_P, guarded, fuel, env, c, tps, vs)
           case Stuck() => Stuck()
           case OutOfFuel() => OutOfFuel()
         }
       case IsConstructor(adt, c) =>
-        eval(v_P, fuel, env, adt) match {
+        eval(v_P, guarded, fuel, env, adt) match {
           case Ok(v) => ((v) match {
             case ADTV(d, _, _) => Ok(BoolV((c == d)))
             case _ => Stuck()
@@ -516,7 +516,7 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case ADTSelector(adt, sel) =>
-        eval(v_P, fuel, env, adt) match {
+        eval(v_P, guarded, fuel, env, adt) match {
           case Ok(v) => ((v) match {
             case ADTV(c, _, vs) => ((v_P) match {
                 case Program(_, cs, _, _, _, _) => lookup_ctor(cs, c) match {
@@ -533,8 +533,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case Equals(lhs, rhs) =>
-        eval(v_P, fuel, env, lhs) match {
-          case Ok(a) => eval(v_P, fuel, env, rhs) match {
+        eval(v_P, guarded, fuel, env, lhs) match {
+          case Ok(a) => eval(v_P, guarded, fuel, env, rhs) match {
             case Ok(b) => value_eq(v_P, fuel, a, b) match {
               case Ok(same) => Ok(BoolV(same))
               case Stuck() => Stuck()
@@ -547,13 +547,13 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case And(es) =>
-        eval_and(v_P, fuel, env, es)
+        eval_and(v_P, guarded, fuel, env, es)
       case Or(es) =>
-        eval_or(v_P, fuel, env, es)
+        eval_or(v_P, guarded, fuel, env, es)
       case Implies(lhs, rhs) =>
-        eval_bool(v_P, fuel, env, lhs) match {
+        eval_bool(v_P, guarded, fuel, env, lhs) match {
           case Ok(a) => (if (a) {
-            eval_bool(v_P, fuel, env, rhs) match {
+            eval_bool(v_P, guarded, fuel, env, rhs) match {
               case Ok(b) => Ok(BoolV(b))
               case Stuck() => Stuck()
               case OutOfFuel() => OutOfFuel()
@@ -565,14 +565,14 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case Not(expr) =>
-        eval_bool(v_P, fuel, env, expr) match {
+        eval_bool(v_P, guarded, fuel, env, expr) match {
           case Ok(a) => Ok(BoolV(!(a)))
           case Stuck() => Stuck()
           case OutOfFuel() => OutOfFuel()
         }
       case StringConcat(lhs, rhs) =>
-        eval_string(v_P, fuel, env, lhs) match {
-          case Ok(a) => eval_string(v_P, fuel, env, rhs) match {
+        eval_string(v_P, guarded, fuel, env, lhs) match {
+          case Ok(a) => eval_string(v_P, guarded, fuel, env, rhs) match {
             case Ok(b) => Ok(StringV(append_chars(a, b)))
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
@@ -581,9 +581,9 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case SubString(expr, start, end) =>
-        eval_string(v_P, fuel, env, expr) match {
-          case Ok(cs) => eval_int(v_P, fuel, env, start) match {
-            case Ok(b) => eval_int(v_P, fuel, env, end) match {
+        eval_string(v_P, guarded, fuel, env, expr) match {
+          case Ok(cs) => eval_int(v_P, guarded, fuel, env, start) match {
+            case Ok(b) => eval_int(v_P, guarded, fuel, env, end) match {
               case Ok(c) => (if (((b < BigInt(0)) || (c <= b))) {
                 Ok(StringV(Nil()))
               } else {
@@ -599,14 +599,14 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case StringLength(expr) =>
-        eval_string(v_P, fuel, env, expr) match {
+        eval_string(v_P, guarded, fuel, env, expr) match {
           case Ok(cs) => Ok(IntV(length(cs)))
           case Stuck() => Stuck()
           case OutOfFuel() => OutOfFuel()
         }
       case Plus(lhs, rhs) =>
-        eval(v_P, fuel, env, lhs) match {
-          case Ok(a) => eval(v_P, fuel, env, rhs) match {
+        eval(v_P, guarded, fuel, env, lhs) match {
+          case Ok(a) => eval(v_P, guarded, fuel, env, rhs) match {
             case Ok(b) => arith_plus(a, b)
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
@@ -615,8 +615,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case Minus(lhs, rhs) =>
-        eval(v_P, fuel, env, lhs) match {
-          case Ok(a) => eval(v_P, fuel, env, rhs) match {
+        eval(v_P, guarded, fuel, env, lhs) match {
+          case Ok(a) => eval(v_P, guarded, fuel, env, rhs) match {
             case Ok(b) => arith_minus(a, b)
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
@@ -625,14 +625,14 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case UMinus(expr) =>
-        eval(v_P, fuel, env, expr) match {
+        eval(v_P, guarded, fuel, env, expr) match {
           case Ok(a) => arith_neg(a)
           case Stuck() => Stuck()
           case OutOfFuel() => OutOfFuel()
         }
       case Times(lhs, rhs) =>
-        eval(v_P, fuel, env, lhs) match {
-          case Ok(a) => eval(v_P, fuel, env, rhs) match {
+        eval(v_P, guarded, fuel, env, lhs) match {
+          case Ok(a) => eval(v_P, guarded, fuel, env, rhs) match {
             case Ok(b) => arith_times(a, b)
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
@@ -641,8 +641,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case Division(lhs, rhs) =>
-        eval(v_P, fuel, env, lhs) match {
-          case Ok(a) => eval(v_P, fuel, env, rhs) match {
+        eval(v_P, guarded, fuel, env, lhs) match {
+          case Ok(a) => eval(v_P, guarded, fuel, env, rhs) match {
             case Ok(b) => arith_div(a, b)
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
@@ -651,8 +651,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case Remainder(lhs, rhs) =>
-        eval(v_P, fuel, env, lhs) match {
-          case Ok(a) => eval(v_P, fuel, env, rhs) match {
+        eval(v_P, guarded, fuel, env, lhs) match {
+          case Ok(a) => eval(v_P, guarded, fuel, env, rhs) match {
             case Ok(b) => arith_rem(a, b)
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
@@ -661,8 +661,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case Modulo(lhs, rhs) =>
-        eval(v_P, fuel, env, lhs) match {
-          case Ok(a) => eval(v_P, fuel, env, rhs) match {
+        eval(v_P, guarded, fuel, env, lhs) match {
+          case Ok(a) => eval(v_P, guarded, fuel, env, rhs) match {
             case Ok(b) => arith_mod(a, b)
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
@@ -671,8 +671,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case LessThan(lhs, rhs) =>
-        eval(v_P, fuel, env, lhs) match {
-          case Ok(a) => eval(v_P, fuel, env, rhs) match {
+        eval(v_P, guarded, fuel, env, lhs) match {
+          case Ok(a) => eval(v_P, guarded, fuel, env, rhs) match {
             case Ok(b) => arith_lt(a, b) match {
               case Ok(r) => Ok(BoolV(r))
               case Stuck() => Stuck()
@@ -685,8 +685,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case GreaterThan(lhs, rhs) =>
-        eval(v_P, fuel, env, lhs) match {
-          case Ok(a) => eval(v_P, fuel, env, rhs) match {
+        eval(v_P, guarded, fuel, env, lhs) match {
+          case Ok(a) => eval(v_P, guarded, fuel, env, rhs) match {
             case Ok(b) => arith_lt(b, a) match {
               case Ok(r) => Ok(BoolV(r))
               case Stuck() => Stuck()
@@ -699,8 +699,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case LessEquals(lhs, rhs) =>
-        eval(v_P, fuel, env, lhs) match {
-          case Ok(a) => eval(v_P, fuel, env, rhs) match {
+        eval(v_P, guarded, fuel, env, lhs) match {
+          case Ok(a) => eval(v_P, guarded, fuel, env, rhs) match {
             case Ok(b) => arith_le(a, b) match {
               case Ok(r) => Ok(BoolV(r))
               case Stuck() => Stuck()
@@ -713,8 +713,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case GreaterEquals(lhs, rhs) =>
-        eval(v_P, fuel, env, lhs) match {
-          case Ok(a) => eval(v_P, fuel, env, rhs) match {
+        eval(v_P, guarded, fuel, env, lhs) match {
+          case Ok(a) => eval(v_P, guarded, fuel, env, rhs) match {
             case Ok(b) => arith_le(b, a) match {
               case Ok(r) => Ok(BoolV(r))
               case Stuck() => Stuck()
@@ -727,7 +727,7 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case BVNot(expr) =>
-        eval(v_P, fuel, env, expr) match {
+        eval(v_P, guarded, fuel, env, expr) match {
           case Ok(a) => ((a) match {
             case BVV(s, w, x) => Ok(BVV(s, w, ((pow2(w) - BigInt(1)) - x)))
             case _ => Stuck()
@@ -736,8 +736,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case BVAnd(lhs, rhs) =>
-        eval(v_P, fuel, env, lhs) match {
-          case Ok(a) => eval(v_P, fuel, env, rhs) match {
+        eval(v_P, guarded, fuel, env, lhs) match {
+          case Ok(a) => eval(v_P, guarded, fuel, env, rhs) match {
             case Ok(b) => bv_binary(AndOp(), a, b)
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
@@ -746,8 +746,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case BVOr(lhs, rhs) =>
-        eval(v_P, fuel, env, lhs) match {
-          case Ok(a) => eval(v_P, fuel, env, rhs) match {
+        eval(v_P, guarded, fuel, env, lhs) match {
+          case Ok(a) => eval(v_P, guarded, fuel, env, rhs) match {
             case Ok(b) => bv_binary(OrOp(), a, b)
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
@@ -756,8 +756,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case BVXor(lhs, rhs) =>
-        eval(v_P, fuel, env, lhs) match {
-          case Ok(a) => eval(v_P, fuel, env, rhs) match {
+        eval(v_P, guarded, fuel, env, lhs) match {
+          case Ok(a) => eval(v_P, guarded, fuel, env, rhs) match {
             case Ok(b) => bv_binary(XorOp(), a, b)
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
@@ -766,8 +766,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case BVShiftLeft(lhs, rhs) =>
-        eval(v_P, fuel, env, lhs) match {
-          case Ok(a) => eval(v_P, fuel, env, rhs) match {
+        eval(v_P, guarded, fuel, env, lhs) match {
+          case Ok(a) => eval(v_P, guarded, fuel, env, rhs) match {
             case Ok(b) => bv_binary(ShiftLeftOp(), a, b)
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
@@ -776,8 +776,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case BVAShiftRight(lhs, rhs) =>
-        eval(v_P, fuel, env, lhs) match {
-          case Ok(a) => eval(v_P, fuel, env, rhs) match {
+        eval(v_P, guarded, fuel, env, lhs) match {
+          case Ok(a) => eval(v_P, guarded, fuel, env, rhs) match {
             case Ok(b) => bv_binary(AShiftRightOp(), a, b)
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
@@ -786,8 +786,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case BVLShiftRight(lhs, rhs) =>
-        eval(v_P, fuel, env, lhs) match {
-          case Ok(a) => eval(v_P, fuel, env, rhs) match {
+        eval(v_P, guarded, fuel, env, lhs) match {
+          case Ok(a) => eval(v_P, guarded, fuel, env, rhs) match {
             case Ok(b) => bv_binary(LShiftRightOp(), a, b)
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
@@ -796,19 +796,19 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case BVNarrowingCast(expr, w) =>
-        eval(v_P, fuel, env, expr) match {
+        eval(v_P, guarded, fuel, env, expr) match {
           case Ok(a) => bv_cast(a, w)
           case Stuck() => Stuck()
           case OutOfFuel() => OutOfFuel()
         }
       case BVWideningCast(expr, w) =>
-        eval(v_P, fuel, env, expr) match {
+        eval(v_P, guarded, fuel, env, expr) match {
           case Ok(a) => bv_cast(a, w)
           case Stuck() => Stuck()
           case OutOfFuel() => OutOfFuel()
         }
       case BVUnsignedToSigned(expr) =>
-        eval(v_P, fuel, env, expr) match {
+        eval(v_P, guarded, fuel, env, expr) match {
           case Ok(a) => ((a) match {
             case BVV(false, w, x) => Ok(BVV(true, w, x))
             case _ => Stuck()
@@ -817,7 +817,7 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case BVSignedToUnsigned(expr) =>
-        eval(v_P, fuel, env, expr) match {
+        eval(v_P, guarded, fuel, env, expr) match {
           case Ok(a) => ((a) match {
             case BVV(true, w, x) => Ok(BVV(false, w, x))
             case _ => Stuck()
@@ -826,7 +826,7 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case BVToInt(expr) =>
-        eval(v_P, fuel, env, expr) match {
+        eval(v_P, guarded, fuel, env, expr) match {
           case Ok(a) => ((a) match {
             case BVV(s, w, x) => Ok(IntV(bv_int(s, w, x)))
             case _ => Stuck()
@@ -835,14 +835,14 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case IntToBV(w, s, expr) =>
-        eval_int(v_P, fuel, env, expr) match {
+        eval_int(v_P, guarded, fuel, env, expr) match {
           case Ok(i) => Ok(bv(s, w, i))
           case Stuck() => Stuck()
           case OutOfFuel() => OutOfFuel()
         }
       case FPEquals(lhs, rhs) =>
-        eval(v_P, fuel, env, lhs) match {
-          case Ok(a) => eval(v_P, fuel, env, rhs) match {
+        eval(v_P, guarded, fuel, env, lhs) match {
+          case Ok(a) => eval(v_P, guarded, fuel, env, rhs) match {
             case Ok(b) => fp_rel(FPEqRel(), a, b)
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
@@ -851,9 +851,9 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case FPAdd(rm, lhs, rhs) =>
-        eval_rm(v_P, fuel, env, rm) match {
-          case Ok(m) => eval(v_P, fuel, env, lhs) match {
-            case Ok(a) => eval(v_P, fuel, env, rhs) match {
+        eval_rm(v_P, guarded, fuel, env, rm) match {
+          case Ok(m) => eval(v_P, guarded, fuel, env, lhs) match {
+            case Ok(a) => eval(v_P, guarded, fuel, env, rhs) match {
               case Ok(b) => fp_binary(FPAddOp(), m, a, b)
               case Stuck() => Stuck()
               case OutOfFuel() => OutOfFuel()
@@ -865,9 +865,9 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case FPSub(rm, lhs, rhs) =>
-        eval_rm(v_P, fuel, env, rm) match {
-          case Ok(m) => eval(v_P, fuel, env, lhs) match {
-            case Ok(a) => eval(v_P, fuel, env, rhs) match {
+        eval_rm(v_P, guarded, fuel, env, rm) match {
+          case Ok(m) => eval(v_P, guarded, fuel, env, lhs) match {
+            case Ok(a) => eval(v_P, guarded, fuel, env, rhs) match {
               case Ok(b) => fp_binary(FPSubOp(), m, a, b)
               case Stuck() => Stuck()
               case OutOfFuel() => OutOfFuel()
@@ -879,7 +879,7 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case FPUMinus(expr) =>
-        eval(v_P, fuel, env, expr) match {
+        eval(v_P, guarded, fuel, env, expr) match {
           case Ok(a) => ((a) match {
             case FPV(e, s, x) => Ok(FPV(e, s, fp_neg(e, s, x)))
             case _ => Stuck()
@@ -888,10 +888,10 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case FPFMA(rm, e1, e2, e3) =>
-        eval_rm(v_P, fuel, env, rm) match {
-          case Ok(m) => eval(v_P, fuel, env, e1) match {
-            case Ok(a) => eval(v_P, fuel, env, e2) match {
-              case Ok(b) => eval(v_P, fuel, env, e3) match {
+        eval_rm(v_P, guarded, fuel, env, rm) match {
+          case Ok(m) => eval(v_P, guarded, fuel, env, e1) match {
+            case Ok(a) => eval(v_P, guarded, fuel, env, e2) match {
+              case Ok(b) => eval(v_P, guarded, fuel, env, e3) match {
                 case Ok(c) => ((a) match {
                   case FPV(e, s, x) => ((b) match {
                       case FPV(e2, s2, y) => ((c) match {
@@ -919,9 +919,9 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case FPMul(rm, lhs, rhs) =>
-        eval_rm(v_P, fuel, env, rm) match {
-          case Ok(m) => eval(v_P, fuel, env, lhs) match {
-            case Ok(a) => eval(v_P, fuel, env, rhs) match {
+        eval_rm(v_P, guarded, fuel, env, rm) match {
+          case Ok(m) => eval(v_P, guarded, fuel, env, lhs) match {
+            case Ok(a) => eval(v_P, guarded, fuel, env, rhs) match {
               case Ok(b) => fp_binary(FPMulOp(), m, a, b)
               case Stuck() => Stuck()
               case OutOfFuel() => OutOfFuel()
@@ -933,9 +933,9 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case FPDiv(rm, lhs, rhs) =>
-        eval_rm(v_P, fuel, env, rm) match {
-          case Ok(m) => eval(v_P, fuel, env, lhs) match {
-            case Ok(a) => eval(v_P, fuel, env, rhs) match {
+        eval_rm(v_P, guarded, fuel, env, rm) match {
+          case Ok(m) => eval(v_P, guarded, fuel, env, lhs) match {
+            case Ok(a) => eval(v_P, guarded, fuel, env, rhs) match {
               case Ok(b) => fp_binary(FPDivOp(), m, a, b)
               case Stuck() => Stuck()
               case OutOfFuel() => OutOfFuel()
@@ -947,7 +947,7 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case FPAbs(expr) =>
-        eval(v_P, fuel, env, expr) match {
+        eval(v_P, guarded, fuel, env, expr) match {
           case Ok(a) => ((a) match {
             case FPV(e, s, x) => Ok(FPV(e, s, fp_abs(e, s, x)))
             case _ => Stuck()
@@ -956,8 +956,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case FPMax(lhs, rhs) =>
-        eval(v_P, fuel, env, lhs) match {
-          case Ok(a) => eval(v_P, fuel, env, rhs) match {
+        eval(v_P, guarded, fuel, env, lhs) match {
+          case Ok(a) => eval(v_P, guarded, fuel, env, rhs) match {
             case Ok(b) => fp_binary(FPMaxOp(), RNE(), a, b)
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
@@ -966,8 +966,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case FPMin(lhs, rhs) =>
-        eval(v_P, fuel, env, lhs) match {
-          case Ok(a) => eval(v_P, fuel, env, rhs) match {
+        eval(v_P, guarded, fuel, env, lhs) match {
+          case Ok(a) => eval(v_P, guarded, fuel, env, rhs) match {
             case Ok(b) => fp_binary(FPMinOp(), RNE(), a, b)
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
@@ -976,8 +976,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case FPRound(rm, expr) =>
-        eval_rm(v_P, fuel, env, rm) match {
-          case Ok(m) => eval(v_P, fuel, env, expr) match {
+        eval_rm(v_P, guarded, fuel, env, rm) match {
+          case Ok(m) => eval(v_P, guarded, fuel, env, expr) match {
             case Ok(a) => ((a) match {
               case FPV(e, s, x) => Ok(FPV(e, s, fp_round_integral(m, e, s, x)))
               case _ => Stuck()
@@ -989,8 +989,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case Sqrt(rm, expr) =>
-        eval_rm(v_P, fuel, env, rm) match {
-          case Ok(m) => eval(v_P, fuel, env, expr) match {
+        eval_rm(v_P, guarded, fuel, env, rm) match {
+          case Ok(m) => eval(v_P, guarded, fuel, env, expr) match {
             case Ok(a) => ((a) match {
               case FPV(e, s, x) => Ok(FPV(e, s, fp_sqrt(m, e, s, x)))
               case _ => Stuck()
@@ -1002,8 +1002,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case FPCast(e, s, rm, expr) =>
-        eval_rm(v_P, fuel, env, rm) match {
-          case Ok(m) => eval(v_P, fuel, env, expr) match {
+        eval_rm(v_P, guarded, fuel, env, rm) match {
+          case Ok(m) => eval(v_P, guarded, fuel, env, expr) match {
             case Ok(a) => fp_cast(m, e, s, a) match {
               case Ok(x) => Ok(FPV(e, s, x))
               case Stuck() => Stuck()
@@ -1016,7 +1016,7 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case FPFromBinary(e, s, expr) =>
-        eval(v_P, fuel, env, expr) match {
+        eval(v_P, guarded, fuel, env, expr) match {
           case Ok(a) => ((a) match {
             case BVV(_, w, x) => (if ((w == (e + s))) {
                 Ok(FPV(e, s, fp_canonical(e, s, x)))
@@ -1029,8 +1029,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case FPToBV(w, sg, rm, expr) =>
-        eval_rm(v_P, fuel, env, rm) match {
-          case Ok(m) => eval(v_P, fuel, env, expr) match {
+        eval_rm(v_P, guarded, fuel, env, rm) match {
+          case Ok(m) => eval(v_P, guarded, fuel, env, expr) match {
             case Ok(a) => ((a) match {
               case FPV(e, s, x) => {
                   val lo = (if (sg) {
@@ -1054,7 +1054,7 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case FPToReal(expr) =>
-        eval(v_P, fuel, env, expr) match {
+        eval(v_P, guarded, fuel, env, expr) match {
           case Ok(a) => ((a) match {
             case FPV(e, s, x) => (if ((fp_nan(e, s, x) || fp_inf(e, s, x))) {
                 Stuck()
@@ -1069,8 +1069,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case FPLessThan(lhs, rhs) =>
-        eval(v_P, fuel, env, lhs) match {
-          case Ok(a) => eval(v_P, fuel, env, rhs) match {
+        eval(v_P, guarded, fuel, env, lhs) match {
+          case Ok(a) => eval(v_P, guarded, fuel, env, rhs) match {
             case Ok(b) => fp_rel(FPLtRel(), a, b)
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
@@ -1079,8 +1079,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case FPGreaterThan(lhs, rhs) =>
-        eval(v_P, fuel, env, lhs) match {
-          case Ok(a) => eval(v_P, fuel, env, rhs) match {
+        eval(v_P, guarded, fuel, env, lhs) match {
+          case Ok(a) => eval(v_P, guarded, fuel, env, rhs) match {
             case Ok(b) => fp_rel(FPLtRel(), b, a)
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
@@ -1089,8 +1089,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case FPLessEquals(lhs, rhs) =>
-        eval(v_P, fuel, env, lhs) match {
-          case Ok(a) => eval(v_P, fuel, env, rhs) match {
+        eval(v_P, guarded, fuel, env, lhs) match {
+          case Ok(a) => eval(v_P, guarded, fuel, env, rhs) match {
             case Ok(b) => fp_rel(FPLeRel(), a, b)
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
@@ -1099,8 +1099,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case FPGreaterEquals(lhs, rhs) =>
-        eval(v_P, fuel, env, lhs) match {
-          case Ok(a) => eval(v_P, fuel, env, rhs) match {
+        eval(v_P, guarded, fuel, env, lhs) match {
+          case Ok(a) => eval(v_P, guarded, fuel, env, rhs) match {
             case Ok(b) => fp_rel(FPLeRel(), b, a)
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
@@ -1109,55 +1109,55 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case FPIsZero(expr) =>
-        eval(v_P, fuel, env, expr) match {
+        eval(v_P, guarded, fuel, env, expr) match {
           case Ok(a) => fp_class(ZeroClass(), a)
           case Stuck() => Stuck()
           case OutOfFuel() => OutOfFuel()
         }
       case FPIsInfinite(expr) =>
-        eval(v_P, fuel, env, expr) match {
+        eval(v_P, guarded, fuel, env, expr) match {
           case Ok(a) => fp_class(InfiniteClass(), a)
           case Stuck() => Stuck()
           case OutOfFuel() => OutOfFuel()
         }
       case FPIsNaN(expr) =>
-        eval(v_P, fuel, env, expr) match {
+        eval(v_P, guarded, fuel, env, expr) match {
           case Ok(a) => fp_class(NaNClass(), a)
           case Stuck() => Stuck()
           case OutOfFuel() => OutOfFuel()
         }
       case FPIsNegative(expr) =>
-        eval(v_P, fuel, env, expr) match {
+        eval(v_P, guarded, fuel, env, expr) match {
           case Ok(a) => fp_class(NegativeClass(), a)
           case Stuck() => Stuck()
           case OutOfFuel() => OutOfFuel()
         }
       case FPIsPositive(expr) =>
-        eval(v_P, fuel, env, expr) match {
+        eval(v_P, guarded, fuel, env, expr) match {
           case Ok(a) => fp_class(PositiveClass(), a)
           case Stuck() => Stuck()
           case OutOfFuel() => OutOfFuel()
         }
       case FPIsNormal(expr) =>
-        eval(v_P, fuel, env, expr) match {
+        eval(v_P, guarded, fuel, env, expr) match {
           case Ok(a) => fp_class(NormalClass(), a)
           case Stuck() => Stuck()
           case OutOfFuel() => OutOfFuel()
         }
       case FPIsSubnormal(expr) =>
-        eval(v_P, fuel, env, expr) match {
+        eval(v_P, guarded, fuel, env, expr) match {
           case Ok(a) => fp_class(SubnormalClass(), a)
           case Stuck() => Stuck()
           case OutOfFuel() => OutOfFuel()
         }
       case Tuple(es) =>
-        eval_list(v_P, fuel, env, es) match {
+        eval_list(v_P, guarded, fuel, env, es) match {
           case Ok(vs) => Ok(TupleV(vs))
           case Stuck() => Stuck()
           case OutOfFuel() => OutOfFuel()
         }
       case TupleSelect(tuple, i) =>
-        eval(v_P, fuel, env, tuple) match {
+        eval(v_P, guarded, fuel, env, tuple) match {
           case Ok(t) => ((t) match {
             case TupleV(vs) => nth(vs, i)
             case _ => Stuck()
@@ -1166,7 +1166,7 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case FiniteSet(es, base) =>
-        eval_list(v_P, fuel, env, es) match {
+        eval_list(v_P, guarded, fuel, env, es) match {
           case Ok(vs) => set_insert_all(v_P, fuel, Nil(), vs) match {
             case Ok(xs) => Ok(SetV(resolve(env_types(env), base), xs))
             case Stuck() => Stuck()
@@ -1176,8 +1176,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case SetAdd(set, elem) =>
-        eval_set(v_P, fuel, env, set) match {
-          case Ok(s) => eval(v_P, fuel, env, elem) match {
+        eval_set(v_P, guarded, fuel, env, set) match {
+          case Ok(s) => eval(v_P, guarded, fuel, env, elem) match {
             case Ok(v) => set_insert(v_P, fuel, set_elems(s), v) match {
               case Ok(ys) => Ok(set_with(s, ys))
               case Stuck() => Stuck()
@@ -1190,8 +1190,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case ElementOfSet(elem, set) =>
-        eval(v_P, fuel, env, elem) match {
-          case Ok(v) => eval_set(v_P, fuel, env, set) match {
+        eval(v_P, guarded, fuel, env, elem) match {
+          case Ok(v) => eval_set(v_P, guarded, fuel, env, set) match {
             case Ok(s) => set_contains(v_P, fuel, set_elems(s), v) match {
               case Ok(in) => Ok(BoolV(in))
               case Stuck() => Stuck()
@@ -1204,8 +1204,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case SubsetOf(lhs, rhs) =>
-        eval_set(v_P, fuel, env, lhs) match {
-          case Ok(s) => eval_set(v_P, fuel, env, rhs) match {
+        eval_set(v_P, guarded, fuel, env, lhs) match {
+          case Ok(s) => eval_set(v_P, guarded, fuel, env, rhs) match {
             case Ok(u) => subset(v_P, fuel, set_elems(s), set_elems(u)) match {
               case Ok(sub) => Ok(BoolV(sub))
               case Stuck() => Stuck()
@@ -1218,8 +1218,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case SetIntersection(lhs, rhs) =>
-        eval_set(v_P, fuel, env, lhs) match {
-          case Ok(s) => eval_set(v_P, fuel, env, rhs) match {
+        eval_set(v_P, guarded, fuel, env, lhs) match {
+          case Ok(s) => eval_set(v_P, guarded, fuel, env, rhs) match {
             case Ok(u) => set_filter(v_P, fuel, set_elems(s), set_elems(u), true) match {
               case Ok(zs) => Ok(set_with(s, zs))
               case Stuck() => Stuck()
@@ -1232,8 +1232,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case SetUnion(lhs, rhs) =>
-        eval_set(v_P, fuel, env, lhs) match {
-          case Ok(s) => eval_set(v_P, fuel, env, rhs) match {
+        eval_set(v_P, guarded, fuel, env, lhs) match {
+          case Ok(s) => eval_set(v_P, guarded, fuel, env, rhs) match {
             case Ok(u) => set_insert_all(v_P, fuel, set_elems(s), set_elems(u)) match {
               case Ok(zs) => Ok(set_with(s, zs))
               case Stuck() => Stuck()
@@ -1246,8 +1246,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case SetDifference(lhs, rhs) =>
-        eval_set(v_P, fuel, env, lhs) match {
-          case Ok(s) => eval_set(v_P, fuel, env, rhs) match {
+        eval_set(v_P, guarded, fuel, env, lhs) match {
+          case Ok(s) => eval_set(v_P, guarded, fuel, env, rhs) match {
             case Ok(u) => set_filter(v_P, fuel, set_elems(s), set_elems(u), false) match {
               case Ok(zs) => Ok(set_with(s, zs))
               case Stuck() => Stuck()
@@ -1260,14 +1260,14 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case FiniteBag(es, base) =>
-        eval_bag_entries(v_P, fuel, env, Nil(), es) match {
+        eval_bag_entries(v_P, guarded, fuel, env, Nil(), es) match {
           case Ok(xs) => Ok(BagV(resolve(env_types(env), base), xs))
           case Stuck() => Stuck()
           case OutOfFuel() => OutOfFuel()
         }
       case BagAdd(bag, elem) =>
-        eval_bag(v_P, fuel, env, bag) match {
-          case Ok(b) => eval(v_P, fuel, env, elem) match {
+        eval_bag(v_P, guarded, fuel, env, bag) match {
+          case Ok(b) => eval(v_P, guarded, fuel, env, elem) match {
             case Ok(v) => bag_get(v_P, fuel, bag_entries(b), v) match {
               case Ok(n) => bag_set(v_P, fuel, bag_entries(b), v, (n + BigInt(1))) match {
                 case Ok(ys) => Ok(bag_with(b, ys))
@@ -1284,8 +1284,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case MultiplicityInBag(elem, bag) =>
-        eval(v_P, fuel, env, elem) match {
-          case Ok(v) => eval_bag(v_P, fuel, env, bag) match {
+        eval(v_P, guarded, fuel, env, elem) match {
+          case Ok(v) => eval_bag(v_P, guarded, fuel, env, bag) match {
             case Ok(b) => bag_get(v_P, fuel, bag_entries(b), v) match {
               case Ok(n) => Ok(IntV(n))
               case Stuck() => Stuck()
@@ -1298,8 +1298,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case BagIntersection(lhs, rhs) =>
-        eval_bag(v_P, fuel, env, lhs) match {
-          case Ok(b) => eval_bag(v_P, fuel, env, rhs) match {
+        eval_bag(v_P, guarded, fuel, env, lhs) match {
+          case Ok(b) => eval_bag(v_P, guarded, fuel, env, rhs) match {
             case Ok(c) => bag_merge(v_P, fuel, IntersectionOp(), Nil(), bag_entries(b), bag_entries(c)) match {
               case Ok(zs) => Ok(bag_with(b, zs))
               case Stuck() => Stuck()
@@ -1312,8 +1312,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case BagUnion(lhs, rhs) =>
-        eval_bag(v_P, fuel, env, lhs) match {
-          case Ok(b) => eval_bag(v_P, fuel, env, rhs) match {
+        eval_bag(v_P, guarded, fuel, env, lhs) match {
+          case Ok(b) => eval_bag(v_P, guarded, fuel, env, rhs) match {
             case Ok(c) => bag_add_all(v_P, fuel, bag_entries(b), bag_entries(c)) match {
               case Ok(zs) => Ok(bag_with(b, zs))
               case Stuck() => Stuck()
@@ -1326,8 +1326,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case BagDifference(lhs, rhs) =>
-        eval_bag(v_P, fuel, env, lhs) match {
-          case Ok(b) => eval_bag(v_P, fuel, env, rhs) match {
+        eval_bag(v_P, guarded, fuel, env, lhs) match {
+          case Ok(b) => eval_bag(v_P, guarded, fuel, env, rhs) match {
             case Ok(c) => bag_merge(v_P, fuel, DifferenceOp(), Nil(), bag_entries(b), bag_entries(c)) match {
               case Ok(zs) => Ok(bag_with(b, zs))
               case Stuck() => Stuck()
@@ -1340,8 +1340,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case FiniteMap(pairs, default, kt, vt) =>
-        eval_map_entries(v_P, fuel, env, Nil(), pairs) match {
-          case Ok(xs) => eval(v_P, fuel, env, default) match {
+        eval_map_entries(v_P, guarded, fuel, env, Nil(), pairs) match {
+          case Ok(xs) => eval(v_P, guarded, fuel, env, default) match {
             case Ok(d) => Ok(MapV(resolve(env_types(env), kt), resolve(env_types(env), vt), xs, d))
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
@@ -1350,8 +1350,8 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case MapApply(map, key) =>
-        eval(v_P, fuel, env, map) match {
-          case Ok(m) => eval(v_P, fuel, env, key) match {
+        eval(v_P, guarded, fuel, env, map) match {
+          case Ok(m) => eval(v_P, guarded, fuel, env, key) match {
             case Ok(k) => ((m) match {
               case MapV(_, _, xs, d) => map_get(v_P, fuel, xs, k, d)
               case _ => Stuck()
@@ -1363,9 +1363,9 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case MapUpdated(map, key, value) =>
-        eval(v_P, fuel, env, map) match {
-          case Ok(m) => eval(v_P, fuel, env, key) match {
-            case Ok(k) => eval(v_P, fuel, env, value) match {
+        eval(v_P, guarded, fuel, env, map) match {
+          case Ok(m) => eval(v_P, guarded, fuel, env, key) match {
+            case Ok(k) => eval(v_P, guarded, fuel, env, value) match {
               case Ok(v) => ((m) match {
                 case MapV(kt, vt, xs, d) => map_put(v_P, fuel, xs, k, v) match {
                     case Ok(ys) => Ok(MapV(kt, vt, ys, d))
@@ -1384,9 +1384,9 @@ object Semantics {
           case OutOfFuel() => OutOfFuel()
         }
       case MapMerge(mask, map1, map2) =>
-        eval_set(v_P, fuel, env, mask) match {
-          case Ok(ks) => eval(v_P, fuel, env, map1) match {
-            case Ok(m1) => eval(v_P, fuel, env, map2) match {
+        eval_set(v_P, guarded, fuel, env, mask) match {
+          case Ok(ks) => eval(v_P, guarded, fuel, env, map1) match {
+            case Ok(m1) => eval(v_P, guarded, fuel, env, map2) match {
               case Ok(m2) => ((m1) match {
                 case MapV(_, _, xs, d1) => ((m2) match {
                     case MapV(kt, vt, ys, d2) => map_without(v_P, fuel, ys, set_elems(ks)) match {
@@ -1424,7 +1424,19 @@ object Semantics {
       case PropIf(cond, thenn, elze) =>
         Ok(PropV(e, capture(env, e)))
       case PropAssume(pred, body) =>
-        eval(v_P, fuel, env, body)
+        (if (guarded) {
+          (if (assumption_holds(v_P, capture(env, pred), pred)) {
+            eval(v_P, guarded, fuel, env, body)
+          } else {
+            (if (assumption_fails(v_P, capture(env, pred), pred)) {
+              Stuck()
+            } else {
+              OutOfFuel()
+            })
+          })
+        } else {
+          eval(v_P, guarded, fuel, env, body)
+        })
       case ExtEquals(lhs, rhs) =>
         Ok(PropV(e, capture(env, e)))
       case ExtElementOfSet(elem, set) =>
@@ -1433,11 +1445,11 @@ object Semantics {
         Ok(PropV(e, capture(env, e)))
     }
 
-    def eval_list(v_P: Program, fuel: BigInt, env: Env, es: List[Expr]): Result[List[Value]] =
+    def eval_list(v_P: Program, guarded: Boolean, fuel: BigInt, env: Env, es: List[Expr]): Result[List[Value]] =
       ((es) match {
         case Nil() => Ok(Nil())
-        case Cons(e, rest) => eval(v_P, fuel, env, e) match {
-            case Ok(v) => eval_list(v_P, fuel, env, rest) match {
+        case Cons(e, rest) => eval(v_P, guarded, fuel, env, e) match {
+            case Ok(v) => eval_list(v_P, guarded, fuel, env, rest) match {
               case Ok(vs) => Ok(Cons(v, vs))
               case Stuck() => Stuck()
               case OutOfFuel() => OutOfFuel()
@@ -1447,8 +1459,8 @@ object Semantics {
           }
       })
 
-    def eval_int(v_P: Program, fuel: BigInt, env: Env, e: Expr): Result[BigInt] =
-      eval(v_P, fuel, env, e) match {
+    def eval_int(v_P: Program, guarded: Boolean, fuel: BigInt, env: Env, e: Expr): Result[BigInt] =
+      eval(v_P, guarded, fuel, env, e) match {
         case Ok(v) => ((v) match {
           case IntV(i) => Ok(i)
           case _ => Stuck()
@@ -1457,8 +1469,8 @@ object Semantics {
         case OutOfFuel() => OutOfFuel()
       }
 
-    def eval_bool(v_P: Program, fuel: BigInt, env: Env, e: Expr): Result[Boolean] =
-      eval(v_P, fuel, env, e) match {
+    def eval_bool(v_P: Program, guarded: Boolean, fuel: BigInt, env: Env, e: Expr): Result[Boolean] =
+      eval(v_P, guarded, fuel, env, e) match {
         case Ok(v) => ((v) match {
           case BoolV(b) => Ok(b)
           case _ => Stuck()
@@ -1467,14 +1479,14 @@ object Semantics {
         case OutOfFuel() => OutOfFuel()
       }
 
-    def construct(v_P: Program, fuel: BigInt, env: Env, c: Id, tps: List[Type], vs: List[Value]): Result[Value] =
+    def construct(v_P: Program, guarded: Boolean, fuel: BigInt, env: Env, c: Id, tps: List[Type], vs: List[Value]): Result[Value] =
       ((v_P) match {
         case Program(_, cs, ss, _, _, _) => lookup_ctor(cs, c) match {
             case Ok(k) => ((k) match {
               case Constructor(_, s, _) => lookup_sort(ss, s) match {
                   case Ok(srt) => ((srt) match {
                     case Sort(_, _, None(), _) => Ok(ADTV(c, erase_all(resolve_all(env_types(env), tps)), vs))
-                    case Sort(_, _, Some(inv), _) => call(v_P, fuel, inv, tps, env_types(env), Cons(ADTV(c, erase_all(resolve_all(env_types(env), tps)), vs), Nil())) match {
+                    case Sort(_, _, Some(inv), _) => call(v_P, guarded, fuel, inv, tps, env_types(env), Cons(ADTV(c, erase_all(resolve_all(env_types(env), tps)), vs), Nil())) match {
                         case Ok(holds) => ((holds) match {
                           case BoolV(true) => Ok(ADTV(c, erase_all(resolve_all(env_types(env), tps)), vs))
                           case PropV(_, _) => Ok(ADTV(c, erase_all(resolve_all(env_types(env), tps)), vs))
@@ -1596,7 +1608,7 @@ object Semantics {
       case ADTV(c, tps, xs) =>
         ((b) match {
           case ADTV(d, _, ys) => ((sort_equality(v_P, c)) match {
-              case Some(f) => call(v_P, fuel, f, tps, Nil(), Cons(a, Cons(b, Nil()))) match {
+              case Some(f) => call(v_P, false, fuel, f, tps, Nil(), Cons(a, Cons(b, Nil()))) match {
                   case Ok(r) => ((r) match {
                     case BoolV(same) => Ok(same)
                     case _ => Stuck()
@@ -1647,12 +1659,12 @@ object Semantics {
           })
       })
 
-    def eval_and(v_P: Program, fuel: BigInt, env: Env, es: List[Expr]): Result[Value] =
+    def eval_and(v_P: Program, guarded: Boolean, fuel: BigInt, env: Env, es: List[Expr]): Result[Value] =
       ((es) match {
         case Nil() => Ok(BoolV(true))
-        case Cons(e, rest) => eval_bool(v_P, fuel, env, e) match {
+        case Cons(e, rest) => eval_bool(v_P, guarded, fuel, env, e) match {
             case Ok(b) => (if (b) {
-              eval_and(v_P, fuel, env, rest)
+              eval_and(v_P, guarded, fuel, env, rest)
             } else {
               Ok(BoolV(false))
             })
@@ -1661,27 +1673,27 @@ object Semantics {
           }
       })
 
-    def eval_or(v_P: Program, fuel: BigInt, env: Env, es: List[Expr]): Result[Value] =
+    def eval_or(v_P: Program, guarded: Boolean, fuel: BigInt, env: Env, es: List[Expr]): Result[Value] =
       ((es) match {
         case Nil() => Ok(BoolV(false))
-        case Cons(e, rest) => eval_bool(v_P, fuel, env, e) match {
+        case Cons(e, rest) => eval_bool(v_P, guarded, fuel, env, e) match {
             case Ok(b) => (if (b) {
               Ok(BoolV(true))
             } else {
-              eval_or(v_P, fuel, env, rest)
+              eval_or(v_P, guarded, fuel, env, rest)
             })
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
           }
       })
 
-    def apply(v_P: Program, fuel: BigInt, f: Value, vs: List[Value]): Result[Value] =
+    def apply(v_P: Program, guarded: Boolean, fuel: BigInt, f: Value, vs: List[Value]): Result[Value] =
       ((f) match {
         case ClosureV(params, body, Env(tys, vars)) => (if ((fuel <= BigInt(0))) {
             OutOfFuel()
           } else {
             bind_all(param_ids(params), vs) match {
-              case Ok(bs) => eval(v_P, (fuel - BigInt(1)), Env(tys, append_env(bs, vars)), body)
+              case Ok(bs) => eval(v_P, guarded, (fuel - BigInt(1)), Env(tys, append_env(bs, vars)), body)
               case Stuck() => Stuck()
               case OutOfFuel() => OutOfFuel()
             }
@@ -2660,8 +2672,8 @@ object Semantics {
         case _ => Stuck()
       })
 
-    def eval_rm(v_P: Program, fuel: BigInt, env: Env, e: Expr): Result[RoundingMode] =
-      eval(v_P, fuel, env, e) match {
+    def eval_rm(v_P: Program, guarded: Boolean, fuel: BigInt, env: Env, e: Expr): Result[RoundingMode] =
+      eval(v_P, guarded, fuel, env, e) match {
         case Ok(v) => ((v) match {
           case RoundingModeV(rm) => Ok(rm)
           case _ => Stuck()
@@ -2767,8 +2779,8 @@ object Semantics {
         })
       })
 
-    def eval_string(v_P: Program, fuel: BigInt, env: Env, e: Expr): Result[List[BigInt]] =
-      eval(v_P, fuel, env, e) match {
+    def eval_string(v_P: Program, guarded: Boolean, fuel: BigInt, env: Env, e: Expr): Result[List[BigInt]] =
+      eval(v_P, guarded, fuel, env, e) match {
         case Ok(v) => ((v) match {
           case StringV(cs) => Ok(cs)
           case _ => Stuck()
@@ -2862,8 +2874,8 @@ object Semantics {
           }
       })
 
-    def eval_set(v_P: Program, fuel: BigInt, env: Env, e: Expr): Result[Value] =
-      eval(v_P, fuel, env, e) match {
+    def eval_set(v_P: Program, guarded: Boolean, fuel: BigInt, env: Env, e: Expr): Result[Value] =
+      eval(v_P, guarded, fuel, env, e) match {
         case Ok(v) => ((v) match {
           case SetV(_, _) => Ok(v)
           case _ => Stuck()
@@ -2983,8 +2995,8 @@ object Semantics {
           }
       })
 
-    def eval_bag(v_P: Program, fuel: BigInt, env: Env, e: Expr): Result[Value] =
-      eval(v_P, fuel, env, e) match {
+    def eval_bag(v_P: Program, guarded: Boolean, fuel: BigInt, env: Env, e: Expr): Result[Value] =
+      eval(v_P, guarded, fuel, env, e) match {
         case Ok(v) => ((v) match {
           case BagV(_, _) => Ok(v)
           case _ => Stuck()
@@ -3005,13 +3017,13 @@ object Semantics {
         case _ => v
       })
 
-    def eval_bag_entries(v_P: Program, fuel: BigInt, env: Env, acc: List[BagEntry], es: List[ExprPair]): Result[List[BagEntry]] =
+    def eval_bag_entries(v_P: Program, guarded: Boolean, fuel: BigInt, env: Env, acc: List[BagEntry], es: List[ExprPair]): Result[List[BagEntry]] =
       ((es) match {
         case Nil() => Ok(acc)
-        case Cons(ExprPair(k, c), rest) => eval(v_P, fuel, env, k) match {
-            case Ok(v) => eval_int(v_P, fuel, env, c) match {
+        case Cons(ExprPair(k, c), rest) => eval(v_P, guarded, fuel, env, k) match {
+            case Ok(v) => eval_int(v_P, guarded, fuel, env, c) match {
               case Ok(n) => bag_set(v_P, fuel, acc, v, n) match {
-                case Ok(acc2) => eval_bag_entries(v_P, fuel, env, acc2, rest)
+                case Ok(acc2) => eval_bag_entries(v_P, guarded, fuel, env, acc2, rest)
                 case Stuck() => Stuck()
                 case OutOfFuel() => OutOfFuel()
               }
@@ -3116,13 +3128,13 @@ object Semantics {
           }
       })
 
-    def eval_map_entries(v_P: Program, fuel: BigInt, env: Env, acc: List[MapEntry], es: List[ExprPair]): Result[List[MapEntry]] =
+    def eval_map_entries(v_P: Program, guarded: Boolean, fuel: BigInt, env: Env, acc: List[MapEntry], es: List[ExprPair]): Result[List[MapEntry]] =
       ((es) match {
         case Nil() => Ok(acc)
-        case Cons(ExprPair(k, v), rest) => eval(v_P, fuel, env, k) match {
-            case Ok(kv) => eval(v_P, fuel, env, v) match {
+        case Cons(ExprPair(k, v), rest) => eval(v_P, guarded, fuel, env, k) match {
+            case Ok(kv) => eval(v_P, guarded, fuel, env, v) match {
               case Ok(vv) => map_put(v_P, fuel, acc, kv, vv) match {
-                case Ok(acc2) => eval_map_entries(v_P, fuel, env, acc2, rest)
+                case Ok(acc2) => eval_map_entries(v_P, guarded, fuel, env, acc2, rest)
                 case Stuck() => Stuck()
                 case OutOfFuel() => OutOfFuel()
               }
@@ -3453,6 +3465,18 @@ object Semantics {
       ((xs) match {
         case Nil() => true
         case Cons(MapEntry(k, v), rest) => ((has_shape(v_P, env, k, t) && has_shape(v_P, env, v, u)) && map_has_shape(v_P, env, rest, t, u))
+      })
+
+    /** `assumption-holds` in the semantics, which quantifies over values: an oracle gives it. */
+    def assumption_holds(v_P: Program, env: Env, prop: Expr): Boolean
+
+    /** `assumption-fails` in the semantics, which quantifies over values: an oracle gives it. */
+    def assumption_fails(v_P: Program, env: Env, prop: Expr): Boolean
+
+    def equiv_chain(v: Value, vs: List[Value], w: Value): Boolean =
+      ((vs) match {
+        case Nil() => (equiv_value(v, w) || equiv_value(w, v))
+        case Cons(u, rest) => ((equiv_value(v, u) || equiv_value(u, v)) && equiv_chain(u, rest, w))
       })
 
     def value_holds(v_P: Program, v: Value): Boolean =
@@ -4810,5 +4834,8 @@ object Semantics {
 
     def respects_map_get(v_P: Program, fuel: BigInt, xs: List[MapEntry], k: Value, d: Value, ys: List[MapEntry], l: Value, e: Value): Boolean =
       (!((equiv_map(xs, ys) && (equiv_value(k, l) && equiv_value(d, e)))) || equiv_result(map_get(v_P, fuel, xs, k, d), map_get(v_P, fuel, ys, l, e)))
+
+    def respects_assumption(v_P: Program, env: Env, p: Expr, env2: Env, q: Expr): Boolean =
+      (!(equiv_value(PropV(p, env), PropV(q, env2))) || ((assumption_holds(v_P, env, p) == assumption_holds(v_P, env2, q)) && (assumption_fails(v_P, env, p) == assumption_fails(v_P, env2, q))))
   }
 }

@@ -1,11 +1,7 @@
 # The lowering of the input to the query, as one theorem (design)
 
 Status: design agreed on 13 December 2026 (function checked by equality, proved through `Lowers`).
-Implemented so far: `lower` on the first-order core and on function values (applications
-through dispatchers or `mkClo` closures, lambdas, uninterpreted calls), in `Lowered/Lower.lean`,
-and `lower_lowers` (`Lowered/LowerSound.lean`). Function values still follow the `Lowers`
-encoding of today (`.code` and `.fn` kinds); replacing `mkClo` with codes is the intended-model
-stage. The conjunct of a constraint, under the typings and the other constraints as assumptions,
+Implemented so far: `lower` on the first-order theories supported by `Lowers` (booleans, integers, unit, chars, strings, reals, bit-vectors with signed/unsigned `.sbv` coercions, ADTs with `selData`, tuples, direct `.set` and map-encoded `.mset` sets, maps, floating point including `fpToBvEnc`, non-primitive equalities, and `unintsT`) and on function values (applications through dispatchers or `mkClo` closures, lambdas, uninterpreted calls), in `Lowered/Lower.lean`, and `lower_lowers` (`Lowered/LowerSound.lean`), with `mergeOf`/`constOf`/`fpOf` lookups populated by `Link.sig` (`Joined/Names.lean`). Function values still follow the `Lowers` encoding of today (`.code` and `.fn` kinds); replacing `mkClo` with codes is the intended-model stage. The conjunct of a constraint, under the typings and the other constraints as assumptions,
 is `lowerC` (`Lowered/Conjuncts.lean`), and it is true where the typings and the constraints of the
 input are (`lowerC_true`, `Lowered/ConjunctsSound.lean`, from `lowers_eval` through `LowSound`).
 The link check accepts a query expression that is that conjunct (`lowerOk` in `linkCheckAt`),

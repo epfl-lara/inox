@@ -97,7 +97,7 @@ theorem trustedFacts_of_cxFalse (hty : LogosTyping) {G : Graph} {O : Oracle}
 
 /-- `no_solution_of_reachedLTr` where each fact is covered by the check or follows where the
 counterexamples are ones (`justCovered`), as they are by `cxFalseCheck`: nothing is trusted. -/
-theorem no_solution_of_reachedLCx {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+theorem no_solution_of_reachedLCx {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     {Rf : List Refinement} {Lc : List Equation} {wit : Bool}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
@@ -121,7 +121,7 @@ theorem no_solution_of_reachedLCx {G : Graph} {O : Oracle} (sound : LogosSound) 
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r) →
       ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra fe)
         (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
-  no_solution_of_reachedLTr sound hO hty hAccept hr hcheck htrust hsrc hapart hRf hG hU hLc hX
+  no_solution_of_reachedLTr sound hO hTW hty hAccept hr hcheck htrust hsrc hapart hRf hG hU hLc hX
     (trustedFacts_of_cxFalse hty hcb (trustedFacts_of_all hall))
 
 end Inox.Bridge

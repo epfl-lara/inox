@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Truth
 import Inox.Joined.WitDefs
 import Inox.Joined.PropCodes
 
@@ -313,7 +314,7 @@ theorem bools_of_have_types (hO : O.Sound) (hTW : O.TypingWF P) {env : Env} {Ts 
 
 /-- Function values of `ABase` of Boolean parameters that the input applies at every list of
 Booleans, and that aren't extensionally equal, have distinct values at some list of Booleans. -/
-theorem differ_at (hO : O.Sound) (hE : IsExt P) (hTW : O.TypingWF P) {Ts : List Ty}
+theorem differ_at (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) (hTW : O.TypingWF P) {Ts : List Ty}
     (hTs : ∀ T ∈ Ts, T = .BooleanType) {vf vg : Value}
     (hvf : ABase O P Ts vf) (hvg : ABase O P Ts vg) (hne : O.ext_equal P vf vg = false)
     {U : Ty} (hrf : ∀ vs, O.have_types P noEnv vs Ts = true → ∀ a, Has O P vf vs a → RT U a)
@@ -330,7 +331,7 @@ theorem differ_at (hO : O.Sound) (hE : IsExt P) (hTW : O.TypingWF P) {Ts : List 
   cases vf <;> simp only [ptypes, reduceCtorEq] at hpf
   cases vg <;> simp only [ptypes, reduceCtorEq] at hpg
   rename_i ps b env ps' b' env'
-  have hw := wf_ext_abase hO (v := .ClosureV ps b env) ⟨hib, hpf, hbf⟩ (.ClosureV ps' b' env')
+  have hw := wf_ext_abase (P := P) hEC (.ClosureV ps b env) (.ClosureV ps' b' env')
   have hn : ¬ ∀ vs, O.have_types P noEnv vs
       (erase_all (O.resolve_all (env_types env) (param_types ps))) = true →
       ((∀ a, ¬Has O P (.ClosureV ps b env) vs a) ∧
@@ -349,9 +350,9 @@ theorem differ_at (hO : O.Sound) (hE : IsExt P) (hTW : O.TypingWF P) {Ts : List 
   have hra' := (Inox.FMono.fapply_mono_all hO (le_max_left m1 m2) _ _).ok hra
   have hrb' := (Inox.FMono.fapply_mono_all hO (le_max_right m1 m2) _ _).ok hrb
   have hHa : Has O P (.ClosureV ps b env) (cs.map .BoolV) ra :=
-    ⟨_, Inox.FMono.fapply_sound hra⟩
+    ⟨_, Inox.Truth.fapply_sound_guarded hO hTW hra⟩
   have hHb : Has O P (.ClosureV ps' b' env') (cs.map .BoolV) rb :=
-    ⟨_, Inox.FMono.fapply_sound hrb⟩
+    ⟨_, Inox.Truth.fapply_sound_guarded hO hTW hrb⟩
   have hBa : BaseV ra := hbf _ hvs0 ra hHa
   have hc := value_eq_rt (P := P) (fuel := max m1 m2) hO (hrf _ hvs0 ra hHa) (hrg _ hvs0 rb hHb)
   refine ⟨cs, hl, max m1 m2, ra, rb, hra', hrb', ?_⟩
@@ -729,7 +730,7 @@ theorem base_of_abase {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingW
     {cs : List Bool} (hl : cs.length = Ts.length) {m : Int} {r : Value}
     (h : fapply noGraph O P m v (cs.map .BoolV) = .Ok r) : BaseV r :=
   hv.2.2 _ (have_types_intOrBool (cs := []) (ss := []) hO hTW (ofTys_bools hTs hl) hv.1) r
-    ⟨m, Inox.FMono.fapply_sound h⟩
+    ⟨m, Inox.Truth.fapply_sound_guarded hO hTW h⟩
 
 /-- The values of a function value of `ABase` of Boolean parameters at lists of Booleans are of
 the type `U` where its values at arguments of its types are. -/
@@ -739,7 +740,7 @@ theorem rt_of_abase {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF 
     {cs : List Bool} (hl : cs.length = Ts.length) {m : Int} {r : Value}
     (h : fapply noGraph O P m v (cs.map .BoolV) = .Ok r) : RT U r :=
   hr _ (have_types_intOrBool (cs := []) (ss := []) hO hTW (ofTys_bools hTs hl) hv.1) r
-    ⟨m, Inox.FMono.fapply_sound h⟩
+    ⟨m, Inox.Truth.fapply_sound_guarded hO hTW h⟩
 
 /-- The applications that the input says have values do, for every list of Booleans of the
 length that `totalIn` checks. -/
@@ -760,7 +761,7 @@ theorem total_of {O : Oracle} {R : InputRead} {bs : List Binding}
 
 /-- Where the input applies `f` and `g` at every list of Booleans and says that they differ, they
 differ at the arguments `witArgs`: `¬(f(ws) = g(ws))` holds where `ws` are bound to them. -/
-theorem witArgs_true {O : Oracle} {R : InputRead} (hO : O.Sound) (hE : IsExt R.program)
+theorem witArgs_true {O : Oracle} {R : InputRead} (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt R.program)
     (hTW : O.TypingWF R.program) {bs : List Binding}
     (hsol : ∀ q ∈ R.query, ∃ n, ftruth noGraph O R.program n (.Env [] bs) q = .Ok true)
     {f g : Id} {ws : List Id} (hnd : ws.Nodup) (hfw : f ∉ ws) (hgw : g ∉ ws)
@@ -791,7 +792,7 @@ theorem witArgs_true {O : Oracle} {R : InputRead} (hO : O.Sound) (hE : IsExt R.p
     rcases hpe with rfl | rfl
     · rw [hlf] at hx; rw [hlg] at hy
       cases hx; cases hy
-      obtain ⟨cs, hl, m, ra, rb, hra, hrb, hv⟩ := differ_at hO hE hTW hTs hvf hvg hxy hrf hrg
+      obtain ⟨cs, hl, m, ra, rb, hra, hrb, hv⟩ := differ_at hO hEC hE hTW hTs hvf hvg hxy hrf hrg
         (fun cs h => tf cs (h.trans hlen)) (fun cs h => tg cs (h.trans hlen))
       refine ⟨cs, hl, m, ra, rb, hra, hrb, fun he => ?_⟩
       subst he
@@ -799,7 +800,7 @@ theorem witArgs_true {O : Oracle} {R : InputRead} (hO : O.Sound) (hE : IsExt R.p
       cases hv
     · rw [hlg] at hx; rw [hlf] at hy
       cases hx; cases hy
-      obtain ⟨cs, hl, m, rb, ra, hrb, hra, hv⟩ := differ_at hO hE hTW hTs hvg hvf hxy hrg hrf
+      obtain ⟨cs, hl, m, rb, ra, hrb, hra, hv⟩ := differ_at hO hEC hE hTW hTs hvg hvf hxy hrg hrf
         (fun cs h => tg cs (h.trans hlen)) (fun cs h => tf cs (h.trans hlen))
       refine ⟨cs, hl, m, ra, rb, hra, hrb, fun he => ?_⟩
       subst he

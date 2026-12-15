@@ -89,17 +89,17 @@ def IBEnv (Γ : List (Id × Ty)) (vs : List Binding) : Prop :=
 /-- The variables of `Γ` of types of functions of integers and Booleans to integers or Booleans
 have values whose applications to arguments of these types give values of the type of the
 result. -/
-def IBFEnv (O : Oracle) (P : Program) (Γ : List (Id × Ty)) (vs : List Binding) : Prop :=
+def IBFEnv (O : Oracle) (qa : Question → Bool) (P : Program) (Γ : List (Id × Ty)) (vs : List Binding) : Prop :=
   ∀ x Ts U, ibVarTy Γ x = some (.FunctionType Ts U) → intOrBool U = true →
     ∀ w, lookup_var vs x = .Ok w → ∀ n xs r, List.Forall₂ IBV Ts xs →
-      apply O P n w xs = .Ok r → IBV U r
+      apply_with O qa P true n w xs = .Ok r → IBV U r
 
 /-- The types that aren't types of functions. -/
 def NoFnTy (T : Ty) : Prop := ∀ As B, T ≠ .FunctionType As B
 
-theorem ibfEnv_cons {O : Oracle} {P : Program} {Γ : List (Id × Ty)} {vs : List Binding}
-    (h : IBFEnv O P Γ vs) (y : Id) {T : Ty} (hT : NoFnTy T) (v : Value) :
-    IBFEnv O P ((y, T) :: Γ) (.Binding y v :: vs) := by
+theorem ibfEnv_cons {O : Oracle} {qa : Question → Bool} {P : Program} {Γ : List (Id × Ty)} {vs : List Binding}
+    (h : IBFEnv O qa P Γ vs) (y : Id) {T : Ty} (hT : NoFnTy T) (v : Value) :
+    IBFEnv O qa P ((y, T) :: Γ) (.Binding y v :: vs) := by
   intro x Ts U hx hU w hw
   simp only [ibVarTy, lookup_var] at hx hw
   split at hx
@@ -149,21 +149,21 @@ macro "bool_op" : tactic => `(tactic| (
   repeat' (first | (cases hv; done) | (cases hv; trivial) | split at hv)))
 
 section
-variable {O : Oracle} {P : Program} {n : Int}
+variable {O : Oracle} {qa : Question → Bool} {P : Program} {n : Int}
 
-theorem eval_bool_ok' {env : Env} {e : Expr} {b : Bool} (h : eval_bool O P n env e = .Ok b) :
-    eval O P n env e = .Ok (.BoolV b) := by
-  rw [eval_bool] at h
+theorem eval_bool_ok' {env : Env} {e : Expr} {b : Bool} (h : eval_bool_with O qa P true n env e = .Ok b) :
+    eval_with O qa P true n env e = .Ok (.BoolV b) := by
+  rw [eval_bool_with] at h
   split at h
   · rename_i v hv; cases v <;> simp_all
   · cases h
   · cases h
 
 theorem eval_and_ib {env : Env} : ∀ {es : List Expr} {v : Value},
-    eval_and O P n env es = .Ok v → IBV .BooleanType v
-  | [], v, h => by rw [eval_and] at h; cases h; trivial
+    eval_and_with O qa P true n env es = .Ok v → IBV .BooleanType v
+  | [], v, h => by rw [eval_and_with] at h; cases h; trivial
   | e :: rest, v, h => by
-    rw [eval_and] at h
+    rw [eval_and_with] at h
     split at h
     · split at h
       · exact eval_and_ib h
@@ -172,10 +172,10 @@ theorem eval_and_ib {env : Env} : ∀ {es : List Expr} {v : Value},
     · cases h
 
 theorem eval_or_ib {env : Env} : ∀ {es : List Expr} {v : Value},
-    eval_or O P n env es = .Ok v → IBV .BooleanType v
-  | [], v, h => by rw [eval_or] at h; cases h; trivial
+    eval_or_with O qa P true n env es = .Ok v → IBV .BooleanType v
+  | [], v, h => by rw [eval_or_with] at h; cases h; trivial
   | e :: rest, v, h => by
-    rw [eval_or] at h
+    rw [eval_or_with] at h
     split at h
     · split at h
       · cases h; trivial
@@ -221,14 +221,14 @@ theorem ibAtoms_cons {Γ : List (Id × Ty)} {a : Expr} {as : List Expr} {T : Ty}
 types. -/
 theorem ibAtoms_eval {Γ : List (Id × Ty)} {tys : List TypeBinding} {vs : List Binding}
     (hE : IBEnv Γ vs) : ∀ {as : List Expr} {Ts : List Ty} {xs : List Value},
-      ibAtoms Γ as Ts = true → eval_list O P n (.Env tys vs) as = .Ok xs →
+      ibAtoms Γ as Ts = true → eval_list_with O qa P true n (.Env tys vs) as = .Ok xs →
         List.Forall₂ IBV Ts xs
-  | [], [], xs, _, h => by rw [eval_list] at h; cases h; exact .nil
+  | [], [], xs, _, h => by rw [eval_list_with] at h; cases h; exact .nil
   | [], _ :: _, _, ha, _ => by simp [ibAtoms] at ha
   | a :: as, [], _, ha, _ => by unfold ibAtoms at ha; split at ha <;> simp_all
   | a :: as, T :: Ts, xs, ha, h => by
     obtain ⟨ha', hc⟩ := ibAtoms_cons ha
-    rw [eval_list] at h
+    rw [eval_list_with] at h
     split at h
     · rename_i v hv
       split at h
@@ -236,26 +236,26 @@ theorem ibAtoms_eval {Γ : List (Id × Ty)} {tys : List TypeBinding} {vs : List 
         cases h
         refine .cons ?_ (ibAtoms_eval hE ha' hws)
         rcases hc with ⟨y, rfl, hy, hib⟩ | ⟨i, rfl, rfl⟩ | ⟨b, rfl, rfl⟩
-        · rw [eval] at hv
+        · rw [eval_with] at hv
           simp only [env_vars] at hv
           exact hE _ _ hy (by cases T <;> simp_all [isIB, intOrBool]) v hv
-        · rw [eval] at hv; cases hv; trivial
-        · rw [eval] at hv; cases hv; trivial
+        · rw [eval_with] at hv; cases hv; trivial
+        · rw [eval_with] at hv; cases hv; trivial
       all_goals cases h
     all_goals cases h
 
 set_option maxHeartbeats 1000000 in
 /-- An expression of the type `T` for `ibTy` has, where it has a value, a value of `T`. -/
 theorem eval_primTy_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T, ibTy Γ e = some T →
-    ∀ tys vs, IBEnv Γ vs → IBFEnv O P Γ vs → ∀ v, eval O P n (.Env tys vs) e = .Ok v →
-      IBV T v := by
+    ∀ tys vs, IBEnv Γ vs → IBFEnv O qa P Γ vs →
+      ∀ v, eval_with O qa P true n (.Env tys vs) e = .Ok v → IBV T v := by
   intro s
   induction s with
   | zero => intro e hs; omega
   | succ s ih =>
     intro e hs Γ T hT tys vs hE hF v hv
     cases e <;> (try (simp [ibTy] at hT; done)) <;> (try simp only [ibTy] at hT) <;>
-      (try simp at hs) <;> rw [eval] at hv <;> (try simp only [env_vars, env_bind] at hv)
+      (try simp at hs) <;> rw [eval_with] at hv <;> (try simp only [env_vars, env_bind] at hv)
     case succ.Plus a b => int_bin
     case succ.Minus a b => int_bin
     case succ.Times a b => int_bin
@@ -327,7 +327,7 @@ theorem eval_primTy_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T, ibTy Γ 
           · rename_i w hw
             split at hv
             · rename_i xs hxs
-              simp only [eval, env_vars] at hw
+              simp only [eval_with, env_vars] at hw
               exact hF x Ts T hx hU w hw n xs v (ibAtoms_eval hE ha hxs) hv
             all_goals cases hv
           all_goals cases hv
@@ -336,8 +336,8 @@ theorem eval_primTy_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T, ibTy Γ 
 /-- An expression of the type `T` for `ibTy` has, where it has a value, a value of `T`, in
 environments whose variables of `Γ` have values of their types. -/
 theorem eval_primTy {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (hT : ibTy Γ e = some T)
-    {tys : List TypeBinding} {vs : List Binding} (hE : IBEnv Γ vs) (hF : IBFEnv O P Γ vs)
-    {v : Value} (hv : eval O P n (.Env tys vs) e = .Ok v) : IBV T v :=
+    {tys : List TypeBinding} {vs : List Binding} (hE : IBEnv Γ vs) (hF : IBFEnv O qa P Γ vs)
+    {v : Value} (hv : eval_with O qa P true n (.Env tys vs) e = .Ok v) : IBV T v :=
   eval_primTy_s _ e (Nat.lt_succ_self _) Γ T hT tys vs hE hF v hv
 end
 
@@ -382,11 +382,11 @@ theorem ibEnv_bind {cs : List Constructor} {ss : List ADTSort} {Γ : List (Id ×
     · cases hb
 
 /-- Parameters of types that aren't function types keep `IBFEnv`. -/
-theorem ibfEnv_bind {O : Oracle} {P : Program} {Γ : List (Id × Ty)} {vs : List Binding}
-    (hF : IBFEnv O P Γ vs) :
+theorem ibfEnv_bind {O : Oracle} {qa : Question → Bool} {P : Program} {Γ : List (Id × Ty)} {vs : List Binding}
+    (hF : IBFEnv O qa P Γ vs) :
     ∀ {ids : List Id} {xs : List Value} {Ts : List Ty} {bs : List Binding},
       (∀ T ∈ Ts, NoFnTy (baseTy T)) → xs.length = Ts.length → bind_all ids xs = .Ok bs →
-        IBFEnv O P (ibCtx ids Ts ++ Γ) (append_env bs vs)
+        IBFEnv O qa P (ibCtx ids Ts ++ Γ) (append_env bs vs)
   | [], [], _, bs, _, _, hb => by
     rw [bind_all] at hb; cases hb
     cases ‹List Ty› <;> simpa [ibCtx, append_env] using hF
@@ -405,12 +405,12 @@ theorem ibfEnv_bind {O : Oracle} {P : Program} {Γ : List (Id × Ty)} {vs : List
     · cases hb
 
 /-- A context without types of functions gives `IBFEnv` to any environment. -/
-theorem ibfEnv_of {O : Oracle} {P : Program} {Γ : List (Id × Ty)} (vs : List Binding)
-    (h : ∀ x T, ibVarTy Γ x = some T → NoFnTy T) : IBFEnv O P Γ vs :=
+theorem ibfEnv_of {O : Oracle} {qa : Question → Bool} {P : Program} {Γ : List (Id × Ty)} (vs : List Binding)
+    (h : ∀ x T, ibVarTy Γ x = some T → NoFnTy T) : IBFEnv O qa P Γ vs :=
   fun x Ts U hx => absurd rfl (h x _ hx Ts U)
 
-theorem ibfEnv_ints {O : Oracle} {P : Program} (as : List (Id × Id)) (vs : List Binding) :
-    IBFEnv O P (as.map fun p => (p.1, .IntegerType)) vs := by
+theorem ibfEnv_ints {O : Oracle} {qa : Question → Bool} {P : Program} (as : List (Id × Id)) (vs : List Binding) :
+    IBFEnv O qa P (as.map fun p => (p.1, .IntegerType)) vs := by
   refine ibfEnv_of vs fun x T hx => ?_
   induction as with
   | nil => simp [ibVarTy] at hx
@@ -444,16 +444,16 @@ theorem funPlain_lam {O : Oracle} (hO : O.Sound) {R : InputRead} {Γ : List (Id 
     {Ts : List Ty} {U : Ty} {ps : List Param} {b : Expr} {tys : List TypeBinding}
     {vs : List Binding} (hpe : erase_all (O.resolve_all tys (param_types ps)) = erase_all Ts)
     (hU : ibTy (ibCtx (param_ids ps) Ts ++ Γ) b = some (baseTy U)) (hE : IBEnv Γ vs)
-    (hF : IBFEnv O R.program Γ vs) (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T)) :
+    (hF : ∀ qa, O.ConsistentC qa → IBFEnv O qa R.program Γ vs) (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T)) :
     FunPlain O R (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)) := by
-  refine ⟨⟨ps, b, _, rfl, by simpa only [env_types] using hpe⟩, fun xs hxs m r hr => ?_⟩
-  rw [apply] at hr
+  refine ⟨⟨ps, b, _, rfl, by simpa only [env_types] using hpe⟩, fun xs hxs qa hqa m r hr => ?_⟩
+  rw [apply_with] at hr
   split at hr
   · cases hr
   split at hr
   · rename_i bs hbs
     have hpv := eval_primTy hU (ibEnv_bind hE (args_ofTy hxs) hbs)
-      (ibfEnv_bind hF hTs (List.Forall₂.length_eq hxs) hbs) hr
+      (ibfEnv_bind (hF qa hqa) hTs (List.Forall₂.length_eq hxs) hbs) hr
     refine ⟨ofTy_of_ibv hpv, fun _ => ?_⟩
     cases U <;> simp_all [FunInner, baseTy, IBV]
   · cases hr

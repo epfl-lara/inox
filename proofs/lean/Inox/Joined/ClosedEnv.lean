@@ -29,12 +29,38 @@ def pureIn (xs : List Id) : Expr → Bool
   | .FunctionInvocation _ _ [a] => pureIn xs a
   | _ => false
 
+mutual
+/-- The type has no refinements, nor dependent types, so it mentions no variable. -/
+def tyNoRef : Ty → Bool
+  | .RefinementType _ _ _ | .PiType _ _ | .SigmaType _ _ => false
+  | .TupleType ts | .ADTType _ ts => tyNoRefs ts
+  | .FunctionType ts u => tyNoRefs ts && tyNoRef u
+  | .SetType a | .BagType a => tyNoRef a
+  | .MapType a b => tyNoRef a && tyNoRef b
+  | _ => true
+
+/-- `tyNoRef` of each type. -/
+def tyNoRefs : List Ty → Bool
+  | [] => true
+  | t :: ts => tyNoRef t && tyNoRefs ts
+end
+
+/-- The type arguments of the calls of a predicate of `pureIn` mention no variable. -/
+def argsNoRef : Expr → Bool
+  | .Not a => argsNoRef a
+  | .Plus a b | .Minus a b | .Times a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
+  | .GreaterEquals a b | .Equals a b | .Implies a b | .Assume a b => argsNoRef a && argsNoRef b
+  | .IfExpr a b c => argsNoRef a && argsNoRef b && argsNoRef c
+  | .FunctionInvocation _ tps [a] => tyNoRefs tps && argsNoRef a
+  | _ => true
+
 /-- The refinements of the type mention their own variables, those of the parameters of the
-dependent types of function values they are in, and `xs` only. -/
+dependent types of function values they are in, and `xs` only, also through the type arguments
+of their calls. -/
 def closedIn : Nat → List Id → Ty → Bool
   | 0, _, _ => false
   | n + 1, xs, T => match T with
-    | .RefinementType y B p => pureIn (y :: xs) p && closedIn n xs B
+    | .RefinementType y B p => pureIn (y :: xs) p && argsNoRef p && closedIn n xs B
     | .FunctionType Ts U => Ts.all (closedIn n xs) && closedIn n xs U
     | .PiType [] U => closedIn n xs U
     | .PiType (.Param x T :: ps) U => closedIn n xs T && closedIn n (x :: xs) (.PiType ps U)
@@ -50,7 +76,7 @@ variables, and the same types. -/
 theorem eval_agree {O : Oracle} {P : Program} {fuel : Int} {xs : List Id} {env1 env2 : Env}
     (h : ∀ x ∈ xs, lookup_var (env_vars env1) x = lookup_var (env_vars env2) x)
     (ht : env_types env1 = env_types env2) :
-    ∀ e, pureIn xs e = true → eval O P fuel env1 e = eval O P fuel env2 e := by
+    ∀ e, pureIn xs e = true → eval O P true fuel env1 e = eval O P true fuel env2 e := by
   intro e
   induction hn : sizeOf e using Nat.strongRecOn generalizing e with
   | _ n ih =>
@@ -87,6 +113,47 @@ theorem eval_agree {O : Oracle} {P : Program} {fuel : Int} {xs : List Id} {env1 
   | _ => intro hp; simp [pureIn] at hp
 
 
+/-- `eval_agree`, with answers. -/
+theorem eval_with_agree {O : Oracle} {qa : Question → Bool} {P : Program} {fuel : Int} {xs : List Id} {env1 env2 : Env}
+    (h : ∀ x ∈ xs, lookup_var (env_vars env1) x = lookup_var (env_vars env2) x)
+    (ht : env_types env1 = env_types env2) :
+    ∀ e, pureIn xs e = true → eval_with O qa P true fuel env1 e = eval_with O qa P true fuel env2 e := by
+  intro e
+  induction hn : sizeOf e using Nat.strongRecOn generalizing e with
+  | _ n ih =>
+  cases e with
+  | IntegerLiteral _ => intro _; simp only [eval_with]
+  | BooleanLiteral _ => intro _; simp only [eval_with]
+  | Variable z =>
+    intro hp
+    simp only [pureIn, List.contains_iff_mem] at hp
+    simp only [eval_with, h z hp]
+  | Not a =>
+    intro hp
+    simp only [pureIn] at hp
+    simp only [eval_with, eval_bool_with, ih _ (by subst hn; simp) a rfl hp]
+  | Plus a b | Minus a b | Times a b | LessThan a b | GreaterThan a b | LessEquals a b
+  | GreaterEquals a b | Equals a b | Implies a b | Assume a b =>
+    intro hp
+    simp only [pureIn, Bool.and_eq_true] at hp
+    simp only [eval_with, eval_bool_with, ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl hp.1,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl hp.2]
+  | IfExpr a b c =>
+    intro hp
+    simp only [pureIn, Bool.and_eq_true] at hp
+    simp only [eval_with, eval_bool_with, ih _ (by subst hn; first | (simp; done) | (simp; omega)) a rfl hp.1.1,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) b rfl hp.1.2,
+      ih _ (by subst hn; first | (simp; done) | (simp; omega)) c rfl hp.2]
+  | FunctionInvocation f tps args =>
+    intro hp
+    match args, hp with
+    | [a], hp =>
+      simp only [pureIn] at hp
+      simp only [eval_with, eval_list_with, ih _ (by subst hn; simp; omega) a rfl hp, ht]
+    | [], hp | _ :: _ :: _, hp => simp [pureIn] at hp
+  | _ => intro hp; simp [pureIn] at hp
+
+
 /-- The types of `closedIn`, without a bound on their depth. -/
 inductive Cl : List Id → Ty → Prop where
   | ref {xs : List Id} {y : Id} {B : Ty} {p : Expr} (hp : pureIn (y :: xs) p = true) (hB : Cl xs B) :
@@ -119,7 +186,7 @@ theorem cl_of_closedIn : ∀ (n : Nat) (xs : List Id) (T : Ty), closedIn n xs T 
     cases T with
     | RefinementType y B p =>
       simp only [closedIn, Bool.and_eq_true] at h
-      exact .ref h.1 (cl_of_closedIn n xs B h.2)
+      exact .ref h.1.1 (cl_of_closedIn n xs B h.2)
     | FunctionType Ts U =>
       simp only [closedIn, Bool.and_eq_true, List.all_eq_true] at h
       exact .fn (fun T hT => cl_of_closedIn n xs T (h.1 T hT)) (cl_of_closedIn n xs U h.2)
@@ -262,6 +329,35 @@ theorem fE_of {E : List Binding} {q : Question} (h : CQ E q) : fE E q = mvQ E q 
 
 theorem fE_not {E : List Binding} {q : Question} (h : ¬ CQ E q) : fE E q = q := by
   simp [fE, h]
+
+/-- `fE` leaves the questions of guarded evaluation where they are. -/
+theorem agree_fE {E : List Binding} (qa : Question → Bool) : AgreeGuard (fun r => qa (fE E r)) qa :=
+  ⟨fun _ _ _ => by show qa (fE E _) = _; rw [fE_not (by simp [CQ])],
+    fun _ _ _ => by show qa (fE E _) = _; rw [fE_not (by simp [CQ])]⟩
+
+theorem eval_with_fE {O : Oracle} {E : List Binding} (qa : Question → Bool) {P : Program} {g : Bool}
+    (n : Int) (env : Env) (e : Expr) :
+    eval_with O (fun r => qa (fE E r)) P g n env e = eval_with O qa P g n env e :=
+  eval_with_congr (fun _ => agree_fE qa) n env e
+
+theorem eval_with_fE' {O : Oracle} {E : List Binding} (qa : Question → Bool) {P : Program} {g : Bool}
+    (n : Int) (env : Env) (e : Expr) :
+    eval_with O (qa ∘ fE E) P g n env e = eval_with O qa P g n env e :=
+  eval_with_fE qa n env e
+
+theorem apply_with_fE {O : Oracle} {E : List Binding} (qa : Question → Bool) {P : Program} {g : Bool}
+    (n : Int) (f : Value) (vs : List Value) :
+    apply_with O (fun r => qa (fE E r)) P g n f vs = apply_with O qa P g n f vs :=
+  apply_with_congr' (fun _ => agree_fE qa) n f vs
+
+theorem apply_with_fE' {O : Oracle} {E : List Binding} (qa : Question → Bool) {P : Program} {g : Bool}
+    (n : Int) (f : Value) (vs : List Value) :
+    apply_with O (qa ∘ fE E) P g n f vs = apply_with O qa P g n f vs :=
+  apply_with_fE qa n f vs
+
+theorem apply_with_fE_eq {O : Oracle} {E : List Binding} (qa : Question → Bool) :
+    apply_with O (qa ∘ fE E) = apply_with O qa := by
+  funext P g n f vs; exact apply_with_fE qa n f vs
 
 theorem lookup_pre {E : List Binding} : ∀ {pre : List Binding} {x : Id}, x ∈ bIds pre →
     lookup_var (pre ++ E) x = lookup_var pre x
@@ -556,11 +652,12 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
   | holds P env p =>
     obtain ⟨xs, ⟨pre, rfl, hx⟩, hp⟩ := hq
     simp only [mvQ, mvEnv, dropE_append, Oracle.rhsWith]
-    have he : ∀ fuel, eval O P fuel (.Env [] (pre ++ E)) p = eval O P fuel (.Env [] pre) p :=
-      fun fuel => eval_agree (env1 := .Env [] (pre ++ E)) (env2 := .Env [] pre)
+    have he : ∀ fuel, eval_with O qa P true fuel (.Env [] (pre ++ E)) p =
+        eval_with O qa P true fuel (.Env [] pre) p :=
+      fun fuel => eval_with_agree (env1 := .Env [] (pre ++ E)) (env2 := .Env [] pre)
         (fun x hx' => by simpa only [env_vars] using lookup_pre (hx x hx')) rfl p hp
     refine decide_eq_decide.mpr (exists_congr fun fuel => exists_congr fun w => ?_)
-    rw [he fuel, value_holds_fE]
+    rw [eval_with_fE', he fuel, value_holds_fE]
   | have_types P env vs Ts =>
     obtain ⟨xs, ⟨pre, rfl, hx⟩, hT⟩ := hq
     simp only [mvQ, mvEnv, dropE_append]
@@ -599,8 +696,9 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     have hTe : ∀ T ∈ erase_all Ts, Cl xs T := cl_erase_all_of fun T hT => cl_erase (hTs T hT) xs
     simp only [Oracle.rhsWith, Function.comp]
     refine decide_eq_decide.mpr ?_
+    try rw [apply_with_fE_eq]
     simp only [fE_have_types hx hTe, fE_has_type hx (cl_erase hU xs),
-      fE_have_types hx hTs, fE_has_type hx hU, fE_hss, fE_hs]
+      fE_have_types hx hTs, fE_has_type hx hU, fE_hss, fE_hs, apply_with_fE, apply_with_fE']
   | function_terminates P env f Ts =>
     obtain ⟨xs, ⟨pre, rfl, hx⟩, hT⟩ := hq
     simp only [mvQ, mvEnv, dropE_append, Oracle.rhsWith, Function.comp]
@@ -608,7 +706,8 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     cases ft
     · rfl
     · refine decide_eq_decide.mpr ?_
-      simp only [fE_have_types hx hT]
+      try rw [apply_with_fE_eq]
+      simp only [fE_have_types hx hT, apply_with_fE, apply_with_fE']
   | pi_has_type P env f ps U =>
     obtain ⟨xs, ⟨pre, rfl, hx⟩, hT⟩ := hq
     simp only [mvQ, mvEnv, dropE_append]
@@ -618,8 +717,9 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     | fn hTs hU =>
     simp only [Oracle.rhsWith, Function.comp]
     refine decide_eq_decide.mpr ?_
+    try rw [apply_with_fE_eq]
     simp only [fE_have_types hx hTs, fE_has_type hx hU, fE_hss, fE_hs,
-      fE_params hx hT, env_types, env_vars, append_env_eq]
+      fE_params hx hT, env_types, env_vars, append_env_eq, apply_with_fE, apply_with_fE']
     refine forall_congr' fun vs => forall_congr' fun fuel => forall_congr' fun r =>
       forall_congr' fun bs => ?_
     by_cases hb : bind_all (param_ids ps) vs = .Ok bs
@@ -640,7 +740,8 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     cases ft
     · rfl
     · refine decide_eq_decide.mpr ?_
-      simp only [fE_params hx hT]
+      try rw [apply_with_fE_eq]
+      simp only [fE_params hx hT, apply_with_fE, apply_with_fE']
   | all_have_type P env vs T =>
     obtain ⟨xs, ⟨pre, rfl, hx⟩, hT⟩ := hq
     simp only [mvQ, mvEnv, dropE_append]
@@ -684,7 +785,8 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
     obtain ⟨pre, rfl, _⟩ := hq
     simp only [mvQ, mvEnv, dropE_append, Oracle.rhsWith]
     refine decide_eq_decide.mpr ?_
-    simp only [Function.comp, fE_hss, fE_hs]
+    try rw [apply_with_fE_eq]
+    simp only [Function.comp, fE_hss, fE_hs, apply_with_fE, apply_with_fE']
   | have_shapes P env vs Ts =>
     obtain ⟨pre, rfl, _⟩ := hq
     simp only [mvQ, mvEnv, dropE_append]
@@ -732,5 +834,166 @@ theorem det_has_type_closed {O : Oracle} {P : Program} {E : List Binding} {v : V
   have := det_closed_drop (E := E) hE (q := .has_type P (.Env [] ([] ++ E)) v T)
     ⟨[], ⟨[], rfl, fun _ h => by cases h⟩, cl_of_closedIn n [] T hT⟩ (by simpa using h)
   simpa [mvQ, mvEnv, dropE_append] using this
+
+
+/-! ## Closed types mention no variable -/
+
+theorem occurs_free_types_iff {z : Id} :
+    ∀ ts : List Ty, occurs_free_types z ts = true ↔ ∃ t ∈ ts, occurs_free_type z t = true
+  | [] => by simp [occurs_free_types]
+  | t :: ts => by
+    simp only [occurs_free_types, Bool.or_eq_true, occurs_free_types_iff ts, List.mem_cons,
+      exists_eq_or_imp]
+
+mutual
+theorem fv_tyNoRef (z : Id) : ∀ t : Ty, tyNoRef t = true → occurs_free_type z t = false
+  | .TupleType ts, h | .ADTType _ ts, h => by
+    simp only [tyNoRef] at h; simp only [occurs_free_type]; exact fv_tyNoRefs z ts h
+  | .FunctionType ts u, h => by
+    simp only [tyNoRef, Bool.and_eq_true] at h
+    simp only [occurs_free_type, fv_tyNoRefs z ts h.1, fv_tyNoRef z u h.2, Bool.or_self]
+  | .SetType a, h | .BagType a, h => by
+    simp only [tyNoRef] at h; simp only [occurs_free_type]; exact fv_tyNoRef z a h
+  | .MapType a b, h => by
+    simp only [tyNoRef, Bool.and_eq_true] at h
+    simp only [occurs_free_type, fv_tyNoRef z a h.1, fv_tyNoRef z b h.2, Bool.or_self]
+  | .RefinementType _ _ _, h | .PiType _ _, h | .SigmaType _ _, h => by simp [tyNoRef] at h
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
+  | .TypeParameter _, _ | .PropType, _ => by simp [occurs_free_type]
+
+theorem fv_tyNoRefs (z : Id) : ∀ ts : List Ty, tyNoRefs ts = true → occurs_free_types z ts = false
+  | [], _ => by simp [occurs_free_types]
+  | t :: ts, h => by
+    simp only [tyNoRefs, Bool.and_eq_true] at h
+    simp only [occurs_free_types, fv_tyNoRef z t h.1, fv_tyNoRefs z ts h.2, Bool.or_self]
+end
+
+/-- The variables of a predicate of `pureIn xs` whose calls' type arguments mention none are
+of `xs`. -/
+theorem fv_pureIn {xs : List Id} {z : Id} :
+    ∀ e, pureIn xs e = true → argsNoRef e = true → occurs_free z e = true → z ∈ xs := by
+  intro e
+  induction hn : sizeOf e using Nat.strongRecOn generalizing e with
+  | _ n ih =>
+  cases e with
+  | Variable y =>
+    intro hp _ hf
+    simp only [pureIn, List.contains_iff_mem] at hp
+    simp only [occurs_free, decide_eq_true_eq] at hf
+    exact hf ▸ hp
+  | Not a =>
+    intro hp ha hf
+    simp only [pureIn] at hp; simp only [argsNoRef] at ha; simp only [occurs_free] at hf
+    exact ih _ (by subst hn; simp) a rfl hp ha hf
+  | Plus a b | Minus a b | Times a b | LessThan a b | GreaterThan a b | LessEquals a b
+  | GreaterEquals a b | Equals a b | Implies a b | Assume a b =>
+    intro hp ha hf
+    simp only [pureIn, Bool.and_eq_true] at hp
+    simp only [argsNoRef, Bool.and_eq_true] at ha
+    simp only [occurs_free, Bool.or_eq_true] at hf
+    rcases hf with hf | hf
+    · exact ih _ (by subst hn; simp; omega) a rfl hp.1 ha.1 hf
+    · exact ih _ (by subst hn; simp; omega) b rfl hp.2 ha.2 hf
+  | IfExpr a b c =>
+    intro hp ha hf
+    simp only [pureIn, Bool.and_eq_true] at hp
+    simp only [argsNoRef, Bool.and_eq_true] at ha
+    simp only [occurs_free, Bool.or_eq_true] at hf
+    rcases hf with hf | hf | hf
+    · exact ih _ (by subst hn; simp; omega) a rfl hp.1.1 ha.1.1 hf
+    · exact ih _ (by subst hn; simp; omega) b rfl hp.1.2 ha.1.2 hf
+    · exact ih _ (by subst hn; simp; omega) c rfl hp.2 ha.2 hf
+  | FunctionInvocation f tps args =>
+    intro hp ha hf
+    match args, hp, ha with
+    | [a], hp, ha =>
+      simp only [pureIn] at hp
+      simp only [argsNoRef, Bool.and_eq_true] at ha
+      simp only [occurs_free, occurs_free_exprs, fv_tyNoRefs z tps ha.1, Bool.false_or,
+        Bool.or_false] at hf
+      exact ih _ (by subst hn; simp; omega) a rfl hp ha.2 hf
+    | [], hp, _ | _ :: _ :: _, hp, _ => simp [pureIn] at hp
+  | IntegerLiteral _ | BooleanLiteral _ => intro _ _ hf; simp [occurs_free] at hf
+  | _ => intro hp; simp [pureIn] at hp
+
+/-- The variables of a type of `closedIn n xs` are of `xs`. -/
+theorem fv_closedIn {z : Id} : ∀ (n : Nat) (xs : List Id) (T : Ty), closedIn n xs T = true →
+    occurs_free_type z T = true → z ∈ xs
+  | 0, _, _, h, _ => by simp [closedIn] at h
+  | n + 1, xs, T, h, hf => by
+    have hl : ∀ ts : List Ty, ts.all (closedIn n xs) = true → occurs_free_types z ts = true →
+        z ∈ xs := fun ts ha hf => by
+      obtain ⟨t, ht, hft⟩ := (occurs_free_types_iff ts).1 hf
+      exact fv_closedIn n xs t (List.all_eq_true.1 ha t ht) hft
+    cases T with
+    | RefinementType y B p =>
+      simp only [closedIn, Bool.and_eq_true] at h
+      simp only [occurs_free_type, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true',
+        decide_eq_false_iff_not] at hf
+      rcases hf with hf | ⟨hne, hf⟩
+      · exact fv_closedIn n xs B h.2 hf
+      · have := fv_pureIn p h.1.1 h.1.2 hf
+        simpa [hne] using this
+    | FunctionType Ts U =>
+      simp only [closedIn, Bool.and_eq_true] at h
+      simp only [occurs_free_type, Bool.or_eq_true] at hf
+      rcases hf with hf | hf
+      · exact hl Ts h.1 hf
+      · exact fv_closedIn n xs U h.2 hf
+    | PiType ps U =>
+      cases ps with
+      | nil =>
+        simp only [closedIn] at h
+        simp only [occurs_free_type, occurs_free_params, Bool.false_or, param_ids, mem_id,
+          Bool.not_false, Bool.true_and] at hf
+        exact fv_closedIn n xs U h hf
+      | cons q ps =>
+        obtain ⟨x, T⟩ := q
+        simp only [closedIn, Bool.and_eq_true] at h
+        have hr := fv_closedIn n (x :: xs) _ h.2 (z := z)
+        simp only [occurs_free_type, occurs_free_params, Bool.or_eq_true, Bool.and_eq_true,
+          Bool.not_eq_true', decide_eq_false_iff_not, param_ids, mem_id] at hf hr
+        rcases hf with (hf | ⟨hne, hf⟩) | ⟨hm, hf⟩
+        · exact fv_closedIn n xs T h.1 hf
+        · simpa [hne] using hr (.inl hf)
+        · simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at hm
+          simpa [hm.1] using hr (.inr ⟨hm.2, hf⟩)
+    | TupleType Ts =>
+      simp only [closedIn] at h; simp only [occurs_free_type] at hf; exact hl Ts h hf
+    | ADTType s Ts =>
+      simp only [closedIn] at h; simp only [occurs_free_type] at hf; exact hl Ts h hf
+    | SetType A | BagType A =>
+      simp only [closedIn] at h; simp only [occurs_free_type] at hf
+      exact fv_closedIn n xs A h hf
+    | MapType K V =>
+      simp only [closedIn, Bool.and_eq_true] at h
+      simp only [occurs_free_type, Bool.or_eq_true] at hf
+      rcases hf with hf | hf
+      · exact fv_closedIn n xs K h.1 hf
+      · exact fv_closedIn n xs V h.2 hf
+    | SigmaType _ _ => simp [closedIn] at h
+    | _ => simp [occurs_free_type] at hf
+
+/-- Typings at a type of `closedIn n []` are equivalent questions in all environments of the
+same types. -/
+theorem sq_has_type_closed {P : Program} {n : Nat} {T : Ty} (hT : closedIn n [] T = true)
+    {tys : List TypeBinding} {E E' : List Binding} {v : Value} :
+    QEquiv.SQ (.has_type P (.Env tys E) v T) (.has_type P (.Env tys E') v T) := by
+  obtain ⟨ps, h, -⟩ := Equivalent.refl_type Equivalent.Diag.nil T
+  refine .inr (.step (.has_type (Equivalent.eqv_refl v) ⟨tys, E, E', [], rfl, rfl, ps, h, ?_⟩))
+  intro x y qs _ hm
+  have hx := ((Equivalent.fr_all _).2 T (Nat.lt_succ_self _) [] T ps h x y
+    (hm _ (by simp [pair_var] at *; subst_vars; simp))).2.2.1
+  exact absurd (fv_closedIn n [] T hT hx) (by simp)
+
+/-- A value of a type whose refinements mention no variable is of it without the variables,
+as an oracle that answers equivalent questions alike types it. -/
+theorem has_type_closedC {O : Oracle} {P' : Program} (hT : O.TypingWF P') {P : Program}
+    {E : List Binding} {v : Value} {T : Ty} {n : Nat} (hc : closedIn n [] T = true)
+    (ht : O.has_type P (.Env [] E) v T = true) : O.has_type P (.Env [] []) v T = true := by
+  have := hT.respecting _ _ (sq_has_type_closed (P := P) (v := v) (tys := []) (E := E) (E' := []) hc)
+  simp only [Oracle.answer] at this
+  rw [← this]; exact ht
 
 end Inox.Joined

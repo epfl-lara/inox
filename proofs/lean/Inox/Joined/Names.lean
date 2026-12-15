@@ -1044,6 +1044,13 @@ def Link.instCtorsOk (L : Link) (R : InputRead) : Bool :=
     | .Constructor _ s0 fs => !(L.dataSorts R).contains s0 || fs.all fun p => match p with
       | .Param _ T => instTy T
 
+/-- The type of a key or value of a constant map in Logos: without refinements, with unsigned
+bit-vectors, and with type parameters and datatypes replaced as in `lowTy`. -/
+def lowConstTy (τs : List (Id × Id)) (M : List (Ty × Id)) (T : Ty) : Ty :=
+  match erase T with
+  | .BVType _ w => .BVType false w
+  | U => lowTy τs M U
+
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
   eqSorts s := (L.eqList R).contains s
@@ -1054,6 +1061,11 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   merges g := L.mg.any (·.1 == g)
   consts g := L.cs.any (·.1 == g)
   fps g := (L.fps.find? (·.1 == g)).map (·.2)
+  mergeOf _ _ := L.mg.head?.map (·.1)
+  constOf K V := (L.cs.find? fun p =>
+    Inox.Lowered.tyEq 100 p.2.1 (lowConstTy L.τs L.μ K) &&
+    Inox.Lowered.tyEq 100 p.2.2 (lowConstTy L.τs L.μ V)).map (·.1)
+  fpOf o := (L.fps.find? fun p => Inox.Lowered.fpFnEqB p.2 o).map (·.1)
   ctors c := L.κ.lookup c
   fields f := L.σ.lookup f
   kinds c := match L.κ.lookup c, lookup_ctor R.ctors c with

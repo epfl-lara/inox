@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Semantics
+import Inox.Guarded
+import Inox.QClass
 
 /-!
 # Well-founded questions
@@ -91,6 +92,13 @@ theorem Oracle.Det.of_rhs {q q' : Question} {β : Bool} (h : O.Det q β)
     (e : ∀ qa, O.rhsWith qa q' = O.rhsWith qa q) : O.Det q' β :=
   let ⟨E, hE, hf, hs⟩ := h.unfold
   Oracle.Det.closed ⟨E, hE, hf, fun qa hqa => (e qa).trans (hs qa hqa)⟩
+
+/-- A question whose definition is `true` wherever that of a question determined `true` is, is
+determined `true`. -/
+theorem Oracle.Det.of_rhs_true {q q' : Question} (h : O.Det q true)
+    (e : ∀ qa, O.rhsWith qa q = true → O.rhsWith qa q' = true) : O.Det q' true :=
+  let ⟨E, hE, hf, hs⟩ := h.unfold
+  Oracle.Det.closed ⟨E, hE, hf, fun qa hqa => e qa (hs qa hqa)⟩
 
 /-- Determination is preserved along a map of questions that commutes with their definitions:
 where the definition of `f q` is that of `q` with the questions it consults mapped by `f`, for the
@@ -198,7 +206,10 @@ macro "answer_rhs" h:ident : tactic => `(tactic| (
   try rw [with_answer_eqs'.2.1] at $h:ident
   try rw [with_answer_eqs'.2.2] at $h:ident
   try rw [ext_member_with_answer_eq] at $h:ident
-  try rw [ext_subset_with_answer_eq] at $h:ident))
+  try rw [ext_subset_with_answer_eq] at $h:ident
+  try rw [eval_with_answer_eq] at $h:ident
+  try rw [call_with_answer_eq] at $h:ident
+  try rw [apply_with_answer_eq] at $h:ident))
 
 /-- A sound oracle answers each well-founded question as its definition does. -/
 theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
@@ -208,10 +219,13 @@ theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
     (try rw [with_answer_eqs.2.2.1]) <;> (try rw [with_answer_eqs.2.2.2]) <;>
     (try rw [with_answer_eqs'.1]) <;> (try rw [with_answer_eqs'.2.1]) <;>
     (try rw [with_answer_eqs'.2.2]) <;> (try rw [ext_member_with_answer_eq]) <;>
-    (try rw [ext_subset_with_answer_eq])
+    (try rw [ext_subset_with_answer_eq]) <;> (try rw [eval_with_answer_eq]) <;>
+    (try rw [call_with_answer_eq]) <;> (try rw [apply_with_answer_eq])
   all_goals first
     | exact hO.has_type _ _ _ _ hq
     | exact hO.holds _ _ _ hq
+    | exact hO.assumption_holds _ _ _ hq
+    | exact hO.assumption_fails _ _ _ hq
     | exact hO.invariant_holds _ _ _ _ _ hq
     | exact hO.function_has_type _ _ _ _ _ hq
     | exact hO.pi_has_type _ _ _ _ _ hq
@@ -255,6 +269,8 @@ theorem Oracle.Sound.of_answer (hO : O.SoundRest)
     prop_holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     prop_fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    assumption_holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    assumption_fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     ext_equal := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     has_shape := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
     function_has_shape := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
@@ -386,6 +402,13 @@ noncomputable def flipAt (qa : Question → Bool) (r : Question) (r' : Question)
 theorem flipAt_ne {qa : Question → Bool} {r : Question} : ∀ r', r' ≠ r → flipAt qa r r' = qa r' :=
   fun _ h => by simp [flipAt, h]
 
+/-- Flipping the answer of a question that guarded evaluation doesn't consult changes no
+evaluation. -/
+theorem agreeGuard_flipAt {qa : Question → Bool} {r : Question}
+    (hh : ∀ P env p, r ≠ .assumption_holds P env p) (hf : ∀ P env p, r ≠ .assumption_fails P env p) :
+    AgreeGuard (flipAt qa r) qa :=
+  ⟨fun P env p => flipAt_ne _ (Ne.symm (hh P env p)), fun P env p => flipAt_ne _ (Ne.symm (hf P env p))⟩
+
 @[simp] theorem flipAt_self {qa : Question → Bool} {r : Question} : flipAt qa r r = !qa r := by
   simp [flipAt]
 
@@ -431,6 +454,33 @@ theorem Oracle.Det.rhs {q : Question} {β : Bool} (h : O.Det q β) {qa : Questio
     (hqa : O.Consistent qa) : O.rhsWith qa q = β := by
   obtain ⟨E, hE, _, hs⟩ := h.unfold
   exact hs qa fun r γ e => hqa r γ (hE r γ e)
+
+open Classical in
+/-- Answers that agree with determination still do with an undetermined question answered
+false. -/
+theorem Oracle.Consistent.flip {qa : Question → Bool} (hqa : O.Consistent qa) {r : Question}
+    (hr : ¬O.Det r true) : O.Consistent fun q => if q = r then false else qa q := by
+  intro q γ h
+  by_cases e : q = r
+  · subst e
+    simp only [if_true]
+    cases γ
+    · rfl
+    · exact absurd h hr
+  · simp only [e, if_false]
+    exact hqa q γ h
+
+/-- A question is determined to hold where a question determined to hold needs it to with all
+answers that agree with determination and differ from given ones only on it: answered false
+where it isn't determined, the definition of the other doesn't hold. -/
+theorem Oracle.Det.flip {q r : Question} (hd : O.Det q true) {qa : Question → Bool}
+    (hqa : O.Consistent qa)
+    (hk : ∀ qa' : Question → Bool, O.Consistent qa' → (∀ q', q' ≠ r → qa' q' = qa q') →
+      O.rhsWith qa' q = true → qa' r = true) : O.Det r true := by
+  refine Classical.byContradiction fun hn => ?_
+  have hc := hqa.flip hn
+  have := hk _ hc (fun q' h => by simp only [h, if_false]) (hd.rhs hc)
+  simp at this
 
 theorem wf_params_cons {P : Program} {env : Env} {v : Value} {rest : List Value} {x : Id}
     {t : Ty} {ps : List Param} {β : Bool} (h1 : O.Det (.has_type P env v t) β)
@@ -522,6 +572,51 @@ theorem Oracle.Det.params_cons {P : Program} {env : Env} {v : Value} {rest : Lis
     O.Det (.params_have_types P env (v :: rest) (.Param x t :: ps)) true :=
   Oracle.Det.step fun qa hqa => by
     simp only [Oracle.rhsWith, hqa _ _ h1, hqa _ _ h2, Bool.and_self]
+
+theorem Oracle.Det.params_cons_false_head {P : Program} {env : Env} {v : Value}
+    {rest : List Value} {x : Id} {t : Ty} {ps : List Param}
+    (h1 : O.Det (.has_type P env v t) false) :
+    O.Det (.params_have_types P env (v :: rest) (.Param x t :: ps)) false :=
+  Oracle.Det.step fun qa hqa => by
+    simp only [Oracle.rhsWith, hqa _ _ h1, Bool.false_and]
+
+theorem Oracle.Det.params_cons_false_tail {P : Program} {env : Env} {v : Value}
+    {rest : List Value} {x : Id} {t : Ty} {ps : List Param}
+    (h2 : O.Det (.params_have_types P (env_bind env x v) rest ps) false) :
+    O.Det (.params_have_types P env (v :: rest) (.Param x t :: ps)) false :=
+  Oracle.Det.step fun qa hqa => by
+    simp only [Oracle.rhsWith, hqa _ _ h2, Bool.and_false]
+
+/-- A typing of parameters at values of another number is determined `false`. -/
+theorem Oracle.det_pht_false_of_length {P : Program} :
+    ∀ {env : Env} {vs : List Value} {ps : List Param}, vs.length ≠ ps.length →
+      O.Det (.params_have_types P env vs ps) false
+  | _, [], [], h => absurd rfl h
+  | _, [], _ :: _, _ => Oracle.Det.leaf fun _ _ => rfl
+  | _, _ :: _, [], _ => Oracle.Det.leaf fun _ _ => rfl
+  | _, _ :: _, .Param _ _ :: _, h =>
+    Oracle.Det.params_cons_false_tail (Oracle.det_pht_false_of_length (by simpa using h))
+
+open Classical in
+/-- The answers `true` to all the questions that aren't determined `false` agree with
+determination. -/
+theorem Oracle.consistent_notFalse : O.Consistent fun r => decide ¬O.Det r false := by
+  intro r γ h
+  cases γ with
+  | false => simp [h]
+  | true => simpa using fun h' => absurd (Oracle.Det.functional _ _ _ h h') (by simp)
+
+/-- A typing of parameters determined `false` has its first typing or the others determined
+`false`. -/
+theorem Oracle.Det.params_cons_false_inv {P : Program} {env : Env} {v : Value}
+    {rest : List Value} {x : Id} {t : Ty} {ps : List Param}
+    (h : O.Det (.params_have_types P env (v :: rest) (.Param x t :: ps)) false) :
+    O.Det (.has_type P env v t) false ∨
+      O.Det (.params_have_types P (env_bind env x v) rest ps) false := by
+  refine Classical.byContradiction fun hn => ?_
+  simp only [not_or] at hn
+  have := h.rhs Oracle.consistent_notFalse
+  simp [Oracle.rhsWith, hn.1, hn.2] at this
 
 theorem Oracle.Det.have_types_nil {P : Program} {env : Env} :
     O.Det (.have_types P env [] []) true := Oracle.Det.leaf fun _ _ => rfl
@@ -760,7 +855,7 @@ theorem Oracle.Sound.wf_apply_result {P : Program} {env : Env} {f : Value} {As :
     {B : Ty} (hw : O.WF (.function_has_type P env f As B))
     (h : O.function_has_type P env f As B = true) {vs : List Value}
     (hvs : O.have_types P env vs As = true) {n : Int} {r : Value}
-    (ha : apply O P n f vs = .Ok r) : O.WF (.has_type P env r B) := by
+    (ha : apply O P true n f vs = .Ok r) : O.WF (.has_type P env r B) := by
   have e := hO.function_has_type _ _ _ _ _ hw
   have hr : O.has_type P env r B = true := by
     rw [e] at h
@@ -772,6 +867,7 @@ theorem Oracle.Sound.wf_apply_result {P : Program} {env : Env} {f : Value} {As :
   rw [h]
   intro hc
   have := of_decide_eq_true hc vs n r
+  rw [apply_with_congr' (fun _ => agreeGuard_flipAt (by simp) (by simp)), apply_with_answer'] at this
   simp [flipAt, ha, hvs, hr, Oracle.answer] at this
 
 theorem Oracle.Sound.wf_map_head {P : Program} {env : Env} {k w : Value} {xs : List MapEntry}
@@ -825,56 +921,210 @@ theorem Oracle.Sound.det_have_types_cons {P : Program} {env : Env} {v : Value}
 
 end Inversion
 
+/-! ## Determination by answers that respect the equivalence of questions
+
+Determination by answers that answer equivalent questions alike (`Oracle.DetC`, `QClass.lean`)
+determines what determination does, as it reads fewer answers, where equivalent questions have the
+same definitions under such answers. -/
+
+section
+variable {S : Question → Question → Prop} (hS : Equivalence S)
+  (hrhs : ∀ q q' qa, S q q' → Respecting S qa → O.rhsWith qa q = O.rhsWith qa q')
+include hS hrhs
+
+/-- Determination determines what determination with answers that respect `S` does. -/
+theorem Oracle.Det.detC {q : Question} {β : Bool} (h : O.Det q β) : O.DetC S q β :=
+  Oracle.Det.induct (O.DetC S) (fun _ _ ⟨E, hE, _, hs⟩ =>
+    Oracle.DetC.closed ⟨E, hE,
+      fun r r' γ γ' hr e e' => Oracle.DetC.classFun hS hrhs (hE r γ e) hr (hE r' γ' e'),
+      fun qa _ he => hs qa he⟩) h
+
+/-- Determination never answers two equivalent questions differently. -/
+theorem Oracle.Det.agree_equiv {q q' : Question} {β γ : Bool} (h : O.Det q β) (hq : S q q')
+    (h' : O.Det q' γ) : β = γ :=
+  Oracle.DetC.classFun hS hrhs (h.detC hS hrhs) hq (h'.detC hS hrhs)
+
+end
+
+/-- A question is determined by answers that answer equivalent questions alike. -/
+def Oracle.WFC (O : Oracle) (q : Question) : Prop := ∃ β, O.DetC QEquiv.SQ q β
+
+theorem Oracle.detC_withAnswers {S : Question → Question → Prop} (qa : Question → Bool) :
+    (O.withAnswers qa).DetC S = O.DetC S := by
+  unfold Oracle.DetC Oracle.stepC Oracle.detStepC
+  rw [Oracle.rhsWith_withAnswers]
+
+open Classical in
+/-- The answers that determination by answers that respect `S` gives, and `false` to the
+questions that it doesn't determine. -/
+noncomputable def Oracle.detCAnswer (O : Oracle) (S : Question → Question → Prop)
+    (q : Question) : Bool :=
+  if h : ∃ β, O.DetC S q β then h.choose else false
+
+section
+variable {S : Question → Question → Prop} (hS : Equivalence S)
+  (hrhs : ∀ q q' qa, S q q' → Respecting S qa → O.rhsWith qa q = O.rhsWith qa q')
+include hS hrhs
+
+theorem Oracle.detCAnswer_eq {q : Question} {β : Bool} (h : O.DetC S q β) :
+    O.detCAnswer S q = β := by
+  have he : ∃ β, O.DetC S q β := ⟨β, h⟩
+  unfold Oracle.detCAnswer; rw [dif_pos he]
+  exact Oracle.DetC.classFun hS hrhs he.choose_spec (hS.refl q) h
+
+theorem Oracle.detCAnswer_respecting : Respecting S (O.detCAnswer S) := by
+  intro q q' hq
+  by_cases h : ∃ β, O.DetC S q β
+  · obtain ⟨β, hb⟩ := h
+    rw [Oracle.detCAnswer_eq hS hrhs hb, Oracle.detCAnswer_eq hS hrhs (hb.inv hrhs hq)]
+  · have h' : ¬∃ β, O.DetC S q' β := fun ⟨β, hb⟩ => h ⟨β, hb.inv hrhs (hS.symm hq)⟩
+    unfold Oracle.detCAnswer
+    rw [dif_neg h, dif_neg h']
+
+end
+
+/-- An oracle that is sound on the functions that aren't questions, and answers each question of
+`W` as its definition does, is sound on `W`. -/
+theorem Oracle.SoundOn.of_answer {W : Question → Prop} (hO : O.SoundRest)
+    (h : ∀ q, W q → O.answer q = O.rhsWith O.answer q) : O.SoundOn W :=
+  { hO with
+    has_type := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    invariant_holds := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
+    function_has_type := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
+    pi_has_type := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
+    function_terminates := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    pi_terminates := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    sigma_has_type := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
+    have_types := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    params_have_types := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    all_have_type := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    bag_has_type := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    map_has_type := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
+    prop_holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    prop_fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    assumption_holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    assumption_fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    ext_equal := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    has_shape := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    function_has_shape := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e,
+    have_shapes := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    all_have_shape := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    bag_has_shape := fun x0 x1 x2 x3 hq => by have e := h _ hq; answer_rhs e; exact e,
+    map_has_shape := fun x0 x1 x2 x3 x4 hq => by have e := h _ hq; answer_rhs e; exact e }
+
 /-! ## Oracles whose true answers are determined
 
 An oracle is sound on the questions whose definition determines their answer, and answers the
 others arbitrarily. The checkers that read programs of the input take the typing and the truth of
-the input as determined (`TypingWF`): the oracle answers `true` only where the definition of the
-question determines that answer. With soundness, its true answers are then exactly the determined
-ones, as for the oracle of determined answers (`Oracle.typingWF_detAnswer`). -/
+the input as determined (`TypingWF`): the oracle answers equivalent questions alike, as
+determination by such answers does, and `true` only where that determination gives `true`. Its
+true answers are then exactly the ones that it determines, and it answers each question that it
+determines as its definition does (`Oracle.TypingWF.sound`). -/
 
-/-- The oracle answers `true` only to well-founded questions. -/
-def Oracle.TypingWF (O : Oracle) (_P : Program) : Prop :=
-  ∀ q, O.answer q = true → O.WF q
+/-- The questions of extensional equality. -/
+def Question.IsExt : Question → Prop
+  | .ext_equal _ _ _ => True
+  | _ => False
+
+/-- The oracle answers equivalent questions alike, as determination by answers that do so
+(`Oracle.DetC`) determines, and `true` only where it determines `true`, but possibly to
+extensional equalities, which the proofs answer as their definitions do where these aren't
+determined (see `Oracle.Sound.extCoherent`). -/
+structure Oracle.TypingWF (O : Oracle) (_P : Program) : Prop where
+  rhs_sq : ∀ q q' qa, QEquiv.SQ q q' → Respecting QEquiv.SQ qa → O.rhsWith qa q = O.rhsWith qa q'
+  respecting : Respecting QEquiv.SQ O.answer
+  detC : ∀ q β, O.DetC QEquiv.SQ q β → O.answer q = β
+  true_detC : ∀ q, ¬q.IsExt → O.answer q = true → O.DetC QEquiv.SQ q true
 
 theorem Oracle.TypingWF.wf {P : Program} (hT : O.TypingWF P) {q : Question}
-    (h : O.answer q = true) : O.WF q := hT q h
+    (h : O.answer q = true) (hq : ¬q.IsExt := by simp [Question.IsExt]) : O.WFC q :=
+  ⟨true, hT.true_detC q hq h⟩
 
 theorem Oracle.TypingWF.has_type {P : Program} (hT : O.TypingWF P) {Q : Program} {env : Env}
-    {v : Value} {T : Ty} (h : O.has_type Q env v T = true) : O.WF (.has_type Q env v T) :=
-  hT _ h
+    {v : Value} {T : Ty} (h : O.has_type Q env v T = true) : O.WFC (.has_type Q env v T) :=
+  hT.wf (q := .has_type Q env v T) h
+
+/-- Determination determines what such an oracle does. -/
+theorem Oracle.TypingWF.detC_of_det {P : Program} (hT : O.TypingWF P) {q : Question} {β : Bool}
+    (h : O.Det q β) : O.DetC QEquiv.SQ q β :=
+  h.detC QEquiv.sq_equivalence hT.rhs_sq
+
+/-- Such an oracle answers each question that it determines as the definition of the question
+does with its answers. -/
+theorem Oracle.TypingWF.answer {P : Program} (hT : O.TypingWF P) {q : Question} (h : O.WFC q) :
+    O.answer q = O.rhsWith O.answer q := by
+  obtain ⟨β, h⟩ := h
+  obtain ⟨E, hE, _, hs⟩ := h.unfold
+  rw [hT.detC q β h, hs _ hT.respecting fun r γ e => hT.detC r γ (hE r γ e)]
+
+/-- Such an oracle, sound on the functions that aren't questions, is sound on the questions that
+it determines. -/
+theorem Oracle.TypingWF.sound {P : Program} (hT : O.TypingWF P) (hO : O.SoundRest) :
+    O.SoundOn O.WFC :=
+  Oracle.SoundOn.of_answer hO fun _ h => hT.answer h
+
+/-- Such an oracle is sound. -/
+theorem Oracle.TypingWF.toSound {P : Program} (hT : O.TypingWF P) (hO : O.SoundRest) :
+    O.Sound :=
+  Oracle.SoundOn.of_answer hO fun _ ⟨β, h⟩ => hT.answer ⟨β, hT.detC_of_det h⟩
 
 /-- A true answer of such an oracle is determined. -/
-theorem Oracle.TypingWF.det {P : Program} (hT : O.TypingWF P) (hO : O.Sound) {q : Question}
-    (h : O.answer q = true) : O.Det q true := hO.det_true (hT q h) h
+theorem Oracle.TypingWF.det {P : Program} (hT : O.TypingWF P) (_hO : O.Sound) {q : Question}
+    (h : O.answer q = true) (hq : ¬q.IsExt := by simp [Question.IsExt]) :
+    O.DetC QEquiv.SQ q true :=
+  hT.true_detC q hq h
 
-/-- A question whose definition holds wherever the true answers of such an oracle do is
-determined true. -/
-theorem Oracle.TypingWF.det_of_rhs {P : Program} (hT : O.TypingWF P) (hO : O.Sound)
-    {q : Question} (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → qa r = true) →
-      O.rhsWith qa q = true) : O.Det q true :=
-  Oracle.Det.step fun qa hqa => h qa fun r hr => hqa _ _ (hT.det hO hr)
+/-- A question whose definition holds wherever the true answers of such an oracle to questions
+other than extensional equalities do is determined true. -/
+theorem Oracle.TypingWF.det_of_rhs {P : Program} (hT : O.TypingWF P) (_hO : O.Sound)
+    {q : Question} (h : ∀ qa : Question → Bool,
+      (∀ r, O.answer r = true → (hx : ¬r.IsExt := by simp [Question.IsExt]) → qa r = true) →
+      O.rhsWith qa q = true) : O.DetC QEquiv.SQ q true :=
+  Oracle.DetC.closed ⟨fun r γ => ¬r.IsExt ∧ O.answer r = true ∧ γ = true,
+    fun r γ ⟨hx, hr, hγ⟩ => hγ ▸ hT.true_detC r hx hr,
+    fun _ _ _ _ _ ⟨_, _, h1⟩ ⟨_, _, h2⟩ => h1.trans h2.symm,
+    fun qa _ hqa => h qa fun r hr hx => hqa r true ⟨hx, hr, rfl⟩⟩
 
 /-! ## The definitions of the typing questions consult the answers only positively -/
 
-theorem Oracle.rhs_has_type_mono {qa qa' : Question → Bool} (hm : ∀ r, qa r = true → qa' r = true)
+/-- Evaluation reads no answer to an extensional equality. -/
+theorem eval_with_ok_mono_nx {qa qa' : Question → Bool} {P : Program} {g : Bool}
+    (hm : ∀ q, ¬q.IsExt → qa q = true → qa' q = true) {n : Int} {env : Env} {e : Expr}
+    {v : Value} (h : eval_with O qa P g n env e = .Ok v) : eval_with O qa' P g n env e = .Ok v := by
+  classical
+  let qa1 : Question → Bool := fun q => if q.IsExt then qa' q else qa q
+  have hg : AgreeGuard qa qa1 :=
+    ⟨fun _ _ _ => by simp [qa1, Question.IsExt], fun _ _ _ => by simp [qa1, Question.IsExt]⟩
+  rw [eval_with_congr (fun _ => hg)] at h
+  refine eval_with_ok_mono (fun q hq => ?_) h
+  by_cases hx : q.IsExt
+  · simpa [qa1, hx] using hq
+  · simp only [qa1, hx, if_false] at hq
+    exact hm q hx hq
+
+theorem Oracle.rhs_has_type_mono {qa qa' : Question → Bool}
+    (hm : ∀ r, ¬r.IsExt → qa r = true → qa' r = true)
     {P : Program} {env : Env} {v : Value} {t : Ty}
     (h : O.rhsWith qa (.has_type P env v t) = true) : O.rhsWith qa' (.has_type P env v t) = true := by
   cases t <;> simp only [Oracle.rhsWith] at h ⊢ <;> (try exact h) <;> (repeat' split) <;>
     ((try simp only [Bool.and_eq_true, decide_eq_true_eq] at h)
      (try obtain ⟨⟨rfl, rfl⟩, h⟩ := h)
-     (try simp_all [Bool.and_eq_true])
-     (try (obtain ⟨⟨rfl, rfl⟩, -, h3⟩ := h; exact hm _ h3)))
+     (try simp_all [Bool.and_eq_true, Question.IsExt])
+     (try (obtain ⟨⟨rfl, rfl⟩, -, h3⟩ := h; exact hm _ (by simp [Question.IsExt]) h3)))
 
-theorem Oracle.rhs_holds_mono {qa qa' : Question → Bool} (hm : ∀ r, qa r = true → qa' r = true)
+theorem Oracle.rhs_holds_mono {qa qa' : Question → Bool}
+    (hm : ∀ r, ¬r.IsExt → qa r = true → qa' r = true)
     {P : Program} {env : Env} {p : Expr}
     (h : O.rhsWith qa (.holds P env p) = true) : O.rhsWith qa' (.holds P env p) = true := by
   simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true] at h ⊢
   obtain ⟨fuel, w, h1, h2⟩ := h
-  refine ⟨fuel, w, h1, ?_⟩
-  cases w <;> simp_all [value_holds_with]
+  refine ⟨fuel, w, eval_with_ok_mono_nx hm h1, ?_⟩
+  cases w <;> simp_all [value_holds_with, Question.IsExt]
 
-theorem Oracle.rhs_list_mono {qa qa' : Question → Bool} (hm : ∀ r, qa r = true → qa' r = true)
+theorem Oracle.rhs_list_mono {qa qa' : Question → Bool}
+    (hm : ∀ r, ¬r.IsExt → qa r = true → qa' r = true)
     {q : Question}
     (hq : (∃ P env vs ts, q = .have_types P env vs ts) ∨ (∃ P env vs ps, q = .params_have_types P env vs ps) ∨
       (∃ P env vs t, q = .all_have_type P env vs t) ∨ (∃ P env xs t, q = .bag_has_type P env xs t) ∨
@@ -882,14 +1132,14 @@ theorem Oracle.rhs_list_mono {qa qa' : Question → Bool} (hm : ∀ r, qa r = tr
     (h : O.rhsWith qa q = true) : O.rhsWith qa' q = true := by
   rcases hq with ⟨P, env, vs, ts, rfl⟩ | ⟨P, env, vs, ts, rfl⟩ | ⟨P, env, vs, ts, rfl⟩ |
     ⟨P, env, vs, ts, rfl⟩ | ⟨P, env, vs, ts, u, rfl⟩ <;>
-    simp only [Oracle.rhsWith] at h ⊢ <;> (repeat' split) <;> simp_all [Bool.and_eq_true]
+    simp only [Oracle.rhsWith] at h ⊢ <;> (repeat' split) <;> simp_all [Bool.and_eq_true, Question.IsExt]
 /-- Upward: a question whose definition consults answers only positively, and holds with the
 answers of such an oracle, is answered `true`. -/
 theorem Oracle.TypingWF.up_pos {P' : Program} (hT : O.TypingWF P') (hO : O.Sound) {q : Question}
-    (hmono : ∀ qa qa' : Question → Bool, (∀ r, qa r = true → qa' r = true) →
+    (hmono : ∀ qa qa' : Question → Bool, (∀ r, ¬r.IsExt → qa r = true → qa' r = true) →
       O.rhsWith qa q = true → O.rhsWith qa' q = true)
     (h : O.rhsWith O.answer q = true) : O.answer q = true :=
-  hO.det (hT.det_of_rhs hO fun qa hqa => hmono _ _ hqa h)
+  hT.detC _ _ (hT.det_of_rhs hO fun qa hqa => hmono _ _ (fun r hx hr => hqa r hr hx) h)
 
 theorem Oracle.TypingWF.has_type_up {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {v : Value} {t : Ty}
@@ -949,28 +1199,30 @@ macro "up_typing" : tactic => `(tactic| (
 /-- Upward: a params typing whose definition holds wherever the true answers do is true. -/
 theorem Oracle.TypingWF.up_params {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {vs : List Value} {ps : List Param}
-    (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → qa r = true) →
+    (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → (hx : ¬r.IsExt := by simp [Question.IsExt]) → qa r = true) →
       O.rhsWith qa (.params_have_types P env vs ps) = true) :
-    O.params_have_types P env vs ps = true := hO.det (hT.det_of_rhs hO h)
+    O.params_have_types P env vs ps = true := hT.detC _ _ (hT.det_of_rhs hO h)
 
 /-- Upward: a typing whose definition holds wherever the true answers do is true. -/
 theorem Oracle.TypingWF.up_has_type {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {v : Value} {T : Ty}
-    (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → qa r = true) →
+    (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → (hx : ¬r.IsExt := by simp [Question.IsExt]) → qa r = true) →
       O.rhsWith qa (.has_type P env v T) = true) :
-    O.has_type P env v T = true := hO.det (hT.det_of_rhs hO h)
+    O.has_type P env v T = true := hT.detC _ _ (hT.det_of_rhs hO h)
 
 theorem Oracle.TypingWF.det_has_type {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {v : Value} {T : Ty} (h : O.has_type P env v T = true) :
-    O.Det (.has_type P env v T) true := hT.det hO h
+    O.DetC QEquiv.SQ (.has_type P env v T) true := hT.det hO h
 
 theorem Oracle.TypingWF.det_have_types {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {vs : List Value} {Ts : List Ty}
-    (h : O.have_types P env vs Ts = true) : O.Det (.have_types P env vs Ts) true := hT.det hO h
+    (h : O.have_types P env vs Ts = true) : O.DetC QEquiv.SQ (.have_types P env vs Ts) true :=
+  hT.det hO h
 
 theorem Oracle.TypingWF.det_params {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {vs : List Value} {ps : List Param}
-    (h : O.params_have_types P env vs ps = true) : O.Det (.params_have_types P env vs ps) true :=
+    (h : O.params_have_types P env vs ps = true) :
+    O.DetC QEquiv.SQ (.params_have_types P env vs ps) true :=
   hT.det hO h
 
 theorem Oracle.Sound.has_type_of_det (hO : O.Sound) {P : Program} {env : Env} {v : Value} {T : Ty}
@@ -986,35 +1238,37 @@ theorem Oracle.Sound.params_of_det (hO : O.Sound) {P : Program} {env : Env}
 
 theorem Oracle.TypingWF.up_have_types {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {vs : List Value} {Ts : List Ty}
-    (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → qa r = true) →
+    (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → (hx : ¬r.IsExt := by simp [Question.IsExt]) → qa r = true) →
       O.rhsWith qa (.have_types P env vs Ts) = true) :
-    O.have_types P env vs Ts = true := hO.det (hT.det_of_rhs hO h)
+    O.have_types P env vs Ts = true := hT.detC _ _ (hT.det_of_rhs hO h)
 
 theorem Oracle.TypingWF.up_all_have_type {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {vs : List Value} {t : Ty}
-    (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → qa r = true) →
+    (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → (hx : ¬r.IsExt := by simp [Question.IsExt]) → qa r = true) →
       O.rhsWith qa (.all_have_type P env vs t) = true) :
-    O.all_have_type P env vs t = true := hO.det (hT.det_of_rhs hO h)
+    O.all_have_type P env vs t = true := hT.detC _ _ (hT.det_of_rhs hO h)
 
 theorem Oracle.TypingWF.up_map_has_type {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {es : List MapEntry} {t u : Ty}
-    (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → qa r = true) →
+    (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → (hx : ¬r.IsExt := by simp [Question.IsExt]) → qa r = true) →
       O.rhsWith qa (.map_has_type P env es t u) = true) :
-    O.map_has_type P env es t u = true := hO.det (hT.det_of_rhs hO h)
+    O.map_has_type P env es t u = true := hT.detC _ _ (hT.det_of_rhs hO h)
 
 theorem Oracle.TypingWF.up_holds {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {p : Expr}
-    (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → qa r = true) →
+    (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → (hx : ¬r.IsExt := by simp [Question.IsExt]) → qa r = true) →
       O.rhsWith qa (.holds P env p) = true) :
-    O.holds P env p = true := hO.det (hT.det_of_rhs hO h)
+    O.holds P env p = true := hT.detC _ _ (hT.det_of_rhs hO h)
 
 /-- A predicate that evaluates to `true` holds. -/
-theorem Oracle.Sound.holds_of_eval_true (hO : O.Sound) {P : Program} {env : Env} {p : Expr}
-    {fuel} (h : eval O P fuel env p = .Ok (.BoolV true)) : O.holds P env p = true :=
-  show O.answer (.holds P env p) = true from
-  hO.det (Oracle.Det.leaf (q := .holds P env p) (β := true) fun qa _ => by
-    simp only [Oracle.rhsWith, decide_eq_true_eq]
-    exact ⟨fuel, .BoolV true, by simp [h, value_holds_with]⟩)
+theorem Oracle.TypingWF.holds_of_eval_true {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
+    {P : Program} {env : Env} {p : Expr} {fuel}
+    (h : eval O P true fuel env p = .Ok (.BoolV true)) : O.holds P env p = true :=
+  hT.up_holds hO fun qa hqa => by
+    simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true]
+    exact ⟨fuel, .BoolV true, eval_with_ok_mono_nx (fun r hx hr => hqa r hr hx)
+      (by rw [eval_with_answer]; exact h),
+      by simp [value_holds_with]⟩
 
 theorem Oracle.Sound.int_typed (hO : O.Sound) {P : Program} {env : Env} {i : Int} :
     O.has_type P env (.IntV i) .IntegerType = true := hO.has_type_of_det Oracle.Det.int
@@ -1026,14 +1280,16 @@ theorem Oracle.TypingWF.have_types_cons_up {P' : Program} (hT : O.TypingWF P') (
     {P : Program} {env : Env} {v : Value} {rest : List Value} {t : Ty} {ts : List Ty}
     (h1 : O.has_type P env v t = true) (h2 : O.have_types P env rest ts = true) :
     O.have_types P env (v :: rest) (t :: ts) = true :=
-  hO.have_types_of_det (Oracle.Det.have_types_cons (hT.det hO h1) (hT.det hO h2))
+  hT.have_types_up hO (by
+    simp only [Oracle.rhsWith, Oracle.answer, value_holds_with_answer, h1, h2, Bool.and_self])
 
 theorem Oracle.TypingWF.params_cons_up {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {v : Value} {rest : List Value} {x : Id} {t : Ty} {ps : List Param}
     (h1 : O.has_type P env v t = true)
     (h2 : O.params_have_types P (env_bind env x v) rest ps = true) :
     O.params_have_types P env (v :: rest) (.Param x t :: ps) = true :=
-  hO.params_of_det (Oracle.Det.params_cons (hT.det hO h1) (hT.det hO h2))
+  hT.params_up hO (by
+    simp only [Oracle.rhsWith, Oracle.answer, value_holds_with_answer, h1, h2, Bool.and_self])
 
 theorem Oracle.TypingWF.refinement_up {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {v : Value} {x : Id} {u : Ty} {p : Expr}
@@ -1042,17 +1298,104 @@ theorem Oracle.TypingWF.refinement_up {P' : Program} (hT : O.TypingWF P') (hO : 
   hT.up_has_type hO fun qa hqa => by
     simp only [Oracle.rhsWith, hqa (.has_type _ _ _ _) h1, hqa (.holds _ _ _) h2, Bool.and_self]
 
-/-- The oracle of determined answers answers `true` only where the answer is determined. -/
-theorem Oracle.typingWF_detAnswer (P : Program) :
-    (O.withAnswers O.detAnswer).TypingWF P := by
-  intro q h
-  simp only [Oracle.WF, Oracle.det_withAnswers]
-  have hq : O.detAnswer q = true := by cases q <;> exact h
-  unfold Oracle.detAnswer at hq
-  split at hq
-  · next h' => exact h'
-  · cases hq
+/-- The questions of assumptions. -/
+def Question.IsAsm : Question → Prop
+  | .assumption_holds _ _ _ => True
+  | .assumption_fails _ _ _ => True
+  | _ => False
 
-macro "twf" : tactic => `(tactic| first | wf_leaf | (apply Oracle.TypingWF.wf (by assumption); assumption))
+/-- Equivalent questions are both questions of assumptions or neither. -/
+theorem sq_isAsm {r r' : Question} (h : QEquiv.SQ r r') : r.IsAsm ↔ r'.IsAsm := by
+  rcases h with rfl | h
+  · exact Iff.rfl
+  induction h with
+  | step h => cases h <;> simp [Question.IsAsm]
+  | symm _ ih => exact ih.symm
+  | trans _ _ ih1 ih2 => exact ih1.trans ih2
 
+/-- Answers that answer equivalent questions alike and agree with determination by such
+answers. -/
+def Oracle.ConsistentC (O : Oracle) (qa : Question → Bool) : Prop :=
+  Respecting QEquiv.SQ qa ∧ ∀ r γ, O.DetC QEquiv.SQ r γ → qa r = γ
+
+/-- Answers that agree with determination by answers that answer equivalent questions alike give
+the definition of a question that it determines its answer. -/
+theorem Oracle.DetC.rhs {q : Question} {β : Bool} (h : O.DetC QEquiv.SQ q β)
+    {qa : Question → Bool} (hqa : O.ConsistentC qa) : O.rhsWith qa q = β := by
+  obtain ⟨E, hE, _, hs⟩ := h.unfold
+  exact hs qa hqa.1 fun r γ e => hqa.2 r γ (hE r γ e)
+
+theorem Oracle.DetC.agree {r : Question} {β : Bool} (h : O.DetC QEquiv.SQ r β)
+    {qa : Question → Bool} (hqa : O.ConsistentC qa) : qa r = β := hqa.2 _ _ h
+
+theorem Oracle.TypingWF.consistentC {P : Program} (hT : O.TypingWF P) : O.ConsistentC O.answer :=
+  ⟨hT.respecting, hT.detC⟩
+
+theorem Oracle.TypingWF.consistent {P : Program} (hT : O.TypingWF P) {qa : Question → Bool}
+    (hqa : O.ConsistentC qa) : O.Consistent qa :=
+  fun r γ h => hqa.2 r γ (hT.detC_of_det h)
+
+open Classical in
+/-- A question is determined to hold where a question determined to hold needs it to with all
+answers that agree with determination and differ from given ones only on its class: answered
+false where it isn't determined, the definition of the other doesn't hold. -/
+theorem Oracle.TypingWF.flip {P : Program} (hT : O.TypingWF P) {q r : Question}
+    (hd : O.DetC QEquiv.SQ q true) {qa : Question → Bool} (hqa : O.ConsistentC qa)
+    (hk : ∀ qa' : Question → Bool, O.ConsistentC qa' → (∀ q', ¬QEquiv.SQ r q' → qa' q' = qa q') →
+      O.rhsWith qa' q = true → qa' r = true) : O.DetC QEquiv.SQ r true := by
+  refine Classical.byContradiction fun hn => ?_
+  let qa' : Question → Bool := fun q' => if QEquiv.SQ r q' then false else qa q'
+  have hc : O.ConsistentC qa' := by
+    refine ⟨fun q1 q2 h12 => ?_, fun q' γ h => ?_⟩
+    · have e : QEquiv.SQ r q1 ↔ QEquiv.SQ r q2 :=
+        ⟨fun h1 => QEquiv.sq_equivalence.trans h1 h12,
+          fun h2 => QEquiv.sq_equivalence.trans h2 (QEquiv.sq_equivalence.symm h12)⟩
+      by_cases h1 : QEquiv.SQ r q1
+      · simp only [qa', h1, e.1 h1, if_true]
+      · simp only [qa', h1, (iff_false_left h1).1 e, if_false]
+        exact hqa.1 q1 q2 h12
+    · by_cases hs : QEquiv.SQ r q'
+      · simp only [qa', hs, if_true]
+        cases γ
+        · rfl
+        · exact absurd (h.inv hT.rhs_sq (QEquiv.sq_equivalence.symm hs)) hn
+      · simp only [qa', hs, if_false]
+        exact hqa.2 q' γ h
+  have := hk qa' hc (fun q' h => by simp only [qa', h, if_false]) (hd.rhs hc)
+  simp [qa', QEquiv.sq_equivalence.refl r] at this
+
+/-- A question whose definition consults no answer is determined. -/
+theorem Oracle.WFC.leaf {q : Question} (h : ∀ qa qa' : Question → Bool,
+    O.rhsWith qa q = O.rhsWith qa' q) : O.WFC q :=
+  ⟨_, Oracle.DetC.closed ⟨fun _ _ => False, fun _ _ e => e.elim, fun _ _ _ _ _ e => e.elim,
+    fun qa _ _ => h qa (fun _ => false)⟩⟩
+
+/-- A well-founded question is determined by such an oracle. -/
+theorem Oracle.TypingWF.wfc {P : Program} (hT : O.TypingWF P) {q : Question} (h : O.WF q) :
+    O.WFC q :=
+  let ⟨β, hd⟩ := h; ⟨β, hT.detC_of_det hd⟩
+
+/-- The soundness of such an oracle on the questions that it determines. -/
+theorem Oracle.TypingWF.so {P : Program} (hT : O.TypingWF P) (hO : O.Sound) : O.SoundOn O.WFC :=
+  hT.sound hO.toSoundRest
+
+macro "wfc_leaf" : tactic => `(tactic| exact Oracle.WFC.leaf fun _ _ => rfl)
+
+macro "twf" : tactic =>
+  `(tactic| first | wf_leaf | wfc_leaf | (apply Oracle.TypingWF.wf (by assumption); assumption))
+
+end Inox.Semantics
+
+namespace Inox.Semantics
+/-- Values at which a sound oracle's typing of parameters is `true` where it is well-founded are
+as many as the parameters. -/
+theorem Oracle.Sound.length_of_open {O : Oracle} (hO : O.Sound) {P : Program} {env : Env}
+    {vs : List Value} {ps : List Param}
+    (h : O.WF (.params_have_types P env vs ps) → O.params_have_types P env vs ps = true) :
+    vs.length = ps.length :=
+  Classical.byContradiction fun hne => by
+    have hd := Oracle.det_pht_false_of_length (O := O) (P := P) (env := env) hne
+    have := h hd.wf
+    rw [show O.params_have_types P env vs ps = false from hO.det hd] at this
+    cases this
 end Inox.Semantics

@@ -150,7 +150,7 @@ theorem eval_rwT (ht : env_types env2 = env_types env1)
     (hag : ∀ x, x ∉ sn → lookup_var (env_vars env2) x = lookup_var (env_vars env1) x)
     (hz : ∀ z k, zs.lookup z = some k → ∃ ws, lookup_var (env_vars env1) z = .Ok (.TupleV ws) ∧
       ∀ i : Int, 1 ≤ i → i ≤ k → lookup_var (env_vars env2) (selNm z i.toNat) = nth ws i) :
-    ∀ (e e' : Expr), rwT zs sn e = some e' → eval O P fuel env2 e' = eval O P fuel env1 e
+    ∀ (e e' : Expr), rwT zs sn e = some e' → eval O P true fuel env2 e' = eval O P true fuel env1 e
   | e, e', h => by
     cases e with
     | TupleSelect t i =>
@@ -224,8 +224,8 @@ theorem evals_rwT (ht : env_types env2 = env_types env1)
     (hz : ∀ z k, zs.lookup z = some k → ∃ ws, lookup_var (env_vars env1) z = .Ok (.TupleV ws) ∧
       ∀ i : Int, 1 ≤ i → i ≤ k → lookup_var (env_vars env2) (selNm z i.toNat) = nth ws i) :
     ∀ (es es' : List Expr), rwTs zs sn es = some es' →
-      eval_list O P fuel env2 es' = eval_list O P fuel env1 es ∧
-      eval_and O P fuel env2 es' = eval_and O P fuel env1 es
+      eval_list O P true fuel env2 es' = eval_list O P true fuel env1 es ∧
+      eval_and O P true fuel env2 es' = eval_and O P true fuel env1 es
   | [], es', h => by
     simp only [rwTs, Option.some.injEq] at h
     subst h
@@ -552,7 +552,7 @@ theorem piNamesT_spec {ok0 : Ty → Bool}
             (∀ y w, y ∈ ys → ((param_ids ps).zip as).lookup y = some w →
               lookup_var (env_vars env') y = .Ok w) →
             (∀ o, o ∉ param_ids ps → lookup_var (env_vars env') o = lookup_var vars o) →
-            ∃ fuel, eval O (.Program fns cs ss is eqs ft) fuel env' q = .Ok (.BoolV true)) →
+            ∃ fuel, eval O (.Program fns cs ss is eqs ft) true fuel env' q = .Ok (.BoolV true)) →
           O.params_have_types (.Program fns cs ss is eqs ft) (.Env [] vars) as ps = true
   | _, [], d, as, h, hs, _, _ => by
     simp only [piNamesT, Option.some.injEq] at h
@@ -596,12 +596,12 @@ theorem piNamesT_spec {ok0 : Ty → Bool}
               some w → lookup_var (env_vars env') y = .Ok w) →
             (∀ o, o ∉ param_ids (.Param z T :: ps) →
               lookup_var (env_vars env') o = lookup_var vars o) →
-            ∃ fuel, eval O (.Program fns cs ss is eqs ft) fuel env' q = .Ok (.BoolV true)) →
+            ∃ fuel, eval O (.Program fns cs ss is eqs ft) true fuel env' q = .Ok (.BoolV true)) →
         ∀ env', (∀ y w, y ∈ ys → ((param_ids ps).zip as).lookup y = some w →
               lookup_var (env_vars env') y = .Ok w) →
             (∀ o, o ∉ param_ids ps →
               lookup_var (env_vars env') o = lookup_var (.Binding z a :: vars) o) →
-            ∃ fuel, eval O (.Program fns cs ss is eqs ft) fuel env' q = .Ok (.BoolV true) := by
+            ∃ fuel, eval O (.Program fns cs ss is eqs ft) true fuel env' q = .Ok (.BoolV true) := by
       intro vars ys q hex env' hy' hag
       refine hex env' (fun y w hy hw => ?_) fun o ho => ?_
       · simp only [param_ids, List.zip_cons_cons, List.lookup_cons] at hw
@@ -674,7 +674,7 @@ theorem piNamesT_spec {ok0 : Ty → Bool}
               simp [env_bind, env_vars, lookup_var, ho.1])
           refine ⟨fuel, .BoolV true, ?_⟩
           simp only [Bool.and_eq_true, decide_eq_true_eq]
-          exact ⟨hf, rfl⟩
+          exact ⟨by rw [eval_with_answer]; exact hf, rfl⟩
         · cases h
       · cases h
 
@@ -694,7 +694,7 @@ theorem piNamesT_spec1 {ok0 : Ty → Bool}
       (∀ x q ys, (x, q, ys) ∈ d → ok ys q = true ∧ ys.take 1 = [x] ∧
         ∃ w, ((param_ids ps).zip as).lookup x = some w) ∧
       ∀ vars, (∀ x q ys, (x, q, ys) ∈ d → ∀ w, ((param_ids ps).zip as).lookup x = some w →
-            ∃ fuel, eval O (.Program fns cs ss is eqs ft) fuel (env_bind (.Env [] vars) x w) q =
+            ∃ fuel, eval O (.Program fns cs ss is eqs ft) true fuel (env_bind (.Env [] vars) x w) q =
               .Ok (.BoolV true)) →
           O.have_types (.Program fns cs ss is eqs ft) (.Env [] vars) as (param_types ps) = true
   | _, [], d, as, h, hs, _ => by
@@ -766,7 +766,7 @@ theorem piNamesT_spec1 {ok0 : Ty → Bool}
           obtain ⟨fuel, hf⟩ := hex z q (z :: pre) List.mem_cons_self a hza
           refine ⟨fuel, .BoolV true, ?_⟩
           simp only [Bool.and_eq_true, decide_eq_true_eq]
-          exact ⟨hf, rfl⟩
+          exact ⟨by rw [eval_with_answer]; exact hf, rfl⟩
         · cases h
       · cases h
 
@@ -781,7 +781,7 @@ mutual
 theorem eval_pevalA_holds : ∀ (p : Expr), pShapeA p = true →
     (∀ x ∈ pVarsA p, ∀ w, lookup_var (env_vars env) x = .Ok w →
       ρ.lookup x = some w ∧ ((∃ i, w = .IntV i) ∨ ∃ b, w = .BoolV b)) →
-    ∀ {w : Value}, eval O P fuel env p = .Ok w → value_holds O P w = true →
+    ∀ {w : Value}, eval O P true fuel env p = .Ok w → value_holds O P w = true →
       pevalE ρ p = some (.BoolV true)
   | p, hp, hρ, w, hev, hw => by
     cases p with
@@ -801,7 +801,7 @@ theorem eval_pevalA_holds : ∀ (p : Expr), pShapeA p = true →
 theorem evals_pevalA_holds : ∀ (es : List Expr), pShapeAs es = true →
     (∀ x ∈ pVarsAs es, ∀ w, lookup_var (env_vars env) x = .Ok w →
       ρ.lookup x = some w ∧ ((∃ i, w = .IntV i) ∨ ∃ b, w = .BoolV b)) →
-    ∀ {w : Value}, eval_and O P fuel env es = .Ok w → value_holds O P w = true →
+    ∀ {w : Value}, eval_and O P true fuel env es = .Ok w → value_holds O P w = true →
       pevalAnd ρ es = some (.BoolV true)
   | [], _, _, _, _, _ => by simp [pevalAnd]
   | e :: es, hp, hρ, w, hev, hw => by
@@ -813,7 +813,7 @@ theorem evals_pevalA_holds : ∀ (es : List Expr), pShapeAs es = true →
         ρ.lookup x = some w ∧ ((∃ i, w = .IntV i) ∨ ∃ b, w = .BoolV b) := fun x hx =>
       hρ x (by simp only [pVarsAs, List.mem_append]; exact .inr hx)
     rw [eval_and] at hev
-    cases he : eval_bool O P fuel env e with
+    cases he : eval_bool O P true fuel env e with
     | Ok b =>
       rw [he] at hev
       simp only at hev
@@ -824,7 +824,7 @@ theorem evals_pevalA_holds : ∀ (es : List Expr), pShapeAs es = true →
         simp [value_holds] at hw
       | true =>
         simp only [↓reduceDIte] at hev
-        have he' : eval O P fuel env e = .Ok (.BoolV true) := by
+        have he' : eval O P true fuel env e = .Ok (.BoolV true) := by
           unfold eval_bool at he
           split at he
           · next v hv =>

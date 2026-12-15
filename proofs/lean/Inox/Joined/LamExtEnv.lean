@@ -45,7 +45,7 @@ integers and Booleans to integers or Booleans, the first of `ABase` and the seco
 def ExtCap (O : Oracle) (P : Program) (τ : Id → Ty) (u d : Value) (x : Id) : Prop :=
   (τ x = .IntegerType ∧ u = d) ∨ ∃ Ts U, τ x = .FunctionType Ts U ∧ intOrBool U = true ∧
     ABase O P Ts u ∧
-    (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P n u xs = .Ok r → IBV U r) ∧
+    (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P true n u xs = .Ok r → IBV U r) ∧
     lamCode O P d = lamCode O P u
 
 /-- The environment that a term captures from the second bindings of `ExtCap` of the variables
@@ -56,7 +56,7 @@ theorem ext_env_rel (hO : O.Sound) (hX : IsExt P) {τ : Id → Ty} {as : List (I
       ExtCap O P τ u d p.1)
     (hE1 : IBEnv (as.map fun p => (p.1, τ p.1)) (sort_bindings (trim_vars e [] l1))) :
     IBEnv (as.map fun p => (p.1, τ p.1)) (sort_bindings (trim_vars e [] l2)) ∧
-    IBFEnv O P (as.map fun p => (p.1, τ p.1)) (sort_bindings (trim_vars e [] l2)) := by
+    IBFEnv O O.answer P (as.map fun p => (p.1, τ p.1)) (sort_bindings (trim_vars e [] l2)) := by
   have var : ∀ {x T}, ibVarTy (as.map fun p => (p.1, τ p.1)) x = some T →
       τ x = T ∧ ∃ u d, lookup_var l1 x = .Ok u ∧ lookup_var l2 x = .Ok d ∧ ExtCap O P τ u d x := by
     intro x T hx
@@ -64,7 +64,7 @@ theorem ext_env_rel (hO : O.Sound) (hX : IsExt P) {τ : Id → Ty} {as : List (I
     exact ⟨hT, hl p hp⟩
   have fnOf : ∀ {x Ts U u d}, τ x = .FunctionType Ts U → ExtCap O P τ u d x →
       ABase O P Ts u ∧
-      (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P n u xs = .Ok r → IBV U r) ∧
+      (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P true n u xs = .Ok r → IBV U r) ∧
       lamCode O P d = lamCode O P u := by
     intro x Ts U u d hT hc
     rcases hc with ⟨hi, -⟩ | ⟨Ts', U', hT', -, hA, hF, hc⟩
@@ -81,6 +81,6 @@ theorem ext_env_rel (hO : O.Sound) (hX : IsExt P) {τ : Id → Ty} {as : List (I
     obtain ⟨hT, u, d, h1, h2, hc⟩ := var hx
     rw [h2] at hw; cases hw
     obtain ⟨hA, hF, hc⟩ := fnOf hT hc
-    exact (ext_decode_ib hO hX hA hF hc).1 n xs r hxs hr
+    exact (ext_decode_ib hO hX hA hF hc).1 n xs r hxs (by rw [apply_with_answer'] at hr; exact hr)
 
 end Inox.Joined

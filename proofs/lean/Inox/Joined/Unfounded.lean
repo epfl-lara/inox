@@ -58,7 +58,7 @@ def e0 : Env := .Env [] [.Binding y R]
 is `R`. -/
 theorem eval_A {P : Program} {tys : List TypeBinding} {vs : List Binding}
     (hy : lookup_var vs y = .Ok R) (fuel : Int) (v : Value) :
-    eval O P fuel (.Env tys vs) A = .Ok v ↔ 0 < fuel ∧ v = .PropV L e0 := by
+    eval O P true fuel (.Env tys vs) A = .Ok v ↔ 0 < fuel ∧ v = .PropV L e0 := by
   rw [A, eval]
   simp only [eval, env_vars, hy, eval_list]
   rw [R, apply]
@@ -72,6 +72,24 @@ theorem eval_A {P : Program} {tys : List TypeBinding} {vs : List Binding}
     · intro e; exact ⟨by omega, e⟩
     · intro ⟨_, e⟩; exact e
 
+/-- In an environment where `y` is `R`, `y(y)` evaluates, with some fuel, to `¬ y(y)` where `y`
+is `R`. -/
+theorem eval_with_A (qa : Question → Bool) {P : Program} {tys : List TypeBinding} {vs : List Binding}
+    (hy : lookup_var vs y = .Ok R) (fuel : Int) (v : Value) :
+    eval_with O qa P true fuel (.Env tys vs) A = .Ok v ↔ 0 < fuel ∧ v = .PropV L e0 := by
+  rw [A, eval_with]
+  simp only [eval_with, env_vars, hy, eval_list_with]
+  rw [R, apply_with]
+  by_cases h : fuel ≤ 0
+  · simp only [h, dite_true]
+    constructor
+    · intro e; cases e
+    · intro ⟨h', _⟩; omega
+  · simp [h, param_ids, bind_all, L, eval_with, append_env, e0, eq_comm]
+    constructor
+    · intro e; exact ⟨by omega, e⟩
+    · intro ⟨_, e⟩; exact e
+
 theorem holds_A {P : Program} {tys : List TypeBinding} {vs : List Binding}
     (hy : lookup_var vs y = .Ok R) (qa : Question → Bool) :
     O.rhsWith qa (.holds P (.Env tys vs) A) = qa (.prop_holds P e0 L) := by
@@ -79,10 +97,10 @@ theorem holds_A {P : Program} {tys : List TypeBinding} {vs : List Binding}
   cases hq : qa (.prop_holds P e0 L)
   · simp only [decide_eq_false_iff_not, not_exists, Bool.and_eq_true, decide_eq_true_eq, not_and]
     intro fuel v he
-    obtain ⟨-, rfl⟩ := (eval_A hy fuel v).1 he
+    obtain ⟨-, rfl⟩ := (eval_with_A qa hy fuel v).1 he
     simp [value_holds_with, hq]
   · simp only [decide_eq_true_eq, Bool.and_eq_true]
-    exact ⟨1, .PropV L e0, (eval_A hy 1 _).2 ⟨by omega, rfl⟩, by simp [value_holds_with, hq]⟩
+    exact ⟨1, .PropV L e0, (eval_with_A qa hy 1 _).2 ⟨by omega, rfl⟩, by simp [value_holds_with, hq]⟩
 
 theorem fails_A {P : Program} {tys : List TypeBinding} {vs : List Binding}
     (hy : lookup_var vs y = .Ok R) (qa : Question → Bool) :
@@ -91,10 +109,10 @@ theorem fails_A {P : Program} {tys : List TypeBinding} {vs : List Binding}
   cases hq : qa (.prop_fails P e0 L)
   · simp only [decide_eq_false_iff_not, not_exists, Bool.and_eq_true, decide_eq_true_eq, not_and]
     intro fuel v he
-    obtain ⟨-, rfl⟩ := (eval_A hy fuel v).1 he
+    obtain ⟨-, rfl⟩ := (eval_with_A qa hy fuel v).1 he
     simp [value_fails_with, hq]
   · simp only [decide_eq_true_eq, Bool.and_eq_true]
-    exact ⟨1, .PropV L e0, (eval_A hy 1 _).2 ⟨by omega, rfl⟩, by simp [value_fails_with, hq]⟩
+    exact ⟨1, .PropV L e0, (eval_with_A qa hy 1 _).2 ⟨by omega, rfl⟩, by simp [value_fails_with, hq]⟩
 
 theorem lookup_e0 : lookup_var (env_vars e0) y = .Ok R := by
   simp [e0, env_vars, lookup_var]

@@ -2488,13 +2488,13 @@ theorem refinesG_Forall (hO : O.Sound) {Fs : List Fact} {G : List (Id × Expr)}
     | _ => rw [hb] at ha; cases ha
   cases r with
   | false =>
-    obtain ⟨hw, vs, hvs, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 hk
+    obtain ⟨vs, hw, hvs, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 hk
     obtain ⟨m', hm'⟩ := key vs m false hm
-    exact (Inox.FLocal.asmC_false_iff hO).2 ⟨hw, vs, hvs, m', hm'⟩
+    exact (Inox.FLocal.asmC_false_iff hO).2 ⟨vs, hw, hvs, m', hm'⟩
   | true =>
-    obtain ⟨hw, ht⟩ := (Inox.FLocal.asmC_true_iff hO).1 hk
+    have ht := (Inox.FLocal.asmC_true_iff hO).1 hk
     exact (Inox.FLocal.asmC_true_iff hO).2
-      ⟨hw, fun vs hvs => let ⟨m, hm⟩ := ht vs hvs; key vs m true hm⟩
+      fun vs hvs => let ⟨m, hm⟩ := ht vs hvs; key vs m true hm
 
 end
 
@@ -2783,13 +2783,13 @@ theorem refinesT_Forall (hO : O.Sound) {Fs : List Fact} {ps : List Param} {b b' 
     | _ => rw [hb] at ha; cases ha
   cases r with
   | false =>
-    obtain ⟨hw, vs, hvs, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 hk
+    obtain ⟨vs, hw, hvs, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 hk
     obtain ⟨m', hm'⟩ := key vs m false hm
-    exact (Inox.FLocal.asmC_false_iff hO).2 ⟨hw, vs, hvs, m', hm'⟩
+    exact (Inox.FLocal.asmC_false_iff hO).2 ⟨vs, hw, hvs, m', hm'⟩
   | true =>
-    obtain ⟨hw, ht⟩ := (Inox.FLocal.asmC_true_iff hO).1 hk
+    have ht := (Inox.FLocal.asmC_true_iff hO).1 hk
     exact (Inox.FLocal.asmC_true_iff hO).2
-      ⟨hw, fun vs hvs => let ⟨m, hm⟩ := ht vs hvs; key vs m true hm⟩
+      fun vs hvs => let ⟨m, hm⟩ := ht vs hvs; key vs m true hm
 
 theorem all_up (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {es : List Expr} {r : Bool}
     (h : ftruth_all noGraph O P n env es = .Ok r) : ftruth_all noGraph O P m env es = .Ok r := by
@@ -2943,15 +2943,15 @@ theorem forall_ground (hO : O.Sound) {n : Nat} {ps : List Param} {c : Expr} {x y
     · cases hz
   cases y with
   | false =>
-    obtain ⟨_, vs, _, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 ht
+    obtain ⟨vs, _, _, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 ht
     exact .inl (hinst vs m false hm)
   | true =>
     cases hi : inhabited ps with
     | false => exact .inr ⟨rfl, rfl⟩
     | true =>
-      obtain ⟨_, hall⟩ := (Inox.FLocal.asmC_true_iff hO).1 ht
+      have hall := (Inox.FLocal.asmC_true_iff hO).1 ht
       obtain ⟨vs, hvs⟩ := inhabited_vals hO ps hi (capture env (.Forall ps (.BooleanLiteral true)))
-      obtain ⟨m, hm⟩ := hall vs hvs
+      obtain ⟨m, hm⟩ := hall vs fun _ => hvs
       exact .inl (hinst vs m true hm)
 
 /-- `unused` keeps the truth of the quantifier that it drops. -/
@@ -3484,7 +3484,8 @@ def stepsPartialX (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef
 closures. -/
 theorem stepV_refines {O : Oracle} {P : Program} {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
+    {eqm : FunctionEquality} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
     (hfe : fe = false → funEq P = false) (s : Step) (Fs : List Fact) (p : List Nat) (e e1 : Expr)
     (h : stepV cs ss fns fe s Fs p e = some e1) : RefinesX (O := O) (P := P) Fs e e1 := by
   simp only [stepV] at h
@@ -3542,15 +3543,15 @@ theorem stepV_refines {O : Oracle} {P : Program} {fns : List FunDef}
 /-- A step that holds refines the expression that it starts from as a proposition. -/
 theorem stepX_refines {O : Oracle} {P : Program} {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
+    {eqm : FunctionEquality} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
     (hfe : fe = false → funEq P = false) (Fs : List Fact) (s0 : Step) (e e1 : Expr)
     (h : stepX cs ss fns fe Fs e s0 = some e1) : RefinesT O P Fs e e1 := by
   simp only [stepX] at h
   generalize renameStep e s0 = s at h
   rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
-  · exact refinesT_of hO (stepV_refines hO hP hfe s Fs s.pos e e1 h)
+  · exact refinesT_of hO (stepV_refines hO hTW hP hfe s Fs s.pos e e1 h)
   · refine rewriteT_refines hO (fun Fs t t' ht => ?_)
-      (fun Fs p t t' ht => stepV_refines hO hP hfe s Fs p t t' ht) Fs s.pos e e1 h
+      (fun Fs p t t' ht => stepV_refines hO hTW hP hfe s Fs p t t' ht) Fs s.pos e e1 h
     split at ht
     · next hc =>
       cases ht
@@ -3558,13 +3559,13 @@ theorem stepX_refines {O : Oracle} {P : Program} {fns : List FunDef}
       rcases hc with (hc | hc) | hc
       · exact unusedCheck_refinesT hO hc.2
       · exact propLogicCheck_refinesT hO hc.2
-      · exact Inox.Steps.truthCheck_refines hO hc
+      · exact Inox.Steps.truthCheck_refines hO hTW hc
     · cases ht
 
 /-- The steps that hold refine the expression that they start from as a proposition. -/
 theorem stepsApplyX_refines {O : Oracle} {P : Program} {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
+    {eqm : FunctionEquality} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
     (hfe : fe = false → funEq P = false) (Fs : List Fact) :
     ∀ (steps : List Step) (e e' : Expr), stepsApplyX cs ss fns fe Fs steps e = some e' →
       RefinesT O P Fs e e'
@@ -3573,24 +3574,25 @@ theorem stepsApplyX_refines {O : Oracle} {P : Program} {fns : List FunDef}
   | s0 :: steps, e, e', h => by
     simp only [stepsApplyX] at h
     obtain ⟨e1, h1, h2⟩ := Option.bind_eq_some_iff.mp h
-    exact refinesT_trans hO (stepX_refines hO hP hfe Fs s0 e e1 h1)
-      (stepsApplyX_refines hO hP hfe Fs steps e1 e' h2)
+    exact refinesT_trans hO (stepX_refines hO hTW hP hfe Fs s0 e e1 h1)
+      (stepsApplyX_refines hO hTW hP hfe Fs steps e1 e' h2)
 
 /-- The steps of a simplification that hold refine the expression that they start from as a
 proposition. -/
 theorem stepsPartialX_refines {O : Oracle} {P : Program} {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
+    {eqm : FunctionEquality} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
     (hfe : fe = false → funEq P = false) (Fs : List Fact) :
     ∀ (steps : List Step) (e : Expr),
       RefinesT O P Fs e (stepsPartialX cs ss fns fe Fs steps e)
   | [], e => refinesT_refl
   | s0 :: steps, e => by
     simp only [stepsPartialX]
-    refine refinesT_trans hO ?_ (stepsPartialX_refines hO hP hfe Fs steps _)
+    refine refinesT_trans hO ?_ (stepsPartialX_refines hO hTW hP hfe Fs steps _)
     cases h : stepX cs ss fns fe Fs e s0 with
     | none => exact refinesT_refl
-    | some e1 => exact stepX_refines hO hP hfe Fs s0 e e1 h
+    | some e1 => exact stepX_refines hO hTW hP hfe Fs s0 e e1 h
 
 /-- Whether `e` never evaluates to `true` (`never` is `true`) or never to `false`, `n` deep: a
 literal, a negation of one that never has the other value, an assumption of one that doesn't, a

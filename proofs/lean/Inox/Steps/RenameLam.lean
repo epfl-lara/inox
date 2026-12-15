@@ -49,15 +49,15 @@ def lamRenS (prs : List (Id × Id)) (ps : List Param) (b : Expr) (ps' : List Par
     C.all (fun x => occurs_free x (.Lambda ps b)) && C'.all (fun x => occurs_free x (.Lambda ps' b'))
 
 section
-variable {O : Oracle} {P : Program} {n : Int}
+variable {O : Oracle} {qa : Question → Bool} {P : Program} {n : Int}
 
 /-- The closures of a lambda and of its renaming in the same environment have the same results at
 the same arguments, where the variables of each pair have the same value. -/
 theorem apply_lamRenS (hO : O.Sound) {prs : List (Id × Id)} {ps ps' : List Param} {b b' : Expr}
     (h : lamRenS prs ps b ps' b' = true) {tys : List TypeBinding} {V : List Binding}
     (hp : ∀ p ∈ prs, lookup_var V p.1 = lookup_var V p.2) (ws : List Value) (r : Value) :
-    apply O P n (.ClosureV ps b (capture (.Env tys V) (.Lambda ps b))) ws = .Ok r ↔
-      apply O P n (.ClosureV ps' b' (capture (.Env tys V) (.Lambda ps' b'))) ws = .Ok r := by
+    apply_with O qa P true n (.ClosureV ps b (capture (.Env tys V) (.Lambda ps b))) ws = .Ok r ↔
+      apply_with O qa P true n (.ClosureV ps' b' (capture (.Env tys V) (.Lambda ps' b'))) ws = .Ok r := by
   unfold lamRenS at h
   simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, List.all_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hly, -⟩, hnd⟩, hnd'⟩, hdis⟩, hdis'⟩, hpr⟩, hsb⟩, hsc⟩, hsc'⟩, hfr⟩,
@@ -78,7 +78,7 @@ theorem apply_lamRenS (hO : O.Sound) {prs : List (Id × Id)} {ps ps' : List Para
   simp only [capture]
   generalize sort_bindings (trim_vars (.Lambda ps b) [] V) = vs1 at hv1
   generalize sort_bindings (trim_vars (.Lambda ps' b') [] V) = vs2 at hv2
-  rw [apply, apply]
+  rw [apply_with, apply_with]
   split
   · exact Iff.rfl
   by_cases hl : ws.length = (param_ids ps).length
@@ -93,7 +93,7 @@ theorem apply_lamRenS (hO : O.Sound) {prs : List (Id × Id)} {ps ps' : List Para
     have he : exprEq 1000 e1 b' = true := by simpa [hs] using hsb
     rw [← exprEq_eq _ _ _ he] at hsc' hdis' hv2 ⊢
     -- the body of the lambda has its value in the environment of both parameters
-    have h1 := eval_scoped (O := O) (P := P) (n := n - 1) hO hsc (tys := env_types (.Env tys vs1))
+    have h1 := Inox.Scoped.eval_with_scoped (O := O) (qa := qa) (P := P) (n := n - 1) hO hsc (tys := env_types (.Env tys vs1))
       (tys' := tys) (vs := append_env cs vs1) (vs' := append_env cs (append_env cs' V))
       (fun x hx => by
         rw [← hk] at hx
@@ -103,8 +103,8 @@ theorem apply_lamRenS (hO : O.Sound) {prs : List (Id × Id)} {ps ps' : List Para
             rw [hk']; exact fun hm => (hdis y hm).2 hy)).symm) cs x hx) r
     -- where the parameters and their new names, and the variables of each pair, have the same
     -- values, it has the value of `e1`
-    have h2 : eval O P (n - 1) (.Env tys (append_env cs (append_env cs' V))) b =
-        eval O P (n - 1) (.Env tys (append_env cs (append_env cs' V))) e1 := by
+    have h2 : eval_with O qa P true (n - 1) (.Env tys (append_env cs (append_env cs' V))) b =
+        eval_with O qa P true (n - 1) (.Env tys (append_env cs (append_env cs' V))) e1 := by
       refine esubsts_eval _ (fun p hmem => ?_) b e1 hs
       simp only [env_vars]
       rcases List.mem_append.mp hmem with hq | hq
@@ -119,7 +119,7 @@ theorem apply_lamRenS (hO : O.Sound) {prs : List (Id × Id)} {ps ps' : List Para
           Inox.Steps.Drop.lookup_append_out cs' _ _ (by rw [hk']; exact h2y)]
         exact hp p hq
     -- the renamed body has its value in the environment of its parameters
-    have h3 := eval_scoped (O := O) (P := P) (n := n - 1) hO hsc' (tys := tys)
+    have h3 := Inox.Scoped.eval_with_scoped (O := O) (qa := qa) (P := P) (n := n - 1) hO hsc' (tys := tys)
       (tys' := env_types (.Env tys vs2))
       (vs := append_env cs (append_env cs' V)) (vs' := append_env cs' vs2) (fun x hx => by
         rcases List.mem_append.mp hx with hx | hx
@@ -162,7 +162,7 @@ types, with the same results at the same arguments and fuel. -/
 def AppSame (O : Oracle) (P : Program) (a a' : Value) : Prop :=
   a = a' ∨ ∃ ps b e ps' b' e', a = .ClosureV ps b e ∧ a' = .ClosureV ps' b' e' ∧
     param_types ps = param_types ps' ∧ env_types e = env_types e' ∧
-    ∀ n ws r, apply O P n a ws = .Ok r ↔ apply O P n a' ws = .Ok r
+    ∀ qa n ws r, apply_with O qa P true n a ws = .Ok r ↔ apply_with O qa P true n a' ws = .Ok r
 
 section
 variable {O : Oracle} {P : Program}
@@ -185,7 +185,7 @@ theorem rhs_left (_hO : O.Sound) {a a' : Value} (ha : AppSame O P a a') (c : Val
   · simp only [Oracle.rhsWith]
     congr 1
     simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not,
-      decide_eq_true_eq, hap, hpt, het]
+      decide_eq_true_eq, hap qa, hpt, het]
 
 open Classical in
 theorem rhs_right (hO : O.Sound) (a : Value) {c c' : Value} (hc : AppSame O P c c')
@@ -199,7 +199,7 @@ theorem rhs_right (hO : O.Sound) (a : Value) {c c' : Value} (hc : AppSame O P c 
   case ClosureV =>
     cases eq
     · rfl
-    · simp only [hap]
+    · simp only [hap qa]
 
 theorem rhs_ext_equal (hO : O.Sound) {a a' c c' : Value} (ha : AppSame O P a a')
     (hc : AppSame O P c c') (qa : Question → Bool) :
@@ -308,8 +308,8 @@ theorem renV_rel (hO : O.Sound) {prs : List (Id × Id)} {tys : List TypeBinding}
   · next ps b ps' b' =>
     rw [fevalA, fevalA]
     refine .inr ⟨_, _, rfl, rfl, .inr ⟨ps, b, _, ps', b', _, rfl, rfl, lamRenS_types h, rfl,
-      fun n ws r => ?_⟩⟩
-    exact apply_lamRenS hO h hp ws r
+      fun qa n ws r => ?_⟩⟩
+    exact apply_lamRenS (qa := qa) hO h hp ws r
   · cases hs : substs prs a with
     | none => simp [hs] at h
     | some e1 =>

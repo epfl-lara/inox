@@ -9,6 +9,7 @@ import Inox.Justified
 import Inox.SetRefs
 import Inox.BagInput.Check
 import Inox.Certify.NoAssume
+import Inox.Certify.Rules
 
 /-!
 # The verdict on a certificate
@@ -88,9 +89,10 @@ def setAt (r : TermSteps) (zs : List (SmtTerm × Inox.Semantics.Id × Inox.Seman
 
 /-- The arms of the input `R` linked with the query of `r`: `no_input_solution` where the check
 covers every fact, `Inox.Justified.no_input_solution_cx` where the others follow where the
-counterexamples are ones, and `Inox.SetRefs.no_input_solution_sets` and
+counterexamples are ones, `Inox.SetRefs.no_input_solution_sets` and
 `Inox.SetRefs.no_input_solution_setsNoCx` where they also follow from the clauses of the sets of
-refined integers of the input. -/
+refined integers of the input, and `no_input_solution_rulesI` where the rules theorem holds in the
+intended model. -/
 def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
     Option String :=
   let L := Link.choose certificate checked R r
@@ -113,7 +115,9 @@ def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R 
   arm (cx && flags.all fun p => setAt r zs (cxAt r p.2 p.1) p.1)
     "the input has no solution, where the members of its sets satisfy their refinements" <|>
   arm (flags.all fun p => setAt r zs p.2 p.1)
-    "the input has no solution, where the members of its sets satisfy their refinements"
+    "the input has no solution, where the members of its sets satisfy their refinements" <|>
+  arm (rulesICheck R r L)
+    "the input has no solution, where the rules hold in the intended model"
 
 /-- The arm of the input with bags: `Inox.BagInput.no_input_solution_bags`, where the encoded input
 `Re` is linked with the query of `r`, the check covers every fact, and a solution of the input

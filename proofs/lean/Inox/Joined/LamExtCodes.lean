@@ -24,9 +24,9 @@ theorem lam_ib_result (hO : O.Sound) {Γ : List (Id × Ty)} {Ts : List Ty} {U : 
     (hpi : ∀ T ∈ param_types ps, intOrBool T = true)
     (hpe : erase_all (param_types ps) = erase_all Ts)
     (hU : ibTy (ibCtx (param_ids ps) Ts ++ Γ) b = some (baseTy U))
-    (hE : IBEnv Γ vs) (hF : IBFEnv O P Γ vs) (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T))
+    (hE : IBEnv Γ vs) (hF : IBFEnv O O.answer P Γ vs) (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T))
     {xs : List Value} (hxs : O.have_types P noEnv xs (erase_all (param_types ps)) = true)
-    {n : Int} {r : Value} (hr : apply O P n (.ClosureV ps b (.Env [] vs)) xs = .Ok r) :
+    {n : Int} {r : Value} (hr : apply O P true n (.ClosureV ps b (.Env [] vs)) xs = .Ok r) :
     IBV (baseTy U) r := by
   have hA := ib_erase_all _ hpi
   have hib := ibv_of_have_types hO noEnv hA hxs
@@ -37,7 +37,8 @@ theorem lam_ib_result (hO : O.Sound) {Γ : List (Id × Ty)} {Ts : List Ty} {U : 
   split at hr
   · rename_i bs hbs
     exact eval_primTy hU (ibEnv_bindV hE (ibv_baseTy hA hib) hbs)
-      (ibfEnv_bind hF hTs (by rw [(List.Forall₂.length_eq hib).symm, eraseAll_length]) hbs) hr
+      (ibfEnv_bind hF hTs (by rw [(List.Forall₂.length_eq hib).symm, eraseAll_length]) hbs)
+      (by rw [eval_with_answer]; exact hr)
   · cases hr
   · cases hr
 
@@ -106,16 +107,16 @@ theorem have_types_of_ibv (hO : O.Sound) (env : Env) : ∀ {As : List Ty} {xs : 
 that type, and eventually the results of the closure, and the other way around. -/
 theorem ext_decode_ib (hO : O.Sound) (hE : IsExt P) {Ts : List Ty} {U : Ty} {w d : Value}
     (hw : ABase O P Ts w)
-    (hF : ∀ n xs r, List.Forall₂ IBV Ts xs → apply O P n w xs = .Ok r → IBV U r)
+    (hF : ∀ n xs r, List.Forall₂ IBV Ts xs → apply O P true n w xs = .Ok r → IBV U r)
     (h : lamCode O P d = lamCode O P w) :
-    (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P n d xs = .Ok r → IBV U r) ∧
-    (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P n w xs = .Ok r →
-      ∃ N, ∀ m, N ≤ m → apply O P m d xs = .Ok r) ∧
-    (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P n d xs = .Ok r →
-      ∃ N, ∀ m, N ≤ m → apply O P m w xs = .Ok r) := by
+    (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P true n d xs = .Ok r → IBV U r) ∧
+    (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P true n w xs = .Ok r →
+      ∃ N, ∀ m, N ≤ m → apply O P true m d xs = .Ok r) ∧
+    (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P true n d xs = .Ok r →
+      ∃ N, ∀ m, N ≤ m → apply O P true m w xs = .Ok r) := by
   obtain ⟨-, hag⟩ := ext_decode_agrees hO hE hw h
   have ev : ∀ {f : Value} {xs : List Value} {r : Value}, Inox.Bridge.Has O P f xs r →
-      ∃ N, ∀ m, N ≤ m → apply O P m f xs = .Ok r := fun ⟨N, hN⟩ =>
+      ∃ N, ∀ m, N ≤ m → apply O P true m f xs = .Ok r := fun ⟨N, hN⟩ =>
     ⟨N, fun m hm => (apply_mono_all hO hm _ _).ok hN⟩
   refine ⟨fun n xs r hxs hr => ?_, fun n xs r hxs hr => ?_, fun n xs r hxs hr => ?_⟩
   · obtain ⟨m, hm⟩ := (hag xs (have_types_of_ibv hO noEnv hxs) r).1 ⟨n, hr⟩

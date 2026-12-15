@@ -119,14 +119,14 @@ theorem good_of_typed (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : E
   unfold Good
   split
   · exact (has_type_int hO P env v).1 ht
-  · (rw [hO.has_type] at ht <;> try twf)
+  · (rw [(hTW.so hO).has_type] at ht <;> try twf)
     cases v <;> first | exact ⟨_, rfl⟩ | simp at ht
-  · (rw [hO.has_type] at ht <;> try twf)
+  · (rw [(hTW.so hO).has_type] at ht <;> try twf)
     cases v <;> try simp at ht
     rename_i t xs
     refine ⟨t, xs, rfl, ?_⟩
     obtain ⟨f, hf⟩ := ht.2.2
-    exact canon_of_typed hO (keyEq_int hO P) (fun w hw => (has_type_int hO P env w).1 hw) (hTW (.bag_has_type _ _ _ _) ht.2.1)
+    exact canon_of_typed hO hTW (keyEq_int hO P) (fun w hw => (has_type_int hO P env w).1 hw)
       ht.2.1 hf
   · trivial
 
@@ -305,7 +305,7 @@ theorem elems_int (hO : O.Sound) {N : Inox.Bags.Names} {P : Program} (hTW : O.Ty
         (y := N.T) (by simp [bind_types, env_types, lookup_type])
         (Oracle.Det.leaf (β := prim_has_type v .IntegerType) fun _ _ => rfl)⟩ ?_
       cases rest <;> wf_leaf
-  rw [hO.params_have_types _ _ _ _ hw]
+  rw [(hTW.so hO).params_have_types _ _ _ _ (hTW.wfc hw)]
   cases vs with
   | nil => simp
   | cons v rest =>
@@ -313,7 +313,7 @@ theorem elems_int (hO : O.Sound) {N : Inox.Bags.Names} {P : Program} (hTW : O.Ty
     rw [chain_has_type hO (fun _ _ => by wf_leaf) (has_type_int_env hO P) (.step (N := N) .base) bs v]
     cases rest with
     | nil =>
-      (rw [hO.params_have_types] <;> try (first | twf | rfl))
+      (rw [(hTW.so hO).params_have_types] <;> try (first | twf | rfl))
       simp only [Bool.and_true]
       constructor
       · intro h
@@ -322,7 +322,7 @@ theorem elems_int (hO : O.Sound) {N : Inox.Bags.Names} {P : Program} (hTW : O.Ty
         cases hw
         exact (has_type_int hO P _ v).2 hi
     | cons w rest =>
-      (rw [hO.params_have_types] <;> try (first | twf | rfl))
+      (rw [(hTW.so hO).params_have_types] <;> try (first | twf | rfl))
       simp
 
 theorem elem_int {t : Ty} (h : (match t with | .IntegerType => true | _ => false) = true) :
@@ -342,7 +342,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
   simp only [sigEmpty, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at hsig
   obtain ⟨⟨⟨⟨⟨⟨⟨hc, _⟩, _⟩, hs⟩, _⟩, hpc⟩, hm⟩, _⟩ := hsig
   exact {
-    sound := hO, names := hN, bags := hP, sort := hS, equals := hQ,
+    sound := hO, typing := hTW, names := hN, bags := hP, sort := hS, equals := hQ,
     h12 := h12, keyS := keyEq_int hO _, key := keyEq_int hO _, keyOS := keyEq_none _,
     keyO := keyEq_none _
     elems := elems_int hO hTW
@@ -426,7 +426,7 @@ variable [FunTyping]
 
 /-- The input with bags has no solution, whatever the interpretations of its uninterpreted
 functions, where its encoding `Re` has none (`no_input_solution_at`) and the check holds. -/
-theorem no_input_solution_bags {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hRsp : O.Respects)
+theorem no_input_solution_bags {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r)
@@ -452,7 +452,7 @@ theorem no_input_solution_bags {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
   have hit : Re.InterpsTyped O :=
     ⟨fun f T h => by simp [hu] at h, fun f tparams T h => by simp [hu] at h⟩
   obtain ⟨vs', hs'⟩ := solution_encoded hO (R0 := { R0 with interps := is }) hTW0 hTW hbags hs
-  exact no_input_solution_at sound hO hRsp hty hAccept hr hcheck htrust hsrc hreached hplain hlink htyped hft
+  exact no_input_solution_at sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc hreached hplain hlink htyped hft
     hfnT hinst hit hTW hTQ vs' hs'
 
 theorem unintTys_of_check {certificate : Logos.Sexp} {R0 Re : InputRead}
@@ -465,7 +465,7 @@ theorem unintTys_of_check {certificate : Logos.Sexp} {R0 Re : InputRead}
 
 /-- `no_input_solution_bags`, where the facts that the check doesn't cover are trusted, of the
 encoded input (`InputTrusted`). -/
-theorem no_input_solution_bagsTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hRsp : O.Respects)
+theorem no_input_solution_bagsTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r)
@@ -487,7 +487,7 @@ theorem no_input_solution_bagsTr {O : Oracle} (sound : LogosSound) (hO : O.Sound
   have hit : Re.InterpsTyped O :=
     ⟨fun f T h => by simp [hu] at h, fun f tparams T h => by simp [hu] at h⟩
   obtain ⟨vs', hs'⟩ := solution_encoded hO (R0 := { R0 with interps := is }) hTW0 hTW hbags hs
-  exact no_input_solution_atTr sound hO hRsp hty hAccept hr hcheck htrust hsrc hapart hplain htrustF hlink
+  exact no_input_solution_atTr sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc hapart hplain htrustF hlink
     htyped hft hfnT hinst hit hTW hTQ vs' hs'
 
 end

@@ -65,7 +65,7 @@ def boolExpr (fs : List FunDef) (e : Expr) : Bool :=
 
 /-- Every call of `f` that gives a value gives a Boolean. -/
 def BoolFn (O : Oracle) (P : Program) (f : Id) : Prop :=
-  ∀ fuel tps tenv vs r, call O P fuel f tps tenv vs = .Ok r → ∃ b, r = .BoolV b
+  ∀ fuel tps tenv vs r, call O P true fuel f tps tenv vs = .Ok r → ∃ b, r = .BoolV b
 
 /-- The invariants of the sorts of the program give Booleans. -/
 def InvsBool (O : Oracle) : Program → Prop
@@ -78,21 +78,19 @@ that doesn't hold. -/
 def InvsHeld (O : Oracle) : Program → Prop
   | P@(.Program _ _ ss _ _ _) => ∀ s s0 tps f eq,
       lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) → ∀ fuel targs tenv vs r,
-        call O P fuel f targs tenv vs = .Ok r → fcall noGraph O P fuel f targs tenv vs = .Ok r
+        call O P true fuel f targs tenv vs = .Ok r → fcall noGraph O P fuel f targs tenv vs = .Ok r
 
 /-- The predicates of refinements, where they are held with the functions of `B` (`heldE`),
 have, in the evaluator of the proofs and in any environment, the values that they have in the
-semantics. A predicate that isn't held may go through the assumption of a proposition that
-fails, which the semantics goes through and the evaluator of the proofs doesn't
-(`not_refsHeldAll`). -/
+semantics. -/
 def RefsHeld (O : Oracle) (P : Program) (B : List Id) : Prop :=
   ∀ E p, heldE B p = true → ∀ fuel w,
-    eval O P fuel E p = .Ok w → feval noGraph O P fuel E p = .Ok w
+    eval O P true fuel E p = .Ok w → feval noGraph O P fuel E p = .Ok w
 
 variable {O : Oracle}
 
 theorem eval_and_bool {P : Program} {fuel : Int} {env : Env} :
-    ∀ {es : List Expr} {v : Value}, eval_and O P fuel env es = .Ok v → ∃ b, v = .BoolV b
+    ∀ {es : List Expr} {v : Value}, eval_and O P true fuel env es = .Ok v → ∃ b, v = .BoolV b
   | [], v, h => by rw [eval_and] at h; cases h; exact ⟨_, rfl⟩
   | e :: es, v, h => by
     rw [eval_and] at h
@@ -104,7 +102,7 @@ theorem eval_and_bool {P : Program} {fuel : Int} {env : Env} :
     · cases h
 
 theorem eval_or_bool {P : Program} {fuel : Int} {env : Env} :
-    ∀ {es : List Expr} {v : Value}, eval_or O P fuel env es = .Ok v → ∃ b, v = .BoolV b
+    ∀ {es : List Expr} {v : Value}, eval_or O P true fuel env es = .Ok v → ∃ b, v = .BoolV b
   | [], v, h => by rw [eval_or] at h; cases h; exact ⟨_, rfl⟩
   | e :: es, v, h => by
     rw [eval_or] at h
@@ -119,8 +117,8 @@ theorem eval_or_bool {P : Program} {fuel : Int} {env : Env} :
 with the fuel give Booleans. -/
 theorem eval_boolRes (hO : O.Sound) {P : Program} {B : List Id} {fuel : Int}
     (ihc : ∀ f, B.contains f = true → ∀ tps tenv vs r,
-      call O P fuel f tps tenv vs = .Ok r → ∃ b, r = .BoolV b) :
-    ∀ (e : Expr) (env : Env) (v : Value), boolRes B e = true → eval O P fuel env e = .Ok v →
+      call O P true fuel f tps tenv vs = .Ok r → ∃ b, r = .BoolV b) :
+    ∀ (e : Expr) (env : Env) (v : Value), boolRes B e = true → eval O P true fuel env e = .Ok v →
       ∃ b, v = .BoolV b
   | .BooleanLiteral _, _, _, _, he => by rw [eval] at he; cases he; exact ⟨_, rfl⟩
   | .And _, _, _, _, he => by rw [eval] at he; exact eval_and_bool he
@@ -173,7 +171,7 @@ theorem eval_boolRes (hO : O.Sound) {P : Program} {B : List Id} {fuel : Int}
 theorem call_boolRes (hO : O.Sound) {fs : List FunDef} {cs ss is eqs ft} {B : List Id}
     (hB : boolFunsOk fs B = true) :
     ∀ (k : Nat) (fuel : Int), fuel.toNat ≤ k → ∀ f, B.contains f = true → ∀ tps tenv vs r,
-      call O (.Program fs cs ss is eqs ft) fuel f tps tenv vs = .Ok r → ∃ b, r = .BoolV b
+      call O (.Program fs cs ss is eqs ft) true fuel f tps tenv vs = .Ok r → ∃ b, r = .BoolV b
   | k, fuel, hk, f, hf, tps, tenv, vs, r, h => by
     rw [call] at h
     split at h
@@ -232,14 +230,14 @@ either. -/
 theorem eval_pure_noprop {O : Oracle} {Q : Program} {x : Id} {v : Value} {p : Expr}
     (h : Inox.Typing.PureExpr x p) (hv : ∀ t e, v ≠ .PropV t e) {fuel : Int}
     {tys : List TypeBinding} {vs : List Binding} :
-    ∀ {w : Value}, eval O Q fuel (.Env tys (.Binding x v :: vs)) p = .Ok w →
+    ∀ {w : Value}, eval O Q true fuel (.Env tys (.Binding x v :: vs)) p = .Ok w →
       ∀ t e, w ≠ .PropV t e :=
   fun he => Inox.Typing.eval_pure_np h hv he
 
 /-- An expression of `boolExpr` evaluates to a Boolean. -/
 theorem boolExpr_eval (hO : O.Sound) {fs : List FunDef} {cs ss is eqs ft} {e : Expr}
     (h : boolExpr fs e = true) {fuel : Int} {env : Env} {v : Value}
-    (he : eval O (.Program fs cs ss is eqs ft) fuel env e = .Ok v) : ∃ b, v = .BoolV b := by
+    (he : eval O (.Program fs cs ss is eqs ft) true fuel env e = .Ok v) : ∃ b, v = .BoolV b := by
   simp only [boolExpr, Bool.and_eq_true] at h
   exact eval_boolRes hO (fun f hf _ _ _ _ hc =>
     call_boolRes hO h.2 fuel.toNat fuel (Nat.le_refl _) f hf _ _ _ _ hc) e env v h.1 he

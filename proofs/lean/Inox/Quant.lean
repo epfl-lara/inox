@@ -119,8 +119,7 @@ theorem ev_forall (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   intro env r hE he M hw hc hV
   cases env with
   | Env tys vars =>
-  obtain ⟨_, he⟩ := Inox.FLocal.asmC_inv hO he
-  rcases he with ⟨rfl, vs, hp, m, hi⟩ | ⟨rfl, h3⟩
+  rcases Inox.FLocal.asmC_inv hO he with ⟨rfl, vs, -, hp, m, hi⟩ | ⟨rfl, h3⟩
   · obtain ⟨u, rfl, hu⟩ := (pht_one hO P _ x T vs (qbinder_wf hS.data hPD hpl hB)).1 hp
     have huT : HasV D u T := hasV_of_has_type hO hS.data hPD hpl hB hu
     replace hi := Inox.FMono.ftinstance_bool hi
@@ -141,7 +140,7 @@ theorem ev_forall (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
       (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) u).mpr ⟨huT, hun⟩
     have hpu := (pht_one hO P (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true)))
       x T [u] (qbinder_wf hS.data hPD hpl hB)).2 ⟨u, rfl, hu⟩
-    obtain ⟨m, hi⟩ := h3 [u] hpu
+    obtain ⟨m, hi⟩ := h3 [u] fun _ => hpu
     replace hi := Inox.FMono.ftinstance_bool hi
       (by rw [instance_one]; exact bool_of_ev (ih m) (envTy_bound hE huT))
     rw [instance_one] at hi
@@ -153,29 +152,30 @@ theorem ev_forall (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
 /-- Where a universal quantifier is true, its body is true at each value of its type, in the
 program, in the models where the calls and the variables agree: whether or not the fields of the
 datatypes are refined, which `ev_forall` doesn't allow. -/
-theorem forall_at (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
+theorem forall_at (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hS : SigOk D S) (hPD : ProgData D P)
     {Γ : List (Id × Ty)} {x : Id} {T : Ty} {b : Expr} (hB : QBinder D S x T)
     (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
     (ih : ∀ m, Ev G O P D S m ((x, T) :: Γ) b .BooleanType) {env : Env} (hE : EnvTy D Γ env)
     (h : asmC G O P env [.Param x T] b = some true) {u : Value}
-    (hu : O.has_type P (capture env (.Forall [.Param x T] (.BooleanLiteral true))) u T = true) {M : SmtModel} (hw : model_wf M)
+    (hu : O.has_type P (capture env (.Forall [.Param x T] (.BooleanLiteral true))) u T = true)
+    {M : SmtModel} (hw : model_wf M)
     (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M) :
     __smtx_model_eval (native_model_push M (nm x) (trT D T) (trV D u))
       (substSmt (boundSubst (ptys D [(x, T)])) (tr D S ((x, T) :: Γ) b)) =
         SmtValue.Boolean true := by
   cases env with
   | Env tys vars =>
-  obtain ⟨hwf, h⟩ := Inox.FLocal.asmC_inv hO h
-  rcases h with ⟨e, -⟩ | ⟨-, h3⟩
+  rcases Inox.FLocal.asmC_inv hO h with ⟨e, -⟩ | ⟨-, h3⟩
   · cases e
-  have hwp := hwf [u]
-  have hpu : O.params_have_types P
+  have hpu : O.WFC (.params_have_types P
+      (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) [u] [.Param x T]) →
+      O.params_have_types P
       (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) [u] [.Param x T]
-      = true := by
-    rw [hO.params_have_types _ _ _ _ hwp]
+      = true := fun hwp => by
+    rw [(hTW.so hO).params_have_types _ _ _ _ hwp]
     simp only [hu, Bool.true_and]
     rw [hO.params_have_types _ _ _ _ (by wf_leaf)]
-  have huT : HasV D u T := hasV_of_has_type_w hO hS.data hPD hB (hO.wf_params_head hwp hpu) hu
+  have huT : HasV D u T := hasV_of_has_typeC hO hTW hS.data hPD hB hu
   obtain ⟨m, hi⟩ := h3 [u] hpu
   replace hi := Inox.FMono.ftinstance_bool hi
     (by rw [instance_one]; exact bool_of_ev (ih m) (envTy_bound hE huT))
@@ -665,8 +665,7 @@ theorem ev_foralls (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   have htr : tr D S Γ (.Forall (ps.map fun p => .Param p.1 p.2) b) =
       .not (exs (ptys D ps) (.not (substSmt (boundSubst (ptys D ps)) (tr D S (ps ++ Γ) b)))) := by
     simp [tr, paramPairs_map]
-  obtain ⟨_, he⟩ := Inox.FLocal.asmC_inv hO he
-  rcases he with ⟨rfl, vs, hp, m, hi⟩ | ⟨rfl, h3⟩
+  rcases Inox.FLocal.asmC_inv hO he with ⟨rfl, vs, -, hp, m, hi⟩ | ⟨rfl, h3⟩
   · have hus := ((pht_bounds hO hS.data hPD hpl hB vs _).1 hp).imp fun _ _ h => h.1
     obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := vs)
       (by simp [forall₂_length hus])
@@ -692,7 +691,7 @@ theorem ev_foralls (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     have hpu := (pht_bounds hO hS.data hPD hpl hB us
       (capture (.Env tys vars) (.Forall (ps.map fun p => .Param p.1 p.2) (.BooleanLiteral true)))).2 hus'
     have hus := hus'.imp fun _ _ h => h.1
-    obtain ⟨m, hi⟩ := h3 us hpu
+    obtain ⟨m, hi⟩ := h3 us fun _ => hpu
     obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := us)
       (by simp [forall₂_length hus])
     replace hi := Inox.FMono.ftinstance_bool hi

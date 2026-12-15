@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Steps.Drop
+import Inox.TypingClass
 
 /-!
 # Steps of the rule `lift-assumptions`
@@ -233,7 +234,7 @@ theorem lifts_true {n : Int} {E : Env} : ∀ (seen qs : List Expr),
 
 end
 
-theorem liftAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact}
+theorem liftAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {Fs : List Fact}
     {t t' : Expr} (h : liftAsm Fs t t' = true) :
     ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
       ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r := by
@@ -256,15 +257,15 @@ theorem liftAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact}
       cases env with
       | Env tys vars =>
       -- An instance binds the parameters, which the conditions don't read.
-      have hagree : ∀ vs, O.params_have_types P (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps
-            = true →
+      have hagree : ∀ vs, (O.WFC (.params_have_types P (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps) →
+            O.params_have_types P (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps = true) →
           ∃ bs, (∀ m e, ftinstance noGraph O P m (.Env tys vars) ps vs e =
               ftruth noGraph O P m (.Env tys (append_env bs vars)) e) ∧
             ∀ q ∈ qs, ∀ m, feval_bool noGraph O P m (.Env tys (append_env bs vars)) q =
               feval_bool noGraph O P m (.Env tys vars) q := by
         intro vs hvs
         obtain ⟨bs, hbs⟩ := bind_of_length (param_ids ps) vs
-          (by rw [param_ids_length]; exact params_length hO hvs)
+          (by rw [param_ids_length]; exact hTW.length_of_open hvs)
         refine ⟨bs, fun m e => by simp only [ftinstanceA, hbs], fun q hq m => ?_⟩
         unfold feval_boolA
         rcases Bool.or_eq_true_iff.mp (havq q hq) with hq' | hq'
@@ -274,25 +275,25 @@ theorem liftAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact}
             (agree_off hq' bs vars (fun x hx => by rwa [Inox.Scoped.bind_all_keys hbs] at hx))]
       -- The conditions are `true`: an instance of the quantifier holds or fails.
       obtain ⟨K, hK⟩ : ∃ K, ∀ q ∈ qs, feval_bool noGraph O P K (.Env tys vars) q = .Ok true := by
-        obtain ⟨vs, hvs, m, hm⟩ : ∃ vs, O.params_have_types P (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps
-            = true ∧
+        obtain ⟨vs, hvs, m, hm⟩ : ∃ vs, (O.WFC (.params_have_types P (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps) →
+            O.params_have_types P (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps = true) ∧
             ∃ m, ftinstance noGraph O P m (.Env tys vars) ps vs (asmChain qs b) = .Ok r := by
           cases r with
           | false =>
-            obtain ⟨_, vs, hvs, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 hF
-            exact ⟨vs, hvs, m, hm⟩
+            obtain ⟨vs, -, hvs, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 hF
+            exact ⟨vs, fun _ => hvs, m, hm⟩
           | true =>
-            obtain ⟨_, hall⟩ := (Inox.FLocal.asmC_true_iff hO).1 hF
+            have hall := (Inox.FLocal.asmC_true_iff hO).1 hF
             obtain ⟨vs, hvs⟩ := inhab_vals hO ps hin (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true)))
-            exact ⟨vs, hvs, hall vs hvs⟩
+            exact ⟨vs, fun _ => hvs, hall vs fun _ => hvs⟩
         obtain ⟨bs, hi, hqe⟩ := hagree vs hvs
         rw [hi] at hm
         refine common_fuel hO qs fun q hq => ?_
         obtain ⟨k, hk⟩ := (chain_inv hm).1 q hq
         exact ⟨k, by rw [← hqe q hq k]; exact hk⟩
       -- Each instance of the chain holds or fails as that of `b` does.
-      have trans : ∀ vs c, O.params_have_types P (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps
-            = true →
+      have trans : ∀ vs c, (O.WFC (.params_have_types P (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps) →
+            O.params_have_types P (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps = true) →
           (∃ m, ftinstance noGraph O P m (.Env tys vars) ps vs (asmChain qs b) = .Ok c) →
             ∃ m, ftinstance noGraph O P m (.Env tys vars) ps vs b = .Ok c := by
         intro vs c hvs ⟨m, hm⟩
@@ -303,11 +304,11 @@ theorem liftAsm_sound {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact}
       have hFb : asmC noGraph O P (.Env tys vars) ps b = some r := by
         cases r with
         | false =>
-          obtain ⟨hw, vs, hvs, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 hF
-          exact (Inox.FLocal.asmC_false_iff hO).2 ⟨hw, vs, hvs, trans vs false hvs hm⟩
+          obtain ⟨vs, hw, hvs, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 hF
+          exact (Inox.FLocal.asmC_false_iff hO).2 ⟨vs, hw, hvs, trans vs false (fun _ => hvs) hm⟩
         | true =>
-          obtain ⟨hw, hall⟩ := (Inox.FLocal.asmC_true_iff hO).1 hF
-          exact (Inox.FLocal.asmC_true_iff hO).2 ⟨hw, fun vs hvs => trans vs true hvs (hall vs hvs)⟩
+          have hall := (Inox.FLocal.asmC_true_iff hO).1 hF
+          exact (Inox.FLocal.asmC_true_iff hO).2 fun vs hvs => trans vs true hvs (hall vs hvs)
       have hF' : ftruth noGraph O P 0 (.Env tys vars) (.Forall ps b) = .Ok r :=
         (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).2 hFb
       have h1 := bool_mono hO (show fuel ≤ max K fuel by omega) hpt

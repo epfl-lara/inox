@@ -37,28 +37,28 @@ theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
   rcases hT with ⟨As, W, rfl⟩ | ⟨qs, W, rfl⟩
   · simp only [erase, Ty.FunctionType.injEq] at he
     obtain ⟨hA, hW⟩ := he
-    (rw [hO.has_type] at h <;> try twf)
+    (rw [(hTW.so hO).has_type] at h <;> try twf)
     cases v with
     | ClosureV ps b e =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨⟨hps, hf⟩, -⟩ := h
       rw [show env_types (.Env [] vars) = [] from rfl, resolve_all_empty hO] at hps
-      refine ⟨⟨ps, b, e, rfl, by rw [hps, hA]⟩, fun xs hxs n r ha => ⟨?_, fun _ => hI r⟩⟩
+      refine ⟨⟨ps, b, e, rfl, by rw [hps, hA]⟩, fun xs hxs qa hqa n r ha => ⟨?_, fun _ => hI r⟩⟩
       have hvs := have_types_argOf hO hTW (vars := vars) hxs hTs
       rw [hA] at hvs
-      have hr := fht_erased hO hTW hf hvs ha
+      have hr := (fht_with hO hTW hf hqa ha).2.1 hvs
       rw [← hW] at hr
       exact ofTy_resE hO hTW hU hr
     | _ => simp at h
   · simp only [erase, Ty.FunctionType.injEq] at he
     obtain ⟨hA, hW⟩ := he
-    (rw [hO.has_type] at h <;> try twf)
+    (rw [(hTW.so hO).has_type] at h <;> try twf)
     cases v with
     | ClosureV ps b e =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨⟨hps, hf⟩, -⟩ := h
       rw [show env_types (.Env [] vars) = [] from rfl, resolve_params_empty hO] at hps
-      refine ⟨⟨ps, b, e, rfl, by rw [hps, hA]⟩, fun xs hxs n r ha => ⟨?_, fun _ => hI r⟩⟩
+      refine ⟨⟨ps, b, e, rfl, by rw [hps, hA]⟩, fun xs hxs qa hqa n r ha => ⟨?_, fun _ => hI r⟩⟩
       have hvs := have_types_argOf hO hTW (vars := vars) hxs hTs
       rw [hA] at hvs
       have hlen : xs.length = (param_ids qs).length := by
@@ -67,7 +67,7 @@ theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
         simp only [erase_all_length] at this
         rw [Inox.Simplified.param_ids_length, ← param_types_len, ← this]; exact hxs.length_eq
       obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids qs) xs hlen
-      have hr := pht_erased hO hTW hf hbs hvs ha
+      have hr := (pht_with hO hTW hf hqa hbs ha).1 hvs
       rw [← hW] at hr
       exact ofTy_resE hO hTW hU hr
     | _ => simp at h

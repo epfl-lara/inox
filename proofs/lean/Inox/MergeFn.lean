@@ -469,7 +469,7 @@ theorem keyV_of_has_type {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : L
 /-- A function of the body `mergeBody` evaluates to the merge of its arguments, where the graph
 answers the calls of `h` with the merge and those of `c`, and the values of the type of the
 parameter of the quantifier are keys. -/
-theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
+theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program}
     (hne : ∀ c, sort_equality P c = none) {g h c p1 p2 p3 x : Id} {T : Ty}
     (hfun : Inox.Encoded.FunIn g [] [p1, p2, p3] (mergeBody h c p1 p2 p3 x T) P)
     (hGg : G g = none) (hGh : G h = some mergeG) {gc : List Value → Result Value}
@@ -477,7 +477,7 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
     (hx1 : x ≠ p1) (hx2 : x ≠ p2) (hx3 : x ≠ p3) (h12 : p1 ≠ p2) (h13 : p1 ≠ p3)
     (h23 : p2 ≠ p3)
     (hT : ∀ env w, O.has_type P env w T = true → ∃ c tps i, w = .ADTV c tps [.IntV i])
-    (hTW : ∀ env w, O.WF (.has_type P env w T)) :
+    (hWT : ∀ env w, O.WF (.has_type P env w T)) :
     MergeOk G O P g := by
   intro kk w ks m1 m2 r hkk hwk hks hm1 hm2 f0 hr fuel hf tps tenv
   obtain ⟨_, _, A, ks0, kl, rfl, hkl⟩ := hks
@@ -575,14 +575,14 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
             (.MapApply (.Variable p2) (.Variable x)) (.MapApply (.Variable p3) (.Variable x)))) =
         .Ok (.BoolV true) := by
     intro E vs hvs
-    obtain ⟨u, rfl, hu⟩ := (pht_single hO (fun w => hTW _ w) vs).mp hvs
+    obtain ⟨u, rfl, hu⟩ := (pht_single hO (fun w => hWT _ w) vs).mp hvs
     exact hinst u E hu
   have hw : ∀ E vs, O.WF (.params_have_types P E vs [.Param x T]) := fun _ vs => by
     cases vs with
     | nil => wf_leaf
     | cons v rest =>
-      exact wf_params_cons (hO.det_answer (hTW _ v)) fun _ => by cases rest <;> wf_leaf
-  have hfa := Inox.FLocal.asmC_true hO (hw _) (fun vs hvs => ⟨fuel - 1, hq _ vs hvs⟩)
+      exact wf_params_cons (hO.det_answer (hWT _ v)) fun _ => by cases rest <;> wf_leaf
+  have hfa := Inox.FLocal.asmC_true hO (fun vs => hTW.wfc (hw _ vs)) (fun vs hvs => ⟨fuel - 1, hq _ vs hvs⟩)
   rw [mergeBody, fevalA, (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).2 hfa]
   simp only [if_true]
   exact hcall _ []

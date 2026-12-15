@@ -159,7 +159,7 @@ def fcOk (Γ : List (Id × Ty)) (e : Expr) : Bool :=
   | .PropNot _ => noFnFree Γ e
   | .PropEquals _ _ => noFnFree Γ e
   | .PropIf _ _ _ => noFnFree Γ e
-  | .PropAssume a0 a1 => fcOk Γ a0 && fcOk Γ a1
+  | .PropAssume a0 a1 => noFnFree Γ a0 && fcOk Γ a1
   | .ExtEquals _ _ => noFnFree Γ e
   | .ExtElementOfSet _ _ => noFnFree Γ e
   | .ExtSubsetOf _ _ => noFnFree Γ e
@@ -184,8 +184,8 @@ def FRel (O : Oracle) (P : Program) (Γ : List (Id × Ty)) (vs1 vs2 : List Bindi
   (∀ x, isFnVar Γ x = false → lookup_var vs1 x = lookup_var vs2 x) ∧
   ∀ x Ts U, ibVarTy Γ x = some (.FunctionType Ts U) → intOrBool U = true →
     ∀ w1, lookup_var vs1 x = .Ok w1 → ∃ w2, lookup_var vs2 x = .Ok w2 ∧
-      ∀ n xs r, List.Forall₂ IBV Ts xs → apply O P n w1 xs = .Ok r →
-        ∃ N, ∀ m, N ≤ m → apply O P m w2 xs = .Ok r
+      ∀ n xs r, List.Forall₂ IBV Ts xs → apply O P true n w1 xs = .Ok r →
+        ∃ N, ∀ m, N ≤ m → apply O P true m w2 xs = .Ok r
 
 /-- A result `r` that is a value is eventually the result of `g`. -/
 def EvTo {α : Type} (r : Result α) (g : Int → Result α) : Prop :=
@@ -218,8 +218,8 @@ theorem fcOkP_mem {Γ : List (Id × Ty)} : ∀ {es : List ExprPair}, fcOkP Γ es
 section
 variable {O : Oracle} {P : Program} {n : Int} {e1 e2 : Env}
 
-theorem ev_int {a : Expr} (h : EvTo (eval O P n e1 a) (fun m => eval O P m e2 a)) :
-    EvTo (eval_int O P n e1 a) (fun m => eval_int O P m e2 a) := by
+theorem ev_int {a : Expr} (h : EvTo (eval O P true n e1 a) (fun m => eval O P true m e2 a)) :
+    EvTo (eval_int O P true n e1 a) (fun m => eval_int O P true m e2 a) := by
   intro v hv
   rw [eval_int] at hv
   split at hv
@@ -228,8 +228,8 @@ theorem ev_int {a : Expr} (h : EvTo (eval O P n e1 a) (fun m => eval O P m e2 a)
     exact ⟨N, fun m hm => by dsimp only at hN ⊢; rw [eval_int, hN m hm]; exact hv⟩
   all_goals cases hv
 
-theorem ev_bool {a : Expr} (h : EvTo (eval O P n e1 a) (fun m => eval O P m e2 a)) :
-    EvTo (eval_bool O P n e1 a) (fun m => eval_bool O P m e2 a) := by
+theorem ev_bool {a : Expr} (h : EvTo (eval O P true n e1 a) (fun m => eval O P true m e2 a)) :
+    EvTo (eval_bool O P true n e1 a) (fun m => eval_bool O P true m e2 a) := by
   intro v hv
   rw [eval_bool] at hv
   split at hv
@@ -238,8 +238,8 @@ theorem ev_bool {a : Expr} (h : EvTo (eval O P n e1 a) (fun m => eval O P m e2 a
     exact ⟨N, fun m hm => by dsimp only at hN ⊢; rw [eval_bool, hN m hm]; exact hv⟩
   all_goals cases hv
 
-theorem ev_rm {a : Expr} (h : EvTo (eval O P n e1 a) (fun m => eval O P m e2 a)) :
-    EvTo (eval_rm O P n e1 a) (fun m => eval_rm O P m e2 a) := by
+theorem ev_rm {a : Expr} (h : EvTo (eval O P true n e1 a) (fun m => eval O P true m e2 a)) :
+    EvTo (eval_rm O P true n e1 a) (fun m => eval_rm O P true m e2 a) := by
   intro v hv
   rw [eval_rm] at hv
   split at hv
@@ -248,8 +248,8 @@ theorem ev_rm {a : Expr} (h : EvTo (eval O P n e1 a) (fun m => eval O P m e2 a))
     exact ⟨N, fun m hm => by dsimp only at hN ⊢; rw [eval_rm, hN m hm]; exact hv⟩
   all_goals cases hv
 
-theorem ev_string {a : Expr} (h : EvTo (eval O P n e1 a) (fun m => eval O P m e2 a)) :
-    EvTo (eval_string O P n e1 a) (fun m => eval_string O P m e2 a) := by
+theorem ev_string {a : Expr} (h : EvTo (eval O P true n e1 a) (fun m => eval O P true m e2 a)) :
+    EvTo (eval_string O P true n e1 a) (fun m => eval_string O P true m e2 a) := by
   intro v hv
   rw [eval_string] at hv
   split at hv
@@ -258,8 +258,8 @@ theorem ev_string {a : Expr} (h : EvTo (eval O P n e1 a) (fun m => eval O P m e2
     exact ⟨N, fun m hm => by dsimp only at hN ⊢; rw [eval_string, hN m hm]; exact hv⟩
   all_goals cases hv
 
-theorem ev_set {a : Expr} (h : EvTo (eval O P n e1 a) (fun m => eval O P m e2 a)) :
-    EvTo (eval_set O P n e1 a) (fun m => eval_set O P m e2 a) := by
+theorem ev_set {a : Expr} (h : EvTo (eval O P true n e1 a) (fun m => eval O P true m e2 a)) :
+    EvTo (eval_set O P true n e1 a) (fun m => eval_set O P true m e2 a) := by
   intro v hv
   rw [eval_set] at hv
   split at hv
@@ -268,8 +268,8 @@ theorem ev_set {a : Expr} (h : EvTo (eval O P n e1 a) (fun m => eval O P m e2 a)
     exact ⟨N, fun m hm => by dsimp only at hN ⊢; rw [eval_set, hN m hm]; exact hv⟩
   all_goals cases hv
 
-theorem ev_bag {a : Expr} (h : EvTo (eval O P n e1 a) (fun m => eval O P m e2 a)) :
-    EvTo (eval_bag O P n e1 a) (fun m => eval_bag O P m e2 a) := by
+theorem ev_bag {a : Expr} (h : EvTo (eval O P true n e1 a) (fun m => eval O P true m e2 a)) :
+    EvTo (eval_bag O P true n e1 a) (fun m => eval_bag O P true m e2 a) := by
   intro v hv
   rw [eval_bag] at hv
   split at hv
@@ -279,8 +279,8 @@ theorem ev_bag {a : Expr} (h : EvTo (eval O P n e1 a) (fun m => eval O P m e2 a)
   all_goals cases hv
 
 theorem ev_list : ∀ {es : List Expr},
-    (∀ a ∈ es, EvTo (eval O P n e1 a) (fun m => eval O P m e2 a)) →
-    EvTo (eval_list O P n e1 es) (fun m => eval_list O P m e2 es)
+    (∀ a ∈ es, EvTo (eval O P true n e1 a) (fun m => eval O P true m e2 a)) →
+    EvTo (eval_list O P true n e1 es) (fun m => eval_list O P true m e2 es)
   | [], _, v, hv => ⟨0, fun m _ => by dsimp only; rw [eval_list] at hv ⊢; exact hv⟩
   | a :: rest, h, v, hv => by
     rw [eval_list] at hv
@@ -298,8 +298,8 @@ theorem ev_list : ∀ {es : List Expr},
     all_goals cases hv
 
 theorem ev_and : ∀ {es : List Expr},
-    (∀ a ∈ es, EvTo (eval O P n e1 a) (fun m => eval O P m e2 a)) →
-    EvTo (eval_and O P n e1 es) (fun m => eval_and O P m e2 es)
+    (∀ a ∈ es, EvTo (eval O P true n e1 a) (fun m => eval O P true m e2 a)) →
+    EvTo (eval_and O P true n e1 es) (fun m => eval_and O P true m e2 es)
   | [], _, v, hv => ⟨0, fun m _ => by dsimp only; rw [eval_and] at hv ⊢; exact hv⟩
   | a :: rest, h, v, hv => by
     rw [eval_and] at hv
@@ -324,8 +324,8 @@ theorem ev_and : ∀ {es : List Expr},
     all_goals cases hv
 
 theorem ev_or : ∀ {es : List Expr},
-    (∀ a ∈ es, EvTo (eval O P n e1 a) (fun m => eval O P m e2 a)) →
-    EvTo (eval_or O P n e1 es) (fun m => eval_or O P m e2 es)
+    (∀ a ∈ es, EvTo (eval O P true n e1 a) (fun m => eval O P true m e2 a)) →
+    EvTo (eval_or O P true n e1 es) (fun m => eval_or O P true m e2 es)
   | [], _, v, hv => ⟨0, fun m _ => by dsimp only; rw [eval_or] at hv ⊢; exact hv⟩
   | a :: rest, h, v, hv => by
     rw [eval_or] at hv
@@ -351,9 +351,9 @@ theorem ev_or : ∀ {es : List Expr},
 
 theorem ev_bag_entries (hO : O.Sound) : ∀ {es : List ExprPair} (acc : List BagEntry),
     (∀ k c, ExprPair.ExprPair k c ∈ es →
-      EvTo (eval O P n e1 k) (fun m => eval O P m e2 k) ∧
-      EvTo (eval O P n e1 c) (fun m => eval O P m e2 c)) →
-    EvTo (eval_bag_entries O P n e1 acc es) (fun m => eval_bag_entries O P m e2 acc es)
+      EvTo (eval O P true n e1 k) (fun m => eval O P true m e2 k) ∧
+      EvTo (eval O P true n e1 c) (fun m => eval O P true m e2 c)) →
+    EvTo (eval_bag_entries O P true n e1 acc es) (fun m => eval_bag_entries O P true m e2 acc es)
   | [], acc, _, v, hv => ⟨0, fun m _ => by dsimp only; rw [eval_bag_entries] at hv ⊢; exact hv⟩
   | .ExprPair k c :: rest, acc, h, v, hv => by
     rw [eval_bag_entries] at hv
@@ -380,9 +380,9 @@ theorem ev_bag_entries (hO : O.Sound) : ∀ {es : List ExprPair} (acc : List Bag
 
 theorem ev_map_entries (hO : O.Sound) : ∀ {es : List ExprPair} (acc : List MapEntry),
     (∀ k c, ExprPair.ExprPair k c ∈ es →
-      EvTo (eval O P n e1 k) (fun m => eval O P m e2 k) ∧
-      EvTo (eval O P n e1 c) (fun m => eval O P m e2 c)) →
-    EvTo (eval_map_entries O P n e1 acc es) (fun m => eval_map_entries O P m e2 acc es)
+      EvTo (eval O P true n e1 k) (fun m => eval O P true m e2 k) ∧
+      EvTo (eval O P true n e1 c) (fun m => eval O P true m e2 c)) →
+    EvTo (eval_map_entries O P true n e1 acc es) (fun m => eval_map_entries O P true m e2 acc es)
   | [], acc, _, v, hv => ⟨0, fun m _ => by dsimp only; rw [eval_map_entries] at hv ⊢; exact hv⟩
   | .ExprPair k c :: rest, acc, h, v, hv => by
     rw [eval_map_entries] at hv
@@ -410,19 +410,19 @@ theorem ev_map_entries (hO : O.Sound) : ∀ {es : List ExprPair} (acc : List Map
 /-- `construct` reads its environment only for its types. -/
 theorem construct_env {tys : List TypeBinding} {vs1 vs2 : List Binding} {c : Id}
     {tps : List Ty} {xs : List Value} :
-    construct O P n (.Env tys vs1) c tps xs = construct O P n (.Env tys vs2) c tps xs := by
+    construct O P true n (.Env tys vs1) c tps xs = construct O P true n (.Env tys vs2) c tps xs := by
   rw [construct, construct]; rfl
 
 theorem le_construct (hO : O.Sound) {m : Int} (hnm : n ≤ m) {env : Env} {c : Id}
     {tps : List Ty} {xs : List Value} :
-    Le (construct O P n env c tps xs) (construct O P m env c tps xs) := by
+    Le (construct O P true n env c tps xs) (construct O P true m env c tps xs) := by
   rw [construct, construct]
   repeat' (first | exact Le.refl _ | le_step (call_mono_all hO hnm _ _ _ _) | split)
 
 theorem construct_ok (hO : O.Sound) {tys : List TypeBinding} {vs1 vs2 : List Binding}
     {c : Id} {tps : List Ty} {xs : List Value} {w : Value}
-    (h : construct O P n (.Env tys vs1) c tps xs = .Ok w) :
-    ∃ N, ∀ m, N ≤ m → construct O P m (.Env tys vs2) c tps xs = .Ok w :=
+    (h : construct O P true n (.Env tys vs1) c tps xs = .Ok w) :
+    ∃ N, ∀ m, N ≤ m → construct O P true m (.Env tys vs2) c tps xs = .Ok w :=
   ⟨n, fun m hm => construct_env.trans ((le_construct hO hm).ok h)⟩
 end
 
@@ -490,8 +490,8 @@ theorem frel_cons {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (hR : FRel O P
 
 /-- Arguments of `ibArgs` have values of their types. -/
 theorem ibArgs_ibv {Γ : List (Id × Ty)} {tys : List TypeBinding} {vs : List Binding} {n : Int}
-    (hE : IBEnv Γ vs) (hF : IBFEnv O P Γ vs) : ∀ {as : List Expr} {Ts : List Ty} {xs : List Value},
-      ibArgs Γ as Ts = true → eval_list O P n (.Env tys vs) as = .Ok xs → List.Forall₂ IBV Ts xs
+    (hE : IBEnv Γ vs) (hF : IBFEnv O O.answer P Γ vs) : ∀ {as : List Expr} {Ts : List Ty} {xs : List Value},
+      ibArgs Γ as Ts = true → eval_list O P true n (.Env tys vs) as = .Ok xs → List.Forall₂ IBV Ts xs
   | [], [], xs, _, h => by rw [eval_list] at h; cases h; exact .nil
   | [], _ :: _, _, h, _ => by simp [ibArgs] at h
   | _ :: _, [], _, h, _ => by simp [ibArgs] at h
@@ -504,7 +504,7 @@ theorem ibArgs_ibv {Γ : List (Id × Ty)} {tys : List TypeBinding} {vs : List Bi
       split at hl
       · rename_i ws hws
         cases hl
-        exact .cons (eval_primTy hT hE hF hw) (ibArgs_ibv hE hF h.2 hws)
+        exact .cons (eval_primTy hT hE hF (by rw [eval_with_answer]; exact hw)) (ibArgs_ibv hE hF h.2 hws)
       all_goals cases hl
     all_goals cases hl
 
@@ -612,16 +612,16 @@ set_option maxHeartbeats 8000000 in
 /-- Bodies of `fcOk`, in environments of `FRel`, eventually have the values that they have in
 the first. -/
 theorem fc_congr_s (hO : O.Sound) : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ, fcOk Γ e = true →
-    ∀ tys vs1 vs2, IBEnv Γ vs1 → IBFEnv O P Γ vs1 → FRel O P Γ vs1 vs2 →
-    ∀ n v, eval O P n (.Env tys vs1) e = .Ok v →
-      ∃ N, ∀ m, N ≤ m → eval O P m (.Env tys vs2) e = .Ok v := by
+    ∀ tys vs1 vs2, IBEnv Γ vs1 → IBFEnv O O.answer P Γ vs1 → FRel O P Γ vs1 vs2 →
+    ∀ n v, eval O P true n (.Env tys vs1) e = .Ok v →
+      ∃ N, ∀ m, N ≤ m → eval O P true m (.Env tys vs2) e = .Ok v := by
   intro s
   induction s with
   | zero => intro e hs; omega
   | succ s ih =>
     intro e hs Γ hok tys vs1 vs2 hE hF hR n v hv
     have IH : ∀ a, sizeOf a < s → fcOk Γ a = true →
-        EvTo (eval O P n (.Env tys vs1) a) (fun m => eval O P m (.Env tys vs2) a) :=
+        EvTo (eval O P true n (.Env tys vs1) a) (fun m => eval O P true m (.Env tys vs2) a) :=
       fun a ha hoka w hw => ih a ha Γ hoka tys vs1 vs2 hE hF hR n w hw
     have hve : ∀ m, n ≤ m → ∀ a b, VeLe O P n m a b :=
       fun m hm a b => value_eq_mono_all hO hm a b
@@ -656,6 +656,18 @@ theorem fc_congr_s (hO : O.Sound) : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ
     case PropIf _ _ _ =>
       simp only [fcOk] at hok
       exact ⟨0, fun m _ => by rw [eval] at hv ⊢; rw [← capture_frel hR hok tys]; exact hv⟩
+    case PropAssume a0 a1 =>
+      simp only [fcOk, Bool.and_eq_true] at hok
+      obtain ⟨hno, hoka1⟩ := hok
+      rw [eval, dite_eq_left_of_eq_true (eq_true rfl)] at hv
+      split at hv
+      · next ha =>
+        obtain ⟨N, hN⟩ := IH a1 (by omega) hoka1 v hv
+        refine ⟨N, fun m hm => ?_⟩
+        rw [eval, dite_eq_left_of_eq_true (eq_true rfl), ← capture_frel hR hno tys,
+          dite_eq_left_of_eq_true (eq_true ha)]
+        exact hN m hm
+      · split at hv <;> cases hv
     case ExtEquals _ _ =>
       simp only [fcOk] at hok
       exact ⟨0, fun m _ => by rw [eval] at hv ⊢; rw [← capture_frel hR hok tys]; exact hv⟩
@@ -683,11 +695,11 @@ theorem fc_congr_s (hO : O.Sound) : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ
             unfold letTy at hib ⊢
             cases hT : ibTy Γ a with
             | none => simp [hT, isIB] at hib
-            | some T0 => exact eval_primTy hT hE hF hw
+            | some T0 => exact eval_primTy hT hE hF (by rw [eval_with_answer]; exact hw)
           · simp only [ibVarTy, hxy, if_false] at hx
             simp only [lookup_var, hxy, dite_false] at hw'
             exact hE x T hx hib w' hw'
-        have hF' : IBFEnv O P ((y, letTy Γ a) :: Γ) (.Binding y w :: vs1) := by
+        have hF' : IBFEnv O O.answer P ((y, letTy Γ a) :: Γ) (.Binding y w :: vs1) := by
           intro x Ts U hx hU w' hw'
           by_cases hxy : x = y
           · subst hxy
@@ -721,7 +733,7 @@ theorem fc_congr_s (hO : O.Sound) : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ
             obtain ⟨N2, h2⟩ := hdu n xs v (ibArgs_ibv hE hF hia hxs) hv
             refine ⟨max N1 N2, fun m hm => ?_⟩
             dsimp only at h1
-            have hcal : eval O P m (.Env tys vs2) (.Variable f) = .Ok d := by
+            have hcal : eval O P true m (.Env tys vs2) (.Variable f) = .Ok d := by
               rw [eval]; exact hd
             rw [eval, hcal]
             dsimp only
@@ -741,9 +753,9 @@ variable {O : Oracle} {P : Program}
 
 theorem fc_congr (hO : O.Sound) {Γ : List (Id × Ty)} {e : Expr} (hok : fcOk Γ e = true)
     {tys : List TypeBinding} {vs1 vs2 : List Binding} (hE : IBEnv Γ vs1)
-    (hF : IBFEnv O P Γ vs1) (hR : FRel O P Γ vs1 vs2) {n : Int} {v : Value}
-    (h : eval O P n (.Env tys vs1) e = .Ok v) :
-    ∃ N, ∀ m, N ≤ m → eval O P m (.Env tys vs2) e = .Ok v :=
+    (hF : IBFEnv O O.answer P Γ vs1) (hR : FRel O P Γ vs1 vs2) {n : Int} {v : Value}
+    (h : eval O P true n (.Env tys vs1) e = .Ok v) :
+    ∃ N, ∀ m, N ≤ m → eval O P true m (.Env tys vs2) e = .Ok v :=
   fc_congr_s hO _ e (Nat.lt_succ_self _) Γ hok tys vs1 vs2 hE hF hR n v h
 
 /-- Integer and Boolean parameters bound to the same arguments keep `FRel`. -/
@@ -780,11 +792,11 @@ values of the first at integers and Booleans of the types of its parameters. -/
 theorem apply_fc_congr (hO : O.Sound) {Γ : List (Id × Ty)} {Ts : List Ty}
     {ps : List Param} {b : Expr} {vs1 vs2 : List Binding}
     (hok : fcOk (ibCtx (param_ids ps) Ts ++ Γ) b = true)
-    (hE : IBEnv Γ vs1) (hF : IBFEnv O P Γ vs1) (hR : FRel O P Γ vs1 vs2)
+    (hE : IBEnv Γ vs1) (hF : IBFEnv O O.answer P Γ vs1) (hR : FRel O P Γ vs1 vs2)
     (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T)) {xs : List Value}
     (hxs : List.Forall₂ (fun x T => IBV (baseTy T) x) xs Ts) {n : Int} {r : Value}
-    (h : apply O P n (.ClosureV ps b (.Env [] vs1)) xs = .Ok r) :
-    ∃ N, ∀ m, N ≤ m → apply O P m (.ClosureV ps b (.Env [] vs2)) xs = .Ok r := by
+    (h : apply O P true n (.ClosureV ps b (.Env [] vs1)) xs = .Ok r) :
+    ∃ N, ∀ m, N ≤ m → apply O P true m (.ClosureV ps b (.Env [] vs2)) xs = .Ok r := by
   have hl : xs.length = Ts.length := List.Forall₂.length_eq hxs
   rw [apply] at h
   split at h
@@ -809,26 +821,26 @@ theorem lamCode_fc_congr (hO : O.Sound) (hX : IsExt P) {Γ : List (Id × Ty)} {T
     (hpe : erase_all (param_types ps) = erase_all Ts)
     (hU : ibTy (ibCtx (param_ids ps) Ts ++ Γ) b = some (baseTy U))
     (hok : fcOk (ibCtx (param_ids ps) Ts ++ Γ) b = true)
-    (hE1 : IBEnv Γ vs1) (hF1 : IBFEnv O P Γ vs1) (hE2 : IBEnv Γ vs2) (hF2 : IBFEnv O P Γ vs2)
+    (hE1 : IBEnv Γ vs1) (hF1 : IBFEnv O O.answer P Γ vs1) (hE2 : IBEnv Γ vs2) (hF2 : IBFEnv O O.answer P Γ vs2)
     (hR12 : FRel O P Γ vs1 vs2) (hR21 : FRel O P Γ vs2 vs1)
     (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T)) :
     lamCode O P (.ClosureV ps b (.Env [] vs1)) = lamCode O P (.ClosureV ps b (.Env [] vs2)) := by
   have hA := ib_erase_all _ hpi
-  have hab : ∀ vs, IBEnv Γ vs → IBFEnv O P Γ vs →
+  have hab : ∀ vs, IBEnv Γ vs → IBFEnv O O.answer P Γ vs →
       ABase O P (erase_all (param_types ps)) (.ClosureV ps b (.Env [] vs)) := by
     intro vs hE hF
     refine ⟨hA, by simp [ptypes, env_types, resolve_all_empty hO], fun xs hxs a ⟨n, ha⟩ => ?_⟩
     have := lam_ib_result hO hpi hpe hU hE hF hTs hxs ha
     generalize baseTy U = B at this
     cases B <;> cases a <;> simp_all [IBV, BaseV]
-  have has : ∀ vs vs', IBEnv Γ vs → IBFEnv O P Γ vs → FRel O P Γ vs vs' → ∀ xs,
+  have has : ∀ vs vs', IBEnv Γ vs → IBFEnv O O.answer P Γ vs → FRel O P Γ vs vs' → ∀ xs,
       O.have_types P noEnv xs (erase_all (param_types ps)) = true → ∀ a,
       Inox.Bridge.Has O P (.ClosureV ps b (.Env [] vs)) xs a →
       Inox.Bridge.Has O P (.ClosureV ps b (.Env [] vs')) xs a := by
     intro vs vs' hE hF hR xs hxs a ⟨n, ha⟩
     obtain ⟨N, hN⟩ := apply_fc_congr hO hok hE hF hR hTs (args_ib hO hpi hpe hxs) ha
     exact ⟨N, hN N le_rfl⟩
-  have alike : ∀ vs vs', IBEnv Γ vs → IBFEnv O P Γ vs → IBEnv Γ vs' → IBFEnv O P Γ vs' →
+  have alike : ∀ vs vs', IBEnv Γ vs → IBFEnv O O.answer P Γ vs → IBEnv Γ vs' → IBFEnv O O.answer P Γ vs' →
       FRel O P Γ vs vs' → FRel O P Γ vs' vs →
       Alike O P noEnv (erase_all (param_types ps)) (.ClosureV ps b (.Env [] vs))
         (.ClosureV ps b (.Env [] vs')) := by
@@ -879,7 +891,7 @@ theorem ext_env_frel (hO : O.Sound) (hX : IsExt P) {τ : Id → Ty} {as : List (
     exact ⟨hT, hl p hp⟩
   have fnOf : ∀ {x Ts U u d}, τ x = .FunctionType Ts U → ExtCap O P τ u d x →
       ABase O P Ts u ∧
-      (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P n u xs = .Ok r → IBV U r) ∧
+      (∀ n xs r, List.Forall₂ IBV Ts xs → apply O P true n u xs = .Ok r → IBV U r) ∧
       lamCode O P d = lamCode O P u := by
     intro x Ts U u d hT hc
     rcases hc with ⟨hi, -⟩ | ⟨Ts', U', hT', -, hA, hF, hc⟩

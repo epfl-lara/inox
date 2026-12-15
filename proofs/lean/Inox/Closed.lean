@@ -4,6 +4,7 @@ import Inox.RuleSteps
 import Inox.Unfold
 import Inox.Instances
 import Inox.Relative
+import Inox.Certify.Sound
 import Cpc.ApiCorrect
 import Cpc.Proofs.TypePreservation.Full
 import Cpc.Proofs.Canonical.Eval
@@ -97,5 +98,16 @@ theorem no_good_model_of_unfold_on_closed (ok : Equation → List Smtm.SmtValue 
       (Extend.extend r.base r.fresh) r.facts) :
     ∀ M, GoodOn ok r.equations M → ¬ Satisfies M r.base :=
   no_good_model_of_unfold_on logos_sound logos_typing ok hAccept hr hcheck htrust hkeeps hfacts
+
+/-- Where `Inox.Certify.certify` holds of a certificate, the input that it reads has no solution,
+whatever the interpretations of its uninterpreted functions, without any hypothesis on Logos or
+the oracle. -/
+theorem certify_sound_closed {certificate : Sexp}
+    (h : Certify.certify certificate = true) {R : Joined.InputRead}
+    (hR : Joined.readInput certificate = .ok R) :
+    ∀ (is : List Semantics.Interpretation),
+      Joined.InputRead.InterpsTyped Semantics.Oracle.intended.extVariant { R with interps := is } →
+      ∀ vs, ¬ Joined.InputSolution Semantics.Oracle.intended.extVariant { R with interps := is } vs :=
+  Certify.certify_sound_intended logos_sound logos_typing h hR
 
 end Inox

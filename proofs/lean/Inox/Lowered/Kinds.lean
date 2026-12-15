@@ -347,6 +347,20 @@ def fpClassExpr : FPClass → Expr → Expr
   | .NormalClass => .FPIsNormal
   | .SubnormalClass => .FPIsSubnormal
 
+/-- Boolean equality on floating-point classes. -/
+def fpClassEqB : FPClass → FPClass → Bool
+  | .ZeroClass, .ZeroClass => true
+  | .InfiniteClass, .InfiniteClass => true
+  | .NaNClass, .NaNClass => true
+  | .NegativeClass, .NegativeClass => true
+  | .PositiveClass, .PositiveClass => true
+  | .NormalClass, .NormalClass => true
+  | .SubnormalClass, .SubnormalClass => true
+  | _, _ => false
+
+theorem fpClassEqB_eq {a b : FPClass} (h : fpClassEqB a b = true) : a = b := by
+  cases a <;> cases b <;> first | rfl | cases h
+
 /-- The rounding mode of a code (`rmCode`). -/
 def rmOfCode : Int → Option RoundingMode
   | 0 => some .RNE
@@ -440,6 +454,33 @@ inductive FpFn where
   /-- the conversion of a floating-point number of the format to the bit-vectors of the signedness
   `sg` and of the width `w`, which saturates, as Inox's semantics has it -/
   | toBv (sg : Bool) (w e s : Int)
+
+/-- Boolean equality on `FpFn`. -/
+def fpFnEqB : FpFn → FpFn → Bool
+  | .cmp c e s, .cmp c' e' s' => decide (c = c') && e == e' && s == s'
+  | .cls c e s, .cls c' e' s' => fpClassEqB c c' && e == e' && s == s'
+  | .un u e s, .un u' e' s' => decide (u = u') && e == e' && s == s'
+  | .bin b e s, .bin b' e' s' => decide (b = b') && e == e' && s == s'
+  | .run u e s, .run u' e' s' => decide (u = u') && e == e' && s == s'
+  | .rbin b e s, .rbin b' e' s' => decide (b = b') && e == e' && s == s'
+  | .fma e s, .fma e' s' => e == e' && s == s'
+  | .cast e s e2 s2, .cast e' s' e2' s2' => e == e' && s == s' && e2 == e2' && s2 == s2'
+  | .ofBv sg w e s, .ofBv sg' w' e' s' => sg == sg' && w == w' && e == e' && s == s'
+  | .ofReal e s, .ofReal e' s' => e == e' && s == s'
+  | .fromBits e s, .fromBits e' s' => e == e' && s == s'
+  | .toReal e s, .toReal e' s' => e == e' && s == s'
+  | .toBv sg w e s, .toBv sg' w' e' s' => sg == sg' && w == w' && e == e' && s == s'
+  | _, _ => false
+
+theorem fpFnEqB_eq {a b : FpFn} (h : fpFnEqB a b = true) : a = b := by
+  cases a <;> cases b <;>
+    simp only [fpFnEqB, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h <;>
+    try contradiction
+  all_goals first
+    | (obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h; rfl)
+    | (obtain ⟨⟨hc, rfl⟩, rfl⟩ := h; rw [fpClassEqB_eq hc])
+    | (obtain ⟨rfl, rfl⟩ := h; rfl)
+    | (obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩ := h; rfl)
 
 /-- The types of the parameters of the function of Logos that stands for an operation on
 floating-point numbers: the bit-vectors of the code of its rounding mode and of the bits of its
@@ -788,6 +829,15 @@ structure LSig where
   to calls of, which evaluate to the operation on the floating-point numbers of the bits of
   their arguments (`FpOk`) -/
   fps : Id → Option FpFn := fun _ => none
+  /-- the function of the lowered program that merges of maps of the given key and value kinds
+  are lowered to calls of -/
+  mergeOf : EK → EK → Option Id := fun _ _ => none
+  /-- the function of the lowered program that constant maps of the given key and value types
+  are lowered to calls of -/
+  constOf : Ty → Ty → Option Id := fun _ _ => none
+  /-- the function of the lowered program that an operation on floating-point numbers is lowered
+  to calls of -/
+  fpOf : FpFn → Option Id := fun _ => none
   /-- the datatypes of the input whose values the lowering keeps the equality of: those without
   an equality of their own, of fields of the kinds of `eqKind` -/
   eqSorts : Id → Bool := fun _ => false
@@ -843,7 +893,8 @@ no refinements of results of calls assumed, and no type parameters in scope. -/
 def LSig.base (S : LSig) : LSig :=
   { S with
     funs := S.rfuns, urefs := [], tenv := [], merges := fun _ => false, consts := fun _ => false,
-    fps := fun _ => none }
+    fps := fun _ => none, mergeOf := fun _ _ => none, constOf := fun _ _ => none,
+    fpOf := fun _ => none }
 
 /-- The types that are the same in all type environments: the integers and the Booleans. -/
 def atomTy : Ty → Bool

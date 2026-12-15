@@ -28,8 +28,8 @@ the same values at all arguments. -/
 def CodesBeh (O : Oracle) (P : Program) (cd : Value → Int) : Prop :=
   ∀ {u w : Value}, cd u = cd w → u = w ∨ (∃ As, (∀ T ∈ As, intOrBool T = true) ∧
     ptypes O u = some As ∧ ptypes O w = some As ∧ ∀ xs, O.have_types P noEnv xs As = true →
-      ∀ r, (∃ n, apply O P n u xs = .Ok r) ↔ (∃ n, apply O P n w xs = .Ok r)) ∨
-    ∀ xs r, (∃ n, apply O P n u xs = .Ok r) ↔ (∃ n, apply O P n w xs = .Ok r)
+      ∀ r, (∃ n, apply O P true n u xs = .Ok r) ↔ (∃ n, apply O P true n w xs = .Ok r)) ∨
+    ∀ xs r, (∃ n, apply O P true n u xs = .Ok r) ↔ (∃ n, apply O P true n w xs = .Ok r)
 
 /-- The coding of each function value by a code of its own, as `vcode` gives it. -/
 theorem codesBeh_vcode (O : Oracle) (P : Program) : CodesBeh O P vcode :=
@@ -111,7 +111,7 @@ apart by applying them. -/
 def SafeClass (O : Oracle) (P : Program) (v : Value) : Prop :=
   ∃ As, (∀ T ∈ As, intOrBool T = true) ∧ ptypes O v = some As ∧ ∀ w, Same v w →
     ptypes O w = some As ∧ ∀ xs, O.have_types P noEnv xs As = true →
-      ∀ r, (∃ n, apply O P n v xs = .Ok r) ↔ (∃ n, apply O P n w xs = .Ok r)
+      ∀ r, (∃ n, apply O P true n v xs = .Ok r) ↔ (∃ n, apply O P true n w xs = .Ok r)
 
 /-- The values of the class of a value of `SafeClass` are of `SafeClass`. -/
 theorem SafeClass.same {v w : Value} (h : SafeClass O P v) (hs : Same v w) : SafeClass O P w := by
@@ -165,7 +165,7 @@ theorem app_of_code {cd : Value → Int} (hD : CodesBeh O P cd) {v w : Value}
     (hw : (fun u => cd u = cd v) w) {xs : List Value}
     (hxs : ∀ As, (∀ T ∈ As, intOrBool T = true) → ptypes O v = some As →
       O.have_types P noEnv xs As = true) {n : Int} {r : Value}
-    (ha : apply O P n w xs = .Ok r) : ∃ n', apply O P n' v xs = .Ok r := by
+    (ha : apply O P true n w xs = .Ok r) : ∃ n', apply O P true n' v xs = .Ok r := by
   rcases hD hw with rfl | ⟨As, hA, -, hv, hb⟩ | hb
   · exact ⟨n, ha⟩
   · exact (hb xs (hxs As hA hv) r).mp ⟨n, ha⟩
@@ -177,13 +177,13 @@ theorem det_codes {cd : Value → Int} (hO : O.Sound) (hD : CodesBeh O P cd) {j 
     {B : Value → Prop} {w : Value} (hj : codes cd j = some B) (hbj : B w) {xs : List Value}
     (hxs : ∀ As, (∀ T ∈ As, intOrBool T = true) → ptypes O w = some As →
       O.have_types P noEnv xs As = true)
-    {n : Int} {r : Value} (ha : apply O P n w xs = .Ok r) :
-    ∀ w0 n0 r0, B w0 → apply O P n0 w0 xs = .Ok r0 → r0 = r := by
+    {n : Int} {r : Value} (ha : apply O P true n w xs = .Ok r) :
+    ∀ w0 n0 r0, B w0 → apply O P true n0 w0 xs = .Ok r0 → r0 = r := by
   intro w0 n0 r0 h h0
   unfold codes at hj
   split at hj
   · cases hj
-    have hm : ∃ m, apply O P m w xs = .Ok r0 := by
+    have hm : ∃ m, apply O P true m w xs = .Ok r0 := by
       rcases hD (h.trans hbj.symm) with rfl | ⟨As, hA, -, hw, hb⟩ | hb
       · exact ⟨n0, h0⟩
       · exact (hb xs (hxs As hA hw) r0).mp ⟨n0, h0⟩
