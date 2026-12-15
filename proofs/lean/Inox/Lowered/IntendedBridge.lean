@@ -77,6 +77,7 @@ def ekEqB : EK → EK → Bool
   | .prim (.bv s w), .prim (.bv s' w') => s == s' && w == w'
   | .wrap c, .wrap c' => c == c'
   | .data s, .data s' => s == s'
+  | .set e, .set e' => ekEqB e e'
   | _, _ => false
 
 theorem ekEqB_eq : ∀ {a b : EK}, ekEqB a b = true → a = b := by
@@ -87,15 +88,19 @@ theorem ekEqB_eq : ∀ {a b : EK}, ekEqB a b = true → a = b := by
     | prim p2 =>
       cases p1 <;> cases p2 <;> simp only [ekEqB, Bool.and_eq_true, beq_iff_eq] at h <;>
         first | rfl | (rcases h with ⟨rfl, rfl⟩; rfl) | cases h
-    | wrap _ | data _ => simp [ekEqB] at h
+    | wrap _ | data _ | set _ => simp [ekEqB] at h
   | wrap c =>
     cases b with
     | wrap c' => simp only [ekEqB, beq_iff_eq] at h; rw [h]
-    | prim _ | data _ => simp [ekEqB] at h
+    | prim _ | data _ | set _ => simp [ekEqB] at h
   | data s =>
     cases b with
     | data s' => simp only [ekEqB, beq_iff_eq] at h; rw [h]
-    | prim _ | wrap _ => simp [ekEqB] at h
+    | prim _ | wrap _ | set _ => simp [ekEqB] at h
+  | set e =>
+    cases b with
+    | set e' => simp only [ekEqB] at h; rw [ekEqB_eq h]
+    | prim _ | wrap _ | data _ => simp [ekEqB] at h
 
 /-- Equality check for `LK`. -/
 def lkEqB : LK → LK → Bool
@@ -256,6 +261,7 @@ def keCheck (D : Id → Bool) (Ta : Id → List Ty) : EK → Ty → Bool
   | .prim .real, .RealType => true
   | .prim (.bv s w), .BVType s' w' => s == s' && w == w' && decide (0 < w)
   | .data s, .ADTType s' args => s == s' && D s && tysEqB args (Ta s) && Inox.Local.tysGround (Ta s)
+  | .set e, .SetType U => keCheck D Ta e U
   | _, _ => false
 
 theorem keCheck_sound {D : Id → Bool} {Ta : Id → List Ty} :
@@ -271,6 +277,7 @@ theorem keCheck_sound {D : Id → Bool} {Ta : Id → List Ty} :
     | exact .real
     | (rcases h with ⟨⟨rfl, rfl⟩, hw⟩; exact .bv hw)
     | (rcases h with ⟨⟨⟨rfl, hD⟩, hargs⟩, hg⟩; rw [tysEqB_eq hargs]; exact .data hD hg)
+    | exact .set (keCheck_sound h)
 termination_by _ T => sizeOf T
 
 mutual

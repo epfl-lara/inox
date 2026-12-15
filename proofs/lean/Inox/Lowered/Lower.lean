@@ -243,6 +243,7 @@ def ekOfTy (S : LSig) : Ty → Option EK
   | .BVType s w => some (.prim (.bv s w))
   | .TypeParameter a => (S.wraps a).map fun (c, _) => .wrap c
   | .ADTType s _ => if S.eqSorts s then some (.data s) else none
+  | .SetType A => (ekOfTy S A).map .set
   | .RefinementType _ U _ => ekOfTy S U
   | _ => none
 
@@ -254,6 +255,7 @@ def ekOfLK (S : LSig) : LK → Option EK
   | .bv s w => some (.prim (.bv s w))
   | .wrap c => some (.wrap c)
   | .data s => if S.eqSorts s then some (.data s) else none
+  | .set e | .mset e => if e.ok S.eqSorts then some (.set e) else none
   | _ => none
 
 /-- The lowered element type of a finite set literal. -/
@@ -261,6 +263,7 @@ def lowSetTy (S : LSig) : Ty → Ty
   | .TypeParameter a => match S.wraps a with
     | some (_, s) => .ADTType s []
     | none => .TypeParameter a
+  | .SetType A => .SetType (lowSetTy S A)
   | .RefinementType _ U _ => lowSetTy S U
   | T => T
 

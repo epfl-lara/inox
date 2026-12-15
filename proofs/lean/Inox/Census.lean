@@ -226,6 +226,10 @@ def ppE : Nat → Inox.Semantics.Expr → String
       | some (_, es) => s!"({headName e}{String.join (es.map fun a => " " ++ ppE n a)})"
       | none => headName e
 
+def ekStr : Inox.Lowered.EK → String
+  | .prim _ => "prim" | .wrap c => s!"wrap {c}" | .data s => s!"data {s}"
+  | .set e => s!"set ({ekStr e})"
+
 def lkStr : Inox.Lowered.LK → String
   | .int => "int" | .prim => "prim" | .any => "any" | .bool => "bool"
   | .tuple _ => "tuple" | .data s => s!"data {s}" | .code g => s!"code {g}"
@@ -464,7 +468,7 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
           | _ => "")
         | .ElementOfSet x t => match a' with
           | .ElementOfSet x' t' => match Inox.Lowered.elemKindOf S Γ 100 t with
-            | some e => s!" [elem {match e with | .prim _ => "prim" | .wrap c => s!"wrap {c}" | .data s => s!"data {s}"} ok {e.ok S.eqSorts} a {Inox.Lowered.lowersCheck S 1000 Γ x x' e.lk} set {Inox.Lowered.lowersCheck S 1000 Γ t t' (.set e)} mset {Inox.Lowered.lowersCheck S 1000 Γ t t' (.mset e)}]"
+            | some e => s!" [elem {ekStr e} ok {e.ok S.eqSorts} a {Inox.Lowered.lowersCheck S 1000 Γ x x' e.lk} set {Inox.Lowered.lowersCheck S 1000 Γ t t' (.set e)} mset {Inox.Lowered.lowersCheck S 1000 Γ t t' (.mset e)}]"
             | none => s!" [elem none: {shape t}]"
           | _ => ""
         | _ => ""

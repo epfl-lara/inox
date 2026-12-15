@@ -333,12 +333,19 @@ end Shapes
 
 /-! ## The kinds whose lowering keeps values of different classes apart -/
 
+/-- Whether an element kind is not a set kind (so its lowering is injective on classes). -/
+def EK.noSet : EK → Bool
+  | .set _ => false
+  | _ => true
+
 mutual
 /-- The kinds whose lowering keeps values of different classes apart, and whose lowerings are
 kept by values of one class. -/
 def FK : LK → Bool
   | .int | .prim | .bool | .bv _ _ | .real | .char | .unit | .sbv _ | .fp _ _ | .rm | .wrap _
-  | .code _ | .data _ | .set _ | .map _ _ => true
+  | .code _ | .data _ => true
+  | .set e => e.noSet
+  | .map a b => a.noSet && b.noSet
   | .tuple ks => FKs ks
   | _ => false
 /-- `FK` of each kind. -/
@@ -559,9 +566,10 @@ theorem vr_same (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k 
 theorem rmCode_inj {m m' : RoundingMode} (h : rmCode m = rmCode m') : m = m' := by
   cases m <;> cases m' <;> simp_all [rmCode]
 
-/-- Elements of a kind that are lowered to the same value are of one class. -/
-theorem ve_inj (hF : Faithful T Cd K C) {e : EK} {x y x' : Value} (hx : Has T Cd e.lk x)
-    (hy : Has T Cd e.lk y) (r1 : VE K C e x x') (r2 : VE K C e y x') : Same x y := by
+/-- Elements of a kind (not a set) that are lowered to the same value are of one class. -/
+theorem ve_inj (hF : Faithful T Cd K C) {e : EK} (he : e.noSet = true) {x y x' : Value}
+    (hx : Has T Cd e.lk x) (hy : Has T Cd e.lk y) (r1 : VE K C e x x') (r2 : VE K C e y x') :
+    Same x y := by
   cases e with
   | prim p =>
     obtain ⟨-, rfl⟩ := r1
@@ -573,10 +581,12 @@ theorem ve_inj (hF : Faithful T Cd K C) {e : EK} {x y x' : Value} (hx : Has T Cd
     cases e
     exact .refl _
   | data s => exact vr_inj hF hx (by simp [EK.lk, FK]) hy r1 r2
+  | set _ => simp [EK.noSet] at he
 
-/-- Elements of a kind of one class have the same lowerings. -/
-theorem ve_same (hF : Faithful T Cd K C) {e : EK} {x y x' : Value} (hx : Has T Cd e.lk x)
-    (hy : Has T Cd e.lk y) (hs : Same x y) (r1 : VE K C e x x') : VE K C e y x' := by
+/-- Elements of a kind (not a set) of one class have the same lowerings. -/
+theorem ve_same (hF : Faithful T Cd K C) {e : EK} (he : e.noSet = true) {x y x' : Value}
+    (hx : Has T Cd e.lk x) (hy : Has T Cd e.lk y) (hs : Same x y) (r1 : VE K C e x x') :
+    VE K C e y x' := by
   cases e with
   | prim p =>
     obtain ⟨hp, e⟩ := r1
@@ -591,30 +601,31 @@ theorem ve_same (hF : Faithful T Cd K C) {e : EK} {x y x' : Value} (hx : Has T C
     obtain rfl := hs.scalar rfl
     exact ⟨i, tps, rfl, rfl⟩
   | data s => exact vr_same hF hx (by simp [EK.lk, FK]) hy hs r1
+  | set _ => simp [EK.noSet] at he
 
 /-- `ve_inj` of each element. -/
-theorem ves_inj (hF : Faithful T Cd K C) {e : EK} :
+theorem ves_inj (hF : Faithful T Cd K C) {e : EK} (he : e.noSet = true) :
     ∀ {xs ys zs : List Value}, (∀ x ∈ xs, Has T Cd e.lk x) → (∀ y ∈ ys, Has T Cd e.lk y) →
       Pw (VE K C e) xs zs → Pw (VE K C e) ys zs → List.Forall₂ Same xs ys
   | [], [], [], _, _, _, _ => .nil
   | x :: xs, y :: ys, z :: zs, hx, hy, r1, r2 =>
-    .cons (ve_inj hF (hx x (.head _)) (hy y (.head _)) r1.1 r2.1)
-      (ves_inj hF (fun a h => hx a (.tail _ h)) (fun a h => hy a (.tail _ h)) r1.2 r2.2)
+    .cons (ve_inj hF he (hx x (.head _)) (hy y (.head _)) r1.1 r2.1)
+      (ves_inj hF he (fun a h => hx a (.tail _ h)) (fun a h => hy a (.tail _ h)) r1.2 r2.2)
   | [], _, _ :: _, _, _, r1, _ | _ :: _, _, [], _, _, r1, _ => by simp [Pw] at r1
   | _, [], _ :: _, _, _, _, r2 | _, _ :: _, [], _, _, _, r2 => by simp [Pw] at r2
 
 /-- `ve_same` of each element. -/
-theorem ves_same (hF : Faithful T Cd K C) {e : EK} :
+theorem ves_same (hF : Faithful T Cd K C) {e : EK} (he : e.noSet = true) :
     ∀ {xs ys zs : List Value}, List.Forall₂ Same xs ys → (∀ x ∈ xs, Has T Cd e.lk x) →
       (∀ y ∈ ys, Has T Cd e.lk y) → Pw (VE K C e) xs zs → Pw (VE K C e) ys zs
   | [], [], zs, .nil, _, _, r1 => r1
   | x :: xs, y :: ys, z :: zs, .cons h hs, hx, hy, r1 =>
-    ⟨ve_same hF (hx x (.head _)) (hy y (.head _)) h r1.1,
-      ves_same hF hs (fun a h => hx a (.tail _ h)) (fun a h => hy a (.tail _ h)) r1.2⟩
+    ⟨ve_same hF he (hx x (.head _)) (hy y (.head _)) h r1.1,
+      ves_same hF he hs (fun a h => hx a (.tail _ h)) (fun a h => hy a (.tail _ h)) r1.2⟩
   | _ :: _, _ :: _, [], _, _, _, r1 => by simp [Pw] at r1
 
 /-- `ve_inj` of the keys and the values of each entry. -/
-theorem ents_inj (hF : Faithful T Cd K C) {a b : EK} :
+theorem ents_inj (hF : Faithful T Cd K C) {a b : EK} (ha : a.noSet = true) (hb : b.noSet = true) :
     ∀ {xs ys zs : List MapEntry},
       (∀ x y, MapEntry.MapEntry x y ∈ xs → Has T Cd a.lk x) →
       (∀ x y, MapEntry.MapEntry x y ∈ xs → Has T Cd b.lk y) →
@@ -645,13 +656,13 @@ theorem ents_inj (hF : Faithful T Cd K C) {a b : EK} :
         obtain ⟨y1, y2⟩ := y
         simp only [PwE] at r1 r2
         show List.Forall₂ Same (x1 :: x2 :: flatE xs) (y1 :: y2 :: flatE ys)
-        exact .cons (ve_inj hF (hk1 _ _ (.head _)) (hk2 _ _ (.head _)) r1.1 r2.1)
-          (.cons (ve_inj hF (hw1 _ _ (.head _)) (hw2 _ _ (.head _)) r1.2.1 r2.2.1)
+        exact .cons (ve_inj hF ha (hk1 _ _ (.head _)) (hk2 _ _ (.head _)) r1.1 r2.1)
+          (.cons (ve_inj hF hb (hw1 _ _ (.head _)) (hw2 _ _ (.head _)) r1.2.1 r2.2.1)
             (ih (fun _ _ h => hk1 _ _ (.tail _ h)) (fun _ _ h => hw1 _ _ (.tail _ h))
               (fun _ _ h => hk2 _ _ (.tail _ h)) (fun _ _ h => hw2 _ _ (.tail _ h)) r1.2.2 r2.2.2))
 
 /-- `ve_same` of the keys and the values of each entry. -/
-theorem ents_same (hF : Faithful T Cd K C) {a b : EK} :
+theorem ents_same (hF : Faithful T Cd K C) {a b : EK} (ha : a.noSet = true) (hb : b.noSet = true) :
     ∀ {xs ys zs : List MapEntry}, List.Forall₂ Same (flatE xs) (flatE ys) →
       (∀ x y, MapEntry.MapEntry x y ∈ xs → Has T Cd a.lk x) →
       (∀ x y, MapEntry.MapEntry x y ∈ xs → Has T Cd b.lk y) →
@@ -682,8 +693,8 @@ theorem ents_same (hF : Faithful T Cd K C) {a b : EK} :
         | cons h1 hs' =>
         cases hs' with
         | cons h2 hs' =>
-        exact ⟨ve_same hF (hk1 _ _ (.head _)) (hk2 _ _ (.head _)) h1 r1.1,
-          ve_same hF (hw1 _ _ (.head _)) (hw2 _ _ (.head _)) h2 r1.2.1,
+        exact ⟨ve_same hF ha (hk1 _ _ (.head _)) (hk2 _ _ (.head _)) h1 r1.1,
+          ve_same hF hb (hw1 _ _ (.head _)) (hw2 _ _ (.head _)) h2 r1.2.1,
           ih hs' (fun _ _ h => hk1 _ _ (.tail _ h)) (fun _ _ h => hw1 _ _ (.tail _ h))
             (fun _ _ h => hk2 _ _ (.tail _ h)) (fun _ _ h => hw2 _ _ (.tail _ h)) r1.2.2⟩
 
@@ -764,25 +775,27 @@ theorem vk_inj (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k v
     simp only [Value.BVV.injEq, true_and] at e3
     rw [rmCode_inj e3]; exact .refl _
   | @set e A xs h =>
-    intro _ v2 v' h2 hb r1 r2
+    intro hfk v2 v' h2 hb r1 r2
+    simp only [FK] at hfk
     cases h2 with
     | set h2 =>
     simp only [BA] at hb
     cases v' with
     | SetV _ zs =>
       simp only [VK] at r1 r2
-      exact same_set_of hb (ves_inj hF h h2 r1 r2)
+      exact same_set_of hb (ves_inj hF hfk h h2 r1 r2)
     | _ => simp [VK] at r1
   | @map a b A B xs d hk hw hd =>
-    intro _ v2 v' h2 hb r1 r2
+    intro hfk v2 v' h2 hb r1 r2
+    simp only [FK, Bool.and_eq_true] at hfk
     cases h2 with
     | map hk2 hw2 hd2 =>
     simp only [BA] at hb
     cases v' with
     | MapV _ _ zs d' =>
       simp only [VK] at r1 r2
-      exact same_map_of hb.1 hb.2 (ents_inj hF hk hw hk2 hw2 r1.1 r2.1)
-        (ve_inj hF hd hd2 r1.2 r2.2)
+      exact same_map_of hb.1 hb.2 (ents_inj hF hfk.1 hfk.2 hk hw hk2 hw2 r1.1 r2.1)
+        (ve_inj hF hfk.2 hd hd2 r1.2 r2.2)
     | _ => simp [VK] at r1
   | mset _ | fn _ => intro hk; simp [FK] at hk
 
@@ -822,24 +835,26 @@ theorem vk_same (hF : Faithful T Cd K C) {k : LK} {v1 : Value} (h1 : Has T Cd k 
     intro _ v2 v' _ hs r1
     rw [hs.scalar (by simp [scalar])]; exact r1
   | @set e A xs h =>
-    intro _ v2 v' h2 hs r1
+    intro hfk v2 v' h2 hs r1
+    simp only [FK] at hfk
     obtain ⟨B, ys, rfl, hys⟩ := (setShape hs).1 A xs rfl
     cases h2 with
     | set h2 =>
     cases v' with
     | SetV _ zs =>
       simp only [VK] at r1 ⊢
-      exact ves_same hF hys h h2 r1
+      exact ves_same hF hfk hys h h2 r1
     | _ => simp [VK] at r1
   | @map a b A B xs d hk hw hd =>
-    intro _ v2 v' h2 hs r1
+    intro hfk v2 v' h2 hs r1
+    simp only [FK, Bool.and_eq_true] at hfk
     obtain ⟨A', B', ys, d2, rfl, hys, hd'⟩ := (mapShape hs).1 A B xs d rfl
     cases h2 with
     | map hk2 hw2 hd2 =>
     cases v' with
     | MapV _ _ zs d' =>
       simp only [VK] at r1 ⊢
-      exact ⟨ents_same hF hys hk hw hk2 hw2 r1.1, ve_same hF hd hd2 hd' r1.2⟩
+      exact ⟨ents_same hF hfk.1 hfk.2 hys hk hw hk2 hw2 r1.1, ve_same hF hfk.2 hd hd2 hd' r1.2⟩
     | _ => simp [VK] at r1
   | mset _ | fn _ => intro hk; simp [FK] at hk
 
