@@ -847,6 +847,17 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           obtain ⟨⟨hg, hs⟩, hd⟩ := h
           exact .weaken (.constMap hg (ih _ _ _ _ hd)) hs
         · cases h
+      · split at h
+        · next x y revInit hrev =>
+          split at h
+          · simp only [Bool.and_eq_true] at h
+            obtain ⟨⟨⟨⟨hok, hs⟩, hm⟩, hx⟩, hy⟩ := h
+            have hps := congrArg List.reverse hrev
+            rw [List.reverse_reverse, List.reverse_cons] at hps
+            rw [hps]
+            exact .weaken (.finiteMapCons hok (ih _ _ _ _ hm) (ih _ _ _ _ hx) (ih _ _ _ _ hy)) hs
+          · cases h
+        · cases h
       · simp only [Bool.or_eq_true] at h
         rcases h with h | h
         · split at h

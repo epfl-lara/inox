@@ -892,6 +892,17 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       match primEK K, primEK V with
       | some kk, some w => S.consts g && Sub (.map kk w) k && lowersCheck S n Γ d d' w.lk
       | _, _ => false
+    | .FiniteMap (p :: ps) d K V, .MapUpdated m' x' y' =>
+      match (p :: ps).reverse with
+      | .ExprPair x y :: revInit =>
+        match primEK K, primEK V with
+        | some kk, some w =>
+          kk.ok S.eqSorts && Sub (.map kk w) k &&
+          lowersCheck S n Γ (.FiniteMap revInit.reverse d K V) m' (.map kk w) &&
+          lowersCheck S n Γ x x' kk.lk &&
+          lowersCheck S n Γ y y' w.lk
+        | _, _ => false
+      | [] => false
     | .SetAdd t a, .FiniteSet es' T' =>
       (match t, es', elemKindOf S Γ 100 (.SetAdd t a) with
         | .FiniteSet [] _, [a'], some e =>
@@ -1493,6 +1504,13 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | constMap {Γ : Id → Option (Expr × LK)} {d d' : Expr} {K V : Ty} {kk w : EK} {g : Id}
       {tps : List Ty} (hg : S.consts g = true) (hd : Lowers S Γ d d' w.lk) :
       Lowers S Γ (.FiniteMap [] d K V) (.FunctionInvocation g tps [d']) (.map kk w)
+  /-- A non-empty finite map, updating a finite map prefix with each key-value pair
+  left-to-right (matching `eval_map_entries`). -/
+  | finiteMapCons {Γ : Id → Option (Expr × LK)} {ps : List ExprPair} {d x y m' x' y' : Expr}
+      {K V : Ty} {kk w : EK} (hok : kk.ok S.eqSorts = true)
+      (hm : Lowers S Γ (.FiniteMap ps d K V) m' (.map kk w))
+      (hx : Lowers S Γ x x' kk.lk) (hy : Lowers S Γ y y' w.lk) :
+      Lowers S Γ (.FiniteMap (ps ++ [.ExprPair x y]) d K V) (.MapUpdated m' x' y') (.map kk w)
   /-- A floating-point literal, lowered to the bit-vector of its bits, as Logos reads
   floating-point numbers (`Inox/Opaque.lean`). -/
   | fpLit {Γ : Id → Option (Expr × LK)} {e s x : Int}

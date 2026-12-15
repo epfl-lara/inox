@@ -430,6 +430,16 @@ def lowerUnint (S : LSig) (rec : Expr → Option (Expr × LK)) (f : Id) :
       else none
     | none => none
 
+/-- Lowers each key-value pair of a finite map left-to-right, wrapping a base lowered map
+expression in `.MapUpdated` calls so later entries take precedence (matching `eval_map_entries`). -/
+def lowerMapPairs (S : LSig) (rec : Expr → Option (Expr × LK)) (kk w : EK) :
+    Expr → List ExprPair → Option Expr
+  | acc, [] => pure acc
+  | acc, .ExprPair x y :: ps => do
+    let x' ← atK (rec x) kk.lk
+    let y' ← atK (rec y) w.lk
+    lowerMapPairs S rec kk w (.MapUpdated acc x' y') ps
+
 /-- The lowering of the expression `e` of the input, with `n` fuel, where the variables are
 lowered as `Γ` says: what the query has in its place, and the kind of its values. A lambda is
 lowered to the constant that `lc` names for it, which the lambdas of `S` check. -/
@@ -726,12 +736,19 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
     | .SetUnion a b => setBinOp S (lower S lc n Γ a) (lower S lc n Γ b) .SetUnion
     | .SetIntersection a b => setBinOp S (lower S lc n Γ a) (lower S lc n Γ b) .SetIntersection
     | .SetDifference a b => setBinOp S (lower S lc n Γ a) (lower S lc n Γ b) .SetDifference
-    | .FiniteMap [] d K V =>
+    | .FiniteMap ps d K V =>
       match ekOfTy S K, ekOfTy S V, S.constOf K V with
       | some kk, some w, some g =>
         if S.consts g then do
           let d' ← atK (lower S lc n Γ d) w.lk
-          pure (.FunctionInvocation g [] [d'], .map kk w)
+          let base := Expr.FunctionInvocation g [] [d']
+          match ps with
+          | [] => pure (base, .map kk w)
+          | _ :: _ =>
+            if kk.ok S.eqSorts then do
+              let m' ← lowerMapPairs S (lower S lc n Γ) kk w base ps
+              pure (m', .map kk w)
+            else none
         else none
       | _, _, _ => none
     | .MapApply m x => do

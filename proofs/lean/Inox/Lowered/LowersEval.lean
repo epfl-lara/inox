@@ -584,6 +584,48 @@ theorem envOk_inline {A : Asm} {C : Codes} {Cd : Id → Value → Prop} {Bf : In
       fun _ _ => by simp only [fevalA]⟩
   · cases hp
 
+private theorem feval_map_entriesA_append {A : Asm} {G : Graph} {O : Oracle} {P : Program}
+    {fuel : Int} {env : Env} :
+    ∀ {ps : List ExprPair} {x y : Expr} {acc ys : List MapEntry},
+      feval_map_entriesA A G O P fuel env acc (ps ++ [.ExprPair x y]) = .Ok ys →
+      ∃ xs xv yv,
+        feval_map_entriesA A G O P fuel env acc ps = .Ok xs ∧
+        fevalA A G O P fuel env x = .Ok xv ∧
+        fevalA A G O P fuel env y = .Ok yv ∧
+        map_put O P fuel xs xv yv = .Ok ys
+  | [], x, y, acc, ys, h => by
+    simp only [List.nil_append, feval_map_entriesA] at h
+    split at h
+    · next xv hx =>
+      split at h
+      · next yv hy =>
+        split at h
+        · next acc2 hp =>
+          simp only [feval_map_entriesA, Result.Ok.injEq] at h ⊢
+          subst h
+          exact ⟨acc, xv, yv, rfl, hx, hy, hp⟩
+        · cases h
+        · cases h
+      · cases h
+      · cases h
+    · cases h
+    · cases h
+  | .ExprPair a b :: ps, x, y, acc, ys, h => by
+    simp only [List.cons_append, feval_map_entriesA] at h ⊢
+    split at h
+    · next av ha =>
+      split at h
+      · next bv hb =>
+        split at h
+        · next acc2 hp =>
+          exact feval_map_entriesA_append (ps := ps) h
+        · cases h
+        · cases h
+      · cases h
+      · cases h
+    · cases h
+    · cases h
+
 set_option maxHeartbeats 1600000 in
 /-- Where an expression of the input evaluates to a value with some fuel, the expression that it
 is lowered to evaluates to a value that relates to it with that fuel or more, when the variables
@@ -2670,6 +2712,42 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         fun hu => by have := Ue1 hu; omega, fun f hf => ?_⟩
       simp only [fevalA, feval_listA, e1 f (by omega)]
       exact hc f (by omega)
+    · cases hv
+    · cases hv
+  | @finiteMapCons _ ps d x y m' x' y' K V kk w hok _ _ _ ihm ihx ihy =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihm := ihm.1
+    replace ihx := ihx.1
+    replace ihy := ihy.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · next ys hys =>
+      split at hv
+      · next dv hd =>
+        cases hv
+        obtain ⟨xs, xv, yv, hxs, hx, hy, hput⟩ := feval_map_entriesA_append hys
+        have hm : fevalA A noGraph O Ps fuel env (.FiniteMap ps d K V) =
+            .Ok (.MapV (O.resolve (env_types env) K) (O.resolve (env_types env) V) xs dv) := by
+          simp only [fevalA, hxs, hd]
+        obtain ⟨hkm, mv', rm, Ne1, Ue1, e1⟩ := ihm Bf env env' hΓ hTy fuel hfn _ hm
+        obtain ⟨hkx, xv', rx, Ne2, Ue2, e2⟩ := ihx Bf env env' hΓ hTy fuel hfn xv hx
+        obtain ⟨hky, yv', ry, Ne3, Ue3, e3⟩ := ihy Bf env env' hΓ hTy fuel hfn yv hy
+        cases mv' <;> simp only [VK] at rm
+        next A' B' xs' d' =>
+        cases hkm with
+        | map hmk hmw hmd =>
+        obtain ⟨ys', hys', hr⟩ := map_put_pw hO (hQ hok) (lk_vh hkx rx) (lk_vh hky ry)
+          (pwe_vh (fun a b hm => ⟨hmk a b hm, hmw a b hm⟩) rm.1) hput
+        have hh := vh_hasE hr
+        refine ⟨.map (fun a b h => (hh a b h).1) (fun a b h => (hh a b h).2) hmd,
+          .MapV A' B' ys' d', ⟨vh_ventries hr, rm.2⟩, max Bf (max Ne1 (max Ne2 Ne3)),
+          fun hu => by have := Ue1 hu; have := Ue2 hu; have := Ue3 hu; omega,
+          fun f hf => ?_⟩
+        simp only [fevalA, e1 f (by omega), e2 f (by omega), e3 f (by omega), hys',
+          Inox.Bridge.map_put_fuel hO hC.noEq f fuel]
+      · cases hv
+      · cases hv
     · cases hv
     · cases hv
   | fpLit hb =>
