@@ -719,7 +719,11 @@ and handles field, result, and application refinements as well as typed query
 variables (`AdtOk` via `adtOk_of_forall₂`), and `rulesITSetCheck`
 (`no_input_solution_rulesIT_sets`, using `coveredITExtSet` and
 `no_agreeing_model_of_rulesITN`) additionally uses the refined integer sets of
-the linked input (`setQs` / `SetBsOk`). `inox-solution` also prints a `rulesIT`
+the linked input (`setQs` / `SetBsOk`). For arbitrary-depth nested sets of refined
+integers, `linkedWhy` and `linkedWhy_sound` also wire
+`no_input_solution_setsN_linked` and `no_input_solution_setsNNoCx_linked`
+(from [`Inox/Certify/NestedSets.lean`](../Inox/Certify/NestedSets.lean)) via
+`setNAt`. `inox-solution` also prints a `rulesIT`
 diagnostic line alongside `rulesI` reporting coverage under `coveredITExt` with
 empty refinements and typed query variables.
 
