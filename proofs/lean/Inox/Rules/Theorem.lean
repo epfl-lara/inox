@@ -121,22 +121,22 @@ def coveredILEq (r : TermSteps) (eqs : List Id) (t : Term) : Bool :=
   coveredIXEq r eqs (lamClausesI r) t
 
 /-- The facts covered by the base rules and lambda rules over `sites`. -/
-noncomputable def coveredILam (r : TermSteps) (D : List Data) (S : List Sig)
+def coveredILam (r : TermSteps) (D : List Data) (S : List Sig)
     (sites : List LamSite) (t : Term) : Bool :=
   coveredI r t || lamI r D S sites t
 
 /-- The facts covered by the base rules and lambda rules over capture sites `cs`. -/
-noncomputable def coveredICap (r : TermSteps) (D : List Data) (S : List Sig)
+def coveredICap (r : TermSteps) (D : List Data) (S : List Sig)
     (cs : List CapSite) (t : Term) : Bool :=
   coveredI r t || lamCapI r D S cs t
 
 /-- The facts covered by the base rules, equality rules, and lambda rules over `sites`. -/
-noncomputable def coveredIEqLam (r : TermSteps) (eqs : List Id) (D : List Data) (S : List Sig)
+def coveredIEqLam (r : TermSteps) (eqs : List Id) (D : List Data) (S : List Sig)
     (sites : List LamSite) (t : Term) : Bool :=
   coveredIEq r eqs t || lamI r D S sites t
 
 /-- The facts covered by the base rules, equality rules, and lambda rules over capture sites `cs`. -/
-noncomputable def coveredIEqCap (r : TermSteps) (eqs : List Id) (D : List Data) (S : List Sig)
+def coveredIEqCap (r : TermSteps) (eqs : List Id) (D : List Data) (S : List Sig)
     (cs : List CapSite) (t : Term) : Bool :=
   coveredIEq r eqs t || lamCapI r D S cs t
 
