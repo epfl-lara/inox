@@ -284,3 +284,35 @@ that of its closure (`LamAt`) and the dispatchers and failure functions are as `
 `AppInj` and `CodeExt` are stated by eventual values (some fuel), the form that the codings can
 give: the extensional coding identifies closures with the same eventual values, and the classes
 coding gives equivalent, not equal, results.
+
+#### Longer `Enables` cycles and equality-aware `Enables` (`Inox/Rules/CycleBlock.lean`)
+
+- **Finite monotone least fixed points (`lfp`):** formalizes Knaster–Tarski least fixed points on
+  `Fin k → Bool` via `Nat.iterate F k (botState k)` (`lfp_is_fixpoint`, `lfp_least`, `lfp_mono`),
+  with zero Mathlib imports.
+- **Simultaneous `CycleBlock` extension:** computable syntactic positivity/antimonotonicity
+  recognizers (`posInConsts`, `negInConsts`, rejecting occurrences under `not`, `imp` antecedents,
+  `ite` conditions, equalities, etc.) validate mutually dependent Boolean `define`,
+  `defineGuarded`, and `enables` steps (`cycleBlockFreshB`). `extend_sat_cycleBlock` simultaneously
+  assigns `lfp F`, `extend_sat_semBlock` (and `extend_sat_startMeansBlock`) assigns semantic
+  `StartMeans` truth values to mutually dependent `Enables` targets alongside cyclic definitions,
+  and `no_good_model_of_accept_block` composes with `no_model_of_accept` (`LogosSound`).
+- **Equality-aware `Enables`:** computable `enablesEqB` closes call arguments under multi-step
+  equality chains and bounded `Apply` congruence in `p.under b` (`eqClose`, `termEqAltsK`,
+  `callEqAlts`), proved sound in `Intended G O P D S Γ env r` (`holds_enablesEqB`).
+
+#### Function-body lambda sites (`Inox/Rules/BodyLam.lean`)
+
+- `BodyLamSpec` models lambda closures created inside `Unfold` instances of an enclosing
+  function equation `fnEq ∈ funEqs r` under start literal `start` and call `call`
+  (`argTerms := smtArgs call`), binding formal parameters to `argTerms` via `CapSite.caps` while
+  outer query variables `Γ` fall back to their SMT constants via `capTerm`.
+- Under `Intended G O P D S Γ env r M`, `bodyLamSpec_env_of_start` (and
+  `bodyLamSpec_params_env_of_start`) uses `called_of_start` to recover typed semantic argument
+  values matching `argTerms`, producing environments satisfying `EnvTy`, `SiteEnvOk`,
+  `SiteTysOk`, and `CapVarsOk`.
+- `bodyLamSpecs` and `bodyCapSites0` provide computable environment-free capture-site extraction
+  (`lamCapI_skel_eq` proves `lamCapI` invariance in `site.env`), yielding `holds_bodyLamCap`
+  under `FunCodes.classes` and top-level `no_agreeing_model_of_rulesBodyLam` /
+  `no_agreeing_model_of_rulesBodyEqLam` composing with `no_agreeing_model_of_rulesCap` /
+  `no_agreeing_model_of_rulesEqCap`.
