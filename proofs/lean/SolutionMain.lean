@@ -22,6 +22,7 @@ import Inox.Rules.Kinds
 import Inox.Rules.Theorem
 import Inox.SetTypings.Nested
 import Inox.SetTypings.Dependent
+import Inox.SetTypings.Calls
 import Inox.Certify.Sound
 
 /-!
@@ -158,25 +159,47 @@ def justFlags (r : TermSteps) (flags : List Bool) : List Bool :=
 def setFlags (r : TermSteps) (zs : List (Smtm.SmtTerm × Inox.Semantics.Id × Inox.Semantics.Expr)) (flags : List Bool) : List Bool :=
   (r.facts.zip flags).map fun (t, b) => Inox.SetRefs.setJustCovered r zs (fun _ => b) t
 
+/-- The result types `res` of the source definitions (`srcResults`), of the functions as Logos
+names them (`logosNames`), which are the names of the calls in the facts. -/
+def logosResults (checked : Checked) (res : List (String × Nat × String × Logos.Sexp)) :
+    List (String × Nat × String × Logos.Sexp) :=
+  if res.isEmpty then [] else
+  let names := Inox.Joined.logosNames checked (res.map (·.1)).eraseDups
+  res.filterMap fun (f, k, y, p) => (names.lookup f).map fun g => (g, k, y, p)
+
 /-- The sets of refined integers, and the sets of sets of them at any depth, of the query of `r`
 that the source types (`srcNestQs`), and, for each fact, whether the check or the predicates of
 their members cover it (`Inox.SetTypings.no_solution_of_reachedNTr`), with the sets of refined
 integers of the dependent tuples that the source types (`srcDepQs`) when there are some
-(`Inox.SetTypings.no_solution_of_reachedDTr`), where `flags` says which facts the check covers. -/
-def srcSetFlags (checked : Checked) (r : TermSteps) (flags : List Bool) :
-    Nat × List Bool :=
+(`Inox.SetTypings.no_solution_of_reachedDTr`), and those of the results of the calls of the
+functions whose result types are sets of refined integers (`srcCallQs`, of the result types `res`
+of `srcResults`), which their contracts type (`Inox.SetTypings.no_solution_of_reachedCTr`), where
+`flags` says which facts the check covers. -/
+def srcSetFlags (checked : Checked) (r : TermSteps) (flags : List Bool)
+    (res : List (String × Nat × String × Logos.Sexp) := []) : Nat × List Bool :=
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   let qs := Inox.SetTypings.srcNestQs checked Γ
   let ds := Inox.SetTypings.srcDepQs checked Γ
-  let nzs := Inox.SetTypings.nestZsOf qs ++ Inox.SetTypings.depRefsOf (dataOf r) (sigsR r) Γ ds
+  let cs := Inox.SetTypings.srcCallQs (logosResults checked res) r Γ
+  let nzs := Inox.SetTypings.nestZsOf qs ++ Inox.SetTypings.depRefsOf (dataOf r) (sigsR r) Γ ds ++
+    Inox.SetTypings.callRefsOf (dataOf r) (sigsR r) Γ cs
   (nzs.length, if nzs.isEmpty then flags else
     (r.facts.zip flags).map fun (t, b) =>
       Inox.SetTypings.setJustCoveredN r nzs (fun _ => b) t)
 
-/-- What to say of the sets of `srcSetFlags`. -/
-def setNote (n : Nat) : String :=
+/-- The number of the sets of `srcSetFlags` that are results of calls (`srcCallQs`). -/
+def srcCallCount (checked : Checked) (r : TermSteps)
+    (res : List (String × Nat × String × Logos.Sexp)) : Nat :=
+  (Inox.SetTypings.srcCallQs (logosResults checked res) r
+    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)).length
+
+/-- What to say of the sets of `srcSetFlags`, `c` of which are results of calls, whose typings
+are the contracts of their functions (`Inox.SetTypings.CallOk`). -/
+def setNote (n : Nat) (c : Nat := 0) : String :=
   s!"where the members of {n} {if n == 1 then "set satisfy" else "sets satisfy"} the typings of " ++
-    "their elements"
+    "their elements" ++ (if c == 0 then "" else
+      s!" ({c} of them {if c == 1 then "result" else "results"} of calls, assuming the " ++
+        "contracts of their functions)")
 
 /-- Why `reachedCheck r` fails: a fresh symbol that is not apart, or the facts that are not
 covered, by the kinds of their rules, with their clauses if `remaining`. -/
@@ -222,6 +245,9 @@ structure Read where
   /-- where `steps` closes the typings of the counterexamples through their unrolling, the terms
   as they are without, which `no_input_solution` is also tried with -/
   plainSteps : Option (Thunk (Except String TermSteps)) := none
+  /-- the result types of the source definitions of sets of refined integers
+  (`Inox.SetTypings.srcResults`) -/
+  results : List (String × Nat × String × Logos.Sexp) := []
 
 /-- The reading `d` with the terms `steps`, and what is checked of them. -/
 def Read.withSteps (d : Read) (steps : Except String TermSteps) : Read :=
@@ -280,7 +306,8 @@ def readWith (certificate : Logos.Sexp) (logos accepted : Except String Checked)
       inputSets := Thunk.mk fun _ => Inox.Joined.readInput certificate true,
       inputMsets := Thunk.mk fun _ => Inox.Joined.readInput certificate true true,
       inputGen := Thunk.mk fun _ => Inox.Joined.readInput certificate true false true,
-      inputPlain := Thunk.mk fun _ => Inox.Joined.readInput certificate false false false false }
+      inputPlain := Thunk.mk fun _ => Inox.Joined.readInput certificate false false false false,
+      results := Inox.SetTypings.srcResults certificate }
   { d.withSteps steps with plainSteps }
 
 /-- The readings of a certificate: without tuples, and, where its table names datatypes of
@@ -338,17 +365,18 @@ def applies (d : Read) (remaining : Bool) : Option TermSteps × String :=
             s!"query, {r.facts.length} facts; {(d.flags.get.filter (!·)).length} follow from the " ++
             s!"counterexamples of the quantifiers of the query{lamNote r}")
         else if ap && !d.flags.get.all id && (match d.accepted with
-            | .ok checked => let (n, fl) := srcSetFlags checked r d.flags.get; n > 0 && fl.all id
+            | .ok checked => let (n, fl) := srcSetFlags checked r d.flags.get d.results; n > 0 && fl.all id
             | .error _ => false) then
           -- `Inox.SetTypings.no_solution_of_reachedN` (`no_solution_of_reachedD` with dependent
-          -- tuples): the other facts follow where the members of
+          -- tuples, `no_solution_of_reachedC` with calls): the other facts follow where the members of
           -- the sets of refined integers satisfy the typings of their elements
-          let n := match d.accepted with
-            | .ok checked => (srcSetFlags checked r d.flags.get).1
-            | .error _ => 0
+          let (n, c) := match d.accepted with
+            | .ok checked =>
+              ((srcSetFlags checked r d.flags.get d.results).1, srcCallCount checked r d.results)
+            | .error _ => (0, 0)
           (some r, s!"{r.equations.length} functions, {r.query.length} expressions of the " ++
             s!"query, {r.facts.length} facts; {(d.flags.get.filter (!·)).length} follow " ++
-            s!"{setNote n}{lamNote r}")
+            s!"{setNote n c}{lamNote r}")
         else if !(ap && d.flags.get.all id) then
           (none, whyReached r remaining d.flags.get)
         else (some r, s!"{r.equations.length} functions, {r.query.length} expressions of the " ++
@@ -397,10 +425,11 @@ def appliesTr (d : Read) : Option (Nat × String) :=
       let cx := if m' < m then s!"; {m - m'} follow where the counterexamples are ones, " ++
         s!"leaving {m'} [{kinds'}]" else ""
       -- those that follow where the members of the sets satisfy the typings of their elements
-      -- (`Inox.SetTypings.no_solution_of_reachedNTr`, `no_solution_of_reachedDTr`)
-      let (n, sflags) := srcSetFlags checked r flags
+      -- (`Inox.SetTypings.no_solution_of_reachedNTr`, `no_solution_of_reachedDTr`,
+      -- `no_solution_of_reachedCTr`)
+      let (n, sflags) := srcSetFlags checked r flags d.results
       let (ms, kindsS) := uncoveredTagged r sflags
-      let st := if ms < m then s!"; {m - ms} follow {setNote n}, leaving {ms} [{kindsS}]" else ""
+      let st := if ms < m then s!"; {m - ms} follow {setNote n (srcCallCount checked r d.results)}, leaving {ms} [{kindsS}]" else ""
       some (m, s!"trusting {m} of {r.facts.length} facts [{kinds}]{cx}{st}{lamNote r}")
 
 /-- Whether `Inox.TypedSolutions.no_typed_solution_tr` applies to `certificate`, read without
