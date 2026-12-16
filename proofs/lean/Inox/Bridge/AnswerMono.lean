@@ -14,14 +14,14 @@ and where `qa` says that it fails, `qa'` says so too. The evaluator reads its an
 namespace Inox.AnswerMono
 open Inox.Semantics Inox.Bridge
 
-/-- The answers `qa'` say at least as much as `qa` of the assumptions of propositions. -/
-def AnsLe (qa qa' : Question → Bool) : Prop :=
-  ∀ P env p, (qa (.assumption_holds P env p) = true → qa' (.assumption_holds P env p) = true) ∧
+/-- The answers `qa'` say at least as much as `qa` of the assumptions of propositions of `P`. -/
+def AnsLe (P : Program) (qa qa' : Question → Bool) : Prop :=
+  ∀ env p, (qa (.assumption_holds P env p) = true → qa' (.assumption_holds P env p) = true) ∧
     (qa (.assumption_holds P env p) = false → qa (.assumption_fails P env p) = true →
       qa' (.assumption_holds P env p) = false ∧ qa' (.assumption_fails P env p) = true)
 
-theorem AnsLe.refl (qa : Question → Bool) : AnsLe qa qa :=
-  fun _ _ _ => ⟨id, fun h1 h2 => ⟨h1, h2⟩⟩
+theorem AnsLe.refl (P : Program) (qa : Question → Bool) : AnsLe P qa qa :=
+  fun _ _ => ⟨id, fun h1 h2 => ⟨h1, h2⟩⟩
 
 section
 variable {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool} {n m : Int}
@@ -211,7 +211,7 @@ macro "mono_auto" : tactic => `(tactic| repeat' (first
 
 set_option maxHeartbeats 2000000 in
 /-- Monotonicity of `eval` from `qa` at `n` to `qa'` at `m`, given it at `n - 1` and `m - 1`. -/
-theorem eval_step (hO : O.Sound) (hA : AnsLe qa qa') (hnm : n ≤ m)
+theorem eval_step (hO : O.Sound) (hA : AnsLe P qa qa') (hnm : n ≤ m)
     (hpred' : 0 < n → ∀ g' e env, Le (eval_with O qa P g' (n - 1) env e) (eval_with O qa' P g' (m - 1) env e)) :
     ∀ e env, Le (eval_with O qa P g n env e) (eval_with O qa' P g m env e) := by
   have hpred := fun h => hpred' h g
@@ -230,11 +230,11 @@ theorem eval_step (hO : O.Sound) (hA : AnsLe qa qa') (hnm : n ≤ m)
       by_cases hg : g = true
       · rw [dif_pos hg, dif_pos hg]
         by_cases h1 : qa (.assumption_holds P (capture env pred) pred) = true
-        · rw [dif_pos h1, dif_pos ((hA _ _ _).1 h1)]
+        · rw [dif_pos h1, dif_pos ((hA _ _).1 h1)]
           exact ih _ (by omega) _
         · rw [dif_neg h1]
           by_cases h2 : qa (.assumption_fails P (capture env pred) pred) = true
-          · obtain ⟨h1', h2'⟩ := (hA _ _ _).2 (Bool.eq_false_iff.mpr h1) h2
+          · obtain ⟨h1', h2'⟩ := (hA _ _).2 (Bool.eq_false_iff.mpr h1) h2
             rw [dif_pos h2, dif_neg (by simp [h1']), dif_pos h2']
             exact Le.refl _
           · rw [dif_neg h2]
@@ -243,7 +243,7 @@ theorem eval_step (hO : O.Sound) (hA : AnsLe qa qa') (hnm : n ≤ m)
         exact ih _ (by omega) _
     all_goals mono_auto
 
-theorem eval_mono_k (hO : O.Sound) (hA : AnsLe qa qa') :
+theorem eval_mono_k (hO : O.Sound) (hA : AnsLe P qa qa') :
     ∀ k : Nat, ∀ n m : Int, n.toNat ≤ k → n ≤ m → ∀ g e env,
       Le (eval_with O qa P g n env e) (eval_with O qa' P g m env e)
   | 0 => fun _ _ hn hnm _ => eval_step hO hA hnm (fun h => absurd h (by omega))
@@ -252,7 +252,7 @@ theorem eval_mono_k (hO : O.Sound) (hA : AnsLe qa qa') :
 
 /-- With more fuel and answers that say more of the assumptions, the result of `eval` is the same
 unless it was `OutOfFuel`. -/
-theorem eval_mono (hO : O.Sound) (hA : AnsLe qa qa') (hnm : n ≤ m) (e : Expr) (env : Env) :
+theorem eval_mono (hO : O.Sound) (hA : AnsLe P qa qa') (hnm : n ≤ m) (e : Expr) (env : Env) :
     Le (eval_with O qa P g n env e) (eval_with O qa' P g m env e) :=
   eval_mono_k hO hA _ n m (Nat.le_refl _) hnm g e env
 
