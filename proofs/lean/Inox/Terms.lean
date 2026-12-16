@@ -1369,6 +1369,13 @@ def ruleSteps (applied : List (String × Nat)) (terms : List Term)
 
 /-! ## The check -/
 
+/-- The term is a conjunction of constants and Booleans, as the unrolling of a typing is, whose
+conjuncts are the results of the typings of the fields: `(and tp1 (and tp2 true))`. -/
+def symbolsOnly : Term → Bool
+  | .Apply (.Apply (.UOp .and) a) rest => symbolsOnly a && symbolsOnly rest
+  | .Boolean _ | .UConst _ _ => true
+  | _ => false
+
 /-- The constant a term is, if it is one. -/
 def asConst : SmtTerm → Option (SmtEval.native_String × SmtType)
   | .UConst s T => some (s, T)
@@ -1990,8 +1997,8 @@ def termStepsOf (checked : Checked) (terms : List Term)
     -- unrolling of a typing, `(ite (is C x) (and tp …) true)`, is that definition, where it can
     -- be a step, and may be true otherwise
     let defd (c : Term) : Bool := defs.any fun d => match d with
-      | .Apply (.Apply (.UOp .eq) v) rhs@(.Apply (.Apply (.Apply (.UOp .ite) _) _) (.Boolean true)) =>
-        v == c && typingCall.mentions rhs
+      | .Apply (.Apply (.UOp .eq) v) rhs@(.Apply (.Apply (.Apply (.UOp .ite) _) th) (.Boolean true)) =>
+        v == c && (typingCall.mentions rhs || !symbolsOnly th)
       | .Apply (.Apply (.UOp .eq) v) _ => v == c
       | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) v) _) => v == c
       | _ => false
