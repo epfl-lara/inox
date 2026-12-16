@@ -866,6 +866,12 @@ def typingsTrue : Sexp → Sexp
   | .expr es => .expr (es.attach.map fun ⟨e, _⟩ => typingsTrue e)
   | a => a
 
+/-- The expression has a `lambda`, whose binder Logos doesn't read. -/
+def hasLambda : Sexp → Bool
+  | .expr (.atom "lambda" :: _) => true
+  | .expr es => es.attach.any fun ⟨e, _⟩ => hasLambda e
+  | _ => false
+
 /-- `e` has an assumption. -/
 def hasAssume : Sexp → Bool
   | .expr [.atom "assume", _, _] => true
@@ -1163,11 +1169,18 @@ equals the body without them: the equation holds on the calls that have values, 
 intended model gives (`GoodOn`). When a body has assumptions, each equation also has its `source`,
 read with the assumptions marked, which says where the body assumes what. -/
 def equations (checked : Checked) : List Equation :=
-  let read (f : Sexp → Sexp) : List Equation :=
-    match parseProof (equationText { checked with sources := checked.sources.map f }) with
-    | .ok (terms, _) => terms.filterMap equationOf
-    | .error _ => []
-  let plain := read dropAssumes
+  let readFrom (srcs : List Sexp) (f : Sexp → Sexp) : Option (List Equation) :=
+    match parseProof (equationText { checked with sources := srcs.map f }) with
+    | .ok (terms, _) => some (terms.filterMap equationOf)
+    | .error _ => none
+  -- Logos doesn't read the binder of a `lambda`: where a body has one, the text of all the
+  -- equations doesn't parse, and the equations are those of the other functions
+  let (readable, plain) := match readFrom checked.sources dropAssumes with
+    | some es => (checked.sources, es)
+    | none =>
+      let srcs := checked.sources.filter (!hasLambda ·)
+      (srcs, (readFrom srcs dropAssumes).getD [])
+  let read (f : Sexp → Sexp) : List Equation := (readFrom readable f).getD []
   if checked.sources.any hasAssume then
     let marked := read markAssumes
     if marked.length = plain.length then
@@ -1981,8 +1994,8 @@ def termStepsOf (checked : Checked) (terms : List Term)
     -- unrolling of a typing, `(ite (is C x) (and tp …) true)`, is that definition, where it can
     -- be a step, and may be true otherwise
     let defd (c : Term) : Bool := defs.any fun d => match d with
-      | .Apply (.Apply (.UOp .eq) _) rhs@(.Apply (.Apply (.Apply (.UOp .ite) _) _) (.Boolean true)) =>
-        typingCall.mentions rhs
+      | .Apply (.Apply (.UOp .eq) v) rhs@(.Apply (.Apply (.Apply (.UOp .ite) _) _) (.Boolean true)) =>
+        v == c && typingCall.mentions rhs
       | .Apply (.Apply (.UOp .eq) v) _ => v == c
       | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) v) _) => v == c
       | _ => false
