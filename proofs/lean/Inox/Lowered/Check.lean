@@ -152,7 +152,7 @@ theorem base_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
   obtain ⟨hk, v', rv, B', -, e2⟩ := lowers_eval0 (S := S.base) hO hTW hF
     ⟨hC.ctor, hC.ctorInj, hC.fieldInj, hC.kinds, hC.inv, hC.noEq, hC.eqKinds, hC.eqSrc⟩ hG hApp hUn hUnT hLam hLamC hInl
     (fun f xs r pred h => by simp [LSig.base] at h)
-    ⟨fun g h => by simp [LSig.base] at h, fun g h => by simp [LSig.base] at h,
+    ⟨fun g kk h => by simp [LSig.base] at h, fun g h => by simp [LSig.base] at h,
       fun g o h => by simp [LSig.base] at h⟩ (fun h => absurd rfl h) hNT rfl fuel.toNat
     ((lowers_sound _ n).1 _ _ _ _ h) B env env' hE hT fuel (Int.self_le_toNat fuel) v hv
   exact ⟨hk, v', rv, max fuel B', fun f hf => e2 f hf⟩

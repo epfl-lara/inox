@@ -777,10 +777,10 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       let (a', ka) ← lower S lc n Γ a
       match ka with
       | .map kk w =>
-        if kk.isWrap && w.key then
+        if kk.key && w.key then
           match S.mergeOf kk w with
           | some g =>
-            if S.merges g then do
+            if S.merges g kk then do
               let t' ← atK (lower S lc n Γ t) (.set kk)
               let b' ← atK (lower S lc n Γ b) (.map kk w)
               pure (.FunctionInvocation g [] [t', a', b'], .map kk w)

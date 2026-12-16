@@ -288,6 +288,17 @@ def EK.isWrap : EK → Bool
 theorem EK.key_of_isWrap {e : EK} (h : e.isWrap = true) : e.key = true := by
   cases e <;> simp_all [EK.isWrap, EK.key]
 
+/-- Whether a lowered key type `T` of a map-merge function matches the key element kind `kk`:
+primitive types match their primitive kinds, and any nullary datatype matches a wrapped-integer
+kind. -/
+def mergeKeyMatch : Ty → EK → Bool
+  | .IntegerType, .prim .int => true
+  | .BooleanType, .prim .bool => true
+  | .RealType, .prim .real => true
+  | .BVType s w, .prim (.bv s' w') => s == s' && w == w'
+  | .ADTType _ [], .wrap _ => true
+  | _, _ => false
+
 
 /-- The lists `xs` and `xs'` are related by `R`, position by position. -/
 def Pw (R : Value → Value → Prop) : List Value → List Value → Prop
@@ -824,8 +835,9 @@ structure LSig where
   of calls, which the lowering of these refinements calls -/
   rfuns : Id → Option (Id × List LK × LK) := fun _ => none
   /-- the functions of the lowered program that merges of maps are lowered to calls of, which
-  evaluate to the merge of their arguments (`MergeOk`) -/
-  merges : Id → Bool := fun _ => false
+  evaluate to the merge of their arguments (`MergeOk`), at the key kinds that their quantifiers
+  range over -/
+  merges : Id → EK → Bool := fun _ _ => false
   /-- the functions of the lowered program that constant maps are lowered to calls of, which
   evaluate to the constant map of their argument (`ConstOk`) -/
   consts : Id → Bool := fun _ => false
@@ -896,7 +908,7 @@ def LSig.scope (S : LSig) (f : Id) (tparams : List Id) : LSig :=
 no refinements of results of calls assumed, and no type parameters in scope. -/
 def LSig.base (S : LSig) : LSig :=
   { S with
-    funs := S.rfuns, urefs := [], tenv := [], merges := fun _ => false, consts := fun _ => false,
+    funs := S.rfuns, urefs := [], tenv := [], merges := fun _ _ => false, consts := fun _ => false,
     fps := fun _ => none, mergeOf := fun _ _ => none, constOf := fun _ _ => none,
     fpOf := fun _ => none }
 

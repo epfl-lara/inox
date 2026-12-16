@@ -2663,7 +2663,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                       have h1e := fun a b hm => And.intro (h1k a b hm) (h1w a b hm)
                       have h2e := fun a b hm => And.intro (h2k a b hm) (h2w a b hm)
                       have hqk : EqOn O Ps P (VH S.kinds Cd S.ctors C kk) :=
-                        hQ (EK.ok_of_key (E := S.eqSorts) (EK.key_of_isWrap hkk))
+                        hQ (EK.ok_of_key (E := S.eqSorts) hkk)
                       have ru' := set_vh hu0 ru
                       obtain ⟨rest', hrest', rr⟩ := map_without_pw hO hqk ru' (pwe_vh h2e r2.1) hrest
                       obtain ⟨zs', hzs', rz⟩ := map_take_pw hO hqk (pwe_vh h1e r1.1)
@@ -2679,7 +2679,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                         fun f hf => ?_⟩
                       simp only [fevalA, feval_listA, e1 f (by omega), e2 f (by omega),
                         e3 f (by omega)]
-                      exact hMerge.1 g hg kk w _ _ _ _ hkk hwk ⟨_, _, A', xs0, xs0', rfl, ru⟩
+                      exact hMerge.1 g kk hg w _ _ _ _ hkk hwk ⟨_, _, A', xs0, xs0', rfl, ru⟩
                         ⟨_, _, A1', B1', xs, xs', d1, d1', rfl, r1.1, r1.2⟩
                         ⟨_, _, kt', vt', ys, ys', d2, d2', rfl, r2.1, r2.2⟩ fuel hm f (by omega) _ _
                     · cases hks
