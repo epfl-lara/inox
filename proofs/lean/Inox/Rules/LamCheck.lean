@@ -2763,7 +2763,8 @@ end SitePredicates
 
 /-! ## Decidable recognizers -/
 
-/-- Recognizes a lambda `Unfold` clause `(=> prem (= (app u0 us) rhs))` at site `q`. -/
+/-- Recognizes a lambda `Unfold` clause `(=> prem (= (app u0 us) rhs))` at site `q`: `rhs` is
+the body of the lambda at the arguments, or a constant that a definition makes it. -/
 def lamUnfoldSiteB (p : Paths) (J : List (SmtTerm × SmtTerm)) (r : TermSteps)
     (D : List Data) (S : List Sig) (prem lhs rhs : SmtTerm) (q : LamSite) : Bool :=
   let K := p.under prem
@@ -2779,11 +2780,23 @@ def lamUnfoldSiteB (p : Paths) (J : List (SmtTerm × SmtTerm)) (r : TermSteps)
       termEqIn K u0 cTerm &&
       paramsB q.eq.params (cTerm :: us) &&
       noBinder (tr D S (xs ++ q.ctx) (bodyOf q.eq)) &&
-      decide (rhs = substSmt (bindParams q.eq.params (cTerm :: us))
-        (tr D S (xs ++ q.ctx) (bodyOf q.eq))) &&
+      (decide (rhs = substSmt (bindParams q.eq.params (cTerm :: us))
+          (tr D S (xs ++ q.ctx) (bodyOf q.eq))) ||
+        p.defs.contains (rhs, substSmt (bindParams q.eq.params (cTerm :: us))
+          (tr D S (xs ++ q.ctx) (bodyOf q.eq)))) &&
       (startReached r p prem call || callReached p J prem call || callReached p J prem lhs)
     | [] => false
   | none => false
+
+/-- The equation that the conclusion of an `Unfold` clause states: `(= lhs rhs)` itself, or under
+a further guard, `(=> g (= lhs rhs))`, as Inox states it where bodies may fail. -/
+def unfoldConc (conc : SmtTerm) : Option (SmtTerm × SmtTerm) :=
+  match asEq conc with
+  | some lr => some lr
+  | none =>
+    match asImp conc with
+    | some (_, c) => asEq c
+    | none => none
 
 /-- `lamUnfoldSiteB` over `sites` at `pathsI r` and `callsI r`. -/
 def lamUnfoldBP (p : Paths) (J : List (SmtTerm × SmtTerm)) (r : TermSteps)
@@ -2792,7 +2805,7 @@ def lamUnfoldBP (p : Paths) (J : List (SmtTerm × SmtTerm)) (r : TermSteps)
   decide (__smtx_typeof φ = SmtType.Bool) &&
   match asImp φ with
   | some (prem, conc) =>
-    match asEq conc with
+    match unfoldConc conc with
     | some (lhs, rhs) => sites.any (lamUnfoldSiteB p J r D S prem lhs rhs)
     | none => false
   | none => false
@@ -3443,6 +3456,32 @@ private theorem param_ids_lamParams_mem {z : Id} {xs : List (Id × Ty)}
     rw [hlam, List.mem_cons, not_or]
     exact ⟨hz.1, ih hz.2⟩
 
+/-- Value-level transitivity of a defining equation: whatever the sort, if `x`
+and `rhs` both equal `y` in the model then `x` equals `rhs`. -/
+private theorem lam_eval_eq_via {M : SmtModel} {x y z : SmtTerm}
+    (hxy : __smtx_model_eval M (.eq x y) = SmtValue.Boolean true)
+    (hzy : __smtx_model_eval M (.eq z y) = SmtValue.Boolean true) :
+    __smtx_model_eval M (.eq x z) = SmtValue.Boolean true := by
+  simp only [__smtx_model_eval] at hxy hzy ⊢
+  exact RuleProofs.smt_value_rel_trans _ _ _ hxy (RuleProofs.smt_value_rel_symm _ _ hzy)
+
+theorem unfoldConc_eq {conc lhs rhs : SmtTerm} (h : unfoldConc conc = some (lhs, rhs)) :
+    conc = .eq lhs rhs ∨ ∃ g, conc = .imp g (.eq lhs rhs) := by
+  unfold unfoldConc at h
+  cases he : asEq conc with
+  | some lr =>
+    rw [he] at h
+    cases h
+    exact .inl (asEq_eq he)
+  | none =>
+    rw [he] at h
+    cases hi : asImp conc with
+    | none => rw [hi] at h; cases h
+    | some gc =>
+      rcases gc with ⟨g, c⟩
+      rw [hi] at h
+      exact .inr ⟨g, by rw [asImp_eq hi, asEq_eq h]⟩
+
 private theorem holds_lamUnfoldSiteB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (hF : FRespects G O P)
@@ -3453,12 +3492,12 @@ private theorem holds_lamUnfoldSiteB (hO : O.Sound) {PW : Program} (hTW : O.Typi
     (hSV : (letI := FunCodes.classes; SiteVarsOk D sites M))
     (hctx : (letI := FunCodes.classes; Ctx G O P D S Γ env (pathsI r) M))
     (hJ : (letI := FunCodes.classes; Inv G O P D S M (callsI r)))
-    {prem lhs rhs : SmtTerm} (hbool : __smtx_typeof (.imp prem (.eq lhs rhs)) = SmtType.Bool)
-    (hsiteB : lamUnfoldSiteB (pathsI r) (callsI r) r D S prem lhs rhs q = true) :
+    {prem lhs rhs : SmtTerm}
+    (hsiteB : lamUnfoldSiteB (pathsI r) (callsI r) r D S prem lhs rhs q = true)
+    (hprem : (letI := FunCodes.classes; __smtx_model_eval M prem = SmtValue.Boolean true)) :
     (letI := FunCodes.classes;
-     __smtx_model_eval M (.imp prem (.eq lhs rhs)) = SmtValue.Boolean true) := by
+     __smtx_model_eval M (.eq lhs rhs) = SmtValue.Boolean true) := by
   letI := FunCodes.classes
-  refine eval_imp_of hty hctx.wf hbool fun hprem => ?_
   have hK := kSound_under_prem hty hctx hprem
   unfold lamUnfoldSiteB at hsiteB
   simp only [Bool.and_eq_true] at hsiteB
@@ -3492,10 +3531,11 @@ private theorem holds_lamUnfoldSiteB (hO : O.Sound) {PW : Program} (hTW : O.Typi
       have hinj : ∀ s ∈ S, s.app = true → s.name = (sigOf q.eq).name →
           @AppInj _ FunCodes.classes G O P D s :=
         fun s _ _ _ => appInj_classes hF s
-      have hunf : __smtx_model_eval M (.eq
+      have hunfB : __smtx_model_eval M (.eq
           (spine (.UConst (nm (sigOf q.eq).name) ((sigOf q.eq).toDef D).ty)
-            (.UConst (nm c) (trT D C) :: us)) rhs) = SmtValue.Boolean true := by
-        rw [hrhs]
+            (.UConst (nm c) (trT D C) :: us))
+          (substSmt (bindParams q.eq.params (.UConst (nm c) (trT D C) :: us))
+            (tr D S (xs ++ q.ctx) (bodyOf q.eq)))) = SmtValue.Boolean true := by
         have hq' : { guard := q.guard, ctx := q.ctx, env := .Env tys vars, eq := q.eq } ∈ sites := by
           simpa [← hqenv] using hq
         rcases hreach with (hstart | hcreach) | hlreach
@@ -3528,6 +3568,12 @@ private theorem holds_lamUnfoldSiteB (hO : O.Sound) {PW : Program} (hTW : O.Typi
               rw [← hu0eq]
               exact hus
           exact lam_unfold hO hty hS hP hctx.wf hI.1.1.1 hLam hEe hVe hinj hps hparams hnb hcalled
+      have hunf : __smtx_model_eval M (.eq
+          (spine (.UConst (nm (sigOf q.eq).name) ((sigOf q.eq).toDef D).ty)
+            (.UConst (nm c) (trT D C) :: us)) rhs) = SmtValue.Boolean true := by
+        rcases hrhs with hrhs | hdef
+        · rw [hrhs]; exact hunfB
+        · exact lam_eval_eq_via hunfB (hctx.defs _ (List.contains_iff_mem.mp hdef))
       have hspLhs : __smtx_model_eval M lhs = __smtx_model_eval M
           (spine (.UConst (nm (sigOf q.eq).name) ((sigOf q.eq).toDef D).ty)
             (.UConst (nm c) (trT D C) :: us)) := by
@@ -3562,15 +3608,20 @@ theorem holds_lamUnfoldB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
   | some qp =>
     rcases qp with ⟨prem, conc⟩
     simp only [himp] at h
-    cases heq : asEq conc with
+    cases heq : unfoldConc conc with
     | none => simp [heq] at h
     | some lr =>
       rcases lr with ⟨lhs, rhs⟩
       simp only [heq, List.any_eq_true] at h
       obtain ⟨q, hq, hsiteB⟩ := h
-      rw [asImp_eq himp, asEq_eq heq] at hbool ⊢
-      exact holds_lamUnfoldSiteB hO hTW hty hS hP hF hEnv hSiteEnv hq hI hSV
-        (ctx_intended hI.1 hnd hsub hsat hbase hE halls) (inv_intended hI.1) hbool hsiteB
+      have hctx := ctx_intended hI.1 hnd hsub hsat hbase hE halls
+      have hunf := fun hprem => holds_lamUnfoldSiteB hO hTW hty hS hP hF hEnv hSiteEnv hq hI hSV
+        hctx (inv_intended hI.1) hsiteB hprem
+      rw [asImp_eq himp] at hbool ⊢
+      refine eval_imp_of hty hctx.wf hbool fun hprem => ?_
+      rcases unfoldConc_eq heq with rfl | ⟨g, rfl⟩
+      · exact hunf hprem
+      · exact eval_imp_of hty hctx.wf (typeof_imp_bool hbool).2 fun _ => hunf hprem
 
 private theorem holds_lamNeIntSiteB (hty : LogosTyping)
     {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {sites : List LamSite} {M : SmtModel}

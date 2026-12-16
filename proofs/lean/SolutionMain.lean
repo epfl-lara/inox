@@ -877,12 +877,13 @@ def main (args : List String) : IO UInt32 := do
             s!"leaving [{", ".intercalate counts}]")
           -- with the clauses of the closures of the lambdas of the query (`coveredIL`)
           let LX := Inox.Rules.lamClausesI r
-          if !LX.isEmpty then
+          let leftL := if LX.isEmpty then left else
             let CL := C ++ LX
             let ceL := Inox.entailCache [] CL r.baseLits
-            let leftL := left.filter fun (t, _) =>
+            left.filter fun (t, _) =>
               !(ceL.entailedBy (__eo_to_smt t) || guardedSubstC r.fresh ceL t ||
                 plainSubstC r.fresh ceL t)
+          if !LX.isEmpty then
             let kindsL := (leftL.map (·.2.1)).eraseDups
             let countsL := kindsL.map fun k => s!"{k} {leftL.countP (·.2.1 == k)}"
             IO.println (s!"  rulesL: {r.facts.length - leftL.length} of {r.facts.length} facts covered, " ++
@@ -940,6 +941,16 @@ def main (args : List String) : IO UInt32 := do
           let keysTag := tagged.eraseDups
           IO.println (s!"  rulesTag: {tagged.length} left, " ++
             s!"[{", ".intercalate (keysTag.map fun k => s!"{k} {tagged.count k}")}]")
+          -- with the lambda rules at the sites of the lambdas of the query (`coveredILam`), where
+          -- they leave a different number of facts than `rulesL`
+          let sitesL := Inox.Rules.sitesOfLams0 Γ r
+          if !sitesL.isEmpty then
+            let leftLam := left.filter fun (t, _) => !Inox.Rules.lamI r D S sitesL t
+            if leftLam.length != leftL.length then
+              let kindsLam := (leftLam.map (·.2.1)).eraseDups
+              let countsLam := kindsLam.map fun k => s!"{k} {leftLam.countP (·.2.1 == k)}"
+              IO.println (s!"  rulesLam: {r.facts.length - leftLam.length} of {r.facts.length} facts " ++
+                s!"covered, leaving [{", ".intercalate countsLam}]")
       if !ok then
         if let some d := terms? then
           if let some (_, why) := appliesTr d then
