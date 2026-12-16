@@ -338,6 +338,30 @@ counts.
   for negated quantifiers under nested `PropAnd`/`Assume`/`PropAssume`. `primKs`/`PrimPs` remain
   restricted to `IntegerType`/`BooleanType` because `Joined/Fails.lean` depends on that restriction.
 
+## Stage 6: Intended-model link bridge (`Joined/IntendedLink.lean`)
+
+Connects `Lowered/IntendedBridge.lean`, `Lowered/Conjuncts.lean`, `Rules/FRespectsGraph.lean`, and
+`Rules/AppInj.lean` without modifying legacy `Joined/Applications.lean`:
+
+- **Computable bridge checkers.** Defines purely computable `Bool` checkers `intendedDispCheck` /
+  `intendedDispPlainCheck` (via `dispCheck` / `dispPlainCheck`), `intendedLamsCCheck` (via
+  `lamsCCheck`), `negInCheck` / `propInCheck` / `propInHeadCheck` / `lowerExOk` / `lowerExLit` (for
+  `lowerC` and `lowerCEx` over query arms, plus `litOk`), `noDataApp` / `dispFreeRetOk`, and the
+  combined `intendedLinkCheckWith` / `intendedLinkCheck` / `intendedLinkCheckDom` checkers (with
+  interpretation-independence lemmas `intendedLinkCheck*_interps`).
+- **Intended graph, `FRespects`, and `AppInj`.** Builds `linkIntendedGraph O R L` by extending
+  `intendedBaseG R L` with `Inox.Lowered.intendedGraph` over `R.program`, `.Env [] []`,
+  `intendedTg R L`, and `L.sig R`, and discharges `GraphRespects` (`graphRespects_intendedGraph` via
+  `graphRespects_disp_lam`), `ExtRespects` (automatically via `.NoFunctionEquality` on
+  `linkProgram R r L0`), `FRespects` (`fRespects_intendedGraph`, `fRespects_intendedGraph_link`,
+  `fRespects_intendedGraph_sq`), and `AppInj` (`appInj_intendedGraph*` via `appInj_classes`).
+- **Link models & top-level closure.** Proves `intended_link_model_base` (plus
+  `intended_link_model_base_dom`, `_sq`, `_empty`) producing `IntendedLinkModelBase` / query
+  `SolutionQ` under `G := linkIntendedGraph O R L` with `FRespects` and `AppInj` discharged,
+  `intended_link_model` / `intended_link_model_dom`, and the top-level
+  `no_input_solution_intended_link` (plus `_dom`, `_empty`, and closed `Oracle.intended.extVariant`
+  specialization `no_input_solution_intended_link_intended`).
+
 ## Open questions
 
 1. Function checked by equality and proved through `Lowers` (proposed), or a function with its own
