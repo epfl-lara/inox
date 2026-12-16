@@ -316,3 +316,25 @@ coding gives equivalent, not equal, results.
   under `FunCodes.classes` and top-level `no_agreeing_model_of_rulesBodyLam` /
   `no_agreeing_model_of_rulesBodyEqLam` composing with `no_agreeing_model_of_rulesCap` /
   `no_agreeing_model_of_rulesEqCap`.
+
+#### Remaining fact families (`Inox/Rules/FactRules.lean`)
+
+- **Guarded ADT invariants & recursive field refinements:** `adtInvFunOkB` (via `pureRefPredB`,
+  `symInvLeafOkB`, and `symInvOkB`) recognizes computable ADT invariant functions verified sound
+  by `adtInv_sound`, and `AdtInvsOk` packages verified invariant pairs alongside constructor
+  `Refinement` chains. `collectTypedTerms` and `adtFactsUnder` harvest guarded ADT invariants and
+  constructor/selector subfield refinement facts along reached terms (`collectTypedTerms_sound`,
+  `adtFactsUnder_sound`).
+- **Assumptions, root facts, uninterpreted calls, & unreachable paths:** `pathContextClauses`
+  assembles `noBinder` facts along `p := pathsI r` under `K` from `baseCtx`, `p.defs`,
+  `substituted`/`foldedE`, unfolded `funEqs` equations (`eqInstOfCall?`), query/body assumptions
+  (`assumeQueryFactsUnder`, `assumeBodyFactsUnder`), `failsAtTermsIn`, `adtFactsUnder`,
+  `rrFactsUnder` (including unguarded equality-reached `rrEqDirectClauses`), and `raFactsUnder`.
+  `unreachPathB` (`clashKB` / `unreachWithCtxB` deriving `false`) and `goalWithCtxB` (supporting
+  `eqClose` and `termEqAltsK`) drive bounded path-sensitive peeling in `factTermWithFuelB` /
+  `factTermB` (`factTermB_sound`).
+- **Compositional top-level theorem:** `factRulesWithB` and `factRulesB` (`holds_factRulesWithB`,
+  `holds_factRulesB` in `Intended G O P D S Γ env r`) compose via `coveredFactRulesWith` /
+  `coveredFactRules` with `coveredITX` / `coveredIT` to give `no_agreeing_model_of_rulesFactRulesWith`
+  and `no_agreeing_model_of_rulesFactRules` on top of `no_agreeing_model_of_rulesITK`.
+
