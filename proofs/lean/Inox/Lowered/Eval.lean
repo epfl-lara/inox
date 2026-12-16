@@ -1708,9 +1708,10 @@ def MapLow (kk w : EK) (m : Value) : Prop :=
   ∃ K C A B xs0 xs d0 d, m = .MapV A B xs d ∧ VEntries K C kk w xs0 xs ∧ VE K C w d0 d
 
 /-- The function `g` of the lowered program evaluates to the merge of its arguments, a set and
-two maps of values that values of the input are lowered to, with the fuel `2` or more. -/
-def MergeOk (G : Graph) (O : Oracle) (P : Program) (g : Id) : Prop :=
-  ∀ kk w ks m1 m2 r, kk.isWrap = true → w.key = true → SetLow kk ks → MapLow kk w m1 →
+two maps of keys of the kind `kk` and values that values of the input are lowered to, with the
+fuel `2` or more. -/
+def MergeOk (G : Graph) (O : Oracle) (P : Program) (g : Id) (kk : EK) : Prop :=
+  ∀ w ks m1 m2 r, kk.key = true → w.key = true → SetLow kk ks → MapLow kk w m1 →
     MapLow kk w m2 →
     ∀ f0, mergeRes O P f0 ks m1 m2 = .Ok r → ∀ fuel, 2 ≤ fuel → ∀ tps tenv,
       fcall G O P fuel g tps tenv [ks, m1, m2] = .Ok r
@@ -1728,7 +1729,7 @@ def FpOk (G : Graph) (O : Oracle) (P : Program) (g : Id) (o : FpFn) : Prop :=
 /-- The functions of `S` that merges of maps, constant maps and operations on floating-point
 numbers are lowered to calls of evaluate to these. -/
 def MapsOk (G : Graph) (O : Oracle) (P : Program) (S : LSig) : Prop :=
-  (∀ g, S.merges g = true → MergeOk G O P g) ∧ (∀ g, S.consts g = true → ConstOk G O P g) ∧
+  (∀ g kk, S.merges g kk = true → MergeOk G O P g kk) ∧ (∀ g, S.consts g = true → ConstOk G O P g) ∧
     (∀ g o, S.fps g = some o → FpOk G O P g o)
 
 /-- A function whose graph is that of an operation on floating-point numbers evaluates to it. -/

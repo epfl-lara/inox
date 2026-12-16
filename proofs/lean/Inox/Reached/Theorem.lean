@@ -565,10 +565,18 @@ theorem trustedFacts_of_all {G : Graph} {O : Oracle} {P : Program} {D : List Dat
     (h : r.facts.all covered = true) : TrustedFacts G O P D S Γ r covered :=
   fun _ => factsHoldExcept_of_all h
 
+omit [FunTyping] [FunCodes] in
+/-- A flat type (`flatTy`) is never a function type. -/
+theorem flatTy_ne_fun {A : Ty} (hA : flatTy A = true) :
+    ∀ As B, A ≠ .FunctionType As B := by
+  intro As B h
+  subst h
+  simp [flatTy] at hA
+
 /-- `no_solution_of_reachedTrAt`, also with the equations `Lc` of the applications of lambdas
 that are the closures of their bodies at the values of the solution (`LamClos`), whose instances
 at the applications that evaluation goes through the check then takes (`Paths.lamClos`). -/
-theorem no_solutionQ_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem no_solutionQ_of_reachedTrAtL_nf {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool} {Ra : List AppRef}
     {Ls Lc : List Equation} {wit : Bool}
@@ -587,8 +595,9 @@ theorem no_solutionQ_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSoun
     (hX : lamEqClauses (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc
       wit (r.facts.map __eo_to_smt) ≠ [] → AppExts G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r))
     (hLk : CodesFresh (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r Lc) :
-    ∀ vs, (typed = true → List.Forall₂ (fun v T => O.DetC QEquiv.SQ (.has_type
-        (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] []) v T) true) vs
+    ∀ vs, (typed = true → List.Forall₂ (fun v T => (∀ As B, T ≠ .FunctionType As B) →
+        O.DetC QEquiv.SQ (.has_type
+          (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] []) v T) true) vs
         ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd)) →
       (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
         RaOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
@@ -651,7 +660,7 @@ theorem no_solutionQ_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSoun
           true := by
     intro ht x A hA hx
     obtain ⟨w, hw, hwt⟩ := bind_lookup_with _ vs bs hbs (htv ht) x A hx
-    exact ⟨w, hw, has_type_vars_det bs [] w hA hwt⟩
+    exact ⟨w, hw, has_type_vars_det bs [] w hA (hwt (flatTy_ne_fun hA))⟩
   obtain ⟨cd⟩ := Codes.nonempty
   obtain ⟨M0, hM0⟩ := Smtm.model_wf_nonvacuous
   have hEnv : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) := by
@@ -805,6 +814,115 @@ theorem no_solutionQ_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSoun
       exact qh_sound hO hty hS hP.data (call_ty' hO hty hS hP n) hEnv hw (hcalls n) hvars
         ((qh_of_q hq').1 hqh) (hasTy_of_q hq')
 
+/-- `no_solution_of_reachedTrAt`, also with the equations `Lc` of the applications of lambdas
+that are the closures of their bodies at the values of the solution (`LamClos`), whose instances
+at the applications that evaluation goes through the check then takes (`Paths.lamClos`). -/
+theorem no_solutionQ_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool} {Ra : List AppRef}
+    {Ls Lc : List Equation} {wit : Bool}
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
+    (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
+    (hRf : propsOk r Rf = true)
+    {extra : List FunDef}
+    (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
+    (hU : FreeOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+      (freeSigs r))
+    (hRr : RrOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+      Rr)
+    (hNA : (Rr ≠ [] ∨ Ls ≠ []) → NoApp (sigsR r))
+    (hX : lamEqClauses (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc
+      wit (r.facts.map __eo_to_smt) ≠ [] → AppExts G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r))
+    (hLk : CodesFresh (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r Lc) :
+    ∀ vs, (typed = true → List.Forall₂ (fun v T => O.DetC QEquiv.SQ (.has_type
+        (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] []) v T) true) vs
+        ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd)) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+        RaOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+          (Env.Env [] bs) Ra) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+        ∀ e ∈ Ls, LamBody G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r)
+          (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) e) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs → Ls ≠ [] →
+        FailOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+          (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) Ls
+          (failFnsOf r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs → Ls ≠ [] →
+        WitOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (Env.Env [] bs)
+          (witsOf r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+        ∀ q ∈ lamEnvs (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) Lc,
+          LamCore (dataOf r) (sigsR r) q.2.1 q.2.2 q.1 ∧ LamCap q.2.2 q.1) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs → wit = true →
+        WitsV G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+          (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+        FactsHoldExcept (Inox.Rules.RulesGood G O (programWithR (dataOf r) Rf r.equations extra fe)
+          (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r)
+          (Inox.Rules.coveredMix r (reachedCoveredT r Rf Rr typed Ra Ls Lc wit))
+          (extend r.base r.fresh) r.facts) →
+      ¬ SolutionQ G O (programWithR (dataOf r) Rf r.equations extra fe)
+        (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
+  fun vs htv hRa hLs hFs hWs hLcs hWvs htrustF =>
+    no_solutionQ_of_reachedTrAtL_nf sound hO hTW hty hAccept hr hcheck htrust hsrc hapart hRf hG hU
+      hRr hNA hX hLk vs (fun ht => (htv ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) hRa hLs hFs hWs hLcs hWvs htrustF
+
+/-- `no_solutionQ_of_reachedTrAtL_nf`, of the solutions where each expression of the query evaluates. -/
+theorem no_solution_of_reachedTrAtL_nf {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool} {Ra : List AppRef}
+    {Ls Lc : List Equation} {wit : Bool}
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
+    (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
+    (hRf : propsOk r Rf = true)
+    {extra : List FunDef}
+    (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
+    (hU : FreeOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+      (freeSigs r))
+    (hRr : RrOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+      Rr)
+    (hNA : (Rr ≠ [] ∨ Ls ≠ []) → NoApp (sigsR r))
+    (hX : lamEqClauses (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc
+      wit (r.facts.map __eo_to_smt) ≠ [] → AppExts G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r))
+    (hLk : CodesFresh (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r Lc) :
+    ∀ vs, (typed = true → List.Forall₂ (fun v T => (∀ As B, T ≠ .FunctionType As B) →
+        O.DetC QEquiv.SQ (.has_type
+          (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] []) v T) true) vs
+        ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd)) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+        RaOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+          (Env.Env [] bs) Ra) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+        ∀ e ∈ Ls, LamBody G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r)
+          (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) e) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs → Ls ≠ [] →
+        FailOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+          (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) Ls
+          (failFnsOf r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs → Ls ≠ [] →
+        WitOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (Env.Env [] bs)
+          (witsOf r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+        ∀ q ∈ lamEnvs (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) Lc,
+          LamCore (dataOf r) (sigsR r) q.2.1 q.2.2 q.1 ∧ LamCap q.2.2 q.1) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs → wit = true →
+        WitsV G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+          (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+        FactsHoldExcept (Inox.Rules.RulesGood G O (programWithR (dataOf r) Rf r.equations extra fe)
+          (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r)
+          (Inox.Rules.coveredMix r (reachedCoveredT r Rf Rr typed Ra Ls Lc wit))
+          (extend r.base r.fresh) r.facts) →
+      ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra fe)
+        (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
+  fun vs h1 h2 h3 h4 h5 h6 h7 h8 hsol =>
+    no_solutionQ_of_reachedTrAtL_nf sound hO hTW hty hAccept hr hcheck htrust hsrc hapart hRf hG hU hRr hNA hX hLk vs h1 h2 h3 h4 h5 h6 h7 h8
+      (solutionQ_of hsol)
+
 /-- `no_solutionQ_of_reachedTrAtL`, of the solutions where each expression of the query evaluates. -/
 theorem no_solution_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
@@ -854,9 +972,55 @@ theorem no_solution_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSound
           (extend r.base r.fresh) r.facts) →
       ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra fe)
         (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
-  fun vs h1 h2 h3 h4 h5 h6 h7 h8 hsol =>
-    no_solutionQ_of_reachedTrAtL sound hO hTW hty hAccept hr hcheck htrust hsrc hapart hRf hG hU hRr hNA hX hLk vs h1 h2 h3 h4 h5 h6 h7 h8
-      (solutionQ_of hsol)
+  fun vs h1 h2 h3 h4 h5 h6 h7 h8 =>
+    no_solution_of_reachedTrAtL_nf sound hO hTW hty hAccept hr hcheck htrust hsrc hapart hRf hG hU
+      hRr hNA hX hLk vs (fun ht => (h1 ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) h2 h3 h4 h5 h6 h7 h8
+
+/-- `no_solution_of_reachedTrAt`, requiring oracle typing only on non-function query variables. -/
+theorem no_solution_of_reachedTrAt_nf {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool} {Ra : List AppRef}
+    {Ls : List Equation}
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
+    (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
+    (hRf : propsOk r Rf = true)
+    {extra : List FunDef}
+    (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
+    (hU : FreeOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+      (freeSigs r))
+    (hRr : RrOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+      Rr)
+    (hNA : (Rr ≠ [] ∨ Ls ≠ []) → NoApp (sigsR r)) :
+    ∀ vs, (typed = true → List.Forall₂ (fun v T => (∀ As B, T ≠ .FunctionType As B) →
+        O.DetC QEquiv.SQ (.has_type
+          (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] []) v T) true) vs
+        ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd)) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+        RaOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+          (Env.Env [] bs) Ra) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+        ∀ e ∈ Ls, LamBody G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r)
+          (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) e) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs → Ls ≠ [] →
+        FailOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+          (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) Ls
+          (failFnsOf r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs → Ls ≠ [] →
+        WitOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (Env.Env [] bs)
+          (witsOf r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+        FactsHoldExcept (Inox.Rules.RulesGood G O (programWithR (dataOf r) Rf r.equations extra fe)
+          (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r)
+          (Inox.Rules.coveredMix r (reachedCoveredT r Rf Rr typed Ra Ls))
+          (extend r.base r.fresh) r.facts) →
+      ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra fe)
+        (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
+  fun vs htv hRa hLs hFs hWs htrustF =>
+    no_solution_of_reachedTrAtL_nf (Lc := []) sound hO hTW hty hAccept hr hcheck htrust hsrc hapart hRf hG hU
+      hRr hNA (wit := false) (fun h => (h (by simp [lamEqClauses])).elim) codesFresh_nil vs htv hRa hLs hFs hWs (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h)
+      (fun _ _ h => by cases h) htrustF
 
 /-- `no_solution_of_reachedA`, where the facts that the check doesn't cover are trusted at the
 values of a solution. The query of an accepted certificate has no solution in the program of the
@@ -908,9 +1072,58 @@ theorem no_solution_of_reachedTrAt {G : Graph} {O : Oracle} (sound : LogosSound)
       ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra fe)
         (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
   fun vs htv hRa hLs hFs hWs htrustF =>
-    no_solution_of_reachedTrAtL (Lc := []) sound hO hTW hty hAccept hr hcheck htrust hsrc hapart hRf hG hU
-      hRr hNA (wit := false) (fun h => (h (by simp [lamEqClauses])).elim) codesFresh_nil vs htv hRa hLs hFs hWs (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h)
-      (fun _ _ h => by cases h) htrustF
+    no_solution_of_reachedTrAt_nf sound hO hTW hty hAccept hr hcheck htrust hsrc hapart hRf hG hU
+      hRr hNA vs (fun ht => (htv ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) hRa hLs hFs hWs htrustF
+
+/-- `no_solution_of_reachedTrAt`, requiring oracle typing only on non-function query variables,
+of the solutions in the reading `QH`. -/
+theorem no_solutionQ_of_reachedTrAt_nf {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool} {Ra : List AppRef}
+    {Ls : List Equation} {wit : Bool}
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
+    (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
+    (hRf : propsOk r Rf = true)
+    {extra : List FunDef}
+    (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
+    (hU : FreeOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+      (freeSigs r))
+    (hRr : RrOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+      Rr)
+    (hNA : (Rr ≠ [] ∨ Ls ≠ []) → NoApp (sigsR r)) :
+    ∀ vs, (typed = true → List.Forall₂ (fun v T => (∀ As B, T ≠ .FunctionType As B) →
+        O.DetC QEquiv.SQ (.has_type
+          (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] []) v T) true) vs
+        ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd)) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+        RaOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+          (Env.Env [] bs) Ra) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+        ∀ e ∈ Ls, LamBody G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r)
+          (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) e) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs → Ls ≠ [] →
+        FailOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+          (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) Ls
+          (failFnsOf r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs → Ls ≠ [] →
+        WitOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (Env.Env [] bs)
+          (witsOf r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs → wit = true →
+        WitsV G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+          (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+        FactsHoldExcept (Inox.Rules.RulesGood G O (programWithR (dataOf r) Rf r.equations extra fe)
+          (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r)
+          (Inox.Rules.coveredMix r (reachedCoveredT r Rf Rr typed Ra Ls [] wit))
+          (extend r.base r.fresh) r.facts) →
+      ¬ SolutionQ G O (programWithR (dataOf r) Rf r.equations extra fe)
+        (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
+  fun vs htv hRa hLs hFs hWs hWv htrustF =>
+    no_solutionQ_of_reachedTrAtL_nf (Lc := []) sound hO hTW hty hAccept hr hcheck htrust hsrc hapart hRf hG hU
+      hRr hNA (wit := wit) (fun h => (h (by simp [lamEqClauses])).elim) codesFresh_nil vs htv hRa hLs hFs hWs (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h)
+      hWv htrustF
 
 /-- `no_solution_of_reachedTrAt`, of the solutions in the reading `QH`. -/
 theorem no_solutionQ_of_reachedTrAt {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
@@ -956,9 +1169,8 @@ theorem no_solutionQ_of_reachedTrAt {G : Graph} {O : Oracle} (sound : LogosSound
       ¬ SolutionQ G O (programWithR (dataOf r) Rf r.equations extra fe)
         (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
   fun vs htv hRa hLs hFs hWs hWv htrustF =>
-    no_solutionQ_of_reachedTrAtL (Lc := []) sound hO hTW hty hAccept hr hcheck htrust hsrc hapart hRf hG hU
-      hRr hNA (wit := wit) (fun h => (h (by simp [lamEqClauses])).elim) codesFresh_nil vs htv hRa hLs hFs hWs (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h)
-      hWv htrustF
+    no_solutionQ_of_reachedTrAt_nf sound hO hTW hty hAccept hr hcheck htrust hsrc hapart hRf hG hU
+      hRr hNA vs (fun ht => (htv ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) hRa hLs hFs hWs hWv htrustF
 
 /-- The base clauses are true in the models that agree with a solution of the query. -/
 theorem base_true_of_solution {G : Graph} {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
@@ -1050,6 +1262,47 @@ theorem base_true_of_solutionQR {G : Graph} {O : Oracle} (hO : O.Sound) (hty : L
     exact bool_sound hO hty hS hP.data (call_ty' hO hty hS hP n) hEnv hwf (hA.1 n) hA.2 hpt
       (eval_of_pHolds hpt (qh_conds hqh p hp))
 
+/-- `no_solution_of_reachedTr`, requiring oracle typing only on non-function query variables. -/
+theorem no_solution_of_reachedTr_nf {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool} {Ra : List AppRef}
+    {Ls : List Equation}
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
+    (hr : termSteps checked tups fns = .ok r)
+    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
+    (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
+    (hRf : propsOk r Rf = true)
+    {extra : List FunDef}
+    (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
+    (hU : FreeOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+      (freeSigs r))
+    (hRr : RrOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+      Rr)
+    (hNA : (Rr ≠ [] ∨ Ls ≠ []) → NoApp (sigsR r))
+    (htrustF : TrustedFacts G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r)
+      (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r (Inox.Rules.coveredMix r (reachedCoveredT r Rf Rr typed Ra Ls))) :
+    ∀ vs, (typed = true → List.Forall₂ (fun v T => (∀ As B, T ≠ .FunctionType As B) →
+        O.DetC QEquiv.SQ (.has_type
+          (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] []) v T) true) vs
+        ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd)) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+        RaOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+          (Env.Env [] bs) Ra) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+        ∀ e ∈ Ls, LamBody G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r)
+          (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) e) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs → Ls ≠ [] →
+        FailOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+          (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) Ls
+          (failFnsOf r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))) →
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs → Ls ≠ [] →
+        WitOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (Env.Env [] bs)
+          (witsOf r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))) →
+      ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra fe)
+        (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs := fun vs htv hRa hLs hFs hWs =>
+  no_solution_of_reachedTrAt_nf sound hO hTW hty hAccept hr hcheck htrust hsrc hapart hRf hG hU hRr hNA vs htv
+    hRa hLs hFs hWs fun bs _ => htrustF bs
+
 /-- `no_solution_of_reachedA`, where the facts that the check doesn't cover are trusted
 (`TrustedFacts`). -/
 theorem no_solution_of_reachedTr {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
@@ -1087,9 +1340,10 @@ theorem no_solution_of_reachedTr {G : Graph} {O : Oracle} (sound : LogosSound) (
         WitOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (Env.Env [] bs)
           (witsOf r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))) →
       ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra fe)
-        (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs := fun vs htv hRa hLs hFs hWs =>
-  no_solution_of_reachedTrAt sound hO hTW hty hAccept hr hcheck htrust hsrc hapart hRf hG hU hRr hNA vs htv
-    hRa hLs hFs hWs fun bs _ => htrustF bs
+        (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
+  fun vs htv hRa hLs hFs hWs =>
+    no_solution_of_reachedTr_nf sound hO hTW hty hAccept hr hcheck htrust hsrc hapart hRf hG hU hRr
+      hNA htrustF vs (fun ht => (htv ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) hRa hLs hFs hWs
 
 /-- The query of an accepted certificate has no solution in the program of the certificate, when
 the checks of `Inox/Source.lean` and of this file hold, whatever the functions that it calls and

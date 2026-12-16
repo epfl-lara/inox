@@ -172,6 +172,16 @@ def fieldsOf (cs : List Constructor) (c : Id) : List Id :=
   | .Ok (.Constructor _ _ fs) => fieldNames fs
   | _ => []
 
+/-- A map-merge function of the equations: `g` is defined by `Inox.MergeFn.mergeBody` calling the
+free function `h` and nullary code function `c`, merging maps from `keyTy` to `valTy` (in Logos
+types). -/
+structure MergeEntry where
+  g : Id
+  h : Id
+  c : Id
+  keyTy : Ty
+  valTy : Ty
+
 /-- The matching of the names of the input with those of the query of Logos. -/
 structure Link where
   /-- the variables of the input, with those of the query -/
@@ -213,7 +223,7 @@ structure Link where
   /-- the functions of the equations that merge maps (`Inox.MergeFn.mergeBody`), with the free
   functions whose results their bodies constrain and the free functions of no parameters of
   the codes that they pass them -/
-  mg : List (Id × Id × Id) := []
+  mg : List MergeEntry := []
   /-- the free functions that the constant maps of the input are lowered to calls of, which Logos
   reads where it doesn't read constant arrays, with the types of the keys and of the values of
   their maps, whose graph is the constant map of their argument (`Inox.Lowered.constG`) -/
@@ -1051,6 +1061,17 @@ def lowConstTy (τs : List (Id × Id)) (M : List (Ty × Id)) (T : Ty) : Ty :=
   | .BVType _ w => .BVType false w
   | U => lowTy τs M U
 
+/-- Whether a Logos type `T` of a map-merge function matches the element kind `e`: primitive types
+match their primitive kinds, and a wrapper datatype `s` matches `.wrap c` when `τ`/`τs` pair some
+type parameter with constructor `c` and datatype `s`. -/
+def mergeEkMatch (τ τs : List (Id × Id)) : Ty → EK → Bool
+  | .IntegerType, .prim .int => true
+  | .BooleanType, .prim .bool => true
+  | .RealType, .prim .real => true
+  | .BVType s w, .prim (.bv s' w') => s == s' && w == w'
+  | .ADTType s [], .wrap c => τ.any fun (a, c') => c' == c && τs.lookup a == some s
+  | _, _ => false
+
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
   eqSorts s := (L.eqList R).contains s
@@ -1058,10 +1079,14 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | some g, some (ks, k) => some (g, L.instKinds R f ks k)
     | _, _ => none
   finst f := L.θs.lookup f
-  merges g := L.mg.any (·.1 == g)
+  merges g kk := L.mg.any fun m => m.g == g && Inox.Lowered.mergeKeyMatch m.keyTy kk
   consts g := L.cs.any (·.1 == g)
   fps g := (L.fps.find? (·.1 == g)).map (·.2)
-  mergeOf _ _ := L.mg.head?.map (·.1)
+  mergeOf kk w :=
+    ((L.mg.find? fun m => mergeEkMatch L.τ L.τs m.keyTy kk && mergeEkMatch L.τ L.τs m.valTy w) <|>
+     (L.mg.find? fun m => Inox.Lowered.mergeKeyMatch m.keyTy kk &&
+       Inox.Lowered.mergeKeyMatch m.valTy w) <|>
+     (L.mg.find? fun m => Inox.Lowered.mergeKeyMatch m.keyTy kk)).map (·.g)
   constOf K V := (L.cs.find? fun p =>
     Inox.Lowered.tyEq 100 p.2.1 (lowConstTy L.τs L.μ K) &&
     Inox.Lowered.tyEq 100 p.2.2 (lowConstTy L.τs L.μ V)).map (·.1)

@@ -259,6 +259,28 @@ theorem relK_eq (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {As : LK →
   obtain ⟨rfl, hw⟩ := hw
   rw [lamCode_eq_of_ext hO hEC hE hv hw h]
 
+/-- A function value related by `RelK` at a code kind is a closure whose lowered value is an
+integer code. -/
+theorem relK_code_val {As : LK → List Ty} {g : Id} {v v' : Value}
+    (hv : RelK O P As (.code g) v v') :
+    has_closure v = true ∧ ∃ j : Int, v' = .IntV j := by
+  obtain ⟨rfl, -, hp, -⟩ := hv
+  refine ⟨?_, lamCode O P v, rfl⟩
+  cases v <;> simp only [ptypes, reduceCtorEq] at hp
+  rfl
+
+/-- Function values related by `RelK` at a common code kind are extensionally equal exactly when
+their lowered integer codes are equal. -/
+theorem relK_code_eq (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {As : LK → List Ty}
+    {g : Id} {v w : Value} {i j : Int}
+    (hv : RelK O P As (.code g) v (.IntV i)) (hw : RelK O P As (.code g) w (.IntV j)) :
+    O.ext_equal P v w = true ↔ i = j := by
+  obtain ⟨hi, hv⟩ := hv
+  obtain ⟨hj, hw⟩ := hw
+  simp only [kindVal, Value.IntV.injEq] at hi hj
+  subst hi; subst hj
+  exact ⟨lamCode_eq_of_ext hO hEC hE hv hw, ext_of_lamCode_eq hO hEC hE hv hw⟩
+
 theorem feval_equals_ok {G : Graph} {Q : Program} {m : Int} {env : Env} {a b : Expr} {x y : Value}
     (ha : feval G O Q m env a = .Ok x) (hb : feval G O Q m env b = .Ok y) :
     feval G O Q m env (.Equals a b) = (match O.value_eq Q m x y with

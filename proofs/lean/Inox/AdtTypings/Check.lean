@@ -61,4 +61,18 @@ def AdtOk (O : Oracle) (P : Program) (Γ : List (Id × Ty)) (env : Env) : Prop :
 theorem adtOk_nil (O : Oracle) (P : Program) (env : Env) : AdtOk O P [] env :=
   fun _ _ _ h => by cases h
 
+/-- `AdtOk`, restricted to variables of non-function types (`∀ As B, T ≠ .FunctionType As B`). -/
+def AdtOkNF (O : Oracle) (P : Program) (Γ : List (Id × Ty)) (env : Env) : Prop :=
+  ∀ x T w, Γ.lookup x = some T → lookup_var (env_vars env) x = .Ok w →
+    (∀ As B, T ≠ .FunctionType As B) →
+    O.DetC QEquiv.SQ (.has_type P (Env.Env [] []) w T) true
+
+theorem adtOkNF_nil (O : Oracle) (P : Program) (env : Env) : AdtOkNF O P [] env :=
+  fun _ _ _ h => by cases h
+
+/-- Every `AdtOk` environment satisfies `AdtOkNF`. -/
+theorem adtOkNF_of_adtOk {O : Oracle} {P : Program} {Γ : List (Id × Ty)} {env : Env}
+    (h : AdtOk O P Γ env) : AdtOkNF O P Γ env :=
+  fun x T w hT hw _ => h x T w hT hw
+
 end Inox.AdtTypings

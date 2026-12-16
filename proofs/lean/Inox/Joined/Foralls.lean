@@ -3020,40 +3020,56 @@ def Link.prune (R : InputRead) (r : TermSteps) (L : Link) : Link :=
       (sigsOf r.equations).all (·.name != c) && L.φ.all (·.2 != c) && L.ψ.all (·.2 != c) &&
       (freeSigs r).any fun s => s.name == c && s.params.isEmpty && s.ret matches .IntegerType }
 
-/-- The functions of the equations that merge maps, with the functions that their bodies call. -/
-def mergesOf (r : TermSteps) : List (Id × Id × Id) :=
+/-- The functions of the equations that merge maps, with the free functions that their bodies call
+and the key and value types of the maps they merge. -/
+def mergesOf (r : TermSteps) : List MergeEntry :=
   (r.equations.map funOf).filterMap fun fd => match fd with
-    | .FunDef g _ _ _ => (Inox.MergeFn.mergeShape fd).map fun (h, c, _) => (g, h, c)
+    | .FunDef g _ _ _ => (Inox.MergeFn.mergeShape fd).bind fun (h, c, _, _, _, _, keyTy) =>
+      match (freeSigs r).find? (·.name == h) with
+      | some s => match s.ret with
+        | .MapType _ valTy => some { g, h, c, keyTy, valTy }
+        | _ => none
+      | none => none
 
-/-- The function `g` of the equations merges maps, with `h` and `c`: its body is
-`Inox.MergeFn.mergeBody`, the keys are of a datatype of wrapped integers, `h` is a free function
-of a code, a set and two maps to a map of their types, `c` a free function of no parameters of
-an integer, and nothing else gives them graphs or bodies. -/
-def mergeCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Id × Id → Bool
-  | (g, h, c) =>
+/-- Whether a lowered type `K` is a valid key type of a map-merge function: a primitive key type
+(integers, Booleans, reals, bit-vectors) or a nullary datatype whose constructors each take a
+single integer field in both `D` and `cs`. -/
+def mergeKeyCheck (D : List Data) (cs : List Constructor) : Ty → Bool
+  | .IntegerType | .BooleanType | .RealType | .BVType _ _ => true
+  | .ADTType k [] =>
+    D.all (fun d => d.name != k || d.ctors.all fun cf => cf.2 matches [(_, .IntegerType)]) &&
+    cs.all (fun | .Constructor _ s ps => s != k || ps matches [.Param _ .IntegerType])
+  | _ => false
+
+/-- The function `m.g` of the equations merges maps, with `m.h` and `m.c`: its body is
+`Inox.MergeFn.mergeBody` over key type `m.keyTy`, `m.keyTy` passes `mergeKeyCheck`, `m.h` is a
+free function of a code, a set and two maps of keys `m.keyTy` and values `m.valTy` to a map of
+their types, `m.c` is a free function of no parameters of an integer, and nothing else gives them
+graphs or bodies. -/
+def mergeCheck (R : InputRead) (r : TermSteps) (L : Link) (m : MergeEntry) : Bool :=
   let D := dataOf r
-  (sigsOf r.equations).any (·.name == g) &&
-  (match lookup_fun (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) g with
-   | .Ok (.FunDef g0 tps ps b) => g0 == g &&
+  (sigsOf r.equations).any (·.name == m.g) &&
+  (match lookup_fun (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) m.g with
+   | .Ok (.FunDef g0 tps ps b) => g0 == m.g &&
      match Inox.MergeFn.mergeShape (.FunDef g0 tps ps b) with
-     | some (h', c', p1, p2, p3, x, .ADTType k []) =>
-       h' == h && c' == c && x != p1 && x != p2 && x != p3 && p1 != p2 && p1 != p3 && p2 != p3 &&
-       D.all (fun d => d.name != k || d.ctors.all fun cf => cf.2 matches [(_, .IntegerType)]) &&
-       (D.flatMap (ctorsOfDataR (L.refinements R))).all (fun
-         | .Constructor _ s ps => s != k || ps matches [.Param _ .IntegerType]) &&
-       (freeSigs r).any (fun s => s.name == h && match s.params.map Prod.snd, s.ret with
-         | [.IntegerType, .SetType (.ADTType k1 []), .MapType (.ADTType k2 []) B1,
-             .MapType (.ADTType k3 []) B2], .MapType (.ADTType k4 []) B3 =>
-           k1 == k && k2 == k && k3 == k && k4 == k && Inox.Lowered.tyEq 100 B1 B3 &&
-             Inox.Lowered.tyEq 100 B2 B3
+     | some (h', c', p1, p2, p3, x, K) =>
+       h' == m.h && c' == m.c && Inox.Lowered.tyEq 100 K m.keyTy &&
+       x != p1 && x != p2 && x != p3 && p1 != p2 && p1 != p3 && p2 != p3 &&
+       mergeKeyCheck D (D.flatMap (ctorsOfDataR (L.refinements R))) m.keyTy &&
+       (freeSigs r).any (fun s => s.name == m.h && match s.params.map Prod.snd, s.ret with
+         | [.IntegerType, .SetType K1, .MapType K2 B1, .MapType K3 B2], .MapType K4 B3 =>
+           Inox.Lowered.tyEq 100 K1 m.keyTy && Inox.Lowered.tyEq 100 K2 m.keyTy &&
+             Inox.Lowered.tyEq 100 K3 m.keyTy && Inox.Lowered.tyEq 100 K4 m.keyTy &&
+             Inox.Lowered.tyEq 100 B1 m.valTy && Inox.Lowered.tyEq 100 B2 m.valTy &&
+             Inox.Lowered.tyEq 100 B3 m.valTy
          | _, _ => false)
-     | _ => false
+     | none => false
    | _ => false) &&
-  (freeSigs r).any (fun s => s.name == c && s.params.isEmpty && s.ret matches .IntegerType) &&
-  h != c && (L.appTy R h).isNone && (L.appTy R c).isNone &&
-  L.υ.all (fun p => p.2 != h && p.2 != c) && L.mg.all (·.2.1 != c) &&
-  L.φ.all (fun p => p.2 != h && p.2 != c) &&
-  (sigsOf r.equations).all (fun s => s.name != h && s.name != c)
+  (freeSigs r).any (fun s => s.name == m.c && s.params.isEmpty && s.ret matches .IntegerType) &&
+  m.h != m.c && (L.appTy R m.h).isNone && (L.appTy R m.c).isNone &&
+  L.υ.all (fun p => p.2 != m.h && p.2 != m.c) && L.mg.all (·.h != m.c) &&
+  L.φ.all (fun p => p.2 != m.h && p.2 != m.c) &&
+  (sigsOf r.equations).all (fun s => s.name != m.h && s.name != m.c)
 
 /-- The free function `g` of the query is one that constant maps of keys of the type `K` and
 values of the type `V` are lowered to calls of: a function of a value of `V` to a map of these
@@ -3068,7 +3084,7 @@ def constCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Ty × Ty → B
     | .MapType K' V' => Inox.Lowered.tyEq 100 K' K && Inox.Lowered.tyEq 100 V' V
     | _ => false) &&
   (kind (dataOf r) (.MapType K V)).isSome && (L.appTy R g).isNone && L.υ.all (·.2 != g) &&
-  L.mg.all (fun m => m.2.1 != g && m.2.2 != g) && L.φ.all (·.2 != g) &&
+  L.mg.all (fun m => m.h != g && m.c != g) && L.φ.all (·.2 != g) &&
   (sigsOf r.equations).all (·.name != g)
 
 /-- The comparison of floating-point numbers of an operation of SMT-LIB, by its name. -/
@@ -3195,7 +3211,7 @@ def fpCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Inox.Lowered.FpFn
     ((s.params.map Prod.snd).zip o.params).all (fun p => Inox.Lowered.tyEq 100 p.1 p.2) &&
     Inox.Lowered.tyEq 100 s.ret o.ret) &&
   (L.appTy R g).isNone && L.υ.all (·.2 != g) &&
-  L.mg.all (fun m => m.2.1 != g && m.2.2 != g) && L.cs.all (·.1 != g) &&
+  L.mg.all (fun m => m.h != g && m.c != g) && L.cs.all (·.1 != g) &&
   (L.lm.lookup g).isNone && L.φ.all (·.2 != g) &&
   (sigsOf r.equations).all (·.name != g)
 
@@ -3412,7 +3428,7 @@ The typing of function values that the link theorem picks (`mkTyping`, `linkHs`)
 (`AppSig`). -/
 def appSigOk (r : TermSteps) (L : Link) (s : Sig) : Bool :=
   !(L.ψ.any (·.2 == s.name)) && !(L.ψr.any (·.2 == s.name)) && !(L.υ.any (·.2 == s.name)) &&
-  !(L.mg.any (fun m => m.2.1 == s.name || m.2.2 == s.name)) && !(L.cs.any (·.1 == s.name)) &&
+  !(L.mg.any (fun m => m.h == s.name || m.c == s.name)) && !(L.cs.any (·.1 == s.name)) &&
   !(L.fps.any (·.1 == s.name)) &&
   let SD := plainDatas (dataOf r)
   SD.all (plainData (dataOf r) SD) &&
@@ -3430,7 +3446,7 @@ they fail (`FailSig`). -/
 def failSigOk (r : TermSteps) (L : Link) (s : Sig) : Bool :=
   (s.ret matches .BooleanType) && !s.app &&
   !(L.ψ.any (·.2 == s.name)) && !(L.ψr.any (·.2 == s.name)) && !(L.υ.any (·.2 == s.name)) &&
-  !(L.mg.any (fun m => m.2.1 == s.name || m.2.2 == s.name)) && !(L.cs.any (·.1 == s.name)) &&
+  !(L.mg.any (fun m => m.h == s.name || m.c == s.name)) && !(L.cs.any (·.1 == s.name)) &&
   !(L.fps.any (·.1 == s.name)) &&
   let SD := plainDatas (dataOf r)
   SD.all (plainData (dataOf r) SD) &&
@@ -3445,7 +3461,7 @@ def lamFree (R : InputRead) (r : TermSteps) (L : Link) (c : Id) : Bool :=
   (match (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup c with
     | some (.FunctionType _ _) => true
     | _ => false) &&
-  (L.pre c).isNone && ((L.wkeys R).lookup c).isNone && (L.appTy R c).isNone && L.υ.all (·.2 != c) && L.mg.all (fun m => m.2.1 != c && m.2.2 != c) &&
+  (L.pre c).isNone && ((L.wkeys R).lookup c).isNone && (L.appTy R c).isNone && L.υ.all (·.2 != c) && L.mg.all (fun m => m.h != c && m.c != c) &&
     L.cs.all (·.1 != c) && L.φ.all (·.2 != c) && r.equations.all (fun e => (sigOf e).name != c) &&
     (freeSigs r).all (·.name != c) &&
     -- the variables that the call takes the values of are integer witnesses of the query, of
@@ -3482,7 +3498,7 @@ theorem lamFree_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id}
     (∃ As B, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup c =
       some (.FunctionType As B)) ∧ L.pre c = none ∧ (L.wkeys R).lookup c = none ∧
     L.appTy R c = none ∧ (∀ p ∈ L.υ, p.2 ≠ c) ∧
-    (∀ m ∈ L.mg, m.2.1 ≠ c ∧ m.2.2 ≠ c) ∧ (∀ p ∈ L.cs, p.1 ≠ c) ∧ (∀ p ∈ L.φ, p.2 ≠ c) ∧
+    (∀ m ∈ L.mg, m.h ≠ c ∧ m.c ≠ c) ∧ (∀ p ∈ L.cs, p.1 ≠ c) ∧ (∀ p ∈ L.φ, p.2 ≠ c) ∧
     (∀ e ∈ r.equations, (sigOf e).name ≠ c) ∧ (∀ s ∈ freeSigs r, s.name ≠ c) ∧
     (∀ p ∈ (L.la.lookup c).getD [], (L.pre p.2 = none ∧
       (L.wkeys R).lookup p.2 = some .IntegerType ∧
@@ -3547,7 +3563,7 @@ def waCheck (R : InputRead) (r : TermSteps) (L : Link) (p : Id × Ty) : Bool :=
     [Ty.IntegerType, .BooleanType].any (resOk (dataOf r) L.μ L.τ U) &&
     (freeSigs r).all (waFree R r L Ts U p.1) &&
     L.ψ.all (·.2 != p.1) && L.ψr.all (·.2 != p.1) && L.υ.all (·.2 != p.1) &&
-    L.mg.all (fun m => m.2.1 != p.1 && m.2.2 != p.1) && L.cs.all (·.1 != p.1) &&
+    L.mg.all (fun m => m.h != p.1 && m.c != p.1) && L.cs.all (·.1 != p.1) &&
     L.φ.all (·.2 != p.1) && r.equations.all (fun e => (sigOf e).name != p.1) &&
     (L.lm.lookup p.1).isNone && (L.gt.lookup p.1).isNone && (L.fnT.lookup p.1).isNone
   | _ => false
@@ -3565,7 +3581,7 @@ def gtCheck (R : InputRead) (r : TermSteps) (L : Link) (p : Id × Ty) : Bool :=
     [Ty.IntegerType, .BooleanType].any (resOk (dataOf r) L.μ L.τ U) &&
     L.fnT.lookup p.1 == some Ts.length &&
     L.ψ.all (·.2 != p.1) && L.ψr.all (·.2 != p.1) && L.υ.all (·.2 != p.1) &&
-    L.mg.all (fun m => m.2.1 != p.1 && m.2.2 != p.1) && L.cs.all (·.1 != p.1) &&
+    L.mg.all (fun m => m.h != p.1 && m.c != p.1) && L.cs.all (·.1 != p.1) &&
     L.φ.all (·.2 != p.1) && r.equations.all (fun e => (sigOf e).name != p.1) &&
     (freeSigs r).all (·.name != p.1) && (L.lm.lookup p.1).isNone &&
     (L.gt.filter (·.1 == p.1)).length == 1
@@ -3577,7 +3593,7 @@ theorem gtCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Ty}
     (∀ T ∈ Ts, ArgL (L.plainSorts R) (L.instTargs R) L.τ T) ∧
     (∃ s, resOk (dataOf r) L.μ L.τ U s = true) ∧ L.fnT.lookup p.1 = some Ts.length ∧
     (∀ q ∈ L.ψ, q.2 ≠ p.1) ∧ (∀ q ∈ L.ψr, q.2 ≠ p.1) ∧ (∀ q ∈ L.υ, q.2 ≠ p.1) ∧
-    (∀ m ∈ L.mg, m.2.1 ≠ p.1 ∧ m.2.2 ≠ p.1) ∧ (∀ q ∈ L.cs, q.1 ≠ p.1) ∧
+    (∀ m ∈ L.mg, m.h ≠ p.1 ∧ m.c ≠ p.1) ∧ (∀ q ∈ L.cs, q.1 ≠ p.1) ∧
     (∀ q ∈ L.φ, q.2 ≠ p.1) ∧ (∀ e ∈ r.equations, (sigOf e).name ≠ p.1) ∧
     (∀ s ∈ freeSigs r, s.name ≠ p.1) ∧ L.lm.lookup p.1 = none ∧
     (L.gt.filter (·.1 == p.1)).length = 1 := by
@@ -3643,7 +3659,7 @@ theorem waCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Ty}
     (∀ T ∈ Ts, ArgL (L.plainSorts R) (L.instTargs R) L.τ T) ∧
     (∃ s, resOk (dataOf r) L.μ L.τ U s = true) ∧ (∀ s ∈ freeSigs r, waFree R r L Ts U p.1 s = true) ∧
     (∀ q ∈ L.ψ, q.2 ≠ p.1) ∧ (∀ q ∈ L.ψr, q.2 ≠ p.1) ∧ (∀ q ∈ L.υ, q.2 ≠ p.1) ∧
-    (∀ m ∈ L.mg, m.2.1 ≠ p.1 ∧ m.2.2 ≠ p.1) ∧ (∀ q ∈ L.cs, q.1 ≠ p.1) ∧
+    (∀ m ∈ L.mg, m.h ≠ p.1 ∧ m.c ≠ p.1) ∧ (∀ q ∈ L.cs, q.1 ≠ p.1) ∧
     (∀ q ∈ L.φ, q.2 ≠ p.1) ∧ (∀ e ∈ r.equations, (sigOf e).name ≠ p.1) ∧
     L.lm.lookup p.1 = none ∧ L.gt.lookup p.1 = none ∧ L.fnT.lookup p.1 = none := by
   unfold waCheck at h
@@ -3864,7 +3880,7 @@ def linkCheckWith (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Lin
   ((freeSigs r).zip (freeBodies R r L)).all (fun (s, b) => if s.fail then failSigOk r L s else
     if s.app then appSigOk r L s else
     (S.apps s.name).isSome ||
-    L.υ.any (·.2 == s.name) || L.mg.any (fun m => m.2.1 == s.name || m.2.2 == s.name) ||
+    L.υ.any (·.2 == s.name) || L.mg.any (fun m => m.h == s.name || m.c == s.name) ||
       L.cs.any (·.1 == s.name) || L.fps.any (·.1 == s.name) ||
       (kind D s.ret).isSome && infer D (sigsR r) s.params b == kind D s.ret) &&
     R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunTy p.2 ||

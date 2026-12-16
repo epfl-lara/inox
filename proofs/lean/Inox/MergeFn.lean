@@ -467,27 +467,155 @@ theorem keyV_of_has_type {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : L
     · cases h
   | _ => simp at h
 
+/-- The lowered key type `T` of a map-merge function matches the key kind `kk`, with constructors
+of a wrapper datatype taking a single integer field. -/
+def MergeKeyP (cs : List Constructor) : Ty → EK → Prop
+  | .IntegerType, .prim .int => True
+  | .BooleanType, .prim .bool => True
+  | .RealType, .prim .real => True
+  | .BVType s w, .prim (.bv s' w') => s = s' ∧ w = w'
+  | .ADTType k [], .wrap _ =>
+    ∀ c c0 ps, lookup_ctor cs c = .Ok (.Constructor c0 k ps) → ∃ y, ps = [.Param y .IntegerType]
+  | _, _ => False
+
+theorem mergeKeyP_of_match {cs : List Constructor} {T : Ty} {kk : EK}
+    (hm : mergeKeyMatch T kk = true)
+    (hadt : ∀ k, T = .ADTType k [] → ∀ c c0 ps, lookup_ctor cs c = .Ok (.Constructor c0 k ps) →
+      ∃ y, ps = [.Param y .IntegerType]) :
+    MergeKeyP cs T kk := by
+  cases T with
+  | IntegerType =>
+    cases kk with
+    | prim p => cases p <;> first | trivial | simp [mergeKeyMatch] at hm
+    | _ => simp [mergeKeyMatch] at hm
+  | BooleanType =>
+    cases kk with
+    | prim p => cases p <;> first | trivial | simp [mergeKeyMatch] at hm
+    | _ => simp [mergeKeyMatch] at hm
+  | RealType =>
+    cases kk with
+    | prim p => cases p <;> first | trivial | simp [mergeKeyMatch] at hm
+    | _ => simp [mergeKeyMatch] at hm
+  | BVType s w =>
+    cases kk with
+    | prim p =>
+      cases p with
+      | bv s' w' =>
+        simp only [mergeKeyMatch, Bool.and_eq_true, beq_iff_eq] at hm
+        exact hm
+      | _ => simp [mergeKeyMatch] at hm
+    | _ => simp [mergeKeyMatch] at hm
+  | ADTType k args =>
+    cases args with
+    | nil =>
+      cases kk with
+      | wrap _ => exact hadt k rfl
+      | _ => simp [mergeKeyMatch] at hm
+    | cons _ _ => simp [mergeKeyMatch] at hm
+  | _ => simp [mergeKeyMatch] at hm
+
+/-- The typing of a value at a key type matching `kk` has an answer. -/
+theorem wf_mergeKey {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
+    {ss : List ADTSort} {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes}
+    {T : Ty} {kk : EK} (hmk : MergeKeyP cs T kk)
+    (hss : ∀ t x, lookup_sort ss t = .Ok x → ∃ t', x = .Sort t' [] none none)
+    (env : Env) (w : Value) :
+    O.WF (.has_type (.Program fns cs ss is eqs ft) env w T) := by
+  cases T with
+  | IntegerType => wf_leaf
+  | BooleanType => wf_leaf
+  | RealType => wf_leaf
+  | BVType _ _ => wf_leaf
+  | ADTType k args =>
+    cases args with
+    | nil =>
+      cases kk with
+      | wrap _ => exact wf_key hO hmk hss env w
+      | _ => simp [MergeKeyP] at hmk
+    | cons _ _ => simp [MergeKeyP] at hmk
+  | _ => simp [MergeKeyP] at hmk
+
+/-- The values of a key type matching `kk` are keys of `kk`. -/
+theorem keyV_of_has_type_mergeKey {O : Oracle} (hO : O.Sound) {fns : List FunDef}
+    {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
+    {eqs : FunctionEquality} {ft : FunctionTypes} {T : Ty} {kk : EK}
+    (hmk : MergeKeyP cs T kk)
+    (hss : ∀ t x, lookup_sort ss t = .Ok x → ∃ t', x = .Sort t' [] none none)
+    (env : Env) (w : Value)
+    (h : O.has_type (.Program fns cs ss is eqs ft) env w T = true) :
+    KeyV kk w := by
+  cases T with
+  | IntegerType =>
+    cases kk with
+    | prim p =>
+      cases p with
+      | int =>
+        rw [hO.has_type _ _ _ _ (by wf_leaf)] at h
+        cases w <;> simp [prim_has_type] at h
+        exact ⟨_, rfl⟩
+      | _ => simp [MergeKeyP] at hmk
+    | _ => simp [MergeKeyP] at hmk
+  | BooleanType =>
+    cases kk with
+    | prim p =>
+      cases p with
+      | bool =>
+        rw [hO.has_type _ _ _ _ (by wf_leaf)] at h
+        cases w <;> simp [prim_has_type] at h
+        exact ⟨_, rfl⟩
+      | _ => simp [MergeKeyP] at hmk
+    | _ => simp [MergeKeyP] at hmk
+  | RealType =>
+    cases kk with
+    | prim p =>
+      cases p with
+      | real =>
+        rw [hO.has_type _ _ _ _ (by wf_leaf)] at h
+        cases w <;> simp [prim_has_type] at h
+        exact ⟨_, _, rfl⟩
+      | _ => simp [MergeKeyP] at hmk
+    | _ => simp [MergeKeyP] at hmk
+  | BVType s wd =>
+    cases kk with
+    | prim p =>
+      cases p with
+      | bv s' wd' =>
+        obtain ⟨rfl, rfl⟩ := hmk
+        rw [hO.has_type _ _ _ _ (by wf_leaf)] at h
+        cases w <;> simp [prim_has_type] at h
+        obtain ⟨⟨rfl, rfl⟩, -⟩ := h
+        exact ⟨_, rfl⟩
+      | _ => simp [MergeKeyP] at hmk
+    | _ => simp [MergeKeyP] at hmk
+  | ADTType k args =>
+    cases args with
+    | nil =>
+      cases kk with
+      | wrap _ => exact keyV_of_has_type hO hmk hss env w h
+      | _ => simp [MergeKeyP] at hmk
+    | cons _ _ => simp [MergeKeyP] at hmk
+  | _ => simp [MergeKeyP] at hmk
+
 /-- A function of the body `mergeBody` evaluates to the merge of its arguments, where the graph
 answers the calls of `h` with the merge and those of `c`, and the values of the type of the
 parameter of the quantifier are keys. -/
 theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program}
-    (hne : ∀ c, sort_equality P c = none) {g h c p1 p2 p3 x : Id} {T : Ty}
+    (hne : ∀ c, sort_equality P c = none) {g h c p1 p2 p3 x : Id} {T : Ty} {kk : EK}
     (hfun : Inox.Encoded.FunIn g [] [p1, p2, p3] (mergeBody h c p1 p2 p3 x T) P)
     (hGg : G g = none) (hGh : G h = some mergeG) {gc : List Value → Result Value}
     (hGc : G c = some gc) {cv : Value} (hcv : gc [] = .Ok cv)
     (hx1 : x ≠ p1) (hx2 : x ≠ p2) (hx3 : x ≠ p3) (h12 : p1 ≠ p2) (h13 : p1 ≠ p3)
     (h23 : p2 ≠ p3)
-    (hT : ∀ env w, O.has_type P env w T = true → ∃ c tps i, w = .ADTV c tps [.IntV i])
+    (hT : ∀ env w, O.has_type P env w T = true → KeyV kk w)
     (hWT : ∀ env w, O.WF (.has_type P env w T)) :
-    MergeOk G O P g := by
-  intro kk w ks m1 m2 r hkk hwk hks hm1 hm2 f0 hr fuel hf tps tenv
+    MergeOk G O P g kk := by
+  intro w ks m1 m2 r hkk hwk hks hm1 hm2 f0 hr fuel hf tps tenv
   obtain ⟨_, _, A, ks0, kl, rfl, hkl⟩ := hks
   obtain ⟨_, _, A1, B1, xs0, xs, d10, d1, rfl, hxs, hd1⟩ := hm1
   obtain ⟨_, _, kt, vt, ys0, ys, d20, d2, rfl, hys, hd2⟩ := hm2
-  have hkk' := EK.key_of_isWrap hkk
-  have hK := ves_keyV hkk' hkl
-  obtain ⟨hxk, hxv⟩ := ventries_keyV hkk' hwk hxs
-  obtain ⟨hyk, hyv⟩ := ventries_keyV hkk' hwk hys
+  have hK := ves_keyV hkk hkl
+  obtain ⟨hxk, hxv⟩ := ventries_keyV hkk hwk hxs
+  obtain ⟨hyk, hyv⟩ := ventries_keyV hkk hwk hys
   rw [mergeRes_eq hO hne hK hxk hyk] at hr
   cases hr
   have hbs : bind_all [p1, p2, p3] [.SetV A kl, .MapV A1 B1 xs d1, .MapV kt vt ys d2] =
@@ -525,9 +653,7 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O
             (.MapApply (.Variable p2) (.Variable x)) (.MapApply (.Variable p3) (.Variable x)))) =
         .Ok (.BoolV true) := by
     intro u _ hu
-    have hku : KeyV kk u := by
-      cases kk <;> simp only [EK.isWrap, Bool.false_eq_true] at hkk
-      exact hT _ u hu
+    have hku : KeyV kk u := hT _ u hu
     rw [Inox.Lowered.instance_one]
     have m0 : ∀ (y : Id) (v : Value), y ≠ x → lookup_var (.Binding x u :: .Binding p1 (.SetV A kl) ::
         .Binding p2 (.MapV A1 B1 xs d1) :: .Binding p3 (.MapV kt vt ys d2) :: []) y =
@@ -632,6 +758,13 @@ open Eo SmtEval Smtm
 def WrapData (D : List Data) (k : Id) : Prop :=
   ∀ c d i fs, findCtor D c = some (d, i, fs) → d.name = k → ∃ f, fs = [(f, .IntegerType)]
 
+/-- The type `K` of keys of a map-merge function in the bridge: a primitive key type (integers,
+Booleans, reals, bit-vectors) or a nullary datatype of wrapped integers (`WrapData`). -/
+def MergeKeyD (D : List Data) : Ty → Prop
+  | .IntegerType | .BooleanType | .RealType | .BVType _ _ => True
+  | .ADTType k [] => WrapData D k
+  | _ => False
+
 variable [Inox.Bridge.FunTyping] {D : List Data} {k : Id}
 
 theorem hasV_key (hw : WrapData D k) {v : Value} (h : HasV D v (.ADTType k [])) :
@@ -654,26 +787,56 @@ theorem keyV_of_hasV {c0 : Id} (hw : WrapData D k) {v : Value} (h : HasV D v (.A
   obtain ⟨c, i, rfl, -⟩ := hasV_key hw h
   exact ⟨keyV_adt, rfl⟩
 
-theorem trV_key_iff (hD : DataOk D) (hw : WrapData D k) {a b : Value}
-    (ha : HasV D a (.ADTType k [])) (hb : HasV D b (.ADTType k [])) :
+theorem trV_key_iff (hD : DataOk D) {K : Ty} (hk : MergeKeyD D K) {a b : Value}
+    (ha : HasV D a K) (hb : HasV D b K) :
     trV D a = trV D b ↔ κ a = κ b := by
-  obtain ⟨c, i, rfl, d, j, fs, hc, hl⟩ := hasV_key hw ha
-  obtain ⟨c', i', rfl, d', j', fs', hc', hl'⟩ := hasV_key hw hb
-  rw [trV_adt_eq hD hc hc' (by simp [hl]) (by simp [hl'])]
-  simp only [κ, List.map_cons, List.map_nil, List.cons.injEq, and_true, trV,
-    Value.ADTV.injEq, Value.IntV.injEq, true_and]
-  constructor
-  · rintro ⟨rfl, h⟩; exact ⟨rfl, by cases h; rfl⟩
-  · rintro ⟨rfl, rfl⟩; exact ⟨rfl, rfl⟩
+  cases K with
+  | IntegerType =>
+    obtain ⟨i, rfl⟩ := hasV_int ha
+    obtain ⟨j, rfl⟩ := hasV_int hb
+    simp [trV, κ]
+  | BooleanType =>
+    obtain ⟨p, rfl⟩ := hasV_bool ha
+    obtain ⟨q, rfl⟩ := hasV_bool hb
+    simp [trV, κ]
+  | RealType =>
+    obtain ⟨p, rfl⟩ := hasV_real ha
+    obtain ⟨q, rfl⟩ := hasV_real hb
+    constructor
+    · intro h
+      simp only [trV, SmtValue.Real.injEq] at h
+      have hpq := Rat.cast_injective h
+      rw [ratOf_num_den, ratOf_num_den] at hpq
+      rw [hpq]
+    · intro h
+      simp only [κ] at h
+      rw [h]
+  | BVType s w =>
+    obtain ⟨x, rfl, -⟩ := hasV_bv ha
+    obtain ⟨y, rfl, -⟩ := hasV_bv hb
+    simp [trV, κ]
+  | ADTType k args =>
+    cases args with
+    | nil =>
+      obtain ⟨c, i, rfl, d, j, fs, hc, hl⟩ := hasV_key hk ha
+      obtain ⟨c', i', rfl, d', j', fs', hc', hl'⟩ := hasV_key hk hb
+      rw [trV_adt_eq hD hc hc' (by simp [hl]) (by simp [hl'])]
+      simp only [κ, List.map_cons, List.map_nil, List.cons.injEq, and_true, trV,
+        Value.ADTV.injEq, Value.IntV.injEq, true_and]
+      constructor
+      · rintro ⟨rfl, h⟩; exact ⟨rfl, by cases h; rfl⟩
+      · rintro ⟨rfl, rfl⟩; exact ⟨rfl, rfl⟩
+    | cons _ _ => exact hk.elim
+  | _ => exact hk.elim
 
-theorem getE_lookK (hD : DataOk D) (hw : WrapData D k) {w d : Value}
-    (hk : HasV D w (.ADTType k [])) : ∀ {es : List MapEntry},
-    (∀ e ∈ es, HasV D (entKey e) (.ADTType k [])) → getE D d w es = lookK w d es
+theorem getE_lookK (hD : DataOk D) {K : Ty} (hkD : MergeKeyD D K) {w d : Value}
+    (hk : HasV D w K) : ∀ {es : List MapEntry},
+    (∀ e ∈ es, HasV D (entKey e) K) → getE D d w es = lookK w d es
   | [], _ => rfl
   | .MapEntry a b :: es, h => by
     simp only [getE, lookK, entKey, entVal]
-    rw [getE_lookK hD hw hk (fun e he => h e (.tail _ he))]
-    have := trV_key_iff hD hw (h _ (.head _)) hk
+    rw [getE_lookK hD hkD hk (fun e he => h e (.tail _ he))]
+    have := trV_key_iff hD hkD (h _ (.head _)) hk
     simp only [entKey] at this
     by_cases hab : κ a = κ w
     · simp [hab, this.mpr hab]
@@ -741,12 +904,11 @@ theorem hasV_merge {xs ys : List MapEntry} {ks : List Value} {d1 : Value} {A B :
   · exact ⟨hks x hx, hasV_lookK hd1 hxs⟩
 
 /-- Whether a key is in a set of the bridge depends only on the SMT value of the set. -/
-theorem set_mem_of_trV (hD : DataOk D) (hw : WrapData D k) {ks ks' : List Value} {u : Value}
-    (hks : ∀ x ∈ ks, HasV D x (.ADTType k [])) (hks' : ∀ x ∈ ks', HasV D x (.ADTType k []))
-    (hu : HasV D u (.ADTType k []))
-    (h : trV D (.SetV (.ADTType k []) ks) = trV D (.SetV (.ADTType k []) ks')) :
+theorem set_mem_of_trV (hD : DataOk D) {K : Ty} (hkD : MergeKeyD D K) {ks ks' : List Value}
+    {u : Value} (hks : ∀ x ∈ ks, HasV D x K) (hks' : ∀ x ∈ ks', HasV D x K) (hu : HasV D u K)
+    (h : trV D (.SetV K ks) = trV D (.SetV K ks')) :
     (∃ x ∈ ks, κ x = κ u) ↔ (∃ x ∈ ks', κ x = κ u) := by
-  have hc : ∀ (l : List Value), (∀ x ∈ l, HasV D x (.ADTType k [])) →
+  have hc : ∀ (l : List Value), (∀ x ∈ l, HasV D x K) →
       ∀ w ∈ trVl D l, __smtx_value_canonical default w = true := by
     intro l hl w hw'
     rw [trVl_eq] at hw'
@@ -758,11 +920,11 @@ theorem set_mem_of_trV (hD : DataOk D) (hw : WrapData D k) {ks ks' : List Value}
   simp only [SmtValue.Boolean.injEq, decide_eq_decide, trVl_eq, List.mem_map] at hl
   constructor
   · rintro ⟨x, hx, hxu⟩
-    obtain ⟨y, hy, hyu⟩ := hl.mp ⟨x, hx, (trV_key_iff hD hw (hks x hx) hu).mpr hxu⟩
-    exact ⟨y, hy, (trV_key_iff hD hw (hks' y hy) hu).mp hyu⟩
+    obtain ⟨y, hy, hyu⟩ := hl.mp ⟨x, hx, (trV_key_iff hD hkD (hks x hx) hu).mpr hxu⟩
+    exact ⟨y, hy, (trV_key_iff hD hkD (hks' y hy) hu).mp hyu⟩
   · rintro ⟨x, hx, hxu⟩
-    obtain ⟨y, hy, hyu⟩ := hl.mpr ⟨x, hx, (trV_key_iff hD hw (hks' x hx) hu).mpr hxu⟩
-    exact ⟨y, hy, (trV_key_iff hD hw (hks y hy) hu).mp hyu⟩
+    obtain ⟨y, hy, hyu⟩ := hl.mpr ⟨x, hx, (trV_key_iff hD hkD (hks' x hx) hu).mpr hxu⟩
+    exact ⟨y, hy, (trV_key_iff hD hkD (hks y hy) hu).mp hyu⟩
 
 /-- The value of a key in a map of the bridge depends only on the SMT value of the map. -/
 theorem map_get_of_trV (hD : DataOk D) {xs xs' : List MapEntry} {d d' u : Value} {A B : Ty}
@@ -774,24 +936,23 @@ theorem map_get_of_trV (hD : DataOk D) {xs xs' : List MapEntry} {d d' u : Value}
   rw [← trV_select hD hA hkA hd hxs u, ← trV_select hD hA hkA hd' hxs' u, h]
 
 /-- The graph that answers the calls of a function of a code, a set and two maps of keys of the
-datatype `k` with the merge answers them with values of its type, the same SMT value for
+type `K` (`MergeKeyD`) with the merge answers them with values of its type, the same SMT value for
 arguments with the same SMT values. -/
-theorem mergeG_ty (hD : DataOk D) (hw : WrapData D k) {G : Graph} {s : Sig} {B : Ty}
+theorem mergeG_ty (hD : DataOk D) {K : Ty} (hkD : MergeKeyD D K) {G : Graph} {s : Sig} {B : Ty}
     (hG : G s.name = some mergeG)
-    (hp : s.params.map Prod.snd = [.IntegerType, .SetType (.ADTType k []),
-      .MapType (.ADTType k []) B, .MapType (.ADTType k []) B])
-    (hr : s.ret = .MapType (.ADTType k []) B) : GraphTy G D s := by
+    (hp : s.params.map Prod.snd = [.IntegerType, .SetType K, .MapType K B, .MapType K B])
+    (hr : s.ret = .MapType K B) : GraphTy G D s := by
   refine ⟨mergeG, hG, ?_⟩
   rw [hp, hr]
   -- the arguments of the types of the parameters
-  have hargs : ∀ vs, List.Forall₂ (HasV D) vs [.IntegerType, .SetType (.ADTType k []),
-      .MapType (.ADTType k []) B, .MapType (.ADTType k []) B] →
+  have hargs : ∀ vs, List.Forall₂ (HasV D) vs [.IntegerType, .SetType K,
+      .MapType K B, .MapType K B] →
       ∃ n b ks xs d1 ys d2, vs = [.IntV n, .SetV b ks,
-        .MapV (.ADTType k []) B xs d1, .MapV (.ADTType k []) B ys d2] ∧ erase b = .ADTType k [] ∧
-        (∀ x ∈ ks, HasV D x (.ADTType k [])) ∧ FragTy D (.ADTType k []) ∧
-        (KeyInf D (.ADTType k []) ∧ EqTy D (.ADTType k []) ∧ EqTy D B) ∧ FragTy D B ∧ HasV D d1 B ∧ HasV D d2 B ∧
-        (∀ e ∈ xs, HasV D (entKey e) (.ADTType k []) ∧ HasV D (entVal e) B) ∧
-        (∀ e ∈ ys, HasV D (entKey e) (.ADTType k []) ∧ HasV D (entVal e) B) := by
+        .MapV K B xs d1, .MapV K B ys d2] ∧ erase b = K ∧
+        (∀ x ∈ ks, HasV D x K) ∧ FragTy D K ∧
+        (KeyInf D K ∧ EqTy D K ∧ EqTy D B) ∧ FragTy D B ∧ HasV D d1 B ∧ HasV D d2 B ∧
+        (∀ e ∈ xs, HasV D (entKey e) K ∧ HasV D (entVal e) B) ∧
+        (∀ e ∈ ys, HasV D (entKey e) K ∧ HasV D (entVal e) B) := by
     intro vs h
     match vs, h with
     | [v0, v1, v2, v3], .cons h0 (.cons h1 (.cons h2 (.cons h3 .nil))) =>
@@ -820,17 +981,17 @@ theorem mergeG_ty (hD : DataOk D) (hw : WrapData D k) {G : Graph} {s : Sig} {B :
   have hy2 := (trV_map_eq hD hfA hkA.1 hd2 hd2' hys hys').mp hy_eq
   refine (trV_map_eq hD hfA hkA.1 hd2 hd2' hm hm').mpr ⟨hy2.1, fun e _ => ?_⟩
   -- the value of a key of the type of the keys in the merges
-  have hval : ∀ u, HasV D u (.ADTType k []) →
+  have hval : ∀ u, HasV D u K →
       trV D (getE D d2 u (takeK xs d1 ks (withoutK ks ys))) =
         trV D (getE D d2' u (takeK xs' d1' ks' (withoutK ks' ys'))) := by
     intro u hu
-    rw [getE_lookK hD hw hu (fun e he => (hm e he).1),
-      getE_lookK hD hw hu (fun e he => (hm' e he).1), lookK_merge, lookK_merge,
-      ← getE_lookK hD hw hu (fun e he => (hxs e he).1),
-      ← getE_lookK hD hw hu (fun e he => (hys e he).1),
-      ← getE_lookK hD hw hu (fun e he => (hxs' e he).1),
-      ← getE_lookK hD hw hu (fun e he => (hys' e he).1)]
-    have hmem := set_mem_of_trV hD hw hks hks' hu
+    rw [getE_lookK hD hkD hu (fun e he => (hm e he).1),
+      getE_lookK hD hkD hu (fun e he => (hm' e he).1), lookK_merge, lookK_merge,
+      ← getE_lookK hD hkD hu (fun e he => (hxs e he).1),
+      ← getE_lookK hD hkD hu (fun e he => (hys e he).1),
+      ← getE_lookK hD hkD hu (fun e he => (hxs' e he).1),
+      ← getE_lookK hD hkD hu (fun e he => (hys' e he).1)]
+    have hmem := set_mem_of_trV hD hkD hks hks' hu
       (by rwa [trV_retag ks hb hfA, trV_retag ks' hb' hfA] at hks_eq)
     by_cases hin : ∃ x ∈ ks, κ x = κ u
     · rw [ite_cond_eq_true _ _ (eq_true hin), ite_cond_eq_true _ _ (eq_true (hmem.mp hin))]
