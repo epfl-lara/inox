@@ -2034,23 +2034,35 @@ def termStepsOf (checked : Checked) (terms : List Term)
           |>.getD false)
       | _ => true
     -- a typing whose result a fact defines, such as that of the rest of a set, is that
-    -- definition rather than true, which Logos reads its source expression as
+    -- definition rather than true, which Logos reads its source expression as, unless the
+    -- clauses of the typing of a set mention it: they hold with the definitions of their symbols
     let tagged := tagDefs.filterMap fun t => match t with
       | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) c) _) => some c
       | _ => none
+    let clauseTags := (checked.applied.zip (checked.tags ++
+        List.replicate (checked.applied.length - checked.tags.length) [])).flatMap
+      fun ((_, cs), ts) => (ts ++ List.replicate (cs.length - ts.length) none).take cs.length
+    let instClauses := instances.1.flatMap (·.2)
+    let setNames := addClauseNames {} ((ruleTerms.zip clauseTags).filterMap fun (t, tag) =>
+      if tag.map (·.1) == some "type-set-type" && instClauses.contains t && !tagDefs.contains t
+      then some t else none)
     let defs := defs.filter fun d => match d with
-      | .Apply (.Apply (.UOp .eq) c) (.Boolean true) => !tagged.contains c
+      | .Apply (.Apply (.UOp .eq) c) (.Boolean true) =>
+        !tagged.contains c ||
+          ((asConst (__eo_to_smt c)).map (setNames.contains ·.1) |>.getD false)
       | _ => true
     let defs := defs ++ tagDefs ++ splitDefs
     -- a constant that a fact `(=> b (= c e))` unfolds and that has a definition other than the
     -- unrolling of a typing, `(ite (is C x) (and tp …) true)`, is that definition, where it can
     -- be a step, and may be true otherwise; a then-branch of only `true` conjuncts is no such
     -- unrolling, and one with a conjunct `(ite g e false)`, the refinement of a call under its
-    -- precondition, is the call's, which a fact unfolds rather than the definition
+    -- precondition, is the call's, which a fact unfolds rather than the definition, as is one
+    -- that is an implication `(=> w e)`, a refinement under a choice, as in the typing of a pi
     let defd (c : Term) : Bool := defs.any fun d => match d with
       | .Apply (.Apply (.UOp .eq) v) rhs@(.Apply (.Apply (.Apply (.UOp .ite) _) th) (.Boolean true)) =>
         v == c && (typingCall.mentions rhs ||
-          (!(symbolsOnly th && hasConstConj th) && !guardedCallConj th))
+          (!(symbolsOnly th && hasConstConj th) && !guardedCallConj th &&
+            !(match th with | .Apply (.Apply (.UOp .imp) _) _ => true | _ => false)))
       | .Apply (.Apply (.UOp .eq) v) _ => v == c
       | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) v) _) => v == c
       | _ => false
