@@ -57,6 +57,7 @@ inductive KE (D : Id → Prop) (Ta : Id → List Ty) : EK → Ty → Prop where
   | bv {s : Bool} {w : Int} (hw : 0 < w) : KE D Ta (.prim (.bv s w)) (.BVType s w)
   | data {s : Id} (h : D s) (hg : Inox.Local.tysGround (Ta s) = true) :
       KE D Ta (.data s) (.ADTType s (Ta s))
+  | set {e : EK} {U : Ty} (h : KE D Ta e U) : KE D Ta (.set e) (.SetType U)
   | ref {e : EK} {U : Ty} {x : Id} {p : Expr} (h : KE D Ta e U) :
       KE D Ta e (.RefinementType x U p)
 
@@ -818,6 +819,15 @@ theorem typed_map {env : Env} {r : Value} {U W : Ty} (h : Typed O Ps env r (.Map
       ht'.2.2.1, ht'.2.2.2, ht])
   exact ⟨A, B, xs, d, rfl, ⟨hwd, ht'.2.1⟩, typed_entries hO hwm ht'.2.2.1⟩
 
+omit hO in
+theorem pw_exists {R : Value → Value → Prop} : ∀ {xs : List Value},
+    (∀ x ∈ xs, ∃ x', R x x') → ∃ zs, Pw R xs zs
+  | [], _ => ⟨[], trivial⟩
+  | x :: xs, h => by
+    obtain ⟨x', hx⟩ := h x (.head _)
+    obtain ⟨zs, hz⟩ := pw_exists (fun y hy => h y (.tail _ hy))
+    exact ⟨x' :: zs, hx, hz⟩
+
 /-- A typed element of a type of the kind `e` is of that kind and has a lowering. -/
 theorem typed_elem {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty}
     (hF : FunTys Tg) (hA : CodesAll C) (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D Ta) :
@@ -845,16 +855,12 @@ theorem typed_elem {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : I
     obtain ⟨hh, r', hr⟩ := typed_plain hO hF hA hTW hD (er_noS _)
       (.data hs (tsubsts_noS _) hg) h
     exact ⟨hh, r', hr⟩
+  | _, _, .set he, r, h => by
+    obtain ⟨A, xs, rfl, hxs⟩ := typed_set hO h
+    have hx := fun x hx => typed_elem hF hA hTW hD he (hxs x hx)
+    obtain ⟨zs, hz⟩ := pw_exists (fun x hx' => (hx x hx').2)
+    exact ⟨.mset fun x hx' => (hx x hx').1, .SetV A zs, pw_pm hz⟩
   | _, _, .ref he, r, h => typed_elem hF hA hTW hD he (typed_refinement hO h).1
-
-omit hO in
-theorem pw_exists {R : Value → Value → Prop} : ∀ {xs : List Value},
-    (∀ x ∈ xs, ∃ x', R x x') → ∃ zs, Pw R xs zs
-  | [], _ => ⟨[], trivial⟩
-  | x :: xs, h => by
-    obtain ⟨x', hx⟩ := h x (.head _)
-    obtain ⟨zs, hz⟩ := pw_exists (fun y hy => h y (.tail _ hy))
-    exact ⟨x' :: zs, hx, hz⟩
 
 omit hO in
 theorem pwE_exists {Rk Rw : Value → Value → Prop} : ∀ {xs : List MapEntry},

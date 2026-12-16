@@ -1296,38 +1296,6 @@ def EqOn (O : Oracle) (Ps P : Program) (R : Value → Value → Prop) : Prop :=
   ∀ {fuel : Int} {a a' b b' : Value}, R a a' → R b b' →
     ∃ r : Bool, O.value_eq Ps fuel a b = .Ok r ∧ O.value_eq P fuel a' b' = .Ok r
 
-/-- Values of a kind of elements whose equality is kept are equal in the input where what they
-are lowered to are equal in the lowered program. -/
-theorem vh_eq {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → Option Id} {C : Codes}
-    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
-    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
-    (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none)
-    (hne : ∀ c, sort_equality P c = none) {e : EK} (hok : e.ok E = true) :
-    EqOn O Ps P (VH T Cd K C e) := by
-  intro fuel a a' b b' ha hb
-  cases e with
-  | prim p =>
-    obtain ⟨-, hpa, rfl⟩ := ha
-    obtain ⟨-, hpb, rfl⟩ := hb
-    exact ⟨_, ofV_veq hO hpa hpb, ofV_veq hO hpa hpb⟩
-  | wrap c =>
-    obtain ⟨-, i, tpa, rfl, rfl⟩ := ha
-    obtain ⟨-, j, tpb, rfl, rfl⟩ := hb
-    refine ⟨decide (i = j), by rw [hO.value_eq]; simp, ?_⟩
-    rw [hO.value_eq]
-    simp only [hne c, dite_true]
-    rw [hO.values_eq]
-    simp only []
-    rw [hO.value_eq]
-    by_cases hij : i = j
-    · subst hij
-      simp [hO.values_eq]
-    · simp [hij]
-  | data s =>
-    exact vr_eq (fuel := fuel) hO hK hE (hs s hok) hne (sizeOf a + 1) (Nat.lt_succ_self _) (k := .data s) hok
-      ha.1 hb.1 ha.2 hb.2
-
 /-- `R` relates values without closures, which sets keep without comparing them. -/
 def NoClo (R : Value → Value → Prop) : Prop :=
   ∀ {a a' : Value}, R a a' → has_closure a = false ∧ has_closure a' = false
@@ -1393,6 +1361,13 @@ theorem vh_no_closure {T : Id → Option (Id × List Ty × List LK)} {Cd : Id �
   | data s =>
     exact ⟨has_no_closure hE hk (by simpa [EK.lk, eqK, eqKind, EK.ok] using hok),
       vr_no_closure hv⟩
+  | set _ =>
+    cases a with
+    | SetV _ _ =>
+      cases a' with
+      | SetV _ _ => exact ⟨rfl, rfl⟩
+      | _ => simp [VE] at hv
+    | _ => simp [VE] at hv
 
 /-- A value that is lowered as an element of its kind is lowered as a value of that kind. -/
 theorem ve_vk {K : Id → Option Id} {C : Codes} {e : EK} {v v' : Value} (h : VE K C e v v') :
@@ -1401,6 +1376,7 @@ theorem ve_vk {K : Id → Option Id} {C : Codes} {e : EK} {v v' : Value} (h : VE
   | prim p => obtain ⟨hp, rfl⟩ := h; cases p <;> exact .prim (ofV_prim hp)
   | wrap c => exact h
   | data s => exact h
+  | set _ => cases v <;> cases v' <;> exact h
 
 theorem lk_ve {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
     {K : Id → Option Id} {C : Codes} {e : EK} {v v' : Value}
@@ -1411,6 +1387,7 @@ theorem lk_ve {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value 
     cases p <;> exact ⟨hp, vr_prim h (ofV_prim hp)⟩
   | wrap c => exact h
   | data s => exact h
+  | set _ => cases v <;> cases v' <;> exact h
 
 /-- A value of a kind of elements that is lowered as a value of that kind is related as the
 elements are. -/
@@ -1858,39 +1835,6 @@ theorem vrs_close {O : Oracle} (hO : O.Sound) {Ps : Program} {K : Id → Option 
         (vrs_close hO hE hs n (by simp at hn; omega) hk.2 hr1 hr2 (.inr (hh he).2) rs2)
 end
 
-/-- A value of a kind of elements whose equality is kept, that the equality of the input finds
-equal to a value that is lowered, is lowered to the same value. -/
-theorem vh_close {O : Oracle} (hO : O.Sound) {Ps : Program} {K : Id → Option Id} {C : Codes}
-    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
-    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
-    (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none) {e : EK} (hok : e.ok E = true)
-    {x y y' : Value} (hx : Has T Cd e.lk x)
-    (he : O.value_eq Ps fuel x y = .Ok true ∨ O.value_eq Ps fuel y x = .Ok true)
-    (hy : VH T Cd K C e y y') : VH T Cd K C e x y' := by
-  refine ⟨hx, ?_⟩
-  cases e with
-  | prim p =>
-    obtain ⟨-, hpy, hyy⟩ := hy
-    have hpx := has_pk hx (ek_pk p)
-    have : x = y := by
-      rcases he with he | he
-      · rw [ofV_veq hO hpx hpy] at he; simpa using he
-      · rw [ofV_veq hO hpy hpx] at he; exact (by simpa using he : y = x).symm
-    exact ⟨hpx, hyy.trans this.symm⟩
-  | wrap c =>
-    obtain ⟨-, i, tps, rfl, rfl⟩ := hy
-    cases hx with
-    | wrap j =>
-    have : j = i := by
-      rcases he with he | he
-      · exact Value.IntV.inj (veq_prim hO rfl he)
-      · exact (Value.IntV.inj (veq_prim hO rfl he)).symm
-    subst this
-    exact ⟨j, tps, rfl, rfl⟩
-  | data s =>
-    exact vr_close hO hE (hs s hok) (sizeOf x + 1) (Nat.lt_succ_self _) (k := .data s) hok
-      hx hy.1 he hy.2
-
 end
 
 /-- Elements of a kind that are lowered member by member are related member by member as the
@@ -2262,6 +2206,177 @@ theorem seteq_pm {O : Oracle} (hO : O.Sound) {Ps P : Program}
   rw [hO.value_eq, hO.value_eq (P := P)]
   simp only []
   rw [subset_pm hO hq hx hy, subset_pm hO hq hy hx]
+
+section
+open Classical
+
+/-- Values of a kind of elements whose equality is kept are equal in the input where what they
+are lowered to are equal in the lowered program. -/
+theorem vh_eq {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → Option Id} {C : Codes}
+    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
+    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
+    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+    (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none)
+    (hne : ∀ c, sort_equality P c = none) {e : EK} (hok : e.ok E = true) :
+    EqOn O Ps P (VH T Cd K C e) := by
+  induction e with
+  | prim p =>
+    intro fuel a a' b b' ha hb
+    obtain ⟨-, hpa, rfl⟩ := ha
+    obtain ⟨-, hpb, rfl⟩ := hb
+    exact ⟨_, ofV_veq hO hpa hpb, ofV_veq hO hpa hpb⟩
+  | wrap c =>
+    intro fuel a a' b b' ha hb
+    obtain ⟨-, i, tpa, rfl, rfl⟩ := ha
+    obtain ⟨-, j, tpb, rfl, rfl⟩ := hb
+    refine ⟨decide (i = j), by rw [hO.value_eq]; simp, ?_⟩
+    rw [hO.value_eq]
+    simp only [hne c, dite_true]
+    rw [hO.values_eq]
+    simp only []
+    rw [hO.value_eq]
+    by_cases hij : i = j
+    · subst hij
+      simp [hO.values_eq]
+    · simp [hij]
+  | data s =>
+    intro fuel a a' b b' ha hb
+    exact vr_eq (fuel := fuel) hO hK hE (hs s hok) hne (sizeOf a + 1) (Nat.lt_succ_self _) (k := .data s) hok
+      ha.1 hb.1 ha.2 hb.2
+  | set e ih =>
+    intro fuel a a' b b' ha hb
+    have ih' : EqOn O Ps P (VH T Cd K C e) := ih hok
+    obtain ⟨hka, hva⟩ := ha
+    obtain ⟨hkb, hvb⟩ := hb
+    cases hka with
+    | @mset _ A xs hxs =>
+    cases hkb with
+    | @mset _ B ys hys =>
+    cases a' with
+    | SetV A' xs' =>
+      cases b' with
+      | SetV B' ys' =>
+        have px := pm_vh hxs hva
+        have py := pm_vh hys hvb
+        have hc1 : ∀ x ∈ xs, O.set_contains Ps fuel ys x =
+            .Ok (decide (∃ y ∈ ys, O.value_eq Ps fuel y x = .Ok true)) := fun x hx =>
+          contains_ok hO (fun y hy =>
+            let ⟨_, _, ry⟩ := py.1 y hy
+            let ⟨_, _, rx⟩ := px.1 x hx
+            let ⟨q, e1, _⟩ := ih' ry rx
+            ⟨q, e1⟩)
+        have hc2 : ∀ y ∈ ys, O.set_contains Ps fuel xs y =
+            .Ok (decide (∃ x ∈ xs, O.value_eq Ps fuel x y = .Ok true)) := fun y hy =>
+          contains_ok hO (fun x hx =>
+            let ⟨_, _, rx⟩ := px.1 x hx
+            let ⟨_, _, ry⟩ := py.1 y hy
+            let ⟨q, e1, _⟩ := ih' rx ry
+            ⟨q, e1⟩)
+        let f1 : Value → Bool := fun x => decide (∃ y ∈ ys, O.value_eq Ps fuel y x = .Ok true)
+        let f2 : Value → Bool := fun y => decide (∃ x ∈ xs, O.value_eq Ps fuel x y = .Ok true)
+        have hsub1 : O.subset Ps fuel xs ys = .Ok (xs.all f1) := subset_ok hO hc1
+        have hsub2 : O.subset Ps fuel ys xs = .Ok (ys.all f2) := subset_ok hO hc2
+        have hveq : O.value_eq Ps fuel (.SetV A xs) (.SetV B ys) =
+            .Ok (if xs.all f1 = true then ys.all f2 else false) := by
+          rw [hO.value_eq]
+          simp only [hsub1]
+          split
+          · exact hsub2
+          · rfl
+        exact ⟨_, hveq, (seteq_pm (Ps := Ps) (P := P) hO ih' px py).symm.trans hveq⟩
+      | _ => simp [VE] at hvb
+    | _ => simp [VE] at hva
+
+theorem mem_subset_true {O : Oracle} (hO : O.Sound) {P : Program} {ys : List Value} :
+    ∀ {xs : List Value}, O.subset P fuel xs ys = .Ok true →
+      ∀ x ∈ xs, O.set_contains P fuel ys x = .Ok true
+  | [], _, x, hx => by cases hx
+  | a :: as, h, x, hx => by
+    rw [hO.subset] at h
+    simp only [] at h
+    split at h
+    · next b hb =>
+      by_cases hbt : b = true
+      · subst hbt
+        simp only [dite_true] at h
+        rcases List.mem_cons.mp hx with rfl | hx
+        · exact hb
+        · exact mem_subset_true hO h x hx
+      · simp [hbt] at h
+    all_goals cases h
+
+theorem set_veq_subset {O : Oracle} (hO : O.Sound) {P : Program} {A B : Ty} {xs ys : List Value}
+    (h : O.value_eq P fuel (.SetV A xs) (.SetV B ys) = .Ok true) :
+    O.subset P fuel xs ys = .Ok true ∧ O.subset P fuel ys xs = .Ok true := by
+  rw [hO.value_eq] at h
+  simp only [] at h
+  split at h
+  · next b hb =>
+    by_cases hbt : b = true
+    · subst hbt; simp only [dite_true] at h; exact ⟨hb, h⟩
+    · simp [hbt] at h
+  all_goals cases h
+
+/-- A value of a kind of elements whose equality is kept, that the equality of the input finds
+equal to a value that is lowered, is lowered to the same value. -/
+theorem vh_close {O : Oracle} (hO : O.Sound) {Ps : Program} {K : Id → Option Id} {C : Codes}
+    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
+    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+    (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none) {e : EK} (hok : e.ok E = true)
+    {x y y' : Value} (hx : Has T Cd e.lk x)
+    (he : O.value_eq Ps fuel x y = .Ok true ∨ O.value_eq Ps fuel y x = .Ok true)
+    (hy : VH T Cd K C e y y') : VH T Cd K C e x y' := by
+  revert hx he hy
+  induction e generalizing x y y' with
+  | prim p =>
+    intro hx he hy
+    refine ⟨hx, ?_⟩
+    obtain ⟨-, hpy, hyy⟩ := hy
+    have hpx := has_pk hx (ek_pk p)
+    have : x = y := by
+      rcases he with he | he
+      · rw [ofV_veq hO hpx hpy] at he; simpa using he
+      · rw [ofV_veq hO hpy hpx] at he; exact (by simpa using he : y = x).symm
+    exact ⟨hpx, hyy.trans this.symm⟩
+  | wrap c =>
+    intro hx he hy
+    refine ⟨hx, ?_⟩
+    obtain ⟨-, i, tps, rfl, rfl⟩ := hy
+    cases hx with
+    | wrap j =>
+    have : j = i := by
+      rcases he with he | he
+      · exact Value.IntV.inj (veq_prim hO rfl he)
+      · exact (Value.IntV.inj (veq_prim hO rfl he)).symm
+    subst this
+    exact ⟨j, tps, rfl, rfl⟩
+  | data s =>
+    intro hx he hy
+    exact ⟨hx, vr_close hO hE (hs s hok) (sizeOf x + 1) (Nat.lt_succ_self _) (k := .data s) hok
+      hx hy.1 he hy.2⟩
+  | set e ih =>
+    intro hx he hy
+    cases hx with
+    | @mset _ A xs hxs =>
+    obtain ⟨hky, hvy⟩ := hy
+    cases hky with
+    | @mset _ B ys hys =>
+    cases y' with
+    | SetV B' ys' =>
+      have hsub : O.subset Ps fuel xs ys = .Ok true ∧ O.subset Ps fuel ys xs = .Ok true := by
+        rcases he with he | he
+        · exact set_veq_subset hO he
+        · exact (set_veq_subset hO he).symm
+      refine ⟨.mset hxs, fun a ha => ?_, fun b' hb' => ?_⟩
+      · obtain ⟨b, hb, hba⟩ := contains_true hO (mem_subset_true hO hsub.1 a ha)
+        obtain ⟨b', hb', rbb'⟩ := hvy.1 b hb
+        exact ⟨b', hb', (ih hok (hxs a ha) (.inr hba) ⟨hys b hb, rbb'⟩).2⟩
+      · obtain ⟨b, hb, rbb'⟩ := hvy.2 b' hb'
+        obtain ⟨a, ha, hab⟩ := contains_true hO (mem_subset_true hO hsub.2 b hb)
+        exact ⟨a, ha, (ih hok (hxs a ha) (.inl hab) ⟨hys b hb, rbb'⟩).2⟩
+    | _ => simp [VE] at hvy
+
+end
 
 /-- A set of `L` with more elements added is a set of `L` and of these. -/
 theorem setOf_extend {O : Oracle} {P : Program} {xs ys L M : List Value} (h1 : SetOf O P fuel xs L)

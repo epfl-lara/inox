@@ -1930,27 +1930,77 @@ abbrev DataHas (cd : Value → Int) (Tk : Id → Option (Id × List Ty × List L
 
 theorem ekOf_ve {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
     {K : Id → Option Id} {C : Codes} {cs : List Constructor} {ss : List ADTSort}
-    {τ : List (Id × Id)} {ds : Id → Bool} {A : Ty} (hD : DataHas cd Tk Cd K C cs ss ds)
-    {e : EK} (he : ekOf τ ds A = some e) {x : Value} (hx : OfTy cs ss A x) :
-    HE Tk Cd e x ∧ VE K C e x (lowE cd K e x) := by
-  cases A with
-  | IntegerType => cases he; cases hx; exact ⟨.int _, ⟨_, rfl⟩, rfl⟩
-  | BooleanType => cases he; cases hx; exact ⟨.bool _, ⟨_, rfl⟩, rfl⟩
-  | TypeParameter a =>
+    {τ : List (Id × Id)} {ds : Id → Bool} :
+    ∀ {A : Ty}, DataHas cd Tk Cd K C cs ss ds →
+    ∀ {e : EK}, ekOf τ ds A = some e → ∀ {x : Value}, OfTy cs ss A x →
+    HE Tk Cd e x ∧ VE K C e x (lowE cd K e x)
+  | .IntegerType, _, _, he, _, hx => by cases he; cases hx; exact ⟨.int _, ⟨_, rfl⟩, rfl⟩
+  | .BooleanType, _, _, he, _, hx => by cases he; cases hx; exact ⟨.bool _, ⟨_, rfl⟩, rfl⟩
+  | .TypeParameter _, _, _, he, _, hx => by
     obtain ⟨c, -, rfl⟩ := Option.map_eq_some_iff.mp he
     cases hx with
     | tparam _ i => exact ⟨.wrap i, i, [], rfl, rfl⟩
-  | ADTType s Us =>
+  | .ADTType s Us, hD, _, he, _, hx => by
     cases Us with
     | nil =>
       simp only [ekOf] at he
       split at he
       · next hds =>
         cases he
-        exact hD s hds x hx
+        exact hD s hds _ hx
       · cases he
     | cons _ _ => simp [ekOf] at he
-  | _ => simp [ekOf] at he
+  | .SetType A, hD, _, he, _, hx => by
+    obtain ⟨e', he', rfl⟩ := Option.map_eq_some_iff.mp he
+    cases hx with
+    | @set _ A' xs hall =>
+      refine ⟨.mset fun y hy => (ekOf_ve hD he' (hall y hy)).1,
+        fun y hy => ⟨lowE cd K e' y, List.mem_map.mpr ⟨y, hy, rfl⟩, (ekOf_ve hD he' (hall y hy)).2⟩,
+        fun y' hy' => let ⟨y, hy, heq⟩ := List.mem_map.mp hy'; ⟨y, hy, heq ▸ (ekOf_ve hD he' (hall y hy)).2⟩⟩
+  | .UnitType, _, _, he, _, _ | .CharType, _, _, he, _, _ | .RealType, _, _, he, _, _
+  | .StringType, _, _, he, _, _ | .BVType _ _, _, _, he, _, _ | .FPType _ _, _, _, he, _, _
+  | .RoundingModeType, _, _, he, _, _ | .TupleType _, _, _, he, _, _ | .BagType _, _, _, he, _, _
+  | .MapType _ _, _, _, he, _, _ | .FunctionType _ _, _, _, he, _, _
+  | .RefinementType _ _ _, _, _, he, _, _ | .PropType, _, _, he, _, _
+  | .PiType _ _, _, _, he, _, _ | .SigmaType _ _, _, _, he, _, _ => by simp [ekOf] at he
+
+theorem ekOf_veT {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → Option Id} {C : Codes} {cs : List Constructor} {ss : List ADTSort}
+    {τ τs : List (Id × Id)} {ds : Id → Bool} {M : List (Ty × Id)} :
+    ∀ {A : Ty}, DataHas cd Tk Cd K C cs ss ds →
+    ∀ {e : EK}, ekOf τ ds A = some e → ∀ {x : Value}, OfTy cs ss A x →
+    HE Tk Cd e x ∧ VE K C e x (lowET cd K τs M e A x)
+  | .IntegerType, _, _, he, _, hx => by cases he; cases hx; exact ⟨.int _, ⟨_, rfl⟩, rfl⟩
+  | .BooleanType, _, _, he, _, hx => by cases he; cases hx; exact ⟨.bool _, ⟨_, rfl⟩, rfl⟩
+  | .TypeParameter _, _, _, he, _, hx => by
+    obtain ⟨c, -, rfl⟩ := Option.map_eq_some_iff.mp he
+    cases hx with
+    | tparam _ i => exact ⟨.wrap i, i, [], rfl, rfl⟩
+  | .ADTType s Us, hD, _, he, _, hx => by
+    cases Us with
+    | nil =>
+      simp only [ekOf] at he
+      split at he
+      · next hds =>
+        cases he
+        exact hD s hds _ hx
+      · cases he
+    | cons _ _ => simp [ekOf] at he
+  | .SetType A, hD, _, he, _, hx => by
+    obtain ⟨e', he', rfl⟩ := Option.map_eq_some_iff.mp he
+    cases hx with
+    | @set _ A' xs hall =>
+      refine ⟨.mset fun y hy => (ekOf_veT (τs := τs) (M := M) hD he' (hall y hy)).1,
+        fun y hy => ⟨lowET cd K τs M e' A y, List.mem_map.mpr ⟨y, hy, rfl⟩,
+          (ekOf_veT (τs := τs) (M := M) hD he' (hall y hy)).2⟩,
+        fun y' hy' => let ⟨y, hy, heq⟩ := List.mem_map.mp hy';
+          ⟨y, hy, heq ▸ (ekOf_veT (τs := τs) (M := M) hD he' (hall y hy)).2⟩⟩
+  | .UnitType, _, _, he, _, _ | .CharType, _, _, he, _, _ | .RealType, _, _, he, _, _
+  | .StringType, _, _, he, _, _ | .BVType _ _, _, _, he, _, _ | .FPType _ _, _, _, he, _, _
+  | .RoundingModeType, _, _, he, _, _ | .TupleType _, _, _, he, _, _ | .BagType _, _, _, he, _, _
+  | .MapType _ _, _, _, he, _, _ | .FunctionType _ _, _, _, he, _, _
+  | .RefinementType _ _ _, _, _, he, _, _ | .PropType, _, _, he, _, _
+  | .PiType _ _, _, _, he, _, _ | .SigmaType _ _, _, _, he, _, _ => by simp [ekOf] at he
 
 theorem ekOf_ves {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
     {K : Id → Option Id} {C : Codes} {cs : List Constructor} {ss : List ADTSort}
@@ -1960,6 +2010,17 @@ theorem ekOf_ves {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Va
   | [], _ => trivial
   | x :: xs, h =>
     ⟨(ekOf_ve hD he (h x (.head _))).2, ekOf_ves hD he fun y hy => h y (.tail _ hy)⟩
+
+theorem ekOf_vesT {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → Option Id} {C : Codes} {cs : List Constructor} {ss : List ADTSort}
+    {τ τs : List (Id × Id)} {ds : Id → Bool} {M : List (Ty × Id)} {A : Ty}
+    (hD : DataHas cd Tk Cd K C cs ss ds) {e : EK}
+    (he : ekOf τ ds A = some e) :
+    ∀ {xs : List Value}, (∀ x ∈ xs, OfTy cs ss A x) →
+      VEs K C e xs (xs.map (lowET cd K τs M e A))
+  | [], _ => trivial
+  | x :: xs, h =>
+    ⟨(ekOf_veT hD he (h x (.head _))).2, ekOf_vesT hD he fun y hy => h y (.tail _ hy)⟩
 
 theorem ekOf_ventries {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
     {K : Id → Option Id} {C : Codes} {cs : List Constructor}
@@ -1973,6 +2034,20 @@ theorem ekOf_ventries {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id �
   | .MapEntry a b :: es, h1, h2 =>
     ⟨(ekOf_ve hD hk (h1 a b (.head _))).2, (ekOf_ve hD hw (h2 a b (.head _))).2,
       ekOf_ventries hD hk hw (fun a' b' hm => h1 a' b' (.tail _ hm))
+        (fun a' b' hm => h2 a' b' (.tail _ hm))⟩
+
+theorem ekOf_ventriesT {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → Option Id} {C : Codes} {cs : List Constructor}
+    {ss : List ADTSort} {τ τs : List (Id × Id)} {ds : Id → Bool} {M : List (Ty × Id)} {A B : Ty}
+    (hD : DataHas cd Tk Cd K C cs ss ds)
+    {k w : EK} (hk : ekOf τ ds A = some k) (hw : ekOf τ ds B = some w) :
+    ∀ {es : List MapEntry}, (∀ a b, MapEntry.MapEntry a b ∈ es → OfTy cs ss A a) →
+      (∀ a b, MapEntry.MapEntry a b ∈ es → OfTy cs ss B b) →
+      VEntries K C k w es (es.map (lowEntryT cd K τs M k w A B))
+  | [], _, _ => trivial
+  | .MapEntry a b :: es, h1, h2 =>
+    ⟨(ekOf_veT hD hk (h1 a b (.head _))).2, (ekOf_veT hD hw (h2 a b (.head _))).2,
+      ekOf_ventriesT hD hk hw (fun a' b' hm => h1 a' b' (.tail _ hm))
         (fun a' b' hm => h2 a' b' (.tail _ hm))⟩
 
 /-- A variable of the input of a set or a map of elements of `ekOf` has the kind of its type,
@@ -1989,10 +2064,10 @@ theorem sm_env {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Valu
     | @set _ A' xs h =>
       refine ⟨.set fun x hx => (ekOf_ve hD he (h x hx)).1, ?_⟩
       have hq : lowerQ cd K τ τs ds M (.SetType A) (.SetV A' xs) =
-          .SetV (lowTy τs M A) (xs.map (lowE cd K e)) := by
+          .SetV (lowTy τs M A) (xs.map (lowET cd K τs M e A)) := by
         unfold lowerQ; simp [smKind, he]
       rw [hq]
-      exact ekOf_ves hD he h
+      exact ekOf_vesT hD he h
   | MapType A B =>
     simp only [smKind] at hs
     split at hs
@@ -2004,19 +2079,46 @@ theorem sm_env {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Valu
           (fun a b hm => (ekOf_ve hD hw (h2 a b hm)).1)
           (ekOf_ve hD hw hd).1, ?_⟩
         have hq : lowerQ cd K τ τs ds M (.MapType A B) (.MapV A' B' es d) =
-            .MapV (lowTy τs M A) (lowTy τs M B) (es.map (lowEntry cd K kk ww)) (lowE cd K ww d) := by
+            .MapV (lowTy τs M A) (lowTy τs M B) (es.map (lowEntryT cd K τs M kk ww A B))
+              (lowET cd K τs M ww B d) := by
           unfold lowerQ; simp [smKind, hk, hw]
         rw [hq]
-        exact ⟨ekOf_ventries hD hk hw h1 h2, (ekOf_ve hD hw hd).2⟩
+        exact ⟨ekOf_ventriesT hD hk hw h1 h2, (ekOf_veT hD hw hd).2⟩
     · cases hs
   | _ => simp [smKind] at hs
 
-theorem ek_frag {D : List Data} {τ τs : List (Id × Id)} {M : List (Ty × Id)} {A : Ty}
-    (hok : ekTyOk D τ τs M A = true) : FragTy D (lowTy τs M A) := by
-  cases A with
-  | IntegerType => trivial
-  | BooleanType => trivial
-  | TypeParameter a =>
+theorem ek_eqTy {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {M : List (Ty × Id)} :
+    ∀ {A : Ty}, ekTyOk D τ τs M A = true → EqTy D (lowTy τs M A)
+  | .IntegerType, _ => ⟨trivial, .inl trivial⟩
+  | .BooleanType, _ => ⟨trivial, .inl trivial⟩
+  | .TypeParameter _, hok => by
+    simp only [ekTyOk] at hok
+    split at hok
+    · next c s hc hs =>
+      simp only [Bool.and_eq_true, List.contains_iff_mem] at hok
+      simp only [lowTy, hs]
+      exact ⟨trivial, .inr ⟨hF, hok.2⟩⟩
+    · cases hok
+  | .ADTType s Us, hok => by
+    cases Us with
+    | nil =>
+      simp only [ekTyOk, Bool.and_eq_true, List.contains_iff_mem] at hok
+      simp only [lowTy]
+      exact ⟨trivial, .inr ⟨hF, hok.2⟩⟩
+    | cons _ _ => simp [ekTyOk] at hok
+  | .SetType A, hok =>
+    let ih := ek_eqTy hF (A := A) hok
+    ⟨ih.1, ih.2⟩
+  | .UnitType, hok | .CharType, hok | .RealType, hok | .StringType, hok | .BVType _ _, hok
+  | .FPType _ _, hok | .RoundingModeType, hok | .TupleType _, hok | .BagType _, hok
+  | .MapType _ _, hok | .FunctionType _ _, hok | .RefinementType _ _ _, hok
+  | .PropType, hok | .PiType _ _, hok | .SigmaType _ _, hok => by simp [ekTyOk] at hok
+
+theorem ek_frag {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {M : List (Ty × Id)} :
+    ∀ {A : Ty}, ekTyOk D τ τs M A = true → FragTy D (lowTy τs M A)
+  | .IntegerType, _ => trivial
+  | .BooleanType, _ => trivial
+  | .TypeParameter _, hok => by
     simp only [ekTyOk] at hok
     split at hok
     · next c s hc hs =>
@@ -2024,24 +2126,27 @@ theorem ek_frag {D : List Data} {τ τs : List (Id × Id)} {M : List (Ty × Id)}
       simp only [lowTy, hs, FragTy]
       exact hok.1.2
     · cases hok
-  | ADTType s Us =>
+  | .ADTType _ Us, hok => by
     cases Us with
     | nil =>
       simp only [ekTyOk, Bool.and_eq_true] at hok
       simp only [lowTy, FragTy]; exact hok.1
     | cons _ _ => simp [ekTyOk] at hok
-  | _ => simp [ekTyOk] at hok
+  | .SetType A, hok => ⟨ek_frag hF hok, .inl (ek_eqTy hF hok)⟩
+  | .UnitType, hok | .CharType, hok | .RealType, hok | .StringType, hok | .BVType _ _, hok
+  | .FPType _ _, hok | .RoundingModeType, hok | .TupleType _, hok | .BagType _, hok
+  | .MapType _ _, hok | .FunctionType _ _, hok | .RefinementType _ _ _, hok
+  | .PropType, hok | .PiType _ _, hok | .SigmaType _ _, hok => by simp [ekTyOk] at hok
 
-theorem ek_hasV {D : List Data} {τ τs : List (Id × Id)} {ds : Id → Bool} {M : List (Ty × Id)}
-    {K : Id → Option Id} {A : Ty} {e : EK} {cs : List Constructor} {ss : List ADTSort}
+theorem ek_hasV {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {ds : Id → Bool} {M : List (Ty × Id)}
+    {K : Id → Option Id} {cs : List Constructor} {ss : List ADTSort}
     (hD : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x →
-      HasV D (lowerV cd K x) (.ADTType (lowData M s) []))
-    (hok : ekTyOk D τ τs M A = true) (he : ekOf τ ds A = some e) {x : Value}
-    (hx : OfTy cs ss A x) : HasV D (lowE cd K e x) (lowTy τs M A) := by
-  cases A with
-  | IntegerType => cases he; cases hx; trivial
-  | BooleanType => cases he; cases hx; trivial
-  | TypeParameter a =>
+      HasV D (lowerV cd K x) (.ADTType (lowData M s) [])) :
+    ∀ {A : Ty} {e : EK}, ekTyOk D τ τs M A = true → ekOf τ ds A = some e → ∀ {x : Value},
+    OfTy cs ss A x → HasV D (lowET cd K τs M e A x) (lowTy τs M A)
+  | .IntegerType, _, _, he, _, hx => by cases he; cases hx; trivial
+  | .BooleanType, _, _, he, _, hx => by cases he; cases hx; trivial
+  | .TypeParameter _, _, hok, he, _, hx => by
     simp only [ekTyOk] at hok
     split at hok
     · next c s hc hs =>
@@ -2050,42 +2155,34 @@ theorem ek_hasV {D : List Data} {τ τs : List (Id × Id)} {ds : Id → Bool} {M
       subst he
       cases hx with
       | tparam _ i =>
-        simp only [lowE, wrapE, lowTy, hs]
+        simp only [lowET, lowE, wrapE, lowTy, hs]
         exact wrapOk_hasV hok.1.1 i
     · cases hok
-  | ADTType s Us =>
+  | .ADTType s Us, _, _, he, _, hx => by
     cases Us with
     | nil =>
       simp only [ekOf] at he
       split at he
       · next hds =>
         cases he
-        exact hD s hds x hx
+        exact hD s hds _ hx
       · cases he
     | cons _ _ => simp [ekOf] at he
-  | _ => simp [ekOf] at he
-
-theorem ek_eqTy {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {M : List (Ty × Id)}
-    {A : Ty} (hok : ekTyOk D τ τs M A = true) : EqTy D (lowTy τs M A) := by
-  cases A with
-  | IntegerType => exact ⟨trivial, .inl trivial⟩
-  | BooleanType => exact ⟨trivial, .inl trivial⟩
-  | TypeParameter a =>
-    simp only [ekTyOk] at hok
-    split at hok
-    · next c s hc hs =>
-      simp only [Bool.and_eq_true, List.contains_iff_mem] at hok
-      simp only [lowTy, hs]
-      exact ⟨trivial, .inr ⟨hF, hok.2⟩⟩
-    · cases hok
-  | ADTType s Us =>
-    cases Us with
-    | nil =>
-      simp only [ekTyOk, Bool.and_eq_true, List.contains_iff_mem] at hok
-      simp only [lowTy]
-      exact ⟨trivial, .inr ⟨hF, hok.2⟩⟩
-    | cons _ _ => simp [ekTyOk] at hok
-  | _ => simp [ekTyOk] at hok
+  | .SetType A, _, hok, he, _, hx => by
+    obtain ⟨e', he', rfl⟩ := Option.map_eq_some_iff.mp he
+    cases hx with
+    | @set _ A' xs h =>
+      simp only [lowET, lowTy, HasV]
+      refine ⟨erase_frag (ek_frag hF hok), ⟨ek_frag hF hok, .inl (ek_eqTy hF hok)⟩,
+        hasVall_iff.mpr fun y hy => ?_⟩
+      obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy
+      exact ek_hasV hF hD (A := A) hok he' (h z hz)
+  | .UnitType, _, _, he, _, _ | .CharType, _, _, he, _, _ | .RealType, _, _, he, _, _
+  | .StringType, _, _, he, _, _ | .BVType _ _, _, _, he, _, _ | .FPType _ _, _, _, he, _, _
+  | .RoundingModeType, _, _, he, _, _ | .TupleType _, _, _, he, _, _ | .BagType _, _, _, he, _, _
+  | .MapType _ _, _, _, he, _, _ | .FunctionType _ _, _, _, he, _, _
+  | .RefinementType _ _ _, _, _, he, _, _ | .PropType, _, _, he, _, _
+  | .PiType _ _, _, _, he, _, _ | .SigmaType _ _, _, _, he, _, _ => by simp [ekOf] at he
 
 /-- The value of the query of a variable of the input of a set or a map is of the type of the
 variable of the query. -/
@@ -2106,14 +2203,14 @@ theorem sm_hasV {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {ds :
     cases hv with
     | @set _ A' xs h =>
       have hq : lowerQ cd K τ τs ds M (.SetType A) (.SetV A' xs) =
-          .SetV (lowTy τs M A) (xs.map (lowE cd K e)) := by
+          .SetV (lowTy τs M A) (xs.map (lowET cd K τs M e A)) := by
         unfold lowerQ; simp [smKind, he]
       rw [hq]
       simp only [smTy, HasV]
-      refine ⟨erase_frag (ek_frag hel), ⟨ek_frag hel, .inl (ek_eqTy hF hel)⟩,
+      refine ⟨erase_frag (ek_frag hF hel), ⟨ek_frag hF hel, .inl (ek_eqTy hF hel)⟩,
         hasVall_iff.mpr fun x hx => ?_⟩
       obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
-      exact ek_hasV hD hel he (h y hy)
+      exact ek_hasV hF hD hel he (h y hy)
   | MapType A B =>
     simp only [Bool.and_eq_true] at hel
     obtain ⟨⟨hA, hB⟩, hinf⟩ := hel
@@ -2123,15 +2220,16 @@ theorem sm_hasV {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {ds :
       cases hv with
       | @map _ _ A' B' es d h1 h2 hd =>
         have hq : lowerQ cd K τ τs ds M (.MapType A B) (.MapV A' B' es d) =
-            .MapV (lowTy τs M A) (lowTy τs M B) (es.map (lowEntry cd K kk ww)) (lowE cd K ww d) := by
+            .MapV (lowTy τs M A) (lowTy τs M B) (es.map (lowEntryT cd K τs M kk ww A B))
+              (lowET cd K τs M ww B d) := by
           unfold lowerQ; simp [smKind, hka, hwb]
         rw [hq]
         simp only [smTy, HasV]
-        refine ⟨trivial, trivial, ek_frag hA, ek_frag hB,
-          ⟨infSort_finite hinf, ek_eqTy hF hA, ek_eqTy hF hB⟩, ek_hasV hD hB hwb hd,
+        refine ⟨trivial, trivial, ek_frag hF hA, ek_frag hF hB,
+          ⟨infSort_finite hinf, ek_eqTy hF hA, ek_eqTy hF hB⟩, ek_hasV hF hD hB hwb hd,
           hasEs_iff.mpr fun en hen => ?_⟩
         obtain ⟨⟨a, b⟩, hab, rfl⟩ := List.mem_map.mp hen
-        exact ⟨ek_hasV hD hA hka (h1 a b hab), ek_hasV hD hB hwb (h2 a b hab)⟩
+        exact ⟨ek_hasV hF hD hA hka (h1 a b hab), ek_hasV hF hD hB hwb (h2 a b hab)⟩
     · cases hk
   | _ => simp [smKind] at hk
 

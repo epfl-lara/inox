@@ -43,7 +43,7 @@ values of its kind, and constructions of an integer. -/
 def KeyV : EK → Value → Prop
   | .prim p, v => p.ofV v
   | .wrap _, v => ∃ c tps i, v = .ADTV c tps [.IntV i]
-  | .data _, _ => False
+  | .data _, _ | .set _, _ => False
 
 /-- What the equality of the semantics compares of a key: a construction without its type
 arguments. -/
@@ -67,6 +67,7 @@ theorem keyV_of_ve {K : Id → Option Id} {C : Codes} {e : EK} (hk : e.key = tru
   | prim p => obtain ⟨hp, rfl⟩ := h; exact hp
   | wrap c => obtain ⟨i, tps, rfl, rfl⟩ := h; exact keyV_adt
   | data s => simp [EK.key] at hk
+  | set _ => simp [EK.key] at hk
 
 /-- The equality of the semantics compares keys by `κ`, in a program whose sorts have no
 equality of their own. -/
@@ -74,7 +75,7 @@ theorem key_eq {O : Oracle} (hO : O.Sound) {P : Program} (hne : ∀ c, sort_equa
     {e : EK} {a b : Value} (ha : KeyV e a) (hb : KeyV e b) :
     O.value_eq P fuel a b = .Ok (decide (κ a = κ b)) := by
   cases e with
-  | data _ => exact ha.elim
+  | data _ | set _ => exact ha.elim
   | prim p =>
     cases p with
     | int => obtain ⟨i, rfl⟩ := ha; obtain ⟨j, rfl⟩ := hb; rw [hO.value_eq]; simp [κ]

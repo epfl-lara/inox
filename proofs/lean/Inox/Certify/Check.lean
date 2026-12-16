@@ -10,6 +10,7 @@ import Inox.SetRefs
 import Inox.BagInput.Check
 import Inox.Certify.NoAssume
 import Inox.Certify.Rules
+import Inox.Certify.NestedSets
 
 /-!
 # The verdict on a certificate
@@ -87,12 +88,21 @@ def cxAt (r : TermSteps) (b : Bool) (t : Term) : Bool :=
 def setAt (r : TermSteps) (zs : List (SmtTerm × Inox.Semantics.Id × Inox.Semantics.Expr)) (b : Bool) (t : Term) : Bool :=
   b || Inox.SetRefs.setCoveredBy zs (extend r.base r.fresh ++ r.facts.takeWhile fun x => !decide (x = t)) t
 
+/-- Whether the fact `t` of `r` follows from the clauses of nested sets `nzs`, as
+`Inox.SetTypings.setJustCoveredN` reads it, where `b` says whether it is covered otherwise. -/
+def setNAt (r : TermSteps) (nzs : List Inox.SetTypings.NRef) (b : Bool) (t : Term) : Bool :=
+  b || Inox.SetTypings.setCoveredByN nzs (extend r.base r.fresh ++ r.facts.takeWhile fun x => !decide (x = t)) t
+
 /-- The arms of the input `R` linked with the query of `r`: `no_input_solution` where the check
 covers every fact, `Inox.Justified.no_input_solution_cx` where the others follow where the
 counterexamples are ones, `Inox.SetRefs.no_input_solution_sets` and
 `Inox.SetRefs.no_input_solution_setsNoCx` where they also follow from the clauses of the sets of
-refined integers of the input, and `no_input_solution_rulesI` where the rules theorem holds in the
-intended model. -/
+refined integers of the input, `no_input_solution_setsN_linked` and
+`no_input_solution_setsNNoCx_linked` where they follow from arbitrary-depth nested sets of refined
+integers, `no_input_solution_rulesI` where the rules theorem holds in the intended model, and
+`no_input_solution_rulesIT` / `no_input_solution_rulesIT_sets` where the generalized rules theorem
+holds in the intended model with refinements, typed query variables, extra intended-model rules
+(`Inox.Rules.extraRulesB`), and refined integer sets. -/
 def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
     Option String :=
   let L := Link.choose certificate checked R r
@@ -109,6 +119,7 @@ def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R 
   let flags := r.facts.zip (r.facts.map fun t => cover.covers t || (ec && Inox.Rules.cyclicFactQ r p J cands cyc t))
   let cx := Inox.Justified.cxCheck R r L
   let zs := Inox.SetRefs.setZs R Γ L
+  let nzs := Inox.SetTypings.nestZsOf (setNestQs R Γ L)
   arm (flags.all fun p => p.2) "the input has no solution" <|>
   arm (cx && flags.all fun p => cxAt r p.2 p.1)
     "the input has no solution, where its counterexamples are ones" <|>
@@ -116,8 +127,16 @@ def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R 
     "the input has no solution, where the members of its sets satisfy their refinements" <|>
   arm (flags.all fun p => setAt r zs p.2 p.1)
     "the input has no solution, where the members of its sets satisfy their refinements" <|>
+  arm (cx && !nzs.isEmpty && flags.all fun p => setNAt r nzs (cxAt r p.2 p.1) p.1)
+    "the input has no solution, where the members of its nested sets satisfy their refinements" <|>
+  arm (!nzs.isEmpty && flags.all fun p => setNAt r nzs p.2 p.1)
+    "the input has no solution, where the members of its nested sets satisfy their refinements" <|>
   arm (rulesICheck R r L)
-    "the input has no solution, where the rules hold in the intended model"
+    "the input has no solution, where the rules hold in the intended model" <|>
+  arm (rulesITCheck R r L)
+    "the input has no solution, where the typed rules hold in the intended model" <|>
+  arm (rulesITSetCheck R r L)
+    "the input has no solution, where the typed rules hold in the intended model and the members of its sets satisfy their refinements"
 
 /-- The arm of the input with bags: `Inox.BagInput.no_input_solution_bags`, where the encoded input
 `Re` is linked with the query of `r`, the check covers every fact, and a solution of the input

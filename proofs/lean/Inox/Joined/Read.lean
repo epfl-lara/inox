@@ -91,6 +91,7 @@ def ekOf (τ : List (Id × Id)) (ds : Id → Bool) : Ty → Option EK
   | .BooleanType => some (.prim .bool)
   | .TypeParameter a => (τ.lookup a).map .wrap
   | .ADTType s [] => if ds s then some (.data s) else none
+  | .SetType A => (ekOf τ ds A).map .set
   | _ => none
 
 /-- The kind of a variable of a type of sets or maps of elements of `ekOf`. -/
@@ -123,6 +124,7 @@ def lowTy (τs : List (Id × Id)) (M : List (Ty × Id)) : Ty → Ty
     | some s => .ADTType s []
     | none => .TypeParameter a
   | .ADTType s [] => .ADTType (lowData M s) []
+  | .SetType A => .SetType (lowTy τs M A)
   | T => T
 
 /-- The type of sets or maps of Logos of a type of the input. -/
@@ -237,25 +239,41 @@ theorem lowerIn_none {K : Id → Option Id} {τ : List (Id × Id)} {T : Ty} (h :
 (`wrapE`), and a value of a datatype is lowered as values are (`lowerV`). -/
 noncomputable def lowE (cd : Value → Int) (K : Id → Option Id) : EK → Value → Value
   | .data _, v => lowerV cd K v
+  | .set e, .SetV A xs => .SetV A (xs.map (lowE cd K e))
   | e, v => wrapE e v
+
+/-- An element of the kind `e` and input type `A`, as Logos reads it: as `lowE`, while updating
+nested `SetV` type tags to `lowTy τs M`. -/
+noncomputable def lowET (cd : Value → Int) (K : Id → Option Id) (τs : List (Id × Id))
+    (M : List (Ty × Id)) : EK → Ty → Value → Value
+  | .set e, .SetType A, .SetV _ xs => .SetV (lowTy τs M A) (xs.map (lowET cd K τs M e A))
+  | e, _, v => lowE cd K e v
 
 /-- An entry of a map of keys of the kind `k` and values of the kind `w`, as Logos reads it. -/
 noncomputable def lowEntry (cd : Value → Int) (K : Id → Option Id) (k w : EK) : MapEntry → MapEntry
   | .MapEntry a b => .MapEntry (lowE cd K k a) (lowE cd K w b)
+
+/-- An entry of a map of keys of kind `k`/type `A` and values of kind `w`/type `B`, as Logos
+reads it (`lowET`). -/
+noncomputable def lowEntryT (cd : Value → Int) (K : Id → Option Id) (τs : List (Id × Id))
+    (M : List (Ty × Id)) (k w : EK) (A B : Ty) : MapEntry → MapEntry
+  | .MapEntry a b => .MapEntry (lowET cd K τs M k A a) (lowET cd K τs M w B b)
 
 theorem lowE_key {K : Id → Option Id} {e : EK} (h : e.key = true) (v : Value) :
     lowE cd K e v = wrapE e v := by
   cases e <;> simp_all [EK.key, lowE]
 
 /-- The value of the query of a value of the input of the type `T`: a set or a map of elements
-of `ekOf` has its elements as Logos reads them (`lowE`), and the others are as `lowerIn` has
+of `ekOf` has its elements as Logos reads them (`lowET`), and the others are as `lowerIn` has
 them. -/
 noncomputable def lowerQ (cd : Value → Int) (K : Id → Option Id) (τ τs : List (Id × Id)) (ds : Id → Bool)
     (M : List (Ty × Id)) (T : Ty) (v : Value) : Value :=
   match smKind τ ds T, T, v with
-  | some (.set e), .SetType A, .SetV _ xs => .SetV (lowTy τs M A) (xs.map (lowE cd K e))
+  | some (.set e), .SetType A, .SetV _ xs =>
+    .SetV (lowTy τs M A) (xs.map (lowET cd K τs M e A))
   | some (.map k w), .MapType A B, .MapV _ _ es d =>
-    .MapV (lowTy τs M A) (lowTy τs M B) (es.map (lowEntry cd K k w)) (lowE cd K w d)
+    .MapV (lowTy τs M A) (lowTy τs M B) (es.map (lowEntryT cd K τs M k w A B))
+      (lowET cd K τs M w B d)
   | _, _, _ => lowerIn cd K τ T v
 
 theorem lowerQ_none {K : Id → Option Id} {τ τs : List (Id × Id)} {ds : Id → Bool}
@@ -287,6 +305,7 @@ def ekTyOk (D : List Data) (τ τs : List (Id × Id)) (M : List (Ty × Id)) : Ty
     | some c, some s => wrapOk D c s && (findData D s).isSome && (foNames D).contains s
     | _, _ => false
   | .ADTType s [] => (findData D (lowData M s)).isSome && (foNames D).contains (lowData M s)
+  | .SetType A => ekTyOk D τ τs M A
   | _ => false
 
 /-- A variable of the input of a type of sets or maps is lowered to a variable of the query of
@@ -3587,6 +3606,45 @@ def encodedInput (certificate : Sexp) : Sexp :=
       | s => s)
   | s => s
 
+/-- The element kind of a sort `s0` (peeling refinements and nested `Set` wrappers), using
+datatypes of `t` not bound in `B`. -/
+def elemOfSexp (t : Table) (B : List Id) : Nat → Sexp → Option EK
+  | 0, _ => none
+  | n + 1, s0 =>
+    let s := (peelRefs 100 s0).1
+    match (primTy s).bind (ekOf [] fun _ => false), s with
+    | some e, _ => some e
+    | none, .atom a =>
+      if !B.contains a && t.kind a == "sort" then some (.data (t.id a)) else none
+    | none, .expr [.atom "Set", a] => (elemOfSexp t B n a).map .set
+    | none, _ => none
+
+/-- Peel `k + 1` nested `(Set ... (Set (! base :var y :restrict p)))` wrappers from a sort Sexp. -/
+def peelSetRef : Sexp → Option (Nat × Sexp × String × Sexp)
+  | .expr [.atom "Set", .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p]] =>
+    some (0, base, y, p)
+  | .expr [.atom "Set", inner] =>
+    (peelSetRef inner).map fun (k, base, y, p) => (k + 1, base, y, p)
+  | _ => none
+
+/-- The `(k + 1)`-nested set type `.SetType (... (.SetType T))`. -/
+def nestSetTy : Nat → Ty → Ty
+  | 0, T => .SetType T
+  | k + 1, T => .SetType (nestSetTy k T)
+
+private def padA : Nat → String
+  | 0 => ""
+  | n + 1 => padA n ++ "a"
+
+/-- Build the `(k + 1)`-nested universal set-membership constraint on `cur` with innermost
+element predicate `e` over `y : T`, using fresh intermediate binders derived from `x` and `y`. -/
+def nestSetPred (x y : Id) (T : Ty) (e : Expr) : Nat → Id → Expr
+  | 0, cur => .Forall [.Param y T] (.Implies (.ElementOfSet (.Variable y) (.Variable cur)) e)
+  | k + 1, cur =>
+    let s := x ++ "_" ++ y ++ "_s" ++ padA k
+    .Forall [.Param s (nestSetTy k T)]
+      (.Implies (.ElementOfSet (.Variable s) (.Variable cur)) (nestSetPred x y T e k s))
+
 /-- The kinds of the parameters and the results of the functions of an input (`InputRead.sigs`),
 as `readInputKinds` gives them: with `setKinds`, those of the functions of sets and maps are the
 kinds of sets and maps, of sets related member by member with `msets`, and with `genData`, those
@@ -3668,13 +3726,7 @@ def readInputKinds (certificate : Sexp) :
   -- the kind of the elements of a sort: that of its type, or of the values of a datatype
   -- (without its refinements, which the program of the semantics doesn't type, as for the kinds
   -- of parameters and results)
-  let elemOf (B : List Id) (s0 : Sexp) : Option EK :=
-    let s := (peelRefs 100 s0).1
-    match (primTy s).bind (ekOf [] fun _ => false), s with
-    | some e, _ => some e
-    | none, .atom a =>
-      if !B.contains a && t.kind a == "sort" then some (.data (t.id a)) else none
-    | none, _ => none
+  let elemOf (B : List Id) (s0 : Sexp) : Option EK := elemOfSexp t B 100 s0
   -- the kind of a sort: that of its type, or of the values of a datatype
   let kindOf (setKinds msets genData : Bool) (B : List Id) (s : Sexp) : Option LK :=
     -- floating-point numbers and rounding modes, of the kinds of their bits and of their codes
@@ -3813,14 +3865,18 @@ def readInputKinds (certificate : Sexp) :
         | some T, some es => some (x, T, .And es)
         | _, _ => none
     -- a set of such elements, as a set of the base sort whose members satisfy the predicate,
-    -- `(forall ((y B)) (=> (member y x) p))`
-    | .expr [.atom "Set", .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p]] =>
-      match primTy base, (readExpr c 1000 p).toOption with
-      -- but where the predicate is `false`, which `neEmpty` reads as the empty set
-      | some T, some e => if pureOver y e && !(e matches .BooleanLiteral false) then
-          some (x, .SetType T, .Forall [.Param y T]
-          (.Implies (.ElementOfSet (.Variable y) (.Variable x)) e)) else none
-      | _, _ => none
+    -- `(forall ((y B)) (=> (member y x) p))` (including arbitrary-depth nested `(Set ...)`)
+    | .expr [.atom "Set", _] =>
+      match peelSetRef s with
+      | some (k, base, y, p) =>
+        match primTy base, (readExpr c 1000 p).toOption with
+        -- but where the predicate is `false` at depth 0, which `neEmpty` reads as the empty set
+        | some T, some e =>
+          if pureOver y e && (0 < k || !(e matches .BooleanLiteral false)) then
+            some (x, nestSetTy k T, nestSetPred x y T e k x)
+          else none
+        | _, _ => none
+      | none => none
     | _ => none
   let vars ← (declared ++ unintVars).mapM fun (x, s) =>
       match primTy s, s with

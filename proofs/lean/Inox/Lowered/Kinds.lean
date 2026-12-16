@@ -260,17 +260,20 @@ inductive EK where
   | prim (p : PK)
   | wrap (c : Id)
   | data (s : Id)
+  /-- sets of elements of the kind `e` -/
+  | set (e : EK)
 deriving DecidableEq
 
 /-- The kinds of elements whose equality the lowering keeps: those of a datatype are of `E`. -/
 def EK.ok (E : Id → Bool) : EK → Bool
   | .data s => E s
+  | .set e => e.ok E
   | _ => true
 
 /-- The kinds of elements that are lowered to keys of the merges of maps: primitive values and
 wrapped integers. -/
 def EK.key : EK → Bool
-  | .data _ => false
+  | .data _ | .set _ => false
   | _ => true
 
 theorem EK.ok_of_key {E : Id → Bool} {e : EK} (h : e.key = true) : e.ok E = true := by
@@ -682,6 +685,7 @@ def EK.lk : EK → LK
   | .prim (.bv s w) => .bv s w
   | .wrap c => .wrap c
   | .data s => .data s
+  | .set e => .mset e
 
 /-- The kind at the position `i` of `ks`, from 1, as `nth` finds a value. -/
 def nthK : List LK → Int → Option LK
@@ -986,28 +990,7 @@ inductive VRs (K : Id → Option Id) (C : Codes) : List Value → List Value →
       VRs K C (v :: vs) (v' :: vs')
 end
 
-/-- The value `v` is of the kind `e` of elements. -/
-abbrev HE (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop) (e : EK)
-    (v : Value) : Prop := Has T Cd e.lk v
-
-/-- The value `v` of the input of the kind `e` is lowered to `v'`. -/
-def VE (K : Id → Option Id) (C : Codes) : EK → Value → Value → Prop
-  | .prim p, v, v' => p.ofV v ∧ v' = v
-  | .wrap c, v, v' => ∃ i tps, v = .IntV i ∧ v' = .ADTV c tps [.IntV i]
-  | .data _, v, v' => VR K C v v'
-
-/-- The elements `xs` of a set of the input of the kind `e` are lowered to `xs'`, position by
-position. -/
-abbrev VEs (K : Id → Option Id) (C : Codes) (e : EK) : List Value → List Value → Prop :=
-  Pw (VE K C e)
-
-/-- The entries `xs` of a map of the input are lowered to `xs'`, position by position, their
-keys of the kind `k` and their values of the kind `w`. -/
-abbrev VEntries (K : Id → Option Id) (C : Codes) (k w : EK) :
-    List MapEntry → List MapEntry → Prop :=
-  PwE (VE K C k) (VE K C w)
-
-/-- The lists `xs` and `xs'` are related by `R` member by member: each of `xs` is related to one
+/-- The lists `xs` and `xs'` are related by `R`, member by member: each of `xs` is related to one
 of `xs'`, and each of `xs'` to one of `xs`. -/
 def Pm (R : Value → Value → Prop) (xs xs' : List Value) : Prop :=
   (∀ x ∈ xs, ∃ x' ∈ xs', R x x') ∧ ∀ x' ∈ xs', ∃ x ∈ xs, R x x'
@@ -1033,6 +1016,29 @@ theorem pw_pm {R : Value → Value → Prop} :
   | [], [], _ => ⟨fun _ h => (by cases h), fun _ h => (by cases h)⟩
   | _ :: _, _ :: _, ⟨h1, h2⟩ => pm_cons h1 (pw_pm h2)
   | [], _ :: _, h | _ :: _, [], h => by simp [Pw] at h
+
+/-- The value `v` is of the kind `e` of elements. -/
+abbrev HE (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop) (e : EK)
+    (v : Value) : Prop := Has T Cd e.lk v
+
+/-- The value `v` of the input of the kind `e` is lowered to `v'`. -/
+def VE (K : Id → Option Id) (C : Codes) : EK → Value → Value → Prop
+  | .prim p, v, v' => p.ofV v ∧ v' = v
+  | .wrap c, v, v' => ∃ i tps, v = .IntV i ∧ v' = .ADTV c tps [.IntV i]
+  | .data _, v, v' => VR K C v v'
+  | .set e, .SetV _ xs, .SetV _ xs' => Pm (VE K C e) xs xs'
+  | .set _, _, _ => False
+
+/-- The elements `xs` of a set of the input of the kind `e` are lowered to `xs'`, position by
+position. -/
+abbrev VEs (K : Id → Option Id) (C : Codes) (e : EK) : List Value → List Value → Prop :=
+  Pw (VE K C e)
+
+/-- The entries `xs` of a map of the input are lowered to `xs'`, position by position, their
+keys of the kind `k` and their values of the kind `w`. -/
+abbrev VEntries (K : Id → Option Id) (C : Codes) (k w : EK) :
+    List MapEntry → List MapEntry → Prop :=
+  PwE (VE K C k) (VE K C w)
 
 /-- The elements `xs` of a set of the input of the kind `e` are lowered to `xs'`, member by
 member: each of `xs` is lowered to one of `xs'`, and each of `xs'` is what one of `xs` is lowered
@@ -1914,6 +1920,18 @@ def dataKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option Id
 def dataElemOf (S : LSig) (Γ : Id → Option (Expr × LK)) (a : Expr) : Option EK :=
   (dataKindOf S Γ a).bind fun s => if S.eqSorts s then some (.data s) else none
 
+/-- The element kind of a type for `elemKindOf`. -/
+def tyElemOf (S : LSig) : Ty → Option EK
+  | .IntegerType => some (.prim .int)
+  | .BooleanType => some (.prim .bool)
+  | .RealType => some (.prim .real)
+  | .BVType s w => some (.prim (.bv s w))
+  | .TypeParameter a => (S.wraps a).map fun (c, _) => .wrap c
+  | .ADTType s _ => if S.eqSorts s then some (.data s) else none
+  | .SetType A => (tyElemOf S A).map .set
+  | .RefinementType _ U _ => tyElemOf S U
+  | _ => none
+
 /-- The kind of the elements of the set `e`, where it is a variable of a set, or of the type of
 its elements, or of an element of a datatype whose equality is kept. -/
 def elemKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Nat → Expr → Option EK
@@ -1931,6 +1949,8 @@ def elemKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Nat → Expr → O
     | .IntegerType => some (.prim .int)
     | .BooleanType => some (.prim .bool)
     | .ADTType s _ => if S.eqSorts s then some (.data s) else none
+    | .SetType A => (tyElemOf S A).map .set
+    | .RefinementType _ U _ => tyElemOf S U
     | _ => es.findSome? (dataElemOf S Γ)
   | _ + 1, _ => none
 

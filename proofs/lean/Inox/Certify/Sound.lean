@@ -175,8 +175,36 @@ theorem linkedWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : Term
         hapart hplain ?_ hR hlink htyped hft hfnT (hTW _) is hit (hTW _)
       rw [hcov]
       exact hall
+    rcases isSome_orElse h with h | h
+    · -- or from the clauses of nested sets of the input, with the counterexamples
+      have hall := arm_isSome h
+      simp only [Bool.and_eq_true] at hall
+      obtain ⟨⟨hcx, _⟩, hall⟩ := hall
+      rw [all_zip_map] at hall
+      refine no_input_solution_setsN_linked sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L
+        hapart hplain ?_ hcx hR hlink htyped hft hfnT (hTW _) is hit (hTW _)
+      rw [hcov]
+      exact hall
+    rcases isSome_orElse h with h | h
+    · -- or from the clauses of nested sets of the input, without them
+      have hall := arm_isSome h
+      simp only [Bool.and_eq_true] at hall
+      obtain ⟨_, hall⟩ := hall
+      rw [all_zip_map] at hall
+      refine no_input_solution_setsNNoCx_linked sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L
+        hapart hplain ?_ hR hlink htyped hft hfnT (hTW _) is hit (hTW _)
+      rw [hcov]
+      exact hall
+    rcases isSome_orElse h with h | h
     · -- or from the rules theorem in the intended model
       exact no_input_solution_rulesI sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L
+        hapart hplain (arm_isSome h) hR hlink htyped hft hfnT (hTW _) is hit (hTW _)
+    rcases isSome_orElse h with h | h
+    · -- or from the generalized typed/extended rules theorem in the intended model
+      exact no_input_solution_rulesIT sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L
+        hapart hplain (arm_isSome h) hR hlink htyped hft hfnT (hTW _) is hit (hTW _)
+    · -- or from the generalized rules theorem with refined sets of integers
+      exact no_input_solution_rulesIT_sets sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L
         hapart hplain (arm_isSome h) hR hlink htyped hft hfnT (hTW _) is hit (hTW _)
 
 /-- The arm of the input with bags. -/
