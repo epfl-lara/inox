@@ -1162,6 +1162,32 @@ def equationText (checked : Checked) : String :=
     Sexp.expr [.atom "assume", .atom s!"inox.source.{i}", c]
   "\n".intercalate ((decls ++ ofTemplates ++ assumes).map text) ++ "\n"
 
+/-- The function `f` that the defining equation `(= (f x…) body)` or `(= f body)` is that of. -/
+def sourceHead : Sexp → Option String
+  | .expr [.atom "=", .expr (.atom f :: _), _] => some f
+  | .expr [.atom "=", .atom f, _] => some f
+  | _ => none
+
+/-- `e` has the atom `a`. -/
+def mentionsAtomS (a : String) : Sexp → Bool
+  | .atom b => a == b
+  | .expr es => es.attach.any fun ⟨e, _⟩ => mentionsAtomS a e
+
+/-- The body of the defining equation `c` has a quantifier: Logos reads it as a proposition, and
+its function as a predicate. -/
+def quantifies (c : Sexp) : Bool := match c with
+  | .expr [.atom "=", _, b] => mentionsAtomS "forall" b || mentionsAtomS "exists" b
+  | _ => false
+
+/-- The equations `kept` without those that mention the function of one of `dropped`, and these
+added to `dropped`, until none does (`fuel` rounds, the number of equations). -/
+def dropMentioning : Nat → List Sexp → List Sexp → List Sexp × List Sexp
+  | 0, kept, dropped => (kept, dropped)
+  | n + 1, kept, dropped =>
+    let heads := dropped.filterMap sourceHead
+    let (out, keep) := kept.partition fun c => heads.any (mentionsAtomS · c)
+    if out.isEmpty then (kept, dropped) else dropMentioning n keep (dropped ++ out)
+
 /-- The defining equations of the functions of a certificate, as Logos reads them, if it can,
 without their assumptions, which Logos doesn't read in a term: each `(assume c b)` is `b`. Where
 the call has a value, its evaluation went through each assumption it met, which held, so the call
@@ -1174,12 +1200,21 @@ def equations (checked : Checked) : List Equation :=
     | .ok (terms, _) => some (terms.filterMap equationOf)
     | .error _ => none
   -- Logos doesn't read the binder of a `lambda`: where a body has one, the text of all the
-  -- equations doesn't parse, and the equations are those of the other functions
+  -- equations doesn't parse, and the equations are those of the other functions, without those
+  -- whose text mentions the function of a dropped equation, and without those whose body
+  -- quantifies: these define predicates, whose calls the query's assumptions, read as Booleans,
+  -- don't type, while a function without its equation is a Boolean one; where the query mentions
+  -- a dropped function, its typing needs that function's signature, and there are no equations
   let (readable, plain) := match readFrom checked.sources dropAssumes with
     | some es => (checked.sources, es)
     | none =>
-      let srcs := checked.sources.filter (!hasLambda ·)
-      (srcs, (readFrom srcs dropAssumes).getD [])
+      let (_, dropped) := dropMentioning checked.sources.length
+        (checked.sources.filter fun c => !hasLambda c && !quantifies c)
+        (checked.sources.filter fun c => hasLambda c || quantifies c)
+      let heads := dropped.filterMap sourceHead
+      let srcs := checked.sources.filter fun c => !dropped.contains c
+      if checked.query.any fun q => heads.any (mentionsAtomS · q) then ([], [])
+      else (srcs, (readFrom srcs dropAssumes).getD [])
   let read (f : Sexp → Sexp) : List Equation := (readFrom readable f).getD []
   if checked.sources.any hasAssume then
     let marked := read markAssumes
@@ -1374,6 +1409,20 @@ conjuncts are the results of the typings of the fields: `(and tp1 (and tp2 true)
 def symbolsOnly : Term → Bool
   | .Apply (.Apply (.UOp .and) a) rest => symbolsOnly a && symbolsOnly rest
   | .Boolean _ | .UConst _ _ => true
+  | _ => false
+
+/-- The conjunction has a constant, as the unrolling of a typing of fields has, whose results
+they are; one of only Booleans, `(and true (and true true))`, has none. -/
+def hasConstConj : Term → Bool
+  | .Apply (.Apply (.UOp .and) a) rest => hasConstConj a || hasConstConj rest
+  | .UConst _ _ => true
+  | _ => false
+
+/-- The conjunction has a conjunct `(ite g e false)`, as the refinement of the result of a call
+under its precondition, of which a fact unfolds the call rather than the definition. -/
+def guardedCallConj : Term → Bool
+  | .Apply (.Apply (.UOp .and) a) rest => guardedCallConj a || guardedCallConj rest
+  | .Apply (.Apply (.Apply (.UOp .ite) _) _) (.Boolean false) => true
   | _ => false
 
 /-- The constant a term is, if it is one. -/
@@ -1995,10 +2044,13 @@ def termStepsOf (checked : Checked) (terms : List Term)
     let defs := defs ++ tagDefs ++ splitDefs
     -- a constant that a fact `(=> b (= c e))` unfolds and that has a definition other than the
     -- unrolling of a typing, `(ite (is C x) (and tp …) true)`, is that definition, where it can
-    -- be a step, and may be true otherwise
+    -- be a step, and may be true otherwise; a then-branch of only `true` conjuncts is no such
+    -- unrolling, and one with a conjunct `(ite g e false)`, the refinement of a call under its
+    -- precondition, is the call's, which a fact unfolds rather than the definition
     let defd (c : Term) : Bool := defs.any fun d => match d with
       | .Apply (.Apply (.UOp .eq) v) rhs@(.Apply (.Apply (.Apply (.UOp .ite) _) th) (.Boolean true)) =>
-        v == c && (typingCall.mentions rhs || !symbolsOnly th)
+        v == c && (typingCall.mentions rhs ||
+          (!(symbolsOnly th && hasConstConj th) && !guardedCallConj th))
       | .Apply (.Apply (.UOp .eq) v) _ => v == c
       | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) v) _) => v == c
       | _ => false
