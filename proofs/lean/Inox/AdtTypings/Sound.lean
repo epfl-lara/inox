@@ -58,4 +58,47 @@ theorem adtOk_of_typedA {G : Graph} {O : Oracle} (hO : O.Sound) {certificate : S
   rw [progA_eq hin] at hTW ⊢
   exact adtOk_of_typed hO hTW hT hbs
 
+/-- Values that have the non-function types of the variables `Γ`, bound to them, satisfy `AdtOkNF`
+in the environment of these variables. -/
+theorem adtOkNF_of_forall₂ {O : Oracle} {P : Program} {Γ : List (Id × Ty)} {vs : List Value}
+    {bs : List Binding}
+    (h : List.Forall₂ (fun v T => (∀ As B, T ≠ .FunctionType As B) →
+      O.DetC QEquiv.SQ (.has_type P (Env.Env [] []) v T) true) vs (Γ.map Prod.snd))
+    (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs) : AdtOkNF O P Γ (Env.Env [] bs) :=
+  fun _ _ _ hT hw =>
+    forall₂_lookup
+      (P := fun v T => (∀ As B, T ≠ .FunctionType As B) →
+        O.DetC QEquiv.SQ (.has_type P (Env.Env [] []) v T) true)
+      h hT (bind_all_lookup hbs hw).1
+
+/-- Values satisfying `NonFunTyped`, bound to the variables `Γ`, satisfy `AdtOkNF` in the
+environment of these variables. -/
+theorem adtOkNF_of_nonFunTyped {O : Oracle} {P : Program} {Γ : List (Id × Ty)} {vs : List Value}
+    {bs : List Binding} (h : NonFunTyped O P Γ vs)
+    (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs) : AdtOkNF O P Γ (Env.Env [] bs) :=
+  adtOkNF_of_forall₂ h hbs
+
+/-- The values of a `TypedNF` solution satisfy `AdtOkNF` in the program with the refinements of
+the input through the link, in the environment of the query's variables. -/
+theorem adtOkNF_of_typedNF {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
+    {L : Link} {extra : List FunDef} {fe : FunctionEquality} {vs : List Value} {bs : List Binding}
+    (hTW : O.TypingWF (progT R r L extra fe))
+    (hT : Inox.TypedSolutions.TypedNF G O R r L extra fe vs)
+    (hbs : bind_all ((varsR r).map Prod.fst) vs = .Ok bs) :
+    AdtOkNF O (progT R r L extra fe) (varsR r) (Env.Env [] bs) :=
+  adtOkNF_of_forall₂ (hT.1.imp fun _ _ h hnf => hTW.det hO (q := .has_type _ _ _ _) (h hnf)) hbs
+
+/-- At the link that the certificate chooses, the values of a `TypedNF` solution satisfy `AdtOkNF`
+in the program with the refinements that the certificate gives (`srcAdtRefs`). -/
+theorem adtOkNF_of_typedNFA {G : Graph} {O : Oracle} (hO : O.Sound) {certificate : Sexp}
+    {checked : Checked} {R : InputRead} {r : TermSteps} {extra : List FunDef}
+    {fe : FunctionEquality} {vs : List Value} {bs : List Binding}
+    (hin : readInput certificate = .ok R)
+    (hTW : O.TypingWF (progA certificate checked r extra fe))
+    (hT : Inox.TypedSolutions.TypedNF G O R r (Link.choose certificate checked R r) extra fe vs)
+    (hbs : bind_all ((varsR r).map Prod.fst) vs = .Ok bs) :
+    AdtOkNF O (progA certificate checked r extra fe) (varsR r) (Env.Env [] bs) := by
+  rw [progA_eq hin] at hTW ⊢
+  exact adtOkNF_of_typedNF hO hTW hT hbs
+
 end Inox.AdtTypings
