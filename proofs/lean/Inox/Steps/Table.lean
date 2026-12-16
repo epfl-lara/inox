@@ -95,7 +95,8 @@ def truthTable : List (String × List TruthCheck) :=
      ⟨LiftAsm.liftAsmBare, fun hO _ hTW h => LiftAsm.liftAsmBare_sound hO hTW h⟩,
      ⟨LiftAsm.liftPropAsm, fun hO _ hTW h => LiftAsm.liftPropAsm_sound hO hTW h⟩]),
    ("merge", [⟨Merge.mergeCheck, fun hO _ hTW h => Merge.mergeCheck_sound hO hTW h⟩]),
-   ("prenex", [⟨Prenex.prenexCheck, fun hO _ hTW h => Prenex.prenexCheck_sound hO hTW h⟩])]
+   ("prenex", [⟨Prenex.prenexCheck, fun hO _ hTW h => Prenex.prenexCheck_sound hO hTW h⟩,
+     ⟨Prenex.prenexBare, fun hO _ hTW h => Prenex.prenexBare_sound hO hTW h⟩])]
 
 /-- Whether a check of `truthTable` for the rule `rule` accepts the step that rewrites the
 proposition `t` into `t'` under the facts `Fs`. -/
