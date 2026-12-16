@@ -21,6 +21,7 @@ import Inox.Sources.Axiom
 import Inox.Rules.Kinds
 import Inox.Rules.Theorem
 import Inox.SetTypings.Nested
+import Inox.SetTypings.Dependent
 import Inox.Certify.Sound
 
 /-!
@@ -159,13 +160,18 @@ def setFlags (r : TermSteps) (zs : List (Smtm.SmtTerm × Inox.Semantics.Id × In
 
 /-- The sets of refined integers, and the sets of sets of them at any depth, of the query of `r`
 that the source types (`srcNestQs`), and, for each fact, whether the check or the predicates of
-their members cover it (`Inox.SetTypings.no_solution_of_reachedNTr`), where `flags` says which facts the check covers. -/
+their members cover it (`Inox.SetTypings.no_solution_of_reachedNTr`), with the sets of refined
+integers of the dependent tuples that the source types (`srcDepQs`) when there are some
+(`Inox.SetTypings.no_solution_of_reachedDTr`), where `flags` says which facts the check covers. -/
 def srcSetFlags (checked : Checked) (r : TermSteps) (flags : List Bool) :
     Nat × List Bool :=
-  let qs := Inox.SetTypings.srcNestQs checked (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-  (qs.length, if qs.isEmpty then flags else
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+  let qs := Inox.SetTypings.srcNestQs checked Γ
+  let ds := Inox.SetTypings.srcDepQs checked Γ
+  let nzs := Inox.SetTypings.nestZsOf qs ++ Inox.SetTypings.depRefsOf (dataOf r) (sigsR r) Γ ds
+  (nzs.length, if nzs.isEmpty then flags else
     (r.facts.zip flags).map fun (t, b) =>
-      Inox.SetTypings.setJustCoveredN r (Inox.SetTypings.nestZsOf qs) (fun _ => b) t)
+      Inox.SetTypings.setJustCoveredN r nzs (fun _ => b) t)
 
 /-- What to say of the sets of `srcSetFlags`. -/
 def setNote (n : Nat) : String :=
@@ -334,7 +340,8 @@ def applies (d : Read) (remaining : Bool) : Option TermSteps × String :=
         else if ap && !d.flags.get.all id && (match d.accepted with
             | .ok checked => let (n, fl) := srcSetFlags checked r d.flags.get; n > 0 && fl.all id
             | .error _ => false) then
-          -- `Inox.SetTypings.no_solution_of_reachedN`: the other facts follow where the members of
+          -- `Inox.SetTypings.no_solution_of_reachedN` (`no_solution_of_reachedD` with dependent
+          -- tuples): the other facts follow where the members of
           -- the sets of refined integers satisfy the typings of their elements
           let n := match d.accepted with
             | .ok checked => (srcSetFlags checked r d.flags.get).1
@@ -390,7 +397,7 @@ def appliesTr (d : Read) : Option (Nat × String) :=
       let cx := if m' < m then s!"; {m - m'} follow where the counterexamples are ones, " ++
         s!"leaving {m'} [{kinds'}]" else ""
       -- those that follow where the members of the sets satisfy the typings of their elements
-      -- (`Inox.SetTypings.no_solution_of_reachedNTr`)
+      -- (`Inox.SetTypings.no_solution_of_reachedNTr`, `no_solution_of_reachedDTr`)
       let (n, sflags) := srcSetFlags checked r flags
       let (ms, kindsS) := uncoveredTagged r sflags
       let st := if ms < m then s!"; {m - ms} follow {setNote n}, leaving {ms} [{kindsS}]" else ""
