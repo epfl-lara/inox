@@ -11,7 +11,8 @@ with the decoded functions behaves as the captured one.
 
 `TR T v w` relates values at a type: the same value of a scalar type, tuples and values of a
 datatype field by field, sets, bags and maps element by element, captured functions (closures)
-at integer and Boolean types that eventually agree (`fo`), and closures of type-checked lambdas in
+that, at arguments of types whose related values are the same, eventually give related results
+(`fo`), and closures of type-checked lambdas in
 related environments (`clo`). The relation on closures is syntactic, so that evaluation keeps it
 by induction on the fuel.
 
@@ -25,7 +26,10 @@ open Inox.Semantics Inox.Bridge Inox.Classes
 
 /-- A value of the scalar type `T`. -/
 def baseV : Ty → Value → Bool
-  | .IntegerType, .IntV _ | .BooleanType, .BoolV _ | .UnitType, .UnitV => true
+  | .IntegerType, .IntV _ | .BooleanType, .BoolV _ | .UnitType, .UnitV | .CharType, .CharV _
+  | .RealType, .RealV _ _ | .StringType, .StringV _ | .RoundingModeType, .RoundingModeV _ => true
+  | .BVType s w, .BVV s' w' _ => s == s' && w == w'
+  | .FPType e m, .FPV e' m' _ => e == e' && m == m'
   | _, _ => false
 
 /-- The constructors of the program. -/
@@ -53,14 +57,54 @@ mutual
 in a program with a custom equality, data values, which the typed relation then relates only to
 themselves: the fields of data values must then be of such types. -/
 def eqTy (ss : List ADTSort) : Ty → Bool
-  | .IntegerType | .BooleanType | .UnitType => true
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType => true
   | .TupleType Ts => eqTys ss Ts
+  | .SetType T | .BagType T => eqTy ss T
+  | .MapType K V => eqTy ss K && eqTy ss V
   | .ADTType _ _ => anyEq ss
   | _ => false
 
 def eqTys (ss : List ADTSort) : List Ty → Bool
   | [] => true
   | T :: Ts => eqTy ss T && eqTys ss Ts
+end
+
+mutual
+/-- `v` is a value of the type `T`, as far as its shape goes: scalars of their types, tuples,
+data values and collections of values of the types of their parts, and closures at function
+types. The typed relation relates values of `valTy` (`tr_valTy`). -/
+def valTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Bool
+  | .TupleType Ts, .TupleV xs => valTys cs ss Ts xs
+  | .ADTType s tps, .ADTV c _ xs => match ctorTys cs ss s tps c with
+    | some Fs => valTys cs ss Fs xs
+    | none => false
+  | .SetType T, .SetV _ xs => valAll cs ss T xs
+  | .BagType T, .BagV _ xs => valBag cs ss T xs
+  | .MapType K V, .MapV _ _ xs d => valMap cs ss K V xs && valTy cs ss V d
+  | .FunctionType _ _, .ClosureV _ _ _ => true
+  | T, v => baseV T v
+
+/-- `valTy` position by position. -/
+def valTys (cs : List Constructor) (ss : List ADTSort) : List Ty → List Value → Bool
+  | [], [] => true
+  | T :: Ts, x :: xs => valTy cs ss T x && valTys cs ss Ts xs
+  | _, _ => false
+
+/-- `valTy` of each value. -/
+def valAll (cs : List Constructor) (ss : List ADTSort) (T : Ty) : List Value → Bool
+  | [] => true
+  | x :: xs => valTy cs ss T x && valAll cs ss T xs
+
+/-- `valTy` of each element of a bag. -/
+def valBag (cs : List Constructor) (ss : List ADTSort) (T : Ty) : List BagEntry → Bool
+  | [] => true
+  | .BagEntry x _ :: xs => valTy cs ss T x && valBag cs ss T xs
+
+/-- `valTy` of each key and value of a map. -/
+def valMap (cs : List Constructor) (ss : List ADTSort) (K V : Ty) : List MapEntry → Bool
+  | [] => true
+  | .MapEntry k v :: xs => valTy cs ss K k && valTy cs ss V v && valMap cs ss K V xs
 end
 
 /-- The sort of the constructor `c`. -/
@@ -239,11 +283,12 @@ inductive TR (O : Oracle) (P : Program) : Ty → Value → Value → Prop where
       (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TRL O P Fs xs ys)
       (heq : anyEq (pSs P) = true → ys = xs) :
       TR O P (.ADTType s tps) (.ADTV c t xs) (.ADTV c t ys)
-  | fo {Ts : List Ty} {U : Ty} {f g : Value} (hTs : ∀ T ∈ Ts, intOrBool T = true)
-      (hU : intOrBool U = true)
-      (hres : ∀ n xs r, List.Forall₂ IBV Ts xs → apply O P true n f xs = .Ok r → IBV U r)
-      (hag : ∀ n xs r, List.Forall₂ IBV Ts xs → apply O P true n f xs = .Ok r →
-        ∃ N, ∀ m, N ≤ m → apply O P true m g xs = .Ok r)
+  | fo {Ts : List Ty} {U : Ty} {f g : Value} (hTs : eqTys (pSs P) Ts = true)
+      (res : Int → List Value → Value → Value) (bnd : Int → List Value → Value → Int)
+      (hrel : ∀ n xs r, valTys (pCs P) (pSs P) Ts xs = true → apply O P true n f xs = .Ok r →
+        TR O P U r (res n xs r))
+      (hev : ∀ n xs r, valTys (pCs P) (pSs P) Ts xs = true → apply O P true n f xs = .Ok r →
+        ∀ m, bnd n xs r ≤ m → apply O P true m g xs = .Ok (res n xs r))
       (hf : ∃ ps b env, f = .ClosureV ps b env) (hg : ∃ ps b env, g = .ClosureV ps b env) :
       TR O P (.FunctionType Ts U) f g
   | set {T t : Ty} {xs ys : List Value} (h : TRE O P T xs ys) :
@@ -364,8 +409,16 @@ theorem tr_eq : ∀ {T : Ty} {a b : Value}, TR O P T a b → eqTy (pSs P) T = tr
   | _, _, _, .adt _ _ heq, hT => by
     simp only [eqTy] at hT
     rw [heq hT]
-  | _, _, _, .fo .., hT | _, _, _, .clo .., hT | _, _, _, .set _, hT | _, _, _, .bag _, hT
-  | _, _, _, .map _ _, hT => by simp [eqTy] at hT
+  | _, _, _, .set h, hT => by
+    simp only [eqTy] at hT
+    rw [tre_eq h hT]
+  | _, _, _, .bag h, hT => by
+    simp only [eqTy] at hT
+    rw [trb_eq h hT]
+  | _, _, _, .map h hd, hT => by
+    simp only [eqTy, Bool.and_eq_true] at hT
+    rw [trm_eq h hT.1 hT.2, tr_eq hd hT.2]
+  | _, _, _, .fo .., hT | _, _, _, .clo .., hT => by simp [eqTy] at hT
 
 theorem trl_eq : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
     eqTys (pSs P) Ts = true → ys = xs
@@ -373,33 +426,63 @@ theorem trl_eq : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
   | _, _, _, .cons h t, hT => by
     simp only [eqTys, Bool.and_eq_true] at hT
     rw [tr_eq h hT.1, trl_eq t hT.2]
+
+theorem tre_eq : ∀ {T : Ty} {xs ys : List Value}, TRE O P T xs ys → eqTy (pSs P) T = true → ys = xs
+  | _, _, _, .nil, _ => rfl
+  | _, _, _, .cons h t, hT => by rw [tr_eq h hT, tre_eq t hT]
+
+theorem trb_eq : ∀ {T : Ty} {xs ys : List BagEntry}, TRB O P T xs ys →
+    eqTy (pSs P) T = true → ys = xs
+  | _, _, _, .nil, _ => rfl
+  | _, _, _, .cons h t, hT => by rw [tr_eq h hT, trb_eq t hT]
+
+theorem trm_eq : ∀ {K V : Ty} {xs ys : List MapEntry}, TRM O P K V xs ys →
+    eqTy (pSs P) K = true → eqTy (pSs P) V = true → ys = xs
+  | _, _, _, _, .nil, _, _ => rfl
+  | _, _, _, _, .cons h hv t, hK, hV => by rw [tr_eq h hK, tr_eq hv hV, trm_eq t hK hV]
+end
+
+mutual
+/-- Related values are values of their type. -/
+theorem tr_valTy : ∀ {T : Ty} {a b : Value}, TR O P T a b → valTy (pCs P) (pSs P) T a = true
+  | T, _, _, .base h => by cases T <;> simp_all [valTy, baseV] <;> (rename_i v; cases v <;> simp_all [baseV])
+  | _, _, _, .tuple h => by simp only [valTy]; exact trl_valTys h
+  | _, _, _, .adt hF h _ => by simp only [valTy, hF]; exact trl_valTys h
+  | _, _, _, .set h => by simp only [valTy]; exact tre_valAll h
+  | _, _, _, .bag h => by simp only [valTy]; exact trb_valBag h
+  | _, _, _, .map h hd => by simp only [valTy, Bool.and_eq_true]; exact ⟨trm_valMap h, tr_valTy hd⟩
+  | _, _, _, .fo _ _ _ _ _ hf _ => by obtain ⟨_, _, _, rfl⟩ := hf; simp [valTy]
+  | _, _, _, .clo .. => by simp [valTy]
+
+theorem trl_valTys : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
+    valTys (pCs P) (pSs P) Ts xs = true
+  | _, _, _, .nil => by simp [valTys]
+  | _, _, _, .cons h t => by simp only [valTys, Bool.and_eq_true]; exact ⟨tr_valTy h, trl_valTys t⟩
+
+theorem tre_valAll : ∀ {T : Ty} {xs ys : List Value}, TRE O P T xs ys →
+    valAll (pCs P) (pSs P) T xs = true
+  | _, _, _, .nil => by simp [valAll]
+  | _, _, _, .cons h t => by simp only [valAll, Bool.and_eq_true]; exact ⟨tr_valTy h, tre_valAll t⟩
+
+theorem trb_valBag : ∀ {T : Ty} {xs ys : List BagEntry}, TRB O P T xs ys →
+    valBag (pCs P) (pSs P) T xs = true
+  | _, _, _, .nil => by simp [valBag]
+  | _, _, _, .cons h t => by simp only [valBag, Bool.and_eq_true]; exact ⟨tr_valTy h, trb_valBag t⟩
+
+theorem trm_valMap : ∀ {K V : Ty} {xs ys : List MapEntry}, TRM O P K V xs ys →
+    valMap (pCs P) (pSs P) K V xs = true
+  | _, _, _, _, .nil => by simp [valMap]
+  | _, _, _, _, .cons h hv t => by
+    simp only [valMap, Bool.and_eq_true]; exact ⟨⟨tr_valTy h, tr_valTy hv⟩, trm_valMap t⟩
 end
 
 /-- At the scalar types, related values are the same. -/
 theorem tr_base_eq {T : Ty} {a b : Value} (h : TR O P T a b)
-    (hT : T = .IntegerType ∨ T = .BooleanType ∨ T = .UnitType) : b = a := by
-  cases h with
-  | base => rfl
-  | tuple => rcases hT with h | h | h <;> cases h
-  | adt => rcases hT with h | h | h <;> cases h
-  | fo => rcases hT with h | h | h <;> cases h
-  | set _ | bag _ | map _ _ | clo => rcases hT with h | h | h <;> cases h
+    (hT : T = .IntegerType ∨ T = .BooleanType ∨ T = .UnitType) : b = a :=
+  tr_eq h (by rcases hT with rfl | rfl | rfl <;> rfl)
 
 theorem ibv_baseV {T : Ty} {v : Value} (h : IBV T v) : baseV T v = true := by
   cases T <;> cases v <;> simp_all [IBV, baseV]
-
-theorem trl_ib : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, intOrBool T = true) →
-    TRL O P Ts xs ys → List.Forall₂ IBV Ts xs ∧ ys = xs
-  | _, _, _, _, .nil => ⟨.nil, rfl⟩
-  | T :: Ts, a :: xs, b :: ys, hT, .cons hab t => by
-    have hib := hT T (.head _)
-    obtain ⟨h1, h2⟩ := trl_ib (fun U hU => hT U (.tail _ hU)) t
-    have hb : b = a := tr_base_eq hab (by cases T <;> simp_all [intOrBool])
-    subst hb h2
-    refine ⟨.cons ?_ h1, rfl⟩
-    cases hab with
-    | base h => cases T <;> cases b <;> simp_all [baseV, IBV, intOrBool]
-    | _ => simp_all [intOrBool]
 
 end
 
@@ -435,11 +518,9 @@ theorem tr_apply {Ts : List Ty} {U : Ty} {f g : Value} (hfg : TR O P (.FunctionT
   intro r hr
   cases hfg with
   | base h => simp [baseV] at h
-  | fo hTs hU hres hag _ _ =>
-    obtain ⟨hib, hyx⟩ := trl_ib hTs hxy
-    rw [hyx]
-    obtain ⟨N, hN⟩ := hag n xs r hib hr
-    exact ⟨N, r, .base (ibv_baseV (hres n xs r hib hr)), hN⟩
+  | fo hTs res bnd hrel hev _ _ =>
+    rw [trl_eq hxy hTs]
+    exact ⟨_, _, hrel n xs r (trl_valTys hxy) hr, hev n xs r (trl_valTys hxy) hr⟩
   | clo GT hGT σ Γ hb hdom hval =>
     rw [apply] at hr
     split at hr

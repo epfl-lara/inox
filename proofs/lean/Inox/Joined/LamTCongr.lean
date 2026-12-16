@@ -111,6 +111,43 @@ theorem lamCode_tc_congr (hO : O.Sound) (hX : IsExt P) {GT : List (Id × List Ty
   unfold lamCode linkCode
   rw [if_pos ⟨hX, _, lamNorm_abase hO h1⟩, if_pos ⟨hX, _, lamNorm_abase hO h2⟩, arep_eq hs]
 
+theorem eqTys_ib : ∀ {Ts : List Ty}, (∀ T ∈ Ts, intOrBool T = true) → eqTys (pSs P) Ts = true
+  | [], _ => rfl
+  | T :: Ts, h => by
+    simp only [eqTys, Bool.and_eq_true]
+    have := h T (.head _)
+    exact ⟨by cases T <;> simp_all [intOrBool, eqTy], eqTys_ib fun U hU => h U (.tail _ hU)⟩
+
+theorem ibv_of_valTys : ∀ {Ts : List Ty} {xs : List Value}, (∀ T ∈ Ts, intOrBool T = true) →
+    valTys (pCs P) (pSs P) Ts xs = true → List.Forall₂ IBV Ts xs
+  | [], [], _, _ => .nil
+  | [], _ :: _, _, h => by simp [valTys] at h
+  | _ :: _, [], _, h => by simp [valTys] at h
+  | T :: Ts, x :: xs, hT, h => by
+    simp only [valTys, Bool.and_eq_true] at h
+    have := hT T (.head _)
+    refine .cons ?_ (ibv_of_valTys (fun U hU => hT U (.tail _ hU)) h.2)
+    cases T <;> simp_all [intOrBool] <;> cases x <;> simp_all [valTy, baseV, IBV]
+
+open Classical in
+/-- Closures that eventually give the same integers or Booleans at integer and Boolean arguments
+are related at their function type. -/
+theorem tr_fo_ib {Ts : List Ty} {U : Ty} {f g : Value} (hTs : ∀ T ∈ Ts, intOrBool T = true)
+    (hF : ∀ n xs r, List.Forall₂ IBV Ts xs → apply O P true n f xs = .Ok r → IBV U r)
+    (hag : ∀ n xs r, List.Forall₂ IBV Ts xs → apply O P true n f xs = .Ok r →
+      ∃ N, ∀ m, N ≤ m → apply O P true m g xs = .Ok r)
+    (hf : ∃ ps b env, f = .ClosureV ps b env) (hg : ∃ ps b env, g = .ClosureV ps b env) :
+    TR O P (.FunctionType Ts U) f g :=
+  .fo (eqTys_ib hTs) (fun _ _ r => r)
+    (fun n xs r => if h : List.Forall₂ IBV Ts xs ∧ apply O P true n f xs = .Ok r then
+      Classical.choose (hag n xs r h.1 h.2) else 0)
+    (fun n xs r hv hr => .base (ibv_baseV (hF n xs r (ibv_of_valTys hTs hv) hr)))
+    (fun n xs r hv hr m hm => by
+      have h : List.Forall₂ IBV Ts xs ∧ apply O P true n f xs = .Ok r := ⟨ibv_of_valTys hTs hv, hr⟩
+      simp only [dif_pos h] at hm
+      exact Classical.choose_spec (hag n xs r h.1 h.2) m hm)
+    hf hg
+
 /-- The environments that a term captures from bindings of `ExtCap` are of `TEnv` either way. -/
 theorem clo_of_ptypes {v : Value} {As : List Ty} (h : ptypes O v = some As) :
     ∃ ps b env, v = .ClosureV ps b env := by
@@ -145,7 +182,7 @@ theorem ext_env_tr (hO : O.Sound) (hX : IsExt P) {τ : Id → Ty} {as : List (Id
       obtain ⟨hFd, hag, hga⟩ := ext_decode_ib hO hX hA hF hc
       have hcu := clo_of_ptypes hA.2.1
       have hcd := clo_of_ptypes (ext_decode_agrees hO hX hA hc).1
-      exact ⟨.fo hA.1 hU hF hag hcu hcd, .fo hA.1 hU hFd hga hcd hcu⟩
+      exact ⟨tr_fo_ib hA.1 hF hag hcu hcd, tr_fo_ib hA.1 hFd hga hcd hcu⟩
   refine ⟨⟨fun x T a hx hw => ?_, fun x T a b hx hw hw' => ?_⟩,
     ⟨fun x T a hx hw => ?_, fun x T a b hx hw hw' => ?_⟩⟩
   · obtain ⟨hfr, hw⟩ := lookup_trim_ok hw

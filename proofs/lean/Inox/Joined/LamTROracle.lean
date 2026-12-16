@@ -67,33 +67,33 @@ theorem structural_tru : Structural (TRu O P) where
     | base => rfl
     | tuple => simp [leafV] at hl
     | adt => simp [leafV] at hl
-    | fo _ _ _ _ hf => obtain ⟨_, _, _, rfl⟩ := hf; simp [leafV] at hl
+    | fo _ _ _ _ _ hf => obtain ⟨_, _, _, rfl⟩ := hf; simp [leafV] at hl
     | _ => simp [leafV] at hl
   tuple := fun {xs w} ⟨T, h⟩ => by
     cases h with
     | base h => simp [baseV] at h
     | tuple h => exact ⟨_, rfl, trl_rl h⟩
-    | fo _ _ _ _ hf => obtain ⟨_, _, _, hf⟩ := hf; cases hf
+    | fo _ _ _ _ _ hf => obtain ⟨_, _, _, hf⟩ := hf; cases hf
   set := fun {t xs w} ⟨T, h⟩ => by
     cases h with
     | base h => simp [baseV] at h
     | set h => exact ⟨_, rfl, rl_mono tru_of (tre_rl h)⟩
-    | fo _ _ _ _ hf => obtain ⟨_, _, _, hf⟩ := hf; cases hf
+    | fo _ _ _ _ _ hf => obtain ⟨_, _, _, hf⟩ := hf; cases hf
   bag := fun {t xs w} ⟨T, h⟩ => by
     cases h with
     | base h => simp [baseV] at h
     | bag h => exact ⟨_, rfl, rb_mono tru_of (trb_rb h)⟩
-    | fo _ _ _ _ hf => obtain ⟨_, _, _, hf⟩ := hf; cases hf
+    | fo _ _ _ _ _ hf => obtain ⟨_, _, _, hf⟩ := hf; cases hf
   map := fun {k t xs d w} ⟨T, h⟩ => by
     cases h with
     | base h => simp [baseV] at h
     | map h hd => exact ⟨_, _, rfl, rm_mono tru_of tru_of (trm_rm h), ⟨_, hd⟩⟩
-    | fo _ _ _ _ hf => obtain ⟨_, _, _, hf⟩ := hf; cases hf
+    | fo _ _ _ _ _ hf => obtain ⟨_, _, _, hf⟩ := hf; cases hf
   adt := fun {c tps xs w} ⟨T, h⟩ => by
     cases h with
     | base h => simp [baseV] at h
     | adt _ h => exact ⟨_, rfl, trl_rl h⟩
-    | fo _ _ _ _ hf => obtain ⟨_, _, _, hf⟩ := hf; cases hf
+    | fo _ _ _ _ _ hf => obtain ⟨_, _, _, hf⟩ := hf; cases hf
 
 /-- In a program with a custom equality, a data value is related only to itself. -/
 theorem tru_eq_adt {c : Id} {tps : List Ty} {xs : List Value} {w : Value}
@@ -102,14 +102,14 @@ theorem tru_eq_adt {c : Id} {tps : List Ty} {xs : List Value} {w : Value}
   cases h with
   | base h => simp [baseV] at h
   | adt _ _ heq => rw [heq hc]
-  | fo _ _ _ _ hf => obtain ⟨_, _, _, hf⟩ := hf; cases hf
+  | fo _ _ _ _ _ hf => obtain ⟨_, _, _, hf⟩ := hf; cases hf
 
 mutual
 theorem tr_has_closure : ∀ {T : Ty} {a b : Value}, TR O P T a b → has_closure a = has_closure b
   | _, _, _, .base _ => rfl
   | _, _, _, .tuple h => by simp only [has_closure]; exact trl_has_closure h
   | _, _, _, .adt _ h _ => by simp only [has_closure]; exact trl_has_closure h
-  | _, _, _, .fo _ _ _ _ hf hg => by
+  | _, _, _, .fo _ _ _ _ _ hf hg => by
     obtain ⟨_, _, _, rfl⟩ := hf; obtain ⟨_, _, _, rfl⟩ := hg; rfl
   | _, _, _, .clo .. => rfl
   | _, _, _, .set _ | _, _, _, .bag _ | _, _, _, .map _ _ => rfl
