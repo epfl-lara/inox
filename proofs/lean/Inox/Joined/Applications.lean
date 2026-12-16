@@ -14,6 +14,7 @@ import Inox.Joined.LamSame
 import Inox.Joined.LamSafe
 import Inox.Joined.LamExtEnv
 import Inox.Joined.LamFCongr
+import Inox.Joined.LamTCongr
 import Inox.Joined.FnArgs
 import Inox.Joined.FnClo
 import Inox.Joined.PropCodes
@@ -1742,11 +1743,111 @@ theorem laVals_none {cd : Value → Int} {R : InputRead} {L : Link} {bs : List B
   rw [decArgs_false cd (laFlags_none h)]
   exact List.map_congr_left fun p hp => laVal_none (h p hp)
 
+mutual
+/-- The calls of functions, at their type arguments with those of `σ` substituted, in the forms
+of `e` that `tcE` reads. -/
+def tcCallsE (σ : List (Id × Ty)) (e : Expr) : List (Id × List Ty) :=
+  match e with
+  | .Let _ v b => tcCallsE σ v ++ tcCallsE σ b
+  | .IfExpr c t f => tcCallsE σ c ++ tcCallsE σ t ++ tcCallsE σ f
+  | .Plus a b | .Minus a b | .Times a b | .LessThan a b | .LessEquals a b | .GreaterThan a b
+  | .GreaterEquals a b | .Equals a b => tcCallsE σ a ++ tcCallsE σ b
+  | .UMinus a | .Not a | .TupleSelect a _ | .IsConstructor a _ => tcCallsE σ a
+  | .Tuple es => tcCallsL σ es
+  | .ADT _ _ args => tcCallsL σ args
+  | .Lambda _ b => tcCallsE σ b
+  | .Application f args => tcCallsE σ f ++ tcCallsL σ args
+  | .FunctionInvocation g tps args =>
+    (g, tps.map (Inox.Local.tsubst fun x => σ.lookup x)) :: tcCallsL σ args
+  | _ => []
+/-- `tcCallsE` of each expression. -/
+def tcCallsL (σ : List (Id × Ty)) (es : List Expr) : List (Id × List Ty) :=
+  match es with
+  | [] => []
+  | e :: rest => tcCallsE σ e ++ tcCallsL σ rest
+end
+
+/-- The instance of the function `g` at the type arguments `tps`, from its signature. -/
+def tcInstOf (fs : List FunDef) (sigs : List (Id × List Ty × Ty)) (g : Id) (tps : List Ty) : Option ((Id × List Ty × List Ty × Ty) × Expr × List (Id × Ty)) :=
+  match lookup_fun fs g, sigs.lookup g with
+  | .Ok (.FunDef _ tparams _ body), some (Ts, U) =>
+    let σ := tparams.zip tps
+    let s := Inox.Local.tsubst fun x => σ.lookup x
+    some ((g, tps, Ts.map s, s U), body, σ)
+  | _, _ => none
+
+/-- `k` rounds of adding the instances of the calls of the bodies of the instances. -/
+def tcInstIter (fs : List FunDef) (sigs : List (Id × List Ty × Ty)) : Nat → List (Id × List Ty × List Ty × Ty) → List (Id × List Ty) →
+    List (Id × List Ty × List Ty × Ty)
+  | 0, GT, _ => GT
+  | k + 1, GT, todo =>
+    let new := todo.filter fun (g, tps) => !GT.any fun q => q.1 == g && Inox.Lowered.tysEqB q.2.1 tps
+    let insts := new.filterMap fun (g, tps) => tcInstOf fs sigs g tps
+    if insts.isEmpty then GT
+    else tcInstIter fs sigs k (GT ++ insts.map (·.1)) (insts.flatMap fun (_, body, σ) => tcCallsE σ body)
+
+/-- The instances of `GT` have bodies that type check at their result types. -/
+def tcGtCheck (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty)) : Bool :=
+  GT.all fun q => match lookup_fun fs q.1 with
+    | .Ok (.FunDef _ tparams ids body) =>
+      ids.length == q.2.2.1.length && match tcE cs ss GT (tparams.zip q.2.1)
+          (ids.zip q.2.2.1) body with
+        | some U => Inox.Lowered.tyEq 100 U q.2.2.2
+        | none => false
+    | _ => true
+
+theorem tcGtCheck_ok {R : InputRead} {GT : List (Id × List Ty × List Ty × Ty)}
+    (h : tcGtCheck R.funs R.ctors R.sorts GT = true) : GTOk R.program GT := by
+  intro q hq nm tparams ids body hl
+  have hl' : lookup_fun R.funs q.1 = .Ok (.FunDef nm tparams ids body) := hl
+  have := List.all_eq_true.mp h q hq
+  simp only [hl', Bool.and_eq_true, beq_iff_eq] at this
+  obtain ⟨hlen, hty⟩ := this
+  refine ⟨hlen, ?_⟩
+  split at hty
+  · rename_i U hU
+    rw [Inox.Lowered.tyEq_eq _ _ _ hty] at hU
+    exact hU
+  · cases hty
+
+/-- The instances that the body `b` of a lambda calls, if their bodies type check. -/
+def gtOf (fs : List FunDef) (sigs : List (Id × List Ty × Ty)) (cs : List Constructor)
+    (ss : List ADTSort) (b : Expr) : List (Id × List Ty × List Ty × Ty) :=
+  let GT := tcInstIter fs sigs (fs.length * 4 + 8) [] (tcCallsE [] b)
+  if tcGtCheck fs cs ss GT then GT else []
+
+theorem gtOf_ok (R : InputRead) (b : Expr) :
+    GTOk R.program (gtOf R.funs R.funSigs R.ctors R.sorts b) := by
+  unfold gtOf
+  dsimp only
+  split
+  · rename_i h; exact tcGtCheck_ok h
+  · exact gtOk_nil
+
+/-- The body of a lambda type checks at an integer or Boolean type (`tcE`), in the context of
+its parameters and of the variables it captures, with the instances of the functions it calls. -/
+def tcOkB (fs : List FunDef) (sigs : List (Id × List Ty × Ty)) (cs : List Constructor)
+    (ss : List ADTSort) (Γ0 : List (Id × Ty)) (ps : List Param) (b : Expr) : Bool :=
+  match tcE cs ss (gtOf fs sigs cs ss b) [] ((param_ids ps).zip (param_types ps) ++ Γ0) b with
+  | some T => intOrBool T
+  | none => false
+
+theorem tcOkB_spec {R : InputRead} {L : Link} {ps : List Param} {b : Expr} {as : List (Id × Id)}
+    (h : tcOkB R.funs R.funSigs R.ctors R.sorts (L.laCtx R as) ps b = true) : ∃ T,
+    tcE R.ctors R.sorts (gtOf R.funs R.funSigs R.ctors R.sorts b) [] ((param_ids ps).zip (param_types ps) ++ L.laCtx R as) b =
+      some T ∧ intOrBool T = true := by
+  unfold tcOkB at h
+  split at h
+  · rename_i T hT; exact ⟨T, hT, h⟩
+  · cases h
+
 /-- A lambda whose closures' codes the link names by a constant (`Link.lc`): the constant is an
 integer of the query that names nothing else, the variables that it captures are those of
 `lamFree`, and the lambda is of `lamCheck`, compared through a dispatcher `h` of codes, of `ψ`
 and not of `fnT`. In a program that compares functions by their values, the captured function
-variables are only called, on integers and Booleans, outside lambdas and propositions (`fcOk`). -/
+variables are only called, on integers and Booleans, outside lambdas and propositions (`fcOk`), or
+the body type checks at an integer or Boolean type, with the instances of the functions it calls
+(`tcOkB`). -/
 def lcCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × List Param × Expr × Id → Bool
   | (c, ps, b, h) =>
     let as := (L.la.lookup c).getD []
@@ -1767,7 +1868,8 @@ def lcCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × List Param × Exp
       Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all Ts) &&
       (!R.extEq || Ts.all intOrBool && intOrBool U) &&
       (!R.extEq || as.all (fun p => (L.ψ.lookup p.1).isNone) ||
-        fcOk (ibCtx (param_ids ps) Ts ++ L.laCtx R as) b) &&
+        fcOk (ibCtx (param_ids ps) Ts ++ L.laCtx R as) b ||
+        tcOkB R.funs R.funSigs R.ctors R.sorts (L.laCtx R as) ps b) &&
       match ibTy (ibCtx (param_ids ps) Ts ++ L.laCtx R as) b with
       | some T => tyEq 100 T (baseTy U)
       | none => false
@@ -1790,8 +1892,9 @@ theorem lcCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
       (!R.extEq || Ts.all intOrBool && intOrBool U) = true ∧
       ibTy (ibCtx (param_ids ps) Ts ++ L.laCtx R ((L.la.lookup c).getD []))
         b = some (baseTy U) ∧
-      (R.extEq = true → (∀ p ∈ (L.la.lookup c).getD [], L.ψ.lookup p.1 = none) ∨
-        fcOk (ibCtx (param_ids ps) Ts ++ L.laCtx R ((L.la.lookup c).getD [])) b = true) := by
+      (R.extEq = true → ((∀ p ∈ (L.la.lookup c).getD [], L.ψ.lookup p.1 = none) ∨
+        fcOk (ibCtx (param_ids ps) Ts ++ L.laCtx R ((L.la.lookup c).getD [])) b = true) ∨
+        tcOkB R.funs R.funSigs R.ctors R.sorts (L.laCtx R ((L.la.lookup c).getD [])) ps b = true) := by
   simp only [lcCheck, Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq,
     Option.isNone_iff_eq_none, decide_eq_true_eq] at hc
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hv, h0⟩, h00⟩, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, hlm⟩, hfp⟩, h8⟩, h9⟩,
@@ -7922,8 +8025,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           · -- the program compares functions: the closure where the captured function values are
             -- decoded from their codes has the values of the closure (`ext_env_rel`)
             have hext : R.extEq = true := by simpa [IsExt, InputRead.program] using hE
-            have hok : fcOk (ibCtx (param_ids ps0) Ts ++ L.laCtx R as) b0 = true :=
-              (hSx hext).resolve_left hall
+            have hS3 := hSx hext
             have hdec := lamArgs_dec (S := L.sig R) (cd := cd) (Cd := CodeTy O R L)
               (fun _ _ h => codeTy_clo h) hws
             rw [hfl] at hdec
@@ -7955,14 +8057,24 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
                 (sort_bindings (trim_vars (.Lambda ps0 b0) [] vs)) := hIBF O.answer hTW.consistentC
             obtain ⟨hE2, hF2⟩ := ext_env_rel (τ := fun x => (L.laTy R x).getD .IntegerType)
               (e := .Lambda ps0 b0) hO hE hl hIB
-            obtain ⟨hR12, hR21⟩ := ext_env_frel (τ := fun x => (L.laTy R x).getD .IntegerType)
-              (e := .Lambda ps0 b0) hO hE hl fun z hz => by
-                obtain ⟨p, hp, rfl⟩ := List.mem_map.mp (free_lam_scoped hpi hsc hz)
-                exact ⟨p, hp, rfl⟩
-            have key := lamCode_fc_congr (Γ := L.laCtx R as) hO hE hpi0 (Inox.Lowered.tysEqB_eq hpe)
-              hT0 hok hIB hIBF0 hE2 hF2 hR12 hR21 hTs
-            rw [← hv1] at key
-            exact key
+            rcases hS3 with (hall' | hok) | htc
+            · exact absurd hall' hall
+            · obtain ⟨hR12, hR21⟩ := ext_env_frel (τ := fun x => (L.laTy R x).getD .IntegerType)
+                (e := .Lambda ps0 b0) hO hE hl fun z hz => by
+                  obtain ⟨p, hp, rfl⟩ := List.mem_map.mp (free_lam_scoped hpi hsc hz)
+                  exact ⟨p, hp, rfl⟩
+              have key := lamCode_fc_congr (Γ := L.laCtx R as) hO hE hpi0 (Inox.Lowered.tysEqB_eq hpe)
+                hT0 hok hIB hIBF0 hE2 hF2 hR12 hR21 hTs
+              rw [← hv1] at key
+              exact key
+            · -- the body type checks (`tcE`): the closures are related at their type
+              obtain ⟨h12, h21⟩ := ext_env_tr (τ := fun x => (L.laTy R x).getD .IntegerType)
+                (e := .Lambda ps0 b0) hO hE hl hIB
+              obtain ⟨T, hb, hTib⟩ := tcOkB_spec htc
+              have key := lamCode_tc_congr (Γ := L.laCtx R as) hO hE (gtOf_ok R b0) hpi0 hTib
+                hb h12 h21
+              rw [← hv1] at key
+              exact key
           have hS := safeClass_lam hO hRsp hpi0 (Inox.Lowered.tysEqB_eq hpe) hT0 hIB
             (hIBF O.answer hTW.consistentC) hTs
           have hsame : List.Forall₂ Inox.Classes.Same us (decArgs cd (L.laFlags as) ws) :=
