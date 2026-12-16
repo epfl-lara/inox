@@ -3,6 +3,7 @@ import Inox.FEq
 import Inox.FLocal
 import Inox.QEquiv
 import Inox.Bridge.AnswerMono
+import Inox.ExtCoherent
 
 /-!
 # Completeness of the evaluator of the proofs
@@ -63,6 +64,12 @@ def Good (O : Oracle) : Question → Prop
   | .assumption_fails Q env p => (asmC noGraph O Q).as env p = some false
   | _ => True
 
+/-- The questions of the program `P`, among those that `Good` says something of. -/
+def OnP (P : Program) : Question → Prop
+  | .holds Q _ _ | .fails Q _ _ | .prop_holds Q _ _ | .prop_fails Q _ _
+  | .assumption_holds Q _ _ | .assumption_fails Q _ _ => Q = P
+  | _ => True
+
 /-- The answers `cons E` say `true` only of what the evaluator of the proofs says, where `E` does. -/
 theorem cons_good {O : Oracle} {E : Question → Bool → Prop}
     (hM : ∀ r0 r, E r0 true → SQ r0 r → Good O r) (r : Question) (h : cons E r = true) :
@@ -72,16 +79,16 @@ theorem cons_good {O : Oracle} {E : Question → Bool → Prop}
 
 section
 variable {O : Oracle} {P : Program} {qa : Question → Bool}
-  (hO : O.Sound) (hG : ∀ r, ¬ r.IsExt → qa r = true → Good O r)
+  (hO : O.Sound) (hG : ∀ r, ¬ r.IsExt → OnP P r → qa r = true → Good O r)
 include hO hG
 
 /-- Such answers say no more of the assumptions than the truth of quantifiers. -/
 theorem ansLe_good : AnsLe P qa (qaOf (asmC noGraph O P)) := by
   intro env p
   refine ⟨fun h => ?_, fun _ h2 => ?_⟩
-  · have hg : (asmC noGraph O P).as env p = some true := hG _ (by simp [Question.IsExt]) h
+  · have hg : (asmC noGraph O P).as env p = some true := hG _ (by simp [Question.IsExt]) (by exact rfl) h
     simp [qaOf, hg]
-  · have hg : (asmC noGraph O P).as env p = some false := hG _ (by simp [Question.IsExt]) h2
+  · have hg : (asmC noGraph O P).as env p = some false := hG _ (by simp [Question.IsExt]) (by exact rfl) h2
     simp [qaOf, hg]
 
 /-- What evaluates with such answers evaluates alike in the evaluator of the proofs. -/
@@ -136,7 +143,7 @@ theorem ftruth_of_holds {n : Int} {env : Env} {e : Expr} {v : Value}
     exact ⟨n, ftruth_of_bool hv⟩
   | PropV t penv =>
     simp only [value_holds_with] at hh
-    obtain ⟨ht, k, hk⟩ := hG _ (by simp [Question.IsExt]) hh
+    obtain ⟨ht, k, hk⟩ := hG _ (by simp [Question.IsExt]) (by exact rfl) hh
     exact ftruth_of_prop hO hv ht hk
   | _ => simp [value_holds_with] at hh
 
@@ -153,7 +160,7 @@ theorem ftruth_of_fails {n : Int} {env : Env} {e : Expr} {v : Value}
     exact ⟨n, ftruth_of_bool hv⟩
   | PropV t penv =>
     simp only [value_fails_with] at hh
-    obtain ⟨ht, k, hk⟩ := hG _ (by simp [Question.IsExt]) hh
+    obtain ⟨ht, k, hk⟩ := hG _ (by simp [Question.IsExt]) (by exact rfl) hh
     exact ftruth_of_prop hO hv ht hk
   | _ => simp [value_fails_with] at hh
 
@@ -212,7 +219,7 @@ end
 quantifiers says holds. -/
 theorem assumption_holds_good {O : Oracle} {P : Program} {qa : Question → Bool}
     (hO : O.Sound) (hR : O.Respects) (hqa : Respecting SQ qa)
-    (hG : ∀ r, ¬ r.IsExt → qa r = true → Good O r) {env : Env} {p : Expr}
+    (hG : ∀ r, ¬ r.IsExt → OnP P r → qa r = true → Good O r) {env : Env} {p : Expr}
     (h : O.rhsWith qa (.assumption_holds P env p) = true) :
     Good O (.assumption_holds P env p) := by
   simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true] at h
@@ -230,7 +237,7 @@ theorem assumption_holds_good {O : Oracle} {P : Program} {qa : Question → Bool
 quantifiers says fails. -/
 theorem assumption_fails_good {O : Oracle} {P : Program} {qa : Question → Bool}
     (hO : O.Sound) (hR : O.Respects) (hqa : Respecting SQ qa)
-    (hG : ∀ r, ¬ r.IsExt → qa r = true → Good O r) {env : Env} {p : Expr}
+    (hG : ∀ r, ¬ r.IsExt → OnP P r → qa r = true → Good O r) {env : Env} {p : Expr}
     (h : O.rhsWith qa (.assumption_fails P env p) = true) :
     Good O (.assumption_fails P env p) := by
   simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true] at h
@@ -248,16 +255,16 @@ theorem assumption_fails_good {O : Oracle} {P : Program} {qa : Question → Bool
 
 section
 variable {O : Oracle} {P : Program} {qa : Question → Bool}
-  (hO : O.Sound) (hG : ∀ r, ¬ r.IsExt → qa r = true → Good O r)
+  (hO : O.Sound) (hG : ∀ r, ¬ r.IsExt → OnP P r → qa r = true → Good O r)
 include hO hG
 
 theorem tr_h {env : Env} {e : Expr} (h : qa (.holds P env e) = true) :
     ∃ n, ftruth noGraph O P n env e = .Ok true :=
-  hG _ (by simp [Question.IsExt]) h
+  hG _ (by simp [Question.IsExt]) (by exact rfl) h
 
 theorem tr_f {env : Env} {e : Expr} (h : qa (.fails P env e) = true) :
     ∃ n, ftruth noGraph O P n env e = .Ok false :=
-  hG _ (by simp [Question.IsExt]) h
+  hG _ (by simp [Question.IsExt]) (by exact rfl) h
 
 omit hG in
 /-- Truths of two propositions with a common fuel. -/
@@ -388,7 +395,7 @@ theorem subset_true {O : Oracle} {P : Program} {ys : List Value} :
 
 section
 variable {O : Oracle} {P : Program} {qa : Question → Bool} {PW : Program}
-  (hO : O.Sound) (hT : O.TypingWF PW) (hG : ∀ r, ¬ r.IsExt → qa r = true → Good O r)
+  (hO : O.Sound) (hT : O.TypingWF PW) (hG : ∀ r, ¬ r.IsExt → OnP P r → qa r = true → Good O r)
 include hO hT hG
 
 theorem ext_answer {a b : Value} {β : Bool} (h : O.DetC SQ (.ext_equal P a b) β) :
@@ -552,6 +559,250 @@ theorem prop_fails_good {env : Env} {t : Expr} (hnf : ∀ ps b, t ≠ .Forall ps
         Or.inr ⟨x, hx, Or.inr (Or.inr fun y hy => ⟨false, hd y hy⟩), hf⟩),
       ext_subset_false hx hf]
   | _ => simp [Oracle.rhsWith] at h
+
+end
+
+/-! ## Quantifiers -/
+
+section
+variable {O : Oracle} {P : Program} {qa : Question → Bool}
+  (hO : O.Sound) (hG : ∀ r, ¬ r.IsExt → OnP P r → qa r = true → Good O r)
+include hO hG
+
+/-- A quantifier that fails with such answers, where they say `true` of the types of values only
+where these are determined, fails in the truth evaluator. -/
+theorem forall_fails_good {env : Env} {ps : List Param} {b : Expr}
+    (hP : ∀ vs, qa (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) = true →
+      O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) ∧
+        O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true)
+    (h : O.rhsWith qa (.prop_fails P env (.Forall ps b)) = true) :
+    Good O (.prop_fails P env (.Forall ps b)) := by
+  simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true] at h
+  obtain ⟨vs, hq, hb⟩ := h
+  refine ⟨rfl, 0, (ftruth_forall _ _ _ _ _ _ _ _).2 ((asmC_false_iff hO).2 ?_)⟩
+  rw [capture_params]
+  refine ⟨vs, (hP vs hq).1, (hP vs hq).2, ?_⟩
+  rw [capture_idem]
+  generalize capture env (.Forall ps b) = cenv at hb ⊢
+  cases cenv with
+  | Env tys vars =>
+    simp only at hb
+    split at hb
+    · next bs hbs =>
+      obtain ⟨m, hm⟩ := (hG _ (by simp [Question.IsExt]) (by exact rfl) hb : Good O (.fails P _ b))
+      exact ⟨m, by simp only [ftinstanceA, hbs]; exact hm⟩
+    · cases hb
+
+/-- A quantifier that holds with such answers, for functions that are total, where they say `true`
+of the types of all values not determined to be of other types, holds in the truth evaluator. -/
+theorem forall_holds_good_total {env : Env} {ps : List Param} {b : Expr}
+    {c d f g h' : _} (hP_eq : P = .Program c d f g h' .TotalFunctions)
+    (hP : ∀ vs, (O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) →
+        O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true) →
+      qa (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) = true)
+    (h : O.rhsWith qa (.prop_holds P env (.Forall ps b)) = true) :
+    Good O (.prop_holds P env (.Forall ps b)) := by
+  simp only [Oracle.rhsWith, decide_eq_true_eq] at h
+  refine ⟨rfl, 0, (ftruth_forall _ _ _ _ _ _ _ _).2 ((asmC_true_iff hO).2 ?_)⟩
+  rw [capture_params]
+  intro vs hvs
+  have hi := h vs 0 (.BoolV true)
+  rw [hP vs hvs] at hi
+  rw [capture_idem]
+  generalize capture env (.Forall ps b) = cenv at hi ⊢
+  cases cenv with
+  | Env tys vars =>
+    simp only [Bool.not_true, Bool.false_or] at hi
+    split at hi
+    · next bs hbs =>
+      subst hP_eq
+      simp only [Bool.and_eq_true] at hi
+      obtain ⟨m, hm⟩ := (hG _ (by simp [Question.IsExt]) (by exact rfl) hi.2 : Good O (.holds _ _ b))
+      exact ⟨m, by simp only [ftinstanceA, hbs]; exact hm⟩
+    · cases hi
+
+end
+
+/-! ## Answers liberal on a kind of questions -/
+
+/-- The answers that agree with `E` on the classes of its questions, and are `true` elsewhere on
+the questions of a kind `K` that no question of their class is `false` in `E`. -/
+noncomputable def lib (K : Question → Prop) (E : Question → Bool → Prop) : Question → Bool :=
+  classAnswers SQ E (fun r γ => K r ∧ γ = true ∧ ¬ ∃ r0, SQ r0 r ∧ E r0 false)
+
+section
+variable {K : Question → Prop} {E : Question → Bool → Prop}
+  (hK : ∀ r r', SQ r r' → (K r ↔ K r')) (hE : ClassFun SQ E)
+
+include hE in
+theorem lib_spec : Respecting SQ (lib K E) ∧ ∀ r β, E r β → lib K E r = β := by
+  have h := classAnswers_spec sq_equivalence hE
+    (E' := fun r γ => K r ∧ γ = true ∧ ¬ ∃ r0, SQ r0 r ∧ E r0 false)
+    (fun _ _ _ _ _ ⟨_, h1, _⟩ ⟨_, h2, _⟩ => h1.trans h2.symm)
+    (fun r r' β γ hs he ⟨_, hγ, hn⟩ => by
+      subst hγ
+      cases β
+      · exact absurd ⟨r, hs, he⟩ hn
+      · rfl)
+  exact ⟨h.1, h.2.1⟩
+
+include hE in
+theorem lib_false {r : Question} (hr : K r) (h : lib K E r = false) :
+    ∃ r0, SQ r0 r ∧ E r0 false := by
+  have h' := classAnswers_spec sq_equivalence hE
+    (E' := fun r γ => K r ∧ γ = true ∧ ¬ ∃ r0, SQ r0 r ∧ E r0 false)
+    (fun _ _ _ _ _ ⟨_, h1, _⟩ ⟨_, h2, _⟩ => h1.trans h2.symm)
+    (fun r r' β γ hs he ⟨_, hγ, hn⟩ => by
+      subst hγ
+      cases β
+      · exact absurd ⟨r, hs, he⟩ hn
+      · rfl)
+  refine Classical.byContradiction fun hn => ?_
+  have := h'.2.2 r true ⟨hr, rfl, hn⟩
+  unfold lib at h
+  rw [h] at this
+  cases this
+
+include hK in
+theorem lib_true {r : Question} (h : lib K E r = true) :
+    (∃ r0, SQ r0 r ∧ E r0 true) ∨ K r := by
+  unfold lib classAnswers at h
+  split at h
+  · next hx =>
+    obtain ⟨hs, he⟩ := Classical.choose_spec (Classical.choose_spec hx)
+    exact .inl ⟨Classical.choose hx, hs, h ▸ he⟩
+  · split at h
+    · next hx =>
+      obtain ⟨hs, hk, -⟩ := Classical.choose_spec (Classical.choose_spec hx)
+      exact .inr ((hK _ _ hs).1 hk)
+    · cases h
+
+end
+
+/-- The questions of the types of values at parameters. -/
+def IsPht : Question → Prop
+  | .params_have_types .. => True
+  | _ => False
+
+theorem sq_isPht {r r' : Question} (h : SQ r r') : IsPht r ↔ IsPht r' := by
+  rcases h with rfl | h
+  · exact Iff.rfl
+  induction h with
+  | step h => cases h <;> simp [IsPht]
+  | symm _ ih => exact ih.symm
+  | trans _ _ ih1 ih2 => exact ih1.trans ih2
+
+/-! ## Completeness -/
+
+/-- The motive of the induction: a question determined to be `β` is, with its class, and those of
+a program whose functions are total that are determined `true` are as the evaluator says. -/
+def Mot (O : Oracle) (q : Question) (β : Bool) : Prop :=
+  ∀ q', SQ q q' → O.DetC SQ q' β ∧
+    (β = true → ∀ c d f g h, OnP (.Program c d f g h .TotalFunctions) q' → Good O q')
+
+section
+variable {O : Oracle} {PW : Program} (hO : O.Sound) (hR : O.Respects) (hT : O.TypingWF PW)
+include hO hR hT
+
+theorem mot_step (q : Question) (β : Bool) (hst : O.stepC SQ (Mot O) q β) : Mot O q β := by
+  obtain ⟨E, hEM, hf, hs⟩ := hst
+  have hD : ∀ r γ, E r γ → O.DetC SQ r γ := fun r γ e => (hEM r γ e r (.inl rfl)).1
+  have detq : O.DetC SQ q β := Oracle.DetC.closed ⟨E, hD, hf, hs⟩
+  intro q' hq
+  refine ⟨Oracle.DetC.inv hT.rhs_sq detq hq, fun hβ c d f g h hon => ?_⟩
+  subst hβ
+  have hs' : ∀ qa, Respecting SQ qa → (∀ r γ, E r γ → qa r = γ) → O.rhsWith qa q' = true :=
+    fun qa hr he => (hT.rhs_sq q q' qa hq hr).symm.trans (hs qa hr he)
+  have hDet : ∀ r0 r γ, E r0 γ → SQ r0 r → O.DetC SQ r γ :=
+    fun r0 r γ e hr => (hEM r0 γ e r hr).1
+  have hGood : ∀ r0 r, E r0 true → SQ r0 r →
+      OnP (.Program c d f g h .TotalFunctions) r → Good O r :=
+    fun r0 r e hr hon => (hEM r0 true e r hr).2 rfl c d f g h hon
+  have hcons := cons_spec hf
+  have hGc : ∀ r, ¬ r.IsExt → OnP (.Program c d f g h .TotalFunctions) r → cons E r = true →
+      Good O r := fun r _ hon hr =>
+    let ⟨r0, hr0, e⟩ := cons_true hr
+    hGood r0 r e hr0 hon
+  have hlib := lib_spec (K := IsPht) hf
+  have hGl : ∀ r, ¬ r.IsExt → OnP (.Program c d f g h .TotalFunctions) r → lib IsPht E r = true →
+      Good O r := fun r _ hon hr => by
+    rcases lib_true (fun _ _ h => sq_isPht h) hr with ⟨r0, hr0, e⟩ | hk
+    · exact hGood r0 r e hr0 hon
+    · cases r <;> simp only [IsPht] at hk <;> trivial
+  have hlibE : Respecting SQ (lib (fun r => r.IsExt) E) ∧ ∀ r β, E r β → lib (fun r => r.IsExt) E r = β :=
+    lib_spec hf
+  have hGx : ∀ r, ¬ r.IsExt → OnP (.Program c d f g h .TotalFunctions) r →
+      lib (fun r => r.IsExt) E r = true → Good O r := fun r hx hon hr => by
+    rcases lib_true (fun _ _ h => Inox.Semantics.sq_isExt h) hr with ⟨r0, hr0, e⟩ | hk
+    · exact hGood r0 r e hr0 hon
+    · exact absurd hk hx
+  cases q' with
+  | holds Q env e =>
+    simp only [OnP] at hon; subst hon
+    exact holds_good hO hGc (hs' _ hcons.1 hcons.2)
+  | fails Q env e =>
+    simp only [OnP] at hon; subst hon
+    exact fails_good hO hGc (hs' _ hcons.1 hcons.2)
+  | assumption_holds Q env p =>
+    simp only [OnP] at hon; subst hon
+    exact assumption_holds_good hO hR hcons.1 hGc (hs' _ hcons.1 hcons.2)
+  | assumption_fails Q env p =>
+    simp only [OnP] at hon; subst hon
+    exact assumption_fails_good hO hR hcons.1 hGc (hs' _ hcons.1 hcons.2)
+  | prop_holds Q env t =>
+    simp only [OnP] at hon; subst hon
+    have hX : ∀ a b, cons E (.ext_equal (.Program c d f g h .TotalFunctions) a b) = true →
+        O.DetC SQ (.ext_equal (.Program c d f g h .TotalFunctions) a b) true := fun a b hx => by
+      obtain ⟨r0, hr0, e⟩ := cons_true hx
+      exact hDet r0 _ true e hr0
+    cases t with
+    | Forall ps b =>
+      refine forall_holds_good_total hO hGl rfl (fun vs hvs => ?_) (hs' _ hlib.1 hlib.2)
+      cases hl : lib IsPht E (.params_have_types _ _ vs ps) with
+      | true => rfl
+      | false =>
+        obtain ⟨r0, hr0, e⟩ := lib_false hf (by simp [IsPht]) hl
+        have hd := hDet r0 _ false e hr0
+        have := hvs ⟨false, hd⟩
+        rw [show O.params_have_types _ _ vs ps = O.answer (.params_have_types _ _ vs ps) from rfl,
+          hT.detC _ _ hd] at this
+        cases this
+    | _ => exact prop_holds_good hO hT hGc (fun _ _ h => by cases h) hX (hs' _ hcons.1 hcons.2)
+  | prop_fails Q env t =>
+    simp only [OnP] at hon; subst hon
+    have hX : ∀ a b, lib (fun r => r.IsExt) E (.ext_equal (.Program c d f g h .TotalFunctions) a b) = false →
+        O.DetC SQ (.ext_equal (.Program c d f g h .TotalFunctions) a b) false := fun a b hx => by
+      obtain ⟨r0, hr0, e⟩ := lib_false hf (by simp [Question.IsExt]) hx
+      exact hDet r0 _ false e hr0
+    cases t with
+    | Forall ps b =>
+      refine forall_fails_good hO hGc (fun vs hvs => ?_) (hs' _ hcons.1 hcons.2)
+      obtain ⟨r0, hr0, e⟩ := cons_true hvs
+      have hd := hDet r0 _ true e hr0
+      exact ⟨⟨true, hd⟩, hT.detC _ _ hd⟩
+    | _ => exact prop_fails_good hO hT hGx (fun _ _ h => by cases h) hX (hs' _ hlibE.1 hlibE.2)
+  | _ => trivial
+
+/-- A question determined by class to be `true`, of a program whose functions are total, is as
+the evaluator of the proofs says: an expression determined to hold holds in the truth evaluator,
+with some fuel, and so on. -/
+theorem good_of_detC {q : Question} (h : O.DetC SQ q true) {c d f g h'}
+    (hon : OnP (.Program c d f g h' .TotalFunctions) q) : Good O q :=
+  (Oracle.DetC.induct (Mot O) (mot_step hO hR hT) h q (.inl rfl)).2 rfl c d f g h' hon
+
+/-- An expression determined by class to hold, in a program whose functions are total, holds in
+the truth evaluator of the proofs, with some fuel. -/
+theorem ftruth_of_detC_holds {c d f g h'} {env : Env} {e : Expr}
+    (h : O.DetC SQ (.holds (.Program c d f g h' .TotalFunctions) env e) true) :
+    ∃ n, ftruth noGraph O (.Program c d f g h' .TotalFunctions) n env e = .Ok true :=
+  good_of_detC hO hR hT h (q := .holds _ env e) rfl
+
+/-- An expression determined by class to fail, in a program whose functions are total, fails in
+the truth evaluator of the proofs, with some fuel. -/
+theorem ftruth_of_detC_fails {c d f g h'} {env : Env} {e : Expr}
+    (h : O.DetC SQ (.fails (.Program c d f g h' .TotalFunctions) env e) true) :
+    ∃ n, ftruth noGraph O (.Program c d f g h' .TotalFunctions) n env e = .Ok false :=
+  good_of_detC hO hR hT h (q := .fails _ env e) rfl
 
 end
 
