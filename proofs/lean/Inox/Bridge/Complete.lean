@@ -806,4 +806,15 @@ theorem ftruth_of_detC_fails {c d f g h'} {env : Env} {e : Expr}
 
 end
 
+/-- The evaluator of the proofs is complete for the expressions of `P` that hold: where
+determination by class says that one holds, it holds in the truth evaluator, with some fuel. -/
+def HoldsComplete (O : Oracle) (P : Program) : Prop :=
+  ∀ env e, O.DetC SQ (.holds P env e) true → ∃ n, ftruth noGraph O P n env e = .Ok true
+
+/-- The evaluator of the proofs is complete for programs whose functions are total. -/
+theorem holdsComplete_total {O : Oracle} {PW : Program} (hO : O.Sound) (hR : O.Respects)
+    (hT : O.TypingWF PW) {c d f g h} :
+    HoldsComplete O (.Program c d f g h .TotalFunctions) :=
+  fun _ _ hd => ftruth_of_detC_holds hO hR hT hd
+
 end Inox.Complete
