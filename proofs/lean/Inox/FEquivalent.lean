@@ -107,12 +107,15 @@ macro "rl_scalar_stuck" : tactic =>
 def GraphRespects (Gr : Graph) : Prop :=
   ∀ f g, Gr f = some g → ∀ vs ws, EVs vs ws → RL EV (g vs) (g ws)
 
-/-- What the assignment `A1` says of a quantifier, `A2` says of a quantifier that matches it, in
-an environment that gives equivalent values to the variables that the match pairs. -/
+/-- What the assignment `A1` says of a quantifier, or of an assumed proposition, `A2` says of one
+that matches it, in an environment that gives equivalent values to the variables that the match
+pairs. -/
 def AsmRespects (A1 A2 : Asm) : Prop :=
-  ∀ (rho : List IdPair) (v1 v2 : List Binding) (ta tb : List TypeBinding) (ps qs : List Param)
+  (∀ (rho : List IdPair) (v1 v2 : List Binding) (ta tb : List TypeBinding) (ps qs : List Param)
     (b c : Expr) (r : Bool), G rho v1 v2 (pair_expr ta tb rho (.Forall ps b) (.Forall qs c)) →
-    A1 (.Env ta v1) ps b = some r → A2 (.Env tb v2) qs c = some r
+    A1 (.Env ta v1) ps b = some r → A2 (.Env tb v2) qs c = some r) ∧
+  (∀ (rho : List IdPair) (v1 v2 : List Binding) (ta tb : List TypeBinding) (p q : Expr) (r : Bool),
+    G rho v1 v2 (pair_expr ta tb rho p q) → A1.as (.Env ta v1) p = some r → A2.as (.Env tb v2) q = some r)
 
 /-- The oracle determines the extensional equality of equivalent values alike. -/
 structure ExtRespects (O : Oracle) (P : Program) : Prop where
@@ -903,6 +906,16 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
         rl_scalar hb b b'
         rl_scalar hc c c'
         exact RL.refl_ev _
+      case PropAssume p b =>
+        feqv_pre
+        rename_i p2 b2 hp hb
+        cases hA1 : A1.as (.Env ta v1) p with
+        | none => exact Or.inl rfl
+        | some r =>
+          rw [hA.2 rho v1 v2 ta tb p p2 r hp hA1]
+          cases r
+          · exact Or.inr trivial
+          · exact ih b (by omega) b2 rho v1 v2 ta tb hb
       all_goals (feqv_pre; feqv_auto)
     refine ⟨hE, ?_⟩
     by_cases hf : propForm e = false
@@ -928,7 +941,7 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
         cases hA1 : A1 (.Env ta v1) ps b with
         | none => exact Or.inl rfl
         | some r =>
-          rw [hA rho v1 v2 ta tb ps qs b c r h0 hA1]
+          rw [hA.1 rho v1 v2 ta tb ps qs b c r h0 hA1]
           exact Or.inr rfl
       case ExtEquals l r =>
         ftruth_pre
@@ -1051,8 +1064,21 @@ theorem asmD_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
     ∀ d : Depth, AsmRespects (asmD Gr O P d) (asmC Gr O P) := by
   intro d
   induction d with
-  | zero => intro rho v1 v2 ta tb ps qs b c r _ hr; simp [asmD] at hr
+  | zero =>
+    exact ⟨fun rho v1 v2 ta tb ps qs b c r _ hr => by simp [asmD] at hr,
+      fun rho v1 v2 ta tb p q r _ hr => by simp [asmD] at hr⟩
   | node g ih =>
+    refine ⟨?fa, ?as⟩
+    case as =>
+      intro rho v1 v2 ta tb p q r hm hr
+      obtain ⟨m, hm'⟩ := Inox.FMono.asmD_node_as_inv hr
+      have hEv := prop_ev hm
+      simp only [capture] at hEv hm'
+      obtain ⟨pairs, hj, hc⟩ := prop_inv hEv
+      have := (feval_respects_k hR hG (ih (.Env ta (sort_bindings (trim_vars p [] v1))) [] p []) hX _ m (Nat.le_refl _) p q _ _ _ ta tb
+        ⟨pairs, hj, Rel.of_captures hc⟩).2
+      obtain ⟨r'', hs, rfl⟩ := this.ok hm'
+      exact Inox.FMono.asmC_as_of_capture hO (by simp only [capture]; exact hs)
     intro rho v1 v2 ta tb ps qs b c r hm hr
     have hcase := asmD_node_inv hr
     have hPv := params_ev hm

@@ -762,7 +762,12 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT →
         TyOk O Θ env ∧ LamTy S env → ∀ r, A env ps b = some r →
-          asmC G O P env' ps' b' = some r) :
+          asmC G O P env' ps' b' = some r)
+    (hAs : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {p p' : Expr},
+      Lowers (S.at Θ) Γ p p' (propK p) →
+      ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT →
+        TyOk O Θ env ∧ LamTy S env → ∀ r, A.as env p = some r →
+          (asmC G O P).as env' p' = some r) :
     ∀ (n : Nat) {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
       Lowers (S.at Θ) Γ e e' k →
       (∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT →
@@ -4136,21 +4141,15 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         exact ⟨B', bd, fun f hf => by rw [ftruthA, em f hf]⟩
       · cases hr
       · cases hr
-  | @propAssume Γ p p' a a' k _ _ ihp iha =>
+  | @propAssume Γ p p' a a' k hpL _ _ iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [fevalA] at hv
     split at hv
-    · next c hc =>
-      split at hv
-      · next hct =>
-        subst hct
-        obtain ⟨B1, bd1, e1⟩ := operand_truth (ihp.1 Bf env env' hΓ hTy)
-          (fun hp => ihp.2 hp Bf env env' hΓ hTy) fuel hfn true hc
-        obtain ⟨hk, v', r2, B2, bd2, e2⟩ := iha.1 Bf env env' hΓ hTy fuel hfn v hv
-        exact ⟨hk, v', r2, max B1 B2, fun hu => by have := bd1 hu; have := bd2 hu; omega,
-          fun f hf => by simp only [fevalA, e1 f (by omega), e2 f (by omega), dite_true]⟩
-      · cases hv
+    · next hc =>
+      obtain ⟨hk, v', r2, B2, bd2, e2⟩ := iha.1 Bf env env' hΓ hTy fuel hfn v hv
+      have hc' := hAs hpL Bf env env' hΓ hTy true hc
+      exact ⟨hk, v', r2, B2, bd2, fun f hf => by simp only [fevalA, hc', e2 f hf]⟩
     · cases hv
     · cases hv
   | @propImplies Γ a a' b b' _ _ iha ihb =>
@@ -5253,20 +5252,35 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT) (hNT : NoTP S Ps)
     (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2)) :
-    ∀ (d : Depth) {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
+    ∀ (d : Depth), (∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
       {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks →
       S.urefs = [] → Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
         (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT →
         TyOk O Θ env ∧ LamTy S env → ∀ r, asmD noGraph O Ps d env ps b = some r →
-          asmC G O P env' ps' b' = some r := by
+          asmC G O P env' ps' b' = some r) ∧
+    (∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {p p' : Expr},
+      Lowers (S.at Θ) Γ p p' (propK p) →
+      ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT →
+        TyOk O Θ env ∧ LamTy S env → ∀ r, (asmD noGraph O Ps d).as env p = some r →
+          (asmC G O P).as env' p' = some r) := by
   intro d
   induction d with
   | zero =>
-    intro Θ Γ ps ps' ks b b' _ _ _ B env env' _ _ r hr
-    rw [asmD] at hr
-    cases hr
+    exact ⟨fun _ _ _ _ _ _ _ _ r hr => by simp [asmD] at hr,
+      fun _ _ _ _ _ _ r hr => by simp [asmD] at hr⟩
   | node g ih =>
+    refine ⟨?fa, ?as⟩
+    case as =>
+      intro Θ Γ p p' hp B env env' hΓ hTy r hr
+      obtain ⟨m, hm⟩ := Inox.FMono.asmD_node_as_inv hr
+      rw [Inox.FLocal.ftruth_capture (Inox.FLocal.asmD_local _)] at hm
+      have both := lowers_both (A := asmD noGraph O Ps (g (capture env p) [] p []))
+        hO hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hNT hDk (Inox.FMono.asmD_le_asmC hO _)
+        (ih _ _ _ []).1 (ih _ _ _ []).2 m.toNat hp
+      obtain ⟨B', _, em⟩ := operand_truth (both.1 B _ _ hΓ hTy)
+        (fun hp => both.2 hp B _ _ hΓ hTy) m (Int.self_le_toNat m) r hm
+      exact (Inox.FMono.asmC_as_iff hO).2 ⟨_, em _ (Int.le_refl _)⟩
     intro Θ Γ ps ps' ks b b' hT hnr hb B env env' hΓ hTy r hr
     have hc := Inox.FMono.asmD_node_inv hr
     cases env with
@@ -5283,7 +5297,8 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
       simp only [ftinstanceA, hbs] at hm
       have both := lowers_both (A := asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps b)) ps b vs))
         hO hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hNT hDk (Inox.FMono.asmD_le_asmC hO _)
-        (fun hT' hnr' hb' B' e1 e2 hΓ' hTy' r' hr' => ih _ _ _ vs hT' hnr' hb' B' e1 e2 hΓ' hTy' r' hr')
+        (fun hT' hnr' hb' B' e1 e2 hΓ' hTy' r' hr' => (ih _ _ _ vs).1 hT' hnr' hb' B' e1 e2 hΓ' hTy' r' hr')
+        (ih _ _ _ vs).2
         m.toNat hb
       have hΓ' := envOk_foralls hΓ hT hv hbs hbs'
       obtain ⟨B', _, em⟩ := operand_truth (both.1 B _ _ hΓ' hTy)
@@ -5367,7 +5382,8 @@ theorem lowers_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fu
             ∃ B' : Int, (S.urefs = [] → B' ≤ max (max fuel 0 + 2) B) ∧
               ∀ fuel' : Int, max fuel B' ≤ fuel' → feval G O P fuel' env' e' = .Ok v' :=
   fun n _ _ _ _ _ h => (lowers_both hO hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hNT hDk (Asm.Le.refl _)
-    (lowers_asm hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hNT hDk (dstar noGraph O Ps)) n h).1
+    (lowers_asm hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hNT hDk (dstar noGraph O Ps)).1
+    (lowers_asm hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hNT hDk (dstar noGraph O Ps)).2 n h).1
 
 /-- A lowered proposition, or expression of a primitive value, holds where the one of the input
 does, and fails where it does. -/
@@ -5425,7 +5441,8 @@ theorem lowers_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
     {fuel : Int} {r : Bool} (hr : ftruth noGraph O Ps fuel env e = .Ok r) :
     ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' e' = .Ok r := by
   have both := lowers_both hO hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hNT hDk (Asm.Le.refl _)
-    (lowers_asm hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hNT hDk (dstar noGraph O Ps)) fuel.toNat h
+    (lowers_asm hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hNT hDk (dstar noGraph O Ps)).1
+    (lowers_asm hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hNT hDk (dstar noGraph O Ps)).2 fuel.toNat h
   obtain ⟨B', _, em⟩ := operand_truth (both.1 B env env' hΓ hTy)
     (fun hp => both.2 hp B env env' hΓ hTy) fuel (Int.self_le_toNat fuel) r hr
   exact ⟨max fuel B', em⟩

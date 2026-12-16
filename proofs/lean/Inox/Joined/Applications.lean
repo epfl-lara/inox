@@ -13926,7 +13926,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           (fun qs Γ => wctx Γ (L.wg R) L.ω qs) 1000 (L.ctx R) (typings R) (lowerInputs R) = some c' →
         ∃ N : Int, ∀ m, N ≤ m → feval (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') c' = .Ok (.BoolV true) := by
         intro rf rc q' c' hRT hRC hc'
-        obtain ⟨m, hm⟩ := Inox.Lowered.lowerC_eval hLow hCS hDS hRT hRC
+        obtain ⟨m, hm⟩ := Inox.Lowered.lowerC_eval hO hLow hCS hDS hRT hRC
           hbl hFS hX hc'
           (fun p hp => hFin p (List.mem_of_mem_head? (by rwa [lowerInputs_head] at hp))) fun p hp => by
           rcases List.mem_append.mp hp with hp | hp

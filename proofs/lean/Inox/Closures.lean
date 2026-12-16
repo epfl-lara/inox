@@ -2439,9 +2439,13 @@ theorem refinesG_PropAssume_2 {Fs : List Fact} {G : List (Id × Expr)} {q a a' :
     (h : RefinesG (O := O) (P := P) Fs G a a') :
     RefinesG (O := O) (P := P) Fs G (.PropAssume q a) (.PropAssume q a') := by
   intro fuel env w hF hG hw
-  obtain ⟨hq, ha⟩ := Inox.FMono.feval_propAssume_inv hw
-  obtain ⟨v', hv', hx⟩ := h fuel env w hF hG ha
-  exact ⟨v', by rw [fevalA, hq]; simpa using hv', hx⟩
+  obtain ⟨v', hv', hx⟩ := h fuel env w hF hG (Inox.FMono.feval_propAssume_body hw)
+  refine ⟨v', ?_, hx⟩
+  rw [fevalA] at hw ⊢
+  split at hw
+  · exact hv'
+  · cases hw
+  · cases hw
 
 /-- A quantifier of a body that refines another, up to closures, holds or fails where that of
 the other does: their values are related propositions. -/

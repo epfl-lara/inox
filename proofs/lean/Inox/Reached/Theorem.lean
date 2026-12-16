@@ -734,7 +734,7 @@ theorem no_solutionQ_of_reachedTrAtL_nfX {G : Graph} {O : Oracle} (sound : Logos
           eval_of_q hqq _ _ (feval_of_truth_q hO hty hS hP hq0 hEnv hn)⟩
       · exact absurd htr (hne q hq hf)
     · exact ⟨p, hpt, htr, n, eval_of_pHolds hpt
-        (qh_conds (SolutionQ.qh (feval_of_truth_q hO hty hS hP hq0 hEnv) hn) p hp)⟩
+        (qh_conds hO (SolutionQ.qh (feval_of_truth_q hO hty hS hP hq0 hEnv) hn) p hp)⟩
   have hbase : ∀ t ∈ baseEv r, ∃ q, HasTy (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q
       .BooleanType ∧ __eo_to_smt t = tr (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q ∧
       ∃ n v, feval G O (programWithR (dataOf r) Rf r.equations extra fe) n
@@ -816,7 +816,7 @@ theorem no_solutionQ_of_reachedTrAtL_nfX {G : Graph} {O : Oracle} (sound : Logos
         ((qh_of_q hqq).1 hn) (hasTy_of_q hqq)
     · rw [htr]
       exact bool_sound hO hty hS hP.data (call_ty' hO hty hS hP n) hEnv hw (hcalls n) hvars hpt
-        (eval_of_pHolds hpt (qh_conds hn p hp))
+        (eval_of_pHolds hpt (qh_conds hO hn p hp))
   · rcases base_of_check hD hF hB' t ht with h | ⟨q, hq, hpt, htr⟩
     · exact absurd h hpb
     obtain ⟨n, hn⟩ := hsol q hq
@@ -1287,7 +1287,7 @@ theorem base_true_of_solution {G : Graph} {O : Oracle} (hO : O.Sound) (hty : Log
         .Ok (.BoolV true) := by
     rcases h with ⟨q', hqq, htr⟩ | ⟨p, hp, hpt, htr⟩
     · exact ⟨q', hasTy_of_q hqq, htr.trans (tr_of_q hqq), eval_of_q hqq _ _ hn⟩
-    · exact ⟨p, hpt, htr, eval_of_pHolds hpt (cond_eval q hn p hp)⟩
+    · exact ⟨p, hpt, htr, eval_of_pHolds hpt (cond_eval hO q hn p hp)⟩
   obtain ⟨_, hM⟩ := ev hO hty hS hP.data (call_ty' hO hty hS hP n) hpt _ _ hEnv hp
   rw [htr, hM _ hwf (hA.1 n) hA.2]
   rfl
@@ -1338,7 +1338,7 @@ theorem base_true_of_solutionQR {G : Graph} {O : Oracle} (hO : O.Sound) (hty : L
       ((qh_of_q hqq).1 hqh) (hasTy_of_q hqq)
   · rw [htr]
     exact bool_sound hO hty hS hP.data (call_ty' hO hty hS hP n) hEnv hwf (hA.1 n) hA.2 hpt
-      (eval_of_pHolds hpt (qh_conds hqh p hp))
+      (eval_of_pHolds hpt (qh_conds hO hqh p hp))
 
 /-- `no_solution_of_reachedTr`, requiring oracle typing only on non-function query variables. -/
 theorem no_solution_of_reachedTr_nf {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)

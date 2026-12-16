@@ -1459,7 +1459,7 @@ private theorem reach_assumeAll {n : Int} {Γ : List (Id × Ty)} {x : Id} {T : T
     (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.PropAssume (.Forall [.Param x T] q) b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  replace he := (Inox.FMono.feval_assume_inv he).2
+  replace he := Inox.FMono.feval_propAssume_body he
   simp only [tr] at hr
   exact ihb env v hE he M hw hc hV N w hN hT K hK c hr
 
@@ -1468,7 +1468,7 @@ private theorem reach_assumeAlls {n : Int} {Γ : List (Id × Ty)} {ps : List Par
     (ihb : Reach G O P D S n Γ b) :
     Reach G O P D S n Γ (.PropAssume (.Forall ps q) b) := by
   intro env v hE he M hw hc hV N w hN hT K hK c hr
-  replace he := (Inox.FMono.feval_assume_inv he).2
+  replace he := Inox.FMono.feval_propAssume_body he
   simp only [tr] at hr
   exact ihb env v hE he M hw hc hV N w hN hT K hK c hr
 
@@ -2565,12 +2565,12 @@ private theorem assumed_assume (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D 
     · exact ihb env v hE he M hw hc hV N w hN hT K hK φ hr
 
 /-- The case of a universal assumption of `holds_of_assumesW`. -/
-private theorem assumed_assumeAll {n : Int} {Γ : List (Id × Ty)} {x : Id} {T : Ty} {q b : Expr}
+private theorem assumed_assumeAll (hO : O.Sound) {n : Int} {Γ : List (Id × Ty)} {x : Id} {T : Ty} {q b : Expr}
     (hB : QBinder D S x T) (hq : HasTy D S ((x, T) :: Γ) q .BooleanType)
     (ihb : Assumed G O P D S n Γ b) :
     Assumed G O P D S n Γ (.PropAssume (.Forall [.Param x T] q) b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  obtain ⟨hy, he⟩ := Inox.FMono.feval_assume_inv he
+  obtain ⟨hy, he⟩ := Inox.FMono.feval_assume_inv hO he
   simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
   rcases hr with (hr | hr) | hr
   · exact .inr (.inl ⟨_, _, _, hB, hq, hr, hy⟩)
@@ -2578,12 +2578,12 @@ private theorem assumed_assumeAll {n : Int} {Γ : List (Id × Ty)} {x : Id} {T :
   · exact ihb env v hE he M hw hc hV N w hN hT K hK φ hr
 
 /-- The case of a universal assumption of several parameters of `holds_of_assumesW`. -/
-private theorem assumed_assumeAlls {n : Int} {Γ : List (Id × Ty)} {ps : List (Id × Ty)} {q b : Expr}
+private theorem assumed_assumeAlls (hO : O.Sound) {n : Int} {Γ : List (Id × Ty)} {ps : List (Id × Ty)} {q b : Expr}
     (hne : 1 < ps.length) (hB : ∀ p ∈ ps, QBinder D S p.1 p.2) (hn : (ps.map Prod.fst).Nodup)
     (hq : HasTy D S (ps ++ Γ) q .BooleanType) (ihb : Assumed G O P D S n Γ b) :
     Assumed G O P D S n Γ (.PropAssume (.Forall (ps.map fun p => .Param p.1 p.2) q) b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
-  obtain ⟨hy, he⟩ := Inox.FMono.feval_assume_inv he
+  obtain ⟨hy, he⟩ := Inox.FMono.feval_assume_inv hO he
   simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
   rcases hr with (hr | hr) | hr
   · exact .inr (.inr ⟨_, _, hne, hB, hn, hq, hr, hy⟩)
@@ -2717,8 +2717,8 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   | invoke _ hl _ _ ih => exact assumed_invoke hl ih
   | app _ _ hl _ ihf ih => exact assumed_app hl ihf ih
   | assume htp _ ihp ihb => exact assumed_assume hO hty hS hPD hct htp ihp ihb
-  | assumeAll hB hq _ _ ihb => exact assumed_assumeAll hB hq ihb
-  | assumeAlls hne hB hn hq _ _ ihb => exact assumed_assumeAlls hne hB hn hq ihb
+  | assumeAll hB hq _ _ ihb => exact assumed_assumeAll hO hB hq ihb
+  | assumeAlls hne hB hn hq _ _ ihb => exact assumed_assumeAlls hO hne hB hn hq ihb
   | adt _ hl _ ih => exact assumed_adt hl ih
   | tuple _ hl _ ih => exact assumed_tuple hl ih
   | isCons _ _ ih => exact assumed_isCons ih
