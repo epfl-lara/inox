@@ -101,8 +101,11 @@ refined integers of the input, `no_input_solution_setsN_linked` and
 `no_input_solution_setsNNoCx_linked` where they follow from arbitrary-depth nested sets of refined
 integers, `no_input_solution_rulesI` where the rules theorem holds in the intended model, and
 `no_input_solution_rulesIT` / `no_input_solution_rulesIT_sets` where the generalized rules theorem
-holds in the intended model with refinements, typed query variables, extra intended-model rules
-(`Inox.Rules.extraRulesB`), and refined integer sets. -/
+holds in the intended model with refinements, typed query variables, arbitrary-arity function-body
+instantiation (`BodyInstN.bodyInstNI`), completeness (`Complete.openJunctionB`), equality-aware
+enabling (`CycleBlock.enablesEqB`), computable structural equality (`EqLawsCheck` /
+`EqualityCheck.equalityI`), extra intended-model rules (`Inox.Rules.extraRulesB`), and
+arbitrary-depth nested refined integer sets (`setNestQs` / `SetOkN`). -/
 def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
     Option String :=
   let L := Link.choose certificate checked R r

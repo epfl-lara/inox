@@ -203,7 +203,7 @@ theorem linkedWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : Term
     · -- or from the generalized typed/extended rules theorem in the intended model
       exact no_input_solution_rulesIT sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L
         hapart hplain (arm_isSome h) hR hlink htyped hft hfnT (hTW _) is hit (hTW _)
-    · -- or from the generalized rules theorem with refined sets of integers
+    · -- or from the generalized rules theorem with arbitrary-depth nested refined sets of integers
       exact no_input_solution_rulesIT_sets sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L
         hapart hplain (arm_isSome h) hR hlink htyped hft hfnT (hTW _) is hit (hTW _)
 

@@ -791,7 +791,7 @@ def main (args : List String) : IO UInt32 := do
             let countsL := kindsL.map fun k => s!"{k} {leftL.countP (·.2.1 == k)}"
             IO.println (s!"  rulesL: {r.facts.length - leftL.length} of {r.facts.length} facts covered, " ++
               s!"leaving [{", ".intercalate countsL}]")
-          -- with typed query, body instances, and extra intended-model rules (`coveredITExt r [] [] true []`)
+          -- with typed query, N-ary/equality/completeness rules, and extra intended-model rules (`coveredITExt r [] [] true []`)
           let pI := Inox.Rules.pathsI r
           let J := Inox.Rules.callsI r
           let D := dataOf r
@@ -815,11 +815,15 @@ def main (args : List String) : IO UInt32 := do
             exhaustClauses D ((r.base ++ r.facts).map __eo_to_smt) ++ valueClauses r ++
             substClauses r covIT ++ witClausesV r D S Γ true ++ fieldClauses r [] true
           let ceIT := Inox.entailCache [] CIT r.baseLits
+          let firstOrder := Inox.Certify.noFunSigsCheck D S
+          let eqIds := Inox.Certify.eqIdsOf r
           let leftIT := (r.facts.zip r.kinds).filter fun (t, _) =>
             !(src.contains t || ax.contains t || riIT.contains t || enI t || qiIT.contains t ||
               ceIT.entailedBy (__eo_to_smt t) || guardedSubst r.fresh CIT r.baseLits t ||
               typedFn r.fresh pI.defs r.baseLits [] t || plainSubst r.fresh CIT r.baseLits t ||
-              Inox.Rules.extraRulesB r t)
+              Inox.Rules.extraRulesB r t ||
+              (firstOrder && (Inox.Rules.bodyInstNI r [] true t || Inox.Rules.enablesEqB r t)) ||
+              Inox.Rules.openJunctionB r t || Inox.Rules.equalityI r eqIds t)
           let kindsIT := (leftIT.map (·.2.1)).eraseDups
           let countsIT := kindsIT.map fun k => s!"{k} {leftIT.countP (·.2.1 == k)}"
           IO.println (s!"  rulesIT: {r.facts.length - leftIT.length} of {r.facts.length} facts covered, " ++
