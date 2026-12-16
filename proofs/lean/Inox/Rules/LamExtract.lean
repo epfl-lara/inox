@@ -542,7 +542,7 @@ def dispatchedTrueIn (r : TermSteps) (K : List (SmtTerm × Bool)) (prem : SmtTer
        | .or a b => dispatchedTrueIn r K prem n a || dispatchedTrueIn r K prem n b
        | .and a b => dispatchedTrueIn r K prem n a && dispatchedTrueIn r K prem n b
        | .imp a b => dispatchedFalseIn r K prem n a || dispatchedTrueIn r K prem n b
-       | .eq a b => sameTermIn r K prem n a b
+       | .eq a b => sameTermVia r K prem [] [] n a b
        | _ => false) ||
       r.fresh.any fun st =>
         match st with
@@ -596,9 +596,13 @@ def dispatchedFalseIn (r : TermSteps) (K : List (SmtTerm × Bool)) (prem : SmtTe
         | _ => false)
 
 /-- Checks equality of non-`RegLan` terms `a` and `b` via `K`, `r.base`, and `r.fresh`
-definitions (`define`, `defineGuarded`, `defineGuardedR`), with fuel `n`. -/
-def sameTermIn (r : TermSteps) (K : List (SmtTerm × Bool)) (prem : SmtTerm) :
-    Nat → SmtTerm → SmtTerm → Bool
+definitions (`define`, `defineGuarded`, `defineGuardedR`), with fuel `n`. The search rewrites `a`
+and `b` by the definitions, and never back to the terms it rewrote them from (`sa`, `sb`): without
+this, it goes back and forth along a definition until it runs out of fuel, and the searches that
+fail take time exponential in the fuel. The guard of a guarded definition is only checked where the
+definition rewrites `a` or `b`. -/
+def sameTermVia (r : TermSteps) (K : List (SmtTerm × Bool)) (prem : SmtTerm)
+    (sa sb : List SmtTerm) : Nat → SmtTerm → SmtTerm → Bool
   | 0, _, _ => false
   | n + 1, a, b =>
     nonRegTerm a && nonRegTerm b && decide (__smtx_typeof a = __smtx_typeof b) &&
@@ -612,30 +616,37 @@ def sameTermIn (r : TermSteps) (K : List (SmtTerm × Bool)) (prem : SmtTerm) :
           let c' := __eo_to_smt c
           let rhs' := __eo_to_smt rhs
           nonRegTerm c' && nonRegTerm rhs' &&
-          ((decide (c' = a) && sameTermIn r K prem n rhs' b) ||
-           (decide (rhs' = a) && sameTermIn r K prem n c' b) ||
-           (decide (c' = b) && sameTermIn r K prem n a rhs') ||
-           (decide (rhs' = b) && sameTermIn r K prem n a c'))
+          ((decide (c' = a) && !sa.contains rhs' && sameTermVia r K prem (a :: sa) sb n rhs' b) ||
+           (decide (rhs' = a) && !sa.contains c' && sameTermVia r K prem (a :: sa) sb n c' b) ||
+           (decide (c' = b) && !sb.contains rhs' && sameTermVia r K prem sa (b :: sb) n a rhs') ||
+           (decide (rhs' = b) && !sb.contains c' && sameTermVia r K prem sa (b :: sb) n a c'))
         | .defineGuarded c g rhs =>
           let c' := __eo_to_smt c
           let rhs' := __eo_to_smt rhs
           nonRegTerm c' && nonRegTerm rhs' &&
+          (decide (c' = a) || decide (rhs' = a) || decide (c' = b) || decide (rhs' = b)) &&
           dispatchedTrueIn r K prem n (__eo_to_smt g) &&
-          ((decide (c' = a) && sameTermIn r K prem n rhs' b) ||
-           (decide (rhs' = a) && sameTermIn r K prem n c' b) ||
-           (decide (c' = b) && sameTermIn r K prem n a rhs') ||
-           (decide (rhs' = b) && sameTermIn r K prem n a c'))
+          ((decide (c' = a) && !sa.contains rhs' && sameTermVia r K prem (a :: sa) sb n rhs' b) ||
+           (decide (rhs' = a) && !sa.contains c' && sameTermVia r K prem (a :: sa) sb n c' b) ||
+           (decide (c' = b) && !sb.contains rhs' && sameTermVia r K prem sa (b :: sb) n a rhs') ||
+           (decide (rhs' = b) && !sb.contains c' && sameTermVia r K prem sa (b :: sb) n a c'))
         | .defineGuardedR c g rhs =>
           let c' := __eo_to_smt c
           let rhs' := __eo_to_smt rhs
           nonRegTerm c' && nonRegTerm rhs' &&
+          (decide (c' = a) || decide (rhs' = a) || decide (c' = b) || decide (rhs' = b)) &&
           dispatchedTrueIn r K prem n (__eo_to_smt g) &&
-          ((decide (c' = a) && sameTermIn r K prem n rhs' b) ||
-           (decide (rhs' = a) && sameTermIn r K prem n c' b) ||
-           (decide (c' = b) && sameTermIn r K prem n a rhs') ||
-           (decide (rhs' = b) && sameTermIn r K prem n a c'))
+          ((decide (c' = a) && !sa.contains rhs' && sameTermVia r K prem (a :: sa) sb n rhs' b) ||
+           (decide (rhs' = a) && !sa.contains c' && sameTermVia r K prem (a :: sa) sb n c' b) ||
+           (decide (c' = b) && !sb.contains rhs' && sameTermVia r K prem sa (b :: sb) n a rhs') ||
+           (decide (rhs' = b) && !sb.contains c' && sameTermVia r K prem sa (b :: sb) n a c'))
         | _ => false)
 end
+
+/-- `sameTermVia` from `a` and `b`, which it has not rewritten yet. -/
+def sameTermIn (r : TermSteps) (K : List (SmtTerm × Bool)) (prem : SmtTerm) (n : Nat)
+    (a b : SmtTerm) : Bool :=
+  sameTermVia r K prem [] [] n a b
 
 /-- Extracts `(a, b)` when a literal entry encodes `a ≠ b` (either `(.not (.eq a b), true)` or `(.eq a b, false)`). -/
 def asNeqLit? : SmtTerm × Bool → Option (SmtTerm × SmtTerm)
@@ -909,14 +920,14 @@ private theorem dispatched_same_mutual_sound (hty : LogosTyping) {Γ : List (Id 
     ∀ n K, KSound M K →
       (∀ u, dispatchedTrueIn r K prem n u = true → __smtx_model_eval M u = SmtValue.Boolean true) ∧
       (∀ u, dispatchedFalseIn r K prem n u = true → __smtx_model_eval M u = SmtValue.Boolean false) ∧
-      (∀ a b, sameTermIn r K prem n a b = true →
+      (∀ sa sb a b, sameTermVia r K prem sa sb n a b = true →
         __smtx_model_eval M a = __smtx_model_eval M b ∧
         (∀ reg, __smtx_model_eval M a ≠ .RegLan reg) ∧
         (∀ reg, __smtx_model_eval M b ≠ .RegLan reg))
   | 0, K, _ =>
     ⟨fun _ h => by simp [dispatchedTrueIn] at h,
      fun _ h => by simp [dispatchedFalseIn] at h,
-     fun _ _ h => by simp [sameTermIn] at h⟩
+     fun _ _ _ _ h => by simp [sameTermVia] at h⟩
   | n + 1, K, hK => by
     have ih := fun K' hK' => dispatched_same_mutual_sound hty hM hsub hsat hprem n K' hK'
     refine ⟨?_, ?_, ?_⟩
@@ -966,7 +977,7 @@ private theorem dispatched_same_mutual_sound (hty : LogosTyping) {Γ : List (Id 
             cases va <;> simp [__smtx_model_eval, hva, hvb, __smtx_model_eval_imp,
               __smtx_model_eval_or, __smtx_model_eval_not, native_not, native_or]
         · next a b =>
-          obtain ⟨heq, _, _⟩ := (ih K hK).2.2 a b h
+          obtain ⟨heq, _, _⟩ := (ih K hK).2.2 [] [] a b h
           simp only [__smtx_model_eval, heq]
           exact eval_eq_refl _
         · cases h
@@ -1098,8 +1109,8 @@ private theorem dispatched_same_mutual_sound (hty : LogosTyping) {Γ : List (Id 
           · have hne : ∀ reg, __smtx_model_eval M (__eo_to_smt c) ≠ .RegLan reg :=
               eval_ne_regLan hty hsat.1 (by rw [hBool]; simp) (by rw [hBool]; simp)
             rw [← eval_eq_true_eq (by simpa only [__smtx_model_eval] using h') hne, hr0]
-    · intro a b hab
-      simp only [sameTermIn, Bool.and_eq_true, decide_eq_true_eq, nonRegTerm, Bool.not_eq_true',
+    · intro sa sb a b hab
+      simp only [sameTermVia, Bool.and_eq_true, decide_eq_true_eq, nonRegTerm, Bool.not_eq_true',
         decide_eq_false_iff_not] at hab
       obtain ⟨⟨⟨⟨haN, haR⟩, ⟨hbN, hbR⟩⟩, hTyEq⟩, hab⟩ := hab
       have hneA : ∀ reg, __smtx_model_eval M a ≠ .RegLan reg := eval_ne_regLan hty hsat.1 haN haR
@@ -1126,14 +1137,14 @@ private theorem dispatched_same_mutual_sound (hty : LogosTyping) {Γ : List (Id 
           have hneR : ∀ reg, __smtx_model_eval M (__eo_to_smt rhs) ≠ .RegLan reg :=
             eval_ne_regLan'' hty hsat.1 hrNR
           have heqStep := eval_eq_true_eq (step_define_eval hsub hsat hst) hneR
-          rcases hr with ((⟨rfl, h1⟩ | ⟨rfl, h1⟩) | ⟨rfl, h1⟩) | ⟨rfl, h1⟩
-          · exact heqStep.trans ((ih K hK).2.2 _ _ h1).1
-          · exact heqStep.symm.trans ((ih K hK).2.2 _ _ h1).1
-          · exact ((ih K hK).2.2 _ _ h1).1.trans heqStep.symm
-          · exact ((ih K hK).2.2 _ _ h1).1.trans heqStep
+          rcases hr with ((⟨⟨rfl, -⟩, h1⟩ | ⟨⟨rfl, -⟩, h1⟩) | ⟨⟨rfl, -⟩, h1⟩) | ⟨⟨rfl, -⟩, h1⟩
+          · exact heqStep.trans ((ih K hK).2.2 _ _ _ _ h1).1
+          · exact heqStep.symm.trans ((ih K hK).2.2 _ _ _ _ h1).1
+          · exact ((ih K hK).2.2 _ _ _ _ h1).1.trans heqStep.symm
+          · exact ((ih K hK).2.2 _ _ _ _ h1).1.trans heqStep
         · next c g rhs =>
           simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at hstB
-          obtain ⟨⟨⟨hcNR, hrNR⟩, hg⟩, hr⟩ := hstB
+          obtain ⟨⟨⟨⟨hcNR, hrNR⟩, -⟩, hg⟩, hr⟩ := hstB
           have hg1 := (ih K hK).1 _ hg
           have hneC : ∀ reg, __smtx_model_eval M (__eo_to_smt c) ≠ .RegLan reg :=
             eval_ne_regLan'' hty hsat.1 hcNR
@@ -1143,14 +1154,14 @@ private theorem dispatched_same_mutual_sound (hty : LogosTyping) {Γ : List (Id 
           rcases imp_true (by simpa only [__smtx_model_eval, hg1] using hcl) with h' | h'
           · cases h'
           · have heqStep := eval_eq_true_eq (by simpa only [__smtx_model_eval] using h') hneR
-            rcases hr with ((⟨rfl, h1⟩ | ⟨rfl, h1⟩) | ⟨rfl, h1⟩) | ⟨rfl, h1⟩
-            · exact heqStep.trans ((ih K hK).2.2 _ _ h1).1
-            · exact heqStep.symm.trans ((ih K hK).2.2 _ _ h1).1
-            · exact ((ih K hK).2.2 _ _ h1).1.trans heqStep.symm
-            · exact ((ih K hK).2.2 _ _ h1).1.trans heqStep
+            rcases hr with ((⟨⟨rfl, -⟩, h1⟩ | ⟨⟨rfl, -⟩, h1⟩) | ⟨⟨rfl, -⟩, h1⟩) | ⟨⟨rfl, -⟩, h1⟩
+            · exact heqStep.trans ((ih K hK).2.2 _ _ _ _ h1).1
+            · exact heqStep.symm.trans ((ih K hK).2.2 _ _ _ _ h1).1
+            · exact ((ih K hK).2.2 _ _ _ _ h1).1.trans heqStep.symm
+            · exact ((ih K hK).2.2 _ _ _ _ h1).1.trans heqStep
         · next c g rhs =>
           simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at hstB
-          obtain ⟨⟨⟨hcNR, hrNR⟩, hg⟩, hr⟩ := hstB
+          obtain ⟨⟨⟨⟨hcNR, hrNR⟩, -⟩, hg⟩, hr⟩ := hstB
           have hg1 := (ih K hK).1 _ hg
           have hneC : ∀ reg, __smtx_model_eval M (__eo_to_smt c) ≠ .RegLan reg :=
             eval_ne_regLan'' hty hsat.1 hcNR
@@ -1160,11 +1171,11 @@ private theorem dispatched_same_mutual_sound (hty : LogosTyping) {Γ : List (Id 
           rcases imp_true (by simpa only [__smtx_model_eval, hg1] using hcl) with h' | h'
           · cases h'
           · have heqStep := eval_eq_true_eq (by simpa only [__smtx_model_eval] using h') hneC
-            rcases hr with ((⟨rfl, h1⟩ | ⟨rfl, h1⟩) | ⟨rfl, h1⟩) | ⟨rfl, h1⟩
-            · exact heqStep.symm.trans ((ih K hK).2.2 _ _ h1).1
-            · exact heqStep.trans ((ih K hK).2.2 _ _ h1).1
-            · exact ((ih K hK).2.2 _ _ h1).1.trans heqStep
-            · exact ((ih K hK).2.2 _ _ h1).1.trans heqStep.symm
+            rcases hr with ((⟨⟨rfl, -⟩, h1⟩ | ⟨⟨rfl, -⟩, h1⟩) | ⟨⟨rfl, -⟩, h1⟩) | ⟨⟨rfl, -⟩, h1⟩
+            · exact heqStep.symm.trans ((ih K hK).2.2 _ _ _ _ h1).1
+            · exact heqStep.trans ((ih K hK).2.2 _ _ _ _ h1).1
+            · exact ((ih K hK).2.2 _ _ _ _ h1).1.trans heqStep
+            · exact ((ih K hK).2.2 _ _ _ _ h1).1.trans heqStep.symm
 
 private theorem dispatchedTrueIn_sound (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env}
     {r : TermSteps} {M : SmtModel} (hM : Intended G O P D S Γ env r M)
@@ -1191,7 +1202,7 @@ private theorem sameTermIn_sound (hty : LogosTyping) {Γ : List (Id × Ty)} {env
     {prem : SmtTerm} (hprem : __smtx_model_eval M prem = SmtValue.Boolean true)
     {n : Nat} {a b : SmtTerm} (h : sameTermIn r K prem n a b = true) :
     __smtx_model_eval M a = __smtx_model_eval M b :=
-  ((dispatched_same_mutual_sound hty hM hsub hsat hprem n K hK).2.2 a b h).1
+  ((dispatched_same_mutual_sound hty hM hsub hsat hprem n K hK).2.2 [] [] a b h).1
 
 private theorem contraIn_false (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env}
     {r : TermSteps} {M : SmtModel} (hM : Intended G O P D S Γ env r M)
