@@ -1854,7 +1854,19 @@ def termStepsOf (checked : Checked) (terms : List Term)
       (match statedSkolems[i]? with
         | some [n] => statedCounterexample queryNames fresh n u
         | _ => none).map fun (k, q) => (c, k, q)
-    let cx := closeAll cxs
+    -- the instance at a counterexample where the evaluation of its body may fail holds unless it
+    -- fails, `(=> tp (or body f))`, with a failure literal `f` that a definition `(=> g (= f m))`
+    -- under the guard `g` of the instance defines: the source expressions have `m`, with `g` true,
+    -- in its place, as they have the instance in the place of the local symbol
+    let failLits : List (Term × Term) := cxs.filterMap fun (_, u, g) => match u with
+      | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .or) _)
+          (.Apply (.Apply (.UOp .or) f) (.Boolean false))) => some (f, g)
+      | _ => none
+    let failDefs : List (Term × Term) := fresh.filterMap fun st => match st with
+      | .defineGuarded f g m =>
+        if failLits.contains (f, g) then some (f, replaceAll [(g, .Boolean true)] m) else none
+      | _ => none
+    let cx := (closeAll cxs).map fun (c, u) => (c, replaceAll failDefs u)
     -- a source expression that the definitions of the counterexamples leave with a local symbol
     -- of another guard, such as the typing of the counterexample, has the definitions of the
     -- symbols that name values in place too (`closeDefs`)
