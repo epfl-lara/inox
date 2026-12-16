@@ -8,7 +8,6 @@ import Inox.LamClo
 import Inox.JustifiedOnce
 import Inox.SetRefs
 import Inox.BagInput.Check
-import Inox.Certify.NoAssume
 import Inox.Certify.Rules
 import Inox.Certify.NestedSets
 
@@ -280,12 +279,6 @@ def inputSolutionWhy (certificate : Logos.Sexp) : Option String :=
     (hintsOf certificate checked).findSome? (fun (tups, h) => hintedWhy certificate checked tups h) <|>
       lamNeWhy certificate checked <|> inputWhy certificate
   | .error _ => inputWhy certificate
-
-/-- The input of the certificate reads, and assumes no proposition (`InputRead.assumesNoProp`). -/
-def assumesNoPropOf (certificate : Logos.Sexp) : Bool :=
-  match readInput certificate with
-  | .ok R => R.assumesNoProp
-  | .error _ => false
 
 /-- Why the input of the certificate has no solution, where a theorem that trusts nothing says
 so (`inputSolutionWhy`), including on inputs that assume a proposition (`PropAssume`). -/
