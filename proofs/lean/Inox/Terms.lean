@@ -1978,16 +1978,12 @@ def termStepsOf (checked : Checked) (terms : List Term)
           |>.getD false)
       | _ => true
     -- a typing whose result a fact defines, such as that of the rest of a set, is that
-    -- definition rather than true, which Logos reads its source expression as, unless the
-    -- clauses of an instance mention it: they hold with the definitions of their symbols
+    -- definition rather than true, which Logos reads its source expression as
     let tagged := tagDefs.filterMap fun t => match t with
       | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) c) _) => some c
       | _ => none
-    let instNames := addClauseNames {} ((instances.1.flatMap (·.2)).filter (!tagDefs.contains ·))
     let defs := defs.filter fun d => match d with
-      | .Apply (.Apply (.UOp .eq) c) (.Boolean true) =>
-        !tagged.contains c ||
-          ((asConst (__eo_to_smt c)).map (instNames.contains ·.1) |>.getD false)
+      | .Apply (.Apply (.UOp .eq) c) (.Boolean true) => !tagged.contains c
       | _ => true
     let defs := defs ++ tagDefs ++ splitDefs
     -- a constant that a fact `(=> b (= c e))` unfolds and that has a definition other than the
