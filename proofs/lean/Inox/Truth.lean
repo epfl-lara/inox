@@ -160,27 +160,73 @@ theorem ex_eval_sets_eq (hO : O.Sound) {n : Int} {env : Env} {l r : Expr} {b1 b2
   · exact decide_eq_false fun h => by rw [key.1 h] at hf; cases hf
   · exact decide_eq_true (key.2 hf)
 
-/-- Membership in a set by extensional equality, read with answers that agree with
-determination, is membership by the oracle's answers, where those are determined. -/
-theorem ext_member_with_consistent (hT : O.TypingWF P') {qa : Question → Bool} (hqa : O.ConsistentC qa) :
-    ∀ (xs : List Value) (a : Value), ExtMemDet O P xs a →
-      ext_member_with O qa P xs a = ext_member O P xs a
-  | [], _, _ => rfl
-  | x :: xs, a, hd => by
-    simp only [ext_member_with, ext_member]
-    rw [hqa.2 _ _ (hT.detC_of_det (hd x (.head _))),
-      ext_member_with_consistent hT hqa xs a (fun y hy => hd y (.tail _ hy))]
+/-- Answers that agree with determination by class give the oracle's answer to a question that
+is so determined. -/
+theorem wfc_qa (hT : O.TypingWF P') {qa : Question → Bool} (hqa : O.ConsistentC qa)
+    {q : Question} (h : O.WFC q) : qa q = O.answer q :=
+  let ⟨_, hβ⟩ := h; (hqa.2 _ _ hβ).trans (hT.detC _ _ hβ).symm
 
-/-- Inclusion of sets by extensional equality, read with answers that agree with determination,
-is inclusion by the oracle's answers, where those are determined. -/
-theorem ext_subset_with_consistent (hT : O.TypingWF P') {qa : Question → Bool} (hqa : O.ConsistentC qa) :
-    ∀ (xs ys : List Value), ExtSubDet O P xs ys →
-      ext_subset_with O qa P xs ys = ext_subset O P xs ys
-  | [], _, _ => rfl
-  | x :: xs, ys, hd => by
-    simp only [ext_subset_with, ext_subset]
-    rw [ext_member_with_consistent hT hqa ys x (hd x (.head _)),
-      ext_subset_with_consistent hT hqa xs ys (fun y hy => hd y (.tail _ hy))]
+/-- An extensional equality whose answer is determined, or determined by class, is determined by
+class to be the oracle's answer. -/
+theorem detC_ext (hT : O.TypingWF P') {a b : Value}
+    (h : O.Det (.ext_equal P a b) (O.ext_equal P a b) ∨ O.WFC (.ext_equal P a b)) :
+    O.DetC QEquiv.SQ (.ext_equal P a b) (O.ext_equal P a b) :=
+  h.elim hT.detC_of_det fun ⟨β, hβ⟩ => by
+    have : O.ext_equal P a b = β := hT.detC _ _ hβ
+    rw [this]; exact hβ
+
+theorem ext_member_with_of {qa : Question → Bool} {a : Value} :
+    ∀ {xs : List Value}, (∀ x ∈ xs, qa (.ext_equal P a x) = O.ext_equal P a x) →
+      ext_member_with O qa P xs a = ext_member O P xs a
+  | [], _ => rfl
+  | x :: xs, h => by
+    simp only [ext_member_with, ext_member]
+    rw [h x (.head _), ext_member_with_of fun y hy => h y (.tail _ hy)]
+
+theorem ext_member_with_true {qa : Question → Bool} {a x : Value} {xs : List Value} (hx : x ∈ xs)
+    (h : qa (.ext_equal P a x) = true) : ext_member_with O qa P xs a = true := by
+  induction xs with
+  | nil => cases hx
+  | cons y ys ih =>
+    rw [ext_member_with]
+    rcases List.mem_cons.mp hx with rfl | hx
+    · simp [h]
+    · simp [ih hx]
+
+theorem ext_subset_with_false {qa : Question → Bool} {xs ys : List Value} {x : Value} (hx : x ∈ xs)
+    (h : ext_member_with O qa P ys x = false) : ext_subset_with O qa P xs ys = false := by
+  induction xs with
+  | nil => cases hx
+  | cons y zs ih =>
+    rw [ext_subset_with]
+    rcases List.mem_cons.mp hx with rfl | hx
+    · simp [h]
+    · simp [ih hx]
+
+/-- Membership in a set by extensional equality, read with answers that agree with
+determination by class, is membership by the oracle's answers, where it is decided. -/
+theorem ext_member_with_consistent (hT : O.TypingWF P') {qa : Question → Bool} (hqa : O.ConsistentC qa)
+    (xs : List Value) (a : Value) (hd : ExtMemDet O P xs a) :
+    ext_member_with O qa P xs a = ext_member O P xs a := by
+  rcases hd with hd | ⟨x, hx, hw, ht⟩ | hd
+  · exact ext_member_with_of fun x hx => hqa.2 _ _ (hT.detC_of_det (hd x hx))
+  · rw [ext_member_true hx ht, ext_member_with_true hx ((wfc_qa hT hqa hw).trans ht)]
+  · exact ext_member_with_of fun x hx => wfc_qa hT hqa (hd x hx)
+
+/-- Inclusion of sets by extensional equality, read with answers that agree with determination by
+class, is inclusion by the oracle's answers, where it is decided. -/
+theorem ext_subset_with_consistent (hT : O.TypingWF P') {qa : Question → Bool} (hqa : O.ConsistentC qa)
+    (xs ys : List Value) (hd : ExtSubDet O P xs ys) :
+    ext_subset_with O qa P xs ys = ext_subset O P xs ys := by
+  rcases hd with hd | ⟨x, hx, hm, hf⟩
+  · induction xs with
+    | nil => rfl
+    | cons x xs ih =>
+      simp only [ext_subset_with, ext_subset]
+      rw [ext_member_with_consistent hT hqa ys x (hd x (.head _)),
+        ih (fun y hy => hd y (.tail _ hy))]
+  · rw [ext_subset_false hx hf,
+      ext_subset_with_false hx ((ext_member_with_consistent hT hqa ys x hm).trans hf)]
 
 /-- A proposition is determined in an environment as it is in what it captures of it, which its
 definition reads. -/
@@ -457,10 +503,10 @@ theorem truth_step (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
               exact ⟨hT.step fun qa hqa => by
                   simp only [Oracle.rhsWith]
                   rw [ex_eval2_eq hO (hl qa hqa) (hr qa hqa)]
-                  exact hqa.2 _ _ (hT.detC_of_det hd),
+                  exact hqa.2 _ _ (detC_ext hT hd),
                 hT.step fun qa hqa => by
                   simp only [Oracle.rhsWith]
-                  rw [ex_eval2_eq hO (hl qa hqa) (hr qa hqa), hqa.2 _ _ (hT.detC_of_det hd)]⟩
+                  rw [ex_eval2_eq hO (hl qa hqa) (hr qa hqa), hqa.2 _ _ (detC_ext hT hd)]⟩
             · cases h
           · cases h
           · cases h

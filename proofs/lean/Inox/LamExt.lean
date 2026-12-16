@@ -735,14 +735,15 @@ theorem no_input_solution_lamAppX (hO : O.Sound) {R : InputRead} (hTW : O.Typing
   case isFalse => cases h1
   rename_i hd
   simp only [Result.Ok.injEq] at h1
-  have hw := hd.wf
+  have hw : Inox.Bridge.ExtEqn O R.program _ _ :=
+    hd.elim (fun hd => Inox.Bridge.ExtEqn.of_wf hO hd.wf) (Inox.Bridge.ExtEqn.of_wfc hO hTW)
   have hht : O.have_types R.program noEnv [.IntV k]
       (erase_all (O.resolve_all (env_types ef) (param_types ps))) = true := by
     rw [hps]
     simp only [env_types]
     rw [Inox.Bridge.resolve_all_empty hO]
     exact hO.det (Oracle.Det.have_types_cons Oracle.Det.int Oracle.Det.have_types_nil)
-  rcases (Inox.Bridge.ext_equal_closure hO hE (Inox.Bridge.ExtEqn.of_wf hO hw)).1 h1 [.IntV k] hht with ⟨hno, -⟩ |
+  rcases (Inox.Bridge.ext_equal_closure hO hE hw).1 h1 [.IntV k] hht with ⟨hno, -⟩ |
     ⟨a, c', ha, hc', he⟩
   · exact hno _ hc
   have hac := Inox.Bridge.Has.unique hO ha hc

@@ -74,16 +74,40 @@ theorem Asm.Le.refl (A : Asm) : A.Le A := ⟨fun _ _ _ _ h => h, fun _ _ _ h => 
 theorem Asm.Le.trans {A B C : Asm} (h : A.Le B) (h' : B.Le C) : A.Le C :=
   ⟨fun _ _ _ _ e => h'.1 _ _ _ _ (h.1 _ _ _ _ e), fun _ _ _ e => h'.2 _ _ _ (h.2 _ _ _ e)⟩
 
-mutual
-/-- The oracle's answers to `ext_equal` of `a` and each element of `xs` are determined. -/
+/-- The membership of `a` in `xs` by extensional equality is decided: the oracle's answers to
+`ext_equal` of `a` and each element are determined (`Oracle.Det`), or one of them is determined by
+class (`Oracle.WFC`) to be `true`, or all of them are determined by class. -/
 def ExtMemDet (O : Oracle) (P : Program) (xs : List Value) (a : Value) : Prop :=
-  ∀ x ∈ xs, O.Det (.ext_equal P a x) (O.ext_equal P a x)
+  (∀ x ∈ xs, O.Det (.ext_equal P a x) (O.ext_equal P a x)) ∨
+  (∃ x ∈ xs, O.WFC (.ext_equal P a x) ∧ O.ext_equal P a x = true) ∨
+  (∀ x ∈ xs, O.WFC (.ext_equal P a x))
 
-/-- The oracle's answers to `ext_equal` of each element of `xs` and each element of `ys` are
-determined. -/
+/-- The inclusion of `xs` in `ys` by extensional equality is decided: the membership of each
+element of `xs` is, or that of one of them is decided to be `false`. -/
 def ExtSubDet (O : Oracle) (P : Program) (xs ys : List Value) : Prop :=
-  ∀ x ∈ xs, ExtMemDet O P ys x
+  (∀ x ∈ xs, ExtMemDet O P ys x) ∨ (∃ x ∈ xs, ExtMemDet O P ys x ∧ ext_member O P ys x = false)
 
+theorem ext_member_true {O : Oracle} {P : Program} {a x : Value} {xs : List Value} (hx : x ∈ xs)
+    (h : O.ext_equal P a x = true) : ext_member O P xs a = true := by
+  induction xs with
+  | nil => cases hx
+  | cons y ys ih =>
+    rw [ext_member]
+    rcases List.mem_cons.mp hx with rfl | hx
+    · simp [h]
+    · simp [ih hx]
+
+theorem ext_subset_false {O : Oracle} {P : Program} {xs ys : List Value} {x : Value} (hx : x ∈ xs)
+    (h : ext_member O P ys x = false) : ext_subset O P xs ys = false := by
+  induction xs with
+  | nil => cases hx
+  | cons y zs ih =>
+    rw [ext_subset]
+    rcases List.mem_cons.mp hx with rfl | hx
+    · simp [h]
+    · simp [ih hx]
+
+mutual
 def fcallA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (f : Id) (tps : List Ty) (tenv : List TypeBinding) (vs : List Value) : Result Value :=
   (if _h : fuel ≤ (0 : Int) then
     Result.OutOfFuel
@@ -1351,12 +1375,12 @@ proposition is evaluated, to a Boolean or to a proposition, which is then read w
 fuel less. A proposition value whose term isn't a proposition neither holds nor fails, as in the
 semantics, where `prop-holds` and `prop-fails` are false of it. An equality of functions
 (`ExtEquals`) evaluates its operands and holds as the oracle's answer to `ext_equal` of their
-values, where that answer is determined (`Oracle.Det`); elsewhere it is undecided. The membership
-of a function in a set (`ExtElementOfSet`) evaluates its operands and holds as `ext_member` of
-them, where the oracle's answers to `ext_equal` of the value and each element are determined
-(`ExtMemDet`). The inclusion of a set of functions in another (`ExtSubsetOf`) evaluates its
-operands and holds as `ext_subset` of them, where the oracle's answers to `ext_equal` of their
-elements are determined (`ExtSubDet`). -/
+values, where that answer is determined (`Oracle.Det`) or determined by class (`Oracle.WFC`);
+elsewhere it is undecided. The membership of a function in a set (`ExtElementOfSet`) evaluates
+its operands and holds as `ext_member` of them, where that membership is decided by the answers
+that are determined (`ExtMemDet`). The inclusion of a set of functions in another
+(`ExtSubsetOf`) evaluates its operands and holds as `ext_subset` of them, where that inclusion is
+decided likewise (`ExtSubDet`). -/
 def ftruthA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Result Bool :=
   match e with
   | (Expr.Forall params body) =>
@@ -1402,7 +1426,7 @@ def ftruthA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env :
     | Result.Ok a =>
       (match (fevalA A G O P fuel env rhs) with
       | Result.Ok b =>
-        (if _h : O.Det (.ext_equal P a b) (O.ext_equal P a b) then
+        (if _h : O.Det (.ext_equal P a b) (O.ext_equal P a b) ∨ O.WFC (.ext_equal P a b) then
           Result.Ok (O.ext_equal P a b)
         else
           Result.OutOfFuel)

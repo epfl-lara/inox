@@ -223,6 +223,27 @@ theorem ExtEqn.of_wf (hO : O.Sound) {a b : Value} (hw : O.WF (.ext_equal P a b))
     ExtEqn O P a b :=
   hO.answer hw
 
+/-- An extensional equality that is determined by class, by an oracle that answers as class
+determination does, is answered as its definition says. -/
+theorem ExtEqn.of_wfc (hO : O.Sound) {PW : Program} (hT : O.TypingWF PW) {a b : Value}
+    (hw : O.WFC (.ext_equal P a b)) : ExtEqn O P a b := by
+  have e := (hT.so hO).ext_equal _ _ _ hw
+  unfold ExtEqn
+  simp only [Oracle.rhsWith]
+  try rw [ext_member_with_answer_eq]
+  try rw [ext_subset_with_answer_eq]
+  try rw [eval_with_answer_eq]
+  try rw [call_with_answer_eq]
+  try rw [apply_with_answer_eq]
+  try rw [with_answer_eqs.1]
+  try rw [with_answer_eqs.2.1]
+  try rw [with_answer_eqs.2.2.1]
+  try rw [with_answer_eqs.2.2.2]
+  try rw [with_answer_eqs'.1]
+  try rw [with_answer_eqs'.2.1]
+  try rw [with_answer_eqs'.2.2]
+  exact e
+
 /-- The semantics doesn't compare closures by `value_eq`: their equality is a proposition. -/
 theorem value_eq_closure (hO : O.Sound) (ps : List Param) (b : Expr) (env : Env) (g : Value) :
     O.value_eq P fuel (.ClosureV ps b env) g = .Stuck := by

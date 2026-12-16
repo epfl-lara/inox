@@ -337,7 +337,7 @@ theorem lamEq_truth (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b b' : 
       (O.ext_equal P (.ClosureV ps b (capture env (.Lambda ps b)))
         (.ClosureV ps' b' (capture env (.Lambda ps' b')))) := by
     simp only [Oracle.answer] at h1 ⊢; rw [h1]; exact hd
-  rw [dite_eq_left_of_eq_true (eq_true hd')]
+  rw [dite_eq_left_of_eq_true (eq_true (Or.inl hd'))]
   simp only [Oracle.answer] at h1 ⊢
   rw [h1]
 
@@ -441,7 +441,7 @@ theorem ftruth_all_at {A : Asm} {G : Graph} {m : Int} {env : Env} {t t' : Expr}
   exact h
 
 /-- A step of `stepL` keeps whether the proposition holds or fails, with each fuel. -/
-theorem stepL_truth (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
+theorem stepL_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = true → IsExt P) (s : Step) :
     ∀ (p : List Nat) (e e' : Expr), stepL cs ss fe s p e = some e' →
@@ -457,32 +457,32 @@ theorem stepL_truth (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
       · cases h
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
       intro A G m env
-      rw [ftruthA, ftruthA, stepL_truth hO hP hfe s _ _ _ ha A G m env]
+      rw [ftruthA, ftruthA, stepL_truth hO hTW hP hfe s _ _ _ ha A G m env]
     · obtain ⟨es', ht, rfl⟩ := Option.map_eq_some_iff.mp h
       obtain ⟨t, t', post, hd, ht', rfl⟩ := atIdx_some ht
       intro A G m env
-      have ih := stepL_truth hO hP hfe s _ _ _ ht' A G m env
+      have ih := stepL_truth hO hTW hP hfe s _ _ _ ht' A G m env
       rw [ftruthA, ftruthA]
       exact (ftruth_all_at hd ih).1
     · obtain ⟨es', ht, rfl⟩ := Option.map_eq_some_iff.mp h
       obtain ⟨t, t', post, hd, ht', rfl⟩ := atIdx_some ht
       intro A G m env
-      have ih := stepL_truth hO hP hfe s _ _ _ ht' A G m env
+      have ih := stepL_truth hO hTW hP hfe s _ _ _ ht' A G m env
       rw [ftruthA, ftruthA]
       exact (ftruth_all_at hd ih).2
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
       intro A G m env
-      rw [ftruthA, ftruthA, stepL_truth hO hP hfe s _ _ _ ha A G m env]
+      rw [ftruthA, ftruthA, stepL_truth hO hTW hP hfe s _ _ _ ha A G m env]
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
       intro A G m env
-      rw [ftruthA, ftruthA, stepL_truth hO hP hfe s _ _ _ ha A G m env]
+      rw [ftruthA, ftruthA, stepL_truth hO hTW hP hfe s _ _ _ ha A G m env]
     · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
       intro A G m env
-      refine ftruth_extEq_same hO (.inr ⟨_, _, by rw [fevalA], by rw [fevalA],
+      refine ftruth_extEq_same hO hTW (.inr ⟨_, _, by rw [fevalA], by rw [fevalA],
         bodyRw_spec hO hP hb env⟩) (.inl rfl)
     · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
       intro A G m env
-      refine ftruth_extEq_same hO (.inl rfl) (.inr ⟨_, _, by rw [fevalA], by rw [fevalA],
+      refine ftruth_extEq_same hO hTW (.inl rfl) (.inr ⟨_, _, by rw [fevalA], by rw [fevalA],
         bodyRw_spec hO hP hb env⟩)
     · cases h
 termination_by p => p.length
@@ -527,7 +527,7 @@ theorem stepXL_refines (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns 
     (h : stepXL cs ss fns fe Fs e s0 = some e1) : RefinesT O P Fs e e1 := by
   rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
   · exact stepX_refines hO hTW hP hfe Fs s0 e e1 h
-  · exact refinesT_of_truth (stepL_truth hO hP (fun h => isExt_of_funEq (hfe' h)) s0 _ e e1 h)
+  · exact refinesT_of_truth (stepL_truth hO hTW hP (fun h => isExt_of_funEq (hfe' h)) s0 _ e e1 h)
 
 theorem stepsApplyXL_refines (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}

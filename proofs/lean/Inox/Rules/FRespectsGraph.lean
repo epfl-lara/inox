@@ -465,6 +465,10 @@ theorem extRespects_of_noExt {O : Oracle} (hO : O.Sound) (hR : O.Respects) {P : 
   ext_equal a a' b b' ha hb _ :=
     ⟨hO.det_answer (noExt_ext_wf O hNE a' b'),
      noExt_ext_equal_ev_aux hO hR hNE (sizeOf a + sizeOf b) a a' b b' (Nat.le_refl _) ha hb⟩
+  ext_wfc a a' b b' ha hb hw :=
+    ⟨hw.elim fun β hβ =>
+      ⟨β, hβ.inv (Inox.QEquiv.rhs_sq hO.toSoundRest hR) (.inr (.step (.ext_equal ha hb)))⟩,
+     noExt_ext_equal_ev_aux hO hR hNE (sizeOf a + sizeOf b) a a' b b' (Nat.le_refl _) ha hb⟩
 
 /-- Derives `ExtRespects O P` from `O.Sound`, `O.TypingWF PW`, and well-foundedness preservation
 on `EV`-related `.ext_equal` questions. -/
@@ -475,6 +479,9 @@ theorem extRespects_of_oracle {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : 
     ExtRespects O P where
   ext_equal a a' b b' ha hb hdet :=
     ⟨hO.det_answer (hWF a a' b b' ha hb hdet),
+     (qe_eq hTW.respecting (.ext_equal ha hb)).symm⟩
+  ext_wfc a a' b b' ha hb hw :=
+    ⟨hw.elim fun β hβ => ⟨β, hβ.inv hTW.rhs_sq (.inr (.step (.ext_equal ha hb)))⟩,
      (qe_eq hTW.respecting (.ext_equal ha hb)).symm⟩
 
 /-- Derives `ExtRespects O P` from `O.Sound`, `O.TypingWF PW`, and `QEquiv.SQ`-invariance of

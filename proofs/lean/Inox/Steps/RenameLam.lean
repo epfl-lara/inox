@@ -208,19 +208,28 @@ theorem rhs_ext_equal (hO : O.Sound) {a a' c c' : Value} (ha : AppSame O P a a')
 
 /-- The extensional equalities of values that it compares alike are determined alike, with the
 same answers. -/
-theorem ext_equal_same (hO : O.Sound) {a a' c c' : Value} (ha : AppSame O P a a')
-    (hc : AppSame O P c c') :
+theorem ext_equal_same (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {a a' c c' : Value}
+    (ha : AppSame O P a a') (hc : AppSame O P c c') :
     (O.Det (.ext_equal P a c) (O.ext_equal P a c) ↔
       O.Det (.ext_equal P a' c') (O.ext_equal P a' c')) ∧
-    (O.Det (.ext_equal P a c) (O.ext_equal P a c) → O.ext_equal P a c = O.ext_equal P a' c') := by
+    (O.WFC (.ext_equal P a c) ↔ O.WFC (.ext_equal P a' c')) ∧
+    (O.Det (.ext_equal P a c) (O.ext_equal P a c) ∨ O.WFC (.ext_equal P a c) →
+      O.ext_equal P a c = O.ext_equal P a' c') := by
   have hr := rhs_ext_equal hO ha hc
   have fwd : O.Det (.ext_equal P a c) (O.ext_equal P a c) →
       O.ext_equal P a' c' = O.ext_equal P a c := fun hd =>
     hO.det (hd.of_rhs fun qa => (hr qa).symm)
-  refine ⟨⟨fun hd => ?_, fun hd => ?_⟩, fun hd => (fwd hd).symm⟩
+  have hw : O.WFC (.ext_equal P a c) → O.WFC (.ext_equal P a' c') := fun ⟨β, h⟩ =>
+    ⟨β, h.of_rhs fun qa => (hr qa).symm⟩
+  refine ⟨⟨fun hd => ?_, fun hd => ?_⟩, ⟨hw, fun ⟨β, h⟩ => ⟨β, h.of_rhs hr⟩⟩, ?_⟩
   · rw [fwd hd]; exact hd.of_rhs fun qa => (hr qa).symm
   · have he : O.ext_equal P a c = O.ext_equal P a' c' := hO.det (hd.of_rhs hr)
     rw [he]; exact hd.of_rhs hr
+  · rintro (hd | ⟨β, h⟩)
+    · exact (fwd hd).symm
+    · have h1 : O.ext_equal P a c = β := hTW.detC _ _ h
+      have h2 : O.ext_equal P a' c' = β := hTW.detC _ _ (h.of_rhs fun qa => (hr qa).symm)
+      rw [h1, h2]
 
 /-- Results that are the same, or values that the extensional equality compares alike. -/
 def RelR (O : Oracle) (P : Program) (R R' : Result Value) : Prop :=
@@ -244,7 +253,7 @@ theorem relR_oof {R R' : Result Value} (h : RelR O P R R') (hv : R = .OutOfFuel)
   · rw [hv] at h1; cases h1
 
 /-- An extensional equality of operands whose results are related holds or fails as the other. -/
-theorem ftruth_extEq_same (hO : O.Sound) {A : Asm} {G : Graph} {m : Int} {env : Env}
+theorem ftruth_extEq_same (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {A : Asm} {G : Graph} {m : Int} {env : Env}
     {l r l' r' : Expr} (hl : RelR O P (fevalA A G O P m env l) (fevalA A G O P m env l'))
     (hr : RelR O P (fevalA A G O P m env r) (fevalA A G O P m env r')) :
     ftruthA A G O P m env (.ExtEquals l r) = ftruthA A G O P m env (.ExtEquals l' r') := by
@@ -262,12 +271,12 @@ theorem ftruth_extEq_same (hO : O.Sound) {A : Asm} {G : Graph} {m : Int} {env : 
   obtain ⟨c', hR', hc⟩ := relR_ok hr hR
   rw [hR']
   simp only []
-  obtain ⟨hiff, heq⟩ := ext_equal_same hO ha hc
-  by_cases hd : O.Det (.ext_equal P a c) (O.ext_equal P a c)
-  · rw [dite_eq_left_of_eq_true (eq_true hd), dite_eq_left_of_eq_true (eq_true (hiff.1 hd)),
-      heq hd]
+  obtain ⟨hiff, hiffW, heq⟩ := ext_equal_same hO hTW ha hc
+  by_cases hd : O.Det (.ext_equal P a c) (O.ext_equal P a c) ∨ O.WFC (.ext_equal P a c)
+  · rw [dite_eq_left_of_eq_true (eq_true hd),
+      dite_eq_left_of_eq_true (eq_true (hd.imp hiff.1 hiffW.1)), heq hd]
   · rw [dite_eq_right_of_eq_false (eq_false hd),
-      dite_eq_right_of_eq_false (eq_false (fun h => hd (hiff.2 h)))]
+      dite_eq_right_of_eq_false (eq_false (fun h => hd (h.imp hiff.2 hiffW.2)))]
 
 end
 
@@ -317,13 +326,13 @@ theorem renV_rel (hO : O.Sound) {prs : List (Id × Id)} {tys : List TypeBinding}
       rw [← exprEq_eq _ _ _ he]
       exact .inl (substs_eval (env := .Env tys V) prs (fun p hm => hp p hm) a e1 hs)
 
-theorem renP_truth (hO : O.Sound) {prs : List (Id × Id)} {tys : List TypeBinding}
+theorem renP_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {prs : List (Id × Id)} {tys : List TypeBinding}
     {V : List Binding} (hp : ∀ p ∈ prs, lookup_var V p.1 = lookup_var V p.2) :
     ∀ (n : Nat) (e e' : Expr), renP prs n e e' = true → ∀ m,
       ftruth noGraph O P m (.Env tys V) e = ftruth noGraph O P m (.Env tys V) e'
   | 0, _, _, h, _ => by simp [renP] at h
   | n + 1, e, e', h, m => by
-    have ih := renP_truth (tys := tys) hO hp n
+    have ih := renP_truth (tys := tys) hO hTW hp n
     -- the connectives over lists of operands that are renamed position by position
     have hl : ∀ (es es' : List Expr), es.length = es'.length →
         (∀ p ∈ es.zip es', renP prs n p.1 p.2 = true) →
@@ -360,7 +369,7 @@ theorem renP_truth (hO : O.Sound) {prs : List (Id × Id)} {tys : List TypeBindin
       rw [ftruthA, ftruthA, ih a a' h.1 m, ih c c' h.2 m]
     · next l r l' r' =>
       simp only [Bool.and_eq_true] at h
-      exact ftruth_extEq_same hO (renV_rel hO hp h.1) (renV_rel hO hp h.2)
+      exact ftruth_extEq_same hO hTW (renV_rel hO hp h.1) (renV_rel hO hp h.2)
     · simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
       obtain ⟨⟨hf, hf'⟩, hs⟩ := h
       cases hsb : substs prs e with
@@ -428,7 +437,7 @@ theorem ftruth_offX {X : List Id} {e : Expr} (he : offX X e = true) {m : Int}
       have := List.all_eq_true.mp he z hzX
       rw [hz] at this; cases this
 
-theorem inst_renamesP (hO : O.Sound) {zs : List Param} {ys : List Id} {b b' : Expr}
+theorem inst_renamesP (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {zs : List Param} {ys : List Id} {b b' : Expr}
     (hn : renamesP zs ys b b' = true) {E : Env} {ws : List Value} (hl : ws.length = zs.length)
     {m : Int} {c : Bool} (h : ftinstance noGraph O P m E zs ws b = .Ok c) :
     ftinstance noGraph O P m E (rn zs ys) ws b' = .Ok c := by
@@ -456,7 +465,7 @@ theorem inst_renamesP (hO : O.Sound) {zs : List Param} {ys : List Id} {b b' : Ex
   -- where the parameters and their new names have the same values, `b` holds as `b'`
   have h2 : ftruth noGraph O P m (.Env tys (append_env cs (append_env cs' V))) b =
       ftruth noGraph O P m (.Env tys (append_env cs (append_env cs' V))) b' := by
-    refine renP_truth hO (fun p hp => ?_) 1000 b b' hrn m
+    refine renP_truth hO hTW (fun p hp => ?_) 1000 b b' hrn m
     obtain ⟨w, hw1, hw2⟩ := zip_pair (by rw [param_ids_length]; exact hl.symm)
       (by rw [hly]; exact hl.symm) hp
     have hp2 : p.2 ∉ param_ids zs := hdis p.2 (List.of_mem_zip hp).2
@@ -468,13 +477,13 @@ theorem inst_renamesP (hO : O.Sound) {zs : List Param} {ys : List Id} {b b' : Ex
   rw [← h3, ← h2, ← h1]
   exact h
 
-theorem inst_renOK (hO : O.Sound) {zs : List Param} {ys : List Id} {b b' : Expr}
+theorem inst_renOK (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {zs : List Param} {ys : List Id} {b b' : Expr}
     (hn : renOK zs ys b b' = true) {E : Env} {ws : List Value} (hl : ws.length = zs.length)
     {m : Int} {c : Bool} (h : ftinstance noGraph O P m E zs ws b = .Ok c) :
     ftinstance noGraph O P m E (rn zs ys) ws b' = .Ok c := by
   rcases Bool.or_eq_true_iff.mp hn with hn | hn
   · exact inst_rename hn hl h
-  · exact inst_renamesP hO hn hl h
+  · exact inst_renamesP hO hTW hn hl h
 
 end
 
