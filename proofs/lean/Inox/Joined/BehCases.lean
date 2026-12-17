@@ -7,7 +7,7 @@ namespace Inox.Joined
 open Inox.Semantics
 open Inox.Equivalent (RR scalar)
 
-variable {O : Oracle} {P : Program} (hO : O.Sound) (hR : HResp O P) {gd : Bool} {n : Int}
+variable {O : Oracle} {P : Program} (hO : O.Sound) {gd : Bool} {n : Int} (hR : HRespN O P n)
   (hpred : 0 < n → HvEval O P gd (n - 1)) {tys : List TypeBinding} {vs ws : List Binding}
   (hE : HE O P vs ws)
 

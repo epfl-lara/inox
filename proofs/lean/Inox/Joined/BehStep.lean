@@ -22,7 +22,7 @@ macro "hv_fill" : tactic => `(tactic| first
 
 variable {O : Oracle} {P : Program}
 
-theorem hv_step_s {gd : Bool} (hO : O.Sound) (hR : HResp O P) {n : Int}
+theorem hv_step_s {gd : Bool} (hO : O.Sound) {n : Int} (hR : HRespN O P n)
     (hpred : 0 < n → HvEval O P gd (n - 1)) :
     ∀ s, ∀ e : Expr, sizeOf e < s → ∀ tys vs ws, HE O P vs ws →
       EvH O P gd n (.Env tys vs) (.Env tys ws) e := by
@@ -149,19 +149,26 @@ theorem hv_step_s {gd : Bool} (hO : O.Sound) (hR : HResp O P) {n : Int}
     case ExtElementOfSet => apply hv_case_ExtElementOfSet <;> hv_fill
     case ExtSubsetOf => apply hv_case_ExtSubsetOf <;> hv_fill
 
-theorem hv_step {gd : Bool} (hO : O.Sound) (hR : HResp O P) {n : Int}
+theorem hv_step {gd : Bool} (hO : O.Sound) {n : Int} (hR : HRespN O P n)
     (hpred : 0 < n → HvEval O P gd (n - 1)) : HvEval O P gd n :=
   fun tys vs ws e hE => hv_step_s hO hR hpred _ e (Nat.lt_succ_self _) tys vs ws hE
 
-theorem hv_eval_k {gd : Bool} (hO : O.Sound) (hR : HResp O P) :
-    ∀ (k : Nat) (n : Int), n.toNat ≤ k → HvEval O P gd n
-  | 0, _, _ => hv_step hO hR fun h => absurd h (by omega)
-  | k + 1, n, _ => hv_step hO hR fun _ => hv_eval_k hO hR k (n - 1) (by omega)
+/-- The oracle answers alike on related values at every fuel at which unguarded evaluation one step
+lower keeps Howe's closure (custom equalities of sorts run unguarded). -/
+def HResp (O : Oracle) (P : Program) : Prop :=
+  ∀ n, (0 < n → HvEval O P false (n - 1)) → HRespN O P n
+
+theorem hv_eval_k (hO : O.Sound) (hR : HResp O P) :
+    ∀ (k : Nat) (n : Int), n.toNat ≤ k → ∀ gd, HvEval O P gd n
+  | 0, n, _, _ => hv_step hO (hR n fun h => absurd h (by omega)) fun h => absurd h (by omega)
+  | k + 1, n, _, _ =>
+    hv_step hO (hR n fun _ => hv_eval_k hO hR k (n - 1) (by omega) false)
+      fun _ => hv_eval_k hO hR k (n - 1) (by omega) _
 
 /-- Evaluation keeps Howe's closure: environments related by it give eventually related results,
 where the oracle answers alike on related values (`HResp`). -/
 theorem hv_eval {gd : Bool} (hO : O.Sound) (hR : HResp O P) (n : Int) : HvEval O P gd n :=
-  hv_eval_k hO hR _ n (Nat.le_refl _)
+  hv_eval_k hO hR _ n (Nat.le_refl _) gd
 
 /-- Related closures, applied to related arguments, give eventually related results. -/
 theorem hv_apply_all {gd : Bool} (hO : O.Sound) (hR : HResp O P) (n : Int) {f g : Value}

@@ -55,7 +55,7 @@ theorem hv_capture_prop (e : Expr) {tys : List TypeBinding} {vs ws : List Bindin
 
 end
 
-variable {O : Oracle} {P : Program} (hO : O.Sound) (hR : HResp O P) {gd : Bool} {n : Int}
+variable {O : Oracle} {P : Program} (hO : O.Sound) {gd : Bool} {n : Int} (hR : HRespN O P n)
   (hpred : 0 < n → HvEval O P gd (n - 1)) {tys : List TypeBinding} {vs ws : List Binding}
   (hE : HE O P vs ws)
 
@@ -150,7 +150,7 @@ theorem hv_case_Equals (lhs rhs : Expr)
     EvH O P gd n (.Env tys vs) (.Env tys ws) (Expr.Equals lhs rhs) := by
   simp only [EvH, eval_bnd_Equals]
   exact er2_bnd ih_lhs fun a a' ha => er2_bnd ih_rhs fun b b' hb =>
-    er2_eq_bnd (hR.value_eq _ _ _ _ _ ha hb) fun s => er2_const (hv_refl _)
+    er2_eq_bnd (hR.value_eq _ _ _ _ ha hb) fun s => er2_const (hv_refl _)
 
 theorem hv_case_TupleSelect (tuple : Expr) (i : Int)
     (ih_tuple : EvH O P gd n (.Env tys vs) (.Env tys ws) tuple) :
@@ -187,7 +187,7 @@ theorem hv_case_ElementOfSet (elem set : Expr)
     EvH O P gd n (.Env tys vs) (.Env tys ws) (Expr.ElementOfSet elem set) := by
   simp only [EvH, eval_bnd_ElementOfSet]
   exact er2_bnd ih_elem fun v v' hv => er2_bnd (er2_set ih_set) fun s s' hs =>
-    er2_eq_bnd (hR.set_contains _ _ _ _ _ (hl_set_elems hs) hv) fun b => er2_const (hv_refl _)
+    er2_eq_bnd (hR.set_contains _ _ _ _ (hl_set_elems hs) hv) fun b => er2_const (hv_refl _)
 
 include hR in
 theorem hv_case_SubsetOf (lhs rhs : Expr)
@@ -196,7 +196,7 @@ theorem hv_case_SubsetOf (lhs rhs : Expr)
     EvH O P gd n (.Env tys vs) (.Env tys ws) (Expr.SubsetOf lhs rhs) := by
   simp only [EvH, eval_bnd_SubsetOf]
   exact er2_bnd (er2_set ih_lhs) fun s s' hs => er2_bnd (er2_set ih_rhs) fun u u' hu =>
-    er2_eq_bnd (hR.subset _ _ _ _ _ (hl_set_elems hs) (hl_set_elems hu)) fun b =>
+    er2_eq_bnd (hR.subset _ _ _ _ (hl_set_elems hs) (hl_set_elems hu)) fun b =>
       er2_const (hv_refl _)
 
 include hR in
@@ -244,7 +244,7 @@ theorem hv_case_BagAdd (bag elem : Expr)
     EvH O P gd n (.Env tys vs) (.Env tys ws) (Expr.BagAdd bag elem) := by
   simp only [EvH, eval_bnd_BagAdd]
   exact er2_bnd (er2_bag ih_bag) fun s s' hs => er2_bnd ih_elem fun v v' hv =>
-    er2_eq_bnd (hR.bag_get _ _ _ _ _ (hb_bag_entries hs) hv) fun k =>
+    er2_eq_bnd (hR.bag_get _ _ _ _ (hb_bag_entries hs) hv) fun k =>
       er2_bnd (er2_bag_set hR hv (hb_bag_entries hs)) fun a b hab =>
         er2_const (hv_bag_with hs hab)
 
@@ -255,7 +255,7 @@ theorem hv_case_MultiplicityInBag (elem bag : Expr)
     EvH O P gd n (.Env tys vs) (.Env tys ws) (Expr.MultiplicityInBag elem bag) := by
   simp only [EvH, eval_bnd_MultiplicityInBag]
   exact er2_bnd ih_elem fun v v' hv => er2_bnd (er2_bag ih_bag) fun s s' hs =>
-    er2_eq_bnd (hR.bag_get _ _ _ _ _ (hb_bag_entries hs) hv) fun k => er2_const (hv_refl _)
+    er2_eq_bnd (hR.bag_get _ _ _ _ (hb_bag_entries hs) hv) fun k => er2_const (hv_refl _)
 
 include hR in
 theorem hv_case_BagIntersection (lhs rhs : Expr)
@@ -368,7 +368,7 @@ theorem hv_case_MapApply (map key : Expr)
   cases x with
   | MapV kt vt xs d =>
     obtain ⟨ys, e, rfl, hm, hd⟩ := hv_map hxy
-    exact hR.map_get _ _ _ _ _ _ _ hm hk hd
+    exact hR.map_get _ _ _ _ _ _ hm hk hd
   | _ => cases y <;> simp [vkind] at hkd <;> exact er2_const trivial
 
 include hR in
