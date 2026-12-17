@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Sexp
 import Inox.Encoded
+import Inox.ExprEq
 
 /-!
 # The input of a certificate in the semantics
@@ -130,99 +131,16 @@ structure CSig where
   /-- The invariants of the sorts: the sort and the function of `calls`. -/
   invs : List (Id × Id) := []
 
-mutual
-/-- The equality of types of `PureTy`. -/
-def tyEq : Ty → Ty → Bool
-  | .IntegerType, .IntegerType => true
-  | .BooleanType, .BooleanType => true
-  | .TypeParameter a, .TypeParameter b => a == b
-  | .ADTType s as, .ADTType s' bs => s == s' && tysEq as bs
-  | .RefinementType x t p, .RefinementType x' t' p' => x == x' && tyEq t t' && exprEq p p'
-  | .FunctionType ts t, .FunctionType ts' t' => tysEq ts ts' && tyEq t t'
-  | .MapType k v, .MapType k' v' => tyEq k k' && tyEq v v'
-  | .UnitType, .UnitType | .CharType, .CharType | .RealType, .RealType
-  | .StringType, .StringType | .RoundingModeType, .RoundingModeType => true
-  | .BVType s w, .BVType s' w' => s == s' && w == w'
-  | .FPType e s, .FPType e' s' => e == e' && s == s'
-  | _, _ => false
-def tysEq : List Ty → List Ty → Bool
-  | [], [] => true
-  | t :: ts, t' :: ts' => tyEq t t' && tysEq ts ts'
-  | _, _ => false
-/-- The equality of the predicates of `PureExpr`. -/
-def exprEq : Expr → Expr → Bool
-  | .Variable x, .Variable y => x == y
-  | .IntegerLiteral n, .IntegerLiteral m => n == m
-  | .BooleanLiteral a, .BooleanLiteral b => a == b
-  | .Plus a b, .Plus a' b' => exprEq a a' && exprEq b b'
-  | .Minus a b, .Minus a' b' => exprEq a a' && exprEq b b'
-  | .LessThan a b, .LessThan a' b' => exprEq a a' && exprEq b b'
-  | .GreaterThan a b, .GreaterThan a' b' => exprEq a a' && exprEq b b'
-  | .LessEquals a b, .LessEquals a' b' => exprEq a a' && exprEq b b'
-  | .GreaterEquals a b, .GreaterEquals a' b' => exprEq a a' && exprEq b b'
-  | .Not a, .Not a' => exprEq a a'
-  | .Times a b, .Times a' b' => exprEq a a' && exprEq b b'
-  | .Implies a b, .Implies a' b' => exprEq a a' && exprEq b b'
-  | .Equals a b, .Equals a' b' => exprEq a a' && exprEq b b'
-  | .Assume a b, .Assume a' b' => exprEq a a' && exprEq b b'
-  | .IfExpr c a b, .IfExpr c' a' b' => exprEq c c' && exprEq a a' && exprEq b b'
-  | _, _ => false
-end
+/-- The equality of types of `PureTy` (`tyBeq`). -/
+def tyEq (a b : Ty) : Bool := tyBeq a b
+/-- The equality of lists of types (`tysBeq`). -/
+def tysEq (as bs : List Ty) : Bool := tysBeq as bs
+/-- The equality of the predicates of `PureExpr` (`exprBeq`). -/
+def exprEq (a b : Expr) : Bool := exprBeq a b
 
-set_option maxHeartbeats 1000000 in
-mutual
-theorem tyEq_eq : ∀ {a b : Ty}, tyEq a b = true → a = b
-  | .IntegerType, .IntegerType, _ => rfl
-  | .BooleanType, .BooleanType, _ => rfl
-  | .TypeParameter a, .TypeParameter b, h => by
-    simp only [tyEq, beq_iff_eq] at h
-    rw [h]
-  | .ADTType s as, .ADTType s' bs, h => by
-    simp only [tyEq, Bool.and_eq_true, beq_iff_eq] at h
-    rw [h.1, tysEq_eq h.2]
-  | .RefinementType x t p, .RefinementType x' t' p', h => by
-    simp only [tyEq, Bool.and_eq_true, beq_iff_eq] at h
-    rw [h.1.1, tyEq_eq h.1.2, exprEq_eq h.2]
-  | .FunctionType ts t, .FunctionType ts' t', h => by
-    simp only [tyEq, Bool.and_eq_true] at h
-    rw [tysEq_eq h.1, tyEq_eq h.2]
-  | .MapType k v, .MapType k' v', h => by
-    simp only [tyEq, Bool.and_eq_true] at h
-    rw [tyEq_eq h.1, tyEq_eq h.2]
-  | .UnitType, .UnitType, _ | .CharType, .CharType, _ | .RealType, .RealType, _
-  | .StringType, .StringType, _ | .RoundingModeType, .RoundingModeType, _ => rfl
-  | .BVType s w, .BVType s' w', h | .FPType s w, .FPType s' w', h => by
-    simp only [tyEq, Bool.and_eq_true, beq_iff_eq] at h
-    rw [h.1, h.2]
-theorem tysEq_eq : ∀ {a b : List Ty}, tysEq a b = true → a = b
-  | [], [], _ => rfl
-  | t :: ts, t' :: ts', h => by
-    simp only [tysEq, Bool.and_eq_true] at h
-    rw [tyEq_eq h.1, tysEq_eq h.2]
-theorem exprEq_eq : ∀ {a b : Expr}, exprEq a b = true → a = b
-  | .Variable x, .Variable y, h => by simp only [exprEq, beq_iff_eq] at h; rw [h]
-  | .IntegerLiteral n, .IntegerLiteral m, h => by simp only [exprEq, beq_iff_eq] at h; rw [h]
-  | .BooleanLiteral a, .BooleanLiteral b, h => by simp only [exprEq, beq_iff_eq] at h; rw [h]
-  | .Plus a b, .Plus a' b', h => by
-    simp only [exprEq, Bool.and_eq_true] at h; rw [exprEq_eq h.1, exprEq_eq h.2]
-  | .Minus a b, .Minus a' b', h => by
-    simp only [exprEq, Bool.and_eq_true] at h; rw [exprEq_eq h.1, exprEq_eq h.2]
-  | .LessThan a b, .LessThan a' b', h => by
-    simp only [exprEq, Bool.and_eq_true] at h; rw [exprEq_eq h.1, exprEq_eq h.2]
-  | .GreaterThan a b, .GreaterThan a' b', h => by
-    simp only [exprEq, Bool.and_eq_true] at h; rw [exprEq_eq h.1, exprEq_eq h.2]
-  | .LessEquals a b, .LessEquals a' b', h => by
-    simp only [exprEq, Bool.and_eq_true] at h; rw [exprEq_eq h.1, exprEq_eq h.2]
-  | .GreaterEquals a b, .GreaterEquals a' b', h => by
-    simp only [exprEq, Bool.and_eq_true] at h; rw [exprEq_eq h.1, exprEq_eq h.2]
-  | .Not a, .Not a', h => by simp only [exprEq] at h; rw [exprEq_eq h]
-  | .Times a b, .Times a' b', h | .Implies a b, .Implies a' b', h | .Equals a b, .Equals a' b', h
-  | .Assume a b, .Assume a' b', h => by
-    simp only [exprEq, Bool.and_eq_true] at h; rw [exprEq_eq h.1, exprEq_eq h.2]
-  | .IfExpr c a b, .IfExpr c' a' b', h => by
-    simp only [exprEq, Bool.and_eq_true] at h
-    rw [exprEq_eq h.1.1, exprEq_eq h.1.2, exprEq_eq h.2]
-end
+theorem tyEq_eq {a b : Ty} (h : tyEq a b = true) : a = b := tyBeq_eq a b h
+theorem tysEq_eq {a b : List Ty} (h : tysEq a b = true) : a = b := tysBeq_eq a b h
+theorem exprEq_eq {a b : Expr} (h : exprEq a b = true) : a = b := exprBeq_eq a b h
 
 /-- The entry of `funsAt` of `f` at the type arguments `tps`. -/
 def CSig.inst (S : CSig) (f : Id) (tps : List Ty) : Option (Ty × List Kind × Kind) :=

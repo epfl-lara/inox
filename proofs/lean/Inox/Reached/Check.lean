@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Reach
 import Inox.Input
+import Inox.ExprEq
 import Inox.Quant
 import Inox.Source
 import Inox.FnEq
@@ -1518,32 +1519,16 @@ theorem simpleEq_eq {A B : Ty} (h : simpleEq A B = true) : A = B := by
   unfold simpleEq at h
   split at h <;> simp_all
 
-/-- `A` and `B` are the same type of the fragment. -/
-def tyEqB (D : List Data) (A B : Ty) : Bool :=
-  match kind D A, kind D B with
-  | some a, some b => decide (a = b)
-  | _, _ => false
+/-- `A` and `B` are the same type (`tyBeq`). The data types `D` are no longer used. -/
+@[irreducible] def tyEqB (_ : List Data) (A B : Ty) : Bool := tyBeq A B
 
 theorem tyEqB_eq {D : List Data} {A B : Ty} (h : tyEqB D A B = true) : A = B := by
-  unfold tyEqB at h
-  split at h
-  · next a b ha hb =>
-    simp only [decide_eq_true_eq] at h
-    rw [kind_spec ha, kind_spec hb, h]
-  · cases h
+  unfold tyEqB at h; exact tyBeq_eq A B h
 
 /-- `tyEqB` of the types of two lists. -/
-def tysEqB (D : List Data) : List Ty → List Ty → Bool
-  | [], [] => true
-  | A :: As, B :: Bs => tyEqB D A B && tysEqB D As Bs
-  | _, _ => false
+@[irreducible] def tysEqB (_ : List Data) (As Bs : List Ty) : Bool := tysBeq As Bs
 
-theorem tysEqB_eq {D : List Data} : ∀ {As Bs : List Ty}, tysEqB D As Bs = true → As = Bs
-  | [], [], _ => rfl
-  | [], _ :: _, h => by cases h
-  | _ :: _, [], h => by cases h
-  | A :: As, B :: Bs, h => by
-    simp only [tysEqB, Bool.and_eq_true] at h
-    rw [tyEqB_eq h.1, tysEqB_eq h.2]
+theorem tysEqB_eq {D : List Data} {As Bs : List Ty} (h : tysEqB D As Bs = true) : As = Bs := by
+  unfold tysEqB at h; exact tysBeq_eq As Bs h
 
 end Inox.Bridge

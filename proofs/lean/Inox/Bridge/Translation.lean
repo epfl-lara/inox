@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Data
+import Inox.ExprEq
 import Inox.Bits
 import Inox.Relative
 import Inox.FMono
@@ -60,65 +61,6 @@ def Sig.toDef (D : List Data) (s : Sig) : Def where
   ty := arrow (ptys D s.params) (trT D s.ret)
   params := ptys D s.params
   ret := trT D s.ret
-
-mutual
-/-- An equality of the types of the bridge. -/
-def tyBeq : Ty → Ty → Bool
-  | .IntegerType, .IntegerType | .BooleanType, .BooleanType | .RealType, .RealType => true
-  | .BVType s w, .BVType s' w' => s == s' && w == w'
-  | .SetType a, .SetType b => tyBeq a b
-  | .MapType a b, .MapType a' b' => tyBeq a a' && tyBeq b b'
-  | .ADTType s [], .ADTType s' [] => s == s'
-  | .FunctionType ts t, .FunctionType ts' t' => tysBeq ts ts' && tyBeq t t'
-  | .TupleType ts, .TupleType ts' => tysBeq ts ts'
-  | _, _ => false
-/-- `tyBeq` of each type. -/
-def tysBeq : List Ty → List Ty → Bool
-  | [], [] => true
-  | t :: ts, t' :: ts' => tyBeq t t' && tysBeq ts ts'
-  | _, _ => false
-end
-
-theorem tyBeq_eq_k : ∀ (k : Nat) (a b : Ty), sizeOf a < k → tyBeq a b = true → a = b := by
-  intro k
-  induction k with
-  | zero => intro a b h; omega
-  | succ k ih =>
-    intro a b hk h
-    have hl : ∀ (as bs : List Ty), sizeOf as ≤ k → tysBeq as bs = true → as = bs := by
-      intro as
-      induction as with
-      | nil => intro bs _ h; cases bs <;> simp [tysBeq] at h; rfl
-      | cons x as ihl =>
-        intro bs hs h
-        cases bs with
-        | nil => simp [tysBeq] at h
-        | cons y bs =>
-          simp only [tysBeq, Bool.and_eq_true] at h
-          simp only [List.cons.sizeOf_spec] at hs
-          rw [ih x y (by omega) h.1, ihl bs (by omega) h.2]
-    cases a <;> cases b <;> try (simp [tyBeq] at h; done)
-    case IntegerType.IntegerType | BooleanType.BooleanType | RealType.RealType => rfl
-    case BVType.BVType s w s' w' =>
-      simp only [tyBeq, Bool.and_eq_true, beq_iff_eq] at h; rw [h.1, h.2]
-    case SetType.SetType a b =>
-      simp only [tyBeq] at h; simp only [Ty.SetType.sizeOf_spec] at hk
-      rw [ih a b (by omega) h]
-    case MapType.MapType a b a' b' =>
-      simp only [tyBeq, Bool.and_eq_true] at h; simp only [Ty.MapType.sizeOf_spec] at hk
-      rw [ih a a' (by omega) h.1, ih b b' (by omega) h.2]
-    case ADTType.ADTType s as s' bs =>
-      cases as <;> cases bs <;> simp [tyBeq] at h
-      rw [h]
-    case FunctionType.FunctionType ts t ts' t' =>
-      simp only [tyBeq, Bool.and_eq_true] at h; simp only [Ty.FunctionType.sizeOf_spec] at hk
-      rw [hl ts ts' (by omega) h.1, ih t t' (by omega) h.2]
-    case TupleType.TupleType ts ts' =>
-      simp only [tyBeq] at h; simp only [Ty.TupleType.sizeOf_spec] at hk
-      rw [hl ts ts' (by omega) h]
-
-theorem tyBeq_eq (a b : Ty) (h : tyBeq a b = true) : a = b :=
-  tyBeq_eq_k _ a b (Nat.lt_succ_self _) h
 
 theorem tysBeq_eq : ∀ (a b : List Ty), tysBeq a b = true → a = b
   | [], [], _ => rfl
