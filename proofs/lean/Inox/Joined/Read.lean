@@ -274,6 +274,15 @@ theorem lowerVs_noClo (cd cd' : Value → Int) (K : Id → Option Id) :
     simp only [lowerVs, lowerV_noClo cd cd' K v h.1, lowerVs_noClo cd cd' K vs h.2]
 end
 
+/-- Along a type that holds no function values, tuples or data values, a value is lowered as
+`lowerV` lowers it, with the codes of that type. -/
+theorem lowerT_base {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int}
+    {K : Id → Option Id} {T : Ty} (hf : ∀ Ts U, T ≠ .FunctionType Ts U)
+    (ht : ∀ Ts, T ≠ .TupleType Ts) (ha : ∀ s tps, T ≠ .ADTType s tps)
+    (hr : ∀ x U p, T ≠ .RefinementType x U p) (v : Value) :
+    lowerT cs ss cd K T v = lowerV (cd T) K v := by
+  cases T <;> simp_all <;> cases v <;> simp [lowerT]
+
 mutual
 /-- `w` lowers `v` with codes of its function values at some types: as `lowerV` lowers `v`,
 where each function value is lowered to its code at a type of its own. The lowerings along
@@ -317,6 +326,24 @@ theorem lowerVs_low (cd : Ty → Value → Int) (K : Id → Option Id) (T : Ty) 
 end
 
 mutual
+/-- A value without function values has one lowering: that of `lowerV`, with any codes. -/
+theorem lowOf_noClo {cd : Ty → Value → Int} {K : Id → Option Id} (cd' : Value → Int) :
+    ∀ {v w : Value}, LowOf cd K v w → has_closure v = false → w = lowerV cd' K v
+  | _, _, .clo _, h => by simp [has_closure] at h
+  | _, _, .tuple hs, h => by
+    simp only [has_closure] at h; simp only [lowerV, lowOfs_noClo cd' hs h]
+  | _, _, .adt hs, h => by
+    simp only [has_closure] at h; simp only [lowerV, lowOfs_noClo cd' hs h]
+  | _, _, .other hc ht ha, _ => lowerV_other hc ht ha
+theorem lowOfs_noClo {cd : Ty → Value → Int} {K : Id → Option Id} (cd' : Value → Int) :
+    ∀ {vs ws : List Value}, LowOfs cd K vs ws → any_has_closure vs = false → ws = lowerVs cd' K vs
+  | _, _, .nil, _ => rfl
+  | _, _, .cons hw hws, h => by
+    simp only [any_has_closure, Bool.or_eq_false_iff] at h
+    simp only [lowerVs, lowOf_noClo cd' hw h.1, lowOfs_noClo cd' hws h.2]
+end
+
+mutual
 /-- The lowering along types is a `LowOf`. -/
 theorem lowerT_low (cs : List Constructor) (ss : List ADTSort) (cd : Ty → Value → Int)
     (K : Id → Option Id) : ∀ (T : Ty) (v : Value), LowOf cd K v (lowerT cs ss cd K T v)
@@ -345,6 +372,12 @@ theorem lowerTs_low (cs : List Constructor) (ss : List ADTSort) (cd : Ty → Val
   | [], vs => by simp only [lowerTs]; exact lowerVs_low cd K _ vs
   | _ :: _, [] => by simp only [lowerTs]; exact lowerVs_low cd K _ []
 end
+
+/-- Along any type, a value without function values is lowered as `lowerV` lowers it. -/
+theorem lowerT_noClo {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int}
+    {K : Id → Option Id} (cd' : Value → Int) {T : Ty} {v : Value} (h : has_closure v = false) :
+    lowerT cs ss cd K T v = lowerV cd' K v :=
+  lowOf_noClo cd' (lowerT_low cs ss cd K T v) h
 
 /-- The value of the query of a value of the input of the type `T`: the wrapper of an integer
 of a type parameter that `τ` matches, or as `lowerV` lowers it. -/
