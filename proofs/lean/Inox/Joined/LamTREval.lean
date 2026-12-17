@@ -164,6 +164,130 @@ theorem er_bool {n : Int} {e1 e2 : Env} {a : Expr}
     · cases hv
   all_goals cases hv
 
+/-- A conjunction of Booleans that evaluate alike. -/
+theorem er_and {n : Int} {e1 e2 : Env} : ∀ {es : List Expr},
+    (∀ a ∈ es, ER Eq (eval_bool O P true n e1 a) (fun m => eval_bool O P true m e2 a)) →
+    ER (TR O P .BooleanType) (eval_and O P true n e1 es) (fun m => eval_and O P true m e2 es)
+  | [], _ => fun v hv => by
+    rw [eval_and] at hv; cases hv
+    exact ⟨0, _, .base rfl, fun m _ => by dsimp only; rw [eval_and]⟩
+  | a :: es, h => by
+    intro v hv
+    rw [eval_and] at hv
+    split at hv
+    · rename_i b hb
+      obtain ⟨N1, b', hbb, h1⟩ := h a (.head _) b hb
+      subst hbb
+      by_cases hbt : b = true
+      · simp only [hbt, dite_true] at hv
+        obtain ⟨N2, w, hw, h2⟩ := er_and (fun x hx => h x (.tail _ hx)) v hv
+        exact ⟨max N1 N2, w, hw, fun m hm => by
+          dsimp only at *; rw [eval_and, h1 m (by omega)]; simp only [hbt, dite_true]
+          exact h2 m (by omega)⟩
+      · simp only [hbt, dite_false] at hv; cases hv
+        exact ⟨N1, _, .base rfl, fun m hm => by
+          dsimp only at *; rw [eval_and, h1 m (by omega)]; simp [hbt]⟩
+    all_goals cases hv
+
+/-- A disjunction of Booleans that evaluate alike. -/
+theorem er_or {n : Int} {e1 e2 : Env} : ∀ {es : List Expr},
+    (∀ a ∈ es, ER Eq (eval_bool O P true n e1 a) (fun m => eval_bool O P true m e2 a)) →
+    ER (TR O P .BooleanType) (eval_or O P true n e1 es) (fun m => eval_or O P true m e2 es)
+  | [], _ => fun v hv => by
+    rw [eval_or] at hv; cases hv
+    exact ⟨0, _, .base rfl, fun m _ => by dsimp only; rw [eval_or]⟩
+  | a :: es, h => by
+    intro v hv
+    rw [eval_or] at hv
+    split at hv
+    · rename_i b hb
+      obtain ⟨N1, b', hbb, h1⟩ := h a (.head _) b hb
+      subst hbb
+      by_cases hbt : b = true
+      · simp only [hbt, dite_true] at hv; cases hv
+        exact ⟨N1, _, .base rfl, fun m hm => by
+          dsimp only at *; rw [eval_or, h1 m (by omega)]; simp only [hbt, dite_true]⟩
+      · simp only [hbt, dite_false] at hv
+        obtain ⟨N2, w, hw, h2⟩ := er_or (fun x hx => h x (.tail _ hx)) v hv
+        exact ⟨max N1 N2, w, hw, fun m hm => by
+          dsimp only at *; rw [eval_or, h1 m (by omega)]; simp only [hbt, dite_false]
+          exact h2 m (by omega)⟩
+    all_goals cases hv
+
+theorem tcL_mem {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × List Ty × List Ty × Ty)}
+    {σ : List (Id × Ty)} {Γ : List (Id × Ty)} : ∀ {es : List Expr} {As : List Ty},
+    tcL cs ss GT σ Γ es = some As → ∀ a ∈ es, ∃ A ∈ As, tcE cs ss GT σ Γ a = some A
+  | [], _, _, a, ha => by cases ha
+  | e :: es, As, h, a, ha => by
+    simp only [tcL] at h
+    split at h
+    · rename_i T Ts hT hTs
+      cases h
+      rcases List.mem_cons.mp ha with rfl | ha
+      · exact ⟨T, .head _, hT⟩
+      · obtain ⟨A, hA, hA'⟩ := tcL_mem hTs a ha
+        exact ⟨A, .tail _ hA, hA'⟩
+    · cases h
+
+/-- Selecting a field of related lists of fields. -/
+theorem select_tr {sub : Ty → Ty} {sel : Id} : ∀ {fs : List Param} {Fs : List Ty}
+    {xs ys : List Value} {v : Value},
+    TRL O P Fs xs ys → Fs = (param_types fs).map sub → select_field fs xs sel = .Ok v →
+    ∃ w T0, select_field fs ys sel = .Ok w ∧ pTyOf sel fs = some T0 ∧ TR O P (sub T0) v w
+  | [], _, _, _, _, _, _, h => by simp [select_field] at h
+  | .Param f T :: fs, Fs, xs, ys, v, hxy, hF, h => by
+    simp only [param_types, List.map_cons] at hF
+    subst hF
+    cases hxy with
+    | cons hab t =>
+      by_cases hf : f = sel
+      · simp only [select_field, hf, dite_true, Result.Ok.injEq] at h ⊢
+        subst h
+        exact ⟨_, T, rfl, by simp [pTyOf], hab⟩
+      · simp only [select_field, hf, dite_false] at h ⊢
+        obtain ⟨w, T0, h1, h2, h3⟩ := select_tr t rfl h
+        exact ⟨w, T0, h1, by simp [pTyOf, hf, h2], h3⟩
+
+theorem lookup_ctor_mem' : ∀ {cs : List Constructor} {c : Id} {k : Constructor},
+    lookup_ctor cs c = .Ok k → k ∈ cs
+  | [], _, _, h => by simp [lookup_ctor] at h
+  | .Constructor d s fs :: rest, c, k, h => by
+    simp only [lookup_ctor] at h
+    split at h
+    · cases h; exact .head _
+    · exact .tail _ (lookup_ctor_mem' h)
+
+/-- The field type of `selTy` is the type of the field in each constructor of the sort. -/
+theorem selTy_ctor {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps : List Ty} {sel : Id}
+    {T : Ty} (h : selTy cs ss s tps sel = some T) {c : Id} {fs : List Param} {T0 : Ty}
+    (hk : Constructor.Constructor c s fs ∈ cs) (hp : pTyOf sel fs = some T0) :
+    ∃ nm tparams inv eqf, lookup_sort ss s = .Ok (.Sort nm tparams inv eqf) ∧
+      Inox.Local.tsubst (fun x => (tparams.zip tps).lookup x) T0 = T := by
+  unfold selTy at h
+  split at h
+  · rename_i nm tparams inv eqf hs
+    refine ⟨nm, tparams, inv, eqf, hs, ?_⟩
+    have hmem : Inox.Local.tsubst (fun x => (tparams.zip tps).lookup x) T0 ∈
+        cs.filterMap (fun k => match k with
+          | .Constructor _ s' fs => if s' == s then
+            (pTyOf sel fs).map (Inox.Local.tsubst fun x => (tparams.zip tps).lookup x) else none) :=
+      List.mem_filterMap.mpr ⟨_, hk, by simp [hp]⟩
+    dsimp only at h
+    revert hmem h
+    generalize cs.filterMap _ = Ts
+    intro h hmem
+    split at h
+    · rename_i U rest
+      split at h
+      · rename_i hall
+        cases h
+        rcases List.mem_cons.mp hmem with h1 | h1
+        · exact h1
+        · exact Inox.Lowered.tyEq_eq _ _ _ (List.all_eq_true.mp hall _ h1)
+      · cases h
+    · cases h
+  · cases h
+
 /-- The environments that a term captures keep `TEnv`. -/
 theorem tenv_trim {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : TEnv O P Γ vs1 vs2)
     (e : Expr) :
@@ -413,30 +537,162 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
       · cases hok
     case IfExpr c t f =>
       split at hok
-      · rename_i T1 U1 hc ht hf
-        split at hok
-        · rename_i hTU
-          cases hok
-          have hUT := Inox.Lowered.tyEq_eq _ _ _ hTU
-          subst hUT
-          rw [eval] at hv
-          split at hv
-          · rename_i b hb
-            refine absorbV (er_bool (er_eq_of_tr (by simp) (IH c _ (by omega) hc)) b hb) ?_
-            intro b' hbb; subst hbb
+      · rename_i hcb
+        have hc := isTy_inv hcb
+        rw [eval] at hv
+        split at hv
+        · rename_i b hb
+          refine absorbV (er_bool (er_eq_of_tr (by simp) (IH c _ (by omega) hc)) b hb) ?_
+          intro b' hbb; subst hbb
+          -- the branch taken, given that it type checks at `T`
+          have br : ∀ (x : Expr) (hx : sizeOf x < s), tcE (pCs P) (pSs P) GT σ Γ x = some T →
+              eval O P true n (.Env tys vs1) x = .Ok v →
+              (∀ m w, eval O P true m (.Env tys vs2) x = .Ok w →
+                eval_bool O P true m (.Env tys vs2) c = .Ok b →
+                eval O P true m (.Env tys vs2) (.IfExpr c t f) = .Ok w) →
+              ∃ N w, TR O P T v w ∧ ∀ m, N ≤ m →
+                eval_bool O P true m (.Env tys vs2) c = .Ok b →
+                eval O P true m (.Env tys vs2) (.IfExpr c t f) = .Ok w := by
+            intro x hx hxT hxv hk
+            refine absorbV (IH x _ hx hxT v hxv) ?_
+            intro w hw
+            exact closeV 0 w (fun m _ h2 h1 => hk m w h2 h1) hw
+          have hT : b = true → eval O P true n (.Env tys vs1) t = .Ok v := fun hbt => by
+            simpa [hbt] using hv
+          have hF : b ≠ true → eval O P true n (.Env tys vs1) f = .Ok v := fun hbt => by
+            simpa [hbt] using hv
+          have kt : b = true → ∀ m w, eval O P true m (.Env tys vs2) t = .Ok w →
+              eval_bool O P true m (.Env tys vs2) c = .Ok b →
+              eval O P true m (.Env tys vs2) (.IfExpr c t f) = .Ok w := fun hbt m w h2 h1 => by
+            rw [eval, h1]; simp only [hbt, dite_true]; exact h2
+          have kf : b ≠ true → ∀ m w, eval O P true m (.Env tys vs2) f = .Ok w →
+              eval_bool O P true m (.Env tys vs2) c = .Ok b →
+              eval O P true m (.Env tys vs2) (.IfExpr c t f) = .Ok w := fun hbt m w h2 h1 => by
+            rw [eval, h1]; simp only [hbt, dite_false]; exact h2
+          have errv : ∀ x, isError x = true → eval O P true n (.Env tys vs1) x = .Ok v → False :=
+            fun x hx h => by cases x <;> simp [isError] at hx; rw [eval] at h; cases h
+          split at hok
+          · rename_i hte
             by_cases hbt : b = true
-            · simp only [hbt, dite_true] at hv
-              refine absorbV (IH t _ (by omega) ht v hv) ?_
-              intro w hw
-              exact closeV 0 w (fun m _ h2 h1 => by
-                dsimp only at *; rw [eval, h1]; simp only [hbt, dite_true]; exact h2) hw
-            · simp only [hbt, dite_false] at hv
-              refine absorbV (IH f _ (by omega) hf v hv) ?_
-              intro w hw
-              exact closeV 0 w (fun m _ h2 h1 => by
-                dsimp only at *; rw [eval, h1]; simp only [hbt, dite_false]; exact h2) hw
-          all_goals cases hv
+            · exact absurd (hT hbt) fun h => errv t hte h
+            · exact br f (by omega) hok (hF hbt) (kf hbt)
+          · split at hok
+            · rename_i _ hfe
+              by_cases hbt : b = true
+              · exact br t (by omega) hok (hT hbt) (kt hbt)
+              · exact absurd (hF hbt) fun h => errv f hfe h
+            · split at hok
+              · rename_i T1 U1 ht hf
+                split at hok
+                · rename_i hTU
+                  cases hok
+                  have hUT := Inox.Lowered.tyEq_eq _ _ _ hTU
+                  subst hUT
+                  by_cases hbt : b = true
+                  · exact br t (by omega) ht (hT hbt) (kt hbt)
+                  · exact br f (by omega) hf (hF hbt) (kf hbt)
+                · cases hok
+              · cases hok
+        all_goals cases hv
+      · cases hok
+    case Assume a b =>
+      split at hok
+      · rename_i hab
+        have hTa := isTy_inv hab
+        rw [eval] at hv
+        split at hv
+        · rename_i x hx
+          refine absorbV (er_bool (er_eq_of_tr (by simp) (IH a _ (by omega) hTa)) x hx) ?_
+          intro x' hxx; subst hxx
+          by_cases hxt : x = true
+          · simp only [hxt, dite_true] at hv
+            refine absorbV (IH b _ (by omega) hok v hv) ?_
+            intro w hw
+            exact closeV 0 w (fun m _ h2 h1 => by
+              dsimp only at *; rw [eval, h1]; simp only [hxt, dite_true]; exact h2) hw
+          · simp only [hxt, dite_false] at hv; cases hv
+        all_goals cases hv
+      · cases hok
+    case And es =>
+      split at hok
+      · rename_i As hAs
+        split at hok
+        · rename_i hall
+          cases hok
+          rw [eval] at hv
+          refine absorbV (er_and (e2 := .Env tys vs2) (fun a ha => ?_) v hv) ?_
+          · obtain ⟨A, hA, hA'⟩ := tcL_mem hAs a ha
+            have := Inox.Lowered.tyEq_eq _ _ _ (List.all_eq_true.mp hall A hA)
+            subst this
+            exact er_bool (er_eq_of_tr (by simp)
+              (IH a _ (by have := List.sizeOf_lt_of_mem ha; omega) hA'))
+          · intro w hw
+            exact closeV 0 w (fun m _ h1 => by dsimp only at *; rw [eval]; exact h1) hw
         · cases hok
+      · cases hok
+    case Or es =>
+      split at hok
+      · rename_i As hAs
+        split at hok
+        · rename_i hall
+          cases hok
+          rw [eval] at hv
+          refine absorbV (er_or (e2 := .Env tys vs2) (fun a ha => ?_) v hv) ?_
+          · obtain ⟨A, hA, hA'⟩ := tcL_mem hAs a ha
+            have := Inox.Lowered.tyEq_eq _ _ _ (List.all_eq_true.mp hall A hA)
+            subst this
+            exact er_bool (er_eq_of_tr (by simp)
+              (IH a _ (by have := List.sizeOf_lt_of_mem ha; omega) hA'))
+          · intro w hw
+            exact closeV 0 w (fun m _ h1 => by dsimp only at *; rw [eval]; exact h1) hw
+        · cases hok
+      · cases hok
+    case ADTSelector a sel =>
+      split at hok
+      · rename_i s0 tps0 hT
+        rw [eval] at hv
+        split at hv
+        · rename_i w hw
+          refine absorbV (IH a _ (by omega) hT w hw) ?_
+          intro w' hww
+          cases hww with
+          | base h => simp [baseV] at h
+          | adt hF hxy _ =>
+            rename_i c0 t0 xs ys Fs
+            cases P with
+            | Program fs cs ss is eqs x =>
+              simp only [ctorTys, pCs, pSs] at hF
+              dsimp only at hv
+              split at hv
+              · rename_i k hk
+                cases k with
+                | Constructor a' s' fl =>
+                  dsimp only at hv
+                  rw [hk] at hF
+                  cases hsrt : lookup_sort ss s0 with
+                  | Ok srt =>
+                    obtain ⟨nm, tparams, inv, eqf⟩ := srt
+                    simp only [hsrt] at hF
+                    split at hF
+                    · rename_i hss
+                      simp only [beq_iff_eq] at hss
+                      cases hF
+                      have hk' := hk
+                      rw [hss] at hk'
+                      simp only [pCs, pSs] at hok
+                      obtain ⟨u, T0, hu, hp, huv⟩ := select_tr (fs := fl) hxy rfl hv
+                      obtain ⟨nm', tparams', inv', eqf', hs', hT0⟩ :=
+                        selTy_ctor hok (lookup_ctor_mem' hk') hp
+                      rw [hsrt] at hs'
+                      cases hs'
+                      rw [hT0] at huv
+                      exact closeV 0 u (fun m _ h1 => by
+                        dsimp only at *; rw [eval, h1]; dsimp only; rw [hk]; exact hu) huv
+                    · cases hF
+                  | Stuck => simp [hsrt] at hF
+                  | OutOfFuel => simp [hsrt] at hF
+              all_goals cases hv
+        all_goals cases hv
       all_goals cases hok
     case Plus a b =>
       obtain ⟨hTa, hTb, hsc⟩ := sc2_inv hok

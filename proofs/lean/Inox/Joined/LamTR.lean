@@ -150,6 +150,30 @@ def findInst (GT : List (Id × List Ty × List Ty × Ty)) (g : Id) (tps : List T
 /-- `Ts` and `Us` are the same types. -/
 def tysSame (Ts Us : List Ty) : Bool := Inox.Lowered.tysEqB Ts Us
 
+/-- The type of the parameter `sel` of `fs`. -/
+def pTyOf (sel : Id) : List Param → Option Ty
+  | [] => none
+  | .Param f T :: fs => if f = sel then some T else pTyOf sel fs
+
+/-- The type of the field `sel` of the sort `s` at the type arguments `tps`: the same in every
+constructor of the sort that has the field (a selection in the others is stuck). -/
+def selTy (cs : List Constructor) (ss : List ADTSort) (s : Id) (tps : List Ty) (sel : Id) :
+    Option Ty :=
+  match lookup_sort ss s with
+  | .Ok (.Sort _ tparams _ _) =>
+    let Ts := cs.filterMap fun k => match k with
+      | .Constructor _ s' fs => if s' == s then
+          (pTyOf sel fs).map (Inox.Local.tsubst fun x => (tparams.zip tps).lookup x) else none
+    match Ts with
+    | T :: rest => if rest.all (fun U => Inox.Lowered.tyEq 100 U T) then some T else none
+    | [] => none
+  | _ => none
+
+/-- `t` is the expression `Error`, which has every type, as its evaluation is stuck. -/
+def isError : Expr → Bool
+  | .Error => true
+  | _ => false
+
 mutual
 /-- The type of `e` in the context `Γ`, with the type parameters of `σ` replaced by their types,
 where the functions are called at the instances of `GT`: for the forms whose values the typed
@@ -164,9 +188,21 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
   | .Let y v b => match tcE cs ss GT σ Γ v with
     | some T => tcE cs ss GT σ ((y, T) :: Γ) b
     | none => none
-  | .IfExpr c t f => match tcE cs ss GT σ Γ c, tcE cs ss GT σ Γ t, tcE cs ss GT σ Γ f with
-    | some .BooleanType, some T, some U => if Inox.Lowered.tyEq 100 T U then some T else none
-    | _, _, _ => none
+  | .IfExpr c t f => if isTy .BooleanType (tcE cs ss GT σ Γ c) then
+      if isError t then tcE cs ss GT σ Γ f
+      else if isError f then tcE cs ss GT σ Γ t
+      else match tcE cs ss GT σ Γ t, tcE cs ss GT σ Γ f with
+        | some T, some U => if Inox.Lowered.tyEq 100 T U then some T else none
+        | _, _ => none
+    else none
+  | .Assume p b => if isTy .BooleanType (tcE cs ss GT σ Γ p) then tcE cs ss GT σ Γ b else none
+  | .And es | .Or es => match tcL cs ss GT σ Γ es with
+    | some As => if As.all (fun A => Inox.Lowered.tyEq 100 A .BooleanType) then some .BooleanType
+      else none
+    | none => none
+  | .ADTSelector a sel => match tcE cs ss GT σ Γ a with
+    | some (.ADTType s tps) => selTy cs ss s tps sel
+    | _ => none
   | .CharLiteral _ => some .CharType
   | .BVLiteral sg w _ => some (.BVType sg w)
   | .FractionLiteral _ _ => some .RealType

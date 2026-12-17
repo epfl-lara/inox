@@ -1748,7 +1748,8 @@ mutual
 of `e` that `tcE` reads. -/
 def tcCallsE (σ : List (Id × Ty)) (e : Expr) : List (Id × List Ty) :=
   match e with
-  | .Let _ v b => tcCallsE σ v ++ tcCallsE σ b
+  | .Let _ v b | .Assume v b => tcCallsE σ v ++ tcCallsE σ b
+  | .And es | .Or es => tcCallsL σ es
   | .IfExpr c t f => tcCallsE σ c ++ tcCallsE σ t ++ tcCallsE σ f
   | .Plus a b | .Minus a b | .Times a b | .Division a b | .Remainder a b | .Modulo a b
   | .LessThan a b | .LessEquals a b | .GreaterThan a b | .GreaterEquals a b | .Equals a b
@@ -1766,7 +1767,7 @@ def tcCallsE (σ : List (Id × Ty)) (e : Expr) : List (Id × List Ty) :=
   | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVUnsignedToSigned a | .BVSignedToUnsigned a
   | .BVToInt a | .IntToBV _ _ a | .FPUMinus a | .FPAbs a | .FPFromBinary _ _ a | .FPToReal a
   | .FPIsZero a | .FPIsInfinite a | .FPIsNaN a | .FPIsNegative a | .FPIsPositive a
-  | .FPIsNormal a | .FPIsSubnormal a => tcCallsE σ a
+  | .FPIsNormal a | .FPIsSubnormal a | .ADTSelector a _ => tcCallsE σ a
   | .Tuple es | .FiniteSet es _ => tcCallsL σ es
   | .FiniteBag ps _ => tcCallsP σ ps
   | .FiniteMap ps d _ _ => tcCallsP σ ps ++ tcCallsE σ d
