@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.LamTREval
-import Inox.Joined.CodeRel
+
 
 /-!
 # Codes by chains of the typed relation (option 1, groundwork)
@@ -19,6 +19,12 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Classes
 
 variable {O : Oracle} {P : Program}
+
+/-- Lists related position by position at the types `Ts`. -/
+def RelTs (R : Ty → Value → Value → Prop) : List Ty → List Value → List Value → Prop
+  | [], [], [] => True
+  | T :: Ts, x :: xs, y :: ys => R T x y ∧ RelTs R Ts xs ys
+  | _, _, _ => False
 
 /-- One step of a class at the type `T`: related both ways, each related to itself. -/
 def CStep (O : Oracle) (P : Program) (T : Ty) (a b : Value) : Prop :=
