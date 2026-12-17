@@ -1029,4 +1029,82 @@ theorem eval_with_hasV (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
 
 end EvalWith
 
+section Calls
+variable {O : Oracle} {qa : Question → Bool} {P : Program} {D : List Data} {S : List Sig}
+  {g : Bool} {n : Int}
+
+variable (O qa P D S g) in
+/-- The applications of function values of the signatures of `S` to values of their types, with
+any fuel, give values of their result types: what `CallTyW` asks of them, which the typing of
+function values (`FunTyping`) has to give. -/
+def AppTyW : Prop :=
+  ∀ n, ∀ s ∈ S, s.app = true → ∀ f vs v, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
+    apply_with O qa P g n f vs = .Ok v → HasV D v s.ret
+
+theorem call_with_zero (hn : n ≤ 0) (f tps tenv vs) :
+    call_with O qa P g n f tps tenv vs = .OutOfFuel := by
+  rw [call_with, dite_eq_left_of_eq_true (eq_true hn)]
+
+theorem call_with_body {G : Graph} {s : Sig} {body : Expr} (h : HasBody G P s body)
+    (hn : ¬n ≤ 0) (tps tenv vs) : call_with O qa P g n s.name tps tenv vs =
+      match bind_all (s.params.map Prod.fst) vs with
+      | .Ok bs => eval_with O qa P g (n - 1) (Env.Env (bind_types [] tps tenv) bs) body
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel := by
+  obtain ⟨-, hl⟩ := h
+  cases P with
+  | Program fs _ _ _ _ _ =>
+  dsimp only at hl
+  rw [call_with, dite_eq_right_of_eq_false (eq_false hn)]
+  simp only [hl]; rfl
+
+/-- A function that isn't one of the program has no value. -/
+theorem call_with_no_fun {f : Id}
+    (hp : match P with | .Program fs _ _ _ _ _ => ∀ fd, lookup_fun fs f ≠ .Ok fd)
+    (tps tenv vs) (v : Value) : call_with O qa P g n f tps tenv vs ≠ .Ok v := by
+  intro hc
+  by_cases hn : n ≤ 0
+  · rw [call_with_zero hn] at hc; cases hc
+  cases P with
+  | Program fs _ _ _ _ _ =>
+  dsimp only at hp
+  rw [call_with, dite_eq_right_of_eq_false (eq_false hn)] at hc
+  dsimp only at hc
+  cases hl : lookup_fun fs f with
+  | Ok fd => exact hp fd hl
+  | Stuck => rw [hl] at hc; cases hc
+  | OutOfFuel => rw [hl] at hc; cases hc
+
+/-- The calls of a program typed by `ProgTy` with a graph that answers no function, and so whose
+functions that are no predicates have bodies of their types, give values of their types, with
+any fuel, given that the applications of function values do (`AppTyW`). -/
+theorem callTyW_of (hO : O.Sound) (hS : SigOk D S) {G : Graph} (hP : ProgTy G O D S P)
+    (hG : ∀ f, G f = none) (happ : AppTyW O qa P D S g) :
+    ∀ (k : Nat) (n : Int), n.toNat = k → CallTyW O qa P D S g n
+  | 0, n, hn => ⟨fun _ _ _ _ _ _ _ hc => (by rw [call_with_zero (by omega)] at hc; cases hc),
+      fun s hs ha => happ n s hs ha⟩
+  | k + 1, n, hn => by
+    have ih := callTyW_of hO hS hP hG happ k (n - 1) (by omega)
+    refine ⟨?_, fun s hs ha => happ n s hs ha⟩
+    intro s hs hp tenv vs v hvs hc
+    have hn : ¬n ≤ 0 := by omega
+    rcases hP.np hs hp with ⟨-, ⟨body, hbody, hbty⟩ | ⟨gf, hg, -⟩ | hfl⟩ | ha
+    · rw [call_with_body hbody hn] at hc
+      ok_split hc
+      rename_i bs hbs
+      have hE : EnvTy D s.params (Env.Env (bind_types [] [] tenv) bs) := by
+        intro x T hx w hw
+        obtain ⟨u, hu, huT⟩ := bind_lookup s.params vs bs hbs hvs x T hx
+        rw [lookup_var_det hw hu]; exact huT
+      exact eval_with_hasV hO hS hP.data ih hbty _ _ hE hc
+    · rw [hG] at hg; cases hg
+    · exact absurd hc (call_with_no_fun hfl.2.2.1 _ _ _ _)
+    · exact absurd hc (call_with_no_fun ha.2.2.1 _ _ _ _)
+
+theorem callTyW_of' (hO : O.Sound) (hS : SigOk D S) {G : Graph} (hP : ProgTy G O D S P)
+    (hG : ∀ f, G f = none) (happ : AppTyW O qa P D S g) (n : Int) : CallTyW O qa P D S g n :=
+  callTyW_of hO hS hP hG happ _ n rfl
+
+end Calls
+
 end Inox.Bridge
