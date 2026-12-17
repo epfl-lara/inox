@@ -183,4 +183,44 @@ theorem cstep_clo {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
   ⟨.clo GT hGT σ Γ hb h12.1 h12.2.1 h12.2.2, .clo GT hGT σ Γ hb h21.1 h21.2.1 h21.2.2,
     .clo GT hGT σ Γ hb h11.1 h11.2.1 h11.2.2, .clo GT hGT σ Γ hb h22.1 h22.2.1 h22.2.2⟩
 
+/-! ## Codes by classes, at a type -/
+
+/-- A representative of the class of `v` at the type `T`, the same for every value of the
+class. -/
+noncomputable def crep (O : Oracle) (P : Program) (T : Ty) (v : Value) : Value :=
+  @Classical.epsilon Value ⟨v⟩ (CSame O P T v)
+
+theorem crep_same {T : Ty} {v : Value} (hv : TR O P T v v) : CSame O P T v (crep O P T v) :=
+  @Classical.epsilon_spec Value (CSame O P T v) ⟨v, .step ⟨hv, hv, hv, hv⟩⟩
+
+theorem crep_eq {T : Ty} {v w : Value} (h : CSame O P T v w) : crep O P T v = crep O P T w := by
+  have : CSame O P T v = CSame O P T w :=
+    funext fun _ => propext ⟨fun a => .trans (.symm h) a, fun a => .trans h a⟩
+  unfold crep
+  rw [this]
+
+open Classical in
+/-- The code of a value used at the type `T`: the odd integer of its class where it is related
+to itself at `T`, twice the integer of the value (`vcode`) otherwise. -/
+noncomputable def chainCode (O : Oracle) (P : Program) (T : Ty) (v : Value) : Int :=
+  if TR O P T v v then 2 * Inox.Countable.valueCode (crep O P T v) + 1 else vcode v
+
+/-- Values of one class at `T` have one code at `T`. -/
+theorem chainCode_eq {T : Ty} {v w : Value} (h : CSame O P T v w) :
+    chainCode O P T v = chainCode O P T w := by
+  unfold chainCode
+  rw [if_pos (csame_self h).1, if_pos (csame_self h).2, crep_eq h]
+
+/-- Values of one code at `T` are the same value or of one class at `T`. -/
+theorem chainCode_inv {T : Ty} {v w : Value} (h : chainCode O P T v = chainCode O P T w) :
+    v = w ∨ CSame O P T v w := by
+  unfold chainCode at h
+  by_cases hv : TR O P T v v <;> by_cases hw : TR O P T w w
+  · rw [if_pos hv, if_pos hw] at h
+    have hr : crep O P T v = crep O P T w := Inox.Countable.valueCode_inj (by omega)
+    exact .inr (.trans (crep_same hv) (hr ▸ .symm (crep_same hw)))
+  · rw [if_pos hv, if_neg hw] at h; simp only [vcode] at h; omega
+  · rw [if_neg hv, if_pos hw] at h; simp only [vcode] at h; omega
+  · rw [if_neg hv, if_neg hw] at h; exact .inl (vcode_inj h)
+
 end Inox.Joined
