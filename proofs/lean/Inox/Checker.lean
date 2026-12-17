@@ -393,7 +393,7 @@ def isTypingMarker (tables : Lowering.Tables) (m : Sexp) : Bool :=
 def checkRule (clauses : Array Sexp) (templates : Array Template)
     (templateTags : Array (List ClauseTag)) (sources : Array (Option Sexp))
     (givens : Array (List (String × Sexp) × Option Sexp)) (fresh : Array (Option (Sexp × Bool × Bool)))
-    (typingFns : Std.HashSet String) (state : Rules) (line : Sexp) :
+    (state : Rules) (line : Sexp) :
     Check Rules := do
   match line with
   | .expr (.atom kind :: .expr (.atom "args" :: args) :: rest) =>
@@ -470,16 +470,16 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
             match pair.1 with
             | .atom a => some a
             | _ => none) body symbols call
-      -- the symbols of the instance that the source gives the meaning `true`, which are not its
-      -- local symbols, such as the inhabitedness of a type (`isTypingMarker`)
+      -- the symbols of the instance that the source gives the meaning `true` or a typing, which
+      -- are not its local symbols, such as the inhabitedness of a type (`isTypingMarker`)
       let locals := (pairs.drop params.length).filterMap fun pair => match pair.1 with
         | .atom a => some a
         | _ => none
       let globals := ((givens[ti]?.getD ([], none)).1.filter fun (v, m) =>
-        m == .atom "true" && !locals.contains v && !(params.map text).contains v &&
+        (m == .atom "true" || (typingSymbol m).isSome) && !locals.contains v && !(params.map text).contains v &&
           !ms.any (·.1 == v))
       let defs := (ms ++ globals).map fun (v, m) =>
-        (testers (substitute values terms (.atom v)), testers (typingCallsOrTrue typingFns (substitute values terms m)))
+        (testers (substitute values terms (.atom v)), testers (typingSymbolCalls (substitute values terms m)))
       -- the source expression of the instance, which the query asserts
       let expressions := match sources[ti]?.join with
         | some t => if kind == "Instance" && arguments.has "expression" then
@@ -707,14 +707,11 @@ def check (certificate : Sexp) : Check Checked := do
               -- doesn't define: its meaning is for the link of the input
               -- (`Inox.Joined.readWitnesses`)
               if r matches .expr (.atom "forall" :: _) then none
-              -- the typing of an element of a domain of a datatype type with refined type
-              -- arguments is the call of its typing function, once the instance substitutes
-              -- the parameters that its type mentions (`typingCalls`), such as that of the
-              -- tail of a list in the unrolling of a typing whose refinement mentions a parameter
-              -- of the template; the instances read those that have none as `true`
-              else if (refinedDataTyping m).any (fun (T, _) => tables.typingFns.contains (typingFnName T) ||
-                  (atomsS T).any fun a => params.any (· == .atom a)) then
-                some (v, m)
+              -- the typing of a value is the call of its typing symbol (`typingSymbol`), once
+              -- the instance substitutes the parameters that its type mentions
+              -- (`typingSymbolCalls`), such as that of the tail of a list in the unrolling of a
+              -- typing whose refinement mentions a parameter of the template
+              else if (typingSymbol m).isSome then some (v, m)
               else if isTypingMarker tables m then some (v, .atom "true")
               else if tables.hasMarker m then none else some (v, m)
             | _ => none
@@ -753,7 +750,7 @@ def check (certificate : Sexp) : Check Checked := do
 
     let mut state : Rules := { named := Array.replicate clauses.size false }
     for line in ruleLines do
-      state ← checkRule clauses templates templateTags expressions given fresh tables.typingFns state line
+      state ← checkRule clauses templates templateTags expressions given fresh state line
 
     let queryIndices ← query.mapM (index · clauses.size "the script")
     let completeIndices ← complete.mapM (index · clauses.size "the script")
@@ -826,18 +823,40 @@ def check (certificate : Sexp) : Check Checked := do
           kept := kept.push (v, m)
       defined := defined.push kept.toList
 
-    -- the declarations of the typing functions that the clauses call (`typingFnName`), of the
-    -- sort of the values of their types to the Booleans
+    -- the declarations of the typing functions and symbols that the clauses call
+    -- (`typingFnName`, `typingSymbol`), of the sort of the values of their types to the Booleans.
+    -- A typing symbol whose sort the script doesn't declare, such as that of a type parameter
+    -- that only the templates declare, is `true` instead, as the semantics of the certificates
+    -- takes the typings that the query doesn't state (`Inox.typingsTrue`)
+    let sorts : Std.HashSet String := Std.HashSet.ofList (script.flatMap fun c => match c with
+      | .expr [.atom "declare-datatypes", .expr ss, _] => ss.filterMap fun s => match s with
+        | .expr [.atom n, _] => some n
+        | _ => none
+      | .expr [.atom "declare-sort", .atom n, _] => [n]
+      | _ => [])
+    let builtin := ["Int", "Bool", "Real", "String", "Array", "Set", "Bag", "Seq", "Tuple",
+      "UnitTuple", "BitVec", "FloatingPoint", "RoundingMode", "_", "->"]
+    let sortOk (S : Sexp) : Bool := (atomsS S).all fun a =>
+      sorts.contains a || builtin.contains a || a.all Char.isDigit
     let called : List String := ((sources.toList ++ state.expressions.toList ++
       defined.toList.flatMap (·.flatMap fun (v, m) => [v, m])).flatMap atomsS).filter
         (·.startsWith "typing.") |>.eraseDups
     let mut typingDecls : Array Sexp := #[]
+    let mut undeclared : List String := []
     for name in called do
-      let some txt := unhexOf (name.drop 7).toString | fail s!"{name} is not the name of a typing function"
+      let some txt := typingSymbolType name | fail s!"{name} is not the name of a typing function"
       let .ok T := Sexp.Parser.sexp.run txt | fail s!"{name} is not the name of a typing function"
       match tables.lowerSort T with
-      | .ok S => typingDecls := typingDecls.push (app "declare-fun" [.atom name, .expr [S], .atom "Bool"])
+      | .ok S =>
+        if sortOk S then typingDecls := typingDecls.push (app "declare-fun" [.atom name, .expr [S], .atom "Bool"])
+        else if tables.typingFns.contains name then fail s!"the sort {text S} of the typing function {name} is not declared"
+        else undeclared := name :: undeclared
       | .error why => fail s!"the sort of the typing function {name} can't be lowered: {why}"
+    if !undeclared.isEmpty then
+      defined := defined.map (·.map fun (v, m) => (v, callsTrue undeclared m))
+      sources := sources.map (callsTrue undeclared)
+      lambdaSources := lambdaSources.map (callsTrue undeclared)
+    let queryExpressions := state.expressions.toList.map (callsTrue undeclared)
     pure (Checked.abstracted {
       asserts := clauses.size, rules := ruleLines.length, instances := state.instances,
       assumptions := queryIndices.length + completeIndices.length, templates := templates.size,
@@ -847,7 +866,7 @@ def check (certificate : Sexp) : Check Checked := do
       complete := completeIndices.map fun i => testers clauses[i]!,
       templateScript := templateScript, sources := sources.toList,
       lambdaSources := lambdaSources.toList, defined := defined.toList,
-      expressions := state.expressions.toList, counterexamples := state.counterexamples.toList,
+      expressions := queryExpressions, counterexamples := state.counterexamples.toList,
       skolems := state.skolems.toList,
       tags := state.tags.toList, unconstrained, made, starts := state.starts.toList })
   | .expr (.atom "inox-certificate" :: .atom v :: _) =>

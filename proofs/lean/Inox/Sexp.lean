@@ -117,15 +117,6 @@ where
       (refinedPartsBase x B).map (refinedStep fals · (substAtom y x p))
     | _ => none
 
-/-- The predicate of the type `T` at the term `x`, where `T` is a refinement of the integers or
-the Booleans, maybe of a refinement of them, or a tuple of these, maybe dependent: the conjunction
-of `refinedParts`, flat, or `true` where there are none. -/
-def refinedPred (x : Sexp) (T : Sexp) : Option Sexp :=
-  (refinedParts x none T).map fun
-    | [] => .atom "true"
-    | [p] => p
-    | ps => .expr (.atom "and" :: ps)
-
 /-- A typing of a value whose meaning is part of the formula: that of an element of a domain,
 under a binder (`contract-domain`, `free-domain`, `membership-domain`), unlike that of a free
 variable (`free`), which the solutions are typed by (`Inox.TypedSolutions`). -/
@@ -188,27 +179,48 @@ whose type arguments are refined is read as (`refinedData`): `typing.` followed 
 hexadecimal digits of `T`, up to the names of the variables of its refinements (`alphaType`). -/
 def typingFnName (T : Sexp) : String := "typing." ++ hexOf (text (alphaType 0 T))
 
-/-- `typingCalls`, with `true` in place of each other typing of an element of a domain of a
-datatype type whose type arguments are refined: one whose type mentions a parameter of a template,
-which the instance closes to a type that has no typing function. -/
-partial def typingCallsOrTrue (fns : Std.HashSet String) : Sexp → Sexp
-  | .expr (.expr [.atom "as", .atom a, T] :: mode :: x :: rest) =>
-    if a.startsWith "typing!" && domainMode mode && refinedData T then
-      if fns.contains (typingFnName T) then app (typingFnName T) [typingCallsOrTrue fns x]
-      else .atom "true"
-    else .expr (.expr [.atom "as", .atom a, T] :: (mode :: x :: rest).map (typingCallsOrTrue fns))
-  | .expr es => .expr (es.map (typingCallsOrTrue fns))
+/-- The mode of a typing whose meaning leaves out the invariants of the datatypes, which the
+unrolling of contracts drops: `contract` and `contract-domain`. -/
+def contractMode : Sexp → Bool
+  | .atom m => m.startsWith "\"contract"
+  | _ => false
+
+/-- The name of the typing symbol of the type `T` in the mode `mode` (`typingSymbol`): that of the
+typing function of `T` (`typingFnName`), but in a contract mode (`contractMode`), whose typings
+leave out the invariants of the datatypes, `typing.c` followed by the hexadecimal digits of `T`. -/
+def typingSymbolName (mode T : Sexp) : String :=
+  if contractMode mode then "typing.c" ++ hexOf (text (alphaType 0 T)) else typingFnName T
+
+/-- The type of the typing symbol named `n` (`typingSymbolName`). -/
+def typingSymbolType (n : String) : Option String :=
+  if n.startsWith "typing.c" then unhexOf (n.drop 8).toString
+  else if n.startsWith "typing." then unhexOf (n.drop 7).toString
+  else none
+
+/-- The call of the typing symbol of a typing of a value, `((as typing!k T) mode x …)`, at `x`:
+the predicate of being a value of `T`, which the query declares as a function to the Booleans and
+the intended model interprets as the typing of the input (`Inox.Lowered.typingG`). The typings of
+the captures of lambdas, whose further arguments are the functions they order, have none. -/
+def typingSymbol : Sexp → Option (Sexp × Sexp)
+  | .expr (.expr [.atom "as", .atom a, T] :: mode :: x :: _) =>
+    if a.startsWith "typing!" && mode != .atom "\"capture\"" then
+      some (.atom (typingSymbolName mode T), x)
+    else none
+  | _ => none
+
+/-- `e` with `true` in place of each call of one of the functions `fs`. -/
+partial def callsTrue (fs : List String) : Sexp → Sexp
+  | .expr [.atom f, x] => if fs.contains f then .atom "true" else .expr [.atom f, callsTrue fs x]
+  | .expr es => .expr (es.map (callsTrue fs))
   | a => a
 
-/-- `e` with the call `(typing.… x)` of `typingFnName` in place of each typing of an element of a
-domain of a datatype type whose type arguments are refined, `((as typing!k T) mode x …)`, whose
-typing function is one of `fns`. -/
-partial def typingCalls (fns : Std.HashSet String) : Sexp → Sexp
-  | .expr (.expr [.atom "as", .atom a, T] :: mode :: x :: rest) =>
-    if a.startsWith "typing!" && domainMode mode && refinedData T && fns.contains (typingFnName T) then
-      app (typingFnName T) [typingCalls fns x]
-    else .expr (.expr [.atom "as", .atom a, T] :: (mode :: x :: rest).map (typingCalls fns))
-  | .expr es => .expr (es.map (typingCalls fns))
+/-- `e` with the call of its typing symbol (`typingSymbol`) in place of each typing of a value. -/
+partial def typingSymbolCalls : Sexp → Sexp
+  | e@(.expr (.expr [.atom "as", .atom a, T] :: rest)) =>
+    match typingSymbol e with
+    | some (f, x) => .expr [f, typingSymbolCalls x]
+    | none => .expr (.expr [.atom "as", .atom a, T] :: rest.map typingSymbolCalls)
+  | .expr es => .expr (es.map typingSymbolCalls)
   | a => a
 
 /-- The datatype types with refined type arguments that `e` mentions (`refinedData`). -/
@@ -281,13 +293,6 @@ def typingBody (decls : List (String × List String × List (String × List (Str
     | [p] => app "ite" [tester, p, rest]
     | ps => app "ite" [tester, app "and" ps, rest]) (.atom "true")
   pure (body, branches.flatMap (·.2.2))
-
-/-- The typing of an element of a domain of a datatype type whose type arguments are refined,
-`((as typing!k T) mode x …)`, with `T` and `x`. -/
-def refinedDataTyping : Sexp → Option (Sexp × Sexp)
-  | .expr (.expr [.atom "as", .atom a, T] :: mode :: x :: _) =>
-    if a.startsWith "typing!" && domainMode mode && refinedData T then some (T, x) else none
-  | _ => none
 
 /-- The variables of a quantifier whose body `(=> p b)` is guarded by their typings as elements
 of a domain, as Inox writes some: `p` is such a typing, or a conjunction of such typings. -/
