@@ -2361,6 +2361,20 @@ theorem codes_eq (cd : Value → Int) (v : Value) :
     codes cd (cd v) = some fun u => cd u = cd v := by
   simp only [codes, exists_apply_eq_apply, if_true]
 
+open Classical in
+/-- The function values by their codes at types: a code stands for the function values that `cd`
+gives it at some type. -/
+noncomputable def codesT (cd : Ty → Value → Int) (j : Int) : Option (Value → Prop) :=
+  if ∃ T v, cd T v = j then some fun u => ∃ T, cd T u = j else none
+
+theorem codesT_eq (cd : Ty → Value → Int) (T : Ty) (v : Value) :
+    codesT cd (cd T v) = some fun u => ∃ T', cd T' u = cd T v := by
+  simp only [codesT, if_pos (⟨T, v, rfl⟩ : ∃ T' v', cd T' v' = cd T v)]
+
+theorem codesT_code (cd : Ty → Value → Int) (T : Ty) (v : Value) :
+    ∃ B, codesT cd (cd T v) = some B ∧ B v :=
+  ⟨_, codesT_eq cd T v, T, rfl⟩
+
 theorem beh_refl (O : Oracle) (P : Program) (v : Value) : Beh O P v v := fun _ _ => Iff.rfl
 
 theorem beh_symm {O : Oracle} {P : Program} {u v : Value} (h : Beh O P u v) : Beh O P v u :=
