@@ -24,7 +24,7 @@ import Inox.Joined.FunRec
 import Inox.Joined.FnClo
 import Inox.Joined.PropCodes
 import Inox.Joined.TypingGraphTy
-import Inox.Rules.TypingFacts
+import Inox.Rules.TypingPaths
 import Inox.Joined.FalseSound
 import Inox.Joined.WitVals
 import Inox.Joined.PiDepSound
@@ -7503,7 +7503,29 @@ open Eo SmtEval Smtm in
 graph interprets the typing symbols by the typings of the program. -/
 def typedVarsX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   Inox.Rules.typedVarClauses (dataOf r) (sigsR r)
-    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (L.typedVars R)
+    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (L.typedVars R) ++
+  Inox.Rules.typedPathClauses (dataOf r) (sigsR r) R.ctors (L.sig R).ctors
+    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L.tys (L.typedVars R)
+    (r.typingCalls.map __eo_to_smt)
+
+open Eo SmtEval Smtm in
+/-- The clauses of `typedVarsX` hold in the models where the calls and the variables agree, where
+the graph interprets the typing symbols by `typingGS` and the variables are lowerings of values of
+their types: the typings of the variables (`typedVarClauses_hold`) and of their selections
+(`typedPathClauses_hold`). -/
+theorem typedVarsX_hold {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program}
+    (hTW : O.TypingWF PW) {R : InputRead} {r : TermSteps} {L : Link} {C : Codes} {env : Env}
+    {P : Program} {M : SmtModel} (hD : DataOk (dataOf r))
+    (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).ctors C L.tys)
+    (hV : Inox.Rules.TypedVars (dataOf r) O R.program (L.sig R).ctors C
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env L.tys (L.typedVars R))
+    (hcalls : CallsOk G O P (dataOf r) (sigsR r) 1 M)
+    (hvars : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M) :
+    ∀ c ∈ typedVarsX R r L, __smtx_model_eval M c = SmtValue.Boolean true := by
+  intro c hc
+  rcases List.mem_append.mp hc with hc | hc
+  · exact Inox.Rules.typedVarClauses_hold hG hV hcalls hvars c hc
+  · exact Inox.Rules.typedPathClauses_hold hO hTW hD hG hV hcalls hvars c hc
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend in
 /-- The facts that the check doesn't cover hold in the models that agree with the evaluation of
@@ -11641,7 +11663,9 @@ theorem input_link_model {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp
   obtain ⟨_, vs', hG, hU, hRr, hGd, hNA, hT, hRa, hWv, ⟨L, hlinkL, rfl, hTysG, hTVs⟩, hSS, hS⟩ :=
     input_link_model_base hO hEC hRsp hty hsrc hplain hlink htyped hft hfnT hinst hit hTW hTQ vs hsol
   exact ⟨_, vs', hG, hU, hRr, hGd, hNA, hT, hRa, hWv,
-    fun bs hbs M hM c hc => Inox.Rules.typedVarClauses_hold hTysG (hTVs bs hbs) (hM.1 1) hM.2.1 c (hX hc),
+    fun bs hbs M hM c hc => typedVarsX_hold hO hTW (dataOk_of_check (by
+      simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hTysG (hTVs bs hbs)
+      (hM.1 1) hM.2.1 c (hX hc),
     fun bs hbs => htrustF L hlinkL bs (hSS bs hbs).1 (hSS bs hbs).2, hS⟩
 
 /-- `input_link_model`, yielding `LinkModelTyped` under `InputTrustedTyped` (no `L0.fnT.isEmpty` gate). -/
@@ -11659,7 +11683,9 @@ theorem input_link_model_typed {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent)
   obtain ⟨_, vs', hG, hU, hRr, hGd, hNA, hT, hRa, hWv, ⟨L, hlinkL, rfl, hTysG, hTVs⟩, hSS, hS⟩ :=
     input_link_model_base_typed hO hEC hRsp hty hsrc hplain hlink htyped hft hfnT hinst hit hTW hTQ vs hsol
   exact ⟨_, vs', hG, hU, hRr, hGd, hNA, hT, hRa, hWv,
-    fun bs hbs M hM c hc => Inox.Rules.typedVarClauses_hold hTysG (hTVs bs hbs) (hM.1 1) hM.2.1 c (hX hc),
+    fun bs hbs M hM c hc => typedVarsX_hold hO hTW (dataOk_of_check (by
+      simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hTysG (hTVs bs hbs)
+      (hM.1 1) hM.2.1 c (hX hc),
     fun bs hbs => htrustF L hlinkL bs (hSS bs hbs).1 (hSS bs hbs).2, hS⟩
 
 /-- Where the query is the lowering of the input (`lowerCheck`), the link check holds: the
