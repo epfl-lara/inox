@@ -128,4 +128,20 @@ theorem chainCodeT_inv {T T' : Ty} {v w : Value} (h : chainCodeT O P T v = chain
     simp only [Value.SetV.injEq, List.cons.injEq, and_true] at hr
     exact ⟨hr.1, .inl hr.2⟩
 
+/-- Function values of one code at their type, applied to arguments of one class position by
+position, have results of one class at the type of the results, the function value of the code
+being related to itself. -/
+theorem chainCodeT_apply (hO : O.Sound) {Ts : List Ty} {U : Ty} {f g : Value}
+    (hc : chainCodeT O P (.FunctionType Ts U) f = chainCodeT O P (.FunctionType Ts U) g)
+    (hg : TR O P (.FunctionType Ts U) g g) {xs ys : List Value} (hx : RelTs (CSame O P) Ts xs ys)
+    {n m : Int} {a b : Value} (ha : apply O P true n f xs = .Ok a)
+    (hb : apply O P true m g ys = .Ok b) : CSame O P U a b := by
+  have hfg : CSame O P (.FunctionType Ts U) f g := by
+    rcases (chainCodeT_inv hc).2 with rfl | h
+    · exact .step ⟨hg, hg, hg, hg⟩
+    · exact h
+  obtain ⟨m', b', hb', hab⟩ := csame_apply hO hfg hx ha
+  rw [apply_ok_unique hO hb' hb] at hab
+  exact hab
+
 end Inox.Joined
