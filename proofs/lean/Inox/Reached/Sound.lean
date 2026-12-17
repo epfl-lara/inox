@@ -717,13 +717,68 @@ theorem noVarB_tr {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | setOne _ _ ih => simpa [tr, trs, noVarB] using ih
   | _ => simp only [tr]; (try split) <;> (try split) <;> simp_all [noVarB]
 
+/-- What the guard `g` of a universal quantifier over `x` of type `T` asks: it has a Boolean value
+at each value of `T`, and where it is true, a value of the same SMT value is one that the
+program gives the type `T`, such as where `g` is the call of the typing function of a refined
+type. -/
+structure GuardOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (env : Env) (x : Id)
+    (T : Ty) (g : Expr) : Prop where
+  total : ∀ u, HasV D u T →
+    ∃ n bb, feval G O P n (.Env (env_types env) (.Binding x u :: env_vars env)) g = .Ok (.BoolV bb)
+  typed : ∀ u n, HasV D u T →
+    feval G O P n (.Env (env_types env) (.Binding x u :: env_vars env)) g = .Ok (.BoolV true) →
+    ∃ v, trV D v = trV D u ∧ HasV D v T ∧ ∀ env', O.has_type P env' v T = true
+
+/-- The body `b` of a universal quantifier over `x` of type `T` is guarded by a guard of
+`GuardOk`. -/
+def QGuarded (G : Graph) (O : Oracle) (P : Program) (D : List Data) (env : Env) (x : Id)
+    (T : Ty) (b : Expr) : Prop :=
+  ∃ g b', b = .Implies g b' ∧ GuardOk G O P D env x T g
+
+/-- A call that an expression `e` over `x` reaches, with an argument `u` of the call for `x` whose
+value is that of a value `u'` of the type of `x` where `e` has a value, gives a value. -/
+theorem called_of_reaches_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {tys : List TypeBinding} {vars : List Binding}
+    (hE : EnvTy D Γ (.Env tys vars))
+    {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M)
+    (hV : VarsOk D Γ (.Env tys vars) M)
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) {x : Id} {T : Ty} (hB : QBinder D S x T)
+    {e : Expr} (he : HasTy D S ((x, T) :: Γ) e .BooleanType) {u' : Value} (huT : HasV D u' T)
+    {m : Int} {bv : Value} (hi : feval G O P m (.Env tys (.Binding x u' :: vars)) e = .Ok bv)
+    {u c : SmtTerm} (hp : paramsB [(nm x, trT D T)] [u] = true)
+    (hu' : trV D u' = __smtx_model_eval M u)
+    (hr : reachesW (substSmt (bindParams [(nm x, trT D T)] [u])) K c true
+      (tr D S ((x, T) :: Γ) e) = true) :
+    Called G O P D S M c := by
+  obtain ⟨hσ, -⟩ := params_of_paramsB hty hw hp
+  have hct := call_ty' hO hty hS hP
+  have hThr : Through D S ((x, T) :: Γ) (substSmt (bindParams [(nm x, trT D T)] [u])) M
+      (boundModel D M x T (trV D u')) := by
+    intro e T' h'
+    rw [eval_subst hσ M _ (noBinder_tr h'), boundModel, ← push_setConsts,
+      eval_push_noVar _ _ _ _ _ (noVarB_tr h'), bindingValues_bindParams]
+    simp [bindValues, hu']
+  have hty2 := typed_trV hS.data M (nm x) huT
+  obtain ⟨s, hs, us, vs, hcs, hus, hvs, hres⟩ := called_of_reachesW hO hty hS hP (hct m) he _ _
+    (envTy_bound hE huT) hi _ (wf_bound hw x T hty2.1 hty2.2) (callsOk_bound hB (hc m) _)
+    (varsOk_bound hV x T u') M _ hw hThr K hK c hr
+  refine ⟨s, hs, us.map (substSmt (bindParams [(nm x, trT D T)] [u])), vs, ?_, ?_, hvs, hres⟩
+  · rw [hcs, substSmt_spine]
+    congr 1
+    have hne : nm x ≠ nm s.name := fun h => hB.fresh s hs (nm_inj h)
+    simp [substSmt, substConst, bindParams, hne]
+  · rw [List.map_map]
+    exact hus
+
 /-- A call that the body of a universal quantifier that holds reaches, with an argument of the
-call for the parameter, of a type that the program gives its values (`QTyped`), gives a value. -/
+call for the parameter, gives a value, where the program gives the type of the parameter to its
+values (`QTyped`), or where the body is guarded by a guard that says so where it holds
+(`QGuarded`). -/
 theorem called_of_reachesAll (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
     {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) {x : Id} {T : Ty} {b : Expr}
-    (hT : QTyped O P D T) (hB : QBinder D S x T)
+    (hT : QTyped O P D T ∨ QGuarded G O P D env x T b) (hB : QBinder D S x T)
     (hb : HasTy D S ((x, T) :: Γ) b .BooleanType) (ha : asmC G O P env [.Param x T] b = some true)
     {u c : SmtTerm} (h : reachesAll K c (nm x, trT D T, tr D S ((x, T) :: Γ) b) u = true) :
     Called G O P D S M c := by
@@ -736,38 +791,49 @@ theorem called_of_reachesAll (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
   obtain ⟨u', hu', huT, hnd⟩ := value_of_typeof hS.data hB hTy hcan
   rcases Inox.FLocal.asmC_inv hO ha with ⟨e, -⟩ | ⟨-, h3⟩
   · cases e
-  have hhas : O.has_type P (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true)))
-      u' T = true := hT _ u' huT hnd
-  have hpu : O.WFC (.params_have_types P
-      (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) [u'] [.Param x T]) →
-      O.params_have_types P
-      (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) [u'] [.Param x T]
-      = true := fun hwp => by
-    rw [(hTW.so hO).params_have_types _ _ _ _ hwp]
-    simp only [hhas, Bool.true_and]
-    rw [hO.params_have_types _ _ _ _ (by wf_leaf)]
-  obtain ⟨m, hi⟩ := h3 [u'] hpu
   have hct := call_ty' hO hty hS hP
-  replace hi := Inox.FMono.ftinstance_bool hi
-    (by rw [instance_one]; exact bool_of_ev (ev hO hty hS hP.data (hct m) hb) (envTy_bound hE huT))
-  rw [instance_one] at hi
-  have hThr : Through D S ((x, T) :: Γ) (substSmt (bindParams [(nm x, trT D T)] [u])) M
-      (boundModel D M x T (trV D u')) := by
-    intro e T' h'
-    rw [eval_subst hσ M _ (noBinder_tr h'), boundModel, ← push_setConsts,
-      eval_push_noVar _ _ _ _ _ (noVarB_tr h'), bindingValues_bindParams]
-    simp [bindValues, hu']
-  have hty2 := typed_trV hS.data M (nm x) huT
-  obtain ⟨s, hs, us, vs, hcs, hus, hvs, hres⟩ := called_of_reachesW hO hty hS hP (hct m) hb _ _
-    (envTy_bound hE huT) hi _ (wf_bound hw x T hty2.1 hty2.2) (callsOk_bound hB (hc m) _)
-    (varsOk_bound hV x T u') M _ hw hThr K hK c hr
-  refine ⟨s, hs, us.map (substSmt (bindParams [(nm x, trT D T)] [u])), vs, ?_, ?_, hvs, hres⟩
-  · rw [hcs, substSmt_spine]
-    congr 1
-    have hne : nm x ≠ nm s.name := fun h => hB.fresh s hs (nm_inj h)
-    simp [substSmt, substConst, bindParams, hne]
-  · rw [List.map_map]
-    exact hus
+  -- the body holds at a value `v` of the type, of the value of `u`, that the program types
+  have hinst : ∀ v, HasV D v T → trV D v = __smtx_model_eval M u → (∀ env', O.has_type P env' v T = true) →
+      Called G O P D S M c := by
+    intro v hvT hv hhas
+    have hpu : O.WFC (.params_have_types P
+        (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) [v] [.Param x T]) →
+        O.params_have_types P
+        (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) [v] [.Param x T]
+        = true := fun hwp => by
+      rw [(hTW.so hO).params_have_types _ _ _ _ hwp]
+      simp only [hhas, Bool.true_and]
+      rw [hO.params_have_types _ _ _ _ (by wf_leaf)]
+    obtain ⟨m, hi⟩ := h3 [v] hpu
+    replace hi := Inox.FMono.ftinstance_bool hi
+      (by rw [instance_one]; exact bool_of_ev (ev hO hty hS hP.data (hct m) hb) (envTy_bound hE hvT))
+    rw [instance_one] at hi
+    exact called_of_reaches_at hO hty hS hP hE hw hc hV hK hB hb hvT hi hp hv hr
+  rcases hT with hQ | ⟨g, b', rfl, hG⟩
+  · exact hinst u' huT hu' fun env' => hQ env' u' huT hnd
+  · cases hb with
+    | implies hg hb' =>
+    obtain ⟨n, bb, hfe⟩ := hG.total u' huT
+    simp only [tr, reachesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
+    rcases hr with hrG | ⟨hred, -⟩
+    · exact called_of_reaches_at hO hty hS hP hE hw hc hV hK hB hg huT hfe hp hu' hrG
+    · -- the guard holds at `u`, so it does at `u'`, which gives a typed value of its SMT value
+      have hThr : Through D S ((x, T) :: Γ) (substSmt (bindParams [(nm x, trT D T)] [u])) M
+          (boundModel D M x T (trV D u')) := by
+        intro e T' h'
+        rw [eval_subst hσ M _ (noBinder_tr h'), boundModel, ← push_setConsts,
+          eval_push_noVar _ _ _ _ _ (noVarB_tr h'), bindingValues_bindParams]
+        simp [bindValues, hu']
+      have hty2 := typed_trV hS.data M (nm x) huT
+      have hev := ((ev hO hty hS hP.data (hct n) hg) _ _ (envTy_bound hE huT) hfe).2
+        _ (wf_bound hw x T hty2.1 hty2.2) (callsOk_bound hB (hc n) _) (varsOk_bound hV x T u')
+      have hgv : __smtx_model_eval M (substSmt (bindParams [(nm x, trT D T)] [u])
+          (tr D S ((x, T) :: Γ) g)) = trV D (.BoolV bb) := by
+        rw [hThr g _ hg, hev]
+      have hbb := red_agrees hty hw hK hgv hred
+      subst hbb
+      obtain ⟨v, hv, hvT, hhas⟩ := hG.typed u' n huT hfe
+      exact hinst v hvT (by rw [hv]; exact hu') hhas
 
 theorem eval_eq_true_eq {M : SmtModel} {x y : SmtTerm}
     (h : __smtx_model_eval M (.eq x y) = SmtValue.Boolean true)
@@ -888,7 +954,7 @@ theorem called_of_reachedBy0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
   rcases h with (⟨t, ht, h⟩ | ⟨a, ha, u, -, h⟩) | ⟨q, hq, hk, h⟩
   rotate_left
   · obtain ⟨x, T, b, rfl, hT, hB, hb, hasm⟩ := hM.alls a ha
-    exact called_of_reachesAll hO hTW hty hS hP hE hM.wf hM.calls hM.vars hK hT hB hb hasm h
+    exact called_of_reachesAll hO hTW hty hS hP hE hM.wf hM.calls hM.vars hK (.inl hT) hB hb hasm h
   rotate_right
   · obtain ⟨e, he, htr, n, v, hv⟩ := hM.base t ht
     rw [htr] at h
