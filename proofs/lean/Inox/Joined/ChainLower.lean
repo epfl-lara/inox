@@ -93,4 +93,39 @@ theorem lowerT_csame {T : Ty} {a b : Value} (h : CSame O P T a b) :
 
 end
 
+/-! ## Codes by classes that tell their type -/
+
+open Classical in
+/-- The code of a value used at the type `T`, which tells `T`: odd from the class of the value
+at `T` where it is related to itself at `T`, even from the value otherwise, each with `T`. -/
+noncomputable def chainCodeT (O : Oracle) (P : Program) (T : Ty) (v : Value) : Int :=
+  if TR O P T v v then 2 * Inox.Countable.valueCode (.SetV T [crep O P T v]) + 1
+  else 2 * Inox.Countable.valueCode (.SetV T [v])
+
+/-- Values of one class at `T` have one code at `T`. -/
+theorem chainCodeT_eq {T : Ty} {v w : Value} (h : CSame O P T v w) :
+    chainCodeT O P T v = chainCodeT O P T w := by
+  unfold chainCodeT
+  rw [if_pos (csame_self h).1, if_pos (csame_self h).2, crep_eq h]
+
+/-- Values of one code, at any types, are at one type, and are the same value or of one class
+at that type. -/
+theorem chainCodeT_inv {T T' : Ty} {v w : Value} (h : chainCodeT O P T v = chainCodeT O P T' w) :
+    T = T' ∧ (v = w ∨ CSame O P T v w) := by
+  unfold chainCodeT at h
+  by_cases hv : TR O P T v v <;> by_cases hw : TR O P T' w w
+  · rw [if_pos hv, if_pos hw] at h
+    have hr := Inox.Countable.valueCode_inj (show Inox.Countable.valueCode (.SetV T [crep O P T v])
+      = Inox.Countable.valueCode (.SetV T' [crep O P T' w]) by omega)
+    simp only [Value.SetV.injEq, List.cons.injEq, and_true] at hr
+    obtain ⟨rfl, hr⟩ := hr
+    exact ⟨rfl, .inr (.trans (crep_same hv) (hr ▸ .symm (crep_same hw)))⟩
+  · rw [if_pos hv, if_neg hw] at h; omega
+  · rw [if_neg hv, if_pos hw] at h; omega
+  · rw [if_neg hv, if_neg hw] at h
+    have hr := Inox.Countable.valueCode_inj (show Inox.Countable.valueCode (.SetV T [v])
+      = Inox.Countable.valueCode (.SetV T' [w]) by omega)
+    simp only [Value.SetV.injEq, List.cons.injEq, and_true] at hr
+    exact ⟨hr.1, .inl hr.2⟩
+
 end Inox.Joined
