@@ -368,21 +368,22 @@ def capsOk (Γ : Id → Option (Expr × LK)) (caps : List (Id × Id)) : Bool :=
 /-- The variables of `ps` occur free in `e`. -/
 def freeOk (e : Expr) (ps : List (Id × Id)) : Bool := ps.all fun p => occurs_free p.1 e
 
-/-- The variables of `args` are integer variables of the query, under the names that `args`
-gives. -/
-def argsOk (Γ : Id → Option (Expr × LK)) (args : List (Id × Id)) : Bool :=
-  args.all fun p => match Γ p.1 with
-    | some (.Variable y, .int) => y == p.2
-    | _ => false
+/-- The lowerings in `Γ` of the integer variables `args` that a lambda captures, which the call of
+its constant takes as its arguments: variables of the query in the query, and the lowerings of the
+parameters and the lets of a function in its body. -/
+def capArgs (Γ : Id → Option (Expr × LK)) (args : List (Id × Id)) : Option (List Expr) :=
+  args.mapM fun p => match Γ p.1 with
+    | some (a, .int) => some a
+    | _ => none
 
-/-- The variables of `args` captured by the lambda of the constant `c` of `lamsC` are integer
-variables of the query, or, where `lamFn` says so, variables of codes of function values, under
-the names that `args` gives. -/
-def argsOkC (S : LSig) (c : Id) (Γ : Id → Option (Expr × LK)) (args : List (Id × Id)) : Bool :=
-  args.all fun p => match Γ p.1, S.lamFn c p.1 with
-    | some (.Variable y, .int), none => y == p.2
-    | some (.Variable y, .code g), some g' => y == p.2 && g == g'
-    | _, _ => false
+/-- The lowerings in `Γ` of the variables `args` captured by the lambda of the constant `c` of
+`lamsC`: of integers, or, where `lamFn` says so, of codes of function values. -/
+def capArgsC (S : LSig) (c : Id) (Γ : Id → Option (Expr × LK)) (args : List (Id × Id)) :
+    Option (List Expr) :=
+  args.mapM fun p => match Γ p.1, S.lamFn c p.1 with
+    | some (a, .int), none => some a
+    | some (a, .code g), some g' => if g == g' then some a else none
+    | _, _ => none
 
 /-- An application of a function value lowered to `f'` of the kind `k`, to arguments that `rec`
 lowers: under a code, the call of the function that applies the function values of that code
@@ -986,14 +987,13 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       | some c => match S.lams c with
         | some (ps', b', h, m, caps) =>
           if paramsEq 1000 ps ps' && exprEq 1000 b b' && capsOk Γ caps &&
-              freeOk (.Lambda ps b) (caps ++ S.lamArgs c) && argsOk Γ (S.lamArgs c) then
-            some (.FunctionInvocation c [] ((S.lamArgs c).map fun p => .Variable p.2), .fn h m)
+              freeOk (.Lambda ps b) (caps ++ S.lamArgs c) then
+            (capArgs Γ (S.lamArgs c)).map fun as => (.FunctionInvocation c [] as, .fn h m)
           else none
         | none => match S.lamsC c with
           | some (ps', b', h) =>
-            if paramsEq 1000 ps ps' && exprEq 1000 b b' && freeOk (.Lambda ps b) (S.lamArgs c) &&
-                argsOkC S c Γ (S.lamArgs c) then
-              some (.FunctionInvocation c [] ((S.lamArgs c).map fun p => .Variable p.2), .code h)
+            if paramsEq 1000 ps ps' && exprEq 1000 b b' && freeOk (.Lambda ps b) (S.lamArgs c) then
+              (capArgsC S c Γ (S.lamArgs c)).map fun as => (.FunctionInvocation c [] as, .code h)
             else none
           | none => none
       | none => none

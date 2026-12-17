@@ -3482,7 +3482,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       have := (iha.1 Bf env env' hΓ hTy fuel hfn _ hx).1
       cases this; exact ⟨rfl, rfl⟩
     exact ih.1 Bf env env' hΓ hTy fuel hfn v (fevalA_toBvEnc hes hfmt hv)
-  | @lam Γ ps b c h n caps tps hl hcap hfree hvar hfreeA =>
+  | @lam Γ ps b c h n caps tps hl hcap hfree args hvar hfreeA =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [fevalA] at hv
@@ -3503,30 +3503,27 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       simp only [fevalA, feval_listA] at this
       rw [fcall_nil_tenv] at this
       exact this
-    have hargs : ∀ l : List (Id × Id), (∀ p ∈ l, Γ p.1 = some (.Variable p.2, .int) ∧
-        occurs_free p.1 (.Lambda ps b) = true) →
+    have hargs : ∀ (l : List (Id × Id)) (as : List Expr),
+        List.Forall₂ (fun p a => Γ p.1 = some (a, .int)) l as →
+        (∀ p ∈ l, occurs_free p.1 (.Lambda ps b) = true) →
         ∃ vs, List.Forall₂ (fun p w => lookup_var (env_vars (capture env (.Lambda ps b))) p.1 =
-          .Ok w ∧ ∃ i, w = .IntV i) l vs ∧ ∀ f : Int, feval_list G O P f env'
-            (l.map fun p => .Variable p.2) = .Ok vs := by
-      intro l hl
-      induction l with
-      | nil => exact ⟨[], .nil, fun f => by simp [feval_listA]⟩
-      | cons p l ih =>
-        obtain ⟨vs, h1, h2⟩ := ih fun q hq => hl q (.tail _ hq)
-        obtain ⟨hk, hf⟩ := hl p (.head _)
-        obtain ⟨w, hw, hH, w', hr, he⟩ := hΓ _ _ _ hk
+          .Ok w ∧ ∃ i, w = .IntV i) l vs ∧ ∀ f : Int, Bf ≤ f → feval_list G O P f env' as = .Ok vs := by
+      intro l as hl hf
+      induction hl with
+      | nil => exact ⟨[], .nil, fun f _ => by simp [feval_listA]⟩
+      | @cons p a l as hp _ ih =>
+        obtain ⟨vs, h1, h2⟩ := ih fun q hq => hf q (.tail _ hq)
+        have hf0 := hf p (.head _)
+        obtain ⟨w, hw, hH, w', hr, he⟩ := hΓ _ _ _ hp
         have hi : ∃ i, w = .IntV i := by cases hH; exact ⟨_, rfl⟩
         have hw' : w' = w := by cases hH; exact vr_prim hr rfl
         subst hw'
-        have he' : lookup_var (env_vars env') p.2 = .Ok w' := by
-          have := he (max Bf 1) (by omega)
-          simpa [fevalA] using this
-        refine ⟨w' :: vs, .cons ⟨?_, hi⟩ h1, fun f => ?_⟩
+        refine ⟨w' :: vs, .cons ⟨?_, hi⟩ h1, fun f hfB => ?_⟩
         · cases env
           simp only [capture, env_vars] at hw ⊢
-          rw [Inox.Canon.lookup_sort_trim hf]; exact hw
-        · simp only [List.map_cons, feval_listA, fevalA, he', h2]
-    obtain ⟨vs, hvs, hvsE⟩ := hargs ((S.at Θ).lamArgs c) fun p hp => ⟨hvar p hp, hfreeA p hp⟩
+          rw [Inox.Canon.lookup_sort_trim hf0]; exact hw
+        · simp only [feval_listA, he f hfB, h2 f hfB]
+    obtain ⟨vs, hvs, hvsE⟩ := hargs ((S.at Θ).lamArgs c) _ hvar hfreeA
     obtain ⟨hHas, j, B, ps', hC, hB, hnd, hlen, gc, hgc, hgcv⟩ :=
       hLam c ps b h n caps hl (capture env (.Lambda ps b))
         (by
@@ -3543,60 +3540,55 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         vs hvs
     refine ⟨hHas, mkClo h ps' j, ⟨j, ps', .code hC hB, rfl, hnd, hlen⟩, max Bf 1,
       fun _ => by omega, fun f' hf' => ?_⟩
-    simp only [fevalA, hvsE]
+    simp only [fevalA, hvsE f' (by omega)]
     rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgc]
     exact hgcv
-  | @lamC Γ ps b c h hl hvar hfreeA =>
+  | @lamC Γ ps b c h hl args hvar hfreeA =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [fevalA] at hv
     cases hv
-    have hargs : ∀ l : List (Id × Id), (∀ p ∈ l, (S.lamFn c p.1 = none ∧
-        Γ p.1 = some (.Variable p.2, .int) ∨
-        ∃ g, S.lamFn c p.1 = some g ∧ Γ p.1 = some (.Variable p.2, .code g)) ∧
-        occurs_free p.1 (.Lambda ps b) = true) →
+    have hargs : ∀ (l : List (Id × Id)) (as : List Expr),
+        List.Forall₂ (fun p a => S.lamFn c p.1 = none ∧ Γ p.1 = some (a, .int) ∨
+          ∃ g, S.lamFn c p.1 = some g ∧ Γ p.1 = some (a, .code g)) l as →
+        (∀ p ∈ l, occurs_free p.1 (.Lambda ps b) = true) →
         ∃ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars (capture env (.Lambda ps b))) p.1 =
-          .Ok w ∧ LamArgV S C Cd c p.1 w v) l vs ∧ ∀ f : Int, feval_list G O P f env'
-            (l.map fun p => .Variable p.2) = .Ok vs ∧
+          .Ok w ∧ LamArgV S C Cd c p.1 w v) l vs ∧ ∀ f : Int, Bf ≤ f → feval_list G O P f env'
+            as = .Ok vs ∧
           List.Forall₂ (fun p v => ∀ w, lookup_var (env_vars (capture env (.Lambda ps b))) p.1 =
             .Ok w → LamCT CT S c p.1 w v) l vs := by
-      intro l hl
-      induction l with
-      | nil => exact ⟨[], .nil, fun f => ⟨by simp [feval_listA], .nil⟩⟩
-      | cons p l ih =>
-        obtain ⟨vs, h1, h2⟩ := ih fun q hq => hl q (.tail _ hq)
-        have h3 := (h2 0).2
-        replace h2 := fun f => (h2 f).1
-        obtain ⟨hk, hf⟩ := hl p (.head _)
-        have hlk : ∀ {k : LK}, Γ p.1 = some (.Variable p.2, k) → ∃ w, lookup_var (env_vars
+      intro l as hl hf
+      induction hl with
+      | nil => exact ⟨[], .nil, fun f _ => ⟨by simp [feval_listA], .nil⟩⟩
+      | @cons p a l as hk _ ih =>
+        obtain ⟨vs, h1, h2⟩ := ih fun q hq => hf q (.tail _ hq)
+        have hf0 := hf p (.head _)
+        have hlk : ∀ {k : LK}, Γ p.1 = some (a, k) → ∃ w, lookup_var (env_vars
             (capture env (.Lambda ps b))) p.1 = .Ok w ∧ Has S.kinds Cd k w ∧ ∃ w', VK S.ctors C k w w' CT ∧
-            lookup_var (env_vars env') p.2 = .Ok w' := by
+            ∀ f, Bf ≤ f → feval G O P f env' a = .Ok w' := by
           intro k hk
           obtain ⟨w, hw, hH, w', hr, he⟩ := hΓ _ _ _ hk
-          refine ⟨w, ?_, hH, w', hr, ?_⟩
-          · cases env
-            simp only [capture, env_vars] at hw ⊢
-            rw [Inox.Canon.lookup_sort_trim hf]; exact hw
-          · have := he (max Bf 1) (by omega)
-            simpa [fevalA] using this
+          refine ⟨w, ?_, hH, w', hr, he⟩
+          cases env
+          simp only [capture, env_vars] at hw ⊢
+          rw [Inox.Canon.lookup_sort_trim hf0]; exact hw
         rcases hk with ⟨hfn0, hk⟩ | ⟨g, hfn1, hk⟩
         · obtain ⟨w, hw, hH, w', hr, he'⟩ := hlk hk
           have hi : ∃ i, w = .IntV i := by cases hH; exact ⟨_, rfl⟩
           have hw' : w' = w := by cases hH; exact vr_prim hr rfl
-          refine ⟨w' :: vs, .cons ⟨w, hw, .inl ⟨hfn0, hi, hw'⟩⟩ h1, fun f => ⟨?_,
-            .cons (fun _ _ g hg => by rw [hfn0] at hg; cases hg) h3⟩⟩
-          simp only [List.map_cons, feval_listA, fevalA, he', h2]
+          refine ⟨w' :: vs, .cons ⟨w, hw, .inl ⟨hfn0, hi, hw'⟩⟩ h1, fun f hfB => ⟨?_,
+            .cons (fun _ _ g hg => by rw [hfn0] at hg; cases hg) (h2 f hfB).2⟩⟩
+          simp only [feval_listA, he' f hfB, (h2 f hfB).1]
         · obtain ⟨w, hw, hH, w', hr, he'⟩ := hlk hk
           have hCd : Cd g w := by cases hH with | code h => exact h
-          refine ⟨w' :: vs, .cons ⟨w, hw, .inr ⟨g, hfn1, hCd, (vk_code.mp hr).1⟩⟩ h1, fun f => ⟨?_,
+          refine ⟨w' :: vs, .cons ⟨w, hw, .inr ⟨g, hfn1, hCd, (vk_code.mp hr).1⟩⟩ h1, fun f hfB => ⟨?_,
             .cons (fun w0 hw0 g0 hg0 => by
               rw [hw] at hw0; cases hw0
               rw [hfn1] at hg0; cases hg0
-              exact (vk_code.mp hr).2) h3⟩⟩
-          simp only [List.map_cons, feval_listA, fevalA, he', h2]
-    obtain ⟨vs, hvs, hvsE⟩ := hargs ((S.at Θ).lamArgs c) fun p hp => ⟨hvar p hp, hfreeA p hp⟩
-    have hvsC := (hvsE 0).2
-    replace hvsE := fun f => (hvsE f).1
+              exact (vk_code.mp hr).2) (h2 f hfB).2⟩⟩
+          simp only [feval_listA, he' f hfB, (h2 f hfB).1]
+    obtain ⟨vs, hvs, hvsE⟩ := hargs ((S.at Θ).lamArgs c) _ hvar hfreeA
+    have hvsC := (hvsE Bf (le_refl _)).2
     obtain ⟨hHas, j, B, hC, hB, gc, hgc, hgcv⟩ :=
       hLamC c ps b h hl (capture env (.Lambda ps b))
         (by
@@ -3606,7 +3598,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         (Inox.Local.capture_capture (fun _ h => h) env)
         vs hvs hvsC
     refine ⟨hHas, .IntV j, vk_code_of hC hB, max Bf 1, fun _ => by omega, fun f' hf' => ?_⟩
-    simp only [fevalA, hvsE]
+    simp only [fevalA, (hvsE f' (by omega)).1]
     rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgc]
     exact hgcv
   | not _ iha =>
