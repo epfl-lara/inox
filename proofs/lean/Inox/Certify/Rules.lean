@@ -743,9 +743,12 @@ private theorem noFunTy_of_binder {D : List Data} {S : List Sig} {x : Id} {T : T
     · rfl
     · first | rfl | (cases heq) | (simp [trT, hfa] at heq; done) | (simp [trT] at heq; done)
     · exact noFunTy_of_simple U hs
-  rcases hB.data with hb | ⟨A, rfl, hb⟩
-  · exact base hb
-  · simpa [noFunTy] using base hb
+  have hrec : ∀ {U}, QBindTy D U → noFunTy U = true := by
+    intro U hq
+    induction hq with
+    | base hb => exact base hb
+    | set _ ih => simpa [noFunTy] using ih
+  exact hrec hB.data
 
 private theorem qTyped_toFunAny (inst : FunTyping) [FunCodes] {O : Oracle} {P : Program}
     {D : List Data} {T : Ty} (hD : noFunData D = true) (hT : noFunTy T = true)

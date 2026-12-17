@@ -1190,12 +1190,12 @@ private theorem trT_nonTupleADT_eq_of_qbase {D : List Data} (hD : DataOk D) {B A
         simp [trT, hfb] at heq
       | _ => first | exact False.elim hBF | (simp only [simpleTy] at hsym; cases hsym; done) | simp [trT] at heq
 
-private theorem nonTupleADT_trT_eq {D : List Data} {S : List Sig} (hD : DataOk D)
-    {x : Id} {B A : Ty} (hQB : QBinder D S x B) (hnt : nonTupleADT D A = true)
-    (heq : trT D B = trT D A) : B = A := by
-  rcases hQB.data with hBase | ⟨E, rfl, hE⟩
-  · exact trT_nonTupleADT_eq_of_qbase hD hQB.ty hBase hnt heq
-  · rcases nonTupleADT_cases hnt with
+private theorem qbind_trT_eq {D : List Data} (hD : DataOk D) :
+    ∀ {B : Ty}, QBindTy D B → FragTy D B → ∀ {A : Ty}, nonTupleADT D A = true →
+      trT D B = trT D A → B = A
+  | _, .base hb, hBF, _, hnt, heq => trT_nonTupleADT_eq_of_qbase hD hBF hb hnt heq
+  | .SetType E, .set hq, hBF, _, hnt, heq => by
+    rcases nonTupleADT_cases hnt with
       rfl | rfl | rfl | rfl | ⟨sa, da, rfl, hfa, _⟩ | ⟨EA, rfl, hntE⟩ | ⟨KA, VA, rfl, _, _⟩
     · cases heq
     · cases heq
@@ -1203,16 +1203,20 @@ private theorem nonTupleADT_trT_eq {D : List Data} {S : List Sig} (hD : DataOk D
     · cases heq
     · simp [trT, hfa] at heq
     · simp only [trT, SmtType.Set.injEq] at heq
-      have hEF : FragTy D E := hQB.ty.1
-      rw [trT_nonTupleADT_eq_of_qbase hD hEF hE hntE heq]
+      rw [qbind_trT_eq hD hq hBF.1 hntE heq]
     · cases heq
+
+private theorem nonTupleADT_trT_eq {D : List Data} {S : List Sig} (hD : DataOk D)
+    {x : Id} {B A : Ty} (hQB : QBinder D S x B) (hnt : nonTupleADT D A = true)
+    (heq : trT D B = trT D A) : B = A :=
+  qbind_trT_eq hD hQB.data hQB.ty hnt heq
 
 private theorem primTy_trT_eq {D : List Data} {S : List Sig} {x : Id} {B A : Ty}
     (hQB : QBinder D S x B) (hp : primTy A = true) (heq : trT D B = trT D A) :
     (A = .IntegerType ∧ B = .IntegerType) ∨
     (A = .BooleanType ∧ B = .BooleanType) ∨
     (∃ sg w sg' w', A = .BVType sg w ∧ B = .BVType sg' w' ∧ w'.toNat = w.toNat ∧ 0 < w') := by
-  rcases hQB.data with hBase | ⟨E, rfl, _⟩
+  rcases hQB.data with hBase | hE
   · cases A with
     | IntegerType =>
       refine Or.inl ⟨rfl, ?_⟩

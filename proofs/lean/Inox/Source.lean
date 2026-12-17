@@ -720,22 +720,29 @@ theorem qBaseB_spec {D : List Data} {T : Ty} (h : qBaseB D T = true) : QBaseTy D
   · exact .inr (.inr (.inr (.inl rfl)))
   · exact .inr (.inr (.inr (.inr (by simpa only [Bool.and_eq_true] using h))))
 
-/-- Whether `T` is the type of a parameter of a quantifier: a type of `qBaseB`, or a set of
-elements of such a type. -/
+/-- Whether `T` is a type of `qBaseB`, or a set of elements of such a type, nested. -/
+def qTyB (D : List Data) : Ty → Bool
+  | .SetType A => qTyB D A
+  | T => qBaseB D T
+
+theorem qTyB_spec {D : List Data} : ∀ {T : Ty}, qTyB D T = true → QBindTy D T
+  | .SetType A, h => .set (qTyB_spec (by simpa [qTyB] using h))
+  | T, h => by
+    cases T
+    case SetType A => exact .set (qTyB_spec (by simpa [qTyB] using h))
+    all_goals exact .base (qBaseB_spec (by simpa [qTyB] using h))
+
+/-- Whether `T` is the type of a parameter of a quantifier: a type of `qTyB` that the bridge
+has. -/
 def bindsTy (D : List Data) (T : Ty) : Bool :=
-  (kind D T).isSome && match T with
-    | .SetType A => qBaseB D A
-    | _ => qBaseB D T
+  (kind D T).isSome && qTyB D T
 
 theorem bindsTy_spec {D : List Data} (hF : FoData D) {S : List Sig} {x : Id} {T : Ty}
     (h : bindsTy D T = true)
     (hx : ∀ s ∈ S, x ≠ s.name) (hu : Unreserved (nm x)) : QBinder D S x T := by
   simp only [bindsTy, Bool.and_eq_true] at h
   obtain ⟨hk, hd⟩ := h
-  refine ⟨fragTy_of_kind hF hk, ?_, hx, hu⟩
-  split at hd
-  · exact .inr ⟨_, rfl, qBaseB_spec hd⟩
-  · exact .inl (qBaseB_spec hd)
+  exact ⟨fragTy_of_kind hF hk, qTyB_spec hd, hx, hu⟩
 
 /-- Whether the dispatchers of the script hold one for the functions of kind `k`: the
 equality of two such functions is then read against that dispatcher's condition. -/

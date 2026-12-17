@@ -241,11 +241,17 @@ theorem QBaseTy.prim {D : List Data} {T : Ty} (hb : QBaseTy D T) (hf : dataFree 
   · exact .inr (.inr (.inr rfl))
   · cases T <;> simp_all [simpleTy, dataFree, QPrimTy]
 
-/-- What a quantifier asks of its parameter: of a type of `QBaseTy` or a set of such, not named
-after a function, with a name that Logos doesn't reserve. -/
+/-- The types of the parameters of quantifiers: the types of `QBaseTy`, and the sets of such
+types, nested to any depth. -/
+inductive QBindTy (D : List Data) : Ty → Prop
+  | base {T : Ty} : QBaseTy D T → QBindTy D T
+  | set {A : Ty} : QBindTy D A → QBindTy D (.SetType A)
+
+/-- What a quantifier asks of its parameter: of a type of `QBindTy`, not named after a function, with
+a name that Logos doesn't reserve. -/
 structure QBinder (D : List Data) (S : List Sig) (x : Id) (T : Ty) : Prop where
   ty : FragTy D T
-  data : QBaseTy D T ∨ ∃ A, T = .SetType A ∧ QBaseTy D A
+  data : QBindTy D T
   fresh : ∀ s ∈ S, x ≠ s.name
   unreserved : Unreserved (nm x)
 

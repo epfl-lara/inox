@@ -73,10 +73,34 @@ theorem exists_nodup {α : Type} (l : List α) : ∃ l' : List α, l'.Nodup ∧ 
         · exact h
     · exact ⟨a :: l', List.nodup_cons.mpr ⟨ha, h1⟩, fun b => by simp [h2]⟩
 
-/-- The SMT values of the elements of a set are distinct. -/
+mutual
+/-- The SMT values of the elements of a set are distinct, and so are those of the elements of its
+elements, to any depth. -/
 def NodupV (D : List Data) : Value → Prop
-  | .SetV _ xs => (xs.map (trV D)).Nodup
+  | .SetV _ xs => (xs.map (trV D)).Nodup ∧ NodupVs D xs
   | _ => True
+/-- `NodupV` of each value. -/
+def NodupVs (D : List Data) : List Value → Prop
+  | [] => True
+  | x :: xs => NodupV D x ∧ NodupVs D xs
+end
+
+theorem nodupVs_iff {D : List Data} : ∀ {xs : List Value}, NodupVs D xs ↔ ∀ x ∈ xs, NodupV D x
+  | [] => by simp [NodupVs]
+  | x :: xs => by simp [NodupVs, nodupVs_iff]
+
+/-- A list of values whose members are those of the values that a predicate gives, with the same
+images. -/
+theorem exists_allP {α β : Type} {f : α → β} {Q : α → Prop} : ∀ {ws : List β},
+    (∀ w ∈ ws, ∃ v, Q v ∧ w = f v) → ∃ xs : List α, (∀ x ∈ xs, Q x) ∧ ws = xs.map f
+  | [], _ => ⟨[], (fun _ h => nomatch h), rfl⟩
+  | w :: ws, h => by
+    obtain ⟨v, hv, rfl⟩ := h w (.head _)
+    obtain ⟨xs, hxs, rfl⟩ := exists_allP fun x hx => h x (.tail _ hx)
+    exact ⟨v :: xs, fun x hx => by
+      rcases List.mem_cons.mp hx with rfl | hx
+      · exact hv
+      · exact hxs x hx, rfl⟩
 
 /-! ## Well-foundedness -/
 
@@ -145,6 +169,13 @@ theorem eqTy_base {A : Ty} (hE : SetEl D A) (hb : QBaseTy D A) : EqTy D A := by
   · exact h
   · cases A <;> simp_all [IsFn, QBaseTy, simpleTy]
 
+theorem eqTy_qty {A : Ty} (hE : SetEl D A) (hq : QBindTy D A) : EqTy D A := by
+  cases hq with
+  | base hb => exact eqTy_base hE hb
+  | set _ => rcases hE with h | h
+             · exact h
+             · exact absurd h (by simp [IsFn])
+
 /-- The values of a type of `QBaseTy` aren't sets. -/
 theorem nodupV_base {T : Ty} (hb : QBaseTy D T) {u : Value} (h : HasV D u T) : NodupV D u := by
   cases u
@@ -155,39 +186,7 @@ theorem nodupV_base {T : Ty} (hb : QBaseTy D T) {u : Value} (h : HasV D u T) : N
     · exact absurd h (by simp [HasV])
     · exact absurd h (by simp [HasV])
     · cases T <;> simp_all [HasV, simpleTy]
-  all_goals trivial
-
-/-- The program gives a set of elements of a type of `QBaseTy` its type, whatever the environment,
-where it is a value of the type for the bridge whose elements' SMT values are distinct. -/
-theorem has_type_set_iff (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
-    (hpl : ProgPlain D P) {A : Ty} (hT : FragTy D (.SetType A)) (hb : QBaseTy D A) (env : Env)
-    (u : Value) :
-    O.has_type P env u (.SetType A) = true ↔ HasV D u (.SetType A) ∧ NodupV D u := by
-  have hwA : ∀ v, O.WF (.has_type P env v A) := has_type_wf_base hD hPD hpl hT.1 hb
-  rw [hO.has_type _ _ _ _ (wf_has_type_set (wf_all_have_type hwA) u)]
-  cases u
-  case SetV B xs =>
-    simp only [Bool.and_eq_true, decide_eq_true_eq]
-    rw [resolve_frag hO _ A hT.1, erase_frag hT.1, all_have_type_iff hO hwA xs]
-    have hiff : (∀ x ∈ xs, O.has_type P env x A = true) ↔ ∀ x ∈ xs, HasV D x A :=
-      ⟨fun h x hx => hasV_of_has_type_base hO hD hPD hpl hT.1 hb (h x hx),
-        fun h x hx => has_type_of_hasV_base hO hD hPD hpl hT.1 hb (h x hx) env⟩
-    rw [hiff]
-    constructor
-    · rintro ⟨hB, hxs, fuel, hd⟩
-      have hd' := distinct_of_eq (fuel := fuel) (κ := trV D) hO (P := P)
-        fun a ha b hb' => value_eq_hasV hD hO P hPD (eqTy_base hT.2 hb) (hxs a ha) (hxs b hb')
-      rw [hd'] at hd
-      simp only [Result.Ok.injEq, decide_eq_true_eq] at hd
-      exact ⟨hasV_set_of' hB hT.1 hT.2 hxs, hd⟩
-    · rintro ⟨hv, hn⟩
-      obtain ⟨B', xs', he, hB, -, hxs⟩ := hasV_set hv
-      cases he
-      refine ⟨hB, hxs, 0, ?_⟩
-      rw [distinct_of_eq (κ := trV D) hO
-        fun a ha b hb' => value_eq_hasV hD hO P hPD (eqTy_base hT.2 hb) (hxs a ha) (hxs b hb')]
-      exact congrArg _ (decide_eq_true (p := ((xs.map (trV D)).Nodup)) hn)
-  all_goals simp [HasV]
+  all_goals simp [NodupV]
 
 /-- The typing of values of a type of `QPrimTy` is well-founded, whatever the program. -/
 theorem has_type_wf_prim {T : Ty} (hT : QPrimTy T) (u : Value) {env : Env} :
@@ -204,65 +203,168 @@ theorem has_type_of_hasV_prim (hO : O.Sound) {T : Ty} (hT : QPrimTy T) {u : Valu
   · exact has_type_bv_of_hasV hO h
   · exact (str_has_type_iff hO).mpr h
 
-/-- The program gives a set of values of a type of `QPrimTy` its type, whatever the program and
-the environment, where it is a value of the type for the bridge whose elements' SMT values are
-distinct. -/
-theorem has_type_set_prim (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {A : Ty}
-    (hT : FragTy D (.SetType A)) (hA : QPrimTy A) (env : Env) {u : Value}
-    (hv : HasV D u (.SetType A)) (hn : NodupV D u) : O.has_type P env u (.SetType A) = true := by
-  have hwA : ∀ v, O.WF (.has_type P env v A) := fun v => has_type_wf_prim hA v
-  rw [hO.has_type _ _ _ _ (wf_has_type_set (wf_all_have_type hwA) u)]
-  obtain ⟨B', xs', he, hB, -, hxs⟩ := hasV_set hv
-  cases he
-  simp only [Bool.and_eq_true, decide_eq_true_eq]
-  rw [resolve_frag hO _ A hT.1, erase_frag hT.1, all_have_type_iff hO hwA xs']
-  refine ⟨hB, fun x hx => has_type_of_hasV_prim hO hA (hxs x hx) env, 0, ?_⟩
-  rw [distinct_of_eq (κ := trV D) hO
-    fun a ha b hb' => value_eq_hasV hD hO P hPD (eqTy_base hT.2 hA.base) (hxs a ha) (hxs b hb')]
-  exact congrArg _ (decide_eq_true (p := ((xs'.map (trV D)).Nodup)) hn)
+/-- The elements of a list that the program gives a type have it, for an oracle of
+`Oracle.TypingWF`. -/
+theorem all_have_type_memC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {t : Ty} :
+    ∀ {xs : List Value}, O.all_have_type P env xs t = true →
+      ∀ x ∈ xs, O.has_type P env x t = true
+  | [], _, _, hx => nomatch hx
+  | v :: xs, h, x, hx => by
+    rw [(hTW.so hO).all_have_type _ _ _ _ (hTW.wf (q := .all_have_type _ _ _ _) h),
+      Bool.and_eq_true] at h
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact h.1
+    · exact all_have_type_memC hO hTW h.2 x hx
 
-/-- A canonical SMT value of the sort of a set of elements of a type of `QBaseTy` is that of a set
-of the type whose elements' SMT values are distinct. -/
-theorem value_of_typeof_set (hD : DataOk D) {A : Ty} (hT : FragTy D (.SetType A))
-    (hb : QBaseTy D A) {uc : SmtUSortDom} {w : SmtValue}
-    (h : __smtx_typeof_value w = trT D (.SetType A)) (hc : __smtx_value_canonical uc w = true) :
-    ∃ u, trV D u = w ∧ HasV D u (.SetType A) ∧ NodupV D u := by
-  simp only [trT] at h
-  obtain ⟨m, rfl⟩ := set_value_canonical h
-  obtain ⟨hm, hks⟩ := set_inv uc h hc
-  have hex : ∀ l : List SmtValue, (∀ j ∈ l, j ∈ keys m) → ∀ j ∈ l, ∃ v, HasV D v A ∧ j = trV D v :=
-    fun l hl j hj => by
-      obtain ⟨v, hv, hvT⟩ := value_of_typeof_base hD hT.1 hb (hks j (hl j hj)).1
-      exact ⟨v, hvT, hv.symm⟩
-  obtain ⟨ws, hws, hmem⟩ := exists_nodup (keys m)
-  obtain ⟨xs, hxs, rfl⟩ := exists_all (hex ws fun j hj => (hmem j).mp hj)
-  obtain ⟨ys, hys, hkeys⟩ := exists_all (hex (keys m) fun _ h => h)
-  refine ⟨.SetV A xs, ?_, hasV_set_of hT.1 hT.2 hxs, hws⟩
-  rw [(trV_set_eq hD hT.1 hxs hys).mpr fun v => by rw [hmem v, hkeys]]
-  simp only [trV, trVl_eq, erase_frag hT.1]
-  rw [← hkeys]
-  exact congrArg SmtValue.Set hm.symm
+/-! ## The types of the parameters of quantifiers -/
+
+/-- The typing of values of a type of `QBindTy` is well-founded. -/
+theorem QBindTy.wf (hD : DataOk D) (hPD : ProgData D P) (hpl : ProgPlain D P) {env : Env} :
+    ∀ {T : Ty}, QBindTy D T → FragTy D T → ∀ u, O.WF (.has_type P env u T)
+  | _, .base hb, hT, u => has_type_wf_base hD hPD hpl hT hb u
+  | _, .set hq, hT, u => wf_has_type_set (wf_all_have_type (QBindTy.wf hD hPD hpl hq hT.1)) u
+
+/-- The typing of values of a type of `QBindTy` whose typing reads no constructor is well-founded,
+whatever the program. -/
+theorem QBindTy.wf_free {env : Env} :
+    ∀ {T : Ty}, QBindTy D T → dataFree T = true → ∀ u, O.WF (.has_type P env u T)
+  | _, .base hb, hf, u => has_type_wf_prim (hb.prim hf) u
+  | _, .set hq, hf, u => wf_has_type_set (wf_all_have_type (QBindTy.wf_free hq (by simpa [dataFree] using hf))) u
+
+/-- The program gives a value of a type of `QBindTy` the type, whatever the environment, where it is
+a value of the type for the bridge whose elements' SMT values, at any depth, are distinct. -/
+theorem QBindTy.has_type_iff (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
+    (hpl : ProgPlain D P) :
+    ∀ {T : Ty}, QBindTy D T → FragTy D T → ∀ env u,
+      O.has_type P env u T = true ↔ HasV D u T ∧ NodupV D u
+  | _, .base hb, hT, env, u =>
+    ⟨fun h => let hv := hasV_of_has_type_base hO hD hPD hpl hT hb h; ⟨hv, nodupV_base hb hv⟩,
+      fun h => has_type_of_hasV_base hO hD hPD hpl hT hb h.1 env⟩
+  | .SetType A, .set hq, hT, env, u => by
+    have ih := QBindTy.has_type_iff hO hD hPD hpl hq hT.1 env
+    have hwA : ∀ v, O.WF (.has_type P env v A) := QBindTy.wf hD hPD hpl hq hT.1
+    rw [hO.has_type _ _ _ _ (wf_has_type_set (wf_all_have_type hwA) u)]
+    cases u
+    case SetV B xs =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq, NodupV]
+      rw [resolve_frag hO _ A hT.1, erase_frag hT.1, all_have_type_iff hO hwA xs]
+      simp only [ih, nodupVs_iff]
+      constructor
+      · rintro ⟨hB, hxs, fuel, hd⟩
+        have hd' := distinct_of_eq (fuel := fuel) (κ := trV D) hO (P := P)
+          fun a ha b hb' => value_eq_hasV hD hO P hPD (eqTy_qty hT.2 hq) (hxs a ha).1 (hxs b hb').1
+        rw [hd'] at hd
+        simp only [Result.Ok.injEq, decide_eq_true_eq] at hd
+        exact ⟨hasV_set_of' hB hT.1 hT.2 fun x hx => (hxs x hx).1, hd, fun x hx => (hxs x hx).2⟩
+      · rintro ⟨hv, hn, hns⟩
+        obtain ⟨B', xs', he, hB, -, hxs⟩ := hasV_set hv
+        cases he
+        refine ⟨hB, fun x hx => ⟨hxs x hx, hns x hx⟩, 0, ?_⟩
+        rw [distinct_of_eq (κ := trV D) hO
+          fun a ha b hb' => value_eq_hasV hD hO P hPD (eqTy_qty hT.2 hq) (hxs a ha) (hxs b hb')]
+        exact congrArg _ (decide_eq_true (p := ((xs.map (trV D)).Nodup)) hn)
+    all_goals simp [HasV]
+
+/-- In any program, the values of a type of `QBindTy` whose typing reads no constructor
+(`dataFree`) have the type where they are values of it for the bridge whose elements' SMT values
+are distinct. -/
+theorem QBindTy.typed_free (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) :
+    ∀ {T : Ty}, QBindTy D T → FragTy D T → dataFree T = true → ∀ env u,
+      HasV D u T → NodupV D u → O.has_type P env u T = true
+  | _, .base hb, _, hf, env, _, hv, _ => has_type_of_hasV_prim hO (hb.prim hf) hv env
+  | .SetType A, .set hq, hT, hf, env, u, hv, hn => by
+    have hfA : dataFree A = true := by simpa [dataFree] using hf
+    have hwA : ∀ v, O.WF (.has_type P env v A) := QBindTy.wf_free hq hfA
+    rw [hO.has_type _ _ _ _ (wf_has_type_set (wf_all_have_type hwA) u)]
+    obtain ⟨B', xs', he, hB, -, hxs⟩ := hasV_set hv
+    cases he
+    simp only [NodupV, nodupVs_iff] at hn
+    simp only [Bool.and_eq_true, decide_eq_true_eq]
+    rw [resolve_frag hO _ A hT.1, erase_frag hT.1, all_have_type_iff hO hwA xs']
+    refine ⟨hB, fun x hx => QBindTy.typed_free hO hD hPD hq hT.1 hfA env x (hxs x hx) (hn.2 x hx), 0, ?_⟩
+    rw [distinct_of_eq (κ := trV D) hO
+      fun a ha b hb' => value_eq_hasV hD hO P hPD (eqTy_qty hT.2 hq) (hxs a ha) (hxs b hb')]
+    exact congrArg _ (decide_eq_true (p := ((xs'.map (trV D)).Nodup)) hn.1)
+
+/-- The value of Inox of a type of `QBindTy` that the program gives it, in datatypes whose fields may
+be refined, is a value of the type for the bridge. -/
+theorem QBindTy.hasV_w (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {env : Env} :
+    ∀ {T : Ty}, QBindTy D T → FragTy D T → ∀ {u : Value},
+      O.WF (.has_type P env u T) → O.has_type P env u T = true → HasV D u T
+  | _, .base hb, hT, _, hw, h => hasV_of_has_type_w_base hO hD hPD hT hb hw h
+  | .SetType A, .set hq, hT, u, hw, h => by
+    cases u
+    case SetV B xs =>
+      have hwA := wf_set_all hO hw h
+      have h' := h
+      rw [hO.has_type _ _ _ _ hw] at h'
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h'
+      rw [resolve_frag hO _ A hT.1, erase_frag hT.1] at h'
+      have hall := all_have_type_mem_w hO hwA h'.2.1
+      exact hasV_set_of' h'.1 hT.1 hT.2 fun x hx =>
+        QBindTy.hasV_w hO hD hPD hq hT.1 (hall x hx).1 (hall x hx).2
+    all_goals (rw [hO.has_type _ _ _ _ hw] at h; simp at h)
+
+/-- `QBindTy.hasV_w`, for an oracle of `Oracle.TypingWF`. -/
+theorem QBindTy.hasV_C (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
+    (hPD : ProgData D P) {env : Env} :
+    ∀ {T : Ty}, QBindTy D T → FragTy D T → ∀ {u : Value}, O.has_type P env u T = true → HasV D u T
+  | _, .base hb, hT, _, h => hasV_of_has_type_w_baseC hO hTW hD hPD hT hb h
+  | .SetType A, .set hq, hT, u, h => by
+    cases u
+    case SetV B xs =>
+      have h' := h
+      rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) h)] at h'
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h'
+      rw [resolve_frag hO _ A hT.1, erase_frag hT.1] at h'
+      have hall := all_have_type_memC hO hTW h'.2.1
+      exact hasV_set_of' h'.1 hT.1 hT.2 fun x hx => QBindTy.hasV_C hO hTW hD hPD hq hT.1 (hall x hx)
+    all_goals (rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; simp at h)
+
+/-- A canonical value of Logos of the sort of a type of `QBindTy` is that of a value of Inox of the
+type whose elements' SMT values, at any depth, are distinct. -/
+theorem QBindTy.value_of_typeof (hD : DataOk D) {uc : SmtUSortDom} :
+    ∀ {T : Ty}, QBindTy D T → FragTy D T → ∀ {w : SmtValue}, __smtx_typeof_value w = trT D T →
+      __smtx_value_canonical uc w = true → ∃ u, trV D u = w ∧ HasV D u T ∧ NodupV D u
+  | _, .base hb, hT, _, h, _ => by
+    obtain ⟨u, hu, hv⟩ := value_of_typeof_base hD hT hb h
+    exact ⟨u, hu, hv, nodupV_base hb hv⟩
+  | .SetType A, .set hq, hT, w, h, hc => by
+    simp only [trT] at h
+    obtain ⟨m, rfl⟩ := set_value_canonical h
+    obtain ⟨hm, hks⟩ := set_inv uc h hc
+    have hex : ∀ l : List SmtValue, (∀ j ∈ l, j ∈ keys m) →
+        ∀ j ∈ l, ∃ v, (HasV D v A ∧ NodupV D v) ∧ j = trV D v :=
+      fun l hl j hj => by
+        obtain ⟨v, hv, hvT, hvn⟩ :=
+          QBindTy.value_of_typeof hD hq hT.1 (hks j (hl j hj)).1 (hks j (hl j hj)).2.1
+        exact ⟨v, ⟨hvT, hvn⟩, hv.symm⟩
+    obtain ⟨ws, hws, hmem⟩ := exists_nodup (keys m)
+    obtain ⟨xs, hxs, rfl⟩ := exists_allP (hex ws fun j hj => (hmem j).mp hj)
+    obtain ⟨ys, hys, hkeys⟩ := exists_allP (hex (keys m) fun _ h => h)
+    refine ⟨.SetV A xs, ?_, hasV_set_of hT.1 hT.2 fun x hx => (hxs x hx).1,
+      ⟨hws, nodupVs_iff.mpr fun x hx => (hxs x hx).2⟩⟩
+    rw [(trV_set_eq hD hT.1 (fun x hx => (hxs x hx).1) (fun y hy => (hys y hy).1)).mpr
+      fun v => by rw [hmem v, hkeys]]
+    simp only [trV, trVl_eq, erase_frag hT.1]
+    rw [← hkeys]
+    exact congrArg SmtValue.Set hm.symm
 
 /-! ## The parameters of quantifiers -/
 
 /-- The typing of values of the type of the parameter of a quantifier is well-founded. -/
 theorem qbinder_wf (hD : DataOk D) (hPD : ProgData D P) (hpl : ProgPlain D P)
     {env : Env} {x : Id} {T : Ty} (hB : QBinder D S x T) (u : Value) :
-    O.WF (.has_type P env u T) := by
-  rcases hB.data with hb | ⟨A, rfl, hb⟩
-  · exact has_type_wf_base hD hPD hpl hB.ty hb u
-  · exact wf_has_type_set (wf_all_have_type (has_type_wf_base hD hPD hpl hB.ty.1 hb)) u
+    O.WF (.has_type P env u T) :=
+  hB.data.wf hD hPD hpl hB.ty u
 
 /-- The program gives a value the type of the parameter of a quantifier, whatever the
 environment, where it is a value of the type for the bridge whose elements' SMT values, for a
 set, are distinct. -/
 theorem has_type_iff (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) (hpl : ProgPlain D P)
     {x : Id} {T : Ty} (hB : QBinder D S x T) (env : Env) (u : Value) :
-    O.has_type P env u T = true ↔ HasV D u T ∧ NodupV D u := by
-  rcases hB.data with hb | ⟨A, rfl, hb⟩
-  · exact ⟨fun h => let hv := hasV_of_has_type_base hO hD hPD hpl hB.ty hb h; ⟨hv, nodupV_base hb hv⟩,
-      fun h => has_type_of_hasV_base hO hD hPD hpl hB.ty hb h.1 env⟩
-  · exact has_type_set_iff hO hD hPD hpl hB.ty hb env u
+    O.has_type P env u T = true ↔ HasV D u T ∧ NodupV D u :=
+  hB.data.has_type_iff hO hD hPD hpl hB.ty env u
 
 /-- The program gives a type each of its values for the bridge whose elements' SMT values, for a
 set, are distinct, whatever the environment: what instantiating a universal quantifier over the
@@ -279,11 +381,8 @@ theorem QBinder.typed (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) (hpl :
 /-- In any program, refined fields or not, the type of the parameter of a quantifier whose typing
 reads no constructor (`dataFree`) is `QTyped`. -/
 theorem QBinder.typed_dataFree (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
-    {x : Id} {T : Ty} (hB : QBinder D S x T) (hf : dataFree T = true) : QTyped O P D T := by
-  intro env u hv hn
-  rcases hB.data with hb | ⟨A, rfl, hb⟩
-  · exact has_type_of_hasV_prim hO (hb.prim hf) hv env
-  · exact has_type_set_prim hO hD hPD hB.ty (hb.prim (by simpa [dataFree] using hf)) env hv hn
+    {x : Id} {T : Ty} (hB : QBinder D S x T) (hf : dataFree T = true) : QTyped O P D T :=
+  fun env u hv hn => hB.data.typed_free hO hD hPD hB.ty hf env u hv hn
 
 theorem hasV_of_has_type (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
     (hpl : ProgPlain D P) {env : Env} {x : Id} {T : Ty} (hB : QBinder D S x T) {u : Value}
@@ -294,61 +393,22 @@ theorem hasV_of_has_type (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
 datatypes whose fields may be refined, is a value of the type for the bridge. -/
 theorem hasV_of_has_type_w (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
     {env : Env} {x : Id} {T : Ty} (hB : QBinder D S x T) {u : Value}
-    (hw : O.WF (.has_type P env u T)) (h : O.has_type P env u T = true) : HasV D u T := by
-  rcases hB.data with hb | ⟨A, rfl, hb⟩
-  · exact hasV_of_has_type_w_base hO hD hPD hB.ty hb hw h
-  · cases u
-    case SetV B xs =>
-      have hwA := wf_set_all hO hw h
-      have h' := h
-      rw [hO.has_type _ _ _ _ hw] at h'
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at h'
-      rw [resolve_frag hO _ A hB.ty.1, erase_frag hB.ty.1] at h'
-      have hall := all_have_type_mem_w hO hwA h'.2.1
-      exact hasV_set_of' h'.1 hB.ty.1 hB.ty.2 fun x hx =>
-        hasV_of_has_type_w_base hO hD hPD hB.ty.1 hb (hall x hx).1 (hall x hx).2
-    all_goals (rw [hO.has_type _ _ _ _ hw] at h; simp at h)
-
-/-- The elements of a list that the program gives a type have it, for an oracle of
-`Oracle.TypingWF`. -/
-theorem all_have_type_memC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {t : Ty} :
-    ∀ {xs : List Value}, O.all_have_type P env xs t = true →
-      ∀ x ∈ xs, O.has_type P env x t = true
-  | [], _, _, hx => nomatch hx
-  | v :: xs, h, x, hx => by
-    rw [(hTW.so hO).all_have_type _ _ _ _ (hTW.wf (q := .all_have_type _ _ _ _) h),
-      Bool.and_eq_true] at h
-    rcases List.mem_cons.mp hx with rfl | hx
-    · exact h.1
-    · exact all_have_type_memC hO hTW h.2 x hx
+    (hw : O.WF (.has_type P env u T)) (h : O.has_type P env u T = true) : HasV D u T :=
+  hB.data.hasV_w hO hD hPD hB.ty hw h
 
 /-- `hasV_of_has_type_w`, for an oracle of `Oracle.TypingWF`. -/
 theorem hasV_of_has_typeC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
     (hPD : ProgData D P) {env : Env} {x : Id} {T : Ty} (hB : QBinder D S x T) {u : Value}
-    (h : O.has_type P env u T = true) : HasV D u T := by
-  rcases hB.data with hb | ⟨A, rfl, hb⟩
-  · exact hasV_of_has_type_w_baseC hO hTW hD hPD hB.ty hb h
-  · cases u
-    case SetV B xs =>
-      have h' := h
-      rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) h)] at h'
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at h'
-      rw [resolve_frag hO _ A hB.ty.1, erase_frag hB.ty.1] at h'
-      have hall := all_have_type_memC hO hTW h'.2.1
-      exact hasV_set_of' h'.1 hB.ty.1 hB.ty.2 fun x hx =>
-        hasV_of_has_type_w_baseC hO hTW hD hPD hB.ty.1 hb (hall x hx)
-    all_goals (rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; simp at h)
+    (h : O.has_type P env u T = true) : HasV D u T :=
+  hB.data.hasV_C hO hTW hD hPD hB.ty h
 
 /-- A canonical value of Logos of the sort of the type of the parameter of a quantifier is that of
 a value of Inox of its type, which the program gives the type. -/
 theorem value_of_typeof (hD : DataOk D) {x : Id} {T : Ty} (hB : QBinder D S x T)
     {uc : SmtUSortDom} {w : SmtValue} (h : __smtx_typeof_value w = trT D T)
     (hc : __smtx_value_canonical uc w = true) :
-    ∃ u, trV D u = w ∧ HasV D u T ∧ NodupV D u := by
-  rcases hB.data with hb | ⟨A, rfl, hb⟩
-  · obtain ⟨u, hu, hv⟩ := value_of_typeof_base hD hB.ty hb h
-    exact ⟨u, hu, hv, nodupV_base hb hv⟩
-  · exact value_of_typeof_set hD hB.ty hb h hc
+    ∃ u, trV D u = w ∧ HasV D u T ∧ NodupV D u :=
+  hB.data.value_of_typeof hD hB.ty h hc
 
 end Agree
 
