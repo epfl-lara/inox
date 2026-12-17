@@ -1870,6 +1870,19 @@ def typingFunNames (checked : Checked) : List String := Id.run do
     | _ => pure ()
   return out
 
+/-- The typing functions and symbols of the checker (`typingFunNames`), each with the name that
+Logos reads it with and its own name. -/
+def typingSymbolNames (checked : Checked) : List (String × String) := Id.run do
+  let mut i := 0
+  let mut out : List (String × String) := []
+  for c in declarations checked do
+    match c with
+    | .expr (.atom "declare-const" :: .atom n :: _) | .expr (.atom "declare-fun" :: .atom n :: _) =>
+      i := i + 1
+      if n.startsWith "typing." then out := (s!"@u.{i}", n) :: out
+    | _ => pure ()
+  return out
+
 /-- The steps of the clauses `terms` of the second parse: the base clauses are the query's
 assumptions, the source expressions of the instances of `expression` kind and the completeness
 assumptions, those of the latter two that mention none of the constants of the steps of the

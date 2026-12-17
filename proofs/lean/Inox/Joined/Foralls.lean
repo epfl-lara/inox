@@ -3429,9 +3429,17 @@ def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : Te
   let L := { L with typFns := chooseTypFns R r ns L }
   -- the sorts whose invariants refine the fields of their sort: those whose invariants are
   -- lowered to total functions of Logos
-  { L with iv := R.sorts.filterMap fun
+  let L := { L with iv := R.sorts.filterMap fun (d : ADTSort) => match d with
     | .Sort s [] (some _) _ => if (invLowFn R r L s).isSome then some s else none
     | _ => none }
+  -- the typing symbols of the query, with the types of the input that they are the typings of,
+  -- which the graph answers by the typing of these types (`typingGraph`)
+  let tys := (typingSymbolNames checked).filterMap fun (g, n) => do
+    let txt ← Inox.typingSymbolType n
+    let .ok s := Logos.Sexp.Parser.sexp.run txt | none
+    let T ← R.sortTy s
+    pure (g, kindOfTy T, T)
+  { L with tys := tys.filter (tysCheck R r L) }
 
 /-- The function `s` of Logos applies the function values of a type (a dispatcher of the
 reading with the hints for function values): the link answers it with no graph, its parameters
