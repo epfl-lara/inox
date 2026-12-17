@@ -324,6 +324,15 @@ theorem tenv_trim {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : TEnv O P 
     rw [Inox.Canon.lookup_sort_trim hfr] at hw'
     exact h.2.1 x T a b hx hw hw'
 
+/-- The environments that a term over variables of `Γ` captures from related environments are
+related, so its proposition values are. -/
+theorem tr_prop_capture {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : TEnv O P Γ vs1 vs2)
+    {e : Expr} (he : ctxVars Γ e = true) (tys : List TypeBinding) :
+    TR O P .PropType (.PropV e (capture (.Env tys vs1) e)) (.PropV e (capture (.Env tys vs2) e)) := by
+  simp only [capture]
+  have t := tenv_trim h e
+  exact .prop Γ (fun z hz => List.all_eq_true.mp he z hz) t.1 t.2.1 t.2.2
+
 /-- Type-checked lists of expressions have related values, given that their elements do. -/
 theorem er_tlist {GT : List (Id × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
     {Γ : List (Id × Ty)} {e1 e2 : Env} {n : Int} :
@@ -2334,71 +2343,61 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
       split at hok
       · rename_i he
         cases hok; rw [eval] at hv; cases hv
-        rw [capture_eqVars hE he]
-        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) .prop
+        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE he tys)
       · cases hok
     case PropOr es =>
       split at hok
       · rename_i he
         cases hok; rw [eval] at hv; cases hv
-        rw [capture_eqVars hE he]
-        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) .prop
+        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE he tys)
       · cases hok
     case PropImplies a b =>
       split at hok
       · rename_i he
         cases hok; rw [eval] at hv; cases hv
-        rw [capture_eqVars hE he]
-        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) .prop
+        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE he tys)
       · cases hok
     case PropNot a =>
       split at hok
       · rename_i he
         cases hok; rw [eval] at hv; cases hv
-        rw [capture_eqVars hE he]
-        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) .prop
+        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE he tys)
       · cases hok
     case PropEquals a b =>
       split at hok
       · rename_i he
         cases hok; rw [eval] at hv; cases hv
-        rw [capture_eqVars hE he]
-        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) .prop
+        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE he tys)
       · cases hok
     case PropIf a b c =>
       split at hok
       · rename_i he
         cases hok; rw [eval] at hv; cases hv
-        rw [capture_eqVars hE he]
-        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) .prop
+        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE he tys)
       · cases hok
     case Forall ps b =>
       split at hok
       · rename_i he
         cases hok; rw [eval] at hv; cases hv
-        rw [capture_eqVars hE he]
-        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) .prop
+        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE he tys)
       · cases hok
     case ExtEquals a b =>
       split at hok
       · rename_i he
         cases hok; rw [eval] at hv; cases hv
-        rw [capture_eqVars hE he]
-        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) .prop
+        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE he tys)
       · cases hok
     case ExtElementOfSet a b =>
       split at hok
       · rename_i he
         cases hok; rw [eval] at hv; cases hv
-        rw [capture_eqVars hE he]
-        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) .prop
+        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE he tys)
       · cases hok
     case ExtSubsetOf a b =>
       split at hok
       · rename_i he
         cases hok; rw [eval] at hv; cases hv
-        rw [capture_eqVars hE he]
-        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) .prop
+        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE he tys)
       · cases hok
     case PropAssume p b =>
       split at hok

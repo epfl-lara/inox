@@ -152,7 +152,7 @@ theorem tr_has_closure : ∀ {T : Ty} {a b : Value}, TR O P T a b → has_closur
   | _, _, _, .fo _ _ _ _ _ hf hg => by
     obtain ⟨_, _, _, rfl⟩ := hf; obtain ⟨_, _, _, rfl⟩ := hg; rfl
   | _, _, _, .clo .. => rfl
-  | _, _, _, .prop => rfl
+  | _, _, _, .prop .. => rfl
   | _, _, _, .set _ | _, _, _, .bag _ | _, _, _, .map _ _ => rfl
 
 theorem trl_has_closure : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →

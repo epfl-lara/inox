@@ -73,7 +73,7 @@ data values of a sort with a custom equality, which the typed relation relates o
 and data values of a sort of `E` at such type arguments. -/
 def eqTy (ss : List ADTSort) (E V : List Id) : Ty → Bool
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => true
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType => true
   | .TypeParameter x => decide (x ∈ V)
   | .TupleType Ts => eqTys ss E V Ts
   | .SetType T | .BagType T => eqTy ss E V T
@@ -220,6 +220,10 @@ def eqVars (cs : List Constructor) (ss : List ADTSort) (Γ : List (Id × Ty)) (e
   (fvE e).all fun z => match ibVarTy Γ z with
     | some T => eqTy ss (eqSorts cs ss) [] T
     | none => false
+
+/-- The free variables of `e` are variables of `Γ`. -/
+def ctxVars (Γ : List (Id × Ty)) (e : Expr) : Bool :=
+  (fvE e).all fun z => (ibVarTy Γ z).isSome
 
 mutual
 /-- The type of `e` in the context `Γ`, with the type parameters of `σ` replaced by their types,
@@ -398,7 +402,7 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
     | _, _, _ => none
   | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _ | .PropIf _ _ _
   | .Forall _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ =>
-    if eqVars cs ss Γ e then some .PropType else none
+    if ctxVars Γ e then some .PropType else none
   | .PropAssume p b => if eqVars cs ss Γ p then tcE cs ss GT σ Γ b else none
   | _ => none
 
@@ -464,7 +468,15 @@ inductive TRg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value →
   | fo {Ts : List Ty} {U : Ty} {f g : Value} (h : FOg O P R d Ts U f g)
       (hf : ∃ ps b env, f = .ClosureV ps b env) (hg : ∃ ps b env, g = .ClosureV ps b env) :
       TRg O P R d (.FunctionType Ts U) f g
-  | prop {e : Expr} {c : Env} : TRg O P R d .PropType (.PropV e c) (.PropV e c)
+  | prop {e : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding} (Γ : List (Id × Ty))
+      (hfv : ∀ z ∈ fvE e, (ibVarTy Γ z).isSome = true)
+      (hdom : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
+        lookup_var vs2 x ≠ .Stuck)
+      (hval : ∀ x T a a', ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
+        lookup_var vs2 x = .Ok a' → TRg O P R d T a a')
+      (hstk : ∀ x T, ibVarTy Γ x = some T → lookup_var vs1 x = .Stuck →
+        lookup_var vs2 x = .Stuck) :
+      TRg O P R d .PropType (.PropV e (.Env tys vs1)) (.PropV e (.Env tys vs2))
   | set {T t : Ty} {xs ys : List Value} (h : TREg O P R d T xs ys) :
       TRg O P R d (.SetType T) (.SetV t xs) (.SetV t ys)
   | bag {T t : Ty} {xs ys : List BagEntry} (h : TRBg O P R d T xs ys) :
@@ -551,7 +563,15 @@ inductive TR (O : Oracle) (P : Program) : Ty → Value → Value → Prop where
         ∀ m, bnd n xs ys r ≤ m → apply O P true m g ys = .Ok (res n xs ys r))
       (hf : ∃ ps b env, f = .ClosureV ps b env) (hg : ∃ ps b env, g = .ClosureV ps b env) :
       TR O P (.FunctionType Ts U) f g
-  | prop {e : Expr} {c : Env} : TR O P .PropType (.PropV e c) (.PropV e c)
+  | prop {e : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding} (Γ : List (Id × Ty))
+      (hfv : ∀ z ∈ fvE e, (ibVarTy Γ z).isSome = true)
+      (hdom : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
+        lookup_var vs2 x ≠ .Stuck)
+      (hval : ∀ x T a a', ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
+        lookup_var vs2 x = .Ok a' → TR O P T a a')
+      (hstk : ∀ x T, ibVarTy Γ x = some T → lookup_var vs1 x = .Stuck →
+        lookup_var vs2 x = .Stuck) :
+      TR O P .PropType (.PropV e (.Env tys vs1)) (.PropV e (.Env tys vs2))
   | set {T t : Ty} {xs ys : List Value} (h : TRE O P T xs ys) :
       TR O P (.SetType T) (.SetV t xs) (.SetV t ys)
   | bag {T t : Ty} {xs ys : List BagEntry} (h : TRB O P T xs ys) :
@@ -676,7 +696,10 @@ theorem tr_trk : ∀ {T : Ty} {a b : Value}, TR O P T a b → ∀ d, TRk O P d T
   | _, _, _, .tuple h, d => by rw [trk_def]; exact .tuple (trl_trk h d)
   | _, _, _, .adt hF h heq, d => by rw [trk_def]; exact .adt hF (trl_trk h d) heq
   | _, _, _, .fo hlev _ _ _ _ hf hg, d => by rw [trk_def]; exact .fo (hlev d) hf hg
-  | _, _, _, .prop, d => by rw [trk_def]; exact .prop
+  | _, _, _, .prop Γ hfv hdom hval hstk, d => by
+    rw [trk_def]
+    exact .prop Γ hfv hdom (fun x T a a' h1 h2 h3 => by
+      have := tr_trk (hval x T a a' h1 h2 h3) d; rwa [trk_def] at this) hstk
   | _, _, _, .set h, d => by rw [trk_def]; exact .set (tre_trk h d)
   | _, _, _, .bag h, d => by rw [trk_def]; exact .bag (trb_trk h d)
   | _, _, _, .map h hd, d => by
@@ -732,8 +755,9 @@ theorem eqTy_tsubst {ss : List ADTSort} {E V : List Id} {σ : Id → Option Ty}
     (hσ : ∀ x ∈ V, ∃ u, σ x = some u ∧ eqTy ss E [] u = true) :
     ∀ T, eqTy ss E V T = true → eqTy ss E [] (Inox.Local.tsubst σ T) = true
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
-  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _ => by
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => by
     simp [Inox.Local.tsubst, eqTy]
+  | .PropType, h => by simp [eqTy] at h
   | .TypeParameter x, h => by
     simp only [eqTy, decide_eq_true_eq] at h
     obtain ⟨u, hu, hu'⟩ := hσ x h
@@ -853,7 +877,7 @@ theorem tr_eq : ∀ {T : Ty} {a b : Value}, TR O P T a b → eqTy (pSs P) (eqSor
     simp only [eqTy, Bool.and_eq_true] at hT
     rw [trm_eq h hT.1 hT.2, tr_eq hd hT.2]
   | _, _, _, .fo .., hT | _, _, _, .clo .., hT => by simp [eqTy] at hT
-  | _, _, _, .prop, _ => rfl
+  | _, _, _, .prop .., hT => by simp [eqTy] at hT
 
 theorem trl_eq : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
     eqTys (pSs P) (eqSorts (pCs P) (pSs P)) [] Ts = true → ys = xs
@@ -889,7 +913,7 @@ theorem tr_valTy : ∀ {T : Ty} {a b : Value}, TR O P T a b → valTy (pCs P) (p
   | _, _, _, .map h hd => by simp only [valTy, Bool.and_eq_true]; exact ⟨trm_valMap h, tr_valTy hd⟩
   | _, _, _, .fo _ _ _ _ _ hf _ => by obtain ⟨_, _, _, rfl⟩ := hf; simp [valTy]
   | _, _, _, .clo .. => by simp [valTy]
-  | _, _, _, .prop => by simp [valTy]
+  | _, _, _, .prop .. => by simp [valTy]
 
 theorem trl_valTys : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
     valTys (pCs P) (pSs P) Ts xs = true
