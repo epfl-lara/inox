@@ -515,10 +515,6 @@ def fpArm (S : LSig) (rec : (Id → Option (Expr × LK)) → Expr → Expr → L
       | _ => false
     | _, _ => false)
 
-/-- The kind that an operand of a proposition is lowered at: any for a proposition, which its
-truth reads, and a primitive value for another expression, whose value is its truth. -/
-def propK (e : Expr) : LK := if Inox.FMono.propForm e = true then .any else .prim
-
 /-- The operands of an operation of the input whose value, on real numbers, is the reduced
 fraction that the semantics makes of their sum, difference, product or quotient (`real`). -/
 def ratBinOf : Expr → Option (Expr × Expr)

@@ -33,12 +33,6 @@ def lowerAsms (S : LSig) (lc : List Param → Expr → Option Id) (n : Nat)
     let ps' ← lowerAsms S lc n Γ ps
     pure ((asmOf p').toList ++ ps')
 
-/-- The parameters `ps` of a quantifier of the input, under the names `xs`, at the instance `Θ`
-of the type parameters. -/
-def renameParams (Θ : List (Id × Ty)) : List Param → List Id → List Param
-  | .Param _ T :: ps, x :: xs => .Param x (tyAt Θ T) :: renameParams Θ ps xs
-  | _, _ => []
-
 /-- The quantifier `∀ ps. b` of the input, lowered with the names `xs` for its parameters: any
 names do, since the lowering relates a parameter to any name (`forallsCtx`). -/
 def lowerForall (S : LSig) (lc : List Param → Expr → Option Id) (n : Nat)

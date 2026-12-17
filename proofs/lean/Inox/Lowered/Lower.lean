@@ -439,6 +439,12 @@ def lowerMapPairs (S : LSig) (rec : Expr → Option (Expr × LK)) (kk w : EK) :
     let y' ← atK (rec y) w.lk
     lowerMapPairs S rec kk w (.MapUpdated acc x' y') ps
 
+/-- The parameters `ps` of a quantifier of the input, under the names `xs`, at the instance `Θ`
+of the type parameters. -/
+def renameParams (Θ : List (Id × Ty)) : List Param → List Id → List Param
+  | .Param _ T :: ps, x :: xs => .Param x (tyAt Θ T) :: renameParams Θ ps xs
+  | _, _ => []
+
 /-- The lowering of the expression `e` of the input, with `n` fuel, where the variables are
 lowered as `Γ` says: what the query has in its place, and the kind of its values. A lambda is
 lowered to the constant that `lc` names for it, which the lambdas of `S` check. -/
@@ -997,6 +1003,19 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
             else none
           | none => none
       | none => none
+    | .Forall ps b =>
+      if S.urefs.isEmpty then
+        match primKs S.tenv ps (renameParams S.tenv ps (param_ids ps)) with
+        | some ks =>
+          (atK (lower S lc n (forallsCtx Γ (param_ids ps)
+              (param_ids (renameParams S.tenv ps (param_ids ps))) ks) b) (propK b)).map
+            fun b' => (.Forall (renameParams S.tenv ps (param_ids ps)) b', .any)
+        | none => none
+      else none
+    | .PropAssume p a => do
+      let p' ← atK (lower S lc n Γ p) (propK p)
+      let (a', k) ← lower S lc n Γ a
+      pure (.PropAssume p' a', k)
     | _ => none
 
 end Inox.Lowered

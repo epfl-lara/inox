@@ -1638,5 +1638,18 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
             · cases h
           · cases h
       · cases h
+    case Forall ps b =>
+      split at h
+      · next hnr =>
+        split at h
+        · next ks hks =>
+          obtain ⟨b', hb', h⟩ := Option.map_eq_some_iff.mp h
+          cases h
+          exact .forallQ (primKs_spec hks) (List.isEmpty_iff.mp hnr)
+            (atK_lowers (fun _ _ hr => ih hr) hb')
+        · cases h
+      · cases h
+    case PropAssume =>
+      obtain ⟨_, hp, _, _, ha, rfl, rfl⟩ := h; exact .propAssume (ihk hp) (ih ha)
 
 end Inox.Lowered

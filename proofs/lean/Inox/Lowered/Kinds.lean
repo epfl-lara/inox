@@ -2634,4 +2634,8 @@ theorem lksEqB_eq : ∀ {ks ks' : List LK}, lkEqB.lksEqB ks ks' = true → ks = 
   | [], _ :: _, h | _ :: _, [], h => by simp [lkEqB.lksEqB] at h
 end
 
+/-- The kind that an operand of a proposition is lowered at: any for a proposition, which its
+truth reads, and a primitive value for another expression, whose value is its truth. -/
+def propK (e : Expr) : LK := if Inox.FMono.propForm e = true then .any else .prim
+
 end Inox.Lowered
