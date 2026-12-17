@@ -155,8 +155,8 @@ theorem er2_map_take {n : Int} {xs xs' : List MapEntry} {d d' : Value} (hx : HM 
 omit hR
 
 /-- Eventually related results of an expression in two environments. -/
-abbrev EvH (O : Oracle) (P : Program) (n : Int) (e1 e2 : Env) (a : Expr) : Prop :=
-  ER2 (HV O P) (eval O P true n e1 a) (fun m => eval O P true m e2 a)
+abbrev EvH (O : Oracle) (P : Program) (gd : Bool) (n : Int) (e1 e2 : Env) (a : Expr) : Prop :=
+  ER2 (HV O P) (eval O P gd n e1 a) (fun m => eval O P gd m e2 a)
 
 /-- A function stuck on all but scalars gives the same result on related values. -/
 theorem strict_er2 {α : Type} (g : Value → Result α) (hg : ∀ a, scalar a = false → g a = .Stuck)
@@ -164,28 +164,28 @@ theorem strict_er2 {α : Type} (g : Value → Result α) (hg : ∀ a, scalar a =
   er2_const (hv_strict1 (fun _ => rfl) g hg h)
 
 section
-variable {n : Int} {e1 e2 : Env} {a : Expr}
+variable {gd : Bool} {n : Int} {e1 e2 : Env} {a : Expr}
 
-theorem er2_int (h : EvH O P n e1 e2 a) :
-    ER2 Eq (eval_int O P true n e1 a) (fun m => eval_int O P true m e2 a) := by
+theorem er2_int (h : EvH O P gd n e1 e2 a) :
+    ER2 Eq (eval_int O P gd n e1 a) (fun m => eval_int O P gd m e2 a) := by
   simp only [eval_int_bnd]
   exact er2_bnd h fun x y hxy => strict_er2 (fun v => match v with | .IntV i => .Ok i | _ => .Stuck)
     (by intro a h; cases a <;> simp_all [scalar]) hxy
 
-theorem er2_bool (h : EvH O P n e1 e2 a) :
-    ER2 Eq (eval_bool O P true n e1 a) (fun m => eval_bool O P true m e2 a) := by
+theorem er2_bool (h : EvH O P gd n e1 e2 a) :
+    ER2 Eq (eval_bool O P gd n e1 a) (fun m => eval_bool O P gd m e2 a) := by
   simp only [eval_bool_bnd]
   exact er2_bnd h fun x y hxy => strict_er2 (fun v => match v with | .BoolV b => .Ok b | _ => .Stuck)
     (by intro a h; cases a <;> simp_all [scalar]) hxy
 
-theorem er2_rm (h : EvH O P n e1 e2 a) :
-    ER2 Eq (eval_rm O P true n e1 a) (fun m => eval_rm O P true m e2 a) := by
+theorem er2_rm (h : EvH O P gd n e1 e2 a) :
+    ER2 Eq (eval_rm O P gd n e1 a) (fun m => eval_rm O P gd m e2 a) := by
   simp only [eval_rm_bnd]
   exact er2_bnd h fun x y hxy => strict_er2 (fun v => match v with | .RoundingModeV r => .Ok r | _ => .Stuck)
     (by intro a h; cases a <;> simp_all [scalar]) hxy
 
-theorem er2_string (h : EvH O P n e1 e2 a) :
-    ER2 Eq (eval_string O P true n e1 a) (fun m => eval_string O P true m e2 a) := by
+theorem er2_string (h : EvH O P gd n e1 e2 a) :
+    ER2 Eq (eval_string O P gd n e1 a) (fun m => eval_string O P gd m e2 a) := by
   simp only [eval_string_bnd]
   exact er2_bnd h fun x y hxy => strict_er2 (fun v => match v with | .StringV cs => .Ok cs | _ => .Stuck)
     (by intro a h; cases a <;> simp_all [scalar]) hxy
@@ -199,30 +199,30 @@ theorem er2_pass {x y : Value} (hxy : HV O P x y) (k : Nat) :
   · simp only [hk, if_true]; exact er2_const hxy
   · simp only [hk, if_false]; exact er2_const trivial
 
-theorem er2_set (h : EvH O P n e1 e2 a) :
-    ER2 (HV O P) (eval_set O P true n e1 a) (fun m => eval_set O P true m e2 a) := by
+theorem er2_set (h : EvH O P gd n e1 e2 a) :
+    ER2 (HV O P) (eval_set O P gd n e1 a) (fun m => eval_set O P gd m e2 a) := by
   simp only [eval_set_bnd]
   refine er2_bnd h fun x y hxy => ?_
   have := er2_pass hxy 11
   cases x <;> cases y <;> simp only [vkind] at this ⊢ <;> simpa using this
 
-theorem er2_bag (h : EvH O P n e1 e2 a) :
-    ER2 (HV O P) (eval_bag O P true n e1 a) (fun m => eval_bag O P true m e2 a) := by
+theorem er2_bag (h : EvH O P gd n e1 e2 a) :
+    ER2 (HV O P) (eval_bag O P gd n e1 a) (fun m => eval_bag O P gd m e2 a) := by
   simp only [eval_bag_bnd]
   refine er2_bnd h fun x y hxy => ?_
   have := er2_pass hxy 12
   cases x <;> cases y <;> simp only [vkind] at this ⊢ <;> simpa using this
 
-theorem er2_list : ∀ {es : List Expr}, (∀ a ∈ es, EvH O P n e1 e2 a) →
-    ER2 (HL O P) (eval_list O P true n e1 es) (fun m => eval_list O P true m e2 es)
+theorem er2_list : ∀ {es : List Expr}, (∀ a ∈ es, EvH O P gd n e1 e2 a) →
+    ER2 (HL O P) (eval_list O P gd n e1 es) (fun m => eval_list O P gd m e2 es)
   | [], _ => by simp only [eval_list_bnd]; exact er2_const HL.nil
   | a :: es, ih => by
     simp (config := {singlePass := true}) only [eval_list_bnd]
     exact er2_bnd (ih a (by simp)) fun x y hxy =>
       er2_bnd (er2_list fun b hb => ih b (by simp [hb])) fun xs ys hl => er2_const (HL.cons hxy hl)
 
-theorem er2_and : ∀ {es : List Expr}, (∀ a ∈ es, EvH O P n e1 e2 a) →
-    ER2 (HV O P) (eval_and O P true n e1 es) (fun m => eval_and O P true m e2 es)
+theorem er2_and : ∀ {es : List Expr}, (∀ a ∈ es, EvH O P gd n e1 e2 a) →
+    ER2 (HV O P) (eval_and O P gd n e1 es) (fun m => eval_and O P gd m e2 es)
   | [], _ => by simp only [eval_and_bnd]; exact er2_const (hv_refl _)
   | a :: es, ih => by
     simp (config := {singlePass := true}) only [eval_and_bnd]
@@ -231,8 +231,8 @@ theorem er2_and : ∀ {es : List Expr}, (∀ a ∈ es, EvH O P n e1 e2 a) →
     · simp only [hb, dite_true]; exact er2_and fun c hc => ih c (by simp [hc])
     · simp only [hb]; exact er2_const (hv_refl _)
 
-theorem er2_or : ∀ {es : List Expr}, (∀ a ∈ es, EvH O P n e1 e2 a) →
-    ER2 (HV O P) (eval_or O P true n e1 es) (fun m => eval_or O P true m e2 es)
+theorem er2_or : ∀ {es : List Expr}, (∀ a ∈ es, EvH O P gd n e1 e2 a) →
+    ER2 (HV O P) (eval_or O P gd n e1 es) (fun m => eval_or O P gd m e2 es)
   | [], _ => by simp only [eval_or_bnd]; exact er2_const (hv_refl _)
   | a :: es, ih => by
     simp (config := {singlePass := true}) only [eval_or_bnd]
@@ -243,10 +243,10 @@ theorem er2_or : ∀ {es : List Expr}, (∀ a ∈ es, EvH O P n e1 e2 a) →
 
 include hR in
 theorem er2_bag_entries : ∀ {es : List ExprPair} {acc acc' : List BagEntry},
-    (∀ k c, ExprPair.ExprPair k c ∈ es → EvH O P n e1 e2 k ∧ EvH O P n e1 e2 c) →
+    (∀ k c, ExprPair.ExprPair k c ∈ es → EvH O P gd n e1 e2 k ∧ EvH O P gd n e1 e2 c) →
     HB O P acc acc' →
-    ER2 (HB O P) (eval_bag_entries O P true n e1 acc es)
-      (fun m => eval_bag_entries O P true m e2 acc' es)
+    ER2 (HB O P) (eval_bag_entries O P gd n e1 acc es)
+      (fun m => eval_bag_entries O P gd m e2 acc' es)
   | [], _, _, _, ha => by simp only [eval_bag_entries_bnd]; exact er2_const ha
   | .ExprPair k c :: es, _, _, ih, ha => by
     simp (config := {singlePass := true}) only [eval_bag_entries_bnd]
@@ -257,10 +257,10 @@ theorem er2_bag_entries : ∀ {es : List ExprPair} {acc acc' : List BagEntry},
 
 include hR in
 theorem er2_map_entries : ∀ {es : List ExprPair} {acc acc' : List MapEntry},
-    (∀ k c, ExprPair.ExprPair k c ∈ es → EvH O P n e1 e2 k ∧ EvH O P n e1 e2 c) →
+    (∀ k c, ExprPair.ExprPair k c ∈ es → EvH O P gd n e1 e2 k ∧ EvH O P gd n e1 e2 c) →
     HM O P acc acc' →
-    ER2 (HM O P) (eval_map_entries O P true n e1 acc es)
-      (fun m => eval_map_entries O P true m e2 acc' es)
+    ER2 (HM O P) (eval_map_entries O P gd n e1 acc es)
+      (fun m => eval_map_entries O P gd m e2 acc' es)
   | [], _, _, _, ha => by simp only [eval_map_entries_bnd]; exact er2_const ha
   | .ExprPair k c :: es, _, _, ih, ha => by
     simp (config := {singlePass := true}) only [eval_map_entries_bnd]

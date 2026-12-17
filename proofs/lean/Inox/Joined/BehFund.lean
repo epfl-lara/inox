@@ -96,9 +96,9 @@ theorem hl_select (sel : Id) : ∀ (fs : List Param) {xs ys : List Value}, HL O 
 /-! ## Applications and calls -/
 
 /-- Evaluation keeps Howe's closure at the fuel `n`, in every pair of related environments. -/
-def HvEval (O : Oracle) (P : Program) (n : Int) : Prop :=
+def HvEval (O : Oracle) (P : Program) (gd : Bool) (n : Int) : Prop :=
   ∀ tys vs ws e, HE O P vs ws →
-    ER2 (HV O P) (eval O P true n (.Env tys vs) e) (fun m => eval O P true m (.Env tys ws) e)
+    ER2 (HV O P) (eval O P gd n (.Env tys vs) e) (fun m => eval O P gd m (.Env tys ws) e)
 
 theorem er2_shift {α β : Type} {R : α → β → Prop} {r : Result α} {G : Int → Result β}
     (h : ER2 R r G) : ER2 R r (fun m => G (m - 1)) := by
@@ -107,17 +107,17 @@ theorem er2_shift {α β : Type} {R : α → β → Prop} {r : Result α} {G : I
   exact ⟨N + 1, r', hr, fun m hm => hG _ (by omega)⟩
 
 /-- A run that eventually ends in a related result is matched by a bisimilar closure. -/
-theorem er2_bisim (hO : O.Sound) {r : Result Value} {u g : Value} {ys : List Value}
-    (h : ER2 (HV O P) r (fun m => apply O P true m u ys))
+theorem er2_bisim {gd : Bool} (hO : O.Sound) {r : Result Value} {u g : Value} {ys : List Value}
+    (h : ER2 (HV O P) r (fun m => apply O P gd m u ys))
     (hcu : ∃ ps b env, u = .ClosureV ps b env) (hcg : ∃ ps b env, g = .ClosureV ps b env)
-    (hb : Bisim O P u g) : ER2 (HV O P) r (fun m => apply O P true m g ys) := by
+    (hb : Bisim O P u g) : ER2 (HV O P) r (fun m => apply O P gd m g ys) := by
   intro hne
   obtain ⟨N, r', hr, hG⟩ := h hne
   have hs := bisim_step hb
   obtain ⟨ps, b, env, rfl⟩ := hcu
   obtain ⟨ps', b', env', rfl⟩ := hcg
   simp only [BStep] at hs
-  obtain ⟨h1, -, h3⟩ := hs ys
+  obtain ⟨h1, -, h3⟩ := hs gd ys
   cases r with
   | OutOfFuel => exact absurd rfl hne
   | Stuck =>
@@ -134,9 +134,9 @@ theorem er2_bisim (hO : O.Sound) {r : Result Value} {u g : Value} {ys : List Val
 
 /-- Applying related values to related arguments, given that evaluation one unit of fuel lower
 keeps Howe's closure. -/
-theorem hv_apply (hO : O.Sound) {n : Int} (hpred : 0 < n → HvEval O P (n - 1)) {f g : Value}
+theorem hv_apply {gd : Bool} (hO : O.Sound) {n : Int} (hpred : 0 < n → HvEval O P gd (n - 1)) {f g : Value}
     {xs ys : List Value} (hf : HV O P f g) (hl : HL O P xs ys) :
-    ER2 (HV O P) (apply O P true n f xs) (fun m => apply O P true m g ys) := by
+    ER2 (HV O P) (apply O P gd n f xs) (fun m => apply O P gd m g ys) := by
   cases f with
   | ClosureV ps b env =>
     cases env with
@@ -148,7 +148,7 @@ theorem hv_apply (hO : O.Sound) {n : Int} (hpred : 0 < n → HvEval O P (n - 1))
       · intro hne; simp [hn] at hne
       · simp only [hn, dite_false]
         refine er2_tail 1 (G' := fun m => bnd (bind_all (param_ids ps) ys) (fun bs =>
-          eval O P true (m - 1) (.Env tys (append_env bs ws)) b)) (fun m hm => by
+          eval O P gd (m - 1) (.Env tys (append_env bs ws)) b)) (fun m hm => by
             simp only [show ¬ m ≤ 0 by omega, dite_false]) ?_
         refine er2_bnd (er2_const (he_bind_all _ hl)) fun bs cs hbc => ?_
         exact er2_shift (hpred (by omega) tys _ _ b (he_append hbc hvw))
@@ -159,9 +159,9 @@ theorem hv_apply (hO : O.Sound) {n : Int} (hpred : 0 < n → HvEval O P (n - 1))
 theorem er2_refl {α : Type} (r : Result α) : ER2 Eq r (fun _ => r) :=
   er2_const (RR.refl (fun _ => rfl) r)
 
-theorem hv_call {n : Int} (hpred : 0 < n → HvEval O P (n - 1)) (f : Id) (tps : List Ty)
+theorem hv_call {gd : Bool} {n : Int} (hpred : 0 < n → HvEval O P gd (n - 1)) (f : Id) (tps : List Ty)
     (tenv : List TypeBinding) {xs ys : List Value} (hl : HL O P xs ys) :
-    ER2 (HV O P) (call O P true n f tps tenv xs) (fun m => call O P true m f tps tenv ys) := by
+    ER2 (HV O P) (call O P gd n f tps tenv xs) (fun m => call O P gd m f tps tenv ys) := by
   simp only [call_bnd]
   by_cases hn : n ≤ 0
   · intro hne; simp [hn] at hne
@@ -170,7 +170,7 @@ theorem hv_call {n : Int} (hpred : 0 < n → HvEval O P (n - 1)) (f : Id) (tps :
     | Program fs cs ss is eqs ft =>
       refine er2_tail 1 (G' := fun m => bnd (lookup_fun fs f) (fun fd => match fd with
         | .FunDef _ tparams params body => bnd (bind_all params ys) (fun bs =>
-          eval O (.Program fs cs ss is eqs ft) true (m - 1) (.Env (bind_types tparams tps tenv) bs)
+          eval O (.Program fs cs ss is eqs ft) gd (m - 1) (.Env (bind_types tparams tps tenv) bs)
             body))) (fun m hm => by simp only [show ¬ m ≤ 0 by omega, dite_false]) ?_
       refine er2_eq_bnd (er2_refl _) fun fd => ?_
       cases fd with
@@ -180,10 +180,10 @@ theorem hv_call {n : Int} (hpred : 0 < n → HvEval O P (n - 1)) (f : Id) (tps :
 
 theorem hv_hc {v w : Value} (h : HC O P v w) : HV O P v w := .mk h (bisim_refl _)
 
-theorem hv_construct {n : Int} (hpred : 0 < n → HvEval O P (n - 1)) {tys : List TypeBinding}
+theorem hv_construct {gd : Bool} {n : Int} (hpred : 0 < n → HvEval O P gd (n - 1)) {tys : List TypeBinding}
     {e1 e2 : Env} (h1 : env_types e1 = tys) (h2 : env_types e2 = tys) (c : Id) (tps : List Ty)
     {xs ys : List Value} (hl : HL O P xs ys) :
-    ER2 (HV O P) (construct O P true n e1 c tps xs) (fun m => construct O P true m e2 c tps ys) := by
+    ER2 (HV O P) (construct O P gd n e1 c tps xs) (fun m => construct O P gd m e2 c tps ys) := by
   simp only [construct_bnd, h1, h2]
   have hadt := hv_hc (O := O) (P := P) (HC.adt (c := c)
     (t := erase_all (O.resolve_all tys tps)) hl)

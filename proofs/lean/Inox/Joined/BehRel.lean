@@ -69,8 +69,8 @@ def BStep (O : Oracle) (P : Program) (S : Value → Value → Prop) : Value → 
   | .MapV k t xs a, .MapV k' t' ys b => k = k' ∧ t = t' ∧ MapRel S xs ys ∧ S a b
   | .PropV e (.Env tys vs), .PropV e' (.Env tys' ws) => e = e' ∧ tys = tys' ∧ BindRel S vs ws
   | .ClosureV ps b env, .ClosureV ps' b' env' =>
-      ∀ xs, Alike S (fun n => apply O P true n (.ClosureV ps b env) xs)
-        (fun n => apply O P true n (.ClosureV ps' b' env') xs)
+      ∀ gd xs, Alike S (fun n => apply O P gd n (.ClosureV ps b env) xs)
+        (fun n => apply O P gd n (.ClosureV ps' b' env') xs)
   | v, w => v = w ∧ scalarV v = true
 
 /-- `S` is a bisimulation: every pair it relates is a step of `S`. -/
@@ -124,7 +124,7 @@ theorem bstep_mono {S S' : Value → Value → Prop} (h : ∀ a b, S a b → S' 
     | exact ⟨hs.1, bagRel_mono h hs.2⟩
     | exact ⟨hs.1, hs.2.1, mapRel_mono h hs.2.2.1, h _ _ hs.2.2.2⟩
     | exact ⟨hs.1, hs.2.1, bindRel_mono h hs.2.2⟩
-    | exact fun xs => alike_mono h (hs xs)
+    | exact fun gd xs => alike_mono h (hs gd xs)
 
 /-- Bisimilarity is a bisimulation. -/
 theorem bisim_isBisim : IsBisim O P (Bisim O P) := by
@@ -165,7 +165,7 @@ theorem eq_isBisim : IsBisim O P (· = ·) := by
   | BagV t xs => exact ⟨rfl, bagRel_refl hr xs⟩
   | MapV k t xs a => exact ⟨rfl, rfl, mapRel_refl hr xs, rfl⟩
   | PropV e env => cases env with | Env tys vs => exact ⟨rfl, rfl, bindRel_refl hr vs⟩
-  | ClosureV ps b env => exact fun xs => alike_refl _
+  | ClosureV ps b env => exact fun _ _ => alike_refl _
   | _ => exact ⟨rfl, rfl⟩
 
 theorem bisim_refl (v : Value) : Bisim O P v v := ⟨_, eq_isBisim, rfl⟩
@@ -207,7 +207,7 @@ theorem isBisim_symm {S : Value → Value → Prop} (hS : IsBisim O P S) :
     | exact ⟨hs.1.symm, bagRel_symm hs.2⟩
     | exact ⟨hs.1.symm, hs.2.1.symm, mapRel_symm hs.2.2.1, hs.2.2.2⟩
     | exact ⟨hs.1.symm, hs.2.1.symm, bindRel_symm hs.2.2⟩
-    | exact fun xs => alike_symm (hs xs)
+    | exact fun gd xs => alike_symm (hs gd xs)
     | exact ⟨hs.1.symm, hs.1 ▸ hs.2⟩
     | simp_all
     | (obtain ⟨h1, h2⟩ := hs; subst h1; exact ⟨rfl, h2⟩)
@@ -282,7 +282,8 @@ theorem isBisim_comp {S T : Value → Value → Prop} (hS : IsBisim O P S) (hT :
     | exact ⟨h1.1.trans h2.1, h1.2.1.trans h2.2.1, mapRel_comp h1.2.2.1 h2.2.2.1,
         _, h1.2.2.2, h2.2.2.2⟩
     | exact ⟨h1.1.trans h2.1, h1.2.1.trans h2.2.1, bindRel_comp h1.2.2 h2.2.2⟩
-    | exact fun xs => alike_comp (h1 xs) (h2 xs)
+    | exact fun gd xs => alike_comp (h1 gd xs) (h2 gd xs)
+    | exact ⟨fun xs => alike_comp (h1.1 xs) (h2.1 xs), fun xs => alike_comp (h1.2 xs) (h2.2 xs)⟩
 
 theorem bisim_trans {u v w : Value} (h1 : Bisim O P u v) (h2 : Bisim O P v w) :
     Bisim O P u w := by

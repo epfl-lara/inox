@@ -22,16 +22,16 @@ macro "hv_fill" : tactic => `(tactic| first
 
 variable {O : Oracle} {P : Program}
 
-theorem hv_step_s (hO : O.Sound) (hR : HResp O P) {n : Int}
-    (hpred : 0 < n → HvEval O P (n - 1)) :
+theorem hv_step_s {gd : Bool} (hO : O.Sound) (hR : HResp O P) {n : Int}
+    (hpred : 0 < n → HvEval O P gd (n - 1)) :
     ∀ s, ∀ e : Expr, sizeOf e < s → ∀ tys vs ws, HE O P vs ws →
-      EvH O P n (.Env tys vs) (.Env tys ws) e := by
+      EvH O P gd n (.Env tys vs) (.Env tys ws) e := by
   intro s
   induction s with
   | zero => intro e hs; omega
   | succ s ih =>
     intro e hs tys vs ws hE
-    have IH : ∀ a, sizeOf a < s → EvH O P n (.Env tys vs) (.Env tys ws) a :=
+    have IH : ∀ a, sizeOf a < s → EvH O P gd n (.Env tys vs) (.Env tys ws) a :=
       fun a ha => ih a ha tys vs ws hE
     cases e <;> (try simp at hs)
     case Assume => apply hv_case_Assume <;> hv_fill
@@ -149,24 +149,24 @@ theorem hv_step_s (hO : O.Sound) (hR : HResp O P) {n : Int}
     case ExtElementOfSet => apply hv_case_ExtElementOfSet <;> hv_fill
     case ExtSubsetOf => apply hv_case_ExtSubsetOf <;> hv_fill
 
-theorem hv_step (hO : O.Sound) (hR : HResp O P) {n : Int}
-    (hpred : 0 < n → HvEval O P (n - 1)) : HvEval O P n :=
+theorem hv_step {gd : Bool} (hO : O.Sound) (hR : HResp O P) {n : Int}
+    (hpred : 0 < n → HvEval O P gd (n - 1)) : HvEval O P gd n :=
   fun tys vs ws e hE => hv_step_s hO hR hpred _ e (Nat.lt_succ_self _) tys vs ws hE
 
-theorem hv_eval_k (hO : O.Sound) (hR : HResp O P) :
-    ∀ (k : Nat) (n : Int), n.toNat ≤ k → HvEval O P n
+theorem hv_eval_k {gd : Bool} (hO : O.Sound) (hR : HResp O P) :
+    ∀ (k : Nat) (n : Int), n.toNat ≤ k → HvEval O P gd n
   | 0, _, _ => hv_step hO hR fun h => absurd h (by omega)
   | k + 1, n, _ => hv_step hO hR fun _ => hv_eval_k hO hR k (n - 1) (by omega)
 
 /-- Evaluation keeps Howe's closure: environments related by it give eventually related results,
 where the oracle answers alike on related values (`HResp`). -/
-theorem hv_eval (hO : O.Sound) (hR : HResp O P) (n : Int) : HvEval O P n :=
+theorem hv_eval {gd : Bool} (hO : O.Sound) (hR : HResp O P) (n : Int) : HvEval O P gd n :=
   hv_eval_k hO hR _ n (Nat.le_refl _)
 
 /-- Related closures, applied to related arguments, give eventually related results. -/
-theorem hv_apply_all (hO : O.Sound) (hR : HResp O P) (n : Int) {f g : Value}
+theorem hv_apply_all {gd : Bool} (hO : O.Sound) (hR : HResp O P) (n : Int) {f g : Value}
     {xs ys : List Value} (hf : HV O P f g) (hl : HL O P xs ys) :
-    ER2 (HV O P) (apply O P true n f xs) (fun m => apply O P true m g ys) :=
+    ER2 (HV O P) (apply O P gd n f xs) (fun m => apply O P gd m g ys) :=
   hv_apply hO (fun _ => hv_eval hO hR (n - 1)) hf hl
 
 end Inox.Joined

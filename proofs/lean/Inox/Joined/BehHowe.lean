@@ -259,8 +259,8 @@ section
 variable (hO : O.Sound) (hR : HResp O P)
 include hO hR
 
-theorem hv_fwd {f g : Value} (h : HV O P f g) (xs : List Value) :
-    Fwd (HS O P) (fun n => apply O P true n f xs) (fun m => apply O P true m g xs) := by
+theorem hv_fwd {gd : Bool} {f g : Value} (h : HV O P f g) (xs : List Value) :
+    Fwd (HS O P) (fun n => apply O P gd n f xs) (fun m => apply O P gd m g xs) := by
   refine ⟨fun n r e => ?_, fun ⟨n, e⟩ => ?_⟩ <;> dsimp only at e ⊢
   · obtain ⟨N, r', hr, hG⟩ := hv_apply_all hO hR n h (hl_refl xs) (by rw [e]; simp)
     rw [e] at hr
@@ -271,12 +271,12 @@ theorem hv_fwd {f g : Value} (h : HV O P f g) (xs : List Value) :
     cases r' <;> simp only [RR] at hr
     exact ⟨N, hG N (Int.le_refl _)⟩
 
-theorem hs_fwd {f g : Value} (h : HS O P f g) (xs : List Value) :
-    Fwd (HS O P) (fun n => apply O P true n f xs) (fun m => apply O P true m g xs) := by
+theorem hs_fwd {gd : Bool} {f g : Value} (h : HS O P f g) (xs : List Value) :
+    Fwd (HS O P) (fun n => apply O P gd n f xs) (fun m => apply O P gd m g xs) := by
   induction h with
-  | single h => exact hv_fwd hO hR h xs
+  | single h => exact hv_fwd (gd := gd) hO hR h xs
   | tail _ h ih =>
-    have k := hv_fwd hO hR h xs
+    have k := hv_fwd (gd := gd) hO hR h xs
     refine ⟨fun n r e => ?_, fun hs => k.2 (ih.2 hs)⟩
     obtain ⟨m, r', e', hr⟩ := ih.1 n r e
     obtain ⟨m', r'', e'', hr'⟩ := k.1 m r' e'
@@ -314,9 +314,9 @@ theorem hs_isBisim : IsBisim O P (HS O P) := by
     | Env tys vs => obtain ⟨ws, rfl, hl⟩ := hs_prop h; exact ⟨rfl, rfl, hl⟩
   | ClosureV ps b env =>
     obtain ⟨ps', b', env', rfl⟩ := hs_closure h ⟨_, _, _, rfl⟩
-    intro xs
-    have k1 := hs_fwd hO hR h xs
-    have k2 := hs_fwd hO hR h.symm xs
+    intro gd xs
+    have k1 := hs_fwd (gd := gd) hO hR h xs
+    have k2 := hs_fwd (gd := gd) hO hR h.symm xs
     refine ⟨fun n r e => ?_, fun m r' e => ?_, ⟨k1.2, k2.2⟩⟩
     · obtain ⟨m, r', e', hr⟩ := k1.1 n r e; exact ⟨m, r', e', hr⟩
     · obtain ⟨n, r, e', hr⟩ := k2.1 m r' e; exact ⟨n, r, e', hr.symm⟩
@@ -347,16 +347,16 @@ theorem er2_hv_bisim (hO : O.Sound) (hR : HResp O P) {r : Result Value} {G : Int
 
 /-- Bisimilarity is a congruence for evaluation: bisimilar environments give eventually bisimilar
 results. -/
-theorem bisim_eval (n : Int) (tys : List TypeBinding) {vs ws : List Binding}
+theorem bisim_eval (gd : Bool) (n : Int) (tys : List TypeBinding) {vs ws : List Binding}
     (h : BindRel (Bisim O P) vs ws) (e : Expr) :
-    ER2 (Bisim O P) (eval O P true n (.Env tys vs) e) (fun m => eval O P true m (.Env tys ws) e) :=
+    ER2 (Bisim O P) (eval O P gd n (.Env tys vs) e) (fun m => eval O P gd m (.Env tys ws) e) :=
   er2_hv_bisim hO hR (hv_eval hO hR n tys vs ws e (he_of_bisim h))
 
 /-- Bisimilarity is a congruence for application: bisimilar closures on bisimilar arguments give
 eventually bisimilar results. -/
-theorem bisim_apply (n : Int) {f g : Value} {xs ys : List Value} (hf : Bisim O P f g)
+theorem bisim_apply (gd : Bool) (n : Int) {f g : Value} {xs ys : List Value} (hf : Bisim O P f g)
     (hl : LRel (Bisim O P) xs ys) :
-    ER2 (Bisim O P) (apply O P true n f xs) (fun m => apply O P true m g ys) :=
+    ER2 (Bisim O P) (apply O P gd n f xs) (fun m => apply O P gd m g ys) :=
   er2_hv_bisim hO hR (hv_apply_all hO hR n (hv_of_bisim hf) (hl_of_bisim hl))
 
 end
