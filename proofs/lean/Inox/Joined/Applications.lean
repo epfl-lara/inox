@@ -6315,13 +6315,21 @@ theorem setForall_members {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.Ty
     · cases hi
     · cases hi
 
+open Eo SmtEval Smtm in
+/-- The typings of the variables of the query that the link gives a typing symbol
+(`Link.typedVars`), as clauses (`Inox.Rules.typedVarClauses`): each is true in the models whose
+graph interprets the typing symbols by the typings of the program. -/
+def typedVarsX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
+  Inox.Rules.typedVarClauses (dataOf r) (sigsR r)
+    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (L.typedVars R)
+
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend in
 /-- The facts that the check doesn't cover hold in the models that agree with the evaluation of
 the values that a solution of the input is lowered to, in the graph of the function values of the
 input, for a matching of names that the check holds of: a trusted assumption, which holds where
 the check covers every fact. The values are those at which the base clauses hold whatever the
 values of `cxVars` (`SkolemsFree`). -/
-def InputTrusted (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) : Prop :=
+def InputTrustedWith (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) (X : List SmtTerm) : Prop :=
   let cd : Ty → Value → Int := fun _ => lamCode O R.program
   ∀ L, linkCheckAt R r L = true → ∀ bs,
     SkolemsFree (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0) R r L0 bs →
@@ -6329,21 +6337,25 @@ def InputTrusted (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) : Prop
     FactsHoldExcept (Inox.Rules.RulesGood (appGraph cd O R L (codesT cd) (dataOf r)) O
       (linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r)
     (Inox.Rules.coveredMix r (reachedCoveredT r (L0.refinements R) (resultRefsOf R r L0) L0.fnT.isEmpty (appRefsOf R r L0)
-      [] [] (witFlag R r L0)))
+      [] [] (witFlag R r L0) X))
     (extend r.base r.fresh) r.facts
+
+/-- `InputTrustedWith`, with the typings of the variables of the query (`typedVarsX`). -/
+abbrev InputTrusted (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) : Prop :=
+  InputTrustedWith O R r L0 (typedVarsX R r L0)
 
 theorem inputTrusted_of_trusted {O : Oracle} {R : InputRead} {r : TermSteps} {L0 : Link}
     (h : ∀ L, linkCheckAt R r L = true → TrustedFacts (appGraph (fun _ => lamCode O R.program) O R L (codesT fun _ => lamCode O R.program) (dataOf r)) O
       (linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
       (Inox.Rules.coveredMix r (reachedCoveredT r (L0.refinements R) (resultRefsOf R r L0) L0.fnT.isEmpty (appRefsOf R r L0)
-        [] [] (witFlag R r L0)))) :
+        [] [] (witFlag R r L0) (typedVarsX R r L0)))) :
     InputTrusted O R r L0 :=
   fun L hL bs _ _ => h L hL bs
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend in
 /-- `InputTrusted` without the `L0.fnT.isEmpty` gate: `reachedCoveredT` runs unconditionally with
 `typed := true`, backed by `NonFunTyped` on all non-function query variables. -/
-def InputTrustedTyped (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) : Prop :=
+def InputTrustedTypedWith (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) (X : List SmtTerm) : Prop :=
   let cd : Ty → Value → Int := fun _ => lamCode O R.program
   ∀ L, linkCheckAt R r L = true → ∀ bs,
     SkolemsFree (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0) R r L0 bs →
@@ -6351,14 +6363,18 @@ def InputTrustedTyped (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) :
     FactsHoldExcept (Inox.Rules.RulesGood (appGraph cd O R L (codesT cd) (dataOf r)) O
       (linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r)
     (Inox.Rules.coveredMix r (reachedCoveredT r (L0.refinements R) (resultRefsOf R r L0) true (appRefsOf R r L0)
-      [] [] (witFlag R r L0)))
+      [] [] (witFlag R r L0) X))
     (extend r.base r.fresh) r.facts
+
+/-- `InputTrustedTypedWith`, with the typings of the variables of the query (`typedVarsX`). -/
+abbrev InputTrustedTyped (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) : Prop :=
+  InputTrustedTypedWith O R r L0 (typedVarsX R r L0)
 
 theorem inputTrustedTyped_of_trusted {O : Oracle} {R : InputRead} {r : TermSteps} {L0 : Link}
     (h : ∀ L, linkCheckAt R r L = true → TrustedFacts (appGraph (fun _ => lamCode O R.program) O R L (codesT fun _ => lamCode O R.program) (dataOf r)) O
       (linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
       (Inox.Rules.coveredMix r (reachedCoveredT r (L0.refinements R) (resultRefsOf R r L0) true (appRefsOf R r L0)
-        [] [] (witFlag R r L0)))) :
+        [] [] (witFlag R r L0) (typedVarsX R r L0)))) :
     InputTrustedTyped O R r L0 :=
   fun L hL bs _ _ => h L hL bs
 /-- The environment of the variables of the query, whose values are `g`, is related to that of the
@@ -7313,13 +7329,14 @@ theorem qdOf_wf {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L L
   exact has_type_wf_r hO hD hsd hPD hpu (sizeOf v + 1) v _ env (Nat.lt_succ_self _) rfl
     (by simp only [FragTy]; exact hf)
 
+open Eo SmtEval Smtm in
 /-- A model of the query that a solution of the input gives, through the link `L0`: the
 graph `G` of the functions that no equation defines and the values `vs` of the variables of the
 query, which make it true (`SolutionQ`), with what the script half asks of them
 (`no_solutionQ_of_reachedTrAt`): the functions are of their types and refinements, the
 applications and witnesses that the query names are of their values, and the facts that the check
 doesn't cover hold. -/
-def LinkModel (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) (G : Graph)
+def LinkModelWith (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) (X : List SmtTerm) (G : Graph)
     (vs : List Value) : Prop :=
   (∀ e ∈ r.equations, G (sigOf e).name = none) ∧
   FreeOk G O (linkProgram R r L0) (dataOf r) (sigsR r) (freeSigs r) ∧
@@ -7333,13 +7350,22 @@ def LinkModel (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) (G : Grap
   (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs → witFlag R r L0 = true →
     WitsV G O (linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r) ∧
   (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+    ∀ M, Agrees G O (linkProgram R r L0) (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
+    ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true) ∧
+  (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
     FactsHoldExcept (Inox.Rules.RulesGood G O (linkProgram R r L0)
       (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r)
       (Inox.Rules.coveredMix r (reachedCoveredT r (L0.refinements R) (resultRefsOf R r L0)
-        L0.fnT.isEmpty (appRefsOf R r L0) [] [] (witFlag R r L0)))
+        L0.fnT.isEmpty (appRefsOf R r L0) [] [] (witFlag R r L0) X))
       (Inox.Extend.extend r.base r.fresh) r.facts) ∧
   SolutionQ G O (linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (queryOf r.tuples (appIds r) r.query) vs
+
+/-- `LinkModelWith`, with the typings of the variables of the query (`typedVarsX`). -/
+abbrev LinkModel (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) (G : Graph)
+    (vs : List Value) : Prop :=
+  LinkModelWith O R r L0 (typedVarsX R r L0) G vs
 
 /-- The base of `LinkModel`, without trusting the facts that the check doesn't cover: the
 graph `G` is that of a link `L` that `linkCheckAt` accepts, and at the values `bs` of the
@@ -7377,9 +7403,10 @@ def NonFunTyped (O : Oracle) (P : Program) (Γ : List (Id × Ty)) (vs : List Val
   List.Forall₂ (fun v T => (∀ As B, T ≠ .FunctionType As B) →
     O.DetC QEquiv.SQ (.has_type P (Env.Env [] []) v T) true) vs (Γ.map Prod.snd)
 
+open Eo SmtEval Smtm in
 /-- `LinkModel`, without the `L0.fnT.isEmpty` gate: every non-function query variable is
 unconditionally typed (`NonFunTyped`), and `reachedCoveredT` runs with `typed := true`. -/
-def LinkModelTyped (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) (G : Graph)
+def LinkModelTypedWith (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) (X : List SmtTerm) (G : Graph)
     (vs : List Value) : Prop :=
   (∀ e ∈ r.equations, G (sigOf e).name = none) ∧
   FreeOk G O (linkProgram R r L0) (dataOf r) (sigsR r) (freeSigs r) ∧
@@ -7391,13 +7418,22 @@ def LinkModelTyped (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) (G :
   (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs → witFlag R r L0 = true →
     WitsV G O (linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r) ∧
   (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+    ∀ M, Agrees G O (linkProgram R r L0) (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
+    ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true) ∧
+  (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
     FactsHoldExcept (Inox.Rules.RulesGood G O (linkProgram R r L0)
       (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r)
       (Inox.Rules.coveredMix r (reachedCoveredT r (L0.refinements R) (resultRefsOf R r L0)
-        true (appRefsOf R r L0) [] [] (witFlag R r L0)))
+        true (appRefsOf R r L0) [] [] (witFlag R r L0) X))
       (Inox.Extend.extend r.base r.fresh) r.facts) ∧
   SolutionQ G O (linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (queryOf r.tuples (appIds r) r.query) vs
+
+/-- `LinkModelTypedWith`, with the typings of the variables of the query (`typedVarsX`). -/
+abbrev LinkModelTyped (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) (G : Graph)
+    (vs : List Value) : Prop :=
+  LinkModelTypedWith O R r L0 (typedVarsX R r L0) G vs
 
 /-- The base of `LinkModelTyped`, without trusting uncovered facts and without the
 `L0.fnT.isEmpty` gate: every non-function query variable satisfies `NonFunTyped`. -/
@@ -10062,34 +10098,36 @@ theorem input_link_model {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp
     (hty : Inox.Extend.LogosTyping) {r : TermSteps} (hsrc : sourceCheck r = true)
     {R : InputRead} {L0 : Link}
     (hplain : plainCheck r = true)
-    (htrustF : InputTrusted O R r L0)
+    {X : List Smtm.SmtTerm} (htrustF : InputTrustedWith O R r L0 X) (hX : X ⊆ typedVarsX R r L0)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
     (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0)) :
-    ∀ vs, InputSolution O R vs → ∃ G vs', LinkModel O R r L0 G vs' := by
+    ∀ vs, InputSolution O R vs → ∃ G vs', LinkModelWith O R r L0 X G vs' := by
   intro vs hsol
-  obtain ⟨_, vs', hG, hU, hRr, hNA, hT, hRa, hWv, ⟨L, hlinkL, rfl, -⟩, hSS, hS⟩ :=
+  obtain ⟨_, vs', hG, hU, hRr, hNA, hT, hRa, hWv, ⟨L, hlinkL, rfl, hTysG, hTVs⟩, hSS, hS⟩ :=
     input_link_model_base hO hEC hRsp hty hsrc hplain hlink htyped hft hfnT hinst hit hTW hTQ vs hsol
-  exact ⟨_, vs', hG, hU, hRr, hNA, hT, hRa, hWv, fun bs hbs =>
-    htrustF L hlinkL bs (hSS bs hbs).1 (hSS bs hbs).2, hS⟩
+  exact ⟨_, vs', hG, hU, hRr, hNA, hT, hRa, hWv,
+    fun bs hbs M hM c hc => Inox.Rules.typedVarClauses_hold hTysG (hTVs bs hbs) (hM.1 1) hM.2.1 c (hX hc),
+    fun bs hbs => htrustF L hlinkL bs (hSS bs hbs).1 (hSS bs hbs).2, hS⟩
 
 /-- `input_link_model`, yielding `LinkModelTyped` under `InputTrustedTyped` (no `L0.fnT.isEmpty` gate). -/
 theorem input_link_model_typed {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
     (hty : Inox.Extend.LogosTyping) {r : TermSteps} (hsrc : sourceCheck r = true)
     {R : InputRead} {L0 : Link}
     (hplain : plainCheck r = true)
-    (htrustF : InputTrustedTyped O R r L0)
+    {X : List Smtm.SmtTerm} (htrustF : InputTrustedTypedWith O R r L0 X) (hX : X ⊆ typedVarsX R r L0)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
     (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0)) :
-    ∀ vs, InputSolution O R vs → ∃ G vs', LinkModelTyped O R r L0 G vs' := by
+    ∀ vs, InputSolution O R vs → ∃ G vs', LinkModelTypedWith O R r L0 X G vs' := by
   intro vs hsol
-  obtain ⟨_, vs', hG, hU, hRr, hNA, hT, hRa, hWv, ⟨L, hlinkL, rfl, -⟩, hSS, hS⟩ :=
+  obtain ⟨_, vs', hG, hU, hRr, hNA, hT, hRa, hWv, ⟨L, hlinkL, rfl, hTysG, hTVs⟩, hSS, hS⟩ :=
     input_link_model_base_typed hO hEC hRsp hty hsrc hplain hlink htyped hft hfnT hinst hit hTW hTQ vs hsol
-  exact ⟨_, vs', hG, hU, hRr, hNA, hT, hRa, hWv, fun bs hbs =>
-    htrustF L hlinkL bs (hSS bs hbs).1 (hSS bs hbs).2, hS⟩
+  exact ⟨_, vs', hG, hU, hRr, hNA, hT, hRa, hWv,
+    fun bs hbs M hM c hc => Inox.Rules.typedVarClauses_hold hTysG (hTVs bs hbs) (hM.1 1) hM.2.1 c (hX hc),
+    fun bs hbs => htrustF L hlinkL bs (hSS bs hbs).1 (hSS bs hbs).2, hS⟩
 
 /-- Where the query is the lowering of the input (`lowerCheck`), the link check holds: the
 conjunct that `lowerOk` accepts is one of the ways of `qArms`. -/
@@ -10123,7 +10161,7 @@ theorem lower_solution {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp :
     (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0)) :
     ∀ vs, InputSolution O R vs → ∃ G vs', LinkModel O R r L0 G vs' :=
-  input_link_model hO hEC hRsp hty hsrc hplain htrustF (lowerCheck_linkCheck hlow) htyped hft hfnT
+  input_link_model hO hEC hRsp hty hsrc hplain htrustF (List.Subset.refl _) (lowerCheck_linkCheck hlow) htyped hft hfnT
     hinst hit hTW hTQ
 
 /-- `lower_solution`, yielding `LinkModelTyped` under `InputTrustedTyped` (no `L0.fnT.isEmpty` gate). -/
@@ -10137,7 +10175,7 @@ theorem lower_solution_typed {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (
     (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0)) :
     ∀ vs, InputSolution O R vs → ∃ G vs', LinkModelTyped O R r L0 G vs' :=
-  input_link_model_typed hO hEC hRsp hty hsrc hplain htrustF (lowerCheck_linkCheck hlow) htyped hft hfnT
+  input_link_model_typed hO hEC hRsp hty hsrc hplain htrustF (List.Subset.refl _) (lowerCheck_linkCheck hlow) htyped hft hfnT
     hinst hit hTW hTQ
 
 /-- `no_input_solution_at`, where the facts that the check doesn't cover are trusted
@@ -10151,20 +10189,24 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
     {R : InputRead} {L0 : Link}
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
     (hplain : plainCheck r = true)
-    (htrustF : InputTrusted O R r L0)
+    {X : List Smtm.SmtTerm} (htrustF : InputTrustedWith O R r L0 X) (hX : X ⊆ typedVarsX R r L0)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
     (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0)) :
     ∀ vs, ¬ InputSolution O R vs := by
   intro vs hsol
-  obtain ⟨G, vs', hG, hU, hRr, hNA, hT, hRa, hWv, hF, hS⟩ :=
-    input_link_model hO hEC hRsp hty hsrc hplain htrustF hlink
+  obtain ⟨G, vs', hG, hU, hRr, hNA, hT, hRa, hWv, hXs, hF, hS⟩ :=
+    input_link_model hO hEC hRsp hty hsrc hplain htrustF hX hlink
       htyped hft hfnT hinst hit hTW hTQ vs hsol
-  exact no_solutionQ_of_reachedTrAt (Rf := L0.refinements R) (Rr := resultRefsOf R r L0)
-    (typed := L0.fnT.isEmpty) (Ra := appRefsOf R r L0) (Ls := []) (wit := witFlag R r L0) sound hO
-    hTQ hty hAccept hr hcheck htrust hsrc hapart (by simp [propsOk, hplain]) hG hU hRr hNA vs' hT hRa
-    (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h) hWv hF hS
+  exact no_solutionQ_of_reachedTrAtL_nfX (Rf := L0.refinements R) (Rr := resultRefsOf R r L0)
+    (typed := L0.fnT.isEmpty) (Ra := appRefsOf R r L0) (Ls := []) (Lc := []) (wit := witFlag R r L0)
+    (X := X) sound hO
+    hTQ hty hAccept hr hcheck htrust hsrc hapart (by simp [propsOk, hplain]) hG hU hRr hNA
+    (fun h => (h (by simp [lamEqClauses])).elim) codesFresh_nil vs'
+    (fun ht => (hT ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) hRa
+    (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
+    (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h) hWv hXs hF hS
 
 /-- `no_input_solution_atTr`, without the `L0.fnT.isEmpty` gate: composes `input_link_model_typed`
 with `no_solutionQ_of_reachedTrAt_nf` at `typed := true`. -/
@@ -10176,21 +10218,24 @@ theorem no_input_solution_atTr_typed {O : Oracle} (sound : LogosSound) (hO : O.S
     {R : InputRead} {L0 : Link}
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
     (hplain : plainCheck r = true)
-    (htrustF : InputTrustedTyped O R r L0)
+    {X : List Smtm.SmtTerm} (htrustF : InputTrustedTypedWith O R r L0 X) (hX : X ⊆ typedVarsX R r L0)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
     (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0)) :
     ∀ vs, ¬ InputSolution O R vs := by
   intro vs hsol
-  obtain ⟨G, vs', hG, hU, hRr, hNA, hT, hRa, hWv, hF, hS⟩ :=
-    input_link_model_typed hO hEC hRsp hty hsrc hplain htrustF hlink
+  obtain ⟨G, vs', hG, hU, hRr, hNA, hT, hRa, hWv, hXs, hF, hS⟩ :=
+    input_link_model_typed hO hEC hRsp hty hsrc hplain htrustF hX hlink
       htyped hft hfnT hinst hit hTW hTQ vs hsol
-  exact no_solutionQ_of_reachedTrAt_nf (Rf := L0.refinements R) (Rr := resultRefsOf R r L0)
-    (typed := true) (Ra := appRefsOf R r L0) (Ls := []) (wit := witFlag R r L0) sound hO
-    hTQ hty hAccept hr hcheck htrust hsrc hapart (by simp [propsOk, hplain]) hG hU hRr hNA vs'
+  exact no_solutionQ_of_reachedTrAtL_nfX (Rf := L0.refinements R) (Rr := resultRefsOf R r L0)
+    (typed := true) (Ra := appRefsOf R r L0) (Ls := []) (Lc := []) (wit := witFlag R r L0)
+    (X := X) sound hO
+    hTQ hty hAccept hr hcheck htrust hsrc hapart (by simp [propsOk, hplain]) hG hU hRr hNA
+    (fun h => (h (by simp [lamEqClauses])).elim) codesFresh_nil vs'
     (fun _ => hT) hRa
-    (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h) hWv hF hS
+    (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
+    (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h) hWv hXs hF hS
 
 section Interps
 variable (R : InputRead) (is : List Interpretation)
@@ -10277,7 +10322,8 @@ theorem no_input_solution_at {O : Oracle} (sound : LogosSound) (hO : O.Sound) (h
     ∀ vs, ¬ InputSolution O R vs := by
   simp only [reachedCheckU, Bool.and_eq_true] at hreached
   exact no_input_solution_atTr sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc hreached.1.1 hplain
-    (fun _ _ _ _ _ => factsHoldExcept_of_all (Inox.Rules.all_coveredMix hreached.2)) hlink htyped hft hfnT hinst hit hTW hTQ
+    (X := []) (fun _ _ _ _ _ => factsHoldExcept_of_all (Inox.Rules.all_coveredMix hreached.2)) (List.nil_subset _)
+    hlink htyped hft hfnT hinst hit hTW hTQ
 
 /-- `no_input_solution_at`, without the `L0.fnT.isEmpty` gate (`reachedCheckU ... true ...`). -/
 theorem no_input_solution_at_typed {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
@@ -10295,7 +10341,8 @@ theorem no_input_solution_at_typed {O : Oracle} (sound : LogosSound) (hO : O.Sou
     ∀ vs, ¬ InputSolution O R vs := by
   simp only [reachedCheckU, Bool.and_eq_true] at hreached
   exact no_input_solution_atTr_typed sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc hreached.1.1 hplain
-    (fun _ _ _ _ _ => factsHoldExcept_of_all (Inox.Rules.all_coveredMix hreached.2)) hlink htyped hft hfnT hinst hit hTW hTQ
+    (X := []) (fun _ _ _ _ _ => factsHoldExcept_of_all (Inox.Rules.all_coveredMix hreached.2)) (List.nil_subset _)
+    hlink htyped hft hfnT hinst hit hTW hTQ
 
 /-- The input has no solution: where the theorem of `no_solution_of_reachedR` holds of a
 certificate, with the refinements of the fields of the input, and its input is lowered to the
@@ -10398,7 +10445,7 @@ theorem no_input_solution_tr {O : Oracle} (sound : LogosSound) (hO : O.Sound) (h
     unfold typedCheck
     simp only [sig_interps, refs_interps, invLowFn_interps]
   exact no_input_solution_atTr sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc
-    (R := { R with interps := is }) hapart hplain htrustF (by rw [e2]; exact hlink)
+    (R := { R with interps := is }) hapart hplain htrustF (List.Subset.refl _) (by rw [e2]; exact hlink)
     (by rw [e4]; exact htyped) (by rw [e3]; exact hft) (by rw [fnTCheck_interps]; exact hfnT) hinst hit hTW (by rw [lp_interps]; exact hTQ)
 
 /-- `no_input_solution_tr`, without the `L.fnT.isEmpty` gate (`InputTrustedTyped`). -/
@@ -10427,7 +10474,7 @@ theorem no_input_solution_tr_typed {O : Oracle} (sound : LogosSound) (hO : O.Sou
     unfold typedCheck
     simp only [sig_interps, refs_interps, invLowFn_interps]
   exact no_input_solution_atTr_typed sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc
-    (R := { R with interps := is }) hapart hplain htrustF (by rw [e2]; exact hlink)
+    (R := { R with interps := is }) hapart hplain htrustF (List.Subset.refl _) (by rw [e2]; exact hlink)
     (by rw [e4]; exact htyped) (by rw [e3]; exact hft) (by rw [fnTCheck_interps]; exact hfnT) hinst hit hTW (by rw [lp_interps]; exact hTQ)
 
 end Inox.Joined

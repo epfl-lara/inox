@@ -132,11 +132,11 @@ theorem linkedWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : Term
     let _ : Inox.Bridge.FunTyping := mkTyping (linkHs R r L)
     have e1 : L.refinements { R with interps := is } = L.refinements R := refs_interps R is L
     have hcov : Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty
-        (appRefsOf R r L) [] [] (witFlag R r L)) =
+        (appRefsOf R r L) [] [] (witFlag R r L) (typedVarsX R r L)) =
         Inox.Rules.coveredMix r (coverT r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty
-        (appRefsOf R r L) [] [] (witFlag R r L)).covers :=
+        (appRefsOf R r L) [] [] (witFlag R r L) (typedVarsX R r L)).covers :=
       congrArg (Inox.Rules.coveredMix r) (reachedCoveredT_eq_cover r (L.refinements R) (resultRefsOf R r L)
-        L.fnT.isEmpty (appRefsOf R r L) [] [] (witFlag R r L))
+        L.fnT.isEmpty (appRefsOf R r L) [] [] (witFlag R r L) (typedVarsX R r L))
     rcases isSome_orElse h with h | h
     · -- every fact is covered
       have hall := arm_isSome h
@@ -146,7 +146,7 @@ theorem linkedWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : Term
         (fun _ _ _ _ _ => factsHoldExcept_of_all ?_)
       rw [e1, witFlag_interps]
       show r.facts.all (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty
-        (appRefsOf R r L) [] [] (witFlag R r L))) = true
+        (appRefsOf R r L) [] [] (witFlag R r L) (typedVarsX R r L))) = true
       rw [hcov]
       exact hall
     rcases isSome_orElse h with h | h

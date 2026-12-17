@@ -465,7 +465,7 @@ def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.J
     let L := if heuristic then Inox.Joined.Link.of R r
       else Inox.Joined.Link.choose certificate checked R r
     let cover := coverT r (L.refinements R) (Inox.Joined.resultRefsOf R r L) L.fnT.isEmpty
-      (Inox.Joined.appRefsOf R r L) [] [] (Inox.Joined.witFlag R r L)
+      (Inox.Joined.appRefsOf R r L) [] [] (Inox.Joined.witFlag R r L) (Inox.Joined.typedVarsX R r L)
     let flags := mixFlags d.cyclic.get.2 (r.facts.map cover.covers)
     let apart := apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
     -- `no_input_solution` is of either reading: with the hints for function values, the

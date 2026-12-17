@@ -299,7 +299,7 @@ accepts, or, for an implication, from them with the definitions that its premise
 (`guardedSubst`). -/
 def reachedCoveredT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     (typed : Bool) (Ra : List AppRef) (Ls : List Equation := []) (Lc : List Equation := [])
-    (wit : Bool := false) : Term → Bool :=
+    (wit : Bool := false) (X : List SmtTerm := []) : Term → Bool :=
   let covered := reachedCovered0T r R Rr typed Ra Ls Lc
   let C := (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter covered).map __eo_to_smt ++
     guardedTrue r ++ exhaustClauses (dataOf r) ((r.base ++ r.facts).map __eo_to_smt) ++
@@ -314,7 +314,7 @@ def reachedCoveredT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     valueClauses r ++
     witClausesV r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) wit ++
     (substClauses r covered ++ (refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra ++
-      fieldClauses r R typed))
+      (fieldClauses r R typed ++ X)))
   fun t => covered t || (entailedBy [] C r.baseLits (__eo_to_smt t) ||
     (guardedSubst r.fresh C r.baseLits t ||
       (typedFn r.fresh (pathsOf r).defs r.baseLits
@@ -470,7 +470,7 @@ def CoverT.covers (c : CoverT) (t : Term) : Bool :=
 /-- What `reachedCoveredT r R Rr typed Ra Ls` reads from the certificate. -/
 def coverT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     (typed : Bool) (Ra : List AppRef) (Ls : List Equation := []) (Lc : List Equation := [])
-    (wit : Bool := false) : CoverT :=
+    (wit : Bool := false) (X : List SmtTerm := []) : CoverT :=
   let c0 := cover0T r R Rr typed Ra Ls Lc
   { c0
     e := entailCache []
@@ -488,15 +488,15 @@ def coverT (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
       witClausesV r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) wit ++
       (substClauses r c0.covers ++
         (refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra ++
-          fieldClauses r R typed))) r.baseLits
+          (fieldClauses r R typed ++ X)))) r.baseLits
     K := r.baseLits
     defs := (pathsOf r).defs
     refs := refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra }
 
 omit [FunTyping] [FunCodes] in
 theorem reachedCoveredT_eq_cover (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
-    (typed : Bool) (Ra : List AppRef) (Ls Lc : List Equation) (wit : Bool) :
-    reachedCoveredT r R Rr typed Ra Ls Lc wit = (coverT r R Rr typed Ra Ls Lc wit).covers := by
+    (typed : Bool) (Ra : List AppRef) (Ls Lc : List Equation) (wit : Bool) (X : List SmtTerm := []) :
+    reachedCoveredT r R Rr typed Ra Ls Lc wit X = (coverT r R Rr typed Ra Ls Lc wit X).covers := by
   funext t
   simp only [CoverT.covers, coverT, entailCache_entailedBy, guardedSubstC_eq, plainSubstC_eq]
   rfl

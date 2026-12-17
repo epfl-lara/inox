@@ -3532,7 +3532,9 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hLc : ∀ q ∈ lamEnvs Γ env Lc, LamEnvOk D S Γ env Lc q.2.1 q.2.2 q.1) {wit : Bool}
     (hWv : wit = true → WitsV G O P D S Γ env r)
     (hXv : lamEqClauses D Γ Lc wit (r.facts.map __eo_to_smt) ≠ [] → AppExts G O P D S)
-    (h : reachedCoveredT r R Rr typed Ra Ls Lc wit t = true) {assums : List Term}
+    {X : List SmtTerm}
+    (hXc : ∀ M, Agrees G O P D S Γ env M → ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true)
+    (h : reachedCoveredT r R Rr typed Ra Ls Lc wit X t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (fun M => Agrees G O P D S Γ env M ∧ OnlyNC r M ∧ LamCodes D Γ env Lc M) assums t := by
   intro M hG hsat
@@ -3557,7 +3559,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
         witClausesV r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) wit ++
         (substClauses r (reachedCovered0T r R Rr typed Ra Ls Lc) ++
           (refClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Ra ++
-            fieldClauses r R typed)),
+            (fieldClauses r R typed ++ X))),
         __smtx_model_eval M c = SmtValue.Boolean true := by
       intro c hc
       rcases List.mem_append.mp hc with hc | hc
@@ -3573,9 +3575,11 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
               hRa hL hLc hq' hsub M hG hsat
         rcases List.mem_append.mp hc with hc | hc
         swap
-        · subst hDr hΓr
-          subst hSr
-          exact fieldClauses_sound hO hTW hty hS hpw hsat.1 hEnv hG.1.2.1 hTy hE hG.1.1 hc
+        · rcases List.mem_append.mp hc with hc | hc
+          · subst hDr hΓr
+            subst hSr
+            exact fieldClauses_sound hO hTW hty hS hpw hsat.1 hEnv hG.1.2.1 hTy hE hG.1.1 hc
+          · exact hXc M hG.1 c hc
         · unfold refClauses at hc
           split at hc
           · cases hc
