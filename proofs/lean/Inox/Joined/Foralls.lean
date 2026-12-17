@@ -2943,7 +2943,7 @@ def inlineE (funs : List FunDef) (φ : List (Id × Id)) : Nat → Expr → Expr
 no equation defines, is: that of the function of the input that is matched with it, with the
 parameters named after those of `s` and the names that `L` matches (`renameE`), and the
 functions that no function of Logos is matched with inlined. -/
-def freeBody (R : InputRead) (L : Link) (s : Sig) : Option Expr :=
+def freeBodyRen (R : InputRead) (L : Link) (s : Sig) : Option Expr :=
   match L.φ.find? (·.2 == s.name) with
   | some (f, _) => match lookup_fun R.funs f with
     | .Ok (.FunDef _ _ ps _ _ b) =>
@@ -2953,6 +2953,37 @@ def freeBody (R : InputRead) (L : Link) (s : Sig) : Option Expr :=
           b).map (renameE R.funs L.κ L.σ L.φ 8 1000)
       else none
     | _ => none
+  | none => none
+
+/-- The body of the function of the program of Logos that the function `s` of the query, which
+no equation defines, is: the body of `freeBodyRen` where the body of the function of the input is
+lowered to it, and otherwise the lowering of that body (`lower`), with its lets inlined and its
+lambdas named by the constants of the link. Neither depends on the refinements of the results of
+calls of the link (`Link.ur`, `Link.rf`), which the lowering doesn't read. -/
+def freeBody (R : InputRead) (L : Link) (s : Sig) : Option Expr :=
+  let L0 : Link := { L with ur := [], rf := [] }
+  let lc : List Param → Expr → Option Id := fun ps b => ((L0.lm ++ L0.lc).find? fun m =>
+    Inox.Lowered.paramsEq 1000 m.2.1 ps && Inox.Lowered.exprEq 1000 m.2.2.1 b).map (·.1)
+  match L0.φ.find? (·.2 == s.name) with
+  | some (f, _) => match lookup_fun R.funs f, (L0.sig R).funs f with
+    | .Ok (.FunDef _ tp ps _ _ b), some (_, ks, k) =>
+      if ps.length == s.params.length && ks.length == ps.length then
+        let S := (L0.sig R).scope f tp
+        let Γ := paramsCtx ps (s.params.map Prod.fst) ks
+        let low : Option Expr := match k with
+          | .sbv w => match atK (lower S lc 1000 Γ b) (.bv true w) with
+            | some (.BVUnsignedToSigned b') => some b'
+            | _ => none
+          | k => atK (lower S lc 1000 Γ b) k
+        match freeBodyRen R L0 s with
+        | some b' =>
+          let ok := match k with
+            | .sbv w => lowersCheck S 1000 Γ b (.BVUnsignedToSigned b') (.bv true w)
+            | k => lowersCheck S 1000 Γ b b' k
+          if ok then some b' else low <|> some b'
+        | none => low
+      else freeBodyRen R L0 s
+    | _, _ => freeBodyRen R L0 s
   | none => none
 
 /-- The body of a free function of the result type `T` that the input gives none: a literal of
