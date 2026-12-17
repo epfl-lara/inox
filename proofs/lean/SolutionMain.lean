@@ -8,6 +8,7 @@ import Inox.LamSetMemSound
 import Inox.LamCloSound
 import Inox.Trusted
 import Inox.Justified
+import Inox.JustifiedOnce
 import Inox.Reached.CxFalse
 import Inox.SetRefs
 import Inox.Census
@@ -153,6 +154,12 @@ def mixFlags (cyclic : List Bool) (flags : List Bool) : List Bool :=
 says of which facts `covered` holds: `justCovered` reads `covered` at that fact only. -/
 def justFlags (r : TermSteps) (flags : List Bool) : List Bool :=
   (r.facts.zip flags).map fun (t, b) => Inox.Justified.justCovered r (fun _ => b) t
+
+/-- `justFlags` builds the table of the clauses once (`Inox.Justified.justFlagsOnce`). -/
+@[csimp] theorem justFlags_eq_once : @justFlags = @Inox.Justified.justFlagsOnce := by
+  funext r flags
+  rw [Inox.Justified.justFlagsOnce_eq]
+  rfl
 
 /-- For each fact of `r`, whether `Inox.SetRefs.setJustCovered r zs covered` holds of it, where
 `flags` says of which facts `covered` holds: `setJustCovered` reads `covered` at that fact only. -/
