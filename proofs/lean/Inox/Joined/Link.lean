@@ -365,26 +365,29 @@ variable {cs : List Constructor} {ss : List ADTSort} {K : Id → Option Id} {D :
   {M : List (Ty × Id)}
 
 mutual
-/-- A value of a type of the input that is lowered to a type of Logos is related to its
-lowering, which is of that type. -/
-theorem lower_ty (hM : dataMapOk cs ss K D M = true)
-    (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) :
-    ∀ {T : Ty} {v : Value} {T' : Ty},
-    OfTy cs ss T v → fieldTyOk M T T' = true → VR K C v (lowerV cd K v) ∧ HasV D (lowerV cd K v) T'
-  | _, _, T', .int _, h => by
+/-- A value of a type of the input that is lowered to a type of Logos is related to each of its
+lowerings (`LowOf`), which are of that type. -/
+theorem lower_tyL {cd : Ty → Value → Int} (hM : dataMapOk cs ss K D M = true)
+    (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) :
+    ∀ {T : Ty} {v : Value} {T' : Ty} {w : Value},
+    OfTy cs ss T v → fieldTyOk M T T' = true → LowOf cd K v w → VR K C v w ∧ HasV D w T'
+  | _, _, T', _, .int _, h, hw => by
     cases T' <;> simp [fieldTyOk] at h
-    exact ⟨.prim rfl, trivial⟩
-  | _, _, T', .bool _, h => by
+    cases hw with
+    | other => exact ⟨.prim rfl, trivial⟩
+  | _, _, T', _, .bool _, h, hw => by
     cases T' <;> simp [fieldTyOk] at h
-    exact ⟨.prim rfl, trivial⟩
-  | _, _, T', .real hr, h => by
+    cases hw with
+    | other => exact ⟨.prim rfl, trivial⟩
+  | _, _, T', _, .real hr, h, hw => by
     cases T' <;> simp [fieldTyOk] at h
-    exact ⟨.prim rfl, hr⟩
-  | _, _, T', .bv _, h => by cases T' <;> simp [fieldTyOk] at h
-  | _, _, T', .char _, h => by cases T' <;> simp [fieldTyOk] at h
-  | _, _, T', .unit, h => by cases T' <;> simp [fieldTyOk] at h
-  | _, _, T', .refine hv, h => lower_ty hM hC hv (by rw [fieldTyOk] at h; exact h)
-  | _, _, T', @OfTy.adt _ _ c s tps fs vs tparams inv eq hc hs _ hvs vtps he, h => by
+    cases hw with
+    | other => exact ⟨.prim rfl, hr⟩
+  | _, _, T', _, .bv _, h, _ => by cases T' <;> simp [fieldTyOk] at h
+  | _, _, T', _, .char _, h, _ => by cases T' <;> simp [fieldTyOk] at h
+  | _, _, T', _, .unit, h, _ => by cases T' <;> simp [fieldTyOk] at h
+  | _, _, T', _, .refine hv, h, hw => lower_tyL hM hC hv (by rw [fieldTyOk] at h; exact h) hw
+  | _, _, T', _, @OfTy.adt _ _ c s tps fs vs tparams inv eq hc hs _ hvs vtps he, h, hw => by
     obtain ⟨s', rfl, hm⟩ := fieldTyOk_adt h
     have hd := List.all_eq_true.mp hM _ hm
     simp only [hs] at hd
@@ -396,38 +399,54 @@ theorem lower_ty (hM : dataMapOk cs ss K D M = true)
       · next d i fs' hf =>
         simp only [Bool.and_eq_true, beq_iff_eq] at hk
         obtain ⟨hn, hfs⟩ := hk
-        obtain ⟨hr, hv⟩ := lower_tys hM hC hvs hfs
-        have hl : lowerV cd K (.ADTV c vtps vs) = .ADTV c' [] (lowerVs cd K vs) := by
-          simp only [lowerV, hK, Option.getD_some]
-        rw [hl]
-        exact ⟨.adt hK hr, by simp only [HasV, true_and]; exact ⟨d, i, fs', hf, hn, hv⟩⟩
+        cases hw with
+        | adt hws =>
+          obtain ⟨hr, hv⟩ := lower_tysL hM hC hvs hfs hws
+          simp only [hK, Option.getD_some]
+          exact ⟨.adt hK hr, by simp only [HasV, true_and]; exact ⟨d, i, fs', hf, hn, hv⟩⟩
+        | other _ _ ha => exact absurd rfl (ha _ _ _)
       · cases hk
     · cases hk
-/-- `lower_ty` of each field. -/
-theorem lower_tys (hM : dataMapOk cs ss K D M = true)
-    (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) :
+/-- `lower_tyL` of each field. -/
+theorem lower_tysL {cd : Ty → Value → Int} (hM : dataMapOk cs ss K D M = true)
+    (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) :
     ∀ {fs : List Param} {vs : List Value}
-    {fs' : List (Id × Ty)}, OfTys cs ss fs vs → fieldsMatch M fs fs' = true →
-    VRs K C vs (lowerVs cd K vs) ∧ HasVs D (lowerVs cd K vs) (fs'.map Prod.snd)
-  | _, _, [], .nil, _ => ⟨.nil, by simp [lowerVs, HasVs]⟩
-  | _, _, _ :: _, .nil, h => by simp [fieldsMatch] at h
-  | _, _, [], .cons _ _, h => by simp [fieldsMatch] at h
-  | _, _, (_, T') :: _, @OfTys.cons _ _ _ T _ _ _ hv hr, h => by
+    {fs' : List (Id × Ty)} {ws : List Value}, OfTys cs ss fs vs → fieldsMatch M fs fs' = true →
+    LowOfs cd K vs ws → VRs K C vs ws ∧ HasVs D ws (fs'.map Prod.snd)
+  | _, _, [], _, .nil, _, .nil => ⟨.nil, by simp [HasVs]⟩
+  | _, _, _ :: _, _, .nil, h, _ => by simp [fieldsMatch] at h
+  | _, _, [], _, .cons _ _, h, _ => by simp [fieldsMatch] at h
+  | _, _, (_, T') :: _, _, @OfTys.cons _ _ _ T _ _ _ hv hr, h, .cons hw hws => by
     simp only [fieldsMatch, Bool.and_eq_true, Bool.or_eq_true] at h
-    obtain ⟨h3, h4⟩ := lower_tys hM hC hr h.2
+    obtain ⟨h3, h4⟩ := lower_tysL hM hC hr h.2 hws
     rcases h.1 with h1 | h1
-    · obtain ⟨h1, h2⟩ := lower_ty hM hC hv h1
-      exact ⟨.cons h1 h3, by simp only [lowerVs, List.map_cons, HasVs]; exact ⟨h2, h4⟩⟩
+    · obtain ⟨h1, h2⟩ := lower_tyL hM hC hv h1 hw
+      exact ⟨.cons h1 h3, by simp only [List.map_cons, HasVs]; exact ⟨h2, h4⟩⟩
     · obtain ⟨h1a, h1b⟩ := h1
       cases T <;> simp [isArrow] at h1a
       all_goals
         cases T' <;> simp at h1b
         cases hv
         all_goals
-          refine ⟨.cons (.code (hC _).choose_spec.1 (hC _).choose_spec.2) h3, ?_⟩
-          simp only [lowerVs, lowerV, List.map_cons, HasVs]
-          exact ⟨trivial, h4⟩
+          cases hw with
+          | clo U =>
+            refine ⟨.cons (.code (hC U _).choose_spec.1 (hC U _).choose_spec.2) h3, ?_⟩
+            simp only [List.map_cons, HasVs]
+            exact ⟨trivial, h4⟩
+          | other hc => exact absurd rfl (hc _ _ _)
 end
+
+theorem lower_ty (hM : dataMapOk cs ss K D M = true)
+    (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) {T : Ty} {v : Value} {T' : Ty}
+    (hv : OfTy cs ss T v) (h : fieldTyOk M T T' = true) :
+    VR K C v (lowerV cd K v) ∧ HasV D (lowerV cd K v) T' :=
+  lower_tyL (cd := fun _ => cd) hM (fun _ v => hC v) hv h (lowerV_low _ K .UnitType v)
+
+theorem lower_tys (hM : dataMapOk cs ss K D M = true)
+    (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) {fs : List Param} {vs : List Value}
+    {fs' : List (Id × Ty)} (hv : OfTys cs ss fs vs) (h : fieldsMatch M fs fs' = true) :
+    VRs K C vs (lowerVs cd K vs) ∧ HasVs D (lowerVs cd K vs) (fs'.map Prod.snd) :=
+  lower_tysL (cd := fun _ => cd) hM (fun _ v => hC v) hv h (lowerVs_low _ K .UnitType vs)
 
 theorem hasVs_fragTys : ∀ {vs : List Value} {Ts : List Ty}, HasVs D vs Ts → FragTys D Ts
   | [], [], _ => trivial
@@ -436,43 +455,57 @@ theorem hasVs_fragTys : ∀ {vs : List Value} {Ts : List Ty}, HasVs D vs Ts → 
 
 mutual
 /-- A value of a type of tuples of the input that is lowered to a type of tuples of Logos is
-related to its lowering, which is of that type. -/
-theorem lower_tup (hM : dataMapOk cs ss K D M = true)
-    (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) :
-    ∀ {T : Ty} {v : Value} {T' : Ty},
-    OfTy cs ss T v → tupTyOk D M T T' = true → VR K C v (lowerV cd K v) ∧ HasV D (lowerV cd K v) T'
-  | _, _, _, @OfTy.tuple _ _ Ts vs h, hT => by
+related to each of its lowerings, which are of that type. -/
+theorem lower_tupL {cd : Ty → Value → Int} (hM : dataMapOk cs ss K D M = true)
+    (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) :
+    ∀ {T : Ty} {v : Value} {T' : Ty} {w : Value},
+    OfTy cs ss T v → tupTyOk D M T T' = true → LowOf cd K v w → VR K C v w ∧ HasV D w T'
+  | _, _, _, _, @OfTy.tuple _ _ Ts vs h, hT, hw => by
     obtain ⟨Ts0, Ts', he, rfl, hts, hf⟩ := tupTyOk_tup hT
     cases he
     rw [← map_paramTy Ts] at hts
-    obtain ⟨hr, hv⟩ := lower_tups hM hC h hts
-    refine ⟨.tuple hr, ?_⟩
-    simp only [lowerV, HasV, FragTy]
-    exact ⟨⟨hasVs_fragTys hv, hf⟩, hv⟩
-  | _, _, _, .int .., hT | _, _, _, .bool .., hT | _, _, _, .real .., hT | _, _, _, .bv .., hT
-  | _, _, _, .tparam .., hT | _, _, _, .refine .., hT | _, _, _, .fn .., hT
-  | _, _, _, .set .., hT | _, _, _, .map .., hT | _, _, _, .adt .., hT
-  | _, _, _, .char .., hT | _, _, _, .unit, hT => by
+    cases hw with
+    | tuple hws =>
+      obtain ⟨hr, hv⟩ := lower_tupsL hM hC h hts hws
+      refine ⟨.tuple hr, ?_⟩
+      simp only [HasV, FragTy]
+      exact ⟨⟨hasVs_fragTys hv, hf⟩, hv⟩
+    | other _ ht => exact absurd rfl (ht _)
+  | _, _, _, _, .int .., hT, _ | _, _, _, _, .bool .., hT, _ | _, _, _, _, .real .., hT, _
+  | _, _, _, _, .bv .., hT, _ | _, _, _, _, .tparam .., hT, _ | _, _, _, _, .refine .., hT, _
+  | _, _, _, _, .fn .., hT, _ | _, _, _, _, .set .., hT, _ | _, _, _, _, .map .., hT, _
+  | _, _, _, _, .adt .., hT, _ | _, _, _, _, .char .., hT, _ | _, _, _, _, .unit, hT, _ => by
     simp [tupTyOk] at hT
-/-- `lower_tup` of each component. -/
-theorem lower_tups (hM : dataMapOk cs ss K D M = true)
-    (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) :
-    ∀ {fs : List Param} {vs : List Value} {Ts' : List Ty}, OfTys cs ss fs vs →
-      tupTysOk D M (fs.map paramTy) Ts' = true →
-      VRs K C vs (lowerVs cd K vs) ∧ HasVs D (lowerVs cd K vs) Ts'
-  | _, _, [], .nil, _ => ⟨.nil, by simp [lowerVs, HasVs]⟩
-  | _, _, _ :: _, .nil, h => by simp [tupTysOk] at h
-  | _, _, [], .cons _ _, h => by simp [tupTysOk] at h
-  | _, _, _ :: _, .cons hv hr, h => by
+/-- `lower_tupL` of each component. -/
+theorem lower_tupsL {cd : Ty → Value → Int} (hM : dataMapOk cs ss K D M = true)
+    (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) :
+    ∀ {fs : List Param} {vs : List Value} {Ts' : List Ty} {ws : List Value}, OfTys cs ss fs vs →
+      tupTysOk D M (fs.map paramTy) Ts' = true → LowOfs cd K vs ws →
+      VRs K C vs ws ∧ HasVs D ws Ts'
+  | _, _, [], _, .nil, _, .nil => ⟨.nil, by simp [HasVs]⟩
+  | _, _, _ :: _, _, .nil, h, _ => by simp [tupTysOk] at h
+  | _, _, [], _, .cons _ _, h, _ => by simp [tupTysOk] at h
+  | _, _, _ :: _, _, .cons hv hr, h, .cons hw hws => by
     simp only [List.map_cons, paramTy, tupTysOk, Bool.and_eq_true, Bool.or_eq_true] at h
-    obtain ⟨h3, h4⟩ := lower_tups hM hC hr h.2
+    obtain ⟨h3, h4⟩ := lower_tupsL hM hC hr h.2 hws
     rcases h.1 with h1 | h1
-    · obtain ⟨h1, h2⟩ := lower_ty hM hC hv h1
-      exact ⟨.cons h1 h3, by simp only [lowerVs, HasVs]; exact ⟨h2, h4⟩⟩
-    · obtain ⟨h1, h2⟩ := lower_tup hM hC hv h1
-      exact ⟨.cons h1 h3, by simp only [lowerVs, HasVs]; exact ⟨h2, h4⟩⟩
-
+    · obtain ⟨h1, h2⟩ := lower_tyL hM hC hv h1 hw
+      exact ⟨.cons h1 h3, by simp only [HasVs]; exact ⟨h2, h4⟩⟩
+    · obtain ⟨h1, h2⟩ := lower_tupL hM hC hv h1 hw
+      exact ⟨.cons h1 h3, by simp only [HasVs]; exact ⟨h2, h4⟩⟩
 end
+
+theorem lower_tup (hM : dataMapOk cs ss K D M = true)
+    (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) {T : Ty} {v : Value} {T' : Ty}
+    (hv : OfTy cs ss T v) (h : tupTyOk D M T T' = true) :
+    VR K C v (lowerV cd K v) ∧ HasV D (lowerV cd K v) T' :=
+  lower_tupL (cd := fun _ => cd) hM (fun _ v => hC v) hv h (lowerV_low _ K .UnitType v)
+
+theorem lower_tups (hM : dataMapOk cs ss K D M = true)
+    (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) {fs : List Param} {vs : List Value} {Ts' : List Ty}
+    (hv : OfTys cs ss fs vs) (h : tupTysOk D M (fs.map paramTy) Ts' = true) :
+    VRs K C vs (lowerVs cd K vs) ∧ HasVs D (lowerVs cd K vs) Ts' :=
+  lower_tupsL (cd := fun _ => cd) hM (fun _ v => hC v) hv h (lowerVs_low _ K .UnitType vs)
 
 /-- A character, the value of the unit type, a floating-point number or a rounding mode of the
 input, of a type that `convEq` lowers, is lowered to a value of that type. -/

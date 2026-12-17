@@ -192,6 +192,52 @@ theorem det_codes {cd : Value → Int} (hO : O.Sound) (hD : CodesBeh O P cd) {j 
     exact apply_ok_unique hO hm ha
   · cases hj
 
+/-- `CodesBeh` of codes at types: function values of the same code, at any types, are the same,
+behave the same at arguments of the types of their parameters, or behave the same. -/
+def CodesBehT (O : Oracle) (P : Program) (cd : Ty → Value → Int) : Prop :=
+  ∀ {T T' : Ty} {u w : Value}, cd T u = cd T' w → u = w ∨ (∃ As, (∀ T ∈ As, intOrBool T = true) ∧
+    ptypes O u = some As ∧ ptypes O w = some As ∧ ∀ xs, O.have_types P noEnv xs As = true →
+      ∀ r, (∃ n, apply O P true n u xs = .Ok r) ↔ (∃ n, apply O P true n w xs = .Ok r)) ∨
+    ∀ xs r, (∃ n, apply O P true n u xs = .Ok r) ↔ (∃ n, apply O P true n w xs = .Ok r)
+
+/-- Codes that don't depend on the type keep `CodesBeh`. -/
+theorem codesBehT_const {cd : Value → Int} (hD : CodesBeh O P cd) :
+    CodesBehT O P (fun _ => cd) := fun h => hD h
+
+/-- `app_of_code` of codes at types. -/
+theorem app_of_codeT {cd : Ty → Value → Int} (hD : CodesBehT O P cd) {T : Ty} {v w : Value}
+    (hw : ∃ T', cd T' w = cd T v) {xs : List Value}
+    (hxs : ∀ As, (∀ T ∈ As, intOrBool T = true) → ptypes O v = some As →
+      O.have_types P noEnv xs As = true) {n : Int} {r : Value}
+    (ha : apply O P true n w xs = .Ok r) : ∃ n', apply O P true n' v xs = .Ok r := by
+  obtain ⟨T', hw⟩ := hw
+  rcases hD hw with rfl | ⟨As, hA, -, hv, hb⟩ | hb
+  · exact ⟨n, ha⟩
+  · exact (hb xs (hxs As hA hv) r).mp ⟨n, ha⟩
+  · exact (hb xs r).mp ⟨n, ha⟩
+
+/-- `det_codes` of codes at types. -/
+theorem det_codesT {cd : Ty → Value → Int} (hO : O.Sound) (hD : CodesBehT O P cd) {j : Int}
+    {B : Value → Prop} {w : Value} (hj : codesT cd j = some B) (hbj : B w) {xs : List Value}
+    (hxs : ∀ As, (∀ T ∈ As, intOrBool T = true) → ptypes O w = some As →
+      O.have_types P noEnv xs As = true)
+    {n : Int} {r : Value} (ha : apply O P true n w xs = .Ok r) :
+    ∀ w0 n0 r0, B w0 → apply O P true n0 w0 xs = .Ok r0 → r0 = r := by
+  intro w0 n0 r0 h h0
+  unfold codesT at hj
+  split at hj
+  · cases hj
+    obtain ⟨T0, h⟩ := h
+    obtain ⟨T1, hbj⟩ := hbj
+    have hm : ∃ m, apply O P true m w xs = .Ok r0 := by
+      rcases hD (h.trans hbj.symm) with rfl | ⟨As, hA, -, hw, hb⟩ | hb
+      · exact ⟨n0, h0⟩
+      · exact (hb xs (hxs As hA hw) r0).mp ⟨n0, h0⟩
+      · exact (hb xs r0).mp ⟨n0, h0⟩
+    obtain ⟨m, hm⟩ := hm
+    exact apply_ok_unique hO hm ha
+  · cases hj
+
 /-- A value of a type whose erasure is the integers or the Booleans is of that erasure as Inox
 types it. -/
 theorem has_type_erase_ib (hO : O.Sound) {env : Env} {cs : List Constructor}

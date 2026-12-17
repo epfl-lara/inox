@@ -973,7 +973,7 @@ def noAppGraphCheck (L : Link) : Bool :=
   L.υ.isEmpty && L.mg.isEmpty && L.cs.isEmpty && L.lm.isEmpty && L.fps.isEmpty && L.lc.isEmpty &&
   L.tys.isEmpty
 
-theorem appGraph_eq_noGraph (cd : Value → Int) (O : Oracle) (R : InputRead) (L : Link)
+theorem appGraph_eq_noGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRead) (L : Link)
     (C : Inox.Lowered.Codes) (D : List Data) (h : noAppGraphCheck L = true) :
     appGraph cd O R L C D = noGraph := by
   simp only [noAppGraphCheck, Bool.and_eq_true, List.isEmpty_iff] at h
