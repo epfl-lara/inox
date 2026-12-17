@@ -883,6 +883,15 @@ theorem vks_of_lTypedL {P : Program} {K : Id → Option Id} {C : Codes} {env : E
   | _ :: _, [], _, _, h | _ :: _, _ :: _, [], _, h | _ :: _, _ :: _, _ :: _, [], h => by
     simp [LTypedL] at h
 
+theorem typingOfL_of_lTypedL {P : Program} {K : Id → Option Id} {C : Codes} {env : Env} :
+    ∀ {ks : List LK} {Ts : List Ty} {vs vs' : List Value}, LTypedL O P K C env ks Ts vs vs' →
+      TypingOfL O P K C env ks Ts vs'
+  | [], [], [], [], _ => trivial
+  | _ :: _, _ :: _, v :: _, _ :: _, ⟨h, hs⟩ => ⟨⟨v, h⟩, typingOfL_of_lTypedL hs⟩
+  | [], _ :: _, _, _, h | [], [], _ :: _, _, h | [], [], [], _ :: _, h
+  | _ :: _, [], _, _, h | _ :: _, _ :: _, [], _, h | _ :: _, _ :: _, _ :: _, [], h => by
+    simp [LTypedL] at h
+
 section LFold
 include hO hTW
 
