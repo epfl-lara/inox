@@ -247,6 +247,17 @@ inductive QBindTy (D : List Data) : Ty → Prop
   | base {T : Ty} : QBaseTy D T → QBindTy D T
   | set {A : Ty} : QBindTy D A → QBindTy D (.SetType A)
   | map {A B : Ty} : QBindTy D A → QBindTy D B → QBindTy D (.MapType A B)
+  /-- The reals: Inox's are fractions, and an SMT real needn't be one, so a quantifier over the
+  reals holds only at its instances at fractions (`NoReal` where it must hold at every SMT value). -/
+  | real : QBindTy D .RealType
+
+/-- A sort without the reals, in its sets and maps: the sort of a type of `QBindTy` each of whose
+SMT values is that of a value of Inox (`QBindTy.value_of_typeof`). -/
+def smtNoReal : SmtType → Bool
+  | .Real => false
+  | .Set A => smtNoReal A
+  | .Map A B => smtNoReal A && smtNoReal B
+  | _ => true
 
 /-- What a quantifier asks of its parameter: of a type of `QBindTy`, not named after a function, with
 a name that Logos doesn't reserve. -/

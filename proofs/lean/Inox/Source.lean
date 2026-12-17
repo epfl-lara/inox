@@ -720,10 +720,11 @@ theorem qBaseB_spec {D : List Data} {T : Ty} (h : qBaseB D T = true) : QBaseTy D
   · exact .inr (.inr (.inr (.inl rfl)))
   · exact .inr (.inr (.inr (.inr (by simpa only [Bool.and_eq_true] using h))))
 
-/-- Whether `T` is a type of `qBaseB`, or a set or a map of such types, nested. -/
+/-- Whether `T` is a type of `qBaseB`, the reals, or a set or a map of such types, nested. -/
 def qTyB (D : List Data) : Ty → Bool
   | .SetType A => qTyB D A
   | .MapType A B => qTyB D A && qTyB D B
+  | .RealType => true
   | T => qBaseB D T
 
 theorem qTyB_spec {D : List Data} : ∀ {T : Ty}, qTyB D T = true → QBindTy D T
@@ -737,6 +738,7 @@ theorem qTyB_spec {D : List Data} : ∀ {T : Ty}, qTyB D T = true → QBindTy D 
     case MapType A B =>
       simp only [qTyB, Bool.and_eq_true] at h
       exact .map (qTyB_spec h.1) (qTyB_spec h.2)
+    case RealType => exact .real
     all_goals exact .base (qBaseB_spec (by simpa [qTyB] using h))
 
 /-- Whether `T` is the type of a parameter of a quantifier: a type of `qTyB` that the bridge
@@ -2852,7 +2854,7 @@ theorem isBoolTy_eq {T : Ty} (h : isBoolTy T = true) : T = .BooleanType := by
 mutual
 /-- `e` is a proposition of the fragment (`PTy`), which calls predicates where `pc` is set. -/
 def pinfer (D : List Data) (S : List Sig) (pc : Bool) (Γ : List (Id × Ty)) : Expr → Bool
-  | .Forall ps q => formulaCheck D S Γ (.Forall ps q)
+  | .Forall ps q => formulaCheck D S Γ (.Forall ps q) && qNoReal (tr D S Γ (.Forall ps q))
   | .PropAnd es => pinferAll D S pc Γ es
   | .PropOr es => pinferAll D S pc Γ es
   | .PropNot a => pinfer D S pc Γ a
@@ -3378,7 +3380,9 @@ theorem pinfer_sound_lt (hD : DataOk D) (hF : FoData D) (S : List Sig) (pc : Boo
   | k + 1, e, hk, h => by
     have ih := pinfer_sound_lt hD hF S pc Γ k
     cases e
-    case Forall ps q => exact .of_formula (formula_sound hD hF S Γ _ h)
+    case Forall ps q =>
+      simp only [pinfer, Bool.and_eq_true] at h
+      exact .of_formula (formula_sound hD hF S Γ _ h.1) h.2
     case PropAnd es =>
       exact .and fun e he => ih e (by have := List.sizeOf_lt_of_mem he; simp at hk; omega)
         ((pinferAll_iff D S pc Γ es).mp h e he)

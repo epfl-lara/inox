@@ -689,7 +689,7 @@ def bodyInstNB (D : List Data) (S : List Sig) (eqs : List Equation)
       | .Forall qps q =>
         !qps.isEmpty &&
         let φ := substSmt σ (tr D S (sigOf e).params (.Forall qps q))
-        assumesW D S (sigOf e).params (substSmt σ) K φ (bodyOf e) && instN φ ψ
+        assumesW D S (sigOf e).params (substSmt σ) K φ (bodyOf e) && instN φ ψ && qNoReal φ
       | _ => false
 
 /-- Decomposes an SMT implication `.imp g u` into `(g, u)`. -/
@@ -933,8 +933,8 @@ theorem bodyInstNB_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data} 
   cases asm with
   | Forall qps q =>
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at hasm
-    obtain ⟨_, hr, hi⟩ := hasm
-    rw [hpe, hargs] at hr hi
+    obtain ⟨_, ⟨hr, hi⟩, hRq⟩ := hasm
+    rw [hpe, hargs] at hr hi hRq
     obtain ⟨bs, hbs, hA⟩ := assumed_of_call hO hty hS hP hbody hbty hvs
       (SRes.call hcall hP hs hbody) hw' hc' hV' hw hT hK hr
     have hnvσ : ∀ q ∈ Inox.bindParams (ptys D (sigOf e).params) us, noVarB q.2.2 = true :=
@@ -955,7 +955,11 @@ theorem bodyInstNB_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data} 
           rcases hp with rfl
           exact hB
         have hn : ([(x, T)].map Prod.fst).Nodup := by simp
-        have hQ := ev_foralls hO hS (ProgTy.data hP) hpl hne hB' hn hq
+        have hR' := qNoReal_forall (qNoReal_substSmt _ _ (hφ' ▸ hRq))
+        have hQ := ev_foralls hO hS (ProgTy.data hP) hpl hne hB'
+          (fun p hp => by
+            simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+            subst hp; exact hR' _ (List.mem_singleton_self _)) hn hq
           (fun m => ev hO hty hS (ProgTy.data hP) (call_ty' hO hty hS hP m) hq)
           (Env.Env (bind_types [] [] []) bs) true hEnv' hF _ hw' hc' (hV' bs hbs)
         rw [← hφ']
@@ -964,7 +968,9 @@ theorem bodyInstNB_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data} 
           (quantOnly_tr_foralls (ps := [(x, T)]) hq), hM']
         exact hQ
       · have hne : ps ≠ [] := fun hne => by simp [hne] at hl
-        have hQ := ev_foralls hO hS (ProgTy.data hP) hpl hne hB hn hq
+        have hR' := qNoReal_forall (qNoReal_substSmt _ _ (hφ' ▸ hRq))
+        have hQ := ev_foralls hO hS (ProgTy.data hP) hpl hne hB
+          (fun p hp => hR' p (by simpa [paramPairs_map] using hp)) hn hq
           (fun m => ev hO hty hS (ProgTy.data hP) (call_ty' hO hty hS hP m) hq)
           (Env.Env (bind_types [] [] []) bs) true hEnv' hF _ hw' hc' (hV' bs hbs)
         rw [← hφ']
@@ -1205,6 +1211,16 @@ private theorem qbind_trT_eq {D : List Data} (hD : DataOk D) :
     · simp only [trT, SmtType.Set.injEq] at heq
       rw [qbind_trT_eq hD hq hBF.1 hntE heq]
     · cases heq
+  | _, .real, _, _, hnt, heq => by
+    rcases nonTupleADT_cases hnt with
+      rfl | rfl | rfl | rfl | ⟨sa, da, rfl, hfa, _⟩ | ⟨EA, rfl, hntE⟩ | ⟨KA, VA, rfl, hntK, hntV⟩
+    · cases heq
+    · cases heq
+    · rfl
+    · cases heq
+    · simp [trT, hfa] at heq
+    · cases heq
+    · cases heq
   | .MapType K V, .map hk hv, hBF, _, hnt, heq => by
     rcases nonTupleADT_cases hnt with
       rfl | rfl | rfl | rfl | ⟨sa, da, rfl, hfa, _⟩ | ⟨EA, rfl, hntE⟩ | ⟨KA, VA, rfl, hntK, hntV⟩
@@ -1227,7 +1243,7 @@ private theorem primTy_trT_eq {D : List Data} {S : List Sig} {x : Id} {B A : Ty}
     (A = .IntegerType ∧ B = .IntegerType) ∨
     (A = .BooleanType ∧ B = .BooleanType) ∨
     (∃ sg w sg' w', A = .BVType sg w ∧ B = .BVType sg' w' ∧ w'.toNat = w.toNat ∧ 0 < w') := by
-  rcases hQB.data with hBase | hE | hE
+  rcases hQB.data with hBase | hE | hE | _
   · cases A with
     | IntegerType =>
       refine Or.inl ⟨rfl, ?_⟩
@@ -1287,6 +1303,7 @@ private theorem primTy_trT_eq {D : List Data} {S : List Sig} {x : Id} {B A : Ty}
           simp [trT, hfb] at heq
         | _ => first | exact False.elim hQB.ty | (simp only [simpleTy] at hsym; cases hsym; done) | simp [trT] at heq
     | _ => simp [primTy] at hp
+  · cases A <;> simp [primTy] at hp <;> simp [trT] at heq
   · cases A <;> simp [primTy] at hp <;> simp [trT] at heq
   · cases A <;> simp [primTy] at hp <;> simp [trT] at heq
 

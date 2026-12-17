@@ -294,6 +294,9 @@ theorem eqTy_qty {A : Ty} (hE : SetEl D A) (hq : QBindTy D A) : EqTy D A := by
   | map _ _ => rcases hE with h | h
                · exact h
                · exact absurd h (by simp [IsFn])
+  | real => rcases hE with h | h
+            · exact h
+            · exact absurd h (by simp [IsFn])
 
 /-- The values of a type of `QBaseTy` aren't sets. -/
 theorem nodupV_base {T : Ty} (hb : QBaseTy D T) {u : Value} (h : HasV D u T) : NodupV D u := by
@@ -370,6 +373,7 @@ theorem QBindTy.wf (hD : DataOk D) (hPD : ProgData D P) (hpl : ProgPlain D P) {e
     ∀ {T : Ty}, QBindTy D T → FragTy D T → ∀ u, O.WF (.has_type P env u T)
   | _, .base hb, hT, u => has_type_wf_base hD hPD hpl hT hb u
   | _, .set hq, hT, u => wf_has_type_set (wf_all_have_type (QBindTy.wf hD hPD hpl hq hT.1)) u
+  | _, .real, _, u => by wf_leaf
   | _, .map ha hb, hT, u => wf_has_type_map (QBindTy.wf hD hPD hpl hb hT.2.1)
       (wf_map_has_type (QBindTy.wf hD hPD hpl ha hT.1) (QBindTy.wf hD hPD hpl hb hT.2.1)) u
 
@@ -379,6 +383,7 @@ theorem QBindTy.wf_free {env : Env} :
     ∀ {T : Ty}, QBindTy D T → dataFree T = true → ∀ u, O.WF (.has_type P env u T)
   | _, .base hb, hf, u => has_type_wf_prim (hb.prim hf) u
   | _, .set hq, hf, u => wf_has_type_set (wf_all_have_type (QBindTy.wf_free hq (by simpa [dataFree] using hf))) u
+  | _, .real, _, u => by wf_leaf
   | _, .map ha hb, hf, u => by
     simp only [dataFree, Bool.and_eq_true] at hf
     exact wf_has_type_map (QBindTy.wf_free hb hf.2)
@@ -417,6 +422,9 @@ theorem QBindTy.has_type_iff (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
           fun a ha b hb' => value_eq_hasV hD hO P hPD (eqTy_qty hT.2 hq) (hxs a ha) (hxs b hb')]
         exact congrArg _ (decide_eq_true (p := ((xs.map (trV D)).Nodup)) hn)
     all_goals simp [HasV]
+  | _, .real, _, env, u => by
+    rw [real_has_type_iff hO]
+    exact ⟨fun h => ⟨h, by obtain ⟨q, rfl⟩ := hasV_real h; simp [NodupV]⟩, And.left⟩
   | .MapType A B, .map ha hb, hT, env, u => by
     have ihA := QBindTy.has_type_iff hO hD hPD hpl ha hT.1 env
     have ihB := QBindTy.has_type_iff hO hD hPD hpl hb hT.2.1 env
@@ -470,6 +478,7 @@ theorem QBindTy.typed_free (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) :
     rw [distinct_of_eq (κ := trV D) hO
       fun a ha b hb' => value_eq_hasV hD hO P hPD (eqTy_qty hT.2 hq) (hxs a ha) (hxs b hb')]
     exact congrArg _ (decide_eq_true (p := ((xs'.map (trV D)).Nodup)) hn.1)
+  | _, .real, _, _, env, _, hv, _ => (real_has_type_iff hO).mpr hv
   | .MapType A B, .map ha hb, hT, hf, env, u, hv, hn => by
     simp only [dataFree, Bool.and_eq_true] at hf
     have hwA : ∀ v, O.WF (.has_type P env v A) := QBindTy.wf_free ha hf.1
@@ -506,6 +515,7 @@ theorem QBindTy.hasV_w (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {env 
       exact hasV_set_of' h'.1 hT.1 hT.2 fun x hx =>
         QBindTy.hasV_w hO hD hPD hq hT.1 (hall x hx).1 (hall x hx).2
     all_goals (rw [hO.has_type _ _ _ _ hw] at h; simp at h)
+  | _, .real, _, _, _, h => (real_has_type_iff hO).mp h
   | .MapType A B, .map ha hb, hT, u, hw, h => by
     cases u
     case MapV A' B' es d =>
@@ -538,6 +548,7 @@ theorem QBindTy.hasV_C (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD :
       have hall := all_have_type_memC hO hTW h'.2.1
       exact hasV_set_of' h'.1 hT.1 hT.2 fun x hx => QBindTy.hasV_C hO hTW hD hPD hq hT.1 (hall x hx)
     all_goals (rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; simp at h)
+  | _, .real, _, _, h => (real_has_type_iff hO).mp h
   | .MapType A B, .map ha hb, hT, u, h => by
     cases u
     case MapV A' B' es d =>
@@ -557,12 +568,14 @@ theorem QBindTy.hasV_C (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD :
 /-- A canonical value of Logos of the sort of a type of `QBindTy` is that of a value of Inox of the
 type whose elements' SMT values, at any depth, are distinct. -/
 theorem QBindTy.value_of_typeof (hD : DataOk D) {uc : SmtUSortDom} :
-    ∀ {T : Ty}, QBindTy D T → FragTy D T → ∀ {w : SmtValue}, __smtx_typeof_value w = trT D T →
+    ∀ {T : Ty}, QBindTy D T → FragTy D T → smtNoReal (trT D T) = true → ∀ {w : SmtValue},
+      __smtx_typeof_value w = trT D T →
       __smtx_value_canonical uc w = true → ∃ u, trV D u = w ∧ HasV D u T ∧ NodupV D u
-  | _, .base hb, hT, _, h, _ => by
+  | _, .real, _, hR, _, _, _ => absurd hR (by simp [trT, smtNoReal])
+  | _, .base hb, hT, _, _, h, _ => by
     obtain ⟨u, hu, hv⟩ := value_of_typeof_base hD hT hb h
     exact ⟨u, hu, hv, nodupV_base hb hv⟩
-  | .SetType A, .set hq, hT, w, h, hc => by
+  | .SetType A, .set hq, hT, hR, w, h, hc => by
     simp only [trT] at h
     obtain ⟨m, rfl⟩ := set_value_canonical h
     obtain ⟨hm, hks⟩ := set_inv uc h hc
@@ -570,7 +583,7 @@ theorem QBindTy.value_of_typeof (hD : DataOk D) {uc : SmtUSortDom} :
         ∀ j ∈ l, ∃ v, (HasV D v A ∧ NodupV D v) ∧ j = trV D v :=
       fun l hl j hj => by
         obtain ⟨v, hv, hvT, hvn⟩ :=
-          QBindTy.value_of_typeof hD hq hT.1 (hks j (hl j hj)).1 (hks j (hl j hj)).2.1
+          QBindTy.value_of_typeof hD hq hT.1 (by simpa [trT, smtNoReal] using hR) (hks j (hl j hj)).1 (hks j (hl j hj)).2.1
         exact ⟨v, ⟨hvT, hvn⟩, hv.symm⟩
     obtain ⟨ws, hws, hmem⟩ := exists_nodup (keys m)
     obtain ⟨xs, hxs, rfl⟩ := exists_allP (hex ws fun j hj => (hmem j).mp hj)
@@ -582,21 +595,22 @@ theorem QBindTy.value_of_typeof (hD : DataOk D) {uc : SmtUSortDom} :
     simp only [trV, trVl_eq, erase_frag hT.1]
     rw [← hkeys]
     exact congrArg SmtValue.Set hm.symm
-  | .MapType A B, .map ha hb, hT, w, h, hc => by
+  | .MapType A B, .map ha hb, hT, hR, w, h, hc => by
+    simp only [trT, smtNoReal, Bool.and_eq_true] at hR
     simp only [trT] at h
     obtain ⟨m, rfl⟩ := map_value_canonical h
     obtain ⟨hm, hdc, hdt, hks⟩ := map_inv uc h hc
     have hdcan : __smtx_value_canonical uc (__smtx_map_get_default m) = true := by
       simp only [__smtx_map_canonical, native_and, Bool.and_eq_true] at hdc
       exact hdc.2
-    obtain ⟨dv, hdv, hdT, hdn⟩ := QBindTy.value_of_typeof hD hb hT.2.1 hdt hdcan
+    obtain ⟨dv, hdv, hdT, hdn⟩ := QBindTy.value_of_typeof hD hb hT.2.1 hR.2 hdt hdcan
     obtain ⟨ws, hwsN, hwsS, hwsL⟩ := exists_dedupE (entries m)
     have hex : ∀ p ∈ ws, ∃ e : MapEntry, (HasV D (entKey e) A ∧ NodupV D (entKey e) ∧
         HasV D (entVal e) B ∧ NodupV D (entVal e)) ∧
         p = (trV D (entKey e), trV D (entVal e)) := fun p hp => by
       obtain ⟨h1, h2, h3, h4, -, -⟩ := hks p (hwsS p hp)
-      obtain ⟨k, hk, hkA, hkn⟩ := QBindTy.value_of_typeof hD ha hT.1 h1 h3
-      obtain ⟨v, hv, hvB, hvn⟩ := QBindTy.value_of_typeof hD hb hT.2.1 h2 h4
+      obtain ⟨k, hk, hkA, hkn⟩ := QBindTy.value_of_typeof hD ha hT.1 hR.1 h1 h3
+      obtain ⟨v, hv, hvB, hvn⟩ := QBindTy.value_of_typeof hD hb hT.2.1 hR.2 h2 h4
       exact ⟨.MapEntry k v, ⟨hkA, hkn, hvB, hvn⟩, by simp [entKey, entVal, hk, hv]⟩
     obtain ⟨es, hes, rfl⟩ := exists_allP hex
     have hes' : ∀ e ∈ es, HasV D (entKey e) A ∧ HasV D (entVal e) B :=
@@ -668,12 +682,14 @@ theorem hasV_of_has_typeC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (h
   hB.data.hasV_C hO hTW hD hPD hB.ty h
 
 /-- A canonical value of Logos of the sort of the type of the parameter of a quantifier is that of
-a value of Inox of its type, which the program gives the type. -/
+a value of Inox of its type, which the program gives the type, where no real is involved: an SMT
+real needn't be a fraction. -/
 theorem value_of_typeof (hD : DataOk D) {x : Id} {T : Ty} (hB : QBinder D S x T)
+    (hR : smtNoReal (trT D T) = true)
     {uc : SmtUSortDom} {w : SmtValue} (h : __smtx_typeof_value w = trT D T)
     (hc : __smtx_value_canonical uc w = true) :
     ∃ u, trV D u = w ∧ HasV D u T ∧ NodupV D u :=
-  hB.data.value_of_typeof hD hB.ty h hc
+  hB.data.value_of_typeof hD hB.ty hR h hc
 
 end Agree
 

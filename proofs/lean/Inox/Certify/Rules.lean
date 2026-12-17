@@ -749,6 +749,7 @@ private theorem noFunTy_of_binder {D : List Data} {S : List Sig} {x : Id} {T : T
     | base hb => exact base hb
     | set _ ih => simpa [noFunTy] using ih
     | map _ _ ihA ihB => simp [noFunTy, ihA, ihB]
+    | real => rfl
   exact hrec hB.data
 
 private theorem qTyped_toFunAny (inst : FunTyping) [FunCodes] {O : Oracle} {P : Program}

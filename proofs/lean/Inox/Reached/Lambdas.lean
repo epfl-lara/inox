@@ -734,7 +734,8 @@ def Paths.instQuery (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id ×
   | .Apply (.Apply (.UOp .imp) g) ψ =>
     decide (__smtx_typeof (__eo_to_smt g) = .Bool) &&
       decide (__smtx_typeof (__eo_to_smt ψ) = .Bool) &&
-      Qs.any fun Q => (R.isEmpty && instanceOfW Q ψ || groundInstW D R Q ψ ||
+      Qs.any fun Q => (R.isEmpty && qNoReal (__eo_to_smt Q) && instanceOfW Q ψ ||
+          groundInstW D R Q ψ ||
           typed && varInstW D Γ Q ψ) &&
         qs.any fun q => assumesW D S Γ (fun t => t)
           (p.under (__eo_to_smt g)) (__eo_to_smt Q) q

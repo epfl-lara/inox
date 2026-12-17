@@ -1106,6 +1106,30 @@ theorem str_has_type_iff (hO : O.Sound) {P : Program} {env : Env} {u : Value} :
   rw [hO.has_type _ _ _ _ (by wf_leaf)]
   cases u <;> simp [Oracle.rhsWith, prim_has_type, HasV, valid_chars_iff]
 
+/-- The program gives the type of the reals to the fractions in lowest terms with a positive
+denominator: the reals of the bridge. -/
+theorem real_has_type_iff (hO : O.Sound) {P : Program} {env : Env} {u : Value} :
+    O.has_type P env u .RealType = true ↔ HasV D u .RealType := by
+  rw [hO.has_type _ _ _ _ (by wf_leaf)]
+  cases u
+  case RealV n d =>
+    simp only [Oracle.rhsWith, prim_has_type, Bool.and_eq_true, decide_eq_true_eq]
+    have ha : Inox.Semantics.abs n = (n.natAbs : Int) := by
+      unfold Inox.Semantics.abs; split <;> omega
+    constructor
+    · rintro ⟨h0, hg⟩
+      have hd : d = (d.toNat : Int) := by omega
+      rw [ha, hd, gcd_nat] at hg
+      have hc : Nat.Coprime n.natAbs d.toNat := by unfold Nat.Coprime; exact_mod_cast hg
+      refine ⟨⟨n, d.toNat, by omega, hc⟩, rfl, ?_⟩
+      simp only
+      omega
+    · rintro ⟨q, rfl, rfl⟩
+      refine ⟨by exact_mod_cast q.den_pos, ?_⟩
+      rw [ha, gcd_nat]
+      exact_mod_cast q.reduced
+  all_goals simp [Oracle.rhsWith, prim_has_type, HasV]
+
 /-- The values that the program gives a type of `QBaseTy` are values of the type for the
 bridge. -/
 theorem hasV_of_has_type_base (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)

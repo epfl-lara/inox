@@ -160,7 +160,8 @@ query assumes, with body `a.2.2` and parameter `(a.1, a.2.1)`: the body, with `u
 parameter, reaches `c`. -/
 def reachesAll (K : List (SmtTerm × Bool)) (c : SmtTerm) (a : native_String × SmtType × SmtTerm)
     (u : SmtTerm) : Bool :=
-  paramsB [(a.1, a.2.1)] [u] && reachesW (substSmt (bindParams [(a.1, a.2.1)] [u])) K c true a.2.2
+  smtNoReal a.2.1 && paramsB [(a.1, a.2.1)] [u] &&
+    reachesW (substSmt (bindParams [(a.1, a.2.1)] [u])) K c true a.2.2
 
 /-- Evaluation goes through the call `c`, under the literals `K`: a base clause reaches it, a
 universal quantifier that the query assumes does at an argument of `c`, or a call of `J` whose
@@ -882,7 +883,7 @@ def bodyInstB (D : List Data) (S : List Sig) (eqs : List Equation) (K : List (Sm
         assumesW D S (sigOf e).params (substSmt σ) K φ (bodyOf e) &&
           match φ with
           | .not (.exists s T (.not b)) => (consts ψ).any fun kc =>
-            paramsB ((s, T) :: e.params) (.UConst kc.1 kc.2 :: smtArgs c') &&
+            smtNoReal T && paramsB ((s, T) :: e.params) (.UConst kc.1 kc.2 :: smtArgs c') &&
               decide (ψ = substVar s T (.UConst kc.1 kc.2) b)
           | _ => false
 
@@ -1215,7 +1216,7 @@ def Paths.assumedQuery (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id
     (qs : List Expr) (plain : Bool) : SmtTerm → Bool
   | .imp g ψ =>
     decide (__smtx_typeof g = .Bool) && decide (__smtx_typeof ψ = .Bool) &&
-      (plain || !isQuant ψ) && qs.any fun q =>
+      (plain && qNoReal ψ || !isQuant ψ) && qs.any fun q =>
         assumesW D S Γ (fun t => t) (p.under g) ψ q
   | _ => false
 
@@ -1224,7 +1225,7 @@ def Paths.assumedQueryOnce (p : Paths) (D : List Data) (S : List Sig) (Γ : List
     (qs : List Expr) (plain : Bool) : SmtTerm → Bool
   | .imp g ψ =>
     decide (__smtx_typeof g = .Bool) && decide (__smtx_typeof ψ = .Bool) &&
-      (plain || !isQuant ψ) &&
+      (plain && qNoReal ψ || !isQuant ψ) &&
         (let K := p.under g
          qs.any fun q => assumesW D S Γ (fun t => t) K ψ q)
   | _ => false
