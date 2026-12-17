@@ -1236,7 +1236,7 @@ theorem holds_dispatchedB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      QTyped O P D T ∧ QBinder D S x T ∧
+      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
     {t : Term} (h : dispatchedB r t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
@@ -1282,7 +1282,7 @@ theorem holds_sameLambdaB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      QTyped O P D T ∧ QBinder D S x T ∧
+      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
     {t : Term} (h : sameLambdaB r t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
@@ -1443,7 +1443,7 @@ theorem holds_witnessB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      QTyped O P D T ∧ QBinder D S x T ∧
+      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
     (hWv : WitsV G O P D S Γ env r)
     {t : Term} (h : witnessB r t = true) {assums : List Term}
@@ -1514,7 +1514,7 @@ theorem holds_extraRulesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      QTyped O P D T ∧ QBinder D S x T ∧
+      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
     (hWv : WitsV G O P D S Γ env r)
     {t : Term} (h : extraRulesB r t = true) {assums : List Term}
@@ -1656,7 +1656,7 @@ theorem holds_sameLambdaSitesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF P
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     {sites : List LamSite} (hSiteEnv : SiteEnvOk D sites) (hSiteTys : SiteTysOk sites)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      QTyped O P D T ∧ QBinder D S x T ∧
+      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
     {t : Term} (h : sameLambdaSitesB r D sites t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
@@ -1784,7 +1784,7 @@ theorem holds_extraRulesSitesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF P
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     {sites : List LamSite} (hSiteEnv : SiteEnvOk D sites) (hSiteTys : SiteTysOk sites)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      QTyped O P D T ∧ QBinder D S x T ∧
+      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
     (hWv : (letI := FunCodes.classes; WitsV G O P D S Γ env r))
     {t : Term} (h : extraRulesSitesB r D sites t = true) {assums : List Term}

@@ -1621,7 +1621,7 @@ theorem holds_enablesEqB {G : Graph} {O : Oracle} {P : Program} {D : List Data} 
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      QTyped O P D T ∧ QBinder D S x T ∧
+      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
     {t : Term} (ht : enablesEqB r t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :

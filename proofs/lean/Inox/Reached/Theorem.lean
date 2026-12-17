@@ -786,7 +786,7 @@ theorem no_solutionQ_of_reachedTrAtL_nfX {G : Graph} {O : Oracle} (sound : Logos
     htrust hapart (keeps_codes (env := Env.Env [] bs) hLk) hbase
     (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1,
       (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
-    (allBodies_ok hO hS.data hP.data hqs)
+    (allBodies_ok hO hS.data hP.data guardsOk_nil hqs)
     (fun _ h _ hsub => holds_reachedCovered hO hTW hty hS hP hNA rfl hEnv hbase rfl rfl hE rfl
         hqs hPB hEP hpq hRr hTy
         (hRa bs hbs) (hLs bs hbs) (hFs bs hbs) (hWs bs hbs)

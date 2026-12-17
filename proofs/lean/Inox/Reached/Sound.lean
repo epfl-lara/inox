@@ -553,6 +553,33 @@ end Ground
 section Sound
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
+/-- What the guard `g` of a universal quantifier over `x` of type `T` asks: it has a Boolean value
+at each value of `T`, and where it is true, a value of the same SMT value is one that the
+program gives the type `T`, such as where `g` is the call of the typing function of a refined
+type. -/
+structure GuardOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (env : Env) (x : Id)
+    (T : Ty) (g : Expr) : Prop where
+  total : ∀ u, HasV D u T →
+    ∃ n bb, feval G O P n (.Env (env_types env) (.Binding x u :: env_vars env)) g = .Ok (.BoolV bb)
+  typed : ∀ u n, HasV D u T →
+    feval G O P n (.Env (env_types env) (.Binding x u :: env_vars env)) g = .Ok (.BoolV true) →
+    ∃ v, trV D v = trV D u ∧ HasV D v T ∧ ∀ env', O.has_type P env' v T = true
+
+/-- The body `b` of a universal quantifier over `x` of type `T` is guarded by a guard of
+`GuardOk`. -/
+def QGuarded (G : Graph) (O : Oracle) (P : Program) (D : List Data) (env : Env) (x : Id)
+    (T : Ty) (b : Expr) : Prop :=
+  ∃ g b', b = .Implies g b' ∧ GuardOk G O P D env x T g
+
+/-- The calls of the symbols of `gs` of one parameter are guards of `GuardOk` of the type of their
+parameter: what `allBodies` takes of the typing symbols that guard quantifiers. -/
+def GuardsOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (env : Env)
+    (gs : List Id) : Prop :=
+  ∀ s ∈ S, gs.contains s.name = true → ∀ y A, s.params = [(y, A)] → ∀ x,
+    GuardOk G O P D env x A (.FunctionInvocation s.name [] [.Variable x])
+
+theorem guardsOk_nil {env : Env} : GuardsOk G O P D S env [] := fun _ _ h => by simp at h
+
 /-- What the check is about: a well-formed model where the calls and the variables of the query
 agree, the base clauses are expressions of the query that have values, the definitions and the
 known literals hold, and an activation literal holds only if one of its blockers does. -/
@@ -569,7 +596,7 @@ structure Ctx (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List S
   known : KSound M p.K0
   eqs : ∀ e ∈ p.eqs, ∃ s ∈ S, EqFor G P D S s e
   alls : ∀ a ∈ p.alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-    QTyped O P D T ∧ QBinder D S x T ∧
+    (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
     HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true
 
 /-- What a true constant makes true: its definition, or its only blocker. -/
@@ -716,24 +743,6 @@ theorem noVarB_tr {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | setEmpty _ => simp [tr, trs, noVarB]
   | setOne _ _ ih => simpa [tr, trs, noVarB] using ih
   | _ => simp only [tr]; (try split) <;> (try split) <;> simp_all [noVarB]
-
-/-- What the guard `g` of a universal quantifier over `x` of type `T` asks: it has a Boolean value
-at each value of `T`, and where it is true, a value of the same SMT value is one that the
-program gives the type `T`, such as where `g` is the call of the typing function of a refined
-type. -/
-structure GuardOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (env : Env) (x : Id)
-    (T : Ty) (g : Expr) : Prop where
-  total : ∀ u, HasV D u T →
-    ∃ n bb, feval G O P n (.Env (env_types env) (.Binding x u :: env_vars env)) g = .Ok (.BoolV bb)
-  typed : ∀ u n, HasV D u T →
-    feval G O P n (.Env (env_types env) (.Binding x u :: env_vars env)) g = .Ok (.BoolV true) →
-    ∃ v, trV D v = trV D u ∧ HasV D v T ∧ ∀ env', O.has_type P env' v T = true
-
-/-- The body `b` of a universal quantifier over `x` of type `T` is guarded by a guard of
-`GuardOk`. -/
-def QGuarded (G : Graph) (O : Oracle) (P : Program) (D : List Data) (env : Env) (x : Id)
-    (T : Ty) (b : Expr) : Prop :=
-  ∃ g b', b = .Implies g b' ∧ GuardOk G O P D env x T g
 
 /-- A call that an expression `e` over `x` reaches, with an argument `u` of the call for `x` whose
 value is that of a value `u'` of the type of `x` where `e` has a value, gives a value. -/
@@ -954,7 +963,7 @@ theorem called_of_reachedBy0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
   rcases h with (⟨t, ht, h⟩ | ⟨a, ha, u, -, h⟩) | ⟨q, hq, hk, h⟩
   rotate_left
   · obtain ⟨x, T, b, rfl, hT, hB, hb, hasm⟩ := hM.alls a ha
-    exact called_of_reachesAll hO hTW hty hS hP hE hM.wf hM.calls hM.vars hK (.inl hT) hB hb hasm h
+    exact called_of_reachesAll hO hTW hty hS hP hE hM.wf hM.calls hM.vars hK hT hB hb hasm h
   rotate_right
   · obtain ⟨e, he, htr, n, v, hv⟩ := hM.base t ht
     rw [htr] at h

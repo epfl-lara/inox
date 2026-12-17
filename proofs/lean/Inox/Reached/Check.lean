@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Reach
+import Inox.Input
 import Inox.Quant
 import Inox.Source
 import Inox.FnEq
@@ -131,15 +132,27 @@ def assumedAlls : Expr → List Expr
   | .Not a => assumedAlls a
   | _ => []
 
+/-- The body `b` of a quantifier over `x : T` is guarded by the call at `x` of a symbol of `gs`, a
+typing symbol whose parameter is of the type `T`: `(=> (g x) b')`. -/
+def guardedBy (S : List Sig) (gs : List Id) (x : Id) (T : Ty) : Expr → Bool
+  | .Implies (.FunctionInvocation g [] [.Variable y]) _ =>
+    y == x && gs.contains g &&
+      S.any fun s => s.name == g && match s.params with
+        | [(_, A)] => Inox.Input.tyEq A T
+        | _ => false
+  | _ => false
+
 /-- The bodies of the universal quantifiers of one parameter that the expressions `qs` of the
 query assume, with the constant of the parameter, where the typing of the parameter's type reads
 no constructor (`dataFree`): the refinements of the program's fields then don't restrict the
-values the quantifier ranges over. -/
-def allBodies (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (qs : List Expr) :
-    List (native_String × SmtType × SmtTerm) :=
+values the quantifier ranges over. Or where the body is guarded by the call of a typing symbol of
+`gs` at the parameter (`guardedBy`), which holds only of the values of the type. -/
+def allBodies (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (qs : List Expr)
+    (gs : List Id := []) : List (native_String × SmtType × SmtTerm) :=
   qs.flatMap fun q => (assumedAlls q).filterMap fun f => match f with
     | .Forall [.Param x T] b =>
-      if dataFree T then some (nm x, trT D T, tr D S ((x, T) :: Γ) b) else none
+      if dataFree T || guardedBy S gs x T b then some (nm x, trT D T, tr D S ((x, T) :: Γ) b)
+      else none
     | _ => none
 
 /-- Evaluation goes through the call `c` at the argument `u` of a universal quantifier that the
