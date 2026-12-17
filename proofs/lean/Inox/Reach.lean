@@ -450,8 +450,9 @@ def BinderFree (w : SmtTerm → SmtTerm) : Prop := ∀ t, noBinder t = true → 
 mutual
 /-- Evaluating `e` goes through an operation that is only defined where `φ` holds, in the models
 where the literals `K` have their values: an `Assume` whose term, through `w`, is `φ`, or a
-division whose divisor `d`, through `w`, makes `φ` be `(not (= d 0))`, in an operand that is
-evaluated, as for `reachesW`. -/
+division whose divisor `d`, through `w`, makes `φ` be `(not (= d 0))`, or a selection of a field of
+a constructor whose operand `a`, through `w`, makes `φ` be the test of the constructor of `a`, in an
+operand that is evaluated, as for `reachesW`. -/
 def assumesW (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm → SmtTerm)
     (K : List (SmtTerm × Bool)) (φ : SmtTerm) : Expr → Bool
   | .Assume p b | .PropAssume p b =>
@@ -487,7 +488,11 @@ def assumesW (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm 
       assumesW D S Γ w K φ a || assumesW D S Γ w K φ b
   | .FunctionInvocation _ _ args | .ADT _ _ args | .Tuple args => assumesAny D S Γ w K φ args
   | .Application f args => assumesW D S Γ w K φ f || assumesAny D S Γ w K φ args
-  | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => assumesW D S Γ w K φ a
+  | .ADTSelector a x =>
+    (match findSel D x with
+      | some (d, i, _, _) => decide (SmtTerm.Apply (.DtTester (nm d.name) d.decl i) (w (tr D S Γ a)) = φ)
+      | none => false) || assumesW D S Γ w K φ a
+  | .IsConstructor a _ | .TupleSelect a _ => assumesW D S Γ w K φ a
   | _ => false
 
 def assumesAnd (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm → SmtTerm)
@@ -2467,14 +2472,39 @@ private theorem assumed_isCons {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : 
   exact ih env _ hE hx M hw hc hV N w hN hT K hK φ hr
 
 /-- The case of `ADTSelector` of `holds_of_assumesW`. -/
-private theorem assumed_sel {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Id}
+private theorem assumed_sel (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {a : Expr}
+    {k : Id} {d : Data} {i j : Nat} {T : Ty} (hk : findSel D k = some (d, i, j, T))
+    (hta : HasTy D S Γ a (.ADTType d.name []))
     (ih : Assumed G O P D S n Γ a) : Assumed G O P D S n Γ (.ADTSelector a k) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   rw [fevalA] at he
   ok_split he
   rename_i x hx
-  simp only [assumesW] at hr
-  exact ih env _ hE hx M hw hc hV N w hN hT K hK φ hr
+  simp only [assumesW, hk, Bool.or_eq_true, decide_eq_true_eq] at hr
+  rcases hr with hr | hr
+  · obtain ⟨hxT, hxM⟩ := ev hO hty hS hPD hct hta env _ hE hx
+    obtain ⟨c', vs, d', i', fs', rfl, hc', hname, _⟩ := hasV_data hxT
+    obtain ⟨hd', hi'⟩ := findCtor_spec hc'
+    obtain ⟨hd, _, _, _, _⟩ := findSel_spec hk
+    have hdd : d' = d := data_eq_of_name hS.data.nodup hd' hd hname
+    subst hdd
+    have hsel : select_field (fs'.map fun f => Param.Param f.1 f.2) vs k = .Ok v := by
+      cases P with
+      | Program fns cs ss is eq _ =>
+      obtain ⟨⟨ps, hlc, hps⟩, _⟩ := hPD.1 c' d' i' fs' hc'
+      simp only [hlc] at he
+      rw [← select_field_params hps]
+      exact he
+    obtain ⟨j', T', hj', _⟩ := select_field_spec fs' vs hsel
+    have hfs := findSel_of hS.data hd' hi' hj'
+    rw [hk] at hfs
+    cases hfs
+    refine .inl ⟨fun hW => by rw [← hr]; simp [noBinder, hW _ (noBinder_tr hta)], ?_⟩
+    rw [← hr]
+    simp only [__smtx_model_eval, (hT _ _ hta).trans (hxM M hw hc hV), __smtx_model_eval_dt_tester,
+      trV, hc', trVs_eq, head_applyVs, __smtx_apply_head_value, native_veq, decide_true]
+  · exact ih env _ hE hx M hw hc hV N w hN hT K hK φ hr
 
 /-- The case of `TupleSelect` of `holds_of_assumesW`. -/
 private theorem assumed_tupSel {n : Int} {Γ : List (Id × Ty)} {a : Expr} {k : Int}
@@ -3053,7 +3083,7 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   | adt _ hl _ ih => exact assumed_adt hl ih
   | tuple _ hl _ ih => exact assumed_tuple hl ih
   | isCons _ _ ih => exact assumed_isCons ih
-  | sel _ _ ih => exact assumed_sel ih
+  | sel hk hta ih => exact assumed_sel hO hty hS hPD hct hk hta ih
   | tupSel _ _ _ ih => exact assumed_tupSel ih
 
 /-- The assumptions that a call goes through hold: where a call of a function of `S` gives a
