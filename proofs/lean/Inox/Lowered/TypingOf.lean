@@ -10,9 +10,9 @@ typing clauses that it emits for them (`((as typing!k T) mode x)`, whose meaning
 unfolding of `T`, `Inox.TypingMeaning`). This module states what such a clause means of a value
 of the lowered program, for every type, and unfolds it one step as the semantics unfolds typing.
 
-`Typed env k T v v'` says that the value `v` of the input has the type `T` in `env`, as the
+`LTyped env k T v v'` says that the value `v` of the input has the type `T` in `env`, as the
 semantics types it, and is lowered to `v'` as a value of the kind `k`; `TypingOf env k T v'` says
-it of some `v`. `typed_unfold` unfolds `Typed` one step, by cases on `T`: a refinement is its base
+it of some `v`. `typed_unfold` unfolds `LTyped` one step, by cases on `T`: a refinement is its base
 type and its predicate, which holds of `v`; a tuple or a dependent tuple is its components, each of
 its type and kind; a set, a map or a bag is its elements, keys and values; a value of a datatype is
 its fields, of the types of its constructor at the type arguments, and its invariant; a type
@@ -406,7 +406,7 @@ end Semantic
 
 /-- The value `v` of the input has the type `T` in `env`, and is lowered to `v'` as a value of the
 kind `k`. -/
-def Typed (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (env : Env) (k : LK)
+def LTyped (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (env : Env) (k : LK)
     (T : Ty) (v v' : Value) : Prop :=
   O.has_type P env v T = true ∧ VK K C k v v'
 
@@ -414,33 +414,33 @@ def Typed (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (env : E
 of the type `T` in `env`: what the typing clause of `T` at the kind `k` says of `v'`. -/
 def TypingOf (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (env : Env) (k : LK)
     (T : Ty) (v' : Value) : Prop :=
-  ∃ v, Typed O P K C env k T v v'
+  ∃ v, LTyped O P K C env k T v v'
 
-/-- `Typed` of each component of a tuple, at its kind and its type. -/
-def TypedL (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (env : Env) :
+/-- `LTyped` of each component of a tuple, at its kind and its type. -/
+def LTypedL (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (env : Env) :
     List LK → List Ty → List Value → List Value → Prop
   | [], [], [], [] => True
   | k :: ks, T :: Ts, v :: vs, v' :: vs' =>
-    Typed O P K C env k T v v' ∧ TypedL O P K C env ks Ts vs vs'
+    LTyped O P K C env k T v v' ∧ LTypedL O P K C env ks Ts vs vs'
   | _, _, _, _ => False
 
-/-- `Typed` of each field of a constructor, or component of a dependent tuple but the last, at the
+/-- `LTyped` of each field of a constructor, or component of a dependent tuple but the last, at the
 type of its parameter in `env` with the values before it bound to the names of their
 parameters. -/
-def TypedPs (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) :
+def LTypedPs (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) :
     Env → List LK → List Param → List Value → List Value → Prop
   | _, [], [], [], [] => True
   | env, k :: ks, .Param x t :: ps, v :: vs, v' :: vs' =>
-    Typed O P K C env k t v v' ∧ TypedPs O P K C (env_bind env x v) ks ps vs vs'
+    LTyped O P K C env k t v v' ∧ LTypedPs O P K C (env_bind env x v) ks ps vs vs'
   | _, _, _, _, _ => False
 
-/-- `Typed` of each component of a dependent tuple of the parameters `ps` and of the last type
+/-- `LTyped` of each component of a dependent tuple of the parameters `ps` and of the last type
 `to`. -/
-def TypedSigma (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) :
+def LTypedSigma (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) :
     Env → List LK → List Param → Ty → List Value → List Value → Prop
-  | env, [k], [], to, [v], [v'] => Typed O P K C env k to v v'
+  | env, [k], [], to, [v], [v'] => LTyped O P K C env k to v v'
   | env, k :: ks, .Param x t :: ps, to, v :: vs, v' :: vs' =>
-    Typed O P K C env k t v v' ∧ TypedSigma O P K C (env_bind env x v) ks ps to vs vs'
+    LTyped O P K C env k t v v' ∧ LTypedSigma O P K C (env_bind env x v) ks ps to vs vs'
   | _, _, _, _, _, _ => False
 
 /-- The kinds of the `n` components of a tuple, or of the fields of a value of a datatype, of the
@@ -564,33 +564,33 @@ theorem vk_map {K : Id → Option Id} {C : Codes} {k : LK} {kt vt : Ty} {xs : Li
 
 /-! ## One step of the typing of a lowered value -/
 
-theorem typedL_of {P : Program} {K : Id → Option Id} {C : Codes} {env : Env} {ks : List LK}
+theorem lTypedL_of {P : Program} {K : Id → Option Id} {C : Codes} {env : Env} {ks : List LK}
     {ts : List Ty} {vs vs' : List Value}
     (h : List.Forall₂ (fun v t => O.has_type P env v t = true) vs ts) (hk : VKs K C ks vs vs') :
-    TypedL O P K C env ks ts vs vs' := by
+    LTypedL O P K C env ks ts vs vs' := by
   induction h generalizing ks vs' with
-  | nil => cases ks <;> cases vs' <;> simp_all [VKs, TypedL]
+  | nil => cases ks <;> cases vs' <;> simp_all [VKs, LTypedL]
   | cons h1 _ ih =>
-    cases ks <;> cases vs' <;> simp only [VKs, TypedL] at hk ⊢
+    cases ks <;> cases vs' <;> simp only [VKs, LTypedL] at hk ⊢
     exact ⟨⟨h1, hk.1⟩, ih hk.2⟩
 
-theorem typedPs_of {P : Program} {K : Id → Option Id} {C : Codes} {vs : List Value} :
+theorem lTypedPs_of {P : Program} {K : Id → Option Id} {C : Codes} {vs : List Value} :
     ∀ {env : Env} {ks : List LK} {ps : List Param} {vs' : List Value},
-      ParamsTyped O P env vs ps → VKs K C ks vs vs' → TypedPs O P K C env ks ps vs vs' := by
+      ParamsTyped O P env vs ps → VKs K C ks vs vs' → LTypedPs O P K C env ks ps vs vs' := by
   induction vs with
   | nil =>
     intro env ks ps vs' h hk
-    cases ps <;> cases ks <;> cases vs' <;> simp_all [ParamsTyped, VKs, TypedPs]
+    cases ps <;> cases ks <;> cases vs' <;> simp_all [ParamsTyped, VKs, LTypedPs]
   | cons v vs ih =>
     intro env ks ps vs' h hk
     rcases ps with _ | ⟨⟨x, t⟩, ps⟩ <;> cases ks <;> cases vs' <;>
-      simp only [ParamsTyped, VKs, TypedPs] at h hk ⊢
+      simp only [ParamsTyped, VKs, LTypedPs] at h hk ⊢
     exact ⟨⟨h.1, hk.1⟩, ih h.2 hk.2⟩
 
-theorem typedSigma_of {P : Program} {K : Id → Option Id} {C : Codes} {to : Ty}
+theorem lTypedSigma_of {P : Program} {K : Id → Option Id} {C : Codes} {to : Ty}
     {vs : List Value} :
     ∀ {env : Env} {ks : List LK} {ps : List Param} {vs' : List Value},
-      SigmaTyped O P env vs ps to → VKs K C ks vs vs' → TypedSigma O P K C env ks ps to vs vs' := by
+      SigmaTyped O P env vs ps to → VKs K C ks vs vs' → LTypedSigma O P K C env ks ps to vs vs' := by
   induction vs with
   | nil =>
     intro env ks ps vs' h hk
@@ -602,15 +602,15 @@ theorem typedSigma_of {P : Program} {K : Id → Option Id} {C : Codes} {to : Ty}
       | cons _ _ => simp [SigmaTyped] at h
       | nil =>
         rcases ks with _ | ⟨k, _ | _⟩ <;> rcases vs' with _ | ⟨v', _ | _⟩ <;>
-          simp_all [SigmaTyped, VKs, TypedSigma]
+          simp_all [SigmaTyped, VKs, LTypedSigma]
         exact ⟨h, hk⟩
     · rcases ks with _ | ⟨k, ks⟩ <;> rcases vs' with _ | ⟨v', vs'⟩ <;>
-        simp only [SigmaTyped, VKs, TypedSigma] at h hk ⊢
+        simp only [SigmaTyped, VKs, LTypedSigma] at h hk ⊢
       exact ⟨⟨h.1, hk.1⟩, ih h.2 hk.2⟩
 
 theorem pm_typed {P : Program} {K : Id → Option Id} {C : Codes} {env : Env} {e : EK} {u : Ty}
     {xs xs' : List Value} (ht : ∀ x ∈ xs, O.has_type P env x u = true)
-    (h : Pm (VK K C e.lk) xs xs') : Pm (Typed O P K C env e.lk u) xs xs' :=
+    (h : Pm (VK K C e.lk) xs xs') : Pm (LTyped O P K C env e.lk u) xs xs' :=
   ⟨fun x hx => let ⟨x', hx', r⟩ := h.1 x hx; ⟨x', hx', ht x hx, r⟩,
     fun x' hx' => let ⟨x, hx, r⟩ := h.2 x' hx'; ⟨x, hx, ht x hx, r⟩⟩
 
@@ -619,7 +619,7 @@ theorem pwE_typed {P : Program} {K : Id → Option Id} {C : Codes} {env : Env} {
       (∀ x y, MapEntry.MapEntry x y ∈ xs →
         O.has_type P env x u = true ∧ O.has_type P env y w = true) →
       PwE (VK K C a.lk) (VK K C b.lk) xs xs' →
-      PwE (Typed O P K C env a.lk u) (Typed O P K C env b.lk w) xs xs'
+      PwE (LTyped O P K C env a.lk u) (LTyped O P K C env b.lk w) xs xs'
   | [], [], _, _ => trivial
   | .MapEntry x y :: _, .MapEntry _ _ :: _, ht, ⟨h1, h2, h3⟩ =>
     ⟨⟨(ht x y (.head _)).1, h1⟩, ⟨(ht x y (.head _)).2, h2⟩,
@@ -631,21 +631,21 @@ of `v'`, with the values of the input that its parts are the lowerings of. -/
 def Unfold (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (env : Env) (k : LK) :
     Ty → Value → Value → Prop
   | .RefinementType x U p, v, v' =>
-    Typed O P K C env k U v v' ∧ O.holds P (env_bind env x v) p = true
+    LTyped O P K C env k U v v' ∧ O.holds P (env_bind env x v) p = true
   | .TupleType ts, v, v' => ∃ vs vs', v = .TupleV vs ∧ v' = .TupleV vs' ∧
-    TypedL O P K C env (k.comps vs.length) ts vs vs'
+    LTypedL O P K C env (k.comps vs.length) ts vs vs'
   | .SigmaType ps to, v, v' => ∃ vs vs', v = .TupleV vs ∧ v' = .TupleV vs' ∧
-    TypedSigma O P K C env (k.comps vs.length) ps to vs vs'
+    LTypedSigma O P K C env (k.comps vs.length) ps to vs vs'
   | .SetType u, v, v' => ∃ e b xs b' xs', (k = .set e ∨ k = .mset e) ∧ v = .SetV b xs ∧
     v' = .SetV b' xs' ∧ erase b = erase (O.resolve (env_types env) u) ∧
-    (∃ fuel, distinct_values O P fuel xs = .Ok true) ∧ Pm (Typed O P K C env e.lk u) xs xs'
+    (∃ fuel, distinct_values O P fuel xs = .Ok true) ∧ Pm (LTyped O P K C env e.lk u) xs xs'
   | .MapType u w, v, v' => ∃ a b kt vt xs d kt' vt' xs' d', k = .map a b ∧
     v = .MapV kt vt xs d ∧ v' = .MapV kt' vt' xs' d' ∧
     erase kt = erase (O.resolve (env_types env) u) ∧
     erase vt = erase (O.resolve (env_types env) w) ∧
     (∃ fuel, distinct_values O P fuel (map_keys xs) = .Ok true) ∧
-    PwE (Typed O P K C env a.lk u) (Typed O P K C env b.lk w) xs xs' ∧
-    Typed O P K C env b.lk w d d'
+    PwE (LTyped O P K C env a.lk u) (LTyped O P K C env b.lk w) xs xs' ∧
+    LTyped O P K C env b.lk w d d'
   | .BagType u, v, v' => VK K C k v v' ∧ ∃ b xs, v = .BagV b xs ∧
     erase b = erase (O.resolve (env_types env) u) ∧
     (∀ x n, BagEntry.BagEntry x n ∈ xs → 0 < n ∧ O.has_type P env x u = true) ∧
@@ -658,12 +658,12 @@ def Unfold (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (env : 
         lookup_ctor cs c = .Ok (.Constructor c0 s fields) ∧
         lookup_sort ss s = .Ok (.Sort s0 tparams inv eq) ∧
         tps = erase_all (O.resolve_all (env_types env) args) ∧
-        TypedPs O P K C (Env.Env (bind_types tparams args (env_types env)) [])
+        LTypedPs O P K C (Env.Env (bind_types tparams args (env_types env)) [])
           (List.replicate vs.length .any) fields vs vs' ∧
         ∀ f, inv = some f → O.invariant_holds P f args (env_types env) v = true
   | .TypeParameter x, v, v' =>
     match lookup_type (env_types env) x with
-    | some (.TypeBinding _ u uenv) => Typed O P K C (Env.Env uenv []) k u v v'
+    | some (.TypeBinding _ u uenv) => LTyped O P K C (Env.Env uenv []) k u v v'
     | none => (∃ i, v = .IntV i) ∧ VK K C k v v'
   | .FunctionType As B, v, v' => VK K C k v v' ∧ ∃ ps body cenv, v = .ClosureV ps body cenv ∧
     erase_all (O.resolve_all (env_types cenv) (param_types ps)) =
@@ -685,18 +685,18 @@ include hO hTW
 
 /-- The typing of a lowered value unfolds one step, for every type. -/
 theorem typed_unfold {P : Program} {K : Id → Option Id} {C : Codes} {env : Env} {k : LK} :
-    ∀ {T : Ty} {v v' : Value}, Typed O P K C env k T v v' → Unfold O P K C env k T v v'
+    ∀ {T : Ty} {v v' : Value}, LTyped O P K C env k T v v' → Unfold O P K C env k T v v'
   | .RefinementType x U p, v, v', ⟨h, hk⟩ => by
     obtain ⟨h1, h2⟩ := (has_type_ref hO hTW).mp h
     exact ⟨⟨h1, hk⟩, h2⟩
   | .TupleType ts, v, v', ⟨h, hk⟩ => by
     obtain ⟨vs, rfl, hs⟩ := (has_type_tuple hO hTW).mp h
     obtain ⟨vs', rfl, hks⟩ := vk_tuple hk
-    exact ⟨vs, vs', rfl, rfl, typedL_of hs hks⟩
+    exact ⟨vs, vs', rfl, rfl, lTypedL_of hs hks⟩
   | .SigmaType ps to, v, v', ⟨h, hk⟩ => by
     obtain ⟨vs, rfl, hs⟩ := (has_type_sigma hO hTW).mp h
     obtain ⟨vs', rfl, hks⟩ := vk_tuple hk
-    exact ⟨vs, vs', rfl, rfl, typedSigma_of hs hks⟩
+    exact ⟨vs, vs', rfl, rfl, lTypedSigma_of hs hks⟩
   | .SetType u, v, v', ⟨h, hk⟩ => by
     obtain ⟨b, xs, rfl, he, hxs, hd⟩ := (has_type_set hO hTW).mp h
     obtain ⟨e, b', xs', hke, rfl, hm⟩ := vk_set hk
@@ -713,7 +713,7 @@ theorem typed_unfold {P : Program} {K : Id → Option Id} {C : Codes} {env : Env
       (has_type_adt hO hTW).mp h
     obtain ⟨c', tps', vs', rfl, hK, hks⟩ := vk_adt hk
     exact ⟨c, tps, vs, c', tps', vs', c0, fields, s0, tparams, inv, eq, rfl, rfl, hK, hc, hs,
-      htps, typedPs_of hp hks, hinv⟩
+      htps, lTypedPs_of hp hks, hinv⟩
   | .TypeParameter x, v, v', ⟨h, hk⟩ => by
     simp only [Unfold]
     split
