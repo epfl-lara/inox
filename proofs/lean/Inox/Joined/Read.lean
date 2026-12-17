@@ -379,6 +379,27 @@ theorem lowerT_noClo {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Va
     lowerT cs ss cd K T v = lowerV cd' K v :=
   lowOf_noClo cd' (lowerT_low cs ss cd K T v) h
 
+mutual
+/-- With the same codes at every type, a `LowOf` is the lowering of `lowerV`. -/
+theorem lowOf_const {c : Value → Int} {K : Id → Option Id} :
+    ∀ {v w : Value}, LowOf (fun _ => c) K v w → w = lowerV c K v
+  | _, _, .clo _ => by simp [lowerV]
+  | _, _, .tuple h => by rw [lowOfs_const h]; simp [lowerV]
+  | _, _, .adt h => by rw [lowOfs_const h]; simp [lowerV]
+  | _, _, .other hc ht ha => lowerV_other hc ht ha
+/-- `lowOf_const` position by position. -/
+theorem lowOfs_const {c : Value → Int} {K : Id → Option Id} :
+    ∀ {vs ws : List Value}, LowOfs (fun _ => c) K vs ws → ws = lowerVs c K vs
+  | _, _, .nil => by simp [lowerVs]
+  | _, _, .cons h hs => by rw [lowOf_const h, lowOfs_const hs]; simp [lowerVs]
+end
+
+/-- With the same codes at every type, `lowerT` is `lowerV`. -/
+theorem lowerT_const (cs : List Constructor) (ss : List ADTSort) (c : Value → Int)
+    (K : Id → Option Id) (T : Ty) (v : Value) :
+    lowerT cs ss (fun _ => c) K T v = lowerV c K v :=
+  lowOf_const (lowerT_low cs ss _ K T v)
+
 /-- The value of the query of a value of the input of the type `T`: the wrapper of an integer
 of a type parameter that `τ` matches, or as `lowerV` lowers it. -/
 noncomputable def lowerIn (cs : List Constructor) (ss : List ADTSort) (cd : Ty → Value → Int)

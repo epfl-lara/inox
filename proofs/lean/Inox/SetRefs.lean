@@ -515,7 +515,7 @@ that neither the check nor the clauses of the sets of refined integers of the in
 theorem inputTrusted_of_sets (hty : LogosTyping) {O : Oracle} {R : Joined.InputRead}
     {r : TermSteps} {L0 : Joined.Link}
     (h : ∀ L, Joined.linkCheckAt R r L = true →
-      TrustedFacts (Joined.appGraph (Joined.lamCode O R.program) O R L (Joined.codes (Joined.lamCode O R.program))) O
+      TrustedFacts (Joined.appGraph (fun _ => Joined.lamCode O R.program) O R L (Joined.codesT fun _ => Joined.lamCode O R.program)) O
         (Joined.linkProgram R r L0) (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
         (setJustCovered r (setZs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L0)
@@ -530,7 +530,7 @@ theorem inputTrusted_of_sets (hty : LogosTyping) {O : Oracle} {R : Joined.InputR
 theorem inputTrusted_of_setsCx (hty : LogosTyping) {O : Oracle} {R : Joined.InputRead}
     {r : TermSteps} {L0 : Joined.Link} (hcx : Inox.Justified.cxCheck R r L0 = true)
     (h : ∀ L, Joined.linkCheckAt R r L = true →
-      TrustedFacts (Joined.appGraph (Joined.lamCode O R.program) O R L (Joined.codes (Joined.lamCode O R.program))) O
+      TrustedFacts (Joined.appGraph (fun _ => Joined.lamCode O R.program) O R L (Joined.codesT fun _ => Joined.lamCode O R.program)) O
         (Joined.linkProgram R r L0) (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
         (setJustCovered r (setZs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L0)
