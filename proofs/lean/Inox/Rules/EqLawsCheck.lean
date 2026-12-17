@@ -19,8 +19,8 @@ equality functions in `eqs` whose bodies define equivalence relations up to `trV
   constructor pairs `(cx, cy)` and all fields `(fname, fT)` via `.Equals` or checked equality calls
   (including recursive and mutually recursive ADT field calls on strict `ADTSelector` subfields).
 
-Proves `trV_inj_fo`, `eqLaws_nil`, `eqLaws_append`, `eqLaws_of_check`, and
-`no_agreeing_model_of_rulesEqChecked` composing directly with `no_agreeing_model_of_rulesEq`.
+Proves `trV_inj_fo`, `eqLaws_nil`, `eqLaws_append` and `eqLaws_of_check`, which gives the
+`EqLaws` that the rule `Inox.Rules.ruleEq` takes.
 -/
 
 set_option linter.unusedVariables false
@@ -1672,40 +1672,6 @@ section RulesComposition
 
 variable [FunTyping] [FunCodes]
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
-
-/-- Intended-model soundness with base rules and checked equality laws `eqIds`: composes
-`eqLaws_of_check` directly with `no_agreeing_model_of_rulesEq`. -/
-theorem no_agreeing_model_of_rulesEqChecked
-    (sound : Inox.LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {certificate : Logos.Sexp} {checked : Inox.Checked} {r : TermSteps}
-    (hAccept : Inox.accept certificate = .ok checked)
-    {tups : List SmtEval.native_String} {fns : Inox.FnHints}
-    (hr : Inox.termSteps checked tups fns = .ok r)
-    (hcheck : r.check = true) (htrust : r.TrustedHold)
-    (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
-    (hDr : D = dataOf r) (hSr : S = sigsR r)
-    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Inox.Justified.CxOk r M)
-    (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (hWv : WitsV G O P D S Γ env r)
-    {eqs : List Equation} {extra : List Inox.Semantics.FunDef}
-    {fe : Inox.Semantics.FunctionEquality}
-    (hpw : P = programWithR D [] eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
-    {eqIds : List Id} (heqCheck : eqLawsCheck D S (funEqs r) eqIds = true)
-    (hfacts : FactsHoldExcept (Intended G O P D S Γ env r) (coveredIEq r eqIds)
-      (extend r.base r.fresh) r.facts) :
-    ∀ M, Agrees G O P D S Γ env M → ¬ Satisfies M r.base :=
-  no_agreeing_model_of_rulesEq sound hO hTW hty hS hP hEnv hAccept hr hcheck htrust hapart hin hDr
-    hSr hbase hE hEB halls hcx hΓr hWv hpw hqs (eqLaws_of_check hO hS hP hEB heqCheck) hfacts
 
 end RulesComposition
 

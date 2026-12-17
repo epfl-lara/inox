@@ -15,7 +15,7 @@ from 2-variable `.UConst` instantiation to:
 3. Plain N-ary body quantifier rules (`bodyInstNB`, `Paths.bodyInstN`) and refined-program N-ary
    body quantifier rules (`bodyInstNR`, `Paths.bodyInstNR`) for ground and `AdtOk`-typed
    parameters.
-4. Intended-model bridge (`bodyInstNI`, `holds_bodyInstNI`, `no_agreeing_model_of_rulesIT_bodyN`).
+4. Intended-model bridge (`bodyInstNI`, `holds_bodyInstNI`).
 -/
 
 namespace Inox.Bridge
@@ -2034,70 +2034,5 @@ theorem holds_bodyInstNI {G : Graph} {O : Oracle} {P PW : Program} {D : List Dat
   · exact holds_bodyInstNIRaw hO hTW hty hS hP hpw hEnv hbound hAdt hDr hSr hΓr hEB hC hJ h
   · rw [eval_of_substituted hty hsub hsat hq]
     exact holds_bodyInstNIRaw hO hTW hty hS hP hpw hEnv hbound hAdt hDr hSr hΓr hEB hC hJ hraw
-
-/-- Extends `Inox.Rules.no_agreeing_model_of_rulesITK` with intended-model N-ary body quantifier
-instantiation (`bodyInstNI`). -/
-theorem no_agreeing_model_of_rulesIT_bodyN {G : Graph} {O : Oracle} {P : Program}
-    {D : List Data} {S : List Sig} (sound : Inox.LogosSound) (hO : O.Sound)
-    {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {certificate : Logos.Sexp} {checked : Inox.Checked} {r : TermSteps}
-    (hAccept : Inox.accept certificate = Except.ok checked)
-    {tups : List native_String} {fns : FnHints}
-    (hr : Inox.termSteps checked tups fns = Except.ok r)
-    (hcheck : r.check = true) (htrust : r.TrustedHold)
-    (hapart : apart D S Γ r = true) (hin : intendedCheck r = true)
-    (hDr : D = dataOf r) (hSr : S = sigsR r)
-    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n v, fevalA (asmC G O P) G O P n env q = Result.Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
-    (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M → Inox.Justified.CxOk r M)
-    (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (hWv : WitsV G O P D S Γ env r)
-    {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
-    (hpw : P = programWithR D Rf eqs extra fe)
-    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧
-      ∃ n v, fevalA (asmC G O P) G O P n env q = Result.Ok v)
-    {Rr : List ResultRef} (hRr : RrOk G O P D S Rr) (hNA : Rr ≠ [] → NoApp S)
-    {typed : Bool} (htys : typed = true → env_types env = [])
-    (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
-      ∃ w, lookup_var (env_vars env) x = Result.Ok w)
-    (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
-    {Ra : List AppRef} (hRa : RaOk G O P D S env Ra)
-    {K : SmtModel → Prop} (hK : ∀ st ∈ r.fresh, KeepsConst K st.const)
-    {X : List SmtTerm}
-    (hX : ∀ M, Intended G O P D S Γ env r M → K M → Inox.Satisfies M (extend r.base r.fresh) →
-      ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true)
-    (hfacts : Inox.FactsHoldExcept (fun M => Intended G O P D S Γ env r M ∧ K M)
-      (fun t => coveredITX r Rf Rr typed Ra X t || bodyInstNI r Rf typed t)
-      (extend r.base r.fresh) r.facts) :
-    ∀ M, Agrees G O P D S Γ env M → K M → ¬ Inox.Satisfies M r.base := by
-  have hnd : (targetsOf r.fresh).Nodup := by
-    simp only [intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at hin
-    exact hin.1
-  have hfacts' := Inox.Justified.factsHoldExcept_weaken
-    (cov1 := coveredITX r Rf Rr typed Ra X)
-    (cov2 := fun t => coveredITX r Rf Rr typed Ra X t || bodyInstNI r Rf typed t)
-    (base := extend r.base r.fresh) (L := r.facts)
-    (Good := fun M => Intended G O P D S Γ env r M ∧ K M)
-    (fun t ht => by
-      simp only [Bool.or_eq_true] at ht
-      rcases ht with ht | ht
-      · exact .inl ht
-      · refine .inr fun assums hsub => ?_
-        have hsub' : extend r.base r.fresh ⊆ assums :=
-          fun a ha => hsub a (List.mem_append_left _ ha)
-        intro M hMK hsat
-        exact holds_bodyInstNI hO hTW hty hS hP hpw hEnv hbound hAdt hDr hSr hΓr hnd
-          hbase hE hEB halls hMK.1 hsub' hsat ht)
-    [] r.facts rfl (by simpa using hfacts)
-  rw [List.append_nil] at hfacts'
-  exact no_agreeing_model_of_rulesITK sound hO hTW hty hS hP hEnv hAccept hr hcheck htrust hapart
-    hin hDr hSr hbase hE hEB halls hcx hΓr hWv hpw hqs hRr hNA htys hbound hAdt hRa hK hX hfacts'
 
 end Inox.Rules
