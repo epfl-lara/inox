@@ -408,12 +408,20 @@ def pathsOf (r : TermSteps) : Paths where
   alls := allBodies (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (queryEv r)
 
-/-- `pathsOf`, reading the shared definitions once and not at each definition. -/
+/-- `pathsOf`, reading the shared definitions once and not at each definition, and the
+datatypes, the signatures, the variables and the expressions of the query once and not at each
+expression of the query. -/
 def pathsOfOnce (r : TermSteps) : Paths :=
   let sb := sharedBindings r
   let cyc := cycTargets r
+  let D := dataOf r
+  let S := sigsR r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+  let al := appIds r
+  let qx := queryOf r.tuples al r.query
+  let pq := plainQueryW D S Γ qx
   { eqs := funEqs r
-    base := baseEv r
+    base := baseEvW r al D S Γ qx pq
     defs := r.fresh.filterMap fun st => match st with
       | .define c rhs =>
         some (__eo_to_smt c, if noBinder (__eo_to_smt rhs) then
@@ -424,11 +432,12 @@ def pathsOfOnce (r : TermSteps) : Paths :=
         if cyc.contains (__eo_to_smt c) then none else some (__eo_to_smt c, bs.map __eo_to_smt)
       | _ => none
     K0 := r.baseLits
-    alls := allBodies (dataOf r) (sigsR r)
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryEv r) }
+    alls := allBodies D S Γ (pq.filter fun q => !hasFnEq D S Γ q) }
 
 omit [FunTyping] [FunCodes] in
-@[csimp] theorem pathsOf_eq_once : @pathsOf = @pathsOfOnce := rfl
+@[csimp] theorem pathsOf_eq_once : @pathsOf = @pathsOfOnce := by
+  funext r
+  simp only [pathsOf, pathsOfOnce, baseEv_eq_W, queryEv, fnEqOf, plainQuery, plainQueryW]
 
 /-! ## The functions whose calls give values
 

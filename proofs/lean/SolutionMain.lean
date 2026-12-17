@@ -793,7 +793,15 @@ def main (args : List String) : IO UInt32 := do
           -- the clauses that the lemmas of the paths decide in the intended model
           -- (`reachedIStats`, `coveredI`, with the sources, the axioms and the paths read once)
           let src := Std.HashSet.ofList (Inox.Sources.sourceFacts r)
-          let riL := r.facts.filter (Inox.Rules.reachedI r)
+          -- `reachedI` and `queryI` (`reachedI_eq_P`, `queryI_eq_P`), with what they read of `r`
+          -- read once
+          let pI := Inox.Rules.pathsI r
+          let D := dataOf r
+          let S := sigsR r
+          let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+          let qs := queryEv r
+          let Qs := r.query.flatMap Inox.Instantiate.foralls
+          let riL := r.facts.filter (Inox.Rules.reachedIP pI (Inox.Rules.callsI r) D S)
           IO.println s!"  reachedI: {riL.length} facts, {(riL.filter fun t => !src.contains t).length} not by sources"
           -- the facts that the rules theorem in the intended model leaves to trust
           let ax := Std.HashSet.ofList (Inox.Sources.axiomFacts r)
@@ -804,7 +812,7 @@ def main (args : List String) : IO UInt32 := do
           let enI := fun t => Inox.Rules.cyclicFactQ r p J (Inox.Rules.startCands r)
             (Inox.Rules.allTargets r) t
           -- `clausesI`, with the table of the clauses of the steps built once
-          let qiL := r.facts.filter (Inox.Rules.queryI r)
+          let qiL := r.facts.filter (Inox.Rules.queryIP pI D S Γ qs Qs)
           let qi := Std.HashSet.ofList qiL
           let cov := fun t => src.contains t || ri.contains t || enI t || qi.contains t
           let C := (Inox.Extend.extend r.base r.fresh ++ r.facts.filter cov).map __eo_to_smt ++
@@ -835,13 +843,7 @@ def main (args : List String) : IO UInt32 := do
             IO.println (s!"  rulesL: {r.facts.length - leftL.length} of {r.facts.length} facts covered, " ++
               s!"leaving [{", ".intercalate countsL}]")
           -- with typed query, N-ary/equality/completeness rules, and extra intended-model rules (`coveredITExt r [] [] true []`)
-          let pI := Inox.Rules.pathsI r
           let J := Inox.Rules.callsI r
-          let D := dataOf r
-          let S := sigsR r
-          let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
-          let qs := queryEv r
-          let Qs := r.query.flatMap Inox.Instantiate.foralls
           let r0 := fun φ => pI.unreach D S J φ || guardedEq pI.eqs J φ || pI.assumed D S J φ ||
             pI.bodyInst D S J φ || pI.bodyInst2 D S J φ
           let subR := (substituted r).filter fun q => r0 q.2
