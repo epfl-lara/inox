@@ -780,6 +780,12 @@ theorem eval_with_hasV (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   | bool b => intro env v hE he; rw [eval_with] at he; cases he; trivial
   | ite _ _ _ ihc iha ihb =>
     exact evW_ite iha ihb
+  | letIn _ _ _ _ ihv ihb =>
+    intro env v hE he
+    rw [eval_with] at he
+    ok_split he
+    rename_i w hw
+    exact ihb _ v (envTy_bind hE (ihv env w hE hw)) he
   | @and Γ es hes ih =>
     intro env v hE he
     rw [eval_with] at he
