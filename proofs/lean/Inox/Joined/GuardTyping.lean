@@ -44,40 +44,51 @@ theorem feval_call_nofuel {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f x 
   unfold fcallA
   simp only [dif_pos hn]
 
+/-- Each value has at most one code: what `codes` and `classCodes` give, where the code of a
+value is the one of its class. -/
+def CodeFun (C : Codes) : Prop :=
+  ∀ j j' B B' u, C j = some B → B u → C j' = some B' → B' u → j = j'
+
+theorem codeFun_codes (cd : Value → Int) : CodeFun (codes cd) := by
+  intro j j' B B' u h hb h' hb'
+  simp only [codes] at h h'
+  split at h <;> split at h' <;> cases h <;> cases h'
+  exact hb.symm.trans hb'
+
 mutual
-/-- Values related to the same value without function values in it have the same SMT value: the
-relation fixes the constructors and the primitive values, and only the type arguments, which
-the SMT value doesn't read, may differ. -/
-theorem vr_trV {K : Id → Option Id} {C : Codes} (D : List Data) :
-    ∀ {v v1 v2 : Value}, CloFree v → VR K C v v1 → VR K C v v2 → trV D v1 = trV D v2
-  | _, _, _, _, .prim hp, .prim _ => rfl
-  | _, _, _, _, .prim hp, .adt _ _ => by simp [Inox.Encoded.IsPrim] at hp
-  | _, _, _, _, .prim hp, .tuple _ => by simp [Inox.Encoded.IsPrim] at hp
-  | _, _, _, _, .prim hp, .code _ _ => by simp [Inox.Encoded.IsPrim] at hp
-  | _, _, _, _, .prim hp, .prop _ _ _ _ => by simp [Inox.Encoded.IsPrim] at hp
-  | _, _, _, _, .adt hK hs, .prim hp => by simp [Inox.Encoded.IsPrim] at hp
-  | _, _, _, hf, .adt hK hs, .adt hK' hs' => by
+/-- Values related to the same value have the same SMT value, where each value has at most one
+code: the relation fixes the constructors, the primitive values and the codes of the function
+values, and only the type arguments, which the SMT value doesn't read, may differ. -/
+theorem vr_trV {K : Id → Option Id} {C : Codes} (D : List Data) (hC : CodeFun C) :
+    ∀ {v v1 v2 : Value}, VR K C v v1 → VR K C v v2 → trV D v1 = trV D v2
+  | _, _, _, .prim hp, .prim _ => rfl
+  | _, _, _, .prim hp, .adt _ _ => by simp [Inox.Encoded.IsPrim] at hp
+  | _, _, _, .prim hp, .tuple _ => by simp [Inox.Encoded.IsPrim] at hp
+  | _, _, _, .prim hp, .code _ _ => by simp [Inox.Encoded.IsPrim] at hp
+  | _, _, _, .prim hp, .prop _ _ _ _ => by simp [Inox.Encoded.IsPrim] at hp
+  | _, _, _, .adt hK hs, .prim hp => by simp [Inox.Encoded.IsPrim] at hp
+  | _, _, _, .adt hK hs, .adt hK' hs' => by
     rw [hK] at hK'
     cases hK'
     simp only [trV, trVs_eq]
-    rw [vrs_trV D (cloFree_adt hf) hs hs']
-  | _, _, _, _, .tuple hs, .prim hp => by simp [Inox.Encoded.IsPrim] at hp
-  | _, _, _, hf, .tuple hs, .tuple hs' => by
+    rw [vrs_trV D hC hs hs']
+  | _, _, _, .tuple hs, .prim hp => by simp [Inox.Encoded.IsPrim] at hp
+  | _, _, _, .tuple hs, .tuple hs' => by
     simp only [trV, trVl_eq, trVs_eq]
-    rw [vrs_trV D (cloFree_tuple hf) hs hs']
-  | _, _, _, hf, .code _ _, _ => absurd hf not_cloFree_closure
-  | _, _, _, _, .prop _ _ _ _, .prim hp => by simp [Inox.Encoded.IsPrim] at hp
-  | _, _, _, _, .prop _ _ _ _, .prop _ _ _ _ => by simp [trV]
+    rw [vrs_trV D hC hs hs']
+  | _, _, _, .code h hb, .prim hp => by simp [Inox.Encoded.IsPrim] at hp
+  | _, _, _, .code h hb, .code h' hb' => by rw [hC _ _ _ _ _ h hb h' hb']
+  | _, _, _, .prop _ _ _ _, .prim hp => by simp [Inox.Encoded.IsPrim] at hp
+  | _, _, _, .prop _ _ _ _, .prop _ _ _ _ => by simp [trV]
 
 /-- `vr_trV`, member by member. -/
-theorem vrs_trV {K : Id → Option Id} {C : Codes} (D : List Data) :
-    ∀ {vs vs1 vs2 : List Value}, (∀ x ∈ vs, CloFree x) → VRs K C vs vs1 → VRs K C vs vs2 →
+theorem vrs_trV {K : Id → Option Id} {C : Codes} (D : List Data) (hC : CodeFun C) :
+    ∀ {vs vs1 vs2 : List Value}, VRs K C vs vs1 → VRs K C vs vs2 →
       vs1.map (trV D) = vs2.map (trV D)
-  | _, _, _, _, .nil, .nil => rfl
-  | _, _, _, hf, .cons h hs, .cons h' hs' => by
+  | _, _, _, .nil, .nil => rfl
+  | _, _, _, .cons h hs, .cons h' hs' => by
     simp only [List.map_cons]
-    rw [vr_trV D (hf _ List.mem_cons_self) h h',
-      vrs_trV D (fun x hx => hf x (List.mem_cons_of_mem _ hx)) hs hs']
+    rw [vr_trV D hC h h', vrs_trV D hC hs hs']
 end
 
 open Classical in
@@ -102,5 +113,32 @@ theorem guardOk_typing {G : Graph} {O : Oracle} {P : Program} {D : List Data} {P
     rw [feval_graph_call hG hn] at h
     obtain ⟨v', hv', v, hT⟩ := typingGS_true h
     exact hlow v v' hT u hv' huT
+
+/-- The lowering hypothesis of `guardOk_typing`, for the typing symbol of a type `Tin` of the
+input whose lowering is the sort `T` of the parameter (`fieldTyOk`), of a plain kind, where each
+value has at most one code: a value of `Tin` and its lowering by the typing symbol have the SMT
+value of its lowering by `lowerV`, which is of `T` and typed in the program of Logos. -/
+theorem hlow_lower {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
+    {K : Id → Option Id} {D : List Data} {M : List (Ty × Id)} {Rf : List Refinement}
+    {I : Id → Option Id} {C : Codes} {eqs : List Equation} {extra : List FunDef}
+    {fe : FunctionEquality} {cd : Value → Int} {k : LK} {Tin T : Ty}
+    (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqm ft))
+    (hTQ : O.TypingWF (programWithR D Rf eqs extra fe)) (hM : dataMapOk cs ss K D M = true)
+    (hRC : RefCtors fns cs ss K D Rf I M)
+    (hI : InvLow cd O (.Program fns cs ss is eqm ft) (programWithR D Rf eqs extra fe) K I)
+    (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) (hCf : CodeFun C) (hk : k.plain = true)
+    (hf : fieldTyOk M Tin T = true) :
+    ∀ v v', LTyped O (.Program fns cs ss is eqm ft) K C (.Env [] []) k Tin v v' → ∀ w,
+      trV D v' = trV D w → HasV D w T → ∃ u, trV D u = trV D w ∧ HasV D u T ∧
+        ∀ env', O.has_type (programWithR D Rf eqs extra fe) env' u T = true := by
+  intro v v' ⟨ht, hvk⟩ w hw _
+  have hf' : fieldTyOk M (O.resolve (env_types (Env.Env [] [])) Tin) T = true := by
+    rw [show env_types (Env.Env [] []) = [] from rfl, resolve_nil hO]; exact hf
+  obtain ⟨hr, hv⟩ := lower_vh hO hTW hM hRC hC (sizeOf v + 1) v (by omega)
+    (sizeOf (env_types (Env.Env [] [])) + sizeOf Tin + 1) Tin T (.Env [] []) (by omega) ht hf'
+  refine ⟨lowerV cd K v, (vr_trV D hCf hr (vr_of_vk hk hvk)).trans hw, hv, fun env' => ?_⟩
+  exact lower_typed hO hTW hTQ hM hRC hI (sizeOf v + 1) v (by omega)
+    (sizeOf (env_types (Env.Env [] [])) + sizeOf Tin + 1) Tin T (.Env [] []) env' (by omega) ht hf'
 
 end Inox.Joined
