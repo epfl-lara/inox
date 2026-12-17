@@ -668,12 +668,14 @@ def Unfold (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (env : 
   | .FunctionType As B, v, v' => VK K C k v v' ∧ ∃ ps body cenv, v = .ClosureV ps body cenv ∧
     erase_all (O.resolve_all (env_types cenv) (param_types ps)) =
       erase_all (O.resolve_all (env_types env) As) ∧
+    O.function_has_type P env v As B = true ∧
     (∀ vs fuel r, apply O P true fuel v vs = .Ok r → O.have_types P env vs As = true →
       O.has_type P env r B = true) ∧
     O.function_terminates P env v As = true
   | .PiType ps' B, v, v' => VK K C k v v' ∧ ∃ ps body cenv, v = .ClosureV ps body cenv ∧
     erase_all (O.resolve_all (env_types cenv) (param_types ps)) =
       erase_params (O.resolve_params (env_types env) ps') ∧
+    O.pi_has_type P env v ps' B = true ∧
     (∀ vs fuel r bs, bind_all (param_ids ps') vs = .Ok bs → apply O P true fuel v vs = .Ok r →
       ParamsTyped O P env vs ps' →
       O.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r B = true) ∧
@@ -721,11 +723,11 @@ theorem typed_unfold {P : Program} {K : Id → Option Id} {C : Codes} {env : Env
     · rename_i hl; exact ⟨(has_type_tparam_free hO hTW hl).mp h, hk⟩
   | .FunctionType As B, v, v', ⟨h, hk⟩ => by
     obtain ⟨ps, body, cenv, rfl, he, hf, ht⟩ := (has_type_fn hO hTW).mp h
-    exact ⟨hk, ps, body, cenv, rfl, he,
+    exact ⟨hk, ps, body, cenv, rfl, he, hf,
       fun _ _ _ ha hvs => function_has_type_apply hO hTW hf ha hvs, ht⟩
   | .PiType ps' B, v, v', ⟨h, hk⟩ => by
     obtain ⟨ps, body, cenv, rfl, he, hf, ht⟩ := (has_type_pi hO hTW).mp h
-    exact ⟨hk, ps, body, cenv, rfl, he,
+    exact ⟨hk, ps, body, cenv, rfl, he, hf,
       fun _ _ _ _ hb ha hvs => pi_has_type_apply hO hTW hf hb ha hvs, ht⟩
   | .IntegerType, _, _, h | .BooleanType, _, _, h | .UnitType, _, _, h | .CharType, _, _, h
   | .RealType, _, _, h | .StringType, _, _, h | .BVType _ _, _, _, h | .FPType _ _, _, _, h
@@ -739,5 +741,113 @@ theorem typingOf_unfold {P : Program} {K : Id → Option Id} {C : Codes} {env : 
   let ⟨v, hv⟩ := h; ⟨v, typed_unfold hO hTW hv⟩
 
 end Unfold
+
+/-! ## Folding the typing back -/
+
+theorem forall₂_of_lTypedL {P : Program} {K : Id → Option Id} {C : Codes} {env : Env} :
+    ∀ {ks : List LK} {ts : List Ty} {vs vs' : List Value}, LTypedL O P K C env ks ts vs vs' →
+      List.Forall₂ (fun v t => O.has_type P env v t = true) vs ts
+  | [], [], [], [], _ => .nil
+  | _ :: _, _ :: _, _ :: _, _ :: _, ⟨h, hs⟩ => .cons h.1 (forall₂_of_lTypedL hs)
+  | [], _ :: _, _, _, h | [], [], _ :: _, _, h | [], [], [], _ :: _, h
+  | _ :: _, [], _, _, h | _ :: _, _ :: _, [], _, h | _ :: _, _ :: _, _ :: _, [], h => by
+    simp [LTypedL] at h
+
+theorem paramsTyped_of_lTypedPs {P : Program} {K : Id → Option Id} {C : Codes} :
+    ∀ {env : Env} {ks : List LK} {ps : List Param} {vs vs' : List Value},
+      LTypedPs O P K C env ks ps vs vs' → ParamsTyped O P env vs ps
+  | _, [], [], [], [], _ => trivial
+  | _, _ :: _, .Param _ _ :: _, _ :: _, _ :: _, ⟨⟨h, _⟩, hs⟩ => ⟨h, paramsTyped_of_lTypedPs hs⟩
+  | _, [], _ :: _, _, _, h | _, _ :: _, [], _, _, h | _, _, _, [], _ :: _, h
+  | _, _, _, _ :: _, [], h | _, [], [], _ :: _, _, h | _, _ :: _, .Param _ _ :: _, [], _, h => by
+    simp [LTypedPs] at h
+
+theorem sigmaTyped_of_lTypedSigma {P : Program} {K : Id → Option Id} {C : Codes} {to : Ty}
+    {vs : List Value} :
+    ∀ {env : Env} {ks : List LK} {ps : List Param} {vs' : List Value},
+      LTypedSigma O P K C env ks ps to vs vs' → SigmaTyped O P env vs ps to := by
+  induction vs with
+  | nil =>
+    intro env ks ps vs' h
+    rcases ks with _ | ⟨_, _ | _⟩ <;> rcases ps with _ | ⟨⟨_, _⟩, _⟩ <;> simp [LTypedSigma] at h
+  | cons v vs ih =>
+    intro env ks ps vs' h
+    rcases ps with _ | ⟨⟨x, t⟩, ps⟩
+    · rcases ks with _ | ⟨k, _ | _⟩ <;> cases vs <;> rcases vs' with _ | ⟨_, _ | _⟩ <;>
+        simp only [LTypedSigma] at h
+      exact h.1
+    · rcases ks with _ | ⟨k, ks⟩ <;> rcases vs' with _ | ⟨v', vs'⟩ <;>
+        simp only [LTypedSigma] at h
+      simp only [SigmaTyped]
+      exact ⟨h.1.1, ih h.2⟩
+
+theorem entries_of_pwE {P : Program} {K : Id → Option Id} {C : Codes} {env : Env} {a b : EK}
+    {u w : Ty} : ∀ {xs xs' : List MapEntry},
+      PwE (LTyped O P K C env a.lk u) (LTyped O P K C env b.lk w) xs xs' →
+      ∀ x y, MapEntry.MapEntry x y ∈ xs → O.has_type P env x u = true ∧ O.has_type P env y w = true
+  | [], [], _, _, _, hm => by cases hm
+  | .MapEntry _ _ :: _, .MapEntry _ _ :: _, ⟨h1, h2, h3⟩, x, y, hm => by
+    rcases List.mem_cons.mp hm with he | hm
+    · simp only [MapEntry.MapEntry.injEq] at he
+      obtain ⟨rfl, rfl⟩ := he
+      exact ⟨h1.1, h2.1⟩
+    · exact entries_of_pwE h3 x y hm
+  | [], _ :: _, h, _, _, _ | _ :: _, [], h, _, _, _ => by simp [PwE] at h
+
+section Fold
+include hO hTW
+
+/-- The converse of `typed_unfold`: a value whose one-step unfolding holds, and which is lowered to
+`v'`, is of the type, and the typing of its lowering holds. -/
+theorem typed_fold {P : Program} {K : Id → Option Id} {C : Codes} {env : Env} {k : LK} :
+    ∀ {T : Ty} {v v' : Value}, VK K C k v v' → Unfold O P K C env k T v v' →
+      LTyped O P K C env k T v v'
+  | .RefinementType x U p, v, v', hk, ⟨⟨h1, _⟩, h2⟩ =>
+    ⟨(has_type_ref hO hTW).mpr ⟨h1, h2⟩, hk⟩
+  | .TupleType ts, v, v', hk, h => by
+    obtain ⟨vs, _, rfl, rfl, hs⟩ := h
+    exact ⟨(has_type_tuple hO hTW).mpr ⟨vs, rfl, forall₂_of_lTypedL hs⟩, hk⟩
+  | .SigmaType ps to, v, v', hk, h => by
+    obtain ⟨vs, _, rfl, rfl, hs⟩ := h
+    exact ⟨(has_type_sigma hO hTW).mpr ⟨vs, rfl, sigmaTyped_of_lTypedSigma hs⟩, hk⟩
+  | .SetType u, v, v', hk, h => by
+    obtain ⟨_, b, xs, _, _, _, rfl, rfl, he, hd, hm⟩ := h
+    exact ⟨(has_type_set hO hTW).mpr ⟨b, xs, rfl, he, fun x hx => (hm.1 x hx).choose_spec.2.1, hd⟩, hk⟩
+  | .MapType u w, v, v', hk, h => by
+    obtain ⟨_, _, kt, vt, xs, d, _, _, _, _, rfl, rfl, rfl, hu, hw, hdist, hes, hd⟩ := h
+    exact ⟨(has_type_map hO hTW).mpr ⟨kt, vt, xs, d, rfl, hu, hw, hd.1, entries_of_pwE hes, hdist⟩, hk⟩
+  | .BagType u, _, _, _, ⟨hk, h⟩ => ⟨(has_type_bag hO hTW).mpr h, hk⟩
+  | .ADTType s args, _, _, hk, h => by
+    revert h
+    obtain ⟨fs, cs, ss, is, fe, ft⟩ := P
+    intro h
+    obtain ⟨c, tps, vs, c', tps', vs', c0, fields, s0, tparams, inv, eq, rfl, rfl, -, hc, hs,
+      htps, hp, hinv⟩ := h
+    exact ⟨(has_type_adt hO hTW).mpr ⟨c, tps, vs, c0, fields, s0, tparams, inv, eq, rfl, hc, hs,
+      htps, paramsTyped_of_lTypedPs hp, hinv⟩, hk⟩
+  | .TypeParameter x, v, v', hk, h => by
+    simp only [Unfold] at h
+    split at h
+    · rename_i hl; exact ⟨(has_type_tparam_bound hO hTW hl).mpr h.1, hk⟩
+    · rename_i hl; exact ⟨(has_type_tparam_free hO hTW hl).mpr h.1, hk⟩
+  | .FunctionType As B, v, v', _, h => by
+    obtain ⟨hk, ps, body, cenv, rfl, he, hf, -, ht⟩ := h
+    exact ⟨(has_type_fn hO hTW).mpr ⟨ps, body, cenv, rfl, he, hf, ht⟩, hk⟩
+  | .PiType ps' B, v, v', _, h => by
+    obtain ⟨hk, ps, body, cenv, rfl, he, hf, -, ht⟩ := h
+    exact ⟨(has_type_pi hO hTW).mpr ⟨ps, body, cenv, rfl, he, hf, ht⟩, hk⟩
+  | .IntegerType, _, _, _, h | .BooleanType, _, _, _, h | .UnitType, _, _, _, h
+  | .CharType, _, _, _, h | .RealType, _, _, _, h | .StringType, _, _, _, h
+  | .BVType _ _, _, _, _, h | .FPType _ _, _, _, _, h | .RoundingModeType, _, _, _, h
+  | .PropType, _, _, _, h => h
+
+/-- The typing of a lowered value unfolds one step and folds back: it is exactly its unfolding,
+at the values that it is the lowering of. -/
+theorem typed_iff_unfold {P : Program} {K : Id → Option Id} {C : Codes} {env : Env} {k : LK}
+    {T : Ty} {v v' : Value} :
+    LTyped O P K C env k T v v' ↔ VK K C k v v' ∧ Unfold O P K C env k T v v' :=
+  ⟨fun h => ⟨h.2, typed_unfold hO hTW h⟩, fun ⟨hk, h⟩ => typed_fold hO hTW hk h⟩
+
+end Fold
 
 end Inox.Lowered
