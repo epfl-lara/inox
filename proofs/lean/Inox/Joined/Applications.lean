@@ -2200,13 +2200,14 @@ theorem appFun_okA {O : Oracle} {R : InputRead} {K : Id → Option Id}
 
 /-- `appFun` answers with the lowering of the value of an application whose function value has
 the code `j` and whose arguments are related to `xs'`, where all such applications that have
-values have the same one. -/
-theorem appFun_app' {O : Oracle} {R : InputRead} {K : Id → Option Id}
+values have values lowered alike: for codes by classes, values of one class at `U`. -/
+theorem appFun_appL {O : Oracle} {R : InputRead} {K : Id → Option Id}
     {C : Codes} {τ : List (Id × Id)} {Ts : List Ty} {U : Ty} {j : Int} {w : Value}
     {B : Value → Prop} {xs xs' : List Value} {n : Int} {r : Value} (hw : C j = some B) (hbw : B w)
     (hdet : ∀ w0 xs0 n0 r0, B w0 → VKs K C (Ts.map (paramKind τ fg cg)) xs0 xs' →
       List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs0 Ts →
-      apply O R.program true n0 w0 xs0 = .Ok r0 → r0 = r)
+      apply O R.program true n0 w0 xs0 = .Ok r0 →
+        lowerIn R.ctors R.sorts cd K τ U r0 = lowerIn R.ctors R.sorts cd K τ U r)
     (hvr : VKs K C (Ts.map (paramKind τ fg cg)) xs xs')
     (hxs : List.Forall₂ (ArgOf O R) xs Ts)
     (ha : apply O R.program true n w xs = .Ok r) (hr : OfTy R.ctors R.sorts U r) :
@@ -2219,6 +2220,22 @@ theorem appFun_app' {O : Oracle} {R : InputRead} {K : Id → Option Id}
   rw [dite_cond_eq_true (eq_true h)]
   obtain ⟨xs0, hvr0, hxs0, ⟨w0, m, hb0, hm⟩, _⟩ := h.choose_spec
   rw [hdet w0 xs0 m _ hb0 hvr0 (args_ofTy hxs0) hm]
+
+/-- `appFun` answers with the lowering of the value of an application whose function value has
+the code `j` and whose arguments are related to `xs'`, where all such applications that have
+values have the same one. -/
+theorem appFun_app' {O : Oracle} {R : InputRead} {K : Id → Option Id}
+    {C : Codes} {τ : List (Id × Id)} {Ts : List Ty} {U : Ty} {j : Int} {w : Value}
+    {B : Value → Prop} {xs xs' : List Value} {n : Int} {r : Value} (hw : C j = some B) (hbw : B w)
+    (hdet : ∀ w0 xs0 n0 r0, B w0 → VKs K C (Ts.map (paramKind τ fg cg)) xs0 xs' →
+      List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs0 Ts →
+      apply O R.program true n0 w0 xs0 = .Ok r0 → r0 = r)
+    (hvr : VKs K C (Ts.map (paramKind τ fg cg)) xs xs')
+    (hxs : List.Forall₂ (ArgOf O R) xs Ts)
+    (ha : apply O R.program true n w xs = .Ok r) (hr : OfTy R.ctors R.sorts U r) :
+    appFun cd O R K C τ fg cg Ts U (.IntV j :: xs') = .Ok (lowerIn R.ctors R.sorts cd K τ U r) :=
+  appFun_appL hw hbw (fun w0 xs0 n0 r0 hb hv hx hm => by rw [hdet w0 xs0 n0 r0 hb hv hx hm])
+    hvr hxs ha hr
 
 theorem appFun_app {O : Oracle} (hO : O.Sound) {R : InputRead}
     {K : Id → Option Id} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
