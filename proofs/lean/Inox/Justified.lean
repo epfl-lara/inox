@@ -612,7 +612,7 @@ variable of the query that the link gives any value and follows from the base cl
 theorem no_input_solution_cx {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
     (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r)
+    {gs : List String} (hr : termSteps checked tups fns gs = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     {R : Joined.InputRead} (L : Joined.Link)
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
@@ -623,7 +623,8 @@ theorem no_input_solution_cx {O : Oracle} (sound : LogosSound) (hO : O.Sound) (h
     {sk ms gd ps : Bool} (hR : Joined.readInput certificate sk ms gd ps = .ok R)
     (hlink : Joined.linkCheck R r L = true) (htyped : Joined.typedCheck R r L = true)
     (hft : R.funTysOk = true) (hfnT : Joined.fnTCheck R r L = true)
-    (hTQ : O.TypingWF (Joined.linkProgram R r L)) :
+    (hTQ : O.TypingWF (Joined.linkProgram R r L))
+    (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1)) :
     ∀ (is : List Interpretation), Joined.InputRead.InterpsTyped O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       ∀ vs, ¬ Joined.InputSolution O { R with interps := is } vs := by
@@ -631,7 +632,7 @@ theorem no_input_solution_cx {O : Oracle} (sound : LogosSound) (hO : O.Sound) (h
   letI : Inox.Bridge.FunTyping := Joined.mkTyping (Joined.linkHs R r L)
   have e1 : L.refinements { R with interps := is } = L.refinements R := Joined.refs_interps R is L
   refine Joined.no_input_solution_tr sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L hapart hplain hR hlink
-    htyped hft hfnT rfl hTQ is hit hTW (inputTrusted_of_justified hty hcx fun _ _ => trustedFacts_of_all ?_)
+    htyped hft hfnT rfl hTQ hgL is hit hTW (inputTrusted_of_justified hty hcx fun _ _ => trustedFacts_of_all ?_)
   rw [e1, Joined.witFlag_interps]
   exact hall
 

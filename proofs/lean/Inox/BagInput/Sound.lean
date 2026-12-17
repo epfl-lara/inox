@@ -488,7 +488,7 @@ theorem no_input_solution_bagsTr {O : Oracle} (sound : LogosSound) (hO : O.Sound
     ⟨fun f T h => by simp [hu] at h, fun f tparams T h => by simp [hu] at h⟩
   obtain ⟨vs', hs'⟩ := solution_encoded hO (R0 := { R0 with interps := is }) hTW0 hTW hbags hs
   exact no_input_solution_atTr sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc hapart hplain htrustF (List.Subset.refl _) hlink
-    htyped hft hfnT hinst hit hTW hTQ vs' hs'
+    htyped hft hfnT hinst hit hTW hTQ (guards_sub_steps hr _) vs' hs'
 
 end
 

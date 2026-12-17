@@ -79,7 +79,7 @@ theorem no_input_solution_rulesI_at {O : Oracle} (sound : LogosSound) (hO : O.So
     (hTQ : O.TypingWF (linkProgram R r L)) :
     ∀ vs, ¬ InputSolution O R vs := by
   intro vs hsol
-  obtain ⟨G, vs', hG, hU, _, _, _, _, hWv, _, hSS, hS⟩ :=
+  obtain ⟨G, vs', hG, hU, _, _, _, _, _, hWv, _, hSS, hS⟩ :=
     input_link_model_base hO hEC hRsp hty hsrc hplain hlink htyped hft hfnT hinst hit hTW hTQ vs hsol
   simp only [rulesICheck, Bool.and_eq_true, Bool.or_eq_true, List.isEmpty_iff] at hrules
   obtain ⟨⟨⟨⟨hRfNil, hin⟩, hwit⟩, hsk⟩, hall⟩ := hrules
@@ -486,7 +486,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
       ¬ Satisfies M r.base) :
     False := by
   have ⟨_, _, bs0, hbs0, _⟩ := hsol
-  obtain ⟨G, vs', ⟨hG, hU, hRr, hNA, hT, hRa, hWv, ⟨-, -, -, hTysG, hTVs⟩, hSS, hS⟩, hNest⟩ :=
+  obtain ⟨G, vs', ⟨hG, hU, hRr, hGd, hNA, hT, hRa, hWv, ⟨-, -, -, hTysG, hTVs⟩, hSS, hS⟩, hNest⟩ :=
     input_link_model_base_nest hO hEC hRsp hty hsrc hplain hlink htyped hft hfnT hinst hit hTW hTQ vs hsol
   have hsrc0 := hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc0

@@ -579,6 +579,12 @@ theorem guardsOk_steps {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S
     (hr : termSteps checked tups fns = .ok r) (env : Env) : GuardsOk G O P D S env r.guards := by
   rw [Inox.termSteps_guards hr]; exact guardsOk_nil
 
+/-- Without guard symbols, there are none to take from any list. -/
+theorem guards_sub_steps {checked : Checked} {tups : List SmtEval.native_String} {fns : FnHints}
+    {r : TermSteps} (hr : termSteps checked tups fns = .ok r) (xs : List Id) :
+    ∀ g ∈ r.guards, g ∈ xs := by
+  rw [Inox.termSteps_guards hr]; intro _ h; cases h
+
 /-- `no_solution_of_reachedTrAt`, also with the equations `Lc` of the applications of lambdas
 that are the closures of their bodies at the values of the solution (`LamClos`), whose instances
 at the applications that evaluation goes through the check then takes (`Paths.lamClos`). -/
@@ -1150,7 +1156,7 @@ theorem no_solutionQ_of_reachedTrAt_nf {G : Graph} {O : Oracle} (sound : LogosSo
     {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool} {Ra : List AppRef}
     {Ls : List Equation} {wit : Bool}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r)
+    {gs : List String} (hr : termSteps checked tups fns gs = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
     (hRf : propsOk r Rf = true)
@@ -1160,7 +1166,9 @@ theorem no_solutionQ_of_reachedTrAt_nf {G : Graph} {O : Oracle} (sound : LogosSo
       (freeSigs r))
     (hRr : RrOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
       Rr)
-    (hNA : (Rr ≠ [] ∨ Ls ≠ []) → NoApp (sigsR r)) :
+    (hNA : (Rr ≠ [] ∨ Ls ≠ []) → NoApp (sigsR r))
+    (hgs : ∀ env, GuardsOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+      env r.guards) :
     ∀ vs, (typed = true → List.Forall₂ (fun v T => (∀ As B, T ≠ .FunctionType As B) →
         O.DetC QEquiv.SQ (.has_type
           (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] []) v T) true) vs
@@ -1190,7 +1198,7 @@ theorem no_solutionQ_of_reachedTrAt_nf {G : Graph} {O : Oracle} (sound : LogosSo
         (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
   fun vs htv hRa hLs hFs hWs hWv htrustF =>
     no_solutionQ_of_reachedTrAtL_nf (Lc := []) sound hO hTW hty hAccept hr hcheck htrust hsrc hapart hRf hG hU
-      hRr hNA (wit := wit) (fun h => (h (by simp [lamEqClauses])).elim) codesFresh_nil (guardsOk_steps hr) vs htv hRa hLs hFs hWs (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h)
+      hRr hNA (wit := wit) (fun h => (h (by simp [lamEqClauses])).elim) codesFresh_nil hgs vs htv hRa hLs hFs hWs (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h)
       hWv htrustF
 
 /-- `no_solution_of_reachedTrAt`, of the solutions in the reading `QH`. -/
@@ -1199,7 +1207,7 @@ theorem no_solutionQ_of_reachedTrAt {G : Graph} {O : Oracle} (sound : LogosSound
     {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool} {Ra : List AppRef}
     {Ls : List Equation} {wit : Bool}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r)
+    {gs : List String} (hr : termSteps checked tups fns gs = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
     (hRf : propsOk r Rf = true)
@@ -1209,7 +1217,9 @@ theorem no_solutionQ_of_reachedTrAt {G : Graph} {O : Oracle} (sound : LogosSound
       (freeSigs r))
     (hRr : RrOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
       Rr)
-    (hNA : (Rr ≠ [] ∨ Ls ≠ []) → NoApp (sigsR r)) :
+    (hNA : (Rr ≠ [] ∨ Ls ≠ []) → NoApp (sigsR r))
+    (hgs : ∀ env, GuardsOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+      env r.guards) :
     ∀ vs, (typed = true → List.Forall₂ (fun v T => O.DetC QEquiv.SQ (.has_type
         (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] []) v T) true) vs
         ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd)) →
@@ -1238,7 +1248,7 @@ theorem no_solutionQ_of_reachedTrAt {G : Graph} {O : Oracle} (sound : LogosSound
         (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
   fun vs htv hRa hLs hFs hWs hWv htrustF =>
     no_solutionQ_of_reachedTrAt_nf sound hO hTW hty hAccept hr hcheck htrust hsrc hapart hRf hG hU
-      hRr hNA vs (fun ht => (htv ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) hRa hLs hFs hWs hWv htrustF
+      hRr hNA hgs vs (fun ht => (htv ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) hRa hLs hFs hWs hWv htrustF
 
 /-- The base clauses are true in the models that agree with a solution of the query. -/
 theorem base_true_of_solution {G : Graph} {O : Oracle} (hO : O.Sound) (hty : LogosTyping)

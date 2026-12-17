@@ -112,27 +112,30 @@ def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R 
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   if !(apart (dataOf r) (sigsR r) Γ r && plainCheck r && linkCheck R r L && typedCheck R r L &&
       R.funTysOk && fnTCheck R r L) then none else
-  let cover := coverT r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty (appRefsOf R r L) [] []
-    (witFlag R r L) (typedVarsX R r L)
-  let ec := Inox.Rules.enablesCheck r
-  let cands := callCands r
-  let cyc := cycTargets r
-  let p := Inox.Rules.pathsSemP (pathsOf r) cyc r.fresh
-  let J := Inox.Rules.candsOf cands cyc r.fresh
-  let flags := r.facts.zip (r.facts.map fun t => cover.covers t || (ec && Inox.Rules.cyclicFactQ r p J cands cyc t))
-  let cx := Inox.Justified.cxCheck R r L
-  let zs := Inox.SetRefs.setZs R Γ L
-  let nzs := Inox.SetTypings.nestZsOf (setNestQs R Γ L)
+  -- the covering arms may instantiate quantifiers guarded by the typing symbols of the link
+  let rg : TermSteps := { r with guards := L.tys.map (·.1) }
+  let Γg := varsOf rg.tuples (fnVars rg.tuples rg.fns) (sigsR rg) rg.query
+  let cover := coverT rg (L.refinements R) (resultRefsOf R rg L) L.fnT.isEmpty (appRefsOf R rg L) [] []
+    (witFlag R rg L) (typedVarsX R rg L)
+  let ec := Inox.Rules.enablesCheck rg
+  let cands := callCands rg
+  let cyc := cycTargets rg
+  let p := Inox.Rules.pathsSemP (pathsOf rg) cyc rg.fresh
+  let J := Inox.Rules.candsOf cands cyc rg.fresh
+  let flags := rg.facts.zip (rg.facts.map fun t => cover.covers t || (ec && Inox.Rules.cyclicFactQ rg p J cands cyc t))
+  let cx := Inox.Justified.cxCheck R rg L
+  let zs := Inox.SetRefs.setZs R Γg L
+  let nzs := Inox.SetTypings.nestZsOf (setNestQs R Γg L)
   arm (flags.all fun p => p.2) "the input has no solution" <|>
-  arm (cx && flags.all fun p => cxAt r p.2 p.1)
+  arm (cx && flags.all fun p => cxAt rg p.2 p.1)
     "the input has no solution, where its counterexamples are ones" <|>
-  arm (cx && flags.all fun p => setAt r zs (cxAt r p.2 p.1) p.1)
+  arm (cx && flags.all fun p => setAt rg zs (cxAt rg p.2 p.1) p.1)
     "the input has no solution, where the members of its sets satisfy their refinements" <|>
-  arm (flags.all fun p => setAt r zs p.2 p.1)
+  arm (flags.all fun p => setAt rg zs p.2 p.1)
     "the input has no solution, where the members of its sets satisfy their refinements" <|>
-  arm (cx && !nzs.isEmpty && flags.all fun p => setNAt r nzs (cxAt r p.2 p.1) p.1)
+  arm (cx && !nzs.isEmpty && flags.all fun p => setNAt rg nzs (cxAt rg p.2 p.1) p.1)
     "the input has no solution, where the members of its nested sets satisfy their refinements" <|>
-  arm (!nzs.isEmpty && flags.all fun p => setNAt r nzs p.2 p.1)
+  arm (!nzs.isEmpty && flags.all fun p => setNAt rg nzs p.2 p.1)
     "the input has no solution, where the members of its nested sets satisfy their refinements" <|>
   arm (rulesICheck R r L)
     "the input has no solution, where the rules hold in the intended model" <|>

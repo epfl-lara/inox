@@ -580,6 +580,11 @@ def GuardsOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Si
 
 theorem guardsOk_nil {env : Env} : GuardsOk G O P D S env [] := fun _ _ h => by simp at h
 
+/-- `GuardsOk` holds of fewer symbols. -/
+theorem guardsOk_mono {env : Env} {gs gs' : List Id} (h : GuardsOk G O P D S env gs)
+    (hs : ∀ g ∈ gs', g ∈ gs) : GuardsOk G O P D S env gs' := fun s hs' hc =>
+  h s hs' (List.contains_iff_mem.mpr (hs _ (List.contains_iff_mem.mp hc)))
+
 /-- What the check is about: a well-formed model where the calls and the variables of the query
 agree, the base clauses are expressions of the query that have values, the definitions and the
 known literals hold, and an activation literal holds only if one of its blockers does. -/
