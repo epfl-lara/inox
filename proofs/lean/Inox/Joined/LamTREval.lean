@@ -1681,7 +1681,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
               cases P with
               | Program fs cs ss is eqs x =>
                 simp only [ctorSortP, pCs] at hs
-                simp only [sortNoInv, pSs] at hni
+                simp only [invOk, pSs] at hni
                 rw [construct] at hv
                 dsimp only at hv
                 split at hv
@@ -1703,7 +1703,32 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                         exact closeV 0 _ (fun m _ h1 => by
                           dsimp only at *; rw [eval, h1]; dsimp only; rw [construct]
                           simp only [hk, hsrt, env_types]) (.adt hF hys hyx)
-                      | some _ => simp at hni
+                      | some inv =>
+                        dsimp only at hni hv
+                        split at hni
+                        · rename_i Ts hfi
+                          have hTs := Inox.Lowered.tysEqB_eq hni
+                          subst hTs
+                          split at hv
+                          · rename_i holds hh
+                            refine absorbV (tr_call hpred hGT hfi _ _
+                              (.cons (.adt (t := erase_all (O.resolve_all tys tps)) hF hys hyx) .nil)
+                              holds hh) ?_
+                            intro holds' hhh
+                            have hb := tr_eq hhh rfl
+                            subst hb
+                            split at hv
+                            · cases hv
+                              exact closeV 0 _ (fun m _ h2 h1 => by
+                                dsimp only at *; rw [eval, h1]; dsimp only; rw [construct]
+                                simp only [hk, hsrt, env_types] at h2 ⊢; rw [h2]) (.adt hF hys hyx)
+                            · cases hv
+                              exact closeV 0 _ (fun m _ h2 h1 => by
+                                dsimp only at *; rw [eval, h1]; dsimp only; rw [construct]
+                                simp only [hk, hsrt, env_types] at h2 ⊢; rw [h2]) (.adt hF hys hyx)
+                            · cases hv
+                          all_goals cases hv
+                        · cases hni
                     all_goals cases hv
                 all_goals cases hv
             all_goals cases hv

@@ -53,12 +53,6 @@ def ctorTys (cs : List Constructor) (ss : List ADTSort) (s : Id) (tps : List Ty)
       else none
     | _, _ => none
 
-/-- The sort `s` has no invariant. -/
-def sortNoInv (ss : List ADTSort) (s : Id) : Bool :=
-    match lookup_sort ss s with
-    | .Ok (.Sort _ _ none _) => true
-    | _ => false
-
 /-- The sort `s` has a custom equality. -/
 def sortEq (ss : List ADTSort) (s : Id) : Bool :=
     match lookup_sort ss s with
@@ -182,6 +176,17 @@ def findInst (GT : List (Id × List Ty × List Ty × Ty)) (g : Id) (tps : List T
 
 /-- `Ts` and `Us` are the same types. -/
 def tysSame (Ts Us : List Ty) : Bool := Inox.Lowered.tysEqB Ts Us
+
+/-- The sort `s` has no invariant, or one with an instance of `GT` at `tps` that takes a data value
+of the sort and gives a Boolean. -/
+def invOk (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty)) (s : Id) (tps : List Ty) :
+    Bool :=
+    match lookup_sort ss s with
+    | .Ok (.Sort _ _ none _) => true
+    | .Ok (.Sort _ _ (some inv) _) => match findInst GT inv tps with
+      | some (Ts, .BooleanType) => tysSame Ts [.ADTType s tps]
+      | _ => false
+    | _ => false
 
 /-- The type of the parameter `sel` of `fs`. -/
 def pTyOf (sel : Id) : List Param → Option Ty
@@ -307,7 +312,7 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
     let tps' := tps.map (Inox.Local.tsubst fun x => σ.lookup x)
     match ctorSortP cs c with
     | some s => match ctorTys cs ss s tps' c, tcL cs ss GT σ Γ args with
-      | some Fs, some As => if sortNoInv ss s && tysSame As Fs && (!sortEq ss s || eqTys ss (eqSorts cs ss) [] Fs) then
+      | some Fs, some As => if invOk ss GT s tps' && tysSame As Fs && (!sortEq ss s || eqTys ss (eqSorts cs ss) [] Fs) then
           some (.ADTType s tps')
         else none
       | _, _ => none

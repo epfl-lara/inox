@@ -1745,12 +1745,12 @@ theorem laVals_none {cd : Value → Int} {R : InputRead} {L : Link} {bs : List B
 
 mutual
 /-- The calls of functions, at their type arguments with those of `σ` substituted, in the forms
-of `e` that `tcE` reads. -/
-def tcCallsE (σ : List (Id × Ty)) (e : Expr) : List (Id × List Ty) :=
+of `e` that `tcE` reads, invariants of the sorts of constructed data values included. -/
+def tcCallsE (cs : List Constructor) (ss : List ADTSort) (σ : List (Id × Ty)) (e : Expr) : List (Id × List Ty) :=
   match e with
-  | .Let _ v b | .Assume v b => tcCallsE σ v ++ tcCallsE σ b
-  | .And es | .Or es => tcCallsL σ es
-  | .IfExpr c t f => tcCallsE σ c ++ tcCallsE σ t ++ tcCallsE σ f
+  | .Let _ v b | .Assume v b => tcCallsE cs ss σ v ++ tcCallsE cs ss σ b
+  | .And es | .Or es => tcCallsL cs ss σ es
+  | .IfExpr c t f => tcCallsE cs ss σ c ++ tcCallsE cs ss σ t ++ tcCallsE cs ss σ f
   | .Plus a b | .Minus a b | .Times a b | .Division a b | .Remainder a b | .Modulo a b
   | .LessThan a b | .LessEquals a b | .GreaterThan a b | .GreaterEquals a b | .Equals a b
   | .Implies a b | .StringConcat a b | .BVAnd a b | .BVOr a b | .BVXor a b | .BVShiftLeft a b
@@ -1759,34 +1759,40 @@ def tcCallsE (σ : List (Id × Ty)) (e : Expr) : List (Id × List Ty) :=
   | .FPRound a b | .Sqrt a b | .FPCast _ _ a b | .FPToBV _ _ a b
   | .SetAdd a b | .ElementOfSet a b | .SubsetOf a b | .SetIntersection a b | .SetUnion a b
   | .SetDifference a b | .BagAdd a b | .MultiplicityInBag a b | .BagIntersection a b
-  | .BagUnion a b | .BagDifference a b | .MapApply a b => tcCallsE σ a ++ tcCallsE σ b
+  | .BagUnion a b | .BagDifference a b | .MapApply a b => tcCallsE cs ss σ a ++ tcCallsE cs ss σ b
   | .SubString a b c | .FPAdd a b c | .FPSub a b c | .FPMul a b c | .FPDiv a b c
-  | .MapUpdated a b c | .MapMerge a b c => tcCallsE σ a ++ tcCallsE σ b ++ tcCallsE σ c
-  | .FPFMA a b c d => tcCallsE σ a ++ tcCallsE σ b ++ tcCallsE σ c ++ tcCallsE σ d
+  | .MapUpdated a b c | .MapMerge a b c => tcCallsE cs ss σ a ++ tcCallsE cs ss σ b ++ tcCallsE cs ss σ c
+  | .FPFMA a b c d => tcCallsE cs ss σ a ++ tcCallsE cs ss σ b ++ tcCallsE cs ss σ c ++ tcCallsE cs ss σ d
   | .UMinus a | .Not a | .TupleSelect a _ | .IsConstructor a _ | .StringLength a | .BVNot a
   | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVUnsignedToSigned a | .BVSignedToUnsigned a
   | .BVToInt a | .IntToBV _ _ a | .FPUMinus a | .FPAbs a | .FPFromBinary _ _ a | .FPToReal a
   | .FPIsZero a | .FPIsInfinite a | .FPIsNaN a | .FPIsNegative a | .FPIsPositive a
-  | .FPIsNormal a | .FPIsSubnormal a | .ADTSelector a _ => tcCallsE σ a
-  | .Tuple es | .FiniteSet es _ => tcCallsL σ es
-  | .FiniteBag ps _ => tcCallsP σ ps
-  | .FiniteMap ps d _ _ => tcCallsP σ ps ++ tcCallsE σ d
-  | .ADT _ _ args => tcCallsL σ args
-  | .Lambda _ b => tcCallsE σ b
-  | .Application f args => tcCallsE σ f ++ tcCallsL σ args
+  | .FPIsNormal a | .FPIsSubnormal a | .ADTSelector a _ => tcCallsE cs ss σ a
+  | .Tuple es | .FiniteSet es _ => tcCallsL cs ss σ es
+  | .FiniteBag ps _ => tcCallsP cs ss σ ps
+  | .FiniteMap ps d _ _ => tcCallsP cs ss σ ps ++ tcCallsE cs ss σ d
+  | .ADT c tps args =>
+    let inv := match ctorSortP cs c with
+      | some s => match lookup_sort ss s with
+        | .Ok (.Sort _ _ (some g) _) => [(g, tps.map (Inox.Local.tsubst fun x => σ.lookup x))]
+        | _ => []
+      | none => []
+    inv ++ tcCallsL cs ss σ args
+  | .Lambda _ b => tcCallsE cs ss σ b
+  | .Application f args => tcCallsE cs ss σ f ++ tcCallsL cs ss σ args
   | .FunctionInvocation g tps args =>
-    (g, tps.map (Inox.Local.tsubst fun x => σ.lookup x)) :: tcCallsL σ args
+    (g, tps.map (Inox.Local.tsubst fun x => σ.lookup x)) :: tcCallsL cs ss σ args
   | _ => []
 /-- `tcCallsE` of each expression. -/
-def tcCallsL (σ : List (Id × Ty)) (es : List Expr) : List (Id × List Ty) :=
+def tcCallsL (cs : List Constructor) (ss : List ADTSort) (σ : List (Id × Ty)) (es : List Expr) : List (Id × List Ty) :=
   match es with
   | [] => []
-  | e :: rest => tcCallsE σ e ++ tcCallsL σ rest
+  | e :: rest => tcCallsE cs ss σ e ++ tcCallsL cs ss σ rest
 /-- `tcCallsE` of each expression of each pair. -/
-def tcCallsP (σ : List (Id × Ty)) (es : List ExprPair) : List (Id × List Ty) :=
+def tcCallsP (cs : List Constructor) (ss : List ADTSort) (σ : List (Id × Ty)) (es : List ExprPair) : List (Id × List Ty) :=
   match es with
   | [] => []
-  | .ExprPair a b :: rest => tcCallsE σ a ++ tcCallsE σ b ++ tcCallsP σ rest
+  | .ExprPair a b :: rest => tcCallsE cs ss σ a ++ tcCallsE cs ss σ b ++ tcCallsP cs ss σ rest
 end
 
 /-- The instance of the function `g` at the type arguments `tps`, from its signature. -/
@@ -1799,14 +1805,16 @@ def tcInstOf (fs : List FunDef) (sigs : List (Id × List Ty × Ty)) (g : Id) (tp
   | _, _ => none
 
 /-- `k` rounds of adding the instances of the calls of the bodies of the instances. -/
-def tcInstIter (fs : List FunDef) (sigs : List (Id × List Ty × Ty)) : Nat → List (Id × List Ty × List Ty × Ty) → List (Id × List Ty) →
+def tcInstIter (fs : List FunDef) (sigs : List (Id × List Ty × Ty)) (cs : List Constructor)
+    (ss : List ADTSort) : Nat → List (Id × List Ty × List Ty × Ty) → List (Id × List Ty) →
     List (Id × List Ty × List Ty × Ty)
   | 0, GT, _ => GT
   | k + 1, GT, todo =>
     let new := todo.filter fun (g, tps) => !GT.any fun q => q.1 == g && Inox.Lowered.tysEqB q.2.1 tps
     let insts := new.filterMap fun (g, tps) => tcInstOf fs sigs g tps
     if insts.isEmpty then GT
-    else tcInstIter fs sigs k (GT ++ insts.map (·.1)) (insts.flatMap fun (_, body, σ) => tcCallsE σ body)
+    else tcInstIter fs sigs cs ss k (GT ++ insts.map (·.1))
+      (insts.flatMap fun (_, body, σ) => tcCallsE cs ss σ body)
 
 /-- The instances of `GT` have bodies that type check at their result types. -/
 def tcGtCheck (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty)) : Bool :=
@@ -1835,7 +1843,7 @@ theorem tcGtCheck_ok {R : InputRead} {GT : List (Id × List Ty × List Ty × Ty)
 /-- The instances that the body `b` of a lambda calls, if their bodies type check. -/
 def gtOf (fs : List FunDef) (sigs : List (Id × List Ty × Ty)) (cs : List Constructor)
     (ss : List ADTSort) (b : Expr) : List (Id × List Ty × List Ty × Ty) :=
-  let GT := tcInstIter fs sigs (fs.length * 4 + 8) [] (tcCallsE [] b)
+  let GT := tcInstIter fs sigs cs ss (fs.length * 4 + 8) [] (tcCallsE cs ss [] b)
   if tcGtCheck fs cs ss GT then GT else []
 
 theorem gtOf_ok (R : InputRead) (b : Expr) :
