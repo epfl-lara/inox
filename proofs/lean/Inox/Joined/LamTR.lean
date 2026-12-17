@@ -1,5 +1,6 @@
 import Inox.Joined.RelOracle
 import Inox.BoundTyping
+import Inox.Joined.FreeVars
 
 /-!
 # A type check of bodies and a typed relation of values
@@ -72,7 +73,7 @@ data values of a sort with a custom equality, which the typed relation relates o
 and data values of a sort of `E` at such type arguments. -/
 def eqTy (ss : List ADTSort) (E V : List Id) : Ty → Bool
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .BVType _ _ | .FPType _ _ | .RoundingModeType => true
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => true
   | .TypeParameter x => decide (x ∈ V)
   | .TupleType Ts => eqTys ss E V Ts
   | .SetType T | .BagType T => eqTy ss E V T
@@ -117,6 +118,7 @@ def valTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Bool
   | .BagType T, .BagV _ xs => valBag cs ss T xs
   | .MapType K V, .MapV _ _ xs d => valMap cs ss K V xs && valTy cs ss V d
   | .FunctionType _ _, .ClosureV _ _ _ => true
+  | .PropType, .PropV _ _ => true
   | T, v => baseV T v
 
 /-- `valTy` position by position. -/
@@ -211,6 +213,13 @@ def selTy (cs : List Constructor) (ss : List ADTSort) (s : Id) (tps : List Ty) (
 def isError : Expr → Bool
   | .Error => true
   | _ => false
+
+/-- The free variables of `e` are variables of `Γ` at types whose related values are the same, so
+that the environments that `e` captures from related environments are the same. -/
+def eqVars (cs : List Constructor) (ss : List ADTSort) (Γ : List (Id × Ty)) (e : Expr) : Bool :=
+  (fvE e).all fun z => match ibVarTy Γ z with
+    | some T => eqTy ss (eqSorts cs ss) [] T
+    | none => false
 
 mutual
 /-- The type of `e` in the context `Γ`, with the type parameters of `σ` replaced by their types,
@@ -387,6 +396,10 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
       if Inox.Lowered.tyEq 100 K0 K && Inox.Lowered.tyEq 100 K2 K && Inox.Lowered.tyEq 100 V2 V
       then some (.MapType K V) else none
     | _, _, _ => none
+  | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _ | .PropIf _ _ _
+  | .Forall _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ =>
+    if eqVars cs ss Γ e then some .PropType else none
+  | .PropAssume p b => if eqVars cs ss Γ p then tcE cs ss GT σ Γ b else none
   | _ => none
 
 /-- The pairs `es` have keys of the type `K` and values of the type `V`. -/
@@ -451,6 +464,7 @@ inductive TRg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value →
   | fo {Ts : List Ty} {U : Ty} {f g : Value} (h : FOg O P R d Ts U f g)
       (hf : ∃ ps b env, f = .ClosureV ps b env) (hg : ∃ ps b env, g = .ClosureV ps b env) :
       TRg O P R d (.FunctionType Ts U) f g
+  | prop {e : Expr} {c : Env} : TRg O P R d .PropType (.PropV e c) (.PropV e c)
   | set {T t : Ty} {xs ys : List Value} (h : TREg O P R d T xs ys) :
       TRg O P R d (.SetType T) (.SetV t xs) (.SetV t ys)
   | bag {T t : Ty} {xs ys : List BagEntry} (h : TRBg O P R d T xs ys) :
@@ -465,7 +479,9 @@ inductive TRg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value →
       (hdom : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
         lookup_var vs2 x ≠ .Stuck)
       (hval : ∀ x T a a', ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
-        lookup_var vs2 x = .Ok a' → TRg O P R d T a a') :
+        lookup_var vs2 x = .Ok a' → TRg O P R d T a a')
+      (hstk : ∀ x T, ibVarTy Γ x = some T → lookup_var vs1 x = .Stuck →
+        lookup_var vs2 x = .Stuck) :
       TRg O P R d (.FunctionType ((param_types ps).map (Inox.Local.tsubst fun x => σ.lookup x)) U)
         (.ClosureV ps b (.Env tys vs1)) (.ClosureV ps b (.Env tys vs2))
 
@@ -535,6 +551,7 @@ inductive TR (O : Oracle) (P : Program) : Ty → Value → Value → Prop where
         ∀ m, bnd n xs ys r ≤ m → apply O P true m g ys = .Ok (res n xs ys r))
       (hf : ∃ ps b env, f = .ClosureV ps b env) (hg : ∃ ps b env, g = .ClosureV ps b env) :
       TR O P (.FunctionType Ts U) f g
+  | prop {e : Expr} {c : Env} : TR O P .PropType (.PropV e c) (.PropV e c)
   | set {T t : Ty} {xs ys : List Value} (h : TRE O P T xs ys) :
       TR O P (.SetType T) (.SetV t xs) (.SetV t ys)
   | bag {T t : Ty} {xs ys : List BagEntry} (h : TRB O P T xs ys) :
@@ -549,7 +566,9 @@ inductive TR (O : Oracle) (P : Program) : Ty → Value → Value → Prop where
       (hdom : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
         lookup_var vs2 x ≠ .Stuck)
       (hval : ∀ x T a a', ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
-        lookup_var vs2 x = .Ok a' → TR O P T a a') :
+        lookup_var vs2 x = .Ok a' → TR O P T a a')
+      (hstk : ∀ x T, ibVarTy Γ x = some T → lookup_var vs1 x = .Stuck →
+        lookup_var vs2 x = .Stuck) :
       TR O P (.FunctionType ((param_types ps).map (Inox.Local.tsubst fun x => σ.lookup x)) U)
         (.ClosureV ps b (.Env tys vs1)) (.ClosureV ps b (.Env tys vs2))
 
@@ -583,7 +602,8 @@ end
 def TEnv (O : Oracle) (P : Program) (Γ : List (Id × Ty)) (vs1 vs2 : List Binding) : Prop :=
   (∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a → lookup_var vs2 x ≠ .Stuck) ∧
   (∀ x T a a', ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a → lookup_var vs2 x = .Ok a' →
-    TR O P T a a')
+    TR O P T a a') ∧
+  (∀ x T, ibVarTy Γ x = some T → lookup_var vs1 x = .Stuck → lookup_var vs2 x = .Stuck)
 
 /-- Type-checked bodies in environments of `TEnv` have related values with the fuel `n`. -/
 def TvH (O : Oracle) (P : Program) (n : Int) : Prop :=
@@ -594,12 +614,13 @@ section
 variable {O : Oracle} {P : Program}
 
 theorem tenv_nil (vs1 vs2 : List Binding) : TEnv O P [] vs1 vs2 :=
-  ⟨fun x T a h => by simp [ibVarTy] at h, fun x T a a' h => by simp [ibVarTy] at h⟩
+  ⟨fun x T a h => by simp [ibVarTy] at h, fun x T a a' h => by simp [ibVarTy] at h,
+    fun x T h => by simp [ibVarTy] at h⟩
 
 theorem tenv_cons {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : TEnv O P Γ vs1 vs2)
     (y : Id) {T : Ty} {a b : Value} (hab : TR O P T a b) :
     TEnv O P ((y, T) :: Γ) (.Binding y a :: vs1) (.Binding y b :: vs2) := by
-  refine ⟨fun x U w hx hw => ?_, fun x U w w' hx hw hw' => ?_⟩
+  refine ⟨fun x U w hx hw => ?_, fun x U w w' hx hw hw' => ?_, fun x U hx hw => ?_⟩
   · by_cases hxy : x = y
     · subst hxy; simp [lookup_var]
     · simp only [ibVarTy, hxy, if_false] at hx
@@ -612,7 +633,12 @@ theorem tenv_cons {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : TEnv O P 
       subst hx hw hw'; exact hab
     · simp only [ibVarTy, hxy, if_false] at hx
       simp only [lookup_var, hxy, dite_false] at hw hw'
-      exact h.2 x U w w' hx hw hw'
+      exact h.2.1 x U w w' hx hw hw'
+  · by_cases hxy : x = y
+    · subst hxy; simp [lookup_var] at hw
+    · simp only [ibVarTy, hxy, if_false] at hx
+      simp only [lookup_var, hxy, dite_false] at hw ⊢
+      exact h.2.2 x U hx hw
 
 theorem TRL.length : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
     xs.length = Ts.length ∧ ys.length = Ts.length
@@ -650,14 +676,15 @@ theorem tr_trk : ∀ {T : Ty} {a b : Value}, TR O P T a b → ∀ d, TRk O P d T
   | _, _, _, .tuple h, d => by rw [trk_def]; exact .tuple (trl_trk h d)
   | _, _, _, .adt hF h heq, d => by rw [trk_def]; exact .adt hF (trl_trk h d) heq
   | _, _, _, .fo hlev _ _ _ _ hf hg, d => by rw [trk_def]; exact .fo (hlev d) hf hg
+  | _, _, _, .prop, d => by rw [trk_def]; exact .prop
   | _, _, _, .set h, d => by rw [trk_def]; exact .set (tre_trk h d)
   | _, _, _, .bag h, d => by rw [trk_def]; exact .bag (trb_trk h d)
   | _, _, _, .map h hd, d => by
     rw [trk_def]; exact .map (trm_trk h d) (by have := tr_trk hd d; rwa [trk_def] at this)
-  | _, _, _, .clo GT hGT σ Γ hb hdom hval, d => by
+  | _, _, _, .clo GT hGT σ Γ hb hdom hval hstk, d => by
     rw [trk_def]
-    exact .clo GT hGT σ Γ hb hdom fun x T a a' h1 h2 h3 => by
-      have := tr_trk (hval x T a a' h1 h2 h3) d; rwa [trk_def] at this
+    exact .clo GT hGT σ Γ hb hdom (fun x T a a' h1 h2 h3 => by
+      have := tr_trk (hval x T a a' h1 h2 h3) d; rwa [trk_def] at this) hstk
 
 theorem trl_trk : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys → ∀ d,
     TRLg O P (Rk O P d) d Ts xs ys
@@ -705,7 +732,7 @@ theorem eqTy_tsubst {ss : List ADTSort} {E V : List Id} {σ : Id → Option Ty}
     (hσ : ∀ x ∈ V, ∃ u, σ x = some u ∧ eqTy ss E [] u = true) :
     ∀ T, eqTy ss E V T = true → eqTy ss E [] (Inox.Local.tsubst σ T) = true
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
-  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => by
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _ => by
     simp [Inox.Local.tsubst, eqTy]
   | .TypeParameter x, h => by
     simp only [eqTy, decide_eq_true_eq] at h
@@ -729,7 +756,7 @@ theorem eqTy_tsubst {ss : List ADTSort} {E V : List Id} {σ : Id → Option Ty}
     · refine .inr ⟨⟨hE, ?_⟩, eqTys_tsubsts hσ tps ht⟩
       unfold sortArity at ha ⊢
       split <;> simp_all [Inox.Local.tsubsts_length]
-  | .FunctionType .., h | .RefinementType .., h | .PropType, h | .PiType .., h
+  | .FunctionType .., h | .RefinementType .., h | .PiType .., h
   | .SigmaType .., h => by simp [eqTy] at h
 
 theorem eqTys_tsubsts {ss : List ADTSort} {E V : List Id} {σ : Id → Option Ty}
@@ -826,6 +853,7 @@ theorem tr_eq : ∀ {T : Ty} {a b : Value}, TR O P T a b → eqTy (pSs P) (eqSor
     simp only [eqTy, Bool.and_eq_true] at hT
     rw [trm_eq h hT.1 hT.2, tr_eq hd hT.2]
   | _, _, _, .fo .., hT | _, _, _, .clo .., hT => by simp [eqTy] at hT
+  | _, _, _, .prop, _ => rfl
 
 theorem trl_eq : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
     eqTys (pSs P) (eqSorts (pCs P) (pSs P)) [] Ts = true → ys = xs
@@ -861,6 +889,7 @@ theorem tr_valTy : ∀ {T : Ty} {a b : Value}, TR O P T a b → valTy (pCs P) (p
   | _, _, _, .map h hd => by simp only [valTy, Bool.and_eq_true]; exact ⟨trm_valMap h, tr_valTy hd⟩
   | _, _, _, .fo _ _ _ _ _ hf _ => by obtain ⟨_, _, _, rfl⟩ := hf; simp [valTy]
   | _, _, _, .clo .. => by simp [valTy]
+  | _, _, _, .prop => by simp [valTy]
 
 theorem trl_valTys : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
     valTys (pCs P) (pSs P) Ts xs = true
@@ -928,14 +957,14 @@ theorem tr_apply {Ts : List Ty} {U : Ty} {f g : Value} (hfg : TR O P (.FunctionT
   | base h => simp [baseV] at h
   | fo _ res bnd hrel hev _ _ =>
     exact ⟨_, _, hrel n xs ys r (trl_relL hxy) hr, hev n xs ys r (trl_relL hxy) hr⟩
-  | clo GT hGT σ Γ hb hdom hval =>
+  | clo GT hGT σ Γ hb hdom hval hstk =>
     rw [apply] at hr
     split at hr
     · cases hr
     · rename_i hn
       split at hr
       · rename_i bs hbs
-        obtain ⟨bs', hbs', hE⟩ := tenv_bind ⟨hdom, hval⟩ hxy hbs
+        obtain ⟨bs', hbs', hE⟩ := tenv_bind ⟨hdom, hval, hstk⟩ hxy hbs
         obtain ⟨N, r', hrr, hN⟩ := hpred (by omega) GT hGT σ _ _ U _ _ _ hb hE r hr
         refine ⟨max (N + 1) 1, r', hrr, fun m hm => ?_⟩
         dsimp only

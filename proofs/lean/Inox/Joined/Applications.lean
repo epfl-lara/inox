@@ -1749,6 +1749,7 @@ of `e` that `tcE` reads, invariants of the sorts of constructed data values incl
 def tcCallsE (cs : List Constructor) (ss : List ADTSort) (σ : List (Id × Ty)) (e : Expr) : List (Id × List Ty) :=
   match e with
   | .Let _ v b | .Assume v b => tcCallsE cs ss σ v ++ tcCallsE cs ss σ b
+  | .PropAssume _ b => tcCallsE cs ss σ b
   | .And es | .Or es => tcCallsL cs ss σ es
   | .IfExpr c t f => tcCallsE cs ss σ c ++ tcCallsE cs ss σ t ++ tcCallsE cs ss σ f
   | .Plus a b | .Minus a b | .Times a b | .Division a b | .Remainder a b | .Modulo a b

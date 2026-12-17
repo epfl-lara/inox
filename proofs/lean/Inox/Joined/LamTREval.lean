@@ -25,7 +25,7 @@ theorem tr_scalar {T : Ty} {a b : Value} (h : TR O P T a b)
   | tuple => rcases hT with h | h | h <;> cases h
   | adt => rcases hT with h | h | h <;> cases h
   | fo => rcases hT with h | h | h <;> cases h
-  | set _ | bag _ | map _ _ | clo => rcases hT with h | h | h <;> cases h
+  | set _ | bag _ | map _ _ | clo | prop => rcases hT with h | h | h <;> cases h
 
 theorem er_eq_of_tr {T : Ty} (hT : T = .IntegerType ∨ T = .BooleanType ∨ T = .UnitType)
     {r : Result Value} {g : Int → Result Value} (h : ER (TR O P T) r g) : ER Eq r g := by
@@ -280,17 +280,49 @@ theorem selTy_ctor {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps : L
     · cases h
   · cases h
 
+/-- A variable that the first environment doesn't bind, the second doesn't, so neither do the
+environments that a term captures from them. -/
+theorem lookup_trim_stuck {e : Expr} {l1 l2 : List Binding} {x : Id}
+    (h : lookup_var l1 x = .Stuck → lookup_var l2 x = .Stuck)
+    (h1 : lookup_var (sort_bindings (trim_vars e [] l1)) x = .Stuck) :
+    lookup_var (sort_bindings (trim_vars e [] l2)) x = .Stuck := by
+  by_cases hx : occurs_free x e = true
+  · rw [Inox.Canon.lookup_sort_trim hx] at h1 ⊢; exact h h1
+  · exact Inox.Canon.lookup_not_mem fun v hm =>
+      hx ((Inox.Canon.mem_trim e [] l2 x v).1 (Inox.Canon.mem_sort.mp hm)).1
+
+/-- Related environments give the variables of a term of `eqVars` the same values, so the
+term captures the same environment from them. -/
+theorem capture_eqVars {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : TEnv O P Γ vs1 vs2)
+    {e : Expr} (he : eqVars (pCs P) (pSs P) Γ e = true) (tys : List TypeBinding) :
+    capture (.Env tys vs1) e = capture (.Env tys vs2) e := by
+  simp only [capture]
+  congr 1
+  refine Inox.Canon.sort_trim_eq fun z hz => ?_
+  have hz' := List.all_eq_true.mp he z (fvE_sound e hz)
+  cases hT : ibVarTy Γ z with
+  | none => simp [hT] at hz'
+  | some T =>
+    simp only [hT] at hz'
+    rcases Inox.Canon.lookup_cases vs1 z with ⟨a, h1⟩ | h1
+    · have hne := h.1 z T a hT h1
+      rcases Inox.Canon.lookup_cases vs2 z with ⟨a', h2⟩ | h2
+      · rw [h1, h2, tr_eq (h.2.1 z T a a' hT h1 h2) hz']
+      · exact absurd h2 hne
+    · rw [h1, h.2.2 z T hT h1]
+
 /-- The environments that a term captures keep `TEnv`. -/
 theorem tenv_trim {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : TEnv O P Γ vs1 vs2)
     (e : Expr) :
     TEnv O P Γ (sort_bindings (trim_vars e [] vs1)) (sort_bindings (trim_vars e [] vs2)) := by
-  refine ⟨fun x T a hx hw => ?_, fun x T a b hx hw hw' => ?_⟩
+  refine ⟨fun x T a hx hw => ?_, fun x T a b hx hw hw' => ?_,
+    fun x T hx hw => lookup_trim_stuck (h.2.2 x T hx) hw⟩
   · obtain ⟨hfr, hw⟩ := lookup_trim_ok hw
     rw [Inox.Canon.lookup_sort_trim hfr]
     exact h.1 x T a hx hw
   · obtain ⟨hfr, hw⟩ := lookup_trim_ok hw
     rw [Inox.Canon.lookup_sort_trim hfr] at hw'
-    exact h.2 x T a b hx hw hw'
+    exact h.2.1 x T a b hx hw hw'
 
 /-- Type-checked lists of expressions have related values, given that their elements do. -/
 theorem er_tlist {GT : List (Id × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
@@ -510,7 +542,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
       simp only [env_vars] at hv
       have hne := hE.1 x T v hok hv
       cases hw : lookup_var vs2 x with
-      | Ok w => exact ⟨0, w, hE.2 x T v w hok hv hw, fun m _ => by dsimp only; rw [eval]; exact hw⟩
+      | Ok w => exact ⟨0, w, hE.2.1 x T v w hok hv hw, fun m _ => by dsimp only; rw [eval]; exact hw⟩
       | Stuck => exact absurd hw hne
       | OutOfFuel => exact absurd hw (Inox.Equivalent.lookup_not_oof _ _)
     case Let y a b =>
@@ -1609,7 +1641,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
       rw [eval] at hv; cases hv
       simp only [capture]
       have hE' := tenv_trim hE (.Lambda ps b)
-      exact ⟨0, _, .clo GT hGT σ Γ hU hE'.1 hE'.2, fun m _ => by
+      exact ⟨0, _, .clo GT hGT σ Γ hU hE'.1 hE'.2.1 hE'.2.2, fun m _ => by
         rw [eval]; simp only [capture]⟩
     case Application f args =>
       split at hok
@@ -2298,6 +2330,91 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
           all_goals cases hv
         · cases hok
       all_goals cases hok
+    case PropAnd es =>
+      split at hok
+      · rename_i he
+        cases hok; rw [eval] at hv; cases hv
+        rw [capture_eqVars hE he]
+        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) .prop
+      · cases hok
+    case PropOr es =>
+      split at hok
+      · rename_i he
+        cases hok; rw [eval] at hv; cases hv
+        rw [capture_eqVars hE he]
+        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) .prop
+      · cases hok
+    case PropImplies a b =>
+      split at hok
+      · rename_i he
+        cases hok; rw [eval] at hv; cases hv
+        rw [capture_eqVars hE he]
+        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) .prop
+      · cases hok
+    case PropNot a =>
+      split at hok
+      · rename_i he
+        cases hok; rw [eval] at hv; cases hv
+        rw [capture_eqVars hE he]
+        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) .prop
+      · cases hok
+    case PropEquals a b =>
+      split at hok
+      · rename_i he
+        cases hok; rw [eval] at hv; cases hv
+        rw [capture_eqVars hE he]
+        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) .prop
+      · cases hok
+    case PropIf a b c =>
+      split at hok
+      · rename_i he
+        cases hok; rw [eval] at hv; cases hv
+        rw [capture_eqVars hE he]
+        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) .prop
+      · cases hok
+    case Forall ps b =>
+      split at hok
+      · rename_i he
+        cases hok; rw [eval] at hv; cases hv
+        rw [capture_eqVars hE he]
+        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) .prop
+      · cases hok
+    case ExtEquals a b =>
+      split at hok
+      · rename_i he
+        cases hok; rw [eval] at hv; cases hv
+        rw [capture_eqVars hE he]
+        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) .prop
+      · cases hok
+    case ExtElementOfSet a b =>
+      split at hok
+      · rename_i he
+        cases hok; rw [eval] at hv; cases hv
+        rw [capture_eqVars hE he]
+        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) .prop
+      · cases hok
+    case ExtSubsetOf a b =>
+      split at hok
+      · rename_i he
+        cases hok; rw [eval] at hv; cases hv
+        rw [capture_eqVars hE he]
+        exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) .prop
+      · cases hok
+    case PropAssume p b =>
+      split at hok
+      · rename_i he
+        have hc := capture_eqVars hE he tys
+        rw [eval] at hv
+        simp only [dite_true] at hv
+        split at hv
+        · rename_i hh
+          refine absorbV (IH b _ (by omega) hok v hv) ?_
+          intro w hw
+          exact closeV 0 w (fun m _ h1 => by
+            dsimp only at *; rw [eval]; simp only [dite_true]; rw [← hc]; simp only [hh, dite_true]
+            exact h1) hw
+        · split at hv <;> cases hv
+      · cases hok
     all_goals (first | (simp at hok; done) | (rw [tcE.eq_def] at hok; simp at hok))
 end
 
