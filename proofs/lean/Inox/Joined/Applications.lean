@@ -3631,10 +3631,25 @@ theorem tysGraph_appGraph {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link
   subst he
   exact typing_graph hf hT hυ hmg hcs hfp hl hlc
 
+/-- Kinds that `vkSame` accepts relate values alike. -/
+theorem vk_of_vkSame {K : Id → Option Id} {C : Codes} {a b : LK} (h : vkSame a b = true)
+    {v v' : Value} (hv : VK K C b v v') : VK K C a v v' := by
+  unfold vkSame at h
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · rw [Inox.Lowered.lkEqB_eq h]; exact hv
+  · simp only [Bool.and_eq_true] at h
+    obtain ⟨ha, hb⟩ := h
+    have hr : VK K C b v v' = VR K C v v' := by
+      cases b <;> first | rfl | simp at hb
+    have hr' : VK K C a v v' = VR K C v v' := by
+      cases a <;> first | rfl | simp at ha
+    rw [hr']; rw [hr] at hv; exact hv
+
 /-- What `Link.typedVars` says of the variables of the query that it types. -/
 theorem typedVars_spec {R : InputRead} {L : Link} {q g : Id} (h : (q, g) ∈ L.typedVars R) :
-    ∃ x T k g0, R.vars.lookup x = some T ∧ isFnTy (R.tyOf x T) = false ∧
-      L.ctx R x = some (.Variable q, k) ∧ L.tys.find? (·.1 == g) = some (g0, k, R.tyOf x T) := by
+    ∃ x T k k' g0, R.vars.lookup x = some T ∧ isFnTy (R.tyOf x T) = false ∧
+      L.ctx R x = some (.Variable q, k) ∧ vkSame k' k = true ∧
+      L.tys.find? (·.1 == g) = some (g0, k', R.tyOf x T) := by
   unfold Link.typedVars at h
   obtain ⟨⟨x, T0⟩, -, hx⟩ := List.mem_filterMap.mp h
   simp only at hx
@@ -3652,10 +3667,9 @@ theorem typedVars_spec {R : InputRead} {L : Link} {q g : Id} (h : (q, g) ∈ L.t
             cases hx
             simp only [Bool.and_eq_true] at hok
             obtain ⟨h1, h2⟩ := hok
-            have e1 := Inox.Lowered.lkEqB_eq h1
             have e2 := Inox.Lowered.tyEq_eq _ _ _ h2
-            subst e1 e2
-            exact ⟨x, T, k', g0, hT, by simpa using hnf, hctx, hf⟩
+            subst e2
+            exact ⟨x, T, k, k', g0, hT, by simpa using hnf, hctx, h1, hf⟩
           · cases hx
         · cases hx
       · cases hx
@@ -10452,7 +10466,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs') L.tys
         (L.typedVars R) := by
       intro ⟨q, g'⟩ hm A hA
-      obtain ⟨x, T, k, g0, hxT, hnf, hctx, hf⟩ := typedVars_spec hm
+      obtain ⟨x, T, k, k', g0, hxT, hnf, hctx, hkk, hf⟩ := typedVars_spec hm
       obtain ⟨v0, hv0, -, v', hvk, hfe⟩ := hEnv x _ _ hctx
       have hy := hfe 0 (le_refl _)
       simp only [fevalA, env_vars] at hy
@@ -10460,7 +10474,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       have hgq := hl' q (List.mem_map.mpr ⟨_, hmq, rfl⟩)
       rw [hy] at hgq
       cases hgq
-      refine ⟨_, hy, forall₂_mapP_mem g hvs' _ hmq, g0, k, R.tyOf x T, hf, v0, ?_, vk_all hvk⟩
+      refine ⟨_, hy, forall₂_mapP_mem g hvs' _ hmq, g0, k', R.tyOf x T, hf, v0, ?_,
+        vk_of_vkSame hkk (vk_all hvk)⟩
       obtain ⟨w, hw1, hw2⟩ := bind_lookup_typed
         (Q := fun v T => (OfTy R.ctors R.sorts T v ∧
           O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨

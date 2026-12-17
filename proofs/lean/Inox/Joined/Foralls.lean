@@ -3096,20 +3096,24 @@ def constCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Ty × Ty → B
   L.mg.all (fun m => m.h != g && m.c != g) && L.φ.all (·.2 != g) &&
   (sigsOf r.equations).all (·.name != g)
 
+/-- The kinds relate values alike (`VK`): they are the same, or each is `.any` or `.data`. -/
+def vkSame (a b : LK) : Bool :=
+  Inox.Lowered.lkEqB a b || (a matches .any | .data _) && (b matches .any | .data _)
+
 /-- The variables of the query that typing symbols of the link type: `(q, g)` where the input
 variable `x`, whose type `R.tyOf x T` is no function type, is the variable `q` of the query at the kind
-`k` (`Link.ctx`), and the first entry of `g` in `tys` is `(g, k, R.tyOf x T)`, the type of `x` with
-its refinements. -/
+`k` (`Link.ctx`), and the first entry of `g` in `tys` is `(g, k', R.tyOf x T)`, the type of `x` with
+its refinements, at a kind `k'` that relates values as `k` does (`vkSame`). -/
 def Link.typedVars (L : Link) (R : InputRead) : List (Id × Id) :=
   R.vars.filterMap fun (x, _) =>
     match R.vars.lookup x, L.ctx R x with
     | some T, some (.Variable q, k) =>
       if isFnTy (R.tyOf x T) then none else
-      match L.tys.find? (fun t => Inox.Lowered.lkEqB t.2.1 k && Inox.Lowered.tyEq 100 t.2.2 (R.tyOf x T)) with
+      match L.tys.find? (fun t => vkSame t.2.1 k && Inox.Lowered.tyEq 100 t.2.2 (R.tyOf x T)) with
       | some (g, _, _) =>
         match L.tys.find? (·.1 == g) with
         | some (_, k', T') =>
-          if Inox.Lowered.lkEqB k' k && Inox.Lowered.tyEq 100 T' (R.tyOf x T) then some (q, g) else none
+          if vkSame k' k && Inox.Lowered.tyEq 100 T' (R.tyOf x T) then some (q, g) else none
         | none => none
       | none => none
     | _, _ => none
