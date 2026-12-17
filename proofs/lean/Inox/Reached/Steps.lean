@@ -3117,6 +3117,7 @@ theorem holds_reachedCovered0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW
     (hDr : D = dataOf r) (hSr : S = sigsR r) (hE : ∀ e ∈ funEqs r, EqBody G P D S e)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
+    (hgs : GuardsOk G O P D S env r.guards)
     (hPB : PredBodies G P D S)
     (hEP : ∀ e ∈ r.equations, (sigOf e).prop = true → PredEq G P D S e)
     (hpq : ∀ q ∈ propQuery r, PTy D S true Γ q ∧ ∃ n, ftruth G O P n env q = .Ok true)
@@ -3137,7 +3138,7 @@ theorem holds_reachedCovered0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW
     fun q hq => lamClos_of hq (hLc q hq) hA.2.1 hcodes
   have hM := ctx_of hty hA honly hsub hsat hbase
     (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
-    (by subst hSr hΓr; exact allBodies_ok hO hS.data hP.data guardsOk_nil hqs)
+    (by subst hSr hΓr; exact allBodies_ok hO hS.data hP.data hgs hqs)
   have hJ := inv_callsL hO hTW hty hS hP hEnv rfl hSr hE hM hLcM
   have hok : ∀ φ, (guardedEq (funEqs r) (guardedCallsL r (dataOf r) Lc) φ ||
       (pathsOf r).assumed (dataOf r) (sigsR r) (guardedCallsL r (dataOf r) Lc) φ ||
@@ -3543,6 +3544,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hDr : D = dataOf r) (hSr : S = sigsR r) (hE : ∀ e ∈ funEqs r, EqBody G P D S e)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
+    (hgs : GuardsOk G O P D S env r.guards)
     (hPB : PredBodies G P D S)
     (hEP : ∀ e ∈ r.equations, (sigOf e).prop = true → PredEq G P D S e)
     (hpq : ∀ q ∈ propQuery r, PTy D S true Γ q ∧ ∃ n, ftruth G O P n env q = .Ok true)
@@ -3568,7 +3570,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     fun q hq => lamClos_of hq (hLc q hq) hG.1.2.1 hG.2.2
   simp only [reachedCoveredT, Bool.or_eq_true] at h
   rcases h with h | h
-  · exact holds_reachedCovered0 hO hTW hty hS hP hNA hpw hEnv hbase hDr hSr hE hΓr hqs hPB hEP hpq hRr hTy hRa hL hLc h
+  · exact holds_reachedCovered0 hO hTW hty hS hP hNA hpw hEnv hbase hDr hSr hE hΓr hqs hgs hPB hEP hpq hRr hTy hRa hL hLc h
       hsub M hG hsat
   · have hC : ∀ c ∈ (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter
         (reachedCovered0T r R Rr typed Ra Ls Lc)).map __eo_to_smt ++ guardedTrue r ++
@@ -3597,7 +3599,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
           rw [← eval_of_substituted hty hsub hsat hq]
           rcases hq' with hq' | hq'
           · exact hsat.2 _ (hsub hq')
-          · exact holds_reachedCovered0 hO hTW hty hS hP hNA hpw hEnv hbase hDr hSr hE hΓr hqs hPB hEP hpq hRr hTy
+          · exact holds_reachedCovered0 hO hTW hty hS hP hNA hpw hEnv hbase hDr hSr hE hΓr hqs hgs hPB hEP hpq hRr hTy
               hRa hL hLc hq' hsub M hG hsat
         rcases List.mem_append.mp hc with hc | hc
         swap
@@ -3612,7 +3614,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
           · subst hDr hSr hΓr
             have hM := ctx_of hty hG.1 hG.2.1 hsub hsat hbase
               (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
-              (allBodies_ok hO hS.data hP.data guardsOk_nil hqs)
+              (allBodies_ok hO hS.data hP.data hgs hqs)
             have hJ := inv_guardedCalls hO hTW hty hS hP hEnv rfl rfl hE hM
             exact refinedA_sound hO hTW hty hS hP hEnv hM hJ hRa (List.mem_filter.mp hc).2
       rcases List.mem_append.mp hc with hc | hc
@@ -3659,7 +3661,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       · subst hDr hSr hΓr
         have hM := ctx_of hty hG.1 hG.2.1 hsub hsat hbase
           (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
-          (allBodies_ok hO hS.data hP.data guardsOk_nil hqs)
+          (allBodies_ok hO hS.data hP.data hgs hqs)
         have hJ := inv_guardedCalls hO hTW hty hS hP hEnv rfl rfl hE hM
         exact closHoldClauses_sound hO hTW hty hS hP hEnv hM hJ hE hLcM hLc hG.1.2.1 hG.2.2 c hc
       rcases List.mem_append.mp hc with hc | hc
@@ -3685,7 +3687,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       · obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hc
         rcases List.mem_append.mp hu with hu | hu
         · exact hsat.2 u (hsub hu)
-        · exact holds_reachedCovered0 hO hTW hty hS hP hNA hpw hEnv hbase hDr hSr hE hΓr hqs hPB hEP hpq hRr hTy
+        · exact holds_reachedCovered0 hO hTW hty hS hP hNA hpw hEnv hbase hDr hSr hE hΓr hqs hgs hPB hEP hpq hRr hTy
             hRa hL hLc (List.of_mem_filter hu) hsub M hG hsat
       · obtain ⟨st, hst, hc⟩ := List.mem_filterMap.mp hc
         cases st <;> simp only [reduceCtorEq] at hc
@@ -3745,7 +3747,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     · subst hDr hSr hΓr
       have hM := ctx_of hty hG.1 hG.2.1 hsub hsat hbase
         (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
-        (allBodies_ok hO hS.data hP.data guardsOk_nil hqs)
+        (allBodies_ok hO hS.data hP.data hgs hqs)
       exact typedFn_sound hty hsat.1
         (fun st hst t ht => hsat.2 _ (hsub (clause_mem_extend hst ht)))
         (fun st hs he => hG.2.1 st hs (Or.inl he)) hM.defs hK

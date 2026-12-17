@@ -573,6 +573,12 @@ theorem flatTy_ne_fun {A : Ty} (hA : flatTy A = true) :
   subst h
   simp [flatTy] at hA
 
+/-- Steps read without guard symbols have none to vouch for. -/
+theorem guardsOk_steps {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+    {checked : Checked} {tups : List SmtEval.native_String} {fns : FnHints} {r : TermSteps}
+    (hr : termSteps checked tups fns = .ok r) (env : Env) : GuardsOk G O P D S env r.guards := by
+  rw [Inox.termSteps_guards hr]; exact guardsOk_nil
+
 /-- `no_solution_of_reachedTrAt`, also with the equations `Lc` of the applications of lambdas
 that are the closures of their bodies at the values of the solution (`LamClos`), whose instances
 at the applications that evaluation goes through the check then takes (`Paths.lamClos`). -/
@@ -581,7 +587,7 @@ theorem no_solutionQ_of_reachedTrAtL_nfX {G : Graph} {O : Oracle} (sound : Logos
     {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool} {Ra : List AppRef}
     {Ls Lc : List Equation} {wit : Bool} {X : List SmtTerm}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r)
+    {gs : List String} (hr : termSteps checked tups fns gs = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
     (hRf : propsOk r Rf = true)
@@ -594,7 +600,9 @@ theorem no_solutionQ_of_reachedTrAtL_nfX {G : Graph} {O : Oracle} (sound : Logos
     (hNA : (Rr ≠ [] ∨ Ls ≠ []) → NoApp (sigsR r))
     (hX : lamEqClauses (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc
       wit (r.facts.map __eo_to_smt) ≠ [] → AppExts G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r))
-    (hLk : CodesFresh (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r Lc) :
+    (hLk : CodesFresh (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r Lc)
+    (hgs : ∀ env, GuardsOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+      env r.guards) :
     ∀ vs, (typed = true → List.Forall₂ (fun v T => (∀ As B, T ≠ .FunctionType As B) →
         O.DetC QEquiv.SQ (.has_type
           (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] []) v T) true) vs
@@ -786,9 +794,9 @@ theorem no_solutionQ_of_reachedTrAtL_nfX {G : Graph} {O : Oracle} (sound : Logos
     htrust hapart (keeps_codes (env := Env.Env [] bs) hLk) hbase
     (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1,
       (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
-    (allBodies_ok hO hS.data hP.data guardsOk_nil hqs)
+    (allBodies_ok hO hS.data hP.data (hgs _) hqs)
     (fun _ h _ hsub => holds_reachedCovered hO hTW hty hS hP hNA rfl hEnv hbase rfl rfl hE rfl
-        hqs hPB hEP hpq hRr hTy
+        hqs (hgs _) hPB hEP hpq hRr hTy
         (hRa bs hbs) (hLs bs hbs) (hFs bs hbs) (hWs bs hbs)
         (lamEnvOk_of hbs hvs hLk.nodup hcore hcap) (hWvs bs hbs) hX (hXs bs hbs) h hsub)
     (htrustF bs hbs) _ ⟨hcalls, hvars, hpcalls⟩ hcodes ⟨hw, fun t ht => ?_⟩
@@ -824,7 +832,7 @@ theorem no_solutionQ_of_reachedTrAtL_nf {G : Graph} {O : Oracle} (sound : LogosS
     {Rf : List Refinement} {Rr : List ResultRef} {typed : Bool} {Ra : List AppRef}
     {Ls Lc : List Equation} {wit : Bool}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r)
+    {gs : List String} (hr : termSteps checked tups fns gs = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
     (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
     (hRf : propsOk r Rf = true)
@@ -837,7 +845,9 @@ theorem no_solutionQ_of_reachedTrAtL_nf {G : Graph} {O : Oracle} (sound : LogosS
     (hNA : (Rr ≠ [] ∨ Ls ≠ []) → NoApp (sigsR r))
     (hX : lamEqClauses (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Lc
       wit (r.facts.map __eo_to_smt) ≠ [] → AppExts G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r))
-    (hLk : CodesFresh (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r Lc) :
+    (hLk : CodesFresh (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r Lc)
+    (hgs : ∀ env, GuardsOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+      env r.guards) :
     ∀ vs, (typed = true → List.Forall₂ (fun v T => (∀ As B, T ≠ .FunctionType As B) →
         O.DetC QEquiv.SQ (.has_type
           (programWithR (dataOf r) Rf r.equations extra fe) (Env.Env [] []) v T) true) vs
@@ -870,7 +880,7 @@ theorem no_solutionQ_of_reachedTrAtL_nf {G : Graph} {O : Oracle} (sound : LogosS
         (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
   fun vs htv hRa hLs hFs hWs hLcs hWvs htrustF =>
     no_solutionQ_of_reachedTrAtL_nfX (X := []) sound hO hTW hty hAccept hr hcheck htrust hsrc hapart hRf hG hU
-      hRr hNA hX hLk vs htv hRa hLs hFs hWs hLcs hWvs (fun _ _ _ _ _ hc => by cases hc) htrustF
+      hRr hNA hX hLk hgs vs htv hRa hLs hFs hWs hLcs hWvs (fun _ _ _ _ _ hc => by cases hc) htrustF
 
 /-- `no_solution_of_reachedTrAt`, also with the equations `Lc` of the applications of lambdas
 that are the closures of their bodies at the values of the solution (`LamClos`), whose instances
@@ -925,7 +935,7 @@ theorem no_solutionQ_of_reachedTrAtL {G : Graph} {O : Oracle} (sound : LogosSoun
         (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
   fun vs htv hRa hLs hFs hWs hLcs hWvs htrustF =>
     no_solutionQ_of_reachedTrAtL_nf sound hO hTW hty hAccept hr hcheck htrust hsrc hapart hRf hG hU
-      hRr hNA hX hLk vs (fun ht => (htv ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) hRa hLs hFs hWs hLcs hWvs htrustF
+      hRr hNA hX hLk (guardsOk_steps hr) vs (fun ht => (htv ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) hRa hLs hFs hWs hLcs hWvs htrustF
 
 /-- `no_solutionQ_of_reachedTrAtL_nf`, of the solutions where each expression of the query evaluates. -/
 theorem no_solution_of_reachedTrAtL_nf {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
@@ -978,7 +988,7 @@ theorem no_solution_of_reachedTrAtL_nf {G : Graph} {O : Oracle} (sound : LogosSo
       ¬ Solution G O (programWithR (dataOf r) Rf r.equations extra fe)
         (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
   fun vs h1 h2 h3 h4 h5 h6 h7 h8 hsol =>
-    no_solutionQ_of_reachedTrAtL_nf sound hO hTW hty hAccept hr hcheck htrust hsrc hapart hRf hG hU hRr hNA hX hLk vs h1 h2 h3 h4 h5 h6 h7 h8
+    no_solutionQ_of_reachedTrAtL_nf sound hO hTW hty hAccept hr hcheck htrust hsrc hapart hRf hG hU hRr hNA hX hLk (guardsOk_steps hr) vs h1 h2 h3 h4 h5 h6 h7 h8
       (solutionQ_of hsol)
 
 /-- `no_solutionQ_of_reachedTrAtL`, of the solutions where each expression of the query evaluates. -/
@@ -1180,7 +1190,7 @@ theorem no_solutionQ_of_reachedTrAt_nf {G : Graph} {O : Oracle} (sound : LogosSo
         (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
   fun vs htv hRa hLs hFs hWs hWv htrustF =>
     no_solutionQ_of_reachedTrAtL_nf (Lc := []) sound hO hTW hty hAccept hr hcheck htrust hsrc hapart hRf hG hU
-      hRr hNA (wit := wit) (fun h => (h (by simp [lamEqClauses])).elim) codesFresh_nil vs htv hRa hLs hFs hWs (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h)
+      hRr hNA (wit := wit) (fun h => (h (by simp [lamEqClauses])).elim) codesFresh_nil (guardsOk_steps hr) vs htv hRa hLs hFs hWs (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h)
       hWv htrustF
 
 /-- `no_solution_of_reachedTrAt`, of the solutions in the reading `QH`. -/

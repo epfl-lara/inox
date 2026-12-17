@@ -495,7 +495,7 @@ theorem no_agreeing_model_of_accept_mix (sound : LogosSound) (hO : O.Sound) {PW 
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
+    {gs : List String} (hr : termSteps checked tups fns gs = .ok r) (hcheck : r.check = true)
     (htrust : r.TrustedHold) (hapart : apart D S Γ r = true) (hen : enablesCheck r = true)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
@@ -548,7 +548,7 @@ theorem no_agreeing_model_of_accept_rules (sound : LogosSound) (hO : O.Sound) {P
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r) (hcheck : r.check = true)
+    {gs : List String} (hr : termSteps checked tups fns gs = .ok r) (hcheck : r.check = true)
     (htrust : r.TrustedHold) (hapart : apart D S Γ r = true)
     {K : SmtModel → Prop} (hK : ∀ st ∈ r.fresh, KeepsConst K st.const)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧

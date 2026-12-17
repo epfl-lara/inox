@@ -615,8 +615,8 @@ covered by `block` are discharged automatically, requiring `FactsHold` only on
 `remainingFacts r [block]`. -/
 theorem no_good_model_of_accept_cycleBlock (sound : LogosSound) (hty : LogosTyping)
     (Good : SmtModel → Prop) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints} {gs : List String}
+    (hr : termSteps checked tups fns gs = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold)
     (hkeep : ∀ st ∈ r.fresh, KeepsConst Good st.const)
     {block : List Step} (hblock : cycleBlockFreshB block (extend r.base r.fresh) = true)
@@ -713,8 +713,8 @@ theorem extend_sat_cycleBlocks (hty : LogosTyping) {Good : SmtModel → Prop} :
 `FactsHold` only on `remainingFacts r blocks`. -/
 theorem no_good_model_of_accept_cycleBlocks (sound : LogosSound) (hty : LogosTyping)
     (Good : SmtModel → Prop) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints} {gs : List String}
+    (hr : termSteps checked tups fns gs = .ok r)
     (hcheck : factCycleBlocksCheck r blocks = true) (htrust : r.TrustedHold)
     (hkeep : ∀ st ∈ r.fresh, KeepsConst Good st.const)
     (hbkeep : ∀ b ∈ blocks, ∀ st ∈ b, KeepsConst Good st.const)
@@ -889,8 +889,8 @@ does NOT require `r.check = true`, so it covers cyclic steps in `r.fresh`, merge
 from `r.facts`, and arbitrary multi-SCC chains. -/
 theorem no_good_model_of_accept_cycleStages (sound : LogosSound) (hty : LogosTyping)
     (Good : SmtModel → Prop) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints} {gs : List String}
+    (hr : termSteps checked tups fns gs = .ok r)
     {stages : List CycleStage} (hcheck : cycleBlocksCheck r stages = true) (htrust : r.TrustedHold)
     (hkeep : ∀ stage ∈ stages, ∀ st ∈ stage.steps, KeepsConst Good st.const)
     (hfacts : FactsHold (fun M => Good M ∧ ∀ stage ∈ stages, ∀ st ∈ stage.steps, st.Only M)
@@ -927,8 +927,8 @@ theorem no_good_model_of_accept_cycleStages (sound : LogosSound) (hty : LogosTyp
 /-- Direct specialization of `no_good_model_of_accept_cycleStages` to `partitionCycleBlocks r`. -/
 theorem no_good_model_of_partitionCycleBlocks (sound : LogosSound) (hty : LogosTyping)
     (Good : SmtModel → Prop) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r)
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints} {gs : List String}
+    (hr : termSteps checked tups fns gs = .ok r)
     (hcheck : cycleBlocksCheck r (partitionCycleBlocks r).stages = true) (htrust : r.TrustedHold)
     (hkeep : ∀ stage ∈ (partitionCycleBlocks r).stages, ∀ st ∈ stage.steps, KeepsConst Good st.const)
     (hfacts : FactsHold (fun M => Good M ∧

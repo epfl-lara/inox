@@ -201,7 +201,7 @@ theorem no_input_solution_rulesI_at {O : Oracle} (sound : LogosSound) (hO : O.So
   have hpcalls := fun m => pcalls_starP hO hty hS_sig hP hPB hplS cd hM0 hN rfl m
   have hvars := varsOk_starP (G := G) (O := O) (P := linkProgram R r L) hΓ M0 cd hbs []
   exact Inox.Rules.no_agreeing_model_of_rulesI sound hO hTQ hty hS_sig hP hEnv hAccept hr hcheck htrust
-    hapart hin rfl rfl hbase hE hEB (allBodies_ok hO hS_sig.data hP.data guardsOk_nil hsolP) hcx rfl (hWv bs hbs hwit) hpw hsolP
+    hapart hin rfl rfl hbase hE hEB (allBodies_ok hO hS_sig.data hP.data (guardsOk_steps hr _) hsolP) hcx rfl (hWv bs hbs hwit) hpw hsolP
     (factsHoldExcept_of_all hall) M ⟨hcalls, hvars, hpcalls⟩
     ⟨hw, base_true_of_solutionQR hO hty hsrc hplain hG hU hvs hbs hsolQR hw ⟨hcalls, hvars⟩⟩
 
@@ -427,7 +427,7 @@ set_option linter.concreteInstances false
 
 private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
     (hEC : O.ExtCoherent) (hRsp : O.Respects) (hty : LogosTyping)
-    {r : TermSteps} (hsrc : sourceCheck r = true)
+    {r : TermSteps} (hsrc : sourceCheck r = true) (hgr : r.guards = [])
     {R : InputRead} (L : Link) (hplain : plainCheck r = true)
     (hin : Inox.Rules.intendedCheck r = true) (hwit : witFlag R r L = true)
     (hsk : r.skolems = [] ∨ Inox.Justified.cxCheck R r L = true)
@@ -608,7 +608,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
   have hcalls := fun m => callsOk_starP hO hty hS_sig hP cd hM0 hN rfl m
   have hpcalls := fun m => pcalls_starP hO hty hS_sig hP hPB hplS cd hM0 hN rfl m
   have hvars := varsOk_starP (G := G) (O := O) (P := linkProgram R r L) hΓ M0 cd hbs []
-  exact k hS_sig hP hEnv hnd hbase hE hEB (allBodies_ok hO hS_sig.data hP.data guardsOk_nil hsolP) hcx (hWv bs hbs hwit) hsolP
+  exact k hS_sig hP hEnv hnd hbase hE hEB (allBodies_ok hO hS_sig.data hP.data (by rw [hgr]; exact guardsOk_nil) hsolP) hcx (hWv bs hbs hwit) hsolP
     hRr (fun h => hNA (.inl h)) (fun _ => Inox.Rules.bind_envBound hbs)
     (fun hfn => Inox.AdtTypings.adtOk_of_forall₂ (hT hfn) hbs) (hRa bs hbs) hSetN hTysG (hTVs bs hbs)
     M ⟨hcalls, hvars, hpcalls⟩
@@ -952,7 +952,7 @@ theorem no_input_solution_rulesIT_at {O : Oracle} (sound : LogosSound) (hO : O.S
   intro vs hsol
   simp only [rulesITCheck, Bool.and_eq_true, Bool.or_eq_true, List.isEmpty_iff] at hrules
   obtain ⟨⟨⟨hin, hwit⟩, hsk⟩, hall⟩ := hrules
-  refine with_rulesIT_model hO hEC hRsp hty hsrc L hplain hin hwit hsk hlink htyped hft hfnT hinst
+  refine with_rulesIT_model hO hEC hRsp hty hsrc (Inox.termSteps_guards hr) L hplain hin hwit hsk hlink htyped hft hfnT hinst
     hit hTW hTQ hsol fun {G} {bs} hS_sig hP hEnv hnd hbase hE hEB halls hcx hWv hqs hRr hNA
     hbound hAdt hRa _ hTysG hTV => ?_
   have hfacts : FactsHoldExcept (fun M => Inox.Rules.Intended G O (linkProgram R r L) (dataOf r)
@@ -1042,7 +1042,7 @@ theorem no_input_solution_rulesIT_sets_at {O : Oracle} (sound : LogosSound) (hO 
   intro vs hsol
   simp only [rulesITSetCheck, Bool.and_eq_true, Bool.or_eq_true, List.isEmpty_iff] at hrules
   obtain ⟨⟨⟨hin, hwit⟩, hsk⟩, hall⟩ := hrules
-  refine with_rulesIT_model hO hEC hRsp hty hsrc L hplain hin hwit hsk hlink htyped hft hfnT hinst
+  refine with_rulesIT_model hO hEC hRsp hty hsrc (Inox.termSteps_guards hr) L hplain hin hwit hsk hlink htyped hft hfnT hinst
     hit hTW hTQ hsol fun {G} {bs} hS_sig hP hEnv hnd hbase hE hEB halls hcx hWv hqs hRr hNA
     hbound hAdt hRa hSetN _ _ => ?_
   let qs := setNestQs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L

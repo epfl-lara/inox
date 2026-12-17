@@ -50,7 +50,8 @@ structure RulesCtx (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : L
   hP : ProgTy G O D S P
   hEnv : EnvTy D Γ env
   hAccept : ∃ (certificate : Logos.Sexp) (checked : Checked) (tups : List SmtEval.native_String)
-    (fns : FnHints), accept certificate = .ok checked ∧ termSteps checked tups fns = .ok r
+    (fns : FnHints) (gs : List String), accept certificate = .ok checked ∧
+      termSteps checked tups fns gs = .ok r
   hcheck : r.check = true
   htrust : r.TrustedHold
   hapart : apart D S Γ r = true
@@ -148,7 +149,7 @@ theorem no_agreeing_model_of_rules {G : Graph} {O : Oracle} {P : Program} {D : L
       (extend r.base r.fresh) r.facts) :
     ∀ M, Agrees G O P D S Γ env M → R.Good M → ¬ Satisfies M r.base := by
   obtain ⟨PW, hTW⟩ := C.hTW
-  obtain ⟨certificate, checked, tups, fns, hAccept, hr⟩ := C.hAccept
+  obtain ⟨certificate, checked, tups, fns, gs, hAccept, hr⟩ := C.hAccept
   have := Justified.factsHoldExcept_weaken (cov1 := fun _ => false) (cov2 := R.covers)
     (base := extend r.base r.fresh) (L := r.facts)
     (Good := fun M => Intended G O P D S Γ env r M ∧ R.Good M)

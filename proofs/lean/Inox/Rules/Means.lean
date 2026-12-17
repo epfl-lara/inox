@@ -255,7 +255,7 @@ theorem no_good_model_of_accept_sem (sound : LogosSound) (hty : LogosTyping)
     (Good : SmtModel → Prop) (means : Term → SmtModel → Prop) {certificate : Logos.Sexp}
     {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r)
+    {gs : List String} (hr : termSteps checked tups fns gs = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold)
     (hsem : StepsSemOk Good means [] r.base r.fresh)
     (hfacts : FactsHold (fun M => Good M ∧ ∀ st ∈ r.fresh, SemOnly means st M)
