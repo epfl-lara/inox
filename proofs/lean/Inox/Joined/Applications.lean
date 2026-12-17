@@ -2816,12 +2816,12 @@ theorem tysCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k : L
   unfold tysCheck at hc
   simp only [Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq, Option.isNone_iff_eq_none]
     at hc
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hs, -⟩, hT⟩, hυ⟩, hmg⟩, hcs⟩, hfps⟩, hlm⟩, hlc⟩, hφ⟩, he⟩ := hc
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hs⟩, -⟩, hT⟩, hυ⟩, hmg⟩, hcs⟩, hfps⟩, hlm⟩, hlc⟩, hφ⟩, he⟩ := hc
   refine ⟨fun s hs' hn => ?_, hT, hυ, hmg, hcs, hfps, hlm, hlc, hφ, he⟩
   · have h := hs s hs'
     simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, Bool.and_eq_true, beq_iff_eq,
       Bool.not_eq_true'] at h
-    rcases h with h | ⟨⟨⟨hl, hr⟩, happ⟩, hfail⟩
+    rcases h with h | ⟨⟨⟨⟨hl, hr⟩, happ⟩, hfail⟩, -⟩
     · exact absurd hn h
     · obtain ⟨⟨x, A⟩, ha⟩ : ∃ a, s.params = [a] := by
         match s.params, hl with
@@ -2829,6 +2829,29 @@ theorem tysCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k : L
       refine ⟨A, by simp [ha], ?_, happ, hfail⟩
       revert hr
       cases s.ret <;> simp
+
+/-- A typing symbol that the check accepts has a plain kind. -/
+theorem tysCheck_plain {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k : LK} {T : Ty}
+    (hc : tysCheck R r L (g, k, T) = true) : k.plain = true := by
+  unfold tysCheck at hc
+  simp only [Bool.and_eq_true] at hc
+  exact hc.1.1.1.1.1.1.1.1.1.1.1
+
+/-- The parameter sort of a typing symbol that the check accepts lowers its type. -/
+theorem tysCheck_field {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k : LK} {T : Ty}
+    (hc : tysCheck R r L (g, k, T) = true) {s} (hs : s ∈ freeSigs r) (hn : s.name = g) :
+    ∃ A, s.params.map Prod.snd = [A] ∧ fieldTyOk L.μ T A = true := by
+  unfold tysCheck at hc
+  simp only [Bool.and_eq_true, List.all_eq_true] at hc
+  have h := hc.1.1.1.1.1.1.1.1.1.1.2 s hs
+  simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, Bool.and_eq_true] at h
+  rcases h with h | ⟨-, hm⟩
+  · exact absurd hn h
+  · revert hm
+    match s.params.map Prod.snd with
+    | [A] => exact fun hm => ⟨A, rfl, hm⟩
+    | [] => simp
+    | _ :: _ :: _ => simp
 
 /-- The graph answers a typing symbol that no other table answers with the typing of its type. -/
 theorem typing_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {g g0 : Id} {k : LK}

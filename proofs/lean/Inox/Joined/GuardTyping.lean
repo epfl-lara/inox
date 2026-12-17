@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.TypingGraphTy
+import Inox.Joined.Applications
 import Inox.Reached.Sound
 
 /-!
@@ -42,6 +43,42 @@ theorem feval_call_nofuel {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f x 
   simp only [fevalA, feval_listA, env_vars, hl]
   unfold fcallA
   simp only [dif_pos hn]
+
+mutual
+/-- Values related to the same value without function values in it have the same SMT value: the
+relation fixes the constructors and the primitive values, and only the type arguments, which
+the SMT value doesn't read, may differ. -/
+theorem vr_trV {K : Id → Option Id} {C : Codes} (D : List Data) :
+    ∀ {v v1 v2 : Value}, CloFree v → VR K C v v1 → VR K C v v2 → trV D v1 = trV D v2
+  | _, _, _, _, .prim hp, .prim _ => rfl
+  | _, _, _, _, .prim hp, .adt _ _ => by simp [Inox.Encoded.IsPrim] at hp
+  | _, _, _, _, .prim hp, .tuple _ => by simp [Inox.Encoded.IsPrim] at hp
+  | _, _, _, _, .prim hp, .code _ _ => by simp [Inox.Encoded.IsPrim] at hp
+  | _, _, _, _, .prim hp, .prop _ _ _ _ => by simp [Inox.Encoded.IsPrim] at hp
+  | _, _, _, _, .adt hK hs, .prim hp => by simp [Inox.Encoded.IsPrim] at hp
+  | _, _, _, hf, .adt hK hs, .adt hK' hs' => by
+    rw [hK] at hK'
+    cases hK'
+    simp only [trV, trVs_eq]
+    rw [vrs_trV D (cloFree_adt hf) hs hs']
+  | _, _, _, _, .tuple hs, .prim hp => by simp [Inox.Encoded.IsPrim] at hp
+  | _, _, _, hf, .tuple hs, .tuple hs' => by
+    simp only [trV, trVl_eq, trVs_eq]
+    rw [vrs_trV D (cloFree_tuple hf) hs hs']
+  | _, _, _, hf, .code _ _, _ => absurd hf not_cloFree_closure
+  | _, _, _, _, .prop _ _ _ _, .prim hp => by simp [Inox.Encoded.IsPrim] at hp
+  | _, _, _, _, .prop _ _ _ _, .prop _ _ _ _ => by simp [trV]
+
+/-- `vr_trV`, member by member. -/
+theorem vrs_trV {K : Id → Option Id} {C : Codes} (D : List Data) :
+    ∀ {vs vs1 vs2 : List Value}, (∀ x ∈ vs, CloFree x) → VRs K C vs vs1 → VRs K C vs vs2 →
+      vs1.map (trV D) = vs2.map (trV D)
+  | _, _, _, _, .nil, .nil => rfl
+  | _, _, _, hf, .cons h hs, .cons h' hs' => by
+    simp only [List.map_cons]
+    rw [vr_trV D (hf _ List.mem_cons_self) h h',
+      vrs_trV D (fun x hx => hf x (List.mem_cons_of_mem _ hx)) hs hs']
+end
 
 open Classical in
 /-- The call of a typing symbol that the graph answers by `typingGS` is a guard of `GuardOk`,
