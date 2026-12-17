@@ -35,6 +35,105 @@ theorem er_eq_of_tr {T : Ty} (hT : T = .IntegerType ∨ T = .BooleanType ∨ T =
   subst hba
   exact ⟨N, b, rfl, hN⟩
 
+theorem scalarTy_eqTy {ss : List ADTSort} {T : Ty} (h : scalarTy T = true) : eqTy ss T = true := by
+  cases T <;> simp_all [scalarTy, eqTy]
+
+/-- The scalar type of a scalar value. -/
+def tyOfV : Value → Ty
+  | .IntV _ => .IntegerType
+  | .BoolV _ => .BooleanType
+  | .UnitV => .UnitType
+  | .CharV _ => .CharType
+  | .RealV _ _ => .RealType
+  | .StringV _ => .StringType
+  | .BVV s w _ => .BVType s w
+  | .FPV e m _ => .FPType e m
+  | .RoundingModeV _ => .RoundingModeType
+  | _ => .UnitType
+
+theorem baseV_ty {T : Ty} {v : Value} (h : baseV T v = true) : T = tyOfV v := by
+  cases T <;> cases v <;> simp_all [baseV, tyOfV]
+
+theorem baseV_tyOfV {v : Value} (h : baseV T v = true) : baseV (tyOfV v) v = true := by
+  rw [← baseV_ty h]; exact h
+
+/-- A scalar value that the first evaluation finds is eventually the value of the second. -/
+theorem ev_sc {T : Ty} {r : Result Value} {g : Int → Result Value} (h : ER (TR O P T) r g)
+    (hT : scalarTy T = true) {x : Value} (hx : r = .Ok x) :
+    ∃ N, (∀ m, N ≤ m → g m = .Ok x) ∧ baseV T x = true := by
+  obtain ⟨N, b, hab, hN⟩ := h x hx
+  have hv := tr_valTy hab
+  have := tr_eq hab (scalarTy_eqTy hT)
+  subst b
+  refine ⟨N, hN, ?_⟩
+  cases T <;> cases x <;> simp_all [scalarTy, valTy, baseV]
+
+/-- A value of a scalar subresult, through `eval_int`, `eval_string`, `eval_rm`, `eval_bool`. -/
+theorem ev_eq {α : Type} {r : Result α} {g : Int → Result α} (h : ER Eq r g) {x : α}
+    (hx : r = .Ok x) : ∃ N, ∀ m, N ≤ m → g m = .Ok x := by
+  obtain ⟨N, b, rfl, hN⟩ := h x hx
+  exact ⟨N, hN⟩
+
+theorem er_eq_sc {T : Ty} (hT : scalarTy T = true) {r : Result Value} {g : Int → Result Value}
+    (h : ER (TR O P T) r g) : ER Eq r g := fun a ha =>
+  let ⟨N, hN, _⟩ := ev_sc h hT ha
+  ⟨N, a, rfl, hN⟩
+
+theorem sc1_inv {r : Option Ty} {T : Ty} (h : sc1 r = some T) : r = some T ∧ scalarTy T = true := by
+  unfold sc1 at h; split at h
+  · split at h
+    · cases h; exact ⟨rfl, by assumption⟩
+    · cases h
+  · cases h
+
+theorem sc2_inv {r1 r2 : Option Ty} {T : Ty} (h : sc2 r1 r2 = some T) :
+    r1 = some T ∧ r2 = some T ∧ scalarTy T = true := by
+  unfold sc2 at h; split at h
+  · split at h
+    · rename_i hc
+      cases h
+      simp only [Bool.and_eq_true] at hc
+      have := Inox.Lowered.tyEq_eq _ _ _ hc.2
+      subst this
+      exact ⟨rfl, rfl, hc.1⟩
+    · cases h
+  · cases h
+
+theorem isTy_inv {U : Ty} {r : Option Ty} (h : isTy U r = true) : r = some U := by
+  unfold isTy at h; split at h
+  · rw [Inox.Lowered.tyEq_eq _ _ _ h]
+  · cases h
+
+theorem er_string {n : Int} {e1 e2 : Env} {a : Expr}
+    (h : ER Eq (eval O P true n e1 a) (fun m => eval O P true m e2 a)) :
+    ER Eq (eval_string O P true n e1 a) (fun m => eval_string O P true m e2 a) := by
+  intro v hv
+  rw [eval_string] at hv
+  split at hv
+  · rename_i w hw
+    obtain ⟨N, w', hww, hN⟩ := h w hw
+    split at hv
+    · cases hv
+      subst hww
+      exact ⟨N, _, rfl, fun m hm => by dsimp only at hN ⊢; rw [eval_string, hN m hm]⟩
+    · cases hv
+  all_goals cases hv
+
+theorem er_rm {n : Int} {e1 e2 : Env} {a : Expr}
+    (h : ER Eq (eval O P true n e1 a) (fun m => eval O P true m e2 a)) :
+    ER Eq (eval_rm O P true n e1 a) (fun m => eval_rm O P true m e2 a) := by
+  intro v hv
+  rw [eval_rm] at hv
+  split at hv
+  · rename_i w hw
+    obtain ⟨N, w', hww, hN⟩ := h w hw
+    split at hv
+    · cases hv
+      subst hww
+      exact ⟨N, _, rfl, fun m hm => by dsimp only at hN ⊢; rw [eval_rm, hN m hm]⟩
+    · cases hv
+  all_goals cases hv
+
 theorem er_int {n : Int} {e1 e2 : Env} {a : Expr}
     (h : ER Eq (eval O P true n e1 a) (fun m => eval O P true m e2 a)) :
     ER Eq (eval_int O P true n e1 a) (fun m => eval_int O P true m e2 a) := by
@@ -211,50 +310,60 @@ theorem er_tmap_entries {GT : List (Id × List Ty × List Ty × Ty)} {σ : List 
 
 end
 
-set_option hygiene false in
-/-- A scalar subresult that the first evaluation finds (`heq`) is eventually the same in the
-second: `x` is replaced by nothing, and `hb` says it is a value of its type. -/
-macro "tr_abs " heq:ident hb:ident : tactic => `(tactic| (
-  refine absorbV (IH _ _ (by omega) (by assumption) _ $heq) ?_
-  intro bb hbb
-  obtain ⟨hbe, $hb⟩ := tr_scalar hbb (by simp)
-  subst bb))
+
 
 set_option hygiene false in
-/-- The second evaluation of a form of scalar operands, once they are found. -/
-macro "tr_side2" : tactic => `(tactic| (
-  intros
-  dsimp only at *
-  rw [eval]
-  simp_all))
+/-- The result of a scalar operator is a value of its type, given its operands' (`hbx`, `hby`,
+`hbz`) and its evaluation (`hv`): cases on the operands and the operator's definition. -/
+macro "sc_fin" : tactic => `(tactic| (
+  have hTx := baseV_ty hbx
+  (try have hTy := baseV_ty hby)
+  (try have hTz := baseV_ty hbz)
+  clear hbx; (try clear hby); (try clear hbz)
+  cases x <;> (try cases y) <;> (try cases z) <;>
+    (try simp only [tyOfV, Ty.BVType.injEq, Ty.FPType.injEq] at hTx) <;>
+    (try simp only [tyOfV, Ty.BVType.injEq, Ty.FPType.injEq] at hTy) <;>
+    (try simp only [tyOfV, Ty.BVType.injEq, Ty.FPType.injEq] at hTz) <;>
+    (try simp only [arith_plus, arith_minus, arith_times, arith_div, arith_rem, arith_mod,
+      arith_neg, bv_binary, bit_op, fp_binary, fp_rel, fp_class, bv_cast, fp_cast, real] at hv) <;>
+    (repeat' split at hv) <;> (try (cases hv; done)) <;>
+    (try simp only [Result.Ok.injEq] at hv) <;>
+    (try rcases hTx with ⟨rfl, rfl⟩) <;> (try rcases hTy with ⟨rfl, rfl⟩) <;>
+    (try rcases hTz with ⟨rfl, rfl⟩) <;> subst_vars <;>
+    (try cases ‹Value.BVV _ _ _ = Value.BVV _ _ _›) <;>
+    (try cases ‹Value.FPV _ _ _ = Value.FPV _ _ _›) <;> simp [baseV, bv]))
 
 set_option hygiene false in
-/-- A form of two integer operands, given its type check `hok`. -/
-macro "tr_bin" : tactic => `(tactic| (
-  split at hok
-  · cases hok
-    rw [eval] at hv
-    split at hv
-    · rename_i x hx
-      tr_abs hx hbx
-      split at hv
-      · rename_i y hy
-        tr_abs hy hby
-        cases x <;> simp [baseV] at hbx <;> cases y <;> simp [baseV] at hby
-        refine closeV 0 v (fun m _ h2 h1 => ?_) (.base ?_)
-        · dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; exact hv
-        · simp only [arith_plus, arith_minus, arith_times, arith_lt, arith_le, Result.Ok.injEq] at hv
-          subst hv; rfl
-      all_goals cases hv
-    all_goals cases hv
-  all_goals cases hok))
+/-- The result of a form whose operands go through `eval_int`, `eval_string`, `eval_bool`. -/
+macro "sc_ok" : tactic => `(tactic| (
+  (repeat' split at hv) <;> (try cases hv) <;> simp [baseV, bv]))
+
+set_option hygiene false in
+/-- The result of a comparison is a Boolean. -/
+macro "sc_bool" : tactic => `(tactic| (
+  cases x <;> (try cases y) <;>
+  (try simp only [arith_lt, arith_le, fp_rel, fp_class] at hv) <;> (repeat' split at hv) <;>
+    (try (cases hv; done)) <;> (try simp only [Result.Ok.injEq] at hv) <;> subst_vars <;>
+    simp [baseV]))
+
+set_option hygiene false in
+/-- A scalar operand `a` of type `T` (`hT`, scalar by `hsc`) that the first evaluation finds
+(`hx`) is eventually found by the second (`h2` from `N`), a value of its type (`hb`). -/
+macro "sc_op " hx:ident hT:term:max hsc:term:max N:ident h2:ident hb:ident : tactic => `(tactic|
+  obtain ⟨$N, $h2, $hb⟩ := ev_sc (IH _ _ (by omega) $hT) $hsc $hx)
+
+set_option hygiene false in
+/-- The same through one of `eval_int`, `eval_string`, `eval_rm`, `eval_bool` (`er`). -/
+macro "sc_opw " er:ident hx:ident hT:term:max N:ident h2:ident : tactic => `(tactic|
+  obtain ⟨$N, $h2⟩ := ev_eq ($er (er_eq_sc (by rfl) (IH _ _ (by omega) $hT))) $hx)
+
 
 section
 variable {O : Oracle} {P : Program} (hO : O.Sound) {n : Int}
   (hpred : 0 < n → TvH O P (n - 1)) {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
 include hO hpred hGT
 
-set_option maxHeartbeats 4000000 in
+set_option maxHeartbeats 40000000 in
 /-- Evaluation with the fuel `n` keeps the typed relation, given that it does with `n - 1`. -/
 theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs2,
     tcE (pCs P) (pSs P) GT σ Γ e = some T → TEnv O P Γ vs1 vs2 →
@@ -329,27 +438,866 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
           all_goals cases hv
         · cases hok
       all_goals cases hok
-    case Plus a b => tr_bin
-    case Minus a b => tr_bin
-    case Times a b => tr_bin
-    case LessThan a b => tr_bin
-    case LessEquals a b => tr_bin
-    case GreaterThan a b => tr_bin
-    case GreaterEquals a b => tr_bin
+    case Plus a b =>
+      obtain ⟨hTa, hTb, hsc⟩ := sc2_inv hok
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        split at hv
+        · rename_i y hy
+          sc_op hy hTb hsc N2 hy2 hby
+          refine ⟨max N1 N2, v, .base ?_, fun m hm =>
+            by dsimp only; rw [eval]; simp only [hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
+          sc_fin
+        all_goals cases hv
+      all_goals cases hv
+    case Minus a b =>
+      obtain ⟨hTa, hTb, hsc⟩ := sc2_inv hok
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        split at hv
+        · rename_i y hy
+          sc_op hy hTb hsc N2 hy2 hby
+          refine ⟨max N1 N2, v, .base ?_, fun m hm =>
+            by dsimp only; rw [eval]; simp only [hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
+          sc_fin
+        all_goals cases hv
+      all_goals cases hv
+    case Times a b =>
+      obtain ⟨hTa, hTb, hsc⟩ := sc2_inv hok
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        split at hv
+        · rename_i y hy
+          sc_op hy hTb hsc N2 hy2 hby
+          refine ⟨max N1 N2, v, .base ?_, fun m hm =>
+            by dsimp only; rw [eval]; simp only [hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
+          sc_fin
+        all_goals cases hv
+      all_goals cases hv
+    case Division a b =>
+      obtain ⟨hTa, hTb, hsc⟩ := sc2_inv hok
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        split at hv
+        · rename_i y hy
+          sc_op hy hTb hsc N2 hy2 hby
+          refine ⟨max N1 N2, v, .base ?_, fun m hm =>
+            by dsimp only; rw [eval]; simp only [hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
+          sc_fin
+        all_goals cases hv
+      all_goals cases hv
+    case Remainder a b =>
+      obtain ⟨hTa, hTb, hsc⟩ := sc2_inv hok
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        split at hv
+        · rename_i y hy
+          sc_op hy hTb hsc N2 hy2 hby
+          refine ⟨max N1 N2, v, .base ?_, fun m hm =>
+            by dsimp only; rw [eval]; simp only [hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
+          sc_fin
+        all_goals cases hv
+      all_goals cases hv
+    case Modulo a b =>
+      obtain ⟨hTa, hTb, hsc⟩ := sc2_inv hok
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        split at hv
+        · rename_i y hy
+          sc_op hy hTb hsc N2 hy2 hby
+          refine ⟨max N1 N2, v, .base ?_, fun m hm =>
+            by dsimp only; rw [eval]; simp only [hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
+          sc_fin
+        all_goals cases hv
+      all_goals cases hv
+    case BVAnd a b =>
+      obtain ⟨hTa, hTb, hsc⟩ := sc2_inv hok
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        split at hv
+        · rename_i y hy
+          sc_op hy hTb hsc N2 hy2 hby
+          refine ⟨max N1 N2, v, .base ?_, fun m hm =>
+            by dsimp only; rw [eval]; simp only [hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
+          sc_fin
+        all_goals cases hv
+      all_goals cases hv
+    case BVOr a b =>
+      obtain ⟨hTa, hTb, hsc⟩ := sc2_inv hok
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        split at hv
+        · rename_i y hy
+          sc_op hy hTb hsc N2 hy2 hby
+          refine ⟨max N1 N2, v, .base ?_, fun m hm =>
+            by dsimp only; rw [eval]; simp only [hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
+          sc_fin
+        all_goals cases hv
+      all_goals cases hv
+    case BVXor a b =>
+      obtain ⟨hTa, hTb, hsc⟩ := sc2_inv hok
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        split at hv
+        · rename_i y hy
+          sc_op hy hTb hsc N2 hy2 hby
+          refine ⟨max N1 N2, v, .base ?_, fun m hm =>
+            by dsimp only; rw [eval]; simp only [hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
+          sc_fin
+        all_goals cases hv
+      all_goals cases hv
+    case BVShiftLeft a b =>
+      obtain ⟨hTa, hTb, hsc⟩ := sc2_inv hok
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        split at hv
+        · rename_i y hy
+          sc_op hy hTb hsc N2 hy2 hby
+          refine ⟨max N1 N2, v, .base ?_, fun m hm =>
+            by dsimp only; rw [eval]; simp only [hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
+          sc_fin
+        all_goals cases hv
+      all_goals cases hv
+    case BVAShiftRight a b =>
+      obtain ⟨hTa, hTb, hsc⟩ := sc2_inv hok
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        split at hv
+        · rename_i y hy
+          sc_op hy hTb hsc N2 hy2 hby
+          refine ⟨max N1 N2, v, .base ?_, fun m hm =>
+            by dsimp only; rw [eval]; simp only [hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
+          sc_fin
+        all_goals cases hv
+      all_goals cases hv
+    case BVLShiftRight a b =>
+      obtain ⟨hTa, hTb, hsc⟩ := sc2_inv hok
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        split at hv
+        · rename_i y hy
+          sc_op hy hTb hsc N2 hy2 hby
+          refine ⟨max N1 N2, v, .base ?_, fun m hm =>
+            by dsimp only; rw [eval]; simp only [hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
+          sc_fin
+        all_goals cases hv
+      all_goals cases hv
+    case FPMax a b =>
+      obtain ⟨hTa, hTb, hsc⟩ := sc2_inv hok
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        split at hv
+        · rename_i y hy
+          sc_op hy hTb hsc N2 hy2 hby
+          refine ⟨max N1 N2, v, .base ?_, fun m hm =>
+            by dsimp only; rw [eval]; simp only [hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
+          sc_fin
+        all_goals cases hv
+      all_goals cases hv
+    case FPMin a b =>
+      obtain ⟨hTa, hTb, hsc⟩ := sc2_inv hok
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        split at hv
+        · rename_i y hy
+          sc_op hy hTb hsc N2 hy2 hby
+          refine ⟨max N1 N2, v, .base ?_, fun m hm =>
+            by dsimp only; rw [eval]; simp only [hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
+          sc_fin
+        all_goals cases hv
+      all_goals cases hv
+    case LessThan a b =>
+      obtain ⟨T0, h0, rfl⟩ := Option.map_eq_some_iff.mp hok
+      obtain ⟨hTa, hTb, hsc⟩ := sc2_inv h0
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        split at hv
+        · rename_i y hy
+          sc_op hy hTb hsc N2 hy2 hby
+          refine ⟨max N1 N2, v, .base ?_, fun m hm =>
+            by dsimp only; rw [eval]; simp only [hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
+          sc_bool
+        all_goals cases hv
+      all_goals cases hv
+    case LessEquals a b =>
+      obtain ⟨T0, h0, rfl⟩ := Option.map_eq_some_iff.mp hok
+      obtain ⟨hTa, hTb, hsc⟩ := sc2_inv h0
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        split at hv
+        · rename_i y hy
+          sc_op hy hTb hsc N2 hy2 hby
+          refine ⟨max N1 N2, v, .base ?_, fun m hm =>
+            by dsimp only; rw [eval]; simp only [hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
+          sc_bool
+        all_goals cases hv
+      all_goals cases hv
+    case GreaterThan a b =>
+      obtain ⟨T0, h0, rfl⟩ := Option.map_eq_some_iff.mp hok
+      obtain ⟨hTa, hTb, hsc⟩ := sc2_inv h0
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        split at hv
+        · rename_i y hy
+          sc_op hy hTb hsc N2 hy2 hby
+          refine ⟨max N1 N2, v, .base ?_, fun m hm =>
+            by dsimp only; rw [eval]; simp only [hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
+          sc_bool
+        all_goals cases hv
+      all_goals cases hv
+    case GreaterEquals a b =>
+      obtain ⟨T0, h0, rfl⟩ := Option.map_eq_some_iff.mp hok
+      obtain ⟨hTa, hTb, hsc⟩ := sc2_inv h0
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        split at hv
+        · rename_i y hy
+          sc_op hy hTb hsc N2 hy2 hby
+          refine ⟨max N1 N2, v, .base ?_, fun m hm =>
+            by dsimp only; rw [eval]; simp only [hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
+          sc_bool
+        all_goals cases hv
+      all_goals cases hv
+    case FPEquals a b =>
+      obtain ⟨T0, h0, rfl⟩ := Option.map_eq_some_iff.mp hok
+      obtain ⟨hTa, hTb, hsc⟩ := sc2_inv h0
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        split at hv
+        · rename_i y hy
+          sc_op hy hTb hsc N2 hy2 hby
+          refine ⟨max N1 N2, v, .base ?_, fun m hm =>
+            by dsimp only; rw [eval]; simp only [hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
+          sc_bool
+        all_goals cases hv
+      all_goals cases hv
+    case FPLessThan a b =>
+      obtain ⟨T0, h0, rfl⟩ := Option.map_eq_some_iff.mp hok
+      obtain ⟨hTa, hTb, hsc⟩ := sc2_inv h0
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        split at hv
+        · rename_i y hy
+          sc_op hy hTb hsc N2 hy2 hby
+          refine ⟨max N1 N2, v, .base ?_, fun m hm =>
+            by dsimp only; rw [eval]; simp only [hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
+          sc_bool
+        all_goals cases hv
+      all_goals cases hv
+    case FPGreaterThan a b =>
+      obtain ⟨T0, h0, rfl⟩ := Option.map_eq_some_iff.mp hok
+      obtain ⟨hTa, hTb, hsc⟩ := sc2_inv h0
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        split at hv
+        · rename_i y hy
+          sc_op hy hTb hsc N2 hy2 hby
+          refine ⟨max N1 N2, v, .base ?_, fun m hm =>
+            by dsimp only; rw [eval]; simp only [hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
+          sc_bool
+        all_goals cases hv
+      all_goals cases hv
+    case FPLessEquals a b =>
+      obtain ⟨T0, h0, rfl⟩ := Option.map_eq_some_iff.mp hok
+      obtain ⟨hTa, hTb, hsc⟩ := sc2_inv h0
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        split at hv
+        · rename_i y hy
+          sc_op hy hTb hsc N2 hy2 hby
+          refine ⟨max N1 N2, v, .base ?_, fun m hm =>
+            by dsimp only; rw [eval]; simp only [hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
+          sc_bool
+        all_goals cases hv
+      all_goals cases hv
+    case FPGreaterEquals a b =>
+      obtain ⟨T0, h0, rfl⟩ := Option.map_eq_some_iff.mp hok
+      obtain ⟨hTa, hTb, hsc⟩ := sc2_inv h0
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        split at hv
+        · rename_i y hy
+          sc_op hy hTb hsc N2 hy2 hby
+          refine ⟨max N1 N2, v, .base ?_, fun m hm =>
+            by dsimp only; rw [eval]; simp only [hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
+          sc_bool
+        all_goals cases hv
+      all_goals cases hv
     case UMinus a =>
+      obtain ⟨hTa, hsc⟩ := sc1_inv hok
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        refine ⟨N1, v, .base ?_, fun m hm => by dsimp only; rw [eval]; simp only [hx2 m (by omega)]; exact hv⟩
+        sc_fin
+      all_goals cases hv
+    case BVNot a =>
+      obtain ⟨hTa, hsc⟩ := sc1_inv hok
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        refine ⟨N1, v, .base ?_, fun m hm => by dsimp only; rw [eval]; simp only [hx2 m (by omega)]; exact hv⟩
+        sc_fin
+      all_goals cases hv
+    case FPUMinus a =>
+      obtain ⟨hTa, hsc⟩ := sc1_inv hok
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        refine ⟨N1, v, .base ?_, fun m hm => by dsimp only; rw [eval]; simp only [hx2 m (by omega)]; exact hv⟩
+        sc_fin
+      all_goals cases hv
+    case FPAbs a =>
+      obtain ⟨hTa, hsc⟩ := sc1_inv hok
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        refine ⟨N1, v, .base ?_, fun m hm => by dsimp only; rw [eval]; simp only [hx2 m (by omega)]; exact hv⟩
+        sc_fin
+      all_goals cases hv
+    case FPIsZero a =>
+      obtain ⟨T0, h0, rfl⟩ := Option.map_eq_some_iff.mp hok
+      obtain ⟨hTa, hsc⟩ := sc1_inv h0
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        refine ⟨N1, v, .base ?_, fun m hm => by dsimp only; rw [eval]; simp only [hx2 m (by omega)]; exact hv⟩
+        sc_bool
+      all_goals cases hv
+    case FPIsInfinite a =>
+      obtain ⟨T0, h0, rfl⟩ := Option.map_eq_some_iff.mp hok
+      obtain ⟨hTa, hsc⟩ := sc1_inv h0
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        refine ⟨N1, v, .base ?_, fun m hm => by dsimp only; rw [eval]; simp only [hx2 m (by omega)]; exact hv⟩
+        sc_bool
+      all_goals cases hv
+    case FPIsNaN a =>
+      obtain ⟨T0, h0, rfl⟩ := Option.map_eq_some_iff.mp hok
+      obtain ⟨hTa, hsc⟩ := sc1_inv h0
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        refine ⟨N1, v, .base ?_, fun m hm => by dsimp only; rw [eval]; simp only [hx2 m (by omega)]; exact hv⟩
+        sc_bool
+      all_goals cases hv
+    case FPIsNegative a =>
+      obtain ⟨T0, h0, rfl⟩ := Option.map_eq_some_iff.mp hok
+      obtain ⟨hTa, hsc⟩ := sc1_inv h0
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        refine ⟨N1, v, .base ?_, fun m hm => by dsimp only; rw [eval]; simp only [hx2 m (by omega)]; exact hv⟩
+        sc_bool
+      all_goals cases hv
+    case FPIsPositive a =>
+      obtain ⟨T0, h0, rfl⟩ := Option.map_eq_some_iff.mp hok
+      obtain ⟨hTa, hsc⟩ := sc1_inv h0
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        refine ⟨N1, v, .base ?_, fun m hm => by dsimp only; rw [eval]; simp only [hx2 m (by omega)]; exact hv⟩
+        sc_bool
+      all_goals cases hv
+    case FPIsNormal a =>
+      obtain ⟨T0, h0, rfl⟩ := Option.map_eq_some_iff.mp hok
+      obtain ⟨hTa, hsc⟩ := sc1_inv h0
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        refine ⟨N1, v, .base ?_, fun m hm => by dsimp only; rw [eval]; simp only [hx2 m (by omega)]; exact hv⟩
+        sc_bool
+      all_goals cases hv
+    case FPIsSubnormal a =>
+      obtain ⟨T0, h0, rfl⟩ := Option.map_eq_some_iff.mp hok
+      obtain ⟨hTa, hsc⟩ := sc1_inv h0
+      rw [eval] at hv
+      split at hv
+      · rename_i x hx
+        sc_op hx hTa hsc N1 hx2 hbx
+        refine ⟨N1, v, .base ?_, fun m hm => by dsimp only; rw [eval]; simp only [hx2 m (by omega)]; exact hv⟩
+        sc_bool
+      all_goals cases hv
+    case BVNarrowingCast a w =>
       split at hok
-      · cases hok
+      · rename_i sg w0 hTa
+        cases hok
         rw [eval] at hv
         split at hv
         · rename_i x hx
-          tr_abs hx hbx
-          cases x <;> simp [baseV] at hbx
-          refine closeV 0 v (fun m _ h1 => ?_) (.base ?_)
-          · dsimp only at *; rw [eval, h1]; exact hv
-          · simp only [arith_neg, Result.Ok.injEq] at hv
-            subst hv; rfl
+          sc_op hx hTa rfl N1 hx2 hbx
+          refine ⟨N1, v, .base ?_, fun m hm => by dsimp only; rw [eval]; simp only [hx2 m (by omega)]; exact hv⟩
+          sc_fin
         all_goals cases hv
       all_goals cases hok
+    case BVWideningCast a w =>
+      split at hok
+      · rename_i sg w0 hTa
+        cases hok
+        rw [eval] at hv
+        split at hv
+        · rename_i x hx
+          sc_op hx hTa rfl N1 hx2 hbx
+          refine ⟨N1, v, .base ?_, fun m hm => by dsimp only; rw [eval]; simp only [hx2 m (by omega)]; exact hv⟩
+          sc_fin
+        all_goals cases hv
+      all_goals cases hok
+    case BVUnsignedToSigned a =>
+      split at hok
+      · rename_i sg w0 hTa
+        cases hok
+        rw [eval] at hv
+        split at hv
+        · rename_i x hx
+          sc_op hx hTa rfl N1 hx2 hbx
+          refine ⟨N1, v, .base ?_, fun m hm => by dsimp only; rw [eval]; simp only [hx2 m (by omega)]; exact hv⟩
+          sc_fin
+        all_goals cases hv
+      all_goals cases hok
+    case BVSignedToUnsigned a =>
+      split at hok
+      · rename_i sg w0 hTa
+        cases hok
+        rw [eval] at hv
+        split at hv
+        · rename_i x hx
+          sc_op hx hTa rfl N1 hx2 hbx
+          refine ⟨N1, v, .base ?_, fun m hm => by dsimp only; rw [eval]; simp only [hx2 m (by omega)]; exact hv⟩
+          sc_fin
+        all_goals cases hv
+      all_goals cases hok
+    case BVToInt a =>
+      split at hok
+      · rename_i sg w0 hTa
+        cases hok
+        rw [eval] at hv
+        split at hv
+        · rename_i x hx
+          sc_op hx hTa rfl N1 hx2 hbx
+          refine ⟨N1, v, .base ?_, fun m hm => by dsimp only; rw [eval]; simp only [hx2 m (by omega)]; exact hv⟩
+          sc_fin
+        all_goals cases hv
+      all_goals cases hok
+    case FPFromBinary e m a =>
+      split at hok
+      · rename_i hsome
+        cases hok
+        obtain ⟨T0, h0⟩ := Option.isSome_iff_exists.mp hsome
+        obtain ⟨hTa, hsc⟩ := sc1_inv h0
+        rw [eval] at hv
+        split at hv
+        · rename_i x hx
+          sc_op hx hTa hsc N1 hx2 hbx
+          refine ⟨N1, v, .base ?_, fun m hm => by dsimp only; rw [eval]; simp only [hx2 m (by omega)]; exact hv⟩
+          sc_fin
+        all_goals cases hv
+      · cases hok
+    case FPToReal a =>
+      split at hok
+      · rename_i hsome
+        cases hok
+        obtain ⟨T0, h0⟩ := Option.isSome_iff_exists.mp hsome
+        obtain ⟨hTa, hsc⟩ := sc1_inv h0
+        rw [eval] at hv
+        split at hv
+        · rename_i x hx
+          sc_op hx hTa hsc N1 hx2 hbx
+          refine ⟨N1, v, .base ?_, fun m hm => by dsimp only; rw [eval]; simp only [hx2 m (by omega)]; exact hv⟩
+          sc_fin
+        all_goals cases hv
+      · cases hok
+    case CharLiteral c =>
+      cases hok; rw [eval] at hv; cases hv
+      exact ⟨0, _, .base (by simp [baseV]), fun m _ => by dsimp only; rw [eval]⟩
+    case BVLiteral sg w i =>
+      cases hok; rw [eval] at hv; cases hv
+      exact ⟨0, _, .base (by simp [baseV]), fun m _ => by dsimp only; rw [eval]⟩
+    case FPLiteral e m i =>
+      cases hok; rw [eval] at hv; cases hv
+      exact ⟨0, _, .base (by simp [baseV]), fun m _ => by dsimp only; rw [eval]⟩
+    case StringLiteral cs =>
+      cases hok; rw [eval] at hv; cases hv
+      exact ⟨0, _, .base (by simp [baseV]), fun m _ => by dsimp only; rw [eval]⟩
+    case RoundNearestTiesToEven  =>
+      cases hok; rw [eval] at hv; cases hv
+      exact ⟨0, _, .base (by simp [baseV]), fun m _ => by dsimp only; rw [eval]⟩
+    case RoundNearestTiesToAway  =>
+      cases hok; rw [eval] at hv; cases hv
+      exact ⟨0, _, .base (by simp [baseV]), fun m _ => by dsimp only; rw [eval]⟩
+    case RoundTowardPositive  =>
+      cases hok; rw [eval] at hv; cases hv
+      exact ⟨0, _, .base (by simp [baseV]), fun m _ => by dsimp only; rw [eval]⟩
+    case RoundTowardNegative  =>
+      cases hok; rw [eval] at hv; cases hv
+      exact ⟨0, _, .base (by simp [baseV]), fun m _ => by dsimp only; rw [eval]⟩
+    case RoundTowardZero  =>
+      cases hok; rw [eval] at hv; cases hv
+      exact ⟨0, _, .base (by simp [baseV]), fun m _ => by dsimp only; rw [eval]⟩
+    case FractionLiteral i j =>
+      cases hok; rw [eval] at hv
+      refine ⟨0, v, .base ?_, fun m _ => by dsimp only; rw [eval]; exact hv⟩
+      simp only [real] at hv; split at hv
+      · cases hv
+      · cases hv; rfl
+    case Implies a b =>
+      split at hok
+      · rename_i hab
+        cases hok
+        simp only [Bool.and_eq_true] at hab
+        have hTa := isTy_inv hab.1
+        have hTb := isTy_inv hab.2
+        rw [eval] at hv
+        split at hv
+        · rename_i x hx
+          sc_opw er_bool hx hTa N1 hx2
+          by_cases hxt : x = true
+          · simp only [hxt, dite_true] at hv
+            split at hv
+            · rename_i y hy
+              sc_opw er_bool hy hTb N2 hy2
+              cases hv
+              exact ⟨max N1 N2, _, .base rfl, fun m hm => by
+                dsimp only; rw [eval]; simp only [hx2 m (by omega), hxt, dite_true, hy2 m (by omega)]⟩
+            all_goals cases hv
+          · simp only [hxt, dite_false] at hv
+            cases hv
+            exact ⟨N1, _, .base rfl, fun m hm => by
+              dsimp only; rw [eval]; simp [hx2 m (by omega), hxt]⟩
+        all_goals cases hv
+      · cases hok
+    case StringConcat a b =>
+      split at hok
+      · rename_i hab
+        cases hok
+        simp only [Bool.and_eq_true] at hab
+        have hTa := isTy_inv hab.1
+        have hTb := isTy_inv hab.2
+        rw [eval] at hv
+        split at hv
+        · rename_i x hx
+          sc_opw er_string hx hTa N1 hx2
+          split at hv
+          · rename_i y hy
+            sc_opw er_string hy hTb N2 hy2
+            refine ⟨max N1 N2, v, .base ?_, fun m hm => by
+              dsimp only; rw [eval]; simp only [hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
+            sc_ok
+          all_goals cases hv
+        all_goals cases hv
+      · cases hok
+    case SubString a b c =>
+      split at hok
+      · rename_i hab
+        cases hok
+        simp only [Bool.and_eq_true] at hab
+        have hTa := isTy_inv hab.1.1
+        have hTb := isTy_inv hab.1.2
+        have hTc := isTy_inv hab.2
+        rw [eval] at hv
+        split at hv
+        · rename_i x hx
+          sc_opw er_string hx hTa N1 hx2
+          split at hv
+          · rename_i y hy
+            sc_opw er_int hy hTb N2 hy2
+            split at hv
+            · rename_i z hz
+              sc_opw er_int hz hTc N3 hz2
+              refine ⟨max N1 (max N2 N3), v, .base ?_, fun m hm => by
+                dsimp only; rw [eval]
+                simp only [hx2 m (by omega), hy2 m (by omega), hz2 m (by omega)]; exact hv⟩
+              sc_ok
+            all_goals cases hv
+          all_goals cases hv
+        all_goals cases hv
+      · cases hok
+    case StringLength a =>
+      split at hok
+      · rename_i ha
+        cases hok
+        have hTa := isTy_inv ha
+        rw [eval] at hv
+        split at hv
+        · rename_i x hx
+          sc_opw er_string hx hTa N1 hx2
+          refine ⟨N1, v, .base ?_, fun m hm => by
+            dsimp only; rw [eval]; simp only [hx2 m (by omega)]; exact hv⟩
+          sc_ok
+        all_goals cases hv
+      · cases hok
+    case IntToBV w sg a =>
+      split at hok
+      · rename_i ha
+        cases hok
+        have hTa := isTy_inv ha
+        rw [eval] at hv
+        split at hv
+        · rename_i x hx
+          sc_opw er_int hx hTa N1 hx2
+          refine ⟨N1, v, .base ?_, fun m hm => by
+            dsimp only; rw [eval]; simp only [hx2 m (by omega)]; exact hv⟩
+          sc_ok
+        all_goals cases hv
+      · cases hok
+    case FPAdd r a b =>
+      split at hok
+      · rename_i hr0
+        have hTr := isTy_inv hr0
+        obtain ⟨hTa, hTb, hsc⟩ := sc2_inv hok
+        rw [eval] at hv
+        split at hv
+        · rename_i k hk
+          sc_opw er_rm hk hTr N0 hk2
+          split at hv
+          · rename_i x hx
+            sc_op hx hTa hsc N1 hx2 hbx
+            split at hv
+            · rename_i y hy
+              sc_op hy hTb hsc N2 hy2 hby
+              refine ⟨max N0 (max N1 N2), v, .base ?_, fun m hm => by
+                dsimp only; rw [eval]
+                simp only [hk2 m (by omega), hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
+              sc_fin
+            all_goals cases hv
+          all_goals cases hv
+        all_goals cases hv
+      · cases hok
+    case FPSub r a b =>
+      split at hok
+      · rename_i hr0
+        have hTr := isTy_inv hr0
+        obtain ⟨hTa, hTb, hsc⟩ := sc2_inv hok
+        rw [eval] at hv
+        split at hv
+        · rename_i k hk
+          sc_opw er_rm hk hTr N0 hk2
+          split at hv
+          · rename_i x hx
+            sc_op hx hTa hsc N1 hx2 hbx
+            split at hv
+            · rename_i y hy
+              sc_op hy hTb hsc N2 hy2 hby
+              refine ⟨max N0 (max N1 N2), v, .base ?_, fun m hm => by
+                dsimp only; rw [eval]
+                simp only [hk2 m (by omega), hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
+              sc_fin
+            all_goals cases hv
+          all_goals cases hv
+        all_goals cases hv
+      · cases hok
+    case FPMul r a b =>
+      split at hok
+      · rename_i hr0
+        have hTr := isTy_inv hr0
+        obtain ⟨hTa, hTb, hsc⟩ := sc2_inv hok
+        rw [eval] at hv
+        split at hv
+        · rename_i k hk
+          sc_opw er_rm hk hTr N0 hk2
+          split at hv
+          · rename_i x hx
+            sc_op hx hTa hsc N1 hx2 hbx
+            split at hv
+            · rename_i y hy
+              sc_op hy hTb hsc N2 hy2 hby
+              refine ⟨max N0 (max N1 N2), v, .base ?_, fun m hm => by
+                dsimp only; rw [eval]
+                simp only [hk2 m (by omega), hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
+              sc_fin
+            all_goals cases hv
+          all_goals cases hv
+        all_goals cases hv
+      · cases hok
+    case FPDiv r a b =>
+      split at hok
+      · rename_i hr0
+        have hTr := isTy_inv hr0
+        obtain ⟨hTa, hTb, hsc⟩ := sc2_inv hok
+        rw [eval] at hv
+        split at hv
+        · rename_i k hk
+          sc_opw er_rm hk hTr N0 hk2
+          split at hv
+          · rename_i x hx
+            sc_op hx hTa hsc N1 hx2 hbx
+            split at hv
+            · rename_i y hy
+              sc_op hy hTb hsc N2 hy2 hby
+              refine ⟨max N0 (max N1 N2), v, .base ?_, fun m hm => by
+                dsimp only; rw [eval]
+                simp only [hk2 m (by omega), hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
+              sc_fin
+            all_goals cases hv
+          all_goals cases hv
+        all_goals cases hv
+      · cases hok
+    case FPFMA r a b c =>
+      split at hok
+      · rename_i hr0
+        simp only [Bool.and_eq_true] at hr0
+        have hTr := isTy_inv hr0.1
+        obtain ⟨T', h'⟩ := Option.isSome_iff_exists.mp hr0.2
+        obtain ⟨hTa, hTb, hsc⟩ := sc2_inv hok
+        obtain ⟨hTa', hTc, -⟩ := sc2_inv h'
+        rw [hTa] at hTa'; cases hTa'
+        rw [eval] at hv
+        split at hv
+        · rename_i k hk
+          sc_opw er_rm hk hTr N0 hk2
+          split at hv
+          · rename_i x hx
+            sc_op hx hTa hsc N1 hx2 hbx
+            split at hv
+            · rename_i y hy
+              sc_op hy hTb hsc N2 hy2 hby
+              split at hv
+              · rename_i z hz
+                sc_op hz hTc hsc N3 hz2 hbz
+                refine ⟨max N0 (max N1 (max N2 N3)), v, .base ?_, fun m hm => by
+                  dsimp only; rw [eval]
+                  simp only [hk2 m (by omega), hx2 m (by omega), hy2 m (by omega),
+                    hz2 m (by omega)]; exact hv⟩
+                sc_fin
+              all_goals cases hv
+            all_goals cases hv
+          all_goals cases hv
+        all_goals cases hv
+      · cases hok
+    case FPRound r a =>
+      split at hok
+      · rename_i hr0
+        have hTr := isTy_inv hr0
+        obtain ⟨hTa, hsc⟩ := sc1_inv hok
+        rw [eval] at hv
+        split at hv
+        · rename_i k hk
+          sc_opw er_rm hk hTr N0 hk2
+          split at hv
+          · rename_i x hx
+            sc_op hx hTa hsc N1 hx2 hbx
+            refine ⟨max N0 N1, v, .base ?_, fun m hm => by
+              dsimp only; rw [eval]; simp only [hk2 m (by omega), hx2 m (by omega)]; exact hv⟩
+            sc_fin
+          all_goals cases hv
+        all_goals cases hv
+      · cases hok
+    case Sqrt r a =>
+      split at hok
+      · rename_i hr0
+        have hTr := isTy_inv hr0
+        obtain ⟨hTa, hsc⟩ := sc1_inv hok
+        rw [eval] at hv
+        split at hv
+        · rename_i k hk
+          sc_opw er_rm hk hTr N0 hk2
+          split at hv
+          · rename_i x hx
+            sc_op hx hTa hsc N1 hx2 hbx
+            refine ⟨max N0 N1, v, .base ?_, fun m hm => by
+              dsimp only; rw [eval]; simp only [hk2 m (by omega), hx2 m (by omega)]; exact hv⟩
+            sc_fin
+          all_goals cases hv
+        all_goals cases hv
+      · cases hok
+    case FPCast e m r a =>
+      split at hok
+      · rename_i hr0
+        simp only [Bool.and_eq_true] at hr0
+        cases hok
+        have hTr := isTy_inv hr0.1
+        obtain ⟨T', h'⟩ := Option.isSome_iff_exists.mp hr0.2
+        obtain ⟨hTa, hsc⟩ := sc1_inv h'
+        rw [eval] at hv
+        split at hv
+        · rename_i k hk
+          sc_opw er_rm hk hTr N0 hk2
+          split at hv
+          · rename_i x hx
+            sc_op hx hTa hsc N1 hx2 hbx
+            refine ⟨max N0 N1, v, .base ?_, fun m hm => by
+              dsimp only; rw [eval]; simp only [hk2 m (by omega), hx2 m (by omega)]; exact hv⟩
+            sc_fin
+          all_goals cases hv
+        all_goals cases hv
+      · cases hok
+    case FPToBV w sg r a =>
+      split at hok
+      · rename_i hr0
+        simp only [Bool.and_eq_true] at hr0
+        cases hok
+        have hTr := isTy_inv hr0.1
+        obtain ⟨T', h'⟩ := Option.isSome_iff_exists.mp hr0.2
+        obtain ⟨hTa, hsc⟩ := sc1_inv h'
+        rw [eval] at hv
+        split at hv
+        · rename_i k hk
+          sc_opw er_rm hk hTr N0 hk2
+          split at hv
+          · rename_i x hx
+            sc_op hx hTa hsc N1 hx2 hbx
+            refine ⟨max N0 N1, v, .base ?_, fun m hm => by
+              dsimp only; rw [eval]; simp only [hk2 m (by omega), hx2 m (by omega)]; exact hv⟩
+            sc_fin
+          all_goals cases hv
+        all_goals cases hv
+      · cases hok
     case Not a =>
       split at hok
       · cases hok

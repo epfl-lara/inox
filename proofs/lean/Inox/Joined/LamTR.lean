@@ -107,6 +107,27 @@ def valMap (cs : List Constructor) (ss : List ADTSort) (K V : Ty) : List MapEntr
   | .MapEntry k v :: xs => valTy cs ss K k && valTy cs ss V v && valMap cs ss K V xs
 end
 
+/-- The scalar types: their values hold no other values, and related values are the same. -/
+def scalarTy : Ty → Bool
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType => true
+  | _ => false
+
+/-- The type of an operator of a scalar type on operands of that type. -/
+def sc1 : Option Ty → Option Ty
+  | some T => if scalarTy T then some T else none
+  | none => none
+
+/-- The type of an operator of a scalar type on two operands of that type. -/
+def sc2 : Option Ty → Option Ty → Option Ty
+  | some T, some U => if scalarTy T && Inox.Lowered.tyEq 100 U T then some T else none
+  | _, _ => none
+
+/-- `T` is the type `U`, given as the type of an operand. -/
+def isTy (U : Ty) : Option Ty → Bool
+  | some T => Inox.Lowered.tyEq 100 T U
+  | none => false
+
 /-- The sort of the constructor `c`. -/
 def ctorSortP (cs : List Constructor) (c : Id) : Option Id :=
     match lookup_ctor cs c with
@@ -139,16 +160,63 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
   | .IfExpr c t f => match tcE cs ss GT σ Γ c, tcE cs ss GT σ Γ t, tcE cs ss GT σ Γ f with
     | some .BooleanType, some T, some U => if Inox.Lowered.tyEq 100 T U then some T else none
     | _, _, _ => none
-  | .Plus a b | .Minus a b | .Times a b => match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
-    | some .IntegerType, some .IntegerType => some .IntegerType
-    | _, _ => none
-  | .UMinus a => match tcE cs ss GT σ Γ a with
-    | some .IntegerType => some .IntegerType
+  | .CharLiteral _ => some .CharType
+  | .BVLiteral sg w _ => some (.BVType sg w)
+  | .FractionLiteral _ _ => some .RealType
+  | .FPLiteral e m _ => some (.FPType e m)
+  | .StringLiteral _ => some .StringType
+  | .RoundNearestTiesToEven | .RoundNearestTiesToAway | .RoundTowardPositive
+  | .RoundTowardNegative | .RoundTowardZero => some .RoundingModeType
+  | .Plus a b | .Minus a b | .Times a b | .Division a b | .Remainder a b | .Modulo a b
+  | .BVAnd a b | .BVOr a b | .BVXor a b | .BVShiftLeft a b | .BVAShiftRight a b
+  | .BVLShiftRight a b | .FPMax a b | .FPMin a b =>
+    sc2 (tcE cs ss GT σ Γ a) (tcE cs ss GT σ Γ b)
+  | .UMinus a | .BVNot a | .FPUMinus a | .FPAbs a => sc1 (tcE cs ss GT σ Γ a)
+  | .LessThan a b | .LessEquals a b | .GreaterThan a b | .GreaterEquals a b | .FPEquals a b
+  | .FPLessThan a b | .FPGreaterThan a b | .FPLessEquals a b | .FPGreaterEquals a b =>
+    (sc2 (tcE cs ss GT σ Γ a) (tcE cs ss GT σ Γ b)).map fun _ => .BooleanType
+  | .FPIsZero a | .FPIsInfinite a | .FPIsNaN a | .FPIsNegative a | .FPIsPositive a
+  | .FPIsNormal a | .FPIsSubnormal a => (sc1 (tcE cs ss GT σ Γ a)).map fun _ => .BooleanType
+  | .BVNarrowingCast a w | .BVWideningCast a w => match tcE cs ss GT σ Γ a with
+    | some (.BVType sg _) => some (.BVType sg w)
     | _ => none
-  | .LessThan a b | .LessEquals a b | .GreaterThan a b | .GreaterEquals a b =>
-    match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
-    | some .IntegerType, some .IntegerType => some .BooleanType
-    | _, _ => none
+  | .BVUnsignedToSigned a => match tcE cs ss GT σ Γ a with
+    | some (.BVType _ w) => some (.BVType true w)
+    | _ => none
+  | .BVSignedToUnsigned a => match tcE cs ss GT σ Γ a with
+    | some (.BVType _ w) => some (.BVType false w)
+    | _ => none
+  | .BVToInt a => match tcE cs ss GT σ Γ a with
+    | some (.BVType _ _) => some .IntegerType
+    | _ => none
+  | .IntToBV w sg a => if isTy .IntegerType (tcE cs ss GT σ Γ a) then some (.BVType sg w) else none
+  | .StringConcat a b =>
+    if isTy .StringType (tcE cs ss GT σ Γ a) && isTy .StringType (tcE cs ss GT σ Γ b) then
+      some .StringType else none
+  | .SubString a b c =>
+    if isTy .StringType (tcE cs ss GT σ Γ a) && isTy .IntegerType (tcE cs ss GT σ Γ b) &&
+      isTy .IntegerType (tcE cs ss GT σ Γ c) then some .StringType else none
+  | .StringLength a => if isTy .StringType (tcE cs ss GT σ Γ a) then some .IntegerType else none
+  | .FPAdd r a b | .FPSub r a b | .FPMul r a b | .FPDiv r a b =>
+    if isTy .RoundingModeType (tcE cs ss GT σ Γ r) then
+      sc2 (tcE cs ss GT σ Γ a) (tcE cs ss GT σ Γ b) else none
+  | .FPFMA r a b c =>
+    if isTy .RoundingModeType (tcE cs ss GT σ Γ r) &&
+      (sc2 (tcE cs ss GT σ Γ a) (tcE cs ss GT σ Γ c)).isSome then
+      sc2 (tcE cs ss GT σ Γ a) (tcE cs ss GT σ Γ b) else none
+  | .FPRound r a | .Sqrt r a =>
+    if isTy .RoundingModeType (tcE cs ss GT σ Γ r) then sc1 (tcE cs ss GT σ Γ a) else none
+  | .FPCast e m r a =>
+    if isTy .RoundingModeType (tcE cs ss GT σ Γ r) && (sc1 (tcE cs ss GT σ Γ a)).isSome then
+      some (.FPType e m) else none
+  | .FPFromBinary e m a => if (sc1 (tcE cs ss GT σ Γ a)).isSome then some (.FPType e m) else none
+  | .FPToBV w sg r a =>
+    if isTy .RoundingModeType (tcE cs ss GT σ Γ r) && (sc1 (tcE cs ss GT σ Γ a)).isSome then
+      some (.BVType sg w) else none
+  | .FPToReal a => if (sc1 (tcE cs ss GT σ Γ a)).isSome then some .RealType else none
+  | .Implies a b =>
+    if isTy .BooleanType (tcE cs ss GT σ Γ a) && isTy .BooleanType (tcE cs ss GT σ Γ b) then
+      some .BooleanType else none
   | .Equals a b => match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
     | some _, some _ => some .BooleanType
     | _, _ => none

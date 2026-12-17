@@ -1750,10 +1750,26 @@ def tcCallsE (σ : List (Id × Ty)) (e : Expr) : List (Id × List Ty) :=
   match e with
   | .Let _ v b => tcCallsE σ v ++ tcCallsE σ b
   | .IfExpr c t f => tcCallsE σ c ++ tcCallsE σ t ++ tcCallsE σ f
-  | .Plus a b | .Minus a b | .Times a b | .LessThan a b | .LessEquals a b | .GreaterThan a b
-  | .GreaterEquals a b | .Equals a b => tcCallsE σ a ++ tcCallsE σ b
-  | .UMinus a | .Not a | .TupleSelect a _ | .IsConstructor a _ => tcCallsE σ a
-  | .Tuple es => tcCallsL σ es
+  | .Plus a b | .Minus a b | .Times a b | .Division a b | .Remainder a b | .Modulo a b
+  | .LessThan a b | .LessEquals a b | .GreaterThan a b | .GreaterEquals a b | .Equals a b
+  | .Implies a b | .StringConcat a b | .BVAnd a b | .BVOr a b | .BVXor a b | .BVShiftLeft a b
+  | .BVAShiftRight a b | .BVLShiftRight a b | .FPEquals a b | .FPMax a b | .FPMin a b
+  | .FPLessThan a b | .FPGreaterThan a b | .FPLessEquals a b | .FPGreaterEquals a b
+  | .FPRound a b | .Sqrt a b | .FPCast _ _ a b | .FPToBV _ _ a b
+  | .SetAdd a b | .ElementOfSet a b | .SubsetOf a b | .SetIntersection a b | .SetUnion a b
+  | .SetDifference a b | .BagAdd a b | .MultiplicityInBag a b | .BagIntersection a b
+  | .BagUnion a b | .BagDifference a b | .MapApply a b => tcCallsE σ a ++ tcCallsE σ b
+  | .SubString a b c | .FPAdd a b c | .FPSub a b c | .FPMul a b c | .FPDiv a b c
+  | .MapUpdated a b c | .MapMerge a b c => tcCallsE σ a ++ tcCallsE σ b ++ tcCallsE σ c
+  | .FPFMA a b c d => tcCallsE σ a ++ tcCallsE σ b ++ tcCallsE σ c ++ tcCallsE σ d
+  | .UMinus a | .Not a | .TupleSelect a _ | .IsConstructor a _ | .StringLength a | .BVNot a
+  | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVUnsignedToSigned a | .BVSignedToUnsigned a
+  | .BVToInt a | .IntToBV _ _ a | .FPUMinus a | .FPAbs a | .FPFromBinary _ _ a | .FPToReal a
+  | .FPIsZero a | .FPIsInfinite a | .FPIsNaN a | .FPIsNegative a | .FPIsPositive a
+  | .FPIsNormal a | .FPIsSubnormal a => tcCallsE σ a
+  | .Tuple es | .FiniteSet es _ => tcCallsL σ es
+  | .FiniteBag ps _ => tcCallsP σ ps
+  | .FiniteMap ps d _ _ => tcCallsP σ ps ++ tcCallsE σ d
   | .ADT _ _ args => tcCallsL σ args
   | .Lambda _ b => tcCallsE σ b
   | .Application f args => tcCallsE σ f ++ tcCallsL σ args
@@ -1765,6 +1781,11 @@ def tcCallsL (σ : List (Id × Ty)) (es : List Expr) : List (Id × List Ty) :=
   match es with
   | [] => []
   | e :: rest => tcCallsE σ e ++ tcCallsL σ rest
+/-- `tcCallsE` of each expression of each pair. -/
+def tcCallsP (σ : List (Id × Ty)) (es : List ExprPair) : List (Id × List Ty) :=
+  match es with
+  | [] => []
+  | .ExprPair a b :: rest => tcCallsE σ a ++ tcCallsE σ b ++ tcCallsP σ rest
 end
 
 /-- The instance of the function `g` at the type arguments `tps`, from its signature. -/
