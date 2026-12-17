@@ -97,7 +97,13 @@ of `arrays-select-const` then say what this graph gives.
 
 With `--rules`, it checks the rules only. With `--terms`, it also checks the
 rules on the terms that Logos reads, and prints which facts it covers (see
-below); `--remaining` also prints the facts that remain.
+below); `--remaining` also prints the facts that remain. With `--meanings`, it
+compares the meaning that the `where` of each template gives a typing marker with
+the unfolding of the marker's type, as Inox's template generator builds it
+([`Inox/TypingMeaning.lean`](Inox/TypingMeaning.lean)), and prints how many
+match, by kind of type and mode, and those that don't. Nothing relies on it yet:
+it measures what the theorem that gives the markers the meaning of their types
+will cover.
 `check.sh DIR [JOBS] [FLAGS]` runs it on the files of `DIR`, which is what CI
 does on the corpus of the Scala checker, with `--terms` (the `certificates`
 job).

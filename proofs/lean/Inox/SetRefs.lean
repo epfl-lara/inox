@@ -515,12 +515,12 @@ that neither the check nor the clauses of the sets of refined integers of the in
 theorem inputTrusted_of_sets (hty : LogosTyping) {O : Oracle} {R : Joined.InputRead}
     {r : TermSteps} {L0 : Joined.Link}
     (h : ∀ L, Joined.linkCheckAt R r L = true →
-      TrustedFacts (Joined.appGraph (Joined.lamCode O R.program) O R L (Joined.codes (Joined.lamCode O R.program))) O
+      TrustedFacts (Joined.appGraph (fun _ => Joined.lamCode O R.program) O R L (Joined.codesT fun _ => Joined.lamCode O R.program) (dataOf r)) O
         (Joined.linkProgram R r L0) (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
         (setJustCovered r (setZs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L0)
           (Inox.Rules.coveredMix r (reachedCoveredT r (L0.refinements R) (Joined.resultRefsOf R r L0) L0.fnT.isEmpty
-            (Joined.appRefsOf R r L0) [] [] (Joined.witFlag R r L0))))) :
+            (Joined.appRefsOf R r L0) [] [] (Joined.witFlag R r L0) (Joined.typedVarsX R r L0))))) :
     Joined.InputTrusted O R r L0 :=
   fun L hL bs _ hset => factsHold_of_setJustified hty
     (fun _ hA _ => setPredsHold_of hA.2.1 hset) (h L hL bs)
@@ -530,13 +530,13 @@ theorem inputTrusted_of_sets (hty : LogosTyping) {O : Oracle} {R : Joined.InputR
 theorem inputTrusted_of_setsCx (hty : LogosTyping) {O : Oracle} {R : Joined.InputRead}
     {r : TermSteps} {L0 : Joined.Link} (hcx : Inox.Justified.cxCheck R r L0 = true)
     (h : ∀ L, Joined.linkCheckAt R r L = true →
-      TrustedFacts (Joined.appGraph (Joined.lamCode O R.program) O R L (Joined.codes (Joined.lamCode O R.program))) O
+      TrustedFacts (Joined.appGraph (fun _ => Joined.lamCode O R.program) O R L (Joined.codesT fun _ => Joined.lamCode O R.program) (dataOf r)) O
         (Joined.linkProgram R r L0) (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
         (setJustCovered r (setZs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L0)
           (Inox.Justified.justCovered r
             (Inox.Rules.coveredMix r (reachedCoveredT r (L0.refinements R) (Joined.resultRefsOf R r L0) L0.fnT.isEmpty
-              (Joined.appRefsOf R r L0) [] [] (Joined.witFlag R r L0)))))) :
+              (Joined.appRefsOf R r L0) [] [] (Joined.witFlag R r L0) (Joined.typedVarsX R r L0)))))) :
     Joined.InputTrusted O R r L0 :=
   fun L hL bs hfree hset => Inox.Justified.factsHold_of_justified hty
     (fun _ hA hwf => Inox.Justified.cxOk_of_free hty hcx hfree hwf hA)
@@ -556,7 +556,7 @@ theorem no_input_solution_sets {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
     (hall : r.facts.all (setJustCovered r
       (setZs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L)
       (Inox.Justified.justCovered r (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements R)
-        (Joined.resultRefsOf R r L) L.fnT.isEmpty (Joined.appRefsOf R r L) [] [] (Joined.witFlag R r L))))) = true)
+        (Joined.resultRefsOf R r L) L.fnT.isEmpty (Joined.appRefsOf R r L) [] [] (Joined.witFlag R r L) (Joined.typedVarsX R r L))))) = true)
     (hcx : Inox.Justified.cxCheck R r L = true)
     {sk ms gd ps : Bool} (hR : Joined.readInput certificate sk ms gd ps = .ok R)
     (hlink : Joined.linkCheck R r L = true) (htyped : Joined.typedCheck R r L = true)
@@ -586,7 +586,7 @@ theorem no_input_solution_setsNoCx {O : Oracle} (sound : LogosSound) (hO : O.Sou
     (hall : r.facts.all (setJustCovered r
       (setZs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L)
       (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements R)
-        (Joined.resultRefsOf R r L) L.fnT.isEmpty (Joined.appRefsOf R r L) [] [] (Joined.witFlag R r L)))) = true)
+        (Joined.resultRefsOf R r L) L.fnT.isEmpty (Joined.appRefsOf R r L) [] [] (Joined.witFlag R r L) (Joined.typedVarsX R r L)))) = true)
     {sk ms gd ps : Bool} (hR : Joined.readInput certificate sk ms gd ps = .ok R)
     (hlink : Joined.linkCheck R r L = true) (htyped : Joined.typedCheck R r L = true)
     (hft : R.funTysOk = true) (hfnT : Joined.fnTCheck R r L = true)

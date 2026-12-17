@@ -311,62 +311,13 @@ def keyed : Sexp → Option (Sexp × Sexp × List Sexp)
   | .expr (.expr [.atom "as", x, k] :: args) => some (x, k, args)
   | _ => none
 
-/-- The operators of the predicates of arithmetic and logic. -/
-def pureOps : List String :=
-  ["and", "or", "not", "=>", "=", "<", ">", "<=", ">=", "+", "-", "*", "ite", "assume"]
-
-/-- Whether `e` is a predicate of arithmetic and logic on variables, literals and selections of
-components of tuples, maybe with assumptions, and calls, on variables and literals, of functions
-of `defs` whose bodies are such predicates, up to the depth `n`. -/
-def pureSexp (defs : Std.HashMap String Definition) : Nat → Sexp → Bool
-  | _, .atom _ => true
-  | n, .expr [.expr [.atom "as", .expr [.atom "_", .atom "tuple.select", _], _], x] =>
-    match n with
-    | 0 => false
-    | n + 1 => pureSexp defs n x
-  | 0, _ => false
-  | n + 1, .expr (.atom op :: args) =>
-    if pureOps.contains op then args.attach.all fun ⟨a, _⟩ => pureSexp defs n a
-    else match defs.get? op with
-      | some d => args.all (fun | .atom _ => true | _ => false) && pureSexp defs n d.body
-      | none => false
-  | _, _ => false
-
-/-- Whether `e` may fail, as Inox means it: it assumes, or calls a function that may, up to the
-depth `n`. -/
-def mayFailSexp (defs : Std.HashMap String Definition) : Nat → Sexp → Bool
-  | _, .atom _ => false
-  | 0, _ => true
-  | _ + 1, .expr (.atom "assume" :: _) => true
-  | n + 1, .expr (.atom op :: args) =>
-    args.attach.any (fun ⟨a, _⟩ => mayFailSexp defs n a) ||
-      (!pureOps.contains op && !(op == "as") && match defs.get? op with
-        | some d => mayFailSexp defs n d.body
-        | none => false)
-  | n + 1, .expr es => es.attach.any fun ⟨e, _⟩ => mayFailSexp defs n e
-
-/-- The predicate of the variables `bs` of a quantifier whose sorts are refined, `(! B :var y
-:restrict p)` or tuples of such components (`refinedParts`), which their values satisfy, as Inox
-encodes it (a predicate that may fail is checked where those before it hold), where the
-predicates are of arithmetic and logic, maybe with calls (`pureSexp`): the quantifier is over
-these values only, as Inox means it, and its body is guarded by it. -/
-def binderGuard (defs : Std.HashMap String Definition) (bs : List (String × Sexp)) :
-    Option Sexp :=
-  let fals := some (mayFailSexp defs 8)
-  match bs.filterMap fun (x, s) => match refinedParts (.atom x) fals s with
-    | some ps@(_ :: _) => if ps.all (pureSexp defs 8) then some (andS ps) else none
-    | _ => none with
-  | [] => none
-  | [g] => some g
-  | gs => some (app "and" gs)
-
-/-- The calls of the typing functions of the variables `bs` of a quantifier whose sorts are
-datatype types with refined type arguments (`refinedData`, `typingFnName`): the quantifier is
-over the values of these types only, as Inox means it. -/
-def dataGuard (bs : List (String × Sexp)) : Option Sexp :=
+/-- The calls of the typing symbols (`typingFnName`) of the variables `bs` of a quantifier whose
+sorts are refined somewhere, such as `(! Int :var y :restrict (> y 0))` or
+`(List (! Int :var y :restrict (> y 0)))`: the quantifier is over the values of these types only,
+as Inox means it, and its body is guarded by them. -/
+def typingGuard (bs : List (String × Sexp)) : Option Sexp :=
   match bs.filterMap fun (x, s) =>
-      if refinedData s && t.typingFns.contains (typingFnName s) then some (app (typingFnName s) [.atom x])
-      else none with
+      if (atomsS s).contains ":restrict" then some (app (typingFnName s) [.atom x]) else none with
   | [] => none
   | [g] => some g
   | gs => some (app "and" gs)
@@ -480,15 +431,10 @@ where
       -- the variables whose typings already guard the body are guarded by them, which are
       -- read as their predicates (`Terms.typingsTrue`)
       let unguarded := bs.filter fun (x, _) => !(guardedVars body).contains x
-      let body := match binderGuard t.definitions unguarded with
+      let body := match typingGuard unguarded with
         | some g => mkImplies g body
         | none => body
-      -- the variables of datatype types whose type arguments are refined are guarded by the
-      -- calls of their typing functions (`typingFnName`)
       let body ← lower (bound.insertMany (bs.map (·.1))) body
-      let body := match t.dataGuard unguarded with
-        | some g => mkImplies g body
-        | none => body
       pure (.expr [.atom "forall", .expr lowered, body])
     | .expr [.atom "lambda", .expr bs, body] => do
       let bs ← bindings bs
@@ -500,13 +446,10 @@ where
       let negated := match body with
         | .expr [.atom "not", b] => b
         | b => mkNot b
-      let negated := match binderGuard t.definitions bs with
+      let negated := match typingGuard bs with
         | some g => mkImplies g negated
         | none => negated
       let negated ← lower (bound.insertMany (bs.map (·.1))) negated
-      let negated := match t.dataGuard bs with
-        | some g => mkImplies g negated
-        | none => negated
       pure (mkNot (.expr [.atom "forall", .expr lowered, negated]))
     | .expr (.atom "insert" :: (empty@(.expr [.atom "as", .atom "emptyset", _])) :: first :: rest) => do
       if t.ground bound first then
@@ -631,22 +574,18 @@ partial def unmark (meanings : List (Sexp × Sexp)) (seen : List Sexp) (e : Sexp
     | .expr items => .expr (items.map (unmark meanings seen))
     | a => a
 
-/-- `e` with the predicate of `T` at `x` (`refinedPred`) in place of each typing of an element of
-a domain, `((as typing!k T) mode x …)` (`domainMode`), of a refinement `T` of the integers or the
-Booleans, or of a tuple of these: its meaning, which is part of the formula, such as the guard of a quantifier over the
-values of `T`, which then has no marker. -/
+/-- `e` with the call of its typing symbol (`typingSymbol`) in place of each typing of an element
+of a domain, `((as typing!k T) mode x …)` (`domainMode`): its meaning, which is part of the
+formula, such as the guard of a quantifier over the values of `T`, which then has no marker. -/
 partial def domainTypings (e : Sexp) : Sexp :=
   match e with
   | .expr (.expr [.atom "as", .atom a, T] :: mode :: x :: rest) =>
     let typing := t.isMarker a && match t.source a "uninterpreted" with
       | some en => en.name.startsWith "typing"
       | none => false
-    match (if typing && domainMode mode then refinedPred (domainTypings x) T else none) with
-    | some p => p
-    | none =>
-      if typing && domainMode mode && refinedData T && t.typingFns.contains (typingFnName T) then
-        app (typingFnName T) [domainTypings x]
-      else .expr (.expr [.atom "as", .atom a, T] :: (mode :: x :: rest).map domainTypings)
+    match (if typing && domainMode mode then typingSymbol e else none) with
+    | some (f, x) => .expr [f, domainTypings x]
+    | none => .expr (.expr [.atom "as", .atom a, T] :: (mode :: x :: rest).map domainTypings)
   | .expr items => .expr (items.map domainTypings)
   | other => other
 
@@ -668,14 +607,16 @@ partial def unassume (e : Sexp) : Sexp :=
 /-- `e` without the conjuncts that have markers, of its conjunctions that hold where `e` does and
 of the conditions of its assumptions there, and without the assumptions whose conditions are
 then `true` or still have a marker, `(assume c b)` being `b`, there and inside its other
-subterms (`unassume`). The other assumptions are kept, for the readings of `Inox/Terms.lean`. -/
+subterms (`unassume`). The typings of values are the calls of their typing symbols first
+(`typingSymbolCalls`), which are kept. The other assumptions are kept, for the readings of
+`Inox/Terms.lean`. -/
 partial def strip (e : Sexp) : Sexp :=
   match e with
   | .expr [.atom "assume", c, b] =>
-    let c := strip c
+    let c := strip (typingSymbolCalls c)
     if t.hasMarker c || c == tt then strip b else .expr [.atom "assume", c, strip b]
   | .expr (.atom "and" :: cs) =>
-    match (cs.map strip).filter (!t.hasMarker ·) with
+    match (cs.map fun c => strip (typingSymbolCalls c)).filter (!t.hasMarker ·) with
     | [] => tt
     | [c] => c
     | kept => .expr (.atom "and" :: kept)

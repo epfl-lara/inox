@@ -113,7 +113,7 @@ def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R 
   if !(apart (dataOf r) (sigsR r) Γ r && plainCheck r && linkCheck R r L && typedCheck R r L &&
       R.funTysOk && fnTCheck R r L) then none else
   let cover := coverT r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty (appRefsOf R r L) [] []
-    (witFlag R r L)
+    (witFlag R r L) (typedVarsX R r L)
   let ec := Inox.Rules.enablesCheck r
   let cands := callCands r
   let cyc := cycTargets r

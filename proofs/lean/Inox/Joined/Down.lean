@@ -270,42 +270,44 @@ variable {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADT
   {I : Id → Option Id}
 
 /-- The induction hypothesis of `lower_fields`. -/
-def DownIH (cd : Value → Int) (O : Oracle) (Pin Pout : Program) (K : Id → Option Id) (M : List (Ty × Id))
-    (n : Nat) : Prop :=
+def DownIH (cd : Ty → Value → Int) (O : Oracle) (Pin Pout : Program) (K : Id → Option Id)
+    (M : List (Ty × Id)) (n : Nat) : Prop :=
   ∀ v, sizeOf v < n → ∀ (m : Nat) (T T' : Ty) (E E' : Env), sizeOf (env_types E) + sizeOf T < m →
     O.has_type Pin E v T = true → fieldTyOk M (O.resolve (env_types E) T) T' = true →
-    O.has_type Pout E' (lowerV cd K v) T' = true
+    ∀ w, LowOf cd K v w → O.has_type Pout E' w T' = true
 
 /-- The functions that `I` gives the sorts of the input, such as the functions that their
 invariants are lowered to, hold of the lowerings of the values of those sorts. -/
-def InvLow (cd : Value → Int) (O : Oracle) (Pin Pout : Program) (K : Id → Option Id)
+def InvLow (cd : Ty → Value → Int) (O : Oracle) (Pin Pout : Program) (K : Id → Option Id)
     (I : Id → Option Id) : Prop :=
   ∀ s g, I s = some g → ∀ (T : Ty) (E : Env) (w : Value), O.has_type Pin E w T = true →
-    O.resolve (env_types E) T = .ADTType s [] → ∀ E1 y, ∃ fuel, ∀ qa, O.ConsistentC qa →
-      eval_with O qa Pout true fuel (env_bind E1 y (lowerV cd K w))
+    O.resolve (env_types E) T = .ADTType s [] → ∀ w', LowOf cd K w w' → ∀ E1 y, ∃ fuel,
+      ∀ qa, O.ConsistentC qa → eval_with O qa Pout true fuel (env_bind E1 y w')
         (.FunctionInvocation g [] [.Variable y]) = .Ok (.BoolV true)
 
-theorem lower_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin) {F : List FunDef}
+theorem lower_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin) {F : List FunDef}
     (hPF : ∃ cs ss is eqm ft, Pin = .Program F cs ss is eqm ft)
     (hTQ : O.TypingWF (programWithR D Rf eqs extra fe))
     (hI : InvLow cd O Pin (programWithR D Rf eqs extra fe) K I) {n : Nat}
     (ih : DownIH cd O Pin (programWithR D Rf eqs extra fe) K M n) {c' : Id} {tps : List Id}
     {args : List Ty} {tenv : List TypeBinding} :
-    ∀ (fs : List Param) (fs' : List (Id × Ty)) (vs : List Value) (E E' : Env),
+    ∀ (fs : List Param) (fs' : List (Id × Ty)) (vs ws : List Value) (E E' : Env),
       env_types E = bind_types tps args tenv → (∀ v ∈ vs, sizeOf v < n) →
       refPos F Rf I c' (tps.zip (O.resolve_all tenv args)) fs fs' = true →
       fieldsMatch M (Inox.Simplified.substParams (tps.zip (O.resolve_all tenv args)) fs) fs' =
         true →
-      O.params_have_types Pin E vs fs = true →
-      O.params_have_types (programWithR D Rf eqs extra fe) E' (lowerVs cd K vs) (refineParams Rf c' fs')
+      O.params_have_types Pin E vs fs = true → LowOfs cd K vs ws →
+      O.params_have_types (programWithR D Rf eqs extra fe) E' ws (refineParams Rf c' fs')
         = true
-  | [], [], [], _, _, _, _, _, _, _ => by
-    simp only [lowerVs, refineParams, List.map_nil]
+  | [], [], [], [], _, _, _, _, _, _, _, _ => by
+    simp only [refineParams, List.map_nil]
     (rw [(hTW.so hO).params_have_types] <;> try (first | twf | rfl))
-  | [], [], _ :: _, _, _, _, _, _, _, h => by (rw [(hTW.so hO).params_have_types] at h <;> try twf); simp at h
-  | .Param _ _ :: _, _ :: _, [], _, _, _, _, _, _, h => by
+  | [], [], _ :: _, _, _, _, _, _, _, _, h, _ => by
     (rw [(hTW.so hO).params_have_types] at h <;> try twf); simp at h
-  | .Param f T :: fs, (f', T') :: fs', v :: vs, E, E', henv, hsz, hr, hm, h => by
+  | .Param _ _ :: _, _ :: _, [], _, _, _, _, _, _, _, h, _ => by
+    (rw [(hTW.so hO).params_have_types] at h <;> try twf); simp at h
+  | .Param f T :: fs, (f', T') :: fs', v :: vs, w :: ws, E, E', henv, hsz, hr, hm, h,
+      .cons hw hws => by
     simp only [refPos, Bool.and_eq_true] at hr
     obtain ⟨⟨hinst, href⟩, hr⟩ := hr
     simp only [Inox.Simplified.substParams, fieldsMatch, Bool.and_eq_true] at hm
@@ -323,14 +325,19 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin) {F : 
         · cases T <;> simp [isArrow] at harr <;> cases T' <;> simp [fieldTyOk] at hm1
         simp only [Bool.and_eq_true] at hm1
         cases T' <;> simp at hm1
-        have hrest := lower_fields hO hTW hPF hTQ hI ih fs fs' vs (env_bind E f v)
-          (env_bind E' f' (lowerV cd K v)) (by rw [Inox.Simplified.env_types_bind]; exact henv)
-          (fun w hw => hsz w (by simp [hw])) hr hm2 hvs
+        have hrest := lower_fields hO hTW hPF hTQ hI ih fs fs' vs ws (env_bind E f v)
+          (env_bind E' f' w) (by rw [Inox.Simplified.env_types_bind]; exact henv)
+          (fun u hu => hsz u (by simp [hu])) hr hm2 hvs hws
         have hres : isArrow (O.resolve (env_types E) T) = true := by
           cases T <;> simp [isArrow] at harr <;> rw [hO.resolve] <;> rfl
         obtain ⟨ps, b, e, rfl⟩ := fn_of_has_type hO hTW
           (sizeOf (env_types E) + sizeOf T + 1) _ E v (by omega) hv hres
-        simp only [lowerVs, refineParams, List.map_cons]
+        have hwc : ∃ U, w = .IntV (cd U (.ClosureV ps b e)) := by
+          cases hw with
+          | clo U => exact ⟨U, rfl⟩
+          | other hc => exact absurd rfl (hc _ _ _)
+        obtain ⟨U, rfl⟩ := hwc
+        simp only [refineParams, List.map_cons]
         refine hTQ.up_params hO fun qa hqa => ?_
         simp only [refineParams] at hrest
         simp only [Oracle.rhsWith, hqa (.params_have_types _ _ _ _) hrest, Bool.and_true]
@@ -342,9 +349,9 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin) {F : 
         · next a b y q hf => cases T <;> simp [isArrow] at harr <;> simp at href
     rcases hm with ⟨hm1 | hm1, hm2⟩
     swap
-    · have hrest := lower_fields hO hTW hPF hTQ hI ih fs fs' vs (env_bind E f v)
-        (env_bind E' f' (lowerV cd K v)) (by rw [Inox.Simplified.env_types_bind]; exact henv)
-        (fun w hw => hsz w (by simp [hw])) hr hm2 hvs
+    · have hrest := lower_fields hO hTW hPF hTQ hI ih fs fs' vs ws (env_bind E f v)
+        (env_bind E' f' w) (by rw [Inox.Simplified.env_types_bind]; exact henv)
+        (fun u hu => hsz u (by simp [hu])) hr hm2 hvs hws
       simp only [Bool.and_eq_true] at hm1
       obtain ⟨hm1, hm1'⟩ := hm1
       have hres := resolve_inst hO tps args tenv hinst
@@ -354,7 +361,12 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin) {F : 
       cases T' <;> simp at hm1'
       obtain ⟨ps, b, e, rfl⟩ := fn_of_has_type hO hTW (sizeOf (env_types E) + sizeOf T + 1) T E v
         (by omega) hv (by rw [hres]; exact hm1)
-      simp only [lowerVs, refineParams, List.map_cons]
+      have hwc : ∃ U, w = .IntV (cd U (.ClosureV ps b e)) := by
+        cases hw with
+        | clo U => exact ⟨U, rfl⟩
+        | other hc => exact absurd rfl (hc _ _ _)
+      obtain ⟨U, rfl⟩ := hwc
+      simp only [refineParams, List.map_cons]
       refine hTQ.up_params hO fun qa hqa => ?_
       simp only [refineParams] at hrest
       simp only [Oracle.rhsWith, hqa (.params_have_types _ _ _ _) hrest, Bool.and_true]
@@ -373,11 +385,11 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin) {F : 
       rw [henv, resolve_inst hO tps args tenv hinst]
       exact hm.1
     have hv' := ih v (hsz v (by simp)) (sizeOf (env_types E) + sizeOf T + 1) T T' E E'
-      (by omega) hv hT
-    have hrest := lower_fields hO hTW hPF hTQ hI ih fs fs' vs (env_bind E f v)
-      (env_bind E' f' (lowerV cd K v)) (by rw [Inox.Simplified.env_types_bind]; exact henv)
-      (fun w hw => hsz w (by simp [hw])) hr hm.2 hvs
-    simp only [lowerVs, refineParams, List.map_cons]
+      (by omega) hv hT w hw
+    have hrest := lower_fields hO hTW hPF hTQ hI ih fs fs' vs ws (env_bind E f v)
+      (env_bind E' f' w) (by rw [Inox.Simplified.env_types_bind]; exact henv)
+      (fun u hu => hsz u (by simp [hu])) hr hm.2 hvs hws
+    simp only [refineParams, List.map_cons]
     refine hTQ.up_params hO fun qa hqa => ?_
     simp only [refineParams] at hrest
     simp only [Oracle.rhsWith, hqa (.params_have_types _ _ _ _) hrest, Bool.and_true]
@@ -402,13 +414,14 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin) {F : 
             rw [henv, resolve_inst hO tps args tenv hinst, hsub]
           rw [hres] at hT
           simp only [fieldTyOk] at hT
-          have hprim : lowerV cd K v = v := by
+          have hprim : w = v := by
             cases v with
             | ClosureV =>
               have := closure_resolve hO hTW (sizeOf (env_types E) + sizeOf T + 1) T E (by omega) hv
               rw [hres] at this
               simp [isFnTy, refBase_isFnTy hU] at this
             | _ =>
+              cases hw <;>
               rcases refBase_fieldTyOk hU hT with rfl | rfl <;>
                 (rw [(hTW.so hO).has_type] at hv' <;> try twf) <;> simp_all [lowerV]
           have hnp : ∀ a b, v ≠ .PropV a b := by
@@ -436,13 +449,14 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin) {F : 
           (by omega) hv hres
         rw [hres] at hT
         simp only [fieldTyOk] at hT
-        have hprim : lowerV cd K v = v := by
+        have hprim : w = v := by
           cases v with
           | ClosureV =>
             have := closure_resolve hO hTW (sizeOf (env_types E) + sizeOf T + 1) T E (by omega) hv
             rw [hres] at this
             simp [isFnTy, refBase_isFnTy hU] at this
           | _ =>
+            cases hw <;>
             rcases refBase_fieldTyOk hU hT with rfl | rfl <;>
               (rw [(hTW.so hO).has_type] at hv' <;> try twf) <;> simp_all [lowerV]
         refine hTQ.up_has_type hO fun qa hqa => ?_
@@ -486,39 +500,39 @@ theorem lower_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin) {F : 
           apply hqa (.holds _ _ _)
           refine hTQ.answer_of_step (q := .holds _ _ _) (fun qa' hqa' => ?_)
           simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true]
-          obtain ⟨fuel, hfu⟩ := hI s' g (by simpa using hIg) T E v hv hres E' y''
+          obtain ⟨fuel, hfu⟩ := hI s' g (by simpa using hIg) T E v hv hres w hw E' y''
           exact ⟨fuel, .BoolV true, hfu qa' hqa', rfl⟩
         · cases href
       · cases href
-  | [], _ :: _, _, _, _, _, _, _, hm, _ => by
+  | [], _ :: _, _, _, _, _, _, _, _, hm, _, _ => by
     revert hm; simp [Inox.Simplified.substParams, fieldsMatch]
-  | .Param _ _ :: _, [], _, _, _, _, _, _, hm, _ => by
+  | .Param _ _ :: _, [], _, _, _, _, _, _, _, hm, _, _ => by
     revert hm; simp [Inox.Simplified.substParams, fieldsMatch]
 
 /-- A value of the input of its type, where the type is lowered to a type of Logos, is lowered
 to a value of that type in the program of Logos with the refinements `Rf` of the fields of its
 constructors, which are those of the fields of the input they are lowered from. -/
-theorem lower_typed (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqm ft)) (hTQ : O.TypingWF (programWithR D Rf eqs extra fe)) (hM : dataMapOk cs ss K D M = true)
+theorem lower_typed {cd : Ty → Value → Int} (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqm ft)) (hTQ : O.TypingWF (programWithR D Rf eqs extra fe)) (hM : dataMapOk cs ss K D M = true)
     (hRC : RefCtors fns cs ss K D Rf I M)
     (hI : InvLow cd O (.Program fns cs ss is eqm ft) (programWithR D Rf eqs extra fe) K I) :
     ∀ n, DownIH cd O (.Program fns cs ss is eqm ft) (programWithR D Rf eqs extra fe) K M n
-  | 0, _, h, _, _, _, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
-  | _ + 1, _, _, 0, _, _, _, _, hm, _, _ => absurd hm (Nat.not_lt_zero _)
-  | n + 1, v, hsz, m + 1, T, T', E, E', hm, h, hT => by
+  | 0, _, h, _, _, _, _, _, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
+  | _ + 1, _, _, 0, _, _, _, _, hm, _, _, _, _ => absurd hm (Nat.not_lt_zero _)
+  | n + 1, v, hsz, m + 1, T, T', E, E', hm, h, hT, w, hw => by
     rw [hO.resolve] at hT
     cases T with
     | IntegerType =>
       cases T' <;> simp [fieldTyOk] at hT
       (rw [(hTW.so hO).has_type] at h ⊢ <;> try twf)
-      cases v <;> simp_all [lowerV]
+      cases v <;> cases hw <;> simp_all [lowerV]
     | BooleanType =>
       cases T' <;> simp [fieldTyOk] at hT
       (rw [(hTW.so hO).has_type] at h ⊢ <;> try twf)
-      cases v <;> simp_all [lowerV]
+      cases v <;> cases hw <;> simp_all [lowerV]
     | RealType =>
       cases T' <;> simp [fieldTyOk] at hT
       (rw [(hTW.so hO).has_type] at h ⊢ <;> try twf)
-      cases v <;> simp_all [lowerV]
+      cases v <;> cases hw <;> simp_all [lowerV]
     | TypeParameter a =>
       simp only at hT
       split at hT
@@ -530,14 +544,14 @@ theorem lower_typed (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqm 
           (by
             have : sizeOf (Ty.TypeParameter a) = 1 + sizeOf a := rfl
             show sizeOf uenv + sizeOf u < m
-            omega) h hT
+            omega) h hT w hw
       · cases T' <;> simp [fieldTyOk] at hT
     | RefinementType y U p =>
       simp only [fieldTyOk] at hT
       (rw [(hTW.so hO).has_type] at h <;> try twf)
       simp only [Bool.and_eq_true] at h
       exact lower_typed hO hTW hTQ hM hRC hI (n + 1) v hsz m U T' E E'
-        (by simp only [Ty.RefinementType.sizeOf_spec] at hm; omega) h.1 hT
+        (by simp only [Ty.RefinementType.sizeOf_spec] at hm; omega) h.1 hT w hw
     | ADTType s args =>
       simp only at hT
       obtain ⟨s', rfl, hmem⟩ := fieldTyOk_adt hT
@@ -567,13 +581,17 @@ theorem lower_typed (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqm 
                   have := List.sizeOf_lt_of_mem hw
                   simp only [Value.ADTV.sizeOf_spec] at hsz
                   omega
+                obtain ⟨ws, rfl, hws⟩ : ∃ ws, w = .ADTV ((K c).getD c) [] ws ∧ LowOfs cd K vs ws := by
+                  cases hw with
+                  | adt hws => exact ⟨_, rfl, hws⟩
+                  | other _ _ ha => exact absurd rfl (ha _ _ _)
                 have hfl := lower_fields (Pin := .Program fns cs ss is eqm ft) hO hTW
                   ⟨cs, ss, is, eqm, ft, rfl⟩ hTQ hI
                   (lower_typed hO hTW hTQ hM hRC hI n) (c' := c') (tps := tparams) (args := args)
-                  (tenv := env_types E) fields fs' vs
+                  (tenv := env_types E) fields fs' vs ws
                   (.Env (bind_types tparams args (env_types E)) []) (.Env [] []) rfl hvs
-                  (hRC s _ s' hmem c fields c' d i fs' s3 tparams inv eq hlc hls hK hf) hfs hpv
-                simp only [lowerV, hK, Option.getD_some]
+                  (hRC s _ s' hmem c fields c' d i fs' s3 tparams inv eq hlc hls hK hf) hfs hpv hws
+                simp only [hK, Option.getD_some]
                 refine hTQ.up_has_type hO fun qa hqa => ?_
                 simp only [Oracle.rhsWith]
                 simp only [programWithR]
@@ -608,6 +626,13 @@ variable {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADT
   {is : List Interpretation} {eqm : FunctionEquality} {K : Id → Option Id} {D : List Data}
   {M : List (Ty × Id)} {Rf : List Refinement} {C : Codes}
 
+/-- The induction hypothesis of `lower_vhL`. -/
+def VhIHL (cd : Ty → Value → Int) (O : Oracle) (Pin : Program) (K : Id → Option Id) (C : Codes)
+    (D : List Data) (M : List (Ty × Id)) (n : Nat) : Prop :=
+  ∀ v, sizeOf v < n → ∀ (m : Nat) (T T' : Ty) (E : Env), sizeOf (env_types E) + sizeOf T < m →
+    O.has_type Pin E v T = true → fieldTyOk M (O.resolve (env_types E) T) T' = true →
+    ∀ w, LowOf cd K v w → VR K C v w ∧ HasV D w T'
+
 /-- The induction hypothesis of `lower_vh`. -/
 def VhIH (cd : Value → Int) (O : Oracle) (Pin : Program) (K : Id → Option Id) (C : Codes) (D : List Data)
     (M : List (Ty × Id)) (n : Nat) : Prop :=
@@ -615,22 +640,25 @@ def VhIH (cd : Value → Int) (O : Oracle) (Pin : Program) (K : Id → Option Id
     O.has_type Pin E v T = true → fieldTyOk M (O.resolve (env_types E) T) T' = true →
     VR K C v (lowerV cd K v) ∧ HasV D (lowerV cd K v) T'
 
-theorem vh_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin) {F : List FunDef} {n : Nat}
-    (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v)
-    (ih : VhIH cd O Pin K C D M n) {c' : Id} {tps : List Id} {args : List Ty}
+theorem vh_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin)
+    {F : List FunDef} {n : Nat}
+    (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v)
+    (ih : VhIHL cd O Pin K C D M n) {c' : Id} {tps : List Id} {args : List Ty}
     {tenv : List TypeBinding} :
-    ∀ (fs : List Param) (fs' : List (Id × Ty)) (vs : List Value) (E : Env),
+    ∀ (fs : List Param) (fs' : List (Id × Ty)) (vs ws : List Value) (E : Env),
       env_types E = bind_types tps args tenv → (∀ v ∈ vs, sizeOf v < n) →
       refPos F Rf I c' (tps.zip (O.resolve_all tenv args)) fs fs' = true →
       fieldsMatch M (Inox.Simplified.substParams (tps.zip (O.resolve_all tenv args)) fs) fs' =
         true →
-      O.params_have_types Pin E vs fs = true →
-      VRs K C vs (lowerVs cd K vs) ∧ HasVs D (lowerVs cd K vs) (fs'.map Prod.snd)
-  | [], [], [], _, _, _, _, _, _ => ⟨.nil, by simp [lowerVs, HasVs]⟩
-  | [], [], _ :: _, _, _, _, _, _, h => by (rw [(hTW.so hO).params_have_types] at h <;> try twf); simp at h
-  | .Param _ _ :: _, _ :: _, [], _, _, _, _, _, h => by
+      O.params_have_types Pin E vs fs = true → LowOfs cd K vs ws →
+      VRs K C vs ws ∧ HasVs D ws (fs'.map Prod.snd)
+  | [], [], [], [], _, _, _, _, _, _, _ => ⟨.nil, by simp [HasVs]⟩
+  | [], [], _ :: _, _, _, _, _, _, _, h, _ => by
     (rw [(hTW.so hO).params_have_types] at h <;> try twf); simp at h
-  | .Param f T :: fs, (f', T') :: fs', v :: vs, E, henv, hsz, hr, hm, h => by
+  | .Param _ _ :: _, _ :: _, [], _, _, _, _, _, _, h, _ => by
+    (rw [(hTW.so hO).params_have_types] at h <;> try twf); simp at h
+  | .Param f T :: fs, (f', T') :: fs', v :: vs, w :: ws, E, henv, hsz, hr, hm, h,
+      .cons hw hws => by
     simp only [refPos, Bool.and_eq_true] at hr
     obtain ⟨⟨hinst, -⟩, hr⟩ := hr
     simp only [Inox.Simplified.substParams, fieldsMatch, Bool.and_eq_true] at hm
@@ -638,17 +666,20 @@ theorem vh_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin) {F : Lis
     simp only [Bool.and_eq_true] at h
     obtain ⟨hv, hvs⟩ := h
     simp only [Bool.or_eq_true] at hm
-    have hrest := vh_fields hO hTW hC ih fs fs' vs (env_bind E f v)
+    have hrest := vh_fields hO hTW hC ih fs fs' vs ws (env_bind E f v)
       (by rw [Inox.Simplified.env_types_bind]; exact henv)
-      (fun w hw => hsz w (by simp [hw])) hr hm.2 hvs
+      (fun u hu => hsz u (by simp [hu])) hr hm.2 hvs hws
     have hcode : ∀ ps b e, v = .ClosureV ps b e → T' = .IntegerType →
-        VRs K C (v :: vs) (lowerVs cd K (v :: vs)) ∧
-          HasVs D (lowerVs cd K (v :: vs)) (((f', T') :: fs').map Prod.snd) := by
+        VRs K C (v :: vs) (w :: ws) ∧
+          HasVs D (w :: ws) (((f', T') :: fs').map Prod.snd) := by
       intro ps b e hv' hT'
       subst hv' hT'
-      refine ⟨.cons (.code (hC _).choose_spec.1 (hC _).choose_spec.2) hrest.1, ?_⟩
-      simp only [lowerVs, lowerV, List.map_cons, HasVs]
-      exact ⟨trivial, hrest.2⟩
+      cases hw with
+      | clo U =>
+        refine ⟨.cons (.code (hC U _).choose_spec.1 (hC U _).choose_spec.2) hrest.1, ?_⟩
+        simp only [List.map_cons, HasVs]
+        exact ⟨trivial, hrest.2⟩
+      | other hc => exact absurd rfl (hc _ _ _)
     rcases Bool.or_eq_true_iff.mp hinst with hinst | harr
     swap
     · have hsub : Inox.Simplified.substTy (tps.zip (O.resolve_all tenv args)) T = T := by
@@ -679,36 +710,40 @@ theorem vh_fields (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin) {F : Lis
       rw [henv, resolve_inst hO tps args tenv hinst]
       exact hm1
     obtain ⟨h1, h2⟩ := ih v (hsz v (by simp)) (sizeOf (env_types E) + sizeOf T + 1) T T' E
-      (by omega) hv hT
-    exact ⟨.cons h1 hrest.1, by simp only [lowerVs, List.map_cons, HasVs]; exact ⟨h2, hrest.2⟩⟩
-  | [], _ :: _, _, _, _, _, hr, _, _ => by simp [refPos] at hr
-  | .Param _ _ :: _, [], _, _, _, _, hr, _, _ => by simp [refPos] at hr
+      (by omega) hv hT w hw
+    exact ⟨.cons h1 hrest.1, by simp only [List.map_cons, HasVs]; exact ⟨h2, hrest.2⟩⟩
+  | [], _ :: _, _, _, _, _, _, hr, _, _, _ => by simp [refPos] at hr
+  | .Param _ _ :: _, [], _, _, _, _, _, hr, _, _, _ => by simp [refPos] at hr
 
 /-- A value of the input of its type, where the type is lowered to a type of Logos, is related
 to its lowering, which is of that type for `HasV`. -/
-theorem lower_vh (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqm ft)) (hM : dataMapOk cs ss K D M = true)
-    (hRC : RefCtors fns cs ss K D Rf I M) (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) :
-    ∀ n, VhIH cd O (.Program fns cs ss is eqm ft) K C D M n
-  | 0, _, h, _, _, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
-  | _ + 1, _, _, 0, _, _, _, hm, _, _ => absurd hm (Nat.not_lt_zero _)
-  | n + 1, v, hsz, m + 1, T, T', E, hm, h, hT => by
+theorem lower_vhL {cd : Ty → Value → Int} (hO : O.Sound)
+    (hTW : O.TypingWF (.Program fns cs ss is eqm ft)) (hM : dataMapOk cs ss K D M = true)
+    (hRC : RefCtors fns cs ss K D Rf I M) (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) :
+    ∀ n, VhIHL cd O (.Program fns cs ss is eqm ft) K C D M n
+  | 0, _, h, _, _, _, _, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
+  | _ + 1, _, _, 0, _, _, _, hm, _, _, _, _ => absurd hm (Nat.not_lt_zero _)
+  | n + 1, v, hsz, m + 1, T, T', E, hm, h, hT, w, hw => by
     rw [hO.resolve] at hT
     cases T with
     | IntegerType =>
       cases T' <;> simp [fieldTyOk] at hT
       (rw [(hTW.so hO).has_type] at h <;> try twf)
       cases v <;> simp at h
-      exact ⟨.prim rfl, trivial⟩
+      cases hw with
+      | other => exact ⟨.prim rfl, trivial⟩
     | BooleanType =>
       cases T' <;> simp [fieldTyOk] at hT
       (rw [(hTW.so hO).has_type] at h <;> try twf)
       cases v <;> simp at h
-      exact ⟨.prim rfl, trivial⟩
+      cases hw with
+      | other => exact ⟨.prim rfl, trivial⟩
     | RealType =>
       cases T' <;> simp [fieldTyOk] at hT
       (rw [(hTW.so hO).has_type] at h <;> try twf)
       cases v <;> simp at h
-      exact ⟨.prim rfl, real_hasV h.1 h.2⟩
+      cases hw with
+      | other => exact ⟨.prim rfl, real_hasV h.1 h.2⟩
     | TypeParameter a =>
       simp only at hT
       split at hT
@@ -716,18 +751,18 @@ theorem lower_vh (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqm ft)
         have hs := lookup_type_size2 hl
         (rw [(hTW.so hO).has_type] at h <;> try twf)
         simp only [hl] at h
-        exact lower_vh hO hTW hM hRC hC (n + 1) v hsz m u T' (.Env uenv [])
+        exact lower_vhL hO hTW hM hRC hC (n + 1) v hsz m u T' (.Env uenv [])
           (by
             have : sizeOf (Ty.TypeParameter a) = 1 + sizeOf a := rfl
             show sizeOf uenv + sizeOf u < m
-            omega) h hT
+            omega) h hT w hw
       · cases T' <;> simp [fieldTyOk] at hT
     | RefinementType y U p =>
       simp only [fieldTyOk] at hT
       (rw [(hTW.so hO).has_type] at h <;> try twf)
       simp only [Bool.and_eq_true] at h
-      exact lower_vh hO hTW hM hRC hC (n + 1) v hsz m U T' E
-        (by simp only [Ty.RefinementType.sizeOf_spec] at hm; omega) h.1 hT
+      exact lower_vhL hO hTW hM hRC hC (n + 1) v hsz m U T' E
+        (by simp only [Ty.RefinementType.sizeOf_spec] at hm; omega) h.1 hT w hw
     | ADTType s args =>
       simp only at hT
       obtain ⟨s', rfl, hmem⟩ := fieldTyOk_adt hT
@@ -757,15 +792,16 @@ theorem lower_vh (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqm ft)
                   have := List.sizeOf_lt_of_mem hw
                   simp only [Value.ADTV.sizeOf_spec] at hsz
                   omega
+                obtain ⟨ws, rfl, hws⟩ : ∃ ws, w = .ADTV ((K c).getD c) [] ws ∧ LowOfs cd K vs ws := by
+                  cases hw with
+                  | adt hws => exact ⟨_, rfl, hws⟩
+                  | other _ _ ha => exact absurd rfl (ha _ _ _)
                 obtain ⟨hr, hv⟩ := vh_fields (Pin := .Program fns cs ss is eqm ft) hO hTW hC
-                  (lower_vh hO hTW hM hRC hC n) (c' := c') (tps := tparams) (args := args)
-                  (tenv := env_types E) fields fs' vs
+                  (lower_vhL hO hTW hM hRC hC n) (c' := c') (tps := tparams) (args := args)
+                  (tenv := env_types E) fields fs' vs ws
                   (.Env (bind_types tparams args (env_types E)) []) rfl hvs
-                  (hRC s _ s' hmem c fields c' d i fs' s3 tparams inv eq hlc hls hK hf) hfs hpv
-                have hl : lowerV cd K (.ADTV c (erase_all (O.resolve_all (env_types E) args)) vs) =
-                    .ADTV c' [] (lowerVs cd K vs) := by
-                  simp only [lowerV, hK, Option.getD_some]
-                rw [hl]
+                  (hRC s _ s' hmem c fields c' d i fs' s3 tparams inv eq hlc hls hK hf) hfs hpv hws
+                simp only [hK, Option.getD_some]
                 exact ⟨.adt hK hr, by simp only [HasV, true_and]; exact ⟨d, i, fs', hf, hn, hv⟩⟩
               · cases hk
             · cases hk
@@ -773,6 +809,16 @@ theorem lower_vh (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqm ft)
         · cases h
       | _ => simp at h
     | _ => cases T' <;> simp [fieldTyOk] at hT
+
+/-- A value of the input of its type, where the type is lowered to a type of Logos, is related
+to its lowering, which is of that type for `HasV`. -/
+theorem lower_vh {cd : Value → Int} (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqm ft))
+    (hM : dataMapOk cs ss K D M = true)
+    (hRC : RefCtors fns cs ss K D Rf I M) (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) (n : Nat) :
+    VhIH cd O (.Program fns cs ss is eqm ft) K C D M n :=
+  fun v hsz m T T' E hm h hT =>
+    lower_vhL (cd := fun _ => cd) hO hTW hM hRC (fun _ v => hC v) n v hsz m T T' E hm h hT _
+      (lowerV_low _ K .UnitType v)
 end Vh
 
 
@@ -2055,16 +2101,17 @@ and is lowered to its value of the query (`lowerQ`). -/
 theorem sm_env {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
     {K : Id → Option Id} {C : Codes} {cs : List Constructor} {ss : List ADTSort}
     {τ τs : List (Id × Id)} {ds : Id → Bool} {M : List (Ty × Id)}
-    (hD : DataHas cd Tk Cd K C cs ss ds) {T : Ty} {k : LK} (hs : smKind τ ds T = some k) {v : Value}
-    (hv : OfTy cs ss T v) : Has Tk Cd k v ∧ VK K C k v (lowerQ cd K τ τs ds M T v) := by
+    {cdT : Ty → Value → Int} {T : Ty} (hD : DataHas (cdT T) Tk Cd K C cs ss ds) {k : LK}
+    (hs : smKind τ ds T = some k) {v : Value}
+    (hv : OfTy cs ss T v) : Has Tk Cd k v ∧ VK K C k v (lowerQ cs ss cdT K τ τs ds M T v) := by
   cases T with
   | SetType A =>
     obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp hs
     cases hv with
     | @set _ A' xs h =>
       refine ⟨.set fun x hx => (ekOf_ve hD he (h x hx)).1, ?_⟩
-      have hq : lowerQ cd K τ τs ds M (.SetType A) (.SetV A' xs) =
-          .SetV (lowTy τs M A) (xs.map (lowET cd K τs M e A)) := by
+      have hq : lowerQ cs ss cdT K τ τs ds M (.SetType A) (.SetV A' xs) =
+          .SetV (lowTy τs M A) (xs.map (lowET (cdT (.SetType A)) K τs M e A)) := by
         unfold lowerQ; simp [smKind, he]
       rw [hq]
       exact ekOf_vesT hD he h
@@ -2078,9 +2125,10 @@ theorem sm_env {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Valu
         refine ⟨.map (fun a b hm => (ekOf_ve hD hk (h1 a b hm)).1)
           (fun a b hm => (ekOf_ve hD hw (h2 a b hm)).1)
           (ekOf_ve hD hw hd).1, ?_⟩
-        have hq : lowerQ cd K τ τs ds M (.MapType A B) (.MapV A' B' es d) =
-            .MapV (lowTy τs M A) (lowTy τs M B) (es.map (lowEntryT cd K τs M kk ww A B))
-              (lowET cd K τs M ww B d) := by
+        have hq : lowerQ cs ss cdT K τ τs ds M (.MapType A B) (.MapV A' B' es d) =
+            .MapV (lowTy τs M A) (lowTy τs M B)
+              (es.map (lowEntryT (cdT (.MapType A B)) K τs M kk ww A B))
+              (lowET (cdT (.MapType A B)) K τs M ww B d) := by
           unfold lowerQ; simp [smKind, hk, hw]
         rw [hq]
         exact ⟨ekOf_ventriesT hD hk hw h1 h2, (ekOf_veT hD hw hd).2⟩
@@ -2189,10 +2237,11 @@ variable of the query. -/
 theorem sm_hasV {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {ds : Id → Bool}
     {M : List (Ty × Id)} {T' T : Ty} {K : Id → Option Id}
     {cs : List Constructor} {ss : List ADTSort}
+    {cdT : Ty → Value → Int}
     (hD : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x →
-      HasV D (lowerV cd K x) (.ADTType (lowData M s) []))
+      HasV D (lowerV (cdT T') K x) (.ADTType (lowData M s) []))
     (hT : smTyOk D τ τs ds M T' T = true) {v : Value} (hv : OfTy cs ss T' v) :
-    HasV D (lowerQ cd K τ τs ds M T' v) T := by
+    HasV D (lowerQ cs ss cdT K τ τs ds M T' v) T := by
   simp only [smTyOk, Bool.and_eq_true] at hT
   obtain ⟨⟨hk, hty⟩, hel⟩ := hT
   cases Inox.Lowered.tyEq_eq _ _ _ hty
@@ -2202,8 +2251,8 @@ theorem sm_hasV {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {ds :
       simpa [smKind] using hk)
     cases hv with
     | @set _ A' xs h =>
-      have hq : lowerQ cd K τ τs ds M (.SetType A) (.SetV A' xs) =
-          .SetV (lowTy τs M A) (xs.map (lowET cd K τs M e A)) := by
+      have hq : lowerQ cs ss cdT K τ τs ds M (.SetType A) (.SetV A' xs) =
+          .SetV (lowTy τs M A) (xs.map (lowET (cdT (.SetType A)) K τs M e A)) := by
         unfold lowerQ; simp [smKind, he]
       rw [hq]
       simp only [smTy, HasV]
@@ -2219,9 +2268,10 @@ theorem sm_hasV {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {ds :
     · next kk ww hka hwb =>
       cases hv with
       | @map _ _ A' B' es d h1 h2 hd =>
-        have hq : lowerQ cd K τ τs ds M (.MapType A B) (.MapV A' B' es d) =
-            .MapV (lowTy τs M A) (lowTy τs M B) (es.map (lowEntryT cd K τs M kk ww A B))
-              (lowET cd K τs M ww B d) := by
+        have hq : lowerQ cs ss cdT K τ τs ds M (.MapType A B) (.MapV A' B' es d) =
+            .MapV (lowTy τs M A) (lowTy τs M B)
+              (es.map (lowEntryT (cdT (.MapType A B)) K τs M kk ww A B))
+              (lowET (cdT (.MapType A B)) K τs M ww B d) := by
           unfold lowerQ; simp [smKind, hka, hwb]
         rw [hq]
         simp only [smTy, HasV]
@@ -2310,6 +2360,20 @@ noncomputable def codes (cd : Value → Int) (j : Int) : Option (Value → Prop)
 theorem codes_eq (cd : Value → Int) (v : Value) :
     codes cd (cd v) = some fun u => cd u = cd v := by
   simp only [codes, exists_apply_eq_apply, if_true]
+
+open Classical in
+/-- The function values by their codes at types: a code stands for the function values that `cd`
+gives it at some type. -/
+noncomputable def codesT (cd : Ty → Value → Int) (j : Int) : Option (Value → Prop) :=
+  if ∃ T v, cd T v = j then some fun u => ∃ T, cd T u = j else none
+
+theorem codesT_eq (cd : Ty → Value → Int) (T : Ty) (v : Value) :
+    codesT cd (cd T v) = some fun u => ∃ T', cd T' u = cd T v := by
+  simp only [codesT, if_pos (⟨T, v, rfl⟩ : ∃ T' v', cd T' v' = cd T v)]
+
+theorem codesT_code (cd : Ty → Value → Int) (T : Ty) (v : Value) :
+    ∃ B, codesT cd (cd T v) = some B ∧ B v :=
+  ⟨_, codesT_eq cd T v, T, rfl⟩
 
 theorem beh_refl (O : Oracle) (P : Program) (v : Value) : Beh O P v v := fun _ _ => Iff.rfl
 

@@ -157,6 +157,10 @@ theorem ofTy_setTyN_succ {cs : List Constructor} {ss : List ADTSort} {k : Nat} {
   cases h with
   | set hmem => exact ⟨_, _, rfl, hmem⟩
 
+
+theorem typedVarsX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    typedVarsX { R with interps := is } r L = typedVarsX R r L := rfl
+
 open Classical in
 theorem subset_ok_of_value_eq {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int} :
     ∀ {xs ys : List Value}, (∀ y ∈ ys, ∀ x ∈ xs, ∃ b, O.value_eq P fuel y x = .Ok b) →
@@ -955,7 +959,7 @@ theorem linkCheck_interps_aux (R : InputRead) (is : List Interpretation) (r : Te
     { ρ := L.ρ, φ := L.φ, κ := L.κ, σ := L.σ, μ := L.μ, ψ := L.ψ, ω := L.ω,
       τ := L.τ, τs := L.τs, υ := L.υ, θs := L.θs, rf := L.rf, ψr := L.ψr, mg := L.mg,
       cs := L.cs, fnT := L.fnT, lm := L.lm, la := L.la, gt := L.gt, fps := L.fps,
-      wa := L.wa, typFns := L.typFns, iv := L.iv, lc := L.lc, ωg := L.ωg }
+      wa := L.wa, typFns := L.typFns, iv := L.iv, lc := L.lc, ωg := L.ωg, tys := L.tys }
   have h2 := @refsOf_interps FunTyping.any R is L
   have h3 := @withRefs_interps FunTyping.any R is r L
   have h4 := @linkCheckAt_interps FunTyping.any R is r (L.withRefs R r)
@@ -1039,7 +1043,7 @@ theorem no_input_solution_setsN {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hfacts : r.facts.all (setJustCoveredN r
       (nestZsOf (setNestQs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L))
       (justCovered r (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements R) (resultRefsOf R r L)
-        L.fnT.isEmpty (appRefsOf R r L) [] [] (witFlag R r L))))) = true)
+        L.fnT.isEmpty (appRefsOf R r L) [] [] (witFlag R r L) (typedVarsX R r L))))) = true)
     (hcx : cxCheck R r L = true)
     {sk ms gd ps : Bool} (_hR : readInput certificate sk ms gd ps = .ok R)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true)
@@ -1062,20 +1066,24 @@ theorem no_input_solution_setsN {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     rw [lp_interps]; exact hTQ
   have ⟨G, vs', hbase⟩ := input_link_model_base hO hEC hRsp hty hsrc hplain hlink' htyped' hft hfnT'
     rfl hit hTW hTQ' vs0 hsol
-  have ⟨hG, hU, hRr, hNA, hT, hRa, hWvs, _, hSks, hSolQ⟩ := hbase
+  have ⟨hG, hU, hRr, hNA, hT, hRa, hWvs, ⟨_, _, _, hTysG, hTVs⟩, hSks, hSolQ⟩ := hbase
   have hfacts' : r.facts.all (setJustCoveredN r
       (nestZsOf (setNestQs { R with interps := is } (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L))
       (justCovered r (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements { R with interps := is })
         (resultRefsOf { R with interps := is } r L) L.fnT.isEmpty (appRefsOf { R with interps := is } r L)
-        [] [] (witFlag { R with interps := is } r L))))) = true := by
-    rw [setNestQs_interps, refs_interps, witFlag_interps]
+        [] [] (witFlag { R with interps := is } r L) (typedVarsX { R with interps := is } r L))))) = true := by
+    rw [setNestQs_interps, refs_interps, witFlag_interps, typedVarsX_interps]
     exact hfacts
   have hcx' : cxCheck { R with interps := is } r L = true := hcx
   have hft' : { R with interps := is }.funTysOk = true := hft
-  refine no_solutionQ_of_reachedTrAt sound hO hTQ' hty hAccept hr hcheck htrust hsrc hapart
-    (by simp [propsOk, hplain]) hG hU hRr hNA vs' hT hRa
+  refine no_solutionQ_of_reachedTrAtL_nfX (Ls := []) (Lc := [])
+    (X := typedVarsX { R with interps := is } r L) sound hO hTQ' hty hAccept hr hcheck htrust hsrc hapart
+    (by simp [propsOk, hplain]) hG hU hRr hNA (fun h => (h (by simp [lamEqClauses])).elim) codesFresh_nil vs'
+    (fun ht => (hT ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) hRa
     (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
-    hWvs (fun bs hbs => ?_) hSolQ
+    (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h) hWvs
+    (fun bs hbs M hM => Inox.Rules.typedVarClauses_hold hTysG (hTVs bs hbs) (hM.1 1) hM.2.1)
+    (fun bs hbs => ?_) hSolQ
   refine factsHold_of_justified hty (fun M hAg hM => cxOk_of_free hty hcx' (hSks bs hbs).1 hM hAg) ?_
   exact factsHold_of_setJustifiedN_good hty
     (fun M hAg _ => nHold_of_qs hAg.1.2.1 (fun q k y e hq => setNestQs_Γ hq)
@@ -1098,7 +1106,7 @@ theorem no_input_solution_setsNNoCx {O : Oracle} (sound : LogosSound) (hO : O.So
     (hfacts : r.facts.all (setJustCoveredN r
       (nestZsOf (setNestQs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L))
       (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements R) (resultRefsOf R r L)
-        L.fnT.isEmpty (appRefsOf R r L) [] [] (witFlag R r L)))) = true)
+        L.fnT.isEmpty (appRefsOf R r L) [] [] (witFlag R r L) (typedVarsX R r L)))) = true)
     {sk ms gd ps : Bool} (_hR : readInput certificate sk ms gd ps = .ok R)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true)
     (hft : R.funTysOk = true) (hfnT : fnTCheck R r L = true)
@@ -1120,19 +1128,23 @@ theorem no_input_solution_setsNNoCx {O : Oracle} (sound : LogosSound) (hO : O.So
     rw [lp_interps]; exact hTQ
   have ⟨G, vs', hbase⟩ := input_link_model_base hO hEC hRsp hty hsrc hplain hlink' htyped' hft hfnT'
     rfl hit hTW hTQ' vs0 hsol
-  have ⟨hG, hU, hRr, hNA, hT, hRa, hWvs, _, _, hSolQ⟩ := hbase
+  have ⟨hG, hU, hRr, hNA, hT, hRa, hWvs, ⟨_, _, _, hTysG, hTVs⟩, _, hSolQ⟩ := hbase
   have hfacts' : r.facts.all (setJustCoveredN r
       (nestZsOf (setNestQs { R with interps := is } (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L))
       (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements { R with interps := is })
         (resultRefsOf { R with interps := is } r L) L.fnT.isEmpty (appRefsOf { R with interps := is } r L)
-        [] [] (witFlag { R with interps := is } r L)))) = true := by
-    rw [setNestQs_interps, refs_interps, witFlag_interps]
+        [] [] (witFlag { R with interps := is } r L) (typedVarsX { R with interps := is } r L)))) = true := by
+    rw [setNestQs_interps, refs_interps, witFlag_interps, typedVarsX_interps]
     exact hfacts
   have hft' : { R with interps := is }.funTysOk = true := hft
-  refine no_solutionQ_of_reachedTrAt sound hO hTQ' hty hAccept hr hcheck htrust hsrc hapart
-    (by simp [propsOk, hplain]) hG hU hRr hNA vs' hT hRa
+  refine no_solutionQ_of_reachedTrAtL_nfX (Ls := []) (Lc := [])
+    (X := typedVarsX { R with interps := is } r L) sound hO hTQ' hty hAccept hr hcheck htrust hsrc hapart
+    (by simp [propsOk, hplain]) hG hU hRr hNA (fun h => (h (by simp [lamEqClauses])).elim) codesFresh_nil vs'
+    (fun ht => (hT ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) hRa
     (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
-    hWvs (fun bs hbs => ?_) hSolQ
+    (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h) hWvs
+    (fun bs hbs M hM => Inox.Rules.typedVarClauses_hold hTysG (hTVs bs hbs) (hM.1 1) hM.2.1)
+    (fun bs hbs => ?_) hSolQ
   exact factsHold_of_setJustifiedN_good hty
     (fun M hAg _ => nHold_of_qs hAg.1.2.1 (fun q k y e hq => setNestQs_Γ hq)
       (setOkN_of_input hO hTW hft' hsol hbs0 (hNest hsol hbase hbs0 hbs)))
@@ -1152,7 +1164,7 @@ theorem no_input_solution_setsN_linked {O : Oracle} (sound : LogosSound) (hO : O
     (hfacts : r.facts.all (setJustCoveredN r
       (nestZsOf (setNestQs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L))
       (justCovered r (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements R) (resultRefsOf R r L)
-        L.fnT.isEmpty (appRefsOf R r L) [] [] (witFlag R r L))))) = true)
+        L.fnT.isEmpty (appRefsOf R r L) [] [] (witFlag R r L) (typedVarsX R r L))))) = true)
     (hcx : cxCheck R r L = true)
     {sk ms gd ps : Bool} (_hR : readInput certificate sk ms gd ps = .ok R)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true)
@@ -1174,20 +1186,24 @@ theorem no_input_solution_setsN_linked {O : Oracle} (sound : LogosSound) (hO : O
     rw [lp_interps]; exact hTQ
   have ⟨G, vs', hbase, hnestLink⟩ := input_link_model_base_nest hO hEC hRsp hty hsrc hplain
     hlink' htyped' hft hfnT' rfl hit hTW hTQ' vs0 hsol
-  have ⟨hG, hU, hRr, hNA, hT, hRa, hWvs, _, hSks, hSolQ⟩ := hbase
+  have ⟨hG, hU, hRr, hNA, hT, hRa, hWvs, ⟨_, _, _, hTysG, hTVs⟩, hSks, hSolQ⟩ := hbase
   have hfacts' : r.facts.all (setJustCoveredN r
       (nestZsOf (setNestQs { R with interps := is } (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L))
       (justCovered r (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements { R with interps := is })
         (resultRefsOf { R with interps := is } r L) L.fnT.isEmpty (appRefsOf { R with interps := is } r L)
-        [] [] (witFlag { R with interps := is } r L))))) = true := by
-    rw [setNestQs_interps, refs_interps, witFlag_interps]
+        [] [] (witFlag { R with interps := is } r L) (typedVarsX { R with interps := is } r L))))) = true := by
+    rw [setNestQs_interps, refs_interps, witFlag_interps, typedVarsX_interps]
     exact hfacts
   have hcx' : cxCheck { R with interps := is } r L = true := hcx
   have hft' : { R with interps := is }.funTysOk = true := hft
-  refine no_solutionQ_of_reachedTrAt sound hO hTQ' hty hAccept hr hcheck htrust hsrc hapart
-    (by simp [propsOk, hplain]) hG hU hRr hNA vs' hT hRa
+  refine no_solutionQ_of_reachedTrAtL_nfX (Ls := []) (Lc := [])
+    (X := typedVarsX { R with interps := is } r L) sound hO hTQ' hty hAccept hr hcheck htrust hsrc hapart
+    (by simp [propsOk, hplain]) hG hU hRr hNA (fun h => (h (by simp [lamEqClauses])).elim) codesFresh_nil vs'
+    (fun ht => (hT ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) hRa
     (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
-    hWvs (fun bs hbs => ?_) hSolQ
+    (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h) hWvs
+    (fun bs hbs M hM => Inox.Rules.typedVarClauses_hold hTysG (hTVs bs hbs) (hM.1 1) hM.2.1)
+    (fun bs hbs => ?_) hSolQ
   refine factsHold_of_justified hty (fun M hAg hM => cxOk_of_free hty hcx' (hSks bs hbs).1 hM hAg) ?_
   exact factsHold_of_setJustifiedN_good hty
     (fun M hAg _ => nHold_of_qs hAg.1.2.1 (fun q k y e hq => setNestQs_Γ hq)
@@ -1209,7 +1225,7 @@ theorem no_input_solution_setsNNoCx_linked {O : Oracle} (sound : LogosSound) (hO
     (hfacts : r.facts.all (setJustCoveredN r
       (nestZsOf (setNestQs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L))
       (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements R) (resultRefsOf R r L)
-        L.fnT.isEmpty (appRefsOf R r L) [] [] (witFlag R r L)))) = true)
+        L.fnT.isEmpty (appRefsOf R r L) [] [] (witFlag R r L) (typedVarsX R r L)))) = true)
     {sk ms gd ps : Bool} (_hR : readInput certificate sk ms gd ps = .ok R)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true)
     (hft : R.funTysOk = true) (hfnT : fnTCheck R r L = true)
@@ -1230,19 +1246,23 @@ theorem no_input_solution_setsNNoCx_linked {O : Oracle} (sound : LogosSound) (hO
     rw [lp_interps]; exact hTQ
   have ⟨G, vs', hbase, hnestLink⟩ := input_link_model_base_nest hO hEC hRsp hty hsrc hplain
     hlink' htyped' hft hfnT' rfl hit hTW hTQ' vs0 hsol
-  have ⟨hG, hU, hRr, hNA, hT, hRa, hWvs, _, _, hSolQ⟩ := hbase
+  have ⟨hG, hU, hRr, hNA, hT, hRa, hWvs, ⟨_, _, _, hTysG, hTVs⟩, _, hSolQ⟩ := hbase
   have hfacts' : r.facts.all (setJustCoveredN r
       (nestZsOf (setNestQs { R with interps := is } (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L))
       (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements { R with interps := is })
         (resultRefsOf { R with interps := is } r L) L.fnT.isEmpty (appRefsOf { R with interps := is } r L)
-        [] [] (witFlag { R with interps := is } r L)))) = true := by
-    rw [setNestQs_interps, refs_interps, witFlag_interps]
+        [] [] (witFlag { R with interps := is } r L) (typedVarsX { R with interps := is } r L)))) = true := by
+    rw [setNestQs_interps, refs_interps, witFlag_interps, typedVarsX_interps]
     exact hfacts
   have hft' : { R with interps := is }.funTysOk = true := hft
-  refine no_solutionQ_of_reachedTrAt sound hO hTQ' hty hAccept hr hcheck htrust hsrc hapart
-    (by simp [propsOk, hplain]) hG hU hRr hNA vs' hT hRa
+  refine no_solutionQ_of_reachedTrAtL_nfX (Ls := []) (Lc := [])
+    (X := typedVarsX { R with interps := is } r L) sound hO hTQ' hty hAccept hr hcheck htrust hsrc hapart
+    (by simp [propsOk, hplain]) hG hU hRr hNA (fun h => (h (by simp [lamEqClauses])).elim) codesFresh_nil vs'
+    (fun ht => (hT ht).imp fun _ T h (_ : ∀ As B, T ≠ .FunctionType As B) => h) hRa
     (fun _ _ _ h => by cases h) (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h)
-    hWvs (fun bs hbs => ?_) hSolQ
+    (fun _ _ _ h => by simp [lamEnvs, lamEnvsFrom] at h) hWvs
+    (fun bs hbs M hM => Inox.Rules.typedVarClauses_hold hTysG (hTVs bs hbs) (hM.1 1) hM.2.1)
+    (fun bs hbs => ?_) hSolQ
   exact factsHold_of_setJustifiedN_good hty
     (fun M hAg _ => nHold_of_qs hAg.1.2.1 (fun q k y e hq => setNestQs_Γ hq)
       (setOkN_of_input_same hO hTW hft' hsol hbs0 (hnestLink bs0 bs hbs0 hbs)))

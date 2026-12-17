@@ -843,25 +843,21 @@ def markAssumes : Sexp → Sexp
   | .expr es => .expr (es.attach.map fun ⟨e, _⟩ => markAssumes e)
   | a => a
 
-/-- `e` with `true` in place of each typing of a value, `((as typing!k T) mode x)`, and each
-inhabitedness of a type, `(as inhabited!k T)`, which Logos can't read: the assumptions of the
-source expressions that are typings are then `true`, and the query that the theorems are about
-assumes no more than Inox's. A typing of an element of a domain (`domainMode`) of a refinement of
-the integers or the Booleans, or of a tuple of these, is its predicate instead (`refinedPred`),
-as Inox means it: a
-quantifier guarded by it, `(forall ((w B)) (=> ((as typing!k T) "contract-domain" w) b))`, is over
-the values of `T` only. Of another type, it is `true`, which makes the quantifier range over more
-values, and the query stronger than Inox's. -/
+/-- `e` with the call of its typing symbol (`Inox.typingSymbol`) in place of each typing of a
+value, `((as typing!k T) mode x)`, and `true` in place of each inhabitedness of a type,
+`(as inhabited!k T)`, which Logos can't read. The source expressions have none left
+(`Lowering.Tables.statement`): this is for those that a later change of the lowering would leave. -/
 def typingsTrue : Sexp → Sexp
   | .expr [.atom "as", .atom a, T] =>
     if a.startsWith "inhabited!" then .atom "true" else .expr [.atom "as", .atom a, T]
-  | .expr (.expr [.atom "as", .atom a, T] :: args) =>
+  | .expr (.expr [.atom "as", .atom a, T] :: mode :: x :: rest) =>
     if a.startsWith "typing!" then
-      -- the arguments after the value, which some markers carry, don't change the predicate
-      match args with
-      | mode :: x :: _ => if domainMode mode then (refinedPred (typingsTrue x) T).getD (.atom "true")
-        else .atom "true"
-      | _ => .atom "true"
+      if mode != .atom "\"capture\"" then .expr [.atom (typingSymbolName mode T), typingsTrue x]
+      else .atom "true"
+    else .expr (.expr [.atom "as", .atom a, T] :: typingsTrue mode :: typingsTrue x ::
+      rest.attach.map fun ⟨e, _⟩ => typingsTrue e)
+  | .expr (.expr [.atom "as", .atom a, T] :: args) =>
+    if a.startsWith "typing!" then .atom "true"
     else .expr (.expr [.atom "as", .atom a, T] :: args.attach.map fun ⟨e, _⟩ => typingsTrue e)
   | .expr es => .expr (es.attach.map fun ⟨e, _⟩ => typingsTrue e)
   | a => a
@@ -1874,6 +1870,19 @@ def typingFunNames (checked : Checked) : List String := Id.run do
     | _ => pure ()
   return out
 
+/-- The typing functions and symbols of the checker (`typingFunNames`), each with the name that
+Logos reads it with and its own name. -/
+def typingSymbolNames (checked : Checked) : List (String × String) := Id.run do
+  let mut i := 0
+  let mut out : List (String × String) := []
+  for c in declarations checked do
+    match c with
+    | .expr (.atom "declare-const" :: .atom n :: _) | .expr (.atom "declare-fun" :: .atom n :: _) =>
+      i := i + 1
+      if n.startsWith "typing." then out := (s!"@u.{i}", n) :: out
+    | _ => pure ()
+  return out
+
 /-- The steps of the clauses `terms` of the second parse: the base clauses are the query's
 assumptions, the source expressions of the instances of `expression` kind and the completeness
 assumptions, those of the latter two that mention none of the constants of the steps of the
@@ -1997,7 +2006,7 @@ def termStepsOf (checked : Checked) (terms : List Term)
     -- `(=> b (= result e))`, which is whether the value is of the type and may be false, as that
     -- of an argument outside of the domain of a function: they are definitions where they can be
     -- steps
-    -- a typing that an instance defines as the call of a typing function (`typingCallsOrTrue`)
+    -- a typing that an instance defines as the call of a typing function (`typingSymbolCalls`)
     -- is that call, of which the fact is an unfolding
     let called (c : Term) : Bool := defs.any fun d => match d with
       | .Apply (.Apply (.UOp .eq) v) rhs => v == c && typingCall.is rhs

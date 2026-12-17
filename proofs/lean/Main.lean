@@ -16,7 +16,35 @@ certificate.
 open Inox
 open Logos (Sexp)
 
+/-- `inox-check --meanings <file>...`: compares the meaning that each typing marker of the
+templates has with the unfolding of its type (`Inox.TypingMeaning.meaningCheck`), and prints the
+counts by kind of type and mode, and the markers whose meanings differ. -/
+def meanings (files : List String) : IO UInt32 := do
+  let mut counts : Std.HashMap (String × Bool) Nat := {}
+  let mut differ : Array String := #[]
+  for file in files do
+    for parsed in certificates (← IO.FS.readFile file) do
+      if let .ok certificate := parsed then
+        for o in TypingMeaning.meaningCheck certificate do
+          counts := counts.insert (o.key, o.ok) (counts.getD (o.key, o.ok) 0 + 1)
+          if !o.ok then
+            differ := differ.push (s!"{file}: {text o.marker}\n  meaning  {text (TypingMeaning.normMeaning o.meaning)}" ++
+              s!"\n  expected {(o.expected.map text).getD "none"}")
+  let keys := counts.toList.map (·.1) |>.map (·.1) |>.eraseDups |>.mergeSort (· ≤ ·)
+  let mut same := 0
+  let mut total := 0
+  for k in keys do
+    let ok := counts.getD (k, true) 0
+    let bad := counts.getD (k, false) 0
+    same := same + ok
+    total := total + ok + bad
+    IO.println s!"{k}: {ok} of {ok + bad}"
+  for d in differ do IO.println d
+  IO.println s!"{same} of {total} typing meanings are the unfoldings of their types"
+  return 0
+
 def main (args : List String) : IO UInt32 := do
+  if args.head? == some "--meanings" then return ← meanings args.tail
   let trusted := args.contains "--trusted"
   let args := args.filter (· != "--trusted")
   let (rulesOnly, terms, files) := match args with
@@ -25,7 +53,7 @@ def main (args : List String) : IO UInt32 := do
     | "--remaining" :: files => (false, true, files)
     | files => (false, false, files)
   if files.isEmpty then
-    IO.eprintln "usage: inox-check [--trusted] [--rules | --terms | --remaining] <file>..."
+    IO.eprintln "usage: inox-check [--trusted] [--rules | --terms | --remaining] <file>...\n       inox-check --meanings <file>..."
     return 2
   let mut failed := false
   let mut total := 0
