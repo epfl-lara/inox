@@ -2864,6 +2864,36 @@ theorem tysGraph_appGraph {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link
   subst he
   exact typing_graph hf hT hυ hmg hcs hfp hl hlc
 
+/-- What `Link.typedVars` says of the variables of the query that it types. -/
+theorem typedVars_spec {R : InputRead} {L : Link} {q g : Id} (h : (q, g) ∈ L.typedVars R) :
+    ∃ x T k g0, R.vars.lookup x = some T ∧ isFnTy (R.tyOf x T) = false ∧
+      L.ctx R x = some (.Variable q, k) ∧ L.tys.find? (·.1 == g) = some (g0, k, R.tyOf x T) := by
+  unfold Link.typedVars at h
+  obtain ⟨⟨x, T0⟩, -, hx⟩ := List.mem_filterMap.mp h
+  simp only at hx
+  split at hx
+  · next T q' k hT hctx =>
+    split at hx
+    · cases hx
+    · next hnf =>
+      split at hx
+      · next g' k1 T1 _ =>
+        split at hx
+        · next g0 k' T' hf =>
+          split at hx
+          · next hok =>
+            cases hx
+            simp only [Bool.and_eq_true] at hok
+            obtain ⟨h1, h2⟩ := hok
+            have e1 := Inox.Lowered.lkEqB_eq h1
+            have e2 := Inox.Lowered.tyEq_eq _ _ _ h2
+            subst e1 e2
+            exact ⟨x, T, k', g0, hT, by simpa using hnf, hctx, hf⟩
+          · cases hx
+        · cases hx
+      · cases hx
+  · cases hx
+
 theorem capEnv_nil (ps : List Param) (b : Expr) (ws : List Value) : capEnv ps b [] ws = [] := by
   simp [capEnv, zipB, trim_vars, sort_bindings]
 
@@ -7331,7 +7361,10 @@ def LinkModelBase (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) (G : 
   (∃ L, linkCheckAt R r L = true ∧
     G = appGraph (fun _ => lamCode O R.program) O R L (codesT fun _ => lamCode O R.program) (dataOf r) ∧
     Inox.Rules.TysGraph G (dataOf r) O R.program (L0.sig R).ctors
-      (codesT fun _ => lamCode O R.program) L0.tys) ∧
+      (codesT fun _ => lamCode O R.program) L0.tys ∧
+    ∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+      Inox.Rules.TypedVars (dataOf r) O R.program (L0.sig R).ctors
+        (codesT fun _ => lamCode O R.program) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) L0.tys (L0.typedVars R)) ∧
   (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
     SkolemsFree G O (linkProgram R r L0) R r L0 bs ∧
     SetBsOk bs (setQs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L0)) ∧
@@ -7382,7 +7415,10 @@ def LinkModelBaseTyped (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) 
   (∃ L, linkCheckAt R r L = true ∧
     G = appGraph (fun _ => lamCode O R.program) O R L (codesT fun _ => lamCode O R.program) (dataOf r) ∧
     Inox.Rules.TysGraph G (dataOf r) O R.program (L0.sig R).ctors
-      (codesT fun _ => lamCode O R.program) L0.tys) ∧
+      (codesT fun _ => lamCode O R.program) L0.tys ∧
+    ∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+      Inox.Rules.TypedVars (dataOf r) O R.program (L0.sig R).ctors
+        (codesT fun _ => lamCode O R.program) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) L0.tys (L0.typedVars R)) ∧
   (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
     SkolemsFree G O (linkProgram R r L0) R r L0 bs ∧
     SetBsOk bs (setQs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L0)) ∧
@@ -7480,7 +7516,10 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       (∃ L, linkCheckAt R r L = true ∧
         G = appGraph (fun _ => lamCode O R.program) O R L (codesT fun _ => lamCode O R.program) (dataOf r) ∧
     Inox.Rules.TysGraph G (dataOf r) O R.program (L0.sig R).ctors
-      (codesT fun _ => lamCode O R.program) L0.tys) ∧
+      (codesT fun _ => lamCode O R.program) L0.tys ∧
+    ∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs' = .Ok bs →
+      Inox.Rules.TypedVars (dataOf r) O R.program (L0.sig R).ctors
+        (codesT fun _ => lamCode O R.program) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) L0.tys (L0.typedVars R)) ∧
       (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs' = .Ok bs →
         SkolemsFree G O (linkProgram R r L0) R r L0 bs ∧
         SetBsOk bs (setQs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L0)) ∧
@@ -7918,7 +7957,10 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       FreeOk (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0) (dataOf r) (sigsR r)
         (freeSigs r) ∧
       RrOk (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0) (dataOf r) (sigsR r)
-        (resultRefsOf R r L0) := by
+        (resultRefsOf R r L0) ∧
+      Inox.Rules.TypedVars (dataOf r) O R.program (L.sig R).ctors (codesT cd)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs') L.tys
+        (L.typedVars R) := by
     intro sk
     let g : Id → Value := queryVal cd R r L bs AW AWg WD sk
     have hg : ∀ x T y, R.vars.lookup x = some T → L.pre y = some x →
@@ -8850,9 +8892,39 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
               revert this
               cases A <;> simp) h1 h2 he)
       · cases hps
+    -- the variables of the query that typing symbols type are lowerings of values of their types
+    have hTV : Inox.Rules.TypedVars (dataOf r) O R.program (L.sig R).ctors (codesT cd)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs') L.tys
+        (L.typedVars R) := by
+      intro ⟨q, g'⟩ hm A hA
+      obtain ⟨x, T, k, g0, hxT, hnf, hctx, hf⟩ := typedVars_spec hm
+      obtain ⟨v0, hv0, -, v', hvk, hfe⟩ := hEnv x _ _ hctx
+      have hy := hfe 0 (le_refl _)
+      simp only [fevalA, env_vars] at hy
+      have hmq := Inox.Lowered.mem_of_lookup hA
+      have hgq := hl' q (List.mem_map.mpr ⟨_, hmq, rfl⟩)
+      rw [hy] at hgq
+      cases hgq
+      refine ⟨_, hy, forall₂_mapP_mem g hvs' _ hmq, g0, k, R.tyOf x T, hf, v0, ?_, hvk⟩
+      obtain ⟨w, hw1, hw2⟩ := bind_lookup_typed
+        (Q := fun v T => (OfTy R.ctors R.sorts T v ∧
+          O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨
+            FunTypedE O R (tyEnv T (R.bindsOf vs)) T v)
+        (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) vs bs (by rw [List.map_map]; exact hbs)
+        (by simpa using hvsT) x (R.tyOf x T)
+        (by rw [lookup_map_snd, hxT]; rfl)
+      simp only [env_vars] at hv0
+      rw [hv0] at hw1
+      cases hw1
+      rcases hw2 with ⟨-, hht, -⟩ | hfn
+      · exact hht
+      · exfalso
+        revert hfn hnf
+        generalize R.tyOf x T = U
+        cases U <;> simp [FunTypedE, isFnTy]
     refine ⟨bs', hbs', hl', hvs', hvsT', hRa, ?_,
       freeOk_of_bodiesApp _ (dataOk_of_check hsrc'.1.1.1.1) (foData_of_check hsrc'.1.1.1.1)
-        hsrc'.1.1.1.2 hbodies hDisp hFailS (freeSigs_ord hfo.1.2), hRr⟩
+        hsrc'.1.1.1.2 hbodies hDisp hFailS (freeSigs_ord hfo.1.2), hRr, hTV⟩
     intro q' hq'
     obtain ⟨Nt0, hNt0⟩ := fuel_all _ (typings_hold hO hTW hBI hIH hbs hvsI)
     have hNt : ∀ e ∈ typings R ++ R.final, ∃ m,
@@ -9654,7 +9726,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         hSk 1000 _ [] [] _ q (lamSub L q') (max n' 0) (le_max_right _ _) rfl hEnv (by simp)
         (by simp) hqq hqN
       exact ⟨_, hB'⟩
-  obtain ⟨bs0, hbs0, hl0, hvs0, hvsT0, hRa0, hsol0, hFree, hRr⟩ := key fun _ => 0
+  obtain ⟨bs0, hbs0, hl0, hvs0, hvsT0, hRa0, hsol0, hFree, hRr, hTV0⟩ := key fun _ => 0
   -- the sets of refined integers of the input are sets whose members satisfy their predicates
   have hSetOk : SetBsOk bs0 (setQs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L0) := by
     intro q y e hm
@@ -9722,7 +9794,10 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       hTQ.det hO (q := .has_type _ _ _ _) (k hc)) hvsT0,
     fun bs hb => by rw [hbs0] at hb; cases hb; exact hRa0,
     fun bs hb hwf => ?_, ⟨L, hlinkL, rfl, by
-      rw [hLc, hLtys]; exact tysGraph_appGraph htys⟩, fun bs hb => ?_, ⟨hvs0, bs0, hbs0, fun q hq => (hsol0 q hq).imp fun _ h =>
+      rw [hLc, hLtys]; exact tysGraph_appGraph htys, fun bs hb => by
+      rw [hbs0] at hb; cases hb
+      have hTVeq : L0.typedVars R = L.typedVars R := by rcases hLL with rfl | rfl <;> rfl
+      rw [hLc, hLtys, hTVeq]; exact hTV0⟩, fun bs hb => ?_, ⟨hvs0, bs0, hbs0, fun q hq => (hsol0 q hq).imp fun _ h =>
       h.imp Inox.FMono.ftruth_of_bool fun h => ⟨h.1, by
         simp only [plainCheck, Bool.and_eq_true, List.all_eq_true] at hplain
         exact hplain.1.2 q hq, h.2⟩⟩, hNestOk⟩
@@ -9870,7 +9945,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
     | none => simp
     | some T => cases T <;> simp
   let sk1 : Id → Int := Function.update (fun _ => 0) y i
-  obtain ⟨bs1, hbs1, hl1, hvs1, -, -, hsol1, -, -⟩ := key sk1
+  obtain ⟨bs1, hbs1, hl1, hvs1, -, -, hsol1, -, -, -⟩ := key sk1
   have hsrc2 := hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc2
   have hΓv := varsFresh_of_check (foData_of_source hsrc) hsrc2.1.2
