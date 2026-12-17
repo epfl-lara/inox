@@ -1205,6 +1205,17 @@ private theorem qbind_trT_eq {D : List Data} (hD : DataOk D) :
     · simp only [trT, SmtType.Set.injEq] at heq
       rw [qbind_trT_eq hD hq hBF.1 hntE heq]
     · cases heq
+  | .MapType K V, .map hk hv, hBF, _, hnt, heq => by
+    rcases nonTupleADT_cases hnt with
+      rfl | rfl | rfl | rfl | ⟨sa, da, rfl, hfa, _⟩ | ⟨EA, rfl, hntE⟩ | ⟨KA, VA, rfl, hntK, hntV⟩
+    · cases heq
+    · cases heq
+    · cases heq
+    · cases heq
+    · simp [trT, hfa] at heq
+    · cases heq
+    · simp only [trT, SmtType.Map.injEq] at heq
+      rw [qbind_trT_eq hD hk hBF.1 hntK heq.1, qbind_trT_eq hD hv hBF.2.1 hntV heq.2]
 
 private theorem nonTupleADT_trT_eq {D : List Data} {S : List Sig} (hD : DataOk D)
     {x : Id} {B A : Ty} (hQB : QBinder D S x B) (hnt : nonTupleADT D A = true)
@@ -1216,7 +1227,7 @@ private theorem primTy_trT_eq {D : List Data} {S : List Sig} {x : Id} {B A : Ty}
     (A = .IntegerType ∧ B = .IntegerType) ∨
     (A = .BooleanType ∧ B = .BooleanType) ∨
     (∃ sg w sg' w', A = .BVType sg w ∧ B = .BVType sg' w' ∧ w'.toNat = w.toNat ∧ 0 < w') := by
-  rcases hQB.data with hBase | hE
+  rcases hQB.data with hBase | hE | hE
   · cases A with
     | IntegerType =>
       refine Or.inl ⟨rfl, ?_⟩
@@ -1276,6 +1287,7 @@ private theorem primTy_trT_eq {D : List Data} {S : List Sig} {x : Id} {B A : Ty}
           simp [trT, hfb] at heq
         | _ => first | exact False.elim hQB.ty | (simp only [simpleTy] at hsym; cases hsym; done) | simp [trT] at heq
     | _ => simp [primTy] at hp
+  · cases A <;> simp [primTy] at hp <;> simp [trT] at heq
   · cases A <;> simp [primTy] at hp <;> simp [trT] at heq
 
 private theorem exs_not_inj : ∀ (ks1 ks2 : List (native_String × SmtType)) (b1 b2 : SmtTerm),

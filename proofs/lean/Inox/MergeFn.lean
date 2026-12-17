@@ -947,8 +947,9 @@ theorem mergeG_ty (hD : DataOk D) {K : Ty} (hkD : MergeKeyD D K) {G : Graph} {s 
   -- the arguments of the types of the parameters
   have hargs : ∀ vs, List.Forall₂ (HasV D) vs [.IntegerType, .SetType K,
       .MapType K B, .MapType K B] →
-      ∃ n b ks xs d1 ys d2, vs = [.IntV n, .SetV b ks,
-        .MapV K B xs d1, .MapV K B ys d2] ∧ erase b = K ∧
+      ∃ n b ks k1 v1 xs d1 k2 v2 ys d2, vs = [.IntV n, .SetV b ks,
+        .MapV k1 v1 xs d1, .MapV k2 v2 ys d2] ∧ erase b = K ∧
+        erase k1 = K ∧ erase k2 = K ∧ erase v2 = B ∧
         (∀ x ∈ ks, HasV D x K) ∧ FragTy D K ∧
         (KeyInf D K ∧ EqTy D K ∧ EqTy D B) ∧ FragTy D B ∧ HasV D d1 B ∧ HasV D d2 B ∧
         (∀ e ∈ xs, HasV D (entKey e) K ∧ HasV D (entVal e) B) ∧
@@ -961,22 +962,26 @@ theorem mergeG_ty (hD : DataOk D) {K : Ty} (hkD : MergeKeyD D K) {G : Graph} {s 
       cases v2 <;> simp only [HasV] at h2
       cases v3 <;> simp only [HasV] at h3
       obtain ⟨hb1, hfA, hks⟩ := h1
-      obtain ⟨rfl, rfl, -, hfB, hkA, hd1, hxs⟩ := h2
-      obtain ⟨rfl, rfl, -, -, -, hd2, hys⟩ := h3
-      exact ⟨_, _, _, _, _, _, _, rfl, hb1, hasVall_iff.mp hks, hfA.1, hkA, hfB, hd1, hd2,
-        hasEs_iff.mp hxs, hasEs_iff.mp hys⟩
+      obtain ⟨hk1, -, -, hfB, hkA, hd1, hxs⟩ := h2
+      obtain ⟨hk2, hv2, -, -, -, hd2, hys⟩ := h3
+      exact ⟨_, _, _, _, _, _, _, _, _, _, _, rfl, hb1, hk1, hk2, hv2, hasVall_iff.mp hks, hfA.1,
+        hkA, hfB, hd1, hd2, hasEs_iff.mp hxs, hasEs_iff.mp hys⟩
   intro vs v hvs hv
-  obtain ⟨n, b, ks, xs, d1, ys, d2, rfl, hb, hks, hfA, hkA, hfB, hd1, hd2, hxs, hys⟩ := hargs vs hvs
+  obtain ⟨n, b, ks, k1, v1, xs, d1, k2, v2, ys, d2, rfl, hb, hk1, hk2, hv2, hks, hfA, hkA, hfB, hd1,
+    hd2, hxs, hys⟩ := hargs vs hvs
   simp only [mergeG, Result.Ok.injEq] at hv
   subst hv
   have hm := hasV_merge hks hd1 hxs hys
-  refine ⟨⟨rfl, rfl, hfA, hfB, hkA, hd2, hasEs_iff.mpr hm⟩, fun vs' v' hvs' heq hv' => ?_⟩
-  obtain ⟨n', b', ks', xs', d1', ys', d2', rfl, hb', hks', -, -, -, hd1', hd2', hxs', hys'⟩ :=
-    hargs vs' hvs'
+  refine ⟨⟨hk2, hv2, hfA, hfB, hkA, hd2, hasEs_iff.mpr hm⟩, fun vs' v' hvs' heq hv' => ?_⟩
+  obtain ⟨n', b', ks', k1', v1', xs', d1', k2', v2', ys', d2', rfl, hb', hk1', hk2', -, hks', -, -, -,
+    hd1', hd2', hxs', hys'⟩ := hargs vs' hvs'
   simp only [mergeG, Result.Ok.injEq] at hv'
   subst hv'
   simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at heq
   obtain ⟨-, hks_eq, hx_eq, hy_eq⟩ := heq
+  rw [trV_map_retag (B := B) xs d1 hk1 hfA, trV_map_retag (B := B) xs' d1' hk1' hfA] at hx_eq
+  rw [trV_map_retag (B := B) ys d2 hk2 hfA, trV_map_retag (B := B) ys' d2' hk2' hfA] at hy_eq
+  rw [trV_map_retag (B := B) _ d2 hk2 hfA, trV_map_retag (B := B) _ d2' hk2' hfA]
   have hm' := hasV_merge hks' hd1' hxs' hys'
   have hy2 := (trV_map_eq hD hfA hkA.1 hd2 hd2' hys hys').mp hy_eq
   refine (trV_map_eq hD hfA hkA.1 hd2 hd2' hm hm').mpr ⟨hy2.1, fun e _ => ?_⟩

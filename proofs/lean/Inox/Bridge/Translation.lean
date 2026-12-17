@@ -246,6 +246,7 @@ types, nested to any depth. -/
 inductive QBindTy (D : List Data) : Ty → Prop
   | base {T : Ty} : QBaseTy D T → QBindTy D T
   | set {A : Ty} : QBindTy D A → QBindTy D (.SetType A)
+  | map {A B : Ty} : QBindTy D A → QBindTy D B → QBindTy D (.MapType A B)
 
 /-- What a quantifier asks of its parameter: of a type of `QBindTy`, not named after a function, with
 a name that Logos doesn't reserve. -/

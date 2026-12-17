@@ -7142,7 +7142,7 @@ private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 
       simp only [Inox.Lowered.constG] at hv
       cases hv
       have hfr := fragTy_of_kind hF hk
-      refine ⟨⟨rfl, rfl, hfr.1, hfr.2.1, hfr.2.2, h0, by simp [HasEs]⟩,
+      refine ⟨⟨erase_frag hfr.1, erase_frag hfr.2.1, hfr.1, hfr.2.1, hfr.2.2, h0, by simp [HasEs]⟩,
         fun vs' v' hvs' heq hv' => ?_⟩
       match vs', hvs' with
       | [v1], .cons _ .nil =>

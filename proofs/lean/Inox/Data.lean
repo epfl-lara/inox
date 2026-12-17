@@ -732,7 +732,7 @@ def HasV (D : List Data) : Value → Ty → Prop
       ∃ d i fs, findCtor D c = some (d, i, fs) ∧ d.name = s ∧ HasVs D vs (fs.map Prod.snd)
   | .SetV B xs, .SetType A => erase B = A ∧ (FragTy D A ∧ SetEl D A) ∧ HasVall D xs A
   | .MapV A' B' es d, .MapType A B =>
-    A' = A ∧ B' = B ∧ FragTy D A ∧ FragTy D B ∧ (KeyInf D A ∧ EqTy D A ∧ EqTy D B) ∧
+    erase A' = A ∧ erase B' = B ∧ FragTy D A ∧ FragTy D B ∧ (KeyInf D A ∧ EqTy D A ∧ EqTy D B) ∧
       HasV D d B ∧ HasEs D es A B
   | .ClosureV ps b e, .FunctionType As B =>
     (FragTys D As ∧ FragTy D B) ∧ FunTyping.ok (.ClosureV ps b e) As B
@@ -886,20 +886,36 @@ theorem trV_retag {D : List Data} {A B : Ty} (xs : List Value) (hB : erase B = A
 /-- A value of a type of maps is a map of that type, with a default and entries of the types of
 its keys and of its values. -/
 theorem hasV_map {D : List Data} {v : Value} {A B : Ty} (h : HasV D v (.MapType A B)) :
-    ∃ es d, v = .MapV A B es d ∧ FragTy D A ∧ FragTy D B ∧ KeyInf D A ∧ HasV D d B ∧
-      ∀ e ∈ es, HasV D (entKey e) A ∧ HasV D (entVal e) B := by
+    ∃ A' B' es d, v = .MapV A' B' es d ∧ erase A' = A ∧ erase B' = B ∧ FragTy D A ∧ FragTy D B ∧
+      KeyInf D A ∧ HasV D d B ∧ ∀ e ∈ es, HasV D (entKey e) A ∧ HasV D (entVal e) B := by
   cases v <;> try no_hasV h
   case MapV A' B' es d =>
     simp only [HasV] at h
-    obtain ⟨rfl, rfl, hA, hB, hk, hd, hes⟩ := h
-    exact ⟨es, d, rfl, hA, hB, hk.1, hd, hasEs_iff.mp hes⟩
+    obtain ⟨hA', hB', hA, hB, hk, hd, hes⟩ := h
+    exact ⟨A', B', es, d, rfl, hA', hB', hA, hB, hk.1, hd, hasEs_iff.mp hes⟩
+
+/-- The SMT value of a map does not depend on the refinements of the types of its keys and its
+values. -/
+theorem trV_map_retag {D : List Data} {A B A' B' : Ty} (es : List MapEntry) (d : Value)
+    (hA' : erase A' = A) (hA : FragTy D A) :
+    trV D (.MapV A' B' es d) = trV D (.MapV A B es d) := by
+  simp only [trV, hA', erase_frag hA]
+
+theorem hasV_map_of' {D : List Data} {A B A' B' : Ty} {es : List MapEntry} {d : Value}
+    (hA' : erase A' = A) (hB' : erase B' = B)
+    (hA : FragTy D A) (hB : FragTy D B) (hk : KeyInf D A) (hEA : EqTy D A) (hEB : EqTy D B)
+    (hd : HasV D d B)
+    (h : ∀ e ∈ es, HasV D (entKey e) A ∧ HasV D (entVal e) B) :
+    HasV D (.MapV A' B' es d) (.MapType A B) := by
+  simp only [HasV]
+  exact ⟨hA', hB', hA, hB, ⟨hk, hEA, hEB⟩, hd, hasEs_iff.mpr h⟩
 
 theorem hasV_map_of {D : List Data} {A B : Ty} {es : List MapEntry} {d : Value}
     (hA : FragTy D A) (hB : FragTy D B) (hk : KeyInf D A) (hEA : EqTy D A) (hEB : EqTy D B)
     (hd : HasV D d B)
     (h : ∀ e ∈ es, HasV D (entKey e) A ∧ HasV D (entVal e) B) : HasV D (.MapV A B es d) (.MapType A B) := by
   simp only [HasV]
-  exact ⟨trivial, trivial, hA, hB, ⟨hk, hEA, hEB⟩, hd, hasEs_iff.mpr h⟩
+  exact ⟨erase_frag hA, erase_frag hB, hA, hB, ⟨hk, hEA, hEB⟩, hd, hasEs_iff.mpr h⟩
 
 theorem hasV_fragTy {D : List Data} {v : Value} {T : Ty} (h : HasV D v T) : FragTy D T := by
   cases T <;> try (cases v <;> no_hasV h; done)
@@ -1340,7 +1356,7 @@ theorem agrees_k {D : List Data} (hD : DataOk D) (uc : SmtUSortDom) :
       refine ⟨?_, setOf_value_canonical uc _ _ fun w hw => (hall w hw).2⟩
       simp only [__smtx_typeof_value, setOf_typeof _ _ fun w hw => (hall w hw).1,
         __smtx_map_to_set_type]
-    · obtain ⟨es, d, rfl, hA, hB, hkA, hd, hes⟩ := hasV_map h
+    · obtain ⟨A', B', es, d, rfl, hA', -, hA, hB, hkA, hd, hes⟩ := hasV_map h
       have hsz : ∀ e ∈ es, sizeOf (entKey e) < k ∧ sizeOf (entVal e) < k := by
         intro e he
         have := sizeOf_entries he
@@ -1360,7 +1376,7 @@ theorem agrees_k {D : List Data} (hD : DataOk D) (uc : SmtUSortDom) :
       have hdc : __smtx_map_canonical uc (.default (trT D A) (trV D d)) = true := by
         simp [__smtx_map_canonical, __smtx_map_default_canonical, native_and, native_ite, hkA uc,
           hdo.2]
-      simp only [ValueOk, trV, trT, erase_frag hA]
+      simp only [ValueOk, trV, trT, hA', erase_frag hA]
       refine ⟨?_, mapOf_value_canonical uc _ _ hdc _ fun e he =>
         ⟨(hent e he).2.2.1, (hent e he).2.2.2⟩⟩
       simp only [__smtx_typeof_value]
@@ -2092,8 +2108,8 @@ theorem lookupE_mem (d x : SmtValue) : ∀ ps : List (SmtValue × SmtValue),
       exact ⟨q, .tail _ hq, hqx⟩
 
 theorem getE_props {D : List Data} {A B : Ty} {d k : Value} {xs : List MapEntry}
-    (hd : HasV D d B) (hxs : ∀ x ∈ xs, HasV D (entKey x) A ∧ HasV D (entVal x) B) :
-    HasV D (getE D d k xs) B ∧ sizeOf (getE D d k xs) < sizeOf (Value.MapV A B xs d) := by
+    (hd : HasV D d B) (hxs : ∀ x ∈ xs, HasV D (entKey x) A ∧ HasV D (entVal x) B) (A' B' : Ty) :
+    HasV D (getE D d k xs) B ∧ sizeOf (getE D d k xs) < sizeOf (Value.MapV A' B' xs d) := by
   rcases getE_mem D d k xs with h | ⟨e, he, h⟩
   · rw [h]; exact ⟨hd, by simp only [Value.MapV.sizeOf_spec]; omega⟩
   · rw [h]
@@ -2319,8 +2335,8 @@ theorem value_eq_k {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
         apply decide_eq_false
         rw [hiff]
         exact fun h => h1 fun w hw => (h w).mp hw
-    · obtain ⟨xs, d, rfl, hA, _, hkA, hd, hxs⟩ := hasV_map ha
-      obtain ⟨ys, e, rfl, _, _, _, he, hys⟩ := hasV_map hb
+    · obtain ⟨A1, B1, xs, d, rfl, hA1, -, hA, _, hkA, hd, hxs⟩ := hasV_map ha
+      obtain ⟨A2, B2, ys, e, rfl, hA2, -, _, _, _, he, hys⟩ := hasV_map hb
       simp only [Value.MapV.sizeOf_spec] at hka hkb
       have hent : ∀ x ∈ xs ++ ys, HasV D (entKey x) A ∧ sizeOf (entKey x) < k := by
         intro x hx
@@ -2341,11 +2357,13 @@ theorem value_eq_k {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
           O.value_eq P fuel (getE D d (entKey q) xs) (getE D e (entKey q) ys) =
           .Ok (decide (trV D (getE D d (entKey q) xs) = trV D (getE D e (entKey q) ys))) := by
         intro ks q _
-        have h1 := getE_props (k := entKey q) hd hxs
-        have h2 := getE_props (k := entKey q) he hys
+        have h1 := getE_props (k := entKey q) hd hxs A1 B1
+        have h2 := getE_props (k := entKey q) he hys A2 B2
         simp only [Value.MapV.sizeOf_spec] at h1 h2
         exact value_eq_k hD hO P hPD k _ _ B (by omega) (by omega) hF.2.2.2.2 h1.1 h2.1
       have hiff := trV_map_eq hD hA hkA hd he hxs hys
+      rw [← trV_map_retag (A' := A1) (B' := B1) (B := B) xs d hA1 hA,
+        ← trV_map_retag (A' := A2) (B' := B2) (B := B) ys e hA2 hA] at hiff
       rw [hO.value_eq]
       dsimp only
       rw [value_eq_k hD hO P hPD k d e B (by omega) (by omega) hF.2.2.2.2 hd he]

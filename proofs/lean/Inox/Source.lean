@@ -720,16 +720,23 @@ theorem qBaseB_spec {D : List Data} {T : Ty} (h : qBaseB D T = true) : QBaseTy D
   · exact .inr (.inr (.inr (.inl rfl)))
   · exact .inr (.inr (.inr (.inr (by simpa only [Bool.and_eq_true] using h))))
 
-/-- Whether `T` is a type of `qBaseB`, or a set of elements of such a type, nested. -/
+/-- Whether `T` is a type of `qBaseB`, or a set or a map of such types, nested. -/
 def qTyB (D : List Data) : Ty → Bool
   | .SetType A => qTyB D A
+  | .MapType A B => qTyB D A && qTyB D B
   | T => qBaseB D T
 
 theorem qTyB_spec {D : List Data} : ∀ {T : Ty}, qTyB D T = true → QBindTy D T
   | .SetType A, h => .set (qTyB_spec (by simpa [qTyB] using h))
+  | .MapType A B, h => by
+    simp only [qTyB, Bool.and_eq_true] at h
+    exact .map (qTyB_spec h.1) (qTyB_spec h.2)
   | T, h => by
     cases T
     case SetType A => exact .set (qTyB_spec (by simpa [qTyB] using h))
+    case MapType A B =>
+      simp only [qTyB, Bool.and_eq_true] at h
+      exact .map (qTyB_spec h.1) (qTyB_spec h.2)
     all_goals exact .base (qBaseB_spec (by simpa [qTyB] using h))
 
 /-- Whether `T` is the type of a parameter of a quantifier: a type of `qTyB` that the bridge

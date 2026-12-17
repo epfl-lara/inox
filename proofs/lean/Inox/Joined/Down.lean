@@ -2275,7 +2275,7 @@ theorem sm_hasV {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {ds :
           unfold lowerQ; simp [smKind, hka, hwb]
         rw [hq]
         simp only [smTy, HasV]
-        refine ⟨trivial, trivial, ek_frag hF hA, ek_frag hF hB,
+        refine ⟨erase_frag (ek_frag hF hA), erase_frag (ek_frag hF hB), ek_frag hF hA, ek_frag hF hB,
           ⟨infSort_finite hinf, ek_eqTy hF hA, ek_eqTy hF hB⟩, ek_hasV hF hD hB hwb hd,
           hasEs_iff.mpr fun en hen => ?_⟩
         obtain ⟨⟨a, b⟩, hab, rfl⟩ := List.mem_map.mp hen

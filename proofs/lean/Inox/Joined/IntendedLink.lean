@@ -3388,7 +3388,7 @@ private theorem apps_graphTy_of_mem {O : Inox.Semantics.Oracle} {qOk : Inox.Sema
             have hv_has : Inox.Bridge.HasV (Inox.Bridge.dataOf r)
                 (.MapV K V [] v0) (.MapType K V) := by
               simp only [Inox.Bridge.HasV]
-              exact ⟨trivial, trivial, hfrag.1, hfrag.2.1, hfrag.2.2, hv0, trivial⟩
+              exact ⟨Inox.Bridge.erase_frag hfrag.1, Inox.Bridge.erase_frag hfrag.2.1, hfrag.1, hfrag.2.1, hfrag.2.2, hv0, trivial⟩
             refine ⟨by rw [hret]; exact hv_has, fun vs' v' hvs' htr hv' => ?_⟩
             rw [hps] at hvs'
             cases hvs' with

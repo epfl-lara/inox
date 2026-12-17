@@ -2,14 +2,15 @@
 import Inox.Bridge.Binders
 
 /-!
-# Quantifiers over sets
+# Quantifiers over sets and maps
 
-The parameter of a quantifier may be a set of elements of a type of `QBaseTy`. Its values for the
-bridge (`HasV`) are those whose elements have the type; the program also asks that the elements
-be distinct, which the SMT values of the bridge are where the elements' values are (`NodupV`).
+The parameter of a quantifier may be of a type of `QBindTy`: a type of `QBaseTy`, or a set or a
+map of such types, nested. Its values for the bridge (`HasV`) are those whose elements, keys and
+values have their types; the program also asks that the elements of a set and the keys of a map be
+distinct, which the SMT values of the bridge are where the values are (`NodupV`).
 Where they are, the program gives the value the type, whatever the environment
-(`has_type_iff`), and each canonical SMT set of the sort of the type is the value of such a set
-(`value_of_typeof`).
+(`has_type_iff`), and each canonical SMT value of the sort of the type is the value of such a
+value (`value_of_typeof`).
 -/
 
 namespace Inox.Bridge
@@ -74,20 +75,76 @@ theorem exists_nodup {α : Type} (l : List α) : ∃ l' : List α, l'.Nodup ∧ 
     · exact ⟨a :: l', List.nodup_cons.mpr ⟨ha, h1⟩, fun b => by simp [h2]⟩
 
 mutual
-/-- The SMT values of the elements of a set are distinct, and so are those of the elements of its
-elements, to any depth. -/
+/-- The SMT values of the elements of a set are distinct, and so are those of the keys of a map;
+and so, to any depth, are those of the elements, keys and values of these. -/
 def NodupV (D : List Data) : Value → Prop
   | .SetV _ xs => (xs.map (trV D)).Nodup ∧ NodupVs D xs
+  | .MapV _ _ es d => ((map_keys es).map (trV D)).Nodup ∧ NodupV D d ∧ NodupEs D es
   | _ => True
 /-- `NodupV` of each value. -/
 def NodupVs (D : List Data) : List Value → Prop
   | [] => True
   | x :: xs => NodupV D x ∧ NodupVs D xs
+/-- `NodupV` of the key and of the value of each entry. -/
+def NodupEs (D : List Data) : List MapEntry → Prop
+  | [] => True
+  | .MapEntry k v :: es => NodupV D k ∧ NodupV D v ∧ NodupEs D es
 end
 
 theorem nodupVs_iff {D : List Data} : ∀ {xs : List Value}, NodupVs D xs ↔ ∀ x ∈ xs, NodupV D x
   | [] => by simp [NodupVs]
   | x :: xs => by simp [NodupVs, nodupVs_iff]
+
+theorem nodupEs_iff {D : List Data} : ∀ {es : List MapEntry},
+    NodupEs D es ↔ ∀ e ∈ es, NodupV D (entKey e) ∧ NodupV D (entVal e)
+  | [] => by simp [NodupEs]
+  | .MapEntry k v :: es => by
+    rw [NodupEs, nodupEs_iff (es := es), List.forall_mem_cons]
+    simp only [entKey, entVal, and_assoc]
+
+theorem map_keys_eq : ∀ es : List MapEntry, map_keys es = es.map entKey
+  | [] => by simp [map_keys]
+  | .MapEntry k v :: es => by simp [map_keys, map_keys_eq es, entKey]
+
+theorem lookupE_filter (d x y : SmtValue) (hxy : x ≠ y) : ∀ ws : List (SmtValue × SmtValue),
+    lookupE d x (ws.filter fun q => decide (q.1 ≠ y)) = lookupE d x ws
+  | [] => rfl
+  | q :: ws => by
+    by_cases hq : q.1 = y
+    · have hyx : ¬ y = x := fun h => hxy h.symm
+      simp only [List.filter_cons, hq, ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true,
+        ite_false, lookupE, hyx]
+      have := lookupE_filter d x y hxy ws
+      simp only [ne_eq] at this
+      exact this
+    · simp only [List.filter_cons, hq, ne_eq, not_false_eq_true, decide_true, ite_true, lookupE]
+      have := lookupE_filter d x y hxy ws
+      simp only [ne_eq] at this
+      rw [this]
+
+/-- The entries of a list, without those of keys an earlier entry has: their keys are distinct,
+and each key has the same value in them. -/
+theorem exists_dedupE : ∀ ps : List (SmtValue × SmtValue), ∃ ws : List (SmtValue × SmtValue),
+    (ws.map Prod.fst).Nodup ∧ (∀ p ∈ ws, p ∈ ps) ∧ ∀ d x, lookupE d x ws = lookupE d x ps
+  | [] => ⟨[], .nil, fun _ h => h, fun _ _ => rfl⟩
+  | p :: ps => by
+    obtain ⟨ws, hn, hm, hl⟩ := exists_dedupE ps
+    refine ⟨p :: ws.filter fun q => decide (q.1 ≠ p.1), ?_, ?_, ?_⟩
+    · rw [List.map_cons, List.nodup_cons]
+      refine ⟨fun h => ?_, (List.filter_sublist.map _).nodup hn⟩
+      obtain ⟨q, hq, hqp⟩ := List.mem_map.mp h
+      simp only [List.mem_filter, ne_eq, decide_eq_true_eq] at hq
+      exact hq.2 hqp
+    · intro q hq
+      rcases List.mem_cons.mp hq with rfl | hq
+      · exact .head _
+      · exact .tail _ (hm q (List.mem_filter.mp hq).1)
+    · intro d x
+      simp only [lookupE]
+      by_cases hpx : p.1 = x
+      · simp [hpx]
+      · simp only [hpx, ite_false]
+        rw [lookupE_filter d x p.1 (Ne.symm hpx), hl]
 
 /-- A list of values whose members are those of the values that a predicate gives, with the same
 images. -/
@@ -149,6 +206,65 @@ theorem all_have_type_mem_w (hO : O.Sound) {t : Ty} :
     · exact ⟨hw1, h'.1⟩
     · exact all_have_type_mem_w hO hw2 h'.2 x hx
 
+theorem wf_map_has_type {t u : Ty} (ht : ∀ v, O.WF (.has_type P env v t))
+    (hu : ∀ v, O.WF (.has_type P env v u)) : ∀ xs, O.WF (.map_has_type P env xs t u)
+  | [] => by wf_leaf
+  | .MapEntry k v :: xs => by wf_of [ht k, hu v, wf_map_has_type ht hu xs]
+
+theorem wf_has_type_map {A B : Ty} (hd : ∀ v, O.WF (.has_type P env v B))
+    (h : ∀ xs, O.WF (.map_has_type P env xs A B)) (v : Value) :
+    O.WF (.has_type P env v (.MapType A B)) := by
+  cases v
+  case MapV A' B' xs d => wf_of [hd d, h xs]
+  all_goals wf_leaf
+
+theorem wf_map_parts (hO : O.Sound) {A B A' B' : Ty} {xs : List MapEntry} {d : Value}
+    (hw : O.WF (.has_type P env (.MapV A' B' xs d) (.MapType A B)))
+    (h : O.has_type P env (.MapV A' B' xs d) (.MapType A B) = true) :
+    O.WF (.has_type P env d B) ∧ O.WF (.map_has_type P env xs A B) := by
+  have h' := h
+  rw [hO.has_type _ _ _ _ hw] at h'
+  simp only [Bool.and_eq_true] at h'
+  obtain ⟨⟨h1, h2⟩, h3, h4, h5⟩ := h'
+  exact ⟨hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h1, h2, h3, h4, h5, h]),
+    hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h1, h2, h3, h4, h5, h])⟩
+
+theorem wf_map_cons (hO : O.Sound) {t u : Ty} {k v : Value} {xs : List MapEntry}
+    (hw : O.WF (.map_has_type P env (.MapEntry k v :: xs) t u))
+    (h : O.map_has_type P env (.MapEntry k v :: xs) t u = true) :
+    O.WF (.has_type P env k t) ∧ O.WF (.has_type P env v u) ∧
+      O.WF (.map_has_type P env xs t u) := by
+  have h' := h
+  rw [hO.map_has_type _ _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
+  obtain ⟨⟨h1, h2⟩, h3⟩ := h'
+  exact ⟨hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h1, h2, h3, h]),
+    hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h1, h2, h3, h]),
+    hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h1, h2, h3, h])⟩
+
+/-- The keys and the values of the entries that the program gives types, where that is
+well-founded, have them, well-foundedly. -/
+theorem map_has_type_mem_w (hO : O.Sound) {t u : Ty} :
+    ∀ {xs : List MapEntry}, O.WF (.map_has_type P env xs t u) → O.map_has_type P env xs t u = true →
+      ∀ e ∈ xs, (O.WF (.has_type P env (entKey e) t) ∧ O.has_type P env (entKey e) t = true) ∧
+        (O.WF (.has_type P env (entVal e) u) ∧ O.has_type P env (entVal e) u = true)
+  | [], _, _, _, he => nomatch he
+  | .MapEntry k v :: xs, hw, h, e, he => by
+    obtain ⟨hw1, hw2, hw3⟩ := wf_map_cons hO hw h
+    have h' := h
+    rw [hO.map_has_type _ _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
+    rcases List.mem_cons.mp he with rfl | he
+    · exact ⟨⟨hw1, h'.1.1⟩, ⟨hw2, h'.1.2⟩⟩
+    · exact map_has_type_mem_w hO hw3 h'.2 e he
+
+theorem map_has_type_iff (hO : O.Sound) {t u : Ty} (ht : ∀ v, O.WF (.has_type P env v t))
+    (hu : ∀ v, O.WF (.has_type P env v u)) : ∀ xs, O.map_has_type P env xs t u = true ↔
+      ∀ e ∈ xs, O.has_type P env (entKey e) t = true ∧ O.has_type P env (entVal e) u = true
+  | [] => by rw [hO.map_has_type _ _ _ _ _ (wf_map_has_type ht hu [])]; simp
+  | .MapEntry k v :: xs => by
+    rw [hO.map_has_type _ _ _ _ _ (wf_map_has_type ht hu _), Bool.and_eq_true, Bool.and_eq_true,
+      map_has_type_iff hO ht hu xs]
+    simp [entKey, entVal]
+
 theorem all_have_type_iff (hO : O.Sound) {t : Ty} (hw : ∀ v, O.WF (.has_type P env v t)) :
     ∀ xs, O.all_have_type P env xs t = true ↔ ∀ x ∈ xs, O.has_type P env x t = true
   | [] => by rw [hO.all_have_type _ _ _ _ (wf_all_have_type hw [])]; simp
@@ -175,11 +291,21 @@ theorem eqTy_qty {A : Ty} (hE : SetEl D A) (hq : QBindTy D A) : EqTy D A := by
   | set _ => rcases hE with h | h
              · exact h
              · exact absurd h (by simp [IsFn])
+  | map _ _ => rcases hE with h | h
+               · exact h
+               · exact absurd h (by simp [IsFn])
 
 /-- The values of a type of `QBaseTy` aren't sets. -/
 theorem nodupV_base {T : Ty} (hb : QBaseTy D T) {u : Value} (h : HasV D u T) : NodupV D u := by
   cases u
   case SetV B xs =>
+    rcases hb with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨hs, -⟩
+    · exact absurd h (by simp [HasV])
+    · exact absurd h (by simp [HasV])
+    · exact absurd h (by simp [HasV])
+    · exact absurd h (by simp [HasV])
+    · cases T <;> simp_all [HasV, simpleTy]
+  case MapV A B es d =>
     rcases hb with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨hs, -⟩
     · exact absurd h (by simp [HasV])
     · exact absurd h (by simp [HasV])
@@ -192,6 +318,14 @@ theorem nodupV_base {T : Ty} (hb : QBaseTy D T) {u : Value} (h : HasV D u T) : N
 theorem has_type_wf_prim {T : Ty} (hT : QPrimTy T) (u : Value) {env : Env} :
     O.WF (.has_type P env u T) := by
   rcases hT with rfl | rfl | ⟨sg, w, rfl⟩ | rfl <;> wf_leaf
+
+/-- The keys of the entries of a map of the bridge are values of the type of its keys. -/
+theorem keys_hasV {A B : Ty} {es : List MapEntry}
+    (h : ∀ e ∈ es, HasV D (entKey e) A ∧ HasV D (entVal e) B) : ∀ k ∈ map_keys es, HasV D k A := by
+  rw [map_keys_eq]
+  intro k hk
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp hk
+  exact (h e he).1
 
 /-- The program gives the values of a type of `QPrimTy` for the bridge their type, whatever the
 program and the environment: their typing reads only their kind. -/
@@ -216,6 +350,19 @@ theorem all_have_type_memC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {
     · exact h.1
     · exact all_have_type_memC hO hTW h.2 x hx
 
+/-- The keys and the values of the entries that the program gives types have them, for an
+oracle of `Oracle.TypingWF`. -/
+theorem map_has_type_memC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {t u : Ty} :
+    ∀ {xs : List MapEntry}, O.map_has_type P env xs t u = true →
+      ∀ e ∈ xs, O.has_type P env (entKey e) t = true ∧ O.has_type P env (entVal e) u = true
+  | [], _, _, he => nomatch he
+  | .MapEntry k v :: xs, h, e, he => by
+    rw [(hTW.so hO).map_has_type _ _ _ _ _ (hTW.wf (q := .map_has_type _ _ _ _ _) h),
+      Bool.and_eq_true, Bool.and_eq_true] at h
+    rcases List.mem_cons.mp he with rfl | he
+    · exact h.1
+    · exact map_has_type_memC hO hTW h.2 e he
+
 /-! ## The types of the parameters of quantifiers -/
 
 /-- The typing of values of a type of `QBindTy` is well-founded. -/
@@ -223,6 +370,8 @@ theorem QBindTy.wf (hD : DataOk D) (hPD : ProgData D P) (hpl : ProgPlain D P) {e
     ∀ {T : Ty}, QBindTy D T → FragTy D T → ∀ u, O.WF (.has_type P env u T)
   | _, .base hb, hT, u => has_type_wf_base hD hPD hpl hT hb u
   | _, .set hq, hT, u => wf_has_type_set (wf_all_have_type (QBindTy.wf hD hPD hpl hq hT.1)) u
+  | _, .map ha hb, hT, u => wf_has_type_map (QBindTy.wf hD hPD hpl hb hT.2.1)
+      (wf_map_has_type (QBindTy.wf hD hPD hpl ha hT.1) (QBindTy.wf hD hPD hpl hb hT.2.1)) u
 
 /-- The typing of values of a type of `QBindTy` whose typing reads no constructor is well-founded,
 whatever the program. -/
@@ -230,6 +379,10 @@ theorem QBindTy.wf_free {env : Env} :
     ∀ {T : Ty}, QBindTy D T → dataFree T = true → ∀ u, O.WF (.has_type P env u T)
   | _, .base hb, hf, u => has_type_wf_prim (hb.prim hf) u
   | _, .set hq, hf, u => wf_has_type_set (wf_all_have_type (QBindTy.wf_free hq (by simpa [dataFree] using hf))) u
+  | _, .map ha hb, hf, u => by
+    simp only [dataFree, Bool.and_eq_true] at hf
+    exact wf_has_type_map (QBindTy.wf_free hb hf.2)
+      (wf_map_has_type (QBindTy.wf_free ha hf.1) (QBindTy.wf_free hb hf.2)) u
 
 /-- The program gives a value of a type of `QBindTy` the type, whatever the environment, where it is
 a value of the type for the bridge whose elements' SMT values, at any depth, are distinct. -/
@@ -264,6 +417,38 @@ theorem QBindTy.has_type_iff (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
           fun a ha b hb' => value_eq_hasV hD hO P hPD (eqTy_qty hT.2 hq) (hxs a ha) (hxs b hb')]
         exact congrArg _ (decide_eq_true (p := ((xs.map (trV D)).Nodup)) hn)
     all_goals simp [HasV]
+  | .MapType A B, .map ha hb, hT, env, u => by
+    have ihA := QBindTy.has_type_iff hO hD hPD hpl ha hT.1 env
+    have ihB := QBindTy.has_type_iff hO hD hPD hpl hb hT.2.1 env
+    have hwA : ∀ v, O.WF (.has_type P env v A) := QBindTy.wf hD hPD hpl ha hT.1
+    have hwB : ∀ v, O.WF (.has_type P env v B) := QBindTy.wf hD hPD hpl hb hT.2.1
+    rw [hO.has_type _ _ _ _ (wf_has_type_map hwB (wf_map_has_type hwA hwB) u)]
+    cases u
+    case MapV A' B' es d =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq]
+      rw [resolve_frag hO _ A hT.1, erase_frag hT.1, resolve_frag hO _ B hT.2.1, erase_frag hT.2.1,
+        map_has_type_iff hO hwA hwB es]
+      simp only [ihA, ihB, NodupV, nodupEs_iff]
+      constructor
+      · rintro ⟨⟨hA', hB'⟩, ⟨hd, hdn⟩, hes, fuel, hdist⟩
+        have hes' : ∀ e ∈ es, HasV D (entKey e) A ∧ HasV D (entVal e) B :=
+          fun e he => ⟨(hes e he).1.1, (hes e he).2.1⟩
+        have hk := keys_hasV hes'
+        rw [distinct_of_eq (fuel := fuel) (κ := trV D) hO (P := P)
+          fun a ha' b hb' => value_eq_hasV hD hO P hPD hT.2.2.2.1 (hk a ha') (hk b hb')] at hdist
+        simp only [Result.Ok.injEq, decide_eq_true_eq] at hdist
+        exact ⟨hasV_map_of' hA' hB' hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2 hd hes', hdist, hdn,
+          fun e he => ⟨(hes e he).1.2, (hes e he).2.2⟩⟩
+      · rintro ⟨hv, hn, hdn, hns⟩
+        obtain ⟨A'', B'', es', d', he, hA', hB', -, -, -, hd, hes⟩ := hasV_map hv
+        cases he
+        have hk := keys_hasV hes
+        refine ⟨⟨hA', hB'⟩, ⟨hd, hdn⟩, fun e he => ⟨⟨(hes e he).1, (hns e he).1⟩,
+          ⟨(hes e he).2, (hns e he).2⟩⟩, 0, ?_⟩
+        rw [distinct_of_eq (κ := trV D) hO
+          fun a ha' b hb' => value_eq_hasV hD hO P hPD hT.2.2.2.1 (hk a ha') (hk b hb')]
+        exact congrArg _ (decide_eq_true hn)
+    all_goals simp [HasV]
 
 /-- In any program, the values of a type of `QBindTy` whose typing reads no constructor
 (`dataFree`) have the type where they are values of it for the bridge whose elements' SMT values
@@ -285,6 +470,23 @@ theorem QBindTy.typed_free (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) :
     rw [distinct_of_eq (κ := trV D) hO
       fun a ha b hb' => value_eq_hasV hD hO P hPD (eqTy_qty hT.2 hq) (hxs a ha) (hxs b hb')]
     exact congrArg _ (decide_eq_true (p := ((xs'.map (trV D)).Nodup)) hn.1)
+  | .MapType A B, .map ha hb, hT, hf, env, u, hv, hn => by
+    simp only [dataFree, Bool.and_eq_true] at hf
+    have hwA : ∀ v, O.WF (.has_type P env v A) := QBindTy.wf_free ha hf.1
+    have hwB : ∀ v, O.WF (.has_type P env v B) := QBindTy.wf_free hb hf.2
+    rw [hO.has_type _ _ _ _ (wf_has_type_map hwB (wf_map_has_type hwA hwB) u)]
+    obtain ⟨A', B', es, d, rfl, hA', hB', -, -, -, hd, hes⟩ := hasV_map hv
+    simp only [NodupV, nodupEs_iff] at hn
+    simp only [Bool.and_eq_true, decide_eq_true_eq]
+    rw [resolve_frag hO _ A hT.1, erase_frag hT.1, resolve_frag hO _ B hT.2.1, erase_frag hT.2.1,
+      map_has_type_iff hO hwA hwB es]
+    have hk := keys_hasV hes
+    refine ⟨⟨hA', hB'⟩, QBindTy.typed_free hO hD hPD hb hT.2.1 hf.2 env d hd hn.2.1,
+      fun e he => ⟨QBindTy.typed_free hO hD hPD ha hT.1 hf.1 env _ (hes e he).1 (hn.2.2 e he).1,
+        QBindTy.typed_free hO hD hPD hb hT.2.1 hf.2 env _ (hes e he).2 (hn.2.2 e he).2⟩, 0, ?_⟩
+    rw [distinct_of_eq (κ := trV D) hO
+      fun a ha' b hb' => value_eq_hasV hD hO P hPD hT.2.2.2.1 (hk a ha') (hk b hb')]
+    exact congrArg _ (decide_eq_true hn.1)
 
 /-- The value of Inox of a type of `QBindTy` that the program gives it, in datatypes whose fields may
 be refined, is a value of the type for the bridge. -/
@@ -304,6 +506,22 @@ theorem QBindTy.hasV_w (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {env 
       exact hasV_set_of' h'.1 hT.1 hT.2 fun x hx =>
         QBindTy.hasV_w hO hD hPD hq hT.1 (hall x hx).1 (hall x hx).2
     all_goals (rw [hO.has_type _ _ _ _ hw] at h; simp at h)
+  | .MapType A B, .map ha hb, hT, u, hw, h => by
+    cases u
+    case MapV A' B' es d =>
+      obtain ⟨hwd, hwes⟩ := wf_map_parts hO hw h
+      have h' := h
+      rw [hO.has_type _ _ _ _ hw] at h'
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h'
+      rw [resolve_frag hO _ A hT.1, erase_frag hT.1, resolve_frag hO _ B hT.2.1,
+        erase_frag hT.2.1] at h'
+      obtain ⟨⟨hA', hB'⟩, hd, hes, -⟩ := h'
+      have hall := map_has_type_mem_w hO hwes hes
+      exact hasV_map_of' hA' hB' hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2
+        (QBindTy.hasV_w hO hD hPD hb hT.2.1 hwd hd) fun e he =>
+          ⟨QBindTy.hasV_w hO hD hPD ha hT.1 (hall e he).1.1 (hall e he).1.2,
+            QBindTy.hasV_w hO hD hPD hb hT.2.1 (hall e he).2.1 (hall e he).2.2⟩
+    all_goals (rw [hO.has_type _ _ _ _ hw] at h; simp at h)
 
 /-- `QBindTy.hasV_w`, for an oracle of `Oracle.TypingWF`. -/
 theorem QBindTy.hasV_C (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
@@ -319,6 +537,21 @@ theorem QBindTy.hasV_C (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD :
       rw [resolve_frag hO _ A hT.1, erase_frag hT.1] at h'
       have hall := all_have_type_memC hO hTW h'.2.1
       exact hasV_set_of' h'.1 hT.1 hT.2 fun x hx => QBindTy.hasV_C hO hTW hD hPD hq hT.1 (hall x hx)
+    all_goals (rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; simp at h)
+  | .MapType A B, .map ha hb, hT, u, h => by
+    cases u
+    case MapV A' B' es d =>
+      have h' := h
+      rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) h)] at h'
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h'
+      rw [resolve_frag hO _ A hT.1, erase_frag hT.1, resolve_frag hO _ B hT.2.1,
+        erase_frag hT.2.1] at h'
+      obtain ⟨⟨hA', hB'⟩, hd, hes, -⟩ := h'
+      have hall := map_has_type_memC hO hTW hes
+      exact hasV_map_of' hA' hB' hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2
+        (QBindTy.hasV_C hO hTW hD hPD hb hT.2.1 hd) fun e he =>
+          ⟨QBindTy.hasV_C hO hTW hD hPD ha hT.1 (hall e he).1,
+            QBindTy.hasV_C hO hTW hD hPD hb hT.2.1 (hall e he).2⟩
     all_goals (rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; simp at h)
 
 /-- A canonical value of Logos of the sort of a type of `QBindTy` is that of a value of Inox of the
@@ -349,6 +582,38 @@ theorem QBindTy.value_of_typeof (hD : DataOk D) {uc : SmtUSortDom} :
     simp only [trV, trVl_eq, erase_frag hT.1]
     rw [← hkeys]
     exact congrArg SmtValue.Set hm.symm
+  | .MapType A B, .map ha hb, hT, w, h, hc => by
+    simp only [trT] at h
+    obtain ⟨m, rfl⟩ := map_value_canonical h
+    obtain ⟨hm, hdc, hdt, hks⟩ := map_inv uc h hc
+    have hdcan : __smtx_value_canonical uc (__smtx_map_get_default m) = true := by
+      simp only [__smtx_map_canonical, native_and, Bool.and_eq_true] at hdc
+      exact hdc.2
+    obtain ⟨dv, hdv, hdT, hdn⟩ := QBindTy.value_of_typeof hD hb hT.2.1 hdt hdcan
+    obtain ⟨ws, hwsN, hwsS, hwsL⟩ := exists_dedupE (entries m)
+    have hex : ∀ p ∈ ws, ∃ e : MapEntry, (HasV D (entKey e) A ∧ NodupV D (entKey e) ∧
+        HasV D (entVal e) B ∧ NodupV D (entVal e)) ∧
+        p = (trV D (entKey e), trV D (entVal e)) := fun p hp => by
+      obtain ⟨h1, h2, h3, h4, -, -⟩ := hks p (hwsS p hp)
+      obtain ⟨k, hk, hkA, hkn⟩ := QBindTy.value_of_typeof hD ha hT.1 h1 h3
+      obtain ⟨v, hv, hvB, hvn⟩ := QBindTy.value_of_typeof hD hb hT.2.1 h2 h4
+      exact ⟨.MapEntry k v, ⟨hkA, hkn, hvB, hvn⟩, by simp [entKey, entVal, hk, hv]⟩
+    obtain ⟨es, hes, rfl⟩ := exists_allP hex
+    have hes' : ∀ e ∈ es, HasV D (entKey e) A ∧ HasV D (entVal e) B :=
+      fun e he => ⟨(hes e he).1, (hes e he).2.2.1⟩
+    refine ⟨.MapV A B es dv, ?_, hasV_map_of hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2 hdT hes',
+      ⟨?_, hdn, nodupEs_iff.mpr fun e he => ⟨(hes e he).2.1, (hes e he).2.2.2⟩⟩⟩
+    · have : trV D (.MapV A B es dv) =
+          .Map (mapOf (trT D A) (__smtx_map_get_default m) (entries m)) := by
+        simp only [trV, erase_frag hT.1, hdv]
+        congr 1
+        apply mapOf_ext uc _ _ hdc (entries_canonical hD uc hes')
+          (fun e he => ⟨(hks e he).2.2.1, (hks e he).2.2.2.1⟩)
+        intro x
+        rw [trEs_eq, ← hwsL]
+      rw [this, ← hm]
+    · rw [map_keys_eq]
+      simpa [List.map_map, Function.comp_def] using hwsN
 
 /-! ## The parameters of quantifiers -/
 
