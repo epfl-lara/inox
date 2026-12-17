@@ -35,7 +35,8 @@ theorem er_eq_of_tr {T : Ty} (hT : T = .IntegerType ∨ T = .BooleanType ∨ T =
   subst hba
   exact ⟨N, b, rfl, hN⟩
 
-theorem scalarTy_eqTy {ss : List ADTSort} {T : Ty} (h : scalarTy T = true) : eqTy ss T = true := by
+theorem scalarTy_eqTy {ss : List ADTSort} {E V : List Id} {T : Ty} (h : scalarTy T = true) :
+    eqTy ss E V T = true := by
   cases T <;> simp_all [scalarTy, eqTy]
 
 /-- The scalar type of a scalar value. -/
@@ -247,15 +248,6 @@ theorem select_tr {sub : Ty → Ty} {sel : Id} : ∀ {fs : List Param} {Fs : Lis
       · simp only [select_field, hf, dite_false] at h ⊢
         obtain ⟨w, T0, h1, h2, h3⟩ := select_tr t rfl h
         exact ⟨w, T0, h1, by simp [pTyOf, hf, h2], h3⟩
-
-theorem lookup_ctor_mem' : ∀ {cs : List Constructor} {c : Id} {k : Constructor},
-    lookup_ctor cs c = .Ok k → k ∈ cs
-  | [], _, _, h => by simp [lookup_ctor] at h
-  | .Constructor d s fs :: rest, c, k, h => by
-    simp only [lookup_ctor] at h
-    split at h
-    · cases h; exact .head _
-    · exact .tail _ (lookup_ctor_mem' h)
 
 /-- The field type of `selTy` is the type of the field in each constructor of the sort. -/
 theorem selTy_ctor {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps : List Ty} {sel : Id}
@@ -1682,7 +1674,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             · rename_i xs hxs
               refine absorbV (er_tlist hAs (IHL args (by omega)) xs hxs) ?_
               intro ys hys
-              have hyx : anyEq (pSs P) = true → ys = xs := fun hne => by
+              have hyx : sortEq (pSs P) s0 = true → ys = xs := fun hne => by
                 rcases hce with h | h
                 · simp [hne] at h
                 · exact trl_eq hys h
@@ -1721,28 +1713,31 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
     case Equals a b =>
       split at hok
       · rename_i Ta Tb ha hb
-        cases hok
-        rw [eval] at hv
-        split at hv
-        · rename_i x hx
-          refine absorbV (IH a _ (by omega) ha x hx) ?_
-          intro x' hxx
+        split at hok
+        · rename_i hUT
+          cases hok
+          have := Inox.Lowered.tyEq_eq _ _ _ hUT; subst this
+          rw [eval] at hv
           split at hv
-          · rename_i y hy
-            refine absorbV (IH b _ (by omega) hb y hy) ?_
-            intro y' hyy
+          · rename_i x hx
+            refine absorbV (IH a _ (by omega) ha x hx) ?_
+            intro x' hxx
             split at hv
-            · rename_i same heq
-              cases hv
-              refine absorbV (rr_value_eq' hO (tru_hv hO) (fun _ _ h => tru_has_closure h)
-                ⟨_, hxx⟩ ⟨_, hyy⟩ same heq) ?_
-              intro c hc; subst hc
-              exact closeV 0 _ (fun m _ h3 h2 h1 => by
-                dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
-                (.base rfl)
+            · rename_i y hy
+              refine absorbV (IH b _ (by omega) hb y hy) ?_
+              intro y' hyy
+              split at hv
+              · rename_i same heq
+                cases hv
+                refine absorbV (rr_value_eq' hO (tr_hv hO _) (tr_hc hO _) hxx hyy same heq) ?_
+                intro c hc; subst hc
+                exact closeV 0 _ (fun m _ h3 h2 h1 => by
+                  dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
+                  (.base rfl)
+              all_goals cases hv
             all_goals cases hv
           all_goals cases hv
-        all_goals cases hv
+        · cases hok
       all_goals cases hok
     case FiniteSet es base =>
       split at hok
@@ -1801,54 +1796,62 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
     case ElementOfSet a b =>
       split at hok
       · rename_i U T0 ha hb
-        cases hok
-        rw [eval] at hv
-        split at hv
-        · rename_i w hw
-          refine absorbV (IH a _ (by omega) ha w hw) ?_
-          intro w' hww
+        split at hok
+        · rename_i hUT
+          cases hok
+          have := Inox.Lowered.tyEq_eq _ _ _ hUT; subst this
+          rw [eval] at hv
           split at hv
-          · rename_i u hu
-            refine absorbV (er_tset (IH b _ (by omega) hb) u hu) ?_
-            intro u' huu
+          · rename_i w hw
+            refine absorbV (IH a _ (by omega) ha w hw) ?_
+            intro w' hww
             split at hv
-            · rename_i inn hin
-              cases hv
-              refine absorbV (rr_set_contains' hO (tru_hv hO) (fun _ _ h => tru_has_closure h)
-                (rl_mono tru_of (tr_set_elems huu)) ⟨_, hww⟩ inn hin) ?_
-              intro c hc; subst hc
-              exact closeV 0 _ (fun m _ h3 h2 h1 => by
-                dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
-                (.base rfl)
+            · rename_i u hu
+              refine absorbV (er_tset (IH b _ (by omega) hb) u hu) ?_
+              intro u' huu
+              split at hv
+              · rename_i inn hin
+                cases hv
+                refine absorbV (rr_set_contains' hO (tr_hv hO _) (tr_hc hO _)
+                  (tr_set_elems huu) hww inn hin) ?_
+                intro c hc; subst hc
+                exact closeV 0 _ (fun m _ h3 h2 h1 => by
+                  dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
+                  (.base rfl)
+              all_goals cases hv
             all_goals cases hv
           all_goals cases hv
-        all_goals cases hv
+        · cases hok
       all_goals cases hok
     case SubsetOf a b =>
       split at hok
       · rename_i Ta Tb ha hb
-        cases hok
-        rw [eval] at hv
-        split at hv
-        · rename_i u hu
-          refine absorbV (er_tset (IH a _ (by omega) ha) u hu) ?_
-          intro u' huu
+        split at hok
+        · rename_i hUT
+          cases hok
+          have := Inox.Lowered.tyEq_eq _ _ _ hUT; subst this
+          rw [eval] at hv
           split at hv
-          · rename_i w hw
-            refine absorbV (er_tset (IH b _ (by omega) hb) w hw) ?_
-            intro w' hww
+          · rename_i u hu
+            refine absorbV (er_tset (IH a _ (by omega) ha) u hu) ?_
+            intro u' huu
             split at hv
-            · rename_i sub hsub
-              cases hv
-              refine absorbV (rr_subset' hO (tru_hv hO) (fun _ _ h => tru_has_closure h)
-                (rl_mono tru_of (tr_set_elems huu)) (rl_mono tru_of (tr_set_elems hww)) sub hsub) ?_
-              intro c hc; subst hc
-              exact closeV 0 _ (fun m _ h3 h2 h1 => by
-                dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
-                (.base rfl)
+            · rename_i w hw
+              refine absorbV (er_tset (IH b _ (by omega) hb) w hw) ?_
+              intro w' hww
+              split at hv
+              · rename_i sub hsub
+                cases hv
+                refine absorbV (rr_subset' hO (tr_hv hO _) (tr_hc hO _)
+                  (tr_set_elems huu) (tr_set_elems hww) sub hsub) ?_
+                intro c hc; subst hc
+                exact closeV 0 _ (fun m _ h3 h2 h1 => by
+                  dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
+                  (.base rfl)
+              all_goals cases hv
             all_goals cases hv
           all_goals cases hv
-        all_goals cases hv
+        · cases hok
       all_goals cases hok
     case SetIntersection a b =>
       split at hok
@@ -2084,28 +2087,32 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
     case MultiplicityInBag a b =>
       split at hok
       · rename_i U T0 ha hb
-        cases hok
-        rw [eval] at hv
-        split at hv
-        · rename_i w hw
-          refine absorbV (IH a _ (by omega) ha w hw) ?_
-          intro w' hww
+        split at hok
+        · rename_i hUT
+          cases hok
+          have := Inox.Lowered.tyEq_eq _ _ _ hUT; subst this
+          rw [eval] at hv
           split at hv
-          · rename_i u hu
-            refine absorbV (er_tbag (IH b _ (by omega) hb) u hu) ?_
-            intro u' huu
+          · rename_i w hw
+            refine absorbV (IH a _ (by omega) ha w hw) ?_
+            intro w' hww
             split at hv
-            · rename_i k hk
-              cases hv
-              refine absorbV (rr_bag_get' hO (tru_hv hO) (fun _ _ h => tru_has_closure h)
-                (rb_mono tru_of (tr_bag_entries huu)) ⟨_, hww⟩ k hk) ?_
-              intro c hc; subst hc
-              exact closeV 0 _ (fun m _ h3 h2 h1 => by
-                dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
-                (.base rfl)
+            · rename_i u hu
+              refine absorbV (er_tbag (IH b _ (by omega) hb) u hu) ?_
+              intro u' huu
+              split at hv
+              · rename_i k hk
+                cases hv
+                refine absorbV (rr_bag_get' hO (tr_hv hO _) (tr_hc hO _)
+                  (tr_bag_entries huu) hww k hk) ?_
+                intro c hc; subst hc
+                exact closeV 0 _ (fun m _ h3 h2 h1 => by
+                  dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
+                  (.base rfl)
+              all_goals cases hv
             all_goals cases hv
           all_goals cases hv
-        all_goals cases hv
+        · cases hok
       all_goals cases hok
     case FiniteMap es d kt vt =>
       split at hok
