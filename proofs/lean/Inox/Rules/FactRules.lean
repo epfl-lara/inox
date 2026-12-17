@@ -3409,7 +3409,7 @@ theorem holds_factRulesWithB {G : Graph} {O : Oracle} {P : Program} {D : List Da
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+      QTyped O P D T ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
@@ -3446,7 +3446,7 @@ theorem holds_factRulesB {G : Graph} {O : Oracle} {P : Program} {D : List Data}
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+      QTyped O P D T ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)

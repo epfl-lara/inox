@@ -210,6 +210,35 @@ def QBaseTy (D : List Data) (T : Ty) : Prop :=
   T = .IntegerType ∨ T = .BooleanType ∨ (∃ sg w, T = .BVType sg w) ∨
     (simpleTy T = true ∧ simpleData D = true)
 
+/-- Whether the typing of the values of `T` reads no constructor of a datatype, so that the
+refinements of the fields of a program's constructors don't change it: `T` is built from the
+primitive types with sets and maps. -/
+def dataFree : Ty → Bool
+  | .IntegerType | .BooleanType | .RealType | .StringType | .BVType _ _ => true
+  | .SetType A => dataFree A
+  | .MapType A B => dataFree A && dataFree B
+  | _ => false
+
+/-- The integers, the Booleans and the bit-vectors, whose values the typing of a program reads off
+their kind. -/
+def QPrimTy (T : Ty) : Prop :=
+  T = .IntegerType ∨ T = .BooleanType ∨ ∃ sg w, T = .BVType sg w
+
+theorem QPrimTy.base {D : List Data} {T : Ty} (h : QPrimTy T) : QBaseTy D T := by
+  rcases h with rfl | rfl | ⟨sg, w, rfl⟩
+  · exact .inl rfl
+  · exact .inr (.inl rfl)
+  · exact .inr (.inr (.inl ⟨sg, w, rfl⟩))
+
+/-- The types of `QBaseTy` whose typing reads no constructor are of `QPrimTy`. -/
+theorem QBaseTy.prim {D : List Data} {T : Ty} (hb : QBaseTy D T) (hf : dataFree T = true) :
+    QPrimTy T := by
+  rcases hb with rfl | rfl | ⟨sg, w, rfl⟩ | ⟨hs, -⟩
+  · exact .inl rfl
+  · exact .inr (.inl rfl)
+  · exact .inr (.inr ⟨sg, w, rfl⟩)
+  · cases T <;> simp_all [simpleTy, dataFree, QPrimTy]
+
 /-- What a quantifier asks of its parameter: of a type of `QBaseTy` or a set of such, not named
 after a function, with a name that Logos doesn't reserve. -/
 structure QBinder (D : List Data) (S : List Sig) (x : Id) (T : Ty) : Prop where

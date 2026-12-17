@@ -740,7 +740,7 @@ theorem holds_bodyLamCap_skel (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+      QTyped O P D T ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
     {specs : List BodyLamSpec} {cs : List CapSite}
     (hskel : List.Forall₂ CapSkel cs (bodyCapSites0With Γ specs))
@@ -768,7 +768,7 @@ theorem holds_bodyLamCap (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+      QTyped O P D T ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
     {specs : List BodyLamSpec} (hall : ∀ sp ∈ specs, sp.okB r D S Γ = true)
     {t : Term} (ht : lamCapI r D S (bodyCapSites0With Γ specs) t = true)

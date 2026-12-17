@@ -2021,7 +2021,7 @@ theorem holds_bodyInstNI {G : Graph} {O : Oracle} {P PW : Program} {D : List Dat
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+      QTyped O P D T ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
     {M : SmtModel} (hM : Intended G O P D S Γ env r M)
     {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums) (hsat : Inox.Satisfies M assums)

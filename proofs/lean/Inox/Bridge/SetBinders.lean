@@ -188,6 +188,37 @@ theorem has_type_set_iff (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
       exact congrArg _ (decide_eq_true (p := ((xs.map (trV D)).Nodup)) hn)
   all_goals simp [HasV]
 
+/-- The typing of values of a type of `QPrimTy` is well-founded, whatever the program. -/
+theorem has_type_wf_prim {T : Ty} (hT : QPrimTy T) (u : Value) {env : Env} :
+    O.WF (.has_type P env u T) := by
+  rcases hT with rfl | rfl | ⟨sg, w, rfl⟩ <;> wf_leaf
+
+/-- The program gives the values of a type of `QPrimTy` for the bridge their type, whatever the
+program and the environment: their typing reads only their kind. -/
+theorem has_type_of_hasV_prim (hO : O.Sound) {T : Ty} (hT : QPrimTy T) {u : Value}
+    (h : HasV D u T) (env : Env) : O.has_type P env u T = true := by
+  rcases hT with rfl | rfl | ⟨sg, w, rfl⟩
+  · rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u <;> simp_all [HasV]
+  · rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u <;> simp_all [HasV]
+  · exact has_type_bv_of_hasV hO h
+
+/-- The program gives a set of values of a type of `QPrimTy` its type, whatever the program and
+the environment, where it is a value of the type for the bridge whose elements' SMT values are
+distinct. -/
+theorem has_type_set_prim (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {A : Ty}
+    (hT : FragTy D (.SetType A)) (hA : QPrimTy A) (env : Env) {u : Value}
+    (hv : HasV D u (.SetType A)) (hn : NodupV D u) : O.has_type P env u (.SetType A) = true := by
+  have hwA : ∀ v, O.WF (.has_type P env v A) := fun v => has_type_wf_prim hA v
+  rw [hO.has_type _ _ _ _ (wf_has_type_set (wf_all_have_type hwA) u)]
+  obtain ⟨B', xs', he, hB, -, hxs⟩ := hasV_set hv
+  cases he
+  simp only [Bool.and_eq_true, decide_eq_true_eq]
+  rw [resolve_frag hO _ A hT.1, erase_frag hT.1, all_have_type_iff hO hwA xs']
+  refine ⟨hB, fun x hx => has_type_of_hasV_prim hO hA (hxs x hx) env, 0, ?_⟩
+  rw [distinct_of_eq (κ := trV D) hO
+    fun a ha b hb' => value_eq_hasV hD hO P hPD (eqTy_base hT.2 hA.base) (hxs a ha) (hxs b hb')]
+  exact congrArg _ (decide_eq_true (p := ((xs'.map (trV D)).Nodup)) hn)
+
 /-- A canonical SMT value of the sort of a set of elements of a type of `QBaseTy` is that of a set
 of the type whose elements' SMT values are distinct. -/
 theorem value_of_typeof_set (hD : DataOk D) {A : Ty} (hT : FragTy D (.SetType A))
@@ -230,6 +261,27 @@ theorem has_type_iff (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) (hpl : 
   · exact ⟨fun h => let hv := hasV_of_has_type_base hO hD hPD hpl hB.ty hb h; ⟨hv, nodupV_base hb hv⟩,
       fun h => has_type_of_hasV_base hO hD hPD hpl hB.ty hb h.1 env⟩
   · exact has_type_set_iff hO hD hPD hpl hB.ty hb env u
+
+/-- The program gives a type each of its values for the bridge whose elements' SMT values, for a
+set, are distinct, whatever the environment: what instantiating a universal quantifier over the
+type at a value of a model takes. -/
+def QTyped (O : Oracle) (P : Program) (D : List Data) (T : Ty) : Prop :=
+  ∀ env u, HasV D u T → NodupV D u → O.has_type P env u T = true
+
+/-- In a program whose fields are not refined, the type of the parameter of a quantifier is
+`QTyped`. -/
+theorem QBinder.typed (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) (hpl : ProgPlain D P)
+    {x : Id} {T : Ty} (hB : QBinder D S x T) : QTyped O P D T :=
+  fun env u hv hn => (has_type_iff hO hD hPD hpl hB env u).mpr ⟨hv, hn⟩
+
+/-- In any program, refined fields or not, the type of the parameter of a quantifier whose typing
+reads no constructor (`dataFree`) is `QTyped`. -/
+theorem QBinder.typed_dataFree (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
+    {x : Id} {T : Ty} (hB : QBinder D S x T) (hf : dataFree T = true) : QTyped O P D T := by
+  intro env u hv hn
+  rcases hB.data with hb | ⟨A, rfl, hb⟩
+  · exact has_type_of_hasV_prim hO (hb.prim hf) hv env
+  · exact has_type_set_prim hO hD hPD hB.ty (hb.prim (by simpa [dataFree] using hf)) env hv hn
 
 theorem hasV_of_has_type (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
     (hpl : ProgPlain D P) {env : Env} {x : Id} {T : Ty} (hB : QBinder D S x T) {u : Value}

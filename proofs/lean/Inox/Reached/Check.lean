@@ -131,23 +131,15 @@ def assumedAlls : Expr → List Expr
   | .Not a => assumedAlls a
   | _ => []
 
-/-- The type is that of the integers or of the Booleans. -/
-def paramIntOrBool : Ty → Bool
-  | .IntegerType | .BooleanType => true
-  | _ => false
-
-theorem paramIntOrBool_spec {T : Ty} (h : paramIntOrBool T = true) :
-    T = .IntegerType ∨ T = .BooleanType := by
-  cases T <;> simp_all [paramIntOrBool]
-
-/-- The bodies of the universal quantifiers of one integer or Boolean parameter that the
-expressions `qs` of the query assume, with the constant of the parameter. -/
+/-- The bodies of the universal quantifiers of one parameter that the expressions `qs` of the
+query assume, with the constant of the parameter, where the typing of the parameter's type reads
+no constructor (`dataFree`): the refinements of the program's fields then don't restrict the
+values the quantifier ranges over. -/
 def allBodies (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (qs : List Expr) :
     List (native_String × SmtType × SmtTerm) :=
   qs.flatMap fun q => (assumedAlls q).filterMap fun f => match f with
     | .Forall [.Param x T] b =>
-      if paramIntOrBool T then some (nm x, trT D T, tr D S ((x, T) :: Γ) b)
-      else none
+      if dataFree T then some (nm x, trT D T, tr D S ((x, T) :: Γ) b) else none
     | _ => none
 
 /-- Evaluation goes through the call `c` at the argument `u` of a universal quantifier that the

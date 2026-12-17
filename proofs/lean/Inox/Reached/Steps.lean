@@ -189,11 +189,13 @@ theorem assumedAlls_sound {Γ : List (Id × Ty)} {env : Env} {e e' : Expr} (h : 
     exact ih (eval_bool_ok hb) f (by simpa [assumedAlls] using hf)
 
 /-- The bodies of the universal quantifiers that the expressions of the query that have values
-assume are those of quantifiers of the query that hold. -/
-theorem allBodies_ok {Γ : List (Id × Ty)} {env : Env} {qs : List Expr}
+assume are those of quantifiers of the query that hold, over types that the program gives their
+values (`QTyped`). -/
+theorem allBodies_ok (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {Γ : List (Id × Ty)}
+    {env : Env} {qs : List Expr}
     (hqs : ∀ q ∈ qs, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v) :
     ∀ a ∈ allBodies D S Γ qs, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+      QTyped O P D T ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true := by
   intro a ha
   simp only [allBodies, List.mem_flatMap, List.mem_filterMap] at ha
@@ -204,20 +206,21 @@ theorem allBodies_ok {Γ : List (Id × Ty)} {env : Env} {qs : List Expr}
   | leaf h => cases h
   | @forall_ x T b' hB hb =>
     dsimp only at ha
-    by_cases hT : paramIntOrBool T = true
+    by_cases hT : dataFree T = true
     · rw [if_pos hT] at ha
       cases ha
-      exact ⟨_, _, _, rfl, paramIntOrBool_spec hT, hB, hb, hasm⟩
+      exact ⟨_, _, _, rfl, hB.typed_dataFree hO hD hPD hT, hB, hb, hasm⟩
     · rw [if_neg hT] at ha
       cases ha
   | @foralls ps' b' hne hB hn hb =>
     match ps', hne, hB, hb, hasm, ha with
     | [(x, T)], _, hB, hb, hasm, ha =>
       simp only [List.map_cons, List.map_nil] at ha hasm
-      by_cases hT : paramIntOrBool T = true
+      have hB1 := hB (x, T) (List.mem_singleton_self _)
+      by_cases hT : dataFree T = true
       · rw [if_pos hT] at ha
         cases ha
-        exact ⟨_, _, _, rfl, paramIntOrBool_spec hT, hB (x, T) (List.mem_singleton_self _), hb, hasm⟩
+        exact ⟨_, _, _, rfl, hB1.typed_dataFree hO hD hPD hT, hB1, hb, hasm⟩
       · rw [if_neg hT] at ha
         cases ha
     | _ :: _ :: _, _, _, _, _, ha => simp at ha
@@ -240,7 +243,7 @@ theorem ctx_of {Γ : List (Id × Ty)} {env : Env} (hty : LogosTyping) {r : TermS
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+      QTyped O P D T ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true) :
     Ctx G O P D S Γ env (pathsOf r) M where
   alls := halls
@@ -3111,7 +3114,7 @@ theorem holds_reachedCovered0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW
     fun q hq => lamClos_of hq (hLc q hq) hA.2.1 hcodes
   have hM := ctx_of hty hA honly hsub hsat hbase
     (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
-    (by subst hSr hΓr; exact allBodies_ok hqs)
+    (by subst hSr hΓr; exact allBodies_ok hO hS.data hP.data hqs)
   have hJ := inv_callsL hO hTW hty hS hP hEnv rfl hSr hE hM hLcM
   have hok : ∀ φ, (guardedEq (funEqs r) (guardedCallsL r (dataOf r) Lc) φ ||
       (pathsOf r).assumed (dataOf r) (sigsR r) (guardedCallsL r (dataOf r) Lc) φ ||
@@ -3586,7 +3589,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
           · subst hDr hSr hΓr
             have hM := ctx_of hty hG.1 hG.2.1 hsub hsat hbase
               (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
-              (allBodies_ok hqs)
+              (allBodies_ok hO hS.data hP.data hqs)
             have hJ := inv_guardedCalls hO hTW hty hS hP hEnv rfl rfl hE hM
             exact refinedA_sound hO hTW hty hS hP hEnv hM hJ hRa (List.mem_filter.mp hc).2
       rcases List.mem_append.mp hc with hc | hc
@@ -3633,7 +3636,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       · subst hDr hSr hΓr
         have hM := ctx_of hty hG.1 hG.2.1 hsub hsat hbase
           (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
-          (allBodies_ok hqs)
+          (allBodies_ok hO hS.data hP.data hqs)
         have hJ := inv_guardedCalls hO hTW hty hS hP hEnv rfl rfl hE hM
         exact closHoldClauses_sound hO hTW hty hS hP hEnv hM hJ hE hLcM hLc hG.1.2.1 hG.2.2 c hc
       rcases List.mem_append.mp hc with hc | hc
@@ -3719,7 +3722,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     · subst hDr hSr hΓr
       have hM := ctx_of hty hG.1 hG.2.1 hsub hsat hbase
         (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
-        (allBodies_ok hqs)
+        (allBodies_ok hO hS.data hP.data hqs)
       exact typedFn_sound hty hsat.1
         (fun st hst t ht => hsat.2 _ (hsub (clause_mem_extend hst ht)))
         (fun st hs he => hG.2.1 st hs (Or.inl he)) hM.defs hK

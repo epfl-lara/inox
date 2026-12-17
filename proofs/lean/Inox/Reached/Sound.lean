@@ -569,7 +569,7 @@ structure Ctx (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List S
   known : KSound M p.K0
   eqs : ∀ e ∈ p.eqs, ∃ s ∈ S, EqFor G P D S s e
   alls : ∀ a ∈ p.alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-    (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+    QTyped O P D T ∧ QBinder D S x T ∧
     HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true
 
 /-- What a true constant makes true: its definition, or its only blocker. -/
@@ -718,12 +718,12 @@ theorem noVarB_tr {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | _ => simp only [tr]; (try split) <;> (try split) <;> simp_all [noVarB]
 
 /-- A call that the body of a universal quantifier that holds reaches, with an argument of the
-call for the parameter, of the integers or the Booleans, gives a value. -/
+call for the parameter, of a type that the program gives its values (`QTyped`), gives a value. -/
 theorem called_of_reachesAll (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
     {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) {x : Id} {T : Ty} {b : Expr}
-    (hT : T = .IntegerType ∨ T = .BooleanType) (hB : QBinder D S x T)
+    (hT : QTyped O P D T) (hB : QBinder D S x T)
     (hb : HasTy D S ((x, T) :: Γ) b .BooleanType) (ha : asmC G O P env [.Param x T] b = some true)
     {u c : SmtTerm} (h : reachesAll K c (nm x, trT D T, tr D S ((x, T) :: Γ) b) u = true) :
     Called G O P D S M c := by
@@ -733,13 +733,11 @@ theorem called_of_reachesAll (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
   obtain ⟨hp, hr⟩ := h
   obtain ⟨hσ, hty1⟩ := params_of_paramsB hty hw hp
   obtain ⟨⟨hTy, hcan⟩, -⟩ := List.forall₂_cons.mp hty1
-  obtain ⟨u', hu', huT, -⟩ := value_of_typeof hS.data hB hTy hcan
+  obtain ⟨u', hu', huT, hnd⟩ := value_of_typeof hS.data hB hTy hcan
   rcases Inox.FLocal.asmC_inv hO ha with ⟨e, -⟩ | ⟨-, h3⟩
   · cases e
   have hhas : O.has_type P (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true)))
-      u' T = true := by
-    rcases hT with rfl | rfl <;>
-      (rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u' <;> simp_all [HasV])
+      u' T = true := hT _ u' huT hnd
   have hpu : O.WFC (.params_have_types P
       (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) [u'] [.Param x T]) →
       O.params_have_types P
