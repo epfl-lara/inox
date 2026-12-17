@@ -207,7 +207,7 @@ theorem simpleTy_field {D : List Data} (h : simpleData D = true) {d : Data} (hd 
 Boolean, a bit vector or a datatype whose fields, as those of the datatypes they mention, are
 integers, Booleans or datatypes (`simpleTy`). -/
 def QBaseTy (D : List Data) (T : Ty) : Prop :=
-  T = .IntegerType ∨ T = .BooleanType ∨ (∃ sg w, T = .BVType sg w) ∨
+  T = .IntegerType ∨ T = .BooleanType ∨ (∃ sg w, T = .BVType sg w) ∨ T = .StringType ∨
     (simpleTy T = true ∧ simpleData D = true)
 
 /-- Whether the typing of the values of `T` reads no constructor of a datatype, so that the
@@ -222,21 +222,23 @@ def dataFree : Ty → Bool
 /-- The integers, the Booleans and the bit-vectors, whose values the typing of a program reads off
 their kind. -/
 def QPrimTy (T : Ty) : Prop :=
-  T = .IntegerType ∨ T = .BooleanType ∨ ∃ sg w, T = .BVType sg w
+  T = .IntegerType ∨ T = .BooleanType ∨ (∃ sg w, T = .BVType sg w) ∨ T = .StringType
 
 theorem QPrimTy.base {D : List Data} {T : Ty} (h : QPrimTy T) : QBaseTy D T := by
-  rcases h with rfl | rfl | ⟨sg, w, rfl⟩
+  rcases h with rfl | rfl | ⟨sg, w, rfl⟩ | rfl
   · exact .inl rfl
   · exact .inr (.inl rfl)
   · exact .inr (.inr (.inl ⟨sg, w, rfl⟩))
+  · exact .inr (.inr (.inr (.inl rfl)))
 
 /-- The types of `QBaseTy` whose typing reads no constructor are of `QPrimTy`. -/
 theorem QBaseTy.prim {D : List Data} {T : Ty} (hb : QBaseTy D T) (hf : dataFree T = true) :
     QPrimTy T := by
-  rcases hb with rfl | rfl | ⟨sg, w, rfl⟩ | ⟨hs, -⟩
+  rcases hb with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨hs, -⟩
   · exact .inl rfl
   · exact .inr (.inl rfl)
-  · exact .inr (.inr ⟨sg, w, rfl⟩)
+  · exact .inr (.inr (.inl ⟨sg, w, rfl⟩))
+  · exact .inr (.inr (.inr rfl))
   · cases T <;> simp_all [simpleTy, dataFree, QPrimTy]
 
 /-- What a quantifier asks of its parameter: of a type of `QBaseTy` or a set of such, not named

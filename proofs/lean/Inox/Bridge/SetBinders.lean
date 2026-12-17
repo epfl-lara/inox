@@ -149,7 +149,8 @@ theorem eqTy_base {A : Ty} (hE : SetEl D A) (hb : QBaseTy D A) : EqTy D A := by
 theorem nodupV_base {T : Ty} (hb : QBaseTy D T) {u : Value} (h : HasV D u T) : NodupV D u := by
   cases u
   case SetV B xs =>
-    rcases hb with rfl | rfl | ⟨sg, w, rfl⟩ | ⟨hs, -⟩
+    rcases hb with rfl | rfl | ⟨sg, w, rfl⟩ | rfl | ⟨hs, -⟩
+    · exact absurd h (by simp [HasV])
     · exact absurd h (by simp [HasV])
     · exact absurd h (by simp [HasV])
     · exact absurd h (by simp [HasV])
@@ -191,16 +192,17 @@ theorem has_type_set_iff (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
 /-- The typing of values of a type of `QPrimTy` is well-founded, whatever the program. -/
 theorem has_type_wf_prim {T : Ty} (hT : QPrimTy T) (u : Value) {env : Env} :
     O.WF (.has_type P env u T) := by
-  rcases hT with rfl | rfl | ⟨sg, w, rfl⟩ <;> wf_leaf
+  rcases hT with rfl | rfl | ⟨sg, w, rfl⟩ | rfl <;> wf_leaf
 
 /-- The program gives the values of a type of `QPrimTy` for the bridge their type, whatever the
 program and the environment: their typing reads only their kind. -/
 theorem has_type_of_hasV_prim (hO : O.Sound) {T : Ty} (hT : QPrimTy T) {u : Value}
     (h : HasV D u T) (env : Env) : O.has_type P env u T = true := by
-  rcases hT with rfl | rfl | ⟨sg, w, rfl⟩
+  rcases hT with rfl | rfl | ⟨sg, w, rfl⟩ | rfl
   · rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u <;> simp_all [HasV]
   · rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases u <;> simp_all [HasV]
   · exact has_type_bv_of_hasV hO h
+  · exact (str_has_type_iff hO).mpr h
 
 /-- The program gives a set of values of a type of `QPrimTy` its type, whatever the program and
 the environment, where it is a value of the type for the bridge whose elements' SMT values are

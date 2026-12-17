@@ -46,9 +46,10 @@ termination_by structural t
 sort gives back a bit vector or a tuple. -/
 theorem tyOfD_binder {D : List Data} {S : List Sig} {x : Id} {T A : Ty} (hD : DataOk D)
     (hB : QBinder D S x T) (hA : tyOfD D (trT D T) = some A) : A = T := by
-  rcases hB.data with (rfl | rfl | ⟨sg, wd, rfl⟩ | hsd) | ⟨A', rfl, -⟩
+  rcases hB.data with (rfl | rfl | ⟨sg, wd, rfl⟩ | rfl | hsd) | ⟨A', rfl, -⟩
   · simp [trT, tyOfD] at hA; exact hA.symm
   · simp [trT, tyOfD] at hA; exact hA.symm
+  · simp [trT, tyOfD] at hA
   · simp [trT, tyOfD] at hA
   · have hT := hB.ty
     cases T

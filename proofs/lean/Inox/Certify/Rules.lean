@@ -737,10 +737,11 @@ private theorem noFunTy_of_binder {D : List Data} {S : List Sig} {x : Id} {T : T
     (hB : QBinder D S x T) : noFunTy T = true := by
   have base : ∀ {U}, QBaseTy D U → noFunTy U = true := by
     intro U hb
-    rcases hb with rfl | rfl | ⟨_, _, rfl⟩ | ⟨hs, -⟩
+    rcases hb with rfl | rfl | ⟨_, _, rfl⟩ | rfl | ⟨hs, -⟩
     · rfl
     · rfl
     · rfl
+    · first | rfl | (cases heq) | (simp [trT, hfa] at heq; done) | (simp [trT] at heq; done)
     · exact noFunTy_of_simple U hs
   rcases hB.data with hb | ⟨A, rfl, hb⟩
   · exact base hb

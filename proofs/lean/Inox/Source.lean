@@ -708,7 +708,7 @@ theorem kind_data {D : List Data} (hD : DataOk D) {d : Data} (hd : d ∈ D) :
 the datatypes of `D` are integers, Booleans or datatypes. -/
 def qBaseB (D : List Data) (T : Ty) : Bool :=
   match T with
-    | .IntegerType | .BooleanType | .BVType _ _ => true
+    | .IntegerType | .BooleanType | .BVType _ _ | .StringType => true
     | _ => simpleTy T && simpleData D
 
 theorem qBaseB_spec {D : List Data} {T : Ty} (h : qBaseB D T = true) : QBaseTy D T := by
@@ -717,7 +717,8 @@ theorem qBaseB_spec {D : List Data} {T : Ty} (h : qBaseB D T = true) : QBaseTy D
   · exact .inl rfl
   · exact .inr (.inl rfl)
   · exact .inr (.inr (.inl ⟨_, _, rfl⟩))
-  · exact .inr (.inr (.inr (by simpa only [Bool.and_eq_true] using h)))
+  · exact .inr (.inr (.inr (.inl rfl)))
+  · exact .inr (.inr (.inr (.inr (by simpa only [Bool.and_eq_true] using h))))
 
 /-- Whether `T` is the type of a parameter of a quantifier: a type of `qBaseB`, or a set of
 elements of such a type. -/
