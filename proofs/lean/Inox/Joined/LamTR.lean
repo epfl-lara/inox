@@ -44,16 +44,6 @@ def baseV : Ty → Value → Bool
 def pCs : Program → List Constructor
   | .Program _ cs _ _ _ _ => cs
 
-/-- The types of the fields of the constructor `c` of the sort `s` at the type arguments `tps`. -/
-def ctorTys (cs : List Constructor) (ss : List ADTSort) (s : Id) (tps : List Ty) (c : Id) :
-    Option (List Ty) :=
-    match lookup_ctor cs c, lookup_sort ss s with
-    | .Ok (.Constructor _ s' fs), .Ok (.Sort _ tparams _ _) =>
-      if s' == s then
-        some ((param_types fs).map (Inox.Local.tsubst fun x => (tparams.zip tps).lookup x))
-      else none
-    | _, _ => none
-
 /-- The sort `s` has a custom equality. -/
 def sortEq (ss : List ADTSort) (s : Id) : Bool :=
     match lookup_sort ss s with

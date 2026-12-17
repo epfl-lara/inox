@@ -2055,16 +2055,17 @@ and is lowered to its value of the query (`lowerQ`). -/
 theorem sm_env {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
     {K : Id → Option Id} {C : Codes} {cs : List Constructor} {ss : List ADTSort}
     {τ τs : List (Id × Id)} {ds : Id → Bool} {M : List (Ty × Id)}
-    (hD : DataHas cd Tk Cd K C cs ss ds) {T : Ty} {k : LK} (hs : smKind τ ds T = some k) {v : Value}
-    (hv : OfTy cs ss T v) : Has Tk Cd k v ∧ VK K C k v (lowerQ cd K τ τs ds M T v) := by
+    {cdT : Ty → Value → Int} {T : Ty} (hD : DataHas (cdT T) Tk Cd K C cs ss ds) {k : LK}
+    (hs : smKind τ ds T = some k) {v : Value}
+    (hv : OfTy cs ss T v) : Has Tk Cd k v ∧ VK K C k v (lowerQ cs ss cdT K τ τs ds M T v) := by
   cases T with
   | SetType A =>
     obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp hs
     cases hv with
     | @set _ A' xs h =>
       refine ⟨.set fun x hx => (ekOf_ve hD he (h x hx)).1, ?_⟩
-      have hq : lowerQ cd K τ τs ds M (.SetType A) (.SetV A' xs) =
-          .SetV (lowTy τs M A) (xs.map (lowET cd K τs M e A)) := by
+      have hq : lowerQ cs ss cdT K τ τs ds M (.SetType A) (.SetV A' xs) =
+          .SetV (lowTy τs M A) (xs.map (lowET (cdT (.SetType A)) K τs M e A)) := by
         unfold lowerQ; simp [smKind, he]
       rw [hq]
       exact ekOf_vesT hD he h
@@ -2078,9 +2079,10 @@ theorem sm_env {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Valu
         refine ⟨.map (fun a b hm => (ekOf_ve hD hk (h1 a b hm)).1)
           (fun a b hm => (ekOf_ve hD hw (h2 a b hm)).1)
           (ekOf_ve hD hw hd).1, ?_⟩
-        have hq : lowerQ cd K τ τs ds M (.MapType A B) (.MapV A' B' es d) =
-            .MapV (lowTy τs M A) (lowTy τs M B) (es.map (lowEntryT cd K τs M kk ww A B))
-              (lowET cd K τs M ww B d) := by
+        have hq : lowerQ cs ss cdT K τ τs ds M (.MapType A B) (.MapV A' B' es d) =
+            .MapV (lowTy τs M A) (lowTy τs M B)
+              (es.map (lowEntryT (cdT (.MapType A B)) K τs M kk ww A B))
+              (lowET (cdT (.MapType A B)) K τs M ww B d) := by
           unfold lowerQ; simp [smKind, hk, hw]
         rw [hq]
         exact ⟨ekOf_ventriesT hD hk hw h1 h2, (ekOf_veT hD hw hd).2⟩
@@ -2189,10 +2191,11 @@ variable of the query. -/
 theorem sm_hasV {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {ds : Id → Bool}
     {M : List (Ty × Id)} {T' T : Ty} {K : Id → Option Id}
     {cs : List Constructor} {ss : List ADTSort}
+    {cdT : Ty → Value → Int}
     (hD : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x →
-      HasV D (lowerV cd K x) (.ADTType (lowData M s) []))
+      HasV D (lowerV (cdT T') K x) (.ADTType (lowData M s) []))
     (hT : smTyOk D τ τs ds M T' T = true) {v : Value} (hv : OfTy cs ss T' v) :
-    HasV D (lowerQ cd K τ τs ds M T' v) T := by
+    HasV D (lowerQ cs ss cdT K τ τs ds M T' v) T := by
   simp only [smTyOk, Bool.and_eq_true] at hT
   obtain ⟨⟨hk, hty⟩, hel⟩ := hT
   cases Inox.Lowered.tyEq_eq _ _ _ hty
@@ -2202,8 +2205,8 @@ theorem sm_hasV {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {ds :
       simpa [smKind] using hk)
     cases hv with
     | @set _ A' xs h =>
-      have hq : lowerQ cd K τ τs ds M (.SetType A) (.SetV A' xs) =
-          .SetV (lowTy τs M A) (xs.map (lowET cd K τs M e A)) := by
+      have hq : lowerQ cs ss cdT K τ τs ds M (.SetType A) (.SetV A' xs) =
+          .SetV (lowTy τs M A) (xs.map (lowET (cdT (.SetType A)) K τs M e A)) := by
         unfold lowerQ; simp [smKind, he]
       rw [hq]
       simp only [smTy, HasV]
@@ -2219,9 +2222,10 @@ theorem sm_hasV {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {ds :
     · next kk ww hka hwb =>
       cases hv with
       | @map _ _ A' B' es d h1 h2 hd =>
-        have hq : lowerQ cd K τ τs ds M (.MapType A B) (.MapV A' B' es d) =
-            .MapV (lowTy τs M A) (lowTy τs M B) (es.map (lowEntryT cd K τs M kk ww A B))
-              (lowET cd K τs M ww B d) := by
+        have hq : lowerQ cs ss cdT K τ τs ds M (.MapType A B) (.MapV A' B' es d) =
+            .MapV (lowTy τs M A) (lowTy τs M B)
+              (es.map (lowEntryT (cdT (.MapType A B)) K τs M kk ww A B))
+              (lowET (cdT (.MapType A B)) K τs M ww B d) := by
           unfold lowerQ; simp [smKind, hka, hwb]
         rw [hq]
         simp only [smTy, HasV]
