@@ -1378,24 +1378,32 @@ hold, one that never evaluates to `true` (`never`):
 
 ## Solutions of the types of the input ([`TypedSolutions/`](../Inox/TypedSolutions/Sound.lean))
 
-The theorems on the terms read the typings of the query's variables as `true`
-(`typingsTrue`), so they don't cover the facts that follow from these typings:
-the clauses tagged `typing holds`, and the unrollings of the types that these
-reach. `no_typed_solution_tr` is about the solutions whose values have the
-types of the certificate's input instead (`Typed`), through the link of the
-input with the query: their types in the program with the refinements of the
-fields of the input, the refined results of the applications of the variables
-of function values, and members of the sets of refined integers that satisfy
-their predicates. The check covers these facts with the recognizers of the
-theorem on the input (`typedCovered`, in `Check.lean`), without the check that
-the input is lowered to the query; the link only selects the refinements.
+The checker reads each typing of a value, `((as typing!k T) mode x)`, as the
+call of its typing symbol at `x` (`typingSymbol`): a function of the query to
+the Booleans, `typing.` followed by the hexadecimal digits of `T`, and
+`typing.c` for the typings of contracts, which leave out the invariants of the
+datatypes. The query declares it and gives it no definition: the intended model
+interprets it as the typing of the input (`Inox.Lowered.typingG`), for every
+type. The theorems on the terms then don't cover the facts that state these
+typings (`Typed`, the clauses tagged `typing holds`) nor those that unfold them
+(`typing`, the unrollings of the types that these reach): they remain, as facts
+that hold where the typing symbols are the typings of the input.
+`no_typed_solution_tr` is about the solutions whose values have the types of
+the certificate's input (`Typed`), through the link of the input with the
+query: their types in the program with the refinements of the fields of the
+input, the refined results of the applications of the variables of function
+values, and members of the sets of refined integers that satisfy their
+predicates. The check covers these facts with the recognizers of the theorem on
+the input (`typedCovered`, in `Check.lean`), without the check that the input is
+lowered to the query; the link only selects the refinements.
 
 A typing of an element of a domain under a binder, such as the guard
 `((as typing!k T) "contract-domain" w)` of a quantifier, is part of the
-formula: where `T` is a refinement of the integers or the Booleans, the source
-expressions read it as its predicate at the element (`refinedPred`), and as
-`true` otherwise. The lowering then doesn't guard the body by the predicate of
-the parameter's refinement a second time (`guardedVars`).
+formula: it is the call of its typing symbol too, for every `T`. The lowering
+guards the body of a quantifier whose variables have refined sorts by the calls
+of their typing symbols (`typingGuard`), but not those that such a typing
+already guards (`guardedVars`). The typings of the captures of lambdas and the
+inhabitedness of types are still `true`.
 
 ## Inputs with bags ([`BagInput/`](../Inox/BagInput/Sound.lean))
 

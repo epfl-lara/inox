@@ -843,28 +843,30 @@ def markAssumes : Sexp → Sexp
   | .expr es => .expr (es.attach.map fun ⟨e, _⟩ => markAssumes e)
   | a => a
 
-/-- `e` with `true` in place of each typing of a value, `((as typing!k T) mode x)`, and each
-inhabitedness of a type, `(as inhabited!k T)`, which Logos can't read: the assumptions of the
-source expressions that are typings are then `true`, and the query that the theorems are about
-assumes no more than Inox's. A typing of an element of a domain (`domainMode`) of a refinement of
-the integers or the Booleans, or of a tuple of these, is its predicate instead (`refinedPred`),
-as Inox means it: a
-quantifier guarded by it, `(forall ((w B)) (=> ((as typing!k T) "contract-domain" w) b))`, is over
-the values of `T` only. Of another type, it is `true`, which makes the quantifier range over more
-values, and the query stronger than Inox's. -/
+/-- `e` with the call of its typing symbol (`Inox.typingSymbol`) in place of each typing of a
+value, `((as typing!k T) mode x)`, and `true` in place of each inhabitedness of a type,
+`(as inhabited!k T)`, which Logos can't read. The source expressions have none left
+(`Lowering.Tables.statement`): this is for those that a later change of the lowering would leave. -/
 def typingsTrue : Sexp → Sexp
   | .expr [.atom "as", .atom a, T] =>
     if a.startsWith "inhabited!" then .atom "true" else .expr [.atom "as", .atom a, T]
-  | .expr (.expr [.atom "as", .atom a, T] :: args) =>
+  | .expr (.expr [.atom "as", .atom a, T] :: mode :: x :: rest) =>
     if a.startsWith "typing!" then
-      -- the arguments after the value, which some markers carry, don't change the predicate
-      match args with
-      | mode :: x :: _ => if domainMode mode then (refinedPred (typingsTrue x) T).getD (.atom "true")
-        else .atom "true"
-      | _ => .atom "true"
+      if mode != .atom "\"capture\"" then .expr [.atom (typingSymbolName mode T), typingsTrue x]
+      else .atom "true"
+    else .expr (.expr [.atom "as", .atom a, T] :: typingsTrue mode :: typingsTrue x ::
+      rest.attach.map fun ⟨e, _⟩ => typingsTrue e)
+  | .expr (.expr [.atom "as", .atom a, T] :: args) =>
+    if a.startsWith "typing!" then .atom "true"
     else .expr (.expr [.atom "as", .atom a, T] :: args.attach.map fun ⟨e, _⟩ => typingsTrue e)
   | .expr es => .expr (es.attach.map fun ⟨e, _⟩ => typingsTrue e)
   | a => a
+
+/-- The expression has a `lambda`, whose binder Logos doesn't read. -/
+def hasLambda : Sexp → Bool
+  | .expr (.atom "lambda" :: _) => true
+  | .expr es => es.attach.any fun ⟨e, _⟩ => hasLambda e
+  | _ => false
 
 /-- `e` has an assumption. -/
 def hasAssume : Sexp → Bool
@@ -1156,6 +1158,32 @@ def equationText (checked : Checked) : String :=
     Sexp.expr [.atom "assume", .atom s!"inox.source.{i}", c]
   "\n".intercalate ((decls ++ ofTemplates ++ assumes).map text) ++ "\n"
 
+/-- The function `f` that the defining equation `(= (f x…) body)` or `(= f body)` is that of. -/
+def sourceHead : Sexp → Option String
+  | .expr [.atom "=", .expr (.atom f :: _), _] => some f
+  | .expr [.atom "=", .atom f, _] => some f
+  | _ => none
+
+/-- `e` has the atom `a`. -/
+def mentionsAtomS (a : String) : Sexp → Bool
+  | .atom b => a == b
+  | .expr es => es.attach.any fun ⟨e, _⟩ => mentionsAtomS a e
+
+/-- The body of the defining equation `c` has a quantifier: Logos reads it as a proposition, and
+its function as a predicate. -/
+def quantifies (c : Sexp) : Bool := match c with
+  | .expr [.atom "=", _, b] => mentionsAtomS "forall" b || mentionsAtomS "exists" b
+  | _ => false
+
+/-- The equations `kept` without those that mention the function of one of `dropped`, and these
+added to `dropped`, until none does (`fuel` rounds, the number of equations). -/
+def dropMentioning : Nat → List Sexp → List Sexp → List Sexp × List Sexp
+  | 0, kept, dropped => (kept, dropped)
+  | n + 1, kept, dropped =>
+    let heads := dropped.filterMap sourceHead
+    let (out, keep) := kept.partition fun c => heads.any (mentionsAtomS · c)
+    if out.isEmpty then (kept, dropped) else dropMentioning n keep (dropped ++ out)
+
 /-- The defining equations of the functions of a certificate, as Logos reads them, if it can,
 without their assumptions, which Logos doesn't read in a term: each `(assume c b)` is `b`. Where
 the call has a value, its evaluation went through each assumption it met, which held, so the call
@@ -1163,11 +1191,27 @@ equals the body without them: the equation holds on the calls that have values, 
 intended model gives (`GoodOn`). When a body has assumptions, each equation also has its `source`,
 read with the assumptions marked, which says where the body assumes what. -/
 def equations (checked : Checked) : List Equation :=
-  let read (f : Sexp → Sexp) : List Equation :=
-    match parseProof (equationText { checked with sources := checked.sources.map f }) with
-    | .ok (terms, _) => terms.filterMap equationOf
-    | .error _ => []
-  let plain := read dropAssumes
+  let readFrom (srcs : List Sexp) (f : Sexp → Sexp) : Option (List Equation) :=
+    match parseProof (equationText { checked with sources := srcs.map f }) with
+    | .ok (terms, _) => some (terms.filterMap equationOf)
+    | .error _ => none
+  -- Logos doesn't read the binder of a `lambda`: where a body has one, the text of all the
+  -- equations doesn't parse, and the equations are those of the other functions, without those
+  -- whose text mentions the function of a dropped equation, and without those whose body
+  -- quantifies: these define predicates, whose calls the query's assumptions, read as Booleans,
+  -- don't type, while a function without its equation is a Boolean one; where the query mentions
+  -- a dropped function, its typing needs that function's signature, and there are no equations
+  let (readable, plain) := match readFrom checked.sources dropAssumes with
+    | some es => (checked.sources, es)
+    | none =>
+      let (_, dropped) := dropMentioning checked.sources.length
+        (checked.sources.filter fun c => !hasLambda c && !quantifies c)
+        (checked.sources.filter fun c => hasLambda c || quantifies c)
+      let heads := dropped.filterMap sourceHead
+      let srcs := checked.sources.filter fun c => !dropped.contains c
+      if checked.query.any fun q => heads.any (mentionsAtomS · q) then ([], [])
+      else (srcs, (readFrom srcs dropAssumes).getD [])
+  let read (f : Sexp → Sexp) : List Equation := (readFrom readable f).getD []
   if checked.sources.any hasAssume then
     let marked := read markAssumes
     if marked.length = plain.length then
@@ -1355,6 +1399,27 @@ def ruleSteps (applied : List (String × Nat)) (terms : List Term)
   return (fresh.toList, facts.toList ++ terms, derived.toList, cyclic.toList)
 
 /-! ## The check -/
+
+/-- The term is a conjunction of constants and Booleans, as the unrolling of a typing is, whose
+conjuncts are the results of the typings of the fields: `(and tp1 (and tp2 true))`. -/
+def symbolsOnly : Term → Bool
+  | .Apply (.Apply (.UOp .and) a) rest => symbolsOnly a && symbolsOnly rest
+  | .Boolean _ | .UConst _ _ => true
+  | _ => false
+
+/-- The conjunction has a constant, as the unrolling of a typing of fields has, whose results
+they are; one of only Booleans, `(and true (and true true))`, has none. -/
+def hasConstConj : Term → Bool
+  | .Apply (.Apply (.UOp .and) a) rest => hasConstConj a || hasConstConj rest
+  | .UConst _ _ => true
+  | _ => false
+
+/-- The conjunction has a conjunct `(ite g e false)`, as the refinement of the result of a call
+under its precondition, of which a fact unfolds the call rather than the definition. -/
+def guardedCallConj : Term → Bool
+  | .Apply (.Apply (.UOp .and) a) rest => guardedCallConj a || guardedCallConj rest
+  | .Apply (.Apply (.Apply (.UOp .ite) _) _) (.Boolean false) => true
+  | _ => false
 
 /-- The constant a term is, if it is one. -/
 def asConst : SmtTerm → Option (SmtEval.native_String × SmtType)
@@ -1928,7 +1993,7 @@ def termStepsOf (checked : Checked) (terms : List Term)
     -- `(=> b (= result e))`, which is whether the value is of the type and may be false, as that
     -- of an argument outside of the domain of a function: they are definitions where they can be
     -- steps
-    -- a typing that an instance defines as the call of a typing function (`typingCallsOrTrue`)
+    -- a typing that an instance defines as the call of a typing function (`typingSymbolCalls`)
     -- is that call, of which the fact is an unfolding
     let called (c : Term) : Bool := defs.any fun d => match d with
       | .Apply (.Apply (.UOp .eq) v) rhs => v == c && typingCall.is rhs
@@ -1966,23 +2031,34 @@ def termStepsOf (checked : Checked) (terms : List Term)
       | _ => true
     -- a typing whose result a fact defines, such as that of the rest of a set, is that
     -- definition rather than true, which Logos reads its source expression as, unless the
-    -- clauses of an instance mention it: they hold with the definitions of their symbols
+    -- clauses of the typing of a set mention it: they hold with the definitions of their symbols
     let tagged := tagDefs.filterMap fun t => match t with
       | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) c) _) => some c
       | _ => none
-    let instNames := addClauseNames {} ((instances.1.flatMap (·.2)).filter (!tagDefs.contains ·))
+    let clauseTags := (checked.applied.zip (checked.tags ++
+        List.replicate (checked.applied.length - checked.tags.length) [])).flatMap
+      fun ((_, cs), ts) => (ts ++ List.replicate (cs.length - ts.length) none).take cs.length
+    let instClauses := instances.1.flatMap (·.2)
+    let setNames := addClauseNames {} ((ruleTerms.zip clauseTags).filterMap fun (t, tag) =>
+      if tag.map (·.1) == some "type-set-type" && instClauses.contains t && !tagDefs.contains t
+      then some t else none)
     let defs := defs.filter fun d => match d with
       | .Apply (.Apply (.UOp .eq) c) (.Boolean true) =>
         !tagged.contains c ||
-          ((asConst (__eo_to_smt c)).map (instNames.contains ·.1) |>.getD false)
+          ((asConst (__eo_to_smt c)).map (setNames.contains ·.1) |>.getD false)
       | _ => true
     let defs := defs ++ tagDefs ++ splitDefs
     -- a constant that a fact `(=> b (= c e))` unfolds and that has a definition other than the
     -- unrolling of a typing, `(ite (is C x) (and tp …) true)`, is that definition, where it can
-    -- be a step, and may be true otherwise
+    -- be a step, and may be true otherwise; a then-branch of only `true` conjuncts is no such
+    -- unrolling, and one with a conjunct `(ite g e false)`, the refinement of a call under its
+    -- precondition, is the call's, which a fact unfolds rather than the definition, as is one
+    -- that is an implication `(=> w e)`, a refinement under a choice, as in the typing of a pi
     let defd (c : Term) : Bool := defs.any fun d => match d with
-      | .Apply (.Apply (.UOp .eq) _) rhs@(.Apply (.Apply (.Apply (.UOp .ite) _) _) (.Boolean true)) =>
-        typingCall.mentions rhs
+      | .Apply (.Apply (.UOp .eq) v) rhs@(.Apply (.Apply (.Apply (.UOp .ite) _) th) (.Boolean true)) =>
+        v == c && (typingCall.mentions rhs ||
+          (!(symbolsOnly th && hasConstConj th) && !guardedCallConj th &&
+            !(match th with | .Apply (.Apply (.UOp .imp) _) _ => true | _ => false)))
       | .Apply (.Apply (.UOp .eq) v) _ => v == c
       | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) v) _) => v == c
       | _ => false
