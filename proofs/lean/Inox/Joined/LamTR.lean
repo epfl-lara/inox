@@ -11,10 +11,17 @@ with the decoded functions behaves as the captured one.
 
 `TR T v w` relates values at a type: the same value of a scalar type, tuples and values of a
 datatype field by field, sets, bags and maps element by element, captured functions (closures)
-that, at arguments of types whose related values are the same, eventually give related results
-(`fo`), and closures of type-checked lambdas in
-related environments (`clo`). The relation on closures is syntactic, so that evaluation keeps it
-by induction on the fuel.
+that, at related arguments of any types, eventually give related results (`fo`), and closures of
+type-checked lambdas in related environments (`clo`). The relation on closures is syntactic, so
+that evaluation keeps it by induction on the fuel.
+
+Arguments of captured functions are in negative position, which an inductive relation can't
+have. `fo` takes them related by the logical relation `TRk d`, defined by recursion on the level
+`d`: at the level `d`, functions relate when arguments related at a level `j < d` give results
+related at `j` (`FOg`); the rest of `TRk d` is `TR`'s structure (`TRg`). `TR` is in `TRk d` at
+every level (`tr_trk`), so a captured function applied to `TR`-related arguments of any types
+gives `TR`-related results (`tr_apply`); `fo` carries both the levels (`hlev`, for `tr_trk`) and
+the results (`hrel`, `hev`).
 
 The types of program functions come from no part of the semantics (`FunDef` has none): the check
 takes them as instances `(g, tps, Ts, U)` and type checks the bodies (`GTOk`).
@@ -341,6 +348,99 @@ def GTOk (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) : Prop :=
 
 theorem gtOk_nil {P : Program} : GTOk P [] := fun q hq => by cases hq
 
+/-- A relation at types lifted to lists of values, position by position. -/
+def RelL (R : Ty → Value → Value → Prop) : List Ty → List Value → List Value → Prop
+  | [], [], [] => True
+  | T :: Ts, x :: xs, y :: ys => R T x y ∧ RelL R Ts xs ys
+  | _, _, _ => False
+
+/-- Functions related at the level `d`, given the relations `R j` of the levels below: at every
+level `j < d`, arguments related by `R j` give results related by `R j`, the second eventually. -/
+def FOg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value → Prop) (d : Nat) (Ts : List Ty)
+    (U : Ty) (f g : Value) : Prop :=
+  ∀ j, j < d → ∀ xs ys, RelL (R j) Ts xs ys → ∀ n r, apply O P true n f xs = .Ok r →
+    ∃ N r', R j U r r' ∧ ∀ m, N ≤ m → apply O P true m g ys = .Ok r'
+
+mutual
+/-- Values related at the level `d`, given the relations `R j` of the levels below. As `TR`, but
+functions related by their values (`fo`) relate at arguments of the levels below, of any types. -/
+inductive TRg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value → Prop) (d : Nat) :
+    Ty → Value → Value → Prop where
+  | base {T : Ty} {v : Value} (h : baseV T v = true) : TRg O P R d T v v
+  | tuple {Ts : List Ty} {xs ys : List Value} (h : TRLg O P R d Ts xs ys) :
+      TRg O P R d (.TupleType Ts) (.TupleV xs) (.TupleV ys)
+  | adt {s : Id} {tps : List Ty} {c : Id} {t : List Ty} {xs ys : List Value} {Fs : List Ty}
+      (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TRLg O P R d Fs xs ys)
+      (heq : anyEq (pSs P) = true → ys = xs) :
+      TRg O P R d (.ADTType s tps) (.ADTV c t xs) (.ADTV c t ys)
+  | fo {Ts : List Ty} {U : Ty} {f g : Value} (h : FOg O P R d Ts U f g)
+      (hf : ∃ ps b env, f = .ClosureV ps b env) (hg : ∃ ps b env, g = .ClosureV ps b env) :
+      TRg O P R d (.FunctionType Ts U) f g
+  | set {T t : Ty} {xs ys : List Value} (h : TREg O P R d T xs ys) :
+      TRg O P R d (.SetType T) (.SetV t xs) (.SetV t ys)
+  | bag {T t : Ty} {xs ys : List BagEntry} (h : TRBg O P R d T xs ys) :
+      TRg O P R d (.BagType T) (.BagV t xs) (.BagV t ys)
+  | map {K V k t : Ty} {xs ys : List MapEntry} {a b : Value} (h : TRMg O P R d K V xs ys)
+      (hd : TRg O P R d V a b) : TRg O P R d (.MapType K V) (.MapV k t xs a) (.MapV k t ys b)
+  | clo {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding}
+      (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
+      (Γ : List (Id × Ty)) {U : Ty}
+      (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
+        ((param_types ps).map (Inox.Local.tsubst fun x => σ.lookup x)) ++ Γ) b = some U)
+      (hdom : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
+        lookup_var vs2 x ≠ .Stuck)
+      (hval : ∀ x T a a', ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
+        lookup_var vs2 x = .Ok a' → TRg O P R d T a a') :
+      TRg O P R d (.FunctionType ((param_types ps).map (Inox.Local.tsubst fun x => σ.lookup x)) U)
+        (.ClosureV ps b (.Env tys vs1)) (.ClosureV ps b (.Env tys vs2))
+
+/-- `TRg` position by position. -/
+inductive TRLg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value → Prop) (d : Nat) :
+    List Ty → List Value → List Value → Prop where
+  | nil : TRLg O P R d [] [] []
+  | cons {T : Ty} {Ts : List Ty} {a b : Value} {as bs : List Value} (h : TRg O P R d T a b)
+      (t : TRLg O P R d Ts as bs) : TRLg O P R d (T :: Ts) (a :: as) (b :: bs)
+
+/-- `TRg` of the elements of sets. -/
+inductive TREg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value → Prop) (d : Nat) :
+    Ty → List Value → List Value → Prop where
+  | nil {T : Ty} : TREg O P R d T [] []
+  | cons {T : Ty} {a b : Value} {as bs : List Value} (h : TRg O P R d T a b)
+      (t : TREg O P R d T as bs) : TREg O P R d T (a :: as) (b :: bs)
+
+/-- `TRg` of the entries of bags, with the same multiplicities. -/
+inductive TRBg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value → Prop) (d : Nat) :
+    Ty → List BagEntry → List BagEntry → Prop where
+  | nil {T : Ty} : TRBg O P R d T [] []
+  | cons {T : Ty} {a b : Value} {k : Int} {as bs : List BagEntry} (h : TRg O P R d T a b)
+      (t : TRBg O P R d T as bs) : TRBg O P R d T (.BagEntry a k :: as) (.BagEntry b k :: bs)
+
+/-- `TRg` of the keys and values of maps. -/
+inductive TRMg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value → Prop) (d : Nat) :
+    Ty → Ty → List MapEntry → List MapEntry → Prop where
+  | nil {K V : Ty} : TRMg O P R d K V [] []
+  | cons {K V : Ty} {a b c e : Value} {as bs : List MapEntry} (h : TRg O P R d K a b)
+      (hv : TRg O P R d V c e) (t : TRMg O P R d K V as bs) :
+      TRMg O P R d K V (.MapEntry a c :: as) (.MapEntry b e :: bs)
+end
+
+/-- The logical relation at the level `d`: `TRg` over the levels below. Functions of any types
+relate at the level `d` when arguments related at a lower level give results related at that
+level, so the relation is defined by recursion on the level, not by induction. -/
+def TRk (O : Oracle) (P : Program) (d : Nat) : Ty → Value → Value → Prop :=
+  TRg O P (fun j T a b => if _ : j < d then TRk O P j T a b else False) d
+termination_by d
+
+/-- The levels below `d`. -/
+def Rk (O : Oracle) (P : Program) (d : Nat) : Nat → Ty → Value → Value → Prop :=
+  fun j T a b => if _ : j < d then TRk O P j T a b else False
+
+theorem trk_def {O : Oracle} {P : Program} {d : Nat} : TRk O P d = TRg O P (Rk O P d) d := by
+  rw [TRk]; rfl
+
+theorem rk_lt {O : Oracle} {P : Program} {d j : Nat} (h : j < d) : Rk O P d j = TRk O P j := by
+  funext T a b; simp [Rk, h]
+
 mutual
 /-- Values related at a type. -/
 inductive TR (O : Oracle) (P : Program) : Ty → Value → Value → Prop where
@@ -351,12 +451,13 @@ inductive TR (O : Oracle) (P : Program) : Ty → Value → Value → Prop where
       (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TRL O P Fs xs ys)
       (heq : anyEq (pSs P) = true → ys = xs) :
       TR O P (.ADTType s tps) (.ADTV c t xs) (.ADTV c t ys)
-  | fo {Ts : List Ty} {U : Ty} {f g : Value} (hTs : eqTys (pSs P) Ts = true)
-      (res : Int → List Value → Value → Value) (bnd : Int → List Value → Value → Int)
-      (hrel : ∀ n xs r, valTys (pCs P) (pSs P) Ts xs = true → apply O P true n f xs = .Ok r →
-        TR O P U r (res n xs r))
-      (hev : ∀ n xs r, valTys (pCs P) (pSs P) Ts xs = true → apply O P true n f xs = .Ok r →
-        ∀ m, bnd n xs r ≤ m → apply O P true m g xs = .Ok (res n xs r))
+  | fo {Ts : List Ty} {U : Ty} {f g : Value} (hlev : ∀ d, FOg O P (Rk O P d) d Ts U f g)
+      (res : Int → List Value → List Value → Value → Value)
+      (bnd : Int → List Value → List Value → Value → Int)
+      (hrel : ∀ n xs ys r, (∀ j, RelL (TRk O P j) Ts xs ys) → apply O P true n f xs = .Ok r →
+        TR O P U r (res n xs ys r))
+      (hev : ∀ n xs ys r, (∀ j, RelL (TRk O P j) Ts xs ys) → apply O P true n f xs = .Ok r →
+        ∀ m, bnd n xs ys r ≤ m → apply O P true m g ys = .Ok (res n xs ys r))
       (hf : ∃ ps b env, f = .ClosureV ps b env) (hg : ∃ ps b env, g = .ClosureV ps b env) :
       TR O P (.FunctionType Ts U) f g
   | set {T t : Ty} {xs ys : List Value} (h : TRE O P T xs ys) :
@@ -466,6 +567,51 @@ theorem tenv_bind {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : TEnv O P 
       exact tenv_cons h' x hab
     · cases hb
     · cases hb
+
+mutual
+/-- The typed relation is in the logical relation at every level. -/
+theorem tr_trk : ∀ {T : Ty} {a b : Value}, TR O P T a b → ∀ d, TRk O P d T a b
+  | _, _, _, .base h, d => by rw [trk_def]; exact .base h
+  | _, _, _, .tuple h, d => by rw [trk_def]; exact .tuple (trl_trk h d)
+  | _, _, _, .adt hF h heq, d => by rw [trk_def]; exact .adt hF (trl_trk h d) heq
+  | _, _, _, .fo hlev _ _ _ _ hf hg, d => by rw [trk_def]; exact .fo (hlev d) hf hg
+  | _, _, _, .set h, d => by rw [trk_def]; exact .set (tre_trk h d)
+  | _, _, _, .bag h, d => by rw [trk_def]; exact .bag (trb_trk h d)
+  | _, _, _, .map h hd, d => by
+    rw [trk_def]; exact .map (trm_trk h d) (by have := tr_trk hd d; rwa [trk_def] at this)
+  | _, _, _, .clo GT hGT σ Γ hb hdom hval, d => by
+    rw [trk_def]
+    exact .clo GT hGT σ Γ hb hdom fun x T a a' h1 h2 h3 => by
+      have := tr_trk (hval x T a a' h1 h2 h3) d; rwa [trk_def] at this
+
+theorem trl_trk : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys → ∀ d,
+    TRLg O P (Rk O P d) d Ts xs ys
+  | _, _, _, .nil, _ => .nil
+  | _, _, _, .cons h t, d => .cons (by have := tr_trk h d; rwa [trk_def] at this) (trl_trk t d)
+
+theorem tre_trk : ∀ {T : Ty} {xs ys : List Value}, TRE O P T xs ys → ∀ d,
+    TREg O P (Rk O P d) d T xs ys
+  | _, _, _, .nil, _ => .nil
+  | _, _, _, .cons h t, d => .cons (by have := tr_trk h d; rwa [trk_def] at this) (tre_trk t d)
+
+theorem trb_trk : ∀ {T : Ty} {xs ys : List BagEntry}, TRB O P T xs ys → ∀ d,
+    TRBg O P (Rk O P d) d T xs ys
+  | _, _, _, .nil, _ => .nil
+  | _, _, _, .cons h t, d => .cons (by have := tr_trk h d; rwa [trk_def] at this) (trb_trk t d)
+
+theorem trm_trk : ∀ {K V : Ty} {xs ys : List MapEntry}, TRM O P K V xs ys → ∀ d,
+    TRMg O P (Rk O P d) d K V xs ys
+  | _, _, _, _, .nil, _ => .nil
+  | _, _, _, _, .cons h hv t, d =>
+    .cons (by have := tr_trk h d; rwa [trk_def] at this)
+      (by have := tr_trk hv d; rwa [trk_def] at this) (trm_trk t d)
+end
+
+/-- Related lists of values are related at every level. -/
+theorem trl_relL : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys → ∀ j,
+    RelL (TRk O P j) Ts xs ys
+  | _, _, _, .nil, _ => trivial
+  | _, _, _, .cons h t, j => ⟨tr_trk h j, trl_relL t j⟩
 
 mutual
 /-- At the types of `eqTy`, related values are the same. -/
@@ -586,9 +732,8 @@ theorem tr_apply {Ts : List Ty} {U : Ty} {f g : Value} (hfg : TR O P (.FunctionT
   intro r hr
   cases hfg with
   | base h => simp [baseV] at h
-  | fo hTs res bnd hrel hev _ _ =>
-    rw [trl_eq hxy hTs]
-    exact ⟨_, _, hrel n xs r (trl_valTys hxy) hr, hev n xs r (trl_valTys hxy) hr⟩
+  | fo _ res bnd hrel hev _ _ =>
+    exact ⟨_, _, hrel n xs ys r (trl_relL hxy) hr, hev n xs ys r (trl_relL hxy) hr⟩
   | clo GT hGT σ Γ hb hdom hval =>
     rw [apply] at hr
     split at hr

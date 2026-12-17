@@ -111,23 +111,19 @@ theorem lamCode_tc_congr (hO : O.Sound) (hX : IsExt P) {GT : List (Id × List Ty
   unfold lamCode linkCode
   rw [if_pos ⟨hX, _, lamNorm_abase hO h1⟩, if_pos ⟨hX, _, lamNorm_abase hO h2⟩, arep_eq hs]
 
-theorem eqTys_ib : ∀ {Ts : List Ty}, (∀ T ∈ Ts, intOrBool T = true) → eqTys (pSs P) Ts = true
-  | [], _ => rfl
-  | T :: Ts, h => by
-    simp only [eqTys, Bool.and_eq_true]
-    have := h T (.head _)
-    exact ⟨by cases T <;> simp_all [intOrBool, eqTy], eqTys_ib fun U hU => h U (.tail _ hU)⟩
-
-theorem ibv_of_valTys : ∀ {Ts : List Ty} {xs : List Value}, (∀ T ∈ Ts, intOrBool T = true) →
-    valTys (pCs P) (pSs P) Ts xs = true → List.Forall₂ IBV Ts xs
-  | [], [], _, _ => .nil
-  | [], _ :: _, _, h => by simp [valTys] at h
-  | _ :: _, [], _, h => by simp [valTys] at h
-  | T :: Ts, x :: xs, hT, h => by
-    simp only [valTys, Bool.and_eq_true] at h
-    have := hT T (.head _)
-    refine .cons ?_ (ibv_of_valTys (fun U hU => hT U (.tail _ hU)) h.2)
-    cases T <;> simp_all [intOrBool] <;> cases x <;> simp_all [valTy, baseV, IBV]
+/-- At integer and Boolean types, values related at a level are the same integers and Booleans. -/
+theorem relL_ib {j : Nat} : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, intOrBool T = true) →
+    RelL (TRk O P j) Ts xs ys → ys = xs ∧ List.Forall₂ IBV Ts xs
+  | [], [], [], _, _ => ⟨rfl, .nil⟩
+  | [], _ :: _, _, _, h | [], [], _ :: _, _, h => by simp [RelL] at h
+  | _ :: _, [], _, _, h | _ :: _, _ :: _, [], _, h => by simp [RelL] at h
+  | T :: Ts, x :: xs, y :: ys, hT, ⟨h, t⟩ => by
+    have hT0 := hT T (.head _)
+    obtain ⟨rfl, ht⟩ := relL_ib (fun U hU => hT U (.tail _ hU)) t
+    rw [trk_def] at h
+    cases h with
+    | base hb => exact ⟨rfl, .cons (ibv_of_baseV hT0 hb) ht⟩
+    | _ => simp_all [intOrBool]
 
 open Classical in
 /-- Closures that eventually give the same integers or Booleans at integer and Boolean arguments
@@ -138,14 +134,21 @@ theorem tr_fo_ib {Ts : List Ty} {U : Ty} {f g : Value} (hTs : ∀ T ∈ Ts, intO
       ∃ N, ∀ m, N ≤ m → apply O P true m g xs = .Ok r)
     (hf : ∃ ps b env, f = .ClosureV ps b env) (hg : ∃ ps b env, g = .ClosureV ps b env) :
     TR O P (.FunctionType Ts U) f g :=
-  .fo (eqTys_ib hTs) (fun _ _ r => r)
-    (fun n xs r => if h : List.Forall₂ IBV Ts xs ∧ apply O P true n f xs = .Ok r then
-      Classical.choose (hag n xs r h.1 h.2) else 0)
-    (fun n xs r hv hr => .base (ibv_baseV (hF n xs r (ibv_of_valTys hTs hv) hr)))
-    (fun n xs r hv hr m hm => by
-      have h : List.Forall₂ IBV Ts xs ∧ apply O P true n f xs = .Ok r := ⟨ibv_of_valTys hTs hv, hr⟩
+  .fo (fun d j hj xs ys hxy n r hr => by
+      rw [rk_lt hj] at hxy ⊢
+      obtain ⟨hyx, hib⟩ := relL_ib hTs hxy
+      obtain ⟨N, hN⟩ := hag n xs r hib hr
+      refine ⟨N, r, ?_, fun m hm => by rw [hyx]; exact hN m hm⟩
+      rw [trk_def]; exact .base (ibv_baseV (hF n xs r hib hr)))
+    (fun _ _ _ r => r)
+    (fun n xs ys r => if h : (∀ j, RelL (TRk O P j) Ts xs ys) ∧ apply O P true n f xs = .Ok r then
+      Classical.choose (hag n xs r (relL_ib hTs (h.1 0)).2 h.2) else 0)
+    (fun n xs ys r hxy hr => .base (ibv_baseV (hF n xs r (relL_ib hTs (hxy 0)).2 hr)))
+    (fun n xs ys r hxy hr m hm => by
+      have h : (∀ j, RelL (TRk O P j) Ts xs ys) ∧ apply O P true n f xs = .Ok r := ⟨hxy, hr⟩
       simp only [dif_pos h] at hm
-      exact Classical.choose_spec (hag n xs r h.1 h.2) m hm)
+      rw [(relL_ib hTs (hxy 0)).1]
+      exact Classical.choose_spec (hag n xs r (relL_ib hTs (h.1 0)).2 h.2) m hm)
     hf hg
 
 /-- The environments that a term captures from bindings of `ExtCap` are of `TEnv` either way. -/
