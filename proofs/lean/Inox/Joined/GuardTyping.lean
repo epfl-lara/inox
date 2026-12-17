@@ -20,7 +20,7 @@ open Inox.Semantics Inox.Bridge Inox.Lowered
 
 set_option linter.unusedSectionVars false
 set_option linter.concreteInstances false
-variable [FunTyping] [FunCodes]
+variable [FunTyping]
 
 /-- A call of a function that the graph answers, at the value of a variable, is the answer at the
 value. -/
@@ -140,5 +140,68 @@ theorem hlow_lower {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss 
   refine ⟨lowerV cd K v, (vr_trV D hCf hr (vr_of_vk hk hvk)).trans hw, hv, fun env' => ?_⟩
   exact lower_typed hO hTW hTQ hM hRC hI (sizeOf v + 1) v (by omega)
     (sizeOf (env_types (Env.Env [] [])) + sizeOf Tin + 1) Tin T (.Env [] []) env' (by omega) ht hf'
+
+/-- The typing symbols of a link that the check accepts are guards of `GuardOk` in its graph, at
+the program of the query: the graph answers each by the typing of its type (`typing_graph`), and
+the lowerings of the values of that type are typed in the program (`hlow_lower`). -/
+theorem guardsOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {cd : Value → Int}
+    (hO : O.Sound) (hTW : O.TypingWF R.program) (hTQ : O.TypingWF (linkProgram R r L0))
+    (hlink : linkCheckAt R r L = true)
+    (hLrefs : L0.refinements R = L.refinements R)
+    (hLp0 : linkProgram R r L0 = linkProgram R r L)
+    (hFb0 : freeBodies R r L0 = freeBodies R r L)
+    (hRC : RefCtors R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) (L.refinements R)
+      (invLowFn R r L0) L.μ)
+    (hIL : InvLow cd O R.program (programWithR (dataOf r) (L.refinements R) r.equations
+      (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) (L.sig R).ctors
+      (invLowFn R r L0))
+    (env : Env) :
+    GuardsOk (appGraph cd O R L (codes cd) (dataOf r)) O (linkProgram R r L0) (dataOf r) (sigsR r)
+      env (L.tys.map (·.1)) := by
+  unfold linkCheckAt linkCheckWith qArms at hlink
+  rw [← hLp0, ← hFb0] at hlink
+  simp only [Bool.and_eq_true, List.all_eq_true] at hlink
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hdm⟩, -⟩, -⟩,
+    -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, ⟨-, -⟩⟩, -⟩, -⟩, -⟩, -⟩, ⟨-, htypc⟩⟩, -⟩ := hlink
+  have htys : ∀ t ∈ L.tys, tysCheck R r L t = true := by
+    have h := htypc
+    unfold typFnsCheck at h
+    simp only [Bool.and_eq_true, List.all_eq_true] at h
+    exact h.2.2
+  have hTQm : O.TypingWF (programWithR (dataOf r) (L.refinements R) r.equations
+      (freeDefs (freeSigs r) (freeBodies R r L0))) := by
+    rw [← hLrefs]; exact hTQ
+  intro s hs hc y A hp x
+  obtain ⟨⟨g0, k, T⟩, ht0⟩ : ∃ t, L.tys.find? (·.1 == s.name) = some t := by
+    rcases h' : L.tys.find? (·.1 == s.name) with _ | t
+    · simp only [List.contains_iff_mem, List.mem_map] at hc
+      obtain ⟨t, ht, he⟩ := hc
+      exact absurd (by simpa using he) (by simpa using List.find?_eq_none.mp h' t ht)
+    · exact ⟨t, h'⟩
+  have hm0 := List.mem_of_find?_eq_some ht0
+  have he0 : g0 = s.name := by simpa using List.find?_some ht0
+  subst he0
+  have hck := htys _ hm0
+  obtain ⟨-, hT, hυc, hmc, hcs0, hfp0, hlm0, hlc0, -, heq⟩ := tysCheck_spec hck
+  have hsf : s ∈ freeSigs r := by
+    rcases List.mem_append.mp hs with hs' | hs'
+    · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hs'
+      exact absurd rfl (heq e he)
+    · exact hs'
+  obtain ⟨A', hA', hf⟩ := tysCheck_field hck hsf rfl
+  rw [hp] at hA'
+  simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hA'
+  subst hA'
+  have hG := typing_graph (cd := cd) (O := O) (C := codes cd) (D := dataOf r) ht0
+    hT hυc hmc hcs0 hfp0 hlm0 hlc0
+  refine guardOk_typing hG ?_ env x
+  intro v v' hv w hw hwT
+  obtain ⟨u, hu1, hu2, hu3⟩ := hlow_lower (fns := R.funs) (is := R.interps) (eqm := _) hO hTW hTQm
+    hdm hRC hIL (codes_code cd) (codeFun_codes cd) (tysCheck_plain hck) hf v v' hv w hw hwT
+  refine ⟨u, hu1, hu2, fun env' => ?_⟩
+  show O.has_type (programWithR (dataOf r) (L0.refinements R) r.equations
+    (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) _ _ _ = true
+  rw [hLrefs]
+  exact hu3 env'
 
 end Inox.Joined
