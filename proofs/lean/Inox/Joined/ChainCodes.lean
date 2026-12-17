@@ -169,4 +169,18 @@ theorem csame_apply (hO : O.Sound) {Ts : List Ty} {U : Ty} {f g : Value}
   obtain ⟨m', c, hc, hbc⟩ := (csame_apply_args hO (csame_self hf).2 hg).1 m b hb
   exact ⟨m', c, hc, .trans hab hbc⟩
 
+/-- Closures of a type-checked lambda in environments related both ways, each related to itself,
+are one step of a class at their type: four instances of `TR.clo`. -/
+theorem cstep_clo {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) (σ : List (Id × Ty))
+    {Γ : List (Id × Ty)} {U : Ty} {ps : List Param} {b : Expr} {tys : List TypeBinding}
+    {vs1 vs2 : List Binding}
+    (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
+      ((param_types ps).map (Inox.Local.tsubst fun x => σ.lookup x)) ++ Γ) b = some U)
+    (h12 : TEnv O P Γ vs1 vs2) (h21 : TEnv O P Γ vs2 vs1) (h11 : TEnv O P Γ vs1 vs1)
+    (h22 : TEnv O P Γ vs2 vs2) :
+    CStep O P (.FunctionType ((param_types ps).map (Inox.Local.tsubst fun x => σ.lookup x)) U)
+      (.ClosureV ps b (.Env tys vs1)) (.ClosureV ps b (.Env tys vs2)) :=
+  ⟨.clo GT hGT σ Γ hb h12.1 h12.2.1 h12.2.2, .clo GT hGT σ Γ hb h21.1 h21.2.1 h21.2.2,
+    .clo GT hGT σ Γ hb h11.1 h11.2.1 h11.2.2, .clo GT hGT σ Γ hb h22.1 h22.2.1 h22.2.2⟩
+
 end Inox.Joined
