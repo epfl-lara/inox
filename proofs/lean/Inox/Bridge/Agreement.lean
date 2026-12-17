@@ -1153,6 +1153,81 @@ private theorem ev_mapUpdated (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D 
 
 end EvCases
 
+/-- What binding `x` in `env` gives to the variables. -/
+theorem lookup_env_bind (env : Env) (x : Id) (w : Value) (y : Id) :
+    lookup_var (env_vars (env_bind env x w)) y =
+      if y = x then .Ok w else lookup_var (env_vars env) y := by
+  cases env; simp only [env_bind, env_vars, lookup_var]
+  by_cases h : y = x <;> simp [h]
+
+/-- Binding a variable to a value of its type keeps the variables of their types. -/
+theorem envTy_bind {Γ : List (Id × Ty)} {env : Env} {x : Id} {T : Ty} {w : Value}
+    (hE : EnvTy D Γ env) (hwT : HasV D w T) : EnvTy D ((x, T) :: Γ) (env_bind env x w) := by
+  intro y Y hy u hu
+  rw [lookup_env_bind] at hu
+  by_cases h : y = x
+  · subst h; simp at hy hu; subst hy; subst hu; exact hwT
+  · simp [List.lookup, beq_false_of_ne h, h] at hy hu; exact hE y Y hy u hu
+
+/-- The term of a `let` is that of its body in the model that interprets the constant of its
+variable as the value of the term of its value. -/
+theorem eval_tr_let {Γ : List (Id × Ty)} {x : Id} {a b : Expr} {T U : Ty} (hu : Unreserved (nm x))
+    (ha : HasTy D S Γ a T) (hb : HasTy D S ((x, T) :: Γ) b U) (M : SmtModel) :
+    __smtx_model_eval M (tr D S Γ (.Let x a b)) =
+      __smtx_model_eval (setConsts M (bindingValues M [(nm x, trT D T, tr D S Γ a)]))
+        (tr D S ((x, T) :: Γ) b) := by
+  simp only [tr, tyE_eq ha]
+  exact eval_subst (fun e he => by
+    simp only [List.mem_singleton] at he; subst he; exact ⟨hu, plainHead_tr ha⟩) M _ (noBinder_tr hb)
+
+/-- The model of the body of a `let`: interpreting the constant of its variable as the value of
+its value keeps the model well-formed, the calls agreeing with it, and makes the variables of the
+body agree with it. -/
+theorem letIn_model (hS : SigOk D S) {Γ : List (Id × Ty)} {x : Id} {a : Expr} {T : Ty}
+    {env : Env} {w : Value} {n : Int} {M : SmtModel} (hx : ∀ s ∈ S, x ≠ s.name)
+    (hwT : HasV D w T) (hwf : model_wf M) (hc : CallsOk G O P D S n M) (hV : VarsOk D Γ env M)
+    (hwM : __smtx_model_eval M (tr D S Γ a) = trV D w) :
+    model_wf (setConsts M (bindingValues M [(nm x, trT D T, tr D S Γ a)])) ∧
+      CallsOk G O P D S n (setConsts M (bindingValues M [(nm x, trT D T, tr D S Γ a)])) ∧
+      VarsOk D ((x, T) :: Γ) (env_bind env x w)
+        (setConsts M (bindingValues M [(nm x, trT D T, tr D S Γ a)])) := by
+  have hbind : ∀ s Y, bindingOf (bindingValues M [(nm x, trT D T, tr D S Γ a)]) s Y =
+      if nm x = s ∧ trT D T = Y then some (nm x, trT D T, trV D w) else none := by
+    intro s Y
+    rw [bindingOf_bindingValues]
+    simp only [bindingOf, List.find?_cons, List.find?_nil]
+    by_cases h1 : nm x = s
+    · subst h1
+      by_cases h2 : trT D T = Y
+      · subst h2; simp [hwM]
+      · simp [beq_false_of_ne h2, h2]
+    · simp [beq_false_of_ne h1, h1]
+  refine ⟨?_, ?_, ?_⟩
+  · refine wf_setConsts hwf (fun e he => ?_)
+    simp only [bindingValues, List.map_cons, List.map_nil, List.mem_singleton] at he
+    subst he
+    rw [hwM]
+    exact typed_trV hS.data M (nm x) hwT
+  · refine CallsOk.of_same (fun s hs ws => ?_) hc
+    rw [applyAll_setConsts]
+    have hne : ¬ (nm x = nm s.name ∧ trT D T = (s.toDef D).ty) :=
+      fun h => hx s hs (nm_inj h.1)
+    simp only [__smtx_model_eval, lookup_setConsts, hbind, hne, ↓reduceIte]
+  · intro y Y hy u hu
+    rw [lookup_env_bind] at hu
+    by_cases h : y = x
+    · subst h
+      simp at hy hu
+      subst hy; subst hu
+      simp [__smtx_model_eval, lookup_setConsts, hbind]
+    · simp [List.lookup, beq_false_of_ne h, h] at hy hu
+      have hne : ¬ (nm x = nm y ∧ trT D T = trT D Y) := fun h' => h (nm_inj h'.1).symm
+      have h0 := hV y Y hy u hu
+      simp only [__smtx_model_eval] at h0 ⊢
+      rw [lookup_setConsts, hbind]
+      simp only [hne, ↓reduceIte]
+      exact h0
+
 /-- The agreement: on the fragment, a value of an expression is of its type, and is the value of
 its term in every well-formed model where the calls and the variables agree. -/
 theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
@@ -1389,6 +1464,17 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     · rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
       obtain ⟨hv, hM⟩ := ihb env v hE he
       exact ⟨hv, fun M hw hc hV => by simp only [tr]; exact hM M hw hc hV⟩
+  | @letIn Γ x a b T U hx hu ha hb iha ihb =>
+    intro env v hE he
+    rw [fevalA] at he
+    ok_split he
+    rename_i w hw
+    obtain ⟨hwT, hwM⟩ := iha env w hE hw
+    obtain ⟨hv, hM⟩ := ihb (env_bind env x w) v (envTy_bind hE hwT) he
+    refine ⟨hv, fun M hwf hc hV => ?_⟩
+    obtain ⟨hwf', hc', hV'⟩ := letIn_model hS hx hwT hwf hc hV (hwM M hwf hc hV)
+    rw [eval_tr_let hu ha hb]
+    exact hM _ hwf' hc' hV'
   | assumeAll _ _ _ _ ihb =>
     intro env v hE he
     obtain ⟨hv, hM⟩ := ihb env v hE (Inox.FMono.feval_propAssume_body he)

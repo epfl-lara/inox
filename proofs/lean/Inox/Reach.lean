@@ -153,6 +153,297 @@ theorem reaches_spine {w : SmtTerm → SmtTerm} {K : List (SmtTerm × Bool)} {c 
       · exact Or.inr (Or.inr ⟨a, .head _, h⟩)
     · exact Or.inr (Or.inr ⟨u, .tail _ hu, h⟩)
 
+/-- A term whose substitution is a call is one: substitution keeps the head of an application that
+is not a constant. -/
+theorem isCall_substSmt {σ : List (native_String × SmtType × SmtTerm)} (f : SmtTerm)
+    (h : isCall (substSmt σ f) = true) : isCall f = true := by
+  cases f
+  case Apply g b => simp only [substSmt, isCall] at h ⊢; exact isCall_substSmt g h
+  case UConst => rfl
+  all_goals simp [substSmt, isCall] at h
+termination_by structural f
+
+/-- A call reached in a term that is not the function of an application is reached in it. -/
+theorem reachesW_top {w : SmtTerm → SmtTerm} {K : List (SmtTerm × Bool)} {c : SmtTerm}
+    {top : Bool} (t : SmtTerm) (h : reachesW w K c top t = true) : reachesW w K c true t = true := by
+  cases t
+  case Apply f a =>
+    simp only [reachesW, Bool.or_eq_true, Bool.and_eq_true] at h ⊢
+    rcases h with (⟨⟨_, hc⟩, he⟩ | h) | h
+    · exact Or.inl (Or.inl ⟨⟨trivial, hc⟩, he⟩)
+    · exact Or.inl (Or.inr h)
+    · exact Or.inr h
+  all_goals simpa only [reachesW] using h
+
+/-- A call reached in a substituted term, where none is reached in the terms that are
+substituted, is reached in the term, seen through the substitution. -/
+theorem reachesW_substSmt {w : SmtTerm → SmtTerm} {K : List (SmtTerm × Bool)} {c : SmtTerm}
+    {σ : List (native_String × SmtType × SmtTerm)}
+    (hσ : ∀ e ∈ σ, reachesW w K c true e.2.2 = false) (t : SmtTerm) :
+    ∀ top, reachesW w K c top (substSmt σ t) = true →
+      reachesW (fun u => w (substSmt σ u)) K c top t = true := by
+  cases t
+  case UConst s T =>
+    intro top h
+    simp only [substSmt, substConst] at h
+    split at h
+    · rename_i e he
+      have := hσ e (List.mem_of_find?_eq_some he)
+      rw [reachesW_top _ h] at this
+      cases this
+    · simp [reachesW] at h
+  case Apply f a =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h ⊢
+    rcases h with (⟨⟨ht, hc⟩, he⟩ | h) | h
+    · exact Or.inl (Or.inl ⟨⟨ht, isCall_substSmt f hc⟩, decide_eq_true he⟩)
+    · exact Or.inl (Or.inr (reachesW_substSmt hσ f _ h))
+    · exact Or.inr (reachesW_substSmt hσ a _ h)
+  case ite x a b =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true, Bool.and_eq_true] at h ⊢
+    exact h.imp (Or.imp (Or.imp (reachesW_substSmt hσ x _) (And.imp id (reachesW_substSmt hσ a _))) (And.imp id (reachesW_substSmt hσ b _))) (And.imp (reachesW_substSmt hσ a _) (reachesW_substSmt hσ b _))
+  case and x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true, Bool.and_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (And.imp id (reachesW_substSmt hσ y _))
+  case or x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true, Bool.and_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (And.imp id (reachesW_substSmt hσ y _))
+  case imp x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true, Bool.and_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (And.imp id (reachesW_substSmt hσ y _))
+  case not x =>
+    intro top h
+    simp only [substSmt, reachesW] at h ⊢
+    exact (reachesW_substSmt hσ x _) h
+  case uneg x =>
+    intro top h
+    simp only [substSmt, reachesW] at h ⊢
+    exact (reachesW_substSmt hσ x _) h
+  case eq x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case plus x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case neg x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case mult x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case div x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case qdiv x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case mod x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case lt x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case gt x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case leq x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case geq x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case bvneg x =>
+    intro top h
+    simp only [substSmt, reachesW] at h ⊢
+    exact (reachesW_substSmt hσ x _) h
+  case bvnot x =>
+    intro top h
+    simp only [substSmt, reachesW] at h ⊢
+    exact (reachesW_substSmt hσ x _) h
+  case bvadd x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case bvsub x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case bvmul x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case bvudiv x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case bvurem x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case bvult x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case bvugt x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case bvule x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case bvuge x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case bvsdiv x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case bvsrem x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case bvsmod x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case bvslt x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case bvsgt x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case bvsle x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case bvsge x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case bvand x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case bvor x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case bvxor x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case bvshl x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case bvashr x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case bvlshr x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case extract _ _ x =>
+    intro top h
+    simp only [substSmt, reachesW] at h ⊢
+    exact (reachesW_substSmt hσ x _) h
+  case zero_extend _ x =>
+    intro top h
+    simp only [substSmt, reachesW] at h ⊢
+    exact (reachesW_substSmt hσ x _) h
+  case sign_extend _ x =>
+    intro top h
+    simp only [substSmt, reachesW] at h ⊢
+    exact (reachesW_substSmt hσ x _) h
+  case ubv_to_int x =>
+    intro top h
+    simp only [substSmt, reachesW] at h ⊢
+    exact (reachesW_substSmt hσ x _) h
+  case sbv_to_int x =>
+    intro top h
+    simp only [substSmt, reachesW] at h ⊢
+    exact (reachesW_substSmt hσ x _) h
+  case int_to_bv _ x =>
+    intro top h
+    simp only [substSmt, reachesW] at h ⊢
+    exact (reachesW_substSmt hσ x _) h
+  case str_len x =>
+    intro top h
+    simp only [substSmt, reachesW] at h ⊢
+    exact (reachesW_substSmt hσ x _) h
+  case str_concat x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case str_substr x y z =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (Or.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)) (reachesW_substSmt hσ z _)
+  case set_singleton x =>
+    intro top h
+    simp only [substSmt, reachesW] at h ⊢
+    exact (reachesW_substSmt hσ x _) h
+  case set_union x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case set_inter x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case set_minus x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case set_member x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case set_subset x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case select x y =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)
+  case store x y z =>
+    intro top h
+    simp only [substSmt, reachesW, Bool.or_eq_true] at h ⊢
+    exact h.imp (Or.imp (reachesW_substSmt hσ x _) (reachesW_substSmt hσ y _)) (reachesW_substSmt hσ z _)
+  all_goals intro top h; simp [substSmt, reachesW] at h
+termination_by structural t
+
+/-- `spine` commutes with substitution. -/
+private theorem substSmt_spine' (σ : List (native_String × SmtType × SmtTerm)) :
+    ∀ (us : List SmtTerm) (f : SmtTerm),
+      substSmt σ (spine f us) = spine (substSmt σ f) (us.map (substSmt σ))
+  | [], _ => rfl
+  | a :: as, f => by
+    simp only [spine, List.map_cons]
+    rw [substSmt_spine' σ as]
+    rfl
+
 /-- `w` keeps the terms without binders without binders. -/
 def BinderFree (w : SmtTerm → SmtTerm) : Prop := ∀ t, noBinder t = true → noBinder (w t) = true
 
@@ -1540,6 +1831,42 @@ private theorem reach_sel {n : Int} {Γ : List (Id × Ty)} {a : Expr} {x : Id} {
   simp [tr, hx, reachesW, isCall] at hr
   exact ih env _ hE hy M hw hc hV N w hN hT K hK c hr
 
+/-- The case of a `let` of `called_of_reachesW`: a call reached in the value is reached by it,
+and one reached in the body is reached by it through the substitution of the value. -/
+private theorem reach_let (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+    {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {x : Id} {a b : Expr} {T U : Ty}
+    (hx : ∀ s ∈ S, x ≠ s.name) (hu : Unreserved (nm x)) (ha : HasTy D S Γ a T)
+    (hb : HasTy D S ((x, T) :: Γ) b U)
+    (iha : Reach G O P D S n Γ a) (ihb : Reach G O P D S n ((x, T) :: Γ) b) :
+    Reach G O P D S n Γ (.Let x a b) := by
+  intro env v hE he M hw hc hV N w hN hT K hK c hr
+  rw [fevalA] at he
+  ok_split he
+  rename_i u hu'
+  by_cases hra : reachesW w K c true (tr D S Γ a) = true
+  · exact iha env u hE hu' M hw hc hV N w hN hT K hK c hra
+  obtain ⟨huT, huM⟩ := ev hO hty hS hPD hct ha env u hE hu'
+  obtain ⟨hw', hc', hV'⟩ := letIn_model hS hx huT hw hc hV (huM M hw hc hV)
+  have hT' : Through D S ((x, T) :: Γ) (fun t => w (substSmt [(nm x, trT D T, tr D S Γ a)] t)) N
+      (setConsts M (bindingValues M [(nm x, trT D T, tr D S Γ a)])) := by
+    intro e U' he'
+    have h1 := hT _ _ (HasTy.letIn hx hu ha he')
+    rw [eval_tr_let hu ha he'] at h1
+    simp only [tr, tyE_eq ha] at h1
+    exact h1
+  simp only [tr, tyE_eq ha] at hr
+  have hr' := reachesW_substSmt (fun e he => by
+    simp only [List.mem_singleton] at he; subst he; simpa using hra) _ true hr
+  obtain ⟨s, hs, us, vs, hcs, hus, hvs, hres⟩ :=
+    ihb (env_bind env x u) v (envTy_bind hE huT) he _ hw' hc' hV' N _ hN hT' K hK _ hr'
+  refine ⟨s, hs, us.map (substSmt [(nm x, trT D T, tr D S Γ a)]), vs, ?_, ?_, hvs, hres⟩
+  · rw [hcs]
+    show w (substSmt _ _) = _
+    rw [substSmt_spine']
+    have hne : (nm x == nm s.name) = false := beq_false_of_ne (fun h => hx s hs (nm_inj h))
+    simp [substSmt, substConst, hne]
+  · rw [List.map_map]; exact hus
+
 /-- The calls that evaluation goes through have values: where an expression of the fragment has a
 value in the models where the calls and the variables agree, each call that its term reaches,
 through `w` and under literals that have their values in a model where the terms have through `w`
@@ -1667,6 +1994,7 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
   | assume _ _ _ ihb => exact reach_assume ihb
   | assumeAll _ _ _ _ ihb => exact reach_assumeAll ihb
   | assumeAlls _ _ _ _ _ _ ihb => exact reach_assumeAlls ihb
+  | letIn hx hu ha hb iha ihb => exact reach_let hO hty hS hPD hct hx hu ha hb iha ihb
   | adt hk hl _ ih => exact reach_adt hk hl ih
   | tuple hTT hl hes ih => exact reach_tuple hTT hl hes ih
   | tupSel hta _ _ ih => exact reach_tupSel hS hta ih
@@ -2719,6 +3047,9 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   | assume htp _ ihp ihb => exact assumed_assume hO hty hS hPD hct htp ihp ihb
   | assumeAll hB hq _ _ ihb => exact assumed_assumeAll hO hB hq ihb
   | assumeAlls hne hB hn hq _ _ ihb => exact assumed_assumeAlls hO hne hB hn hq ihb
+  | letIn =>
+    intro env v hE he M hw hc hV N w hN hT K hK φ hr
+    simp [assumesW] at hr
   | adt _ hl _ ih => exact assumed_adt hl ih
   | tuple _ hl _ ih => exact assumed_tuple hl ih
   | isCons _ _ ih => exact assumed_isCons ih
