@@ -850,4 +850,71 @@ theorem typed_iff_unfold {P : Program} {K : Id → Option Id} {C : Codes} {env :
 
 end Fold
 
+/-! ## Folding the typing of lowered values from the typings of their parts
+
+The typing clause of a type holds of a lowered value where the typing clauses of its parts hold of
+its parts: their values of the input, which `TypingOf` gives, make one of the whole. This is how the
+meaning of a typing clause gives the clause back in the intended model (`typingG`), without a
+value of the input given beforehand. -/
+
+/-- `TypingOf` of each component, at its kind and its type. -/
+def TypingOfL (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (env : Env) :
+    List LK → List Ty → List Value → Prop
+  | [], [], [] => True
+  | k :: ks, T :: Ts, v' :: vs' => TypingOf O P K C env k T v' ∧ TypingOfL O P K C env ks Ts vs'
+  | _, _, _ => False
+
+theorem lTypedL_of_typingOfL {P : Program} {K : Id → Option Id} {C : Codes} {env : Env} :
+    ∀ {ks : List LK} {Ts : List Ty} {vs' : List Value}, TypingOfL O P K C env ks Ts vs' →
+      ∃ vs, LTypedL O P K C env ks Ts vs vs'
+  | [], [], [], _ => ⟨[], trivial⟩
+  | _ :: _, _ :: _, _ :: _, ⟨⟨v, hv⟩, hs⟩ =>
+    let ⟨vs, hvs⟩ := lTypedL_of_typingOfL hs
+    ⟨v :: vs, hv, hvs⟩
+  | [], _ :: _, _, h | [], [], _ :: _, h | _ :: _, [], _, h | _ :: _, _ :: _, [], h => by
+    simp [TypingOfL] at h
+
+theorem vks_of_lTypedL {P : Program} {K : Id → Option Id} {C : Codes} {env : Env} :
+    ∀ {ks : List LK} {Ts : List Ty} {vs vs' : List Value}, LTypedL O P K C env ks Ts vs vs' →
+      VKs K C ks vs vs'
+  | [], [], [], [], _ => trivial
+  | _ :: _, _ :: _, _ :: _, _ :: _, ⟨h, hs⟩ => ⟨h.2, vks_of_lTypedL hs⟩
+  | [], _ :: _, _, _, h | [], [], _ :: _, _, h | [], [], [], _ :: _, h
+  | _ :: _, [], _, _, h | _ :: _, _ :: _, [], _, h | _ :: _, _ :: _, _ :: _, [], h => by
+    simp [LTypedL] at h
+
+section LFold
+include hO hTW
+
+/-- The typing clause of a tuple type holds of a lowered tuple whose components are of the
+types of the components, at their kinds. -/
+theorem typingOf_tuple {P : Program} {K : Id → Option Id} {C : Codes} {env : Env}
+    {ks : List LK} {Ts : List Ty} {vs' : List Value} (h : TypingOfL O P K C env ks Ts vs') :
+    TypingOf O P K C env (.tuple ks) (.TupleType Ts) (.TupleV vs') := by
+  obtain ⟨vs, hvs⟩ := lTypedL_of_typingOfL h
+  refine ⟨.TupleV vs, typed_fold hO hTW (by simpa [VK] using vks_of_lTypedL hvs) ?_⟩
+  refine ⟨vs, vs', rfl, rfl, ?_⟩
+  simpa [LK.comps] using hvs
+
+/-- The typing clause of a refinement holds of a lowered value whose base typing holds at a value
+of the input where the predicate holds. -/
+theorem typingOf_ref {P : Program} {K : Id → Option Id} {C : Codes} {env : Env} {k : LK}
+    {x : Id} {U : Ty} {p : Expr} {v v' : Value} (h : LTyped O P K C env k U v v')
+    (hp : O.holds P (env_bind env x v) p = true) :
+    TypingOf O P K C env k (.RefinementType x U p) v' :=
+  ⟨v, typed_fold hO hTW h.2 ⟨h, hp⟩⟩
+
+/-- The typing clause of a set type holds of a lowered set, at a kind of sets related member by
+member, whose elements are of the type of its elements, where the values of the input that they
+are the lowerings of are distinct. -/
+theorem typingOf_mset {P : Program} {K : Id → Option Id} {C : Codes} {env : Env} {e : EK}
+    {u : Ty} {b' : Ty} {xs xs' : List Value}
+    (hm : Pm (LTyped O P K C env e.lk u) xs xs') (hve : Pm (VE K C e) xs xs')
+    (hd : ∃ fuel, distinct_values O P fuel xs = .Ok true) :
+    TypingOf O P K C env (.mset e) (.SetType u) (.SetV b' xs') := by
+  refine ⟨.SetV (O.resolve (env_types env) u) xs, typed_fold hO hTW (by simpa [VK, MS] using hve) ?_⟩
+  exact ⟨e, _, xs, b', xs', .inr rfl, rfl, rfl, rfl, hd, hm⟩
+
+end LFold
+
 end Inox.Lowered
