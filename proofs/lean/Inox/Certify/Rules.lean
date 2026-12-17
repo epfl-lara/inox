@@ -3,6 +3,8 @@ import Inox.Rules.Theorem
 import Inox.Rules.Typed
 import Inox.Rules.LamExtract
 import Inox.Rules.Complete
+import Inox.Rules.CompleteMemo
+import Inox.Rules.CoverOnce
 import Inox.Rules.CycleBlock
 import Inox.Rules.EqLawsCheck
 import Inox.Rules.BodyLam
@@ -39,6 +41,18 @@ intended model (`Inox.Rules.no_agreeing_model_of_rulesI`). -/
 def rulesICheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   (L.refinements R).isEmpty && Inox.Rules.intendedCheck r && witFlag R r L &&
     (r.skolems.isEmpty || Inox.Justified.cxCheck R r L) && r.facts.all (Inox.Rules.coveredI r)
+
+/-- `rulesICheck`, reading the certificate once rather than once for each fact. -/
+def rulesICheckOnce (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+  (L.refinements R).isEmpty && Inox.Rules.intendedCheck r && witFlag R r L &&
+    (r.skolems.isEmpty || Inox.Justified.cxCheck R r L) &&
+    (let c := Inox.Rules.coverIX r []
+     r.facts.all fun t => c.covers r t)
+
+@[csimp] theorem rulesICheck_eq_once : @rulesICheck = @rulesICheckOnce := by
+  funext R r L
+  simp only [rulesICheck, rulesICheckOnce, Inox.Rules.coverIX_covers]
+  rfl
 
 theorem rulesICheck_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     rulesICheck { R with interps := is } r L = rulesICheck R r L := by
@@ -345,6 +359,56 @@ def rulesITSetCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   Inox.Rules.intendedCheck r && witFlag R r L &&
     (r.skolems.isEmpty || Inox.Justified.cxCheck R r L) &&
     r.facts.all (coveredITExtSet R r L)
+
+/-- `coveredITExt`, given what `coveredITX` reads from the certificate (`c`), whether its
+signatures are first-order (`fo`) and `eqIdsOf r` (`ids`). -/
+def coveredITExtWith (c : Inox.Rules.CoverIT) (fo : Bool) (ids : List Id) (r : TermSteps)
+    (Rf : List Refinement) (typed : Bool) (t : Term) : Bool :=
+  c.covers r t ||
+  Inox.Rules.extraRulesB r t ||
+  (fo && (Inox.Rules.bodyInstNI r Rf typed t || Inox.Rules.enablesEqB r t)) ||
+  Inox.Rules.openJunctionB r t ||
+  Inox.Rules.equalityI r ids t
+
+theorem coveredITExtWith_eq (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef)
+    (typed : Bool) (Ra : List AppRef) (t : Term) :
+    coveredITExtWith (Inox.Rules.coverITX r Rf Rr typed Ra []) (noFunSigsCheck (dataOf r) (sigsR r))
+      (eqIdsOf r) r Rf typed t = coveredITExt r Rf Rr typed Ra t := by
+  simp only [coveredITExtWith, Inox.Rules.coverITX_covers, coveredITExt, Inox.Rules.coveredIT]
+
+/-- `rulesITCheck`, reading the certificate once rather than once for each fact. -/
+def rulesITCheckOnce (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+  Inox.Rules.intendedCheck r && witFlag R r L &&
+    (r.skolems.isEmpty || Inox.Justified.cxCheck R r L) &&
+    (let Rf := L.refinements R
+     let typed := L.fnT.isEmpty
+     let c := Inox.Rules.coverITX r Rf (resultRefsOf R r L) typed (appRefsOf R r L) []
+     let fo := noFunSigsCheck (dataOf r) (sigsR r)
+     let ids := eqIdsOf r
+     r.facts.all fun t => coveredITExtWith c fo ids r Rf typed t)
+
+@[csimp] theorem rulesITCheck_eq_once : @rulesITCheck = @rulesITCheckOnce := by
+  funext R r L
+  simp only [rulesITCheck, rulesITCheckOnce, coveredITExtWith_eq]
+
+/-- `rulesITSetCheck`, reading the certificate once rather than once for each fact. -/
+def rulesITSetCheckOnce (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+  Inox.Rules.intendedCheck r && witFlag R r L &&
+    (r.skolems.isEmpty || Inox.Justified.cxCheck R r L) &&
+    (let Rf := L.refinements R
+     let typed := L.fnT.isEmpty
+     let c := Inox.Rules.coverITX r Rf (resultRefsOf R r L) typed (appRefsOf R r L) []
+     let fo := noFunSigsCheck (dataOf r) (sigsR r)
+     let ids := eqIdsOf r
+     let nzs := Inox.SetTypings.nestZsOf
+       (setNestQs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L)
+     r.facts.all fun t =>
+       Inox.SetTypings.setJustCoveredN r nzs (fun t => coveredITExtWith c fo ids r Rf typed t) t)
+
+@[csimp] theorem rulesITSetCheck_eq_once : @rulesITSetCheck = @rulesITSetCheckOnce := by
+  funext R r L
+  simp only [rulesITSetCheck, rulesITSetCheckOnce, coveredITExtWith_eq]
+  rfl
 
 theorem rulesITCheck_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
     (L : Link) :
@@ -1053,6 +1117,36 @@ def rulesITLamCheck (R : InputRead) (r : TermSteps) (L : Link) (withUnfold : Boo
   Inox.Rules.intendedCheck r && witFlag R r L &&
     (r.skolems.isEmpty || Inox.Justified.cxCheck R r L) &&
     r.facts.all (coveredITExtLam R r L withUnfold)
+
+/-- `rulesITLamCheck`, reading the certificate once rather than once for each fact. -/
+def rulesITLamCheckOnce (R : InputRead) (r : TermSteps) (L : Link) (withUnfold : Bool) : Bool :=
+  Inox.Rules.intendedCheck r && witFlag R r L &&
+    (r.skolems.isEmpty || Inox.Justified.cxCheck R r L) &&
+    (let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+     let sites := Inox.Rules.sitesOfLams0 Γ r
+     let bodyCs := Inox.Rules.bodyCapSites0 r
+     let nzs := Inox.SetTypings.nestZsOf (setNestQs R Γ L)
+     let Rf := L.refinements R
+     let typed := L.fnT.isEmpty
+     let c := Inox.Rules.coverITX r Rf (resultRefsOf R r L) typed (appRefsOf R r L) []
+     let fo := noFunSigsCheck (dataOf r) (sigsR r)
+     let ids := eqIdsOf r
+     r.facts.all fun t =>
+       Inox.SetTypings.setJustCoveredN r nzs
+         (fun t =>
+           coveredITExtWith c fo ids r Rf typed t ||
+           Inox.Rules.extraRulesSitesB r (dataOf r) sites t ||
+           (if withUnfold then
+              Inox.Rules.lamI r (dataOf r) (sigsR r) sites t ||
+              Inox.Rules.lamCapI r (dataOf r) (sigsR r) bodyCs t
+            else
+              lamINoUnfold r (dataOf r) (sigsR r) sites t ||
+              lamCapINoUnfold r (dataOf r) (sigsR r) bodyCs t)) t)
+
+@[csimp] theorem rulesITLamCheck_eq_once : @rulesITLamCheck = @rulesITLamCheckOnce := by
+  funext R r L withUnfold
+  simp only [rulesITLamCheck, rulesITLamCheckOnce, coveredITExtWith_eq]
+  rfl
 
 private theorem list_any_congr₂' {α : Type _} {f g : α → Bool} :
     ∀ {xs ys : List α}, List.Forall₂ (fun a b => f a = g b) xs ys → xs.any f = ys.any g
