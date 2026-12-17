@@ -46,17 +46,20 @@ def typedVarClauses (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (Tv : 
 
 variable [FunTyping] [FunCodes]
 
-/-- The graph interprets each typing symbol `(g, k, T)` of `tys` by `typingGS` of `T` at `k`. -/
+/-- The graph interprets each typing symbol `g` of `tys` by `typingGS` of the type `T` at the kind
+`k` of its first entry `(g, k, T)`. -/
 def TysGraph (G : Graph) (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id)
     (C : Codes) (tys : List (Id × LK × Ty)) : Prop :=
-  ∀ t ∈ tys, G t.1 = some (typingGS D O Ps K C (.Env [] []) t.2.1 t.2.2)
+  ∀ g g0 k T, tys.find? (·.1 == g) = some (g0, k, T) →
+    G g = some (typingGS D O Ps K C (.Env [] []) k T)
 
 /-- Each variable `x` that `Tv` types by the typing symbol `g` has a value in `env`, of its type
 in `Γ`, which is the lowering of a value of the type `T` of `g` in `tys`. -/
 def TypedVars (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes)
     (Γ : List (Id × Ty)) (env : Env) (tys : List (Id × LK × Ty)) (Tv : List (Id × Id)) : Prop :=
   ∀ xg ∈ Tv, ∀ A, Γ.lookup xg.1 = some A → ∃ w, lookup_var (env_vars env) xg.1 = .Ok w ∧
-    HasV D w A ∧ ∃ k T, (xg.2, k, T) ∈ tys ∧ TypingOf O Ps K C (.Env [] []) k T w
+    HasV D w A ∧ ∃ g0 k T, tys.find? (·.1 == xg.2) = some (g0, k, T) ∧
+      TypingOf O Ps K C (.Env [] []) k T w
 
 section Sound
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
@@ -85,9 +88,8 @@ theorem typedVarClauses_hold {Ps : Program} {K : Id → Option Id} {C : Codes}
         subst hBA
         have hsS := List.mem_of_find?_eq_some hs
         have hname : s.name = xg.2 := by simpa using List.find?_some hs
-        obtain ⟨w, hw, hwA, k, T, hT, hty⟩ := hV xg hxg B hA
-        have hGg := hG _ hT
-        simp only at hGg
+        obtain ⟨w, hw, hwA, g0, k, T, hT, hty⟩ := hV xg hxg B hA
+        have hGg := hG _ _ _ _ hT
         rw [← hname] at hGg
         obtain ⟨v, hv⟩ := hty
         have hcall : fcall G O P 1 s.name [] [] [w] = .Ok (.BoolV true) := by
