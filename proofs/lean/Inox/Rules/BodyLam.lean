@@ -252,7 +252,16 @@ theorem lamCapI_skel_eq (r : TermSteps) (D : List Data) (S : List Sig)
     unfold lamEqIntCapB lamEqIntCapBP
     dsimp only
     simp only [hany]
-  simp only [lamCapI, hunfold, hfails, heqExt, heqInt, hne]
+  have hasm : lamAssumesB r D S (cs1.map (·.site)) t =
+      lamAssumesB r D S (cs2.map (·.site)) t := by
+    unfold lamAssumesB
+    dsimp only
+    split <;> try rfl
+    congr 1
+    simp only [List.any_map]
+    exact list_any_congr₂ (hrel.imp fun {a b} ⟨hg, hc, heq, _⟩ => by
+      simp [lamAssumesSiteB, hg, hc, heq])
+  simp only [lamCapI, hunfold, hfails, heqExt, heqInt, hne, hasm]
 
 theorem bodyCapSites_skel_for₂ (Γ : List (Id × Ty)) :
     ∀ {specs : List BodyLamSpec} {envs : List Env},

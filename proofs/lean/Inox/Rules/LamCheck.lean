@@ -1850,6 +1850,39 @@ def lamUnfoldB (r : TermSteps) (D : List Data) (S : List Sig) (sites : List LamS
     (t : Term) : Bool :=
   lamUnfoldBP (pathsI r) (callsI r) r D S sites t
 
+/-- Recognizes an assumption `(=> prem ψ)` of the body of the lambda of site `q`: `ψ` is, with the
+arguments of a reached application of the dispatcher to the lambda's code for its parameters, an
+assumption (a precondition, an `Assume`, a divisor that isn't zero) that the evaluation of the
+body goes through, under the literals of `prem`. -/
+def lamAssumesSiteB (p : Paths) (J : List (SmtTerm × SmtTerm)) (r : TermSteps)
+    (D : List Data) (S : List Sig) (prem ψ : SmtTerm) (q : LamSite) : Bool :=
+  let K := p.under prem
+  conjunctsTrueIn K prem q.guard && noBinder ψ &&
+  match lamSigSplit q.eq with
+  | some (c, C, xs) =>
+    let cTerm := SmtTerm.UConst (nm c) (trT D C)
+    let head := SmtTerm.UConst (nm (sigOf q.eq).name) ((sigOf q.eq).toDef D).ty
+    ((startCands r).map (·.2) ++ J.map (·.2)).any fun call =>
+      match smtArgs call with
+      | u0 :: us =>
+        decide (call = spine head (u0 :: us)) &&
+        termEqIn K u0 cTerm &&
+        paramsB q.eq.params (cTerm :: us) &&
+        assumesW D S (xs ++ q.ctx) (substSmt (bindParams q.eq.params (cTerm :: us))) K ψ
+          (bodyOf q.eq) &&
+        (startReached r p prem call || callReached p J prem call)
+      | [] => false
+  | none => false
+
+/-- `lamAssumesSiteB` over `sites` at `pathsI r` and `callsI r`. -/
+def lamAssumesB (r : TermSteps) (D : List Data) (S : List Sig) (sites : List LamSite)
+    (t : Term) : Bool :=
+  let φ := __eo_to_smt t
+  decide (__smtx_typeof φ = SmtType.Bool) &&
+  match asImp φ with
+  | some (prem, ψ) => sites.any (lamAssumesSiteB (pathsI r) (callsI r) r D S prem ψ)
+  | none => false
+
 /-- The failure-call specification from the defining equations `funEqs r`. -/
 def failCall (r : TermSteps) (D : List Data) (S : List Sig) :
     Id → List SmtTerm → Option SmtTerm :=
@@ -2036,7 +2069,8 @@ def lamCapI (r : TermSteps) (D : List Data) (S : List Sig) (cs : List CapSite)
   lamFailsB r D S sites t ||
   lamEqExtCapB r D cs t ||
   lamEqIntCapB r D cs t ||
-  lamNeIntB r D sites t
+  lamNeIntB r D sites t ||
+  lamAssumesB r D S sites t
 
 /-- Combined lambda rule check over lambda sites `sites`. -/
 def lamI (r : TermSteps) (D : List Data) (S : List Sig) (sites : List LamSite)
@@ -2045,7 +2079,8 @@ def lamI (r : TermSteps) (D : List Data) (S : List Sig) (sites : List LamSite)
   lamFailsB r D S sites t ||
   lamEqExtB r D sites t ||
   lamEqIntB r D sites t ||
-  lamNeIntB r D sites t
+  lamNeIntB r D sites t ||
+  lamAssumesB r D S sites t
 
 theorem lamI_eq_lamCapI (r : TermSteps) (D : List Data) (S : List Sig) (sites : List LamSite)
     (t : Term) :
@@ -2659,6 +2694,118 @@ theorem holds_lamUnfoldB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       · exact hunf hprem
       · exact eval_imp_of hty hctx.wf (typeof_imp_bool hbool).2 fun _ => hunf hprem
 
+private theorem holds_lamAssumesSiteB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) (hF : FRespects G O P)
+    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
+    {r : TermSteps} {sites : List LamSite} (hSiteEnv : SiteEnvOk D sites)
+    {M : SmtModel} {q : LamSite} (hq : q ∈ sites)
+    (hI : (letI := FunCodes.classes; IntendedL G O P D S Γ env r sites M))
+    (hSV : (letI := FunCodes.classes; SiteVarsOk D sites M))
+    (hctx : (letI := FunCodes.classes; Ctx G O P D S Γ env (pathsI r) M))
+    (hJ : (letI := FunCodes.classes; Inv G O P D S M (callsI r)))
+    {prem ψ : SmtTerm} (hbool : __smtx_typeof (.imp prem ψ) = SmtType.Bool)
+    (hsiteB : lamAssumesSiteB (pathsI r) (callsI r) r D S prem ψ q = true) :
+    (letI := FunCodes.classes;
+     __smtx_model_eval M (.imp prem ψ) = SmtValue.Boolean true) := by
+  letI := FunCodes.classes
+  refine eval_imp_of hty hctx.wf hbool fun hprem => ?_
+  have hK := kSound_under_prem hty hctx hprem
+  unfold lamAssumesSiteB at hsiteB
+  simp only [Bool.and_eq_true] at hsiteB
+  obtain ⟨⟨hguard, hnbψ⟩, hrest⟩ := hsiteB
+  cases hsp : lamSigSplit q.eq with
+  | none => simp [hsp] at hrest
+  | some ps =>
+    rcases ps with ⟨c, C, xs⟩
+    simp only [hsp, List.any_eq_true] at hrest
+    obtain ⟨call, -, hcall⟩ := hrest
+    cases hargs : smtArgs call with
+    | nil => simp [hargs] at hcall
+    | cons u0 us =>
+      simp only [hargs, Bool.and_eq_true, decide_eq_true_eq, Bool.or_eq_true] at hcall
+      obtain ⟨⟨⟨⟨hcl, hu0⟩, hparams⟩, hr⟩, hreach⟩ := hcall
+      have hps := lamSigSplit_eq hsp
+      have hguardM : __smtx_model_eval M q.guard = SmtValue.Boolean true :=
+        eval_of_conjunctsTrueIn hty hctx.wf hK hprem hguard
+      have hLam : LamAt D S q.ctx q.env M q.eq := hI.2 q hq hguardM
+      have hEe : EnvTy D q.ctx q.env := hSiteEnv q hq
+      have hVe : VarsOk D q.ctx q.env M := hSV q hq hguardM
+      rcases hqenv : q.env with ⟨tys, vars⟩
+      rw [hqenv] at hLam hEe hVe
+      have ⟨c0, C0, xs0, s0, hps0, hs0, happ0, _, _, _, _, _, _, _, _, _, _, hcM, _⟩ := hLam
+      rw [hps] at hps0
+      simp only [List.cons.injEq, Prod.mk.injEq] at hps0
+      obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hps0
+      have hne : ∀ r', __smtx_model_eval M (.UConst (nm c) (trT D C)) ≠ .RegLan r' := by
+        rw [hcM]; exact trV_ne_regLanV D _
+      have hu0eq : __smtx_model_eval M u0 = __smtx_model_eval M (.UConst (nm c) (trT D C)) :=
+        eval_eq_of_termEqIn_left hK hu0 hne
+      have hinj : ∀ s ∈ S, s.app = true → s.name = (sigOf q.eq).name →
+          @AppInj _ FunCodes.classes G O P D s :=
+        fun s _ _ _ => appInj_classes hF s
+      have hcalled0 : Called G O P D S M call := by
+        rcases hreach with hstart | hcreach
+        · simp only [startReached, List.any_eq_true] at hstart
+          obtain ⟨st, hst, hmatch⟩ := hstart
+          cases st with
+          | enables st' bs =>
+            simp only [Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq] at hmatch
+            obtain ⟨hst', sc, hsc, hsc1, hsc2⟩ := hmatch
+            have hstM := eval_of_termTrueIn hK hprem hst'
+            exact hsc2 ▸ called_of_start hI.1 hst hstM hsc hsc1
+          | _ => simp at hmatch
+        · exact called_of_callReached hO hTW hty hS hP hEnv hctx hJ hprem hcreach
+      rw [hcl] at hcalled0
+      have hcalled : Called G O P D S M
+          (spine (.UConst (nm (sigOf q.eq).name) ((sigOf q.eq).toDef D).ty)
+            (.UConst (nm c) (trT D C) :: us)) := by
+        obtain ⟨s, hs, us', vs, hc, hus, hvs, n, v, hres⟩ := hcalled0
+        have hh := congrArg smtHead hc
+        have ha := congrArg smtArgs hc
+        simp only [smtHead_spine, smtArgs_spine, smtHead, smtArgs, List.nil_append] at hh ha
+        subst ha
+        refine ⟨s, hs, .UConst (nm c) (trT D C) :: us, vs, ?_, ?_, hvs, n, v, hres⟩
+        · simp only [SmtTerm.UConst.injEq] at hh
+          rw [hh.1, hh.2]
+        · simp only [List.map_cons] at hus ⊢
+          rw [← hu0eq]
+          exact hus
+      exact lam_assumed hO hty hS hP hctx.wf hI.1.1.1 hLam hEe hVe hinj hps hparams hcalled hK hr
+        hnbψ
+
+/-- An assumption of a lambda's body accepted by `lamAssumesB` holds in the intended models for
+`FunCodes.classes`, under `LamSites`, `SiteEnvOk`, `SiteVarsOk`, and `FRespects`. -/
+theorem holds_lamAssumesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) (hF : FRespects G O P)
+    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
+    {r : TermSteps} (hnd : (targetsOf r.fresh).Nodup)
+    (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
+      ∃ n v, feval G O P n env q = .Ok v)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
+      (T = .IntegerType ∨ T = .BooleanType) ∧ QBinder D S x T ∧
+      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    {sites : List LamSite} (hSiteEnv : SiteEnvOk D sites)
+    {t : Term} (h : lamAssumesB r D S sites t = true) {assums : List Term}
+    (hsub : extend r.base r.fresh ⊆ assums) :
+    (letI := FunCodes.classes;
+     Holds (fun M => IntendedL G O P D S Γ env r sites M ∧ SiteVarsOk D sites M) assums t) := by
+  letI := FunCodes.classes
+  intro M ⟨hI, hSV⟩ hsat
+  simp only [lamAssumesB, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨hbool, h⟩ := h
+  cases himp : asImp (__eo_to_smt t) with
+  | none => simp [himp] at h
+  | some qp =>
+    rcases qp with ⟨prem, ψ⟩
+    simp only [himp, List.any_eq_true] at h
+    obtain ⟨q, hq, hsiteB⟩ := h
+    rw [asImp_eq himp] at hbool ⊢
+    exact holds_lamAssumesSiteB hO hTW hty hS hP hF hEnv hSiteEnv hq hI hSV
+      (ctx_intended hI.1 hnd hsub hsat hbase hE halls) (inv_intended hI.1) hbool hsiteB
+
 private theorem holds_lamNeIntSiteB (hty : LogosTyping)
     {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {sites : List LamSite} {M : SmtModel}
     (hSiteTys : SiteTysOk sites)
@@ -2985,12 +3132,14 @@ theorem holds_lamCapI (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
   letI := FunCodes.classes
   intro M ⟨hI, hSV, hCap⟩ hsat
   simp only [lamCapI, Bool.or_eq_true] at h
-  rcases h with (((h | h) | h) | h) | h
+  rcases h with ((((h | h) | h) | h) | h) | h
   · exact holds_lamUnfoldB hO hTW hty hS hP hF hEnv hnd hbase hE halls hSiteEnv h hsub M ⟨hI, hSV⟩ hsat
   · exact holds_lamFailsB hO hty hS hP hnd hbase hE hEB halls hSiteEnv h hsub M ⟨hI, hSV⟩ hsat
   · exact holds_lamEqExtCapB hty hnd hbase hE halls hSiteTys h hsub M ⟨hI, hCap⟩ hsat
   · exact holds_lamEqIntCapB hty hnd hbase hE halls hSiteTys h hsub M ⟨hI, hCap⟩ hsat
   · exact holds_lamNeIntB hty hnd hbase hE halls hSiteTys h hsub M hI hsat
+  · exact holds_lamAssumesB hO hTW hty hS hP hF hEnv hnd hbase hE halls hSiteEnv h hsub M
+      ⟨hI, hSV⟩ hsat
 
 /-- Combined soundness for `lamI` in the intended models for `FunCodes.classes`. -/
 theorem holds_lamI (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
