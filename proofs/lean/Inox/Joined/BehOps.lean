@@ -155,7 +155,7 @@ theorem er2_map_take {n : Int} {xs xs' : List MapEntry} {d d' : Value} (hx : HM 
 omit hR
 
 /-- Eventually related results of an expression in two environments. -/
-def EvH (O : Oracle) (P : Program) (n : Int) (e1 e2 : Env) (a : Expr) : Prop :=
+abbrev EvH (O : Oracle) (P : Program) (n : Int) (e1 e2 : Env) (a : Expr) : Prop :=
   ER2 (HV O P) (eval O P true n e1 a) (fun m => eval O P true m e2 a)
 
 /-- A function stuck on all but scalars gives the same result on related values. -/
