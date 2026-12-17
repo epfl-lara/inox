@@ -275,6 +275,11 @@ variable with the code of the closure in the environment of the values of the va
   names for these witnesses: lambdas may capture them, and their closures then capture the
   witnesses. -/
   ωg : List (Id × Id) := []
+  /-- the typing symbols of the query, functions of one parameter to the Booleans without
+  definitions, with the kind and the type of the input whose typing they state: the graph answers
+  them with the typing of the lowered values of the type, up to the SMT values of the datatypes of
+  the query (`Inox.Joined.typingGS`) -/
+  tys : List (Id × LK × Ty) := []
 
 /-- The types without refinements of the function values that the graphs of `gt` apply, with
 these graphs. -/
@@ -503,7 +508,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   ⟨ρ, N.funs.eraseDups, κ, σ, μ, N.apps.eraseDups,
     N.vars.eraseDups, ((τv ++ τf).eraseDups).map (fun (a, c, _) => (a, c)),
     ((τv ++ τf).eraseDups).map (fun (a, _, s) => (a, s)), N.unints.eraseDups, θu ++ θf, [], [],
-    N.rapps.eraseDups, [], [], [], [], [], [], [], [], [], [], [], []⟩
+    N.rapps.eraseDups, [], [], [], [], [], [], [], [], [], [], [], [], []⟩
 
 /-- The link of the input with the query that `pairs` finds. -/
 def Link.of (R : InputRead) (r : TermSteps) : Link := Link.ofNames R r (Link.found R r)

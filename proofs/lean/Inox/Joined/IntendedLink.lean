@@ -1591,8 +1591,8 @@ theorem linkIntendedGraph_typFn_none (O : Inox.Semantics.Oracle) {qOk : Inox.Sem
   have hc := linkChecks_of hL
   have htf := hc.typFns
   unfold typFnsCheck at htf
-  rw [Bool.and_eq_true] at htf
-  have hall := List.all_eq_true.mp htf.2 (T, g, s') hmem
+  rw [Bool.and_eq_true, Bool.and_eq_true] at htf
+  have hall := List.all_eq_true.mp htf.2.1 (T, g, s') hmem
   simp only [List.any_eq_true, beq_iff_eq] at hall
   rcases hall with ⟨e, he, hname⟩
   rw [← hname]
@@ -2528,7 +2528,7 @@ private theorem upOk_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
       (L.sig R).typFns = true := htyp0.1
   have hG : ∀ T g s', (T, g, s') ∈ (L.sig R).typFns → linkIntendedGraph O R L g = none := by
     intro T g s' hm
-    obtain ⟨e, he, hne⟩ := htyp0.2 (T, g, s') hm
+    obtain ⟨e, he, hne⟩ := htyp0.2.1 (T, g, s') hm
     have hn' : (Inox.Bridge.sigOf e).name = g := hne
     rw [← hn']
     exact linkIntendedGraph_eq_none O hlink hfn hlc he

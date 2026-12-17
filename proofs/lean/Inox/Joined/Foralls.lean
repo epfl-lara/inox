@@ -3087,6 +3087,19 @@ def constCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Ty × Ty → B
   L.mg.all (fun m => m.h != g && m.c != g) && L.φ.all (·.2 != g) &&
   (sigsOf r.equations).all (·.name != g)
 
+/-- The typing symbol `g` of the link is a free function of the query of one parameter to the
+Booleans, which no other table of the graph answers, and no function of the input or equation of
+the query is: the graph answers it with the typing of its type (`typingGraph`). -/
+def tysCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Bool
+  | (g, _, _) =>
+  (freeSigs r).all (fun s => s.name != g ||
+    s.params.length == 1 && (s.ret matches .BooleanType) && !s.app && !s.fail) &&
+  (freeSigs r).any (·.name == g) &&
+  (L.appTy R g).isNone && L.υ.all (·.2 != g) &&
+  L.mg.all (fun m => m.h != g && m.c != g) && L.cs.all (·.1 != g) && L.fps.all (·.1 != g) &&
+  (L.lm.lookup g).isNone && (L.lc.lookup g).isNone && L.φ.all (·.2 != g) &&
+  r.equations.all (fun e => (sigOf e).name != g)
+
 /-- The comparison of floating-point numbers of an operation of SMT-LIB, by its name. -/
 def fpCmpOf : String → Option Inox.Lowered.FpCmp
   | "eq" => some .eq
@@ -3752,7 +3765,8 @@ equations of the certificate. -/
 def typFnsCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
   typFnOk R L (linkProgram R r L) M L.typFns &&
-    L.typFns.all fun (_, g, _) => r.equations.any fun e => (sigOf e).name == g
+    (L.typFns.all (fun (_, g, _) => r.equations.any fun e => (sigOf e).name == g) &&
+      L.tys.all (tysCheck R r L))
 
 /-- The code of the lambda `ps ↦ b` that the link names. -/
 def Link.lamCode (L : Link) (ps : List Param) (b : Expr) : Option Id :=
