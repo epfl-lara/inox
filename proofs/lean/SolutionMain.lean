@@ -862,13 +862,21 @@ def main (args : List String) : IO UInt32 := do
           let ceIT := Inox.entailCache [] CIT r.baseLits
           let firstOrder := Inox.Certify.noFunSigsCheck D S
           let eqIds := Inox.Certify.eqIdsOf r
-          let leftIT := (r.facts.zip r.kinds).filter fun (t, _) =>
-            !(src.contains t || ax.contains t || riIT.contains t || enI t || qiIT.contains t ||
-              ceIT.entailedBy (__eo_to_smt t) || guardedSubst r.fresh CIT r.baseLits t ||
-              typedFn r.fresh pI.defs r.baseLits [] t || plainSubst r.fresh CIT r.baseLits t ||
-              Inox.Rules.extraRulesB r t ||
-              (firstOrder && (Inox.Rules.bodyInstNI r [] true t || Inox.Rules.enablesEqB r t)) ||
-              Inox.Rules.openJunctionB r t || Inox.Rules.equalityI r eqIds t)
+          -- `openJunctionB` (`openJunctionWithBC`), sharing the answers of the search among the
+          -- facts
+          let ojI := Inox.Rules.CompleteMemo.Ix.mk' r ([] ++ Inox.Rules.baseCtx r)
+          let (leftITr, _) := (r.facts.zip r.kinds).foldl (fun (acc, c) (t, k) =>
+            if src.contains t || ax.contains t || riIT.contains t || enI t || qiIT.contains t ||
+                ceIT.entailedBy (__eo_to_smt t) || guardedSubst r.fresh CIT r.baseLits t ||
+                typedFn r.fresh pI.defs r.baseLits [] t || plainSubst r.fresh CIT r.baseLits t ||
+                Inox.Rules.extraRulesB r t ||
+                (firstOrder && (Inox.Rules.bodyInstNI r [] true t || Inox.Rules.enablesEqB r t))
+            then (acc, c)
+            else
+              let (oj, c) := Inox.Rules.CompleteMemo.openJunctionWithBC r [] ojI c t
+              if oj.1 || Inox.Rules.equalityI r eqIds t then (acc, c) else ((t, k) :: acc, c))
+            ([], Inox.Rules.CompleteMemo.Cache.empty r ([] ++ Inox.Rules.baseCtx r))
+          let leftIT := leftITr.reverse
           let kindsIT := (leftIT.map (·.2.1)).eraseDups
           let countsIT := kindsIT.map fun k => s!"{k} {leftIT.countP (·.2.1 == k)}"
           IO.println (s!"  rulesIT: {r.facts.length - leftIT.length} of {r.facts.length} facts covered, " ++
