@@ -11,6 +11,7 @@ import Inox.Justified
 import Inox.JustifiedOnce
 import Inox.Reached.CxFalse
 import Inox.SetRefs
+import Inox.SetRefsOnce
 import Inox.Census
 import Inox.AdtTypings
 import Inox.TypedSolutions.Sound
@@ -166,6 +167,12 @@ def justFlags (r : TermSteps) (flags : List Bool) : List Bool :=
 def setFlags (r : TermSteps) (zs : List (Smtm.SmtTerm × Inox.Semantics.Id × Inox.Semantics.Expr)) (flags : List Bool) : List Bool :=
   (r.facts.zip flags).map fun (t, b) => Inox.SetRefs.setJustCovered r zs (fun _ => b) t
 
+/-- `setFlags` builds the table of the clauses once (`Inox.SetRefs.setFlagsOnce`). -/
+@[csimp] theorem setFlags_eq_once : @setFlags = @Inox.SetRefs.setFlagsOnce := by
+  funext r zs flags
+  rw [Inox.SetRefs.setFlagsOnce_eq]
+  rfl
+
 /-- The result types `res` of the source definitions (`srcResults`), of the functions as Logos
 names them (`logosNames`), which are the names of the calls in the facts. -/
 def logosResults (checked : Checked) (res : List (String × Nat × String × Logos.Sexp)) :
@@ -237,6 +244,8 @@ structure Read where
   cover : Option CoverT
   /-- for each fact, whether `cover` covers it: the entailment is tried once per fact -/
   flags : Thunk (List Bool)
+  /-- `justFlags` of `flags`, computed once for the checks that ask it -/
+  just : Thunk (List Bool) := Thunk.mk fun _ => []
   /-- for each fact, whether it is a cyclic fact of Enables that `cyclicFactB` shows where
   `enablesCheck` holds (`cyclicFlags`) -/
   cyclic : Thunk (Bool × List Bool) := Thunk.mk fun _ => (false, [])
@@ -267,7 +276,10 @@ def Read.withSteps (d : Read) (steps : Except String TermSteps) : Read :=
   let flags := Thunk.mk fun _ => match steps with
     | .ok r => mixFlags cyclic.get.2 (r.facts.map (cover.getD (coverT r [] [] false [] [] (lamsOf r) true)).covers)
     | .error _ => []
-  { d with steps, cover, flags, cyclic, plainSteps := none }
+  let just := Thunk.mk fun _ => match steps with
+    | .ok r => justFlags r flags.get
+    | .error _ => []
+  { d with steps, cover, flags, just, cyclic, plainSteps := none }
 
 /-- The reading `d` with the terms as they are without the typings of the counterexamples closed
 through their unrolling, where it has them. -/
@@ -365,7 +377,7 @@ def applies (d : Read) (remaining : Bool) : Option TermSteps × String :=
       else
         -- `reachedCheckWith r cover`, with the facts that `cover` covers computed once
         let ap := apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
-        if ap && !d.flags.get.all id && (justFlags r d.flags.get).all id && cxFalseCheck r then
+        if ap && !d.flags.get.all id && d.just.get.all id && cxFalseCheck r then
           -- `no_solution_of_reachedLCx`: the other facts follow where the counterexamples are
           -- ones, as they are where the query makes their instances false
           (some r, s!"{r.equations.length} functions, {r.query.length} expressions of the " ++
@@ -428,7 +440,7 @@ def appliesTr (d : Read) : Option (Nat × String) :=
       let flags := d.flags.get
       let (m, kinds) := uncoveredTagged r flags
       -- those that follow where the counterexamples are ones (`trustedFacts_of_justified`)
-      let (m', kinds') := uncoveredTagged r (justFlags r flags)
+      let (m', kinds') := uncoveredTagged r d.just.get
       let cx := if m' < m then s!"; {m - m'} follow where the counterexamples are ones, " ++
         s!"leaving {m'} [{kinds'}]" else ""
       -- those that follow where the members of the sets satisfy the typings of their elements
@@ -486,11 +498,14 @@ def joinedAt (certificate : Logos.Sexp) (d : Read) (input : Except String Inox.J
     let cx := Inox.Justified.cxCheck R r L
     let zs := Inox.SetRefs.setZs R (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) L
     if apart && linked && n == 0 then (true, 0, "the input has no solution")
-    else if apart && linked && (uncovered r (justFlags r flags)).1 == 0 && cx then
+    else
+    -- `justFlags r flags`, computed once for the two checks that ask it
+    let jf := Thunk.mk fun _ => justFlags r flags
+    if apart && linked && (uncovered r jf.get).1 == 0 && cx then
       (true, 0, "the input has no solution, where its counterexamples are ones")
     else
     let (ns, kindsS) := if !(apart && linked) || zs.isEmpty then (n, kinds)
-      else uncovered r (setFlags r zs (if cx then justFlags r flags else flags))
+      else uncovered r (setFlags r zs (if cx then jf.get else flags))
     if apart && linked && ns == 0 then
       (true, 0, "the input has no solution, where the members of its sets satisfy their refinements")
     else if R.isFalse then
