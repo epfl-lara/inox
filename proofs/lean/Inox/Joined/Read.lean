@@ -249,8 +249,16 @@ def isCurried : Ty → Bool
   | .FunctionType Ts (.FunctionType Ts' U) => Ts.all intOrBool && Ts'.all intOrBool && intOrBool U
   | _ => false
 
+/-- The scalar types of which the values that Inox types are of their types for `OfTy`: those of
+no parts, and bit-vectors of a positive width. -/
+def readTy : Ty → Bool
+  | .IntegerType | .BooleanType | .RealType | .StringType | .CharType | .UnitType
+  | .FPType _ _ | .RoundingModeType => true
+  | .BVType _ w => decide (0 < w)
+  | _ => false
+
 /-- The type of function values that are read: of parameters that are integers, Booleans, of
-datatypes, of type parameters, tuples or function values, and of an integer, Boolean, type
+datatypes, of type parameters, tuples or function values, and of a scalar (`readTy`), type
 parameter or datatype without type arguments result, or curried (`isCurried`), or of such
 parameters and of a result of such a type in turn. -/
 def isFunTy : Ty → Bool
@@ -259,7 +267,7 @@ def isFunTy : Ty → Bool
       T matches .ADTType _ _ || T matches .TypeParameter _ || T matches .TupleType _ ||
       T matches .FunctionType _ _) &&
       (U matches .IntegerType || U matches .BooleanType || U matches .TypeParameter _ ||
-        U matches .ADTType _ []) || isCurried (.FunctionType Ts U) ||
+        U matches .ADTType _ [] || readTy U) || isCurried (.FunctionType Ts U) ||
     Ts.all (fun T => T matches .IntegerType || T matches .BooleanType ||
       T matches .ADTType _ _ || T matches .TypeParameter _ || T matches .TupleType _ ||
       T matches .FunctionType _ _) && (U matches .FunctionType _ _) && isFunTy U
@@ -2552,12 +2560,48 @@ theorem ofTy_tparam {O : Oracle} (hO : O.Sound) {P : Program} {vars : List Bindi
   cases r <;> simp [env_types, lookup_type] at h
   exact .tparam _ _
 
+theorem erase_readTy {T : Ty} (h : readTy T = true) : erase T = T := by
+  cases T <;> simp_all [readTy, erase]
+
+theorem pow2_eq_toNat (w : Int) : pow2 w = 2 ^ w.toNat := by
+  by_cases hw : 0 ≤ w
+  · exact pow2_eq hw
+  · unfold pow2; rw [dif_pos (by omega)]; simp [show w.toNat = 0 by omega]
+
+/-- A real whose denominator is positive and coprime with its numerator is a rational. -/
+theorem rat_of_canon {n d : Int} (h0 : 0 < d) (hg : Inox.Semantics.gcd (Inox.Semantics.abs n) d = 1) :
+    ∃ q : ℚ, n = q.num ∧ d = q.den := by
+  have ha : Inox.Semantics.abs n = (n.natAbs : Int) := by
+    unfold Inox.Semantics.abs; split <;> omega
+  have hd : d = (d.toNat : Int) := by omega
+  rw [ha, hd, gcd_nat] at hg
+  have hc : n.natAbs.Coprime d.toNat := by exact_mod_cast hg
+  exact ⟨⟨n, d.toNat, by omega, hc⟩, rfl, hd⟩
+
+/-- Inox types the values of scalar types as `OfTy` does. -/
+theorem ofTy_readTy {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : Env}
+    {cs : List Constructor} {ss : List ADTSort} {r : Value} {T : Ty} (hT : readTy T = true)
+    (h : O.has_type P env r T = true) : OfTy cs ss T r := by
+  cases T <;> (try simp only [readTy, decide_eq_true_eq, Bool.false_eq_true] at hT) <;>
+    (rw [(hTW.so hO).has_type] at h <;> try twf) <;> cases r <;> simp at h
+  · exact .int _
+  · exact .bool _
+  · exact .unit
+  · exact .char h
+  · exact .real (rat_of_canon h.1 h.2)
+  · exact .str ((valid_chars_iff _).mp h)
+  · obtain ⟨⟨rfl, rfl⟩, h1, h2⟩ := h
+    exact .bv ⟨hT, h1, by rw [← pow2_eq_toNat]; exact h2⟩
+  · obtain ⟨⟨rfl, rfl⟩, ⟨h1, h2⟩, -⟩ := h
+    exact .fp ⟨h1, by rw [← pow2_eq_toNat]; exact h2⟩
+  · exact .rm _
+
 /-- The types of results of which the values that Inox types are of their types for `OfTy`:
-integers, Booleans, type parameters and function values, under refinements. -/
+the scalar types, type parameters and function values, under refinements. -/
 def resTyOk (U : Ty) : Bool :=
   match baseTy U with
   | .IntegerType | .BooleanType | .FunctionType _ _ | .TypeParameter _ => true
-  | _ => false
+  | T => readTy T
 
 /-- The types of `argTyOk`, and their refinements: `OfTy` and Inox type the values of the types
 they refine alike. -/
@@ -2857,6 +2901,8 @@ theorem ofTy_res {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
     {U : Ty} (hU : resTyOk U = true) (h : O.has_type R.program (.Env [] vars) r U = true) :
     OfTy R.ctors R.sorts (baseTy U) r := by
   have hb := has_type_base hO hTW U h
+  by_cases hs : readTy (baseTy U) = true
+  · exact ofTy_readTy hO hTW hs hb
   unfold resTyOk at hU
   split at hU
   · next he => exact ofTy_intOrBool hO hTW U (by rw [he]; rfl) h
@@ -2869,13 +2915,16 @@ theorem ofTy_res {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
   · next a he =>
     rw [he] at hb ⊢
     exact ofTy_tparam hO hb
-  · cases hU
+  · simp_all
 
 theorem ofTy_resE {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {vars : List Binding} {r : Value}
     {U : Ty} (hU : resTyOk U = true)
     (h : O.has_type R.program (.Env [] vars) r (erase U) = true) :
     OfTy R.ctors R.sorts (baseTy U) r := by
   rw [erase_baseTy] at h
+  by_cases hs : readTy (baseTy U) = true
+  · rw [erase_readTy hs] at h
+    exact ofTy_readTy hO hTW hs h
   unfold resTyOk at hU
   split at hU
   · next he =>
@@ -2899,7 +2948,7 @@ theorem ofTy_resE {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
     rw [he] at h ⊢
     simp only [erase] at h
     exact ofTy_tparam hO h
-  · cases hU
+  · simp_all
 
 /-- `pht_erased` and `pht_typed` at the values of a function value with answers that agree with
 determination. -/
