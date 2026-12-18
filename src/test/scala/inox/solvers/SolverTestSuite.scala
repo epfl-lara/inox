@@ -157,6 +157,7 @@ object SolverTestSuite {
       // quickly one by one
       batchSize = 1),
     vik,
+    vik.copy(name = "vik", startsJvm = false),
   )
 
   /** Limits how many tests of the solvers that run in a JVM of their own (see
@@ -319,8 +320,11 @@ trait SolverTestSuite extends AnyFunSuite with org.scalatest.ParallelTestExecuti
 
   protected def solverInfos: Seq[SolverInfo] = solvers
 
-  protected def contextFor(solver: String): Context =
-    TestContext(Options(options :+ optSelectedSolvers(Set(solver))))
+  protected def contextFor(solver: String): Context = {
+    val ctx = TestContext(Options(options :+ optSelectedSolvers(Set(solver))))
+    // The largest string and bag model checks take over a billion Vik work units.
+    if (solver == "vik") ctx.withOpts(smtlib.optVikRlimit(2048)) else ctx
+  }
 
   /** Registers `body` once per solver that supports all of `requires`. */
   protected def test(name: String, requires: Feature*)(body: Context => Unit): Unit =

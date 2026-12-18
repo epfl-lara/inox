@@ -140,9 +140,9 @@ class ReasonsToUnknownSuite extends AnyFunSuite {
     }
   }
 
-  for (name <- Seq("princess", "smt-princess", "smt-vik")) {
+  for (name <- Seq("princess", "smt-princess", "smt-vik", "vik")) {
     test(s"$name reaches the unroll bound") {
-      requireSolver(name, if (name == "smt-vik") NativeImageFlags.WITH_VIK else NativeImageFlags.WITH_PRINCESS)
+      requireSolver(name, if (name.endsWith("vik")) NativeImageFlags.WITH_VIK else NativeImageFlags.WITH_PRINCESS)
       val (res, resourceOut, boundHit) = check(name, Seq(unrolling.optUnrollBound(2)), needsInduction)
       assert(res == Unknown)
       assert(boundHit)
@@ -150,26 +150,29 @@ class ReasonsToUnknownSuite extends AnyFunSuite {
     }
   }
 
-  test("smt-vik: resource exhaustion is reported and a reset clears it") {
-    requireSolver("smt-vik", NativeImageFlags.WITH_VIK)
-    val ctx = TestContext(Options(Seq(optSelectedSolvers(Set("smt-vik")), smtlib.optVikRlimit(limit))))
-    val factory = program.getSolver(ctx).withTimeout(60.seconds)
-    val solver = factory.getNewSolver()
-    try {
-      solver.assertCnstr(hard)
-      assert(solver.check(Simple) == Unknown)
-      assert(solver.resourceLimitReached)
+  for (name <- Seq("smt-vik", "vik")) {
+    test(s"$name: resource exhaustion is reported and a reset clears it") {
+      requireSolver(name, NativeImageFlags.WITH_VIK)
+      val ctx = TestContext(Options(Seq(optSelectedSolvers(Set(name)), smtlib.optVikRlimit(limit))))
+      val factory = program.getSolver(ctx).withTimeout(60.seconds)
+      val solver = factory.getNewSolver()
+      try {
+        solver.assertCnstr(hard)
+        assert(solver.check(Simple) == Unknown)
+        assert(solver.resourceLimitReached)
+        if (name == "vik") assert(solver.resourceUsage.usage.exists(_ > (limit * 1e6).round))
 
-      solver.reset()
-      solver.assertCnstr(x > E(BigInt(0)))
-      assert(solver.check(Simple) == Sat)
-      assert(!solver.resourceLimitReached)
+        solver.reset()
+        solver.assertCnstr(x > E(BigInt(0)))
+        assert(solver.check(Simple) == Sat)
+        assert(!solver.resourceLimitReached)
 
-      solver.reset()
-      solver.assertCnstr(hard)
-      assert(solver.check(Simple) == Unknown)
-      assert(solver.resourceLimitReached)
-    } finally factory.reclaim(solver)
+        solver.reset()
+        solver.assertCnstr(hard)
+        assert(solver.check(Simple) == Unknown)
+        assert(solver.resourceLimitReached)
+      } finally factory.reclaim(solver)
+    }
   }
 
   test("no flag is set when the unroll bound isn't reached") {

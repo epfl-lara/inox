@@ -102,4 +102,20 @@ class DebugSessionsSuite extends AnyFunSuite {
     assert(session.contains("(check-sat-assuming"))
     assert(session.contains("(get-model)"))
   }
+
+  test("vik solves in process with SMT debugging enabled") {
+    assume(NativeImageFlags.WITH_VIK)
+    val sessions = withSessions("vik-api", Set(smtlib.DebugSectionSMT), "vik") { (ctx, _) =>
+      val s = program.getSolver(ctx).getNewSolver()
+      try {
+        s.assertCnstr(Equals(y, IntegerLiteral(2)))
+        s.check(Model) match {
+          case SatWithModel(m) => assert(m.vars(y.toVal) == IntegerLiteral(2))
+          case res => fail(s"Expected a model, got $res")
+        }
+        assert(s.getSmtLibFileId.isEmpty)
+      } finally s.free()
+    }
+    assert(sessions.isEmpty)
+  }
 }

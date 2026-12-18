@@ -11,7 +11,7 @@ import inox.solvers.invariant.AbstractInvariantSolver
 import inox.solvers.invariant.InvariantSolver
 
 /** The solver back ends that need JVM-only libraries: the Z3 native
-  * interface (JNI), Princess and Eldarica. [[SolverFactory]] handles the
+  * interface (JNI), Princess, Vik and Eldarica. [[SolverFactory]] handles the
   * back ends that only need the Scala standard library and external solver
   * binaries, and falls back to this registry for the others.
   *
@@ -41,6 +41,7 @@ private[solvers] object PlatformSolvers {
     "unrollz3"      -> "Native Z3 with inox-templates for unrolling",
     "princess"      -> "Princess with inox unrolling",
     "smt-princess"  -> "Princess through SMT-LIB in a separate JVM",
+    "vik"           -> "Vik through its Scala API with Inox unrolling",
     "smt-vik"       -> "Vik through SMT-LIB in a separate JVM",
     "inv-eld"       -> "Horn solver using Eldarica"
   )
@@ -52,6 +53,7 @@ private[solvers] object PlatformSolvers {
     "inv-eld"      -> (() => NativeImageFlags.WITH_ELDARICA, Seq("inv-z3"),                      "Eldarica solver"),
     "princess"     -> (() => NativeImageFlags.WITH_PRINCESS, Seq("nativez3", "smt-z3"),          "Princess solver"),
     "smt-princess" -> (() => NativeImageFlags.WITH_PRINCESS, Seq("nativez3", "smt-z3"),          "Princess solver"),
+    "vik"          -> (() => NativeImageFlags.WITH_VIK, Seq("princess", "smt-z3"),              "Vik solver"),
     "smt-vik"      -> (() => NativeImageFlags.WITH_VIK, Seq("smt-princess", "smt-z3"),            "Vik solver")
   )
 
@@ -182,6 +184,31 @@ private[solvers] object PlatformSolvers {
         () => new SMTPrincessImpl(p)(enc)
       }))
 
+      case "vik" if NativeImageFlags.WITH_VIK => Some(create(p)(finalName, {
+        val ev = sem.getEvaluator(using ctx)
+        class VikImpl(override val program: p.type)
+                     (override val enc: ProgramTransformer {
+                       val sourceProgram: program.type
+                       val targetProgram: Program { val trees: inox.trees.type }
+                     })
+          extends AbstractUnrollingSolver(program, ctx, enc)(fullEncoder => theories.Vik(fullEncoder)(ev))
+            with UnrollingSolver
+            with TimeoutSolver
+            with tip.TipDebugger {
+
+          class Underlying(override val program: targetProgram.type)
+            extends vik.VikSolver(program, ctx)
+
+          protected val underlying = new Underlying(targetProgram)
+
+          override protected val encoder = enc
+          override protected def partialModel = model
+          override def resourceLimitReached: Boolean = underlying.resourceLimitReached
+        }
+
+        () => new VikImpl(p)(enc)
+      }))
+
       case "smt-vik" if NativeImageFlags.WITH_VIK => Some(create(p)(finalName, {
         val ev = sem.getEvaluator(using ctx)
         class SMTVikImpl(override val program: p.type)
@@ -208,7 +235,7 @@ private[solvers] object PlatformSolvers {
         () => new SMTVikImpl(p)(enc)
       }))
 
-      case "princess" | "smt-princess" | "smt-vik" | "inv-eld" =>
+      case "princess" | "smt-princess" | "vik" | "smt-vik" | "inv-eld" =>
         throw FatalError(s"Solver $finalName is not included in this build of Inox")
 
       case _ => None
