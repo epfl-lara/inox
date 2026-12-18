@@ -1397,9 +1397,9 @@ theorem baseTy_of_resOk {D : List Data} {M : List (Ty × Id)} {τ : List (Id × 
 def Link.pre (L : Link) (y : Id) : Option Id := (L.ρ.find? (·.2 == y)).map (·.1)
 
 /-- A type of an argument of a function variable whose applications the link relates to those of
-the query: of a field of the plain sorts `S`, a type parameter that `τ` wraps, the Booleans. -/
+the query: of a field of the plain sorts `S`, a type parameter that `τ` wraps, or of `idArg`. -/
 def argW (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) (T : Ty) : Bool :=
-  plainField S A T || (wrapTy τ T).isSome || T matches .BooleanType
+  plainField S A T || (wrapTy τ T).isSome || idArg T
 
 /-- `argW`, or a tuple of types of `argW`. -/
 def argL (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) (T : Ty) : Bool :=
@@ -1409,30 +1409,30 @@ def argL (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) (T : Ty) : Bo
 
 /-- What `argW` checks. -/
 def ArgW (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) (T : Ty) : Prop :=
-  plainField S A T = true ∨ (wrapTy τ T).isSome = true ∨ T = .BooleanType
+  plainField S A T = true ∨ (wrapTy τ T).isSome = true ∨ idArg T = true
 
 /-- What `argL` checks. -/
 def ArgL (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) (T : Ty) : Prop :=
-  plainField S A T = true ∨ (wrapTy τ T).isSome = true ∨ T = .BooleanType ∨
+  plainField S A T = true ∨ (wrapTy τ T).isSome = true ∨ idArg T = true ∨
     ∃ Us, T = .TupleType Us ∧ ∀ U ∈ Us,
-      plainField S A U = true ∨ (wrapTy τ U).isSome = true ∨ U = .BooleanType
+      plainField S A U = true ∨ (wrapTy τ U).isSome = true ∨ idArg U = true
 
 theorem argL_isFnTy {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {T : Ty}
     (h : ArgL S A τ T) : isFnTy T = false := by
   rcases h with h | h | h | ⟨Us, h, -⟩
   · exact plainField_isFnTy T h
   · cases T <;> simp_all [wrapTy, isFnTy]
-  · subst h; rfl
+  · cases T <;> simp_all [idArg, isFnTy]
   · subst h; rfl
 
 theorem argW_spec {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {T : Ty}
     (h : argW S A τ T = true) :
-    plainField S A T = true ∨ (wrapTy τ T).isSome = true ∨ T = .BooleanType := by
+    plainField S A T = true ∨ (wrapTy τ T).isSome = true ∨ idArg T = true := by
   simp only [argW, Bool.or_eq_true] at h
   rcases h with (h | h) | h
   · exact .inl h
   · exact .inr (.inl h)
-  · exact .inr (.inr (by cases T <;> simp_all))
+  · exact .inr (.inr h)
 
 theorem argL_spec {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {T : Ty}
     (h : argL S A τ T = true) : ArgL S A τ T := by

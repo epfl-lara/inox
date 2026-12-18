@@ -206,7 +206,7 @@ theorem isFunTy_intOrBool {Ts : List Ty} {U : Ty} (hib : ∀ T ∈ Ts, intOrBool
   rw [Bool.or_eq_true, Bool.or_eq_true, Bool.and_eq_true]
   left; left
   refine ⟨List.all_eq_true.2 fun T hT => ?_, ?_⟩
-  · have := hib T hT; cases T <;> simp_all [intOrBool]
+  · have := hib T hT; cases T <;> simp_all [intOrBool, idArg]
   · cases U <;> simp_all [intOrBool]
 
 /-- A variable of the input that `fkL` and `lowersCheck` lower to a variable of the query at

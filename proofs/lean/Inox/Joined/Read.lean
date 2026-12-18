@@ -249,6 +249,14 @@ def isCurried : Ty → Bool
   | .FunctionType Ts (.FunctionType Ts' U) => Ts.all intOrBool && Ts'.all intOrBool && intOrBool U
   | _ => false
 
+/-- The types of arguments of function variables, other than those of fields of plain sorts and
+wrapped type parameters, that are lowered to themselves and whose kinds carry their typing: the
+Booleans, the reals and the unsigned bit-vectors of a positive width. -/
+def idArg : Ty → Bool
+  | .BooleanType | .RealType => true
+  | .BVType false w => decide (0 < w)
+  | _ => false
+
 /-- The scalar types of which the values that Inox types are of their types for `OfTy`: those of
 no parts, and bit-vectors of a positive width. -/
 def readTy : Ty → Bool
@@ -263,13 +271,13 @@ parameter, datatype or tuple result, or curried (`isCurried`), or of such
 parameters and of a result of such a type in turn. -/
 def isFunTy : Ty → Bool
   | .FunctionType Ts U =>
-    Ts.all (fun T => T matches .IntegerType || T matches .BooleanType ||
+    Ts.all (fun T => T matches .IntegerType || idArg T ||
       T matches .ADTType _ _ || T matches .TypeParameter _ || T matches .TupleType _ ||
       T matches .FunctionType _ _) &&
       (U matches .IntegerType || U matches .BooleanType || U matches .TypeParameter _ ||
         U matches .ADTType _ _ || U matches .TupleType _ || readTy U) ||
       isCurried (.FunctionType Ts U) ||
-    Ts.all (fun T => T matches .IntegerType || T matches .BooleanType ||
+    Ts.all (fun T => T matches .IntegerType || idArg T ||
       T matches .ADTType _ _ || T matches .TypeParameter _ || T matches .TupleType _ ||
       T matches .FunctionType _ _) && (U matches .FunctionType _ _) && isFunTy U
   | _ => false
@@ -733,6 +741,7 @@ def paramKind0 (τ : List (Id × Id)) (T : Ty) : LK :=
   | some c => .wrap c
   | none => match T with
     | .BooleanType => .bool
+    | .BVType false w => .bv false w
     | T => fieldKindOfTy T
 
 /-- The graph of `fg` that applies the function values of the type `T`, without its
@@ -871,7 +880,8 @@ mutual
 /-- A type of a field of a datatype of `S` of Logos: the integers, the Booleans, a datatype of
 `S`, or a tuple of those. -/
 def plainQField (S : List Id) : Ty → Bool
-  | .IntegerType | .BooleanType => true
+  | .IntegerType | .BooleanType | .RealType => true
+  | .BVType false w => decide (0 < w)
   | .ADTType s [] => S.contains s
   | .TupleType Ts => plainQFields S Ts
   | _ => false
@@ -2512,7 +2522,8 @@ type parameters nor invariants whose fields are of them in turn, and the datatyp
 invariants of type arguments without type parameters (`groundOk`) whose fields are of
 `fieldOk`. -/
 def argTyOk0 (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
-  | .IntegerType | .BooleanType | .TypeParameter _ => true
+  | .IntegerType | .BooleanType | .TypeParameter _ | .RealType => true
+  | .BVType false w => decide (0 < w)
   | .ADTType s [] => sortPlain ss s && ctorsPlain cs ss
   | .ADTType s args => groundOk ss (.ADTType s args) && ctorsPlainG cs ss
   | _ => false
@@ -2577,6 +2588,14 @@ theorem has_type_plain {O : Oracle} (hO : O.Sound) {fns cs ss is eqs}
       omega
     | _ => simp [fieldPlain] at hT
 
+theorem rat_canon (q : ℚ) :
+    0 < (q.den : Int) ∧ Inox.Semantics.gcd (Inox.Semantics.abs q.num) (q.den : Int) = 1 := by
+  have ha : Inox.Semantics.abs q.num = (q.num.natAbs : Int) := by
+    unfold Inox.Semantics.abs; split <;> omega
+  refine ⟨by exact_mod_cast q.den_pos, ?_⟩
+  rw [ha, Inox.Bridge.gcd_nat]
+  exact_mod_cast q.reduced
+
 theorem det_has_type_arg0 {O : Oracle} (hO : O.Sound) {fns cs ss is eqs} {vars : List Binding}
     {x : Value} {T : Ty}
     (h : OfTy cs ss T x) (hT : argTyOk0 cs ss T = true) :
@@ -2587,6 +2606,18 @@ theorem det_has_type_arg0 {O : Oracle} (hO : O.Sound) {fns cs ss is eqs} {vars :
   | TypeParameter a =>
     cases h
     exact Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith, env_types, lookup_type]
+  | RealType =>
+    cases h with
+    | real hq =>
+    obtain ⟨q, rfl, rfl⟩ := hq
+    have hc := rat_canon q
+    exact Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith, prim_has_type, hc, q.den_pos]
+  | BVType sg w =>
+    cases sg <;> simp [argTyOk0] at hT
+    cases h with
+    | bv hb =>
+    exact Oracle.Det.leaf fun _ _ => by
+      simp [Oracle.rhsWith, prim_has_type, pow2_eq (le_of_lt hb.1)]; omega
   | ADTType s args =>
     cases args with
     | cons a as =>
