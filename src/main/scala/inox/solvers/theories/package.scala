@@ -66,7 +66,7 @@ package object theories {
     val sourceProgram: enc.targetProgram.type
     val targetProgram: Program { val trees: enc.targetProgram.trees.type }
   } = {
-    // Sets, bags and map merges are arrays (see `SMTVikSolver`), and Vik has no strings.
+    // Both Vik interfaces encode sets, bags and map merges as arrays. Strings are encoded as ADTs.
     StringEncoder(enc.targetProgram, maxStringChar(ev.context.options))
   }
 

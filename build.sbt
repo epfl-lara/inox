@@ -41,6 +41,7 @@ organization := "ch.epfl.lara"
 
 val inoxScalaVersion = "3.10.1"
 val laraOrganization = "ch.epfl.lara"
+val vikVersion = "0.1.0"
 
 scalaVersion := inoxScalaVersion
 
@@ -73,6 +74,7 @@ libraryDependencies ++= Seq(
   // StringEscapeUtils, for the printers
   "org.apache.commons" % "commons-text" % "1.15.0",
   "ch.epfl.lara" %% "scalaz3" % z3Version,
+  "ch.epfl.lara" %% "vik" % vikVersion,
   // Scala-SMTLIB (https://github.com/epfl-lara/scala-smtlib). To try local changes to it, run
   // `sbt publishLocal` in its repository, and use the version it prints here.
   "ch.epfl.lara" %% "scala-smtlib" % "0.2.5",
@@ -151,11 +153,10 @@ script := {
   }
 }
 
-// Vik is built with a newer Scala library. Bundle its JVM classpath as resources so
-// that the subprocess can use it independently of the Scala version of Inox and its clients.
+// Bundle the SMT-LIB runner's classpath so the subprocess can start from any packaging of Inox.
 lazy val vikRunner = project.in(file("vik-runner")).settings(
-  scalaVersion := "3.10.1",
-  libraryDependencies += "ch.epfl.lara" %% "vik" % "0.1.0",
+  scalaVersion := inoxScalaVersion,
+  libraryDependencies += "ch.epfl.lara" %% "vik" % vikVersion,
   coverageEnabled := false,
   publish / skip := true,
 )

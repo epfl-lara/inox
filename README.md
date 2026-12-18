@@ -113,8 +113,12 @@ On the JVM, `--solvers=smt-princess` sends generated SMT-LIB commands to the
 bundled Princess solver in a separate Java process. Use `--debug=smt` to save
 the commands as replayable `.smt2` files under `smt-sessions/`.
 
-`--solvers=smt-vik` runs Vik in a separate JVM and feeds it generated SMT-LIB
-files. `--debug=smt` saves the complete session for replay with Vik's CLI.
+`--solvers=vik` calls Vik's Scala API in the Inox JVM. It translates Inox
+expressions into Vik trees as they are asserted and reuses the translation
+across checks. `--solvers=smt-vik` runs Vik on generated SMT-LIB files in a
+separate JVM. With `smt-vik`, `--debug=smt` saves the session for replay with
+Vik's CLI. Both interfaces support `--vik-rlimit` in millions of Vik work units
+per check.
 
 ## Building Inox
 

@@ -96,7 +96,7 @@ jobs:
     - name: Run Tests
       if: steps.previous.outputs.run-id == ''
       id: unit-tests
-      run: sbt -Dtest-parallelism=10 -Dinox.require-solvers=nativez3,unrollz3,smt-z3,smt-cvc4,smt-cvc5,smt-bitwuzla,princess,smt-princess,smt-vik -batch coverage test
+      run: sbt -Dtest-parallelism=10 -Dinox.require-solvers=nativez3,unrollz3,smt-z3,smt-cvc4,smt-cvc5,smt-bitwuzla,princess,smt-princess,smt-vik,vik -batch coverage test
     - name: Run integration tests
       if: steps.previous.outputs.run-id == ''
       id: integration-tests

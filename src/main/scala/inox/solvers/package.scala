@@ -48,7 +48,7 @@ package object solvers {
     solvers.nonEmpty && solvers.forall { name =>
       if (name == "smt-cvc4") limited(optCVC4Rlimit)
       else if (name == "smt-cvc5") limited(optCVC5Rlimit)
-      else if (name == "smt-vik") limited(optVikRlimit)
+      else if (name == "vik" || name == "smt-vik") limited(optVikRlimit)
       else if (name.contains("z3")) limited(optZ3Rlimit)
       else false
     }
