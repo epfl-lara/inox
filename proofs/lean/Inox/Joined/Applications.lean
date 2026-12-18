@@ -566,7 +566,7 @@ have no function values in them. -/
 theorem cloFree_wrap0 {cs : List Constructor} {ss : List ADTSort} {S : List Id}
     {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = true) {τ : List (Id × Id)} :
     ∀ {Ts : List Ty} {xs : List Value},
-      (∀ T ∈ Ts, plainField S A T = true ∨ (wrapTy τ T).isSome = true ∨ idArg T = true) →
+      (∀ T ∈ Ts, plainField S A T = true ∨ (wrapTy τ T).isSome = true ∨ primArg T = true) →
       List.Forall₂ (fun x T => OfTy cs ss T x) xs Ts → ∀ x ∈ xs, CloFree x
   | _, _, _, .nil => fun _ h => by simp at h
   | T :: _, _, hT, .cons h hr => fun x hx => by
@@ -575,16 +575,16 @@ theorem cloFree_wrap0 {cs : List Constructor} {ss : List ADTSort} {S : List Id}
       · exact cloFree_plain hS h hp
       · cases T <;> simp [wrapTy] at hp
         cases h; exact .prim rfl
-      · cases h <;> first | exact .prim rfl | simp [idArg] at hp
+      · cases h <;> first | exact .prim rfl | simp [primArg] at hp
     · exact cloFree_wrap0 hS (fun T h => hT T (List.mem_cons_of_mem _ h)) hr x hx
 
 /-- `cloFree_wrap0`, and tuples of those types. -/
 theorem cloFree_wrap {cs : List Constructor} {ss : List ADTSort} {S : List Id}
     {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = true) {τ : List (Id × Id)} :
     ∀ {Ts : List Ty} {xs : List Value},
-      (∀ T ∈ Ts, plainField S A T = true ∨ (wrapTy τ T).isSome = true ∨ idArg T = true ∨
+      (∀ T ∈ Ts, plainField S A T = true ∨ (wrapTy τ T).isSome = true ∨ primArg T = true ∨
         ∃ Us, T = .TupleType Us ∧ ∀ U ∈ Us,
-          plainField S A U = true ∨ (wrapTy τ U).isSome = true ∨ idArg U = true) →
+          plainField S A U = true ∨ (wrapTy τ U).isSome = true ∨ primArg U = true) →
       List.Forall₂ (fun x T => OfTy cs ss T x) xs Ts → ∀ x ∈ xs, CloFree x
   | _, _, _, .nil => fun _ h => by simp at h
   | T :: _, _, hT, .cons h hr => fun x hx => by
@@ -999,7 +999,7 @@ theorem arg_of_has_wrap0 {L : Link} {R : InputRead} {Cd : Id → Value → Prop}
     (hS : S.all (plainSort R.ctors R.sorts S (L.instTargs R)) = true) {τ : List (Id × Id)}
     {T : Ty} {v0 : Value}
     (hT : plainField S (L.instTargs R) T = true ∨ (wrapTy τ T).isSome = true ∨
-      idArg T = true)
+      primArg T = true)
     (h1 : Has (L.sig R).kinds Cd (paramKind0 τ T) v0) : OfTy R.ctors R.sorts T v0 := by
   cases hw : wrapTy τ T with
   | some c =>
@@ -1017,9 +1017,13 @@ theorem arg_of_has_wrap0 {L : Link} {R : InputRead} {Cd : Id → Value → Prop}
       | BooleanType => cases h1; exact .bool _
       | RealType => cases h1 with | real h => exact .real (rat_of_canon h.1 h.2)
       | BVType sg w =>
-        cases sg <;> simp [idArg] at hp
-        cases h1 with | bv h => exact .bv h
-      | _ => simp [idArg] at hp
+        cases sg
+        · cases h1 with | bv h => exact .bv h
+        · cases h1 with | sbv h => exact .bv h
+      | CharType => cases h1 with | char h => exact .char h
+      | UnitType => cases h1; exact .unit
+      | RoundingModeType => cases h1 with | rm m => exact .rm m
+      | _ => simp [primArg] at hp
     have h1' : Has (L.sig R).kinds Cd (fieldKindOfTy T) v0 := by
       cases T <;> first | exact h1 | simp [plainField] at hp
     have := args_of_has (L := L) hS (Ts := [T]) (fun U hU => by
@@ -1033,7 +1037,7 @@ theorem args_of_has_wrap0 {L : Link} {R : InputRead} {Cd : Id → Value → Prop
     (hS : S.all (plainSort R.ctors R.sorts S (L.instTargs R)) = true) {τ : List (Id × Id)} :
     ∀ {Ts : List Ty} {xs : List Value},
       (∀ T ∈ Ts, plainField S (L.instTargs R) T = true ∨ (wrapTy τ T).isSome = true ∨
-        idArg T = true) →
+        primArg T = true) →
       Has (L.sig R).kinds Cd (.tuple (Ts.map (paramKind0 τ))) (.TupleV xs) →
       List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts
   | [], [], _, _ => .nil
@@ -1051,9 +1055,9 @@ theorem args_of_has_wrap {L : Link} {R : InputRead} {Cd : Id → Value → Prop}
     (hS : S.all (plainSort R.ctors R.sorts S (L.instTargs R)) = true) {τ : List (Id × Id)} :
     ∀ {Ts : List Ty} {xs : List Value},
       (∀ T ∈ Ts, plainField S (L.instTargs R) T = true ∨ (wrapTy τ T).isSome = true ∨
-        idArg T = true ∨ ∃ Us, T = .TupleType Us ∧ ∀ U ∈ Us,
+        primArg T = true ∨ ∃ Us, T = .TupleType Us ∧ ∀ U ∈ Us,
           plainField S (L.instTargs R) U = true ∨ (wrapTy τ U).isSome = true ∨
-            idArg U = true) →
+            primArg U = true) →
       Has (L.sig R).kinds Cd (.tuple (Ts.map (paramKind τ fg cg))) (.TupleV xs) →
       List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts
   | [], [], _, _ => .nil
@@ -1071,8 +1075,8 @@ theorem args_of_has_wrap {L : Link} {R : InputRead} {Cd : Id → Value → Prop}
           (by rwa [paramKind_nt (by rintro _ rfl; simp [wrapTy] at hp)
             (by rintro _ _ rfl; simp [wrapTy] at hp)] at h1)
       · exact arg_of_has_wrap0 hS (.inr (.inr hp))
-          (by rwa [paramKind_nt (by rintro _ rfl; simp [idArg] at hp)
-            (by rintro _ _ rfl; simp [idArg] at hp)] at h1)
+          (by rwa [paramKind_nt (by rintro _ rfl; simp [primArg] at hp)
+            (by rintro _ _ rfl; simp [primArg] at hp)] at h1)
       · simp only [paramKind] at h1
         obtain ⟨vs, rfl⟩ := has_tuple_inv h1
         exact .tuple (ofTys_of_forall (args_of_has_wrap0 hS hUs h1))
@@ -1153,7 +1157,7 @@ theorem args_of_has_fn {O : Oracle} (hO : O.Sound) {L : Link} {R : InputRead} (h
 /-- A value of a type of `ArgW` is related to itself at its erased type. -/
 theorem tr_self_argW {O : Oracle} {P : Program} {S : List Id} {A : Id → List Ty}
     (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {τ : List (Id × Id)} {T : Ty} {x : Value}
-    (hT : plainField S A T = true ∨ (wrapTy τ T).isSome = true ∨ idArg T = true)
+    (hT : plainField S A T = true ∨ (wrapTy τ T).isSome = true ∨ primArg T = true)
     (hx : OfTy (pCs P) (pSs P) T x) : TR O P (erase T) x x := by
   rcases hT with hp | hw | hb
   · exact tr_self_plain hS hx hp
@@ -1161,12 +1165,12 @@ theorem tr_self_argW {O : Oracle} {P : Program} {S : List Id} {A : Id → List T
     cases hx
     exact .base rfl
   · cases hx <;> first | exact .base rfl | (refine .base ?_; simp [baseV, erase]; done) |
-      simp [idArg] at hb
+      simp [primArg] at hb
 
 theorem trl_self_argW {O : Oracle} {P : Program} {S : List Id} {A : Id → List Ty}
     (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {τ : List (Id × Id)} :
     ∀ {Us : List Ty} {xs : List Value},
-      (∀ U ∈ Us, plainField S A U = true ∨ (wrapTy τ U).isSome = true ∨ idArg U = true) →
+      (∀ U ∈ Us, plainField S A U = true ∨ (wrapTy τ U).isSome = true ∨ primArg U = true) →
       List.Forall₂ (fun x T => OfTy (pCs P) (pSs P) T x) xs Us → TRL O P (erase_all Us) xs xs
   | _, _, _, .nil => .nil
   | U :: _, _, hU, .cons h t => .cons (tr_self_argW hS (hU U List.mem_cons_self) h)
@@ -1294,12 +1298,44 @@ theorem vks_unique_tys0 {K : Id → Option Id} {C : Codes} {cs : List Constructo
         rfl
       | none =>
         simp only [paramKind0, hw] at a b
-        have hk : (match T with
-          | .BooleanType => LK.bool
-          | .BVType false w => .bv false w
-          | T => fieldKindOfTy T).plain = true := by
-          cases T <;> (try (rename_i sg _; cases sg)) <;> first | rfl | exact fieldKindOfTy_plain _
-        exact vr_unique hK h h' (hf _ List.mem_cons_self) (vr_of_vk hk a) (vr_of_vk hk b)
+        cases T with
+        | BVType sg w =>
+          cases sg <;> dsimp only at a b <;> first
+            | (simp only [VK] at a b
+               obtain ⟨x, rfl, rfl⟩ := a
+               obtain ⟨y, rfl, hy⟩ := b
+               simp only [Value.BVV.injEq, true_and] at hy
+               subst hy; rfl)
+            | (simp only [VK] at a b
+               obtain ⟨rfl, rfl⟩ := a
+               obtain ⟨rfl, -⟩ := b
+               rfl)
+            | (simp only [VK] at a b
+               obtain ⟨m, rfl, rfl⟩ := a
+               obtain ⟨m', rfl, hm⟩ := b
+               simp only [Value.BVV.injEq, true_and] at hm
+               cases m <;> cases m' <;> simp_all [rmCode])
+            | (refine vr_unique hK h h' (hf _ List.mem_cons_self) (vr_of_vk ?_ a) (vr_of_vk ?_ b) <;>
+                first | rfl | apply fieldKindOfTy_plain)
+        | _ =>
+          dsimp only at a b
+          first
+            | (simp only [VK] at a b
+               obtain ⟨x, rfl, rfl⟩ := a
+               obtain ⟨y, rfl, hy⟩ := b
+               simp only [Value.BVV.injEq, true_and] at hy
+               subst hy; rfl)
+            | (simp only [VK] at a b
+               obtain ⟨rfl, rfl⟩ := a
+               obtain ⟨rfl, -⟩ := b
+               rfl)
+            | (simp only [VK] at a b
+               obtain ⟨m, rfl, rfl⟩ := a
+               obtain ⟨m', rfl, hm⟩ := b
+               simp only [Value.BVV.injEq, true_and] at hm
+               cases m <;> cases m' <;> simp_all [rmCode])
+            | (refine vr_unique hK h h' (hf _ List.mem_cons_self) (vr_of_vk ?_ a) (vr_of_vk ?_ b) <;>
+                first | rfl | apply fieldKindOfTy_plain)
 
 /-- Values of the types `Ts` that are related to the same values by the kinds of the parameters
 of these types are the same. -/
@@ -5851,7 +5887,7 @@ theorem fnRefM_shape {L : Link} {R : InputRead} {r : TermSteps} {x g1 z : Id} {T
     obtain ⟨T0, hT0, rfl⟩ := List.mem_map.mp hT
     have := hbase T0 hT0
     revert this
-    cases baseTy T0 <;> simp [argOkF, fnArgOk, argOk, isIntTup, argOk0, fieldPlain, idArg]
+    cases baseTy T0 <;> simp [argOkF, fnArgOk, argOk, isIntTup, argOk0, fieldPlain, primArg]
   refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun s hs => ?_,
     ⟨_, B, hB, sameApp_appTy hf1 (by rw [hxT0, plainTy_refIB _ _ _ hB])⟩, hfun, rfl⟩
   rcases hsg s hs with h | h
@@ -5959,7 +5995,7 @@ theorem raOk_link1 {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes 
     obtain ⟨T0, hT0, rfl⟩ := List.mem_map.mp hT
     have := hbase T0 hT0
     revert this
-    cases baseTy T0 <;> simp [argOkF, fnArgOk, argOk, isIntTup, argOk0, fieldPlain, idArg]
+    cases baseTy T0 <;> simp [argOkF, fnArgOk, argOk, isIntTup, argOk0, fieldPlain, primArg]
   obtain ⟨v, hz1, hz2⟩ := hz x z g1 _ hzx hg1 hfT hvT hfun rfl
   exact raOk_fnRefM hO hC hTW hK he' (xTy_fv (fvTy_var hvT))
     ⟨v, _, hz1, .inr (by simp only [Link.xCodeTy, hg1]), hz2⟩ e List.mem_cons_self
@@ -6019,7 +6055,7 @@ theorem raOk_linkPi {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes
     obtain ⟨T0, hT0, rfl⟩ := List.mem_map.mp hT
     have := hbase T0 hT0
     revert this
-    cases baseTy T0 <;> simp [argOkF, fnArgOk, argOk, isIntTup, argOk0, fieldPlain, idArg]
+    cases baseTy T0 <;> simp [argOkF, fnArgOk, argOk, isIntTup, argOk0, fieldPlain, primArg]
   obtain ⟨v, hz1, hz2⟩ := hz x z g1 _ hzx hg1 hfT hvT hfun rfl
   exact raOk_piRefM hO hC hTW hK he' (xTy_fv (fvTy_var hvT))
     ⟨v, _, hz1, .inr (by simp only [Link.xCodeTy, hg1]), hz2⟩ ho _ List.mem_cons_self

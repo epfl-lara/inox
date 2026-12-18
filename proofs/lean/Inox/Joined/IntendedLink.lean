@@ -2695,7 +2695,8 @@ private theorem dispG_hasV_of_noDataApp {O : Inox.Semantics.Oracle}
 
 mutual
 private def PlainDispK : Inox.Lowered.LK → Prop
-  | .int | .prim | .any | .data _ | .code _ | .bool | .wrap _ | .real | .bv _ _ => True
+  | .int | .prim | .any | .data _ | .code _ | .bool | .wrap _ | .real | .bv _ _ | .char | .unit
+  | .sbv _ | .rm => True
   | .tuple ks => PlainDispKs ks
   | _ => False
 
@@ -2713,6 +2714,7 @@ private theorem vk_not_closure {K : Inox.Semantics.Id → Option Inox.Semantics.
     cases hv with
     | prim hpr => simp [Inox.Encoded.IsPrim] at hpr
   | wrap _ => obtain ⟨_, _, _, h⟩ := hv; cases h
+  | char | unit | sbv _ | rm => simp [Inox.Lowered.VK] at hv
   | tuple _ => cases x <;> simp [Inox.Lowered.VK] at hv
   | _ => cases hk
 
@@ -2740,7 +2742,7 @@ private theorem plainField_plainDispK {S : List Inox.Semantics.Id}
 private theorem argL_base_plainDispK {S : List Inox.Semantics.Id}
     {A : Inox.Semantics.Id → List Inox.Semantics.Ty}
     {τ : List (Inox.Semantics.Id × Inox.Semantics.Id)} {T : Inox.Semantics.Ty}
-    (h : plainField S A T = true ∨ (wrapTy τ T).isSome = true ∨ idArg T = true) :
+    (h : plainField S A T = true ∨ (wrapTy τ T).isSome = true ∨ primArg T = true) :
     PlainDispK (paramKind0 τ T) := by
   rcases h with h | h | h
   · exact plainField_plainDispK h
@@ -2750,7 +2752,7 @@ private theorem argL_base_plainDispK {S : List Inox.Semantics.Id}
       simp [paramKind0, hc, PlainDispK]
     | _ => simp [wrapTy] at h
   · cases T <;> (try (rename_i sg _; cases sg)) <;>
-      simp_all [idArg, paramKind0, wrapTy, fieldKindOfTy, PlainDispK]
+      simp_all [primArg, paramKind0, wrapTy, fieldKindOfTy, PlainDispK]
 
 private theorem plainDispK_paramKind {L : Link} {R : InputRead} {T : Inox.Semantics.Ty}
     (hArg : ArgL (L.plainSorts R) (L.instTargs R) L.τ T ∨
@@ -2770,8 +2772,8 @@ private theorem plainDispK_paramKind {L : Link} {R : InputRead} {T : Inox.Semant
         simp only [paramKind]
         exact argL_base_plainDispK (S := L.plainSorts R) (A := L.instTargs R) (.inr (.inl h))
       | _ => simp [wrapTy] at h
-    · rw [paramKind_nt (by rintro _ rfl; simp [idArg] at hb)
-        (by rintro _ _ rfl; simp [idArg] at hb)]
+    · rw [paramKind_nt (by rintro _ rfl; simp [primArg] at hb)
+        (by rintro _ _ rfl; simp [primArg] at hb)]
       exact argL_base_plainDispK (S := L.plainSorts R) (A := L.instTargs R) (.inr (.inr hb))
     · simp only [paramKind, PlainDispK]
       clear hFK

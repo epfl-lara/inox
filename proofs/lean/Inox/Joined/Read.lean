@@ -249,12 +249,13 @@ def isCurried : Ty → Bool
   | .FunctionType Ts (.FunctionType Ts' U) => Ts.all intOrBool && Ts'.all intOrBool && intOrBool U
   | _ => false
 
-/-- The types of arguments of function variables, other than those of fields of plain sorts and
-wrapped type parameters, that are lowered to themselves and whose kinds carry their typing: the
-Booleans, the reals and the unsigned bit-vectors of a positive width. -/
-def idArg : Ty → Bool
-  | .BooleanType | .RealType => true
-  | .BVType false w => decide (0 < w)
+/-- The scalar types of arguments of function variables, other than the integers, whose kinds
+carry their typing: the Booleans, the reals, the bit-vectors of a positive width, the
+characters, the unit type and the rounding modes. Floating-point numbers are left out: Inox
+also asks their bits to be canonical, which `OfTy` doesn't say. -/
+def primArg : Ty → Bool
+  | .BooleanType | .RealType | .CharType | .UnitType | .RoundingModeType => true
+  | .BVType _ w => decide (0 < w)
   | _ => false
 
 /-- The scalar types of which the values that Inox types are of their types for `OfTy`: those of
@@ -271,13 +272,13 @@ parameter, datatype or tuple result, or curried (`isCurried`), or of such
 parameters and of a result of such a type in turn. -/
 def isFunTy : Ty → Bool
   | .FunctionType Ts U =>
-    Ts.all (fun T => T matches .IntegerType || idArg T ||
+    Ts.all (fun T => T matches .IntegerType || primArg T ||
       T matches .ADTType _ _ || T matches .TypeParameter _ || T matches .TupleType _ ||
       T matches .FunctionType _ _) &&
       (U matches .IntegerType || U matches .BooleanType || U matches .TypeParameter _ ||
         U matches .ADTType _ _ || U matches .TupleType _ || readTy U) ||
       isCurried (.FunctionType Ts U) ||
-    Ts.all (fun T => T matches .IntegerType || idArg T ||
+    Ts.all (fun T => T matches .IntegerType || primArg T ||
       T matches .ADTType _ _ || T matches .TypeParameter _ || T matches .TupleType _ ||
       T matches .FunctionType _ _) && (U matches .FunctionType _ _) && isFunTy U
   | _ => false
@@ -742,6 +743,11 @@ def paramKind0 (τ : List (Id × Id)) (T : Ty) : LK :=
   | none => match T with
     | .BooleanType => .bool
     | .BVType false w => .bv false w
+    | .BVType true w => .sbv w
+    | .CharType => .char
+    | .UnitType => .unit
+    | .FPType e s => .fp e s
+    | .RoundingModeType => .rm
     | T => fieldKindOfTy T
 
 /-- The graph of `fg` that applies the function values of the type `T`, without its
@@ -2522,8 +2528,9 @@ type parameters nor invariants whose fields are of them in turn, and the datatyp
 invariants of type arguments without type parameters (`groundOk`) whose fields are of
 `fieldOk`. -/
 def argTyOk0 (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
-  | .IntegerType | .BooleanType | .TypeParameter _ | .RealType => true
-  | .BVType false w => decide (0 < w)
+  | .IntegerType | .BooleanType | .TypeParameter _ | .RealType | .CharType | .UnitType
+  | .RoundingModeType => true
+  | .BVType _ w => decide (0 < w)
   | .ADTType s [] => sortPlain ss s && ctorsPlain cs ss
   | .ADTType s args => groundOk ss (.ADTType s args) && ctorsPlainG cs ss
   | _ => false
@@ -2613,11 +2620,16 @@ theorem det_has_type_arg0 {O : Oracle} (hO : O.Sound) {fns cs ss is eqs} {vars :
     have hc := rat_canon q
     exact Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith, prim_has_type, hc, q.den_pos]
   | BVType sg w =>
-    cases sg <;> simp [argTyOk0] at hT
     cases h with
     | bv hb =>
     exact Oracle.Det.leaf fun _ _ => by
       simp [Oracle.rhsWith, prim_has_type, pow2_eq (le_of_lt hb.1)]; omega
+  | CharType =>
+    cases h with
+    | char hc => exact Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith, prim_has_type]; omega
+  | UnitType => cases h; exact Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith, prim_has_type]
+  | RoundingModeType =>
+    cases h; exact Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith, prim_has_type]
   | ADTType s args =>
     cases args with
     | cons a as =>
