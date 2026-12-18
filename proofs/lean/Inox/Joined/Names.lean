@@ -1375,7 +1375,7 @@ def resOk (D : List Data) (M : List (Ty × Id)) (τ : List (Id × Id)) (U T' : T
   | some c => match T' with
     | .ADTType d [] => wrapOk D c d
     | _ => false
-  | none => tyEq 100 T' U && (U matches .IntegerType || U matches .BooleanType) ||
+  | none => tyEq 100 T' U && (U matches .IntegerType || U matches .BooleanType || U matches .RealType) ||
     (U matches .ADTType _ _) && fieldTyOk M U T' || tupTyOk D M U T'
 
 theorem baseTy_of_resOk {D : List Data} {M : List (Ty × Id)} {τ : List (Id × Id)} {U T' : Ty}
