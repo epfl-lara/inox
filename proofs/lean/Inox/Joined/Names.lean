@@ -1368,14 +1368,16 @@ theorem fnVal_code {L : Link} {x : Id} (h : (L.ψ.lookup x).all (fun g => (L.fnT
   · rfl
 
 /-- The results of the type `U` of function values are lowered to those of the type `T'` of
-Logos: they are the integers or the Booleans, or the wrappers of a type parameter, or values of
-a sort without type parameters that `M` matches with the datatype `T'`. -/
+Logos: they are the integers, the Booleans, the reals, the strings or the unsigned bit-vectors,
+or the wrappers of a type parameter, or values of a sort that `M` matches with the datatype `T'`,
+or tuples of such values (`tupTyOk`). -/
 def resOk (D : List Data) (M : List (Ty × Id)) (τ : List (Id × Id)) (U T' : Ty) : Bool :=
   match wrapTy τ U with
   | some c => match T' with
     | .ADTType d [] => wrapOk D c d
     | _ => false
-  | none => tyEq 100 T' U && (U matches .IntegerType || U matches .BooleanType || U matches .RealType) ||
+  | none => tyEq 100 T' U && (U matches .IntegerType || U matches .BooleanType || U matches .RealType ||
+      U matches .StringType || U matches .BVType false _) ||
     (U matches .ADTType _ _) && fieldTyOk M U T' || tupTyOk D M U T'
 
 theorem baseTy_of_resOk {D : List Data} {M : List (Ty × Id)} {τ : List (Id × Id)} {U T' : Ty}

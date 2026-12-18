@@ -771,8 +771,8 @@ theorem resOk_lower {D : List Data} {M : List (Ty × Id)} {cs : List Constructor
     simp only [Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with (⟨he, hU⟩ | ⟨-, hf⟩) | hf
     · rw [Inox.Lowered.tyEq_eq _ _ _ he]
-      rcases hU with (hU | hU) | hU <;> cases U <;> simp at hU <;> cases hr <;>
-        simp [lowerT, lowerV, HasV] <;> assumption
+      rcases hU with (((hU | hU) | hU) | hU) | hU <;> cases U <;> (try rename_i sg _; cases sg) <;> (try simp at hU) <;> cases hr <;>
+        simp_all [lowerT, lowerV, HasV]
     · exact (lower_tyL (C := fun _ => some fun _ => True) hM (fun _ _ => ⟨_, rfl, trivial⟩) hr
         hf (lowerT_low _ _ _ _ _ _)).2
     · exact (lower_tupL (C := fun _ => some fun _ => True) hM (fun _ _ => ⟨_, rfl, trivial⟩) hr
@@ -803,9 +803,9 @@ theorem resOk_vk {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
     simp only [Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with (h | ⟨hU, hf⟩) | hf
     · have hp : IsPrim r = true := by
-        rcases h.2 with (hU | hU) | hU <;> cases U <;> simp at hU <;> cases hr <;> rfl
+        rcases h.2 with (((hU | hU) | hU) | hU) | hU <;> cases U <;> (try rename_i sg _; cases sg) <;> (try simp at hU) <;> cases hr <;> simp_all [IsPrim]
       have hl : lowerT cs ss cd K U r = r := by
-        rcases h.2 with (hU | hU) | hU <;> cases U <;> simp at hU <;> cases hr <;> simp [lowerT, lowerV]
+        rcases h.2 with (((hU | hU) | hU) | hU) | hU <;> cases U <;> (try rename_i sg _; cases sg) <;> (try simp at hU) <;> cases hr <;> simp_all [lowerT, lowerV]
       rw [hl]
       exact ⟨has_of_typed hr (by cases hr <;> simp_all [IsPrim, isFnTy]),
         vk_of_vr (kindOfTy_plain U) (.prim hp)⟩
@@ -897,7 +897,7 @@ theorem noColl_resOk {D : List Data} {M : List (Ty × Id)} {cs : List Constructo
     cases hr; simp [NoColl]
   · simp only [Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with (h | ⟨hU, hf⟩) | hf
-    · rcases h.2 with (hU | hU) | hU <;> cases U <;> simp at hU <;> cases hr <;> simp [NoColl]
+    · rcases h.2 with (((hU | hU) | hU) | hU) | hU <;> cases U <;> (try rename_i sg _; cases sg) <;> (try simp at hU) <;> cases hr <;> simp [NoColl]
     · exact noColl_fieldTy hM hr hf
     · exact noColl_tupTy hM hr hf
 
