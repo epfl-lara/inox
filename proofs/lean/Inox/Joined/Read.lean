@@ -742,12 +742,24 @@ def paramKind (τ : List (Id × Id)) (fg cg : List (Ty × Id)) : Ty → LK
       | none => paramKind0 τ (.FunctionType As B)
   | T => paramKind0 τ T
 
+/-- The kind of the results of the type `U` of function values: the characters, the value of the
+unit type, the signed bit-vectors, the floating-point numbers and the rounding modes, which are
+lowered to unsigned bit-vectors or to the empty tuple, are of their own kinds, and the other types
+of `kindOfTy`. -/
+def resKindOfTy : Ty → LK
+  | .CharType => .char
+  | .UnitType => .unit
+  | .BVType true w => .sbv w
+  | .FPType e s => .fp e s
+  | .RoundingModeType => .rm
+  | T => kindOfTy T
+
 /-- The kind of the result of the type `U` of a function value: the wrapper of a type parameter
 that `τ` matches with one, or that of its values. -/
 def resKind (τ : List (Id × Id)) (U : Ty) : LK :=
   match wrapTy τ U with
   | some c => .wrap c
-  | none => kindOfTy U
+  | none => resKindOfTy U
 
 /-- The kinds of the parameters and of the result of a type of function values. -/
 def funKinds (τ : List (Id × Id)) (fg cg : List (Ty × Id)) : Ty → Option (List LK × LK)

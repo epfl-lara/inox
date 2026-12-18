@@ -2631,24 +2631,24 @@ private theorem dispG_hasV_of_noDataApp {O : Inox.Semantics.Oracle}
         | int => cases hHasK with | int i => exact .inl ⟨i, rfl, rfl, rfl⟩
         | ref _ =>
           have := hRes.1 (hResNoneOfPrim (.inl rfl))
-          simp [resOk, wrapTy, tupTyOk] at this
+          simp [resOk, wrapTy, tupTyOk, convEq, sbvEq] at this
       | bool =>
         cases hKT with
         | bool => cases hHasK with | bool b => exact .inr (.inl ⟨b, rfl, rfl, rfl⟩)
         | ref _ =>
           have := hRes.1 (hResNoneOfPrim (.inr rfl))
-          simp [resOk, wrapTy, tupTyOk] at this
+          simp [resOk, wrapTy, tupTyOk, convEq, sbvEq] at this
       | code g0 => exact .inr (.inr ⟨g0, rfl⟩)
       | prim | any | data _ | wrap _ | tuple _ | set _ | mset _ | map _ _ | bv _ _
       | char | unit | real | sbv _ | fn _ _ | fp _ _ | rm => simp at hnd
     rcases hk_cases with ⟨i, rfl, rfl, rfl⟩ | ⟨b, rfl, rfl, rfl⟩ | ⟨g0, rfl⟩
     · have hr0 := hRes.1 (hResNoneOfPrim (.inl rfl))
-      simp only [resOk, wrapTy, tupTyOk, Bool.false_and, Bool.or_false, Bool.and_true] at hr0
+      simp only [resOk, wrapTy, tupTyOk, convEq, sbvEq, Bool.false_and, Bool.or_false, Bool.and_true] at hr0
       have hsret : s.ret = .IntegerType := Inox.Lowered.tyEq_eq _ _ _ hr0
       rw [Inox.Lowered.vr_prim hvk_v rfl]
       exact .inl ⟨_, rfl, hsret⟩
     · have hr0 := hRes.1 (hResNoneOfPrim (.inr rfl))
-      simp only [resOk, wrapTy, tupTyOk, Bool.false_or, Bool.and_true, Bool.false_and, Bool.or_false] at hr0
+      simp only [resOk, wrapTy, tupTyOk, convEq, sbvEq, Bool.false_or, Bool.and_true, Bool.false_and, Bool.or_false] at hr0
       have hsret : s.ret = .BooleanType := Inox.Lowered.tyEq_eq _ _ _ hr0
       rw [Inox.Lowered.vr_prim hvk_v rfl]
       exact .inr ⟨_, rfl, hsret⟩
@@ -2659,11 +2659,11 @@ private theorem dispG_hasV_of_noDataApp {O : Inox.Semantics.Oracle}
           resOk (dataOf r) L.μ L.τ U0 s.ret = true → False := by
         intro k0 U0 hk0 hkt hrok
         cases hkt with
-        | ref _ => simp [resOk, wrapTy, tupTyOk] at hrok
+        | ref _ => simp [resOk, wrapTy, tupTyOk, convEq, sbvEq] at hrok
         | code hTg0 =>
           obtain ⟨As, B0, hFunT⟩ := hFT _ _ hTg0
           rw [hFunT] at hrok
-          simp [resOk, wrapTy, tupTyOk] at hrok
+          simp [resOk, wrapTy, tupTyOk, convEq, sbvEq] at hrok
         | _ => cases hk0
       have hrc_ne : L.resCode s.name ≠ none := fun hrc => hcontra rfl hKT (hRes.1 hrc)
       obtain ⟨g1, hg1⟩ := Option.ne_none_iff_exists'.mp hrc_ne
@@ -3608,7 +3608,7 @@ private theorem ktCheck_code_not_resOk {D : List Inox.Bridge.Data}
     (hres : resOk D M τ U R0 = true) : False := by
   cases U
   all_goals first
-    | (simp [resOk, wrapTy, tupTyOk] at hres; done)
+    | (simp [resOk, wrapTy, tupTyOk, convEq, sbvEq] at hres; done)
     | (simp [Inox.Lowered.ktCheck, hTg] at hkt; exact nomatch Inox.Lowered.tyEq_eq _ _ _ hkt)
 
 private theorem freeOk_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.Expr → Bool}
@@ -4111,7 +4111,7 @@ private theorem rrOk_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
                     simp only [Inox.Lowered.ktCheck, intendedTg, hAppg1,
                       Inox.Lowered.tyEq] at hkt
                     cases hkt
-              simp [happs.2.2, hresNone, resKind, wrapTy, kindOfTy]
+              simp [happs.2.2, hresNone, resKind, wrapTy, resKindOfTy, kindOfTy]
             obtain ⟨ps0, b0, hmem_it⟩ := hIT.1 f (.PiType ps (.RefinementType y .IntegerType p)) hmem_ut
             obtain ⟨ps1, b1, hlkp_it, hmem_it1⟩ := lookup_interpretation_mem_intended hmem_it
             have hiAt : interpAt R f [] =

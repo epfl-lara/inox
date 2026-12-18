@@ -1367,10 +1367,17 @@ theorem fnVal_code {L : Link} {x : Id} (h : (L.ψ.lookup x).all (fun g => (L.fnT
     simp [h]
   · rfl
 
+/-- The results of the type `U` of signed bit-vectors are lowered to those of the type `T'` of the
+unsigned bit-vectors of the same width. -/
+def sbvEq : Ty → Ty → Bool
+  | .BVType true w, .BVType b w' => !b && w' == w
+  | _, _ => false
+
 /-- The results of the type `U` of function values are lowered to those of the type `T'` of
 Logos: they are the integers, the Booleans, the reals, the strings or the unsigned bit-vectors,
 or the wrappers of a type parameter, or values of a sort that `M` matches with the datatype `T'`,
-or tuples of such values (`tupTyOk`). -/
+or tuples of such values (`tupTyOk`), or characters, the value of the unit type, floating-point
+numbers or rounding modes lowered as variables are (`convEq`), or signed bit-vectors (`sbvEq`). -/
 def resOk (D : List Data) (M : List (Ty × Id)) (τ : List (Id × Id)) (U T' : Ty) : Bool :=
   match wrapTy τ U with
   | some c => match T' with
@@ -1378,12 +1385,13 @@ def resOk (D : List Data) (M : List (Ty × Id)) (τ : List (Id × Id)) (U T' : T
     | _ => false
   | none => tyEq 100 T' U && (U matches .IntegerType || U matches .BooleanType || U matches .RealType ||
       U matches .StringType || U matches .BVType false _) ||
-    (U matches .ADTType _ _) && fieldTyOk M U T' || tupTyOk D M U T'
+    (U matches .ADTType _ _) && fieldTyOk M U T' || tupTyOk D M U T' ||
+    convEq D M U T' || sbvEq U T'
 
 theorem baseTy_of_resOk {D : List Data} {M : List (Ty × Id)} {τ : List (Id × Id)} {U T' : Ty}
     (h : resOk D M τ U T' = true) : baseTy U = U := by
   unfold resOk at h
-  cases U <;> simp_all [wrapTy, baseTy, tupTyOk]
+  cases U <;> simp_all [wrapTy, baseTy, tupTyOk, convEq, sbvEq]
 
 /-- The variable of the input that is matched with the variable `y` of the query. -/
 def Link.pre (L : Link) (y : Id) : Option Id := (L.ρ.find? (·.2 == y)).map (·.1)

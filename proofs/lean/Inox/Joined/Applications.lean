@@ -752,6 +752,65 @@ def CodeTy (O : Oracle) (R : InputRead) (L : Link) (g : Id) (w : Value) : Prop :
   ∃ T, L.appTy R g = some T ∧ FunPlain O R T w ∧
     ∀ E, O.has_type R.program (.Env [] E) w (erase T) = true
 
+/-- Characters, the value of the unit type, floating-point numbers, rounding modes and signed
+bit-vectors are lowered to values of the types that `convEq` and `sbvEq` match them with, and hold
+no collections. -/
+theorem convRes_lower {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
+    {ss : List ADTSort} {K : Id → Option Id} {U T' : Ty}
+    (h : convEq D M U T' = true ∨ sbvEq U T' = true) {r : Value} (hr : OfTy cs ss U r) :
+    HasV D (lowerT cs ss cd K U r) T' ∧ NoColl r := by
+  cases hr with
+  | char hc =>
+    cases T' <;> simp [convEq, sbvEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    refine ⟨?_, by simp [NoColl]⟩
+    simp [lowerT, lowerV, HasV]; omega
+  | unit =>
+    simp only [convEq, sbvEq, or_false] at h
+    refine ⟨?_, by simp [NoColl]⟩
+    cases T' <;> simp [tupTyOk] at h
+    rename_i Ts'
+    cases Ts' <;> simp [tupTysOk] at h
+    simp [lowerT, lowerV, HasV, HasVs, FragTy, FragTys, h]
+  | bv hb =>
+    rename_i sg w x
+    cases sg
+    · cases T' <;> simp [convEq, sbvEq] at h
+    · cases T' <;> simp [convEq, sbvEq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      refine ⟨?_, by simp [NoColl]⟩
+      simp [lowerT, lowerV, HasV]; omega
+  | fp hx =>
+    cases T' <;> simp [convEq, sbvEq] at h
+    rcases h with ⟨⟨rfl, rfl⟩, hw⟩
+    refine ⟨?_, by simp [NoColl]⟩
+    simp [lowerT, lowerV, HasV]; omega
+  | rm m =>
+    cases T' <;> simp [convEq, sbvEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    refine ⟨?_, by simp [NoColl]⟩
+    simp [lowerT, lowerV, HasV]; cases m <;> decide
+  | _ => first | (simp [convEq, sbvEq] at h; done) | (cases T' <;> simp [convEq, sbvEq] at h)
+
+/-- Characters, the value of the unit type, floating-point numbers, rounding modes and signed
+bit-vectors are of the kinds of `resKindOfTy`, which relate them to what they are lowered to. -/
+theorem convRes_vk {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
+    {ss : List ADTSort} {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)}
+    {Cd : Id → Value → Prop} {C : Codes} {U T' : Ty}
+    (h : convEq D M U T' = true ∨ sbvEq U T' = true) {r : Value} (hr : OfTy cs ss U r) :
+    Has T Cd (resKindOfTy U) r ∧ VK K C (resKindOfTy U) r (lowerT cs ss cd K U r) := by
+  cases hr with
+  | char hc => exact ⟨.char hc, by simp [resKindOfTy, VK, lowerT, lowerV]⟩
+  | unit => exact ⟨.unit, by simp [resKindOfTy, VK, lowerT, lowerV]⟩
+  | bv hb =>
+    rename_i sg w x
+    cases sg
+    · cases T' <;> simp [convEq, sbvEq] at h
+    · exact ⟨.sbv hb, by simp [resKindOfTy, VK, lowerT, lowerV]⟩
+  | fp hx => exact ⟨.fp hx, by simp [resKindOfTy, VK, lowerT, lowerV]⟩
+  | rm m => exact ⟨.rm m, by simp [resKindOfTy, VK, lowerT, lowerV]⟩
+  | _ => first | (simp [convEq, sbvEq] at h; done) | (cases T' <;> simp [convEq, sbvEq] at h)
+
 theorem resOk_lower {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
     {ss : List ADTSort} {K : Id → Option Id} {τ : List (Id × Id)} {U T' : Ty}
     (hM : dataMapOk cs ss K D M = true) (h : resOk D M τ U T' = true) {r : Value}
@@ -769,7 +828,10 @@ theorem resOk_lower {D : List Data} {M : List (Ty × Id)} {cs : List Constructor
   · next hw =>
     rw [lowerIn_none hw]
     simp only [Bool.or_eq_true, Bool.and_eq_true] at h
-    rcases h with (⟨he, hU⟩ | ⟨-, hf⟩) | hf
+    rcases h with ((((⟨he, hU⟩ | ⟨-, hf⟩) | hf) | hc) | hc)
+    rotate_left 3
+    · exact (convRes_lower (.inl hc) hr).1
+    · exact (convRes_lower (M := M) (.inr hc) hr).1
     · rw [Inox.Lowered.tyEq_eq _ _ _ he]
       rcases hU with (((hU | hU) | hU) | hU) | hU <;> cases U <;> (try rename_i sg _; cases sg) <;> (try simp at hU) <;> cases hr <;>
         simp_all [lowerT, lowerV, HasV]
@@ -801,12 +863,17 @@ theorem resOk_vk {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
   · next hw =>
     simp only [resKind, hw, lowerIn_none hw]
     simp only [Bool.or_eq_true, Bool.and_eq_true] at h
-    rcases h with (h | ⟨hU, hf⟩) | hf
+    rcases h with ((((h | ⟨hU, hf⟩) | hf) | hc) | hc)
+    rotate_left 3
+    · exact convRes_vk (.inl hc) hr
+    · exact convRes_vk (D := D) (M := M) (.inr hc) hr
     · have hp : IsPrim r = true := by
         rcases h.2 with (((hU | hU) | hU) | hU) | hU <;> cases U <;> (try rename_i sg _; cases sg) <;> (try simp at hU) <;> cases hr <;> simp_all [IsPrim]
       have hl : lowerT cs ss cd K U r = r := by
         rcases h.2 with (((hU | hU) | hU) | hU) | hU <;> cases U <;> (try rename_i sg _; cases sg) <;> (try simp at hU) <;> cases hr <;> simp_all [lowerT, lowerV]
-      rw [hl]
+      have hk : resKindOfTy U = kindOfTy U := by
+        rcases h.2 with (((hU | hU) | hU) | hU) | hU <;> cases U <;> (try rename_i sg _; cases sg) <;> (try simp at hU) <;> rfl
+      rw [hl, hk]
       exact ⟨has_of_typed hr (by cases hr <;> simp_all [IsPrim, isFnTy]),
         vk_of_vr (kindOfTy_plain U) (.prim hp)⟩
     · cases U <;> try (simp at hU; done)
@@ -896,7 +963,10 @@ theorem noColl_resOk {D : List Data} {M : List (Ty × Id)} {cs : List Constructo
     cases U <;> simp [wrapTy] at hw
     cases hr; simp [NoColl]
   · simp only [Bool.or_eq_true, Bool.and_eq_true] at h
-    rcases h with (h | ⟨hU, hf⟩) | hf
+    rcases h with ((((h | ⟨hU, hf⟩) | hf) | hc) | hc)
+    rotate_left 3
+    · exact (convRes_lower (D := D) (cd := fun _ _ => 0) (K := K) (.inl hc) hr).2
+    · exact (convRes_lower (D := D) (M := M) (cd := fun _ _ => 0) (K := K) (.inr hc) hr).2
     · rcases h.2 with (((hU | hU) | hU) | hU) | hU <;> cases U <;> (try rename_i sg _; cases sg) <;> (try simp at hU) <;> cases hr <;> simp [NoColl]
     · exact noColl_fieldTy hM hr hf
     · exact noColl_tupTy hM hr hf
@@ -4466,6 +4536,12 @@ theorem kindOfTy_simple : ∀ U : Ty,
   | .SetType _ | .BagType _ | .MapType _ _ | .FunctionType _ _ | .ADTType _ _ | .PropType
   | .PiType _ _ | .SigmaType _ _ => by simp [kindOfTy]
 
+/-- The kinds of `resKindOfTy`: those of `kindOfTy`, and those of the values lowered to others. -/
+theorem resKindOfTy_cases (U : Ty) :
+    resKindOfTy U = kindOfTy U ∨ resKindOfTy U = .char ∨ resKindOfTy U = .unit ∨
+      (∃ w, resKindOfTy U = .sbv w) ∨ (∃ e s, resKindOfTy U = .fp e s) ∨ resKindOfTy U = .rm := by
+  cases U <;> (try rename_i sg _; cases sg) <;> simp [resKindOfTy]
+
 /-- `VK` at the kind of a result of function values holds at any codes of the dispatchers. -/
 theorem vk_resKind {K : Id → Option Id} {C : Codes} {CT : DCodes} {τ : List (Id × Id)} {U : Ty}
     {v v' : Value} (h : VK K C (resKind τ U) v v') : VK K C (resKind τ U) v v' CT := by
@@ -4474,7 +4550,9 @@ theorem vk_resKind {K : Id → Option Id} {C : Codes} {CT : DCodes} {τ : List (
   | some c => simp only [hw] at h ⊢; exact h
   | none =>
     simp only [hw] at h ⊢
-    rcases kindOfTy_simple U with hk | hk | hk | hk <;> rw [hk] at h ⊢ <;> exact h
+    rcases resKindOfTy_cases U with hk | hk | hk | ⟨_, hk⟩ | ⟨_, _, hk⟩ | hk
+    · rcases kindOfTy_simple U with hk' | hk' | hk' | hk' <;> rw [hk, hk'] at h ⊢ <;> exact h
+    all_goals rw [hk] at h ⊢; exact h
 
 set_option maxHeartbeats 400000 in
 theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {r : TermSteps} {L : Link}
@@ -6075,10 +6153,12 @@ theorem raOk_linkT {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes 
     cases B0 <;> simp only [intOrBool, Bool.false_eq_true] at hB0
     · rfl
     · simp only [resOk, wrapTy, Bool.or_eq_true, Bool.and_eq_true] at hrs
-      rcases hrs with (⟨h1, -⟩ | ⟨h1, -⟩) | h1
+      rcases hrs with (((⟨h1, -⟩ | ⟨h1, -⟩) | h1) | h1) | h1
       · exact absurd (Inox.Lowered.tyEq_eq _ _ _ h1).symm (by simp)
       · simp at h1
       · simp [tupTyOk] at h1
+      · simp [convEq] at h1
+      · simp [sbvEq] at h1
   subst hB0I
   rcases hres with ⟨-, hc⟩ | ⟨-, f, xs, rfl, hf⟩
   · exact absurd hc (hAS.no_call _ _ _ _)
